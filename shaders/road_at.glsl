@@ -58,4 +58,30 @@ void rm_det_sample(int idx, vec2 uv, float lod, out vec4 n, out vec3 a) {
     n = rm_at_normal(idx, A, lod);
     a = rm_at_albedo(idx, A, lod);
 }
+// (rm_slope_proj / rm_slope_turn: here since 2026-12-12 from terrain_rm_shading_helpers.glsl, unchanged - the patch vertex
+//  shader lays the rock's height on the same planes: terrain_geo_disp.glsl)
+// A SLOPE'S OWN PROJECTION for the rock and scree scans (2026-12-09). A scan laid from above is stretched down a
+// slope by 1 / n.y, one laid on the wall by 1 / sqrt(1 - n.y^2): at 45 degrees both are 1.4 times as long as wide
+// and their blend is a smear of two. So between the ground plane and the wall there is a third plane, tilted 45
+// degrees toward the slope's side (x or z, whichever the normal leans to more): the scan is stretched by a tenth at most
+// where the slope faces along an axis, by about a sixth where it faces between two. uv0 = the plane the normal is nearest to, uv1 / w1 = the next one and its share where two meet
+// (0: one sample). k0 / k1: how the scan's normal turns into the ground's frame (dT = x on the surface, dB = -z):
+// xy' = (k.x * n.x + k.y * n.y, k.z * n.x + k.w * n.y). The top plane is the old one: level ground is untouched.
+void rm_slope_proj(vec3 p, vec3 n, out vec2 uv0, out vec2 uv1, out float w1, out vec4 k0, out vec4 k1) {
+    bool  ax = abs(n.x) > abs(n.z);
+    float s  = ax ? (n.x < 0.0 ? -1.0 : 1.0) : (n.z < 0.0 ? -1.0 : 1.0);
+    vec2  dg = ax ? vec2(p.z, (p.y - s * p.x) * 0.70711) : vec2(p.x, (p.y - s * p.z) * 0.70711);
+    vec2  wl = ax ? p.zy : p.xy;
+    vec4  kt = vec4(1.0, 0.0, 0.0, 1.0);
+    vec4  ks = ax ? vec4(0.0, s, -1.0, 0.0) : vec4(1.0, 0.0, 0.0, -s);       // (the tilted plane and the wall turn alike)
+    float a = smoothstep(0.86, 0.94, n.y);       // 1: the ground plane
+    float b = smoothstep(0.32, 0.44, n.y);       // 0: the wall
+    if (a > 0.5)      { uv0 = p.xz; k0 = kt; uv1 = dg; k1 = ks; w1 = 1.0 - a; }
+    else if (b > 0.5) { uv0 = dg; k0 = ks; if (a > 0.0) { uv1 = p.xz; k1 = kt; w1 = a; } else { uv1 = wl; k1 = ks; w1 = 1.0 - b; } }
+    else              { uv0 = wl; k0 = ks; uv1 = dg; k1 = ks; w1 = b; }
+}
+vec4 rm_slope_turn(vec4 n, vec4 k) {
+    vec2 v = n.xy - 0.5;
+    return vec4(vec2(k.x * v.x + k.y * v.y, k.z * v.x + k.w * v.y) + 0.5, n.zw);
+}
 #endif

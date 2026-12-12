@@ -3,6 +3,7 @@
 #include "depth_conv.glsl"
 #define VIBE_PATCH_VS 1
 #define RM_GEO_DISP 1                   // (the rocky ground's relief as geometry: terrain_geo_disp.glsl, below)
+#define RM_GEO_HEIGHT 1                  // (rm_patch_height adds the relief, the steep faces' too: terrain_geo_disp.glsl)
 
 // The patch terrain (vk_engine/terrain_patches.cpp; docs/ARCHITECTURE.md "Patch terrain"): the
 // ground as ONE grid patch drawn many times. A patch is (N + 3)^2 vertices: N quads a side, and
@@ -68,7 +69,7 @@ void main() {
     g_bake_lmin = floor(g_bake_t0 / 8.0);
     g_bake_t0 -= 8.0 * g_bake_lmin;
     if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }
-    g_geo_lmin = log2(max(inPatch.z / kBakeTexel0, 1.0)) - 1.0;      // (a texel no finer than half the vertex spacing)
+    g_geo_fp = inPatch.z * 2.0;      // (the relief no finer than two vertex spacings: terrain_geo_disp.glsl)
     const int row = kPatchN + 3;
     ivec2 ij = ivec2(gl_VertexIndex % row, gl_VertexIndex / row) - 1;
     ivec2 g  = clamp(ij, ivec2(0), ivec2(kPatchN));

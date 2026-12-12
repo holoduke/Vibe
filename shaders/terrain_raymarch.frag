@@ -703,6 +703,9 @@ vec3 sample_sky(vec3 dir) {
 #include "terrain_rm_pebbles.glsl"   // Procedural pebbles, lake-bed stones, foam cells
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
 #define RM_GEO_DISP 1                   // (the rocky ground's relief as geometry: terrain_geo_disp.glsl, after the bake's pictures below)
+#ifdef VIBE_HIT
+#define RM_GEO_HEIGHT 1                  // (rm_patch_height adds the relief where the pixel is put on the ground; the ground pass reads that point - its big variants ran the compiler out of ids with it inlined at every height call)
+#endif
 #endif
 #include "terrain_rm_heightfield.glsl"   // Terrain height (FBM + ground relief) and the ray march against it
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches

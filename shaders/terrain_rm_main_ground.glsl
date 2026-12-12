@@ -62,10 +62,34 @@
 #ifdef RM_GEO_DISP
     // (where the rocky ground's relief is geometry - terrain_geo_disp.glsl, the pixel already stands on it - the
     //  screen-space displacement does not raise it again)
-    // (the light: the baked normal already holds this height's slopes - no second normal from the displacement)
+    // THE SIDES OF THE BUMPS (round 5): the baked colour and normal are laid from above - on a side of a raised stone or
+    // ledge one texel stretched down it (round 4's "melted" streaks). Where the displaced surface turns away from the
+    // slope's own normal (n_g: the displacement's slope, two more height reads) the rock layer is laid on the plane of the
+    // SIDE (rm_slope_proj by n_g - the scan stays square) in the baked tone, and the side gets that normal.
     if (rm_baked) {
         g_geo_share = rm_geo_share(pos.xz, t);
-        if (g_geo_share > 0.01 && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h * (1.0 - g_geo_share), 0.006 * kGndSsdmMax);
+        if (g_geo_share > 0.01) {
+            if (g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h * (1.0 - g_geo_share), 0.006 * kGndSsdmMax);
+            if (GR_DEBUG) mate = mix(mate, vec3(0.05, 0.8, 0.1), 0.3 * g_geo_share);      // (... and where the relief is geometry, green)
+            vec3 n_b;
+            if (rm_bake_macro_n(pos, t, n_b)) {
+                float ge = max(t * 2.0 * scene.viewport.w, 0.015);
+                float g0 = rm_geo_disp_bake(pos.xz, t, g_geo_share);      // (the bake's part: the faces' has no bake here)
+                vec2  gg = vec2(rm_geo_disp_bake(pos.xz + vec2(ge, 0.0), t, g_geo_share) - g0, rm_geo_disp_bake(pos.xz + vec2(0.0, ge), t, g_geo_share) - g0) / ge;
+                vec3  n_g = normalize(vec3(n_b.x / max(n_b.y, 0.2) - gg.x, 1.0, n_b.z / max(n_b.y, 0.2) - gg.y));
+                float rw = (1.0 - smoothstep(0.75, 0.95, dot(n_g, n_b))) * g_geo_share;
+                if (rw > 0.01) {
+                    const int kGeoRk = 45;
+                    vec3 mK = max(textureLod(u_albedo[kGeoRk], vec2(0.5), 12.0).rgb, vec3(0.02));
+                    float lodK = log2(max(ge * 0.5 * 0.36 * float(textureSize(u_albedo[kGeoRk], 0).x), 1.0));
+                    vec4 nK; vec3 aK;
+                    rm_det_sample_slope(kGeoRk, pos, n_g, 0.36, vec2(5.3, 1.7), lodK, nK, aK);
+                    mate = mix(mate, clamp(aK / mK, vec3(0.3), vec3(2.5)) * rm_geo_bake_tone(pos.xz, t), rw);
+                    nor  = normalize(mix(nor, n_g, rw));
+                    if (GR_DEBUG) mate = mix(mate, vec3(0.9, 0.05, 0.05), rw);      // (VIBE_TEST_GROUND_RELIEF=1: the sides re-laid in red)
+                }
+            }
+        }
     }
 #endif
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
@@ -966,6 +990,9 @@
         //  moved or not - a grid with holes where the height happens to be 0 came out stippled)
         // (no fade here: the displacement pass fades it over the last quarter of its reach, as the
         //  reference game's does - its terrain shader writes the material's height as it is)
+#ifdef RM_GEO_DISP
+        { vec3 n_c; h *= 1.0 - rm_geo_face_share(pos.xz, t, n_c); }      // (a steep face's relief is geometry there: terrain_geo_disp.glsl)
+#endif
         g_gnd_ssdm_h = max(min(h, kGndSsdmMax), 0.006 * kGndSsdmMax);
     }
 #endif /* RM_PART == 1 */

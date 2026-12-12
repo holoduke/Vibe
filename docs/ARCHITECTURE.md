@@ -9874,6 +9874,50 @@ height (people, cars, placement) does not know the bumps (at most ~15 cm). (5) T
 flat stony ground, not rock by slope: no geometry there; the quarry's walls are the quarry package's meshes; the highway's
 stony verge is its own material - all unchanged. (6) Several spots picked from the height dump were in shade at 14:30.
 
+### The open ground close up, round 5: the geometry's shape, sides and steep faces - still opt-in (2026-12-12, agent "ground")
+The coordinator, on `ground4_rockyslope_pair.png`: the right side is worse than the left - spiky melted streaks. Round 4's
+geometry went OFF by default at once (`557ed9f3`; `VIBE_GROUND_GEO=1` turns it on). Then (`shaders/terrain_geo_disp.glsl`):
+- **Shape**: the bake's height is read no finer than 3 cm texels (or two vertex spacings / the pixel), amplitude 1.0 x (was
+  1.4), and a soft minimum with the same height 4x coarser + 0.3 (`rm_geo_smin`, `kGeoSlack`): narrow peaks are rounded off,
+  wider stones and ledges keep their height. Round 4 read single 7.5 - 15 mm texels under 3 cm vertices: needles.
+- **Sides of the bumps** (`terrain_rm_main_ground.glsl`, after `rm_bake_fetch`): where the displaced surface turns away from
+  the slope (the displacement's slope from two more height reads, against `rm_bake_macro_n`) the rock layer (slot 45) is laid
+  on the plane of the SIDE (`rm_slope_proj` by that normal) in the baked tone (`rm_geo_bake_tone`), with that normal.
+- **Faces over ~53 degrees** (where the bake has no texels): the rock layer's own height map, laid on the slope's plane as the
+  ground pass lays its colour (`rm_geo_rock_at`, same scale and shift as "GROUND LAYERS"), read at the displaced point (one
+  fixed-point step), shaped the same way, raised by 1 / ny so it stands up to 10 cm out of the face (`kGeoFaceAmp`); the
+  landscape's normal from `meshNormal`. The ground pass's screen-space displacement steps back there too.
+- `rm_slope_proj` / `rm_slope_turn` moved unchanged from `terrain_rm_shading_helpers.glsl` to `road_at.glsl` (the patch
+  vertex shader needs them).
+- **Compiler limit**: with the relief in `rm_patch_height` in every variant the ground pass's big variants ran glslc's
+  optimiser out of SPIR-V ids ("ID overflow"; the height function is inlined at each of its many calls). So `rm_patch_height`
+  adds the relief only where the geometry is placed - `RM_GEO_HEIGHT`: the patch vertex shader and the hit pass; the ground pass
+  reads the point the hit pass found and uses `rm_geo_disp_bake` for the sides alone.
+- `VIBE_TEST_GROUND_RELIEF=1` (debug colours) now also shows the geometry's share (green) and the re-laid sides (red).
+- **RT shadows of the bumps: not done.** The near patch is not in the TLAS. A per-frame BLAS for the finest ring (some 10^5
+  triangles, rebuilt as the eye moves) plus its instance would cost more than the whole budget here; the baked relief shadow
+  and the hit pass's own shadow march remain what shades the relief.
+
+**Cost** (RTX 4080, the owner's size - 1280 x 720 window, 640 x 360 inside; on / off back to back): `terrain_patches` +0.4 ..
++0.6 ms, `terrain_hit` +0.0 .. +0.4 (the faces' path), the ground pass +0.0 .. +0.37; frame +0.2 .. +1.2 ms in close rocky views
+- over the 1 ms asked for at the heath and on a steep face. The cobbles' view: +0.4 (the finer patches split on any steep
+node, the castle's bank included).
+
+**Judged against the cobblestones** (`build/trshot/ground5_cobbles_vs_rock_pair.png`: the castle lake's cobbles, left, and
+the rocky slope with this round on, right): NOT like them. The cobbles are separate rounded stones with clean outlines and
+their own shading; the rocky slope is still a smeared, streaky surface with or without the geometry. The pairs
+(`ground5_rockyslope_pair`, `_down_pair`, `ground5_heathstone_pair`; left round 3, right this round) show fewer needles than
+round 4 but nothing clearly better than round 3: the debug picture (`ground5_rockyslope_debug.png`) shows why - on this ~50
+degree slope the bake's geometry covers only thin bands (green; the bake stops at ~53 degrees) and few sides needed re-laying
+(red); the streaks on both sides come from the steep-slope handling round 3 already had (the hit pass's mesh / formula snap on
+faces, `g_patch_steep`, and the old basalt scan's two projections), which this geometry does not touch. **So it stays OFF by
+default** (`VIBE_GROUND_GEO=1` to try it). The faces' path could not be judged: the sun-facing faces picked from the height
+dump were in shade at 14:30 as well.
+
+**What would get the cobblestone look** (not started): the streaks are the first thing - the steep faces' colour laid along
+the face instead of snapped from above, in the steep-slope path itself; then the relief as separate stones (meshes like the
+loose kit stones, which do read as stones) rather than a displaced scan.
+
 
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 

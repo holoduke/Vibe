@@ -575,8 +575,9 @@ float terrainM_shadow(vec2 p, float ray_t) {
 // the march. On the castle road the surface is the baked one (the march and main() slide the
 // hit onto it: see "On the road the marched surface IS the baked one"), with the blown sand.
 #ifdef RM_GEO_DISP
-float rm_geo_disp(vec2 wp, float t);      // (terrain_geo_disp.glsl: the rocky ground's relief as geometry round the eye - in the passes that read the bake)
+float rm_geo_disp(vec2 wp, float t, float hb);      // (terrain_geo_disp.glsl: the rocky ground's relief as geometry round the eye - in the passes that read the bake)
 float rm_geo_share(vec2 wp, float t);
+bool  g_geo_skip = false;             // rm_patch_coarse_n: the landscape without it (terrain_geo_disp.glsl)
 #endif
 float rm_patch_height(vec2 wp, float t, bool lite) {
     bool lite0 = g_rm_relief_lite;
@@ -598,8 +599,8 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
             h = mix(hr, h, smoothstep(keep, keep + 0.9, rdist));
         }
     }
-#ifdef RM_GEO_DISP
-    h += rm_geo_disp(wp, t);       // (the patch mesh and the hit pass stand on it alike)
+#ifdef RM_GEO_HEIGHT
+    h += rm_geo_disp(wp, t, h);       // (the patch mesh and the hit pass stand on it alike)
 #endif
     return h;
 }
@@ -609,8 +610,14 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
 float g_patch_steep = 0.0;
 vec3 rm_patch_coarse_n(vec2 p, float t) {
     float e = clamp(t * 0.02, 0.4, 4.0);
+#ifdef RM_GEO_HEIGHT
+    bool gs0 = g_geo_skip; g_geo_skip = true;      // (the landscape's normal, without the rocky relief round the eye)
+#endif
     float hx0 = rm_patch_height(p - vec2(e, 0.0), t, true), hx1 = rm_patch_height(p + vec2(e, 0.0), t, true);
     float hz0 = rm_patch_height(p - vec2(0.0, e), t, true), hz1 = rm_patch_height(p + vec2(0.0, e), t, true);
+#ifdef RM_GEO_HEIGHT
+    g_geo_skip = gs0;
+#endif
     return normalize(vec3(hx0 - hx1, 2.0 * e, hz0 - hz1));
 }
 
