@@ -431,7 +431,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     const float sx = x + rr * std::cos(1.5708f * float(k)), sz = z + rr * std::sin(1.5708f * float(k));
                     sum += std::max(0.0f, raymarch_ground_relief(sx, sz, h, wl));
                 }
-                r.vi.rot_arch_phase.w = -(1.0f + std::round(std::clamp(sum / 4.0f, 0.0f, 0.4f) * 100.0f));
+                r.vi.rot_arch_phase.w = -(1.0f + std::round((std::clamp(sum / 4.0f, -0.4f, 0.4f) + 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
             }
             trees.push_back(r);
         }
@@ -739,7 +739,10 @@ void VulkanEngine::wv_nf_poll() {
                     }
             });
         for (auto& x : th) x.join();
-        for (const glm::vec3& g : rings) {          // (the trees' bare rings: never raising a texel)
+        // The trees' feet (roots round 3): alpha 1 .. 63 = a tree's foot, 1 at its middle - under 64, so no grass grows
+        // (its readers cut below 64), and the terrain reads the forest floor's strength from it
+        // (terrain_rm_shading_helpers.glsl rm_tree_foot). 0 (a road, a building) stays 0: never raised.
+        for (const glm::vec3& g : rings) {
             const float outer = g.z + 1.2f, inner = 0.45f * g.z;
             const int i0 = std::max(0, int(g.x - outer - ox)), i1 = std::min(N - 1, int(g.x + outer - ox) + 1);
             const int j0 = std::max(1, int(g.y - outer - oz)), j1 = std::min(N - 1, int(g.y + outer - oz) + 1);
@@ -747,7 +750,8 @@ void VulkanEngine::wv_nf_poll() {
                 for (int i = i0; i <= i1; ++i) {
                     const float t = std::clamp((std::hypot(ox + float(i) - g.x, oz + float(j) - g.y) - inner) / (outer - inner), 0.0f, 1.0f);
                     unsigned char& al = px[(size_t(j) * N + size_t(i)) * 4 + 3];
-                    al = std::min(al, (unsigned char)(255.0f * t * t * (3.0f - 2.0f * t) + 0.5f));
+                    const float s = 1.0f - t * t * (3.0f - 2.0f * t);
+                    if (s > 0.02f && al > 0) al = std::min(al, (unsigned char)(1.0f + (1.0f - s) * 62.0f + 0.5f));
                 }
         }
         cover::cut_alpha(px.data(), N, ox, oz, 1.0f, decks, cover::bake_reach(1.0f), 1);      // (row 0 is the bake's own header)

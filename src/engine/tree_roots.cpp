@@ -92,8 +92,9 @@ Root march(const Spec& sp, Rng& rng, int level, float prio) {
         {
             const float fin = sp.hs > 0.0f ? smooth01(0.5f * lam, 1.8f * lam, s) : smooth01(0.0f, 0.3f, s);
             const float fout = 1.0f - smooth01(sp.dive_u - 0.12f, sp.dive_u + 0.04f, u);
-            const float w = std::sin(6.2831853f * sp.waves * u + sp.phase);
-            cl += (w > 0.0f ? 0.55f * r * w : 2.4f * r * w) * fin * fout;
+            // (biased up: the stretches at the surface are longer than the dips between them - round 3)
+            const float w = std::min(std::sin(6.2831853f * sp.waves * u + sp.phase) + 0.35f, 1.0f);
+            cl += (w > 0.0f ? 0.55f * r * w : 3.2f * r * w) * fin * fout;
         }
         cl -= (sp.sink + r) * std::pow(smooth01(sp.dive_u, 1.0f, u), 1.5f);
         float top = cl + r, bot = cl - r;
@@ -132,10 +133,10 @@ void choose_shape(Spec& sp, const Species& S, float k, Rng& rng) {
     sp.gnarl  = S.gnarl * rng.r(0.75f, 1.25f);
     sp.flat   = 1.0f + (S.flat - 1.0f) * rng.r(0.6f, 1.3f);
     sp.expose = S.expose + rng.r(-0.05f, 0.10f);
-    sp.waves  = std::clamp(sp.L * rng.r(1.4f, 2.2f) * (0.7f + 0.6f * S.arch), 2.0f, 5.5f);
+    sp.waves  = std::clamp(sp.L * rng.r(0.9f, 1.4f) * (0.7f + 0.6f * S.arch), 1.6f, 3.5f);
     sp.dive_u = rng.r(0.62f, 0.78f);
     (void)k;
-    sp.sink   = std::clamp((0.28f + 0.10f * sp.L) * S.dive, 0.28f, 0.9f);
+    sp.sink   = std::clamp((0.28f + 0.10f * sp.L) * S.dive, 0.34f, 0.9f);
     sp.twist  = rng.r(-1.0f, 1.0f) * 0.9f * S.gnarl;
     sp.roll0  = rng.r(-0.4f, 0.4f);
     sp.phase  = rng.u() * 6.2831853f;
@@ -270,7 +271,11 @@ System grow(const Params& p) {
 
     int n = S.n0 + int(rng.u() * float(S.n1 - S.n0 + 1)) + int(age * 1.5f) + (k > 1.0f ? 1 : 0);
     if (k < 0.3f) n = std::min(n, 3 + int(k * 4.0f));
-    n = std::clamp(n, 3, 11);
+    // (round 3: an old tree has FEWER but bolder roots - the eye reads three big ones better than nine thin ones;
+    //  a young tree, 3 - 5 short ones that do show)
+    const bool young = R0 < 0.18f;
+    if (age > 0.7f) n -= 2;
+    n = young ? std::clamp(n, 3, 5) : std::clamp(n, 4, 9);
     const float a0 = rng.u() * 2.0f * kPi;
     float hs_max = 0.0f;
     for (int j = 0; j < n; ++j) {
@@ -281,11 +286,13 @@ System grow(const Params& p) {
         const float sz = 0.35f + 0.65f * big;                  // some roots are much heavier than others
         sp.L  = std::min(R0 * (2.2f + 3.8f * sz) * S.spread * (0.6f + 0.4f * k) * (0.85f + 0.3f * age) + 0.3f * sz + 0.25f, 6.0f);
         // (where it lies at the surface a root is 4 - 18 cm thick: the volume a real one shows)
-        sp.r0 = std::clamp(R0 * (0.12f + 0.16f * sz) * (0.85f + 0.2f * std::min(k, 1.0f)), 0.02f, 0.11f);
+        sp.r0 = std::clamp(R0 * (0.12f + 0.16f * sz) * (0.85f + 0.2f * std::min(k, 1.0f)) * (1.0f + 0.35f * age), young ? 0.035f : 0.03f, 0.14f);
         sp.hs = std::clamp(R0 * (0.5f + 1.5f * sz) * rng.r(0.7f, 1.2f) * S.buttress * (0.45f + 0.6f * k) * (0.6f + 0.8f * age),
                            std::max(1.2f * sp.r0, 0.05f), std::min(1.8f, 0.85f * top_lim));
+        if (young) { sp.hs = std::max(sp.hs, std::max(0.13f, 2.0f * sp.r0)); sp.L = std::max(sp.L, 0.55f + 0.3f * sz); }
         sp.start = glm::vec3(std::cos(sp.heading), 0.0f, std::sin(sp.heading)) * (0.45f * R0);
         choose_shape(sp, S, k, rng);
+        if (young) sp.expose += 0.15f;
         const int nf = std::clamp(int(S.forks * (0.35f + 0.3f * k) * sz + rng.u()), 0, 3);
         sp.forks = choose_forks(nf, rng);
         for (Fork& f : sp.forks) f.s = sp.L * (0.18f + 0.42f * f.s);
@@ -436,6 +443,51 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
                 const uint32_t v3 = v1 + uint32_t(segs), v4 = v2 + uint32_t(segs);
                 tri(v1, v2, v3); tri(v2, v4, v3);
             }
+        // THE SOIL BERM (round 3): where a root lies at the surface, soil is heaped against both its sides - a low
+        // skirt from inside the root (under half its height, at most 6 cm up) out and down to 3 cm under the
+        // ground, 4 cm + 1.5 x its height wide. It is bark-tube geometry with the root's ground weight (so it
+        // follows the ground with the root), and cube.frag's paste turns it into the ground's own soil (it lies
+        // within the paste's zone): no crisp line where a root meets the ground. Full and half detail only;
+        // main and side roots; nothing where the root is buried at both ends of a stretch.
+        if (q <= 1 && r.level <= 1) {
+            struct BP { glm::vec3 p[3]; glm::vec3 n[3]; float yin; };
+            for (int sg = -1; sg <= 1; sg += 2) {
+                std::vector<BP> prof(st.size());
+                for (size_t si = 0; si < st.size(); ++si) {
+                    const RootSample& s = r.pts[st[si]];
+                    const size_t a = st[si] > 0 ? st[si] - 1 : 0, b = std::min(st[si] + 1, r.pts.size() - 1);
+                    glm::vec3 th = r.pts[b].c - r.pts[a].c; th.y = 0.0f;
+                    th = glm::dot(th, th) > 1e-10f ? glm::normalize(th) : glm::vec3(1, 0, 0);
+                    const glm::vec3 hd = glm::normalize(glm::cross(Y, th)) * float(sg);
+                    const float yin = std::clamp(s.c.y - 0.5f * s.ry, -0.03f, 0.06f);
+                    const float lin = 0.75f * s.rx, lout = s.rx + 0.04f + 1.5f * std::max(yin, 0.0f);
+                    const float lmid = lin + 0.35f * (lout - lin);
+                    BP& P = prof[si];
+                    P.yin = yin;
+                    const glm::vec3 c0(s.c.x, 0.0f, s.c.z);
+                    P.p[0] = c0 + hd * lin + Y * yin;
+                    P.p[1] = c0 + hd * lmid + Y * (0.75f * yin);
+                    P.p[2] = c0 + hd * lout + Y * -0.03f;
+                    const glm::vec3 nr = glm::normalize(Y * (lout - lin) + hd * (yin + 0.03f));
+                    P.n[0] = nr; P.n[1] = nr; P.n[2] = glm::normalize(nr + Y);
+                }
+                const uint32_t bb = uint32_t(m.verts.size());
+                for (const BP& P : prof)
+                    for (int k = 0; k < 3; ++k) add_vertex(m, P.p[k], P.n[k], qp + kBermU, R0);
+                // (each triangle wound to face up and out, whichever side it is on)
+                auto up_tri = [&](uint32_t x, uint32_t y, uint32_t z) {
+                    const glm::vec3 g = glm::cross(m.verts[y].p - m.verts[x].p, m.verts[z].p - m.verts[x].p);
+                    if (g.y >= 0.0f) tri(x, y, z); else tri(x, z, y);
+                };
+                for (size_t i = 0; i + 1 < prof.size(); ++i) {
+                    if (prof[i].yin < -0.02f && prof[i + 1].yin < -0.02f) continue;       // (buried there: nothing to heap)
+                    for (int k = 0; k < 2; ++k) {
+                        const uint32_t v1 = bb + uint32_t(i * 3 + size_t(k)), v2 = v1 + 1, v3 = v1 + 3, v4 = v3 + 1;
+                        up_tri(v1, v2, v3); up_tri(v2, v4, v3);
+                    }
+                }
+            }
+        }
     }
 
     // The untraced triangles in front of the mesh's traced opaque part (LevelMesh::rt_index_start).

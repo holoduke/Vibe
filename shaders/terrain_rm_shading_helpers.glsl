@@ -26,6 +26,7 @@ float terrainCavityAO(vec2 p) {
 }
 
 float grassEligibility(vec2 worldXZ, float terrainY);
+float rm_tree_foot(vec2 xz);
 vec3 calcNormal(vec3 pos, float t) {
     g_nb_ok = false;
     // From the air (hits of raymarch_far, beyond the normal range): the slope of the
@@ -357,6 +358,23 @@ float grassEligibility(vec2 worldXZ, float terrainY) {
     float underwater = (scene.water_params.x > 0.5)
         ? smoothstep(scene.water_params.y + 0.22, scene.water_params.y + 0.50, terrainY) : 1.0;
     return mg.r * slope_w * alt_factor * underwater;
+}
+
+// A TREE'S FOOT (roots, 2026-12-12): 0 .. 1, how much this is the forest floor round a tree's foot - soil, litter
+// and moss, no turf, no hummocks. The home tile: the B of the vegetation cover picture (world_textures.cpp
+// bake_veg_shade_pixels); beyond it the near-field bake's alpha 1 .. 63 (veg_stream.cpp wv_nf_poll: 1 = the middle
+// of a foot; 0 is a road or a building, 64 and over grass - neither is a foot).
+float rm_tree_foot(vec2 xz) {
+    if (!g_far_chart && max(abs(xz.x), abs(xz.y)) < 1020.0) return textureLod(u_albedo[22], xz / 2048.0 + 0.5, 0.0).b;
+    if (scene.globe_info.z < 0.5) return 0.0;
+    vec3 nm = texelFetch(u_normal[22], ivec2(2, 0), 0).rgb * 255.0;
+    if (abs(nm.r - 77.0) > 0.5 || abs(nm.g - 123.0) > 0.5 || abs(nm.b - 201.0) > 0.5) return 0.0;
+    vec3 na = texelFetch(u_normal[22], ivec2(0, 0), 0).rgb * 255.0, nb = texelFetch(u_normal[22], ivec2(1, 0), 0).rgb * 255.0;
+    vec2 org = (vec2(na.r * 65536.0 + na.g * 256.0 + na.b, nb.r * 65536.0 + nb.g * 256.0 + nb.b) - 8388608.0) * 64.0;
+    vec2 l = xz - org;
+    if (any(lessThan(l, vec2(4.0))) || any(greaterThan(l, vec2(1019.0)))) return 0.0;      // (veg_stream.cpp kNfSide 1024)
+    float a = texelFetch(u_normal[22], ivec2(l), 0).a * 255.0;
+    return (a > 0.5 && a < 63.5) ? 1.0 - (a - 1.0) / 62.0 : 0.0;
 }
 
 // How much of a flower field a place is in: 1 inside, 0 outside, the edge frayed - the rule the

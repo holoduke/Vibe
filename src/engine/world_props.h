@@ -26,6 +26,10 @@ struct WorldPropParams {
     // Painted vegetation (veg_paint.h): overrides trees / bushes where a
     // preset was painted. nullptr = everything automatic.
     const struct PaintMap* paint = nullptr;
+    // The raymarched surface's parameters (terrain.h raymarch_fine_correction): the trees' roots are raised or lowered
+    // by the drawn ground's difference from the height map round their foot (tree_roots.h encode_lift). nullptr = none.
+    const struct HeightmapParams* rm_params = nullptr;
+    int   rm_octaves = 14;
     float water_level   = 20.9f;
     float grass_band_lo = 17.0f;    // trees start above the beach
     float tree_line     = 72.0f;    // no trees above

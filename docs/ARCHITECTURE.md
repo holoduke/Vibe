@@ -14824,3 +14824,37 @@ standing over a dark hollow, the thin roots reading as lines painted on the grou
   are a few texels at the foot; the far picture of this round shows a natural wood, not the cards up close); the
   streamed woods get the grass ring (near-field bake) but not the litter colour or the no-hummock rule (those read
   the home tile's cover picture only).
+
+### Tree roots, round 3 (2026-12-12, agent "roots")
+
+- **Soil heaped against the roots** (`tree_roots.cpp emit`, "THE SOIL BERM"): along every main and side root, at full
+  and half detail, a low skirt on both sides - from inside the root (under half its height, at most 6 cm up) out
+  and down to 3 cm under the ground, 4 cm + 1.5 x its height wide (drawn as untextured dark soil, lit as the ground,
+  `tree_roots.h kBermU` marks its vertices); nothing where the root is buried at both ends of
+  a stretch. It carries the root's ground weight (follows the ground with it), and `cube.frag`'s paste turns it into
+  the ground's own soil (it lies inside the paste's zone): a surfacing root sits in a lip of soil, no crisp line.
+- **Bolder roots that read from 5 m**: old trees (age > 0.7) have two main roots fewer (4 - 9) and thicker ones
+  (radius up to 14 cm); a root's surfacing stretches are longer than its dips (the wave is biased up, 1.6 - 3.5
+  waves); the roots' bark is a little lighter and warmer than the trunk's (`veg.vert`, x (1.16, 1.10, 1.02)).
+  Young trees (trunk radius under 18 cm) get 3 - 5 roots of at least 3.5 cm radius, 55 cm long, a buttress of at
+  least 18 cm, lying 0.15 of their radius higher.
+- **Slopes**: on the high side the roots near the trunk now go DOWN into the slope by 0.6 of its rise (`ground_offset`
+  / `vr_follow_ground`: k = w - 0.6 (1 - w)); the slope buries the buttresses there instead of their tops standing
+  out of it as blocks; further out (w -> 1) they rise with the ground and surface.
+- **Streamed woods**: the litter colour and the no-hummock rule read `rm_tree_foot` (`terrain_rm_shading_helpers.glsl`):
+  the home tile's cover picture, beyond it the near-field bake's alpha, where a tree's foot is now 1 .. 63 (1 = its
+  middle; 0 stays a road or a building, 64 and over grass) - `veg_stream.cpp wv_nf_poll`.
+- **The drawn ground's difference** (round 2's lift) is now signed and also counts the raymarcher's finer octaves over
+  the height map on the home tile (`raymarch_fine_correction`; `WorldPropParams::rm_params`): -0.4 .. +0.4 m,
+  `rot_arch_phase.w = -(1 + cm + 40)`.
+- **A bug in vegetation.cpp found on the way**: the vertex remap after meshopt wrote an UNUSED vertex at its own index -
+  where meshopt had put a used one. The berms leave the vertices of buried stretches unindexed, and every tree grew
+  poles to the sky. Unused vertices are no longer written.
+- **Not done**: the traced shape on slopes and the far cards (as round 2); AO under a root - its far part is not in the
+  ray-tracing shape (kept: on a slope it would shadow where it is not); the berm is pasted soil only within the
+  paste's reach (1.6 km - fine).
+- **Pictures**: `build/trshot/roots3_{2m,5m_lawn,young,young_5m,above,slope,forest,forest_wood,forest_streamed}.png`.
+  Seen: the old trees' roots read from 2 m and from above (bold, winding, surfacing in stretches, lighter bark);
+  the young tree has a small flare and short roots. Weak: under a high crest the berm reads as a pale flap rather
+  than heaped soil (the paste's moss and soil over an untextured skirt); at 5 m on a lawn only a few short stretches
+  show; on the 45-degree slope a high-side buttress still shows a little.

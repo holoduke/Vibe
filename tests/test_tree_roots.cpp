@@ -135,7 +135,7 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                     CHECK(s.flare_h > 0.0f);
                 }
     CHECK(systems == 5 * 12 * 3 * 3);
-    CHECK(wavy_roots >= long_roots * 4 / 5);
+    CHECK(wavy_roots >= long_roots * 3 / 5);      // (round 3: fewer, longer stretches at the surface)
     std::printf("[roots] %d of %d long main roots come out of the soil more than once\n", wavy_roots, long_roots);
 }
 
@@ -161,6 +161,7 @@ TEST_CASE("roots: the mesh - weights, the untraced part, sizes", "[roots]") {
             }
             for (const auto& v : m.verts) {
                 if (v.v > 8.0f && v.v < 8.5f) CHECK(int(v.v + 0.5f) == 8);
+                if (roots::is_root(v.v)) { CHECK(v.p.y < 2.5f); CHECK(v.p.y > -1.6f); CHECK(glm::length(glm::vec2(v.p.x, v.p.z)) < 9.0f); }      // (nothing of the roots flies off)
                 CHECK(std::isfinite(v.p.x)); CHECK(std::isfinite(v.n.y));
             }
             for (uint32_t i : m.idx) REQUIRE(i < m.verts.size());
@@ -179,7 +180,7 @@ TEST_CASE("roots: the mesh - weights, the untraced part, sizes", "[roots]") {
 }
 
 TEST_CASE("roots: the drawn ground's rise travels in the instance's spare slot", "[roots]") {
-    for (float m : { 0.0f, 0.03f, 0.125f, 0.4f }) {
+    for (float m : { -0.4f, -0.07f, 0.0f, 0.03f, 0.125f, 0.4f }) {
         const float w = roots::encode_lift(m);
         CHECK(w < -0.5f);                                              // (readers of the slot take <= 0 as "no squash")
         CHECK(std::abs(roots::decode_lift(w) - m) < 0.006f);
@@ -187,4 +188,26 @@ TEST_CASE("roots: the drawn ground's rise travels in the instance's spare slot",
     CHECK(roots::decode_lift(0.0f) == 0.0f);                          // (an instance without: nothing)
     CHECK(roots::decode_lift(1.3f) == 0.0f);                          // (a squashed rock: nothing)
     CHECK(roots::decode_lift(roots::encode_lift(2.0f)) <= 0.4f);
+}
+
+TEST_CASE("roots: nothing of the roots flies off, for any kind, age, amount and size", "[roots]") {
+    int bad = 0;
+    for (int kind = 1; kind <= 4; ++kind)
+        for (uint32_t seed = 1; seed <= 6; ++seed)
+            for (float age : { 0.05f, 0.4f, 0.9f })
+                for (float amount : { 0.15f, 0.6f, 1.4f })
+                    for (float H : { 4.0f, 12.0f, 28.0f }) {
+                        const EzTreeOptions o = tree(kind, seed * 131u + uint32_t(kind), age, amount);
+                        for (float detail : { 1.0f, 0.5f }) {
+                            game::LevelMesh m;
+                            build_ez_tree(m, o, detail, H);
+                            for (const auto& v : m.verts)
+                                if (roots::is_root(v.v) && (v.p.y > 2.5f || v.p.y < -1.6f || glm::length(glm::vec2(v.p.x, v.p.z)) > 9.0f || !std::isfinite(v.p.y))) {
+                                    if (bad < 5) std::printf("[roots] stray vertex: kind %d seed %u age %.2f amount %.2f H %.0f detail %.1f at (%.2f, %.2f, %.2f)\n",
+                                                             kind, seed, age, amount, H, detail, v.p.x, v.p.y, v.p.z);
+                                    ++bad;
+                                }
+                        }
+                    }
+    CHECK(bad == 0);
 }

@@ -46,6 +46,7 @@ namespace vibe::roots {
 
 constexpr float kGroundSpan = 0.45f;     // v = 8 + kGroundSpan * w (stays material 8 when rounded)
 constexpr float kBuryM      = 0.04f;     // metres (x the tree's scale) a root is lowered at exposure 0
+constexpr float kBermU      = 0.002f;    // a soil berm's vertex radius slot: a mark (no tube is thinner than 0.004) - veg.vert draws it as soil
 
 // (a root vertex always has a little: v > 8.004 says "a root" whatever its weight)
 inline float encode_v(float w) { return 8.0f + kGroundSpan * (0.02f + 0.98f * std::clamp(w, 0.0f, 1.0f)); }
@@ -70,12 +71,14 @@ inline float ground_weight(float dh, float R0) { return smooth01(1.5f * R0, 4.0f
 inline float traced_reach(float R0) { return 1.7f * R0 + 0.10f; }
 
 // THE DRAWN GROUND'S RISE round a tree's foot (roots round 2): the shader lays the roots on the height map (or the
-// near-field bake), but the ground drawn close by stands higher - the close-range relief the raymarcher adds
-// (terrain.h raymarch_ground_relief: always >= 0, up to ~0.25 m). The tree's placement measures its mean over the
+// near-field bake), but the ground drawn close by differs - the close-range relief the raymarcher adds
+// (terrain.h raymarch_ground_relief: always >= 0, up to ~0.25 m) and, on the home tile, its finer octaves
+// (raymarch_fine_correction, either way; round 3). The tree's placement measures its mean over the
 // bare ring and stores it in the instance's spare vertical-scale slot: rot_arch_phase.w = -(1 + cm) (every reader
 // of that slot takes a value <= 0 as "no squash"). veg.vert raises the roots by it - else they were buried.
-inline float encode_lift(float m) { return -(1.0f + std::round(std::clamp(m, 0.0f, 0.4f) * 100.0f)); }
-inline float decode_lift(float w) { return w < -0.5f ? (-w - 1.0f) * 0.01f : 0.0f; }
+// (round 3: signed, -0.4 .. +0.4 m - with the fine octaves' difference the drawn ground may also lie lower)
+inline float encode_lift(float m) { return -(1.0f + std::round((std::clamp(m, -0.4f, 0.4f) + 0.4f) * 100.0f)); }
+inline float decode_lift(float w) { return w < -0.5f ? (-w - 1.0f) * 0.01f - 0.4f : 0.0f; }
 
 // How exposed a tree's roots are, 0 (only the backs of the big ones show) .. 1 (as grown: arching
 // over the ground). `slope` = |ground gradient| round the tree, `above_water` = metres over the sea,
@@ -90,7 +93,9 @@ inline float root_exposure(float slope, float above_water, float lawn, float has
 // its rise x w, less (1 - exposure) x kBuryM x scale.
 inline float ground_offset(float w, float ground_here, float ground_trunk, float exposure, float scale) {
     const float dy = ground_here - ground_trunk;
-    return std::min(dy, 0.0f) + std::max(dy, 0.0f) * w - (1.0f - exposure) * kBuryM * scale;
+    // (round 3: near the trunk on the high side the roots go DOWN into the slope by 0.6 of its rise - the slope buries
+    //  the buttresses there; at w = 0 they stood at the trunk's level and rose out of a steep slope as blocks)
+    return std::min(dy, 0.0f) + std::max(dy, 0.0f) * (w - 0.6f * (1.0f - w)) - (1.0f - exposure) * kBuryM * scale;
 }
 
 // The trunk's first rings, as the tree's mesh draws them (metres, mesh space).

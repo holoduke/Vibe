@@ -829,7 +829,7 @@
                               * (1.0 - clamp(qr_haul(pos.xz), 0.0, 1.0)) * (1.0 - scene_cleared(pos))
                               * (scene.water_params.x > 0.5 ? smoothstep(0.25, 0.6, pos.y - scene.water_params.y) : 1.0);
         // (a tree's foot is forest floor: no hummocks, no turf - the B of the cover picture, world_textures.cpp; roots round 2)
-        if (gr_wc > 0.01 && !g_far_chart && max(abs(pos.x), abs(pos.z)) < 1020.0) gr_wc *= 1.0 - textureLod(u_albedo[22], pos.xz / 2048.0 + 0.5, 0.0).b;
+        if (gr_wc > 0.01) gr_wc *= 1.0 - rm_tree_foot(pos.xz);
         gr_w = gr_wc * (1.0 - smoothstep(26.0, kGrReach, t));
         if (gr_wc > 0.01) {
             gr_S = gr_site(pos, g_nb_ok ? normalize(vec3(g_nb.x, 1.0, g_nb.y)) : nor, t);     // (the landscape's slope, as the placement reads it - not the scans' relief)
@@ -848,7 +848,7 @@
     bool  gnd_h_on = t < kSsdmReach && !water_only;
     if (gnd_h_on) {
         gnd_lawn = grassEligibility(pos.xz, pos.y);
-        if (!g_far_chart && max(abs(pos.x), abs(pos.z)) < 1020.0) gnd_lawn *= 1.0 - textureLod(u_albedo[22], pos.xz / 2048.0 + 0.5, 0.0).b;      // (a tree's foot: bare)
+        gnd_lawn *= 1.0 - rm_tree_foot(pos.xz);      // (a tree's foot: bare)
         // (not under a lawn: the blades stand on the surface and hide it)
         float bare = 1.0 - smoothstep(0.30, 0.65, gnd_lawn);
         // the scan of soil / rock: what stands above its middle - stones, clods, ribs

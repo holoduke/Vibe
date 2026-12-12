@@ -95,6 +95,7 @@ void main() {
     float windW = inUv.x;
     vec3  card_uvk = vec3(0.0);
     vec3  card_org = vec3(0.0);      // a leaf card: the point it grows from (the pivot of its tumble)
+    bool  is_berm = false;           // a root's soil berm (tree_roots.cpp emit): soil, not bark
     // Continuous-LOD tree elements (eztree.h). Each carries a priority; it
     // is drawn when priority <= detail and grows from nothing just above
     // that, so branches and leaves fade in and out instead of popping.
@@ -127,7 +128,9 @@ void main() {
         float g = clamp((detail - prio) / (0.03 + 0.25 * prio), 0.0, 1.0);
         // A twig thinner than a pixel is not drawn: it came out as single dark pixels scattered
         // round the crown against the sky - the grey fringe of every tree from a distance.
-        {
+        // (a root's soil berm - tree_roots.h kBermU: its "radius" 0.002 is a mark, no tube is that thin - is not a twig)
+        is_berm = inUv.y > 8.004 && r < 0.003;
+        if (!is_berm) {
             float pxm = distance(scene.camera_pos.xyz, I.pos_scale.xyz) * 2.0 * scene.viewport.w;      // ~metres a pixel
             g *= smoothstep(0.45, 1.0, 2.0 * r * I.pos_scale.w / max(pxm, 1e-5));
         }
@@ -165,9 +168,10 @@ void main() {
     vec3 N  = normalize(vec3(c * ln.x - sn * ln.z, ln.y, sn * ln.x + c * ln.z));
     // A root (tree_roots.h: material 8 with its ground weight in the fraction, v = 8 + 0.45 (0.02 + 0.98 w)): laid on
     // the ground as it is drawn here, and still in the wind. Not for a garden's plants (phase < -0.5).
+    bool is_root = matRaw == 8 && inUv.y > 8.004;
     if (matRaw == 8 && inUv.y > 8.004 && I.rot_arch_phase.z > -0.5) {
         vr_follow_ground(wp, N, clamp(((inUv.y - 8.0) / 0.45 - 0.02) / 0.98, 0.0, 1.0), I.pos_scale.xyz, s, I.rot_arch_phase.z,
-                         I.rot_arch_phase.w < -0.5 ? (-I.rot_arch_phase.w - 1.0) * 0.01 : 0.0);      // (tree_roots.h decode_lift)
+                         I.rot_arch_phase.w < -0.5 ? (-I.rot_arch_phase.w - 1.0) * 0.01 - 0.4 : 0.0);      // (tree_roots.h decode_lift)
         windW = 0.0;
     }
     // Impostor card (LOD 4, material 5): cylindrical billboard facing the
@@ -251,6 +255,8 @@ void main() {
     float inner_k = 1.0;
     vec4  tp  = vec4(-1.0, -1.0, 1.0, 0.0);
     if (mat == 0)      { col = vec3(0.95, 0.90, 0.84); tp = vec4(16.0, 16.0, 0.55, 0.0); }   // bark texture
+    if (mat == 0 && is_root) col *= vec3(1.16, 1.10, 1.02);      // (roots round 3: the roots a little lighter and warmer than the trunk's bark - worn, dry on top: they read against the litter)
+    if (mat == 0 && is_berm) { col = vec3(0.052, 0.040, 0.028); tp = vec4(-1.0, -1.0, 1.0, 0.0); N = normalize(N + vec3(0.0, 2.5, 0.0)); }      // (the berm: heaped soil, untextured - the paste lays the ground's own soil over it)
     else if (mat == 2) { col = vec3(0.16, 0.28, 0.07); }
     else if (mat == 3) { col = vec3(0.14, 0.24, 0.08); }
     else if (mat == 7) {            // leaf card: needles darker and bluer than broad leaves

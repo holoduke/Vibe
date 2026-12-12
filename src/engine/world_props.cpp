@@ -964,11 +964,13 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         if (a >= arch.size() || arch[a].foot <= 0.0f || v.rot_arch_phase.w != 0.0f || v.rot_arch_phase.z < -0.5f) continue;
         const float r = 0.7f * arch[a].foot * v.pos_scale.w;
         float sum = 0.0f;
-        for (int k = 0; k < 8; ++k) {
-            const float x = v.pos_scale.x + r * std::cos(0.785398f * float(k)), z = v.pos_scale.z + r * std::sin(0.785398f * float(k));
+        for (int k = 0; k < 4; ++k) {
+            const float x = v.pos_scale.x + r * std::cos(1.5708f * float(k) + 0.4f), z = v.pos_scale.z + r * std::sin(1.5708f * float(k) + 0.4f);
             sum += std::max(0.0f, raymarch_ground_relief(x, z, h_at(x, z), P.water_level));
+            // (round 3: and the raymarcher's finer octaves over the height map - either way)
+            if (P.rm_params) sum += raymarch_fine_correction(hm, *P.rm_params, x, z, P.rm_octaves);
         }
-        v.rot_arch_phase.w = -(1.0f + std::round(std::clamp(sum / 8.0f, 0.0f, 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
+        v.rot_arch_phase.w = -(1.0f + std::round((std::clamp(sum / 4.0f, -0.4f, 0.4f) + 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
     }
     if (kLogParts) {
         uint64_t fp = 1469598103934665603ull;

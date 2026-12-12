@@ -179,6 +179,7 @@ void VulkanEngine::request_paint_apply(bool everything) {
 WorldPropParams VulkanEngine::veg_place_params() const {
     WorldPropParams wp{};
     wp.water_level  = rt_.water_level;
+    wp.rm_params    = &terrain_hp_;            // (the roots on the ground as drawn: world_props.cpp, tree_roots.h encode_lift)
     wp.tree_density = glm::clamp(rt_.forest_density, 0.0f, 2.0f);
     wp.bush_density = glm::clamp(rt_.bush_density, 0.0f, 2.0f);
     wp.max_trees    = int(float(wp.max_trees) * std::max(1.0f, wp.tree_density));
