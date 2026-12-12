@@ -796,7 +796,7 @@ bool World::push_car(int id, glm::vec3 dv, float spin) {
         //  driver's speed nothing; it rolls with its brakes let go a moment - npc/car_slide.h)
         c.speed = 0.0f;
     }
-    c.knock_loose = car_slide::kLooseTime;
+    c.knock_loose = car_slide::rule().loose_time;
     c.knock += d;
     c.knock_w = std::clamp(c.knock_w + spin, -2.5f, 2.5f);
     if (hit > 3.0f && (c.cs == Cruise || c.cs == Approach)) c.shaken = std::max(c.shaken, std::min(2.0f + hit * 0.4f, 7.0f));

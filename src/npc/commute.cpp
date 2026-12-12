@@ -3454,7 +3454,7 @@ bool Commute::push(int k, glm::vec3 dv, float spin) {
     //  2026-12-09 - a car struck head-on is thrown back, not stopped dead; a standing one rolls, brakes let go)
     if (c.v > 1.5f && c.v + along >= 0.0f) { c.v += along; d -= f * along; }
     else { d += f * c.v; c.v = 0.0f; }                   // (its own speed and the blow, all of it a slide)
-    c.knock_loose = car_slide::kLooseTime;
+    c.knock_loose = car_slide::rule().loose_time;
     c.knock += d;
     c.knock_w = std::clamp(c.knock_w + spin, -2.5f, 2.5f);
     if (hit > 3.0f) c.shaken = std::max(c.shaken, std::min(2.0f + hit * 0.4f, 7.0f));

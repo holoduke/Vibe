@@ -2,6 +2,7 @@
 // A box-shaped saloon's skin - points every 10 cm - struck where a crash strikes it.
 #include "engine/car_damage.h"
 #include "engine/car_deform.h"
+#include "engine/car_inner_parts.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -28,6 +29,7 @@ std::vector<glm::vec3> skin() {
 }
 const glm::vec3 kHip(-0.37f, 0.48f, 0.05f);
 Cell cell() { return cell_from(kHip, 0.9f, 1.45f, 2.2f); }
+float wall_dent(float closing) { return car_damage::kDentShare * crush_depth(closing, 1.0f); }      // (a mark's dent for one blow)
 car_damage::Pieces pieces() {
     car_damage::Pieces pc;
     pc.wheel[0] = { -0.78f, 0.34f, -1.4f }; pc.wheel[1] = { 0.78f, 0.34f, -1.4f };
@@ -198,6 +200,88 @@ TEST_CASE("blows that land on one place add up to the limit and no further", "[d
     const auto p0 = skin();
     const auto p1 = bent(s);
     for (size_t i = 0; i < p0.size(); ++i) CHECK(glm::distance(p0[i], p1[i]) <= kMaxCrush + 1e-4f);
+}
+
+// THE BUCKLE (2026-12-12): a frontal crush bows the panels that run along the blow - the bonnet tents, the wings
+// bulge - in waves; on the blow's axis nothing goes sideways; the field stays smooth (no tear) and does not fold
+// over itself (a point further in never ends up in front of one nearer the blow).
+TEST_CASE("a frontal crush bows the bonnet and the wings out of line, smoothly, without folding over", "[deform]") {
+    Impact m; m.p = { 0.0f, 0.55f, -2.2f }; m.dir = { 0.0f, 0.0f, 1.0f }; m.seed = 11;
+    m.depth = wall_dent(25.0f); m.radius = crush_radius(25.0f);       // 90 km/h into a wall
+    float up = 0.0f, down = 0.0f, out_r = 0.0f;
+    for (float z = -2.2f; z <= -0.8f; z += 0.02f) {
+        const glm::vec3 b = displace(m, { 0.2f, 0.95f, z });          // over the bonnet, a little off the middle
+        up = std::max(up, b.y); down = std::min(down, b.y);
+        out_r = std::max(out_r, displace(m, { 0.9f, 0.70f, z }).x);   // the right wing
+    }
+    CHECK(up > 0.25f * kBuckleShare * m.depth);                       // (it tents: a few cm at 90 km/h)
+    CHECK(up < 1.2f * kBuckleShare * m.depth + kFoldShare * m.depth); // (and no more than the share and a fold)
+    CHECK(down > -0.5f * up);                                         // (mostly outward)
+    CHECK(out_r > 0.2f * kBuckleShare * m.depth);                     // the wing bulges out
+    // on the axis: along the blow only
+    const glm::vec3 ax = displace(m, m.p + glm::vec3(0.0f, 0.0f, 0.3f));
+    CHECK(std::abs(ax.x) + std::abs(ax.y) < 0.03f);
+    // smooth: neighbours a centimetre apart over the bonnet differ by millimetres
+    for (float z = -2.2f; z <= -1.0f; z += 0.01f) {
+        const glm::vec3 a = displace(m, { 0.2f, 0.95f, z }), b = displace(m, { 0.2f, 0.95f, z + 0.01f });
+        CHECK(glm::distance(a, b) < 0.015f);
+    }
+    for (float x = -0.9f; x <= 0.9f; x += 0.01f) {
+        const glm::vec3 a = displace(m, { x, 0.95f, -1.7f }), b = displace(m, { x + 0.01f, 0.95f, -1.7f });
+        CHECK(glm::distance(a, b) < 0.015f);
+    }
+    // no folding over: along the blow, a point further in stays further in (the crush piles up, it does not pass through)
+    for (float y : { 0.3f, 0.55f, 0.95f }) {
+        float last = -1e9f;
+        for (float z = -2.2f; z <= -0.6f; z += 0.01f) {
+            const float now = z + displace(m, { 0.1f, y, z }).z;
+            CHECK(now > last);
+            last = now;
+        }
+    }
+    // a knock (2 cm) does not buckle
+    m.depth = 0.02f;
+    for (float z = -2.2f; z <= -1.2f; z += 0.05f) CHECK(std::abs(displace(m, { 0.2f, 0.95f, z }).y) < 1e-5f);
+}
+
+// THE PARTS BEHIND A PIECE ARE BENT WITH THE BODY (2026-12-12, the owner: "no weird hidden panels underneath"). The crash
+// beam behind the front bumper (car_inner_parts.h) stood as built while the nose round it was crushed: once the bumper
+// was off it hung in the air ahead of the crushed face. Bent by the same damage as the skin it stays behind that face.
+TEST_CASE("the parts behind a piece follow a crushed body: none ahead of the crushed face", "[deform]") {
+    car_damage::State s = state();
+    car_damage::hit(s, pieces(), glm::vec3(0.0f, 0.4f, -2.2f), glm::vec3(0.0f, 0.0f, 1.0f), 25.0f, 0.0f);      // 90 km/h into a wall
+    car_inner::In in;
+    in.piece = car_damage::kBumperF; in.lo = { -0.9f, 0.2f, -2.2f }; in.hi = { 0.9f, 0.55f, -2.0f };
+    const car_damage::Pieces pc = pieces();
+    for (int w = 0; w < 4; ++w) in.wheel[w] = pc.wheel[w];
+    in.wheel_r = pc.wheel_r;
+    const car_inner::Mesh m = car_inner::build(in);
+    REQUIRE(!m.empty());
+    // the nose's face as crushed: the skin's points of the face (z -2.2) where they went
+    const auto p0 = skin();
+    const auto p1 = bent(s);
+    auto face_z = [&](glm::vec3 q) {      // (the crushed face's z at the face point nearest across)
+        float best = 1e9f, z = 0.0f;
+        for (size_t i = 0; i < p0.size(); ++i) {
+            if (p0[i].z > -2.15f) continue;
+            const float d = std::hypot(p0[i].x - q.x, p0[i].y - q.y);
+            if (d < best) { best = d; z = p1[i].z; }
+        }
+        return z;
+    };
+    int ahead_rigid = 0, ahead_bent = 0; float out_rigid = 0.0f;
+    const std::vector<car_damage::Frame> none;
+    for (const glm::vec3& q : m.p) {
+        glm::vec3 op, on; float sc;
+        car_damage::deform(s, none, none, car_damage::Bind{}, q, glm::vec3(0.0f, 0.0f, -1.0f), op, on, sc);
+        const float f = face_z(q);
+        if (q.z < f - 0.02f) ++ahead_rigid;
+        out_rigid = std::max(out_rigid, f - q.z);
+        if (op.z < f - 0.02f) ++ahead_bent;
+    }
+    CHECK(ahead_rigid > 0);                          // (as built: the beam's ends out in front of the crushed nose ...
+    CHECK(out_rigid > 0.05f);                        //  ... by centimetres - the marks alone here; in the game the cage's own crush adds to it)
+    CHECK(ahead_bent == 0);                          // (bent with it: behind it)
 }
 
 TEST_CASE("a blow at a wheel knocks it out of line, and the car pulls; a touch does not", "[deform]") {

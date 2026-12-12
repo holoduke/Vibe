@@ -123,7 +123,7 @@ TEST_CASE("a glancing blow: friction drags, the dent is shallow, the kind is a s
     CHECK(r.ebs_a < 12.0f * kmh);                              // shallow
     CHECK(r.energy > 0.0f);
     // without friction the same blow loses less
-    const Result nf = solve(a, b, { -0.93f, 0.0f }, { 1.0f, 0.0f }, kRestitution, 0.0f);
+    const Result nf = solve(a, b, { -0.93f, 0.0f }, { 1.0f, 0.0f }, restitution_at(1.5f), 0.0f);
     CHECK(nf.energy < r.energy);
     CHECK(nf.jt == 0.0f);
 }
@@ -212,22 +212,78 @@ TEST_CASE("crash: a struck car rolls along its axis while its brakes are let go,
         return v;
     };
     float d_along = 0.0f, d_side = 0.0f;
-    const glm::vec2 along = run(fwd * 4.0f, cs::kLooseTime, 1.0f, d_along);       // shunted from behind at 4 m/s
-    const glm::vec2 side = run(glm::vec2(4.0f, 0.0f), cs::kLooseTime, 1.0f, d_side); // thrown sideways at 4 m/s
-    CHECK(glm::length(along) == Catch::Approx(4.0f - cs::kRollLoose).margin(0.05f));  // (a second later: rolling still)
-    CHECK(glm::length(side) < 0.01f);                                                 // (the tyres scrubbed it to a stop)
-    CHECK(d_along > 2.0f * d_side);
-    // brakes back on once the loose time is over: a car shunted at 4 m/s stands within ~3 s, not after 7
+    const glm::vec2 along = run(fwd * 4.0f, cs::kLooseTime, cs::kLooseTime, d_along);       // shunted from behind at 4 m/s: the moment of the blow
+    const glm::vec2 side = run(glm::vec2(4.0f, 0.0f), cs::kLooseTime, cs::kLooseTime, d_side); // thrown sideways at 4 m/s
+    CHECK(glm::length(along) == Catch::Approx(4.0f - cs::kRollLoose * cs::kLooseTime).margin(0.05f));  // (rolling still)
+    CHECK(glm::length(side) < glm::length(along) - 1.5f);                             // (the tyres scrub across)
+    CHECK(d_along > d_side);
+    // brakes back on once the loose time is over: a car shunted at 4 m/s stands within a second and some 2 m on
     float d_all = 0.0f;
-    CHECK(glm::length(run(fwd * 4.0f, cs::kLooseTime, 3.0f, d_all)) < 0.01f);
-    CHECK(d_all > 5.0f);
-    CHECK(d_all < 8.0f);
+    CHECK(glm::length(run(fwd * 4.0f, cs::kLooseTime, 1.0f, d_all)) < 0.01f);
+    CHECK(d_all > 1.5f);
+    CHECK(d_all < 2.6f);
     // spin dies away
     glm::vec2 v(0.0f); float w = 2.0f, loose = 0.0f;
-    for (int i = 0; i < 30; ++i) cs::step(v, w, fwd, loose, 1.0f / 60.0f);
-    CHECK(std::abs(w) == Catch::Approx(2.0f - 0.5f * cs::kSpinDecay).margin(0.05f));
+    for (int i = 0; i < 12; ++i) cs::step(v, w, fwd, loose, 1.0f / 60.0f);
+    CHECK(std::abs(w) == Catch::Approx(2.0f - 0.2f * cs::kSpinDecay).margin(0.05f));
     for (int i = 0; i < 60; ++i) cs::step(v, w, fwd, loose, 1.0f / 60.0f);
     CHECK(w == 0.0f);
+}
+
+// THE STRUCK CAR'S WAY OFF (2026-12-12, the owner: "hitting other car results in other car bouncing away too much"). A
+// standing saloon struck from behind by another at 20, 50, 90 km/h: how fast it goes off (the solver) and how far it
+// travels on its tyres (car_slide) - before (restitution 0.08, 1.5 s on free wheels, 6 m/s2 braked) and now.
+TEST_CASE("crash: a standing car shunted from behind goes off at about the common speed and stops within a car's lengths", "[crash]") {
+    namespace cs = vibe::npc::car_slide;
+    auto travel = [](glm::vec2 v, float loose, float braked, float loose_t) {
+        // (the old rule, by its numbers, beside the new one: along the car only)
+        float d = 0.0f, s = glm::length(v);
+        for (float t = 0.0f; t < 30.0f && s > 0.0f; t += 1.0f / 120.0f) {
+            d += s / 120.0f;
+            s = std::max(0.0f, s - (t < loose_t ? loose : braked) / 120.0f);
+        }
+        return d;
+    };
+    const float speeds[3] = { 20.0f, 50.0f, 90.0f };
+    float last_e = 1.0f;
+    for (float kmh_a : speeds) {
+        Body a = saloon({ 0.0f, 2.4f + 2.4f }, { 0.0f, -1.0f }, kmh_a * kmh), b = saloon({ 0.0f, 0.0f }, { 0.0f, -1.0f }, 0.0f);
+        const Result r = solve(a, b, { 0.0f, 2.4f }, { 0.0f, -1.0f });
+        const Result old = solve(a, b, { 0.0f, 2.4f }, { 0.0f, -1.0f }, 0.08f, kFriction);
+        REQUIRE(r.hit);
+        CHECK(r.restitution <= last_e);                          // (never more bounce the harder it is)
+        last_e = r.restitution;
+        const float common = a.mass * glm::length(a.vel) / (a.mass + b.mass);       // perfectly plastic: they go on together
+        CHECK(glm::length(r.dv_b) >= common * 0.999f);
+        CHECK(glm::length(r.dv_b) <= common * (1.0f + r.restitution) * 1.001f);
+        const float d_new = travel(r.dv_b, cs::kRollLoose, cs::kRollBraked, cs::kLooseTime);
+        const float d_old = travel(old.dv_b, 0.6f, 6.0f, 1.5f);
+        CHECK(d_new < 0.6f * d_old);
+        if (kmh_a >= 89.0f) { CHECK(d_new < 42.0f); CHECK(r.restitution < 0.08f); }
+        if (kmh_a <= 21.0f) { CHECK(d_new < 3.5f); CHECK(r.restitution > 0.10f); }
+        WARN("shunt at " << kmh_a << " km/h: e " << r.restitution << ", off at " << glm::length(r.dv_b) << " m/s; travels " << d_new << " m (before: e 0.08, " << glm::length(old.dv_b) << " m/s, " << d_old << " m)");
+    }
+}
+
+TEST_CASE("crash: restitution falls with the closing speed; the cars hook in a hard crash", "[crash]") {
+    CHECK(restitution_at(0.5f) == Catch::Approx(0.30f).margin(0.005f));
+    CHECK(restitution_at(1.5f) == Catch::Approx(0.30f).margin(0.005f));
+    CHECK(restitution_at(25.0f) == Catch::Approx(kRestitution));
+    float last = 1.0f;
+    for (float v = 0.0f; v < 40.0f; v += 0.25f) { CHECK(restitution_at(v) <= last + 1e-6f); last = restitution_at(v); }
+    CHECK(restitution_at(14.0f) <= 0.10f);                      // (50 km/h of closing: crushed)
+    CHECK(friction_at(3.0f) == Catch::Approx(kFriction));
+    CHECK(friction_at(25.0f) == Catch::Approx(kFriction + 0.30f));
+    // a hard glancing blow at a corner: the two are dragged along each other more than a light one - the sliding left
+    // after the blow is a smaller share of what it was
+    auto slide_after = [](float closing) {
+        Body a = saloon({ -1.86f, 0.0f }, { 0.0f, -1.0f }, 25.0f), b = saloon({ 0.0f, 0.0f }, { 0.0f, -1.0f }, 10.0f);
+        a.vel.x = closing;
+        const Result r = solve(a, b, { -0.93f, -2.0f }, { 1.0f, 0.0f });
+        apply(a, b, r);
+        return std::abs(glm::dot(point_vel(a, { -0.93f, -2.0f }) - point_vel(b, { -0.93f, -2.0f }), glm::vec2(0.0f, 1.0f))) / 15.0f;
+    };
+    CHECK(slide_after(18.0f) < slide_after(3.0f));
 }
 
 TEST_CASE("crash: leaning on a car - the pair speeds up by the pusher's drive over both masses", "[crash]") {
@@ -269,6 +325,6 @@ TEST_CASE("crash: the model of a standing car follows the car when it is struck 
         REQUIRE(glm::distance(car, model) <= 8.0f * dt + 1e-3f);
         if (cs::still_moved(model, model_yaw, car, yaw)) { model = car; model_yaw = yaw; }
     }
-    REQUIRE(glm::distance(car, laid) > 5.0f);                                            // (it did slide)
+    REQUIRE(glm::distance(car, laid) > 3.0f);                                            // (it did slide)
     REQUIRE(glm::distance(car, model) < cs::kStillMove + 1e-4f);                          // (and its model is where it is)
 }

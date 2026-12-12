@@ -15,8 +15,8 @@
 //   1. THE IMPULSE along the contact normal from the speed the two POINTS OF CONTACT close at
 //      (the cars' own speeds and their turning), the masses and the inertias - a blow off the
 //      middle turns a car instead of only pushing it (a T-bone behind the rear axle spins the
-//      struck car round), a lorry barely notices a saloon. Restitution kRestitution: metal does
-//      not bounce.
+//      struck car round), a lorry barely notices a saloon. Restitution by the closing speed
+//      (restitution_at: 0.3 at a touch, 0.06 in a real crash): crushed metal does not bounce.
 //   2. FRICTION along the surfaces, at most kFriction x the normal impulse, against the sliding of
 //      the two points: a glancing blow drags the cars along each other and turns them a little.
 //   3. THE ENERGY that is gone after the blow (kinetic before - after: exact, with the turning) is
@@ -42,8 +42,25 @@
 
 namespace vibe::car_crash {
 
-constexpr float kRestitution = 0.08f;
+constexpr float kRestitution = 0.06f;     // a hard crash's (restitution_at from 11.5 m/s of closing)
 constexpr float kFriction = 0.45f;         // painted steel on painted steel, with what catches
+
+// HOW MUCH COMES BACK, BY HOW HARD (2026-12-12, the owner: "hitting other car results in other car bouncing away too
+// much ... more elasticity and deformation, specially in hard crashes"). Crash tests of cars against cars: a touch at a
+// walking pace is taken by the bumpers' foam and springs back (restitution about 0.3); from about 15 km/h on the
+// structures crush and keep it - 0.1 at 30 km/h, 0.05 - 0.07 from 40 km/h on. Smooth, never rising with the speed.
+inline float restitution_at(float closing) {
+    const float s = std::clamp(1.0f - (closing - 1.5f) / 10.0f, 0.0f, 1.0f);
+    return kRestitution + 0.24f * s * s;                       // 1.5 m/s 0.30, 5 m/s 0.16, 8 m/s 0.09, from 11.5 m/s 0.06
+}
+// THE CARS HOOK IN A HARD CRASH: crushed metal is no smooth face - a bumper rides into a wheel arch, a nose into a
+// door, and the two are dragged along each other as one for a moment. The friction between the two points grows
+// from painted steel's kFriction at a knock to 0.75 at 70 km/h of closing: a hard glancing blow takes most of the
+// sliding out (the two go off together), a light one still slides along.
+inline float friction_at(float closing) {
+    const float t = std::clamp((closing - 6.0f) / 13.0f, 0.0f, 1.0f);
+    return kFriction + 0.30f * t * t * (3.0f - 2.0f * t);
+}
 
 // A car on the ground plan. `fwd`: unit, the way its nose points; `w`: turning about +y, rad/s -
 // a point at r from the middle moves at vel + w x (r.y, -r.x) (r.y: the plan's z).
@@ -96,12 +113,14 @@ struct Result {
     float     energy = 0.0f;               // J gone into metal
     float     e_a = 0.0f, e_b = 0.0f;      // each car's share
     float     ebs_a = 0.0f, ebs_b = 0.0f;  // each car's blow as a speed into a wall, m/s
+    float     restitution = 0.0f;          // what the blow was solved with
     Kind      kind = None;
     Zone      zone_a = Nose, zone_b = Nose;
 };
 
-// The blow. `p`: the point of contact; `n`: unit, from a toward b.
-inline Result solve(const Body& a, const Body& b, glm::vec2 p, glm::vec2 n, float restitution = kRestitution, float friction = kFriction) {
+// The blow. `p`: the point of contact; `n`: unit, from a toward b. `restitution` / `friction` under 0: by the closing
+// speed (restitution_at, friction_at - what the game uses since 2026-12-12).
+inline Result solve(const Body& a, const Body& b, glm::vec2 p, glm::vec2 n, float restitution = -1.0f, float friction = -1.0f) {
     Result r;
     const float nl = glm::length(n);
     if (nl < 1e-5f || a.mass <= 0.0f || b.mass <= 0.0f) return r;
@@ -116,6 +135,9 @@ inline Result solve(const Body& a, const Body& b, glm::vec2 p, glm::vec2 n, floa
     r.zone_a = zone(a, p); r.zone_b = zone(b, p);
     if (r.closing <= 0.0f) return r;                   // (parting already)
     r.hit = true;
+    if (restitution < 0.0f) restitution = restitution_at(r.closing);
+    if (friction < 0.0f) friction = friction_at(r.closing);
+    r.restitution = restitution;
     const float can = cross(ra, n), cbn = cross(rb, n);
     const float kn = 1.0f / a.mass + 1.0f / b.mass + can * can / ia + cbn * cbn / ib;
     r.jn = (1.0f + restitution) * r.closing / kn;

@@ -67,7 +67,7 @@ const car_damage::Cage* VulkanEngine::CarDamageState::cage_of(const std::string&
     if (!M.cage.valid()) {
         const auto t0 = Clock::now();
         std::vector<glm::vec3> pts;
-        for (const auto& P : M.parts) for (const Vertex& v : P.verts) pts.push_back(v.position);
+        for (const auto& P : M.parts) if (!P.inner) for (const Vertex& v : P.verts) pts.push_back(v.position);      // (the parts behind the pieces are inside the outline: not the cage's)
         M.cage = car_damage::build_cage(pts.data(), pts.size(), M.shape.lo, M.shape.hi);
         car_damage::frames(M.cage, true, M.rest_f);
         ms_bind += ms_since(t0);

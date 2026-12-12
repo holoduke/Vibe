@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace vibe::car_deform {
 
@@ -92,6 +93,24 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
         out += m.dir * (fold * n1);
         const float al2 = glm::dot(ac, ac);
         if (al2 > 1e-8f) out += (ac / std::sqrt(al2)) * (0.5f * fold * n2);
+    }
+    // THE BUCKLE (2026-12-12, the owner: "make it super high quality, with nice deformation"). The folds above move the
+    // skin ALONG the blow - on a face that meets the blow that is a crease, but the panels that run along it (a bonnet,
+    // the wings, the roof's edge, the sill in a frontal hit) only slid back and stayed smooth: a nose 30 cm shorter
+    // with a flawless bonnet. Sheet metal pushed along its length is shorter than it was and must go somewhere: it
+    // bows out of the line of the push in waves (a crushed tube's rings, a bonnet's tent). So: across the blow, away
+    // from its axis, a wave along the blow (kBuckleLength from crest to crest, placed by the seed), mostly outward,
+    // strongest where the panel is shortened most - half way out - and nothing on the axis or at the rim. Every
+    // vertex at a place gets the same (an inner face moves with its outer face: no panel grows thick or thin).
+    static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();      // (VIBE_CRASH_OLD=1: no buckle, as before)
+    const float buck = old ? 0.0f : kBuckleShare * m.depth * smooth01(0.03f, 0.10f, m.depth) * 4.0f * f * (1.0f - f);
+    if (buck > 1e-5f) {
+        const float acl = std::sqrt(glm::dot(ac, ac));
+        const float away = smooth01(0.04f, 0.22f, acl);      // (on the axis there is no "away": the bow fades in)
+        if (away > 0.0f) {
+            const float ph = 6.2831853f * al / kBuckleLength + 0.37f * float(m.seed);
+            out += (ac / acl) * (buck * away * (0.45f + 0.55f * std::sin(ph)));
+        }
     }
     return out;
 }

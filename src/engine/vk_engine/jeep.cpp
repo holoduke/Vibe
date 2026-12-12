@@ -1394,6 +1394,19 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         lm.tint = lm.fallback = glm::vec3(0.075f, 0.075f, 0.08f);      // (plain dark steel: dark, but read as metal parts, not a hole)
         lm.relief = 0.0f;
         lm.bmin = a; lm.bmax = b;
+        // (2026-12-12, the owner: "no weird hidden panels underneath": these parts stood where they were built while the
+        //  body round them was crushed - a crash beam and radiator half a metre ahead of a crushed nose, the strut towers
+        //  through a folded wing. They are now bent with the body: one of the model's bending parts, bound to its cage and
+        //  dented by its marks like the skin; `inner` keeps them out of the cage's own outline.)
+        if (dmodel_new && !npc::car_slide::crash_old()) {
+            CarDamageState::Model::Part P;
+            P.offset = jeep_draw_.size() - J.draw_first;
+            P.piece = 0; P.inner = true;
+            P.verts.resize(lm.verts.size());
+            std::memcpy(P.verts.data(), lm.verts.data(), lm.verts.size() * sizeof(Vertex));
+            P.idx = lm.idx;
+            dmodel->parts.push_back(std::move(P));
+        }
         std::vector<CastleMeshGpu> made{ make_mesh_part(lm) };
         build_mesh_part_blas(made);
         jeep_owned_.push_back(made[0]);
@@ -1404,7 +1417,9 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     for (int w = 0; w < car_damage::kWindows; ++w) {
         if (win_groups[size_t(w)].mesh.idx.empty()) continue;
         const size_t first = J.local.size();
-        J.n_win[w] = add_groups({ win_groups[size_t(w)] }, 1, -1, false);
+        const size_t parts_was = dmodel ? dmodel->parts.size() : 0;
+        J.n_win[w] = add_groups({ win_groups[size_t(w)] }, 1, -1, !npc::car_slide::crash_old());      // (2026-12-12: bent with the body - a crushed pillar took its frame away from a pane that stood as built)
+        if (dmodel_new) for (size_t i = parts_was; i < dmodel->parts.size(); ++i) dmodel->parts[i].inner = true;      // (glass is no part of the cage's outline - as before)
         if (!J.n_win[w]) continue;
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (size_t i = first; i < J.local.size(); ++i) { lo = glm::min(lo, J.local[i].first); hi = glm::max(hi, J.local[i].second); }
@@ -5880,7 +5895,8 @@ void VulkanEngine::cars_collide(float dt) {
                 return b;
             };
             const glm::vec2 hit_p = car_crash::contact(ba, bt);
-            const car_crash::Result R = car_crash::solve(body_of(A2), body_of(T2), hit_p, n);
+            const bool old_rule = npc::car_slide::crash_old();      // (VIBE_CRASH_OLD=1: restitution 0.08 and friction 0.45 at any speed, as before 2026-12-12)
+            const car_crash::Result R = car_crash::solve(body_of(A2), body_of(T2), hit_p, n, old_rule ? 0.08f : -1.0f, old_rule ? car_crash::kFriction : -1.0f);
             // (two of the traffic: only a real blow - they brush past each other at junctions and in the bays, and that is
             //  the NPC engine's business, not a crash)
             const bool npc_pair = t_npc && A.agent >= 0;
@@ -5913,7 +5929,7 @@ void VulkanEngine::cars_collide(float dt) {
                     CarTrafficState::Shove& S = X.shove[T.J];
                     take_over(S);
                     S.v += dv; S.w = std::clamp(S.w + spin, -2.5f, 2.5f); S.cool = cool - 0.05f;
-                    if (!scrape) S.loose = npc::car_slide::kLooseTime;      // (its handbrake does not hold against a blow: it rolls a moment)
+                    if (!scrape) S.loose = npc::car_slide::rule().loose_time;      // (its handbrake does not hold against a blow: it rolls a moment)
                     T.v = S.v;
                 }
                 // (the striker: an NPC car slows and turns by its own share - it was not touched before; a car that
@@ -5951,9 +5967,9 @@ void VulkanEngine::cars_collide(float dt) {
                 const float worst = std::max(R.ebs_a, R.ebs_b);
                 if (!scrape && worst > 3.0f) { car_lamps_hazard(*A.J, 12.0f); car_lamps_hazard(*T.J, 12.0f); }
                 if (!scrape && worst > 5.0f && authority) security_report(3 /* CarWreck */, p3, std::clamp(worst / 16.0f, 0.2f, 1.0f), 6.0f);
-                if (lg || crash_log) log::infof("[cars] %s%s %s %s%s: %s, closing %.1f m/s, sliding %.1f (gap %.2f m); impulse %.0f + %.0f N s; it goes off at %.1f m/s turning %.2f rad/s, the striker loses %.1f m/s; %.0f kJ gone: as into a wall at %.0f km/h and %.0f km/h",
+                if (lg || crash_log) log::infof("[cars] %s%s %s %s%s: %s, closing %.1f m/s (restitution %.2f), sliding %.1f (gap %.2f m); impulse %.0f + %.0f N s; it goes off at %.1f m/s turning %.2f rad/s, the striker loses %.1f m/s; %.0f kJ gone: as into a wall at %.0f km/h and %.0f km/h",
                                    A.J->dir.c_str(), a_mine ? " (simulated here)" : A.agent >= 0 ? " (NPC)" : "", glm::dot(A.v, A.v) < glm::dot(T.v, T.v) * 0.25f ? "was struck by" : "struck", T.J->dir.c_str(), t_npc ? " (NPC)" : t_mine ? " (simulated here)" : "", scrape ? "a scrape" : car_crash::kind_name(R.kind),
-                                   double(R.closing), double(R.slide), double(gap), double(R.jn), double(R.jt), double(glm::length(dv)), double(spin), double(glm::length(dva)), double(R.energy * 0.001f), double(R.ebs_a * 3.6f), double(R.ebs_b * 3.6f));
+                                   double(R.closing), double(R.restitution), double(R.slide), double(gap), double(R.jn), double(R.jt), double(glm::length(dv)), double(spin), double(glm::length(dva)), double(R.energy * 0.001f), double(R.ebs_a * 3.6f), double(R.ebs_b * 3.6f));
             }
             else if (a_mine && gap < 0.10f && me.driving && me.throttle_in > 0.2f && !(t_npc && (!authority || !npc_))) {
                 // LEANING ON IT UNDER POWER (2026-12-09, the owner: "the player must be able to push other cars better"):
@@ -5972,7 +5988,7 @@ void VulkanEngine::cars_collide(float dt) {
                 else {
                     CarTrafficState::Shove& S = X.shove[T.J];
                     take_over(S);
-                    S.v += n * (acc * dt); S.loose = npc::car_slide::kLooseTime;
+                    S.v += n * (acc * dt); S.loose = npc::car_slide::rule().loose_time;
                     T.v = S.v;
                 }
                 if (lg && frame_number_ % 30 == 0) log::infof("[cars] %s leans on %s%s (%.0f kg on %.0f kg): %.2f m/s2, it moves at %.2f m/s", A.J->dir.c_str(), T.J->dir.c_str(), t_npc ? " (NPC)" : T.race ? " (race)" : "", double(A.mass), double(T.mass), double(acc), double(glm::dot(T.v, n)));

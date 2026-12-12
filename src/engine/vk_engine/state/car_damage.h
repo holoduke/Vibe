@@ -23,7 +23,7 @@ struct VulkanEngine::CarDamageState {
         float toughness = 1.0f;
         // every drawn part of the body that bends (the body's, the doors', the pieces'): where it is
         // in a car's run of jeep_draw_ (from draw_first), which piece, its vertices as built
-        struct Part { size_t offset = 0; int piece = 0; std::vector<Vertex> verts; std::vector<uint32_t> idx; };
+        struct Part { size_t offset = 0; int piece = 0; bool inner = false; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
         car_damage::Cage cage;                                      // as built (made at the first blow: cheap)
         std::vector<car_damage::Frame> rest_f;

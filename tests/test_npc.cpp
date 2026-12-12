@@ -811,10 +811,11 @@ TEST_CASE("npc traffic: a car that is struck is pushed, and drives on", "[npc][t
     run(w, 2.0f);
     const npc::View before = w.state()[size_t(c)];
     REQUIRE(w.push_car(c, glm::vec3(4.0f, 0.0f, -6.0f), 0.8f));          // from the left front: sideways and back
-    run(w, 0.5f);
+    run(w, 0.25f);
     const npc::View hit = w.state()[size_t(c)];
+    INFO("slid " << hit.pos.x - before.pos.x << " m across in 0.25 s");
     REQUIRE(hit.speed < before.speed - 4.0f);         // slowed by what went against it
-    REQUIRE(hit.pos.x > before.pos.x + 0.8f);         // and slid sideways
+    REQUIRE(hit.pos.x > before.pos.x + 0.4f);         // and slid sideways (2026-12-12: the tyres scrub at 8 m/s2 - a 4 m/s slide is over in half a second)
     run(w, 40.0f);
     const npc::View after = w.state()[size_t(c)];
     REQUIRE(after.speed > 18.0f);                     // it drives on

@@ -18,14 +18,27 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace vibe::npc::car_slide {
 
+// (2026-12-12, the owner: "hitting other car results in other car bouncing away too much"; the numbers before: loose
+//  1.5 s, braked 6, scrub 5, spin 3. A standing car shunted at 70 km/h went off at 15 m/s and rolled 1.5 s on almost
+//  free wheels: 40 m. A car that stands has its brake or handbrake on and is in gear; the foot comes off the pedal
+//  only for the moment of the blow - then the wheels drag again. Across its axis a tyre slides at about its grip -
+//  the game's cars hold 0.8 of a gravity of 14.2 m/s2, a sliding tyre some 0.6 of it. Now 19 m for that shunt; a car
+//  pushed sideways at 7 m/s stops in 3 m.)
 constexpr float kRollLoose  = 0.6f;    // m/s2 along the car, brakes off (rolling resistance, a little drag)
-constexpr float kRollBraked = 6.0f;    // m/s2 along the car, brakes on again
-constexpr float kScrub      = 5.0f;    // m/s2 across it: the tyres slide (half a g: they scrub, partly rolling)
-constexpr float kSpinDecay  = 3.0f;    // rad/s2
-constexpr float kLooseTime  = 1.5f;    // s after a blow (or a push) the brakes are off
+constexpr float kRollBraked = 7.5f;    // m/s2 along the car, brakes (or the handbrake and the gear) on again
+constexpr float kScrub      = 8.0f;    // m/s2 across it: the tyres slide sideways
+constexpr float kSpinDecay  = 5.0f;    // rad/s2: the four sliding tyres' moment over the car's yaw inertia
+constexpr float kLooseTime  = 0.3f;    // s after a blow (or while it is pushed) the brakes are off
+
+// VIBE_CRASH_OLD=1: the numbers before 2026-12-12 (loose 1.5 s, braked 6, scrub 5, spin 3) - with car_crash's restitution 0.08,
+// no buckle (car_deform.cpp) and the parts behind the pieces and the glass not bent (jeep_load): the crash as it was, to compare.
+inline bool crash_old() { static const bool b = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }(); return b; }      // VIBE_CRASH_OLD=1: car crashes as before 2026-12-12 (restitution 0.08, the old slide, no buckle, inner parts and glass not bent)
+struct Rule { float roll_loose = kRollLoose, roll_braked = kRollBraked, scrub = kScrub, spin = kSpinDecay, loose_time = kLooseTime; };
+inline const Rule& rule() { static const Rule r = [] { Rule x; if (crash_old()) { x.roll_loose = 0.6f; x.roll_braked = 6.0f; x.scrub = 5.0f; x.spin = 3.0f; x.loose_time = 1.5f; } return x; }(); return r; }
 
 // One step of the slide. `v` world speed on the ground plan, `w` turning (rad/s), `fwd` the car's nose (unit),
 // `loose` the seconds of loose brakes left (counted down here).
@@ -35,12 +48,13 @@ inline void step(glm::vec2& v, float& w, glm::vec2 fwd, float& loose, float dt) 
     if (fl > 1e-4f) fwd /= fl; else fwd = glm::vec2(0.0f, -1.0f);
     float along = glm::dot(v, fwd);
     glm::vec2 side = v - fwd * along;
-    const float da = (loose > 0.0f ? kRollLoose : kRollBraked) * dt;
+    const Rule& R = rule();
+    const float da = (loose > 0.0f ? R.roll_loose : R.roll_braked) * dt;
     along = std::abs(along) > da ? along - std::copysign(da, along) : 0.0f;
     const float sl = glm::length(side);
-    side = sl > kScrub * dt ? side * ((sl - kScrub * dt) / sl) : glm::vec2(0.0f);
+    side = sl > R.scrub * dt ? side * ((sl - R.scrub * dt) / sl) : glm::vec2(0.0f);
     v = fwd * along + side;
-    w = std::abs(w) > kSpinDecay * dt ? w - std::copysign(kSpinDecay * dt, w) : 0.0f;
+    w = std::abs(w) > R.spin * dt ? w - std::copysign(R.spin * dt, w) : 0.0f;
     loose = std::max(0.0f, loose - dt);
 }
 

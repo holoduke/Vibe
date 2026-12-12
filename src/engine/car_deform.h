@@ -34,6 +34,8 @@ constexpr float kCabinGive = 0.10f;      // ... and one of the cabin's
 constexpr float kCellBlend = 0.35f;      // the limit goes from one to the other over this far outside the cell (m)
 constexpr float kFoldLength = 0.15f;     // ridge to ridge (m)
 constexpr float kFoldShare = 0.20f;      // a fold's height as a share of the impact's depth
+constexpr float kBuckleShare = 0.32f;    // a panel along the blow bows out of line by this share of the depth (2026-12-12)
+constexpr float kBuckleLength = 0.26f;   // ... in waves this long, crest to crest (m)
 
 struct Impact {
     glm::vec3 p{0.0f};                   // where (the car's frame, as built)
