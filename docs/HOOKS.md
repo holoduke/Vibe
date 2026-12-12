@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1225 hooks.
+1226 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -96,6 +96,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_COCKPIT_LEVEL` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_COMMUTERS` | `engine/vk_engine/npc_world.cpp` | 250 since 2026-12-10: a quarter of them drive to the shopping centre; 220 before | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_COOK_CONTACT_TRACE` | `anim/offline/raw_clip.cpp` | diagnosis: what the rule saw in this foot | Character animation (`src/anim`, `docs/animation/`) |
+| `VIBE_CRASH_OLD` | `engine/car_deform.cpp`, `npc/car_slide.h` | VIBE_CRASH_OLD=1: no buckle, as before | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_CROWD_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_CROWD_CAM | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_DEBRIS_OLD` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
 | `VIBE_DEBUG_MBRICKS` | `anim/mbricks_planner.cpp` | VIBE_DEBUG_MBRICKS=1: every call of the player's MotionBricks planner on stderr (wish, the target window picked) |  |
@@ -216,7 +217,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_CAGE` | `engine/physics_world.cpp` |  | Cars driven by the cage (2026-11-27, plan F) |
 | `VIBE_LOG_CARRY` | `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_LOG_CARS` | `engine/vk_engine/jeep.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_CAR_DAMAGE` | `engine/vk_engine/car_damage.cpp`, `engine/vk_engine/car_shot.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_LOG_CAR_DAMAGE` | `engine/vk_engine/car_damage.cpp`, `engine/vk_engine/car_shot.cpp` |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_LOG_CAR_RIDE` | `engine/vk_engine/jeep.cpp` |  | Cars driven by the cage (2026-11-27, plan F) |
 | `VIBE_LOG_CAR_SOUND` | `engine/vk_engine/jeep.cpp` |  | Car sound (2026-11-25) |
 | `VIBE_LOG_CAR_SURFACE` | `engine/vk_engine/jeep.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
@@ -577,7 +578,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_MORE_JEEPS` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/player/animlab.cpp` | VIBE_NO_MORE_JEEPS=1: no third players' jeep (the SUVs shown as jeeps stay) | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NO_NAV` | `engine/vk_engine/people/nav_glue.cpp` | VIBE_NO_NAV=1: no navmesh (the fight on nav_simple, the people on their graphs) | Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`) |
 | `VIBE_NO_NET` | `engine/vk_engine/net/multiplayer.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Multiplayer (LAN) |
-| `VIBE_NO_NPC` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | People and cars that live their own life: the NPC engine (2026-11-24) |
+| `VIBE_NO_NPC` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_NO_OBJECTS` | `engine/vk_engine/places/objects.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_PAINT` | `engine/vk_engine/places/signals.cpp`, `engine/vk_engine/render/paint.cpp`, `engine/vk_engine/places/bridges.cpp` +1 | other decks' and sheets' lines are made. With VIBE_NO_PAINT=1, or without the file, the ramps keep their mesh lines. | Painted markings (2026-12-11) |
 | `VIBE_NO_PARTICLE_COLLIDE` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
