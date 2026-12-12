@@ -9854,14 +9854,14 @@ displaced by the layer's height map, with scattered rock meshes on top; the ligh
 - **Loose kit stones on rocky ground** (`objects.cpp`, in the outcrops' layer): on slopes of ~30 - 65 degrees, 2 - 8 a
   5 m cell (more on steeper ground and in patches), 8 - 40 cm across, 40 - 55 % sunk, the rock kit's small pieces; off roads,
   the "rocks" places and the shore band; streamed with the outcrops (32 m cells, LODs, in the TLAS: they cast RT shadows).
-- `VIBE_NO_GROUND_GEO=1` (scene `rm_perf.x` bit 32768; also off with `VIBE_NO_GROUND_RELIEF=1`): round 3 (no finer patches,
+- **OFF by default since round 5** (the coordinator: spiky melted streaks, worse than round 3): `VIBE_GROUND_GEO=1` turns it on (scene `rm_perf.x` bit 32768; `VIBE_NO_GROUND_RELIEF=1` keeps it off). Off = round 3 (no finer patches,
   no displacement). The stones are not behind it.
 
 **Cost** (RTX 4080, the owner's settings in a 1280 x 720 window - his own latest play log shows that window too, so this is
 his size: 640 x 360 inside; on/off runs back to back, one average a view): `terrain_patches` +0.3 .. +0.6 ms (0.4 -> 0.8 .. 1.1),
 the ground and hit passes within their spread; frame sum +0.2 .. +0.85 ms in close rocky views. Flat ground unchanged.
 
-**Pictures** (`build/trshot/ground4_<spot>_pair.png`, left `VIBE_NO_GROUND_GEO=1`, right this round): `rockyslope` (home 269
+**Pictures** (`build/trshot/ground4_<spot>_pair.png`, left without the geometry, right with it): `rockyslope` (home 269
 328, sunlit, ~50 degrees, standing / `_down` looking down / `_downhill`), `heathstone` (home 39 -549, standing / `_down`).
 
 **Not good yet** (honest): (1) It does NOT look like the cobblestones. There is more shape (ledges and stones stand out, the

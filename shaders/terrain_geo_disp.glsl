@@ -13,7 +13,7 @@
 // (the bake is addressed by world position), so nothing swims as the eye moves.
 // Not on faces the bake has no texels for (steeper than ~53 degrees: its use flag): there the displacement as before.
 // Needs u_bake_a / u_bake_n / u_bake_m, kBake*, g_bake_t0 / g_bake_lmin / g_bake_top (terrain_rm_bake.glsl in the
-// terrain's passes; terrain_patch.vert declares its own). Scene rm_perf.x bit 32768 (VIBE_NO_GROUND_GEO=1 off).
+// terrain's passes; terrain_patch.vert declares its own). Scene rm_perf.x bit 32768 (off by default; VIBE_GROUND_GEO=1 on).
 #ifndef TERRAIN_GEO_DISP_GLSL
 #define TERRAIN_GEO_DISP_GLSL
 #define GND_GEO ((int(scene.rm_perf.x) & 32768) != 0)

@@ -295,8 +295,8 @@ void VulkanEngine::update_terrain_patches() {
     static const float kSplit = [] { const char* e = std::getenv("VIBE_TEST_PATCH_SPLIT"); return e ? std::clamp(float(std::atof(e)), 0.75f, 6.0f) : 2.0f; }();
     // BELOW THE OLD FINEST LEVEL (0.25 m; round 4 of "the open ground close up", terrain_geo_disp.glsl): only where the
     // node is steep - its ground rises over half its side - so rock and scree, whose relief is then real geometry, get
-    // vertices 3 - 12 cm apart near the eye; grass and soil keep 0.25 m. VIBE_NO_GROUND_GEO=1 (or VIBE_NO_GROUND_RELIEF=1): never.
-    static const bool kGeoOff = std::getenv("VIBE_NO_GROUND_GEO") != nullptr || std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;      // VIBE_NO_GROUND_GEO=1: no geometry for the rocky ground's relief near the eye (finer patches, terrain_geo_disp.glsl)
+    // vertices 3 - 12 cm apart near the eye; grass and soil keep 0.25 m. OFF by default since 2026-12-12 (round 5): VIBE_GROUND_GEO=1 turns it on (VIBE_NO_GROUND_RELIEF=1: never).
+    static const bool kGeoOff = std::getenv("VIBE_GROUND_GEO") == nullptr || std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;      // VIBE_GROUND_GEO=1: geometry for the rocky ground's relief near the eye (finer patches, terrain_geo_disp.glsl)
     // (the node's OWN bounds, without their margin - tpnodes::margin; a child that borrows its parent's is not split yet)
     const auto fine_ok = [&](int level, int ix, int iz, const TerrainPatchState::Bounds& b, float size) {
         if (level > TerrainPatchState::kOldFinest) return true;
