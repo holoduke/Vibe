@@ -212,6 +212,39 @@ behind, 0.45 m right of the chest along the view, half its pitch, looking past t
 and 5 "behind, wider" (3.2 m back); a capture's strips are the side, the shoulder (camera 4 - it was the game's own, too
 close to judge shoulders) and behind (camera 5): `<out>_<scenario>_{side,shoulder,behind}.png`.
 
+## The face (2026-12-12, agent "aimgrid5")
+
+The lab's aim_walk strip showed the chin on the chest and the back of the neck - much more than the 11 degrees measured
+offline. Two reasons. Offline the numbers were the head ON THE CHEST; nobody had measured where the FACE points. And
+offline ran the shipped asset; the game plays the LaFAN1 cook (`cache/anim/soldier_lafan_v3_*.qanim` - `vibe_animaimgrid
+check <that asset>` runs it offline too), whose aiming idles hold the head 13 degrees down on a chest leaning forward.
+`AnimTuning::debug_head` (`VIBE_LOG_AIMHEAD=1` in the game: `[aimhead]` lines) gives the head's pitch on the chest after
+each stage; on the LaFAN1 cook at a level aim: the clip -13, + the captured aim -13, + the upper body (grid, spread, life
+layers) -13, + the shouldered pose -32 - the face 46 degrees under the horizon, the chest 13. Every step that brings the
+eye to the sight (b, b2, f) does it by pitching the head down; none of the other candidates (the look, the held look, the
+speak layer, the drawn body's fit) adds anything at an aim.
+
+Now (arms(), after the head's turn onto the sight, f): the face is kept no lower than
+the line of sight less `AnimTuning::face_below_line` (0.26 rad, 15 degrees; aiming up the line counts as 20 degrees at most - a
+head tips back only so far) - the head turned up about its own right axis.
+The eye it lifts stays about 2 cm over the sight's line (an optic's height). Doing it before the rifle is placed from the
+eye (c) lifted the rifle with it, and the support wrist went to 26.3 degrees on one body.
+
+| LaFAN1 cook, aim (pitch / yaw) | face against the horizon, before -> after | eye off the line | butt to pocket |
+|---|---|---|---|
+| 0 / 0 | -46 -> -18 (the head on the chest -32 -> -6) | 1.1 -> 2.3 cm (2.3 over it) | 2.0 -> 2.8 cm |
+| +60 / 0 | +18 -> +18 (the floor stops at +20 - 15) | 1.0 -> 1.0 | 2.0 -> 2.0 |
+| -60 / 0 | -78 -> -78 (the floor at -75) | 0.9 -> 0.9 | 2.0 -> 2.0 |
+
+The hold test's worst support wrist, outside aimed: 22.96 / 24.72 degrees (laser / machine gun), the trigger's 5.9 / 3.4.
+
+In the lab (`VIBE_LOG_AIMHEAD=1`, aim_walk, `VIBE_ANIM_TUNE=face_below_line=-1` against the default; `[aimhead]` lines in
+`build/trshot/aimgrid_lab_ag5{before,after}_aimhead.log`): the head on the chest after each stage, walking forward aimed -
+clip -13, + captured aim -13, + upper body -13 .. -14, + shouldered **-35 -> -3**, as drawn the same (the drawn body's fit
+adds nothing; the neck on the chest -24 both: the head carried forward, the chin no longer tucked). The barrel stays on
+the crosshair (0.02 / 0.08 degrees mean / worst in the sweeps), the pops unchanged. Strips:
+`build/trshot/aimgrid_lab_ag5after_aim_walk_shoulder.png` against `aimgrid_lab_ag5before_aim_walk_shoulder.png`.
+
 ## Open
 
 - Lab (2026-12-12, after aimgrid2): the sweeps' pop 4.6 -> 6.0 cm standing, barrel worst 2.9 -> 3.9 degrees - the bore beside the

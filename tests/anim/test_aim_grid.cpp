@@ -41,7 +41,7 @@ void posed(const SkeletonDef& s, const aimgrid::Pose& p, std::vector<glm::quat>&
     }
 }
 
-struct Aimed { float barrel = 0, butt = 0, eye = 0, grid = 0, lift[2] = { 0, 0 }, limits = 0; };      // (lift: radians arms() raised each collarbone; limits: degrees the run-time joint limits would still change)
+struct Aimed { float barrel = 0, butt = 0, eye = 0, grid = 0, lift[2] = { 0, 0 }, limits = 0, face = 0; };      // (lift: radians arms() raised each collarbone; limits: degrees the run-time joint limits would still change)
 
 Aimed aim_at(CharacterAnimator& an, float pitch, float yaw, int frames, bool aiming = true) {
     const float dt = 1.0f / 60.0f;
@@ -81,6 +81,8 @@ Aimed aim_at(CharacterAnimator& an, float pitch, float yaw, int frames, bool aim
         const auto& par = an.set().runtime->skeleton().parents;
         limits::clamp_pose(R, P, std::span<const int>(par.data(), par.size()), limits::joints_of(rig), limits::runtime_table(), sc, &st);
         r.limits = st.worst_deg;
+        const glm::vec3 hf = glm::normalize(glm::quat_cast(glm::mat3(m[size_t(rig[Role::Head])]))) * glm::vec3(0.0f, 0.0f, -1.0f);
+        r.face = std::asin(std::clamp(hf.y, -1.0f, 1.0f));      // (the face against the horizontal, + up)
     }
     return r;
 }
@@ -233,6 +235,9 @@ TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the b
             //  stock instead; what neither reaches the rifle slides into the pocket, at most 7 cm - the corners aiming down)
             CHECK(r[1].butt < 0.07f);
             CHECK(r[1].eye < 0.04f);
+            // (aimgrid5: the face no lower than the line of sight less AnimTuning::face_below_line - the chin was on the chest, the
+            //  face 46 degrees under a level aim)
+            CHECK(r[1].face > std::min(p, 0.35f) - AnimTuning{}.face_below_line - 6.0f * kDeg);      // (the neck's roll after it, g, turns a face aimed steeply down a few degrees further)
             for (int g = 0; g < 2; ++g) {
                 CHECK(r[g].lift[1] < an_lift_max + 0.01f);      // (the trigger collarbone: AnimTuning::clav_lift_max, 12 degrees)
                 CHECK(r[g].lift[0] < an_lift_max + 0.01f);
@@ -242,7 +247,7 @@ TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the b
             worst_on_butt = std::max(worst_on_butt, r[1].butt); worst_off_butt = std::max(worst_off_butt, r[0].butt);
         }
     INFO("worst eye off the line " << worst_on_eye * 100.0f << " cm (without " << worst_off_eye * 100.0f << "), butt " << worst_on_butt * 100.0f << " cm (without " << worst_off_butt * 100.0f << ")");
-    CHECK(worst_on_eye <= worst_off_eye + 0.01f);
+    CHECK(worst_on_eye <= worst_off_eye + 0.015f);      // (aimgrid5: the face's floor lifts the eye a couple of centimetres over the line; the bound above is what counts)
 }
 
 TEST_CASE("real asset: the aim grid comes and goes with the aim, without a pop", "[anim][aimgrid][asset]") {

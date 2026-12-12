@@ -193,6 +193,13 @@ glm::quat CharacterAnimator::model_rotation(int joint) const {
     return q;
 }
 
+float CharacterAnimator::head_pitch_on_chest() const {
+    const Rig& rig = set_.runtime->rig();
+    if (rig[Role::Spine2] < 0 || rig[Role::Head] < 0) return 0.0f;
+    const glm::vec3 f = glm::inverse(model_rotation(rig[Role::Spine2])) * model_rotation(rig[Role::Head]) * glm::vec3(0.0f, 0.0f, -1.0f);
+    return glm::degrees(std::asin(std::clamp(f.y, -1.0f, 1.0f)));
+}
+
 void CharacterAnimator::rotate_in_model(int joint, const glm::quat& q) {
     const int p = set_.runtime->skeleton().parents[size_t(joint)];
     const glm::quat P = p >= 0 ? model_rotation(p) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
@@ -374,12 +381,16 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     pelvis_and_warp(in, v_local, speed, yaw_rate_, a_local);
     if (base_w_ < 0.5f) turn_in_place(in, speed);
     else { legs_yaw_ = 0.0f; legs_turning_ = false; }                 // (the model turns the body itself)
+    if (tuning.debug_head) dbg_.head_stage[0] = head_pitch_on_chest();      // (the clip)
     aim_data_layer(in);                  // (2026-12-11: a captured aim's upper body under the aim - LaFAN1)
+    if (tuning.debug_head) dbg_.head_stage[1] = head_pitch_on_chest();      // (+ the captured aim)
     upper_body(in);
+    if (tuning.debug_head) dbg_.head_stage[2] = head_pitch_on_chest();      // (+ the grid, the procedural spread, the life layers)
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.foot_ik && in.lod <= 1) feet(in, v_local, speed, glm::length(a_local));
     arms(in);
     rt.local_to_model(*ctx_, pose_, model_);
+    if (tuning.debug_head) dbg_.head_stage[3] = head_pitch_on_chest();      // (+ the shouldered pose)
     }
     rest_layer(in);                       // (forearms on a counter in front: hold_layer.cpp)
     hold_layer(in, dt);                   // (hands on what is carried: hold_layer.cpp)
@@ -390,6 +401,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     post_.apply(pose_, dt, tuning.lod_halflife, pose_);
     if (post_.active()) rt.local_to_model(*ctx_, pose_, model_);
     post_lod_ = in.lod;
+    if (tuning.debug_head) dbg_.head_stage[4] = head_pitch_on_chest();      // (the pose handed on)
 
     // A pose that is not finite is never handed on: the last good one stands in, and it is counted.
     if (!pose_is_valid(pose_) || !pose_is_valid(model_)) {
@@ -2318,6 +2330,22 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     if (left < 0.003f) break;
                 }
             }
+            // THE FACE NO LOWER THAN THE LINE OF SIGHT LESS tuning.face_below_line (2026-12-12, agent "aimgrid5"; the lab: "the chin on the
+            // chest, the back of the neck showing"). Every step that brings the eye to the sight - the stance's own head (LaFAN's
+            // aiming idles: 13 degrees down on the chest), b, b2 and f - pitched the HEAD down to move the EYE, and nothing looked at
+            // where the face then pointed: at a level aim 46 degrees under the horizon (the drawn soldier's chin on his chest). A
+            // shooter's face on the stock looks along it, a little down. After f (below) the head is turned up about its own right
+            // axis to that floor; the eye it lifts stays a couple of centimetres over the sight's line (an optic's height). (Done
+            // BEFORE the rifle is placed from the eye, the rifle rose with it and the support wrist went past 25 degrees on one body.)
+            auto face_floor = [&](glm::vec3 line) {
+                if (head < 0 || tuning.face_below_line < 0.0f || glm::dot(line, line) < 1e-8f) return;
+                const glm::vec3 hf = model_rotation(head) * glm::vec3(0.0f, 0.0f, -1.0f);
+                const float fp = std::asin(std::clamp(hf.y, -1.0f, 1.0f)), lo = std::min(std::asin(std::clamp(glm::normalize(line).y, -1.0f, 1.0f)), 0.35f) - tuning.face_below_line;      // (aiming up, the floor stops at 20 degrees less that: a head tips back only so far, the eye then turns up)
+                glm::vec3 ax = glm::cross(hf, glm::vec3(0.0f, 1.0f, 0.0f));
+                if (fp >= lo || glm::dot(ax, ax) < 1e-8f) return;
+                rotate_in_model(head, glm::angleAxis((lo - fp) * sw, glm::normalize(ax)));
+                rt.local_to_model(*ctx_, pose_, model_, head);
+            };
             // the aim point (other players' copies: 60 m along their aim)
             const glm::vec3 eye0 = eye_now();
             const glm::vec3 T = in.has_aim_point && glm::length(in.aim_point - eye0) > 1.0f ? in.aim_point
@@ -2369,6 +2397,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     rt.local_to_model(*ctx_, pose_, model_, j);
                 };
                 turn_to(head, 0.16f);          // (the head alone: the neck would add pitch)
+                face_floor(d);                 // (the face no lower than the line less face_below_line: above, aimgrid5)
             }
             // g: what is left of the eye's offset from the line of sight, by its direction in the
             //    rifle's frame: SIDEWAYS a roll at the base of the neck about the line (at most 0.20 rad - 0.13 until 2026-12-12: the face now

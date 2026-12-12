@@ -565,6 +565,10 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   19) with `WeaponDef::l_roll_twist` 2.1 (was 1.4: the support hand may go further round the fore-end - a higher rifle put
   the support wrist past 25 degrees on one cast body at 1.4; aim_grid.md "The head, solved"). The lab has two aim cameras (F5: 4 over the shoulder, 5 behind) and a
   capture writes a third strip, `_behind`.
+  (aimgrid5) RULE: shouldered, the FACE looks no lower than the line of sight less `face_below_line` (15 degrees; arms(),
+  after the head's turn onto the sight) - every step that put the eye on the sight did it by pitching the head down, and the
+  drawn chin lay on the chest (the face 46 degrees under a level aim). `VIBE_LOG_AIMHEAD=1`: the head's pitch on the chest
+  after each stage of the animator and as drawn (`[aimhead]` lines; AnimTuning::debug_head, AnimDebug::head_stage).
   (2026-12-12, agent "gait"; "our player is drunk, the pose too crumbled") The cook keeps only an UPRIGHT gait:
   `lafan_takes` has no walk3 / walk4 / walk2 s4 (stylised walks); `cut_take` drops frames bent over or walking hunched
   (`lafan_upright`: `frame_posture` trunk lean against `lafan_max_trunk_lean(speed)`, a standing knee); the capture's knee

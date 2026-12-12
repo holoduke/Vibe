@@ -77,14 +77,19 @@ struct Shot {
     float clav_up[2] = { 0, 0 }, clav_fwd[2] = { 0, 0 };   // degrees each collarbone is lifted / brought forward from rest, in the chest's frame
     float eye_over_shoulder = 0;                          // cm the right eye is over the right shoulder joint, along the chest's up
     float lift[2] = { 0, 0 };                             // degrees arms() lifted each collarbone over the pose's own (AnimDebug::clav_e0)
+    float head_stage[5] = { 0, 0, 0, 0, 0 };             // (AnimDebug::head_stage)
+    float face_world = 0, chest_world = 0;                // degrees: the head's and the chest's forward against the horizontal (+ up)
     float wtwist[2] = { 0, 0 }, wbend[2] = { 0, 0 };      // degrees: each hand's twist about the forearm and its bend, against the forearm
 };
 
 Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
     CharacterAnimator an(set);
     an.tuning.aim_grid = grid;
+    an.tuning.debug_head = true;
     if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }
     if (const char* w = std::getenv("AIMGRID_WELD")) an.tuning.stock_weld = float(std::atof(w));      // (to try a weld)
+    if (const char* w = std::getenv("AIMGRID_FACE")) an.tuning.face_below_line = float(std::atof(w));
+    if (const char* w = std::getenv("AIMGRID_POCKETY")) an.weapon.shoulder_pocket.y = float(std::atof(w));
     if (std::getenv("AIMGRID_NOBORE")) an.tuning.bore_to_point = 0.0f;                               // (as before aimgrid3)      // (as before aimgrid2)
     {   // the third-person weapon style (tps.cpp tps_weapon_style)
         WeaponDef& w = an.weapon;
@@ -153,6 +158,8 @@ Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
         s.eye_over_shoulder = glm::dot(s.eye - s.P[size_t(rig[Role::RightArm])], glm::normalize(rot(Role::Spine2) * glm::vec3(0, 1, 0))) * 100.0f;
         for (int side = 0; side < 2; ++side) {
             const int c = rig[side ? Role::RightShoulder : Role::LeftShoulder], u = rig[side ? Role::RightArm : Role::LeftArm];
+            for (int k = 0; k < 5; ++k) s.head_stage[k] = an.debug().head_stage[k];
+            { const glm::vec3 hf = rot(Role::Head) * glm::vec3(0.0f, 0.0f, -1.0f), cf = rot(Role::Spine2) * glm::vec3(0.0f, 0.0f, -1.0f); s.face_world = std::asin(std::clamp(hf.y, -1.0f, 1.0f)) * kDeg; s.chest_world = std::asin(std::clamp(cf.y, -1.0f, 1.0f)) * kDeg; }
             s.lift[side] = (girdle::elevation(s.P[size_t(u)] - s.P[size_t(c)]) - an.debug().clav_e0[side]) * kDeg;
             const int f = rig[side ? Role::RightForeArm : Role::LeftForeArm], h = rig[side ? Role::RightHand : Role::LeftHand];
             const glm::quat Rf = glm::normalize(glm::quat_cast(glm::mat3(m[size_t(f)]))), Rh = glm::normalize(glm::quat_cast(glm::mat3(m[size_t(h)])));
@@ -250,6 +257,8 @@ void row_out(const char* what, float pitch, float yaw, const Shot& s) {
                 double(s.clav_fwd[1]), double(s.eye_over_shoulder));
     std::printf("|   | | | collarbone lift by arms(): L %+.0f R %+.0f | wrist L twist %+.0f bend %.0f, R twist %+.0f bend %.0f | | | | | | |\n", double(s.lift[0]), double(s.lift[1]),
                 double(s.wtwist[0]), double(s.wbend[0]), double(s.wtwist[1]), double(s.wbend[1]));
+    std::printf("|   | | | head on the chest (deg, + up): clip %+.0f, + captured aim %+.0f, + upper body %+.0f, + shouldered %+.0f, handed on %+.0f; the face %+.0f and the chest %+.0f against the horizontal | | | | | | | |\n",
+                double(s.head_stage[0]), double(s.head_stage[1]), double(s.head_stage[2]), double(s.head_stage[3]), double(s.head_stage[4]), double(s.face_world), double(s.chest_world));
 }
 
 int check_main(int, char** argv) {
@@ -406,6 +415,8 @@ int hold_main(int, char** argv) {
                     CharacterAnimator a(set);
                     hold_probe::weapon_as_game(a.weapon, gun == 1, view == 1);
                     if (const char* e = std::getenv("AIMGRID_WELD")) a.tuning.stock_weld = float(std::atof(e));
+                    if (const char* e = std::getenv("AIMGRID_FACE")) a.tuning.face_below_line = float(std::atof(e));
+                    if (const char* e = std::getenv("AIMGRID_POCKETY")) a.weapon.shoulder_pocket.y = float(std::atof(e));
                     if (const char* e = std::getenv("AIMGRID_LTOP")) a.weapon.l_elbow_top = float(std::atof(e));         // (to try: the support elbow's top over the shoulder joint)
                     if (const char* e = std::getenv("AIMGRID_LALONG")) a.weapon.l_along_max = float(std::atof(e));
                     if (const char* e = std::getenv("AIMGRID_LROLL")) a.weapon.l_roll = float(std::atof(e));

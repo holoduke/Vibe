@@ -271,6 +271,7 @@ void VulkanEngine::init_player_body() {
     body_animator_ = std::make_unique<anim::CharacterAnimator>(anim_set_);
     anim::apply_player_tuning(body_animator_->tuning, anim_set_.db);      // (the player's own: anim/player_tuning.h)
     apply_anim_tuning(body_animator_->tuning);
+    if (std::getenv("VIBE_LOG_AIMHEAD")) body_animator_->tuning.debug_head = true;      // ([aimhead] lines: body_push_pose)
     anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
     log::infof("[body] animation: %s, %d clips (%.1f MB compressed), motion database %u frames (%.1f MB), %zu jumps",
                anim_set_.runtime->name(), anim_set_.runtime->num_clips(), double(anim_set_.runtime->clip_bytes()) / 1048576.0,
@@ -336,6 +337,7 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "stock_weld") t.stock_weld = v;                     // (2026-12-12, aimgrid2: the face down onto the stock; 0 = off)
         else if (k == "arm_settle") t.arm_settle = v;                     // (2026-12-12, aimgrid2: a rifle arm's bones rolled as drawn; 0 = off)
         else if (k == "bore_to_point") t.bore_to_point = v;               // (2026-12-12, aimgrid3: shouldered, the bore through the aim point; 0 = the sight line)
+        else if (k == "face_below_line") t.face_below_line = v;           // (2026-12-12, aimgrid5: radians the face may look under the line of sight, shouldered; < 0 = no floor)
         else log::warnf("[body] VIBE_ANIM_TUNE: unknown name '%s'", k.c_str());
     }
 }
@@ -1283,6 +1285,21 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
             build_fit::inline_elbow(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, fr, t_build_fit->inl_top[s], k);
             build_fit::settle_arm(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, rest_of(arm.mid) - rest_of(arm.root), rest_of(arm.end) - rest_of(arm.mid), k);
         }
+    // VIBE_LOG_AIMHEAD=1 (2026-12-12, agent "aimgrid5"): twice a second, the local player's head pitch on his chest after each
+    // stage of the animator (AnimDebug::head_stage) and as drawn on this body (after the fit, the limb guard, the joint limits)
+    if (static const bool kLogHead = std::getenv("VIBE_LOG_AIMHEAD") != nullptr; kLogHead && t_player_body && body_animator_ && frame_number_ % 30 == 0) {
+        static const int kS2 = body_bone("Spine2"), kNeckB = body_bone("Neck"), kHeadB = body_bone("Head");
+        if (kS2 >= 0 && kHeadB >= 0 && kNeckB >= 0 && size_t(std::max({ kS2, kHeadB, kNeckB })) < nb) {
+            auto pitch_on = [&](int a, int b) {
+                const glm::vec3 f = glm::transpose(body_R_[size_t(a)]) * (body_R_[size_t(b)] * glm::vec3(0.0f, 0.0f, -1.0f));
+                return glm::degrees(std::asin(glm::clamp(f.y, -1.0f, 1.0f)));
+            };
+            const auto& hs = body_animator_->debug().head_stage;
+            log::infof("[aimhead] frame %llu aim %.2f: head on chest (deg, + up) - clip %+.1f, captured aim %+.1f, upper body %+.1f, shouldered %+.1f, animator out %+.1f; drawn: neck on chest %+.1f, head on chest %+.1f",
+                       static_cast<unsigned long long>(frame_number_), double(body_animator_->sight_weight()), double(hs[0]), double(hs[1]), double(hs[2]), double(hs[3]), double(hs[4]),
+                       double(pitch_on(kS2, kNeckB)), double(pitch_on(kS2, kHeadB)));
+        }
+    }
     if (log_arms) {
         mark_arms(3);
         static const int kHipL = body_bone("LeftUpLeg"), kHipR = body_bone("RightUpLeg"), kHj = body_bone("Hips"), kNk = body_bone("Neck");

@@ -332,6 +332,10 @@ struct AnimTuning {
     // (2026-12-12, aimgrid2) a rifle's arms: their bones turned about themselves as the drawn body's are (anim/arm_swivel.h
     // settle_rolls: half the hand's turn about the forearm in the forearm). 0 = the whole turn in the wrist, as before.
     float arm_settle = 1.0f;
+    // (2026-12-12, aimgrid5) shouldered, seen from outside: the face (the head's forward) is kept no lower than the line of sight
+    // less this (radians). < 0: no floor (as before: at a level aim the face pointed 46 degrees under the horizon).
+    float face_below_line = 0.26f;       // (arms(): after the head's turn onto the sight, step f)
+    bool  debug_head = false;            // (2026-12-12, aimgrid5) AnimDebug::head_stage: the head's pitch on the chest after each stage (VIBE_LOG_AIMHEAD)
     // (2026-12-12, aimgrid3) shouldered, seen from outside: the rifle turned about its rear sight until its BORE goes through the
     // aim point (arms() step h; the line of sight runs parallel to it the sight's height above). 0 = the sight line on it and
     // the bore beside it (as before: 2 - 4 degrees off a point a few metres away).
@@ -625,6 +629,9 @@ struct AnimDebug {
     float recoil = 0.0f, reload = 0.0f, equip = 0.0f;
     int   lod = 0;
     float update_ms = 0.0f, search_ms = 0.0f;
+    // (2026-12-12, aimgrid5; AnimTuning::debug_head) the head's pitch on the chest (degrees, + up: the head's forward in Spine2's frame)
+    // after each stage: the clip, + the captured aim, + upper_body (grid, spread, life layers), + arms (the shouldered pose), handed on
+    float head_stage[5] = { 0, 0, 0, 0, 0 };
 };
 
 class CharacterAnimator {
@@ -692,6 +699,7 @@ private:
     void lower_body(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, float ground_dist);
     void pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, glm::vec2 accel_local);
     void upper_body(const CharacterAnimationInput& in);
+    float head_pitch_on_chest() const;      // (degrees, + up; AnimDebug::head_stage)
     // (2026-12-11) The upper body of a real aim (LaFAN1's lafan_aim_stand, cooked on this machine) under the aim, before the
     // grips are reached for: spine and collarbones. Nothing when the set has no such clip (the shipped database).
     void aim_data_layer(const CharacterAnimationInput& in);
