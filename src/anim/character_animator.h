@@ -270,6 +270,9 @@ struct AnimTuning {
     // THE PLANT PIVOT OF A TURN ABOUT (2026-12-12, "gait4"; lower_body): the travel or the wish more than turn_pivot_angle off the
     // facing at over turn_pivot_speed m/s holds the search off for turn_pivot_time s and the planted foot as a pivot (0: off)
     float turn_pivot_time = 0.0f, turn_pivot_angle = 2.09f, turn_pivot_speed = 1.0f;
+    float turn_pivot_flat = 0.04f;        // (gait5) the ground within 0.6 m no more than this off level (m), else no pivot
+    bool  turn_pivot_air = false;         // (gait5) true: a pivot may start with both feet off the ground (a run strafe's reversal: nothing to pivot on, 1.2 -> 3.6 cm/s)
+    bool  turn_pivot_setoff = false;      // (gait5) true: also a set-off the other way after a stop and a turn in place (measured mixed: character_animator.cpp)
     bool  touchdown = true;              // a foot taken hold of is held where it was drawn the frame before, not where the pose has it now (round 3, 2026-12-02)
     float touchdown_share = 0.15f;        // ... by at most this share of what a held foot may lag at that pace (foot_lock_break .. _fast)
     bool  reach_keep = true;             // a foot not held is kept within lock_reach of its hip (below 5 m/s; and in a recovery step)
@@ -776,6 +779,7 @@ private:
     glm::vec3 action_ref_hips_{0.0f};          // where that clip has the hips at its end (or start), model space
     MatcherState match_;
     float        pivot_turn_ = 0.0f, pivot_cool_ = 0.0f;      // a turn about's plant pivot: seconds left, seconds before another (gait4)
+    glm::vec2    pivot_lag_v_{0.0f};                         // the world velocity eased over 0.3 s: a reversal is against it (gait5)
     AirborneState air_;
     MatcherOutput cur_;                   // what the lower body is playing
     bool   started_ = false, have_good_ = false;

@@ -247,6 +247,22 @@ TEST_CASE("gait: the player's run turn about pivots on its planted foot (LaFAN1 
     CHECK(b.slide_worst < a.slide_worst);
 }
 
+TEST_CASE("gait: the plant pivot keeps off starts, stairs and slopes", "[anim][gait]") {
+    // (2026-12-12, "gait5": the back-pedal's start the other way pivoted, 1.1 -> 2.6 cm/s; on the stairs the pivot held a foot
+    //  on one tread while the body went on, 17 -> 35 cm pop)
+    const AnimationSet* set = lafan();
+    if (!set) { WARN("no LaFAN1 cook in cache/anim (the game makes it at its first start): skipped"); return; }
+    for (const char* name : { "lab_backpedal", "lab_stairs", "lab_ramp20" }) {
+        INFO(name);
+        gait::Options off;
+        off.tune.push_back({ "turn_pivot_time", 0.0f });
+        const gait::Metrics a = gait::run(*set, *gait::find_scenario(name), nullptr, off), b = gait::run(*set, *gait::find_scenario(name));
+        INFO("slide " << a.slide << " -> " << b.slide << " cm/s, pop " << a.pop_cm << " -> " << b.pop_cm << " cm");
+        CHECK(b.slide <= a.slide + 0.3f);
+        CHECK(b.pop_cm <= a.pop_cm + 2.0f);
+    }
+}
+
 TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it ends with", "[anim][gait]") {
     // (2026-12-12, "gait4": the last second's path features stopped at the piece's last frame - the request "go on" fitted it
     //  less and less, and the matcher jumped back half a stride, mirrored, every 0.4 s)

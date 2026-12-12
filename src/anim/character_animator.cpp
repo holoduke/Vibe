@@ -945,7 +945,30 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
             const float wish_off = wish_l > 0.1f ? std::abs(std::atan2(wl.x, -wl.y)) : 0.0f;
             pivot_turn_ = std::max(0.0f, pivot_turn_ - dt);
             pivot_cool_ = std::max(0.0f, pivot_cool_ - dt);
-            if (tuning.turn_pivot_time > 0.0f && in.face_travel && pivot_turn_ <= 0.0f && pivot_cool_ <= 0.0f && !airborne && in.crouch < 0.5f &&
+            // (2026-12-12, "gait5") flat ground only, and never under MotionBricks: on the stairs a pivot held a foot on one
+            // tread while the body went on to the next, and let go of it there (the stairs' pop 18 -> 34 cm)
+            bool flat = in.base_override == nullptr;
+            if (flat && in.ground_height) {
+                const float h0 = in.ground_height(in.ground_user, in.position.x, in.position.z);
+                for (glm::vec2 o : { glm::vec2(0.6f, 0.0f), glm::vec2(-0.6f, 0.0f), glm::vec2(0.0f, 0.6f), glm::vec2(0.0f, -0.6f) })
+                    flat = flat && std::abs(in.ground_height(in.ground_user, in.position.x + o.x, in.position.z + o.y) - h0) < tuning.turn_pivot_flat;
+            }
+            if (!flat) pivot_turn_ = 0.0f;
+            // (2026-12-12, "gait5") a reversal, not a start: the way the body went a moment ago (its velocity, eased over 0.3 s)
+            // at a pace, and the way it goes or is asked to go now more than turn_pivot_angle from it. A start from rest the
+            // other way (the back-pedal's: the body turns round as it sets off) pivoted, and slid 0.9 -> 2.7 cm/s
+            const glm::vec2 vw(in.velocity.x, in.velocity.z);
+            if (glm::length(vw) > 15.0f) pivot_lag_v_ = glm::vec2(0.0f);      // (a teleport, not a pace: the lab puts the body at each spot)
+            else pivot_lag_v_ += (vw - pivot_lag_v_) * (1.0f - std::exp(-dt / 0.3f));
+            bool reversal = false;
+            // (still going the old way; turn_pivot_setoff also takes a stop, a turn in place and a set-off the other way - in the lab
+            //  the ramp's turn at its end 19.2 -> 4.7 cm/s, but the stairs' top landing 4.3 -> 6.1 cm/s and pop 18 -> 24 cm: off)
+            if (glm::length(pivot_lag_v_) > tuning.turn_pivot_speed && (tuning.turn_pivot_setoff || glm::dot(vw, pivot_lag_v_) > 0.0f)) {
+                const glm::vec2 now_dir = wish_l > 0.1f ? wish : vw;
+                if (glm::length(now_dir) > 1e-3f)
+                    reversal = std::acos(std::clamp(glm::dot(glm::normalize(now_dir), glm::normalize(pivot_lag_v_)), -1.0f, 1.0f)) > tuning.turn_pivot_angle;
+            }
+            if (tuning.turn_pivot_time > 0.0f && flat && reversal && (tuning.turn_pivot_air || cur_.contact[0] || cur_.contact[1]) && in.face_travel && pivot_turn_ <= 0.0f && pivot_cool_ <= 0.0f && !airborne && in.crouch < 0.5f &&
                 speed > tuning.turn_pivot_speed && std::max(travel, wish_off) > tuning.turn_pivot_angle) {
                 pivot_turn_ = tuning.turn_pivot_time;
                 pivot_cool_ = tuning.turn_pivot_time + 0.4f;

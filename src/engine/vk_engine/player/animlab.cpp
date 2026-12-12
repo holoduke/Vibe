@@ -410,6 +410,13 @@ void VulkanEngine::animlab_after_pose() {
     R.seconds += dt; ++R.frames;
     R.speed_sum += glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
     const float feet_y = player_.position.y - 0.9f;
+    {   // (gait5: with VIBE_ANIMLAB_SLIDE_LOG, each start of a turn about's plant pivot, AnimTuning::turn_pivot_time)
+        static bool was = false;
+        if (std::getenv("VIBE_ANIMLAB_SLIDE_LOG") && d.pivot && !was)
+            log::infof("[animlab] pivot %s t %.2f: speed %.2f anim %.2f, clip %s, contact %d%d", S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].name : "-",
+                       double(S.t - lab::kSettle), double(d.speed), double(d.anim_speed), d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", int(d.contact[0]), int(d.contact[1]));
+        was = d.pivot;
+    }
     for (int k = 0; k < 2; ++k) {
         const int j = S.j_feet[k];
         if (j < 0 || size_t(j) >= m.size()) continue;

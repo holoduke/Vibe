@@ -460,6 +460,55 @@ The lab (main 3ab8e013 with gait3, against gait4 as shipped: cook v4 + the pivot
 | stairs | 4.3 (328), 0.90, 18.4 | 3.0 (122), 1.07, **33.7** | 2.7 (152) |
 | walk, run, sprint, shoot, ramp10 | 2.7, 1.8, 2.0, 1.4, 1.4 | the same (ramp10 1.6) | |
 
+## Motion, round 5 (2026-12-12, agent "gait5"): the plant pivot only where it helps
+
+The round-4 pivot fired wherever the travel was more than 120 degrees off the facing. Traced, its costs had three causes,
+each now a condition of `lower_body`'s pivot (`AnimTuning::turn_pivot_*`):
+
+1. **Stairs pop (18 -> 34 cm).** A pivot on the stairs held a foot on one tread while the body went on to the next, then
+   let go. Now: level ground only (the ground 0.6 m around within `turn_pivot_flat` = 4 cm), never under MotionBricks
+   (`in.base_override`). A pivot already running ends when the ground stops being level.
+2. **Back-pedal, and starts (0.9 -> 2.7 cm/s).** Offline, the back-pedal's start (from rest, the body turning round as
+   it sets off) pivoted. Now it has to be a reversal: the body's velocity eased over 0.3 s (`pivot_lag_v_`) at a pace,
+   the way it goes or is asked to go more than `turn_pivot_angle` from it, and the body still going the old way. In the lab
+   the back-pedal never pivots (the pivot log below shows none): its 2.7 cm/s is a clip switch at its walk-to-run change
+   (a blend of 7.7), carried in from the scenarios before it - the same with the pivot off. A teleport (the lab puts the
+   body at each spot) resets the eased velocity.
+3. **Strafe (6.1 -> 6.7 cm/s).** The run strafe's reversal pivoted with both feet in the air, so there was nothing to
+   pivot on. The run played on through the reversal, and the search that came back after it jumped (path-only fallback,
+   blend 8.8) to a 1.6 m/s clip under a 4 m/s body, and the held foot dragged. Now a foot has to be down when it starts
+   (`turn_pivot_air` false). Offline strafe 3.6 -> 1.2 cm/s, the same as with no pivot. In the lab 6.7 -> 5.3.
+
+**The set-off the other way** (`turn_pivot_setoff`, off): a stop, a 0.4 s turn in place and a run back. The round-4 pivot
+took it, and that was the 20-degree ramp's gain (its turn at the far end: 19.2 -> 4.7 cm/s in the lab, the 34 cm lag). It
+is the same move on the stairs' top landing, where it cost 4.3 -> 6.1 cm/s and 18 -> 24 cm pop. Level ground within
+1.2 m does not tell the two apart. Off, so nothing is worse than main. `VIBE_ANIM_TUNE=turn_pivot_setoff=1` turns it on.
+
+Not done: **the captured pivot** (the clean set's 180 - 230-degree walking turns as the pivot's motion instead of a held
+search). **Duration** 0.15 s stays: 0.2 - 0.3 s move single fallback switches around and help one scenario while hurting
+another.
+
+The lab (`VIBE_ANIMLAB_SLIDE_LOG` now also logs each pivot start), main = gait3's lab run, gait4 = round 4 as shipped,
+gait5 = as shipped, gait5 + setoff = `turn_pivot_setoff` on. Planted slide cm/s (worst), pop cm. Pictures:
+`build/trshot/gait5_lab/`.
+
+| scenario | main | gait4 | gait5 | gait5 + setoff |
+|---|---|---|---|---|
+| turn180 | 20.7 (1154), 18.5 | 1.1 (37), 14.8 | **1.1 (37), 14.8** | 1.1 (37) |
+| turn90 | 2.6 (327), 16.8 | 1.0 (33), 18.4 | 1.0 (33), 18.4 | 1.0 (33) |
+| strafe | 6.1 (437), 14.9 | 6.7 (399), 18.2 | **5.3 (280), 14.4** | 5.3 (280) |
+| stairs | 4.3 (328), 18.4 | 3.0 (122), **33.7** | **4.3 (328), 18.4** | 6.1 (328), 24.2 |
+| ramp20 | 20.6 (626), 23.2 | 2.9 (252), 14.7 | 19.2 (626), 19.0 | **4.7 (274)**, 23.2 |
+| ramp10 | 1.4 (30), 14.6 | 1.6 (30), 16.0 | 1.4 (30), 15.5 | 1.6 (30), 16.0 |
+| backpedal | 0.9 (11), 10.8 | 2.7 (306), 8.6 | 2.7 (306), 8.6 | 2.7 (306) |
+| start_stop | 4.2 (333), 18.4 | 4.7 (333), 18.4 | 4.7 (333), 18.4 | 4.7 (333) |
+| aim_walk (flips /s) | 2.9, 1.55 | 2.8, 1.18 | 2.8, 1.18 | 2.8, 1.18 |
+| walk, run, sprint, shoot | 2.7, 1.8, 2.0, 1.4 | the same | the same | the same |
+
+Offline (cook v4, the LaFAN1 set): lab_turn180 0.1 cm/s (pivot off: 2.0), lab_strafe 1.2, lab_backpedal 1.1, lab_stairs
+7.2 / pop 16.8 - each the same as with the pivot off, except the turn about. Test `[gait]`: the pivot keeps off starts,
+stairs and slopes (back-pedal, stairs, ramp: no worse slide or pop than with it off).
+
 ## For the other animation work
 
 - **MotionBricks targets** (`mbricks_planner.cpp`, its prefix list `Neutral_ / Crouched_ / cmu_ / hy_`): with LaFAN on, the

@@ -12,8 +12,9 @@
 //                      there the foot slid over the ground
 //   plant pivot        (2026-12-12, "gait4") a turn about over 120 degrees at over 1 m/s, not aiming, LaFAN1 set, holds the search 0.15 s and
 //                      turns the body over the planted foot (AnimTuning::turn_pivot_time; the lab's run turn about 20.7 -> 1.1 cm/s,
-//                      its worst frame 1154 -> 37; the ramp's turn at the foot 20.6 -> 2.9; costs: the stairs' pop 18 -> 34 cm,
-//                      the back-pedal 0.9 -> 2.7 cm/s) - docs/animation/lafan.md "Motion, round 4"
+//                      its worst frame 1154 -> 37; the ramp's turn at the foot 20.6 -> 2.9; its round-4 costs - the
+//                      stairs' pop, the back-pedal, the strafe - gone in round 5: only a reversal while still going the old
+//                      way, a foot down, on level ground, no MotionBricks) - docs/animation/lafan.md "Motion, round 4" and "round 5"
 #include "anim/character_animator.h"
 
 namespace vibe::anim {
