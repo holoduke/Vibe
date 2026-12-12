@@ -80,7 +80,9 @@ struct Shot {
 Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
     CharacterAnimator an(set);
     an.tuning.aim_grid = grid;
-    if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }      // (as before aimgrid2)
+    if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }
+    if (const char* w = std::getenv("AIMGRID_WELD")) an.tuning.stock_weld = float(std::atof(w));      // (to try a weld)
+    if (std::getenv("AIMGRID_NOBORE")) an.tuning.bore_to_point = 0.0f;                               // (as before aimgrid3)      // (as before aimgrid2)
     {   // the third-person weapon style (tps.cpp tps_weapon_style)
         WeaponDef& w = an.weapon;
         w.ready_shift = glm::vec3(0.0f, -0.20f, -0.08f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
@@ -308,12 +310,15 @@ int sweep_main(int, char** argv) {
         CharacterAnimator an(set);
         an.tuning.aim_grid = float(g);
         if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }
+    if (const char* w = std::getenv("AIMGRID_WELD")) an.tuning.stock_weld = float(std::atof(w));      // (to try a weld)
+    if (std::getenv("AIMGRID_NOBORE")) an.tuning.bore_to_point = 0.0f;                               // (as before aimgrid3)
         WeaponDef& w = an.weapon;
         w.ready_shift = glm::vec3(0.0f, -0.20f, -0.08f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
         w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.09f;
         const float dt = 1.0f / 60.0f;
         std::vector<glm::vec3> p0, p1;
         float worst = 0.0f; const char* wj = ""; float wt = 0.0f;
+        float bsum = 0.0f, bworst = 0.0f, bt = 0.0f; int bn = 0;      // (the barrel against the way to the aim point, degrees)
         int n = 0;
         float sp = 0.0f, spv = 0.0f, sy = 0.0f, syv = 0.0f;      // (the aim through tps.cpp's springs, 0.035 s)
         for (float t = 0.0f; t < 14.0f; t += dt) {
@@ -338,20 +343,29 @@ int sweep_main(int, char** argv) {
             in.facing_yaw = 0.0f;
             const glm::vec3 d(std::sin(in.aim_yaw) * std::cos(pitch), std::sin(pitch), -std::cos(in.aim_yaw) * std::cos(pitch));
             in.has_aim_point = true;
-            in.aim_point = in.eye_local + d * 30.0f;
+            // (the crosshair's point as the lab has it: the floor where the view looks down at it, else 30 m out; AIMGRID_FAR=1: always 30 m)
+            const float dist = d.y < -0.02f && !std::getenv("AIMGRID_FAR") ? std::min(30.0f, in.eye_local.y / -d.y) : 30.0f;
+            in.aim_point = in.eye_local + d * dist;
             an.update(in);
             const auto m = an.model();
+            if (t > 1.0f) {
+                const float be = std::acos(std::clamp(glm::dot(an.muzzle_direction(), glm::normalize(in.aim_point - an.muzzle_position())), -1.0f, 1.0f)) * 57.29578f;
+                bsum += be; ++bn;
+                if (be > bworst) { bworst = be; bt = t; }
+                if (be > 1.0f && std::getenv("AIMGRID_TRACE")) std::printf("  grid %d  t %.2f  pitch %+.1f yaw %+.1f  barrel off %.2f deg, aim point %.2f m out, sight %.2f\n", g, double(t), double(pitch / k), double(yaw / k), double(be), double(dist), double(an.sight_weight()));
+            }
             std::vector<glm::vec3> p;
             for (Role r : watch) p.push_back(glm::vec3(m[size_t(rig[r])][3]));
             if (n >= 2 && t > 0.6f)
                 for (size_t i = 0; i < p.size(); ++i) {
                     const float pop = glm::length(p[i] - 2.0f * p1[i] + p0[i]) * 100.0f;
-                    if (pop > 4.0f) std::printf("  grid %d  t %.2f  pitch %+.0f yaw %+.0f  %s %.1f cm\n", g, double(t), double(pitch / k), double(yaw / k), role_name(watch[i]), double(pop));
+                    if (pop > 8.0f) std::printf("  grid %d  t %.2f  pitch %+.0f yaw %+.0f  %s %.1f cm\n", g, double(t), double(pitch / k), double(yaw / k), role_name(watch[i]), double(pop));
                     if (pop > worst) { worst = pop; wj = role_name(watch[i]); wt = t; }
                 }
             p0 = p1; p1 = p; ++n;
         }
         std::printf("grid %d: worst pop %.1f cm (%s at %.2f s)\n", g, double(worst), wj, double(wt));
+        std::printf("grid %d: barrel to the aim point %.2f deg mean, worst %.2f at %.2f s\n", g, double(bsum / float(std::max(bn, 1))), double(bworst), double(bt));
     }
 
     return 0;

@@ -2237,7 +2237,9 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 struct Weld { int j; float share, most; bool carries_shoulder; };
                 const Weld kWeld[3] = { { rig[Role::Spine2], 0.30f, 0.14f, true }, { neck, 0.35f, 0.24f, false }, { head, 0.35f, 0.20f, false } };
                 float done[3] = { 0.0f, 0.0f, 0.0f };
-                const float k_weld = std::clamp(tuning.stock_weld, 0.0f, 1.0f) * sw * stock;
+                // (aimgrid3: stock_weld scales the neck's and the head's part only - the face; the chest leans its full share: with less of it the
+                //  shoulders stand further back from the gun and the support wrist bends past 25 degrees on some bodies)
+                const float k_weld = std::clamp(tuning.stock_weld, 0.0f, 1.0f) * sw * stock, k_chest = sw * stock;
                 for (int it = 0; it < 2; ++it) {
                     const glm::vec3 e = eye_now();
                     const glm::vec3 Tt = in.has_aim_point && glm::length(in.aim_point - e) > 1.0f ? in.aim_point : e + glm::mat3(V) * glm::vec3(0.0f, 0.0f, -60.0f);
@@ -2264,7 +2266,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                         const glm::vec3 rel = W1.carries_shoulder ? e - ps : e - pj;
                         const float rate = -glm::dot(glm::cross(-axr, rel), uu);
                         if (rate < 0.02f) continue;
-                        const float th = std::min(W1.most * k_weld - done[w], W1.share * need / rate);
+                        const float th = std::min(W1.most * (W1.carries_shoulder ? k_chest : k_weld) - done[w], W1.share * need / rate);
                         if (th <= 1e-4f) continue;
                         done[w] += th;
                         left -= th * rate;
@@ -2351,6 +2353,26 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 const glm::vec3 eo = eye_off();
                 const float up = std::clamp(glm::dot(eo, uu), -0.02f, 0.02f), side = std::clamp(glm::dot(eo, rr), -0.02f, 0.02f);
                 A[3] += glm::vec4((uu * up + rr * side) * sw, 0.0f);
+            }
+            // h: THE BORE THROUGH THE AIM POINT (2026-12-12, agent "aimgrid3"; docs/animation/aim_grid.md "The barrel"). Steps
+            //    c - g put the LINE OF SIGHT through T; the bore runs parallel to it the sight's height under it (and the pocket's
+            //    and the lean's give beside it), so at a near point - the floor 1.8 m away aiming 60 degrees down, a dummy at 5 m -
+            //    the barrel passed the crosshair by 2 - 4 degrees (the lab's aim sweeps). The rifle is turned about its rear sight
+            //    (the eye stays behind it) until the bore goes through T: fixed-point steps until the turn is under 0.05 degrees (at most 12), never more than 20 degrees.
+            if (in.has_aim_point && tuning.bore_to_point > 0.0f) {
+                const glm::vec3 rs(A * glm::vec4(weapon.sight, 1.0f));
+                glm::quat C(1.0f, 0.0f, 0.0f, 0.0f);
+                bool ok = true;
+                for (int it = 0; it < 12 && ok; ++it) {      // (each step leaves about |muzzle - sight| / |T - muzzle| of the error: 0.6 at the floor 1.8 m away)
+                    const glm::mat4 Ac = about(rs, C) * A;
+                    const glm::vec3 m(Ac * glm::vec4(weapon.muzzle, 1.0f));
+                    const glm::vec3 db = glm::normalize(glm::mat3(Ac) * glm::vec3(0.0f, 0.0f, -1.0f)), to = T - m;
+                    if (glm::dot(to, db) < 0.5f) { ok = false; break; }
+                    const glm::quat step = quat_from_to(db, glm::normalize(to));
+                    C = glm::normalize(step * C);
+                    if (std::abs(step.w) > 0.9999999f) break;      // (under 0.05 degrees)
+                }
+                if (ok && 2.0f * std::acos(std::clamp(std::abs(C.w), 0.0f, 1.0f)) < 0.35f) A = about(rs, C) * A;
             }
             line_pitch_ = std::asin(std::clamp(d.y, -1.0f, 1.0f));
             if (head >= 0) {         // (where the head looks: its rotation from the rest pose, applied to the model's forward)

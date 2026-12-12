@@ -134,7 +134,7 @@ eye 17 cm over the shoulder joint. Step d turned the collarbone up (up to 0.9 ra
 - step **b2 "down onto the stock"** (`AnimTuning::stock_weld`): what the collarbone may not give is taken by pitching the
   chest (share 0.30, at most 0.14 rad), the neck (0.35, 0.24) and the head (0.35, 0.20) forward, each by its own reach
   (the eye's drop against the shoulder per radian), two rounds. The cheek comes down onto the stock: the head on the chest
-  is about 19 degrees further down at the centre (-16 -> -35).
+  is about 19 degrees further down at the centre (-16 -> -35) - hunched from behind in the lab (aimgrid3, below: kept for now).
 - what neither reaches the rifle slides into the pocket (step e, at most 7 cm - the down corners); step g leans the head
   over to the stock up to 0.20 rad (was 0.13) and lets the rifle give 2 cm sideways as it did up and down.
 
@@ -165,9 +165,37 @@ offline (`vibe_animaimgrid sweep`, no aim spring, as the lab feeds it): the larg
 with the old jump (55 with all of aimgrid2), 1.8 cm eased (2.8 with all of aimgrid2). Pictures: `build/trshot/aimgrid2_*.png`
 (after) and `aimgrid2_before_*.png`.
 
+## The barrel, the head and the lab's cameras (2026-12-12, agent "aimgrid3")
+
+**The barrel.** The lab's 2.9 -> 3.9 degree worst barrel error was not a lag: the shouldered pose put the LINE OF SIGHT
+through the aim point, and the bore runs parallel to it the sight's height under it (plus the pocket's and the lean's
+give beside it). Far away that is nothing; but the lab's crosshair point is the floor when the view looks down - 1.8 m from
+the eye at -60 - and there the bore passed it by 6.5 degrees (aimgrid2's lower face and sideways give made it a little
+worse). arms() step h (`AnimTuning::bore_to_point`) now turns the rifle about its rear sight - the eye stays behind it -
+until the bore goes through the point: fixed-point steps until a step is under 0.05 degrees (at most 12: each leaves about
+|muzzle - sight| / |point - muzzle| of the error, 0.6 at the floor), never more than 20 degrees. Offline, the lab's sweep
+through tps.cpp's aim spring, the crosshair's point on the floor or 30 m out (`vibe_animaimgrid sweep`): barrel to the point
+**0.48 mean / 6.54 worst -> 0.01 / 0.15 degrees** (30 m out it was 0.18 / 0.19 before: the sight's height only). In the lab
+(same exe, `VIBE_ANIM_TUNE=bore_to_point=0` against the default): aim_sweep 0.27 / 3.88 -> 0.01 / 0.08, aim_sweep_walk 0.28 / 3.77
+-> 0.02 / 0.09, shoot 0.02 / 0.13 -> 0.02 / 0.08 degrees; the pops unchanged (6.0, 7.7, 16.9 cm).
+
+**The head - NOT changed yet, a trade-off.** `stock_weld` now scales only the neck's and the head's part (the chest leans its
+full share). Offline, `stock_weld` 0.3 takes the head on the chest at the centre from -35 to -27 degrees (-16 before
+aimgrid2; even with no weld it is -24: the head's turn onto the sight, step f, takes the face to the rifle), the eye within
+2.9 cm of the line, the collarbones still at most 10 degrees over their own. But the rifle hangs from the eye (step c): a
+face less low puts the rifle higher, and the support wrist of the cast's "asha" (machine gun, outside, aimed) bends 25.4 -
+25.6 degrees at any weld from 0.2 to 0.5 - past the owner's 25 (tests/anim/test_animator.cpp [hold]). So the default stays 1
+(19 degrees down) until the support hand's grip rules give a little; `VIBE_ANIM_TUNE=stock_weld=0.3` shows the middle value.
+
+**The lab's cameras** (`src/engine/vk_engine/player/animlab.cpp`): F5 has two more, 4 "aim, over the shoulder" (1.6 m
+behind, 0.45 m right of the chest along the view, half its pitch, looking past the chest down the aim: head to hips - the first framing, 1.4 m and looking lower, cut the head off in the lab)
+and 5 "behind, wider" (3.2 m back); a capture's strips are the side, the shoulder (camera 4 - it was the game's own, too
+close to judge shoulders) and behind (camera 5): `<out>_<scenario>_{side,shoulder,behind}.png`.
+
 ## Open
 
-- **Not measured in the lab** after aimgrid2: the owner was playing, runs were paused. Offline numbers above.
+- Lab (2026-12-12, after aimgrid2): the sweeps' pop 4.6 -> 6.0 cm standing, barrel worst 2.9 -> 3.9 degrees - the bore beside the
+  sight line at a near point; fixed in aimgrid3 (below).
 - **The eye a little further off the line** (up to 3.4 cm, was up to 1.7 with the wider lean alone): the face is lower and
   the head's turn onto the sight (step f, 0.16 rad) and the lean (g, 0.20) are what put it back.
 - **The butt off the pocket in the down corners** (6.3 cm at -60 / +60): the collarbone no longer rises there; the rifle's

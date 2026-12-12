@@ -65,7 +65,7 @@ the floor 5 m over the sea or the ground; `VIBE_ANIMLAB_AT=<x>,<y>,<z>` puts it 
 |---|---|
 | WASD / left stick, Shift, right mouse, left mouse, T | as in the game: move, sprint, aim, fire, first / third person |
 | F4 | the help lines on / off |
-| F5 | camera: the game's (over the shoulder) -> side -> top -> orbit |
+| F5 | camera: the game's (over the shoulder) -> side -> top -> orbit -> aim, over the shoulder (1.6 m behind, 0.45 m right of the chest along the view, half its pitch: head to hips) -> behind, wider (3.2 m) |
 | F6 | the next scenario (Shift+F6: all of them) |
 | F7 | stop the scenario, reset the numbers (free play measures from here) |
 | F8 | capture on / off (strips of the next scenarios; the picture write stalls an interactive frame) |
@@ -122,7 +122,8 @@ of them, so a change can be tried before the lab is started (docs/animation/lafa
 ## Capture
 
 `VIBE_ANIMLAB_CAPTURE=1` (or F8): 2 s into a scenario's steps (earlier for a short one) 12 frames over one second from a
-fixed side camera, then 12 over the shoulder; each strip is `<out>_<scenario>_side.png` / `_shoulder.png` (6 x 2 frames at
+fixed side camera, then 12 over the shoulder in the aim's framing (camera 5 of F5: since 2026-12-12 not the game's own, which sat too close to judge the
+shoulders), then 12 from behind, wider; each strip is `<out>_<scenario>_side.png` / `_shoulder.png` / `_behind.png` (6 x 2 frames at
 a third of the size), the frames `<out>_<scenario>_<view>_NN.png`. The window's own size (run.sh: 1280 x 720). With
 `tools/anim/animlab.sh` and ffmpeg on the PATH each sequence also becomes an mp4 and a gif (12 frames a second: real time).
 

@@ -283,3 +283,59 @@ TEST_CASE("real asset: the aim grid comes and goes with the aim, without a pop",
     CHECK(worst_g[1] < worst_g[0] + 2.0f * kDeg);
     CHECK(worst_w < 0.35f);
 }
+
+TEST_CASE("real asset: shouldered, the barrel stays on the crosshair's point while the view sweeps, near and far", "[anim][aimgrid][asset]") {
+    // (2026-12-12, aimgrid3; the lab's aim_sweep: the barrel passed the crosshair by up to 3.9 degrees - the line of sight was on
+    //  the point, the bore parallel under it, and the point is the floor 1.8 m away when the view looks 60 degrees down)
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
+        WARN("assets/character/soldier.qanim not loaded (" << why << "): skipped");
+        return;
+    }
+    float worst[2] = { 0.0f, 0.0f }, mean[2] = { 0.0f, 0.0f };
+    for (int fix = 0; fix < 2; ++fix) {
+        CharacterAnimator an(set);
+        tps_style(an.weapon);
+        an.tuning.bore_to_point = float(fix);
+        const float dt = 1.0f / 60.0f;
+        float sp = 0.0f, spv = 0.0f, sy = 0.0f, syv = 0.0f, sum = 0.0f;
+        int n = 0;
+        for (float t = 0.0f; t < 11.5f; t += dt) {
+            // the lab's sweep: 0 .. -60 in 0.5 s, -60 .. +60 in 3, back to 0 in 1.5, then the yaw -60 .. +60 and back; through
+            // tps.cpp's aim spring (0.035 s)
+            float pitch = 0.0f, yaw = 0.0f;
+            if (t < 0.5f) {}
+            else if (t < 1.0f) pitch = -60.0f * (t - 0.5f) / 0.5f;
+            else if (t < 4.0f) pitch = -60.0f + 120.0f * (t - 1.0f) / 3.0f;
+            else if (t < 5.5f) pitch = 60.0f - 60.0f * (t - 4.0f) / 1.5f;
+            else if (t < 7.0f) yaw = -60.0f * (t - 5.5f) / 1.5f;
+            else if (t < 10.0f) yaw = -60.0f + 120.0f * (t - 7.0f) / 3.0f;
+            else yaw = 60.0f - 60.0f * (t - 10.0f) / 1.5f;
+            spring_to(sp, spv, pitch * kDeg, 0.035f, dt);
+            spring_to(sy, syv, yaw * kDeg, 0.035f, dt);
+            CharacterAnimationInput in;
+            in.dt = dt;
+            in.eye_local = glm::vec3(0.0f, 0.9f + game::Player{}.eye_offset_y(), -0.11f) / game::Player::kBodyScale;
+            in.stand_eye_height = game::Player::kBodyEyeHeight;
+            in.first_person = false;
+            in.sight_aim = true;
+            in.aiming = true;
+            in.aim_pitch = sp;
+            in.aim_yaw = sy;
+            const glm::vec3 d(std::sin(sy) * std::cos(sp), std::sin(sp), -std::cos(sy) * std::cos(sp));
+            in.has_aim_point = true;
+            in.aim_point = in.eye_local + d * (d.y < -0.02f ? std::min(30.0f, in.eye_local.y / -d.y) : 30.0f);      // (the floor, else 30 m)
+            an.update(in);
+            if (t < 1.0f) continue;          // (the rifle comes up)
+            const float e = std::acos(std::clamp(glm::dot(an.muzzle_direction(), glm::normalize(in.aim_point - an.muzzle_position())), -1.0f, 1.0f));
+            worst[fix] = std::max(worst[fix], e);
+            sum += e; ++n;
+        }
+        mean[fix] = sum / float(std::max(n, 1));
+    }
+    INFO("barrel to the crosshair's point: mean " << mean[1] / kDeg << ", worst " << worst[1] / kDeg << " degrees (the sight line on it: " << mean[0] / kDeg << ", " << worst[0] / kDeg << ")");
+    CHECK(worst[1] < 1.0f * kDeg);
+    CHECK(mean[1] < 0.3f * kDeg);
+    CHECK(worst[1] < worst[0]);
+}

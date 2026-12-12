@@ -59,7 +59,14 @@ namespace {
 
 bool lab_on() { static const bool on = std::getenv("VIBE_ANIMLAB") != nullptr; return on; }
 
-const char* kCamNames[4] = { "game (over the shoulder)", "side", "top", "orbit" };
+// (2026-12-12, agent "aimgrid3": 4 and 5 are the lab's own framings for judging an aim - the game's camera sits too close to
+//  see the shoulders: over the shoulder 1.6 m behind and 0.45 m right of the chest along the view, head to hips; and
+//  behind, wider, the whole body)
+const char* kCamNames[6] = { "game (over the shoulder)", "side", "top", "orbit", "aim, over the shoulder", "behind, wider" };
+constexpr int kCams = 6;
+// (a capture's three windows: the side, the aim's shoulder view, behind - the camera each uses and its strip's name)
+constexpr int kCapCam[3] = { 1, 4, 5 };
+const char* kCapName[3] = { "side", "shoulder", "behind" };
 
 struct Result {
     std::string name;
@@ -88,10 +95,10 @@ struct LabState {
     bool keys_prev[8] = {};
     // capture
     bool capture = false;
-    int  cap_view = -1;                 // 1 side, 0 the shoulder while a strip is taken
+    int  cap_view = -1;                 // the capture window under way (0 side, 1 the aim's shoulder view, 2 behind: kCapCam), -1 none
     float cap_next = 0.0f;
     int  cap_n = 0;
-    std::vector<std::string> cap_files[2];
+    std::vector<std::string> cap_files[3];
     std::string out = "build/trshot/animlab";
     // measuring
     gm::Report rep;
@@ -282,7 +289,7 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         prev_player_position_ = player_.position;
     };
     auto begin = [&](int k) {
-        S.cur = k; S.t = 0.0f; S.cap_view = -1; S.cap_files[0].clear(); S.cap_files[1].clear();
+        S.cur = k; S.t = 0.0f; S.cap_view = -1; for (auto& c : S.cap_files) c.clear();
         put(lab::scenarios()[size_t(k)].spot);
         log::infof("[animlab] scenario %s: %s (%.1f s)", lab::scenarios()[size_t(k)].name, lab::scenarios()[size_t(k)].what, double(lab::duration(lab::scenarios()[size_t(k)])));
     };
@@ -309,7 +316,7 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         if (d && !S.keys_prev[i]) {
             const bool shift = glfwGetKey(w, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(w, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
             if (i == 0) S.help = !S.help;
-            if (i == 1) { S.cam = (S.cam + 1) % 4; log::infof("[animlab] camera: %s", kCamNames[S.cam]); }
+            if (i == 1) { S.cam = (S.cam + 1) % kCams; log::infof("[animlab] camera: %s", kCamNames[S.cam]); }
             if (i == 2) {
                 S.queue.clear();
                 if (shift) { for (size_t k = 0; k < lab::scenarios().size(); ++k) S.queue.push_back(int(k)); }
@@ -343,16 +350,18 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         in.mouse_dx = in.mouse_dy = 0.0; in.look_x = in.look_y = 0.0f;
         player_.yaw = sc.spot.yaw + c.yaw;
         player_.pitch = c.pitch;
-        // capture: from the side over [2, 3) s of the steps, over the shoulder over [3.25, 4.25) - 12 frames each; each
-        // camera is in place a few frames before its first picture (a cut smears the first frames: the temporal filters)
+        // capture: from the side over [2, 3) s of the steps, over the shoulder (the aim's framing, camera 4) over [3.25, 4.25),
+        // from behind, wider (camera 5) over [4.5, 5.5) - 12 frames each; each camera is in place a few frames before its first
+        // picture (a cut smears the first frames: the temporal filters)
         const float dur = lab::duration(sc);
-        const float c0 = std::min(2.0f, std::max(0.2f, dur - 2.5f));
+        const float c0 = std::min(2.0f, std::max(0.2f, dur - 3.75f));
         if (S.capture && !settling) {
-            const int view = (st >= c0 - 0.2f && st < c0 + 1.0f) ? 1 : (st >= c0 + 1.0f && st < c0 + 2.25f) ? 0 : -1;
-            if (view != S.cap_view) { S.cap_view = view; S.cap_next = view == 1 ? c0 : c0 + 1.25f; S.cap_n = 0; }
+            int view = -1;
+            for (int w = 0; w < 3; ++w) if (st >= c0 - 0.2f + 1.25f * float(w) && st < c0 + 1.0f + 1.25f * float(w)) view = w;
+            if (view != S.cap_view) { S.cap_view = view; S.cap_next = c0 + 1.25f * float(std::max(view, 0)); S.cap_n = 0; }
             if (view >= 0 && st >= S.cap_next && S.cap_n < 12 && pending_screenshot_path_.empty()) {
                 char p[512];
-                std::snprintf(p, sizeof(p), "%s_%s_%s_%02d.png", S.out.c_str(), sc.name, view == 1 ? "side" : "shoulder", S.cap_n);
+                std::snprintf(p, sizeof(p), "%s_%s_%s_%02d.png", S.out.c_str(), sc.name, kCapName[view], S.cap_n);
                 pending_screenshot_path_ = p;
                 S.cap_files[view].push_back(p);
                 ++S.cap_n; S.cap_next += 1.0f / 12.0f;
@@ -363,8 +372,7 @@ void VulkanEngine::animlab_input(InputFrame& in) {
             const Result r = make_result(S, sc.name);
             S.results.push_back(r);
             write_result(S, r);
-            if (!S.cap_files[1].empty()) write_strip(S.cap_files[1], S.out + "_" + sc.name + "_side.png");
-            if (!S.cap_files[0].empty()) write_strip(S.cap_files[0], S.out + "_" + sc.name + "_shoulder.png");
+            for (int w = 0; w < 3; ++w) if (!S.cap_files[w].empty()) write_strip(S.cap_files[w], S.out + "_" + sc.name + "_" + kCapName[w] + ".png");
             S.cur = -1;
             if (S.queue.empty() && S.scripted && !S.finished) {
                 S.finished = true;
@@ -440,11 +448,24 @@ void VulkanEngine::animlab_after_pose() {
 bool VulkanEngine::animlab_view(glm::vec3 body, glm::vec3& eye, glm::mat4& view) {
     if (!lab_on() || !g_lab || state_ != State::Playing) return false;
     LabState& S = L();
-    const int cam = S.cap_view >= 0 ? S.cap_view : S.cam;
+    const int cam = S.cap_view >= 0 ? kCapCam[S.cap_view] : S.cam;
     if (cam == 0) return false;
     const float base = S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].spot.yaw : player_.yaw;
     const glm::vec3 f(std::sin(base), 0.0f, -std::cos(base)), r(std::cos(base), 0.0f, std::sin(base));
     const glm::vec3 c = body + glm::vec3(0.0f, 0.05f, 0.0f);
+    if (cam == 4 || cam == 5) {
+        // (the aim's framings: along the VIEW - its yaw, and for 4 half its pitch - from behind the chest. 4: 1.6 m back, 0.45 m right,
+        //  a little over the shoulder, looking past the chest down the aim - the head to the hips in the picture (the game's field of view: mid-thigh would need 2 m), both
+        //  shoulders and the gun's whole length; 5: 3.2 m back, 0.3 right, the whole body and the gun's line ahead)
+        const float vy = player_.yaw, vp = cam == 4 ? 0.5f * player_.pitch : 0.0f;
+        const glm::vec3 vf(std::sin(vy) * std::cos(vp), std::sin(vp), -std::cos(vy) * std::cos(vp)), vr(std::cos(vy), 0.0f, std::sin(vy));
+        const glm::vec3 chest = c + glm::vec3(0.0f, 0.42f, 0.0f), up(0.0f, 1.0f, 0.0f);
+        glm::vec3 at;
+        if (cam == 4) { eye = chest - vf * 1.6f + vr * 0.45f + up * 0.10f; at = chest + vf * 2.0f - up * 0.12f + vr * 0.10f; }      // (aimgrid3 lab: 1.4 m back, looking 0.3 under the chest, cut the head off at the top - the game's field of view is narrow)
+        else { eye = chest - glm::vec3(vf.x, 0.0f, vf.z) * 3.2f + vr * 0.30f + up * 0.10f; at = c + glm::vec3(vf.x, 0.0f, vf.z) * 1.0f; }
+        view = glm::mat4(glm::lookAt(glm::dvec3(eye), glm::dvec3(at), glm::dvec3(0.0, 1.0, 0.0)));
+        return true;
+    }
     if (cam == 1) eye = c + r * 4.6f + glm::vec3(0.0f, 0.15f, 0.0f);
     else if (cam == 2) eye = c + glm::vec3(0.0f, 8.0f, 0.0f) - f * 2.5f;
     else {
@@ -476,7 +497,7 @@ void VulkanEngine::animlab_overlay() {
     add(head);
     const Result r = make_result(S, "");
     std::snprintf(line, sizeof(line), "clip %s   speed %.2f m/s   camera: %s%s", S.clip.c_str(), double(glm::length(glm::vec2(player_.velocity.x, player_.velocity.z))),
-                  kCamNames[S.cap_view >= 0 ? S.cap_view : S.cam], S.capture ? "   CAPTURE on" : "");
+                  kCamNames[S.cap_view >= 0 ? kCapCam[S.cap_view] : S.cam], S.capture ? "   CAPTURE on" : "");
     add(white);
     std::snprintf(line, sizeof(line), "foot slide %.1f cm/s (worst %.0f, planted %.0f %%)   hips sway %.2f cm rms / %.1f p2p", double(r.slide), double(r.slide_worst), double(r.planted),
                   double(r.hip_rms), double(r.hip_p2p));

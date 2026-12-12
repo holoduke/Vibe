@@ -559,6 +559,11 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   b2, `stock_weld`: chest, neck and head pitched forward); a shouldered rifle arm's bones are rolled as the drawn body's are
   (`arm_swivel.h settle_rolls`, `arm_settle`: half the hand's turn in the forearm), so the joint limits no longer turn the
   support hand off its grip. Tunes `clav_lift`, `stock_weld`, `arm_settle`. The lab's aim sweeps ease into their start pitch.
+  (aimgrid3) RULE: shouldered, the BORE goes through the aim point, not just the line of sight (arms() step h, `bore_to_point`:
+  the rifle turned about its rear sight - a near point, the floor aiming down, was missed by 2 - 6 degrees); `stock_weld`
+  scales the neck and head only (the chest leans its full share); default kept 1 - a middle value puts the rifle higher and
+  the support wrist past 25 degrees on one cast body (aim_grid.md "The head"). The lab has two aim cameras (F5: 4 over the shoulder, 5 behind) and a
+  capture writes a third strip, `_behind`.
   (2026-12-12, agent "gait"; "our player is drunk, the pose too crumbled") The cook keeps only an UPRIGHT gait:
   `lafan_takes` has no walk3 / walk4 / walk2 s4 (stylised walks); `cut_take` drops frames bent over or walking hunched
   (`lafan_upright`: `frame_posture` trunk lean against `lafan_max_trunk_lean(speed)`, a standing knee); the capture's knee

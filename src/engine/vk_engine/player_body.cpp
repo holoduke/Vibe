@@ -333,6 +333,7 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "clav_lift") t.clav_lift_max = v;                   // (2026-12-12, aimgrid2: radians a collarbone may rise over the pose's own; < 0 no ceiling)
         else if (k == "stock_weld") t.stock_weld = v;                     // (2026-12-12, aimgrid2: the face down onto the stock; 0 = off)
         else if (k == "arm_settle") t.arm_settle = v;                     // (2026-12-12, aimgrid2: a rifle arm's bones rolled as drawn; 0 = off)
+        else if (k == "bore_to_point") t.bore_to_point = v;               // (2026-12-12, aimgrid3: shouldered, the bore through the aim point; 0 = the sight line)
         else log::warnf("[body] VIBE_ANIM_TUNE: unknown name '%s'", k.c_str());
     }
 }

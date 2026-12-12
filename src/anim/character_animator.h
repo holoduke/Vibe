@@ -321,10 +321,14 @@ struct AnimTuning {
     // (2026-12-12, aimgrid2) shouldered, seen from outside: how much of the eye's height over the butt's pocket that the
     // collarbone may not give is taken by bringing the face down onto the stock - the chest, the neck and the head pitched
     // forward a little each (arms() step b2; 0 = off: the head stays upright and the rest is the collarbone's, as before)
-    float stock_weld = 1.0f;
+    float stock_weld = 1.0f;             // (the neck's and the head's part since aimgrid3. 0.3 takes the head 11 instead of 19 degrees down on the chest - less hunched from behind - but the rifle, hung from the eye, rides higher and the support wrist bends past the owner's 25 degrees on some bodies: kept at 1 until that is solved; VIBE_ANIM_TUNE=stock_weld=0.3 to look)
     // (2026-12-12, aimgrid2) a rifle's arms: their bones turned about themselves as the drawn body's are (anim/arm_swivel.h
     // settle_rolls: half the hand's turn about the forearm in the forearm). 0 = the whole turn in the wrist, as before.
     float arm_settle = 1.0f;
+    // (2026-12-12, aimgrid3) shouldered, seen from outside: the rifle turned about its rear sight until its BORE goes through the
+    // aim point (arms() step h; the line of sight runs parallel to it the sight's height above). 0 = the sight line on it and
+    // the bore beside it (as before: 2 - 4 degrees off a point a few metres away).
+    float bore_to_point = 1.0f;
     // THE GUN COMES TO THE ARMS (2026-12-10, agent "guns2"; character_animator.cpp arms): seen from outside a rifle whose grips
     // the drawn body's arms (in.body_rest) cannot hold is turned about its butt (gun_turn_max radians at most) and moved
     // (gun_move_max m) toward the shoulder that is short; an arm counts as reaching to gun_arm_reach of its length; a
