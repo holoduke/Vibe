@@ -255,7 +255,7 @@ void main() {
     float inner_k = 1.0;
     vec4  tp  = vec4(-1.0, -1.0, 1.0, 0.0);
     if (mat == 0)      { col = vec3(0.95, 0.90, 0.84); tp = vec4(16.0, 16.0, 0.55, 0.0); }   // bark texture
-    if (mat == 0 && is_root) col *= vec3(1.16, 1.10, 1.02);      // (roots round 3: the roots a little lighter and warmer than the trunk's bark - worn, dry on top: they read against the litter)
+    if (mat == 0 && is_root) col *= vec3(1.06, 1.04, 1.01);      // (roots round 3: the roots a little lighter and warmer than the trunk's bark - worn, dry on top: they read against the litter)
     if (mat == 0 && is_berm) { col = vec3(0.052, 0.040, 0.028); tp = vec4(-1.0, -1.0, 1.0, 0.0); N = normalize(N + vec3(0.0, 2.5, 0.0)); }      // (the berm: heaped soil, untextured - the paste lays the ground's own soil over it)
     else if (mat == 2) { col = vec3(0.16, 0.28, 0.07); }
     else if (mat == 3) { col = vec3(0.14, 0.24, 0.08); }

@@ -14858,3 +14858,14 @@ standing over a dark hollow, the thin roots reading as lines painted on the grou
   the young tree has a small flare and short roots. Weak: under a high crest the berm reads as a pale flap rather
   than heaped soil (the paste's moss and soil over an untextured skirt); at 5 m on a lawn only a few short stretches
   show; on the 45-degree slope a high-side buttress still shows a little.
+
+### Tree roots, round 4 (2026-12-13, agent "roots")
+
+- **The soil skirts are off** (`VIBE_ROOT_BERMS=1` brings them back): drawn with the bark pipeline they took the paste's
+  moss and soil over an untextured skirt and read as pale grey-green flaps under the roots - worse than nothing.
+- **A root lies IN the soil**: its underside is always at least 6 cm + half its radius under the ground
+  (`march`: bot = min(bot, -0.06 - 0.5 r)); the part above is unchanged. No hollow shows under a crest whatever the
+  drawn ground does there (tested: every sample's underside under -5 cm). Arches are gone with it.
+- **The roots' bark** only a little lighter than the trunk's (x (1.06, 1.04, 1.01); round 3: 1.16, 1.10, 1.02).
+- Pictures: `build/trshot/roots4_{2m,5m_lawn,young,above}.png`. Not done: soil really heaped along a root (a terrain
+  displacement from a per-tree root mask was the other way - not tried); the young tree's roots are still thin fins.

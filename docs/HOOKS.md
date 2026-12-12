@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1233 hooks.
+1234 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -863,6 +863,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_WALK_OLD` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | The drive's hitches (2026-12-03) |
 | `VIBE_ROOM_LAMPS_ROUND` | `engine/vk_engine/render/lights.cpp` | VIBE_ROOM_LAMPS_ROUND=1: all round, as before. | World sound and live engines (2026-11-30) |
+| `VIBE_ROOT_BERMS` | (not committed yet) `engine/tree_roots.cpp` | VIBE_ROOT_BERMS=1: the round-3 soil skirts along the roots (off since round 4: they read as pale flaps; the roots lie in the soil instead) | Tree roots, round 4 (2026-12-13, agent "roots") |
 | `VIBE_RT_PARKED_ALL` | `engine/vk_engine/render/rt.cpp` | VIBE_RT_PARKED_ALL=1: every part of them as before (to compare). | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_SCAN_CUTS` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_SCATTER_HILL_OCCL` | `engine/vk_engine/render/world_render.cpp` | VIBE_SCATTER_HILL_OCCL=1: plant cells behind a hill left out again (the old CPU test) | World sound and live engines (2026-11-30) |

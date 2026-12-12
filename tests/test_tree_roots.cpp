@@ -106,7 +106,7 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                         // a hand over the ground where it arches)
                         for (const auto& q : r.pts) {
                             if (q.s > 0.85f * r.pts.back().s) CHECK(q.c.y + q.ry < 0.02f);
-                            CHECK(q.c.y - q.ry < 0.25f);
+                            CHECK(q.c.y - q.ry < -0.05f);      // (round 4: the underside always in the soil - no hollow under a crest)
                         }
                         // nowhere in the air on a slope either, once veg.vert has laid it there (outside the trunk)
                         for (float g : { 0.3f, 0.8f })

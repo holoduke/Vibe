@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #undef min
 #undef max
@@ -109,6 +110,9 @@ Root march(const Spec& sp, Rng& rng, int level, float prio) {
             top = sp.start.y + r + (top - sp.start.y - r) * k;
             bot = sp.start.y - r + (bot - sp.start.y + r) * k;
         }
+        // (round 4: a root LIES IN the soil - its underside always at least 6 cm + half its radius under the ground, so
+        //  no hollow ever shows under a crest, whatever the drawn ground does there; the part above is unchanged)
+        bot = std::min(bot, -0.06f - 0.5f * r);
         const float ry = 0.5f * (top - bot), c = 0.5f * (top + bot);
         const float rflat = r * (1.0f + (sp.flat - 1.0f) * smooth01(0.0f, 0.5f * sp.L, s));
         const float rx = rflat + (std::max(0.55f * ry, rflat) - rflat) * eb;
@@ -449,7 +453,8 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
         // follows the ground with the root), and cube.frag's paste turns it into the ground's own soil (it lies
         // within the paste's zone): no crisp line where a root meets the ground. Full and half detail only;
         // main and side roots; nothing where the root is buried at both ends of a stretch.
-        if (q <= 1 && r.level <= 1) {
+        static const bool berms = std::getenv("VIBE_ROOT_BERMS") != nullptr;      // VIBE_ROOT_BERMS=1: the round-3 soil skirts along the roots (off since round 4: they read as pale flaps; the roots lie in the soil instead)
+        if (berms && q <= 1 && r.level <= 1) {
             struct BP { glm::vec3 p[3]; glm::vec3 n[3]; float yin; };
             for (int sg = -1; sg <= 1; sg += 2) {
                 std::vector<BP> prof(st.size());
