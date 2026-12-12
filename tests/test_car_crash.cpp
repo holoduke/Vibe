@@ -328,3 +328,34 @@ TEST_CASE("crash: the model of a standing car follows the car when it is struck 
     REQUIRE(glm::distance(car, laid) > 3.0f);                                            // (it did slide)
     REQUIRE(glm::distance(car, model) < cs::kStillMove + 1e-4f);                          // (and its model is where it is)
 }
+
+// ---- a loose piece swings on its hinge; under a fifth of its hit points it hangs by one mount (engine/car_flap.h, 2026-12-12 round 2)
+#include "engine/car_flap.h"
+
+TEST_CASE("crash: a loose piece swings with the car's motion and settles; a looser one swings slower; it tears under a fifth", "[crash]") {
+    namespace cf = vibe::car_flap;
+    // a hard stop (9 m/s2 of inertia) held: it settles at 0.015 rad per m/s2, overshooting on the way (it has give)
+    cf::Swing s; float most = 0.0f;
+    for (int i = 0; i < 240; ++i) { cf::step(s, 9.0f, 0.5f, 1.0f / 60.0f); most = std::max(most, s.a); }
+    CHECK(s.a == Catch::Approx(0.135f).margin(0.01f));
+    CHECK(most > s.a * 1.2f);                                   // (it swung past and came back)
+    // let go: it swings back and dies away
+    for (int i = 0; i < 600; ++i) cf::step(s, 0.0f, 0.5f, 1.0f / 60.0f);
+    CHECK(std::abs(s.a) < 0.005f);
+    // never past its stop, whatever is thrown at it, at any frame time
+    cf::Swing t;
+    for (int i = 0; i < 200; ++i) { cf::step(t, (i / 10) % 2 ? 40.0f : -40.0f, 1.0f, 0.1f); CHECK(std::abs(t.a) <= cf::kMaxSwing + 1e-5f); CHECK(std::isfinite(t.w)); }
+    // a looser piece is slower: the time to its first peak
+    auto first_peak = [](float loose) {
+        cf::Swing q; float last = -1.0f;
+        for (int i = 1; i < 600; ++i) { cf::step(q, 9.0f, loose, 1.0f / 240.0f); if (q.a < last) return float(i) / 240.0f; last = q.a; }
+        return 99.0f;
+    };
+    CHECK(first_peak(1.0f) > 1.8f * first_peak(0.0f));
+    // the tear: none above a fifth of its hit points, all of it at a tenth
+    CHECK(cf::tear_of(0.5f) == 0.0f);
+    CHECK(cf::tear_of(cf::kTearShare) == 0.0f);
+    CHECK(cf::tear_of(0.15f) > 0.3f);
+    CHECK(cf::tear_of(0.10f) == Catch::Approx(1.0f));
+    CHECK(cf::tear_of(0.0f) == Catch::Approx(1.0f));
+}

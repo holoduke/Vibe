@@ -5,6 +5,7 @@
 // here and costs nothing. vk_engine.h holds a pointer (private_state.cpp makes and frees it).
 #include "engine/vk_engine.h"
 #include "engine/car_damage.h"
+#include "engine/car_flap.h"
 #include "engine/mesh.h"
 
 #include <future>
@@ -104,6 +105,11 @@ struct VulkanEngine::CarDamageState {
         uint16_t  fx_wheels_sent = 0;
         uint8_t   fx_crack_sent[6] = {};
         uint8_t   fx_windows_sent = 0, fx_fire_sent = 0;
+        // LOOSE PIECES SWING (2026-12-12, round 2; engine/car_flap.h): each piece's swing on its hinge, driven by the car's own
+        // acceleration (from where it was drawn, frame to frame, smoothed); only drawn, never sent
+        car_flap::Swing flap[car_damage::kPieces];
+        glm::vec3 flap_p{0.0f}, flap_v{0.0f}, flap_acc{0.0f};
+        bool      flap_have = false;
     };
     std::unordered_map<const void*, std::unique_ptr<Car>> cars;
     const void* self_bending = nullptr;        // the car whose cage the physics simulates (it bends by itself: hit() does not push its cage)

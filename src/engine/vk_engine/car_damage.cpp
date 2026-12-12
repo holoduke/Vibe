@@ -28,6 +28,7 @@
 #include "engine/car_crashfx.h"
 #include "engine/car_engine.h"
 #include "engine/car_landing.h"
+#include "npc/car_slide.h"
 #include "engine/race_track.h"
 #include "engine/audio.h"
 #include "engine/crash_synth.h"
@@ -800,6 +801,32 @@ void VulkanEngine::car_damage_tick(float dt) {
         C.since_upload += dt;
         const glm::vec3 at(J.st.body[3]);
         const bool close_by = J.posed && (glm::distance(at, eye) < 400.0f || (&J == jeep_ && J.driving));      // (the driven car always: a test drive may leave the player's body behind - 2026-12-03)
+        // LOOSE PIECES SWING (2026-12-12, round 2; engine/car_flap.h): the car's acceleration from where it is drawn frame to
+        // frame (smoothed over ~0.08 s, a jump of a lent model is no blow), its inertia along the way each loose piece opens
+        if (close_by && dt > 1e-4f && !npc::car_slide::crash_old()) {
+            const glm::vec3 v = C.flap_have ? (at - C.flap_p) / dt : glm::vec3(0.0f);
+            glm::vec3 a = C.flap_have ? (v - C.flap_v) / dt : glm::vec3(0.0f);
+            if (!(glm::length(v) < 90.0f) || !(glm::length(a) < 400.0f)) a = glm::vec3(0.0f);      // (put somewhere: no swing from it)
+            C.flap_acc += (glm::clamp(a, glm::vec3(-60.0f), glm::vec3(60.0f)) - C.flap_acc) * std::min(1.0f, dt / 0.08f);
+            C.flap_p = at; C.flap_v = glm::length(v) < 90.0f ? v : glm::vec3(0.0f); C.flap_have = true;
+            const glm::mat3 R(glm::normalize(glm::vec3(J.st.body[0])), glm::normalize(glm::vec3(J.st.body[1])), glm::normalize(glm::vec3(J.st.body[2])));
+            const glm::vec3 inert = -(glm::transpose(R) * C.flap_acc);      // (the car's frame: x right, y up, z back)
+            for (int p = 1; p < car_damage::kPieces; ++p) {
+                car_flap::Swing& S = C.flap[p];
+                if (!M.pieces.has[p] || (C.st.lost & (1u << p)) || !C.st.loose(p)) { S = car_flap::Swing{}; continue; }
+                // (the way that opens each piece, as car_piece_m turns it: a bonnet's front edge up, a bumper's nose down, a
+                //  door's back edge back and out, a wing's foot out)
+                const float side = M.pieces.c[p].x < 0.0f ? -1.0f : 1.0f;
+                glm::vec3 open(0.0f, 1.0f, 0.0f);
+                if (p == car_damage::kBumperF || p == car_damage::kBumperR) open = glm::vec3(0.0f, -1.0f, 0.0f);
+                else if (p == car_damage::kDoorL || p == car_damage::kDoorR) open = glm::normalize(glm::vec3(0.5f * side, 0.0f, 1.0f));
+                else if (p == car_damage::kWingL || p == car_damage::kWingR || p == car_damage::kMirrorL || p == car_damage::kMirrorR) open = glm::normalize(glm::vec3(side, -0.4f, 0.0f));
+                else if (p == car_damage::kBonnet) open = glm::normalize(glm::vec3(0.0f, 1.0f, -0.6f));
+                const float loose = std::clamp(1.0f - C.st.hp[p] / (0.5f * car_damage::piece_hp(p)), 0.0f, 1.0f);
+                car_flap::step(S, glm::dot(inert, open), loose, dt);
+                if (std::abs(S.a) > 1e-3f || std::abs(S.w) > 1e-3f) C.placed_dirty = true;
+            }
+        }
         // (a bonnet whose latch has gone stands up into the wind: past 90 km/h the wind tears it off its
         //  hinges in a second or two - the car simulated here decides, the others are told)
         if (&J == jeep_ && J.posed && !(C.st.lost & (1u << car_damage::kBonnet)) && C.st.loose(car_damage::kBonnet)) {
@@ -1053,7 +1080,42 @@ glm::mat4 VulkanEngine::car_piece_m(const JeepState& J, int p, const glm::mat4& 
         case car_damage::kDoorR:   hinge = J.door_hinge[1]; axis = { 0.0f, 1.0f, 0.0f }; ang = 0.30f; break;
         default: return attached;
     }
-    return attached * glm::translate(glm::mat4(1.0f), hinge) * glm::rotate(glm::mat4(1.0f), ang * k, axis) * glm::translate(glm::mat4(1.0f), -hinge);
+    // (2026-12-12, round 2, engine/car_flap.h: the swing on its hinge, driven by the car's motion - it opens further and
+    //  comes back, not welded at its angle)
+    const float swing = npc::car_slide::crash_old() ? 0.0f : std::copysign(C.flap[p].a, ang) * std::min(1.0f, 0.4f + k);
+    glm::mat4 m = attached;
+    // TORN, HANGING BY ONE MOUNT (car_flap::tear_of: under a fifth of its hit points). The end that holds is on the side the
+    // car was crushed less (the cage: the same on every machine); the other end has let go.
+    const float tear = npc::car_slide::crash_old() ? 0.0f : car_flap::tear_of(C.st.hp[p] / hp0);
+    if (tear > 0.0f) {
+        float left = 0.0f, right = 0.0f;
+        const auto& cg = C.st.cage;
+        for (size_t i = 0; i < cg.pos.size() && i < cg.rest.size(); ++i) {
+            if (cg.rest[i].z < lo.z - 0.5f || cg.rest[i].z > hi.z + 0.5f) continue;
+            (cg.rest[i].x < 0.0f ? left : right) += glm::distance(cg.pos[i], cg.rest[i]);
+        }
+        const float hold = left > right ? 1.0f : -1.0f;       // +1: the right end holds (the left was crushed more)
+        const float hx = hold > 0.0f ? hi.x : lo.x, w = std::max(hi.x - lo.x, 0.2f);
+        glm::vec3 tp(0.0f), ta(0.0f, 0.0f, 1.0f);
+        float tang = 0.0f;
+        switch (p) {
+            case car_damage::kBumperF: case car_damage::kBumperR:
+                tp = { hx, hi.y, 0.5f * (lo.z + hi.z) };       // (its free end down onto the road - no further)
+                tang = hold * std::min(0.5f, (lo.y + 0.03f) / w + (hi.y - lo.y) / w); break;
+            case car_damage::kBonnet: case car_damage::kBoot:
+                tp = { hx, lo.y, p == car_damage::kBonnet ? hi.z : lo.z };      // (twisted: the free side's corner up)
+                tang = -hold * 0.22f; break;
+            case car_damage::kDoorL: case car_damage::kDoorR:
+                tp = { 0.5f * (lo.x + hi.x), lo.y + 0.1f, p == car_damage::kDoorL ? J.door_hinge[0].z : J.door_hinge[1].z };      // (by its lower hinge: the back edge sags)
+                ta = { 1.0f, 0.0f, 0.0f }; tang = 0.16f; break;
+            case car_damage::kWingL: case car_damage::kWingR:
+                tp = { 0.5f * (lo.x + hi.x), hi.y, lo.z };     // (by its top front corner: its back end drops)
+                ta = { 1.0f, 0.0f, 0.0f }; tang = 0.25f; break;
+            default: tp = hinge; ta = axis; tang = ang;          // (a mirror dangles further)
+        }
+        m = m * glm::translate(glm::mat4(1.0f), tp) * glm::rotate(glm::mat4(1.0f), tang * tear, ta) * glm::translate(glm::mat4(1.0f), -tp);
+    }
+    return m * glm::translate(glm::mat4(1.0f), hinge) * glm::rotate(glm::mat4(1.0f), ang * k + swing, axis) * glm::translate(glm::mat4(1.0f), -hinge);
 }
 
 glm::mat4 VulkanEngine::car_cap_m(const JeepState& J, int p, const glm::mat4& body) const {

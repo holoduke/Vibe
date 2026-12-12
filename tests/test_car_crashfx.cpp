@@ -113,7 +113,7 @@ TEST_CASE("panes: toughened glass crazes then crumbles, the windscreen cracks an
     CHECK(window_hp(kWinDoorL) == Catch::Approx(crashfx::kTemperedHp));
     // costs: nothing at a touch, more near, the roll's factor
     CHECK(crashfx::pane_cost(kWinDoorL, 3.0f, 0.0f, true, false, false) == 0.0f);
-    CHECK(crashfx::pane_cost(kWinDoorL, 8.0f, 0.0f, true, false, false) == Catch::Approx(30.0f));
+    CHECK(crashfx::pane_cost(kWinDoorL, 8.0f, 0.0f, true, false, false) == Catch::Approx(45.0f));      // (2026-12-12 round 2: the struck side from 5 m/s, 5 a m/s - it was 30)
     CHECK(crashfx::pane_cost(kWinDoorL, 8.0f, 0.2f, true, false, false) < crashfx::pane_cost(kWinDoorL, 8.0f, 0.0f, true, false, false));
     CHECK(crashfx::pane_cost(kWinDoorL, 6.0f, 0.1f, true, false, true) == Catch::Approx(2.5f * crashfx::pane_cost(kWinDoorL, 6.0f, 0.1f, true, false, false)));
     CHECK(crashfx::pane_cost(kWinFront, 16.0f, 2.0f, false, true, false) == Catch::Approx(15.0f));      // (a front hit cracks the windscreen from afar)

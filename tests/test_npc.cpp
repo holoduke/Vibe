@@ -823,6 +823,35 @@ TEST_CASE("npc traffic: a car that is struck is pushed, and drives on", "[npc][t
     REQUIRE(w.sane());
 }
 
+// (2026-12-12, round 2, the owner: "a traffic car hit while driving: its driver should brake and the car slide with the blow,
+//  not just stop dead") A car at 20 m/s struck hard from the side slides on with its own motion and the blow together,
+//  braked, and stands a few car lengths on; a nudge in a queue still only changes its speed.
+TEST_CASE("npc traffic: a car struck hard while it drives slides on, braked, with the blow; a nudge does not", "[npc][traffic]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    const int c = w.add_car(300.0f, 1, 20.0f);
+    run(w, 2.0f);
+    const npc::View before = w.state()[size_t(c)];
+    REQUIRE(before.speed > 15.0f);
+    const glm::vec2 fwd(std::sin(before.yaw), -std::cos(before.yaw)), right(-fwd.y, fwd.x);
+    REQUIRE(w.push_car(c, glm::vec3(right.x, 0.0f, right.y) * 7.0f, 0.5f));      // a T-bone at about 50 km/h into its left side
+    run(w, 0.5f);
+    const npc::View mid = w.state()[size_t(c)];
+    const glm::vec2 moved(mid.pos.x - before.pos.x, mid.pos.z - before.pos.z);
+    INFO("half a second on: " << glm::dot(moved, fwd) << " m on, " << glm::dot(moved, right) << " m aside, its driver's speed " << mid.speed);
+    CHECK(glm::dot(moved, fwd) > 5.0f);                 // (it went on with its own motion: not stopped dead)
+    CHECK(glm::dot(moved, right) > 1.0f);               // (and with the blow)
+    CHECK(std::abs(mid.speed) < 0.5f);                  // (its driver drives no more: it slides)
+    run(w, 4.0f);
+    const npc::View rest = w.state()[size_t(c)];
+    const float d = glm::distance(glm::vec2(rest.pos.x, rest.pos.z), glm::vec2(before.pos.x, before.pos.z));
+    INFO("it stands " << d << " m from where it was struck");
+    CHECK(d < 40.0f);                                   // (braked: 21 m/s with the blow - 0.3 s loose, then 7.5 m/s2 - stops in ~36 m)
+    CHECK(d > 15.0f);
+    CHECK(w.sane());
+}
+
 // An added site (the pavilion, the pad): desks with a keyboard each, spots to stand on, a way
 // between them - 300 m from the first site.
 namespace {

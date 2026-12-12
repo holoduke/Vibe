@@ -464,13 +464,22 @@ void World::Impl::show(View& v, size_t i, bool stepped, int every) {
         const glm::vec3 now = glm::mix(s.from, s.to, f0);
         const float yaw_now = wrap_pi(s.yaw_from + wrap_pi(s.yaw_to - s.yaw_from) * f0);
         const float dt_own = float(std::max<int>(s.since, 1)) * kStep;
-        const float jump = std::max(8.0f, std::abs(v.speed) * dt_own * 1.5f + 2.0f);
+        // (2026-12-12, crashes round 2: a car that SLIDES after a blow moves while its driver's speed - v.speed - is 0: it was
+        //  shown crawling after its true place at the walking pace of the catch-up below, then cut across 8 m and more in one
+        //  frame. The speed it was seen to make since the last step counts too - up to 40 m/s: a car put elsewhere is no slide.)
+        const float seen_v = s.have ? glm::distance(v.pos, s.to) / dt_own : 0.0f;
+        //  And a car stopped dead (the guard held it a hand before another vehicle) is caught up at the pace it went, not at a
+        //  walk: it was shown 3 m behind its true place for half a second, and a player's car met that lagging outline.
+        const float spd_now = std::max(std::abs(v.speed), seen_v < 40.0f ? seen_v : 0.0f);
+        const float spd = std::max(spd_now, s.spd);
+        s.spd = spd_now;
+        const float jump = std::max(8.0f, spd * dt_own * 1.5f + 2.0f);
         const bool cut = !s.have || v.hidden || s.hidden || v.kind != s.kind || (v.kind == Kind::Person && (uint8_t(v.act) != s.act || sit != s.sit)) || glm::distance(v.pos, s.to) > jump;
         const bool lag = s.k < s.n;                            // (what is shown had not arrived where the agent was)
         if (cut || (every <= 1 && s.since <= 1 && !lag)) { s.from = s.to = v.pos; s.yaw_from = s.yaw_to = v.yaw; s.n = 1; s.k = 1; }
         else {
             int n = std::max(every, int(s.since));
-            if (lag) n = std::max(n, int(std::ceil(glm::distance(now, v.pos) / (1.25f * std::max(std::abs(v.speed), 0.5f) * kStep + 0.05f))));
+            if (lag) n = std::max(n, int(std::ceil(glm::distance(now, v.pos) / (1.25f * std::max(spd, 0.5f) * kStep + 0.05f))));
             s.from = now; s.yaw_from = yaw_now; s.to = v.pos; s.yaw_to = v.yaw;
             s.n = int16_t(std::clamp(n, 1, 60)); s.k = 1;
         }

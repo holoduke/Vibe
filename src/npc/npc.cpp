@@ -784,14 +784,22 @@ bool World::push_car(int id, glm::vec3 dv, float spin) {
     const float hit = glm::length(d);
     if (hit > 30.0f) d *= 30.0f / hit;
     const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
-    if ((c.cs == Cruise || c.cs == Approach || c.cs == OnPath || c.cs == OnRoute) && std::abs(c.speed) > 1.5f) {
+    const bool driving = c.cs == Cruise || c.cs == Approach || c.cs == OnPath || c.cs == OnRoute;
+    if (driving && std::abs(c.speed) > 1.5f && car_slide::crash_of(hit) && !car_slide::crash_old()) {
+        // A REAL CRASH WHILE IT DRIVES (2026-12-12, round 2, the owner): the blow went into its driver's speed and the driver
+        // then braked to a stand on its lane - a car struck from the side at 50 km/h drove straight on as if on rails, one
+        // struck head-on stopped dead. Now its own motion and the blow are one slide: it goes where the two together take it,
+        // the driver stamps on the brake (car_slide's braked slide, as a parked car struck), and it stands shaken a while.
+        d += f * c.speed;                                 // (its speed is signed: under 0 it backs)
+        c.speed = 0.0f;
+    } else if (driving && std::abs(c.speed) > 1.5f) {
         // (what goes along it is its speed; a car that reverses is not thrown forward. 2026-12-09: what the blow takes
         //  past a stand is not lost - a car struck head-on is thrown back, it does not stop dead - it slides)
         const float along = glm::dot(d, f);
         const float to = c.speed + along;
         if (c.reverse ? to <= 0.0f : to >= 0.0f) { c.speed = to; d -= f * along; }
         else { d += f * (to - along); c.speed = 0.0f; }       // (stopped, and the rest of the blow along it slides it on)
-    } else if (c.cs == Cruise || c.cs == Approach || c.cs == OnPath || c.cs == OnRoute) {
+    } else if (driving) {
         // (standing or at a crawl - waiting at a light, in a queue, leaned on by a player: the blow is all slide, its
         //  driver's speed nothing; it rolls with its brakes let go a moment - npc/car_slide.h)
         c.speed = 0.0f;

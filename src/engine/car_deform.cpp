@@ -123,9 +123,25 @@ float limit(const Cell& c, glm::vec3 p) {
     return kCabinGive + (kMaxCrush - kCabinGive) * smooth01(0.0f, kCellBlend, dz);
 }
 
+float limit(const Cell& c, glm::vec3 p, glm::vec3 disp) {
+    const float most = limit(c, p);
+    const float l = glm::length(disp);
+    static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();
+    if (!c.valid || old || l < 1e-6f) return most;
+    // A SIDE BLOW INTO THE CABIN (2026-12-12, round 2, the owner: "side impacts: doors and the B-pillar crush inward, the
+    // cabin intrudes a bit at high speed"). The cell's 10 cm held a 90 km/h T-bone's door as a 30 km/h one's. A door and
+    // its pillar have half a metre of room to the seat (the side's crush zone is the door itself, its beam and the
+    // pillar): a movement mostly ACROSS the car may go kCabinSide - how far it does is the blow's own depth (the speed).
+    // Along the car and from above the cell keeps kCabinGive (the footwell, the roof's own rule is the cage's).
+    const float across = std::abs(disp.x) / l;
+    const float dz = std::max({ c.lo.z - p.z, p.z - c.hi.z, 0.0f });
+    const float side = kCabinSide + (kMaxCrush - kCabinSide) * smooth01(0.0f, kCellBlend, dz);
+    return std::max(most, most + (side - most) * smooth01(0.55f, 0.85f, across));
+}
+
 glm::vec3 hold(const Cell& c, glm::vec3 p, glm::vec3 disp) {
     const float l = glm::length(disp);
-    const float most = limit(c, p);
+    const float most = limit(c, p, disp);
     if (l <= most || l < 1e-9f) return disp;
     // (a soft knee: up to 70 % of the limit as it is, the rest eased in - no crease where the limit begins)
     const float knee = 0.7f * most;

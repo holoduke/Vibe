@@ -3452,7 +3452,10 @@ bool Commute::push(int k, glm::vec3 dv, float spin) {
     const float along = glm::dot(d, f);
     // (what goes along it is its speed - from a crawl on, and only down to a stand: past that the blow slides it,
     //  2026-12-09 - a car struck head-on is thrown back, not stopped dead; a standing one rolls, brakes let go)
-    if (c.v > 1.5f && c.v + along >= 0.0f) { c.v += along; d -= f * along; }
+    // (2026-12-12, round 2: a real crash while it drives - car_slide::crash_of - is all slide, its own motion with the blow,
+    //  braked; it went on along its way at the speed the blow left it, as on rails)
+    if (c.v > 1.5f && car_slide::crash_of(hit) && !car_slide::crash_old()) { d += f * c.v; c.v = 0.0f; }
+    else if (c.v > 1.5f && c.v + along >= 0.0f) { c.v += along; d -= f * along; }
     else { d += f * c.v; c.v = 0.0f; }                   // (its own speed and the blow, all of it a slide)
     c.knock_loose = car_slide::rule().loose_time;
     c.knock += d;

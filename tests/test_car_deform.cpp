@@ -142,9 +142,15 @@ TEST_CASE("the cabin keeps its shape: the crumple zones give, the cell does not"
     float prev = limit(c, { 0.0f, 0.6f, -2.2f });
     for (float z = -2.2f; z <= 2.2f; z += 0.01f) { const float l = limit(c, { 0.0f, 0.6f, z }); CHECK(std::abs(l - prev) < 0.03f); prev = l; }
     // held: never past the limit, the direction kept, small movements untouched
-    const glm::vec3 big(0.9f, 0.0f, 0.3f);
+    const glm::vec3 big(0.3f, 0.0f, 0.9f);      // (along the car: the footwell, the dash - kCabinGive)
     const glm::vec3 h = hold(c, { -0.9f, 0.7f, 0.0f }, big);
     CHECK(glm::length(h) <= kCabinGive + 1e-5f);
+    // across the car (a door in a side blow, 2026-12-12 round 2): kCabinSide, no more
+    CHECK(glm::length(hold(c, { -0.9f, 0.7f, 0.0f }, glm::vec3(0.9f, 0.0f, 0.2f))) <= kCabinSide + 1e-5f);
+    CHECK(glm::length(hold(c, { -0.9f, 0.7f, 0.0f }, glm::vec3(0.9f, 0.0f, 0.2f))) > kCabinGive + 0.05f);
+    // no step in the limit as the way turns from along to across
+    { float prev = limit(c, { -0.9f, 0.7f, 0.0f }, glm::vec3(0.0f, 0.0f, 1.0f));
+      for (float a = 0.0f; a <= 1.5708f; a += 0.01f) { const float l = limit(c, { -0.9f, 0.7f, 0.0f }, glm::vec3(std::sin(a), 0.0f, std::cos(a))); CHECK(std::abs(l - prev) < 0.01f); prev = l; } }
     CHECK(glm::length(glm::cross(glm::normalize(h), glm::normalize(big))) < 1e-4f);
     CHECK(glm::distance(hold(c, { -0.9f, 0.7f, 0.0f }, glm::vec3(0.03f, 0.0f, 0.0f)), glm::vec3(0.03f, 0.0f, 0.0f)) < 1e-6f);
     CHECK(glm::length(hold(c, { 0.0f, 0.6f, -2.2f }, glm::vec3(0.0f, 0.0f, 3.0f))) <= kMaxCrush + 1e-5f);
@@ -185,11 +191,31 @@ TEST_CASE("a T-bone at 60 km/h dents the door a hand deep, not into the seat", "
     for (size_t i = 0; i < p0.size(); ++i)
         if (std::abs(p0[i].z) < 0.6f && p0[i].x < -0.85f) door = std::max(door, glm::distance(p0[i], p1[i]));
     CHECK(door > 0.05f);
-    CHECK(door <= kCabinGive + 1e-4f);
+    CHECK(door <= kCabinSide + 1e-4f);                      // (2026-12-12 round 2: a door may come in kCabinSide across - not kCabinGive)
     for (size_t i = 0; i < s.cage.pos.size(); ++i) {
         if (s.cage.rest[i].z < s.cell.lo.z || s.cage.rest[i].z > s.cell.hi.z) continue;
         CHECK(std::abs(s.cage.pos[i].x - s.cage.rest[i].x) <= car_damage::kCabinCage + 1e-4f);
     }
+}
+
+TEST_CASE("a side blow: the door comes in further the harder it is, past the old 10 cm at 90 km/h, never past kCabinSide", "[deform]") {
+    auto door_in = [](float kmh) {
+        car_damage::State s = state();
+        car_damage::hit(s, pieces(), glm::vec3(-0.9f, 0.7f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f), kmh / 3.6f, 0.0f);
+        const auto p0 = skin();
+        const auto p1 = bent(s);
+        float most = 0.0f;
+        for (size_t i = 0; i < p0.size(); ++i)
+            if (std::abs(p0[i].z) < 0.6f && p0[i].x < -0.85f) most = std::max(most, p1[i].x - p0[i].x);      // (inward: +x)
+        return most;
+    };
+    const float d30 = door_in(30.0f), d60 = door_in(60.0f), d90 = door_in(90.0f);
+    WARN("side blow, the door's mark alone in: 30 km/h " << d30 << " m, 60 km/h " << d60 << " m, 90 km/h " << d90 << " m");
+    CHECK(d30 < d60);
+    CHECK(d60 < d90);
+    CHECK(d90 > kCabinGive + 0.03f);
+    CHECK(d90 <= kCabinSide + 1e-4f);
+    CHECK(d30 < kCabinGive);
 }
 
 TEST_CASE("blows that land on one place add up to the limit and no further", "[deform]") {

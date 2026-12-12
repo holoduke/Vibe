@@ -31,6 +31,7 @@ namespace vibe::car_deform {
 
 constexpr float kMaxCrush = 0.55f;       // the most a vertex of a crumple zone moves by the impacts (m)
 constexpr float kCabinGive = 0.10f;      // ... and one of the cabin's
+constexpr float kCabinSide = 0.24f;      // ... and one of the cabin's moved across the car (a door, a pillar in a side blow; 2026-12-12)
 constexpr float kCellBlend = 0.35f;      // the limit goes from one to the other over this far outside the cell (m)
 constexpr float kFoldLength = 0.15f;     // ridge to ridge (m)
 constexpr float kFoldShare = 0.20f;      // a fold's height as a share of the impact's depth
@@ -73,6 +74,9 @@ float fold_noise(glm::vec3 p, uint8_t seed);
 glm::vec3 displace(const Impact& m, glm::vec3 p);
 // The most a vertex at `p` (as built) may move by the impacts in all.
 float limit(const Cell& c, glm::vec3 p);
+// ... moving by `disp`: in the cell a movement mostly across the car (a side blow on a door, a pillar) may go kCabinSide
+// (2026-12-12, round 2), any other kCabinGive.
+float limit(const Cell& c, glm::vec3 p, glm::vec3 disp);
 // `disp` held to that (its direction kept).
 glm::vec3 hold(const Cell& c, glm::vec3 p, glm::vec3 disp);
 

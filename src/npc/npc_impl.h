@@ -317,7 +317,7 @@ struct World::Impl {
     std::vector<const VBox*> far_nb;          // (cruise_far's look round: kept between steps - nothing is allocated)
     // SHOWN OVER ITS OWN INTERVAL (snapshot): what is shown of a view - where it was shown when it was last stepped,
     // where it is, over how many steps of the world it is shown going from one to the other and how many have passed.
-    struct Shown { glm::vec3 from{0.0f}, to{0.0f}; float yaw_from = 0.0f, yaw_to = 0.0f; int16_t n = 1, k = 1, since = 0; bool have = false, hidden = false, sit = false; uint8_t act = 0; Kind kind = Kind::Person; };
+    struct Shown { glm::vec3 from{0.0f}, to{0.0f}; float yaw_from = 0.0f, yaw_to = 0.0f; float spd = 0.0f; int16_t n = 1, k = 1, since = 0; bool have = false, hidden = false, sit = false; uint8_t act = 0; Kind kind = Kind::Person; };
     std::vector<Shown> shown;
     Rng zrng;                                // the added sites' own chances (the first site's life does not change with them)
     Rng hrng;                                // the hikers' own (likewise)

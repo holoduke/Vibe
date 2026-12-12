@@ -40,6 +40,12 @@ inline bool crash_old() { static const bool b = [] { const char* e = std::getenv
 struct Rule { float roll_loose = kRollLoose, roll_braked = kRollBraked, scrub = kScrub, spin = kSpinDecay, loose_time = kLooseTime; };
 inline const Rule& rule() { static const Rule r = [] { Rule x; if (crash_old()) { x.roll_loose = 0.6f; x.roll_braked = 6.0f; x.scrub = 5.0f; x.spin = 3.0f; x.loose_time = 1.5f; } return x; }(); return r; }
 
+// A blow that is a crash, not a nudge (2026-12-12, round 2): a change of speed of more than kCrashDv. A car that DRIVES and is
+// struck that hard slides on with its own motion and the blow together, braked (npc.cpp World::push_car, commute.cpp
+// Commute::push); a lighter one goes into its driver's speed as before (a touch in a queue).
+constexpr float kCrashDv = 3.0f;      // m/s (about 11 km/h)
+inline bool crash_of(float dv) { return dv > kCrashDv; }
+
 // One step of the slide. `v` world speed on the ground plan, `w` turning (rad/s), `fwd` the car's nose (unit),
 // `loose` the seconds of loose brakes left (counted down here).
 inline void step(glm::vec2& v, float& w, glm::vec2 fwd, float& loose, float dt) {

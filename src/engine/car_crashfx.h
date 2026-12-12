@@ -92,7 +92,9 @@ constexpr float kRolledPane = 2.5f;         // a blow while the car tumbles
 inline float pane_cost(int w, float closing, float dist, bool same_side, bool front, bool rolled) {
     float c = 0.0f;
     if (closing > 3.0f && dist < kPaneReach) c += (closing - 3.0f) * 6.0f * (1.0f - dist / kPaneReach);
-    if (pane_kind(w) == Pane::Tempered) { if (same_side && closing > 8.0f && dist < 1.2f) c += (closing - 8.0f) * 4.0f; }
+    // (2026-12-12, round 2: a side window on the struck side - its door pushed in - from 5 m/s at 5 a m/s; it was from 8 at 4: a
+    //  50 km/h T-bone left the struck side's glass whole. Now about 9 m/s of side blow on the door bursts it, 5 - 8 crazes it)
+    if (pane_kind(w) == Pane::Tempered) { if (same_side && closing > 5.0f && dist < 1.2f) c += (closing - 5.0f) * 5.0f; }
     else if (front && closing > 10.0f) c += (closing - 10.0f) * 2.5f;
     return rolled ? c * kRolledPane : c;
 }
