@@ -15,7 +15,7 @@
 //                      its worst frame 1154 -> 37; the ramp's turn at the foot 20.6 -> 2.9; its round-4 costs - the
 //                      stairs' pop, the back-pedal, the strafe - gone in round 5: only a reversal while still going the old
 //                      way, a foot down, on level ground, no MotionBricks) - docs/animation/lafan.md "Motion, round 4" and "round 5"
-//   run stance width   (2026-12-12, "gait6") at a run, on level ground, each foot at least 6 cm out from the hips' line of travel (the captured runs
+//   run stance width   (2026-12-12, "gait6") at a run, on level ground, each foot at least 7.5 cm out from the hips' line of travel (the captured runs
 //                      put the feet 2 cm out and crossed them in 9 - 18 % of the planted frames: from behind, a tightrope) -
 //                      AnimTuning::step_half_min; docs/animation/lafan.md "Motion, round 6"
 #include "anim/character_animator.h"
@@ -25,7 +25,7 @@ namespace vibe::anim {
 inline constexpr float kPlayerWalkBandLo = 1.4f, kPlayerWalkBandHi = 2.0f;
 inline constexpr float kPlayerLockMaxWarpRate = 12.0f;
 inline constexpr float kPlayerTurnPivotTime = 0.15f;
-inline constexpr float kPlayerStepHalfMin = 0.06f;
+inline constexpr float kPlayerStepHalfMin = 0.075f;
 
 // The LaFAN1 set (cooked on this machine) - its aimed takes are the only kTagArmed pieces. The plant pivot is measured on it;
 // on the shipped set alone it made the run's turn about worse (0.6 -> 2.7 cm/s offline), so it is on only with LaFAN1.

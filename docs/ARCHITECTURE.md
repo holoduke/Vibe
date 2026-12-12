@@ -601,7 +601,8 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   were those features stopping at the last frame; a turn about's plant pivot (`AnimTuning::turn_pivot_time`, on
   for the player with the LaFAN1 set: anim/player_tuning.h) and distance-matched stops (`AnimTuning::stop_match`, off: measured mixed) - lafan.md "Motion, round 4"; round 5 ("gait5"): the pivot only on level ground, not under MotionBricks, on a reversal with a
   foot down (`turn_pivot_flat` / `_air` / `_setoff`) - "Motion, round 5"; round 6 ("gait6"): the run's stance width
-  (`AnimTuning::step_half_min`, 6 cm for the player with LaFAN1) and the step-width measure (`gait_meter.h`) - "Motion, round 6". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
+  (`AnimTuning::step_half_min`, 7.5 cm since gait7 for the player with LaFAN1) and the step-width measure (`gait_meter.h`) - "Motion, round 6". Round 7: the legs' widths and the chest's roll
+  measured at a run, the harness's skeleton from behind (`VIBE_GAIT_STRIP_BEHIND`) - "Motion, round 7". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
   `_FIRE` / `_RELOAD`, `VIBE_ANIM_TUNE="name=value,..."`. R reloads (cosmetic; firing ends it).
 - **The clean locomotion backbone (2026-12-12, agent "locodata"; `docs/animation/locomotion_data.md`)**. Plain walks, 90-degree
   walking turns, runs and back-walks from the Bandai-Namco-Research-Motiondataset 1 / 2 (CC BY-NC 4.0: cooked clips may be

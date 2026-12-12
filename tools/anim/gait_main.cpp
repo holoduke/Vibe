@@ -494,7 +494,9 @@ void strip(const std::string& out, const std::vector<anim::gait::Frame>& fr, con
             if (pa <= 0 || skip[size_t(j)]) continue;
             const glm::vec3 a = f.model[size_t(pa)], b = f.model[size_t(j)];
             const uint8_t* col = sd[size_t(j)] == 0 ? kL : sd[size_t(j)] == 1 ? kR : kC;
-            cv.line(ox + a.z * sc, oy - a.y * sc, ox + b.z * sc, oy - b.y * sc, col, 1);
+            static const bool behind = std::getenv("VIBE_GAIT_STRIP_BEHIND") != nullptr;      // VIBE_GAIT_STRIP_BEHIND=1: the upper view from behind (x across, up up), not from the side (gait7)
+            if (behind) cv.line(ox + a.x * sc, oy - a.y * sc, ox + b.x * sc, oy - b.y * sc, col, 1);
+            else cv.line(ox + a.z * sc, oy - a.y * sc, ox + b.z * sc, oy - b.y * sc, col, 1);
             cv.line(tx + a.x * ts, ty + a.z * ts, tx + b.x * ts, ty + b.z * ts, col, 0);
         }
         if (sw) cv.line(float(c * cw + 10), 6.0f, float(c * cw + cw - 10), 6.0f, kRed, 2);
@@ -559,8 +561,9 @@ int motion_main(int argc, char** argv) {
         std::printf("| %s | %.2f | %.1f (%.0f) | %.1f / %.1f | %.2f | %.2f | %.1f | %.1f (%.1f) | %.1f | %.0f | %s |\n", sc.name.c_str(), double(m.speed), double(m.slide),
                     double(m.slide_worst), double(m.hip_rms), double(m.hip_p2p), double(m.switches_ps), double(m.flips_ps), double(m.pop_cm), double(m.turn_pop),
                     double(m.turn_pop_p99), double(m.knee_deg), double(m.mbricks), m.top_clip.c_str());
-        std::printf("    (pop: %s; largest turn pop: %s at %.2f s; planted feet from the hips L %.1f R %.1f cm: step width %.1f cm, crossed %.0f %%)\n", m.pop_joint.c_str(),
-                    m.turn_pop_joint.c_str(), double(m.turn_pop_time), double(m.foot_side[0]), double(m.foot_side[1]), double(m.step_width), double(m.cross_pct));
+        std::printf("    (pop: %s; largest turn pop: %s at %.2f s; planted feet from the hips L %.1f R %.1f cm: step width %.1f cm, crossed %.0f %%; at a run, apart: hips %.1f knees %.1f (min %.1f) ankles %.1f cm; chest roll sd %.1f range %.1f deg)\n", m.pop_joint.c_str(),
+                    m.turn_pop_joint.c_str(), double(m.turn_pop_time), double(m.foot_side[0]), double(m.foot_side[1]), double(m.step_width), double(m.cross_pct),
+                    double(m.hip_w), double(m.knee_w), double(m.knee_w_min), double(m.ankle_w), double(m.chest_roll_sd), double(m.chest_roll_p2p));
         std::fflush(stdout);
         if (prefix) strip(std::string(prefix) + "_" + sc.name + ".png", fr, set.runtime->skeleton());
     }

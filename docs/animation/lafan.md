@@ -564,6 +564,44 @@ By eye (`gait6_c_run_behind`): the planted foot sits about 6 cm further out, a f
 The feet no longer cross, but the knees still come together under the body, so the run reads only a little less narrow.
 The roll of the chest over the shoulder is unchanged.
 
+## Motion, round 7 (2026-12-13, agent "gait7"): the run from behind - data or pipeline
+
+**Measured at each stage** (`gait_meter.h`, now also at a run: the side distance between the hip joints, the knees and the
+ankles, and the chest's roll; `VIBE_GAIT_STRIP_BEHIND=1` draws the harness strips' skeleton from behind). The cooked LaFAN1
+run with every layer of ours off (no IK, no foot lock, no width) has its knees as far apart as its hip joints: 21.6 cm
+against 21.7, never closer than 17. The ankles are 12 cm apart. The retarget copies rotations onto our own skeleton, whose
+hip joints sit a normal 21.7 cm apart, so it pulls nothing in. `knee_unbend` straightens a knee in its own plane and does
+not change the spacing. Our leg IK narrows the knees by about 2 cm (21.6 -> 19.5); the stance width puts them back. So in
+the joints the knees do not meet. Seen from behind, the clip's stance leg slants in so the planted foot lands near the
+middle line, and its swing foot curls in as it comes through. With the trouser legs' width, that reads as legs together.
+
+**Widened at the hips:** the run's stance half-width goes from 6 to 7.5 cm (`anim/player_tuning.h`). The thigh abducts
+through the IK. Offline: feet 15 cm apart, knees 22.4 cm (about hip width), no crossings, slide and pop unchanged. A knee
+pole turned out as well (tried at 0.2 and 0.4 of its forward) put the knees 30 - 36 cm apart and kinked the swinging knee
+outward, so it reads bow-legged; not kept. 10 cm (feet 20 cm apart) moved the planted foot only 5 px further out from the
+behind camera and raised two pops (ramp10 19.1 -> 25.2 cm, strafe 17.8 -> 20.2), so 7.5 cm was picked.
+
+**By eye** (behind strips, `build/trshot/gait7_lab/`: `gait6_c_run_behind.png` before, `gait7_w75_run_behind.png` after,
+`gait7_w10_run_behind.png` for comparison; the skeletons from behind `sk_raw_*`, `sk_now_*`, `sk_w75_*`). The legs now
+stand about vertical under the hip joints, with the planted foot about 8 cm out from the middle line. What still reads as
+"together" is the trouser legs touching from the crotch to the knee. Foot placement cannot change that; a slimmer leg
+mesh or the hip joints set wider in the skeleton would.
+
+**The chest's roll at a run:** 5.8 degrees peak to peak (sd 1.6), the same with our lean, IK and width off - it is the
+capture's. Calming it would mean a counter-roll in the upper body (the aim layers' ground); not done.
+
+The lab (main = 70bf5e58 with gait6 at 6 cm; gait7 = 7.5 cm): planted slide cm/s (worst), pop cm.
+
+| scenario | main | gait7 |
+|---|---|---|
+| run / sprint | 1.7 / 1.4 | 1.9 / 2.1 |
+| strafe | 4.9 (280), pop 16.4 | 4.9 (280), pop 17.8 |
+| turn90 / turn180 | 0.9 / 1.0 | 0.9 / 1.2 |
+| ramp10 | 1.3 (25), pop 17.9 | 1.3 (23), pop 19.1 |
+| stairs | 4.2 (328) | 3.4 (142) |
+| ramp20, backpedal, start_stop | 19.1, 2.6, 4.8 | 19.0, 2.7, 4.7 |
+| walk, aim_walk, aim sweeps, shoot | 2.7, 2.8, 3.2, 2.4, 1.4 | the same |
+
 ## For the other animation work
 
 - **MotionBricks targets** (`mbricks_planner.cpp`, its prefix list `Neutral_ / Crouched_ / cmu_ / hy_`): with LaFAN on, the

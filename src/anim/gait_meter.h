@@ -33,6 +33,10 @@ struct Metrics {
     // (2026-12-12, "gait6") THE STEP'S WIDTH: each planted foot's side offset from the hips (model x, cm; left -, right +), the
     // width between them, and the share of planted foot-frames on the other foot's side of the hips (a foot crossing over)
     float foot_side[2] = { 0.0f, 0.0f }, step_width = 0.0f, cross_pct = 0.0f;
+    // (gait7) at a run (over 2 m/s): the mean side distance (cm, model x, right minus left) between the hip joints (UpLeg), the
+    // knees (Leg) and the ankles (Foot), and the knees' minimum - from behind, legs together read as a tightrope
+    float hip_w = 0.0f, knee_w = 0.0f, ankle_w = 0.0f, knee_w_min = 0.0f;
+    float chest_roll_sd = 0.0f, chest_roll_p2p = 0.0f;      // (gait7) degrees: the chest's roll at a run, its spread and its range
     std::string top_clip;                                // the clip played most, with its share
 };
 
@@ -43,6 +47,7 @@ public:
     explicit GaitMeter(const IAnimationRuntime& rt) : rt_(rt) {
         const SkeletonDef& sk = rt.skeleton();
         hips_ = sk.find("Hips");
+        chest_ = sk.find("Spine2");
         foot_[0] = sk.find("LeftFoot"); foot_[1] = sk.find("RightFoot");
         up_[0] = sk.find("LeftUpLeg"); up_[1] = sk.find("RightUpLeg");
         lo_[0] = sk.find("LeftLeg"); lo_[1] = sk.find("RightLeg");
@@ -110,6 +115,16 @@ public:
         if (last_pop_joint_ >= 0 && last_pop_ > turn_pop_) { turn_pop_ = last_pop_; turn_pop_joint_ = last_pop_joint_; turn_pop_time_ = t; }
         pops_.push_back(last_pop_);
         if (last_knee_ < 179.0f) { knee_ += last_knee_; ++knee_n_; }
+        if (ground_speed > 2.0f && up_[0] >= 0 && up_[1] >= 0 && lo_[0] >= 0 && lo_[1] >= 0 && foot_[0] >= 0 && foot_[1] >= 0) {
+            auto wx = [&](const int (&j)[2]) { return double(model[size_t(j[1])][3].x - model[size_t(j[0])][3].x); };
+            hw_ += wx(up_); kw_ += wx(lo_); aw_ += wx(foot_); ++w_n_;
+            kmin_ = std::min(kmin_, wx(lo_));
+            if (chest_ >= 0) {      // (the chest's roll: its right axis' rise, degrees)
+                const glm::vec3 r = glm::normalize(glm::vec3(model[size_t(chest_)][0]));
+                const double roll = glm::degrees(std::asin(std::clamp(r.y, -1.0f, 1.0f)));
+                roll_s_ += roll; roll_s2_ += roll * roll; roll_lo_ = std::min(roll_lo_, roll); roll_hi_ = std::max(roll_hi_, roll);
+            }
+        }
         if (hips_ >= 0)
             for (int k = 0; k < 2; ++k)
                 if (foot_[k] >= 0 && g.contact[k] && ground_speed > 0.8f) {
@@ -147,6 +162,8 @@ public:
         m.knee_deg = knee_n_ ? float(knee_ / knee_n_) : 0.0f;
         for (int k = 0; k < 2; ++k) m.foot_side[k] = side_n_[k] ? 100.0f * float(side_[k] / side_n_[k]) : 0.0f;
         m.step_width = m.foot_side[1] - m.foot_side[0];
+        if (w_n_ && chest_ >= 0) { const double mu = roll_s_ / w_n_; m.chest_roll_sd = float(std::sqrt(std::max(0.0, roll_s2_ / w_n_ - mu * mu))); m.chest_roll_p2p = float(roll_hi_ - roll_lo_); }
+        if (w_n_) { m.hip_w = float(100.0 * hw_ / w_n_); m.knee_w = float(100.0 * kw_ / w_n_); m.ankle_w = float(100.0 * aw_ / w_n_); m.knee_w_min = float(100.0 * kmin_); }
         m.cross_pct = side_n_[0] + side_n_[1] > 0 ? 100.0f * float(cross_n_) / float(side_n_[0] + side_n_[1]) : 0.0f;
         int best = -2, bn = 0;
         for (const auto& [c, cnt] : clips_) if (cnt > bn) { bn = cnt; best = c; }
@@ -170,6 +187,10 @@ private:
     double knee_ = 0.0;
     double side_[2] = { 0.0, 0.0 };       // (step width: the planted feet's side offsets summed, their counts, the crossings)
     int    side_n_[2] = { 0, 0 }, cross_n_ = 0;
+    double hw_ = 0.0, kw_ = 0.0, aw_ = 0.0, kmin_ = 1e9;      // (gait7: the leg widths at a run)
+    int    w_n_ = 0;
+    int    chest_ = -1;
+    double roll_s_ = 0.0, roll_s2_ = 0.0, roll_lo_ = 1e9, roll_hi_ = -1e9;      // (gait7: the chest's roll at a run)
     float last_slide_[2] = { 0.0f, 0.0f };
     std::vector<float> pops_;
     std::map<int, int> clips_;
