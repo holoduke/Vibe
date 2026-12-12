@@ -78,6 +78,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     leaf_prep_start();                              // (2026-12-04: the leaf atlas + the tree impostors, 2.5 s on workers - begun here and not at init_textures, which waited for it. After the placement: begun before it, the two fought for the cores and the placement took 1.4 s instead of 0.2)
     veglod::give_home_reaches(veg_inst_cpu_, veg_arch_);      // (the home tile's woods thin with distance as the streamed ones do)
     garden_instances(veg_inst_cpu_);                 // the buildings' planters and pots (garden_world.cpp)
+    if (!grass_mask_data_.empty()) { veg_cut_grass_rings(); reupload_grass_mask(); }      // (bare soil round the trees' feet; the mask may come first or after: init_grass_mask_texture does it too)
     log::infof("[init] veg archetypes %.0f ms, placement %.0f ms",
                std::chrono::duration<double, std::milli>(tv1 - tv0).count(),
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv1).count());
@@ -1105,6 +1106,53 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
     veg_rt_valid_ = false;          // re-pick the RT tree set (destroyed ones drop out)
     log::infof("[veg] blast at (%.0f, %.0f, %.0f) r %.0f m: %d trees/bushes destroyed, %zu colliders removed",
                pos.x, pos.y, pos.z, radius, n_trees, cols);
+}
+
+
+// A RING OF BARE SOIL ROUND EVERY TREE'S FOOT (2026-12-12, roots round 2): the home tile's lawn mask
+// (2 m a texel) is taken down within VegArchetype::foot x scale of each tree, softly out to 1.2 m
+// beyond - so the blades and the turf's green leave the roots free, and the ground there is drawn
+// as bare earth (clods, litter: terrain_rm_main_ground.glsl), the collar the roots lie in. Never
+// raises a texel (min), so it may run twice. The streamed woods: veg_stream.cpp wv_nf_poll does the
+// same in the near-field bake's alpha.
+void VulkanEngine::veg_cut_grass_rings() {
+    if (veg_inst_cpu_.empty() || veg_arch_.empty()) return;
+    static const bool off = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;      // VIBE_NO_ROOT_RINGS=1: no bare ring round the trees' feet (grass grows to the trunk, as before 2026-12-12)
+    if (off) return;
+    const size_t n = std::min<size_t>(veg_inst_cpu_.size(), veg_world_first_ == UINT32_MAX ? veg_inst_cpu_.size() : veg_world_first_);
+    // One rule, two pictures: the lawn's mask (2 m a texel; the turf and the lawn's green) and the long
+    // grass tufts' rules picture (scatter.h tuft_rules - its .r is "may grow, how dense": kept at 6/255 in
+    // the ring, so the litter and needles of the forest floor still lie there, the tufts are gone).
+    auto stamp = [&](uint8_t* px, int dim, int stride, float ext, uint8_t floor_v) {
+        const float cell = 2.0f * ext / float(dim);
+        size_t rings = 0;
+        for (size_t i = 0; i < n; ++i) {
+            const VegInstance& v = veg_inst_cpu_[i];
+            if (v.rot_arch_phase.z < -0.5f || v.pos_scale.w <= 0.0f) continue;                  // (garden plants: their pots)
+            const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
+            if (a >= veg_arch_.size() || veg_arch_[a].foot <= 0.0f) continue;
+            const float r = veg_arch_[a].foot * v.pos_scale.w, outer = r + 1.2f;
+            const int x0 = std::max(0, int((v.pos_scale.x - outer + ext) / cell)), x1 = std::min(dim - 1, int((v.pos_scale.x + outer + ext) / cell));
+            const int z0 = std::max(0, int((v.pos_scale.z - outer + ext) / cell)), z1 = std::min(dim - 1, int((v.pos_scale.z + outer + ext) / cell));
+            for (int mz = z0; mz <= z1; ++mz)
+                for (int mx = x0; mx <= x1; ++mx) {
+                    const float wx = (float(mx) + 0.5f) * cell - ext, wz = (float(mz) + 0.5f) * cell - ext;
+                    const float d = std::hypot(wx - v.pos_scale.x, wz - v.pos_scale.z);
+                    const float t = std::clamp((d - 0.45f * r) / (outer - 0.45f * r), 0.0f, 1.0f);
+                    uint8_t& g = px[(size_t(mz) * size_t(dim) + size_t(mx)) * size_t(stride)];
+                    if (g > floor_v) g = std::max(floor_v, std::min(g, uint8_t(255.0f * t * t * (3.0f - 2.0f * t) + 0.5f)));
+                }
+            ++rings;
+        }
+        return rings;
+    };
+    if (!grass_mask_data_.empty())
+        log::infof("[roots] bare rings round %zu trees in the lawn mask", stamp(grass_mask_data_.data(), kGrassMaskDim, 2, 1024.0f, 0));
+    if (!scatter_.tuft_rules.empty() && scatter_.tuft_cap_ext > 0.0f) {
+        log::infof("[roots] bare rings round %zu trees in the tufts' rules picture",
+                   stamp(scatter_.tuft_rules.data(), ScatterSet::kTuftCapN, 4, scatter_.tuft_cap_ext, 6));
+        ++scatter_.tuft_cap_gen;
+    }
 }
 
 } // namespace vibe

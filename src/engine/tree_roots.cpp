@@ -39,11 +39,11 @@ struct Species {
 };
 Species species(int kind) {
     switch (kind) {
-        case 1:  return { 6, 9, 1.00f, 1.00f, 1.10f, 1.00f, 2.2f, 0.45f,  0.15f, 0.85f, 1.00f };   // oak: spreading buttresses, gnarled
-        case 2:  return { 4, 6, 0.80f, 0.55f, 1.00f, 0.55f, 1.4f, 0.25f,  0.05f, 1.00f, 0.60f };   // birch: a modest foot
-        case 3:  return { 6, 8, 1.25f, 0.65f, 1.40f, 0.70f, 2.0f, 0.35f,  0.30f, 0.75f, 0.80f };   // spruce: a shallow plate of long roots
-        case 4:  return { 4, 6, 0.90f, 0.60f, 1.05f, 0.85f, 1.5f, 0.30f,  0.00f, 1.30f, 0.70f };   // pine: fewer, going down sooner
-        default: return { 3, 4, 0.60f, 0.40f, 1.00f, 0.50f, 0.8f, 0.10f, -0.10f, 1.00f, 0.50f };
+        case 1:  return { 6, 9, 1.00f, 1.00f, 1.10f, 1.00f, 2.2f, 0.45f,  0.35f, 0.85f, 1.00f };   // oak: spreading buttresses, gnarled
+        case 2:  return { 4, 6, 0.80f, 0.55f, 1.00f, 0.55f, 1.4f, 0.25f,  0.25f, 1.00f, 0.60f };   // birch: a modest foot
+        case 3:  return { 6, 8, 1.25f, 0.65f, 1.40f, 0.70f, 2.0f, 0.35f,  0.45f, 0.75f, 0.80f };   // spruce: a shallow plate of long roots
+        case 4:  return { 4, 6, 0.90f, 0.60f, 1.05f, 0.85f, 1.5f, 0.30f,  0.20f, 1.30f, 0.70f };   // pine: fewer, going down sooner
+        default: return { 3, 4, 0.60f, 0.40f, 1.00f, 0.50f, 0.8f, 0.10f,  0.10f, 1.00f, 0.50f };
     }
 }
 
@@ -52,9 +52,8 @@ struct Spec {
     glm::vec3 start{0.0f};
     float heading = 0.0f, L = 1.0f, r0 = 0.05f;
     float hs = 0.0f;              // > 0: a main root, a buttress this high at the trunk
-    float straight = 0.0f;        // runs straight out this far first (the flare's lobe)
     float gnarl = 1.0f, flat = 1.0f, expose = 0.0f;
-    float arch_a = 0.0f, arch_u0 = 0.3f, arch_u1 = 0.6f;
+    float waves = 2.0f;           // times it rises out of the soil and dives back along its length
     float dive_u = 0.7f, sink = 0.3f;
     float twist = 0.0f, roll0 = 0.0f, phase = 0.0f;
     float R0 = 0.3f;
@@ -84,34 +83,45 @@ Root march(const Spec& sp, Rng& rng, int level, float prio) {
         const float s = step * float(i), u = s / sp.L;
         float r = pathless_radius(sp, s);
         r *= 1.0f + 0.06f * sp.gnarl * std::sin(s * 7.3f + sp.phase) * std::sin(s * 2.9f + 2.0f * sp.phase);
-        const float eb = sp.hs > 0.0f ? std::exp(-s / std::max(lam, 0.02f)) : 0.0f;
-        // (a little taller than wide where it leaves the trunk: the flare's lobe rises over it - see `lobe_reach`)
-        const float ry = r * (1.0f + 0.3f * eb);
-        const float rx = r * (1.0f + (sp.flat - 1.0f) * smooth01(0.0f, 0.5f * sp.L, s)) * (1.0f - 0.1f * eb);
-        // The centre's height over the ground: lying at the surface (its `expose` x half height), arching
-        // over it here and there, diving in at the end. (The buttress over it is the flare's lobe.)
-        const float lying = sp.expose * ry;
-        float c = sp.hs > 0.0f ? lying
-                               : sp.start.y + (lying - sp.start.y) * smooth01(0.0f, 0.25f + 2.0f * sp.r0, s);
-        if (sp.arch_a > 0.0f) {
-            const float t = std::clamp((u - sp.arch_u0) / std::max(sp.arch_u1 - sp.arch_u0, 0.05f), 0.0f, 1.0f);
-            const float sn = std::sin(kPi * t);
-            c += sp.arch_a * sn * sn;
+        const float eb = sp.hs > 0.0f ? std::exp(-s / std::max(lam, 0.02f)) : 0.0f;          // the buttress over it
+        const float es = sp.hs > 0.0f ? std::exp(-s / std::max(1.6f * lam, 0.02f)) : 0.0f;   // its underside sunk
+        // The root lying at the surface (its centre `expose` x its radius over the ground), RISING out
+        // of the soil and DIVING back several times along it (`waves`: up a little less than its radius,
+        // so no hollow shows under it; down well under the surface), and diving in for good at the end.
+        float cl = sp.expose * r;
+        {
+            const float fin = sp.hs > 0.0f ? smooth01(0.5f * lam, 1.8f * lam, s) : smooth01(0.0f, 0.3f, s);
+            const float fout = 1.0f - smooth01(sp.dive_u - 0.12f, sp.dive_u + 0.04f, u);
+            const float w = std::sin(6.2831853f * sp.waves * u + sp.phase);
+            cl += (w > 0.0f ? 0.55f * r * w : 2.4f * r * w) * fin * fout;
         }
-        c -= (sp.sink + ry) * std::pow(smooth01(sp.dive_u, 1.0f, u), 1.5f);
-        c += 0.12f * ry * std::sin(s * 4.1f + sp.phase) * (1.0f - eb);
+        cl -= (sp.sink + r) * std::pow(smooth01(sp.dive_u, 1.0f, u), 1.5f);
+        float top = cl + r, bot = cl - r;
+        if (sp.hs > 0.0f) {
+            // THE BUTTRESS: the root's own section grows tall toward the trunk - its top comes down from
+            // `hs` at the wall (e-folding over lam: a concave foot), its underside stays sunk in the soil
+            // (no hollow under it), and it is about 0.55 as wide as high there (a rounded ridge, no knife edge).
+            top = top + std::max(sp.hs - top, 0.0f) * eb;
+            bot = std::min(bot, bot + (-0.12f - bot) * es);
+        } else {
+            const float k = smooth01(0.0f, 0.25f + 2.0f * sp.r0, s);         // (a side root leaves its parent's centre)
+            top = sp.start.y + r + (top - sp.start.y - r) * k;
+            bot = sp.start.y - r + (bot - sp.start.y + r) * k;
+        }
+        const float ry = 0.5f * (top - bot), c = 0.5f * (top + bot);
+        const float rflat = r * (1.0f + (sp.flat - 1.0f) * smooth01(0.0f, 0.5f * sp.L, s));
+        const float rx = rflat + (std::max(0.55f * ry, rflat) - rflat) * eb;
         const float roll = (sp.roll0 + sp.twist * s) * (1.0f - eb);
         out.pts.push_back({ glm::vec3(xz.x, c, xz.y), std::max(rx, 0.004f), std::max(ry, 0.004f), roll, s });
         if (i == n) break;
-        // The way on: straight out of the flare, then meandering (a mean-reverting turn rate),
-        // pulled back toward its heading so it never curls round.
+        // The way on: winding from the very start (a mean-reverting turn rate, gentler in the first
+        // metre), pulled back toward its heading so it never curls round.
         const float rnd = rng.r(-1.0f, 1.0f);
-        if (s > sp.straight) {
-            kap += (rnd * sp.gnarl * 7.0f - kap * 1.6f) * step;
-            phi += kap * step;
-            phi += (sp.heading - phi) * 0.025f;
-            phi = std::clamp(phi, sp.heading - 0.95f, sp.heading + 0.95f);
-        }
+        const float g = sp.gnarl * (0.55f + 0.45f * smooth01(0.0f, 1.0f, s));
+        kap += (rnd * g * 7.0f - kap * 1.6f) * step;
+        phi += kap * step;
+        phi += (sp.heading - phi) * 0.025f;
+        phi = std::clamp(phi, sp.heading - 0.95f, sp.heading + 0.95f);
         xz += glm::vec2(std::cos(phi), std::sin(phi)) * step;
     }
     return out;
@@ -121,14 +131,11 @@ Root march(const Spec& sp, Rng& rng, int level, float prio) {
 void choose_shape(Spec& sp, const Species& S, float k, Rng& rng) {
     sp.gnarl  = S.gnarl * rng.r(0.75f, 1.25f);
     sp.flat   = 1.0f + (S.flat - 1.0f) * rng.r(0.6f, 1.3f);
-    sp.expose = S.expose + rng.r(0.05f, 0.40f);
-    const float pa = rng.u(), a1 = rng.r(0.7f, 1.6f), a2 = rng.r(0.15f, 0.35f), a3 = rng.r(0.18f, 0.30f);
-    if (pa < S.arch * (0.6f + 0.6f * std::min(k, 1.2f))) {
-        sp.arch_a = a1 * std::max(0.35f * sp.r0, 0.010f);
-        sp.arch_u0 = a2; sp.arch_u1 = a2 + a3;
-    }
-    sp.dive_u = std::clamp(std::max(rng.r(0.50f, 0.74f), sp.arch_u1 + 0.06f), 0.5f, 0.76f);
-    sp.sink   = std::clamp((0.28f + 0.10f * sp.L) * S.dive, 0.25f, 0.9f);
+    sp.expose = S.expose + rng.r(-0.05f, 0.10f);
+    sp.waves  = std::clamp(sp.L * rng.r(1.4f, 2.2f) * (0.7f + 0.6f * S.arch), 2.0f, 5.5f);
+    sp.dive_u = rng.r(0.62f, 0.78f);
+    (void)k;
+    sp.sink   = std::clamp((0.28f + 0.10f * sp.L) * S.dive, 0.28f, 0.9f);
     sp.twist  = rng.r(-1.0f, 1.0f) * 0.9f * S.gnarl;
     sp.roll0  = rng.r(-0.4f, 0.4f);
     sp.phase  = rng.u() * 6.2831853f;
@@ -170,9 +177,8 @@ void grow_sides(System& sys, const Root& parent, const Spec& psp, const Species&
         c.R0 = psp.R0;
         c.start = at.c;
         c.heading = heading_at(parent, i) + f.side * rng.r(0.35f, 0.85f);
-        c.L = (psp.L - f.s) * rng.r(0.55f, 1.0f) + 0.15f;
+        c.L = (psp.L - f.s) * rng.r(0.35f, 0.75f) + 0.10f;
         c.r0 = std::max(0.5f * (at.rx + at.ry) * f.ratio, 0.010f);
-        c.straight = 0.0f;
         choose_shape(c, S, k, rng);
         int nf = 0;
         const float f1 = rng.u(), f2 = rng.u();
@@ -209,20 +215,33 @@ void trunk_at(const Params& p, float a, float y, glm::vec3& pos, glm::vec3& nrm)
     nrm = glm::normalize(glm::mix(ring_dir(T[i], a), ring_dir(T[i + 1], a), t));
 }
 
-// How far the buttress over main root `r` reaches out of the trunk's wall at height y (the lobe's
-// ridge): the buttress's top comes down from r.hs at the wall toward the root's own top, e-folding
-// over r.lam (a concave foot, as a real one), and ends where the root lies. 0: no lobe at that height.
-float lobe_reach(const Root& r, float y, float R0) {
-    size_t i = 0;
-    while (i + 1 < r.pts.size() && glm::length(glm::vec2(r.pts[i].c.x, r.pts[i].c.z)) < R0) ++i;
-    const float top0 = r.pts[i].c.y + r.pts[i].ry;                   // the root's own top at the wall
-    // (reaching 3 e-foldings out, the ridge is within 5 % of the root's top where it ends: it runs into the
-    //  root instead of ending in a blunt toe - 1.6 left a toe a hand high; under the root's top it draws in a
-    //  little, the root covers it)
-    const float cap = 3.0f * r.lam;
-    if (y >= r.hs || r.hs <= top0 + 1e-3f) return 0.0f;
-    if (y <= top0) return cap * (0.6f + 0.4f * std::max(y, 0.0f) / std::max(top0, 1e-3f));
-    return std::min(r.lam * std::log((r.hs - top0) / (y - top0)), cap);
+// THE FILLET where buttress `r` meets the trunk, at height y: the flare reaches out along the
+// buttress (its own winding path) to where the buttress's top comes down to y - a little short of
+// it (x 0.85), so the buttress's rounded top stands out of the flare and the flare only fills the
+// corners between buttress and trunk. Returns the reach (m beyond the wall, 0 = none) and the angle
+// and half width of the buttress half way along it.
+struct LobeAt { float reach, angle, rx; };
+LobeAt lobe_at(const Root& r, float y, float R0) {
+    LobeAt L{ 0.0f, r.heading, 0.05f };
+    const float cap = R0 + 1.2f * r.lam;
+    size_t last = 0; bool any = false;
+    for (size_t i = 0; i < r.pts.size(); ++i) {
+        const RootSample& q = r.pts[i];
+        const float d = glm::length(glm::vec2(q.c.x, q.c.z));
+        if (d < R0) continue;
+        if (q.c.y + q.ry < y || d > cap) break;
+        last = i; any = true;
+    }
+    if (!any) return L;
+    const float d = glm::length(glm::vec2(r.pts[last].c.x, r.pts[last].c.z));
+    L.reach = std::min(0.85f * (d - R0), 0.6f * r.lam);      // (short: past that the buttress itself is the shape - longer fillets read as a star of flat points)
+    // (half way out: its angle round the trunk and its width)
+    size_t mid = last;
+    const float dm = R0 + 0.5f * (d - R0);
+    while (mid > 0 && glm::length(glm::vec2(r.pts[mid].c.x, r.pts[mid].c.z)) > dm) --mid;
+    L.angle = std::atan2(r.pts[mid].c.z, r.pts[mid].c.x);
+    L.rx = r.pts[mid].rx;
+    return L;
 }
 
 float qprio(float p) { return std::floor(std::clamp(p, 0.0f, 1.0f) * 1023.0f); }      // (eztree.cpp qprio)
@@ -260,16 +279,16 @@ System grow(const Params& p) {
         sp.heading = a0 + 2.0f * kPi * (float(j) + rng.r(-0.3f, 0.3f)) / float(n);
         const float big = std::pow(rng.u(), 0.7f);
         const float sz = 0.35f + 0.65f * big;                  // some roots are much heavier than others
-        sp.L  = std::min(R0 * (2.6f + 4.6f * sz) * S.spread * (0.55f + 0.5f * k) * (0.8f + 0.4f * age) + 0.35f * sz + 0.15f, 8.0f);
-        sp.r0 = std::max(R0 * (0.24f + 0.24f * sz) * (0.8f + 0.25f * std::min(k, 1.0f)), 0.02f);
-        sp.hs = std::clamp(R0 * (0.5f + 1.5f * sz) * S.buttress * (0.45f + 0.6f * k) * (0.6f + 0.8f * age),
+        sp.L  = std::min(R0 * (2.2f + 3.8f * sz) * S.spread * (0.6f + 0.4f * k) * (0.85f + 0.3f * age) + 0.3f * sz + 0.25f, 6.0f);
+        // (where it lies at the surface a root is 4 - 18 cm thick: the volume a real one shows)
+        sp.r0 = std::clamp(R0 * (0.12f + 0.16f * sz) * (0.85f + 0.2f * std::min(k, 1.0f)), 0.02f, 0.11f);
+        sp.hs = std::clamp(R0 * (0.5f + 1.5f * sz) * rng.r(0.7f, 1.2f) * S.buttress * (0.45f + 0.6f * k) * (0.6f + 0.8f * age),
                            std::max(1.2f * sp.r0, 0.05f), std::min(1.8f, 0.85f * top_lim));
-        sp.straight = 1.1f * R0;
-        sp.start = glm::vec3(std::cos(sp.heading), 0.0f, std::sin(sp.heading)) * (0.55f * R0);
+        sp.start = glm::vec3(std::cos(sp.heading), 0.0f, std::sin(sp.heading)) * (0.45f * R0);
         choose_shape(sp, S, k, rng);
         const int nf = std::clamp(int(S.forks * (0.35f + 0.3f * k) * sz + rng.u()), 0, 3);
         sp.forks = choose_forks(nf, rng);
-        for (Fork& f : sp.forks) f.s = sp.L * (0.22f + 0.50f * f.s);
+        for (Fork& f : sp.forks) f.s = sp.L * (0.18f + 0.42f * f.s);
         Root r = march(sp, rng, 0, 0.02f * rng.u());
         hs_max = std::max(hs_max, sp.hs);
         sys.roots.push_back(r);
@@ -283,12 +302,12 @@ System grow(const Params& p) {
 size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_detail) {
     if (sys.roots.empty() || p.trunk.empty()) return 0;
     const int q = max_detail > 0.6f ? 0 : max_detail > 0.3f ? 1 : max_detail > 0.15f ? 2 : 3;
-    static constexpr int   kSegs[3][4]  = { { 10, 6, 5, 4 }, { 7, 5, 4, 3 }, { 5, 4, 3, 3 } };
+    static constexpr int   kSegs[3][4]  = { { 14, 8, 6, 4 }, { 9, 6, 4, 3 }, { 6, 4, 3, 3 } };
     static constexpr float kDs[4]       = { 1.6f, 3.5f, 5.5f, 9.0f };     // ring spacing in radii ...
     static constexpr float kDsMin[4]    = { 0.07f, 0.18f, 0.30f, 0.7f };  // ... but no closer than this (m)
     static constexpr float kTurn[4]     = { 0.22f, 0.40f, 0.6f, 0.9f };   // ... or this much turn (radians)
-    static constexpr int   kFlareMul[4] = { 3, 2, 1, 1 };
-    static constexpr int   kFlareRows[4] = { 15, 10, 7, 5 };
+    static constexpr int   kFlareMul[4] = { 6, 3, 2, 1 };       // (96 sides at full detail on a 16-sided trunk: no facets on a fillet)
+    static constexpr int   kFlareRows[4] = { 18, 10, 7, 5 };
     const float R0 = sys.R0;
     std::vector<uint32_t> traced, untraced;
     auto tri = [&](uint32_t a, uint32_t b, uint32_t c) {
@@ -315,13 +334,12 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
             std::vector<Lobe> lobes;
             for (const Root& r : sys.roots) {
                 if (r.level != 0) continue;
-                const float reach = lobe_reach(r, y, R0);
-                if (reach <= 0.0f) continue;
-                const float d = R0 + reach;
-                const RootSample& q0 = r.pts[std::min<size_t>(r.pts.size() - 1, size_t(std::max(0.0f, d - 0.55f * R0) / 0.025f))];
+                const LobeAt la = lobe_at(r, y, R0);
+                if (la.reach <= 0.0f) continue;
+                const float d = R0 + la.reach;
                 // (a ridge about as wide as the root under it, wider toward the ground: the fillets between buttresses)
-                const float wid = std::clamp(1.2f * q0.rx / d + 0.06f, 0.10f, 0.8f) * (1.0f + 0.8f * (1.0f - std::min(y / std::max(Hf, 1e-3f), 1.0f)) * std::min(1.0f, 1.5f * R0 / d));
-                lobes.push_back({ r.heading, reach, wid });
+                const float wid = std::clamp(1.3f * la.rx / d + 0.05f, 0.12f, 0.7f) * (1.0f + 0.5f * (1.0f - std::min(y / std::max(Hf, 1e-3f), 1.0f)) * std::min(1.0f, 1.5f * R0 / d));
+                lobes.push_back({ la.angle, la.reach, wid });
             }
             const float fy = std::min(y / std::max(Hf, 1e-3f), 1.0f);
             const float base = R0 * 0.20f * sys.flare_k * std::exp(-y / (0.25f * Hf + 0.15f * R0));
@@ -376,13 +394,16 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
         {
             float run = 0.0f;
             glm::vec3 last_t = glm::normalize(r.pts[1].c - r.pts[0].c);
+            float last_ry = r.pts[0].ry;
             for (size_t i = 1; i < r.pts.size(); ++i) {
                 run += glm::length(r.pts[i].c - r.pts[i - 1].c);
                 const size_t b = std::min(i + 1, r.pts.size() - 1);
                 const glm::vec3 t = glm::normalize(r.pts[b].c - r.pts[i - 1].c);
                 const float ds = std::clamp(kDs[q] * std::min(r.pts[i].rx, r.pts[i].ry), kDsMin[q] * (r.level > 0 ? 1.4f : 1.0f), 0.8f);
                 const float turn = std::acos(std::clamp(glm::dot(t, last_t), -1.0f, 1.0f));
-                if (i + 1 == r.pts.size() || run >= ds || turn > kTurn[q]) { st.push_back(i); run = 0.0f; last_t = t; }
+                // (... or where the section grows or shrinks fast: down a buttress's concave top)
+                const bool resize = q <= 1 && r.pts[i].ry > 0.06f && std::abs(r.pts[i].ry - last_ry) > (q == 0 ? 0.10f : 0.25f) * last_ry;
+                if (i + 1 == r.pts.size() || run >= ds || turn > kTurn[q] || resize) { st.push_back(i); run = 0.0f; last_t = t; last_ry = r.pts[i].ry; }
             }
         }
         const uint32_t base = uint32_t(m.verts.size());

@@ -60,7 +60,10 @@ float vr_exposure(float slope, float above_water, float lawn, float hash) {
 
 // Moves a root vertex (world position wp, normal N) of the tree standing at `base` (scale s,
 // wind phase = its own number) onto the ground. w: the vertex's weight.
-void vr_follow_ground(inout vec3 wp, inout vec3 N, float w, vec3 base, float s, float phase) {
+// lift: the drawn ground's mean rise over the height map round the foot (tree_roots.h encode_lift: the instance's
+// rot_arch_phase.w = -(1 + cm)) - the roots stand on the ground as drawn, not on the height map under it.
+void vr_follow_ground(inout vec3 wp, inout vec3 N, float w, vec3 base, float s, float phase, float lift) {
+    wp.y += lift;
     int src = vr_source(base.xz);
     if (src == 0) return;
     vec2 org = src == 2 ? vr_nf_origin() : vec2(0.0);

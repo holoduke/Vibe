@@ -708,10 +708,31 @@ std::vector<unsigned char> VulkanEngine::bake_veg_shade_pixels() const {
                 cov[size_t(z) * N + size_t(x)] = sum * 0.2f;
             }
     }
+    // B: THE TREES' FEET (2026-12-12, roots round 2; engine/tree_roots.h): 1 within 0.45 x the tree type's bare ring
+    // (VegArchetype::foot x scale), down to 0 at 1.2 m beyond it. The ground there is forest floor - soil, litter,
+    // moss, no turf, no hummocks (terrain_rm_main_ground.glsl / _light.glsl) - and no grass grows (tuft_place.comp).
+    std::vector<float> foot(size_t(N) * N, 0.0f);
+    static const bool no_rings = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;
+    for (const VegInstance& vi : veg_inst_cpu_) {
+        const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
+        if (no_rings || a >= veg_arch_.size() || vi.pos_scale.w <= 0.0f || vi.rot_arch_phase.z < -0.5f || veg_arch_[a].foot <= 0.0f) continue;
+        const float r = veg_arch_[a].foot * vi.pos_scale.w, inner = 0.45f * r, outer = r + 1.2f;
+        const float cx = vi.pos_scale.x + 1024.0f, cz = vi.pos_scale.z + 1024.0f;
+        const int x0 = std::max(0, int(cx - outer)), x1 = std::min(N - 1, int(cx + outer) + 1);
+        const int z0 = std::max(0, int(cz - outer)), z1 = std::min(N - 1, int(cz + outer) + 1);
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x) {
+                const float d = std::hypot(float(x) + 0.5f - cx, float(z) + 0.5f - cz);
+                const float t = std::clamp((outer - d) / (outer - inner), 0.0f, 1.0f);
+                float& f = foot[size_t(z) * N + size_t(x)];
+                f = std::max(f, t * t * (3.0f - 2.0f * t));
+            }
+    }
     std::vector<unsigned char> px(size_t(N) * N * 4);
     for (size_t i = 0; i < cov.size(); ++i) {
         const unsigned char v = static_cast<unsigned char>(std::clamp(cov[i], 0.0f, 1.0f) * 255.0f + 0.5f);
-        px[i * 4] = px[i * 4 + 2] = v; px[i * 4 + 3] = 255;
+        px[i * 4] = v; px[i * 4 + 3] = 255;
+        px[i * 4 + 2] = static_cast<unsigned char>(std::clamp(foot[i], 0.0f, 1.0f) * 255.0f + 0.5f);    // (B: the trees' feet - below)
         px[i * 4 + 1] = static_cast<unsigned char>(std::clamp(con[i], 0.0f, 1.0f) * 255.0f + 0.5f);    // (G: conifers; the readers of the cover read R)
     }
     return px;

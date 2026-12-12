@@ -63,11 +63,19 @@ inline float smooth01(float a, float b, float x) {
 // (2026-12-12, first tries: w from 0 at the trunk to 1 at 2.4 trunk radii both ways - on a steep slope the
 // roots stood half a metre in the air on the low side; then w = 1 everywhere - the flare's high side was
 // lifted up the trunk into a block.)
-inline float ground_weight(float dh, float R0) { return smooth01(1.1f * R0, 2.8f * R0 + 0.3f, dh); }
+inline float ground_weight(float dh, float R0) { return smooth01(1.5f * R0, 4.0f * R0 + 0.6f, dh); }
 // Root triangles further out than this from the trunk's axis are left out of the ray-tracing shape (a
 // shape cannot follow each tree's ground: on a slope they would cast the shadow of where they lie on flat
 // ground). The flare and the buttresses' first stretch stay in it.
 inline float traced_reach(float R0) { return 1.7f * R0 + 0.10f; }
+
+// THE DRAWN GROUND'S RISE round a tree's foot (roots round 2): the shader lays the roots on the height map (or the
+// near-field bake), but the ground drawn close by stands higher - the close-range relief the raymarcher adds
+// (terrain.h raymarch_ground_relief: always >= 0, up to ~0.25 m). The tree's placement measures its mean over the
+// bare ring and stores it in the instance's spare vertical-scale slot: rot_arch_phase.w = -(1 + cm) (every reader
+// of that slot takes a value <= 0 as "no squash"). veg.vert raises the roots by it - else they were buried.
+inline float encode_lift(float m) { return -(1.0f + std::round(std::clamp(m, 0.0f, 0.4f) * 100.0f)); }
+inline float decode_lift(float w) { return w < -0.5f ? (-w - 1.0f) * 0.01f : 0.0f; }
 
 // How exposed a tree's roots are, 0 (only the backs of the big ones show) .. 1 (as grown: arching
 // over the ground). `slope` = |ground gradient| round the tree, `above_water` = metres over the sea,

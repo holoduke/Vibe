@@ -98,6 +98,12 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         }
         a.height = ymax;
         a.radius = std::sqrt(rmax * rmax + ymax * ymax * 0.25f);
+        // (the bare ring: three quarters of the way out to where its roots still stand out of the ground)
+        float foot = 0.0f;
+        for (const auto& v : a.lods[0].verts)
+            if (v.v > 8.004f && v.v < 8.5f && v.p.y > 0.03f)      // (a root vertex: tree_roots.h is_root)
+                foot = std::max(foot, glm::length(glm::vec2(v.p.x, v.p.z)));
+        a.foot = foot > 0.0f ? std::clamp(0.75f * foot, 0.6f, 3.5f) : 0.0f;
     };
     // Pines: 7 variants - young / mature / tall-narrow spruce / broad old
     // pine (height, tier count, base radius).
@@ -950,6 +956,19 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         for (size_t k = 0; k < std::min<size_t>(6, cells.size()); ++k)
             log::infof("[vegpos] dense cell at (%.0f, %.0f): %u trees, %u bushes in 48 m x 48 m", double(cells[k].ix) * 48.0 + 24.0, double(cells[k].iz) * 48.0 + 24.0,
                        cells[k].trees, cells[k].bushes);
+    }
+    // The drawn ground's rise round every tree's foot (engine/tree_roots.h encode_lift): the mean close-range relief
+    // over its bare ring, in the instance's spare slot - veg.vert lifts the roots by it.
+    for (VegInstance& v : out) {
+        const size_t a = size_t(v.rot_arch_phase.y + 0.5f);
+        if (a >= arch.size() || arch[a].foot <= 0.0f || v.rot_arch_phase.w != 0.0f || v.rot_arch_phase.z < -0.5f) continue;
+        const float r = 0.7f * arch[a].foot * v.pos_scale.w;
+        float sum = 0.0f;
+        for (int k = 0; k < 8; ++k) {
+            const float x = v.pos_scale.x + r * std::cos(0.785398f * float(k)), z = v.pos_scale.z + r * std::sin(0.785398f * float(k));
+            sum += std::max(0.0f, raymarch_ground_relief(x, z, h_at(x, z), P.water_level));
+        }
+        v.rot_arch_phase.w = -(1.0f + std::round(std::clamp(sum / 8.0f, 0.0f, 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
     }
     if (kLogParts) {
         uint64_t fp = 1469598103934665603ull;

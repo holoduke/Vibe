@@ -166,7 +166,8 @@ void main() {
     // A root (tree_roots.h: material 8 with its ground weight in the fraction, v = 8 + 0.45 (0.02 + 0.98 w)): laid on
     // the ground as it is drawn here, and still in the wind. Not for a garden's plants (phase < -0.5).
     if (matRaw == 8 && inUv.y > 8.004 && I.rot_arch_phase.z > -0.5) {
-        vr_follow_ground(wp, N, clamp(((inUv.y - 8.0) / 0.45 - 0.02) / 0.98, 0.0, 1.0), I.pos_scale.xyz, s, I.rot_arch_phase.z);
+        vr_follow_ground(wp, N, clamp(((inUv.y - 8.0) / 0.45 - 0.02) / 0.98, 0.0, 1.0), I.pos_scale.xyz, s, I.rot_arch_phase.z,
+                         I.rot_arch_phase.w < -0.5 ? (-I.rot_arch_phase.w - 1.0) * 0.01 : 0.0);      // (tree_roots.h decode_lift)
         windW = 0.0;
     }
     // Impostor card (LOD 4, material 5): cylindrical billboard facing the

@@ -69,6 +69,7 @@ TEST_CASE("roots: the same seed grows the same roots, another seed others", "[ro
 
 TEST_CASE("roots: they split, and every root ends below the ground, also on a slope", "[roots]") {
     int systems = 0;
+    int long_roots = 0, wavy_roots = 0;      // (main roots over 1.5 m, and those that come out of the soil more than once)
     for (int kind = 0; kind <= 4; ++kind)
         for (uint32_t seed = 1; seed <= 12; ++seed)
             for (float age : { 0.1f, 0.5f, 0.95f })
@@ -83,6 +84,21 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                     if (kind != 0 && amount >= 0.8f && R0 >= 0.25f) CHECK(sides >= 1);
                     for (const auto& r : s.roots) {
                         REQUIRE(r.pts.size() >= 2);
+                        if (r.level == 0) {
+                            // a buttress's underside is sunk in the soil (no hollow under it) ...
+                            for (const auto& q : r.pts)
+                                if (glm::length(glm::vec2(q.c.x, q.c.z)) < s.R0 + 0.5f * r.lam) CHECK(q.c.y - q.ry < -0.03f);
+                            // ... and a long root comes out of the soil and goes back in more than once
+                            if (r.pts.back().s > 1.5f) {
+                                int surfacings = 0; bool up = false;
+                                for (const auto& q : r.pts) {
+                                    const bool now = q.c.y + q.ry > 0.02f && glm::length(glm::vec2(q.c.x, q.c.z)) > s.R0 + 1.5f * r.lam;
+                                    if (now && !up) ++surfacings;
+                                    up = now;
+                                }
+                                ++long_roots; if (surfacings >= 2) ++wavy_roots;
+                            }
+                        }
                         // the tip: its top well under flat ground
                         const auto& tip = r.pts.back();
                         CHECK(tip.c.y + tip.ry < -0.15f);
@@ -119,6 +135,8 @@ TEST_CASE("roots: they split, and every root ends below the ground, also on a sl
                     CHECK(s.flare_h > 0.0f);
                 }
     CHECK(systems == 5 * 12 * 3 * 3);
+    CHECK(wavy_roots >= long_roots * 4 / 5);
+    std::printf("[roots] %d of %d long main roots come out of the soil more than once\n", wavy_roots, long_roots);
 }
 
 TEST_CASE("roots: the mesh - weights, the untraced part, sizes", "[roots]") {
@@ -151,11 +169,22 @@ TEST_CASE("roots: the mesh - weights, the untraced part, sizes", "[roots]") {
             if (l > 0) CHECK(tris[l] <= tris[l - 1]);
         }
         CHECK(tris[0] > 2000);          // smooth close by ...
-        CHECK(tris[0] < 14000);         // ... within a budget
+        CHECK(tris[0] < 22000);         // ... within a budget
         CHECK(tris[3] < 900);          // and little far away
         const size_t vsum = verts[0] + verts[1] + verts[2] + verts[3];
         std::printf("[roots] kind %d: root triangles by level %zu / %zu / %zu / %zu, %zu vertices in all four (%.0f KB at 32 B), "
                     "the whole tree's four levels built in %.1f ms\n",
                     kind, tris[0], tris[1], tris[2], tris[3], vsum, double(vsum) * 32.0 / 1024.0, ms);
     }
+}
+
+TEST_CASE("roots: the drawn ground's rise travels in the instance's spare slot", "[roots]") {
+    for (float m : { 0.0f, 0.03f, 0.125f, 0.4f }) {
+        const float w = roots::encode_lift(m);
+        CHECK(w < -0.5f);                                              // (readers of the slot take <= 0 as "no squash")
+        CHECK(std::abs(roots::decode_lift(w) - m) < 0.006f);
+    }
+    CHECK(roots::decode_lift(0.0f) == 0.0f);                          // (an instance without: nothing)
+    CHECK(roots::decode_lift(1.3f) == 0.0f);                          // (a squashed rock: nothing)
+    CHECK(roots::decode_lift(roots::encode_lift(2.0f)) <= 0.4f);
 }

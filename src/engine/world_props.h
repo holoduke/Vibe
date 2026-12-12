@@ -80,6 +80,7 @@ struct VegArchetype {
     float garden_h = 0.0f, garden_w = 0.0f;      // (garden) the height it was grown to, and its clipped width (0: not clipped)
     game::LevelMesh lods[kVegLods];
     float radius = 1.0f;             // bounding-sphere radius (scale 1)
+    float foot = 0.0f;               // trees: the radius of the ring of bare soil round the foot (m, scale 1; 0 = none): where its roots stand out of the ground (engine/tree_roots.h)
     float height = 1.0f;
 };
 // River-bank scrub: how much of it grows at (x, z), 0..1 - the rule shared by the home

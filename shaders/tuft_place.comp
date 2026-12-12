@@ -608,6 +608,7 @@ void main() {
     if (P_CAP.w > 0.5 && home) {
         vec2 mg = textureLod(u_lawn, xz / kSide + 0.5, 0.0).rg;                // (as grass_raymarch.frag reads it)
         grows = mg.r * fieldw;
+        grows *= 1.0 - textureLod(u_shade, xz / kSide + 0.5, 0.0).b;      // (a tree's foot: bare forest floor - the B of the cover picture, world_textures.cpp; roots round 2)
         // (the airfield's heath: on the home tile it does not follow the lawn's patchy presence - drawn regions, kept off what is
         //  built by heath_air_clear; heath_region.glsl)
         if (hkind > 0 && heath_in_air(xz)) grows = fieldw;
@@ -635,6 +636,7 @@ void main() {
         ivec2 rn = textureSize(u_rules, 0);
         vec4  rules = texelFetch(u_rules, clamp(ivec2((xz / P_CAP.x * 0.5 + 0.5) * vec2(rn)), ivec2(0), rn - 1), 0);
         grows = rules.r; dryness = rules.g;
+        grows *= 1.0 - textureLod(u_shade, xz / kSide + 0.5, 0.0).b;      // (a tree's foot: no long grass - roots round 2)
     }
     if (grows <= 0.02) return;                                                 // nothing grows here
     // THE TURF UNDER A FLOWER FIELD (2026-12-05; plant_gpu.cpp sends the fields to the turf as well - not with

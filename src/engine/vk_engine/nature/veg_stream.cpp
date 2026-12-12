@@ -152,6 +152,7 @@ struct VulkanEngine::WvState {
     int dead_tree[2] = { -1, -1 };          // the standing dead tree of each kind (world_props.cpp)
     std::vector<int> river_shrubs;                 // river-bank scrub (world_props.h river_shrub_density)
     std::vector<float> arch_h;
+    std::vector<float> arch_foot;             // (VegArchetype::foot: a tree's bare ring - the drawn ground's rise is measured over it)
     float water_level = 20.9f;
     int   octaves = 10;
     float tree_density = 1.0f, bush_density = 1.0f;
@@ -423,6 +424,15 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
             r.vi.rot_arch_phase = glm::vec4(rot * 6.2831853f, float(ai), phase * 6.2831853f, 0.0f);
             const float tr = 0.38f * scale;
             r.col = { glm::vec3(x - tr, h - 0.5f, z - tr), glm::vec3(x + tr, h + S.arch_h[size_t(ai)] * scale * 0.6f, z + tr), 1 };      // (round: a trunk)
+            if (size_t(ai) < S.arch_foot.size() && S.arch_foot[size_t(ai)] > 0.0f) {          // (the drawn ground's rise round its foot: tree_roots.h encode_lift)
+                const float rr = 0.7f * S.arch_foot[size_t(ai)] * scale;
+                float sum = 0.0f;
+                for (int k = 0; k < 4; ++k) {
+                    const float sx = x + rr * std::cos(1.5708f * float(k)), sz = z + rr * std::sin(1.5708f * float(k));
+                    sum += std::max(0.0f, raymarch_ground_relief(sx, sz, h, wl));
+                }
+                r.vi.rot_arch_phase.w = -(1.0f + std::round(std::clamp(sum / 4.0f, 0.0f, 0.4f) * 100.0f));
+            }
             trees.push_back(r);
         }
     std::sort(trees.begin(), trees.end(), [](const Ranked& a, const Ranked& b) { return a.rank < b.rank; });
@@ -668,7 +678,23 @@ void VulkanEngine::wv_nf_poll() {
     const globe::Ring hw_rg = globe::ring_now();
     const bool hw_cut = (globe::current().home || hw_rg.on) && highway::ready();
     const bool af_cut = globe::current().home;          // (the airfield: no grass on its paving nor under its floors - engine/airfield.h grass_free)
-    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks]() { jobs::Background bg;
+    // A ring of bare soil round every streamed tree's foot (roots round 2, 2026-12-12 - the home tile's lawn mask
+    // has its own: vegetation.cpp veg_cut_grass_rings): the trees of the cells made so far, in this window.
+    std::vector<glm::vec3> rings;
+    {
+        static const bool off = std::getenv("VIBE_NO_ROOT_RINGS") != nullptr;
+        for (const auto& kv : S.cells) {
+            if (off || !kv.second.data) break;
+            const CellData& D = *kv.second.data;
+            for (size_t i = 0; i < D.trees && i < D.items.size(); ++i) {
+                const VegInstance& v = D.items[i];
+                if (std::abs(v.pos_scale.x - c.x) > kNfHalf + 4.0f || std::abs(v.pos_scale.z - c.y) > kNfHalf + 4.0f) continue;
+                const size_t a = size_t(veglod::decode_arch(v.rot_arch_phase.y));
+                if (a < veg_arch_.size() && veg_arch_[a].foot > 0.0f) rings.push_back(glm::vec3(v.pos_scale.x, v.pos_scale.z, veg_arch_[a].foot * v.pos_scale.w));
+            }
+        }
+    }
+    S.nf_job = std::async(std::launch::async, [c, wl, cut_boxes, mown_boxes, cut_road, hw_cut, hw_rg, af_cut, decks, rings]() { jobs::Background bg;
         std::vector<unsigned char> px(size_t(N) * N * 4, 255);
         const float ox = c.x - kNfHalf, oz = c.y - kNfHalf;
         const unsigned nt = std::clamp(std::thread::hardware_concurrency() / 3u, 1u, 6u);
@@ -713,6 +739,17 @@ void VulkanEngine::wv_nf_poll() {
                     }
             });
         for (auto& x : th) x.join();
+        for (const glm::vec3& g : rings) {          // (the trees' bare rings: never raising a texel)
+            const float outer = g.z + 1.2f, inner = 0.45f * g.z;
+            const int i0 = std::max(0, int(g.x - outer - ox)), i1 = std::min(N - 1, int(g.x + outer - ox) + 1);
+            const int j0 = std::max(1, int(g.y - outer - oz)), j1 = std::min(N - 1, int(g.y + outer - oz) + 1);
+            for (int j = j0; j <= j1; ++j)
+                for (int i = i0; i <= i1; ++i) {
+                    const float t = std::clamp((std::hypot(ox + float(i) - g.x, oz + float(j) - g.y) - inner) / (outer - inner), 0.0f, 1.0f);
+                    unsigned char& al = px[(size_t(j) * N + size_t(i)) * 4 + 3];
+                    al = std::min(al, (unsigned char)(255.0f * t * t * (3.0f - 2.0f * t) + 0.5f));
+                }
+        }
         cover::cut_alpha(px.data(), N, ox, oz, 1.0f, decks, cover::bake_reach(1.0f), 1);      // (row 0 is the bake's own header)
         const uint32_t ix = uint32_t(int(std::lround(ox / 64.0f)) + 8388608), iz = uint32_t(int(std::lround(oz / 64.0f)) + 8388608);
         px[0] = (unsigned char)(ix >> 16); px[1] = (unsigned char)(ix >> 8); px[2] = (unsigned char)ix;
@@ -732,6 +769,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         for (size_t a = 0; a < veg_arch_.size(); ++a) {
             const auto& A = veg_arch_[a];
             S.arch_h.push_back(A.height);
+            S.arch_foot.push_back(A.foot);
             if (A.garden >= 0) continue;                                         // (garden plants: only in the buildings' planters - garden.h)
             if (A.dead && A.species < 2) S.dead_tree[A.species] = int(a);       // (the snags: one tree in forty, below)
             else if (A.species == 0) (A.old ? S.old_pines : S.pines).push_back(int(a));

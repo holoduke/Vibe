@@ -361,6 +361,15 @@
             float grass = smoothstep(0.25, 0.75, grassEligibility(pos.xz, pos.y));
             float cover = 0.09 * grass + 0.26 * trees + 0.07 * grass * trees;
             mate *= 1.0 - cover * (1.0 - rm_road.x);
+            // A TREE'S FOOT (roots round 2, 2026-12-12; the B of the cover picture, world_textures.cpp): forest floor -
+            // dark soil and leaf litter, patches of moss - the collar the roots lie in, out to the bare ring's edge.
+            float foot = g_far_chart ? 0.0 : textureLod(u_albedo[22], vuv, 0.0).b * (1.0 - rm_road.x);
+            if (foot > 0.01) {
+                float n1 = tile_noise2(pos.xz, 2.3, vec2(17.0)), n2 = tile_noise2(pos.xz, 7.1, vec2(41.0));
+                vec3 litter = mix(vec3(0.060, 0.044, 0.030), vec3(0.090, 0.066, 0.040), n2);           // soil and brown leaves
+                litter = mix(litter, vec3(0.050, 0.072, 0.030), smoothstep(0.55, 0.80, n1) * 0.8);       // moss
+                mate = mix(mate, litter, smoothstep(0.0, 0.7, foot) * 0.85);
+            }
         }
     }
     // From the air: trees are drawn to 1.5 km. Beyond that (only seen from

@@ -3416,6 +3416,7 @@ private:
     void init_vegetation_data(const Heightmap& hm);
     void init_vegetation_pipelines();
     void build_veg_blas();
+    void veg_cut_grass_rings();      // the home tile's lawn mask: a ring of bare soil round every tree's foot (vegetation.cpp, tree_roots.h)
     void cull_vegetation(VkCommandBuffer cmd);
     void draw_vegetation(VkCommandBuffer cmd, bool depth_only);
     void destroy_vegetation();

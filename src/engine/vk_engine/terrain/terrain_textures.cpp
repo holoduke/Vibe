@@ -867,6 +867,8 @@ void VulkanEngine::init_grass_mask_texture() {
             }
     }
 
+    veg_cut_grass_rings();      // (bare soil round the trees' feet, when the trees are placed already - vegetation.cpp)
+
     // Upload as a sampled RG8 image.
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;

@@ -14722,3 +14722,56 @@ low side.
   kept off the foot (the blades are only depth-tested against the roots); impostors are baked from the flat-ground
   archetype (a few pixels, not looked at); the ray-traced shape keeps the flare's flat-ground position, so on a
   steep slope the flare's shadow is a little off; garden trees (phase < -0.5) are not laid on the ground (their pots).
+
+### Tree roots, round 2 (2026-12-12, agent "roots")
+
+The coordinator on the first round's picture: straight sharp wedges radiating like a star, flat facets, blunt ends
+standing over a dark hollow, the thin roots reading as lines painted on the ground. What changed:
+- **The buttress is the root's own section** (`tree_roots.cpp march`): toward the trunk the root's section grows tall
+  - its top comes down from the buttress height `hs` (varied per buttress, x 0.7 - 1.2) e-folding over `lam`, its
+  underside stays sunk 12 cm in the soil (no hollow; tested: under -3 cm within half a `lam` of the trunk), and it
+  is 0.55 as wide as high there (an ellipse - a rounded ridge, no knife edge; 14 sides at full detail, rings closer
+  where the section changes fast). So the buttress WINDS with its root from the very start (the turn rate is only
+  gentler in the first metre) and tapers smoothly into it - there is no separate toe to end bluntly. The flare
+  only fills the corners: short fillets (at most 0.6 `lam`) following each buttress's own angle half way out, 96
+  sides on a 16-sided trunk at full detail.
+- **Roots with volume that come and go**: where a root lies at the surface it is 4 - 22 cm thick (radius
+  0.02 - 0.11 m by the trunk's size and the root's weight); its centre is `expose` x its radius over the ground and
+  it RISES out of the soil and DIVES back 2 - 5.5 times along its length (up by 0.55 of its radius, so no hollow
+  shows under a crest; down by 2.4, so it is gone between crests) before the final dive. Tested: 90 % of the main
+  roots over 1.5 m come out of the soil more than once. Side roots are shorter (35 - 75 % of what is left of their
+  parent), so the thin ones stay near the trunk.
+- **The painted lines are gone**: `terrain_rm_main_ground.glsl` drew noise lines of bark colour ("roots across the
+  forest floor") wherever the baked tree cover was - nowhere near a tree. Removed; `gnd_root` stays 0.
+- **A tree's foot is forest floor**: `VegArchetype::foot` (world_props.cpp: 0.75 x how far its roots stand out of
+  the ground, 0.6 - 3.5 m) x the tree's scale is a ring round every tree. The home tile: the B channel of the
+  vegetation cover picture (`world_textures.cpp bake_veg_shade_pixels`, 1 m texels; 1 within 0.45 of the ring, 0 at
+  1.2 m beyond it) - the terrain has no turf or hummocks there (`gr_wc`, `gnd_lawn`), its colour turns to soil,
+  brown litter and moss (`terrain_rm_main_light.glsl`), the GPU tufts and turf do not grow there (`tuft_place.comp`,
+  both the lawn kinds and the rules-picture kinds); the lawn's mask and the tufts' rules picture are cut too
+  (`vegetation.cpp veg_cut_grass_rings`; the rules picture keeps 6/255 there so litter still lies). The streamed
+  woods: the near-field bake's alpha is cut round the trees of the cells made so far (`veg_stream.cpp wv_nf_poll`).
+  `VIBE_NO_ROOT_RINGS=1` switches the rings off.
+- **On the ground as drawn**: the shader lays roots on the height map, but the ground drawn close by stands higher
+  by the raymarcher's close relief (`raymarch_ground_relief`, >= 0, up to ~0.25 m) - the second picture of this
+  round had every root buried. The placement (`world_props.cpp place_vegetation`, `veg_stream.cpp` for the streamed
+  woods) measures its mean over the tree's bare ring and stores it in the instance's spare slot,
+  `rot_arch_phase.w = -(1 + cm)` (every reader of that vertical-squash slot takes <= 0 as 1; `tree_roots.h
+  encode_lift`, tested); veg.vert raises the roots by it.
+- **Uphill** the roots now follow the rising ground only from 1.5 trunk radii and fully from 4 + 0.6 m (was 1.1 and
+  2.8 + 0.3): with the faster ramp the high-side buttresses rose out of a steep slope as blocks.
+- **Measured** (unit test, an old tree of each kind; game log, RTX 4080, 1280 x 720 at render scale 0.5): root
+  triangles by level - oak 21 082 / 6 220 / 2 752 / 756, birch 13 796 / 4 016 / 1 812 / 584, spruce 20 276 / 6 084 /
+  2 760 / 824, pine 13 414 / 3 968 / 1 912 / 696 (11 - 16 thousand vertices a type over its four levels, 330 - 505
+  KB); all vegetation archetypes at start-up 127 ms (round 1: 109 - 116, before the roots: 80). A natural wood:
+  w_veg 0.43 ms, frame sum 6.69 ms (round 1, same view: 0.29 - 0.46 / 5.93 - 6.12 - other copies of the game ran on
+  the machine during this round's runs; not a clean A / B).
+- **Pictures**: `build/trshot/roots2_{2m,2m_young,5m_lawn,above,slope,lawn,forest,forest_wood,forest_far}.png`
+  (`VIBE_TEST_TREES=150,-300`, `VIBE_TEST_VIEWS`, `VIBE_SHOT_WAIT_FULL=1`).
+- **Not done / weak**: the crests of a surfacing root meet the ground with a crisp line (no soil heaped on them);
+  young trees (thin trunk) show little more than the collar; on a 45-degree slope the high-side buttresses still
+  stand a little out of the slope as blocks; the ray-traced shape keeps the flat-ground flare (on steep slopes its
+  shadow is a little off - not changed this round); far cards are baked from the flat-ground archetype (the roots
+  are a few texels at the foot; the far picture of this round shows a natural wood, not the cards up close); the
+  streamed woods get the grass ring (near-field bake) but not the litter colour or the no-hummock rule (those read
+  the home tile's cover picture only).

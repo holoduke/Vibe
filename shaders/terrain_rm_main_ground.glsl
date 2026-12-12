@@ -804,6 +804,8 @@
         if (gr_wc > 0.01) gr_wc *= (1.0 - smoothstep(0.05, 0.35, sand_ground(pos.xz))) * (1.0 - smoothstep(0.05, 0.4, heath_open(pos.xz)))
                               * (1.0 - clamp(qr_haul(pos.xz), 0.0, 1.0)) * (1.0 - scene_cleared(pos))
                               * (scene.water_params.x > 0.5 ? smoothstep(0.25, 0.6, pos.y - scene.water_params.y) : 1.0);
+        // (a tree's foot is forest floor: no hummocks, no turf - the B of the cover picture, world_textures.cpp; roots round 2)
+        if (gr_wc > 0.01 && !g_far_chart && max(abs(pos.x), abs(pos.z)) < 1020.0) gr_wc *= 1.0 - textureLod(u_albedo[22], pos.xz / 2048.0 + 0.5, 0.0).b;
         gr_w = gr_wc * (1.0 - smoothstep(26.0, kGrReach, t));
         if (gr_wc > 0.01) {
             gr_S = gr_site(pos, g_nb_ok ? normalize(vec3(g_nb.x, 1.0, g_nb.y)) : nor, t);     // (the landscape's slope, as the placement reads it - not the scans' relief)
@@ -822,27 +824,21 @@
     bool  gnd_h_on = t < kSsdmReach && !water_only;
     if (gnd_h_on) {
         gnd_lawn = grassEligibility(pos.xz, pos.y);
+        if (!g_far_chart && max(abs(pos.x), abs(pos.z)) < 1020.0) gnd_lawn *= 1.0 - textureLod(u_albedo[22], pos.xz / 2048.0 + 0.5, 0.0).b;      // (a tree's foot: bare)
         // (not under a lawn: the blades stand on the surface and hide it)
         float bare = 1.0 - smoothstep(0.30, 0.65, gnd_lawn);
         // the scan of soil / rock: what stands above its middle - stones, clods, ribs
         float h = gnd_scan_relief(gnd_det_h, gnd_rockw);      // (terrain_rm_heightfield.glsl: rock and scree deeper since 2026-12-12)
         // Bare earth has more on it than the scan carries: clods a hand across and crumbs,
-        // most where the scan is flat; under trees, roots running across the forest floor.
+        // most where the scan is flat.
         if (bare > 0.01 && t < 14.0 && rm_road.x < 0.99) {
             float cw = (1.0 - smoothstep(8.0, 14.0, t)) * (1.0 - gnd_rockw);
             float clod = smoothstep(0.52, 0.80, tile_noise2(pos.xz, 7.0, vec2(55.0))) * 0.022 +
                          smoothstep(0.60, 0.85, tile_noise2(pos.xz, 19.0, vec2(23.0))) * 0.010;
             h += clod * cw * (1.0 - 0.6 * smoothstep(0.4, 0.8, gnd_det_h));
-            vec2 vuv = pos.xz / 2048.0 + 0.5;
-            if (!g_far_chart && all(greaterThan(vuv, vec2(0.0))) && all(lessThan(vuv, vec2(1.0)))) {
-                float trees = textureLod(u_albedo[22], vuv, 1.0).r;
-                if (trees > 0.05) {
-                    float r1 = abs(tile_noise2(pos.xz, 0.9, vec2(37.0)) - 0.5), r2 = abs(tile_noise2(pos.xz, 1.7, vec2(91.0)) - 0.5);
-                    gnd_root = max(1.0 - smoothstep(0.0, 0.030, r1), 0.7 * (1.0 - smoothstep(0.0, 0.024, r2))) *
-                               smoothstep(0.05, 0.35, trees) * cw * bare;
-                    h = max(h, 0.045 * gnd_root);
-                }
-            }
+            // (2026-12-12, roots: the "roots across the forest floor" that were drawn here - noise lines of bark colour
+            //  wherever the tree cover was - are gone: they read as lines painted on the ground, nowhere near a tree.
+            //  The trees' own roots are geometry now, engine/tree_roots.h; gnd_root stays 0.)
         }
         h *= bare;
         // Where turf meets bare ground the sod's edge stands a few centimetres proud (a rim: deep
