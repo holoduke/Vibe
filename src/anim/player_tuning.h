@@ -10,15 +10,30 @@
 //   warp-rate release  a held foot is let go when the legs' orientation warp swings faster than 12 rad/s (default 6): through
 //                      a turn about or the crest of a ramp the warp swings 6 - 12 rad/s while a foot is down, and let go
 //                      there the foot slid over the ground
+//   plant pivot        (2026-12-12, "gait4") a turn about over 120 degrees at over 1 m/s, not aiming, LaFAN1 set, holds the search 0.15 s and
+//                      turns the body over the planted foot (AnimTuning::turn_pivot_time; the lab's run turn about 20.7 -> 1.1 cm/s,
+//                      its worst frame 1154 -> 37; the ramp's turn at the foot 20.6 -> 2.9; costs: the stairs' pop 18 -> 34 cm,
+//                      the back-pedal 0.9 -> 2.7 cm/s) - docs/animation/lafan.md "Motion, round 4"
 #include "anim/character_animator.h"
 
 namespace vibe::anim {
 
 inline constexpr float kPlayerWalkBandLo = 1.4f, kPlayerWalkBandHi = 2.0f;
 inline constexpr float kPlayerLockMaxWarpRate = 12.0f;
+inline constexpr float kPlayerTurnPivotTime = 0.15f;
+
+// The LaFAN1 set (cooked on this machine) - its aimed takes are the only kTagArmed pieces. The plant pivot is measured on it;
+// on the shipped set alone it made the run's turn about worse (0.6 -> 2.7 cm/s offline), so it is on only with LaFAN1.
+inline bool lafan_set(const MotionDatabase& db) {
+    for (const MotionRange& r : db.ranges()) if (r.tags & kTagArmed) return true;
+    return false;
+}
 
 // Once, after the animator is made (and after VIBE_ANIM_TUNE, which may change it again).
-inline void apply_player_tuning(AnimTuning& t) { t.lock_max_warp_rate = kPlayerLockMaxWarpRate; }
+inline void apply_player_tuning(AnimTuning& t, const MotionDatabase& db) {
+    t.lock_max_warp_rate = kPlayerLockMaxWarpRate;
+    t.turn_pivot_time = lafan_set(db) ? kPlayerTurnPivotTime : 0.0f;
+}
 
 // Every frame: the walk band on or off with the aim.
 inline void player_walk_band(AnimTuning& t, bool aiming, bool on = true) {

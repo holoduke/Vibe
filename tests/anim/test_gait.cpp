@@ -3,6 +3,7 @@
 // bounds for what reads as wonky: planted feet that slide, the matcher hopping (and hopping to the mirrored step), legs
 // that snap, MotionBricks on plain flat ground. Measured numbers, the LaFAN1 cook's too: docs/animation/lafan.md "Motion".
 #include "anim/gait_harness.h"
+#include "anim/offline/motion_build.h"
 #include "anim/pace_sync.h"
 #include "anim/trajectory.h"
 #include "game/player.h"
@@ -10,6 +11,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 
 using namespace vibe;
@@ -23,6 +26,26 @@ const AnimationSet* shipped() {
         tried = true;
         std::string why;
         ok = set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why);
+    }
+    return ok ? &set : nullptr;
+}
+// The LaFAN1 set the game cooked on this machine (cache/anim/soldier_lafan_v<N>_*.qanim, the newest cook version), or null.
+const AnimationSet* lafan() {
+    static AnimationSet set;
+    static bool tried = false, ok = false;
+    if (!tried) {
+        tried = true;
+        std::error_code ec;
+        std::filesystem::path best;
+        int best_v = -1;
+        for (const auto& e : std::filesystem::directory_iterator(std::string(VIBE_SOURCE_DIR) + "/cache/anim", ec)) {
+            const std::string n = e.path().filename().string();
+            if (n.rfind("soldier_lafan_v", 0) != 0) continue;
+            const int v = std::atoi(n.c_str() + 15);
+            if (v > best_v) { best_v = v; best = e.path(); }
+        }
+        std::string why;
+        ok = best_v >= 0 && set.load(best.string().c_str(), &why);
     }
     return ok ? &set : nullptr;
 }
@@ -199,4 +222,67 @@ TEST_CASE("gait: soft legs - a held foot does not snap the knee when it lets go"
         CHECK(s.knee_deg < h.knee_deg + 4.0f);          // (and the knees no more than a few degrees more bent)
         CHECK(s.slide < h.slide + 1.0f);
     }
+}
+
+TEST_CASE("gait: the player's run turn about pivots on its planted foot (LaFAN1 set only)", "[anim][gait]") {
+    if (const AnimationSet* s = shipped()) {            // (the shipped set alone: off - it made the turn about worse there)
+        AnimTuning t;
+        apply_player_tuning(t, s->db);
+        CHECK(t.turn_pivot_time == 0.0f);
+    }
+    const AnimationSet* set = lafan();
+    if (!set) { WARN("no LaFAN1 cook in cache/anim (the game makes it at its first start): skipped"); return; }
+    {
+        AnimTuning t;
+        apply_player_tuning(t, set->db);
+        CHECK(t.turn_pivot_time > 0.0f);
+    }
+    const gait::Scenario* sc = gait::find_scenario("lab_turn180");
+    REQUIRE(sc);
+    gait::Options off;
+    off.tune.push_back({ "turn_pivot_time", 0.0f });
+    const gait::Metrics a = gait::run(*set, *sc, nullptr, off), b = gait::run(*set, *sc);
+    INFO("planted slide " << a.slide << " -> " << b.slide << " cm/s, worst " << a.slide_worst << " -> " << b.slide_worst);
+    CHECK(b.slide < a.slide);                           // (measured 2.0 -> 0.1 offline; the lab 4.8 -> 1.1)
+    CHECK(b.slide_worst < a.slide_worst);
+}
+
+TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it ends with", "[anim][gait]") {
+    // (2026-12-12, "gait4": the last second's path features stopped at the piece's last frame - the request "go on" fitted it
+    //  less and less, and the matcher jumped back half a stride, mirrored, every 0.4 s)
+    using namespace vibe::anim::offline;
+    MotionDatabaseBuilder b;
+    b.rate = 30.0f;
+    const int n = 90;
+    const float v = 1.5f;                                   // (m/s ahead: -z in the root's frame)
+    b.raw.assign(size_t(n) * MotionSchema::kFeat, 0.0f);
+    for (int f = 0; f < n; ++f) {
+        MotionFrameInfo fi{};
+        fi.root_vel_x = 0.0f; fi.root_vel_z = -v;
+        b.info.push_back(fi);
+        for (int h = 0; h < MotionSchema::kHorizons; ++h) {      // (as the cook writes them: stopping at the last frame)
+            const int want = std::min(f + int(std::lround(b.horizons[h] * b.rate)), n - 1);
+            b.raw[size_t(f) * MotionSchema::kFeat + size_t(16 + 2 * h)] = -v * float(want - f) / b.rate;
+            b.raw[size_t(f) * MotionSchema::kFeat + size_t(22 + 2 * h)] = -1.0f;
+        }
+    }
+    MotionRange r{};
+    r.first = 0; r.count = uint32_t(n); r.tags = kTagLocomotion; r.tail = 31;
+    b.ranges.push_back(r);
+    const std::vector<float> before = b.raw;
+    CHECK(extend_end_futures(b) == 1);
+    auto z = [&](int f, int h) { return b.raw[size_t(f) * MotionSchema::kFeat + size_t(16 + 2 * h)]; };
+    // the last frame: a second ahead is 1.5 m ahead, not where it stands
+    CHECK(std::abs(z(n - 1, 2) - (-v)) < 0.02f);
+    CHECK(std::abs(z(n - 1, 0) - (-v / 3.0f)) < 0.02f);
+    // a frame a second from the end and earlier: as it was
+    bool same = true;
+    for (int f = 0; f <= n - 1 - 30; ++f)
+        for (int k = 0; k < MotionSchema::kFeat; ++k) same = same && b.raw[size_t(f) * MotionSchema::kFeat + size_t(k)] == before[size_t(f) * MotionSchema::kFeat + size_t(k)];
+    CHECK(same);
+    // a transition is left as it is
+    MotionDatabaseBuilder c = b;
+    c.raw = before;
+    c.ranges[0].tags = kTagLocomotion | kTagTransition;
+    CHECK(extend_end_futures(c) == 0);
 }

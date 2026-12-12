@@ -396,6 +396,70 @@ Strips: `build/trshot/gait3_before_<scenario>.png` / `gait3_after_<scenario>.png
 gait3_lab_main/` and `gait3_lab_after/`. Tests `[gait]`: a stick pushed half way walks (not a run), the walk band's mapping
 (monotone, no jump, off when aiming), MotionBricks only on the stairs, guards over every lab scenario.
 
+## Motion, round 4 (2026-12-12, agent "gait4"; offline only - the lab was paused)
+
+1. **The mirror loops were the cook's path features, not the performers.** The trace of the aimed back-walk's loop: the piece
+   40 frames from its end, the jump chosen (not forced: current cost 6.7 against 3.3). A frame's path features look a second
+   ahead and, within the last second of a piece, stopped at its last frame - as if the performer stopped there - so playing
+   on into it the request "go on" fitted less and less, and the same step mirrored half a stride back won. Now
+   `extend_end_futures` (offline/motion_build.h, run by `append_to_asset` - the backbone and LaFAN1 cooks) writes the last
+   second's path of every steady locomotion piece (not idle, transition, jump, action, short take; median pace over 0.6 m/s)
+   again, going on beyond the end at the pace and the way it ends with (the root path rebuilt from the frames' own
+   velocities and turn rates). LaFAN1 cook version 4 (the game cooks again at its next start). Trimming the pieces' slowing
+   tails was tried first: it found none on these pieces (they do not slow - their FEATURES did) and made the run's turn about
+   worse (4.4 -> 13.4 cm/s) by cutting run ends; removed. Aimed walk forward / back: mirror flips 1.0 -> 0.17 a second,
+   switches 1.5 -> 0.83, pop 14.4 -> 9.1 cm, turn pop 37.9 -> 14.6 degrees; the lab's aimed walk flips 0.82 -> 0.45, its run
+   turn about 4.4 -> 2.0 cm/s.
+2. **The plant pivot of a turn about** (`AnimTuning::turn_pivot_time / _angle / _speed`; `pivot_yaw_rate`): the travel or the
+   wish more than 120 degrees off the facing at over 1 m/s, with the body turning to its travel (`face_travel` - never while
+   aiming), holds the search off (the path-only fallback jumped every 0.05 - 0.1 s through a reversal, each jump a blend of 5 -
+   7, and the held feet let go - the trace of the lab's 11.5 m/s frame shows this) and the planted foot as a pivot (held
+   through any warp, let go far behind it steps), and the search re-enters after it. ON for the player with the LaFAN1 set, 0.15 s
+   (`anim/player_tuning.h`; NPCs, and the shipped set alone - there it made the turn about worse, 0.6 -> 2.7 cm/s - keep 0). In the lab: the run's turn about 4.8 -> 1.1 cm/s, worst frame 449 -> 37 (main
+   had 20.7, worst 1154: the 11.5 m/s frame is gone), the 20-degree ramp (its turn at the foot) 19.2 -> 2.9, worst 626 -> 252
+   (the 34 cm lag); costs: the strafe 3.9 -> 6.7, back-pedal 1.7 -> 2.7, the stairs' pop 18 -> 34 cm. Offline the same shape
+   (run turn about 2.0 -> 0.1; strafe 1.2 -> 3.6; stairs pop 17 -> 35); 0.2 - 0.3 s and 150 degrees no better. A pivot taken from
+   capture (the backbone's 180 - 230-degree walking turns as a played transition) is the next step.
+3. **Distance-matched stops** (`AnimTuning::stop_match`, `stop_match_end`, `stop_match_reach`): the keys let go, the stop the
+   clip playing has ahead is played by the way left - the frame whose travel to its standstill is the controller's travel to
+   its own (its friction stepped as game/player.cpp steps it); a stop with up to 1.2 m more way is skipped into (a blended
+   jump); no search on the way. Measured MIXED, so OFF by default: in the lab (over the pivot) the start / stop 4.7 -> 2.9
+   cm/s and the strafe 6.7 -> 2.7, but the aimed walk 2.8 -> 4.1 (worst 226 -> 471) and the ramp 2.9 -> 9.9; offline the
+   run's start / stop 3.0 -> 1.1 but the lab's start / stop 2.6 -> 3.3, pops up 4 - 5 cm. The
+   controller stops in a third of a second, the captured stops take a metre: most of a stop is skipped. (The 20-degree ramp's
+   34 cm lag is the turn at its foot, not a stop: the pivot took it, see 2.)
+
+Offline, LaFAN1 cook v3 (main 1fbf1101) against v4 - the cook alone, the pivot off; planted slide cm/s (worst), switches / flips a s, pop cm,
+turn pop degrees:
+
+| scenario | main | gait4 |
+|---|---|---|
+| walk | 0.3 (5), 1.17 / 0, 9.0, 16.6 | the same |
+| sprint | 0.0, 3.75 / 1.25, 12.1, 22.9 | 0.0, 3.75 / 1.25, 12.8, 24.9 |
+| turn about walking | 0.8 (30), 2.25 / 0.75, 13.2, 18.3 | 1.2 (38), 2.75 / 0.50, 13.2, 18.0 |
+| strafe walk | 1.4 (190), 1.50 / 0.67, 8.4, 15.0 | 1.1 (231), 1.83 / 0.67, 10.6, 15.6 |
+| aimed walk fwd / back | 1.3 (25), 1.50 / **1.00**, 14.4, **37.9** | 1.4 (183), 0.83 / **0.17**, 9.1, **14.6** |
+| lab_turn90 | 1.8 (65), 2.87 / 1.13, 24.9, 29.4 | 1.5 (63), 2.87 / 1.13, 25.0, 30.1 |
+| lab_turn180 | **4.4 (159)**, 2.63 / 1.97, 20.2, 32.8 | **2.0 (62)**, 2.76 / 1.05, 21.1, 31.6 |
+| lab_aim_walk | 1.6 (209), 2.09 / 0.82, 17.3, 28.3 | 1.1 (192), 1.91 / 0.45, 17.3, 28.3 |
+| lab_aim_sweep_walk | 1.6 (25), 1.23 / 0.46, 9.2, 15.3 | 1.3 (20), 1.38 / 0.31, 9.8, 19.6 |
+| lab_ramp10 / 20, stairs, start_stop, backpedal, strafe | as main (3.2 / 2.1 / 7.3, 2.6, 1.1, 1.2) | the same (stairs 7.2) |
+
+The lab (main 3ab8e013 with gait3, against gait4 as shipped: cook v4 + the pivot; then + distance stops) - planted slide cm/s
+(worst), flips a s, pop cm. Pictures: `build/trshot/gait4_lab/`.
+
+| scenario | main | gait4 | + stop_match |
+|---|---|---|---|
+| turn180 | **20.7 (1154)**, 1.71, 18.5 | **1.1 (37)**, 1.71, 14.8 | 1.0 (22) |
+| ramp20 | **20.6 (626)**, 1.68, 23.2 | **2.9 (252)**, 1.68, 14.7 | 9.9 (463) |
+| strafe | 6.1 (437), 1.90, 14.9 | 6.7 (399), 1.20, 18.2 | 2.7 (399) |
+| aim_walk | 2.9 (226), **1.55**, 16.9 | 2.8 (226), **1.18**, 16.9 | 4.1 (471) |
+| start_stop | 4.2 (333), 1.07, 18.4 | 4.7 (333), 1.27, 18.4 | 2.9 (333) |
+| backpedal | 0.9 (11), 1.15, 10.8 | 2.7 (306), 1.15, 8.6 | 2.4 (144) |
+| turn90 | 2.6 (327), 1.44, 16.8 | 1.0 (33), 1.44, 18.4 | 2.7 (327) |
+| stairs | 4.3 (328), 0.90, 18.4 | 3.0 (122), 1.07, **33.7** | 2.7 (152) |
+| walk, run, sprint, shoot, ramp10 | 2.7, 1.8, 2.0, 1.4, 1.4 | the same (ramp10 1.6) | |
+
 ## For the other animation work
 
 - **MotionBricks targets** (`mbricks_planner.cpp`, its prefix list `Neutral_ / Crouched_ / cmu_ / hy_`): with LaFAN on, the

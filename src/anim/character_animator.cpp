@@ -934,10 +934,86 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         mi.force_search = ao.finished;
         if (in.lod == 1) { mp.search_interval *= 3.0f; mp.change_interval *= 3.0f; }
         else if (in.lod >= 2) { mp.search_interval = 0.5f; mp.change_interval = 0.25f; }
+        // THE PLANT PIVOT OF A TURN ABOUT (2026-12-12, "gait4"; AnimTuning::turn_pivot_time): the way the body goes turns more than
+        // turn_pivot_angle from the way it faces at a pace - a reversal. The search is held off for turn_pivot_time (it thrashed
+        // there: the path-only fallback jumped every 0.05 - 0.1 s, each jump a blend of 5 - 7 and the held feet let go), the
+        // planted foot is held as a pivot (feet(): pivot_turn_), the body turns over it, and the search re-enters after it.
+        {
+            const float travel = speed > 0.3f ? std::abs(std::atan2(v_local.x, -v_local.y)) : 0.0f;      // (0: ahead, pi: behind)
+            const float wish_l = glm::length(wish);
+            const glm::vec2 wl = wish_l > 0.1f ? world_to_facing(wish, in.facing_yaw) / wish_l : glm::vec2(0.0f);
+            const float wish_off = wish_l > 0.1f ? std::abs(std::atan2(wl.x, -wl.y)) : 0.0f;
+            pivot_turn_ = std::max(0.0f, pivot_turn_ - dt);
+            pivot_cool_ = std::max(0.0f, pivot_cool_ - dt);
+            if (tuning.turn_pivot_time > 0.0f && in.face_travel && pivot_turn_ <= 0.0f && pivot_cool_ <= 0.0f && !airborne && in.crouch < 0.5f &&
+                speed > tuning.turn_pivot_speed && std::max(travel, wish_off) > tuning.turn_pivot_angle) {
+                pivot_turn_ = tuning.turn_pivot_time;
+                pivot_cool_ = tuning.turn_pivot_time + 0.4f;
+            }
+            if (pivot_turn_ > 0.0f) {
+                match_.since_search = 0.0f;
+                mi.force_search = false;
+                if (pivot_turn_ <= dt) match_.since_search = 1e9f;      // (the last frame of it: the search re-enters)
+            }
+            dbg_.pivot = pivot_turn_ > 0.0f;
+        }
         const double s0 = now_ms();
         cur_ = update_matcher(db, match_, mi, mp, dt);
         if (cur_.searched) dbg_.search_ms = float(now_ms() - s0);
         switched = cur_.switched || ao.finished;
+        // DISTANCE-MATCHED STOPS (2026-12-12, "gait4"; AnimTuning::stop_match): the keys let go, the stop the clip playing has
+        // ahead is played by the way left, not by the clock - the frame whose remaining travel to its standstill is the
+        // controller's remaining travel to its own (its friction, stepped as game/player.cpp steps it). The feet then cover the
+        // ground the body covers, and stand where it stands; no search jumps out of it on the way.
+        dbg_.stop_match = false;
+        if (tuning.stop_match && !in.swimming && in.grounded && glm::length(wish) < 0.1f && speed > 0.2f && in.lod <= 1 && match_.frame >= 0) {
+            // the controller's way to a standstill (game m/s; the capture's scale k is 1 at these paces)
+            float left = 0.0f;
+            {
+                glm::vec3 v(speed, 0.0f, 0.0f);
+                const float h = 1.0f / 120.0f;
+                for (int i = 0; i < 480 && glm::length(v) > 0.05f; ++i) {
+                    v = physics::apply_friction(v, tuning.move.ground_friction, tuning.move.stop_speed, h, 0.05f);
+                    left += glm::length(v) * h;
+                }
+            }
+            // the clip's way from each frame on to where its root speed falls under stop_speed_end
+            const MotionRange& r = db.range_of(uint32_t(match_.frame));
+            const int end = int(r.first + r.count) - 2;
+            int stop_at = -1;
+            for (int f = match_.frame; f <= end; ++f) {
+                const MotionFrameInfo& fi = db.info(uint32_t(f));
+                if (std::sqrt(fi.root_vel_x * fi.root_vel_x + fi.root_vel_z * fi.root_vel_z) < tuning.stop_match_end) { stop_at = f; break; }
+            }
+            const float inv = 1.0f / db.sample_rate();
+            float total = 0.0f;                          // (the clip's way to its standstill from where it plays)
+            for (int f = match_.frame; f < stop_at; ++f) {
+                const MotionFrameInfo& fi = db.info(uint32_t(f));
+                total += std::sqrt(fi.root_vel_x * fi.root_vel_x + fi.root_vel_z * fi.root_vel_z) * inv;
+            }
+            // (only a stop near enough to be this one: a clip that walks on for strides first is left to the search - skipping
+            //  ahead to its stop would be a jump no blend hides)
+            if (stop_at > match_.frame && total <= left + tuning.stop_match_reach) {
+                // walk back from the standstill until the clip's way left reaches the controller's
+                float acc = 0.0f;
+                int g = stop_at;
+                while (g > match_.frame) {
+                    const MotionFrameInfo& fi = db.info(uint32_t(g - 1));
+                    const float step = std::sqrt(fi.root_vel_x * fi.root_vel_x + fi.root_vel_z * fi.root_vel_z) * inv;
+                    if (acc + step > left) break;
+                    acc += step;
+                    --g;
+                }
+                // (the clip had more way left than the body: on to the frame with as much left; never back)
+                if (g > match_.frame) {
+                    if (g > match_.frame + 2) switched = true;      // (more than a frame or two ahead: a jump, blended)
+                    match_.frame = g; match_.frac = 0.0f;
+                }
+                match_.since_search = 0.0f;              // (no search out of the stop)
+                cur_ = matcher_output(db, match_);
+                dbg_.stop_match = true;
+            }
+        }
         dbg_.traj = mi.traj;
         dbg_.mode = in.swimming ? "swim" : "ground";
     }
@@ -1603,10 +1679,16 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // the air, at speed, or through a hard start or stop: that would pull like rubber.
         Lock& lk = lock_[side];
         // (a pivot: the body accelerating hard - see pivot_break below)
-        const float pivot = smooth01((accel - tuning.pivot_accel) / std::max(tuning.pivot_accel, 1e-3f));
+        // (2026-12-12, "gait4") THE PLANT PIVOT OF A TURN ABOUT: the body spinning (its yaw rate over pivot_yaw_rate, fully at
+        // twice half of it) is a pivot too - the planted foot is held through it whatever the legs' warp does (the body turns over
+        // it), and let go far behind it steps instead of sliding back (pivot_step_min)
+        const float spin = std::max(tuning.pivot_yaw_rate > 0.0f ? smooth01((std::abs(yaw_rate_) - 0.5f * tuning.pivot_yaw_rate) / (0.5f * tuning.pivot_yaw_rate)) : 0.0f,
+                                    pivot_turn_ > 0.0f ? 1.0f : 0.0f);      // (a turn about's plant pivot: lower_body)
+        const float pivot = std::max(smooth01((accel - tuning.pivot_accel) / std::max(tuning.pivot_accel, 1e-3f)), spin);
+        const float warp_limit = glm::mix(glm::mix(tuning.lock_max_warp_rate, std::max(tuning.pivot_warp_rate, tuning.lock_max_warp_rate), pivot), 1e4f, spin);
         const bool want = full && tuning.foot_lock && cur_.contact[side] && on_ground && air_.phase == AirPhase::Ground &&
                           speed < tuning.foot_lock_max_speed && accel < tuning.foot_lock_max_accel &&
-                          std::abs(warp_rate_) < glm::mix(tuning.lock_max_warp_rate, std::max(tuning.pivot_warp_rate, tuning.lock_max_warp_rate), pivot);
+                          std::abs(warp_rate_) < warp_limit;
         const glm::vec3 tw = in.position + model_to_world_vec(t, in.facing_yaw);
         // STEPS (standing: a turn in place, a shift of the stance): a held foot that has fallen
         // behind its place is not dragged there - it is lifted and set down at it, one foot at a

@@ -586,7 +586,10 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   pace, made a half-pushed stick's walk a slowed run) and tps.cpp counts a pushed stick as moving; `VIBE_ANIMLAB_SLIDE_LOG`;
   THE PLAYER'S OWN TUNING `src/anim/player_tuning.h` (player_body.cpp and the harness: the walk band `MatcherParams::
   walk_hold_lo / hi` 1.4 - 2.0 m/s not aiming, `lock_max_warp_rate` 12); `MotionQuery::min_left` / `MatcherParams::
-  min_entry_left` (off: measured mixed) - docs/animation/lafan.md "Motion, round 2". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
+  min_entry_left` (off: measured mixed) - docs/animation/lafan.md "Motion, round 2". Round 4 ("gait4"): the cook writes a steady
+  piece's path features beyond its end (`offline/motion_build.h extend_end_futures`, LaFAN1 cook v4) - the mirror loops
+  were those features stopping at the last frame; a turn about's plant pivot (`AnimTuning::turn_pivot_time`, on
+  for the player with the LaFAN1 set: anim/player_tuning.h) and distance-matched stops (`AnimTuning::stop_match`, off: measured mixed) - lafan.md "Motion, round 4". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
   `_FIRE` / `_RELOAD`, `VIBE_ANIM_TUNE="name=value,..."`. R reloads (cosmetic; firing ends it).
 - **The clean locomotion backbone (2026-12-12, agent "locodata"; `docs/animation/locomotion_data.md`)**. Plain walks, 90-degree
   walking turns, runs and back-walks from the Bandai-Namco-Research-Motiondataset 1 / 2 (CC BY-NC 4.0: cooked clips may be

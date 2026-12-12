@@ -152,6 +152,64 @@ bool build_motion_database(const SkeletonDef& skel, const std::vector<RawClip>& 
 
 namespace vibe::anim::offline {
 
+// THE PATH BEYOND A PIECE'S END (2026-12-12, "gait4"). A frame's path features look up to a second ahead; within the last
+// second of a piece they used to stop at its last frame - as if the performer stopped there. Playing on into that last second
+// of a steady walk, the request (go on) fitted it less and less, and the best match became the same step mirrored half a
+// stride back: a one-step loop, a mirror flip every 0.4 s (the aimed back-walk loco_back_masculinity_001; lafan_run2_s1_p11).
+// Now, for a steady locomotion piece, the path goes on beyond its end at the pace and the way it ends with (as kTagShortTake
+// pieces already did when they were cooked): the root's path is rebuilt from the frames' own velocities and turn rates, and
+// the features of the last second are written again from it. The piece then plays to its end, where the jump is forced -
+// once a piece, not once a step.
+int extend_end_futures(MotionDatabaseBuilder& b) {
+    constexpr float kMinMedian = 0.6f;
+    const int F = MotionSchema::kFeat;
+    float max_h = 0.0f;
+    for (float h : b.horizons) max_h = std::max(max_h, h);
+    const int look = int(std::lround(max_h * b.rate));
+    int n_done = 0;
+    for (const MotionRange& r : b.ranges) {
+        if ((r.tags & kTagLocomotion) == 0 || (r.tags & (kTagIdle | kTagTransition | kTagJump | kTagAction | kTagShortTake)) != 0) continue;
+        const int n = int(r.count);
+        if (n < look + 10) continue;
+        std::vector<float> sp(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) { const MotionFrameInfo& fi = b.info[r.first + uint32_t(i)]; sp[size_t(i)] = std::sqrt(fi.root_vel_x * fi.root_vel_x + fi.root_vel_z * fi.root_vel_z); }
+        std::vector<float> sorted = sp;
+        std::nth_element(sorted.begin(), sorted.begin() + ptrdiff_t(n / 2), sorted.end());
+        if (sorted[size_t(n / 2)] < kMinMedian) continue;
+        // the root's path in the piece's own frame: x right, z back at its start; yaw + turns right (the player's sign)
+        std::vector<glm::vec2> pos(static_cast<size_t>(n));
+        std::vector<float> yaw(static_cast<size_t>(n));
+        pos[0] = glm::vec2(0.0f); yaw[0] = 0.0f;
+        auto to_world = [](glm::vec2 l, float y) { const float s = std::sin(y), c = std::cos(y); return glm::vec2(l.x * c - l.y * s, l.x * s + l.y * c); };
+        auto to_local = [](glm::vec2 w, float y) { const float s = std::sin(y), c = std::cos(y); return glm::vec2(w.x * c + w.y * s, -(w.x * s - w.y * c)); };
+        for (int i = 1; i < n; ++i) {
+            const MotionFrameInfo& a = b.info[r.first + uint32_t(i - 1)];
+            pos[size_t(i)] = pos[size_t(i - 1)] + to_world(glm::vec2(a.root_vel_x, a.root_vel_z), yaw[size_t(i - 1)]) / b.rate;
+            yaw[size_t(i)] = yaw[size_t(i - 1)] + a.yaw_rate / b.rate;
+        }
+        // the pace and way it ends with: the last 6 frames' mean velocity (world)
+        glm::vec2 end_v(0.0f);
+        for (int i = n - 6; i < n; ++i) { const MotionFrameInfo& a = b.info[r.first + uint32_t(i)]; end_v += to_world(glm::vec2(a.root_vel_x, a.root_vel_z), yaw[size_t(i)]); }
+        end_v /= 6.0f;
+        const float end_yaw = yaw[size_t(n - 1)];
+        const glm::vec2 end_dir(std::sin(end_yaw), -std::cos(end_yaw));
+        for (int f = std::max(0, n - 1 - look); f < n; ++f) {
+            float* feat = &b.raw[(size_t(r.first) + size_t(f)) * size_t(F)];
+            for (int h = 0; h < MotionSchema::kHorizons; ++h) {
+                const int want = f + int(std::lround(b.horizons[h] * b.rate));
+                if (want <= n - 1) continue;
+                const glm::vec2 fut = pos[size_t(n - 1)] + end_v * (float(want - (n - 1)) / b.rate);
+                const glm::vec2 tp = to_local(fut - pos[size_t(f)], yaw[size_t(f)]);
+                const glm::vec2 td = to_local(end_dir, yaw[size_t(f)]);
+                feat[15 + 2 * h] = tp.x; feat[16 + 2 * h] = tp.y;
+                feat[21 + 2 * h] = td.x; feat[22 + 2 * h] = td.y;
+            }
+        }
+        ++n_done;
+    }
+    return n_done;
+}
+
 bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std::vector<std::vector<uint8_t>>& blobs,
                      const std::function<bool(const MotionRange&, const ClipInfo&)>& keep_base,
                      const std::function<uint32_t(const MotionRange&)>& extra_tags, AnimAsset& out, AppendStats* st, std::string* why) {
@@ -202,6 +260,8 @@ bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std
         b.ranges.push_back(r);
     }
     for (MotionJump j : add.jumps) { j.takeoff += f0; j.apex += f0; j.land += f0; b.jumps.push_back(j); }
+    const int extended = extend_end_futures(b);
+    if (st) st->extended = extended;
     out = base;
     for (size_t i = 0; i < raw.size(); ++i) {
         out.clips.push_back(raw[i].info);

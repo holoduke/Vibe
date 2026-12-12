@@ -116,6 +116,16 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "pivot_break") tu.pivot_break = v;
     else if (k == "recover_step_min") tu.recover_step_min = v;
     else if (k == "lock_max_warp_rate") tu.lock_max_warp_rate = v;
+    else if (k == "pivot_yaw_rate") tu.pivot_yaw_rate = v;
+    else if (k == "stop_match") tu.stop_match = v != 0.0f;
+    else if (k == "stop_match_end") tu.stop_match_end = v;
+    else if (k == "stop_match_reach") tu.stop_match_reach = v;
+    else if (k == "turn_pivot_time") tu.turn_pivot_time = v;
+    else if (k == "turn_pivot_angle") tu.turn_pivot_angle = v;
+    else if (k == "turn_pivot_speed") tu.turn_pivot_speed = v;
+    else if (k == "pivot_step_min") tu.pivot_step_min = v;
+    else if (k == "foot_lock_break_fast") tu.foot_lock_break_fast = v;
+    else if (k == "pivot_warp_rate") tu.pivot_warp_rate = v;
     else std::fprintf(stderr, "gait: unknown tuning %s\n", k.c_str());
 }
 
@@ -151,7 +161,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     CharacterAnimator an(set);
     if (opt.matcher) an.tuning.matcher = *opt.matcher;
     if (opt.inertial_halflife > 0.0f) an.tuning.inertial_halflife = opt.inertial_halflife;
-    if (opt.player_tuning) apply_player_tuning(an.tuning);      // (player_body.cpp: anim/player_tuning.h)
+    if (opt.player_tuning) apply_player_tuning(an.tuning, set.db);      // (player_body.cpp: anim/player_tuning.h)
     an.tuning.predict_slow_push = opt.slow_push;
     for (const auto& [k, v] : opt.tune) apply_tune(an.tuning, k, v);
     {   // the third-person weapon style (tps.cpp tps_weapon_style), as vibe_animbench posture
@@ -296,9 +306,9 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 const MotionRange& r = set.db.range_of(uint32_t(g.match.frame));
                 std::printf("  best %d left %d tail %u cost %.2f cur %.2f%s", g.match.frame, int(r.first + r.count) - g.match.frame, r.tail, double(g.match.cost), double(g.current_cost), g.fallback ? " FB" : "");
             }
-            std::printf("  t %.3f pop %5.1f %-12s turn %5.1f | %s %.2f%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f slide %.0f %.0f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
+            std::printf("  t %.3f pop %5.1f %-12s turn %5.1f | %s %.2f%s%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f slide %.0f %.0f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
                         double(t), double(meter.last_pop()), pj >= 0 ? sk.names[size_t(pj)].c_str() : "-", double(meter.last_turn()), g.clip >= 0 ? rt.clip(g.clip).name.c_str() : "-",
-                        double(g.clip_time), g.mirrored ? " M" : "", sw ? " SWITCH" : "", int(g.locked[0]), int(g.locked[1]), int(g.contact[0]), int(g.contact[1]),
+                        double(g.clip_time), g.mirrored ? " M" : "", sw ? " SWITCH" : "", g.stop_match ? " STOPMATCH" : "", int(g.locked[0]), int(g.locked[1]), int(g.contact[0]), int(g.contact[1]),
                         double(g.lock_lag[0]), double(g.lock_lag[1]), double(ext[0]), double(ext[1]), double(meter.last_knee()), double(meter.last_slide(0)), double(meter.last_slide(1)),
                         double(g.rate), double(g.stride), double(g.warp), double(g.speed),
                         double(g.anim_speed), double(g.inertial_energy));

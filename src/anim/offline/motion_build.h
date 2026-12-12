@@ -34,7 +34,11 @@ struct AppendStats {
     size_t frames_before = 0, frames_after = 0;
     int    jumps = 0;
     float  cruise[3] = {};       // the result's standing cruise speeds: forward, sideways, backward
+    int    extended = 0;         // steady locomotion pieces whose path beyond their end was written (extend_end_futures)
 };
+// (2026-12-12, "gait4") the path features of a steady locomotion piece's last second go on beyond its end at the pace and the
+// way it ends with (they stopped at its last frame); the number of pieces. Run by append_to_asset (the backbone and LaFAN1 cooks).
+int extend_end_futures(MotionDatabaseBuilder& b);
 bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std::vector<std::vector<uint8_t>>& blobs,
                      const std::function<bool(const MotionRange&, const ClipInfo&)>& keep_base,
                      const std::function<uint32_t(const MotionRange&)>& extra_tags, AnimAsset& out, AppendStats* st = nullptr,

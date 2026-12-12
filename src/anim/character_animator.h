@@ -261,6 +261,15 @@ struct AnimTuning {
     float pivot_step_min = 0.06f;        // metres: recover_step_min through such a pivot
     float pivot_warp_rate = 9.0f;
     float pivot_break = 0.45f, pivot_accel = 8.0f;    // metres a planted foot is held while the body accelerates harder than pivot_accel m/s^2 (fully at twice it): the plant of a change of direction
+    float pivot_yaw_rate = 0.0f;         // (2026-12-12, "gait4") rad/s of the body's turn that is a plant pivot as well (0: off; anim/player_tuning.h sets the player's)
+    // DISTANCE-MATCHED STOPS (2026-12-12, "gait4"): the keys let go, a stop the playing clip has ahead is played by the way left
+    // (character_animator.cpp lower_body); its standstill is where the root speed falls under stop_match_end m/s
+    bool  stop_match = false;
+    float stop_match_end = 0.15f;
+    float stop_match_reach = 1.2f;       // ... and only a stop whose way is at most this many metres longer than the controller's (skipped into: a blended jump)
+    // THE PLANT PIVOT OF A TURN ABOUT (2026-12-12, "gait4"; lower_body): the travel or the wish more than turn_pivot_angle off the
+    // facing at over turn_pivot_speed m/s holds the search off for turn_pivot_time s and the planted foot as a pivot (0: off)
+    float turn_pivot_time = 0.0f, turn_pivot_angle = 2.09f, turn_pivot_speed = 1.0f;
     bool  touchdown = true;              // a foot taken hold of is held where it was drawn the frame before, not where the pose has it now (round 3, 2026-12-02)
     float touchdown_share = 0.15f;        // ... by at most this share of what a held foot may lag at that pace (foot_lock_break .. _fast)
     bool  reach_keep = true;             // a foot not held is kept within lock_reach of its hip (below 5 m/s; and in a recovery step)
@@ -597,6 +606,8 @@ struct AnimDebug {
     float anim_speed = 0.0f, speed = 0.0f, inertial_energy = 0.0f, pelvis_offset = 0.0f;
     bool  contact[2]{}, locked[2]{};
     float lock_lag[2]{};      // metres a foot is drawn from where the pose has it (the foot lock's offset; tests, vibe_animgait)
+    bool  stop_match = false; // a distance-matched stop is playing (gait4)
+    bool  pivot = false;      // a turn about's plant pivot is under way (gait4)
     glm::vec3 foot_target[2]{}, hand_target[2]{};      // model space
     glm::vec3 grip_point[2]{};      // model space: where each held hand's palm centre belongs on what it holds (the support hand's as slid along the fore-end); a free hand: its wrist
     float clav_e0[2]{};       // each collarbone's elevation (radians, model space) as the pose had it before the arms' reach (anim/shoulder_girdle.h)
@@ -760,6 +771,7 @@ private:
     float     calm_blend_ = 0.0f;              // seconds left of a slow blend: somebody who stays changed what they do (an idle clip, its loop, back to the stand)
     glm::vec3 action_ref_hips_{0.0f};          // where that clip has the hips at its end (or start), model space
     MatcherState match_;
+    float        pivot_turn_ = 0.0f, pivot_cool_ = 0.0f;      // a turn about's plant pivot: seconds left, seconds before another (gait4)
     AirborneState air_;
     MatcherOutput cur_;                   // what the lower body is playing
     bool   started_ = false, have_good_ = false;

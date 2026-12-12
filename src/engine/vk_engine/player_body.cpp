@@ -269,7 +269,7 @@ void VulkanEngine::init_player_body() {
         return;
     }
     body_animator_ = std::make_unique<anim::CharacterAnimator>(anim_set_);
-    anim::apply_player_tuning(body_animator_->tuning);      // (the player's own: anim/player_tuning.h)
+    anim::apply_player_tuning(body_animator_->tuning, anim_set_.db);      // (the player's own: anim/player_tuning.h)
     apply_anim_tuning(body_animator_->tuning);
     anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
     log::infof("[body] animation: %s, %d clips (%.1f MB compressed), motion database %u frames (%.1f MB), %zu jumps",
@@ -311,6 +311,8 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "land_dip") t.land_dip = v;
         else if (k == "reach_time") t.air.reach_time = v;
         else if (k == "search") t.matcher.search_interval = v;
+        else if (k == "turn_pivot") t.turn_pivot_time = v;          // (gait4: a turn about's plant pivot, seconds; 0 off)
+        else if (k == "stop_match") t.stop_match = v != 0.0f;       // (gait4: distance-matched stops)
         else if (k == "face") t.face = v;
         else if (k == "blink") t.blink_hold = v;
         else if (k == "jaw") t.jaw_hold = v;
