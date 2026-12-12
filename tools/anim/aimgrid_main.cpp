@@ -3,6 +3,8 @@
 //   vibe_animaimgrid skeleton <asset.qanim> <out.json>
 //       the player's skeleton (names, parents, rest positions, roles) for tools/anim/aim_grid.py - the Blender script that
 //       authors the nine poses on it and writes src/anim/aim_grid_data.inc
+//   vibe_animaimgrid hold <asset.qanim> <assets folder>
+//       the hold test's bodies and guns (tests/anim/test_animator.cpp [hold]) as drawn: each wrist's bend, the worst per kind
 //   vibe_animaimgrid sweep <asset.qanim>
 //       the animation lab's aim_sweep without the game: the largest change of a joint's velocity per frame, with and without the grid
 //   vibe_animaimgrid check <asset.qanim> <out_prefix>
@@ -19,6 +21,7 @@
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
 #include "anim/shoulder_girdle.h"
+#include "engine/hold_probe.h"
 #include "game/player.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -371,12 +374,76 @@ int sweep_main(int, char** argv) {
     return 0;
 }
 
+// The hold test's bodies (tests/anim/test_animator.cpp "[hold]": the soldier and the cast's MetaHumans, both guns, the own
+// view and outside, at the ready and aimed) as drawn on each body (engine/hold_probe.h): per case the support and trigger
+// wrists' bend and the collarbones, and the worst per kind - to tune the shouldered pose against the 25 degree rule
+// without a test build. AIMGRID_WELD / AIMGRID_* as for check.
+int hold_main(int, char** argv) {
+    AnimationSet set;
+    std::string why;
+    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const std::string root = argv[3];      // the assets folder
+    const SkeletonDef& sk = set.runtime->skeleton();
+    const int hips = set.runtime->rig()[Role::Hips];
+    std::vector<glm::vec3> sold;
+    if (!hold_probe::read_joints(root + "/character/soldier_fp.qchar", 1.0f, sold) || hips < 0) { std::fprintf(stderr, "no soldier body\n"); return 1; }
+    const float scale = sk.rest_pos[size_t(hips)].y / std::max(sold[size_t(hips)].y, 0.1f);
+    std::vector<std::string> who{ "" };
+    if (FILE* f = std::fopen((root + "/people_mh/cast.txt").c_str(), "rb")) {
+        char line[256];
+        while (std::fgets(line, sizeof(line), f)) { char w[64]; int id, tile; if (std::sscanf(line, "mh %d %63s %d", &id, w, &tile) == 3) who.push_back(w); }
+        std::fclose(f);
+    }
+    const float S = game::Player::kBodyScale;
+    float worst[2][2][2][2] = {};      // [view][aimed][side][gun]
+    for (const std::string& w : who) {
+        std::vector<glm::vec3> g;
+        if (!w.empty() && (!hold_probe::read_joints(root + "/people_mh/mh_" + w + "_body_lod1.qchar", scale, g) || int(g.size()) < sk.size())) continue;
+        g.resize(w.empty() ? 0 : size_t(sk.size()));
+        for (int gun = 0; gun < 2; ++gun)
+            for (int view = 0; view < 2; ++view)
+                for (int aimed = 0; aimed < 2; ++aimed) {
+                    CharacterAnimator a(set);
+                    hold_probe::weapon_as_game(a.weapon, gun == 1, view == 1);
+                    if (const char* e = std::getenv("AIMGRID_WELD")) a.tuning.stock_weld = float(std::atof(e));
+                    if (const char* e = std::getenv("AIMGRID_LTOP")) a.weapon.l_elbow_top = float(std::atof(e));         // (to try: the support elbow's top over the shoulder joint)
+                    if (const char* e = std::getenv("AIMGRID_LALONG")) a.weapon.l_along_max = float(std::atof(e));
+                    if (const char* e = std::getenv("AIMGRID_LROLL")) a.weapon.l_roll = float(std::atof(e));
+                    if (const char* e = std::getenv("AIMGRID_GRIPDZ")) a.weapon.grip_l.z += float(std::atof(e));       // (+ back toward the butt)
+                    if (const char* e = std::getenv("AIMGRID_LTWIST")) a.weapon.l_roll_twist = float(std::atof(e));
+                    CharacterAnimationInput in;
+                    in.dt = 1.0f / 60.0f;
+                    in.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -(view == 0 ? 0.04f : 0.11f) / S);
+                    in.held = HeldItem::Rifle;
+                    in.first_person = view == 0;
+                    in.aiming = aimed != 0;
+                    in.sight_aim = view == 1;
+                    in.body_rest = g;
+                    if (view == 1 && aimed) { in.has_aim_point = true; in.aim_point = in.eye_local + glm::vec3(0.0f, 0.0f, -30.0f); }
+                    for (int i = 0; i < 90; ++i) a.update(in);
+                    const hold_probe::Out o = hold_probe::drawn(set, a, g, view == 0);
+                    for (int s = 0; s < 2; ++s) worst[view][aimed][s][gun] = std::max(worst[view][aimed][s][gun], o.wrist_deg[s]);
+                    if (view == 1 && aimed)
+                        std::printf("%-12s %s outside aimed: wrists support %.2f trigger %.2f deg, collarbones %.1f / %.1f deg down, pron %.0f / %.0f\n",
+                                    w.empty() ? "soldier" : w.c_str(), gun ? "machine gun" : "laser rifle", double(o.wrist_deg[0]), double(o.wrist_deg[1]),
+                                    double(o.clav_drop_deg[0]), double(o.clav_drop_deg[1]), double(o.pron_deg[0]), double(o.pron_deg[1]));
+                }
+    }
+    for (int view = 0; view < 2; ++view)
+        for (int aimed = 0; aimed < 2; ++aimed)
+            std::printf("worst %s %s: support %.2f / %.2f, trigger %.2f / %.2f deg (laser / machine gun; the rule: %s)\n", view ? "outside" : "own view",
+                        aimed ? "aimed" : "ready", double(worst[view][aimed][0][0]), double(worst[view][aimed][0][1]), double(worst[view][aimed][1][0]),
+                        double(worst[view][aimed][1][1]), aimed ? "25" : view == 0 ? "19" : "15");
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 3 && !std::strcmp(argv[1], "hold")) return hold_main(argc, argv);
     if (argc > 2 && !std::strcmp(argv[1], "sweep")) return sweep_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "skeleton")) return skeleton_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "check")) return check_main(argc, argv);
-    std::fprintf(stderr, "usage: vibe_animaimgrid skeleton <asset.qanim> <out.json>\n       vibe_animaimgrid check <asset.qanim> <out_prefix>\n       vibe_animaimgrid sweep <asset.qanim>\n");
+    std::fprintf(stderr, "usage: vibe_animaimgrid skeleton <asset.qanim> <out.json>\n       vibe_animaimgrid check <asset.qanim> <out_prefix>\n       vibe_animaimgrid sweep <asset.qanim>\n       vibe_animaimgrid hold <asset.qanim> <assets folder>\n");
     return 2;
 }

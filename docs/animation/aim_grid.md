@@ -134,7 +134,7 @@ eye 17 cm over the shoulder joint. Step d turned the collarbone up (up to 0.9 ra
 - step **b2 "down onto the stock"** (`AnimTuning::stock_weld`): what the collarbone may not give is taken by pitching the
   chest (share 0.30, at most 0.14 rad), the neck (0.35, 0.24) and the head (0.35, 0.20) forward, each by its own reach
   (the eye's drop against the shoulder per radian), two rounds. The cheek comes down onto the stock: the head on the chest
-  is about 19 degrees further down at the centre (-16 -> -35) - hunched from behind in the lab (aimgrid3, below: kept for now).
+  is about 19 degrees further down at the centre (-16 -> -35) - hunched from behind in the lab (since aimgrid4 stock_weld 0.3: about 11 degrees, below).
 - what neither reaches the rifle slides into the pocket (step e, at most 7 cm - the down corners); step g leans the head
   over to the stock up to 0.20 rad (was 0.13) and lets the rifle give 2 cm sideways as it did up and down.
 
@@ -179,13 +179,33 @@ through tps.cpp's aim spring, the crosshair's point on the floor or 30 m out (`v
 (same exe, `VIBE_ANIM_TUNE=bore_to_point=0` against the default): aim_sweep 0.27 / 3.88 -> 0.01 / 0.08, aim_sweep_walk 0.28 / 3.77
 -> 0.02 / 0.09, shoot 0.02 / 0.13 -> 0.02 / 0.08 degrees; the pops unchanged (6.0, 7.7, 16.9 cm).
 
-**The head - NOT changed yet, a trade-off.** `stock_weld` now scales only the neck's and the head's part (the chest leans its
+**The head - a trade-off (aimgrid3; solved in aimgrid4, below).** `stock_weld` now scales only the neck's and the head's part (the chest leans its
 full share). Offline, `stock_weld` 0.3 takes the head on the chest at the centre from -35 to -27 degrees (-16 before
 aimgrid2; even with no weld it is -24: the head's turn onto the sight, step f, takes the face to the rifle), the eye within
 2.9 cm of the line, the collarbones still at most 10 degrees over their own. But the rifle hangs from the eye (step c): a
 face less low puts the rifle higher, and the support wrist of the cast's "asha" (machine gun, outside, aimed) bends 25.4 -
 25.6 degrees at any weld from 0.2 to 0.5 - past the owner's 25 (tests/anim/test_animator.cpp [hold]). So the default stays 1
 (19 degrees down) until the support hand's grip rules give a little; `VIBE_ANIM_TUNE=stock_weld=0.3` shows the middle value.
+
+**The head, solved (2026-12-12, agent "aimgrid4").** The support wrist's 25.6 was the supination at its limit: the support hand's
+place round the fore-end is chosen among 13 places within `WeaponDef::l_roll_twist` of the nominal one (the elbow put by
+arm_swivel, the cost the wrist's bend plus the forearm's pronation and the upper arm's twist past their ranges); with the rifle
+higher the best place lay further round than 1.4 rad allowed. `l_roll_twist` is now 2.1 and `stock_weld` 0.3. Tried and
+dropped: sliding the hand back along the fore-end (searched with the places round it - the animator's estimate of the bend
+and the drawn body's disagreed: the laser rifle got worse, 23.4 -> 26.9), the support elbow allowed higher
+(`l_elbow_top`: not what limits it), a wider `l_along_max` (neither). `vibe_animaimgrid hold` (the hold test's bodies as
+drawn, all guns and views) for it:
+
+| | support wrist, laser / machine gun (worst of the cast) | rule |
+|---|---|---|
+| outside, aimed: `stock_weld` 1, `l_roll_twist` 1.4 (before) | 22.6 / 24.7 | 25 |
+| outside, aimed: 0.3, 1.4 | 23.4 / **25.6** | 25 |
+| outside, aimed: 0.3, 2.1 (now) | 22.6 / 24.7 | 25 |
+| outside at the ready / own view aimed / own view at the ready (unchanged) | 14.4 / 13.9, 19.4 / 17.6, 18.1 / 16.6 | 15, 25, 19 |
+
+With it (`vibe_animaimgrid check`): the head on the chest at the centre -27 degrees (-35 at weld 1, -16 before aimgrid2) -
+11 degrees down; the eye at most 3.0 cm off the line of sight (centre 2.3); the barrel on the point (0.00 - 0.03); the
+collarbones at most 10 degrees over their own; the joint limits change nothing.
 
 **The lab's cameras** (`src/engine/vk_engine/player/animlab.cpp`): F5 has two more, 4 "aim, over the shoulder" (1.6 m
 behind, 0.45 m right of the chest along the view, half its pitch, looking past the chest down the aim: head to hips - the first framing, 1.4 m and looking lower, cut the head off in the lab)

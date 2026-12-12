@@ -115,7 +115,10 @@ struct WeaponDef {
     // trigger hand turns on the pistol grip about its palm's normal (r_follow radians at most). The trigger elbow goes
     // round like the support one (r_inline, r_elbow_top).
     float     l_follow = 1.0f, l_roll = 0.75f, l_along_min = 0.70f, l_along_max = 1.60f;
-    float     l_roll_twist = 1.4f;           // radians the support hand goes round the fore-end further when the forearm's pronation would be outside a person's range (anim/arm_swivel.h)
+    // (2026-12-12, aimgrid4: 2.1, was 1.4 - with the face higher on the stock - stock_weld 0.3 - the rifle rides higher and the 13
+    //  places round the fore-end within 1.4 left one body's support wrist at 25.6 degrees, the supination at its limit; within 2.1 the
+    //  worst of the cast is 24.7. vibe_animaimgrid hold measures it.)
+    float     l_roll_twist = 2.1f;           // radians the support hand goes round the fore-end further when the forearm's pronation would be outside a person's range (anim/arm_swivel.h)
     float     r_follow = 0.35f, r_inline = 1.0f, r_elbow_top = 0.0f;
     float     fp_follow = 1.0f;              // in the own view the hands turn on their grips this much of what they would (the shoulder does the rest; the hand keeps its look)
     float     fp_elbow_under = 0.66f;        // the support elbow in the own view: under the eye's line by at least this much of its distance out (0.5625 is the picture's lower edge at 90 degrees across 16:9)
@@ -324,7 +327,7 @@ struct AnimTuning {
     // (2026-12-12, aimgrid2) shouldered, seen from outside: how much of the eye's height over the butt's pocket that the
     // collarbone may not give is taken by bringing the face down onto the stock - the chest, the neck and the head pitched
     // forward a little each (arms() step b2; 0 = off: the head stays upright and the rest is the collarbone's, as before)
-    float stock_weld = 1.0f;             // (the neck's and the head's part since aimgrid3. 0.3 takes the head 11 instead of 19 degrees down on the chest - less hunched from behind - but the rifle, hung from the eye, rides higher and the support wrist bends past the owner's 25 degrees on some bodies: kept at 1 until that is solved; VIBE_ANIM_TUNE=stock_weld=0.3 to look)
+    float stock_weld = 0.3f;             // (the neck's and the head's part since aimgrid3; 1 until aimgrid4: the head 19 degrees down on the chest - hunched from behind; 0.3: about 11, with WeaponDef::l_roll_twist 2.1 for the support wrist)
     // (2026-12-12, aimgrid2) a rifle's arms: their bones turned about themselves as the drawn body's are (anim/arm_swivel.h
     // settle_rolls: half the hand's turn about the forearm in the forearm). 0 = the whole turn in the wrist, as before.
     float arm_settle = 1.0f;
