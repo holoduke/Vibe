@@ -1060,6 +1060,10 @@ float raymarch_far(vec3 ro, vec3 rd, float t_end, bool whole) {
 // sun-shadow march must not start under the ground), which turns the ray a little: `rd`.
 const float kPatchNear = 0.05;
 vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_shading_helpers.glsl)
+#if !defined(VIBE_LITE)
+bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
+float gr_march_step(vec2 q, vec4 site);
+#endif
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
     if (zg <= 0.0) return -1.0;
@@ -1159,10 +1163,19 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             const int kS = 12;
             float ta = t - back, dt = back / float(kS);
             float t0 = ta, t1 = -1.0;
+            vec4 gsite = vec4(0.0);                                  // (the open ground's relief joins the march where it is near: mole hills, clods, ruts)
+#if !defined(VIBE_LITE)
+            bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
+#else
+            const bool gmarch = false;
+#endif
             for (int i = 0; i <= kS; ++i) {
                 float tt = ta + dt * float(i);
                 vec3  q  = ro + rd * tt;
                 float st = min(rm_pebbles(q.xz, tt), 0.17) * nk * pw;
+#if !defined(VIBE_LITE)
+                if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
+#endif
                 if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) { t1 = tt; break; }
                 t0 = tt;
             }
@@ -1171,6 +1184,9 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                     float tm = 0.5 * (t0 + t1);
                     vec3  q  = ro + rd * tm;
                     float st = min(rm_pebbles(q.xz, tm), 0.17) * nk * pw;
+#if !defined(VIBE_LITE)
+                    if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
+#endif
                     if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) t1 = tm; else t0 = tm;
                 }
                 t = t1;

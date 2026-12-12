@@ -9,19 +9,22 @@
 // tint and its stones as a few cm of displacement - an even, smooth sheet from standing height. The reference game's
 // ground close up is material layers with their own height maps blended by height, displaced in screen space, plus
 // placed stones. This adds, by formula (no texture, nothing to ship), what a field's ground has that the scan does not:
-//   hummocks   the sward's small rises and dips, up to ~4 cm over 0.3 - 2.5 m, everywhere (the grass stands on the
-//              marched surface and is depth-tested against the raised one: more would bury the turf's roots);
+//   hummocks   the sward's small rises and dips, up to ~7 cm over 0.3 - 2.5 m, everywhere (round 2: the plants are lifted
+//              onto them - ground_relief_cells.glsl grc_ground_h, tuft_place.comp's lift - so they no longer bury the
+//              turf's roots and can be taller);
 //   and BARE FEATURES, where the grass gives way (ground_relief_cells.glsl grc_bare - the placement, tuft_place.comp,
 //   drops its clumps there, so these are real bare spots):
-//   worn earth patches where the sward is broken and the soil shows, lying low (a third of the clumps stay);
-//   dry mud    level patches of clay dried into plates 15 - 35 cm across, the cracks between them, the plates' edges
-//              curled up a little;
-//   mole hills heaps of fresh dark earth 35 - 65 cm across, 6 - 11 cm high;
-//   burrows    holes 10 - 20 cm across with the spoil banked round them (the hole is the marched surface; its rim and
+//   worn earth patches where the sward is broken and the soil shows, lying low (a third of the clumps stay), with the
+//              silt scan's grain, clods, in some patches a cart's two ruts; pebbles and grit on it (the debris);
+//   dry mud    level patches of clay dried into plates of every size (a coarse crack pattern split again by a fine
+//              one), cracks from hairlines to 2.5 cm, each plate tilted its own way, its edge curled up;
+//   mole hills domes of fresh dark earth 45 - 75 cm across, 8 - 14 cm high, clods on them, crumbs spilt round;
+//   burrows    holes 12 - 24 cm across with the spoil banked round them (the hole is the marched surface; its rim and
 //              the ground round it stand higher);
-//   outcrops   rock breaking the surface, 0.9 - 2.7 m across, 4 - 13 cm proud, faceted (terrain_rm_pebbles.glsl
-//              peb_shape - the loose stones' shape at a larger size), more on sloping ground; the debris lays stones
-//              and grit round their foot.
+//   outcrops   (round 2) a boulder of the rock kit, a mesh (vk_engine/places/objects.cpp), half sunk; here only its
+//              collar of earth and moss; the debris lays stones and grit round its foot.
+// Round the eye (within 20 m) the mole hills, burrows' rims and worn earth are also marched as real shapes
+// (gr_march_h, called from terrain_rm_heightfield.glsl rm_patch_hit) in the share the displacement leaves there.
 // One height function (gr_height) gives the screen-space displacement's height (metres; it only ever RAISES the ground
 // over the marched surface - the RT shadow's rule: the base BLAS stays under the drawn surface), and by three taps the
 // lighting's normal. The colour (gr_colour): light and dark with the hummocks everywhere; the hue only on the bare
@@ -38,88 +41,112 @@ const float kGrReach = 40.0;            // the height and the normal (the displa
 const float kGrColReach = 80.0;         // the bare features' colour (where the grass gives way: tuft_place.comp fades its cut out by then)
 const int   kGrEarth = 44;              // the bare earth's scan: dry silt with grit and grass bits (Ground083, the water bed's silt set - loaded already)
 const float kGrEarthK = 0.9;            // its repeats a metre
-const float kGrHumLight = 2.6;          // the hummocks' slope in the light, against their height (gr_slope)
+const float kGrHumLight = 2.0;          // the hummocks' slope in the light, against their height (gr_slope)
 #define GR_DEBUG ((int(scene.rm_perf.x) & 8192) != 0)     // VIBE_TEST_GROUND_RELIEF=1: the features in false colours (gr_colour)
 
 // What the relief needs to know about the place - worked out once per pixel (slow fields), not per tap.
 struct GrSite {
-    float amp;      // the hummocks' share (less on steep ground)
     float dry;      // the dried-mud patches' share
     float worn;     // the worn-earth patches' share
-    float stony;    // how likely a cell's outcrop
     float ny;       // the ground's normal's y
     float fpx;      // metres per pixel (or per baked texel) - what is finer fades
+    float mk;       // the near march's share (gr_march_begin)
 };
 // The height's parts at one point (the colour reads them at the pixel itself).
 struct GrPt {
     float h;        // metres over the marched surface
     float hum;      // the hummocks' own height (light and dark)
     float worn;     // 1 on worn earth (its ragged edge in)
+    float rut;      // 1 down a rut in it
     float crack;    // 1 in a crack
     float plate;    // 1 on a mud plate
     float heap;     // 1 on a mole hill's loose earth
     float hole;     // 1 down a burrow
     float rim;      // the spoil round it
-    float rock;     // 1 on an outcrop
+    float rock;     // 1 in an outcrop's collar of earth (the rock is a mesh: objects.cpp)
     float rk_id;    // the outcrop's own random number (a mud plate's, on the mud)
 };
 
 GrSite gr_site(vec3 pos, vec3 nor, float t) {
     GrSite S;
     S.ny    = nor.y;
-    S.amp   = mix(0.6, 1.0, smoothstep(0.80, 0.95, nor.y));
     S.dry   = grc_dry(pos.xz, nor.y);
     S.worn  = grc_worn(pos.xz) * (1.0 - S.dry);
-    S.stony = grc_stony(pos.xz, nor.y);
     S.fpx   = t * 2.0 * scene.viewport.w;
+    S.mk    = 1.0;
     return S;
 }
 
-// The height at p (metres, >= 0) and its parts.
-float gr_height(vec2 p, GrSite S, out GrPt P) {
-    P.h = 0.0; P.hum = 0.0; P.worn = 0.0; P.crack = 0.0; P.plate = 0.0; P.heap = 0.0; P.hole = 0.0; P.rim = 0.0; P.rock = 0.0; P.rk_id = 0.0;
+// One crack pattern: F1 / F2 of jittered cells of about `cell` metres at q (metres). e = metres to the nearest edge
+// (about), off = the plate's middle less q (m), id = the plate's random number.
+void gr_vor(vec2 q, float cell, float s, out float e, out vec2 off, out float id) {
+    float kC = grc_cell_size(cell), nC = grc_cells(cell);
+    vec2 u = q / kC, iu = floor(u), fu = u - iu;
+    float d1 = 8.0, d2 = 8.0; vec2 o1 = vec2(0.0), g1 = vec2(0.0);
+    for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = g + vec2(grc_cell(iu + g, nC, s), grc_cell(iu + g, nC, s + 1.0)) - fu;
+        float d = dot(o, o);
+        if (d < d1) { d2 = d1; d1 = d; o1 = o; g1 = g; } else if (d < d2) d2 = d;
+    }
+    e = (sqrt(d2) - sqrt(d1)) * 0.5 * kC;
+    off = o1 * kC;
+    id = grc_cell(iu + g1, nC, s + 2.0);
+}
+
+// The height at p (metres, >= 0) and its parts. full = false: what the march round the eye needs (gr_march_h) -
+// no scan, no crack pattern.
+float gr_height_k(vec2 p, GrSite S, out GrPt P, bool full) {
+    P.h = 0.0; P.hum = 0.0; P.worn = 0.0; P.rut = 0.0; P.crack = 0.0; P.plate = 0.0; P.heap = 0.0; P.hole = 0.0; P.rim = 0.0; P.rock = 0.0; P.rk_id = 0.0;
     float f = S.fpx;
-    // HUMMOCKS: three sizes, each gone before it is under ~3 pixels across
-    float hum = 0.022 * smoothstep(0.25, 0.95, tile_noise2(p, 0.45, vec2(3.0)))
-              + 0.018 * tile_noise2(p, 1.3, vec2(17.0)) * (1.0 - smoothstep(0.10, 0.25, f))
-              + 0.012 * tile_noise2(p, 3.7, vec2(41.0)) * (1.0 - smoothstep(0.035, 0.09, f));
-    hum *= S.amp;
+    // HUMMOCKS (ground_relief_cells.glsl grc_hummock: the plants are lifted onto them - tuft_place.comp)
+    float hum = grc_hummock(p, f, S.ny);
     float h = hum;
     P.hum = hum;
-    // WORN EARTH: it lies low, with its own grain (the silt scan's height - crumbs, small stones - and clods a hand
-    // across); the sod's edge stands proud round it
-    float wv = S.worn > 0.01 ? S.worn * smoothstep(0.25, 0.65, grc_worn_fray(p) * 0.7 + 0.3 * S.worn) : 0.0;
+    // WORN EARTH: it lies low (at grc_ground_h's level: what stands on it stands there), with relief of its own - the
+    // silt scan's height (crumbs, small stones), clods a hand across and smaller, and in about half the patches the
+    // two ruts of a cart or a tractor along a slow direction; the sod's edge stands proud round it
+    float wv = grc_worn_at(p, S.worn);
     P.worn = wv;
     if (wv > 0.01) {
-        float lodE = log2(max(f * kGrEarthK * 1024.0, 1.0));
-        RmAt  A = rm_at(p * kGrEarthK + vec2(0.31, 0.77), lodE);
-        float eh = rm_at_normal(kGrEarth, A, lodE).a;
-        float clod = smoothstep(0.55, 0.9, tile_noise2(p, 8.0, vec2(37.0))) * (1.0 - smoothstep(0.03, 0.08, f));
-        h = mix(h, 0.004 + 0.016 * eh + 0.014 * clod + 0.3 * hum, wv);
-        h += 0.024 * 4.0 * wv * (1.0 - wv) * (1.0 - smoothstep(0.08, 0.2, f));
-    }
-    // DRY MUD: plates of a Voronoi pattern, cracks between them; the plates' edges curl up (further off the patch's
-    // pale tone only)
-    P.plate = S.dry;
-    if (S.dry > 0.01 && f < 0.03) {
-        float kC = grc_cell_size(0.26), nC = grc_cells(0.26);
-        vec2 pw = p + (vec2(tile_noise2(p, 2.6, vec2(1.0)), tile_noise2(p, 2.6, vec2(8.0))) - 0.5) * 0.10;     // (the cracks wander: no straight edges)
-        vec2 q = pw / kC, iq = floor(q), fq = q - iq;
-        float d1 = 8.0, d2 = 8.0; vec2 g1 = vec2(0.0);
-        for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
-            vec2 g = vec2(float(i), float(j));
-            vec2 o = g + vec2(grc_cell(iq + g, nC, 1.0), grc_cell(iq + g, nC, 2.0)) - fq;
-            float d = dot(o, o);
-            if (d < d1) { d2 = d1; d1 = d; g1 = g; } else if (d < d2) d2 = d;
+        float eh = 0.5;
+        if (full) {
+            float lodE = log2(max(f * kGrEarthK * 1024.0, 1.0));
+            RmAt  A = rm_at(p * kGrEarthK + vec2(0.31, 0.77), lodE);
+            eh = rm_at_normal(kGrEarth, A, lodE).a;
         }
-        float e = (sqrt(d2) - sqrt(d1)) * 0.5 * kC;           // metres to the plate's edge (about)
-        float cw = 0.006 + 0.010 * smoothstep(0.03, 0.0, abs(tile_noise2(p, 2.1, vec2(9.0)) - 0.5));     // (some cracks open wider)
-        float cr = 1.0 - smoothstep(cw * 0.6, cw + f, e);
+        float nearf = 1.0 - smoothstep(0.03, 0.08, f);
+        float clod = (0.024 * smoothstep(0.52, 0.86, grc_noise(p, 6.5, vec2(37.0))) + 0.012 * smoothstep(0.60, 0.90, grc_noise(p, 17.0, vec2(3.0)))) * nearf;
+        float rut = grc_rut(p) * (1.0 - smoothstep(0.15, 0.35, f));      // (ground_relief_cells.glsl: the grass gives way in them)
+        float we = 0.010 + 0.3 * hum + 0.020 * eh + clod - 0.030 * rut;   // (mean ~ grc_ground_h's 0.020 + 0.3 hum)
+        h = mix(h, max(we, 0.002), wv);
+        h += 0.030 * 4.0 * wv * (1.0 - wv) * (1.0 - smoothstep(0.08, 0.2, f));
+        P.rut = rut * wv;
+    }
+    // DRY MUD: clay dried into plates of every size - a coarse crack pattern, its larger plates split again by a finer
+    // one; cracks of every width (wider where they meet, hairlines on the small plates); each plate tilted its own way
+    // and its edges curled up. Further off the patch's pale tone only.
+    P.plate = S.dry;
+    if (full && S.dry > 0.01 && f < 0.03) {
+        vec2 pw = p + (vec2(grc_noise(p, 2.6, vec2(1.0)), grc_noise(p, 2.6, vec2(8.0))) - 0.5) * 0.12;     // (the cracks wander)
+        float e1, id1; vec2 o1;
+        gr_vor(pw, 0.42, 1.0, e1, o1, id1);
+        float e = e1, id = id1, sub = 0.0;
+        vec2  off = o1;
+        if (id1 > 0.35) {                                                // (this plate is split again)
+            float e2, id2; vec2 o2;
+            gr_vor(pw + 7.3, 0.17, 5.0, e2, o2, id2);
+            if (e2 < e) { e = e2; sub = 1.0; }
+            off = o2; id = id2;
+        }
+        float cw = mix(0.010 + 0.016 * smoothstep(0.35, 0.85, grc_noise(p, 1.1, vec2(9.0))), 0.003 + 0.004 * id, sub);
+        float cr = 1.0 - smoothstep(cw * 0.5, cw + f, e);
         float fade = S.dry * (1.0 - smoothstep(0.012, 0.03, f));
-        float pid = grc_cell(iq + g1, nC, 3.0);                       // (the plate's own number: its height and tone)
-        float plate = 0.020 + 0.010 * (1.0 - smoothstep(0.01, 0.05, e)) + 0.008 * pid;
-        h = mix(h, mix(plate, 0.002, cr), fade);
-        P.crack = cr * fade; P.rk_id = pid;
+        float ta = 6.2832 * id;
+        float plate = 0.016 + 0.008 * id + 0.03 * dot(-off, vec2(cos(ta), sin(ta))) * id            // (each its own tilt)
+                    + 0.020 * pow(1.0 - smoothstep(0.0, mix(0.06, 0.03, sub), e), 2.0);              // (its edge curled up)
+        h = mix(h, mix(max(plate, 0.004), 0.001, cr), fade);
+        P.crack = cr * fade; P.rk_id = id;
         P.hum *= 1.0 - fade;
     }
     // MOLE HILLS and BURROWS (the earth's colour as far as the colour reaches; the shape while it is a few pixels)
@@ -128,10 +155,14 @@ float gr_height(vec2 p, GrSite S, out GrPt P) {
         int k = grc_heap(p, 1.0, c, R, H);
         float d = length(p - c);
         if (k == 1) {
+            // a dome of loose earth, steep sided (u^1.5), lumpy: clods on it and crumbs spilt round its foot
             float u = clamp(1.0 - d * d / (R * R), 0.0, 1.0);
-            float crumb = 0.016 * tile_noise2(p, 6.0, vec2(5.0)) * (1.0 - smoothstep(0.02, 0.05, f));
-            h = max(h, (H * u * sqrt(u) + crumb * u) * (1.0 - smoothstep(0.08, 0.16, f)));
-            P.heap = smoothstep(R * 1.12, R * 0.80, d);
+            u = sqrt(u) * u;                                                // (a round top, steep sides: u^1.5)
+            float nearf = 1.0 - smoothstep(0.02, 0.06, f);
+            float lumps = (0.022 * smoothstep(0.45, 0.85, grc_noise(p, 9.0, vec2(5.0))) + 0.010 * grc_noise(p, 26.0, vec2(11.0))) * nearf;
+            float spill = 0.012 * smoothstep(1.45, 1.0, d / R) * (1.0 - u) * smoothstep(0.4, 0.8, grc_noise(p, 7.0, vec2(23.0)));
+            h = max(h, (H * u + lumps * sqrt(u) + spill) * (1.0 - smoothstep(0.10, 0.20, f)));
+            P.heap = smoothstep(R * 1.25, R * 0.85, d);
             P.hum *= 1.0 - P.heap;
         } else if (k == 2) {
             float near = 1.0 - smoothstep(0.03, 0.06, f);
@@ -142,26 +173,52 @@ float gr_height(vec2 p, GrSite S, out GrPt P) {
             P.rim = smoothstep(0.004, 0.02, rim) * (1.0 - inside);
         }
     }
-    // OUTCROPS (to ~0.4 m a pixel: they are 0.9 - 2.7 m across)
-    if (f < 0.40) {
+    // OUTCROPS: the rock is a mesh of the rock kit (objects.cpp); here the collar of earth and moss it sits in - the soil
+    // pushed up a little round its foot and the grass's gap (grc_bare) - so the mesh's own paste meets earth, not turf
+    if (full && f < 0.40) {
         vec2 c; vec3 rr; float a, H;
-        float R = grc_outcrop(p, S.stony, c, rr, a, H);
+        float R = grc_outcrop(p, S.ny, c, rr, a, H);
         if (R > 0.0) {
-            vec2 u = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p - c) / R;
-            if (dot(u, u) < 2.0) {
-                float k; vec2 g;
-                float sh = peb_shape(u * vec2(1.0, mix(1.0, 1.6, rr.z)), rr, k, g);
-                float grain = 0.012 * tile_noise2(p, 6.0, vec2(19.0)) * (1.0 - smoothstep(0.02, 0.05, f));
-                float hr = H * peb_soil(sh) / (1.0 - kPebBury) + grain * step(0.0, k);
-                h = max(h, hr);
-                P.rock = smoothstep(-0.02, 0.04, k) * step(0.004, hr);
-                P.rk_id = rr.y;
-                P.hum *= 1.0 - P.rock;
-            }
+            float d = length(p - c) / R;
+            float col = smoothstep(1.35, 1.0, d);
+            h = max(h, 0.022 * col * (0.6 + 0.4 * grc_noise(p, 5.0, vec2(19.0))));
+            P.rock = col; P.rk_id = rr.y;
+            P.hum *= 1.0 - col;
         }
     }
     P.h = h;
     return h;
+}
+float gr_height(vec2 p, GrSite S, out GrPt P) { return gr_height_k(p, S, P, true); }
+
+// THE RELIEF AS REAL SHAPES ROUND THE EYE (2026-12-12, round 2): terrain_rm_heightfield.glsl rm_patch_hit marches the
+// view ray against the loose stones within 20 m, in the share of the height the screen-space displacement leaves there
+// (gnd_near_share: it moves only along the view ray close by, else its smear). Mole hills and burrows' rims join
+// that march within 12 m, so a heap has an outline and hides what is behind it (worn earth's clods and ruts do not: below).
+// gr_march_begin, ONCE a pixel (the hit p and the march's start q0): false when nothing of it can be met there - no mole
+// hill or burrow in their cells, or the relief's own exclusions; gr_march_step, at each step: the height
+// (m; no scan, no crack pattern, no outcrop - a mesh). (Measured: asked at every step it cost up to 0.6 ms at 640 x 360.)
+bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      // (site = ny, worn, fpx, mk: no struct before this file)
+    GrSite S;
+    site = vec4(ny, 0.0, 0.0, 0.0);
+    S.ny = ny; S.dry = 0.0; S.worn = 0.0; S.fpx = t * 2.0 * scene.viewport.w;
+    S.mk = (1.0 - smoothstep(9.0, 12.0, t)) * smoothstep(0.55, 0.65, ny);
+    if (!GND_RELIEF || S.mk <= 0.0) return false;
+    vec2 c; float R, H;
+    // (only where a mole hill or a burrow is in reach: worn earth lies everywhere in a patch, and marched it cost +0.3 ms in
+    //  terrain_hit at 640 x 360 across a patch - its clods and ruts keep the displacement and the normal)
+    if (grc_heap(p.xz, 1.0, c, R, H) == 0 && grc_heap(q0.xz, 1.0, c, R, H) == 0) return false;
+    S.worn = 0.0;
+    if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 2.6) return false;
+    if (sand_ground(p.xz) > 0.05 || heath_open(p.xz) > 0.05) return false;
+    if (rm_hw_in(p.xz) && rm_hw_ad(p.xz, rm_hw_dh(p.xz).x) < 10.0) return false;
+    site = vec4(S.ny, S.worn, S.fpx, S.mk);
+    return true;
+}
+float gr_march_step(vec2 q, vec4 site) {
+    GrSite S; S.ny = site.x; S.worn = site.y; S.fpx = site.z; S.mk = site.w; S.dry = 0.0;
+    GrPt P;
+    return gr_height_k(q, S, P, false) * S.mk;
 }
 
 // The relief's slope (dh/dx, dh/dz) at the pixel, and its height and parts there.
@@ -197,38 +254,36 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     // dark and its specks round its own mean) in a brown loam's tone - the reference's way of a scan under the land's
     // colour; the tone a little toward the palette's dry earth, so the region's palette still says what soil it is.
     vec3 dry  = scene.rm_ground_dry.rgb;
-    vec3 loam = mix(vec3(0.150, 0.108, 0.070), dry * vec3(0.85, 0.72, 0.58), 0.30);
+    vec3 loam = mix(vec3(0.128, 0.090, 0.058), dry * vec3(0.80, 0.66, 0.52), 0.25);      // (round 2: darker - it read pale)
     vec4 nE; vec3 aE;
     float lodE = log2(max(S.fpx * kGrEarthK * float(textureSize(u_albedo[kGrEarth], 0).x), 1.0));
     rm_det_sample(kGrEarth, pos.xz * kGrEarthK + vec2(0.31, 0.77), lodE, nE, aE);
     vec3 grain = clamp(aE / max(textureLod(u_albedo[kGrEarth], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.35), vec3(2.2));
     grain = mix(vec3(dot(grain, vec3(0.299, 0.587, 0.114))), grain, 0.45);          // (its hue only a little: the scan is olive)
     vec3 earth = loam * grain * mix(0.85, 1.12, tile_noise2(pos.xz, 0.7, vec2(7.0)));
-    // worn patches: the loam through a broken sward, ragged (grc_worn_fray: the clumps thin by the same)
-    col = mix(col, earth, P.worn * 0.9);
+    // worn patches: the loam through a broken sward, ragged (grc_worn_fray: the clumps thin by the same); darker and damp
+    // down the ruts, a little paler on the clods' tops (round 2: it read pale and flat)
+    col = mix(col, earth * mix(1.0, 0.62, P.rut), P.worn * 0.92);
     // dried mud: pale grey-brown plates with the scan's grain, dark cracks
     if (P.plate > 0.001) {
-        vec3 mud = vec3(0.31, 0.262, 0.200) * mix(vec3(1.0), grain, 0.6) * mix(0.80, 1.10, P.rk_id) * mix(0.90, 1.06, tile_noise2(pos.xz, 4.0, vec2(23.0)));      // (each plate its own tone: dried at its own pace)
+        vec3 mud = vec3(0.255, 0.212, 0.160) * mix(vec3(1.0), grain, 0.6) * mix(0.80, 1.10, P.rk_id) * mix(0.90, 1.06, tile_noise2(pos.xz, 4.0, vec2(23.0)));      // (each plate its own tone: dried at its own pace)
         col = mix(col, mud, P.plate * 0.92);
-        col = mix(col, earth * 0.30, P.crack);
+        col = mix(col, earth * 0.22, P.crack);
     }
-    // fresh earth on a mole hill and round a burrow (darker, damp); the burrow's dark
-    col = mix(col, earth * 0.58, max(P.heap, P.rim * 0.8));
+    // fresh earth on a mole hill (darker, damp, its crumbs catching the light) and round a burrow; the burrow's dark
+    {   // (crumbly: dark earth in crumbs a centimetre or two, their tops lit - not the scan's straw)
+        float cr = smoothstep(0.35, 0.75, grc_noise(pos.xz, 38.0, vec2(3.0))) * 0.6 + 0.4 * grc_noise(pos.xz, 11.0, vec2(9.0));
+        col = mix(col, loam * mix(0.40, 0.95, cr) * vec3(0.95, 0.92, 0.88), max(P.heap, P.rim * 0.8));
+    }
     col = mix(col, earth * 0.10, P.hole);
-    // the outcrop: the rock scan's light and dark (not its moss's green) in the palette's rock tone, lichen in patches
+    // an outcrop's collar: earth with moss in it where the rock (a mesh) meets the ground
     if (P.rock > 0.001) {
-        const vec3 kLum = vec3(0.299, 0.587, 0.114);
-        vec3 mK = max(textureLod(u_albedo[45], vec2(0.5), 12.0).rgb, vec3(0.02));
-        float lod = log2(max(S.fpx * 0.5 * float(textureSize(u_albedo[45], 0).x), 1.0));
-        vec3 sc = textureLod(u_albedo[45], pos.xz * 0.5 + vec2(3.7, 1.9) + P.rk_id * 7.0, lod).rgb;
-        vec3 rk = scene.rm_rock.rgb * clamp(dot(sc, kLum) / dot(mK, kLum), 0.35, 2.0) * mix(0.80, 1.20, P.rk_id);
-        float lich = smoothstep(0.55, 0.75, tile_noise2(pos.xz, 3.3, vec2(51.0))) * 0.6;
-        rk = mix(rk, vec3(0.36, 0.37, 0.31) * mix(0.8, 1.1, P.rk_id), lich);
-        col = mix(col, rk, P.rock);
+        vec3 moss = vec3(0.060, 0.080, 0.030) * mix(0.8, 1.3, grc_noise(pos.xz, 6.0, vec2(51.0)));
+        col = mix(col, mix(earth * 0.8, moss, smoothstep(0.35, 0.65, grc_noise(pos.xz, 2.2, vec2(5.0)))), P.rock * 0.9);
     }
-    if (GR_DEBUG) {      // (VIBE_TEST_GROUND_RELIEF=1: worn yellow, mud blue, cracks dark blue, mole hills / burrows magenta, outcrops red)
+    if (GR_DEBUG) {      // (VIBE_TEST_GROUND_RELIEF=1: worn yellow, mud blue, cracks dark blue, mole hills / burrows magenta, outcrops' collars red, ruts dark)
         col = mix(col, vec3(0.8, 0.7, 0.0), P.worn); col = mix(col, vec3(0.0, 0.3, 0.9), P.plate); col = mix(col, vec3(0.0, 0.0, 0.2), P.crack);
-        col = mix(col, vec3(0.8, 0.0, 0.8), max(max(P.heap, P.hole), P.rim)); col = mix(col, vec3(0.9, 0.0, 0.0), P.rock);
+        col = mix(col, vec3(0.8, 0.0, 0.8), max(max(P.heap, P.hole), P.rim)); col = mix(col, vec3(0.9, 0.0, 0.0), P.rock); col = mix(col, vec3(0.2, 0.1, 0.0), P.rut);
     }
     return col;
 }

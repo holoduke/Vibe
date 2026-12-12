@@ -585,7 +585,7 @@ void main() {
             //  none on the rock itself)
             if (pc.misc.y > 2.5) {
                 vec2 oc; vec3 orr; float oa, oH;
-                float oR = grc_outcrop(xz, grc_stony(xz, inversesqrt(1.0 + slope * slope)), oc, orr, oa, oH);
+                float oR = grc_outcrop(xz, inversesqrt(1.0 + slope * slope), oc, orr, oa, oH);
                 if (oR > 0.0) {
                     float od = length(xz - oc) / oR;
                     if (od < 0.85) return;
@@ -593,7 +593,14 @@ void main() {
                     p_sto += 0.22 * ring; p_peb += 0.35 * ring;
                 }
             }
-            dkind = r < p_sto ? 7 : (r < p_sto + p_peb ? 2 : (r < p_sto + p_peb + 0.05 * autumn ? 1 : -1));
+            // (round 2: worn earth and dried mud carry small stones and grit - the bare soil is not swept clean)
+            float p_grit = 0.0;
+            if (pc.misc.y > 2.5) {
+                float gny = inversesqrt(1.0 + slope * slope), gdry = grc_dry(xz, gny);
+                float gwv = grc_worn_at(xz, grc_worn(xz) * (1.0 - gdry));
+                p_peb += 0.22 * gwv + 0.08 * gdry; p_grit = 0.30 * gwv + 0.05 * gdry;
+            }
+            dkind = r < p_sto ? 7 : (r < p_sto + p_peb ? 2 : (r < p_sto + p_peb + p_grit ? 6 : (r < p_sto + p_peb + p_grit + 0.05 * autumn ? 1 : -1)));
         }
         if (dkind < 0) return;
         grows = 1.0;
@@ -835,7 +842,15 @@ void main() {
     }
     // (no lift where the ground is cleared: the terrain draws no close relief under paving, so
     //  a can or the road's grit stood a hand above it - ground_relief knows nothing of that)
-    float lift  = (pc.misc.y > 0.5 && !flat_under) ? clamp(floor(ground_relief(xz, h) / 0.004 + 0.5), 0.0, 120.0) : 0.0;
+    float rel_h = (pc.misc.y > 0.5 && !flat_under) ? ground_relief(xz, h) : 0.0;
+    // (2026-12-12, round 2: and onto the open ground's hummocks, worn earth and mud - grc_ground_h, the coarse part of
+    //  what terrain_rm_ground_relief.glsl raises the ground by - with that relief's own exclusions: steep ground, the
+    //  shore's band, the heath. Its finer hummocks fade sooner than the terrain's at any screen size: fpx 6 mm a metre.)
+    if (pc.misc.y > 2.5 && !flat_under && hkind == 0) {
+        float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
+        if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
+    }
+    float lift  = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
     if (dkind >= 0) {
         // the debris' colours (scatter.frag shades them by kind): bark, the season's leaves,
         // stone greys, dry needles, a cone, a can's paint, grit

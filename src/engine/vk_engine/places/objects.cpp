@@ -40,6 +40,10 @@
 #include "engine/highway.h"
 #include "engine/log.h"
 #include "engine/terrain.h"
+#include "engine/ground_cells.h"
+#include "engine/road_clear.h"
+#include "engine/world_places.h"
+#include "engine/vk_engine/rock_formations.h"
 
 #include <algorithm>
 #include <chrono>
@@ -78,6 +82,7 @@ struct VulkanEngine::ObjectsState {
     uint32_t vis_frames = 0;
     uint64_t st_cells = 0, st_cells_in = 0, st_runs = 0, st_inst = 0, st_drawn = 0;
     bool test_tried = false;
+    bool outcrops_tried = false;                  // (the open ground's outcrops: objects_poll)
 };
 
 namespace {
@@ -287,12 +292,87 @@ void VulkanEngine::objects_test_setup() {
 // Once a frame in the update (game_loop.cpp): cells in and out, and the near lists.
 void VulkanEngine::objects_poll() {
     if (kOff) return;
-    if (!objects_ || !objects_->test_tried) {
-        if (!objects_) { if (!std::getenv("VIBE_TEST_OBJECTS")) return; objects_ = new ObjectsState(); }
+    if (!objects_) objects_ = new ObjectsState();
+    if (!objects_->test_tried) {
         objects_->test_tried = true;
         objects_test_setup();
     }
     ObjectsState& O = *objects_;
+    // THE OPEN GROUND'S OUTCROPS (2026-12-12, agent "ground", round 2; docs/ARCHITECTURE.md "The open ground close up,
+    // round 2"). Rock breaking the surface of a field: a boulder of the rock kit (assets/rocks/kit.rockf boulder_s* / _m* /
+    // _l1 / _l3, with its own bake - rock_piece), half sunk into the ground, wherever the open ground's cells say an
+    // outcrop is (engine/ground_cells.h - the twin of shaders/ground_relief_cells.glsl, where the terrain draws the
+    // collar of earth round it, the grass leaves its gap and the debris lays stones round its foot). A layer of 32 m
+    // cells within 200 m of the eye; each cell's rocks a pure function of the cell (a worker makes them). Kept off every
+    // road (road_clear.h), the places that keep rocks off ("rocks" in assets/world/home.places), the shore's band
+    // (1.2 - 2.6 m over the water, as the terrain's relief), steep ground. VIBE_NO_GROUND_RELIEF=1 or
+    // VIBE_NO_OUTCROP_ROCKS=1: none.
+    if (!O.outcrops_tried && !rockf::kit().empty()) {
+        O.outcrops_tried = true;
+        static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr || std::getenv("VIBE_NO_OUTCROP_ROCKS") != nullptr;      // VIBE_NO_OUTCROP_ROCKS=1: the open ground's outcrops without their rock meshes (the earth collars, the grass's gaps and the stone rings stay)
+        if (!off && rt_.terrain_raymarch_enabled && rt_.textures_enabled) {
+            struct OcKind { int kind; float rxz, top, lo; };
+            std::vector<OcKind> fam[3];
+            static const char* kNames[3][4] = { { "boulder_s1", "boulder_s2", "boulder_s3", "boulder_s4" },
+                                                { "boulder_m1", "boulder_m2", "boulder_m3", "boulder_m4" },
+                                                { "boulder_l1", "boulder_l3", nullptr, nullptr } };
+            const auto& kit = rockf::kit();
+            for (int f = 0; f < 3; ++f)
+                for (const char* nm : kNames[f]) {
+                    if (!nm) continue;
+                    for (size_t p = 0; p < kit.size(); ++p) {
+                        if (kit[p].name != nm) continue;
+                        std::vector<game::LevelMesh> ms{ kit[p].lod[0] };
+                        const int k = objects_add_kind(nm, ms, f > 0);
+                        if (k < 0) break;
+                        for (CastleMeshGpu& g : O.kinds[size_t(k)].parts) g.rock_piece = int(p);      // (the piece's bake: rock_bake.cpp)
+                        const glm::vec3 lo = kit[p].lod[0].bmin, hi = kit[p].lod[0].bmax;
+                        fam[f].push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y });
+                        break;
+                    }
+                }
+            if (!fam[0].empty() && !fam[1].empty()) {
+                if (fam[2].empty()) fam[2] = fam[1];
+                const float wl = rt_.water_level;
+                const int rocks_layer = places::home().layer("rocks");
+                auto ground = [this, wl](float x, float z) {
+                    return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
+                };
+                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                    const float kR = gcell::cell_size(5.0f);
+                    const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
+                    for (float iz = std::floor(z0 / kR) - 1.0f; iz <= std::floor(z1 / kR); iz += 1.0f)
+                        for (float ix = std::floor(x0 / kR) - 1.0f; ix <= std::floor(x1 / kR); ix += 1.0f) {
+                            // (the landscape's slope at the cell's middle, as the terrain's coarse normal gives it)
+                            const float mx = (ix + 0.5f) * kR, mz = (iz + 0.5f) * kR;
+                            const float hxp = ground(mx + 2.0f, mz), hxn = ground(mx - 2.0f, mz), hzp = ground(mx, mz + 2.0f), hzn = ground(mx, mz - 2.0f);
+                            const glm::vec3 n = glm::normalize(glm::vec3(hxn - hxp, 4.0f, hzn - hzp));
+                            const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
+                            if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
+                            if (n.y < 0.6f) continue;
+                            if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r)) continue;
+                            // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
+                            float gy = ground(oc.cx, oc.cz);
+                            for (int k = 0; k < 4; ++k) {
+                                const float a = 1.5708f * float(k) + oc.yaw;
+                                gy = std::min(gy, ground(oc.cx + 0.8f * oc.r * std::cos(a), oc.cz + 0.8f * oc.r * std::sin(a)));
+                            }
+                            if (gy < wl + 2.6f) continue;
+                            const std::vector<OcKind>& F = oc.r < 0.75f ? fam0 : (oc.r < 1.15f ? fam1 : fam2);
+                            const OcKind& K = F[size_t(std::min(int(oc.rr[1] * float(F.size())), int(F.size()) - 1))];
+                            objf::Inst I;
+                            I.scale = oc.r / std::max(K.rxz, 0.05f);
+                            const float sink = K.top * I.scale * (0.25f + 0.25f * oc.rr[2]);       // (a quarter to a half of it in the ground)
+                            I.pos = glm::vec3(oc.cx, gy - sink, oc.cz);
+                            I.yaw = oc.yaw;
+                            I.kind = uint32_t(K.kind);
+                            out.push_back(I);
+                        }
+                });
+                log::infof("[objects] the open ground's outcrops: %zu / %zu / %zu kinds of the rock kit, 32 m cells within 200 m", fam[0].size(), fam[1].size(), fam[2].size());
+            } else log::warnf("[objects] the open ground's outcrops: the rock kit has no boulder_s* / boulder_m* pieces - no rocks (tools/rocks/make_formations.py)");
+        }
+    }
     if (O.layers.empty() || !globe::current().home) { obj_cols_.clear(); O.near_rt.clear(); O.near_changed = ~0ull; return; }
     const glm::vec3 eye = player_.eye_position();
     const glm::vec2 e2(eye.x, eye.z);

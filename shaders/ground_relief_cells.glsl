@@ -45,21 +45,23 @@ int grc_heap(vec2 xz, float want, out vec2 c, out float R, out float H) {
     float r = grc_cell(im, nM, 11.0);
     c = (im + 0.5 + 0.5 * (vec2(grc_cell(im, nM, 12.0), grc_cell(im, nM, 13.0)) - 0.5)) * kM;
     R = 0.0; H = 0.0;
-    if (r < 0.035 * want) { R = mix(0.22, 0.38, grc_cell(im, nM, 14.0)); H = mix(0.08, 0.14, grc_cell(im, nM, 15.0)); return 1; }
+    if (r < 0.035 * want) { R = mix(0.26, 0.40, grc_cell(im, nM, 14.0)); H = mix(0.14, 0.20, grc_cell(im, nM, 15.0)); return 1; }      // (round 2: 14 - 20 cm - the turf here is 25 cm; the displacement's cap is 20)
     if (r < 0.065 * want) { R = mix(0.06, 0.12, grc_cell(im, nM, 16.0)); return 2; }
     return 0;
 }
 
-// OUTCROPS: rock breaking the surface, at most one in a cell of about 5 m. grc_stony: how likely (0..~0.6; more on
-// sloping ground). grc_outcrop: its radius (0: none), middle c, random numbers rr, its turn a and its height H.
+// OUTCROPS: rock breaking the surface, at most one in a cell of about 5 m - a mesh of the rock kit, placed on the CPU
+// (engine/ground_cells.h, the C++ twin of these two: KEEP IN STEP; vk_engine/places/objects.cpp "THE OPEN GROUND'S
+// OUTCROPS"). grc_stony: how likely (0..~0.7; more on sloping ground), asked at the cell's middle so a rock is never
+// cut by its cell's own threshold. grc_outcrop: its radius (0: none), middle c, random numbers rr, its turn a, H.
 float grc_stony(vec2 xz, float ny) {
     return 0.06 + 0.35 * smoothstep(0.45, 0.75, grc_noise(xz, 0.035, vec2(71.0))) + 0.30 * (1.0 - smoothstep(0.80, 0.95, ny));
 }
-float grc_outcrop(vec2 xz, float want, out vec2 c, out vec3 rr, out float a, out float H) {
+float grc_outcrop(vec2 xz, float ny, out vec2 c, out vec3 rr, out float a, out float H) {
     float kR = grc_cell_size(5.0), nR = grc_cells(5.0);
     vec2 ir = floor(xz / kR);
     c = vec2(0.0); rr = vec3(0.0); a = 0.0; H = 0.0;
-    if (grc_cell(ir, nR, 21.0) >= want) return 0.0;
+    if (grc_cell(ir, nR, 21.0) >= grc_stony((ir + 0.5) * kR, ny)) return 0.0;
     rr = vec3(grc_cell(ir, nR, 22.0), grc_cell(ir, nR, 23.0), grc_cell(ir, nR, 24.0));
     float R = mix(0.45, 1.35, rr.x);
     c = (ir + 0.5 + (1.0 - 2.0 * R / kR) * (vec2(rr.y, rr.z) - 0.5)) * kR;
@@ -68,18 +70,50 @@ float grc_outcrop(vec2 xz, float want, out vec2 c, out vec3 rr, out float a, out
     return R;
 }
 
+// THE HUMMOCKS (m over the marched surface): three sizes, 2.2 m / 0.77 m / 0.27 m, the finer two gone once a pixel
+// (fpx metres) cannot hold them; fpx = 0: all of them (the placement). Less on steep ground (ny).
+float grc_hummock(vec2 p, float fpx, float ny) {
+    float h = 0.034 * smoothstep(0.25, 0.95, grc_noise(p, 0.45, vec2(3.0)))
+            + 0.024 * grc_noise(p, 1.3, vec2(17.0)) * (1.0 - smoothstep(0.10, 0.25, fpx))
+            + 0.012 * grc_noise(p, 3.7, vec2(41.0)) * (1.0 - smoothstep(0.035, 0.09, fpx));
+    return h * mix(0.6, 1.0, smoothstep(0.80, 0.95, ny));
+}
+// worn earth's share at p (its ragged edge in), from the patch's share `worn`
+float grc_worn_at(vec2 p, float worn) { return worn > 0.01 ? worn * smoothstep(0.25, 0.65, grc_worn_fray(p) * 0.7 + 0.3 * worn) : 0.0; }
+// RUTS: in about half the worn patches the two wheel tracks of a cart or a tractor, 1.5 m apart, along a slow direction
+// (a track every 3.4 m) - 0..1 down a rut. The grass gives way in them (grc_bare), the terrain presses them in.
+float grc_rut(vec2 p) {
+    float on = smoothstep(0.45, 0.62, grc_noise(p, 0.05, vec2(19.0)));
+    if (on <= 0.0) return 0.0;
+    float ra = 6.2832 * grc_noise(p, 0.012, vec2(61.0));
+    float lane = abs(fract(dot(p, vec2(-sin(ra), cos(ra))) / 3.4) - 0.5) * 3.4;
+    return (1.0 - smoothstep(0.10, 0.30, abs(lane - 0.75))) * on;
+}
+// WHAT THE PLANTS STAND ON (2026-12-12, round 2): the coarse part of the terrain's relief at p - the hummocks, worn
+// earth lying low (its mean level), dried mud's plates - so tuft_place.comp lifts a clump onto the ground the terrain
+// draws (the turf follows the hummocks) instead of the marched surface under it. The fine relief (the scan's grain,
+// clods, cracks, ruts) is the terrain's alone. fpx: as grc_hummock - the caller gives at least the terrain's own
+// (a clump a little sunk is unseen, one floating is not).
+float grc_ground_h(vec2 p, float ny, float fpx) {
+    float hum = grc_hummock(p, fpx, ny);
+    float dry = grc_dry(p, ny);
+    float wv  = grc_worn_at(p, grc_worn(p) * (1.0 - dry));
+    float h = mix(hum, 0.020 + 0.3 * hum, wv);
+    return mix(h, 0.026, dry);
+}
+
 // HOW MUCH THE GRASS GIVES WAY at xz (0 = grows as before, 1 = none): on dried mud, on a mole hill, round a burrow,
 // on and close round an outcrop; worn earth keeps a third of its clumps, raggedly. The placement drops that share of
 // its candidates (a hashed share: tuft_place.comp); the terrain draws the bare features there.
 float grc_bare(vec2 xz, float ny) {
     float b = grc_dry(xz, ny);
     float w = grc_worn(xz);
-    if (w > 0.0) b = max(b, 0.67 * w * smoothstep(0.25, 0.65, grc_worn_fray(xz) * 0.7 + 0.3 * w));
+    if (w > 0.0) { float wv = grc_worn_at(xz, w); b = max(b, max(0.67 * wv, 0.95 * wv * grc_rut(xz))); }      // (and none down a rut)
     vec2 c; float R, H;
     int k = grc_heap(xz, 1.0, c, R, H);
-    if (k > 0) b = max(b, 1.0 - smoothstep(k == 1 ? 1.3 : 1.8, k == 1 ? 1.7 : 2.5, length(xz - c) / R));
+    if (k > 0) b = max(b, 1.0 - smoothstep(k == 1 ? 1.6 : 1.8, k == 1 ? 2.1 : 2.5, length(xz - c) / R));
     vec3 rr; float a;
-    R = grc_outcrop(xz, grc_stony(xz, ny), c, rr, a, H);
-    if (R > 0.0) b = max(b, 1.0 - smoothstep(0.8, 1.05, length(xz - c) / R));
+    R = grc_outcrop(xz, ny, c, rr, a, H);
+    if (R > 0.0) b = max(b, 1.0 - smoothstep(1.0, 1.3, length(xz - c) / R));      // (the rock and its collar of earth)
     return b;
 }

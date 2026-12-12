@@ -468,8 +468,11 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 // (with VIBE_SHOT_WAIT_FULL the views' clock stands still while the full terrain shader is compiling - the
                 //  simple one is drawn meanwhile, for as long as the machine's load says; 2026-12-12)
                 static const bool views_wait = std::getenv("VIBE_SHOT_WAIT_FULL") != nullptr;
-                static uint64_t vclock = 0;
-                if (!views_wait || !terrain_shaders_compiling()) ++vclock;
+                static uint64_t vclock = 0, vwaited = 0;
+                // (... and while the hit pass is (terrain_water_pass_ready): without it the ground is drawn by the plain march - a
+                //  run's pictures had none of the hit pass's work; never more than 30 000 frames, so a path without it cannot hang)
+                const bool vready = !terrain_shaders_compiling() && (terrain_water_pass_ready(false) || vwaited > 30000);
+                if (!views_wait || vready) ++vclock; else ++vwaited;
                 // VIBE_TEST_VIEWS_SHOT=<path.png>: a picture of each view, 20 frames before it ends (<path>_<n>.png)
                 if (static const char* vs = std::getenv("VIBE_TEST_VIEWS_SHOT"); vs && at >= 0 && at < int(list.size()) &&
                     int(vclock % uint64_t(stay)) == stay - 20 && pending_screenshot_path_.empty()) {

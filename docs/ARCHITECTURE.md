@@ -9679,6 +9679,77 @@ keeps off it, the change there is the runs' noise), `ground_road_*` (the walk's 
 also come after `gr_colour` or keep off its features; a new ground feature that clears grass goes into `grc_bare` (both sides
 read it); the relief only raises the ground.
 
+### The open ground close up, round 2: rocks as meshes, the turf on the hummocks, shapes round the eye (2026-12-12, agent "ground")
+The owner said go on round 1's weak points (outcrops flat slabs, worn earth pale and flat, mole hills brown patches, mud
+like paving, hummocks low). What changed:
+- **Outcrops are rocks of the kit** (`vk_engine/places/objects.cpp` "THE OPEN GROUND'S OUTCROPS", `engine/ground_cells.h`,
+  `tests/test_ground_cells.cpp` [ground_cells]). An object field (the engine's streamed instancing: 32 m cells within 200 m,
+  filled on a worker, kinds with their levels of detail and ONE ray-tracing structure each, culled against the depth
+  pyramid) of the main kit's boulders (`boulder_s1..4` for outcrops under 0.75 m radius, `_m1..4` to 1.15 m, `_l1 / _l3`
+  beyond; LevelMesh level 0 and the piece's own bake via `rock_piece`), turned and scaled to the cell's outcrop, stood on the
+  lowest ground under 0.8 of its radius and sunk a quarter to a half of its height. The C++ twin of the GLSL cells
+  (`grc_outcrop`, KEEP IN STEP) finds the same rocks; the share is now asked at the 5 m cell's middle on both sides, so a
+  threshold never cuts a rock. Kept off every road (`road_clear::on_road`), the places with a "rocks" layer, the shore's
+  band (1.2 - 2.6 m over the water) and steep ground. The terrain draws only the COLLAR now (earth and moss, 2 cm proud,
+  to 1.35 radii; the grass gap to 1.3), the paste (`ground_paste.glsl`, by the rock material) blends the mesh's foot into it,
+  the debris' stone ring stays. The mid-size and large ones are solid for the walker. `VIBE_NO_OUTCROP_ROCKS=1`: collars
+  without rocks.
+- **The plants stand on the hummocks** (`ground_relief_cells.glsl grc_hummock / grc_ground_h`, `tuft_place.comp` lift):
+  the clump's lift (whole turns of its yaw, 4 mm steps, `scatter.vert` - the raymarched ground's close relief) now adds the
+  open ground's coarse height - hummocks, worn earth's level, mud's plates - with the relief's exclusions (steep, the shore,
+  the heath); its finer hummocks fade at 6 mm a metre of distance, never later than the terrain's (sunk a little is unseen,
+  floating is not). So the hummocks are taller (to ~7 cm: 3.4 + 2.4 + 1.2 cm at 2.2 m / 0.77 m / 0.27 m) without burying the
+  turf's roots; their slope counts 2 times in the light (was 2.6). Debris lies on them too.
+- **Shapes round the eye**: within 20 m `rm_patch_hit` (terrain_rm_heightfield.glsl) marches the view ray against the loose
+  stones in the share the screen-space displacement leaves there (it moves pixels only along the view ray close by - its
+  6-pixel smear limit, unchanged); the mole hills and burrows' rims (with the hummocks under them; no scan, no cracks, no outcrop) now join that
+  march within 12 m (fading from 9 m), so a mole hill has an outline and hides what is behind it. COST RULE: `gr_march_begin`
+  decides ONCE a pixel (at the hit and at the march's start) whether a mole hill or burrow can be met at all and does the
+  exclusions there; `gr_march_step` is the slim height per step. Measured at 640 x 360 (`terrain_hit`): asked fully at every
+  step (first try) up to +0.6 ms (0.38 -> 1.01 looking down at a burrow); gated but with worn earth marched too, still +0.30
+  across a worn patch (0.31 -> 0.61) - so worn earth's clods and ruts are NOT marched (displacement and normal only).
+  The displacement's near fade itself was NOT changed: it is shared with the cobbles' and stones' marches
+  (`gnd_near_share`), whose shares must stay in step with it.
+- **Worn earth**: darker loam; the silt scan's height, clods (2.4 + 1.2 cm, 15 cm and 6 cm), in about half the patches two
+  ruts 1.5 m apart along a slow direction (`grc_rut`, shared: 3 cm deep, darker, damp, and the grass gives way in
+  them, so the tracks read); the sod's edge 3 cm proud; the debris lays pebbles and
+  grit on worn earth and mud (`tuft_place.comp` p_peb / p_grit).
+- **Mole hills**: domes 52 - 80 cm across and 14 - 20 cm high (the turf here is ~25 cm; the displacement's cap is 20 cm),
+  u^1.5, with clods and crumbs on them and spilt round the foot; dark crumbly earth in crumbs a centimetre or two, their tops
+  lit (not the silt scan, which read as straw on them); the grass cleared to 1.6 - 2.1 radii.
+- **Dried mud**: a coarse crack pattern (0.42 m) whose plates are split again by a fine one (0.17 m) where their number says
+  so - plates of every size; cracks 1 - 2.6 cm wide on the coarse pattern, hairlines on the fine one; each plate tilted its
+  own way (±1 cm) and its edge curled up 2 cm.
+
+**Cost** (RTX 4080, the owner's settings in a 1280 x 720 window: 640 x 360 inside; two runs back to back, the same build,
+`VIBE_NO_GROUND_RELIEF=1` against on = BOTH rounds together; ten held views, one reading each, `gpu-passes`): frame sums
+5.19 / 3.45 / 4.54 / 3.98 / 4.26 / 3.28 / 4.18 / 3.89 / 5.11 / 5.33 ms off, 5.19 / 3.90 / 5.01 / 4.58 / 4.76 / 4.08 / 4.26 /
+4.39 / 5.09 / 5.31 on (standing, down, slope, mole hill 2.5 m, outcrop 3 m, burrow looking down, mud, ruts, mole hill 6 m,
+the home lawn). Standing and far views: no change (fewer blades pay for it). Close views: +0.45 .. +0.80 ms in the sum, of
+which the passes that are the relief's: `terrain_hit` +0.0 .. +0.2 (the near march: 0.38 -> 0.58 looking down at a burrow),
+`w_ssdm` up to +0.07, the rocks in the mesh passes 0.05 - 0.19, `w_scatter` +-0.1; the rest is the runs' own spread
+(`fsr_taau` 0.59 - 0.76 and `w_begin` 0 / 0.17 between runs of the same build). So about +0.1 .. +0.3 ms a close view at
+640 x 360 for both rounds. NOT measured at the owner's own window (4 x the pixels inside): the per-pixel parts would be up to
+~+0.8 ms there in the closest views. The rocks' kinds are made once when the kit loads (10 kinds, 5 - 18 thousand triangles,
+their levels of detail on the game thread: ~0.1 s that first frame; cached after).
+
+**Pictures** (`build/trshot/ground2_*`, made by THIS round - the `ground2_grass/rock/trans/mid_bare` files are an older
+agent's): `_pair` = left round 1's final picture of the same view (the new spots: everything off), right round 2:
+`ground2_stand_*`, `_down_*`, `_slope_*`, `_molehill_*` (2.5 m), `_molehill6m_*`, `_outcrop_*`, `_burrow_*`, `_mud_*`,
+`_ruts_*`, `_lawn_*` (home 136 -632: the lawn under a pine - nothing broken), `ground2_nightrain_0..3` (22:30, rain: the
+standing view, the outcrop, the mole hill, the lawn - dark as it should be, the lamp-lit patch as by day, no artefact).
+
+
+**Not good yet** (honest): (1) From 6 m a mole hill is still mostly hidden by this field's 25 cm turf (the displacement's cap is 20 cm). (2) The ruts
+read as bands of earth through a worn patch, not yet as two wheel tracks one follows. (3) The rocks are the kit's water-worn
+boulders - round; angular field stones would suit a meadow better (a Blender set of its own: not made). (4) Worn earth's
+clods and ruts are not marched round the eye (cost), only displaced and lit. (5) The terrain draws an outcrop's collar from
+the GLSL cells even where the CPU kept the rock off (a place with a "rocks" layer): a ring of earth with no rock. (6) Night /
+rain only looked at, not measured; nothing seen in snow, autumn, the sandstone country. (7) The test runs showed that the
+hit pass's pipeline can still be compiling when `VIBE_SHOT_WAIT_FULL` let the views start (one run's pictures had the plain
+march): the views' clock now also waits for `terrain_water_pass_ready` (at most 30 000 frames).
+
+
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 
 **SINCE 2026-12-11 the plot is 50 m further south (origin (1358.5, 70.5, 1734.5)), the layout is turned half round (the
