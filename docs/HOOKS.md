@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1234 hooks.
+1236 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -638,6 +638,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_ROCK_BREAKER` | `engine/vk_engine/nature/rock_bake.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_FORMATIONS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/player/animlab.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_RELIEF` | `engine/vk_engine/core/descriptors.cpp` |  | The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground") |
+| `VIBE_NO_ROCK_STONES` | `engine/vk_engine/places/objects.cpp` | VIBE_NO_ROCK_STONES=1: no stone clusters on rocky ground (round 6) | The open ground close up, round 6: the streaks' source, stones as meshes (2026-12-13, agent "ground") |
 | `VIBE_NO_ROCK_TOPS` | `engine/vk_engine/nature/rock_bake.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROCK_TOP_GRASS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_NO_ROOT_RINGS` | `engine/vk_engine/nature/veg_stream.cpp`, `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/places/world_textures.cpp` | VIBE_NO_ROOT_RINGS=1: no bare ring round the trees' feet (grass grows to the trunk, as before 2026-12-12) | Tree roots, round 2 (2026-12-12, agent "roots") |
@@ -776,6 +777,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_OLD_SIGN_CARDS` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_OLD_SIGN_CARDS=1: a self-lit picture on a far card at a light's day strength (0.12, not 0.45), as before 2026-12-12 (a before / after picture) |  |
 | `VIBE_OLD_SLIDE` | `engine/cage_car.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_SLOPE` | `engine/cage_car.cpp`, `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
+| `VIBE_OLD_STEEP_DETAIL` | `engine/vk_engine/core/descriptors.cpp` | VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too - terrain_rm_shading_helpers.glsl calcNormal | The open ground close up, round 6: the streaks' source, stones as meshes (2026-12-13, agent "ground") |
 | `VIBE_OLD_TC` | `engine/vk_engine/jeep.cpp` | VIBE_OLD_TC=1: as before.) | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_OLD_TURNS` | `npc/npc_people.cpp` | VIBE_OLD_TURNS=1: as before 2026-12-11 (to compare) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
 | `VIBE_OLD_TURN_ANIM` | `engine/vk_engine/npc_world.cpp` | VIBE_OLD_TURN_ANIM=1: the NPC bodies' motion matching without their way ahead (as before 2026-12-11, to compare) | Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns") |
@@ -863,7 +865,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_ROCK_NO_ROAD_GATE` | `engine/vk_engine/nature/rock_formations.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_ROCK_WALK_OLD` | `engine/vk_engine/nature/rock_formations_gpu.cpp` |  | The drive's hitches (2026-12-03) |
 | `VIBE_ROOM_LAMPS_ROUND` | `engine/vk_engine/render/lights.cpp` | VIBE_ROOM_LAMPS_ROUND=1: all round, as before. | World sound and live engines (2026-11-30) |
-| `VIBE_ROOT_BERMS` | (not committed yet) `engine/tree_roots.cpp` | VIBE_ROOT_BERMS=1: the round-3 soil skirts along the roots (off since round 4: they read as pale flaps; the roots lie in the soil instead) | Tree roots, round 4 (2026-12-13, agent "roots") |
+| `VIBE_ROOT_BERMS` | `engine/tree_roots.cpp` | VIBE_ROOT_BERMS=1: the round-3 soil skirts along the roots (off since round 4: they read as pale flaps; the roots lie in the soil instead) | Tree roots, round 4 (2026-12-13, agent "roots") |
 | `VIBE_RT_PARKED_ALL` | `engine/vk_engine/render/rt.cpp` | VIBE_RT_PARKED_ALL=1: every part of them as before (to compare). | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_SCAN_CUTS` | `engine/vk_engine/places/world.cpp` |  | The water reviewed (2026-11-26, late) |
 | `VIBE_SCATTER_HILL_OCCL` | `engine/vk_engine/render/world_render.cpp` | VIBE_SCATTER_HILL_OCCL=1: plant cells behind a hill left out again (the old CPU test) | World sound and live engines (2026-11-30) |

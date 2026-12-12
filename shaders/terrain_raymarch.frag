@@ -1939,7 +1939,13 @@ void main() {
             float lz = rm_patch_height(bake_xz + vec2(0.0, le), pc.model[0].w, false) - rm_patch_height(bake_xz - vec2(0.0, le), pc.model[0].w, false);
             land_ny = 2.0 * le * inversesqrt(4.0 * le * le + lx * lx + lz * lz);
         }
-        bool use = land_ny > 0.6 && !(water_on && pos.y < water_y + 0.05) && !(abs(pos.x) < 11.3 && abs(pos.z) < 11.3);
+        // (round 6, 2026-12-12: the NEAR levels - texels under 10 cm - leave rocky ground steeper than ~44 degrees (texels stretched 1.4 x and more) to the per-pixel
+        //  path, which lays the rock along the slope: a picture from above has 1 / ny too few texels down a slope, and its
+        //  rock and scree were smeared and streaked down every rocky slope - the path debug view, VIBE_RM_SKIP=134217728,
+        //  showed the streaks exactly where the bake was used. Further levels keep 53 degrees: their texels are small on the
+        //  screen. VIBE_OLD_STEEP_DETAIL=1: 53 degrees everywhere.)
+        float use_ny = ((int(scene.rm_perf.x) & 65536) == 0 && pc.model[0].z < 0.1) ? 0.72 : 0.6;
+        bool use = land_ny > use_ny && !(water_on && pos.y < water_y + 0.05) && !(abs(pos.x) < 11.3 && abs(pos.z) < 11.3);
         // (VIBE_TEST_GROUND_VT=1, model[1].x: the far levels - texels of 0.96 m and more - tinted magenta)
         if (pc.model[1].x > 0.5 && pc.model[0].z > 0.9) mate = mix(mate, vec3(0.6, 0.0, 0.6), 0.6);
         outColor = vec4(sqrt(clamp(mate, vec3(0.0), vec3(1.0))), clamp(g_gnd_ssdm_h / kGndSsdmMax, 0.0, 1.0));

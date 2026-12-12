@@ -9923,6 +9923,52 @@ dump were in shade at 14:30 as well.
 the face instead of snapped from above, in the steep-slope path itself; then the relief as separate stones (meshes like the
 loose kit stones, which do read as stones) rather than a displaced scan.
 
+### The open ground close up, round 6: the streaks' source, stones as meshes (2026-12-13, agent "ground")
+`VIBE_GROUND_GEO` stays off. **Where the streaks came from** (found, not guessed): the same views with `VIBE_NO_SSDM=1` kept
+them (not the displacement); the path debug view (`VIBE_RM_SKIP=134217728`: red = shaded per pixel, plain = read from the baked
+ground texture; `build/trshot/ground6_heathbank_pathdebug.png`) showed them exactly where the BAKE was used on steep ground.
+The bake is a picture from above: down a slope it has 1 / ny too few texels, and on 40 - 53 degree rocky ground its rock and
+scree came out smeared and streaked down the fall line; the per-pixel path next to it, which lays the layers on the slope's own
+planes (`rm_slope_proj`), was clean.
+
+**Done** (all behind one switch, `VIBE_OLD_STEEP_DETAIL=1` = as before; scene `rm_perf.x` bit 65536, in the bake's key):
+- **The near bake leaves steep rocky ground to the per-pixel path** (`terrain_raymarch.frag`, VIBE_BAKE: `use_ny`): the levels
+  with texels under 10 cm use a texel only where the landscape is flatter than ~44 degrees (ny 0.72; was 53 degrees, ny 0.6);
+  further levels as before (their texels are small on the screen).
+- **In the per-pixel path, nothing laid from above on steep ground** (`terrain_rm_shading_helpers.glsl calcNormal`): the close
+  relief (`rm_ground_detail`), the pebbles' slope and the micro-bump are 2D patterns read from above; they fade out with the
+  landscape's steepness (`kf`, full to ~41 degrees, none from ~63) and the rock / scree layers' normal maps carry the detail
+  there. `terrain_rm_main_ground.glsl`: the old rock scan (`kRock`) within 40 m on the slope's planes (the same two samples,
+  their planes from `rm_slope_proj` - a third call site made glslc's optimiser crash in the water variant); the "fine layer
+  under the camera" (soil from above) fades out on slopes.
+- **Stones on rocky ground as meshes** (`objects.cpp` "STONES ON ROCKY GROUND", a layer of its own: 16 m cells within 70 m):
+  clusters of the rock kit's small boulders plus `river_slab1` / `river_block1` (flat and angular), 8 - 60 cm across (bigger in
+  the middle), a third to a half sunk, with soil between; a cluster per 2 m cell by chance - on rock and scree by the slope
+  (from ~30 degrees), on the open ground's stony patches, more in 9 m patches. They stand on the ground AS DRAWN (the close
+  relief's CPU twin `raymarch_ground_relief` + 2 cm; round 4's stood on the base height and sank out of sight).
+  Replaces round 4's sparse stones. `VIBE_NO_ROCK_STONES=1`: none.
+
+**Cost** (RTX 4080, the owner's size: 1280 x 720 window, 640 x 360 inside; this round against `VIBE_OLD_STEEP_DETAIL=1
+VIBE_NO_ROCK_STONES=1` at the same views): the ground pass +0.4 .. +0.9 ms where steep rocky ground fills the view (more pixels
+per pixel instead of baked), the stones +0.03 ms (object pass); frame +0.43 .. +0.86 ms in close rocky views, 0 on the cobbles.
+
+**Pictures** (`build/trshot/ground6_<spot>_pair.png`, left before, right this round; a fixed test sun: `day_night_enabled = 0`,
+`sun_yaw_deg = -67`, `sun_pitch_deg = 50` - the sun's direction is (sin yaw, ., cos yaw), so it faces west-facing slopes):
+`heathbank` (home 39 -549, the heath's rocky bank, standing / `_down`), `rockyslope` (home 269 328, standing / `_down`),
+`cobbles_vs_heathbank` (the castle lake's cobbles, left, and the heath bank this round, right).
+
+**Honest judgement**: the heath bank is clearly better - the streaks are gone, the rock and moss lie along the face. The rocky
+slope at 269 328 is sharper but not prettier: the smears are gone, and with them the baked scree's rounded stones that showed
+between the smears; per pixel it is brown earth with many small sharp flecks. The new stones are too few and too small to change
+the look from standing height; up close some read as pale angular shards rather than stones. It does NOT look like the
+cobblestones yet: the cobbles are a continuous pavement of clean rounded shapes; rocky ground here is a texture with a few
+meshes on it.
+
+**Next, if wanted**: (1) why the per-pixel scree looks noisier than the baked one at the same place (mip / sharpening of the
+scree layer per pixel vs the bake's `RM_BAKE_FIX_S`) - a like-for-like check with `VIBE_RM_SKIP` 262400 (albedo) on both
+paths; (2) the stones' own material at small scale (the kit's bake scaled down 10 x reads glassy); (3) denser clusters where the
+scree layer shows, matched to its colour.
+
 
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 

@@ -99,6 +99,12 @@ vec3 calcNormal(vec3 pos, float t) {
         bC = terrainB_slope(pos.xz, t, tpl, eps, bR, bU);
     }
     g_nb = vec2(bC - bR, bC - bU) / eps; g_nb_h = bC; g_nb_ok = true;
+    // STEEP GROUND KEEPS ONLY WHAT IS LAID ALONG IT (2026-12-12, agent "ground", round 6): the close relief, the pebbles and the
+    // micro-bump below are 2D patterns read from above - on a slope each is stretched down the fall line by 1 / ny, and on
+    // rock faces that was the streaks (the "melted" look; not the screen-space displacement: the same with it off). There
+    // the rock and scree layers' normal maps (laid on the slope's own plane, rm_slope_proj - terrain_rm_main_ground.glsl)
+    // carry the detail alone. kf: 1 up to ~41 degrees, 0 from ~63. VIBE_OLD_STEEP_DETAIL=1 (scene rm_perf.x bit 65536): as before.
+    float kf = (int(scene.rm_perf.x) & 65536) != 0 ? 1.0 : smoothstep(0.45, 0.75, inversesqrt(1.0 + dot(g_nb, g_nb)));
     if (RMDBG(524288)) g_rm_relief_lite = true;       // profiling: the normal's relief from the main rills alone
     vec3 d3;
     // (the three taps in one loop: one copy of the relief in the compiled shader)
@@ -108,15 +114,15 @@ vec3 calcNormal(vec3 pos, float t) {
         if (i == 0) d3.x = dd; else if (i == 1) d3.y = dd; else d3.z = dd;
     }
     if (RMDBG(1048576)) d3.yz = d3.xx;            // profiling: one tap of the relief, not three (its slope is lost)
-    float hC = bC + d3.x * (1.0 - tpl);
-    float hR = bR + d3.y * (1.0 - tpl);
-    float hU = bU + d3.z * (1.0 - tpl);
+    float hC = bC + d3.x * (1.0 - tpl) * kf;
+    float hR = bR + d3.y * (1.0 - tpl) * kf;
+    float hU = bU + d3.z * (1.0 - tpl) * kf;
     g_peb_mode = 0;
     g_rm_relief_lite = false;
     vec3 gN = vec3(hC - hR, eps, hC - hU) / eps;
     g_nrm_plain = normalize(gN);
     if (t < 26.0 && tpl < 0.99 && !RMDBG(2)) {
-        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul;
+        float pw = (1.0 - smoothstep(10.0, 26.0, t)) * (1.0 - tpl) * g_rm_detail_mul * kf;
         // Under a dense lawn the stones cannot be seen: skip all their work
         // there (most of the terrain).
         if (pw > 0.01) pw *= 1.0 - smoothstep(0.55, 0.80, lawn >= 0.0 ? lawn : grassEligibility(pos.xz, pos.y));
@@ -147,7 +153,7 @@ vec3 calcNormal(vec3 pos, float t) {
     // Tightened from 0.001 → 0.05: pixels in the 50–60 m band were
     // paying full noised() cost for sub-1 % blend weight. The lost
     // detail is invisible at the cutoff distance.
-    float detail_w = (1.0 - smoothstep(15.0, 60.0, t)) * g_rm_detail_mul;
+    float detail_w = (1.0 - smoothstep(15.0, 60.0, t)) * g_rm_detail_mul * kf;
     if (detail_w > 0.05) {
         vec3 d1 = noised(pos.xz * 4.0);
         vec3 d2 = noised(pos.xz * 13.0);

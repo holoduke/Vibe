@@ -460,11 +460,17 @@
                 }
                 if (rockw > 0.01) {
                     float lodR = log2(max(fp * 0.30 * sc * tsR, 1.0));
-                    if (wallw < 0.98) rm_det_sample(kRock, pos.xz * (0.30 * sc) + bo, lodR, nR, aR);
-                    if (wallw > 0.02) {
+                    // (round 6, 2026-12-12: within the layers' reach on the slope's own planes as the rock layer - laid from above or
+                    //  along the wall and blended, its tint and normal streaked down rocky slopes; further off the two projections, as
+                    //  the note above says)
+                    // (the same two samples, only their planes chosen - a third call site crashed glslc's optimiser in the water variant)
+                    vec2 uR0 = pos.xz, uR1 = rk; float wR1 = wallw; vec4 kR0 = vec4(1.0, 0.0, 0.0, 1.0), kR1 = kR0;
+                    if (t < 40.0 && (int(scene.rm_perf.x) & 65536) == 0) rm_slope_proj(pos, slope_n, uR0, uR1, wR1, kR0, kR1);
+                    if (wR1 < 0.98) { rm_det_sample(kRock, uR0 * (0.30 * sc) + bo, lodR, nR, aR); nR = rm_slope_turn(nR, kR0); }
+                    if (wR1 > 0.02) {
                         vec4 nW; vec3 aW;
-                        rm_det_sample(kRock, rk * (0.30 * sc) + bo, lodR, nW, aW);
-                        nR = mix(nR, nW, wallw); aR = mix(aR, aW, wallw);
+                        rm_det_sample(kRock, uR1 * (0.30 * sc) + bo, lodR, nW, aW);
+                        nR = mix(nR, rm_slope_turn(nW, kR1), wR1); aR = mix(aR, aW, wR1);
                     }
                     aR /= mR;
                 }
@@ -531,7 +537,7 @@
                 }
             }
             // Fine layer under the camera.
-            float fw = (1.0 - smoothstep(3.0, 12.0, t)) * (1.0 - lay_stone);
+            float fw = (1.0 - smoothstep(3.0, 12.0, t)) * (1.0 - lay_stone) * ((int(scene.rm_perf.x) & 65536) != 0 ? 1.0 : smoothstep(0.70, 0.88, slope_n.y));      // (laid from above: not on slopes - round 6)
             if (fw > 0.01) {
                 vec2 uvF = pos.xz * 1.9 + vec2(3.1, 7.7);
                 float lodF = log2(max(fp * 1.9 * float(textureSize(u_albedo[kSoil], 0).x), 1.0));
