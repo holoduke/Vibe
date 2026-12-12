@@ -325,7 +325,7 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
     dp = car_deform::hold(s.cell, p, dp);          // (the cabin keeps its shape; a crumple zone gives kMaxCrush at most)
     const glm::vec3 p2 = p + dp;
     const glm::vec3 n2 = glm::normalize(n + tilt);
-    if (rf.empty() || nf.size() != rf.size()) { out_p = p2; out_n = n2; return; }
+    if (rf.empty() || nf.size() != rf.size()) { out_p = car_deform::keep_out(s.cell, p, p2); out_n = n2; return; }
     glm::vec3 op(0.0f), on(0.0f);
     for (int k = 0; k < 3; ++k) {
         const Frame& R0 = rf[b.t[k]];
@@ -334,7 +334,7 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
         op += b.w[k] * (R1.o + R1.R * l);
         on += b.w[k] * (R1.R * (glm::transpose(R0.R) * n2));
     }
-    out_p = op;
+    out_p = car_deform::keep_out(s.cell, p, op);      // (2026-12-12, round 3: never into the people's room - a door pushed in 0.24 m showed the driver's arm through it)
     out_n = glm::length(on) > 1e-6f ? glm::normalize(on) : n2;
 }
 

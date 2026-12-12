@@ -165,11 +165,13 @@ inline Mesh build(const In& in) {
             break;
         }
         case cd::kDoorL: case cd::kDoorR: {
-            // the sill under the door and the two pillars it hung between - within the door's own thickness
+            // the sill under the door and the two pillars it hung between - within the door's own thickness. (2026-12-12, round 3: the
+            //  pillars only to the door's waist, half its height: above it the body leans in - tumblehome - and a box in the door's
+            //  own thickness stood out of the side as a dark slab by the mirror once the door hung open)
             const float x0 = lo.x + 0.005f, x1 = hi.x - 0.005f;
             box(m, { x0, lo.y, lo.z + 0.02f }, { x1, lo.y + std::min(0.12f, 0.2f * d.y), hi.z - 0.02f });
-            box(m, { x0, lo.y, lo.z + 0.01f }, { x1, lo.y + 0.75f * d.y, lo.z + 0.07f });
-            box(m, { x0, lo.y, hi.z - 0.07f }, { x1, lo.y + 0.75f * d.y, hi.z - 0.01f });
+            box(m, { x0, lo.y, lo.z + 0.01f }, { x1, lo.y + 0.5f * d.y, lo.z + 0.07f });
+            box(m, { x0, lo.y, hi.z - 0.07f }, { x1, lo.y + 0.5f * d.y, hi.z - 0.01f });
             break;
         }
         default: break;      // (the mirrors: nothing behind them)

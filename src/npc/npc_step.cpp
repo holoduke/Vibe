@@ -158,15 +158,29 @@ void World::Impl::step_car(Agent& c, float dt) {
     const int me = int(&c - agents.data());
     // Struck (push_car): it slides and turns, less and less.
     if (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f) {
-        const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
-        c.pos.x += c.knock.x * dt; c.pos.z += c.knock.y * dt;
-        c.yaw = wrap_pi(c.yaw + c.knock_w * dt);
-        // (2026-12-09: never into anything - the guard, as for the commuters' cars; it stops there)
-        if (space && !space->may_move(vs_box_of(c))) { c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f; }
-        const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
-        c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f);
-        // (it rolls along its axis while its brakes are let go, scrubs across it: npc/car_slide.h)
-        car_slide::step(c.knock, c.knock_w, f, c.knock_loose, dt);
+        // (2026-12-12, round 3: in pieces of at most 0.3 m - a step of 0.1 s at 22 m/s went 2 m, over a rail; the static
+        //  world stops it - car_slide::slide_blocked; on its lane the driver steers along it while he brakes - steer_back)
+        const int n = std::clamp(int(std::ceil(glm::length(c.knock) * dt / 0.3f)), 1, 12);
+        const float h = dt / float(n);
+        const bool old = car_slide::crash_old();
+        for (int k = 0; k < n && (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f); ++k) {
+            const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
+            c.pos.x += c.knock.x * h; c.pos.z += c.knock.y * h;
+            c.yaw = wrap_pi(c.yaw + c.knock_w * h);
+            if (!old && (c.cs == Cruise || c.cs == Approach)) {
+                glm::vec3 lp; glm::vec2 lf;
+                if (lane_at(c, c.s, lp, lf, 0.0f)) c.yaw = wrap_pi(car_slide::steer_back(c.yaw, yaw_of(lf), c.knock_w, c.knock_loose, h));
+            }
+            const glm::vec2 f0(std::sin(y0), -std::cos(y0)), f1(std::sin(c.yaw), -std::cos(c.yaw));
+            // (2026-12-09: never into anything - the guard, as for the commuters' cars; it stops there)
+            if ((space && !space->may_move(vs_box_of(c))) || (!old && car_slide::slide_blocked(solid, p0, f0, c.pos, f1))) {
+                c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
+            }
+            const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
+            c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f);
+            // (it rolls along its axis while its brakes are let go, scrubs across it: npc/car_slide.h)
+            car_slide::step(c.knock, c.knock_w, f, c.knock_loose, h);
+        }
     }
     // Its driver was shot (World::kill): it rolls to a stop where it is going (the branches
     // below, with no speed asked for); once it stands the others get out, and two minutes
@@ -474,7 +488,11 @@ void World::Impl::show(View& v, size_t i, bool stepped, int every) {
         const float spd = std::max(spd_now, s.spd);
         s.spd = spd_now;
         const float jump = std::max(8.0f, spd * dt_own * 1.5f + 2.0f);
-        const bool cut = !s.have || v.hidden || s.hidden || v.kind != s.kind || (v.kind == Kind::Person && (uint8_t(v.act) != s.act || sit != s.sit)) || glm::distance(v.pos, s.to) > jump;
+        // (2026-12-12, crashes round 3: a car struck hard is drawn where it IS at once - the blow is where the driven car met it;
+        //  drawn a step or more behind it looked struck from metres away. The blend of views() from the step before is cut too.)
+        bool snap = false;
+        if (i < agents.size() && agents[i].show_snap) { snap = true; agents[i].show_snap = false; if (i < prev.size()) { prev[i].pos = v.pos; prev[i].yaw = v.yaw; } }
+        const bool cut = snap || !s.have || v.hidden || s.hidden || v.kind != s.kind || (v.kind == Kind::Person && (uint8_t(v.act) != s.act || sit != s.sit)) || glm::distance(v.pos, s.to) > jump;
         const bool lag = s.k < s.n;                            // (what is shown had not arrived where the agent was)
         if (cut || (every <= 1 && s.since <= 1 && !lag)) { s.from = s.to = v.pos; s.yaw_from = s.yaw_to = v.yaw; s.n = 1; s.k = 1; }
         else {

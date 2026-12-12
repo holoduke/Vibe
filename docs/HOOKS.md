@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1227 hooks.
+1228 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -957,6 +957,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_CAR_KILL` | `engine/vk_engine/npc_world.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_CAR_NPC_HIT` | `engine/vk_engine/car_damage.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_CAR_PICK` | `engine/vk_engine/jeep.cpp` |  | World sound and live engines (2026-11-30) |
+| `VIBE_TEST_CAR_PIECES` | (not committed yet) `engine/vk_engine/car_damage.cpp` | VIBE_TEST_CAR_PIECES=<frame>:<piece>=<share>,...: at that frame the driven car's pieces (car_damage::Piece numbers) are left that share of their hit points -... | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_TEST_CAR_ROW` | `engine/vk_engine/jeep.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_CAR_RUN` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_CAR_SHOOT` | `engine/vk_engine/car_shot.cpp` | VIBE_TEST_CAR_SHOOT=<car>,<frame>,<what>,<n>: real laser shots from the eye, 8 frames apart | Small things (2026-11-22) |

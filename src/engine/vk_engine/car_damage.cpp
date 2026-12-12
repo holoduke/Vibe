@@ -1122,7 +1122,12 @@ glm::mat4 VulkanEngine::car_cap_m(const JeepState& J, int p, const glm::mat4& bo
     if (!cdmg_ || p <= 0 || p >= car_damage::kPieces) return kHidden;
     auto it = cdmg_->cars.find(&J);
     if (it == cdmg_->cars.end()) return kHidden;
-    return (it->second->st.lost & (1u << p)) ? body : kHidden;
+    // (2026-12-12, round 3, "a gap opening at a seam, the edge showing inner metal": a piece hanging open past a third of its
+    //  strength gapes at its seams - what is behind it, bent with the body, now shows through the gap instead of the hollow
+    //  inside of the skin; it lies within the piece's bounds, under it, so the closed parts of the piece still cover it)
+    const auto& st = it->second->st;
+    const bool gapes = !npc::car_slide::crash_old() && st.hp[p] < 0.35f * car_damage::piece_hp(p);
+    return ((st.lost & (1u << p)) || gapes) ? body : kHidden;
 }
 
 float VulkanEngine::car_steer_bias(const JeepState& J) const {
@@ -1584,6 +1589,21 @@ void VulkanEngine::car_deform_tests() {
                 player_.velocity = glm::vec3(0.0f);
                 prev_player_position_ = player_.position;
             }
+    }
+    if (static const char* tp = std::getenv("VIBE_TEST_CAR_PIECES"); tp && jeep_ && jeep_->posed) {      // VIBE_TEST_CAR_PIECES=<frame>:<piece>=<share>,...: at that frame the driven car's pieces (car_damage::Piece numbers) are left that share of their hit points - a picture of loose and torn pieces (round 3)
+        int at = 300; std::sscanf(tp, "%d", &at);
+        if (int(frame_number_) == at) if (auto* C = X.car(*jeep_, true)) {
+            const char* s = std::strchr(tp, ':');
+            while (s && *s) {
+                int p = 0; float share = 1.0f;
+                if (std::sscanf(s + 1, "%d=%f", &p, &share) == 2 && p > 0 && p < car_damage::kPieces) {
+                    C->st.hp[p] = std::clamp(share, 0.01f, 1.0f) * car_damage::piece_hp(p);
+                    log::infof("[car damage] test: %s's %s left %.0f %% of its hit points", jeep_->dir.c_str(), car_damage::piece_name(p), double(share * 100.0f));
+                }
+                s = std::strchr(s + 1, ',');
+            }
+            ++C->st.gen; ++C->changes; C->placed_dirty = true;
+        }
     }
     if (static const char* tb = std::getenv("VIBE_TEST_CAR_BLAST"); tb && jeep_ && jeep_->posed) {
         int at = 300; float m = 4.0f;

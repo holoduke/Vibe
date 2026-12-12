@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 
 namespace vibe::npc::car_slide {
 
@@ -39,6 +40,31 @@ constexpr float kLooseTime  = 0.3f;    // s after a blow (or while it is pushed)
 inline bool crash_old() { static const bool b = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }(); return b; }      // VIBE_CRASH_OLD=1: car crashes as before 2026-12-12 (restitution 0.08, the old slide, no buckle, inner parts and glass not bent)
 struct Rule { float roll_loose = kRollLoose, roll_braked = kRollBraked, scrub = kScrub, spin = kSpinDecay, loose_time = kLooseTime; };
 inline const Rule& rule() { static const Rule r = [] { Rule x; if (crash_old()) { x.roll_loose = 0.6f; x.roll_braked = 6.0f; x.scrub = 5.0f; x.spin = 3.0f; x.loose_time = 1.5f; } return x; }(); return r; }
+
+// THE WORLD STOPS A SLIDE (2026-12-12, round 3, the owner: "fix the still weak points": a struck traffic car slid on
+// through rails, posts and walls - only other vehicles stopped it). `solid(p, r)`: the static world near p within r (the
+// engine's offroad_solid: boxes, packages, the highway's rails and lamp posts, rock outcrops, the sea). The car is two
+// circles of its half width along its axis; a step that brings either into something it was not in is refused - the car
+// stops there (its slide and spin end), as the players' struck cars do at a wall (jeep.cpp cars_collide).
+inline bool slide_blocked(const std::function<bool(glm::vec3, float)>& solid, glm::vec3 p0, glm::vec2 f0, glm::vec3 p1, glm::vec2 f1, float half_l = 2.2f, float half_w = 0.85f) {
+    if (!solid) return false;
+    const float o = std::max(half_l - half_w, 0.0f);
+    auto in = [&](glm::vec3 p, glm::vec2 f, float k) { return solid(p + glm::vec3(f.x, 0.0f, f.y) * (o * k), half_w); };
+    for (float k : { 1.0f, -1.0f }) if (in(p1, f1, k) && !in(p0, f0, k)) return true;
+    return false;
+}
+// THE DRIVER STEERS ALONG HIS LANE while he brakes (round 3: on a bend a struck car slid straight on, out of its lane, as on
+// locked wheels; a braked car with working brakes is steered): once the blow's moment is over and the car is not spinning,
+// its heading turns toward the lane's at kSteerBack - its slide along its axis follows (step() keeps the speed along the
+// nose, the tyres scrub the rest), so it brakes round the bend. A car turned more than kSteerGiveUp off its lane is not
+// steered (it has spun: the driver only brakes).
+constexpr float kSteerBack = 0.5f, kSteerGiveUp = 0.8f;      // rad/s, rad
+inline float steer_back(float yaw, float lane_yaw, float spin, float loose, float dt) {
+    if (loose > 0.0f || std::abs(spin) > 0.6f) return yaw;
+    const float d = std::remainder(lane_yaw - yaw, 6.2831853f);
+    if (std::abs(d) > kSteerGiveUp) return yaw;
+    return yaw + std::clamp(d, -kSteerBack * dt, kSteerBack * dt);
+}
 
 // A blow that is a crash, not a nudge (2026-12-12, round 2): a change of speed of more than kCrashDv. A car that DRIVES and is
 // struck that hard slides on with its own motion and the blow together, braked (npc.cpp World::push_car, commute.cpp

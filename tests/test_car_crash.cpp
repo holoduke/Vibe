@@ -359,3 +359,41 @@ TEST_CASE("crash: a loose piece swings with the car's motion and settles; a loos
     CHECK(cf::tear_of(0.10f) == Catch::Approx(1.0f));
     CHECK(cf::tear_of(0.0f) == Catch::Approx(1.0f));
 }
+
+// ---- round 3 (2026-12-12): the static world stops a slide; the driver steers along his lane while he brakes
+TEST_CASE("crash: a slide is stopped by what stands, and steered back along the lane once the blow is over", "[crash]") {
+    namespace cs = vibe::npc::car_slide;
+    auto wall = [](glm::vec3 p, float r) { return p.x + r > 5.0f; };      // (a wall at x = 5)
+    const glm::vec2 f(0.0f, -1.0f);
+    CHECK_FALSE(cs::slide_blocked(wall, glm::vec3(0.0f), f, glm::vec3(3.0f, 0.0f, 0.0f), f));
+    CHECK(cs::slide_blocked(wall, glm::vec3(3.0f, 0.0f, 0.0f), f, glm::vec3(4.5f, 0.0f, 0.0f), f));
+    CHECK_FALSE(cs::slide_blocked(wall, glm::vec3(4.5f, 0.0f, 0.0f), f, glm::vec3(3.0f, 0.0f, 0.0f), f));      // (away from it: free)
+    // turned 90 degrees, nose toward the wall: its front circle meets it sooner
+    CHECK(cs::slide_blocked(wall, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec3(3.0f, 0.0f, 0.0f), glm::vec2(1.0f, 0.0f)));      // (its middle 2 m off the wall, its nose's circle in it)
+    CHECK_FALSE(cs::slide_blocked(wall, glm::vec3(1.0f, 0.0f, 0.0f), f, glm::vec3(3.0f, 0.0f, 0.0f), f));      // (the same place lengthways along the wall: clear)
+    std::function<bool(glm::vec3, float)> none;
+    CHECK_FALSE(cs::slide_blocked(none, glm::vec3(0.0f), f, glm::vec3(9.0f, 0.0f, 0.0f), f));
+    // steering back: not during the blow's moment, not while spinning, not when turned right round; else at kSteerBack
+    CHECK(cs::steer_back(0.3f, 0.0f, 0.0f, 0.2f, 0.1f) == 0.3f);
+    CHECK(cs::steer_back(0.3f, 0.0f, 1.0f, 0.0f, 0.1f) == 0.3f);
+    CHECK(cs::steer_back(2.0f, 0.0f, 0.0f, 0.0f, 0.1f) == 2.0f);
+    CHECK(cs::steer_back(0.3f, 0.0f, 0.0f, 0.0f, 0.1f) == Catch::Approx(0.3f - cs::kSteerBack * 0.1f));
+    CHECK(cs::steer_back(0.02f, 0.0f, 0.0f, 0.0f, 0.1f) == Catch::Approx(0.0f).margin(1e-6f));
+    // a car sliding at 15 m/s on a bend of 150 m radius: steered, it ends nearer its lane than going straight on
+    auto off_lane = [&](bool steer) {
+        glm::vec2 p(0.0f), v(0.0f, -15.0f); float yaw = 0.0f, w = 0.0f, loose = 0.0f;
+        const float R = 150.0f;
+        for (int i = 0; i < 600 && glm::length(v) > 0.01f; ++i) {
+            const float dt = 1.0f / 60.0f;
+            p += v * dt;
+            const float lane_yaw = -p.y / R;          // (the road bends right: its heading grows with the distance run)
+            if (steer) yaw = cs::steer_back(yaw, lane_yaw, w, loose, dt);
+            cs::step(v, w, glm::vec2(std::sin(yaw), -std::cos(yaw)), loose, dt);
+        }
+        const float s = -p.y;                         // (about the distance run)
+        const glm::vec2 lane(R * (1.0f - std::cos(s / R)), -R * std::sin(s / R));
+        return glm::distance(p, lane);
+    };
+    WARN("off the lane after a 15 m/s slide round a 150 m bend: straight " << off_lane(false) << " m, steered " << off_lane(true) << " m");
+    CHECK(off_lane(true) < off_lane(false));
+}

@@ -506,6 +506,10 @@ public:
     // Authority: steps the world in fixed steps for the time passed. Replica: moves its clock.
     void update(float frame_dt);
     void views(std::vector<View>& out) const;
+    // Where view `id` IS at the last step - views() blends it from the step before (up to a step behind: 2 m at 76 km/h).
+    // What collides with it must use this (2026-12-12, crashes round 3: the driven car met the blended outline, the real car -
+    // which the guard had held a hand before it - 1.4 m further on, and was shown in it). False: none.
+    bool view_now(int id, View& out) const;
     // The state after the last step, not blended (tests).
     const std::vector<View>& state() const;
 

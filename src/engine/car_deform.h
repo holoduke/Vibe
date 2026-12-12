@@ -47,7 +47,14 @@ struct Impact {
 };
 
 // THE CELL: the box round the people. valid false: no limit but kMaxCrush.
-struct Cell { glm::vec3 lo{0.0f}, hi{0.0f}; bool valid = false; };
+// `occ_x`, `occ_y0` .. `occ_y1` (2026-12-12, round 3): THE PEOPLE'S ROOM - their shoulders and elbows reach occ_x either side of
+// the middle; no bent skin comes nearer the middle than that between those heights (keep_out).
+struct Cell { glm::vec3 lo{0.0f}, hi{0.0f}; bool valid = false; float occ_x = 0.0f, occ_y0 = 0.0f, occ_y1 = 0.0f; };
+constexpr float kOccReach = 0.30f;      // from a seat's middle to the elbow on the door's arm rest (m)
+constexpr float kOccMargin = 0.05f;     // ... and what is kept clear of it
+// A vertex that was outside the people's room (`rest`, as built) and bent to `bent`: held out of it, across the car only, eased
+// in over 0.2 m at the cell's ends. Not sent anywhere: the same on every machine from the same damage.
+glm::vec3 keep_out(const Cell& c, glm::vec3 rest, glm::vec3 bent);
 // From a car's own numbers (its frame: front -z): the driver's hips, half the hull's width, the roof. The
 // cell runs from the pedals (0.95 m ahead of the hips) to behind the front seats (0.55 m; 1.45 m when the
 // body goes on that far under a roof - a rear bench), from the ground up.

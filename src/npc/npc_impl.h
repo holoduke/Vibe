@@ -212,6 +212,7 @@ struct Agent {
     int lead_key = -1; float lead_gap = 0.0f;           // what it keeps behind in its lane and how far (logs: describe_road)
     bool hard = false;                                 // it brakes as hard as it can
     glm::vec2 knock{0.0f}; float knock_w = 0.0f;       // struck (push_car): it slides (m/s, world) and turns (rad/s); both die away
+    bool show_snap = false;                            // ... struck hard: drawn where it is at once (show(); 2026-12-12, crashes round 3)
     float knock_loose = 0.0f;                          // ... its brakes let go this long yet: it rolls along its axis (npc/car_slide.h)
     float shaken = 0.0f;                               // ... and its driver stands this long yet
     // ---- a person put out of a car out on the road: stands there so many seconds more, then is gone

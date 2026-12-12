@@ -212,10 +212,33 @@ TEST_CASE("a side blow: the door comes in further the harder it is, past the old
     const float d30 = door_in(30.0f), d60 = door_in(60.0f), d90 = door_in(90.0f);
     WARN("side blow, the door's mark alone in: 30 km/h " << d30 << " m, 60 km/h " << d60 << " m, 90 km/h " << d90 << " m");
     CHECK(d30 < d60);
-    CHECK(d60 < d90);
+    CHECK(d60 <= d90 + 1e-4f);
+    // (round 3: the people's room is the next test's - here the sill below it comes in too)
     CHECK(d90 > kCabinGive + 0.03f);
     CHECK(d90 <= kCabinSide + 1e-4f);
     CHECK(d30 < kCabinGive);
+}
+
+TEST_CASE("the people's room: three hard side blows never bring the skin in to where the occupants sit", "[deform]") {
+    car_damage::State s = state();
+    for (int k = 0; k < 3; ++k) car_damage::hit(s, pieces(), glm::vec3(-0.9f, 0.6f + 0.25f * float(k), 0.1f * float(k)), glm::vec3(1.0f, 0.0f, 0.0f), 25.0f, 0.0f);
+    const Cell c = s.cell;
+    REQUIRE(c.occ_x > 0.5f);
+    const auto p0 = skin();
+    const auto p1 = bent(s);
+    int inside = 0; float deepest = 0.0f;
+    for (size_t i = 0; i < p0.size(); ++i) {
+        if (std::abs(p0[i].x) < c.occ_x + kOccMargin || p0[i].y < c.occ_y0 || p0[i].y > c.occ_y1 || p0[i].z < c.lo.z || p0[i].z > c.hi.z) continue;
+        deepest = std::max(deepest, std::abs(p0[i].x) - std::abs(p1[i].x));
+        if (std::abs(p1[i].x) < c.occ_x + kOccMargin - 1e-4f) ++inside;
+    }
+    CHECK(inside == 0);
+    CHECK(deepest > 0.1f);                                    // (the door did come in)
+    // smooth at the cell's ends: neighbours 1 cm apart along the car differ by millimetres
+    for (float z = c.lo.z - 0.4f; z < c.lo.z + 0.4f; z += 0.01f) {
+        const glm::vec3 a = keep_out(c, { -0.9f, 0.7f, z }, { -0.5f, 0.7f, z }), b = keep_out(c, { -0.9f, 0.7f, z + 0.01f }, { -0.5f, 0.7f, z + 0.01f });
+        CHECK(std::abs(a.x - b.x) < 0.02f);
+    }
 }
 
 TEST_CASE("blows that land on one place add up to the limit and no further", "[deform]") {

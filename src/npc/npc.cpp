@@ -804,6 +804,7 @@ bool World::push_car(int id, glm::vec3 dv, float spin) {
         //  driver's speed nothing; it rolls with its brakes let go a moment - npc/car_slide.h)
         c.speed = 0.0f;
     }
+    if (car_slide::crash_of(hit) && !car_slide::crash_old()) c.show_snap = true;      // (round 3: it is drawn where it is at the blow - show())
     c.knock_loose = car_slide::rule().loose_time;
     c.knock += d;
     c.knock_w = std::clamp(c.knock_w + spin, -2.5f, 2.5f);
@@ -1125,6 +1126,16 @@ void World::views(std::vector<View>& out) const {
         b.speed = a.speed + (b.speed - a.speed) * t;
         if (a.act == b.act && b.act != Act::None) b.act_t = a.act_t + (b.act_t - a.act_t) * t;
     }
+}
+
+bool World::view_now(int id, View& out) const {
+    const Impl& w = *d_;
+    if (id < 0 || size_t(id) >= w.cur.size()) return false;
+    out = w.cur[size_t(id)];
+    // (the agent's own place, not even what the step shows: show() lets what is drawn catch up over a few steps - a car the
+    //  guard stopped dead stood 1.9 m further on than its view; a replica has only its views)
+    if (!w.is_replica && size_t(id) < w.agents.size()) { out.pos = w.agents[size_t(id)].pos; out.yaw = w.agents[size_t(id)].yaw; }
+    return true;
 }
 
 void World::serialize(std::vector<uint8_t>& out) const {

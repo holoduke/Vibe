@@ -5675,9 +5675,10 @@ void VulkanEngine::cars_collide(float dt) {
         const NpcCar* nc = nullptr;
         for (const NpcCar& c : npc_cars_) if (c.agent == X.test_agent) { nc = &c; break; }
         const glm::vec3 m = nc ? glm::vec3(nc->car->st.body[3]) : glm::vec3(0.0f);
-        log::infof("[cars] track %llu: NPC car %d at (%.2f, %.2f) %.1f m/s %s; its model %s(%.2f, %.2f), %.2f m from it; the simulated car at (%.2f, %.2f) %.1f m/s, %.2f m from it",
+        npc::View now_v; const bool has_now = npc_ && npc_->view_now(X.test_agent, now_v);      // (round 3: and where it IS - the agent's own place)
+        log::infof("[cars] track %llu: NPC car %d at (%.2f, %.2f) %.1f m/s %s; its model %s(%.2f, %.2f), %.2f m from it; it is at (%.2f, %.2f); the simulated car at (%.2f, %.2f) %.1f m/s, %.2f m from it",
                    (unsigned long long)frame_number_, X.test_agent, double(v.pos.x), double(v.pos.z), double(v.speed), v.pose == npc::Pose::Park ? "parked" : "driving",
-                   nc ? "" : "NOT SHOWN ", double(m.x), double(m.z), nc ? double(glm::distance(glm::vec2(m.x, m.z), glm::vec2(v.pos.x, v.pos.z))) : -1.0,
+                   nc ? "" : "NOT SHOWN ", double(m.x), double(m.z), nc ? double(glm::distance(glm::vec2(m.x, m.z), glm::vec2(v.pos.x, v.pos.z))) : -1.0, has_now ? double(now_v.pos.x) : 0.0, has_now ? double(now_v.pos.z) : 0.0,
                    double(me.st.body[3].x), double(me.st.body[3].z), double(glm::length(me.st.velocity)), double(glm::distance(glm::vec2(me.st.body[3].x, me.st.body[3].z), glm::vec2(v.pos.x, v.pos.z))));
     }
 
@@ -5718,9 +5719,8 @@ void VulkanEngine::cars_collide(float dt) {
 
     // A car's outline on the ground plan: its middle, its two axes, half its width and length.
     struct Box2 { glm::vec2 c{0.0f}, ax{1.0f, 0.0f}, az{0.0f, 1.0f}; float hx = 1.0f, hz = 2.3f; };
-    auto box_of = [](const JeepState& J) {
+    auto box_of = [](const JeepState& J, const glm::mat4& B) {      // (B: where it is - an NPC car's true place, below)
         float hx, z0, z1; J.body_box(hx, z0, z1);
-        const glm::mat4& B = J.st.body;
         const glm::vec3 c(B * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
         Box2 b;
         b.c = glm::vec2(c.x, c.z);
@@ -5751,14 +5751,14 @@ void VulkanEngine::cars_collide(float dt) {
     // ---- everything that has an outline here: the players' cars, and the NPC cars that are shown
     // (race: an AI car of the dirt track's race - its own cage car, race_game.cpp; struck or leaned on, it is given
     //  its share as an impulse there: race_car_impulse)
-    struct Car { JeepState* J = nullptr; int agent = -1; uint32_t key = 0; glm::vec2 v{0.0f}; Box2 box; bool mover = false, target = false; bool reversing = false, race = false; float mass = 1500.0f; };
+    struct Car { JeepState* J = nullptr; glm::mat4 B{1.0f}; int agent = -1; uint32_t key = 0; glm::vec2 v{0.0f}; Box2 box; bool mover = false, target = false; bool reversing = false, race = false; float mass = 1500.0f; };
     std::vector<Car> cars;
     // (a staged crash watched on foot: round the one who watches, not round the car he left somewhere)
     const glm::vec3 at = (sim && !(crash_log && !me.driving)) ? glm::vec3(me.st.body[3]) : player_.position;
     for (size_t i = 0; i < jeep_all_.size(); ++i) {
         JeepState* c = jeep_all_[i];
         if (!c->posed || !c->loaded) continue;
-        Car k; k.J = c; k.key = uint32_t(i); k.box = box_of(*c); k.mass = c->tune.mass;
+        Car k; k.J = c; k.B = c->st.body; k.key = uint32_t(i); k.box = box_of(*c, k.B); k.mass = c->tune.mass;
         const bool mine_sim = c == jeep_ && sim;
         const bool slides = shoving(c);
         if (mine_sim || c->net_owner != 0) k.v = glm::vec2(c->st.velocity.x, c->st.velocity.z);
@@ -5774,7 +5774,18 @@ void VulkanEngine::cars_collide(float dt) {
         const glm::vec3 p(nc.car->st.body[3]);
         if (std::abs(p.x - at.x) > (crash_log ? 250.0f : 90.0f) || std::abs(p.z - at.z) > (crash_log ? 250.0f : 90.0f)) continue;      // (a staged crash may be further off)
         const npc::View& v = npc_views_[size_t(nc.agent)];
-        Car k; k.J = nc.car; k.agent = nc.agent; k.key = 1000u + uint32_t(nc.agent); k.box = box_of(*nc.car); k.mass = nc.car->tune.mass;
+        Car k; k.J = nc.car; k.agent = nc.agent; k.key = 1000u + uint32_t(nc.agent); k.mass = nc.car->tune.mass;
+        // (2026-12-12, crashes round 3: WHERE IT IS, not where it is drawn. The model is laid from the blended view - up to a step
+        //  of the NPC world behind the car, 2 m at 76 km/h; the NPC guard holds the REAL car a hand before the driven car, so
+        //  the driven car met the lagging outline and the real one was 1.4 m in it a moment later. Its body for the physics and
+        //  its outline for the blows are moved by the gap: npc::World::view_now)
+        k.B = nc.car->st.body;
+        if (npc::View now; npc_ && npc_->view_now(nc.agent, now) && !now.hidden && glm::distance(now.pos, v.pos) < 6.0f && !npc::car_slide::crash_old()) {
+            const float dyaw = std::remainder(v.yaw - now.yaw, 6.2831853f);      // (the NPC yaw turns the other way round: jeep.cpp push_npc)
+            k.B = glm::translate(glm::mat4(1.0f), glm::vec3(now.pos.x, 0.0f, now.pos.z)) * glm::rotate(glm::mat4(1.0f), dyaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
+                  glm::translate(glm::mat4(1.0f), -glm::vec3(v.pos.x, 0.0f, v.pos.z)) * k.B;
+        }
+        k.box = box_of(*nc.car, k.B);
         k.v = glm::vec2(std::sin(v.yaw), -std::cos(v.yaw)) * v.speed;
         k.mover = std::abs(v.speed) > 0.5f;
         k.reversing = v.speed < 0.0f;
@@ -5802,7 +5813,7 @@ void VulkanEngine::cars_collide(float dt) {
             const glm::vec3 p(k.J->st.body[3]);
             if (std::abs(p.x - at.x) > 70.0f || std::abs(p.z - at.z) > 70.0f || std::abs(p.y - at.y) > 30.0f) continue;
             PhysicsWorld::CarBody b;
-            b.key = k.key; b.body = k.J->st.body; b.boxes = k.J->boxes.data(); b.n_boxes = k.J->boxes.size();
+            b.key = k.key; b.body = k.B; b.boxes = k.J->boxes.data(); b.n_boxes = k.J->boxes.size();
             bodies.push_back(b);
         }
         // (the aircraft on the ground: solid for the driven car as the cars are)
@@ -5944,9 +5955,12 @@ void VulkanEngine::cars_collide(float dt) {
                 const float slide = (scrape || R.kind == car_crash::SideSwipe) ? std::abs(R.slide) : 0.0f;
                 if (cdmg_) {
                     cdmg_->struck_t = 0.3f;      // (this blow is dealt here: car_damage_tick does not deal the driven car's loss of speed again)
-                    if (t_npc) { if (R.ebs_b >= 1.0f) car_npc_impact(T.agent, p3, -n3, R.ebs_b, true); else if (slide > 0.0f) cdmg_->hit(*T.J, p3, -n3, 0.0f, slide, "was scraped"); }
+                    // (an NPC car's blow where it is DRAWN: the point found on its true outline - round 3, above - taken to its model)
+                    auto drawn = [](const Car& k, glm::vec3 q, bool dir) { const glm::mat4 M = k.J->st.body * glm::inverse(k.B); return glm::vec3(M * glm::vec4(q, dir ? 0.0f : 1.0f)); };
+                    const glm::vec3 pT = drawn(T, p3, false), nT = drawn(T, n3, true), pA = drawn(A, p3, false), nA = drawn(A, n3, true);
+                    if (t_npc) { if (R.ebs_b >= 1.0f) car_npc_impact(T.agent, pT, -nT, R.ebs_b, true); else if (slide > 0.0f) cdmg_->hit(*T.J, pT, -nT, 0.0f, slide, "was scraped"); }
                     else if (t_mine || T.J->net_mine || T.race) { if (cdmg_->hit(*T.J, p3, -n3, R.ebs_b, slide, "was struck")) if (auto* tc = cdmg_->car(*T.J, false)) tc->placed_dirty = true; }
-                    if (A.agent >= 0) { if (R.ebs_a >= 1.0f) car_npc_impact(A.agent, p3, n3, R.ebs_a, true); else if (slide > 0.0f) cdmg_->hit(*A.J, p3, n3, 0.0f, slide, "scraped a car"); }
+                    if (A.agent >= 0) { if (R.ebs_a >= 1.0f) car_npc_impact(A.agent, pA, nA, R.ebs_a, true); else if (slide > 0.0f) cdmg_->hit(*A.J, pA, nA, 0.0f, slide, "scraped a car"); }
                     else if (a_ours) cdmg_->hit(*A.J, p3, n3, R.ebs_a, slide, "struck a car");
                 }
                 // (the simulated car gives up its share where it struck - the struck car is moved away by this blow

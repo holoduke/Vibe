@@ -852,6 +852,27 @@ TEST_CASE("npc traffic: a car struck hard while it drives slides on, braked, wit
     CHECK(w.sane());
 }
 
+// (2026-12-12, round 3) a struck car's slide is stopped by the static world - a rail 3 m to its side - and never ends in it
+TEST_CASE("npc traffic: a struck car slides into a rail and stops at it, not through it", "[npc][traffic]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    const int c = w.add_car(300.0f, 1, 20.0f);
+    run(w, 2.0f);
+    const npc::View before = w.state()[size_t(c)];
+    const glm::vec2 fwd(std::sin(before.yaw), -std::cos(before.yaw)), right(-fwd.y, fwd.x);
+    const glm::vec2 rail = glm::vec2(before.pos.x, before.pos.z) + right * 3.0f;      // (a plane across the car's right, 3 m off)
+    int asked = 0;
+    w.set_solid([&](glm::vec3 p, float r) { ++asked; return glm::dot(glm::vec2(p.x, p.z) - rail, right) > -r; });
+    REQUIRE(w.push_car(c, glm::vec3(right.x, 0.0f, right.y) * 12.0f, 0.0f));      // thrown hard toward it
+    float most = -1e9f;
+    for (int i = 0; i < 40; ++i) { run(w, 0.05f); const npc::View v = w.state()[size_t(c)]; most = std::max(most, glm::dot(glm::vec2(v.pos.x, v.pos.z) - rail, right)); }
+    INFO("nearest the rail: " << most << " m (its middle); the solid world asked " << asked << " times");
+    CHECK(asked > 0);
+    CHECK(most < -0.8f);                                // (its middle stays its half width and more from the rail)
+    CHECK(w.sane());
+}
+
 // An added site (the pavilion, the pad): desks with a keyboard each, spots to stand on, a way
 // between them - 300 m from the first site.
 namespace {

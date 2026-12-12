@@ -2234,13 +2234,20 @@ struct Commute::Impl {
             if (c.man.on) end_man(c, k, false, "struck");
             if (c.man_ticket) { man->cancel(c.man_ticket); c.man_ticket = 0; }
             c.man_again = 0; c.man_pend.reset(); c.man_roll = false; c.passing = false; c.turning = false;
-            const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
-            c.pos.x += c.knock.x * dt; c.pos.z += c.knock.y * dt;
-            c.yaw = wrap_pi(c.yaw + c.knock_w * dt);
-            if (space && !space->may_move(box_of(c))) { c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f; }
-            const glm::vec2 f = fwd_of(c.yaw);
-            c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f);
-            car_slide::step(c.knock, c.knock_w, f, c.knock_loose, dt);      // (rolls along its axis while its brakes are let go, scrubs across)
+            // (2026-12-12, round 3: in pieces of at most 0.3 m, and the static world stops it - car_slide::slide_blocked)
+            const int n = std::clamp(int(std::ceil(glm::length(c.knock) * dt / 0.3f)), 1, 12);
+            const float h = dt / float(n);
+            for (int i = 0; i < n && (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f); ++i) {
+                const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
+                c.pos.x += c.knock.x * h; c.pos.z += c.knock.y * h;
+                c.yaw = wrap_pi(c.yaw + c.knock_w * h);
+                if ((space && !space->may_move(box_of(c))) || (!car_slide::crash_old() && car_slide::slide_blocked(solid, p0, fwd_of(y0), c.pos, fwd_of(c.yaw)))) {
+                    c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
+                }
+                const glm::vec2 f = fwd_of(c.yaw);
+                c.rear = c.pos - glm::vec3(f.x, 0.0f, f.y) * (kWheelbase * 0.5f);
+                car_slide::step(c.knock, c.knock_w, f, c.knock_loose, h);      // (rolls along its axis while its brakes are let go, scrubs across)
+            }
             c.v = std::max(0.0f, c.v - 7.0f * dt);
             // (2026-12-11, "the cars are ... suddenly somewhere else": how far along its way it is follows where the blow
             //  slid it - back along its way too. It kept the s of the blow, and the step after the slide measured the car

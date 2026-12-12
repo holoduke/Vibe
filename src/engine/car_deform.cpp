@@ -10,6 +10,7 @@
 namespace vibe::car_deform {
 
 namespace {
+bool old_rule() { static const bool b = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }(); return b; }      // VIBE_CRASH_OLD=1 (npc/car_slide.h)
 float smooth01(float e0, float e1, float x) {
     const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -29,7 +30,23 @@ Cell cell_from(glm::vec3 hip, float hull_x, float roof_y, float body_rear_z) {
     c.lo = glm::vec3(-hull_x, 0.0f, hip.z - 0.95f);
     c.hi = glm::vec3(hull_x, roof_y, rear);
     c.valid = true;
+    c.occ_x = std::min(std::abs(hip.x) + kOccReach, hull_x - 0.08f);
+    c.occ_y0 = hip.y - 0.05f; c.occ_y1 = roof_y - 0.08f;
     return c;
+}
+
+glm::vec3 keep_out(const Cell& c, glm::vec3 rest, glm::vec3 bent) {
+    if (!c.valid || c.occ_x <= 0.0f) return bent;
+    const bool old = old_rule();
+    if (old) return bent;
+    const float m = c.occ_x + kOccMargin;
+    if (std::abs(rest.x) < m || rest.y < c.occ_y0 || rest.y > c.occ_y1) return bent;      // (the seats, the dash, the floor: their own)
+    const float w = smooth01(c.lo.z - 0.2f, c.lo.z, rest.z) * (1.0f - smooth01(c.hi.z, c.hi.z + 0.2f, rest.z));
+    if (w <= 0.0f) return bent;
+    const float side = rest.x < 0.0f ? -1.0f : 1.0f;
+    const float held = std::max(side * bent.x, m);
+    bent.x += (side * held - bent.x) * w;
+    return bent;
 }
 
 float falloff(float d, float r) {
@@ -90,7 +107,10 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
         //  sideways with a second noise: a crease, not a wave)
         const float n1 = fold_noise(ac + m.p, m.seed);
         const float n2 = fold_noise(ac * 1.7f + m.p + glm::vec3(3.1f, 1.7f, 5.3f), uint8_t(m.seed + 17u));
-        out += m.dir * (fold * n1);
+        // (2026-12-12, round 3, "creases and sharp folds": the smooth noise read as soft waves; sheet metal folds along LINES.
+        //  Half of it is now ridged - 1 - 2|n| has a sharp crest where the noise crosses zero - so each fold has a crease)
+        const float ridged = old_rule() ? n1 : 0.4f * n1 + 0.6f * (1.0f - 2.0f * std::abs(n1));
+        out += m.dir * (fold * ridged);
         const float al2 = glm::dot(ac, ac);
         if (al2 > 1e-8f) out += (ac / std::sqrt(al2)) * (0.5f * fold * n2);
     }
@@ -102,14 +122,15 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
     // from its axis, a wave along the blow (kBuckleLength from crest to crest, placed by the seed), mostly outward,
     // strongest where the panel is shortened most - half way out - and nothing on the axis or at the rim. Every
     // vertex at a place gets the same (an inner face moves with its outer face: no panel grows thick or thin).
-    static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();      // (VIBE_CRASH_OLD=1: no buckle, as before)
+    const bool old = old_rule();
     const float buck = old ? 0.0f : kBuckleShare * m.depth * smooth01(0.03f, 0.10f, m.depth) * 4.0f * f * (1.0f - f);
     if (buck > 1e-5f) {
         const float acl = std::sqrt(glm::dot(ac, ac));
         const float away = smooth01(0.04f, 0.22f, acl);      // (on the axis there is no "away": the bow fades in)
         if (away > 0.0f) {
             const float ph = 6.2831853f * al / kBuckleLength + 0.37f * float(m.seed);
-            out += (ac / acl) * (buck * away * (0.45f + 0.55f * std::sin(ph)));
+            // (round 3: a crease at each crest - 1 - 2|cos(ph/2)| has a sharp top and a round trough - not a sine's soft roll)
+            out += (ac / acl) * (buck * away * (0.45f + 0.55f * (1.0f - 2.0f * std::abs(std::cos(0.5f * ph)))));
         }
     }
     return out;
@@ -126,7 +147,7 @@ float limit(const Cell& c, glm::vec3 p) {
 float limit(const Cell& c, glm::vec3 p, glm::vec3 disp) {
     const float most = limit(c, p);
     const float l = glm::length(disp);
-    static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();
+    const bool old = old_rule();
     if (!c.valid || old || l < 1e-6f) return most;
     // A SIDE BLOW INTO THE CABIN (2026-12-12, round 2, the owner: "side impacts: doors and the B-pillar crush inward, the
     // cabin intrudes a bit at high speed"). The cell's 10 cm held a 90 km/h T-bone's door as a 30 km/h one's. A door and
