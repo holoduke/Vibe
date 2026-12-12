@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 #define VIBE_PATCH_VS 1
+#define RM_GEO_DISP 1                   // (the rocky ground's relief as geometry: terrain_geo_disp.glsl, below)
 
 // The patch terrain (vk_engine/terrain_patches.cpp; docs/ARCHITECTURE.md "Patch terrain"): the
 // ground as ONE grid patch drawn many times. A patch is (N + 3)^2 vertices: N quads a side, and
@@ -43,6 +44,18 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
 #include "terrain_rm_pebbles.glsl"
 #include "terrain_rm_heightfield.glsl"
 
+// The baked ground texture, for the rocky ground's relief as geometry (terrain_geo_disp.glsl; the pictures and the
+// numbers as terrain_rm_bake.glsl has them - KEEP IN STEP). grass_params.y: its level-0 distance as the terrain's pass
+// gets it (world_render.cpp; terrain_patches.cpp sends the same).
+layout(set = 0, binding = 46) uniform sampler2DArray u_bake_a;
+layout(set = 0, binding = 47) uniform sampler2DArray u_bake_n;
+layout(set = 0, binding = 48) uniform sampler2DArray u_bake_m;
+const int   kBakeLevels = 10;
+const int   kBakeSize   = 2048;
+const float kBakeTexel0 = 0.0075;
+float g_bake_t0 = 0.0, g_bake_lmin = 0.0, g_bake_top = float(kBakeLevels - 1);
+#include "terrain_geo_disp.glsl"
+
 const int kPatchN = 64;                 // quads a side (= TerrainPatchState::kN)
 
 invariant gl_Position;
@@ -50,6 +63,12 @@ invariant gl_Position;
 void main() {
     g_far_chart = scene.globe_info.x > 0.5;
     foot_bounds_init();                 // (the snow amount and the footprints: both are in the height)
+    // (the bake's level-0 distance, decoded as terrain_raymarch.frag does - patch mode)
+    g_bake_t0 = pc.grass_params.y;
+    g_bake_lmin = floor(g_bake_t0 / 8.0);
+    g_bake_t0 -= 8.0 * g_bake_lmin;
+    if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }
+    g_geo_lmin = log2(max(inPatch.z / kBakeTexel0, 1.0)) - 1.0;      // (a texel no finer than half the vertex spacing)
     const int row = kPatchN + 3;
     ivec2 ij = ivec2(gl_VertexIndex % row, gl_VertexIndex / row) - 1;
     ivec2 g  = clamp(ij, ivec2(0), ivec2(kPatchN));

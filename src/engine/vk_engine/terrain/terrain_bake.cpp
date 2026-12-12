@@ -593,7 +593,8 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             b[i].srcAccessMask = from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT;
             b[i].dstAccessMask = to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? (VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT) : VK_ACCESS_SHADER_READ_BIT;
         }
-        const VkPipelineStageFlags fs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        // (the vertex stage too: the patch terrain's vertices read the arrays - terrain_geo_disp.glsl, 2026-12-12)
+        const VkPipelineStageFlags fs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         vkCmdPipelineBarrier(cmd, from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs,
                              to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs, 0, 0, nullptr, 0, nullptr, 3, b);
     };
@@ -611,7 +612,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         }
         vkCmdPipelineBarrier(cmd, ss, ds, 0, 0, nullptr, 0, nullptr, 3, b);
     };
-    const VkPipelineStageFlags kFs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, kCs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    const VkPipelineStageFlags kFs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, kCs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,      // (+ vertex: terrain_geo_disp.glsl)
                                kCo = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     if (!S.bc) barrier(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     else ibar(S.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT, kFs | kCs, kCs);

@@ -890,6 +890,11 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     }
     prof_mark(frame.command_buffer, "terrain_raymarch_lr");
 
+    // ---------- Pass 0.52a: the baked ground texture - what is missing of it ----------
+    // (before the patches since 2026-12-12: their vertices read it - terrain_geo_disp.glsl, the rocky ground's relief as
+    //  geometry; a strip that came in this frame must be there, not last frame's wrapped texels)
+    update_terrain_bake(frame.command_buffer);
+    prof_mark(frame.command_buffer, "terrain_bake");
     // ---------- Pass 0.52: the patch terrain's depth picture ----------
     // (terrain_patches.cpp: the ground as instanced grid patches, depth only, into the depth
     //  target of the low-resolution terrain above - which does not run then. The terrain pass
@@ -900,9 +905,6 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         prims::prim_stop(frame.command_buffer);
         prof_mark(frame.command_buffer, "terrain_patches");
     }
-    // ---------- Pass 0.53: the baked ground texture - what is missing of it ----------
-    update_terrain_bake(frame.command_buffer);
-    prof_mark(frame.command_buffer, "terrain_bake");
     update_ground_sun(frame.command_buffer);    // the still objects' sun shadow on far ground, kept (ground_sun.cpp)
     prof_mark(frame.command_buffer, "ground_sun");
     // ---------- Pass 0.54: the ground's object effects (ground_fx.cpp): the capture of placed objects, the decals, their block ----------

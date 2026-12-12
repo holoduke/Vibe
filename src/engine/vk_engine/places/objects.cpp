@@ -347,6 +347,33 @@ void VulkanEngine::objects_poll() {
                             const float mx = (ix + 0.5f) * kR, mz = (iz + 0.5f) * kR;
                             const float hxp = ground(mx + 2.0f, mz), hxn = ground(mx - 2.0f, mz), hzp = ground(mx, mz + 2.0f), hzn = ground(mx, mz - 2.0f);
                             const glm::vec3 n = glm::normalize(glm::vec3(hxn - hxp, 4.0f, hzn - hzp));
+                            // LOOSE STONES ON ROCKY GROUND (2026-12-12, round 4 - the owner: "real relief like the cobblestones"):
+                            // on ground steeper than ~30 degrees - rock and scree, where the patch terrain's relief is geometry
+                            // (terrain_geo_disp.glsl) - 2 - 8 small kit stones a 5 m cell, 8 - 40 cm across, half sunk, more on
+                            // steeper ground and in patches (the cell's own numbers: the same every time it is made). Each in the
+                            // cell its middle lies in; kept off roads, the "rocks" places and the shore's band as the outcrops.
+                            if (n.y < 0.87f && n.y > 0.42f && mx >= x0 - kR && mx < x1 + kR) {
+                                const float nR5 = gcell::cells(5.0f);
+                                const float steep = std::clamp((0.87f - n.y) / 0.3f, 0.0f, 1.0f);
+                                const float patch = gcell::noise(mx, mz, 0.06f, 41.0f, 41.0f);
+                                const int count = int(std::floor((2.0f + 6.0f * steep) * (0.4f + 0.9f * patch)));
+                                for (int s = 0; s < count; ++s) {
+                                    const float fs = 60.0f + 7.0f * float(s);
+                                    const float sx = (ix + gcell::cell_rnd(ix, iz, nR5, fs)) * kR, sz = (iz + gcell::cell_rnd(ix, iz, nR5, fs + 1.0f)) * kR;
+                                    if (sx < x0 || sx >= x1 || sz < z0 || sz >= z1) continue;
+                                    const float rs = 0.04f + 0.16f * std::pow(gcell::cell_rnd(ix, iz, nR5, fs + 2.0f), 2.0f);      // (radius: mostly small)
+                                    if (road_clear::on_road(sx, sz, rs) || places::home().blocked(rocks_layer, sx, sz, rs)) continue;
+                                    const float gy = ground(sx, sz);
+                                    if (gy < wl + 2.6f) continue;
+                                    const OcKind& K = fam0[size_t(std::min(int(gcell::cell_rnd(ix, iz, nR5, fs + 3.0f) * float(fam0.size())), int(fam0.size()) - 1))];
+                                    objf::Inst I;
+                                    I.scale = rs / std::max(K.rxz, 0.05f);
+                                    I.pos = glm::vec3(sx, gy - K.top * I.scale * (0.40f + 0.15f * gcell::cell_rnd(ix, iz, nR5, fs + 4.0f)), sz);
+                                    I.yaw = 6.2832f * gcell::cell_rnd(ix, iz, nR5, fs + 5.0f);
+                                    I.kind = uint32_t(K.kind);
+                                    out.push_back(I);
+                                }
+                            }
                             const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
                             if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (n.y < 0.6f) continue;

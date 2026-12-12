@@ -518,6 +518,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_GROUND_DEBRIS` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GROUND_DECALS` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GROUND_DETAIL` | `engine/vk_engine/render/ssdm.cpp` |  | Levels of detail and shader builds |
+| `VIBE_NO_GROUND_GEO` | (not committed yet) `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` | (the rocky ground's relief as geometry: terrain_geo_disp.glsl; its finer patches: terrain_patches.cpp)      // VIBE_NO_ROCK_RELIEF=1: rock and scree with rou... | The open ground close up, round 4: the rocky ground's relief as geometry, loose kit stones (2026-12-12, agent "ground") |
 | `VIBE_NO_GROUND_LAYERS` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_GROUND_LAYERS=1: no rock / scree / turf scans, no grain over the baked ground. Not "as before": the loose stones keep their new shapes (terrain_rm_ma... | The ground close up: material layers (2026-12-09, agent "ground2") |
 | `VIBE_NO_GROUND_LSD` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GROUND_PASTE` | `engine/vk_engine/core/settings.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |

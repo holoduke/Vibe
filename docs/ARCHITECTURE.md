@@ -9829,6 +9829,51 @@ country was not looked at. (4) A stone taller than 9 cm on marched rock is cut f
 own window may be over the 0.7 ms (see above). (6) Two of the five spots were poor choices (the rocky slope in shade, the
 "scree" spot grass) and eight runs did not leave room to find better ones.
 
+### The open ground close up, round 4: the rocky ground's relief as geometry, loose kit stones (2026-12-12, agent "ground")
+The owner: rocky ground needs real relief like the cobblestones, as geometry near the player rather than marching.
+
+**What the reference game does** (as far as its shipped shaders show): a finely tessellated ground near the camera,
+displaced by the layer's height map, with scattered rock meshes on top; the light and shadows then follow real geometry.
+
+**Done**:
+- **Finer patches where the ground is rocky** (`state/terrain_patches.h`, `terrain/terrain_patches.cpp`): the patch quadtree
+  has three levels below the old finest (vertex spacing 3.1, 6.25 and 12.5 cm; `kSpacing0` 0.03125, `kLevels` 11, the old
+  finest is `kOldFinest` 3). A node splits into them only where its own height range (less the bounds' margin) is over half
+  its size - steep ground - so flat grass and fields keep the old mesh. The same split rule by distance (`kSplit`), so
+  the finest ring is a few metres round the eye; the levels are snapped to the world grid (no swimming).
+- **The displacement in the height** (`shaders/terrain_geo_disp.glsl`, `rm_patch_height` in `terrain_rm_heightfield.glsl`):
+  within 16 m (fading from 10 m) on rocky ground (the rock weight from the bake's coarse normal, the same rule as the ground
+  layers) the patch height is raised by the BAKED displacement height (`u_bake_a.a` - the rock / scree scans laid on the
+  slope's plane, already matching the baked colour and normal) x `kGeoAmp` 1.4: up to ~15 cm. Up only (RT shadow rule). The
+  patch vertex shader reads the bake (bindings 46 - 48 now visible to the vertex stage; the bake's barriers include the vertex
+  stage; the bake runs before the patch depth pass in `frame.cpp`), at no finer level than its vertex spacing
+  (`g_geo_lmin`). The hit pass snaps to the same height, so the mesh, the hit and the pixel agree; no seam: it is one
+  height function, faded to 0 before the mesh's coarser levels.
+- Where the relief is geometry, the screen-space displacement steps back (`terrain_rm_main_ground.glsl`) and round 3's rock
+  march too (`rm_patch_hit`); the baked relief shadow is scaled by `kGeoAmp` (`terrain_rm_main_light.glsl`).
+- **Loose kit stones on rocky ground** (`objects.cpp`, in the outcrops' layer): on slopes of ~30 - 65 degrees, 2 - 8 a
+  5 m cell (more on steeper ground and in patches), 8 - 40 cm across, 40 - 55 % sunk, the rock kit's small pieces; off roads,
+  the "rocks" places and the shore band; streamed with the outcrops (32 m cells, LODs, in the TLAS: they cast RT shadows).
+- `VIBE_NO_GROUND_GEO=1` (scene `rm_perf.x` bit 32768; also off with `VIBE_NO_GROUND_RELIEF=1`): round 3 (no finer patches,
+  no displacement). The stones are not behind it.
+
+**Cost** (RTX 4080, the owner's settings in a 1280 x 720 window - his own latest play log shows that window too, so this is
+his size: 640 x 360 inside; on/off runs back to back, one average a view): `terrain_patches` +0.3 .. +0.6 ms (0.4 -> 0.8 .. 1.1),
+the ground and hit passes within their spread; frame sum +0.2 .. +0.85 ms in close rocky views. Flat ground unchanged.
+
+**Pictures** (`build/trshot/ground4_<spot>_pair.png`, left `VIBE_NO_GROUND_GEO=1`, right this round): `rockyslope` (home 269
+328, sunlit, ~50 degrees, standing / `_down` looking down / `_downhill`), `heathstone` (home 39 -549, standing / `_down`).
+
+**Not good yet** (honest): (1) It does NOT look like the cobblestones. There is more shape (ledges and stones stand out, the
+outline at grazing angles is bumpy) but the colour is the bake's top-down texture, so on the relief's risers it stretches into
+streaks - the "melted" look; the cobbles are separate rounded shapes with their own outlines and do not have this. A real fix
+needs the colour from the slope's plane at the undisplaced point, or stones as separate meshes (as the loose stones are).
+(2) No relief on faces over ~53 degrees: the bake has no texels there (its use flag), so no height to displace by. (3) The
+TLAS still has the base BLAS: the bumps cast no RT shadows of their own (the baked relief shadow covers part). (4) The CPU
+height (people, cars, placement) does not know the bumps (at most ~15 cm). (5) The sandstone country and the quarry's floor are
+flat stony ground, not rock by slope: no geometry there; the quarry's walls are the quarry package's meshes; the highway's
+stony verge is its own material - all unchanged. (6) Several spots picked from the height dump were in shade at 14:30.
+
 
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 

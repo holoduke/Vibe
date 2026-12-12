@@ -17,9 +17,12 @@ struct VulkanEngine::TerrainPatchState {
     // One patch: kN x kN quads (shaders/terrain_patch.vert kPatchN - keep the two the same).
     static constexpr int      kN          = 64;
     // Vertex spacing of the finest level (m); every level up doubles it. A patch of level L
-    // is kN * kSpacing0 * 2^L metres a side: 16 m .. 2048 m.
-    static constexpr float    kSpacing0   = 0.25f;
-    static constexpr int      kLevels     = 8;
+    // is kN * kSpacing0 * 2^L metres a side: 2 m .. 2048 m. (2026-12-12, round 4 of "the open ground close up": three
+    // finer levels - 3.1, 6.25 and 12.5 cm - below the old finest, 0.25 m (now level kOldFinest). They are split into only
+    // on steep ground near the eye, where the ground's relief is real geometry: terrain_geo_disp.glsl.)
+    static constexpr float    kSpacing0   = 0.03125f;
+    static constexpr int      kLevels     = 11;
+    static constexpr int      kOldFinest  = 3;
     static constexpr uint32_t kMaxPatches = 1024;
     // The patches' own projection: reversed depth from this near plane, no far plane
     // (terrain_rm_heightfield.glsl kPatchNear - keep the two the same).

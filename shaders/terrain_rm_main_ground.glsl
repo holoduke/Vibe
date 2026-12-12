@@ -59,6 +59,15 @@
     bool  rm_baked = false;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
+#ifdef RM_GEO_DISP
+    // (where the rocky ground's relief is geometry - terrain_geo_disp.glsl, the pixel already stands on it - the
+    //  screen-space displacement does not raise it again)
+    // (the light: the baked normal already holds this height's slopes - no second normal from the displacement)
+    if (rm_baked) {
+        g_geo_share = rm_geo_share(pos.xz, t);
+        if (g_geo_share > 0.01 && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h * (1.0 - g_geo_share), 0.006 * kGndSsdmMax);
+    }
+#endif
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
     //  without them its own full-resolution march put hard shadows of the sand's lumps on it, dark
     //  stains the per-pixel path - softened by that pass - never showed)

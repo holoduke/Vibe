@@ -574,6 +574,10 @@ float terrainM_shadow(vec2 p, float ray_t) {
 // over, stones included). `t`: distance from the eye - the formula's detail goes by it, as in
 // the march. On the castle road the surface is the baked one (the march and main() slide the
 // hit onto it: see "On the road the marched surface IS the baked one"), with the blown sand.
+#ifdef RM_GEO_DISP
+float rm_geo_disp(vec2 wp, float t);      // (terrain_geo_disp.glsl: the rocky ground's relief as geometry round the eye - in the passes that read the bake)
+float rm_geo_share(vec2 wp, float t);
+#endif
 float rm_patch_height(vec2 wp, float t, bool lite) {
     bool lite0 = g_rm_relief_lite;
     g_rm_relief_lite = lite;
@@ -594,6 +598,9 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
             h = mix(hr, h, smoothstep(keep, keep + 0.9, rdist));
         }
     }
+#ifdef RM_GEO_DISP
+    h += rm_geo_disp(wp, t);       // (the patch mesh and the hit pass stand on it alike)
+#endif
     return h;
 }
 
@@ -1183,6 +1190,10 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             vec4 rsite = vec4(0.0);
             vec3 rn_pl = normalize(vec3(-gr.x, 1.0, -gr.y));
             bool rmarch = rk_march_begin(p, rn_pl, t, rsite);
+#ifdef RM_GEO_DISP
+            if (rmarch) rsite.y *= 1.0 - rm_geo_share(p.xz, t);      // (where the relief is geometry - terrain_geo_disp.glsl - it is not marched again)
+            rmarch = rmarch && rsite.y > 0.02;
+#endif
 #else
             const bool gmarch = false, rmarch = false;
             vec4 rsite = vec4(0.0); vec3 rn_pl = vec3(0.0, 1.0, 0.0);

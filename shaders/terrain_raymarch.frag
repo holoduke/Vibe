@@ -701,6 +701,9 @@ vec3 sample_sky(vec3 dir) {
 #include "terrain_rm_noise_road.glsl"   // Noise, plateau weight, road distance
 #include "road_paving.glsl"           // the castle road's paving colour (shared with the stone bridge's deck, cube.frag)
 #include "terrain_rm_pebbles.glsl"   // Procedural pebbles, lake-bed stones, foam cells
+#if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
+#define RM_GEO_DISP 1                   // (the rocky ground's relief as geometry: terrain_geo_disp.glsl, after the bake's pictures below)
+#endif
 #include "terrain_rm_heightfield.glsl"   // Terrain height (FBM + ground relief) and the ray march against it
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
@@ -799,6 +802,9 @@ float wt_foam_lift(vec2 p, float foot) {
     return scene.water_grid.y * f * f * (3.0 - 2.0 * f);      // (a rounded swelling, as water_grid.vert: the fourth power stood in points)
 }
 #include "terrain_rm_bake.glsl"   // The baked ground texture: its pictures and the read of them
+#ifdef RM_GEO_DISP
+#include "terrain_geo_disp.glsl"   // the rocky ground's relief as geometry round the eye (rm_patch_height)
+#endif
 #include "ground_sun_cache.glsl"  // the ground's cached sun visibility: still objects' shadows on far ground (ground_sun.cpp)
 #include "ground_fx.glsl"         // the ground effects' block (ground_fx.cpp)
 #include "ground_lsd.glsl"        // the far ground's colour of placed objects (terrain_rm_main_light.glsl)
