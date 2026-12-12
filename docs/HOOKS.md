@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1224 hooks.
+1225 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -28,6 +28,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_ANIMLAB_AT` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_AT=<x>,<y>,<z>: the lab's floor (its top middle) there instead |  |
 | `VIBE_ANIMLAB_CAPTURE` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_CAPTURE=1: each scenario also writes two strips of 12 frames over a second, from the side and over the shoulder (and the frames themselves) | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_ANIMLAB_OUT` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_OUT=<path prefix>: where the lab writes <prefix>.csv and its strips <prefix>_<scenario>_<view>.png (build/trshot/animlab) |  |
+| `VIBE_ANIMLAB_SLIDE_LOG` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_SLIDE_LOG=<cm/s>: every planted foot that slides faster than that in one frame, with the animator's state (gait3) | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_ANIM_ASSET` | `engine/vk_engine/player_body.cpp` | VIBE_ANIM_ASSET=<path.qanim>: this cooked set instead of soldier.qanim (a test cook with extra clips beside the game's own) | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_ANIM_DEBUG` | `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_ANIM_LOD` | `engine/vk_engine/net/multiplayer.cpp` |  |  |

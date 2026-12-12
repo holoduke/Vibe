@@ -94,7 +94,9 @@ public:
         for (int k = 0; k < 2; ++k) {
             if (foot_[k] < 0) continue;
             const glm::vec3 p = to_world(glm::vec3(model[size_t(foot_[k])][3]));
+            const double before = R_.slide.sum;
             R_.slide.add(k, p, ground ? ground(gu, p.x, p.z) : feet.y, g.contact[k], dt);
+            last_slide_[k] = float(R_.slide.sum - before);      // (cm/s this frame, 0 unless planted both frames)
         }
         if (hips_ >= 0) R_.hips.add(model[size_t(hips_)][3].x);
         R_.switches.add_count(g.switches, dt);
@@ -112,6 +114,7 @@ public:
     float last_turn() const { return last_turn_; }
     int   last_pop_joint() const { return last_pop_joint_; }
     float last_knee() const { return last_knee_; }
+    float last_slide(int k) const { return last_slide_[k]; }      // cm/s of planted slide this frame (traces)
     const Report& report() const { return R_; }
 
     Metrics result() const {
@@ -152,6 +155,7 @@ private:
     int have_ = 0, last_pop_joint_ = -1, turn_pop_joint_ = -1, knee_n_ = 0;
     float last_pop_ = 0.0f, last_turn_ = 0.0f, last_knee_ = 0.0f, turn_pop_ = 0.0f, turn_pop_time_ = 0.0f;
     double knee_ = 0.0;
+    float last_slide_[2] = { 0.0f, 0.0f };
     std::vector<float> pops_;
     std::map<int, int> clips_;
     Report R_;

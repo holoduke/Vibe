@@ -427,7 +427,10 @@ bool VulkanEngine::tps_body_frame(float& yaw, float& pitch, float& aim_yaw) {
     spring(S.aim_pitch, S.aim_pitch_v, want_pitch, 0.035f, dt);
     if (!S.body_yaw_set) { S.body_yaw = S.test_aim ? S.test_base : player_.yaw; S.body_yaw_v = 0.0f; S.body_yaw_set = true; S.turning = false; }
     const glm::vec2 v(player_.velocity.x, player_.velocity.z);
-    const bool keys = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right;
+    // (the keys OR the stick - 2026-12-12, "gait3": with only the keys counted, a controller's stick never moved the body, so
+    //  it never turned to its travel - running back or down a ramp it back-pedalled at 4 m/s, 14 - 22 cm/s of planted slide
+    //  in the animation lab, whose scripts push the stick)
+    const bool keys = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right || glm::length(glm::vec2(last_pin_.ax, last_pin_.ay)) > 0.1f;
     const bool moving = keys && glm::dot(v, v) > 0.36f;
     const float twist = wrap_pi(S.aim_yaw - S.body_yaw);
     float target = S.body_yaw, half = 0.12f;

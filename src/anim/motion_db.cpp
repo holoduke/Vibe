@@ -267,8 +267,11 @@ inline float box_cost(const float* lo, const float* hi, const float* q, const fl
 #endif
 }
 
+// The frames at the end that may be played but not jumped to: the range's tail and, before it, the query's min_left (a jump lands
+// only where that much of the piece is left before its tail).
+uint32_t tail_of(const MotionRange& r, const MotionQuery& q) { return r.tail + q.min_left; }
 bool range_allowed(const MotionRange& r, const MotionQuery& q) {
-    return (r.tags & q.require_tags) == q.require_tags && (r.tags & q.exclude_tags) == 0 && r.count > r.head + r.tail;
+    return (r.tags & q.require_tags) == q.require_tags && (r.tags & q.exclude_tags) == 0 && r.count > r.head + tail_of(r, q);
 }
 // What every frame of the range costs on top of its features (kTagFiller).
 float range_bias(const MotionRange& r, const MotionQuery& q) { return (r.tags & kTagFiller) ? std::max(q.filler_cost, 0.0f) : 0.0f; }
@@ -300,7 +303,7 @@ MotionMatch MotionDatabase::search(const MotionQuery& q) const {
     uint64_t looked = 0, skipped = 0;
     for (const MotionRange& r : ranges_) {
         if (!range_allowed(r, q)) continue;
-        const uint32_t a = r.first + r.head, b = r.first + r.count - r.tail;
+        const uint32_t a = r.first + r.head, b = r.first + r.count - tail_of(r, q);
         const float bias = range_bias(r, q);
         if (bias >= best) { skipped += 2 * (b - a); continue; }
         for (int m = 0; m < 2; ++m) {
@@ -332,7 +335,7 @@ MotionMatch MotionDatabase::search_reference(const MotionQuery& q) const {
     normalise(q.raw, qn);
     for (const MotionRange& r : ranges_) {
         if (!range_allowed(r, q)) continue;
-        for (uint32_t i = r.first + r.head; i < r.first + r.count - r.tail; ++i) {
+        for (uint32_t i = r.first + r.head; i < r.first + r.count - tail_of(r, q); ++i) {
             for (int m = 0; m < 2; ++m) {
                 // The candidate's own features, mirrored for real, against the query as given.
                 raw_features(i, m != 0, raw);

@@ -6,6 +6,12 @@
 namespace vibe::anim {
 
 float capture_speed(float s, const MatcherParams& p) {
+    // (the walk band: a brisk walk is asked for as the captured walk's pace, the rate and stride warps play it faster)
+    if (p.walk_hold_hi > p.walk_hold_lo && s > p.walk_hold_lo) {
+        const float lo = p.walk_hold_lo, hi = p.walk_hold_hi, top = lo + (hi - lo) * 0.15f, out = hi + 0.6f;
+        if (s < hi) return lo + (s - lo) * 0.15f;
+        if (s < out) return top + (s - hi) * (out - top) / 0.6f;
+    }
     if (s <= p.walk_speed) return s;
     return p.walk_speed + (p.run_speed - p.walk_speed) * (1.0f - std::exp(-(s - p.walk_speed) / std::max(p.speed_knee, 1e-3f)));
 }
@@ -98,7 +104,9 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
         float pose_w = st.frame < 0 ? 0.0f : 1.0f;
         if (speed > p.fast_speed) pose_w *= p.fast_pose_weight;
         q.group_weight[kFootPos] = q.group_weight[kFootVel] = q.group_weight[kHipVel] = pose_w;
+        q.min_left = uint32_t(std::max(p.min_entry_left, 0.0f) * db.sample_rate());
         MotionMatch best = db.search(q);
+        if (best.frame < 0 && q.min_left > 0) { q.min_left = 0; best = db.search(q); }      // (nothing long enough: as before)
         if (best.frame < 0 && steady_band) { q.exclude_tags = in.exclude_tags; best = db.search(q); }
         st.last_fallback = false;
         if (best.frame >= 0 && best.group_cost[kTrajPos] + best.group_cost[kTrajDir] > p.fallback_traj_cost && pose_w > 0.0f) {

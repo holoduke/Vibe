@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <string>
 
 using namespace vibe;
@@ -127,13 +128,49 @@ TEST_CASE("gait: every scenario - no MotionBricks on plain ground, no pose that 
     for (const gait::Scenario& sc : gait::scenarios()) {
         INFO(sc.name);
         const gait::Metrics m = gait::run(*set, sc);
-        CHECK(m.mbricks == 0.0f);
-        // (guards, measured 2026-12-12 on the shipped set: the worst 58 degrees / 32 cm - a quarter turn at a run -, and
-        //  17 cm/s of planted slide - a turn about at a walk, where the body pivots on a planted foot: open)
+        // (the lab's stairs are MotionBricks' - mbricks_policy.h Loco::Stairs; nothing else is, the ramps included)
+        if (sc.name == "lab_stairs") CHECK(m.mbricks > 20.0f);
+        else CHECK(m.mbricks == 0.0f);
+        // (guards, measured 2026-12-12 on the shipped set: the worst 56 degrees / 32 cm - a quarter turn at a run -, and
+        //  18 cm/s of planted slide - the lab's 10-degree ramp on this fallback set; 3 on the LaFAN1 cook: open)
         CHECK(m.turn_pop < 75.0f);
         CHECK(m.pop_cm < 45.0f);
         CHECK(m.slide < 22.0f);
     }
+}
+
+TEST_CASE("gait: a stick pushed half way walks - the animation is asked for the stick's pace, not a run", "[anim][gait]") {
+    const AnimationSet* set = shipped();
+    if (!set) { WARN("assets/character/soldier.qanim not loaded: skipped"); return; }
+    // (b5754cf8's player_body.cpp read only the keys for the animation's wish: a controller's half push - the lab's 1.8 m/s walk -
+    //  was asked for at the keys' full 4 m/s, and a run was played slowly)
+    const gait::Metrics m = gait::run(*set, *gait::find_scenario("lab_walk"));
+    INFO("the clip played most: " << m.top_clip);
+    CHECK(m.top_clip.find("run") == std::string::npos);
+    CHECK(m.top_clip.find("Rushed") == std::string::npos);
+    CHECK(m.slide < 3.0f);
+}
+
+TEST_CASE("matcher: the walk band asks for a brisk walk at the captured walk's pace, and catches up above it", "[anim][gait]") {
+    MatcherParams p;
+    p.walk_speed = 6.0f;                                // (the cruise mapping out of the way)
+    CHECK(capture_speed(1.2f, p) == 1.2f);              // (off: as it was)
+    CHECK(capture_speed(1.8f, p) == 1.8f);
+    AnimTuning t;
+    player_walk_band(t, false);
+    p.walk_hold_lo = t.matcher.walk_hold_lo; p.walk_hold_hi = t.matcher.walk_hold_hi;
+    CHECK(capture_speed(1.2f, p) == 1.2f);
+    CHECK(capture_speed(1.8f, p) < 1.5f);               // (a 1.8 m/s walk asked for as a ~1.46 m/s one)
+    float last = capture_speed(0.5f, p);
+    for (float s = 0.5f; s < 4.0f; s += 0.01f) {        // (never going back down, no jump)
+        const float c = capture_speed(s, p);
+        CHECK(c >= last - 1e-4f);
+        CHECK(c - last < 0.05f);
+        last = c;
+    }
+    CHECK(std::abs(capture_speed(3.0f, p) - 3.0f) < 1e-4f);      // (a run: as it was)
+    player_walk_band(t, true);                          // (aiming: off)
+    CHECK(t.matcher.walk_hold_hi == 0.0f);
 }
 
 TEST_CASE("gait: not aiming, the body runs to the side as a run - it does not sidestep at 4 m/s", "[anim][gait]") {

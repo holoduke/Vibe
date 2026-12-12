@@ -12,6 +12,7 @@
 #include "anim/character_animator.h"
 #include "anim/gait_meter.h"
 #include "anim/pace_sync.h"
+#include "anim/player_tuning.h"
 
 #include <functional>
 #include <string>
@@ -24,6 +25,7 @@ struct Keys {                        // what the player does at a moment
     float ax = 0.0f, ay = 0.0f;      // the stick (x right, y forward; keys = 1)
     bool  sprint = false, aiming = false;
     float view_yaw = 0.0f;           // radians (the mouse)
+    bool  stick = false;             // pushed on a controller's stick (the lab's scripts), not with the keys
 };
 
 struct Scenario {
@@ -32,6 +34,12 @@ struct Scenario {
     float seconds;                   // measured
     float slope_deg;                 // the ground rises ahead along -z
     std::function<Keys(float)> keys; // t from the start of the measured part (0 in the preroll)
+    // (2026-12-12, "gait3") ON THE LAB'S FLOOR (game/animlab_layout.h): its boxes are the capsule's world (the stairs by the
+    // controller's own step-up), its sloping pads are floors as game_loop.cpp makes them (snap up, sticky down), the feet
+    // drawn from the eye's step-smoothed height, the animator's ground the lab's floor_at - the ramps and stairs offline
+    bool  lab_floor = false;
+    glm::vec2 start{0.0f};           // where it starts (lab: the scenario's spot)
+    float yaw0 = 0.0f;               // the spot's yaw: the keys' view_yaw is from it
 };
 
 const std::vector<Scenario>& scenarios();
@@ -52,6 +60,9 @@ struct Options {
     bool  pace_sync = true;                              // ... and the drawn root follows its own pace (false: the request only)
     PaceParams pace_params{};
     bool  slow_push = true;                              // the prediction's slow-pace push (AnimTuning::predict_slow_push)
+    bool  stick_moves = true;                            // player_body.cpp tells the animation the stick's pace (false: b5754cf8 - the keys' full pace)
+    bool  walk_band = true;                              // player_body.cpp: the player's walk band (anim/player_tuning.h), not aiming
+    bool  player_tuning = true;                          // ... and the rest of anim/player_tuning.h (false: the shared defaults)
     std::vector<std::pair<std::string, float>> tune;     // AnimTuning switches by name (gait_harness.cpp apply_tune)
 };
 

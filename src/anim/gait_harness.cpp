@@ -62,22 +62,41 @@ std::vector<Scenario> make_scenarios() {
         { "aim_walk",       2.0f, 6.0f, 0.0f, k_aim_walk },
         { "slope",          2.0f, 6.0f, 8.0f, k_slope },
     };
-    // the animation lab's scripts (game/animlab_script.h), those on flat ground, after its settling second standing
+    // the animation lab's scripts (game/animlab_script.h) on the lab's own floor, from their spots, after its settling second
     for (const game::animlab::Scenario& ls : game::animlab::scenarios()) {
-        const std::string n = ls.name;
-        if (n.rfind("ramp", 0) == 0 || n == "stairs") continue;
         const game::animlab::Scenario* lp = &ls;
-        s.push_back({ "lab_" + n, game::animlab::kSettle, game::animlab::duration(ls), 0.0f, [lp](float t) {
+        Scenario sc{ "lab_" + std::string(ls.name), game::animlab::kSettle, game::animlab::duration(ls), 0.0f, [lp](float t) {
             const game::animlab::Cmd c = game::animlab::sample(*lp, t);
-            Keys k; k.ax = c.ax; k.ay = c.ay; k.sprint = c.sprint; k.aiming = c.aim; k.view_yaw = c.yaw;
+            Keys k; k.ax = c.ax; k.ay = c.ay; k.sprint = c.sprint; k.aiming = c.aim; k.view_yaw = c.yaw; k.stick = true;
             return k;
-        } });
+        } };
+        sc.lab_floor = true;
+        sc.start = ls.spot.xz;
+        sc.yaw0 = ls.spot.yaw;
+        s.push_back(std::move(sc));
     }
     return s;
 }
 
-struct Ground { float tan_slope; };
-float ground_fn(void* u, float, float z) { return -z * static_cast<const Ground*>(u)->tan_slope; }
+// The ground: an even slope along -z, or the animation lab's floor (its boxes and pads, up to 0.6 m over the feet - as
+// player_body.cpp anim_ground_height takes a floor)
+struct Ground {
+    float tan_slope = 0.0f;
+    const std::vector<game::animlab::Box>* boxes = nullptr;
+    const std::vector<game::animlab::Pad>* pads = nullptr;
+    float feet_y = 0.0f;
+};
+float ground_fn(void* u, float x, float z) {
+    const Ground* g = static_cast<const Ground*>(u);
+    if (g->boxes) return game::animlab::floor_at(*g->boxes, *g->pads, x, z, g->feet_y + 0.6f);
+    return -z * g->tan_slope;
+}
+float pad_top(const std::vector<game::animlab::Pad>& pads, float x, float z) {      // (internal.h sloped_pad_top)
+    float g = -1e9f;
+    for (const game::animlab::Pad& p : pads)
+        if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) g = std::max(g, p.h0 + (p.h1 - p.h0) * (x - p.x0) / std::max(p.x1 - p.x0, 0.01f));
+    return g;
+}
 
 void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few switches to find a cause: vibe_animgait --tune.<name>=<v>)
     if (k == "foot_lock") tu.foot_lock = v != 0.0f;
@@ -114,14 +133,25 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     const SkeletonDef& sk = rt.skeleton();
     const Rig& rig = rt.rig();
     const float dt = 1.0f / 60.0f;
-    Ground gr{ std::tan(sc.slope_deg / kDeg) };
+    Ground gr;
+    gr.tan_slope = std::tan(sc.slope_deg / kDeg);
+    std::vector<game::animlab::Box> lab_boxes;
+    std::vector<game::animlab::Pad> lab_pads;
+    std::vector<collision::AABB> world{ { glm::vec3(-1e5f, -1.0f, -1e5f), glm::vec3(1e5f, 0.0f, 1e5f) } };
+    if (sc.lab_floor) {
+        game::animlab::layout(lab_boxes, lab_pads);
+        world.clear();
+        for (const game::animlab::Box& b : lab_boxes) world.push_back({ b.lo, b.hi });
+        gr.boxes = &lab_boxes; gr.pads = &lab_pads;
+    }
+    const bool has_ground = sc.lab_floor || gr.tan_slope != 0.0f;
     game::Player p;
-    p.position = glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
+    p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y, sc.start.y);
     p.on_ground = true;
-    const std::vector<collision::AABB> world{ { glm::vec3(-1e5f, -1.0f, -1e5f), glm::vec3(1e5f, 0.0f, 1e5f) } };
     CharacterAnimator an(set);
     if (opt.matcher) an.tuning.matcher = *opt.matcher;
     if (opt.inertial_halflife > 0.0f) an.tuning.inertial_halflife = opt.inertial_halflife;
+    if (opt.player_tuning) apply_player_tuning(an.tuning);      // (player_body.cpp: anim/player_tuning.h)
     an.tuning.predict_slow_push = opt.slow_push;
     for (const auto& [k, v] : opt.tune) apply_tune(an.tuning, k, v);
     {   // the third-person weapon style (tps.cpp tps_weapon_style), as vibe_animbench posture
@@ -131,7 +161,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     }
     // tps.cpp tps_body_frame: the aim springs after the view; the body after the aim (aiming, or third_person_strafe) or
     // after its travel (face_travel: the default since 2026-12-12)
-    float aim_yaw = 0.0f, aim_v = 0.0f, body_yaw = 0.0f, body_v = 0.0f;
+    float aim_yaw = sc.yaw0, aim_v = 0.0f, body_yaw = sc.yaw0, body_v = 0.0f;
     bool turning = false;
     float aim_w = opt.face_travel ? 0.0f : 1.0f, aim_w_v = 0.0f, view_rate = 0.0f, last_view = 0.0f;
     PaceSync pace;
@@ -143,16 +173,28 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     const int n_pre = int(std::lround(sc.preroll / dt)), n = int(std::lround(sc.seconds / dt));
     for (int i = -n_pre; i < n; ++i) {
         const float t = float(i) * dt;
-        const Keys k = sc.keys(std::max(t, 0.0f));
+        Keys k = sc.keys(std::max(t, 0.0f));
+        k.view_yaw += sc.yaw0;
         game::PlayerInput pin{};
         pin.ax = k.ax; pin.ay = k.ay; pin.sprint = k.sprint; pin.aiming = k.aiming;
         p.yaw = k.view_yaw;
-        game::update_player(p, pin, world, dt * 0.5f);      // (the game's 120 Hz physics)
-        game::update_player(p, pin, world, dt * 0.5f);
+        for (int step = 0; step < 2; ++step) {      // (the game's 120 Hz physics)
+            const bool was_on_ground = p.on_ground;
+            game::update_player(p, pin, world, dt * 0.5f);
+            if (sc.lab_floor) {      // (a sloping pad is a floor: game_loop.cpp - snapped up onto it, held down on it)
+                const float half = game::Player::kHalfExtents.y, feet_now = p.position.y - half;
+                float h0 = pad_top(lab_pads, p.position.x, p.position.z);
+                if (h0 < feet_now - 0.7f) h0 = -1e9f;
+                if (feet_now < h0) { p.position.y = h0 + half; if (p.velocity.y < 0.0f) p.velocity.y = 0.0f; p.on_ground = true; }
+                else if (h0 > -1e8f && was_on_ground && !p.on_ground && p.velocity.y <= 0.5f && feet_now - h0 < 0.45f) {
+                    p.position.y = h0 + half; p.velocity.y = 0.0f; p.on_ground = true;
+                }
+            }
+        }
         // the body frame
         spring_angle(aim_yaw, aim_v, k.view_yaw, 0.035f, dt);
         const glm::vec2 hv(p.velocity.x, p.velocity.z);
-        const bool keys = std::abs(k.ax) > 0.0f || std::abs(k.ay) > 0.0f;
+        const bool keys = std::abs(k.ax) > 0.0f || std::abs(k.ay) > 0.0f;      // (tps.cpp: the keys or the stick - the lab sets both, a controller the keys over 35 %)
         const bool moving = keys && glm::dot(hv, hv) > 0.36f;
         const bool aim = !opt.face_travel || k.aiming;      // (tps.cpp: third_person_strafe, or the right mouse)
         const float twist = wrap_pi(aim_yaw - body_yaw);
@@ -178,11 +220,16 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         const glm::vec3 wish = vf * mv.y + vr * mv.x;
         glm::vec3 desired(0.0f);
         if (glm::dot(wish, wish) > 1e-6f) desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint, false, k.aiming) * std::min(glm::length(mv), 1.0f);
+        const glm::vec3 capsule_wish = desired;      // (the controller always had the stick)
+        if (k.stick && !opt.stick_moves && glm::dot(wish, wish) > 1e-6f)      // (b5754cf8's player_body.cpp read only the keys: the full pace, whatever the stick's push)
+            desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint, false, k.aiming);
         glm::vec3 feet = p.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f) - fwd * 0.11f;
         // the drawn root's human pace and soft sync (pace_sync.h; player_body.cpp)
-        const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), hv, glm::vec2(desired.x, desired.z), opt.pace_params, dt, opt.pace);
+        const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), hv, glm::vec2(capsule_wish.x, capsule_wish.z), opt.pace_params, dt, opt.pace);
         if (opt.pace_sync) { feet.x = drawn.x; feet.z = drawn.y; }
-        feet.y = ground_fn(&gr, feet.x, feet.z);
+        if (sc.lab_floor) feet.y = p.position.y - game::Player::kHalfExtents.y - p.step_smooth_offset;      // (player_body.cpp: the eye less its height)
+        else feet.y = ground_fn(&gr, feet.x, feet.z);
+        gr.feet_y = feet.y;
 
         CharacterAnimationInput in;
         in.dt = dt;
@@ -198,6 +245,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.face_travel = opt.face_travel && !aim;
         in.view_yaw_rate = view_rate;
         if (gr.tan_slope != 0.0f) in.velocity.y = -in.velocity.z * gr.tan_slope;
+        if (sc.lab_floor) in.velocity.y = p.velocity.y;
         in.desired_velocity = desired;
         in.facing_yaw = body_yaw;
         in.aim_yaw = std::clamp(wrap_pi(aim_yaw - body_yaw), -1.55f, 1.55f) * aim_w;
@@ -212,7 +260,8 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.held = HeldItem::Rifle;
         in.has_aim_point = true;
         in.aim_point = in.eye_local + glm::vec3(std::sin(in.aim_yaw) * 30.0f, 0.0f, -std::cos(in.aim_yaw) * 30.0f);
-        if (gr.tan_slope != 0.0f) { in.ground_height = ground_fn; in.ground_user = &gr; }
+        if (has_ground) { in.ground_height = ground_fn; in.ground_user = &gr; }
+        player_walk_band(an.tuning, k.aiming, opt.walk_band);      // (player_body.cpp: anim/player_tuning.h)
         an.update(in);
 
         // the MotionBricks policy (selective), as mbricks_player.cpp classifies the player
@@ -232,7 +281,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         // ---- measures ----
         const auto model = an.model();
         const AnimDebug& g = an.debug();
-        meter.frame(model, an.local(), feet, body_yaw, g, glm::length(hv), dt, i >= 0, t, gr.tan_slope != 0.0f ? ground_fn : nullptr, &gr, mb_on);
+        meter.frame(model, an.local(), feet, body_yaw, g, glm::length(hv), dt, i >= 0, t, has_ground ? ground_fn : nullptr, &gr, mb_on);
         const bool sw = g.switches != last_sw;
         last_sw = g.switches;
         if (static const char* tr = std::getenv("VIBE_GAIT_TRACE"); tr && i >= 0 && (*tr == '*' || sc.name == tr)) {      // VIBE_GAIT_TRACE=<scenario|*>: every frame of the harness's run on stdout
@@ -243,10 +292,14 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 ext[s] = glm::length(pf - pu) / (glm::length(pl - pu) + glm::length(pf - pl));
             }
             const int pj = meter.last_pop_joint();
-            std::printf("  t %.3f pop %5.1f %-12s turn %5.1f | %s %.2f%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
+            if (g.match.frame >= 0) {      // (the last search's best: how many frames of its piece were left after it)
+                const MotionRange& r = set.db.range_of(uint32_t(g.match.frame));
+                std::printf("  best %d left %d tail %u cost %.2f cur %.2f%s", g.match.frame, int(r.first + r.count) - g.match.frame, r.tail, double(g.match.cost), double(g.current_cost), g.fallback ? " FB" : "");
+            }
+            std::printf("  t %.3f pop %5.1f %-12s turn %5.1f | %s %.2f%s%s | lock %d%d contact %d%d lag %.3f %.3f ext %.3f %.3f knee %.1f slide %.0f %.0f | rate %.2f stride %.2f warp %.2f | v %.2f anim %.2f e %.3f\n",
                         double(t), double(meter.last_pop()), pj >= 0 ? sk.names[size_t(pj)].c_str() : "-", double(meter.last_turn()), g.clip >= 0 ? rt.clip(g.clip).name.c_str() : "-",
                         double(g.clip_time), g.mirrored ? " M" : "", sw ? " SWITCH" : "", int(g.locked[0]), int(g.locked[1]), int(g.contact[0]), int(g.contact[1]),
-                        double(g.lock_lag[0]), double(g.lock_lag[1]), double(ext[0]), double(ext[1]), double(meter.last_knee()),
+                        double(g.lock_lag[0]), double(g.lock_lag[1]), double(ext[0]), double(ext[1]), double(meter.last_knee()), double(meter.last_slide(0)), double(meter.last_slide(1)),
                         double(g.rate), double(g.stride), double(g.warp), double(g.speed),
                         double(g.anim_speed), double(g.inertial_energy));
         }

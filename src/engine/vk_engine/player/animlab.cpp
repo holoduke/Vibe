@@ -406,7 +406,16 @@ void VulkanEngine::animlab_after_pose() {
         const int j = S.j_feet[k];
         if (j < 0 || size_t(j) >= m.size()) continue;
         const glm::vec3 p(body_model_ * glm::vec4(glm::vec3(m[size_t(j)][3]), 1.0f));
+        const double before = R.slide.sum;
         R.slide.add(k, p, anim_ground_height(p.x, p.z, feet_y), d.contact[k], dt);
+        // VIBE_ANIMLAB_SLIDE_LOG=<cm/s>: every planted foot that slides faster than that in one frame, with the animator's state (gait3)
+        static const float kSlideLog = std::getenv("VIBE_ANIMLAB_SLIDE_LOG") ? float(std::atof(std::getenv("VIBE_ANIMLAB_SLIDE_LOG"))) : -1.0f;
+        if (kSlideLog > 0.0f && R.slide.sum - before > double(kSlideLog))
+            log::infof("[animlab] slide %s t %.2f foot %d %.0f cm/s: clip %s %.2f%s, lock %d%d contact %d%d lag %.3f %.3f, rate %.2f stride %.2f warp %.2f, speed %.2f anim %.2f, inert %.2f, mode %s, yaw %.3f, mbricks %d",
+                       S.cur >= 0 ? lab::scenarios()[size_t(S.cur)].name : "-", double(S.t - lab::kSettle), k, R.slide.sum - before,
+                       d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", double(d.clip_time), d.mirrored ? " M" : "", int(d.locked[0]), int(d.locked[1]),
+                       int(d.contact[0]), int(d.contact[1]), double(d.lock_lag[0]), double(d.lock_lag[1]), double(d.rate), double(d.stride), double(d.warp), double(d.speed),
+                       double(d.anim_speed), double(d.inertial_energy), d.mode, double(player_.yaw), int(mbricks_player::policy_now().model));
     }
     if (S.j_hips >= 0 && size_t(S.j_hips) < m.size()) R.hips.add(m[size_t(S.j_hips)][3].x);
     R.switches.add_count(d.switches, dt);

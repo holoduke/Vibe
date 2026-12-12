@@ -39,6 +39,7 @@
 #include "engine/vk_engine/player/lafan_prep.h"
 #include "engine/vk_engine/player/seat_body.h"
 #include "anim/pace_sync.h"
+#include "anim/player_tuning.h"
 #include "engine/vk_engine/state/player_seat.h"
 
 #include <GLFW/glfw3.h>
@@ -267,6 +268,7 @@ void VulkanEngine::init_player_body() {
         return;
     }
     body_animator_ = std::make_unique<anim::CharacterAnimator>(anim_set_);
+    anim::apply_player_tuning(body_animator_->tuning);      // (the player's own: anim/player_tuning.h)
     apply_anim_tuning(body_animator_->tuning);
     anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
     log::infof("[body] animation: %s, %d clips (%.1f MB compressed), motion database %u frames (%.1f MB), %zu jumps",
@@ -625,17 +627,10 @@ void VulkanEngine::update_player_body(float dt) {
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
     }
-    {
-        glm::vec3 wish(0.0f);
-        if (last_pin_.fwd) wish += view_fwd;
-        if (last_pin_.back) wish -= view_fwd;
-        if (last_pin_.right) wish += view_right;
-        if (last_pin_.left) wish -= view_right;
-        if (glm::dot(wish, wish) > 1e-6f && state_ == State::Playing && !fly_mode_) {
-            const float mult = game::pace_mult(last_pin_.sprint, last_pin_.crawl, last_pin_.aiming) * (1.0f - 0.55f * glm::clamp(last_pin_.wade, 0.0f, 1.0f));
-            in.desired_velocity = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * mult;
-        }
-    }
+    // (the wish: the keys OR the stick, as far as it is pushed - pace_wish above. 2026-12-12, "gait3": only the keys were read
+    //  here, so with a controller the animation was never told where the player goes - the request was a stop every frame
+    //  while the body ran; the animation lab, whose scripts push the stick, measured that)
+    if (glm::dot(pace_wish, pace_wish) > 1e-6f) in.desired_velocity = pace_wish;
     if (pace_on) {      // (the drawn root's own velocity and the human pace: anim/pace_sync.h, above)
         in.velocity = glm::vec3(pace.drawn_vel.x, player_.velocity.y, pace.drawn_vel.y);
         in.pace = true;
@@ -835,6 +830,7 @@ void VulkanEngine::update_player_body(float dt) {
             mw.ground_user = &ga_user;
             in.base_override = mbricks_player::tick(anim_set_, in, *body_animator_, body_model_, mw, frame_number_);
         }
+        anim::player_walk_band(body_animator_->tuning, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
         PoseJob job{ body_animator_.get(), &in, S };
         pose_update_all(&job, 1);
         // (SWAY - people/sway_people.cpp: the player's own loose cloth and long hair, on a MetaHuman body that has any)

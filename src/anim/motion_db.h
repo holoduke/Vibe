@@ -72,6 +72,10 @@ struct MotionQuery {
     // plays where nothing of the backbone comes within this much (docs/animation/locomotion_data.md "The filler's cost").
     float    filler_cost = kDefaultFillerCost;
     static constexpr float kDefaultFillerCost = 1.0f;
+    // (2026-12-12, "gait3") A jump lands only where at least this many frames of the range are left BEFORE its tail: the
+    // aimed back-walk (loco_back_masculinity_001) played on into its slowing tail and jumped back to the same step mirrored, a
+    // one-step loop. Measured mixed (docs/animation/lafan.md "Motion, round 2"), so off by default (MatcherParams::min_entry_left).
+    uint32_t min_left = 0;
 };
 
 struct MotionMatch {

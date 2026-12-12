@@ -526,6 +526,9 @@ int motion_main(int argc, char** argv) {
         else if (a.rfind("--pace_stop=", 0) == 0) opt.pace_params.stop_time = float(std::atof(argv[i] + 12));
         else if (a.rfind("--max_offset=", 0) == 0) opt.pace_params.max_offset = float(std::atof(argv[i] + 13));
         else if (a == "--nopush") opt.slow_push = false;
+        else if (a == "--stickbug") opt.stick_moves = false;      // (b5754cf8's tps.cpp: a pushed stick did not count as moving)
+        else if (a == "--noband") opt.walk_band = false;
+        else if (a == "--noplayer") { opt.player_tuning = false; opt.walk_band = false; }      // (the shared tuning, not anim/player_tuning.h)
         else if (a.rfind("--halflife=", 0) == 0) opt.inertial_halflife = float(std::atof(argv[i] + 11));
         else if (a.rfind("--tune.", 0) == 0) {
             const size_t eq = a.find('=');
@@ -540,6 +543,9 @@ int motion_main(int argc, char** argv) {
             else if (k == "steady_keep_ratio") mp.steady_keep_ratio = v;
             else if (k == "search_interval") mp.search_interval = v;
             else if (k == "steady_max_speed") mp.steady_max_speed = v;
+            else if (k == "min_entry_left") mp.min_entry_left = v;
+            else if (k == "walk_hold_lo") mp.walk_hold_lo = v;
+            else if (k == "walk_hold_hi") mp.walk_hold_hi = v;
             else std::fprintf(stderr, "unknown matcher parameter %s\n", k.c_str());
         } else only.push_back(a);
     }

@@ -305,7 +305,96 @@ on plain ground, guards on pops and slide in every scenario, running sideways no
 out without bending the knees.
 
 Open: the walking turn about (the travel reverses under a planted foot: no turn takes to match); the run's and sprint's
-one-stride pieces (above); the lab's 20-degree ramp and stairs are not in the offline harness (they need the lab's floor).
+one-stride pieces (above). (The ramps and stairs: in the harness since round 2, below.)
+
+## Motion, round 2 (2026-12-12, agent "gait3")
+
+The lab on 9e489dd8's data after b5754cf8 measured a run's turn about at 20.7 cm/s planted slide (one frame 11.5 m/s), the
+back-pedal 14.4, the 20-degree ramp 22.3, the stairs 10.7, and the 1.78 m/s walk playing a run slowly; the offline harness
+showed none of it. Now it runs EVERY lab scenario on the lab's own floor (`Scenario::lab_floor`: game/animlab_layout.h's
+boxes are the capsule's world - the stairs by the controller's step-up -, its sloping pads floors as game_loop.cpp makes them,
+the feet drawn from the eye's step-smoothed height, the animator's ground `floor_at`; from the scenario's spot and yaw), with
+the lab's input as the lab gives it (the stick AND the keys over 5 % - `Keys::stick`), and `VIBE_GAIT_TRACE` also prints each
+foot's planted slide this frame and the last search's best (frames left in its piece). In the game:
+`VIBE_ANIMLAB_SLIDE_LOG=<cm/s>` logs every planted foot that slides faster than that in one frame, with the animator's state.
+
+1. **A controller's stick was read as the keys' full pace.** player_body.cpp built the animation's wish (`desired_velocity`)
+   from the four keys only - window.cpp sets them from the stick over 35 % (the lab from 5 %) - normalised to the FULL pace:
+   the stick pushed half way walks the capsule at 1.8 m/s and the animation was asked for a 4 m/s run, so a run was played
+   slowly (the lab's walk: `loco_run_normal_005`). Now the wish is the keys OR the stick, as far as it is pushed
+   (`pace_wish`). tps.cpp's `moving` (does the body turn to its travel) also counts the stick now, for a push under 35 %.
+   Offline (`--stickbug` = b5754cf8): the lab's walk plays `loco_walk_normal_017` (was the run).
+2. **The ramps: feet let go while the legs' warp swings.** At the worst frames the clip has the foot down and the lock is off -
+   released because the orientation warp swung faster than `lock_max_warp_rate` (6 rad/s) at the crest and through the turn,
+   so the planted foot slid with the pose (5 - 7 m/s for a frame or two). For the player 12 rad/s (`anim/player_tuning.h`):
+   ramp 10 8.7 -> 3.2, ramp 20 7.6 -> 2.1, the lab's strafe 2.0 -> 1.2, the running strafe 9.4 -> 4.9 cm/s; the stairs one
+   frame of 745. 100 (never) slid a little less but popped more; the NPC world keeps 6 (not measured).
+3. **The walk band.** The clean walks top out near 1.4 m/s: the player's request between 1.4 and 2.0 m/s is asked for at about
+   1.46 m/s (`MatcherParams::walk_hold_lo / hi`, not while aiming - `anim/player_tuning.h`), the rate / stride warps play it at
+   the real speed (1.8 m/s: rate 1.29 of 1.5). The walk: slide 1.6 -> 0.3 cm/s, flips 0.17 -> 0, the slope 2.3 -> 1.3; pops a
+   little up (walk 7.1 -> 9.0 cm, turn 13 -> 17 degrees), a walk's start and stop slides more (0.4 -> 1.2 cm/s). Raising the
+   default walk pace instead was not tried: a gameplay change.
+4. **Short pieces' mirror loops.** The aimed back-walk's loop is not forced by a piece's end: the trace shows the piece 40
+   frames from its end at the jump, 31 of them its tail - the performer slows there, the path no longer fits and the same step
+   mirrored fits better. A "don't land fewer than N frames before the piece's tail" rule (`MotionQuery::min_left`,
+   `MatcherParams::min_entry_left`, `--mp.min_entry_left=<s>`): 0.35 s ends that loop (aimed walk flips 1.0 -> 0) and halves
+   the 20-degree ramp, but a quarter turn at a run slid 1.8 -> 11 cm/s and the fallback set's ramp 18 -> 24; 0.2 - 0.5 all
+   mixed. Kept, OFF by default. The cure is in the data (the back-walk's tail trimmed or loop-closed).
+5. **A plant-pivot for the turn about** was not built: the back-pedal is a turn and a walk at 1.1 cm/s offline.
+6. **The shipped fallback's turn pop (13 -> 25 degrees, round 1)** is gone on 9e489dd8's soldier.qanim (the walk plays the
+   clean `loco_walk_normal_007`, 12.8 degrees with or without the slow-pace push). Its walking turn about with the walk band:
+   3.5 -> 11.7 cm/s (open: the fallback set only).
+
+Offline, LaFAN1 cook v3 on 9e489dd8 (b5754cf8 = `--stickbug --noplayer`), planted slide cm/s / pop cm / turn pop degrees:
+
+| scenario | b5754cf8 | gait3 |
+|---|---|---|
+| walk 1.8 (keys) | 1.6 / 7.1 / 13.4 | 0.3 / 9.0 / 16.6 |
+| walk start + stop | 0.4 / 6.3 / 12.0 | 1.2 / 9.1 / 19.0 |
+| turn about walking | 1.9 / 11.0 / 17.0 | 0.8 / 13.2 / 18.3 |
+| strafe run (keys) | 9.4 / 15.1 / 23.2 | 4.9 / 15.1 / 23.2 |
+| slope 8 deg | 2.3 / 4.8 / 11.7 | 1.3 / 6.7 / 11.5 |
+| lab_walk (stick 45 %) | 0.0 / 4.6 / 12.6 (a slowed run) | 0.4 / 9.0 / 16.6 (a walk) |
+| lab_turn180 | 4.4 / 20.2 / 34.6 | 4.4 / 20.2 / 32.8 |
+| lab_strafe | 2.0 / 18.4 / 25.3 | 1.2 / 18.4 / 25.3 |
+| lab_backpedal | 0.7 / 11.0 / 22.3 | 1.1 / 11.2 / 20.4 |
+| lab_ramp10 | 8.7 / 14.6 / 34.8 | 3.2 / 17.8 / 34.8 |
+| lab_ramp20 | 7.6 / 16.3 / 36.7 | 2.1 / 16.3 / 36.7 |
+| lab_stairs (MotionBricks 50 %) | 11.3 / 21.7 / 30.1 | 7.3 / 16.8 / 30.1 |
+
+IN THE GAME, the animation lab (`tools/anim/animlab.sh <shot> all BUILD=<name>`), main b5754cf8 against gait3 - planted slide
+cm/s (worst frame), hips p2p cm, switches / flips a second, pop cm:
+
+| scenario | main b5754cf8 | gait3 |
+|---|---|---|
+| walk | 0.6 (2), 3.9, 1.50 / 1.00, 7.5 - plays `loco_run_normal_005` | 2.7 (430), 3.6, 1.34 / 0.50, 10.8 - plays `loco_walk_normal_014` |
+| run | 1.8 (97), 3.3, 1.67 / 1.00, 18.5 | 1.8 (100), 3.3, 1.67 / 1.00, 18.6 |
+| sprint | 2.0 (88), 3.3, 3.68 / 1.34, 16.5 | the same |
+| start_stop | 3.2 (333), 3.6, 2.00 / 1.27, 18.4 | 4.2 (333), 4.6, 2.00 / 1.07, 18.4 |
+| turn90 | 1.1 (33), 4.4, 2.98 / 1.54, 18.4 | 2.6 (327), 4.4, 2.98 / 1.44, 16.8 |
+| turn180 | 20.7 (1154), 5.2, 3.16 / 1.71, 18.5 | the same |
+| strafe | 7.6 (437), 8.0, 2.90 / 1.90, 14.9 | 6.1 (437), 8.0, 2.90 / 1.90, 14.9 |
+| backpedal | **14.4** (333), 5.3, 2.58 / 2.00, 7.9 | **0.9** (11), 4.9, 2.15 / 1.15, 10.8 |
+| aim_walk | 3.5 (471), 4.1, 2.82 / 1.55, 16.9 | 2.9 (226), 4.1, 2.82 / 1.55, 16.9 |
+| aim_sweep, aim_sweep_walk, shoot | 2.9 / 2.3 / 1.4 | the same |
+| ramp10 | **7.7** (355), 5.9, 1.95 / 0.98, 14.6 | **1.4** (30), 5.9, 1.95 / 0.91, 14.6 |
+| ramp20 | 22.3 (626), 6.8, 2.62 / 1.74, 27.2 | 20.6 (626), 6.8, 2.62 / 1.68, 23.2 |
+| stairs (MotionBricks 52 %) | **10.7** (430), 8.8, 2.25 / 1.24, 18.4 | **4.3** (328), 8.1, 2.25 / 0.90, 18.4 |
+
+What the lab's slide log (`VIBE_ANIMLAB_SLIDE_LOG=300`) says of what is left:
+- the run's turn about (20.7, unchanged): at 2.47 - 2.52 s, the body round, the matcher plays a turning run
+  (`lafan_run2_s1_p44`) at 2.1 m/s under a body going 4.1 (rate 1.49, stride 1.61 - both at their limits); the held foot falls
+  17 cm behind, past the hold's limit at that pace, is let go with the clip's contact still down and slides 8 - 11.5 m/s for
+  four frames. Not reproduced offline (4.4 there): open. A plant-pivot turn (plant, turn, go) is the cure; not built.
+- the 20-degree ramp (20.6): the whole of it is the stop at the end, at the ramp's foot (`StartStop_FR` mirrored, speed 1.6 ->
+  0.6, the held foot 34 cm behind and let go) - not the ramp. Open.
+- the walk (2.7): its start (`Neutral_FR`, the inertialiser's offset 10, one frame of 430). It plays a walk now; before, a run
+  at 1.8 m/s that slid less on paper.
+- (each scenario's first frame logs a huge "slide": the lab's jump to the scenario's spot; the report leaves it out.)
+
+Strips: `build/trshot/gait3_before_<scenario>.png` / `gait3_after_<scenario>.png` (offline); the lab's: `build/trshot/
+gait3_lab_main/` and `gait3_lab_after/`. Tests `[gait]`: a stick pushed half way walks (not a run), the walk band's mapping
+(monotone, no jump, off when aiming), MotionBricks only on the stairs, guards over every lab scenario.
 
 ## For the other animation work
 

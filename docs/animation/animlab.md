@@ -113,8 +113,9 @@ swept through the step). Each begins with 1 s standing at its spot (not measured
 Each finished scenario appends a line to `<out>.csv` (`VIBE_ANIMLAB_OUT`, default `build/trshot/animlab`) and logs
 `[animlab] result <name>: ...` with the same numbers.
 
-Without the game (2026-12-12, agent "gait2"): `vibe_animgait motion <asset> lab_walk lab_strafe ...` runs the flat
-scenarios of this script (not the ramps and stairs) through the same controller and animator offline, measured with these
+Without the game (2026-12-12, agents "gait2", "gait3"): `vibe_animgait motion <asset> lab_walk lab_strafe ...` runs every
+scenario of this script on this floor (game/animlab_layout.h: the stairs by the controller's step-up, the ramps' pads as
+game_loop.cpp makes them - no MotionBricks model offline, only its policy's share) through the same controller and animator offline, measured with these
 same metrics (`src/anim/gait_meter.h` over `gait_metrics.h`) plus a joint-turn pop and the carrying knee - seconds for all
 of them, so a change can be tried before the lab is started (docs/animation/lafan.md "Motion").
 

@@ -575,7 +575,12 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   TO ITS TRAVEL unless aiming (`third_person_strafe` default off, settings version 4; `TpsState::faces_view`,
   `VulkanEngine::tps_faces_view`; the prediction: `CharacterAnimationInput::face_travel`, `view_yaw_rate`). MotionBricks'
   target windows also come from the `loco_` backbone (mbricks_planner.cpp `plain`). Numbers:
-  docs/animation/lafan.md "Motion". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
+  docs/animation/lafan.md "Motion". Round 2 ("gait3"): the harness runs every lab scenario on the lab's floor
+  (`Scenario::lab_floor`; ramps, stairs); player_body.cpp asks the animation for THE STICK'S PACE (the keys only, at their full
+  pace, made a half-pushed stick's walk a slowed run) and tps.cpp counts a pushed stick as moving; `VIBE_ANIMLAB_SLIDE_LOG`;
+  THE PLAYER'S OWN TUNING `src/anim/player_tuning.h` (player_body.cpp and the harness: the walk band `MatcherParams::
+  walk_hold_lo / hi` 1.4 - 2.0 m/s not aiming, `lock_max_warp_rate` 12); `MotionQuery::min_left` / `MatcherParams::
+  min_entry_left` (off: measured mixed) - docs/animation/lafan.md "Motion, round 2". (overlay), `VIBE_BODY_FRONT` / `_TURN` / `_WALK` / `_STRAFE` / `_AIR` /
   `_FIRE` / `_RELOAD`, `VIBE_ANIM_TUNE="name=value,..."`. R reloads (cosmetic; firing ends it).
 - **The clean locomotion backbone (2026-12-12, agent "locodata"; `docs/animation/locomotion_data.md`)**. Plain walks, 90-degree
   walking turns, runs and back-walks from the Bandai-Namco-Research-Motiondataset 1 / 2 (CC BY-NC 4.0: cooked clips may be

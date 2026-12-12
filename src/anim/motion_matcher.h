@@ -26,6 +26,14 @@ struct MatcherParams {
     float steady_time = 0.35f;
     float steady_keep_ratio = 0.65f;
     float steady_max_speed = 2.5f;      // game m/s: only the walking band (a run or sprint switching on is the start of a cut or a stop)
+    // SHORT PIECES (2026-12-12, "gait3"): a jump lands only where at least this many seconds of the piece are left before its tail
+    // (MotionQuery::min_left). 0 (off): 0.35 ended the aimed back-walk's mirror loop (flips 1.0 -> 0 a s) but a quarter turn at
+    // a run slid 1.8 -> 11 cm/s and the fallback set's ramp 18 -> 24 (vibe_animgait motion --mp.min_entry_left=<s>)
+    float min_entry_left = 0.0f;
+    // THE WALK BAND (2026-12-12, "gait3"): requests between walk_hold_lo and walk_hold_hi m/s are asked for at about walk_hold_lo
+    // (the clean walks top out near 1.4 m/s; the stick's 1.8 m/s walk otherwise found a slowed run), the warps play it at
+    // the real speed; above, the request catches up with the real speed by hi + 0.6. lo = hi: off.
+    float walk_hold_lo = 0.0f, walk_hold_hi = 0.0f;
     // Speed mapping game -> capture: 1:1 up to walk_speed, then easing toward run_speed.
     float walk_speed = 1.0f;
     float run_speed = 2.1f;
