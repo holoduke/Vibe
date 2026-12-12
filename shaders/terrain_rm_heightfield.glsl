@@ -45,6 +45,7 @@ bool g_rm_no_relief = false;
 // Only upward: shadows, collision and the grass's roots stay those of the marched surface.
 #define GND_SSDM ((int(scene.rm_perf.x) & 64) != 0)
 #define GND_LAYERS ((int(scene.rm_perf.x) & 128) != 0)     // (the ground's material layers close by: terrain_rm_main_ground.glsl)
+#define GND_ROCK ((int(scene.rm_perf.x) & 16384) != 0)     // (the rock's and the scree's deeper relief, displaced and marched round the eye: gnd_scan_relief, rk_march_* - VIBE_NO_ROCK_RELIEF=1 off)
 // The texture sampler's mip bias under an upscaler, as a positive number of mips (descriptors.cpp: bits 256..2048 of
 // rm_perf.x, in quarters; 2 at half size, 0 without an upscaler or at full size).
 #define RM_TEX_BIAS (float((int(scene.rm_perf.x) >> 8) & 15) * 0.25)
@@ -70,6 +71,20 @@ float rm_gl_fix_earth(float t, float lawn) { return GND_LAYERS ? RM_TEX_BIAS * (
 #endif
 const float kGndSsdmMax = 0.20;          // (ssdm.cpp kGndSsdmMax: keep the two the same; = the full displacement, as a wall stone gets)
 const float kSsdmReach  = 48.0;          // (ssdm.cpp kSsdmReach: the displacement pass's reach - keep the same)
+// HOW FAR THE GROUND'S SCAN STANDS OUT (m) for a scan height det (0..1) on ground whose rock share is rockw (2026-12-12,
+// agent "ground", round 3 - the owner: "rocky places ... much more high detailed ... just like the cobblestone, so we see
+// relief"): soil as before (what lies above 0.4 of its height, 7 cm), rock and scree more and deeper - up to 15 cm, from
+// 0.22 of the scan's height, so its ledges, cracks and stones stand out and its pits lie low. The displacement's height
+// (terrain_rm_main_ground.glsl gnd_h) and the near march of the rock (terrain_rm_ground_relief.glsl rk_march_*) both
+// come through here, so the marched shape round the eye is the displaced one further off.
+float gnd_scan_relief(float det, float rockw) {
+    if (!GND_ROCK) return mix(0.07, 0.09, rockw) * max(det - 0.4, 0.0) / 0.6;      // (as before 2026-12-12)
+    // (moderate: a first try at 15 cm from 0.22 of the scan smeared the steep faces into blocks - the displacement moves
+    //  pixels, most where the ground stands up; the shapes round the eye are the march's, rk_march_step)
+    float rk = smoothstep(0.05, 0.60, rockw) * (1.0 - smoothstep(0.70, 0.90, rockw));      // (steep faces as before)
+    float th = mix(0.40, 0.30, rk);
+    return mix(mix(0.07, 0.09, rockw), 0.11, rk) * max(det - th, 0.0) / (1.0 - th);
+}
 // The share of the near ground's relief the screen-space pass does NOT do at distance t: it is
 // turned down round the eye (ssdm_ground.frag kMaxPx - keep the two the same) and the parallax
 // march in terrain_rm_main_ground.glsl takes that share over.
@@ -1063,6 +1078,8 @@ vec2 roadWeights(vec2 q, out vec2 road_uv, out vec2 r_dir);      // (terrain_rm_
 #if !defined(VIBE_LITE)
 bool  gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site);      // (terrain_rm_ground_relief.glsl: the open ground's relief in the stones' march below)
 float gr_march_step(vec2 q, vec4 site);
+bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
+float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 #endif
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
@@ -1160,21 +1177,30 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             float back = min(hmax / -slope, min(1.2, t - 0.06));
             int pm = g_peb_mode;
             g_peb_mode = 2;
-            const int kS = 12;
-            float ta = t - back, dt = back / float(kS);
-            float t0 = ta, t1 = -1.0;
             vec4 gsite = vec4(0.0);                                  // (the open ground's relief joins the march where it is near: mole hills, clods, ruts)
 #if !defined(VIBE_LITE)
             bool gmarch = gr_march_begin(p, ro + rd * (t - back), inversesqrt(1.0 + dot(gr, gr)), t, gsite);
+            vec4 rsite = vec4(0.0);
+            vec3 rn_pl = normalize(vec3(-gr.x, 1.0, -gr.y));
+            bool rmarch = rk_march_begin(p, rn_pl, t, rsite);
 #else
-            const bool gmarch = false;
+            const bool gmarch = false, rmarch = false;
+            vec4 rsite = vec4(0.0); vec3 rn_pl = vec3(0.0, 1.0, 0.0);
 #endif
+            // (where the rock's scan is marched: a window of 9 cm of height, not the stones' 17 - its relief is fine, and 12 steps
+            //  over the long window came out as blocks and streaks; 24 over it cost +0.3 - 0.4 ms in terrain_hit at 640 x 360.
+            //  A stone taller than 9 cm on rock is cut flat at that height.)
+            if (rmarch) back = min(0.09 * nk * pw / -slope, min(1.2, t - 0.06));
+            int kS = rmarch ? 14 : 12;
+            float ta = t - back, dt = back / float(kS);
+            float t0 = ta, t1 = -1.0;
             for (int i = 0; i <= kS; ++i) {
                 float tt = ta + dt * float(i);
                 vec3  q  = ro + rd * tt;
                 float st = min(rm_pebbles(q.xz, tt), 0.17) * nk * pw;
 #if !defined(VIBE_LITE)
                 if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
+                if (rmarch) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
 #endif
                 if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) { t1 = tt; break; }
                 t0 = tt;
@@ -1186,6 +1212,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                     float st = min(rm_pebbles(q.xz, tm), 0.17) * nk * pw;
 #if !defined(VIBE_LITE)
                     if (gmarch) st = max(st, gr_march_step(q.xz, gsite) * nk);
+                    if (rmarch) st = max(st, rk_march_step(q, rn_pl, rsite) * nk);
 #endif
                     if (q.y - (hp + dot(gr, q.xz - p.xz)) < st) t1 = tm; else t0 = tm;
                 }

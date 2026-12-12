@@ -1043,6 +1043,11 @@ void VulkanEngine::run(const RunOptions& opts) {
             // depends on the machine's load, not on a number of frames).
             {
                 static const bool wait_full = std::getenv("VIBE_SHOT_WAIT_FULL") != nullptr;
+                // (... and while the hit pass's pipeline is: game_loop_test.cpp's views wait for it too, and a run ended
+                //  before its views had begun - never more than 30 000 frames of it; 2026-12-12)
+                static uint64_t hit_waited = 0;
+                const bool hit_wait = wait_full && !terrain_rm_build_[0].valid() && !terrain_water_pass_ready(false) && hit_waited < 30000;
+                if (hit_wait) { ++hit_waited; if (opts_.max_frames >= 0) ++opts_.max_frames; ++opts_.screenshot_after_frames; }
                 if (wait_full && terrain_rm_build_[0].valid()) {
                     if (opts_.max_frames >= 0) ++opts_.max_frames;
                     ++opts_.screenshot_after_frames;

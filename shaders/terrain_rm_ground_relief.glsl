@@ -287,4 +287,54 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     }
     return col;
 }
+// THE ROCK'S RELIEF ROUND THE EYE (2026-12-12, agent "ground", round 3 - the owner: "rocky places where there is no grass
+// much more high detailed ... just like the cobblestone, so we see relief"). Where the ground is rock or scree (the ground
+// layers' own rule: terrain_rm_main_ground.glsl "GROUND LAYERS" - rock by the slope, scree in patches in the band between
+// turf and rock), the near march of rm_patch_hit (terrain_rm_heightfield.glsl, the cobbles' and loose stones' technique)
+// follows the view ray down into the layer's own scanned height map, laid on the slope's plane as the layer is: its ledges,
+// cracks and stones get outlines and hide what lies behind them within 9 m, in the share the screen-space displacement
+// leaves there (the displacement does a gentler relief further off - gnd_scan_relief); the baked relief shadow shades it.
+// rk_march_begin ONCE a pixel: whether and which layer (site.x 0 none, 1 rock, 2 scree), its share (y), its mip (z),
+// which of the slope's two planes (w: 0 / 1); rk_march_step at each step: the height (m), one anti-tiled read.
+// (A vec4 for the site: the struct types of this file come after terrain_rm_heightfield.glsl, which calls these.)
+vec3 g_rk_base = vec3(0.0);
+bool rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site) {
+    site = vec4(0.0);
+    g_rk_base = p;
+    if (!GND_LAYERS || !GND_ROCK || t > 9.0) return false;
+    float rockw = 1.0 - smoothstep(0.5, 0.8, n_pl.y);
+    if (rockw < 0.05) return false;
+    if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 0.3) return false;
+    if (rm_hw_in(p.xz) && rm_hw_ad(p.xz, rm_hw_dh(p.xz).x) < 9.0) return false;
+    float sm = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw));
+    if (sm > 0.01) sm *= smoothstep(0.34, 0.60, tile_noise2(p.xz, 0.19, vec2(57.0)) * 0.7 + tile_noise2(p.xz, 0.71, vec2(11.0)) * 0.3);
+    bool scree = sm > 0.5;
+    // (not on steep faces: marched there - 45 - 55 degrees - the relief's risers stretched the scan into streaks and steps,
+    //  worse than the displacement alone; seen in the first two tries)
+    float share = (scree ? sm : smoothstep(0.15, 0.6, rockw)) * smoothstep(0.58, 0.70, n_pl.y);
+    if (share < 0.05) return false;
+    vec2 u0, u1; float w1; vec4 k0, k1;
+    rm_slope_proj(p, n_pl, u0, u1, w1, k0, k1);
+    float sc = scree ? 0.62 : 0.36;
+    int   ix = scree ? 43 : 45;
+    float lod = log2(max(t * 2.0 * scene.viewport.w * sc * float(textureSize(u_normal[ix], 0).x), 1.0));
+    site = vec4(scree ? 2.0 : 1.0, share * (1.0 - smoothstep(6.5, 9.0, t)), lod, w1 > 0.5 ? 1.0 : 0.0);
+    return true;
+}
+float rk_march_step(vec3 q, vec3 n_pl, vec4 site) {
+    // (the scan is read where the step stands over the surface, not at the step: on a face's own plane the step's height
+    //  slid the scan along the ray - a first try came out in blocks on the steep slope. q is put on the plane through the
+    //  march's ground point, which rk_march_begin keeps in g_rk_base.)
+    q -= n_pl * dot(q - g_rk_base, n_pl);
+    vec2 u0, u1; float w1; vec4 k0, k1;
+    rm_slope_proj(q, n_pl, u0, u1, w1, k0, k1);
+    bool scree = site.x > 1.5;
+    vec2 uv = (site.w > 0.5 ? u1 : u0) * (scree ? 0.62 : 0.36) + (scree ? vec2(2.9, 8.3) : vec2(5.3, 1.7));
+    // (a mip coarser than the pixel: the scan's grain marched as it is came out as blocks and steps from pixel to
+    //  pixel - the march follows the ledges and stones, the grain stays the light's; 6 cm from 0.3 of the scan's height)
+    float lod = site.z + 1.0;
+    RmAt A = rm_at(uv, lod);
+    float det = rm_at_normal(scree ? 43 : 45, A, lod).a;
+    return 0.06 * max(det - 0.30, 0.0) / 0.70 * site.y;      // (the cobbles' depth: 12 cm stretched the risers)
+}
 #endif

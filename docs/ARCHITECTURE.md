@@ -9772,6 +9772,63 @@ hit pass's pipeline can still be compiling when `VIBE_SHOT_WAIT_FULL` let the vi
 march): the views' clock now also waits for `terrain_water_pass_ready` (at most 30 000 frames).
 
 
+### The open ground close up, round 3: the rock's relief, marched round the eye (2026-12-12, agent "ground")
+The owner: "make the terrain details, like rocky places where there is no grass much more high detailed. maybe some
+displacement techniques. just like the cobblestone. so we see relief".
+
+**How the cobbles get theirs** (and the loose stones, and since round 2 the mole hills): within 20 m `rm_patch_hit`
+(`terrain_rm_heightfield.glsl`) follows the view ray down into the height field in the share the screen-space displacement
+leaves there (`gnd_near_share` - close by it moves pixels only along the view ray, else they smear): the stones hide what lies
+behind them and get outlines. Further off the displacement raises the pixels by the material's height (`gnd_h`), the baked
+relief shadow (`rm_bake_relief_shadow`) shades it.
+
+**Done**:
+- **The rock's and scree's scans in that march** (`terrain_rm_ground_relief.glsl rk_march_begin / rk_march_step`, called from
+  `rm_patch_hit`): where the ground layers show rock (by the slope) or scree (patches in the band between turf and rock) - the
+  same rules as `terrain_rm_main_ground.glsl` "GROUND LAYERS" - the march reads that layer's own height map (slots 45 / 43,
+  through the anti-tiling `rm_at`, laid on the slope's plane as the layer is: `rm_slope_proj`), within 9 m (fading from 6.5 m),
+  6 cm deep from 0.3 of the scan's height, one mip coarser than the pixel. `rk_march_begin` decides once a pixel (layer,
+  share, mip, plane); each step is one anti-tiled read. Where it is marched, the stones' march uses a window of 9 cm of height
+  (not 17) and 14 steps (a stone taller than 9 cm there is cut flat). On faces steeper than ~50 degrees it is not marched.
+  The heath's rocky slope is included (round 1's exclusion of the heath was the open ground's features only).
+- **A little more displacement on rock and scree** (`gnd_scan_relief`, one formula for the displacement's height): up to
+  11 cm from 0.3 of the scan (was 7 - 9 cm from 0.4) on moderate rocky ground; steep faces (rock share over 0.7) as before.
+- `VIBE_NO_ROCK_RELIEF=1` (scene `rm_perf.x` bit 16384, in the bake's key): round 2's rock.
+- `VIBE_SHOT_WAIT_FULL` now also holds the run's frame count while the hit pass's pipeline compiles (a run ended before its
+  views began; `vk_engine.cpp`, capped at 30 000 frames like the views' wait).
+
+**What was tried and taken out** (all at the heath's rocky face, home 39 -549, 45 - 55 degrees, from 1.5 m):
+- 15 cm of displacement from 0.22 of the scan, deepest on the steepest rock: the face smeared into blocks (the displacement
+  moves pixels, most where the ground stands up).
+- 12 cm marched at the pixel's own mip: blocks and steps from pixel to pixel - the scan's grain under the march's ~10 cm
+  steps; then the scan was read at the march's point instead of on the surface under it, which on a face's own plane slides
+  the scan along the ray (fixed: the step is put on the plane through the hit).
+- Marched on faces steeper than ~50 degrees at all: the relief's risers stretch one column of the scan over many pixels -
+  streaks. So the march stops there (ny 0.58 - 0.70) and steep faces keep the displacement alone.
+
+**Cost** (RTX 4080, the owner's settings in a 1280 x 720 window: 640 x 360 inside; the same build with
+`VIBE_NO_ROCK_RELIEF=1` and without, one reading a view): `terrain_hit` rocky slope 0.35 -> 0.58 / 0.33 -> 0.53 ms
+(standing / looking down), scree 0.36 -> 0.55 / 0.34 -> 0.52, heath stone 0.37 -> 0.61 / 0.37 -> 0.65, quarry edge and
+stony verge unchanged (0.38 / 0.33, 0.26 / 0.40 both); the ground pass and the displacement unchanged within their spread. So
++0.18 .. +0.28 ms at 640 x 360 in close rocky views. NOT measured at the owner's own window: with four times the pixels
+inside that would be about +0.7 .. +1.1 ms - at or over the 0.7 ms asked for. If it is too much: the march's reach (9 m,
+`rk_march_begin`) and its 14 steps are the knobs; `VIBE_NO_ROCK_RELIEF=1` is the round without it.
+
+**Pictures** (`build/trshot/ground3_<spot>_<stand|down>_*`; `_pair` = left `VIBE_NO_ROCK_RELIEF=1`, right this round; the
+`ground3_rock/face/trans/far/...` files are an older agent's): `rockyslope` (home 36 -544, in shade at 14:30), `scree` (home 29
+-545 - grass and a round-2 boulder: no scree there after all), `quarryedge` (-597 435, into the pit), `stonyverge` (the coast
+highway's verge at 1499 2122), `heathstone` (the heath's rocky face, home 39 -549 - the clearest: the stones and ledges
+looking down from 1.5 m stand out with outlines).
+
+
+**Not good yet** (honest): (1) The gain is modest and only on moderate rocky ground (about 30 - 50 degrees) within 9 m: steep faces keep round 2's look
+(marched they streaked). (2) The quarry's walls and benches are meshes of the quarry package and its rim's drop a steep face:
+unchanged. The highway's stony verge is its own material (`hw_stone`): unchanged - neither is a rock layer. (3) The sandstone
+country was not looked at. (4) A stone taller than 9 cm on marched rock is cut flat at that height. (5) Cost at the owner's
+own window may be over the 0.7 ms (see above). (6) Two of the five spots were poor choices (the rocky slope in shade, the
+"scree" spot grass) and eight runs did not leave room to find better ones.
+
+
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 
 **SINCE 2026-12-11 the plot is 50 m further south (origin (1358.5, 70.5, 1734.5)), the layout is turned half round (the

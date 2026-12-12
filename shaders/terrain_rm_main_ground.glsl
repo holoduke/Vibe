@@ -816,7 +816,7 @@
         // (not under a lawn: the blades stand on the surface and hide it)
         float bare = 1.0 - smoothstep(0.30, 0.65, gnd_lawn);
         // the scan of soil / rock: what stands above its middle - stones, clods, ribs
-        float h = mix(0.07, 0.09, gnd_rockw) * max(gnd_det_h - 0.4, 0.0) / 0.6;
+        float h = gnd_scan_relief(gnd_det_h, gnd_rockw);      // (terrain_rm_heightfield.glsl: rock and scree deeper since 2026-12-12)
         // Bare earth has more on it than the scan carries: clods a hand across and crumbs,
         // most where the scan is flat; under trees, roots running across the forest floor.
         if (bare > 0.01 && t < 14.0 && rm_road.x < 0.99) {
