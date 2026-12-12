@@ -263,6 +263,25 @@ TEST_CASE("gait: the plant pivot keeps off starts, stairs and slopes", "[anim][g
     }
 }
 
+TEST_CASE("gait: the player's run has a stance - its feet do not cross, its walk is as it was", "[anim][gait]") {
+    // (2026-12-12, "gait6": the captured runs set the feet 2 cm either side of the hips and crossed them in 9 - 18 % of the
+    //  planted frames - from behind, a run on a tightrope)
+    const AnimationSet* set = lafan();
+    if (!set) { WARN("no LaFAN1 cook in cache/anim (the game makes it at its first start): skipped"); return; }
+    gait::Options narrow;
+    narrow.tune.push_back({ "step_half_min", 0.0f });
+    for (const char* name : { "lab_run", "run" }) {
+        INFO(name);
+        const gait::Metrics a = gait::run(*set, *gait::find_scenario(name), nullptr, narrow), b = gait::run(*set, *gait::find_scenario(name));
+        INFO("step width " << a.step_width << " -> " << b.step_width << " cm, crossed " << a.cross_pct << " -> " << b.cross_pct << " %, slide " << a.slide << " -> " << b.slide);
+        CHECK(b.step_width > 9.0f);                     // (measured 3.3 -> 11.8, 3.8 -> 11.8)
+        CHECK(b.cross_pct < 2.0f);                      // (18 -> 0, 9 -> 0)
+        CHECK(b.slide <= a.slide + 0.2f);
+    }
+    const gait::Metrics w0 = gait::run(*set, *gait::find_scenario("walk"), nullptr, narrow), w1 = gait::run(*set, *gait::find_scenario("walk"));
+    CHECK(std::abs(w1.step_width - w0.step_width) < 0.5f);      // (a walk stands 18 cm wide of its own: untouched)
+}
+
 TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it ends with", "[anim][gait]") {
     // (2026-12-12, "gait4": the last second's path features stopped at the piece's last frame - the request "go on" fitted it
     //  less and less, and the matcher jumped back half a stride, mirrored, every 0.4 s)

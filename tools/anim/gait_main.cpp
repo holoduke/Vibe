@@ -559,7 +559,8 @@ int motion_main(int argc, char** argv) {
         std::printf("| %s | %.2f | %.1f (%.0f) | %.1f / %.1f | %.2f | %.2f | %.1f | %.1f (%.1f) | %.1f | %.0f | %s |\n", sc.name.c_str(), double(m.speed), double(m.slide),
                     double(m.slide_worst), double(m.hip_rms), double(m.hip_p2p), double(m.switches_ps), double(m.flips_ps), double(m.pop_cm), double(m.turn_pop),
                     double(m.turn_pop_p99), double(m.knee_deg), double(m.mbricks), m.top_clip.c_str());
-        std::printf("    (pop: %s; largest turn pop: %s at %.2f s)\n", m.pop_joint.c_str(), m.turn_pop_joint.c_str(), double(m.turn_pop_time));
+        std::printf("    (pop: %s; largest turn pop: %s at %.2f s; planted feet from the hips L %.1f R %.1f cm: step width %.1f cm, crossed %.0f %%)\n", m.pop_joint.c_str(),
+                    m.turn_pop_joint.c_str(), double(m.turn_pop_time), double(m.foot_side[0]), double(m.foot_side[1]), double(m.step_width), double(m.cross_pct));
         std::fflush(stdout);
         if (prefix) strip(std::string(prefix) + "_" + sc.name + ".png", fr, set.runtime->skeleton());
     }

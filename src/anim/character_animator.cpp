@@ -954,6 +954,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
                     flat = flat && std::abs(in.ground_height(in.ground_user, in.position.x + o.x, in.position.z + o.y) - h0) < tuning.turn_pivot_flat;
             }
             if (!flat) pivot_turn_ = 0.0f;
+            level_ = flat;      // (also feet(): the run's stance width, on level ground only - gait6)
             // (2026-12-12, "gait5") a reversal, not a start: the way the body went a moment ago (its velocity, eased over 0.3 s)
             // at a pace, and the way it goes or is asked to go now more than turn_pivot_angle from it. A start from rest the
             // other way (the back-pedal's: the body turns round as it sets off) pivoted, and slid 0.9 -> 2.7 cm/s
@@ -1673,6 +1674,24 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         if (std::abs(foot_warp_) > 1e-4f) {           // (the warp beyond the hips': the feet step along the real way - lower_body)
             const glm::vec3 r3 = quat_yaw(foot_warp_) * glm::vec3(rel.x, 0.0f, rel.y);
             rel = glm::vec2(r3.x, r3.z);
+        }
+        // (2026-12-12, "gait6") THE RUN'S STANCE WIDTH: the captured runs set the feet 2 cm either side of the hips' line and a
+        // planted foot crossed to the other side in 9 - 18 % of the frames - from behind, a run on a tightrope. Each foot is kept
+        // at least step_half_min out from the line of travel, on its own side (swing and plant alike: the path stays whole),
+        // from 2.2 m/s, fully at 3 (the walks stand 18 cm wide of their own), and not while the body turns fast (the sideways way
+        // swings with it: a walking turn about slid 1.2 -> 3.5 cm/s)
+        if (tuning.step_half_min > 0.0f && speed > 2.2f && !in.swimming && level_) {      // (level ground: on the 10-degree ramp it slid 1.4 -> 2.1 cm/s in the lab)
+            const glm::vec2 n(-mdir.y, mdir.x);                          // (to the right of the way it goes)
+            const float sgn = side == 0 ? -1.0f : 1.0f;
+            const float out = sgn * glm::dot(rel, n);
+            const float k = smooth01((speed - 2.2f) / 0.8f) * (1.0f - smooth01((std::abs(yaw_rate_) - 1.0f) / 2.0f));
+            // (set in the swing, kept from touchdown to lift-off: a planted foot's offset changing with the pace slid it sideways -
+            //  the 10-degree ramp 1.4 -> 2.1 cm/s in the lab)
+            if (!cur_.contact[side]) wide_off_[side] = out < tuning.step_half_min ? n * (sgn * (tuning.step_half_min - out) * k) : glm::vec2(0.0f);
+            rel += wide_off_[side];
+        } else {
+            if (!cur_.contact[side]) wide_off_[side] = glm::vec2(0.0f);      // (off from the next swing; a planted foot keeps its place)
+            rel += wide_off_[side];
         }
         if (stride_ > 1.0f) {
             const int up = rig[side == 0 ? Role::LeftUpLeg : Role::RightUpLeg], lo = rig[side == 0 ? Role::LeftLeg : Role::RightLeg];

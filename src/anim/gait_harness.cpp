@@ -126,6 +126,7 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "turn_pivot_flat") tu.turn_pivot_flat = v;
     else if (k == "turn_pivot_air") tu.turn_pivot_air = v != 0.0f;
     else if (k == "turn_pivot_setoff") tu.turn_pivot_setoff = v != 0.0f;
+    else if (k == "step_half_min") tu.step_half_min = v;
     else if (k == "pivot_step_min") tu.pivot_step_min = v;
     else if (k == "foot_lock_break_fast") tu.foot_lock_break_fast = v;
     else if (k == "pivot_warp_rate") tu.pivot_warp_rate = v;

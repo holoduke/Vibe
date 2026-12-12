@@ -314,6 +314,7 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "turn_pivot") t.turn_pivot_time = v;          // (gait4: a turn about's plant pivot, seconds; 0 off)
         else if (k == "stop_match") t.stop_match = v != 0.0f;       // (gait4: distance-matched stops)
         else if (k == "turn_pivot_setoff") t.turn_pivot_setoff = v != 0.0f;   // (gait5: the pivot also on a set-off the other way)
+        else if (k == "step_half_min") t.step_half_min = v;          // (gait6: the run's stance half-width, m; 0 off)
         else if (k == "face") t.face = v;
         else if (k == "blink") t.blink_hold = v;
         else if (k == "jaw") t.jaw_hold = v;

@@ -290,6 +290,7 @@ struct AnimTuning {
     // the walk - 0.03 halves the pops further but gives 4). 0: the old dead stop.
     float leg_soft = 0.02f;
     float recover_step_min = 0.20f;      // metres: a held foot let go further than this from its place steps there (lifted), not slides
+    float step_half_min = 0.0f;          // (gait6) metres: at a run each foot at least this far out from the hips' line of travel, its own side (0: off)
     float recover_step_time = 0.16f;     // seconds such a step takes (at least; and no faster than recover_step_speed)
     float recover_step_speed = 3.0f;     // m/s a recovery step covers its way at most on average (a 0.5 m step in 0.16 s bent the knee at 44 rad/s)
     float lock_max_warp_rate = 6.0f;     // rad/s (through a pivot - pivot_accel - up to pivot_warp_rate: at 6 a strafe flip at a run let both feet go and skated 1.1 m/s; 9 everywhere snapped a steady diagonal sprint's knee, 46 rad/s): the orientation warp swinging the legs faster than this lets a held foot go (2 until the recovery step)
@@ -783,6 +784,8 @@ private:
     MatcherState match_;
     float        pivot_turn_ = 0.0f, pivot_cool_ = 0.0f;      // a turn about's plant pivot: seconds left, seconds before another (gait4)
     glm::vec2    pivot_lag_v_{0.0f};                         // the world velocity eased over 0.3 s: a reversal is against it (gait5)
+    glm::vec2    wide_off_[2] = { glm::vec2(0.0f), glm::vec2(0.0f) };      // each foot's stance-width offset (model xz), set in its swing (gait6)
+    bool         level_ = true;                              // the ground 0.6 m around is level and no MotionBricks (lower_body; gait5/6)
     AirborneState air_;
     MatcherOutput cur_;                   // what the lower body is playing
     bool   started_ = false, have_good_ = false;

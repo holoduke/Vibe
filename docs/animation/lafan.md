@@ -509,6 +509,61 @@ Offline (cook v4, the LaFAN1 set): lab_turn180 0.1 cm/s (pivot off: 2.0), lab_st
 7.2 / pop 16.8 - each the same as with the pivot off, except the turn about. Test `[gait]`: the pivot keeps off starts,
 stairs and slopes (back-pedal, stairs, ramp: no worse slide or pop than with it off).
 
+## Motion, round 6 (2026-12-12, agent "gait6"): the run's stance, and what the set-off pivot really costs
+
+**Looked at by eye** (the lab's new behind and over-the-shoulder strips). From behind, the run puts its feet on one line,
+one crossing in front of the other: a run on a tightrope. The walk stands wide (18 cm) and does not cross. Over the
+shoulder, the run's chest rolls a few degrees from step to step (one frame in six leans right). The walk's two-handed carry
+keeps the rifle low and steady, with no arm swing and no head bob to speak of. The harness now measures what the eye saw
+(`gait_meter.h`: each planted foot's side offset from the hips, the step width, and the share of planted frames on the
+wrong side - `vibe_animgait motion` prints it under each scenario). The captured runs set the feet 2 cm either side of
+the hips (width 3.3 - 3.8 cm) and crossed in 9 - 18 % of the planted frames; with the leg IK off, 5 cm and 14 %, so the
+clips themselves are narrow and the IK narrows them a little more.
+
+**The run's stance width** (`AnimTuning::step_half_min`, on for the player with the LaFAN1 set: 6 cm, `anim/player_tuning.h`).
+Each foot is kept at least that far out from the hips' line of travel, on its own side. It fades in from 2.2 m/s (full at
+3), so the walk keeps its own stance, and it fades out while the body turns fast. Each foot's offset is set in its swing
+and kept from touchdown to lift-off, and it is used on level ground only. Offline (LaFAN1): run width 3.8 -> 11.8 cm,
+crossed 9 -> 0 %; lab_run 3.3 -> 11.8 cm, 18 -> 0 %; slide equal or lower in every scenario. Costs it had before its
+gates: from 1.5 m/s the walking turn about slid 1.2 -> 3.5 cm/s (the sideways way swings with the turn); on the 10-degree
+ramp 1.4 -> 2.1 in the lab. On the shipped set alone its ramp's stop slid 18 -> 32 cm/s, so it is off there, like the
+pivot.
+
+**Item 1, the set-off pivot vs the stairs landing.** There is no landing to tell apart. The stairs scenario runs 4 s at
+4 m/s, over the whole stairs and onto the level floor past them, and its set-off pivot fires there (no riser within 1.2 m
+for 1.5 s - a riser check, ground-height jumps of 8 cm or more between samples 0.1 m apart, found none). It is the same
+move on the same ground as the ramp's. Its cost shows 4 s later, at the stop after the walk back over the stairs (offline
+7.2 -> 8.6 cm/s: a free foot dragged into the idle). A stairs test cannot separate them, so `turn_pivot_setoff` stays off.
+I also tried a step for a free planted foot instead of the release spring's drag (standing): no change in any number. The
+meter counts a step on the ground as slide, and the frames are unchanged.
+
+**Item 2, the back-pedal's walk-to-run switch.** In the lab it is one frame, 306 cm/s at 3.33 s: the switch into the run
+clip (a blend of 7.7) while the right foot is held 15 cm off its place. Offline the back-pedal does not reach it (1.1
+cm/s), and in the lab it depends on the state carried in from the scenarios before it. Not changed.
+
+**Item 3, the captured pivot.** Not built. The clean set has three normal walking turn-arounds a side (180 - 230 degrees, at
+1.0 - 1.15 m/s; three more are excluded as bent). The pivot is needed at a run (3.5 - 4 m/s), where these would be warped
+to more than three times their pace. The held search already takes the run's turn about to 1.1 cm/s in the lab.
+
+The lab (main = b5611138, gait5 as shipped; gait6 = the stance width on): planted slide cm/s (worst). Pictures:
+`build/trshot/gait6_lab/` (`gait6_main_*` before, `gait6_c_*` after; the `_behind` strips show the stance).
+
+| scenario | main | gait6 |
+|---|---|---|
+| run | 1.8 (100) | 1.7 (100) |
+| sprint | 2.0 (88) | 1.4 (88) |
+| strafe | 5.3 (280), pop 14.4 | 4.9 (280), pop 16.4 |
+| turn90 / turn180 | 1.0 / 1.1 | 0.9 / 1.0 |
+| backpedal | 2.7 (306) | 2.6 (306) |
+| ramp10 | 1.4 (30), pop 15.5 | 1.3 (25), pop 17.9 |
+| ramp20 / stairs | 19.2 / 4.3 | 19.1 / 4.2 |
+| start_stop | 4.7 | 4.8 |
+| walk, aim_walk, aim_sweep(_walk), shoot | 2.7, 2.8, 3.2, 2.4, 1.4 | the same |
+
+By eye (`gait6_c_run_behind`): the planted foot sits about 6 cm further out, a few pixels at the behind camera's 3.2 m.
+The feet no longer cross, but the knees still come together under the body, so the run reads only a little less narrow.
+The roll of the chest over the shoulder is unchanged.
+
 ## For the other animation work
 
 - **MotionBricks targets** (`mbricks_planner.cpp`, its prefix list `Neutral_ / Crouched_ / cmu_ / hy_`): with LaFAN on, the

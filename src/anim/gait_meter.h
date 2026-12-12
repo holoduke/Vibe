@@ -30,6 +30,9 @@ struct Metrics {
     float turn_pop_time = 0.0f;
     float knee_deg = 0.0f;
     float mbricks = 0.0f;                                // % of frames (the caller's: Share)
+    // (2026-12-12, "gait6") THE STEP'S WIDTH: each planted foot's side offset from the hips (model x, cm; left -, right +), the
+    // width between them, and the share of planted foot-frames on the other foot's side of the hips (a foot crossing over)
+    float foot_side[2] = { 0.0f, 0.0f }, step_width = 0.0f, cross_pct = 0.0f;
     std::string top_clip;                                // the clip played most, with its share
 };
 
@@ -107,6 +110,13 @@ public:
         if (last_pop_joint_ >= 0 && last_pop_ > turn_pop_) { turn_pop_ = last_pop_; turn_pop_joint_ = last_pop_joint_; turn_pop_time_ = t; }
         pops_.push_back(last_pop_);
         if (last_knee_ < 179.0f) { knee_ += last_knee_; ++knee_n_; }
+        if (hips_ >= 0)
+            for (int k = 0; k < 2; ++k)
+                if (foot_[k] >= 0 && g.contact[k] && ground_speed > 0.8f) {
+                    const float x = model[size_t(foot_[k])][3].x - model[size_t(hips_)][3].x;
+                    side_[k] += x; ++side_n_[k];
+                    if (k == 0 ? x > 0.0f : x < 0.0f) ++cross_n_;
+                }
         ++clips_[g.clip];
     }
 
@@ -135,6 +145,9 @@ public:
         }
         if (turn_pop_joint_ >= 0) { m.turn_pop_joint = rt_.skeleton().names[size_t(turn_pop_joint_)]; m.turn_pop_time = turn_pop_time_; }
         m.knee_deg = knee_n_ ? float(knee_ / knee_n_) : 0.0f;
+        for (int k = 0; k < 2; ++k) m.foot_side[k] = side_n_[k] ? 100.0f * float(side_[k] / side_n_[k]) : 0.0f;
+        m.step_width = m.foot_side[1] - m.foot_side[0];
+        m.cross_pct = side_n_[0] + side_n_[1] > 0 ? 100.0f * float(cross_n_) / float(side_n_[0] + side_n_[1]) : 0.0f;
         int best = -2, bn = 0;
         for (const auto& [c, cnt] : clips_) if (cnt > bn) { bn = cnt; best = c; }
         if (best >= 0) m.top_clip = rt_.clip(best).name + " " + std::to_string(100 * bn / std::max(R_.frames, 1)) + "%";
@@ -155,6 +168,8 @@ private:
     int have_ = 0, last_pop_joint_ = -1, turn_pop_joint_ = -1, knee_n_ = 0;
     float last_pop_ = 0.0f, last_turn_ = 0.0f, last_knee_ = 0.0f, turn_pop_ = 0.0f, turn_pop_time_ = 0.0f;
     double knee_ = 0.0;
+    double side_[2] = { 0.0, 0.0 };       // (step width: the planted feet's side offsets summed, their counts, the crossings)
+    int    side_n_[2] = { 0, 0 }, cross_n_ = 0;
     float last_slide_[2] = { 0.0f, 0.0f };
     std::vector<float> pops_;
     std::map<int, int> clips_;
