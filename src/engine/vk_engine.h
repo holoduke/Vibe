@@ -3231,7 +3231,8 @@ private:
     glm::vec4 hw_info_{0.0f};      // window centre x, z; 1 = there is road in it; the window's side (m)
     glm::vec4 hw_bbox_{0.0f};      // where in the window the shelf is: min x, min z, max x, max z
     struct VegLodRange { uint32_t first_vertex, vertex_count, first_index, index_count;
-                         uint32_t card_start = 0xFFFFFFFFu; int card_cell = 0; };
+                         uint32_t card_start = 0xFFFFFFFFu; int card_cell = 0;
+                         uint32_t rt_start = 0; };      // (indices before rt_start: drawn, not ray traced - a tree's far roots, engine/tree_roots.h)
     std::vector<VegLodRange>  veg_lod_ranges_;
     // Cluster hierarchies (engine/cluster_lod.h) of the rock archetypes, by archetype (empty = none).
     std::vector<ClusterMesh>  veg_cluster_meshes_;

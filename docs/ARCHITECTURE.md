@@ -14608,3 +14608,71 @@ narrow the ramp's shelf in the field by the same rule; the paving's edge in a mo
   begins" (and which OTHER lanes say it - each was a 35 m curve before), no car stuck at (1305, 1756), no "on a bay,
   held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
   (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.
+
+## Tree roots: grown with the tree, laid on the ground (2026-12-12, agent "roots")
+
+The owner: "the roots of trees are very low polygon. and we need more and more realistic. twisting, splitting, multiple.
+not ending up in the air. blending with the ground. variations. make it really high quality procedural. part of seed
+belonging to a tree." Before: a 16-sided sleeve of six rings round an 8-10 sided trunk and three to eight 6-sided
+tubes of seven rings (about 900 triangles a tree), built for flat ground - on a slope they stood in the air on the
+low side.
+
+- **Where** (`engine/tree_roots.h/.cpp`, called from `eztree.cpp build_ez_tree` in place of the old block; tests
+  `tests/test_tree_roots.cpp`, tag `[roots]`). A pure function of the tree's own seed, kind (`TreeHabit::kind`), age
+  and `EzTreeOptions::roots`: every machine and every player grows the same roots. `grow()` makes the skeleton once
+  (centre lines sampled every 2.5 cm with an elliptic cross-section, a turn and arc length); `emit()` samples it for
+  one detail level - more or fewer rings and sides, never another shape, so a tree changes no form between levels.
+- **What it grows**: per kind (oak: 6-9 spreading, gnarled buttresses; birch: 4-6 on a modest foot; spruce: a
+  shallow plate of long, flat roots; pine: 4-6 that go down sooner; others: a small foot), more with age and
+  `roots`. A main root is a round tube lying at the surface (its centre a share of its half height over the ground),
+  thick for long and then thin; it runs straight out of the flare, then meanders (a mean-reverting turn rate, held
+  within 55 degrees of its heading); its cross-section (wider than high out there, flattest on spruce) twists along
+  it; bark lumps change round and along it; some roots ARCH a little over the ground (the gap under one at most
+  25 cm - tested); each DIVES at the end (the tip's top at least 15 cm under flat ground - a unit test over 540
+  systems). Roots SPLIT: a main root forks 0-3 times (it goes on thinner past each fork), a side root forks again
+  (finer levels only - priority).
+- **The flare and the buttresses** are built ON the trunk: the trunk is 16-sided when the new roots are on, the
+  flare has 3 / 2 / 1 / 1 times as many sides as the trunk, and its rings are on the trunk's own facets (chord
+  points of the trunk's rings), pushed out by a ridge (lobe) over every main root and a general swell. A lobe's
+  ridge comes down from the buttress's height at the trunk (`Root::hs`, up to 1.8 m on old giants) to the root's
+  own top, concave (e-folding over `Root::lam`), so a buttress runs smoothly into its root; its width is about the
+  root's, wider toward the ground; the lobes join by a soft maximum (cube-root of the sum of cubes), so there are
+  concave fillets between buttresses. The top ring lies 2 mm inside the trunk; its normals are the trunk's (no
+  seam in the light). A buried ring 0.5 m down closes it on any slope. (First try: the buttress was the root tube
+  itself, a tall flat plank - it read as fins with flat faces, and the root vanished where the plank ended.)
+- **On the ground** (`shaders/veg_roots.glsl`, called by `veg.vert`). Every flare / root vertex carries a WEIGHT w
+  in its material slot (v = 8 + 0.45 (0.02 + 0.98 w): still material 8, bark tube, for every reader that rounds;
+  `tree_roots.h is_root`) - 0 within 1.1 trunk radii, 1 from 2.8 trunk radii + 30 cm out. With dy = the ground under
+  the vertex - the ground under the trunk (the ground the paste reads: the home tile's height map; else the
+  near-field bake round the camera; elsewhere nothing changes): where the ground FALLS, the vertex goes down by dy
+  - nothing stands in the air on the low side; where it RISES, by w x dy - the slope buries the flare on the high
+  side (as on a real tree) and the roots come up to the surface further out. Then down by (1 - exposure) x 4 cm x
+  the tree's scale. EXPOSURE is per tree: its slope (2 m round the foot), the sea within 4 m below it, the lawn's
+  mask, its own number (`root_exposure`; the shader has the same lines). Roots have no wind. The normals are
+  sheared with the ground. The paste and the moss of `cube.frag` (`g_veg_solid`) then lie along the roots where
+  they meet the ground - nothing new was needed there. (Two first tries, on a 45-degree slope: w growing from the
+  trunk both ways - the roots stood half a metre in the air on the low side; w = 1 everywhere - the flare's high
+  side was lifted up the trunk into a block.)
+- **Ray tracing**: a tree's traced shape is its archetype's, which cannot follow each tree's ground. The root
+  triangles further than 1.7 trunk radii + 10 cm from the axis (`traced_reach`) are put FIRST in the mesh's opaque part and left out of the BLAS
+  (`LevelMesh::rt_index_start`, `VegLodRange::rt_start`, `build_veg_blas` geometry 0 starts after them; the filtered
+  draw buckets keep the split): the flare and the buttresses cast shadows, the far thin roots do not (else a root
+  on a slope cast the shadow of where it would lie on flat ground, and shadowed itself).
+- **Hook**: `VIBE_OLD_ROOTS=1` - the old sleeve and tubes and the 8-10 sided trunk (before pictures, comparisons).
+- **Measured** (unit test `[roots]`, an old tree of each kind, all four built levels; the game's log, RTX 4080,
+  1280 x 720 at render scale 0.5, the same nine views before (`VIBE_OLD_ROOTS=1`) and after): root triangles by
+  level - oak 11 652 / 3 904 / 1 760 / 684, birch 6 134 / 2 148 / 1 054 / 524, spruce 11 060 / 3 634 / 1 752 / 750,
+  pine 7 012 / 2 492 / 1 286 / 626 (before: about 900 at the finest); 5 - 10 thousand vertices a tree type over its
+  four levels (170 - 300 KB, with the indices about 0.4 MB; some 10 - 13 MB for the tree types together). Building
+  every vegetation archetype at start-up: 80 ms -> 109-116 ms (the roots are part of a tree TYPE, not of each tree:
+  nothing is built per tree as the woods stream in). GPU: every view's frame sum and the vegetation passes the same
+  within the runs' noise (a natural wood: w_veg 0.46 -> 0.29 / 0.42 ms, sum 6.10 -> 5.93 / 6.12 ms).
+- **Pictures**: `build/trshot/roots_{2m,2m_above,5m,5m_b,slope,forest,forest_wood}_{before,after}.png` (made with
+  `VIBE_TEST_TREES=150,-300` and `VIBE_TEST_VIEWS`; the slope one is a tree on a 45-degree hillside at (150, -200):
+  before, its roots stood in the air on the low side).
+- **Not done / weak**: the buttress lobes run straight out from the trunk while the root under them starts to
+  meander after 1.1 trunk radii - from above the old trees' feet read a little like a star of straight wedges; the
+  far roots are thin and the drawn ground's own relief (turf, hummocks) hides much of them on a lawn; grass is not
+  kept off the foot (the blades are only depth-tested against the roots); impostors are baked from the flat-ground
+  archetype (a few pixels, not looked at); the ray-traced shape keeps the flare's flat-ground position, so on a
+  steep slope the flare's shadow is a little off; garden trees (phase < -0.5) are not laid on the ground (their pots).

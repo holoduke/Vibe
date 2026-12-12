@@ -828,6 +828,7 @@ add_library(vibe_engine STATIC
     src/engine/junction_check.cpp
     src/engine/road_joins.cpp
     src/engine/eztree.cpp
+    src/engine/tree_roots.cpp
     src/engine/garden.cpp
     src/engine/world_props.cpp
     src/engine/aa_vehicle.cpp

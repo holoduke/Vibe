@@ -1,9 +1,11 @@
 #include "engine/eztree.h"
+#include "engine/tree_roots.h"
 
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <deque>
 #include <vector>
 
@@ -841,11 +843,18 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     // every detail bucket: they are the big silhouettes, so losing sides or
     // rings at a bucket switch was a visible pop (and they are cheap next
     // to the leaves). Only thin twigs get coarser.
+    // (2026-12-12, roots: the hook for before / after pictures - the old foot, 2026-11 roots, 8-10 sided trunk)
+    static const bool old_roots = std::getenv("VIBE_OLD_ROOTS") != nullptr;      // VIBE_OLD_ROOTS=1: trees grow the roots of before 2026-12-12 (a sleeve and a few 6-sided tubes) and their 8-10 sided trunk - a before picture
+    const bool new_roots = o.roots > 0.01f && !old_roots && !g.branches.empty() && g.branches[0].sections.size() >= 2;
+    // The trunk is round close by: 16 sides when the new roots' flare is built onto it (its top ring
+    // lies on the trunk's facets, three flare sides to one of the trunk's at full detail).
+    const int trunk_segs = new_roots ? std::max(g.branches[0].segments, 16) : (g.branches.empty() ? 0 : g.branches[0].segments);
     for (const auto& b : g.branches) {
         if (sp(b.prio) > max_detail) continue;
         const bool major = b.level <= 1;
         const int stride = (major || max_detail > 0.6f) ? 1 : 2;
-        const int segs = major ? b.segments
+        const int segs = (&b == &g.branches[0]) ? trunk_segs
+                       : major ? b.segments
                                : std::max(3, int(std::lround(float(b.segments) * glm::mix(0.5f, 1.0f, max_detail))));
         std::vector<Section> ring;
         for (size_t i = 0; i < b.sections.size(); i += size_t(stride)) ring.push_back(b.sections[i]);
@@ -883,7 +892,20 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     // drawn ground can stand up to ~0.25 m above the tree's base close to the camera) and end
     // deep enough to stay buried on a slope. All of it is ordinary bark tube (priority near
     // 0), so it is lit, shadowed and ray traced with the trunk.
-    if (o.roots > 0.01f && !g.branches.empty() && !g.branches[0].sections.empty()) {
+    // 2026-12-12: replaced by engine/tree_roots.h (a flare on the trunk's facets, buttress roots that
+    // twist, split, arch and dive, laid on the ground by veg.vert); the old way stays behind VIBE_OLD_ROOTS.
+    if (new_roots) {
+        roots::Params rp;
+        rp.seed = o.seed;
+        rp.kind = o.habit.kind;
+        rp.amount = o.roots;
+        rp.age = o.habit.kind != 0 ? o.habit.age : 0.5f;
+        rp.trunk_segs = trunk_segs;
+        const auto& ts = g.branches[0].sections;
+        for (size_t i = 0; i < std::min<size_t>(ts.size(), 4); ++i)
+            rp.trunk.push_back({ ts[i].origin * sc, ts[i].q, glm::clamp(std::max(ts[i].radius, 0.004f) * sc, 0.002f, 0.98f) });
+        roots::emit(m, roots::grow(rp), rp, max_detail);
+    } else if (o.roots > 0.01f && !g.branches.empty() && !g.branches[0].sections.empty()) {
         Rng rr{ o.seed * 747796405u + 2891336453u };
         const float R  = glm::clamp(g.branches[0].sections[0].radius * sc, 0.02f, 0.60f);     // trunk radius at the ground (m)
         const float k  = glm::clamp(o.roots, 0.0f, 1.5f);

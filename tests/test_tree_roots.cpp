@@ -1,0 +1,161 @@
+// Tree roots (engine/tree_roots.h): the same seed grows the same roots, every root ends below the
+// ground - also once veg.vert has laid it on a slope - and the mesh's untraced part is what it says.
+#include "engine/eztree.h"
+#include "engine/tree_roots.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace vibe;
+
+namespace {
+// A tree as world_props_meshes.inl grows it: kind 1 oak, 2 birch, 3 spruce, 4 pine.
+EzTreeOptions tree(int kind, uint32_t seed, float age, float amount) {
+    EzTreeOptions o;
+    o.seed = seed;
+    o.evergreen = kind >= 3;
+    o.habit.kind = kind;
+    o.habit.age = age;
+    o.leaf_kind = kind == 3 ? 1.0f : kind == 4 ? 3.0f : kind == 2 ? 2.0f : 0.0f;
+    o.leaf_size = 0.6f;
+    o.leaf_count = kind >= 3 ? 3 : 6;
+    o.roots = amount;
+    return o;
+}
+float height_of(int kind) { return kind == 2 ? 14.0f : kind >= 3 ? 22.0f : 16.0f; }
+
+// The skeleton of a tree's roots, as eztree.cpp asks for it (trunk rings from its own mesh are
+// not reachable here: a straight trunk of the same radius stands in).
+roots::System skeleton(int kind, uint32_t seed, float age, float amount, float R0, roots::Params* out = nullptr) {
+    roots::Params p;
+    p.seed = seed; p.kind = kind; p.age = age; p.amount = amount; p.trunk_segs = 16;
+    for (int i = 0; i < 4; ++i) p.trunk.push_back({ glm::vec3(0.0f, 1.2f * float(i), 0.0f), glm::quat(1, 0, 0, 0), R0 * (1.0f - 0.05f * float(i)) });
+    if (out) *out = p;
+    return roots::grow(p);
+}
+
+bool same_mesh(const game::LevelMesh& a, const game::LevelMesh& b) {
+    if (a.verts.size() != b.verts.size() || a.idx != b.idx || a.rt_index_start != b.rt_index_start) return false;
+    return std::memcmp(a.verts.data(), b.verts.data(), a.verts.size() * sizeof(game::LevelVertex)) == 0;
+}
+}  // namespace
+
+TEST_CASE("roots: the same seed grows the same roots, another seed others", "[roots]") {
+    for (int kind = 1; kind <= 4; ++kind) {
+        const EzTreeOptions o = tree(kind, 1234u + uint32_t(kind), 0.6f, 1.0f);
+        for (float detail : { 1.0f, 0.5f, 0.09f }) {
+            game::LevelMesh a, b;
+            build_ez_tree(a, o, detail, height_of(kind));
+            build_ez_tree(b, o, detail, height_of(kind));
+            CHECK(same_mesh(a, b));
+        }
+        const roots::System s1 = skeleton(kind, 77u, 0.5f, 1.0f, 0.35f), s2 = skeleton(kind, 77u, 0.5f, 1.0f, 0.35f);
+        const roots::System s3 = skeleton(kind, 78u, 0.5f, 1.0f, 0.35f);
+        REQUIRE(s1.roots.size() == s2.roots.size());
+        for (size_t i = 0; i < s1.roots.size(); ++i) {
+            REQUIRE(s1.roots[i].pts.size() == s2.roots[i].pts.size());
+            CHECK(std::memcmp(s1.roots[i].pts.data(), s2.roots[i].pts.data(), s1.roots[i].pts.size() * sizeof(roots::RootSample)) == 0);
+        }
+        bool differs = s1.roots.size() != s3.roots.size();
+        for (size_t i = 0; !differs && i < s1.roots.size(); ++i) differs = s1.roots[i].pts.back().c != s3.roots[i].pts.back().c;
+        CHECK(differs);
+    }
+}
+
+TEST_CASE("roots: they split, and every root ends below the ground, also on a slope", "[roots]") {
+    int systems = 0;
+    for (int kind = 0; kind <= 4; ++kind)
+        for (uint32_t seed = 1; seed <= 12; ++seed)
+            for (float age : { 0.1f, 0.5f, 0.95f })
+                for (float R0 : { 0.06f, 0.25f, 0.6f }) {
+                    const float amount = kind == 0 ? 0.15f : 0.3f + 0.1f * float(seed % 12);
+                    const roots::System s = skeleton(kind, seed * 7919u, age, amount, R0);
+                    ++systems;
+                    REQUIRE(s.roots.size() >= 3);
+                    int main_n = 0, sides = 0;
+                    for (const auto& r : s.roots) (r.level == 0 ? main_n : sides)++;
+                    CHECK(main_n >= 3);
+                    if (kind != 0 && amount >= 0.8f && R0 >= 0.25f) CHECK(sides >= 1);
+                    for (const auto& r : s.roots) {
+                        REQUIRE(r.pts.size() >= 2);
+                        // the tip: its top well under flat ground
+                        const auto& tip = r.pts.back();
+                        CHECK(tip.c.y + tip.ry < -0.15f);
+                        // its last sixth all under the ground; nowhere a root floats (its underside at most
+                        // a hand over the ground where it arches)
+                        for (const auto& q : r.pts) {
+                            if (q.s > 0.85f * r.pts.back().s) CHECK(q.c.y + q.ry < 0.02f);
+                            CHECK(q.c.y - q.ry < 0.25f);
+                        }
+                        // nowhere in the air on a slope either, once veg.vert has laid it there (outside the trunk)
+                        for (float g : { 0.3f, 0.8f })
+                            for (int dir = 0; dir < 4; ++dir) {
+                                const glm::vec2 gd(std::cos(1.5708f * float(dir)), std::sin(1.5708f * float(dir)));
+                                for (const auto& q : r.pts) {
+                                    const float dh = glm::length(glm::vec2(q.c.x, q.c.z));
+                                    if (dh < s.R0) continue;
+                                    const float gr = g * glm::dot(gd, glm::vec2(q.c.x, q.c.z));
+                                    const float y = q.c.y - q.ry + roots::ground_offset(roots::ground_weight(dh, s.R0), gr, 0.0f, 1.0f, 1.0f);
+                                    CHECK(y < gr + 0.25f);
+                                }
+                            }
+                        // ... and laid on a slope by veg.vert's rule (tree_roots.h ground_offset): the tip stays
+                        // under the slope, whichever way the root runs down or up it, exposed or not
+                        for (float g : { 0.25f, 0.6f })
+                            for (float exposure : { 0.0f, 1.0f })
+                                for (int dir = 0; dir < 8; ++dir) {
+                                    const float a = 0.785398f * float(dir);
+                                    auto ground = [&](glm::vec3 p) { return g * (p.x * std::cos(a) + p.z * std::sin(a)); };
+                                    const float w = roots::ground_weight(glm::length(glm::vec2(tip.c.x, tip.c.z)), s.R0);
+                                    const float y = tip.c.y + tip.ry + roots::ground_offset(w, ground(tip.c), 0.0f, exposure, 1.0f);
+                                    CHECK(y < ground(tip.c) + 0.02f);
+                                }
+                    }
+                    CHECK(s.flare_h > 0.0f);
+                }
+    CHECK(systems == 5 * 12 * 3 * 3);
+}
+
+TEST_CASE("roots: the mesh - weights, the untraced part, sizes", "[roots]") {
+    for (int kind = 1; kind <= 4; ++kind) {
+        const EzTreeOptions o = tree(kind, 4321u + uint32_t(kind) * 11u, 0.9f, 1.2f);
+        size_t tris[4]{}, verts[4]{};
+        double ms = 0.0;
+        for (int l = 0; l < 4; ++l) {
+            game::LevelMesh m, base;
+            const auto t0 = std::chrono::steady_clock::now();
+            build_ez_tree(m, o, kVegDetail[l], height_of(kind));
+            ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            EzTreeOptions bare = o; bare.roots = 0.0f;
+            build_ez_tree(base, bare, kVegDetail[l], height_of(kind));
+            REQUIRE(m.rt_index_start <= m.card_index_start);
+            REQUIRE(m.rt_index_start % 3 == 0);
+            // every untraced triangle is a root's (its vertices carry a ground weight); root vertices are material 8
+            for (uint32_t t = 0; t < m.rt_index_start; t += 3) {
+                bool root = false;
+                for (uint32_t k = 0; k < 3; ++k) { const float v = m.verts[m.idx[t + k]].v; CHECK(int(v + 0.5f) == 8); root = root || roots::is_root(v); }
+                CHECK(root);
+            }
+            for (const auto& v : m.verts) {
+                if (v.v > 8.0f && v.v < 8.5f) CHECK(int(v.v + 0.5f) == 8);
+                CHECK(std::isfinite(v.p.x)); CHECK(std::isfinite(v.n.y));
+            }
+            for (uint32_t i : m.idx) REQUIRE(i < m.verts.size());
+            tris[l] = (m.card_index_start - (base.card_index_start)) / 3;
+            verts[l] = m.verts.size() - base.verts.size();
+            if (l > 0) CHECK(tris[l] <= tris[l - 1]);
+        }
+        CHECK(tris[0] > 2000);          // smooth close by ...
+        CHECK(tris[0] < 14000);         // ... within a budget
+        CHECK(tris[3] < 900);          // and little far away
+        const size_t vsum = verts[0] + verts[1] + verts[2] + verts[3];
+        std::printf("[roots] kind %d: root triangles by level %zu / %zu / %zu / %zu, %zu vertices in all four (%.0f KB at 32 B), "
+                    "the whole tree's four levels built in %.1f ms\n",
+                    kind, tris[0], tris[1], tris[2], tris[3], vsum, double(vsum) * 32.0 / 1024.0, ms);
+    }
+}

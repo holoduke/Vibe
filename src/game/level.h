@@ -55,6 +55,10 @@ struct LevelMesh {
     // tracing BLAS puts the cards in a separate, alpha-tested geometry.
     uint32_t card_index_start = 0xFFFFFFFFu;
     int      card_cell = 0;
+    // GPU vegetation: the triangles before this index are drawn but left out of the ray-tracing
+    // shape (a tree's far roots, which veg.vert lays on the ground where the shape cannot follow:
+    // engine/tree_roots.h). 0 = all traced.
+    uint32_t rt_index_start = 0;
     glm::vec3 emissive{0.0f};      // self-lit meshes (lantern glass)
     bool  full_emissive = false;
     bool  lit_by_day = false;      // a full-emissive part that glows as much by day (screens, room lights); lantern glass does not

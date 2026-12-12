@@ -35,6 +35,7 @@ layout(set = 0, binding = 41) uniform sampler2D u_trail;       // where people a
 layout(set = 0, binding = 43) uniform sampler2D u_trail_h;     // ... and between which heights they stood
 layout(set = 0, binding = 45) uniform sampler3D u_wind;        // the wind field round the camera (wind_fluid.cpp)
 #include "veg_wind.glsl"
+#include "veg_roots.glsl"     // a tree's roots laid on the ground (vr_follow_ground)
 
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) flat out vec3 vColor;
@@ -162,6 +163,12 @@ void main() {
     }
     vec3 wp = vec3(c * lp.x - sn * lp.z, lp.y, sn * lp.x + c * lp.z) + I.pos_scale.xyz;
     vec3 N  = normalize(vec3(c * ln.x - sn * ln.z, ln.y, sn * ln.x + c * ln.z));
+    // A root (tree_roots.h: material 8 with its ground weight in the fraction, v = 8 + 0.45 (0.02 + 0.98 w)): laid on
+    // the ground as it is drawn here, and still in the wind. Not for a garden's plants (phase < -0.5).
+    if (matRaw == 8 && inUv.y > 8.004 && I.rot_arch_phase.z > -0.5) {
+        vr_follow_ground(wp, N, clamp(((inUv.y - 8.0) / 0.45 - 0.02) / 0.98, 0.0, 1.0), I.pos_scale.xyz, s, I.rot_arch_phase.z);
+        windW = 0.0;
+    }
     // Impostor card (LOD 4, material 5): cylindrical billboard facing the
     // camera. inPosition = (u * half_width, v * height, kind).
     vec2 imp_uv = vec2(0.0);

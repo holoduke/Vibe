@@ -128,7 +128,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                            a, cm.base_tris, cm.clusters.size(), cm.levels, cm.coarsest_tris);
         }
         static_assert(kVegDrawLods == veglod::kDrawBuckets + 1 && veglod::kLastBuilt == 2 * (kVegLods - 1), "draw buckets: the built meshes are the even ones up to kLastBuilt");
-        size_t par_vb = 0, par_ib = 0, par_split = 0;      // the built mesh before an in-between bucket: where its vertices and indices lie
+        size_t par_vb = 0, par_ib = 0, par_split = 0, par_rt = 0;      // the built mesh before an in-between bucket: where its vertices and indices lie (par_rt: its first traced index)
         for (int l = 0; l < kVegDrawLods; ++l) {
             // A FILTERED BUCKET (the odd ones, and those past the coarsest built mesh; engine/veg_lod.h kDrawBuckets): the triangles of the finer
             // built mesh whose element has a priority up to this bucket's detail - a second index
@@ -140,12 +140,13 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                 c.vertexOffset = int32_t(par_vb);
                 c.firstInstance = vis_base;
                 vis_base += per_arch[a];
-                uint32_t card_start = 0xFFFFFFFFu;
+                uint32_t card_start = 0xFFFFFFFFu, rt_start = 0;
                 if (sp <= 2 && !pm.idx.empty()) {
                     const float thr = veglod::kDrawDetail[l];
                     const size_t n_par = pm.idx.size();
                     for (size_t t = 0; t + 2 < n_par; t += 3) {
                         if (t == par_split && par_split < n_par) card_start = uint32_t(idx.size()) - c.firstIndex;
+                        if (t == par_rt) rt_start = uint32_t(idx.size()) - c.firstIndex;      // (the untraced roots come first: engine/tree_roots.h)
                         float pr = -1.0f;
                         for (int k = 0; k < 3; ++k) {
                             const Vertex& v = verts[par_vb + idx[par_ib + t + size_t(k)]];
@@ -159,12 +160,14 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                 c.indexCount = uint32_t(idx.size()) - c.firstIndex;
                 veg_cmd_template_.push_back(c);
                 veg_lod_ranges_.push_back({ uint32_t(par_vb), uint32_t(pm.verts.size()), c.firstIndex, c.indexCount,
-                                            (card_start != 0xFFFFFFFFu && card_start < c.indexCount) ? card_start : 0xFFFFFFFFu, pm.card_cell });
+                                            (card_start != 0xFFFFFFFFu && card_start < c.indexCount) ? card_start : 0xFFFFFFFFu, pm.card_cell,
+                                            std::min(rt_start, c.indexCount) });
                 continue;
             }
             const auto& m = (l < veglod::kDrawBuckets) ? veg_arch_[a].lods[l / 2] : imp;
             par_vb = verts.size(); par_ib = idx.size();
             par_split = (m.card_index_start != 0xFFFFFFFFu && m.card_index_start < m.idx.size()) ? m.card_index_start : m.idx.size();
+            par_rt = std::min<size_t>(m.rt_index_start, par_split);
             VkDrawIndexedIndirectCommand c{};
             c.indexCount = uint32_t(m.idx.size());
             c.instanceCount = 0;
@@ -175,7 +178,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             veg_cmd_template_.push_back(c);
             veg_lod_ranges_.push_back({ uint32_t(verts.size()), uint32_t(m.verts.size()),
                                         uint32_t(idx.size()), uint32_t(m.idx.size()),
-                                        m.card_index_start, m.card_cell });
+                                        m.card_index_start, m.card_cell, uint32_t(par_rt) });
             // Triangle and vertex order for the GPU (meshoptimizer): triangles
             // that share vertices follow each other, vertices lie in the order
             // they are first used. Same mesh, fewer vertex-shader runs and
@@ -186,7 +189,9 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             if (!m.verts.empty() && oi.size() >= 3) {
                 // (the leaf cards are a second range that must stay behind the opaque part)
                 const size_t split = (m.card_index_start != 0xFFFFFFFFu && m.card_index_start < oi.size()) ? m.card_index_start : oi.size();
-                if (split >= 3) meshopt_optimizeVertexCache(oi.data(), m.idx.data(), split, m.verts.size());
+                // (... and the untraced roots a range in front of the traced part: engine/tree_roots.h)
+                if (par_rt >= 3) meshopt_optimizeVertexCache(oi.data(), m.idx.data(), par_rt, m.verts.size());
+                if (split - par_rt >= 3) meshopt_optimizeVertexCache(oi.data() + par_rt, m.idx.data() + par_rt, split - par_rt, m.verts.size());
                 if (oi.size() - split >= 3) meshopt_optimizeVertexCache(oi.data() + split, m.idx.data() + split, oi.size() - split, m.verts.size());
                 meshopt_optimizeVertexFetchRemap(remap.data(), oi.data(), oi.size(), m.verts.size());
                 for (uint32_t& i : oi) i = remap[i];
@@ -594,6 +599,10 @@ void VulkanEngine::build_veg_blas() {
             ranges[1].primitiveOffset = r.card_start * uint32_t(sizeof(uint32_t));
             ngeo = 2;
         }
+        // (a tree's far roots lie in front of the traced part and are left out: engine/tree_roots.h)
+        const uint32_t rt0 = std::min(r.rt_start / 3u, prim_counts[0]);
+        prim_counts[0] -= rt0;
+        ranges[0].primitiveOffset = rt0 * 3u * uint32_t(sizeof(uint32_t));
         ranges[0].primitiveCount = prim_counts[0];
         ranges[1].primitiveCount = prim_counts[1];
         bgi.geometryCount = ngeo; bgi.pGeometries = geoms;
