@@ -1845,13 +1845,14 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     const Rig& rig = rt.rig();
     // THE COLLARBONES' FLOOR (anim/shoulder_girdle.h): each collarbone's elevation as the pose has it before any reach, less
     // tuning.clav_drop_max - the shouldered pose and the girdle below turn it forward and up, never further down than that
-    float clav_floor[2] = { girdle::kNoFloor, girdle::kNoFloor };
+    float clav_floor[2] = { girdle::kNoFloor, girdle::kNoFloor }, clav_ceil[2] = { girdle::kNoCeil, girdle::kNoCeil };      // (ceiling: tuning.clav_lift_max over the pose's own)
     for (int s = 0; s < 2; ++s) {
         const int c = rig[s == 0 ? Role::LeftShoulder : Role::RightShoulder], u = rig[s == 0 ? Role::LeftArm : Role::RightArm];
         dbg_.clav_e0[s] = 0.0f;
         if (c < 0 || u < 0) continue;
         dbg_.clav_e0[s] = girdle::elevation(glm::vec3(model_[size_t(u)][3]) - glm::vec3(model_[size_t(c)][3]));
         if (tuning.clav_drop_max >= 0.0f) clav_floor[s] = dbg_.clav_e0[s] - tuning.clav_drop_max;
+        if (tuning.clav_lift_max >= 0.0f) clav_ceil[s] = dbg_.clav_e0[s] + tuning.clav_lift_max;
     }
     // THE BODY THIS POSE IS DRAWN ON (2026-12-10, agent "guns2"; in.body_rest). The pose is made on the canonical skeleton
     // and then put on a build's own joints (player_body.cpp body_push_pose): its shoulder joints stand elsewhere, its arms
@@ -2143,6 +2144,54 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             if (neck >= 0) rotate_in_model(neck, glm::angleAxis(-0.03f * sw, axr));
             if (head >= 0) rotate_in_model(head, glm::angleAxis(0.12f * sw * stock, axf) * glm::angleAxis(-0.06f * sw, axr));      // (a cant of about 7 degrees over to the stock, a little down)
             if (neck >= 0) rt.local_to_model(*ctx_, pose_, model_, neck);
+            // b2: DOWN ONTO THE STOCK (2026-12-12, agent "aimgrid2"; docs/animation/aim_grid.md "The shoulder"). With the rifle's
+            //     sight at the eye, its butt is only the sight's height (plus the pocket) under the eye; the skeleton's eye stands
+            //     17 cm over the shoulder joint with the head upright. That difference was all the collarbone's (step d: 25 - 50
+            //     degrees of shrug). A shooter brings the face down onto the stock instead: here what the collarbone may not give
+            //     (tuning.clav_lift_max) is taken by pitching the chest, the neck and the head forward - each by its share and
+            //     its own reach (radians of eye drop against the shoulder per radian), within kWeld's limits; two rounds.
+            const int clav = rig[Role::RightShoulder];
+            if (clav >= 0 && stock > 1e-3f && tuning.stock_weld > 0.0f && tuning.clav_lift_max >= 0.0f && neck >= 0 && head >= 0) {
+                struct Weld { int j; float share, most; bool carries_shoulder; };
+                const Weld kWeld[3] = { { rig[Role::Spine2], 0.30f, 0.14f, true }, { neck, 0.35f, 0.24f, false }, { head, 0.35f, 0.20f, false } };
+                float done[3] = { 0.0f, 0.0f, 0.0f };
+                const float k_weld = std::clamp(tuning.stock_weld, 0.0f, 1.0f) * sw * stock;
+                for (int it = 0; it < 2; ++it) {
+                    const glm::vec3 e = eye_now();
+                    const glm::vec3 Tt = in.has_aim_point && glm::length(in.aim_point - e) > 1.0f ? in.aim_point : e + glm::mat3(V) * glm::vec3(0.0f, 0.0f, -60.0f);
+                    const glm::vec3 dd = glm::normalize(Tt - e);
+                    glm::vec3 rr = glm::cross(dd, glm::vec3(0.0f, 1.0f, 0.0f));
+                    rr = glm::length(rr) > 1e-4f ? glm::normalize(rr) : glm::vec3(1.0f, 0.0f, 0.0f);
+                    const glm::vec3 uu = glm::cross(rr, dd);
+                    glm::mat4 Ab(glm::vec4(rr, 0.0f), glm::vec4(uu, 0.0f), glm::vec4(-dd, 0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+                    Ab[3] = glm::vec4(e + dd * weapon.eye_relief - glm::mat3(Ab) * weapon.sight, 1.0f);
+                    const glm::vec3 want_j = glm::vec3(Ab * offset_for(0.0f) * glm::vec4(weapon.butt, 1.0f)) - glm::mat3(Ab) * weapon.shoulder_pocket;
+                    const glm::vec3 pc(model_[size_t(clav)][3]), ps(model_[size_t(shj)][3]);
+                    // (what the collarbone may still give: its joint raised to the ceiling, along the rifle's up)
+                    const glm::vec3 cd = ps - pc;
+                    const float cl = glm::length(cd), ce = girdle::elevation(cd);
+                    const float give = cl * std::max(0.0f, std::sin(std::max(ce, clav_ceil[1])) - std::sin(ce));
+                    const float need = glm::dot(want_j - ps, uu) - give;
+                    if (need < 0.003f) break;
+                    float left = need;
+                    for (int w = 0; w < 3; ++w) {
+                        const Weld& W1 = kWeld[w];
+                        if (W1.j < 0) continue;
+                        const glm::vec3 pj(model_[size_t(W1.j)][3]);
+                        // (a forward pitch is a turn about -axr: the eye's motion against the shoulder per radian, along -uu)
+                        const glm::vec3 rel = W1.carries_shoulder ? e - ps : e - pj;
+                        const float rate = -glm::dot(glm::cross(-axr, rel), uu);
+                        if (rate < 0.02f) continue;
+                        const float th = std::min(W1.most * k_weld - done[w], W1.share * need / rate);
+                        if (th <= 1e-4f) continue;
+                        done[w] += th;
+                        left -= th * rate;
+                        rotate_in_model(W1.j, glm::angleAxis(-th, axr));
+                        rt.local_to_model(*ctx_, pose_, model_, W1.j);
+                    }
+                    if (left < 0.003f) break;
+                }
+            }
             // the aim point (other players' copies: 60 m along their aim)
             const glm::vec3 eye0 = eye_now();
             const glm::vec3 T = in.has_aim_point && glm::length(in.aim_point - eye0) > 1.0f ? in.aim_point
@@ -2158,7 +2207,6 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             glm::vec3 shoulder_now = shoulder;
             // d: the shoulder up to the (kicked) butt
             const glm::vec3 butt_k(A * offset_for(kick) * glm::vec4(weapon.butt, 1.0f));
-            const int clav = rig[Role::RightShoulder];
             if (clav >= 0 && stock > 1e-3f) {
                 const glm::vec3 want_joint = butt_k - glm::mat3(A) * weapon.shoulder_pocket;
                 const glm::vec3 pc(model_[size_t(clav)][3]), a = shoulder - pc, b = want_joint - pc;
@@ -2166,7 +2214,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     const glm::quat q = quat_from_to(glm::normalize(a), glm::normalize(b));
                     const float ang = 2.0f * std::acos(std::clamp(std::abs(q.w), 0.0f, 1.0f));
                     // (up and forward to the butt, never down more than girdle::kMaxDrop: anim/shoulder_girdle.h)
-                    rotate_in_model(clav, glm::normalize(glm::quat_cast(girdle::turn(a, b, std::min(ang, 0.9f) * sw * stock, clav_floor[1]))));
+                    rotate_in_model(clav, glm::normalize(glm::quat_cast(girdle::turn(a, b, std::min(ang, 0.9f) * sw * stock, clav_floor[1], clav_ceil[1]))));
                     rt.local_to_model(*ctx_, pose_, model_, clav);
                 }
                 shoulder_now = glm::vec3(model_[size_t(shj)][3]);
@@ -2197,8 +2245,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 turn_to(head, 0.16f);          // (the head alone: the neck would add pitch)
             }
             // g: what is left of the eye's offset from the line of sight, by its direction in the
-            //    rifle's frame: SIDEWAYS a roll at the base of the neck about the line (at most 0.13 rad,
-            //    the head leaned over to the stock - no pitch); UP / DOWN the rifle itself (its butt with
+            //    rifle's frame: SIDEWAYS a roll at the base of the neck about the line (at most 0.20 rad - 0.13 until 2026-12-12: the face now
+            //    lies lower on the stock, aimgrid2 - the head leaned over to the stock, no pitch); UP / DOWN and SIDEWAYS the rifle itself (its butt with
             //    it, at most 2 cm of give in the pocket).
             {
                 const glm::vec3 rr = glm::normalize(glm::mat3(A) * glm::vec3(1.0f, 0.0f, 0.0f)), uu = glm::normalize(glm::mat3(A) * glm::vec3(0.0f, 1.0f, 0.0f));
@@ -2210,7 +2258,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 if (neck >= 0) {
                     const float lat = glm::dot(eye_off(), rr);
                     const float h = std::max(glm::length(eye_now() - glm::vec3(model_[size_t(neck)][3])), 0.05f);
-                    const float ang = std::clamp(lat / h, -0.13f, 0.13f) * sw;
+                    const float ang = std::clamp(lat / h, -0.20f, 0.20f) * sw;
                     rotate_in_model(neck, glm::angleAxis(ang, d));
                     rt.local_to_model(*ctx_, pose_, model_, neck);
                     if (std::abs(glm::dot(eye_off(), rr)) > std::abs(lat)) {            // (the other way round)
@@ -2218,8 +2266,9 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                         rt.local_to_model(*ctx_, pose_, model_, neck);
                     }
                 }
-                const float up = std::clamp(glm::dot(eye_off(), uu), -0.02f, 0.02f);
-                A[3] += glm::vec4(uu * (up * sw), 0.0f);
+                const glm::vec3 eo = eye_off();
+                const float up = std::clamp(glm::dot(eo, uu), -0.02f, 0.02f), side = std::clamp(glm::dot(eo, rr), -0.02f, 0.02f);
+                A[3] += glm::vec4((uu * up + rr * side) * sw, 0.0f);
             }
             line_pitch_ = std::asin(std::clamp(d.y, -1.0f, 1.0f));
             if (head >= 0) {         // (where the head looks: its rotation from the rest pose, applied to the model's forward)
@@ -2580,7 +2629,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 budget -= ang;
                 // (forward toward the wrist, never DOWN to it: anim/shoulder_girdle.h - at the low ready the hands are well
                 //  under the shoulder, and a straight turn sank the shoulder out from under the jacket and vest)
-                rotate_in_model(sh, glm::normalize(glm::quat_cast(girdle::turn(d0, d1, ang, clav_floor[side]))));
+                rotate_in_model(sh, glm::normalize(glm::quat_cast(girdle::turn(d0, d1, ang, clav_floor[side], clav_ceil[side]))));
                 rt.local_to_model(*ctx_, pose_, model_, sh);
                 if (deficit <= 0.0f) break;
             }
@@ -2640,6 +2689,26 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
             const glm::quat Rf = glm::quat_cast(glm::mat3(model_[size_t(fa)]));
             pose_[size_t(hd)].r = glm::normalize(glm::inverse(Rf) * G);
+            // (2026-12-12, aimgrid2) the arm's bones turned about themselves as the drawn body's are (anim/arm_swivel.h
+            // settle_rolls): half the hand's turn about the forearm in the forearm, the upper arm's hinge in the arm's plane.
+            // The whole turn sat in the wrist - the support hand 110 - 150 degrees round a fore-end - and the run-time joint
+            // limits turned the hand off its grip to undo it.
+            if (held_ == HeldItem::Rifle && tuning.arm_settle > 0.0f && sh >= 0) {
+                glm::quat Ru, Rf2;
+                const float ks = swivel::settle_rolls(glm::vec3(model_[size_t(ua)][3]), glm::vec3(model_[size_t(fa)][3]), glm::vec3(model_[size_t(hd)][3]),
+                                                      skd.rest_pos[size_t(fa)] - skd.rest_pos[size_t(ua)], skd.rest_pos[size_t(hd)] - skd.rest_pos[size_t(fa)], G, 0.5f, Ru, Rf2) *
+                                 std::clamp(tuning.arm_settle, 0.0f, 1.0f) * follow_k * sw;      // (shouldered: the ready and the run keep their rolls - shared, a sprint rolled the forearm at 51 rad/s)
+                if (ks > 1e-3f) {
+                    auto toward = [&](const glm::quat& from, glm::quat to) { if (glm::dot(from, to) < 0.0f) to = -to; return glm::normalize(glm::slerp(from, to, ks)); };
+                    const glm::quat Ps = model_rotation(sh);
+                    const glm::quat Ru1 = toward(glm::normalize(glm::quat_cast(glm::mat3(model_[size_t(ua)]))), Ru);
+                    const glm::quat Rf1 = toward(Rf, Rf2);
+                    pose_[size_t(ua)].r = glm::normalize(glm::inverse(Ps) * Ru1);
+                    pose_[size_t(fa)].r = glm::normalize(glm::inverse(Ru1) * Rf1);
+                    pose_[size_t(hd)].r = glm::normalize(glm::inverse(Rf1) * G);
+                    rt.local_to_model(*ctx_, pose_, model_, ua);
+                }
+            }
             hand_q = G;
             hand_p = glm::vec3(model_[size_t(hd)][3]);
             dbg_.hand_target[side] = wrist;

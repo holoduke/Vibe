@@ -68,6 +68,7 @@ namespace {
 struct BuildFitIn {
     float hand[2] = { 0.0f, 0.0f }; float seat = 0.0f, drawn = 1.0f; build_fit::Wrap wrap{};      // (seat, drawn: build_fit.h seat_shift; wrap: wrap_fingers)
     float clav_e0[2] = { 0.0f, 0.0f }, clav_drop = -1.0f;      // (the collarbones before the animator's reach, and how far they may sink: build_fit.h Limbs::clav_floor; < 0 no floor)
+    float clav_lift = -1.0f;                                    // (2026-12-12, aimgrid2: how far they may rise: build_fit.h Limbs::clav_ceil; < 0 no ceiling)
     float inl[2] = { 0.0f, 0.0f }, inl_top[2] = { 0.0f, 0.0f };      // (each elbow put where the forearm lines up with the held hand, and how high it may go: build_fit.h inline_elbow)
 };
 thread_local const BuildFitIn* t_build_fit = nullptr;
@@ -327,6 +328,9 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "aim_data") t.aim_data = v;                         // (2026-12-11: the captured aim's upper body, 0 = the built pose only)
         else if (k == "aim_blade") t.aim_blade = v;                       // (2026-12-11: the share of the captured aim's blade kept)
         else if (k == "aim_grid") t.aim_grid = v;                         // (2026-12-12: the aim pose grid, anim/aim_grid.h; 0 = the procedural spread alone)
+        else if (k == "clav_lift") t.clav_lift_max = v;                   // (2026-12-12, aimgrid2: radians a collarbone may rise over the pose's own; < 0 no ceiling)
+        else if (k == "stock_weld") t.stock_weld = v;                     // (2026-12-12, aimgrid2: the face down onto the stock; 0 = off)
+        else if (k == "arm_settle") t.arm_settle = v;                     // (2026-12-12, aimgrid2: a rifle arm's bones rolled as drawn; 0 = off)
         else log::warnf("[body] VIBE_ANIM_TUNE: unknown name '%s'", k.c_str());
     }
 }
@@ -459,6 +463,7 @@ void VulkanEngine::pose_finish(anim::CharacterAnimator& a, const anim::Character
         // (the collarbones never under the pose's own less kMaxDrop - anim/shoulder_girdle.h; the animator's floor, so build_fit adds no drop of its own)
         for (int s = 0; s < 2; ++s) fit.clav_e0[s] = a.debug().clav_e0[s];
         fit.clav_drop = a.tuning.clav_drop_max;
+        fit.clav_lift = a.tuning.clav_lift_max;
         // (the elbows where the forearms line up with a rifle's hands, on this body's own arms - build_fit.h inline_elbow)
         for (int s = 0; s < 2; ++s) { fit.inl[s] = a.arm_inline(s); fit.inl_top[s] = a.arm_inline_top(s); }
         t_build_fit = &fit;
@@ -1101,12 +1106,14 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     // pose has it before any reach - now, plus what the animator's reach turned the canonical one (clav_e0 - now) - less
     // clav_drop. build_fit's reaches turn it forward and up, never below that. `clav_ref`: that elevation (the grip log's drop).
     static const int kClav[2] = { body_bone("LeftShoulder"), body_bone("RightShoulder") }, kUpArm[2] = { body_bone("LeftArm"), body_bone("RightArm") };
+    float clav_ceil[2] = { anim::girdle::kNoCeil, anim::girdle::kNoCeil };      // (2026-12-12, aimgrid2: and never UP past the animator's ceiling)
     float clav_floor[2] = { anim::girdle::kNoFloor, anim::girdle::kNoFloor }, clav_ref[2] = { 0.0f, 0.0f };
     for (int s = 0; s < 2; ++s) {
         if (!t_build_fit || kClav[s] < 0 || kUpArm[s] < 0 || size_t(std::max(kClav[s], kUpArm[s])) >= nb) continue;
         const float e_clip = anim::girdle::elevation(body_P_[size_t(kUpArm[s])] - body_P_[size_t(kClav[s])]);
         clav_ref[s] = anim::girdle::elevation(body_Pb_[size_t(kUpArm[s])] - body_Pb_[size_t(kClav[s])]) + (t_build_fit->clav_e0[s] - e_clip);
         if (t_build_fit->clav_drop >= 0.0f) clav_floor[s] = clav_ref[s] - t_build_fit->clav_drop;
+        if (t_build_fit->clav_lift >= 0.0f) clav_ceil[s] = clav_ref[s] + t_build_fit->clav_lift;
     }
     // ITS OWN LIMBS TO WHAT THE CLIP TOUCHES (engine/build_fit.h; 2026-12-08): the feet on the floor as the clip has them, a
     // hand held to a grip, a carried thing or a counter where the clip's is - for a pose of the animator (pose_finish)
@@ -1155,6 +1162,7 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         for (int k = 0; k < 4; ++k) L.below[k] = F.below[k];
         for (int s = 0; s < 2; ++s) L.below_clav[s] = F.below_clav[s];
         for (int s = 0; s < 2; ++s) L.clav_floor[s] = clav_floor[s];
+        for (int s = 0; s < 2; ++s) L.clav_ceil[s] = clav_ceil[s];
         // (a free arm round this body's own trunk, not the soldier's: build_fit.h Trunk - VIBE_NO_ARM_CLEAR=1: without, to compare)
         static const bool kArmClear = !std::getenv("VIBE_NO_ARM_CLEAR");
         static const int kSpine = body_bone("Spine"), kChest = body_bone("Spine2");
@@ -1243,6 +1251,7 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         build_fit::Limbs Lh = F.L;              // (a collarbone the limits turned back helps again: build_fit.h Limbs::clav)
         for (int s = 0; s < 2; ++s) Lh.below_clav[s] = F.below_clav[s];
         for (int s = 0; s < 2; ++s) Lh.clav_floor[s] = clav_floor[s];
+        for (int s = 0; s < 2; ++s) Lh.clav_ceil[s] = clav_ceil[s];
         for (int s = 0; s < 2; ++s)
             if (held_w[s] > 0.0f) build_fit::clav_reach(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, Lh, s, glm::mix(body_Pb_[size_t(F.L.arms[s].end)], held_p[s], held_w[s]));
         for (int s = 0; s < 2; ++s)

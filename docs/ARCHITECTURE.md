@@ -553,6 +553,12 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   and the barrel to the aim point. Authored by script in Blender on the player's skeleton (`tools/anim/aim_grid.py`, no
   capture); `vibe_animaimgrid` (tools/anim/aimgrid_main.cpp) exports the skeleton for it and checks the result in numbers
   and stick figures; `AnimTuning::aim_grid` (`VIBE_ANIM_TUNE=aim_grid=0`); tests `[aimgrid]` (tests/anim/test_aim_grid.cpp).
+  (2026-12-12, "aimgrid2"; aim_grid.md "The shoulder, the wrists and the lab's sweep") RULES: a collarbone turned by arms()
+  or build_fit::clav_reach rises at most `AnimTuning::clav_lift_max` (10 degrees) over the pose's own (`girdle::turn`'s
+  ceiling, `Limbs::clav_ceil`) - the shouldered pose takes the rest by bringing the face down onto the stock (arms() step
+  b2, `stock_weld`: chest, neck and head pitched forward); a shouldered rifle arm's bones are rolled as the drawn body's are
+  (`arm_swivel.h settle_rolls`, `arm_settle`: half the hand's turn in the forearm), so the joint limits no longer turn the
+  support hand off its grip. Tunes `clav_lift`, `stock_weld`, `arm_settle`. The lab's aim sweeps ease into their start pitch.
   (2026-12-12, agent "gait"; "our player is drunk, the pose too crumbled") The cook keeps only an UPRIGHT gait:
   `lafan_takes` has no walk3 / walk4 / walk2 s4 (stylised walks); `cut_take` drops frames bent over or walking hunched
   (`lafan_upright`: `frame_posture` trunk lean against `lafan_max_trunk_lean(speed)`, a standing knee); the capture's knee

@@ -88,7 +88,7 @@ swept through the step). Each begins with 1 s standing at its spot (not measured
 | strafe | left 3 s, right 3 s, left 3 s |
 | backpedal | walk backwards 3 s, run backwards 3 s |
 | aim_walk | aimed: forward, back, left, right, 2.5 s each |
-| aim_sweep | aimed, standing at the firing spot: pitch -60 .. +60, then yaw -90 .. +90 |
+| aim_sweep | aimed, standing at the firing spot: pitch 0 .. -60 in 0.5 s (eased in since 2026-12-12: it jumped there in a frame, and the pop measured the script), -60 .. +60, then yaw -90 .. +90 |
 | aim_sweep_walk | the same sweeps walking forward |
 | shoot | aimed at the dummies: three bursts standing, three strafing |
 | ramp10, ramp20 | run up, over and down the ramp, turn about, run back |

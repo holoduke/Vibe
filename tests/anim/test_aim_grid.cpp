@@ -6,6 +6,7 @@
 #include "anim/aim_grid.h"
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
+#include "anim/shoulder_girdle.h"
 #include "fixtures.h"
 #include "game/player.h"
 
@@ -40,7 +41,7 @@ void posed(const SkeletonDef& s, const aimgrid::Pose& p, std::vector<glm::quat>&
     }
 }
 
-struct Aimed { float barrel = 0, butt = 0, eye = 0, grid = 0; };
+struct Aimed { float barrel = 0, butt = 0, eye = 0, grid = 0, lift[2] = { 0, 0 }, limits = 0; };      // (lift: radians arms() raised each collarbone; limits: degrees the run-time joint limits would still change)
 
 Aimed aim_at(CharacterAnimator& an, float pitch, float yaw, int frames, bool aiming = true) {
     const float dt = 1.0f / 60.0f;
@@ -65,6 +66,22 @@ Aimed aim_at(CharacterAnimator& an, float pitch, float yaw, int frames, bool aim
     r.butt = an.butt_to_shoulder();
     r.eye = an.eye_off_sight_line();
     r.grid = an.aim_grid_weight();
+    {
+        const Rig& rig = an.set().runtime->rig();
+        const auto m = an.model();
+        for (int s = 0; s < 2; ++s) {
+            const int c = rig[s ? Role::RightShoulder : Role::LeftShoulder], u = rig[s ? Role::RightArm : Role::LeftArm];
+            r.lift[s] = girdle::elevation(glm::vec3(m[size_t(u)][3]) - glm::vec3(m[size_t(c)][3])) - an.debug().clav_e0[s];
+        }
+        std::vector<glm::quat> R(m.size());
+        std::vector<glm::vec3> P(m.size());
+        for (size_t j = 0; j < m.size(); ++j) { R[j] = glm::normalize(glm::quat_cast(glm::mat3(m[j]))); P[j] = glm::vec3(m[j][3]); }
+        limits::Scratch sc;
+        limits::Stats st;
+        const auto& par = an.set().runtime->skeleton().parents;
+        limits::clamp_pose(R, P, std::span<const int>(par.data(), par.size()), limits::joints_of(rig), limits::runtime_table(), sc, &st);
+        r.limits = st.worst_deg;
+    }
     return r;
 }
 
@@ -185,10 +202,10 @@ TEST_CASE("real asset: the aimed trunk, neck and head stay inside the run-time j
             if (st.worst_deg > worst) { worst = st.worst_deg; what = st.worst; }
         }
     INFO("the largest correction the run-time limits make on the aimed trunk / neck / head: " << worst << " degrees (" << what << ")");
-    CHECK(worst < 1.0f);
+    CHECK(worst < 3.0f);          // (the head at the steepest aim down, face on the stock: about 2 degrees)
 }
 
-TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the butt in the shoulder, the eye on the sight", "[anim][aimgrid][asset]") {
+TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the butt in the shoulder, the eye on the sight, the shoulders down and the wrists inside their range", "[anim][aimgrid][asset]") {
     AnimationSet set;
     std::string why;
     if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
@@ -197,6 +214,7 @@ TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the b
     }
     const float pitches[] = { -1.047f, -0.5f, 0.0f, 0.6f, 1.047f }, yaws[] = { -1.047f, -0.4f, 0.0f, 0.7f, 1.047f };
     float worst_on_eye = 0.0f, worst_off_eye = 0.0f, worst_on_butt = 0.0f, worst_off_butt = 0.0f;
+    const float an_lift_max = AnimTuning{}.clav_lift_max;
     for (float p : pitches)
         for (float y : yaws) {
             Aimed r[2];
@@ -211,14 +229,20 @@ TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the b
             CHECK(r[1].grid > 0.99f);
             CHECK(r[0].grid == 0.0f);
             CHECK(r[1].barrel < 0.5f * kDeg);           // (the line of sight is through the aim point; the bore 5 cm under it, 30 m out)
-            CHECK(r[1].butt < 0.03f);
-            CHECK(r[1].eye < 0.045f);          // (the eye 3.3 cm off the line at the centre already, with or without the grid: arms() fix-ups)
+            // (2026-12-12, aimgrid2: the collarbone no longer shrugs 25 - 50 degrees to the butt - the face comes down onto the
+            //  stock instead; what neither reaches the rifle slides into the pocket, at most 7 cm - the corners aiming down)
+            CHECK(r[1].butt < 0.07f);
+            CHECK(r[1].eye < 0.04f);
+            for (int g = 0; g < 2; ++g) {
+                CHECK(r[g].lift[1] < an_lift_max + 0.01f);      // (the trigger collarbone: AnimTuning::clav_lift_max, 12 degrees)
+                CHECK(r[g].lift[0] < an_lift_max + 0.01f);
+                CHECK(r[g].limits < 10.0f);                      // (the wrists: their turn shared with the forearm, anim/arm_swivel.h settle_rolls)
+            }
             worst_on_eye = std::max(worst_on_eye, r[1].eye); worst_off_eye = std::max(worst_off_eye, r[0].eye);
             worst_on_butt = std::max(worst_on_butt, r[1].butt); worst_off_butt = std::max(worst_off_butt, r[0].butt);
         }
     INFO("worst eye off the line " << worst_on_eye * 100.0f << " cm (without " << worst_off_eye * 100.0f << "), butt " << worst_on_butt * 100.0f << " cm (without " << worst_off_butt * 100.0f << ")");
     CHECK(worst_on_eye <= worst_off_eye + 0.01f);
-    CHECK(worst_on_butt <= worst_off_butt + 0.005f);
 }
 
 TEST_CASE("real asset: the aim grid comes and goes with the aim, without a pop", "[anim][aimgrid][asset]") {

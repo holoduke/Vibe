@@ -9,6 +9,7 @@
 // from above. Continuous in everything (no samples): the swivel is found by halving between the given pole and the aligned
 // one. No engine, no skeleton: tests/anim/test_animator.cpp "[wrist]".
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -151,6 +152,38 @@ inline glm::vec3 arm_pole(glm::vec3 shoulder, glm::vec3 wrist, float l1, float l
     }
     const float ang = refine ? 0.5f * (lo + hi) : best;
     return e1 * std::cos(ang) + e2 * std::sin(ang);
+}
+
+// THE ARM'S BONES TURNED ABOUT THEMSELVES (2026-12-12, agent "aimgrid2"; the rule of engine/build_fit.cpp settle_arm, on the
+// animator's own pose): a fitted arm's bones keep the roll their smallest turns from rest gave them, and the whole of the
+// hand's turn about the forearm sat in the wrist - the support hand round a fore-end 110 - 150 degrees, past any wrist (the
+// run-time joint limits then turned the hand off its grip to undo it). Here, from the joints' places alone: the upper arm
+// rolled so the elbow's hinge lies in the arm's plane (a forearm rolled alone bends the elbow sideways to the limits), the
+// forearm the hinge's roll plus `share` of the hand's turn about it (pronation lives in the forearm; the rest is the
+// wrist's). Nothing moves; the hand keeps its own turn (Rh). s, e, w: the shoulder, elbow and wrist (model space); a0, f0:
+// the upper arm's and the forearm's directions at rest (rest rotations the identity); Ru, Rf: the two bones' model
+// rotations, set. Returns how much to take of them (0 .. 1): a nearly straight arm has no hinge plane to speak of - 0 under
+// a bend of 6 degrees, all of it from 26 (wider than settle_arm's 5 - 17: the roll comes in slowly as the arm bends).
+inline float settle_rolls(glm::vec3 s, glm::vec3 e, glm::vec3 w, glm::vec3 a0, glm::vec3 f0, const glm::quat& Rh, float share, glm::quat& Ru, glm::quat& Rf) {
+    glm::vec3 a = e - s, f = w - e;
+    if (glm::dot(a, a) < 1e-10f || glm::dot(f, f) < 1e-10f || glm::dot(a0, a0) < 1e-10f || glm::dot(f0, f0) < 1e-10f) return 0.0f;
+    a = glm::normalize(a); f = glm::normalize(f); a0 = glm::normalize(a0); f0 = glm::normalize(f0);
+    const glm::vec3 c = glm::cross(a, f);
+    const float cl = glm::length(c);
+    const float x = std::clamp((cl - 0.10f) / 0.34f, 0.0f, 1.0f), k = x * x * (3.0f - 2.0f * x);
+    if (k <= 0.0f) return 0.0f;
+    const glm::vec3 h = c / cl;
+    auto ref = [](glm::vec3 ax) { glm::vec3 r = glm::vec3(0.0f, 0.0f, -1.0f) - ax * (-ax.z); return glm::dot(r, r) > 1e-8f ? glm::normalize(r) : glm::vec3(1.0f, 0.0f, 0.0f); };
+    auto frame = [](glm::vec3 x1, glm::vec3 y1) { return glm::mat3(x1, y1, glm::cross(x1, y1)); };
+    const glm::mat3 Mu = frame(a, glm::cross(h, a)) * glm::transpose(frame(a0, ref(a0)));
+    const glm::mat3 Mh = frame(f, glm::cross(h, f)) * glm::transpose(frame(f0, ref(f0)));
+    glm::quat q = glm::normalize(glm::quat_cast(glm::transpose(Mh)) * Rh);
+    if (q.w < 0.0f) q = -q;
+    float tw = 2.0f * std::atan2(glm::dot(glm::vec3(q.x, q.y, q.z), f0), q.w);
+    if (tw > 3.14159265f) tw -= 6.2831853f;
+    Ru = glm::normalize(glm::quat_cast(Mu));
+    Rf = glm::normalize(glm::quat_cast(Mh) * glm::angleAxis(share * tw, f0));
+    return k;
 }
 
 }  // namespace vibe::anim::swivel

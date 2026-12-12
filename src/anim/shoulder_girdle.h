@@ -41,10 +41,25 @@ inline glm::vec3 limit_drop(glm::vec3 d0, glm::vec3 d1, float floor_e) {
     return glm::vec3(h.x * std::cos(e), std::sin(e), h.y * std::cos(e));
 }
 
+// (2026-12-12, agent "aimgrid2") ... and the same from above: `d1` with its elevation lowered to `ceil_e` when it is over it (a
+// SHRUG CEILING: a held rifle's butt or a high support hand once lifted the collarbones 25 - 50 degrees; a shoulder girdle
+// rises some 10 - 15 in an aim - the rest is the neck's, the head's and the trunk's, character_animator.cpp arms).
+constexpr float kNoCeil = 10.0f;       // a ceiling that never holds
+inline glm::vec3 limit_rise(glm::vec3 d0, glm::vec3 d1, float ceil_e) {
+    if (elevation(d1) <= ceil_e) return d1;
+    glm::vec2 h(d1.x, d1.z);
+    if (glm::dot(h, h) < 1e-10f) h = glm::vec2(d0.x, d0.z);
+    if (glm::dot(h, h) < 1e-10f) return d0;
+    h = glm::normalize(h);
+    const float e = std::clamp(ceil_e, -1.5f, 1.5f);
+    return glm::vec3(h.x * std::cos(e), std::sin(e), h.y * std::cos(e));
+}
+
 // The turn (model space) that takes a collarbone's direction `d0` (root -> shoulder joint) `ang` radians of the way toward
 // `want` (root -> where the shoulder joint should come), its elevation kept at or over min(floor_e, elevation(d0)) - a
 // collarbone already under the floor is not lowered further, nor lifted by a reach. The identity when nothing is left.
-inline glm::mat3 turn(glm::vec3 d0, glm::vec3 want, float ang, float floor_e) {
+// ceil_e: its elevation kept at or under max(ceil_e, elevation(d0)) as well (kNoCeil: no ceiling).
+inline glm::mat3 turn(glm::vec3 d0, glm::vec3 want, float ang, float floor_e, float ceil_e = kNoCeil) {
     if (glm::dot(d0, d0) < 1e-12f || glm::dot(want, want) < 1e-12f || ang <= 0.0f) return glm::mat3(1.0f);
     d0 = glm::normalize(d0); want = glm::normalize(want);
     const float full = std::acos(std::clamp(glm::dot(d0, want), -1.0f, 1.0f));
@@ -54,6 +69,7 @@ inline glm::mat3 turn(glm::vec3 d0, glm::vec3 want, float ang, float floor_e) {
     const float a = std::min(ang, full);
     glm::vec3 d1 = d0 * std::cos(a) + perp * std::sin(a);
     d1 = glm::normalize(limit_drop(d0, d1, std::min(floor_e, elevation(d0))));
+    if (ceil_e < kNoCeil) d1 = glm::normalize(limit_rise(d0, d1, std::max(ceil_e, elevation(d0))));
     // (the smallest turn d0 -> d1: Rodrigues)
     const glm::vec3 ax = glm::cross(d0, d1);
     const float s = glm::length(ax), c = glm::dot(d0, d1);

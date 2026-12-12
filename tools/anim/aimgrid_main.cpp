@@ -18,6 +18,7 @@
 #include "anim/asset.h"
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
+#include "anim/shoulder_girdle.h"
 #include "game/player.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -71,11 +73,14 @@ struct Shot {
     float grid_w = 0, eye_side = 0, eye_up = 0;
     float clav_up[2] = { 0, 0 }, clav_fwd[2] = { 0, 0 };   // degrees each collarbone is lifted / brought forward from rest, in the chest's frame
     float eye_over_shoulder = 0;                          // cm the right eye is over the right shoulder joint, along the chest's up
+    float lift[2] = { 0, 0 };                             // degrees arms() lifted each collarbone over the pose's own (AnimDebug::clav_e0)
+    float wtwist[2] = { 0, 0 }, wbend[2] = { 0, 0 };      // degrees: each hand's twist about the forearm and its bend, against the forearm
 };
 
 Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
     CharacterAnimator an(set);
     an.tuning.aim_grid = grid;
+    if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }      // (as before aimgrid2)
     {   // the third-person weapon style (tps.cpp tps_weapon_style)
         WeaponDef& w = an.weapon;
         w.ready_shift = glm::vec3(0.0f, -0.20f, -0.08f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
@@ -141,6 +146,19 @@ Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
             s.clav_up[side] = el(v) - el(v0); s.clav_fwd[side] = fw(v) - fw(v0);
         }
         s.eye_over_shoulder = glm::dot(s.eye - s.P[size_t(rig[Role::RightArm])], glm::normalize(rot(Role::Spine2) * glm::vec3(0, 1, 0))) * 100.0f;
+        for (int side = 0; side < 2; ++side) {
+            const int c = rig[side ? Role::RightShoulder : Role::LeftShoulder], u = rig[side ? Role::RightArm : Role::LeftArm];
+            s.lift[side] = (girdle::elevation(s.P[size_t(u)] - s.P[size_t(c)]) - an.debug().clav_e0[side]) * kDeg;
+            const int f = rig[side ? Role::RightForeArm : Role::LeftForeArm], h = rig[side ? Role::RightHand : Role::LeftHand];
+            const glm::quat Rf = glm::normalize(glm::quat_cast(glm::mat3(m[size_t(f)]))), Rh = glm::normalize(glm::quat_cast(glm::mat3(m[size_t(h)])));
+            const glm::vec3 a = glm::normalize(glm::inverse(Rf) * (s.P[size_t(h)] - s.P[size_t(f)]));
+            glm::quat q = glm::inverse(Rf) * Rh;
+            if (q.w < 0.0f) q = -q;
+            const float tw = 2.0f * std::atan2(glm::dot(glm::vec3(q.x, q.y, q.z), a), q.w);
+            const glm::quat sw = q * glm::inverse(glm::angleAxis(tw, a));
+            s.wtwist[side] = tw * kDeg;
+            s.wbend[side] = 2.0f * std::acos(std::clamp(std::abs(sw.w), 0.0f, 1.0f)) * kDeg;
+        }
     }
     return s;
 }
@@ -225,6 +243,8 @@ void row_out(const char* what, float pitch, float yaw, const Shot& s) {
                 double(yaw * kDeg), double(s.barrel_deg), double(s.butt_cm), double(s.eye_cm), double(s.eye_side), double(s.eye_up), double(s.limit_deg), s.limit_what, double(s.trunk_pitch),
                 double(s.trunk_yaw), double(s.head_pitch), double(s.head_yaw), double(s.clav_up[0]), double(s.clav_fwd[0]), double(s.clav_up[1]),
                 double(s.clav_fwd[1]), double(s.eye_over_shoulder));
+    std::printf("|   | | | collarbone lift by arms(): L %+.0f R %+.0f | wrist L twist %+.0f bend %.0f, R twist %+.0f bend %.0f | | | | | | |\n", double(s.lift[0]), double(s.lift[1]),
+                double(s.wtwist[0]), double(s.wbend[0]), double(s.wtwist[1]), double(s.wbend[1]));
 }
 
 int check_main(int, char** argv) {
@@ -287,6 +307,7 @@ int sweep_main(int, char** argv) {
     for (int g = 0; g < 2; ++g) {
         CharacterAnimator an(set);
         an.tuning.aim_grid = float(g);
+        if (std::getenv("AIMGRID_OLD")) { an.tuning.clav_lift_max = -1.0f; an.tuning.stock_weld = 0.0f; an.tuning.arm_settle = 0.0f; }
         WeaponDef& w = an.weapon;
         w.ready_shift = glm::vec3(0.0f, -0.20f, -0.08f); w.ready_pitch = -0.52f; w.ready_yaw = 0.22f;
         w.hip_fire_hold = 0.4f; w.recoil_duration = 0.12f; w.eye_relief = 0.09f;
@@ -294,18 +315,19 @@ int sweep_main(int, char** argv) {
         std::vector<glm::vec3> p0, p1;
         float worst = 0.0f; const char* wj = ""; float wt = 0.0f;
         int n = 0;
-        float sp = 0.0f, spv = 0.0f, sy = 0.0f, syv = 0.0f;      // (the aim through tps.cpp's springs, 0.035 s: the lab's script snaps the view to -60 at the sweep's start)
+        float sp = 0.0f, spv = 0.0f, sy = 0.0f, syv = 0.0f;      // (the aim through tps.cpp's springs, 0.035 s)
         for (float t = 0.0f; t < 14.0f; t += dt) {
             float pitch = 0.0f, yaw = 0.0f;
             const float k = 0.01745329f;
-            if (t < 1.0f) {}
+            if (t < 0.5f) {}
+            else if (t < 1.0f) { if (!std::getenv("AIMGRID_SNAP")) pitch = -60.0f * (t - 0.5f) / 0.5f * k; }      // (the lab script eases into the sweep since aimgrid2; AIMGRID_SNAP=1: the jump it had)
             else if (t < 4.0f) pitch = (-60.0f + 120.0f * (t - 1.0f) / 3.0f) * k;
             else if (t < 5.5f) pitch = (60.0f - 60.0f * (t - 4.0f) / 1.5f) * k;
             else if (t < 7.5f) yaw = (-90.0f * (t - 5.5f) / 2.0f) * k;
             else if (t < 11.5f) yaw = (-90.0f + 180.0f * (t - 7.5f) / 4.0f) * k;
             else if (t < 13.5f) yaw = (90.0f - 90.0f * (t - 11.5f) / 2.0f) * k;
             spring_to(sp, spv, pitch, 0.035f, dt); spring_to(sy, syv, yaw, 0.035f, dt);
-            pitch = sp; yaw = sy;
+            if (!std::getenv("AIMGRID_NOSPRING")) { pitch = sp; yaw = sy; }
             CharacterAnimationInput in;
             in.dt = dt;
             in.eye_local = glm::vec3(0.0f, 0.9f + game::Player{}.eye_offset_y(), -0.11f) / game::Player::kBodyScale;

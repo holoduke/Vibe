@@ -305,6 +305,17 @@ struct AnimTuning {
     float air_sway = 1.0f;               // movement of the limbs through a long fall
     bool  shoulder_weapon = true;        // seen from outside, the rifle's butt is in the shoulder (off: where the player's own view has it)
     float clav_drop_max = 0.05f;         // radians a collarbone may sink under the pose's own when a reach turns it (anim/shoulder_girdle.h kMaxDrop; < 0: no floor, as before 2026-12-10)
+    // (2026-12-12, agent "aimgrid2"; docs/animation/aim_grid.md "The shoulder") radians a collarbone may RISE over the pose's own
+    // when arms() turns it - to the butt (shouldered) or toward a far hand (the girdle). < 0: no ceiling (as before: 25 - 50
+    // degrees of shrug aiming). What the shoulder may not give, the head, the neck and the chest give: stock_weld.
+    float clav_lift_max = 0.18f;
+    // (2026-12-12, aimgrid2) shouldered, seen from outside: how much of the eye's height over the butt's pocket that the
+    // collarbone may not give is taken by bringing the face down onto the stock - the chest, the neck and the head pitched
+    // forward a little each (arms() step b2; 0 = off: the head stays upright and the rest is the collarbone's, as before)
+    float stock_weld = 1.0f;
+    // (2026-12-12, aimgrid2) a rifle's arms: their bones turned about themselves as the drawn body's are (anim/arm_swivel.h
+    // settle_rolls: half the hand's turn about the forearm in the forearm). 0 = the whole turn in the wrist, as before.
+    float arm_settle = 1.0f;
     // THE GUN COMES TO THE ARMS (2026-12-10, agent "guns2"; character_animator.cpp arms): seen from outside a rifle whose grips
     // the drawn body's arms (in.body_rest) cannot hold is turned about its butt (gun_turn_max radians at most) and moved
     // (gun_move_max m) toward the shoulder that is short; an arm counts as reaching to gun_arm_reach of its length; a

@@ -121,14 +121,57 @@ The sweeps' 35 cm pop is there with or without the grid. Offline (`vibe_animaimg
 script's own start: the view is put from 0 to -60 degrees of pitch in one frame - 43 cm on the support hand without the
 grid, 48 with it; through tps.cpp's 0.035 s aim spring 7 cm, and every other frame of the sweep under 4 cm either way.
 
+## The shoulder, the wrists and the lab's sweep (2026-12-12, agent "aimgrid2")
+
+**The shrug.** Why the trigger collarbone was lifted 30 degrees at the centre and 45 - 48 aiming down: the shouldered pose
+puts the rifle's sight at the eye (eye relief in front of it), so the butt is only the sight's height under the eye and the
+shoulder joint 3 cm under the butt (`shoulder_pocket`) - about 10 cm under the eye. The skeleton, head upright, has its
+eye 17 cm over the shoulder joint. Step d turned the collarbone up (up to 0.9 rad) to close all of that. Now:
+
+- `AnimTuning::clav_lift_max` (0.18 rad, 10 degrees): a collarbone turned by arms() - to the butt (step d) or toward a far
+  hand (the girdle) - rises at most that much over the pose's own elevation (`girdle::turn`'s new ceiling,
+  `shoulder_girdle.h limit_rise`; the drawn body's `build_fit::clav_reach` has the same ceiling, `Limbs::clav_ceil`).
+- step **b2 "down onto the stock"** (`AnimTuning::stock_weld`): what the collarbone may not give is taken by pitching the
+  chest (share 0.30, at most 0.14 rad), the neck (0.35, 0.24) and the head (0.35, 0.20) forward, each by its own reach
+  (the eye's drop against the shoulder per radian), two rounds. The cheek comes down onto the stock: the head on the chest
+  is about 19 degrees further down at the centre (-16 -> -35).
+- what neither reaches the rifle slides into the pocket (step e, at most 7 cm - the down corners); step g leans the head
+  over to the stock up to 0.20 rad (was 0.13) and lets the rifle give 2 cm sideways as it did up and down.
+
+**The wrists.** The joint-limit clamp's 42 - 82 degrees were the support hand's turn about its forearm, 110 - 150
+degrees, all of it in the wrist: the arm IK turned each bone the shortest way from rest, so the forearm carried no
+pronation. Shouldered (weighted by the sight's spring), arms() now rolls the arm's bones as the drawn body's
+`build_fit::settle_arm` does (`arm_swivel.h settle_rolls`, `AnimTuning::arm_settle`): the upper arm's hinge in the arm's
+plane, half the hand's turn in the forearm (fully from about 26 degrees of elbow bend, none under 6: no roll flips as an arm
+straightens). At the ready and on the run it is off: there it rolled a sprinting forearm at 51 rad/s.
+
+**The lab's sweep** (`src/game/animlab_script.h`): `aim_sweep` and `aim_sweep_walk` ease from 0 to -60 degrees of pitch
+over their first half second instead of jumping there in one frame.
+
+Measured offline (`vibe_animaimgrid check`, grid on; before = `clav_lift=-1,stock_weld=0,arm_settle=0`):
+
+| aim (pitch, yaw) | trigger / support collarbone lift by arms() | joint-limit clamp would take | barrel off aim | butt to pocket | eye off sight line |
+|---|---|---|---|---|---|
+| 0, 0 | 30 / -1 -> 8 / -3 deg | 42 (wrist) -> 0 | 0.15 -> 0.18 deg | 2.8 -> 2.1 cm | 1.0 -> 2.7 cm |
+| +60, 0 | 26 / 23 -> 10 / 10 | 76 (wrist) -> 0 | 0.14 -> 0.18 | 2.0 -> 2.4 | 0.3 -> 1.9 |
+| -60, 0 | 45 / -3 -> 10 / -3 | 38 (wrist) -> 0 | 0.14 -> 0.18 | 2.1 -> 2.1 | 0.0 -> 2.4 |
+| 0, +60 | 29 / 0 -> 5 / -3 | 42 (wrist) -> 0 | 0.16 -> 0.18 | 2.8 -> 2.0 | 1.7 -> 3.4 |
+| +60, -60 | 29 / 22 -> 10 / 10 | 83 (wrist) -> 0 | 0.15 -> 0.19 | 2.1 -> 4.0 | 0.9 -> 2.4 |
+| -60, -60 | 45 / -3 -> 10 / -6 | 42 (wrist) -> 2.2 (head) | 0.13 -> 0.14 | 0.0 -> 2.6 | 0.0 -> 0.5 |
+| -60, +60 | 48 / -3 -> 10 / -3 | 38 (elbow) -> 0 | 0.14 -> 0.18 | 2.8 -> 6.3 | 1.0 -> 0.5 |
+
+(The "before" eye column already has step g's wider lean; with the shipped one it was 3.3 cm at the centre.) The sweep,
+offline (`vibe_animaimgrid sweep`, no aim spring, as the lab feeds it): the largest change of a joint's velocity 48 cm
+with the old jump (55 with all of aimgrid2), 1.8 cm eased (2.8 with all of aimgrid2). Pictures: `build/trshot/aimgrid2_*.png`
+(after) and `aimgrid2_before_*.png`.
+
 ## Open
 
-- **Wrists at a steep aim up.** The run-time joint limits take up to 75 - 80 degrees off a wrist aiming 60 up (42 at
-  the centre), with or without the grid: the hands are fitted to the grips by arms() and the clamp in
-  `player_body.cpp body_push_pose` fixes it last. A matter of the hands' grip rules, not of the grid.
-- **The trigger collarbone** is still lifted 33 degrees at the centre and 44 - 54 aiming down by arms()'s shouldered
-  fix-up (it turns the collarbone to the butt, up to 0.9 rad). The grid reduces it aiming down; a lower centre needs the
-  rifle's pocket and eye-relief numbers looked at.
+- **Not measured in the lab** after aimgrid2: the owner was playing, runs were paused. Offline numbers above.
+- **The eye a little further off the line** (up to 3.4 cm, was up to 1.7 with the wider lean alone): the face is lower and
+  the head's turn onto the sight (step f, 0.16 rad) and the lean (g, 0.20) are what put it back.
+- **The butt off the pocket in the down corners** (6.3 cm at -60 / +60): the collarbone no longer rises there; the rifle's
+  7 cm of slide takes it.
 - Checked offline only (stick figures, numbers): not yet looked at in the game, on the mesh, while moving or in
   multiplayer (the other players' copies take it too: they aim with `sight_aim`).
 - No pistol grid (the player has no pistol; an officer's pistol, `stock` 0, gets the procedural spread as before).
@@ -140,8 +183,9 @@ grid, 48 with it; through tps.cpp's 0.035 s aim spring 7 cm, and every other fra
 - the poses aim where they say (the face within 12 degrees of the aim) with the trunk taking a real
   share, but not all of it;
 - joint limits (`joint_limits.h`): the head on the chest inside the cook's ranges in every pose and blend; on the real
-  asset, aimed across the grid, the run-time clamp would change the trunk, neck and head by less than a degree;
-- real asset: across the grid the barrel is within half a degree of the aim point, the butt within 6 cm of the pocket, the
-  eye within 2 cm of the line of sight, and none of them worse than without the grid;
+  asset, aimed across the grid, the run-time clamp would change the trunk, neck and head by less than 3 degrees;
+- real asset: across the grid the barrel is within half a degree of the aim point, the butt within 7 cm of the pocket, the
+  eye within 4 cm of the line of sight (not worse than 1 cm over without the grid), both collarbones lifted by arms() no
+  more than `clav_lift_max` and the run-time joint limits changing less than 10 degrees anywhere (aimgrid2);
 - real asset: the grid comes and goes with the aim without a pop (no trunk, neck or collar joint turns more than 6 degrees
   in a frame; the weight moves less than 0.35 a frame).

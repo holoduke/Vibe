@@ -148,6 +148,9 @@ struct Limbs {
     // agent "shoulder": the low ready's grips lie under the shoulder and the turn sank it out from under the clothes -
     // anim/shoulder_girdle.h). The caller sets it from the animator's pose before its reach (AnimDebug::clav_e0) less kMaxDrop.
     float clav_floor[2] = { anim::girdle::kNoFloor, anim::girdle::kNoFloor };
+    // ... nor UP past clav_ceil[side] (2026-12-12, agent "aimgrid2": a shrug of 25 - 50 degrees aiming; the caller sets it from the
+    // same pose plus AnimTuning::clav_lift_max)
+    float clav_ceil[2] = { anim::girdle::kNoCeil, anim::girdle::kNoCeil };
     int spine = -1, chest = -1;                                  // the Spine and Spine2 joints, and the two trunks (the clip's body, this one):
     const Trunk *trunk_clip = nullptr, *trunk_own = nullptr;     // a free arm is kept round this body's own trunk (nullptr: not)
 };
