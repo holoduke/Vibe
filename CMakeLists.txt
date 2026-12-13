@@ -458,6 +458,7 @@ add_library(vibe_core STATIC
     src/game/tri_collision.cpp
     src/game/level.cpp
     src/game/player.cpp
+    src/game/story_lizard.cpp
     src/game/mesh_pack.cpp
     src/engine/tex_pack.cpp
     src/engine/tex_format.cpp
