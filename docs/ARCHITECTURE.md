@@ -17242,3 +17242,44 @@ or less of something ... make it part of the algorithm."
   turf; the trees hide most of it); the terrain's own colour beyond the far turf (560 m) has no community tint; the home
   tile's lawn mask lets grass grow on some paved shoulders (seen where the turf's altitude cut hid it) - the flora keeps
   2.5 m off the hard ground's capsules, not a full fix; no seasonal colour change of ferns / bracken.
+## Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain")
+- **What there was**: the rain was CPU streaks (`fx.cpp`, 5200 at full rain in a 20 x 14 x 20 m box round the eye,
+  six vertices each re-made every frame by the job threads), drawn by `fx_ribbon.frag` kind 4 with the sun and the sky
+  only - at night every streak had the same dull colour and none took a lamp's light, so the flashback's rain showed
+  only in a lightning strike. Rings in puddles (`water_ripples`, terrain), drops on the lens (`lens_fx.cpp`), the wet
+  ground's darkening, sheen and puddles mirroring the SKY and the sun - but no lamp in a wet road. No splashes.
+- **Rain on the GPU** (`shaders/rain.vert`, `rain.frag`; `fx.cpp` "Rain (rain.vert / rain.frag)"; numbers from
+  `engine/rain_params.h`, tests `tests/test_rain_params.cpp` [rain]). No vertex buffer: every six vertices are one quad
+  from `gl_VertexIndex` alone, stateless and world-anchored (a hash moved along the fall velocity, wrapped into a box
+  round the eye in WORLD space - nothing pops as the eye moves). Three ranges: the near streaks (the old box and
+  count, 0.6 - 10 m), FAR streaks (14000 at full rain in a 72 x 40 x 72 m box, 7 - 34 m: the rain seen in a lamp's cone
+  down the street), and SPLASHES (2600 within 14 m: a 7 cm crown for 75 ms, then a ring spreading on the surface for
+  a quarter second - in a puddle it reads as its ripple). A splash's place is a hashed spot on the ground plane at the
+  feet's height, found in the depth picture along the ray toward it (kept only within 1.2 m of the spot, on what
+  faces up - three depth taps); so it stays put for its life and needs no height field. Streak length = fall speed x
+  1/11.5 s exposure; at least a pixel wide and fainter when thinner; soft against the scene's depth; none under a
+  roof (the shelter map, `wx_cover`). Snow is still the CPU streaks (`env_->snowfall >= env_->rain`).
+- **Lit by the lamps round it** (`shaders/rain_light.glsl` `rain_lights`, mode 0): per VERTEX, the light tree walked
+  as a range query (every leaf in reach shaded exactly, at most 16 leaves / 96 nodes; the grid's cell list or the 24
+  lamp slots when the tree is off), the car beam / torch slot, the muzzle flash and the tracers. A drop scatters
+  forward: Henyey-Greenstein g 0.55 mixed half with an even share - rain between the eye and a lamp glows. In the air
+  a lamp's light falls off as `2 / (1 + (d/4)^2)` on top of its own law (`RL_AIR`, only in rain.vert - the lamps' laws
+  are made to light the ground evenly; with them every streak in a 30 m street was lit alike). The sky and the sun
+  are small (0.22 / 0.18): a drop seen against the night shows little more than what is round it. Sprites (lit
+  windows, signs) light no rain. No shadow rays: rain behind a wall from a lamp is lit too.
+- **The lamps in the wet ground** (`rain_lights` mode 1; `terrain_rm_main_gi.glsl` after the sun's glint, and the
+  mesh asphalt's wet road in `deferred_lighting.frag` - KEEP IN STEP): every lamp, car lamp and the car's beam as an
+  anisotropic Beckmann lobe, rough along the view (0.30, puddle 0.11) and sharp across it (0.09, puddle 0.035) - the
+  long streak a lamp draws toward the eye on a wet road - weighted by the puddle or 0.55 x the wet film on flat
+  ground, out to 150 m. Not shadowed.
+- **Cost** (RTX 4080, 1280 x 720 at render scale 0.5, the owner's settings, full rain at the castle car park): the
+  `rain` pass (mark `fx_pre_rain` .. `rain`) stays under the profiler's 0.05 ms print floor; the CPU's 5200-streak job
+  is gone. The lamps in the wet ground are inside `w_terrain_ground` (0.76 - 0.93 ms in that view) and
+  `deferred_lighting_main` and were not measured apart. Dry: no draw, nothing walked (the ground's part runs only where
+  it is wet).
+- **Hooks**: `VIBE_OLD_RAIN=1` (the CPU streaks, unlit, instead - before / after pictures; the wet ground's lamps stay),
+  `VIBE_NO_GPU_RAIN=1` (no rain drawn), `VIBE_RAIN_DEBUG=1` (streaks red by the lamps' light, green by the sky's).
+- **Open**: the splashes need the depth picture, so none land on what the depth does not hold (water is drawn into it -
+  they land there too); a lamp's light on the rain is unshadowed; the glints use no shadow either (a lamp behind a
+  wall is mirrored in the road); the far streaks are thinner per cubic metre than the near ones (each is drawn at least a
+  pixel wide); the intro's flashback (`assets/story/intro.seq`) was left as it is.

@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1273 hooks.
+1276 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -533,6 +533,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_GPU_DECALS` | `engine/vk_engine/render/gpu_decals.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_NO_GPU_MAP` | `engine/vk_engine/core/mem_log.cpp` | VIBE_NO_GPU_MAP=1: no table of what is where in video memory (the device-fault dump then names nothing) | The second machine (AMD): revalidation and the checklist (2026-12-04) |
 | `VIBE_NO_GPU_PARTICLES` | `engine/gpu_particles.cpp`, `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
+| `VIBE_NO_GPU_RAIN` | `engine/vk_engine/fx.cpp` | rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs | Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain") |
 | `VIBE_NO_GRASS_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | VIBE_NO_GRASS_SHADOW=1: none; VIBE_GRASS_SHADOW=1: the long tufts only, 2: the near map only. | Levels of detail and shader builds |
 | `VIBE_NO_GRASS_TRAIL` | `engine/vk_engine/terrain/grass_trail.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_GROUND_CONTACT_AO` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_GROUND_CONTACT_AO=1: no shade on the ground round a stone's foot (deferred_lighting.frag, ground_contact_ao.glsl; the stone carpet, round 2). Off too... | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
@@ -791,6 +792,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_OLD_NPC_LEAN` | `engine/vk_engine/jeep.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
 | `VIBE_OLD_OUTLINE` | `engine/cage_car.cpp`, `engine/physics_world.cpp` | VIBE_OLD_OUTLINE=1: the car touches the world with its cage's corners only (no belt line, no crowned roof) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
 | `VIBE_OLD_PEOPLE_LIGHT` | `engine/vk_engine/people/people_caps.cpp` | VIBE_OLD_PEOPLE_LIGHT=1: people lit as after round one of 2026-12-07 (to compare round two) | People's light, round two: hair, fine shade, materials, lamp shade, tee (2026-12-07, agent "plight2") |
+| `VIBE_OLD_RAIN` | `engine/vk_engine/fx.cpp` | VIBE_OLD_RAIN=1: the CPU streaks (unlit by lamps) instead of the GPU rain - a before / after picture | Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain") |
 | `VIBE_OLD_REVERSE` | `engine/vk_engine/jeep.cpp` | clutch home by the time it stands. VIBE_OLD_REVERSE=1: as before. |  |
 | `VIBE_OLD_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/world_props.cpp` | stack becomes a boulder, not the upright pillars. VIBE_OLD_ROCKS=1: as before. | World sound and live engines (2026-11-30) |
 | `VIBE_OLD_ROLLING` | `engine/cage_car.cpp` | VIBE_OLD_ROLLING=1: no rolling resistance on the road (as before 2026-12-05) | The cage car's limits: rolls, top speeds, the handbrake, the skid pad (2026-12-05) |
@@ -871,6 +873,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_RAG_FIELD_CLOSE` | `engine/vk_engine/people/ragdoll.cpp` |  | Doors, asphalt on a mesh, feet on the drawn land (2026-12-04) |
 | `VIBE_RAG_SOLDIER_JOINTS` | `engine/vk_engine/people/ragdoll.cpp` |  | Skeleton round (2026-12-08, agent "skel2"): seats, the women's arms, a shoulder, the ragdoll on its own joints, free arms |
 | `VIBE_RAG_SOLDIER_SIZE` | `engine/vk_engine/people/ragdoll.cpp` | VIBE_RAG_SOLDIER_SIZE=1: every body on the soldier's part sizes (as before 2026-12-08) | MetaHuman people, stage 2b: crossed arms, each body's ragdoll, seats and the wheel (2026-12-08, agent "mh2b") |
+| `VIBE_RAIN_DEBUG` | `engine/vk_engine/fx.cpp` | VIBE_RAIN_DEBUG=1: the streaks red by the lamps' light on them, green by the sky's | Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain") |
 | `VIBE_READY` | `engine/vk_engine/player_body.cpp` | VIBE_READY="x,y,z": where the weapon is held when NOT aiming, in the player's own view - right, up, towards the eye |  |
 | `VIBE_READY_TP` | `engine/vk_engine/player/tps.cpp` | VIBE_READY_TP="x,y,z": another place for the butt at the low ready, from the shoulder's offset - right, up, back | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_REFL_DN` | `engine/vk_engine/render/refl_denoise.cpp` | VIBE_REFL_DN=0: the glossy reflection filter off (the lighting as before) | The glossy reflection's filter (2026-12-13, agent "render"): one reflection ray a pixel, denoised without RR |

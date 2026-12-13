@@ -589,6 +589,14 @@
             float sg_n = mix(128.0, 20.0, sw_sh);
             float sg_lobe = mix(sg64 * sg64, pow(sg, sg_n) * (sg_n + 2.0) / 130.0, sw_sh);
             col += scene.sun_color.rgb * scene.sun_color.a * sg_lobe * sha * cl_sh * max(puddle, 0.12 * film) * 1.5;
+            // THE LAMPS IN THE WET GROUND (2026-12-13, rain_light.glsl mode 1 - KEEP IN STEP with
+            // deferred_lighting.frag's wet road): each lamp, car lamp and the car's beam mirrored as a streak drawn
+            // out toward the eye - sharp in a puddle, long and soft on the soaked asphalt. Not shadowed.
+            float lw = max(puddle, 0.55 * wet * smoothstep(0.6, 0.95, nor.y));
+            if (lw > 0.01 && pd < 150.0) {
+                vec2 la = mix(vec2(0.09, 0.30), vec2(0.035, 0.11), puddle);
+                col += rain_lights(1, pos + nor * 0.03, rd, pn_n, -rd, la) * (lw * ao_shaped);
+            }
             // A thin line of foam where the water runs out.
             if (shore_foam > 0.01) {
                 float fb = tile_noise2(pos.xz, 9.0, vec2(scene.water_params.w * 0.4, 0.0)) * 0.6 + tile_noise2(pos.xz, 23.0, vec2(0.0)) * 0.4;

@@ -361,6 +361,7 @@ layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight th
 #define VL_SET 0
 #define VL_BINDING 65
 #include "light_list.glsl"       // every local light near the player (lights.cpp): the ground's lamps (terrain_rm_main_gi.glsl)
+#include "rain_light.glsl"       // the lamps mirrored in the wet ground (terrain_rm_main_gi.glsl), lit rain
 #include "contact_shadow.glsl"   // (the ground's contact shadow against the pre-pass depth: terrain_rm_main_light.glsl)
 // THE GROUND'S BOUNCE LIGHT FROM THE CACHE (2026-12-04; terrain_rm_main_gi.glsl): the world-space cache the objects'
 // lighting pass keeps (radiance_cache.cpp; scene bindings 69..71 are its three buffers), with a salt of the

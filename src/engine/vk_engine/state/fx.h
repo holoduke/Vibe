@@ -24,6 +24,9 @@ struct VulkanEngine::FxState {
     VkPipeline     glass_pipeline = VK_NULL_HANDLE;       // window panes (glass.frag)
     VkShaderModule glass_vert_module = VK_NULL_HANDLE, glass_frag_module = VK_NULL_HANDLE;
     VkShaderModule decal_frag_module = VK_NULL_HANDLE;
+    // Rain on the GPU (2026-12-13; rain.vert / rain.frag): streaks, crowns, rings - no vertex buffer.
+    VkShaderModule rain_vert_module = VK_NULL_HANDLE, rain_frag_module = VK_NULL_HANDLE;
+    VkPipeline     rain_pipeline = VK_NULL_HANDLE;
     VkBuffer       vbuf[2]{};        // per frame-slot host-visible ribbon verts
     VmaAllocation  valloc[2]{};
     void*          vmapped[2]{};

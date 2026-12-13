@@ -155,6 +155,7 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define VL_BINDING 26
 #define VL_REUSE_BINDING 31          // (the light tree's neighbour reuse: last frame's picks - lights.cpp light_reuse_buffer)
 #include "light_list.glsl"
+#include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
 #define LP_TEX_COUNT 60
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
 vec3 lp_hit_albedo(vec3 guess) {
@@ -2663,6 +2664,10 @@ void dl_main() {
         lit += rsky * rFw * rfilm * pow(ao, max(scene.ambient.w, 0.5));
         float rsg = max(dot(rrr, L), 0.0);
         lit += scene.sun_color.rgb * (scene.sun_color.a * pow(rsg, 128.0) * rsun_vis * max(rpud, 0.12 * rfilm) * 1.5);
+        // (the lamps in the wet road: rain_light.glsl mode 1 - as the ground's, terrain_rm_main_gi.glsl)
+        float rlw = max(rpud, 0.55 * road_wetk * smoothstep(0.6, 0.95, N.y));
+        if (rlw > 0.01 && cam_dist < 150.0)
+            lit += rain_lights(1, world_pos + N * 0.03, -Vv, rpn_n, Vv, mix(vec2(0.09, 0.30), vec2(0.035, 0.11), rpud)) * (rlw * pow(ao, max(scene.ambient.w, 0.5)));
     }
     if (road_mesh) {
         lit *= mix(1.0 - clamp(scene.terrain_rt_extra.z, 0.0, 1.0), 1.0, pow(ao, max(scene.ambient.w, 0.5)));

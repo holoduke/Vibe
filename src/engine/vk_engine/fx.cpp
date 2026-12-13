@@ -42,6 +42,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/fn_part.h"      // (render_fx is compiled in parts)
+#include "engine/rain_params.h"
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
@@ -596,6 +597,19 @@ void VulkanEngine::init_fx() {
     // the camera inside the box); the shader bounds the mark itself.
     cfg.frag = fx_->decal_frag_module;
     fx_->decal_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    // Rain (rain.vert / rain.frag, 2026-12-13): the ribbons' state without a vertex buffer.
+    fx_->rain_vert_module = vkpipe::load_shader_module(device_, sd + "/rain.vert.spv");
+    fx_->rain_frag_module = vkpipe::load_shader_module(device_, sd + "/rain.frag.spv");
+    {
+        vkpipe::GraphicsPipelineConfig rc = cfg;
+        rc.vert = fx_->rain_vert_module;
+        rc.frag = fx_->rain_frag_module;
+        rc.vbindings.clear(); rc.vattrs.clear();
+        rc.cull = VK_CULL_MODE_NONE;
+        rc.depth_test = true;
+        rc.premultiplied_blend = true;
+        fx_->rain_pipeline = vkpipe::build_graphics_pipeline(device_, rc);
+    }
     // Glass: the panes of the static meshes, opaque to the blender (the shader itself reads
     // what is behind), depth-tested against the scene.
     fx_->glass_vert_module = vkpipe::load_shader_module(device_, sd + "/glass.vert.spv");
@@ -636,12 +650,13 @@ void VulkanEngine::destroy_fx() {
     jobs::wait(flags_jobs_);
     glass_destroy();
     for (VkPipeline* p : { &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
-                           &fx_->decal_pipeline, &fx_->glass_pipeline }) {
+                           &fx_->decal_pipeline, &fx_->glass_pipeline, &fx_->rain_pipeline }) {
         if (*p) vkDestroyPipeline(device_, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
     for (VkShaderModule* m : { &fx_->vert_module, &fx_->ribbon_frag_module, &fx_->volume_frag_module,
-                               &fx_->decal_frag_module, &fx_->glass_vert_module, &fx_->glass_frag_module }) {
+                               &fx_->decal_frag_module, &fx_->glass_vert_module, &fx_->glass_frag_module,
+                               &fx_->rain_vert_module, &fx_->rain_frag_module }) {
         if (*m) vkDestroyShaderModule(device_, *m, nullptr);
         *m = VK_NULL_HANDLE;
     }
@@ -1402,7 +1417,10 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // and wrapped into the box in WORLD space, so drops keep falling where
     // they were when the camera moves. Drawn with the droplet shader.
     // Snow uses the same streaks: slow, short, wider, drifting.
-    if ((env_->rain > 0.01f || env_->snowfall > 0.01f) && !(rt_.water_enabled && eye.y < rt_.water_level)) {
+    // (2026-12-13: RAIN is drawn on the GPU now - rain_gpu_params / rain.vert, lit by the lamps round it;
+    //  only snow is built here)
+    static const bool old_rain = std::getenv("VIBE_OLD_RAIN") != nullptr;      // VIBE_OLD_RAIN=1: the CPU streaks (unlit by lamps) instead of the GPU rain - a before / after picture
+    if ((old_rain ? (env_->rain > 0.01f || env_->snowfall > 0.01f) : (env_->snowfall > 0.01f && env_->snowfall >= env_->rain)) && !(rt_.water_enabled && eye.y < rt_.water_level)) {
         const bool snowing = env_->snowfall > env_->rain;
         const glm::vec3 box(20.0f, 14.0f, 20.0f);
         // The wind leans the rain, but only so far: at storm wind speeds it
@@ -1565,8 +1583,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     const bool lenses = fx_->glass_pipeline && scene_copy_image_ && glass_lenses_pending() && !glass_lens_hr_target();
     const bool any_glass = !panes.empty() || !shard_v.empty() || lenses;
 
+    // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
+    static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
+    const RainGpu rain_gpu = (no_gpu_rain || std::getenv("VIBE_OLD_RAIN")) ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
     const size_t n_smoke = smoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
-    if (vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
+    if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + pwire.v.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
     // Upload ribbon vertices.
@@ -1810,6 +1831,22 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         draw(r_flame, 9.0f, 1.0f);
         draw(r_jflame, 13.0f, 1.0f);
         draw(r_lbeam, 15.0f, 1.0f);
+    }
+    // Rain (rain.vert / rain.frag): streaks near and far, splashes - lit by the lamps round them.
+    if (rain_gpu.on && fx_->rain_pipeline) {
+        prof_mark(cmd, "fx_pre_rain");
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->rain_pipeline);
+        PushConstants pc{};
+        pc.mvp = fv.vp;
+        pc.model = glm::mat4(1.0f);
+        pc.prev_mvp = fv.inv_vp;
+        pc.color = glm::vec4(static_cast<float>(std::fmod(glfwGetTime(), 600.0)), rain_gpu.rain, float(rain_gpu.n_near), float(rain_gpu.n_far));
+        pc.emissive = glm::vec4(rain_gpu.fall, float(rain_gpu.n_splash));
+        static const float rain_dbg = std::getenv("VIBE_RAIN_DEBUG") ? 1.0f : 0.0f;      // VIBE_RAIN_DEBUG=1: the streaks red by the lamps' light on them, green by the sky's
+        pc.tex_params = glm::vec4(px_ang, rain_gpu.exposure, rain_gpu.bright, rain_dbg);
+        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdDraw(cmd, uint32_t(rain_gpu.n_near + rain_gpu.n_far + rain_gpu.n_splash) * 6u, 1, 0, 0);
+        prof_mark(cmd, "rain");
     }
     // GPU particles (gpu_particles_gpu.cpp): smoke, dust, sparks, debris, exhaust, flames - sorted far
     // to near among themselves, over the ribbons and the volumes.

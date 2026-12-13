@@ -387,7 +387,7 @@ void VulkanEngine::init_descriptors() {
     bindings[29].binding = 29;
     bindings[29].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[29].descriptorCount = 1;
-    bindings[29].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[29].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT;      // (vertex: rain.vert finds where a drop lands)
     // Binding 30: atmosphere sky-view LUT (GENERAL) - raymarched terrain /
     // water reflections + GI misses use the physical sky (atmosphere.cpp).
     bindings[30].binding = 30;
@@ -549,7 +549,7 @@ void VulkanEngine::init_descriptors() {
         x.binding = 65;
         x.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         x.descriptorCount = 1;
-        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_VERTEX_BIT;
         all_bindings.push_back(x);
     }
     // Binding 66 (weather_shelter.cpp; shaders/weather_surface.glsl wx_cover): the weather's shelter
