@@ -90,6 +90,8 @@ StoryFill g_back;
 float g_sun_disc = 0.0f;
 }  // namespace
 float story_sun_disc_k() { return g_sun_disc; }
+namespace { float g_story_duck = 1.0f; }      // (`duck`: the whole mix x this while a scene says so - pilot.cpp's set_duck takes it in)
+float story_duck_k() { return g_story_duck; }
 
 void story_lights_add_() {
     if (!g_fill.on || g_fill.k < 0.01f) return;      // (the key is set with the fill: no fill, no key)
@@ -168,6 +170,7 @@ bool VulkanEngine::story_start(const std::string& name) {
     S.saved_wx_cur = wx_cur_; S.saved_wx_tgt = wx_tgt_; S.saved_weather_timer = weather_timer_; S.saved_weather_init = weather_init_;
     S.saved_lightning_timer = lightning_timer_; S.saved_ws = env_->ws;
     S.env_i = -1; S.raining = false; S.next_bolt = 0; S.hand = false;
+    S.duck = S.duck_to = 1.0f; S.duck_rate = 0.0f;
     fly_mode_ = true; holstered_ = true; player_.velocity = glm::vec3(0.0f);
     // ---- the scene's light and weather: a still clock at its hour, no weather of the game's, its season
     const st::Env& E = S.seq.env;
@@ -287,7 +290,7 @@ void VulkanEngine::story_stop(bool skipped) {
     StoryState& S = *story_;
     log::infof("[story] '%s' %s at %.1f s", S.name.c_str(), skipped ? "skipped" : "ends", double(S.t));
     S.active = false;
-    g_fill.on = false; g_key.on = false; g_back.on = false; g_sun_disc = 0.0f;
+    g_fill.on = false; g_key.on = false; g_back.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
     cover::home().remove("story_stone");
     S.body_av.drawn = false; S.body_have_prev = false;
     // the sounds
@@ -490,6 +493,8 @@ void VulkanEngine::story_tick(float dt) {
             S.music = 0;
         } else if (Q.kind == 3) {
             if (S.music) audio_->music_volume(S.music, Q.vol, Q.fade);
+        } else if (Q.kind == 4) {
+            S.duck_to = Q.vol; S.duck_rate = Q.fade > 1e-3f ? std::abs(Q.vol - S.duck) / Q.fade : 1e6f;
         } else {
             StoryState::Src q; q.follow = Q.follow; q.until = Q.until; q.vol = Q.vol;
             q.at = Q.positional && Q.follow < 0 ? story_place(Q.at) : glm::vec3(0.0f);
@@ -509,6 +514,8 @@ void VulkanEngine::story_tick(float dt) {
             log::infof("[story] %.2f s: sound %s%s", double(S.t), Q.file.c_str(), q.id ? "" : " (could not be played)");
         }
     }
+    S.duck += std::clamp(S.duck_to - S.duck, -S.duck_rate * dt, S.duck_rate * dt);
+    g_story_duck = S.duck;
     // ---- a typed card's keys (st::typed_times): one click a letter, the space bar's own for a space - four keys taken by
     //      the letter's place so a word never repeats the same one twice running (assets/story/keys/, tools/story/make_keys.pl).
     //      Unplaced and quiet under the score; each is let go after 0.3 s (music_stop frees it). A scene started part way
@@ -780,6 +787,14 @@ void VulkanEngine::story_bus_views(std::vector<npc::View>& views) const {
 // dresses them as anyone seated (npc_world.cpp). Called after the NPC world's systems added theirs.
 void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
+    // (2026-12-13, round 4) NOBODY WALKS THROUGH THE LENS: the NPC world's people on foot within kStoryClear of a scene's
+    // camera are not drawn while it plays - a passer-by half a metre from a 28 mm lens filled a third of the picture. Only
+    // what is drawn (this list is the renderer's); the scene's own passengers are added after this.
+    if (story_->have_view) {
+        constexpr float kStoryClear = 9.0f;
+        for (npc::View& v : views)
+            if (v.kind == npc::Kind::Person && !v.hidden && glm::distance(v.pos, story_->eye) < kStoryClear) v.hidden = true;
+    }
     bool any = false;
     for (const StoryState::Live& L : story_->live) any = any || L.kind == 5;
     if (!any) return;
@@ -1323,4 +1338,5 @@ void VulkanEngine::story_parts(std::vector<const CastleMeshGpu*>& out) const {
 }  // namespace vibe
 // (lights.cpp declares it at file scope)
 void story_lights_add() { vibe::story_lights_add_(); }
-float story_sun_disc() { return vibe::story_sun_disc_k(); }      // (lens_fx.cpp declares it at file scope)
+float story_sun_disc() { return vibe::story_sun_disc_k(); }
+float story_duck() { return vibe::story_duck_k(); }              // (pilot.cpp declares it at file scope)      // (lens_fx.cpp declares it at file scope)

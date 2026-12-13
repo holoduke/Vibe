@@ -56,6 +56,7 @@ struct VulkanEngine::StoryState {
     // sound
     size_t next_cue = 0;
     uint32_t music = 0;
+    float duck = 1.0f, duck_to = 1.0f, duck_rate = 0.0f;      // the whole mix's gain under the scene (`duck`): now, where it goes, per second
     struct Src { uint32_t id = 0; int follow = -1; glm::vec3 at{0.0f}; float until = -1.0f, vol = 1.0f; bool music_like = false; };
     std::vector<Src> srcs;
     std::vector<size_t> typed_heard;                 // a typed card's letters whose key has been heard (story_tick)

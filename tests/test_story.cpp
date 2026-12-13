@@ -405,7 +405,7 @@ TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not 
                         "actor b bus path @m 0 0 0 @m 0 0 100 speed 8 start 10\n"
                         " act 12 speed 0 2\n act 14.5 doors 1\n act 15.5 doors 0\n act 16 speed 6 3\n"
                         "actor c bus road south 1.7 -800 -676 by m speed 24 start 3\n"
-                        "music_vol 4 0.4 fade 1.5\nhandover @m 1 0.2 2 yaw -90\n");
+                        "music_vol 4 0.4 fade 1.5\nduck 6 0.3 fade 1.2\nduck 9 7\nhandover @m 1 0.2 2 yaw -90\n");
     for (const auto& e : S.errors) WARN(e);
     REQUIRE(S.errors.empty());
     const Actor& M = S.actors[size_t(S.actor("m"))];
@@ -437,6 +437,9 @@ TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not 
     bool vol = false;
     for (const Cue& q : S.cues) vol = vol || (q.kind == 3 && q.t == 4.0f && q.vol == 0.4f && q.fade == 1.5f);
     CHECK(vol);
+    bool duck = false, back = false;                                 // (the mix's gain on cue; never over 1)
+    for (const Cue& q : S.cues) { duck = duck || (q.kind == 4 && q.t == 6.0f && q.vol == 0.3f && q.fade == 1.2f); back = back || (q.kind == 4 && q.t == 9.0f && q.vol == 1.0f); }
+    CHECK((duck && back));
     CHECK((S.has_handover && S.handover.actor == S.actor("m") && S.handover_yaw == -90.0f));
     CHECK(S.handover.p == glm::vec3(1.0f, 0.2f, 2.0f));
 }

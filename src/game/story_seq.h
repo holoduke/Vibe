@@ -37,6 +37,9 @@
 //     key <t> pos <place> look <place> [mm <focal length>] [focus <metres | @actor>] [fstop <N>]
 //   music <t> <file> [vol <v>] [fade <s>]                music_stop <t> [fade <s>]
 //   music_vol <t> <v> [fade <s>]       the music's volume from t on, eased over s seconds (under a voice-over)
+//   duck <t> <g> [fade <s>]            the WHOLE MIX x g from t on, eased over s seconds (round 4: under a voice-over the
+//                                      world - the bus's engine, the rain - is too loud; the scene's own sounds are then
+//                                      given 1 / g louder by their `vol`, so only the world goes down); 1 again at the end
 //   sound <t> <file> [at <place> | follow @actor] [vol <v>] [ref <m>] [loop] [until <t>]   (follow: a moving source, Doppler;
 //                                      ref: a placed sound's reference distance - larger carries further)| follow @actor] [vol <v>] [loop] [until <t>]   (follow: a moving source, Doppler)
 //   actor <name> <kind> [at <place>] [yaw <deg>] [path <place> <place> ... ] [speed <m/s>] [start <t>] [look <n>]
@@ -111,7 +114,7 @@ struct Card { float t0 = 0, t1 = 0, fade = 1; std::string text; float cps = 0; }
 struct Fade { float t = 0, dur = 1; glm::vec3 col{0.0f}; int mode = 0; };       // mode 0 in, 1 out, 2 flash
 struct Letterbox { float t = 0; float aspect = 0; float fade = 0; };            // aspect 0: off
 struct Cue {
-    float t = 0; int kind = 0;        // 0 music, 1 music_stop, 2 sound, 3 music_vol
+    float t = 0; int kind = 0;        // 0 music, 1 music_stop, 2 sound, 3 music_vol, 4 duck (vol: the mix's gain)
     std::string file; float vol = 1, fade = 0, until = -1, ref = 0; bool loop = false;      // (ref > 0: a placed sound's own reference distance, metres)
     bool positional = false; Place at; int follow = -1; std::string follow_name;
 };
@@ -288,8 +291,8 @@ inline Seq parse(const std::string& text) {
             Cue Q; Q.t = a; Q.kind = 1;
             if (w.size() >= 4 && w[2] == "fade") num(w[3], Q.fade);
             S.cues.push_back(Q);
-        } else if (k == "music_vol" && w.size() >= 3 && num(w[1], a) && num(w[2], b)) {
-            Cue Q; Q.t = a; Q.kind = 3; Q.vol = b;
+        } else if ((k == "music_vol" || k == "duck") && w.size() >= 3 && num(w[1], a) && num(w[2], b)) {
+            Cue Q; Q.t = a; Q.kind = k == "duck" ? 4 : 3; Q.vol = k == "duck" ? std::clamp(b, 0.05f, 1.0f) : b;
             if (w.size() >= 5 && w[3] == "fade") num(w[4], Q.fade);
             S.cues.push_back(Q);
         } else if (k == "sound" && w.size() >= 3 && num(w[1], a)) {

@@ -15016,6 +15016,40 @@ he steps out of the bus. Walks into the skyscraper. Takes the elevator to a mid 
   the lobby's core wall shows black speckles in the lift shot (the lobby's own lighting, also without the scene's fill);
   NPC people cross the lobby and plaza shots; the flashback is as it was (its round waits for the car park's "clear").
 
+## The intro, round 4: the coast toward the sun, getting up in the bus, the mix (2026-12-13, agent "story2")
+
+The owner: "Fix it" (round 3's weak points). `intro.seq` is 83.5 s as before. Pictures `build/trshot/story4_01..15_*.png`
+(frames of the recording), the whole intro with what the HUD draws and with sound: `build/trshot/intro_r4.mp4` (854 x 480).
+
+- **The coast, toward the sun.** On the coast the sun stands in the south-south-east (`env at 23.3 .. sun 7 155 exposure
+  -0.9`; at the tower `sun 7 60` again from 38.5, under the black). Every coast shot looks south along the shore - north
+  is where the power station's steam is - and so toward the sun: shot 6 from behind and above the bus over the road's
+  seaward edge (40 mm; the sea and the glitter path on the left two thirds, the rock face a strip at the right edge);
+  shot 7 low behind the bus over the road's west shoulder (35 mm; the bus going into the light, flare); shot 8 as it was.
+  Tried and dropped: a drone west of the road looking east (the hill there rises 76 m within 70 m of the road - the
+  picture was the hill's top or the road from straight above), and a drone before the bus looking back (north).
+- **Getting off the bus** is one take from inside (shot 9b, 41.0 - 46.5): the bus stops at 40.7, he gets up
+  (`stand_up 1.4`), comes forward to the door (`step_out` 1.8 s) and goes down the step (2.2 s), seen from behind;
+  then outside, standing (46.5). Out of doors on the plaza the body still tilts, so the step down is not shown from outside.
+- **The lift shot** (75.4 - 83.5) looks back from the lift's doors at him coming up to them: in the picture from its first
+  frame, the lobby and its daylight behind him. The lift itself is not in it - the core's wall is speckled black
+  (`story4_lobby_wall_speckle_crop.png`, the lobby's own lighting).
+- **Nobody walks through the lens** (`story_people_views`): the NPC world's people on foot within 9 m of a scene's camera
+  are not drawn while it plays (the renderer's list only).
+- **The mix under the voice-over** (`duck <t> <g> [fade <s>]`, new; `AudioEngine::set_duck` through pilot.cpp's one call).
+  Measured on the recorded mix (EBU R128, per stretch) before: inside the bus -10.1 LUFS and the flashback -8.9 with the
+  voice at -18 under them (the bus's engine, the rain bed), peaks -0.3 dBFS. Now the whole mix is x 0.3 from 16 s to
+  75.5 s and the scene's own sounds are given 1 / 0.3 by their `vol`: the lizard -27.3, the bus's pass -17.0, inside the
+  bus -15.0, the coast -16.1, the tower -15.9, the flashback -13.7, the lobby -15.2, the lift and title -27.5; the whole
+  -15.3 LUFS; the highest peak -0.9 dBFS (the output's limiter is at -1): no clipping. Voice against score: both -18 LUFS
+  as files, the score at 0.3 of the voice's gain (10 dB under). Nobody has LISTENED to it.
+- **How the recording was made**: the game in real time (`VIBE_TEST_REALTIME=1`, `VIBE_AUDIO_RECORD=<wav>`), the window's
+  rectangle of the DESKTOP grabbed with ffmpeg's gdigrab (grabbing the window by its title gives a still picture - the
+  swapchain is not GDI's), picture and sound cut at the log's "the clock starts" (its wall time; its audio frame / 48000).
+- **Still weak**: the step down from the bus tilts (the plaza, the animation's side); "to the lift" shows no lift; the
+  rock face is still in shot 6's right edge; a lamp post stands in shot 7's right; oncoming traffic can blur past the
+  lens in shot 7; the flashback is as it was.
+
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
 **1a. The "garbled grid" bank under the flyover** (`tour_a_050`; after: `terr3_ix_bank_low_after`, `terr3_ix_wall_from_highway`,
