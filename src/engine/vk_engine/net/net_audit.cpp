@@ -120,6 +120,8 @@ void VulkanEngine::net_audit(float dt) {
                 const float d = glm::distance(v.pos, w.pos);
                 if (d > 3.0f * std::abs(v.speed) * dt + 1.5f) {
                     ++jumps;
+                    // (the first hundred, each: which car, from where to where, in how long - with VIBE_NET_TRACE_VIEW on the host: whose leap it is)
+                    if (static int said = 0; said < 100) { ++said; log::infof("[netaudit] t=%u jump: car %d %.1f m in %.1f ms, (%.1f, %.1f) -> (%.1f, %.1f), %.1f m/s, %.0f m from the eye", net_ ? net_->render_time_ms() : 0u, int(v.id), double(d), double(dt) * 1000.0, double(w.pos.x), double(w.pos.z), double(v.pos.x), double(v.pos.z), double(v.speed), double(glm::distance(v.pos, eye))); }
                     if (d > worst_jump) { worst_jump = d; std::snprintf(worst_who, sizeof(worst_who), "car %d, %.0f m from the eye, %.1f m/s, pose %d", int(v.id), double(glm::distance(v.pos, eye)), double(v.speed), int(v.pose)); }
                 }
             }
@@ -150,6 +152,13 @@ void VulkanEngine::net_audit(float dt) {
         std::string by;
         for (int k = 0; k < 16; ++k) if (s.tx_kind[k] != last.tx_kind[k]) { char b[48]; std::snprintf(b, sizeof(b), " %s %.0f", kKind[k], double(s.tx_kind[k] - last.tx_kind[k]) / secs); by += b; }
         log::infof("[netaudit] t=%u sent B/s by kind:%s", t, by.c_str());
+        // (the players' states, per client - player_stream.h: packets, bytes and states so far, and those by his band)
+        for (const auto& p : net_->players()) {
+            uint64_t st[7];
+            if (net_->player_feed_stats(p.id, st))
+                log::infof("[netaudit] players' states to %08X so far: %llu packets, %llu B, %llu states (near %llu, mid %llu, far %llu, beyond %llu)", p.id,
+                           (unsigned long long)st[0], (unsigned long long)st[1], (unsigned long long)st[2], (unsigned long long)st[3], (unsigned long long)st[4], (unsigned long long)st[5], (unsigned long long)st[6]);
+        }
         last = s;
     }
     if (const std::string r = srv_audit(); !r.empty()) log::infof("[netaudit] t=%u repl %s", t, r.c_str());

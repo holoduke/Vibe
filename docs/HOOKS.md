@@ -442,6 +442,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NET_LOSS` | `engine/net/net.cpp` |  | The server module: one world for every player (2026-12-03) |
 | `VIBE_NET_PLAYER_DELAYED` | `engine/net/net.cpp` | VIBE_NET_PLAYER_DELAYED=1: remote players on foot shown in the past, between two states, as before 2026-12-05 (to compare) | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |
 | `VIBE_NET_PORT` | `engine/net/net.cpp` |  | Cars: drawn between physics steps, and on the network (2026-11-23, night) |
+| `VIBE_NET_TRACE_VIEW` | `engine/vk_engine/net/server_world.cpp` | VIBE_NET_TRACE_VIEW=<n>[,<n>..]: the host logs those views every step of the world's packets - as the world has them and as the clients are told them (a car ... |  |
 | `VIBE_NO_AIRFIELD` | `engine/highway.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/airfield.cpp` +1 | VIBE_NO_AIRFIELD=1: no airfield - no model, people or aircraft (the ground stays), no lights at its mouth | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_AIRFIELD_CARS` | `engine/vk_engine/jeep.cpp` | VIBE_NO_AIRFIELD_CARS=1: none of them (the airfield shows no vehicles then) | Every vehicle with wheels is drivable (2026-12-05, protocol 40) |
 | `VIBE_NO_AIRFIELD_SIGNALS` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/signals.cpp` | VIBE_NO_AIRFIELD_SIGNALS=1: no traffic lights at the airfield's mouth (its turns give way, as before) | Traffic lights at the airfield's mouth (item 20) |
@@ -1096,6 +1097,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_MOON_SIZE` | `engine/vk_engine/render/lens_fx.cpp` | tests: a bigger disc to see its phase | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_TEST_MOVE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
 | `VIBE_TEST_NEAR_CHART` | `engine/vk_engine/places/rocket.cpp` | VIBE_TEST_NEAR_CHART=1: leave home's chart 3 km out already (the same place in both kinds of chart, for comparing). | Small coordinates everywhere (2026-11-22) |
+| `VIBE_TEST_NET_NOTICE` | `engine/net/net.cpp` | VIBE_TEST_NET_NOTICE=1: as if a game of a newer version were on the network (a picture of the notice with one copy) |  |
 | `VIBE_TEST_NF_REBAKE` | `engine/vk_engine/nature/veg_stream.cpp` | VIBE_TEST_NF_REBAKE=1: bake again every few seconds (the in-frame upload path, without having to move). | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_NO_CLOSE` | `engine/window.cpp` |  | Round 2 (2026-12-03, protocols 27 to 29): seen with two instances, more in the server module, the level in a file |
 | `VIBE_TEST_NO_LAMP_SHADOW` | `engine/vk_engine/render/lights.cpp` | 1: no light of the list casts a shadow ray (to measure what the lamps' shadow rays cost) | The visibility pass (2026-12-05): shadow and occlusion rays before the lighting, by tiles, at the quarter rate |

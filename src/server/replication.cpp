@@ -15,7 +15,8 @@ constexpr int kMaxRemovesPerPacket = 60;
 constexpr uint16_t kNone = 0xFFFFu;
 constexpr float kPi = 3.14159265f, kTwoPi = 6.28318530718f;
 // the motion's fields that go only when they changed (the place always goes)
-enum : uint8_t { kFYaw = 1, kFSpeed = 2, kFTurn = 4, kFGrade = 8, kFD0 = 16, kFD1 = 32, kFAll = 63 };
+enum : uint8_t { kFYaw = 1, kFSpeed = 2, kFTurn = 4, kFGrade = 8, kFD0 = 16, kFD1 = 32, kFAccel = 64, kFAll = 127 };
+constexpr int kFBits = 7;
 // the packet's head: seq 16, time 32, forgets 6, records 10 - a beat ends here - then cell 16 + 16 + 12, shift 2, slot bits 4
 constexpr int kBeatBits = 16 + 32 + 6 + 10;
 constexpr int kHeadBits = kBeatBits + 16 + 16 + 12 + 2 + 4;
@@ -46,13 +47,14 @@ void write_rec(BitWriter& w, int slot, int slot_bits, const RecOut& r) {
         w.flag(r.cut); w.flag(r.q.abs); w.put(r.q.prec, 2);
         if (r.q.abs) { for (int k = 0; k < 3; ++k) w.put_s(r.q.p[k], 24); }
         else { w.put_s(r.q.p[0], xz_bits(r.q.prec)); w.put_s(r.q.p[1], y_bits(r.q.prec)); w.put_s(r.q.p[2], xz_bits(r.q.prec)); }
-        w.put(r.dmask, 6);
+        w.put(r.dmask, kFBits);
         if (r.dmask & kFYaw) w.put(r.q.yaw, yaw_bits(r.q.prec));
         if (r.dmask & kFSpeed) w.put_s(r.q.speed, 13);
         if (r.dmask & kFTurn) w.put_s(r.q.turn, 8);
         if (r.dmask & kFGrade) w.put_s(r.q.grade, 7);
         if (r.dmask & kFD0) w.put(r.q.d[0], 8);
         if (r.dmask & kFD1) w.put(r.q.d[1], 8);
+        if (r.dmask & kFAccel) w.put_s(r.q.accel, 8);
     }
     if (r.slow) {
         w.flag(r.slow_full); w.put(r.n, 5); w.put(r.tick, 8);
@@ -71,13 +73,14 @@ bool read_rec(BitReader& rd, int slot_bits, int& slot, RecOut& r) {
         if (r.q.prec > 2) return false;
         if (r.q.abs) { for (int k = 0; k < 3; ++k) r.q.p[k] = rd.get_s(24); }
         else { r.q.p[0] = rd.get_s(xz_bits(r.q.prec)); r.q.p[1] = rd.get_s(y_bits(r.q.prec)); r.q.p[2] = rd.get_s(xz_bits(r.q.prec)); }
-        r.dmask = uint8_t(rd.get(6));
+        r.dmask = uint8_t(rd.get(kFBits));
         if (r.dmask & kFYaw) r.q.yaw = uint16_t(rd.get(yaw_bits(r.q.prec)));
         if (r.dmask & kFSpeed) r.q.speed = int16_t(rd.get_s(13));
         if (r.dmask & kFTurn) r.q.turn = int8_t(rd.get_s(8));
         if (r.dmask & kFGrade) r.q.grade = int8_t(rd.get_s(7));
         if (r.dmask & kFD0) r.q.d[0] = uint8_t(rd.get(8));
         if (r.dmask & kFD1) r.q.d[1] = uint8_t(rd.get(8));
+        if (r.dmask & kFAccel) r.q.accel = int8_t(rd.get_s(8));
     }
     if (r.slow) {
         r.slow_full = rd.flag(); r.n = uint8_t(rd.get(5)); r.tick = uint8_t(rd.get(8));
@@ -94,15 +97,26 @@ void append_bits(BitWriter& w, const std::vector<uint8_t>& from, size_t bits) {
 }  // namespace
 
 // ---- the motion ----
+float pace_at(const Motion& m, float dt, float* way) {
+    if (m.accel == 0.0f) { if (way) *way = m.speed * dt; return m.speed; }
+    // (the pace changes for kAccelS at most, and not through standing still: what brakes stops)
+    float ta = std::clamp(dt, -kAccelS, kAccelS);
+    if (ta > 0.0f && m.speed != 0.0f && (m.speed > 0.0f) != (m.accel > 0.0f)) ta = std::min(ta, -m.speed / m.accel);
+    const float v1 = m.speed + m.accel * ta;
+    if (way) *way = m.speed * ta + 0.5f * m.accel * ta * ta + v1 * (dt - ta);
+    return v1;
+}
+
 void predict(const Motion& m, float dt, glm::vec3& pos, float& yaw) {
     pos = m.pos; yaw = m.yaw;
     if (dt == 0.0f) return;
-    const float ds = m.speed * dt;
+    float ds = 0.0f;
+    pace_at(m, dt, &ds);
     if (std::abs(m.turn) < 1e-3f) {
         pos.x += std::sin(m.yaw) * ds; pos.z -= std::cos(m.yaw) * ds;
     } else {
-        // (the arc: dx/dt = v sin(yaw + w t), dz/dt = -v cos(yaw + w t))
-        const float y1 = m.yaw + m.turn * dt, r = m.speed / m.turn;
+        // (the arc: dx/dt = v sin(yaw + w t), dz/dt = -v cos(yaw + w t); with a pace that changes: its mean over dt)
+        const float y1 = m.yaw + m.turn * dt, r = (ds / dt) / m.turn;
         pos.x += r * (std::cos(m.yaw) - std::cos(y1));
         pos.z -= r * (std::sin(y1) - std::sin(m.yaw));
         yaw = wrap_pi(y1);
@@ -164,6 +178,7 @@ QDyn quant(const Ent& e, const Origin& o, int prec) {
     q.speed = int16_t(std::clamp(std::lround(double(e.speed) / 0.02), -4095L, 4095L));
     q.turn = int8_t(std::clamp(std::lround(double(e.turn) / 0.01), -127L, 127L));
     q.grade = int8_t(std::clamp(std::lround(double(e.grade) / 0.005), -63L, 63L));
+    q.accel = int8_t(std::clamp(std::lround(double(e.accel) / 0.1), -127L, 127L));
     q.d[0] = e.dyn[0]; q.d[1] = e.dyn[1];
     return q;
 }
@@ -181,6 +196,7 @@ Motion dequant(const QDyn& q, const Origin& o) {
     m.speed = float(q.speed) * 0.02f;
     m.turn = float(q.turn) * 0.01f;
     m.grade = float(q.grade) * 0.005f;
+    m.accel = float(q.accel) * 0.1f;
     return m;
 }
 
@@ -286,7 +302,10 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
                 wrong = std::max(err / tol, yerr / ytol);
                 why = err > tol ? 1 : yerr > ytol ? 2 : 3;
                 cut = e.cut_ms > r.stamp;
-                const bool stands = std::lround(double(e.speed) / 0.02) == 0, stood = r.q_sent.speed == 0;
+                // (does it stand where the client has it going, or go where he has it standing? - by the pace he carries it on
+                //  at NOW: a car he was told brakes has come to a stop on his screen too)
+                const bool stands = std::lround(double(e.speed) / 0.02) == 0;
+                const bool stood = std::lround(double(pace_at(r.sent, float(int32_t(t_ms - r.stamp)) * 0.001f)) / 0.02) == 0;
                 if (cut) why = 4;
                 off = wrong > 1.0f || cut || stands != stood || e.dyn[0] != r.q_sent.d[0] || e.dyn[1] != r.q_sent.d[1];
             } else wrong = 4.0f;
@@ -357,7 +376,7 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
                 else {
                     const QDyn& a = r.q_ack;
                     o.dmask = uint8_t(r.d_dirty | ((o.q.yaw != a.yaw || o.q.prec != a.prec) ? kFYaw : 0) | (o.q.speed != a.speed ? kFSpeed : 0) | (o.q.turn != a.turn ? kFTurn : 0) |
-                                      (o.q.grade != a.grade ? kFGrade : 0) | (o.q.d[0] != a.d[0] ? kFD0 : 0) | (o.q.d[1] != a.d[1] ? kFD1 : 0));
+                                      (o.q.grade != a.grade ? kFGrade : 0) | (o.q.d[0] != a.d[0] ? kFD0 : 0) | (o.q.d[1] != a.d[1] ? kFD1 : 0) | (o.q.accel != a.accel ? kFAccel : 0));
                 }
             }
             if (o.slow) {
@@ -532,6 +551,7 @@ bool Replica::receive(const uint8_t* data, size_t n, std::vector<uint8_t>& ack_o
                 if (!(r.dmask & kFSpeed)) s.m.speed = p.m.speed;
                 if (!(r.dmask & kFTurn)) s.m.turn = p.m.turn;
                 if (!(r.dmask & kFGrade)) s.m.grade = p.m.grade;
+                if (!(r.dmask & kFAccel)) s.m.accel = p.m.accel;
                 if (!(r.dmask & kFD0)) s.dyn[0] = p.dyn[0];
                 if (!(r.dmask & kFD1)) s.dyn[1] = p.dyn[1];
             }
@@ -594,9 +614,10 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
                 if (s.cut ? t >= s.t : t >= s.from + blend) { i0 = i; break; }
             }
             auto at = [&](const Snap& s, glm::vec3& p, float& y) { predict(s.m, float(std::max(t - s.t, -500.0) * 0.001), p, y); };
+            auto pace = [&](const Snap& s) { return pace_at(s.m, float(std::max(t - s.t, -500.0) * 0.001)); };
             const Snap& a = e.s[i0];
             at(a, o.pos, o.yaw);
-            o.speed = a.m.speed; o.dyn[0] = a.dyn[0]; o.dyn[1] = a.dyn[1];
+            o.speed = pace(a); o.dyn[0] = a.dyn[0]; o.dyn[1] = a.dyn[1];
             // ... and every newer one fades in over it
             for (int j = i0 + 1; j < e.n; ++j) {
                 const Snap& b = e.s[j];
@@ -609,7 +630,7 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
                 u = u * u * (3.0f - 2.0f * u);
                 o.pos = glm::mix(o.pos, pb, u);
                 o.yaw = wrap_pi(o.yaw + wrap_pi(yb - o.yaw) * u);
-                o.speed += (b.m.speed - o.speed) * u;
+                o.speed += (pace(b) - o.speed) * u;
                 if (u > 0.5f) { o.dyn[0] = b.dyn[0]; o.dyn[1] = b.dyn[1]; }
             }
         }

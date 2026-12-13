@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 
 namespace vibe {
@@ -78,6 +79,17 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     g.ents.clear();
     g.server.entities(g.ents, uint32_t(now));
     const uint32_t stamp = g.server.stamp_ms(uint32_t(now));
+    // VIBE_NET_TRACE_VIEW=<n>[,<n>..]: the host logs those views every step of the world's packets - as the world has them and as the clients are told them (a car that leaps on a client: which of the two leaps)
+    static const std::vector<int> trace = [] { std::vector<int> v; if (const char* e = std::getenv("VIBE_NET_TRACE_VIEW")) for (const char* q = e; q && *q;) { v.push_back(std::atoi(q)); q = std::strchr(q, ','); if (q) ++q; } return v; }();
+    if (!trace.empty() && npc && !npc->replica()) {
+        const std::vector<npc::View>& vs = npc->state();
+        for (const server::Ent& e : g.ents) {
+            if (e.cls != server::Cls::View || std::find(trace.begin(), trace.end(), int(e.id)) == trace.end() || size_t(e.id) >= vs.size()) continue;
+            const npc::View& v = vs[e.id];
+            log::infof("[nettrace] t=%u view %d world (%.2f, %.2f, %.2f) yaw %.3f %.2f m/s | told (%.2f, %.2f, %.2f) yaw %.3f %.2f m/s turn %.3f grade %.3f accel %.1f", stamp, int(e.id),
+                       double(v.pos.x), double(v.pos.y), double(v.pos.z), double(v.yaw), double(v.speed), double(e.pos.x), double(e.pos.y), double(e.pos.z), double(e.yaw), double(e.speed), double(e.turn), double(e.grade), double(e.accel));
+        }
+    }
     static const uint32_t kbit = [] { const char* e = std::getenv("VIBE_NET_KBIT"); return e ? uint32_t(std::max(8, std::atoi(e))) : 0u; }();      // VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget)
     for (const auto& c : clients) {
         const bool fresh = g.reps.find(c.first) == g.reps.end();

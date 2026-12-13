@@ -25,6 +25,7 @@
 #pragma once
 
 #include "engine/net/net_state.h"
+#include "engine/net/player_stream.h"
 
 #include <glm/vec3.hpp>
 
@@ -95,6 +96,7 @@ struct RemotePlayer {
     double last_rx = 0.0;
     double last_now_ms = 0.0;      // (the session's time at the last interpolate: SnapBuffer::present)
     double shown_ms = 0.0;         // the session time it is shown at (its shots wait for it: take_events)
+    PsCarry carry;                 // (player_stream.h: a player told seldom is carried on between two tellings)
 };
 
 // A car somebody else tells us about (net_state.h, "Cars").
@@ -189,6 +191,13 @@ public:
     void send_plane(const PlaneState& s);
     bool take_plane(PlaneState& out, uint32_t& from);
 
+    // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 58). The host: how far client `id` sees, of the plain
+    // radii (server::Viewer::see - high in the air further, in haze less): beyond that he is told of a player only for the map.
+    void set_player_see(uint32_t id, float see);
+    // ... and what went to that client so far (VIBE_LOG_NET): packets, bytes, states, and those by band (near, mid, far, beyond).
+    bool player_feed_stats(uint32_t id, uint64_t out[7]) const;
+    // A GAME OF ANOTHER VERSION ON THE NETWORK (version_notice.h): the words for the screen while it is there, or "".
+    std::string version_notice() const;
     const std::vector<RemotePlayer>& players() const { return players_; }
     Role        role() const { return role_; }
     uint32_t    id() const { return id_; }
@@ -230,7 +239,7 @@ private:
 
     RemotePlayer& player(uint32_t id);
     void remove_player(uint32_t id);
-    void add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now);
+    void add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now, bool thin = false);
     void interpolate(double session_now, double now);
     void to_solo(const char* why);
 };

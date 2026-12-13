@@ -23,6 +23,8 @@
 // centre's roads, what people hear. They are still put together by the engine at start-up.
 #include "server/level.h"
 #include "server/server.h"
+#include "server/views.h"
+#include "engine/net/player_stream.h"
 #include "npc/cost.h"
 
 #include <chrono>
@@ -137,6 +139,14 @@ int main(int argc, char** argv) {
     std::vector<Tcar> traffic(mix && !std::getenv("VIBE_SERVER_NO_TRAFFIC") ? size_t(kTraffic) : 0u);      // (VIBE_SERVER_NO_TRAFFIC=1: the NPC world alone)
     for (size_t i = 0; i < traffic.size(); ++i) traffic[i].s = course.length * float(i) / float(kTraffic);
     std::vector<uint8_t> pk, ack;
+    // VIBE_SERVER_FOG=<metres>: every client sees that far (replication.h see_of_visibility: haze and fog shrink what he is told)
+    const float fog_see = std::getenv("VIBE_SERVER_FOG") ? see_of_visibility(float(std::atof(std::getenv("VIBE_SERVER_FOG")))) : 1.0f;
+    // `mix`: THE PLAYERS' STATES (engine/net/player_stream.h, protocol 58): every client is a player the others are told of,
+    // thirty times a second, each by how near he is to the one told - the bytes with net.cpp's head of five.
+    std::vector<net::PlayerFeed> ps_tx(static_cast<size_t>(n_clients));
+    std::vector<net::PlayerRx> ps_rx(static_cast<size_t>(n_clients));
+    std::vector<size_t> ps_bytes(static_cast<size_t>(n_clients), 0);
+    double ps_next = 0.0;
     double t = 0.0, next_line = 1.0;
     const auto t0 = std::chrono::steady_clock::now();
     for (int step = 0; t < seconds; ++step, t += double(dt)) {
@@ -177,6 +187,30 @@ int main(int argc, char** argv) {
             players.push_back(p);
         }
         srv.set_players(players);
+        for (; mix && ps_next < t + double(dt); ps_next += 1.0 / 30.0) {
+            const float ahead = float(ps_next - t);
+            std::vector<net::PlayerFeed::Subject> all;
+            std::vector<net::PsView> views;
+            for (const Client& c : clients) {
+                net::PlayerState st;
+                const glm::vec3 p = c.eye + c.vel * ahead;
+                st.px = p.x; st.py = p.y; st.pz = p.z; st.vx = c.vel.x; st.vy = c.vel.y; st.vz = c.vel.z;
+                st.yaw = std::atan2(c.look.x, -c.look.y); st.flags = c.mode == 0 ? net::kFlagGround : 0;
+                all.push_back(net::PlayerFeed::Subject{ c.id, uint32_t(ps_next * 1000.0), net::pack_state(st), true });
+                net::PsView v; v.known = true;
+                v.p[0] = p.x; v.p[1] = p.y; v.p[2] = p.z; v.v[0] = c.vel.x; v.v[1] = c.vel.y; v.v[2] = c.vel.z; v.yaw = st.yaw;
+                v.see = std::clamp((c.mode == 2 ? see_of_height(300.0f) : 1.0f) * fog_see, kSeeMin, kSeeMax);
+                views.push_back(v);
+            }
+            for (size_t i = 0; i < clients.size(); ++i) {
+                std::vector<net::PlayerFeed::Subject> others;
+                for (size_t k = 0; k < all.size(); ++k) if (k != i) others.push_back(all[k]);
+                std::vector<uint8_t> body; std::vector<net::PlayerRx::Got> got; std::vector<uint32_t> alive;
+                if (!ps_tx[i].build(ps_next * 1000.0, uint32_t(ps_next * 1000.0), views[i], others.data(), int(std::min<size_t>(others.size(), net::kPsSlots)), false, 0, body)) continue;
+                if (t >= 5.0) ps_bytes[i] += body.size() + 5;
+                if (ps_rx[i].read(body.data(), body.size(), uint32_t(ps_next * 1000.0), got, alive)) ps_tx[i].acked(ps_rx[i].ack());
+            }
+        }
         srv.set_time_of_day(8.0f + float(t) / 3600.0f);
         srv.step(dt);
         const std::string log = srv.take_log();
@@ -214,6 +248,8 @@ int main(int argc, char** argv) {
                 v.id = uint16_t(kTrafficId + i); v.kind = npc::Kind::Car; v.pose = npc::Pose::Drive; v.pos = p; v.yaw = yaw; v.speed = c.v; v.look = uint8_t(i * 5);
                 Ent e; pack_view(v, e);
                 e.turn = c.turn; e.grade = c.grade;
+                // (its pace swells and ebbs evenly: where that is an acceleration - views.h kAccelMin - it is told as one, protocol 58)
+                if (const float acc = 0.9f * std::cos(float(t) * 0.3f + float(i)); std::abs(acc) >= kAccelMin) e.accel = acc;
                 ents.push_back(e);
             }
             const uint32_t stamp = srv.stamp_ms(now);
@@ -222,6 +258,7 @@ int main(int argc, char** argv) {
                 const auto c0 = std::chrono::steady_clock::now();
                 Viewer who; who.eye = c.eye; who.vel = c.vel; who.look = c.look;
                 who.see = c.mode == 2 ? see_of_height(300.0f) : 1.0f;        // (the flier is 300 m over the place)
+                if (fog_see < 1.0f) who.see = std::clamp(who.see * fog_see, kSeeMin, kSeeMax);
                 const bool any = c.rep.build(ents, who, stamp, double(now), pk);
                 c.cpu_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - c0).count(); ++c.builds;
                 if (!any || pk.empty()) continue;
@@ -285,6 +322,15 @@ int main(int argc, char** argv) {
                         (unsigned long long)s.why[3][0], (unsigned long long)s.why[3][1], (unsigned long long)s.why[4][0], (unsigned long long)s.why[4][1], (unsigned long long)s.why[5][0], (unsigned long long)s.why[5][1]);
         }
         std::printf("all %d clients: %.0f B/s out of the host; the replication %.1f us a tick (ten a second)\n", n_clients, all, cpu);
+        double ps_all = 0.0;
+        for (size_t i = 0; i < clients.size(); ++i) {
+            const net::PlayerFeed::Stats& s = ps_tx[i].stats();
+            const double run = double(ps_bytes[i]) / std::max(1.0, seconds - 5.0);
+            ps_all += run;
+            std::printf("client %u %-6s: the other %d players' states %6.0f B/s (as whole states thirty a second: %d B/s); %llu states told - near %llu, mid %llu, far %llu, beyond %llu\n", clients[i].id, kMode[clients[i].mode], n_clients - 1,
+                        run, 30 * (6 + 56 * (n_clients - 1)), (unsigned long long)s.records, (unsigned long long)s.by_band[0], (unsigned long long)s.by_band[1], (unsigned long long)s.by_band[2], (unsigned long long)s.by_band[3]);
+        }
+        std::printf("all %d clients: the players' states %.0f B/s out of the host (as whole states: %d B/s)\n", n_clients, ps_all, n_clients * 30 * (6 + 56 * (n_clients - 1)));
     }
     std::printf("vibe_server: done; the NPC world took %d steps and is %s\n", npcw.step_count(), npcw.sane() ? "sane" : "NOT sane");
     return npcw.sane() ? 0 : 1;

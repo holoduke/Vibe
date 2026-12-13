@@ -1361,7 +1361,11 @@ void VulkanEngine::npc_tick(float dt) {
                 w.has_aim = true;
                 w.aim = w.eye + glm::vec3(std::sin(a.st.yaw) * cp, std::sin(a.st.pitch), -std::cos(a.st.yaw) * cp) * a.st.aim_dist;
             }
-            w.see = server::see_of_height(a.st.py - world_ground_height(a.st.px, a.st.pz, rt_.water_level, 5));
+            // (... and in haze or fog less far: the air as the renderer draws it - the weather and the hour are the host's
+            //  for everybody; the fog volume's reference height is a metre over the water, atmosphere.cpp)
+            w.see = server::see_of(a.st.py - world_ground_height(a.st.px, a.st.pz, rt_.water_level, 5),
+                                   server::visibility_m(env_->haze_k, rt_.fog_density, rt_.fog_height_falloff, a.st.py - (rt_.water_level + 1.0f)));
+            net_->set_player_see(a.id, w.see);      // (the other players are told to him as far as he sees: engine/net/player_stream.h)
             cl.push_back({ a.id, w });
         }
         { npc::cost::Scope cs_(npc::cost::Replication); srv_host_send(*net_, cl, npc_.get(), dt); }

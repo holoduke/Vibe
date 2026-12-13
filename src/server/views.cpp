@@ -56,6 +56,20 @@ bool unpack_view(const Shown& s, npc::View& v) {
     return std::isfinite(v.pos.x + v.pos.y + v.pos.z);
 }
 
+float view_accel(const float* pace, const float* dt, int n) {
+    if (n < kPaceN) return 0.0f;
+    bool up = true, down = true;
+    float t = 0.0f;
+    for (int i = 1; i < n; ++i) {
+        const float dv = pace[i] - pace[i - 1];
+        up = up && dv > 0.02f; down = down && dv < -0.02f;
+        t += dt[i];
+    }
+    if (!(up || down) || t < 0.05f) return 0.0f;
+    const float a = (pace[n - 1] - pace[0]) / t;
+    return std::abs(a) < kAccelMin ? 0.0f : std::clamp(a, -kAccelMax, kAccelMax);
+}
+
 void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::vector<ViewCut>& cut, std::vector<Ent>& out) {
     if (cut.size() < views.size()) cut.resize(views.size());
     for (size_t i = 0; i < views.size(); ++i) {
@@ -74,7 +88,7 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
             { const float n = std::round(dt / npc::kStep); if (n >= 1.0f && std::abs(dt - n * npc::kStep) < 0.012f) dt = n * npc::kStep; }
             const bool was_paced = c.paced;
             const float turn_was = c.turn;
-            c.turn = 0.0f; c.grade = 0.0f; c.paced = false;
+            c.turn = 0.0f; c.grade = 0.0f; c.paced = false; c.accel = 0.0f;
             if (!c.moved || cut_now) c.leap = false;
             if (c.moved && !cut_now && dt > 0.02f && dt < 0.5f) {
                 const glm::vec3 d = v.pos - c.pos;
@@ -104,6 +118,11 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
                         if (!was_paced || std::abs(raw - c.pace) > std::max(0.6f, 0.08f * std::abs(c.pace))) c.pace = raw;
                         else c.pace += (raw - c.pace) * 0.25f;
                         c.paced = true;
+                        // (ITS ACCELERATION: the last paces, all rising or all falling - view_accel)
+                        if (!was_paced) c.pn = 0;
+                        if (c.pn == kPaceN) { for (int k = 1; k < kPaceN; ++k) { c.ph[k - 1] = c.ph[k]; c.pdt[k - 1] = c.pdt[k]; } c.pn = kPaceN - 1; }
+                        c.ph[c.pn] = c.pace; c.pdt[c.pn] = dt; ++c.pn;
+                        c.accel = view_accel(c.ph, c.pdt, c.pn);
                     }
                     float w = v.yaw - c.yaw;
                     while (w > 3.14159265f) w -= 6.2831853f;
@@ -119,6 +138,12 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
         e.cut_ms = c.at;
         e.turn = c.turn; e.grade = c.grade;
         if (c.paced) e.speed = c.pace;
+        if (c.paced && c.accel != 0.0f) {
+            // (the eased pace runs three steps behind one that changes evenly: told as it is now - and never through standing still)
+            const float now_pace = c.pace + c.accel * 3.0f * npc::kStep;
+            e.speed = (now_pace > 0.0f) == (c.pace > 0.0f) ? now_pace : 0.0f;
+            e.accel = c.accel;
+        }
         if (c.leap) {
             const float t = std::min(float(int32_t(stamp_ms - c.leap_stamp)) * 0.001f, 2.5f);
             e.pos = c.leap_pos + glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * (v.speed * t);

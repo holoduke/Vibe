@@ -755,6 +755,16 @@ void VulkanEngine::mp_hud() {
     if (!net_) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    // A GAME OF ANOTHER VERSION ON THE NETWORK (engine/net/version_notice.h, protocol 58): said on the screen of both
+    // while it is there - the two never join, and until now only the log said why each kept "searching".
+    if (const std::string vn = net_->version_notice(); !vn.empty()) {
+        const float wrap = std::min(disp.x * 0.7f, 900.0f);
+        const ImVec2 ns = ImGui::CalcTextSize(vn.c_str(), nullptr, false, wrap);
+        const ImVec2 n0((disp.x - ns.x) * 0.5f, 64.0f);
+        dl->AddRectFilled(ImVec2(n0.x - 12.0f, n0.y - 8.0f), ImVec2(n0.x + ns.x + 12.0f, n0.y + ns.y + 8.0f), IM_COL32(40, 10, 0, 200), 5.0f);
+        dl->AddRect(ImVec2(n0.x - 12.0f, n0.y - 8.0f), ImVec2(n0.x + ns.x + 12.0f, n0.y + ns.y + 8.0f), IM_COL32(255, 150, 60, 230), 5.0f);
+        dl->AddText(nullptr, 0.0f, n0, IM_COL32(255, 215, 170, 255), vn.c_str(), nullptr, wrap);
+    }
     const int others = int(net_->players().size());
     char line[160];
     if (others > 0) {

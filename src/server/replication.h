@@ -75,6 +75,7 @@ struct Ent {
     float     yaw = 0.0f, speed = 0.0f;
     float     turn = 0.0f;                // rad/s: how fast its heading turns (what rolls)
     float     grade = 0.0f;               // metres up per metre driven forward: its way's slope
+    float     accel = 0.0f;               // m/s2 along its way: it brakes or pulls away (what rolls; 0: an even pace)
     uint8_t   dyn[2] = { 0, 0 };
     uint8_t   slow[kSlowMax] = {};
     uint8_t   slow_n = 0;
@@ -83,10 +84,16 @@ struct Ent {
 };
 
 // ---- THE MOTION: how an entity is carried on between two tellings (the server and the client do this same sum) ----
-struct Motion { glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f, turn = 0.0f, grade = 0.0f; };
+struct Motion { glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f, turn = 0.0f, grade = 0.0f, accel = 0.0f; };
 // Where it is `dt` seconds on (dt may be a little negative): along its heading at its speed, round the arc of
 // its turn, up its slope. Heading 0 looks toward -z.
+// (2026-12-13, protocol 58 - THE ACCELERATION: its pace changes by `accel` for kAccelS at most and never through
+//  standing still - a car that brakes to a stop stops, on the client as on the server, and is not told again on
+//  the way; one that pulls away is carried up to the pace it will have in kAccelS and told again when it is not.)
+constexpr float kAccelS = 2.0f;
 void predict(const Motion& m, float dt, glm::vec3& pos, float& yaw);
+// Its pace `dt` seconds on, and how far along its way it has come by then (metres; `way` may be null).
+float pace_at(const Motion& m, float dt, float* way = nullptr);
 // How wrong a place may be before it is told again, by how far it is from the client (metres).
 inline float tol_of(float dist) { return std::clamp(0.0025f * dist, 0.06f, 6.0f); }
 // ... and its heading (radians): what rolls is seen against its road - 3 degrees beside him; somebody on foot may be 6
@@ -105,6 +112,23 @@ struct Viewer {
 constexpr float kSeeMax = 3.0f, kSeeMin = 0.5f;
 // How far he sees from how high he is over the ground (metres): the radii grow with height, to three times at 400 m.
 inline float see_of_height(float over_ground) { return std::clamp(1.0f + over_ground / 200.0f, 1.0f, kSeeMax); }
+// HAZE AND FOG SHRINK IT (2026-12-13, protocol 58). What the renderer hides in the air is not told: the distance at
+// which the air between leaves 5 % of a thing's contrast (exp(-3)), from the two things the renderer thickens the
+// air with - the haze of distance near the ground (shaders/ground_haze.glsl: kGroundHazeClear's green, 0.000213 a
+// metre on a clear day, times the weather's factor 1 .. 8: environment.cpp haze_k) and the fog volume (its density
+// a metre at its reference height, thinning by exp(-falloff x height over it): RtSettings fog_density - which
+// already carries the weather - and fog_height_falloff). KEEP IN STEP with those two.
+constexpr float kHazeClear = 0.000213f;
+inline float visibility_m(float haze_k, float fog_density, float fog_falloff, float over_fog_m) {
+    const float sigma = kHazeClear * std::clamp(haze_k, 1.0f, 8.0f) + std::max(fog_density, 0.0f) * std::exp(-std::max(fog_falloff, 0.0f) * std::max(over_fog_m, 0.0f));
+    return 3.0f / std::max(sigma, 1e-6f);
+}
+// ... and what that makes of the radii: nothing while he sees past the furthest of them (kSeeFull: a car's 900 m and
+// its 12 %), in proportion under that, never under kSeeMin (a car's lamps carry further than its shape).
+constexpr float kSeeFull = 1000.0f;
+inline float see_of_visibility(float vis_m) { return std::clamp(vis_m / kSeeFull, kSeeMin, 1.0f); }
+// Both: the height widens what the air has left (high over a fog he sees far again - the fog thins with height).
+inline float see_of(float over_ground, float vis_m) { return std::clamp(see_of_height(over_ground) * see_of_visibility(vis_m), kSeeMin, kSeeMax); }
 // The distance an entity counts as being at for this client's bands (seen_dist <= the real one when he or it closes
 // in, when he aims at it or it is urgent; 1.3 x when it is behind his back and further than 40 m; all of it / see
 // for what moves - a light or a door is seen as far as it is drawn whatever his height).
@@ -148,6 +172,7 @@ struct QDyn {
     int16_t  speed = 0;                   // 0.02 m/s, 13 bits
     int8_t   turn = 0;                    // 0.01 rad/s
     int8_t   grade = 0;                   // 0.005, 7 bits
+    int8_t   accel = 0;                   // 0.1 m/s2, 8 bits
     uint8_t  d[2] = { 0, 0 };
 };
 QDyn   quant(const Ent& e, const Origin& o, int prec);
@@ -194,7 +219,7 @@ class ClientRep {
         bool     have_dyn = false, dyn_acked = false;
         Motion   sent{};
         QDyn     q_sent{}, q_ack{};
-        uint8_t  d_dirty = 0x3F;                     // fields an unacknowledged packet carried (all: nothing acknowledged yet)
+        uint8_t  d_dirty = 0x7F;                     // fields an unacknowledged packet carried (all: nothing acknowledged yet)
         uint16_t d_seq = 0;
         uint32_t stamp = 0;                          // the world's time of the motion last sent
         double   dyn_ms = -1e12;

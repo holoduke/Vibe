@@ -11,6 +11,7 @@
 #include "engine/net/net.h"
 #include "engine/net/car_interest.h"
 #include "engine/net/block_delta.h"
+#include "engine/net/version_notice.h"
 
 #include <map>
 #include "engine/log.h"
@@ -28,9 +29,10 @@ namespace {
 
 #pragma pack(push, 1)
 struct Beacon     { char magic[4]; uint8_t ver; uint8_t role; uint8_t nplayers; uint16_t port; uint32_t id; };
-struct MsgState   { uint8_t type; uint32_t id; uint32_t t; PackedState s; };
-struct MsgSnapHdr { uint8_t type; uint32_t server_t; uint8_t n; };
-struct SnapEntry  { uint32_t id; uint32_t t; PackedState s; };
+// (protocol 58, player_stream.h: kMsgState - a client's own state - and kMsgSnap - the other players' - are this head and
+//  the bits of PlayerFeed::build: differences to what the receiver acknowledged, each receiver at his own rate)
+struct MsgPsHdr   { uint8_t type; uint32_t t; };
+constexpr size_t kMaxPsBytes = sizeof(MsgPsHdr) + 8 + size_t(kPsSlots) * (sizeof(PackedState) + 8);
 struct MsgEvent   { uint8_t type; Event e; };
 struct MsgHello   { uint8_t type; uint32_t id; char name[16]; };
 struct MsgWorld   { uint8_t type; WorldState w; };
@@ -136,7 +138,14 @@ struct Session::Impl {
     void fleet_forget(uint32_t peer) {
         for (auto it = fleet_prev.begin(); it != fleet_prev.end();) it = uint32_t(it->first) == peer ? fleet_prev.erase(it) : std::next(it);
     }
-    uint32_t  other_version_seen = 0;      // (a game of another protocol on the network: said once per id)
+    VersionNotice other_version;           // (a game of another protocol on the network: version_notice.h - in the log once, on the screen while it is there)
+    // (player_stream.h, protocol 58 - the players' states: the host's stream to each client and that client's to the host,
+    //  by connection; a client's own two; how far each client sees)
+    struct PeerStream { PlayerFeed tx; PlayerRx rx; };
+    std::map<ENetPeer*, PeerStream> ps;
+    PlayerFeed up_tx;
+    PlayerRx   up_rx;
+    std::map<uint32_t, float> see;
     PlayerState local{};
     double    server_now_ms = 0.0;
     Session::Stats* stats = nullptr;
@@ -295,6 +304,7 @@ void Session::stop() {
     if (d_->disc != INVALID_SOCKET) { closesocket(d_->disc); d_->disc = INVALID_SOCKET; }
     if (d_->enet_ok) { enet_deinitialize(); d_->enet_ok = false; }
     d_->server = nullptr; d_->peers.clear(); d_->seen.clear(); d_->held.clear();
+    d_->ps.clear(); d_->see.clear(); d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx(); d_->other_version = VersionNotice();
     players_.clear(); gate_.clear(); cars_.clear(); car_queue_.clear();
     car_dmg_in_.clear(); planes_in_.clear(); snaps_in_.clear(); acks_in_.clear(); joins_in_.clear(); world_new_ = false;      // (nothing of this session is handed on after it)
     role_ = Role::Off;
@@ -312,12 +322,31 @@ void Session::remove_player(uint32_t id) {
                    players_.end());
 }
 
-void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now) {
+void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now, bool thin) {
     if (id == 0 || id == id_) return;
     RemotePlayer& p = player(id);
     p.last_rx = now;
-    if (!p.buf.add(t, s, uint32_t(std::max(0.0, d_->server_now_ms)))) ++stats_.dropped_states;
+    ps_carry_told(p.carry, p.buf.snaps, t);      // (what was carried on for that time and after makes way for what he was told)
+    if (!p.buf.add(t, s, uint32_t(std::max(0.0, d_->server_now_ms)))) { ++stats_.dropped_states; return; }
+    ps_carry_begin(p.carry, thin, t, p.buf.snaps.back().s);
 }
+
+void Session::set_player_see(uint32_t id, float see) { if (id && std::isfinite(see)) d_->see[id] = see; }
+
+bool Session::player_feed_stats(uint32_t id, uint64_t out[7]) const {
+    for (const auto& pi : d_->peers) {
+        if (pi.id != id || !id) continue;
+        const auto it = d_->ps.find(pi.peer);
+        if (it == d_->ps.end()) return false;
+        const PlayerFeed::Stats& st = it->second.tx.stats();
+        out[0] = st.packets; out[1] = st.bytes; out[2] = st.records;
+        for (int k = 0; k < 4; ++k) out[3 + k] = st.by_band[k];
+        return true;
+    }
+    return false;
+}
+
+std::string Session::version_notice() const { return d_->other_version.text(int(kVersion), d_->now_s); }
 
 void Session::add_car(uint32_t sender, double t, const CarState& s, double now) {
     if (sender == 0 || sender == id_ || s.car >= kMaxCars) return;
@@ -353,6 +382,8 @@ void Session::add_car(uint32_t sender, double t, const CarState& s, double now) 
     else ++stats_.dropped_states;
 }
 
+static void carry_players(std::vector<RemotePlayer>& players, uint32_t session_now);
+
 void Session::interpolate(double session_now_ms, double now) {
     const uint32_t session_now = uint32_t(std::max(0.0, session_now_ms));
     for (auto& c : cars_) {
@@ -370,6 +401,7 @@ void Session::interpolate(double session_now_ms, double now) {
         c.state = s.s;
         c.teleported = s.teleported;
     }
+    carry_players(players_, session_now);
     for (auto& p : players_) {
         p.fresh = !p.buf.snaps.empty() && (now - p.last_rx) < 2.0;
         const double passed = p.last_now_ms > 0.0 ? session_now_ms - p.last_now_ms : 0.0;
@@ -386,6 +418,17 @@ void Session::interpolate(double session_now_ms, double now) {
     }
 }
 
+// (split from interpolate: a player the host tells seldom is carried on between two tellings - player_stream.h PsCarry)
+static void carry_players(std::vector<RemotePlayer>& players, uint32_t session_now) {
+    for (RemotePlayer& p : players) {
+        uint32_t t = 0; PlayerState s;
+        while (ps_carry_next(p.carry, session_now, uint32_t(std::clamp(p.buf.lag_ms, 0.0f, 500.0f)) + 30u, t, s)) {
+            p.buf.snaps.push_back({ t, s }); ++p.carry.n_syn;      // (not through add(): it is no arrival - the lag and the clock are the told states')
+            while (p.buf.snaps.size() > 64) p.buf.snaps.pop_front();
+        }
+    }
+}
+
 void Session::to_solo(const char* why) {
     if (role_ != Role::Solo) log::infof("[net] back to searching (%s)", why);
     d_->server = nullptr;
@@ -394,6 +437,7 @@ void Session::to_solo(const char* why) {
     gate_.clear();
     medic_.clear(); quarry_.clear(); works_.clear(); taxi_.clear(); medic_new_ = quarry_new_ = works_new_ = taxi_new_ = false;      // (block_delta.h: the next host's first block is a whole one)
     d_->fleet_prev.clear();
+    d_->ps.clear(); d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx();      // (the next host's stream begins anew)
     car_dmg_in_.clear(); planes_in_.clear(); snaps_in_.clear(); acks_in_.clear(); joins_in_.clear(); world_new_ = false;      // (the old host's damage, people and world are not applied after a rejoin)
     role_ = Role::Solo;
 }
@@ -595,6 +639,7 @@ void Session::update(double now, const PlayerState& local) {
             if (ev.peer == d_->server) {
                 role_ = Role::Client;
                 d_->have_offset = false;
+                d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx();
                 enet_peer_timeout(ev.peer, 0, 2000, 4000);
                 MsgHello h{ kMsgHello, id_, {} };
                 std::strncpy(h.name, name_.c_str(), sizeof(h.name) - 1);
@@ -613,6 +658,7 @@ void Session::update(double now, const PlayerState& local) {
                     d_->send(ev.peer, &h, sizeof(h), true);
                 }
                 d_->peers.push_back({ ev.peer, 0u, {}, 0.0, 0, -1e9, -1e9 });
+                d_->ps[ev.peer] = Impl::PeerStream();      // (the players' stream is the connection's: a new one begins anew on both sides)
                 if (role_ != Role::Host) log::info("[net] now hosting");
                 role_ = Role::Host;
             } else {
@@ -624,13 +670,23 @@ void Session::update(double now, const PlayerState& local) {
             const size_t len = ev.packet->dataLength;
             const uint8_t type = len ? data[0] : 0;
             stats_.rx_bytes += len; ++stats_.rx_packets;
-            if (type == kMsgState && len == sizeof(MsgState) && role_ == Role::Host) {
-                MsgState m; std::memcpy(&m, data, sizeof(m));
-                for (auto& pi : d_->peers) if (pi.peer == ev.peer && pi.id == m.id) add_snap(m.id, m.t, unpack_state(m.s), now);
-            } else if (type == kMsgSnap && len >= sizeof(MsgSnapHdr) && ev.peer == d_->server) {
-                MsgSnapHdr h; std::memcpy(&h, data, sizeof(h));
-                if (len == sizeof(h) + size_t(h.n) * sizeof(SnapEntry)) {
-                    const double cand = double(h.server_t) + 0.5 * double(ev.peer->roundTripTime) - local_ms;
+            if (type == kMsgState && len > sizeof(MsgPsHdr) && len <= kMaxPsBytes && role_ == Role::Host) {
+                // (a client's own state, as differences to what this host acknowledged - player_stream.h; a client speaks only for itself)
+                MsgPsHdr h; std::memcpy(&h, data, sizeof(h));
+                for (auto& pi : d_->peers) {
+                    if (pi.peer != ev.peer || !pi.id) continue;
+                    Impl::PeerStream& S = d_->ps[ev.peer];
+                    std::vector<PlayerRx::Got> got; std::vector<uint32_t> alive;
+                    if (!S.rx.read(data + sizeof(h), len - sizeof(h), h.t, got, alive)) { ++stats_.dropped_states; break; }
+                    if (S.rx.peer_ack_ok()) S.tx.acked(S.rx.peer_ack());
+                    for (auto& p : players_) if (p.id == pi.id) p.last_rx = now;      // (he is there, also when he has nothing new to say)
+                    for (const PlayerRx::Got& g : got) if (g.id == pi.id) add_snap(g.id, g.t, unpack_state(g.s), now);
+                    break;
+                }
+            } else if (type == kMsgSnap && len > sizeof(MsgPsHdr) && len <= kMaxPsBytes && ev.peer == d_->server) {
+                MsgPsHdr h; std::memcpy(&h, data, sizeof(h));
+                {
+                    const double cand = double(h.t) + 0.5 * double(ev.peer->roundTripTime) - local_ms;
                     if (!d_->have_offset) d_->clock.reset();
                     d_->clock.add(cand, d_->have_offset ? local_ms - d_->clock_last_ms : 0.0);      // (net_state.h ClockOffset: why not a running average)
                     d_->clock_last_ms = local_ms;
@@ -640,10 +696,13 @@ void Session::update(double now, const PlayerState& local) {
                     //  of before - the first snapshot: no clock at all, this machine's own start - a state seemed to come a
                     //  minute early, and a player shown at the present was carried on as far as he could go: 2026-12-05)
                     d_->server_now_ms = local_ms + d_->offset_ms;
-                    for (uint8_t i = 0; i < h.n; ++i) {
-                        SnapEntry e; std::memcpy(&e, data + sizeof(h) + size_t(i) * sizeof(e), sizeof(e));
-                        add_snap(e.id, e.t, unpack_state(e.s), now);
-                    }
+                    // (the other players: who the host still hears from, and the states it finds worth this client's bytes)
+                    std::vector<PlayerRx::Got> got; std::vector<uint32_t> alive;
+                    if (d_->up_rx.read(data + sizeof(h), len - sizeof(h), h.t, got, alive)) {
+                        if (d_->up_rx.peer_ack_ok()) d_->up_tx.acked(d_->up_rx.peer_ack());
+                        for (uint32_t id : alive) for (auto& p : players_) if (p.id == id) p.last_rx = now;
+                        for (const PlayerRx::Got& g : got) add_snap(g.id, g.t, unpack_state(g.s), now, g.thin);
+                    } else ++stats_.dropped_states;
                 }
             } else if (type == kMsgCar && len == sizeof(MsgCar)) {
                 MsgCar m; std::memcpy(&m, data, sizeof(m));
@@ -750,6 +809,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (!src || src->id != 0) ok = false;
                     if (ok && stale) {
                         enet_peer_disconnect_now(stale, 0);
+                        d_->ps.erase(stale);
                         d_->peers.erase(std::remove_if(d_->peers.begin(), d_->peers.end(), [&](const Impl::PeerInfo& pi) { return pi.peer == stale; }), d_->peers.end());
                         src = nullptr;
                         for (auto& pi : d_->peers) if (pi.peer == ev.peer) src = &pi;
@@ -783,6 +843,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (d_->peers[i].peer != ev.peer) continue;
                     const uint32_t pid = d_->peers[i].id;
                     d_->peers.erase(d_->peers.begin() + ptrdiff_t(i));
+                    d_->ps.erase(ev.peer); d_->see.erase(pid);
                     d_->car_interest.forget(pid); d_->fleet_forget(pid);
                     if (pid) {
                         MsgEvent m{ kMsgEvent, {} };
@@ -808,8 +869,8 @@ void Session::update(double now, const PlayerState& local) {
             const int n = recvfrom(d_->disc, reinterpret_cast<char*>(&b), sizeof(b), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (n <= 0) break;
             // (A GAME OF ANOTHER PROTOCOL: not joined, not hosted for - and said, once per game, so nobody waits for it)
-            if (n == sizeof(b) && std::memcmp(b.magic, "VIBE", 4) == 0 && b.ver != kVersion && b.id != id_ && b.id != 0 && d_->other_version_seen != b.id) {
-                d_->other_version_seen = b.id;
+            // (... and on the SCREEN of both while it is there: version_notice.h, Session::version_notice - protocol 58)
+            if (n == sizeof(b) && std::memcmp(b.magic, "VIBE", 4) == 0 && b.ver != kVersion && b.id != id_ && b.id != 0 && d_->other_version.seen(b.id, int(b.ver), now)) {
                 log::warnf("[net] a game of another version is on the network (id %08X speaks protocol %d, this one %d): refused - it is not joined and cannot join; both need the same release", b.id, int(b.ver), int(kVersion));
             }
             if (n != sizeof(b) || std::memcmp(b.magic, "VIBE", 4) != 0 || b.ver != kVersion || b.id == id_ || b.id == 0) continue;
@@ -820,6 +881,7 @@ void Session::update(double now, const PlayerState& local) {
                 log::infof("[net] found another game on the network (id %08X)", b.id);
             }
         }
+        if (static const bool fake = std::getenv("VIBE_TEST_NET_NOTICE") != nullptr; fake) d_->other_version.seen(0xFFFF0001u, int(kVersion) + 1, now);      // VIBE_TEST_NET_NOTICE=1: as if a game of a newer version were on the network (a picture of the notice with one copy)
         d_->seen.erase(std::remove_if(d_->seen.begin(), d_->seen.end(), [&](const Impl::Seen& s) { return now - s.t > 3.0; }),
                        d_->seen.end());
         if (now >= d_->next_addr) { d_->refresh_broadcast(); d_->next_addr = now + 5.0; }
@@ -861,8 +923,16 @@ void Session::update(double now, const PlayerState& local) {
     // ---- send ----
     if (role_ == Role::Client && d_->have_offset && now >= d_->next_send) {
         d_->next_send = std::max(d_->next_send + kSendInterval, now - kSendInterval);
-        MsgState m{ kMsgState, id_, uint32_t(std::max(0.0, local_ms + d_->offset_ms)), pack_state(local) };
-        d_->send(d_->server, &m, sizeof(m), false);
+        // (its own state: what changed against what the host acknowledged, or nothing but a beat - player_stream.h)
+        const uint32_t t = uint32_t(std::max(0.0, local_ms + d_->offset_ms));
+        const PlayerFeed::Subject me{ id_, t, pack_state(local), true };
+        std::vector<uint8_t> body;
+        if (d_->up_tx.build(now * 1000.0, t, PsView{}, &me, 1, d_->up_rx.ack_ok(), d_->up_rx.ack(), body)) {
+            uint8_t buf[kMaxPsBytes];
+            const MsgPsHdr h{ kMsgState, t };
+            std::memcpy(buf, &h, sizeof(h));
+            if (sizeof(h) + body.size() <= sizeof(buf)) { std::memcpy(buf + sizeof(h), body.data(), body.size()); d_->send(d_->server, buf, sizeof(h) + body.size(), false); }
+        }
     }
     // The cars this machine simulates (queue_car).
     if ((role_ == Role::Client && d_->have_offset) || role_ == Role::Host) {
@@ -880,19 +950,36 @@ void Session::update(double now, const PlayerState& local) {
         //  second one a repeat - and to each client WITHOUT its own state, which it threw away: with two
         //  players 5.7 kB/s became 1.5)
         d_->next_snap = std::max(d_->next_snap + kSendInterval, now - kSendInterval);
+        // (2026-12-13, protocol 58 - player_stream.h: to each client what HE needs of the others - every state of who is
+        //  near him, in his car or in his sights, fewer of who is further, one in two seconds of who is out of his sight -
+        //  and of a state only what changed against what he acknowledged. With two players standing 1.86 kB/s became 0.1.)
         for (auto& pi : d_->peers) {
-            uint8_t buf[sizeof(MsgSnapHdr) + (kMaxPlayers + 1) * sizeof(SnapEntry)];
-            MsgSnapHdr h{ kMsgSnap, uint32_t(local_ms), 0 };
-            size_t off = sizeof(h);
-            auto put = [&](uint32_t pid, uint32_t t, const PlayerState& s) {
-                if (h.n > kMaxPlayers) return;
-                SnapEntry e{ pid, t, pack_state(s) };
-                std::memcpy(buf + off, &e, sizeof(e)); off += sizeof(e); ++h.n;
-            };
-            put(id_, uint32_t(local_ms), local);
-            for (const auto& p : players_) if (p.id != pi.id && !p.buf.snaps.empty()) put(p.id, p.buf.snaps.back().t, p.buf.snaps.back().s);
+            PlayerFeed::Subject subj[kPsSlots];
+            int n = 0;
+            subj[n++] = PlayerFeed::Subject{ id_, uint32_t(local_ms), pack_state(local), true };
+            PsView him;
+            for (const auto& p : players_) {
+                if (p.id == pi.id && pi.id) {
+                    if (!p.fresh) continue;
+                    him.known = true;
+                    him.p[0] = p.state.px; him.p[1] = p.state.py; him.p[2] = p.state.pz;
+                    him.v[0] = p.state.vx; him.v[1] = p.state.vy; him.v[2] = p.state.vz;
+                    him.yaw = p.state.yaw; him.pitch = p.state.pitch; him.ride_key = p.state.ride_key;
+                    const auto it = d_->see.find(p.id);
+                    if (it != d_->see.end()) him.see = it->second;
+                } else if (!p.buf.snaps.empty() && n < kPsSlots) {
+                    subj[n++] = PlayerFeed::Subject{ p.id, p.buf.snaps.back().t, pack_state(p.buf.snaps.back().s), p.fresh };
+                }
+            }
+            std::vector<uint8_t> body;
+            Impl::PeerStream& S = d_->ps[pi.peer];
+            if (!S.tx.build(now * 1000.0, uint32_t(local_ms), him, subj, n, S.rx.ack_ok(), S.rx.ack(), body)) continue;
+            uint8_t buf[kMaxPsBytes];
+            const MsgPsHdr h{ kMsgSnap, uint32_t(local_ms) };
             std::memcpy(buf, &h, sizeof(h));
-            d_->send(pi.peer, buf, off, false);
+            if (sizeof(h) + body.size() > sizeof(buf)) continue;
+            std::memcpy(buf + sizeof(h), body.data(), body.size());
+            d_->send(pi.peer, buf, sizeof(h) + body.size(), false);
         }
     }
     enet_host_flush(d_->host);

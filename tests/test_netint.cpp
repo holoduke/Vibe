@@ -3,6 +3,7 @@
 // loses packets and acknowledgements -, who counts as near, the rate's ceiling with nobody starved, an entity
 // carried on along its way between two tellings, and the players' cars per client. Tag [netint].
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -538,4 +539,413 @@ TEST_CASE("a car the world carries on in leaps is an even car to a client", "[ne
     CHECK(least_step > 0.10f);                // ... and no standing second
     CHECK(worst_off < 28.0f);                 // (within a leap of where the world has it)
     CHECK(L.rep.stats().motions <= 8);        // 300 steps: told a handful of times
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// protocol 58: the players' states per receiver (engine/net/player_stream.h), haze, the acceleration, the notice
+// ---------------------------------------------------------------------------------------------------------------
+#include "engine/net/player_stream.h"
+#include "engine/net/version_notice.h"
+
+namespace {
+
+net::PackedState ps_walker(float x, float y, float z, float vx, float vz, float yaw = 0.0f) {
+    net::PlayerState s;
+    s.px = x; s.py = y; s.pz = z; s.vx = vx; s.vz = vz; s.yaw = yaw;
+    s.flags = net::kFlagGround; s.wish_yaw = yaw; s.wish_push = (vx != 0.0f || vz != 0.0f) ? 1.0f : 0.0f;
+    s.move = (vx != 0.0f || vz != 0.0f) ? net::kMoveFwd : 0;
+    return net::pack_state(s);
+}
+// a sender's stream to one receiver, the receiver's acknowledgement back; a share of each is lost on the way
+struct PsLink {
+    net::PlayerFeed tx;
+    net::PlayerRx   rx;
+    Rng             rng;
+    float           lose = 0.0f, lose_ack = 0.0f;
+    size_t          bytes = 0, packets = 0, states = 0;
+    std::vector<net::PlayerRx::Got> have;      // the newest state of each player the receiver took in
+    std::vector<net::PlayerRx::Got> got;       // ... and this tick's
+    std::vector<uint32_t> alive;
+    void tick(double now_ms, const net::PsView& him, const net::PlayerFeed::Subject* subj, int n) {
+        std::vector<uint8_t> pk;
+        got.clear();
+        if (!tx.build(now_ms, uint32_t(now_ms), him, subj, n, false, 0, pk)) return;
+        bytes += pk.size() + 5; ++packets;      // (+ the type and the time: net.cpp's head)
+        if (lose > 0.0f && rng.u01() < lose) return;
+        REQUIRE(rx.read(pk.data(), pk.size(), uint32_t(now_ms), got, alive));
+        states += got.size();
+        for (const auto& g : got) {
+            bool f = false;
+            for (auto& h : have) if (h.id == g.id) { h = g; f = true; }
+            if (!f) have.push_back(g);
+        }
+        if (rx.ack_ok() && !(lose_ack > 0.0f && rng.u01() < lose_ack)) tx.acked(rx.ack());
+    }
+    const net::PlayerRx::Got* of(uint32_t id) const { for (const auto& h : have) if (h.id == id) return &h; return nullptr; }
+};
+void same_but_place(const net::PackedState& a, const net::PackedState& b) {
+    for (int k = 0; k < 3; ++k) {
+        CHECK(std::abs(a.p[k] - b.p[k]) <= 0.0011f + std::abs(b.p[k]) * 2e-7f);      // (half a millimetre, and a float's own step far out)
+        CHECK(std::abs(a.v[k] - b.v[k]) <= net::kPsVelUnit * 0.51f);
+    }
+    net::PackedState x = a, y = b;
+    std::memset(x.p, 0, sizeof(x.p)); std::memset(x.v, 0, sizeof(x.v));
+    std::memset(y.p, 0, sizeof(y.p)); std::memset(y.v, 0, sizeof(y.v));
+    CHECK(std::memcmp(&x, &y, sizeof(x)) == 0);                                       // every other field to the bit
+}
+
+}  // namespace
+
+TEST_CASE("a player's state against the one the receiver has: only what changed, and it comes back as it went", "[netint]") {
+    Rng rng;
+    net::PackedState base = ps_walker(1640.0f, 44.5f, 565.0f, 0.0f, 0.0f);
+    // nothing changed: nothing but the mask
+    {
+        const net::StateDelta d = net::state_delta(base, base);
+        CHECK(d.mask == 0u);
+    }
+    size_t bits_walk = 0;
+    for (int i = 0; i < 4000; ++i) {
+        net::PackedState cur = base;
+        const int what = int(rng.next() % 6u);
+        if (what <= 2) { cur.p[0] += rng.in(-0.3f, 0.3f); cur.p[2] += rng.in(-0.3f, 0.3f); cur.p[1] += rng.in(-0.02f, 0.02f); cur.yaw = uint16_t(cur.yaw + (rng.next() % 200u)); }
+        if (what == 1) { cur.v[0] = rng.in(-6.0f, 6.0f); cur.v[2] = rng.in(-6.0f, 6.0f); cur.wish_yaw = uint8_t(rng.next()); }
+        if (what == 3) { cur.p[0] += rng.in(-7.0f, 7.0f); cur.v[1] = rng.in(-30.0f, 30.0f); cur.flags ^= net::kFlagGround; }
+        if (what == 4) { cur.p[2] += 4000.0f; cur.v[0] = 900.0f; cur.health = uint8_t(rng.next() % 101u); cur.shot_seq++; cur.ride_key = uint16_t(rng.next()); }      // (a jump, a flight: the floats themselves)
+        if (what == 5) { cur.seat = 0x81; cur.seat_t = uint8_t(rng.next()); cur.seat_off[1] = int8_t(rng.next()); cur.weapon = 2; cur.crouch = uint8_t(rng.next()); cur.lean = 9; cur.aim_dist = 77; cur.wish_push = 31; cur.body = 0x12; cur.move = 5; cur.pitch = int16_t(rng.next()); }
+        const net::StateDelta d = net::state_delta(base, cur);
+        std::vector<uint8_t> buf;
+        size_t bits = 0;
+        { BitWriter w(buf); net::state_write(w, &base, cur, &d); bits = w.bits(); }
+        BitReader r(buf.data(), buf.size());
+        net::PackedState out{};
+        REQUIRE(net::state_read(r, &base, out));
+        CHECK(std::memcmp(&out, &d.as_read, sizeof(out)) == 0);      // the sender knows to the bit what the receiver reads
+        same_but_place(out, cur);
+        if (what == 0) { bits_walk = std::max(bits_walk, bits); }
+        if (what == 3 || i % 7 == 0) base = out;
+    }
+    CHECK(bits_walk <= 17 + 2 + 30 + 16);      // a step and a turn of the view: the mask, the place in millimetres, the yaw
+    // no base: the whole state, to the bit
+    {
+        std::vector<uint8_t> buf;
+        { BitWriter w(buf); net::state_write(w, nullptr, base, nullptr); }
+        CHECK(buf.size() == sizeof(net::PackedState));
+        BitReader r(buf.data(), buf.size());
+        net::PackedState out{};
+        REQUIRE(net::state_read(r, nullptr, out));
+        CHECK(std::memcmp(&out, &base, sizeof(out)) == 0);
+    }
+}
+
+TEST_CASE("the players' stream: a link that loses packets and acknowledgements never leaves the receiver wrong, and who stands costs a beat", "[netint]") {
+    PsLink L;
+    L.lose = 0.3f; L.lose_ack = 0.3f;
+    net::PsView him;      // (not known: everybody is near - every state)
+    Rng rng;
+    net::PlayerState st[5];
+    for (int k = 0; k < 5; ++k) { st[k].px = 1600.0f + 10.0f * float(k); st[k].py = 44.0f; st[k].pz = 500.0f; st[k].flags = net::kFlagGround; }
+    net::PlayerFeed::Subject subj[5];
+    double now = 1000.0;
+    for (int tick = 0; tick < 900; ++tick, now += 33.3) {
+        const bool moving = tick < 600;
+        for (int k = 0; k < 5; ++k) {
+            net::PlayerState& s = st[k];
+            if (moving && k != 4) {      // (the fifth never moves)
+                if (tick % 20 == 0) { s.vx = rng.in(-6.0f, 6.0f); s.vz = rng.in(-6.0f, 6.0f); s.wish_yaw = rng.in(0.0f, 6.0f); s.move = uint8_t(rng.next() & 31u); }
+                s.px += s.vx * 0.0333f; s.pz += s.vz * 0.0333f; s.yaw += 0.02f; s.pitch = 0.3f * std::sin(float(tick) * 0.1f);
+                if (rng.u01() < 0.02f) { ++s.shot_seq; s.health = uint8_t(rng.next() % 101u); }
+                if (tick == 300 && k == 1) { s.px += 500.0f; s.flags |= net::kFlagTeleport; }
+                if (tick == 301 && k == 1) s.flags = uint8_t(s.flags & ~net::kFlagTeleport);
+            } else { s.vx = s.vz = 0.0f; s.move = 0; }
+            subj[k] = net::PlayerFeed::Subject{ uint32_t(100 + k), uint32_t(now), net::pack_state(s), true };
+        }
+        L.tick(now, him, subj, 5);
+    }
+    for (int k = 0; k < 5; ++k) {
+        const net::PlayerRx::Got* g = L.of(uint32_t(100 + k));
+        REQUIRE(g);
+        same_but_place(g->s, subj[k].s);
+        CHECK_FALSE(g->thin);
+    }
+    CHECK(L.alive.size() == 5);
+    // five players who stand: a beat ten times a second and nothing in it (two bytes of bits and the head)
+    const size_t b0 = L.bytes, p0 = L.packets, s0 = L.states;
+    L.lose = L.lose_ack = 0.0f;
+    for (int tick = 0; tick < 300; ++tick, now += 33.3) {
+        for (int k = 0; k < 5; ++k) subj[k].t = uint32_t(now);
+        L.tick(now, him, subj, 5);
+    }
+    CHECK(L.states == s0);
+    CHECK(L.packets - p0 <= 110);
+    CHECK(double(L.bytes - b0) / 10.0 < 110.0);      // B/s for five players (it was 5 x 56 x 30 = 8400)
+    // a newcomer under a slot somebody left: told whole, and the one who left is no longer among the living
+    subj[2] = net::PlayerFeed::Subject{ 777u, uint32_t(now), ps_walker(5.0f, 1.0f, 5.0f, 1.0f, 0.0f), true };
+    L.tick(now, him, subj, 5);
+    REQUIRE(L.of(777u));
+    CHECK(std::memcmp(&L.of(777u)->s, &subj[2].s, sizeof(net::PackedState)) == 0);
+    CHECK(std::find(L.alive.begin(), L.alive.end(), 102u) == L.alive.end());
+    CHECK(std::find(L.alive.begin(), L.alive.end(), 777u) != L.alive.end());
+    // damaged bytes are refused, nothing is taken
+    {
+        std::vector<net::PlayerRx::Got> g; std::vector<uint32_t> a;
+        const uint8_t junk[3] = { 0xFF, 0xFF, 0xFF };
+        net::PlayerRx fresh;
+        CHECK_FALSE(fresh.read(junk, sizeof(junk), 0, g, a));
+        CHECK(g.empty());
+    }
+}
+
+TEST_CASE("the players' states by how near: every state beside him, in his car, in his sights; fewer far off; the map's dot beyond what he sees", "[netint]") {
+    // one player walks a straight line at 5 m/s for ten seconds at a distance from the receiver, who looks away
+    auto run = [](float dist, float see, bool aimed, uint16_t car, int shot_at_tick, int* shot_went = nullptr) {
+        PsLink L;
+        net::PsView him;
+        him.known = true; him.see = see; him.yaw = 3.14159265f; him.ride_key = car;      // (he looks toward +z; the walker is at -z)
+        double now = 500.0;
+        net::PlayerState s;
+        s.px = 0.0f; s.py = 0.0f; s.pz = -dist; s.vx = 5.0f; s.flags = net::kFlagGround; s.wish_push = 1.0f; s.move = net::kMoveFwd; s.yaw = 1.5707963f; s.ride_key = car;
+        for (int tick = 0; tick < 300; ++tick, now += 33.3333) {
+            s.px = 5.0f * float(tick) * 0.0333333f;
+            if (tick == shot_at_tick) ++s.shot_seq;
+            if (aimed) { him.yaw = std::atan2(s.px - him.p[0], -(s.pz - him.p[2])); him.pitch = 0.0f; }
+            const net::PlayerFeed::Subject subj{ 9u, uint32_t(now), net::pack_state(s), true };
+            const uint64_t before = L.tx.stats().records;
+            L.tick(now, him, &subj, 1);
+            if (tick == shot_at_tick && shot_went) *shot_went = int(L.tx.stats().records - before);
+        }
+        return int(L.tx.stats().records);
+    };
+    const int near_n = run(40.0f, 1.0f, false, 0, -1);
+    const int mid_n = run(200.0f, 1.0f, false, 0, -1);
+    const int far_n = run(1000.0f, 1.0f, false, 0, -1);
+    const int beyond_n = run(3000.0f, 1.0f, false, 0, -1);
+    CHECK(near_n >= 295);                      // every state
+    CHECK(mid_n <= 18); CHECK(mid_n >= 10);    // carried on by the receiver: told again every 0.7 s, right or not
+    CHECK(far_n <= 18);
+    CHECK(beyond_n <= 7); CHECK(beyond_n >= 3);      // one in two seconds: the map's dot
+    // haze: he sees half as far - 1000 m is out of his sight
+    CHECK(run(1000.0f, 0.5f, false, 0, -1) <= 7);
+    // high in the air he sees three times as far - 3000 m is in it
+    CHECK(run(3000.0f, 3.0f, false, 0, -1) >= 10);
+    // in his sights at 1000 m, in the same car at 200 m: every state
+    CHECK(run(1000.0f, 1.0f, true, 0, -1) >= 295);
+    CHECK(run(200.0f, 1.0f, false, 31, -1) >= 295);
+    // a shot is no movement: it goes with the very state it happened in, far off too
+    int went = 0;
+    run(1000.0f, 1.0f, false, 0, 155, &went);
+    CHECK(went == 1);
+    // the bands, with the 12 % a band is left by
+    net::PsView him; him.known = true; him.yaw = 3.14159265f;
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -79.0f, 0.0f, 0.0f), -1) == 0);
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -85.0f, 0.0f, 0.0f), 0) == 0);
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -85.0f, 0.0f, 0.0f), -1) == 1);
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -120.0f, 0.0f, 30.0f), -1) == 0);      // (he comes at 30 m/s: near in a second and a half)
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -1400.0f, 0.0f, 0.0f), -1) == 2);
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -1600.0f, 0.0f, 0.0f), -1) == 3);
+    // ... and the other way round: the receiver is in HIS sights (he looks toward +z, where the receiver is)
+    CHECK(net::ps_band(him, ps_walker(0.0f, 0.0f, -200.0f, 0.0f, 0.0f, 3.14159265f), -1) == 0);
+}
+
+TEST_CASE("a player told seldom is carried on between two tellings: he never stands, and is where he is", "[netint]") {
+    // the receiver's side as net.cpp has it: the told states and the carried-on ones go into the buffer the game reads
+    auto run = [](bool circle, float lose, float* worst_out, float* least_step_out) {
+        PsLink L;
+        L.lose = lose;
+        net::PsView him; him.known = true; him.yaw = 3.14159265f;
+        net::SnapBuffer buf;
+        net::PsCarry carry;
+        float worst = 0.0f, least_step = 1e9f;
+        glm::vec3 last(0.0f); bool have_last = false;
+        net::PlayerState s;
+        s.flags = net::kFlagGround; s.move = net::kMoveFwd; s.wish_push = 1.0f;
+        double now = 2000.0;
+        for (int ms = 0; ms < 20000; ms += 11, now += 11.0) {
+            const float t = float(ms) * 0.001f;
+            if (circle) {      // (a circle of 40 m round a point 200 m off, at 5 m/s)
+                const float a = t * 5.0f / 40.0f;
+                s.px = 40.0f * std::sin(a); s.pz = -200.0f + 40.0f * std::cos(a); s.vx = 5.0f * std::cos(a); s.vz = -5.0f * std::sin(a);
+            } else { s.px = 5.0f * t; s.pz = -200.0f; s.vx = 5.0f; s.vz = 0.0f; }
+            if (ms % 33 < 11) {
+                const net::PlayerFeed::Subject subj{ 9u, uint32_t(now), net::pack_state(s), true };
+                L.tick(now, him, &subj, 1);
+                for (const auto& g : L.got) {
+                    net::ps_carry_told(carry, buf.snaps, g.t);
+                    if (buf.add(g.t, net::unpack_state(g.s), uint32_t(now))) net::ps_carry_begin(carry, g.thin, g.t, buf.snaps.back().s);
+                    CHECK(g.thin);
+                }
+            }
+            uint32_t ct = 0; net::PlayerState cs;
+            while (net::ps_carry_next(carry, uint32_t(now), 30u, ct, cs)) { buf.snaps.push_back({ ct, cs }); ++carry.n_syn; }
+            const net::SnapBuffer::Sample o = buf.sample(uint32_t(now));
+            if (!o.valid || ms < 1000) continue;
+            const glm::vec3 p(o.s.px, o.s.py, o.s.pz);
+            worst = std::max(worst, glm::distance(p, glm::vec3(s.px, s.py, s.pz)));
+            if (have_last) least_step = std::min(least_step, glm::distance(p, last));
+            last = p; have_last = true;
+            for (size_t i = 1; i < buf.snaps.size(); ++i) REQUIRE(buf.snaps[i].t > buf.snaps[i - 1].t);      // in time order, always
+        }
+        *worst_out = worst; *least_step_out = least_step;
+        return int(L.tx.stats().records);
+    };
+    float worst = 0.0f, least = 0.0f;
+    const int n_line = run(false, 0.0f, &worst, &least);
+    CHECK(n_line <= 32);                 // twenty seconds: every 0.7 s
+    CHECK(worst < 0.08f);                // where he is
+    CHECK(least > 0.03f);                // 5 m/s x 11 ms = 5.5 cm a sample: never a standing moment
+    const int n_circle = run(true, 0.0f, &worst, &least);
+    CHECK(n_circle <= 140);              // (every state would be 600)
+    CHECK(worst < net::ps_tol(200.0f) + 0.35f);
+    CHECK(least > 0.02f);
+    // a fifth of the packets lost: later now and then, never off for good
+    run(true, 0.2f, &worst, &least);
+    CHECK(worst < 4.0f);
+    // a told state that is older than what was carried on meanwhile takes their place
+    {
+        net::SnapBuffer buf; net::PsCarry carry;
+        net::PlayerState s; s.vx = 5.0f;
+        REQUIRE(buf.add(1000u, s, 1000u));
+        net::ps_carry_begin(carry, true, 1000u, s);
+        uint32_t ct = 0; net::PlayerState cs;
+        while (net::ps_carry_next(carry, 1500u, 0u, ct, cs)) { buf.snaps.push_back({ ct, cs }); ++carry.n_syn; }
+        CHECK(buf.snaps.size() == 6);
+        CHECK(buf.snaps.back().s.px == Catch::Approx(2.5f));
+        net::ps_carry_told(carry, buf.snaps, 1250u);
+        CHECK(buf.snaps.back().t == 1200u);
+        CHECK(buf.add(1250u, s, 1500u));
+        // ... he stands: nothing is made up; and nobody is carried on for longer than kPsCarryMs
+        net::PlayerState still;
+        net::ps_carry_begin(carry, true, 3000u, still);
+        CHECK_FALSE(net::ps_carry_next(carry, 9000u, 0u, ct, cs));
+        net::ps_carry_begin(carry, true, 3000u, s);
+        int n = 0;
+        while (net::ps_carry_next(carry, 9000u, 0u, ct, cs)) ++n;
+        CHECK(n == int(net::kPsCarryMs / net::kPsStepMs));
+        // somebody told at every state is not carried on at all
+        net::ps_carry_begin(carry, false, 3000u, s);
+        CHECK_FALSE(net::ps_carry_next(carry, 9000u, 0u, ct, cs));
+    }
+}
+
+TEST_CASE("haze and fog shrink how far a client is told; height still widens it", "[netint]") {
+    // a clear day: 14 km - nothing shrinks
+    CHECK(visibility_m(1.0f, 0.0f, 0.057f, 20.0f) > 12000.0f);
+    CHECK(see_of_visibility(visibility_m(1.0f, 0.0017f, 0.057f, 25.0f)) == 1.0f);
+    // the Fog type at the water's height: the fog volume at seven times its density - a few hundred metres
+    const float fog = visibility_m(7.0f, 0.0017f * 7.0f, 0.057f, 0.0f);
+    CHECK(fog > 150.0f); CHECK(fog < 350.0f);
+    CHECK(see_of_visibility(fog) == kSeeMin);
+    CHECK(see_of_visibility(600.0f) == Catch::Approx(0.6f));
+    // thicker air never sees further
+    float last = 1e9f;
+    for (float k = 1.0f; k <= 8.0f; k += 0.5f) { const float v = visibility_m(k, 0.0017f * k, 0.057f, 5.0f); CHECK(v <= last); last = v; }
+    // 400 m over the same fog: the volume has thinned to nothing, he sees three times as far again
+    CHECK(see_of(400.0f, visibility_m(7.0f, 0.0017f * 7.0f, 0.057f, 400.0f)) == kSeeMax);
+    CHECK(see_of(0.0f, fog) == kSeeMin);
+    CHECK(see_of(0.0f, 1e9f) == 1.0f);
+    // ... and what it does to what he is told: a car 700 m off is told on a clear day and not in the fog
+    std::vector<Ent> ents{ car_at(3, glm::vec3(700.0f, 0.0f, 0.0f), 0.0f, 20.0f), person_at(4, glm::vec3(30.0f, 0.0f, 0.0f)) };
+    for (int pass = 0; pass < 2; ++pass) {
+        Link L;
+        Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+        who.see = pass == 0 ? see_of(0.0f, 14000.0f) : see_of(0.0f, fog);
+        for (uint32_t t = 1000; t < 3000; t += 100) L.tick(ents, who, t);
+        std::vector<Shown> sh; L.rx.sample(3000.0, Cls::View, sh);
+        CHECK((find(sh, 3) != nullptr) == (pass == 0));
+        CHECK(find(sh, 4) != nullptr);
+    }
+}
+
+TEST_CASE("the acceleration: a car that brakes to a stop or pulls away is carried on as it does, not told every step", "[netint]") {
+    // the sum itself: braking from 20 m/s at 4 m/s2 it stops after 5 s and 50 m - and stays there
+    Motion m; m.speed = 20.0f; m.accel = -4.0f;
+    float way = 0.0f;
+    CHECK(pace_at(m, 1.0f, &way) == Catch::Approx(16.0f)); CHECK(way == Catch::Approx(18.0f));
+    m.accel = -12.0f;
+    CHECK(pace_at(m, 1.0f, &way) == Catch::Approx(8.0f));
+    CHECK(pace_at(m, 5.0f, &way) == Catch::Approx(0.0f).margin(1e-4)); CHECK(way == Catch::Approx(20.0f * 20.0f / 24.0f));
+    CHECK(pace_at(m, 60.0f, &way) == Catch::Approx(0.0f).margin(1e-4)); CHECK(way == Catch::Approx(20.0f * 20.0f / 24.0f));      // never back the way it came
+    // pulling away: for kAccelS, then at the pace it has got to
+    m.speed = 0.0f; m.accel = 2.5f;
+    CHECK(pace_at(m, 1.0f, &way) == Catch::Approx(2.5f)); CHECK(way == Catch::Approx(1.25f));
+    CHECK(pace_at(m, 10.0f, &way) == Catch::Approx(2.5f * kAccelS));
+    CHECK(way == Catch::Approx(0.5f * 2.5f * kAccelS * kAccelS + 2.5f * kAccelS * (10.0f - kAccelS)));
+    glm::vec3 p; float y = 0.0f;
+    m.yaw = 1.5707963f; m.pos = glm::vec3(0.0f);
+    predict(m, 1.0f, p, y);
+    CHECK(p.x == Catch::Approx(1.25f)); CHECK(std::abs(p.z) < 1e-3f);
+    // the wire: 0.1 m/s2
+    {
+        Ent e = car_at(1, glm::vec3(10.0f, 0.0f, 10.0f), 0.3f, 12.0f);
+        e.accel = -3.14f;
+        const Origin O = origin_of(glm::vec3(0.0f), 1000.0f);
+        CHECK(dequant(quant(e, O, 0), O).accel == Catch::Approx(-3.1f));
+    }
+    // what is an acceleration: five paces all rising or all falling; a pace that swells and ebbs is none
+    {
+        const float dt[5] = { 0.1f, 0.1f, 0.1f, 0.1f, 0.1f };
+        const float brake[5] = { 20.0f, 19.7f, 19.4f, 19.1f, 18.8f }, noise[5] = { 42.6f, 46.8f, 44.4f, 42.9f, 44.0f }, even[5] = { 20.0f, 20.0f, 20.0f, 20.0f, 20.0f };
+        const float creep[5] = { 20.0f, 20.03f, 20.06f, 20.09f, 20.12f };
+        CHECK(view_accel(brake, dt, 5) == Catch::Approx(-3.0f).margin(0.01));
+        CHECK(view_accel(noise, dt, 5) == 0.0f);
+        CHECK(view_accel(even, dt, 5) == 0.0f);
+        CHECK(view_accel(creep, dt, 5) == 0.0f);      // (0.3 m/s2: an even pace)
+        CHECK(view_accel(brake, dt, 4) == 0.0f);
+    }
+    // a car 100 m from the client: 25 m/s, brakes at 3 m/s2 to a stop, stands, pulls away at 2.5 m/s2 to 15 m/s, drives on
+    for (int pass = 0; pass < 2; ++pass) {      // (0: with the acceleration; 1: as protocol 57 - the pace alone)
+        std::vector<npc::View> views(1);
+        std::vector<ViewCut> cut;
+        Link L;
+        const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+        float x = -150.0f, v = 25.0f, worst = 0.0f;
+        std::vector<std::pair<int, float>> truth;      // (ms, x)
+        for (int ms = 0; ms <= 26000; ms += 10) {
+            const uint32_t t = 1000u + uint32_t(ms);
+            const float sec = float(ms) * 0.001f;
+            const float a = sec < 2.0f ? 0.0f : (v > 0.0f && sec < 12.0f) ? -3.0f : (sec >= 14.0f && v < 15.0f) ? 2.5f : 0.0f;
+            v = std::max(0.0f, v + a * 0.01f); x += v * 0.01f;
+            truth.push_back({ ms, x });
+            if (ms % 100 == 0) {
+                npc::View& w = views[0];
+                w.id = 0; w.kind = npc::Kind::Car; w.pose = npc::Pose::Drive; w.yaw = 1.5707963f; w.speed = v;
+                w.pos = glm::vec3(x, 0.0f, -100.0f);
+                std::vector<Ent> ents;
+                views_to_ents(views, t, cut, ents);
+                REQUIRE(ents.size() == 1);
+                if (pass == 1) { ents[0].accel = 0.0f; ents[0].speed = cut[0].paced ? cut[0].pace : ents[0].speed; }
+                L.tick(ents, who, t);
+            }
+            L.rx.advance(double(t));
+            std::vector<Shown> sh; L.rx.sample(double(t), Cls::View, sh);
+            if (ms < 1000 || sh.empty()) continue;
+            const int at_ms = ms - int(kDelayMs);
+            worst = std::max(worst, std::abs(sh[0].pos.x - truth[size_t(at_ms / 10)].second));
+            if (sec > 11.0f && sec < 13.5f && pass == 0) CHECK(std::abs(sh[0].speed) < 0.6f);      // it stands on the client too
+        }
+        INFO("pass " << pass << ": " << L.rep.stats().motions << " motions, worst " << worst << " m");
+        CHECK(worst < 1.0f);
+        if (pass == 0) CHECK(L.rep.stats().motions <= 30);
+        else CHECK(L.rep.stats().motions >= 45);       // (what it was: told again and again while its pace changed)
+    }
+}
+
+TEST_CASE("a game of another version on the network: said once in the log, on the screen while it is there", "[netint]") {
+    net::VersionNotice n;
+    CHECK(n.text(58, 10.0).empty());
+    CHECK(n.seen(0xAB, 57, 10.0));               // the first beacon: the log says it
+    CHECK_FALSE(n.seen(0xAB, 57, 10.5));         // ... and not again
+    CHECK_FALSE(n.seen(0xAB, 57, 11.0));
+    const std::string older = n.text(58, 11.2);
+    CHECK(older.find("another version") != std::string::npos);
+    CHECK(older.find("older") != std::string::npos);
+    CHECK(n.showing(11.0 + net::kNoticeHoldS - 0.1));
+    CHECK(n.text(58, 11.0 + net::kNoticeHoldS + 0.1).empty());      // its beacons stopped: the words go
+    CHECK(n.seen(0xAB, 57, 60.0));               // it is back after a while: said again
+    CHECK(n.seen(0xCD, 59, 60.2));               // another game
+    CHECK(n.text(58, 60.3).find("newer") != std::string::npos);
+    // the other side sees the same of this one: it is refused there in the same words
+    net::VersionNotice other;
+    CHECK(other.seen(0x01, 58, 5.0));
+    CHECK(other.text(57, 5.1).find("newer") != std::string::npos);
 }
