@@ -1,0 +1,5 @@
+# AN OUTPOST TOWER in the castle's foothills: a watchtower. `at`: its base point on the ground (the woods keep 10 m off it).
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place castle_outpost_5
+  shape rect -250.00 25.00 -239.00 36.00
+  at -244.394 73.388 30.744

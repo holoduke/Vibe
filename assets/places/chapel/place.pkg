@@ -2,8 +2,8 @@
 # until 2026-12-10 (game/level.cpp append_church: the model read at start-up, its materials a table, its colliders
 # typed in). It stands on the HOME TILE'S STORED HEIGHTS: its places file says `ground stored` (its pad is levelled in
 # the height map when that is made - vk_engine/places/world.cpp) and `at .. stored ..` (it stands on that ground).
-# Behaviour, hooked by the id in code: its graveyard (laid on the height map: game/level.cpp append_graveyard), its
-# candles' light and its lantern, the lawn kept off its floor, its door (assets/places/chapel/chapel.doors).
+# Behaviour, hooked by the id in code (its graveyard and lantern are the package castle_grounds since 2026-12-13): its
+# candles' light, the lawn kept off its floor, its door (assets/places/chapel/chapel.doors).
 # chapel_far.mesh: `vibe_placepack assets/places/chapel --far 420` (run again when church.mesh changes).
 vibe-place 2
 id chapel

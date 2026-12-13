@@ -1,0 +1,5 @@
+# AN OUTPOST TOWER in the castle's foothills: a beacon. `at`: its base point on the ground (the woods keep 10 m off it).
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place castle_outpost_3
+  shape rect 93.00 507.00 103.00 517.00
+  at 97.778 74.204 512.184

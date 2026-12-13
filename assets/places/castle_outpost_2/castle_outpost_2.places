@@ -1,0 +1,5 @@
+# AN OUTPOST TOWER in the castle's foothills: a two-storey keep. `at`: its base point on the ground (the woods keep 10 m off it).
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place castle_outpost_2
+  shape rect 55.00 -555.00 70.00 -541.00
+  at 62.744 79.875 -548.022

@@ -1061,18 +1061,22 @@ bool append_church(Level& lv, glm::vec3 base) {
 }
 
 // ---------------------------------------------------------------------
-// The graveyard: ten stone models from Blender, placed ~26 times in loose
-// rows on the south side of the chapel. Each stands on the ground where it
-// is, turned a little and leaning as old stones do; some have sunk. All of
-// them go into one mesh (one draw) with the gravestone texture.
+// The graveyard: ten stone models from Blender (assets/church/graves.mesh), placed ~26 times in
+// loose rows on the south side of the chapel. Each stands on the ground where it is, turned a
+// little and leaning as old stones do; some have sunk. All of them go into one mesh (one draw)
+// with the gravestone texture. Split in two (2026-12-13, batch 4): graveyard_layout (where each
+// stone goes - the author's tool, vibe_placeauthor castle_grounds, writes it as `grave` marks of
+// the package castle_grounds) and append_graves (the game: the stones on the ground as it is,
+// each a Level::Loose that a crater collapses).
 // ---------------------------------------------------------------------
-int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(float, float)>& ground) {
+namespace {
+struct GraveModel { std::string name; std::vector<LevelVertex> v; };
+std::vector<GraveModel> grave_models() {
+    std::vector<GraveModel> models;
     std::vector<meshpack::SoupGroup> soup;
-    if (!meshpack::read_any("assets/church/graves.mesh", soup)) return 0;
-    struct Model { std::string name; std::vector<LevelVertex> v; };
-    std::vector<Model> models;
+    if (!meshpack::read_any("assets/church/graves.mesh", soup)) return models;
     for (const meshpack::SoupGroup& sg : soup) {
-        Model m; m.name = sg.name;
+        GraveModel m; m.name = sg.name;
         m.v.resize(sg.v.size() / 8);
         for (size_t i = 0; i < m.v.size(); ++i) {
             const float* s = &sg.v[i * 8];
@@ -1081,32 +1085,74 @@ int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(floa
         }
         models.push_back(std::move(m));
     }
-    if (models.empty()) return 0;
+    return models;
+}
+}  // namespace
+
+std::vector<GravePlace> graveyard_layout(glm::vec3 church) {
+    std::vector<GravePlace> out;
+    const std::vector<GraveModel> models = grave_models();
+    if (models.empty()) return out;
     auto find = [&](const char* n) { for (size_t i = 0; i < models.size(); ++i) if (models[i].name == n) return int(i); return 0; };
     const int i_stump = find("stump"), i_fallen = find("fallen"), i_ledger = find("ledger");
+    uint32_t rs = 0x6A4E57u;
+    auto rnd = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
+    // (the same calls in the same order as the code that placed them at every start: the same stones)
+    auto place = [&](int mi, float x, float z, float yaw, float lean, float lean_dir, float sink, float scale) {
+        GravePlace g;
+        g.model = models[size_t(mi)].name; g.x = x; g.z = z; g.yaw = yaw; g.lean = lean; g.lean_dir = lean_dir; g.sink = sink; g.scale = scale;
+        g.us = rnd() * 3.0f; g.vs = rnd() * 3.0f;      // each stone its own patch of the texture
+        out.push_back(g);
+    };
+    // Four rows south of the chapel (its long axis runs along x; the stones
+    // face west, toward the path, as the chapel's door does).
+    const float face = -1.5708f;                  // carved face toward -x
+    for (int row = 0; row < 4; ++row) {
+        const float z = church.z + 6.3f + float(row) * 2.5f + (rnd() - 0.5f) * 0.3f;
+        for (int col = 0; col < 7; ++col) {
+            if (rnd() < 0.14f) continue;                           // gaps: graves without a stone left
+            const float x = church.x - 5.6f + float(col) * 1.95f + (rnd() - 0.5f) * 0.5f;
+            int mi = int(rnd() * float(models.size())) % int(models.size());
+            if (mi == i_fallen) mi = i_stump;                      // the fallen top only goes with its stump
+            const float yaw = face + (rnd() - 0.5f) * 0.35f;
+            const float lean = mi == i_ledger ? (rnd() - 0.5f) * 0.05f : (rnd() * rnd()) * 0.30f;
+            const float sink = mi == i_ledger ? 0.02f : rnd() * rnd() * 0.10f;
+            const float sc = 1.0f + 0.3f * rnd();
+            place(mi, x, z, yaw, lean, rnd() * 6.2832f, sink, sc);
+            if (mi == i_stump)                                     // its broken-off top lies in front of it
+                place(i_fallen, x - 0.75f * sc + (rnd() - 0.5f) * 0.2f, z + (rnd() - 0.5f) * 0.3f,
+                      yaw + (rnd() - 0.5f) * 0.9f, (rnd() - 0.5f) * 0.12f, rnd() * 6.2832f, 0.03f, sc);
+        }
+    }
+    return out;
+}
 
+int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::function<float(float, float)>& ground) {
+    const std::vector<GraveModel> models = grave_models();
+    if (models.empty()) return 0;
     LevelMesh mesh;
     mesh.tex_albedo = 20; mesh.tex_normal = 20;            // engine kTexGrave
     mesh.tint = glm::vec3(0.86f, 0.93f, 1.0f);              // cooler: grey stone, the lichen stays warm
     mesh.fallback = glm::vec3(0.42f, 0.40f, 0.36f);
     const float tile = 1.1f;                                // metres per texture repeat
-    uint32_t rs = 0x6A4E57u;
-    auto rnd = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
     int placed = 0;
     const size_t loose_first = lv.loose.size();
-    auto place = [&](int mi, float x, float z, float yaw, float lean, float lean_dir, float sink, float scale) {
-        const Model& m = models[size_t(mi)];
+    for (const GravePlace& gp : stones) {
+        const GraveModel* mp = nullptr;
+        for (const GraveModel& m : models) if (m.name == gp.model) { mp = &m; break; }
+        if (!mp) continue;
+        const GraveModel& m = *mp;
+        const float x = gp.x, z = gp.z, scale = gp.scale;
         const uint32_t loose_v0 = uint32_t(mesh.verts.size());
-        const float gy = ground(x, z) - sink;
+        const float gy = ground(x, z) - gp.sink;
         // yaw about y, then lean by `lean` about a horizontal axis.
-        const float cy = std::cos(yaw), sy = std::sin(yaw);
-        const glm::vec3 ax(std::cos(lean_dir), 0.0f, std::sin(lean_dir));
-        const float cl = std::cos(lean), sl = std::sin(lean);
+        const float cy = std::cos(gp.yaw), sy = std::sin(gp.yaw);
+        const glm::vec3 ax(std::cos(gp.lean_dir), 0.0f, std::sin(gp.lean_dir));
+        const float cl = std::cos(gp.lean), sl = std::sin(gp.lean);
         auto xf = [&](glm::vec3 p) {
             p = glm::vec3(cy * p.x + sy * p.z, p.y, -sy * p.x + cy * p.z);
             return p * cl + glm::cross(ax, p) * sl + ax * (glm::dot(ax, p) * (1.0f - cl));     // Rodrigues
         };
-        const float us = rnd() * 3.0f, vs = rnd() * 3.0f;      // each stone its own patch of the texture
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (size_t t = 0; t + 2 < m.v.size(); t += 3) {
             LevelVertex v[3];
@@ -1114,7 +1160,7 @@ int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(floa
                 v[k] = m.v[t + size_t(k)];
                 v[k].p = xf(v[k].p * scale) + glm::vec3(x, gy, z);
                 v[k].n = xf(v[k].n);
-                v[k].u = v[k].u * scale / tile + us; v[k].v = v[k].v * scale / tile + vs;
+                v[k].u = v[k].u * scale / tile + gp.us; v[k].v = v[k].v * scale / tile + gp.vs;
                 lo = glm::min(lo, v[k].p); hi = glm::max(hi, v[k].p);
             }
             const glm::vec3 g = glm::cross(v[1].p - v[0].p, v[2].p - v[0].p);
@@ -1137,31 +1183,15 @@ int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(floa
         }
         if (hi.y - gy > 0.3f) lv.aabbs.push_back({ c - e, c + e });
         ++placed;
-    };
-    // Four rows south of the chapel (its long axis runs along x; the stones
-    // face west, toward the path, as the chapel's door does).
-    const float face = -1.5708f;                  // carved face toward -x
-    for (int row = 0; row < 4; ++row) {
-        const float z = church.z + 6.3f + float(row) * 2.5f + (rnd() - 0.5f) * 0.3f;
-        for (int col = 0; col < 7; ++col) {
-            if (rnd() < 0.14f) continue;                           // gaps: graves without a stone left
-            const float x = church.x - 5.6f + float(col) * 1.95f + (rnd() - 0.5f) * 0.5f;
-            int mi = int(rnd() * float(models.size())) % int(models.size());
-            if (mi == i_fallen) mi = i_stump;                      // the fallen top only goes with its stump
-            const float yaw = face + (rnd() - 0.5f) * 0.35f;
-            const float lean = mi == i_ledger ? (rnd() - 0.5f) * 0.05f : (rnd() * rnd()) * 0.30f;
-            const float sink = mi == i_ledger ? 0.02f : rnd() * rnd() * 0.10f;
-            const float sc = 1.0f + 0.3f * rnd();
-            place(mi, x, z, yaw, lean, rnd() * 6.2832f, sink, sc);
-            if (mi == i_stump)                                     // its broken-off top lies in front of it
-                place(i_fallen, x - 0.75f * sc + (rnd() - 0.5f) * 0.2f, z + (rnd() - 0.5f) * 0.3f,
-                      yaw + (rnd() - 0.5f) * 0.9f, (rnd() - 0.5f) * 0.12f, rnd() * 6.2832f, 0.03f, sc);
-        }
     }
     for (size_t i = loose_first; i < lv.loose.size(); ++i)
         if (lv.loose[i].mesh[0] == -2) lv.loose[i].mesh[0] = mesh.idx.empty() ? -1 : int(lv.meshes.size());
     if (!mesh.idx.empty()) lv.meshes.push_back(std::move(mesh));
     return placed;
+}
+
+int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(float, float)>& ground) {
+    return append_graves(lv, graveyard_layout(church), ground);
 }
 
 // ---------------------------------------------------------------------

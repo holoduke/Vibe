@@ -129,6 +129,12 @@ bool append_church(Level& lv, glm::vec3 base);
 // set out in rows beside the chapel. `ground(x, z)` gives the terrain
 // height. Returns how many stones were placed (0 = mesh file missing).
 int append_graveyard(Level& lv, glm::vec3 church, const std::function<float(float, float)>& ground);
+// ... in two halves (2026-12-13): where each stone goes (the author's tool writes these as the package
+// castle_grounds' `grave` marks), and the stones on the ground as it is (the game: each a Loose a crater
+// collapses). `model` is a group of assets/church/graves.mesh; x z world; us vs its patch of the texture.
+struct GravePlace { std::string model; float x = 0, z = 0, yaw = 0, lean = 0, lean_dir = 0, sink = 0, scale = 1, us = 0, vs = 0; };
+std::vector<GravePlace> graveyard_layout(glm::vec3 church);
+int append_graves(Level& lv, const std::vector<GravePlace>& stones, const std::function<float(float, float)>& ground);
 // A Roman stone bridge from `a` to `b` (world space, .y = the deck's height at each end): three
 // arches on massive piers, solid abutments, parapets. `width` = clear deck width; `ground` gives
 // the terrain height. Adds its mesh and player colliders.

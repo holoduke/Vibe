@@ -12676,6 +12676,56 @@ tiles for the session on a worker.
 - **Tests** `[pkgcode][track]`: the counts above; the slots, course and gates against the track's rules; every
   breakable's line well-formed; the shipped tiles against the delta.
 
+### Step R: the castle's surroundings are packages (2026-12-13, agent "pkg4")
+
+Batch 4. `places/world.cpp init_world` put the castle's four lamp posts, seven outpost towers, the stone bridge with a
+lantern at each end, a lamp post about every 50 m of the castle road, the graveyard and the chapel's lantern into the
+level at every start, on the home tile's stored heights and along the castle road (`game/level.cpp append_*`), and
+`vehicles/aa.cpp` searched the same ground for the anti-aircraft vehicles.
+
+- **What it became**: the package `assets/places/castle_grounds` (`at` the castle's middle on the plateau, 0 22 0):
+  `bridge.mesh` (the stone bridge's masonry, dressed stone and cobbles: 9 300 triangles, 1.6 MB), `grounds.col` (its 1593
+  parapet and pier boxes, and the marks below), a far stand-in; and `assets/places/castle_outpost_1 .. 7`, a tower each
+  (`tower.mesh`, `tower.col`: 8 boxes, `at` its base point). Every package has its `.places` block; none claims or
+  shapes ground (no `ground stored` was needed: they stood on the ground as it is).
+- **Behaviour stays code, fed from castle_grounds' marks in the old order** (`world.cpp castle_grounds_marks`,
+  `aa.cpp place_aa_vehicles`):
+  - `lamp_post <x> <y> <z> <arm x> <arm z> <seed> <snap>` (13) and `grave <model> <x> <z> <yaw> <lean> <lean dir> <sink>
+    <scale> <u> <v>` (26): the game builds the timber lamp posts and the gravestones as it did at every start
+    (`game::append_lamp_post`; `game::append_graves`, the second half of `append_graveyard` - its first half,
+    `graveyard_layout`, is the tool's: the same random calls in the same order), in the same order, so each is still a
+    `Level::Loose` that a bomb's crater collapses into a falling body (`craters.cpp drop_loose_objects`), each lantern a
+    road lantern (`lamp_lights_`). The stones are instances of `assets/church/graves.mesh`'s ten models; a post with
+    `snap 1` and every stone stand on the ground as it is at load. (The first cut of this step baked them into the
+    package - a 43 MB, 249 000-triangle `graves.mesh` and lamp posts that no crater could topple; taken back the same
+    day.) The collapse is not replicated (each machine collapses what its own crater reaches; the crater is), so
+    nothing of the protocol depends on the order - it is kept anyway;
+  - `stone_bridge <a> <b> <width>`: the deck's ends - the walker's floor (`game::stone_bridge_deck_height`), the
+    physics' deck triangles, the piers in the river (`river_piers_stone_bridge`, water_fx.cpp), the sound, the woods and
+    grass kept off it. The bridge's boxes are the package's now (`bridge_col_begin_/end_` are empty);
+  - `aa <kind> <x> <y> <z> <body yaw> <turret yaw> <gun pitch> <cooldown> <radar>`: the five vehicles in the old order
+    (aa_'s order is the sight states'); their hull boxes are still added to the level by `place_aa_vehicles`;
+  - the towers' keep-out (`outposts_`): every place `castle_outpost_*`'s `at`.
+- **The author's input is the game's own ground**: the stored heights after every cut (a saved sculpt
+  `assets/level1_heights.bin`, the river, the stream, the shelves, the chapel's pad) and the castle road are the
+  game's start-up, not something a tool can make. `VIBE_DUMP_HOME_GROUND=<file>` writes them where the castle's
+  surroundings were placed (`engine/home_ground_dump.h`; 67 MB at `terrain_heightmap_scale = 2`), and
+  `vibe_placeauthor castle_grounds castle_outposts --ground <file>` runs the old placement on it (bit-identical on a
+  second run). Run it again (and `vibe_placepack <dir> --far 800`, `vibe_roadbake`) when the ground, the castle road or
+  a model changes.
+- **A release has no saved sculpt** (`tools/release/stage.sh` drops it). Measured (`--other <file>`: a second dump, the
+  ground under every placed thing in both): the dev ground with the sculpt and the ground without it differ in one
+  patch north of the castle (40 600 cells over 5 cm, up to 16.2 m at (4, -27)) and by 0.000 m under every tower (the
+  base and 8 points 3 m round it), the bridge (9 points along the deck), every lamp post, gravestone and vehicle. So the
+  bake stands on the release's ground as well, and no `snap` is needed for the packages; the lamp posts and stones are
+  put on the live ground at load anyway. If the sculpt or the placement ever reaches into that patch, measure again.
+- **Kept for the castle (batch 5)**: `game::make_arena` (the castle's brushes and two mesh parts, its `lamp_spots`
+  - read by the tool now, not the game), the plateau lift, the courtyard sink, `kCastleSink` / `kPlateauH` in the
+  physics heightfield, the castle road (`make_castle_road`, `carve_heights`, the chapel spur) - the castle lane, the
+  grass and the scatter still read `castle_road_` - and `state/place_stream.h` (the castle's two parts).
+- **Tests** `[pkgcode][castle]`: the counts above, the bridge's length and width, the posts' arms, the vehicles' kinds
+  and ring, seven towers 210 .. 560 m out and 150 m apart.
+
 ### A scene's clear: parked cars and the NPC world's people out of a story scene's picture (2026-12-13, agent "pkg2")
 
 A story scene is filmed where the world goes on: the castle car park's bays are filled with parked cars by the package

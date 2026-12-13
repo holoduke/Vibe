@@ -2634,7 +2634,8 @@ private:
     glm::vec3 aa_model_pivots_[2][3]{};
     glm::vec3 aa_muzzle_[2]{};
     uint32_t  aa_rng_ = 0xF1A7u;
-    void place_aa_vehicles(const Heightmap& hm);
+    void place_aa_vehicles();                       // (vehicles/aa.cpp: from the package castle_grounds' `aa` marks)
+    void castle_grounds_marks(const Heightmap& hm); // (places/world.cpp: the castle's surroundings' lanterns, bridge and towers, from their packages)
     void init_aa_meshes();
     void destroy_aa();
     void tick_aa(float dt);

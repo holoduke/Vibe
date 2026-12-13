@@ -852,6 +852,69 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
     REQUIRE(si == slots.size()); REQUIRE(gates == C.gates); REQUIRE(loose_bad == 0);
 }
 
+// THE CASTLE'S SURROUNDINGS (2026-12-13, batch 4, agent "pkg4"; docs/ARCHITECTURE.md "Step R"): the stone bridge is the
+// package castle_grounds, the seven outpost towers castle_outpost_1 .. 7 - written by vibe_placeauthor from the game's home
+// ground. The lamp posts, the gravestones and the anti-aircraft vehicles stay behaviour, fed from the package's marks in
+// the order the code made them (a crater collapses a post or a stone: Level::Loose). Counted in the code on the day of
+// the move (and seen in a game of that day: VIBE_DUMP_SOLIDS, before against after): 13 lamp posts (the castle's 4, the
+// bridge's 2, the road's 6, the chapel's), 26 gravestones, 1593 bridge colliders, 5 vehicles (3 guns, 2 launchers); 8
+// colliders a tower.
+TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, graveyard, towers, the anti-aircraft marks", "[package][pkgcode][castle]") {
+    const std::string dir = VIBE_SOURCE_DIR "/assets/places/castle_grounds";
+    place_package::Package p;
+    std::string err;
+    REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
+    REQUIRE(!p.lamps_code);      // (no `light` lines: the game builds the lamp posts, their lanterns with them)
+    struct Row { const char* word; int n; };
+    for (const Row& r : { Row{ "box", 1593 }, Row{ "light", 0 }, Row{ "lamp_post", 13 }, Row{ "grave", 26 }, Row{ "stone_bridge", 1 }, Row{ "aa", 5 } }) {
+        INFO(r.word);
+        REQUIRE(lines_of(dir + "/grounds.col", r.word) == r.n);
+    }
+    const places::Registry& R = places::home();
+    const places::Place* pl = R.find("castle_grounds");
+    REQUIRE(pl); REQUIRE(pl->has_at);
+    REQUIRE(pl->at == glm::vec3(0.0f, 22.0f, 0.0f));      // (the castle's middle on the plateau: hp.plateau_height)
+    std::ifstream in(dir + "/grounds.col");
+    std::string line;
+    int guns = 0, launchers = 0, lamps = 0;
+    while (std::getline(in, line)) {
+        glm::vec3 a(0.0f), b(0.0f); float w = 0.0f, by = 0.0f, ty = 0.0f, gp = 0.0f, cd = 0.0f, rs = 0.0f; int kind = -1;
+        if (std::sscanf(line.c_str(), "stone_bridge %f %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z, &w) == 7) {
+            // the deck from the castle road's end across the river, 73 m on the line the player gave (world.cpp, as it was)
+            REQUIRE(std::abs(glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z)) - 73.0f) < 0.01f);
+            REQUIRE(w == 4.6f);      // (twice the castle road's half width: road.h)
+            REQUIRE(pl->at.y + a.y > 30.0f); REQUIRE(pl->at.y + b.y > 30.0f);      // (high over the river: water 20.9 m)
+        } else if (std::sscanf(line.c_str(), "aa %d %f %f %f %f %f %f %f %f", &kind, &a.x, &a.y, &a.z, &by, &ty, &gp, &cd, &rs) == 9) {
+            REQUIRE((kind == 0 || kind == 1));
+            (kind == 1 ? launchers : guns) += 1;
+            REQUIRE(std::hypot(a.x, a.z) < 220.0f);      // (round the castle: the meadow ring, the verge, the launchers' 110 .. 210 m)
+            REQUIRE(gp == (kind == 1 ? 0.12f : 0.3f));
+        } else if (unsigned seed = 0; std::sscanf(line.c_str(), "lamp_post %f %f %f %f %f %u %d", &a.x, &a.y, &a.z, &b.x, &b.z, &seed, &kind) == 7) {
+            REQUIRE(std::abs(std::hypot(b.x, b.z) - 1.0f) < 1e-3f);      // (the arm: a unit direction)
+            REQUIRE((kind == 0 || kind == 1));                            // (snap)
+            ++lamps;
+            REQUIRE(std::hypot(a.x, a.z) < 400.0f);
+        }
+    }
+    REQUIRE(guns == 3); REQUIRE(launchers == 2); REQUIRE(lamps == 13);
+    // the towers: seven, each its own package, on the foothills 210 .. 560 m out and at least 150 m apart (the placement's rules)
+    std::vector<glm::vec3> towers;
+    for (int k = 1; k <= 7; ++k) {
+        const std::string id = "castle_outpost_" + std::to_string(k);
+        INFO(id);
+        place_package::Package q;
+        REQUIRE(place_package::parse(slurp(std::string(VIBE_SOURCE_DIR "/assets/places/") + id + "/place.pkg"), q, &err));
+        REQUIRE(lines_of(std::string(VIBE_SOURCE_DIR "/assets/places/") + id + "/tower.col", "box") == 8);
+        const places::Place* t = R.find(id);
+        REQUIRE(t); REQUIRE(t->has_at);
+        const float d = std::hypot(t->at.x, t->at.z);
+        REQUIRE(d > 209.0f); REQUIRE(d < 561.0f);
+        for (const glm::vec3& o : towers) REQUIRE(glm::distance(glm::vec2(o.x, o.z), glm::vec2(t->at.x, t->at.z)) >= 150.0f);
+        towers.push_back(t->at);
+    }
+    REQUIRE(R.find("castle_outpost_8") == nullptr);
+}
+
 // THE TRACK'S GROUND IS THE SAME GROUND: the height tiles that ship (assets/regions, written by vibe_placeauthor
 // race_track) hold, sample by sample, the track's own delta over the land (race_track::delta, as a tile stores a height:
 // region::to_sample) - what the code wrote into the session's tiles at every start. Compared on the tiles' own grid

@@ -1,0 +1,5 @@
+# AN OUTPOST TOWER in the castle's foothills: a ruin. `at`: its base point on the ground (the woods keep 10 m off it).
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place castle_outpost_7
+  shape rect 291.00 446.00 309.00 460.00
+  at 299.866 48.904 452.342

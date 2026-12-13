@@ -20,6 +20,8 @@
 #include "engine/quarry.h"
 #include "engine/texture.h"
 #include "engine/static_cells.h"
+#include "engine/home_ground_dump.h"
+#include "engine/resource.h"
 
 #include <algorithm>
 #include <atomic>
@@ -841,123 +843,31 @@ void VulkanEngine::init_world() {
             m.bmax.y += hp.plateau_height;
         } WTM();
         animlab_build_world();                  // (the animation lab's floor, with --animlab only: player/animlab.cpp)
-        // The castle's own lamp posts (gate and keep door).
-        for (size_t i = 0; i < world_.lamp_spots.size(); ++i) {
-            const auto& ls = world_.lamp_spots[i];
-            const glm::vec3 base = ls.base + glm::vec3(0.0f, hp.plateau_height, 0.0f);
-            lamp_lights_.push_back(game::append_lamp_post(world_, base, ls.arm, 0xCA571Eu + uint32_t(i) * 197u));
-            log::infof("[lamp] castle post at (%.1f, %.1f, %.1f)", base.x, base.y, base.z);
-        } WTM();
-        // Outpost towers on prominent spots in the foothills toward the
-        // mountains (world-space meshes, appended after the castle lift).
-        {
-            uint32_t rng = 0x70E125u;
-            struct Cand { glm::vec3 p; float score; };
-            std::vector<Cand> cands;
-            for (int i = 0; i < 9000; ++i) {
-                float a = frand_range(rng, 0.0f, 6.2831853f), d = frand_range(rng, 210.0f, 560.0f);
-                float x = std::cos(a) * d, z = std::sin(a) * d;
-                float h = hm.sample_world(x, z);
-                if (h < rt_.water_level + 5.0f || h > 84.0f) continue;
-                if (!castle_road_.empty() && castle_road_.distance(x, z) < 16.0f) continue;
-                float lo = h, hi = h, ring = 0.0f;
-                for (int k = 0; k < 8; ++k) {
-                    float aa = float(k) * 0.785f;
-                    float hh = hm.sample_world(x + std::cos(aa) * 5.0f, z + std::sin(aa) * 5.0f);
-                    lo = std::min(lo, hh); hi = std::max(hi, hh);
-                    ring += hm.sample_world(x + std::cos(aa) * 40.0f, z + std::sin(aa) * 40.0f);
-                }
-                if (hi - lo > 3.0f) continue;
-                // Prominence over the surroundings + a preference for high ground.
-                cands.push_back({ glm::vec3(x, lo, z), (h - ring / 8.0f) + (h - 30.0f) * 0.12f });
-            }
-            std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
-            const int styles[7] = { 0, 3, 1, 2, 0, 1, 2 };
-            for (const auto& cd : cands) {
-                if (outposts_.size() >= 7) break;
-                bool clash = false;
-                for (const auto& o : outposts_) if (glm::distance(glm::vec2(o.x, o.z), glm::vec2(cd.p.x, cd.p.z)) < 150.0f) clash = true;
-                if (clash) continue;
-                const int st = styles[outposts_.size()];
-                game::append_outpost_tower(world_, cd.p, st, 0xBEEF00u + uint32_t(outposts_.size()) * 977u);
-                outposts_.push_back(cd.p);
-                log::infof("[outpost] tower style %d at (%.0f, %.1f, %.0f)", st, cd.p.x, cd.p.y, cd.p.z);
-            }
-        } WTM();
         // (the chapel is a place package since 2026-12-10 - assets/places/chapel, streamed by the one loader; it is "placed"
         //  when its package is of this run and its pad was cut above)
         church_placed_ = church_pos_ != glm::vec3(0.0f) && place_package::record("chapel") != nullptr && !std::getenv("VIBE_NO_PLACE_PACKAGES");
+        // VIBE_DUMP_HOME_GROUND=<file>: the stored heights and the castle road as they are now - what the castle's
+        // surroundings were placed on until 2026-12-13 - for vibe_placeauthor castle_grounds (engine/home_ground_dump.h).
+        if (const char* hg = std::getenv("VIBE_DUMP_HOME_GROUND")) {
+            home_ground::Dump d;
+            d.hm = hm; d.road = castle_road_; d.water = rt_.water_level; d.plateau = hp.plateau_height;
+            d.church = church_pos_; d.church_placed = church_placed_;
+            log::infof("[home ground] %s %s (%d cells a side, %.2f m)", home_ground::write(hg, d) ? "written to" : "NOT written to", hg, hm.dim, double(hm.cell));
+        }
+        // THE CASTLE'S SURROUNDINGS ARE PLACE PACKAGES (2026-12-13, batch 4, agent "pkg4"; docs/ARCHITECTURE.md "Step R"):
+        // the stone bridge is assets/places/castle_grounds, the seven outpost towers assets/places/castle_outpost_1 .. 7 -
+        // written by vibe_placeauthor castle_grounds / castle_outposts from what this function placed them on until then
+        // (the dump above), streamed by the one loader. What stays here is behaviour, fed from castle_grounds' marks: the
+        // lamp posts and gravestones (built here in the old order: a crater collapses them), the bridge's deck, piers and
+        // keep-out, the towers' keep-out from their places. (The anti-aircraft vehicles: vehicles/aa.cpp.)
+        castle_grounds_marks(hm);
+        WTM();
         place_launch_site(); WTM();             // the rocket's pad, tower and control house (rocket.cpp)
-        // The stone bridge over the river: from the end of the castle road (which was led up to
-        // it, road.cpp) straight across to the far bank, where the ground comes back up to the
-        // road's height. Laid out from where the player stood and looked when asking for it.
-        if (!castle_road_.empty()) {
-            const glm::vec2 o(19.7038f, 274.479f), dir(std::sin(8.62199f), -std::cos(8.62199f));
-            const glm::vec2 a2 = o + dir * 3.0f, b2 = o + dir * 76.0f;
-            float ya = hm.sample_world(a2.x, a2.y), best = 1e9f;
-            for (const auto& p : castle_road_.pts) {
-                const float d2 = (p.x - a2.x) * (p.x - a2.x) + (p.z - a2.y) * (p.z - a2.y);
-                if (d2 < best) { best = d2; ya = p.y; }
-            }
-            bridge_a_ = glm::vec3(a2.x, ya + 0.02f, a2.y);
-            bridge_b_ = glm::vec3(b2.x, hm.sample_world(b2.x, b2.y) + 0.12f, b2.y);
-            bridge_col_begin_ = world_.aabbs.size();
-            game::append_stone_bridge(world_, bridge_a_, bridge_b_, 2.0f * castle_road_.half_width,
-                                      [&](float x, float z) { return hm.sample_world(x, z); });
-            bridge_col_end_ = world_.aabbs.size();
-            river_piers_stone_bridge(bridge_a_, bridge_b_, [&](float x, float z) { return hm.sample_world(x, z); }, rt_.water_level);     // (its piers in the river: the foam behind them, water_fx.cpp)
-            bridge_placed_ = true;
-            // A lantern post at each end, beside the parapet, its arm over the road.
-            {
-                const glm::vec2 nrm(-dir.y, dir.x);
-                const float off = castle_road_.half_width + 1.5f;
-                const glm::vec2 l0 = a2 - dir * 1.2f + nrm * off, l1 = b2 + dir * 1.2f - nrm * off;
-                lamp_lights_.push_back(game::append_lamp_post(world_, glm::vec3(l0.x, hm.sample_world(l0.x, l0.y), l0.y),
-                                                              glm::vec3(-nrm.x, 0.0f, -nrm.y), 0xB21D6E1u));
-                lamp_lights_.push_back(game::append_lamp_post(world_, glm::vec3(l1.x, hm.sample_world(l1.x, l1.y), l1.y),
-                                                              glm::vec3(nrm.x, 0.0f, nrm.y), 0xB21D6E2u));
-            }
-            log::infof("[bridge] stone bridge (%.1f, %.1f, %.1f) -> (%.1f, %.1f, %.1f)", bridge_a_.x, bridge_a_.y, bridge_a_.z,
-                       bridge_b_.x, bridge_b_.y, bridge_b_.z);
-        } WTM();
         if (!church_placed_) log::warnf("[church] the place package `chapel` (assets/places/chapel) is not there - no chapel");
-        // Lamp posts along the castle road: one about every 50 m, on a
-        // random side, arm over the verge toward the paving.
-        if (!castle_road_.empty()) {
-            uint32_t lr = 0x1A4E7u;
-            const auto& P = castle_road_.pts;
-            float acc = 0.0f, next = 26.0f;
-            for (size_t i = 1; i + 1 < P.size(); ++i) {
-                // (the side road to the chapel doubles back on itself: no posts along it)
-                if (castle_road_.spur_a >= 0 && int(i) > castle_road_.spur_a && int(i) <= castle_road_.spur_b) continue;
-                acc += glm::length(glm::vec2(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z));
-                if (acc < next) continue;
-                next = acc + frand_range(lr, 42.0f, 58.0f);
-                glm::vec2 t = glm::normalize(glm::vec2(P[i + 1].x - P[i - 1].x, P[i + 1].z - P[i - 1].z));
-                const float side = frand_range(lr, 0.0f, 1.0f) < 0.5f ? -1.0f : 1.0f;
-                const glm::vec2 n(-t.y * side, t.x * side);
-                const float off = castle_road_.half_width + 0.75f;
-                const float x = P[i].x + n.x * off, z = P[i].z + n.y * off;
-                const float y = hm.sample_world(x, z);
-                if (y < rt_.water_level + 0.2f) continue;
-                lamp_lights_.push_back(game::append_lamp_post(world_, glm::vec3(x, y, z), glm::vec3(-n.x, 0.0f, -n.y),
-                                                              0xC0FFEEu + uint32_t(i) * 131u));
-                log::infof("[lamp] post at (%.1f, %.1f, %.1f)", x, y, z);
-            }
-        } WTM();
-        if (church_placed_) {
-            const int n = game::append_graveyard(world_, church_pos_, [&](float x, float z) { return hm.sample_world(x, z); });
-            log::infof("[church] %d gravestones", n);
-        } WTM();
-        // One lantern by the chapel door, its arm over the path.
-        if (church_placed_) {
-            const float x = church_pos_.x - 6.4f, z = church_pos_.z + 3.2f;
-            lamp_lights_.push_back(game::append_lamp_post(world_, glm::vec3(x, hm.sample_world(x, z), z), glm::vec3(0.0f, 0.0f, -1.0f), 0xC4A9E1u));
-        } WTM();
         // Procedural trees, bushes, rock formations: GPU-instanced with LOD
 
         // over the whole map (vegetation.cpp). Adds trunk / rock colliders.
-        place_aa_vehicles(hm); WTM();           // before vegetation (keep-out)
+        place_aa_vehicles();   WTM();           // before vegetation (keep-out)
         init_aa_meshes(); WTM();
         init_rocket_meshes(); WTM();
         loader::note("Loading vehicles");
@@ -1222,8 +1132,66 @@ void VulkanEngine::phys_stream_tick() {
     }
 }
 
-
-
+// THE CASTLE'S SURROUNDINGS' BEHAVIOUR, FROM THEIR PACKAGES (2026-12-13, batch 4; the models are streamed by the loader):
+//   castle_grounds/grounds.col  `lamp_post` / `grave` lines - the timber lamp posts and the gravestones, built here into the
+//                               level as the code made them at every start, in its order: each a Level::Loose that a
+//                               crater collapses (craters.cpp), each lantern a road lantern (lamp_lights_); on the
+//                               ground as it is (a post with `snap 1`, every stone);
+//                               `stone_bridge <a> <b> <width>` - the deck's ends: the walker's floor
+//                               (game::stone_bridge_deck_height), the physics' deck (init_world), its piers in the river
+//                               (water_fx.cpp), the sound, the grass and woods kept off it
+//   castle_outpost_<n>          its place's `at`: the woods keep 10 m off a tower (veg_zones.cpp)
+void VulkanEngine::castle_grounds_marks(const Heightmap& hm) {
+    bridge_placed_ = false;
+    bridge_col_begin_ = bridge_col_end_ = 0;      // (its colliders are the package's: not in world_.aabbs)
+    const places::Place* pl = places::home().find("castle_grounds");
+    const res::Blob side = res::read("pkg:castle_grounds/grounds.col");
+    if (!pl || !pl->has_at || !side.ok) {
+        log::warnf("[castle] the place package castle_grounds (assets/places/castle_grounds: grounds.col, its place's `at`) is not there - no lanterns, stone bridge or graveyard round the castle (vibe_placeauthor castle_grounds)");
+    } else {
+        const glm::vec3 o = pl->at;
+        size_t lamps = 0, graves = 0;
+        auto ground = [&](float x, float z) { return hm.sample_world(x, z); };
+        std::vector<game::GravePlace> stones;      // (a run of `grave` lines: one mesh, as the code made them)
+        auto put_graves = [&] { if (!stones.empty()) { graves += size_t(game::append_graves(world_, stones, ground)); stones.clear(); } };
+        const std::string_view t = side.text();
+        for (size_t a = 0; a < t.size();) {
+            size_t e = t.find('\n', a);
+            if (e == std::string_view::npos) e = t.size();
+            const std::string ln(t.substr(a, e - a));
+            a = e + 1;
+            glm::vec3 p(0.0f), q(0.0f); float w = 0.0f;
+            unsigned seed = 0; int snap = 0; char model[48] = {};
+            game::GravePlace g;
+            if (std::sscanf(ln.c_str(), "grave %47s %f %f %f %f %f %f %f %f %f", model, &g.x, &g.z, &g.yaw, &g.lean, &g.lean_dir, &g.sink, &g.scale, &g.us, &g.vs) == 10) {
+                g.model = model; g.x += o.x; g.z += o.z;
+                stones.push_back(g);
+                continue;
+            }
+            put_graves();
+            if (std::sscanf(ln.c_str(), "lamp_post %f %f %f %f %f %u %d", &p.x, &p.y, &p.z, &q.x, &q.z, &seed, &snap) == 7) {
+                // a timber lamp post (game/level.cpp): a Level::Loose a crater collapses, its lantern a road lantern
+                glm::vec3 base = o + p;
+                if (snap) base.y = hm.sample_world(base.x, base.z);      // (on the ground as it is here)
+                lamp_lights_.push_back(game::append_lamp_post(world_, base, glm::vec3(q.x, 0.0f, q.z), seed));
+                ++lamps;
+            }
+            else if (std::sscanf(ln.c_str(), "stone_bridge %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &w) == 7) {
+                bridge_a_ = o + p; bridge_b_ = o + q; bridge_placed_ = true;
+                if (std::abs(w - 2.0f * castle_road_.half_width) > 0.01f)
+                    log::warnf("[bridge] the package's deck is %.2f m wide, the castle road %.2f m (vibe_placeauthor castle_grounds again)", double(w), double(2.0f * castle_road_.half_width));
+                river_piers_stone_bridge(bridge_a_, bridge_b_, [&](float x, float z) { return hm.sample_world(x, z); }, rt_.water_level);     // (its piers in the river: the foam behind them, water_fx.cpp)
+            }
+        }
+        put_graves();
+        log::infof("[castle] castle_grounds: %zu lamp posts, %zu gravestones; stone bridge %s (%.1f, %.1f, %.1f) -> (%.1f, %.1f, %.1f)", lamps, graves, bridge_placed_ ? "at" : "NOT there",
+                   double(bridge_a_.x), double(bridge_a_.y), double(bridge_a_.z), double(bridge_b_.x), double(bridge_b_.y), double(bridge_b_.z));
+    }
+    outposts_.clear();
+    for (const places::Place& p : places::home().all())
+        if (p.id.rfind("castle_outpost_", 0) == 0 && p.has_at) outposts_.push_back(p.at);
+    log::infof("[outpost] %zu towers (the packages castle_outpost_*)", outposts_.size());
+}
 
 } // namespace vibe
 

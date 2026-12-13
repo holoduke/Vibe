@@ -1,0 +1,20 @@
+# THE CASTLE'S SURROUNDINGS - a place package (engine/place_package.h; a working copy: no checksums). Until 2026-12-13 they were
+# built in code at every start (vk_engine/places/world.cpp; game/level.cpp has their models' code). Every file but the far
+# stand-in is written by `vibe_placeauthor castle_grounds` (tools/place_pkg/author_main.cpp) from the game's home ground
+# (VIBE_DUMP_HOME_GROUND); castle_grounds_far.mesh: `vibe_placepack assets/places/castle_grounds --far 800`.
+# The model is the stone bridge. Behaviour, hooked by the id in code, from grounds.col's marks (places/world.cpp
+# castle_grounds_marks): the bridge's deck, piers and keep-out (`stone_bridge`); the lamp posts and the gravestones, built
+# by the game in the old order so that a crater still collapses them (`lamp_post`, `grave`); the anti-aircraft
+# vehicles (`aa`: vehicles/aa.cpp).
+vibe-place 2
+id castle_grounds
+version 1
+places castle_grounds.places
+stream far  castle_grounds_far.mesh read 6000 free 7000
+stream main bridge.mesh read 900 free 1100
+level near in 700 out 800 draw main:*
+level far draw far:*
+col grounds.col
+material stone 1 0.8 0.78 0.72 relief 0.5
+material dressed 1 0.84 0.82 0.76 relief 0.35
+material cobbles 14 0.5 0.5 0.5 relief 0.5 ssdm 0.065

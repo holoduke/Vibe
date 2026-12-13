@@ -12,6 +12,8 @@
 #include "engine/terrain.h"
 #include "engine/aa_sight.h"
 #include "engine/physics_world.h"
+#include "engine/resource.h"
+#include "engine/world_places.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -57,19 +59,14 @@ bool aa_log() { static const bool b = std::getenv("VIBE_LOG_AA") != nullptr; ret
 struct RidgeTest { bool tried = false, found = false; size_t gun = 0; uint32_t jet = 0; glm::vec3 a{0.0f}, b{0.0f}; float s = 0.0f, dir = 1.0f; } g_ridge;
 }  // namespace
 
-void VulkanEngine::place_aa_vehicles(const Heightmap& hm) {
+// WHERE THE VEHICLES STAND: the package castle_grounds' `aa` marks (2026-12-13, batch 4; until then this function searched
+// the home tile's stored heights round the castle at every start - one on the castle road's verge, six on the meadow ring,
+// three launchers further out; that search is vibe_placeauthor castle_grounds now, tools/place_pkg/author_main.cpp):
+//   aa <kind> <x> <y> <z> <body yaw> <turret yaw> <gun pitch> <cooldown> <radar>      (x y z from the place's `at`)
+// in the old order (aa_'s order is the sight states' and the network's). Each keeps its hull's box among the level's.
+void VulkanEngine::place_aa_vehicles() {
     aa_.clear();
-    uint32_t rng = 0xA11A7u;
-    auto h_at = [&](float x, float z) { return hm.sample_world(x, z); };
-    auto add_vehicle = [&](float x, float z, float y, float yaw, int kind = 0) {
-        AaVehicle v{};
-        v.kind = kind;
-        v.pos = glm::vec3(x, y, z);
-        v.body_yaw = yaw;
-        v.turret_yaw = frand_range(rng, -3.0f, 3.0f);
-        v.gun_pitch = kind == 1 ? 0.12f : 0.3f;
-        v.cooldown = kind == 1 ? frand_range(rng, 3.0f, 9.0f) : 0.0f;
-        v.radar_spin = frand_range(rng, 0.0f, 6.28f);
+    auto add_vehicle = [&](const AaVehicle& v) {
         aa_.push_back(v);
         // Hull collision (axis-aligned bound of the rotated hull).
         float c = std::abs(std::cos(v.body_yaw)), s = std::abs(std::sin(v.body_yaw));
@@ -77,90 +74,20 @@ void VulkanEngine::place_aa_vehicles(const Heightmap& hm) {
         world_.aabbs.push_back({ v.pos + glm::vec3(-he.x, -0.3f, -he.z),
                                  v.pos + glm::vec3(he.x, 2.6f, he.z) });
     };
-    auto footprint = [&](float x, float z, float& hmin, float& hmax) {
-        hmin = hmax = h_at(x, z);
-        for (int k = 0; k < 8; ++k) {
-            float aa = float(k) * 0.785f;
-            float hh = h_at(x + std::cos(aa) * 3.6f, z + std::sin(aa) * 3.6f);
-            hmin = std::min(hmin, hh); hmax = std::max(hmax, hh);
-        }
-    };
-    // (not by the chapel: 45 m clear of it and its graveyard)
-    auto by_chapel = [&](float x, float z) {
-        return church_placed_ && glm::distance(glm::vec2(x, z), glm::vec2(church_pos_.x, church_pos_.z)) < 45.0f;
-    };
-    // One vehicle parked on the verge of the castle road, just outside the
-    // gate, hull along the road: the flattest spot 8-11 m off the centreline
-    // within the first stretch of road.
-    if (!castle_road_.empty()) {
-        const auto& P = castle_road_.pts;
-        float best = 1e9f; glm::vec3 bp(0.0f); float byaw = 0.0f;
-        float arc = 0.0f;
-        for (size_t i = 1; i + 1 < P.size(); ++i) {
-            arc += glm::distance(P[i], P[i - 1]);
-            if (arc < 16.0f) continue;
-            if (arc > 75.0f) break;
-            glm::vec2 t = glm::normalize(glm::vec2(P[i + 1].x - P[i - 1].x, P[i + 1].z - P[i - 1].z));
-            glm::vec2 n(-t.y, t.x);
-            for (float side : { -1.0f, 1.0f }) {
-                for (float off : { 8.0f, 9.5f, 11.0f }) {
-                    float x = P[i].x + n.x * side * off, z = P[i].z + n.y * side * off;
-                    if (std::max(std::abs(x), std::abs(z)) < 22.0f) continue;   // clear of the walls
-                    if (by_chapel(x, z)) continue;
-                    float hmin, hmax; footprint(x, z, hmin, hmax);
-                    if (hmin < rt_.water_level + 0.8f) continue;
-                    float score = (hmax - hmin) + std::abs(hmax - P[i].y) * 0.5f + off * 0.02f;
-                    if (score < best) {
-                        best = score; bp = glm::vec3(x, (hmin + hmax) * 0.5f, z);
-                        byaw = std::atan2(t.x, t.y);
-                    }
-                }
-            }
-        }
-        if (best < 1.6f) add_vehicle(bp.x, bp.z, bp.y, byaw);
-    }
-    const float want[6] = { 0.6f, 1.7f, 2.8f, 3.9f, 5.0f, 5.9f };   // spread around the castle
-    for (float ang0 : want) {
-        for (int tries = 0; tries < 400; ++tries) {
-            float a = ang0 + frand_range(rng, -0.45f, 0.45f);
-            float d = frand_range(rng, 48.0f, 105.0f);   // open meadow ring round the castle
-            float x = std::cos(a) * d, z = std::sin(a) * d;
-            float h = h_at(x, z);
-            if (h < rt_.water_level + 1.2f) continue;
-            if (by_chapel(x, z)) continue;
-            if (!castle_road_.empty() && castle_road_.distance(x, z) < 9.0f) continue;
-            // Flat enough under the whole hull footprint.
-            float hmin = h, hmax = h;
-            for (int k = 0; k < 8; ++k) {
-                float aa = float(k) * 0.785f;
-                float hh = h_at(x + std::cos(aa) * 3.6f, z + std::sin(aa) * 3.6f);
-                hmin = std::min(hmin, hh); hmax = std::max(hmax, hh);
-            }
-            if (hmax - hmin > 0.9f) continue;
-            bool clash = false;
-            for (const auto& o : aa_) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) clash = true;
-            if (clash) continue;
-            add_vehicle(x, z, (hmin + h) * 0.5f, frand_range(rng, 0.0f, 6.2831853f));
-            break;
-        }
-    }
-    // Missile launchers: a few further out, on open flat ground.
-    const float sam_ang[3] = { 1.15f, 3.25f, 5.35f };
-    for (float ang0 : sam_ang) {
-        for (int tries = 0; tries < 600; ++tries) {
-            float a = ang0 + frand_range(rng, -0.6f, 0.6f);
-            float d = frand_range(rng, 110.0f, 210.0f);
-            float x = std::cos(a) * d, z = std::sin(a) * d;
-            float hmin, hmax; footprint(x, z, hmin, hmax);
-            if (hmin < rt_.water_level + 1.2f || hmax - hmin > 0.9f) continue;
-            if (by_chapel(x, z)) continue;
-            if (!castle_road_.empty() && castle_road_.distance(x, z) < 9.0f) continue;
-            bool clash = false;
-            for (const auto& o : aa_) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) clash = true;
-            if (clash) continue;
-            add_vehicle(x, z, (hmin + hmax) * 0.5f, frand_range(rng, 0.0f, 6.2831853f), 1);
-            break;
-        }
+    const places::Place* pl = places::home().find("castle_grounds");
+    const res::Blob side = res::read("pkg:castle_grounds/grounds.col");
+    if (!pl || !pl->has_at || !side.ok) { log::warnf("[aa] the place package castle_grounds is not there - no anti-aircraft vehicles"); return; }
+    const std::string_view t = side.text();
+    for (size_t a = 0; a < t.size();) {
+        size_t e = t.find('\n', a);
+        if (e == std::string_view::npos) e = t.size();
+        const std::string ln(t.substr(a, e - a));
+        a = e + 1;
+        AaVehicle v{};
+        glm::vec3 p(0.0f);
+        if (std::sscanf(ln.c_str(), "aa %d %f %f %f %f %f %f %f %f", &v.kind, &p.x, &p.y, &p.z, &v.body_yaw, &v.turret_yaw, &v.gun_pitch, &v.cooldown, &v.radar_spin) != 9) continue;
+        v.pos = pl->at + p;
+        add_vehicle(v);
     }
     for (const auto& v : aa_) log::infof("[aa] %s at (%.0f, %.1f, %.0f)", v.kind == 1 ? "missile launcher" : "gun vehicle", v.pos.x, v.pos.y, v.pos.z);
     log::infof("[aa] %zu anti-aircraft vehicles placed", aa_.size());

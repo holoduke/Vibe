@@ -1,0 +1,11 @@
+# The sidecar (engine/place_package.h) - from the place's `at`, game space (x east, y up, z south). Written by
+# vibe_placeauthor (tools/place_pkg/author_main.cpp): not by hand.
+# the tower's colliders
+box -4.948 -1.000 -0.487 4.948 10.025 0.487
+box -4.758 -1.000 -1.443 4.758 10.025 1.443
+box -4.385 -1.000 -2.344 4.385 10.025 2.344
+box -3.844 -1.000 -3.154 3.844 10.025 3.154
+box -3.154 -1.000 -3.844 3.154 10.025 3.844
+box -2.344 -1.000 -4.385 2.344 10.025 4.385
+box -1.443 -1.000 -4.758 1.443 10.025 4.758
+box -0.487 -1.000 -4.948 0.487 10.025 4.948

@@ -1,0 +1,15 @@
+# AN OUTPOST TOWER IN THE CASTLE'S FOOTHILLS - a place package (engine/place_package.h; a working copy: no checksums). Until
+# 2026-12-13 the seven were placed in code at every start, on prominent spots of the home tile's stored heights
+# (vk_engine/places/world.cpp; their model: game/level.cpp append_outpost_tower). Every file but the far stand-in is written
+# by `vibe_placeauthor castle_outposts` (tools/place_pkg/author_main.cpp) from the game's home ground (VIBE_DUMP_HOME_GROUND);
+# the far stand-in: `vibe_placepack assets/places/castle_outpost_7 --far 800`. The game reads its `at` (the woods keep off it).
+vibe-place 2
+id castle_outpost_7
+version 1
+places castle_outpost_7.places
+stream far  castle_outpost_7_far.mesh read 6000 free 7000
+stream main tower.mesh read 900 free 1100
+level near in 700 out 800 draw main:*
+level far draw far:*
+col tower.col
+material stone 1 0.86 0.84 0.8 relief 1
