@@ -18,3 +18,4 @@ design slide_tall 1.400 2.700 0.030
 design lobby 1.300 2.930 0.045
 design cabin 0.960 2.020 0.045
 design keep 1.400 2.600 0.045
+design lift 1.100 2.400 0.040

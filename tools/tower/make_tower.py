@@ -1,7 +1,9 @@
 # Builds the tower - a 300 m glass high-rise with a lobby one can walk into, its plaza and its
 # car park - in Blender and exports it for the game:
 #   blender -b --python tools/tower/make_tower.py
-# Output (assets/tower/): tower.mesh, tower.col (the formats of tools/gasstation), tower.blend.
+# Output (assets/places/tower/): tower.mesh, tower.col (the formats of tools/gasstation), tower.doors, tower.blend.
+# The lifts, the apartment floor and the anchors are tools/tower/tower_inside.py (run by this script); after it:
+# vibe_navbake assets/places/tower.
 #
 # The plot (194 x 152 m, level; game: src/engine/terrain.h kTowerRect, the terrace wm_tower):
 #   * west: the tower. A rounded square 46 m across at its foot that narrows to 36 m and turns
@@ -29,7 +31,7 @@ from mathutils import Vector
 bpy.ops.wm.read_factory_settings(use_empty=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUT = os.path.join(ROOT, 'assets', 'tower')
+OUT = os.path.join(ROOT, 'assets', 'places', 'tower')      # (the place package; until 2026-12-13 the old asset folder, which is gone)
 os.makedirs(OUT, exist_ok=True)
 TAU = 2.0 * math.pi
 
@@ -125,7 +127,10 @@ def shaft():
             j = (i + 1) % NB
             # the pane: from the spandrel's top to the slab above. uv = (half a bay a room's width, the floor)
             u0, u1 = i * 0.5, i * 0.5 + 0.5
-            quv('g_t_window', [Am[i][0], Am[j][0], B[j][0], B[i][0]], [(u0, f + 0.24), (u1, f + 0.24), (u1, f + 1.0), (u0, f + 1.0)])
+            if f == APT_F and i in APT_BAYS:      # (the apartment's bays: real glass, a room behind it - tower_inside.py)
+                quad2('g_glass', Am[i][0], Am[j][0], B[j][0], B[i][0])
+            else:
+                quv('g_t_window', [Am[i][0], Am[j][0], B[j][0], B[i][0]], [(u0, f + 0.24), (u1, f + 0.24), (u1, f + 1.0), (u0, f + 1.0)])
             # the spandrel: a band 10 cm proud, with its top and bottom
             quad('g_t_spandrel', S0[i][0], S0[j][0], S1[j][0], S1[i][0])
             quad('g_t_spandrel', S1[i][0], S1[j][0], Am[j][0], Am[i][0])
@@ -248,16 +253,9 @@ def podium():
                    ((LX1 - 1.9, LY0 + 1.4), (LX1 - 1.4, LY1 - 1.4)), ((CORE + 1.0, -7.3), (LX1 - 2.0, -7.0)), ((CORE + 1.0, 7.0), (LX1 - 2.0, 7.3))):
         box('g_light', (a[0], a[1], CEIL - 0.05), (b[0], b[1], CEIL))
     # the core: a stone block from the west wall to CORE, the lifts in its east face
-    box('g_t_stone', (LX0 + 0.3, LY0 + 0.3, FL), (CORE, LY1 - 0.3, CEIL), col=True)
-    for k in range(6):                                     # six lifts, three each side of the onyx wall
-        y = (-17.5 + 3.6 * k) if k < 3 else (10.3 + 3.6 * (k - 3))
-        box('g_t_brass', (CORE, y - 0.12, FL), (CORE + 0.10, y, 2.75))
-        box('g_t_brass', (CORE, y + 2.2, FL), (CORE + 0.10, y + 2.32, 2.75))
-        box('g_t_brass', (CORE, y - 0.12, 2.63), (CORE + 0.10, y + 2.32, 2.75))
-        box('g_steel', (CORE, y, FL), (CORE + 0.04, y + 1.08, 2.63))
-        box('g_steel', (CORE, y + 1.12, FL), (CORE + 0.04, y + 2.2, 2.63))
-        box('g_lcd', (CORE + 0.02, y + 0.85, 2.85), (CORE + 0.06, y + 1.35, 3.0))
-        box('g_t_brass', (CORE + 0.02, y + 2.5, 1.05), (CORE + 0.07, y + 2.62, 1.30))
+    # (2026-12-13: six REAL lift doors - two working lifts with a car behind, four locked with a dark recess - where
+    #  six fronts were painted on one solid block: tower_inside.py lobby_core)
+    lobby_core()
     # the onyx wall behind the desk: lit stone, 12 m wide, to the ceiling, in brass-framed panels
     for i in range(6):
         for j in range(5):
@@ -310,9 +308,10 @@ def podium():
         for (lx, ly) in ((-0.7, -0.4), (0.7, -0.4), (-0.7, 0.4), (0.7, 0.4)):
             box('g_t_brass', (cx + lx - 0.02, cy + ly - 0.02, FL), (cx + lx + 0.02, cy + ly + 0.02, FL + 0.30))
         for px in (cx - 5.4, cx + 5.4):
-            box('g_t_stone', (px - 0.45, cy - 0.45, FL), (px + 0.45, cy + 0.45, FL + 0.80), col=True)
-            box('g_soil', (px - 0.40, cy - 0.40, FL + 0.78), (px + 0.40, cy + 0.40, FL + 0.81))
-            POTS.append(('palm' if px > cx else 'any', px, cy, FL + 0.81, 0.40, True))      # (planted by the game: garden.h)
+            py = cy + (sy * 4.6 if px < cx else 0.0)      # (2026-12-13: the pot on the lifts' side stands out of the line from the lounge's lamps to the lift fronts - its leaves' shadow lay on the core's wall there as black speckle)
+            box('g_t_stone', (px - 0.45, py - 0.45, FL), (px + 0.45, py + 0.45, FL + 0.80), col=True)
+            box('g_soil', (px - 0.40, py - 0.40, FL + 0.78), (px + 0.40, py + 0.40, FL + 0.81))
+            POTS.append(('palm' if px > cx else 'any', px, py, FL + 0.81, 0.40, True))      # (planted by the game: garden.h)
             for k in range(9): RNG.random()      # (the draws the old stalks took: what follows stays where it was)
         LIGHTS.append((cx, cy, 4.5))
 
@@ -378,23 +377,27 @@ def site():
     print('TOWER car park:', bays, 'bays')
 
 
+exec(open(os.path.join(HERE, 'tower_inside.py'), encoding='utf-8').read())      # (the lifts, the apartment floor, the anchors)
 shaft()
 podium()
 site()
+apartment_floor()
+tower_anchors()
 
 tris = sum(len(v) // 3 for v in G.values())
-with open(os.path.join(os.path.dirname(OUT), 'places', 'tower', 'tower.mesh'), 'w') as f:      # (the place package tower since 2026-12-10)
+with open(os.path.join(OUT, 'tower.mesh'), 'w', newline='\n') as f:
     for g, v in G.items():
         if not v: continue
         f.write('mesh %s %d\n' % (g, len(v) // 3))
         for p, n, uv in v:
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
-with open(os.path.join(os.path.dirname(OUT), 'places', 'tower', 'tower.col'), 'w') as f:
+with open(os.path.join(OUT, 'tower.col'), 'w', newline='\n') as f:
     f.write('# tower.mesh: colliders, lights, shelters, no-grass rectangles, paved pads - game space (x east, y up, z south), from its origin\n')
     for lo, hi in COL:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
     for p in LIGHTS:
         f.write(('lightin %.3f %.3f %.3f 1.6\n' if (p[2] < 11.0 and p[0] < -28.0) else 'light %.3f %.3f %.3f\n') % (p[0], p[2], -p[1]))      # (the lobby's lamps: by day too - the manifest's `roomlights .. day`)
+    write_inside(f)      # (the upper floor's lamps, the insides' zones, the lifts' notes, the bed, the anchors: tower_inside.py)
     for (x0, y0, x1, y1, top) in SHELTERS:
         f.write('shelter %.3f %.3f %.3f %.3f %.3f 6\n' % (x0, -y1, x1, -y0, top))
     for (x0, y0, x1, y1) in NOGRASS:
@@ -416,3 +419,4 @@ for g, v in G.items():
     col.objects.link(bpy.data.objects.new('tw_' + g, me))
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'tower.blend'))
 print('TOWER', tris, 'triangles;', {g: len(v) // 3 for g, v in G.items()}, 'colliders', len(COL), 'lights', len(LIGHTS))
+if os.environ.get('TOWER_PREVIEW'): tower_preview(os.environ['TOWER_PREVIEW'])      # (pictures of the inside: tower_inside.py)

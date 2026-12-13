@@ -16697,3 +16697,102 @@ this is what the code has.
   from close by - only from the chase view's distance (the two enlarged pictures).
 - A recipe for the slide that was not tried: the track route faster than the car can hold it,
   `VIBE_TEST_JEEP=0.9,9 VIBE_TEST_DRIVE=track:2:24` (the NPC world on) with `VIBE_TEST_JEEP_DRONE=0:0.55,-0.10,3.6,0.45`.
+
+## The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station")
+
+The owner (the story's intro): "He steps out of the bus. Walks into the skyscraper. Takes the elevator to a mid level
+floor and enters his apartment." - and "the tower as home". All of it is the place package `assets/places/tower`
+(`tools/tower/make_tower.py`, which now runs `tools/tower/tower_inside.py`), one small behaviour file and one header.
+
+- **What was there**: a 288 m shell (72 floors of 4 m, 46 m across narrowing to 36 m, TURNED 0.6 degrees a floor) of
+  shader windows (material -7: nothing behind a pane); a lobby of one room 44 x 44 x 11 m - desk, onyx wall, lounges,
+  automatic sliding doors -, six lift fronts painted on one solid block; plaza and car park. Nothing above 12 m.
+- **The lobby's lifts** (`tower_inside.py lobby_core`): the core is the block behind and, before it, a slab 2.6 m deep
+  the six fronts are cut in. Every front has REAL doors now - pairs of the door kit's new leaf `lift` (brushed steel,
+  no handle, no glass: `tools/doors/make_doors.py d_lift`; `assets/doors/kit.mesh` gained it, nothing else in the kit
+  changed). Four fronts are out of service: a locked pair, a dark recess of half a metre behind. Two - either side of
+  the desk, shafts 2 and 3 - are working lifts: a car (steel panels, a mirror, a handrail, a lit ceiling, a floor
+  indicator, the buttons' panel), a landing pair and a car pair of leaves. Plus a MAIL WALL (5 x 8 brass boxes) on the
+  core's face north of the lifts, a brass inlay before each bank, lit call buttons on the two in service.
+- **Floor 33** (132.0 m over the lobby's slab; the facade there is turned 18 degrees): built SQUARE TO THE WORLD inside
+  the turned plate, because colliders are boxes - a lift hall north-south before the two lifts, a corridor east from
+  its north end, eight more doors (three flats on the hall, two on the corridor, a stair door, a service door, the
+  flat's bathroom: all LOCKED - nothing is built behind them), carpet, panelled walls, lit ceiling panels, brass
+  numbers 3301 .. 3306. **Ritler's apartment (3304)**: 12.4 m wide between two of the facade's posts on the NORTH
+  face - the face looks 18 degrees west of north: over the whole island toward the castle, the sea to its right -,
+  6.8 to 10.8 m deep, 3.6 m high: five bays (13 m) of REAL GLASS in the facade's own plane (`make_tower.py shaft`:
+  those five panes of floor 33 are `g_glass`, not the shader's), a sill along it; a kitchen corner (an L of cabinets,
+  stone top, hob, sink, a tall fridge, a bar with two stools and three pendants), a television, sofa, low table,
+  armchair, floor lamp, a dining table with two chairs, the desk at the window with its lamp, the bed with a night
+  table, a wardrobe, the bathroom (a closed room, its door locked), warm lamps (`g_a_lampw`, 11 room lamps). The
+  sleep system's `bed` line is there: E at the bed sleeps.
+- **How it is drawn** (the tower's far look and cost do not change): `hall.*` (the hall, the corridor, the two upper
+  cars) is drawn within 60 m of its box, `apt.*` (the furniture) within 90 m (`tower.col` `zone`). The apartment's
+  SHELL - floor, ceiling, three walls, the sill: 20 triangles - has no set: it is what the five panes show from
+  outside at any distance the model is drawn at, and its materials take the rooms' warm light at night (`night room`).
+  The far model (`tower_far.mesh`) is as it was.
+- **THE LIFT IS TWO CARS, NOT A MOVING ONE** (`engine/tower.h`: the rule, `tower::step`, tested; `places/tower.cpp`:
+  who feeds it). A working shaft has a car at the lobby and a car at floor 33, one plan, 132.000 m apart. Whoever
+  stands in a car when its doors have shut (after they were open once: `armed`) is carried: 0.6 s shut, 6 s "ride"
+  (a line on the HUD), then the game puts him at the same spot of the other car and presses the key at its doors.
+  Stay in until they shut again and it goes back. Each machine carries ITS OWN player (two in one car both go);
+  nothing new goes over the wire - the leaves are the door system's (host-decided, replicated as every door), the
+  player's place is his own: **no protocol change**. The authority gives a stop's four leaves one wish (the door
+  system moves each leaf by itself: the key at one leaf, a leaf that shuts itself after 5 s). FREE PLAY: E at a lift's
+  doors opens them (that is the call), walk in, wait. A SCENE: `tower_lift_press(tower::kStoryShaft, 0)`, walk to
+  `lift_car`, wait until `tower_lift_at()` is 1 and not riding, walk `floor_lift` -> `corridor_1..3` ->
+  `apartment_door` -> `apartment_inside`. NPCs do not ride.
+  *What a truly moving car would take* (not built, not faked): a collider that moves and carries - the level's
+  colliders are static boxes, `platform_carry.h` carries on vehicle bodies only - for the player, NPCs and bodies; a
+  shaft with doors on the floors between; the car's place shared between machines (a protocol change).
+  *Not done*: a hum (no sound was added), buttons one presses (the panel and the call plates are models; the doors are
+  the control), the indicators do not count.
+- **THE ANCHORS** (`tower.col`: `anchor <name> x y z yaw`, the place's frame - add the place's `at` (1768, 66, 4096);
+  `tower::parse_anchors` / `find`; yaw in radians, forward = (sin yaw, ., -cos yaw)). In the place's frame (x, y, z):
+
+  | anchor | place's frame | faces |
+  |---|---|---|
+  | `lobby_door` / `lobby_inside` | (-26.8, 0.20, 0) / (-32.0, 0.22, 0) | west |
+  | `lobby_desk` / `lobby_mail` | (-54.7, 0.22, 0) / (-58.5, 0.22, -21.3) | west |
+  | `lobby_lift` / `lobby_lift_b` | (-58.4, 0.22, -11.4) / (-58.4, 0.22, 9.2) | west |
+  | `lift_car` / `lift_car_b` | (-61.35, 0.22, -11.4) / (-61.35, 0.22, 9.2) | east |
+  | `floor_car` / `floor_car_b` | (-61.35, 132.22, -11.4) / (-61.35, 132.22, 9.2) | east |
+  | `floor_lift` / `floor_lift_b` | (-58.4, 132.22, -11.4) / (-58.4, 132.22, 9.2) | west |
+  | `corridor_1` / `corridor_2` / `corridor_3` | (-57.8 / -55.5 / -54.0, 132.22, -11.6) | east, east, north |
+  | `apartment_door` / `apartment_inside` | (-54.0, 132.22, -12.6) / (-54.0, 132.22, -15.2) | north |
+  | `apartment_spawn` | (-53.6, 132.22, -16.8) | north |
+  | `apartment_window` | (-50.1, 132.22, -22.5) | 18 degrees west of north, out of the glass |
+  | `apartment_bed` / `apartment_desk` / `apartment_sofa` | (-49.1, 132.22, -19.8) / (-53.4, 132.22, -19.9) / (-55.8, 132.22, -18.6) | east / north / west |
+
+  The story's lift is shaft 3 (`tower::kStoryShaft`; the `_b` names are shaft 2). `tower.col` also has `lift <shaft>
+  <stop> x y z` (a car's middle) and the `bed`.
+- **Home** (`places/tower.cpp tower_home`): the setting `home_tower = 1` (the settings file; off by default - the spawn
+  does not change silently) makes "Reset" (`reset_player`) put the player at `apartment_spawn`; the hook
+  `VIBE_HOME=tower` starts a run there.
+- **Hooks**: `VIBE_HOME=tower`, `VIBE_LOG_TOWER=1` (every step of a ride), `VIBE_TEST_LIFT=<frame>` (the player is put
+  in the story's car at the lobby and its doors are opened: they shut, he rides).
+- **Tests** `[tower]` (`tests/test_tower.cpp`): every anchor exists once, on a floor (a collider's top or a pad), a
+  standing man there in no collider, the upper ones on floor 33; the window anchor looks north with glass before it;
+  the doors' file through the manifest's `doors` line - 2 automatic entrance leaves, 8 locked lift leaves, 16 working
+  ones (four at each car's front, on the car's floor, a pair that meets in the middle),   floor 33 between `apartment_door` and `apartment_inside`; a shaft's two cars in one plan, 132 m apart; the ride's
+  rule step by step; and ON THE BAKED NAVMESH a path entrance -> desk, entrance -> lift, into the car, and car ->
+  landing -> corridor -> door -> flat -> window / bed / desk, each on one floor.
+- **Scene cues** (`places/tower.cpp`): `tower_cue("lobby_lift" | "lift_car" | "floor_lift" | "floor_car" | "apartment_door", open)`
+  opens or shuts by name (the authority sets the leaves' wish; a client presses the key where they differ). And a
+  scene's STANDING ACTOR (the player's body in a scene: `story_player_seat` + `story_player_stands`, as the automatic
+  doors take him since the intro's round 3) is a cue by himself: within 2.4 m before a lift's doors they open, once he
+  stands in the car they shut on him, his flat's door opens within 1.8 m and shuts when he is 2.6 m past it.
+- **The lobby's core wall, "black speckle"** (the story session's crop): two causes were there, both removed, neither
+  SEEN to be the one. (1) The lounge's plant pot on the lifts' side stood on the line from the lounge's lamps to the
+  lift fronts: its leaves' shadow, one lamp ray a pixel, lies on that wall as black flakes in an upright band - the
+  pot now stands 4.6 m toward the side glass (`make_tower.py`). (2) The paste into the ground took the lobby for
+  outdoors (its ceiling is 11 m up; the rule asks a roof within 4 m) and laid the hidden ground's earth on the walls'
+  feet: the package says `slab` now. My own lobby pictures (no fill light) showed no black flakes before either change.
+- **The duffel bag** (`tools/props/make_duffel.py` -> `assets/props/duffel/`: `duffel.mesh`, 758 triangles, and
+  `duffel.txt` - size, colours, `grip` the hand-carry point over the two handles with the hand's axis and up, `rest`
+  its height set down, `strap` the shoulder strap's rings). A MODEL AND ITS DATA ONLY: nothing draws it yet. Giving,
+  carrying and dropping it is the carry system's (`npc_world.cpp carry`: things in hands are built from boxes and
+  cylinders there, held by the animator's hold layer) and the scene body's - not wired in this round.
+- **To make it again**: Blender `tools/doors/make_doors.py` (only when the kit changes; write its files with LF),
+  Blender `tools/tower/make_tower.py` (`TOWER_PREVIEW=<folder>`: pictures of the inside), `vibe_navbake
+  assets/places/tower`. `make_tower.py`'s output folder was the deleted `assets/tower`: it is the package now.

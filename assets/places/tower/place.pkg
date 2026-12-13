@@ -4,6 +4,9 @@
 vibe-place 2
 id tower
 version 1
+# (it stands on its own slabs - the plaza, the lobby's floor, floor 33: no part is pasted into the ground at its foot. The
+#  paste took the lobby for outdoors - its ceiling is 11 m up - and drew the hidden ground's earth on the walls' feet)
+slab
 stream far  tower_far.mesh read 20000 free 23333
 stream main tower.mesh read 1200 free 1500 joins
 level near in 1020 out 1100 draw main:*
@@ -41,5 +44,21 @@ material g_light         -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 day
 material g_lamp          -1 1.0 0.95 0.84 glow 3.4 3.2 2.7 night lamp 0.5 4.0
 material g_lcd           -1 0.5 0.8 1.0 glow 0.28 0.55 0.75 day
 material g_neon_r        -1 1.0 0.12 0.08 glow 3.2 0.22 0.12 day
+# THE INSIDE (2026-12-13; tools/tower/tower_inside.py): the lifts' cars, floor 33's hall (set `hall`, drawn within 60 m:
+# tower.col `zone`), Ritler's apartment - its shell has no set (what its glass shows from outside, lit at night:
+# `night room`), its furniture is the set `apt` (within 90 m).
+material g_l_panel       -2 0.55 0.56 0.58
+material g_l_mirror      -4 0.70 0.71 0.73
+material g_h_carpet      29 0.10 0.12 0.20 tile 1.2 own 0.004 0.005 0.008
+material g_h_wall        48 0.80 0.76 0.68 tile 2.0 own 0.10 0.095 0.085
+material g_a_floor       26 0.80 0.66 0.50 tile 1.6 own 0.02 0.016 0.012 night room 0.55 0.40 0.22
+material g_a_wall        48 0.90 0.87 0.80 tile 2.0 own 0.10 0.095 0.085 night room 0.55 0.40 0.22
+material g_a_wood        26 0.75 0.60 0.45 tile 1.2
+material g_a_dark        -1 0.035 0.040 0.050
+material g_a_linen       29 0.95 0.94 0.90 tile 0.8
+material g_a_blanket     29 0.20 0.26 0.36 tile 0.8
+material g_a_rug         29 0.42 0.36 0.30 tile 1.2
+material g_a_sofa        29 0.30 0.33 0.36 tile 0.6
+material g_a_lampw       -1 1.0 0.80 0.52 glow 2.6 1.9 1.0 day
 # The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
 navmesh tower.navtiles

@@ -630,7 +630,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         { "launch_site", "nav", "site.nav", "node", 29 },             { "launch_site", "nav", "site.nav", "spot", 54 },
         { "control_house", "doors", "house.doors", "door", 1 },       { "launch_gate", "nav", "gate.nav", "node", 5 },
         { "launch_gate", "nav", "gate.nav", "spot", 5 },
-        { "tower", "doors", "tower.doors", "door", 2 },
+        { "tower", "doors", "tower.doors", "door", 36 },                // (2026-12-13: 2 entrance leaves + the lifts' 24 + floor 33's 10 - tools/tower/tower_inside.py)
         { "hospital", "doors", "hospital.doors", "door", 12 },        { "hospital", "nav", "people.nav", "node", 4 },
         { "hospital", "nav", "people.nav", "spot", 6 },
         { "chapel", "doors", "chapel.doors", "door", 1 },

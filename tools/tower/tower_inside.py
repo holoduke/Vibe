@@ -1,0 +1,354 @@
+# THE TOWER'S INSIDE (2026-12-13; run by make_tower.py - everything here lives in its globals): six real lift doors in
+# the lobby (two working lifts, four locked), a mail wall, and ONE FLOOR up the shaft - floor 33, 132 m up: the lift
+# landing, a corridor with apartment doors, and Ritler's apartment behind five bays of real glass on the north face.
+#
+# THE TWIST: floor 33 is turned 18 degrees, and colliders are boxes square to the world. So the floor's rooms are
+# built SQUARE TO THE WORLD inside the turned plate (lift hall, corridor, the apartment's three inner walls); only the
+# apartment's window wall is the facade itself - a slanted line, its collider a row of small boxes.
+# THE LIFT: there is a car at the lobby and a car at the floor in each working shaft (same plan, 132.000 m apart);
+# nothing moves under anybody - the game carries whoever stands in a shut car to the same spot of the other
+# (engine/tower.h, vk_engine/places/tower.cpp). Doors: the kit's `lift` leaves, a landing pair and a car pair a stop.
+# SETS: `hall.*` (the floor's hall, corridor and cars) and `apt.*` (the apartment's furniture) are drawn only near
+# (tower.col `zone`); the apartment's SHELL (floor, ceiling, walls, sill) has no set - it is what the glass shows
+# from outside at any distance, lit at night.
+# Blender frame as make_tower.py: X east, Y north, Z up; the tower's axis at (TX, TY).
+APT_F = 33                                   # the floor
+Z0 = APT_F * FLOOR                           # 132.0: its slab's level, as the lobby's 0.0
+FLZ = Z0 + FL                                # its finished floor
+APT_BAYS = set(range(17, 22))                # the north face's bays 1..5 (posts 1..6): real glass
+LIFT_Y = [-17.5, -13.9, -10.3, 10.3, 13.9, 17.5]     # the six fronts' south edges (each 2.2 m wide)
+LIFT_ON = (2, 3)                             # the two working lifts (either side of the desk); 3 is the story's
+CAR_D = 2.6                                  # the slab the fronts stand in / a car's depth
+HALL_TOP = Z0 + 3.0
+APT_TOP = Z0 + 3.8
+ANCH = []                                    # (name, x, y, z, fx, fy)
+ZONES_IN = []                                # (set, lo, hi, metres)
+LIFTS = []                                   # (lift, stop, x, y, z): a car's middle on its floor
+LAMPS_IN = []                                # (x, y, z, strength): the upper floor's and the cars' lamps
+BEDS = []                                    # (mid, head, width)
+
+
+def anchor(name, x, y, z, fx, fy): ANCH.append((name, x, y, z, fx, fy))
+
+
+def post(k, z): return plan(z)[16 + k][0]    # the north face's post k at height z
+
+
+XA0, XA1 = post(6, Z0 + 2.0).x, post(1, Z0 + 2.0).x      # the apartment's west and east walls: at the posts
+
+
+def fy(x, z):
+    """The north facade's y at x, height z (the straight line through posts 6 and 1 there)."""
+    a, b = post(6, z), post(1, z)
+    return a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x)
+
+
+def lift_car(k, zb, st, stop):
+    """A car in shaft k with its floor's slab at zb: 2.0 x 2.3 m inside, 2.4 m high. st: the set's prefix."""
+    y0 = LIFT_Y[k]; xb, xf = CORE - CAR_D, CORE
+    fz = zb + FL
+    box(st + 'g_t_stone', (xb, y0, fz - 0.03), (xf, y0 + 2.2, fz))                                  # its floor
+    box(st + 'g_l_panel', (xb, y0, fz), (xb + 0.04, y0 + 2.2, fz + 2.41))                           # back
+    box(st + 'g_l_panel', (xb, y0, fz), (xf - 0.28, y0 + 0.04, fz + 2.41))                          # sides
+    box(st + 'g_l_panel', (xb, y0 + 2.16, fz), (xf - 0.28, y0 + 2.2, fz + 2.41))
+    box(st + 'g_ceiling', (xb, y0, fz + 2.41), (xf, y0 + 2.2, fz + 2.45))
+    box(st + 'g_light', (xb + 0.5, y0 + 0.4, fz + 2.39), (xf - 0.7, y0 + 1.8, fz + 2.41))           # a lit ceiling panel
+    box(st + 'g_l_mirror', (xb + 0.04, y0 + 0.25, fz + 0.95), (xb + 0.05, y0 + 1.95, fz + 2.25))    # the mirror
+    for (a, b) in (((xb + 0.10, y0 + 0.15), (xb + 0.10, y0 + 2.05)), ((xb + 0.3, y0 + 0.10), (xf - 0.6, y0 + 0.10)), ((xb + 0.3, y0 + 2.10), (xf - 0.6, y0 + 2.10))):
+        cyl(st + 'g_t_brass', (a[0], a[1], fz + 0.9), (b[0], b[1], fz + 0.9), 0.02, 8)             # the handrail
+    box(st + 'g_t_brass', (xb + 0.04, y0 + 0.02, fz), (xf - 0.3, y0 + 2.18, fz + 0.1))              # a kick band
+    # the panel beside the door: a floor indicator, the floor's buttons
+    box(st + 'g_black', (xf - 0.6, y0 + 0.04, fz + 0.95), (xf - 0.32, y0 + 0.06, fz + 1.75))
+    box(st + 'g_lcd', (xf - 0.55, y0 + 0.06, fz + 1.55), (xf - 0.37, y0 + 0.065, fz + 1.7))
+    for j in range(4): box(st + ('g_light' if j == (0 if stop == 0 else 3) else 'g_metal'), (xf - 0.5, y0 + 0.06, fz + 1.02 + j * 0.12), (xf - 0.42, y0 + 0.068, fz + 1.10 + j * 0.12))
+    box(st + 'g_lcd', (xf - 0.24, y0 + 0.8, fz + 2.2), (xf - 0.235, y0 + 1.4, fz + 2.34))           # over the door, inside
+    LAMPS_IN.append((xb + 1.2, y0 + 1.1, fz + 2.2, 0.9))
+    # the doors: a landing pair in the front's face, the car's pair 14 cm behind it
+    for x in (xf - 0.05, xf - 0.19):
+        put_pair('lift', 'l', 0, (x, y0 + 1.1, fz), 90.0, 1.1, 2.41, 1.07, 1.3, 5.0, 'steel')
+    LIFTS.append((k, stop, xb + 1.25, y0 + 1.1, fz))
+
+
+def lift_front(g, k, zb, working):
+    """A front's dressing on the landing side: a brass frame, the indicator over it, the call plate."""
+    y = LIFT_Y[k]; fz = zb + FL
+    box(g + 'g_t_brass', (CORE, y - 0.12, fz), (CORE + 0.10, y, fz + 2.53))
+    box(g + 'g_t_brass', (CORE, y + 2.2, fz), (CORE + 0.10, y + 2.32, fz + 2.53))
+    box(g + 'g_t_brass', (CORE, y - 0.12, fz + 2.41), (CORE + 0.10, y + 2.32, fz + 2.53))
+    box(g + 'g_lcd', (CORE + 0.02, y + 0.85, fz + 2.63), (CORE + 0.06, y + 1.35, fz + 2.78))
+    box(g + 'g_t_brass', (CORE + 0.02, y + 2.5, fz + 0.83), (CORE + 0.07, y + 2.62, fz + 1.08))
+    box(g + ('g_light' if working else 'g_metal'), (CORE + 0.07, y + 2.53, fz + 0.93), (CORE + 0.078, y + 2.59, fz + 0.99))      # the call button (lit: in service)
+
+
+def lobby_core():
+    """The lobby's core: the solid block behind, and before it a slab 2.6 m deep that the six fronts are cut in -
+    behind two of them a car, behind four a dark recess of half a metre and a locked pair of doors."""
+    xb = CORE - CAR_D
+    box('g_t_stone', (LX0 + 0.3, LY0 + 0.3, FL), (xb, LY1 - 0.3, CEIL), col=True)
+    edges = [LY0 + 0.3]
+    for y in LIFT_Y: edges += [y, y + 2.2]
+    edges.append(LY1 - 0.3)
+    for i in range(0, len(edges), 2):                      # the slab between the fronts
+        box('g_t_stone', (xb, edges[i], FL), (CORE, edges[i + 1], CEIL), col=True)
+    for k, y in enumerate(LIFT_Y):
+        box('g_t_stone', (xb, y, 2.63), (CORE, y + 2.2, CEIL), col=True)                           # over the doorway
+        lift_front('', k, 0.0, k in LIFT_ON)
+        if k in LIFT_ON: lift_car(k, 0.0, '', 0)
+        else:
+            box('g_black', (xb, y, FL), (CORE - 0.5, y + 2.2, 2.63), col=True)                     # the recess's back
+            box('g_black', (CORE - 0.5, y, FL - 0.02), (CORE, y + 2.2, FL))
+            put_pair('lift', 'l', LOCKED, (CORE - 0.05, y + 1.1, FL), 90.0, 1.1, 2.41, 1.07, 1.3, 0.0, 'steel')
+    # a brass inlay before the lifts, each side: the lift lobby
+    for (a, b) in ((LIFT_Y[0] - 0.4, LIFT_Y[2] + 2.6), (LIFT_Y[3] - 0.4, LIFT_Y[5] + 2.6)):
+        box('g_t_brass', (CORE + 2.6, a, FL), (CORE + 2.66, b, FL + 0.006))
+    # THE MAIL WALL: a bank of brass boxes on the core's face north of the lifts, 5 wide and 8 high, a slot and a
+    # number plate each, a parcel shelf under it
+    my0, mz0 = 20.3, FL + 0.55
+    box('g_t_stone', (CORE, my0 - 0.08, FL), (CORE + 0.34, my0 + 2.08, mz0))
+    box('g_t_frame', (CORE, my0 - 0.06, mz0), (CORE + 0.30, my0 + 2.06, mz0 + 1.72))
+    for i in range(5):
+        for j in range(8):
+            y = my0 + 0.02 + i * 0.40; z = mz0 + 0.04 + j * 0.205
+            box('g_t_brass', (CORE + 0.30, y, z), (CORE + 0.315, y + 0.36, z + 0.185))
+            box('g_black', (CORE + 0.315, y + 0.06, z + 0.12), (CORE + 0.318, y + 0.30, z + 0.135))
+            box('g_metal', (CORE + 0.315, y + 0.14, z + 0.03), (CORE + 0.318, y + 0.22, z + 0.07))
+    text('g_t_brass', 'MAIL', 0.22, (CORE + 0.31, my0 + 1.0, mz0 + 1.8), 'E', depth=0.02)
+    collide((CORE, my0 - 0.08, FL), (CORE + 0.34, my0 + 2.08, mz0 + 1.72))
+
+
+def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
+    put_door(design, 's', flags, (x, y, z), yaw, w, h, travel, 0.9, 0.0, paint, 1)
+
+
+def apartment_floor():
+    H = 'hall.'; A = 'apt.'
+    hx0, hx1, hy0, hy1 = CORE, CORE + 3.5, -13.2, 13.6                 # the lift hall, north - south before the lifts
+    cx0, cx1, cy0, cy1 = hx1, TX + 6.4, 9.6, 13.6                      # the corridor east from its north end
+    ay0 = 13.8                                                         # the apartment's south wall (inner face)
+    T = 0.2
+    # ---- the two cars at this floor, their shafts' walls
+    for k in LIFT_ON:
+        y = LIFT_Y[k]; xb = CORE - CAR_D
+        lift_car(k, Z0, H, 1)
+        lift_front(H, k, Z0, True)
+        for (lo, hi) in (((xb - T, y - T, Z0 - 0.3), (xb, y + 2.2 + T, HALL_TOP)), ((xb, y - T, Z0 - 0.3), (CORE, y, HALL_TOP)), ((xb, y + 2.2, Z0 - 0.3), (CORE, y + 2.2 + T, HALL_TOP)),
+                         ((xb, y, FLZ + 2.45), (CORE, y + 2.2, HALL_TOP)), ((xb, y, Z0 - 0.3), (CORE, y + 2.2, FLZ - 0.03))):
+            collide(lo, hi)
+    # ---- the hall and the corridor: carpet, panelled walls, a lit cove, a skirting
+    for (x0, y0, x1, y1) in ((hx0, hy0, hx1, hy1), (cx0, cy0, cx1, cy1)):
+        box(H + 'g_h_carpet', (x0, y0, Z0 - 0.3), (x1, y1, FLZ), col=True)
+        box(H + 'g_ceiling', (x0, y0, HALL_TOP), (x1, y1, HALL_TOP + 0.05))
+    # walls (each a box outside the walked rectangle; doorways are cut by building the wall in pieces)
+    def wall(x0, y0, x1, y1, gaps=(), axis='y', z1=HALL_TOP):
+        """A wall box from (x0, y0) to (x1, y1) (20 cm thick already); gaps: (a, b) doorways 2.1 m high along `axis`."""
+        lo, hi = (y0, y1) if axis == 'y' else (x0, x1)
+        cur = lo
+        for gp in sorted(gaps):
+            a, b = gp[0], gp[1]; gh = gp[2] if len(gp) > 2 else 2.1
+            if axis == 'y':
+                box(H + 'g_h_wall', (x0, cur, FLZ), (x1, a, z1), col=True); box(H + 'g_h_wall', (x0, a, FLZ + gh), (x1, b, z1), col=True)
+            else:
+                box(H + 'g_h_wall', (cur, y0, FLZ), (a, y1, z1), col=True); box(H + 'g_h_wall', (a, y0, FLZ + gh), (b, y1, z1), col=True)
+            cur = b
+        if axis == 'y': box(H + 'g_h_wall', (x0, cur, FLZ), (x1, hi, z1), col=True)
+        else: box(H + 'g_h_wall', (cur, y0, FLZ), (hi, y1, z1), col=True)
+    # the hall's west wall: the core's face, between and beside the two shafts' doorways
+    wall(hx0 - T, hy0, hx0, hy1, [(LIFT_Y[k], LIFT_Y[k] + 2.2, 2.41) for k in LIFT_ON])      # (a lift's doorway is 2.41 m high)
+    wall(hx0 - T, hy0 - T, hx1 + T, hy0, [(hx0 + 1.2, hx0 + 2.2)], 'x')                              # its south end: the stair door (locked)
+    wall(hx1, hy0, hx1 + T, cy0, [(-9.5, -8.5), (-3.5, -2.5), (2.5, 3.5)])                           # its east wall: three flats' doors (locked)
+    wall(hx0 - T, hy1, cx1 + T, hy1 + T, [(TX - 2.8, TX - 1.2)], 'x')                                # the north wall: Ritler's door (1.6 m: a pair of leaves - through 1.2 m the navmesh's walker, 35 cm round on 20 cm cells, does not pass)
+    wall(cx0 + T, cy0 - T, cx1 + T, cy0, [(TX - 0.5, TX + 0.5), (TX + 4.0, TX + 5.0)], 'x')          # the corridor's south wall: two more flats
+    wall(cx1, cy0, cx1 + T, cy1, [(11.1, 12.1)])                                                     # its east end: a service door
+    # the doors: frames of the kit; every one but Ritler's is locked (a neighbour's flat: nothing is built behind it)
+    room_door(H, 'steel', LOCKED, hx0 + 1.2, hy0 - 0.1, FLZ, 0.0, 1.0, 2.1, 100.0, 'steel')
+    for y in (-9.5, -3.5, 2.5): room_door(H, 'room', LOCKED, hx1 + 0.1, y, FLZ, 90.0, 1.0, 2.1, -100.0, '#3a2a1c')
+    for x in (TX - 0.5, TX + 4.0): room_door(H, 'room', LOCKED, x, cy0 - 0.1, FLZ, 0.0, 1.0, 2.1, -100.0, '#3a2a1c')
+    room_door(H, 'steel', LOCKED, cx1 + 0.1, 11.1, FLZ, 90.0, 1.0, 2.1, -100.0, 'steel')
+    put_pair('room', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')              # RITLER'S: a pair that opens into the flat
+    for (a, b, za, zb) in ((TX - 2.88, TX - 2.8, FLZ, FLZ + 2.18), (TX - 1.2, TX - 1.12, FLZ, FLZ + 2.18), (TX - 2.88, TX - 1.12, FLZ + 2.1, FLZ + 2.18)):
+        box(H + 'g_a_wood', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb))                              # its frame
+    # number plates, a brass strip at hand height, cove lights, a console table and a plant pot by the lifts
+    for (n, x, y, f) in (('3301', hx1 - 0.01, -9.0 + 0.9, 'W'), ('3302', hx1 - 0.01, -3.0 + 0.9, 'W'), ('3303', hx1 - 0.01, 3.0 + 0.9, 'W')):
+        text(H + 'g_t_brass', n, 0.11, (x, y, FLZ + 1.55), f, depth=0.01)
+    text(H + 'g_t_brass', '3304', 0.11, (TX - 2.0 + 0.95, hy1 - 0.01, FLZ + 1.55), 'S', depth=0.01)
+    text(H + 'g_t_brass', '3305', 0.11, (TX + 0.0 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
+    text(H + 'g_t_brass', '3306', 0.11, (TX + 4.5 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
+    text(H + 'g_t_brass', '33', 0.3, (hx1 - 0.01, 6.5, FLZ + 1.9), 'W', depth=0.015)
+    for y in (-10.0, -4.0, 2.0, 8.0):
+        box(H + 'g_light', (hx0 + 1.2, y, HALL_TOP - 0.03), (hx0 + 2.3, y + 1.6, HALL_TOP))
+        LAMPS_IN.append((hx0 + 1.75, y + 0.8, HALL_TOP - 0.3, 1.0))
+    for x in (TX - 4.0, TX + 1.0, TX + 5.0):
+        box(H + 'g_light', (x, 11.1, HALL_TOP - 0.03), (x + 1.6, 12.1, HALL_TOP))
+        LAMPS_IN.append((x + 0.8, 11.6, HALL_TOP - 0.3, 1.0))
+    box(H + 'g_wood', (hx1 - 0.42, 5.4, FLZ + 0.72), (hx1 - 0.02, 7.6, FLZ + 0.78))
+    for y in (5.5, 7.5): box(H + 'g_t_brass', (hx1 - 0.4, y - 0.03, FLZ), (hx1 - 0.34, y + 0.03, FLZ + 0.72))
+    collide((hx1 - 0.42, 5.4, FLZ), (hx1, 7.6, FLZ + 0.78))
+    box(H + 'g_l_mirror', (hx1 - 0.015, 5.6, FLZ + 1.0), (hx1 - 0.005, 7.4, FLZ + 1.9))
+    ZONES_IN.append(('hall', (CORE - CAR_D, hy0, Z0), (cx1, hy1, HALL_TOP), 60.0))
+
+    # ---- RITLER'S APARTMENT: 12.4 m wide between the facade's posts 6 and 1, from the corridor's wall to the glass
+    # (6.8 m deep at its west wall, 10.8 m at its east). The shell - no set: what the glass shows from outside
+    x0, x1 = XA0, XA1
+    f0, f1 = fy(x0, FLZ), fy(x1, FLZ)
+    quad2('g_a_floor', (x0, ay0, FLZ), (x1, ay0, FLZ), (x1, f1, FLZ), (x0, f0, FLZ))
+    quad2('g_a_wall', (x0, fy(x0, APT_TOP), APT_TOP), (x1, fy(x1, APT_TOP), APT_TOP), (x1, ay0, APT_TOP), (x0, ay0, APT_TOP))            # the ceiling
+    quad2('g_a_wall', (x0, f0 + 0.15, FLZ), (x0, ay0, FLZ), (x0, ay0, APT_TOP), (x0, fy(x0, APT_TOP) + 0.15, APT_TOP))                   # west wall
+    quad2('g_a_wall', (x1, ay0, FLZ), (x1, f1 + 0.15, FLZ), (x1, fy(x1, APT_TOP) + 0.15, APT_TOP), (x1, ay0, APT_TOP))                   # east wall
+    dx0, dx1 = TX - 2.8, TX - 1.2                                                                    # the door's opening
+    for (a, b, za) in ((x0, dx0, FLZ), (dx1, x1, FLZ), (dx0, dx1, FLZ + 2.1)):
+        quad2('g_a_wall', (a, ay0, za), (b, ay0, za), (b, ay0, APT_TOP), (a, ay0, APT_TOP))
+    # (the inner walls are the hall's boxes south of it; west and east the neighbours': colliders only)
+    collide((x0 - T, ay0 - T, FLZ), (x0, f0 + 0.3, APT_TOP)); collide((x1, ay0 - T, FLZ), (x1 + T, f1 + 0.3, APT_TOP))
+    collide((x0 - T, ay0 - T, APT_TOP), (x1 + T, f1 + 0.3, APT_TOP + 0.2))
+    # the sill along the glass: a lining from the floor to the spandrel's top, a ledge of oak on it; the strip over the ceiling
+    zs = Z0 + 0.97
+    def inner(x, z, d): return (x, fy(x, z) - d, z)
+    quad2('g_a_wall', inner(x1, FLZ, 0.30), inner(x0, FLZ, 0.30), inner(x0, zs, 0.30), inner(x1, zs, 0.30))
+    quad2('g_a_wood', inner(x0, zs, 0.30), inner(x0, zs, -0.02), inner(x1, zs, -0.02), inner(x1, zs, 0.30))
+    quad2('g_t_spandrel', inner(x1, APT_TOP, 0.03), inner(x0, APT_TOP, 0.03), inner(x0, Z0 + FLOOR, 0.03), inner(x1, Z0 + FLOOR, 0.03))
+    # the floor and the glass as colliders: strips square to the world
+    n = 16
+    for i in range(n):
+        xa, xb = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
+        yf = fy(0.5 * (xa + xb), Z0 + 2.0)
+        collide((xa, ay0 - T, Z0 - 0.3), (xb, yf + 0.1, FLZ))
+        collide((xa, yf - 0.32, FLZ), (xb, yf + 0.25, APT_TOP))
+    # ---- its furniture (set `apt`, within 90 m). ax / ay: metres east of the west wall / north of the south wall
+    def P(ax, ay, z=0.0): return (x0 + ax, ay0 + ay, FLZ + z)
+    def fb(g, a, b, col=False): box(A + g, P(*a), P(*b), col)
+    # the kitchen corner: an L of cabinets along the south and west walls, a stone top, a hob, a sink, wall cabinets,
+    # a tall fridge, a breakfast bar with two stools
+    fb('g_a_dark', (0.05, 0.05, 0.1), (3.5, 0.65, 0.88), True); fb('g_t_marble', (0.03, 0.03, 0.88), (3.54, 0.69, 0.92))
+    fb('g_a_dark', (0.05, 0.65, 0.1), (0.65, 2.6, 0.88), True); fb('g_t_marble', (0.03, 0.69, 0.88), (0.69, 2.62, 0.92))
+    fb('g_black', (1.4, 0.12, 0.92), (2.2, 0.6, 0.93)); fb('g_metal', (2.6, 0.14, 0.905), (3.2, 0.58, 0.925)); fb('g_metal', (2.86, 0.52, 0.92), (2.9, 0.56, 1.2))
+    fb('g_a_dark', (0.05, 0.05, 1.5), (3.5, 0.4, 2.2)); fb('g_metal', (1.4, 0.05, 1.42), (2.2, 0.5, 1.5))
+    fb('g_metal', (0.05, 2.62, 0.02), (0.75, 3.34, 1.95), True); fb('g_black', (0.75, 2.7, 0.9), (0.77, 2.74, 1.5))
+    fb('g_a_wood', (1.7, 1.9, 0.9), (3.3, 2.55, 0.96)); fb('g_a_dark', (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
+    for sx in (2.1, 2.9):
+        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.025, 8); fb('g_t_leather', (sx - 0.18, 2.77, 0.62), (sx + 0.18, 3.13, 0.68))
+    for k in range(3):                                                                               # pendants over the bar
+        cyl(A + 'g_black', P(1.95 + k * 0.55, 2.22, 2.2), P(1.95 + k * 0.55, 2.22, 3.58), 0.006, 6)
+        cyl(A + 'g_a_lampw', P(1.95 + k * 0.55, 2.22, 2.05), P(1.95 + k * 0.55, 2.22, 2.2), 0.09, 10, r1=0.03)
+    LAMPS_IN.append(P(2.5, 2.2, 1.9) + (0.9,))
+    # the bathroom: a closed room in the south-east corner, its door (locked) on its west side; a wardrobe on its north wall
+    fb('g_a_wall', (9.0, 0.0, 0.0), (12.37, 2.9, 3.58), True)
+    room_door(A, 'room', LOCKED, x0 + 8.95, ay0 + 1.0, FLZ, 90.0, 0.92, 2.05, 100.0, 'door_in')
+    fb('g_a_wood', (9.0, 2.9, 0.02), (12.2, 3.5, 2.3), True)
+    for k in range(1, 4): fb('g_black', (9.0 + k * 0.8, 3.5, 0.1), (9.01 + k * 0.8, 3.505, 2.25))
+    # the bed by the east wall, its head to the wall: a frame, a mattress, pillows, a blanket; a night table with a lamp
+    fb('g_a_wood', (10.15, 5.1, 0.12), (12.3, 6.9, 0.34), True); fb('g_a_wood', (12.22, 5.0, 0.12), (12.33, 7.0, 1.05))
+    fb('g_a_linen', (10.2, 5.15, 0.34), (12.2, 6.85, 0.56)); fb('g_a_blanket', (10.2, 5.13, 0.50), (11.4, 6.87, 0.59))
+    for py in (5.3, 6.15): fb('g_a_linen', (11.75, py, 0.56), (12.15, py + 0.6, 0.68))
+    fb('g_a_wood', (11.8, 7.1, 0.02), (12.3, 7.6, 0.5), True)
+    cyl(A + 'g_t_brass', P(12.05, 7.35, 0.5), P(12.05, 7.35, 0.78), 0.012, 6); cyl(A + 'g_a_lampw', P(12.05, 7.35, 0.76), P(12.05, 7.35, 0.98), 0.11, 12, r1=0.07)
+    LAMPS_IN.append(P(11.9, 7.3, 1.05) + (0.6,))
+    BEDS.append((P(11.2, 6.0, 0.56), P(12.1, 6.0, 0.56), 1.6))
+    fb('g_a_rug', (8.6, 4.6, 0.0), (10.3, 7.4, 0.012))
+    # the living room: a television on a low board at the west wall, a sofa facing it, a low table, a rug, an armchair,
+    # a floor lamp
+    fb('g_a_dark', (0.05, 3.7, 0.12), (0.5, 5.9, 0.5), True); fb('g_black', (0.06, 4.05, 0.75), (0.1, 5.55, 1.62)); fb('g_lcd', (0.1, 4.08, 0.78), (0.105, 5.52, 1.59))
+    fb('g_a_rug', (0.9, 3.5, 0.0), (4.6, 6.2, 0.012))
+    fb('g_a_sofa', (3.3, 3.6, 0.1), (4.25, 6.0, 0.42), True); fb('g_a_sofa', (4.05, 3.6, 0.42), (4.3, 6.0, 0.85))
+    for sy in (3.6, 5.78): fb('g_a_sofa', (3.3, sy, 0.42), (4.05, sy + 0.22, 0.62))
+    for sy in (3.95, 4.85): fb('g_a_linen', (3.75, sy, 0.42), (4.05, sy + 0.5, 0.74))
+    fb('g_a_wood', (1.8, 4.3, 0.3), (2.6, 5.3, 0.36));
+    for (lx, ly) in ((1.86, 4.36), (2.54, 4.36), (1.86, 5.24), (2.54, 5.24)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.3))
+    collide(P(1.8, 4.3, 0.0), P(2.6, 5.3, 0.36))
+    fb('g_a_sofa', (1.6, 6.5, 0.1), (2.5, 7.3, 0.42), True); fb('g_a_sofa', (1.6, 7.1, 0.42), (2.5, 7.32, 0.82))
+    cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 1.55), 0.015, 6); cyl(A + 'g_a_lampw', P(4.5, 6.4, 1.5), P(4.5, 6.4, 1.8), 0.17, 12, r1=0.11)
+    LAMPS_IN.append(P(4.4, 6.3, 1.9) + (0.9,))
+    # a dining table with two chairs between the sofa and the bed
+    fb('g_a_wood', (6.0, 3.9, 0.7), (7.5, 4.8, 0.75)); collide(P(6.0, 3.9, 0.0), P(7.5, 4.8, 0.75))
+    for (lx, ly) in ((6.08, 3.98), (7.42, 3.98), (6.08, 4.72), (7.42, 4.72)): fb('g_black', (lx - 0.025, ly - 0.025, 0.0), (lx + 0.025, ly + 0.025, 0.7))
+    for (cxx, cyy, bk) in ((6.4, 3.45, -1), (7.1, 5.25, 1)):
+        fb('g_a_dark', (cxx - 0.2, cyy - 0.2, 0.42), (cxx + 0.2, cyy + 0.2, 0.46)); fb('g_a_dark', (cxx - 0.2, cyy + bk * 0.2 - 0.02, 0.46), (cxx + 0.2, cyy + bk * 0.2 + 0.02, 0.9))
+        for (lx, ly) in ((-0.17, -0.17), (0.17, -0.17), (-0.17, 0.17), (0.17, 0.17)): fb('g_black', (cxx + lx - 0.015, cyy + ly - 0.015, 0.0), (cxx + lx + 0.015, cyy + ly + 0.015, 0.42))
+    # THE DESK at the window, with its lamp, a chair, a laptop
+    dyy = fy(x0 + 5.4, FLZ) - ay0 - 1.45
+    fb('g_a_wood', (4.6, dyy, 0.72), (6.2, dyy + 0.75, 0.76)); collide(P(4.6, dyy, 0.0), P(6.2, dyy + 0.75, 0.76))
+    for (lx, ly) in ((4.66, dyy + 0.06), (6.14, dyy + 0.06), (4.66, dyy + 0.69), (6.14, dyy + 0.69)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.72))
+    fb('g_metal', (5.2, dyy + 0.25, 0.76), (5.6, dyy + 0.52, 0.775)); fb('g_lcd', (5.2, dyy + 0.52, 0.775), (5.6, dyy + 0.535, 1.03))
+    cyl(A + 'g_t_brass', P(4.85, dyy + 0.55, 0.76), P(4.85, dyy + 0.55, 1.12), 0.012, 6); cyl(A + 'g_a_lampw', P(4.85, dyy + 0.55, 1.1), P(4.85, dyy + 0.55, 1.26), 0.1, 12, r1=0.05)
+    LAMPS_IN.append(P(4.95, dyy + 0.45, 1.35) + (0.7,))
+    fb('g_a_dark', (5.2, dyy - 0.62, 0.42), (5.65, dyy - 0.2, 0.47)); fb('g_a_dark', (5.2, dyy - 0.66, 0.47), (5.65, dyy - 0.62, 0.92))
+    cyl(A + 'g_black', P(5.42, dyy - 0.41, 0.0), P(5.42, dyy - 0.41, 0.42), 0.03, 8)
+    # ceiling lamps (recessed, warm), a coat rack by the door
+    for (lx, ly) in ((2.0, 4.8), (6.8, 4.4), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
+        cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.58), 0.12, 12)
+        LAMPS_IN.append(P(lx, ly, 3.3) + (1.0,))
+    fb('g_a_wood', (5.6, 0.02, 1.6), (6.8, 0.06, 1.7))
+    ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
+    # ---- the anchors of this floor
+    anchor('floor_lift', CORE + 1.6, LIFT_Y[3] + 1.1, FLZ, -1.0, 0.0)
+    anchor('floor_lift_b', CORE + 1.6, LIFT_Y[2] + 1.1, FLZ, -1.0, 0.0)
+    anchor('corridor_1', CORE + 2.2, 11.6, FLZ, 1.0, 0.0)
+    anchor('corridor_2', TX - 5.0, 11.6, FLZ, 1.0, 0.0)
+    anchor('corridor_3', TX - 2.0, 11.6, FLZ, 0.0, 1.0)
+    anchor('apartment_door', TX - 2.0, 12.6, FLZ, 0.0, 1.0)
+    anchor('apartment_inside', TX - 2.0, ay0 + 1.4, FLZ, 0.0, 1.0)
+    anchor('apartment_spawn', x0 + 5.2, ay0 + 3.0, FLZ, 0.0, 1.0)
+    wx = x0 + 8.66     # (the middle of a bay, clear of the desk: at 7.6 a facade post stood before his nose)
+    nrm = (post(1, FLZ) - post(6, FLZ)); nrm = Vector((-nrm.y, nrm.x, 0.0)).normalized()
+    anchor('apartment_window', wx, fy(wx, FLZ) - 0.95, FLZ, nrm.x, nrm.y)
+    anchor('apartment_bed', x0 + 9.7, ay0 + 6.0, FLZ, 1.0, 0.0)
+    anchor('apartment_desk', x0 + 5.42, ay0 + dyy - 0.95, FLZ, 0.0, 1.0)
+    anchor('apartment_sofa', x0 + 2.95, ay0 + 4.8, FLZ, -1.0, 0.0)
+
+
+def tower_anchors():
+    """The lobby's anchors (the floor's are apartment_floor's)."""
+    anchor('lobby_door', LX1 + 2.2, 0.0, WALK, -1.0, 0.0)
+    anchor('lobby_inside', LX1 - 3.0, 0.0, FL, -1.0, 0.0)
+    anchor('lobby_desk', CORE + 3.2 + 1.0 + 1.1, 0.0, FL, -1.0, 0.0)
+    anchor('lobby_mail', CORE + 1.5, 21.3, FL, -1.0, 0.0)
+    anchor('lobby_lift', CORE + 1.6, LIFT_Y[3] + 1.1, FL, -1.0, 0.0)
+    anchor('lobby_lift_b', CORE + 1.6, LIFT_Y[2] + 1.1, FL, -1.0, 0.0)
+    for (k, stop, x, y, z) in LIFTS:
+        anchor(('lift_car' if stop == 0 else 'floor_car') + ('' if k == 3 else '_b'), x, y, z, 1.0, 0.0)
+
+
+def write_inside(f):
+    """The sidecar's lines of the inside (game space: x east, y up, z south)."""
+    for (x, y, z, s) in LAMPS_IN: f.write('lightin %.3f %.3f %.3f %.1f\n' % (x, z, -y, s))
+    for (st, lo, hi, m) in ZONES_IN:
+        f.write('zone %s %.3f %.3f %.3f %.3f %.3f %.3f %.0f\n' % (st, min(lo[0], hi[0]), min(lo[2], hi[2]), -max(lo[1], hi[1]), max(lo[0], hi[0]), max(lo[2], hi[2]), -min(lo[1], hi[1]), m))
+    for (mid, head, w) in BEDS: f.write('bed %.3f %.3f %.3f  %.3f %.3f %.3f  %.2f\n' % (mid[0], mid[2], -mid[1], head[0], head[2], -head[1], w))
+    f.write('# THE LIFTS (engine/tower.h): `lift <shaft> <stop 0 lobby | 1 floor> x y z` a car\'s middle on its floor. A shaft\'s two cars\n')
+    f.write('# stand in one plan, the floor\'s 132 m over the lobby\'s; its doors are the leaves of tower.doors within 1.6 m of the car\'s front.\n')
+    for (k, stop, x, y, z) in LIFTS: f.write('lift %d %d %.3f %.3f %.3f\n' % (k, stop, x, z, -y))
+    f.write('# ANCHORS (engine/tower.h): `anchor <name> x y z yaw` - yaw in radians, forward = (sin yaw, ., -cos yaw).\n')
+    for (nm, x, y, z, fx, fy_) in ANCH: f.write('anchor %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, math.atan2(fx, fy_)))
+
+
+def tower_preview(out_dir):
+    """Pictures of the inside with Blender's workbench (TOWER_PREVIEW=<folder>), to look at before the game is run."""
+    col = {'g_t_marble': (0.8, 0.78, 0.72), 'g_t_stone': (0.2, 0.2, 0.19), 'g_t_brass': (0.8, 0.6, 0.25), 'g_l_panel': (0.55, 0.56, 0.58), 'g_l_mirror': (0.75, 0.8, 0.85),
+           'g_h_carpet': (0.1, 0.12, 0.2), 'g_h_wall': (0.8, 0.76, 0.68), 'g_a_floor': (0.6, 0.45, 0.3), 'g_a_wall': (0.9, 0.87, 0.8), 'g_a_wood': (0.5, 0.36, 0.22), 'g_a_dark': (0.06, 0.07, 0.08),
+           'g_a_linen': (0.92, 0.91, 0.88), 'g_a_blanket': (0.2, 0.26, 0.36), 'g_a_rug': (0.42, 0.36, 0.3), 'g_a_sofa': (0.3, 0.33, 0.36), 'g_a_lampw': (1.0, 0.8, 0.5), 'g_light': (1, 1, 0.95),
+           'g_glass': (0.5, 0.65, 0.7), 'g_black': (0.03, 0.03, 0.03), 'g_metal': (0.5, 0.52, 0.54), 'g_lcd': (0.3, 0.6, 0.9), 'g_ceiling': (0.85, 0.85, 0.83), 'g_wood': (0.5, 0.36, 0.22),
+           'g_t_onyx': (1.0, 0.7, 0.35), 'g_t_frame': (0.26, 0.21, 0.15), 'g_t_leather': (0.2, 0.12, 0.08), 'g_t_rug': (0.3, 0.07, 0.06), 'g_t_window': (0.12, 0.2, 0.28), 'g_t_spandrel': (0.08, 0.1, 0.12)}
+    sc = bpy.context.scene
+    for g, v in G.items():
+        if not v or g in ('g_ceiling', 'hall.g_ceiling', 'g_glass'): continue           # (ceilings and glass off: the camera looks in)
+        me = bpy.data.meshes.new(g)
+        me.from_pydata([tuple(p) for p, n, uv in v], [], [(i, i + 1, i + 2) for i in range(0, len(v), 3)]); me.update()
+        ob = bpy.data.objects.new(g, me); sc.collection.objects.link(ob)
+        m = bpy.data.materials.new(g); c = col.get(g.split('.')[-1], (0.6, 0.6, 0.6)); m.diffuse_color = (c[0], c[1], c[2], 1.0); me.materials.append(m)
+    sc.render.engine = 'BLENDER_WORKBENCH'
+    sh = sc.display.shading; sh.light = 'STUDIO'; sh.color_type = 'MATERIAL'; sh.show_cavity = True; sh.show_backface_culling = True
+    sc.render.resolution_x, sc.render.resolution_y = 1280, 720
+    sc.world = bpy.data.worlds.new('w'); sc.world.color = (0.55, 0.65, 0.78)
+    cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
+    cam.clip_start = 0.05; cam.clip_end = 2000.0
+    ax, ay = XA0, 13.8
+    shots = [('apt_top', (ax + 6.0, ay + 4.5, FLZ + 3.3), (ax + 6.0, ay + 4.6, FLZ), 9.0), ('apt_in', (ax + 5.6, ay + 0.6, FLZ + 1.7), (ax + 6.5, ay + 8.0, FLZ + 1.2), 14.0),
+             ('apt_bed', (ax + 6.5, ay + 7.5, FLZ + 1.7), (ax + 11.5, ay + 5.0, FLZ + 0.6), 16.0), ('apt_kitchen', (ax + 6.5, ay + 4.0, FLZ + 1.7), (ax + 1.0, ay + 1.0, FLZ + 0.9), 16.0),
+             ('hall', (CORE + 1.8, -12.0, FLZ + 1.7), (CORE + 1.6, 10.0, FLZ + 1.2), 16.0), ('corridor', (CORE + 1.0, 11.6, FLZ + 1.7), (TX + 6.0, 11.7, FLZ + 1.3), 16.0),
+             ('lift_in', (CORE + 1.5, LIFT_Y[3] + 1.1, FL + 1.6), (CORE - 2.5, LIFT_Y[3] + 1.1, FL + 1.3), 14.0),
+             ('lobby_lifts', (TX + 2.0, 4.0, 2.2), (CORE, 14.0, 2.0), 18.0), ('outside', (ax - 14.0, ay + 60.0, FLZ + 8.0), (ax + 6.0, ay + 7.0, FLZ + 1.5), 60.0)]
+    for (nm, at, to, lens) in shots:
+        co.location = at
+        co.rotation_euler = (Vector(to) - Vector(at)).to_track_quat('-Z', 'Y').to_euler()
+        cam.lens = lens
+        sc.render.filepath = os.path.join(out_dir, 'tower_' + nm + '.png')
+        bpy.ops.render.render(write_still=True)

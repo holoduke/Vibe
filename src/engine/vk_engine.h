@@ -2899,6 +2899,12 @@ private:
     struct WorldDoors;
     WorldDoors* wdoors_ = nullptr;
     void      wdoor_tick(float dt);
+    // THE TOWER'S INSIDE (places/tower.cpp; engine/tower.h): the two-car lifts, the apartment as home.
+    void      tower_tick(float dt);
+    void      tower_lift_press(int shaft, int stop);      // the key at a stop's doors (0 the lobby, 1 floor 33), for a scene
+    int       tower_lift_at(bool* riding = nullptr) const; // the stop of the car the player is in (-1: none)
+    bool      tower_home();                                // the player to the apartment (anchor apartment_spawn)
+    bool      tower_cue(std::string_view what, bool open); // a scene's cue by name: lobby_lift, lift_car, floor_lift, floor_car, apartment_door
     void      wdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      wdoor_player_colliders(std::vector<collision::AABB>& out) const;
     bool      wdoor_use();

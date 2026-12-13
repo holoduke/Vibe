@@ -338,6 +338,18 @@ def d_garage(name='garage', w=2.8, h=2.2):
     box(gf, (-0.03, -0.03, 0.0), (0.0, 0.03, h)); box(gf, (w, -0.03, 0.0), (w + 0.03, 0.03, h))
 
 
+def d_lift(name='lift', w=1.1, h=2.4):
+    """A lift's sliding leaf (2026-12-13, the tower): flush brushed steel, a shallow pressed field, a rubber meeting
+    edge. No handle, no glass: nobody looks into a shaft, and a ride is not watched from the landing."""
+    SIZES[name] = (w, h, 0.04)
+    t = 0.04
+    rbox(grp(name, 'leaf', 'steel'), (0.0, -t / 2, 0.0), (w, t / 2, h), 0.003, 2)
+    for s in (1.0, -1.0):
+        y0, y1 = sorted((s * t / 2, s * (t / 2 + 0.004)))
+        rbox(grp(name, 'leaf', 'steel'), (0.10, y0, 0.14), (w - 0.10, y1, h - 0.14), 0.002, 2)      # (steel, not chrome: a chrome field was a mirror of the whole lobby)
+    box(grp(name, 'leaf', 'rubber'), (w - 0.004, -t / 2, 0.0), (w + 0.006, t / 2, h))
+
+
 def d_ward(name='ward', w=0.95, h=2.1):
     """One leaf of a hospital's double doors: flush laminate, a tall vision panel, a push plate and a pull, a
     steel kick plate and a bumper rail for the trolleys."""
@@ -407,6 +419,7 @@ d_glass_slide('slide_tall', 1.4, 2.7)
 d_glass_swing('lobby', 1.3, 2.93)
 d_office('cabin', 0.96, 2.02)
 d_plank('keep', 1.4, 2.6)
+d_lift()
 
 # THE OTHER HAND: a leaf that swings the other way has its knuckles and its closer on the other face - each design
 # once more, mirrored through its middle plane ("<design>~": doors.cpp takes it for a leaf whose yaw grows as it opens).

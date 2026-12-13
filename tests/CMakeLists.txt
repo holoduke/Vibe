@@ -41,6 +41,7 @@ add_executable(vibe_tests
     test_seat.cpp
     test_spotting.cpp
     test_police_station.cpp
+    test_tower.cpp
     test_station_play.cpp
     test_custody.cpp
     test_officer_scene.cpp

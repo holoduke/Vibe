@@ -821,6 +821,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/race_game.cpp
     src/engine/vk_engine/places/spotting.cpp
     src/engine/vk_engine/places/tow_yard.cpp
+    src/engine/vk_engine/places/tower.cpp
     src/engine/vk_engine/people/talk.cpp
     src/engine/vk_engine/story/story.cpp
     src/engine/vk_engine/story/story_atlas.cpp

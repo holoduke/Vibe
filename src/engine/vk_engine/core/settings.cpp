@@ -69,6 +69,7 @@ void VulkanEngine::reset_player() {
     if (!terrain_data_.heights.empty()) {
         player_.position.y += 16.0f;
     }
+    if (game_.home_tower && tower_home()) return;      // (the setting `home_tower`: home is the apartment - places/tower.cpp)
     log::info("player reset to spawn");
 }
 
@@ -762,6 +763,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("player_mbricks", s.game_.player_mbricks);      // (0 off, 1 selective, 2 all: anim/mbricks_policy.h)
     f("people_mh", s.game_.people_mh);
     f("minimap", s.game_.minimap);
+    f("home_tower", s.game_.home_tower);
     f("dev_editor", s.game_.dev_editor);          // (the world editor for a developer: settings_types.h editor_allowed)
     f("player_pos_x", s.player_.position.x);
     f("player_pos_y", s.player_.position.y);
