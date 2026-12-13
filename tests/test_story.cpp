@@ -517,3 +517,26 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     CHECK(fade_level(I, 45.0f, c) == 0.0f);                          // the dip to black before the tower is over
     CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
 }
+
+TEST_CASE("story: a place's lift and doors on cue (act lift / act door), in time order, each once", "[story]") {
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 0 0 0\n act 9 door apartment_door open\n act 4 lift 3 0\n"
+                        "actor r player at @m 0 0 0\n act 6 door lift_car close\n act 6.5 walk 2 2\n act 12 door floor_car open\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const auto all = place_cues(S, -1.0f, 30.0f);
+    REQUIRE(all.size() == 4);
+    CHECK((all[0].lift && all[0].shaft == 3 && all[0].stop == 0 && all[0].t == 4.0f));
+    CHECK((!all[1].lift && all[1].door == "lift_car" && !all[1].open));
+    CHECK((all[2].door == "apartment_door" && all[2].open));
+    CHECK((all[3].door == "floor_car" && all[3].open));
+    // a frame's window takes what it has just passed, not what is due exactly at its start
+    CHECK(place_cues(S, 4.0f, 6.0f).size() == 1);
+    CHECK(place_cues(S, 3.9f, 4.0f).size() == 1);
+    CHECK(place_cues(S, 12.0f, 20.0f).empty());
+    // the walk between them is still a walk
+    CHECK_THAT(stance_at(S.actors[size_t(S.actor("r"))], 9.0f).walked, WithinAbs(0.0, 1e-6));
+    // bad lines are errors with their words
+    CHECK(!parse("scene t\nlength 3\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor m mark at 0 0 0\n act 1 door x ajar\n").errors.empty());
+    CHECK(!parse("scene t\nlength 3\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor m mark at 0 0 0\n act 1 lift 3\n").errors.empty());
+}

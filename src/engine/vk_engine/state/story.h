@@ -55,6 +55,7 @@ struct VulkanEngine::StoryState {
     glm::vec3 eye{0.0f}; glm::mat4 view{1.0f}; float fov = 40.0f; bool have_view = false;
     // sound
     size_t next_cue = 0;
+    float  place_cue_t = -1.0f;         // (round 8) the clock up to which the place cues (act lift / act door) are done
     uint32_t music = 0;
     float duck = 1.0f, duck_to = 1.0f, duck_rate = 0.0f;      // the whole mix's gain under the scene (`duck`): now, where it goes, per second
     struct Src { uint32_t id = 0; int follow = -1; glm::vec3 at{0.0f}; float until = -1.0f, vol = 1.0f; bool music_like = false; };

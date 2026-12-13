@@ -69,6 +69,8 @@
 //                                      a bus: speed <m/s> [<s>] - its speed changes to that over s seconds (0 stops it: rail_run)
 //                                      | doors <0|1> - its doors shut / open
 //                                      | dust <k> - the dust in its wake x k from t on (0: none - on a clean road)
+//                                      any actor (round 8, a place's doors): lift <shaft> <stop> - the key at that lift stop's doors
+//                                      | door <name> open|close - a place's door by its name (the tower's: place_cues)
 //   end <t>                            the scene hands over at t (default: length)
 //   clear package <id> [cars] [people] while the scene plays, that place package's parked cars are not drawn and not solid,
 //                                      and the NPC world's people and cars on its plot are hidden; back when it ends
@@ -125,7 +127,7 @@ struct Cue {
     bool positional = false; Place at; int follow = -1; std::string follow_name;
 };
 struct Act { float t = 0; std::string what; float a = 0, b = 0; Place at; bool has_at = false; float yaw = 0; bool has_yaw = false;
-             float c = -1.0f; bool off = false; int n = 0; };      // (n: how many numbers the line gave)      // (gaze: a yaw, b pitch, c the blend's seconds (< 0: kGazeBlend); off: the look let go)
+             float c = -1.0f; bool off = false; int n = 0; std::string word; };      // (n: how many numbers the line gave)      // (gaze: a yaw, b pitch, c the blend's seconds (< 0: kGazeBlend); off: the look let go)
 struct Actor {
     std::string name, kind;
     Place at; float yaw = 0;          // degrees in the scene's frame
@@ -371,6 +373,12 @@ inline Seq parse(const std::string& text) {
                 if (i + 1 < w.size() && w[i] == "yaw" && num(w[i + 1], X.yaw)) X.has_yaw = true;
                 // (step_out <place> [yaw <deg>] [<s>]: its seconds - "scenewalk")
                 if (const size_t j = X.has_yaw ? i + 2 : i; X.what == "step_out" && j < w.size() && num(w[j], X.a)) X.n = 1;
+            } else if (X.what == "door") {           // (door <name> open|close: a door of a place by its name, on cue - the tower's)
+                if (i + 2 != w.size() || (w[i + 1] != "open" && w[i + 1] != "close")) { err("act door: <name> open|close"); continue; }
+                X.word = w[i]; X.a = w[i + 1] == "open" ? 1.0f : 0.0f; X.n = 1;
+            } else if (X.what == "lift") {           // (lift <shaft> <stop>: the key at that stop's doors)
+                if (i + 2 != w.size() || !num(w[i], X.a) || !num(w[i + 1], X.b)) { err("act lift: <shaft> <stop>"); continue; }
+                X.n = 2;
             } else if (X.what == "gaze") {           // (gaze <yaw> <pitch> [<s>] | gaze off [<s>])
                 bool ok = true;
                 if (i < w.size() && w[i] == "off") { X.off = true; ++i; }
@@ -550,6 +558,22 @@ inline Stance stance_at(const Actor& A, float t) {
         }
     }
     return z;
+}
+
+// ---- a place's lifts and doors on cue (2026-12-13, round 8: the tower) -------------------------------------------------
+// `act <t> lift <shaft> <stop>` (the key at that stop's doors) and `act <t> door <name> open|close` (a door of the place by
+// its name - the tower's `lobby_lift`, `lift_car`, `floor_lift`, `floor_car`, `apartment_door`), under any actor. The engine
+// asks each frame for those whose time it has just passed: t0 < t <= t1, in time order.
+struct PlaceCue { float t = 0.0f; bool lift = false; int shaft = 0, stop = 0; std::string door; bool open = false; };
+inline std::vector<PlaceCue> place_cues(const Seq& S, float t0, float t1) {
+    std::vector<PlaceCue> out;
+    for (const Actor& A : S.actors) for (const Act& X : A.acts) {
+        if (!(X.t > t0 && X.t <= t1)) continue;
+        if (X.what == "lift" && X.n == 2) { PlaceCue c; c.t = X.t; c.lift = true; c.shaft = int(std::lround(X.a)); c.stop = int(std::lround(X.b)); out.push_back(c); }
+        else if (X.what == "door" && !X.word.empty()) { PlaceCue c; c.t = X.t; c.door = X.word; c.open = X.a > 0.5f; out.push_back(c); }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const PlaceCue& x, const PlaceCue& y) { return x.t < y.t; });
+    return out;
 }
 
 // ---- levels at a time -----------------------------------------------------------------------------------------

@@ -7,7 +7,7 @@
 #   t 10.5 at the stone (s 151440) - t 15.8 .. 23.3 along the bay's west shore, the water on its right (s 151570 .. 151750)
 #   - t 23.3 .. 28.3 toward the bend at the bay's head - t 28.3 .. 33.3 round it, along the north shore (s 151870 .. 151990)
 scene intro
-length 85.1
+length 104.4
 # the access road to the power station, its last straight in the open land before the station; looking north along it
 anchor 1385 -2996 0
 # a dry, mild December morning (2026-12-11, intro3: "more in the morning"): the clock at 6.2, the sun 2.4 degrees up -
@@ -105,9 +105,15 @@ shot 28.3
 #      behind the rocket and crosses to the right, into the low sun at the picture's upper right; the drone slides on
 #      round the rocket and rises (the rocket moves against the road). `@pad r u f`: the pad's middle (1500, 830), u over
 #      its terrace (36 m); the rocket stands on its mount, 20 .. 96 m ----
+#      ROUND 8 (the owner: the rocket was cut off at the top, the gantry dominated, the bus a dot, the fuel tanks filled the
+#      corner): now from beyond the coast road (which runs south 180 - 190 m east of the pad, at the terrace's level), 245 m
+#      east of the pad (clear of the trees at 300) and 10 m up - looking west at the WHOLE rocket (24 mm), a tall silhouette with the low sun behind it (this shot's own `env`: the
+#      sun 5 degrees up in the west-south-west, for this shot only - the place is its own and a fade follows); the bus
+#      crosses the picture right to left between, 60 m off (a fifth of its width), and the lens slides 24 m south along the road for parallax ----
+env at 33.4 hour 7.0 sun 5 255 clouds 0.04 haze 2.3 dry exposure -0.9
 shot 33.4
-  key 33.4 pos @pad -95 62 70   look @pad 90 10 -125   mm 24
-  key 38.5 pos @pad -84 70 82   look @pad 90 10 -125   mm 24
+  key 33.4 pos @pad 245 10 -45    look @pad 0 30 -20   mm 24
+  key 38.5 pos @pad 245 10.5 -66  look @pad 0 30 -28   mm 24
 # the dip to black is the rest of the journey; the picture comes back in the tower's car park
 fade 37.7 0.8 black out
 fade 38.8 0.8 black in
@@ -178,9 +184,8 @@ shot 63.3 handheld 0.25 fill 1.1
 # ---- THE WAY HOME (2026-12-13, round 3; the owner: "walks into the skyscraper, takes the elevator to a mid level floor
 #      and enters his apartment"). What the tower HAS today: the plaza, two automatic sliding doors, one lobby room (marble
 #      floor, desk, onyx wall, six lift FRONTS in the core's east face - steel panels that do not move, an indicator over
-#      each). No lift car, no floor above the lobby, no corridor, no apartment (the places' session is building them). So
-#      the way home goes as far as the lift's doors and ends there; shots 19 - 22 below are PLACEHOLDERS, commented out,
-#      with the anchors' names the tower's package will bring - to be filled in before the title.
+#      each). No lift car, no floor above the lobby, no corridor, no apartment (the places' session is building them). (Round 8:
+#      the inside came - shots 18 - 23 below go up to his apartment.)
 # ---- shot 16: ACROSS THE FORECOURT (35 mm; round 5) - three-quarter from before him, the drone backing away at his pace
 #      on the pavers north of the paved way: he walks from the bus stop toward the tower, the car park and the morning
 #      behind him. (The scene's camera carries the player's own capsule, and that opens automatic doors too: no camera
@@ -193,26 +198,44 @@ shot 66.6 fill 0.6
 shot 71.6 fill 0.8
   key 71.6 pos @tower -37.5 1.55 2.2   look @tower -30.0 1.55 0.0   mm 35 focus @ritler fstop 4
   key 77.0 pos @tower -41.5 1.55 2.9   look @tower -34.0 1.55 0.0   mm 35 focus @ritler fstop 4
-# ---- shot 18: TO THE LIFT (35 mm, f/2.8; round 4) - from the lift's doors looking back at him: he comes up, stops and looks
-#      up at the indicator over the lens, the lobby and its daylight soft behind him. (From here the core's wall is not in
-#      the picture: it is speckled black - the lobby's own lighting, the places' side.) The title; black ----
+# ---- THE WAY HOME, round 8 (2026-12-13): the tower's inside is there (assets/places/tower, the places' session): the lift,
+#      floor 33, his corridor and his apartment. Its anchors (tower.col) are in the place's frame - world = (1768, 66, 4096) +
+#      (x, y, z) - so `@tower x y -z` (the mark's forward is north). The story's lift is shaft 3 (tower::kStoryShaft): its
+#      landing `lobby_lift` (-58.4, 0.22, -11.4) = `@tower -58.4 0.22 11.4`, its car `lift_car` 2.95 m further west; the
+#      same car 132 m up is `floor_car`. The scene does not ride: it cuts from the lobby's car to floor 33's (tower_tick
+#      lets no ride start while a scene plays). Doors: a standing actor opens a lift's within 2.4 m and shuts it ONCE as he
+#      comes into the car; his flat's door opens within 1.8 m; `act .. lift` / `act .. door` cue them by name.
+# ---- shot 18: THE CALL (32 mm, f/2.8) - from beside the lift's landing, along the core's wall: he comes up to the
+#      doors, presses the key, looks up at the indicator; the doors open ----
 shot 77.0 fill 0.7
-  key 77.0 pos @tower -59.55 1.72 -8.45   look @tower -57.0 1.60 -9.2   mm 35 focus @ritler fstop 2.8
-  key 85.1 pos @tower -59.55 1.70 -8.55   look @tower -57.0 1.66 -9.2   mm 35 focus @ritler fstop 2.8
-# ---- PLACEHOLDERS (not played: the tower has none of this yet; anchors by the names its package is to bring) ----
-# shot 19: THE LIFT'S DOORS - they open, he steps in (act .. step_out @lift_car), turns, they close on him; the indicator counts.
-#   shot <t>   key .. pos @lobby_lift 2.5 1.6 1.5   look @lift_car 0 1.5 0   mm 35
-# shot 20: THE CORRIDOR on his floor - the lift's doors open at @floor_lift, he walks the corridor (@corridor_1 .. @corridor_n).
-#   shot <t>   key .. pos @corridor_n 0 1.6 0   look @floor_lift 0 1.5 0   mm 40
-# shot 21: HIS DOOR - at @apartment_door he opens it (the door must open on cue) and goes in; from inside: @apartment_inside.
-#   shot <t>   key .. pos @apartment_inside 0 1.6 0   look @apartment_door 0 1.5 0   mm 28
-# shot 22: AT THE WINDOW - he puts his bag down and stands at @apartment_window, the island below from mid height; the title.
-#   shot <t>   key .. pos @apartment_inside 0 1.7 0   look @apartment_window 0 1.6 0   mm 24
-#   handover @apartment_spawn 0 0 0
-card 79.2 84.2 1.5 VIBE
-fade 82.8 1.4 black out
-# ... and he plays on in the lobby before the lifts (in his apartment, when the tower has one: `handover @apartment_spawn`)
-handover @tower -57.6 0.22 -9.2 yaw -90
+  key 77.0 pos @tower -57.4 1.66 14.4   look @tower -59.2 1.45 11.2   mm 32 focus @ritler fstop 2.8
+  key 80.6 pos @tower -57.5 1.66 14.2   look @tower -59.4 1.45 11.3   mm 32 focus @ritler fstop 2.8
+# ---- shot 19: IN (35 mm) - from the lobby, square to the lift: he steps into the car; its doors close on him ----
+shot 80.6 fill 0.8
+  key 80.6 pos @tower -54.2 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.5 fstop 4
+  key 83.4 pos @tower -54.5 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.2 fstop 4
+# ---- shot 20: THE RIDE (32 mm, f/2.8) - inside the car, by its doors: his face, eyes on the floors going by over the
+#      doors; two and a half seconds of the six ----
+shot 83.4 fill 1.0
+  key 83.4 pos @tower -60.15 1.80 11.95   look @tower -61.35 1.92 11.35   mm 32 focus @ritler fstop 2.8
+  key 86.0 pos @tower -60.20 1.80 11.90   look @tower -61.35 1.92 11.35   mm 32 focus @ritler fstop 2.8
+# ---- shot 21: FLOOR 33 - THE CORRIDOR (28 mm), one take: from the corridor's end, the lift's doors open on him and he
+#      walks toward the lens, which backs away before him ----
+shot 86.0 fill 0.8
+  key 86.0 pos @tower -55.2 133.80 11.5   look @tower -61.0 133.40 11.4   mm 28 focus @ritler fstop 4
+  key 91.6 pos @tower -52.3 133.80 11.5   look @tower -56.5 133.55 11.4   mm 28 focus @ritler fstop 4
+# ---- shot 22: HIS DOOR (28 mm) - from inside the apartment: the door opens and he comes in ----
+shot 91.6 fill 0.8
+  key 91.6 pos @tower -52.9 133.75 15.6   look @tower -54.0 133.50 12.0   mm 28 focus @ritler fstop 4
+  key 95.2 pos @tower -52.8 133.75 15.9   look @tower -54.0 133.40 13.5   mm 28 focus @ritler fstop 4
+# ---- shot 23: AT THE WINDOW (24 mm) - from behind him: he crosses the room to the window, the island below in the
+#      morning light; a slow push; the title; black. He plays on here, inside the apartment ----
+shot 95.2 fill 0.6
+  key 95.2  pos @tower -55.0 133.90 15.4   look @tower -49.0 132.60 25.0   mm 24
+  key 104.0 pos @tower -54.0 133.85 17.4   look @tower -48.6 132.50 25.4   mm 24
+card 99.8 104.4 1.5 VIBE
+fade 103.0 1.4 black out
+handover @tower -50.9 132.22 21.6 yaw 31
 
 # ---- actors ----
 # (part 2: its rails end where it is when the picture has gone black, 33.4 s - the journey goes on with `bus2`)
@@ -249,6 +272,7 @@ clear box 1632 55 325 36 40 190 cars
 # stay), and on the access road of part 1: wherever a bus of the scene drives, no other vehicle is on its way - it is on
 # rails and would go through one (the game's rule: vehicles never pass through each other)
 clear box 1600 40 930 45 30 150 cars
+clear box 1676 36 886 25 20 80 cars
 clear box 1774.25 67 4120 2.2 6 48 cars
 clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
@@ -277,9 +301,24 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 66.9 walk 7.0 4.8
   act 71.6 stand @tower -27.4 0.21 0 yaw -90
   act 71.7 walk 8.0 5.4
-  act 77.0 stand @tower -55.2 0.22 -9.2 yaw -90
-  act 77.1 walk 3.1 2.6
-  act 80.0 gaze 0 18 1.2
+  act 77.0 stand @tower -55.2 0.22 11.4 yaw -90
+  act 77.1 walk 3.0 2.4
+  act 79.4 lift 3 0
+  act 79.6 gaze 0 18 0.8
+  act 80.5 gaze off 0.4
+  act 80.6 walk 2.95 2.2
+  act 83.4 stand @tower -61.35 0.22 11.4 yaw 90
+  act 83.4 door lift_car close
+  act 83.5 gaze 0 16 0.6
+  act 85.9 gaze off 0.3
+  act 86.0 stand @tower -61.35 132.22 11.4 yaw 90
+  act 86.4 door floor_car open
+  act 87.2 walk 6.9 4.3
+  act 91.6 stand @tower -54.0 132.22 11.2 yaw 0
+  act 91.8 door apartment_door open
+  act 92.3 walk 3.6 2.9
+  act 95.2 stand @tower -53.6 132.22 16.8 yaw 31
+  act 95.6 walk 5.4 4.6
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
@@ -326,4 +365,4 @@ sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0
 music_vol 75.5 0.3 fade 2.0
-music_stop 82.6 fade 2.6
+music_stop 102.2 fade 2.2

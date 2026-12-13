@@ -169,7 +169,7 @@ bool VulkanEngine::story_start(const std::string& name) {
     S.seq = std::move(seq); S.name = name;
     scene_clear_set(S.seq.clears);      // (`clear`: parked cars and the NPC world's people out of the picture - places/package_stream.cpp)
     S.active = true; S.t = 0.0f; S.preroll = kPreroll; S.ending = false; S.end_k = 0.0f;
-    S.next_cue = 0; S.last_shot = -1; S.have_view = false; S.prev_skip = true;
+    S.next_cue = 0; S.last_shot = -1; S.place_cue_t = -1.0f; S.have_view = false; S.prev_skip = true;
     S.srcs.clear();
     S.typed_heard.clear();             // (2026-12-13: kept from the last showing, the title was typed without its keys the second time)
     // ---- what the player has now, to give back
@@ -527,6 +527,13 @@ void VulkanEngine::story_tick(float dt) {
             log::infof("[story] %.2f s: sound %s%s", double(S.t), Q.file.c_str(), q.id ? "" : " (could not be played)");
         }
     }
+    // ---- a place's lifts and doors on cue (round 8: `act .. lift` / `act .. door`, st::place_cues) - the tower's
+    for (const st::PlaceCue& c : st::place_cues(S.seq, S.place_cue_t, S.t)) {
+        if (c.lift) tower_lift_press(c.shaft, c.stop);
+        else if (!tower_cue(c.door, c.open)) log::warnf("[story] %.2f s: no door '%s' to %s", double(S.t), c.door.c_str(), c.open ? "open" : "close");
+        log::infof("[story] %.2f s: %s", double(S.t), c.lift ? "a lift's key" : c.door.c_str());
+    }
+    S.place_cue_t = S.t;
     S.duck += std::clamp(S.duck_to - S.duck, -S.duck_rate * dt, S.duck_rate * dt);
     g_story_duck = S.duck;
     // ---- a typed card's keys (st::typed_times): one click a letter, the space bar's own for a space - four keys taken by

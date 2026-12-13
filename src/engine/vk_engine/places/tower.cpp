@@ -54,6 +54,7 @@ struct TowerState {
     tower::Ride ride;
     long frame = 0;
     bool home_done = false, test_done = false;
+    int story_in = -1;                            // the car the scene's actor stood in last frame (round 8: shut once, as he comes in)
 };
 TowerState g_tw;
 bool log_on() { static const bool on = std::getenv("VIBE_LOG_TOWER") != nullptr; return on; }
@@ -198,10 +199,12 @@ void VulkanEngine::tower_tick(float dt) {
             if (story_player_stands(v)) {
                 const glm::vec3 a = ps.seat_pos;
                 const int in = tower::car_of(T.cars, a);
+                const bool came_in = in >= 0 && in != T.story_in;      // (shut ONCE as he comes in: a scene's cue may open them again while he is in it - he gets out at floor 33)
+                T.story_in = in;
                 for (size_t c = 0; c < T.cars.size(); ++c) {
                     const glm::vec3 d = a - T.cars[c].front();
                     if (std::abs(d.y) > 1.5f) continue;
-                    if (in == int(c)) tw_wish(T.leaves[c], 0);
+                    if (in == int(c)) { if (came_in) tw_wish(T.leaves[c], 0); }
                     else if (glm::length(glm::vec2(d.x, d.z)) < 2.4f) tw_wish(T.leaves[c], 1);
                 }
                 if (!T.flat.empty()) { const float d = glm::distance(a, T.flat_mid); if (d < 1.8f) tw_wish(T.flat, 1); else if (d > 2.6f && d < 12.0f) tw_wish(T.flat, 0); }
@@ -230,6 +233,8 @@ void VulkanEngine::tower_tick(float dt) {
             }
         }
     }
+    // (while a scene plays the player's body is its camera: no ride - the scene cuts from car to car itself, round 8)
+    if (story_active()) { T.ride = tower::Ride{}; return; }
     // THE RIDE of this machine's player
     const int car = tower::car_of(T.cars, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f));      // (his feet)
     const float open = car >= 0 ? tw_open(T, car) : 0.0f;
