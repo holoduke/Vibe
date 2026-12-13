@@ -2905,6 +2905,11 @@ private:
     int       tower_lift_at(bool* riding = nullptr) const; // the stop of the car the player is in (-1: none)
     bool      tower_home();                                // the player to the apartment (anchor apartment_spawn)
     bool      tower_cue(std::string_view what, bool open); // a scene's cue by name: lobby_lift, lift_car, floor_lift, floor_car, apartment_door
+    bool      tower_use();                                 // E at a lift's button the eye looks at (game_loop.cpp's chain)
+    bool      tower_button_looked() const;                 // ... one is looked at (the doors' prompt gives way)
+    void      tower_hud();                                 // its prompt
+    void      tower_parts(std::vector<const CastleMeshGpu*>& out) const;      // the floor indicators' digits (signals_parts)
+    void      tower_destroy();                             // their parts, the hum (shutdown)
     void      wdoor_parts(std::vector<const CastleMeshGpu*>& out) const;
     void      wdoor_player_colliders(std::vector<collision::AABB>& out) const;
     bool      wdoor_use();

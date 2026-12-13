@@ -150,6 +150,7 @@ void VulkanEngine::build_hud_ui() {
     draw_game_hud();          // health, weapon, slots, frame rate (ui_gamehud.cpp; asks hud_set itself)
     if (hs.minimap) draw_minimap();     // the minimap (ui_map.cpp: asks the settings and the state itself)
     if (hs.rocket) draw_rocket_hud();   // launch prompt, count, mission panel (rocket.cpp)
+    tower_hud();                        // a lift's button the eye looks at (places/tower.cpp)
     wdoor_hud();                        // a door within reach: the key and what it does (doors.cpp)
     sleep_hud();                        // a bed within reach: the key; in bed: the dark, the night that passed (player/sleep.cpp)
     seat_hud();                         // a free seat within reach: the key; seated: get up (player/seat.cpp)

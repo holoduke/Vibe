@@ -423,7 +423,7 @@ bool VulkanEngine::wdoor_use() {
 
 // The prompt, as the jukebox's: the key and what it does.
 void VulkanEngine::wdoor_hud() {
-    if (!wdoors_ || state_ != State::Playing || wdoors_->look < 0 || story_active()) return;      // (no prompt in a scene: its camera is the player's eye - story round 8)
+    if (!wdoors_ || state_ != State::Playing || wdoors_->look < 0 || story_active() || tower_button_looked()) return;      // (no prompt in a scene - story round 8; a lift's button before the eye has its own)
     const WorldDoors& W = *wdoors_;
     const size_t k = size_t(W.look);
     const server::World& SW = srv_world();

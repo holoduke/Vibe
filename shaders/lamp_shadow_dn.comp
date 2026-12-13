@@ -6,7 +6,7 @@
 // The lighting pass gives every lamp in a pixel's choice ONE shadow ray a frame, to a random point of the lamp; which
 // lamps a pixel takes is itself a random pick. In a half shade - and wherever the picture has had little time to settle:
 // the camera moving, a wall just come into view - that is a per-pixel stipple of lit and unlit that the upscaler kept.
-// The lighting pass leaves for each pixel the shadowed lamps' diffuse light before their rays (U) and what the rays took
+// The lighting pass leaves for each pixel the shadowed lamps' light - diffuse x albedo AND the highlight (2026-12-13) - before their rays (U) and what the rays took
 // away (E) (deferred_lighting.frag "THE LAMPS' SHADOW, FILTERED"; binding 45). Here:
 //   * space:  E and U (luminance) are summed over the alike pixels of the 3 x 3 round this one - the same plane (distance
 //             along the normal) and the same facing. Every other pixel (2 px apart) while the history is short.
@@ -14,7 +14,7 @@
 //             held only where the view depth there agrees), up to 1/10 new a frame;
 //   * share:  f = E / U of the two blends (a ratio of averages: the random pick of lamps leaves no bias), held within
 //             the 3 x 3's own range of E / U +- 0.2 - a shadow that moves in (or out) is taken at once, a short history then;
-//   * back:   the pixel's light += albedo x (E - U x f): its lamp light is put back as U x (1 - f).
+//   * back:   the pixel's light += haze x (E - U x f): its lamp light is put back as U x (1 - f) (d: what the haze leaves).
 // The lamps' light itself, the albedo and the highlights stay this pixel's own: only the shadow's share is smoothed,
 // over a pixel or so - a contact shadow stays sharp. The history (binding 46/47 by turn): E, U, frames, view depth.
 #include "depth_conv.glsl"

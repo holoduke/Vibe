@@ -26,6 +26,8 @@ ZONES_IN = []                                # (set, lo, hi, metres)
 LIFTS = []                                   # (lift, stop, x, y, z): a car's middle on its floor
 LAMPS_IN = []                                # (x, y, z, strength): the upper floor's and the cars' lamps
 BEDS = []                                    # (mid, head, width)
+SIGNS = []                                   # (shaft, stop, kind 0 landing 1 over the car's door 2 the car's panel, centre, outward normal (x, y), w, h): the floor indicators
+BTNS = []                                    # (shaft, stop, kind 0 call 1 the car's panel, the floor it asks for (-1: not served), centre, outward normal (x, y))
 
 
 def anchor(name, x, y, z, fx, fy): ANCH.append((name, x, y, z, fx, fy))
@@ -52,7 +54,7 @@ def lift_car(k, zb, st, stop):
     box(st + 'g_l_panel', (xb, y0, fz), (xf - 0.28, y0 + 0.04, fz + 2.41))                          # sides
     box(st + 'g_l_panel', (xb, y0 + 2.16, fz), (xf - 0.28, y0 + 2.2, fz + 2.41))
     box(st + 'g_ceiling', (xb, y0, fz + 2.41), (xf, y0 + 2.2, fz + 2.45))
-    box(st + 'g_light', (xb + 0.5, y0 + 0.4, fz + 2.39), (xf - 0.7, y0 + 1.8, fz + 2.41))           # a lit ceiling panel
+    box(st + 'g_l_ceil', (xb + 0.6, y0 + 0.5, fz + 2.39), (xf - 0.8, y0 + 1.7, fz + 2.41))           # a lit ceiling panel (tower2: a soft diffuser, not a flare over his head in the scene)
     box(st + 'g_l_mirror', (xb + 0.04, y0 + 0.25, fz + 0.95), (xb + 0.05, y0 + 1.95, fz + 2.25))    # the mirror
     for (a, b) in (((xb + 0.10, y0 + 0.15), (xb + 0.10, y0 + 2.05)), ((xb + 0.3, y0 + 0.10), (xf - 0.6, y0 + 0.10)), ((xb + 0.3, y0 + 2.10), (xf - 0.6, y0 + 2.10))):
         cyl(st + 'g_t_brass', (a[0], a[1], fz + 0.9), (b[0], b[1], fz + 0.9), 0.02, 8)             # the handrail
@@ -60,9 +62,13 @@ def lift_car(k, zb, st, stop):
     # the panel beside the door: a floor indicator, the floor's buttons
     box(st + 'g_black', (xf - 0.6, y0 + 0.04, fz + 0.95), (xf - 0.32, y0 + 0.06, fz + 1.75))
     box(st + 'g_lcd', (xf - 0.55, y0 + 0.06, fz + 1.55), (xf - 0.37, y0 + 0.065, fz + 1.7))
+    SIGNS.append((k, stop, 2, (xf - 0.46, y0 + 0.066, fz + 1.625), (0.0, 1.0), 0.18, 0.15))
     for j in range(4): box(st + ('g_light' if j == (0 if stop == 0 else 3) else 'g_metal'), (xf - 0.5, y0 + 0.06, fz + 1.02 + j * 0.12), (xf - 0.42, y0 + 0.068, fz + 1.10 + j * 0.12))
+    for j in range(4):      # (the buttons as the game knows them: the bottom one the lobby, the top one floor 33, the two between not served)
+        BTNS.append((k, stop, 1, 0 if j == 0 else 1 if j == 3 else -1, (xf - 0.46, y0 + 0.069, fz + 1.06 + j * 0.12), (0.0, 1.0)))
     box(st + 'g_lcd', (xf - 0.24, y0 + 0.8, fz + 2.2), (xf - 0.235, y0 + 1.4, fz + 2.34))           # over the door, inside
-    LAMPS_IN.append((xb + 1.2, y0 + 1.1, fz + 2.2, 0.9))
+    SIGNS.append((k, stop, 1, (xf - 0.241, y0 + 1.1, fz + 2.27), (-1.0, 0.0), 0.6, 0.14))
+    LAMPS_IN.append((xb + 1.2, y0 + 1.1, fz + 2.2, 0.6))      # (tower2: 0.9 lit his head too hard in the scene)
     # the doors: a landing pair in the front's face, the car's pair 14 cm behind it
     for x in (xf - 0.05, xf - 0.19):
         put_pair('lift', 'l', 0, (x, y0 + 1.1, fz), 90.0, 1.1, 2.41, 1.07, 1.3, 5.0, 'steel')
@@ -76,8 +82,10 @@ def lift_front(g, k, zb, working):
     box(g + 'g_t_brass', (CORE, y + 2.2, fz), (CORE + 0.10, y + 2.32, fz + 2.53))
     box(g + 'g_t_brass', (CORE, y - 0.12, fz + 2.41), (CORE + 0.10, y + 2.32, fz + 2.53))
     box(g + 'g_lcd', (CORE + 0.02, y + 0.85, fz + 2.63), (CORE + 0.06, y + 1.35, fz + 2.78))
+    if working: SIGNS.append((k, 0 if zb < 1.0 else 1, 0, (CORE + 0.061, y + 1.1, fz + 2.705), (1.0, 0.0), 0.5, 0.15))
     box(g + 'g_t_brass', (CORE + 0.02, y + 2.5, fz + 0.83), (CORE + 0.07, y + 2.62, fz + 1.08))
     box(g + ('g_light' if working else 'g_metal'), (CORE + 0.07, y + 2.53, fz + 0.93), (CORE + 0.078, y + 2.59, fz + 0.99))      # the call button (lit: in service)
+    if working: BTNS.append((k, 0 if zb < 1.0 else 1, 0, 0 if zb < 1.0 else 1, (CORE + 0.079, y + 2.56, fz + 0.96), (1.0, 0.0)))
 
 
 def lobby_core():
@@ -226,6 +234,32 @@ def apartment_floor():
     fb('g_a_wood', (1.7, 1.9, 0.9), (3.3, 2.55, 0.96)); fb('g_a_dark', (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
     for sx in (2.1, 2.9):
         cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.025, 8); fb('g_t_leather', (sx - 0.18, 2.77, 0.62), (sx + 0.18, 3.13, 0.68))
+        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.015), 0.17, 16)                                  # (the stool's foot)
+    # (the kitchen's detail, 2026-12-13: doors and handles on the cabinets, a stone splashback, the oven under the hob,
+    #  the hob's rings, a tap with a spout, the fridge's two doors and their handles, a kettle, a board, a bowl)
+    for k in range(6):                                                                                   # the south run: doors 0.58 wide
+        xa = 0.7 + k * 0.47
+        if 1.4 <= xa <= 2.2: continue                                                                    # (the oven is there)
+        fb('g_black', (xa, 0.65, 0.14), (xa + 0.004, 0.655, 0.84)); fb('g_metal', (xa + 0.06, 0.655, 0.74), (xa + 0.24, 0.67, 0.755))
+    for k in range(3):                                                                                   # the west run
+        ya = 0.75 + k * 0.62
+        fb('g_black', (0.65, ya, 0.14), (0.655, ya + 0.004, 0.84)); fb('g_metal', (0.655, ya + 0.06, 0.74), (0.67, ya + 0.24, 0.755))
+    for k in range(5): fb('g_black', (0.3 + k * 0.64, 0.40, 1.52), (0.304 + k * 0.64, 0.405, 2.18))      # the wall cabinets' doors
+    fb('g_t_marble', (0.05, 0.02, 0.92), (3.5, 0.05, 1.5)); fb('g_t_marble', (0.02, 0.65, 0.92), (0.05, 2.62, 1.5))
+    fb('g_black', (1.42, 0.65, 0.16), (2.18, 0.66, 0.80)); fb('g_a_oven', (1.48, 0.66, 0.26), (2.12, 0.664, 0.62))
+    cyl(A + 'g_metal', P(1.5, 0.70, 0.70), P(2.1, 0.70, 0.70), 0.012, 8)
+    for (hx_, hy_, hr) in ((1.6, 0.26, 0.09), (2.0, 0.26, 0.07), (1.6, 0.47, 0.07), (2.0, 0.47, 0.09)):
+        cyl(A + 'g_metal', P(hx_, hy_, 0.93), P(hx_, hy_, 0.934), hr, 16); cyl(A + 'g_black', P(hx_, hy_, 0.934), P(hx_, hy_, 0.936), hr * 0.6, 12)
+    cyl(A + 'g_metal', P(2.88, 0.54, 1.2), P(2.88, 0.36, 1.2), 0.012, 8); cyl(A + 'g_metal', P(2.88, 0.36, 1.2), P(2.88, 0.36, 1.14), 0.012, 8)
+    fb('g_black', (0.75, 2.62, 1.24), (0.758, 3.34, 1.26))                                               # the fridge: two doors
+    for (za, zb) in ((0.30, 1.15), (1.40, 1.82)):
+        cyl(A + 'g_metal', P(0.80, 2.70, za), P(0.80, 2.70, zb), 0.012, 8)
+        for z_ in (za + 0.03, zb - 0.03): cyl(A + 'g_metal', P(0.75, 2.70, z_), P(0.80, 2.70, z_), 0.008, 6)
+    cyl(A + 'g_metal', P(0.35, 1.25, 0.92), P(0.35, 1.25, 1.12), 0.08, 14, r1=0.065)                      # a kettle
+    cyl(A + 'g_black', P(0.35, 1.25, 1.12), P(0.35, 1.25, 1.14), 0.03, 8)
+    fb('g_a_wood', (2.3, 0.15, 0.92), (2.62, 0.52, 0.94))                                                # a board
+    cyl(A + 'g_a_pot', P(2.5, 2.22, 0.96), P(2.5, 2.22, 1.04), 0.07, 14, r1=0.13)                        # a bowl on the bar
+    for (bx, by, g_) in ((2.46, 2.2, 'g_a_art3'), (2.54, 2.26, 'g_a_art1'), (2.52, 2.16, 'g_a_art3')): ball(A + g_, P(bx, by, 1.03), 0.04, seg=8, rings=5)
     for k in range(3):                                                                               # pendants over the bar
         cyl(A + 'g_black', P(1.95 + k * 0.55, 2.22, 2.2), P(1.95 + k * 0.55, 2.22, 3.58), 0.006, 6)
         cyl(A + 'g_a_lampw', P(1.95 + k * 0.55, 2.22, 2.05), P(1.95 + k * 0.55, 2.22, 2.2), 0.09, 10, r1=0.03)
@@ -235,34 +269,160 @@ def apartment_floor():
     room_door(A, 'room', LOCKED, x0 + 8.95, ay0 + 1.0, FLZ, 90.0, 0.92, 2.05, 100.0, 'door_in')
     fb('g_a_wood', (9.0, 2.9, 0.02), (12.2, 3.5, 2.3), True)
     for k in range(1, 4): fb('g_black', (9.0 + k * 0.8, 3.5, 0.1), (9.01 + k * 0.8, 3.505, 2.25))
-    # the bed by the east wall, its head to the wall: a frame, a mattress, pillows, a blanket; a night table with a lamp
-    fb('g_a_wood', (10.15, 5.1, 0.12), (12.3, 6.9, 0.34), True); fb('g_a_wood', (12.22, 5.0, 0.12), (12.33, 7.0, 1.05))
-    fb('g_a_linen', (10.2, 5.15, 0.34), (12.2, 6.85, 0.56)); fb('g_a_blanket', (10.2, 5.13, 0.50), (11.4, 6.87, 0.59))
-    for py in (5.3, 6.15): fb('g_a_linen', (11.75, py, 0.56), (12.15, py + 0.6, 0.68))
+    # FURNISHED PROPERLY (2026-12-13, "tower2": the sofa and the chairs were stacks of boxes). Upholstery is SCULPTED -
+    # a cage of rounded rings under a subdivision (make_gasstation.py `sculpt`): cushions that swell, seams that round
+    # off, a back that leans; legs under everything; fabric on fabric. The colliders are the boxes they were.
+    def soft(g, lo, hi, rc=0.05, puff=0.015, lean=(0.0, 0.0), level=1):
+        """An upholstered block from lo to hi (apartment frame): rounded corners rc, its faces swelling by puff, its top
+        shifted by lean (metres in x, y: a back cushion leaning on the backrest)."""
+        a, b = P(*lo), P(*hi)
+        cx, cy = 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]); hx, hy = 0.5 * abs(b[0] - a[0]), 0.5 * abs(b[1] - a[1])
+        z0, z1 = min(a[2], b[2]), max(a[2], b[2]); h = z1 - z0
+        e = min(rc, 0.45 * hx, 0.45 * hy)
+        rings = []
+        for (t, s) in ((0.0, puff), (0.2, 0.0), (0.5, -0.6 * puff), (0.8, 0.0), (1.0, puff)):
+            sx, sy = lean[0] * t, lean[1] * t
+            rings.append((z0 + h * t, [(cx + sx + px, cy + sy + py) for (px, py) in rrect(max(hx - s, 0.01), max(hy - s, 0.01), e)]))
+        sculpt(A + g, rings, level=level)
+    def leg(x, y, z1, r=0.022, g='g_a_wood'): cyl(A + g, P(x, y, 0.0), P(x, y, z1), r * 0.7, 8, r1=r)
+    def rug(x0_, y0_, x1_, y1_, g0, g1):
+        fb(g0, (x0_, y0_, 0.0), (x1_, y1_, 0.016))                                      # (16 mm: its edge is rounded)
+        for (a, b) in (((x0_ + 0.14, y0_ + 0.14), (x1_ - 0.14, y0_ + 0.24)), ((x0_ + 0.14, y1_ - 0.24), (x1_ - 0.14, y1_ - 0.14)),
+                       ((x0_ + 0.14, y0_ + 0.24), (x0_ + 0.24, y1_ - 0.24)), ((x1_ - 0.24, y0_ + 0.24), (x1_ - 0.14, y1_ - 0.24))):
+            fb(g1, (a[0], a[1], 0.016), (b[0], b[1], 0.0175))                          # a border woven in
+        for k in range(int((y1_ - y0_) / 0.05)):                                       # fringes at the two short ends
+            yy = y0_ + 0.03 + k * 0.05
+            for xx in (x0_ - 0.05, x1_ + 0.008):
+                quad(A + 'g_a_linen', P(xx, yy, 0.004), P(xx + 0.042, yy, 0.004), P(xx + 0.042, yy + 0.012, 0.004), P(xx, yy + 0.012, 0.004))      # (a strand: its top only)
+    # the bed by the east wall, its head to the wall: a frame on legs, an upholstered headboard, a mattress, a duvet that
+    # hangs over the sides, a folded sheet, pillows, a throw; a night table with a drawer and a lamp
+    collide(P(10.15, 5.1, 0.12), P(12.3, 6.9, 0.34))
+    fb('g_a_wood', (10.12, 5.06, 0.12), (12.3, 6.94, 0.30))
+    for (lx, ly) in ((10.2, 5.14), (12.22, 5.14), (10.2, 6.86), (12.22, 6.86)): leg(lx, ly, 0.12, 0.028)
+    soft('g_a_head', (12.17, 4.98, 0.28), (12.34, 7.02, 1.12), rc=0.07, puff=0.012)
+    soft('g_a_linen', (10.16, 5.10, 0.30), (12.2, 6.90, 0.52), rc=0.06, puff=0.01)
+    soft('g_a_blanket', (10.08, 5.03, 0.34), (11.78, 6.97, 0.60), rc=0.09, puff=0.02)
+    soft('g_a_linen', (11.62, 5.04, 0.50), (11.86, 6.96, 0.62), rc=0.06, puff=0.015)                    # the sheet folded back over it
+    for py in (5.22, 6.08): soft('g_a_linen', (11.72, py, 0.52), (12.12, py + 0.7, 0.70), rc=0.09, puff=0.035, lean=(0.04, 0.0))
+    soft('g_a_cushion', (11.62, 5.75, 0.56), (11.82, 6.25, 0.82), rc=0.08, puff=0.03, lean=(0.06, 0.0))
+    soft('g_a_throw', (10.22, 5.0, 0.56), (10.72, 7.0, 0.63), rc=0.05, puff=0.01)                       # a throw across the foot
     fb('g_a_wood', (11.8, 7.1, 0.02), (12.3, 7.6, 0.5), True)
+    fb('g_a_dark', (11.79, 7.15, 0.30), (11.8, 7.55, 0.44)); cyl(A + 'g_t_brass', P(11.8, 7.35, 0.37), P(11.76, 7.35, 0.37), 0.012, 8)
     cyl(A + 'g_t_brass', P(12.05, 7.35, 0.5), P(12.05, 7.35, 0.78), 0.012, 6); cyl(A + 'g_a_lampw', P(12.05, 7.35, 0.76), P(12.05, 7.35, 0.98), 0.11, 12, r1=0.07)
     LAMPS_IN.append(P(11.9, 7.3, 1.05) + (0.6,))
     BEDS.append((P(11.2, 6.0, 0.56), P(12.1, 6.0, 0.56), 1.6))
-    fb('g_a_rug', (8.6, 4.6, 0.0), (10.3, 7.4, 0.012))
+    rug(8.6, 4.6, 10.0, 7.4, 'g_a_rug', 'g_a_rug2')
     # the living room: a television on a low board at the west wall, a sofa facing it, a low table, a rug, an armchair,
     # a floor lamp
     fb('g_a_dark', (0.05, 3.7, 0.12), (0.5, 5.9, 0.5), True); fb('g_black', (0.06, 4.05, 0.75), (0.1, 5.55, 1.62)); fb('g_lcd', (0.1, 4.08, 0.78), (0.105, 5.52, 1.59))
-    fb('g_a_rug', (0.9, 3.5, 0.0), (4.6, 6.2, 0.012))
-    fb('g_a_sofa', (3.3, 3.6, 0.1), (4.25, 6.0, 0.42), True); fb('g_a_sofa', (4.05, 3.6, 0.42), (4.3, 6.0, 0.85))
-    for sy in (3.6, 5.78): fb('g_a_sofa', (3.3, sy, 0.42), (4.05, sy + 0.22, 0.62))
-    for sy in (3.95, 4.85): fb('g_a_linen', (3.75, sy, 0.42), (4.05, sy + 0.5, 0.74))
-    fb('g_a_wood', (1.8, 4.3, 0.3), (2.6, 5.3, 0.36));
-    for (lx, ly) in ((1.86, 4.36), (2.54, 4.36), (1.86, 5.24), (2.54, 5.24)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.3))
+    for (lx, ly) in ((0.1, 3.75), (0.45, 3.75), (0.1, 5.85), (0.45, 5.85)): leg(lx, ly, 0.12, 0.02, 'g_black')
+    for k in range(1, 3): fb('g_black', (0.5, 3.7 + k * 0.733, 0.14), (0.505, 3.704 + k * 0.733, 0.48))     # the board's doors
+    rug(0.9, 3.5, 4.6, 6.2, 'g_a_rug', 'g_a_rug2')
+    # THE SOFA (faces west, its back to the east): legs, a base, two arms, the backrest, two seat cushions and two back
+    # cushions leaning on it, two scatter cushions
+    collide(P(3.3, 3.6, 0.1), P(4.25, 6.0, 0.42))
+    for (lx, ly) in ((3.38, 3.68), (4.22, 3.68), (3.38, 5.92), (4.22, 5.92)): leg(lx, ly, 0.12)
+    soft('g_a_sofa', (3.3, 3.6, 0.12), (4.3, 6.0, 0.36), rc=0.06, puff=0.01)
+    for (a, b) in ((3.6, 3.84), (5.76, 6.0)): soft('g_a_sofa', (3.32, a, 0.12), (4.3, b, 0.64), rc=0.08, puff=0.012)
+    soft('g_a_sofa', (4.06, 3.80, 0.34), (4.3, 5.80, 0.86), rc=0.07, puff=0.012)
+    for (a, b) in ((3.84, 4.80), (4.80, 5.76)):
+        soft('g_a_sofa', (3.33, a + 0.005, 0.36), (4.07, b - 0.005, 0.53), rc=0.07, puff=0.02)
+        soft('g_a_sofa', (3.87, a + 0.01, 0.52), (4.07, b - 0.01, 0.84), rc=0.08, puff=0.03, lean=(0.06, 0.0))
+    for (a, cg) in ((3.95, 'g_a_cushion'), (5.25, 'g_a_cushion2')): soft(cg, (3.72, a, 0.52), (3.88, a + 0.46, 0.88), rc=0.10, puff=0.04, lean=(0.07, 0.0))
+    # the low table: a wooden top on four tapered legs, a shelf under it, two books and a bowl on it
+    fb('g_a_wood', (1.8, 4.3, 0.33), (2.6, 5.3, 0.37)); fb('g_a_wood', (1.86, 4.36, 0.1), (2.54, 5.24, 0.12))
+    for (lx, ly) in ((1.86, 4.36), (2.54, 4.36), (1.86, 5.24), (2.54, 5.24)): leg(lx, ly, 0.33, 0.02)
+    fb('g_a_art2', (2.0, 4.45, 0.37), (2.26, 4.8, 0.40)); fb('g_a_art1', (2.03, 4.48, 0.40), (2.24, 4.76, 0.42))
+    cyl(A + 'g_a_pot', P(2.3, 5.05, 0.37), P(2.3, 5.05, 0.45), 0.06, 14, r1=0.11)
     collide(P(1.8, 4.3, 0.0), P(2.6, 5.3, 0.36))
-    fb('g_a_sofa', (1.6, 6.5, 0.1), (2.5, 7.3, 0.42), True); fb('g_a_sofa', (1.6, 7.1, 0.42), (2.5, 7.32, 0.82))
+    # THE ARMCHAIR (its back to the north)
+    collide(P(1.6, 6.5, 0.1), P(2.5, 7.3, 0.42))
+    for (lx, ly) in ((1.68, 6.58), (2.42, 6.58), (1.68, 7.24), (2.42, 7.24)): leg(lx, ly, 0.12)
+    soft('g_a_sofa', (1.6, 6.5, 0.12), (2.5, 7.32, 0.36), rc=0.06, puff=0.01)
+    for (a, b) in ((1.6, 1.8), (2.3, 2.5)): soft('g_a_sofa', (a, 6.5, 0.12), (b, 7.32, 0.62), rc=0.08, puff=0.012)
+    soft('g_a_sofa', (1.78, 7.1, 0.34), (2.32, 7.32, 0.88), rc=0.07, puff=0.012)
+    soft('g_a_sofa', (1.805, 6.52, 0.36), (2.295, 7.1, 0.53), rc=0.07, puff=0.02)
+    soft('g_a_sofa', (1.82, 6.90, 0.52), (2.28, 7.10, 0.84), rc=0.08, puff=0.03, lean=(0.0, 0.06))
+    soft('g_a_cushion2', (1.86, 6.78, 0.52), (2.2, 6.94, 0.82), rc=0.10, puff=0.04, lean=(0.0, 0.07))
     cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 1.55), 0.015, 6); cyl(A + 'g_a_lampw', P(4.5, 6.4, 1.5), P(4.5, 6.4, 1.8), 0.17, 12, r1=0.11)
+    cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 0.02), 0.16, 16)                                      # its foot
     LAMPS_IN.append(P(4.4, 6.3, 1.9) + (0.9,))
+    # A PLANT in the corner by the window (a pot, earth, stems and broad leaves - its own, not the gardener's)
+    def plant(px, py, rs=0.2, hs=1.5, n=26):
+        cyl(A + 'g_a_pot', P(px, py, 0.0), P(px, py, 0.44), rs * 0.75, 16, r1=rs)
+        cyl(A + 'g_a_pot', P(px, py, 0.44), P(px, py, 0.47), rs + 0.012, 16)
+        cyl(A + 'g_soil', P(px, py, 0.40), P(px, py, 0.43), rs - 0.01, 16)
+        collide(P(px - rs, py - rs, 0.0), P(px + rs, py + rs, 0.47))
+        rnd = random.Random(7)
+        for k in range(n):
+            ang = TAU * k / n * 2.618 + rnd.uniform(-0.3, 0.3)
+            top = 0.55 + hs * (0.25 + 0.75 * (k / n) ** 0.8) * rnd.uniform(0.8, 1.0)
+            out = 0.05 + 0.35 * rnd.uniform(0.4, 1.0) * (1.0 - 0.4 * k / n)
+            base = Vector(P(px, py, 0.42)); tip = Vector(P(px + out * math.cos(ang), py + out * math.sin(ang), top))
+            cyl(A + 'g_plant_d', base, tip, 0.006, 4, caps=False)
+            # the leaf: a fold along its rib, hanging a little off the stem's end
+            L = 0.26 + 0.10 * rnd.uniform(0.0, 1.0); W = 0.42 * L
+            d = Vector((math.cos(ang), math.sin(ang), -0.35 + 0.5 * rnd.uniform(0.0, 1.0))).normalized()
+            sd = Vector((-math.sin(ang), math.cos(ang), 0.0))
+            b0, t0 = tip, tip + d * L
+            m0 = tip + d * (0.45 * L)
+            l0, r0 = m0 + sd * (0.5 * W) + Vector((0, 0, -0.04)), m0 - sd * (0.5 * W) + Vector((0, 0, -0.04))
+            gl = A + ('g_plant' if k % 3 else 'g_plant_d')
+            for (pa, pb, pc) in ((b0, l0, t0), (b0, t0, r0)):
+                tri(gl, pa, pb, pc); tri(gl, pa, pc, pb)
+    plant(0.42, 6.28)
+    # PICTURES on the walls: a frame, the canvas, a few fields of colour (one over the bed, one beside the television,
+    # one on the south wall clear of the door)
+    def picture(cx, cy, z0_, w, h, face, colours):
+        """face: the way it looks - 'E' (on the west wall), 'W' (on the east wall), 'N' (on the south wall)."""
+        def Q(u, v, d):
+            if face == 'E': return P(cx + d, cy - u, z0_ + v)
+            if face == 'W': return P(cx - d, cy + u, z0_ + v)
+            return P(cx + u, cy + d, z0_ + v)
+        def slab(g, u0, v0, u1, v1, d0, d1):
+            a, b = Q(u0, v0, d0), Q(u1, v1, d1)
+            box(A + g, (min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2])), (max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2])))
+        hw = 0.5 * w; f = 0.035
+        slab('g_a_canvas', -hw, 0.0, hw, h, 0.0, 0.025)
+        for (u0, v0, u1, v1) in ((-hw - f, -f, hw + f, 0.0), (-hw - f, h, hw + f, h + f), (-hw - f, 0.0, -hw, h), (hw, 0.0, hw + f, h)):
+            slab('g_black', u0, v0, u1, v1, 0.0, 0.04)
+        for (g, u0, v0, u1, v1) in colours:
+            slab(g, -hw + u0 * w, v0 * h, -hw + u1 * w, v1 * h, 0.025, 0.028)
+    picture(12.37, 6.0, 1.30, 1.3, 0.7, 'W', [('g_a_art2', 0.08, 0.12, 0.46, 0.88), ('g_a_art3', 0.52, 0.12, 0.92, 0.55), ('g_a_art1', 0.52, 0.62, 0.92, 0.88)])
+    picture(0.0, 4.8, 1.80, 0.9, 0.5, 'E', [('g_a_art1', 0.12, 0.10, 0.88, 0.42), ('g_a_art3', 0.12, 0.50, 0.88, 0.62), ('g_a_art2', 0.30, 0.70, 0.70, 0.90)])
+    door_u = 0.5 * (dx0 + dx1) - x0
+    pc_u = 4.4 if abs(4.4 - door_u) > 1.4 else 7.5
+    picture(pc_u, 0.0, 1.35, 0.9, 0.6, 'N', [('g_a_art3', 0.06, 0.08, 0.94, 0.38), ('g_a_art2', 0.06, 0.46, 0.60, 0.92), ('g_a_art1', 0.66, 0.46, 0.94, 0.92)])
     # a dining table with two chairs between the sofa and the bed
     fb('g_a_wood', (6.0, 3.9, 0.7), (7.5, 4.8, 0.75)); collide(P(6.0, 3.9, 0.0), P(7.5, 4.8, 0.75))
-    for (lx, ly) in ((6.08, 3.98), (7.42, 3.98), (6.08, 4.72), (7.42, 4.72)): fb('g_black', (lx - 0.025, ly - 0.025, 0.0), (lx + 0.025, ly + 0.025, 0.7))
+    for (lx, ly) in ((6.08, 3.98), (7.42, 3.98), (6.08, 4.72), (7.42, 4.72)): leg(lx, ly, 0.7, 0.025, 'g_black')
     for (cxx, cyy, bk) in ((6.4, 3.45, -1), (7.1, 5.25, 1)):
-        fb('g_a_dark', (cxx - 0.2, cyy - 0.2, 0.42), (cxx + 0.2, cyy + 0.2, 0.46)); fb('g_a_dark', (cxx - 0.2, cyy + bk * 0.2 - 0.02, 0.46), (cxx + 0.2, cyy + bk * 0.2 + 0.02, 0.9))
-        for (lx, ly) in ((-0.17, -0.17), (0.17, -0.17), (-0.17, 0.17), (0.17, 0.17)): fb('g_black', (cxx + lx - 0.015, cyy + ly - 0.015, 0.0), (cxx + lx + 0.015, cyy + ly + 0.015, 0.42))
+        fb('g_a_dark', (cxx - 0.2, cyy - 0.2, 0.40), (cxx + 0.2, cyy + 0.2, 0.43)); fb('g_a_dark', (cxx - 0.2, cyy + bk * 0.2 - 0.02, 0.46), (cxx + 0.2, cyy + bk * 0.2 + 0.02, 0.9))
+        soft('g_t_leather', (cxx - 0.19, cyy - 0.19, 0.42), (cxx + 0.19, cyy + 0.19, 0.48), rc=0.05, puff=0.01)
+        for (lx, ly) in ((-0.17, -0.17), (0.17, -0.17), (-0.17, 0.17), (0.17, 0.17)): leg(cxx + lx, cyy + ly, 0.42, 0.016, 'g_black')
+    # CURTAINS at the two ends of the glass (pleated, floor to ceiling, a rail along the whole window)
+    def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
+    def curtain(xa, xb, n):
+        za, zb = FLZ + 0.03, APT_TOP - 0.09
+        steps = n * 4
+        for i in range(steps):
+            u0, u1 = i / steps, (i + 1) / steps
+            def at(u, z):
+                x = xa + (xb - xa) * u
+                return fx_in(x, z, 0.44 + 0.045 * math.sin(TAU * n * u))
+            def nrm(u):
+                x = xa + (xb - xa) * u
+                tng = (fx_in(x + 0.01, FLZ, 0.44) - fx_in(x, FLZ, 0.44)).normalized()
+                inward = Vector((tng.y, -tng.x, 0.0))
+                if inward.y > 0.0: inward = -inward                                     # (into the room: away from the glass)
+                slope = 0.045 * TAU * n * math.cos(TAU * n * u) / max(abs(xb - xa), 1e-3)
+                return (inward - tng * slope).normalized()
+            a, b, c, d = at(u0, za), at(u1, za), at(u1, zb), at(u0, zb)
+            na, nb = nrm(u0), nrm(u1)
+            tri(A + 'g_a_curtain', a, b, c, (na, nb, nb)); tri(A + 'g_a_curtain', a, c, d, (na, nb, na))
+            tri(A + 'g_a_curtain', a, c, b, (-na, -nb, -nb)); tri(A + 'g_a_curtain', a, d, c, (-na, -na, -nb))
+    curtain(x0 + 0.06, x0 + 1.0, 7); curtain(x1 - 1.0, x1 - 0.06, 7)
+    cyl(A + 'g_black', fx_in(x0 + 0.03, APT_TOP - 0.06, 0.44), fx_in(x1 - 0.03, APT_TOP - 0.06, 0.44), 0.014, 8)
     # THE DESK at the window, with its lamp, a chair, a laptop
     dyy = fy(x0 + 5.4, FLZ) - ay0 - 1.45
     fb('g_a_wood', (4.6, dyy, 0.72), (6.2, dyy + 0.75, 0.76)); collide(P(4.6, dyy, 0.0), P(6.2, dyy + 0.75, 0.76))
@@ -316,6 +476,12 @@ def write_inside(f):
     f.write('# THE LIFTS (engine/tower.h): `lift <shaft> <stop 0 lobby | 1 floor> x y z` a car\'s middle on its floor. A shaft\'s two cars\n')
     f.write('# stand in one plan, the floor\'s 132 m over the lobby\'s; its doors are the leaves of tower.doors within 1.6 m of the car\'s front.\n')
     for (k, stop, x, y, z) in LIFTS: f.write('lift %d %d %.3f %.3f %.3f\n' % (k, stop, x, z, -y))
+    f.write('# THE LIFTS\' SIGNS AND BUTTONS (vk_engine/places/tower.cpp): `liftsign <shaft> <stop> <kind> x y z nx nz w h` a floor indicator\'s\n')
+    f.write('# face (kind 0 over the landing doors, 1 over the car\'s doors inside, 2 the car\'s panel; n: the way it faces), and\n')
+    f.write('# `liftbtn <shaft> <stop> <kind> <floor> x y z nx nz` a button (kind 0 the call on the landing, 1 the car\'s panel; floor: the\n')
+    f.write('# stop it asks for, -1 a floor the lift does not serve).\n')
+    for (k, stop, kind, c, n, w, h) in SIGNS: f.write('liftsign %d %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n' % (k, stop, kind, c[0], c[2], -c[1], n[0], -n[1], w, h))
+    for (k, stop, kind, fl, c, n) in BTNS: f.write('liftbtn %d %d %d %d %.3f %.3f %.3f %.3f %.3f\n' % (k, stop, kind, fl, c[0], c[2], -c[1], n[0], -n[1]))
     f.write('# ANCHORS (engine/tower.h): `anchor <name> x y z yaw` - yaw in radians, forward = (sin yaw, ., -cos yaw).\n')
     for (nm, x, y, z, fx, fy_) in ANCH: f.write('anchor %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, math.atan2(fx, fy_)))
 

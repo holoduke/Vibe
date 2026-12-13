@@ -3,6 +3,7 @@
 // in one plan 132 m apart; the rule of a ride; and a way to walk from the entrance to the apartment on the baked
 // navmesh, the lift's hop apart.
 #include "engine/place_package.h"
+#include "engine/lift_synth.h"
 #include "engine/tower.h"
 #include "nav/nav_file.h"
 #include "nav/nav_world.h"
@@ -225,6 +226,65 @@ TEST_CASE("tower: a ride - the doors open, shut, six seconds, the other car, the
     for (int i = 0; i < 80; ++i) last = tower::step(q, -1, 0.0f, dt);
     CHECK(last == tower::Act::None);
     CHECK(q.phase == tower::Ride::Out);
+}
+
+TEST_CASE("tower: the lifts' floor indicators and buttons - where they are, which is looked at, what they show", "[tower][package]") {
+    place_package::Package p;
+    std::string err;
+    REQUIRE(load_pkg(p, err));
+    const std::string col = slurp(p.root + "/tower.col");
+    const std::vector<tower::Car> cars = tower::parse_cars(col, glm::vec3(0.0f));
+    const std::vector<tower::Sign> S = tower::parse_signs(col, glm::vec3(0.0f));
+    const std::vector<tower::Button> B = tower::parse_buttons(col, glm::vec3(0.0f));
+    // each car: an indicator over its doors inside and one on its panel, each landing one over the doors; each car four
+    // buttons (the lobby, floor 33, two not served), each landing a call
+    CHECK(S.size() == cars.size() * 3);
+    CHECK(B.size() == cars.size() * 5);
+    for (const tower::Car& c : cars) {
+        int signs = 0, panel = 0, calls = 0, served = 0;
+        for (const tower::Sign& s : S) if (s.shaft == c.shaft && s.stop == c.stop) { ++signs; CHECK(std::abs(s.c.y - c.mid.y - 2.3f) < 0.8f); CHECK(glm::length(s.n) > 0.99f); }
+        for (const tower::Button& b : B) {
+            if (b.shaft != c.shaft || b.stop != c.stop) continue;
+            if (b.kind == 0) { ++calls; CHECK(b.floor == b.stop); CHECK(b.c.x > c.front().x); }      // (on the landing, before the car)
+            else { ++panel; served += b.floor >= 0 ? 1 : 0; CHECK(std::abs(b.c.z - c.mid.z) < 1.15f); CHECK(std::abs(b.c.x - c.mid.x) < 1.3f); }      // (on the car's side wall)
+        }
+        CHECK(signs == 3); CHECK(panel == 4); CHECK(calls == 1); CHECK(served == 2);
+    }
+    // the eye before a call button, looking at it: that one; looking away, or from behind the wall: none
+    for (size_t i = 0; i < B.size(); ++i) {
+        if (B[i].kind != 0) continue;
+        const glm::vec3 n3(B[i].n.x, 0.0f, B[i].n.y);
+        const glm::vec3 eye = B[i].c + n3 * 0.7f + glm::vec3(0.0f, 0.6f, 0.0f);
+        CHECK(tower::pick_button(B, eye, glm::normalize(B[i].c - eye)) == int(i));
+        CHECK(tower::pick_button(B, eye, glm::normalize(-n3)) == -1);
+        const glm::vec3 behind = B[i].c - n3 * 0.6f;
+        CHECK(tower::pick_button(B, behind, glm::normalize(B[i].c - behind)) != int(i));
+    }
+    // the count of a ride: still for its first and last second, every floor between in order
+    CHECK(tower::ride_floor(0, 33, 0.0f) == 0); CHECK(tower::ride_floor(0, 33, 0.9f) == 0);
+    CHECK(tower::ride_floor(0, 33, tower::kRideSeconds) == 33); CHECK(tower::ride_floor(33, 0, tower::kRideSeconds - 0.5f) == 0);
+    int last = 0, steps = 0;
+    for (float t = 0.0f; t <= tower::kRideSeconds; t += 1.0f / 60.0f) { const int f = tower::ride_floor(0, 33, t); CHECK(f >= last); CHECK(f - last <= 1); steps += f != last; last = f; }
+    CHECK(steps == 33);
+    char tx[3];
+    tower::floor_text(0, tx); CHECK(std::string(tx) == " L");
+    tower::floor_text(7, tx); CHECK(std::string(tx) == " 7");
+    tower::floor_text(33, tx); CHECK(std::string(tx) == "33");
+    CHECK(tower::seven_segments('8') == 0x7F); CHECK(tower::seven_segments('1') == 0x06); CHECK(tower::seven_segments('L') == 0x38); CHECK(tower::seven_segments(' ') == 0);
+}
+
+TEST_CASE("tower: the lift's hum - a low hum standing, more and the air in the shaft at speed", "[tower]") {
+    LiftHum h;
+    std::vector<float> buf(4410);
+    h.speed.store(0.0f);
+    for (int i = 0; i < 10; ++i) h.read(buf.data(), buf.size());
+    const float idle = h.rms.load();
+    h.speed.store(1.0f);
+    for (int i = 0; i < 20; ++i) h.read(buf.data(), buf.size());
+    const float fast = h.rms.load();
+    CHECK(idle > 0.01f); CHECK(idle < 0.2f);
+    CHECK(fast > 1.8f * idle); CHECK(fast < 0.5f);
+    for (float s : buf) { CHECK(std::isfinite(s)); if (!std::isfinite(s)) break; }
 }
 
 TEST_CASE("tower: on the baked navmesh one walks from the entrance into the lift, and from the lift into the apartment", "[tower][nav]") {

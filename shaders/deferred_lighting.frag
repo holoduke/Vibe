@@ -1885,6 +1885,9 @@ void dl_main() {
             vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
             float u1 = hash12(gl_FragCoord.xy + fs * 37.0);
             float u2 = hash12(gl_FragCoord.xy * 1.37 + fs * 91.0 + 5.0);
+            // (2026-12-13, "tower2": without ray reconstruction the one ray a pixel is all the upscaler gets - white noise there
+            //  stayed as grain on every glossy metal. Stratified there: the golden-ratio step per frame, as the lamps' picks)
+            if (!rr_q) { u1 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w, 61.0); u2 = vl_ign(gl_FragCoord.xy, scene.rt_flags.w * 3, 67.0); }
             // GGX half-vector sample around N (Walter 2007).
             float a2s = rr_a * rr_a;
             float cth = sqrt((1.0 - u1) / max(1.0 + (a2s - 1.0) * u1, 1e-5));
@@ -1956,6 +1959,17 @@ void dl_main() {
                                    * scene.sun_color.rgb * (scene.sun_color.a * scene.atmo_params.y * max(scene.atmo_params.w, 0.0));
                         refl = mix(refl, sky_c, smoothstep(-0.05, 0.03, rd.y));
                     }
+                }
+                // THE GLOSSY RAY'S FIREFLIES (tower2): a lamp's lens or one picked lamp at the hit, met by one pixel and missed by its
+                // neighbour - the lift's steel, brass, dark polished stone were sprinkled with them on the path without ray
+                // reconstruction. A glossy lobe averages its surroundings, so a sample far above what lights this spot is held
+                // to a few times that (a mirror, under 0.08, keeps its highlights; with RR nothing is held).
+                if (!rr_q) {
+                    const vec3 kYr = vec3(0.2126, 0.7152, 0.0722);
+                    float ref_l = dot(gi_indirect + env_g, kYr) + 0.02;
+                    float cap = ref_l * mix(1e4, 4.0, smoothstep(0.08, 0.25, rr_r));
+                    float rl = dot(refl, kYr);
+                    if (rl > cap) refl *= cap / rl;
                 }
                 float so_rt = spec_occlusion(NoV, ao_floored, rr_r);
                 if (material_id == 15) refl *= mix(sky_factor, 1.0, 0.2);      // (brushed metal under a roof: what it mirrors there is lit by the room's lamps, not by the sky - the lamp loop adds that)
@@ -2325,7 +2339,7 @@ void dl_main() {
     // probability w / sum) and shaded scaled by sum / w (at most 32: a firefly cap). One shadow
     // ray each: at most K + 1 rays whatever the number of lights. The temporal filter averages
     // the picks. Off (VIBE_OLD_LIGHTS=1): the 24 slots of the scene block, all looped.
-    // (ld_u / ld_e: the shadowed lamps' diffuse light before the shadow rays, and what they took - THE LAMPS' SHADOW, FILTERED)
+    // (ld_u / ld_e: the shadowed lamps' light - diffuse x albedo + highlight - before the shadow rays, and what they took - THE LAMPS' SHADOW, FILTERED)
     vec3 ld_u = vec3(0.0), ld_e = vec3(0.0);
     bool ld_on = !pfx && !road_mesh && imageSize(u_ld_aux).x >= int(scene.viewport.x + 0.5);
     {
@@ -2514,8 +2528,16 @@ void dl_main() {
             //  surface its highlight is the whole surface: the stone's top went a white sheet. Such a light is there for its
             //  shadow and its rim, so it lights without a highlight.)
             if ((lfl & VL_FLAG_MATTE) != 0) { sl = vec3(0.0); Fl = vec3(0.0); }
+            // THE HIGHLIGHT'S SHADOW, FILTERED TOO (2026-12-13, "tower2": the lift's steel, the brass frames, the lobby's dark
+            // polished wall and the window posts at night were a salt-and-pepper grain). Only the diffuse part went through
+            // the filter: a blocked ray dropped this pixel's HIGHLIGHT of that lamp outright, an open one kept all of it - one
+            // ray a pixel, unfiltered. On a metal (no diffuse at all) and on dark glossy stone (little) the highlight is most
+            // of a lamp's light, so every lamp-lit metal in a half shade was white noise the upscaler kept (ray
+            // reconstruction's denoiser hid it; the other path has none). Now the record is the lamp's whole RADIANCE -
+            // diffuse x albedo plus the highlight - and the filter's share takes both. Skin keeps its highlight out (the
+            // skin blur needs it apart: skin_spec_lit).
             if (ld_on && (lfl & VL_FLAG_SHADOW) != 0) {
-                vec3 ld_i = (1.0 - Fl) * skin_dw * lc * (pndl * lamp_pv * wmul);
+                vec3 ld_i = ((1.0 - Fl) * skin_dw * diff_albedo + (material_id == 4 ? vec3(0.0) : sl)) * lc * (pndl * lamp_pv * wmul);
                 ld_u += ld_i;
                 if (lamp_blk) { ld_e += ld_i; continue; }
             }
@@ -2813,7 +2835,7 @@ void dl_main() {
     // THE LAMPS' SHADOW, FILTERED (above, before dl_main): this pixel's record for the filter - only where shadowed lamps
     // reach it (a pixel without a record of this frame is neither filtered nor a neighbour's sample).
     if (ld_on && dot(ld_u, vec3(0.2126, 0.7152, 0.0722)) > 1e-6) {
-        vec3 ld_d = diff_albedo * ground_haze_ext(cam_dist) * (1.0 - ld_fog);
+        vec3 ld_d = ground_haze_ext(cam_dist) * (1.0 - ld_fog);      // (ld_u / ld_e are radiance: the albedo and the highlight are in them)
         float ld_st = float(scene.rt_flags.w & 255) / 255.0;
         imageStore(u_ld_aux, ivec2(gl_FragCoord.xy),
                    uvec4(packHalf2x16(min(ld_e.rg, vec2(60000.0))), packHalf2x16(min(vec2(ld_e.b, ld_u.r), vec2(60000.0))),

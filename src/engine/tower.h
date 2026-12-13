@@ -29,6 +29,7 @@
 // No engine types: tests/test_tower.cpp.
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -114,6 +115,80 @@ inline int other_car(const std::vector<Car>& cars, int i) {
 }
 // Where a rider at `feet` in car `from` stands in car `to`: the same spot.
 inline glm::vec3 hop(const Car& from, const Car& to, glm::vec3 feet) { return feet + (to.mid - from.mid); }
+
+// THE LIFTS' SIGNS AND BUTTONS (2026-12-13, "tower2"; tower.col `liftsign` / `liftbtn`, written by tower_inside.py).
+// A sign is a floor indicator's face: over the landing doors (kind 0), over the car's doors inside (1), on the car's
+// panel (2). A button: the call plate on a landing (kind 0: it opens that stop's doors) or one of the car's panel
+// (1: `floor` the stop it asks for - its own stop opens the doors, the other shuts them and the car "leaves"; -1 a
+// floor the lift does not serve). n: the way the face looks (x, z).
+struct Sign {
+    int shaft = 0, stop = 0, kind = 0;
+    glm::vec3 c{0.0f};
+    glm::vec2 n{1.0f, 0.0f};
+    float w = 0.5f, h = 0.15f;
+};
+struct Button {
+    int shaft = 0, stop = 0, kind = 0, floor = -1;
+    glm::vec3 c{0.0f};
+    glm::vec2 n{1.0f, 0.0f};
+};
+inline std::vector<Sign> parse_signs(std::string_view text, glm::vec3 base) {
+    std::vector<Sign> out;
+    each_line(text, "liftsign", [&](const std::string& line) {
+        Sign s; float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (std::sscanf(line.c_str(), "liftsign %d %d %d %f %f %f %f %f %f %f", &s.shaft, &s.stop, &s.kind, &x, &y, &z, &s.n.x, &s.n.y, &s.w, &s.h) != 10) return;
+        s.c = base + glm::vec3(x, y, z);
+        out.push_back(s);
+    });
+    return out;
+}
+inline std::vector<Button> parse_buttons(std::string_view text, glm::vec3 base) {
+    std::vector<Button> out;
+    each_line(text, "liftbtn", [&](const std::string& line) {
+        Button b; float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (std::sscanf(line.c_str(), "liftbtn %d %d %d %d %f %f %f %f %f", &b.shaft, &b.stop, &b.kind, &b.floor, &x, &y, &z, &b.n.x, &b.n.y) != 9) return;
+        b.c = base + glm::vec3(x, y, z);
+        out.push_back(b);
+    });
+    return out;
+}
+inline constexpr float kButtonReach = 1.6f;      // the eye this near a button's face ...
+inline constexpr float kButtonAim = 0.09f;       // ... and its line of sight passing this near it (m)
+// The button the eye looks at (-1: none): in front of its face, within reach, the line of sight passing it closer than
+// kButtonAim - the nearest to the line wins. fwd: the eye's direction (unit).
+inline int pick_button(const std::vector<Button>& v, glm::vec3 eye, glm::vec3 fwd) {
+    int best = -1; float bd = kButtonAim;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const glm::vec3 to = v[i].c - eye;
+        const float along = glm::dot(to, fwd);
+        if (along <= 0.05f || glm::length(to) > kButtonReach) continue;
+        if (glm::dot(glm::vec2(-to.x, -to.z), v[i].n) <= 0.0f) continue;        // (behind its face)
+        const float miss = glm::length(to - fwd * along);
+        if (miss < bd) { bd = miss; best = int(i); }
+    }
+    return best;
+}
+// THE FLOOR AN INDICATOR SHOWS during a ride of kRideSeconds from `from_floor` to `to_floor`: still for the first and
+// last second (the car starts and stops), the floors counted evenly between - a car at about 7 m/s.
+inline int ride_floor(int from_floor, int to_floor, float t) {
+    const float k = std::clamp((t - 1.0f) / (kRideSeconds - 2.0f), 0.0f, 1.0f);
+    return from_floor + int(std::lround(float(to_floor - from_floor) * k));
+}
+// A floor's text on a two-digit indicator: the lobby "L", else the number.
+inline void floor_text(int floor, char out[3]) {
+    out[2] = 0;
+    if (floor <= 0) { out[0] = ' '; out[1] = 'L'; return; }
+    floor = std::min(floor, 99);
+    out[0] = floor >= 10 ? char('0' + floor / 10) : ' ';
+    out[1] = char('0' + floor % 10);
+}
+// Which of the seven segments (bit 0 = a, the top, clockwise to f, g the middle) light a character: digits, 'L', ' '.
+inline int seven_segments(char c) {
+    static const int kDigit[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+    if (c >= '0' && c <= '9') return kDigit[c - '0'];
+    if (c == 'L') return 0x38;
+    return 0;
+}
 
 // ONE RIDER'S RIDE (each machine: its own player).
 struct Ride {

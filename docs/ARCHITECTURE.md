@@ -4934,6 +4934,14 @@ term for one pixel of each 2 x 2 a frame, in turn, and dispatches its shadow / o
 - **Rules.** Only the shadow's SHARE is smoothed - the lamps' light, the albedo and the highlights stay the pixel's own (a ratio
   of averages: the random pick of lamps leaves no bias). People (their own blur: skin_blur.cpp) and mesh roads (their contrast
   curve) are left out. A new term added to the lamps' diffuse light must go into U / E the same way.
+- **The highlight goes through it too (2026-12-13, "tower2").** Until then U / E were the DIFFUSE light only: a blocked ray
+  dropped the pixel's highlight of that lamp outright, an open one kept all of it - one ray a pixel, never filtered. On a
+  metal (no diffuse at all: the lift's steel, brass frames, the window posts at night) and on dark glossy stone (the lobby's
+  core wall) the highlight IS most of a lamp's light, so every lamp-lit metal in a half shade was salt-and-pepper grain that
+  FSR kept (Ray Reconstruction denoised it on NVIDIA, so it showed on the AMD path). Now U / E are the lamp's whole RADIANCE
+  - diffuse x albedo plus the highlight - and the record's `d` is only what haze and fog leave (no albedo); the filter is
+  unchanged (its share is now weighted by what is seen). Skin keeps its highlight out (the skin blur needs it apart). It
+  holds for every metal and glossy surface in the game under shadowed lamps, not only the tower's.
 - **Cost** (RTX, DLSS RR, 640 x 360 inside, the food court): 0.05 - 0.09 ms (`lamp_dn` in gpu-passes); the lighting pass
   unchanged (0.77 ms). `VIBE_LAMP_DN=0`: off.
 
@@ -16820,8 +16828,8 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   *What a truly moving car would take* (not built, not faked): a collider that moves and carries - the level's
   colliders are static boxes, `platform_carry.h` carries on vehicle bodies only - for the player, NPCs and bodies; a
   shaft with doors on the floors between; the car's place shared between machines (a protocol change).
-  *Not done*: a hum (no sound was added), buttons one presses (the panel and the call plates are models; the doors are
-  the control), the indicators do not count.
+  *Added 2026-12-13 ("tower2")*: the hum, the indicators that count, buttons one presses - "The lifts' signs, buttons
+  and hum" below.
 - **THE ANCHORS** (`tower.col`: `anchor <name> x y z yaw`, the place's frame - add the place's `at` (1768, 66, 4096);
   `tower::parse_anchors` / `find`; yaw in radians, forward = (sin yaw, ., -cos yaw)). In the place's frame (x, y, z):
 
@@ -16871,3 +16879,45 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
 - **To make it again**: Blender `tools/doors/make_doors.py` (only when the kit changes; write its files with LF),
   Blender `tools/tower/make_tower.py` (`TOWER_PREVIEW=<folder>`: pictures of the inside), `vibe_navbake
   assets/places/tower`. `make_tower.py`'s output folder was the deleted `assets/tower`: it is the package now.
+- **The lifts' signs, buttons and hum (2026-12-13, agent "tower2")** (`engine/tower.h` the rules, tested; `places/tower.cpp`;
+  `engine/lift_synth.h`). `tower.col` gains `liftsign <shaft> <stop> <kind> x y z nx nz w h` (an indicator's face: 0 over
+  the landing doors, 1 over the car's doors inside, 2 the car's panel) and `liftbtn <shaft> <stop> <kind> <floor> x y z nx
+  nz` (0 a landing's call plate, 1 a panel button; floor: the stop it asks for, -1 not served), written by
+  `tower_inside.py`. INDICATORS: seven-segment glyphs in amber (built once as small lit parts: per sign the tens "1".."3",
+  the units "L", "0".."9", two arrows - three drawn at most, within 30 m on the same floor: `tower_parts`, chained from
+  `signals_parts`). They show where the shaft's car "is" (the stop whose doors opened last) and COUNT during a ride -
+  this machine's own ride, or a scene's (the actor's car shut on him: `scene_car`; the indicators, the hum and the parts
+  go on while a scene plays, only the ride itself is not the player's then - round 8's rule). `tower::ride_floor`:
+  still for the first and last second, the floors evenly between. BUTTONS: the one the eye aims at within 1.6 m
+  (`tower::pick_button`), E presses it (`tower_use`, before the doors in game_loop.cpp's chain; its prompt in
+  `tower_hud`, the doors' prompt gives way): a call opens that stop's doors; in the car the other floor's shuts them and
+  the car leaves once they stand shut (also when he came in through shut doors), its own floor's opens them; the two
+  middle buttons say NOT IN SERVICE. "L" and "33" are lit labels beside the panel's buttons. No buttons in a scene.
+  HUM: a stream of the world's sound while riding (motor 50 - 58 Hz with harmonics, the shaft's air rising with speed),
+  eased in and out; a chime (the beep) on arrival, a click per button. Nothing new on the wire.
+- **Speckle on metal, measured (tower2, AMD / FSR path)**: the highlight-through-the-filter change above did not visibly
+  change the lift (pictures `build/trshot/tower2_day_1` vs `tower2_old_day_1`); the larger part is the ONE GLOSSY
+  REFLECTION RAY a pixel (`deferred_lighting.frag`, "Ray-traced glossy reflections"), which only Ray Reconstruction
+  denoises. On the path without RR it now takes stratified values (the lamps' golden-ratio IGN, not white noise) and a
+  roughness-aware firefly hold (a sample above 4 x the spot's own light - bounce + ambient - is held there from roughness
+  0.25 up; mirrors under 0.08 untouched): the grain is finer and weaker (`tower2_after_day_1`), NOT gone. What would end it:
+  a specular denoiser for the non-RR path (a temporal accumulation of the reflection, as the GI's), not built.
+- **The white band in the window view (tower2, measured, NOT fixed)**: it is the SKY, not the glass, the facade or the
+  clouds - the same band shows from the car park at ground level (`tower2_old_day_8`) and with the clouds off
+  (`tower2_nocl_*`); its pixels are clipped (255, 255, 255) and the blue channel is already at 254 twelve degrees up: the
+  last few degrees over the horizon pass the tone curve's white at the fixed exposure the owner plays with. From the ground
+  hills and trees hide it; from floor 33 nothing does. A luminance roll-off of the sky in `compose.frag atmo_sky` was
+  tried and changed nothing in the picture (so the clipping comes after it: exposure / local tone mapping / the FSR path's
+  sky fill) - taken out again. Open.
+- **The car's ceiling** (the story's wish, round 8: it bloomed over the actor's head): the panel is `g_l_ceil` (a third
+  of `g_light`'s glow, a smaller diffuser) and its lamp 0.6 instead of 0.9.
+- **The apartment furnished (tower2)**: upholstery is SCULPTED (`soft` in `tower_inside.py`: rounded rings under a
+  subdivision - swelling cushions, a leaning back) - the sofa (base, arms, back, two seat and two back cushions, scatter
+  cushions, legs), the armchair the same, the bed (frame on legs, an upholstered headboard, a mattress, a duvet over the
+  sides, the sheet folded back, pillows, a throw), dining chairs with soft seats; rugs with a woven border and fringes;
+  a plant in a pot by the window (its own leaves, a collider: the navmesh was baked again); three pictures; pleated
+  curtains at both ends of the glass on a rail; the kitchen's cabinet doors and handles, a splashback, an oven under the
+  hob, the hob's rings, a tap with a spout, the fridge's two doors and handles, a kettle, a board, a bowl of fruit. New
+  materials in `place.pkg` (`g_a_head`, `g_a_cushion*`, `g_a_throw`, `g_a_rug2`, `g_a_curtain`, `g_a_pot`, `g_plant*`,
+  `g_a_canvas`, `g_a_art1..3`, `g_a_oven`, `g_l_ceil`). The `apt` set went from ~3.0 k to ~15 k triangles, still drawn
+  within 90 m only; the colliders are the boxes they were (+ the pot).
