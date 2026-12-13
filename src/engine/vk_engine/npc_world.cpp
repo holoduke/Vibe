@@ -63,6 +63,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/people/talk_arms_log.h"
 #include "engine/talk_calm.h"
 #include "anim/limb_guard.h"
+#include "anim/pistol_hold.h"
 #include "engine/held_muzzle.h"
 #include "engine/npc_future.h"                         // (the NPC bodies' way ahead: THE WAY AHEAD FOR THE BODY)
 
@@ -88,6 +89,7 @@ static int16_t g_bd_look[npc::kMaxViews];
 [[maybe_unused]] static const bool g_bd_init = [] { std::fill(std::begin(g_bd_look), std::end(g_bd_look), int16_t(-1)); return true; }();
 
 bool wanted_npc_aim(int view, glm::vec3& at);      // (people/wanted_world.cpp: an armed person who fires aims there)
+float wanted_npc_reload(int view);                 // (... seconds left of an officer's reload, 0: none - the host's)
 bool beach_sound_place(glm::vec3& p);                                                                    // (places/beach.cpp)
 void beach_music_tick(WorldSound* ws, bool there, glm::vec3 place, glm::vec3 eye, float hours, float fair, double session_s, float dt);   // (places/beach_music.cpp)
 
@@ -2466,10 +2468,13 @@ void VulkanEngine::npc_pose(float dt) {
         // swinging beside it). With the gun in his hands - Item::Pistol / Item::Rifle, or aiming (wanted_world.cpp) - he gets
         // no loop, no layer, no fidgets: the animator's own locomotion walks and stands him and its arms chain holds the gun
         // (low ready, aimed through the sights).
+        // (2026-12-13, agent "pistol": HE KEEPS HIS CLIP. The animator now runs the weapon chain over an action clip -
+        //  in.arms_over_clip below, anim/character_animator.h: wrist to grip 0.07 m with the walk loop as without. Only what
+        //  would move the ARMS by itself stays off: the layer clip and the fidgets.)
         {
             glm::vec3 probe(0.0f);
             if (near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit && (npc::armed::gun_in_hands(v.item) || wanted_npc_aim(near_[k].view, probe))) {
-                loop_nm = nullptr; loop_walk = loop_seat = false; layer_nm = nullptr; fidgets = 0.0f; free_hands = 0;
+                layer_nm = nullptr; fidgets = 0.0f; free_hands = 0;
             }
         }
         const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
@@ -2561,12 +2566,28 @@ void VulkanEngine::npc_pose(float dt) {
         // (2026-12-10, agent "cops": and whoever has a gun item in his hands - npc.h Item::Rifle / Item::Pistol: the MR-7 is drawn for both,
         //  there is no handgun model yet; the item itself is not drawn as a carried thing)
         const bool gun_item = npc::armed::gun_in_hands(v.item) && near_[k].car < 0 && v.pose != npc::Pose::Sit;
-        const bool armed = armed_soldier || aims || armed_cop || gun_item;
+        bool armed = armed_soldier || aims || armed_cop || gun_item;
+        // PUT AWAY (2026-12-13, agent "pistol"): an officer whose pistol has just left his hands is "armed" for 0.75 s more with
+        // in.holstered - the animator takes the gun down to the holster on his hip and lets the hands go (WeaponDef::holster;
+        // drawing it needs nothing here: a gun that becomes what is held comes out of the holster).
+        bool holstering = false;
+        {
+            static float put_away[kNpcBodies] = {};
+            static uint32_t put_of[kNpcBodies] = {};
+            const size_t b = size_t(body_of[k]);
+            if (a.fresh_pose || put_of[b] != a.id) { put_of[b] = a.id; put_away[b] = 0.0f; }
+            const bool cop_pistol = npc::is_police(v.look) && !pistol_gltf_[0].empty() && npc::Item(v.item & 15) != npc::Item::Rifle;
+            if (armed && cop_pistol) put_away[b] = 0.75f;
+            else if (!armed && put_away[b] > 0.0f && cop_pistol && near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit) { put_away[b] -= dt; armed = holstering = true; }
+            else put_away[b] = 0.0f;
+        }
         if (npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None) in.crouch = 1.0f;
         a.unarmed = !armed;
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
         in.aiming = aims;
+        in.arms_over_clip = armed && v.act == npc::Act::None;      // (the gun's arms over his walk / idle clip: character_animator.h)
+        in.holstered = holstering;
         // THE WEAPON HOLD (2026-12-10, agent "cops"; the owner: "their gun posture is really bad"). An armed person holds THE gun
         // that is drawn (the MR-7: draw_npc_bodies) as a player seen from outside does - tps.cpp held_weapon_def: its fore-end
         // for the support hand, its muzzle and sight, the outside low ready - and the hands are fitted, closed round it and kept
@@ -2590,9 +2611,18 @@ void VulkanEngine::npc_pose(float dt) {
         a.pistol = armed && new_hold && !pistol_gltf_[0].empty() && npc::is_police(v.look) && npc::Item(v.item & 15) != npc::Item::Rifle;
         static const bool kAllPistol = std::getenv("VIBE_TEST_NPC_PISTOL") != nullptr;      // VIBE_TEST_NPC_PISTOL=1: every armed person holds the service pistol (pictures of the two-hand hold on a guard at his post)
         if (kAllPistol && armed && new_hold && !pistol_gltf_[0].empty()) a.pistol = true;
-        if (a.pistol) held_pistol_def(a.animator->weapon);
+        if (a.pistol) a.animator->weapon = anim::pistol::def(pistol_muzzle_);      // (anim/pistol_hold.h: the two-hand hold, the holster, the reload)
         else if (armed && new_hold) held_weapon_def(a.animator->weapon, true, true);
         else if (armed) a.animator->weapon = anim::default_rifle();
+        {   // (an officer's reload - wanted_world.cpp, the host's: the support hand to the belt and the magazine well)
+            static bool rl_on[kNpcBodies] = {};
+            static uint32_t rl_seq[kNpcBodies] = {};
+            const size_t b = size_t(body_of[k]);
+            const bool rl = a.pistol && !holstering && wanted_npc_reload(near_[k].view) > 0.0f;
+            if (rl && !rl_on[b]) ++rl_seq[b];
+            rl_on[b] = rl;
+            in.reloading = rl; in.reload_seq = rl_seq[b];
+        }
         if (armed) in.carry = new_hold ? (run ? 1.0f : 0.0f) : 1.0f;
         if (aims && new_hold) {
             in.sight_aim = true;

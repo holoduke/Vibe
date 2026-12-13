@@ -18,6 +18,14 @@ constexpr float kPi = 3.14159265f;
 constexpr float kDipHalflife = 0.13f;      // seconds: how quickly the pelvis gives under a landing and comes back (0.10 until the knees took it, 2026-12-01)
 
 float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+// A part of a long function kept OUT OF LINE (2026-12-13, agent "pistol"): arms() is one function of a thousand lines whose
+// lambdas are all inlined (/Ob3); with the holster's and the reload's blocks inlined into it as well the optimiser took 19
+// minutes over this file (22 s before). The same cut as engine/fn_part.h (this library includes no engine header).
+#if defined(_MSC_VER)
+template <class F> __declspec(noinline) void out_of_line(F&& f) { f(); }
+#else
+template <class F> __attribute__((noinline)) void out_of_line(F&& f) { f(); }
+#endif
 
 glm::quat rot_x(float a) { return glm::angleAxis(a, glm::vec3(1.0f, 0.0f, 0.0f)); }
 
@@ -345,6 +353,16 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         }
     }
     reload_w_ += ((reload_t_ >= 0.0f ? 1.0f : 0.0f) - reload_w_) * (1.0f - std::exp(-dt * 14.0f));
+    {   // A HOLSTERED HANDGUN (WeaponDef::holster; arms()): drawn from the hip when it becomes what is held, put back when
+        // in.holstered says so - draw_u_ runs 0 .. 1 over draw_time; no "lowered" dip of a weapon changed in the hands
+        const bool hol = weapon.holster && in.held == HeldItem::Rifle;
+        const float want = hol && in.holstered ? 0.0f : 1.0f;
+        if (!started_ || in.teleported || !hol) draw_u_ = want;
+        else if (in.held != held_) draw_u_ = 0.0f;
+        const float step = dt / std::max(weapon.draw_time, 0.05f);
+        draw_u_ = want > draw_u_ ? std::min(want, draw_u_ + step) : std::max(want, draw_u_ - step);
+        if (in.held != held_ && hol) { held_ = in.held; equip_t_ = 1.0f; }
+    }
     if (in.held != held_) { held_ = in.held; equip_t_ = 0.0f; }
     equip_t_ = std::min(equip_t_ + dt / 0.22f, 1.0f);
 
@@ -370,7 +388,19 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) { legs_yaw_ = 0.0f; legs_turning_ = false; posture_init_ = false; }
     if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) base_w_ = 0.0f;
     if (in.seated) seated(in);
-    else if (in.action_clip >= 0 && in.action_clip < rt.num_clips()) action(in);
+    else if (in.action_clip >= 0 && in.action_clip < rt.num_clips()) {
+        action(in);
+        // THE HELD WEAPON'S ARMS OVER THE CLIP (in.arms_over_clip; 2026-12-13, agent "pistol"). The root cause of "the pistol
+        // floats under a walk clip": this branch made the whole pose and the weapon chain below (upper_body, arms) ran for
+        // locomotion only - no weapon frame was made (the gun was drawn with last frame's or the identity), no hand was
+        // fitted. Now the same chain runs on the clip's pose: the aim's upper body as far as the aim is up, then arms().
+        if (in.arms_over_clip && in.held != HeldItem::None && !in.first_person) {
+            aim_spread(in, true);
+            rt.local_to_model(*ctx_, pose_, model_);
+            arms(in);
+            rt.local_to_model(*ctx_, pose_, model_);
+        }
+    }
     else {
     float ground_dist = 1e9f;
     if (!in.grounded && in.ground_height) ground_dist = std::max(0.0f, -ground_at(in, glm::vec3(0.0f)));
@@ -1435,16 +1465,29 @@ void CharacterAnimator::aim_data_layer(const CharacterAnimationInput& in) {
 }
 
 void CharacterAnimator::upper_body(const CharacterAnimationInput& in) {
-    const Rig& rig = set_.runtime->rig();
     posture_steady(in);
-    const bool crouch_clip = match_.frame >= 0 && (set_.db.range_of(uint32_t(match_.frame)).tags & kTagCrouch) != 0;
-    const float pitch_all = std::clamp(in.aim_pitch, -tuning.aim_pitch_down, tuning.aim_pitch_up);
+    aim_spread(in, false);
+    // Not aiming, a character is not a statue: its own posture, breathing, the weight from one
+    // leg to the other, a hand to the head, the head looking about (life_layers.cpp). All of it
+    // stops the moment the aim comes up or a shot is fired.
+    life_layers(in, 0);
+    upper_body_rest(in);
+}
+
+// THE AIM'S PART OF THE UPPER BODY (2026-12-13, agent "pistol": cut out of upper_body so that an action clip with
+// in.arms_over_clip takes it too). on_clip: the clip is the pose - only what the aim asks is added (by the aim's own eased
+// weight: at the ready the trunk, neck and head stay the clip's), no crouch fold.
+void CharacterAnimator::aim_spread(const CharacterAnimationInput& in, bool on_clip) {
+    const Rig& rig = set_.runtime->rig();
+    const float clip_k = on_clip ? smooth01(aim_w_) : 1.0f;
+    const bool crouch_clip = !on_clip && match_.frame >= 0 && (set_.db.range_of(uint32_t(match_.frame)).tags & kTagCrouch) != 0;
+    const float pitch_all = std::clamp(in.aim_pitch, -tuning.aim_pitch_down, tuning.aim_pitch_up) * clip_k;
     const float share = in.first_person ? tuning.spine_pitch_share_fp : tuning.spine_pitch_share;
     // The aim's pitch over the spine (and neck and head for those who see the character from
     // outside); folded forward when crouched; a shot rocks the chest back a little.
     // AIM OFFSET: the aim's yaw from the hips (in.aim_yaw) twists the spine by the same weights;
     // the pitch is then about the TURNED chest's right axis (with yaw 0 this is rot_x, as before).
-    const float yaw_all = std::clamp(in.aim_yaw, -tuning.aim_yaw_max, tuning.aim_yaw_max);
+    const float yaw_all = std::clamp(in.aim_yaw, -tuning.aim_yaw_max, tuning.aim_yaw_max) * clip_k;
     // THE AIM POSE GRID (anim/aim_grid.h, 2026-12-12): a rifle shouldered and aimed, seen from outside, takes the authored
     // upper body for the part of the aim the grid covers (+-60 degrees), by the aim's own weight (eased: no pop in or out);
     // the procedural spread below is left what the grid does not take - all of it at the ready, in the own view, beyond
@@ -1452,19 +1495,23 @@ void CharacterAnimator::upper_body(const CharacterAnimationInput& in) {
     grid_w_ = 0.0f;
     if (!in.first_person && in.sight_aim && held_ == HeldItem::Rifle && tuning.aim_grid > 0.0f)
         grid_w_ = std::clamp(tuning.aim_grid, 0.0f, 1.0f) * smooth01(aim_w_) * smooth01(equip_t_) * (1.0f - reload_w_) *
-                  (1.0f - smooth01(stow_w_)) * (1.0f - smooth01(carry_w_)) * (1.0f - smooth01(std::clamp(in.dying, 0.0f, 1.0f))) *
-                  std::clamp(weapon.stock, 0.0f, 1.0f);
+                  (1.0f - smooth01(stow_w_)) * (1.0f - smooth01(carry_w_)) * (1.0f - smooth01(std::clamp(in.dying, 0.0f, 1.0f)));
+    // (2026-12-13, agent "pistol": BY WEAPON CLASS - a stocked rifle's grid or the pistol's, two hands out; a holstered gun
+    //  takes it as far as it is drawn)
+    const aimgrid::Class grid_cls = aimgrid::class_of(weapon.stock);
+    if (grid_cls == aimgrid::Class::Rifle) grid_w_ *= std::clamp(weapon.stock, 0.0f, 1.0f);
+    if (weapon.holster) grid_w_ *= smooth01(std::clamp((draw_u_ - 0.5f) / 0.5f, 0.0f, 1.0f));
     const float grid_pitch = aimgrid::covered_pitch(pitch_all), grid_yaw = aimgrid::covered_yaw(yaw_all);
     const float pitch = pitch_all - grid_w_ * grid_pitch, yaw = yaw_all - grid_w_ * grid_yaw;      // (the procedural spread's part)
     if (grid_w_ > 1e-4f) {
-        const aimgrid::Pose gp = aimgrid::sample(grid_pitch, grid_yaw, grid_w_);
+        const aimgrid::Pose gp = aimgrid::sample(grid_cls, grid_pitch, grid_yaw, grid_w_);
         for (int j = 0; j < aimgrid::kJoints; ++j)
             if (const int jj = rig[aimgrid::kRole[j]]; jj >= 0) rotate_in_model(jj, aimgrid::increment(gp, j));
     }
     const glm::vec3 ax = quat_yaw(-yaw_all) * glm::vec3(1.0f, 0.0f, 0.0f), az = quat_yaw(-yaw_all) * glm::vec3(0.0f, 0.0f, 1.0f);
     auto pitch_q = [&](float a) { return glm::angleAxis(a, ax); };
     const float kick = recoil_curve(recoil_t_, weapon.recoil_duration);
-    const float crouch_bend = (crouch_clip ? 0.25f : 0.55f) * std::clamp(in.crouch, 0.0f, 1.0f);
+    const float crouch_bend = on_clip ? 0.0f : (crouch_clip ? 0.25f : 0.55f) * std::clamp(in.crouch, 0.0f, 1.0f);
     {
         const Role spine[3] = { Role::Spine, Role::Spine1, Role::Spine2 };
         const float* w = tuning.spine_aim_weights;
@@ -1485,10 +1532,11 @@ void CharacterAnimator::upper_body(const CharacterAnimationInput& in) {
             rotate_in_model(rig[Role::Head], glm::angleAxis(-0.12f * sight, az) * pitch_q(-0.07f * sight));
         }
     }
-    // Not aiming, a character is not a statue: its own posture, breathing, the weight from one
-    // leg to the other, a hand to the head, the head looking about (life_layers.cpp). All of it
-    // stops the moment the aim comes up or a shot is fired.
-    life_layers(in, 0);
+}
+
+// (the rest of upper_body: dying, the hit flinch, the face)
+void CharacterAnimator::upper_body_rest(const CharacterAnimationInput& in) {
+    const Rig& rig = set_.runtime->rig();
     if (in.dying > 0.0f) {
         const float d = smooth01(std::clamp(in.dying, 0.0f, 1.0f));
         glm::vec2 hd(in.hit_dir.x, in.hit_dir.z);
@@ -2121,6 +2169,28 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             for (int x = j; x >= 0; x = skd.parents[size_t(x)]) if (x == rig[Role::LeftShoulder]) { left_arm_.push_back(j); break; }
     thread_local std::vector<Transform> left_clip;
     if (stow > 1e-3f) { left_clip.resize(left_arm_.size()); for (size_t i = 0; i < left_arm_.size(); ++i) left_clip[i] = pose_[size_t(left_arm_[i])]; }
+    // A HOLSTERED HANDGUN (WeaponDef::holster; 2026-12-13, agent "pistol"). draw_u_ runs 0 (in the holster on the right hip, the
+    // hands free - the arms as the layers below have them) .. 1 (drawn: where the stance has it, both hands on it):
+    //   0 .. 0.35     the trigger hand goes to the gun in its holster (arm_k[1]: the arm from the clip's to the grip);
+    //   0.35 .. 1     the gun comes out and up to the stance (gun_k: the frame from the holster's to the stance's, in an arc);
+    //   0.60 .. 1     the support hand comes onto it (arm_k[0]).
+    // Holstering is the same run backward. Both arms - collarbone to fingertips - as the layers below had them are kept here
+    // and given back at the end by what is left of each weight.
+    const bool hol = weapon.holster && held_ == HeldItem::Rifle && !in.first_person;
+    const float du = hol ? std::clamp(draw_u_, 0.0f, 1.0f) : 1.0f;
+    const float gun_k = smooth01(std::clamp((du - 0.35f) / 0.65f, 0.0f, 1.0f));
+    const float arm_k[2] = { smooth01(std::clamp((du - 0.60f) / 0.40f, 0.0f, 1.0f)), smooth01(std::clamp(du / 0.35f, 0.0f, 1.0f)) };
+    thread_local std::vector<Transform> arm_clip[2];
+    if (du < 1.0f) out_of_line([&] {
+        if (right_arm_.empty() && rig[Role::RightShoulder] >= 0)
+            for (int j = 0; j < skd.size(); ++j)
+                for (int x = j; x >= 0; x = skd.parents[size_t(x)]) if (x == rig[Role::RightShoulder]) { right_arm_.push_back(j); break; }
+        for (int s = 0; s < 2; ++s) {
+            const std::vector<int>& chain = s == 0 ? left_arm_ : right_arm_;
+            arm_clip[s].resize(chain.size());
+            for (size_t i = 0; i < chain.size(); ++i) arm_clip[s][i] = pose_[size_t(chain[i])];
+        }
+    });
     // ---- the weapon's frame: the view frame (gameplay aim), moved by recoil, reload and equip ----
     const float kick = held_ == HeldItem::Rifle ? recoil_curve(recoil_t_, weapon.recoil_duration) : 0.0f;
     const float lowered = std::max(1.0f - smooth01(equip_t_), smooth01(std::clamp(in.dying, 0.0f, 1.0f)));
@@ -2275,7 +2345,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         spring_to(sight_w_, sight_w_v_, can && in.aiming ? 1.0f : 0.0f, tuning.sight_halflife, dts);
         sight_w_ = std::clamp(sight_w_, 0.0f, 1.0f);
         if (!can) { sight_w_ = 0.0f; sight_w_v_ = 0.0f; }
-        sw = smooth01(sight_w_) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry);
+        sw = smooth01(sight_w_) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry) * gun_k;
         eye_sight_ = butt_shoulder_ = eye_line_ = butt_joint_ = eye_side_ = eye_up_ = 0.0f;
         if (sw > 1e-3f) {
             const int ej = set_.face.eye[1], shj = rig[Role::RightArm], neck = rig[Role::Neck], head = rig[Role::Head];
@@ -2290,8 +2360,10 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             rotate_in_model(rig[Role::Spine2], glm::angleAxis(-0.07f * sw * (0.5f + 0.5f * stock), axr));
             rt.local_to_model(*ctx_, pose_, model_, rig[Role::Spine1]);
             // b: the head nearly upright - down a little, a touch toward the stock
-            if (neck >= 0) rotate_in_model(neck, glm::angleAxis(-0.03f * sw, axr));
-            if (head >= 0) rotate_in_model(head, glm::angleAxis(0.12f * sw * stock, axf) * glm::angleAxis(-0.06f * sw, axr));      // (a cant of about 7 degrees over to the stock, a little down)
+            // (2026-12-13, agent "pistol": a gun without a stock - stock 0, a pistol held out in two hands - is brought up to the
+            //  eye's own line: the head is not taken down to it here, and the gun does not slide to a "pocket" below, e)
+            if (neck >= 0) rotate_in_model(neck, glm::angleAxis(-0.03f * sw * stock, axr));
+            if (head >= 0) rotate_in_model(head, glm::angleAxis(0.12f * sw * stock, axf) * glm::angleAxis(-0.06f * sw * stock, axr));      // (a cant of about 7 degrees over to the stock, a little down)
             if (neck >= 0) rt.local_to_model(*ctx_, pose_, model_, neck);
             // b2: DOWN ONTO THE STOCK (2026-12-12, agent "aimgrid2"; docs/animation/aim_grid.md "The shoulder"). With the rifle's
             //     sight at the eye, its butt is only the sight's height (plus the pocket) under the eye; the skeleton's eye stands
@@ -2392,7 +2464,36 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 glm::vec3 gap = (shoulder_now + glm::mat3(A) * weapon.shoulder_pocket) - butt_k;
                 const float gl = glm::length(gap);
                 if (gl > 0.07f) gap *= 0.07f / gl;
-                A[3] += glm::vec4(gap * sw, 0.0f);
+                A[3] += glm::vec4(gap * (sw * stock), 0.0f);
+            }
+            // e2: A GUN WITHOUT A STOCK COMES BACK ALONG THE LINE OF SIGHT TO WHERE BOTH ARMS HOLD IT (2026-12-13, agent "pistol").
+            //     Held out at eye_relief the pistol is at arm's length when the aim is level; aiming up, or on a body whose
+            //     shoulders the clip has further back, it is past the reach and the hands stopped short of it (20 cm at +60
+            //     degrees). It slides toward the eye - still on the line, the sights still at the eye - by what the shorter arm
+            //     lacks (this body's own shoulders and lengths), at most 30 cm.
+            if (stock < 0.5f) {
+                const int sj[2] = { rig[Role::LeftArm], rig[Role::RightArm] };
+                float back = 0.0f;
+                for (int it = 0; it < 3 && sj[0] >= 0 && sj[1] >= 0; ++it) {
+                    glm::mat4 Ab = A;
+                    Ab[3] -= glm::vec4(d * back, 0.0f);
+                    const glm::mat4 Wb = Ab * offset_for(0.0f);
+                    float lack = 0.0f;
+                    for (int s2 = 0; s2 < 2; ++s2) {
+                        const RifleHand hh = rifle_hand(s2, Wb, glm::vec3(0.0f), 0.0f);
+                        const glm::vec3 wr = wrist_at(s2, hh.grip, hh.a1, hh.n1), S = own_pos(sj[s2]);
+                        const float L = (own_l1[s2] + own_l2[s2]) * 0.975f + 0.015f;      // (the arm nearly straight; the girdle gives the rest)
+                        const float dist = glm::distance(wr, S);
+                        if (dist <= L) continue;
+                        // (how far back along d brings the wrist to L from the shoulder)
+                        const glm::vec3 r0 = wr - S;
+                        const float b = glm::dot(r0, d), c = glm::dot(r0, r0) - L * L, disc = b * b - c;
+                        lack = std::max(lack, disc > 0.0f ? b - std::sqrt(disc) : dist - L);
+                    }
+                    if (lack < 0.002f) break;
+                    back = std::min(back + lack, 0.30f);
+                }
+                A[3] -= glm::vec4(d * (back * sw), 0.0f);
             }
             // f: ... and the eye onto the line of sight: neck and head turned a little (at most 0.10 and
             //    0.14 rad) to bring the right eye eye_relief behind the rear sight
@@ -2578,6 +2679,26 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         W = blend_frames(W, A, stow);
         off = glm::inverse(V) * W;
     }
+    // IN THE HOLSTER (above): on the right hip, carried by the pelvis - the mouth weapon.holster_at from the hip joint, the gun
+    // muzzle down (the bore along the holster's -y), the grip back, raked; as far as it is not drawn the gun's frame is that.
+    if (du < 1.0f && rig[Role::Hips] >= 0 && rig[Role::RightUpLeg] >= 0) {
+        const glm::vec3 hip_joint = own_pos(rig[Role::RightUpLeg]);
+        out_of_line([&] {
+            const glm::mat3 Rh(model_[size_t(rig[Role::Hips])]);
+            const glm::mat3 Rk = Rh * glm::mat3_cast(rot_x(weapon.holster_rake));
+            glm::mat3 G;
+            G[0] = Rk[0]; G[1] = -Rk[2]; G[2] = Rk[1];
+            const glm::vec3 mouth = hip_joint + Rh * weapon.holster_at;
+            glm::mat4 Hm(G);
+            Hm[3] = glm::vec4(mouth + Rk * glm::vec3(0.012f, -0.155f, 0.004f) - G * weapon.muzzle, 1.0f);
+            const glm::quat q = glm::slerp(glm::quat_cast(glm::mat3(Hm)), glm::quat_cast(glm::mat3(W)), gun_k);
+            const glm::vec3 p = glm::mix(glm::vec3(Hm[3]), glm::vec3(W[3]), gun_k);
+            W = glm::mat4_cast(q);
+            // (out of it and up in an arc: clear of the hip, not through the belly)
+            W[3] = glm::vec4(p + Rh * glm::vec3(0.05f, 0.03f, -0.03f) * std::sin(3.14159265f * gun_k), 1.0f);
+            off = glm::inverse(V) * W;
+        });
+    }
     weapon_offset_ = off;
     // Where a shot leaves from: this stance, level, before the recoil. (A weapon at the ready is
     // level by the time the shot shows: the shot itself brings it up.)
@@ -2642,7 +2763,29 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const glm::vec3 on_gun = weapon.fore_r > 0.0f ? weapon.grip_l + glm::vec3(0.0f, weapon.fore_r, 0.0f) - lp * weapon.fore_r : weapon.grip_l;
             const RifleHand h0 = rifle_hand(0, W, glm::vec3(0.0f), 0.0f);
             grip = h0.grip;
-            if (reload_w_ > 1e-3f) {
+            if (reload_w_ > 1e-3f && weapon.holster && rig[Role::Hips] >= 0 && rig[Role::LeftUpLeg] >= 0) {
+                // A HANDGUN'S RELOAD (2026-12-13, agent "pistol"): the support hand leaves the grip and drops from under the
+                // magazine well (the empty magazine with it), goes to the pouch on the belt, comes back under the well with a
+                // fresh one, pushes it up and home, and takes the grip again. The gun stays in the trigger hand, canted (tilt).
+                const glm::vec3 hip_joint = own_pos(rig[Role::LeftUpLeg]), a = h0.grip;
+                out_of_line([&] {
+                    const glm::vec3 well(W * glm::vec4(weapon.mag_well, 1.0f)), under(W * glm::vec4(weapon.mag_well + glm::vec3(0.0f, -0.09f, 0.015f), 1.0f));
+                    const glm::vec3 belt = hip_joint + glm::mat3(model_[size_t(rig[Role::Hips])]) * weapon.reload_belt;
+                    const float u = reload_u_;
+                    auto seg = [](float u0, float u1, float x) { return smooth01(std::clamp((x - u0) / (u1 - u0), 0.0f, 1.0f)); };
+                    glm::vec3 path;
+                    if (u < 0.10f) path = glm::mix(a, well, seg(0.0f, 0.10f, u));
+                    else if (u < 0.20f) path = glm::mix(well, under, seg(0.10f, 0.20f, u));
+                    else if (u < 0.45f) path = glm::mix(under, belt, seg(0.20f, 0.45f, u));
+                    else if (u < 0.55f) path = belt;
+                    else if (u < 0.78f) path = glm::mix(belt, under, seg(0.55f, 0.78f, u));
+                    else if (u < 0.88f) path = glm::mix(under, well, seg(0.78f, 0.88f, u));
+                    else path = glm::mix(well, a, seg(0.88f, 1.0f, u));
+                    grip = glm::mix(grip, path, reload_w_);
+                    mag_visible_ = reload_w_ > 0.5f && ((u >= 0.10f && u <= 0.45f) || (u >= 0.55f && u <= 0.88f));
+                    mag_pos_ = glm::vec3(glm::inverse(W) * glm::vec4(path, 1.0f));
+                });
+            } else if (reload_w_ > 1e-3f) {
                 const glm::vec3 a = on_gun, m = weapon.reload_hand, d = m + glm::vec3(0.0f, -0.12f, 0.02f);
                 const float u = reload_u_;
                 glm::vec3 path;
@@ -2885,7 +3028,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 glm::quat Ru, Rf2;
                 const float ks = swivel::settle_rolls(glm::vec3(model_[size_t(ua)][3]), glm::vec3(model_[size_t(fa)][3]), glm::vec3(model_[size_t(hd)][3]),
                                                       skd.rest_pos[size_t(fa)] - skd.rest_pos[size_t(ua)], skd.rest_pos[size_t(hd)] - skd.rest_pos[size_t(fa)], G, 0.5f, Ru, Rf2) *
-                                 std::clamp(tuning.arm_settle, 0.0f, 1.0f) * follow_k * sw;      // (shouldered: the ready and the run keep their rolls - shared, a sprint rolled the forearm at 51 rad/s)
+                                 std::clamp(tuning.arm_settle, 0.0f, 1.0f) * (rifle_grip ? follow_k : weapon.stock < 0.5f ? (1.0f - reload_w_) * (1.0f - lowered) : 0.0f) * sw;      // (a pistol's support arm too - no fore-end, follow_k 0: its elbow stood 10 - 30 degrees sideways, agent "pistol")      // (shouldered: the ready and the run keep their rolls - shared, a sprint rolled the forearm at 51 rad/s)
                 if (ks > 1e-3f) {
                     auto toward = [&](const glm::quat& from, glm::quat to) { if (glm::dot(from, to) < 0.0f) to = -to; return glm::normalize(glm::slerp(from, to, ks)); };
                     const glm::quat Ps = model_rotation(sh);
@@ -3000,6 +3143,28 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         grip_pin_[0] *= 1.0f - stow; wrap_w_ *= 1.0f - stow; inline_w_[0] *= 1.0f - stow;
         dbg_.hand_target[0] = dbg_.grip_point[0] = glm::vec3(model_[size_t(rig[Role::LeftHand])][3]);
     }
+    // A HOLSTERED HANDGUN (above): each arm back to what the layers below had by what is left of its weight - the hands free
+    // while it is in the holster, the trigger hand on its way to it, the support hand not yet on it
+    if (du < 1.0f) out_of_line([&] {
+        for (int s = 0; s < 2; ++s) {
+            const std::vector<int>& chain = s == 0 ? left_arm_ : right_arm_;
+            const float back = 1.0f - arm_k[s];
+            if (back <= 1e-4f || chain.empty() || arm_clip[s].size() != chain.size()) continue;
+            for (size_t i = 0; i < chain.size(); ++i) {
+                Transform& t = pose_[size_t(chain[i])];
+                t.r = glm::normalize(glm::slerp(t.r, glm::dot(t.r, arm_clip[s][i].r) < 0.0f ? -arm_clip[s][i].r : arm_clip[s][i].r, back));
+                t.t = glm::mix(t.t, arm_clip[s][i].t, back);
+            }
+            grip_pin_[s] *= arm_k[s]; inline_w_[s] *= arm_k[s];
+            if (s == 0) wrap_w_ *= arm_k[0];
+        }
+        rt.local_to_model(*ctx_, pose_, model_);
+        for (int s = 0; s < 2; ++s)
+            if (arm_k[s] < 0.999f) {
+                const int hd = rig[s == 0 ? Role::LeftHand : Role::RightHand];
+                if (hd >= 0) dbg_.hand_target[s] = glm::mix(glm::vec3(model_[size_t(hd)][3]), dbg_.hand_target[s], arm_k[s]);
+            }
+    });
 }
 
 }  // namespace vibe::anim

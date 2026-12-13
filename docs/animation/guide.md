@@ -15,7 +15,9 @@ src/anim/                    library vibe_anim: glm + ozz, no Vulkan, no engine 
   airborne.*                   which captured frame shows a jump / fall / landing
   inertializer.*               hides every change of source
   character_animator.*         one character: input -> pose (the order of layers is at the top of the header)
-  aim_grid.h, aim_grid_data.inc  the nine-way aim pose grid of a shouldered rifle (aim_grid.md; data from tools/anim/aim_grid.py)
+  aim_grid.h, aim_grid_data.inc  the nine-way aim pose grids by weapon class - a shouldered rifle, a pistol in two hands
+                               (aim_grid_pistol_data.inc) - (aim_grid.md; data from tools/anim/aim_grid.py)
+  pistol_hold.h                the service pistol's WeaponDef: two-hand hold, hip holster, reload (aim_grid.md "The pistol")
   anim_lod.h                   levels of detail
   offline/                     BVH import, retargeting, validation, cooking (never linked into the game)
 src/engine/vk_engine/player_body.cpp   gathers the input, writes the bone palette, draws; debug overlay
@@ -49,6 +51,11 @@ third-person body is posed through - `architecture.md` "One drive"; the NPC worl
 `net::remote_animation_input(state, in)`); the code path after that is the same.
 Actions are counters (`shot_seq`, `reload_seq`): a change triggers the layer, a repeat does not,
 so a duplicated or late network event cannot replay an animation.
+
+An ACTION CLIP (`in.action_clip`) is the whole pose. With `in.arms_over_clip` the weapon chain still runs on top of it
+(the weapon's frame, the aim's upper body, both arms on the grips): an armed NPC keeps its walk or idle clip and holds the
+gun. A weapon with `WeaponDef::holster` is drawn from the hip when it becomes what is held and put back with
+`in.holstered` (`draw_weight()` says how far); its reload takes the support hand to the belt and the magazine well.
 
 An animator's `update` is safe on any thread as long as one thread at a time uses that animator
 (the set is read-only). `vibe_animbench` updates 1,000 on 16 threads.

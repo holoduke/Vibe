@@ -233,6 +233,7 @@ add_executable(vibe_anim_tests
     anim/test_animlab.cpp
     anim/test_backbone.cpp
     anim/test_aim_grid.cpp
+    anim/test_pistol.cpp
     anim/test_gait.cpp
     anim/test_strafe.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/vk_engine/player/seat_body.cpp

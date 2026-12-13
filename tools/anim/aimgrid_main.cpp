@@ -15,11 +15,17 @@
 //       <prefix>_before_{side,front,over}.png without, <prefix>_between.png (angles between the cells, three views each).
 //       With the grid, the same aim without it is drawn in light grey under the figure.
 //       In each 3 x 3 sheet the rows are pitch +60 (top), 0, -60 and the columns yaw -60 (left), 0, +60 (right).
+//   vibe_animaimgrid pistol <asset.qanim> <out_prefix>
+//       the service pistol (anim/pistol_hold.h) on the same controller (2026-12-13, agent "pistol"): the pistol aim grid's nine
+//       cells with and without it (<prefix>_{side,front,over}.png, <prefix>_before_*.png), the low ready, the hold over walk
+//       and idle ACTION CLIPS with CharacterAnimationInput::arms_over_clip and without (wrist to grip; <prefix>_clip_<name>.png:
+//       rows without / at the ready / aimed), the draw and the holstering (<prefix>_draw.png) and the reload (<prefix>_reload.png).
 #define _CRT_SECURE_NO_WARNINGS        // (fopen)
 #include "anim/aim_grid.h"
 #include "anim/asset.h"
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
+#include "anim/pistol_hold.h"
 #include "anim/shoulder_girdle.h"
 #include "engine/hold_probe.h"
 #include "game/player.h"
@@ -80,7 +86,11 @@ struct Shot {
     float head_stage[5] = { 0, 0, 0, 0, 0 };             // (AnimDebug::head_stage)
     float face_world = 0, chest_world = 0;                // degrees: the head's and the chest's forward against the horizontal (+ up)
     float wtwist[2] = { 0, 0 }, wbend[2] = { 0, 0 };      // degrees: each hand's twist about the forearm and its bend, against the forearm
+    float wg[2] = { 0, 0 };                               // m: each wrist joint from its grip point on the gun (left, right) - VIBE_LOG_NPC_HOLD's number
+    float elbow[2] = { 0, 0 };                            // degrees: each elbow's angle (180: the arm straight)
 };
+
+Shot capture(const AnimationSet& set, const CharacterAnimator& an, glm::vec3 aim_point);
 
 Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
     CharacterAnimator an(set);
@@ -113,6 +123,11 @@ Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
         in.aim_point = in.eye_local + d * 30.0f;
         an.update(in);
     }
+    return capture(set, an, in.aim_point);
+}
+
+// What a pose is, measured (and its joints, for the sheets).
+Shot capture(const AnimationSet& set, const CharacterAnimator& an, glm::vec3 aim_point) {
     Shot s;
     const auto m = an.model();
     s.P.resize(m.size());
@@ -121,7 +136,7 @@ Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
     s.butt = glm::vec3(W * glm::vec4(an.weapon.butt, 1.0f));
     s.muzzle = an.muzzle_position();
     s.dir = an.muzzle_direction();
-    s.aim = in.aim_point;
+    s.aim = aim_point;
     const Rig& rig = set.runtime->rig();
     s.eye = set.face.eye[1] >= 0 ? s.P[size_t(set.face.eye[1])] : s.P[size_t(rig[Role::Head])];
     s.barrel_deg = std::acos(std::clamp(glm::dot(s.dir, glm::normalize(s.aim - s.muzzle)), -1.0f, 1.0f)) * kDeg;
@@ -170,6 +185,9 @@ Shot aim_at(const AnimationSet& set, float pitch, float yaw, float grid) {
             const glm::quat sw = q * glm::inverse(glm::angleAxis(tw, a));
             s.wtwist[side] = tw * kDeg;
             s.wbend[side] = 2.0f * std::acos(std::clamp(std::abs(sw.w), 0.0f, 1.0f)) * kDeg;
+            const int ua = rig[side ? Role::RightArm : Role::LeftArm];
+            s.wg[side] = glm::distance(s.P[size_t(h)], glm::vec3(an.weapon_frame() * glm::vec4(side ? an.weapon.grip_r : an.weapon.grip_l, 1.0f)));
+            s.elbow[side] = std::acos(std::clamp(glm::dot(glm::normalize(s.P[size_t(ua)] - s.P[size_t(f)]), glm::normalize(s.P[size_t(h)] - s.P[size_t(f)])), -1.0f, 1.0f)) * kDeg;
         }
     }
     return s;
@@ -448,6 +466,188 @@ int hold_main(int, char** argv) {
     return 0;
 }
 
+// THE SERVICE PISTOL (2026-12-13, agent "pistol"; docs/animation/aim_grid.md "The pistol"): everything the game's armed
+// officer does with it, without the game. The input is the NPC world's (npc_world.cpp npc_pose): seen from outside, the
+// two-hand hold of anim/pistol_hold.h, sight_aim + the aim point when aiming.
+CharacterAnimationInput pistol_input(bool aiming, float pitch = 0.0f, float yaw = 0.0f) {
+    CharacterAnimationInput in;
+    in.dt = 1.0f / 60.0f;
+    in.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -0.11f / game::Player::kBodyScale);
+    in.stand_eye_height = game::Player::kBodyEyeHeight;
+    in.held = HeldItem::Rifle;
+    in.first_person = false;
+    in.aiming = aiming;
+    in.aim_pitch = aiming ? pitch : 0.15f;      // (not aiming: the NPCs' "upright" pitch)
+    in.aim_yaw = aiming ? yaw : 0.0f;
+    if (aiming) {
+        in.sight_aim = true;
+        in.has_aim_point = true;
+        in.aim_point = in.eye_local + glm::vec3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)) * 30.0f;
+    }
+    return in;
+}
+
+// (to try a stance without a build: PISTOL_RELIEF=<m> the eye to the rear sight aimed, PISTOL_READY="x,y,z" the low ready's shift)
+WeaponDef tuned_pistol() {
+    WeaponDef w = pistol::def();
+    if (const char* e = std::getenv("PISTOL_RELIEF")) w.eye_relief = float(std::atof(e));
+    if (const char* e = std::getenv("PISTOL_READY")) std::sscanf(e, "%f,%f,%f", &w.ready_shift.x, &w.ready_shift.y, &w.ready_shift.z);
+    return w;
+}
+
+void pistol_row(const char* what, const Shot& s) {
+    std::printf("| %s | %.2f | %.3f / %.3f | %.0f / %.0f | %.0f / %.0f | %+.0f / %+.0f | %+.0f | %.1f | %.1f %s |\n", what, double(s.barrel_deg), double(s.wg[0]), double(s.wg[1]),
+                double(s.wbend[0]), double(s.wbend[1]), double(s.elbow[0]), double(s.elbow[1]), double(s.trunk_pitch), double(s.trunk_yaw), double(s.face_world), double(s.eye_cm),
+                double(s.limit_deg), s.limit_what);
+}
+
+int pistol_main(int, char** argv) {
+    AnimationSet set;
+    std::string why;
+    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const std::string prefix = argv[3];
+    const IAnimationRuntime& rt = *set.runtime;
+    const SkeletonDef& sk = rt.skeleton();
+    const Rig& rig = rt.rig();
+    std::vector<char> skip(size_t(sk.size()), 0);
+    for (int j = 0; j < sk.size(); ++j)
+        for (const char* s : { "Index", "Middle", "Ring", "Pinky", "Thumb", "Lid", "Eye", "Brow", "Jaw", "Tongue", "Teeth" })
+            if (sk.names[size_t(j)].find(s) != std::string::npos) skip[size_t(j)] = 1;
+    const int pw = 320, ph = 320;
+    const char* head = "| | barrel off aim (deg) | wrist to grip L / R (m) | wrist bend L / R (deg) | elbow L / R (deg, 180 straight) | trunk pitch / yaw | face against the horizon | eye off the sight line (cm) | joint limits would take |\n|---|---:|---|---|---|---|---:|---:|---|\n";
+    auto save = [&](Canvas& cv, const std::string& name) {
+        const std::string out = prefix + name;
+        if (!stbi_write_png(out.c_str(), cv.W, cv.H, 3, cv.px.data(), cv.W * 3)) std::fprintf(stderr, "could not write %s\n", out.c_str());
+    };
+    // ---- 1: the aim grid's nine cells, without it (the procedural spread) and with it ----
+    std::printf("THE PISTOL AIM GRID (two hands, aimed; rows pitch +60, 0, -60 by yaw -60, 0, +60)\n%s", head);
+    const float g60 = aimgrid::kPitchMax;
+    std::vector<Shot> before(9);
+    for (int g = 0; g < 2; ++g) {
+        Canvas cv[3] = { Canvas(pw * 3, ph * 3), Canvas(pw * 3, ph * 3), Canvas(pw * 3, ph * 3) };
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 3; ++col) {
+                const float pitch = g60 * float(1 - row), yaw = g60 * float(col - 1);
+                CharacterAnimator an(set);
+                an.weapon = tuned_pistol();
+                an.tuning.aim_grid = float(g);
+                CharacterAnimationInput in = pistol_input(true, pitch, yaw);
+                for (int i = 0; i < 90; ++i) an.update(in);
+                const Shot s = capture(set, an, in.aim_point);
+                char what[64];
+                std::snprintf(what, sizeof what, "%s %+.0f / %+.0f", g ? "grid" : "no grid", double(pitch * kDeg), double(yaw * kDeg));
+                pistol_row(what, s);
+                if (!g) before[size_t(row * 3 + col)] = s;
+                for (int v = 0; v < 3; ++v) panel(cv[v], col * pw, row * ph, pw, ph, s, sk, skip, v, pitch, yaw, g ? &before[size_t(row * 3 + col)] : nullptr);
+            }
+        const char* names[3] = { "side", "front", "over" };
+        for (int v = 0; v < 3; ++v) save(cv[v], std::string(g ? "_" : "_before_") + names[v] + ".png");
+    }
+    // ---- 2: the low ready, standing (the animator's own stand) ----
+    {
+        CharacterAnimator an(set);
+        an.weapon = tuned_pistol();
+        CharacterAnimationInput in = pistol_input(false);
+        for (int i = 0; i < 90; ++i) an.update(in);
+        const Shot s = capture(set, an, in.eye_local + glm::vec3(0.0f, 0.0f, -30.0f));
+        std::printf("\nTHE LOW READY (standing, no clip): muzzle %.0f degrees under the horizon\n%s", double(-std::asin(std::clamp(s.dir.y, -1.0f, 1.0f)) * kDeg), head);
+        pistol_row("low ready", s);
+    }
+    // ---- 3: over an action clip - a walk loop, an idle - without arms_over_clip (as before) and with it, ready and aimed ----
+    std::printf("\nOVER AN ACTION CLIP (the NPC world's walk / idle loops, in place): the worst wrist-to-grip over three seconds\n");
+    std::printf("| clip | no arms_over_clip: L / R (m) | at the ready: L / R (m) | aimed: L / R (m) | aimed: barrel off aim, worst (deg) | aimed: grid weight |\n|---|---|---|---|---:|---:|\n");
+    for (const char* nm : { "walk_brisk", "walk_relaxed", "walk_pockets", "look_around", "look_hips", "look_far", "st_scared" }) {
+        const ClipId clip = rt.find_clip(nm);
+        if (clip < 0) { std::printf("| %s | (not in this asset) | | | | |\n", nm); continue; }
+        const float dur = std::max(rt.clip(clip).duration, 0.1f);
+        float worst[3][2] = {}, barrel = 0.0f, gridw = 0.0f;
+        Canvas cv(pw * 6, ph * 3);
+        for (int mode = 0; mode < 3; ++mode) {      // 0 as before, 1 over the clip at the ready, 2 over the clip aimed
+            CharacterAnimator an(set);
+            an.weapon = pistol::def();
+            int shot = 0;
+            for (int i = 0; i < 180; ++i) {
+                CharacterAnimationInput in = pistol_input(mode == 2);
+                in.action_clip = clip;
+                in.action_time = std::fmod(float(i) / 60.0f, dur);
+                in.action_in_place = true;
+                in.life_on_clip = true;
+                in.arms_over_clip = mode > 0;
+                an.update(in);
+                if (i < 30) continue;
+                const Shot s = capture(set, an, mode == 2 ? in.aim_point : in.eye_local + glm::vec3(0.0f, 0.0f, -30.0f));
+                for (int k = 0; k < 2; ++k) worst[mode][k] = std::max(worst[mode][k], s.wg[k]);
+                if (mode == 2) { barrel = std::max(barrel, s.barrel_deg); gridw = an.aim_grid_weight(); }
+                if ((i - 30) % 25 == 0 && shot < 6) panel(cv, (shot++) * pw, mode * ph, pw, ph, s, sk, skip, 0, 0.0f, 0.0f);
+            }
+        }
+        std::printf("| %s | %.3f / %.3f | %.3f / %.3f | %.3f / %.3f | %.2f | %.2f |\n", nm, double(worst[0][0]), double(worst[0][1]), double(worst[1][0]), double(worst[1][1]),
+                    double(worst[2][0]), double(worst[2][1]), double(barrel), double(gridw));
+        save(cv, std::string("_clip_") + nm + ".png");
+    }
+    // ---- 4: the draw and the holstering (over the walk loop when the asset has it, else the stand) ----
+    {
+        const ClipId clip = rt.find_clip("walk_relaxed");
+        CharacterAnimator an(set);
+        an.weapon = pistol::def();
+        Canvas cv(pw * 8, ph * 4);
+        const int hips = rig[Role::Hips], leg = rig[Role::RightUpLeg], hr = rig[Role::RightHand], hl = rig[Role::LeftHand];
+        std::printf("\nTHE DRAW AND THE HOLSTERING (%s)\n| t (s) | drawn 0..1 | gun's grip from the holster's mouth (m) | wrist to grip L / R (m) | muzzle pitch (deg, - down) |\n|---:|---:|---:|---|---:|\n", clip >= 0 ? "walking: walk_relaxed" : "standing");
+        int shot = 0;
+        for (int i = 0; i < 200; ++i) {
+            // 0 .. 0.5 s the hands free; then the gun is what is held (the draw); from 1.7 s holstered again
+            CharacterAnimationInput in = pistol_input(false);
+            if (clip >= 0) { in.action_clip = clip; in.action_time = std::fmod(float(i) / 60.0f, std::max(rt.clip(clip).duration, 0.1f)); in.action_in_place = true; in.life_on_clip = true; in.arms_over_clip = true; }
+            if (i < 30) in.held = HeldItem::None;
+            in.holstered = i >= 102;
+            an.update(in);
+            if (i < 24 || (i - 24) % 11 != 0 || shot >= 16) continue;
+            Shot s = capture(set, an, in.eye_local + glm::vec3(0.0f, 0.0f, -30.0f));
+            const auto m = an.model();
+            const glm::vec3 mouth = glm::vec3(m[size_t(leg)][3]) + glm::mat3(m[size_t(hips)]) * an.weapon.holster_at;
+            const glm::vec3 grip(an.weapon_frame() * glm::vec4(an.weapon.grip_r, 1.0f));
+            if (in.held == HeldItem::None) { s.butt = s.muzzle = mouth; }      // (nothing drawn: the holster's place)
+            std::printf("| %.2f | %.2f | %.3f | %.3f / %.3f | %+.0f |\n", double(float(i) / 60.0f), double(in.held == HeldItem::None ? 0.0f : an.draw_weight()), double(glm::distance(grip, mouth)),
+                        double(glm::distance(glm::vec3(m[size_t(hl)][3]), glm::vec3(an.weapon_frame() * glm::vec4(an.weapon.grip_l, 1.0f)))), double(glm::distance(glm::vec3(m[size_t(hr)][3]), grip)),
+                        double(std::asin(std::clamp(an.muzzle_direction().y, -1.0f, 1.0f)) * kDeg));
+            for (int v = 0; v < 2; ++v) panel(cv, (shot % 8) * pw, (shot / 8 + 2 * v) * ph, pw, ph, s, sk, skip, v, 0.0f, 0.0f);      // (rows 1 - 2 from the side, 3 - 4 from the front)
+            ++shot;
+        }
+        save(cv, "_draw.png");
+    }
+    // ---- 5: the reload (standing, aimed: the gun comes down from the eye, the support hand to the belt and the well) ----
+    {
+        CharacterAnimator an(set);
+        an.weapon = pistol::def();
+        Canvas cv(pw * 8, ph * 2);
+        const int hips = rig[Role::Hips], leg = rig[Role::LeftUpLeg], hl = rig[Role::LeftHand];
+        float to_belt = 1e9f, to_well = 1e9f, hand_speed = 0.0f;
+        glm::vec3 prev(0.0f);
+        int shot = 0;
+        for (int i = 0; i < 60 + 150; ++i) {
+            CharacterAnimationInput in = pistol_input(true);
+            if (i >= 60) { in.reloading = true; in.reload_seq = 1; }
+            an.update(in);
+            const auto m = an.model();
+            const glm::vec3 palm = an.debug().grip_point[0];
+            if (i > 60) hand_speed = std::max(hand_speed, glm::distance(glm::vec3(m[size_t(hl)][3]), prev) * 60.0f);
+            prev = glm::vec3(m[size_t(hl)][3]);
+            if (i < 60) continue;
+            to_belt = std::min(to_belt, glm::distance(palm, glm::vec3(m[size_t(leg)][3]) + glm::mat3(m[size_t(hips)]) * an.weapon.reload_belt));
+            to_well = std::min(to_well, glm::distance(palm, glm::vec3(an.weapon_frame() * glm::vec4(an.weapon.mag_well, 1.0f))));
+            if ((i - 60) % 18 == 0 && shot < 8) {
+                const Shot s = capture(set, an, in.aim_point);
+                for (int v = 0; v < 2; ++v) panel(cv, shot * pw, v * ph, pw, ph, s, sk, skip, v, 0.0f, 0.0f);      // (the side, the front)
+                ++shot;
+            }
+        }
+        std::printf("\nTHE RELOAD (%.1f s): the support palm comes within %.3f m of the belt pouch and %.3f m of the magazine well; the hand's top speed %.1f m/s\n",
+                    double(an.weapon.reload_time), double(to_belt), double(to_well), double(hand_speed));
+        save(cv, "_reload.png");
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -455,6 +655,7 @@ int main(int argc, char** argv) {
     if (argc > 2 && !std::strcmp(argv[1], "sweep")) return sweep_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "skeleton")) return skeleton_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "check")) return check_main(argc, argv);
+    if (argc > 3 && !std::strcmp(argv[1], "pistol")) return pistol_main(argc, argv);
     std::fprintf(stderr, "usage: vibe_animaimgrid skeleton <asset.qanim> <out.json>\n       vibe_animaimgrid check <asset.qanim> <out_prefix>\n       vibe_animaimgrid sweep <asset.qanim>\n       vibe_animaimgrid hold <asset.qanim> <assets folder>\n");
     return 2;
 }

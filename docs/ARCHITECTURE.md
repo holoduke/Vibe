@@ -15671,3 +15671,24 @@ writes behaviour there). **No behaviour was written**: no police car parks there
   (3) the upper floors, the garage, the gatehouse's rooms and the east half of the cell block are closed volumes;
   (4) the traffic does not know the road (`commute` has no lane into it - nothing drives there by itself);
   (5) looked at in the game on the test PC only, with a build without the upscaler SDK at render scale 1.
+## The pistol in the hands: arms over a clip, a pistol aim grid, draw / holster / reload (2026-12-13, agent "pistol")
+The three gaps the police round left for the animation code (above, "For the animation owner"). All of it measured offline
+(`vibe_animaimgrid pistol`), numbers and rules in `docs/animation/aim_grid.md` "The pistol".
+- **Root cause of the floating pistol under a clip**: `CharacterAnimator::update` ran the weapon chain (`upper_body`,
+  `arms`) in the locomotion branch only; the action-clip branch made the whole pose and no weapon frame.
+  `CharacterAnimationInput::arms_over_clip` runs the chain over the clip (`aim_spread(in, on_clip)` + `arms()`): wrist to
+  grip with a walk / idle loop 1.2 - 2.1 m -> the same as without a clip (0.095 m on the canonical skeleton, about 0.07 on
+  the builds). `npc_world.cpp`: the "no clip for a body with a gun" rule is gone - an armed person keeps his loop; only
+  the layer clip and the fidgets stay off.
+- **`anim/pistol_hold.h`** `pistol::def(muzzle)`: the service pistol's `WeaponDef` for the game, the tool and the tests
+  (`tps.cpp held_pistol_def` is no longer called - remove it when tps.cpp is free). Low ready further out
+  (elbows 131 / 118 degrees, was 80, 24 degrees past the limits), `eye_relief` 0.54.
+- **The aim grid by weapon class** (`anim/aim_grid.h aimgrid::Class`, `aim_grid_pistol_data.inc`, `tools/anim/aim_grid.py
+  --class pistol`): the pistol's nine poses, selected by `WeaponDef::stock`. Any animator given a pistol takes it (the
+  player has no pistol weapon). `arms()`: a stockless gun stays on the eye's line and slides back along it to the arms'
+  reach (e2); barrel on the point <= 0.07 degrees, the joint limits take 0 in all nine cells.
+- **Draw / holster / reload**: `WeaponDef::holster` + `CharacterAnimationInput::holstered`, `draw_weight()`; the reload by
+  the existing `reload_seq` / `reloading`. `npc_world.cpp`: 0.75 s of holstering after the pistol leaves the hands;
+  `wanted_world.cpp wanted_npc_reload(view)` (the host's) starts the reload motion. Nothing replicated: no protocol change.
+- `arms()`' new blocks are out of line (`out_of_line`, as `engine/fn_part.h`).
+- Tests `[pistol]`; pictures `build/trshot/pistol_*.png`.

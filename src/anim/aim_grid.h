@@ -29,16 +29,28 @@ constexpr int   kParent[kJoints] = { -1, 0, 1, 2, 3, 2, 2 };      // (within the
 constexpr float kPitchMax = 1.04719755f;                          // 60 degrees: the grid's rows are -kPitchMax, 0, +kPitchMax
 constexpr float kYawMax = 1.04719755f;                            // ... and its columns
 
+// THE WEAPON CLASS (2026-12-13, agent "pistol"): a grid each. Rifle: a stocked long gun at the shoulder (above; its centre
+// is the identity). Pistol: a handgun held out in both hands - arms extended, the shoulders forward, the head level, the
+// sights at eye height; its centre is the stance itself (not the identity: the shoulders come forward with the aim), the
+// trunk takes most of the yaw (both arms reach to one point: the chest faces it), the head most of the pitch. Chosen by
+// CharacterAnimator from WeaponDef::stock (class_of).
+enum class Class : int { Rifle = 0, Pistol = 1 };
+inline Class class_of(float stock) { return stock >= 0.5f ? Class::Rifle : Class::Pistol; }
+
 // One pose: per grid joint its model-space turn from the centre pose (w, x, y, z; model axes +x right, +y up, -z forward).
 struct Pose { glm::quat q[kJoints]; };
 
 // The nine poses, [pitch row: -60, 0, +60][yaw column: -60, 0, +60]. Generated: tools/anim/aim_grid.py.
-inline const Pose& cell(int pitch_row, int yaw_col) {
+inline const Pose& cell(Class cls, int pitch_row, int yaw_col) {
     static const Pose kCells[3][3] = {
 #include "anim/aim_grid_data.inc"
     };
-    return kCells[std::clamp(pitch_row, 0, 2)][std::clamp(yaw_col, 0, 2)];
+    static const Pose kPistol[3][3] = {
+#include "anim/aim_grid_pistol_data.inc"
+    };
+    return (cls == Class::Pistol ? kPistol : kCells)[std::clamp(pitch_row, 0, 2)][std::clamp(yaw_col, 0, 2)];
 }
+inline const Pose& cell(int pitch_row, int yaw_col) { return cell(Class::Rifle, pitch_row, yaw_col); }
 
 // The aim the grid covers (radians, + up / + right): the aim clamped to the grid. The rest is the procedural spine's.
 inline float covered_pitch(float pitch) { return std::clamp(pitch, -kPitchMax, kPitchMax); }
@@ -60,7 +72,7 @@ inline void weights(float pitch, float yaw, float w[9]) {
 // The grid's pose for an aim, scaled by `k` (0: the identity - nothing - .. 1: all of it). Per joint the weighted sum of
 // the cells' turns (all within 90 degrees of the identity: one hemisphere), normalised, then taken k of the way from the
 // identity. Continuous in pitch, yaw and k.
-inline Pose sample(float pitch, float yaw, float k = 1.0f) {
+inline Pose sample(Class cls, float pitch, float yaw, float k = 1.0f) {
     float w[9];
     weights(pitch, yaw, w);
     Pose p;
@@ -69,7 +81,7 @@ inline Pose sample(float pitch, float yaw, float k = 1.0f) {
         glm::quat s(0.0f, 0.0f, 0.0f, 0.0f);
         for (int c = 0; c < 9; ++c) {
             if (w[c] <= 0.0f) continue;
-            glm::quat q = cell(c / 3, c % 3).q[j];
+            glm::quat q = cell(cls, c / 3, c % 3).q[j];
             if (glm::dot(q, id) < 0.0f) q = -q;
             s = s + q * w[c];
         }
@@ -79,6 +91,7 @@ inline Pose sample(float pitch, float yaw, float k = 1.0f) {
     }
     return p;
 }
+inline Pose sample(float pitch, float yaw, float k = 1.0f) { return sample(Class::Rifle, pitch, yaw, k); }
 
 // What joint j's own turn adds to its parent's (model space): put on in the grid's order with a rotation about the
 // model's axes (CharacterAnimator::rotate_in_model), each joint ends turned by exactly its pose's q.

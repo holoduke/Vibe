@@ -54,8 +54,8 @@ there is not read back; the table in the script is the source).
 `CharacterAnimator::upper_body`, seen from outside with a rifle shouldered and aimed (`in.sight_aim`, not the own view):
 
 1. weight `g` = `AnimTuning::aim_grid` (1) x the aim's own eased weight (`aim_w_`: up in about 0.2 s, down in 0.4) x drawn
-   x not reloading x not stowed x not carried x alive x the weapon's `stock` (a pistol: 0 - there is no grid for a pistol
-   held out in two hands; the player has no pistol);
+   x not reloading x not stowed x not carried x alive; the grid is the weapon's CLASS's (`aimgrid::class_of(stock)`): the
+   rifle's x `stock`, or the pistol's ("The pistol" below; until 2026-12-13 a gun without a stock had no grid);
 2. the aim clamped to the grid (+-60) is looked up - bilinear over the four cells around it, per joint a normalised
    weighted sum of the turns (all within one hemisphere of the identity), taken `g` of the way from the identity - and put
    on joint by joint, parents first, each turned about the model's axes by what it adds to its parent (`aimgrid::increment`);
@@ -245,6 +245,73 @@ adds nothing; the neck on the chest -24 both: the head carried forward, the chin
 the crosshair (0.02 / 0.08 degrees mean / worst in the sweeps), the pops unchanged. Strips:
 `build/trshot/aimgrid_lab_ag5after_aim_walk_shoulder.png` against `aimgrid_lab_ag5before_aim_walk_shoulder.png`.
 
+## The pistol (2026-12-13, agent "pistol")
+
+An officer's service pistol (`src/anim/pistol_hold.h pistol::def()`: the `WeaponDef` the game, the offline tool and the
+tests share; it was `tps.cpp held_pistol_def`). Four things were missing; `vibe_animaimgrid pistol <asset> <prefix>`
+measures all of them without the game and writes the sheets.
+
+**1. The gun's arms over an action clip.** `update()` made the pose in one of three branches - the seat, an action clip,
+locomotion - and the weapon chain (`upper_body`, `arms`) ran in the locomotion branch only. Under a walk or idle CLIP no
+weapon frame was made and no hand fitted: the gun was drawn at a stale frame, the arms swung as the clip had them
+(wrist to grip 1.2 - 2.1 m offline, 0.6 - 1.4 in the game). `CharacterAnimationInput::arms_over_clip` runs the same chain on
+the clip's pose: `aim_spread(in, on_clip)` (the grid and the spread, cut out of `upper_body`; over a clip only as far as
+the aim is up, no crouch fold) and then `arms()`. Off by default: the player's own action clips are as before. The NPC
+world sets it for everybody armed (`npc_world.cpp`), and an armed person keeps his walk / idle loop.
+
+**2. The pistol aim grid** (`aim_grid_pistol_data.inc`, `tools/anim/aim_grid.py ... --class pistol`: `PISTOL_CENTRE`,
+`pistol_pitch`, `pistol_yaw`; `aimgrid::Class`). Additive like the rifle's, but its centre is not the identity: it is what
+the two-hand stance adds to the stand - both collarbones 12 degrees forward, neck and head lifted 15 so the face is level
+on a chest that leans 16 over the gun. Yaw: the chest takes 52 of 60 degrees (both arms reach to one point), neck and
+head 8. Pitch up: the trunk straightens 18, neck and head 26 more, the shoulders lift; down: the trunk folds 18 more,
+neck and head 18.
+In `arms()` a gun without a stock is brought to the eye's own line: the head is not pitched down to it (step b x `stock`),
+it does not slide to a shoulder "pocket" (e x `stock`); instead **e2**: it comes back along the line of sight by what the
+shorter arm lacks (aiming up the hands stopped 20 cm short of it). `eye_relief` 0.54 (0.44: elbows at 113 degrees). The
+pistol's support arm takes `settle_rolls` too (its elbow stood 10 - 30 degrees sideways). The barrel is put on the point
+by step h as for the rifle.
+
+| aim (pitch / yaw) | grid | barrel off aim | wrist to grip L / R | elbows L / R | trunk pitch / yaw | face | joint limits would take |
+|---|---|---:|---|---|---|---:|---|
+| 0 / 0 | off -> on | 0.03 -> 0.00 deg | 0.095 / 0.095 m | 134 / 129 -> 137 / 133 | -16 / 0 | -14 -> 0 | 0 |
+| 0 / +60 | off -> on | 0.00 | 0.095 / 0.095 | 134 / 129 -> 136 / 124 | -12 / +61 -> -13 / +53 | -14 -> -1 | 0 |
+| +60 / 0 | off -> on | 0.05 | 0.095 / 0.095 | 137 / 125 | +2 / 0 | +22 | 0 |
+| +60 / +60 | on | 0.07 | 0.095 / 0.095 | 138 / 122 | +3 / +47 | +18 | 0 |
+| -60 / 0 | off -> on | 0.04 | 0.095 / 0.095 | 150 / 143 -> 120 / 120 | -34 / 0 | -69 -> -53 | 0 |
+| -60 / -60 | on | 0.03 | 0.095 / 0.095 | 125 / 116 | -30 / -51 | -51 | 0 |
+
+(0.095 m is a palm exactly on its grip on the canonical skeleton - 0.8 of the palm back along the hand; the game's builds
+have smaller palms: 0.07 in `VIBE_LOG_NPC_HOLD`. Wrist bends: trigger 7 - 17 degrees, support 20 - 35 level and up, 33 - 55
+aiming down - inside the run-time limits, more than a rifle's 25.)
+
+**3. The low ready** (the gun out, not aimed; `ready_shift` 0, -0.36, 0 - it was 0, -0.24, 0.13: both elbows folded to 80
+degrees against the belly, 24 degrees past the joint limits): both hands on it in front of the belt, the muzzle 42 degrees
+down, elbows 131 / 118, the limits take nothing; support wrist 46 degrees.
+
+| over a clip (3 s, worst) | without arms_over_clip | at the ready | aimed | barrel off aim, aimed |
+|---|---|---|---|---:|
+| walk_brisk / walk_relaxed / walk_pockets | 1.18 - 1.50 m | 0.095 / 0.095 | 0.095 / 0.095 | 0.03 deg |
+| look_around / look_hips / look_far / st_scared | 1.23 - 2.11 | 0.095 / 0.095 | 0.095 / 0.095 | 0.03 - 0.05 |
+
+**4. Draw, holster, reload** (`WeaponDef::holster`, `holster_at`, `draw_time` 0.6 s, `reload_belt`, `mag_well`;
+`CharacterAnimationInput::holstered`, `CharacterAnimator::draw_weight()`). The gun's frame while it is not drawn is the
+holster's: on the right hip, carried by the pelvis, muzzle down, the grip back - where the NPC world draws the holster.
+`draw_u_` 0 .. 1: to 0.35 the trigger hand goes to the holstered gun (the arm blended from the clip's), from 0.35 the gun
+comes out and up in an arc to the stance, from 0.6 the support hand comes on. A gun that becomes what is held is drawn
+from the holster; `holstered` runs it backward, and the caller keeps `held` until `draw_weight()` is 0 (the NPC world:
+0.75 s). The reload (2.2 s; the officer's pause is 2.4): the support hand leaves the grip, drops from under the magazine
+well, goes to the pouch on the left of the belt, comes back under the well and pushes up; the gun stays in the trigger
+hand, down from the eye and canted. Offline: the palm reaches both places exactly, the hand's top speed 4.7 m/s; no hand
+moves more than 4 cm a frame through draw and holster (the gun under 10).
+
+Sheets: `build/trshot/pistol_{side,front,over}.png` (the grid; the same aim without it in grey), `pistol_before_*.png`,
+`pistol_clip_<name>.png` (rows: no arms_over_clip / ready / aimed), `pistol_draw.png`, `pistol_reload.png`.
+Tests: `[pistol]` (tests/anim/test_pistol.cpp).
+
+Open: not on a client for the reload (the host knows it; `wanted_npc_reload`); the support wrist's bend aiming down
+(up to 55 degrees); no magazine is drawn in the hand (`magazine_in_hand()` says when); crouched behind cover the aim
+bends the clip's trunk as standing.
+
 ## Open
 
 - Lab (2026-12-12, after aimgrid2): the sweeps' pop 4.6 -> 6.0 cm standing, barrel worst 2.9 -> 3.9 degrees - the bore beside the
@@ -255,7 +322,7 @@ the crosshair (0.02 / 0.08 degrees mean / worst in the sweeps), the pops unchang
   7 cm of slide takes it.
 - Checked offline only (stick figures, numbers): not yet looked at in the game, on the mesh, while moving or in
   multiplayer (the other players' copies take it too: they aim with `sight_aim`).
-- No pistol grid (the player has no pistol; an officer's pistol, `stock` 0, gets the procedural spread as before).
+- (The pistol has its own grid since 2026-12-13: "The pistol" above.)
 
 ## Tests (`[aimgrid]`, vibe_anim_tests)
 

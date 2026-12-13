@@ -13,7 +13,7 @@
 //   3  clip sampling, mirroring, inertialisation of any change of source
 //   4  pelvis: crouch depth, landing dip, lean
 //   5  orientation warp: legs toward the travel direction, chest stays on the aim
-//   6  upper body: the aim pose grid (aim_grid.h; a shouldered rifle, +-60 degrees), the rest of the aim spread over
+//   6  upper body: the aim pose grid (aim_grid.h; by weapon class - a shouldered rifle, a pistol in two hands -, +-60 degrees), the rest of the aim spread over
 //      spine / neck / head, recoil
 //   7  feet: stride warp, ground height, world locks, pelvis compensation, two-bone fit
 //   8  weapon frame (from gameplay aim), reload / equip offsets, both arms fitted to the grips, fingers
@@ -157,6 +157,20 @@ struct WeaponDef {
     float     recoil_pitch = 0.035f;     // radians the muzzle climbs
     float     reload_time = 1.5f;        // seconds
     glm::vec3 reload_hand{0.10f, -0.42f, -0.16f};      // where the support hand fetches the magazine
+    // A HANDGUN WITH A HIP HOLSTER (2026-12-13, agent "pistol"; anim/pistol_hold.h makes one; docs/animation/aim_grid.md "The
+    // pistol"). holster: the gun is DRAWN from a holster on the right hip and put back there (CharacterAnimationInput::holstered;
+    // CharacterAnimator::arms): over draw_time seconds the trigger hand goes to the holstered gun, brings it up to where the
+    // stance has it, and the support hand comes on last - and the other way round. holster_at: the holster's mouth from the
+    // right hip joint (RightUpLeg) in the pelvis' frame (+x right, +y up, -z forward); the gun stands in it muzzle down, the grip
+    // back, raked holster_rake radians. Its RELOAD: the support hand leaves the grip, goes to the pouch on the belt
+    // (reload_belt: from the LEFT hip joint, pelvis frame), comes back under the magazine well (mag_well, weapon frame: the
+    // palm's place under the grip's foot) and pushes up into it.
+    bool      holster = false;
+    glm::vec3 holster_at{0.105f, 0.045f, 0.0f};
+    float     holster_rake = 0.21f;
+    float     draw_time = 0.60f;
+    glm::vec3 reload_belt{-0.115f, 0.070f, -0.075f};
+    glm::vec3 mag_well{0.165f, -0.385f, -0.105f};
     // At the ready (not aiming) the weapon points where the view does, like the aimed one: only
     // lower. Seen from outside the butt comes down from the shoulder to the ribs; in the player's
     // own view it sits lower and a little canted. (ready_pitch / ready_yaw let the muzzle hang
@@ -578,6 +592,16 @@ struct CharacterAnimationInput {
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };
     float     hold_curl[2]{ 1.0f, 1.0f };
     float     hold_halflife = 0.12f;
+    // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
+    // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
+    // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With
+    // arms_over_clip (and something held) the chain runs on top of the clip: the legs, the hips and the trunk are the clip's,
+    // the aim (when aiming) bends the upper body, the hands hold the gun. Off: as before (the player's own action clips).
+    bool      arms_over_clip = false;
+    // IN THE HOLSTER (a weapon with WeaponDef::holster): true - the gun is put away (the animator plays the holstering and
+    // then holds it at the hip, the hands free); false - it is drawn (from the holster when `held` has just become the gun or
+    // this was true before). The caller keeps `held` the gun until draw_weight() is 0, then may set it to None.
+    bool      holstered = false;
     // RESTING THE FOREARMS on a surface in front of the body (a bar counter: npc_world.cpp "AT THE
     // BAR"). A clip made without the surface has the hands where ITS surface was - in the air, the
     // arms out straight. Each hand in rest_hands (1 left, 2 right) that the layers below have out in
@@ -699,6 +723,10 @@ private:
     void lower_body(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, float ground_dist);
     void pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rate, glm::vec2 accel_local);
     void upper_body(const CharacterAnimationInput& in);
+    // The aim's part of the upper body: the aim pose grid of the weapon's class and the procedural spread over spine, neck and
+    // head. on_clip: over an action clip (arms_over_clip) - only as far as the aim is up, no crouch fold (the clip has its own).
+    void aim_spread(const CharacterAnimationInput& in, bool on_clip);
+    void upper_body_rest(const CharacterAnimationInput& in);      // (dying, the hit flinch, the face)
     float head_pitch_on_chest() const;      // (degrees, + up; AnimDebug::head_stage)
     // (2026-12-11) The upper body of a real aim (LaFAN1's lafan_aim_stand, cooked on this machine) under the aim, before the
     // grips are reached for: spine and collarbones. Nothing when the set has no such clip (the shipped database).
@@ -759,8 +787,13 @@ private:
     glm::vec3 gun_mov_s_{0.0f}, gun_mov_v_{0.0f}, gun_rot_s_{0.0f}, gun_rot_v_{0.0f}; bool gun_init_ = false;      // (the gun brought to the arms, eased: arms())
     glm::vec3 pole_prev_[2]{}; bool pole_prev_ok_[2] = { false, false };      // (each rifle arm's elbow side last frame: arm_pole's hint)
     std::vector<int> left_arm_;              // (the joints from the left collarbone down: given back to the clip while stowed)
+    std::vector<int> right_arm_;             // (... and from the right collarbone down: a holstered gun's trigger arm, as the clip has it)
+    float draw_u_ = 1.0f;                    // (WeaponDef::holster: 0 holstered .. 1 drawn)
 public:
     float stow_weight() const { return stow_w_; }
+    // A holstered handgun (WeaponDef::holster): 0 in the holster, the hands free .. 1 drawn, both hands on it (eased over draw_time)
+    float draw_weight() const { return draw_u_; }
+    bool  reloading_now() const { return reload_t_ >= 0.0f; }
 private:
     wrap::Cyl wrap_cyl_{};
     float     wrap_w_ = 0.0f;

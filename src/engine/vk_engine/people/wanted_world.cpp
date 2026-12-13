@@ -120,6 +120,7 @@ struct WantedState {
     std::unordered_map<uint32_t, bool> seen;              // (who was seen at the last look)
     std::vector<ArmedOne> armed;                          // (by view number)
     std::vector<float> aim_until; std::vector<glm::vec3> aim_at;      // (by view number: the body aims there - every machine)
+    std::vector<float> reload_until;                                  // (by view number: an officer reloads until then - the host's; the body's reload motion, npc_world.cpp)
     struct Flash { glm::vec3 pos{0.0f}, dir{0.0f}; float t = 0.0f; };
     std::vector<Flash> flashes;                           // (the armed NPCs' muzzle flashes now - every machine; fx.cpp draws them)
     bool firing = false;                                  // (an NPC's shot is being made: combat.cpp reports no incident for it)
@@ -160,6 +161,10 @@ bool wanted_npc_aim(int view, glm::vec3& at) {
     if (view < 0 || size_t(view) >= W.aim_until.size() || W.aim_until[size_t(view)] < float(W.clock)) return false;
     at = W.aim_at[size_t(view)];
     return true;
+}
+float wanted_npc_reload(int view) {
+    WantedState& W = ws();
+    return view >= 0 && size_t(view) < W.reload_until.size() ? std::max(0.0f, W.reload_until[size_t(view)] - float(W.clock)) : 0.0f;
 }
 bool wanted_owns_unit(int id) { for (const Unit& u : ws().units) if (u.id == id) return true; return false; }
 bool wanted_npc_firing() { return ws().firing; }
@@ -627,6 +632,7 @@ void VulkanEngine::wanted_tick(float dt) {
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
         A.last_st = od.st;
         const bool fire = A.gun.tick(sp, dt, sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
+        if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
             if (!(A.fighting && od.move)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (running to cover: not aiming)
