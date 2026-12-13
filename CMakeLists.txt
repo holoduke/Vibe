@@ -1279,10 +1279,13 @@ endif()
 # the cure is cutting the function into real functions or vibe::fn_part pieces (engine/fn_part.h) - then take the
 # file off. `perl tools/dev/build_times.pl <build folder>` shows the slowest files of a build.
 option(VIBE_DEV_HUGE_FN "Dev build: cheaper optimiser passes for the huge functions of VIBE_HUGE_FN_FILES" ON)
+# (2026-12-13, "armsplit": character_animator.cpp off the list. CharacterAnimator::arms - 1128 lines - is compiled in parts
+#  (out_of_line: the shouldered pose, the gun brought to the arms, each hand onto its grip): the file 62.6 s with the
+#  switch and in one piece -> 15.2 s with it in parts -> 29.2 s at full optimisation in parts (6 jobs, a forced recompile);
+#  the poses bit for bit the same (tests/anim/test_pose_golden.cpp), an animated character 4 - 7 % cheaper (vibe_animbench).)
 set(VIBE_HUGE_FN_FILES
-    src/anim/character_animator.cpp
 )
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND VIBE_DEV_HUGE_FN AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(VIBE_HUGE_FN_FILES AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND VIBE_DEV_HUGE_FN AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set_source_files_properties(${VIBE_HUGE_FN_FILES} PROPERTIES COMPILE_OPTIONS "/d2ReducedOptimizeHugeFunctions")
 endif()
 

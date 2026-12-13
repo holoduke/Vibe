@@ -2339,7 +2339,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         m[3] = glm::vec4(glm::mix(glm::vec3(a[3]), glm::vec3(b[3]), k), 1.0f);
         return m;
     };
-    {
+    out_of_line([&] {      // (2026-12-13, "armsplit": the shouldered pose, compiled as a function of its own)
         const float dts = std::clamp(in.dt, 0.0f, 0.1f);
         const bool can = in.sight_aim && !in.first_person && held_ == HeldItem::Rifle && !in.stow;
         spring_to(sight_w_, sight_w_v_, can && in.aiming ? 1.0f : 0.0f, tuning.sight_halflife, dts);
@@ -2588,7 +2588,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             butt_shoulder_ = glm::distance(glm::vec3(W * glm::vec4(weapon.butt, 1.0f)), shoulder_now + glm::mat3(A) * weapon.shoulder_pocket);
             butt_joint_ = glm::distance(glm::vec3(W * glm::vec4(weapon.butt, 1.0f)), shoulder_now);
         }
-    }
+    });
     // THE GUN COMES TO THE ARMS (2026-12-10, agent "guns2"; the owner's tour: every guard's rifle hung in front of the body
     // with the left hand open beside it). Seen from outside the gun's place came from the right shoulder alone (the butt's
     // anchor) - whether the arms of the body that is drawn could hold it there was nobody's question: the collarbone used to
@@ -2603,7 +2603,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     glm::vec3 gun_shift(0.0f);
     const bool gun_solve = !in.first_person && held_ == HeldItem::Rifle && tuning.hand_ik && tuning.gun_to_arms && tuning.shoulder_weapon && in.lod < 3;
     if (!gun_solve) gun_init_ = false;
-    if (gun_solve) {
+    if (gun_solve) out_of_line([&] {      // ("armsplit": the gun brought to the arms)
         const glm::mat4 W0 = W;
         const bool hangs = std::abs(weapon.ready_pitch) + std::abs(weapon.ready_yaw) > 1e-3f;
         // (only a gun that is down - at the ready, carried: aimed, its butt is in the shoulder and stays there; not while it is drawn or put away)
@@ -2662,7 +2662,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             gun_shift = gun_mov_s_;
         }
         off = glm::inverse(V) * W;
-    }
+    });
     // STOWED, seen from outside (2026-12-10, agent "guns2"; the owner's tour: in a talk the player held his gun level at the
     // bartender): the rifle hangs at the right side in the trigger hand - the arm nearly straight down from this body's own
     // shoulder, the hand's line along the forearm, the muzzle to the ground just in front of the foot, the gun's top forward.
@@ -2726,11 +2726,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     muzzle_dir_ = glm::normalize(Wr * glm::vec3(0.0f, 0.0f, -1.0f));
     if (!tuning.hand_ik || in.lod >= 3) return;
 
-    for (int side = 0; side < 2; ++side) {
+    for (int side = 0; side < 2; ++side) out_of_line([&] {      // ("armsplit": each hand onto its grip, compiled as a function of its own; a `return` is the next side)
         const AnimationSet::Hand& H = set_.hand[side];
         const int sh = rig[side == 0 ? Role::LeftShoulder : Role::RightShoulder], ua = rig[side == 0 ? Role::LeftArm : Role::RightArm],
                   fa = rig[side == 0 ? Role::LeftForeArm : Role::RightForeArm], hd = rig[side == 0 ? Role::LeftHand : Role::RightHand];
-        if (!H.ok) continue;
+        if (!H.ok) return;
         const float sx = side == 0 ? -1.0f : 1.0f;
         glm::vec3 grip(0.0f), a1(0.0f, 0.0f, -1.0f), n1(0.0f, -1.0f, 0.0f);
         glm::vec3 pole(sx * 0.9f, -1.0f, 0.5f);
@@ -3049,7 +3049,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             dbg_.hand_target[side] = glm::vec3(model_[size_t(hd)][3]);
             dbg_.grip_point[side] = dbg_.hand_target[side];
         }
-        if (in.lod >= 2) continue;
+        if (in.lod >= 2) return;
         if (hp) {
             // THE SUPPORT FINGERS CLOSE ON THE FORE-END (2026-12-10, grip3; one curl per finger since grip4): each finger curls
             // (weapon.wrap_share) until its tip lies on the fore-end's surface (its axis through grip_l + fore_r up, along the
@@ -3115,7 +3115,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     rotate_in_model(H.thumb[0], glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, k * std::min(1.0f, ang > 1e-5f ? 1.22f / ang : 1.0f)));
                 }
             }
-            continue;
+            return;
         }
         // Fingers close round the grip; the thumb swings in over them.
         for (int f = 0; f < 4; ++f) {
@@ -3130,7 +3130,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 ? glm::angleAxis(-sx * (j == 0 ? 0.85f : 0.0f), H.a0) * glm::angleAxis(j == 0 ? 0.35f : 0.55f, H.b0)
                 : glm::angleAxis(-sx * (j == 0 ? 0.35f : 0.0f), H.a0) * glm::angleAxis(sx * (j == 0 ? 0.10f : 0.30f) * (free_arm ? 0.3f : flat_hand ? 0.5f : 1.0f), H.n0);
         }
-    }
+    });
     // STOWED: the support arm - collarbone to fingertips - back to what the layers below had, as far as the rifle is stowed;
     // it is no longer held to the fore-end (the drawn body's hold, finger wrap and elbow rule let go with it)
     if (stow > 1e-3f && held_ == HeldItem::Rifle && !in.first_person && !left_arm_.empty() && left_clip.size() == left_arm_.size()) {
