@@ -982,7 +982,7 @@ void VulkanEngine::talk_tick(float dt) {
         const float k = 1.0f - std::exp(-dt / 0.35f);
         player_.yaw += std::remainder(want_yaw - player_.yaw, 6.2831853f) * k;
         player_.pitch += (want_pitch - player_.pitch) * k;
-        if (tps_) { tps_->body_yaw = player_.yaw; tps_->body_yaw_v = 0.0f; tps_->body_yaw_set = true; }
+        if (tps_) { tps_->f.body_yaw = player_.yaw; tps_->f.body_yaw_v = 0.0f; tps_->f.body_yaw_set = true; }
     }
     // ---- what she does (TalkPerson: npc_world.cpp)
     if (T.who != 0xFFFF && !T.leaving) {

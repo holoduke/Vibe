@@ -44,7 +44,9 @@ a.debug();          // chosen clip, costs, contacts, phases, timings
 ```
 
 The animator has no pointer to the controller and never writes to it. For another player the
-input comes from `net::remote_animation_input(state, in)`; the code path after that is the same.
+input comes from `net::remote_body_input(...)` (2026-12-13: the same `engine/body_drive.h` step / fill the own
+third-person body is posed through - `architecture.md` "One drive"; the NPC world's people use
+`net::remote_animation_input(state, in)`); the code path after that is the same.
 Actions are counters (`shot_seq`, `reload_seq`): a change triggers the layer, a repeat does not,
 so a duplicated or late network event cannot replay an animation.
 

@@ -244,3 +244,49 @@ Measured against the baseline (same machine, body shown from outside, running):
 
 Judged by eye only from stills: nobody has watched this in motion yet. The tests prove it is
 continuous, bounded and responsive; they cannot say it looks good.
+
+## 9. One drive: the own body and its copy on another machine (2026-12-13, agent "lananim", protocol 56)
+
+The owner: "Work on LAN. Animations should also be using the newest." The player's own third-person body got its new
+motion in two days (`lafan.md` "Motion" rounds 1 - 7, `aim_grid.md`); the copy of it that other machines draw
+(`vk_engine/net/multiplayer.cpp` `mp_pose_avatars`) went through `net::remote_animation_input`, written before any of
+it. What the copy did not have, or had differently:
+
+| input | the own third-person body | the copy, before | now |
+|---|---|---|---|
+| hips' yaw | to the travel unless aiming / 1.5 s after a shot / turn in place past 65 degrees (`tps_body_frame`) | = the state's yaw: the view (a first-person sender) or the sender's hips + twist (a third-person sender) | the same rule on every machine: `body_drive::step` |
+| `face_travel` | on when not on the aim | never set | from the rule |
+| chest twist (`aim_yaw`), aim weight | eased aim against the hips, x the aim's weight | 0: no twist at all | from the rule |
+| aim point (`has_aim_point`) | the eased crosshair point, when on the aim | none: the bore along the view | the aim's ray x the replicated distance (`aim_dist`) |
+| aim pitch | eased, x the aim's weight (0 at the low ready) | the raw pitch always | from the rule |
+| wish (`desired_velocity`) | keys or the stick's real push, along the VIEW, x wading | four key bits along the STATE's yaw - wrong way for a third-person sender who backs up, zero for a stick | `wish_yaw` + `wish_push` |
+| `view_yaw_rate` | the view's turn, eased | never set | from the aim's yaw, eased over the network's steps |
+| velocity | the controller's | the newest state's, in 30 steps a second | eased 45 ms (`body_drive::Eased`) |
+| rifle at a sprint | at the low ready | `carry` = 1: carried low across the body | as the own |
+| tuning | `apply_player_tuning` (foot-lock release 12 rad/s, plant pivot, run stance width) + the walk band each frame | the defaults | `body_drive::tune_new` / `tune_frame` |
+| the eye in front of the neck, looking down | 0.11 + 0.30 | 0.11 + 0.17 | `body_drive::back_offset` |
+| shot hold (the hips on the aim after a shot) | from `body_shot_seq_` | none | from the replicated shot counter |
+| weapon, body, outfit, stance, reload, seat | - | already replicated | unchanged |
+| MotionBricks on stairs | the player's MetaHuman body | motion matching | unchanged (not replicated: it needs the stairs under the feet and a model per body) |
+| the animation set | this machine's (LaFAN1 cooked here, or the shipped one) | this machine's | unchanged: no pose crosses the wire, each machine animates every body from its own set |
+
+`src/engine/body_drive.h` holds the rules once (`Drive`, `Facing` / `step`, `stand`, `fill`, `tune_*`, `Eased`); the
+own body fills a `Drive` from the controller (`VulkanEngine::body_drive_local`), another machine from the state
+(`net::drive_from_state`); both go on through the same functions. The wire: `net_state.h` protocol 56 (three bytes more
+a state, one flag bit). Tests `[lananim]` (`tests/anim/test_body_drive.cpp`): the Drive through the wire's bytes; the
+own body's animator input against the copy's over eleven ways of moving (hips within 2 degrees, root within a
+centimetre, the aim point the same way and as far within 3 %); the copy facing its travel / the aim / a fresh shot;
+30-a-second states giving an even velocity, hips and turn rate; two animators - one fed each way - in the same pose with
+the bore on the aim point.
+
+Seen with two instances on the AMD test PC (2026-12-13, both on the LaFAN1 set cooked there; pictures
+`build/trshot/lananim_<n>_<what>_remote.png` / `_own.png`, the same moment from the other machine and from the player's
+own third-person camera): a scripted player (`VIBE_TEST_LAN_ACT`, by the session's clock) walking on the stick, running
+back with the view forward, sprinting, walking aimed to the side, firing from the hip and aimed. The viewer's log
+(`VIBE_ANIM_LOG`, "[anim] remote .. drive:") against the player's own (`VIBE_LOG_TPS`, "[tps] aim:"): the hips the same
+(90 walking; -90 running back, 180 from the view; 90 aimed), the bore off the aim point the same (36.8 degrees at the
+low ready on both, 0.0 aimed on both, 10 - 10.5 while firing on both - the recoil's kick, the own body's too). Not
+measured there: foot slide of the copy (the lab's gait numbers are the own body's), stairs, a real second PC's latency.
+`tools/dev/lan_pair.sh` takes several picture moments, `BUILD=<name>` and `FREE=h|c` for such a run. Not replicated by
+choice: the hips' yaw itself (a copy that joins or respawns while its player stands still faces the aim until he first
+moves), the human pace (`tps_pace`, off by default), a torch in the hand, MotionBricks.

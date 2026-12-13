@@ -11,6 +11,7 @@
 #include "engine/region_tile.h"
 #include "engine/river_channel.h"   // (world_river_centre - VIBE_TEST_AT_RIVER)
 #include "engine/log.h"
+#include "engine/net/net.h"          // (VIBE_TEST_LAN_ACT: the session's clock)
 namespace vibe { int world_river_course(const glm::vec2*& pts); }      // (engine/terrain.h: the river's polyline - VIBE_TEST_AT_RIVER)
 
 #include <glm/glm.hpp>
@@ -121,6 +122,32 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
             else if (t < 4.5f) in.right = true;
             else if (t < 6.0f) in.back = true;
             else if (t < 8.5f) { in.fwd = true; in.left = t > 7.2f; in.mouse_dx = 6.0; in.jump = t > 7.9f && t < 8.0f; }
+        }
+        // VIBE_TEST_LAN_ACT="<ms>:<keys>;<ms>:...": a scripted player by the SESSION's clock (two instances: one acts, the
+        // other photographs at VIBE_SHOT_AT_MS moments of the same clock - tools/dev/lan_pair.sh). From each moment on the
+        // keys named are held: W S A D, B sprint, R aim, F the trigger (a shot every 8th frame), w the stick pushed 45 % forward
+    // (a walk); "-" none.
+        if (static const char* la = std::getenv("VIBE_TEST_LAN_ACT"); la && net_ && net_->clock_known() && state_ == State::Playing) {      // VIBE_TEST_LAN_ACT="<ms>:<keys>;...": a scripted player by the session's clock - W S A D, B sprint, R aim, F fire (2026-12-13, lananim)
+            const double now = net_->session_ms();
+            const char* keys = nullptr;
+            for (const char* q = la; q && *q;) {
+                const double at = std::atof(q);
+                const char* c = std::strchr(q, ':');
+                if (!c) break;
+                if (now >= at) keys = c + 1;
+                q = std::strchr(c, ';'); if (q) ++q;
+            }
+            for (const char* e = keys; e && *e && *e != ';'; ++e) switch (*e) {
+                case 'W': in.fwd = true; break;
+                case 'w': in.move_y = 0.45f; break;
+                case 'S': in.back = true; break;
+                case 'A': in.left = true; break;
+                case 'D': in.right = true; break;
+                case 'B': in.sprint = true; break;
+                case 'F': in.fire_held = true; in.fire = frame_number_ % 8 == 0; break;
+                case 'R': in.alt_fire_held = true; break;
+                default: break;
+            }
         }
         // VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];<frame>:...": a scripted player (video captures). From each
         // frame on the keys named are held, through the game's own input: W S A D, B sprint, J jump, F the trigger,

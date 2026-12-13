@@ -55,6 +55,7 @@ namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSp
 namespace vibe::game::story { struct Place; }    // (game/story_seq.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
 namespace vibe::anim::limb { struct World; }
+namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
 namespace vibe::paint { struct Item; }          // (engine/paint.h)
 
 #include "engine/object_field.h"
@@ -1791,9 +1792,9 @@ private:
     bool tps_camera(glm::mat4& view);                  // (compute_frame_view) the camera behind the body; false: first person
     glm::vec3 tps_camera_pos() const;
     bool tps_faces_view() const;                                     // (third person) the body faces the aim this frame, not its travel
-    bool tps_body_frame(float& yaw, float& pitch, float& aim_yaw);   // (update_player_body) which way the hips face, the aim's pitch, the aim's yaw from the hips; false: first person
+    bool tps_body_frame(const body_drive::Drive& d, float& yaw, float& pitch, float& aim_yaw);   // (update_player_body) which way the hips face, the aim's pitch, the aim's yaw from the hips; false: first person
     bool tps_aim_target(glm::vec3& p) const;           // (update_player_body) the crosshair's point the rifle's line goes through, smoothed (world)
-    bool tps_net_aim(float& yaw, float& pitch) const;  // (mp_update) third person: the body's aim as sent to the others
+    void body_drive_local(body_drive::Drive& d);      // (tps.cpp) what the own body is driven by this frame: posed from it (update_player_body) and sent (mp_update)
     glm::vec3 held_sight(bool rifle) const;            // the gun's rear sight (its rearmost lens) in the weapon frame (tps.cpp)
     void tps_weapon_style(anim::WeaponDef& w, bool on) const;      // a player seen from outside: low ready, hip fire, recoil, eye relief (tps.cpp)
     // THE HELD WEAPON LOWERED (2026-12-10, agent "guns2"; anim CharacterAnimationInput::stow, character_animator.cpp arms "STOWED"):

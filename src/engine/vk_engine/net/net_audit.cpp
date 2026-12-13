@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -67,7 +68,26 @@ void VulkanEngine::net_audit(float dt) {
     // VIBE_SHOT_AT_MS=<ms>: the picture at that moment of the SESSION's clock (the host's, as every machine
     // knows it), once this machine hosts somebody or has joined - a host and a client photograph the same
     // moment (build/trshot/lan_pair.sh). The run ends right after.
-    if (static const double shot_at = std::getenv("VIBE_SHOT_AT_MS") ? std::atof(std::getenv("VIBE_SHOT_AT_MS")) : -1.0; shot_at > 0.0 && net_) {
+    // (2026-12-13, lananim) VIBE_SHOT_AT_MS=<ms>,<ms>,..,<ms>: a picture at each of those moments - the earlier ones as
+    // <the --screenshot path>_1.png, _2.png, .. (the path's own picture is the last moment's, and ends the run)
+    static const std::vector<double> shot_list = [] {
+        std::vector<double> v;
+        if (const char* e = std::getenv("VIBE_SHOT_AT_MS")) for (const char* q = e; q && *q;) { v.push_back(std::atof(q)); q = std::strchr(q, ','); if (q) ++q; }
+        return v;
+    }();
+    if (shot_list.size() > 1 && net_ && !opts_.screenshot_path.empty()) {
+        static size_t next = 0;
+        const net::Role r = net_->role();
+        if (next + 1 < shot_list.size() && (r == net::Role::Host || r == net::Role::Client) && net_->clock_known() && net_->session_ms() >= shot_list[next] && pending_screenshot_path_.empty()) {
+            ++next;
+            std::string p = opts_.screenshot_path;
+            const size_t dot = p.rfind('.');
+            p.insert(dot == std::string::npos ? p.size() : dot, "_" + std::to_string(next));
+            pending_screenshot_path_ = p;
+            log::infof("[netaudit] picture %zu at session time %.0f ms", next, net_->session_ms());
+        }
+    }
+    if (static const double shot_at = shot_list.empty() ? -1.0 : shot_list.back(); shot_at > 0.0 && net_) {
         static bool done = false;
         const net::Role r = net_->role();
         if (!done && (r == net::Role::Host || r == net::Role::Client) && net_->clock_known() && net_->session_ms() >= shot_at) {

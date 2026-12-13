@@ -87,8 +87,7 @@ void VulkanEngine::mp_update(float dt) {
     net::PlayerState ls{};
     ls.px = player_.position.x; ls.py = player_.position.y; ls.pz = player_.position.z;
     ls.vx = player_.velocity.x; ls.vy = player_.velocity.y; ls.vz = player_.velocity.z;
-    ls.yaw = player_.yaw; ls.pitch = player_.pitch; ls.crouch = player_.crouch_factor;
-    tps_net_aim(ls.yaw, ls.pitch);          // (third person: the body's own aim - toward what the crosshair is on - not the camera's; tps.cpp)
+    ls.crouch = player_.crouch_factor;
     // A respawn is told as such (one state long), so nobody slides the body across the map.
     // (held for a moment: states go out 30 times a second, this runs every frame)
     if (glm::length(player_.position - mp_->last_sent_pos) > net::kTeleportDistance + 0.1f * glm::length(player_.velocity)) mp_->teleport_hold = 0.12f;
@@ -109,6 +108,14 @@ void VulkanEngine::mp_update(float dt) {
     ls.body = uint8_t(player_build_ >= kBuildMh && people_ ? (people_->mh_rig[player_build_ - kBuildMh].female ? 2 : 1) : 0);      // (protocol 48: who this player is drawn as - settings player_mh)
     ls.outfit = uint8_t(std::min(player_outfit_now(), 7));      // (protocol 54: which of his identity's outfits he wears - player_outfit_set, a story's `outfit`)
     seat_net(ls);                           // (protocol 53: on a seat - player/seat.cpp)
+    // (protocol 56) WHAT THE BODY IS DRIVEN BY: the aim (from the eye to what the crosshair is on), how far that is, the
+    // wish of the keys or the stick, aiming, the hips-on-the-aim setting - from the very Drive the own body was posed
+    // with this frame (tps.cpp body_drive_local), so the others' copies are driven as it is (net_anim.h)
+    {
+        body_drive::Drive drv;
+        body_drive_local(drv);
+        net::drive_to_state(drv, ls);
+    }
     // VIBE_LOG_CAR_TRUTH=1: where this player on foot IS, every frame, on the PC's steady clock (the receiver: SH lines)
     if (static const bool tr = std::getenv("VIBE_LOG_CAR_TRUTH") != nullptr; tr && jeep_ride_ < 0 && !(jeep_ && jeep_->driving)) {      // where this player on foot is, every frame (tools/dev/car_truth.pl, as "car" 900)
         const double wall = (frame_clock_s_ > 0.0 ? frame_clock_s_ : glfwGetTime()) * 1000.0 + (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count() - glfwGetTime() * 1000.0);
@@ -309,7 +316,12 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         a.hit_age += dt;
         a.palette_prev = a.fresh_pose ? -1 : a.palette;       // (a pose from nowhere has no motion)
         a.palette = -1;
-        if (!a.animator) { a.animator = std::make_unique<anim::CharacterAnimator>(anim_set_); apply_anim_tuning(a.animator->tuning); a.fresh_pose = true; }
+        if (!a.animator) {
+            a.animator = std::make_unique<anim::CharacterAnimator>(anim_set_);
+            body_drive::tune_new(*a.animator, anim_set_.db);      // (the player's own tuning, as the own body's animator: anim/player_tuning.h)
+            apply_anim_tuning(a.animator->tuning);
+            a.fresh_pose = true;
+        }
         // Killed: for a moment the body still stands where it was hit and buckles (they themselves
         // are at their spawn already); then it is the physics'. Until then it is posed from the
         // state it had, slowing down.
@@ -328,9 +340,13 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         const bool dying = a.dying_t >= 0.0f;
         const net::PlayerState& s = dying ? a.dying_st : a.st;
         anim::CharacterAnimationInput in;
-        net::RemoteFrame rf = net::remote_animation_input(s, in);
+        // (2026-12-13, protocol 56) DRIVEN AS HIS OWN THIRD-PERSON BODY (engine/body_drive.h; net_anim.h remote_body_input):
+        // the hips to the travel unless aiming or just fired, the chest's twist and the bore to the aim point, the wish as
+        // the keys or the stick ask it, the shouldered pose when aiming - and the player's tuning with the walk band
+        body_drive::Aim aim;
+        net::RemoteFrame rf = net::remote_body_input(mp_->bodies[size_t(&a - mp_->avatars.data())], s, dt, (a.fresh_pose || a.teleported) && !dying, in, &aim);
+        body_drive::tune_frame(*a.animator, in.aiming);
         in.body_rest = people_ ? people_->rest_of(player_mh_build(s.body)) : std::span<const glm::vec3>();      // (the gun is held by that body's own arms: character_animator.cpp arms)
-        in.sight_aim = true;                // (aiming - the replicated flag - is the shouldered pose, as on their own screen in third person: character_animator.cpp arms)
         if (a.animator) {                   // (... and the same low ready, hip fire, recoil, sight and muzzle as the own third-person body: tps.cpp)
             const bool rifle_held = (s.weapon & 3) == 2;
             held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
@@ -439,8 +455,8 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         }
         in.hit_seq = a.hit_seq;
         in.hit_power = a.hit_power;
-        {   // (world -> their model space: +x their right, -z the way they face)
-            const float sy = std::sin(s.yaw), cy = std::cos(s.yaw);
+        {   // (world -> their model space: +x their right, -z the way the body faces)
+            const float sy = std::sin(aim.yaw), cy = std::cos(aim.yaw);
             in.hit_dir = glm::vec3(a.hit_dir.x * cy + a.hit_dir.z * sy, a.hit_dir.y, a.hit_dir.x * sy - a.hit_dir.z * cy);
             in.hit_dir.z = -in.hit_dir.z;
         }
@@ -533,6 +549,19 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             log::infof("[anim] remote %u: L%d %s clip %s  speed %.2f rate %.2f  air %s  contact %d%d  pos %.1f %.1f %.1f", a.id, a.lod, d.mode,
                        d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.speed, d.rate, anim::air_phase_name(d.air_phase),
                        int(d.contact[0]), int(d.contact[1]), a.st.px, a.st.py, a.st.pz);
+            // (2026-12-13, lananim: how the copy is driven - the hips against the aim and the travel, the bore against the
+            //  aim point; held against the sender's "[tps] aim:" lines of VIBE_LOG_TPS)
+            const body_drive::Drive dv = net::drive_from_state(a.st);
+            const body_drive::Facing& fc = mp_->bodies[size_t(&a - mp_->avatars.data())].facing;
+            float bore = -1.0f;
+            if (dv.aim_dist > 0.0f) {
+                const glm::vec3 mz(a.model * glm::vec4(a.animator->muzzle_position(), 1.0f)), md = glm::normalize(glm::mat3(a.model) * a.animator->muzzle_direction());
+                bore = glm::degrees(std::acos(glm::clamp(glm::dot(md, glm::normalize(body_drive::aim_point(dv) - mz)), -1.0f, 1.0f)));
+            }
+            log::infof("[anim] remote %u drive: hips %.0f aim %.0f deg (pitch %.0f, point %.1f m), travel %.0f deg at %.2f m/s, wish %.2f m/s%s%s, on the aim %.2f, %s; bore off the aim point %.1f deg",
+                       a.id, double(glm::degrees(fc.body_yaw)), double(glm::degrees(body_drive::wrap_pi(dv.aim_yaw))), double(glm::degrees(dv.aim_pitch)), double(dv.aim_dist),
+                       double(glm::degrees(std::atan2(dv.velocity.x, -dv.velocity.z))), double(std::hypot(dv.velocity.x, dv.velocity.z)), double(glm::length(dv.wish)),
+                       dv.sprint ? " sprint" : "", dv.aiming ? " AIMING" : "", double(fc.aim_w), fc.faces_view ? "faces the aim" : "faces its travel", double(bore));
         }
     }
     if (anim_log && frame_number_ % 120 == 0) {

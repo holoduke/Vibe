@@ -17,8 +17,8 @@
 //    (draw_viewmodel with mp_->draw = this body: motion vectors of its own, the gun in its hands).
 //    It turns to the aim when aiming or for 1.5 s after a shot, else to where it goes; standing
 //    still it keeps its way. The keys move along the VIEW (player_body.cpp: the wish).
-//  - Multiplayer: nothing new is sent - others see the view's yaw as before (the body here can
-//    face elsewhere while running; their copy faces the view).
+//  - Multiplayer (2026-12-13, protocol 56): what drives this body (engine/body_drive.h Drive: body_drive_local) is what
+//    is sent, and every other machine turns and aims its copy by the same rule (net_anim.h remote_body_input).
 //
 // Test hooks: VIBE_TEST_TPS=1 / 0 (on / off, whatever the setting says), VIBE_TEST_TPS_LEFT=1
 // (the left shoulder), VIBE_LOG_TPS=1 (camera, distance, aim point once a second),
@@ -56,27 +56,11 @@ constexpr float kBack = 3.3f, kSide = 0.65f, kUp = 0.30f;
 constexpr float kBackAds = 1.25f, kSideAds = 0.5f, kUpAds = 0.10f;
 constexpr float kMargin = 0.22f;          // kept between the camera and what it would meet
 constexpr float kAimRange = 1500.0f;      // the crosshair's ray (beyond: a point that far out)
-constexpr float kShotHold = 1.5f;         // seconds the body keeps facing the aim after a shot
-
-constexpr float kTurnAt = 1.13f;          // radians (65 degrees) the chest may twist from the hips before they turn in place
-constexpr float kTurnDone = 0.07f;        // ... and the turn ends within this of the aim
+// (how long the body keeps facing the aim after a shot, when the hips turn in place: engine/body_drive.h)
 
 float ease(float dt, float tau) { return 1.0f - std::exp(-dt / std::max(tau, 1e-4f)); }
-float wrap_pi(float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; }
-// A critically damped spring (no overshoot, no jitter): x and its velocity v toward `target`,
-// half of the way in `halflife` seconds.
-void spring(float& x, float& v, float target, float halflife, float dt) {
-    const float y = 2.0f * 0.69314718f / std::max(halflife, 1e-4f);
-    const float j0 = x - target, j1 = v + j0 * y;
-    const float e = std::exp(-y * dt);
-    x = e * (j0 + j1 * dt) + target;
-    v = e * (v - j1 * y * dt);
-}
-// The same for an angle: the shorter way round.
-void spring_angle(float& x, float& v, float target, float halflife, float dt) {
-    spring(x, v, x + wrap_pi(target - x), halflife, dt);
-    x = wrap_pi(x);
-}
+using body_drive::wrap_pi;
+using body_drive::spring;          // (a critically damped spring: no overshoot, no jitter)
 }  // namespace
 
 void VulkanEngine::tps_destroy() { delete tps_; tps_ = nullptr; }
@@ -307,7 +291,7 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     TpsState& S = *tps_;
     S.body_ok = false;
     S.on = tps_active();
-    if (!S.on) { S.dist = -1.0f; S.body_yaw_set = false; S.have_prev = false; S.depth_set = false; S.aim_set = false; return false; }
+    if (!S.on) { S.dist = -1.0f; S.f.body_yaw_set = false; S.have_prev = false; S.depth_set = false; S.f.aim_set = false; return false; }
     const float dt = glm::clamp(last_frame_dt_, 0.0f, 0.1f);
     const glm::vec3 eye = player_.eye_position();          // (the caller has the interpolated position in place)
     const glm::vec3 fwd = player_.forward();
@@ -400,69 +384,82 @@ glm::vec3 VulkanEngine::shot_aim(glm::vec3& origin) {
     return glm::dot(dir, fwd) > 0.2f ? dir : fwd;      // (what the crosshair is on lies behind the eye: along the view)
 }
 
-// THE AIM OFFSET. The aim (eye -> the eased crosshair point) goes through critically damped
-// springs; the chest twists to its yaw from the hips (the animator spreads it over the spine,
-// CharacterAnimationInput::aim_yaw) and the body bends to its pitch. The hips stay where they are
-// until the twist passes kTurnAt, then turn in place to the aim (the motion matcher steps the feet
-// round: it is told the facing turns); moving while aiming, they follow the aim at once (a strafe).
-// Not aiming, the twist and the pitch ease out and the hips go the way the body goes.
-bool VulkanEngine::tps_body_frame(float& yaw, float& pitch, float& aim_yaw) {
+// THE AIM OFFSET: engine/body_drive.h Facing / step - the hips, the chest's twist and the body's pitch from this frame's
+// Drive (body_drive_local below). The same rule turns every other player's copy of this body (net_anim.h
+// remote_body_input), from the Drive as it was sent.
+bool VulkanEngine::tps_body_frame(const body_drive::Drive& d, float& yaw, float& pitch, float& aim_yaw) {
     if (!tps_ || !tps_->on) return false;
     TpsState& S = *tps_;
-    const float dt = glm::clamp(last_frame_dt_, 0.0f, 0.1f);
-    const double now = glfwGetTime();
-    if (body_shot_seq_ != S.shot_seq) { S.shot_seq = body_shot_seq_; S.shot_t = now; }
-    // (third_person_strafe, the default: always on the aim - the hips follow the view, the body walks
-    //  sideways and backwards, the weapon at the hip points at the crosshair; right mouse raises it)
-    // (2026-12-12, "gait2": third_person_strafe is off by default - not aiming, the body turns to its travel; facing the view
-    //  plain walking was a strafe or a back-pedal on legs warped up to 83 degrees, and the mouse's jitter was in the hips)
-    const bool aim = game_.third_person_strafe || body_aim_ || now - S.shot_t < double(kShotHold) || std::getenv("VIBE_TEST_FIRE") != nullptr;
-    S.faces_view = aim;
-    const glm::vec3 d = S.aim_smooth - S.eye;
-    const float dl = glm::length(d);
-    const float want_yaw = dl > 0.3f ? std::atan2(d.x, -d.z) : player_.yaw;
-    const float want_pitch = dl > 0.3f ? std::asin(glm::clamp(d.y / dl, -1.0f, 1.0f)) : player_.pitch;
-    if (!S.aim_set) { S.aim_yaw = want_yaw; S.aim_pitch = want_pitch; S.aim_yaw_v = S.aim_pitch_v = 0.0f; S.aim_set = true; }
-    spring_angle(S.aim_yaw, S.aim_yaw_v, want_yaw, 0.035f, dt);
-    spring(S.aim_pitch, S.aim_pitch_v, want_pitch, 0.035f, dt);
-    if (!S.body_yaw_set) { S.body_yaw = S.test_aim ? S.test_base : player_.yaw; S.body_yaw_v = 0.0f; S.body_yaw_set = true; S.turning = false; }
-    const glm::vec2 v(player_.velocity.x, player_.velocity.z);
-    // (the keys OR the stick - 2026-12-12, "gait3": with only the keys counted, a controller's stick never moved the body, so
-    //  it never turned to its travel - running back or down a ramp it back-pedalled at 4 m/s, 14 - 22 cm/s of planted slide
-    //  in the animation lab, whose scripts push the stick)
-    const bool keys = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right || glm::length(glm::vec2(last_pin_.ax, last_pin_.ay)) > 0.1f;
-    const bool moving = keys && glm::dot(v, v) > 0.36f;
-    const float twist = wrap_pi(S.aim_yaw - S.body_yaw);
-    float target = S.body_yaw, half = 0.12f;
-    if (aim) {
-        if (moving) { target = S.aim_yaw; half = 0.08f; S.turning = false; }
-        else {
-            if (std::abs(twist) > kTurnAt) S.turning = true;
-            if (S.turning) { target = S.aim_yaw; half = 0.10f; if (std::abs(twist) < kTurnDone) S.turning = false; }
-        }
-    } else {
-        S.turning = false;
-        if (moving) target = std::atan2(v.x, -v.y);
-    }
-    spring_angle(S.body_yaw, S.body_yaw_v, target, half, dt);
-    spring(S.aim_w, S.aim_w_v, aim ? 1.0f : 0.0f, aim ? 0.05f : 0.12f, dt);
-    S.aim_w = glm::clamp(S.aim_w, 0.0f, 1.0f);
-    yaw = S.body_yaw;
-    aim_yaw = glm::clamp(wrap_pi(S.aim_yaw - S.body_yaw), -1.55f, 1.55f) * S.aim_w;
-    pitch = S.aim_pitch * S.aim_w;
-    S.out_yaw = wrap_pi(yaw + aim_yaw);
-    S.out_pitch = pitch;
+    const body_drive::Aim a = body_drive::step(S.f, d, last_frame_dt_, S.test_aim ? S.test_base : player_.yaw);
+    yaw = a.yaw; pitch = a.pitch; aim_yaw = a.twist;
     return true;
+}
+
+// WHAT THE OWN BODY IS DRIVEN BY THIS FRAME (engine/body_drive.h Drive): the controller, the view and the crosshair's
+// point, in the fields a replicated state carries too. The own body is posed from it (update_player_body) and it is what
+// is sent (mp_update: net_anim.h drive_to_state) - so another machine drives its copy of this body with the same numbers.
+// Made once a frame (kept in mp_).
+void VulkanEngine::body_drive_local(body_drive::Drive& d) {
+    if (mp_->drive_frame == uint64_t(frame_number_)) { d = mp_->drive; return; }
+    d = body_drive::Drive{};
+    const bool tps = tps_ && tps_->on;
+    d.eye = tps ? tps_->eye : player_eye_drawn_;
+    d.eye_h = game::Player::kHalfExtents.y + player_.eye_offset_y();
+    d.velocity = player_.velocity;
+    d.view_yaw = player_.yaw;
+    if (tps) {
+        body_drive::aim_at(d, tps_->eye, tps_->aim_smooth, player_.yaw, player_.pitch);      // (the eased crosshair point: tps_camera)
+    } else {
+        // (first person, 2026-12-10: the bore converges on what the crosshair is on - the view ray's first hit, at least 4 m out:
+        //  CharacterAnimator::arms "ON THE AIM POINT"; VIBE_NO_FP_CONVERGE=1: parallel to the view, as before)
+        static const bool kNoConverge = std::getenv("VIBE_NO_FP_CONVERGE") != nullptr;      // VIBE_NO_FP_CONVERGE=1: the weapon in the player's own view is held parallel to the view (as before 2026-12-10), its bore not through the crosshair's point
+        d.aim_yaw = player_.yaw; d.aim_pitch = player_.pitch;
+        if (!kNoConverge) {
+            const glm::vec3 look = body_drive::look_dir(d.aim_yaw, d.aim_pitch);
+            d.aim_dist = std::max(glm::dot(view_aim_point(d.eye, look) - d.eye, look), 4.0f);
+        }
+    }
+    // (the wish: the keys OR the stick, as far as it is pushed - 2026-12-12, "gait3": only the keys were read, so with a
+    //  controller the animation was never told where the player goes. The keys move the player along the VIEW, whichever
+    //  way the body faces.)
+    {
+        const glm::vec3 view_fwd(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)), view_right(std::cos(player_.yaw), 0.0f, std::sin(player_.yaw));
+        glm::vec3 w(0.0f);
+        if (last_pin_.fwd) w += view_fwd;
+        if (last_pin_.back) w -= view_fwd;
+        if (last_pin_.right) w += view_right;
+        if (last_pin_.left) w -= view_right;
+        if (last_pin_.ax != 0.0f || last_pin_.ay != 0.0f) w = view_fwd * last_pin_.ay + view_right * last_pin_.ax;
+        if (glm::dot(w, w) > 1e-6f && state_ == State::Playing && !fly_mode_)
+            d.wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(last_pin_.sprint, last_pin_.crawl, last_pin_.aiming)
+                   * std::min(glm::length(w), 1.0f) * (1.0f - 0.55f * glm::clamp(last_pin_.wade, 0.0f, 1.0f));
+    }
+    d.wish_on = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right || glm::length(glm::vec2(last_pin_.ax, last_pin_.ay)) > 0.1f;
+    d.sprint = last_pin_.sprint; d.crawl = last_pin_.crawl;
+    d.aiming = body_aim_;
+    // (third_person_strafe: always on the aim - the hips follow the view, the body walks sideways and backwards. Off by
+    //  default since 2026-12-12, "gait2": not aiming, the body turns to its travel; facing the view plain walking was a
+    //  strafe or a back-pedal on legs warped up to 83 degrees, and the mouse's jitter was in the hips)
+    d.face_view = game_.third_person_strafe || std::getenv("VIBE_TEST_FIRE") != nullptr;
+    d.grounded = player_.on_ground;
+    d.swimming = player_swimming_;
+    d.jump = last_pin_.jump;
+    d.reloading = body_reload_left_ > 0.0f;
+    d.crouch = glm::clamp(player_.crouch_factor, 0.0f, 1.0f);
+    d.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
+    d.shot_seq = body_shot_seq_;
+    mp_->drive = d;
+    mp_->drive_frame = uint64_t(frame_number_);
 }
 
 glm::vec3 VulkanEngine::view_aim_point(glm::vec3 eye, glm::vec3 fwd) const {
     return tps_aim_point(this, physics_.get(), eye, fwd, eye, &VulkanEngine::sample_terrain_height);
 }
 
-bool VulkanEngine::tps_faces_view() const { return tps_ && tps_->on && tps_->faces_view; }
+bool VulkanEngine::tps_faces_view() const { return tps_ && tps_->on && tps_->f.faces_view; }
 
 bool VulkanEngine::tps_aim_target(glm::vec3& p) const {
-    if (!tps_ || !tps_->on || tps_->aim_w < 0.02f) return false;
+    if (!tps_ || !tps_->on || tps_->f.aim_w < body_drive::kAimPointW) return false;
     p = tps_->aim_smooth;
     return true;
 }
@@ -564,13 +561,6 @@ void VulkanEngine::tps_weapon_style(anim::WeaponDef& w, bool on) const {
     w.eye_relief = on ? 0.09f : d0.eye_relief;
 }
 
-bool VulkanEngine::tps_net_aim(float& yaw, float& pitch) const {
-    if (!tps_ || !tps_->on) return false;
-    yaw = tps_->out_yaw;
-    pitch = tps_->out_pitch;
-    return true;
-}
-
 void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     if (!tps_ || !tps_->on) return;
     TpsState& S = *tps_;
@@ -583,11 +573,8 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     a.model = body_model_;
     S.prev_model = body_model_;
     S.have_prev = true;
-    // the gun is held at the body's eye along its aim, as other players' are drawn (net_anim.h)
-    const glm::vec3 f(std::sin(yaw), 0.0f, -std::cos(yaw)), r(std::cos(yaw), 0.0f, std::sin(yaw));
-    const float cp = std::cos(pitch), sp = std::sin(pitch);
-    const glm::vec3 look(f.x * cp, sp, f.z * cp), u = glm::cross(r, look);
-    a.view_inv = glm::mat4(glm::vec4(r, 0.0f), glm::vec4(u, 0.0f), glm::vec4(-look, 0.0f), glm::vec4(eye, 1.0f));
+    // the gun is held at the body's eye along its aim, as other players' are drawn (body_drive.h held_view)
+    a.view_inv = body_drive::held_view(eye, yaw, pitch);
     a.eye = eye;
     a.weapon_offset = body_weapon_offset_;
     a.fire_offset = body_fire_offset_;
@@ -612,8 +599,8 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
         auto err = [&](glm::vec3 p) { const glm::vec3 t = p - m; const float l = glm::length(t); return l > 1e-3f ? glm::degrees(std::acos(glm::clamp(glm::dot(d, t / l), -1.0f, 1.0f))) : 0.0f; };
         const glm::vec2 v(player_.velocity.x, player_.velocity.z);
         log::infof("[tps] aim: camera yaw %.1f, hips yaw %.1f deg (%+.1f from the camera), chest twist %+.1f deg, pitch %+.1f deg, on the aim %.2f%s%s; moving %.1f m/s toward %.1f deg; muzzle (%.2f %.2f %.2f); aim error %.2f deg (eased point, %.1f m), %.2f deg (this frame's point, %.1f m)",
-                   double(glm::degrees(wrap_pi(player_.yaw))), double(glm::degrees(S.body_yaw)), double(glm::degrees(wrap_pi(S.body_yaw - player_.yaw))),
-                   double(glm::degrees(wrap_pi(yaw - S.body_yaw))), double(glm::degrees(pitch)), double(S.aim_w), S.turning ? ", turning" : "", body_aim_ ? ", raised" : ", at the hip",
+                   double(glm::degrees(wrap_pi(player_.yaw))), double(glm::degrees(S.f.body_yaw)), double(glm::degrees(wrap_pi(S.f.body_yaw - player_.yaw))),
+                   double(glm::degrees(wrap_pi(yaw - S.f.body_yaw))), double(glm::degrees(pitch)), double(S.f.aim_w), S.f.turning ? ", turning" : "", body_aim_ ? ", raised" : ", at the hip",
                    double(glm::length(v)), glm::length(v) > 0.1f ? double(glm::degrees(std::atan2(v.x, -v.y))) : 0.0,
                    double(m.x), double(m.y), double(m.z), double(err(S.aim_smooth)), double(glm::distance(m, S.aim_smooth)), double(err(S.aim_point)), double(glm::distance(m, S.aim_point)));
         log::infof("[tps] sight: frame %llu shouldered %.2f; head pitch %+.1f deg, line of sight %+.1f deg (the head %.1f deg down from it); recoil %.2f; eye to the rear sight %.3f m (%.3f m off its line: %+.3f to the side, %+.3f up); butt to the shoulder pocket %.3f m (to the shoulder joint %.3f m); weapon %d",

@@ -6,11 +6,17 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/net/net_anim.h"      // (RemoteBody, body_drive::Drive)
 
 namespace vibe {
 
 struct VulkanEngine::MultiplayerState {
     std::array<MpAvatar, net::kMaxPlayers> avatars{};
+    // (2026-12-13, protocol 56) each avatar's body as driven: the hips' turn, the aim's springs, the eased velocity -
+    // engine/body_drive.h, the rule the own third-person body runs (same index as avatars)
+    std::array<net::RemoteBody, net::kMaxPlayers> bodies{};
+    body_drive::Drive drive{};                     // what the own body is driven by this frame (tps.cpp body_drive_local): posed from it, sent
+    uint64_t  drive_frame = ~uint64_t(0);          // ... the frame it is of
     std::vector<MpFeed> feed;
     const MpAvatar* draw = nullptr;                // set while a remote player's body + gun are drawn
     bool      remote_shot = false;                 // fire_projectile is replaying someone else's shot

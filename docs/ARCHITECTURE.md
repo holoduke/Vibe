@@ -108,7 +108,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Character animation: skeleton + clips (ozz), motion matching, jumps, inertialisation, warps, foot / hand IK, weapon layers, levels of detail | `src/anim/` (library, tested by `tests/anim/`); asset `assets/character/soldier.qanim` cooked by `vibe_animcook` (`tools/anim/cook_main.cpp`); docs in `docs/animation/`; are every body's bones where its mesh is (overlay sheets, joint vs cross-section, hinges, seats): `vibe_skelaudit` (`tools/anim/skel_audit_main.cpp`) |
 | MotionBricks for the player (NVIDIA's in-between motion model on the player's own MetaHuman body, motion matching under it as the fallback) | `src/anim/mbricks_planner.{h,cpp}` (the buffer, targets, worker), `mbricks_model.{h,cpp}` (motion-bricks.cpp's C API), `mbricks_table.{h,cpp}` + `mbricks_table_data.inc` (the fixed SOMA <-> canonical table), `mbricks_hook.{h,cpp}` (CharacterAnimationInput::base_override); engine glue `vk_engine/player/mbricks_player.{h,cpp}`; the body on a seat for every player, with or without the model: `vk_engine/player/seat_body.{h,cpp}` (tests `[seatbody]`) (hooks VIBE_NO_MBRICKS, VIBE_LOG_MBRICKS, VIBE_TEST_MBRICKS, VIBE_MBRICKS_THREADS); step 2 (2026-12-11): the landing asked for before touchdown, the vault's two keys, targets on the ground under them (stairs, slopes) - `Planner::request_landing`, `request_vault_key`, `ground_at`; every call puts the model's floor (y 0) under its context: `Planner::floor_at` (2026-12-11 check: without it the body tumbled down long flights); the VAULT itself `game/vault.h` (pure: when, the path; `Player::vault`, game/player.cpp; tests `[vault]`; VIBE_NO_VAULT; VIBE_LOG_VAULT: why one did not begin); the vault and hard-landing target clips `assets/character/mbricks_targets.qanim` (vibe_animcook with "-" as the 100STYLE dir); hooks VIBE_TEST_MBRICKS2 (scene `check` with VIBE_TEST_REALTIME=1: on the wall clock, for screen-recorded videos), VIBE_LOG_MBRICKS_HIPS; the runtime fetched by CMake (`third_party/motionbricks_cpp/README.md`: pins, licences); weights `assets/mbricks/` (git-ignored, `tools/anim/mbricks_weights.sh`, shipped by `tools/release/stage.sh`); table measured by `tools/anim/mbricks_table.py`; 2026-12-11 ("walks like a drunk", agent "mbfix"): WHICH MOVES ARE THE MODEL'S is one table, `src/anim/mbricks_policy.h` `kPolicy` (classifier + 0.6 s gate; settings `player_mbricks` 0 off / 1 selective, the default: vault, landing, stairs and steep slopes, walking up to a seat and sitting / 2 every move on foot) - plain walking, running, strafing, turning are motion matching's (on LaFAN1); target windows also from `lafan_*`, not `kTagArmed` (measured steadier: section 6d); a late call is crossfaded in (`Planner::splice`, `kXfade`), a hand-over keeps sampling the buffer while the weight goes out; test scene VIBE_TEST_MBRICKS2=<f>,walk; tests `[mbricks]`; docs `docs/animation/motionbricks.md` |
 | The animation lab: the real game on a floor of its own (grid, ramps, stairs, dummies) for the player's walk, run, turns, strafe, aim and shoot - by hand or scripted, with live gait numbers, a CSV and picture strips | `vk_engine/player/animlab.{h,cpp}` (`--animlab`, VIBE_ANIMLAB); pure parts `game/animlab_layout.h`, `game/animlab_script.h`, `anim/gait_metrics.h` (tests `[animlab]`); `tools/anim/animlab.sh`; docs `docs/animation/animlab.md` |
-| LAN multiplayer: discovery, host election, snapshots, interpolation | `src/engine/net/net.h`, `net.cpp` (ENet; no engine types); what is replicated, its wire form, buffering, events: `net_state.h`; state -> a remote player's animator input: `net_anim.h` |
+| LAN multiplayer: discovery, host election, snapshots, interpolation | `src/engine/net/net.h`, `net.cpp` (ENet; no engine types); what is replicated, its wire form, buffering, events: `net_state.h`; what a player's body is driven by, own or another's - the hips' turn, the aim, the animator's input (2026-12-13): `src/engine/body_drive.h`; a state <-> that Drive and a remote player's animator input: `net_anim.h` (`drive_to_state`, `drive_from_state`, `remote_body_input`; the NPC world's people: `remote_animation_input`) |
 | The server module: the world decided in one place (lights, booms, sharks, the vehicle space; steps the NPC systems), replication by distance to each client, the client's replica | `src/server/` (no engine types; `server.h` says what it is), the game's side `server_world.cpp`; `VIBE_LOG_NET`: `net_audit.cpp`; alone: `tools/server/server_main.cpp` (`vibe_server`); the level in a file for it: `server/level.h`, `assets/world/home.server.level` |
 | The brain: every NPC agent's level of simulation (FULL / MEDIUM / FAR, asleep sites), who is stepped when; what the NPC systems cost | `src/npc/brain.h` (the rules at its top), `brain.cpp`; in the world: `npc.cpp` "THE BRAIN", `cruise_far`, `show`; the commuters: `commute.cpp` `brain_place`, `far_drive`; the meter: `npc/cost.h` (`VIBE_LOG_NPC_COST`); the road's table: `npc/road_table.h`; tests `tests/test_npc_brain.cpp` |
 | Multiplayer game side: other players (avatars), their shots, hits, health, HUD | `multiplayer.cpp` |
@@ -287,9 +287,33 @@ interpolated. Shots / hits / deaths are reliable events; a hit is decided on the
 against the avatar as drawn there (`mp_bolt_hits`).
 
 Other players each have an animator of their own (`MpAvatar::animator`): `mp_pose_avatars` turns
-their interpolated state into its input (`net::remote_animation_input`), picks a level of detail
+their state into its input (`net::remote_body_input`, since 2026-12-13 - "One drive" below), picks a level of detail
 by their size on screen, and writes their bone palette (the GPU skins). No pose data is sent: position,
-velocity, view, movement keys, stance, weapon and a shot counter are (35 bytes, 30 times a second).
+velocity, the aim and how far its point is, the wish of the keys or the stick, stance, weapon and a shot
+counter are (48 bytes, 30 times a second).
+
+**One drive: another player's body moves as his own third-person body does** (2026-12-13, agent "lananim", protocol 56;
+`src/engine/body_drive.h`, `net_anim.h`, tests `[lananim]` in `tests/anim/test_body_drive.cpp`;
+`docs/animation/architecture.md` "One drive"). The own body had got, in two days, the hips to the travel unless aiming,
+the wish from the stick's real push, the player's tuning (walk band, foot-lock release, plant pivot, run stance width) and
+the aim point for the bore; the copy other machines draw was still told "hips = view", a wish from four key bits (none at
+all from a stick), the rifle carried low at a sprint, and had the default tuning. Now there is one path:
+`body_drive::Drive` is what a body is driven by (eye, velocity, the aim from the eye to what the crosshair is on and its
+distance, the wish, aiming, sprint / crawl, stance, what is held, the shot counter). The own machine fills it from the
+controller (`VulkanEngine::body_drive_local`, tps.cpp), poses its body from it (`body_drive::step` - the hips' turn, was
+the body of `tps_body_frame` - and `body_drive::fill`) and sends it (`net::drive_to_state` in `mp_update`); another
+machine reads it back (`net::drive_from_state`), eases the velocity and the view's turn over the network's 30 steps a
+second (`body_drive::Eased`, 45 / 30 ms), and goes through the same `step` / `stand` / `fill`
+(`net::remote_body_input`), with the same tuning on its animator (`body_drive::tune_new`, `tune_frame`).
+RULE: a change to how a player's body stands, turns, aims or is tuned is made in `body_drive.h` (or the animator), never
+in `player_body.cpp` or `multiplayer.cpp` alone - or the two drift apart again. On the wire (`PlayerState`;
+`PackedState` 45 -> 48 bytes): `yaw` / `pitch` are always the AIM (not the hips' yaw, which a third-person sender used
+to send), `aim_dist` (a byte: 0.3 m - 1.5 km in 3.4 % steps, 0 = not known), `wish_yaw` (a byte) and `wish_push` (a
+byte: the share of the pace asked for - a stick part way), flag `kFlagFaceView` (the sender's setting
+`third_person_strafe`). Not replicated, by choice: the hips' yaw itself (each machine runs the rule; after a join or a
+respawn a copy that stands still faces the aim until it first moves), MotionBricks on stairs (a copy is on motion
+matching), the human pace (`tps_pace`, off by default), a torch in the hand. The animation SET is each machine's own
+(LaFAN1 cooked there, or the shipped one): no pose crosses the wire, so two machines need not have the same set.
 Shots are stamped events, de-duplicated and played when the delayed picture reaches their moment.
 `draw_remote_players` draws body + what they carry through `draw_viewmodel` with their camera
 matrix (`mp_draw_`). Whether a player can be hit never depends on whether or how they are drawn.
@@ -923,8 +947,9 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   animator turns the rifle about its butt (three fixed-point steps) so its bore passes exactly
   through the point, as much as the rifle is up (aiming, a fresh shot - lowered at the ready
   otherwise); the arms are fitted to the turned rifle (two-bone fits onto both grips, as before).
-  `WeaponDef::muzzle` is the drawn gun's (`held_muzzle`). Sent to the others: the body's own aim
-  (`tps_net_aim`, hips + twist, the eased pitch) instead of the camera's. Hook
+  `WeaponDef::muzzle` is the drawn gun's (`held_muzzle`). Sent to the others (protocol 56, 2026-12-13): the aim itself -
+  eye to the eased crosshair point, and its distance (`body_drive_local` -> `net::drive_to_state`); they turn the hips by
+  the same rule (`body_drive::step`, where this paragraph's rule lives now - "One drive" above). Hook
   `VIBE_TEST_TPS_AIM=<pitch>,<yaw>` (degrees; the view held there, aiming, hips on the starting
   yaw); `VIBE_LOG_TPS=1` / that hook log the aim error at the muzzle twice a second ("[tps] aim:").
   **Face the view** (setting `third_person_strafe`, default on; off = the body faces the way it

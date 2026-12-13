@@ -269,7 +269,7 @@ void VulkanEngine::init_player_body() {
         return;
     }
     body_animator_ = std::make_unique<anim::CharacterAnimator>(anim_set_);
-    anim::apply_player_tuning(body_animator_->tuning, anim_set_.db);      // (the player's own: anim/player_tuning.h)
+    body_drive::tune_new(*body_animator_, anim_set_.db);      // (the player's own: anim/player_tuning.h - every other player's copy gets the same, multiplayer.cpp)
     apply_anim_tuning(body_animator_->tuning);
     if (std::getenv("VIBE_LOG_AIMHEAD")) body_animator_->tuning.debug_head = true;      // ([aimhead] lines: body_push_pose)
     anim_debug_ = std::getenv("VIBE_ANIM_DEBUG") != nullptr;
@@ -512,9 +512,14 @@ void VulkanEngine::update_player_body(float dt) {
     dt = glm::clamp(dt, 0.0f, 0.05f);
 
     // ---- where the body stands ----
+    // WHAT THE BODY IS DRIVEN BY (2026-12-13, engine/body_drive.h; tps.cpp body_drive_local): the controller, the view, the
+    // crosshair's point - one set of numbers, posed from here and sent to the others (mp_update), whose copies of this
+    // body go through the same step / fill as this one
+    body_drive::Drive drv;
+    body_drive_local(drv);
     float yaw = player_.yaw, pitch = player_.pitch;
     float tps_aim_yaw = 0.0f;                          // (third person: the aim's yaw from the hips - the chest twists to it)
-    const bool tps = tps_body_frame(yaw, pitch, tps_aim_yaw);       // third person: the body faces and aims its own way (tps.cpp)
+    const bool tps = tps_body_frame(drv, yaw, pitch, tps_aim_yaw);       // third person: the body faces and aims its own way (tps.cpp)
     if (story_sit) { yaw = story_seat.seat_yaw; pitch = 0.0f; tps_aim_yaw = 0.0f; }
     // IN A TALK THE BODY LOOKS AT WHO IT TALKS TO (2026-12-09, the owner: "our player's posture when talking to an NPC ...
     // He looks a bit down now"). The cause: seen from outside the body aims where the CAMERA's crosshair lies
@@ -534,15 +539,13 @@ void VulkanEngine::update_player_body(float dt) {
         }
     }
     const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw)), right(std::cos(yaw), 0.0f, std::sin(yaw));
-    // (the keys move the player along the VIEW, whichever way the body faces)
-    const glm::vec3 view_fwd(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)), view_right(std::cos(player_.yaw), 0.0f, std::sin(player_.yaw));
     const float eye_h = game::Player::kHalfExtents.y + player_.eye_offset_y();
     const float crouch = glm::clamp(player_.crouch_factor, 0.0f, 1.0f);
     const float look_down = glm::smoothstep(0.15f, 1.25f, -pitch);
     // The eye sits in front of the neck; further when looking down, so the view is never inside the chest.
-    static const float kBack0 = env_float("VIBE_BODY_BACK", 0.11f);
+    static const float kBack0 = env_float("VIBE_BODY_BACK", body_drive::kBack0);
     // (looking down, the bottom of the view looks back past straight down: the body stays behind that)
-    static const float kBackDown = env_float("VIBE_BODY_BACK_DOWN", 0.30f);
+    static const float kBackDown = env_float("VIBE_BODY_BACK_DOWN", body_drive::kBackDown);
     // FIRST PERSON, THE SHOULDERS CLOSER UNDER THE EYE (2026-12-10, agent "grip4"; the owner: "fix the grip and sleeve" - the
     // support forearm came up from just under the camera, its sleeve's end filling the lower left and hiding the hand).
     // 11 cm put the shoulders so far behind the eye that the support arm, reaching the fore-end 50 cm out, was nearly
@@ -561,21 +564,9 @@ void VulkanEngine::update_player_body(float dt) {
     // 15 cm, instead of being pinned to a capsule that reaches 4 m/s in a tenth of a second. Settings tps_pace* - OFF by
     // default: measured worse on the LaFAN1 database (more slide and pops in strafes, aimed walks, turns about).
     static anim::PaceSync pace;
-    static float view_rate = 0.0f, last_view = 0.0f;
-    view_rate += (glm::clamp(float(std::remainder(player_.yaw - last_view, 6.2831853f)) / std::max(dt, 1e-4f), -12.0f, 12.0f) - view_rate) * (1.0f - std::exp(-dt * 10.0f));
-    last_view = player_.yaw;
-    glm::vec3 pace_wish(0.0f);
-    {
-        glm::vec3 w(0.0f);
-        if (last_pin_.fwd) w += view_fwd;
-        if (last_pin_.back) w -= view_fwd;
-        if (last_pin_.right) w += view_right;
-        if (last_pin_.left) w -= view_right;
-        if (last_pin_.ax != 0.0f || last_pin_.ay != 0.0f) w = view_fwd * last_pin_.ay + view_right * last_pin_.ax;
-        if (glm::dot(w, w) > 1e-6f && state_ == State::Playing && !fly_mode_)
-            pace_wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(last_pin_.sprint, last_pin_.crawl, last_pin_.aiming)
-                      * std::min(glm::length(w), 1.0f) * (1.0f - 0.55f * glm::clamp(last_pin_.wade, 0.0f, 1.0f));
-    }
+    static body_drive::ViewRate view_turn;
+    const float view_rate = view_turn.step(player_.yaw, dt);
+    const glm::vec3 pace_wish = drv.wish;      // (the keys OR the stick, as far as it is pushed: body_drive_local)
     const bool pace_on = tps && game_.tps_pace && !story_sit && player_.on_ground && !player_swimming_ && !fly_mode_ && !player_.vault.active &&
                          !player_seat().active && jeep_ride_ < 0 && !jeep_driving() && !sleep_busy() && std::getenv("VIBE_BODY_WALK") == nullptr;
     {
@@ -608,41 +599,19 @@ void VulkanEngine::update_player_body(float dt) {
     const bool hooked = kWalk >= 0.0f || kAir < 1e8f;
     anim::CharacterAnimationInput in;
     in.dt = dt;
-    in.position = feet;
-    in.velocity = player_.velocity;
-    in.facing_yaw = yaw;
-    in.aim_pitch = pitch;
-    in.aim_yaw = tps_aim_yaw;
-    if (glm::vec3 ap; tps && tps_aim_target(ap)) { in.has_aim_point = true; in.aim_point = to_model(ap); }   // (the rifle's line through what the crosshair is on)
-    else if (!tps) {
-        // (first person, 2026-12-10: the bore converges on what the crosshair is on - the view ray's first hit, at least 4 m out:
-        //  CharacterAnimator::arms "ON THE AIM POINT"; VIBE_NO_FP_CONVERGE=1: parallel to the view, as before)
-        static const bool kNoConverge = std::getenv("VIBE_NO_FP_CONVERGE") != nullptr;      // VIBE_NO_FP_CONVERGE=1: the weapon in the player's own view is held parallel to the view (as before 2026-12-10), its bore not through the crosshair's point
-        if (!kNoConverge) {
-            const float cp = std::cos(pitch);
-            const glm::vec3 look(std::sin(yaw) * cp, std::sin(pitch), -std::cos(yaw) * cp);
-            const glm::vec3 p = view_aim_point(eye, look);
-            in.has_aim_point = true;
-            in.aim_point = to_model(eye + look * std::max(glm::dot(p - eye, look), 4.0f));
-        }
+    // (position, motion, facing, aim and its point, stance, the wish, what is held: engine/body_drive.h fill - the one
+    //  place, for this body and for every other player's copy of it. Third person: the rifle's line through what the
+    //  crosshair is on once the body is on the aim; first person: always, at least 4 m out.)
+    {
+        glm::vec3 ap;
+        body_drive::fill(in, drv, body_drive::Aim{ yaw, pitch, tps_aim_yaw }, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
-    in.aim_point_always = false;            // (third person at the low ready: the rifle points at the crosshair only when fired from the hip - the animator's `level`)
-    in.sight_aim = tps;                     // (aiming: the shouldered pose - butt in the shoulder, the eye behind the sight)
-    in.grounded = player_.on_ground && !player_swimming_;
-    in.swimming = player_swimming_;
-    in.wants_jump = last_pin_.jump;
-    in.crouch = crouch;
-    in.eye_local = glm::vec3(0.0f, eye_h, -back) / S;
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
     if (story_sit) { in.velocity = glm::vec3(0.0f); in.grounded = true; in.swimming = false; in.has_aim_point = false; }
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
     }
-    // (the wish: the keys OR the stick, as far as it is pushed - pace_wish above. 2026-12-12, "gait3": only the keys were read
-    //  here, so with a controller the animation was never told where the player goes - the request was a stop every frame
-    //  while the body ran; the animation lab, whose scripts push the stick, measured that)
-    if (glm::dot(pace_wish, pace_wish) > 1e-6f) in.desired_velocity = pace_wish;
     if (pace_on) {      // (the drawn root's own velocity and the human pace: anim/pace_sync.h, above)
         in.velocity = glm::vec3(pace.drawn_vel.x, player_.velocity.y, pace.drawn_vel.y);
         in.pace = true;
@@ -650,9 +619,6 @@ void VulkanEngine::update_player_body(float dt) {
         in.pace_acc = glm::vec3(pace.acc.x, 0.0f, pace.acc.y);
         in.pace_start_time = game_.tps_pace_start; in.pace_stop_time = game_.tps_pace_stop; in.pace_turn_rate = game_.tps_pace_turn;
     }
-    // (third person, not aiming: the body turns to its travel - tps.cpp; the prediction turns it so, and the wish with the view)
-    in.face_travel = tps && !tps_faces_view();
-    in.view_yaw_rate = view_rate;
     if (hooked) {
         in.velocity = (kWalk >= 0.0f ? fwd * (kWalk - kWalkBack) + right * kStrafe : glm::vec3(0.0f)) + glm::vec3(0.0f, kAir < 1e8f ? kAir : 0.0f, 0.0f);
         in.desired_velocity = glm::vec3(in.velocity.x, 0.0f, in.velocity.z);
@@ -842,7 +808,7 @@ void VulkanEngine::update_player_body(float dt) {
             mw.ground_user = &ga_user;
             in.base_override = mbricks_player::tick(anim_set_, in, *body_animator_, body_model_, mw, frame_number_);
         }
-        anim::player_walk_band(body_animator_->tuning, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
+        body_drive::tune_frame(*body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
         PoseJob job{ body_animator_.get(), &in, S };
         pose_update_all(&job, 1);
         // (SWAY - people/sway_people.cpp: the player's own loose cloth and long hair, on a MetaHuman body that has any)

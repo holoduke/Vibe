@@ -6,6 +6,7 @@
 #pragma once
 
 #include "anim/character_animator.h"
+#include "engine/body_drive.h"
 #include "engine/net/net_state.h"
 #include "game/player.h"
 
@@ -88,6 +89,72 @@ inline RemoteFrame remote_animation_input(const PlayerState& s, anim::CharacterA
     in.aiming = (s.flags & kFlagAim) != 0;
     // (sprinting on the ground, not aiming: the rifle carried low across the body, not held at the ready)
     in.carry = ((s.move & kMoveSprint) && (s.flags & kFlagGround) && !(s.flags & kFlagAim)) ? 1.0f : 0.0f;
+    return f;
+}
+
+// ---- A PLAYER'S BODY, DRIVEN AS HIS OWN (2026-12-13, protocol 56; engine/body_drive.h) ----
+// What a player's body is driven by, onto the wire and back. The sender fills the state from the very Drive its own
+// body was posed with (VulkanEngine::body_drive_local -> drive_to_state); the receiver reads it back (drive_from_state)
+// and goes on with body_drive's step / stand / fill, as the sender's own third-person body does. Nothing else of a
+// state decides how another player's body on foot moves. (The NPC world's people keep remote_animation_input above.)
+inline float wish_pace(bool sprint, bool crawl, bool aiming) { return game::kPlayerMove.max_walk_speed * game::pace_mult(sprint, crawl, aiming); }
+
+inline void drive_to_state(const body_drive::Drive& d, PlayerState& s) {
+    s.yaw = d.aim_yaw; s.pitch = d.aim_pitch;
+    s.aim_dist = d.aim_dist;
+    const float wl = std::sqrt(d.wish.x * d.wish.x + d.wish.z * d.wish.z);
+    s.wish_yaw = wl > 1e-4f ? std::atan2(d.wish.x, -d.wish.z) : 0.0f;
+    s.wish_push = d.wish_on && wl > 1e-4f ? glm::clamp(wl / wish_pace(d.sprint, d.crawl, d.aiming), 1.0f / 255.0f, 1.0f) : 0.0f;
+    s.flags = uint8_t((s.flags & ~(kFlagAim | kFlagFaceView)) | (d.aiming ? kFlagAim : 0) | (d.face_view ? kFlagFaceView : 0));
+    s.move = uint8_t((s.move & ~(kMoveSprint | kMoveCrawl)) | (d.sprint ? kMoveSprint : 0) | (d.crawl ? kMoveCrawl : 0));
+}
+
+// `scale`: the body's size against the model's (a player's soldier: kBodyScale). The eye is kBodyEyeHeight x scale over
+// the feet (kEyeOffsetStand over the capsule's middle), lower as he crouches.
+inline body_drive::Drive drive_from_state(const PlayerState& s, float scale = game::Player::kBodyScale) {
+    body_drive::Drive d;
+    const float crouch = glm::clamp(s.crouch, 0.0f, 1.0f);
+    d.eye_h = (game::Player::kBodyEyeHeight + (game::Player::kBodyCrawlEyeHeight - game::Player::kBodyEyeHeight) * crouch) * scale;
+    d.eye = glm::vec3(s.px, s.py, s.pz) + glm::vec3(0.0f, d.eye_h - game::Player::kHalfExtents.y, 0.0f);
+    d.velocity = glm::vec3(s.vx, s.vy, s.vz);
+    d.view_yaw = d.aim_yaw = s.yaw;
+    d.aim_pitch = s.pitch;
+    d.aim_dist = s.aim_dist;
+    d.sprint = (s.move & kMoveSprint) != 0; d.crawl = (s.move & kMoveCrawl) != 0;
+    d.aiming = (s.flags & kFlagAim) != 0;
+    d.face_view = (s.flags & kFlagFaceView) != 0;
+    d.wish_on = s.wish_push > 0.0f;
+    if (d.wish_on) d.wish = glm::vec3(std::sin(s.wish_yaw), 0.0f, -std::cos(s.wish_yaw)) * (wish_pace(d.sprint, d.crawl, d.aiming) * glm::clamp(s.wish_push, 0.0f, 1.0f));
+    d.grounded = (s.flags & kFlagGround) != 0 && !(s.flags & kFlagSwim);
+    d.swimming = (s.flags & kFlagSwim) != 0;
+    d.jump = (s.move & kMoveJump) != 0;
+    d.reloading = (s.flags & kFlagReload) != 0;
+    d.crouch = crouch;
+    // (a torch is not drawn in other players' hands: they are shown with what they carry besides it)
+    d.held = (s.weapon & 3) == 3 ? anim::HeldItem::None : (s.weapon & 3) == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle;      // (3: empty hands - game/weapon_select.h)
+    d.shot_seq = s.shot_seq;
+    return d;
+}
+
+// Another player's body on foot, this frame: his Drive eased over the network's steps, the hips turned by the rule,
+// the animator's input filled - all body_drive's, as his own machine does it. `fresh`: nothing is carried over (a join,
+// a respawn). The caller adds dt, level of detail, reload sequence, hits, seats (multiplayer.cpp mp_pose_avatars).
+struct RemoteBody {
+    body_drive::Facing facing;
+    body_drive::Eased  eased;
+    body_drive::ViewRate view;
+};
+inline RemoteFrame remote_body_input(RemoteBody& rb, const PlayerState& s, float dt, bool fresh, anim::CharacterAnimationInput& in,
+                                     body_drive::Aim* aim_out = nullptr, float scale = game::Player::kBodyScale) {
+    body_drive::Drive d = drive_from_state(s, scale);
+    if (fresh) { rb.facing.reset(); rb.eased.reset(); rb.view = {}; }
+    rb.eased.apply(d, dt);
+    const body_drive::Aim a = body_drive::step(rb.facing, d, dt, d.aim_yaw, true);
+    const body_drive::Stand st = body_drive::stand(d, a, scale);
+    body_drive::fill(in, d, a, st.feet, st.back, true, rb.facing.faces_view, rb.facing.aim_w, rb.view.step(d.view_yaw, dt), scale);
+    if (aim_out) *aim_out = a;
+    RemoteFrame f;
+    f.model = st.model; f.view_inv = st.view_inv; f.eye = d.eye;
     return f;
 }
 

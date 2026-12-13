@@ -5,6 +5,7 @@
 // (tps_). Made on first use, freed by tps_destroy() (destroy_player_body).
 
 #include "engine/vk_engine.h"
+#include "engine/body_drive.h"
 
 namespace vibe {
 
@@ -23,24 +24,14 @@ struct VulkanEngine::TpsState {
     glm::vec3 aim_smooth{0.0f};
     float     depth_log = 0.0f, depth_v = 0.0f;
     bool      depth_set = false;
-    // the aim's angles from the eye to aim_smooth (world), critically damped springs
-    float     aim_yaw = 0.0f, aim_yaw_v = 0.0f, aim_pitch = 0.0f, aim_pitch_v = 0.0f;
-    bool      aim_set = false;
-    // which way the hips face: they stay while the chest twists to the aim (up to kTurnAt), then
-    // turn in place to it; when moving they go to the aim (aiming) or the way the body goes
-    float     body_yaw = 0.0f, body_yaw_v = 0.0f;
-    bool      body_yaw_set = false;
-    bool      turning = false;            // a turn in place is under way
-    bool      faces_view = true;          // this frame the body faces the aim (third_person_strafe, aiming, a fresh shot) - else its travel
-    float     aim_w = 0.0f, aim_w_v = 0.0f;   // 0..1: how far the body is on the aim (a spring)
-    float     out_yaw = 0.0f, out_pitch = 0.0f;   // the aim the body was given this frame (world yaw = hips + twist): sent to the others
+    // the aim's angles, which way the hips face, how far the body is on the aim, a fresh shot: engine/body_drive.h Facing -
+    // the rule every other player's copy of this body runs too (net_anim.h remote_body_input)
+    body_drive::Facing f;
     // VIBE_TEST_TPS_AIM=<pitch>,<yaw> (degrees): the view held there, the hips on the starting yaw, aiming
     bool      test_aim = false;
     float     test_pitch = 0.0f, test_yaw = 0.0f, test_base = 0.0f;
     bool      test_up = true;             // ... aiming (right mouse); false: the same view at the hip
     std::string test_orbit;               // VIBE_TEST_STAGES: this stage's VIBE_TEST_TPS_ORBIT (empty: the hook's own, if any)
-    uint32_t  shot_seq = 0;               // body_shot_seq_ last seen
-    double    shot_t = -1e9;              // when the last shot was fired (s)
     // the body as it is drawn: another player's draw path (draw_viewmodel with mp_->draw), our own palette
     MpAvatar  av;
     glm::mat4 prev_model{1.0f};
