@@ -586,10 +586,13 @@ void VulkanEngine::story_tick(float dt) {
     // ---- the bus's dust: sand off the verge whirled up in its wake (look dust <x>)
     if (gpup::on()) {
         const float dust_k = S.seq.look_v("dust", 1.0f);
-        for (StoryState::Live& L : S.live) {
+        for (size_t li = 0; li < S.live.size(); ++li) {
+            StoryState::Live& L = S.live[li];
+            const float own_k = st::act_value(S.seq.actors[li], "dust", S.t, 1.0f);      // (`act t dust <k>`: none on a clean road)
+            if (own_k <= 0.0f) continue;
             if (L.kind != 1 || L.speed < 4.0f || glm::distance(L.pos, S.eye) > 120.0f || sdt <= 0.0f) continue;
             const glm::vec3 f(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)), r(std::cos(L.yaw), 0.0f, std::sin(L.yaw));
-            const float rate = 110.0f * dust_k * glm::smoothstep(4.0f, 20.0f, L.speed);
+            const float rate = 110.0f * dust_k * own_k * glm::smoothstep(4.0f, 20.0f, L.speed);
             if (const uint32_t n = gpup::take_rate(L.dust_acc, rate, sdt)) {
                 for (int side = -1; side <= 1; side += 2) {
                     gpup::Burst b; b.kind = gpup::Dust; b.count = std::max(1u, n / 2);

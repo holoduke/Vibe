@@ -7,7 +7,7 @@
 #   t 10.5 at the stone (s 151440) - t 15.8 .. 23.3 along the bay's west shore, the water on its right (s 151570 .. 151750)
 #   - t 23.3 .. 28.3 toward the bend at the bay's head - t 28.3 .. 33.3 round it, along the north shore (s 151870 .. 151990)
 scene intro
-length 78
+length 83.5
 # the access road to the power station, its last straight in the open land before the station; looking north along it
 anchor 1385 -2996 0
 # a dry, mild December morning (2026-12-11, intro3: "more in the morning"): the clock at 6.2, the sun 2.4 degrees up -
@@ -73,75 +73,59 @@ shot 20.8 handheld 0.5
   key 20.8 pos @bus 1.10 1.87 1.72    look @bus 0.81 1.81 0.66   mm 50 focus 1.10 fstop 4
   key 23.3 pos @bus 1.09 1.87 1.68    look @bus 0.81 1.81 0.66   mm 50 focus 1.06 fstop 4
 
-# ---- THE TWO DRONE SHOTS (2026-12-12, agent "drone"). The drone's places are given in the STONE's frame: the stone is a
-#      fixed actor, so `@stone r u f` is an absolute point - right = north (-z), forward = west (-x), up = metres over the
-#      stone's foot (y 38.1). A scene-frame place's "up" is over the ground under it, and over the bay that is the sea
-#      BED (12 m under the water), so a drone's height there was a guess. The bus: t 23.3 (1457, -3296), 25.8 (1492,
-#      -3346), 28.3 (1537, -3383) heading 30 -> 60 degrees; 33.3 (1654, -3409) heading east; the road at y 31 .. 34.
-# ---- shot 6: DRONE, the chase - low over the bay's west shore behind and right of the bus (45 mm): the bus in the lower
-#      left third, the road a diagonal up into the bend, the station and its cooling towers ahead against the low sun's
-#      glow. The drone follows at 12 m/s and climbs 9 m (the bus pulls away from 75 to 125 m) and pans right with the
-#      bend at a steady pace - its lens on fixed points, not on the bus: a lens on `@bus .. 30` (ahead of it) swung with
-#      the bus's own turn in the bend and the motion blur smeared the whole picture at 27.5 s ----
+# ---- THE DRONE SHOTS ON THE COAST (2026-12-13, round 3; the owner: "I don't like the nuclear power setting. Let the bus
+#      drive alongside the coast before the fuel station"). The bus (`busc`) drives the coast road toward the service
+#      station from 365 m before it and passes it at 36 s. From 23.3 the morning is further on: the sun 7 degrees up.
+env at 23.3 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
+#      The drone's places are in the service station's frame, a `mark` (`@fuel r u f`: r east, f north of the station's
+#      middle (1616, 545), u over its plot, 41.83 m) - fixed points, exact heights; the road there runs south, falling
+#      from 65 m to 38 m, the sea on its east side, a rock face on its west.
+# ---- shot 6: DRONE, high and wide (28 mm) - from 70 m over the shore behind the bus: the road along the coast, the sea
+#      on the left, the service station ahead at the road's foot; the drone flies on with the bus and sinks 8 m ----
 shot 23.3
-  key 23.3 pos @stone 228 10 -65.7     look @stone 324.6 2.9 -81.9   mm 45
-  key 25.8 pos @stone 252.5 14.5 -82.85 look @stone 363.6 4.4 -123.7  mm 45
-  key 28.3 pos @stone 277 19 -100      look @stone 402.6 5.9 -167.5  mm 45
-
-# ---- shot 7: DRONE, across the land at the bay's head (50 mm) - from south of the north-shore road, the bus crossing
-#      left to right toward the station, the low sun ahead of it over the sea and its glitter on the water: it drives
-#      into the light as the picture fades. The drone trucks 32 m east and climbs 3 m; the lens pans with the bus ----
+  key 23.3 pos @fuel 26 71 399     look @busc 0 0 40   mm 28
+  key 28.3 pos @fuel 37 63 278     look @busc 0 0 40   mm 28
+# ---- shot 7: DRONE, low beside the bus (28 mm) - over the road's west verge, level with it and a little ahead, flying
+#      along with it: the bus's flank fills the left, the sea and its glitter under the low sun beyond it. (Looking back
+#      north along the road was tried: the power station's steam stands on the horizon there - not in this journey.) ----
 shot 28.3
-  key 28.3 pos @stone 295 6 -176.7     look @bus 0 9 15     mm 50
-  key 33.3 pos @stone 301 9 -208.7     look @bus 0 9 15     mm 50
-
-fade 32.2 1.2 black out
-
-# =====================================================================================================================
-# PART 2 (2026-12-13, agent "story2"). Two fixed frames, `mark` actors (declared with the actors below):
-#   @tower r u f   the tower's plot (tools/tower/make_tower.py's own numbers): r east, f north, u over the plot's level (66).
-#                  The tower's axis is at (-52, 0), its door in the east face at r -29; pavers (u 0.20) from there east to
-#                  the car park (r 4 .. 104); the lay-by before the door r -7 .. 4; the car park's west aisle r 4 .. 8.5.
-#   @lot r u f     the castle car park's slab (26 m x 22 m, its top at 44.46): r east, f north from its middle. Bays along
-#                  the north and south kerbs, the aisle between (f -5.3 .. 5.3); two lamps on the south kerb at r +-6.5.
-# The voice-over's pauses (scene seconds): 33.5 - 35.2, 42.7 - 44.6, 52.5 - 53.5, 60.1 - 61.0, 65.3 - 66.9; it ends at 74.9.
-# =====================================================================================================================
-# the dip to black is the journey; the picture comes back on the south highway - later in the morning: the sun 7 degrees
-# up in the east-north-east, on the tower's east face and behind the lens of the shots that look at it
-env at 33.4 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
-fade 34.3 1.3 black in
-
-# ---- shot 8: DRONE toward the tower (28 mm) - low behind the bus on the south highway, the tower ahead to its right, the
-#      low sun behind the lens on its glass. The drone rides in the bus's frame and closes in 10 m; the lens stays on the
-#      tower's foot, a fixed point (a lens on the bus would swing with every bend) ----
+  key 28.3  pos @fuel 11 22.8 190      look @busc -3 1.4 2   mm 28
+  key 30.85 pos @fuel 18.5 17.8 129.5  look @busc -3 1.4 2   mm 28
+  key 33.4  pos @fuel 26 11.0 69       look @busc -3 1.4 2   mm 28
+# ---- shot 8: DRONE, past the service station (35 mm) - from 9 m over the road north of it, looking south: the bus comes
+#      out from under the drone and drives down past the station's sign and canopy, the sea on the left, the road on
+#      toward the tower far off; the drone sinks and follows a little ----
 shot 33.4
-  key 33.4 pos @bus2 2.5 6.5 -48   look @tower -52 45 0   mm 28
-  key 38.5 pos @bus2 2.0 5.5 -38   look @tower -52 50 0   mm 28
+  key 33.4 pos @fuel 27 17 70      look @fuel 40 0 -60   mm 35
+  key 38.5 pos @fuel 29 14.5 52    look @fuel 42 -2 -80  mm 35
+# the dip to black is the rest of the journey; the picture comes back in the tower's car park
+fade 37.7 0.8 black out
+fade 39.2 0.9 black in
 
 # ---- shot 9: THE ARRIVAL (28 mm, held by hand) - from the pavers north of the door's way, looking south-east along the
-#      bus as it comes down the car park's west aisle and pulls up, its door before the paved way to the tower; the car
-#      park and the land south of it in the low sun behind. It stops at 41.6; the doors open ----
+#      bus as it comes down the car park's west aisle and pulls up, its door before the paved way to the tower. It stops
+#      at 41.5; the doors open; behind its windows he gets up and goes to the door ----
 shot 38.5 handheld 0.35
   key 38.5 pos @tower -5.5 1.50 9.0   look @tower 5.2 1.6 1.0   mm 28
-  key 42.4 pos @tower -5.3 1.50 8.6   look @tower 5.2 1.6 0.6   mm 28
+  key 44.4 pos @tower -5.2 1.50 8.4   look @tower 5.2 1.6 0.4   mm 28
 
-# ---- shot 10: RITLER ON THE PAVEMENT (50 mm, f/2.8) - chest up, from the tower's side: he stands where he got off, the
-#      bus a wall behind him; its doors shut, it pulls away to the right and the morning opens behind him. He looks up.
-#      A bounce card from the lens's side (the sun is behind him to his right). The lens looks south-east, the sun out of it ----
-shot 42.4 handheld 0.3 fill 1.0
-  key 42.4 pos @tower 1.0 1.64 1.9   look @tower 3.5 1.66 0.0   mm 50 focus @ritler fstop 2.8
-  key 46.0 pos @tower 1.2 1.66 1.7   look @tower 3.5 1.70 0.0   mm 50 focus @ritler fstop 2.8
+# ---- shot 10: HE STEPS OUT (50 mm, f/2.8) - from the tower's side: he comes down out of the door onto the pavement and
+#      stands; the bus, a wall behind him, shuts its doors and pulls away to the right; he looks up. A bounce card from the
+#      lens's side (the sun is behind him to his right). The lens looks south-east, the sun out of it ----
+shot 44.4 handheld 0.3 fill 1.0
+  key 44.4 pos @tower 0.8 1.64 2.0   look @tower 3.8 1.60 0.0   mm 50 focus @ritler fstop 2.8
+  key 47.8 pos @tower 1.1 1.66 1.7   look @tower 3.5 1.70 0.0   mm 50 focus @ritler fstop 2.8
 
 # ---- shot 11: UP THE FACADE (24 mm) - from low behind him: his head and shoulders at the picture's foot, the tower
 #      rising over him; the lens tilts up its glass ----
-shot 46.0
-  key 46.0 pos @tower 4.9 0.95 -0.9   look @tower -52 30 0   mm 24
-  key 48.6 pos @tower 4.9 0.95 -0.9   look @tower -52 78 0   mm 24
+shot 47.8
+  key 47.8 pos @tower 4.9 0.95 -0.9   look @tower -52 30 0   mm 24
+  key 49.3 pos @tower 4.9 0.95 -0.9   look @tower -52 66 0   mm 24
 
-# ---- shot 12: HIS FACE (65 mm, f/2.8), from below his eye line on his shadow side, a slow push; he looks up at the tower -
+# ---- shot 12: HIS FACE (65 mm, f/2.8), from below his eye line, a slow push; he looks up at the tower -
 #      and the picture burns out to white: the flashback ----
-shot 48.6 handheld 0.25 fill 1.1
-  key 48.6 pos @tower 2.05 1.76 0.45   look @tower 3.5 1.88 0.0   mm 65 focus @ritler fstop 2.8
+shot 49.3 handheld 0.25 fill 1.1
+  key 49.3 pos @tower 2.05 1.76 0.45   look @tower 3.5 1.88 0.0   mm 65 focus @ritler fstop 2.8
   key 51.0 pos @tower 2.25 1.77 0.40   look @tower 3.5 1.88 0.0   mm 65 focus @ritler fstop 2.8
 fade 50.6 0.4 white out
 
@@ -170,33 +154,62 @@ fade 64.0 0.8 white in
 shot 63.3 handheld 0.25 fill 1.1
   key 63.3 pos @tower 2.2 1.78 0.40   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
   key 66.6 pos @tower 2.3 1.78 0.38   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
-# ---- shot 16: BEFORE THE TOWER (28 mm) - from behind him on the paved way: his back, the way between its bollards, the
-#      tower's foot and its lit lobby; the lens closes in past his shoulder. The title; he sets off for the door as the
-#      picture fades. (His walk is not shown: moved by the scene, the player's body walks leaning 20 degrees to one side -
-#      seen 2026-12-13, not found; the animation's side. `act t walk` works, it is the pose that is wrong.) ----
+# ---- THE WAY HOME (2026-12-13, round 3; the owner: "walks into the skyscraper, takes the elevator to a mid level floor
+#      and enters his apartment"). What the tower HAS today: the plaza, two automatic sliding doors, one lobby room (marble
+#      floor, desk, onyx wall, six lift FRONTS in the core's east face - steel panels that do not move, an indicator over
+#      each). No lift car, no floor above the lobby, no corridor, no apartment (the places' session is building them). So
+#      the way home goes as far as the lift's doors and ends there; shots 19 - 22 below are PLACEHOLDERS, commented out,
+#      with the anchors' names the tower's package will bring - to be filled in before the title.
+# ---- shot 16: BEFORE THE TOWER (28 mm) - from behind him on the paved way: his back, the bollards, the lit lobby; the
+#      lens closes in past his shoulder. (His walk over the plaza is NOT shown: out of doors on the plaza the body walks
+#      tilted some 20 degrees - `# walk:` at his acts; in the lobby it walks upright. Seen 2026-12-13 after the scene-walk
+#      change; pictures and the log's numbers in the docs.) ----
 shot 66.6
   key 66.6 pos @tower 6.3 1.75 1.0   look @tower -29 3.4 0   mm 28
-  key 77.0 pos @tower 5.1 1.88 0.75  look @tower -29 4.0 0   mm 28
-card 70.2 76.6 1.5 VIBE
-fade 75.4 1.4 black out
-# ... and he plays on before the tower's door
-handover @tower -25.5 0.2 0 yaw -90
+  key 70.0 pos @tower 5.7 1.82 0.9   look @tower -29 3.7 0   mm 28
+# ---- shot 17: THROUGH THE DOORS (35 mm) - from inside the lobby: the doors slide open, he comes in off the plaza, the
+#      morning behind him; the lens draws back over the marble before him ----
+shot 70.0 fill 0.8
+  key 70.0 pos @tower -37.5 1.55 2.2   look @tower -30.0 1.55 0.0   mm 35 focus @ritler fstop 4
+  key 75.4 pos @tower -41.5 1.55 2.9   look @tower -34.0 1.55 0.0   mm 35 focus @ritler fstop 4
+# ---- shot 18: TO THE LIFT (35 mm) - from the side: he walks up to the lift's steel doors in their brass frame, stops and
+#      looks up at the indicator over them; a slow push. The title; black ----
+shot 75.4
+  key 75.4 pos @tower -56.6 1.62 -4.6   look @tower -59.6 1.75 -9.3   mm 35
+  key 83.5 pos @tower -57.0 1.64 -5.4   look @tower -59.8 1.85 -9.3   mm 35
+# ---- PLACEHOLDERS (not played: the tower has none of this yet; anchors by the names its package is to bring) ----
+# shot 19: THE LIFT'S DOORS - they open, he steps in (act .. step_out @lift_car), turns, they close on him; the indicator counts.
+#   shot <t>   key .. pos @lobby_lift 2.5 1.6 1.5   look @lift_car 0 1.5 0   mm 35
+# shot 20: THE CORRIDOR on his floor - the lift's doors open at @floor_lift, he walks the corridor (@corridor_1 .. @corridor_n).
+#   shot <t>   key .. pos @corridor_n 0 1.6 0   look @floor_lift 0 1.5 0   mm 40
+# shot 21: HIS DOOR - at @apartment_door he opens it (the door must open on cue) and goes in; from inside: @apartment_inside.
+#   shot <t>   key .. pos @apartment_inside 0 1.6 0   look @apartment_door 0 1.5 0   mm 28
+# shot 22: AT THE WINDOW - he puts his bag down and stands at @apartment_window, the island below from mid height; the title.
+#   shot <t>   key .. pos @apartment_inside 0 1.7 0   look @apartment_window 0 1.6 0   mm 24
+#   handover @apartment_spawn 0 0 0
+card 77.6 82.6 1.5 VIBE
+fade 81.2 1.4 black out
+# ... and he plays on in the lobby before the lifts (in his apartment, when the tower has one: `handover @apartment_spawn`)
+handover @tower -57.6 0.22 -9.2 yaw -90
 
 # ---- actors ----
 # (part 2: its rails end where it is when the picture has gone black, 33.4 s - the journey goes on with `bus2`)
-actor bus bus road power_station/access 1.4 151000 151988 speed 24 start -7.8
+actor bus bus road power_station/access 1.4 151000 151746 speed 24 start -7.8
 # ---- part 2's frames, buses, car and shape ----
 actor tower mark at 383 0 -7092 level 66
 actor lot mark at -1272 0 -3331 level 44.46
 # the bus on the south highway, 800 m before the tower's side road (the road's point nearest the tower), for the drone
-actor bus2 bus road south 1.7 -800 -676 by tower speed 24 start 33.4
+actor fuel mark at 231 0 -3541 level 41.83
+actor busc bus road course 1.7 -305 76 by fuel speed 24 start 23.3
+  act 23.3 dust 0
 # the bus at the tower: down the car park's west aisle; it brakes from 39.3, stands from 41.5 with its door (2.65 m ahead
 # of its middle) at the paved way's axis; doors open 41.8, shut 42.7; it pulls away at 43.0
 actor bus3 bus path @tower 6.25 0 17.85 @tower 6.25 0 -66 speed 8 start 38.5
+  act 38.5 dust 0
   act 39.3 speed 0 2.2
   act 41.8 doors 1
-  act 42.7 doors 0
-  act 43.0 speed 8 3.0
+  act 46.4 doors 0
+  act 46.8 speed 8 3.0
 # her saloon askew in the aisle, its nose west-north-west; the covered shape on its right, in its shadow from the lamps
 actor saloon car at @lot -4.5 0 -1.2 yaw -72
 actor shape shroud at @lot -3.6 0 0.35 yaw -60
@@ -211,15 +224,23 @@ actor stone stone at 3.30 0 1.0 yaw -90
 # and from above, 2026-12-12)
 actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 21.4 gaze 64 -11 2.2
-# (part 2) the same seat in the bus at the tower; on the pavement from 42.4, facing the tower; he looks up at it; after the
-# flashback his eyes come down; he sets off for the door under the last fade
+# (part 2) the same seat in the bus at the tower. When it has stopped he gets up (41.7), goes to the door (42.9) and steps
+# down onto the pavement (44.4), facing the tower; he looks up at it. After the flashback his eyes come down and he walks:
+# in through the doors (shot 17) and up to the lift (18), a cut between the two.
   act 33.5 seat @bus3 0.82 1.06 0.66 yaw 14
-  act 42.4 stand @tower 3.5 0.21 0 yaw -90
-  act 42.4 gaze 0 3 0.1
-  act 44.0 gaze 0 26 1.9
+  act 41.2 gaze off 0.5
+  act 41.7 stand_up
+  act 42.9 step_out @bus3 0.45 0.62 2.65 yaw 90 1.5
+  act 44.4 step_out @tower 3.5 0.21 0 yaw -90 1.5
+  act 46.0 gaze 0 26 1.6
   act 64.5 gaze 0 2 1.7
   act 66.4 gaze off 0.8
-  act 75.8 walk 2.5 2.4
+# walk: act 66.9 walk 30 21          (the paved way to the doors - not shown, see shot 16)
+  act 70.0 stand @tower -28.0 0.21 0 yaw -90
+  act 70.1 walk 7.4 5.0
+  act 75.4 stand @tower -56.0 0.22 -9.2 yaw -90
+  act 75.5 walk 2.3 2.1
+  act 78.6 gaze 0 16 1.2
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
@@ -247,7 +268,7 @@ actor lizard lizard at @stone 0.05 0 -0.05 yaw 150
 # (liz7: heard before it is seen - on the road the tyres carry further (`ref 24`) and are louder; from the cut into the
 #  bus on, as they were)
 sound 0    tyre_roll follow @bus vol 1.6 ref 24 loop until 15.8
-sound 15.8 tyre_roll follow @bus vol 0.8 loop until 33.4
+sound 15.8 tyre_roll follow @bus vol 0.8 loop until 23.3
 sound 4.6  bird_4 at -70 8 160 vol 0.45
 sound 13.9 bird_2 at 50 6 110 vol 0.40
 music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
@@ -255,9 +276,9 @@ music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
 #      cuts (flash.ogg: a swell into a thump, the thump 1.05 s in - on the cut); thunder after each strike ----
 music_vol 16.0 0.36 fade 1.5
 sound 16.5 assets/story/intro_voice.ogg vol 1.25
-sound 33.4 tyre_roll follow @bus2 vol 0.9 ref 24 loop until 38.5
+sound 23.3 tyre_roll follow @busc vol 0.9 ref 24 loop until 38.5
 sound 49.95 assets/story/flash.ogg vol 0.9
 sound 53.25 assets/sounds/thunder_1.mp3 vol 0.85
 sound 60.85 assets/sounds/thunder_3.mp3 vol 1.0
 sound 62.25 assets/story/flash.ogg vol 0.9
-music_stop 75.2 fade 2.6
+music_stop 81.0 fade 2.6

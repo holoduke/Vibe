@@ -65,6 +65,7 @@
 //                                      STANDS there, his feet at the place | walk <m> <s> - he walks that far ahead in s seconds
 //                                      a bus: speed <m/s> [<s>] - its speed changes to that over s seconds (0 stops it: rail_run)
 //                                      | doors <0|1> - its doors shut / open
+//                                      | dust <k> - the dust in its wake x k from t on (0: none - on a clean road)
 //   end <t>                            the scene hands over at t (default: length)
 // A place is three numbers or `@actor r u f`. Unknown words are errors with their line (Seq::errors).
 #include <algorithm>
@@ -458,6 +459,12 @@ inline RailRun rail_run(const Actor& A, float t) {
     }
     r.dist = d + v * (t - tc); r.speed = v;
     return r;
+}
+// The last `act t <what> <a>` of an actor whose time has come: its number, or def (a bus's `dust`).
+inline float act_value(const Actor& A, const char* what, float t, float def) {
+    float last = -1e30f, v = def;
+    for (const Act& X : A.acts) if (X.what == what && X.t <= t && X.t >= last) { last = X.t; v = X.a; }
+    return v;
 }
 // A bus's doors at t: open after an `act t doors 1`, shut after `doors 0` (and before any).
 inline bool doors_open(const Actor& A, float t) {

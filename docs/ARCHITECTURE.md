@@ -14916,6 +14916,47 @@ game's picture only - the bars, the fades to black and white and the title are t
   wide shot is dark between the strikes; the rain shows in the lightning. (7) The covered shape is a height field with a
   body's line, no cloth simulation. (8) The sound was not listened to (levels set by numbers).
 
+## The intro, round 3: the coast before the service station, off the bus, into the lobby (2026-12-13, agent "story2")
+
+The owner: "I don't like the nuclear power setting. Let the bus drive alongside the coast before the fuel station. Then ...
+he steps out of the bus. Walks into the skyscraper. Takes the elevator to a mid level floor and enters his apartment."
+`intro.seq` is 83.5 s. Pictures `build/trshot/story3_01..13_*.png`.
+
+- **The shots as shipped** (scene seconds; 0 - 23.3 as before - the lizard, inside the bus; no cooling tower is in them):
+  23.3 - 28.3 DRONE high and wide over the coast road, the sea on the left, the service station at the road's foot;
+  28.3 - 33.4 DRONE low beside the bus from the road's west verge, the sea beyond it; 33.4 - 38.5 DRONE over the road
+  north of the service station, looking south: the bus comes out from under it and drives past the station's sign and
+  canopy, the tower far off (black 37.7 - 39.2: the rest of the journey); 38.5 - 44.4 THE ARRIVAL as before - the bus
+  stops 41.5, he gets up (`stand_up` 41.7), goes to the door (`step_out` 42.9); 44.4 - 47.8 HE STEPS OUT onto the
+  pavement (`step_out` 44.4), the bus pulls away (46.8), he looks up; 47.8 - 49.3 up the facade; 49.3 - 51.0 his face;
+  51.0 - 63.3 the flashback, unchanged; 63.3 - 66.6 his face; 66.6 - 70.0 BEFORE THE TOWER from behind him (standing);
+  70.0 - 75.4 THROUGH THE DOORS from inside the lobby, the automatic doors open for him, he walks in over the marble;
+  75.4 - 83.5 TO THE LIFT from the side: he walks up to a lift front, stops, looks up at its indicator; the title "VIBE"
+  77.6 - 82.6, black from 81.2. He plays on in the lobby before the lifts (`handover`).
+- **The coast**: the bus `busc` is on `road course .. by fuel` (the coast road's chainage 11898 is nearest the service
+  station; it runs south there from 65 m down to 38 m, the sea east of it, a rock face west). The drone's places are in
+  the frame of the mark `fuel` (the station's `at`, 1616 / 41.83 / 545). From 23.3 the sun is 7 degrees up (`env at`).
+  Looking NORTH along that road the power station's steam stands on the horizon (and a sign names it): every coast shot
+  looks south or east. `act t dust <k>` (new, `act_value`): no dust in the wake of a bus on asphalt - at 7 degrees of sun
+  it read as smoke.
+- **What the tower has, and the ending's placeholders**: the plaza, two automatic sliding leaves, one lobby room, six lift
+  FRONTS that do not move; no lift car, no upper floor, no corridor, no apartment. `intro.seq` holds shots 19 - 22
+  (the lift's doors, the corridor, his door, the window) as commented placeholders with the anchors' names the tower's
+  package is to bring (`lobby_lift`, `lift_car`, `floor_lift`, `corridor_n`, `apartment_door`, `apartment_inside`,
+  `apartment_window`, `apartment_spawn`) - to be filled in before the title, and `handover @apartment_spawn`.
+- **Automatic doors open for the scene's standing player** (`doors.cpp`: his feet are among those the doors look at).
+- **The walk out of doors still tilts** (after the scene-walk change, 6a8653e1). `VIBE_LOG_SCENE_WALK=1` on the tower's
+  plaza, walking west (facing 270 / -90, 1.4 - 2.2 m/s): `figure -18 .. -25 deg, hips over the feet -0.49 .. -0.59 m`;
+  the same body a second later inside the lobby: `figure -0.6 .. 1.5 deg, hips 0.03 m`; stepping out of the bus facing
+  south: within 3 degrees. Pictures: `story3c_s10.png` (from the side: tilted back), `story3b_s12.png` (from behind).
+  So it is the plaza's ground, not the facing: the pavers lie 0.65 m over the land the animator's ground knows there.
+  The walk over the plaza is therefore not shown (the `# walk:` line at his acts); the first two metres of the walk
+  through the doors are out of doors, seen from the front.
+- **Weak / not done**: no lift ride, corridor or apartment (above); he steps out of the bus in a hurry, bent forward
+  (the step-out's 1.5 s over the plaza's edge); behind the bus's dark glass his getting up is not seen from outside;
+  the lobby's core wall shows black speckles in the lift shot (the lobby's own lighting, also without the scene's fill);
+  NPC people cross the lobby and plaza shots; the flashback is as it was (its round waits for the car park's "clear").
+
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
 **1a. The "garbled grid" bank under the flyover** (`tour_a_050`; after: `terr3_ix_bank_low_after`, `terr3_ix_wall_from_highway`,

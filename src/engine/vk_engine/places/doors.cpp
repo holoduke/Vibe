@@ -25,6 +25,7 @@
 // no door shuts itself (a picture of a door with a closer, open); VIBE_NO_DOORS=1 none.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/player_seat.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -310,6 +311,8 @@ void VulkanEngine::wdoor_tick(float dt) {
     if (!client) {
         std::vector<glm::vec3> feet;
         if (!jeep_driving()) feet.push_back(player_.position);
+        // (a story scene's player actor on his feet - Ritler at the tower's doors: an automatic door opens for him as for the player)
+        if (PlayerSeat ps; story_player_seat(ps)) { glm::vec3 v(0.0f); if (story_player_stands(v)) feet.push_back(ps.seat_pos + glm::vec3(0.0f, 0.9f, 0.0f)); }
         if (mp_) for (const auto& a : mp_->avatars) if (a.id != 0) feet.push_back(glm::vec3(a.model[3]));
         srv().step_doors(dt, &feet);
     }

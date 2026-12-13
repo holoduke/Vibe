@@ -425,6 +425,9 @@ TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not 
     CHECK_FALSE(doors_open(B, 14.0f));
     CHECK(doors_open(B, 15.0f));
     CHECK_FALSE(doors_open(B, 15.6f));
+    CHECK(act_value(B, "dust", 5.0f, 1.0f) == 1.0f);                // (none said: the scene's)
+    CHECK(act_value(B, "speed", 13.0f, 9.0f) == 0.0f);              // (the last act of that word whose time has come)
+    CHECK(act_value(B, "speed", 17.0f, 9.0f) == 6.0f);
     // a road's metres counted from the point nearest an actor
     const Actor& C = S.actors[size_t(S.actor("c"))];
     CHECK((C.road == "south" && C.road_by == "m" && C.road_s0 == -800.0f && C.road_s1 == -676.0f));
@@ -501,12 +504,13 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
     CHECK(stance_at(IR, 20.0f).mode == 0);
     CHECK(stance_at(IR, 45.0f).mode == 2);
-    CHECK(stance_at(IR, 77.9f).walked > 1.0f);
+    CHECK(stance_at(IR, 72.0f).mode == 2);                        // (inside the doors, then before the lift: standing pictures)
+    CHECK(stance_at(IR, 80.0f).at != stance_at(IR, 72.0f).at);
     CHECK(I.has_handover);
     CHECK(env_now(I, 55.0f).rain > 0.5f);                            // the flashback: rain at night
     CHECK(env_now(I, 55.0f).hour > 22.0f);
     CHECK(env_now(I, 70.0f).dry);
     glm::vec3 c;
-    CHECK(fade_level(I, 40.0f, c) == 0.0f);                          // the dip to black at 32.2 is over
+    CHECK(fade_level(I, 45.0f, c) == 0.0f);                          // the dip to black before the tower is over
     CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
 }
