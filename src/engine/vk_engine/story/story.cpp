@@ -88,12 +88,23 @@ StoryFill g_back;
 // How much of the sun's disc a story scene keeps through the haze (`look sun_disc <k>`, 0 = as the game draws it):
 // compose.frag gives back that share of the disc's light the froxel haze took (lens_fx.cpp moon_misc.z). Set by story_tick.
 float g_sun_disc = 0.0f;
+// THE STRIKE'S LIGHT ON THE GROUND (2026-12-13, round 6): the weather's lightning brightens the SKY; under a closed deck at
+// night, in a picture three stops under and with no sky in it, the lamp-lit ground only got darker (the metering saw the
+// bright sky). So while a scene's strike flashes, one cold light stands high over what the lens looks at, on the bolt's
+// side, with the flash's own flicker (env lightning): the ground, the car and the rain light up blue-white, with shadows.
+StoryFill g_strike;
 }  // namespace
 float story_sun_disc_k() { return g_sun_disc; }
 namespace { float g_story_duck = 1.0f; }      // (`duck`: the whole mix x this while a scene says so - pilot.cpp's set_duck takes it in)
 float story_duck_k() { return g_story_duck; }
 
 void story_lights_add_() {
+    if (g_strike.on && g_strike.k > 0.02f) {
+        LightIn L;
+        L.pos = g_strike.pos; L.reach = 110.0f; L.falloff = 1.5f; L.size = 0.6f; L.flags = kVlShadow;
+        L.col = glm::vec3(0.72f, 0.84f, 1.0f) * (55.0f * g_strike.k);
+        light_list_add(L);
+    }
     if (!g_fill.on || g_fill.k < 0.01f) return;      // (the key is set with the fill: no fill, no key)
     LightIn L;
     // (2026-12-11, intro3: SHADOWED - "the lizard casts no shadow": a card's light is cast too. The sun at 2 - 3 degrees
@@ -292,7 +303,7 @@ void VulkanEngine::story_stop(bool skipped) {
     log::infof("[story] '%s' %s at %.1f s", S.name.c_str(), skipped ? "skipped" : "ends", double(S.t));
     S.active = false;
     scene_clear_set({});               // (what the scene's `clear` lines kept out is back)
-    g_fill.on = false; g_key.on = false; g_back.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
+    g_fill.on = false; g_key.on = false; g_back.on = false; g_strike.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
     cover::home().remove("story_stone");
     S.body_av.drawn = false; S.body_have_prev = false;
     // the sounds
@@ -621,6 +632,14 @@ void VulkanEngine::story_tick(float dt) {
     }
     story_props_place();
     g_sun_disc = std::clamp(S.seq.look_v("sun_disc", 0.0f), 0.0f, 1.0f);
+    // (the strike's light: last frame's flash level - the driver runs after this - 30 m over the lens's target, toward the bolt)
+    g_strike.on = S.raining && S.cam.valid && env_->lightning > 0.02f && lightning_t_ >= 0.0f;
+    if (g_strike.on) {
+        glm::vec3 to = lightning_pos_ - S.cam.target; to.y = 0.0f;
+        to = glm::length(to) > 1.0f ? glm::normalize(to) : glm::vec3(1.0f, 0.0f, 0.0f);
+        g_strike.k = std::min(env_->lightning, 1.4f);
+        g_strike.pos = S.cam.target + glm::vec3(0.0f, 30.0f, 0.0f) + to * 18.0f;
+    }
     // the fill on the stone and the lizard while the camera is near them (look fill)
     g_fill.on = false; g_key.on = false; g_back.on = false;
     // (a shot may set the fill's and the key's strength for itself: `shot <t> fill <k> key <k>`)
@@ -739,7 +758,9 @@ void VulkanEngine::story_weather() {
     while (S.next_bolt < S.seq.lightning.size() && S.seq.lightning[S.next_bolt] <= S.t) {
         if (S.t - S.seq.lightning[S.next_bolt] < 0.5f && S.have_view) {      // (a scene started part way does not strike for what is past)
             const glm::vec3 f = glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)), r(std::cos(player_.yaw), 0.0f, std::sin(player_.yaw));
-            lightning_t_ = 0.0f; lightning_seed_ = S.next_bolt % 2 ? 0.25f : 0.75f;      // (three flickers, then two)
+            // (round 6: the driver's own flash whole - its peak, two flickers, 0.6 s. That it read as day in round 2 was the
+            //  scene's exposure: the flashback is now 3 stops under, and the strike is a cold flash in a dark picture)
+            lightning_t_ = 0.0f; lightning_seed_ = S.next_bolt % 2 ? 0.5f : 0.75f;
             lightning_pos_ = S.eye + f * 700.0f + r * (S.next_bolt % 2 ? -260.0f : 220.0f);
             lightning_pos_.y = std::max(sample_terrain_height(lightning_pos_.x, lightning_pos_.z), rt_.water_level);
             log::infof("[story] %.2f s: lightning", double(S.t));
@@ -789,14 +810,6 @@ void VulkanEngine::story_bus_views(std::vector<npc::View>& views) const {
 // dresses them as anyone seated (npc_world.cpp). Called after the NPC world's systems added theirs.
 void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
-    // (2026-12-13, round 4) NOBODY WALKS THROUGH THE LENS: the NPC world's people on foot within kStoryClear of a scene's
-    // camera are not drawn while it plays - a passer-by half a metre from a 28 mm lens filled a third of the picture. Only
-    // what is drawn (this list is the renderer's); the scene's own passengers are added after this.
-    if (story_->have_view) {
-        constexpr float kStoryClear = 9.0f;
-        for (npc::View& v : views)
-            if (v.kind == npc::Kind::Person && !v.hidden && glm::distance(v.pos, story_->eye) < kStoryClear) v.hidden = true;
-    }
     bool any = false;
     for (const StoryState::Live& L : story_->live) any = any || L.kind == 5;
     if (!any) return;

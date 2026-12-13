@@ -15103,6 +15103,36 @@ The owner: "Fix it" (round 3's weak points). `intro.seq` is 83.5 s as before. Pi
   capsule, which opens automatic doors as he does). Pictures `build/trshot/story5_01..06_*.png`; the recording with
   sound `build/trshot/intro_r5.mp4` (`intro_r4.mp4` is the same file): the whole mix -15.3 LUFS, peak -1.0 dBFS.
 
+## The intro, round 6: the flashback as a night, `clear` in use (2026-12-13, agent "story2")
+
+`intro.seq` is 85.1 s as before. Pictures `build/trshot/story6_01..19_*.png`, the recording with sound `build/trshot/intro_r6.mp4`.
+
+- **`clear` in use** (the places' statement, 8e758e14): `clear package castle_car_park` + a box over the car park (its
+  parked cars and people), `clear box .. people` over the tower's plaza and lobby, and two `clear box .. cars` along the
+  coast road's corridor from before shot 6's picture to past the service station (the station's own parked cars stay).
+  Seen in pictures: the car park empty but for her saloon, nobody on the plaza, at the doors or in the lobby, the coast
+  road the bus's alone. The scene's own stopgap (people within 9 m of the lens not drawn, round 4) is REMOVED.
+- **The flashback** (51.0 - 63.3): `env at 51.0 .. rain 1.0 exposure -3.2` - three stops under: the car park dark, the west
+  lamp's pool on the wet asphalt and on the rock behind it. Her saloon stands ALONE in the bay under that lamp, its nose
+  to the south kerb, the covered shape beside its driver's door. Wide (35 mm) from the north-east with a slow push-in,
+  then low and close on the sheet with the car's flank, door and front wheel behind. Exposure compensation is the only
+  lever that darkened it: 0.25 and -1.7 still read as a lit evening.
+- **The strike's light on the ground** (`story.cpp g_strike`): the weather's lightning brightens the sky only; with no sky
+  in the picture the lamp-lit ground got DARKER in the flash (the metering). While a scene's strike flashes, one cold
+  shadowed light stands 30 m over what the lens looks at, toward the bolt, with the flash's own flicker: two or three
+  blue-white frames, an afterglow, dark again within half a second (`story6_11`, `story6_14`). Thunder 0.35 s after.
+- **The yellow line at the picture's top edge** (coast shots): it is the dawn sky's band at the sea's horizon, three pixels
+  of it inside the frame when the frame's top edge lies on the horizon. Shot 6 is tilted down (its top edge under the
+  horizon), shot 7 has the horizon well inside the picture.
+- **Shot 7** is over the road's middle, panned further to the sea: no post at the lens; no other traffic (the clear box).
+- **Sound** of the recording: the whole -15.2 LUFS, peak -1.0 dBFS; inside the bus -14.9, the coast -16.1, the flashback
+  -13.4, the tower and lobby -15.2. Not listened to.
+- **Still weak**: the rain shows as streaks only in the strike's light and as drops on the lens and the sheet - in the
+  lamp's light the weather's rain is nearly invisible (the rain's own drawing, not the scene's); no splashes on the
+  asphalt; the car's door is shut (no openable door); the lamp also lights the rock face behind the car, which is the
+  brightest thing in the wide shot; in real time the picture is still adapting from daylight during the white fade-in;
+  the sun's glare in the coast shots is large in real time; "to the lift" shows no lift.
+
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
 **1a. The "garbled grid" bank under the flyover** (`tour_a_050`; after: `terr3_ix_bank_low_after`, `terr3_ix_wall_from_highway`,

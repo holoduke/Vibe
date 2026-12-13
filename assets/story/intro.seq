@@ -88,14 +88,16 @@ env at 23.3 hour 7.0 sun 7 155 clouds 0.04 haze 2.3 dry exposure -0.9
 #      shore: the road a line into the picture on the right with the bus on it, the sea and the sun's glitter on the
 #      left two thirds; the drone glides on after the bus and sinks 9 m ----
 shot 23.3
-  key 23.3 pos @fuel 8.7 45.2 379    look @busc -18 0 40   mm 40
-  key 28.3 pos @fuel 23.1 36.5 249   look @busc -18 0 40   mm 40
-# ---- shot 7: DRONE, low behind the bus over the road's west shoulder (35 mm) - rear-quarter: the bus on the right going
-#      into the light, the sea, its glitter and the low sun ahead on the left; the drone holds its place by the bus ----
+  key 23.3 pos @fuel 8.7 45.2 379    look @busc -18 -4 34   mm 40
+  key 28.3 pos @fuel 23.1 36.5 249   look @busc -18 -4 34   mm 40
+# ---- shot 7: DRONE, low behind the bus over the road's middle (35 mm) - rear-quarter: the bus on the right going into
+#      the light, the sea, its glitter and the low sun ahead on the left; the drone holds its place by the bus. (Round 6:
+#      over the road's middle, clear of the verge's posts; and the coast road has no other traffic in these shots -
+#      `clear box .. cars` below - a car coming the other way went through the lens as a smear.) ----
 shot 28.3
-  key 28.3  pos @fuel 13.0 23.9 207.9   look @busc -5 1.5 12   mm 35
-  key 30.85 pos @fuel 20.6 19.6 146.4   look @busc -5 1.5 12   mm 35
-  key 33.4  pos @fuel 28.2 12.8 84.9    look @busc -5 1.5 12   mm 35
+  key 28.3  pos @fuel 18.0 23.9 208     look @busc -8 1.5 12   mm 35
+  key 30.85 pos @fuel 25.6 19.6 146.5   look @busc -8 1.5 12   mm 35
+  key 33.4  pos @fuel 33.2 12.8 85      look @busc -8 1.5 12   mm 35
 # ---- shot 8: DRONE, past the service station (35 mm) - from 9 m over the road north of it, looking south: the bus comes
 #      out from under the drone and drives down past the station's sign and canopy, the sea on the left, the road on
 #      toward the tower far off; the drone sinks and follows a little ----
@@ -143,19 +145,20 @@ fade 50.6 0.4 white out
 
 # ---- THE FLASHBACK (51.0 - 63.3): three weeks ago, the car park below the castle, a night of rain. The white holds for
 #      nearly a second while the place comes in. Her saloon stands askew in the aisle, a covered shape on the ground beside it.
-env at 51.0 hour 23.4 clouds 1 haze 2.2 rain 0.85 exposure 0.9
+env at 51.0 hour 23.4 clouds 1 haze 2.2 rain 1.0 exposure -3.2
 fade 51.9 0.9 white in
 # ---- shot 13: wide (32 mm) from the gate's corner across the wet asphalt toward the lamps: the car's dark side, the shape
 #      before it; a slow push. Lightning at 52.9 ----
 shot 51.0
-  key 51.0 pos @lot 10.5 1.60 7.5   look @lot -4.0 0.9 -1.5   mm 32
-  key 56.2 pos @lot 9.2 1.55 6.7    look @lot -4.0 0.9 -1.5   mm 32
+  key 51.0 pos @lot 4.6 1.55 3.6   look @lot -5.8 0.8 -7.6   mm 35
+  key 56.2 pos @lot 2.6 1.45 1.9   look @lot -5.8 0.8 -7.6   mm 35
 lightning 52.9
-# ---- shot 14: close and low (50 mm, f/2.8) - the sheet's edge and form at the picture's side, the rain on the asphalt,
-#      the car's flank behind; a slow push-in. Lightning again at 60.5 - and white ----
-shot 56.2 fill 0.45
-  key 56.2 pos @lot -1.7 0.34 2.45   look @lot -3.7 0.24 0.25   mm 50 focus 2.6 fstop 2.8
-  key 63.3 pos @lot -2.1 0.31 1.95   look @lot -3.7 0.24 0.25   mm 50 focus 2.1 fstop 2.8
+# ---- shot 14: close and low (50 mm, f/2.8) - the sheet's edge and form before the lens, the rain on the asphalt, the
+#      car's flank, its driver's door and front wheel behind under the lamp; a slow push-in. Lightning again at 60.5 -
+#      and white ----
+shot 56.2
+  key 56.2 pos @lot -2.5 0.34 -5.9   look @lot -5.0 0.26 -7.4   mm 50 focus 2.9 fstop 2.8
+  key 63.3 pos @lot -2.9 0.31 -6.2   look @lot -5.0 0.26 -7.4   mm 50 focus 2.4 fstop 2.8
 lightning 60.5
 fade 62.95 0.35 white out
 
@@ -223,9 +226,18 @@ actor bus3 bus path @tower 6.25 0 13.05 @tower 6.25 0 -66 speed 8 start 38.5
   act 41.0 doors 1
   act 47.0 doors 0
   act 47.3 speed 8 3.0
-# her saloon askew in the aisle, its nose west-north-west; the covered shape on its right, in its shadow from the lamps
-actor saloon car at @lot -4.5 0 -1.2 yaw -72
-actor shape shroud at @lot -3.6 0 0.35 yaw -60
+# (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; the covered shape beside its
+# driver's door. The car park's own parked cars and people are out of the scene (`clear`), and the walkers of the tower's
+# plaza and lobby; the coast road's traffic too (below).
+clear package castle_car_park
+clear box 113 45 335 40 15 40
+clear box 1745 67 4096 75 25 60 people
+# ... and the coast road is the bus's alone from before shot 6's picture to past the service station (the road's corridor
+# only: the station's own parked cars stay)
+clear box 1632 55 325 33 40 185 cars
+clear box 1662 42 610 9 20 110 cars
+actor saloon car at @lot -6.6 0 -7.5 yaw 180
+actor shape shroud at @lot -4.85 0 -7.3 yaw 172
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
 # 2.2 - 0.8 k, the cushion 1.06 over the road; `look` = how a passenger is dressed (npc::View::look: civilians 0x20..0x2F)
