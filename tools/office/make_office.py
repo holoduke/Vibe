@@ -752,7 +752,7 @@ def nav():
 
 def write_nav():
     def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of facing (0 = north, toward -z)
-    with open(os.path.join(OUT, 'office.nav'), 'w') as f:
+    with open(os.path.join(os.path.dirname(OUT), 'places', 'office', 'office.nav'), 'w') as f:
         f.write('# office: where people sit, stand and walk - game space (x east, y up, z south), from its origin.\n')
         f.write('# seat / spot: kind, place, yaw, and for some the point the hands or the eyes go to there.\n')
         for key in ('seat', 'spot'):
@@ -775,7 +775,7 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'office', 'office.mesh'),
         f.write('mesh %s %d\n' % (g, len(v) // 3))
         for p, n, uv in v:
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
-write_doors(os.path.join(OUT, 'office.doors'), "the launch pavilion's doors (tools/office/make_office.py)")
+write_doors(os.path.join(os.path.dirname(OUT), 'places', 'office', 'office.doors'), "the launch pavilion's doors (tools/office/make_office.py)")
 PKG = os.path.join(os.path.dirname(OUT), 'places', 'office')      # (the model and its sidecar are the place package office since 2026-12-10)
 with open(os.path.join(PKG, 'office.col'), 'w') as f:
     f.write('# office.mesh: colliders and lights, game space (x east, y up, z south), from its origin\n')

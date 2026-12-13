@@ -3,13 +3,15 @@
 # typed in). It stands on the HOME TILE'S STORED HEIGHTS: its places file says `ground stored` (its pad is levelled in
 # the height map when that is made - vk_engine/places/world.cpp) and `at .. stored ..` (it stands on that ground).
 # Behaviour, hooked by the id in code: its graveyard (laid on the height map: game/level.cpp append_graveyard), its
-# candles' light and its lantern, the lawn kept off its floor, its door (assets/church/chapel.doors).
+# candles' light and its lantern, the lawn kept off its floor, its door (assets/places/chapel/chapel.doors).
 # chapel_far.mesh: `vibe_placepack assets/places/chapel --far 420` (run again when church.mesh changes).
 vibe-place 2
 id chapel
 version 1
 places chapel.places
 col chapel.col
+# Its door (2026-12-13: the file lay in assets/church, named by path in code; tools/church/make_church.py writes it here).
+doors chapel.doors
 stream far  chapel_far.mesh read 3000 free 3600
 stream main church.mesh read 480 free 620
 level near in 340 out 420 draw main:*

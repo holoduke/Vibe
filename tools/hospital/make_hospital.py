@@ -794,7 +794,7 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'hospital', 'hospital.mes
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
 paint_write(os.path.join(os.path.dirname(OUT), 'places', 'hospital', 'hospital.paint'), 4101,
             "the hospital's markings, in the place's frame (as hospital.col). Written by tools/hospital/make_hospital.py.")
-write_doors(os.path.join(OUT, 'hospital.doors'), "the hospital's doors (tools/hospital/make_hospital.py)")
+write_doors(os.path.join(ROOT, 'assets', 'places', 'hospital', 'hospital.doors'), "the hospital's doors (tools/hospital/make_hospital.py)")
 with open(os.path.join(os.path.dirname(OUT), 'places', 'hospital', 'hospital.col'), 'w') as f:
     f.write('# hospital.mesh: colliders, lights, shelters, no-grass rectangles, paved pads, the medics\' ways - game space (x east, y up, z south), from its origin\n')
     for lo, hi in COL:

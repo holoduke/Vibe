@@ -1801,9 +1801,9 @@ ChangeCount count_changes(npc::World& w, float seconds) {
 
 TEST_CASE("npc: the station's and the pavilion's people change what they do as one committed step - nobody gets up to sit straight down again", "[npc][transitions]") {
     npc::World w;
-    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/gasstation/gasstation.nav", glm::vec3(0.0f)));
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav", glm::vec3(0.0f)));
     const glm::vec3 office(600.0f, 0.0f, 0.0f);
-    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/office/office.nav", office));
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/office/office.nav", office));
     w.set_road(ring_road());
     w.populate(20261124u);
     w.set_eyes({ office, glm::vec3(0.0f) });

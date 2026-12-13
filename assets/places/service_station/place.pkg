@@ -4,7 +4,7 @@
 # '<zone>.<material>'; the sidecar's 'zone <name> x0 y0 z0 x1 y1 z1 <m>' lines say within how many metres of its box
 # each zone is drawn (and traced). The station's place and ground are the level file's 'service_station'. Behaviour,
 # hooked by the id: the jukebox and the shop's radio (detail.col 'sound'; vk_engine/places/station_detail.cpp), the
-# shop's goods (assets/gasstation/gasstation.shelf), its people (gasstation.nav), its doors (station.doors).
+# shop's goods (assets/places/service_station/gasstation.shelf), its people (gasstation.nav), its doors (station.doors).
 vibe-place 2
 id service_station
 version 1
@@ -17,6 +17,12 @@ level far draw far:*
 detail fine in 140 out 160 with near draw detail:*
 col gasstation.col
 col detail.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# its doors (hung at the place's `at`: vk_engine/places/doors.cpp), the mart's shelves (places/shop_goods.cpp), its people's
+# site (npc/npc.h - the NPC world's first site: vk_engine/npc_world.cpp). All three written by tools/gasstation/make_gasstation.py.
+doors station.doors
+shelf gasstation.shelf
+nav gasstation.nav
 roomlights 80 110 day
 material g_steel        -1 0.050 0.052 0.058
 material g_metal        -2 0.52 0.54 0.56

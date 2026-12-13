@@ -1,7 +1,7 @@
 # THE HOSPITAL - a place package (engine/place_package.h), made by tools/hospital/make_hospital.py (a working copy:
 # no checksums). Its place is the level file's `hospital`. Its sidecar also holds the medics' ways (`bay`, `out`,
 # `in`, `stop`, `apron`, `door`): behaviour, read by vk_engine/people/medic_world.cpp through rocket.cpp. Doors:
-# assets/hospital/hospital.doors. VIBE_NO_HOSPITAL=1: no road, no ambulances (the model: VIBE_NO_PLACE=hospital).
+# assets/places/hospital/hospital.doors. VIBE_NO_HOSPITAL=1: no road, no ambulances (the model: VIBE_NO_PLACE=hospital).
 vibe-place 2
 id hospital
 version 1
@@ -14,6 +14,10 @@ col hospital.col
 # a parked car in one bay in ten of the two far double rows, in one in three of the row by the plaza, each drawn
 # within 150 m.
 col parking.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# its doors (vk_engine/places/doors.cpp; tools/hospital/make_hospital.py) and its staff's site (written by hand; npc_world.cpp).
+doors hospital.doors
+nav people.nav
 parked take 0.10 0.34 with main within 150 180
 roomlights 80 110 day
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses

@@ -16,6 +16,7 @@ level near in 800 out 1000 draw main:*
 level far                  draw far:*
 col depot.col
 nav depot.nav
+doors depot.doors      # (2026-12-13: named here - places/doors.cpp hangs every package's `doors` at the place's `at`)
 roomlights 110 150 night
 # the depot's own materials (slots: 24 concrete; -1 painted, -2 bare steel)
 material w_asphalt    24 0.30 0.30 0.31 tile 3.0

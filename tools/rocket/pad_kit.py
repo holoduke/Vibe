@@ -7,7 +7,7 @@
 # draws it only within that many metres (rocket.cpp place_launch_site -> LevelMesh::show_m). The
 # colliders go to assets/rocket/site.col (`box`, game space, from the pad's centre).
 #
-# Where things stand is tied to assets/rocket/site.nav (where the crew walks): nothing lower than
+# Where things stand is tied to assets/places/launch_site/site.nav (where the crew walks): nothing lower than
 # 2.6 m crosses a way, the deflector's walls end inside the 14 m ring round the mount.
 A = 0.35                    # the apron's top
 COL = []                    # colliders: (lo, hi) in this script's frame

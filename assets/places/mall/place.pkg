@@ -16,6 +16,7 @@ places mall.places
 col mall.col
 roads mall.roads
 nav mall.nav
+shelf mall.shelf      # (where the shops' goods stand: places/shop_goods.cpp; make_mall.py)
 # The markings - bay lines, blue bays, arrows, zebras, stop lines, the hatched walkway and dock - are PAINT (engine/paint.h;
 # written by make_mall.py with the model), in no mesh.
 paint mall.paint

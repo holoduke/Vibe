@@ -641,6 +641,15 @@ glm::vec3 Registry::origin(std::string_view id, glm::vec3 fallback) const {
     const Place* p = find(id);
     return p && p->has_at ? p->at : fallback;
 }
+// The level is the one authority (2026-12-13): no position in code stands in for a place the file does not have.
+glm::vec3 Registry::origin(std::string_view id) const {
+    const Place* p = find(id);
+    if (p && p->has_at) return p->at;
+    static std::mutex m; static std::unordered_set<std::string> told;
+    std::lock_guard<std::mutex> lk(m);
+    if (told.insert(std::string(id)).second) log::warnf("[places] the level has no place `%s` with an `at` - what stands there is not placed", std::string(id).c_str());
+    return glm::vec3(0.0f);
+}
 
 // (the comparisons are written as the rules wrote them when the places were constants in code:
 //  a rect is "x > x0 - margin - r && ...", a disc "distance < radius + margin + r" - so moving a

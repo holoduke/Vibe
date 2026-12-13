@@ -128,7 +128,7 @@ void VulkanEngine::stdet_init() {
     if (stdet_) return;
     stdet_ = new StationDetailState();
     StationDetailState& D = *stdet_;
-    D.base = places::home().origin("service_station", glm::vec3(kStationX, kStationH, kStationZ));
+    D.base = places::home().origin("service_station");
     D.plot_lo = D.base + glm::vec3(-28.0f, -1.0f, -36.0f); D.plot_hi = D.base + glm::vec3(26.0f, 8.0f, 36.0f);
     place_package::records();     // (the packages are mounted: pkg:service_station/)
     const res::Blob blob = res::read("pkg:service_station/detail.col");

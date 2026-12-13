@@ -647,8 +647,8 @@ void VulkanEngine::corpse_obstacles(float dt) {
             std::fclose(fp);
             log::infof("[ragdoll] %d seats of %s are something a fallen body lies on", n, path);
         };
-        read("assets/gasstation/gasstation.nav", station_pos_);
-        read("assets/office/office.nav", office_pos_);
+        read("assets/places/service_station/gasstation.nav", station_pos_);
+        read("assets/places/office/office.nav", office_pos_);
         if (!props.empty()) physics_->corpse_props_add(props.data(), props.size());
     }
     // THE BUS STOPS' SHELTERS (2026-12-01): the bench, the glass back and ends and the bin

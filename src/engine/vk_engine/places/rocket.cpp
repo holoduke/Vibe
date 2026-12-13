@@ -472,7 +472,11 @@ void VulkanEngine::place_launch_site() {
     glm::vec3 hp(kLaunchSiteX - 88.0f, kLaunchSiteH - 0.03f, kLaunchSiteZ - 14.0f);
     // The site's lights (kind, position, direction: tools/rocket/make_rocket.py writes them).
     pad_lights_.clear();
-    if (std::ifstream lf("assets/rocket/site.lights"); lf) {
+    // (the file is the package's: the manifest's `lights` line - engine/place_package.h)
+    const place_package::Package* site_pk = place_package::open("launch_site");
+    const std::string lights_file = site_pk && !site_pk->file_of("lights").empty() ? res::resolve(site_pk->uri(site_pk->file_of("lights"))) : std::string();
+    if (lights_file.empty()) log::warnf("[rocket] the package launch_site names no `lights` file - the pad is dark at night (tools/rocket/make_rocket.py)");
+    if (std::ifstream lf(lights_file); lf) {
         std::string kind; float x, y, z, dx, dy, dz;
         while (lf >> kind >> x >> y >> z >> dx >> dy >> dz) {
             PadLight L;
@@ -590,7 +594,7 @@ void VulkanEngine::place_parking() {
     //    guarding"): from the east aisle to the coast road's edge, 120 m of asphalt on the level ground - a slab
     //    as the car park is, falling the 30 cm to the road over its whole length. On it the gate
     //    (tools/signal/make_gate.py: a portal, two booths, raised barriers, flank walls) with its guards
-    //    (assets/rocket/gate.nav, npc_world.cpp), and a fence round the pad, the office and the car park. --
+    //    (assets/places/launch_site/gate.nav, npc_world.cpp), and a fence round the pad, the office and the car park. --
     const float az0 = Z0 + 6.4f, az1 = Z0 + 13.6f;               // the north aisle
     const float azc = 0.5f * (az0 + az1);
     game::LevelMesh fence = start(-5, glm::vec3(0.20f, 0.22f, 0.24f));
@@ -931,7 +935,7 @@ void VulkanEngine::place_castle_parking() {
 void VulkanEngine::place_office() {
     // The pavilion's model, colliders, lamps, roof and grass cut are the place package `office` (assets/places/office,
     // streamed: package_stream.cpp; 2026-12-10). What its behaviour needs is where it stands.
-    office_pos_ = places::home().origin("office", glm::vec3(kLaunchSiteX, kLaunchSiteH, kLaunchSiteZ - 86.0f));       // (assets/world/home.places)
+    office_pos_ = places::home().origin("office");       // (assets/world/home.places)
 }
 
 // The service station on the coast highway, 300 m north of the launch pad (the model, its
@@ -1130,12 +1134,12 @@ void VulkanEngine::place_gasstation() {
     // THE SERVICE STATION, THE TOWER AND THE HOSPITAL are place packages since 2026-12-10 (assets/places/service_station,
     // tower, hospital: models, colliders, lamps, roofs, pads, grass cuts, planting - streamed by package_stream.cpp, read
     // when the eye comes near). What stays here is behaviour that needs a place's position or its own lines:
-    station_pos_ = places::home().origin("service_station", glm::vec3(kStationX, kStationH, kStationZ));      // (assets/world/home.places)
+    station_pos_ = places::home().origin("service_station");      // (assets/world/home.places)
     // THE HOSPITAL'S WAYS (2026-12-01; tools/hospital/make_hospital.py): the medics' bay / out / in / stop / apron / door
     // lines of its sidecar (medic_world.cpp, npc/medic.h) - a few hundred bytes, read here so that the ambulances have
     // their ways from the start. VIBE_NO_HOSPITAL=1: no ambulances (and no road to it); VIBE_NO_PLACE=hospital: no model.
     if (!std::getenv("VIBE_NO_HOSPITAL") && place_package::record("hospital")) {
-        const glm::vec3 hb = places::home().origin("hospital", glm::vec3(kHospitalX, kTowerH, kHospitalZ));      // (assets/world/home.places)
+        const glm::vec3 hb = places::home().origin("hospital");      // (assets/world/home.places)
         const res::Blob blob = res::read("pkg:hospital/hospital.col");
         int hways = 0;
         if (blob.ok) {

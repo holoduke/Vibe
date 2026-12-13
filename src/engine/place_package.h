@@ -43,7 +43,12 @@
 //   paint <file>                 its painted markings (engine/paint.h, `vibe-paint 1`): lines, zebras, arrows, numbers,
 //                                hatched areas, projected onto its surfaces by vk_engine/render/paint.cpp. While a package
 //                                has none, markings it models as meshes are drawn as they are.
-//   nav <file> | tex <file>      further content, named for the systems that will read it (kept; not read yet)
+//   nav <file> | tex <file>      further content, named for the systems that will read it (nav: an NPC site, npc/npc.h)
+//   doors <file>                 the doors of a place that stands once (places/doors.cpp: hung at the place's `at`, at start-up)
+//   shelf <file>                 where a shop's goods stand (places/shop_goods.cpp)
+//   lights <file>                the lights the place's own code lights (the launch site's: places/rocket.cpp)
+//                                (2026-12-13: a place's side files are the package's, named here - no path in code. The format
+//                                 number stays 2: these are further (kind, file) pairs like `nav`.)
 //
 // FORMAT 2 (2026-12-09): A PLACE IN SEVERAL DETAIL LEVELS, STREAMED (vk_engine/places/package_stream.cpp). A package
 // with `stream` lines is not put into the level's meshes: nothing of its models is read at start-up. A group of a
@@ -187,7 +192,7 @@ struct Package {
     std::string places;                     // its level-file block(s): a file of the package
     std::vector<std::string> models, cols;
     std::vector<Material> materials;
-    std::vector<std::pair<std::string, std::string>> other;     // (kind, file): nav, navmesh, paint, roads, tex
+    std::vector<std::pair<std::string, std::string>> other;     // (kind, file): nav, navmesh, paint, roads, tex, doors, shelf, lights
     // format 2: the streamed form (boxes[0] is `plot`: the game takes it from the place's outline)
     std::vector<Box> boxes{ Box{ "plot" } };
     std::vector<Stream> streams;
@@ -214,6 +219,7 @@ struct Package {
     int box_at(std::string_view name) const;
     int stream_at(std::string_view name) const;
     std::string file_of(std::string_view kind) const;         // `roads` / `nav` / `tex`: its file ("" none)
+    std::vector<std::string> files_of(std::string_view kind) const;      // ... all of a kind (a place may name several `doors` files)
     // A group's material: `<set>.<material>` first, then `<material>`.
     const Material* material(std::string_view set, std::string_view name) const;
     std::vector<FileSum> files;
@@ -282,7 +288,7 @@ struct Record {
     bool has_box = false;                   // `box plot` of the manifest: x0 z0 x1 z1 in the place's own frame
     glm::vec4 box{0.0f};
     float reach = 0.0f;                     // the largest `free` of its streams
-    bool doors = false;                     // it has designs with doors (they are hung at start-up: places/doors.cpp)
+    bool doors = false;                     // it has doors - a `doors` file of its own, or designs with doors (they are hung at start-up: places/doors.cpp)
     std::string places_text, roads_text;    // its level-file blocks, its roads file ("" none)
     std::string places_file, roads_file;    // ... and the files they were read from, in its folder ("" none)
     uint64_t sig = 0;                       // its manifest's bytes as one number (FNV-1a): what index_fresh holds the folder to

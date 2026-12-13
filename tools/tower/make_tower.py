@@ -406,7 +406,7 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'tower', 'tower.col'), 'w
     for (kind, x, y, z, r, inside) in POTS:
         f.write('pot %s %.3f %.3f %.3f %.3f %s\n' % (kind, x, z, -y, r, 'in' if inside else 'out'))
 
-write_doors(os.path.join(OUT, 'tower.doors'), "the tower's doors (tools/tower/make_tower.py)")
+write_doors(os.path.join(ROOT, 'assets', 'places', 'tower', 'tower.doors'), "the tower's doors (tools/tower/make_tower.py)")
 col = bpy.data.collections.new('tower'); bpy.context.scene.collection.children.link(col)
 for g, v in G.items():
     if not v: continue

@@ -1195,8 +1195,8 @@ void VulkanEngine::npc_tick(float dt) {
             if (r.what & sound_occl::kInRoom) { lo -= sound_occl::kRoom.lo_db; hi -= sound_occl::kRoom.hi_db; }
             return std::max(0.0f, 0.5f * (lo + hi));
         });
-        if (!npc_->load_site("assets/gasstation/gasstation.nav", station_pos_))
-            log::warnf("[npc] assets/gasstation/gasstation.nav missing - no people at the station (blender -b --python tools/gasstation/make_gasstation.py)");
+        if (!npc_->load_site("assets/places/service_station/gasstation.nav", station_pos_))
+            log::warnf("[npc] assets/places/service_station/gasstation.nav missing - no people at the station (blender -b --python tools/gasstation/make_gasstation.py)");
         npc::Road road;
         road.length = highway::course_length();
         // (the course is points 20 m apart: the direction is taken over a car length, so that
@@ -1214,12 +1214,12 @@ void VulkanEngine::npc_tick(float dt) {
         // there while a player is near (npc.cpp "THE ADDED SITES"). VIBE_NO_CROWD=1: without them.
         vibe::fn_part([&] {
         if (!std::getenv("VIBE_NO_CROWD") && launch_site_placed_) {
-            const bool office = office_pos_ != glm::vec3(0.0f) && npc_->add_site("assets/office/office.nav", office_pos_);
-            const bool pad = npc_->add_site("assets/rocket/site.nav", launch_pad_);
-            if (!office) log::warnf("[npc] assets/office/office.nav missing - nobody in the pavilion (blender -b --python tools/office/make_office.py)");
-            if (!pad) log::warnf("[npc] assets/rocket/site.nav missing - nobody on the launch pad");
+            const bool office = office_pos_ != glm::vec3(0.0f) && npc_->add_site("assets/places/office/office.nav", office_pos_);
+            const bool pad = npc_->add_site("assets/places/launch_site/site.nav", launch_pad_);
+            if (!office) log::warnf("[npc] assets/places/office/office.nav missing - nobody in the pavilion (blender -b --python tools/office/make_office.py)");
+            if (!pad) log::warnf("[npc] assets/places/launch_site/site.nav missing - nobody on the launch pad");
             // the launch site's gate (rocket.cpp place_parking): its guards
-            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site("assets/rocket/gate.nav", launch_gate_)) log::warnf("[npc] assets/rocket/gate.nav missing - nobody at the launch site's gate");
+            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site("assets/places/launch_site/gate.nav", launch_gate_)) log::warnf("[npc] assets/places/launch_site/gate.nav missing - nobody at the launch site's gate");
             // The airfield's people (tools/airfield/make_airfield.py writes its nav): guards at the gate,
             // ground crew, pilots in the briefing room. VIBE_NO_AIRFIELD=1: none.
             if (!std::getenv("VIBE_NO_AIRFIELD") && !npc_->add_site("assets/places/airfield/airfield.nav", glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ)))
@@ -1258,12 +1258,12 @@ void VulkanEngine::npc_tick(float dt) {
                 if (nav.empty() || at == glm::vec3(0.0f) || !npc_->add_site(nav, at)) log::warnf("[npc] the shopping centre's nav (pkg:mall/mall.nav) missing - nobody there");
             }
             // THE HOSPITAL'S STAFF (2026-12-10, agent "castfix"; the owner's tour: "hospital walkers are civilians, no medic"): the
-            // hospital had no people of its own - paramedics only with an ambulance on a call. assets/hospital/people.nav (written by
+            // hospital had no people of its own - paramedics only with an ambulance on a call. assets/places/hospital/people.nav (written by
             // hand): two groups on the walkway under the emergency entrance's canopy, "dress medic". After the shopping centre:
             // everybody before keeps his number. VIBE_NO_HOSPITAL=1: none.
             if (!std::getenv("VIBE_NO_HOSPITAL") && place_package::record("hospital")) {
                 const glm::vec3 at = places::home().origin("hospital", glm::vec3(0.0f));
-                if (at == glm::vec3(0.0f) || !npc_->add_site("assets/hospital/people.nav", at)) log::warnf("[npc] assets/hospital/people.nav missing - no staff at the hospital");
+                if (at == glm::vec3(0.0f) || !npc_->add_site("assets/places/hospital/people.nav", at)) log::warnf("[npc] assets/places/hospital/people.nav missing - no staff at the hospital");
             }
             // THE POLICE STATION AND THE PRISON (2026-12-13, agent stationplay; people/custody_world.cpp): its people (the site
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After

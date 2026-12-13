@@ -447,8 +447,8 @@ struct World::Impl {
     // it, on the side the way comes from.
     glm::vec3 seat_stand_point(int idx) const;
     // ---------------------------------------------------------------- THE ADDED SITES
-    // The pavilion by the launch pad and the pad itself (add_site: assets/office/office.nav from
-    // tools/office/make_office.py, assets/rocket/site.nav). Who lives there:
+    // The pavilion by the launch pad and the pad itself (add_site: assets/places/office/office.nav from
+    // tools/office/make_office.py, assets/places/launch_site/site.nav). Who lives there:
     //   Desk     somebody with a desk of his own (seat kind "desk", or a chair at the meeting
     //            table): works there most of the time; now and then gets up - to a colleague's
     //            desk to point at the screen ("point": only beside somebody who sits), to the

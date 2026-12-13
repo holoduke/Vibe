@@ -17,6 +17,7 @@ level near in 1400 out 1700 draw main:*
 level far                   draw far:*
 col quarry.col
 nav quarry.nav
+doors quarry.doors      # (2026-12-13: named here - places/doors.cpp hangs every package's `doors` at the place's `at`)
 roomlights 110 150 night
 # slots: 24 concrete, 26 oak, 40 ribbed cladding; -1 painted, -2 bare steel, -3 glass, -4 chrome
 material q_steel      -2 0.40 0.41 0.43

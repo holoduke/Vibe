@@ -8,9 +8,9 @@
 //                follows what the host says (server::Cls::Door, views.cpp show).
 //   THE MODELS   tools/doors/make_doors.py -> assets/doors/kit.mesh: every design once ("<design>.leaf.<mat>"
 //                moves, "<design>.frame.<mat>" stays), and once more for the other hand ("<design>~").
-//   WHERE        each building's script writes its doors beside its model (assets/<site>/<x>.doors, the format
-//                below); kSites lists the files of buildings that stand once, Shoreside's houses have one file
-//                per design, hung on every plot of it.
+//   WHERE        each building's script writes its doors into its place package (assets/places/<id>/<x>.doors, the
+//                format below); the package's manifest names the file (`doors <file>`: a building that stands once;
+//                `design .. doors <file>`: one file per design, hung on every plot of it - Shoreside's houses).
 //   COST         a door is 49 numbers until the eye is within door::seen_from of it (90 m; a hangar's leaf 450 m): then its leaf's parts are drawn
 //                (copies of the design's: the mesh and its ray-tracing structure are the design's own), and
 //                within kDoorSolid of the walker its boxes stop him.
@@ -95,23 +95,13 @@ glm::vec3 paint_of(const std::string& p, int scheme) {
     if (p == "wood") return glm::vec3(0.30f, 0.19f, 0.11f);
     return glm::vec3(0.5f);
 }
-// The buildings that stand once: their doors' file, their name in assets/world/home.places, where they stand
-// if that does not say.
-struct Site { const char* file; const char* place; glm::vec3 at; };
-const Site kSites[] = {
-    { "assets/gasstation/station.doors", "service_station", { 1616.0f, 41.825f, 545.0f } },
-    { "assets/office/office.doors",      "office",   { 1500.0f, 36.0f, 744.0f } },
-    { "assets/houses/villas.doors",      "houses",   { 1500.0f, 36.0f, 698.0f } },
-    { "assets/rocket/house.doors",       "control",  { 0.0f, 0.0f, 0.0f } },
-    { "assets/rocket/site.doors",        "pad",      { 0.0f, 0.0f, 0.0f } },       // (the pump house)
-    { "assets/church/chapel.doors",      "chapel",   { 0.0f, 0.0f, 0.0f } },
-    { "assets/tower/tower.doors",        "tower",    { 1768.0f, 66.0f, 4096.0f } },
-    { "assets/hospital/hospital.doors",  "hospital", { 1799.0f, 66.0f, 3960.0f } },
-    { "assets/places/airfield/airfield.doors", "airfield", { 1200.0f, 66.0f, -450.0f } },
-    { "assets/places/quarry/quarry.doors", "quarry",   { -420.0f, 92.0f, 390.0f } },
-    { "assets/places/works_depot/depot.doors", "works_depot", { 1581.0f, 53.0f, 2025.0f } },
-    { "assets/doors/castle.doors",      "castle_keep", { 0.0f, 0.0f, 0.0f } },       // (written by hand: the castle is built in code, game/level.cpp)
-};
+// WHERE THE DOORS' FILES ARE (2026-12-13): a place's doors are its PACKAGE's - the manifest's `doors <file>` line
+// (engine/place_package.h), hung at the place's `at` of the level file. No file's path and no position is named here.
+// What is left in code is what is not a package yet: the launch site's control house (it stands beside the pad, at
+// the engine's launch_house_; its file lies in the launch site's package) and the castle's keep (built in code,
+// game/level.cpp; its file is written by hand).
+constexpr const char* kControlHouseDoors = "pkg:launch_site/house.doors";
+constexpr const char* kCastleDoors = "assets/doors/castle.doors";
 bool doors_off() { static const bool off = std::getenv("VIBE_NO_DOORS") != nullptr; return off; }
 }  // namespace
 
@@ -229,34 +219,40 @@ void VulkanEngine::wdoor_tick(float dt) {
             std::fclose(f);
             return n;
     };
-    if (!W.hung && !W.designs.empty()) {
-        W.hung = true;
+    // A PACKAGE'S DOORS (engine/place_package.h): its own `doors` files at the place's `at` (a building that stands
+    // once), and each plot's design's doors in the plot's colours. `only`: that package (one that arrived); nullptr: all.
+    auto hang_package = [&](const std::string* only) {
         int total = 0;
-        for (const Site& s : kSites) {
-            glm::vec3 at = places::home().origin(s.place, s.at);
-            // (buildings the engine places by a rule of its own)
-            if (std::strcmp(s.place, "chapel") == 0) { if (!church_placed_) continue; at = church_pos_; }
-            if (std::strcmp(s.place, "control") == 0) { if (!launch_site_placed_) continue; at = launch_house_; }
-            if (std::strcmp(s.place, "pad") == 0) { if (!launch_site_placed_) continue; at = launch_pad_; }
-            const int n = read(s.file, s.place, 0, false, 0, at);
-            if (n) log::infof("[doors] %s: %d doors", s.file, n);
-            total += n;
-        }
-        // DESIGNS ON PLOTS (engine/place_package.h): each plot of a package hangs its design's doors, in its colours
         for (const place_package::Record& rec : place_package::records()) {
-            if (!rec.doors) continue;                     // (only a package with designs' doors is opened for them)
+            if (!rec.doors || (only && rec.id != *only)) continue;      // (only a package with doors is opened for them)
             const place_package::Package* pkp = place_package::open(rec.id);
-            if (!pkp || pkp->plots.empty()) continue;
+            const places::Place* pl = pkp ? places::home().find(pkp->id) : nullptr;
+            if (!pkp || !pl || !pl->has_at) continue;
             const place_package::Package& pk = *pkp;
-            const places::Place* pl = places::home().find(pk.id);
-            if (!pl || !pl->has_at) continue;
+            glm::vec3 at = pl->at;
+            if (pl->at_stored) at.y = sample_terrain_height(at.x, at.z);      // (where its model stands: package_stream.cpp)
             int n = 0;
+            for (const std::string& f : pk.files_of("doors")) n += read(res::resolve(pk.uri(f)), pk.id, 0, false, 0, at);
             for (const place_package::Plot& q : pk.plots) {
                 const place_package::Design& D = pk.designs[size_t(q.design)];
                 if (D.doors.empty()) continue;
-                n += read(res::resolve(pk.uri(D.doors)), pk.id + " " + std::to_string(q.number), q.colours, q.mirror, q.turns, pl->at + q.at);
+                n += read(res::resolve(pk.uri(D.doors)), pk.id + " " + std::to_string(q.number), q.colours, q.mirror, q.turns, at + q.at);
             }
-            if (n) log::infof("[doors] %s: %d doors on %zu plots", pk.id.c_str(), n, pk.plots.size());
+            if (n) log::infof("[doors] %s: %d doors%s", pk.id.c_str(), n, pk.plots.empty() ? "" : " (its designs', on their plots)");
+            total += n;
+        }
+        return total;
+    };
+    if (!W.hung && !W.designs.empty()) {
+        W.hung = true;
+        int total = 0;
+        total += hang_package(nullptr);
+        {   // (what is not a package yet: kControlHouseDoors above)
+            int n = launch_site_placed_ ? read(res::resolve(kControlHouseDoors), "control", 0, false, 0, launch_house_) : 0;
+            if (n) log::infof("[doors] %s: %d doors", kControlHouseDoors, n);
+            total += n;
+            n = read(kCastleDoors, "castle_keep", 0, false, 0, places::home().origin("castle_keep", glm::vec3(0.0f)));
+            if (n) log::infof("[doors] %s: %d doors", kCastleDoors, n);
             total += n;
         }
         {   // (the keys on the wire: by name - server/world.h unique_name_ids)
@@ -283,15 +279,8 @@ void VulkanEngine::wdoor_tick(float dt) {
         for (const std::string& id : W.late) {
             bool have = false;
             for (const auto& D : W.doors) have = have || D.name.rfind(id + " ", 0) == 0;
-            const place_package::Package* pkp = have ? nullptr : place_package::open(id);
-            const places::Place* pl = pkp ? places::home().find(pkp->id) : nullptr;
-            if (!pkp || pkp->plots.empty() || !pl || !pl->has_at) continue;
-            int n = 0;
-            for (const place_package::Plot& q : pkp->plots) {
-                const place_package::Design& D = pkp->designs[size_t(q.design)];
-                if (!D.doors.empty()) n += read(res::resolve(pkp->uri(D.doors)), pkp->id + " " + std::to_string(q.number), q.colours, q.mirror, q.turns, pl->at + q.at);
-            }
-            if (n) log::infof("[doors] %s arrived: %d doors hung on %zu plots - this machine's own (no key on the wire)", pkp->id.c_str(), n, pkp->plots.size());
+            const int n = have ? 0 : hang_package(&id);
+            if (n) log::infof("[doors] %s arrived: %d doors hung - this machine's own (no key on the wire)", id.c_str(), n);
         }
         W.late.clear();
     }

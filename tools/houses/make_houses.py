@@ -272,7 +272,7 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'houses', 'houses.mesh'),
         f.write('mesh %s %d\n' % (g, len(v) // 3))
         for p, n, uv in v:
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
-with open(os.path.join(OUT, 'villas.doors'), 'w') as f:
+with open(os.path.join(os.path.dirname(OUT), 'places', 'houses', 'villas.doors'), 'w') as f:
     f.write("# the officers' villas: their doors (tools/houses/make_houses.py; the format: src/engine/vk_engine/doors.cpp)\n")
     for t in DOORS: f.write(t + "\n")
 with open(os.path.join(os.path.dirname(OUT), 'places', 'houses', 'houses.col'), 'w') as f:

@@ -125,7 +125,7 @@ void VulkanEngine::place_beach() {
     const bool lg = std::getenv("VIBE_LOG_BEACH") != nullptr;           // what was placed; with the NPC world: who is on the beach and what they do
     const place_package::Package* pk = beach_pkg();
     if (!pk) { log::warnf("[beach] no place package `beach` (assets/places/beach) - no beach bar's lamps, no evening"); return; }
-    const glm::vec3 base = places::home().origin("beach", glm::vec3(beach::kOriginX, beach::kOriginY, beach::kOriginZ));      // (assets/world/home.places)
+    const glm::vec3 base = places::home().origin("beach");      // (assets/world/home.places)
     // THE EVENING's kit (make_party.py): party.col says where its lamps are; what stands still of it is the package's
     party_read(base, world_.aabbs);
     int lights = 0;

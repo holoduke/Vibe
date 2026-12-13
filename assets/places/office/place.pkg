@@ -1,6 +1,6 @@
 # THE LAUNCH OPERATIONS PAVILION - a place package (engine/place_package.h), made by tools/office/make_office.py (a
 # working copy: no checksums). Its place, outline and `at` are the level file's `office` (assets/world/home.places).
-# Behaviour, hooked by the id in code: its people (assets/office/office.nav), its doors (assets/office/office.doors),
+# Behaviour, hooked by the id in code: its people (assets/places/office/office.nav), its doors (assets/places/office/office.doors),
 # its breakable glass (render/glass.cpp takes every package's glass), its lit glazing at night (render/lights.cpp).
 vibe-place 2
 id office
@@ -10,6 +10,10 @@ stream main office.mesh read 480 free 620 joins
 level near in 340 out 420 draw main:*
 level far draw far:*
 col office.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# its doors (vk_engine/places/doors.cpp) and its people's site (npc/npc.h; vk_engine/npc_world.cpp) - tools/office/make_office.py.
+doors office.doors
+nav office.nav
 roomlights 80 110 day
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
 material o_concrete      28 1.12 1.10 1.07 tile 3.6

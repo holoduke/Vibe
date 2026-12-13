@@ -594,10 +594,10 @@ build_house(); write_mesh('house')
 for (lst, nm, title) in ((HOUSE_DOORS, 'house', 'the control house'), (SITE_DOORS, 'site', 'the launch site (origin: the pad)')):
     DOORS[:] = []
     for a in lst: put_door(*a)
-    write_doors(os.path.join(OUT, nm + '.doors'), title + ': its doors (tools/rocket/make_rocket.py)')
+    write_doors(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', nm + '.doors'), title + ': its doors (tools/rocket/make_rocket.py)')
 make_hull(); make_concrete()
 if not os.environ.get('VIBE_KIT_NO_ATLAS'): paint_atlas()      # (assets/rocket/kit_*.png: gse_kit.py)
-with open(os.path.join(OUT, 'site.lights'), 'w') as f:      # (the engine's frame: x, z, -y)
+with open(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', 'site.lights'), 'w') as f:      # (the engine's frame: x, z, -y)
     for kind, p, d in LIGHTS:
         f.write('%s %.3f %.3f %.3f %.4f %.4f %.4f\n' % (kind, p[0], p[2], -p[1], d[0], d[2], -d[1]))
 print('LIGHTS', len(LIGHTS))

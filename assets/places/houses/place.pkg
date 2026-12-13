@@ -1,6 +1,6 @@
 # THE SENIOR OFFICERS' HOUSES - a place package (engine/place_package.h), made by tools/houses/make_houses.py (a working
 # copy: no checksums). Four villas on the launch terrace; their place is the level file's `houses`. Doors:
-# assets/houses/villas.doors (places/doors.cpp).
+# assets/places/houses/villas.doors (places/doors.cpp).
 vibe-place 2
 id houses
 version 1
@@ -9,6 +9,9 @@ stream main houses.mesh read 480 free 620
 level near in 340 out 420 draw main:*
 level far draw far:*
 col houses.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# the villas' doors (vk_engine/places/doors.cpp) - tools/houses/make_houses.py.
+doors villas.doors
 roomlights 110 150
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
 material o_concrete      28 1.12 1.10 1.07 tile 3.6

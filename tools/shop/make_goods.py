@@ -16,7 +16,7 @@
 #                uv: 0..1 over the atlas, v = 0 at the TOP row of the picture (as it is loaded).
 #   goods.png    the atlas, 4096 x 4096 (texture slot kTexGoods; world_textures.cpp)
 #   goods_h.png  its height (paper grain, creases, embossing) for the normal map
-# Placed by src/engine/vk_engine/shop_goods.cpp from assets/gasstation/gasstation.shelf.
+# Placed by src/engine/vk_engine/shop_goods.cpp from assets/places/service_station/gasstation.shelf.
 # Deterministic: every random number comes from the SKU's own seed.
 #
 # THE ATLAS: blocks of 512 x 512 (an 8 x 8 grid); a big SKU (cereal, cases, shipping

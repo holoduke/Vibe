@@ -1,7 +1,7 @@
 # THE LAUNCH SITE - a place package (engine/place_package.h): the pad, its tower, the tank farm and the ground
 # equipment (tools/rocket/make_rocket.py, pad_kit.py; a working copy: no checksums). Its place is the level file's
 # `launch_site`. Behaviour stays code, hooked by the id (vk_engine/places/rocket.cpp): the rocket, the control house and
-# its button, the pad's lights (assets/rocket/site.lights), its people (assets/rocket/site.nav), its doors.
+# its button, the pad's lights (assets/places/launch_site/site.lights), its people (assets/places/launch_site/site.nav), its doors.
 vibe-place 2
 id launch_site
 version 1
@@ -11,6 +11,15 @@ stream main site.mesh read 900 free 1100
 level near in 720 out 800 draw main:*
 level far draw far:*
 col site.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# the pump house's door (vk_engine/places/doors.cpp), the pad's lights (`kind x y z dx dy dz`, lit by places/rocket.cpp;
+# tools/rocket/make_rocket.py), the crew's site (written by hand; vk_engine/npc_world.cpp). All in the pad's frame.
+# ALSO IN THIS FOLDER, NOT NAMED HERE: house.doors (the control house's - it stands beside the pad, in its own frame)
+# and gate.nav (the gate's guards, in the gate's frame). They belong to the control house and the gate, which are code
+# still (places/rocket.cpp): a line here would mean "at the pad". They get manifests of their own with those packages.
+doors site.doors
+lights site.lights
+nav site.nav
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
 material dark            -1 0.030 0.030 0.034
 material fin             -2 0.46 0.47 0.49

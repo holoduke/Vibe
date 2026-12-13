@@ -1,6 +1,6 @@
 # THE TOWER - a place package (engine/place_package.h), made by tools/tower/make_tower.py (a working copy: no
 # checksums). A 300 m glass high-rise with a lobby, a plaza and a car park; its place is the level file's `tower`.
-# Its windows' rooms are the shader's (material -7); their light at night: render/lights.cpp. Doors: assets/tower/tower.doors.
+# Its windows' rooms are the shader's (material -7); their light at night: render/lights.cpp. Doors: assets/places/tower/tower.doors.
 vibe-place 2
 id tower
 version 1
@@ -9,6 +9,9 @@ stream main tower.mesh read 1200 free 1500 joins
 level near in 1020 out 1100 draw main:*
 level far draw far:*
 col tower.col
+# Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
+# its doors (vk_engine/places/doors.cpp) - tools/tower/make_tower.py.
+doors tower.doors
 roomlights 80 110 day
 # materials: the level's own table (vk_engine/places/rocket.cpp kMats), the rows this model uses
 material g_asphalt       38 0.85 0.85 0.87 tile 3.0

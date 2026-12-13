@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -576,4 +577,120 @@ TEST_CASE("roads: the packages' roads files are the roads the code built - ids, 
     REQUIRE(pw.via.size() == std::size(power_station::kRoadVia)); REQUIRE(pw.leave == glm::vec2(power_station::kRoadFrom[0], power_station::kRoadFrom[1]));
     // every road its own chainage: what stands along one is placed by its metres
     REQUIRE(sh.chainage != dp.chainage); REQUIRE(qr.chainage != pw.chainage);
+}
+
+// A PLACE'S SIDE FILES ARE ITS PACKAGE'S (2026-12-13, agent "pkg1"; the owner: "make all objects go through our loading
+// system"). Doors, people's sites, shelves and lights lay loose in the old asset folders (gasstation, office, houses,
+// rocket, tower, hospital, church) and were named by path in code - places/doors.cpp had a table of files and
+// positions. They are in the package's folder now and its manifest names them: `doors`, `shelf`, `lights`, `nav`.
+TEST_CASE("package side files: the manifest's doors, shelf and lights lines", "[package][pkgside]") {
+    place_package::Package p;
+    std::string err;
+    REQUIRE(place_package::parse(std::string(kHead) + "doors a.doors\ndoors b.doors\nshelf s.shelf\nlights l.lights\nnav n.nav\n", p, &err));
+    REQUIRE(p.file_of("doors") == "a.doors");
+    REQUIRE(p.files_of("doors") == std::vector<std::string>{ "a.doors", "b.doors" });
+    REQUIRE(p.file_of("shelf") == "s.shelf"); REQUIRE(p.file_of("lights") == "l.lights"); REQUIRE(p.files_of("paint").empty());
+    const auto files = p.named_files();      // (what a fetched package brings, what a sealed one sums)
+    for (const char* f : { "a.doors", "b.doors", "s.shelf", "l.lights", "n.nav" }) { INFO(f); REQUIRE(std::count(files.begin(), files.end(), std::string(f)) == 1); }
+    REQUIRE_FALSE(place_package::parse(std::string(kHead) + "doors ../x.doors\n", p, &err));      // (a file inside the package)
+    REQUIRE_FALSE(place_package::parse(std::string(kHead) + "shelf\n", p, &err));
+}
+
+namespace {
+// How many lines of a file begin with `word` ("*": any line that is not a comment; -1: the file is not there).
+int lines_of(const std::string& path, const char* word) {
+    std::ifstream in(path);
+    if (!in) return -1;
+    int n = 0;
+    std::string line, w;
+    while (std::getline(in, line)) { std::istringstream ls(line); if ((ls >> w) && (word[0] == '*' ? w[0] != '#' : w == word)) ++n; }
+    return n;
+}
+}  // namespace
+
+// WHAT EACH PLACE HAD BEFORE THE MOVE, counted in the old folders on 2026-12-13: nothing was lost on the way, and each
+// file is one its manifest names (the two of the launch site that are not - the control house's doors and the gate's
+// guards, in frames of their own - are said so in its manifest and listed here with no kind).
+TEST_CASE("package side files: every place has the doors, people, shelves and lights it had", "[package][pkgside]") {
+    struct Row { const char* id; const char* kind; const char* file; const char* word; int n; };
+    const Row rows[] = {
+        { "service_station", "doors", "station.doors", "door", 9 },   { "service_station", "shelf", "gasstation.shelf", "shelf", 110 },
+        { "service_station", "nav", "gasstation.nav", "node", 82 },   { "service_station", "nav", "gasstation.nav", "spot", 47 },
+        { "service_station", "nav", "gasstation.nav", "seat", 70 },   { "service_station", "nav", "gasstation.nav", "bay", 14 },
+        { "office", "doors", "office.doors", "door", 4 },             { "office", "nav", "office.nav", "node", 48 },
+        { "office", "nav", "office.nav", "spot", 25 },                { "office", "nav", "office.nav", "seat", 45 },
+        { "houses", "doors", "villas.doors", "door", 4 },
+        { "launch_site", "doors", "site.doors", "door", 1 },          { "launch_site", "lights", "site.lights", "*", 72 },
+        { "launch_site", "nav", "site.nav", "node", 29 },             { "launch_site", "nav", "site.nav", "spot", 54 },
+        { "launch_site", "", "house.doors", "door", 1 },              { "launch_site", "", "gate.nav", "node", 5 },
+        { "launch_site", "", "gate.nav", "spot", 5 },
+        { "tower", "doors", "tower.doors", "door", 2 },
+        { "hospital", "doors", "hospital.doors", "door", 12 },        { "hospital", "nav", "people.nav", "node", 4 },
+        { "hospital", "nav", "people.nav", "spot", 6 },
+        { "chapel", "doors", "chapel.doors", "door", 1 },
+        { "airfield", "doors", "airfield.doors", "door", 21 },        { "quarry", "doors", "quarry.doors", "door", 4 },
+        { "works_depot", "doors", "depot.doors", "door", 4 },         { "mall", "shelf", "mall.shelf", "shelf", -2 },
+    };
+    for (const Row& r : rows) {
+        INFO(r.id << " " << r.file << " " << r.word);
+        const std::string dir = std::string(VIBE_SOURCE_DIR "/assets/places/") + r.id;
+        place_package::Package p;
+        std::string err;
+        REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
+        if (r.kind[0]) { const auto f = p.files_of(r.kind); REQUIRE(std::count(f.begin(), f.end(), std::string(r.file)) == 1); }
+        const int n = lines_of(dir + "/" + r.file, r.word);
+        if (r.n == -2) REQUIRE(n > 0); else REQUIRE(n == r.n);      // (-2: there and not empty - it never moved)
+    }
+    // A place with doors of its own is one the level gives an `at` (that is where they are hung: places/doors.cpp), and
+    // its record says so (start-up opens only such a package's manifest for its doors).
+    const places::Registry& R = places::home();
+    int with_doors = 0;
+    for (const std::string& dir : place_package::folders(VIBE_SOURCE_DIR "/assets/places")) {
+        place_package::Package p;
+        std::string err;
+        REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
+        if (p.file_of("doors").empty()) continue;
+        INFO(p.id);
+        ++with_doors;
+        const places::Place* pl = R.find(p.id);
+        REQUIRE(pl); REQUIRE(pl->has_at);
+        place_package::Record rec;
+        REQUIRE(place_package::make_record(dir, rec, &err));
+        REQUIRE(rec.doors);
+    }
+    REQUIRE(with_doors == 10);
+    // ... and no constant stands in for the level: a place it does not have is (0, 0, 0), "not there".
+    REQUIRE(R.origin("nowhere") == glm::vec3(0.0f));
+    REQUIRE(R.origin("service_station") == R.find("service_station")->at);
+}
+
+// NO SOURCE NAMES A RETIRED PATH: the files are gone from the old folders, and nothing in src/, tools/, tests/ or
+// shaders/ says their old path (the names are put together here, so that this file does not name them either).
+TEST_CASE("package side files: the old folders' paths are named nowhere", "[package][pkgside]") {
+    const std::pair<const char*, const char*> retired[] = {
+        { "gasstation", "gasstation.nav" }, { "gasstation", "gasstation.shelf" }, { "gasstation", "station.doors" },
+        { "office", "office.doors" }, { "office", "office.nav" }, { "houses", "villas.doors" },
+        { "rocket", "gate.nav" }, { "rocket", "house.doors" }, { "rocket", "site.doors" }, { "rocket", "site.lights" }, { "rocket", "site.nav" },
+        { "tower", "tower.doors" }, { "hospital", "hospital.doors" }, { "hospital", "people.nav" }, { "church", "chapel.doors" },
+    };
+    std::vector<std::string> paths;
+    for (const auto& r : retired) {
+        paths.push_back(std::string("assets/") + r.first + "/" + r.second);
+        INFO(paths.back());
+        REQUIRE_FALSE(std::ifstream(std::string(VIBE_SOURCE_DIR "/") + paths.back()).good());
+    }
+    namespace fs = std::filesystem;
+    int read = 0;
+    for (const char* top : { "src", "tools", "tests", "shaders" })
+        for (auto it = fs::recursive_directory_iterator(std::string(VIBE_SOURCE_DIR "/") + top); it != fs::recursive_directory_iterator(); ++it) {
+            if (it->is_directory()) { if (it->path().filename() == "third_party") it.disable_recursion_pending(); continue; }
+            const std::string ext = it->path().extension().string();
+            bool text = false;
+            for (const char* e : { ".cpp", ".h", ".py", ".pl", ".sh", ".ps1", ".glsl", ".frag", ".vert", ".comp", ".txt", ".cmake", ".md" }) text = text || ext == e;
+            if (!text) continue;
+            const std::string s = slurp(it->path().string());
+            ++read;
+            for (const std::string& p : paths) { INFO(it->path().generic_string() << " names " << p); REQUIRE(s.find(p) == std::string::npos); }
+        }
+    REQUIRE(read > 500);
 }

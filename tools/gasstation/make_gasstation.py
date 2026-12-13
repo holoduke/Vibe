@@ -1605,7 +1605,7 @@ with MeshParts(os.path.join(PKG, 'gasstation.mesh')) as f:
         f.group(g, len(v) // 3)
         for p, n, uv in v:
             f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p.x, p.z, -p.y, n.x, n.z, -n.y, uv[0], uv[1]))
-with open(os.path.join(OUT, 'station.doors'), 'w') as f:
+with open(os.path.join(PKG, 'station.doors'), 'w') as f:
     f.write('# the service station\'s doors (tools/gasstation/make_gasstation.py put_door; the format: src/engine/vk_engine/doors.cpp)\n')
     for t in DOORS: f.write(t + '\n')
 with open(os.path.join(PKG, 'gasstation.col'), 'w') as f:
@@ -1622,13 +1622,13 @@ with open(os.path.join(PKG, 'gasstation.col'), 'w') as f:
         f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (x0, -y1, x1, -y0, h0, h1))
     for (x0, y0, x1, y1, z, inside, style) in PLANTERS:      # (src/engine/garden.h plants them)
         f.write('planter %.3f %.3f %.3f %.3f %.3f %s %s\n' % (x0, -y1, x1, -y0, z, 'in' if inside else 'out', style))
-with open(os.path.join(OUT, 'gasstation.shelf'), 'w') as f:
+with open(os.path.join(PKG, 'gasstation.shelf'), 'w') as f:
     f.write('# gasstation: where the mart\'s goods stand (src/engine/vk_engine/shop_goods.cpp fills them from assets/shop/goods.kit) - game space (x east, y up, z south), from its origin\n')
     f.write('# shelf <kind> <front edge a: x y z> <front edge b: x y z> <facing: x z> <depth> <clear height>\n')
     for (k, a, b, o, d, h) in SHELVES:
         f.write('shelf %s %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f %.3f %.3f\n' % (k, a[0], a[2], -a[1], b[0], b[2], -b[1], o[0], -o[1], d, h))
 def yaw(fx, fy): return math.atan2(fx, fy)        # the game's yaw of a way of facing (0 = north, toward -z)
-with open(os.path.join(OUT, 'gasstation.nav'), 'w') as f:
+with open(os.path.join(PKG, 'gasstation.nav'), 'w') as f:
     f.write('# gasstation: where people sit, stand and walk and where cars park, stop and drive - game space (x east, y up, z south), from its origin\n')
     for s in SEATS:
         (k, x, y, z, fx, fy) = s[:6]

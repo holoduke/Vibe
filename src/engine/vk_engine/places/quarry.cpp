@@ -168,7 +168,7 @@ void VulkanEngine::quarry_init() {
     if (q_off() || quarry_) return;
     quarry_ = new QuarryState();
     QuarryState& Q = *quarry_;
-    Q.base = places::home().origin("quarry", glm::vec3(quarry::kOriginX, quarry::kF, quarry::kOriginZ));      // (assets/world/home.places)
+    Q.base = places::home().origin("quarry");      // (assets/world/home.places)
     // (the works themselves - model, colliders, floodlights, roofs - are the package `quarry`: package_stream.cpp.
     //  Here only what the behaviour needs of its sidecar: what makes a noise.)
     const res::Blob blob = res::read("pkg:quarry/quarry.col");

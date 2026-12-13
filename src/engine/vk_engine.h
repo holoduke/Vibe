@@ -2667,7 +2667,7 @@ private:
     void      hw_poll();
     void      record_hw_upload(VkCommandBuffer cmd, uint32_t slot);
     void      hw_shutdown();
-    // The launch site's lights (assets/rocket/site.lights, written by tools/rocket/make_rocket.py):
+    // The launch site's lights (assets/places/launch_site/site.lights, written by tools/rocket/make_rocket.py):
     // kind 0 = floodlight (dir: where it points), 1 = red obstruction light, 2 = a flashing one.
     struct PadLight { int kind = 0; glm::vec3 pos{0.0f}, dir{0.0f, -1.0f, 0.0f}; };
     std::vector<PadLight> pad_lights_;

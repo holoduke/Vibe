@@ -225,6 +225,9 @@ public:
     const Place* find(std::string_view id) const;
     // Where a place's content stands (`at`); `fallback` when the level has no such place or it has no `at`.
     glm::vec3 origin(std::string_view id, glm::vec3 fallback) const;
+    // ... and without one: (0, 0, 0) - "not there", said once in the log - when the level does not say. For a place the level
+    // owns (every package's): the file is the one authority, no constant in code stands in for it (2026-12-13).
+    glm::vec3 origin(std::string_view id) const;
     bool loaded() const { return loaded_; }
 
     // The ground with the level's shapes laid over it: `h` the formula's ground at (x, z).

@@ -102,7 +102,7 @@ const PMat kPMats[] = {
 }  // namespace
 
 // Where the station's model stands (the level's file; gates.cpp, npc_world.cpp).
-glm::vec3 places_origin_power() { return places::home().origin("power_station", glm::vec3(power_station::kOriginX, power_station::kOriginY, power_station::kOriginZ)); }
+glm::vec3 places_origin_power() { return places::home().origin("power_station"); }
 
 // A group "<zone>.<material>[@<metres>]" of the power models: its material, its place in the world.
 // (power_lines.cpp dresses the towers with it too, at base 0.)
@@ -128,7 +128,7 @@ void VulkanEngine::power_init() {
     if (p_off() || power_) return;
     power_ = new PowerState();
     PowerState& P = *power_;
-    P.base = places::home().origin("power_station", glm::vec3(power_station::kOriginX, power_station::kOriginY, power_station::kOriginZ));      // (assets/world/home.places)
+    P.base = places::home().origin("power_station");      // (assets/world/home.places)
     const glm::vec3 b = P.base;
     place_package::records();     // (the packages are mounted: pkg:power_station/)
     const res::Blob blob = res::read("pkg:power_station/station.col");

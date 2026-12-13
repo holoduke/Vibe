@@ -634,7 +634,7 @@ void VulkanEngine::init_jeep() {
     //  behind the building. This one, the players', stood in the launch site's car park: it stands before the emergency
     //  wing now, beside the island, clear of the ambulances' ways - hospital.col `in` / `stop` / `out`.)
     if (!jeep_all_.empty() && jeep_all_.back()->dir == "assets/ambulance" && places::home().find("hospital")) {
-        const glm::vec3 at = places::home().origin("hospital", glm::vec3(1799.0f, 66.0f, 3960.0f));
+        const glm::vec3 at = places::home().origin("hospital");
         g_spot_cars.push_back({ jeep_all_.back(), glm::vec3(at.x + 38.6f, at.z - 16.5f, 3.14159265f) });      // (nose south, toward the way in)
     }
     // (2026-12-01: the quarry's tipper - npc/quarry.h; the truck's cab and chassis with a tipper body, a slow-revving
@@ -816,7 +816,7 @@ void VulkanEngine::init_jeep() {
                 if ((ss >> w) && w == "car" && (ss >> s.kind >> s.x >> s.y >> s.hd)) spots.push_back(s);
             }
         }
-        const glm::vec3 base = places::home().origin("airfield", glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ));
+        const glm::vec3 base = places::home().origin("airfield");
         for (const Spot& s : spots) {
             const size_t before = jeep_all_.size();
             if (s.kind == "tug") add("assets/tug", { 0.80f, 0.60f, 0.05f }, tug, -1.0f, -15);

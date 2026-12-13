@@ -8,7 +8,7 @@
 //   works_init         at start-up: the six bays and the gate from the package's sidecar (`bay x y z yaw`, `gate`)
 //   works_parts        the patches of fresh asphalt the teams laid (works_world.cpp)
 // Its people are the NPC world's: the package's depot.nav is an added site ("dress worker": npc_world.cpp).
-// Its doors are of the one door system: a row in doors.cpp kSites.
+// Its doors are of the one door system: its manifest's `doors` line (places/doors.cpp).
 //
 // Hooks: VIBE_NO_WORKS_DEPOT=1 (no road, no teams, no people; the model goes with VIBE_NO_PLACE=works_depot),
 // VIBE_LOG_PLACE=works_depot (streaming).
@@ -32,7 +32,7 @@ void VulkanEngine::works_init() {
     if (off || works_) return;
     works_ = new WorksState();
     WorksState& W = *works_;
-    W.base = places::home().origin("works_depot", glm::vec3(works_depot::kOriginX, works_depot::kOriginY, works_depot::kOriginZ));      // (assets/world/home.places)
+    W.base = places::home().origin("works_depot");      // (assets/world/home.places)
     const res::Blob blob = res::read("pkg:works_depot/depot.col");
     if (!blob.ok) { log::warnf("[works] the package works_depot has no depot.col - no repair teams (blender -b --python tools/works/make_depot.py)"); return; }
     const glm::vec3 b = W.base;

@@ -4,7 +4,7 @@
 // goods.png in texture slot kTexGoods): 130 invented products - boxes, cans, jars, bottles,
 // cartons, bags, sweets, books, cleaners, motor oil, small packs, tubs, cases, shipping cartons
 // - each at three levels of detail. WHERE they go is the station's own shelf file
-// (assets/gasstation/gasstation.shelf, written by tools/gasstation/make_gasstation.py): per
+// (assets/places/service_station/gasstation.shelf, written by tools/gasstation/make_gasstation.py): per
 // shelf its kind, its front edge, the way it faces, its depth and its clear height.
 //
 // THE FILL (once, deterministic: a hash per shelf): along each shelf's front edge a product is
@@ -326,9 +326,15 @@ void VulkanEngine::shop_poll() {
         // THE SITES: the service station's mart; the shopping centre (a place package's shelf file and its kit, when the
         // package is there - VIBE_NO_PLACE=mall or no packages: not)
         S.sites.emplace_back();
-        S.sites.back().name = "assets/gasstation/gasstation.shelf"; S.sites.back().origin = station_pos_; S.sites.back().reach = 400.0f;
+        {   // (its shelf file is the package's: the manifest's `shelf` line - engine/place_package.h)
+            const place_package::Package* st = place_package::open("service_station");
+            const std::string f = st ? st->file_of("shelf") : std::string();
+            if (f.empty()) log::warnf("[shop] the package service_station names no `shelf` file - the mart's shelves stay empty (tools/gasstation/make_gasstation.py)");
+            else S.sites.back().name = res::resolve(st->uri(f));
+        }
+        S.sites.back().origin = station_pos_; S.sites.back().reach = 400.0f;
         if (const place_package::Package* pk = std::getenv("VIBE_NO_PLACE_PACKAGES") ? nullptr : place_package::open("mall")) {
-            const std::string kit = res::resolve(pk->uri("mall.kit")), shelf = res::resolve(pk->uri("mall.shelf"));
+            const std::string kit = res::resolve(pk->uri("mall.kit")), shelf = pk->file_of("shelf").empty() ? std::string() : res::resolve(pk->uri(pk->file_of("shelf")));
             const glm::vec3 at = places::home().origin("mall", glm::vec3(0.0f));
             if (!kit.empty() && !shelf.empty() && at != glm::vec3(0.0f) && load_kit(kit.c_str(), S.kit, kTexMall + 1)) {
                 S.sites.emplace_back();

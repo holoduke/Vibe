@@ -771,7 +771,7 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     S.cols_owner.insert(S.cols_owner.end(), P.cols.size(), slot);
     ++S.cols_gen;
     if (P.arrived) {      // (a package that arrived while the game runs: the doors of its designs, hung now - places/doors.cpp)
-        bool doors = false;
+        bool doors = !pk.file_of("doors").empty();
         for (const place_package::Plot& q : pk.plots) doors = doors || !pk.designs[size_t(q.design)].doors.empty();
         if (doors) wdoor_package_arrived(pk.id);
     }

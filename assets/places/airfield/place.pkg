@@ -21,6 +21,7 @@ level far                   draw far:*
 col airfield.col
 col vehicles.col
 nav airfield.nav
+doors airfield.doors      # (2026-12-13: named here - places/doors.cpp hangs every package's `doors` at the place's `at`)
 roomlights 110 150
 # slots: 24 concrete, 26 oak, 27 polished concrete, 28 board-marked concrete, 29 woven fabric, 38 asphalt, 40 ribbed
 # cladding, 48..52 room surfaces; -1 painted, -2 bare steel, -3 glass, -4 chrome, -6 the cars' paint

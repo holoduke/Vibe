@@ -205,7 +205,7 @@ void VulkanEngine::airfield_init() {
     if (af_off() || airfield_) return;
     airfield_ = new AirfieldState();
     AirfieldState& A = *airfield_;
-    A.base = places::home().origin("airfield", glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ));      // (assets/world/home.places)
+    A.base = places::home().origin("airfield");      // (assets/world/home.places)
     place_package::records();     // (the packages are mounted: pkg:airfield/)
     const glm::vec3 b = A.base;
     // The aircraft's stands, and how high the aircraft stand on their gear (the package's sidecars; everything else in

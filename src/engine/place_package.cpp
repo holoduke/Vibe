@@ -40,6 +40,7 @@ const Colour* Package::colour(int set, std::string_view material) const {
     return nullptr;
 }
 std::string Package::file_of(std::string_view kind) const { for (const auto& o : other) if (o.first == kind) return o.second; return {}; }
+std::vector<std::string> Package::files_of(std::string_view kind) const { std::vector<std::string> v; for (const auto& o : other) if (o.first == kind) v.push_back(o.second); return v; }
 
 std::vector<std::string> Package::named_files() const {
     std::vector<std::string> v;
@@ -110,7 +111,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
-        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex") {      // (navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
+        } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex" || kw == "doors" || kw == "shelf" || kw == "lights") {      // (doors, shelf, lights: the side files of the place's behaviour, 2026-12-13 - place_package.h; navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
             std::string f;
             if (!(ls >> f) || !path_ok(f)) return fail(kw + " <file inside the package>");
             if (kw == "places") { if (!p.places.empty()) return fail("one places file"); p.places = f; }
@@ -551,7 +552,7 @@ void record_of(const Package& p, Record& r) {
     if (p.plot_given) r.box = glm::vec4(p.boxes[0].x0, p.boxes[0].z0, p.boxes[0].x1, p.boxes[0].z1);
     r.reach = 0.0f;
     for (const Stream& s : p.streams) r.reach = std::max(r.reach, s.free_m);
-    r.doors = false;
+    r.doors = !p.file_of("doors").empty();
     for (const Plot& q : p.plots) r.doors = r.doors || !p.designs[size_t(q.design)].doors.empty();
     r.places_text.clear(); r.roads_text.clear(); r.places_file.clear(); r.roads_file.clear();
     if (!p.places.empty()) { const res::Blob b = res::read("file:" + p.root + "/" + p.places); if (b.ok) { r.places_text = std::string(b.text()); r.places_file = p.places; } }
