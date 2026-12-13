@@ -73,6 +73,10 @@ while ($i < $e) {
             my $why = '';
             $why = 'return' if grep { leaves($_) } split /\n/, $code;
             $why ||= 'goto' if $code =~ /\bgoto\b/;
+            # (the statement's end is found by its indent: where the source is indented otherwise, the braces do not add up)
+            (my $bare = $code) =~ s/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)+'//g;
+            my $opens = () = $bare =~ /\{/g; my $closes = () = $bare =~ /\}/g;
+            $why ||= 'indented oddly' if $opens != $closes;
             $why ||= 'seh / alloca' if $code =~ /\b(__try|_alloca|alloca|va_start)\b/;
             $why ||= 'already a part' if $l[$i - 1] =~ /fn_part/ || $l[$i] =~ /fn_part/;
             $why ||= 'an else follows' unless $ok;

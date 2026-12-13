@@ -1267,7 +1267,7 @@ endif()
 # The optimiser's time grows far faster than a function's length. Measured 2026-12-13 (MSVC 14.44, /d2cgsummary):
 #   anim/character_animator.cpp   787 s, of which CharacterAnimator::arms (1000 lines)  784 s
 #   vk_engine/npc_world.cpp       255 s, of which VulkanEngine::npc_pose (1740 lines)   ~250 s
-#     (npc_pose was cut into fn_part pieces the same day: 10 s at full optimisation, and off this list)
+#     (npc_pose was cut into fn_part pieces the same day: about 16 s at full optimisation, and off this list)
 # and every header either includes waits for it. /d2ReducedOptimizeHugeFunctions (the compiler's own switch for
 # this: functions of more than 20 000 instructions get the cheaper optimiser passes; everything else in the file
 # is compiled as before) makes them 48 s and 42 s. Inlining level makes no difference (/Ob1: 766 s).
