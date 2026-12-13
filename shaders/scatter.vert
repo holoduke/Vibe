@@ -97,6 +97,11 @@ void main() {
     // transform below (tilted onto the slope, sunk by its share), its colour a factor round the ground's tone (scatter.frag).
     bool  carpet = pc.grass_params.y > 0.5 && int(inUv.x + 0.5) == 40;
     if (carpet) { placed = true; scale = abs(scale); }
+    // THE WILD FLORA (2026-12-13; tuft_place.comp flora_place): the flowers, ferns, shrubs it places in the lists of the hand-placed
+    // plants come with a negative size and their dissolve packed into the red (as the tufts'); they shrink by it.
+    bool  flora = pc.grass_params.y > 0.5 && !tuft && !debris && !sea && !carpet && scale < 0.0;
+    float flora_fade = 1.0;
+    if (flora) { placed = true; scale = abs(scale); flora_fade = (255.0 - floor(tint.r)) / 255.0; tint.r = fract(tint.r) / 0.99; tint.g = tint.g / 0.99; }
     float dissolve = 1.0;
     if (tuft) {
         scale = abs(scale);
@@ -161,7 +166,7 @@ void main() {
     // limit: from 35 % of the reach a growing share (up to 70 %) shrinks
     // away, chosen by a per-plant hash, and the rest grows a little so a
     // flower drift keeps its colour.
-    if (placed) fade = 1.0;
+    if (placed) fade = flora ? flora_fade : 1.0;
     else if (pc.grass_params.y > 0.5) {
         float thin = smoothstep(reach * 0.35, reach * 0.9, dist) * 0.7;
         float ph = fract(sin(dot(base.xz, vec2(12.9898, 78.233))) * 43758.5453);

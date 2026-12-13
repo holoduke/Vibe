@@ -892,8 +892,8 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages,
                                0, sizeof(PushConstants), &ppc);
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
-                if (scatter_.plant_count[sp] == 0 && sp != 15 && sp < 17) continue;      // (the grass placed on the GPU is in no list here)
-                if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : sp >= ScatterSet::kStoneSpecies0 ? 512u : sp >= ScatterSet::kPlumeSpecies ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
+                if (scatter_.plant_count[sp] == 0 && sp == 16) continue;      // (the grass and THE WILD FLORA placed on the GPU are in no list here: species 0..15, 17.. may have none of their own)
+                if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) ? 512u : (sp == ScatterSet::kPlumeSpecies || sp == ScatterSet::kHeatherSpecies) ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
                 ppc.grass_params.x = plant_max_d(sp);   // per-group draw distance (settings)
                 // (the two grass meshes: height, blades, root radius, root depth - tuft_cd.glsl)
                 if (sp == 15 || sp == 17 || sp == 18) { const float* s = sp == 15 ? ScatterSet::kTuftShape : sp == 17 ? ScatterSet::kTurfShape : ScatterSet::kMeadowShape; ppc.tex_params = glm::vec4(s[0], s[1], s[2], s[3]); }

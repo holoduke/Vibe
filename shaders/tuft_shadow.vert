@@ -67,6 +67,20 @@ void main() {
         gl_Position = pc.mvp * vec4(w, 1.0);
         return;
     }
+    // THE WILD FLORA (2026-12-13; parts 0..7 placed by tuft_place.comp flora_place): turned about the vertical, shrunk by its dissolve -
+    // no sway in the shadow (a few centimetres; the colour pass sways it).
+    if (inPosScale.w < 0.0 && int(inUv.x + 0.5) < 8) {
+        vec2 dd = base.xz - pc.model[0].xz;
+        if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        float sz = -inPosScale.w * (255.0 - floor(inRotTint.y)) / 255.0;
+        if (sz < pc.model[0].w * 0.002) return;
+        float c = cos(inRotTint.x), s = sin(inRotTint.x);
+        vec3 lp = inPos * sz;
+        vec3 w = base + vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z);
+        if (pc.grass_params.w > 0.5) w.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
+        gl_Position = pc.mvp * vec4(w, 1.0);
+        return;
+    }
     // (12: a heather sprig - the heath's cushions shade the ground; its plume grass is a haze of hairs and casts none)
     if (inPosScale.w >= 0.0 || (int(inUv.x + 0.5) != 8 && int(inUv.x + 0.5) != 10 && int(inUv.x + 0.5) != 12)) return;
     float size = -inPosScale.w;

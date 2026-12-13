@@ -164,6 +164,7 @@ its local variables and are not self-contained.
 | Round towers' stonework | `shaders/cube_main_surfaces.glsl` (static-mesh branch) |
 | Tree look (crown shading, leaf cards) | `shaders/cube.frag` (foliage block after the includes); tree shapes: `world_props_meshes.inl`; where trees stand: `world_props.cpp` |
 | A flower / plant / water lily shape | `scatter_plant_meshes.inl`; its colours: `shaders/scatter.frag`; where it grows: `scatter.cpp` |
+| Wild flowers, ferns, shrubs over the whole procedural world (the plant communities: coast, meadow, wet, woodland floor, hill heath, alpine, rare patches) | the rule: `shaders/flora_community.glsl` = `engine/flora_community.h` (KEEP IN STEP; tests `[flora]`); placed by `shaders/tuft_place.comp flora_place` (plant_gpu.cpp kind 14, the flora grid); its own plants (sea thrift, gorse, cushion, bramble): `scatter_flora_meshes.inl`; "The wild flora" below |
 | Ground colour, pebbles, puddles, shore | `shaders/terrain_rm_shading_helpers.glsl`, `terrain_rm_pebbles.glsl`, tail of `terrain_raymarch.frag` |
 | Water surface, foam, lake bed | `shaders/terrain_rm_water.glsl` + `terrain_rm_main_water.glsl` (the water part of main()) |
 | Lawn grass | `shaders/grass_raymarch.frag` |
@@ -17183,3 +17184,61 @@ it. make it realistic and nice. maybe the water below more blueish because of sa
   deep). A heightfield has no overhangs or caves; the beds are 1.2 m tile steps, softened by bilinear reading. The
   cliff-wall cells made before the tiles have streamed in (1.8 km reach) keep the old ground until made again. In a
   chart other than home's the tiles still apply (regions work anywhere); the colour zone is by home coordinates.
+## The wild flora: plant communities over the procedural world (2026-12-13, agent "flora")
+
+The owner: "we have much more foliage at the castle with flowers and other stuff ... in our procedural world we have those
+as well ... near coast different ones than more land inwards, same for height differences, and random areas that have more
+or less of something ... make it part of the algorithm."
+
+- **What there was.** The castle's richness is `scatter.cpp`: CPU-placed species 0..14 (fern, daisy, poppy, bluebell,
+  cornflower, buttercup, lupin, reed, clover, plantain, dandelion, nettle, foxglove, thistle, mushrooms) in a square of
+  280 m round the origin only, plus water lilies and the river's own plants (`river_plants.h`). Beyond it the world had only
+  the GPU kinds of `tuft_place.comp`: long tufts, turf (+ far turf), the meadow in the four hand-set flower fields, the heath
+  in its two boxes, debris, the stone carpet, the sea's life.
+- **The rule** (`shaders/flora_community.glsl` = `engine/flora_community.h`, KEEP IN STEP; tests `[flora]` check the tables
+  match): per candidate, the ground's facts (height, height over the LOCAL water - the sea grid's level -, the sea's weight,
+  slope, how much the face turns to the sun (+z), the forest's density, the distance to a river) give six community weights
+  that sum to one, smooth everywhere: **coast** (sea weight, < 8 - 20 m over it), **alpine** (over 105 - 130 m, sunny faces
+  higher, or a rocky slope over 30 - 40 degrees), **wet** (within 0.4 - 2.6 m of the water, or 6 - 22 m of a river),
+  **woodland floor** (forest 0.22 - 0.55), **hill heath** (46 - 66 m, or 14 - 26 degree slopes), **meadow** (the rest), and
+  inside the meadow and the heath the **rare patch** (a peak of a 75 m noise: a lupin stand, a poppy field, a foxglove glade or
+  a bramble thicket by its 150 m cell). One die picks the community (the border between two is a dither), one whether
+  anything grows (the community's density x a 38 m "more or less" patch noise x 61 m clearings), one the species: each
+  community's eight slots weighted by their own 24 m drift noise (drifts of one flower) and by the season (spring flowers -
+  bluebell, anemone - in spring, fungi in autumn, flowers few in winter; petals brown in autumn).
+- **The slots** (32): coast - marram (the tuft mesh, grey-green, own colour), sea thrift*, sea campion, sea holly, horned
+  poppy, gorse*, plantain, clover; meadow - poppy, buttercup, daisy, cornflower, clover, dandelion, plantain, lupin; wet -
+  reed (at the edge only), yellow flag, meadowsweet, purple loosestrife, fern, buttercup, nettle, clover; woodland - fern,
+  bluebell, wood anemone, foxglove, fungi, nettle, bramble*, daisy; hill - heather (the heath's mesh, own colour), gorse*,
+  bilberry*, bent grass (tuft, straw), harebell, thrift*, buttercup, clover; alpine - moss campion*, gentian, saxifrage, bent
+  grass, thrift*, harebell, bilberry*. (*: new meshes, `scatter_flora_meshes.inl`, species 45..48: sea thrift (cushion +
+  pompoms), gorse (spiny shrub, yellow), cushion (low dome, tiny flowers), bramble (arching canes, white flowers); a few
+  hundred triangles each, far levels by the simplifier.) Other "new" plants are the castle's meshes in new colours: the
+  instance colour is the petals' (`scatter.frag` part 4).
+- **Placement**: one more kind of `tuft_place.comp` (plant_gpu.cpp kind 14, `P_CAP.w` 10, `flora_place`): range 80 m,
+  1.8 candidates a m2, thinned with distance like the meadow (share 0.25 keeps its size), the projected-size cut, culled by
+  frustum and Hi-Z, records into the lists of the slot's mesh (`flora::kRoom` = 5000 a list and level for species 0..14,
+  45..48; marram / bent grass into the tufts' list, heather into the heath's - none when the heath is off). Exclusions as the
+  turf's: the lawn mask (home tile) / the near ground's grass alpha (beyond: roads, paths, paving, a place's `nograss`, a
+  tree's foot are 0), the hard ground's rects and capsules with 2.5 m margin, the water (0.15 m over the local level), the
+  heath's own drifts, the stone carpet's thick patches, the open ground's bare features, cars, craters, the snow line and
+  winter's cover. On the home chart the castle's square (250 - 290 m) is left to scatter.cpp.
+- **The flora grid** (plant_gpu.cpp, after the hard ground's rows; its start in `spec[0].w`): 28 x 28 nodes 8 m apart round
+  the camera, `world_forest` (the streamed trees' rule) and `world_river_distance`, kept in a toroidal cache, at most 40
+  new nodes a frame. On the home tile the forest is also the tree cover picture (`u_shade.r`).
+- **From afar**: the far turf (kind 9) takes half the colour of the flower its ground's community picks there (the same rule
+  and dice; not in woods) - a poppy field reads red, a lupin stand pink from 300 m. `spec[1].w`, `spec[2].w`: autumn and
+  winter shares for it.
+- **Drawing**: `scatter.vert` reads a negative size on parts 0..7 as GPU-placed (dissolve in the red, as the tufts);
+  `tuft_shadow.vert` casts them into the near clutter map (rigid, no sway); `world_render.cpp` draws species 0..14 also when
+  they have no CPU plants.
+- **Measured** (1280 x 720, render scale 0.5, the views of `VIBE_FIND_FLORA`, the same views with `VIBE_NO_FLORA=1`): the
+  placement 0.02 - 0.04 ms, the colour pass +0.0 - 0.15 ms, the near shadow map +0.0 - 0.1 ms; the GPU sum +0.0 - 0.24 ms a
+  view (worst the lupin patch). CPU: the flora grid up to 0.5 ms on the frame after a teleport, ~0 when walking. Memory: the
+  lists 19 x 3 x 5000 x 32 B = 9 MB, the four meshes < 0.2 MB.
+- **Hooks**: `VIBE_NO_FLORA=1` (none of it), `VIBE_TEST_FLORA=<0..6>` (one community everywhere),
+  `VIBE_FIND_FLORA=<x>,<z>,<r>` (logs the purest open spots of each community).
+- **Open**: the far turf beyond the flora grid (108 m) does not know the forest (meadow colours could show in a wood's far
+  turf; the trees hide most of it); the terrain's own colour beyond the far turf (560 m) has no community tint; the home
+  tile's lawn mask lets grass grow on some paved shoulders (seen where the turf's altitude cut hid it) - the flora keeps
+  2.5 m off the hard ground's capsules, not a full fix; no seasonal colour change of ferns / bracken.

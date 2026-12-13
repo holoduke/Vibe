@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1270 hooks.
+1273 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -131,6 +131,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_FEET_AT` | `engine/vk_engine/game_loop_test.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_FEET_PADS` | `engine/vk_engine/game_loop_test.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_FIELD_LIM_VIEW` | `engine/vk_engine/core/descriptors.cpp` | VIBE_FIELD_LIM_VIEW=1: the meadow's limit for the ground by the frame's field of view, as before 2026-12-07 (to compare: the baked ground is then made again ... | Levels of detail, grouping, streaming and the woods' culling: measured, one cause fixed (2026-12-07) |
+| `VIBE_FIND_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_FIND_FLORA=<x>,<z>,<radius>: log the purest spot of each wild-flora community round (x, z) (coast, meadow, wet, wood, hill, alpine, rare) | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |
 | `VIBE_FIND_STONY` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_FIND_STONY=<x>,<z>,<radius>: log the stoniest scree / rock / level spots round (x, z) by the stone carpet's rule (test pictures) | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_FIRE_SPRITES` | `engine/vk_engine/car_smoke.cpp` | VIBE_FIRE_SPRITES=1: a burning car's flames as sprites again (car_crashfx.cpp), not burning gas in the smoke volume (before 2026-12-07) | Crash spectacle: wheels off, glass, sparks, engine fires (2026-12-05) |
 | `VIBE_FOAM_SPLAT` | `engine/vk_engine/water/water_solver.cpp` | VIBE_FOAM_SPLAT=<k>: the cover one particle a cell gives, 1 - e^(-k N) (default 0.15; 0 = off) | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
@@ -513,6 +514,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_FIELD_TINT` | `engine/vk_engine/core/descriptors.cpp` | placement puts the meadow (plant_gpu.cpp: home's chart only). VIBE_NO_FIELD_TINT=1: none. | Levels of detail and shader builds |
 | `VIBE_NO_FINGER_WRAP` | `engine/vk_engine/player_body.cpp` | VIBE_NO_FINGER_WRAP=1: the support fingers as the animator closed them on the canonical skeleton, not again on the body's own fingers (as before 2026-12-10, ... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_NO_FLASH_SHADOWMAP` | `engine/vk_engine/core/descriptors.cpp` | A/B test hook |  |
+| `VIBE_NO_FLORA` | `engine/flora_community.h` | VIBE_NO_FLORA=1: no wild flora (plant_gpu.cpp gives its lists no room; the far turf no flower colour) | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |
 | `VIBE_NO_FLYOVER_ABUTMENTS` | `engine/vk_engine/places/bridges.cpp` | VIBE_NO_FLYOVER_ABUTMENTS=1: no concrete block under a flyover's foot (the bare end of the ramp's shelf, to compare) | Terrain leftovers: the flyover's foot, the deck's ends, a sign's far card (2026-12-12, agent "terr3", second round) |
 | `VIBE_NO_FOAM_DRIFT` | `engine/vk_engine/water/water_solver.cpp` | the long-lived drift foam: water_solver.comp z | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_NO_FOAM_LIFT` | `engine/vk_engine/water/water_wet.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
@@ -1043,6 +1045,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_FLIGHT` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  | Leaving the planet (state: 2026-11-18) |
 | `VIBE_TEST_FLOAT_BOX` | `engine/vk_engine/water/water_fx.cpp` |  |  |
 | `VIBE_TEST_FLOAT_STONE` | `engine/vk_engine/water/water_fx.cpp` |  |  |
+| `VIBE_TEST_FLORA` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one | The wild flora: plant communities over the procedural world (2026-12-13, agent "flora") |
 | `VIBE_TEST_FLY` | `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_FLY=<degrees up>: from frame 60 the fly key is pressed once and forward held, the view that many degrees above level - the player's own free flight... | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FOCUS_AT` | `engine/vk_engine/render/frame.cpp` |  | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_TEST_FOLIAGE` | `engine/vk_engine/core/settings.cpp` | VIBE_TEST_FOLIAGE=<0..4>, VIBE_TEST_SHADOWS=<0..2>: a level, whatever the file says - measurements | Round of 2026-11-22, evening: car park, bridge, lights, screens, quality levels |

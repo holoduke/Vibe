@@ -29,6 +29,7 @@
 #include <cstring>
 #include "engine/heath.h"
 #include "engine/stone_carpet.h"
+#include "engine/flora_community.h"
 #include "engine/highway.h"
 #include "engine/road_surface.h"
 
@@ -38,10 +39,11 @@ namespace {
 constexpr int kLevels = 3;
 // The kinds of grass tuft_place.comp places (the game: the objects of a placement group), and
 // how many vec4 each has after the species table in the buffer at binding 3.
-constexpr int kGrassKinds = 14;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
+constexpr int kGrassKinds = 15;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
                                          // 4..8 = the sea's life (species 30..34: sea grass, kelp, fish shoals, gulls, kelp rafts - tuft_place.comp "THE SEA"), 9 = the far turf (species 17 again: THE FAR TURF),
                                          // 10..12 = THE HEATH (engine/heath.h): plume grass (species 35), heather (36), rusty tussocks (the long tuft's mesh, 15)
                                          // 13 = THE STONE CARPET (engine/stone_carpet.h): stones on rocky ground (species 37..44, one per shape)
+                                         // 14 = THE WILD FLORA (engine/flora_community.h): the plant communities - species 0..14, 45..48 (+ 15, 36), one per slot
 constexpr int kGrassParams = 17;      // (= tuft_place.comp P_* rows; 14: the projected-size cut; 15: P_PICK; 16: P_FAR)
 constexpr uint32_t kTuftRoom = 60000u, kTurfRoom = 150000u, kMeadowRoom = 120000u, kDebrisRoom = 16000u, kPlumeRoom = 30000u, kHeatherRoom = 90000u;      // room in each list of the species
 constexpr uint32_t kSeaRoom[5] = { 40000u, 12000u, 2000u, 256u, 512u };      // sea grass, kelp, fish shoals, gulls, kelp rafts
@@ -49,6 +51,8 @@ constexpr uint32_t kSeaRoom[5] = { 40000u, 12000u, 2000u, 256u, 512u };      // 
 const float kDebrisShape[4] = { 0.05f, 0.0f, 0.25f, 0.0f };
 // (the stone carpet's: 0.2 m high at size 1 - unused, it culls by its own sphere - tuft_place.comp carpet_place)
 const float kStoneShape[4] = { 0.2f, 0.0f, 0.5f, 0.0f };
+// (the wild flora's: unused but the culling column - each plant's own height comes from its slot, flora_community.glsl)
+const float kFloraShape[4] = { 0.6f, 0.0f, 0.5f, 0.0f };
 // (the sea's: the height at size 1 and the reach the motion takes it to - the culling sphere: the
 //  sway of the weed, the shoal's wander, the gull's circle)
 const float kSeaShape[5][4] = { { 0.9f, 0.0f, 0.5f, 0.0f }, { 1.6f, 0.0f, 0.8f, 0.0f }, { 1.0f, 0.0f, 4.2f, 0.0f },
@@ -111,6 +115,7 @@ void VulkanEngine::init_plant_gpu() {
     pg_->heather_room = tufts_gpu && !heath::hook_off() ? kHeatherRoom : 0u;
     pg_->debris_room = tufts_gpu ? kDebrisRoom : 0u;
     pg_->carpet_room = tufts_gpu && !scarpet::hook_off() ? scarpet::kRoom : 0u;      // (THE STONE CARPET, species 37..44; dispatched while rt_.ground_debris)        // (the small debris, species 19..29: ground_fx; dispatched while rt_.ground_debris)
+    pg_->flora_room = tufts_gpu && !flora::hook_off() ? flora::kRoom : 0u;         // (THE WILD FLORA: room in the lists of species 0..14 and 45..48 - VIBE_NO_FLORA)
     {   // (the sea's life: VIBE_NO_SEAWEED - sea grass, kelp, kelp rafts; VIBE_NO_SEA_LIFE - fish, gulls)
         const bool no_weed = std::getenv("VIBE_NO_SEAWEED") != nullptr, no_life = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;
         for (int k = 0; k < 5; ++k)
@@ -138,7 +143,7 @@ void VulkanEngine::init_plant_gpu() {
             c.firstInstance = base;
             base += scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
                                                 sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
-                                                sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
+                                                (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
         }
     }
     pg_->packed_cap = std::max(base, 1u);
@@ -154,7 +159,7 @@ void VulkanEngine::init_plant_gpu() {
     if (mp) std::memcpy(mp, tmpl.data(), size_t(cmd_bytes));
     vmaFlushAllocation(allocator_, pg_->tmpl_alloc, 0, VK_WHOLE_SIZE);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
-    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
+    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
     pg_->spec_mapped = this;       // (only says: the path is up)
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
@@ -448,11 +453,56 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             }
         }
     }
+    // VIBE_FIND_FLORA=<x>,<z>,<radius>: once, the purest spot of each of THE WILD FLORA's communities round (x, z) by its rule
+    // (engine/flora_community.h) on the CPU's ground - test pictures
+    if (static const char* ff = std::getenv("VIBE_FIND_FLORA"); ff && place) {      // VIBE_FIND_FLORA=<x>,<z>,<radius>: log the purest spot of each wild-flora community round (x, z) (coast, meadow, wet, wood, hill, alpine, rare)
+        static bool done = false;
+        float cx = 0.0f, cz = 0.0f, R = 1500.0f;
+        if (!done && std::sscanf(ff, "%f,%f,%f", &cx, &cz, &R) >= 2) {
+            done = true;
+            struct Spot { float s, x, z, h; };
+            std::vector<Spot> best[flora::kComm];
+            const float wl = rt_.water_level;
+            for (float z = cz - R; z <= cz + R; z += 16.0f)
+                for (float x = cx - R; x <= cx + R; x += 16.0f) {
+                    if (std::max(std::abs(x), std::abs(z)) < flora::kCastleSquare1) continue;
+                    if (world_highway_distance(x, z) < 25.0f) continue;
+                    const float h = sample_terrain_height(x, z);
+                    const float hx = sample_terrain_height(x + 2.0f, z), hz = sample_terrain_height(x, z + 2.0f);
+                    const glm::vec3 n = glm::normalize(glm::vec3(h - hx, 2.0f, h - hz));
+                    flora::Ground g;
+                    g.x = x; g.z = z; g.h = h;
+                    g.sea = water_sea_weight(x, z);
+                    g.hw = h - (wl + water_level_off(x, z));
+                    if (g.hw < 0.3f) continue;
+                    g.slope = std::acos(std::min(n.y, 1.0f)) * 57.2958f;
+                    g.sunny = n.z;
+                    g.forest = std::clamp(world_forest(x, z, h, n.y, wl), 0.0f, 1.0f);
+                    g.river = world_river_distance(x, z);
+                    float w[flora::kComm];
+                    flora::weights(g, w);
+                    for (int c = 0; c < flora::kComm; ++c) if (w[c] > 0.5f && (c == flora::kWood || g.forest < 0.05f)) best[c].push_back({ w[c] - 0.0001f * std::hypot(x - cx, z - cz), x, z, h });
+                }
+            static const char* kName[flora::kComm] = { "coast", "meadow", "wet", "wood", "hill", "alpine", "rare" };
+            for (int c = 0; c < flora::kComm; ++c) {
+                std::sort(best[c].begin(), best[c].end(), [](const Spot& a, const Spot& b) { return a.s > b.s; });
+                std::vector<Spot> picked;
+                for (const Spot& s : best[c]) {
+                    bool close_by = false;
+                    for (const Spot& p : picked) close_by |= std::hypot(p.x - s.x, p.z - s.z) < 150.0f;
+                    if (close_by) continue;
+                    picked.push_back(s);
+                    log::infof("[flora] %s: weight %.2f at (%.0f, %.1f, %.0f)", kName[c], double(s.s), double(s.x), double(s.h), double(s.z));
+                    if (picked.size() >= 4) break;
+                }
+            }
+        }
+    }
     // Per species: where its plants lie and how far it is drawn (a setting). After them: the
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t grass_pts[kGrassKinds] = {};
     {
-        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows] = {};
+        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows] = {};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
             spec[sp] = glm::vec4(float(scatter_.plant_first[sp]), float(scatter_.plant_count[sp]), plant_max_d(sp), 0.0f);
         // The numbers the game keeps per kind of plant and per quality setting (they are not in
@@ -558,8 +608,17 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
               1.0f, 0.0f, 0.0f, 62.0f,
               scarpet::kSizeMin, scarpet::kSizeMax, scarpet::kLod0Px, 1.0f, 0.0f, 1.0f, 1.0f, kStoneShape, 9,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
+            // THE WILD FLORA (2026-12-13; tuft_place.comp flora_place, shaders/flora_community.glsl): the plant communities
+            // over the procedural world - every candidate picks its community, whether it grows and its species by rule;
+            // thinned with distance as the meadow is (close by every plant, from a fifth of the range a growing share
+            // shrinks away and the quarter that stays grows). Species, colours and sizes: the rule's slots.
+            { 0, float(pg_->flora_room), flora::kRange, flora::kCandidates * gdens,
+              1.0f, 0.0f, 0.0f, 42.0f,
+              1.0f, 1.0f, 0.0f, 0.25f, 0.10f, 0.20f, 0.85f, kFloraShape, 10,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
         };
         const int kFarTurf = 9;
+        const int kFlora = 14;
         const bool heath_on = pg_->heather_room > 0;
         // The sea grid round the camera (tuft_place.comp sea_at): nodes kept in a toroidal cache, a
         // node worked out only when it first comes into the window (each costs the CPU's continent
@@ -650,6 +709,44 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             }
             spec[H0] = glm::vec4(float(nr), float(nc), 0.0f, 0.0f);
         }
+        // THE FLORA GRID (2026-12-13; flora_community.glsl fl_grid): the forest's density and the distance to a river round
+        // the camera - the same world_forest the streamed trees stand by, so the woodland floor's plants are under the trees -
+        // kGridN x kGridN nodes kGridStep apart after the hard ground's rows, two a vec4. A node is worked out once, when it
+        // first comes into the window (at most kGridFreshMax a frame; one not yet worked out reads as open, far from a river).
+        // Its start in `par` goes in the species table's first row (.w - plant_cull.comp reads only .xyz).
+        const int FG = SB + kSeaRows + kCraterRows + kCarRows + kHardRows;
+        if (place && pg_->flora_room > 0) {
+            CPU_SCOPE("+pl-flora");
+            constexpr int N = flora::kGridN;
+            constexpr float st = flora::kGridStep;
+            if (pg_->flora_cache.size() != 32u * 32u) pg_->flora_cache.assign(32u * 32u, glm::vec4(1e9f, 1e9f, 0.0f, 1e4f));
+            const glm::vec2 org = glm::vec2(std::floor(fv.eye_pos.x / st) - float(N / 2 - 1), std::floor(fv.eye_pos.z / st) - float(N / 2 - 1)) * st;
+            const float wl = rt_.water_level;
+            int fresh = 0;
+            for (int j = 0; j < N; ++j)
+                for (int i = 0; i < N; ++i) {
+                    const float x = org.x + float(i) * st, z = org.y + float(j) * st;
+                    const int ix = int(std::floor(x / st + 0.5f)), iz = int(std::floor(z / st + 0.5f));
+                    glm::vec4& C = pg_->flora_cache[size_t(((iz % 32) + 32) % 32) * 32u + size_t(((ix % 32) + 32) % 32)];
+                    if ((C.x != x || C.y != z) && fresh < flora::kGridFreshMax) {
+                        const float h = world_ground_height(x, z, wl, 8);
+                        const float hx = world_ground_height(x + 4.0f, z, wl, 8), hz = world_ground_height(x, z + 4.0f, wl, 8);
+                        const float ny = 1.0f / std::sqrt(1.0f + ((hx - h) * (hx - h) + (hz - h) * (hz - h)) / 16.0f);
+                        C = glm::vec4(x, z, h > wl + 1.0f ? std::clamp(world_forest(x, z, h, ny, wl), 0.0f, 1.0f) : 0.0f, std::min(world_river_distance(x, z), 1e4f));
+                        ++fresh;
+                    }
+                    const bool ok = C.x == x && C.y == z;
+                    const int n = j * N + i;
+                    spec[FG + 1 + n / 2][(n & 1) * 2 + 0] = ok ? C.z : 0.0f;
+                    spec[FG + 1 + n / 2][(n & 1) * 2 + 1] = ok ? C.w : 1e4f;
+                }
+            spec[FG] = glm::vec4(org, st, float(N));
+            spec[0].w = float(FG);
+            // (and the season for the far turf's flower colours, tuft_place.comp THE WILD FLORA FROM AFAR: .w of rows 1, 2 - autumn, winter)
+            const float ssum = std::max(season_w_[0] + season_w_[1] + season_w_[2] + season_w_[3], 1e-3f);
+            spec[1].w = season_w_[2] / ssum;
+            spec[2].w = season_w_[3] / ssum;
+        }
         // (the cars near the eye: kCarRows above - the players' and parked cars, and the traffic's that have a model)
         {
             std::vector<std::pair<float, const JeepState*>> near_cars;
@@ -687,7 +784,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (k == kFarTurf && (K.range <= 0.0f || veglod::hook_old_turf())) continue;      // (the far turf: not at a low grass distance, nor with the old turf)
             if (K.lawn == 3 && !rt_.ground_debris) continue;        // (the debris: ground_fx's switch)
             if (K.lawn == 9 && !rt_.ground_debris) continue;        // (the stone carpet: the ground detail's switch too)
-            if (K.lawn >= 4 && K.lawn != 6 && K.lawn != 9 && !pg_->sea_near) continue;      // (the sea's: none away from the sea - the fish swim in any deep water)
+            if (K.lawn >= 4 && K.lawn != 6 && K.lawn != 9 && K.lawn != 10 && !pg_->sea_near) continue;      // (the sea's: none away from the sea - the fish swim in any deep water)
             if (K.heath) {              // (the heath's kinds: not dispatched away from its two boxes)
                 if (heath::box_distance(fv.eye_pos.x, fv.eye_pos.z) > K.range) continue;
             } else
@@ -777,6 +874,16 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // (tuft_place.comp P_FAR: the far turf's growth and where it dissolves in - the near turf's own dissolve band)
             P[16] = k == kFarTurf ? glm::vec4(veglod::far_turf_growth(), veglod::far_turf_fade_in0(rt_.grass_raymarch_distance), veglod::far_turf_fade_in1(rt_.grass_raymarch_distance), veglod::kFarTurfLimit)
                                   : glm::vec4(0.0f);
+            if (k == kFlora) {
+                // (THE WILD FLORA, tuft_place.comp flora_place: P_FIELD(0) the season's weights - spring, summer, autumn, winter;
+                //  P_FIELD(1) .x a community forced everywhere (VIBE_TEST_FLORA=<0..6>: coast, meadow, wet, wood, hill, alpine, rare;
+                //  -1 = by the rule), .y 1 = the home chart (the castle's hand-scattered square is left to scatter.cpp))
+                static const char* tfl = std::getenv("VIBE_TEST_FLORA");      // VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one
+                P[9]  = glm::vec4(season_w_[0], season_w_[1], season_w_[2], season_w_[3]);
+                P[10] = glm::vec4(tfl ? float(std::clamp(std::atoi(tfl), 0, flora::kComm - 1)) : -1.0f, globe::current().home ? 1.0f : 0.0f, pg_->heather_room > 0 ? 1.0f : 0.0f, 0.0f);
+                P[11] = glm::vec4(0.0f);
+                P[15].z = heath_near ? 1.0f : 0.0f;
+            }
         }
         vkCmdUpdateBuffer(cmd, pg_->spec_buf, 0, sizeof(spec), spec);
     }
@@ -896,7 +1003,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, carpet ? 3.0f : 1.0f);
             vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
             vkCmdDispatch(cmd, (grass_pts[k] * 80u + 127u) / 128u, 1, 1);
-            if (mark_kinds) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k >= 10 ? "c_place_heath" : "c_place_other");
+            if (mark_kinds) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
         }
     }
 

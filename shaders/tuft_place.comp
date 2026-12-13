@@ -47,6 +47,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
+#include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
 layout(set = 0, binding = 6) uniform sampler2D u_height;                           // the home tile's heights (m), 2048 m square
 layout(set = 0, binding = 7) uniform sampler2D u_lawn;                             // the lawn's mask: r = grass, g = slope
@@ -570,6 +571,193 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     packed[cmd[b + 4u] + slot] = I;
 }
 
+// ==== THE WILD FLORA (2026-12-13, agent "flora"; P_CAP.w 10 - plant_gpu.cpp kind 14; flora_community.glsl, engine/flora_community.h) ====
+// The plant communities of the procedural world: each candidate reads the ground (as the turf does: the lawn's mask on the
+// home tile, the near ground's grass alpha beyond it - so nothing on roads, paths, paving, a place's `nograss`, a tree's
+// foot), the water, the sea grid, the flora grid (the forest, the rivers), the slope and its aspect, and fl_pick gives it a
+// community and a species (or nothing). It gives way to the heath, the stone carpet's thick patches, the open ground's bare
+// features, the cars, the hard ground; it ends in the snow. Records go to the lists of the slot's mesh (species 0..14, 45..48;
+// 15 and 36 for its blade plants, which keep their own colour: blue + 2). scatter.vert reads a negative size as GPU-placed.
+// THE FLORA GRID (plant_gpu.cpp): par[par[0].w] = origin x z, step, n; then two nodes a vec4 (forest, river distance).
+vec2 fl_grid_node(uint G, ivec2 i, int n) {
+    int k = i.y * n + i.x;
+    vec4 r = par[G + 1u + uint(k >> 1)];
+    return (k & 1) == 0 ? r.xy : r.zw;
+}
+vec2 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m)
+    uint G = uint(par[0].w + 0.5);
+    if (G == 0u) return vec2(0.0, 1e4);
+    vec4 H = par[G];
+    int  n = int(H.w + 0.5);
+    vec2 g = (xz - H.xy) / max(H.z, 1.0);
+    if (n < 2 || any(lessThan(g, vec2(0.0))) || any(greaterThan(g, vec2(float(n) - 1.001)))) return vec2(0.0, 1e4);
+    ivec2 i = ivec2(floor(g));
+    vec2 fr = g - vec2(i);
+    vec2 a = fl_grid_node(G, i, n), b = fl_grid_node(G, i + ivec2(1, 0), n), c = fl_grid_node(G, i + ivec2(0, 1), n), d = fl_grid_node(G, i + ivec2(1, 1), n);
+    return mix(mix(a, b, fr.x), mix(c, d, fr.x), fr.y);
+}
+// The ground's facts for the community rule at xz (h the ground's height there, Nn its normal).
+FlGround fl_ground(uint PB, vec2 xz, float h, vec3 Nn, bool home) {
+    FlGround g;
+    g.xz = xz; g.h = h;
+    vec2 so = sea_at(PB, xz);
+    g.sea = so.x;
+    g.hw = h - (pc.misc.z + so.y);
+    g.slope = 90.0 - Nn.y * 90.0;
+    g.sunny = Nn.z;
+    vec2 fg = fl_grid(xz);
+    g.forest = fg.x;
+    if (home) g.forest = max(g.forest, textureLod(u_shade, xz / kSide + 0.5, 0.0).r);
+    g.river = fg.y;
+    return g;
+}
+void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2, float fade, float tri) {
+    const float range = min(P_SHAPE.z, 3.0 * P_CELL.x);
+    float hsh = cl_hash01(cell_id, 0x40000000u + cand, kind_k);
+    // (the castle's square: its plants are scatter.cpp's - the flora fades in outside it)
+    if (P_FIELD(1).y > 0.5) {
+        float sq = max(abs(xz.x), abs(xz.y));
+        if (sq < kFlCastle1 && cl_hash01(cell_id, 0x71000000u + cand, kind_k) >= smoothstep(kFlCastle0, kFlCastle1, sq)) return;
+    }
+    // (a bomb's crater, as main's)
+    {
+        int  cn = int(P_PIX.w + 0.5);
+        uint c0 = uint(P_PIX.z + 0.5);
+        for (int i = 0; i < cn; ++i) {
+            vec4  C = par[c0 + uint(i)];
+            vec2  dv = xz - C.xy;
+            float lim = C.z * 1.5 + (hsh - 0.5);
+            if (dot(dv, dv) < lim * lim) return;
+        }
+    }
+    for (int p = 0; p < 6; ++p) {
+        vec4 pl = pc.planes[p];
+        if (abs(pl.y) < 0.2 && dot(pl.xz, xz) + pl.y * pc.cam.y + pl.w < -3.0 - abs(pl.y) * 60.0) return;
+    }
+    // ---- the ground: where grass may grow (as the turf) ----
+    const bool home = on_tile(xz);
+    nf_setup();
+    if (!home && !nf_inside(xz)) return;
+    float grows = 0.0, nf_edge = 1.0;
+    if (home) {
+        grows = textureLod(u_lawn, xz / kSide + 0.5, 0.0).r * (1.0 - textureLod(u_shade, xz / kSide + 0.5, 0.0).b);
+    } else {
+        vec2  lc = abs(xz - g_nf_org - 0.5 * kNfSide);
+        float nfa = textureLod(u_near, (xz - g_nf_org + 0.5) / kNfSide, 0.0).a;
+        float mown = smoothstep(0.80, 0.85, nfa) * (1.0 - smoothstep(0.89, 0.94, nfa));      // (a mown lawn: no wild flowers)
+        nf_edge = 1.0 - smoothstep(0.5 * kNfSide - 56.0, 0.5 * kNfSide - 11.0, max(lc.x, lc.y));
+        if (nf_edge <= 0.004) return;
+        grows = smoothstep(0.25, 0.75, nfa) * (1.0 - mown);
+    }
+    if (grows <= 0.02) return;
+    if (beach_sand(xz) > 0.25 || sand_ground(xz) > 0.0) return;
+    float h = ground_h(xz);
+    if (in_car(PB, xz, h)) return;
+    const float e = 1.0;
+    vec3 Nn = normalize(vec3(ground_h(xz - vec2(e, 0.0)) - ground_h(xz + vec2(e, 0.0)), 2.0 * e,
+                             ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
+    if (90.0 - Nn.y * 90.0 > P_OBJ.w) return;                                         // too steep
+    {   // (on a rock formation: on its top where the ground lies on it, never through bare rock)
+        vec2 th = texelFetch(u_tops, ivec2(1, 0), 0).rg;
+        if (th.g == 77.0) {
+            ivec2 tn = textureSize(u_tops, 0);
+            ivec2 tt = ivec2(floor((xz - texelFetch(u_tops, ivec2(0, 0), 0).rg) / th.r));
+            if (tt.x >= 0 && tt.y >= 1 && tt.x < tn.x && tt.y < tn.y) {
+                vec2 tv = texelFetch(u_tops, tt, 0).rg;
+                if (tv.g > 0.25 && tv.r > h + 0.25) { if (tv.g < 0.75) return; h = tv.r; Nn = vec3(0.0, 1.0, 0.0); }
+            }
+        }
+    }
+    FlGround G = fl_ground(PB, xz, h, Nn, home);
+    // the heath's own ground: it gives way (its kinds grow there)
+    if (P_PICK.z > 0.5) {
+        float ho = heath_open(xz);
+        float hk = ho > 0.004 ? heath_cover_open(xz, ho, h, Nn, pc.misc.z) : 0.0;
+        if (hk > 0.0 && cl_hash01(cell_id, 0x58000000u + cand, kind_k) < 0.4 + 0.6 * hk) return;
+    }
+    float carpet = 0.0;
+    if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz);
+    if (fl_excluded(grows, G.hw, carpet, false)) return;
+    if (carpet > 0.03 && cl_hash01(cell_id, 0x5D000000u + cand, kind_k) < carpet) return;
+    if (pc.misc.y > 2.5) {
+        float gb = grc_bare(xz, Nn.y);
+        if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + cand, kind_k) < gb) return;
+    }
+    // the snow line (as main's) and winter's snow cover: few stand out of it
+    float nz = tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0));
+    float keep = 1.0 - smoothstep(snow_line_start(nz, Nn.z) - 12.0, snow_line_start(nz, Nn.z), h);
+    keep *= 1.0 - 0.9 * smoothstep(0.1, 0.5, P_FADE2.z);
+    if (keep <= 0.03 || cl_hash01(cell_id, 0x72000000u + cand, kind_k) > keep) return;
+    // ---- the community and the species ----
+    int comm;
+    vec4 season = P_FIELD(0);
+    int slot;
+    float u0 = cl_hash01(cell_id, 0x73000000u + cand, kind_k), u1 = cl_hash01(cell_id, 0x74000000u + cand, kind_k), u2 = cl_hash01(cell_id, 0x75000000u + cand, kind_k);
+    if (P_FIELD(1).x > -0.5) {      // (VIBE_TEST_FLORA=<community>: that one everywhere - its density and species pick as the rule's)
+        G.sea = 0.0; G.hw = max(G.hw, 3.0); G.forest = 0.0; G.river = 1e4;
+        comm = int(P_FIELD(1).x + 0.5);
+        slot = fl_pick_in(G, season, comm, u1, u2);
+    } else slot = fl_pick(G, season, u0, u1, u2, comm);
+    if (slot < 0) return;
+    if (kFlMesh[slot] == 36 && P_FIELD(1).z < 0.5) return;                          // (the heather's list has no room without the heath)
+    if (on_hard(PB, xz, 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line)
+    vec3  pos = vec3(xz.x, h - 0.02, xz.y);
+    float d3 = distance(pos, pc.cam.xyz);
+    if (d3 >= range) return;
+    // ---- size: the slot's, the thinning with distance (a share keeps its size, the rest shrinks away; what stands grows) ----
+    float sz = mix(kFlSize[slot].x, kFlSize[slot].y, cl_hash01(cell_id, 0x76000000u + cand, kind_k));
+    float size = sz * fade;
+    {
+        float f = 1.0 - clamp(max(d2 - P_FADE2.x * range, 0.0) / max((P_FADE2.y - P_FADE2.x) * range, 0.01), 0.0, 1.0);
+        size *= inversesqrt(max(P_FADE.z + (1.0 - P_FADE.z) * f * f, 0.05));
+    }
+    float pop_fade = tri >= P_FADE.z ? smoothstep(0.2, 0.4, fade) : 1.0;
+    float hgt = kFlHeight[slot];
+    // the projected-size cut (main's FADE, NOT POP)
+    if (P_PIX.y > 0.0) {
+        float hpx = hgt * size / max(d3, 0.1) * P_PIX.x;
+        if (hpx < P_PIX.y) {
+            float share = hpx / P_PIX.y; share *= share;
+            float u = cl_hash01(cell_id, 0x60000000u + cand, kind_k);
+            float cc = share * (1.0 + 0.2 * smoothstep(0.6, 1.0, share));
+            float cf = clamp((cc - u) / max(0.4 * share, 1e-5) + 0.5, 0.0, 1.0);
+            if (cf <= 0.0) return;
+            pop_fade *= cf;
+            size *= inversesqrt(max(share, 0.25));
+        }
+    }
+    // ---- culling ----
+    vec3  c = pos + Nn * (0.5 * hgt * size);
+    float r = 0.6 * max(hgt, 0.5) * size + 0.1;
+    if (distance(c, pc.cam.xyz) >= r) {
+        for (int p = 0; p < 6; ++p)
+            if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
+        int omode = int(pc.cam.w + 0.5);
+        if (omode == 1 && occluded(c, r)) return;
+        if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+    }
+    float band = P_SHAPE.w * range;
+    float fout = band > 0.0 ? 1.0 - clamp((d3 - (range - band)) / band, 0.0, 1.0) : 1.0;
+    float fbyte = floor(255.0 * fout * nf_edge * pop_fade + 0.5);
+    if (fbyte < 1.0) return;
+    // ---- the record ----
+    int   mesh = kFlMesh[slot];
+    uint  lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
+    uint  b = (uint(mesh) * 3u + lod) * 5u;
+    uint  rslot = atomicAdd(cmd[b + 1u], 1u);
+    uint  room = (mesh == 15 || mesh == 36) ? uint(P_CAP.z) * 4u : uint(P_CAP.z);      // (the tufts' and the heather's lists are larger - 60 000, 90 000: plant_gpu.cpp; the flora takes up to 20 000 of them)
+    if (rslot >= room) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    float c0 = cl_hash01(cell_id, 0x77000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x78000000u + cand, kind_k);
+    vec3  col = fl_colour(slot, c0, c1, clamp(season.z / max(dot(season, vec4(1.0)), 1e-3), 0.0, 1.0));
+    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) : 0.0;
+    float lift  = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
+    float yaw = 6.283185 * cl_hash01(cell_id, 0x79000000u + cand, kind_k);
+    Inst I;
+    I.pos_scale = vec4(pos, -size);
+    I.rot_tint  = vec4(yaw + 6.2831853 * lift, min(col.r, 0.98) * 0.99 + (255.0 - fbyte), min(col.g, 0.98) * 0.99, col.b + ((kFlFlag[slot] & 16) != 0 ? 2.0 : 0.0));
+    packed[cmd[b + 4u] + rslot] = I;
+}
+
 void main() {
     const uint PB = uint(pc.misc.x);
     // ---- 1. Which candidate: cell (0..15), point of the cell, child (0..4) ----
@@ -619,6 +807,7 @@ void main() {
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
     const bool far_ring = P_FAR.z > P_FAR.y;
+    if (P_CAP.w > 9.5) { flora_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
     if (P_CAP.w > 8.5) { carpet_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2); return; }      // (THE STONE CARPET above: its own size cut and culling)
     if (P_CAP.w > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
     // THE FAR RING ENDS EARLY what the size cut will drop (2026-12-11, veg_lod.h "TWICE AS FAR"): the cut (step 5)
@@ -1057,6 +1246,20 @@ void main() {
         float hue  = clamp((0.62 * zone + 0.38 * c0 - 0.5) * 2.1 + 0.5, 0.0, 1.0);
         col = heath_clump_colour(hkind - 1, hue, h_sin(f + 8.0), c1);
         col.b += 2.0;
+    } else if (far_ring && dkind < 0 && heath_k <= 0.35 && par[0].w > 0.5) {
+        // THE WILD FLORA FROM AFAR (2026-12-13): the far turf takes the colour of the flowers its ground's community grows - the
+        // same rule and dice as flora_place (flora_community.glsl), so a poppy drift reads red from 300 m, a thrift slope pink,
+        // the heath's gorse yellow. A share of the clumps (the flowers' own density), half way to the flower's colour.
+        FlGround G = fl_ground(PB, xz, h, Nn, home);
+        vec4 season = vec4(0.0, 1.0, 0.0, 0.0) * (1.0 - par[1].w - par[2].w) + vec4(0.0, 0.0, par[1].w, par[2].w);
+        int  comm;
+        uint cand = idx % (N * 5u);
+        int  s = fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), cl_hash01(cell_id, 0x74000000u + cand, kind_k),
+                         cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
+        if (s >= 0 && (kFlFlag[s] & 1) != 0 && comm != 3) {
+            col = mix(col, fl_colour(s, c0, c1, par[1].w) * 0.85, 0.5);
+            col.b += 2.0;
+        }
     } else if (heath_k > 0.35 && dkind < 0) {
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
         vec3  russet = mix(vec3(1.75, 0.95, 0.30), vec3(1.55, 1.25, 0.55), c0) * lum;

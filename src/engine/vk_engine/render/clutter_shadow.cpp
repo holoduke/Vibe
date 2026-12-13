@@ -11,6 +11,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine/state/plant_gpu.h"      // (pg_->draw_levels)
+#include "engine/flora_community.h"
 
 #include <algorithm>
 #include "engine/log.h"
@@ -353,6 +354,13 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             // The small debris (species 19..29 - 27..29 the sea's strand line -, ground_fx): small contact shadows, in the near map only.
             if (layer == 1 && rt_.ground_debris)
                 for (int sp = 19; sp <= 29; ++sp) draw_plants_gpu(cmd, sp);
+            // THE WILD FLORA (species 0..14, 45..48, 2026-12-13): the flowers', ferns' and shrubs' shadows in the near map
+            // (tuft_shadow.vert; the hand-placed ones in the same lists are drawn by the CPU cells above), not the coarsest level
+            if (layer == 1 && pg_->flora_room > 0) {
+                pg_->draw_levels = 2;
+                for (int sp : flora::kSpecies) draw_plants_gpu(cmd, sp);
+                pg_->draw_levels = 3;
+            }
             // THE STONE CARPET (species 37..44, 2026-12-13): the stones' shadows on the ground and on each other - every
             // level (round 2, the owner: "make sure pebbles are casting and receiving shadows"; round 1 left out the smallest
             // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;

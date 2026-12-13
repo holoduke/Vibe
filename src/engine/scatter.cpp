@@ -30,6 +30,7 @@ void water_boulder_add(glm::vec2 p, float ground, float r);     // (vk_engine/wa
 #include "engine/scatter_plant_meshes.inl"   // mesh builders for the small plants: ferns, flowers, reeds, clover, mushrooms, grass tufts, water lilies, the rock
 #include "engine/scatter_debris_meshes.inl"  // ... and the small debris placed on the GPU (twigs, leaves, pebbles, needles, cones, litter, gravel, stones; the strand line's wrack, shells, driftwood)
 #include "engine/scatter_sea_meshes.inl"     // ... and the sea's life placed on the GPU (sea grass, kelp, fish shoals, gulls, kelp rafts)
+#include "engine/scatter_flora_meshes.inl"   // ... and THE WILD FLORA's own plants (species 45..48: sea thrift, gorse, cushion, bramble - engine/flora_community.h)
 
 // ---- Scree and boulder fields (2026-11-26; the reference game's placement rule for its loose
 // rocks): candidates on a 5 m grid, five a cell; where the ground is steep rocky ground or lies
@@ -432,6 +433,10 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
             case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
+            case 45: build_thrift(pv, pi); break;      // (THE WILD FLORA: scatter_flora_meshes.inl)
+            case 46: build_gorse(pv, pi); break;
+            case 47: build_cushion(pv, pi); break;
+            case 48: build_bramble(pv, pi); break;
             case 6: build_herb(pv, pi, { 0.66f, 4, 4, 0.20f, 0.040f, true, 0, 0.10f, 5, 0.030f, 0.45f, 0.95f, 12, 0.48f, 137.5f, 58.0f, 0.0f, 13u }); break;  // lupin: palmate leaves, dense spike
             }
             s.plant_mesh[sp] = create_mesh_from_data(device, alloc, queue, queue_family,
@@ -483,7 +488,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
                 }
-            } else if (sp >= ScatterSet::kStoneSpecies0) {
+            } else if (sp >= ScatterSet::kStoneSpecies0 && sp <= ScatterSet::kStoneSpecies1) {
                 // (THE STONE CARPET: its own coarser stones from the same shape - one outline at every level)
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
@@ -492,7 +497,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
                 }
-            } else if (sp >= 30) {
+            } else if (sp >= 30 && sp < ScatterSet::kStoneSpecies0) {
                 // (sea life: its own lighter builds - the simplifier merges the thin blades and small fish)
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
