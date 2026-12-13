@@ -100,7 +100,8 @@ void VulkanEngine::init_viewmodel() {
     // measured again. Returns false when the file is missing.
     // (`length`: the longest side as drawn - a rifle 0.85 m, the pistol its own 0.217)
     auto load_gun = [&](const char* path, glm::vec3 place, std::vector<ViewmodelMesh>& meshes,
-                        glm::mat4& root, glm::vec3& muzzle, glm::vec4& fore, float length = 0.85f) {
+                        glm::mat4& root, glm::vec3& muzzle, glm::vec4& fore, float length = 0.85f,
+                        glm::vec3 mag_lo = glm::vec3(0.0f), glm::vec3 mag_hi = glm::vec3(0.0f)) {
         GltfModel gltf = load_gltf(path);
         if (gltf.primitives.empty()) return false;
         glm::vec3 center = (gltf.aabb_min + gltf.aabb_max) * 0.5f;
@@ -172,6 +173,7 @@ void VulkanEngine::init_viewmodel() {
             lens_spans.push_back(s);
         }
         size_t caps_removed = 0;
+        std::vector<ViewmodelMesh> mag_parts;
         for (const auto& prim : gltf.primitives) {
             ViewmodelMesh vm{};
             std::vector<uint32_t> kept;
@@ -227,13 +229,38 @@ void VulkanEngine::init_viewmodel() {
                     kept.insert(kept.end(), { prim.indices[t * 3], prim.indices[t * 3 + 1], prim.indices[t * 3 + 2] });
                 }
             }
-            const std::vector<uint32_t>& use = kept.empty() ? prim.indices : kept;
+            std::vector<uint32_t> body_idx;
+            const std::vector<uint32_t>* use = kept.empty() ? &prim.indices : &kept;
+            // THE MAGAZINE as a part of its own (2026-12-13, agent "magpart"): the triangles whose middle lies in the
+            // magazine's box (weapon frame, as placed here) go to a second mesh of the same material - appended after all the
+            // primitives (the lens / dot pass below pairs meshes with primitives by index).
+            if (mag_hi.y > mag_lo.y && prim.material != "Lens") {
+                std::vector<uint32_t> mag_idx;
+                for (size_t t = 0; t + 2 < use->size(); t += 3) {
+                    glm::vec3 c(0.0f);
+                    for (int k = 0; k < 3; ++k) c += glm::vec3(root * glm::vec4(prim.vertices[(*use)[t + size_t(k)]].position, 1.0f));
+                    c /= 3.0f;
+                    const bool in = glm::all(glm::greaterThanEqual(c, mag_lo)) && glm::all(glm::lessThanEqual(c, mag_hi));
+                    (in ? mag_idx : body_idx).insert((in ? mag_idx : body_idx).end(), { (*use)[t], (*use)[t + 1], (*use)[t + 2] });
+                }
+                if (!mag_idx.empty()) {
+                    ViewmodelMesh mm{};
+                    mm.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, prim.vertices.data(),
+                                                    static_cast<uint32_t>(prim.vertices.size()), mag_idx.data(), static_cast<uint32_t>(mag_idx.size()));
+                    mm.base_color = prim.base_color;
+                    mm.emissive = prim.emissive;
+                    mm.magazine = true;
+                    mag_parts.push_back(std::move(mm));
+                    log::infof("viewmodel: %s: %zu triangles of %s are the magazine", path, mag_idx.size() / 3, prim.material.c_str());
+                    use = &body_idx;
+                }
+            }
             vm.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_,
                                             graphics_queue_family_,
                                             prim.vertices.data(),
                                             static_cast<uint32_t>(prim.vertices.size()),
-                                            use.data(),
-                                            static_cast<uint32_t>(use.size()));
+                                            use->data(),
+                                            static_cast<uint32_t>(use->size()));
             vm.base_color = prim.base_color;
             vm.emissive = prim.emissive;
             // The sight's glass: drawn as glass (glass.cpp), about the gun's own axis (the
@@ -275,19 +302,24 @@ void VulkanEngine::init_viewmodel() {
                 log::infof("viewmodel: %s: a sight's dot on its lens's axis (%.1f mm across, %.0f mm from the glass)", path, double(ext) * 2000.0 * double(scale), double(c.x - L.lens_centre.x) * 1000.0 * double(scale));
             }
         }
+        for (auto& mm : mag_parts) meshes.push_back(std::move(mm));
         if (caps_removed) log::infof("viewmodel: %s: %zu triangles of the housing behind its lenses left out (the sight is looked through)", path, caps_removed);
         log::infof("viewmodel: %s loaded with %zu primitives", path, meshes.size());
         return true;
     };
 
     // Weapon 0: the LR-9 laser rifle. Weapon 2: the MR-7 rifle.
-    if (load_gun("assets/gun.glb", glm::vec3(0.1615f, -0.2270f, -0.2782f), viewmodel_gltf_, viewmodel_root_offset_, viewmodel_muzzle_, gun_fore_[0])) {
+    // (the last two: the box of each one's magazine in the weapon frame - the LR-9's power cell behind the grip, the MR-7's
+    //  magazine ahead of it below the receiver; measured from the models 2026-12-13, agent "magpart")
+    if (load_gun("assets/gun.glb", glm::vec3(0.1615f, -0.2270f, -0.2782f), viewmodel_gltf_, viewmodel_root_offset_, viewmodel_muzzle_, gun_fore_[0],
+                 0.85f, glm::vec3(0.12f, -0.40f, -0.045f), glm::vec3(0.20f, -0.235f, 0.018f))) {
         viewmodel_proc_parts_.clear();
     } else {
         log::info("viewmodel: using procedural placeholder "
                   "(drop assets/gun.glb to override)");
     }
-    if (!load_gun("assets/rifle.glb", glm::vec3(0.1617f, -0.2798f, -0.2809f), rifle_gltf_, rifle_root_offset_, rifle_muzzle_, gun_fore_[1]))
+    if (!load_gun("assets/rifle.glb", glm::vec3(0.1617f, -0.2798f, -0.2809f), rifle_gltf_, rifle_root_offset_, rifle_muzzle_, gun_fore_[1],
+                  0.85f, glm::vec3(0.12f, -0.45f, -0.300f), glm::vec3(0.20f, -0.255f, -0.205f)))
         log::info("viewmodel: no assets/rifle.glb - weapon 3 draws the laser gun");
     // The service pistol (tools/weapons/make_pistol.py): its box's centre placed so that the middle of its grip - 6.7 cm
     // behind, 2.4 cm under that centre, the script prints it - lies on WeaponDef::grip_r, where the firing hand is fitted.
@@ -477,10 +509,16 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
         box(glm::vec3(0.094f, 0.004f, -0.142f), glm::vec3(0.010f, 0.010f, 0.010f), glm::vec4(scr, 1.0f), scr * lum, true);             // antenna LED
         return;
     }
-    // Reloading: the magazine in the support hand (out on the way down, a fresh one back up).
+    // Reloading: the fresh magazine in the support hand, from the pouch to the well. A gun whose magazine is a part of its own
+    // (ViewmodelMesh::magazine - the MR-7, the LR-9) draws that part there and hides it on the gun while it is out
+    // (magazine_on_gun(): from the end of MagOut to the end of MagIn); the pistol draws a dark box in the hand.
+    const anim::CharacterAnimator* reload_an = mp_->draw ? mp_->draw->animator.get() : (game_.player_body ? body_animator_.get() : nullptr);
+    const bool pistol_drawn = mp_->draw && mp_->draw->pistol && !pistol_gltf_[0].empty();
+    const auto& gun_meshes = weapon_ == 2 && !rifle_gltf_.empty() ? rifle_gltf_ : viewmodel_gltf_;
+    const bool mag_part = !pistol_drawn && std::any_of(gun_meshes.begin(), gun_meshes.end(), [](const ViewmodelMesh& m) { return m.magazine; });
     {
-        const anim::CharacterAnimator* an = mp_->draw ? mp_->draw->animator.get() : (game_.player_body ? body_animator_.get() : nullptr);
-        if (an && an->magazine_in_hand())
+        const anim::CharacterAnimator* an = reload_an;
+        if (an && an->magazine_in_hand() && !mag_part)
             draw_part(cube_mesh_, view_inv_recoil * glm::translate(glm::mat4(1.0f), an->magazine_position() + glm::vec3(0.0f, 0.045f, 0.0f)) *
                                   glm::rotate(glm::mat4(1.0f), glm::radians(8.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
                                   glm::scale(glm::mat4(1.0f), glm::vec3(0.028f, 0.105f, 0.050f)),
@@ -499,7 +537,21 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
         if (!meshes.empty()) {
             glm::mat4 root = view_inv_recoil * (rifle ? rifle_root_offset_ : viewmodel_root_offset_);
             const bool lens_hr = rel && glass_lens_hr_target() != VK_NULL_HANDLE;
+            const bool mag_on = !reload_an || reload_an->magazine_on_gun();
+            bool carried = false;
+            glm::mat4 in_hand(1.0f);
+            if (reload_an && reload_an->magazine_in_hand()) {      // (the part moved from its well to the palm's place)
+                anim::WeaponDef w;
+                anim::reload_points(w, rifle);
+                in_hand = view_inv_recoil * glm::translate(glm::mat4(1.0f), reload_an->magazine_position() - w.mag_well) * (rifle ? rifle_root_offset_ : viewmodel_root_offset_);
+                carried = true;
+            }
             for (const auto& vm : meshes) {
+                if (vm.magazine) {
+                    if (mag_on) draw_part(vm.mesh, root, vm.base_color, vm.emissive, false);
+                    if (carried) draw_part(vm.mesh, in_hand, vm.base_color, vm.emissive, false);
+                    continue;
+                }
                 // (a red dot: the lens draws it, sharp, when it is drawn after the upscaler - glass.cpp)
                 if (vm.sight_dot && lens_hr) continue;
                 // (a sight's lens is glass: left for the glass pass, after the lighting - glass.cpp)

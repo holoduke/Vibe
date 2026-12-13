@@ -1173,6 +1173,10 @@ private:
         bool      sight_dot = false;
         float     dot_radius = 0.0f;                // (model units; 0: no dot)
         glm::vec3 dot_centre{0.0f}, dot_color{0.0f};
+        // (2026-12-13, agent "magpart") THE MAGAZINE (the MR-7's, the LR-9's power cell): split out of its material's mesh at load
+        // (props.cpp load_gun) - hidden on the gun while CharacterAnimator::magazine_on_gun() says it is out, and drawn in the
+        // support hand from the pouch to the well (magazine_in_hand()). Same material as the rest of its part.
+        bool      magazine = false;
     };
     std::vector<ViewmodelMesh> viewmodel_gltf_;
     glm::mat4 viewmodel_root_offset_{ 1.0f };    // local-to-camera placement

@@ -839,6 +839,13 @@ public:
     // interrupted). The phase ends are the weapon's: reload_times(weapon) - to schedule sounds without polling.
     ReloadPhase reload_phase() const { return reload_t_ >= 0.0f ? reload_phase_at(weapon, reload_u_) : ReloadPhase::None; }
     float reload_progress() const { return reload_t_ >= 0.0f ? reload_u_ : 0.0f; }
+    // (2026-12-13, agent "magpart") Whether the gun shows its magazine: not from the end of MagOut (the old one let go) to the
+    // end of MagIn (the fresh one seated). An interrupted reload puts it back at once (the game's ammunition is its own).
+    bool  magazine_on_gun() const {
+        if (reload_t_ < 0.0f) return true;
+        const ReloadTimes t = reload_times(weapon);
+        return reload_u_ < t.mag_out || reload_u_ >= t.mag_in;
+    }
 private:
     wrap::Cyl wrap_cyl_{};
     float     wrap_w_ = 0.0f;

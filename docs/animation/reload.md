@@ -48,8 +48,16 @@ Where the hand goes on each long gun (`reload_points(w, mr7)`, called by `tps.cp
 `engine/hold_probe.h weapon_as_game`; measured from the models as props.cpp places them): the MR-7's magazine ahead of the
 grip (z -0.28 .. -0.21, down to y -0.41), the LR-9's power cell behind the grip (z -0.03 .. 0.01).
 
-The gun's own model always shows its magazine (it is one mesh per material): between `reload_mag_out` and `reload_mag_in`
-the gun still draws one. Hiding it needs the magazine as a part of its own in the model.
+THE MAGAZINE AS A PART (2026-12-13, agent "magpart"). `magazine_on_gun()` is false from the end of MagOut to the end of
+MagIn (and true again at once when a reload is interrupted). The long guns' magazines are parts of their own: `props.cpp
+load_gun` splits the triangles inside each model's magazine box (weapon frame: the MR-7's magazine ahead of the grip, the
+LR-9's power cell behind it) out of their material's mesh into a second mesh of the same material
+(`ViewmodelMesh::magazine`). The one draw path for the gun (first person, third person, other players, NPCs) hides that
+part on the gun while `magazine_on_gun()` is false, and draws the same part in the support hand while
+`magazine_in_hand()` (from `reload_grab` to `reload_mag_in`), moved from the well to `magazine_position()`. So: the old
+magazine is the game's from MagOut (drop it), nothing is on the gun or in the hand from MagOut to the grab, the fresh one
+is in the hand from the grab, on the gun from the seat. The pistol has no part of its own (its hand draws a dark box).
+Test pictures: `VIBE_BODY_RELOAD=1 VIBE_TEST_RELOAD_SHOTS=<tag>` - `build/trshot/<tag>_reload_NN_<phase>.png`.
 
 ## Network
 

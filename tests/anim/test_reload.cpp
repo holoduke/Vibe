@@ -147,3 +147,38 @@ TEST_CASE("real asset: the reload takes the support hand to the magazine, the po
         }
     }
 }
+
+TEST_CASE("reload: the magazine is off the gun from the end of MagOut to the end of MagIn, and nowhere else", "[anim][reload]") {
+    // (2026-12-13, agent "magpart": props.cpp hides the gun's magazine part by magazine_on_gun())
+    fx::SetFixture f;
+    for (const WeaponDef& w : { default_rifle(), pistol::def() }) {
+        CharacterAnimator a(f.set);
+        a.weapon = w;
+        CharacterAnimationInput in;
+        in.dt = 1.0f / 60.0f;
+        for (int i = 0; i < 30; ++i) { a.update(in); CHECK(a.magazine_on_gun()); }
+        in.reload_seq = 1;
+        in.reloading = true;
+        const ReloadTimes t = reload_times(a.weapon);
+        int off = 0, wrong = 0, both = 0;
+        for (float s = 0.0f; s < a.weapon.reload_time + 0.3f; s += in.dt) {
+            a.update(in);
+            const float u = a.reload_progress();
+            const bool want = !(a.reloading_now() && u >= t.mag_out && u < t.mag_in);
+            if (a.magazine_on_gun() != want) ++wrong;
+            if (!a.magazine_on_gun()) ++off;
+            if (a.magazine_on_gun() && a.magazine_in_hand()) ++both;      // (never two fresh ones: on the gun and in the hand)
+        }
+        CHECK(wrong == 0);
+        CHECK(both == 0);
+        CHECK(off > int((t.mag_in - t.mag_out) * a.weapon.reload_time * 60.0f) - 2);
+        CHECK(a.magazine_on_gun());                                         // over
+        // interrupted while it is out: back on the gun at once
+        in.reload_seq = 2;
+        for (int i = 0; i < int(0.5f * (t.mag_out + t.mag_in) * a.weapon.reload_time * 60.0f); ++i) a.update(in);
+        CHECK_FALSE(a.magazine_on_gun());
+        in.reloading = false;
+        a.update(in);
+        CHECK(a.magazine_on_gun());
+    }
+}

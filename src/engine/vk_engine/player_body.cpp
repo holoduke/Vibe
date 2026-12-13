@@ -693,6 +693,21 @@ void VulkanEngine::update_player_body(float dt) {
             if (shot_n < 60) { char b[200]; std::snprintf(b, sizeof(b), "build/trshot/%s_speak_%02d.png", kShots, ++shot_n); pending_screenshot_path_ = b; pending_shot_ui_ = true; }
         }
     }
+    // VIBE_TEST_RELOAD_SHOTS=<tag> (2026-12-13, agent "magpart"; with VIBE_BODY_RELOAD=1): through the player's first reload, a picture
+    // at the middle of each phase and just after each phase's end - build/trshot/<tag>_reload_NN_<phase>.png (the magazine on the
+    // gun, out of it, in the hand)
+    if (static const char* kRs = std::getenv("VIBE_TEST_RELOAD_SHOTS"); kRs && body_animator_ && body_animator_->reloading_now() && pending_screenshot_path_.empty()) {
+        static const float kAt[] = { 0.09f, 0.20f, 0.30f, 0.50f, 0.63f, 0.70f, 0.78f, 0.90f };
+        static int next = 0;
+        static const char* const kName[] = { "none", "magout", "fetch", "magin", "chamber", "done" };
+        if (next < int(std::size(kAt)) && body_animator_->reload_progress() >= kAt[next]) {
+            char b[200];
+            std::snprintf(b, sizeof(b), "build/trshot/%s_reload_%02d_%s.png", kRs, next, kName[int(body_animator_->reload_phase())]);
+            pending_screenshot_path_ = b;
+            log::infof("[reload] picture %s at %.2f: magazine on the gun %d, in the hand %d", b, double(body_animator_->reload_progress()), int(body_animator_->magazine_on_gun()), int(body_animator_->magazine_in_hand()));
+            ++next;
+        }
+    }
     // A respawn or a jump to another place: nothing remembered in world space survives it.
     static glm::vec3 last_feet(1e9f);
     in.teleported = glm::length(feet - last_feet) > 6.0f + 2.0f * glm::length(player_.velocity) * dt;
