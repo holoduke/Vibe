@@ -369,6 +369,25 @@ inline Gaze gaze_at(const Actor& A, float t) {
 
 // ---- levels at a time -----------------------------------------------------------------------------------------
 
+// WHEN A SCENE MAY NOT START (2026-12-13 review). A scene takes the player's camera, clock, weather and season for
+// its length and gives them back at its end; that is only his to give while he is on foot, alone, on home's chart:
+//   - at a wheel, a passenger, at an aircraft's controls, in a talk, on a seat, in a bed: those hold the body and read keys
+//     of their own (a seat's ran before the scene's and could stand him up mid-scene);
+//   - in a LAN session: the scene's hour, season and still weather went to every player as the world's (the host sends
+//     them, a client's are taken as a request), and the others saw his body fly with the camera;
+//   - away from home: the scene's anchor is a place of home's chart - its numbers meant somewhere else there.
+// The text is for the menu's toast (after the command's name), nullptr = it may start.
+struct Busy { bool driving = false, riding = false, flying = false, talking = false, seated = false, in_bed = false, in_session = false, off_home = false; };
+inline const char* refusal(const Busy& b) {
+    if (b.flying)                 return "NOT AT AN AIRCRAFT'S CONTROLS - LAND AND GET OUT FIRST";
+    if (b.driving || b.riding)    return "NOT FROM A CAR - GET OUT FIRST";
+    if (b.talking)                return "NOT DURING A TALK";
+    if (b.seated || b.in_bed)     return "STAND UP FIRST";
+    if (b.in_session)             return "NOT IN A LAN GAME - IT WOULD CHANGE EVERY PLAYER'S TIME AND WEATHER";
+    if (b.off_home)               return "ONLY FROM THE HOME ISLAND";
+    return nullptr;
+}
+
 // A TYPED CARD (2026-12-11, the intro's title): the cursor stands alone for kTypedLead s, then the letters come. When
 // each one comes, in seconds from the card's t0: an uneven hand round 1 / cps - each key 0.6 .. 1.4 of the beat (a
 // fixed hash of its place, so every showing is the same), a little longer before a capital, and a breath after a

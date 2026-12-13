@@ -14261,7 +14261,7 @@ rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the mai
   - *Sound*: `music` is played as it is - stereo, unplaced, streamed - through `AudioEngine::music_start/volume/stop`
     (new; fades by miniaudio). A placed `sound` is one of the game's clips by its file's stem (`bird_4`, `tyre_roll`) through
     the spatialiser (Doppler for `follow`); any other file plays unplaced.
-  - *Timing*: two seconds of black before the clock runs (`kPreroll`, the place streams in); the clock is the frame's time.
+  - *Timing*: four seconds of black before the clock runs (`kPreroll`, the place streams in); the clock is the frame's time.
     `VIBE_STORY_AT=<s>` starts a scene that far in (actors stepped there) for a look at one moment.
 - **Adding a scene** (the bus interior, the flashback): a new `.seq` in `assets/story/` (chained from the one before when the story goes on) and,
   when it needs one, a new actor kind in `story.cpp` (`kind_of`, `story_actors`, `story_props_*`). A flashback's cut is a

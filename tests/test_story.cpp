@@ -348,3 +348,19 @@ TEST_CASE("story: a focus pull from one actor to another between two keys", "[st
     CHECK(camera_at(S, 2.5f, resolve, dist).focus < mid);
     CHECK_THAT(camera_at(S, 5.0f, resolve, dist).focus, Catch::Matchers::WithinAbs(100.0, 1e-2));    // (held on the second)
 }
+
+TEST_CASE("story: a scene starts only for a player on foot, alone, on home's chart", "[story]") {
+    // (2026-12-13 review: started in a LAN game the intro's hour, season and still weather became every player's; from a far
+    //  chart it played at its anchor's numbers on the wrong chart; from a bar stool the stool's keys still ran under it)
+    CHECK(refusal(Busy{}) == nullptr);
+    for (int i = 0; i < 8; ++i) {
+        Busy b;
+        (i == 0 ? b.driving : i == 1 ? b.riding : i == 2 ? b.flying : i == 3 ? b.talking : i == 4 ? b.seated : i == 5 ? b.in_bed : i == 6 ? b.in_session : b.off_home) = true;
+        INFO("reason " << i);
+        const char* why = refusal(b);
+        REQUIRE(why != nullptr);
+        CHECK(std::string(why).size() > 8);
+    }
+    Busy both; both.flying = true; both.in_session = true;            // (the aircraft's line first: it is what he can do something about)
+    CHECK(std::string(refusal(both)).find("AIRCRAFT") != std::string::npos);
+}

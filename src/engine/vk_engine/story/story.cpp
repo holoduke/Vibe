@@ -32,6 +32,8 @@
 #include "engine/ground_cover.h"
 #include "engine/highway.h"
 #include "engine/log.h"
+#include "engine/net/net.h"
+#include "engine/globe.h"
 #include "engine/terrain.h"
 #include "game/film_shot.h"
 #include "game/mesh_pack.h"
@@ -126,9 +128,20 @@ float VulkanEngine::story_ground(float x, float z) const {
     return h + std::max(0.0f, raymarch_ground_relief(x, z, h, wl));
 }
 
+// In a LAN session (somebody is connected, or we are connecting): net::Role Host, Client, Connecting.
+static bool in_session(const net::Session* n) { return n && (n->role() == net::Role::Host || n->role() == net::Role::Client || n->role() == net::Role::Connecting); }
+
+const char* VulkanEngine::story_refusal() const {
+    st::Busy b;
+    b.driving = jeep_driving(); b.riding = jeep_ride_ >= 0; b.flying = pilot_flying(); b.talking = talk_active();
+    b.seated = seat_busy(); b.in_bed = sleep_busy();
+    b.in_session = in_session(net_); b.off_home = !globe::current().home;
+    return st::refusal(b);
+}
+
 bool VulkanEngine::story_start(const std::string& name) {
     if (story_active()) return false;
-    if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || talk_active()) { log::warnf("[story] '%s' not started: the player is busy (a car, an aircraft, a talk)", name.c_str()); return false; }
+    if (const char* why = story_refusal()) { log::warnf("[story] '%s' not started: %s", name.c_str(), why); return false; }
     const std::string path = "assets/story/" + name + ".seq";
     const std::string text = read_text(path);
     if (text.empty()) { log::warnf("[story] %s: not there", path.c_str()); return false; }
@@ -142,6 +155,7 @@ bool VulkanEngine::story_start(const std::string& name) {
     S.active = true; S.t = 0.0f; S.preroll = kPreroll; S.ending = false; S.end_k = 0.0f;
     S.next_cue = 0; S.last_shot = -1; S.have_view = false; S.prev_skip = true;
     S.srcs.clear();
+    S.typed_heard.clear();             // (2026-12-13: kept from the last showing, the title was typed without its keys the second time)
     // ---- what the player has now, to give back
     if (env_->applied) env_swap_base();
     S.saved_rt = rt_;
@@ -276,6 +290,8 @@ void VulkanEngine::story_input(InputFrame& in, float /*dt*/) {
     }
     if (!story_active()) return;
     StoryState& S = *story_;
+    // (somebody joined, or we found a host, while it plays: its clock and weather are not the session's - story_seq.h refusal)
+    if (in_session(net_)) { story_stop(true); return; }
     const bool skip = in.menu_key || in.nav.back;
     if (skip && !S.prev_skip) { story_stop(true); in = InputFrame{}; return; }
     S.prev_skip = skip;

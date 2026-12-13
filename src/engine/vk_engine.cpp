@@ -1156,6 +1156,9 @@ void VulkanEngine::shutdown() {
         }
     };
 
+    // (a story scene's hour, stopped clock, season, lens and camera place are not the player's: quitting during the intro
+    //  wrote them to his settings file - 2026-12-13. Its end gives his own back first.)
+    guarded("story_stop",     [&]{ if (story_active()) story_stop(true); });
     guarded("save_settings",  [&]{ save_settings(); });
     guarded("nav_thread",     [&]{ nav_shutdown(); });   // (joined here, not when the statics go: people/nav_glue.cpp)
     // FSR2 owns Vulkan resources via its scratch + context — destroy

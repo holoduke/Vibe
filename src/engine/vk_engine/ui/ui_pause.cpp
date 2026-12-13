@@ -439,7 +439,11 @@ void VulkanEngine::build_menu_ui() {
         case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
         case menu::Cmd::Quit: window_->request_close(); break;
         case menu::Cmd::Map: menu_close(); map_set_open(true); break;
-        case menu::Cmd::Story: menu_close(); if (not_flying("STORY MODE")) story_start("intro"); break;      // (the story's first scene; at its end the player plays on: story/story.cpp)
+        case menu::Cmd::Story:
+            menu_close();
+            if (const char* why = story_refusal()) { G.toast = std::string("STORY MODE: ") + why; G.toast_t = 3.5f; }
+            else story_start("intro");
+            break;      // (the story's first scene; at its end the player plays on: story/story.cpp)
         default: break;
         }
     }

@@ -2917,6 +2917,7 @@ private:
     struct StoryState;
     StoryState* story_ = nullptr;
     bool      story_start(const std::string& name);           // plays assets/story/<name>.seq (false: not there, or the player is busy)
+    const char* story_refusal() const;                        // why a scene may not start now (the menu's toast; game/story_seq.h refusal), nullptr = it may
     void      story_stop(bool skipped);                       // ends it and gives the player back what he had
     bool      story_active() const;
     void      story_input(InputFrame& in, float dt);          // its keys (skip); the game's are blanked while it runs
