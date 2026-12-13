@@ -462,7 +462,6 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
     float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
     if (nfa < 0.5 / 255.0) return;
-    if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;                            // (round 3: paved and built ground - car parks, roads, floors)
     // the home tile's rules picture: its third byte is 255 where the ground is hard (scatter.cpp: paint, buildings, the road)
     if (home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
         ivec2 rn = textureSize(u_rules, 0);
@@ -504,6 +503,10 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         w *= near_cut;
     }
     if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, scp_clump(xz))) return;
+    // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
+    //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
+    //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)
+    if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;
     if (in_car(PB, xz, h)) return;
     int   shape = min(int(cl_hash01(cell_id, 0x33000000u + cand, kind_k) * float(kScpShapes)), kScpShapes - 1);
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);

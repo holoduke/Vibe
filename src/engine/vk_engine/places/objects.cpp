@@ -362,7 +362,7 @@ void VulkanEngine::objects_poll() {
                             const float mx = (ix + 0.5f) * kR, mz = (iz + 0.5f) * kR;
                             const float hxp = ground(mx + 2.0f, mz), hxn = ground(mx - 2.0f, mz), hzp = ground(mx, mz + 2.0f), hzn = ground(mx, mz - 2.0f);
                             const glm::vec3 n = glm::normalize(glm::vec3(hxn - hxp, 4.0f, hzn - hzp));
-                            // (the loose stones on rocky ground: a layer of their own since round 6 - "STONES ON ROCKY GROUND" below)
+                            // (the loose stones on rocky ground are the stone carpet's: engine/stone_carpet.h)
                             const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
                             if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (n.y < 0.6f) continue;
@@ -386,75 +386,9 @@ void VulkanEngine::objects_poll() {
                         }
                 });
                 log::infof("[objects] the open ground's outcrops: %zu / %zu / %zu kinds of the rock kit, 32 m cells within 200 m", fam[0].size(), fam[1].size(), fam[2].size());
-                // STONES ON ROCKY GROUND (2026-12-12, agent "ground", round 6; docs/ARCHITECTURE.md "The open ground close up,
-                // round 6"). The owner wants rocky ground with relief like the cobblestones; a displaced scan did not read as
-                // stones (rounds 4 - 5), separate stones do. So: clusters of the kit's small pieces - the small boulders, and the
-                // river slab and block as flat and angular stones - 5 - 60 cm across (mostly small, the big ones in the middle),
-                // half sunk, with bare soil between the clusters, where the ground is rock or scree (by the slope, as the
-                // terrain's layers: from ~30 degrees, most from ~45) or the open ground's stony patches (ground_cells.h stony).
-                // A cluster per 2 m cell by chance (more on steeper ground and in 9 m patches); 16 m cells within 70 m, filled
-                // on a worker, a pure function of the cell; the pieces' own LODs. Kept off roads, the "rocks" places and the
-                // shore's band. VIBE_NO_GROUND_RELIEF=1 or VIBE_NO_ROCK_STONES=1: none.
-                // (2026-12-13, the stone carpet's round 2: the carpet - engine/stone_carpet.h - lays rocky ground's stones now; these
-                //  kit pieces, the kit's big-boulder bake shrunk, read as camouflage-blotched shards among them. Off while the
-                //  carpet is on; VIBE_ROCK_STONES=1 brings them back.)
-                static const bool stones_off = std::getenv("VIBE_NO_ROCK_STONES") != nullptr      // VIBE_NO_ROCK_STONES=1: no stone clusters on rocky ground (round 6)
-                    || (!scarpet::hook_off() && std::getenv("VIBE_ROCK_STONES") == nullptr);      // VIBE_ROCK_STONES=1: round 6's kit stones on rocky ground also while the stone carpet is on
-                std::vector<OcKind> slabs;
-                for (const char* nm : { "river_slab1", "river_block1" })
-                    for (size_t p = 0; p < kit.size(); ++p) {
-                        if (kit[p].name != nm) continue;
-                        std::vector<game::LevelMesh> ms{ kit[p].lod[0] };
-                        const int k = objects_add_kind(nm, ms, false);
-                        if (k < 0) break;
-                        for (CastleMeshGpu& g : O.kinds[size_t(k)].parts) g.rock_piece = int(p);
-                        const glm::vec3 lo = kit[p].lod[0].bmin, hi = kit[p].lod[0].bmax;
-                        slabs.push_back({ k, 0.5f * std::max(hi.x - lo.x, hi.z - lo.z), hi.y, lo.y });
-                        break;
-                    }
-                if (!stones_off) {
-                    objects_add_layer(16.0f, 70.0f, [bould = fam[0], slabs, ground, wl, rocks_layer, built](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
-                        const float kC = gcell::cell_size(2.0f), nC = gcell::cells(2.0f);
-                        const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
-                        for (float iz = std::floor(z0 / kC) - 1.0f; iz <= std::floor(z1 / kC); iz += 1.0f)
-                            for (float ix = std::floor(x0 / kC) - 1.0f; ix <= std::floor(x1 / kC); ix += 1.0f) {
-                                const float mx = (ix + 0.5f) * kC, mz = (iz + 0.5f) * kC;
-                                const float hxp = ground(mx + 1.0f, mz), hxn = ground(mx - 1.0f, mz), hzp = ground(mx, mz + 1.0f), hzn = ground(mx, mz - 1.0f);
-                                const float ny = glm::normalize(glm::vec3(hxn - hxp, 2.0f, hzn - hzp)).y;
-                                if (ny < 0.30f) continue;                                    // (a wall: nothing stays on it)
-                                const float rocky = 1.0f - gcell::smooth(0.62f, 0.87f, ny);  // (rock and the scree band)
-                                const float w = std::max(rocky, 0.6f * gcell::stony(mx, mz, ny));
-                                if (w < 0.05f) continue;
-                                const float patch = gcell::noise(mx, mz, 0.11f, 23.0f, 71.0f);
-                                if (gcell::cell_rnd(ix, iz, nC, 3.0f) > w * (0.15f + 0.85f * patch)) continue;
-                                const float cx = (ix + 0.2f + 0.6f * gcell::cell_rnd(ix, iz, nC, 5.0f)) * kC, cz = (iz + 0.2f + 0.6f * gcell::cell_rnd(ix, iz, nC, 6.0f)) * kC;
-                                const float R = 0.35f + 0.9f * gcell::cell_rnd(ix, iz, nC, 7.0f);
-                                const int n = 3 + int(11.0f * w * gcell::cell_rnd(ix, iz, nC, 8.0f));
-                                for (int s = 0; s < n; ++s) {
-                                    const float fs = 20.0f + 7.0f * float(s);
-                                    const float rr = R * std::sqrt(gcell::cell_rnd(ix, iz, nC, fs)), a = 6.2832f * gcell::cell_rnd(ix, iz, nC, fs + 1.0f);
-                                    const float sx = cx + rr * std::cos(a), sz = cz + rr * std::sin(a);
-                                    if (sx < x0 || sx >= x1 || sz < z0 || sz >= z1) continue;      // (each in the cell it lies in)
-                                    const float d = 0.08f + 0.52f * std::pow(gcell::cell_rnd(ix, iz, nC, fs + 2.0f), 1.6f) * (1.0f - 0.6f * rr / R);
-                                    const float rs = 0.5f * d;
-                                    if (road_clear::on_road(sx, sz, rs) || places::home().blocked(rocks_layer, sx, sz, rs) || built(sx, sz, rs)) continue;
-                                    const float gy = ground(sx, sz) + std::max(0.0f, raymarch_ground_relief(sx, sz, ground(sx, sz), wl)) + 0.02f;      // (on the ground as drawn: the close relief's CPU twin, and ~the displacement's lift - on the base height alone they sank out of sight)
-                                    if (gy < wl + 2.6f) continue;
-                                    const bool slab = !slabs.empty() && d > 0.18f && gcell::cell_rnd(ix, iz, nC, fs + 3.0f) < 0.3f;
-                                    const std::vector<OcKind>& F = slab ? slabs : bould;
-                                    const OcKind& K = F[size_t(std::min(int(gcell::cell_rnd(ix, iz, nC, fs + 4.0f) * float(F.size())), int(F.size()) - 1))];
-                                    objf::Inst I;
-                                    I.scale = rs / std::max(K.rxz, 0.05f);
-                                    const float sink = slab ? 0.20f + 0.15f * gcell::cell_rnd(ix, iz, nC, fs + 5.0f) : 0.30f + 0.15f * gcell::cell_rnd(ix, iz, nC, fs + 5.0f);      // (a third to a half of it in the ground)
-                                    I.pos = glm::vec3(sx, gy - K.top * I.scale * sink, sz);
-                                    I.yaw = 6.2832f * gcell::cell_rnd(ix, iz, nC, fs + 6.0f);
-                                    I.kind = uint32_t(K.kind);
-                                    out.push_back(I);
-                                }
-                            }
-                    });
-                    log::infof("[objects] stones on rocky ground: %zu small + %zu slab kinds, clusters in 2 m cells, 16 m cells within 70 m", fam[0].size(), slabs.size());
-                }
+                // (round 6 laid clusters of the kit's small pieces on rocky ground here; the stone carpet - engine/stone_carpet.h - lays
+                //  rocky ground's stones since 2026-12-13, the kit pieces read as blotched shards among them and were off from then
+                //  on: taken out in the 2026-12-13 review with their two kit models, which were still built at every start.)
             } else log::warnf("[objects] the open ground's outcrops: the rock kit has no boulder_s* / boulder_m* pieces - no rocks (tools/rocks/make_formations.py)");
         }
     }

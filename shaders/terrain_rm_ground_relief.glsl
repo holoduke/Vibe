@@ -250,6 +250,10 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
         float lT = dot(aT / max(textureLod(u_albedo[8], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.299, 0.587, 0.114));
         col *= mix(1.0, pow(clamp(lT, 0.35, 2.0), 1.4), fl_w);
     }
+    // (2026-12-13 review: only where a bare feature shows. The earth scan below - three projections' colour and normal,
+    //  its mean, a noise - was read for every open-ground pixel within the colour's reach, and mixed in by 0 on nearly
+    //  all of them. Every mix below has one of these as its weight, so the picture is the same.)
+    if (max(max(max(P.worn, P.plate), max(P.heap, P.rim)), max(max(P.hole, P.rock), P.crack)) > 0.001) {
     // the bare features: the hue (no clump stands there - grc_bare). The earth: the silt scan's grain (its light and
     // dark and its specks round its own mean) in a brown loam's tone - the reference's way of a scan under the land's
     // colour; the tone a little toward the palette's dry earth, so the region's palette still says what soil it is.
@@ -280,6 +284,7 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     if (P.rock > 0.001) {
         vec3 moss = vec3(0.060, 0.080, 0.030) * mix(0.8, 1.3, grc_noise(pos.xz, 6.0, vec2(51.0)));
         col = mix(col, mix(earth * 0.8, moss, smoothstep(0.35, 0.65, grc_noise(pos.xz, 2.2, vec2(5.0)))), P.rock * 0.9);
+    }
     }
     if (GR_DEBUG) {      // (VIBE_TEST_GROUND_RELIEF=1: worn yellow, mud blue, cracks dark blue, mole hills / burrows magenta, outcrops' collars red, ruts dark)
         col = mix(col, vec3(0.8, 0.7, 0.0), P.worn); col = mix(col, vec3(0.0, 0.3, 0.9), P.plate); col = mix(col, vec3(0.0, 0.0, 0.2), P.crack);
