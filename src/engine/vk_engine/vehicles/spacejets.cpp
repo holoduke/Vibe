@@ -17,6 +17,7 @@
 #include "engine/net/net.h"
 #include "engine/world_places.h"
 #include "game/air_traffic.h"
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <cmath>
@@ -248,6 +249,7 @@ void VulkanEngine::tick_spacejet(float dt) {
     // THE COAST the air traffic's routes are made from (game/air_traffic.h Coast), once: the middle of every place of
     // the level (and the airfield), the radius that holds them, and on 24 bearings round that middle how far the land
     // goes before 400 m in a row lie under the water line (up to 20 km; the same ground formula on every machine).
+    vibe::fn_part([&] {
     if (!Z.coast_ready) {
         Z.coast_ready = true;
         std::vector<glm::vec2> pts;
@@ -285,6 +287,7 @@ void VulkanEngine::tick_spacejet(float dt) {
         log::infof("[jets] air traffic: the area's middle (%.0f, %.0f), radius %.0f m; the sea on %d of 24 bearings (deg:m)%s",
                    double(C.mid.x), double(C.mid.y), double(C.area_r), seas, sea_list.c_str());
     }
+    });
     // (an area by chance: the castle a little more often - the guns and the bombs are there)
     auto pick_zone = [&]() -> const glm::vec3& {
         const float u = frand(R);

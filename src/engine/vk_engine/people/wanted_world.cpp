@@ -53,6 +53,7 @@
 #include "npc/officer_duty.h"
 #include "engine/vk_engine/people/nav_simple.h"
 #include "npc/npc.h"
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <cmath>
@@ -407,6 +408,7 @@ void VulkanEngine::wanted_tick(float dt) {
             log::infof("[wanted] test: %d star(s) at frame %d (the scene's)", s.stars, int(frame_number_));
         }
     }
+    vibe::fn_part([&] {
     if (static const char* sh = std::getenv("VIBE_WANTED_SHOTS"); sh && !opts_.screenshot_path.empty()) {      // VIBE_WANTED_SHOTS=<frame>,<frame>,...: pictures P_w0.png .. at those frames
         static std::vector<int> at0; static std::vector<char> abs0;      // (a frame written a<n>: that frame itself, not counted from VIBE_TEST_WANTED_SCENE's)
         if (at0.empty()) for (const char* q = sh; q && *q; q = std::strchr(q, ','), q = q ? q + 1 : q) { abs0.push_back(*q == 'a'); at0.push_back(std::atoi(*q == 'a' ? q + 1 : q)); }
@@ -442,6 +444,7 @@ void VulkanEngine::wanted_tick(float dt) {
             }
         }
     }
+    });
     if (!authority) return;      // (a client: told the rest - wanted_event)
 
     // ---- the players, as targets
@@ -475,6 +478,7 @@ void VulkanEngine::wanted_tick(float dt) {
     npc::NavQuery& Q = nav_query() ? *nav_query() : static_cast<npc::NavQuery&>(W.nav);
     std::unordered_map<uint32_t, bool>& seen_now = W.seen_now;
     seen_now.clear();
+    vibe::fn_part([&] {
     for (size_t i = 0; i < npc_views_.size() && i < W.armed.size(); ++i) {
         const npc::View& v = npc_views_[i];
         ArmedOne& A = W.armed[i];
@@ -576,6 +580,7 @@ void VulkanEngine::wanted_tick(float dt) {
             if (lg()) log::infof("[wanted] %s %zu: %zu cover place(s) round him, %s%s", soldier ? "soldier" : "officer", i, W.covers.size(), k >= 0 ? "takes one" : "none: fights where he stands", A.brain.flank ? " (a flank)" : "");
             od = A.brain.tick(se, 0.0f);
         }
+        vibe::fn_part([&] {
         if (od.fight) {
             if (A.holding) { npc_->hold(int(i), false); A.holding = false; }
             glm::vec3 to = v.pos;
@@ -611,6 +616,7 @@ void VulkanEngine::wanted_tick(float dt) {
             A.fighting = false; A.path.clear(); A.path_req = 0; A.path_goal = glm::vec3(1e9f);
             if (lg()) log::infof("[wanted] %s %zu leaves the fight", soldier ? "soldier" : "officer", i);
         }
+        });
         // (THE TRACE of every officer on foot near a wanted player, once a second: what he is, what he knows, what he does)
         if (lg() && !soldier && npc::is_police(v.look) && !v.hidden && v.kind == npc::Kind::Person && (A.trace_t -= dt) <= 0.0f) {
             A.trace_t = 1.0f;
@@ -670,6 +676,7 @@ void VulkanEngine::wanted_tick(float dt) {
             net_->send_event(h);
         }
     }
+    });
 
     // ---- THE HUNT, five times a second: the police cars that hunt, seen by them, arrests
     // (its clocks - the arrest, a unit held in traffic, the next car added, a unit's speed - count the time that really
@@ -690,6 +697,7 @@ void VulkanEngine::wanted_tick(float dt) {
     }
     for (auto& [id, s] : W.players) s.tick(dt, W.seen.count(id) > 0);
     if (std::none_of(W.players.begin(), W.players.end(), [](const auto& p) { return p.second.stars > 0; })) W.added = 0;      // (a new hunt, new reinforcements)
+    vibe::fn_part([&] {
     if (hunt_now) {
         // which units hunt whom: the nearest ones to each wanted player, units_for(stars) of them
         std::vector<Unit> keep;
@@ -727,6 +735,7 @@ void VulkanEngine::wanted_tick(float dt) {
         for (const Unit& o : W.units)
             if (std::find(taken.begin(), taken.end(), o.id) == taken.end()) { npc_->police_release(o.id); if (lg()) log::infof("[wanted] unit %d is let go", o.id); }
         W.units = keep;
+        vibe::fn_part([&] {
         for (Unit& un : W.units) {
             const Target* t = nullptr;
             for (const Target& x : targets) if (x.id == un.who) t = &x;
@@ -763,6 +772,7 @@ void VulkanEngine::wanted_tick(float dt) {
             default: break;
             }
         }
+        });
         // ARRESTS: an officer (armed, not a soldier) beside a player who keeps still
         for (const Target& t : targets) {
             const int st = stars_of(t.id);
@@ -786,6 +796,7 @@ void VulkanEngine::wanted_tick(float dt) {
             }
         }
     }
+    });
     // ---- POLICE VOICES (people/police_voice.cpp "THE MOMENTS"): what the officers call out, from who is wanted and where;
     //      the clients are told each line that begins (an NpcFire without a way - wanted_event)
     {

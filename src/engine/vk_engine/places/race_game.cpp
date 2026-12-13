@@ -48,6 +48,7 @@
 #include "game/race_cars.h"
 #include "npc/car_kinds.h"
 #include "npc/npc.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
@@ -685,6 +686,7 @@ void VulkanEngine::minigame_tick(float dt) {
         ++c.prog.resets;
         say("%s put back on the track at %.0f m (%s)", who_name(int(&c - g.car.data())), double(race::wrap(s - g.C.start_s, T.length)), why);
     };
+    vibe::fn_part([&] {
     for (int i = 0; i < race::kCars; ++i) {
         RaceCar& c = g.car[size_t(i)];
         JeepState& J = JS(c);
@@ -835,10 +837,12 @@ void VulkanEngine::minigame_tick(float dt) {
         if (cdmg_ && worst && c.hit_cool <= 0.0f) { cdmg_->hit(J, worst->point, worst->normal, worst->closing, worst->slide, "a race car"); c.hit_cool = 0.5f; }
         for (cage_car::Hit& h : c.sim->hits()) h.fresh = false;
     }
+    });
 
     // ---- THE CREW: fetch what has no driver, look every car over on its slot
     const bool resetting = g.M.phase == mg::Phase::Resetting;
     auto free_crew = [&]() { int best = -1; for (int k = 0; k < kCrew; ++k) { const Person& P = g.people[size_t(kRacers + k)]; if (P.task < 0 && P.car < 0) { best = kRacers + k; break; } } return best; };
+    vibe::fn_part([&] {
     for (int i = 0; i < race::kCars && (resetting || racing); ++i) {
         RaceCar& c = g.car[size_t(i)];
         JeepState& J = JS(c);
@@ -909,6 +913,7 @@ void VulkanEngine::minigame_tick(float dt) {
             if (c.job_t > need) { car_damage_reset(J); c.job = Job::Done; P.task = -1; P.pose = npc::Pose::Stand; }
         }
     }
+    });
     if (log_on() && resetting && frame_number_ % 300 == 0)
         for (int i = 0; i < race::kCars; ++i) { const RaceCar& c = g.car[size_t(i)]; if (c.job != Job::Done) say("  %s's car: %s, who %d, at %.0f m of the lap, %.1f m off the line, %.1f m/s, throttle %.1f brake %.1f%s", who_name(i), job_name(c.job), c.who, double(g.C.rel(c.s)), double(c.d), double(glm::length(JS(c).st.velocity)), double(c.out.throttle), double(c.out.brake), c.J == jeep_ ? " (physics)" : ""); }
     // (the mechanics with nothing to do: back to the pit)
@@ -919,6 +924,7 @@ void VulkanEngine::minigame_tick(float dt) {
         place_p(P);
     }
     // THE PICKUP
+    vibe::fn_part([&] {
     {
         Pickup& K = g.truck;
         if (K.phase != 0 && K.seg + 1 < K.path.size()) {
@@ -954,12 +960,15 @@ void VulkanEngine::minigame_tick(float dt) {
         const float y = car_ground(K.pos.x, K.pos.z);
         K.pos.y = in_pit(xz(K.pos)) ? std::max(y, g.pit_y + g.pit_slab) : y;
     }
+    });
 
     // ---- a test's run (VIBE_TEST_RACE)
+    vibe::fn_part([&] {
     if (const char* tm = test_mode()) {
         g.test_t += dt;
         const std::string mode = tm;
         auto shot = [&](int k, const char* name) { if (!g.test_shot[k]) { g.test_shot[k] = true; pending_screenshot_path_ = std::string("build/trshot/race_shot_") + name + ".png"; say("picture %s", pending_screenshot_path_.c_str()); } };
+        vibe::fn_part([&] {
         if (g.test_stage == 0 && g.test_t > 6.0f && g.g_ok && g.cars_found) {
             player_.position = glm::vec3(g.circle.x, people_ground(g.circle.x, g.circle.y) + 1.0f, g.circle.y); player_.velocity = glm::vec3(0.0f);
             g.test_stage = 1; g.test_t = 0.0f;
@@ -1006,7 +1015,9 @@ void VulkanEngine::minigame_tick(float dt) {
             if (g.M.phase == mg::Phase::Resetting && work) shot(3, "crew");
             if (g.M.phase == mg::Phase::Idle) { say("the test: reset done %.0f s after the player got out", double(g.test_t)); g.test_stage = 4; }
         }
+        });
     }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

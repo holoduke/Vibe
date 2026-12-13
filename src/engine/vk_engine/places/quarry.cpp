@@ -38,6 +38,7 @@
 #include "engine/net/net.h"
 #include "npc/car_kinds.h"
 #include "npc/works.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -569,6 +570,7 @@ void VulkanEngine::quarry_place_loads() {
     };
     const glm::vec3 kBodyLo(-1.4f, 1.2f, -0.4f), kBodyHi(1.4f, 3.0f, 3.5f);
     int player_i = 0;
+    vibe::fn_part([&] {
     for (int c = 0; c < Q.carriers; ++c) {
         const JeepState* J = nullptr; float tip = 0.0f, load = 0.0f;
         if (c >= Q.carriers - npc::Works::kTeams) {
@@ -606,6 +608,7 @@ void VulkanEngine::quarry_place_loads() {
         set(g[ih + 1], B * rod(kRamFoot, kRamFoot + dir * std::min(0.95f, glm::distance(top, kRamFoot))), glm::vec3(-0.12f, 0.0f, -0.12f), glm::vec3(0.12f, 1.0f, 0.12f));
         set(g[ih + 2], B * rod(kRamFoot, top), glm::vec3(-0.08f, 0.0f, -0.08f), glm::vec3(0.08f, 1.0f, 0.08f));
     }
+    });
     // THE HEAPS LEFT AT THE DROPS: once a lorry's load is mostly out, a heap where its tail is (on the ground)
     for (size_t k = 0; k < Q.units.size() && k < Q.left.size(); ++k) {
         const npc::Quarry::Unit& u = Q.units[k];

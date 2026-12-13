@@ -27,6 +27,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/vk_engine/player/seat_body.h"
 #include "engine/vk_engine/state/player_seat.h"
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <chrono>
@@ -305,6 +306,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
     struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; };
     Posed posed[net::kMaxPlayers];
     int n_posed = 0;
+    vibe::fn_part([&] {
     for (auto& a : mp_->avatars) {
         a.drawn = false;
         a.present = false;
@@ -488,6 +490,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         r.rf = rf;
         r.skip = skip;
     }
+    });
     // Every animator that has a pose to make this frame, at once (job threads), ...
     {
         PoseJob jobs[net::kMaxPlayers];
@@ -496,6 +499,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         pose_update_all(jobs, nj);
     }
     // ... then each taken over in turn: palette, where what they carry is, a death.
+    vibe::fn_part([&] {
     for (int pi = 0; pi < n_posed; ++pi) {
         Posed& r = posed[pi];
         MpAvatar& a = *r.a;
@@ -540,6 +544,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         a.mesh_lod = body_mesh_lod(eye, a.mesh_lod);
         a.drawn = a.lod < 3 && a.palette >= 0;
     }
+    });
     static const bool anim_log = std::getenv("VIBE_ANIM_LOG") != nullptr;     // (read once: this runs every frame)
     if (anim_log && frame_number_ % 20 == 0) {
         // (what each remote animator is doing: the evidence for a two-instance run)

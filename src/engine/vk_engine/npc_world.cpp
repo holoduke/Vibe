@@ -1208,6 +1208,7 @@ void VulkanEngine::npc_tick(float dt) {
         npc_->set_road(npc::road_table(road));      // (a table of it, a sample a metre: npc/road_table.h - the function above is 2 us a question)
         // The pavilion by the launch pad and the pad itself: people of their own, who are only
         // there while a player is near (npc.cpp "THE ADDED SITES"). VIBE_NO_CROWD=1: without them.
+        vibe::fn_part([&] {
         if (!std::getenv("VIBE_NO_CROWD") && launch_site_placed_) {
             const bool office = office_pos_ != glm::vec3(0.0f) && npc_->add_site("assets/office/office.nav", office_pos_);
             const bool pad = npc_->add_site("assets/rocket/site.nav", launch_pad_);
@@ -1261,6 +1262,7 @@ void VulkanEngine::npc_tick(float dt) {
                 if (at == glm::vec3(0.0f) || !npc_->add_site("assets/hospital/people.nav", at)) log::warnf("[npc] assets/hospital/people.nav missing - no staff at the hospital");
             }
         }
+        });
         // The soldiers' run: from the launch pad along the coast road (on its edge, the side the
         // castle lane leaves it) and up the lane to the castle's car park - and back.
         if (highway::line_count() > 1 && !std::getenv("VIBE_NO_RUNNERS")) {
@@ -1351,6 +1353,7 @@ void VulkanEngine::npc_tick(float dt) {
     // The players on foot, for the machine that steps the world: its cars do not drive into
     // them (npc::World::set_walkers) - which is also how a car on the road is made to stop, to
     // be taken. (VIBE_NPC_NO_WALKERS=1: the cars see nobody, as before.)
+    vibe::fn_part([&] {
     if (!npc_->replica()) {
         static const bool kNoWalkers = std::getenv("VIBE_NPC_NO_WALKERS") != nullptr;
         std::vector<glm::vec3> feet;
@@ -1398,6 +1401,7 @@ void VulkanEngine::npc_tick(float dt) {
             npc_->threat(npc::Threat{ cdmg_->crash_p, npc::crowd::kCrashDb, npc::ThreatKind::Crash });
         }
     }
+    });
     // (VIBE_LOG_NPC: what the world's steps and the bodies' poses cost, as a mean over 300 frames)
     static double cost_step = 0.0, cost_pose = 0.0;
     const auto t_step = std::chrono::steady_clock::now();
@@ -1515,6 +1519,7 @@ void VulkanEngine::npc_tick(float dt) {
     // VIBE_LOG_STUCK=1 (2026-12-04, "cars stuck inside the exit ramp at the big interchange"): every NPC car shown
     // that (a) has stood for 40 s (said every 30 s while it stands: where, on which road, how far its height is
     // from the road's surface there), or (b) moves on a ramp or a road more than 0.5 m over or under its surface.
+    vibe::fn_part([&] {
     if (static const bool ls = std::getenv("VIBE_LOG_STUCK") != nullptr; ls && highway::ready()) {
         struct St { float stand = 0.0f, said = 0.0f, off_said = 0.0f; glm::vec3 at{0.0f}; };
         static std::vector<St> st;
@@ -1546,6 +1551,7 @@ void VulkanEngine::npc_tick(float dt) {
             }
         }
     }
+    });
     // (2026-12-12: npc_cars_place and road_fit_log stood here a SECOND time - two changes each added the call. Placed twice a
     //  frame every bus's and car's "last frame's place" was this frame's: no motion of its own in its motion vectors, so a
     //  bus seen from inside while it drives was blurred and smeared as the land that rushes by, and wheels spun twice as fast)
@@ -1605,11 +1611,13 @@ void VulkanEngine::npc_tick(float dt) {
                    wk.n, wk.sum / double(wk.n), double(wk.lo), double(wk.hi), wk_all.n, wk_all.sum / double(wk_all.n), double(wk_all.lo), double(wk_all.hi));
         wk = WalkOff{};
     }
+    vibe::fn_part([&] {
     if (static const bool lf = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr; lf && (walk_only || frame_number_ % 300 == 0)) {
         const auto ground_drawn = [&](float x, float z) { const float h = sample_terrain_height(x, z); return h + std::max(0.0f, raymarch_ground_relief(x, z, h, rt_.water_level)); };
         struct Cls { int n = 0, off = 0; float lo = 0.0f, hi = 0.0f; };
         Cls cls[4];
         const char* cname[4] = { "land home", "land away", "floor home", "floor away" };
+        vibe::fn_part([&] {
         for (size_t i = 0; i < npc_views_.size(); ++i) {
             const npc::View& v = npc_views_[i];
             if (v.kind != npc::Kind::Person || v.hidden || (v.pose != npc::Pose::Walk && v.pose != npc::Pose::Stand)) continue;
@@ -1645,9 +1653,11 @@ void VulkanEngine::npc_tick(float dt) {
                            double(relief), double(world_ground_height(v.pos.x, v.pos.z, rt_.water_level, 9)));
             }
         }
+        });
         for (int k = 0; k < 4; ++k)
             if (cls[k].n) log::infof("[npc-float] %s: %d of %d more than 4 cm off; lowest %+.3f, highest %+.3f m", cname[k], cls[k].off, cls[k].n, double(cls[k].lo), double(cls[k].hi));
     }
+    });
     // VIBE_TEST_NPC_KILL=<frame>[,<skip>]: at that frame the six people nearest the eye that have a
     // body are shot from where the eye is (after the <skip> nearest) - tests of how they fall.
     if (static const char* tk = std::getenv("VIBE_TEST_NPC_KILL"); tk) {
@@ -3720,8 +3730,10 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     // THE HOLSTERS (g_holster): a black holster on the right hip of every officer, the pistol's grip and slide standing out
     // of it while it is not in his hands. Carried by the pelvis (the Hips joint's pose rows), so it sits on the belt whatever
     // the legs do; three or five boxes, the near levels of detail only.
+    vibe::fn_part([&] {
     {
         static const int kHips = body_bone("Hips"), kLeg = body_bone("RightUpLeg");
+        vibe::fn_part([&] {
         for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies) && kHips >= 0 && kLeg >= 0; ++b) {
             const MpAvatar& a = npc_bodies_[b];
             if (!a.id || !a.drawn || !g_holster[b] || a.corpse || a.seated || a.pose_rows.size() < body_bones_.size() * 3) continue;
@@ -3765,7 +3777,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
                 box(glm::vec3(0.012f, 0.050f, 0.034f) , glm::vec3(0.028f, 0.090f, 0.034f), steel * 0.8f); // the grip, up and back
             }
         }
+        });
     }
+    });
 
     // ... and the tools (carry::kBroom ...): where the posed hands have them
     auto draw_pieces = [&](const carry::Piece* ps, int n, const glm::mat4& W) {

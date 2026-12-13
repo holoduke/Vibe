@@ -32,6 +32,7 @@
 #include "engine/car_entry.h"
 #include "engine/net/net.h"
 #include "engine/net/net_anim.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -329,6 +330,7 @@ bool VulkanEngine::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& i
     in.aiming = false; in.carry = 0.0f; in.crouch = 0.0f; in.wants_jump = false;
     in.first_person = false; in.dying = 0.0f; in.swimming = false; in.grounded = true;
     in.desired_velocity = glm::vec3(0.0f);
+    vibe::fn_part([&] {
     if (f.seated) {
         glm::mat4 hip_d; glm::vec3 hl, hr; float legs = 0.0f;
         anim::CharacterAnimationInput::SeatExtras more;
@@ -374,6 +376,7 @@ bool VulkanEngine::car_entry_pose(uint32_t who, anim::CharacterAnimationInput& i
             }
         }
     }
+    });
     // the hands on what they hold (the hold layer: last, over whatever is below)
     const glm::mat4 inv = glm::inverse(model);
     in.hold_hands = 0;
