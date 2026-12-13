@@ -225,6 +225,8 @@ if ($Target) { $buildArgs += "--target"; $buildArgs += $Target }
 # Several folders may be built at once (one per agent): Ninja starts no new compile while the machine is
 # already as busy as it has threads, so two builds side by side do not make it crawl.
 $buildArgs += @("--", "-l", [string][Environment]::ProcessorCount)
+# VIBE_BUILD_JOBS=<n> in the environment: at most n compiles at once (half the cores while somebody plays on the machine).
+if ($env:VIBE_BUILD_JOBS -match '^\d+$') { $buildArgs += @("-j", $env:VIBE_BUILD_JOBS) }
 if ($env:VIBE_NINJA_KEEP_GOING) { $buildArgs += @("-k", "0") }     # (tools/cmake/unity_fix.sh: all the errors of one round)
 $prev = $ErrorActionPreference
 $ErrorActionPreference = "Continue"

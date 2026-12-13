@@ -1266,16 +1266,16 @@ endif()
 # The optimiser's time grows far faster than a function's length. Measured 2026-12-13 (MSVC 14.44, /d2cgsummary):
 #   anim/character_animator.cpp   787 s, of which CharacterAnimator::arms (1000 lines)  784 s
 #   vk_engine/npc_world.cpp       255 s, of which VulkanEngine::npc_pose (1740 lines)   ~250 s
+#     (npc_pose was cut into fn_part pieces the same day: 10 s at full optimisation, and off this list)
 # and every header either includes waits for it. /d2ReducedOptimizeHugeFunctions (the compiler's own switch for
 # this: functions of more than 20 000 instructions get the cheaper optimiser passes; everything else in the file
-# is compiled as before) makes them 52 s and 42 s. Inlining level makes no difference (/Ob1: 766 s).
+# is compiled as before) makes them 48 s and 42 s. Inlining level makes no difference (/Ob1: 766 s).
 # DEV build only, MSVC only; the ship build optimises them fully. This list is a stop-gap for a file, not a home:
 # the cure is cutting the function into real functions or vibe::fn_part pieces (engine/fn_part.h) - then take the
 # file off. `perl tools/dev/build_times.pl <build folder>` shows the slowest files of a build.
 option(VIBE_DEV_HUGE_FN "Dev build: cheaper optimiser passes for the huge functions of VIBE_HUGE_FN_FILES" ON)
 set(VIBE_HUGE_FN_FILES
     src/anim/character_animator.cpp
-    src/engine/vk_engine/npc_world.cpp
 )
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND VIBE_DEV_HUGE_FN AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set_source_files_properties(${VIBE_HUGE_FN_FILES} PROPERTIES COMPILE_OPTIONS "/d2ReducedOptimizeHugeFunctions")
