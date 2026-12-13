@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 namespace vibe::mhp {
@@ -384,6 +385,36 @@ bool wear_allows(const Wardrobe& w, uint32_t ctx, int id, int outfit) {
     if (!(w.ruled & ctx)) return true;
     for (const Wear& r : w.rows) if (r.ctx == ctx && r.id == id && r.outfit == outfit) return true;
     return false;
+}
+
+// THE FAR RULE (mh_people.h). The file: "QCH1", bones, vertices, indices (u32 counts); a bone 60 bytes; a vertex 40 - place
+// 3 f, normal 3 f, uv 2 f, joints 4 u8, weights 4 u8; indices u32, three a triangle. A triangle's part is its first vertex's.
+bool worn_cover(std::span<const uint8_t> q, Cover& out) {
+    out = Cover{};
+    if (q.size() < 16 || std::memcmp(q.data(), "QCH1", 4) != 0) return false;
+    uint32_t n[3];
+    std::memcpy(n, q.data() + 4, 12);
+    const uint64_t at_v = 16ull + uint64_t(n[0]) * 60ull, at_i = at_v + uint64_t(n[1]) * 40ull;
+    if (at_i + uint64_t(n[2]) * 4ull > q.size()) return false;
+    auto vert = [&](uint32_t i, glm::vec3& p) { float f[8]; std::memcpy(f, q.data() + at_v + uint64_t(i) * 40ull, 32); p = { f[0], f[1], f[2] }; return f[6]; };
+    for (uint32_t t = 0; t + 2 < n[2]; t += 3) {
+        uint32_t i[3];
+        std::memcpy(i, q.data() + at_i + uint64_t(t) * 4ull, 12);
+        if (i[0] >= n[1] || i[1] >= n[1] || i[2] >= n[1]) return false;
+        glm::vec3 a, b, c;
+        const float u = vert(i[0], a);
+        vert(i[1], b); vert(i[2], c);
+        const int part = int(std::floor(u / 4.0f)) - 16;
+        if (part >= 0 && part < kCoverParts) out.area[part] += 0.5f * glm::length(glm::cross(b - a, c - a));
+    }
+    return true;
+}
+
+uint32_t far_missing(const Cover& near, const Cover& far) {
+    uint32_t bits = 0;
+    for (int p = 0; p < kCoverParts; ++p)
+        if (is_garment_part(p) && near.area[p] >= kWornMin && far.area[p] < kFarKeep * near.area[p]) bits |= 1u << p;
+    return bits;
 }
 
 }  // namespace vibe::mhp

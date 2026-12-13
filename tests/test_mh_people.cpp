@@ -7,9 +7,13 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <fstream>
+#include <initializer_list>
+#include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace vibe;
@@ -482,4 +486,99 @@ TEST_CASE("mh people: the repo's cast fits the engine's tables and the skin atla
     }
     CHECK(n > 0);
     CHECK(n <= mhp::kMaxIds);
+}
+
+// (2026-12-13, agent farlegs; the owner: "police agents from distance don't wear jeans. Only close up you see it appearing")
+// THE FAR RULE (engine/mh_people.h): a garment that is clothing at level 0 is there at every level.
+namespace {
+// A character file of one bone and a flat square per (part, side) - two triangles each.
+std::vector<uint8_t> flat_file(std::initializer_list<std::pair<int, float>> squares) {
+    std::vector<float> v; std::vector<uint32_t> idx;
+    for (const auto& [part, side] : squares) {
+        const uint32_t at = uint32_t(v.size() / 10);
+        for (int k = 0; k < 4; ++k) {
+            const float p[10] = { (k & 1) ? side : 0.0f, (k & 2) ? side : 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, float(16 + part) * 4.0f + 0.5f, 0.5f, 0.0f, 0.0f };
+            v.insert(v.end(), p, p + 10);
+        }
+        for (uint32_t i : { 0u, 1u, 2u, 2u, 1u, 3u }) idx.push_back(at + i);
+    }
+    std::vector<uint8_t> f(16 + 60 + v.size() * 4 + idx.size() * 4, 0);
+    const uint32_t n[3] = { 1u, uint32_t(v.size() / 10), uint32_t(idx.size()) };
+    std::memcpy(f.data(), "QCH1", 4); std::memcpy(f.data() + 4, n, 12);
+    std::memcpy(f.data() + 76, v.data(), v.size() * 4);
+    std::memcpy(f.data() + 76 + v.size() * 4, idx.data(), idx.size() * 4);
+    return f;
+}
+}  // namespace
+
+TEST_CASE("the far rule: a garment's surface per part, and which garments a level has lost", "[mhpeople][farlegs]") {
+    mhp::Cover near, far;
+    // level 0: skin, trousers of 1 m2, a top of 0.64 m2, a cap of 0.09 m2 (the third colour), shoes
+    REQUIRE(mhp::worn_cover(flat_file({ { 1, 0.5f }, { 3, 1.0f }, { 2, 0.8f }, { 12, 0.3f }, { 11, 0.4f } }), near));
+    CHECK_THAT(near.area[3], WithinAbs(1.0f, 1e-5f));
+    CHECK_THAT(near.area[2], WithinAbs(0.64f, 1e-5f));
+    CHECK_THAT(near.area[1], WithinAbs(0.25f, 1e-5f));
+    CHECK(mhp::far_missing(near, near) == 0u);
+    // a level whose trousers are slivers (5 % of the surface): the legs are bare - the fault
+    REQUIRE(mhp::worn_cover(flat_file({ { 1, 1.0f }, { 3, 0.22f }, { 2, 0.78f }, { 12, 0.3f }, { 11, 0.4f } }), far));
+    CHECK(mhp::far_missing(near, far) == (1u << 3));
+    // a level without the cap and with more skin: no garment over the legs or the torso is lost (a cap is under kWornMin)
+    REQUIRE(mhp::worn_cover(flat_file({ { 1, 0.6f }, { 3, 0.9f }, { 2, 0.75f }, { 11, 0.4f } }), far));
+    CHECK(mhp::far_missing(near, far) == 0u);
+    // the top gone altogether, a garment in its own colours (part 10) too
+    REQUIRE(mhp::worn_cover(flat_file({ { 1, 0.5f }, { 3, 1.0f }, { 10, 0.6f } }), near));
+    REQUIRE(mhp::worn_cover(flat_file({ { 1, 0.5f }, { 3, 1.0f } }), far));
+    CHECK(mhp::far_missing(near, far) == (1u << 10));
+    // skin and shoes are no garments: a level that cuts the skin under the clothes away loses nothing
+    REQUIRE(mhp::worn_cover(flat_file({ { 3, 1.0f }, { 10, 0.6f } }), far));
+    CHECK(mhp::far_missing(near, far) == 0u);
+    // not a character file, a file cut short
+    CHECK_FALSE(mhp::worn_cover(std::vector<uint8_t>(40, 0), far));
+    std::vector<uint8_t> cut = flat_file({ { 3, 1.0f } });
+    cut.resize(cut.size() - 8);
+    CHECK_FALSE(mhp::worn_cover(cut, far));
+}
+
+// Every outfit of the cast x every level: the identity's first outfit and each further one of mh_<who>.outfits (police, medic,
+// worker, pilot, the soldiers' uniforms, the civilians', the beach's, the player's), levels 1 and 2 against level 0.
+TEST_CASE("the far rule: every outfit of the repo's cast wears at every level what it wears at level 0", "[mhpeople][farlegs]") {
+    auto slurp = [](const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
+    std::string dir = "assets/people_mh/";
+    if (slurp(dir + "cast.txt").empty()) dir = "../assets/people_mh/";
+    const std::string cast_txt = slurp(dir + "cast.txt");
+    if (cast_txt.empty()) { WARN("assets/people_mh not found from the tests' folder - skipped"); return; }
+    auto cover = [&](const std::string& file, mhp::Cover& c) {
+        const std::string b = slurp(dir + file);
+        return mhp::worn_cover(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(b.data()), b.size()), c);
+    };
+    std::istringstream in(cast_txt);
+    int outfits = 0, levels = 0;
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream l(line);
+        std::string w, name; int id = -1;
+        if (!(l >> w >> id >> name) || w != "mh") continue;
+        std::vector<std::string> bodies{ "mh_" + name + "_body" };
+        mhp::Outfits fits;
+        if (const std::string t = slurp(dir + "mh_" + name + ".outfits"); !t.empty() && mhp::parse_outfits(t, fits))
+            for (const mhp::Outfit& o : fits.more) bodies.push_back("mh_" + name + "_body_" + o.name);
+        for (const std::string& body : bodies) {
+            mhp::Cover near;
+            if (!cover(body + "_lod0.qchar", near)) { CHECK(body != "mh_" + name + "_body"); continue; }      // (a further outfit whose files are missing is never worn: weight 0 at load)
+            ++outfits;
+            // (nobody is bare below the waist: the cook's OUTFIT RULE - something of cloth is worn at all)
+            float cloth = 0.0f;
+            for (int p = 0; p < mhp::kCoverParts; ++p) if (mhp::is_garment_part(p)) cloth += near.area[p];
+            for (int lod = 1; lod <= 2; ++lod) {
+                mhp::Cover far;
+                INFO(body << " level " << lod << ": cloth at level 0 " << cloth << " m2; top/bottom/own/third at level 0 "
+                          << near.area[2] << " " << near.area[3] << " " << near.area[10] << " " << near.area[12]);
+                REQUIRE(cover(body + "_lod" + std::to_string(lod) + ".qchar", far));
+                INFO("at this level " << far.area[2] << " " << far.area[3] << " " << far.area[10] << " " << far.area[12] << ", skin " << near.area[1] << " -> " << far.area[1]);
+                CHECK(mhp::far_missing(near, far) == 0u);
+                ++levels;
+            }
+        }
+    }
+    CHECK(outfits > 0);
+    CHECK(levels == outfits * 2);
 }

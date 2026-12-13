@@ -713,6 +713,7 @@ def targets(j):
     return targets(k)
 
 
+FAR_GROUP = "vibe_far_main"      # (THE FAR RULE, below: a vertex group that is a mask, not a joint)
 STATS = {"verts": 0, "over4": 0, "lost": 0.0, "lost_max": 0.0}
 
 
@@ -726,6 +727,8 @@ def vert_weights(obj, me):
             if g.weight <= 1e-5:
                 continue
             n = gname[g.group]
+            if n == FAR_GROUP:        # (THE FAR RULE's mask: not a joint)
+                continue
             if n not in tcache:
                 tcache[n] = targets(n)
             for row, share in tcache[n]:
@@ -2600,6 +2603,89 @@ def sway_write(key, fname, out_dir=None):
     log(f"{fname}: {len(chains)} chains, {sum(c['bones'] for c in chains)} bones")
 
 
+# THE FAR RULE (2026-12-13, agent farlegs; the owner: "police agents from distance don't wear jeans. Only close up you see it
+# appearing"). A garment collapsed for a level must still BE there: its surface at least FAR_KEEP of what it was. The
+# parametric carpenter trousers (item 503: four identities' own trousers, kept in their uniforms) are 385 loose pieces at
+# their coarsest level - leg panels, pockets, hundreds of stitches and loops - and Blender's collapse to 400 triangles left
+# 900 slivers with 5 % of the surface: at game level 2 (a person under 100 px) the legs were bare. So the collapse is
+# MEASURED, and when the surface is lost (or the collapse stops far above what was asked: it has run out of edges):
+#   1. THE MAIN PIECES ONLY: the biggest loose pieces that together are FAR_MAIN of the surface stay, the small ones - which
+#      cost most of the triangles and show nothing at that size - are left out of this level (a Mask on the vertex group
+#      FAR_GROUP, which vert_weights skips), and the panels are welded where they meet (FAR_WELD) so they collapse as one cloth;
+#   2. when that does not hold either the level gets twice the triangles, again and again, at worst the garment as it is.
+# The game's side of the rule: engine/mh_people.h worn_cover / far_missing, tests [farlegs] - every body file of the cast.
+FAR_KEEP = 0.85
+FAR_MAIN = 0.95
+FAR_WELD = 0.00025         # the weld's distance, as a share of the garment's size (the sum of its box's sides: 0.4 mm on trousers)
+
+
+def main_pieces(obj):
+    """The vertices of obj's biggest loose pieces - together FAR_MAIN of its surface - as the vertex group FAR_GROUP."""
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    seen, isles = set(), []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        seen.add(f.index)
+        stack, area, verts = [f], 0.0, set()
+        while stack:
+            g = stack.pop()
+            area += g.calc_area()
+            for v in g.verts:
+                verts.add(v.index)
+                for h in v.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index); stack.append(h)
+        isles.append((area, verts))
+    bm.free()
+    isles.sort(key=lambda x: -x[0])
+    total, got, keep = sum(a for a, _ in isles), 0.0, []
+    for a, verts in isles:
+        if got >= FAR_MAIN * total:
+            break
+        got += a
+        keep.extend(verts)
+    grp = obj.vertex_groups.new(name=FAR_GROUP)
+    grp.add(keep, 1.0, "REPLACE")
+    return grp, len(isles)
+
+
+def collapse_kept(obj, max_tris, tris0, fname):
+    """Modifiers on obj for a level of at most max_tris triangles that keeps its surface -> (obj, [modifiers], vertex group or None)."""
+    def measure():
+        bpy.context.view_layer.update()
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        me = ev.to_mesh()
+        r = (sum(p.area for p in me.polygons), sum(len(p.vertices) - 2 for p in me.polygons))
+        ev.to_mesh_clear()
+        return r
+    a0, _ = measure()
+    pre, grp = [], None
+    budget, n_in = max_tris, tris0
+    while budget < n_in:
+        dec = obj.modifiers.new("vibe_lod", "DECIMATE"); dec.decimate_type = "COLLAPSE"; dec.ratio = budget / n_in
+        a1, n1 = measure()
+        if a0 <= 0.0 or (a1 >= FAR_KEEP * a0 and n1 <= 1.5 * budget):
+            if pre or budget != max_tris:
+                log(f"  {fname}: FAR RULE {obj.name}: {'its main pieces, ' if pre else ''}{n1} triangles (the level's {max_tris}) keep {a1 / a0:.2f} of its surface")
+            return (obj, pre + [dec], grp)
+        obj.modifiers.remove(dec)
+        if not pre:
+            grp, pieces = main_pieces(obj)
+            mask = obj.modifiers.new("vibe_lod_main", "MASK"); mask.vertex_group = FAR_GROUP
+            weld = obj.modifiers.new("vibe_lod_weld", "WELD")
+            bb_ = [Vector(c) for c in obj.bound_box]
+            weld.merge_threshold = FAR_WELD * sum(max(c[k] for c in bb_) - min(c[k] for c in bb_) for k in range(3))
+            pre = [mask, weld]
+            n_in = measure()[1]
+            log(f"  {fname}: FAR RULE {obj.name}: collapsed to {n1} triangles (asked {budget}) only {a1 / a0:.2f} of its surface is left - {pieces} loose pieces: its main ones alone ({n_in} triangles), welded")
+        else:
+            log(f"  {fname}: FAR RULE {obj.name}: collapsed to {n1} triangles (asked {budget}) {a1 / a0:.2f} of its surface is left - twice the triangles")
+            budget *= 2
+    log(f"  {fname}: FAR RULE {obj.name}: no collapse keeps its surface - written with {n_in} triangles")
+    return (obj, pre, grp)
+
+
 def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None):
     out_v, out_i, vmap = [], [], {}
     decs = {}
@@ -2607,8 +2693,7 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None):
         obj = part.obj
         tris0 = sum(len(p.vertices) - 2 for p in obj.data.polygons)
         if part.max_tris and tris0 > part.max_tris and obj.name not in decs:      # (a garment without levels of its own, or too fine for this level: collapsed)
-            dec = obj.modifiers.new("vibe_lod", "DECIMATE"); dec.decimate_type = "COLLAPSE"; dec.ratio = part.max_tris / tris0
-            decs[obj.name] = (obj, dec)
+            decs[obj.name] = collapse_kept(obj, part.max_tris, tris0, fname)
     if decs:
         bpy.context.view_layer.update()
     for pi_, part in enumerate(parts):
@@ -2695,9 +2780,12 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None):
         ev.to_mesh_clear()
         log(f"  {fname}: {obj.name} tris {kept}" + (f" ({dropped} covered by an outer garment left out)" if dropped else "")
             + (f" ({len(folds)} vertices of ground-facing folds take the normals round them)" if folds and isinstance(part.role_of_slot(0), tuple) and part.role_of_slot(0)[0] != "shoes" else ""))
-    for obj, dec in decs.values():
-        obj.modifiers.remove(dec)
-    if head_file:                   # (HEAD GUARD: the garments clear of the head's skin, in the file's frame)
+    for obj, mods, grp_ in decs.values():
+        for m_ in mods:
+            obj.modifiers.remove(m_)
+        if grp_ is not None:
+            obj.vertex_groups.remove(grp_)
+    if head_file:                  # (HEAD GUARD: the garments clear of the head's skin, in the file's frame)
         OUT_I_NOW[:] = out_i
         sys.path.insert(0, HERE)
         n_, most_ = head_guard(out_v, head_file)

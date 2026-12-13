@@ -182,6 +182,24 @@ int pick_identity(std::span<const Rig> rigs, std::span<const bool> ok, uint32_t 
 // the hash h; `fallback` (the colour drawn as for everybody) when the rig has none for the slot.
 glm::vec3 pick_tint(const Rig& rig, int slot, uint32_t h, glm::vec3 fallback);
 
+// THE FAR RULE (2026-12-13, agent farlegs; the owner: "police agents from distance don't wear jeans. Only close up you see it
+// appearing"; docs/ARCHITECTURE.md "The far rule"). A body file is the skin and every garment of one level of detail, each
+// vertex's region in its u (u = (16 + part) * 4 + u: part 1 the body's skin, 2 / 3 / 12 the tinted top / bottom / third, 10 a
+// garment in its own colours, 11 the shoes). The cook collapses each garment to the level's triangle budget; four identities'
+// trousers - hundreds of loose pieces - came out of that as slivers with 5 % of their surface, and under 100 px the legs were
+// bare. The cook now measures what a collapse keeps (make_mh_people.py "THE FAR RULE"); this is the same rule for the files
+// as they are: a garment that is clothing at level 0 (more than kWornMin of surface: not a cap, not shoulder boards) is there
+// at every level the body is drawn at, with at least kFarKeep of its surface. Pure: tests/test_mh_people.cpp [farlegs].
+constexpr int   kCoverParts = 16;
+constexpr float kWornMin = 0.15f;        // m2 of a garment at level 0 from which it counts as clothing over the legs or the torso
+constexpr float kFarKeep = 0.5f;         // the share of its level-0 surface a garment keeps at any level (a level leaves out linings and covered layers: 0.6 - 1.6 measured over the cast; the fault was 0.05)
+struct Cover { float area[kCoverParts]{}; };      // the surface of each part's triangles, in the file's units squared (metres)
+inline bool is_garment_part(int part) { return part == 2 || part == 3 || part == 10 || part == 12; }
+// A character file's ("QCH1") surface per part. false: not such a file, or cut short.
+bool worn_cover(std::span<const uint8_t> qchar, Cover& out);
+// The garments of `near` (level 0) that `far` (another level of the same outfit) has lost: a bit per part. 0 = the rule holds.
+uint32_t far_missing(const Cover& near, const Cover& far);
+
 // The part of q (a rotation) about the unit axis: q = swing * twist.
 glm::quat twist_about(const glm::quat& q, glm::vec3 axis);
 

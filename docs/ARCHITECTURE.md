@@ -211,6 +211,7 @@ its local variables and are not self-contained.
 | The plane spotters' viewpoint at the hill track's end (the food caravan, buying at its counter, the spotters, the parked cars) | a place PACKAGE: `assets/places/spotting/` (made by `tools/spotting/make_spotting.py`: model, sidecar, nav, level block); numbers both sides need: `engine/spotting.h` (tests `[spotting]`); behaviour: `vk_engine/places/spotting.cpp` (E at the counter, the HUD, the one wallet `player_cash()` in `race_game.cpp`); people: `npc_world.cpp` (add_site of the package's nav), roles `Spotter` / `Vendor` and items `Binoculars` / `Camera` (`npc_people.cpp`, `npc_world.cpp` carry::); cars: `jeep.cpp` "THE SPOTTERS' CARS" - section "The airfield round (2026-12-07)" |
 | Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone; letterbox, cards, fades, the scene's light and lens) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h`, tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - section "Story and cutscenes (2026-12-10)" |
 | The player's outfit (Ritler's field uniform with his name tape) and a story actor's held head turn (`outfit`, `gaze`) | `VulkanEngine::player_outfit_set` / `player_outfit_now` (player_body.cpp), `mhp::find_outfit`, outfit "uniform" in `tools/character/garments/wardrobe.json` + `patterns/field_jacket.json`, `prints.py` (camo, text), the held look `CharacterAnimator::hold_look` (life_layers.cpp), `game/story_seq.h gaze_at` - section "The player's uniform; a held look (2026-12-11)" |
+| A person's clothes missing at a distance (a garment lost at a level of detail) | the cook: `tools/character/make_mh_people.py collapse_kept` ("THE FAR RULE"), recook with `tools/character/recook_bodies.sh`; the check on the files `engine/mh_people.h worn_cover` / `far_missing`, tests `[farlegs]` - "MetaHuman people, stage 3", bullet "The far rule" |
 | Talking to people (E at the beach-bar keeper: dialogue, film camera, subtitles, choices, the drink served) | words: `assets/world/*.dialog` (format and runner `game/dialog.h`, shots `game/film_shot.h`, tests `[dialog]`); voices and face curves `assets/voice/<who>/` (hers, the player's man `hero` and woman `heroine`; `tools/voice/make_voice.sh`, mouth shaping `engine/face_curve.h`, live face `engine/talk_calm.h`); engine side `vk_engine/people/talk.cpp`, state `state/talk.h`; the person's pose and face `npc_world.cpp` (`talk_person`), held by `npc::World::hold` - section "Talking to people (2026-12-07)" |
 | The airfield's staff car park (commuters who live there park and walk to the operations building, the tower, the hangar) | layout: `engine/airfield.h` kStaff* + `make_airfield.py staff_car_park` (keep in step); lanes, bays, walks: `npc_world.cpp commute_setup`; a home's own car park: `npc/commute.cpp` "HOME'S OWN CAR PARK" (`CommuteSetup::Bay::home`, tests `[staff]`) |
 | Loading screen | "The loading screen" below: `loader_screen.cpp`, `loader_early.cpp`, `engine/load_progress.h`; art in `assets/loader/` made by `tools/splash/make_splash.py` |
@@ -8231,6 +8232,25 @@ docs/animation/actions.md "Human joint ranges".
   normals (the shell normal lights them). The ray-traced copy is level 2 (as stage 1).
   **A fourth, "far" level** (one merged ~800-vertex mesh under 35 px) was built and measured from the car park over the
   whole beach (people_mh 2): GPU 8.83 ms with it, 8.78 without, the MakeHuman people 8.86 - no gain, so it is not in.
+- **The far rule (2026-12-13, agent "farlegs")** - the owner: "police agents from distance don't wear jeans. Only close up
+  you see it appearing". Root cause, in the cook (not the engine: one draw per person, no per-garment cull, nothing
+  streamed late): each garment is collapsed (Blender's Decimate) to the level's budget - 400 triangles at game level 2,
+  a person under 100 px. The parametric carpenter trousers (item 503) are 385 loose pieces at their coarsest level (leg
+  panels, pockets, hundreds of stitches and loops); a collapse cannot go below a loose piece, so the 353 small ones kept
+  their triangles and the PANELS were collapsed away - 900 slivers with 5 % of the surface. The skin fit then found no
+  cloth over the legs and left the skin in: bare legs at level 2, trousers at levels 0 and 1. Everybody who wears them
+  was hit, in every outfit that keeps them: grace (own, police, pilot), orlando (own, police, worker), ilse (own, medic,
+  shirt), theo (own, shirt_rolled) - 11 of the cast's 108 body sets; two of the three police officers. **The rule**: a
+  garment that is clothing at level 0 is there at every level. The cook measures what a collapse keeps
+  (`make_mh_people.py collapse_kept`, `FAR_KEEP` 0.85 of the surface, and no more than 1.5 x the budget); when it does not,
+  only the main pieces (the biggest ones, 95 % of the surface) go into that level, welded where they meet, and are
+  collapsed as one cloth (the trousers: 440 triangles, 93 %); failing that the level gets twice the triangles, again and
+  again. The files as they are: `engine/mh_people.h worn_cover` (a file's surface per part) and `far_missing` (garments
+  over `kWornMin` 0.15 m2 at level 0 with less than `kFarKeep` 0.5 of it at another level); tests `[farlegs]` walk every
+  outfit of `cast.txt` + `mh_<who>.outfits` x levels 1 and 2 - a cook that loses a garment fails the unit tests. Recook:
+  `tools/character/recook_bodies.sh assets/people_mh <who> ...` (levels 0 and 1 came out byte-identical). Left as they
+  are (within the rule, measured): the workers' third-colour part at 0.6 of level 0 from level 1 on; the tops of cole,
+  dominic, mikel and novak 2 - 3 x larger at level 2 (less of them left out under what is worn over them).
 - **Cost** (measured 2026-12-08, RTX 4080, 1280 x 720, day, the UE editor closed; people_mh 2 against 0 - the MakeHuman
   people - at the same views): the beach from above the bar (dozens of people, most at level 1-2) GPU sum 7.21 ms vs
   7.25; the whole beach from the car park 8.72 vs 8.72; at the bar 9 m from the dance floor 7.99 vs 7.88 (+0.1 ms). CPU:
