@@ -61,7 +61,23 @@ std::vector<Scenario> make_scenarios() {
         { "strafe_run",     2.0f, 6.0f, 0.0f, k_strafe_run },
         { "aim_walk",       2.0f, 6.0f, 0.0f, k_aim_walk },
         { "slope",          2.0f, 6.0f, 8.0f, k_slope },
+        // (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement") downhill, off a kerb and a rock's
+        // edge, and a grounded flag that drops out for a few frames
+        { "downhill20",     2.0f, 6.0f, -20.0f, k_slope },
+        { "downhill25",     2.0f, 6.0f, -25.0f, k_run },
     };
+    for (const auto& [name, h, keys] : { std::tuple{ "kerb20_walk", 0.2f, k_walk }, std::tuple{ "kerb20_run", 0.2f, k_run },
+                                         std::tuple{ "rock50_walk", 0.5f, k_walk }, std::tuple{ "rock50_run", 0.5f, k_run },
+                                         std::tuple{ "rock80_run", 0.8f, k_run }, std::tuple{ "ledge150_run", 1.5f, k_run } }) {
+        Scenario sc{ name, 0.5f, 4.0f, 0.0f, keys };
+        sc.ledge = h;
+        s.push_back(std::move(sc));
+    }
+    for (int f : { 1, 3, 5 }) {
+        Scenario sc{ "flicker" + std::to_string(f), 2.0f, 6.0f, 0.0f, k_walk };
+        sc.flicker = f;
+        s.push_back(std::move(sc));
+    }
     // the animation lab's scripts (game/animlab_script.h) on the lab's own floor, from their spots, after its settling second
     for (const game::animlab::Scenario& ls : game::animlab::scenarios()) {
         const game::animlab::Scenario* lp = &ls;
@@ -84,10 +100,17 @@ struct Ground {
     float tan_slope = 0.0f;
     const std::vector<game::animlab::Box>* boxes = nullptr;
     const std::vector<game::animlab::Pad>* pads = nullptr;
+    const std::vector<collision::AABB>* aabbs = nullptr;      // (a ledge scenario: the controller's own boxes)
     float feet_y = 0.0f;
 };
 float ground_fn(void* u, float x, float z) {
     const Ground* g = static_cast<const Ground*>(u);
+    if (g->aabbs) {
+        float best = -1e9f;
+        for (const collision::AABB& b : *g->aabbs)
+            if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && b.max.y <= g->feet_y + 0.6f) best = std::max(best, b.max.y);
+        return best > -1e8f ? best : 0.0f;
+    }
     if (g->boxes) return game::animlab::floor_at(*g->boxes, *g->pads, x, z, g->feet_y + 0.6f);
     return -z * g->tan_slope;
 }
@@ -127,6 +150,8 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     else if (k == "turn_pivot_air") tu.turn_pivot_air = v != 0.0f;
     else if (k == "turn_pivot_setoff") tu.turn_pivot_setoff = v != 0.0f;
     else if (k == "step_half_min") tu.step_half_min = v;
+    else if (k == "flight_min_time") tu.air.flight_min_time = v;      // ("falls": 0 = the old trigger, every 0.05 s off the ground a flight)
+    else if (k == "flight_min_drop") tu.air.flight_min_drop = v;
     else if (k == "pivot_step_min") tu.pivot_step_min = v;
     else if (k == "foot_lock_break_fast") tu.foot_lock_break_fast = v;
     else if (k == "pivot_warp_rate") tu.pivot_warp_rate = v;
@@ -158,9 +183,14 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         for (const game::animlab::Box& b : lab_boxes) world.push_back({ b.lo, b.hi });
         gr.boxes = &lab_boxes; gr.pads = &lab_pads;
     }
-    const bool has_ground = sc.lab_floor || gr.tan_slope != 0.0f;
+    if (sc.ledge > 0.0f) {      // (a ledge: a box under the start, its edge 3 m ahead along the view)
+        world.push_back({ glm::vec3(sc.start.x - 5.0f, 0.0f, sc.start.y - 3.0f), glm::vec3(sc.start.x + 5.0f, sc.ledge, sc.start.y + 20.0f) });
+        gr.aabbs = &world;
+    }
+    const bool ctrl_floor = sc.lab_floor || sc.ledge > 0.0f;      // (the feet drawn from the controller's height)
+    const bool has_ground = ctrl_floor || gr.tan_slope != 0.0f;
     game::Player p;
-    p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y, sc.start.y);
+    p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y + sc.ledge, sc.start.y);
     p.on_ground = true;
     CharacterAnimator an(set);
     if (opt.matcher) an.tuning.matcher = *opt.matcher;
@@ -183,6 +213,10 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     GaitMeter meter(rt);
     bool mb_on = false;
     uint32_t last_sw = 0;
+    uint32_t flights0 = 0, flights_now = 0;      // (the airborne model's take-overs, its landings and time: "falls")
+    int landings = 0;
+    float air_s = 0.0f;
+    AirPhase last_phase = AirPhase::Ground;
 
     const int n_pre = int(std::lround(sc.preroll / dt)), n = int(std::lround(sc.seconds / dt));
     for (int i = -n_pre; i < n; ++i) {
@@ -241,7 +275,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         // the drawn root's human pace and soft sync (pace_sync.h; player_body.cpp)
         const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), hv, glm::vec2(capsule_wish.x, capsule_wish.z), opt.pace_params, dt, opt.pace);
         if (opt.pace_sync) { feet.x = drawn.x; feet.z = drawn.y; }
-        if (sc.lab_floor) feet.y = p.position.y - game::Player::kHalfExtents.y - p.step_smooth_offset;      // (player_body.cpp: the eye less its height)
+        if (ctrl_floor) feet.y = p.position.y - game::Player::kHalfExtents.y - p.step_smooth_offset;      // (player_body.cpp: the eye less its height)
         else feet.y = ground_fn(&gr, feet.x, feet.z);
         gr.feet_y = feet.y;
 
@@ -259,11 +293,12 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.face_travel = opt.face_travel && !aim;
         in.view_yaw_rate = view_rate;
         if (gr.tan_slope != 0.0f) in.velocity.y = -in.velocity.z * gr.tan_slope;
-        if (sc.lab_floor) in.velocity.y = p.velocity.y;
+        if (ctrl_floor) in.velocity.y = p.velocity.y;
         in.desired_velocity = desired;
         in.facing_yaw = body_yaw;
         in.aim_yaw = std::clamp(wrap_pi(aim_yaw - body_yaw), -1.55f, 1.55f) * aim_w;
         in.grounded = p.on_ground;
+        if (sc.flicker > 0 && t >= 1.0f && (int(std::lround(t / dt)) % 30) < sc.flicker) in.grounded = false;      // (the flag drops out)
         in.crouch = 0.0f;
         const float S = game::Player::kBodyScale;
         in.eye_local = glm::vec3(0.0f, game::Player::kHalfExtents.y + p.eye_offset_y(), -0.11f) / S;
@@ -295,6 +330,9 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         // ---- measures ----
         const auto model = an.model();
         const AnimDebug& g = an.debug();
+        if (i == 0) flights0 = g.flights;
+        if (i >= 0) { if (g.air_phase != AirPhase::Ground) air_s += dt; if (g.air_phase == AirPhase::Land && last_phase != AirPhase::Land) ++landings; }
+        last_phase = g.air_phase; flights_now = g.flights;
         meter.frame(model, an.local(), feet, body_yaw, g, glm::length(hv), dt, i >= 0, t, has_ground ? ground_fn : nullptr, &gr, mb_on);
         const bool sw = g.switches != last_sw;
         last_sw = g.switches;
@@ -328,7 +366,9 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             frames->push_back(std::move(f));
         }
     }
-    return meter.result();
+    Metrics m = meter.result();
+    m.flights = int(flights_now - flights0); m.landings = landings; m.air_s = air_s;
+    return m;
 }
 
 }  // namespace vibe::anim::gait

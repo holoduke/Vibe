@@ -266,6 +266,36 @@ TEST_CASE("animator: jumps with normal, 2x and 3x airtime never run out of clip"
     }
 }
 
+TEST_CASE("animator: a step down is no flight - only a jump, a drop of over 0.6 m or a quarter second off the ground", "[anim][animator][airborne]") {
+    // (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement" - a step off a 50 cm edge, 0.2 s off
+    //  the ground, showed a jump's flight pose; a grounded flag dropping for a few frames did the same)
+    fx::SetFixture f;
+    REQUIRE(!f.set.db.jumps().empty());
+    struct G { float drop; };
+    auto walk_off = [&](float drop, int air_frames, float vy0) {
+        CharacterAnimator a(f.set);
+        G g{ drop };
+        CharacterAnimationInput in;
+        in.dt = 1.0f / 60.0f;
+        in.velocity = glm::vec3(0.0f, 0.0f, -1.8f);
+        in.desired_velocity = in.velocity;
+        in.gravity = 25.0f;
+        in.ground_height = [](void* u, float, float) { return -static_cast<const G*>(u)->drop; };
+        in.ground_user = &g;
+        for (int i = 0; i < 60; ++i) { in.grounded = true; in.velocity.y = 0.0f; a.update(in); }
+        float vy = vy0;
+        for (int i = 0; i < air_frames; ++i) { in.grounded = false; in.velocity.y = vy; vy -= in.gravity * in.dt; a.update(in); }
+        for (int i = 0; i < 30; ++i) { in.grounded = true; in.velocity.y = 0.0f; a.update(in); }
+        return a.debug().flights;
+    };
+    CHECK(walk_off(0.5f, 12, 0.0f) == 0);       // off a 50 cm edge: 0.2 s down - a step
+    CHECK(walk_off(0.2f, 8, 0.0f) == 0);        // off a kerb
+    CHECK(walk_off(0.0f, 5, 0.0f) == 0);        // the grounded flag dropping for 5 frames on flat ground
+    CHECK(walk_off(0.8f, 15, 0.0f) == 1);       // off an 80 cm edge: a fall
+    CHECK(walk_off(0.3f, 20, 0.0f) == 1);       // a third of a second off the ground, however low: a fall
+    CHECK(walk_off(0.0f, 30, 7.0f) == 1);       // a jump
+}
+
 TEST_CASE("animator: a long fall keeps the body alive and reaches for the ground at the end", "[anim][animator]") {
     fx::SetFixture f;
     CharacterAnimator a(f.set);

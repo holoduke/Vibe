@@ -19,6 +19,14 @@ const char* air_phase_name(AirPhase p);
 
 struct AirborneParams {
     float min_air_time = 0.05f;       // shorter than this is a bump over a kerb, not a flight
+    // (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement") A FLIGHT, not a step down: off the
+    // ground and rising faster than jump_speed (a jump), or more than flight_min_drop over the ground, or off it for
+    // flight_min_time. A step off a 50 cm rock edge is 0.2 s in the air: it showed a jump's flight pose, and the player's
+    // MotionBricks played its landing from a 2 m fall (a deep knee bend) for a second. Less than that is a step down: the
+    // walk goes on. (is_flight below; mbricks_player.cpp asks for a landing only in a flight.)
+    float jump_speed = 1.0f;          // m/s up
+    float flight_min_drop = 0.6f;     // metres from the feet down to the ground
+    float flight_min_time = 0.25f;    // seconds off the ground
     float reach_time = 0.30f;         // seconds before predicted contact the legs reach down
     float fall_speed_ref = 9.0f;      // m/s of fall at which the "falling" pose is fully in
     float max_scrub_rate = 3.0f;      // frames advance at most this many times the capture's pace
@@ -63,6 +71,11 @@ struct AirborneOutput {
     float stand_hips = 0.0f;          // hips height of standing in the chosen capture
 };
 
+// Off the ground this long, rising this fast, this high over the ground: a flight (a jump or a fall), not a step down.
+inline bool is_flight(float air_time, float vertical_speed, float ground_distance, const AirborneParams& p) {
+    // (a ground distance not known - 1e9: no ground function, a body far off - is no drop: a jump or the time decides)
+    return vertical_speed > p.jump_speed || (ground_distance < 1e8f && ground_distance > p.flight_min_drop) || air_time >= p.flight_min_time;
+}
 // Seconds until the feet reach the ground, by the controller's gravity. Huge if never.
 float time_to_contact(float ground_distance, float vertical_speed, float gravity);
 // The captured flight that leaves the ground most like `velocity`. -1 if the database has none.

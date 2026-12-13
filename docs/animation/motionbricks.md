@@ -226,6 +226,11 @@ poses cut from clips, placed where the body must be); what it cannot do is said 
   low); from 14 m/s (about 4 m) a crouch. Faster than 3 m/s over the ground the landing runs on (the matcher's own rule).
   Its motion begins at the touchdown, so the model has the body from the first frames on the ground (before: the matcher
   for 50 - 250 ms after every landing while a cold call ran). The animator's landing dip by the impact comes on top.
+  (2026-12-13, "falls") The air is handed to the model only while the animator has taken a FLIGHT (`anim/airborne.h is_flight`:
+  a jump, a drop of over 0.6 m, or 0.25 s off the ground). Before, every frame the capsule was off the ground counted: a
+  step off a 50 cm rock edge (0.2 s down, touchdown predicted from 8 cm) asked for a landing, and the model held the body
+  in it for kLandHold (0.9 s) after a walk's small drop - the owner's "sometimes when we walk our character makes a fall
+  movement".
 - **Vaulting**: the game had no vault. `game/vault.h` (pure, tests `[vault]`): running at a level box whose top is
   0.50 - 1.20 m over the feet (0.60 until the check of 2026-12-11: the plaza's "0.75 m" planters stand on 0.20 m paving,
   0.55 m over the feet - under the minimum, so the body stopped dead at them; `VIBE_LOG_VAULT=1` says why a vault did

@@ -153,7 +153,8 @@ TEST_CASE("gait: every scenario - no MotionBricks on plain ground, no pose that 
         const gait::Metrics m = gait::run(*set, sc);
         // (the lab's stairs are MotionBricks' - mbricks_policy.h Loco::Stairs; nothing else is, the ramps included)
         if (sc.name == "lab_stairs") CHECK(m.mbricks > 20.0f);
-        else CHECK(m.mbricks == 0.0f);
+        // (2026-12-13, "falls": a ledge's edge is a step down - Loco::Stairs -, and 25 degrees down a steep slope: the model's too)
+        else if (sc.ledge <= 0.0f && std::abs(sc.slope_deg) < 25.0f) CHECK(m.mbricks == 0.0f);
         // (guards, measured 2026-12-12 on the shipped set: the worst 56 degrees / 32 cm - a quarter turn at a run -, and
         //  18 cm/s of planted slide - the lab's 10-degree ramp on this fallback set; 3 on the LaFAN1 cook: open)
         CHECK(m.turn_pop < 75.0f);
@@ -280,6 +281,22 @@ TEST_CASE("gait: the player's run has a stance - its feet do not cross, its walk
     }
     const gait::Metrics w0 = gait::run(*set, *gait::find_scenario("walk"), nullptr, narrow), w1 = gait::run(*set, *gait::find_scenario("walk"));
     CHECK(std::abs(w1.step_width - w0.step_width) < 0.5f);      // (a walk stands 18 cm wide of its own: untouched)
+}
+
+TEST_CASE("gait: walking off a rock's edge is a step, not a fall - a real drop still falls", "[anim][gait][airborne]") {
+    // (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement")
+    const AnimationSet* set = lafan();
+    if (!set) set = shipped();
+    if (!set) { WARN("no animation set: skipped"); return; }
+    for (const char* name : { "rock50_walk", "rock50_run", "kerb20_walk", "flicker3", "flicker5" }) {
+        INFO(name);
+        const gait::Metrics m = gait::run(*set, *gait::find_scenario(name));
+        CHECK(m.flights == 0);                          // (measured before: rock50 1 flight, flicker3 / 5 10 flights each)
+    }
+    for (const char* name : { "rock80_run", "ledge150_run" }) {
+        INFO(name);
+        CHECK(gait::run(*set, *gait::find_scenario(name)).flights == 1);
+    }
 }
 
 TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it ends with", "[anim][gait]") {

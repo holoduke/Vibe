@@ -767,6 +767,37 @@ void VulkanEngine::update_player_body(float dt) {
         if (lw.weight > 0.0f) seat_body::guard(seat_r, pseat, body_model_, lw);      // (lying on a sunbed or a towel: the bed under him)
         in.body_rest = people_ ? people_->rest_of(player_build_) : std::span<const glm::vec3>();      // (the gun is held by THIS body's arms: character_animator.cpp arms)
         in.stow = weapon_lowered_ || talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
+        // THE AIRBORNE LOG (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement"): one line when
+        // the body takes a flight (anim/airborne.h is_flight: a jump's or a fall's pose) and one when it is down again - the
+        // trigger, the last 16 frames' grounded flags, the drop to the ground, where, the clip and MotionBricks' state. Always on.
+        // (body_animator_'s state is the last frame's: it is posed below)
+        const anim::AnimDebug& air_dbg = body_animator_->debug();
+        const bool in_flight = air_dbg.air_phase != anim::AirPhase::Ground && air_dbg.air_phase != anim::AirPhase::Land;
+        {
+            static uint32_t grounded_bits = ~0u;
+            static bool was_flight = false;
+            static double flight_t0 = 0.0;
+            grounded_bits = (grounded_bits << 1) | (in.grounded ? 1u : 0u);
+            if (in_flight != was_flight) {
+                char hist[17];
+                for (int b = 0; b < 16; ++b) hist[b] = ((grounded_bits >> (15 - b)) & 1u) ? 'g' : '-';
+                hist[16] = 0;
+                const float drop = feet.y - anim_ground_height(feet.x, feet.z, feet.y);
+                const char* clip = air_dbg.clip >= 0 ? anim_set_.runtime->clip(air_dbg.clip).name.c_str() : "-";
+                const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
+                if (in_flight) {
+                    flight_t0 = glfwGetTime();
+                    log::infof("[body] airborne: %s - grounded %s (newest last), drop %.2f m, vy %.2f m/s, at (%.1f, %.1f, %.1f), clip %s, mbricks state %d model %d",
+                               player_.velocity.y > 1.0f ? "a jump" : drop > 0.6f ? "a drop" : "off the ground long", hist, double(drop), double(player_.velocity.y),
+                               double(feet.x), double(feet.y), double(feet.z), clip, mb.state, int(mb.model));
+                } else {
+                    log::infof("[body] landed after %.2f s: impact %.1f m/s, %s - grounded %s, at (%.1f, %.1f, %.1f), clip %s, mbricks state %d model %d",
+                               glfwGetTime() - flight_t0, double(air_dbg.impact), air_dbg.air_phase == anim::AirPhase::Land ? "the landing plays" : "straight on",
+                               hist, double(feet.x), double(feet.y), double(feet.z), clip, mb.state, int(mb.model));
+                }
+            }
+            was_flight = in_flight;
+        }
         // MOTIONBRICKS (player/mbricks_player.h): the player's MetaHuman body on foot gets the model's pose under every
         // layer (motion matching keeps running under it and has the body whenever the model has nothing ready)
         {
@@ -784,7 +815,9 @@ void VulkanEngine::update_player_body(float dt) {
                 mw.vault = anim::mbricks::VaultIn{ true, vp.seq, feet - moved, vp.dir, vp.near_d, vp.far_d, vp.top, vp.speed, vp.t };
             }
             // in the air (a jump, a fall): where and how fast it will land (the ground there, by the controller's gravity)
-            if (!in.grounded && !in.swimming && !vp.active && !in.seated && !entering && !fly_mode_ && !hooked) {
+            // (2026-12-13, "falls") only in a flight - the animator's (anim/airborne.h is_flight), not every frame the capsule is
+            // off the ground: a step off a 50 cm edge asked for the landing of a 2 m fall, a deep knee bend held for a second
+            if (!in.grounded && in_flight && !in.swimming && !vp.active && !in.seated && !entering && !fly_mode_ && !hooked) {
                 const float g = std::max(1.0f, game_.gravity), vy = player_.velocity.y;
                 float tc = anim::time_to_contact(feet.y - anim_ground_height(feet.x, feet.z, feet.y), vy, g);
                 if (tc < 5.0f) {

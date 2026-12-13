@@ -548,6 +548,10 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   the controller's own movement model (`trajectory.cpp`).
 - **Air**: captured two-foot jumps scrubbed by vertical speed and predicted time to contact
   (`airborne.cpp`): no clip can run out, a landing never holds the player.
+  Only a FLIGHT takes the body (`airborne.h is_flight`, 2026-12-13 "falls": a jump - up faster than 1 m/s -, a drop of over
+  0.6 m, or 0.25 s off the ground); less is a step down and the walk goes on - a step off a 50 cm rock edge, or the grounded
+  flag dropping for a few frames, showed a jump's flight pose and the player's MotionBricks landing (a knee bend held about a
+  second). The log says `[body] airborne: ...` and `[body] landed ...` for each flight (trigger, grounded flags, drop, place).
 - **Every change of source** is hidden by inertialisation (`inertializer.cpp`).
 - **Fitting to the game**: game speed mapped onto the pace the capture sustains in that direction,
   playback rate, stride (a foot beyond the leg's reach leaves the ground), legs turned to the

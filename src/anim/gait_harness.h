@@ -40,6 +40,10 @@ struct Scenario {
     bool  lab_floor = false;
     glm::vec2 start{0.0f};           // where it starts (lab: the scenario's spot)
     float yaw0 = 0.0f;               // the spot's yaw: the keys' view_yaw is from it
+    // (2026-12-13, "falls") A LEDGE: a box this high under the start, its edge 3 m ahead (a kerb, a rock's edge) - walked off with
+    // the controller's own step-down (0.45 m) and fall; and a grounded flag that drops for `flicker` frames every half second
+    float ledge = 0.0f;
+    int   flicker = 0;
 };
 
 const std::vector<Scenario>& scenarios();

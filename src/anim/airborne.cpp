@@ -58,7 +58,7 @@ AirborneOutput update_airborne(const MotionDatabase& db, AirborneState& st, cons
                 // jumped again out of a landing: no waiting
                 st.air_time = std::max(st.air_time, p.min_air_time);
             }
-            if (st.air_time >= p.min_air_time && have) {
+            if (st.air_time >= p.min_air_time && have && is_flight(st.air_time, in.vertical_speed, in.ground_distance, p)) {
                 st.jump = find_jump(db, in.velocity * capture_scale, st.mirrored);
                 const MotionJump& j = db.jumps()[size_t(st.jump)];
                 st.frame = float(in.vertical_speed > 1.0f ? j.takeoff : j.apex);
