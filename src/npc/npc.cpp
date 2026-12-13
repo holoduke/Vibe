@@ -349,6 +349,37 @@ void World::populate(uint32_t seed, int traffic) {
         w.agents[i].officer = int(w.agents.size());
         w.agents.push_back(a);
     }
+    // THE POLICE STATION'S OWN CARS (npc_station.cpp; World::set_police_station): standing in its bays, each with its
+    // officer. Made before the added sites' people (the world is full: whoever is made last is who the limit leaves out - not these); a world without a station is number for number what it was. The open bays 1, 4, 7 .., every third car in
+    // a garage place; the first leaves on patrol after three quarters of a minute, the others after it.
+    if (w.stn_on) {
+        const std::vector<station::Bay>& sb = w.stn.plan.bays;
+        w.stn_bays.resize(sb.size());
+        int open = 0; for (const station::Bay& b : sb) open += b.garage ? 0 : 1;
+        for (int k = 0; k < w.stn.cars && int(w.agents.size()) + 2 <= kMaxAgents; ++k) {
+            const int me = int(w.agents.size());
+            int bay = -1;
+            if (k % 3 == 2) bay = w.stn_bays.take(me, sb, true);
+            else {
+                const int want = open > 0 ? (1 + 3 * (k - k / 3)) % open : -1;
+                if (want >= 0 && size_t(want) < sb.size() && !sb[size_t(want)].garage && w.stn_bays.owner[size_t(want)] < 0) { w.stn_bays.owner[size_t(want)] = me; bay = want; }
+                else bay = w.stn_bays.take(me, sb);
+            }
+            if (bay < 0) break;
+            Agent c; c.kind = Kind::Car; c.look = uint8_t(uint32_t(me) * 7u);
+            w.make_driver(c, int(Police));
+            c.cs = OnRoute; c.pose = Pose::Park; c.depot = 3; c.call_route = 8; c.speed = 0.0f; c.decided = true;
+            c.pos = sb[size_t(bay)].p; c.yaw = sb[size_t(bay)].yaw;
+            c.rear = c.pos - glm::vec3(std::sin(c.yaw), 0.0f, -std::cos(c.yaw)) * (Impl::kWheelbase * 0.5f);
+            c.depot_t = station::rest_s(me) - (45.0f + 80.0f * float(k));
+            w.agents.push_back(c);
+            Agent a; a.kind = Kind::Person; a.role = Officer; a.hidden = true; a.cm_place = me; a.cm_state = 0;
+            a.look = uint8_t(((uint32_t(me) * 2654435761u >> 24) & 0x8Fu) | (uint32_t(Dress::Garrison) << 4) | kLookPolice);
+            a.pos = c.pos;
+            w.agents[size_t(me)].officer = int(w.agents.size());
+            w.agents.push_back(a);
+        }
+    }
     // ---- the people of the added sites (THE ADDED SITES): made last, so that everybody else
     //      has the number he had without them; asleep until a player comes near (wake_zones).
     w.zrng.s = (seed ? seed : 1u) * 2654435761u + 0x51ED270Bu; if (!w.zrng.s) w.zrng.s = 1u;
@@ -537,37 +568,6 @@ void World::populate(uint32_t seed, int traffic) {
         for (int i = 0; i < 14 && int(w.agents.size()) < kMaxAgents; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Hiker; a.look = dressed(uint8_t(w.hrng.pick(256)), Hiker);
             a.hidden = true; a.hk_wait = 0.7f * float(i); a.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
-            w.agents.push_back(a);
-        }
-    }
-    // THE POLICE STATION'S OWN CARS (npc_station.cpp; World::set_police_station): standing in its bays, each with its
-    // officer. Made last of the agents: everybody else keeps his number. The open bays 1, 4, 7 .., every third car in
-    // a garage place; the first leaves on patrol after three quarters of a minute, the others after it.
-    if (w.stn_on) {
-        const std::vector<station::Bay>& sb = w.stn.plan.bays;
-        w.stn_bays.resize(sb.size());
-        int open = 0; for (const station::Bay& b : sb) open += b.garage ? 0 : 1;
-        for (int k = 0; k < w.stn.cars && int(w.agents.size()) + 2 <= kMaxAgents; ++k) {
-            const int me = int(w.agents.size());
-            int bay = -1;
-            if (k % 3 == 2) bay = w.stn_bays.take(me, sb, true);
-            else {
-                const int want = open > 0 ? (1 + 3 * (k - k / 3)) % open : -1;
-                if (want >= 0 && size_t(want) < sb.size() && !sb[size_t(want)].garage && w.stn_bays.owner[size_t(want)] < 0) { w.stn_bays.owner[size_t(want)] = me; bay = want; }
-                else bay = w.stn_bays.take(me, sb);
-            }
-            if (bay < 0) break;
-            Agent c; c.kind = Kind::Car; c.look = uint8_t(uint32_t(me) * 7u);
-            w.make_driver(c, int(Police));
-            c.cs = OnRoute; c.pose = Pose::Park; c.depot = 3; c.call_route = 8; c.speed = 0.0f; c.decided = true;
-            c.pos = sb[size_t(bay)].p; c.yaw = sb[size_t(bay)].yaw;
-            c.rear = c.pos - glm::vec3(std::sin(c.yaw), 0.0f, -std::cos(c.yaw)) * (Impl::kWheelbase * 0.5f);
-            c.depot_t = station::rest_s(me) - (45.0f + 80.0f * float(k));
-            w.agents.push_back(c);
-            Agent a; a.kind = Kind::Person; a.role = Officer; a.hidden = true; a.cm_place = me; a.cm_state = 0;
-            a.look = uint8_t(((uint32_t(me) * 2654435761u >> 24) & 0x8Fu) | (uint32_t(Dress::Garrison) << 4) | kLookPolice);
-            a.pos = c.pos;
-            w.agents[size_t(me)].officer = int(w.agents.size());
             w.agents.push_back(a);
         }
     }

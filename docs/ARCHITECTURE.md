@@ -15692,7 +15692,7 @@ behind. Everything is made of the package's ANCHORS (`engine/police_station.h`);
   found by the package's `res::` name, `police_station_setup` before populate, the arrest, the HUD's data, the hooks) -
   `assets/police/station_people.nav` (a NEW asset folder: a release ships it). Tests `[station_play]`, `[custody]`.
 - **The cars** (`npc::World::set_police_station`, `station::Setup`): four police cars more are made standing in the bays
-  (open bays 1, 4, 7; every third in a garage place), each with its officer; made last of the agents. Every police car
+  (open bays 1, 4, 7; every third in a garage place), each with its officer; made before the added sites' people (the world is full at npc::kMaxAgents: whoever is made last is left out). Every police car
   (the traffic's two, the hunt's, these four) has a `depot` state: 0 on its beat - 1 on its way home (THE POLICE OFF THE
   COURSE's own call without a siren; `route_off_course` adds the plot's way into its bay to the road's way:
   `depot_add_way`) - 2 on the plot - 3 in its bay (`call_route` 8) - 4 backing out (9; the rear axle follows
