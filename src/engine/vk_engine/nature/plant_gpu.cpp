@@ -23,9 +23,12 @@
 #include "engine/terrain.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include "engine/heath.h"
+#include "engine/stone_carpet.h"
 
 namespace vibe {
 
@@ -33,14 +36,17 @@ namespace {
 constexpr int kLevels = 3;
 // The kinds of grass tuft_place.comp places (the game: the objects of a placement group), and
 // how many vec4 each has after the species table in the buffer at binding 3.
-constexpr int kGrassKinds = 13;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
+constexpr int kGrassKinds = 14;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
                                          // 4..8 = the sea's life (species 30..34: sea grass, kelp, fish shoals, gulls, kelp rafts - tuft_place.comp "THE SEA"), 9 = the far turf (species 17 again: THE FAR TURF),
                                          // 10..12 = THE HEATH (engine/heath.h): plume grass (species 35), heather (36), rusty tussocks (the long tuft's mesh, 15)
+                                         // 13 = THE STONE CARPET (engine/stone_carpet.h): stones on rocky ground (species 37..44, one per shape)
 constexpr int kGrassParams = 17;      // (= tuft_place.comp P_* rows; 14: the projected-size cut; 15: P_PICK; 16: P_FAR)
 constexpr uint32_t kTuftRoom = 60000u, kTurfRoom = 150000u, kMeadowRoom = 120000u, kDebrisRoom = 16000u, kPlumeRoom = 30000u, kHeatherRoom = 90000u;      // room in each list of the species
 constexpr uint32_t kSeaRoom[5] = { 40000u, 12000u, 2000u, 256u, 512u };      // sea grass, kelp, fish shoals, gulls, kelp rafts
 // (the debris' "mesh": 5 cm high at size 1, 0.5 m across - the culling sphere; tuft_place.comp P_SHAPE)
 const float kDebrisShape[4] = { 0.05f, 0.0f, 0.25f, 0.0f };
+// (the stone carpet's: 0.2 m high at size 1 - unused, it culls by its own sphere - tuft_place.comp carpet_place)
+const float kStoneShape[4] = { 0.2f, 0.0f, 0.5f, 0.0f };
 // (the sea's: the height at size 1 and the reach the motion takes it to - the culling sphere: the
 //  sway of the weed, the shoal's wander, the gull's circle)
 const float kSeaShape[5][4] = { { 0.9f, 0.0f, 0.5f, 0.0f }, { 1.6f, 0.0f, 0.8f, 0.0f }, { 1.0f, 0.0f, 4.2f, 0.0f },
@@ -89,7 +95,8 @@ void VulkanEngine::init_plant_gpu() {
     pg_->meadow_room = tufts_gpu && !std::getenv("VIBE_NO_MEADOW") ? kMeadowRoom : 0u;
     pg_->plume_room = tufts_gpu && !heath::hook_off() ? kPlumeRoom : 0u;         // (the heath: engine/heath.h)
     pg_->heather_room = tufts_gpu && !heath::hook_off() ? kHeatherRoom : 0u;
-    pg_->debris_room = tufts_gpu ? kDebrisRoom : 0u;        // (the small debris, species 19..29: ground_fx; dispatched while rt_.ground_debris)
+    pg_->debris_room = tufts_gpu ? kDebrisRoom : 0u;
+    pg_->carpet_room = tufts_gpu && !scarpet::hook_off() ? scarpet::kRoom : 0u;      // (THE STONE CARPET, species 37..44; dispatched while rt_.ground_debris)        // (the small debris, species 19..29: ground_fx; dispatched while rt_.ground_debris)
     {   // (the sea's life: VIBE_NO_SEAWEED - sea grass, kelp, kelp rafts; VIBE_NO_SEA_LIFE - fish, gulls)
         const bool no_weed = std::getenv("VIBE_NO_SEAWEED") != nullptr, no_life = std::getenv("VIBE_NO_SEA_LIFE") != nullptr;
         for (int k = 0; k < 5; ++k)
@@ -117,7 +124,7 @@ void VulkanEngine::init_plant_gpu() {
             c.firstInstance = base;
             base += scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
                                                 sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
-                                                sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
+                                                sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
         }
     }
     pg_->packed_cap = std::max(base, 1u);
@@ -390,6 +397,43 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     const FrameView& fv = current_frame_view_;
     static const bool tufts_off = std::getenv("VIBE_NO_TUFTS") != nullptr;
     const bool place = pg_->tuft_pipeline && pg_->ground_view && !tufts_off && globe::current().home;      // (bound: the height map and the lawn mask exist)
+    // VIBE_FIND_STONY=<x>,<z>,<radius>: once, the stoniest ground round (x, z) by THE STONE CARPET's rule on the CPU's heights - the
+    // best spots of scree, of rock and of stony level ground, with their slope and which way they face (test pictures)
+    if (static const char* fs = std::getenv("VIBE_FIND_STONY"); fs && place) {      // VIBE_FIND_STONY=<x>,<z>,<radius>: log the stoniest scree / rock / level spots round (x, z) by the stone carpet's rule (test pictures)
+        static bool done = false;
+        float cx = 0.0f, cz = 0.0f, R = 300.0f;
+        if (!done && std::sscanf(fs, "%f,%f,%f", &cx, &cz, &R) >= 2) {
+            done = true;
+            struct Spot { float s, x, z, h, deg, face; };
+            std::vector<Spot> best[3];
+            for (float z = cz - R; z <= cz + R; z += 3.0f)
+                for (float x = cx - R; x <= cx + R; x += 3.0f) {
+                    const float h = sample_terrain_height(x, z);
+                    const glm::vec3 n = glm::normalize(glm::vec3(sample_terrain_height(x - 0.75f, z) - sample_terrain_height(x + 0.75f, z), 1.5f,
+                                                                 sample_terrain_height(x, z - 0.75f) - sample_terrain_height(x, z + 0.75f)));
+                    if (h < rt_.water_level + 1.0f) continue;
+                    const float rockw = 1.0f - scarpet::sstep(0.5f, 0.8f, n.y);
+                    const float scr = scarpet::sstep(0.06f, 0.32f, rockw) * (1.0f - scarpet::sstep(0.62f, 0.95f, rockw)) *
+                                      scarpet::sstep(0.34f, 0.60f, scarpet::noise(x, z, 0.19f, 57.0f, 57.0f) * 0.7f + scarpet::noise(x, z, 0.71f, 11.0f, 11.0f) * 0.3f);
+                    const float w = scarpet::weight(x, z, h, n.y, rt_.water_level, 0.0f);
+                    const int c = scr > 0.8f ? 0 : (n.y < 0.75f ? 1 : 2);
+                    best[c].push_back({ w * (c == 0 ? scr : 1.0f), x, z, h, std::acos(std::min(n.y, 1.0f)) * 57.2958f, std::atan2(n.x, -n.z) });
+                }
+            static const char* kName[3] = { "scree", "rock", "level" };
+            for (int c = 0; c < 3; ++c) {
+                std::sort(best[c].begin(), best[c].end(), [](const Spot& a, const Spot& b) { return a.s > b.s; });
+                std::vector<Spot> picked;
+                for (const Spot& s : best[c]) {
+                    bool close_by = false;
+                    for (const Spot& p : picked) close_by |= std::hypot(p.x - s.x, p.z - s.z) < 40.0f;
+                    if (close_by) continue;
+                    picked.push_back(s);
+                    log::infof("[stones] stony %s: weight %.2f at (%.0f, %.1f, %.0f), %.0f degrees, the slope faces yaw %.2f", kName[c], double(s.s), double(s.x), double(s.h), double(s.z), double(s.deg), double(s.face));
+                    if (picked.size() >= 8) break;
+                }
+            }
+        }
+    }
     // Per species: where its plants lie and how far it is drawn (a setting). After them: the
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t grass_pts[kGrassKinds] = {};
@@ -493,6 +537,13 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
               12.0f, 0.0f, 0.0f, 36.0f,
               0.60f, 1.05f, 0.0f, 0.20f, 0.10f, 0.12f, 0.50f, ScatterSet::kTuftShape, 2,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f), 3 },
+            // THE STONE CARPET (2026-12-13; tuft_place.comp carpet_place, engine/stone_carpet.h): stones on rocky ground to 30 m,
+            // kCandidates a square metre - its own size cut ends most before they read the ground; every candidate keeps
+            // its size (share 1); size0/1 unused (the power law), grow / turn: the levels' pixel limits (P_OBJ2.zw)
+            { scarpet::kSpecies0, float(pg_->carpet_room), scarpet::kRange, scarpet::kCandidates,
+              1.0f, 0.0f, 0.0f, 62.0f,
+              scarpet::kSizeMin, scarpet::kSizeMax, scarpet::kLod0Px, 1.0f, 0.0f, 1.0f, 1.0f, kStoneShape, 9,
+              glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
         };
         const int kFarTurf = 9;
         const bool heath_on = pg_->heather_room > 0;
@@ -574,7 +625,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (!place || K.room <= 0.0f) continue;
             if (k == kFarTurf && (K.range <= 0.0f || veglod::hook_old_turf())) continue;      // (the far turf: not at a low grass distance, nor with the old turf)
             if (K.lawn == 3 && !rt_.ground_debris) continue;        // (the debris: ground_fx's switch)
-            if (K.lawn >= 4 && K.lawn != 6 && !pg_->sea_near) continue;      // (the sea's: none away from the sea - the fish swim in any deep water)
+            if (K.lawn == 9 && !rt_.ground_debris) continue;        // (the stone carpet: the ground detail's switch too)
+            if (K.lawn >= 4 && K.lawn != 6 && K.lawn != 9 && !pg_->sea_near) continue;      // (the sea's: none away from the sea - the fish swim in any deep water)
             if (K.heath) {              // (the heath's kinds: not dispatched away from its two boxes)
                 if (heath::box_distance(fv.eye_pos.x, fv.eye_pos.z) > K.range) continue;
             } else
@@ -596,7 +648,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (K.lawn == 6) { static const char* tf = std::getenv("VIBE_TEST_FISH"); if (tf) P[2].x = std::clamp(float(std::atof(tf)), 0.0f, 1.0f); }
             // VIBE_TEST_KELP=1: kelp on any bed of its depth (not only rock) - a kelp forest to look at
             if (K.lawn == 5 && std::getenv("VIBE_TEST_KELP")) P[2].z = 1.0f;
+            if (K.lawn == 9 && std::getenv("VIBE_TEST_STONE_CARPET")) P[2].z = 1.0f;      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
             P[3] = glm::vec4(K.size0, K.size1, K.grow, 1.0f);
+            if (K.lawn == 9) P[3] = glm::vec4(K.size0, K.size1, scarpet::kLod0Px, scarpet::kLod1Px);      // (the stone carpet: the levels' pixel limits)
             P[4] = glm::vec4(scatter_.tuft_cap_ext, float(K.species), K.room, float(K.lawn));
             P[5] = glm::vec4(K.shape[0], 2.0f * K.shape[2] + 0.5f * K.shape[0], K.range, K.band);
             P[6] = glm::vec4(K.c0, 0.0f); P[7] = glm::vec4(K.c1, 0.0f); P[8] = glm::vec4(K.c2, 0.0f);
@@ -651,7 +705,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // (2026-12-05: the turf keeps 9 px - at the meadow's 12 px its kept clumps, grown by the thinning and then
             //  by the cut, stood out of the flower field as a band of green tops 30 - 60 m out: veg_lod.h GrassThin)
             const float min_px = K.lawn == 2 ? veglod::hook_meadow_min_px() : veglod::hook_grass_min_px();      // (the heath's kinds: the meadow's - the ground under them has their colour)
-            P[14] = glm::vec4(0.5f * float(std::max(swapchain_extent_.height, 1u)) * std::abs(fv.proj[1][1]), min_px, float(SB + kSeaRows), float(n_craters));
+            P[14] = glm::vec4(0.5f * float(std::max(swapchain_extent_.height, 1u)) * std::abs(fv.proj[1][1]), K.lawn == 9 ? scarpet::kMinPx : min_px, float(SB + kSeaRows), float(n_craters));
             // (tuft_place.comp P_PICK.x: 1 = the old placement and kept-share pick, in rows - veg_lod.h hook_old_pick)
             // (.w: FADE, NOT POP - clumps dissolve at the size cut and the thinning's end; VIBE_GRASS_POP=1: as before)
             // (.y THE HEATH: which of its kinds this is; .z: it is drawn and the camera is within reach of it - the turf
@@ -775,10 +829,12 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             //  way: tuft_place.comp, terrain_rm_ground_relief.glsl; the same switch as descriptors.cpp's rm_perf bit 4096)
             static const bool relief_off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;
             const bool relief = rt_.terrain_raymarch_enabled && rt_.textures_enabled && !relief_off;
-            tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, 1.0f);
+            // (.w: 1 = the near ground's bake may be read; 3 = and the stone carpet is drawn - the grass gives way to it)
+            const bool carpet = grass_pts[13] > 0;
+            tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, carpet ? 3.0f : 1.0f);
             vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
             vkCmdDispatch(cmd, (grass_pts[k] * 80u + 127u) / 128u, 1, 1);
-            if (mark_kinds) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k >= 10 ? "c_place_heath" : "c_place_other");
+            if (mark_kinds) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k >= 10 ? "c_place_heath" : "c_place_other");
         }
     }
 

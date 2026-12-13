@@ -55,6 +55,7 @@ struct VulkanEngine::PlantGpuState {
     // depth pre-pass pipeline that puts what lives under water into the pre-pass depth, so the water's
     // cut-out over objects in it shows them (terrain_rm_main_water.glsl wt_ob_t).
     uint32_t       sea_room[5] = {};
+    uint32_t       carpet_room = 0;                 // THE STONE CARPET (2026-12-13): room in each list of its species 37..44 (engine/stone_carpet.h; 0 with VIBE_NO_STONE_CARPET)
     std::vector<glm::vec4> sea_cache;               // 32 x 32 nodes, toroidal
     bool           sea_near = false;                // some sea within the grid this frame
     VkPipeline     sea_depth_pipeline = VK_NULL_HANDLE;

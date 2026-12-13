@@ -55,9 +55,10 @@ struct ScatterSet {
     // fern, daisy, poppy, bluebell, cornflower, buttercup, lupin, reed,
     // clover, plantain, dandelion, nettle, foxglove, thistle, mushrooms,
     // grass tuft (a clump of long blades; uv.x = 8 +- 0.4 across the blade)
-    static constexpr int kPlantSpecies = 37;   // 16 = water lilies, 17 = turf (short grass, placed on the GPU only) 18 = flowering meadow (in fields, placed on the GPU only), 19..26 = small debris (placed on the GPU only: scatter_debris_meshes.inl),
+    static constexpr int kPlantSpecies = 45;   // 16 = water lilies, 17 = turf (short grass, placed on the GPU only) 18 = flowering meadow (in fields, placed on the GPU only), 19..26 = small debris (placed on the GPU only: scatter_debris_meshes.inl),
                                                // 27..29 = the sea's strand line (wrack, shells, driftwood: debris kinds 8..10), 30..34 = sea life (sea grass, kelp, a fish shoal, a gull, a floating kelp raft: scatter_sea_meshes.inl) - all GPU-placed (tuft_place.comp);
                                                // 35 = plume grass, 36 = heather (the heath by the dirt tracks: shaders/heath_region.glsl, engine/heath.h; GPU-placed)
+                                               // 37..44 = THE STONE CARPET's eight stones (engine/stone_carpet.h; GPU-placed: tuft_place.comp carpet_place)
     Mesh          plant_mesh[kPlantSpecies]{};
     // Levels of detail for distant cells, made automatically (meshoptimizer
     // simplification; the water lily's first one is hand-built): about a
@@ -106,6 +107,7 @@ struct ScatterSet {
     static constexpr float kPlumeShape[4]   = { 1.15f, 26.0f, 0.15f, 0.06f };
     static constexpr float kHeatherShape[4] = { 0.40f, 16.0f, 0.22f, 0.04f };
     static constexpr int   kPlumeSpecies = 35, kHeatherSpecies = 36;
+    static constexpr int   kStoneSpecies0 = 37, kStoneSpecies1 = 44;      // THE STONE CARPET (= scarpet::kSpecies0 .. + kShapes - 1)
     static constexpr float kPlumeHead = 0.58f;      // a plume grass's stalk carries its seed head from this share of its length on (scatter.frag part 11: KEEP IN STEP)
 };
 

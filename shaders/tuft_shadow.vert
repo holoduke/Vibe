@@ -39,6 +39,23 @@ void main() {
     // Only what the placement made: hand-placed tufts are in the CPU cells' pass.
     // Small debris (parts 20..27: scatter_debris_meshes.inl, placed by tuft_place.comp): lying flat,
     // turned about the vertical - its small shadow in the near map (clutter_shadow.cpp, layer 1).
+    // THE STONE CARPET (part 40, 2026-12-13): tilted onto the slope and sunk as scatter.vert draws it
+    if (inPosScale.w < 0.0 && int(inUv.x + 0.5) == 40) {
+        vec2 dd = base.xz - pc.model[0].xz;
+        if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        float q = inRotTint.y;
+        vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
+        vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
+        float bury = mod(inRotTint.w, 256.0) / 255.0 * 1.05;
+        vec3  lp = inPos;
+        lp.y += inUv.y * (1.0 - 2.0 * bury);
+        float c = cos(inRotTint.x), s = sin(inRotTint.x);
+        vec3  gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
+        vec3  w = mat3(gt, up, cross(gt, up)) * (vec3(c * lp.x - s * lp.z, lp.y, s * lp.x + c * lp.z) * -inPosScale.w) + base;
+        if (pc.grass_params.w > 0.5) w.y += floor(inRotTint.x / 6.2831853) * 0.004 * (1.0 - smoothstep(10.0, 26.0, distance(base, scene.camera_pos.xyz)));
+        gl_Position = pc.mvp * vec4(w, 1.0);
+        return;
+    }
     if (inPosScale.w < 0.0 && int(inUv.x + 0.5) >= 20) {
         vec2 dd = base.xz - pc.model[0].xz;
         if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;

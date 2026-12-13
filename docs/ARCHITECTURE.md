@@ -98,6 +98,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Sun shadows | `sun_shadow.cpp`, `sun_horizon.cpp`, `clutter_shadow.cpp`, `terrain_shadow_bake.cpp`, `ground_sun.cpp` (far ground, cached) |
 | Terrain | `terrain_textures.cpp` (GPU textures, CLOD), `terrain_edit.cpp` (sculpt, grass mask), `craters.cpp` |
 | Trees and bushes (GPU culled) | `vegetation.cpp` |
+| Stones on rocky ground (the stone carpet, GPU-placed round the eye) | rules + meshes `engine/stone_carpet.h` (tests `[stone_carpet]`), `shaders/stone_carpet.glsl`, `tuft_place.comp carpet_place`, `plant_gpu.cpp` kind 13 (species 37..44); drawn by `scatter.vert/.frag` part 40 ("round 7: the stone carpet") |
 | Far trees as baked cards (octahedral impostors with depth, 64 views per tree type, baked at start-up) | `veg_impostor.cpp` (bake), `veg_leaf.glsl` `veg_imp_uv` (lookup), setting `tree_impostor_px` |
 | World editor (item bar, painting, replant) | `veg_zones.cpp` (a developer's only since 2026-12-07: `dev_editor` / `VIBE_EDITOR=1`, "The world editor hidden" below) |
 | Castle meshes, props, doors, lanterns, flags | `castle_mesh.cpp`, `props.cpp`, `world.cpp`, `world_textures.cpp` |
@@ -9969,6 +9970,69 @@ meshes on it.
 scree layer per pixel vs the bake's `RM_BAKE_FIX_S`) - a like-for-like check with `VIBE_RM_SKIP` 262400 (albedo) on both
 paths; (2) the stones' own material at small scale (the kit's bake scaled down 10 x reads glassy); (3) denser clusters where the
 scree layer shows, matched to its colour.
+
+
+### The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2")
+The owner, again: "rocky places where there is no grass much more high detailed ... so we see relief" - like the cobbles.
+Rounds 1 - 6 put the relief into the ground's own surface (marching, displacement, a fine mesh, a few CPU kit stones) and
+none read as stones. The cobbles do because they are a continuous carpet of distinct shapes with clean outlines, lighter
+than their joints, with contact shade. So rocky ground now gets a carpet of real stones, placed on the GPU like the grass.
+
+**Done** (`engine/stone_carpet.h` - rules and meshes, C++ twin, tests `[stone_carpet]`; `shaders/stone_carpet.glsl` - the
+same rules for the GPU; `tuft_place.comp carpet_place`; `plant_gpu.cpp` kind 13, species 37..44; `scatter.vert/.frag` part
+40; `tuft_shadow.vert`; `clutter_shadow.cpp`):
+- **Placement** (kind 13 of the GPU grass pass, `P_CAP.w` 9): the grass's world-fixed candidates (R2 points in 20 m cells,
+  every choice a PCG hash of the candidate: the same stones every frame, nothing swims), 300 a square metre within 30 m.
+  Each draws its size from a power law (2 - 30 cm, p ~ s^-2.2: many pebbles, few big stones) and is dropped BEFORE it
+  reads the ground when it would be narrower than 6 output pixels - so pebbles lie round the feet only and the big stones
+  reach 30 m; a stone near that limit (and over the last 20 % of the range) sinks into the ground instead of popping.
+  Then the ground's material rule keeps a share (`weight`: rock by the slope and the scree's patches - the terrain's own
+  "GROUND LAYERS" rule, same noise -, the stony high ground over ~62 m, the sandstone country, a ring round each outcrop of
+  the open ground), times clumps 1 - 2 m across. Faces steeper than ~70 degrees hold none; 55 - 70 degrees the stones are
+  knobs let deep into the face. None where the near-field bake's alpha is 0 (roads, verges, paving, buildings, decks),
+  none on the home tile's hard ground (the rules picture's third byte, new: buildings and the road - `scatter.cpp`), none
+  within 25 cm of the water, fewer within 1.2 m of a cut-out edge (the verge gravel is the debris'), none under a car or
+  the summer snow; winter's cover takes the small ones. Each stone: one of eight meshes, turned, tilted onto the slope
+  (+-10 degrees its own way), 13 - 52 % of its height in the ground (small ones less), lifted by the close relief as the
+  debris is. LOD by width on the screen: over 40 px level 0, over 12 px level 1.
+- **The meshes**: eight field stones made by rule (`make_stone`): a cube-sphere pushed out to an ellipsoid (flattened,
+  a little long) broken by 9 - 12 planes (six angular ones, sharp corners) or 6 - 8 (two weathered, rounded), roughened by
+  3D noise; 768 / 192 / 48 triangles, one outline at every level; 1 m across, `uv.y` = half the height.
+- **Material** (`scatter.frag` "THE STONE CARPET"): the rock scan (slot 45) laid three ways in the world at 4.5 a metre, its
+  grain at half strength and its normal map (a stone's worth of grain, not a boulder texture shrunk - the kit stones read
+  glassy that way); the tone of the baked ground under the stone, greyer and x1.3 lighter (lighter than its joints, as the
+  cobbles - the baked floor itself made brown blobs on the quarry's pale floor: tried, taken out), the sandstone country's
+  cream there; moss on the tops where the place is damp and low; the foot in the soil with a crease and the lower part
+  shaded toward the ground (both fade out once a stone is a few pixels - far off they made dark dots); wet and glossy in
+  rain (`ripple_info.z`). Shadows: in the near clutter map (levels 0 - 1).
+- **The grass gives way** where the stones lie thick (the same rule x clumps, a hashed share, fading 30 - 45 m), only while
+  the carpet is drawn (`pc.misc.w` 3).
+- **Switches / hooks**: `VIBE_NO_STONE_CARPET=1` (none - the "before" pictures); it also follows the `ground_debris` setting.
+  `VIBE_TEST_STONE_CARPET=1` stones on all ground (the placement without the material rule), `=2` the same in the baked
+  ground's colour (red = not read); `VIBE_TEST_DEBRIS=1` paints them magenta; `VIBE_PLANT_SKIP` bit 512 leaves them out;
+  `VIBE_FIND_STONY=<x>,<z>,<r>` logs the stoniest scree / rock / level spots by the same rule.
+
+**Cost** (RTX 4080, the owner's settings in a 1280 x 720 window, render scale 0.5 = 640 x 360 inside, DLSS; the fixed test
+sun of round 6; carpet off / on in two runs of the same build, the mean of the last four `gpu-passes` readings of each held
+view): frame sum heath bank 6.77 / 6.86, looking down 6.22 / 6.61, rocky slope 6.11 / 5.74 (noise), looking down 5.20 /
+5.24, cobbles 5.87 / 5.92, quarry floor 5.22 / 5.61, sandstone plateau 5.04 / 5.30, scree 5.99 / 5.94, looking down 5.49 /
+5.43, stony level 4.80 / 5.00 ms. The passes that are the carpet's: the placement in `cull_plants` +0.06 .. +0.08 ms, the
+stones in `w_scatter` +0.08 .. +0.28 ms. So at most ~0.4 ms in a close rocky view.
+
+**Pictures** (`build/trshot/stones_<spot>_pair.png`, left off, right on; `stones_cobbles_vs_scree_pair.png` the castle lake's
+cobbles beside the scree): `heathbank` / `_down` (home 39 -549), `rockyslope` / `_down` (269 328), `scree` / `_down` (401
+539, a sunlit 48 degree scree slope found with `VIBE_FIND_STONY`), `stonylevel` (-484 344), `quarry` (-560 430, the floor),
+`sandstone` (-400 520), `cobbles` (unchanged, as it should be).
+
+**Honest judgement**: the scree, the rocky slope and the stony ground by the quarry are clearly better: separate angular
+stones with outlines, contact shadows and soil between - from standing height the ground reads as stones, which no round
+before managed. Against the cobbles it is the same kind of picture now (distinct shapes on a darker ground), but looser and
+more irregular, as scree should be. Not good yet: (1) the heath bank's face (60 - 70 degrees) is unchanged - too steep for
+loose stones, the carpet adds only a few knobs; (2) the big stones' grain still shows the rock scan's lichen blotches a
+little (camouflage-like); (3) the quarry's floor is perhaps too strewn for a working pit; (4) no contact darkening baked
+into the ground pass round each stone (only the stone's own crease and its sun shadow); (5) the stones stand on the 9-octave
+height (as the debris), so on rough ground a small one can sink into or sit a centimetre over the drawn relief; (6) not
+seen: night, rain, snow, beyond the home tile, the AMD PC; not in the TLAS (no RT shadows/AO of their own); no collisions.
 
 
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)

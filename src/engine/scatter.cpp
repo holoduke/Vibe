@@ -8,6 +8,7 @@
 #include "engine/log.h"
 #include <meshoptimizer.h>
 #include "engine/lsystem.h"
+#include "engine/stone_carpet.h"      // THE STONE CARPET's eight stones (species 37..44: scatter_debris_meshes.inl build_carpet_stone)
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -430,6 +431,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             case 19: case 20: case 21: case 22: case 23: case 24: case 25: case 26:
             case 27: case 28: case 29: build_debris(pv, pi, sp - 19); break;      // (27..29: the strand line - wrack, shells, driftwood)
             case 30: case 31: case 32: case 33: case 34: build_sea_life(pv, pi, sp - 30, 0); break;     // (scatter_sea_meshes.inl)
+            case 37: case 38: case 39: case 40: case 41: case 42: case 43: case 44: build_carpet_stone(pv, pi, sp - 37, 0); break;
             case 6: build_herb(pv, pi, { 0.66f, 4, 4, 0.20f, 0.040f, true, 0, 0.10f, 5, 0.030f, 0.45f, 0.95f, 12, 0.48f, 137.5f, 58.0f, 0.0f, 13u }); break;  // lupin: palmate leaves, dense spike
             }
             s.plant_mesh[sp] = create_mesh_from_data(device, alloc, queue, queue_family,
@@ -477,6 +479,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
                     if (sp == 17) build_grass_turf(fv, fi, lv); else if (sp == 18) build_meadow(fv, fi, lv); else if (sp == 35) build_plume_grass(fv, fi, lv); else build_heather(fv, fi, lv);
+                    (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
+                                                             fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
+                    (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
+                }
+            } else if (sp >= ScatterSet::kStoneSpecies0) {
+                // (THE STONE CARPET: its own coarser stones from the same shape - one outline at every level)
+                for (int lv = 1; lv <= 2; ++lv) {
+                    std::vector<Vertex> fv; std::vector<uint32_t> fi;
+                    build_carpet_stone(fv, fi, sp - ScatterSet::kStoneSpecies0, lv);
                     (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
                                                              fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
                     (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
@@ -780,6 +791,9 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                                 const bool grows = !(params.paint && params.paint->at(kPaintGrass, wx, wz)) && !params.blocked(wx, wz) &&
                                                    !(road_d + road_edge_jitter(wx, wz) - (params.road ? params.road->half_width : 0.0f) < 0.7f) &&
                                                    h >= params.water_level + 0.4f && h <= params.rock_band_h;
+                                // (the third byte: 255 = hard ground - a building, the road - where THE STONE CARPET lays no stones;
+                                //  tuft_place.comp carpet_place. Bare rock and water are not hard: the carpet has its own rules there.)
+                                if (params.blocked(wx, wz) || (road_d + road_edge_jitter(wx, wz) - (params.road ? params.road->half_width : 0.0f) < 0.7f)) r[2] = 255;
                                 if (!grows) continue;
                                 const float open = 1.0f - glm::smoothstep(0.25f, 0.65f, cover_at(wx, wz));
                                 r[0] = uint8_t(std::clamp((0.15f + 0.85f * open) * 255.0f, 1.0f, 255.0f));

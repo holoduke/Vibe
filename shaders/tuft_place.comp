@@ -46,6 +46,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "snow_line.glsl"          // THE SUMMER SNOW LINE (snow_line_start)
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
+#include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
 layout(set = 0, binding = 6) uniform sampler2D u_height;                           // the home tile's heights (m), 2048 m square
 layout(set = 0, binding = 7) uniform sampler2D u_lawn;                             // the lawn's mask: r = grass, g = slope
@@ -357,6 +358,124 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
     packed[cmd[b + 4u] + slot] = I;
 }
 
+// ==== THE STONE CARPET (2026-12-13, agent "stones2"; P_CAP.w 9 - plant_gpu.cpp kind 13; stone_carpet.glsl, engine/stone_carpet.h) ====
+// Rocky ground covered with real stones round the eye, as the grass is placed: each candidate draws its size from a power
+// law (2 - 40 cm, many small), and BEFORE it reads the ground it is dropped when it would be narrower than P_PIX.y output
+// pixels (it sinks into the ground over the band up to 1.6 x that - no pop): so pebbles lie only round the feet and the big
+// stones reach to 30 m, and most candidates end at that one test. Then the ground's material rule (scp_weight) and the
+// clumps keep a share; a road, paving or a building (the near-field bake's alpha 0, the rules picture's hard byte) none.
+// Each stone: one of the eight meshes (species P_CAP.y + shape), turned and tilted onto the slope, a fifth to a half of its
+// height in the ground. The record:
+//   pos_scale  xyz = where it stands on the ground (the close relief's lift in rot as for the debris), w = minus its size
+//   rot_tint   x = turn + whole turns of lift, y = the up axis (octahedral, 2 x 11 bits), z = its colour (3 x 8 bits,
+//              x 1/128 = a factor round the ground's tone), w = buried share x 255 + 256 x moss x 255 + 65536 x the sandstone country's share x 255
+void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2) {
+    float sz = scp_size(cl_hash01(cell_id, 0x31000000u + cand, kind_k));
+    // (the eye stands ~1.7 m over the ground: the distance a stone is seen at, before the ground is known)
+    float dd = sqrt(d2 * d2 + 2.9);
+    if (dd >= P_SHAPE.z) return;
+    float px = sz / dd * P_PIX.x;
+    float sink = smoothstep(P_PIX.y, P_PIX.y * 1.6, px) * (1.0 - smoothstep(0.8 * P_SHAPE.z, P_SHAPE.z, dd));
+    if (sink <= 0.02) return;
+    nf_setup();
+    const bool home = on_tile(xz);
+    if (!home && !nf_inside(xz)) return;
+    // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
+    float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
+    if (nfa < 0.5 / 255.0) return;
+    // the home tile's rules picture: its third byte is 255 where the ground is hard (scatter.cpp: paint, buildings, the road)
+    if (home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
+        ivec2 rn = textureSize(u_rules, 0);
+        if (texelFetch(u_rules, clamp(ivec2((xz / P_CAP.x * 0.5 + 0.5) * vec2(rn)), ivec2(0), rn - 1), 0).b > 0.5) return;
+    }
+    float h = ground_h(xz);
+    const float e = 0.75;
+    vec3  Nn = normalize(vec3(ground_h(xz - vec2(e, 0.0)) - ground_h(xz + vec2(e, 0.0)), 2.0 * e,
+                              ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
+    float wl = pc.misc.z + sea_at(PB, xz).y;
+    float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz));
+    // (round an outcrop of the open ground: a ring of stones at its foot, none on the rock - ground_relief_cells.glsl)
+    if (pc.misc.y > 2.5) {
+        vec2 oc; vec3 orr; float oa, oH;
+        float oR = grc_outcrop(xz, Nn.y, oc, orr, oa, oH);
+        if (oR > 0.0) {
+            float od = length(xz - oc) / oR;
+            if (od < 0.9) return;
+            w = max(w, 0.8 * (1.0 - smoothstep(1.1, 2.2, od)) * smoothstep(0.28, 0.45, Nn.y));
+        }
+    }
+    w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
+    if (w <= 0.01) return;
+    // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
+    if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
+                                                     snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z), h);
+    w *= 1.0 - P_FADE2.z * (1.0 - smoothstep(0.10, 0.30, sz));
+    // (near a cut-out edge - a road's verge - fewer: the gravel there is the debris')
+    if (g_nf_ok && nf_inside(xz)) {
+        float near_cut = 1.0;
+        for (int k = 0; k < 4; ++k) {
+            vec2 o = vec2(k == 0 ? 1.2 : (k == 1 ? -1.2 : 0.0), k == 2 ? 1.2 : (k == 3 ? -1.2 : 0.0));
+            near_cut = min(near_cut, texelFetch(u_near, ivec2(floor(xz + o - g_nf_org + 0.5)), 0).a > 0.5 / 255.0 ? 1.0 : 0.3);
+        }
+        w *= near_cut;
+    }
+    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, scp_clump(xz))) return;
+    if (in_car(PB, xz, h)) return;
+    int   shape = min(int(cl_hash01(cell_id, 0x33000000u + cand, kind_k) * float(kScpShapes)), kScpShapes - 1);
+    float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
+    float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
+    // (the size cut's band and the range's end: the stone goes down into the ground, it does not shrink)
+    bury = mix(1.05, bury, sink);
+    // (the small ones less deep: a pebble half buried in the rock's displaced relief is gone)
+    bury *= mix(0.6, 1.0, smoothstep(0.04, 0.15, sz));
+    // (on a face steeper than ~55 degrees a stone is a knob of rock let into it, not a loose stone lying on it)
+    bury = min(bury + 0.18 * (1.0 - smoothstep(0.45, 0.60, Nn.y)), 1.05);
+    // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
+    vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * 0.36;
+    vec3 up = normalize(Nn + vec3(tj.x, 0.0, tj.y));
+    // the close relief's lift, as the debris (scatter.vert fades it with the terrain's own over 10 - 26 m), and the
+    // rock's and scree's displacement on rocky ground (a couple of centimetres on average: gnd_scan_relief)
+    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) : 0.0;
+    if (pc.misc.y > 2.5) {
+        float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
+        if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * dd);
+    }
+    float lift = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
+    vec3  pos  = vec3(xz.x, h + 0.03 * (1.0 - smoothstep(0.5, 0.8, Nn.y)), xz.y);
+    float d3 = distance(pos, pc.cam.xyz);
+    // culling: the frustum and last frame's depth
+    vec3  c = pos + up * (0.15 * sz);
+    float r = 0.6 * sz;
+    if (distance(c, pc.cam.xyz) >= r) {
+        for (int p = 0; p < 6; ++p)
+            if (dot(pc.planes[p].xyz, c) + pc.planes[p].w < -r) return;
+        int omode = int(pc.cam.w + 0.5);
+        if (omode == 1 && occluded(c, r)) return;
+        if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+    }
+    float pxs = sz / max(d3, 0.1) * P_PIX.x;
+    uint lod = pxs > P_OBJ2.z ? 0u : (pxs > P_OBJ2.w ? 1u : 2u);
+    uint b = (uint(P_CAP.y + float(shape)) * 3u + lod) * 5u;
+    uint slot = atomicAdd(cmd[b + 1u], 1u);
+    if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    // colour: a factor round the ground's own tone (scatter.frag reads the baked ground under it) - each stone its own
+    // lightness, a few warmer or greyer; the sandstone country's are its cream and ochre bits
+    float c0 = cl_hash01(cell_id, 0x38000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x39000000u + cand, kind_k);
+    vec3 col = vec3(0.72 + 0.55 * c0) * mix(vec3(1.0), c1 < 0.5 ? vec3(1.06, 1.0, 0.92) : vec3(0.95, 0.98, 1.04), abs(c1 - 0.5) * 1.6);
+    float sw = sand_ground(xz);
+    if (sw > 0.3) col *= mix(vec3(1.0), mix(vec3(1.08, 1.0, 0.86), vec3(1.10, 0.92, 0.78), step(0.75, c1)), sw);
+    // moss on the stones where the ground is damp and green (low, not the sandstone country nor the high ground)
+    float moss = clamp((1.0 - sw) * (1.0 - smoothstep(55.0, 80.0, h)) * smoothstep(0.45, 0.9, scp_noise(xz, 0.21, vec2(3.0, 17.0))) * 0.8, 0.0, 1.0);
+    vec2 oe = up.xz / (abs(up.x) + abs(up.y) + abs(up.z));        // (up.y > 0: the upper half of the octahedron only)
+    vec2 oq = floor(clamp(oe * 0.5 + 0.5, 0.0, 1.0) * 2047.0 + 0.5);
+    uvec3 cb = uvec3(clamp(col * 128.0, 0.0, 255.0));
+    Inst I;
+    I.pos_scale = vec4(pos, -sz);
+    I.rot_tint  = vec4(yaw + 6.2831853 * lift, oq.x * 2048.0 + oq.y, float(cb.r * 65536u + cb.g * 256u + cb.b),
+                       floor(clamp(bury, 0.0, 1.05) / 1.05 * 255.0 + 0.5) + 256.0 * floor(moss * 255.0 + 0.5) + 65536.0 * floor(clamp(sw, 0.0, 1.0) * 255.0 + 0.5));
+    packed[cmd[b + 4u] + slot] = I;
+}
+
 void main() {
     const uint PB = uint(pc.misc.x);
     // ---- 1. Which candidate: cell (0..15), point of the cell, child (0..4) ----
@@ -406,6 +525,7 @@ void main() {
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
     const bool far_ring = P_FAR.z > P_FAR.y;
+    if (P_CAP.w > 8.5) { carpet_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2); return; }      // (THE STONE CARPET above: its own size cut and culling)
     if (P_CAP.w > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
     // THE FAR RING ENDS EARLY what the size cut will drop (2026-12-11, veg_lod.h "TWICE AS FAR"): the cut (step 5)
     // keeps a clump while its own number u is under the ramp round its share (cut_fade: u < 1.4 share at the most), the
@@ -713,6 +833,13 @@ void main() {
     if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.y > 2.5 && d3 < 80.0) {
         float gb = grc_bare(xz, Nn.y) * (1.0 - smoothstep(55.0, 80.0, d3));
         if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + idx % (N * 5u), kind_k) < gb) return;
+    }
+    // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
+    // the same rule and clumps (stone_carpet.glsl), so a blade does not stand up through a stone; fading out past the
+    // carpet's reach.
+    if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
+        float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
+        if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + idx % (N * 5u), kind_k) < 0.8 * sw) return;
     }
     // under water (the debris: the water's own level there - the sea stands under the datum, THE SEA)
     if (h < (P_CAP.w > 2.5 ? pc.misc.z + sea_at(PB, xz).y : pc.misc.z) + 0.15) return;

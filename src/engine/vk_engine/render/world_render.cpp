@@ -887,11 +887,13 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
             // (direction x, z; strength 0..1).
             ppc.emissive = grass_trail_window();
             ppc.color = glm::vec4(0.871f, 0.490f, glm::clamp(rt_.grass_wind * 12.5f, 0.0f, 1.0f), 0.0f);      // (the grass wind setting's default 0.04 = half strength)
+            // (.w 2: VIBE_TEST_STONE_CARPET=2 - the stone carpet in the baked ground's colour under each stone, red where it is not read: scatter.frag)
+            { static const char* tsc = std::getenv("VIBE_TEST_STONE_CARPET"); if (tsc && std::atoi(tsc) == 2) ppc.color.w = 2.0f; }
             vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages,
                                0, sizeof(PushConstants), &ppc);
             for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
                 if (scatter_.plant_count[sp] == 0 && sp != 15 && sp < 17) continue;      // (the grass placed on the GPU is in no list here)
-                if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : sp >= ScatterSet::kPlumeSpecies ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather)
+                if (veglod::hook_skip() & (sp == 15 ? 1u : sp == 17 ? 2u : sp == 18 ? 4u : sp >= ScatterSet::kStoneSpecies0 ? 512u : sp >= ScatterSet::kPlumeSpecies ? 256u : 8u)) continue;      // (VIBE_PLANT_SKIP: veg_lod.h; 256 = the heath's plume grass and heather, 512 = the stone carpet)
                 ppc.grass_params.x = plant_max_d(sp);   // per-group draw distance (settings)
                 // (the two grass meshes: height, blades, root radius, root depth - tuft_cd.glsl)
                 if (sp == 15 || sp == 17 || sp == 18) { const float* s = sp == 15 ? ScatterSet::kTuftShape : sp == 17 ? ScatterSet::kTurfShape : ScatterSet::kMeadowShape; ppc.tex_params = glm::vec4(s[0], s[1], s[2], s[3]); }

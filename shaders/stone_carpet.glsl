@@ -1,0 +1,47 @@
+// stone_carpet.glsl - THE STONE CARPET's rule (2026-12-13, agent "stones2"; docs/ARCHITECTURE.md "The stone carpet"):
+// how stony the ground is, how big a stone is, where they clump. Read by tuft_place.comp (the placement and the grass
+// that gives way to the stones). C++ twin: src/engine/stone_carpet.h (KEEP IN STEP: constants, hashes, order).
+// Self-contained (the tile's hash and value noise are copies of scene_ubo.glsl tile_* - the same in every tile).
+#ifndef STONE_CARPET_GLSL
+#define STONE_CARPET_GLSL
+const float kScpTile = 6400.0;
+const int   kScpShapes = 8;
+const float kScpSizeMin = 0.02, kScpSizeMax = 0.30, kScpAlpha = 2.2;
+vec2  scp_wrap(vec2 id, float n) { return id - n * floor(id / n + 0.5); }
+float scp_h21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 19.19);
+    return fract((p3.x + p3.y) * p3.z);
+}
+float scp_noise(vec2 wp, float k, vec2 off) {
+    float n = max(round(kScpTile * k), 1.0);
+    vec2 p = wp * (n / kScpTile) + off;
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 i0 = scp_wrap(i, n), i1 = scp_wrap(i + 1.0, n);
+    float a = scp_h21(i0), b = scp_h21(vec2(i1.x, i0.y)), c = scp_h21(vec2(i0.x, i1.y)), d = scp_h21(i1);
+    return a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;
+}
+// a stone's size across (m) from its hash: the power law's inverse
+float scp_size(float u) {
+    float e = 1.0 - kScpAlpha, a = pow(kScpSizeMin, e), b = pow(kScpSizeMax, e);
+    return pow(a + u * (b - a), 1.0 / e);
+}
+// HOW STONY THE GROUND IS, 0..1: rock by the slope and the scree's patches (terrain_rm_main_ground.glsl "GROUND LAYERS"),
+// the stony high ground, the sandstone country. ny: the landscape's normal's y; wl: the water's level there.
+float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
+    if (h < wl + 0.25) return 0.0;
+    float rockw = 1.0 - smoothstep(0.5, 0.8, ny);
+    float hold  = smoothstep(0.28, 0.45, ny);
+    float scr = smoothstep(0.06, 0.32, rockw) * (1.0 - smoothstep(0.62, 0.95, rockw));
+    scr *= smoothstep(0.34, 0.60, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3);
+    float rock   = smoothstep(0.15, 0.6, rockw);
+    float patchy = smoothstep(0.35, 0.75, scp_noise(xz, 0.11, vec2(23.0, 71.0)));
+    float high   = smoothstep(62.0, 82.0, h) * (0.25 + 0.75 * patchy);
+    float w = max(scr, 0.65 * rock * (0.45 + 0.55 * patchy));
+    w = max(w, max(0.45 * high, 0.55 * sand * (0.35 + 0.65 * patchy)));
+    return clamp(w * hold, 0.0, 1.0);
+}
+float scp_clump(vec2 xz) { return smoothstep(0.25, 0.70, scp_noise(xz, 0.55, vec2(5.0, 9.0)) * 0.65 + scp_noise(xz, 1.7, vec2(2.0, 3.0)) * 0.35); }
+float scp_keep_share(float w, float c) { return w * (0.30 + 0.70 * c); }
+#endif

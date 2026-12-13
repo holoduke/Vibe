@@ -43,8 +43,9 @@ layout(location = 1) out vec2 outMotion;
 layout(location = 2) out vec4 outGBuffer0;
 layout(location = 3) out vec4 outGBuffer1;
 
-const int kTextureCount = 19;
+const int kTextureCount = 60;      // (the whole set, cube.frag's: 45 = the rock scan for THE STONE CARPET)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[kTextureCount];
+layout(set = 0, binding = 4) uniform sampler2D u_normal[kTextureCount];
 
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
@@ -88,6 +89,7 @@ void main() {
 
     vec3 N = normalize(vNormal);
     bool plant = pc.grass_params.y > 0.5;
+    bool carpet = plant && int(vUv.x + 0.5) == 40;      // (THE STONE CARPET: below)
     vec3 wpos = vWorldPos;
     gl_FragDepth = gl_FragCoord.z;
     float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
@@ -112,7 +114,7 @@ void main() {
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), stone_ground * 0.5));
     }
 
-    if (plant) {
+    if (plant && !carpet) {
         // Two-sided cards / fronds: face the normal toward the viewer.
         vec3 V = normalize(scene.camera_pos.xyz - vWorldPos);
         if (dot(N, V) < 0.0) N = -N;
@@ -169,6 +171,62 @@ void main() {
         }
     }
     int part = plant ? int(vUv.x + 0.5) : -1;
+    // THE STONE CARPET (part 40, 2026-12-13; engine/stone_carpet.h, tuft_place.comp carpet_place): a stone's own material at
+    // ITS scale - the rock scan (slot 45) laid three ways in the world at kScpTex a metre (a stone's worth of grain, not a
+    // boulder's texture shrunk: that read glassy), its light and dark round the scan's mean, and its normal map; the tone of
+    // the ground it lies on (the baked ground texture under it: the scree's, the rock's, the sandstone's own colour) times the
+    // stone's own factor; moss on its top where the ground is damp; its foot in the soil with a crease; darker toward the
+    // ground (the light it does not get there - the stones are not in the ray-traced scene); wet and glossy in the rain.
+    float c_rough = 0.8;
+    if (carpet) {
+        const float kScpTex = 4.5;
+        vec3  nw = N;
+        vec3  tp = vWorldPos * kScpTex + vec3(fract(vInst.x * 0.37) * 17.0, fract(vInst.y * 0.53) * 7.0, fract(vInst.z * 0.61) * 13.0);
+        vec3  bw3 = pow(abs(nw), vec3(4.0)); bw3 /= max(bw3.x + bw3.y + bw3.z, 1e-4);
+        vec3  aX = texture(u_albedo[45], tp.zy).rgb, aY = texture(u_albedo[45], tp.xz).rgb, aZ = texture(u_albedo[45], tp.xy).rgb;
+        vec3  a3 = aX * bw3.x + aY * bw3.y + aZ * bw3.z;
+        vec3  am = max(textureLod(u_albedo[45], vec2(0.5), 12.0).rgb, vec3(0.02));
+        float grain = clamp(dot(a3, vec3(0.333)) / dot(am, vec3(0.333)), 0.45, 1.8);
+        grain = mix(1.0, grain, 0.5);                                // (the scan's moss blotches at this scale read as camouflage: its grain at half)
+        // (the scan's normal, whiteout blend per plane; weaker far off, where the pixel covers its grain)
+        float nk = 0.7 * (1.0 - smoothstep(6.0, 22.0, vDistToCam));
+        if (nk > 0.01) {
+            vec3 tX = texture(u_normal[45], tp.zy).xyz * 2.0 - 1.0, tY = texture(u_normal[45], tp.xz).xyz * 2.0 - 1.0, tZ = texture(u_normal[45], tp.xy).xyz * 2.0 - 1.0;
+            tX.xy *= nk; tY.xy *= nk; tZ.xy *= nk;
+            tX = vec3(tX.xy + nw.zy, abs(tX.z) * nw.x);
+            tY = vec3(tY.xy + nw.xz, abs(tY.z) * nw.y);
+            tZ = vec3(tZ.xy + nw.xy, abs(tZ.z) * nw.z);
+            N = normalize(tX.zyx * bw3.x + tY.xzy * bw3.y + tZ.xyz * bw3.z);
+        }
+        vec3 gcl;
+        bool hasg = sc_ground_colour(vInst.xz, vDistToCam, gcl);
+        // (a stone is the rock of the place - greyer and lighter than the soil it lies in, as cobbles are lighter than their
+        //  joints: that is what makes them read; in the sandstone country its cream - the baked floor there is a duller buff)
+        vec3 tone = hasg ? mix(vec3(dot(gcl, vec3(0.333))) * vec3(1.0, 0.98, 0.94), gcl, 0.4) * 1.3 : scene.rm_rock.rgb;
+        tone = mix(tone, vec3(0.60, 0.54, 0.44), vGround.w);
+        albedo = tone * vColor * mix(1.0, grain, 0.85);
+        // moss on its top (vGround.x: how damp and green the place is), in patches over the stone
+        float mn = fract(sin(dot(floor(vWorldPos * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.35
+                 + 0.65 * (0.5 + 0.5 * sin(dot(vWorldPos, vec3(7.1, 5.3, 6.7)) + 6.2831 * fract(vInst.x * 0.13)));
+        float mz = vGround.x * smoothstep(0.35, 0.85, N.y) * smoothstep(0.45, 0.75, mn);
+        albedo = mix(albedo, vec3(0.075, 0.095, 0.035) * mix(1.0, grain, 0.5), mz * 0.75);
+        // its foot: the soil it lies in, a crease where it goes in, and the lower part in the shade of the ground round it
+        float hg = vUv.y;                                            // (metres over the ground line: scatter.vert)
+        float band = clamp(0.35 * vGround.z, 0.006, 0.05);
+        float foot = 1.0 - smoothstep(0.0, band, hg);
+        if (hasg) albedo = mix(albedo, gcl * 0.85 * mix(1.0, grain, 0.4), foot * foot * 0.85);
+        // (the crease and the shade toward the ground fade out once the stone is a few pixels: far off they made dark dots)
+        float near_k = 1.0 - smoothstep(0.35, 1.2, vDistToCam / max(vInst.w * 60.0, 0.1));
+        albedo *= 1.0 - 0.42 * smoothstep(0.55, 1.0, foot) * near_k;
+        albedo *= mix(mix(0.62, 0.85, 1.0 - near_k), 1.0, smoothstep(0.0, 1.2 * vGround.z, hg));
+        c_rough = mix(0.88, 0.70, smoothstep(0.8, 1.4, grain));
+        // wet in the rain (scene ripple_info.z: the ground's wetness)
+        float wet = clamp(scene.ripple_info.z, 0.0, 1.0) * (1.0 - foot * 0.5);
+        albedo *= mix(1.0, 0.62, wet);
+        c_rough = mix(c_rough, 0.28, wet);
+        if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where they lie)
+        if (pc.color.w > 1.5) albedo = hasg ? gcl : vec3(1.0, 0.0, 0.0);      // (VIBE_TEST_STONE_CARPET=2: the baked ground's colour under it; red = not read)
+    }
     // (part 10 = a flowering stalk of the meadow: a grass blade in everything but its head)
     float stalk_u = 0.0;
     bool  stalk = part == 10;
@@ -192,7 +250,7 @@ void main() {
         if (noise < 1.0 - dis) discard;
         ign = noise;
     }
-    if (plant) {
+    if (plant && !carpet) {
         // Part colours: stems / leaves green (ferns carry their own
         // tint), petals = instance colour, flower centre golden.
         bool fern = vColor.g > vColor.r * 1.5 && vColor.g > vColor.b * 1.5 && vColor.g < 0.35;
@@ -248,7 +306,7 @@ void main() {
             }
             if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where it lies)
         }
-        if (part >= 31) {
+        if (part >= 31 && part <= 35) {
             // THE SEA'S LIFE (sea_life.glsl; meshes scatter_sea_meshes.inl). t: along the blade / frond.
             float t = clamp(vUv.y, 0.0, 1.0);
             float u = clamp((vUv.x - float(part)) / 0.4, -1.0, 1.0);
@@ -501,7 +559,7 @@ void main() {
     // lit. The half of the plant turned away from the sun sits in the
     // plant's own shade: darken it by where the point lies around the
     // plant's centre, seen from the sun.
-    if (plant) {
+    if (plant && !carpet) {
         float sc  = max(vInst.w, 0.05);
         // Horizontal offset from the plant's axis, against the sun's compass
         // direction: the far half of a flower head / fern is in shade even
@@ -608,6 +666,7 @@ void main() {
     else if (part == 33) rough = 0.22;
     else if (part == 34) rough = 0.75;
     if (!plant) rough = mix(clamp(rough * stone_rough, 0.05, 1.0), 1.0, stone_acc);
+    if (carpet) rough = c_rough;
     // At the water (shore_wet.glsl, as the ground and the meshes): the stones' wet band, weed on
     // their submerged tops, the tint by depth. (Stones only; the light above is the forward fallback.)
     // First THE TIDAL ZONE on a stone by the sea (shore_tidal.glsl sw_tidal: wrack, green weed,
@@ -638,7 +697,7 @@ void main() {
             outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), (part == 8 ? 2.0 : 1.0) / 255.0);
         }
     }
-    outGBuffer1 = vec4(_octa_encode(N), rough, plant ? ((part == 6 || part == 7 || (part >= 20 && !sea_leaf)) ? 1.0 / 3.0 : 1.0) : 0.0);
+    outGBuffer1 = vec4(_octa_encode(N), rough, carpet ? 0.0 : plant ? ((part == 6 || part == 7 || (part >= 20 && !sea_leaf)) ? 1.0 / 3.0 : 1.0) : 0.0);
     {
         vec2 current_uv = gl_FragCoord.xy * scene.viewport.zw;
         if (vPrevClip.w > 0.0) {

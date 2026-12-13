@@ -93,6 +93,10 @@ void main() {
     int   sea_part = int(inUv.x + 0.5);
     bool  sea = pc.grass_params.y > 0.5 && sea_part >= 31 && sea_part <= 35;
     if (sea) { placed = true; scale = abs(scale); }
+    // THE STONE CARPET (part 40: engine/stone_carpet.h, placed by tuft_place.comp carpet_place): always GPU-placed, its own
+    // transform below (tilted onto the slope, sunk by its share), its colour a factor round the ground's tone (scatter.frag).
+    bool  carpet = pc.grass_params.y > 0.5 && int(inUv.x + 0.5) == 40;
+    if (carpet) { placed = true; scale = abs(scale); }
     float dissolve = 1.0;
     if (tuft) {
         scale = abs(scale);
@@ -228,6 +232,27 @@ void main() {
         world = G * (R * (lpos * scale)) + base + gn * 0.012;          // (a little over the ground's close relief)
         wnormal = G * (R * inNormal);
     }
+    // THE STONE CARPET: the record's up axis (octahedral, 2 x 11 bits), colour (3 x 8 bits, 1/128), buried share and moss
+    // (tuft_place.comp carpet_place). uv.y of the mesh = half its height; the ground line goes to local y 0.
+    float sc_h = 0.0;
+    if (carpet) {
+        float q = inRotTint.y;
+        vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
+        vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));
+        float bw = inRotTint.w;
+        float bury = mod(bw, 256.0) / 255.0 * 1.05;
+        vec3  lp = inPos;
+        lp.y += inUv.y * (1.0 - 2.0 * bury);
+        vec3 gt = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
+        mat3 G = mat3(gt, up, cross(gt, up));
+        world = G * (R * (lp * scale)) + base;
+        wnormal = G * (R * inNormal);
+        sc_h = lp.y * scale;                                   // (metres over the ground line)
+        float cw = inRotTint.z;
+        tint = vec3(floor(cw / 65536.0), mod(floor(cw / 256.0), 256.0), mod(cw, 256.0)) / 128.0;
+        vStoneN = inNormal;
+        vGround = vec4(mod(floor(bw / 256.0), 256.0) / 255.0, bury, inUv.y * scale, floor(bw / 65536.0) / 255.0);      // (moss, buried share, half the height in metres, the sandstone country)
+    }
     if (sea) {
         // (pc.grass_params.z: the animation clock - VIBE_TEST_ANIM_TIME holds it)
         float tt = pc.grass_params.z;
@@ -253,7 +278,7 @@ void main() {
         }
     }
     // Other plants: wind sway weighted by uv.y (0 at the root, 1 at the tips).
-    if (!tuft && !debris && !sea && pc.grass_params.y > 0.5 && plant_sway > 0.0) {
+    if (!tuft && !debris && !sea && !carpet && pc.grass_params.y > 0.5 && plant_sway > 0.0) {
         float t = pc.grass_params.z;
         float ph = dot(base.xz, vec2(0.37, 0.23));
         vec2 wd = normalize(vec2(0.8, 0.45));
@@ -261,7 +286,7 @@ void main() {
         world.xz += wd * (s * 0.06 * scale * plant_sway * plant_sway);
         world.y  -= abs(s) * 0.015 * scale * plant_sway;
     }
-    vUv = inUv;
+    vUv = carpet ? vec2(40.0, sc_h) : inUv;
 
     gl_Position = pc.mvp * vec4(world, 1.0);
     vPrevClip   = pc.prev_mvp * vec4(world, 1.0);
