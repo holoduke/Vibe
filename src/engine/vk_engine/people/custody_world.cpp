@@ -22,6 +22,7 @@
 //        on the spot as before).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/jingle.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/log.h"
@@ -142,7 +143,7 @@ void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
     const bool local = who == self;
     if (!load()) {      // (no station in this world: a fine on the spot, as it was)
         const long long fine = (long long)(game::wanted::kFinePerStar) * stars;
-        if (local) { player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); }
+        if (local) { player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
         else if (net_) { net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = who; e.v = 0.0f; e.b[1] = float(fine); net_->send_event(e); }
         return;
     }
@@ -170,6 +171,7 @@ void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
     }
     C.was_holstered = holstered_;
     C.own.begin(v);
+    jingle::busted();      // (engine/jingle.h: the signature tune's "busted" with the caption; "back again" at the release)
     fly_mode_ = false;
     player_.velocity = glm::vec3(0.0f);
 }
@@ -252,6 +254,7 @@ void VulkanEngine::custody_tick(float dt) {
             C.fine = cu::fine_of(player_cash());
             player_cash() = std::max(0LL, player_cash() - C.fine);
             C.disarm = cu::kDisarmS;
+            jingle::again(cu::kBlackS);      // (the tune's "back again" as the picture comes back)
             // (hours pass - in a game alone; with others the clock is everybody's)
             const float before = rt_.time_of_day;
             if (!net_) rt_.time_of_day = cu::hour_after(rt_.time_of_day);

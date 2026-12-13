@@ -876,6 +876,7 @@ add_library(vibe_engine STATIC
     src/engine/big_alloc_log.cpp
     src/engine/audio.cpp
     src/engine/world_sound.cpp
+    src/engine/jingle.cpp
     src/engine/terrain.cpp
     src/engine/water_course.cpp
     src/engine/terrain_clod.cpp

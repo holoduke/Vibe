@@ -44,6 +44,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/audio.h"
+#include "engine/jingle.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
 #include "game/wanted.h"
@@ -259,6 +260,7 @@ void VulkanEngine::wanted_died(uint32_t who) {
         W.players[who].clear();
         police_voice::note(police_voice::Note::Quiet, glm::vec3(0.0f), who);      // (POLICE VOICES: nothing said about a dead man's stars)
     } else if (!net_ || who == net_->id()) W.own.clear();
+    if (who == (net_ ? net_->id() : 0u)) jingle::again(1.0f);      // (this machine's player died or restarted: the tune's "back again" - engine/jingle.h)
 }
 
 // This machine's player hit by an NPC's shot: hurt, and with no health left back where the session began (as shot by
@@ -313,6 +315,7 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         if (e.b[1] > 0.5f) {      // (arrested: the fine)
             player_cash() = std::max(0LL, player_cash() - (long long)(e.b[1]));
             hud_notice("BUSTED", 3.0f);
+            jingle::busted(3.2f);      // (engine/jingle.h: the tune's "busted", and "back again" once the caption is gone)
         }
         if (W.own.stars != was) log::infof("[wanted] the host says: %d star(s)%s", W.own.stars, W.own.unseen > 0.5f ? ", searching" : "");
     } else if (e.kind == net::Event::NpcFire) {

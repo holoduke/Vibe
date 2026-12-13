@@ -124,6 +124,7 @@ add_executable(vibe_tests
     test_talk_calm.cpp
     test_loop_time.cpp
     test_station_music.cpp
+    test_jingle.cpp
     test_road_signs.cpp
     test_prop_break.cpp
     test_tyre_wall.cpp

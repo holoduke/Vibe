@@ -54,6 +54,7 @@
 
 #include "engine/audio.h"
 #include "engine/world_sound.h"
+#include "engine/jingle.h"
 
 #include "engine/frustum.h"
 #include "engine/gltf_loader.h"
@@ -174,6 +175,7 @@ void VulkanEngine::init() {
     // by name from assets/sounds/; missing files are ignored.
     audio_ = std::make_unique<AudioEngine>();
     world_sound_ = std::make_unique<WorldSound>(*audio_);
+    jingle::begin(*audio_, Window::player_launch);      // (the signature tune's "start", once a session, while the loading screen is up - engine/jingle.h)
     audio_->load_clip(ClipID::Shot,   "assets/sounds/shot.ogg");
     audio_->load_clip(ClipID::Impact, "assets/sounds/impact.ogg");
     audio_->load_clip(ClipID::Jump,   "assets/sounds/jump.ogg");

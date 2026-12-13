@@ -209,6 +209,7 @@ its local variables and are not self-contained.
 | A power line (where it runs, a new line, a substation); the towers' rule, spans, clearances; how wires are drawn | data: `assets/world/home.powerlines`; rules: `engine/power_line.h` (`parse`, `place`, `Catenary`, `rule_of`; tests `[power]`); towers, yards: `tools/power/make_pylons.py`; engine: `vk_engine/places/power_lines.cpp` (`power_lines_fx`: the ribbons; `kWirePx`, `kWireReach`), `shaders/fx_ribbon.frag` kind 16 |
 | The airfield (runway, hangar, tower, operations building, gate, fence; its ground, people, based aircraft) | model: `tools/airfield/make_airfield.py`; place and ground: `engine/airfield.h` + `shaders/world_map.glsl wm_airfield` (keep in step); engine: `vk_engine/places/airfield.cpp` - section "The airfield" |
 | The plane spotters' viewpoint at the hill track's end (the food caravan, buying at its counter, the spotters, the parked cars) | a place PACKAGE: `assets/places/spotting/` (made by `tools/spotting/make_spotting.py`: model, sidecar, nav, level block); numbers both sides need: `engine/spotting.h` (tests `[spotting]`); behaviour: `vk_engine/places/spotting.cpp` (E at the counter, the HUD, the one wallet `player_cash()` in `race_game.cpp`); people: `npc_world.cpp` (add_site of the package's nav), roles `Spotter` / `Vendor` and items `Binoculars` / `Camera` (`npc_people.cpp`, `npc_world.cpp` carry::); cars: `jeep.cpp` "THE SPOTTERS' CARS" - section "The airfield round (2026-12-07)" |
+| The signature tune (start / busted / back again; the sets, when each plays, a new tune) | rules `engine/jingle.h`, playing `engine/jingle.cpp`; files `assets/sounds/jingle/set_<n>/`; made by `tools/sound/make_jingle.sh`; tests `[jingle]` - section "The signature tune (2026-12-13)" |
 | Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone; letterbox, cards, fades, the scene's light and lens) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - section "Story and cutscenes (2026-12-10)" |
 | The player's outfit (Ritler's field uniform with his name tape) and a story actor's held head turn (`outfit`, `gaze`) | `VulkanEngine::player_outfit_set` / `player_outfit_now` (player_body.cpp), `mhp::find_outfit`, outfit "uniform" in `tools/character/garments/wardrobe.json` + `patterns/field_jacket.json`, `prints.py` (camo, text), the held look `CharacterAnimator::hold_look` (life_layers.cpp), `game/story_seq.h gaze_at` - section "The player's uniform; a held look (2026-12-11)" |
 | A person's clothes missing at a distance (a garment lost at a level of detail) | the cook: `tools/character/make_mh_people.py collapse_kept` ("THE FAR RULE"), recook with `tools/character/recook_bodies.sh`; the check on the files `engine/mh_people.h worn_cover` / `far_missing`, tests `[farlegs]` - "MetaHuman people, stage 3", bullet "The far rule" |
@@ -15815,3 +15816,43 @@ tree roots; LAN replication), each finding checked against the code before it wa
 - *Story*: a seat's keys are read before the scene's (covered by the refusal); the return to the game has no black.
 - *Police voices*: a delayed line ("in custody", +4 s) books the channel from now, so no officer speaks for ~4.7 s.
 - *No test*: a home car park's "only a bay with room" rule (`commute.cpp pick_bay` is not reachable from a test).
+
+## The signature tune: start, busted, back again (2026-12-13, agent "jingle")
+
+The owner: "a characteristic short tune of music which we hear when we start the game. and when we are busted. and when
+starting again." - and: "pick one song randomly".
+
+- **A set** is one theme in three versions: `assets/sounds/jingle/set_<n>/start.ogg` (6 - 10 s), `busted.ogg` (about 4 s),
+  `again.ogg` (about 3.5 s); n from 1 without gaps, at most 8 (`jingle::kMaxSets`). 48 kHz stereo Ogg Vorbis, -16.5 dBFS RMS
+  with the peak under -1 dBFS (the music's level here). One set is drawn from the clock when the game starts and kept
+  for the session, so busted and back again are the theme the start played.
+- **Made by** `bash tools/sound/make_jingle.sh <start tune> <n> [<hook seconds>]`: the start tune as it is (silence cut
+  from the front, at most 10 s, faded out), and busted / again CUT FROM THE SAME AUDIO - busted is the hook 16 % slower
+  and three semitones down in one resampling, through a low-pass, with an echo and a synthesised low thud at its end;
+  again is the hook's first 0.9 s reversed as a swell, then its first notes two semitones up and 12 % quicker. A new
+  tune is that one command; nothing in the code names a file.
+  **The three sets in the tree are PLACEHOLDERS** (`make_jingle.sh --placeholders`, `tools/sound/jingle_placeholder.pl`:
+  a six-note motif, 0 4 7 9 7 12 semitones over the root at 100 bpm, stated twice, a closing chord, a sub hit; three keys
+  and timbres) until produced tunes replace them.
+- **When** (`engine/jingle.h` has the rules, no sound engine in them; `jingle.cpp` plays through `AudioEngine::music_*`,
+  a stream read and decoded on the sound engine's threads - the loading's hitches on the main thread do not cut it):
+  - *start*: `jingle::begin` right after the sound engine exists (`vk_engine.cpp`, the loading screen is up); once a
+    process - a restart from the menu or a level read again does not play it again.
+  - *busted*: `jingle::busted()` when this machine's arrest sequence begins (`people/custody_world.cpp
+    custody_begin_local`: the caption; in a world without the police station the fine on the spot, `busted(3.2)`). The rest of the mix sinks 6 dB for its 4.2 s (`duck_at`: down in 0.15 s, back over
+    0.6 s) - `jingle::tick` returns that gain and `pilot_audio_tick` multiplies it into `AudioEngine::set_duck` with the
+    jets' and the talk's; the jingle's own level is divided by the duck so it alone stays where it was.
+  - *back again*: `jingle::again(after_s)`. After an arrest: at the release (`custody_world.cpp`, `Step::to_release`,
+    one second later - as the picture comes back outside the station or the prison); after a fine on the spot it
+    follows by itself (`busted(3.2)`: when the caption is gone, never on top of busted). After a death or a restart from the menu: `wanted_died` for this machine's player, a second
+    later. Two within 6 s are one.
+- **Not in a test**: nothing plays unless the start is a player's - no `--frames` / `--screenshot` / `--autodemo`
+  (`Window::player_launch`), no `VIBE_TEST_*` variable in the environment (`jingle::test_env`), and not with
+  `VIBE_NO_JINGLE=1` (`VIBE_JINGLE_FORCE=1` plays it in a test run all the same, to check the log). The log says which: `[jingle] off (...)`, or `[jingle] set 2 of 3 for this session` and a line for
+  each jingle played. There is no volume or music setting in the game yet, so the level is a constant (`kLevel` 0.80; the
+  story's score plays at 0.75); a menu switch would be a field in `settings_types.h` read where `VIBE_NO_JINGLE` is.
+- Tests `[jingle]` (tests/test_jingle.cpp, 5): start once a session; nothing in a scripted / test / switched-off run;
+  every set can be drawn and stays; busted ducks 6 dB and again follows it once; every set folder in the tree has its
+  three files and the game finds them all.
+- Open: the start can still ring when the story's intro begins on a fast machine (the intro's own score only enters at
+  15.8 s); the start is not faded out for it.
