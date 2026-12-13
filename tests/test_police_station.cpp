@@ -90,6 +90,7 @@ TEST_CASE("police station: the package is there, on the plot the header names", 
     INFO(err);
     REQUIRE(ok);
     REQUIRE(p.id == ps::kId);
+    CHECK(p.slab);                                                                 // (no ground paste on its walls' feet: place_package.h)
     const std::string lv = place_package::level_text(p);
     REQUIRE(lv.find("place police_station") != std::string::npos);
     REQUIRE(lv.find("at 1857 55 2355") != std::string::npos);
@@ -253,4 +254,77 @@ TEST_CASE("police station: its road ends square at the plot's edge; its junction
     for (size_t i = 1; i < P.size(); ++i) steep = std::max(steep, std::abs(P[i].y - P[i - 1].y) / std::max(glm::distance(glm::vec2(P[i].x, P[i].z), glm::vec2(P[i - 1].x, P[i - 1].z)), 0.5f));
     CHECK(steep < 0.10f);
     highway::roadnet::reset();
+}
+
+TEST_CASE("police station: the perimeter fence closes the plot but for its two gateways, and the gateways are open", "[police_station][package]") {
+    place_package::Package p;
+    std::string err;
+    REQUIRE(load_pkg(p, err));
+    const std::string col = slurp(p.root + "/police.col");
+    const std::vector<Box> bx = boxes(col, ps::kAt);
+    struct Run { float x0, z0, x1, z1, h; };
+    struct Gate { std::string kind; glm::vec3 p; float yaw, width; };
+    std::vector<Run> runs; std::vector<Gate> gates;
+    {
+        std::istringstream in(col);
+        std::string line;
+        while (std::getline(in, line)) {
+            Run r; Gate g; char kind[24] = {};
+            if (std::sscanf(line.c_str(), "pfence %f %f %f %f %f", &r.x0, &r.z0, &r.x1, &r.z1, &r.h) == 5) runs.push_back(r);
+            else if (std::sscanf(line.c_str(), "pgate %23s %f %f %f %f %f", kind, &g.p.x, &g.p.y, &g.p.z, &g.yaw, &g.width) == 6) { g.kind = kind; gates.push_back(g); }
+        }
+    }
+    REQUIRE(runs.size() >= 8);
+    REQUIRE(gates.size() == 2);
+    // every run lies on the rectangle a metre inside the plot's edge, is 2.2 - 2.4 m high, and is SOLID along its length
+    // (a walker's middle, knee to shoulder, every half metre)
+    const float X = ps::kHalfX - 1.0f, Z = ps::kHalfZ - 1.0f;
+    float length = 0.0f;
+    for (const Run& r : runs) {
+        INFO("run " << r.x0 << ", " << r.z0 << " .. " << r.x1 << ", " << r.z1);
+        CHECK(r.h >= 2.2f); CHECK(r.h <= 2.4f);
+        const bool along_z = r.x0 == r.x1;
+        REQUIRE((along_z || r.z0 == r.z1));
+        if (along_z) CHECK(std::abs(std::abs(r.x0) - X) < 1e-3f); else CHECK(std::abs(std::abs(r.z0) - Z) < 1e-3f);
+        const float L = along_z ? r.z1 - r.z0 : r.x1 - r.x0;
+        REQUIRE(L > 0.0f);
+        length += L;
+        for (float s = 0.05f; s < L; s += 0.5f)
+            for (float h : { 0.5f, 1.4f }) {
+                const glm::vec3 q = ps::kAt + glm::vec3(along_z ? r.x0 : r.x0 + s, h, along_z ? r.z0 + s : r.z0);
+                CHECK(in_box(bx, q));
+            }
+    }
+    // the runs and the gateways together are the whole rectangle
+    float open = 0.0f;
+    for (const Gate& g : gates) open += g.width;
+    CHECK(std::abs(length + open - 2.0f * (2.0f * X + 2.0f * Z)) < 0.05f);
+    // the gateways: on the fence's line where the road comes in (the west side), open across their whole width; the
+    // vehicle gate is as wide as the road and more, and the lanes' anchors drive through it
+    const std::vector<ps::Anchor> A = ps::parse_anchors(col, ps::kAt);
+    for (const Gate& g : gates) {
+        INFO("gate " << g.kind);
+        CHECK(std::abs(g.p.x + X) < 1e-3f);
+        const glm::vec2 f(std::sin(g.yaw), -std::cos(g.yaw)), r(-f.y, f.x);
+        CHECK(f.x > 0.99f);                                                    // (the way in: east)
+        for (float a = -0.5f * g.width + 0.35f; a <= 0.5f * g.width - 0.35f + 1e-3f; a += 0.25f)
+            for (float d : { -1.0f, 0.0f, 1.0f, 3.0f })
+                for (float h : { 0.4f, 1.0f, 1.8f })
+                    CHECK_FALSE(in_box(bx, ps::kAt + g.p + glm::vec3(f.x * d + r.x * a, h, f.y * d + r.y * a)));
+        if (g.kind == "vehicle") {
+            CHECK(g.width >= 7.0f);
+            CHECK(g.p.z == 0.0f);                                              // (the road arrives at the plot's middle)
+            for (const char* n : { "entry_in", "entry_out" }) {
+                const ps::Anchor* a = ps::find(A, n);
+                REQUIRE(a);
+                CHECK(std::abs(a->p.z - ps::kAt.z - g.p.z) < 0.5f * g.width - 1.2f);      // (a car's half width clear of the posts)
+                CHECK(a->p.x > ps::kAt.x + g.p.x);                              // (inside the gate)
+            }
+        } else {
+            CHECK(g.kind == "walk");
+            CHECK(g.width >= 1.2f);
+        }
+    }
+    // nothing the behaviour's author was promised stands outside the fence
+    for (const ps::Anchor& a : A) { INFO(a.name); CHECK(std::abs(a.p.x - ps::kAt.x) < X - 0.5f); CHECK(std::abs(a.p.z - ps::kAt.z) < Z - 0.5f); }
 }

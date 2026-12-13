@@ -1315,7 +1315,7 @@ void main() {
         if (road_mesh) {
             float gl = road_gloss;
             outGBuffer0.a = 16.0 / 255.0;
-            outGBuffer1 = vec4(octa_encode(N), road_gloss_to_rough(gl), gbuf_flags(false, 0.0));
+            outGBuffer1 = vec4(octa_encode(N), road_plot_rough(road_gloss_to_rough(gl), g_road_plot), gbuf_flags(false, 0.0));      // (the lowest bit: a plot's asphalt - road_mesh.glsl)
         }
         return;
     }

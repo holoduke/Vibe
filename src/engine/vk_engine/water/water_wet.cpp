@@ -48,6 +48,7 @@ void water_wet_fill(SceneUBO& d) {
         (wet_env_on("VIBE_DEBUG_SURF")        ? 32768 : 0) |
         (wet_env_on("VIBE_NO_TUMBLE")         ? 0 : 65536) |
         (wet_env_on("VIBE_NO_ROAD_MESH")      ? 0 : 524288) |  // (cube.frag ASPHALT ON A MESH, road_mesh.glsl: material 16 - 2026-12-04)
+        (wet_env_on("VIBE_NO_PLOT_SHEEN")     ? 0 : 8388608) | // VIBE_NO_PLOT_SHEEN=1: a plot's asphalt as matt as before 2026-12-13 (road_mesh.glsl road_mesh_plot_gloss; the last bit a float holds whole with the others)
         (wet_env_on("VIBE_OLD_SEA_LOOK")      ? 0 : 262144) |  // (terrain_rm_main_water.glsl: THE ROUGH SEA'S MIRROR, THE SEA'S WHITE - 2026-12-03)
         (wet_env_on("VIBE_OLD_WATER_PASS")    ? 0 : 2097152) | // VIBE_OLD_WATER_PASS=1: the water pass's work as before 2026-12-05 (terrain_rm_main_water.glsl WOPT: the same picture, slower)
         (wet_env_on("VIBE_OLD_SEA_STRIPES")      ? 0 : 1048576) | // VIBE_OLD_SEA_STRIPES=1: the sea as before 2026-12-04 - windrows to the horizon, slicks in hard bands (terrain_rm_water.glsl wt_windrows, terrain_rm_main_water.glsl slick)

@@ -102,6 +102,7 @@ VulkanEngine::CastleMeshGpu VulkanEngine::make_mesh_part(const game::LevelMesh& 
         g.sway = lm.sway;
         g.uv_scale = lm.uv_scale;
         g.relief = lm.relief;
+        g.clean = lm.clean;
         // Screen-space displacement (ssdm.cpp): how far the stones stand out, in metres. Given
         // outright (LevelMesh::ssdm), or from the relief depth for masonry that has a height
         // texture (cube.frag height_idx_for_albedo: 1 castle walls, 4 keep walls) - the same
@@ -569,8 +570,8 @@ void VulkanEngine::mesh_part_consts(const CastleMeshGpu* gp, glm::vec4 out[4]) {
     const bool car = (!jeep_draw_.empty() && gp >= jeep_draw_.data() && gp < jeep_draw_.data() + jeep_draw_.size()) || shop_owns(gp);       // (and the mart's goods)
     out[2] = tex_on
         ? glm::vec4(static_cast<float>(g.tex_albedo),
-                    static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : 0.0f)
-        : glm::vec4(-1.0f, -1.0f, 1.0f, car ? jeep_draw_w(gp) : 0.0f);
+                    static_cast<float>(g.tex_normal), g.uv_scale, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f)
+        : glm::vec4(-1.0f, -1.0f, 1.0f, car ? jeep_draw_w(gp) : g.clean ? -1.0f : 0.0f);      // (w -1 too: a part on a slab - LevelMesh::clean)
 }
 
 void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,

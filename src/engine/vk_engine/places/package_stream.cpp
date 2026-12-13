@@ -149,6 +149,7 @@ void p_dress(const Package& pk, PItem& it, const std::string& name, glm::vec3 ba
     if (show <= 0.0f && mt->near_m > 0.0f) show = mt->near_m;      // (the material's `near`: fine detail)
     if (mt->point > 0.0f) m.point_lamp = mt->point;
     m.relief = mt->relief; m.ssdm = mt->ssdm; m.show_m = show;      // (`relief` / `ssdm`: a stone wall's depth - place_package.h Material)
+    m.clean = mt->clean || pk.slab;                             // (the manifest's `slab` / the material's `clean`: no paste into the ground)
     m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
     const float tile = sway ? 1.0f : mt->tile;
     for (auto& v : m.verts) { v.p += base; v.u /= tile; v.v /= tile; m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
@@ -267,7 +268,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base)
                             if (lit) F.night_v = plots::window_colour(tone) * it.mt->night_v.y;
                             game::LevelMesh& d = F.mesh; const game::LevelMesh& s = it.mesh;
                             d.tex_albedo = s.tex_albedo; d.tex_normal = s.tex_normal; d.tint = s.tint; d.fallback = s.fallback;
-                            d.emissive = s.emissive; d.full_emissive = s.full_emissive; d.lit_by_day = s.lit_by_day; d.relief = s.relief;
+                            d.emissive = s.emissive; d.full_emissive = s.full_emissive; d.lit_by_day = s.lit_by_day; d.relief = s.relief; d.clean = s.clean;
                             if (c) { d.tint = c->tint; d.tex_albedo = d.tex_normal = c->tex; d.fallback = c->tex >= 0 ? c->tint * 0.5f : c->tint; }
                         }
                         const uint32_t i0 = uint32_t(F.mesh.verts.size());

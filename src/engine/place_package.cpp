@@ -106,6 +106,8 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             return fail("the first statement must be `vibe-place <format>`");
         } else if (kw == "id") {
             if (!(ls >> p.id) || !word_ok(p.id)) return fail("id <word>");
+        } else if (kw == "slab") {
+            p.slab = true;
         } else if (kw == "version") {
             if (!(ls >> p.version) || p.version < 0) return fail("version <n>");
         } else if (kw == "places" || kw == "model" || kw == "col" || kw == "nav" || kw == "navmesh" || kw == "paint" || kw == "roads" || kw == "tex") {      // (navmesh: the baked navmesh, src/nav/nav_file.h; paint: its painted markings, engine/paint.h)
@@ -127,6 +129,7 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 else if (w == "ssdm") { if (!(ls >> m.ssdm) || m.ssdm < 0.0f || m.ssdm > 0.5f) return fail("ssdm <metres, 0..0.5>"); }
                 else if (w == "day") m.by_day = true;
                 else if (w == "nolod") m.nolod = true;
+                else if (w == "clean") m.clean = true;
                 else if (w == "blast") m.blast = true;
                 else if (w == "near") { if (!(ls >> m.near_m) || !(m.near_m > 0.0f)) return fail("near <metres>"); }
                 else if (w == "point") { if (!(ls >> m.point) || !(m.point > 0.0f)) return fail("point <strength>"); }

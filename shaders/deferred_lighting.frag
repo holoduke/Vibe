@@ -2495,7 +2495,21 @@ void dl_main() {
             // LAMP - seen from near the lamp (a driver over his own head lamps) many times what paint gives, from the side
             // nothing more. The lobe: 14 x the diffuse at 0 degrees between lamp and eye, half by 5.
             if (material_id == 14) sl += diff_albedo * (14.0 * pow(max(dot(ld, Vv), 0.0), 180.0));
-            if (road_mesh) { sl = vec3(0.0); Fl = vec3(0.0); }
+            if (road_mesh) {
+                sl = vec3(0.0); Fl = vec3(0.0);
+                // A PLOT'S ASPHALT UNDER A LAMP (2026-12-13; road_mesh.glsl road_mesh_plot_gloss, the channel's lowest bit):
+                // the lamp's own streak toward the eye, from the surface WITHOUT its grain (the grain's normal would
+                // sparkle pixel by pixel, as the sun's low light did on the road), as strong as the plot is smoother
+                // than a road's plain grain (nothing at the road's 0.22: no line where a plot's paving runs into a
+                // road's), never more than 0.5 of the lamp's light - dry, worn asphalt, not a wet yard.
+                if ((int(g1.b * 1023.0 + 0.5) & 1) == 1) {
+                    float pk = clamp((road_rough_to_gloss_d(roughness) - 0.24) / 0.14, 0.0, 1.0);
+                    vec3  Hn = normalize(ld + Vv);
+                    float nh = clamp(dot(road_nm, Hn), 0.0, 1.0), nv = max(dot(road_nm, Vv), 1e-3), nl = max(dot(road_nm, ld), 1e-3);
+                    float f5 = 1.0 - clamp(dot(Vv, Hn), 0.0, 1.0); f5 *= f5 * f5 * f5 * f5;
+                    sl = vec3(min(d_ggx(nh, a_r) * v_smith_ggx_correlated(nv, nl, a_r) * (0.04 + 0.96 * f5) * kPI * 0.7, 0.5) * pk);
+                }
+            }
             // (2026-12-11, liz3: VL_FLAG_MATTE - a set light from BEHIND the subject, toward the lens. At a few degrees over a
             //  surface its highlight is the whole surface: the stone's top went a white sheet. Such a light is there for its
             //  shadow and its rim, so it lights without a highlight.)

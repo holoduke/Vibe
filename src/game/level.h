@@ -76,6 +76,9 @@ struct LevelMesh {
     // none for everything else. (While that pass is on, the part is drawn without the
     // parallax relief, whatever `relief` says.)
     float ssdm      = 0.0f;
+    // Kept clean of the paste into the ground (shaders/ground_paste.glsl): a part that stands on a slab or a floor,
+    // not on the ground (a place package's `slab` / a material's `clean`; the cars are kept clean their own way).
+    bool  clean     = false;
 };
 
 struct Level {

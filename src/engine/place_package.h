@@ -23,6 +23,9 @@
 //                                finish of cube_surface_helpers.glsl, -1 painted), a tint, metres a repeat, a glow
 //                                [own <r> <g> <b>] a little light of its own (a lit room's wall), not a lamp
 //                                [day] as bright by day (a sign indoors) [nolod] no coarser levels (thin strips)
+//                                [clean] not pasted into the ground at its foot (it stands on paving: ground_paste.glsl)
+//   slab                         every part of the package is `clean`: the place stands on its own slab over sunk ground
+//                                (the paste read the hidden ground under the slab and drew its grass on the walls' feet)
 //                                [night window <r> <g> <b> | room <r> <g> <b> | lamp <off> <on>] what the night does:
 //                                a coarse model's glass lights up, a room's walls gain that light, a lamp's glow
 //                                goes from <off> x to <on> x its own.
@@ -136,6 +139,7 @@ struct Material {
     float tile = 1.0f;
     bool  full = false;                     // `glow`: self-lit all over (a sign, a lamp's lens)
     bool  by_day = false, nolod = false;
+    bool  clean = false;                    // `clean`: kept clean of the paste into the ground (shaders/ground_paste.glsl) - a part that stands on a slab, not on the ground
     enum Night : int { kNone = 0, kWindow = 1, kRoom = 2, kLamp = 3, kPlotWindow = 4 };
     int   night = kNone;
     glm::vec3 night_v{0.0f};                // window, room: the light; lamp: x off, y on; windows: x the group, y the strength
@@ -178,6 +182,7 @@ struct Package {
     int format = 0;
     std::string id;
     int version = 0;
+    bool slab = false;                      // `slab`: every part is kept clean of the ground paste (Material::clean for all)
     std::string root;                       // the folder (a local path)
     std::string places;                     // its level-file block(s): a file of the package
     std::vector<std::string> models, cols;

@@ -15754,7 +15754,7 @@ writes behaviour there). **No behaviour was written**: no police car parks there
   `clear props 4`, `clear trees 8`, `woods 8 30`; under the slab the ground is sunk 40 cm (`police_station_paving`, tags
   `roadside` `paving`), the sidecar has one `pad` over the whole plot and a `nograss` box 40 cm wider - no grass, stone
   or tree on the paving.
-- **The model** (`police.mesh`, 75 500 triangles in 26 zones; `police_far.mesh`, 212 triangles, drawn beyond 900 m and
+- **The model** (`police.mesh`, 100 100 triangles in 36 zones with the perimeter fence of round 2; `police_far.mesh`, 260 triangles, drawn beyond 900 m and
   read from 6 km): designed with its road coming in from the design's south and TURNED by quarter turns to the world
   (`TURN = 3`: the road comes from the west; a box stays a box). The plot's spine road runs east from the road's end.
   *North half, the police station*: two storeys, 36 x 16 m - brick below, cladding above, a dark panelled entrance bay
@@ -15830,6 +15830,61 @@ writes behaviour there). **No behaviour was written**: no police car parks there
   (3) the upper floors, the garage, the gatehouse's rooms and the east half of the cell block are closed volumes;
   (4) the traffic does not know the road (`commute` has no lane into it - nothing drives there by itself);
   (5) looked at in the game on the test PC only, with a build without the upscaler SDK at render scale 1.
+
+### Round 2 (2026-12-13, agent "station"): a fence round the whole plot; a plot's asphalt mirrors more; `slab`
+
+The owner: "put a nice fence around the police station and prison" and "more specular on the asphalt used around
+building plots".
+
+- **The perimeter fence** (`make_police_station.py perimeter()`; zones `pf_*`): round the WHOLE plot a metre inside its
+  edge (the prison's wall and the car park's own fence stand inside it) - a dark steel palisade of 2.3 m on a concrete
+  plinth of 25 cm: posts every 2.75 m, two rails, pointed pales 15 cm apart (`k_pal`, `nolod`;   drawn within 500 m - at 150 m their cut-off drew arcs along the fence; the far model has the plinth), heavier corner posts. Where
+  the public road ends: A VEHICLE GATE of 8.4 m between brick piers with stone caps and a lamp each, its two leaves
+  standing OPEN along the spine's edges, and A WALKERS' GATE of 1.6 m beside it (open) with pavers from it along the
+  spine to the forecourt; a name board on the fence beside the gate (POLICE STATION / SHORESIDE PRISON). The visitors'
+  strip is reached through the open gate as before. Colliders: one `see` box a run, the piers, the leaves (454 in all);
+  the navmesh baked again. The sidecar says where it is: `pfence x0 z0 x1 z1 h` a run, `pgate <vehicle|walk> x y z yaw
+  width` a gateway (the vehicle gate's middle is the road's end, (1803, 2355) in the world). ANCHORS UNCHANGED (50,
+  the same names and places). Test `[police_station]` "the perimeter fence closes the plot ...": the runs lie on the
+  rectangle, are solid every half metre, runs + gateways are the whole rectangle, both gateways are free across their
+  width, the entry lanes drive through the vehicle gate a car's half width clear of its posts, no anchor is outside.
+  100 100 triangles now (75 500 before; 21 000 of the fence's are the pales).
+- **White letters are `k_text`, `nolod`** (the script's `text()`): among a zone's other white things the engine's coarser
+  index levels folded the strokes - the gate board's second line read as scribble from 25 m. `k_letters` is `nolod` too.
+- **The flag is cloth** (`sway_k_flag` / `sway_k_flag_w`: the loader's `sway_` rule, the wind's weight in uv.x as the
+  beach's flags): as plain quads it was drawn as two crossing slivers.
+- **`slab`: a package on its own slab is not pasted into the ground** (`engine/place_package.h`: the manifest's
+  statement `slab`, or `clean` on one material; `LevelMesh::clean` -> `CastleMeshGpu::clean` -> `tex_params.w = -1`,
+  the cars' own mark: `castle_mesh.cpp mesh_part_consts`). CAUSE of the green strips at the prison wall's foot and on
+  the door at the end of the wing's landing: the paste into the ground (`shaders/ground_paste.glsl`) asks the ground's
+  height and material UNDER a wall's foot - the baked ground round the camera, which does not know a paving's sink -
+  and found the plot's hidden terrace 6 - 30 cm under every wall that stands on the slab: its 22 cm zone drew that
+  ground's grass on the foot of every side face it does not take for a room (a roof overhead AND a wall within 8 m in
+  front: the door at the end of a 17 m landing fails the second). A deeper sink (1 m, tried) changed nothing - the
+  height it reads is not the sunk one. Every other paved package has the same strips where a wall meets its slab; they
+  can say `slab` too (not done here: not looked at).
+- **A PLOT'S ASPHALT MIRRORS MORE** (`shaders/road_mesh.glsl road_mesh_plot_gloss`; `VIBE_NO_PLOT_SHEEN=1`: as before).
+  *How it is set*: asphalt on a mesh - an up-facing face of texture slots 32 / 38: this plot, the hospital's, the
+  tower's, the houses', the service station's, the shopping centre's, Shoreside's streets, the airfield's aprons - is
+  material 16: its colour, grain and GLOSS come from the ground's own road functions (`road_field.glsl rm_hw_asphalt`),
+  the gloss goes to the lighting pass in the roughness channel (`0.70 - 0.45 x gloss`) and `road_sheen.glsl` makes the
+  sun's glint and the sky's sheen from it. Away from every road a mesh's asphalt took the gloss "beyond a road's edge":
+  the plain grain's 0.22 everywhere - the faintest a road has, evenly: a matt sheet. *Now*, away from roads, a plot's
+  own gloss in world space: 0.37 on average - sheets of some 20 m and 4 m that are older or newer (+-0.07), soft
+  wandering bands of some 3 m where cars run (up to +0.09), the stones' polished tops close by (+-0.05, gone by 25 m);
+  never over 0.55 (roughness 0.45: road_sheen's sky share at grazing 0.30 - worn asphalt, no mirror). Nothing in it is
+  finer than a pixel beyond 25 m: no sparkle, nothing for the temporal filters to crawl on. *Under a LAMP*: a road's
+  asphalt takes no highlight from lamps (ground and mesh alike, so that they agree at a join); a plot's now does - the
+  lamp's streak from the surface without its grain, as strong as the plot is smoother than the road's plain grain,
+  capped at half the lamp's light (`deferred_lighting.frag`, the lamps' loop). Which pixels are a plot's travels in
+  the LOWEST BIT of the roughness channel's ten (`road_plot_rough`), as the car paint's codes do.
+  *The roads are as they were*: the ground draws them with its own functions (not touched), and a mesh's asphalt
+  within 18 m of a road's line keeps the road's gloss (the plot's comes in between 18 and 36 m) - no step at a join.
+  *Not asphalt*: the works depot's yard and the power station's roads are the CONCRETE set (slot 24, cast slabs with
+  joints) lit as a plain mesh - left as they are; making them asphalt would change what they are.
+- **Pictures** (the test PC, a build without the upscaler SDK, render scale 1; before = the same build with
+  `VIBE_NO_PLOT_SHEEN=1`): `build/trshot/station2_*`.
+
 ## The police station's gameplay: cars that live there, its people, BUSTED (2026-12-13, agent "stationplay")
 
 The owner: "police cars live at the station, people there, an arrest takes you to it" - and, for the arrest, "as in the

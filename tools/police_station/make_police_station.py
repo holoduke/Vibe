@@ -15,6 +15,8 @@
 # really comes from: a box stays a box. Design frame: X east, Y north, Z up; after the turn game x = X, y = Z, z = -Y.
 #   west half: the police station (lobby, booking desk, three holding cells, garage of three bays), its visitors' strip
 #              before it, its fenced car park behind it (ten bays, a sliding gate, a barrier), mast and flagpole
+#   round all of it: a steel palisade on a plinth, a vehicle gate and a walkers' gate where the road comes in (open);
+#              police.col `pfence` / `pgate` say where (for the tests)
 #   east half: the prison - a wall with a fence and a wire coil on it, a gatehouse with a vehicle lock, a cell block of
 #              two storeys (eight cells inside on the ground floor), a service block, an exercise yard with a court,
 #              two watch towers, four floodlight masts
@@ -57,6 +59,15 @@ _tri_plain = tri
 
 def tri(g, a, b, c, n=None, show=0):      # (every helper of power_lib ends here: the turn is applied once)
     _tri_plain(g, ROT(a), ROT(b), ROT(c), None if n is None else [ROT(x) for x in n], show)
+
+
+_text_plain = text
+
+
+def text(g, *a, **k):
+    # (white letters are a material of their own, `k_text`, `nolod`: among the other white things of a zone the engine's
+    #  coarser index levels folded the strokes - the gate's second line read as scribble from 25 m)
+    _text_plain('k_text' if g == 'k_white' else g, *a, **k)
 
 
 def quv(g, pts, uvs, show=0):
@@ -673,12 +684,17 @@ def station_yard():
     cyl('k_white', (fx, fy, TOP + 0.3), (fx, fy, 9.5), 0.06, 10, False, 0.035)
     ball('k_galv', (fx, fy, 9.58), 0.09, 8, 5)
     collide((fx - 0.07, fy - 0.07, TOP), (fx + 0.07, fy + 0.07, 9.5))
+    # THE FLAG: blue with a white band. CLOTH (`sway_<material>`: the packages' loader gives it to cube.vert's wind, the
+    # weight in uv.x - none at the pole, most at the fly - and a phase in uv.y), as the beach's flags are. (Until
+    # 2026-12-13 it was plain quads of `k_flag`: drawn as two crossing slivers in the game.)
     n = 8
-    for i in range(n):      # the flag: blue with a white band, a little wave in it
+    for i in range(n):
         u0, u1 = i / n, (i + 1) / n
         w0, w1 = 0.07 * math.sin(u0 * 5.0), 0.07 * math.sin(u1 * 5.0)
-        for (za, zb, g) in ((8.0, 8.42, 'k_flag'), (8.42, 8.78, 'k_flag_w'), (8.78, 9.2, 'k_flag')):      # (materials of its own, `nolod`: a simplifier folds a thin cloth)
-            quad2(g, (fx + 0.06 + u0 * 1.9, fy + w0, za), (fx + 0.06 + u1 * 1.9, fy + w1, za), (fx + 0.06 + u1 * 1.9, fy + w1, zb), (fx + 0.06 + u0 * 1.9, fy + w0, zb), 500)
+        for k, (za, zb, g) in enumerate(((8.0, 8.42, 'sway_k_flag'), (8.42, 8.78, 'sway_k_flag_w'), (8.78, 9.2, 'sway_k_flag'))):
+            pts = [(fx + 0.06 + u0 * 1.9, fy + w0, za), (fx + 0.06 + u1 * 1.9, fy + w1, za), (fx + 0.06 + u1 * 1.9, fy + w1, zb), (fx + 0.06 + u0 * 1.9, fy + w0, zb)]
+            uvs = [(1.6 * u0, 0.3 * k), (1.6 * u1, 0.3 * k), (1.6 * u1, 0.3 * (k + 1)), (1.6 * u0, 0.3 * (k + 1))]
+            quv(g, pts, uvs); quv(g, pts[::-1], uvs[::-1])
     # the totem by the spine: POLICE toward both ways of the road
     tx, ty = -6.2, -37.0
     cbox('k_sign_b', (tx - 1.1, ty - 0.2, TOP + 0.3), (tx + 1.1, ty + 0.2, TOP + 3.6), 0.05, 0, True)
@@ -1022,6 +1038,105 @@ def prison_yard():
     flood_mast(18.4, -45.9 + 36.0, 12.0, (2, -2))
 
 
+# ================================================================== the perimeter fence (2026-12-13, round 2)
+# Round the WHOLE plot, a metre inside its edge: a dark steel palisade of 2.3 m on a low concrete plinth - posts every
+# 2.75 m, two rails, pointed pales 15 cm apart (fine detail: drawn within 150 m; beyond, posts, rails and plinth).
+# The prison's wall and the car park's fence stand inside it. Where the public road ends: a vehicle gate of 8.4 m
+# between brick piers, its two leaves standing open into the plot, and a walkers' gate beside it (open), a name board.
+# Notes for whoever reads the sidecar (tests/test_police_station.cpp): `pfence x0 z0 x1 z1 h` a run, `pgate <kind> x y z
+# yaw width` a gateway's middle on the fence line, the way one goes in.
+PFX, PFY, PFH = 79.0, 54.0, 2.3
+PFENCE = []               # (xa, ya, xb, yb): the runs (design frame)
+PGATES = []               # (kind, x, y, fx, fy, width)
+GATE_V = (-4.2, 4.2)      # the vehicle gateway on the south run (x)
+GATE_W = (-6.4, -4.8)     # the walkers' gateway
+
+
+def pales(axis, o, s0, s1, z0, z1, show=500, pitch=0.15, w=0.07):      # (show 500: at 150 the cut-off drew arcs along the fence from 60 - 150 m)
+    n = max(1, int(round((s1 - s0) / pitch)))
+    for i in range(n):
+        s = s0 + (s1 - s0) * (i + 0.5) / n
+        for side in (-1, 1):
+            face('k_pal', axis, s - w / 2, s + w / 2, z0, z1 - 0.07, o, side, show)
+            a, b = (s - w / 2, s + w / 2) if (axis == 'x') == (side < 0) else (s + w / 2, s - w / 2)
+            tri('k_pal', PT(axis, a, o, z1 - 0.07), PT(axis, b, o, z1 - 0.07), PT(axis, s, o, z1), None, show)
+
+
+def palisade(a, b, zone_name):
+    """A run of the palisade from a to b (axis-aligned, design frame)."""
+    zone(zone_name)
+    axis = 'x' if abs(b[0] - a[0]) > abs(b[1] - a[1]) else 'y'
+    (s0, s1), o = (sorted((a[0], b[0])), a[1]) if axis == 'x' else (sorted((a[1], b[1])), a[0])
+    z0 = TOP
+    abox('k_conc', axis, s0, s1, o - 0.13, o + 0.13, z0, z0 + 0.25, 0)
+    abox('k_conc_d', axis, s0, s1, o - 0.15, o + 0.15, z0 + 0.25, z0 + 0.29, 500)
+    m = max(1, int(round((s1 - s0) / 2.75)))
+    for i in range(m + 1):
+        s = s0 + (s1 - s0) * i / m
+        lo, hi = PT(axis, s - 0.04, o - 0.04, z0 + 0.25), PT(axis, s + 0.04, o + 0.04, z0 + PFH + 0.12)
+        box('k_pal', lo, hi, False, False, True, 0)
+    for z in (z0 + 0.52, z0 + 2.02): abox('k_pal', axis, s0, s1, o - 0.02, o + 0.02, z - 0.025, z + 0.025, 500)
+    pales(axis, o + 0.025, s0 + 0.06, s1 - 0.06, z0 + 0.34, z0 + PFH)
+    collide(PT(axis, s0, o - 0.08, z0), PT(axis, s1, o + 0.08, z0 + PFH), True)
+    PFENCE.append((a[0], a[1], b[0], b[1]))
+
+
+def gate_leaf(axis, o, s0, s1, show=0):
+    """A gate's leaf of the same palisade in a frame (it stands open)."""
+    z0, z1 = TOP + 0.08, TOP + PFH
+    for (a, b, za, zb) in ((s0, s1, z0, z0 + 0.07), (s0, s1, z1 - 0.3, z1 - 0.23), (s0, s0 + 0.07, z0, z1 - 0.1), (s1 - 0.07, s1, z0, z1 - 0.1)):
+        abox('k_pal', axis, a, b, o - 0.03, o + 0.03, za, zb, show)
+    L = math.hypot(s1 - s0, z1 - z0 - 0.4)
+    beam('k_pal', PT(axis, s0 + 0.05, o, z0 + 0.05), PT(axis, s1 - 0.05, o, z1 - 0.28), 0.04, None, 200)
+    pales(axis, o + 0.035, s0 + 0.08, s1 - 0.08, z0 + 0.07, z1)
+    collide(PT(axis, s0, o - 0.05, TOP), PT(axis, s1, o + 0.05, z1), True)
+
+
+def gate_pier(x, y, lamp=False):
+    cbox('k_brick', (x - 0.3, y - 0.3, TOP), (x + 0.3, y + 0.3, TOP + 2.75), 0.03, 0, True)
+    cbox('k_plinth', (x - 0.33, y - 0.33, TOP), (x + 0.33, y + 0.33, TOP + 0.3), 0.03)
+    cbox('k_conc_d', (x - 0.37, y - 0.37, TOP + 2.75), (x + 0.37, y + 0.37, TOP + 2.87), 0.04)
+    if lamp:
+        cbox('k_frame', (x - 0.12, y - 0.12, TOP + 2.87), (x + 0.12, y + 0.12, TOP + 2.93), 0.03, 200)
+        ball('k_lamp', (x, y, TOP + 3.08), 0.16, 10, 6, 1.0, 500)
+        LIGHTS.append((x, y + 0.5, TOP + 3.0))
+
+
+def perimeter():
+    X, Y = PFX, PFY
+    # the south run (the road's side) with its two gateways, then east, north, west; long runs in stretches of ~53 m
+    def runs(a, b, tag):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        k = max(1, int(round(L / 53.0)))
+        for i in range(k):
+            pa = (a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k); pb = (a[0] + (b[0] - a[0]) * (i + 1) / k, a[1] + (b[1] - a[1]) * (i + 1) / k)
+            palisade(pa, pb, '%s%d' % (tag, i))
+    runs((-X, -Y), (GATE_W[0] - 0.6, -Y), 'pf_sw')
+    runs((GATE_V[1] + 0.6, -Y), (X, -Y), 'pf_se')
+    runs((X, -Y), (X, Y), 'pf_e'); runs((X, Y), (-X, Y), 'pf_n'); runs((-X, Y), (-X, -Y), 'pf_w')
+    zone('pf_gate')
+    for (x, y) in ((-X, -Y), (X, -Y), (X, Y), (-X, Y)):      # the corner posts
+        cbox('k_pal', (x - 0.07, y - 0.07, TOP), (x + 0.07, y + 0.07, TOP + PFH + 0.3), 0.02)
+    # the gateways: brick piers with a stone cap, a lamp on the vehicle gate's two
+    gate_pier(GATE_V[1] + 0.3, -Y, True); gate_pier(GATE_V[0] - 0.3, -Y, True); gate_pier(GATE_W[0] - 0.3, -Y)
+    PFENCE.append((GATE_W[0] - 0.6, -Y, GATE_W[0], -Y)); PFENCE.append((GATE_W[1], -Y, GATE_V[0], -Y)); PFENCE.append((GATE_V[1], -Y, GATE_V[1] + 0.6, -Y))      # (the piers close the line)
+    # the leaves, OPEN: each vehicle leaf (4.2 m) stands along the spine's edge into the plot, the walkers' leaf beside its pier
+    gate_leaf('y', GATE_V[0], -Y + 0.1, -Y + 4.3); gate_leaf('y', GATE_V[1], -Y + 0.1, -Y + 4.3)
+    gate_leaf('y', GATE_W[0], -Y + 0.1, -Y + 1.7)
+    for x in (GATE_V[0], GATE_V[1]):      # a stop for each open leaf, a drop bolt's socket in the middle
+        box('k_steel', (x - 0.05, -Y + 4.2, TOP), (x + 0.05, -Y + 4.3, TOP + 0.12), False, False, True, 80)
+    box('k_steel', (-0.06, -Y - 0.06, TOP + 0.03), (0.06, -Y + 0.06, TOP + 0.045), False, False, True, 80)
+    # the name board on the fence east of the gate, read from the road; a plate on the walkers' pier
+    sign_board('x', -Y - 0.06, -1, 5.6, 10.8, TOP + 1.46, TOP + 2.06, 'POLICE STATION', 'k_sign_b', 'k_letters', 0.36)
+    sign_board('x', -Y - 0.06, -1, 5.6, 10.8, TOP + 0.82, TOP + 1.42, 'SHORESIDE PRISON', 'k_sign_m', 'k_white', 0.34)      # (letters of 34 cm, strokes of 5: at 26 cm the line broke up into dashes from 25 m)
+    for x in (5.6, 10.8): box('k_pal', (x - 0.04, -Y - 0.1, TOP + 0.25), (x + 0.04, -Y - 0.02, TOP + 2.1), False, False, True, 200)
+    # the walkers' way in: pavers from their gate along the spine's west side to the forecourt
+    zone('ground')
+    rect('k_paver', -9.4, -HY, -4.3, -33.15, TOP + 0.02)
+    PGATES.append(('vehicle', 0.0, -Y, 0.0, 1.0, GATE_V[1] - GATE_V[0]))
+    PGATES.append(('walk', 0.5 * (GATE_W[0] + GATE_W[1]), -Y, 0.0, 1.0, GATE_W[1] - GATE_W[0]))
+
+
 def far_model():
     """The same place for kilometres away: blocks."""
     zone('far')
@@ -1035,6 +1150,8 @@ def far_model():
     for (cx, cy) in ((20.5, -45.5), (73.0, 45.0)):
         box('k_pwall', (cx - 1.6, cy - 1.6, 0.0), (cx + 1.6, cy + 1.6, 9.5)); box('k_pane', (cx - 2.1, cy - 2.1, 9.5), (cx + 2.1, cy + 2.1, 12.3)); box('k_roof', (cx - 2.8, cy - 2.8, 12.3), (cx + 2.8, cy + 2.8, 12.5))
     beam('k_galv', (-72.0, 9.0, 0.0), (-72.0, 9.0, 24.0), 0.9)
+    for (ax, c, a, b) in (('x', -PFY, -PFX, PFX), ('x', PFY, -PFX, PFX), ('y', -PFX, -PFY, PFY), ('y', PFX, -PFY, PFY)):      # (the perimeter fence: its plinth)
+        abox('k_conc', ax, a, b, c - 0.13, c + 0.13, TOP, TOP + 0.3, 0)
 
 
 # ================================================================== BUILD
@@ -1048,6 +1165,7 @@ service_block()
 watch_tower(20.5, -45.5, (1, 0))
 watch_tower(73.0, 45.0, (-1, 0))
 prison_yard()
+perimeter()
 anchor('entry_in', 1.75, -HY + 3.0, 0.0, 1.0, AS)          # the public road's end: the lane in, the lane out
 anchor('entry_out', -1.75, -HY + 3.0, 0.0, -1.0, AS)
 anchor('spine_station', 1.75, -30.0, 0.0, 1.0, AS)         # on the spine abreast of the forecourt's aisle
@@ -1079,6 +1197,13 @@ with open(os.path.join(OUT, 'police.col'), 'w', newline='\n') as f:
     for (st, lo, hi, m) in ZONES:
         a, b = rbox(lo, hi)
         f.write('zone %s %.3f %.3f %.3f %.3f %.3f %.3f %.0f\n' % (st, a[0], a[2], -b[1], b[0], b[2], -a[1], m))
+    f.write('# THE PERIMETER FENCE: `pfence x0 z0 x1 z1 h` a run of it (a gate\'s piers too), `pgate <kind> x y z yaw width` a gateway\'s middle on its line, the way in.\n')
+    for (xa, ya, xb, yb) in PFENCE:
+        r = rrect(xa, ya, xb, yb)
+        f.write('pfence %.3f %.3f %.3f %.3f %.3f\n' % (r[0], -r[3], r[2], -r[1], PFH))
+    for (kind, x, y, fx, fy, w) in PGATES:
+        rx, ry = rot2(x, y)
+        f.write('pgate %s %.3f %.3f %.3f %.4f %.3f\n' % (kind, rx, TOP, -ry, pyaw(fx, fy), w))
     f.write('# ANCHORS (engine/police_station.h): `anchor <name> x y z yaw` - yaw in radians, forward = (sin yaw, ., -cos yaw).\n')
     f.write('#   police_bay_0..9 the police cars\' bays (the car\'s middle, nose in) | garage_bay_0..2 before the roller doors (nose to the door)\n')
     f.write('#   entry_in / entry_out the lanes at the public road\'s end | spine_* on the spine abreast of each turn | visitor_strip the aisle before the visitors\' bays\n')
@@ -1120,7 +1245,7 @@ PREVIEW = {
     'k_white': (0.9, 0.9, 0.88), 'k_black': (0.03, 0.03, 0.03), 'k_yellow': (0.9, 0.7, 0.05), 'k_red': (0.7, 0.07, 0.05), 'k_sign_b': (0.05, 0.16, 0.6), 'k_sign_m': (0.06, 0.12, 0.3), 'k_letters': (1, 1, 1),
     'k_lamp': (1, 0.97, 0.9), 'k_lamp_in': (1, 0.97, 0.9), 'k_lamp_can': (1, 0.97, 0.9), 'k_lamp_b': (0.1, 0.3, 1.0), 'k_lamp_r': (1, 0.1, 0.05), 'k_lamp_a': (1, 0.55, 0.05), 'k_lamp_g': (0.1, 0.9, 0.2),
     'k_wall': (0.8, 0.8, 0.76), 'k_floor': (0.5, 0.5, 0.5), 'k_floor_p': (0.42, 0.44, 0.42), 'k_ceil': (0.9, 0.9, 0.88), 'k_desk': (0.3, 0.2, 0.12), 'k_desk_top': (0.75, 0.75, 0.72), 'k_seat': (0.1, 0.2, 0.5),
-    'k_seat_d': (0.08, 0.08, 0.09), 'k_unit': (0.6, 0.62, 0.63), 'k_cork': (0.55, 0.4, 0.25), 'k_bunk': (0.35, 0.36, 0.38), 'k_mattress': (0.3, 0.4, 0.5), 'k_pillow': (0.85, 0.85, 0.82), 'k_flag': (0.05, 0.15, 0.55),
+    'k_seat_d': (0.08, 0.08, 0.09), 'k_unit': (0.6, 0.62, 0.63), 'k_cork': (0.55, 0.4, 0.25), 'k_bunk': (0.35, 0.36, 0.38), 'k_mattress': (0.3, 0.4, 0.5), 'k_pillow': (0.85, 0.85, 0.82), 'k_flag': (0.05, 0.15, 0.55), 'k_flag_w': (0.9, 0.9, 0.88), 'k_pal': (0.06, 0.07, 0.08), 'k_text': (0.92, 0.92, 0.9),
     'k_wood': (0.5, 0.35, 0.2), 'k_pwall': (0.66, 0.65, 0.62), 'k_cb': (0.6, 0.56, 0.5), 'k_cb_u': (0.7, 0.68, 0.64), 'k_yardc': (0.5, 0.5, 0.49), 'k_court': (0.16, 0.3, 0.24),
 }
 if PREVIEWS:

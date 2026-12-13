@@ -11,6 +11,9 @@
 vibe-place 2
 id police_station
 version 1
+# (it stands on its own slab over sunk ground: no part is pasted into the ground at its foot - place_package.h `slab`.
+#  The paste read the hidden ground under the slab and drew its grass on the prison wall's foot and a corridor's end door)
+slab
 places police.places
 roads police.roads
 stream far  police_far.mesh read 6000 free 7000
@@ -64,6 +67,11 @@ material k_yellow      -1 0.86 0.62 0.03
 material k_red         -1 0.62 0.035 0.030
 material k_flag        -1 0.03 0.10 0.45 nolod
 material k_flag_w      -1 0.86 0.86 0.84 nolod
+# (the flag's groups are `sway_k_flag` / `sway_k_flag_w`: cloth in the wind - the loader takes the prefix off)
+# the perimeter fence's dark steel (pales 7 cm wide: no coarser index levels)
+material k_pal         -1 0.022 0.026 0.030 nolod
+# white letters on the boards (strokes 3 - 6 cm wide: no coarser index levels)
+material k_text        -1 0.86 0.86 0.84 nolod
 material k_sign_m      -1 0.03 0.06 0.20
 material k_cork        -1 0.42 0.28 0.15
 material k_mattress    -1 0.10 0.17 0.27
@@ -80,7 +88,7 @@ material k_floor_p     24 0.62 0.66 0.62 tile 3.0 own 0.03 0.03 0.03
 # lit things: the POLICE sign and its letters (dimmed by day), the blue lamp by the door, lamp heads (on at night),
 # the rooms' panels (by day too), the mast's red lamp, the gate's amber, the lock's green
 material k_sign_b      -1 0.03 0.10 0.50 glow 0.06 0.22 1.30
-material k_letters     -1 1.0 0.98 0.94 glow 2.4 2.35 2.2
+material k_letters     -1 1.0 0.98 0.94 glow 2.4 2.35 2.2 nolod
 material k_lamp_b      -1 0.10 0.30 1.0 glow 0.25 0.8 3.2 day
 material k_lamp        -1 1.0 0.95 0.84 glow 3.4 3.2 2.7 night lamp 0.5 4.0
 material k_lamp_can    -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 night lamp 2.0 1.0
