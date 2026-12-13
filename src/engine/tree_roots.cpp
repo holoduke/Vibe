@@ -447,52 +447,6 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
                 const uint32_t v3 = v1 + uint32_t(segs), v4 = v2 + uint32_t(segs);
                 tri(v1, v2, v3); tri(v2, v4, v3);
             }
-        // THE SOIL BERM (round 3): where a root lies at the surface, soil is heaped against both its sides - a low
-        // skirt from inside the root (under half its height, at most 6 cm up) out and down to 3 cm under the
-        // ground, 4 cm + 1.5 x its height wide. It is bark-tube geometry with the root's ground weight (so it
-        // follows the ground with the root), and cube.frag's paste turns it into the ground's own soil (it lies
-        // within the paste's zone): no crisp line where a root meets the ground. Full and half detail only;
-        // main and side roots; nothing where the root is buried at both ends of a stretch.
-        static const bool berms = std::getenv("VIBE_ROOT_BERMS") != nullptr;      // VIBE_ROOT_BERMS=1: the round-3 soil skirts along the roots (off since round 4: they read as pale flaps; the roots lie in the soil instead)
-        if (berms && q <= 1 && r.level <= 1) {
-            struct BP { glm::vec3 p[3]; glm::vec3 n[3]; float yin; };
-            for (int sg = -1; sg <= 1; sg += 2) {
-                std::vector<BP> prof(st.size());
-                for (size_t si = 0; si < st.size(); ++si) {
-                    const RootSample& s = r.pts[st[si]];
-                    const size_t a = st[si] > 0 ? st[si] - 1 : 0, b = std::min(st[si] + 1, r.pts.size() - 1);
-                    glm::vec3 th = r.pts[b].c - r.pts[a].c; th.y = 0.0f;
-                    th = glm::dot(th, th) > 1e-10f ? glm::normalize(th) : glm::vec3(1, 0, 0);
-                    const glm::vec3 hd = glm::normalize(glm::cross(Y, th)) * float(sg);
-                    const float yin = std::clamp(s.c.y - 0.5f * s.ry, -0.03f, 0.06f);
-                    const float lin = 0.75f * s.rx, lout = s.rx + 0.04f + 1.5f * std::max(yin, 0.0f);
-                    const float lmid = lin + 0.35f * (lout - lin);
-                    BP& P = prof[si];
-                    P.yin = yin;
-                    const glm::vec3 c0(s.c.x, 0.0f, s.c.z);
-                    P.p[0] = c0 + hd * lin + Y * yin;
-                    P.p[1] = c0 + hd * lmid + Y * (0.75f * yin);
-                    P.p[2] = c0 + hd * lout + Y * -0.03f;
-                    const glm::vec3 nr = glm::normalize(Y * (lout - lin) + hd * (yin + 0.03f));
-                    P.n[0] = nr; P.n[1] = nr; P.n[2] = glm::normalize(nr + Y);
-                }
-                const uint32_t bb = uint32_t(m.verts.size());
-                for (const BP& P : prof)
-                    for (int k = 0; k < 3; ++k) add_vertex(m, P.p[k], P.n[k], qp + kBermU, R0);
-                // (each triangle wound to face up and out, whichever side it is on)
-                auto up_tri = [&](uint32_t x, uint32_t y, uint32_t z) {
-                    const glm::vec3 g = glm::cross(m.verts[y].p - m.verts[x].p, m.verts[z].p - m.verts[x].p);
-                    if (g.y >= 0.0f) tri(x, y, z); else tri(x, z, y);
-                };
-                for (size_t i = 0; i + 1 < prof.size(); ++i) {
-                    if (prof[i].yin < -0.02f && prof[i + 1].yin < -0.02f) continue;       // (buried there: nothing to heap)
-                    for (int k = 0; k < 2; ++k) {
-                        const uint32_t v1 = bb + uint32_t(i * 3 + size_t(k)), v2 = v1 + 1, v3 = v1 + 3, v4 = v3 + 1;
-                        up_tri(v1, v2, v3); up_tri(v2, v4, v3);
-                    }
-                }
-            }
-        }
     }
 
     // The untraced triangles in front of the mesh's traced opaque part (LevelMesh::rt_index_start).

@@ -46,7 +46,7 @@ namespace vibe::roots {
 
 constexpr float kGroundSpan = 0.45f;     // v = 8 + kGroundSpan * w (stays material 8 when rounded)
 constexpr float kBuryM      = 0.04f;     // metres (x the tree's scale) a root is lowered at exposure 0
-constexpr float kBermU      = 0.002f;    // a soil berm's vertex radius slot: a mark (no tube is thinner than 0.004) - veg.vert draws it as soil
+constexpr float kMaxDy      = 8.0f;      // metres: the most a root vertex is moved to the ground (veg_roots.glsl: the same clamp)
 
 // (a root vertex always has a little: v > 8.004 says "a root" whatever its weight)
 inline float encode_v(float w) { return 8.0f + kGroundSpan * (0.02f + 0.98f * std::clamp(w, 0.0f, 1.0f)); }
@@ -92,7 +92,9 @@ inline float root_exposure(float slope, float above_water, float lawn, float has
 // The vertical change veg.vert makes to a root vertex (metres): the ground's drop from the trunk fully,
 // its rise x w, less (1 - exposure) x kBuryM x scale.
 inline float ground_offset(float w, float ground_here, float ground_trunk, float exposure, float scale) {
-    const float dy = ground_here - ground_trunk;
+    // (the clamp: a root reaches 6 m x the tree's scale; beyond kMaxDy the height source is taken to be wrong - an edge
+    //  of the bake, a wall. It was 3 m in the shader only: on steep ground the low side's far roots hung in the air)
+    const float dy = std::clamp(ground_here - ground_trunk, -kMaxDy, kMaxDy);
     // (round 3: near the trunk on the high side the roots go DOWN into the slope by 0.6 of its rise - the slope buries
     //  the buttresses there; at w = 0 they stood at the trunk's level and rose out of a steep slope as blocks)
     return std::min(dy, 0.0f) + std::max(dy, 0.0f) * (w - 0.6f * (1.0f - w)) - (1.0f - exposure) * kBuryM * scale;

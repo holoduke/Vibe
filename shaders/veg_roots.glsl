@@ -78,7 +78,7 @@ void vr_follow_ground(inout vec3 wp, inout vec3 N, float w, vec3 base, float s, 
     float lawn = src == 1 ? textureLod(u_grass_mask, base.xz / 2048.0 + 0.5, 0.0).r : 0.0;
     float hash = fract(phase * 0.7548777 + 0.31);
     float e = vr_exposure(length(grad), g0 - scene.water_params.y, lawn, hash);
-    float dy = clamp(gv - g0, -3.0, 3.0);
+    float dy = clamp(gv - g0, -8.0, 8.0);                         // (tree_roots.h kMaxDy - keep in step)
     float k = dy < 0.0 ? 1.0 : w - 0.6 * (1.0 - w);                // (tree_roots.h ground_offset: the high side buries the buttresses)
     wp.y += k * dy - (1.0 - e) * 0.04 * s;
     // (the normal of a surface sheared by k x the ground's gradient)

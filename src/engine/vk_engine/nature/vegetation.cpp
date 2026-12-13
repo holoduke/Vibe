@@ -203,8 +203,8 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                 for (size_t k = 0; k < m.verts.size(); ++k) {
                     const auto& v = m.verts[k];
                     // (an UNUSED vertex is not written: meshopt packs the used ones to the front, so writing it at its own index
-                    //  overwrote a used one there - 2026-12-12, roots round 3: the soil berms leave the buried stretches' vertices
-                    //  unindexed, and trees grew poles to the sky)
+                    //  overwrote a used one there - 2026-12-12, roots round 3: a mesh with unindexed vertices grew
+                    //  poles to the sky)
                     if (remap[k] == ~0u) continue;
                     const uint32_t dst = remap[k];
                     verts[vb + dst] = { v.p, v.n, glm::vec2(v.u, v.v) };

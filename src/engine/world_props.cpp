@@ -11,6 +11,7 @@
 #include "engine/log.h"
 #include "engine/jobs.h"
 #include "engine/eztree.h"
+#include "engine/tree_roots.h"
 #include "engine/garden.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
 #include "engine/vk_engine/rock_formations.h"     // (rockf::structure_at: the region's bedding, for the boulders' beds)
@@ -101,7 +102,7 @@ std::vector<VegArchetype> build_veg_archetypes(int seed) {
         // (the bare ring: three quarters of the way out to where its roots still stand out of the ground)
         float foot = 0.0f;
         for (const auto& v : a.lods[0].verts)
-            if (v.v > 8.004f && v.v < 8.5f && v.p.y > 0.03f)      // (a root vertex: tree_roots.h is_root)
+            if (roots::is_root(v.v) && v.p.y > 0.03f)
                 foot = std::max(foot, glm::length(glm::vec2(v.p.x, v.p.z)));
         a.foot = foot > 0.0f ? std::clamp(0.75f * foot, 0.6f, 3.5f) : 0.0f;
     };
@@ -970,7 +971,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             // (round 3: and the raymarcher's finer octaves over the height map - either way)
             if (P.rm_params) sum += raymarch_fine_correction(hm, *P.rm_params, x, z, P.rm_octaves);
         }
-        v.rot_arch_phase.w = -(1.0f + std::round((std::clamp(sum / 4.0f, -0.4f, 0.4f) + 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
+        v.rot_arch_phase.w = roots::encode_lift(sum / 4.0f);
     }
     if (kLogParts) {
         uint64_t fp = 1469598103934665603ull;

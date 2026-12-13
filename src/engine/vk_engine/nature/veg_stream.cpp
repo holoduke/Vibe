@@ -32,6 +32,7 @@
 #include "engine/airfield.h"
 #include "engine/ground_cover.h"
 #include "engine/garden.h"
+#include "engine/tree_roots.h"
 #include <cstring>
 
 #include <algorithm>
@@ -431,7 +432,7 @@ std::shared_ptr<CellData> generate_cell_woods(CellKey key, const VulkanEngine::W
                     const float sx = x + rr * std::cos(1.5708f * float(k)), sz = z + rr * std::sin(1.5708f * float(k));
                     sum += std::max(0.0f, raymarch_ground_relief(sx, sz, h, wl));
                 }
-                r.vi.rot_arch_phase.w = -(1.0f + std::round((std::clamp(sum / 4.0f, -0.4f, 0.4f) + 0.4f) * 100.0f));      // (tree_roots.h encode_lift)
+                r.vi.rot_arch_phase.w = roots::encode_lift(sum / 4.0f);
             }
             trees.push_back(r);
         }

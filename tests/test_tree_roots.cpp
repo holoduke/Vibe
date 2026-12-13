@@ -190,6 +190,15 @@ TEST_CASE("roots: the drawn ground's rise travels in the instance's spare slot",
     CHECK(roots::decode_lift(roots::encode_lift(2.0f)) <= 0.4f);
 }
 
+TEST_CASE("roots: a far root on steep ground goes down with the ground, and a wrong height moves it no further than kMaxDy", "[roots]") {
+    // (2026-12-13 review: the shader alone clamped the ground's difference to 3 m; a 6 m root x a tree's scale 1.3 on a
+    //  45 degree slope drops 7.8 m, so its far end hung up to 4.8 m in the air. The clamp is now kMaxDy in both.)
+    CHECK(roots::kMaxDy >= 6.0f * 1.3f);                              // the longest root of the largest tree, 45 degrees
+    CHECK(std::abs(roots::ground_offset(1.0f, -7.8f, 0.0f, 1.0f, 1.3f) + 7.8f) < 1e-4f);
+    CHECK(roots::ground_offset(1.0f, -500.0f, 0.0f, 1.0f, 1.0f) == -roots::kMaxDy);
+    CHECK(roots::ground_offset(1.0f, 500.0f, 0.0f, 1.0f, 1.0f) == roots::kMaxDy);
+}
+
 TEST_CASE("roots: nothing of the roots flies off, for any kind, age, amount and size", "[roots]") {
     int bad = 0;
     for (int kind = 1; kind <= 4; ++kind)
