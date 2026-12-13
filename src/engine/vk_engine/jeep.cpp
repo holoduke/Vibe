@@ -87,6 +87,7 @@
 #include <fstream>
 #include <functional>
 #include "engine/vk_engine/player/animlab.h"
+#include "engine/fn_part.h"
 #include <future>
 #include <sstream>
 #include <string>
@@ -1877,6 +1878,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     if (!J.posed) {
         // Parked outside the pavilion: on the concrete in front of its terrace, in a row.
         if (!(launch_site_placed_ && globe::current().home)) return;
+        vibe::fn_part([&] {
         for (size_t i = 0; i < jeep_all_.size(); ++i) {
             glm::vec3 p(office_pos_.x + 15.0f - 9.0f * float(i), 0.0f, office_pos_.z + 25.0f);
             float yaw = 1.5708f;
@@ -1950,6 +1952,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             car_settle(*jeep_all_[i], p, yaw);        // (on its four wheels: the bay may slope)
             if (static const bool lo = std::getenv("VIBE_LOG_OVERLAP") != nullptr; lo) log::infof("[overlap] player car %zu put in its bay at (%.1f, %.1f) at frame %d%s", i, p.x, p.z, int(frame_number_), vspace_free(p, -yaw, 2.6f, 1.1f) ? "" : " - NOT FREE");
         }
+        });
     }
     // A PARKED CAR STANDS ON THE FLOOR THAT CAME AFTER IT (2026-12-12, the owner: "tow car parked inside road"). The
     // tow yard's own recovery truck was put at start-up, before the yard's package had streamed in: its gravel floor
@@ -2211,6 +2214,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     // straight). From rest: full throttle straight on until 100 km/h ("0-100 in"); then held at
     // 60 km/h for two seconds; then full lock with the throttle held for four seconds (the most
     // sideways g, the body's most roll); then the brakes to a stop (100-0 is not measured: from 60).
+    vibe::fn_part([&] {
     if (static const bool perf = std::getenv("VIBE_TEST_JEEP_PERF") != nullptr; perf) {
         static int phase = 0; static float t = 0.0f, g_max = 0.0f, roll_max = 0.0f, g_lat = 0.0f, g_sum = 0.0f, g_n = 0.0f; static glm::vec3 v_was(0.0f);
         {   // (the sideways acceleration: the change of the velocity across the car, smoothed over a fifth of a second)
@@ -2258,11 +2262,13 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             if (t > 4.8f) { log::infof("[jeep] perf: %s full lock %s from 60 km/h: up to %.2f g sideways (%.2f g on average over the last 2.8 s), body roll up to %.1f deg, %.0f km/h at the end", J.dir.c_str(), std::atoi(std::getenv("VIBE_TEST_JEEP_PERF")) == 2 ? "to the right" : "left and right", double(g_max), double(g_sum / std::max(g_n, 1.0f)), double(glm::degrees(roll_max)), double(sp * 3.6f)); phase = 3; t = 0.0f; }
         } else { throttle = sp > 0.5f ? -1.0f : 0.0f; }
     }
+    });
     // VIBE_TEST_JEEP_RUN=<seconds>[,<pedal>[,<steer>]]: from rest, the pedal (1) held for so long, straight on (or the
     // steering given); the log says twice a second for the first 8 s, then every 2.5 s: the speed, the engine, the
     // gear, how much faster than the road the driven tyres run (m/s) and their slip ratio, the throttle the
     // traction control leaves, the slope under the car; and at the end 0-100 km/h, the top speed, the distance, the
     // height gained. With VIBE_TEST_JEEP (which puts the driver in) and VIBE_TEST_JEEP_AT.
+    vibe::fn_part([&] {
     if (static const char* rn = std::getenv("VIBE_TEST_JEEP_RUN"); rn) {
         static float secs = 30.0f, ped = 1.0f, str = 99.0f; static bool parsed = false;
         if (!parsed) { parsed = true; std::sscanf(rn, "%f,%f,%f", &secs, &ped, &str); }
@@ -2295,6 +2301,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             }
         } else throttle = sp > 0.5f ? -1.0f : 0.0f;
     }
+    });
     // VIBE_TEST_JEEP_FLIP=<s>: after <s> seconds at the wheel the car is thrown over - a blow up
     // under its left side (tests: the chase view in a roll, VIBE_LOG_JEEP_CAM).
     if (static const char* fl = std::getenv("VIBE_TEST_JEEP_FLIP"); fl) {
@@ -2446,6 +2453,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     // a tyre grips best) the throttle is eased until it bites again. Without it full throttle
     // in a low gear spun the rear wheels, and a spinning tyre holds nothing sideways: the
     // car stepped out on a straight road. The handbrake turns it off (a slide is asked for).
+    vibe::fn_part([&] {
     {
         float slip = 0.0f;
         for (int w = 0; w < 4; ++w)
@@ -2491,6 +2499,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         J.tc += (cut - J.tc) * std::min(1.0f, dt * (cut < J.tc ? 30.0f : 6.0f));
         if (forward > 0.0f) forward *= J.tc;
     }
+    });
     {   // The turbo boost: a push along the car while Sprint is held and the throttle is down.
         int down = 0;
         for (int w = 0; w < 4; ++w) down += J.st.wheel_contact[w] ? 1 : 0;
@@ -2517,6 +2526,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     // 1, none. Off them the world's natural ground: sand by the water, snow in winter, rock and
     // scree where it is steep, else grass and dirt. Followed over ~0.15 s (a wheel crossing the
     // road's edge does not jerk the car). VIBE_LOG_CAR_SURFACE=1: every second, what each wheel is on.
+    vibe::fn_part([&] {
     {
         static const char* kSurfName[5] = { "road", "grass", "sand", "snow", "rock" };
         static const float kGrip[5] = { 1.00f, 0.80f, 0.68f, 0.52f, 0.86f };
@@ -2559,6 +2569,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         //  - lift: rho g x the corner's quarter of the car x its depth, x 0.35 (not watertight: it floats only
         //    once ~0.7 m deep), and the up/down motion damped there.
         // VIBE_LOG_CAR_WATER=1: depth, drag and lift every second.
+        vibe::fn_part([&] {
         if (!g_car_tune_old) {
             constexpr float rho = 1000.0f, kL = 4.2f, kW = 1.9f, kH = 1.3f;
             const glm::vec3 up = glm::normalize(glm::vec3(J.st.body[1]));
@@ -2593,12 +2604,14 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 log::infof("[car] %s in water %.2f m: drag %.0f N, lift %.0f N (weight %.0f N), %.1f km/h",
                            J.dir.c_str(), double(dmax), double(glm::length(drag_sum)), double(lift_sum), double(J.tune.mass * J.tune.gravity), double(speed * 3.6f));
         }
+        });
         if (static const bool ls = std::getenv("VIBE_LOG_CAR_SURFACE") != nullptr; ls && frame_number_ % 60 == 0)
             log::infof("[car] %s on %s/%s/%s/%s, grip %.2f %.2f %.2f %.2f, %.0f km/h, springs %.2f %.2f %.2f %.2f",
                        J.dir.c_str(), kSurfName[J.surf_kind[0]], kSurfName[J.surf_kind[1]], kSurfName[J.surf_kind[2]], kSurfName[J.surf_kind[3]],
                        double(grip[0]), double(grip[1]), double(grip[2]), double(grip[3]), double(speed * 3.6f),
                        double(J.st.suspension[0]), double(J.st.suspension[1]), double(J.st.suspension[2]), double(J.st.suspension[3]));
     }
+    });
     // AIR CONTROL (plan A): with no wheel on the ground the throttle tips the nose down, the brake
     // up, the steering turns the car - a little, as in the reference off-road game.
     {
@@ -5218,6 +5231,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
             c.car->posed = false;
         }
     }
+    vibe::fn_part([&] {
     for (const auto& w : want) {
         bool has = false;
         for (const NpcCar& c : npc_cars_) if (c.agent == w.second) { has = true; break; }
@@ -5248,6 +5262,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         const glm::vec3 paint = npc_paint_of(v.look, (v.style & npc::kCarPolice) != 0, (v.style & npc::kCarAmbulance) != 0, ptex);
         paint_car(jeep_draw_, *c.car, paint, ptex);
     }
+    });
     // ---- where they are
     const bool dark = cars_need_lights();
     dt = std::max(dt, 1e-4f);
@@ -5619,6 +5634,7 @@ void VulkanEngine::cars_collide(float dt) {
     //   6  a car of the traffic that STANDS (parked, a wreck - its model is laid once: npc_cars_place) struck head-on.
     //      The struck car is logged every 3rd frame for 10 s ("[cars] track"): where it is, its model, the simulated car.
     // With VIBE_NPC_NO_OBSTACLES=1 the traffic does not see it coming. The throw itself is no blow (blow_skip).
+    vibe::fn_part([&] {
     if (static const char* tk = std::getenv("VIBE_TEST_CRASH"); tk && sim) {
         static int at = 0, kind = 0; static float kmh = 60.0f; static bool read = false, done = false;
         if (!read) { read = true; std::sscanf(tk, "%d,%d,%f", &at, &kind, &kmh); }
@@ -5628,6 +5644,7 @@ void VulkanEngine::cars_collide(float dt) {
             physics_->vehicle_impulse(dir * (me.tune.mass * sp), p + glm::vec3(0.0f, me.tune.com_height, 0.0f));
             if (cdmg_) cdmg_->blow_skip = 3;
         };
+        vibe::fn_part([&] {
         if (!done && int(frame_number_) >= at && kind == 2 && jeep_all_.size() > 1) {
             done = true;
             JeepState* t = jeep_all_[jeep_all_[0] == jeep_ ? 1 : 0];
@@ -5666,7 +5683,9 @@ void VulkanEngine::cars_collide(float dt) {
                            kind == 0 || kind == 6 ? "head-on" : kind == 1 ? "into its left side" : kind == 4 ? "across its way" : "facing the same way");
             } else if (frame_number_ % 120 == 0) log::infof("[cars] test: no car of the traffic %s within 400 m yet", kind == 6 ? "stands" : "drives");
         }
+        });
     }
+    });
     // (the struck car for 10 s after a staged crash: where the NPC engine has it, where its model and its body for the physics
     //  are, and the simulated car - every 3rd frame. "suddenly somewhere else": a jump of the car; "ghosting": model or body
     //  away from the car, or the two cars' outlines in each other)
@@ -5684,6 +5703,7 @@ void VulkanEngine::cars_collide(float dt) {
 
     //   5  two of the traffic: of the two cars of the traffic nearest each other (within 60 m, within reach of
     //      here) one is knocked at the other at that speed (npc::World::push_car - the host's).
+    vibe::fn_part([&] {
     if (static const char* t5 = std::getenv("VIBE_TEST_CRASH"); t5 && npc_ && !npc_->replica()) {
         int at5 = 0, kind5 = 0; float kmh5 = 40.0f;
         std::sscanf(t5, "%d,%d,%f", &at5, &kind5, &kmh5);
@@ -5716,6 +5736,7 @@ void VulkanEngine::cars_collide(float dt) {
             } else if (frame_number_ % 120 == 0) log::infof("[cars] test: no two cars of the traffic within 60 m of each other here yet");
         }
     }
+    });
 
     // A car's outline on the ground plan: its middle, its two axes, half its width and length.
     struct Box2 { glm::vec2 c{0.0f}, ax{1.0f, 0.0f}, az{0.0f, 1.0f}; float hx = 1.0f, hz = 2.3f; };
@@ -5769,6 +5790,7 @@ void VulkanEngine::cars_collide(float dt) {
         k.race = !mine_sim && c->net_driven && race_car_impulse(*c, glm::vec3(0.0f), glm::vec3(c->st.body[3]), false);
         cars.push_back(k);
     }
+    vibe::fn_part([&] {
     for (const NpcCar& nc : npc_cars_) {
         if (nc.agent < 0 || !nc.car->posed || size_t(nc.agent) >= npc_views_.size()) continue;
         const glm::vec3 p(nc.car->st.body[3]);
@@ -5804,6 +5826,7 @@ void VulkanEngine::cars_collide(float dt) {
         }
         cars.push_back(k);
     }
+    });
 
     // ---- 1. the others as bodies for the simulated car
     if (sim) {

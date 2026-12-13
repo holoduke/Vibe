@@ -18,6 +18,7 @@
 #include "engine/terrain.h"
 #include "engine/airfield.h"
 #include "engine/texture.h"
+#include "engine/fn_part.h"
 
 #include <GLFW/glfw3.h>
 
@@ -519,6 +520,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // back face of the (scale-animated) cube always sits past the
     // barrel tip — without this, the small fade-in/out cube floats
     // forward of the tip because scale shrinks but center stays fixed.
+    vibe::fn_part([&] {
     if (muzzle_flash_timer_ > 0.0f) {
         const float barrel_tip_z = viewmodel_muzzle_.z;
         float t = std::min(1.0f, muzzle_flash_timer_ / kMuzzleFlashDuration);
@@ -549,6 +551,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
         draw_part(cylinder_mesh_, tongue, glm::vec4(1.0f, 0.78f, 0.30f, 1.0f),
                   tongue_emi, true);
     }
+    });
 }
 
 void VulkanEngine::rebuild_dyn_render_cache() {

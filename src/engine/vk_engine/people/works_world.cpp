@@ -43,6 +43,7 @@
 #include "npc/car_kinds.h"
 #include "npc/hazard.h"
 #include "npc/vehicle_space.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -590,6 +591,7 @@ void VulkanEngine::works_place() {
     const glm::vec3 eye = player_.eye_position();
     const float dt = std::max(g_dt, 1e-4f);
     const double now = g_now;
+    vibe::fn_part([&] {
     for (int t = 0; t < W_::kTeams; ++t) {
         CastleMeshGpu* g0 = &jeep_draw_[W.first + size_t(t) * W.per_team];
         auto set = [&](int what, const glm::mat4& X) {
@@ -677,9 +679,11 @@ void VulkanEngine::works_place() {
             g0[b.first].emissive = lit ? W.beacon_on : glm::vec4(0.0f, 0.0f, 0.0f, W.beacon_on.a);
         }
     }
+    });
     // ---- THE RECOVERY TRUCKS (2026-12-05): each one's deck (assets/towtruck/bed.mesh) on its body, slid and tipped by its
     //      tilt (npc/works.h tow_bed: the same numbers that put the wreck on it), and an amber light bar on its cab's roof
     //      (assets/works/beaconbar.mesh) that flashes while it is out - on the model lent to its view
+    vibe::fn_part([&] {
     {
         static bool tow_tried = false;
         if (!tow_tried && !jeep_all_.empty()) {
@@ -704,6 +708,7 @@ void VulkanEngine::works_place() {
                     for (size_t p = 0; p < W.tow_per; ++p) { CastleMeshGpu g = made[p]; g.xf = g.xf_prev = away; g.bmin = g.bmax = kAway; jeep_draw_.push_back(g); }
             }
         }
+        vibe::fn_part([&] {
         for (int i = 0; W.tow_per > 0 && i < W_::kTows + 1; ++i) {
             CastleMeshGpu* g0 = &jeep_draw_[W.tow_first + size_t(i) * W.tow_per];
             const JeepState* J = nullptr;
@@ -738,7 +743,9 @@ void VulkanEngine::works_place() {
                 }
             }
         }
+        });
     }
+    });
     // ---- THE PATCHES of fresh asphalt: a square of dark asphalt along the road, laid on the ground as it is now -
     //      every vertex at the ground's height there, 2.5 cm proud. Made again when a patch comes, when the stored
     //      ground has changed (the hole's last depth is taken away on a worker), when the eye has moved 150 m.
@@ -747,6 +754,7 @@ void VulkanEngine::works_place() {
         destroy_mesh_parts(it->second);
         it = W.patch_retired.erase(it);
     }
+    vibe::fn_part([&] {
     if (home && scene_desc_set_ && (W.patch_n != W.patches.size() || W.patch_rev != region_ground_rev() || glm::distance(xz(W.patch_eye), xz(eye)) > 150.0f)) {
         W.patch_n = W.patches.size(); W.patch_rev = region_ground_rev(); W.patch_eye = eye;
         if (!W.patch_gpu.empty()) { W.patch_retired.emplace_back(12, std::move(W.patch_gpu)); W.patch_gpu.clear(); ++hw_gen_; }
@@ -780,6 +788,7 @@ void VulkanEngine::works_place() {
         }
         if (!made.empty()) { build_mesh_part_blas(made); W.patch_gpu = std::move(made); ++hw_gen_; }
     }
+    });
 }
 
 }  // namespace vibe

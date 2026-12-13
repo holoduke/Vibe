@@ -55,6 +55,7 @@
 #include "engine/region_tile.h"
 #include "engine/jobs.h"
 #include "engine/cpu_prof.h"
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <cmath>
@@ -533,6 +534,7 @@ void VulkanEngine::rbreak_tick(float dt) {
     // VIBE_TEST_KNOCK=<frame>[,<km/h>]: a still test (the camera stays where the cfg puts it): the nearest lamp and the
     // nearest sign within 60 m of the eye are knocked over as by a 1450 kg car at that speed (60 by default) coming
     // from the road - the same blow, speed and spin as a car's, without a car
+    vibe::fn_part([&] {
     if (static const char* tk = std::getenv("VIBE_TEST_KNOCK"); tk) {      // VIBE_TEST_KNOCK=<frame>[,<km/h>]: the nearest lamp and sign knocked over as by a car (a still test)
         static bool done = false;
         if (!done && int(frame_number_) >= std::atoi(tk)) {
@@ -563,9 +565,11 @@ void VulkanEngine::rbreak_tick(float dt) {
             if (!pick[0] && !pick[1]) log::infof("[break] test: no lamp or sign within 60 m of the eye");
         }
     }
+    });
 
     // ---- A CAR this machine simulates, against what stands
     R.keep_clear.clear();          // (what stays out of the car's way after this frame: below)
+    vibe::fn_part([&] {
     if (jeep_ && jeep_->posed && jeep_->spawned && physics_ && physics_->vehicle_exists() && (jeep_->driving || jeep_->net_mine)) {
         JeepState& J = *jeep_;
         // VIBE_TEST_BREAK=<frame>[,<km/h>[,<kind>]]: the car put 14 m before the nearest breakable thing ahead of the eye (or of that kind, within 2.5 km) and driven into it
@@ -573,6 +577,7 @@ void VulkanEngine::rbreak_tick(float dt) {
         //  before the car reaches it. Each ends with a "[break] test result" line - the speed before the blow, just after it,
         //  0.3 s after it and the lowest between, beside what prop_break::car_strike says - and the car stopped where it began.
         //  "<kind>@<degrees><c|w|s|x>": a glancing drive along the road, below.)
+        vibe::fn_part([&] {
         if (static const char* tb = std::getenv("VIBE_TEST_BREAK"); tb) {
             static int stage = 0; static uint32_t target = 0; static glm::vec3 run_from(0.0f), run_dir(0.0f); static float kmh = 60.0f; static std::string want;
             static const char* next = tb; static int start = std::atoi(tb); static Kind tkind = Kind::SignPlate; static float v_last = 0.0f, v_before = -1.0f, v_low = 0.0f, after_t = -1.0f, run_t = 0.0f, t_coast = -1.0f, v_coast = 0.0f, v_soon = -1.0f;
@@ -866,8 +871,10 @@ void VulkanEngine::rbreak_tick(float dt) {
                 if (static float lt = 0.0f; (lt += dt) > 0.25f) { lt = 0.0f; log::infof("[break] test: the car %.1f m on, %.1f m/s (%.0f km/h)", double(gone), double(v), double(v * 3.6f)); }
             }
         }
+        });
         const glm::vec3 cv = J.st.velocity;
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
+        vibe::fn_part([&] {
         if (sp > 0.3f && std::isfinite(sp)) {
             float hx, z0, z1; J.body_box(hx, z0, z1);
             const float hl = 0.5f * (z1 - z0);
@@ -1003,7 +1010,9 @@ void VulkanEngine::rbreak_tick(float dt) {
                 changed = true;
             }
         }
+        });
     }
+    });
     // (what was out of the car's way and is not any more - it fell, the car went another way, nobody drives: its box back)
     for (size_t q = prop_break::session().car_cleared().size(); q-- > 0;) {
         const uint32_t id = prop_break::session().car_cleared()[q];
@@ -1014,6 +1023,7 @@ void VulkanEngine::rbreak_tick(float dt) {
 
     // ---- the pieces
     R.hole_t -= dt;
+    vibe::fn_part([&] {
     for (size_t i = 0; i < R.pieces.size();) {
         RoadBreakState::Piece& P = R.pieces[i];
         P.xf_prev = P.xf;
@@ -1090,6 +1100,7 @@ void VulkanEngine::rbreak_tick(float dt) {
         } else for (CastleMeshGpu& g : P.parts) g.xf_prev = g.xf;
         ++i;
     }
+    });
     // ---- what the session has that is not here: brought back when the eye comes near (twice a second)
     if ((R.scan_t -= dt) <= 0.0f) {
         R.scan_t = 0.5f;

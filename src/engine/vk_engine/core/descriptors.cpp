@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 #include "engine/vk_engine/nheight.h"
+#include "engine/fn_part.h"
 
 namespace vibe {
 
@@ -884,6 +885,7 @@ void VulkanEngine::update_scene_ubo() {
         // house): ALL their lamps, day and night (airfield.cpp airfield_room_lights). The six
         // nearest take slots, the rest go into the lamp list; without the list (lp_lamp_pick off)
         // the sixteen nearest take slots and the last of them fade toward the one left out.
+        vibe::fn_part([&] {
         {
             std::vector<glm::vec4> af;
             const bool mall_lit = pkg_stream_room_lights(player_.eye_position(), af);      // (and the streamed place packages' lamps inside - package_stream.cpp - each out by its manifest's distance)
@@ -923,6 +925,7 @@ void VulkanEngine::update_scene_ubo() {
                             if (glm::distance(c, glm::vec3(data.lamp_lights[k])) < 0.05f) { white |= 1u << k; break; }
             light_port_white_slots(white);
         }
+        });
         // The launch site's own lights, day and night: the lamp in the control house, and the
         // rocket's exhaust while it burns nearby.
         if (launch_site_placed_) {
@@ -1176,6 +1179,7 @@ void VulkanEngine::update_scene_ubo() {
         float h = static_cast<float>(render_extent_.height);
         data.viewport = glm::vec4(w, h, 1.0f / w, 1.0f / h);
     }
+    vibe::fn_part([&] {
     {
         // Muzzle flash — origin a short distance ahead of the eye so it
         // doesn't get trapped inside the player capsule. Intensity falls
@@ -1211,6 +1215,7 @@ void VulkanEngine::update_scene_ubo() {
             }
         }
     }
+    });
     data.terrain_params = glm::vec4(rt_.terrain_fog_strength,
                                     rt_.terrain_wrap_strength,
                                     rt_.terrain_detail_strength,

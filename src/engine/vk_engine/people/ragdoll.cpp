@@ -19,6 +19,7 @@
 #include "engine/log.h"
 #include "engine/ragdoll_joints.h"
 #include "engine/vk_engine/ground_close.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -173,6 +174,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     // beyond its joint (the foot, the hand, the skull) and the pelvis's own get a box (rest axes).
     struct Fit { bool tried = false; float radius[kCorpseParts]{}; bool box[kCorpseParts]{}; int box_bone[kCorpseParts]{}; glm::vec3 box_c[kCorpseParts]{}, box_he[kCorpseParts]{}; };
     static Fit fit;
+    vibe::fn_part([&] {
     if (!fit.tried) {
         fit.tried = true;
         const size_t nbn = body_bones_.size();
@@ -224,6 +226,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
                    fit.box_he[0].x * 200.0, fit.box_he[0].y * 200.0, fit.box_he[0].z * 200.0, fit.box_he[9].x * 200.0, fit.box_he[9].y * 200.0, fit.box_he[9].z * 200.0,
                    fit.box_he[5].x * 200.0, fit.box_he[5].y * 200.0, fit.box_he[5].z * 200.0);
     }
+    });
     // EACH BODY'S OWN THICKNESS (2026-12-08; ragdoll_joints.h part_scale): the soldier's fitted sizes times the build's share of
     // his, part by part, from the limb guard's measurements of each build's flesh (none: the soldier's, as before).
     ragdoll::PartScale ps = ragdoll::part_scale({}, {});
@@ -313,6 +316,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             return glm::normalize(v);
         };
         int widened = 0;
+        vibe::fn_part([&] {
         for (int k = 1; k < kCorpseParts; ++k) {
             const ragdoll::Joint& j = ragdoll::kJoints[k];
             PhysicsWorld::RagdollPart& p = parts[k];
@@ -362,6 +366,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             }
             rag_watch_[size_t(c - corpses_.data())].start[k] = m;
         }
+        });
         if (widened) log::infof("[ragdoll] %d joint limit(s) widened to hold the pose at death", widened);
     }
     // The ground it falls on: the ground the player walks on, which is not everywhere the
@@ -391,6 +396,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     }
     lie_[size_t(c - corpses_.data())] = LieState{};
     float rag_raise = 0.0f;
+    vibe::fn_part([&] {
     {   // (how the pose that is handed over stands on that ground: a part that begins under it is not pushed back up)
         float worst = 1e9f, axis = 1e9f; int wk = 0;
         for (int k = 0; k < kCorpseParts; ++k)
@@ -420,6 +426,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             rag_raise = -worst;
         }
     }
+    });
     glm::vec3 fp = c->origin;
     fp.y = people_ground(fp.x, fp.z);
     bool slab = false;
@@ -491,6 +498,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     //            with the car, the trunk and head lag and come down on the bonnet (the car's own body in the
     //            physics); from a throw's speed on the bonnet's slope lifts it;
     //   a blast  every part the blast's speed, away from it and up: the only thing that throws.
+    vibe::fn_part([&] {
     if (blow_kind == 1 || blow_kind == 2) {
         const float gain = glm::length(glm::vec2(blow->vel.x, blow->vel.z));
         const float up = blow_kind == 1 ? hit::scoop_up(gain, blow->edge) : 0.0f;
@@ -527,6 +535,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         log::infof("[ragdoll] shot in the %s: %.1f kg m/s along (%.2f, %.2f, %.2f) - that part +%.2f m/s, the whole body +%.3f m/s", kParts[near_k].bone, double(J), dir.x, dir.y, dir.z,
                    double(hit::delta_v(J, parts[near_k].mass)), double(hit::delta_v(J, hit::kBodyMass)));
     }
+    });
     c->age = 0.0f;
     c->went = c->fastest = 0.0f; c->told = false; c->pelvis_last = c->p0[0];
     // (the raise is the physics' alone: the drawn body is taken from where each part WAS in the pose - corpses_update)
@@ -750,6 +759,7 @@ void VulkanEngine::corpses_update(float dt) {
             }
         }
     };
+    vibe::fn_part([&] {
     for (Corpse& c : corpses_) {
         if (!c.rag) continue;
         c.av.palette_prev = c.av.palette;        // (on the first frame: the living body's last pose, set by corpse_spawn)
@@ -826,6 +836,7 @@ void VulkanEngine::corpses_update(float dt) {
                        int(&c - corpses_.data()), double(c.age), double(pp.y - people_ground(pp.x, pp.z)), double(glm::length(glm::vec2(pp.x - c.origin.x, pp.z - c.origin.z))),
                        double(pv.x), double(pv.y), double(pv.z), double(cm.x), double(cm.y), double(cm.z), kParts[tk].bone, double(top), double(fly_pull));
         }
+        vibe::fn_part([&] {
         if (!c.told && c.age >= 3.0f) {
             c.told = true;
             if (const float lt = limp_[size_t(&c - corpses_.data())]; lt > 0.0f) log::infof("[ragdoll] it was held up on its own folded legs for %.2f s: pulled over sideways (limp_topple)", double(lt));
@@ -957,12 +968,14 @@ void VulkanEngine::corpses_update(float dt) {
                 log::infof("[ragdoll] joints over the fall: %s", s.c_str());
             }
         }
+        });
         // A BODY IN THE WATER (2026-11-29, after the reference game, whose solver's read-back moves what lies in
         // the water): it sank and lay on the bed like on land. Per part, its share under the surface as drawn
         // (water_surface_live; three points along the capsule) lifts it by 1.06 x its weight x that share - a body
         // floats low, most of it under - and the water drags it toward the current (water_flow_at) and damps its
         // bobbing. A fall into the water splashes. Its pelvis's velocity goes to the solver as a body: a wake.
         // VIBE_LOG_CORPSE_WATER=1: share, velocity, every second.
+        vibe::fn_part([&] {
         {
             float wet_sum = 0.0f, m_sum = 0.0f;
             glm::vec3 pel(0.0f);
@@ -995,6 +1008,7 @@ void VulkanEngine::corpses_update(float dt) {
             if (static const bool lw = std::getenv("VIBE_LOG_CORPSE_WATER") != nullptr; lw && wet > 0.0f && frame_number_ % 60 == 0)
                 log::infof("[ragdoll] in water %.2f at (%.1f, %.2f, %.1f), velocity (%.2f, %.2f, %.2f)", double(wet), pel.x, pel.y, pel.z, double(c.vel.x), double(c.vel.y), double(c.vel.z));
         }
+        });
         // On the land as drawn: how far the drawn body is moved (a body at rest: again only when the eye moved)
         LieState& L = lie_[size_t(&c - corpses_.data())];
         const bool asleep = !physics_->ragdoll_active(c.rag);
@@ -1087,6 +1101,7 @@ void VulkanEngine::corpses_update(float dt) {
         c.av.eye = glm::vec3(e[3]);
         c.av.mesh_lod = body_mesh_lod(c.av.eye, c.av.mesh_lod);
     }
+    });
 }
 
 void VulkanEngine::draw_corpses(VkCommandBuffer cmd, const glm::mat4& vp) {

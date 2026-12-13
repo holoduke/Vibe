@@ -12,6 +12,7 @@
 #include "engine/thread_prio.h"
 #include "engine/terrain.h"
 #include "engine/vk_engine/state/jeep.h"      // (the NPC cars that stand: JeepState - below)
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1173,6 +1174,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // the set is re-picked (12 m camera cell, blasts) or textures toggle:
     // their TLAS records are cached and their materials uploaded once per
     // change instead of every build (~0.8 MB of upload + 7000 matrix builds).
+    vibe::fn_part([&] {
     {
         // (the seasons change the leaves' colour in reflections and bounce light, and in
         // winter the leaf trees are bare: re-made when the season state moves a step)
@@ -1206,6 +1208,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         for (const VegBlas& b : veg_blas_) { blas_sig = blas_sig * 0x100000001B3ULL ^ uint64_t(b.addr); if (!any_blas) any_blas = b.addr; }
         const bool veg_all = veg_tlas_cache_base_ != static_mats || veg_tlas_cache_tex_ != tex_on || veg_tlas_cache_season_ != season_sig ||
                              veg_cap_used != veg_cap_now || blas_sig_used != blas_sig;
+        vibe::fn_part([&] {
         if (veg_all || picks_used != g_veg_rt_picks || veg_tlas_cache_list_ != veg_rt_list_ || who_cache != g_veg_rt_slots.who) {
             CPU_SCOPE("+tlas-veg");
             veg_cap_used = veg_cap_now;
@@ -1327,6 +1330,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                        sizeof(glm::mat4) * vprevs.size(), prev_transforms_mapped_);
             }
         }
+        });
         const uint32_t nv = uint32_t(veg_tlas_inst_.size());
         n_far_masked += veg_far_masked_n;
         if (nv > 0) std::memcpy(dst + n, veg_tlas_inst_.data(), sizeof(VkAccelerationStructureInstanceKHR) * nv);
@@ -1334,6 +1338,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         n += nv;
         mat_idx += nv;
     }
+    });
     const uint32_t n_after_veg = n;          // (VIBE_CHECK_TLAS: the blocks it names)
     const uint32_t dyn_mat_base = mat_idx;   // first per-build dynamic material slot
 
@@ -1344,6 +1349,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // instance overhead. Threshold в‰€ 0.5° = ~tan(0.5°) в‰€ 0.0087 rad.
     constexpr float kMinAngularSize = 0.0087f;
     const glm::vec3 cam_pos = player_.eye_position();
+    vibe::fn_part([&] {
     for (size_t i = 0; i < dyn_props_.size(); ++i) {
         const DynRender& dr = i < dyn_render_cache_.size() ? dyn_render_cache_[i]
                                                             : DynRender{};
@@ -1374,6 +1380,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         write_instance(dr.model, dr.prev_model, dyn_base, glm::vec3(0.0f),
                        false, blas_device_address_, tex, 0x3Bu);
     }
+    });
     // Castle gate panels as TLAS instances so RT shadow + GI rays see
     // them. Same cube BLAS the dyn-props use; per-panel hinge-rotated
     // model matrix. mask 0xFF — visible to shadows AND GI/reflection
@@ -1477,6 +1484,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     const std::vector<const CastleMeshGpu*>& parts_all = parts_f;
     static std::vector<const CastleMeshGpu*> parts_pick;
     parts_pick.clear();
+    vibe::fn_part([&] {
     {
         const uint32_t room = tlas_max_instances_ > n + 256u ? tlas_max_instances_ - n - 256u : 0u;
         size_t cand = 0;
@@ -1513,8 +1521,10 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             log::infof("[rt] TLAS: %u static, %u trees and rocks, %u up to the mesh parts; mesh parts %zu of %zu taken (room %u) - capacity %u",
                        static_n, uint32_t(veg_tlas_inst_.size()), n, parts_pick.size(), cand, room, tlas_max_instances_);
     }
+    });
     const uint32_t n_before_parts = n;       // (VIBE_CHECK_TLAS)
     CPU_LAP(tp_lap, "+tp-pick");
+    vibe::fn_part([&] {
     for (const CastleMeshGpu* gp : parts_pick) {       // (home's, and the site's where the engine is at one)
         const CastleMeshGpu& g = *gp;
         if (!g.blas_addr || gpu_async_as_pending((uint64_t)g.blas)) continue;      // (still being built on the graphics queue: mesh.h)
@@ -1551,6 +1561,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         write_instance(g.xf, g.xf_prev, glm::vec4(hit_col, 1.0f),
                        glm::vec3(0.0f), false, g.blas_addr, tex, parked_of(gp) == 1 ? 0x03u : far_mask(mesh_part_moves(gp) ? 0xBFu : 0xFFu, g.bmin, g.bmax));      // (a parked car's body: shadow rays only - above; 0x40 only on what stands still)
     }
+    });
     // Object fields (objects.cpp): the ones that look biggest from the eye, each an instance of its kind's ONE structure.
     for (const ObjDraw& od : objects_near_rt()) {
         const CastleMeshGpu& g = *od.proto;

@@ -21,6 +21,7 @@
 #include "engine/impact_sparks.h"   // a strike's sparks by what was struck (2026-12-04)
 #include "engine/log.h"
 #include "engine/voxel/voxel_world.h"   // VoxelWorld::raycast for bullet carving
+#include "engine/fn_part.h"
 
 #include <algorithm>
 #include <cmath>
@@ -929,6 +930,7 @@ void VulkanEngine::update_projectiles(float dt) {
                            double(glm::length(glm::cross(end - it->spawn_origin, it->initial_dir))),
                            was_car_hit ? "a car" : was_water_hit ? "water" : was_impact ? "stopped" : "out of range");
         }
+        vibe::fn_part([&] {
         if (drop) {
             if (was_impact) {
                 // Final tracer segment up to the impact point so the
@@ -1017,6 +1019,7 @@ void VulkanEngine::update_projectiles(float dt) {
         } else {
             ++it;
         }
+        });
     }
 }
 

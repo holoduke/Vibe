@@ -36,6 +36,7 @@
 #include "engine/net/net.h"
 #include "engine/vk_initializers.h"
 #include "engine/globe.h"
+#include "engine/fn_part.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -410,10 +411,12 @@ void VulkanEngine::car_damage_tick(float dt) {
         }
     }
     // ---- 1. what the simulated car's body touched in the steps of this frame
+    vibe::fn_part([&] {
     if (jeep_ && jeep_->spawned && jeep_->posed && physics_->vehicle_exists() && globe::current().home) {
         physics_->vehicle_take_contacts(X.contacts);
         JeepState& J = *jeep_;
         PhysicsWorld::VehicleState vs;
+        vibe::fn_part([&] {
         if (physics_->vehicle_state(vs)) {
             const glm::mat4 keep = J.st.body;
             J.st.body = vs.body;                      // (the contacts are of the last step: the body as it is there)
@@ -569,7 +572,9 @@ void VulkanEngine::car_damage_tick(float dt) {
             }
             J.st.body = keep;
         }
+        });
     }
+    });
     // THE CAGE-DRIVEN CAR'S DENTS ARE ITS OWN (cage_car.h: its beams yield in the simulation): its bent
     // shape is read back into its damage - drawn and sent from there. (Until 2026-11-27 the damage's own
     // dents were pushed into the simulation instead, as a jump of its points and rest lengths that did
@@ -661,6 +666,7 @@ void VulkanEngine::car_damage_tick(float dt) {
     // the flat with its wheels turning) or `nose<h>` (the same, pitched nose down 40 degrees) or `side<h>` (rolled 55 degrees, thrown sideways toward its low
     // side at <km/h>; nose and side also log how far it went from where it came down and whether it went over). Each ends with a
     // "[landing] test result" line - take-off, fall, speed into the ground, what the body and the wheels took.
+    vibe::fn_part([&] {
     if (static const char* tl = std::getenv("VIBE_TEST_LAND"); tl && jeep_ && jeep_->spawned && jeep_->posed && physics_->vehicle_exists()) {
         struct T { int stage = 0, start = 0; const char* next = nullptr; std::string what; float kmh = 60.0f, h = 0.0f; bool nose = false;
                    glm::vec3 from{0.0f}, dir{0.0f}, lip{0.0f}; float t = 0.0f, air = 0.0f, y0 = 0.0f, top = 0.0f, v_off = 0.0f, land_t = -1.0f, vn = 0.0f, vd = 0.0f, lifted = 0.0f; glm::vec3 v_prev{0.0f}, v_last{0.0f}; bool off = false; bool side = false; glm::vec3 p_land{0.0f}; float up_min = 1.0f; };
@@ -670,6 +676,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         const bool have = physics_->vehicle_state(vs);
         if (S.stage == 0 && !S.next) { S.next = tl; S.start = std::atoi(tl); const char* c = std::strchr(tl, ','); S.next = c ? c + 1 : nullptr; if (!S.next) S.stage = 9; }
         const int stage0 = S.stage;      // (put this frame: its state is read next frame)
+        vibe::fn_part([&] {
         if (S.stage == 0 && int(frame_number_) >= S.start && S.next && have) {
             const char* semi = std::strchr(S.next, ';');
             const std::string item(S.next, semi ? size_t(semi - S.next) : std::strlen(S.next));
@@ -710,6 +717,8 @@ void VulkanEngine::car_damage_tick(float dt) {
                 log::infof("[landing] test: %s (%.0f kg) put on the race track %.0f m before %s, driven at %.0f km/h", J.dir.c_str(), double(J.tune.mass), 40.0, S.what.c_str(), double(S.kmh));
             } else { log::infof("[landing] test: no race track here for %s", S.what.c_str()); S.stage = S.next ? 0 : 9; }
         }
+        });
+        vibe::fn_part([&] {
         if (stage0 >= 1 && S.stage <= 3 && have) {
             S.t += dt;
             const glm::vec3 p(vs.body[3]);
@@ -784,7 +793,9 @@ void VulkanEngine::car_damage_tick(float dt) {
                 S.start = int(frame_number_) + 60;
             }
         }
+        });
     }
+    });
     car_deform_tests();                    // (VIBE_TEST_CAR_WALL / _NPC_HIT / _BLAST: the crumple field, below)
     // ---- 2. the network: what other machines say of their cars
     if (net_) {
