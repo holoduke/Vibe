@@ -204,8 +204,23 @@ void load_defs() {
     if (!g.usable) return;
     g.cfg.countdown = g.def.countdown;
     if (const char* tm = test_mode()) { const std::string m = tm; if (m == "quick" || m == "results") g.def.laps = 1; if (m == "results") g.cfg.results_max = 1e9f; }
+    // THE GRID AND THE COURSE: marks of the place package race_track's sidecar (`slot`, `course` - written by
+    // vibe_placeauthor from the track's own rules, engine/race_track.h grid_slots and game/race.h course_of). Without
+    // the package: those rules themselves.
     g.C = race::course_of(*g.T);
-    g.slots = race_track::grid_slots(*g.T);
+    g.slots.clear();
+    if (const places::Place* pl = reg.find("race_track"); pl && pl->has_at) {
+        if (const res::Blob side = res::read("pkg:race_track/track.col"); side.ok) {
+            std::istringstream cf{ std::string(side.text()) };
+            std::string line;
+            while (std::getline(cf, line)) {
+                race_track::Slot sl; float len = 0.0f, s0 = 0.0f; int gates = 0;
+                if (std::sscanf(line.c_str(), "slot %f %f %f %f", &sl.p.x, &sl.p.y, &sl.p.z, &sl.yaw) == 4) { sl.p += pl->at; g.slots.push_back(sl); }
+                else if (std::sscanf(line.c_str(), "course %f %f %d", &len, &s0, &gates) == 3 && gates > 0) { g.C.length = len; g.C.start_s = s0; g.C.gates = gates; }
+            }
+        }
+    }
+    if (g.slots.empty()) { log::warnf("[minigame] the package race_track's sidecar gives no grid (`slot` lines) - the track's own rule stands in"); g.slots = race_track::grid_slots(*g.T); }
     if (g.slots.size() < size_t(race::kCars)) { g.usable = false; return; }
     for (int i = 0; i < race::kCars; ++i) {
         race_track::Near n;

@@ -6,6 +6,11 @@
 #include "engine/place_package.h"
 #include "engine/place_plots.h"
 #include "engine/place_roads.h"
+#include "engine/globe.h"
+#include "engine/race_track.h"
+#include "engine/region_tile.h"
+#include "engine/sector.h"
+#include "game/race.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
 
@@ -800,4 +805,87 @@ TEST_CASE("places from code: an open pad is in a sidecar beside the box that is 
         }
         REQUIRE(open >= 1); REQUIRE(boxes >= open);
     }
+}
+
+// THE DIRT RACE TRACK (2026-12-13, later; docs/ARCHITECTURE.md "Step Q"): what stands along it is the package race_track,
+// what breaks and the tyre walls are marks of its sidecar in the order the code made them, the grid and the gates are
+// marks too - and they are what the track's own rules say (engine/race_track.h grid_slots, game/race.h course_of).
+TEST_CASE("places from code: the race track's package holds what the code made; its grid and gates are the track's own", "[package][pkgcode][track]") {
+    const std::string dir = VIBE_SOURCE_DIR "/assets/places/race_track";
+    place_package::Package p;
+    std::string err;
+    REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
+    // counted in the code on the day of the move: 49 solid boxes of what stands (the gantry's two legs, the tents' legs,
+    // sheds, masts, stands), 6 floodlights, 945 things that break, 192 pieces of tyre wall, 8 grid slots, 12 gates
+    struct Row { const char* word; int n; };
+    for (const Row& r : { Row{ "box", 49 }, Row{ "light", 6 }, Row{ "loose", 945 }, Row{ "tyres", 192 }, Row{ "slot", 8 }, Row{ "course", 1 }, Row{ "gate", 12 } }) {
+        INFO(r.word);
+        REQUIRE(lines_of(dir + "/track.col", r.word) == r.n);
+    }
+    const places::Place* pl = places::home().find("race_track");
+    REQUIRE(pl); REQUIRE(pl->has_at);
+    race_track::Track T;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err));
+    const std::vector<race_track::Slot> slots = race_track::grid_slots(T);
+    const game::race::Course C = game::race::course_of(T);
+    std::ifstream in(dir + "/track.col");
+    std::string line;
+    size_t si = 0; int gates = 0, loose_bad = 0;
+    while (std::getline(in, line)) {
+        glm::vec3 q; float yaw = 0.0f, len = 0.0f, s0 = 0.0f, x = 0.0f, z = 0.0f; int n = 0, k = 0;
+        int src = 0, kind = 0, solid = 0; char name[64] = {}; float yr = 0.0f, fx = 0.0f, fz = 0.0f, lift = 0.0f;
+        if (std::sscanf(line.c_str(), "slot %f %f %f %f", &q.x, &q.y, &q.z, &yaw) == 4) {
+            REQUIRE(si < slots.size());
+            REQUIRE(glm::distance(pl->at + q, slots[si].p) < 0.002f); REQUIRE(std::abs(yaw - slots[si].yaw) < 1e-4f);
+            ++si;
+        } else if (std::sscanf(line.c_str(), "course %f %f %d", &len, &s0, &n) == 3) {
+            REQUIRE(std::abs(len - C.length) < 0.01f); REQUIRE(std::abs(s0 - C.start_s) < 0.01f); REQUIRE(n == C.gates);
+        } else if (std::sscanf(line.c_str(), "gate %d %f %f", &k, &x, &z) == 3) {
+            const glm::vec3 g = race_track::at(T, C.start_s + C.gate_at(k));
+            REQUIRE(std::hypot(pl->at.x + x - g.x, pl->at.z + z - g.z) < 0.01f);
+            ++gates;
+        } else if (std::sscanf(line.c_str(), "loose %d %d %63s %f %f %f %f %f %d %f", &src, &kind, name, &x, &yr, &z, &fx, &fz, &solid, &lift) == 10) {
+            // (a breakable: a source and a kind the game knows, a unit direction, inside the place's plot)
+            if (src < 5 || src > 7 || kind < 0 || kind >= 16 || std::abs(std::hypot(fx, fz) - 1.0f) > 1e-3f || std::abs(x) > 300.0f || std::abs(z) > 300.0f) ++loose_bad;
+        }
+    }
+    REQUIRE(si == slots.size()); REQUIRE(gates == C.gates); REQUIRE(loose_bad == 0);
+}
+
+// THE TRACK'S GROUND IS THE SAME GROUND: the height tiles that ship (assets/regions, written by vibe_placeauthor
+// race_track) hold, sample by sample, the track's own delta over the land (race_track::delta, as a tile stores a height:
+// region::to_sample) - what the code wrote into the session's tiles at every start. Compared on the tiles' own grid
+// (1.2 m): every sample inside the track's box but those on a tile's edge, which the join with its neighbour may set
+// to the neighbour's (a sixty-fourth of a metre a step).
+TEST_CASE("places from code: the race track's shipped height tiles are the track's delta, sample by sample", "[package][pkgcode][track]") {
+    race_track::Track T;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/home.track", T, &err));
+    namespace fs = std::filesystem;
+    int tiles = 0; size_t shaped = 0, compared = 0, edge_off = 0;
+    for (const auto& e : fs::directory_iterator(VIBE_SOURCE_DIR "/assets/regions")) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind("h_2-14-", 0) != 0) continue;      // (the fine tiles: level 14; the coarser copies are made from them)
+        const std::string bytes = slurp(e.path().string());
+        region::Tile t;
+        REQUIRE(region::decode(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), t));
+        ++tiles;
+        constexpr int S = region::kTileN - 1;
+        for (int ib = 0; ib < region::kTileN; ++ib)
+            for (int ia = 0; ia < region::kTileN; ++ia) {
+                const glm::dvec2 q = sector::to_chart(globe::Chart{}, t.id, double(ia) / S, double(ib) / S);
+                const bool in_box = q.x >= T.box.x && q.x <= T.box.z && q.y >= T.box.y && q.y <= T.box.w;
+                const float d = in_box ? race_track::delta(T, float(q.x), float(q.y)) : 0.0f;
+                const int16_t want = d == 0.0f ? int16_t(0) : region::to_sample(d, t.unit_m);
+                const bool edge = ia == 0 || ib == 0 || ia == S || ib == S;
+                if (edge) { if (std::abs(int(t.at(ia, ib)) - int(want)) > 1) ++edge_off; continue; }
+                ++compared;
+                if (t.at(ia, ib) != want) { INFO(name << " sample " << ia << ", " << ib << " at (" << q.x << ", " << q.y << ")"); REQUIRE(t.at(ia, ib) == want); }
+                shaped += want != 0 ? 1 : 0;
+            }
+    }
+    REQUIRE(tiles == 3);
+    REQUIRE(compared > 700000);
+    REQUIRE(shaped > 13000);      // (13 899 samples of banks, berms and jumps on the day)
+    REQUIRE(edge_off == 0);
 }

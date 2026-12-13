@@ -114,10 +114,11 @@ place power_sub_shoreside
 # THE DIRT RACE TRACK (2026-12-04; engine/race_track.h - the track itself is assets/world/home.track: its loop and
 # access road are dirt lines of the road system, its banks, berms and jumps height tiles made from that file). Its
 # ground is the road system's; these places are what stands round it and where the race cars go.
-# `race_track`: the whole track - what is set along it (walls, boards, posts, bales, the gantry: places/race_track.cpp)
-# is streamed as this place's.
+# `race_track`: the whole track - what stands along it and in its paddock is the place package race_track
+# (assets/places/race_track, written by vibe_placeauthor), placed at this place's `at`.
 place race_track
   shape rect 900 2080 1356 2590
+  at 1163 76 2331               # (where the package race_track stands: what is set along the track and in its paddock - vibe_placeauthor race_track)
 # The paddock on the plateau east of the start straight: sheds, trailers, race control, floodlights. A terrace at the
 # straight's height; toward the track (west) the track's own shelf takes over.
 place track_paddock

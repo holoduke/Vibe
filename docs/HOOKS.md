@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1262 hooks.
+1261 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -466,7 +466,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_BODY_RT` | `engine/vk_engine/render/body_rt.cpp` |  | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
 | `VIBE_NO_BODY_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` |  | MetaHuman people, stage 3c: the close-up flaws of the cast (2026-12-08, agent "mh6c") |
 | `VIBE_NO_BODY_STOP` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
-| `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp`, `engine/vk_engine/places/race_track.cpp` | VIBE_NO_BREAK=1: the track's boards, bales and posts merged and solid as before | The race track's tyre walls: loose tyres (2026-12-05, protocol 38) |
+| `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_NO_BREAK=1: nothing breaks (as before) | The race track's tyre walls: loose tyres (2026-12-05, protocol 38) |
 | `VIBE_NO_BRIDGES` | `engine/highway.cpp` |  | Round of 2026-11-22, evening: car park, bridge, lights, screens, quality levels |
 | `VIBE_NO_BUS_BAY` | `engine/highway.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_CALM_MARGIN` | `engine/vk_engine/water/water_wet.cpp` | terrain_rm_main_water.glsl: flow and ripples calm toward the bank | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
@@ -722,7 +722,6 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_NO_TIDE` | `engine/vk_engine/water/water_solver.cpp` |  |  |
 | `VIBE_NO_TRACK` | `engine/highway.cpp`, `engine/race_track.cpp` | VIBE_NO_TRACK=1: the home level without its dirt race track | The dirt race track (2026-12-04) |
-| `VIBE_NO_TRACK_DRESS` | `engine/vk_engine/places/race_track.cpp` | VIBE_NO_TRACK_DRESS=1: the race track as before 2026-12-06 - the first kit only, no cones, drums, bale walls, hoardings, fences, stands (its ramps stay: they... | The race track dressed: loose things, hoardings, half-width ramps (2026-12-06) |
 | `VIBE_NO_TUFTS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/scatter.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUMBLE` | `engine/vk_engine/water/water_spray.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |

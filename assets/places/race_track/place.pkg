@@ -1,0 +1,48 @@
+# THE DIRT RACE TRACK: WHAT STANDS ALONG IT AND IN ITS PADDOCK - a place package (engine/place_package.h; a working
+# copy: no checksums). It was code until 2026-12-13 (vk_engine/places/race_track.cpp place_race_track: every piece of
+# the kit put on the ground at every start, the meshes handed to the places stream). Every file but this one is written
+# by `vibe_placeauthor race_track` (tools/place_pkg/author_main.cpp) from the track's data (assets/world/home.track) and
+# the kit (assets/track/kit.mesh, dress.mesh): run it again when the track, the land or the kit change, then
+# `vibe_placepack assets/places/race_track --far 800` and `vibe_roadbake`. The track's GROUND - banks, berms, jumps -
+# is the same tool's too: height tiles in assets/regions.
+# Behaviour, hooked by the id in code - track.col's marks:
+#   `loose`, `tyres`   what breaks and the tyre walls (vk_engine/places/race_track.cpp hands them to roadside_break.cpp
+#                      and tyre_walls.cpp, with the kit's own pieces)
+#   `slot`, `course`, `gate`   the grid and the gates (vk_engine/places/race_game.cpp)
+# Its place is the level's `race_track` (assets/world/home.places); the pit and the start circle: the package race_pit.
+vibe-place 2
+id race_track
+version 1
+# (the track's box and the paddock, from the place's `at`)
+box plot -262 -262 277 261
+stream far  race_track_far.mesh read 6000 free 7000
+stream main along.mesh   read 1400 free 1700
+stream pad  paddock.mesh read 1400 free 1700
+level near in 1100 out 1250 draw main:* pad:*
+level far draw far:*
+col track.col
+paint track.paint
+# materials: what the yards' table said (vk_engine/places/quarry.cpp kQMats) and the track's own (places/race_track.cpp kTMats)
+material q_black -1 0.02 0.02 0.022
+material q_concrete 24 0.95 0.95 0.92
+material q_galv -2 0.6 0.61 0.62
+material q_lamp_r -1 1 0.1 0.06 glow 3.4 0.3 0.2 day
+material q_lamp_w -1 1 0.97 0.9 glow 3.4 3.3 3
+material q_paint_k -1 0.03 0.03 0.03
+material q_paint_r -1 0.6 0.05 0.04
+material q_paint_w -1 0.82 0.82 0.8
+material q_paint_y -1 0.84 0.62 0.05
+material q_plate -2 0.38 0.39 0.4
+material q_steel -2 0.4 0.41 0.43
+material q_wood 26 0.92 0.82 0.66
+material t_canvas -1 0.84 0.82 0.74
+material t_loo -1 0.05 0.3 0.4
+material t_orange -1 0.9 0.27 0.03
+material t_rust -1 0.15 0.07 0.04
+material q_cabin 40 0.86 0.86 0.82
+material q_cabin_d -1 0.22 0.24 0.25
+material q_clad 40 0.7 0.72 0.7
+material q_glass -3 0.055 0.085 0.095
+material q_seat -1 0.05 0.05 0.055
+material q_tank -1 0.1 0.26 0.13
+material q_tyre -1 0.02 0.02 0.021

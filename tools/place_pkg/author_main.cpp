@@ -1,4 +1,4 @@
-// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_pit] [--water <m>] [--out <assets/places>]
+// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [--water <m>] [--out <assets/places>]
 //
 // THE PLACES THAT WERE BUILT IN CODE AT START-UP, WRITTEN ONCE AS PACKAGES (2026-12-13, agent "pkg2"; the owner: "make
 // all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now vk_engine/places/rocket.cpp
@@ -19,12 +19,20 @@
 //                    tools/signal/make_gate.py's, its people gate.nav)
 //   castle_car_park  assets/places/castle_car_park: slab.mesh (fitted at the lane's join), kerbs.mesh, slab.col -
 //                    beside the wheel stops, bays and paint tools/castle/make_castle_parking.pl writes
+//   race_track       assets/places/race_track: what stands along the dirt track and in its paddock (along.mesh,
+//                    paddock.mesh, track.col with the colliders, the floodlights and - as marks - what breaks, the tyre
+//                    walls, the grid and the gates; track.paint) and assets/regions: the track's ground as height tiles
 //   race_pit         assets/places/race_pit: the mini game's ring on the ground and the pit (assets/track/pit.mesh and
 //                    pit.col of tools/track/make_pit.py, turned along the pit lane), its spots as marks
 #define NOMINMAX
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/race_track.h"
+#include "engine/prop_break.h"
+#include "engine/sector.h"
+#include "engine/globe.h"
+#include "engine/track_dress.h"
+#include "game/race.h"
 #include "engine/region_tile.h"
 #include "engine/resource.h"
 #include "engine/road_joins.h"
@@ -43,6 +51,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -51,6 +61,7 @@ namespace vibe {
 // (the level's and the yards' material tables: vk_engine/places/rocket.cpp kMats, quarry.cpp kQMats)
 void dress_group(game::LevelMesh& m, const std::string& name);
 void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);
+void track_piece_dress(game::LevelMesh& m, const std::string& mat);      // (vk_engine/places/race_track.cpp: the track's own materials, then the yards')
 }  // namespace vibe
 
 using namespace vibe;
@@ -643,6 +654,310 @@ void castle_car_park() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// THE DIRT RACE TRACK (vk_engine/places/race_track.cpp place_race_track, as it was; docs/ARCHITECTURE.md "Step Q").
+// The track is data (assets/world/home.track, engine/race_track.h); what stands along it was put there at every
+// start, piece by piece of the kit (assets/track/kit.mesh, dress.mesh), on the ground as the track shapes it.
+//   WHAT STANDS      (the gantry, the stands, the paddock's sheds, masts ..) is merged by material into along.mesh and
+//                    paddock.mesh, with its boxes and lamps in track.col
+//   WHAT BREAKS      (posts, boards, bales, cones, drums, hoardings, fences, poles ..: places/roadside_break.cpp) and
+//                    THE TYRE WALLS (places/tyre_walls.cpp) stay behaviour: track.col lists them as marks, in the order
+//                    the code made them (a breakable's number is its id on the network) -
+//                      loose <source> <kind> <piece> <x> <y> <z> <fx> <fz> <solid 0|1> <lift>
+//                      tyres <x> <z> <fx> <fz> <side>
+//                    (x, z from the place's `at`; y: the lowest ground under the piece's footprint, from `at`)
+//   THE GRID, THE GATES  marks too: `slot <x> <y> <z> <yaw>` (pole first), `course <length> <start s> <gates>`,
+//                    `gate <k> <x> <z>` (where gate k crosses the line: places/race_game.cpp reads slot and course)
+//   THE MARKINGS     the start line, each slot's bar and number: track.paint
+//   THE GROUND       banks, berms, the kicker, the tabletop, the spectators' banks: race_track::delta over the land,
+//                    written as the region system's height tiles into assets/regions (engine/region_tile.h) - the code
+//                    made the same tiles at every start, for the session.
+void dirt_track() {
+    const race_track::Track* T = race_track::home();
+    if (!T) { std::printf("race_track: no race track - nothing written\n"); return; }
+    Pack P; P.id = "race_track";
+    const places::Place* pl = places::home().find(P.id);
+    P.at = pl && pl->has_at ? pl->at : glm::vec3(std::round(0.5f * (T->box.x + T->box.z)), 76.0f, std::round(0.5f * (T->box.y + T->box.w)));
+    if (!pl || !pl->has_at) std::printf("race_track: the level's place `race_track` has no `at` - add `at %.0f %.0f %.0f` to it (assets/world/home.places)\n", P.at.x, P.at.y, P.at.z);
+    // ---- the ground: the tiles
+    {
+        region::Store store;
+        store.local_dir = "assets/regions";
+        const glm::vec4 b = T->box;
+        const glm::dvec2 c(0.5 * double(b.x + b.z), 0.5 * double(b.y + b.w));
+        const double radius = 0.5 * std::sqrt(double(b.z - b.x) * double(b.z - b.x) + double(b.w - b.y) * double(b.w - b.y)) + 20.0;
+        std::vector<sector::Id> cells;
+        sector::cover(globe::to_planet(globe::Chart{}, c.x, c.y), radius, region::kTileLevel, cells);
+        std::vector<region::Tile> tiles;
+        size_t touched_samples = 0;
+        for (sector::Id id : cells) {
+            region::Tile t(id);      // (the land's own ground under the track: no stored tile - the code found none either)
+            bool touched = false;
+            constexpr int S = region::kTileN - 1;
+            for (int ib = 0; ib < region::kTileN; ++ib)
+                for (int ia = 0; ia < region::kTileN; ++ia) {
+                    const glm::dvec2 p = sector::to_chart(globe::Chart{}, id, double(ia) / S, double(ib) / S);
+                    if (p.x < b.x || p.x > b.z || p.y < b.y || p.y > b.w) continue;
+                    const float d = race_track::delta(*T, float(p.x), float(p.y));
+                    if (d == 0.0f) continue;
+                    t.at(ia, ib) = region::to_sample(float(t.at(ia, ib)) * t.unit_m + d, t.unit_m);
+                    touched = true; ++touched_samples;
+                }
+            if (touched) tiles.push_back(std::move(t));
+        }
+        for (size_t i = 0; i < tiles.size(); ++i)
+            for (size_t j = i + 1; j < tiles.size(); ++j) region::join_tiles(tiles[i], tiles[j]);
+        const auto has = [&](sector::Id id) { for (const region::Tile& t : tiles) if (t.id == id) return true; return false; };
+        int saved = 0;
+        for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  assets/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
+        std::printf("race_track: the ground's finer shape: %d height tiles in assets/regions, %zu samples\n", saved, touched_samples);
+    }
+    // ---- the kit
+    auto groups = game::load_mesh_groups("assets/track/kit.mesh");
+    auto groups2 = game::load_mesh_groups("assets/track/dress.mesh");
+    if (groups.empty() || groups2.empty()) { std::printf("race_track: assets/track/kit.mesh / dress.mesh missing (tools/track/make_track_kit.py, make_track_dress.py) - nothing more written\n"); return; }
+    struct Piece { std::vector<std::pair<std::string, const game::LevelMesh*>> mats; glm::vec3 lo{1e9f}, hi{-1e9f}; };
+    std::map<std::string, Piece> kit;
+    for (auto* gs : { &groups, &groups2 }) for (auto& g : *gs) {
+        const size_t bar = g.name.find('|');
+        if (bar == std::string::npos) continue;
+        const std::string piece = g.name.substr(0, bar), mat = g.name.substr(bar + 1);
+        track_piece_dress(g.mesh, mat);
+        Piece& K = kit[piece];
+        K.mats.push_back({ mat, &g.mesh });
+        K.lo = glm::min(K.lo, g.mesh.bmin); K.hi = glm::max(K.hi, g.mesh.bmax);
+    }
+    struct Set { std::map<std::string, game::LevelMesh> by_mat; size_t n = 0; };
+    Set along, paddock;
+    // The ground a piece stands on: the land and the track's own delta - the sum the tiles give once they are in.
+    auto ground = [&](float x, float z) { return world_ground_height(x, z, g_water, 9) - region::ground_delta(x, z) + race_track::delta(*T, x, z); };
+    std::vector<std::string> marks;      // (loose and tyres, in the code's order; written after the boxes)
+    int n_loose = 0;
+    // put one piece: at (x, z), its +X along `fwd`, its foot at the lowest ground under its footprint; `solid`: its box is a collider
+    auto put = [&](Set& S, const std::string& name, glm::vec2 at, glm::vec2 fwd, bool solid, float sink = 0.05f, float lift = 0.0f) {
+        auto it = kit.find(name);
+        if (it == kit.end()) return glm::vec3(0.0f);
+        const Piece& K = it->second;
+        const glm::vec2 right(-fwd.y, fwd.x);
+        auto plan = [&](float gx, float gz) { return at + fwd * gx + right * gz; };
+        float y = 1e9f;
+        for (float gx : { K.lo.x, 0.5f * (K.lo.x + K.hi.x), K.hi.x }) for (float gz : { K.lo.z, K.hi.z }) { const glm::vec2 q = plan(gx, gz); y = std::min(y, ground(q.x, q.y)); }
+        y -= sink - lift;
+        const glm::vec3 base(at.x, y, at.y);
+        for (const auto& [mat, src] : K.mats) {
+            game::LevelMesh& dst = S.by_mat[mat];
+            if (dst.verts.empty()) {
+                dst.tex_albedo = src->tex_albedo; dst.tex_normal = src->tex_normal; dst.tint = src->tint; dst.fallback = src->fallback;
+                dst.emissive = src->emissive; dst.full_emissive = src->full_emissive; dst.lit_by_day = src->lit_by_day; dst.relief = src->relief;
+            }
+            const uint32_t o = uint32_t(dst.verts.size());
+            for (const game::LevelVertex& v : src->verts) {
+                game::LevelVertex w = v;
+                const glm::vec2 q = plan(v.p.x, v.p.z), n = fwd * v.n.x + right * v.n.z;
+                w.p = glm::vec3(q.x, y + v.p.y, q.y);
+                w.n = glm::vec3(n.x, v.n.y, n.y);
+                dst.verts.push_back(w);
+            }
+            for (uint32_t i : src->idx) dst.idx.push_back(o + i);
+        }
+        if (solid) {
+            glm::vec2 lo(1e9f), hi(-1e9f);
+            for (float gx : { K.lo.x, K.hi.x }) for (float gz : { K.lo.z, K.hi.z }) { const glm::vec2 q = plan(gx, gz); lo = glm::min(lo, q); hi = glm::max(hi, q); }
+            P.box(glm::vec3(lo.x, y - 0.3f, lo.y), glm::vec3(hi.x, y + K.hi.y, hi.y));
+        }
+        ++S.n;
+        return base;
+    };
+    // a loose one: a mark (the game hangs it on what breaks, with its walkers' box - places/race_track.cpp)
+    auto put_loose = [&](const std::string& name, glm::vec2 at, glm::vec2 fwd, bool solid, prop_break::Source src, prop_break::Kind kind, float lift = 0.0f) {
+        auto it = kit.find(name);
+        if (it == kit.end()) return;
+        const Piece& K = it->second;
+        const glm::vec2 right(-fwd.y, fwd.x);
+        float y = 1e9f;
+        for (float gx : { K.lo.x, 0.5f * (K.lo.x + K.hi.x), K.hi.x }) for (float gz : { K.lo.z, K.hi.z }) { const glm::vec2 q = at + fwd * gx + right * gz; y = std::min(y, ground(q.x, q.y)); }
+        char b[256];
+        std::snprintf(b, sizeof(b), "loose %d %d %s %.4f %.4f %.4f %.7f %.7f %d %.3f", int(src), int(kind), name.c_str(), at.x - P.at.x, y - P.at.y, at.y - P.at.z, fwd.x, fwd.y, solid ? 1 : 0, lift);
+        marks.emplace_back(b);
+        ++n_loose;
+    };
+    std::vector<glm::vec2> tyre_at;      // (the walls handed over so far: tyre_walls::near_one)
+    auto tyre_near = [&](glm::vec2 at, float r) { for (const glm::vec2& w : tyre_at) if (glm::distance(w, at) < r) return true; return false; };
+    auto tyre_add = [&](glm::vec2 at, glm::vec2 fwd, float side) {
+        char b[160];
+        std::snprintf(b, sizeof(b), "tyres %.4f %.4f %.7f %.7f %.0f", at.x - P.at.x, at.y - P.at.z, fwd.x, fwd.y, side);
+        marks.emplace_back(b);
+        tyre_at.push_back(at);
+    };
+    const float hw = race_track::half_width(T[0]), verge = highway::kVerge * T->width;
+    constexpr float kTyreOff = 1.1f;      // (a tyre wall's stacks' middles: this far past the firm dirt's edge - tyre_walls.cpp)
+    auto along_at = [&](float s, float d, glm::vec2& fwd) { const glm::vec3 c = race_track::at(*T, s, &fwd); return glm::vec2(c.x, c.z) + glm::vec2(-fwd.y, fwd.x) * d; };
+    std::vector<glm::vec2> walled;      // s0, s1 (stretches already walled: no posts there)
+    auto in_walled = [&](float s) { for (const glm::vec2& w : walled) { float x = std::fmod(s - w.x + 2.0f * T->length, T->length); if (x <= w.y - w.x) return true; } return false; };
+    P.col.push_back("# what stands: its boxes");
+    // THE TIGHT BENDS: a tyre wall along the outside, boards before them
+    int walls = 0, boards = 0;
+    for (const race_track::Corner& c : race_track::corners(*T, 80.0f)) {
+        const float out = c.dir > 0 ? -1.0f : 1.0f;            // (a right-hand bend's outside is its left)
+        if (c.r < 30.0f) {                                      // (the hairpins and the tightest bends)
+            const float s0 = c.s0 - 10.0f, s1 = c.s1 + 12.0f;
+            walled.push_back(glm::vec2(s0, s1));
+            // (loose stacks of real tyres AT THE TRACK'S EDGE: the stacks' middles kTyreOff past the firm dirt, the
+            //  pieces 2.4 m apart along the wall itself, not along the line: the outside of a bend is longer)
+            glm::vec2 last(1e9f);
+            for (float s = s0; s <= s1; s += 0.1f) {
+                glm::vec2 f; const glm::vec2 p = along_at(s, out * (hw + kTyreOff), f);
+                if (glm::distance(p, last) < 2.4f) continue;
+                last = p;
+                if (tyre_near(p, 2.3f)) continue;      // (where two bends' walls meet: no stack in another)
+                tyre_add(p, f, out);
+                ++walls;
+            }
+        }
+        if (c.r < 60.0f) {
+            for (float back : { 45.0f, 80.0f }) {
+                glm::vec2 f; const glm::vec2 p = along_at(c.s0 - back, out * (verge + 1.5f), f);
+                put_loose(c.dir > 0 ? "board_r" : "board_l", p, f, true, prop_break::Source::TrackBoard, prop_break::Kind::CornerBoard); ++boards;
+            }
+        }
+    }
+    // THE JUMPS: straw bales either side of the run-up and of the landing
+    int bales = 0;
+    for (const race_track::Lip& l : race_track::lips(*T))
+        for (float ds : { -10.0f, -2.0f, 18.0f, 26.0f })
+            for (float side : { -1.0f, 1.0f }) { glm::vec2 f; const glm::vec2 p = along_at(l.s + ds, side * (hw + 4.2f), f); put_loose("bale", p, f, true, prop_break::Source::TrackBale, prop_break::Kind::Bale); ++bales; }
+    // THE GANTRY over the start / finish line (its legs are solid); MARKER POSTS every 25 m either side
+    const float s_start = race_track::start_s(*T);
+    { glm::vec2 f; const glm::vec2 p = along_at(s_start, 0.0f, f); put(along, "gantry", p, f, false);
+      const glm::vec2 r(-f.y, f.x);
+      for (float side : { -9.0f, 9.0f }) { const glm::vec2 q = p + r * side; const float y = ground(q.x, q.y); P.box(glm::vec3(q.x - 0.7f, y - 0.3f, q.y - 0.7f), glm::vec3(q.x + 0.7f, y + 7.0f, q.y + 0.7f)); } }
+    // THE START / FINISH LINE AND THE GRID, PAINTED: a white band 0.6 m deep across the track under the gantry, and at
+    // every grid slot a bar across the slot ahead of the car's nose with its number before it, read by its driver.
+    const std::vector<race_track::Slot> slots = race_track::grid_slots(*T);
+    {
+        char b[256];
+        glm::vec2 f; const glm::vec2 p = along_at(s_start, 0.0f, f);
+        const glm::vec2 r(-f.y, f.x);
+        const float half = hw + 0.3f;
+        std::string line = "polyline 0.60 white wear 0.35 n 13";
+        for (int k = -6; k <= 6; ++k) { const glm::vec2 q = p + r * (half * float(k) / 6.0f); std::snprintf(b, sizeof(b), "  %.3f %.3f %.3f", q.x - P.at.x, ground(q.x, q.y) - P.at.y, q.y - P.at.z); line += b; }
+        P.paint.push_back("# the start / finish line");
+        P.paint.push_back(line);
+        P.paint.push_back("# the grid: a bar ahead of each slot, its number before it");
+        int n = 0;
+        for (const race_track::Slot& sl : slots) {
+            const glm::vec2 fw(std::sin(sl.yaw), -std::cos(sl.yaw)), rt(-fw.y, fw.x);
+            const glm::vec2 c = glm::vec2(sl.p.x, sl.p.z) + fw * 2.9f;           // (a hand ahead of the nose of a car on it)
+            const glm::vec2 a = c - rt * 1.2f, e = c + rt * 1.2f, m = c + fw * 1.3f;
+            std::snprintf(b, sizeof(b), "line %.3f %.3f %.3f  %.3f %.3f %.3f  0.25 white wear 0.35", a.x - P.at.x, ground(a.x, a.y) - P.at.y, a.y - P.at.z, e.x - P.at.x, ground(e.x, e.y) - P.at.y, e.y - P.at.z);
+            P.paint.push_back(b);
+            std::snprintf(b, sizeof(b), "text %.3f %.3f %.3f  %.5f  1.40 white wear 0.35 \"%d\"", m.x - P.at.x, ground(m.x, m.y) - P.at.y, m.y - P.at.z, sl.yaw, ++n);
+            P.paint.push_back(b);
+        }
+    }
+    int posts = 0;
+    for (float s = 0.0f; s < T->length; s += 25.0f) {
+        if (in_walled(s) || std::abs(s - s_start) < 8.0f) continue;
+        for (float side : { -1.0f, 1.0f }) { glm::vec2 f; const glm::vec2 p = along_at(s, side * (verge + 0.6f), f); if (race_track::pit_distance(*T, p.x, p.y) < race_track::pit_half_width() + 0.6f) continue; put_loose("post", p, f, false, prop_break::Source::TrackPost, prop_break::Kind::MarkerPost); ++posts; }
+    }
+    // THE DRESSING (engine/track_dress.h): where the rules put each thing. One that stands goes into the track's mesh
+    // with a box; a loose one is a mark (its kind's numbers: prop_break.h).
+    std::vector<glm::vec2> guard_pts;      // (what gets tyres between it and the track, below)
+    int dress_n[int(track_dress::What::kCount)] = {};
+    auto place = [&](const track_dress::Thing& th, Set& S) {
+        using W = track_dress::What; using K = prop_break::Kind; using Sr = prop_break::Source;
+        ++dress_n[int(th.what)];
+        if (th.what == W::Stand) { put(S, th.piece, th.p, th.fwd, th.walk, 0.10f); guard_pts.push_back(th.p); return; }
+        Sr src = Sr::TrackBale; K kind = K::StrawBale;
+        switch (th.what) {
+        case W::Cone:      kind = K::Cone; break;
+        case W::Barrel:    kind = K::Barrel; break;
+        case W::StrawBale: kind = K::StrawBale; break;
+        case W::Crate:     kind = K::Crate; break;
+        case W::Pallet:    kind = K::Pallet; break;
+        case W::Hoarding:  src = Sr::TrackBoard; kind = K::Hoarding; break;
+        case W::Fence:     src = Sr::TrackBoard; kind = K::FencePanel; break;
+        case W::DistBoard: src = Sr::TrackBoard; kind = K::CornerBoard; break;
+        case W::FlagPole:  src = Sr::TrackPost; kind = K::FlagPole; break;
+        case W::LightPole: src = Sr::TrackPost; kind = K::LightPole; break;
+        default: break;
+        }
+        put_loose(th.piece, th.p, th.fwd, th.walk, src, kind, th.lift);
+    };
+    for (const track_dress::Thing& th : track_dress::make(*T)) place(th, along);
+    // THE PADDOCK and the file's other props
+    int props = 0, lamps = 0;
+    for (const race_track::Prop& pr : T->props) {
+        const glm::vec2 f(std::sin(pr.yaw), -std::cos(pr.yaw));
+        // (a cluster of loose things - pallets, crates, drums, cones, bales - or a piece of the dressing)
+        if (std::vector<track_dress::Thing> cl; track_dress::cluster(pr, cl)) { for (const auto& th : cl) place(th, along); ++props; continue; }
+        if (kit.find(pr.kind) == kit.end()) continue;
+        if (pr.kind == "tent") {        // (an awning: open under its canvas - its four legs are what is solid)
+            const glm::vec3 b = put(along, pr.kind, pr.p, f, false, 0.10f);
+            const glm::vec2 r(-f.y, f.x);
+            for (float gx : { -3.0f, 3.0f }) for (float gz : { -2.0f, 2.0f }) { const glm::vec2 q = pr.p + f * gx + r * gz; P.box(glm::vec3(q.x - 0.08f, b.y - 0.3f, q.y - 0.08f), glm::vec3(q.x + 0.08f, b.y + 2.3f, q.y + 0.08f)); }
+            ++props; continue;
+        }
+        if (pr.kind != "flag" && pr.kind != "catchf") guard_pts.push_back(pr.p);
+        const bool in_paddock = pr.p.x >= T->paddock.x && pr.p.x <= T->paddock.z && pr.p.y >= T->paddock.y && pr.p.y <= T->paddock.w;
+        const glm::vec3 b = put(in_paddock ? paddock : along, pr.kind, pr.p, f, pr.kind != "flag", pr.kind == "light" ? 0.25f : 0.10f);
+        if (pr.kind == "light") { P.light(b + glm::vec3(0.0f, 11.4f, 0.0f)); ++lamps; }
+        ++props;
+    }
+    // TYRES IN FRONT OF WHAT A CAR MUST NOT HIT: a floodlight's mast, a shed, the gantry's legs within 9 m of the firm
+    // dirt get a wall of two pieces between them and the track, at the edge (or just before the thing)
+    {
+        auto guard = [&](glm::vec2 at) {
+            race_track::Near n;
+            if (!race_track::nearest(*T, at.x, at.y, hw + 10.0f, n)) return;
+            const float e = std::abs(n.d) - hw;
+            if (e < 0.3f || e > 9.0f) return;
+            const float side = n.d > 0.0f ? 1.0f : -1.0f;
+            const float d = side * std::max(hw + 0.4f, std::min(hw + kTyreOff, std::abs(n.d) - 0.9f));
+            for (float ds : { -1.2f, 1.2f }) {
+                glm::vec2 f; const glm::vec2 p = along_at(n.s + ds, d, f);
+                if (tyre_near(p, 2.3f)) continue;
+                tyre_add(p, f, side);
+                ++walls;
+            }
+        };
+        for (const glm::vec2& gp : guard_pts) guard(gp);
+        { glm::vec2 f; const glm::vec2 p = along_at(s_start, 0.0f, f); const glm::vec2 r(-f.y, f.x); guard(p + r * 9.0f); guard(p - r * 9.0f); }
+    }
+    // ---- the marks
+    P.col.push_back("# WHAT BREAKS AND THE TYRE WALLS (marks: vk_engine/places/race_track.cpp reads them, the loader skips them), in the");
+    P.col.push_back("# order they are handed over - a breakable's number is its id on the network:");
+    P.col.push_back("#   loose <source> <kind> <piece> <x> <y> <z> <fx> <fz> <solid 0|1> <lift>   (engine/prop_break.h Source, Kind; the kit's piece;");
+    P.col.push_back("#         y: the lowest ground under its footprint; fx fz: its +X on the ground plan)");
+    P.col.push_back("#   tyres <x> <z> <fx> <fz> <side>   (a 2.4 m piece of tyre wall: its middle, the way along the track, which side of the line)");
+    for (const std::string& m : marks) P.col.push_back(m);
+    P.col.push_back("# THE GRID AND THE GATES (marks: vk_engine/places/race_game.cpp reads `slot` and `course`):");
+    P.col.push_back("#   slot <x> <y> <z> <yaw>: a grid slot, pole first (yaw: the game's, radians); course <lap m> <the line's s> <gates>;");
+    P.col.push_back("#   gate <k> <x> <z>: where gate k crosses the track's line (gate <gates - 1> is the start / finish line)");
+    for (const race_track::Slot& sl : slots) P.line(P.col, "slot %.4f %.4f %.4f %.6f", sl.p.x - P.at.x, sl.p.y - P.at.y, sl.p.z - P.at.z, sl.yaw);
+    const vibe::game::race::Course C = vibe::game::race::course_of(*T);
+    P.line(P.col, "course %.4f %.4f %d", C.length, C.start_s, C.gates);
+    for (int k = 0; k < C.gates; ++k) { const glm::vec3 g = race_track::at(*T, C.start_s + C.gate_at(k)); P.line(P.col, "gate %d %.3f %.3f", k, g.x - P.at.x, g.z - P.at.z); }
+    // ---- the files
+    std::vector<Grp> ga, gp;
+    std::vector<std::string> mats;
+    for (auto& [mat, m] : along.by_mat) { mats.push_back(material(mat, m)); ga.push_back({ mat, std::move(m) }); }
+    for (auto& [mat, m] : paddock.by_mat) { const std::string l = material(mat, m); if (std::find(mats.begin(), mats.end(), l) == mats.end()) mats.push_back(l); gp.push_back({ mat, std::move(m) }); }
+    std::vector<Grp*> pa, pp;
+    size_t tris = 0;
+    for (Grp& g : ga) { pa.push_back(&g); tris += g.m.idx.size() / 3; }
+    for (Grp& g : gp) { pp.push_back(&g); tris += g.m.idx.size() / 3; }
+    put_mesh(P.dir() + "/along.mesh", pa, P.at);
+    put_mesh(P.dir() + "/paddock.mesh", pp, P.at);
+    put_lines(P.dir() + "/track.col", kColHead, P.col);
+    put_lines(P.dir() + "/track.paint", "vibe-paint 1\nwear_seed 2335\n# The dirt race track's markings on the ground, in the place's frame. Written by vibe_placeauthor.\n", P.paint);
+    put_lines(P.dir() + "/materials.txt", "", mats);
+    std::printf("race_track at (%.0f, %.0f, %.0f) '%s': %.0f m a lap; %d tyre wall pieces, %d corner boards, %d bales, %d marker posts, the gantry; %d props; %zu triangles that stand, %d loose things, %d floodlights, %zu slots, %d gates\n",
+                P.at.x, P.at.y, P.at.z, T->name.c_str(), double(T->length), walls, boards, bales, posts, props, tris, n_loose, lamps, slots.size(), C.gates);
+    std::printf("  box plot %.0f %.0f %.0f %.0f   (the track's box and the paddock, from `at`)\n", std::floor(std::min(T->box.x, T->paddock.x) - P.at.x), std::floor(std::min(T->box.y, T->paddock.y) - P.at.z),
+                std::ceil(std::max(T->box.z, T->paddock.z) - P.at.x), std::ceil(std::max(T->box.w, T->paddock.w) - P.at.z));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // THE MINI GAME'S RING AND PIT (race_game.cpp minigame_place, as it was): the start circle's lit ring on the ground as
 // it lies with four posts, and the pit - tools/track/make_pit.py's piece (assets/track/pit.mesh, pit.col, in its own
 // frame: x along the track, z away from it) set on the pit lane, turned along it. A package's model is not turned
@@ -813,9 +1128,9 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--water") && i + 1 < argc) g_water = std::strtof(argv[++i], nullptr);
         else if (!std::strcmp(argv[i], "--out") && i + 1 < argc) g_out = argv[++i];
         else if (argv[i][0] != '-') what.push_back(argv[i]);
-        else { std::fprintf(stderr, "usage: vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_pit] [--water <m>] [--out <assets/places>]\n"); return 2; }
+        else { std::fprintf(stderr, "usage: vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [--water <m>] [--out <assets/places>]\n"); return 2; }
     }
-    if (what.empty()) what = { "control_house", "launch_car_park", "castle_car_park", "race_pit" };
+    if (what.empty()) what = { "control_house", "launch_car_park", "castle_car_park", "race_track", "race_pit" };
     // (the roads as the game has them: the shipped bake when it is one of today's inputs, else today's search)
     {
         std::ifstream f(res::where(highway::roadnet::kFile), std::ios::binary);
@@ -829,6 +1144,7 @@ int main(int argc, char** argv) {
         else if (w == "launch_car_park") launch_car_park();
         else if (w == "castle_car_park") castle_car_park();
         else if (w == "race_pit") race_pit();
+        else if (w == "race_track") dirt_track();
         else { std::fprintf(stderr, "vibe_placeauthor: `%s` is not a place this tool writes\n", w.c_str()); return 2; }
     }
     return 0;

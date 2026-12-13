@@ -12622,11 +12622,51 @@ by box at every start, on the ground as the road builder and the land's formula 
   string); `assets/track/pit.mesh` / `pit.col` stay where `make_pit.py` writes them, as the tool's source - the game
   no longer reads them; the new packages have no navmesh (`vibe_navbake`) - people walked there by their sites
   before, and still do.
-- **Next (the dirt track)**: `places/race_track.cpp` still sets the track's walls, boards, posts, bales, gantry and
+- **Next (the dirt track; done the same day: "Step Q")**: `places/race_track.cpp` still sets the track's walls, boards, posts, bales, gantry and
   paddock in code, and `race_track::delta` is its ground. As a package it needs what the pit needed and more: a model
   that follows a line (the tool can bake it - `vibe_placeauthor` already loads the track), the tyre walls and what
   breaks as data, the grid slots and gates as marks, and the track's ground as the package's own `ground` rule or a
   streamed height tile.
+
+### Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2")
+
+Batch 3. `places/race_track.cpp place_race_track` put every piece of the track's kit on the ground at every start,
+merged what stands into two sets of meshes for the places stream, handed what breaks to `roadside_break.cpp` and the
+tyre walls to `tyre_walls.cpp`, painted the grid, and made the track's ground - banks, berms, jumps - as height
+tiles for the session on a worker.
+
+- **What stands** - the gantry, stands, tents, sheds, trailers, race control, the floodlight masts - is the place
+  package `assets/places/race_track` (`along.mesh`, `paddock.mesh`, `track.col`: 49 boxes and 6 lamps;
+  `track.paint`: the start line, each grid slot's bar and number; `race_track_far.mesh`). The level's place
+  `race_track` (home.places) has an `at` for it.
+- **What breaks and the tyre walls stay behaviour, fed from the sidecar**: `track.col` lists them as marks in the
+  order the code made them (a breakable's number is its id on the network - the protocol is unchanged):
+  `loose <source> <kind> <piece> <x> <y> <z> <fx> <fz> <solid> <lift>` (945: posts, boards, bales, cones, drums,
+  hoardings, fences, poles, crates, pallets; y is the lowest ground under the piece's footprint) and
+  `tyres <x> <z> <fx> <fz> <side>` (192 pieces of 2.4 m). `place_race_track` is now 60 lines: it reads those lines,
+  gives each loose one the kit's piece (`assets/track/kit.mesh`, `dress.mesh` - still the breakables' models) and its
+  walkers' box, and hands each tyre piece over with the ground as it is.
+- **The grid and the gates are marks too**: `slot <x> <y> <z> <yaw>` (8, pole first), `course <lap> <the line's s>
+  <gates>`, `gate <k> <x> <z>` (12). `race_game.cpp` reads `slot` and `course`; a test holds them to the track's own
+  rules (`race_track::grid_slots`, `race::course_of`), which stand in when the package is not there.
+- **The ground: height tiles that ship** (`assets/regions`, new: three `h_2-14-*.vht` of 513 x 513 samples and their
+  coarser copies, 3.2 MB). The place format's ground rules (`ground flat / slope / sink / stored`) cannot say a
+  berm; the region system's tiles can, the code already wrote exactly these tiles into the store's session at every
+  start, and the streamer finds a file as it found those. So the tool writes them once (the land's own ground has
+  no stored tile there: the tile is the track's delta). A test compares every sample of the three tiles with
+  `race_track::delta` on the tiles' own 1.2 m grid: identical (a tile's edge samples may be its neighbour's, a
+  sixty-fourth of a metre). KNOWN EDGES: `VIBE_NO_TRACK=1` no longer takes the banks away (the tiles are files); a
+  tile of the same sector in a player's region cache would stand in front of the shipped one - nothing writes one
+  today (craters are the session's).
+- **The tool**: `vibe_placeauthor race_track` (the code, moved: `tools/place_pkg/author_main.cpp`). Run it again when
+  `home.track`, the land or the kit change, then `vibe_placepack assets/places/race_track --far 800` and
+  `vibe_roadbake`.
+- **Hooks that went**: `VIBE_NO_TRACK_DRESS` and, for the track, `VIBE_NO_BREAK` / `VIBE_TYRES_OLD` (they merged the
+  loose pieces and the old solid tyre walls into the track's mesh at start-up: there is no start-up build to switch).
+- **`state/place_stream.h` is not retired**: the castle (2 parts, built in `game/level.cpp`) still goes through the
+  places stream. It is its last user.
+- **Tests** `[pkgcode][track]`: the counts above; the slots, course and gates against the track's rules; every
+  breakable's line well-formed; the shipped tiles against the delta.
 
 ### A scene's clear: parked cars and the NPC world's people out of a story scene's picture (2026-12-13, agent "pkg2")
 
