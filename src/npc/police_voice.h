@@ -98,6 +98,25 @@ struct Bank {
 
 struct Say { int voice = -1, clip = -1; };
 
+// ON THE WIRE (2026-12-13 review): the host's word "that officer says this" is an Event::NpcFire without a way, and an
+// NpcFire goes only to the clients within 1.5 km of its place `a` (net/car_interest.h event_near_only). The line's
+// numbers were in `a` - read as a place near the world's origin, so a client further than 1.5 km from there (the tower,
+// Shoreside) never heard an officer. Now `a` is the officer's place and the numbers travel in the event's one free
+// float: voice (6 bits) | group (4) | recording (6) | tenths of a second from now (7) - under 2^23, exact in a float.
+inline float pack_said(int voice, Line l, int clip, float after_s) {
+    const int t = std::clamp(int(after_s * 10.0f + 0.5f), 0, 127);
+    return float((voice & 63) | ((int(l) & 15) << 6) | ((clip & 63) << 10) | (t << 16));
+}
+inline bool unpack_said(float f, int& voice, Line& l, int& clip, float& after_s) {
+    if (!(f >= 0.0f && f < 8388608.0f) || f != float(int(f))) return false;
+    const int c = int(f);
+    voice = c & 63; clip = (c >> 10) & 63; after_s = float((c >> 16) & 127) * 0.1f;
+    const int g = (c >> 6) & 15;
+    if (g >= kLines) return false;
+    l = Line(g);
+    return true;
+}
+
 class Chooser {
 public:
     // May this officer say a line of this group now, and which recording. seconds: how long a line lasts (the recording's,

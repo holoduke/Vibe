@@ -314,7 +314,11 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         const int view = int(e.to);
         if (view < 0 || view >= npc::kMaxViews) return;
         const glm::vec3 o(e.a[0], e.a[1], e.a[2]), d(e.b[0], e.b[1], e.b[2]);
-        if (glm::dot(d, d) < 1e-6f) { police_voice::heard(uint32_t(view), int(e.a[0]), npc::voice::Line(std::clamp(int(e.a[1]), 0, npc::voice::kLines - 1)), int(e.a[2]), e.v); return; }      // (POLICE VOICES: an NpcFire without a way = that officer speaks - a = voice, group, recording, v = seconds from now)
+        if (glm::dot(d, d) < 1e-6f) {      // (POLICE VOICES: an NpcFire without a way = that officer speaks - a = where he stands, v = npc/police_voice.h pack_said)
+            int voice = 0, clip = 0; float after = 0.0f; npc::voice::Line line = npc::voice::Line::Challenge;
+            if (npc::voice::unpack_said(e.v, voice, line, clip, after)) police_voice::heard(uint32_t(view), voice, line, clip, after);
+            return;
+        }
         if (glm::dot(d, d) < 0.5f) return;
         if (W.aim_until.size() < size_t(npc::kMaxViews)) { W.aim_until.assign(size_t(npc::kMaxViews), -1.0f); W.aim_at.assign(size_t(npc::kMaxViews), glm::vec3(0.0f)); }
         W.aim_until[size_t(view)] = float(W.clock) + kAimShow; W.aim_at[size_t(view)] = o + d * 30.0f;
@@ -547,7 +551,11 @@ void VulkanEngine::wanted_tick(float dt) {
         if (A.reload > 0.0f) A.reload -= dt;
         if (cop) {
             npc::duty::In di;
-            di.stars = tg ? stars_of(tg->id) : 0; di.fire_from = from; di.sees = sees; di.dist = td;
+            di.stars = tg ? stars_of(tg->id) : 0; di.fire_from = from; di.sees = sees;
+            // (officer_duty.h's distances are flat, as the arrest's clock's: chest to feet read 2.55 m at the 2.2 m he stops at and
+            //  3.0 m with a kerb between - over kArrestM, so he never said "under arrest" before the bust. A height apart beyond
+            //  a step's still counts: a floor above is not at arm's length.)
+            di.dist = tg ? std::hypot(glm::distance(glm::vec2(tg->chest.x, tg->chest.z), glm::vec2(v.pos.x, v.pos.z)), std::max(0.0f, std::abs(tg->chest.y - 1.2f - v.pos.y) - 0.6f)) : td;
             if (tg) { di.speed = glm::length(glm::vec2(tg->vel.x, tg->vel.z)); di.can_arrest = !tg->in_car || (tg->local && di.speed < npc::duty::kStillV); }
             const npc::duty::Do was = A.duty.st;
             const npc::duty::Out du = A.duty.tick(di, dt);
@@ -560,7 +568,12 @@ void VulkanEngine::wanted_tick(float dt) {
                 if (du.arrest_call) hud_notice("DON'T MOVE - YOU ARE UNDER ARREST", 2.5f);
             }
             if (lg() && du.what != was) log::infof("[wanted] officer %zu: duty %s -> %s (%.1f m, %d star(s), sees %d, pistol %s)", i, npc::duty::name(was), npc::duty::name(du.what), double(tg ? td : -1.0f), di.stars, int(sees), du.gun_out ? "out" : "holstered");
-        } else if (A.duty.st != npc::duty::Do::Idle || A.drawn) { A.duty = npc::duty::Duty(); A.drawn = false; }      // (in his car again, busy, gone: the car's step put the pistol away)
+        } else if (A.duty.st != npc::duty::Do::Idle || A.drawn) {
+            // (in his car again, busy, gone. The car's step puts the pistol away for one who gets in; one who goes back to his
+            //  task at a scene kept it in his hands - notes and pointing with a pistol - until told here: 2026-12-13)
+            if (A.drawn && !A.fighting) npc_->officer_gun(int(i), false);
+            A.duty = npc::duty::Duty(); A.drawn = false;
+        }
         // ---- THE FIGHT (npc/combat_ai.h): where he goes, whether he may fire now
         npc::combat::Sense se;
         se.hostile = able && hostile;
@@ -817,7 +830,9 @@ void VulkanEngine::wanted_tick(float dt) {
         if (net_)
             for (const police_voice::Told& x : told) {
                 net::Event e{}; e.kind = net::Event::NpcFire; e.from = self; e.to = x.view;
-                e.a[0] = float(x.say.voice); e.a[1] = float(int(x.line)); e.a[2] = float(x.say.clip); e.v = x.after_s;
+                // (a = where he stands: the host sends an NpcFire only to the clients near its place - npc/police_voice.h pack_said)
+                if (x.view < npc_views_.size()) { const glm::vec3 at = npc_views_[x.view].pos; e.a[0] = at.x; e.a[1] = at.y; e.a[2] = at.z; }
+                e.v = npc::voice::pack_said(x.say.voice, x.line, x.say.clip, x.after_s);
                 net_->send_event(e);
             }
     }

@@ -12,6 +12,7 @@
 #include "engine/vk_engine/people/police_voice.h"
 
 #include "engine/audio.h"
+#include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/sound_space.h"
 #include "engine/vk_engine/state/people.h"
@@ -54,6 +55,7 @@ struct PClip { std::vector<int16_t> pcm; float seconds = 0.0f; };
 
 // (a worker) one recording, mono at kRate
 std::shared_ptr<PClip> load_clip(std::string path) {
+    jobs::Background bg;      // (engine/jobs.h STREAMING: twelve of these start at once when an officer's voice is first wanted)
     int rate = 0, ch = 0;
     std::vector<int16_t> all;
     if (!AudioEngine::decode_file(path.c_str(), rate, ch, all) || ch < 1 || rate < 8000) { log::warnf("[polvoice] %s could not be read", path.c_str()); return nullptr; }
@@ -84,9 +86,11 @@ struct Reader {
     uint32_t seen = 0; size_t pos = 0; int wait = 0;
     nv::RadioTone tone;
     size_t read(float* out, size_t n) {
-        const uint32_t sq = seq.load(std::memory_order_acquire);
+        // (the recording and its number read as a pair: start() stores the recording, then the number - with the number read
+        //  first a block could play the NEW recording from the OLD one's position, a click at a line's start)
+        uint32_t sq; const PClip* c;
+        do { sq = seq.load(std::memory_order_acquire); c = clip.load(std::memory_order_acquire); } while (sq != seq.load(std::memory_order_acquire));
         if (sq != seen) { seen = sq; pos = 0; wait = late.load(std::memory_order_relaxed); }
-        const PClip* c = clip.load(std::memory_order_acquire);
         const size_t len = c ? c->pcm.size() : 0;
         for (size_t i = 0; i < n; ++i) {
             float x = 0.0f;
@@ -271,6 +275,7 @@ int nearest(std::span<const npc::View> views, glm::vec3 p, float r, bool any_pol
         const npc::View& v = views[k];
         if (!(any_police ? (v.kind == npc::Kind::Person && npc::is_police(v.look)) : on_foot(v))) continue;
         if (not_at && glm::distance(v.pos, *not_at) < 1.0f) continue;
+        if (std::abs(v.pos.y - p.y) > 2000.0f) continue;      // (an officer who was killed is kept far under the ground until he is brought back: npc.cpp - he reports nothing)
         const float d = glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(p.x, p.z));
         if (d < bd) { bd = d; best = int(k); }
     }

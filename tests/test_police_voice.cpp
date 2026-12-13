@@ -152,3 +152,25 @@ TEST_CASE("police voices: a shout carries to about 80 m outdoors", "[polvoice]")
     CHECK(g80 > 0.015f); CHECK(g80 < g60);
     CHECK(sound_space::gain(100.0f, shout) == 0.0f);
 }
+
+TEST_CASE("police voices: a line's numbers cross the wire in one float, whatever the voice, group, recording and delay", "[polvoice]") {
+    // (2026-12-13 review: they travelled in the event's place, which the host reads to send it only to clients near by -
+    //  a client beyond 1.5 km of the world's origin never heard an officer. The place is the officer's now.)
+    for (int voice = 0; voice < 12; ++voice)
+        for (int g = 0; g < nv::kLines; ++g)
+            for (int clip : { 0, 1, 5, 63 })
+                for (float after : { 0.0f, 0.3f, 4.0f, 10.0f }) {
+                    const float f = nv::pack_said(voice, nv::Line(g), clip, after);
+                    REQUIRE(f == float(int(f)));                     // a whole number a float holds exactly
+                    int v2 = -1, c2 = -1; float a2 = -1.0f; nv::Line l2 = nv::Line::Count;
+                    REQUIRE(nv::unpack_said(f, v2, l2, c2, a2));
+                    CHECK(v2 == voice); CHECK(int(l2) == g); CHECK(c2 == clip);
+                    CHECK(std::abs(a2 - after) < 0.051f);
+                }
+    int v = 0, c = 0; float a = 0.0f; nv::Line l = nv::Line::Challenge;
+    CHECK_FALSE(nv::unpack_said(-1.0f, v, l, c, a));                 // nonsense off the wire is refused
+    CHECK_FALSE(nv::unpack_said(0.5f, v, l, c, a));
+    CHECK_FALSE(nv::unpack_said(1e12f, v, l, c, a));
+    CHECK_FALSE(nv::unpack_said(std::nanf(""), v, l, c, a));
+    CHECK_FALSE(nv::unpack_said(float(15 << 6), v, l, c, a));        // a group that does not exist
+}
