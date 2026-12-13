@@ -51,6 +51,8 @@ struct Scenario {
     float scene_view_rate = 0.0f;         // (the player's own view turning meanwhile, rad/s - the film camera)
     float scene_ground_below = 0.0f;      // (the ground the animator is given this far under the feet - in the game a scene's floor not in the ground probe: 0.66 m)
     bool  scene_empty_hands = false;      // (nothing held - as the scene draws him; else the rifle, as his game holds it)
+    bool  scene_turn = false;             // ("lean") the story session's plaza walk: off at 1.7 m/s, turned 105 degrees slowing to a stop, off again to 2.2 m/s
+    bool  scene_ride = false;             // ("lean") walked, then carried 40 m in a clip (the bus: seated, standing up), then walked again - the plaza lean
 };
 
 const std::vector<Scenario>& scenarios();

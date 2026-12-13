@@ -317,6 +317,22 @@ TEST_CASE("gait: a story scene's walk is upright at both paces", "[anim][gait][s
     }
 }
 
+TEST_CASE("gait: walking off after a ride in a clip is upright - also on a raised floor", "[anim][gait][scene]") {
+    // (2026-12-13, "lean": the story's plaza walk 18 - 25 degrees over, the hips 0.5 m beside the feet - the foot locks from before
+    //  he sat in the bus came back stale when he walked off. Measured before the fix: the figure 10.6 degrees, the hips 0.27 m)
+    const AnimationSet* set = lafan();
+    if (!set) set = shipped();
+    if (!set) { WARN("no animation set: skipped"); return; }
+    for (const char* name : { "scene_ride", "scene_ride_floor", "scene14_floor" }) {
+        INFO(name);
+        const gait::Metrics m = gait::run(*set, *gait::find_scenario(name));
+        INFO("figure " << m.body_lean << " (worst " << m.body_lean_max << ") degrees, hips over the feet " << m.hips_off << " m (worst " << m.hips_off_max << ")");
+        CHECK(std::abs(m.body_lean) < 3.0f);            // (measured 0.5)
+        CHECK(m.body_lean_max < 3.0f);                  // (1.7)
+        CHECK(std::abs(m.hips_off) < 0.05f);            // (0.011; the worst, 0.058, is the walk's own sway - scene14 alike)
+    }
+}
+
 TEST_CASE("gait: getting up from a seat ends standing, the feet on the ground and still", "[anim][gait][scene]") {
     // (2026-12-13, "scenewalk": `act t stand_up` - the seat path's own stand_up clip, as seat_body.cpp plays it, then standing)
     const AnimationSet* set = shipped();

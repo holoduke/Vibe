@@ -14953,6 +14953,19 @@ game's picture only - the bars, the fades to black and white and the title are t
     (run 2), and the harness's scene walks (`scene09` / `scene14`: with and without a rifle, turning to the travel, the view
     turning, the floor 0.66 m over the ground) are upright - left untried: the intro's uniform (its cloth's sway) and his
     seated history in the bus.
+  - (2026-12-13, agent "lean") THE LEAN FOUND: the seated history in the bus it was. The foot locks
+    (`CharacterAnimator::feet`, `lock_`) were kept through every frame feet() does not run - seated, in a clip, at LOD 2+,
+    the foot layer off - with nothing updating their world places. Off the bus each foot's lock still held the spot where
+    he stood before he sat down, kilometres back down the road; let go, it became a recovery step as long as that way
+    (`|step_from| / recover_step_speed`, tens of seconds) and the reach clamp (`reach_keep`) held each foot 0.55 m beside
+    his hips the whole walk: the figure 18 - 25 degrees over, until the step ran out (the lobby). The raised floor was not
+    it (all the animator's ground queries go through `in.ground_height`, which `PoseJob::floor` covers - the foot IK, the
+    foot locks' ground, the level-ground pivot test; there is no other ground input). Rule now: the locks live only while
+    feet() runs - `update()` clears them on any frame it will not (`character_animator.cpp`, before `seated()`). Every
+    body that leaves a seat or an action clip benefits: NPCs getting up from the bar, the player off a chair, out of a car,
+    a far NPC coming back to LOD 1. Harness `scene_ride` / `scene_ride_floor` (walked, carried 40 m in a clip, walked on):
+    the figure 10.6 -> 0.5 degrees, the hips 0.27 -> 0.01 m; test `[gait][scene]`. `VIBE_LOG_SCENE_WALK` adds each foot's
+    lock, lag (the lock's offset), target and drawn place, and what the body moved against what it was told.
   - `shot <t> fill <k>` away from the stone lights the standing player's head, or else what the lens looks at.
 - **The weather on cue** (`story.cpp story_weather`, before `apply_environment` of the same frame): a new setting puts
   the clock at its hour; while its `rain` is on, the weather driver's own state (`wx_cur_` / `wx_tgt_`) is held at a

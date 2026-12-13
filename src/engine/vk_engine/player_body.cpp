@@ -887,6 +887,16 @@ void VulkanEngine::update_player_body(float dt) {
                        double(fig), double(hips_x), double(hips_yaw), double(chest_yaw),
                        d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.mode, mb.state, int(mb.model), double(feet.y),
                        double(anim_ground_height(feet.x, feet.z, feet.y)), player_build_);
+            // ("lean") ... and each foot: held or not, how far it is held from the pose's own foot, its target (model x / z, m) and
+            // where the drawn foot is; the legs' warp; how far the body REALLY moved since the last line against the velocity told
+            static glm::vec3 last_feet_w(0.0f);
+            const glm::vec3 moved = feet - last_feet_w;
+            last_feet_w = feet;
+            const glm::vec3 fl = lf >= 0 ? glm::vec3(am[size_t(lf)][3]) : glm::vec3(0.0f), fr = rf >= 0 ? glm::vec3(am[size_t(rf)][3]) : glm::vec3(0.0f);
+            log::infof("[scenewalk]   feet L lock %d lag %.3f target (%.2f %.2f) at (%.2f %.2f) | R lock %d lag %.3f target (%.2f %.2f) at (%.2f %.2f) | warp %.2f stride %.2f rate %.2f | moved (%.2f %.2f) told (%.2f %.2f) per 5 frames, teleported %d",
+                       int(d.locked[0]), double(d.lock_lag[0]), double(d.foot_target[0].x), double(d.foot_target[0].z), double(fl.x), double(fl.z),
+                       int(d.locked[1]), double(d.lock_lag[1]), double(d.foot_target[1].x), double(d.foot_target[1].z), double(fr.x), double(fr.z),
+                       double(d.warp), double(d.stride), double(d.rate), double(moved.x), double(moved.z), double(in.velocity.x * 5.0f * in.dt), double(in.velocity.z * 5.0f * in.dt), int(in.teleported));
         }
         t_player_body = false;
         t_own_view = false;

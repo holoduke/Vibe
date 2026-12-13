@@ -81,6 +81,16 @@ std::vector<Scenario> make_scenarios() {
         sc.scene_speed = v; sc.scene_face_travel = ft; sc.scene_view_rate = vr;
         s.push_back(std::move(sc));
     }
+    {   // ("lean": the story session's plaza walk - a turn of 105 degrees slowing to a stop, then off again)
+        Scenario sc{ "scene_turn", 0.5f, 8.5f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = 1.0f; sc.scene_turn = true; sc.scene_empty_hands = true;
+        s.push_back(std::move(sc));
+    }
+    for (const auto& [name, below] : { std::tuple{ "scene_ride", 0.0f }, std::tuple{ "scene_ride_floor", 0.66f } }) {      // ("lean": off the bus, then walking - on a raised floor too)
+        Scenario sc{ name, 3.5f, 5.0f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = 1.4f; sc.scene_ride = true; sc.scene_empty_hands = true; sc.scene_ground_below = below;
+        s.push_back(std::move(sc));
+    }
     for (const auto& [name, v] : { std::tuple{ "scene09_empty", 0.9f }, std::tuple{ "scene14_empty", 1.4f } }) {      // (nothing in his hands)
         Scenario sc{ name, 1.0f, 5.0f, 0.0f, [](float) { return Keys{}; } };
         sc.scene_speed = v; sc.scene_empty_hands = true;
@@ -333,9 +343,36 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             const glm::vec3 v = f0 * sc.scene_speed;
             in.position = glm::vec3(sc.start.x, 0.0f, sc.start.y) + f0 * (sc.scene_speed * (t + sc.preroll));
             in.velocity = v; in.desired_velocity = v; in.facing_yaw = sc.yaw0; in.grounded = true;
+            if (sc.scene_turn) {      // ("lean": the scene turns him - the position stepped along the facing each frame, as story.cpp moves him)
+                static glm::vec3 sp(0.0f); static float sy = 0.0f;
+                const float tt = t + sc.preroll;
+                if (i == -n_pre) { sp = glm::vec3(sc.start.x, 0.0f, sc.start.y); sy = sc.yaw0; }
+                auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+                float speed = 0.0f;
+                if (tt < 3.0f) speed = 1.7f * ease(tt / 2.0f);
+                else if (tt < 4.6f) {
+                    speed = 1.7f * (1.0f - ease((tt - 3.0f) / 1.6f));
+                    sy = sc.yaw0 + 1.8326f * ease((tt - 3.0f) / 1.6f);
+                }
+                else if (tt < 5.0f) { speed = 0.0f; }
+                else speed = 2.2f * ease((tt - 5.0f) / 1.5f);
+                const glm::vec3 fy(std::sin(sy), 0.0f, -std::cos(sy));
+                sp += fy * (speed * dt);
+                in.position = sp; in.velocity = fy * speed; in.desired_velocity = in.velocity; in.facing_yaw = sy;
+            }
+            if (sc.scene_ride) {      // ("lean": walked 1.5 s, carried 40 m in a clip for 2 s - the bus, the stand-up - then walking on)
+                const float tt = t + sc.preroll;
+                const float ride = std::clamp((tt - 1.5f) / 2.0f, 0.0f, 1.0f);
+                const float walked = std::min(tt, 1.5f) + std::max(tt - 3.5f, 0.0f);
+                in.position = glm::vec3(sc.start.x, 0.0f, sc.start.y) + f0 * (sc.scene_speed * walked) + glm::vec3(40.0f * ride, 0.0f, 0.0f);
+                if (tt >= 1.5f && tt < 3.5f) {
+                    in.velocity = in.desired_velocity = glm::vec3(0.0f);
+                    in.action_clip = 0; in.action_time = 0.0f; in.action_in_place = true;
+                }
+            }
             in.face_travel = sc.scene_face_travel; in.view_yaw_rate = sc.scene_view_rate;
             in.aim_yaw = 0.0f; in.aim_pitch = 0.0f; in.aiming = false; in.has_aim_point = false;
-            feet = in.position; body_yaw = sc.yaw0;
+            feet = in.position; body_yaw = in.facing_yaw;
             if (sc.scene_empty_hands) in.held = HeldItem::None;
             if (sc.scene_ground_below > 0.0f) {      // (the floor the scene stands him on is not in the ground he is given)
                 static float below = 0.0f;

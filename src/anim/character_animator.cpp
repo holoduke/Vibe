@@ -387,6 +387,13 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
 
     if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) { legs_yaw_ = 0.0f; legs_turning_ = false; posture_init_ = false; }
     if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) base_w_ = 0.0f;
+    // (2026-12-13, agent "lean") THE FOOT LOCKS LIVE ONLY WHILE feet() RUNS. Seated, in a clip, at a far level of detail or with
+    // the foot layer off, nothing keeps a lock's world place (no ground velocity, no let-go): kept, it came back stale when the
+    // body walked again. Root cause of the story's plaza lean: the locks from before he sat in the bus pointed back down the road
+    // the bus drove - let go into a recovery step as long as that way (|step_from| / recover_step_speed: tens of seconds), the
+    // reach clamp held each foot 0.55 m to the side of his hips all the walk, the figure 18 - 25 degrees over.
+    if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips()) || !tuning.foot_ik || in.lod > 1)
+        for (Lock& l : lock_) l = Lock{};
     if (in.seated) seated(in);
     else if (in.action_clip >= 0 && in.action_clip < rt.num_clips()) {
         action(in);
