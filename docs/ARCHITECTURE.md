@@ -5387,11 +5387,67 @@ The rows of one small `.cpp` did not change (their differences are the machine's
 - `vk_engine.h`: nothing new that another file does not have to call (round two's rule). Every line added there is ten engine rebuilds a day for every folder.
 
 **Open, in order of gain**
-1. Cut `CharacterAnimator::arms` and `VulkanEngine::npc_pose`: the two 40 s files are what every wide rebuild still waits for (without them `npc.h` would be about 25 s instead of 94 - an estimate from the other files, not a measurement).
+1. (`npc_pose`, `net_state.h` and `physics_world.h`: done the same day - "Build speed, fourth round".) Cut `CharacterAnimator::arms` and `VulkanEngine::npc_pose`: the two 40 s files are what every wide rebuild still waits for (without them `npc.h` would be about 25 s instead of 94 - an estimate from the other files, not a measurement).
 2. `net/net_state.h` (38 changes in 14 days), `settings_types.h` (29), `physics_world.h` (20) out of `vk_engine.h` (members behind a pointer, as `fx_` / `compose_` are): each change is an engine rebuild today.
 3. sccache across worktrees, when it is safe (above).
 
 **What everybody does once after pulling**: nothing by hand - the next build configures itself again. It will (a) compile every shader once on this machine (the cache's key changed; the first build folder pays ~5 minutes, the others copy), (b) in a worktree that had fetched its own dependencies: switch to the main tree's and so compile everything once more (its own `_deps/*-src` folders are then unused and can be deleted), (c) recompile the two files of `VIBE_HUGE_FN_FILES`. Folders of the main tree keep their objects.
+
+## Build speed, fourth round: functions in parts, a lighter `vk_engine.h` (2026-12-13)
+
+The owner: "further improve build time as well by making files smaller, smarter, functions smaller etc". Behaviour-neutral changes only: lines added round stretches of code, structs and two function bodies moved as they are, includes moved. Measured as in the third round (own folder in a worktree; the machine shared; pairs not under the same load).
+
+**What a file costs, and so what was worth doing.** One build of the whole game with `/d2cgsummary` on every file (158 s, no cache): the optimiser's time is a short list of FUNCTIONS, each compiled once - no inline function of a header is among the costly ones except the lizard's. After `arms` and `npc_pose`, a dozen functions of 7 - 10 s (`npc_cars_place`, `car_damage_tick`, `rbreak_tick`, `rebuild_tlas`, `works_place`, `lizard_pose`, `draw_viewmodel`, `update_scene_ubo` ...), then a flat tail under a second. The parse (front end) is 2 - 3.5 s of every engine file without precompiled headers, about 1 s with.
+
+**What changed**
+
+- **`tools/dev/fn_parts.pl <file.cpp> <function> [<min lines>] [--level=2] [--apply]`.** A compound statement (`if`, `for`, `while`, `{ }`, with its `else`s) scopes its own locals and can only be left by `return` / `goto` - inside a loop also by `break` / `continue`. The tool finds those of a function by indent, leaves the ones with a `return` that is not inside a same-line lambda (and those whose braces do not add up: code indented otherwise), and wraps the rest in `vibe::fn_part([&] { ... });` as they stand - two lines added, nothing moved. `--level=2` / `3` does the same inside the function's loops; a `break` / `continue` that would leave a piece does not compile in the lambda, and that piece is taken out again (it happened four times). A `return` inside a lambda that spans lines is the one thing to read by hand (`npc_cars_place`: checked, wrapped by hand).
+  The optimiser's time per file, compiled alone, before -> after: `npc_world.cpp` 250 -> 13 s (`npc_pose`: 25 pieces; off `VIBE_HUGE_FN_FILES`, so at full optimisation again), `jeep.cpp` 15.5 -> 5.7, `car_damage.cpp` 13.4 -> 5.8, `roadside_break.cpp` 11.1 -> 2.0, `rt.cpp` 8.8 -> 4.3, `works_world.cpp` 8.7 -> 3.7, `descriptors.cpp` 8.1 -> 6.4, also `ragdoll`, `combat`, `props`, `multiplayer`, `wanted_world`, `race_game`, `quarry`, `spacejets`, `car_entry`. At run time a piece is one call (per person shown / per car, not per vertex).
+- **`game/story_lizard.cpp`**: `lizard_step` and `lizard_pose` out of the header (8 s of the optimiser in `story.cpp` AND in `test_story.cpp`); the header keeps the declarations and the small helpers.
+- **`vk_engine.h` without `physics_world.h`**: the four plain structs it names in declarations are in `engine/physics_types.h` (`PhysStaticBox`, `PhysOrientedBox`, `PhysCorpseCar`, `PhysVehicleState`; `PhysicsWorld::StaticBox` etc. are aliases of them, so no other code changed); the class is forward-declared; 23 files that call the physics include the header themselves. Objects that rebuild when `physics_world.h` changes: 168 -> 65.
+- **`vk_engine.h` without `net/net.h`**: `net::PlayerState` - the one network type held by value (in every drawn body) - is `engine/net/player_state.h`; `Session`, `Event`, `NpcCarTaken` are forward-declared; `state/multiplayer.h` and 13 files include `net.h` themselves. `net_state.h`: 172 -> 58 objects (33 of its 39 changes in two weeks did not touch `PlayerState`), `net.h` 168 -> 54, `npc/car_kinds.h` 177 -> 66.
+- **Precompiled headers in a worktree's own folder** (`build.ps1`: a tree whose `.git` is a file). The compiler cache goes by full paths, so a worktree gets nothing from another tree and leaving the precompiled headers out bought it nothing. `vk_engine.h` changed: 1564 CPU-seconds without, 969 with (93 -> 69 s); the engine from nothing 1477 -> 754 CPU-seconds. Folders of the MAIN tree stay cache-first (they do share).
+- `build.ps1`: `VIBE_BUILD_JOBS=<n>` in the environment limits the compiles at once (half the cores while somebody plays).
+
+**Measured** (own folder; "before" = after the third round, `84321754`; wall time; the last column's header rows still had `npc_world.cpp` at 25 - 34 s under load, before its second cut):
+
+| | third round | now |
+|---|---|---|
+| the game from nothing, every compile made (16 threads) | 2481 CPU-seconds, 158 s | 1573 CPU-seconds (the engine 1477 -> 754), 196 s with other builds running beside it |
+| `main.cpp` (the link) | 5.9 s | 3.6 s |
+| `render/world_render.cpp` | 12.1 s | 5.9 s |
+| `core/settings.cpp` (cold) | 5.9 s | 3.3 s |
+| `npc/commute.cpp` | 9.7 s | 5.6 s |
+| `anim/life_layers.cpp` | 3.3 s | 2.3 s |
+| `game/player.cpp` | 3.6 s | 2.1 s |
+| one test file | 7.6 s | 3.8 s |
+| `vk_engine/npc_world.cpp` | 42 s (with the huge-function switch) | 20 s, then 13 s of optimiser after the second cut (no switch) |
+| `vk_engine/jeep.cpp` | about 20 s | 9.7 s |
+| `vk_engine/car_damage.cpp` | about 17 s | 6.5 s |
+| `state/environment.h` (37 objects) | 80 s | 30 s |
+| `npc/npc.h` (63 objects) | 94 s | 40 s |
+| `net/net_state.h` | as `vk_engine.h`: 172 objects, 139 s | 58 objects, 38 s |
+| `physics_world.h` | 168 objects, 139 s | 69 objects (tests and tools too), 51 s |
+| `vk_engine.h` (170 objects) | 139 s, 2004 CPU-seconds | 66 s, 946 CPU-seconds |
+
+(The small rows are faster mostly because the machine was quiet for them and the folder now has precompiled headers.)
+
+**Looked at and left**
+
+- *Splitting `jeep.cpp` (6 460 lines) and `npc_world.cpp` (3 970) into several files.* What a file cost was its two or three long functions; cut, `jeep.cpp` is 10 s and `npc_world.cpp` about 15 s. A file in three parts saves at most half of that on an edit and ADDS a parse per part to every full build; both files share file-local state between their halves (`g_carry_shown`, `g_npc_ride`, the car models' tables - one copy each must stay one copy), and both are changed seven times a day by other sessions (103 and 101 commits in two weeks). The gain does not carry the risk today. If wanted later, the clean seams are `jeep.cpp` from "the NPC cars" on (`npc_take_car` ... `siren_audio_tick`, ~1 950 lines) and `npc_world.cpp`'s `npc_pose` with the `carry` namespace.
+- *`settings_types.h` out of `vk_engine.h`*: every engine file reads the settings (`rt_.`, `game_.`); only splitting the struct by subsystem would narrow it, and the file's contents are another session's.
+- *The other by-value members of `vk_engine.h`* (`ScatterSet`, `Window`'s input, the terrain's data ...): each needs its member turned into a reference to a heap object, for headers that change 5 - 8 times in two weeks. The method is the one used for `anim::AnimationSet` (round two); the two headers that changed 38 and 20 times are done.
+- *`CharacterAnimator::arms`* (48 s with the switch): the other session's own agent splits it; `fn_parts.pl --level=2` is the quick way there. Then `VIBE_HUGE_FN_FILES` is empty.
+- *`car_wheel_m`* (35 lines, 4 s: a chain of `glm::translate * rotate * translate` the optimiser folds slowly), `update_scene_ubo` (6 s: its long blocks hold `return`s), `compute_frame_view`, `init_world`: not cut - by hand only, and none is on the path of a wide rebuild.
+- *Include-what-you-use in the engine files*: with precompiled headers the parse is ~1 s of a file; nothing to win.
+- *The tests' second compile of 19 engine files*: unchanged (third round).
+
+**Rules** (also in `CLAUDE.md`)
+- A file that calls `physics_->...` includes `engine/physics_world.h`; one that speaks to the network includes `engine/net/net.h`. `vk_engine.h` includes neither: a type it must name in a declaration goes in `physics_types.h` / `net/player_state.h` or is forward-declared.
+- A function that takes seconds to optimise: `fn_parts.pl`, then build - what the compiler refuses is taken out again.
+- A function body of more than a few lines does not belong in a header that several files include.
+
+**What everybody does once after pulling**: nothing by hand. A worktree's own build folder is configured again for precompiled headers on its next build (one full compile of the game, about three minutes). A file of your own that calls the physics or the network and no longer compiles ("use of undefined type PhysicsWorld" / "net::Session") needs the include named above.
 
 ## Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03)
 
