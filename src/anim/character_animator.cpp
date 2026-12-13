@@ -2770,40 +2770,43 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             const glm::vec3 on_gun = weapon.fore_r > 0.0f ? weapon.grip_l + glm::vec3(0.0f, weapon.fore_r, 0.0f) - lp * weapon.fore_r : weapon.grip_l;
             const RifleHand h0 = rifle_hand(0, W, glm::vec3(0.0f), 0.0f);
             grip = h0.grip;
-            if (reload_w_ > 1e-3f && weapon.holster && rig[Role::Hips] >= 0 && rig[Role::LeftUpLeg] >= 0) {
-                // A HANDGUN'S RELOAD (2026-12-13, agent "pistol"): the support hand leaves the grip and drops from under the
-                // magazine well (the empty magazine with it), goes to the pouch on the belt, comes back under the well with a
-                // fresh one, pushes it up and home, and takes the grip again. The gun stays in the trigger hand, canted (tilt).
-                const glm::vec3 hip_joint = own_pos(rig[Role::LeftUpLeg]), a = h0.grip;
+            if (reload_w_ > 1e-3f) {
+                // THE RELOAD (2026-12-13, agent "reload"; the pistol's from agent "pistol"): the support hand's path over the
+                // reload's phases (WeaponDef reload_mag_out .. reload_chamber; reload_phase()). MagOut: to the magazine in its
+                // well (mag_well) and strips it down - let go at reload_mag_out (the game drops the old one). Fetch: to the
+                // pouch on the belt (reload_belt, from the left hip joint) - the fresh one taken at reload_grab - and back under
+                // the well. MagIn: pushed up and home (seated at reload_mag_in). Chamber: a long gun's bolt slapped from the
+                // left (reload_slap, reload_bolt); a handgun's hand straight back to the grip (the slide stop under the thumb).
+                // Done: back on the fore-end / grip. The gun stays in the trigger hand, canted (tilt).
+                const bool belt_ok = rig[Role::Hips] >= 0 && rig[Role::LeftUpLeg] >= 0;
+                const glm::vec3 hip_joint = belt_ok ? own_pos(rig[Role::LeftUpLeg]) : glm::vec3(0.0f);
+                const glm::vec3 a = weapon.holster ? h0.grip : wpt(on_gun);
                 out_of_line([&] {
-                    const glm::vec3 well(W * glm::vec4(weapon.mag_well, 1.0f)), under(W * glm::vec4(weapon.mag_well + glm::vec3(0.0f, -0.09f, 0.015f), 1.0f));
-                    const glm::vec3 belt = hip_joint + glm::mat3(model_[size_t(rig[Role::Hips])]) * weapon.reload_belt;
-                    const float u = reload_u_;
-                    auto seg = [](float u0, float u1, float x) { return smooth01(std::clamp((x - u0) / (u1 - u0), 0.0f, 1.0f)); };
+                    const glm::vec3 well = wpt(weapon.mag_well), under = wpt(weapon.mag_well + glm::vec3(0.0f, -0.09f, 0.015f));
+                    const glm::vec3 belt = belt_ok ? hip_joint + glm::mat3(model_[size_t(rig[Role::Hips])]) * weapon.reload_belt : wpt(weapon.reload_hand);
+                    const glm::vec3 bolt = wpt(weapon.reload_bolt), bolt_off = wpt(weapon.reload_bolt + glm::vec3(-0.07f, 0.01f, 0.0f));
+                    const ReloadTimes T = reload_times(weapon);
+                    const float u = reload_u_, reach = 0.55f * T.mag_out, dwell = 0.04f;
+                    auto seg = [](float u0, float u1, float x) { return u1 > u0 ? smooth01(std::clamp((x - u0) / (u1 - u0), 0.0f, 1.0f)) : 1.0f; };
                     glm::vec3 path;
-                    if (u < 0.10f) path = glm::mix(a, well, seg(0.0f, 0.10f, u));
-                    else if (u < 0.20f) path = glm::mix(well, under, seg(0.10f, 0.20f, u));
-                    else if (u < 0.45f) path = glm::mix(under, belt, seg(0.20f, 0.45f, u));
-                    else if (u < 0.55f) path = belt;
-                    else if (u < 0.78f) path = glm::mix(belt, under, seg(0.55f, 0.78f, u));
-                    else if (u < 0.88f) path = glm::mix(under, well, seg(0.78f, 0.88f, u));
-                    else path = glm::mix(well, a, seg(0.88f, 1.0f, u));
+                    if (u < reach) path = glm::mix(a, well, seg(0.0f, reach, u));
+                    else if (u < T.mag_out) path = glm::mix(well, under, seg(reach, T.mag_out, u));
+                    else if (u < T.grab - dwell) path = glm::mix(under, belt, seg(T.mag_out, T.grab - dwell, u));
+                    else if (u < T.grab + dwell) path = belt;
+                    else if (u < T.fetch) path = glm::mix(belt, under, seg(T.grab + dwell, T.fetch, u));
+                    else if (u < T.mag_in) path = glm::mix(under, well, seg(T.fetch, T.mag_in, u));
+                    else if (weapon.reload_slap) {
+                        const float mid = T.mag_in + 0.6f * (T.chamber - T.mag_in);
+                        if (u < mid) path = glm::mix(well, bolt_off, seg(T.mag_in, mid, u));
+                        else if (u < T.chamber) path = glm::mix(bolt_off, bolt, seg(mid, T.chamber, u));
+                        else path = glm::mix(bolt, a, seg(T.chamber, 1.0f, u));
+                    }
+                    else path = glm::mix(well, a, seg(T.mag_in, T.chamber, u));
                     grip = glm::mix(grip, path, reload_w_);
-                    mag_visible_ = reload_w_ > 0.5f && ((u >= 0.10f && u <= 0.45f) || (u >= 0.55f && u <= 0.88f));
+                    // (the fresh magazine only: from the pouch to the well - the old one is the game's, dropped at MagOut)
+                    mag_visible_ = reload_t_ >= 0.0f && reload_w_ > 0.5f && u >= T.grab && u < T.mag_in;      // (interrupted: let go)
                     mag_pos_ = glm::vec3(glm::inverse(W) * glm::vec4(path, 1.0f));
                 });
-            } else if (reload_w_ > 1e-3f) {
-                const glm::vec3 a = on_gun, m = weapon.reload_hand, d = m + glm::vec3(0.0f, -0.12f, 0.02f);
-                const float u = reload_u_;
-                glm::vec3 path;
-                if (u < 0.25f) path = glm::mix(a, m, smooth01(u / 0.25f));
-                else if (u < 0.45f) path = glm::mix(m, d, smooth01((u - 0.25f) / 0.20f));
-                else if (u < 0.75f) path = glm::mix(d, m, smooth01((u - 0.45f) / 0.30f));
-                else path = glm::mix(m, a, smooth01((u - 0.75f) / 0.25f));
-                grip = glm::mix(grip, wpt(path), reload_w_);
-                // (the magazine: out with the hand on its way down, a fresh one back up with it)
-                mag_visible_ = reload_w_ > 0.5f && u >= 0.25f && u <= 0.75f;
-                mag_pos_ = path;
             }
             a1 = h0.a1;
             n1 = h0.n1;

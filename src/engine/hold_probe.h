@@ -50,6 +50,7 @@ inline void weapon_as_game(anim::WeaponDef& w, bool machine_gun, bool third_pers
     w.fore_r = machine_gun ? 0.018f : 0.023f;
     w.muzzle = machine_gun ? glm::vec3(0.162f, -0.211f, -0.706f) : glm::vec3(0.162f, -0.191f, -0.703f);
     w.sight = machine_gun ? glm::vec3(0.162f, -0.159f, w.butt.z - 0.15f) : d0.sight;
+    anim::reload_points(w, machine_gun);
     w.ready_shift = third_person ? glm::vec3(0.00f, -0.20f, -0.08f) : d0.ready_shift;
     w.ready_pitch = third_person ? -0.52f : d0.ready_pitch;
     w.ready_yaw = third_person ? 0.22f : d0.ready_yaw;

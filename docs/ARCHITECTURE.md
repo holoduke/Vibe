@@ -16509,6 +16509,14 @@ behind. Everything is made of the package's ANCHORS (`engine/police_station.h`);
   by the game only; (5) gates and barriers do not move; (6) inmates have no uniform; (7) a client's car is not hurried
   to the tow yard; (8) the other players see an arrested player jump to the station (his state as ever, no fade).
 
+## The reload's phases, rifle and pistol (2026-12-13, agent "reload")
+One support-hand path for every gun (`character_animator.cpp` arms(), "THE RELOAD"): to the magazine and strip it, to the
+belt pouch for a fresh one, seat it, slap the bolt (a long gun), back on the gun. Its phases are the weapon's
+(`WeaponDef::reload_mag_out`, `_grab`, `_fetch`, `_mag_in`, `_chamber`: fractions of `reload_time`, now 2.3 s for a rifle);
+the game follows them with `CharacterAnimator::reload_phase()` / `reload_progress()` or schedules on `reload_times()`;
+`magazine_in_hand()` only from the pouch to the seat. Where the hand goes on each long gun: `reload_points` (measured from
+the models). Written for the game side: `docs/animation/reload.md`. Tests `[reload]`; sheets `vibe_animaimgrid reload`.
+
 ## The pistol in the hands: arms over a clip, a pistol aim grid, draw / holster / reload (2026-12-13, agent "pistol")
 The three gaps the police round left for the animation code (above, "For the animation owner"). All of it measured offline
 (`vibe_animaimgrid pistol`), numbers and rules in `docs/animation/aim_grid.md` "The pistol".

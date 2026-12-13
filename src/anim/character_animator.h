@@ -35,6 +35,8 @@
 #include "anim/seat_extras.h"
 #include "game/physics.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -155,8 +157,19 @@ struct WeaponDef {
     float     recoil_stroke = 0.05f;     // metres the weapon comes back
     float     recoil_duration = 0.14f;
     float     recoil_pitch = 0.035f;     // radians the muzzle climbs
-    float     reload_time = 1.5f;        // seconds
-    glm::vec3 reload_hand{0.10f, -0.42f, -0.16f};      // where the support hand fetches the magazine
+    float     reload_time = 2.3f;        // seconds (1.5 until 2026-12-13: too short for the pouch and the bolt)
+    glm::vec3 reload_hand{0.10f, -0.42f, -0.16f};      // (weapon frame) the "pouch" for a body with no hips / left hip in its rig
+    // THE RELOAD'S PHASES (2026-12-13, agent "reload"; CharacterAnimator::reload_phase(); docs/animation/reload.md): each is the
+    // fraction of reload_time at which a phase ENDS - the game schedules its sounds and the falling magazine on them.
+    //   MagOut  0 .. reload_mag_out          the support hand to the magazine, strips it; at reload_mag_out it is let go (drop it)
+    //   Fetch   reload_mag_out .. _fetch     to the pouch (the fresh one taken at reload_grab) and back under the well
+    //   MagIn   reload_fetch .. _mag_in      pushed up; seated at reload_mag_in (the click)
+    //   Chamber reload_mag_in .. _chamber    the bolt slapped (reload_slap: at reload_chamber) / a handgun's hand back on the grip
+    //   Done    reload_chamber .. 1          the hand back on the gun; firing may resume
+    // magazine_in_hand(): reload_grab .. reload_mag_in only. In order: 0 < mag_out < grab < fetch < mag_in < chamber < 1.
+    float     reload_mag_out = 0.18f, reload_grab = 0.42f, reload_fetch = 0.58f, reload_mag_in = 0.68f, reload_chamber = 0.84f;
+    bool      reload_slap = true;                       // a long gun: the bolt release slapped from the left after the magazine
+    glm::vec3 reload_bolt{0.140f, -0.215f, -0.215f};    // (weapon frame) the palm on the bolt release, the receiver's left side
     // A HANDGUN WITH A HIP HOLSTER (2026-12-13, agent "pistol"; anim/pistol_hold.h makes one; docs/animation/aim_grid.md "The
     // pistol"). holster: the gun is DRAWN from a holster on the right hip and put back there (CharacterAnimationInput::holstered;
     // CharacterAnimator::arms): over draw_time seconds the trigger hand goes to the holstered gun, brings it up to where the
@@ -170,7 +183,7 @@ struct WeaponDef {
     float     holster_rake = 0.21f;
     float     draw_time = 0.60f;
     glm::vec3 reload_belt{-0.115f, 0.070f, -0.075f};
-    glm::vec3 mag_well{0.165f, -0.385f, -0.105f};
+    glm::vec3 mag_well{0.150f, -0.370f, -0.245f};       // (2026-12-13, "reload": the MR-7's magazine, palm on its lower half - measured from rifle.glb; a pistol's: pistol_hold.h)
     // At the ready (not aiming) the weapon points where the view does, like the aimed one: only
     // lower. Seen from outside the butt comes down from the shoulder to the ribs; in the player's
     // own view it sits lower and a little canted. (ready_pitch / ready_yaw let the muzzle hang
@@ -204,6 +217,34 @@ struct WeaponDef {
     glm::vec3 tablet_chest{0.10f, -0.20f, -0.30f};      // ... and from the neck joint when seen from outside (model axes)
 };
 const WeaponDef& default_rifle();
+
+// THE RELOAD'S PHASES (WeaponDef::reload_mag_out ..; CharacterAnimator::reload_phase()). None: no reload runs.
+enum class ReloadPhase : uint8_t { None, MagOut, Fetch, MagIn, Chamber, Done };
+struct ReloadTimes { float mag_out, grab, fetch, mag_in, chamber; };      // fractions of reload_time, each a phase's end
+// The weapon's phase ends, kept in order and inside 0 .. 1 whatever was set (each at least 1 % after the one before).
+inline ReloadTimes reload_times(const WeaponDef& w) {
+    ReloadTimes t{};
+    t.mag_out = std::clamp(w.reload_mag_out, 0.01f, 0.95f);
+    t.grab    = std::clamp(w.reload_grab,    t.mag_out + 0.01f, 0.96f);
+    t.fetch   = std::clamp(w.reload_fetch,   t.grab + 0.01f, 0.97f);
+    t.mag_in  = std::clamp(w.reload_mag_in,  t.fetch + 0.01f, 0.98f);
+    t.chamber = std::clamp(w.reload_chamber, t.mag_in + 0.01f, 0.99f);
+    return t;
+}
+// The phase at u (0 .. 1 of the reload).
+inline ReloadPhase reload_phase_at(const WeaponDef& w, float u) {
+    const ReloadTimes t = reload_times(w);
+    return u < t.mag_out ? ReloadPhase::MagOut : u < t.fetch ? ReloadPhase::Fetch : u < t.mag_in ? ReloadPhase::MagIn
+         : u < t.chamber ? ReloadPhase::Chamber : ReloadPhase::Done;
+}
+// Where the two long guns' reloads take the support hand (weapon frame, as props.cpp load_gun places the models; measured from
+// them 2026-12-13): the MR-7 (rifle.glb) has its magazine ahead of the grip (z -0.28 .. -0.21, down to y -0.41), the LR-9
+// (gun.glb) a power cell behind the grip (z -0.03 .. 0.01, down to y -0.32). Called by tps.cpp held_weapon_def and
+// engine/hold_probe.h weapon_as_game.
+inline void reload_points(WeaponDef& w, bool mr7) {
+    w.mag_well    = mr7 ? glm::vec3(0.150f, -0.370f, -0.245f) : glm::vec3(0.150f, -0.300f, -0.010f);
+    w.reload_bolt = mr7 ? glm::vec3(0.140f, -0.215f, -0.215f) : glm::vec3(0.140f, -0.180f, -0.120f);
+}
 
 struct AnimTuning {
     MatcherParams  matcher;
@@ -794,6 +835,10 @@ public:
     // A holstered handgun (WeaponDef::holster): 0 in the holster, the hands free .. 1 drawn, both hands on it (eased over draw_time)
     float draw_weight() const { return draw_u_; }
     bool  reloading_now() const { return reload_t_ >= 0.0f; }
+    // The running reload's phase and how far it is, 0 .. 1 of weapon.reload_time (None / 0 when none runs or it was
+    // interrupted). The phase ends are the weapon's: reload_times(weapon) - to schedule sounds without polling.
+    ReloadPhase reload_phase() const { return reload_t_ >= 0.0f ? reload_phase_at(weapon, reload_u_) : ReloadPhase::None; }
+    float reload_progress() const { return reload_t_ >= 0.0f ? reload_u_ : 0.0f; }
 private:
     wrap::Cyl wrap_cyl_{};
     float     wrap_w_ = 0.0f;

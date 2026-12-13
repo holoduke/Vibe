@@ -470,7 +470,7 @@ TEST_CASE("animator: recoil, reload, interruption and weapon switch", "[anim][an
     }
     CHECK(far_l > 0.15f);
     CHECK(far_r < 0.09f);          // (0.08 until the trigger hand took the forearm's line on its grip - guns2: the gun's tilt turns it half a centimetre more)
-    CHECK(a.debug().reload > 0.5f);
+    CHECK(a.debug().reload > 0.4f);          // (one second of 2.3 - 1.5 until 2026-12-13, agent "reload")
     // interrupted (fired): the hand is back on the weapon in a moment, the reload does not resume
     in.reloading = false;
     in.shot_seq = 2;

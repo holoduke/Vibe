@@ -52,6 +52,9 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     w.draw_time = 0.60f;
     w.reload_time = 2.2f;
     w.mag_well = g + glm::vec3(0.0f, -0.085f, 0.015f);      // (the palm under the grip's foot)
+    // (2026-12-13, agent "reload": its phases - the hand at the belt half way, no bolt to slap: back on the grip, the slide stop under the thumb)
+    w.reload_mag_out = 0.20f; w.reload_grab = 0.50f; w.reload_fetch = 0.78f; w.reload_mag_in = 0.88f; w.reload_chamber = 0.96f;
+    w.reload_slap = false;
     return w;
 }
 

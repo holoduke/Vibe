@@ -498,6 +498,8 @@ void VulkanEngine::held_weapon_def(anim::WeaponDef& w, bool rifle, bool third_pe
     w.fore_r = fore.w > 0.0f ? fore.w : d0.fore_r;      // (its half width: the fingers close round it)
     w.muzzle = held_muzzle(rifle);                       // (the bore: through the aim point in third person)
     w.sight = held_sight(rifle);                         // (third person, aiming: the eye behind it)
+    // (2026-12-13, agent "reload": where its reload takes the support hand - measured from the models: anim/character_animator.h reload_points)
+    anim::reload_points(w, mr7);
     tps_weapon_style(w, third_person);
 }
 

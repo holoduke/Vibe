@@ -20,6 +20,9 @@
 //       cells with and without it (<prefix>_{side,front,over}.png, <prefix>_before_*.png), the low ready, the hold over walk
 //       and idle ACTION CLIPS with CharacterAnimationInput::arms_over_clip and without (wrist to grip; <prefix>_clip_<name>.png:
 //       rows without / at the ready / aimed), the draw and the holstering (<prefix>_draw.png) and the reload (<prefix>_reload.png).
+//   vibe_animaimgrid reload <asset.qanim> <out_prefix>
+//       the reload of the MR-7 and the pistol, third and first person (2026-12-13, agent "reload"): the phases, the support
+//       palm's distances to the magazine, the pouch and the bolt; <prefix>_reload.png (side), <prefix>_reload_over.png.
 #define _CRT_SECURE_NO_WARNINGS        // (fopen)
 #include "anim/aim_grid.h"
 #include "anim/asset.h"
@@ -650,7 +653,59 @@ int pistol_main(int, char** argv) {
 
 }  // namespace
 
+// THE RELOAD, BOTH GUNS (2026-12-13, agent "reload"; docs/animation/reload.md): the MR-7 as the game gives it (weapon_as_game)
+// and the service pistol, each in third and first person, at the ready - rows rifle 3rd / rifle 1st / pistol 3rd / pistol 1st,
+// ten moments each from the side (and <prefix>_reload_over.png over the shoulder), and the phases with the palm's distances.
+int reload_main(int, char** argv) {
+    AnimationSet set;
+    std::string why;
+    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const std::string prefix = argv[3];
+    const SkeletonDef& sk = set.runtime->skeleton();
+    const Rig& rig = set.runtime->rig();
+    std::vector<char> skip(size_t(sk.size()), 0);
+    for (int j = 0; j < sk.size(); ++j)
+        for (const char* s : { "Index", "Middle", "Ring", "Pinky", "Thumb", "Lid", "Eye", "Brow", "Jaw", "Tongue", "Teeth" })
+            if (sk.names[size_t(j)].find(s) != std::string::npos) skip[size_t(j)] = 1;
+    const int pw = 260, ph = 300, cols = 10;
+    Canvas side(pw * cols, ph * 4), over(pw * cols, ph * 4);
+    const int hips = rig[Role::Hips], leg = rig[Role::LeftUpLeg];
+    static const char* const kPhase[] = { "none", "mag out", "fetch", "mag in", "chamber", "done" };
+    for (int row = 0; row < 4; ++row) {
+        const bool pistol_gun = row >= 2, fp = row % 2 == 1;
+        CharacterAnimator an(set);
+        if (pistol_gun) an.weapon = pistol::def(); else hold_probe::weapon_as_game(an.weapon, true, !fp);
+        CharacterAnimationInput in = pistol_input(false);
+        in.first_person = fp;
+        for (int i = 0; i < 60; ++i) an.update(in);
+        in.reload_seq = 1; in.reloading = true;
+        const int frames = int(an.weapon.reload_time * 60.0f);
+        std::printf("\n%s, %s person (%.1f s)\n| t | phase | palm to well / pouch / bolt (m) | magazine in hand |\n|---|---|---|---|\n", pistol_gun ? "PISTOL" : "MR-7", fp ? "first" : "third", double(an.weapon.reload_time));
+        int shot = 0;
+        for (int i = 0; i <= frames; ++i) {
+            an.update(in);
+            if (i * (cols - 1) < shot * frames) continue;
+            const auto m = an.model();
+            const glm::vec3 palm = an.debug().grip_point[0];
+            const glm::vec3 belt = glm::vec3(m[size_t(leg)][3]) + glm::mat3(m[size_t(hips)]) * an.weapon.reload_belt;
+            std::printf("| %.2f | %s | %.3f / %.3f / %.3f | %s |\n", double(an.reload_progress()), kPhase[int(an.reload_phase())],
+                        double(glm::distance(palm, glm::vec3(an.weapon_frame() * glm::vec4(an.weapon.mag_well, 1.0f)))), double(glm::distance(palm, belt)),
+                        double(glm::distance(palm, glm::vec3(an.weapon_frame() * glm::vec4(an.weapon.reload_bolt, 1.0f)))), an.magazine_in_hand() ? "yes" : "");
+            const Shot s = capture(set, an, in.eye_local + glm::vec3(0.0f, 0.0f, -30.0f));
+            panel(side, shot * pw, row * ph, pw, ph, s, sk, skip, 0, 0.0f, 0.0f);
+            panel(over, shot * pw, row * ph, pw, ph, s, sk, skip, 2, 0.0f, 0.0f);
+            ++shot;
+        }
+    }
+    for (auto [cv, name] : { std::pair{ &side, "_reload.png" }, std::pair{ &over, "_reload_over.png" } }) {
+        const std::string out = prefix + name;
+        if (!stbi_write_png(out.c_str(), cv->W, cv->H, 3, cv->px.data(), cv->W * 3)) std::fprintf(stderr, "could not write %s\n", out.c_str());
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 3 && !std::strcmp(argv[1], "reload")) return reload_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "hold")) return hold_main(argc, argv);
     if (argc > 2 && !std::strcmp(argv[1], "sweep")) return sweep_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "skeleton")) return skeleton_main(argc, argv);
