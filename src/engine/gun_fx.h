@@ -146,7 +146,9 @@ inline bool ricochets(float graze, float u) {
 
 // RELOADING (2026-12-13, the owner: "Reloading"). A magazine per gun (0: no magazine - the laser), counted for the
 // player (the officers count theirs on the host: wanted_world.cpp kPistolMag). A reload's steps are fractions of the
-// animator's reload_time (WeaponDef::reload_time) until it offers its phases: ONE place - reload_steps - to change then.
+// animator's reload_time (WeaponDef::reload_time), at the ENDS OF ITS PHASES (anim ReloadPhase, docs/animation/reload.md,
+// 2026-12-13): the magazine drops at the end of MagOut, the pouch at the grab, the click at the end of MagIn, the bolt at
+// the end of Chamber - the same fractions the animator uses, so the sounds and the drop land on its motion.
 inline int mag_size(Gun g) { return g == Gun::Rifle ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
 struct Ammo {
     int size = 0, left = 0;
@@ -158,18 +160,23 @@ struct Ammo {
     void shot() { if (counted() && left > 0) --left; }
     void refill() { left = size; }
 };
-enum class ReloadStep : uint8_t { MagOut = 0, MagIn = 1, Bolt = 2, Done = 3 };
-// When each step happens, as a fraction of the reload's time: the old magazine drops out at ~15 %, the new one goes
-// in at 62 %, the bolt at 84 %, and the magazine counts as full at the end.
-inline float reload_step_at(ReloadStep s) {
-    switch (s) { case ReloadStep::MagOut: return 0.15f; case ReloadStep::MagIn: return 0.62f; case ReloadStep::Bolt: return 0.84f; default: return 1.0f; }
+enum class ReloadStep : uint8_t { MagOut = 0, Grab = 1, MagIn = 2, Bolt = 3, Done = 4 };
+// When each step happens, as a fraction of the reload's time (rifle / pistol: the animator's WeaponDef phase ends).
+inline float reload_step_at(ReloadStep s, bool pistol = false) {
+    switch (s) {
+        case ReloadStep::MagOut: return pistol ? 0.20f : 0.18f;
+        case ReloadStep::Grab:   return pistol ? 0.50f : 0.42f;
+        case ReloadStep::MagIn:  return pistol ? 0.88f : 0.68f;
+        case ReloadStep::Bolt:   return pistol ? 0.96f : 0.84f;
+        default: return 1.0f;
+    }
 }
 // The steps passed going from elapsed `a` to `b` seconds of a reload `total` seconds long: bit i = ReloadStep(i).
-inline uint32_t reload_steps(float a, float b, float total) {
+inline uint32_t reload_steps(float a, float b, float total, bool pistol = false) {
     uint32_t m = 0;
     if (!(total > 0.0f)) return m;
     for (int i = 0; i <= int(ReloadStep::Done); ++i) {
-        const float t = reload_step_at(ReloadStep(i)) * total;
+        const float t = reload_step_at(ReloadStep(i), pistol) * total;
         if (a < t && b >= t) m |= 1u << i;
     }
     return m;

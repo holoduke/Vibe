@@ -268,14 +268,14 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
         if (r.who == 0) {
             // (the body's reload ended: full if it got past the bolt - its clock and ours end within a frame of each other -,
             //  else it was broken off - a weapon change, the holster - and the magazine stays as it was)
-            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt)) S.rifle.refill(); r.t = 1.0e9f; return; }
+            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt, r.gun == gunfx::Gun::Pistol)) S.rifle.refill(); r.t = 1.0e9f; return; }
             r.well = player_well;
         }
-        // (the steps by fraction of the reload's time - gun_fx.h reload_steps; the animator's phases later, here only)
-        const uint32_t m = gunfx::reload_steps(r.t, r.t + dt, r.total);
+        // (the steps at the animator's phase ends, as fractions of its reload_time - gun_fx.h reload_step_at)
+        const uint32_t m = gunfx::reload_steps(r.t, r.t + dt, r.total, r.gun == gunfx::Gun::Pistol);
         r.t += dt;
         const bool heard = r.local || glm::distance(r.well, S.eye) < 40.0f;
-        for (int i = 0; i < 3; ++i) if ((m & (1u << i)) && heard && sound) sound(i, r.well, r.local);
+        for (int i = 0; i < 4; ++i) if ((m & (1u << i)) && heard && sound) sound(i, r.well, r.local);
         if ((m & 1u) && gpup::on() && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while
             gpup::Burst b; b.kind = gpup::Debris; b.count = 1;
             b.pos = r.well; b.vel = r.vel + glm::vec3(0.0f, -0.6f, 0.0f); b.vel_jit = 0.25f;
@@ -285,12 +285,12 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
             b.floor_y = r.floor_y;
             gpup::emit(b);
         }
-        if ((m & 8u) && r.who == 0) S.rifle.refill();
+        if ((m & 16u) && r.who == 0) S.rifle.refill();
     });
     S.reloads.reap([](const GunFxState::Reload& r) { return r.t >= r.total; });
     S.tinks.each([&](GunFxState::Tink& k) {
         k.t -= dt;
-        if (k.t <= 0.0f && sound) sound(3, k.pos, false);
+        if (k.t <= 0.0f && sound) sound(4, k.pos, false);
     });
     S.tinks.reap([](const GunFxState::Tink& k) { return k.t <= 0.0f; });
 }

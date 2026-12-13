@@ -61,7 +61,7 @@ enum class ClipID : uint8_t {
     BulletPass1, BulletPass2, BulletPass3, BulletPass4,               // a bullet going past: two cracks, two whizzes
     PebbleSpray,                                                      // stones thrown by a wheel on loose ground, 4 s that loop (assets/sounds/pebble_spray.wav, synthesised: engine/pebble_synth.h)
     PebblePing1, PebblePing2, PebblePing3,                            // a stone against the arch liner or a body (pebble_ping_<n>.wav)
-    ReloadMagOut, ReloadMagIn, ReloadBolt,                            // a reload's steps: the magazine out, the new one in, the bolt (assets/sounds/reload_*.wav, synthesised with ffmpeg; player/gun_fx.cpp)
+    ReloadMagOut, ReloadMagIn, ReloadBolt, ReloadPouch,                            // a reload's steps: the magazine out, the new one in, the bolt (assets/sounds/reload_*.wav, synthesised with ffmpeg; player/gun_fx.cpp)
     CasingTink,                                                       // a spent casing landing (casing_tink.wav, synthesised)
     Count
 };

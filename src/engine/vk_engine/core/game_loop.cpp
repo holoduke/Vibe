@@ -122,7 +122,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         body_reload_left_ <= 0.0f && (body_animator_ || gunfx_on()) &&
         !(gunfx_on() && gunfx_player_ammo(weapon_ == 2 ? gunfx::Gun::Rifle : gunfx::Gun::Laser).full())) {      // (a full magazine: nothing to reload - player/gun_fx.cpp)
         ++body_reload_seq_;
-        body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 1.5f;      // (the animator's reload_seq starts its motion; its reload_time times our steps)
+        body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;      // (the animator's reload_seq starts its motion; its reload_time times our steps)
         if (weapon_ == 2) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
@@ -250,10 +250,10 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                            : glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * well);
         gunfx_reload_tick(frame_dt, body_reload_left_ > 0.0f && gun_in_hand(), pw, [&](int what, glm::vec3 p, bool local) {
             if (!audio_) return;
-            static const ClipID kClip[4] = { ClipID::ReloadMagOut, ClipID::ReloadMagIn, ClipID::ReloadBolt, ClipID::CasingTink };
-            const ClipID c = kClip[std::clamp(what, 0, 3)];
+            static const ClipID kClip[5] = { ClipID::ReloadMagOut, ClipID::ReloadPouch, ClipID::ReloadMagIn, ClipID::ReloadBolt, ClipID::CasingTink };
+            const ClipID c = kClip[std::clamp(what, 0, 4)];
             if (local) audio_->play_local(c, 0.55f, 0.04f, 0.05f);
-            else if (world_sound_) world_sound_->play_at(c, p, what == 3 ? 0.30f : 0.6f, 0.08f, 0.06f);
+            else if (world_sound_) world_sound_->play_at(c, p, what == 4 ? 0.30f : 0.6f, 0.08f, 0.06f);
         });
     }
     if (recoil_timer_       > 0.0f) recoil_timer_       -= frame_dt;
@@ -365,7 +365,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             else if (counted && ammo.empty() && (in.fire || in.fire_held)) {
                 in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f;
                 ++body_reload_seq_;
-                body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 1.5f;
+                body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;
                 gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
             }
             if (rps <= 0.0f) {

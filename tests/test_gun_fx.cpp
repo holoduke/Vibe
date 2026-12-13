@@ -78,19 +78,21 @@ TEST_CASE("gunfx: a magazine counts down, stops the gun when empty, the laser is
 
 TEST_CASE("gunfx: a reload's steps come once each, in order, whatever the frame rate", "[gunfx]") {
     for (float dt : { 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 240.0f }) {
-        uint32_t seen = 0; int order[4] = { -1, -1, -1, -1 }; int n = 0;
+        uint32_t seen = 0; int order[5] = { -1, -1, -1, -1, -1 }; int n = 0;
         for (float t = 0.0f; t < 1.6f; t += dt) {
             const uint32_t m = reload_steps(t, t + dt, 1.5f);
             REQUIRE((m & seen) == 0);
-            for (int i = 0; i < 4; ++i) if (m & (1u << i)) order[i] = n++;
+            for (int i = 0; i < 5; ++i) if (m & (1u << i)) order[i] = n++;
             seen |= m;
         }
-        REQUIRE(seen == 0xFu);
+        REQUIRE(seen == 0x1Fu);
         REQUIRE(order[0] < order[1]);
         REQUIRE(order[1] < order[2]);
-        REQUIRE(order[2] <= order[3]);
+        REQUIRE(order[2] < order[3]);
+        REQUIRE(order[3] <= order[4]);
     }
-    REQUIRE(reload_step_at(ReloadStep::MagOut) < 0.2f);     // (the magazine drops at ~15 %)
+    REQUIRE(reload_step_at(ReloadStep::MagOut) == 0.18f);   // (the animator's rifle phase ends: docs/animation/reload.md)
+    REQUIRE(reload_step_at(ReloadStep::MagIn, true) == 0.88f);
 }
 
 TEST_CASE("gunfx: a casing lands in under a second from shoulder height", "[gunfx]") {
