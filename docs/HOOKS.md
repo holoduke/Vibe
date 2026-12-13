@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1261 hooks.
+1262 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -82,7 +82,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_CAR_OFFROAD` | `engine/vk_engine/jeep.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
 | `VIBE_CAR_PIVOT` | `engine/cage_car.cpp` | VIBE_CAR_PIVOT=0: a kerb stops the wheel's foot sideways only (the car turned about its middle and hopped, as before 2026-12-04 round 3) | The car in a hit: crush, kerbs, walls (2026-12-04) |
 | `VIBE_CAR_SHOVE` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
-| `VIBE_CAR_SHOW_OLD` | `npc/npc_step.cpp` | VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare |  |
+| `VIBE_CAR_SHOW_OLD` | `npc/npc_step.cpp` | VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare | Cars shown where they are, evenly, at every level of simulation (2026-12-13, agent "carshow") |
 | `VIBE_CAR_SOUND_GAIN` | `engine/vk_engine/jeep.cpp` |  | Car sound (2026-11-25) |
 | `VIBE_CAR_STAB` | `engine/tyre_brush.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_CAR_TRIP` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
@@ -224,6 +224,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_CARS` | `engine/vk_engine/jeep.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_CAR_DAMAGE` | `engine/vk_engine/car_damage.cpp`, `engine/vk_engine/car_shot.cpp` |  | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
 | `VIBE_LOG_CAR_RIDE` | `engine/vk_engine/jeep.cpp` |  | Cars driven by the cage (2026-11-27, plan F) |
+| `VIBE_LOG_CAR_SHOW` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_CAR_SHOW=1: how evenly the cars are shown (npc/car_show.h) - every 5 s, per band of distance from the eye (to 300 m, to 900 m, beyond): the cars see... | Cars shown where they are, evenly, at every level of simulation (2026-12-13, agent "carshow") |
 | `VIBE_LOG_CAR_SOUND` | `engine/vk_engine/jeep.cpp` |  | Car sound (2026-11-25) |
 | `VIBE_LOG_CAR_SURFACE` | `engine/vk_engine/jeep.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
 | `VIBE_LOG_CAR_TRUTH` | `engine/net/net.cpp`, `engine/vk_engine/jeep.cpp`, `engine/vk_engine/net/multiplayer.cpp` | VIBE_LOG_CAR_TRUTH: a shot leaves - on the PC's steady clock; take_events logs when another copy plays it | Remote cars: where they really are, which car it is, whose sky (2026-12-05) |

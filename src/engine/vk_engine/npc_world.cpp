@@ -1490,6 +1490,34 @@ void VulkanEngine::npc_tick(float dt) {
     }
     cost_step += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_step).count();
     npc_->views(npc_views_);
+    // VIBE_LOG_CAR_SHOW=1: how evenly the cars are shown (npc/car_show.h) - every 5 s, per band of distance from the eye (to 300 m, to 900 m, beyond): the cars seen, the frames in which one went further than its pace allows (a LEAP: over 1.5 times its pace and half a metre), the largest
+    if (static const bool lg = std::getenv("VIBE_LOG_CAR_SHOW") != nullptr; lg && dt > 0.0f) {
+        static std::vector<glm::vec3> was; static std::vector<float> was_v; static std::vector<uint8_t> had;
+        static int leaps[3] = { 0, 0, 0 }, seen[3] = { 0, 0, 0 }, frames = 0; static float worst[3] = { 0.0f, 0.0f, 0.0f }, t_acc = 0.0f; static int worst_id[3] = { -1, -1, -1 };
+        if (was.size() < npc_views_.size()) { was.resize(npc_views_.size()); was_v.resize(npc_views_.size(), 0.0f); had.resize(npc_views_.size(), 0); }
+        const glm::vec3 eye = player_.eye_position();
+        for (size_t i = 0; i < npc_views_.size(); ++i) {
+            const npc::View& v = npc_views_[i];
+            const bool on = v.kind == npc::Kind::Car && !v.hidden && v.pos.y > -1000.0f;
+            if (on && had[i]) {
+                const float far_m = glm::distance(v.pos, eye);
+                const int b = far_m < 300.0f ? 0 : far_m < 900.0f ? 1 : 2;
+                const float d = glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(was[i].x, was[i].z));
+                ++seen[b];
+                if (d > std::max(std::abs(v.speed), was_v[i]) * dt * 1.5f + 0.5f) { ++leaps[b]; if (d > worst[b]) { worst[b] = d; worst_id[b] = int(i); } }
+            }
+            had[i] = on ? 1 : 0; was[i] = v.pos; was_v[i] = std::abs(v.speed);
+        }
+        ++frames; t_acc += dt;
+        if (t_acc >= 5.0f) {
+            const npc::World::ShowCount sc = npc_->show_count();
+            log::infof("[carshow] %.1f s, %d frames: cars shown a frame to 300 m / to 900 m / beyond %d / %d / %d; leaps %d / %d / %d; the largest %.1f m (view %d) / %.1f m (view %d) / %.1f m (view %d); the world: %d begun anew, %d held a step, %d put at their place",
+                       double(t_acc), frames, seen[0] / std::max(frames, 1), seen[1] / std::max(frames, 1), seen[2] / std::max(frames, 1), leaps[0], leaps[1], leaps[2],
+                       double(worst[0]), worst_id[0], double(worst[1]), worst_id[1], double(worst[2]), worst_id[2], sc.begun, sc.held, sc.put);
+            for (int b = 0; b < 3; ++b) { leaps[b] = seen[b] = 0; worst[b] = 0.0f; worst_id[b] = -1; }
+            frames = 0; t_acc = 0.0f;
+        }
+    }
     { CPU_SCOPE("+npc-feet");
     npc_feet_on_ground_impl(npc_views_, dt, player_.eye_position(), physics_.get(), [this](float x, float z) { return people_ground(x, z); },
                             [this](float x, float z, float stand, float ed) {      // (the land as drawn from close by: vk_engine/ground_close.h)

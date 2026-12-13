@@ -173,7 +173,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             }
             const glm::vec2 f0(std::sin(y0), -std::cos(y0)), f1(std::sin(c.yaw), -std::cos(c.yaw));
             // (2026-12-09: never into anything - the guard, as for the commuters' cars; it stops there)
-            if ((space && !space->may_move(vs_box_of(c))) || (!old && car_slide::slide_blocked(solid, p0, f0, c.pos, f1))) {
+            if ((space && !space->may_move(vs_box_of(c))) || (!old && (car_slide::slide_blocked(solid, p0, f0, c.pos, f1) || car_slide::kerb_blocked(ground_h, p0, f0, c.pos, f1)))) {      // (2026-12-13: nor up a kerb or a bank - kerb_blocked)
                 c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
             }
             const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
@@ -500,10 +500,19 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
     if (space && glm::distance(s.at, v.pos) > 0.3f) {
         const uint32_t self = i < agents.size() ? vs_key_of(agents[i]) : vs_key(VSys::Commute, uint32_t((i - size_t(kMaxAgents)) / 2));
         const CarKindInfo& ck = kCarKind[car_kind(v.look)];
+        // (a car that is itself stepped once a second has its outline in the space where it was at its last step - up to a
+        //  second and 25 m behind where it is and is shown: no car is held for that. In the game's first run a car far off was
+        //  held 25 times a second for the stale outline of the car before it. What is published every step - every car near a
+        //  player, the other systems' vehicles, the players' - is where it is.)
+        auto stale = [&](uint32_t key) {
+            const VSys sys = vs_sys(key);
+            const size_t view = sys == VSys::Traffic ? size_t(vs_index(key)) : sys == VSys::Commute ? size_t(kMaxAgents) + 2 * size_t(vs_index(key)) : ~size_t(0);
+            return view < car_shown.size() && car_shown[view].have && car_shown[view].lead > 2;      // (not stepped for more than two steps: FAR)
+        };
         auto meets = [&](glm::vec3 p, float yaw) {
             const VBox me = vs_box(self, p, yaw, ck.half_l * kVsBodyL, ck.half_w * kVsBodyW);
             space->around(glm::vec2(p.x, p.z), std::max(me.hl, me.hw) + kVsMaxHalf * 1.42f + 0.5f, far_nb);
-            for (const VBox* o : far_nb) if (o->key != self && !(o->flags & kVsPerson) && vs_gap(me, *o) < -0.05f) return true;
+            for (const VBox* o : far_nb) if (o->key != self && !(o->flags & kVsPerson) && !stale(o->key) && vs_gap(me, *o) < -0.05f) return true;
             return false;
         };
         if (meets(s.at, s.yaw_at)) {

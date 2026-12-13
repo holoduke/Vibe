@@ -974,6 +974,26 @@ TEST_CASE("npc traffic: a struck car slides into a rail and stops at it, not thr
     CHECK(w.sane());
 }
 
+// (2026-12-13) ... and by a kerb: the ground 15 cm higher from 3 m to its right on (ground, not a box) - its side stops at it
+TEST_CASE("npc traffic: a struck car slides to a kerb and stops at it, not over it", "[npc][traffic]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    const int c = w.add_car(300.0f, 1, 20.0f);
+    run(w, 2.0f);
+    const npc::View before = w.state()[size_t(c)];
+    const glm::vec2 fwd(std::sin(before.yaw), -std::cos(before.yaw)), right(-fwd.y, fwd.x);
+    const glm::vec2 kerb = glm::vec2(before.pos.x, before.pos.z) + right * 3.0f;
+    w.set_ground([&](float x, float z) { return glm::dot(glm::vec2(x, z) - kerb, right) > 0.0f ? 0.15f : 0.0f; }, [](float, float) { return true; });
+    REQUIRE(w.push_car(c, glm::vec3(right.x, 0.0f, right.y) * 12.0f, 0.0f));
+    float most = -1e9f;
+    for (int i = 0; i < 40; ++i) { run(w, 0.05f); npc::View v; REQUIRE(w.view_now(c, v)); most = std::max(most, glm::dot(glm::vec2(v.pos.x, v.pos.z) - kerb, right)); }
+    INFO("nearest the kerb: " << most << " m (its middle)");
+    CHECK(most < -0.5f);                                // (its middle stays about its half width from the kerb)
+    CHECK(most > -2.0f);                                // (and it did slide up to it)
+    CHECK(w.sane());
+}
+
 // An added site (the pavilion, the pad): desks with a keyboard each, spots to stand on, a way
 // between them - 300 m from the first site.
 namespace {

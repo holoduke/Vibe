@@ -96,7 +96,9 @@ inline bool anchor(State& s, glm::vec3 pos, float yaw, float sim_speed, float dt
     s.back = nv * kStep; s.back_yaw = s.w_yaw * kStep;      // (stepped every step: exactly where it was - what is shown is then exactly where it is)
     // (what was measured is the interval's MIDDLE: carried to its end)
     if (now > 1e-3f) {
-        const float end = std::max(0.0f, now + 0.5f * s.acc * dt);
+        // (the simulation says it STANDS now - it came up to a queue, a light, something in its way within the interval:
+        //  not carried on at the interval's pace. Its speed otherwise is not used: a slide has none, and the pace is measured.)
+        const float end = std::abs(sim_speed) < 0.5f && dt > 1.5f * kStep ? 0.0f : std::max(0.0f, now + 0.5f * s.acc * dt);
         const float a = 0.5f * s.w_path * dt, c = std::cos(a), sn = std::sin(a);
         nv = glm::vec3(nv.x * c - nv.z * sn, nv.y, nv.x * sn + nv.z * c) * (end / now);
         if (end <= 0.0f) s.acc = 0.0f;

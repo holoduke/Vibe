@@ -53,6 +53,23 @@ inline bool slide_blocked(const std::function<bool(glm::vec3, float)>& solid, gl
     for (float k : { 1.0f, -1.0f }) if (in(p1, f1, k) && !in(p0, f0, k)) return true;
     return false;
 }
+// A KERB STOPS A SLIDE (2026-12-13): kerbs, a footway's edge and banks are GROUND, not boxes - `solid` does not know them,
+// and a struck car slid up over the kerb and across the footway. `ground(x, z)`: the ground as drawn (the engine's
+// people_ground: the road's shelf, the kerb and the footway, the paved pads with their edges). The slide moves in pieces
+// of at most 0.3 m: where the ground under one of the car's four corners (its half width out, at the two circles'
+// middles) rises by kKerbStep or more in one piece - a third and more of a slope: a kerb stone, a bank's foot, never a
+// road - the step is refused and the car stops there. Down a kerb it goes. Four heights a piece, sliding cars only.
+constexpr float kKerbStep = 0.09f;
+inline bool kerb_blocked(const std::function<float(float, float)>& ground, glm::vec3 p0, glm::vec2 f0, glm::vec3 p1, glm::vec2 f1, float half_l = 2.2f, float half_w = 0.85f) {
+    if (!ground) return false;
+    const float o = std::max(half_l - half_w, 0.0f);
+    for (float k : { 1.0f, -1.0f }) for (float s : { 1.0f, -1.0f }) {
+        const glm::vec2 a = glm::vec2(p0.x, p0.z) + f0 * (o * k) + glm::vec2(-f0.y, f0.x) * (half_w * s);
+        const glm::vec2 b = glm::vec2(p1.x, p1.z) + f1 * (o * k) + glm::vec2(-f1.y, f1.x) * (half_w * s);
+        if (ground(b.x, b.y) - ground(a.x, a.y) >= kKerbStep) return true;
+    }
+    return false;
+}
 // THE DRIVER STEERS ALONG HIS LANE while he brakes (round 3: on a bend a struck car slid straight on, out of its lane, as on
 // locked wheels; a braked car with working brakes is steered): once the blow's moment is over and the car is not spinning,
 // its heading turns toward the lane's at kSteerBack - its slide along its axis follows (step() keeps the speed along the

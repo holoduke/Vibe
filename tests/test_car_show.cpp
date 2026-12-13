@@ -135,17 +135,17 @@ struct Watch {
     std::vector<float> mean;                                // (the pace it was shown at, eased over about a second)
     float worst_step = 0.0f, worst_pace_err = 0.0f, worst_surge = 0.0f, worst_off[3] = { 0.0f, 0.0f, 0.0f };
     int leaps = 0, samples = 0, level_changes = 0;
-    std::vector<int> lv;
+    std::vector<int> lv, at_lv;                             // (its level, and for how many steps it has had it)
     void look(npc::World& w) {
         const std::vector<npc::View>& v = w.state();
-        if (mean.size() < v.size()) { mean.resize(v.size(), -1.0f); lv.resize(v.size(), 0); }
+        if (mean.size() < v.size()) { mean.resize(v.size(), -1.0f); lv.resize(v.size(), 0); at_lv.resize(v.size(), 0); }
         for (size_t i = 0; i < v.size(); ++i) {
             if (!drives(v[i])) { mean[i] = -1.0f; continue; }
             const int l = std::clamp(w.level(int(i)), 0, 2);
             if (i < was.size() && drives(was[i])) {
                 const float d = glm::distance(glm::vec2(v[i].pos.x, v[i].pos.z), glm::vec2(was[i].pos.x, was[i].pos.z));
                 ++samples;
-                if (l != lv[i]) ++level_changes;
+                if (l != lv[i]) { ++level_changes; at_lv[i] = 0; } else ++at_lv[i];
                 if (d > 8.0f) { ++leaps; mean[i] = -1.0f; }      // (put somewhere else: counted, and held against what the world says it began anew)
                 else {
                     worst_step = std::max(worst_step, d);
@@ -155,7 +155,7 @@ struct Watch {
                 }
                 // (against the agent's own place at its last step: what is shown is that car a step - or its interval - on)
                 npc::View own;
-                if (i < size_t(npc::kMaxAgents) && w.view_now(int(i), own)) worst_off[l] = std::max(worst_off[l], glm::distance(own.pos, v[i].pos) - std::abs(v[i].speed) * npc::kStep * (l == 0 ? 0.0f : l == 1 ? 1.0f : 12.0f));
+                if (i < size_t(npc::kMaxAgents) && w.view_now(int(i), own) && (l != 0 || at_lv[i] > 20)) worst_off[l] = std::max(worst_off[l], glm::distance(own.pos, v[i].pos) - std::abs(v[i].speed) * npc::kStep * (l == 0 ? 0.0f : l == 1 ? 1.0f : 12.0f));
             }
             lv[i] = l;
         }
@@ -186,7 +186,7 @@ TEST_CASE("car show world: a busy hour on the road, a player driving round - no 
     CHECK(x.worst_step < 47.0f * npc::kStep * 1.25f);       // (a police car on a call: 47 m/s)
     CHECK(x.worst_surge < 9.0f);
     CHECK(x.worst_pace_err < 2.5e-3f);                       // (View::speed IS the way shown in the step)
-    CHECK(x.worst_off[0] < 0.1f);                           // (a FULL car: shown where it is, to centimetres)
+    CHECK(x.worst_off[0] < 0.02f);                          // (a car that has been FULL for two seconds - what its promotion corrected is eased out: shown where it is)
     CHECK(w.sane());
 }
 

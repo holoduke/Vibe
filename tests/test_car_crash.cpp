@@ -373,6 +373,16 @@ TEST_CASE("crash: a slide is stopped by what stands, and steered back along the 
     CHECK_FALSE(cs::slide_blocked(wall, glm::vec3(1.0f, 0.0f, 0.0f), f, glm::vec3(3.0f, 0.0f, 0.0f), f));      // (the same place lengthways along the wall: clear)
     std::function<bool(glm::vec3, float)> none;
     CHECK_FALSE(cs::slide_blocked(none, glm::vec3(0.0f), f, glm::vec3(9.0f, 0.0f, 0.0f), f));
+    // a kerb (2026-12-13): the ground 15 cm higher from x = 3 on - a piece of the slide that takes a corner up it is refused, down it is free; a 6 % road is none
+    {
+        auto kerb = [](float x, float) { return x > 3.0f ? 0.15f : 0.0f; };
+        auto hill = [](float x, float) { return 0.06f * x; };
+        CHECK_FALSE(cs::kerb_blocked(kerb, glm::vec3(1.0f, 0.0f, 0.0f), f, glm::vec3(1.3f, 0.0f, 0.0f), f));
+        CHECK(cs::kerb_blocked(kerb, glm::vec3(2.0f, 0.0f, 0.0f), f, glm::vec3(2.3f, 0.0f, 0.0f), f));              // (its side, 0.85 m out, goes up it)
+        CHECK_FALSE(cs::kerb_blocked(kerb, glm::vec3(2.3f, 0.0f, 0.0f), f, glm::vec3(2.0f, 0.0f, 0.0f), f));        // (down it)
+        CHECK_FALSE(cs::kerb_blocked(hill, glm::vec3(0.0f), f, glm::vec3(0.3f, 0.0f, 0.0f), f));
+        CHECK_FALSE(cs::kerb_blocked(std::function<float(float, float)>(), glm::vec3(2.0f, 0.0f, 0.0f), f, glm::vec3(2.3f, 0.0f, 0.0f), f));
+    }
     // steering back: not during the blow's moment, not while spinning, not when turned right round; else at kSteerBack
     CHECK(cs::steer_back(0.3f, 0.0f, 0.0f, 0.2f, 0.1f) == 0.3f);
     CHECK(cs::steer_back(0.3f, 0.0f, 1.0f, 0.0f, 0.1f) == 0.3f);

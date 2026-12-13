@@ -922,6 +922,8 @@ struct World::Impl {
     // NOW: nothing ever jumps when an agent is promoted - shown behind where it is, it catches up at a quarter more
     // than its speed. An agent stepped every step is shown where it is (as before the brain). A change that is no
     // movement (hidden, an act begun, sat down, put somewhere) is shown at once.
+    // (2026-12-13: this is how PEOPLE are shown. A car is shown at its own place when it was stepped and carried on along
+    //  its measured way between its steps - show_car, npc/car_show.h: no lag, no cut at the coarse levels.)
     void show(View& v, size_t i, bool stepped, int every);
     // (a car: npc/car_show.h. `tick`: a step of the world has passed since the views were last made)
     void show_car(View& v, size_t i, bool stepped, int every, bool tick);
