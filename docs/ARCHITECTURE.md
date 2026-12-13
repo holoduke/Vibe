@@ -30,9 +30,9 @@ src/nav/                     navigation: navmesh tiles (Recast & Detour), moving
 src/server/                  the world decided in one place, replication by distance (no engine types): server.h
 src/engine/                  engine modules that are NOT the VulkanEngine class: terrain and its CPU twins, roads
                              (highway.cpp), places as data (world_places, place_package, site_store, sector, region_tile; every file by name: resource; far stand-ins: far_model), physics
-                             (physics_world.cpp, cage_car, tyre_brush, flight_model), sound (audio.cpp, world_sound,
+                             (physics_world.cpp - its plain structs that other headers name: physics_types.h -, cage_car, tyre_brush, flight_model), sound (audio.cpp, world_sound,
                              sound_*.h, *_synth.h), textures and packs, jobs.h, log.h
-  net/                         LAN: discovery, snapshots, what is replicated (net_state.h)
+  net/                         LAN: discovery, snapshots, what is replicated (net_state.h; a player's state alone: player_state.h)
   voxel/                       the voxel tower's world
 src/engine/vk_engine.h       the one big class: every member + method declaration
 src/engine/vk_engine.cpp     init(), run() (the frame loop), shutdown()
@@ -182,7 +182,7 @@ its local variables and are not self-contained.
 | How a pose is made (order of layers, warps, feet, arms, recoil, reload) | `src/anim/character_animator.cpp`; tuning: `AnimTuning` in its header |
 | Which captured frame is played next | `src/anim/motion_matcher.cpp` (ground), `src/anim/airborne.cpp` (jumps, falls, landings) |
 | Where the hands hold the weapon, recoil and reload timing | `WeaponDef` in `src/anim/character_animator.h` |
-| What is replicated about a player | `src/engine/net/net_state.h` (bump `kProtocolVersion`) |
+| What is replicated about a player | `src/engine/net/player_state.h` (`struct PlayerState` - the one network header `vk_engine.h` includes), packed and checked in `net_state.h` (bump `kProtocolVersion`) |
 | What is replicated about a car, who simulates it | `net_state.h` "Cars", `jeep.cpp` `jeep_net_send` / `jeep_net_receive` |
 | Flying an aircraft (boarding at the airfield's stands, flight model, cockpit, HUD, network) | `engine/flight_model.h/.cpp` (lift, drag, thrust, stall, the gear on the ground, crashes; `tests/test_flight.cpp`), `vk_engine/vehicles/pilot.cpp` (the flyable aircraft as `SpacejetFlight`s in `JetMode::Player`, controls, camera, cockpit, HUD, `net::PlaneState`), `vk_engine/vehicles/air_combat.cpp` (gear, flaps, afterburner, gun, bombs, flares, damage, the AA's fire and missiles at it, the warnings; numbers in `engine/air_weapons.h`, `tests/test_air_weapons.cpp`), `airfield.cpp` `airfield_flyable_place` (the stands), the cockpit model `tools/aircraft/make_cockpit.py` -> `assets/aircraft/cockpit.mesh` |
 | A car's engine breaking down (power, smoke, dying) | `vk_engine/car_damage.cpp` `car_engine_health` / `car_engine_power` (from the crush of the cage's front third), `jeep.cpp` (the throttle, the bonnet's smoke) |

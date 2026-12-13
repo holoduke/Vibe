@@ -134,6 +134,18 @@ function Get-Cached([string]$name) {
     if ($line) { return $line.Matches[0].Groups[1].Value }
     return ""
 }
+# Precompiled headers in a folder of one's own (-Name):
+#   in the MAIN tree, with the compiler cache installed: OFF. A compile with a precompiled header cannot be cached, and
+#       what one folder of the tree compiled every other folder then gets as a file copy (a new folder: 16 s instead of
+#       129 s). The shared build keeps them: on its own that is the faster of the two.
+#   in a git WORKTREE (its .git is a file): ON. The compiler cache goes by full paths, so a worktree never gets another
+#       tree's compiles, and its own folder has nothing to share with - what is left is the price: vk_engine.h changed is
+#       1564 CPU-seconds without them and 969 with (93 s against 69 s; 2026-12-13). The dependencies are cached either way.
+# An existing folder made the other way is configured again (one full compile of the game).
+$wantPch = $null
+if ($Name -and (Get-Command sccache -ErrorAction SilentlyContinue)) {
+    if (Test-Path (Join-Path $root ".git") -PathType Leaf) { $wantPch = "ON" } else { $wantPch = "OFF" }
+}
 $cachedType = Get-Cached "CMAKE_BUILD_TYPE"
 $needConfigure = ($null -eq $cachedType)
 if (-not $needConfigure) {
@@ -142,6 +154,7 @@ if (-not $needConfigure) {
     if ($Ship -and $cachedShip -ne "ON") { $needConfigure = $true }
     if (-not $Ship -and $cachedShip -eq "ON") { $needConfigure = $true }
     if ($Ship -and (Get-Cached "VIBE_PGO") -ne $Pgo) { $needConfigure = $true }
+    if ($wantPch -and (Get-Cached "VIBE_PCH") -ne $wantPch) { $needConfigure = $true }
 }
 
 # The shared build folder is built by ONE process at a time (several sessions work in this tree; two
@@ -203,12 +216,7 @@ if ($needConfigure) {
         $cmakeArgs += @("-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl")
     }
     if ($Unity) { $cmakeArgs += "-DVIBE_UNITY=ON" }
-    # A folder of one's own is built WITHOUT precompiled headers when the compiler cache is installed: a
-    # compile with a precompiled header cannot be cached, and what one folder compiled every other folder
-    # then gets as a file copy (a new folder: 16 s instead of 129 s; a header everybody includes, changed:
-    # 90 s for the first folder, seconds for the others - against 62 s for EVERY folder with them).
-    # The shared build keeps its precompiled headers: on its own that is the faster of the two.
-    if ($Name -and (Get-Command sccache -ErrorAction SilentlyContinue)) { $cmakeArgs += "-DVIBE_PCH=OFF" }
+    if ($wantPch) { $cmakeArgs += "-DVIBE_PCH=$wantPch" }
     # cmake's git-clone progress goes to stderr, which $ErrorActionPreference
     # = Stop treats as fatal even when cmake exits 0. Drop to Continue for
     # the native call, then restore.
