@@ -11,6 +11,7 @@
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
 #include "npc/brain.h"
+#include "npc/car_show.h"
 #include "npc/car_kinds.h"
 #include "npc/car_slide.h"
 #include "npc/commute.h"
@@ -335,6 +336,10 @@ struct World::Impl {
     // where it is, over how many steps of the world it is shown going from one to the other and how many have passed.
     struct Shown { glm::vec3 from{0.0f}, to{0.0f}; float yaw_from = 0.0f, yaw_to = 0.0f; float spd = 0.0f; int16_t n = 1, k = 1, since = 0; bool have = false, hidden = false, sit = false; uint8_t act = 0; Kind kind = Kind::Person; };
     std::vector<Shown> shown;
+    // WHERE A CAR IS SHOWN (npc/car_show.h, 2026-12-13): carried on from its last step, corrections eased - every level, no lag.
+    std::vector<car_show::State> car_shown;
+    int shown_step = -1;                      // (the world's step the views were last made for: a snapshot between two steps moves nothing on)
+    int n_show_cut = 0, n_show_held = 0, n_show_real = 0;      // (cars begun anew where they are; held a step / put at their own place: the shown outline met another vehicle)
     Rng zrng;                                // the added sites' own chances (the first site's life does not change with them)
     Rng hrng;                                // the hikers' own (likewise)
     std::function<float(float, float)> ground_h;     // the open land (set_ground)
@@ -918,6 +923,8 @@ struct World::Impl {
     // than its speed. An agent stepped every step is shown where it is (as before the brain). A change that is no
     // movement (hidden, an act begun, sat down, put somewhere) is shown at once.
     void show(View& v, size_t i, bool stepped, int every);
+    // (a car: npc/car_show.h. `tick`: a step of the world has passed since the views were last made)
+    void show_car(View& v, size_t i, bool stepped, int every, bool tick);
     void snapshot(std::vector<View>& out);
     void step();
 };

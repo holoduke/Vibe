@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1260 hooks.
+1261 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -82,6 +82,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_CAR_OFFROAD` | `engine/vk_engine/jeep.cpp` |  | Cars: off-road springs, grip by the ground; damage - scratches, pieces that come off, dents (2026-11-27) |
 | `VIBE_CAR_PIVOT` | `engine/cage_car.cpp` | VIBE_CAR_PIVOT=0: a kerb stops the wheel's foot sideways only (the car turned about its middle and hopped, as before 2026-12-04 round 3) | The car in a hit: crush, kerbs, walls (2026-12-04) |
 | `VIBE_CAR_SHOVE` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |
+| `VIBE_CAR_SHOW_OLD` | `npc/npc_step.cpp` | VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare |  |
 | `VIBE_CAR_SOUND_GAIN` | `engine/vk_engine/jeep.cpp` |  | Car sound (2026-11-25) |
 | `VIBE_CAR_STAB` | `engine/tyre_brush.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_CAR_TRIP` | `engine/cage_car.cpp` |  | The car in a hit: crush, kerbs, walls (2026-12-04) |

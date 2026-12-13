@@ -526,10 +526,15 @@ public:
     // Authority: steps the world in fixed steps for the time passed. Replica: moves its clock.
     void update(float frame_dt);
     void views(std::vector<View>& out) const;
-    // Where view `id` IS at the last step - views() blends it from the step before (up to a step behind: 2 m at 76 km/h).
-    // What collides with it must use this (2026-12-12, crashes round 3: the driven car met the blended outline, the real car -
-    // which the guard had held a hand before it - 1.4 m further on, and was shown in it). False: none.
+    // The AGENT'S OWN place at its last step (the simulation's, moved in steps) - for logs and tests. What is shown
+    // (views) is that car carried on evenly to the present moment (npc/car_show.h, 2026-12-13): the picture, the body the
+    // player's car meets and the outline of a blow all use views() - until then they used this, and the body jumped ten
+    // times a second. False: none (a replica has no "now").
     bool view_now(int id, View& out) const;
+    // What is shown of the cars (npc/car_show.h), since the world was populated: begun anew where the car is (it appeared, or
+    // was put somewhere else), held for a step / put at the car's own place because the shown outline met another vehicle's.
+    struct ShowCount { int begun = 0, held = 0, put = 0; };
+    ShowCount show_count() const;
     // The state after the last step, not blended (tests).
     const std::vector<View>& state() const;
 

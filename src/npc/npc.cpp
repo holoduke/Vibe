@@ -250,7 +250,7 @@ void World::populate(uint32_t seed, int traffic) {
     Impl& w = *d_;
     w.rng.s = seed ? seed : 1u;
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
-    w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear();      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
+    w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
     for (auto* v : { &w.seats, &w.spots, &w.bays, &w.stops }) for (Place& p : *v) p.user = -1;
     auto person = [&](Role role) -> Agent* {
@@ -1225,6 +1225,8 @@ bool World::view_now(int id, View& out) const {
     if (size_t(id) < w.agents.size()) { out.pos = w.agents[size_t(id)].pos; out.yaw = w.agents[size_t(id)].yaw; }
     return true;
 }
+
+World::ShowCount World::show_count() const { return { d_->n_show_cut, d_->n_show_held, d_->n_show_real }; }
 
 void World::serialize(std::vector<uint8_t>& out) const {
     const Impl& w = *d_;

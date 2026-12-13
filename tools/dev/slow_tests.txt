@@ -21,3 +21,5 @@ landings: a crash into a wall
 npc: the station's and the pavilion's people change
 race: four AI drivers race three laps
 npc: fifty minutes at a side road's mouth
+car show world: a busy hour on the road
+car show world: the commuters' day

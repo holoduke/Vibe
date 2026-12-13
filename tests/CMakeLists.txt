@@ -165,6 +165,7 @@ add_executable(vibe_tests
     test_stream_budget.cpp
     test_npc_obstacles.cpp
     test_npc_brain.cpp
+    test_car_show.cpp
     test_highway_jn_key.cpp
     test_road_field_window.cpp
     test_road_bake.cpp

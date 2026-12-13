@@ -5801,16 +5801,12 @@ void VulkanEngine::cars_collide(float dt) {
         if (std::abs(p.x - at.x) > (crash_log ? 250.0f : 90.0f) || std::abs(p.z - at.z) > (crash_log ? 250.0f : 90.0f)) continue;      // (a staged crash may be further off)
         const npc::View& v = npc_views_[size_t(nc.agent)];
         Car k; k.J = nc.car; k.agent = nc.agent; k.key = 1000u + uint32_t(nc.agent); k.mass = nc.car->tune.mass;
-        // (2026-12-12, crashes round 3: WHERE IT IS, not where it is drawn. The model is laid from the blended view - up to a step
-        //  of the NPC world behind the car, 2 m at 76 km/h; the NPC guard holds the REAL car a hand before the driven car, so
-        //  the driven car met the lagging outline and the real one was 1.4 m in it a moment later. Its body for the physics and
-        //  its outline for the blows are moved by the gap: npc::World::view_now)
+        // (2026-12-13: WHERE IT IS DRAWN IS WHERE IT IS. Crashes round 3 moved the body and the outline from the drawn car to the
+        //  agent's own place - the drawn car was a step and more of the NPC world behind it - and the body then went in
+        //  jumps of that world's steps, ten a second: leaned on or pushed, it threw the driven car. The NPC world now shows a
+        //  car where it is, carried on evenly between its steps - npc/car_show.h - commuters' cars too: the picture, the
+        //  body for the physics, the outline for the blows and the dent are one place, moved every frame.)
         k.B = nc.car->st.body;
-        if (npc::View now; npc_ && npc_->view_now(nc.agent, now) && !now.hidden && glm::distance(now.pos, v.pos) < 6.0f && !npc::car_slide::crash_old()) {
-            const float dyaw = std::remainder(v.yaw - now.yaw, 6.2831853f);      // (the NPC yaw turns the other way round: jeep.cpp push_npc)
-            k.B = glm::translate(glm::mat4(1.0f), glm::vec3(now.pos.x, 0.0f, now.pos.z)) * glm::rotate(glm::mat4(1.0f), dyaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
-                  glm::translate(glm::mat4(1.0f), -glm::vec3(v.pos.x, 0.0f, v.pos.z)) * k.B;
-        }
         k.box = box_of(*nc.car, k.B);
         k.v = glm::vec2(std::sin(v.yaw), -std::cos(v.yaw)) * v.speed;
         k.mover = std::abs(v.speed) > 0.5f;

@@ -467,6 +467,59 @@ void World::Impl::step_commute() {
     commute->step(kStep, c_others, walkers, hours);
 }
 
+// WHERE A CAR IS SHOWN (npc/car_show.h, 2026-12-13). Until now a car went through show() below like everybody: from
+// where it was shown to where it was, over its own interval - a step and more BEHIND the car (the player's car met an
+// outline 2 m from the car), and at the coarse levels cut to its true place 1 - 4 times a second (the stretch longer
+// than the rule allowed; its lagging outline in the TRUE outline of the car that followed it - every queue): 20 - 40 m
+// at a go, then standing, then moving on. Now a car stepped in this step is shown at its own place at the step's end, and
+// between its own steps it is that car carried on along the way it was measured to go, what its next step corrects eased
+// out: evenly, where it is, at every level. View::speed is the pace it is SHOWN at (the way shown in the step).
+// NEVER SHOWN IN ANOTHER VEHICLE (2026-12-07) stays: where what is shown is not the car's own, guarded place (carried on
+// past it, a correction not eased out yet) and its outline would meet another vehicle's, it is held where it was shown
+// for the step - and put at its own place if it cannot stay there either.
+void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick) {
+    if (car_shown.size() <= i) car_shown.resize(i + 1);
+    car_show::State& s = car_shown[i];
+    if (v.hidden) { s.have = false; s.hidden = true; if (i < agents.size()) agents[i].show_snap = false; return; }
+    bool snap = false;
+    if (i < agents.size() && agents[i].show_snap) { snap = true; agents[i].show_snap = false; }
+    if (!tick && s.have && !s.hidden && !snap) { v.pos = s.at; v.yaw = s.yaw_at; v.speed = s.spd; return; }      // (asked between two steps: as it is shown)
+    bool cut = !s.have || s.hidden;
+    const bool moved = v.pos != s.p || v.yaw != s.yaw;
+    if (!cut && (stepped || moved)) cut = !car_show::anchor(s, v.pos, v.yaw, v.speed, float(std::max<int>(s.lead, 1)) * kStep);
+    s.hidden = false;
+    const glm::vec3 was = s.at; const float was_yaw = s.yaw_at;
+    if (cut) { car_show::begin(s, v.pos, v.yaw, v.speed); ++n_show_cut; }
+    // (begun anew, or struck hard - push_car: from where it IS; the blend of views() from the step before likewise)
+    if (!tick) { if (cut || snap) { s.at = v.pos; s.yaw_at = v.yaw; } v.speed = s.spd = cut ? v.speed : s.spd; return; }
+    if (cut || snap) {
+        s.at = v.pos - s.back; s.yaw_at = car_show::wrap(v.yaw - s.back_yaw);
+        if (i < prev.size() && !prev[i].hidden) { prev[i].pos = s.at; prev[i].yaw = s.yaw_at; }
+    }
+    car_show::advance(s, every >= 5);
+    if (space && glm::distance(s.at, v.pos) > 0.3f) {
+        const uint32_t self = i < agents.size() ? vs_key_of(agents[i]) : vs_key(VSys::Commute, uint32_t((i - size_t(kMaxAgents)) / 2));
+        const CarKindInfo& ck = kCarKind[car_kind(v.look)];
+        auto meets = [&](glm::vec3 p, float yaw) {
+            const VBox me = vs_box(self, p, yaw, ck.half_l * kVsBodyL, ck.half_w * kVsBodyW);
+            space->around(glm::vec2(p.x, p.z), std::max(me.hl, me.hw) + kVsMaxHalf * 1.42f + 0.5f, far_nb);
+            for (const VBox* o : far_nb) if (o->key != self && !(o->flags & kVsPerson) && vs_gap(me, *o) < -0.05f) return true;
+            return false;
+        };
+        if (meets(s.at, s.yaw_at)) {
+            if (!cut && !snap && !meets(was, was_yaw)) { s.at = was; s.yaw_at = was_yaw; ++n_show_held; }
+            else { s.at = v.pos; s.yaw_at = v.yaw; ++n_show_real; }
+        }
+    }
+    {   // (the pace it is shown at: what the picture, the sound and the other machines carry it on by)
+        const glm::vec2 d(s.at.x - was.x, s.at.z - was.z);
+        const float sp = glm::length(d) / kStep;
+        if (cut) s.spd = v.speed;
+        else s.spd = sp < 0.02f ? 0.0f : (d.x * std::sin(s.yaw_at) - d.y * std::cos(s.yaw_at) < 0.0f ? -sp : sp);
+    }
+    v.pos = s.at; v.yaw = s.yaw_at; v.speed = s.spd;
+}
+
 void World::Impl::show(View& v, size_t i, bool stepped, int every) {
     if (shown.size() <= i) shown.resize(i + 1);
     Shown& s = shown[i];
@@ -549,10 +602,20 @@ void World::Impl::snapshot(std::vector<View>& out) {
         out.resize(size_t(kMaxAgents));
         commute->views(out, kMaxAgents);
     }
-    // (what is shown of each: over its own interval)
+    // (what is shown of each: a car carried on from its last step - show_car; somebody on foot over his own interval)
+    static const bool car_show_old = std::getenv("VIBE_CAR_SHOW_OLD") != nullptr;      // VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare
+    const bool tick = steps != shown_step;
+    shown_step = steps;
     for (size_t i = 0; i < out.size(); ++i) {
-        if (i < agents.size()) show(out[i], i, i < aslot.size() && brain.due(aslot[i]), i < aslot.size() ? brain.every(aslot[i]) : 1);
-        else if (i >= size_t(kMaxAgents) && commute) { int every = 1; const bool st = commute->shown(int(i - size_t(kMaxAgents)) / 2, every); show(out[i], i, st, every); }
+        const bool car = out[i].kind == Kind::Car && !car_show_old;
+        if (i < agents.size()) {
+            const bool st = i < aslot.size() && brain.due(aslot[i]); const int every = i < aslot.size() ? brain.every(aslot[i]) : 1;
+            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every);
+        }
+        else if (i >= size_t(kMaxAgents) && commute) {
+            int every = 1; const bool st = commute->shown(int(i - size_t(kMaxAgents)) / 2, every);
+            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every);
+        }
     }
 }
 

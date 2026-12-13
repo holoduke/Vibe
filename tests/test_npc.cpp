@@ -943,7 +943,7 @@ TEST_CASE("npc traffic: a car struck hard while it drives slides on, braked, wit
     INFO("half a second on: " << glm::dot(moved, fwd) << " m on, " << glm::dot(moved, right) << " m aside, its driver's speed " << mid.speed);
     CHECK(glm::dot(moved, fwd) > 5.0f);                 // (it went on with its own motion: not stopped dead)
     CHECK(glm::dot(moved, right) > 1.0f);               // (and with the blow)
-    CHECK(std::abs(mid.speed) < 0.5f);                  // (its driver drives no more: it slides)
+    CHECK(std::abs(mid.speed) > 3.0f);                  // (it slides: View::speed is the pace it is SHOWN at since 2026-12-13 - npc/car_show.h - not its driver's, which is 0)
     run(w, 4.0f);
     const npc::View rest = w.state()[size_t(c)];
     const float d = glm::distance(glm::vec2(rest.pos.x, rest.pos.z), glm::vec2(before.pos.x, before.pos.z));

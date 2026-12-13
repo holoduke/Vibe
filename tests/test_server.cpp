@@ -370,7 +370,7 @@ TEST_CASE("a client is shown what the server module decided: the same light, the
             if (rep.build(ents, eye, srv.stamp_ms(uint32_t(now)), now, pk)) {
                 bytes += pk.size();
                 REQUIRE(rx.receive(pk.data(), pk.size(), ack));
-                REQUIRE(rep.ack(ack.data(), ack.size()));
+                if (!ack.empty()) REQUIRE(rep.ack(ack.data(), ack.size()));      // (a beat - nothing to tell for 0.4 s, since the cars are shown evenly, 2026-12-13 - is not answered)
             }
         }
         rx.advance(now);
