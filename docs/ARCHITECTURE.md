@@ -16944,7 +16944,7 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Muzzle light**: each live flash adds a warm light to the frame's light list (`gunfx_lights` before `light_list_fill`),
   reach 5.5-9 m, falling with the flash; LIGHT SPRITES (no shadow ray). `VIBE_GUNFX_SHADOW=<n>` gives the nearest n a shadow
   ray (40 m) - off by default: cheaper, and a test showed a magenta wash on the forecourt canopy at some shots (it shows
-  far more often with `VIBE_GUNFX_OLD=1`, so it predates this work; cause not found).
+  far more often with `VIBE_GUNFX_OLD=1`, so it predates this work; cause not found). FOUND (same day): descriptors.cpp lit every projectile with the laser bolt's magenta light (12 m, 3.2, shadowed) - rifle rounds too; now a rifle round lights only as a tracer, faint and warm.
 - **Tracers** (fx.cpp, rifle rounds): only every 4th rifle round is a tracer (`tracer_every`; `Cadence` per shooter
   key), pistols and shotguns none; a thin orange-red streak of speed x 1/125 s (0.8 - 7 m), no wider than 2.5 render pixels
   however near, nothing within 2 m of the muzzle, fainter with distance (1 / (1 + d / 250 m)). The laser's beam is as it was.

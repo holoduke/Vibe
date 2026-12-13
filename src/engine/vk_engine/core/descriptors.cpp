@@ -1601,8 +1601,12 @@ void VulkanEngine::update_scene_ubo() {
             add(r.pos, radius, glm::vec3(1.0f, 0.22f, 0.10f), 2.6f, false);   // 720 m/s: gone in a frame
         }
         // The player's laser bolts light what they fly past.
-        for (const auto& p : projectiles_)
+        // (2026-12-13: a rifle round lit its surroundings magenta - the laser's colour - and bright: the magenta wash on the
+        //  forecourt canopy at every shot. Now a rifle round gives light only as a tracer, faint and warm; VIBE_GUNFX_OLD=1: as it was)
+        for (const auto& p : projectiles_) {
+            if (p.rifle && gunfx_on()) { if (p.tracer_k > 0.5f) add(p.trail_prev, 6.0f, glm::vec3(1.0f, 0.42f, 0.14f), 0.6f, false); continue; }
             add(p.trail_prev, 12.0f, glm::vec3(1.0f, 0.28f, 0.80f), 3.2f, true);
+        }
         // The aircraft's flames light the runway (airfield.cpp airfield_exhaust_lights).
         {
             static std::vector<glm::vec4> ex;
