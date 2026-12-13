@@ -771,6 +771,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/water/water_solver.cpp
     src/engine/vk_engine/gpu_particles_gpu.cpp
     src/engine/vk_engine/car_smoke.cpp
+    src/engine/vk_engine/vehicles/pebbles.cpp
     src/engine/vk_engine/places/join_shots.cpp
     src/engine/vk_engine/smoke_volume.cpp
     src/engine/vk_engine/smoke_tracers.cpp

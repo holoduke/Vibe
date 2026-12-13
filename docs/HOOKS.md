@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1250 hooks.
+1258 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -318,6 +318,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_PART_CULL` | `engine/vk_engine/render/mesh_part_cull.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PART_IMP` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_PART_RECORD` | `engine/vk_engine/places/castle_mesh.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_LOG_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_LOG_PEBBLES=1: once a second - live, thrown, hits, CPU time | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_LOG_PHYS` | `engine/physics_world.cpp`, `engine/vk_engine/places/world.cpp` |  | Static colliders by cell (2026-12-01) |
 | `VIBE_LOG_PIERS` | `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/water/water_fx.cpp` | VIBE_LOG_PIERS=1: every 5 s the stones the water parts round within 25 m of the eye (and how many in all) |  |
 | `VIBE_LOG_PILE` | `engine/vk_engine/npc_world.cpp` |  | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
@@ -603,6 +604,9 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_PATCH_OCCL` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_PATCH_PREFETCH` | `engine/vk_engine/jeep.cpp` | VIBE_NO_PATCH_PREFETCH=1: the first patch of a car is only made when it is taken (to compare) | Video memory and RAM, and loading stalls (2026-12-05) |
 | `VIBE_NO_PATH_FLOOR` | `npc/npc_people.cpp` | as before 2026-12-10, to compare | A walker's height on a navmesh path (2026-12-10, agent "sink": "NPCs sometimes walk inside the ground ... like 30 cm, then suddenly it's correct") |
+| `VIBE_NO_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLES=1: no stones off the wheels | Pebbles off the wheels (2026-12-13, agent "pebbles") |
+| `VIBE_NO_PEBBLE_OVER` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLE_OVER=1: flying stones are not drawn again over the dust (as the first round) | Round 2: stones that are SEEN in flight (2026-12-13, agent "pebbles") |
+| `VIBE_NO_PEBBLE_SOUND` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLE_SOUND=1: the stones are silent | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_NO_PEOPLE_CAPS` | `engine/vk_engine/people/people_caps.cpp` | VIBE_NO_PEOPLE_CAPS=1: no capsules - people's shade as before 2026-12-07 (to compare) | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_NO_PEOPLE_FIRST` | `npc/manoeuvre.cpp` | 1: off for all; 2: off for all but the commuters - a count of strikes without the rule | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_PIPELINE_CACHE` | `engine/vk_engine/core/pipelines_setup.cpp`, `engine/vk_engine/loader_screen.cpp` |  | First start: shaders compile while you play |
@@ -797,6 +801,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_PART_IMP_DEBUG` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_PART_IMP_OLD` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_PART_IMP_OLD=1: far cards only for the four lists of before 2026-12-04 | World sound and live engines (2026-11-30) |
 | `VIBE_PART_IMP_PX` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_PEBBLE_QUALITY` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_PEBBLE_QUALITY=<0..3>: wins over the setting | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp` |  | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_PEOPLE_CAPS_MAX` | `engine/vk_engine/people/people_caps.cpp` | VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kPeople) - to weigh the cost | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_PEOPLE_FLAT` | `engine/vk_engine/core/descriptors.cpp` | people lit as before 2026-12-01: to compare, to measure | World sound and live engines (2026-11-30) |
@@ -1117,6 +1122,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_PAN` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_PAN=<rad/s>: steady yaw pan (motion artefact captures). | The terrain's temporal upscaler (2026-11-24) |
 | `VIBE_TEST_PARTICLES` | `engine/vk_engine/gpu_particles_gpu.cpp` |  | GPU particles (2026-12-01) |
 | `VIBE_TEST_PATCH_SPLIT` | `engine/vk_engine/terrain/terrain_patches.cpp` |  | Levels of detail and shader builds |
+| `VIBE_TEST_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_TEST_PEBBLES=<stones a second>: the rear wheels throw that many, on any ground | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_TEST_PILOT` | `engine/vk_engine/vehicles/pilot.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_PILOT_CAM` | `engine/vk_engine/vehicles/pilot.cpp` | VIBE_TEST_PILOT_CAM=n: start in camera n; set to anything else it is 1, as it was |  |
 | `VIBE_TEST_PILOT_CLIMB` | `engine/vk_engine/vehicles/pilot.cpp` | VIBE_TEST_PILOT_CLIMB=<y0>,<y1>,<frames>: with VIBE_TEST_PILOT=<f>,3 the aircraft starts at height y0 and the test autopilot climbs evenly to y1 at ~90 m/s |  |

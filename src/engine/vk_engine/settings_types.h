@@ -676,6 +676,9 @@ struct RtSettings {
         // Car smoke (car_smoke.cpp: tyre smoke, exhaust puffs) and blood as a fluid on the ground
         // (blood_fluid_gpu.cpp): 0 off, 1 low, 2 high. VIBE_SMOKE_QUALITY / VIBE_BLOOD_FLUID win.
         int   smoke_quality              = 2;
+        // Stones off the wheels on loose ground (vehicles/pebbles.cpp): 0 off, 1 few (512 at once), 2 (1536), 3 many (3072).
+        // VIBE_PEBBLE_QUALITY wins.
+        int   pebble_quality             = 2;
         // The dense tyre smoke round the driven car is a simulated volume, ray-marched (smoke_volume.cpp);
         // off: particles only. VIBE_SMOKE_VOLUME wins.
         bool  smoke_volume               = true;

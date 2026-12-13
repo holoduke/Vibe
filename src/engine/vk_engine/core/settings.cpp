@@ -647,6 +647,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("ground_decals", s.rt_.ground_decals);
     f("ground_debris", s.rt_.ground_debris);
     f("smoke_quality", s.rt_.smoke_quality);
+    f("pebble_quality", s.rt_.pebble_quality);
     f("smoke_volume", s.rt_.smoke_volume);
     f("smoke_detail", s.rt_.smoke_detail);
     f("blood_fluid", s.rt_.blood_fluid);

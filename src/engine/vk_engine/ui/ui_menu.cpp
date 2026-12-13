@@ -1035,6 +1035,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::Checkbox("Ground decals (moss, damp, dirt)", &rt_.ground_decals);
         ImGui::Checkbox("Small debris on the ground", &rt_.ground_debris);
         ImGui::SliderInt("Tyre smoke and exhaust (0 off, 1 low, 2 high)", &rt_.smoke_quality, 0, 2);
+        ImGui::SliderInt("Stones off the wheels (0 off, 1 few, 2, 3 many)", &rt_.pebble_quality, 0, 3);
         ImGui::Checkbox("Tyre smoke as a simulated volume (off: particles only)", &rt_.smoke_volume);
         ImGui::SliderInt("Smoke simulation (0 low, 1 medium, 2 high, 3 ultra)", &rt_.smoke_detail, 0, 3);
         ImGui::SliderInt("Blood flows on the ground (0 off, 1 low, 2 high)", &rt_.blood_fluid, 0, 2);

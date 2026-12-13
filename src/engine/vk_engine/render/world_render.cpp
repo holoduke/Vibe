@@ -1339,6 +1339,14 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     if (plants_first::g_phase != plants_first::kRest)
     prof_mark(cmd, "w_scatter");
     CPU_LAP(rw_lap, "+rw-scatter");
+    // PEBBLES OFF THE WHEELS (vehicles/pebbles.cpp): simulated here once a frame, then instanced stone meshes into the G-buffer
+    if (pebbles_draw(cmd, vp, prev_vp)) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
+        vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);
+        vkCmdBindIndexBuffer(cmd, cube_mesh_.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+        prof_mark(cmd, "pebbles");
+    }
+    CPU_LAP(rw_lap, "+rw-pebbles");
     prims::prim_switch(cmd, prims::kBrushes);
     for (size_t i = 0; i < world_.brushes.size(); ++i) {
         const auto& b = world_.brushes[i];

@@ -119,6 +119,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | Aim assist on the controller (friction, pull, snap, bend; who is a target, line of sight) | rules: `src/game/aim_assist.h` (tests `[aimassist]`); `vk_engine/player/aim_assist.cpp` |
 | Water effects (splashes, ripples) | `water_fx.cpp` |
 | GPU particles: smoke, dust, sparks, debris, exhaust, flames, fires that burn on | emit: `engine/gpu_particles.h` (`gpup::emit`, `add_fire`); passes and draw: `gpu_particles_gpu.cpp`, `shaders/gpu_particles.*` ("GPU particles" below) |
+| Pebbles off the wheels on loose ground: thrown, carried round in the wheel arch, bouncing and rolling to rest; their sound | the maths: `engine/pebbles.h` (tests `[pebbles]`); engine side: `vk_engine/vehicles/pebbles.cpp` (state `state/pebbles.h`), `shaders/pebbles.vert/.frag`; sounds `engine/pebble_synth.h` ("Pebbles off the wheels" at the end) |
 | Car smoke: exhaust by engine events, tyre smoke by slip energy, the boost's afterfire; a burning car's flames (burning gas in the smoke volume, `KFlame`, 2026-12-07) | rules: `engine/car_smoke.h`; engine side: `vk_engine/car_smoke.cpp`; the baked flipbook (`tools/smoke/make_flipbook.py` -> `assets/smoke/`) and the smoke volume (every car's tyre smoke as a simulated, ray-marched volume: three nested grids): `engine/smoke_volume.h`, `vk_engine/smoke_volume.cpp`, `shaders/smoke_fluid.comp`, `smoke_march.frag` ("Car smoke" below, five rounds; judge it with `VIBE_TEST_KEYS`, the player's own keys) |
 | Blood that flows and pools on the ground | the flow: `engine/blood_fluid.h`; store, floor, draw: `vk_engine/render/blood_fluid_gpu.cpp`, `shaders/blood_fluid.*` ("Blood flows" below) |
 | UI | `ui_setup.cpp`, `ui_hud.cpp` (HUD, crosshair), `ui_menu.cpp` (pause menu) |
@@ -16008,3 +16009,163 @@ starting again." - and: "pick one song randomly".
   three files and the game finds them all.
 - Open: the start can still ring when the story's intro begins on a fast machine (the intro's own score only enters at
   15.8 s); the start is not faded out for it.
+
+## Pebbles off the wheels (2026-12-13, agent "pebbles")
+
+The owner: "when driving offroad make realistic pebbles that move around. Make them move in the wheel arch and get thrown
+away. Must be realistic, and a lot of those smaller objects flying around." A car on loose ground now throws real small
+stones: instanced meshes, simulated on the CPU, lit and shadowed by the deferred pass like the rest of the world.
+
+**Files.** `engine/pebbles.h` (the maths, no Vulkan; tests `[pebbles]` in `tests/test_pebbles.cpp`), `vk_engine/vehicles/pebbles.cpp`
+(the engine's side; state `vk_engine/state/pebbles.h`, private to that file), `shaders/pebbles.vert` / `pebbles.frag`,
+`engine/pebble_synth.h` (the sounds). The stones' shapes are the stone carpet's (`engine/stone_carpet.h make_stone`, shapes
+0, 2, 3, 5, 7 at levels 1 and 2: 192 triangles within 6 m of the eye, 48 beyond) - no mesh of its own.
+
+**Who throws** (`pebbles_wheel`, told once a frame per wheel by whoever knows the wheel - `car_smoke.cpp`): the driven car and
+remote players' cars (`car_tyre_smoke`, so from `jeep_marks`: a remote car's stones come of its replicated motion on every
+machine - nothing is sent, no protocol change), NPC traffic on a dirt road (`car_smoke_tick`, the rear wheels, 60 % of the
+rate). A new kind of vehicle that wants stones calls `pebbles_wheel` with a `pebbles::Wheel` (centre, forward, up, the axle
+outwards, the velocity over the ground, the tread's speed signed, the ground's looseness).
+
+**How many and where from** (`pebbles::loose_of`, `emission`): a dirt road / the race track / the hill track / the haul road
+1, rock and scree 0.9, sand 0.25, grass 0.22, asphalt, paving, snow and a wheel in water none. The rate is 14 a second for a
+wheel rolling fast (2 - 22 m/s) plus 240 a second per 10 m/s that the TYRE'S SURFACE SLIDES OVER THE GROUND at the patch
+(`slip_velocity` = the wheel's velocity less forward x the tread's speed: nothing for a wheel that rolls, the spin backwards
+under a driven wheel that spins, the car's own velocity under a locked one, the sideways part in a slide; a gripping tyre's
+creep of 0.6 / 0.9 m/s taken off), times the looseness, the load (0.3 - 1.8) and (1 - 0.6 wet). Sizes: 0.8 - 5 cm by a power
+law (p ~ s^-2: most are small), 3.5 % clods of 6 - 10 cm on earth (the first run had 0.5 - 4 cm: at the chase view's 4 - 6 m and
+the half-scale picture they were under a pixel and could not be seen). Colour: the ground's dust colour
+(`car_smoke::ground_dust`) with grey rock mixed in, each its own shade, darker when wet.
+
+**How a stone leaves** (`launch`): caught by the tread it leaves TANGENT to the tyre at the tread's speed
+(`tread_point`, `tread_velocity`) times how well the tread held it (0.5 - 0.95; never much over 16 m/s, `kThrowMax` - a
+burnout's tread goes 30 m/s and stones are not glued on), at an angle past the patch on the side
+where the tread rises: 2 - 14 degrees under a rolling wheel (there the tyre hardly moves over the ground: few and low), 6 - 42
+under a spinning one (the rooster tail, backwards and up); the part of the slide that is not the wheel's own spin
+(`spin_slip`) - a locked wheel, a sideways slide - shoves the stones the way the tyre slides and kicks them up by 5 - 19 %
+of that speed (10 - 38 % threw a handbrake slide's stones metres into the sky); scatter to the sides, a little more outward.
+
+**In the arch** (`emission().carry`, `arch_of`, `arch_step`): a share (a third of a rolling wheel's stones, a sixth of a
+sliding one's, none of a locked one's) stays in the tread to 55 - 150 degrees and is simulated in the WHEEL'S OWN FRAME
+(x forward, y up, z out along the axle; so it rides with the car): two circles - the tyre, whose surface moves and drags a
+stone on (friction by the blow, mu 0.9), and the liner over the upper half (radius + 22 %, restitution 0.35) - and the
+body's side inboard; open below the liner's rim and outboard. Gravity less the car's own acceleration. Steps of 3 ms at
+most. It rattles and drops out behind or ahead of the wheel - or is let go after 1.5 s - and goes on as a free stone.
+(Friction per step instead of per blow glued stones to the liner: the first version of the test found a quarter of them
+stuck there.)
+
+**Free** (`fly`, `bounce`, `roll_step`, `box_bounce`): gravity, quadratic air drag by its size (a rock sphere: k = 0.75 x
+1.2 / 2600 x 0.5 / d per metre - a 5 mm stone loses speed several times as fast as a 2 cm one), a spin. The ground is a
+plane per stone: the wheel's own until the stone first comes down, then the real ground there (`car_ground`, three heights,
+at most 48 stones a frame). A bounce gives back the ground's restitution (dirt 0.38, scree 0.48, grass 0.15, sand 0.08;
++-25 % a stone) and loses mu x the normal impulse along the ground (`ground_of`); under 0.45 m/s of rebound, or after four
+bounces, it rolls (the slope pulls, rolling resistance 0.4 - 1.5 g) and stops. A clod breaks into three or four crumbs and a
+puff of its dust where it lands. Other cars within 35 m of the eye are boxes (sills to roof): a stone bounces off them
+(its own car is the arch's). At rest a stone lies 3 - 6.5 s, then sinks into the ground and is gone (three times as fast
+while the room is over 85 % full).
+
+**The finest fraction**: grit as GPU particles (`gpup::Debris`, 1.5 x the stones' rate, within 30 m) from the same launch;
+the dust itself stays the smoke volume's ("Dust from every car on loose ground" above).
+
+**Budget and distance.** `pebble_quality` (settings menu "Stones off the wheels"; default 2): 0 off, 1 = 512 stones at
+once, 2 = 1536, 3 = 3072 (`pebbles::budget`). The rate falls away over the last quarter of the room. A car's share by its
+distance from the eye: all within 40 m, none from 90 m (`distance_share`) - a far car keeps only its dust. A stone is drawn no
+smaller than 0.35 % of its distance from the eye (`kDrawMin`: about a pixel of the half-scale picture - smaller it is there one
+frame and gone the next); beyond 60 m only stones over 2 cm are drawn.
+
+**Drawing** (`pebbles_draw`, called by `render_world` after the small plants; the simulation runs there, once a frame):
+one instanced draw per shape and level (at most 10) with the scene's pipeline layout into the G-buffer - material 0, the
+stone's own grain by a noise in its own frame, darker and glossier when the ground is wet (the colour times 0.62: at full albedo they lay nearly white on the track); motion vectors from last frame's
+place. An instance is 64 B (place from an origin near the eye, width, quaternion, last place, colour). GPU mark `pebbles`,
+CPU section `+pebbles`. Not in the ray-tracing structure: stones receive shadows, they cast none of their own.
+
+**Sound** (`pebbles_sound`): a spray loop (`ClipID::PebbleSpray`, `assets/sounds/pebble_spray.wav`) at the wheel that
+throws most, its level by the stones thrown a second, and pings (`PebblePing1..3`, `pebble_ping_<n>.wav`: a knock on the
+liner, a tick, a brighter ring) by the hits in the arch and on bodies - at most one a frame at the hardest blow's place,
+the next sooner the more hits. Sources of the spatialiser of their own (`world_sound`); engine and tyre sounds untouched.
+The four files are written by the game the first time they are needed and missing (as the tyre sounds are); a release
+ships them in `assets/sounds/`.
+
+**Hooks**: `VIBE_NO_PEBBLES=1`, `VIBE_PEBBLE_QUALITY=<0..3>`, `VIBE_LOG_PEBBLES=1` (a line a second: live by state, drawn,
+thrown, hits, ground lookups, CPU ms a frame), `VIBE_TEST_PEBBLES=<stones a second>` (the rear wheels of every car told
+throw that many as if spinning at 12 m/s, on any ground, standing too), `VIBE_NO_PEBBLE_SOUND=1`.
+
+**Measured** (the AMD test PC, 1280 x 720, the muscle car on the race track's start straight, quality 2, `VIBE_LOG_PEBBLES=1`;
+`VIBE_TEST_KEYS=1:WH;8:W;11.5:WD;12.7:WAH;13.9:W;15.5:S;17.5:-` - a burnout, a launch, a slide, braking):
+- *Counts*: a burnout fills the room in a second and a half - up to 1177 stones thrown a second by the two rear wheels, 1517
+  live at the peak (the budget is 1536), 400 - 1350 ground hits and 150 - 430 arch and body hits a second, 1 - 15 stones in an
+  arch at any moment (they are through it in a few hundredths of a second). The slide: 500 - 630 thrown a second. Rolling at
+  speed with grip: 10 - 40 a second, a few dozen live.
+- *GPU*: the `pebbles` mark stayed under 0.05 ms in every line (the profiler does not print a pass under that), with up to
+  1517 stones drawn.
+- *CPU* (`+pebbles`: simulation, sound, instances): 0.05 - 0.21 ms a frame with 1300 - 1500 live, and one second at 0.39 ms
+  (565 flying, 1350 ground hits a second). After that run every flying stone's test against the cars' boxes got a distance
+  check before the matrix work (up to eight cars near the eye are boxes) - NOT measured again. Nothing live: 0.001 ms.
+- *A hitch, once*: the first stone of the first run wrote the four sound files (77 ms). With the files there (a release
+  ships them) the first stone costs 3 ms (the clips' load).
+- *Pictures* (`build/trshot/`): `pebbles_c_t0.png` .. `pebbles_c_t29.png` (the burnout, 15 a second; as a clip
+  `pebbles_burnout.mp4` / `.gif`), `pebbles_c_t20_crop.png` (enlarged: stones dropped beside the rear wheel), `pebbles_c_t33.png`
+  (the launch), `pebbles_c_t38.png` (the slide), `pebbles_c_t41.png` (braking: stones left on the track), `pebbles_a_*`,
+  `pebbles_b_*` (the first two runs, with the small sizes: almost nothing to see).
+
+**Honest judgement and what is open.** The stones are real meshes and lie, bounce and roll as stones; but from the chase view
+the effect is SMALL: the dust off the same wheel (the smoke volume, drawn after) covers the densest part of the spray, and
+beyond it a stone is a speck of one to three pixels. What would make it read: stones drawn after or lit through the dust
+near the wheel, or the dust thinner in its first metre. Not seen in a picture: the stones inside the arch (dark, behind the
+tyre, hidden by dust), a clod breaking, a bounce off another car, NPC traffic's stones, a remote player's. Not heard by
+anybody: the sounds (their levels are set by numbers only). The last changes - the box check and the darker colour - were
+built and unit-tested but not run in the game. Stones cast no shadow (not in the ray-tracing structure) and do not strike
+people or break glass.
+
+### Round 2: stones that are SEEN in flight (2026-12-13, agent "pebbles")
+
+The first round's pictures showed dust and a few stones lying by the wheel. What changed - where a number below differs
+from the text above, THIS is what the code has:
+
+- **Over the dust** (`pebbles_draw_fx`, called by `render_fx` right after `gpu_particles_draw`; `shaders/pebbles_fx.frag`;
+  `VIBE_NO_PEBBLE_OVER=1`: off). The smoke volume and the particles are drawn after the lit picture, over everything, so the
+  wheel's own dust hid the spray. The stones IN THE AIR are now drawn a second time after the dust: the same instances and
+  vertex shader, 0.4 % nearer the eye (they must pass the depth they wrote themselves), depth-tested against the scene but
+  not against the dust, lit there (the sun through the froxel fog's visibility, the sky, the lamps; x 1.5), coverage 0.94.
+  NOTHING in the smoke volume, the dust or the particles was changed. What it costs in truth: a stone deep inside a cloud
+  shows as if it were in front of it.
+- **A streak** (`pebbles.vert`, `kStreak` 1.5): a stone in the air is stretched back along the way it came this frame, by
+  1.5 frames of travel (at most 30 cm or 14 widths). In the air it is drawn no smaller than 0.7 % of its distance
+  (`kDrawMinAir`, about two pixels of the finished picture; the distance counted to 15 m at most), on the ground 0.35 %.
+- **The fan** (`launch`): a stone gets at most `kThrowMax` 8 m/s of a tread's speed (was 16), at 10 - 44 degrees behind a
+  spinning wheel - most land 1 - 7 m behind it, the crowns between 1 and 2 m (test "a burnout's fan"); the sideways
+  scatter is up to +-45 % of the speed and 22 % outward. What a locked or sliding tyre shoves along keeps 90 % of the
+  tyre's own speed over the ground (it was capped with the rest: the stones fell behind the sliding car) and is kicked up
+  by 15 - 45 % of it (of 8 m/s at most): a sheet that travels beside the car.
+- **Rolling** (`kRollRate` 45 a wheel, was 14; all four wheels): 42 % are carried through the arch and drop out at the
+  car's speed; of the rest a third is PINCHED OUT (`kPinchShare`) - shot sideways from under the tread's edge with 55 - 90 %
+  of the car's speed, so it skips along beside the car instead of being left where it lay.
+- **Landing**: restitution on dirt 0.45 (was 0.38), up to six bounces before a stone rolls, a tick of dust (one
+  `gpup::Dust` puff, at most 12 a frame, within 25 m) where a stone over 1.2 cm strikes at more than 2.5 m/s.
+- **The budget is for stones that move**: at rest 0.9 - 1.9 s, then half a second of sinking (was 3 - 6.5 s + 1 s); when the
+  room is full a new stone takes the place of one at rest, and the rate only falls away when over 80 % of the room is
+  moving. `pebble_quality` 1 / 2 / 3 = 768 / 1792 / 4096 stones.
+- **CPU**: the real-ground lookup is one height (the slope stays the wheel's), at most 24 a frame; the spin is a first-order
+  quaternion step (no sine or cosine).
+- **Sound**: the spray's gain x 0.30 (was 0.55), pings 0.06 - 0.30; the spray's source is let go 3 s after the last stone
+  and started again with the next; `VIBE_LOG_PEBBLES=1` says when, and what is given and heard.
+
+**Measured** (the AMD test PC, 1280 x 720, the muscle car at the race track's start, quality 2; three runs):
+- *CPU* (`+pebbles`), the burnout with 1500 - 1750 live, 580 - 915 of them in the air: **0.12 - 0.19 ms** a frame (run 2,
+  this code). Run 1, before the one-height lookup and with a budget of 2048, was 0.27 - 0.35 ms - why the budget is 1792.
+- *GPU*: `pebbles` under 0.05 ms in every line; the `fx` pass, which now holds the second draw, 0.07 ms as before in 16
+  of 17 lines and 0.16 once.
+- *Sound, from the log*: the source starts with the first stones and stops 3 s after the last (`starts 1 stops 1`); the
+  spray is given at most 0.27 and heard at 0.14 - 0.18, the driven car's road sound is heard at 0.45 and its engine at
+  0.41 - 0.79 in the same seconds.
+- *Pictures* (`build/trshot/`): `pebbles2_burnout_low.mp4` / `.gif` and `pebbles2_b_t33.png` .. `_t62.png` (the burnout
+  from low behind the rear wheel: streaks out of the dust, stones on the track and in the sky - this reads);
+  `pebbles2_burnout_chase.mp4` / `.gif`, `pebbles2_b_t1.png` .. `_t30.png` (the same from the chase view: a light scatter of
+  streaks beside the car - the fan itself goes back, under and past the eye); `pebbles2_slide_low.mp4` / `.gif`,
+  `pebbles2_b_t67.png` .. `_t96.png` (the slide: the car had left the track for the grass verge by then - few stones, not a
+  fair picture of a slide on gravel); `pebbles2_a_*` (run 1, the chase view, an earlier tuning).
+
+**Not validated**: a steady 60 km/h on gravel. The third run's car never moved: `VIBE_TEST_DRIVE=track` needs the NPC
+world for its route and the run had `VIBE_NO_NPC=1`. The recipe that would show it: `VIBE_TEST_JEEP=0.6,9
+VIBE_TEST_DRIVE=track:3:16.7` WITHOUT `VIBE_NO_NPC`. So the rolling sprinkle, the pinched stones and the sheet beside a car
+sliding ON gravel are tested as maths only (tests "rolling on gravel at 60 km/h", "the throw's direction from the slip").

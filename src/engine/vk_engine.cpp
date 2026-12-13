@@ -423,6 +423,7 @@ void VulkanEngine::init() {
     init_water_sim(); tm("init_water_sim");             // (scene bindings 51..53)
     init_water_solver(); tm("init_water_solver");          // (scene binding 54)
     init_gpu_particles(); tm("init_gpu_particles");        // (copies scene bindings 17, 29, 45 each frame)
+    init_pebbles(); tm("init_pebbles");                    // (stones off the wheels: vehicles/pebbles.cpp)
     init_water_grid(); tm("init_water_grid");            // (scene binding 62: the sea's projected grid)
     mem_mark("water");
     loader::stage(loader::kModels);
@@ -1234,6 +1235,7 @@ void VulkanEngine::shutdown() {
     guarded("destroy_water_sim", [&]{ destroy_water_sim(); });
     guarded("destroy_water_solver", [&]{ destroy_water_solver(); });
     guarded("destroy_gpu_particles", [&]{ destroy_gpu_particles(); });
+    guarded("destroy_pebbles", [&]{ destroy_pebbles(); });
     guarded("destroy_blood_fluid", [&]{ destroy_blood_fluid(); });
     guarded("destroy_water_grid", [&]{ destroy_water_grid(); });
     guarded("destroy_grass_pipeline", [&]{ destroy_grass_pipeline(); });

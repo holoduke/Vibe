@@ -137,6 +137,7 @@ add_executable(vibe_tests
     test_face_curve.cpp
     test_gpu_particles.cpp
     test_car_smoke.cpp
+    test_pebbles.cpp
     test_blood_fluid.cpp
     test_weather_surface.cpp
     test_meadow_dry.cpp

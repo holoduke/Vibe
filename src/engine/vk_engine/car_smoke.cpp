@@ -30,6 +30,7 @@
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/car_smoke.h"
+#include "engine/pebbles.h"
 #include "engine/car_crashfx.h"
 #include "engine/smoke_volume.h"
 #include "engine/gpu_particles.h"
@@ -172,6 +173,17 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     in.grip = J.surf_grip[w];
     in.surface = hard ? car_smoke::Asphalt : car_smoke::Earth;
     in.wet = glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f);
+    // STONES OFF THE WHEEL (2026-12-13, vehicles/pebbles.cpp; engine/pebbles.h): on loose ground, by how the tread slides over it
+    {
+        const int sk = hard ? 0 : (J.surf_kind[w] != 0 ? J.surf_kind[w] : 4);
+        const bool dirt = !hard && highway::on_dirt(g.x, g.z);
+        pebbles::Wheel pw;
+        pw.contact = in.contact; pw.centre = g + up * (J.wheel_radius - 0.035f);
+        pw.fw = fw; pw.up = up; pw.out = out; pw.vel = v; pw.tread = wheel_speed * way;
+        pw.radius = J.wheel_radius; pw.width = J.wheel_width; pw.load = in.load; pw.wet = in.wet;
+        pw.loose = J.water_depth > 0.05f ? 0.0f : pebbles::loose_of(sk, dirt);
+        pebbles_wheel(&J, w, pw, sk, dirt, car_smoke::ground_dust(sk == 0 ? 4 : sk, dirt).color, 1.0f, dt);
+    }
     // DUST OFF UNMADE GROUND (2026-12-04; it was jeep_marks' own particles): into the smoke volume as its own kind - tan, heavy,
     // it settles and is gone sooner (engine/smoke_volume.h KindTune) -; particles where the volume does not reach or is off
     // (2026-12-05: by the ground's looseness and colour, the ground's wetness too; thrown as dust_throw says - the rooster tail -; the
@@ -383,6 +395,12 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 if (du.mass <= 0.01f) continue;
                 const glm::vec3 out = axle * (c->wheel_pos[w].x < 0.0f ? -1.0f : 1.0f);
                 glm::vec3 dpos, dvel;
+                {   // (its stones: vehicles/pebbles.cpp - traffic gets a smaller share of the room)
+                    pebbles::Wheel pw;
+                    pw.contact = true; pw.centre = g + up * c->wheel_radius; pw.fw = fwd; pw.up = up; pw.out = out; pw.vel = vel;
+                    pw.tread = in.wheel_speed; pw.radius = c->wheel_radius; pw.width = c->wheel_width; pw.loose = 1.0f; pw.wet = glm::clamp(std::max(env_->wet, env_->rain * 1.5f), 0.0f, 1.0f);
+                    pebbles_wheel(c, w, pw, 4, true, gd.color, 0.6f, dt);
+                }
                 car_smoke::dust_throw(fwd, up, out, vel, in.wheel_speed, c->wheel_radius, g, du.roll, du.slide, dpos, dvel);
                 if (dust_sprites_only() || !smokevol::feed_dust(c, dpos, g + up * c->wheel_radius, smokevol::spin_axis(fwd, up), c->wheel_radius, vel, dvel, du.mass, gd.color))
                     dust_particles(F.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);

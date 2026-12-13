@@ -1782,6 +1782,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // GPU particles (gpu_particles_gpu.cpp): smoke, dust, sparks, debris, exhaust, flames - sorted far
     // to near among themselves, over the ribbons and the volumes.
     gpu_particles_draw(cmd);
+    pebbles_draw_fx(cmd);       // (the stones in the air, over the wheel's dust: vehicles/pebbles.cpp)
     // The shallow-water solver's foam particles (water_solver.cpp; its own pipeline and set - last,
     // so the scene set bound above stays for everything before).
     water_solver_draw(cmd);

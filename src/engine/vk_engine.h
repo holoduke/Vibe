@@ -61,6 +61,7 @@ namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what 
 namespace vibe::paint { struct Item; }          // (engine/paint.h)
 namespace vibe { class PhysicsWorld; }          // (engine/physics_world.h)
 namespace vibe::net { class Session; struct Event; struct NpcCarTaken; }      // (engine/net/net.h, net_state.h)
+namespace vibe::pebbles { struct Wheel; }                                      // (engine/pebbles.h)
 
 #include "engine/object_field.h"
 #include <functional>
@@ -3526,6 +3527,15 @@ private:
     void gpu_particles_update(VkCommandBuffer cmd);
     void gpu_particles_draw(VkCommandBuffer cmd);
     bool gpu_particles_drawing() const;
+    // Pebbles off the wheels (vk_engine/vehicles/pebbles.cpp; the maths: engine/pebbles.h): thrown by a wheel on loose
+    // ground, simulated on the CPU and drawn as instanced stone meshes in the world pass. State private to that file.
+    void init_pebbles();
+    void destroy_pebbles();
+    void pebbles_wheel(const void* car, int wheel, const pebbles::Wheel& w, int surf, bool dirt_road, glm::vec3 dust_col, float share, float dt);
+    void pebbles_sim(float dt);
+    void pebbles_sound(float dt);
+    bool pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const glm::mat4& prev_vp);
+    void pebbles_draw_fx(VkCommandBuffer cmd);      // (the flying ones again, over the dust: render_fx)
     // The open sea's camera-projected grid (vk_engine/water_grid.cpp): its depth picture, scene
     // binding 62, read by the terrain pass for the sea's hit. State private to that file.
     void init_water_grid();
