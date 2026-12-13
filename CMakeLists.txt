@@ -698,6 +698,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/craters.cpp
     src/engine/vk_engine/people/security_world.cpp
     src/engine/vk_engine/people/wanted_world.cpp
+    src/engine/vk_engine/people/police_voice.cpp
     src/engine/vk_engine/people/nav_glue.cpp
     src/engine/vk_engine/people/taxi_world.cpp
     src/engine/vk_engine/terrain/blast_dirt.cpp

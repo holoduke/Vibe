@@ -49,6 +49,7 @@
 #include "game/wanted.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
+#include "engine/vk_engine/people/police_voice.h"
 #include "npc/officer_duty.h"
 #include "engine/vk_engine/people/nav_simple.h"
 #include "npc/npc.h"
@@ -188,6 +189,7 @@ void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at) {
     wt::State& s = ws().players[who];
     const int was = s.stars;
     s.crime(wt::Crime(crime));
+    if (wt::Crime(crime) == wt::Crime::KillArmed) police_voice::note(police_voice::Note::OfficerDown, at);      // (POLICE VOICES: "officer down")
     log::infof("[wanted] player %u: %s at (%.0f, %.0f) - %d star(s)%s", who, wt::crime_name(wt::Crime(crime)), double(at.x), double(at.z), s.stars, s.stars > was ? " (up)" : "");
 }
 
@@ -231,6 +233,7 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
         if (ar::shot_passes(origin, d, c, ar::kShotNearM) || (ar::in_view(sp, eye, v.yaw, origin, alert) && clear_line(eye, origin))) at_armed = true;
     }
     if (!heard && !at_armed) return;
+    police_voice::note(police_voice::Note::Shot, origin);      // (POLICE VOICES: "shots fired")
     wt::State& s = W.players[who];
     const int was = s.stars;
     if (s.shot(heard, at_armed))
@@ -243,6 +246,7 @@ void VulkanEngine::wanted_died(uint32_t who) {
         auto it = W.players.find(who);
         if (it != W.players.end() && it->second.stars > 0) log::infof("[wanted] player %u died: %d star(s) cleared", who, it->second.stars);
         W.players[who].clear();
+        police_voice::note(police_voice::Note::Quiet, glm::vec3(0.0f), who);      // (POLICE VOICES: nothing said about a dead man's stars)
     } else if (!net_ || who == net_->id()) W.own.clear();
 }
 
@@ -304,6 +308,7 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         const int view = int(e.to);
         if (view < 0 || view >= npc::kMaxViews) return;
         const glm::vec3 o(e.a[0], e.a[1], e.a[2]), d(e.b[0], e.b[1], e.b[2]);
+        if (glm::dot(d, d) < 1e-6f) { police_voice::heard(uint32_t(view), int(e.a[0]), npc::voice::Line(std::clamp(int(e.a[1]), 0, npc::voice::kLines - 1)), int(e.a[2]), e.v); return; }      // (POLICE VOICES: an NpcFire without a way = that officer speaks - a = voice, group, recording, v = seconds from now)
         if (glm::dot(d, d) < 0.5f) return;
         if (W.aim_until.size() < size_t(npc::kMaxViews)) { W.aim_until.assign(size_t(npc::kMaxViews), -1.0f); W.aim_at.assign(size_t(npc::kMaxViews), glm::vec3(0.0f)); }
         W.aim_until[size_t(view)] = float(W.clock) + kAimShow; W.aim_at[size_t(view)] = o + d * 30.0f;
@@ -329,6 +334,7 @@ void VulkanEngine::wanted_tick(float dt) {
     if (off() || !npc_ || dt <= 0.0f) return;
     WantedState& W = ws();
     W.clock += double(dt);
+    police_voice::tick(world_sound_.get(), npc_views_, player_.eye_position(), player_.forward(), car_ear_vel_, dt, frame_number_);      // (POLICE VOICES: the speakers follow their officers - every machine)
     if (W.armed.size() < size_t(npc::kMaxViews)) {
         W.armed.resize(size_t(npc::kMaxViews));
         for (size_t i = 0; i < W.armed.size(); ++i) { W.armed[i].rng.s = uint32_t(i) * 2654435761u + 0x9E3779B9u; W.armed[i].brain.rng = uint32_t(i) * 0x85EBCA6Bu + 0x27D4EB2Fu; }
@@ -538,6 +544,8 @@ void VulkanEngine::wanted_tick(float dt) {
             const npc::duty::Out du = A.duty.tick(di, dt);
             if (du.gun_out != A.drawn || (du.gun_out && !ar::gun_in_hands(v.item))) { if (npc_->officer_gun(int(i), du.gun_out)) A.drawn = du.gun_out; }
             if (du.aim && tg && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = tg->chest; }
+            if (tg && du.call) police_voice::note(police_voice::Note::Call, glm::vec3(tg->in_car ? 1.0f : 0.0f, 0.0f, 0.0f), uint32_t(i));      // (POLICE VOICES: his challenge, his "you're under arrest")
+            if (tg && du.arrest_call) police_voice::note(police_voice::Note::ArrestCall, v.pos, uint32_t(i));
             if (tg && tg->local) {
                 if (du.call) hud_notice(tg->in_car ? "POLICE! STOP THE CAR!" : "POLICE! STAND STILL!", 2.5f);
                 if (du.arrest_call) hud_notice("DON'T MOVE - YOU ARE UNDER ARREST", 2.5f);
@@ -613,7 +621,7 @@ void VulkanEngine::wanted_tick(float dt) {
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
         A.last_st = od.st;
         const bool fire = A.gun.tick(sp, dt, sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
-        if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
+        if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
             if (!(A.fighting && od.move)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (running to cover: not aiming)
             else W.aim_until[i] = -1.0f;
@@ -770,12 +778,31 @@ void VulkanEngine::wanted_tick(float dt) {
             const long long fine = (long long)(wt::kFinePerStar) * st;
             log::infof("[wanted] player %u ARRESTED with %d star(s): fined $%lld", t.id, st, fine);
             W.players[t.id].clear();
+            police_voice::note(police_voice::Note::Arrested, t.eye);      // (POLICE VOICES: "you're under arrest", then the report to the dispatcher)
             if (t.local) { player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); }
             else if (net_) {
                 net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = t.id; e.v = 0.0f; e.b[1] = float(fine);
                 net_->send_event(e); W.told[t.id] = 0;
             }
         }
+    }
+    // ---- POLICE VOICES (people/police_voice.cpp "THE MOMENTS"): what the officers call out, from who is wanted and where;
+    //      the clients are told each line that begins (an NpcFire without a way - wanted_event)
+    {
+        static std::vector<police_voice::Suspect> sus; static std::vector<police_voice::Told> told;
+        sus.clear(); told.clear();
+        for (const Target& t : targets) {
+            police_voice::Suspect s; s.id = t.id; s.feet = t.eye - glm::vec3(0.0f, 1.6f, 0.0f); s.vel = t.vel; s.in_car = t.in_car; s.fire_from = wt::kOfficerFireStars;
+            if (const auto it = W.players.find(t.id); it != W.players.end()) { s.stars = it->second.stars; s.searching = it->second.searching(); }
+            sus.push_back(s);
+        }
+        police_voice::watch(npc_views_, sus, dt, told);
+        if (net_)
+            for (const police_voice::Told& x : told) {
+                net::Event e{}; e.kind = net::Event::NpcFire; e.from = self; e.to = x.view;
+                e.a[0] = float(x.say.voice); e.a[1] = float(int(x.line)); e.a[2] = float(x.say.clip); e.v = x.after_s;
+                net_->send_event(e);
+            }
     }
     // ---- the clients told their level (when it changes, and every 3 s while they have one)
     if (net_) {

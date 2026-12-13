@@ -15200,3 +15200,83 @@ Each cause was found by tracing ONE officer in the log (`VIBE_LOG_WANTED=1`: a `
   weld) ask `weapon.stock`; a PISTOL grid (arms out, shoulders forward, head level) for `stock == 0` would improve the
   two-hand stance - today it is the procedural spread alone. (3) A draw / holster motion (`equip`) driven by an input
   flag, and a pistol reload, would replace today's instant change and pause.
+
+## Police voices: 144 recorded lines of 12 officers, heard in the world (2026-12-13, agent "polvoice")
+
+The owner: "at least 50 different police voices from various people. Put your hands up, You are under arrest etc. make
+them realistic sounding. also integrated in the environment in tone, level, etc."
+
+- **The bank** - `assets/voice/police/voices.txt`, one row a recording: `<voice> <male|female> <group> <file> <its words>`;
+  the file is `assets/voice/police/<voice>/<file>.ogg`. 12 voices (`m01` .. `m07`, `f01` .. `f05`: seven men, five women,
+  different ages and accents of an English-speaking island), 12 recordings each = 144: challenge x 2 ("Police! Put your
+  hands up!", "Don't move!" ...), car ("Get out of the car! Now!", "Turn off the engine!" ...), arrest x 2 ("You're under
+  arrest.", "Get down on the ground!" ...), chase ("Suspect on foot!" ...), fire x 2 ("Shots fired!", "I need backup!",
+  "Cover me!" ...), reload, lost and custody (calm, to the dispatcher), hit ("I'm hit!", "Officer down!"). The words
+  rotate over the voices (3 - 5 wordings a slot), and say "suspect", never he or she (the player may be either).
+  **Every voice has every group** (test). 3.4 MB, plain files (`.ogg` is binary in `.gitattributes`, not LFS); a release
+  ships them with the rest of `assets` (`tools/release/stage.sh` takes `git ls-files assets`).
+- **How they were made**: a text-to-speech service's most expressive speech model, one line a request, a preset voice
+  per officer, the line's words with a delivery tag in front (`[shouting]`, `[shouting urgently]`, `[firm, loud]`,
+  `[calm]`, `[shouting in pain]`), stability 0.5, similarity 0.75 (as the talk's lines, "Voices and lip sync"). Raw files
+  outside the repo (`dev/voice_raw/police/<voice>/<file>.mp3`). Then `bash tools/voice/make_police.sh <raw dir>`: the
+  talk's chain without the face curve - mono 48 kHz Vorbis q5, silence trimmed, -18 LUFS, true peak -1.5 dB - and a
+  list of each file's length and level. Measured: 0.9 - 3.0 s a line (4.3 minutes together), -17.5 .. -18.6 LUFS for the
+  shouted lines; five calm lines are -21 .. -22 LUFS (the peak limit holds them: left so, they are calm). No line was
+  made twice. A new voice: its rows in `voices.txt`, its raw files, the script; the test says what is missing.
+- **The rules** - `npc/police_voice.h` (no engine types; tests `[polvoice]`, `tests/test_police_voice.cpp`):
+  - `Bank` reads the list; `voice_of(officer, woman)`: an officer has ONE voice, a hash of his number (his view's index)
+    over the voices of his body's sex - the same on every machine.
+  - `Chooser::ask`: may he say a line of this group now, and which recording. Refused while he speaks or spoke less than
+    1.2 s ago; when another officer began less than 0.7 s ago or two speak already; when ANY officer said a line of that
+    group less than its gap ago (`group_gap_s`: challenge 6 s, car 6, arrest 5, chase 8, fire 7, reload 4, lost 20,
+    custody 20, hit 3 - two officers at one event do not both call it); when his only recording of the group was heard
+    less than 12 s ago (with two, the other is taken).
+  - `RadioTone`: a hand radio's speaker - a 400 Hz .. 2.8 kHz band (12 dB an octave each side), driven into a soft clip,
+    a faint hiss under the words only.
+- **The moments** (the host; `vk_engine/people/police_voice.cpp` "THE MOMENTS", fed from `people/wanted_world.cpp` by
+  one-line notes - `police_voice::note` - and one `watch` a frame):
+  | moment | who | line |
+  |---|---|---|
+  | the officer's duty calls (`npc/officer_duty.h Out::call`: within 16 m, seen, the pistol out; again every 8 s while the suspect moves) | that officer | challenge, or car when the suspect sits in one |
+  | his duty begins the arrest (`Out::arrest_call`) | that officer | arrest |
+  | a fight (from the level officers fire at): the first officer on foot within 16 m | the nearest | challenge / car, once |
+  | the suspect runs (on foot, over 3.5 m/s, 6 - 70 m off) | the nearest on foot | chase (12 s between) |
+  | a player's shot that the police hear | the nearest on foot within 60 m | fire |
+  | his magazine is empty (`wanted_world.cpp kPistolMag`) | he | reload |
+  | an officer or soldier is killed | the nearest other officer on foot within 60 m | hit |
+  | the search begins (not seen for `game/wanted.h kSearchAfter`), or the stars go by time | the nearest police person within 300 m, also one in his car | lost |
+  | the arrest is done | the nearest officer | arrest, and 4 s later custody |
+  A player who dies: nothing is said about his stars.
+- **The sound** (`police_voice.cpp`): a line is a STREAM through `WorldSound` at the officer's head (1.62 m over his feet;
+  it follows him), so the spatialiser gives it the distance law, the low-pass of the air and of what is between, the
+  side it is heard on and its share of the surroundings' echo, like any sound with a place. Three speakers: two mouths
+  and one radio; a speaker nobody uses for 6 s gives its voice back. Shape `kShout` = { ref 5 m, top 8 kHz, heard to
+  100 m, 0.04 dB/m } at level 1.6 (a talk's line is 1.0); a calm line 0.55. **No Doppler**: the source is given the
+  listener's own velocity (`sound_space::doppler` then gives 1 - a voice does not bend when the listener drives past).
+  A calm line (lost, custody) also comes out of ANOTHER police person's or police car's radio within 150 m of the
+  speaker - the one nearest the listener - through `RadioTone`, 0.12 s late (`kRadio` = { 1.2 m, 3.2 kHz, 30 m }); an
+  officer who sits in his car is heard from the car's radio only. Recordings are decoded on workers (`std::async`) when
+  an officer with that voice is within 300 m, and kept (2 MB a voice at most); a line whose recording is not read within
+  0.6 s is not said.
+- **Measured** (`VIBE_TEST_POLICE_VOICE` + `VIBE_LOG_WORLD_SOUND`, a shout at level 1.6, open ground; OUT = what the
+  voice puts into each ear, RMS over 0.3 s, so it moves with the words):
+  | distance | gain | low-pass | OUT |
+  |---|---|---|---|
+  | 5 m | 1.11 | 6.9 kHz | -17 .. -25 dBFS |
+  | 30 m | 0.23 | 4.0 kHz | -30 .. -34 dBFS |
+  | 60 m | 0.10 | 2.7 kHz | -36 .. -41 dBFS |
+  | 17.9 m, crouched 2.5 m behind a parked car | 0.375 (free: 0.40) | 5.0 kHz (free: 5.0) | -28 .. -34 dBFS |
+  The car takes 0.5 dB and no highs (`between 0.08`): the engine's occlusion (`sound_occlusion.h`) has a car as almost
+  nothing when the listener stands - it is the same for every sound and was not changed here. Doppler 1.000 throughout.
+- **The network**: the host tells the clients each line that begins as an `Event::NpcFire` WITHOUT a way (b = 0; such a
+  shot was dropped before, so an older client ignores it): `to` = the officer's view, `a` = voice, group, recording,
+  `v` = seconds from now. No new event kind, no protocol change. A client plays what it is told (`police_voice::heard`).
+- **Hooks**: `VIBE_LOG_POLICE_VOICE=1` (every line: who, voice, words, distance), `VIBE_NO_POLICE_VOICE=1`,
+  `VIBE_TEST_POLICE_VOICE=<frame>,<m>[:<m>..][,<group>]` (a line every 3 s from a fixed place <m> ahead of the listener;
+  negative: from behind the nearest car on his level).
+- **Not done / weak**: nobody has listened to the lines in the game - they were checked by length and level only, and
+  whether every "shouted" line really sounds shouted is the speech model's word. The moments were not seen in a live
+  hunt (the owner was playing: two hidden runs with the test hook only), so their timing against the pistol and the HUD
+  notices is untried. No mouth movement (an officer's face has no curve baked: the talk's face baker would do it, 144
+  lines at ~5 s each). "Unit responding" and "He's in the vehicle" are not in the set. Soldiers say nothing. The radio
+  copy is only for the two calm groups.

@@ -1,0 +1,146 @@
+# THE POLICE VOICES (npc/police_voice.h): <voice> <male|female> <group> <file> <its words>
+# the file is <voice>/<file>.ogg beside this list; made by tools/voice/make_police.sh. Every voice has every group.
+m01 male challenge challenge_1 Police! Put your hands up!
+m01 male challenge challenge_2 Don't move!
+m01 male car car_1 Get out of the car! Now!
+m01 male arrest arrest_1 You're under arrest.
+m01 male arrest arrest_2 Get down on the ground!
+m01 male chase chase_1 Suspect's running!
+m01 male fire fire_1 Shots fired! Shots fired!
+m01 male fire fire_2 I need backup!
+m01 male reload reload_1 Reloading!
+m01 male lost lost_1 Dispatch, suspect lost.
+m01 male custody custody_1 Dispatch, suspect in custody.
+m01 male hit hit_1 I'm hit!
+f01 female challenge challenge_1 Police! Hands where I can see them!
+f01 female challenge challenge_2 Stop right there!
+f01 female car car_1 Turn off the engine!
+f01 female arrest arrest_1 You are under arrest! Don't resist!
+f01 female arrest arrest_2 Hands behind your head!
+f01 female chase chase_1 Suspect on foot!
+f01 female fire fire_1 Taking fire!
+f01 female fire fire_2 Cover me!
+f01 female reload reload_1 Reloading! Cover me!
+f01 female lost lost_1 Lost visual on the suspect.
+f01 female custody custody_1 Suspect in custody. All clear.
+f01 female hit hit_1 Officer down!
+m02 male challenge challenge_1 Police! Show me your hands!
+m02 male challenge challenge_2 Drop the weapon!
+m02 male car car_1 Out of the vehicle! Hands up!
+m02 male arrest arrest_1 That's it, you're under arrest.
+m02 male arrest arrest_2 On your knees!
+m02 male chase chase_1 Stop! Police! Stop!
+m02 male fire fire_1 We're under fire!
+m02 male fire fire_2 Requesting backup, now!
+m02 male reload reload_1 Changing mag!
+m02 male lost lost_1 Suspect lost. Returning to patrol.
+m02 male custody custody_1 All clear. One in custody.
+m02 male hit hit_1 I'm hit! Officer down!
+m03 male challenge challenge_1 Armed police! Hands up, now!
+m03 male challenge challenge_2 Stay where you are!
+m03 male car car_1 Step out of the car, slowly!
+m03 male arrest arrest_1 You're under arrest.
+m03 male arrest arrest_2 On the ground! Now!
+m03 male chase chase_1 Runner! We've got a runner!
+m03 male fire fire_1 Shots fired! Shots fired!
+m03 male fire fire_2 Get to cover!
+m03 male reload reload_1 Reloading!
+m03 male lost lost_1 Dispatch, we've lost the suspect.
+m03 male custody custody_1 Dispatch, suspect in custody.
+m03 male hit hit_1 Argh! I'm hit!
+f02 female challenge challenge_1 Police! Put your hands up!
+f02 female challenge challenge_2 Drop it! Drop it now!
+f02 female car car_1 Get out of the car! Now!
+f02 female arrest arrest_1 You are under arrest! Don't resist!
+f02 female arrest arrest_2 Get down on the ground!
+f02 female chase chase_1 Suspect's running!
+f02 female fire fire_1 Taking fire!
+f02 female fire fire_2 I need backup!
+f02 female reload reload_1 Reloading! Cover me!
+f02 female lost lost_1 Dispatch, suspect lost.
+f02 female custody custody_1 Suspect in custody. All clear.
+f02 female hit hit_1 I'm hit!
+m04 male challenge challenge_1 Police! Hands where I can see them!
+m04 male challenge challenge_2 Don't move!
+m04 male car car_1 Turn off the engine!
+m04 male arrest arrest_1 That's it, you're under arrest.
+m04 male arrest arrest_2 Hands behind your head!
+m04 male chase chase_1 Suspect on foot!
+m04 male fire fire_1 We're under fire!
+m04 male fire fire_2 Cover me!
+m04 male reload reload_1 Changing mag!
+m04 male lost lost_1 Lost visual on the suspect.
+m04 male custody custody_1 All clear. One in custody.
+m04 male hit hit_1 Officer down!
+m05 male challenge challenge_1 Police! Show me your hands!
+m05 male challenge challenge_2 Stop right there!
+m05 male car car_1 Out of the vehicle! Hands up!
+m05 male arrest arrest_1 You're under arrest.
+m05 male arrest arrest_2 On your knees!
+m05 male chase chase_1 Stop! Police! Stop!
+m05 male fire fire_1 Shots fired! Shots fired!
+m05 male fire fire_2 Requesting backup, now!
+m05 male reload reload_1 Reloading!
+m05 male lost lost_1 Suspect lost. Returning to patrol.
+m05 male custody custody_1 Dispatch, suspect in custody.
+m05 male hit hit_1 I'm hit! Officer down!
+f03 female challenge challenge_1 Armed police! Hands up, now!
+f03 female challenge challenge_2 Drop the weapon!
+f03 female car car_1 Step out of the car, slowly!
+f03 female arrest arrest_1 You are under arrest! Don't resist!
+f03 female arrest arrest_2 On the ground! Now!
+f03 female chase chase_1 Runner! We've got a runner!
+f03 female fire fire_1 Taking fire!
+f03 female fire fire_2 Get to cover!
+f03 female reload reload_1 Reloading! Cover me!
+f03 female lost lost_1 Dispatch, we've lost the suspect.
+f03 female custody custody_1 Suspect in custody. All clear.
+f03 female hit hit_1 Argh! I'm hit!
+m06 male challenge challenge_1 Police! Put your hands up!
+m06 male challenge challenge_2 Stay where you are!
+m06 male car car_1 Get out of the car! Now!
+m06 male arrest arrest_1 That's it, you're under arrest.
+m06 male arrest arrest_2 Get down on the ground!
+m06 male chase chase_1 Suspect's running!
+m06 male fire fire_1 We're under fire!
+m06 male fire fire_2 I need backup!
+m06 male reload reload_1 Changing mag!
+m06 male lost lost_1 Dispatch, suspect lost.
+m06 male custody custody_1 All clear. One in custody.
+m06 male hit hit_1 I'm hit!
+f04 female challenge challenge_1 Police! Hands where I can see them!
+f04 female challenge challenge_2 Drop it! Drop it now!
+f04 female car car_1 Turn off the engine!
+f04 female arrest arrest_1 You're under arrest.
+f04 female arrest arrest_2 Hands behind your head!
+f04 female chase chase_1 Suspect on foot!
+f04 female fire fire_1 Shots fired! Shots fired!
+f04 female fire fire_2 Cover me!
+f04 female reload reload_1 Reloading!
+f04 female lost lost_1 Lost visual on the suspect.
+f04 female custody custody_1 Dispatch, suspect in custody.
+f04 female hit hit_1 Officer down!
+m07 male challenge challenge_1 Police! Show me your hands!
+m07 male challenge challenge_2 Don't move!
+m07 male car car_1 Out of the vehicle! Hands up!
+m07 male arrest arrest_1 You are under arrest! Don't resist!
+m07 male arrest arrest_2 On your knees!
+m07 male chase chase_1 Stop! Police! Stop!
+m07 male fire fire_1 Taking fire!
+m07 male fire fire_2 Requesting backup, now!
+m07 male reload reload_1 Reloading! Cover me!
+m07 male lost lost_1 Suspect lost. Returning to patrol.
+m07 male custody custody_1 Suspect in custody. All clear.
+m07 male hit hit_1 I'm hit! Officer down!
+f05 female challenge challenge_1 Armed police! Hands up, now!
+f05 female challenge challenge_2 Stop right there!
+f05 female car car_1 Step out of the car, slowly!
+f05 female arrest arrest_1 That's it, you're under arrest.
+f05 female arrest arrest_2 On the ground! Now!
+f05 female chase chase_1 Runner! We've got a runner!
+f05 female fire fire_1 We're under fire!
+f05 female fire fire_2 Get to cover!
+f05 female reload reload_1 Changing mag!
+f05 female lost lost_1 Dispatch, we've lost the suspect.
+f05 female custody custody_1 All clear. One in custody.
+f05 female hit hit_1 Argh! I'm hit!
