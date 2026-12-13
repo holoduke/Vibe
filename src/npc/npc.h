@@ -391,6 +391,14 @@ public:
     void set_walkers(const std::vector<glm::vec3>& feet);
     // The players' cars near the road (the authority's, given every frame): see Obstacle.
     void set_obstacles(const std::vector<Obstacle>& obs);
+    // A STORY SCENE'S CLEAR BOXES (2026-12-13; engine/scene_clear.h): while the list is not empty, the people (`people`)
+    // and the cars (`cars`) of this world that are in one of the boxes are HIDDEN in views() - what is drawn, heard and
+    // met. Nothing is taken out of the world: they go on living, their numbers and their ids on the network stay, and
+    // with an empty list they are there again where they are by then. The scene's machine only (scenes are solo):
+    // state(), serialize() and the steps know nothing of it.
+    struct SceneClear { glm::vec3 lo{0.0f}, hi{0.0f}; bool cars = true, people = true; };
+    void set_scene_clear(const std::vector<SceneClear>& boxes);
+    void clear_scene_clear() { set_scene_clear({}); }
     // THE SHARED SPACE (npc/vehicle_space.h; null - the default, and the tests' - none): this world's cars and the
     // commuters' are registered in it every step, are never moved into anything in it (the guard: whatever the
     // rules of the road say, nothing passes through another vehicle, a player's car or a player on foot), make

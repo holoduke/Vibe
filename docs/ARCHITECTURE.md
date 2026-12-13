@@ -12628,6 +12628,38 @@ by box at every start, on the ground as the road builder and the land's formula 
   breaks as data, the grid slots and gates as marks, and the track's ground as the package's own `ground` rule or a
   streamed height tile.
 
+### A scene's clear: parked cars and the NPC world's people out of a story scene's picture (2026-12-13, agent "pkg2")
+
+A story scene is filmed where the world goes on: the castle car park's bays are filled with parked cars by the package
+loader, people of the NPC world walk over the tower's plaza. A scene says what it wants out of its picture
+(`game/story_seq.h`; the rule, free of the engine: `engine/scene_clear.h`):
+
+```
+clear package <id> [cars] [people]
+clear box <x> <y> <z> <hx> <hy> <hz> [cars] [people]
+```
+
+- `package`: that place package - the parked cars its loader put on its bays, and the NPC world's people and cars on
+  its plot (the manifest's `box plot`, else the level's outline of the place; from 30 m under its `at` to 400 m over).
+- `box`: a box in the WORLD (home coordinates, not the scene's frame): its middle and its half sizes. Any package's
+  parked cars that stand in it, and the NPC world's people and cars in it.
+- `cars` / `people`: only those; neither word: both. `cars` means the parked cars AND the NPC world's cars.
+- Any number of lines. They hold from the scene's start to its end or skip; then everything is back, where it is by
+  then. Examples: `clear package castle_car_park` (the flashback's car park empty but for the scene's own car),
+  `clear box 1768 67 4096 60 25 60 people` (nobody on the tower's plaza and in its lobby; the cars stay).
+- **Nothing is removed.** A cleared parked car is not drawn and not in the vehicles' space, so nothing meets it
+  (`package_stream.cpp`: `scene_clear_set`, and `pkg_stream_poll` at its next turn). A cleared person or car of the
+  NPC world is HIDDEN where its views are made (`npc::World::set_scene_clear`, honoured in `views()`): it goes on
+  living, its number and its id on the network stay, the world's own state and what it sends know nothing of it.
+  Scenes are solo: nothing is replicated, the protocol is unchanged.
+- NOT cleared: the ambulances, the quarry's lorries, the road works' teams and the race's people (their views are
+  added by the engine after the NPC world's), players' own cars, a place's lamps and models. A hidden walker is still
+  where he is: he can step out of the box into the picture - make the box a few metres larger than the frame.
+- `story.cpp` calls `scene_clear_set(seq.clears)` in `story_start` and `scene_clear_set({})` in `story_stop`.
+- Tests `[sceneclear]` (`tests/test_scene_clear.cpp`): the statement and its errors; the castle car park's bays as
+  shipped have no car while a package or a box clears them and have them again after; the NPC world hides who is in
+  a box, removes nobody, and shows them again.
+
 ### The streamed highways: measured, the bake planned in detail (2026-12-10, agent "planet"; NOT built)
 (2026-12-10, agent "roads": (a) and (b) are built - "Highways as data: the bake, and roads by id" below.)
 

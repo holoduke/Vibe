@@ -781,6 +781,7 @@ bool World::can_take_car(int id) const {
 
 void World::set_walkers(const std::vector<glm::vec3>& feet) { d_->walkers = feet; }
 void World::set_obstacles(const std::vector<Obstacle>& obs) { d_->obstacles = obs; }
+void World::set_scene_clear(const std::vector<SceneClear>& boxes) { d_->scene_clear = boxes; }
 void World::set_nav(NavQuery* nav) { d_->nav = nav; }
 void World::set_floor(std::function<float(glm::vec3)> solid_top) { d_->floor_top = std::move(solid_top); }
 bool World::nav_site(const std::string& nav_file, bool on) {
@@ -1210,6 +1211,18 @@ void World::views(std::vector<View>& out) const {
         b.speed = a.speed + (b.speed - a.speed) * t;
         if (a.act == b.act && b.act != Act::None) b.act_t = a.act_t + (b.act_t - a.act_t) * t;
     }
+    // A STORY SCENE'S CLEAR BOXES (set_scene_clear): who stands or drives in one is not shown - hidden as somebody who is
+    // not in the world (a person: in no car). Only here: the world itself goes on as it is.
+    if (!w.scene_clear.empty())
+        for (View& v : out) {
+            if (v.hidden) continue;
+            const bool car = v.kind == Kind::Car;
+            for (const SceneClear& c : w.scene_clear)
+                if ((car ? c.cars : c.people) && v.pos.x >= c.lo.x && v.pos.x <= c.hi.x && v.pos.y >= c.lo.y && v.pos.y <= c.hi.y && v.pos.z >= c.lo.z && v.pos.z <= c.hi.z) {
+                    v.hidden = true; if (!car) v.car = kNoCar;
+                    break;
+                }
+        }
 }
 
 bool World::view_now(int id, View& out) const {

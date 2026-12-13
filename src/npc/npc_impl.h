@@ -370,6 +370,7 @@ struct World::Impl {
     std::vector<glm::vec3> run_path; float run_len = 0.0f;
     std::vector<glm::vec3> walkers;          // the players on foot (set_walkers): cars do not drive into them
     std::vector<Obstacle> obstacles;         // the players' cars (set_obstacles)
+    std::vector<World::SceneClear> scene_clear;      // a story scene's clear boxes (set_scene_clear): hidden in views()
     // ONE SPACE FOR EVERY VEHICLE (npc/vehicle_space.h; set_space): this world's cars in it, the guard in drive()
     VehicleSpace* space = nullptr;
     std::vector<glm::vec3> vs_prev;          // (people's places before the step: keep_out_of_vehicles)

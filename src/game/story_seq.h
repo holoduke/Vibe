@@ -70,6 +70,12 @@
 //                                      | doors <0|1> - its doors shut / open
 //                                      | dust <k> - the dust in its wake x k from t on (0: none - on a clean road)
 //   end <t>                            the scene hands over at t (default: length)
+//   clear package <id> [cars] [people] while the scene plays, that place package's parked cars are not drawn and not solid,
+//                                      and the NPC world's people and cars on its plot are hidden; back when it ends
+//   clear box <x> <y> <z> <hx> <hy> <hz> [cars] [people]
+//                                      the same for a box in the WORLD (home coordinates: its middle, its half sizes) -
+//                                      whatever package's parked cars stand in it. `cars` / `people`: only those
+//                                      (neither: both). engine/scene_clear.h says what each means.
 // A place is three numbers or `@actor r u f`. Unknown words are errors with their line (Seq::errors).
 #include <algorithm>
 #include <cmath>
@@ -135,6 +141,9 @@ struct Actor {
 struct Env { float hour = -1, sun_elev = -100, sun_az = 0, clouds = -1, haze = -1; bool dry = false; float rain = 0; float t = 0; float exposure = -100; };      // (t: an `env at`'s time)
 struct LookKV { std::string key; float v = 0; };
 
+// `clear`: what a scene keeps out of its picture while it plays (engine/scene_clear.h). package "": the box c +- h, in the world.
+struct Clear { std::string package; glm::vec3 c{0.0f}, h{0.0f}; bool cars = true, people = true; };
+
 struct Seq {
     std::string name;
     float length = 0, end = -1;
@@ -142,6 +151,7 @@ struct Seq {
     Env env;
     std::vector<Env> envs;                      // `env at <t>`: the light and weather from t on, in time order
     std::vector<float> lightning;               // strikes (seconds)
+    std::vector<Clear> clears;                  // `clear`: what is kept out of the picture while the scene plays (engine/scene_clear.h)
     bool has_handover = false; Place handover; float handover_yaw = 0;      // where the player stands after the scene
     std::vector<LookKV> look;
     std::vector<Letterbox> boxes;
@@ -224,6 +234,19 @@ inline Seq parse(const std::string& text) {
             }
             if (at) S.envs.push_back(timed);
         } else if (k == "lightning" && w.size() >= 2 && num(w[1], a)) S.lightning.push_back(a);
+        else if (k == "clear") {      // clear package <id> [cars] [people] | clear box <x> <y> <z> <hx> <hy> <hz> [cars] [people]
+            Clear C; size_t i = 0;
+            if (w.size() >= 3 && w[1] == "package") { C.package = w[2]; i = 3; }
+            else if (w.size() >= 8 && w[1] == "box" && num(w[2], C.c.x) && num(w[3], C.c.y) && num(w[4], C.c.z) && num(w[5], C.h.x) && num(w[6], C.h.y) && num(w[7], C.h.z)
+                     && C.h.x > 0.0f && C.h.y > 0.0f && C.h.z > 0.0f) i = 8;
+            if (i == 0) err("clear package <id> [cars] [people] | clear box <x> <y> <z> <hx> <hy> <hz> [cars] [people]");
+            else {
+                bool cars = false, people = false, ok = true;
+                for (; i < w.size(); ++i) { if (w[i] == "cars") cars = true; else if (w[i] == "people") people = true; else { err("clear: unknown '" + w[i] + "'"); ok = false; } }
+                if (cars || people) { C.cars = cars; C.people = people; }
+                if (ok) S.clears.push_back(C);
+            }
+        }
         else if (k == "handover") {
             size_t i = 1;
             if (!place(w, i, S.handover)) { err("handover: needs a place"); continue; }

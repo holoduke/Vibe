@@ -53,7 +53,7 @@
 
 struct ImFont;      // Dear ImGui (HUD fonts)
 namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; }
-namespace vibe::game::story { struct Place; }    // (game/story_seq.h)
+namespace vibe::game::story { struct Place; struct Clear; }    // (game/story_seq.h)
 namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
 namespace vibe::anim::limb { struct World; }
@@ -2727,6 +2727,7 @@ private:
     PackageStreamState* pkgs_ = nullptr;
     void      pkg_stream_init();
     void      pkg_stream_poll();
+    void      scene_clear_set(const std::vector<game::story::Clear>& clears);      // (package_stream.cpp) a story scene's `clear` lines, while it plays (engine/scene_clear.h); empty: none
     void      pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const;
     std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
     void      pkg_stream_destroy();

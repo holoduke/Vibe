@@ -37,6 +37,9 @@
 #include "engine/mesh_lod.h"
 #include "engine/world_places.h"
 #include "engine/place_package.h"
+#include "engine/scene_clear.h"
+#include "game/story_seq.h"
+#include "npc/npc.h"
 #include "engine/package_levels.h"
 #include "engine/place_index.h"
 #include "engine/place_frame.h"
@@ -407,7 +410,8 @@ struct VulkanEngine::PackageStreamState {
         std::vector<const CastleMeshGpu*> glass;    // (in: its parts that are breakable glass - render/glass.cpp)
         double t_asked = 0.0;
     };
-    struct Car { glm::vec3 pos; float yaw; int kind; glm::vec3 paint; glm::vec3 lo, hi; bool on; uint32_t first, count; int paint_i; };
+    struct Car { glm::vec3 pos; float yaw; int kind; glm::vec3 paint; glm::vec3 lo, hi; bool on; uint32_t first, count; int paint_i;
+                 bool cleared = false, in_space = false; };      // (cleared: a story scene keeps it out of the picture - scene_clear_set; in_space: it stands in the vehicles' space)
     enum Side : int { kSideOut = 0, kSideReading = 1, kSideIn = 2, kSideFailed = 3 };
     struct Pkg {
         const Package* p = nullptr;                     // its manifest: there once its sidecar is in (side == kSideIn)
@@ -443,7 +447,7 @@ struct VulkanEngine::PackageStreamState {
         int plots_stream = -1, rooms_stream = -1, plot_force = -1;
         std::vector<Car> cars;
         std::vector<CastleMeshGpu> car_insts;           // the parked cars' copies of their kind's parts (own nothing)
-        bool cars_in_space = false;
+        bool cars_in_space = false; uint32_t clear_gen = 0;
         uint32_t car_key = 0;
         size_t bays = 0;
         std::vector<Stream> streams;
@@ -503,6 +507,8 @@ struct VulkanEngine::PackageStreamState {
     Package ghost;                                      // (VIBE_BENCH_PLACES: the made-up packages' one manifest)
     bool cost_log = false;
     double cost_ns = 0.0; int cost_frames = 0; size_t cost_active = 0;
+    std::vector<scene_clear::Box> clear;                // a story scene's `clear` lines while it plays (scene_clear_set)
+    uint32_t clear_gen = 0;
     uint32_t next_car_key = 0x810000u;                  // (Shoreside's are from 0x800000)
     std::vector<std::pair<int, std::vector<CastleMeshGpu>>> retired;
 
@@ -797,7 +803,38 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
 // A turned box is carried as the box round it (a chart's axes are turned against home's by under a degree a hundred
 // kilometres out); a sloping pad keeps its slope along x. pkg_lists_gen() counts the changes: what is made FROM the
 // lists (the physics' ramp triangles, the car's ground patch, the soil's paving) asks it.
+// A STORY SCENE'S `clear` LINES (game/story_seq.h; engine/scene_clear.h), from the scene's start to its end (story.cpp;
+// an empty list: none). The parked cars the loader put on a named package's bays, or that stand in a box, are not
+// drawn and not in the vehicles' space (pkg_stream_poll sees to both at its next turn); the NPC world is handed the
+// boxes and hides its people and cars in them (npc::World::set_scene_clear). A package's box for the NPC world is its
+// plot: the manifest's `box plot` or the level's outline of the place.
+void VulkanEngine::scene_clear_set(const std::vector<game::story::Clear>& clears) {
+    std::vector<scene_clear::Box> boxes;
+    std::vector<npc::World::SceneClear> for_npc;
+    for (const auto& c : clears) {
+        scene_clear::Box b;
+        b.package = c.package; b.cars = c.cars; b.people = c.people;
+        bool has_box = true;
+        if (c.package.empty()) { b.lo = c.c - c.h; b.hi = c.c + c.h; }
+        else {
+            const places::Place* pl = places::home().find(c.package);
+            const place_package::Record* rec = place_package::record(c.package);
+            if (!rec) log::warnf("[story] clear package %s: no such place package - its line clears nothing", c.package.c_str());
+            if (pl && pl->has_at && rec && rec->has_box) scene_clear::plot_box(b, glm::vec4(pl->at.x + rec->box.x, pl->at.z + rec->box.y, pl->at.x + rec->box.z, pl->at.z + rec->box.w), pl->at.y);
+            else if (pl && pl->shape == places::Shape::Rect) scene_clear::plot_box(b, pl->a, pl->has_at ? pl->at.y : 0.0f);
+            else if (pl && pl->shape == places::Shape::Disc) scene_clear::plot_box(b, glm::vec4(pl->a.x - pl->a.z, pl->a.y - pl->a.z, pl->a.x + pl->a.z, pl->a.y + pl->a.z), pl->has_at ? pl->at.y : 0.0f);
+            else has_box = false;      // (no outline the level knows: its parked cars by its id, nobody of the NPC world)
+        }
+        boxes.push_back(b);
+        if (has_box) for_npc.push_back({ b.lo, b.hi, b.cars, b.people });
+    }
+    if (pkgs_) { pkgs_->clear = std::move(boxes); ++pkgs_->clear_gen; }
+    if (npc_) npc_->set_scene_clear(for_npc);
+    if (!clears.empty()) log::infof("[story] the scene clears %zu places of parked cars and the NPC world's people (%zu boxes to the NPC world)", clears.size(), for_npc.size());
+}
+
 void VulkanEngine::pkg_lists_sync() {
+
     if (!pkgs_) return;
     PackageStreamState& S = *pkgs_;
     constexpr double kCarry = 24000.0;      // (beyond a near chart's reach: globe::kFarReach)
@@ -1231,14 +1268,21 @@ void VulkanEngine::pkg_stream_poll() {
         // the parked cars stand in the one space of all vehicles while their models are in (nothing is put into them)
         if (pk.parked.on) {
             const bool in = P.streams[size_t(pk.parked.stream)].stage == Stage::In;
-            if (npc::VehicleSpace* V = vspace_ptr(); V && in != P.cars_in_space) {
+            // (a car a story scene keeps out of the picture - scene_clear_set - is not in the space either: nothing meets it)
+            if (npc::VehicleSpace* V = vspace_ptr(); V && (in != P.cars_in_space || P.clear_gen != S.clear_gen)) {
                 P.cars_in_space = in;
                 for (size_t i = 0; i < P.cars.size(); ++i) {
+                    PackageStreamState::Car& c = P.cars[i];
+                    c.cleared = scene_clear::parked_car_cleared(S.clear, P.id, c.pos);
+                    const bool want = in && !c.cleared;
+                    if (want == c.in_space) continue;
+                    c.in_space = want;
                     const uint32_t key = npc::vs_key(npc::VSys::Hazard, P.car_key + uint32_t(i));
-                    if (in) V->put(npc::vs_box(key, P.cars[i].pos, P.cars[i].yaw, resi_car_half_length(P.cars[i].kind), 0.95f, 0.0f, npc::kVsParked));
+                    if (want) V->put(npc::vs_box(key, c.pos, c.yaw, resi_car_half_length(c.kind), 0.95f, 0.0f, npc::kVsParked));
                     else V->drop(key);
                 }
             }
+            if (P.clear_gen != S.clear_gen) { P.clear_gen = S.clear_gen; for (PackageStreamState::Car& c : P.cars) c.cleared = scene_clear::parked_car_cleared(S.clear, P.id, c.pos); }
         }
         // ------------------------------------------------------------------ what is drawn now
         float lin[8], lout[8];
@@ -1288,7 +1332,7 @@ void VulkanEngine::pkg_stream_poll() {
         for (auto& c : P.cars) {
             // (`within`: each car by its own distance)
             const bool near_enough = pk.parked.out <= 0.0f || (P.force >= 0 ? P.force == 0 : home && pkg_levels::shown(c.on, plots::box_distance(pe, c.lo, c.hi), pk.parked.in, pk.parked.out));
-            const bool on = cars_on && c.count > 0 && near_enough;       // (every car while its level is drawn: measured at the shopping centre, the 31 beyond 60 m cost 0.07 ms - their index levels and the batcher see to it)
+            const bool on = cars_on && c.count > 0 && near_enough && !c.cleared;       // (every car while its level is drawn: measured at the shopping centre, the 31 beyond 60 m cost 0.07 ms - their index levels and the batcher see to it)
             if (on != c.on) { c.on = on; changed = true; }
         }
         if (changed) {

@@ -156,6 +156,7 @@ bool VulkanEngine::story_start(const std::string& name) {
     StoryState& S = *story_;
     // (the props' models stay loaded; everything else is this scene's)
     S.seq = std::move(seq); S.name = name;
+    scene_clear_set(S.seq.clears);      // (`clear`: parked cars and the NPC world's people out of the picture - places/package_stream.cpp)
     S.active = true; S.t = 0.0f; S.preroll = kPreroll; S.ending = false; S.end_k = 0.0f;
     S.next_cue = 0; S.last_shot = -1; S.have_view = false; S.prev_skip = true;
     S.srcs.clear();
@@ -290,6 +291,7 @@ void VulkanEngine::story_stop(bool skipped) {
     StoryState& S = *story_;
     log::infof("[story] '%s' %s at %.1f s", S.name.c_str(), skipped ? "skipped" : "ends", double(S.t));
     S.active = false;
+    scene_clear_set({});               // (what the scene's `clear` lines kept out is back)
     g_fill.on = false; g_key.on = false; g_back.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
     cover::home().remove("story_stone");
     S.body_av.drawn = false; S.body_have_prev = false;
