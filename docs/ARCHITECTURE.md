@@ -17287,3 +17287,27 @@ or less of something ... make it part of the algorithm."
   they land there too); a lamp's light on the rain is unshadowed; the glints use no shadow either (a lamp behind a
   wall is mirrored in the road); the far streaks are thinner per cubic metre than the near ones (each is drawn at least a
   pixel wide); the intro's flashback (`assets/story/intro.seq`) was left as it is.
+
+
+### Stones blend with the ground: sky light, contact shade, dust and rain (2026-12-14, agent "stoneblend")
+The owner: "do extra work on pebbles and stone blending with terrain. Details in GI etc."
+**What the stones had**: all of them (the carpet - part 40, the debris' pebbles / grit / stones - parts 22, 26, 27, the
+scree and kit stones) are material 1 in the G-buffer, so the deferred pass gives them the traced sun shadow, the traced
+occlusion and the traced bounce (rays FROM the stone's pixel against the TLAS - the ground is in it, so a stone's
+underside sees the ground and its bounce), plus both small-caster shadow maps. They are NOT in the TLAS themselves (no
+shade on each other by rays). The ground (material 3) instead skips traced bounce and takes the BAKED HORIZON VISIBILITY
+(`u_terrain_aux.g`) on its sky light - which the stones never got: in a gully or under a bank the ground lost up to 92 % of
+its sky and the stones on it kept all of theirs.
+**Done**:
+- `deferred_lighting.frag` "STONES TAKE THE SKY OF THE GROUND THEY LIE ON": a material-1, non-leaf point within 0.25 - 0.45 m
+  over the home tile's ground (`u_lawn_height`) takes the ground's horizon factor on its sky light (two texture reads; a
+  wall's or a car's foot gets it too, which ties them down the same way).
+- `ground_contact_ao.glsl`: the debris' pebbles (written as "bark", 1/3) now shade the ground round them too (only leaves
+  are left out).
+- `scatter.frag`: the carpet takes the ground's dust on its up faces where the place is dry (not over moss); the debris'
+  pebbles the same, and wet in rain; the kit stones / scree wet and glossy in rain (they stayed dry on a wet ground).
+- `VIBE_NO_STONE_SKY=1` (rm_perf bit 262144): all of the above off - the "before".
+**Not verified at commit time**: the owner played the whole session, so no test run could be made; the pictures
+(`build/trshot/stoneblend_*_pair.png`) and the cost are open. Expected cost: two texture reads a stone pixel in the deferred
+pass, a few ALU in scatter.frag - far under 0.3 ms. Not done: per-stone bent normal beyond the traced occlusion, raised
+ground round big stones, moss by compass side, the stones in the TLAS.

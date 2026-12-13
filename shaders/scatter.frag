@@ -178,6 +178,7 @@ void main() {
     // stone's own factor; moss on its top where the ground is damp; its foot in the soil with a crease; darker toward the
     // ground (the light it does not get there - the stones are not in the ray-traced scene); wet and glossy in the rain.
     float c_rough = 0.8;
+    bool  sb_on = (int(scene.rm_perf.x) & 262144) == 0;      // (stoneblend, 2026-12-13; VIBE_NO_STONE_SKY=1: off)
     if (carpet) {
         const float kScpTex = 4.5;
         vec3  nw = N;
@@ -229,6 +230,9 @@ void main() {
         albedo *= 1.0 - 0.42 * smoothstep(0.55, 1.0, foot) * near_k;
         albedo *= mix(mix(0.62, 0.85, 1.0 - near_k), 1.0, smoothstep(0.0, 1.2 * vGround.z, hg));
         c_rough = mix(0.92, 0.78, smoothstep(0.6, 1.0, hgt)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
+        // (stoneblend: in dry places the ground's dust lies on its up faces - the same colour as the ground round it, so from
+        //  afar a stone fades into the ground's tone instead of standing out lighter; damp places keep the moss)
+        if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - vGround.x) * (1.0 - mz) * 0.35);
         // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
         float wet = fract(scene.ripple_info.z);
         albedo *= mix(1.0, 0.60, wet);
@@ -639,6 +643,12 @@ void main() {
             albedo = mix(albedo, tone * clamp(albedo / 0.34, vec3(0.6), vec3(1.25)) * 0.9, 0.65);
             albedo = mix(albedo, gcl * 0.8, foot * foot * 0.8);
             albedo *= 1.0 - (part == 27 ? 0.45 : 0.35) * smoothstep(0.6, 1.0, foot);      // (a stone's crease deeper: it reads as lying in the ground)
+            if (sb_on) {
+                // (stoneblend: the ground's dust on their tops where it is dry, and wet as the ground in rain)
+                float wet = fract(scene.ripple_info.z);
+                albedo = mix(albedo, gcl * 1.05, smoothstep(0.55, 0.95, N.y) * 0.30 * (1.0 - wet) * (1.0 - foot));
+                albedo *= mix(1.0, 0.62, wet);
+            }
         }
     }
     // Half-Lambert wrap (same reason as grass.frag): hard Lambert on
@@ -676,6 +686,14 @@ void main() {
     else if (part == 34) rough = 0.75;
     if (!plant) rough = mix(clamp(rough * stone_rough, 0.05, 1.0), 1.0, stone_acc);
     if (carpet) rough = c_rough;
+    // (stoneblend: the debris' pebbles, grit and stones and the kit's stones and scree wet in the rain as the ground and the
+    //  carpet are - they stayed dry and pale on a dark wet ground)
+    if (sb_on && (!plant || part == 22 || part == 26 || part == 27)) {
+        float wet = fract(scene.ripple_info.z);
+        if (!plant) albedo *= mix(1.0, 0.62, wet * (1.0 - stone_acc));
+        rough = mix(rough, 0.38, wet * (1.0 - stone_acc));
+        outGBuffer0 = vec4(clamp(albedo, vec3(0.0), vec3(1.0)), outGBuffer0.a);
+    }
     // At the water (shore_wet.glsl, as the ground and the meshes): the stones' wet band, weed on
     // their submerged tops, the tint by depth. (Stones only; the light above is the forward fallback.)
     // First THE TIDAL ZONE on a stone by the sea (shore_tidal.glsl sw_tidal: wrack, green weed,

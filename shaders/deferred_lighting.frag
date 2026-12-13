@@ -1779,6 +1779,25 @@ void dl_main() {
         hv = mix(hv, 1.0, smoothstep(1024.0 - 40.0, 1024.0 - 4.0, max(aq.x, aq.y)));
         ambient_sky *= mix(0.08, 1.0, hv * hv * (3.0 - 2.0 * hv));
     }
+    // STONES TAKE THE SKY OF THE GROUND THEY LIE ON (2026-12-13, "stoneblend"): the stone carpet's stones, the debris'
+    // pebbles, the scree and the kit rocks are meshes (material 1), so they missed the ground's baked horizon visibility
+    // above - in a gully or under a bank the ground lost up to 92 % of its sky light and the stones on it kept all of
+    // theirs: lit, pasted on. A solid mesh's point within ~0.45 m over the home tile's ground (u_lawn_height, the same
+    // 2048 m domain as the bake) takes the same factor, fading out over 0.25 .. 0.45 m (a wall's or a car's foot gets
+    // the ground's sky there too - the shade that ties them down). VIBE_NO_STONE_SKY=1 (rm_perf bit 262144): off.
+    else if (material_id == 1 && !leafy && (int(scene.rm_perf.x) & 262144) == 0) {
+        vec2 sg_uv = world_pos.xz / 2048.0 + 0.5;
+        if (all(greaterThan(sg_uv, vec2(0.001))) && all(lessThan(sg_uv, vec2(0.999)))) {
+            float sg_h = world_pos.y - textureLod(u_lawn_height, sg_uv, 0.0).r;
+            float sg_k = (1.0 - smoothstep(0.25, 0.45, sg_h)) * smoothstep(-0.6, -0.3, sg_h);
+            if (sg_k > 0.0) {
+                float hv = textureLod(u_terrain_aux, sg_uv, 0.0).g;
+                vec2 aq = abs(world_pos.xz);
+                hv = mix(hv, 1.0, smoothstep(1024.0 - 40.0, 1024.0 - 4.0, max(aq.x, aq.y)));
+                ambient_sky *= mix(1.0, mix(0.08, 1.0, hv * hv * (3.0 - 2.0 * hv)), sg_k);
+            }
+        }
+    }
     // sky_factor: cube.frag uses smoothstep(0, 0.6, sky_vis) floored at
     // 0.10. Same here so deep cracks still pick up a tiny sky leakage.
     // 0.70 upper edge (was 0.60) + lower 0.06 floor: partially enclosed
