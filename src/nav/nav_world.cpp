@@ -296,6 +296,10 @@ void NavWorld::run() {
 }
 
 void NavWorld::step_round() {
+    // (not idle while a round runs: idle_ kept the LAST round's word until this one's end, and the round publishes its
+    //  stats before that - wait_idle, asked between the two on a loaded machine, said "idle" with the tile cache still
+    //  to rebuild. The unit test's "a parked car closes the gap" failed one run in four that way: 2026-12-13 review.)
+    idle_ = false;
     bool busy = false;
     {
         std::lock_guard<std::mutex> lk(inbox_m_);
