@@ -374,7 +374,7 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
             o.named = !r.known; o.key = r.key; o.sub = e.sub != 0; o.rolls = e.rolls;
             o.dyn = c.dyn; o.slow = c.slow;
             if (o.dyn) {
-                o.cut = r.have_dyn && r.stamp != 0 && e.cut_ms > r.stamp;
+                o.cut = r.have_dyn && r.stamp != 0 && e.cut_ms > r.ack_stamp;      // (since what he ACKNOWLEDGED - the review, 2026-12-13: against the last one sent, a lost packet lost the flag and the client slid there)
                 o.q = quant(e, O, prec_of(c.tol, O.shift));
                 if (o.named || !r.have_dyn || r.d_dirty == kFAll) o.dmask = kFAll;
                 else {
@@ -416,6 +416,17 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
             ++stats_.sent;
         }
     }
+    if (n_rec == 0 && stats_.removed == 0) {
+        // (2026-12-13, the review: nothing fitted - the rate - and nothing is to be forgotten: a head with no records and no
+        //  forgets IS a beat to the reader, and the cell behind it read as damage. A beat it is.)
+        S.live = false;
+        BitWriter w(out);
+        w.put(seq, 16); w.put(t_ms, 32); w.put(0, 6); w.put(0, 10);
+        w.flush();
+        beat_ms_ = now_ms; tokens_ -= double(out.size());
+        stats_.bytes += out.size(); ++stats_.packets;
+        return true;
+    }
     {
         BitWriter w(out);
         w.put(seq, 16); w.put(t_ms, 32); w.put(stats_.removed, 6); w.put(n_rec, 10);
@@ -441,7 +452,7 @@ void ClientRep::acked(uint16_t seq) {
         r.known = true;
         // (only the newest telling of a part settles what the client has of it: an older one that arrives leaves
         //  the fields the newer one carried open - they go again)
-        if ((it.what & 1) && r.d_seq == seq) { r.q_ack = r.q_sent; r.d_dirty = 0; r.dyn_acked = true; }
+        if ((it.what & 1) && r.d_seq == seq) { r.q_ack = r.q_sent; r.d_dirty = 0; r.dyn_acked = true; r.ack_stamp = r.stamp; }
         if ((it.what & 2) && r.s_seq == seq) { std::memcpy(r.s_ack, r.s_sent, kSlowMax); r.s_ack_n = r.s_sent_n; r.s_dirty = 0; r.slow_acked = true; }
     }
     for (const Item& it : S.removed) {

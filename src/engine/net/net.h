@@ -194,6 +194,9 @@ public:
     // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 58). The host: how far client `id` sees, of the plain
     // radii (server::Viewer::see - high in the air further, in haze less): beyond that he is told of a player only for the map.
     void set_player_see(uint32_t id, float see);
+    // How many connections client `id` has had (the host): it changes when he joins anew - what is kept per client
+    // (the world's packets: server_world.cpp) begins anew then (car_interest.h JoinEpochs).
+    uint32_t player_epoch(uint32_t id) const;
     // ... and what went to that client so far (VIBE_LOG_NET): packets, bytes, states, and those by band (near, mid, far, beyond).
     bool player_feed_stats(uint32_t id, uint64_t out[7]) const;
     // A GAME OF ANOTHER VERSION ON THE NETWORK (version_notice.h): the words for the screen while it is there, or "".

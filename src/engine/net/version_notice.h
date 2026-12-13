@@ -20,11 +20,20 @@ struct VersionNotice {
     double   last_s = -1e9;               // when its beacon last came
     // A beacon of a game that speaks protocol `ver` (not this one's) came. True: this game was not known yet - say it
     // in the log once.
+    // (2026-12-13, the review: two such games took turns as "the last one heard" and each beacon of either was new - a
+    //  line in the log twice a second. The last few are remembered each.)
     bool seen(uint32_t from, int ver, double now_s) {
-        const bool fresh = from != id || ver != theirs || now_s - last_s > kNoticeHoldS;
         id = from; theirs = ver; last_s = now_s;
-        return fresh;
+        Known* slot = &known[0];
+        for (Known& k : known) {
+            if (k.id == from && k.ver == ver) { const bool fresh = now_s - k.last_s > kNoticeHoldS; k.last_s = now_s; return fresh; }
+            if (k.last_s < slot->last_s) slot = &k;
+        }
+        *slot = Known{ from, ver, now_s };
+        return true;
     }
+    struct Known { uint32_t id = 0; int ver = 0; double last_s = -1e9; };
+    Known known[4];
     bool showing(double now_s) const { return id != 0 && now_s - last_s <= kNoticeHoldS && now_s >= last_s; }
     // The words for the screen (empty: nothing to say). `mine`: the protocol this game speaks.
     std::string text(int mine, double now_s) const {

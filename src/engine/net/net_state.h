@@ -718,11 +718,17 @@ struct CarBuffer {
                 snaps.clear();
             }
         }
+        // (2026-12-13, the review: a DRIVEN car far from this client is told ten, two or one-in-two-seconds times a second
+        //  - car_interest.h - and was carried on for a quarter of a second: beyond 1.2 km it went and stood by turns. It is
+        //  carried on as long as its states are apart, and a quarter more.)
+        carry_ms = float(kMaxExtrapolateMs);
+        if (!snaps.empty() && (s.flags & kCarDriven) && t - snaps.back().t < 4000.0) carry_ms = float(std::clamp(1.25 * (t - snaps.back().t) + 60.0, double(kMaxExtrapolateMs), 2600.0));
         snaps.push_back({ t, s });
         while (snaps.size() > 64) snaps.pop_front();
         clock.arrived(now - t);
         return true;
     }
+    float carry_ms = float(kMaxExtrapolateMs);      // how long past its newest state it is carried on
 
     struct Sample { CarState s; bool teleported = false; bool extrapolated = false; bool valid = false; };
 
@@ -761,7 +767,7 @@ struct CarBuffer {
             // (a parked car is told once a second: it has no velocity, so it simply stays)
             // (2026-12-05: round the bend it is in - the velocity turned by the turn rate, w x v - and turned
             //  itself by that rate: a car shown at the present is carried on every frame by a frame or two)
-            const float dt = float(std::min(rt - snaps.back().t, double(kMaxExtrapolateMs))) * 0.001f;
+            const float dt = float(std::min(rt - snaps.back().t, double(carry_ms))) * 0.001f;
             o.s = snaps.back().s;
             const float* v = o.s.v; const float* w = o.s.w;
             const float wxv[3] = { w[1] * v[2] - w[2] * v[1], w[2] * v[0] - w[0] * v[2], w[0] * v[1] - w[1] * v[0] };
@@ -777,7 +783,7 @@ struct CarBuffer {
                 o.s.q[3] = r[3] * q[3] - r[0] * q[0] - r[1] * q[1] - r[2] * q[2];
             }
             o.extrapolated = rt > snaps.back().t;
-            if (rt - snaps.back().t > kMaxExtrapolateMs) { for (int i = 0; i < 3; ++i) o.s.v[i] = o.s.w[i] = 0.0f; for (float& f : o.s.spin) f = 0.0f; }
+            if (rt - snaps.back().t > double(carry_ms)) { for (int i = 0; i < 3; ++i) o.s.v[i] = o.s.w[i] = 0.0f; for (float& f : o.s.spin) f = 0.0f; }
             return o;
         }
         for (size_t i = snaps.size() - 1; i > 0; --i) {

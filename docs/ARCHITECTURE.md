@@ -5225,7 +5225,7 @@ agent's this round); a ragdoll's fall; the field jets and the air defence (their
 are one piece of engine code); ambulances and lorries are still their own blocks, not entities of the
 per-client packets (their replicas take a whole fleet's block; now by distance).
 
-## LAN: what each player is told (2026-12-13, agent "netint"; protocol 57 - and 58: "The second round" at its end)
+## LAN: what each player is told (2026-12-13, agent "netint"; protocol 57 - and 60: "The second round" at its end)
 
 The owner: *"for lan we need to have npcs and cars shared as well. we need to compress that information as best as
 possible. so other players don't get all information of everything sent. otherwise data becomes too big. think of
@@ -5394,7 +5394,7 @@ them. (g) No acceleration in the motion: a car that brakes or pulls away is told
 `vibe_server` (pretended clients, no sockets, no loss); no run with `VIBE_NET_LAG` / `VIBE_NET_LOSS` in the game
 (the unit tests lose 30 % of the packets and of the acknowledgements).
 
-### The second round: the players' states, the acceleration, haze, the notice (2026-12-13, agent "netint2"; protocol 58)
+### The second round: the players' states, the acceleration, haze, the notice (2026-12-13, agent "netint2"; protocol 60)
 
 The owner's follow-up: verify in the game what the first round left open; the players' states - the largest item left,
 1.86 kB/s a client and player - under the same scheme; haze shrinks a client's radius; an acceleration in the motion;
@@ -5473,11 +5473,60 @@ drives behind the world's car along its heading at that car's speed times a gear
 somewhere else (80 m behind, 30 m ahead, 25 m beside), and is the world's car again when that has not leapt for
 six seconds and it has caught up.
 
-@@MEASURED@@
+With that: also what stood and goes (or went and stands) is told within 250 ms whatever its band (`kStopGoMs` - a
+car 500 - 800 m off that pulled away was told up to a second late and then crossed 17 m in a fifth of a second), and
+a correction fades in over 200 ms OR as long as it takes at the car's pace + 5 m/s, 1.2 s at most (`Snap::blend`).
+
+**Measured in the game** (`tools/dev/lan_pair.sh`, both copies hidden, host and client standing at the service
+station, 641 entities, 142 told; `VIBE_LOG_NET=1`, 45 - 50 s each; before = protocol 57 as the first round left it):
+
+| host -> one client, B/s | before | after |
+|---|---|---|
+| players' states (`kMsgSnap`) | 1866 | **85** (both stand: the beat; the host walking and sprinting: 200 - 290) |
+| the world's packets (`kMsgSnapshot`) | 756 | 740 |
+| the fleets: lorries + road works + ambulances + taxiing | 116 + 15 + 14 + 7 | 122 + 15 + 14 + 8 |
+| weather and clock, events | 105 | 105 |
+| all | **2880** | **1089** |
+| the client -> the host, all (its state, its acknowledgements) | 1821 | 150 |
+
+The world's packets did not shrink: at this place most motions are far cars' places (1090 of 2081 in 47 s) - cars
+at the coarser levels of simulation whose way no sum predicts; the acceleration counts where cars brake and pull
+away near a client (the unit test, the harness). The client's picture of the cars (`[netaudit] picture`): before, 44
+of 50 seconds had a car leaping (6 - 9 leaps a second, 20 - 38 m); after, with 80 ms of lag each way and 5 % of the
+packets lost (`VIBE_NET_LAG=80 VIBE_NET_LOSS=5`), 6 single jumps of 4 - 17 m in 40 s, all of cars 280 - 920 m off,
+most of them a standing car put back where the world has it. The remote player (the host walking and sprinting
+about, scripted): no jump and no standing frame near him, with the bad link too; seen from 155 m (the mid band, told
+100 times in 20 s, carried on between) none for 16 s - then a jump of 14 m and three of 0.6 - 2 m where he went
+over a kerb or a ledge: the buffer's vertical velocity (two states' heights) carried on for a second. Mended (a
+thinned state keeps the velocity it was told with; unit test with kerbs and a ledge) - AFTER the last paired run:
+not seen in the game again. The notice: one copy with `VIBE_TEST_NET_NOTICE=1`, picture taken.
+
+*In `vibe_server assets/world/home.server.level 120 <n> mix`* (as the first round; B/s after the first five seconds):
+
+| | before (57) | after |
+|---|---|---|
+| the world: stands / drives / flies | 516 / 376 / 463 | 476 / 315 / 439 |
+| the world: 2 clients, 8 clients, all of the host's | 892, 3622 | 791, 3295 |
+| players' states, 2 clients: each / all of the host's | 1860 / 3720 | 95 - 108 / 204 |
+| players' states, 8 clients: each / all of the host's | 11940 / 95520 | 152 - 338 / 1797 |
+
+(The pretended clients move all the time - the standing ones a slow circle - and are 150 m to kilometres apart.)
+
+**The review of 2026-12-13, taken in.** (1) A client that joins anew on a new connection: the host's record of what
+he was told begins anew (`Session::player_epoch`, `car_interest.h` `JoinEpochs`, `server_world.cpp`) - it was kept, and
+everything that stood still was never told to him again. (2) A driven car told seldom is carried on as long as its
+states are apart and a quarter more (`CarBuffer::carry_ms`; it was 250 ms against states 480 ms apart beyond 1.2 km:
+stop-go). (3) The cut flag is "since what he acknowledged", so a lost packet does not lose it; a car's lights and its
+work's byte (siren, a tipper's body) are in what "as it stood" is judged by (`car_look_bytes`); a packet into which
+no record fitted goes as a beat (a head with no records read as damage); several games of another version are each
+said once. (4) The near-only event filter asks first whether the event carries a place (`event_has_place`).
+(5) NOT done: the host moves a traffic car's physics body where the agent IS, ten times a second
+(`jeep.cpp`, `npc::World::view_now`, the crash rounds' code) - a per-frame place for it is that code's to make, not
+the replication's view layer (which only tells clients).
 
 **Files.** `src/engine/net/player_stream.h`, `version_notice.h` (new), `net.cpp`, `net.h`, `net_state.h` (58),
 `src/server/replication.{h,cpp}`, `views.{h,cpp}`, `vk_engine/net/server_world.cpp`, `net_audit.cpp`, `multiplayer.cpp`,
-`npc_world.cpp`, `people/wanted_world.cpp`, `tools/server/server_main.cpp`, `tests/test_netint.cpp` (`[netint]`, 20 cases).
+`npc_world.cpp`, `people/wanted_world.cpp`, `tools/server/server_main.cpp`, `engine/net/car_interest.h`, `tests/test_netint.cpp` (`[netint]`, 23 cases).
 
 **Hooks.** `VIBE_NET_TRACE_VIEW=<n>[,<n>..]`: the host logs those views every step, as the world has them and as
 the clients are told them. `VIBE_TEST_NET_NOTICE=1`: as if a game of a newer version were on the network.

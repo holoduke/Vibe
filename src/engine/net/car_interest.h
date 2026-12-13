@@ -22,6 +22,32 @@ constexpr float  kCarNear = 400.0f, kCarMid = 1200.0f, kCarFar = 3000.0f;
 constexpr double kCarStandMs = 5000.0;
 inline double car_interval_ms(float dist) { return dist < kCarNear ? 0.0 : dist < kCarMid ? 95.0 : dist < kCarFar ? 480.0 : 1950.0; }
 
+// What a car's state is "the same as before" by (CarInterest::pass's `pose`): where it is and how it stands - and how it
+// LOOKS (2026-12-13, the review: its lights, siren and a tipper's body are in `flags` and `extra`; a parked car that
+// switched its lights on was "as it stood" and told five seconds late).
+constexpr size_t kCarLookBytes = 12 + 8 + 2;
+inline void car_look_bytes(const float p[3], const int16_t q[4], uint8_t flags, uint8_t extra, uint8_t out[kCarLookBytes]) {
+    std::memcpy(out, p, 12); std::memcpy(out + 12, q, 8);
+    out[20] = flags; out[21] = extra;
+}
+// WHO JOINED ANEW (2026-12-13, the review). What the host remembers of a client - what he has been told - is of his
+// CONNECTION: a client that comes again on a new one (the same id) knows nothing, and everything that stands still
+// was never told to him again. The session counts a client's connections (Session::player_epoch); whoever keeps
+// something per client asks `renewed` and begins anew when it says so.
+class JoinEpochs {
+   public:
+    bool renewed(uint32_t id, uint32_t epoch) {
+        auto it = m_.find(id);
+        if (it == m_.end()) { m_[id] = epoch; return false; }      // (the first time: there is nothing to forget)
+        if (it->second == epoch) return false;
+        it->second = epoch;
+        return true;
+    }
+    void forget(uint32_t id) { m_.erase(id); }
+   private:
+    std::unordered_map<uint32_t, uint32_t> m_;
+};
+
 class CarInterest {
    public:
     // Is this state of car `key` for client `peer` to be sent now? `dist`: from that client to the car; `pose`: the
@@ -61,6 +87,12 @@ class CarInterest {
 constexpr float kEventNear = 1500.0f;
 constexpr int kEventNpcFire = 20;      // (net_state.h Event::NpcFire - net.cpp checks it)
 inline bool event_near_only(int kind) { return kind == kEventNpcFire; }
+// (2026-12-13, the review: only an event that CARRIES a place can be far from somebody - one whose `a` is not a place
+//  (nothing given: the origin; not finite) goes to everybody)
+inline bool event_has_place(const float at[3]) {
+    for (int k = 0; k < 3; ++k) if (!(at[k] == at[k]) || at[k] > 2e6f || at[k] < -2e6f) return false;
+    return at[0] * at[0] + at[1] * at[1] + at[2] * at[2] > 1.0f;
+}
 inline bool event_is_far(const float at[3], float px, float py, float pz) {
     const float dx = at[0] - px, dy = at[1] - py, dz = at[2] - pz;
     return dx * dx + dy * dy + dz * dz > kEventNear * kEventNear;

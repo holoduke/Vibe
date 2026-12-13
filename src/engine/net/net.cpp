@@ -47,8 +47,9 @@ static bool car_for_peer(CarInterest& ci, const std::vector<RemotePlayer>& playe
     for (const RemotePlayer& p : players)
         if (p.id == peer && p.fresh) dist = std::sqrt((p.state.px - c.p[0]) * (p.state.px - c.p[0]) + (p.state.py - c.p[1]) * (p.state.py - c.p[1]) + (p.state.pz - c.p[2]) * (p.state.pz - c.p[2]));
     // (where it is and how it stands: the place's three floats and the attitude's four numbers, as they are on the wire)
-    uint8_t pose[sizeof(c.p) + sizeof(c.q)];
-    std::memcpy(pose, c.p, sizeof(c.p)); std::memcpy(pose + sizeof(c.p), c.q, sizeof(c.q));
+    // (... and how it looks: its flags but the two that are no look - who drives, a jump - and its own work's byte)
+    uint8_t pose[kCarLookBytes];
+    car_look_bytes(c.p, c.q, uint8_t(c.flags & kCarLights), c.extra, pose);
     return ci.pass(peer, c.key ? c.key : uint16_t(0xFF00u | c.car), dist, pose, sizeof(pose), (c.flags & kCarDriven) != 0, (c.flags & kCarTeleport) != 0, now_s * 1000.0);
 }
 
@@ -146,6 +147,7 @@ struct Session::Impl {
     PlayerFeed up_tx;
     PlayerRx   up_rx;
     std::map<uint32_t, float> see;
+    std::map<uint32_t, uint32_t> epoch;    // (host: how many connections each client has had - Session::player_epoch)
     PlayerState local{};
     double    server_now_ms = 0.0;
     Session::Stats* stats = nullptr;
@@ -334,6 +336,8 @@ void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now
     ps_carry_begin(p.carry, thin, t, s);
 }
 
+uint32_t Session::player_epoch(uint32_t id) const { const auto it = d_->epoch.find(id); return it == d_->epoch.end() ? 0u : it->second; }
+
 void Session::set_player_see(uint32_t id, float see) { if (id && std::isfinite(see)) d_->see[id] = see; }
 
 bool Session::player_feed_stats(uint32_t id, uint64_t out[7]) const {
@@ -458,7 +462,7 @@ void Session::send_event(Event e) {
     if (role_ == Role::Host && event_near_only(e.kind)) {
         for (auto& po : d_->peers) {
             bool away = false;
-            for (const RemotePlayer& p : players_) if (p.id == po.id && p.fresh) away = event_is_far(e.a, p.state.px, p.state.py, p.state.pz);
+            for (const RemotePlayer& p : players_) if (p.id == po.id && p.fresh) away = event_has_place(e.a) && event_is_far(e.a, p.state.px, p.state.py, p.state.pz);
             if (!away) d_->send(po.peer, &m, sizeof(m), true);
         }
         return;
@@ -827,6 +831,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (src) {
                         src->id = m.id; std::memcpy(src->name, m.name, sizeof(src->name));
                         d_->car_interest.forget(m.id); d_->fleet_forget(m.id);      // (a new connection: what the old one had is not known here)
+                        ++d_->epoch[m.id];
                         d_->send_all(&m, sizeof(m), true, ev.peer);
                         log::infof("[net] %s joined", m.name);
                     }

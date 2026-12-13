@@ -1025,3 +1025,133 @@ TEST_CASE("a car the world puts on faster than its speed says is followed in a h
     CHECK(worst_off < 85.0f);
     CHECK(L.rep.stats().motions <= 40);       // 900 steps of the world
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// the review of 2026-12-13
+// ---------------------------------------------------------------------------------------------------------------
+TEST_CASE("a client that joins anew is told everything again, also what stands still", "[netint]") {
+    // who keeps something per client asks whether he came on a new connection
+    net::JoinEpochs je;
+    CHECK_FALSE(je.renewed(2u, 1u));      // the first time: nothing to forget
+    CHECK_FALSE(je.renewed(2u, 1u));
+    CHECK(je.renewed(2u, 2u));            // he came again
+    CHECK_FALSE(je.renewed(2u, 2u));
+    CHECK_FALSE(je.renewed(3u, 1u));      // somebody else
+    je.forget(2u);
+    CHECK_FALSE(je.renewed(2u, 5u));
+    // ... and what that is for: a parked car and somebody standing, told and acknowledged; the client comes again with
+    // nothing. With the host's old record of him he is told nothing (nothing changed); with a new one, all of it.
+    std::vector<Ent> ents{ car_at(3, glm::vec3(40.0f, 0.0f, 0.0f)), person_at(4, glm::vec3(10.0f, 0.0f, 5.0f)) };
+    const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+    Link L;
+    for (uint32_t t = 1000; t < 2000; t += 100) L.tick(ents, who, t);
+    std::vector<Shown> sh; L.rx.sample(2000.0, Cls::View, sh);
+    REQUIRE(sh.size() == 2);
+    L.rx.clear();                                           // the client's side begins anew ...
+    for (uint32_t t = 2000; t < 4000; t += 100) L.tick(ents, who, t);
+    L.rx.sample(4000.0, Cls::View, sh);
+    CHECK(sh.empty());                                      // ... and the host's old record says he has it all: the fault
+    L.rep = ClientRep();                                    // the record begins anew too (server_world.cpp, on `renewed`)
+    for (uint32_t t = 4000; t < 5000; t += 100) L.tick(ents, who, t);
+    L.rx.sample(5000.0, Cls::View, sh);
+    CHECK(sh.size() == 2);
+}
+
+TEST_CASE("a driven car told seldom is carried on as long as its states are apart", "[netint]") {
+    // 30 m/s, a state every 480 ms (beyond 1.2 km): it never stands between two of them
+    for (int pass = 0; pass < 2; ++pass) {
+        net::CarBuffer buf;
+        float least = 1e9f, worst = 0.0f, last = 0.0f; bool have = false;
+        const double gap = pass == 0 ? 480.0 : 33.0;
+        double next = 1000.0;
+        for (double now = 1000.0; now < 9000.0; now += 10.0) {
+            if (now >= next) {
+                net::CarState s; s.car = 1; s.key = 77; s.flags = net::kCarDriven;
+                s.p[0] = float(30.0 * (now - 1000.0) * 0.001); s.v[0] = 30.0f; s.q[3] = 1.0f;
+                REQUIRE(buf.add(now, s, now));
+                next += gap;
+            }
+            const net::CarBuffer::Sample o = buf.sample(now);
+            if (!o.valid || now < 2500.0) continue;
+            if (have) least = std::min(least, o.s.p[0] - last);
+            last = o.s.p[0]; have = true;
+            worst = std::max(worst, std::abs(o.s.p[0] - float(30.0 * (now - 1000.0) * 0.001)));
+        }
+        CHECK(least > 0.25f);      // 30 m/s x 10 ms = 0.3 m a sample: never a standing moment
+        CHECK(worst < 0.05f);
+        // the stream stops (its driver is gone): it does not drive on for ever - as far as its states were apart, then it stands
+        const float end = buf.sample(9000.0 + 60000.0).s.p[0];
+        CHECK(end - last < 30.0f * (pass == 0 ? 0.70f : 0.26f) + 15.0f);
+        if (pass == 1) CHECK(buf.carry_ms == float(net::kMaxExtrapolateMs));      // every state: a quarter of a second, as before
+    }
+}
+
+TEST_CASE("the review's small ones: the cut flag survives a lost packet, a car's look is told, no empty packet, two old games, an event without a place", "[netint]") {
+    // a car is put 6 m away (a change that is no movement) and the packet that says so is lost: the next one still says "no sliding"
+    {
+        Link L;
+        const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+        std::vector<Ent> ents{ car_at(3, glm::vec3(40.0f, 0.0f, 0.0f)) };
+        ents[0].cut_ms = 500;
+        for (uint32_t t = 1000; t < 2000; t += 100) { L.tick(ents, who, t); L.rx.advance(double(t)); }
+        ents[0].pos = ents[0].at = glm::vec3(40.0f, 0.0f, 6.0f); ents[0].cut_ms = 2000;
+        L.lose = 1.0f; L.tick(ents, who, 2000); L.rx.advance(2000.0);
+        L.lose = 0.0f;
+        uint32_t t = 2100;
+        std::vector<Shown> sh;
+        for (; t < 3000; t += 100) {
+            L.rx.advance(double(t));
+            L.tick(ents, who, t);
+            L.rx.sample(double(t) + 5.0, Cls::View, sh);
+            REQUIRE(sh.size() == 1);
+            // (never somewhere in between: where it was, or where it was put)
+            const float z = sh[0].pos.z;
+            CHECK((z < 0.05f || z > 5.95f));
+        }
+        CHECK(sh[0].pos.z > 5.95f);
+    }
+    // a parked car that switches its lights on, a tipper that raises its body: not "as it stood"
+    {
+        net::CarInterest ci;
+        const float p[3] = { 10.0f, 0.0f, 10.0f }; const int16_t q[4] = { 0, 0, 0, 32767 };
+        uint8_t look[net::kCarLookBytes];
+        net::car_look_bytes(p, q, 0, 0, look);
+        double now = 0.0;
+        for (int i = 0; i < 4; ++i, now += 1000.0) ci.pass(2u, 77, 2000.0f, look, sizeof(look), false, false, now);
+        CHECK_FALSE(ci.pass(2u, 77, 2000.0f, look, sizeof(look), false, false, now));               // as it stood: every five seconds
+        net::car_look_bytes(p, q, net::kCarLights, 0, look);
+        CHECK(ci.pass(2u, 77, 2000.0f, look, sizeof(look), false, false, now + 100.0));             // its lights went on
+        net::car_look_bytes(p, q, net::kCarLights, 3, look);
+        CHECK(ci.pass(2u, 77, 2000.0f, look, sizeof(look), false, false, now + 2200.0));            // its body went up
+    }
+    // a rate so low that no record fits: what goes is a beat, and the client reads it (Link::tick requires it)
+    {
+        Link L;
+        const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+        std::vector<Ent> ents;
+        for (uint16_t i = 0; i < 20; ++i) ents.push_back(car_at(i, glm::vec3(20.0f + float(i), 0.0f, 0.0f), 0.0f, 5.0f));
+        for (uint32_t t = 1000; t < 1500; t += 100) L.tick(ents, who, t, 16);
+        CHECK(L.packets > 0);
+        CHECK(L.largest <= 8);              // (the beat)
+        for (uint32_t t = 1500; t < 3000; t += 100) L.tick(ents, who, t);
+        std::vector<Shown> sh; L.rx.sample(3000.0, Cls::View, sh);
+        CHECK(sh.size() == 20);
+    }
+    // two games of another version on the network: each is said once, not at every beacon by turns
+    {
+        net::VersionNotice n;
+        CHECK(n.seen(0xA, 57, 1.0)); CHECK(n.seen(0xB, 56, 1.1));
+        for (double t = 1.5; t < 20.0; t += 0.5) { CHECK_FALSE(n.seen(0xA, 57, t)); CHECK_FALSE(n.seen(0xB, 56, t + 0.1)); }
+        CHECK_FALSE(n.text(58, 20.0).empty());
+    }
+    // an event that carries no place is far from nobody
+    {
+        const float none[3] = { 0.0f, 0.0f, 0.0f }, voice[3] = { 0.3f, 0.5f, 0.2f }, there[3] = { 5000.0f, 40.0f, 100.0f }, here[3] = { 100.0f, 40.0f, 100.0f };
+        const float bad[3] = { std::nanf(""), 0.0f, 0.0f };
+        CHECK_FALSE(net::event_has_place(none)); CHECK_FALSE(net::event_has_place(voice)); CHECK_FALSE(net::event_has_place(bad));
+        CHECK(net::event_has_place(there));
+        CHECK((net::event_has_place(there) && net::event_is_far(there, 0.0f, 0.0f, 0.0f)));
+        CHECK_FALSE((net::event_has_place(here) && net::event_is_far(here, 0.0f, 0.0f, 0.0f)));
+        CHECK_FALSE((net::event_has_place(none) && net::event_is_far(none, 9000.0f, 0.0f, 0.0f)));      // (it was: far from him, not told)
+    }
+}

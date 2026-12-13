@@ -15,6 +15,7 @@
 
 #include "engine/log.h"
 #include "engine/net/net.h"
+#include "engine/net/car_interest.h"
 #include "server/wire.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ struct Glue {
     server::Server  server{world};
     server::Replica replica;
     std::map<uint32_t, server::ClientRep> reps;
+    net::JoinEpochs epochs;
     std::vector<std::pair<uint32_t, server::Viewer>> clients;
     double rep_us = 0.0; uint64_t rep_n = 0; double a_us = 0.0; uint64_t a_n = 0;      // (what the clients' packets cost to make)
     std::vector<server::Ent> ents;
@@ -92,6 +94,13 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     }
     static const uint32_t kbit = [] { const char* e = std::getenv("VIBE_NET_KBIT"); return e ? uint32_t(std::max(8, std::atoi(e))) : 0u; }();      // VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget)
     for (const auto& c : clients) {
+        // (2026-12-13, the review: a client that came again on a new connection knows nothing of what the old one was told -
+        //  everything that stands still was never told to him again. His record begins anew.)
+        if (g.epochs.renewed(c.first, net.player_epoch(c.first))) {
+            g.reps.erase(c.first);
+            for (auto it = g.fleet_last.begin(); it != g.fleet_last.end();) it = uint32_t(it->first) == c.first ? g.fleet_last.erase(it) : std::next(it);
+            log::infof("[server] client %08X joined anew: what he is told begins anew", c.first);
+        }
         const bool fresh = g.reps.find(c.first) == g.reps.end();
         server::ClientRep& rep = g.reps[c.first];
         if (fresh && kbit) rep.set_budget(kbit * 1000u);

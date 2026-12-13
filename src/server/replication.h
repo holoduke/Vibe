@@ -224,6 +224,7 @@ class ClientRep {
         uint8_t  d_dirty = 0x7F;                     // fields an unacknowledged packet carried (all: nothing acknowledged yet)
         uint16_t d_seq = 0;
         uint32_t stamp = 0;                          // the world's time of the motion last sent
+        uint32_t ack_stamp = 0;                      // ... and of the last one he acknowledged (a change that is no movement since THEN is flagged: a lost packet does not lose the flag)
         double   dyn_ms = -1e12;
         // the slow part
         bool     have_slow = false, slow_acked = false;
