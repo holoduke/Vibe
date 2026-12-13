@@ -11,7 +11,7 @@ const char* World::Impl::role_name(Role r) {
 
 bool World::Impl::crowd_can(const Agent& a) const {
     if (a.kind != Kind::Person || a.asleep || a.gone > 0.0f || a.hidden || a.leave > 0.0f) return false;
-    if (a.role == Runner || a.role == Guard || a.role == Drill || a.role == Officer) return false;
+    if (a.role == Runner || a.role == Guard || a.role == Drill || a.role == Officer || a.role == Copper) return false;
     if (a.role == Hiker && !a.hk_on) return false;
     if (a.role == Commuter && !(a.cm_state == 0 || a.cm_state == 1 || a.cm_state == 3 || a.cm_state == 4 || a.cm_state == 5)) return false;
     return true;

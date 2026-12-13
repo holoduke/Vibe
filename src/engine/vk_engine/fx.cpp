@@ -451,6 +451,7 @@ void VulkanEngine::tick_fx(float dt) {
     craters_frame();              // (security_world.cpp: the craters the shaders see, the holes in the road)
     security_tick(dt);            // (the security centre: incidents, the police sent, the flares)
     nav_tick(dt);                 // (people/nav_glue.cpp: the navmesh thread fed - the players, the tiles' ground, the obstacles, the packages)
+    custody_tick(dt);             // (custody_world.cpp: an arrested player's way through the police station; before the arrests of this frame)
     wanted_tick(dt);              // (wanted_world.cpp: the players' stars, the police that hunt them, the armed people's fire)
     blast_dirt_tick(dt);          // (blast_dirt.cpp: what follows a blast)
 

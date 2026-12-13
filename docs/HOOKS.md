@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1245 hooks.
+1248 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -364,7 +364,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_SPEAK_BODY` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SPEAK_BODY=1: while the player says a line in a talk, every 6 frames his stress, the nod and tilt (degrees), the move asked for and the animator's g... | Brows that are brows; the player's body speaks; the soldier's jaw (2026-12-10, agent "brows") |
 | `VIBE_LOG_SPRAY` | `engine/vk_engine/water/water_spray.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_LOG_SPREAD` | `engine/vk_engine/player/combat.cpp` |  | "I want to change ..." -> open this |
-| `VIBE_LOG_STATION` | `engine/vk_engine/places/station_detail.cpp` |  | Fine detail and music (2026-12-03) |
+| `VIBE_LOG_STATION` | `engine/vk_engine/people/custody_world.cpp`, `engine/vk_engine/places/station_detail.cpp` | VIBE_LOG_STATION=1: every 5 s the police cars' states at the station; every phase of a custody | Fine detail and music (2026-12-03) |
 | `VIBE_LOG_STEPS` | `engine/vk_engine/core/game_loop.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_STORY` | `engine/vk_engine/story/story.cpp` | VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_LOG_STREAM` | `engine/vk_engine/water/water_fx.cpp`, `engine/water_course.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
@@ -604,8 +604,8 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_PEOPLE_FIRST` | `npc/manoeuvre.cpp` | 1: off for all; 2: off for all but the commuters - a count of strikes without the rule | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_PIPELINE_CACHE` | `engine/vk_engine/core/pipelines_setup.cpp`, `engine/vk_engine/loader_screen.cpp` |  | First start: shaders compile while you play |
 | `VIBE_NO_PIT_LANE` | `engine/highway.cpp` | VIBE_NO_PIT_LANE=1: the race track's pit lane is not laid as dirt (the pit stands as before 2026-12-07's ground) | The ground as drawn, the race track's pit lane, the spotters' terrace (2026-12-07, agent "ground") |
-| `VIBE_NO_PLACE` | `engine/place_package.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/crossings.cpp` +1 | VIBE_NO_PLACE=<id>[,<id>..]: those place packages are not there at all - no ground shape, no model, no road (`all`: none) | In the engine |
-| `VIBE_NO_PLACE_PACKAGES` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/places/crossings.cpp`, `engine/vk_engine/places/place_packages.cpp` +4 | VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same) | The plane spotters' viewpoint (item 18) |
+| `VIBE_NO_PLACE` | `engine/place_package.cpp`, `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/custody_world.cpp` +2 | VIBE_NO_PLACE=<id>[,<id>..]: those place packages are not there at all - no ground shape, no model, no road (`all`: none) | In the engine |
+| `VIBE_NO_PLACE_PACKAGES` | `engine/vk_engine/npc_world.cpp`, `engine/vk_engine/people/custody_world.cpp`, `engine/vk_engine/places/crossings.cpp` +5 | VIBE_NO_PLACE_PACKAGES=1: no place package's model or sidecar is placed (their outlines and ground are in the level file all the same) | The plane spotters' viewpoint (item 18) |
 | `VIBE_NO_PLACE_STREAM` | `engine/vk_engine/places/castle_mesh.cpp` |  | Places stream (2026-12-04, second round of the start-up work) |
 | `VIBE_NO_PLAN` | `npc/commute.cpp`, `npc/medic.cpp`, `npc/npc_impl.h` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_NO_PLANT_GPU` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/nature/veg_zones.cpp` |  | Levels of detail and shader builds |
@@ -694,6 +694,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_STATIC_CLUSTERS` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_STATION_GAP` | `engine/highway.cpp` |  | Road joins, third look (2026-12-04) |
 | `VIBE_NO_STATION_MUSIC` | `engine/vk_engine/places/station_detail.cpp` |  | Fine detail and music (2026-12-03) |
+| `VIBE_NO_STATION_PLAY` | `engine/vk_engine/people/custody_world.cpp` | VIBE_NO_STATION_PLAY=1: no police cars or people at the station, an arrest is a fine on the spot | The police station's gameplay: cars that live there, its people, BUSTED (2026-12-13, agent "stationplay") |
 | `VIBE_NO_STEPS` | `engine/vk_engine/core/game_loop.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_STONE_CARPET` | `engine/stone_carpet.h` | VIBE_NO_STONE_CARPET=1: no GPU stone carpet on rocky ground (2026-12-13; the "before" pictures) | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_NO_STREAM_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
@@ -920,6 +921,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_SSDM_WHOLE` | `engine/vk_engine/part_lod.h` | VIBE_SSDM_WHOLE=1: displaced parts never take a coarser level (as before 2026-12-04) | World sound and live engines (2026-11-30) |
 | `VIBE_STARTUP_BUILDS_OLD` | `engine/vk_pipelines.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
 | `VIBE_START_AGAIN` | `engine/crash_handler.cpp`, `engine/log.cpp`, `engine/vk_engine/core/setup.cpp` | VIBE_START_AGAIN=<n>: set by the game itself for the copy it starts - how many times in a row it has started again | The second machine (AMD): revalidation and the checklist (2026-12-04) |
+| `VIBE_STATION_TOUR` | `engine/vk_engine/people/custody_world.cpp` | VIBE_STATION_TOUR=1: with --screenshot P.png the pictures P_bays, P_gate, P_busted, P_desk, P_release, P_cells, P_yard, P_prison are made in one run | The police station's gameplay: cars that live there, its people, BUSTED (2026-12-13, agent "stationplay") |
 | `VIBE_STONE_CARPET_R1` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard grou... | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
 | `VIBE_STORY` | `engine/vk_engine/story/story.cpp` | VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_STORY_AT` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_AT=<seconds>: a story scene starts that far in (its actors stepped there) | Story and cutscenes (2026-12-10, agent "intro") |
@@ -946,6 +948,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_AIR` | `engine/vk_engine/vehicles/air_combat.cpp` | VIBE_TEST_AIR=<frame>:<what>[<n>],...: g gun n s, b bomb, f flares, a afterburner n s, u gear up, p flaps notch, h AA target, m a missile at it, w camera on ... | The flown aircraft's systems, weapons and the AA's fire at it (2026-12-04) |
 | `VIBE_TEST_ANIM_FROM` | `engine/vk_engine.cpp` | VIBE_TEST_ANIM_FROM=<seconds>: the animation clock reads that at the first game frame and runs on (a long play's water, wind and clouds without playing an hour) | Water round (2026-12-08, agent "water"): the river's racing waves, the beach's breakers, tyre-mark relief |
 | `VIBE_TEST_ANIM_TIME` | `engine/vk_engine.cpp`, `engine/vk_engine/render/environment.cpp` |  | Graphics quality rows (2026-11-23) |
+| `VIBE_TEST_ARREST` | `engine/vk_engine/people/custody_world.cpp` | VIBE_TEST_ARREST=<frame>[,<stars>]: the local player is arrested at that frame with that many stars (1; from 4: he wakes up outside the prison) | The police station's gameplay: cars that live there, its people, BUSTED (2026-12-13, agent "stationplay") |
 | `VIBE_TEST_AT_RIVER` | `engine/vk_engine/game_loop_test.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_TEST_AT_STREAM` | `engine/vk_engine/game_loop_test.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_TEST_AUTO_FPS` | `engine/vk_engine/core/gfx_quality.cpp` |  | Graphics quality rows (2026-11-23) |

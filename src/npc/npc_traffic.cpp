@@ -191,16 +191,16 @@ float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) 
     if (c.driverless) { c.call = 0; c.call_route = 0; c.siren = false; c.lights = false; c.call_out = false; return v; }
     // THE POLICE OFF THE COURSE: the place is on another road - it drives the course until its way leaves it
     if (c.call == 1 && c.call_route == 1) {
-        c.siren = true; c.lights = false;
+        c.siren = c.depot == 0; c.lights = false;      // (on its way home to the station - npc_station.cpp: no siren)
         c.route_look -= dt;
         if (c.route_look <= 0.0f && !c.turning && c.ov == 0 && c.cs == Cruise) {
             c.route_look = 1.0f;
             const int r = route_off_course(c);
             if (r == 1) return v;                                    // (it has left the course: cs OnRoute from the next step)
             if (r == 2) { if (std::abs(c.speed) < 9.0f && can_turn(c)) { begin_turn(c); return 0.0f; } c.call_slow = true; }
-            if (r < 0) { c.call = 0; c.call_route = 0; c.siren = false; c.siren_t = 120.0f; return v; }      // (no way there: the call is dropped - the centre sees it)
+            if (r < 0) { if (c.depot) depot_drop(c); c.call = 0; c.call_route = 0; c.siren = false; c.siren_t = 120.0f; return v; }      // (no way there: the call is dropped - the centre sees it)
         }
-        if (c.call_t > 900.0f) { c.call = 0; c.call_route = 0; c.siren = false; c.siren_t = 120.0f; }
+        if (c.call_t > 900.0f) { if (c.depot) depot_drop(c); c.call = 0; c.call_route = 0; c.siren = false; c.siren_t = 120.0f; }
         return c.call_slow ? std::min(v, 9.0f) : v;
     }
     if (c.call == 1) {
@@ -765,8 +765,9 @@ int World::Impl::route_off_course(Agent& c) {
     c.route_home = graph.nearest(c.pos);
     // (the place in the road itself - a hole: it stops well short of it; beside the road: at the nearest road point)
     const float off_road = glm::distance(glm::vec2(graph.node(c.call_node).p.x, graph.node(c.call_node).p.z), glm::vec2(c.call_pos.x, c.call_pos.z));
-    route_set(c, pts, first, off_road < 9.0f ? c.call_off : 6.0f, true);
+    route_set(c, pts, first, c.depot ? 0.0f : off_road < 9.0f ? c.call_off : 6.0f, !c.depot);
     c.call_route = 2; c.call_slow = false;
+    if (c.depot == 1) { depot_add_way(c); return c.depot == 1 ? 1 : -1; }      // (THE POLICE STATION: on into its bay - npc_station.cpp)
     // (where the officer walks to: toward the place, 7 m short of it, when it is off the road and nothing is between)
     c.call_walks = false;
     if (!c.path.empty()) {
@@ -848,8 +849,8 @@ void World::Impl::route_call(Agent& c, float dt) {
     c.call_t += dt;
     if (c.driverless) { c.call = 0; c.call_route = 0; c.siren = false; c.lights = false; c.call_out = false; return; }
     if (c.call == 1) {
-        c.siren = true; c.lights = false;
-        if (c.call_t > 900.0f) route_back(c);
+        c.siren = c.depot == 0 || c.depot_call; c.lights = false;      // (on its way home to the station: no siren)
+        if (c.call_t > 900.0f) { if (c.depot == 1) depot_drop(c); else if (!c.depot) route_back(c); }
         return;
     }
     if (c.call == 0) return;
@@ -863,10 +864,11 @@ void World::Impl::route_call(Agent& c, float dt) {
 void World::Impl::step_route(Agent& c, float dt) {
     if (c.call) route_call(c, dt);
     if (c.cs != OnRoute) return;                                   // (taken off the road: no way back)
+    if (c.depot && depot_step(c, dt)) return;                      // (THE POLICE STATION, npc_station.cpp: it stands in its bay)
     // (2026-12-08: ON ITS WAY BACK and not 2 m on in 90 s - whatever holds it: it looks for its way again from where it
     //  stands, turning not asked for here; out of everybody's sight it is taken off the road instead, and the road gets
     //  its police car back later - never left standing in a lane for good)
-    if (c.call == 0 && c.call_route >= 4) {
+    if (c.call == 0 && c.call_route >= 4 && c.call_route <= 6) {
         if (glm::distance(c.pos, c.back_still_p) > 2.0f) { c.back_still_p = c.pos; c.back_still_t = 0.0f; }
         else if ((c.back_still_t += dt) > 90.0f) {
             c.back_still_t = 0.0f;
@@ -903,6 +905,8 @@ void World::Impl::step_route(Agent& c, float dt) {
     const float left = c.path_len - c.along, sp = std::abs(c.speed);
     float v = rev ? 2.6f : c.call == 1 ? 19.0f : 13.0f;
     if (c.call >= 2 || c.call_route == 3) v = 0.0f;                // (at the scene)
+    // (THE POLICE STATION: no hurry home; on the plot at a walk's pace, the last metres into the bay slower still)
+    if (c.depot) v = std::min(v, c.depot == 1 ? 13.0f : rev ? 2.0f : (c.depot == 2 && left < 14.0f) ? 2.6f : c.depot == 5 && c.depot_call ? 7.0f : 5.0f);
     // (the bends ahead: down to the speed each can be taken at, in good time)
     if (!rev) {
         glm::vec3 d0; poly_at(c.path, c.along, d0);
@@ -1003,6 +1007,22 @@ void World::Impl::step_route(Agent& c, float dt) {
     const bool in_queue = queued && c.call_route == 2 && c.call == 1;
     c.route_held = (std::abs(c.speed) < 0.2f && left > 1.5f && c.call_route != 3 && !in_queue) ? c.route_held + dt : std::max(0.0f, c.route_held - 2.0f * dt);
     const bool there = (left <= 0.7f && std::abs(c.speed) < 0.3f) || c.route_held > 45.0f;
+    if (c.depot) {      // (THE POLICE STATION: at the end of its way it is in its bay, or backed out of it - never "at a scene")
+        const bool at_end = left <= 0.7f && std::abs(c.speed) < 0.3f;
+        if ((c.depot == 1 || c.depot == 2) && at_end) depot_in_bay(c);
+        else if (c.depot == 4 && at_end) depot_out(c);
+        else if (c.depot == 2 && c.route_held > 60.0f && !watched(c.pos, 200.0f)) {
+            // (held on the plot for a minute with nobody near to see: put in its bay, when that is free)
+            const int bay = stn_bays.of(int(&c - agents.data()));
+            if (bay >= 0) {
+                const glm::vec3 p0 = c.pos, r0 = c.rear; const float y0 = c.yaw;
+                const station::Bay& b = stn.plan.bays[size_t(bay)];
+                c.pos = b.p; c.yaw = b.yaw; c.rear = c.pos - glm::vec3(std::sin(c.yaw), 0.0f, -std::cos(c.yaw)) * (kWheelbase * 0.5f);
+                if (!space || space->may_move(vs_box_of(c))) depot_in_bay(c); else { c.pos = p0; c.rear = r0; c.yaw = y0; }
+            }
+        }
+        return;
+    }
     if (c.call_route == 2 && c.call == 1 && there) { c.call = 2; c.call_t = 0.0f; c.siren = false; c.lights = true; c.call_route = 3; c.speed = 0.0f; if (c.route_held > 45.0f) c.call_walks = false; }
     else if (c.call_route == 6 && there) { c.reverse = false; c.speed = 0.0f; route_back(c); }
     else if (c.call_route == 4) {

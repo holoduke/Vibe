@@ -427,6 +427,7 @@ add_library(vibe_core STATIC
     src/npc/npc_people.cpp
     src/npc/npc_beach.cpp
     src/npc/npc_traffic.cpp
+    src/npc/npc_station.cpp
     src/npc/npc_step.cpp
     src/npc/npc_crowd.cpp
     src/npc/commute.cpp
@@ -753,6 +754,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/terrain/craters.cpp
     src/engine/vk_engine/people/security_world.cpp
     src/engine/vk_engine/people/wanted_world.cpp
+    src/engine/vk_engine/people/custody_world.cpp
     src/engine/vk_engine/people/police_voice.cpp
     src/engine/vk_engine/people/nav_glue.cpp
     src/engine/vk_engine/people/taxi_world.cpp

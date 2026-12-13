@@ -82,6 +82,8 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 
 namespace vibe {
 
+void police_station_setup(npc::World& w);      // (people/custody_world.cpp)
+
 static float g_npc_hours = 12.0f;                     // (the hour the NPC world was told last: npc_tick)
 // (DRESSED FOR THE WAY HOME, npc_pose: each beach day guest's state by view number, and the look byte it is for - -1 none)
 static beachdress::State g_bd_state[npc::kMaxViews];
@@ -1263,6 +1265,10 @@ void VulkanEngine::npc_tick(float dt) {
                 const glm::vec3 at = places::home().origin("hospital", glm::vec3(0.0f));
                 if (at == glm::vec3(0.0f) || !npc_->add_site("assets/hospital/people.nav", at)) log::warnf("[npc] assets/hospital/people.nav missing - no staff at the hospital");
             }
+            // THE POLICE STATION AND THE PRISON (2026-12-13, agent stationplay; people/custody_world.cpp): its people (the site
+            // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
+            // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
+            police_station_setup(*npc_);
         }
         });
         // The soldiers' run: from the launch pad along the coast road (on its edge, the side the

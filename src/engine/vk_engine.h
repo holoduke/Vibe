@@ -54,6 +54,7 @@
 struct ImFont;      // Dear ImGui (HUD fonts)
 namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; }
 namespace vibe::game::story { struct Place; }    // (game/story_seq.h)
+namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
 namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct CharacterAnimationInput; struct AnimTuning; struct WeaponDef; struct SeatExtras; }
 namespace vibe::anim::limb { struct World; }
 namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
@@ -2056,6 +2057,14 @@ private:
     void wanted_tick(float dt);                                            // (tick_fx) seen, decay, the hunt, arrests, the armed people's fire
     void wanted_event(const net::Event& e);                                // (multiplayer.cpp) Event NpcFire / Wanted from the host
     void wanted_player_hit(float dmg, glm::vec3 from, glm::vec3 dir);      // this machine's player hit by an NPC's shot
+    // BUSTED (people/custody_world.cpp, game/custody.h; its state is that file's): an arrest - the caption, a fade, and the player
+    // stands outside the police station, his weapons and some of his money gone; the host decides, each machine runs its own player's.
+    void custody_arrest(uint32_t who, int stars, glm::vec3 at);            // (the authority's: wanted_world.cpp's arrest) the verdict, told to his machine
+    void custody_begin_local(const game::custody::Verdict& v);             // this machine's player: the sequence begins
+    void custody_input(InputFrame& in, float dt);                          // (vk_engine.cpp) held: the keys taken, the hands empty
+    void custody_event(const net::Event& e);                               // (multiplayer.cpp) Event::Custody
+    void custody_tick(float dt);                                           // (tick_fx) the sequence, the hooks
+    void custody_tour(float dt);                                           // (VIBE_STATION_TOUR: the pictures)
     bool sight_clear(glm::vec3 a, glm::vec3 b, float margin = 0.8f) const; // a line of sight: the static world, through see-through things (npc/armed.h line_seen)
     bool pkg_see_through(glm::vec3 p, glm::vec3 dir, float& through) const; // (package_stream.cpp) p on a see-through collider (`box .. see`): how far along dir to its far side
     bool pkg_collider_see(size_t i) const;                                  // (package_stream.cpp) the packages' collider i (pkg_colliders) is see-through

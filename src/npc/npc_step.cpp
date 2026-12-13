@@ -585,6 +585,7 @@ void World::Impl::step() {
     }
     }
     { cost::Scope cs_(cost::Traffic);
+    station_tick(kStep);      // (THE POLICE STATION, npc_station.cpp: whose patrol is over)
     for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Car && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
     }
     { cost::Scope cs_(cost::Commuters); step_commute(); }

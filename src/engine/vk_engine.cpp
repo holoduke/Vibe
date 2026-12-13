@@ -737,6 +737,7 @@ void VulkanEngine::run(const RunOptions& opts) {
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }
         talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
         { CPU_SCOPE("up-seat"); seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
+        custody_input(in, frame_dt);                                  // (people/custody_world.cpp: arrested - the keys are taken, the hands empty)
         story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
         { CPU_SCOPE("up-phys-stream"); phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)

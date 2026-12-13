@@ -166,6 +166,11 @@ float wanted_npc_reload(int view) {
     WantedState& W = ws();
     return view >= 0 && size_t(view) < W.reload_until.size() ? std::max(0.0f, W.reload_until[size_t(view)] - float(W.clock)) : 0.0f;
 }
+// That player's level set as it is (the authority's; people/custody_world.cpp: cleared at an arrest made by a hook).
+void wanted_force(uint32_t who, int stars) {
+    wt::State& s = ws().players[who];
+    s.clear(); s.stars = std::clamp(stars, 0, wt::kMaxStars);
+}
 bool wanted_owns_unit(int id) { for (const Unit& u : ws().units) if (u.id == id) return true; return false; }
 bool wanted_npc_firing() { return ws().firing; }
 // The muzzle flashes of the armed NPCs' shots (fx.cpp): where, which way, how much is left of it (1 .. 0).
@@ -804,15 +809,15 @@ void VulkanEngine::wanted_tick(float dt) {
             const bool in_stood_car = t.in_car && t.local && tv < npc::duty::kStillV;
             if (!W.arrests[t.id].tick(hdt, st, od - (in_stood_car ? 1.5f : 0.0f), tv, !t.in_car || in_stood_car)) continue;
             if (in_stood_car && (jeep_driving() || jeep_ride_ >= 0)) jeep_use(true);
-            const long long fine = (long long)(wt::kFinePerStar) * st;
-            log::infof("[wanted] player %u ARRESTED with %d star(s): fined $%lld", t.id, st, fine);
+            log::infof("[wanted] player %u ARRESTED with %d star(s)", t.id, st);
             W.players[t.id].clear();
             police_voice::note(police_voice::Note::Arrested, t.eye);      // (POLICE VOICES: "you're under arrest", then the report to the dispatcher)
-            if (t.local) { player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); }
-            else if (net_) {
-                net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = t.id; e.v = 0.0f; e.b[1] = float(fine);
+            // (BUSTED, people/custody_world.cpp: he wakes up outside the police station - his weapons and some of his money gone)
+            if (!t.local && net_) {
+                net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = t.id; e.v = 0.0f;
                 net_->send_event(e); W.told[t.id] = 0;
             }
+            custody_arrest(t.id, st, t.eye);
         }
     }
     });

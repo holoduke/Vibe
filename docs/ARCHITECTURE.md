@@ -15680,6 +15680,63 @@ writes behaviour there). **No behaviour was written**: no police car parks there
   (3) the upper floors, the garage, the gatehouse's rooms and the east half of the cell block are closed volumes;
   (4) the traffic does not know the road (`commute` has no lane into it - nothing drives there by itself);
   (5) looked at in the game on the test PC only, with a build without the upscaler SDK at render scale 1.
+## The police station's gameplay: cars that live there, its people, BUSTED (2026-12-13, agent "stationplay")
+
+The owner: "police cars live at the station, people there, an arrest takes you to it" - and, for the arrest, "as in the
+reference game": a caption, a fade, hours pass, you stand outside the station, weapons and some money gone, your car left
+behind. Everything is made of the package's ANCHORS (`engine/police_station.h`); no coordinate of the place is in code.
+
+- **Files.** `npc/station_fleet.h` (no engine types: the ways and bays made of the anchors, one car a bay, the shifts,
+  the people's site text) - `npc/npc_station.cpp` (World::Impl's part: the police cars' `depot` states) -
+  `game/custody.h` (the arrest's rules and its run) - `vk_engine/people/custody_world.cpp` (the game's side: the anchors
+  found by the package's `res::` name, `police_station_setup` before populate, the arrest, the HUD's data, the hooks) -
+  `assets/police/station_people.nav` (a NEW asset folder: a release ships it). Tests `[station_play]`, `[custody]`.
+- **The cars** (`npc::World::set_police_station`, `station::Setup`): four police cars more are made standing in the bays
+  (open bays 1, 4, 7; every third in a garage place), each with its officer; made last of the agents. Every police car
+  (the traffic's two, the hunt's, these four) has a `depot` state: 0 on its beat - 1 on its way home (THE POLICE OFF THE
+  COURSE's own call without a siren; `route_off_course` adds the plot's way into its bay to the road's way:
+  `depot_add_way`) - 2 on the plot - 3 in its bay (`call_route` 8) - 4 backing out (9; the rear axle follows
+  `station::way_back`) - 5 driving out (10; `station::way_out`, then by the roads to its beat - `call_route` 4 - or to a
+  call - 2). A patrol lasts 5 - 9 minutes (`station::patrol_s`, by the car's number), a rest 3.3 - 7 (`rest_s`); after a
+  call a car drives home at the next chance (`depot_due`). A bay is asked for BEFORE a car sets out (`station::Bays`:
+  one car a bay) and given back when it has left the plot. `police_units` says a car in its bay is able: the hunt takes
+  the nearest unit, so near the station they come from it (`police_send` on a car in its bay: it backs out and leaves
+  through the gate with its siren). On the plot a car answers no call and is not stopped or moved by the hunt.
+  THE WAYS: `in` = entry_in, spine_station, spine_prison, the corner into the gateway, yard_gate_in, yard_lane_in, then
+  on to abreast of the bay and a quarter turn into it (6.5 m); `way_back` = straight back along the bay's line and an
+  eighth of a turn (5.5 m) so that it ends beside the lanes, clear of the lane in - the same 3.5 m of room north of every
+  bay (the fence is 6.6 m from bay 0); `way_out` = over to yard_lane_out, yard_gate_out, the corner on to the spine's
+  other lane, entry_out. RULES: every metre is `step_route`'s driving (what is on its way is followed or waited for,
+  the guard has the last word - no ghosting); the test holds every way of every bay to the package's colliders (a car's
+  outline every 0.4 m), to the plot, to both gate anchors and to a turning circle over 4.2 m. Whoever moves an anchor
+  gets a failing test, not a car in a fence.
+- **The people**: the site `assets/police/station_people.nav` IS `station::site_text(anchors)` - `[station_play][people]`
+  compares the file to it and `VIBE_WRITE_STATION_NAV=1` on the unit tests writes it again (a file, not text given at
+  start-up, because the headless server's level reads sites by path and the navmesh is switched on per file). Its kinds
+  (`npc.cpp` populate, `npc_people.cpp` think_zone): `cop_desk` the booking officer, `cop_post` three prison guards,
+  `cop_walk` where two officers on their rounds stop (door, lobby, desk, cells' door, car park, plaza) - role `Copper`:
+  the police uniform (`npc.h is_police`), so wanted_world.cpp treats them as officers on foot (they warn, arrest, fire);
+  `inmate` six places in the yard for four inmates by day (07:30 - 19:00; in a cell at night), `inmate_cell` two who keep
+  to their cells - role `Inmate`, dressed as `Dress::Technician` (work clothes: there is no prison uniform); `watch`
+  three places for two visitors. They walk by the package's navmesh (`nav_glue.cpp`). 14 people + 4 cars + 4 officers:
+  `npc::kMaxAgents` 429 -> 451, **protocol 59**.
+- **BUSTED** (`game/custody.h`): the host decides where he wakes up (`decide`: the station's plaza `station_release`;
+  from four stars `release` outside the prison's wall) and tells his machine (`net::Event::Custody`, the host's word
+  only). His machine runs `custody::Run`: BUSTED 2.6 s (keys taken, the picture dimmed grey, the caption) - fade - a
+  5 s look at the booking desk, facing the officer, his line as text - put outside, black 1 s, fade in. At the release:
+  all weapons taken (empty hands for `kDisarmS` = 3 minutes - there is no shop or weapon ownership to give them back by
+  yet), `fine_of` = 10 % of his money, $1000 at most, shown; `kHoursPass` = 6 hours later in a game alone; his car, when
+  it stands in a lane, is reported to the recovery trucks as soon as he is gone (`tow_yard_hurry`; the authority's own
+  player - a client's car waits the tow yard's two minutes). Nobody is kept: no cell time, no skip, no escape rule.
+  Without the package (or `VIBE_NO_STATION_PLAY=1`) an arrest is the old fine on the spot.
+- **Hooks**: `VIBE_TEST_ARREST=<frame>[,<stars>]`, `VIBE_STATION_TOUR=1` (one run, eight pictures), `VIBE_LOG_STATION=1`,
+  `VIBE_NO_STATION_PLAY=1`, `VIBE_WRITE_STATION_NAV=1` (unit tests).
+- **Open**: (1) no slow motion and no true desaturation at the caption (the engine has no time scale; a grey veil is
+  drawn); (2) weapons come back by the clock; (3) the booking officer's line is text, not a recording; (4) the headless
+  server (`src/server` level file) gets the people (a site file) but not the cars' home - `set_police_station` is called
+  by the game only; (5) gates and barriers do not move; (6) inmates have no uniform; (7) a client's car is not hurried
+  to the tow yard; (8) the other players see an arrested player jump to the station (his state as ever, no fade).
+
 ## The pistol in the hands: arms over a clip, a pistol aim grid, draw / holster / reload (2026-12-13, agent "pistol")
 The three gaps the police round left for the animation code (above, "For the animation owner"). All of it measured offline
 (`vibe_animaimgrid pistol`), numbers and rules in `docs/animation/aim_grid.md` "The pistol".

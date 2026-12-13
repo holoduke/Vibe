@@ -60,6 +60,9 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     else if (pl.kind == "vendor") st.style = 12;                               // (... the caravan's vendor: at the machine, slicing, at the till)
     else if (pl.kind == "counter") st.style = 0;                               // (... waiting at the hatch)
     else if (pl.kind == "clerk") st.style = 12;                                // (the shopping centre: at the till, serving - the vendor's clips)
+    else if (pl.kind == "cop_desk" || pl.kind == "cop_walk" || pl.kind == "inmate_cell") st.style = 0;      // (the police station: plainly)
+    else if (pl.kind == "cop_post") st.style = r.chance(0.5f) ? 1 : 2;      // (a prison guard: arms crossed, or hands on the hips)
+    else if (pl.kind == "inmate") { const float q = r.uni(); st.style = q < 0.35f ? 6 : q < 0.6f ? 8 : q < 0.8f ? 1 : 0; }      // (in the yard: a word, exercise, standing about)
     else if (pl.kind == "browse") st.style = 7;                                // (... looking at the goods: its aim)
     else st.style = 7;                                   // (window, terrace, rail, watch, edge: looks at what is there)
     st.aim = pl.aim; st.has_aim = pl.has_aim;
@@ -164,6 +167,31 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         zone_stand(a, plan, "drill", 120.0f, 300.0f);
         break;
     case Bather: think_beach(a, plan); break;      // (THE BEACH, below)
+    case Copper:         // (the police station: at the desk or on his post - the spot he was made on - else on his rounds between the door, the desk, the cells and the car park)
+        if (a.home_spot >= 0) {
+            if (size_t(a.home_spot) < spots.size() && spots[size_t(a.home_spot)].user < 0) {
+                spots[size_t(a.home_spot)].user = int(&a - agents.data()); a.spot = a.home_spot;
+                plan_stay(a, plan, false, a.home_spot, zrng.range(240.0f, 600.0f), Pose::Stand);
+                spot_manner(spots[size_t(a.home_spot)], plan.back(), zrng);
+            }
+            break;
+        }
+        zone_stand(a, plan, "cop_walk", 8.0f, 26.0f);
+        break;
+    case Inmate: {       // (the prison: by day in the yard, from one place to another; at night - and those who keep to their cells, always - in a cell)
+        const bool keeps = a.home_spot >= 0 && size_t(a.home_spot) < spots.size() && spots[size_t(a.home_spot)].kind == "inmate_cell";
+        const bool day = hours >= 7.5f && hours < 19.0f;
+        if (keeps) {
+            if (spots[size_t(a.home_spot)].user < 0) {
+                spots[size_t(a.home_spot)].user = int(&a - agents.data()); a.spot = a.home_spot;
+                plan_stay(a, plan, false, a.home_spot, zrng.range(200.0f, 500.0f), Pose::Stand);
+                spot_manner(spots[size_t(a.home_spot)], plan.back(), zrng);
+            }
+            break;
+        }
+        if (!day && zone_stand(a, plan, "inmate_cell", 200.0f, 500.0f)) break;
+        zone_stand(a, plan, "inmate", 25.0f, 90.0f);
+        break; }
     case Guard:          // (a checkpoint: AT HIS POST - npc.h ARMED GUARDS, 2026-12-09. Each guard has his own spot (the one he was made
                          //  on) and goes back to it; nobody leaves a post for the guard house any more - so every gate is manned)
         if (a.home_spot >= 0 && size_t(a.home_spot) < spots.size() && spots[size_t(a.home_spot)].user < 0) {

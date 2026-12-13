@@ -1,0 +1,67 @@
+# the police station's people (npc/station_fleet.h site_text: made of the place's anchors - do not edit)
+node station_release -17.500 0.060 -44.000
+node station_door -13.600 0.060 -44.000
+node station_lobby -10.400 0.075 -44.000
+node booking_desk -7.900 0.075 -44.350
+node station_cells_door -10.700 0.075 -37.200
+node visitor_strip -28.500 0.090 -30.000
+node spine_station -30.000 0.090 1.750
+node spine_prison 2.000 0.090 1.750
+node spine_yard 28.000 0.090 1.750
+node yard_gate_in 30.600 0.090 -8.000
+node yard_lane_in 30.600 0.090 -24.000
+node prison_gate 3.250 0.090 8.000
+node prison_sally 4.500 0.090 17.000
+node prison_gate_inner 4.500 0.090 27.000
+node prison_block_door 36.000 0.060 37.000
+node prison_block_lobby 36.000 0.075 39.200
+node prison_yard_gate -28.400 0.060 39.200
+node prison_yard -27.000 0.090 27.500
+node prison_visitors_door 11.100 0.060 9.300
+node release 11.100 0.060 7.000
+link station_release station_door
+link station_door station_lobby
+link station_lobby booking_desk
+link station_lobby station_cells_door
+link station_release visitor_strip
+link station_release spine_station
+link visitor_strip spine_station
+link spine_station spine_prison
+link spine_prison spine_yard
+link spine_yard yard_gate_in
+link yard_gate_in yard_lane_in
+link spine_prison prison_gate
+link spine_prison release
+link release prison_visitors_door
+link prison_gate prison_sally
+link prison_sally prison_gate_inner
+link prison_gate_inner prison_block_door
+link prison_block_door prison_block_lobby
+link prison_gate_inner prison_yard_gate
+link prison_yard_gate prison_yard
+spot cop_desk -5.600 0.075 -44.350 -1.5708
+spot cop_walk -14.800 0.060 -42.400 4.7124
+spot cop_walk -10.100 0.075 -45.500 1.5708
+spot cop_walk -8.800 0.075 -43.250 1.5708
+spot cop_walk -10.700 0.075 -37.800 3.1416
+spot cop_walk 35.600 0.090 -26.000 1.5708
+spot cop_walk 34.600 0.090 -34.000 -1.5708
+spot cop_walk -19.000 0.060 -46.500 -1.5708
+spot cop_post 0.650 0.090 7.000 6.2832
+spot cop_post 34.200 0.060 35.500 6.2832
+spot cop_post -26.900 0.060 41.200 0.0000
+spot inmate -27.000 0.090 27.500 1.5708
+spot inmate -23.500 0.090 29.500 3.7708
+spot inmate -30.000 0.090 30.500 0.5708
+spot inmate -22.000 0.090 24.500 5.1708
+spot inmate -32.500 0.090 25.000 2.1708
+spot inmate -26.000 0.090 22.500 -0.8292
+spot inmate_cell 32.650 0.075 50.225 1.5708
+spot inmate_cell 32.650 0.075 54.475 1.5708
+spot inmate_cell 39.350 0.075 41.725 -1.5708
+spot inmate_cell 39.350 0.075 45.975 -1.5708
+spot inmate_cell 39.350 0.075 50.225 -1.5708
+spot inmate_cell 39.350 0.075 54.475 -1.5708
+spot watch 10.200 0.060 8.500 3.1416
+spot watch -9.200 0.075 -42.400 1.5708
+spot watch -20.500 0.060 -42.000 1.5708

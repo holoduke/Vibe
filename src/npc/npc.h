@@ -237,6 +237,8 @@ struct CommuteSetup {
     std::vector<std::vector<glm::vec3>> walks;
 };
 
+namespace station { struct Setup; }      // (npc/station_fleet.h: the police station's plan and how many cars live there)
+
 // THE BEACH GUESTS' CARS (World::set_beach_cars; npc/beach_cars.h has the geometry, npc_beach.cpp the driving).
 struct BeachCarSetup {
     std::vector<glm::vec3> way_in, way_out;      // highway -> the car park's mouth; the mouth -> highway
@@ -472,6 +474,18 @@ public:
     // near, or no spot out of sight). IN A FULL WORLD (the usual case) no car is made: the farthest police car that
     // cruises unseen, idle or on its way along the course, is moved to that spot instead (uncalled: send it again).
     int  add_police(glm::vec3 near, float back);
+    // THE POLICE STATION (2026-12-13; npc/station_fleet.h, npc_station.cpp; before populate, after set_road): the police cars'
+    // home. `cars` more police cars are made standing in its bays; every police car of the traffic drives there when its
+    // patrol is over (its bay asked for first: one car a bay), stands a while, backs out and drives back to its beat - by
+    // the roads (set_road_lines) to `plan.road_end`, on the plot along the plan's ways. A car in its bay answers a call
+    // from there (police_send). None of it without the road network.
+    void set_police_station(const station::Setup& setup);
+    // What each police car has to do with the station: 0 nothing (on its beat), 1 on its way home, 2 on the plot driving
+    // to its bay, 3 in its bay, 4 backing out of it, 5 driving out to the road. `bay`: the one it has (-1: none).
+    struct StationCar { int id = -1; uint8_t depot = 0; int bay = -1; glm::vec3 pos{0.0f}; float yaw = 0.0f; };
+    void station_cars(std::vector<StationCar>& out) const;
+    // Tests and hooks: that car's shift is over now (a patrol car drives home, one in its bay leaves). False: not a police car.
+    bool station_shift(int id);
     // What stands off the road within r of a place (a tree, a rock, a wall): a car that goes round a hole in the
     // road over the verge and the grass (npc/hazard.h) keeps out of it. Unset: only the ground's level is looked at.
     void set_solid(std::function<bool(glm::vec3 p, float r)> solid);

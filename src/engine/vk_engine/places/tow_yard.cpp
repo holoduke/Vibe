@@ -120,6 +120,14 @@ bool tow_yard_truck_spot(glm::vec3& pos, float& yaw) {
 // yard_spot: a bay's number, kYardGate (the gate's place, a players' car only), or kYardFull - nowhere: the car is
 // not reported, and one whose place was taken while the truck was on its way stays where it is.
 constexpr int kYardGate = -1, kYardFull = -2;
+// That players' car is due now (its driver was arrested and taken away - people/custody_world.cpp): if it stands in a lane with
+// nobody near, the next scan reports it to the recovery trucks instead of two minutes later; anywhere else its clock starts anew.
+void tow_yard_hurry(size_t car) {
+    Yard& Y = yard();
+    if (Y.left.size() <= car) Y.left.resize(car + 1, 0.0f);
+    Y.left[car] = std::max(Y.left[car], npc::kTowLeft - 4.0f);
+}
+
 using SpaceFree = std::function<bool(glm::vec3 pos, float yaw)>;
 template <class C> static void yard_there(const std::vector<C*>& cars, const std::vector<glm::vec3>& feet, std::vector<npc::VBox>& out) {
     Yard& Y = yard();

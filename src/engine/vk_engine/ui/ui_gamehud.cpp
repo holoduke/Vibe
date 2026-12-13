@@ -27,6 +27,8 @@ namespace vibe {
 
 long long& player_cash();      // (race_game.cpp: the one wallet)
 void wanted_local(int& stars, bool& searching, uint32_t self, bool authority);      // (wanted_world.cpp)
+struct CustodyHud { float black = 0.0f, dim = 0.0f; std::string title, clock, prompt, line; };
+bool custody_hud(CustodyHud& h);                                                     // (people/custody_world.cpp: arrested - the dimmed moment and its caption, the fade, the officer's words)
 
 namespace {
 // What the HUD remembers between frames (one local player).
@@ -70,6 +72,33 @@ void VulkanEngine::draw_game_hud() {
     auto label = [&](ImVec2 p, ImU32 col, const char* t) { hud::spaced(dl, fs, 17.0f * s, p, col, t); };
 
     const HudSet hs = hud_set();   // which panels this view shows (hud_mode.h)
+
+    // ---------------- busted (people/custody_world.cpp): the picture dimmed to grey with the caption, then black under
+    //                  everything else; the booking officer's words at the bottom ----------------
+    if (CustodyHud ch; custody_hud(ch)) {
+        if (ch.dim > 0.003f) dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(W, H), IM_COL32(96, 100, 104, int(150.0f * glm::clamp(ch.dim, 0.0f, 1.0f))));
+        if (ch.black > 0.003f) dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(W, H), IM_COL32(0, 0, 0, int(255.0f * glm::clamp(ch.black, 0.0f, 1.0f))));
+        const float a = 1.0f - glm::clamp(ch.black, 0.0f, 1.0f);
+        float y = 0.40f * H;
+        if (!ch.title.empty()) {
+            const float tw = hud::spaced_w(fb, 64.0f * s, ch.title.c_str());
+            hud::spaced(dl, fb, 64.0f * s, ImVec2(0.5f * (W - tw), y), hud::fade(hud::kBad, a), ch.title.c_str());
+            y += 76.0f * s;
+        }
+        if (!ch.clock.empty()) {
+            const ImVec2 cw = size_of(fb, 56.0f * s, ch.clock.c_str());
+            text(fb, 56.0f * s, ImVec2(0.5f * (W - cw.x), y), hud::fade(hud::kText, a), ch.clock.c_str());
+            y += 66.0f * s;
+        }
+        if (!ch.prompt.empty()) {
+            const float pw = hud::spaced_w(fs, 17.0f * s, ch.prompt.c_str());
+            hud::spaced(dl, fs, 17.0f * s, ImVec2(0.5f * (W - pw), y), hud::fade(hud::kSoft, a), ch.prompt.c_str());
+        }
+        if (!ch.line.empty()) {
+            const ImVec2 lw = size_of(fs, 22.0f * s, ch.line.c_str());
+            text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
+        }
+    }
 
     // ---------------- health (bottom left): a small panel, the number, a thin bar ----------------
     if (hs.health) {

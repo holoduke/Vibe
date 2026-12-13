@@ -24,6 +24,7 @@
 #include "npc/turn_round.h"
 #include "npc/walk_ahead.h"
 #include "npc/walk_path.h"
+#include "npc/station_fleet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,7 +83,10 @@ enum Role : uint8_t { Cashier, Cook, Server, Local, Traveller, Runner,
                       // the spotters' viewpoint (2026-12-07): at the fence with binoculars or a camera, the caravan's vendor
                       Spotter, Vendor,
                       // the shopping centre (2026-12-10, agent mall2; its nav: "clerk" spots, "shoppers <n>"): staff at the tills, shoppers
-                      Clerk, Shopper };
+                      Clerk, Shopper,
+                      // the police station and the prison (2026-12-13, npc/station_fleet.h site_text): an officer on foot - at the desk, on a
+                      // post, on his rounds - in the police uniform (npc.h is_police); an inmate
+                      Copper, Inmate };
 // What a person of a role wears (npc.h Dress, in bits 4..6 of `look`; the rest of `look` as drawn).
 inline uint8_t dressed(uint8_t look, Role role) {
     const uint32_t h = (uint32_t(look) * 2654435761u) >> 24;          // (0 .. 255, of the person's own byte)
@@ -95,6 +99,8 @@ inline uint8_t dressed(uint8_t look, Role role) {
     case Pilot: d = Dress::Garrison; break;
     case Drill: d = Dress::Garrison; break;
     case Bather: d = Dress::Beach; break;
+    case Copper: d = Dress::Garrison; break;       // (the police uniform: both police bits, below)
+    case Inmate: d = Dress::Technician; break;     // (work clothes: there is no prison uniform)
     case Clerk: d = Dress::Office; break;          // (the shops' staff: Dress::Office with both staff bits - npc.h is_shop_staff, below)
     // (2026-12-08: the service station's guests are mostly the garrison off duty - four locals in five, a traveller in three;
     //  one in five of both before. Drawn as the soldiers' own faces out of uniform when those are there: people_look.)
@@ -107,6 +113,7 @@ inline uint8_t dressed(uint8_t look, Role role) {
     //  alone a pilot - is_pilot, 2026-12-10; nobody else of the garrison keeps bit 7)
     if (d == Dress::Garrison) out = role == Pilot ? uint8_t((out | kLookPilot) & ~0x08u) : uint8_t(out & ~kLookPilot);
     // (the shops' staff: a clerk has both bits, no other office person - npc.h is_shop_staff)
+    if (role == Copper) out = uint8_t(out | kLookPolice);      // (npc.h is_police: the police cars' officers and the station's)
     if (role == Clerk) out = uint8_t(out | kLookPolice);
     else if (d == Dress::Office && (out & kLookPolice) == kLookPolice) out = uint8_t(out & ~0x08u);
     return out;
@@ -211,6 +218,12 @@ struct Agent {
     glm::vec2 turn_fail_p{1e9f}; uint8_t turn_tries = 0; glm::vec3 back_still_p{0.0f}; float back_still_t = 0.0f;
     // (off the course, PAST A QUEUE - step_route: metres right of its lane it drives, where it steers to, when it looks next)
     float route_lat = 0.0f, route_lat_to = 0.0f, route_pass_t = 0.0f, route_back_m = 0.0f;
+    // THE POLICE STATION (npc_station.cpp; World::set_police_station): depot 0 on its beat, 1 on its way home (a call without a
+    // siren whose way goes on into its bay), 2 on the plot driving to the bay, 3 in the bay, 4 backing out, 5 driving out to the
+    // road. depot_t: seconds of this patrol / in the bay. depot_road: how much of its way is the public road's (from there the
+    // plot's). depot_call: it leaves for a call (kept in depot_c*). depot_due: its patrol ends at the next chance (after a hunt).
+    uint8_t depot = 0; float depot_t = 0.0f, depot_road = 0.0f; bool depot_call = false, depot_due = false;
+    glm::vec3 depot_cpos{0.0f}; float depot_chold = 0.0f, depot_coff = 8.0f;
     int lead_key = -1; float lead_gap = 0.0f;           // what it keeps behind in its lane and how far (logs: describe_road)
     bool hard = false;                                 // it brakes as hard as it can
     glm::vec2 knock{0.0f}; float knock_w = 0.0f;       // struck (push_car): it slides (m/s, world) and turns (rad/s); both die away
@@ -797,6 +810,17 @@ struct World::Impl {
     // The call's own story while the car is off the course (on it: police_on_call).
     void route_call(Agent& c, float dt);
     void step_route(Agent& c, float dt);
+    // THE POLICE STATION (npc_station.cpp): the plan, who has which bay; a patrol car sent home, its way's plot part added,
+    // in its bay, backing out, out to the road; a car that drops all of it (taken, shot, its call given up).
+    station::Setup stn; bool stn_on = false; station::Bays stn_bays; int stn_node = -1, stn_beat = -1; float stn_look = 0.0f;
+    void station_tick(float dt);
+    bool depot_go(Agent& c);
+    void depot_add_way(Agent& c);
+    void depot_in_bay(Agent& c);
+    void depot_back(Agent& c);
+    void depot_out(Agent& c);
+    void depot_drop(Agent& c);
+    bool depot_step(Agent& c, float dt);      // (true: it stands in its bay or the step is done - step_route goes no further)
 
     // One step of a car on the road among the others: the speed it may drive, and (lat_want)
     // how far right of the centre line it wants to be.

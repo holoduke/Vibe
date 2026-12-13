@@ -171,6 +171,8 @@ void VulkanEngine::mp_update(float dt) {
             wanted_shot(e.from, o, d);                      // (WANTED: the host counts a client's shot near people - wanted_world.cpp)
         } else if (e.kind == net::Event::NpcFire || e.kind == net::Event::Wanted) {
             wanted_event(e);                                // (WANTED: an armed NPC's shot, a level - the host's word: wanted_world.cpp)
+        } else if (e.kind == net::Event::Custody) {
+            custody_event(e);                               // (IN CUSTODY: the host's verdict, a client's skip - custody_world.cpp)
         } else if (e.kind == net::Event::PropBreak) {
             rbreak_told(e.to, e.a, e.b, e.v, e.from);           // (a sign, a lamp, a post fell on another machine: roadside_break.cpp)
         } else if (e.kind == net::Event::Juke) {
