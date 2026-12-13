@@ -6,6 +6,7 @@
 
 #include <glm/geometric.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -266,4 +267,39 @@ TEST_CASE("inner parts: real parts behind each piece, none sticking out of the o
     }
     car_inner::In mirror = base; mirror.piece = car_damage::kMirrorL; mirror.lo = { -1.0f, 1.0f, -0.9f }; mirror.hi = { -0.9f, 1.1f, -0.8f };
     CHECK(car_inner::build(mirror).empty());
+}
+
+// 2026-12-13: the fire's flames, embers, smoke and light are placed by the box as built; on_crushed moves them with
+// the cage, so after a front crush of d they burn inside the crumpled nose, not in the air ahead of it.
+TEST_CASE("on_crushed: the fire's points stay behind a crushed nose", "[car_damage][crashfx]") {
+    const glm::vec3 lo(-0.9f, 0.2f, -2.2f), hi(0.9f, 1.6f, 2.2f);
+    const float len = hi.z - lo.z;
+    const float spots[] = { 0.05f, 0.10f, 0.12f, 0.17f, 0.18f, 0.22f, 0.25f, 0.30f };      // (car_crashfx.cpp: grille, open bay, under the nose, light, embers, bonnet edge)
+    for (float d : { 0.1f, 0.3f, 0.5f }) {
+        Cage c = make();
+        for (int s = 0; s < c.stations; ++s) {      // (the front crumples: d at the nose, fading over the first three stations)
+            const float k = std::max(0.0f, 1.0f - float(s) / 3.0f);
+            for (int q = 0; q < 4; ++q) c.pos[size_t(4 * s + q)].z += d * k;
+        }
+        float nose = 1e9f;
+        for (int q = 0; q < 4; ++q) nose = std::min(nose, c.pos[size_t(q)].z);
+        for (float f : spots) {
+            const glm::vec3 p = on_crushed(c, glm::vec3(0.0f, 1.0f, lo.z + f * len));
+            CHECK(p.z >= nose - 0.06f);                         // (inside the crushed front, within the grille's own margin)
+            CHECK(p.z >= lo.z + f * len + 0.5f * d * (f < 0.2f ? 1.0f : 0.0f) - 1e-4f);      // (and moved back with it)
+        }
+        CHECK(on_crushed(c, glm::vec3(0.0f, 1.0f, hi.z - 0.1f)).z == Catch::Approx(hi.z - 0.1f));      // (the tail is untouched)
+    }
+    // a real blow at the nose, as the crash does it
+    Cage c = make();
+    push(c, glm::vec3(0.0f, 0.7f, lo.z), glm::vec3(0.0f, 0.0f, 1.0f), 0.4f, 1.0f);
+    settle(c, glm::vec3(0.0f, 0.7f, lo.z), 1.0f);
+    float nose = 1e9f;
+    for (int q = 0; q < 4; ++q) nose = std::min(nose, c.pos[size_t(q)].z);
+    for (float f : spots) CHECK(on_crushed(c, glm::vec3(0.0f, 1.0f, lo.z + f * len)).z >= nose - 0.06f);
+    // a rear hit moves the back end forward and leaves the nose
+    Cage r = make();
+    for (int q = 0; q < 4; ++q) r.pos[size_t(4 * (r.stations - 1) + q)].z -= 0.4f;
+    CHECK(on_crushed(r, glm::vec3(0.0f, 1.0f, lo.z + 0.05f * len)).z == Catch::Approx(lo.z + 0.05f * len));
+    CHECK(on_crushed(r, glm::vec3(0.0f, 1.0f, hi.z)).z == Catch::Approx(hi.z - 0.4f));
 }

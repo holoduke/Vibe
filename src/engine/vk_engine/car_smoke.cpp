@@ -561,7 +561,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
             const glm::vec3 hi = C.model ? C.model->shape.hi : glm::vec3(0.9f, 1.4f, 2.2f);
             const float by = C.model && C.model->shape.bonnet_y > 0.0f ? C.model->shape.bonnet_y : lo.y + 0.55f * (hi.y - lo.y);
             const glm::vec3 up = glm::normalize(glm::vec3(B[1])), side = glm::normalize(glm::vec3(B[0]));
-            const glm::vec3 at(B * glm::vec4(0.0f, by + 0.03f, lo.z + 0.25f * (hi.z - lo.z), 1.0f));        // (the front is -z: over the engine, behind the grille)
+            const glm::vec3 at(B * glm::vec4(car_damage::on_crushed(C.st.cage, glm::vec3(0.0f, by + 0.03f, lo.z + 0.25f * (hi.z - lo.z))), 1.0f));        // (the front is -z: over the engine, behind the grille) (2026-12-13: on the crushed body)
             const glm::vec3 vel = c->st.velocity;
             const glm::vec4 field = smokevol::field_corner();
             const bool held = quality > 0 && vol_on && g_srcs.size() < size_t(smokevol::kMaxSources) && (field.w < 0.5f || smokevol::in_field(at, field));
@@ -591,7 +591,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                         if (g_srcs.size() >= size_t(smokevol::kMaxSources) || mass <= 0.0f) return;
                         smokevol::Source f;
                         f.kind = smokevol::KFlame; f.soot = 0.0f;
-                        f.centre = glm::vec3(B * glm::vec4(lc, 1.0f)); f.radius = r;
+                        f.centre = glm::vec3(B * glm::vec4(car_damage::on_crushed(Cp->st.cage, lc), 1.0f)); f.radius = r;      // (2026-12-13: on the crushed body)
                         f.axle = side; f.half_width = 0.5f * r;
                         f.car_vel = vel; f.patch = f.centre; f.smoke = mass;
                         f.throw_vel = vel * 0.2f + up * rise; f.heat = 3.0f;
@@ -602,7 +602,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                         if (bonnet_gone) flame(glm::vec3(0.0f, by - 0.05f, lo.z + 0.17f * len), glm::clamp(0.22f * wid, 0.30f, 0.50f), 0.9f * fl.flame, 1.4f + 1.4f * fl.flame);
                         else {
                             flame(glm::vec3(0.0f, by + 0.02f, lo.z + 0.30f * len), 0.30f, 0.55f * fl.flame, 1.2f + 1.4f * fl.flame);      // (the bonnet's back edge, at the windscreen)
-                            flame(glm::vec3(0.0f, by - 0.05f, lo.z + 0.05f * len), 0.30f, 0.35f * fl.flame, 1.0f + 1.0f * fl.flame);      // (the grille)
+                            flame(glm::vec3(0.0f, by - 0.05f, lo.z + 0.12f * len), 0.30f, 0.35f * fl.flame, 1.0f + 1.0f * fl.flame);      // (the grille's gap, its lump's 0.3 m inside the nose - 2026-12-13: at 0.05 it bulged out ahead of the car)
                         }
                     }
                     // (the flames' own smoke is the soot they burn into: the engine's black lump is then a third of what it was, or

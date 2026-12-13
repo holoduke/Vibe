@@ -256,6 +256,19 @@ float max_displacement(const Cage& c) {
     return m;
 }
 
+glm::vec3 on_crushed(const Cage& c, glm::vec3 p) {
+    const int S = c.stations;
+    if (!c.valid() || S < 2 || c.pos.size() < size_t(4 * S)) return p;
+    auto shift = [&](int s) { glm::vec3 m(0.0f); for (int k = 0; k < 4; ++k) m += c.pos[size_t(4 * s + k)] - c.rest[size_t(4 * s + k)]; return 0.25f * m; };
+    auto zr = [&](int s) { return c.rest[size_t(4 * s)].z; };
+    if (p.z <= zr(0)) return p + shift(0);
+    if (p.z >= zr(S - 1)) return p + shift(S - 1);
+    int s = 0;
+    while (s < S - 2 && p.z > zr(s + 1)) ++s;
+    const float t = (p.z - zr(s)) / std::max(zr(s + 1) - zr(s), 1e-4f);
+    return p + glm::mix(shift(s), shift(s + 1), t);
+}
+
 // ---- THE SKIN
 void frames(const Cage& c, bool rest, std::vector<Frame>& out) {
     const std::vector<glm::vec3>& P = rest ? c.rest : c.pos;

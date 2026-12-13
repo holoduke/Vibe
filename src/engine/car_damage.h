@@ -100,6 +100,10 @@ void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius);
 constexpr float kYield = 0.015f, kMaxDisp = 0.60f;
 void settle(Cage& c, glm::vec3 at, float radius, int iterations = 40);
 float max_displacement(const Cage& c);
+// ON THE CRUSHED BODY (2026-12-13): `p` (the car's frame, as built) moved with the cage - each station's mean
+// move, interpolated along z (held past the end stations). A front crush of d moves a point at the nose back by
+// ~d: what is placed by the undeformed box (the fire's flames, its light) stays in the crumpled body.
+glm::vec3 on_crushed(const Cage& c, glm::vec3 p);
 
 // ---- the skin bound to the cage
 struct Frame { glm::vec3 o{0.0f}; glm::mat3 R{1.0f}; };       // a triangle's frame: R's columns along a->b, across, its normal
