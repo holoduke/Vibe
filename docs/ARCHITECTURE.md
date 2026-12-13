@@ -5506,7 +5506,7 @@ not seen in the game again. The notice: one copy with `VIBE_TEST_NET_NOTICE=1`, 
 | | before (57) | after |
 |---|---|---|
 | the world: stands / drives / flies | 516 / 376 / 463 | 476 / 315 / 439 |
-| the world: 2 clients, 8 clients, all of the host's | 892, 3622 | 791, 3295 |
+| the world: 2 clients, 8 clients, all of the host's | 892, 3622 | 793, 3305 |
 | players' states, 2 clients: each / all of the host's | 1860 / 3720 | 95 - 108 / 204 |
 | players' states, 8 clients: each / all of the host's | 11940 / 95520 | 152 - 338 / 1797 |
 
