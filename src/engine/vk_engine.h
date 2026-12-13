@@ -1023,6 +1023,8 @@ private:
         int       hs_stop = 0;
         void*     hs_car = nullptr;
         glm::vec3 beam_from{0.0f};
+        float tracer_k = 1.0f;     // the tracer's strength (gun_fx: every n-th round full, the rest dimmed)
+        glm::vec3 last_vel{0.0f};  // its velocity at the last update (an impact = a turn since then, not since the muzzle: gun_fx 2026-12-13)
     };
     std::vector<Projectile> projectiles_;
     void fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle = false);   // rifle: a bullet, not a laser bolt

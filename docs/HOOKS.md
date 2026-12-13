@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1264 hooks.
+1267 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -163,6 +163,8 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_GROUND_SUN_DEG` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_GROUND_VT_RAW` | `engine/vk_engine/terrain/terrain_bake.cpp` |  | Levels of detail and shader builds |
 | `VIBE_GUARD_NO_WATCH` | `engine/vk_engine/npc_world.cpp` | VIBE_GUARD_NO_WATCH=1: guards keep their post's way when the player comes near (side views of the low ready) |  |
+| `VIBE_GUNFX_OLD` | (not committed yet) `engine/vk_engine/player/gun_fx.cpp` | VIBE_GUNFX_OLD=1: the gunfire's look as it was before 2026-12-13 (cube flash, one light at the eye, no casings) |  |
+| `VIBE_GUNFX_SHADOW` | (not committed yet) `engine/vk_engine/player/gun_fx.cpp` | VIBE_GUNFX_SHADOW=<n>: the nearest n muzzle lights cast a shadow ray (default 0) |  |
 | `VIBE_HANG_DUMP` | `engine/crash_handler.cpp` | VIBE_HANG_DUMP=<s>: a run still going after <s> seconds logs every thread's stack and ends | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
 | `VIBE_HIZ_OLD` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_HOME` | `engine/vk_engine/places/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
@@ -263,6 +265,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_GROUND_FX` | `engine/vk_engine/terrain/ground_fx.cpp` |  | The ground and the objects on it: paste, far colour, decals, debris (2026-11-26) |
 | `VIBE_LOG_GROUND_SHAPES` | `engine/vk_engine/terrain/ground_shapes.cpp` | VIBE_LOG_GROUND_SHAPES=1: a line each time the ground shapes' windows round the camera are made again - shapes, bytes, microseconds | Step H: ground shapes by cell - no list in the shader (2026-12-09, agent "shapes") |
 | `VIBE_LOG_GROUND_SUN` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
+| `VIBE_LOG_GUNFX` | (not committed yet) `engine/vk_engine/player/gun_fx.cpp` | VIBE_LOG_GUNFX=1: once a second the live flashes, shots and strikes made |  |
 | `VIBE_LOG_GUNSFX` | `engine/vk_engine/player/gun_audio.cpp`, `engine/vk_engine/sound_env.cpp` | VIBE_LOG_GUNSFX=1: each shot heard (distance, echo, the layers' gains, level, delay, what is between), each pass-by, the surroundings each second; =2 also, o... | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_LOG_HEIGHTS` | `engine/vk_engine/player/tps.cpp` | VIBE_LOG_HEIGHTS=1: how tall the player stands against the people drawn near (by numbers). | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_HIGHWAY` | `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/rocket.cpp` |  | Highways: roads from a line (2026-11-22) |

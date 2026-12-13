@@ -5,6 +5,7 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include <ctime>
 #include <filesystem>
 #include <system_error>
@@ -12,6 +13,7 @@
 #include "engine/road_walk.h"
 #include "engine/platform_carry.h"
 #include "engine/vk_engine/state/jeep.h"
+#include "engine/vk_engine/state/tps.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/state/taau.h"
 #include "engine/vk_engine/state/voxel.h"
@@ -117,9 +119,11 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3;
     // R: reload. Cosmetic (no ammunition is counted): it is shown and replicated, and firing ends it.
     if (state_ == State::Playing && !terrain_edit_mode_ && in.brush_mode_next && !prev_reload_key_ && gun_in_hand() &&
-        body_reload_left_ <= 0.0f && body_animator_) {
+        body_reload_left_ <= 0.0f && (body_animator_ || gunfx_on()) &&
+        !(gunfx_on() && gunfx_player_ammo(weapon_ == 2 ? gunfx::Gun::Rifle : gunfx::Gun::Laser).full())) {      // (a full magazine: nothing to reload - player/gun_fx.cpp)
         ++body_reload_seq_;
-        body_reload_left_ = body_animator_->weapon.reload_time;
+        body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 1.5f;      // (the animator's reload_seq starts its motion; its reload_time times our steps)
+        if (weapon_ == 2) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
     // Right mouse: aim. (Test hook: VIBE_TEST_AIM=1 holds it.)
@@ -238,6 +242,20 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
     // fire_rate_rps == 0 falls back to one-shot-per-click.
     if (fire_cooldown_ > 0.0f) fire_cooldown_ -= frame_dt;
     if (muzzle_flash_timer_ > 0.0f) muzzle_flash_timer_ -= frame_dt;
+    gunfx_tick(frame_dt, player_.eye_position());      // (gunfire's look: the flashes age - player/gun_fx.cpp)
+    {
+        // (the player's magazine well: under and behind the drawn muzzle, in the gun's frame - first or third person)
+        const glm::vec4 well(held_muzzle(true) + glm::vec3(0.0f, -0.09f, 0.42f), 1.0f);
+        const glm::vec3 pw = (tps_ && tps_->on && tps_->body_ok) ? glm::vec3(tps_->av.view_inv * tps_->av.weapon_offset * well)
+                           : glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * well);
+        gunfx_reload_tick(frame_dt, body_reload_left_ > 0.0f && gun_in_hand(), pw, [&](int what, glm::vec3 p, bool local) {
+            if (!audio_) return;
+            static const ClipID kClip[4] = { ClipID::ReloadMagOut, ClipID::ReloadMagIn, ClipID::ReloadBolt, ClipID::CasingTink };
+            const ClipID c = kClip[std::clamp(what, 0, 3)];
+            if (local) audio_->play_local(c, 0.55f, 0.04f, 0.05f);
+            else if (world_sound_) world_sound_->play_at(c, p, what == 3 ? 0.30f : 0.6f, 0.08f, 0.06f);
+        });
+    }
     if (recoil_timer_       > 0.0f) recoil_timer_       -= frame_dt;
     spread_tick(frame_dt);             // the weapon's spread: the cone of the next shot, the crosshair's opening
     mp_update(frame_dt);              // LAN multiplayer: network, other players' shots, hits
@@ -339,8 +357,20 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             // The laser fires at the game's rate (0: one bolt per click); the rifle is automatic.
             const bool rifle = weapon_ == 2;
             float rps = rifle ? kRifleRps : std::max(0.0f, game_.fire_rate_rps);
+            // RELOADING (2026-12-13, player/gun_fx.cpp): the rifle's magazine is counted - no shot while a reload runs, an
+            // empty magazine starts one at the trigger (the animator's reload_seq; the old way a shot ended a reload at once)
+            gunfx::Ammo& ammo = gunfx_player_ammo(rifle ? gunfx::Gun::Rifle : gunfx::Gun::Laser);
+            const bool counted = gunfx_on() && ammo.counted();
+            if (counted && body_reload_left_ > 0.0f) { in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f; }
+            else if (counted && ammo.empty() && (in.fire || in.fire_held)) {
+                in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f;
+                ++body_reload_seq_;
+                body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 1.5f;
+                gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
+            }
             if (rps <= 0.0f) {
                 if (in.fire) {
+                    if (counted) ammo.shot();
                     glm::vec3 o; const glm::vec3 d = shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
                     fire_projectile(o, spread_shot_dir(aim_assist_bend(o, d, rifle), rifle), rifle);
                 }
@@ -352,6 +382,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                 if (fire_cooldown_ <= 0.0f) {
                     // (the direction: inside the cone of the weapon's spread, game/aim_spread.h)
                     glm::vec3 o; const glm::vec3 d = shot_aim(o);      // (third person: toward what the crosshair is on - tps.cpp)
+                    if (counted) ammo.shot();
                     fire_projectile(o, spread_shot_dir(aim_assist_bend(o, d, rifle), rifle), rifle);
                     fire_cooldown_ += interval;
                 }

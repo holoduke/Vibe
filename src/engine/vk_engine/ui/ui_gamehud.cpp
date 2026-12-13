@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include "engine/vk_engine/player/gun_fx_api.h"   // the magazine readout (2026-12-13)
 
 namespace vibe {
 
@@ -244,6 +245,25 @@ void VulkanEngine::draw_game_hud() {
                 }
                 x += sz + gap;
             }
+        }
+    }
+
+    // ---------------- the magazine (bottom right; gunfire's look 2026-12-13, player/gun_fx.cpp): rounds left / its size ----------------
+    if (hs.weapon && gun_in_hand() && gunfx_on()) {
+        const gunfx::Ammo& am = gunfx_player_ammo(weapon_ == 2 ? gunfx::Gun::Rifle : gunfx::Gun::Laser);
+        if (am.counted()) {
+            const float x1 = W - hud::kHealthLeft * s, y1 = H - hud::kHealthBottom * s, y0 = y1 - hud::kHealthH * s, x0 = x1 - 190.0f * s;
+            hud::panel(dl, ImVec2(x0, y0), ImVec2(x1, y1), s);
+            const float cy = 0.5f * (y0 + y1);
+            const bool low = am.left * 5 <= am.size;
+            char num[16], cap[16];
+            std::snprintf(num, sizeof(num), "%d", am.left);
+            std::snprintf(cap, sizeof(cap), "/ %d", am.size);
+            const ImVec2 ns = size_of(fb, 38.0f * s, num);
+            text(fb, 38.0f * s, ImVec2(x0 + 22.0f * s, cy - 0.5f * ns.y), low ? hud::kBad : hud::kText, num);
+            label(ImVec2(x0 + 30.0f * s + ns.x, cy - 2.0f * s), hud::kSoft, cap);
+            const char* st = body_reload_left_ > 0.0f ? "RELOADING" : am.empty() ? "PRESS R" : nullptr;
+            if (st) { const float lw = hud::spaced_w(fs, 13.0f * s, st); hud::spaced(dl, fs, 13.0f * s, ImVec2(x1 - lw - 14.0f * s, y0 + 8.0f * s), am.empty() && body_reload_left_ <= 0.0f ? hud::kBad : hud::kSoft, st); }
         }
     }
 

@@ -1,0 +1,184 @@
+#pragma once
+// GUNFIRE'S LOOK (2026-12-13, the owner: "Improve shooting visuals. Tracers, flash etc."). Header only, no engine types:
+// the numbers are tested (tests/test_gun_fx.cpp, tag [gunfx]); vk_engine/player/gun_fx.cpp turns them into FX-pass
+// billboards and strips, light-list lights and GPU particles (casings, the muzzle's smoke, impact dust).
+//
+// Every shot - the player's (first and third person), another player's, an armed NPC's - makes a MUZZLE FLASH here:
+//   - a hot core (a camera-facing disc), a few rays at right angles to the barrel (a star seen from in front; a rifle's
+//     muzzle device throws them out of its side ports) and a tongue along the shot (a pistol's short and round, a
+//     rifle's long and narrow, a shotgun's wide), each flash turned and sized at random so no two look alike;
+//   - it lives 2 - 3 frames (life_s) and is HDR bright, so the bloom haloes it;
+//   - a short warm point light in the frame's light list at the muzzle (light_reach, light_power) that lights the
+//     shooter, the walls and the ground - light sprites (no shadow ray; kShadowedLights).
+// Tracers stay the bullets' own streaks (fx.cpp, a physics body per rifle round): every `tracer_every`th round is
+// drawn (a rifle: every 4th, 2026-12-13 the owner: "too thick, not realistic"), the rest not (`tracer_dim` 0); a pistol none.
+// Casings: brass flicked out to the right and a little back (casing_launch), drawn as GPU debris particles that fall,
+// bounce and rest (gpu_particles.comp); casing_rest_distance says where one comes down on flat ground (tests).
+#include <glm/glm.hpp>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace vibe::gunfx {
+
+enum class Gun : uint8_t { Laser = 0, Rifle = 1, Pistol = 2, Shotgun = 3, Impact = 4 };
+
+struct Style {
+    float     life_s;           // how long the flash shows
+    float     core_r;           // the core disc's radius (m)
+    int       rays;             // rays at right angles to the barrel
+    float     ray_len;          // their length (m)
+    float     tongue_len;       // the tongue along the shot (m)
+    float     tongue_w;         // its half width at the muzzle (m)
+    float     bright;           // HDR multiplier of the core
+    glm::vec3 tint;             // colour
+    float     light_reach;      // the muzzle light's reach (m; 0 none)
+    float     light_power;      // its strength at falloff 1
+    int       tracer_every;     // every n-th round at full strength
+    float     tracer_dim;       // the others' strength 0..1
+    float     eject_back;       // the ejection port behind the muzzle (m; 0: no casing)
+    float     smoke;            // the muzzle's smoke puff, 0..1
+};
+
+inline const Style& style_of(Gun g) {
+    static const std::array<Style, 5> k = {{
+        //  life   core  rays  ray   tongue  w      bright tint                       reach power  every dim   eject smoke
+        { 0.050f, 0.055f, 0,  0.00f, 0.10f, 0.020f, 5.0f, {1.00f, 0.30f, 0.80f},     4.0f, 2.0f,  1, 1.00f, 0.00f, 0.0f },   // laser: a small magenta pop
+        { 0.050f, 0.090f, 4,  0.16f, 0.42f, 0.045f, 9.0f, {1.00f, 0.70f, 0.32f},     8.0f, 6.0f,  4, 0.00f, 0.36f, 0.6f },   // rifle: a star and a long tongue
+        { 0.034f, 0.060f, 3,  0.07f, 0.13f, 0.040f, 7.0f, {1.00f, 0.74f, 0.38f},     5.5f, 4.0f,  0, 0.00f, 0.11f, 0.35f },  // pistol: small and quick
+        { 0.060f, 0.140f, 6,  0.12f, 0.30f, 0.110f, 9.0f, {1.00f, 0.66f, 0.28f},     9.0f, 8.0f,  0, 0.00f, 0.00f, 1.0f },   // shotgun: wide
+        { 0.030f, 0.050f, 0,  0.00f, 0.00f, 0.000f, 6.0f, {1.00f, 0.80f, 0.50f},     0.0f, 0.0f,  1, 1.00f, 0.00f, 0.0f },   // a strike's flash on a hard surface
+    }};
+    return k[std::min<size_t>(size_t(g), k.size() - 1)];
+}
+
+// The flash's strength over its life: full at once, falling to nothing (age, life in seconds).
+inline float flash_k(float age, float life) {
+    if (!(life > 0.0f) || age >= life || age < 0.0f) return 0.0f;
+    const float x = 1.0f - age / life;
+    return x * x * (3.0f - 2.0f * x) * 0.5f + x * 0.5f;
+}
+
+// A small random number source (xorshift; deterministic for tests).
+struct Rng {
+    uint32_t s = 0x2545F491u;
+    float next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return float(s >> 8) * (1.0f / 16777216.0f); }
+};
+
+struct Flash {
+    glm::vec3 pos{0.0f}, dir{0.0f, 0.0f, -1.0f};
+    float     age = 0.0f;
+    float     rot = 0.0f;       // the star's turn about the barrel (radians)
+    float     scale = 1.0f;     // 0.8 .. 1.25
+    float     stretch = 1.0f;   // the tongue's 0.7 .. 1.3
+    Gun       gun = Gun::Rifle;
+    bool      view_space = false;   // the player's own in first person: pos / dir in the view's frame, so it follows the gun
+};
+
+// A fixed pool: a new one writes over the oldest when full (capped, no allocation).
+template <class T, size_t N>
+struct Ring {
+    std::array<T, N> v{};
+    std::array<uint8_t, N> live{};
+    size_t next = 0;
+    T& push(const T& x) {
+        size_t at = N;
+        for (size_t i = 0; i < N; ++i) if (!live[i]) { at = i; break; }
+        if (at == N) { at = next; next = (next + 1) % N; }
+        v[at] = x; live[at] = 1;
+        return v[at];
+    }
+    size_t count() const { size_t n = 0; for (uint8_t l : live) n += l; return n; }
+    template <class F> void each(F&& f) { for (size_t i = 0; i < N; ++i) if (live[i]) f(v[i]); }
+    template <class Dead> void reap(Dead&& dead) { for (size_t i = 0; i < N; ++i) if (live[i] && dead(v[i])) live[i] = 0; }
+    static constexpr size_t capacity() { return N; }
+};
+
+constexpr size_t kMaxFlashes = 64;
+constexpr int    kShadowedLights = 0;      // the nearest muzzle lights with a shadow ray (0: none - a shadowed light of two frames came out magenta on a ceiling through the lamps' shadow filter, 2026-12-13; VIBE_GUNFX_SHADOW=n gives n)
+constexpr float  kLightFarM = 220.0f;      // no muzzle light beyond this from the eye
+constexpr float  kCasingNearM = 45.0f;     // casings only for shots this near the eye
+constexpr float  kSmokeNearM = 70.0f;
+
+inline Flash make_flash(glm::vec3 pos, glm::vec3 dir, Gun g, Rng& r) {
+    Flash f;
+    f.pos = pos; f.dir = dir; f.gun = g;
+    f.rot = r.next() * 6.2831853f;
+    f.scale = 0.8f + 0.45f * r.next();
+    f.stretch = 0.7f + 0.6f * r.next();
+    return f;
+}
+
+// Which rounds are tracers: a per-shooter count; full strength on every `every`th round, else `dim`.
+struct Cadence {
+    uint32_t n = 0;
+    float next(const Style& s) {
+        if (s.tracer_every <= 0) { ++n; return 0.0f; }      // (no tracers: a pistol, a shotgun)
+        const int every = s.tracer_every;
+        const bool full = (n++ % uint32_t(every)) == 0;
+        return full ? 1.0f : s.tracer_dim;
+    }
+};
+
+// A casing's launch from the ejection port: mostly to the right (the gun's right, `right`), up and a little back.
+inline glm::vec3 casing_launch(glm::vec3 right, glm::vec3 up, glm::vec3 fwd, Rng& r) {
+    const float side = 2.2f + 1.4f * r.next();        // m/s
+    const float lift = 1.2f + 1.0f * r.next();
+    const float back = 0.3f + 0.6f * r.next();
+    return right * side + up * lift - fwd * back;
+}
+// Where a casing launched at `v` from `height` m comes down on flat ground under gravity `g` (horizontal metres
+// from the port; first touch, before it bounces).
+inline float casing_rest_distance(glm::vec3 v, float height, float g = 9.81f) {
+    const float h = std::max(0.0f, height);
+    const float t = (v.y + std::sqrt(v.y * v.y + 2.0f * g * h)) / g;
+    return glm::length(glm::vec2(v.x, v.z)) * t;
+}
+
+// A RICOCHET (2026-12-13): only off something hard (the caller), only when the round meets it grazing - under 15
+// degrees (`graze` = sin of the angle to the surface) - and then about half the time (`u` uniform 0..1); nearer 15
+// degrees fewer.
+inline bool ricochets(float graze, float u) {
+    if (!(graze >= 0.0f) || graze > 0.26f) return false;
+    return u < 0.6f * (1.0f - graze / 0.26f) + 0.15f;
+}
+
+// RELOADING (2026-12-13, the owner: "Reloading"). A magazine per gun (0: no magazine - the laser), counted for the
+// player (the officers count theirs on the host: wanted_world.cpp kPistolMag). A reload's steps are fractions of the
+// animator's reload_time (WeaponDef::reload_time) until it offers its phases: ONE place - reload_steps - to change then.
+inline int mag_size(Gun g) { return g == Gun::Rifle ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
+struct Ammo {
+    int size = 0, left = 0;
+    explicit Ammo(int n = 0) : size(n), left(n) {}
+    bool counted() const { return size > 0; }
+    bool can_fire() const { return !counted() || left > 0; }
+    bool empty() const { return counted() && left <= 0; }
+    bool full() const { return !counted() || left >= size; }
+    void shot() { if (counted() && left > 0) --left; }
+    void refill() { left = size; }
+};
+enum class ReloadStep : uint8_t { MagOut = 0, MagIn = 1, Bolt = 2, Done = 3 };
+// When each step happens, as a fraction of the reload's time: the old magazine drops out at ~15 %, the new one goes
+// in at 62 %, the bolt at 84 %, and the magazine counts as full at the end.
+inline float reload_step_at(ReloadStep s) {
+    switch (s) { case ReloadStep::MagOut: return 0.15f; case ReloadStep::MagIn: return 0.62f; case ReloadStep::Bolt: return 0.84f; default: return 1.0f; }
+}
+// The steps passed going from elapsed `a` to `b` seconds of a reload `total` seconds long: bit i = ReloadStep(i).
+inline uint32_t reload_steps(float a, float b, float total) {
+    uint32_t m = 0;
+    if (!(total > 0.0f)) return m;
+    for (int i = 0; i <= int(ReloadStep::Done); ++i) {
+        const float t = reload_step_at(ReloadStep(i)) * total;
+        if (a < t && b >= t) m |= 1u << i;
+    }
+    return m;
+}
+
+// When a casing launched at `v` from `height` m first touches flat ground (s; the tinkle).
+inline float casing_land_time(glm::vec3 v, float height, float g = 9.81f) {
+    const float h = std::max(0.0f, height);
+    return (v.y + std::sqrt(v.y * v.y + 2.0f * g * h)) / g;
+}
+
+}  // namespace vibe::gunfx

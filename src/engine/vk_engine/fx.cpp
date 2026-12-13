@@ -48,6 +48,7 @@
 #include <unordered_map>
 #include <cmath>
 #include <cstring>
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 
 #ifndef VIBE_SHADER_DIR
 #define VIBE_SHADER_DIR "shaders"
@@ -926,6 +927,28 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             // hundredth of a second (so a fast bolt reads as a streak, not a
             // dot that jumps), shorter at high fire rates, never longer than
             // what it has flown since the barrel.
+            // A RIFLE ROUND'S TRACER (2026-12-13, the owner: "tracer like it was is too thick. and not realistic"; gun_fx.h): only
+            // the tracer rounds (every few - gun_fx.h tracer_every; the rest are not drawn), a thin warm streak of the speed over
+            // a 1/125 s exposure (a few metres), no wider than 2.5 render pixels however near, nothing within 2 m of the muzzle.
+            if (pr.rifle && gunfx_on()) {
+                if (pr.tracer_k <= 0.01f) continue;
+                const float slen = glm::clamp(vl * 0.008f, 0.8f, 7.0f);
+                const float flown_t = glm::dot(head - barrel, dir);
+                const float tl = std::min(slen, flown_t - 1.0f);
+                if (tl < 0.05f) continue;
+                const glm::vec3 t0 = head - dir * tl, t1 = head - dir * (tl * 0.3f);
+                auto thin = [&](glm::vec3 p, float w_m, float px) {      // (world width, at least `px` pixels for visibility, never over 2.5)
+                    const float pxw = glm::distance(p, eye) * px_ang;
+                    return std::min(std::max(w_m, pxw * px), pxw * 2.5f);
+                };
+                auto fade_near = [&](glm::vec3 p) { return glm::smoothstep(2.0f, 4.0f, glm::distance(p, barrel)); };
+                const glm::vec3 kTr(1.0f, 0.42f, 0.14f);      // (orange-red burning compound)
+                const float dfar = glm::distance(head, eye);
+                const float dist_k = 1.0f / (1.0f + dfar / 250.0f);      // (fainter far off)
+                glow.strip({ t0, t1, head }, { thin(t0, 0.003f, 0.5f), thin(t1, 0.006f, 0.8f), thin(head, 0.008f, 0.9f) },
+                           { 0.0f, 0.55f * fade_near(t1) * pr.tracer_k * dist_k, 1.1f * fade_near(head) * pr.tracer_k * dist_k }, kTr);
+                continue;
+            }
             const float want = glm::clamp(vl * 0.011f, 1.2f, 26.0f) * (pr.half_length / kProjectileHalf);
             float len = std::min(want, glm::dot(head - barrel, dir));
             if (len < 0.02f) continue;
@@ -939,7 +962,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             // Gradient: bright head, fading to nothing along the tail.
             glow.strip({ tail, mid, head },
                        { min_w(tail, 0.015f, 1.0f), min_w(mid, 0.03f, 1.3f), min_w(head, 0.04f, 1.4f) },
-                       { 0.0f, 0.30f * near_k(mid), near_k(head) }, pr.rifle ? kBulletTint : glm::vec3(1.0f, 0.25f, 0.75f));      // (a bullet: a warm tracer - 2026-12-10, the owner: "bullets, not lasers")
+                       { 0.0f, 0.30f * near_k(mid) * pr.tracer_k, near_k(head) * pr.tracer_k }, pr.rifle ? kBulletTint : glm::vec3(1.0f, 0.25f, 0.75f));      // (a bullet: a warm tracer - 2026-12-10, the owner: "bullets, not lasers")
+            // (a full tracer round: a hot head on its streak - gun_fx.h tracer_every)
+            if (pr.rifle && pr.tracer_k > 0.9f) flash.billboard(head, min_w(head, 0.05f, 1.6f), cam_right, cam_up, kBulletTint * (1.6f * near_k(head)));
         }
     }
     });
@@ -962,6 +987,13 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         glm::vec3 mz = glm::vec3(m[2] * glm::vec4(aa_muzzle_[v.flash_barrel], 1.0f));
         flash.billboard(mz, 1.1f, cam_right, cam_up, glm::vec3(1.0f, 0.55f, 0.25f) * 3.0f);
     }
+    // GUNFIRE'S LOOK (2026-12-13; player/gun_fx.cpp): every shot's flash - core, star, tongue - for the player and the NPCs
+    if (gunfx_on()) {
+        gunfx_draw(fv.inv_view,
+                   [&](glm::vec3 c, float r, glm::vec3 tint) { flash.billboard(c, r, cam_right, cam_up, tint); },
+                   [&](const glm::vec3* p, const float* w, const float* a, glm::vec3 tint) { glow.strip({ p[0], p[1], p[2] }, { w[0], w[1], w[2] }, { a[0], a[1], a[2] }, tint); },
+                   min_w);
+    } else
     // The armed NPCs' muzzle flashes (people/wanted_world.cpp): a hot core at the muzzle and a short tongue along the shot
     wanted_flashes([&](glm::vec3 p, glm::vec3 d, float k) {
         const float i = k * k;

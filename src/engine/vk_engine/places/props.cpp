@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "anim/character_animator.h"
@@ -522,7 +523,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // barrel tip — without this, the small fade-in/out cube floats
     // forward of the tip because scale shrinks but center stays fixed.
     vibe::fn_part([&] {
-    if (muzzle_flash_timer_ > 0.0f) {
+    if (muzzle_flash_timer_ > 0.0f && !gunfx_on()) {      // (gunfire's look draws the flash in the FX pass: player/gun_fx.cpp)
         const float barrel_tip_z = viewmodel_muzzle_.z;
         float t = std::min(1.0f, muzzle_flash_timer_ / kMuzzleFlashDuration);
         float intensity = t * t;

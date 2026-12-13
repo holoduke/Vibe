@@ -1,0 +1,115 @@
+// Gunfire's look (engine/gun_fx.h): the flash pool's cap, flash timing, tracer cadence, casing launch bounds.
+#include <catch2/catch_test_macros.hpp>
+
+#include "engine/gun_fx.h"
+
+using namespace vibe::gunfx;
+
+TEST_CASE("gunfx: the flash pool never grows past its cap and writes over the oldest", "[gunfx]") {
+    Ring<Flash, 8> r;
+    Rng rng;
+    for (int i = 0; i < 50; ++i) r.push(make_flash(glm::vec3(float(i), 0, 0), glm::vec3(0, 0, -1), Gun::Rifle, rng));
+    REQUIRE(r.count() == 8);
+    REQUIRE(Ring<Flash, 8>::capacity() == 8);
+    r.each([](Flash& f) { f.age = 1.0f; });
+    r.reap([](const Flash& f) { return f.age >= style_of(f.gun).life_s; });
+    REQUIRE(r.count() == 0);
+    r.push(Flash{});
+    REQUIRE(r.count() == 1);
+}
+
+TEST_CASE("gunfx: a flash is 2-4 frames, pistol quicker than rifle, full at once and gone at its end", "[gunfx]") {
+    for (Gun g : { Gun::Rifle, Gun::Pistol, Gun::Shotgun }) {
+        const Style& s = style_of(g);
+        REQUIRE(s.life_s >= 1.5f / 60.0f);
+        REQUIRE(s.life_s <= 4.0f / 60.0f);
+        REQUIRE(flash_k(0.0f, s.life_s) == 1.0f);
+        REQUIRE(flash_k(s.life_s, s.life_s) == 0.0f);
+        REQUIRE(flash_k(s.life_s * 0.5f, s.life_s) > 0.2f);
+        REQUIRE(flash_k(s.life_s * 0.5f, s.life_s) < 0.8f);
+    }
+    REQUIRE(style_of(Gun::Pistol).life_s < style_of(Gun::Rifle).life_s);
+    REQUIRE(style_of(Gun::Pistol).core_r < style_of(Gun::Rifle).core_r);
+    REQUIRE(style_of(Gun::Shotgun).tongue_w > style_of(Gun::Rifle).tongue_w);
+}
+
+TEST_CASE("gunfx: tracer cadence - every n-th round full, the rest dimmed", "[gunfx]") {
+    Style s = style_of(Gun::Rifle);
+    s.tracer_every = 3; s.tracer_dim = 0.2f;
+    Cadence c;
+    int full = 0;
+    for (int i = 0; i < 30; ++i) { const float k = c.next(s); if (k == 1.0f) ++full; else REQUIRE(k == 0.2f); }
+    REQUIRE(full == 10);
+    Cadence p; for (int i = 0; i < 20; ++i) REQUIRE(p.next(style_of(Gun::Pistol)) == 0.0f);      // (a pistol: no tracers)
+    Cadence r; int tr = 0; for (int i = 0; i < 20; ++i) if (r.next(style_of(Gun::Rifle)) > 0.0f) ++tr;
+    REQUIRE(tr >= 4); REQUIRE(tr <= 7);      // (a rifle: every 3rd - 5th round)
+}
+
+TEST_CASE("gunfx: a casing goes out to the right, up, and lands within a believable distance", "[gunfx]") {
+    Rng rng;
+    const glm::vec3 right(1, 0, 0), up(0, 1, 0), fwd(0, 0, -1);
+    for (int i = 0; i < 200; ++i) {
+        const glm::vec3 v = casing_launch(right, up, fwd, rng);
+        REQUIRE(v.x > 2.0f);
+        REQUIRE(v.x < 3.7f);
+        REQUIRE(v.y > 1.0f);
+        REQUIRE(v.z > 0.0f);                                // (a little back, toward the shooter)
+        const float d = casing_rest_distance(v, 1.4f);      // (from shoulder height)
+        REQUIRE(d > 0.8f);
+        REQUIRE(d < 3.5f);
+    }
+}
+
+TEST_CASE("gunfx: a magazine counts down, stops the gun when empty, the laser is not counted", "[gunfx]") {
+    Ammo a(mag_size(Gun::Rifle));
+    REQUIRE(a.size == 30);
+    for (int i = 0; i < 30; ++i) { REQUIRE(a.can_fire()); a.shot(); }
+    REQUIRE(a.empty());
+    REQUIRE(!a.can_fire());
+    a.shot();
+    REQUIRE(a.left == 0);
+    a.refill();
+    REQUIRE(a.full());
+    Ammo l(mag_size(Gun::Laser));
+    REQUIRE(!l.counted());
+    for (int i = 0; i < 100; ++i) l.shot();
+    REQUIRE(l.can_fire());
+}
+
+TEST_CASE("gunfx: a reload's steps come once each, in order, whatever the frame rate", "[gunfx]") {
+    for (float dt : { 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 240.0f }) {
+        uint32_t seen = 0; int order[4] = { -1, -1, -1, -1 }; int n = 0;
+        for (float t = 0.0f; t < 1.6f; t += dt) {
+            const uint32_t m = reload_steps(t, t + dt, 1.5f);
+            REQUIRE((m & seen) == 0);
+            for (int i = 0; i < 4; ++i) if (m & (1u << i)) order[i] = n++;
+            seen |= m;
+        }
+        REQUIRE(seen == 0xFu);
+        REQUIRE(order[0] < order[1]);
+        REQUIRE(order[1] < order[2]);
+        REQUIRE(order[2] <= order[3]);
+    }
+    REQUIRE(reload_step_at(ReloadStep::MagOut) < 0.2f);     // (the magazine drops at ~15 %)
+}
+
+TEST_CASE("gunfx: a casing lands in under a second from shoulder height", "[gunfx]") {
+    Rng rng;
+    for (int i = 0; i < 50; ++i) {
+        const float t = casing_land_time(casing_launch(glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, -1), rng), 1.4f);
+        REQUIRE(t > 0.5f);
+        REQUIRE(t < 0.95f);
+    }
+}
+
+TEST_CASE("gunfx: a ricochet only at a grazing angle, never head-on", "[gunfx]") {
+    for (int i = 0; i <= 100; ++i) {
+        const float u = float(i) / 100.0f;
+        REQUIRE(!ricochets(0.5f, u));          // (30 degrees)
+        REQUIRE(!ricochets(1.0f, u));          // (head-on)
+    }
+    int n = 0;
+    for (int i = 0; i < 100; ++i) n += ricochets(0.05f, float(i) / 100.0f) ? 1 : 0;
+    REQUIRE(n > 30);
+    REQUIRE(n < 90);
+}

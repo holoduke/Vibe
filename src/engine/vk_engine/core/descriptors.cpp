@@ -6,6 +6,7 @@
 // descriptor work (memcpy into a host-mapped UBO buffer).
 
 #include "engine/terrain.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/highway.h"
@@ -1186,7 +1187,7 @@ void VulkanEngine::update_scene_ubo() {
         // linearly from 1 at fire to 0 over kMuzzleFlashDuration so the
         // pop is sharp and brief. Color is warm and quite hot — at intensity
         // 1.0 a single shot lights nearby walls visibly through RT shadows.
-        if (muzzle_flash_timer_ > 0.0f) {
+        if (muzzle_flash_timer_ > 0.0f && !gunfx_on()) {      // (gunfire's look: every shot's own light in the light list instead - player/gun_fx.cpp)
             float t = std::min(1.0f, muzzle_flash_timer_ / kMuzzleFlashDuration);
             glm::vec3 fwd = player_.forward();
             glm::vec3 pos = player_.eye_position() + fwd * 0.35f;
@@ -1738,6 +1739,8 @@ void VulkanEngine::update_scene_ubo() {
         data.road_bbox = the_road.with_highways ? glm::vec4(the_road.paved_bb_min, the_road.paved_bb_max) : glm::vec4(the_road.bb_min, the_road.bb_max);
         for (int i = 0; i < n; ++i) data.road_pts[i] = road_gpu[size_t(i)];
     }
+
+    gunfx_lights(current_frame_view_.inv_view);      // (the muzzle flashes' lights: player/gun_fx.cpp)
 
     light_list_fill(data);              // (every local light in one list, after the slots and glow lights above: lights.cpp)
     VmaAllocationInfo ai{};

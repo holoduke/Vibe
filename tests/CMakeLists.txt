@@ -46,6 +46,7 @@ add_executable(vibe_tests
     test_custody.cpp
     test_officer_scene.cpp
     test_impact_sparks.cpp
+    test_gun_fx.cpp
     test_blast_solids.cpp
     test_traffic_centre.cpp
     test_crossing.cpp

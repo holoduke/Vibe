@@ -55,6 +55,7 @@
 #include "engine/vk_engine/people/nav_simple.h"
 #include "npc/npc.h"
 #include "engine/fn_part.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 
 #include <algorithm>
 #include <cmath>
@@ -144,7 +145,8 @@ void muzzle_of(const Body* body, glm::vec3 tip, glm::vec3 eye, glm::vec3 aim, gl
     dir = aim;
     pos = body && body->drawn ? glm::vec3(body->view_inv * body->fire_offset * glm::vec4(tip, 1.0f)) : eye + aim * 0.6f;
 }
-void add_flash(glm::vec3 pos, glm::vec3 dir) {
+void add_flash(glm::vec3 pos, glm::vec3 dir, bool pistol = false, float floor_y = -1.0e9f) {
+    gunfx_shot(pos, dir, pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, false, glm::mat4(1.0f), glm::vec3(0.0f), floor_y);      // (gunfire's look: player/gun_fx.cpp)
     auto& f = ws().flashes;
     if (f.size() >= 32) f.erase(f.begin());
     f.push_back({ pos, dir, kFlashS });
@@ -333,17 +335,19 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         if (e.v >= 1.5f) {      // (his magazine's last round - the host's word, protocol 60: his body reloads here too, wanted_npc_reload)
             if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f);
             W.reload_until[size_t(view)] = float(W.clock) + kReloadS;
+            { glm::vec3 mp, md; if (npc_muzzle(uint32_t(view), mp, md)) gunfx_reload_begin(uint32_t(view) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); }      // (his reload's sounds and the dropped magazine: player/gun_fx.cpp)
         }
         MpAvatar* body = nullptr;
         for (MpAvatar& a : npc_bodies_) if (a.id == uint32_t(view) + 1u && a.present) body = &a;
         W.firing = true;
         mp_->remote_shot = true;
         if (body && body->animator) shot_weapon_offset_ = &body->fire_offset;
+        gunfx_next_shooter(body && body->pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, uint32_t(view));      // (his tracer cadence, his gun: gun_fx.cpp)
         fire_projectile(body && body->drawn ? body->eye : o, d, true);
         shot_weapon_offset_ = nullptr;
         mp_->remote_shot = false;
         W.firing = false;
-        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(view), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
+        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(view), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, body && body->pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
         if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
     }
@@ -658,7 +662,7 @@ void VulkanEngine::wanted_tick(float dt) {
         A.last_st = od.st;
         const bool fire = A.gun.tick(sp, dt, sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
         if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
-        if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
+        if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
             if (!(A.fighting && od.move)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (running to cover: not aiming)
             else W.aim_until[i] = -1.0f;
@@ -685,11 +689,12 @@ void VulkanEngine::wanted_tick(float dt) {
         W.firing = true;
         mp_->remote_shot = true;
         if (body && body->animator && body->drawn) shot_weapon_offset_ = &body->fire_offset;
+        gunfx_next_shooter(body && body->pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, uint32_t(i));      // (his tracer cadence, his gun: gun_fx.cpp)
         fire_projectile(o, d, true);
         shot_weapon_offset_ = nullptr;
         mp_->remote_shot = false;
         W.firing = false;
-        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(i), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
+        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(i), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, body && body->pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
         if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
         if (net_) {

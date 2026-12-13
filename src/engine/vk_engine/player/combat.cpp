@@ -23,6 +23,7 @@
 #include "engine/log.h"
 #include "engine/voxel/voxel_world.h"   // VoxelWorld::raycast for bullet carving
 #include "engine/fn_part.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 
 #include <algorithm>
 #include <cmath>
@@ -326,6 +327,17 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         p.trail_prev   = barrel + dir * 1.0f;      // (the beam is seen from a metre in front of the gun)
         p.trail_offset = barrel - spawn;
         p.beam_from    = barrel;                   // (the laser's beam: from the muzzle, fixed in the world; drawn coming up over its first 0.3 m)
+        // GUNFIRE'S LOOK (gun_fx.cpp): this round's tracer strength; the flash, its light, the casing and the smoke at the
+        // drawn muzzle - an armed NPC's flash is made by wanted_world.cpp at his own gun's tip (a pistol is not the rifle)
+        gunfx::Gun g; uint32_t key = 0;
+        gunfx_take_next(rifle, g, key);
+        p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
+        if (!wanted_npc_firing()) {
+            const bool fp = !mp_->remote_shot && !shot_weapon_offset_ && !(tps_ && tps_->on && tps_->body_ok);
+            const float fy = std::max(sample_terrain_height(barrel.x, barrel.z), barrel.y - 1.8f);
+            gunfx_shot(barrel, dir, g, fp, current_frame_view_.view, mp_->remote_shot ? glm::vec3(0.0f) : player_.velocity, fy);
+            if (!mp_->remote_shot && gunfx_on()) view_shake_add(rifle ? 0.07f : 0.04f, -dir, "a shot");      // (a small kick of the view, by the camera_shake setting)
+        }
     }
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
@@ -831,9 +843,18 @@ void VulkanEngine::update_projectiles(float dt) {
                     float min_speed = std::min(30.0f, 0.5f * it->initial_speed);
                     bool dir_change = false;
                     if (speed > 0.5f) {
-                        float align = glm::dot(v / speed, it->initial_dir);
-                        if (align < 0.906f) dir_change = true;  // cos(25°)
+                        // NO BOUNCING ROUNDS (2026-12-13, the owner: "the bouncing of bullets not very realistic"): a turn of more
+                        // than 4 degrees since the last update is a strike - the round stops there (a grazing strike on something
+                        // hard throws a short ricochet streak instead: gun_fx.cpp gunfx_impact). Before: only a turn of 25 degrees
+                        // from the muzzle's line, so a round met at a shallower angle bounced on off the physics like a ball.
+                        // VIBE_GUNFX_OLD=1: as it was.
+                        const bool old = !gunfx_on();
+                        const float l2 = glm::dot(it->last_vel, it->last_vel);
+                        const glm::vec3 ref = !old && l2 > 1.0f ? it->last_vel / std::sqrt(l2) : it->initial_dir;
+                        float align = glm::dot(v / speed, ref);
+                        if (align < (old ? 0.906f : 0.9976f)) dir_change = true;  // cos(25°) / cos(4°)
                     }
+                    it->last_vel = v;
                     if (dir_change || speed < min_speed) {
                         drop = true;
                         was_impact = true;
@@ -1004,6 +1025,9 @@ void VulkanEngine::update_projectiles(float dt) {
                         gpup::emit(b);
                         if (sp.fast > 0) { b.count = uint32_t(sp.fast); b.vel = fwd * (sp.speed * 2.0f); b.cone = 0.5f; b.life = sp.life * 1.4f; gpup::emit(b); }
                     }
+                    // (a strike's flash, chips and a lingering puff on stone, splinters on wood: gun_fx.cpp)
+                    if (gunfx_impact(hit_pos, glm::normalize(fwd - glm::normalize(saved_dir + glm::vec3(1e-5f)) + glm::vec3(0.0f, 1e-4f, 0.0f)), saved_dir, int(hit_mat), sample_terrain_height(hit_pos.x, hit_pos.z) - 0.02f) && audio_)
+                        world_sound_->play_at(ClipID::BulletPass3, hit_pos, 0.35f, 0.12f, 0.1f);      // (a ricochet: its whine - the whiz of a passing round)
                     if (static const bool lg = std::getenv("VIBE_LOG_SPARKS") != nullptr; lg)      // VIBE_LOG_SPARKS=1: each strike's sparks (material, count, speed, streak length)
                         log::infof("[sparks] material %d, struck at %.0f m/s, head-on %.2f: %d + %d flecks at %.1f m/s, r %.1f mm, %.2f s, streak %.0f mm",
                                    int(hit_mat), double(it->initial_speed), double(head_on), sp.count, sp.fast, double(sp.speed), double(sp.radius * 1000.0f), double(sp.life),

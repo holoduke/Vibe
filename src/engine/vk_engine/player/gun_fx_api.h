@@ -1,0 +1,53 @@
+#pragma once
+// Gunfire's look, the engine's side (gun_fx.cpp; the rules and numbers: engine/gun_fx.h; docs/ARCHITECTURE.md
+// "Gunfire's look (2026-12-13)"). Free functions over one file-local state: no VulkanEngine member, no rebuild of
+// the engine's header when it changes. All of it is local cosmetics: every machine makes it from the shots it sees.
+#include "engine/gun_fx.h"
+#include <glm/glm.hpp>
+#include <functional>
+
+namespace vibe {
+
+// VIBE_GUNFX_OLD=1: off - the old cube flash, the one muzzle light at the eye, no casings / star / impact puffs.
+bool gunfx_on();
+// The next fire_projectile is an armed NPC's (people/wanted_world.cpp sets it just before the call): its gun and a
+// key for its tracer cadence. Taken (and cleared) by gunfx_take_next.
+void gunfx_next_shooter(gunfx::Gun g, uint32_t key);
+void gunfx_take_next(bool rifle, gunfx::Gun& g, uint32_t& key);
+// This round's tracer strength (1 full, less for the rounds between tracers - Style::tracer_every / tracer_dim).
+float gunfx_tracer(gunfx::Gun g, uint32_t key);
+// A shot: the flash at the muzzle (world; `view` the camera's view matrix when `view_space` - the player's own in
+// first person, kept in the view's frame so it follows the gun), its light, the casing and the muzzle's smoke.
+void gunfx_shot(glm::vec3 muzzle, glm::vec3 dir, gunfx::Gun g, bool view_space, const glm::mat4& view,
+                glm::vec3 shooter_vel, float floor_y);
+// A round stopping on something hard: a short flash, chips and a puff of dust (stone), splinters (wood).
+// `mat`: impact_sparks::Mat as int. Earth, water, glass, people and cars have their own effects.
+// `incoming`: the round's way; a grazing strike (under 15 degrees) on stone or metal ricochets - a short faint streak
+// off the surface at a low angle (returns true: its whine is the caller's).
+bool gunfx_impact(glm::vec3 pos, glm::vec3 n, glm::vec3 incoming, int mat, float floor_y);
+// Once a frame: ages the flashes; `eye` for the distance rules.
+void gunfx_tick(float dt, glm::vec3 eye);
+// Before the frame's light list is filled (descriptors.cpp): the muzzle lights.
+void gunfx_lights(const glm::mat4& inv_view);
+// The FX pass (fx.cpp): the flashes as billboards (centre, radius, HDR tint) and strips (3 points, half widths,
+// alphas, tint) of the existing flash / glow kinds. `min_w(p, w, px)`: no thinner than px render pixels.
+void gunfx_draw(const glm::mat4& inv_view,
+                const std::function<void(glm::vec3, float, glm::vec3)>& billboard,
+                const std::function<void(const glm::vec3*, const float*, const float*, glm::vec3)>& strip3,
+                const std::function<float(glm::vec3, float, float)>& min_w);
+// RELOADING. The player's magazine for that gun (the laser's is not counted).
+gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g);
+// A reload begins: `who` 0 = this machine's player, else an NPC (view + 1). `well`: where the magazine leaves the gun
+// (world), `vel` the shooter's velocity, `total` its length (s; the animator's WeaponDef::reload_time), `floor_y` the
+// ground under it for the dropped magazine; `local`: its sounds are the player's own (not placed in the world).
+void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total, gunfx::Gun g, float floor_y, bool local);
+// Sounds the effects ask for: 0 magazine out, 1 magazine in, 2 bolt (gunfx::ReloadStep), 3 a casing landing.
+using GunFxSound = std::function<void(int what, glm::vec3 pos, bool local)>;
+// Once a frame: the reloads' steps (a sound each; the old magazine dropped at MagOut; the player's magazine full at
+// Done). `player_reloading` false ends the player's reload unfinished (a weapon change, the holster); `player_well`
+// moves its drop point with the gun.
+void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, const GunFxSound& sound);
+// Live flashes (tests, the log).
+size_t gunfx_flash_count();
+
+}  // namespace vibe

@@ -7,6 +7,7 @@
 // deferred output to the canonical scene_color writer.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/clutter_shadow.h"
 #include "engine/vk_engine/state/clouds.h"
@@ -602,7 +603,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
         // The top one went to the UBO slot unless the muzzle flash beat it.
-        const float muzzle_score = muzzle_flash_timer_ > 0.0f
+        const float muzzle_score = muzzle_flash_timer_ > 0.0f && !gunfx_on()
             ? 2.2f * std::min(1.0f, muzzle_flash_timer_ / kMuzzleFlashDuration) * 0.05f : 0.0f;
         size_t first = (!cands.empty() && cands[0].score > muzzle_score) ? 1 : 0;
         for (int s = 0; s < 2 && first + size_t(s) < cands.size(); ++s) {

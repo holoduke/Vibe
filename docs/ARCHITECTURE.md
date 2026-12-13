@@ -16921,3 +16921,61 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   materials in `place.pkg` (`g_a_head`, `g_a_cushion*`, `g_a_throw`, `g_a_rug2`, `g_a_curtain`, `g_a_pot`, `g_plant*`,
   `g_a_canvas`, `g_a_art1..3`, `g_a_oven`, `g_l_ceil`). The `apt` set went from ~3.0 k to ~15 k triangles, still drawn
   within 90 m only; the colliders are the boxes they were (+ the pot).
+
+
+## Gunfire's look and reloading (2026-12-13, agent "gunfx")
+
+The owner: "Improve shooting visuals. Tracers, flash etc.", then "Reloading", then "the bouncing of bullets not very realistic.
+also tracer like it was is too thick. and not realistic". Rules and numbers: `engine/gun_fx.h` (header only, tests
+`tests/test_gun_fx.cpp`, tag `[gunfx]`); the engine's side: `vk_engine/player/gun_fx.cpp` behind `gun_fx_api.h` (free
+functions over one file-local state - no member of VulkanEngine). All of it is local cosmetics made from the shots every
+machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1`: everything below off (as it was).
+
+- **What existed before**: rifle rounds are Jolt bodies with a warm glow strip each (fx.cpp); the laser a hitscan beam; one
+  muzzle light for the player only, at the eye (the UBO `muzzle_pos` slot); the player's flash an emissive cube + cylinder on
+  the viewmodel (props.cpp); NPC flashes a billboard + segment (wanted_world.cpp `add_flash`); impact sparks / earth chips
+  + dust as GPU particles; bullet-hole + scorch GPU decals (capped ring); a recoil kick (game/aim_spread ViewRecoil); a
+  cosmetic R reload (the animator's `reload_seq`) with no ammunition and cut short by any shot.
+- **Muzzle flash** (every shot: the player in first / third person, other players, armed NPCs - wanted_world.cpp makes the
+  NPC's at his own gun's tip, pistol or rifle): `Style` per gun class - core disc + soft halo, rays at right angles to the
+  barrel (a star from in front, side ports), a tongue along the shot; random turn / size / stretch; 2-3 frames
+  (`life_s`), HDR, drawn with the FX pass's flash / glow ribbons (no new shader). The player's own in first person is kept
+  in the view's frame (follows the gun) at 0.6 x size. The old cube flash and the UBO muzzle light are off with it.
+- **Muzzle light**: each live flash adds a warm light to the frame's light list (`gunfx_lights` before `light_list_fill`),
+  reach 5.5-9 m, falling with the flash; LIGHT SPRITES (no shadow ray). `VIBE_GUNFX_SHADOW=<n>` gives the nearest n a shadow
+  ray (40 m) - off by default: cheaper, and a test showed a magenta wash on the forecourt canopy at some shots (it shows
+  far more often with `VIBE_GUNFX_OLD=1`, so it predates this work; cause not found).
+- **Tracers** (fx.cpp, rifle rounds): only every 4th rifle round is a tracer (`tracer_every`; `Cadence` per shooter
+  key), pistols and shotguns none; a thin orange-red streak of speed x 1/125 s (0.8 - 7 m), no wider than 2.5 render pixels
+  however near, nothing within 2 m of the muzzle, fainter with distance (1 / (1 + d / 250 m)). The laser's beam is as it was.
+- **No bouncing rounds** (combat.cpp update_projectiles): a strike is a turn of more than 4 degrees since the LAST update
+  (`Projectile::last_vel`), not 25 degrees from the muzzle's line - a round met at a shallow angle no longer flies on off
+  the physics like a ball. A ricochet is cosmetic: a grazing strike (under 15 degrees, `gunfx::ricochets`) on stone or
+  metal throws one fast faint spark streak off at a low angle and plays the passing-round whiz (BulletPass3) quietly.
+  GPU sparks and chips bounce less (gpu_particles.comp `kElast` sparks 0.38 -> 0.15, debris 0.22 -> 0.15, sparks' friction
+  0.3 -> 0.5): they skid and die. This changes every effect's sparks and chips (explosions too).
+- **Impacts** (`gunfx_impact`, from the hard-surface branch): a short flash (stone, metal x 1.3), stone chips + a small
+  dust puff (lit by the scene, ~0.25 m - the GPU dust grows 0.4 m/s at birth), wood splinters, a wisp off metal. Earth,
+  water, glass, cars, people keep their own effects. Decals: the existing capped ring (unchanged).
+- **Casings**: one brass GPU debris particle per rifle / pistol shot within 45 m, flicked right, up and back
+  (`casing_launch`), falls, bounces low and rests; a tinkle (`CasingTink`) at the computed landing time within 18 m.
+  **Muzzle smoke**: a faint puff per shot within 70 m.
+- **Feel**: per shot of the player, `view_shake_add(0.07 rifle / 0.04 laser, -dir)` (scaled by camera_shake); weapon
+  model kick: the existing recoil timers (no animator change).
+- **Reloading**: the player's rifle magazine is counted (`gunfx::Ammo`, 30; the laser is not); no shot while a reload
+  runs; an empty magazine reloads at the trigger; R with a full magazine does nothing. The motion is the animator's: R and
+  the auto reload increment `body_reload_seq_` (its `reload_seq`), its `WeaponDef::reload_time` gives the length; our steps
+  are fractions of it (`reload_step_at`: magazine out 15 %, in 62 %, bolt 84 %, full at the end) - when the animator offers
+  `reload_phase()` only `gunfx_reload_tick` changes. A reload broken off (weapon change, holster) before the bolt leaves
+  the magazine as it was. Sounds `assets/sounds/reload_mag_out.wav`, `reload_mag_in.wav`, `reload_bolt.wav`,
+  `casing_tink.wav` (synthesised with ffmpeg, no service). The old magazine drops as a dark GPU debris particle (30 s) at
+  the well (in the gun's frame: muzzle + (0, -0.09, 0.42)). HUD: rounds / magazine bottom right, "RELOADING", "PRESS R"
+  (ui_gamehud.cpp). Officers: their host-side reload (kPistolMag, kReloadS, replicated since protocol 60) now also drops a
+  magazine and plays the steps within 40 m, on host and clients.
+- **Cost** (1280 x 720, render scale 0.5, one officer firing at 20 m + the player, same scripted view with
+  `VIBE_GUNFX_OLD=1` and without): fx 0.06-0.07 ms both, deferred lighting 0.24-0.43 ms both - no difference above the
+  noise. A heavy firefight with several officers was not staged (the test hook brings one unit).
+- **Hooks**: `VIBE_GUNFX_OLD=1`, `VIBE_LOG_GUNFX=1` (flashes, shots, strikes, reloads), `VIBE_GUNFX_SHADOW=<n>`.
+- **Open**: impact material is mostly "stone" (the physics gives no material; wood / metal only where a caller sets it);
+  the dropped magazine and casings are particles (a quad), not models; no tinkle sound per surface; the near-miss whip is
+  the existing passby sound only (no extra streak); the NPC flash for soldiers uses the rifle style.
