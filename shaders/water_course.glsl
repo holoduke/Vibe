@@ -158,7 +158,7 @@ WcAt wc_stream_at(vec2 wp) {
     // course doubling back) the nearest one's reach could end while the other's water stood there,
     // and the water was cut along the straight line between the regions (the owner's straight edge
     // by the rapid). VIBE_NO_STREAM_SEAM_FIX=1 (water_wet bit 256): the nearest, as before.
-    bool reach_pick = (int(scene.water_wet.x + 0.5) & 256) != 0;
+    bool reach_pick = (int(scene.water_wet.x) & 256) != 0;
     // (course by course, its own box first: away from every course a point costs one test a course)
     int nc = int(scene.stream_info.w + 0.5);
     for (int c = 0; c < nc; ++c) {

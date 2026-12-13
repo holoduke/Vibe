@@ -264,7 +264,9 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   layout_end;
 } scene;
 
-#define SW_ON(bit) ((int(scene.water_wet.x + 0.5) & (bit)) != 0)
+// water_wet.x is a whole number below 2^24, held exactly: read it as it is. (+ 0.5 broke it once the bits passed 2^23,
+// where a float has no halves: the tie rounded to even, carried into bit 2048 and turned the stream-edge debug on.)
+#define SW_ON(bit) ((int(scene.water_wet.x) & (bit)) != 0)
 // The water's FIXED pattern axis (2026-12-08): the wind's mean way (environment.h water_wind's default, 0.337 rad from +x
 // toward +z; CPU twin water_fx.cpp kWaterAxis). Patterns laid along the wind in WORLD coordinates (the swell's crests, the
 // sea's slicks and wind rows, the lakes' wave trains, the river's cascades) take this, not scene.water_wind.xy: the live

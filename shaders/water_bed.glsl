@@ -50,7 +50,7 @@ WbW wb_weights(vec2 xz, float speed, float below, float ny, float px) {
     float stones = fast * (1.0 - 0.7 * deep);
     W.w = vec4(stones * (1.0 - steep), (1.0 - stones) * (1.0 - steep), steep, 0.0);
     W.lod = log2(max(px / kWbCell.x * 1024.0, 1.0));
-    W.n = min(3, int(scene.water_wet.x + 0.5) + 3);      // (3 - from the scene, so the loops are not unrolled)
+    W.n = min(3, int(scene.water_wet.x) + 3);      // (3 - from the scene, so the loops are not unrolled)
     return W;
 }
 
