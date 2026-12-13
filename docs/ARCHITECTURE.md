@@ -17242,6 +17242,7 @@ or less of something ... make it part of the algorithm."
   turf; the trees hide most of it); the terrain's own colour beyond the far turf (560 m) has no community tint; the home
   tile's lawn mask lets grass grow on some paved shoulders (seen where the turf's altitude cut hid it) - the flora keeps
   2.5 m off the hard ground's capsules, not a full fix; no seasonal colour change of ferns / bracken.
+
 ## Rain at night: lit by the lamps, splashes, lamps in the wet road (2026-12-13, agent "rain")
 - **What there was**: the rain was CPU streaks (`fx.cpp`, 5200 at full rain in a 20 x 14 x 20 m box round the eye,
   six vertices each re-made every frame by the job threads), drawn by `fx_ribbon.frag` kind 4 with the sun and the sky
