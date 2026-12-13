@@ -22,6 +22,14 @@ vec4 glass_through(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z, 
     return glass_through_k(P, N, V, to_clip, uv, frag_z, dist, extra, 1.0);
 }
 
+// THE SKY THROUGH A PANE (2026-12-13, the bus's red-orange windows): the panes are drawn before the sky
+// fill, so where the sky lies behind a pane the frame copy holds only the stand-in sky colour, and
+// alpha (sky coverage) tells the sky fill to add (real sky - stand-in) x alpha afterwards. A pane
+// must pass on alpha times what of the background gets through it (as the FX do: "multiply it
+// down to transmittance"); passed on whole, a dark tinted pane got the full difference added -
+// at dawn a red-and-black sky over the bus's privacy glass. k: the through factor per channel.
+float glass_sky_keep(vec3 k) { return clamp(dot(k, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0); }
+
 // Soda-lime glass is faintly green, more so the longer the path through it.
 vec3 glass_absorb(float ndv) {
     return mix(vec3(0.93, 0.965, 0.95), vec3(0.74, 0.87, 0.83), pow(1.0 - ndv, 1.5));

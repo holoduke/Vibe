@@ -110,10 +110,12 @@ shot 28.3
 #      east of the pad (clear of the trees at 300) and 10 m up - looking west at the WHOLE rocket (24 mm), a tall silhouette with the low sun behind it (this shot's own `env`: the
 #      sun 5 degrees up in the west-south-west, for this shot only - the place is its own and a fade follows); the bus
 #      crosses the picture right to left between, 60 m off (a fifth of its width), and the lens slides 24 m south along the road for parallax ----
-env at 33.4 hour 7.0 sun 5 255 clouds 0.04 haze 2.3 dry exposure -0.9
-shot 33.4
-  key 33.4 pos @pad 245 10 -45    look @pad 0 30 -20   mm 24
-  key 38.5 pos @pad 245 10.5 -66  look @pad 0 30 -28   mm 24
+#      ROUND 9: the rocket read pale grey - a dark silhouette now: the sun 3 degrees up right behind it (280), less haze (at 245 m the
+#      haze's glow made it pale), the shot's key and fill low; a little to the right (the pylons stay at the left edge).
+env at 33.4 hour 7.0 sun 3 280 clouds 0.04 haze 0.9 dry exposure -1.1
+shot 33.4 key 0.3 fill 0.25
+  key 33.4 pos @pad 245 10 -45    look @pad 0 30 -18   mm 24
+  key 38.5 pos @pad 245 10.5 -66  look @pad 0 30 -26   mm 24
 # the dip to black is the rest of the journey; the picture comes back in the tower's car park
 fade 37.7 0.8 black out
 fade 38.8 0.8 black in
@@ -207,27 +209,42 @@ shot 71.6 fill 0.8
 #      comes into the car; his flat's door opens within 1.8 m; `act .. lift` / `act .. door` cue them by name.
 # ---- shot 18: THE CALL (32 mm, f/2.8) - from beside the lift's landing, along the core's wall: he comes up to the
 #      doors, presses the key, looks up at the indicator; the doors open ----
+#      ROUND 9 (the owner: the lit car was the subject, not he): from beside the doors against the core wall, 2.5 m from
+#      where he stops, 32 mm, f/2: he walks up toward the lens into the left third, his face to it; the open car only
+#      its light at the right edge.
 shot 77.0 fill 0.7
-  key 77.0 pos @tower -57.4 1.66 14.4   look @tower -59.2 1.45 11.2   mm 32 focus @ritler fstop 2.8
-  key 80.6 pos @tower -57.5 1.66 14.2   look @tower -59.4 1.45 11.3   mm 32 focus @ritler fstop 2.8
+  key 77.0 pos @tower -59.65 1.62 12.95  look @tower -57.6 1.50 11.2   mm 32 focus @ritler fstop 2.0
+  key 79.4 pos @tower -59.65 1.62 12.95  look @tower -58.2 1.55 11.0   mm 32 focus @ritler fstop 2.0
+  key 80.6 pos @tower -59.65 1.62 12.90  look @tower -58.4 1.55 11.0   mm 32 focus @ritler fstop 2.0
 # ---- shot 19: IN (35 mm) - from the lobby, square to the lift: he steps into the car; its doors close on him ----
 shot 80.6 fill 0.8
   key 80.6 pos @tower -54.2 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.5 fstop 4
   key 83.4 pos @tower -54.5 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.2 fstop 4
 # ---- shot 20: THE RIDE (32 mm, f/2.8) - inside the car, by its doors: his face, eyes on the floors going by over the
 #      doors; two and a half seconds of the six ----
+#      ROUND 9: the car's ceiling light bloomed over his head - the lens is lower and looks level, 40 mm: the ceiling
+#      is out of the top of the picture, 0.35 m in from the doors (their leaf closing crossed the lens) (the tower's light is not touched); the ride a little darker, the corridor more (env)
+env at 83.4 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 shot 83.4 fill 1.0
-  key 83.4 pos @tower -60.15 1.80 11.95   look @tower -61.35 1.92 11.35   mm 32 focus @ritler fstop 2.8
-  key 86.0 pos @tower -60.20 1.80 11.90   look @tower -61.35 1.92 11.35   mm 32 focus @ritler fstop 2.8
+  key 83.4 pos @tower -60.40 1.86 11.95   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
+  key 86.0 pos @tower -60.45 1.86 11.90   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
+env at 86.0 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 # ---- shot 21: FLOOR 33 - THE CORRIDOR (28 mm), one take: from the corridor's end, the lift's doors open on him and he
 #      walks toward the lens, which backs away before him ----
+#      ROUND 9: the lamp in the car's back mirror bloomed round his head (the exposure did not help: a mirror's image of a
+#      lamp clips at any). The lens is high now (2.4 m, over the lamp's 2.35): the lamp's image in the mirror lies over
+#      his head, not behind it, and the lens looks down at him a little.
 shot 86.0 fill 0.8
-  key 86.0 pos @tower -55.2 133.80 11.5   look @tower -61.0 133.40 11.4   mm 28 focus @ritler fstop 4
-  key 91.6 pos @tower -52.3 133.80 11.5   look @tower -56.5 133.55 11.4   mm 28 focus @ritler fstop 4
+  key 86.0 pos @tower -55.2 134.62 11.5   look @tower -61.0 133.45 11.4   mm 28 focus @ritler fstop 4
+  key 91.6 pos @tower -52.3 134.50 11.5   look @tower -56.5 133.55 11.4   mm 28 focus @ritler fstop 4
 # ---- shot 22: HIS DOOR (28 mm) - from inside the apartment: the door opens and he comes in ----
+#      ROUND 9: it is a pair of leaves that swing in to both sides (tower.doors: hinges at x -54.8 and -53.2); from off the
+#      axis one leaf stood between the lens and him. Now on the doorway's axis: the leaves open away to both sides of the
+#      picture and he walks down the middle toward the lens, which backs off before him.
+env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
 shot 91.6 fill 0.8
-  key 91.6 pos @tower -52.9 133.75 15.6   look @tower -54.0 133.50 12.0   mm 28 focus @ritler fstop 4
-  key 95.2 pos @tower -52.8 133.75 15.9   look @tower -54.0 133.40 13.5   mm 28 focus @ritler fstop 4
+  key 91.6 pos @tower -54.0 133.65 16.4   look @tower -54.0 133.45 12.0   mm 28 focus @ritler fstop 4
+  key 95.2 pos @tower -54.0 133.65 17.0   look @tower -54.0 133.40 13.0   mm 28 focus @ritler fstop 4
 # ---- shot 23: AT THE WINDOW (24 mm) - from behind him: he crosses the room to the window, the island below in the
 #      morning light; a slow push; the title; black. He plays on here, inside the apartment ----
 shot 95.2 fill 0.6
@@ -364,5 +381,18 @@ sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
 sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0
-music_vol 75.5 0.3 fade 2.0
+# ROUND 9: the ending (score only from 74.9) was 8 dB under the rest (lift to door -24.3 LUFS, window -20.6): the score at
+# 0.6 there (was 0.3) and the scene's own sounds - his steps (stone in the lobby, carpet upstairs), the lift's chime at
+# each landing, the car's hum on the ride, the city and the wind at the apartment's glass (assets/story, made with ffmpeg;
+# the doors make their own sounds: doors.cpp)
+music_vol 75.5 0.6 fade 2.0
+sound 77.1 assets/story/steps_hard.ogg follow @ritler vol 1.6 loop until 79.5
+sound 80.2 assets/story/lift_chime.ogg at @tower -58.6 2.6 11.4 vol 0.7
+sound 80.7 assets/story/steps_hard.ogg follow @ritler vol 1.6 loop until 82.9
+sound 83.4 assets/story/lift_hum.ogg vol 0.9 loop until 86.0
+sound 86.2 assets/story/lift_chime.ogg at @tower -58.6 134.6 11.4 vol 0.7
+sound 87.3 assets/story/steps_soft.ogg follow @ritler vol 2.0 loop until 91.5
+sound 92.4 assets/story/steps_soft.ogg follow @ritler vol 2.0 loop until 95.2
+sound 95.2 assets/story/city_air.ogg vol 1.3 loop until 104.4
+sound 95.7 assets/story/steps_soft.ogg follow @ritler vol 2.0 loop until 100.2
 music_stop 102.2 fade 2.2

@@ -217,7 +217,7 @@ its local variables and are not self-contained.
 | The airfield (runway, hangar, tower, operations building, gate, fence; its ground, people, based aircraft) | model: `tools/airfield/make_airfield.py`; place and ground: `engine/airfield.h` + `shaders/world_map.glsl wm_airfield` (keep in step); engine: `vk_engine/places/airfield.cpp` - section "The airfield" |
 | The plane spotters' viewpoint at the hill track's end (the food caravan, buying at its counter, the spotters, the parked cars) | a place PACKAGE: `assets/places/spotting/` (made by `tools/spotting/make_spotting.py`: model, sidecar, nav, level block); numbers both sides need: `engine/spotting.h` (tests `[spotting]`); behaviour: `vk_engine/places/spotting.cpp` (E at the counter, the HUD, the one wallet `player_cash()` in `race_game.cpp`); people: `npc_world.cpp` (add_site of the package's nav), roles `Spotter` / `Vendor` and items `Binoculars` / `Camera` (`npc_people.cpp`, `npc_world.cpp` carry::); cars: `jeep.cpp` "THE SPOTTERS' CARS" - section "The airfield round (2026-12-07)" |
 | The signature tune (start / busted / back again; the sets, when each plays, a new tune) | rules `engine/jingle.h`, playing `engine/jingle.cpp`; files `assets/sounds/jingle/set_<n>/`; made by `tools/sound/make_jingle.sh`; tests `[jingle]` - section "The signature tune (2026-12-13)" |
-| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone, the tower, the flashback; letterbox, cards, fades, the scene's light, weather and lens; a standing player, cars, marks) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - sections "Story and cutscenes (2026-12-10)", "The intro, part 2: the tower, the flashback (2026-12-13)", "The intro, round 8" |
+| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone, the tower, the flashback; letterbox, cards, fades, the scene's light, weather and lens; a standing player, cars, marks) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - sections "Story and cutscenes (2026-12-10)", "The intro, part 2: the tower, the flashback (2026-12-13)", "The intro, round 8", "The intro, round 9" |
 | The player's outfit (Ritler's field uniform with his name tape) and a story actor's held head turn (`outfit`, `gaze`) | `VulkanEngine::player_outfit_set` / `player_outfit_now` (player_body.cpp), `mhp::find_outfit`, outfit "uniform" in `tools/character/garments/wardrobe.json` + `patterns/field_jacket.json`, `prints.py` (camo, text), the held look `CharacterAnimator::hold_look` (life_layers.cpp), `game/story_seq.h gaze_at` - section "The player's uniform; a held look (2026-12-11)" |
 | A person's clothes missing at a distance (a garment lost at a level of detail) | the cook: `tools/character/make_mh_people.py collapse_kept` ("THE FAR RULE"), recook with `tools/character/recook_bodies.sh`; the check on the files `engine/mh_people.h worn_cover` / `far_missing`, tests `[farlegs]` - "MetaHuman people, stage 3", bullet "The far rule" |
 | Talking to people (E at the beach-bar keeper: dialogue, film camera, subtitles, choices, the drink served) | words: `assets/world/*.dialog` (format and runner `game/dialog.h`, shots `game/film_shot.h`, tests `[dialog]`); voices and face curves `assets/voice/<who>/` (hers, the player's man `hero` and woman `heroine`; `tools/voice/make_voice.sh`, mouth shaping `engine/face_curve.h`, live face `engine/talk_calm.h`); engine side `vk_engine/people/talk.cpp`, state `state/talk.h`; the person's pose and face `npc_world.cpp` (`talk_person`), held by `npc::World::hold` - section "Talking to people (2026-12-07)" |
@@ -15227,6 +15227,42 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
 - Weak: in the recording (real time) the lift car's ceiling light blooms over his head in shot 21; shot 18 shows more of the open
   car than of him; in shot 22 a door leaf hides half of him as he enters; the ride has no floor counter (the tower's open item).
   Pictures `build/trshot/story8_lift_call.png`, `_lift_ride`, `_corridor`, `_door`, `_window`, `_rocket`, `_bus_windows`.
+
+## The intro, round 9: the bus's red windows found (the sky behind glass), the ending's sound, the lift shots (2026-12-13, agent "story2")
+
+- **The red-orange glow in the bus's side windows - the cause, and it was general**: the glass is drawn in the FX pass
+  (`fx.cpp render_fx`), BEFORE the sky fill (`frame.cpp` Pass 2.15). Where the sky lies behind a pane, the frame copy
+  the glass reads holds only the stand-in sky colour (`scene.sky_color`), and the pixel's alpha (sky coverage, 1) tells the
+  sky fill / compose to add `(real sky - stand-in) x alpha` afterwards. Every glass shader passed `behind.a` on whole, so
+  a pane that lets a sixth of the light through (the bus's privacy glass) got the FULL difference added on top: at dawn a
+  red-and-black sky with the far hills' outline, seen through both of the bus's sides. That is why both depth-based tries of
+  round 8 did nothing (the sky's depth is the far plane; the colour came later, from the sky fill). **Fix**:
+  `glass_common.glsl glass_sky_keep(k)` - a pane passes on alpha x the luminance of what of the background gets through it
+  (absorption, tint, 1 - its reflection's share; shards and cracked panes the same: `glass.frag`, `glass_pane.frag`), as
+  the FX already "multiply it down to transmittance". Checked: the bus at the tower (`story9_bus_windows.png`: the car park
+  and sky through both sides, no red), the apartment's window (`story9_window.png`, unchanged look).
+- **The ending's sound**: the score was at 0.3 from 75.5 (music_vol); now 0.6, plus the scene's own sounds, made with
+  ffmpeg into `assets/story/`: `steps_hard.ogg` / `steps_soft.ogg` (the game's step sounds at a walk, `follow @ritler`
+  while he walks: stone in the lobby, carpet upstairs), `lift_chime.ogg` (two bell tones, at each landing),
+  `lift_hum.ogg` (the ride), `city_air.ogg` (brown + pink noise, the city and the wind at the apartment's glass). The doors
+  make their own sounds. Measured on the recording: lift to door -24.3 -> -15.4 LUFS, the window -20.6 -> -15.0; the rest
+  unchanged (part 1 -21.4, bus -14.9, coast -16.0, rocket -15.8, tower -15.9, flashback -13.4, lobby -15.5); the whole
+  -16.1 -> -15.1, peak -0.6 dBFS (in the AAC; the output's limiter is at -1). Not listened to.
+- **Shot 18 (the call)**: from beside the doors against the core wall, 32 mm f/2: he walks up into the left third, his
+  face three-quarters to the lens; the car is not in frame (its light only). **Shot 20 (the ride)**: 40 mm, level, 0.35 m in
+  from the doors (the closing leaf crossed the lens in real time), turned a little away from the ceiling lamp: it is out of
+  the picture. **Shot 21 (floor 33)**: the bloom round his head was the car's ceiling lamp in the car's BACK MIRROR - an
+  exposure change did not touch it (tried -1.3 and -2.0). The lens is 2.4 m up now, over the lamp: its mirror image lies
+  above his head. **Shot 22 (his door)**: the door is a pair of leaves swinging in to both sides; the lens is on the
+  doorway's axis, so they open away to the picture's sides and he walks down the middle. **Shot 8 (the rocket)**: the sun
+  right behind it (3 degrees up at 280), haze 0.9 for this shot (at 245 m the haze's glow made it pale), key 0.3 fill 0.25:
+  a dark rocket and gantry against the orange sky. The pylons still stand at the left edge (a pan that clears them loses
+  the sun's side; a longer lens cut the bus off).
+- Recording `build/trshot/intro_r9.mp4` (854x480, 104.4 s). Pictures `build/trshot/story9_bus_windows.png`, `_lift_call`,
+  `_lift_ride`, `_corridor`, `_door`, `_rocket`, `_window`.
+- **Still weak**: as floor 33's lift doors open (86.0 - 87.5) the car's light floods the picture before the eye adapts; the
+  apartment's walls by the door and the window shot are bright (the default exposure there); the ride's floor counter is the
+  tower's open item; the rocket still looks a little grey in its upper half; the lobby's call shot no longer shows the car.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

@@ -315,5 +315,5 @@ void main() {
     col *= 1.0 - 0.55 * core * line;                           // the dark middle of a crack seen close
     col = mix(col, pale * 1.05 + sun * 0.06, clamp(frost, 0.0, 1.0) * 0.5);
     col = mix(col, pale * 1.35 + sun * (0.20 + 0.5 * glint), clamp(rim, 0.0, 1.0) * 0.9);
-    outColor = vec4(col, behind.a);
+    outColor = vec4(col, behind.a * glass_sky_keep(glass_absorb(ndv) * (1.0 - fres) * (1.0 - clamp(frost, 0.0, 1.0) * 0.5) * (1.0 - clamp(rim, 0.0, 1.0) * 0.9)));     // (glass_common.glsl glass_sky_keep)
 }

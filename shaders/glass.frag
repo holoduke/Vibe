@@ -247,7 +247,7 @@ void main() {
         float fc = 0.015 + 0.35 * pow(1.0 - clamp(dot(Nd, V), 0.0, 1.0), 6.0) + 0.10 * drops.w;
         c = mix(c, glass_reflection(vWorld, Rc, pc.prev_mvp, uv, 0.0), fc);
         c = car_crack(c, N, dist * 1.2 * scene.viewport.w);
-        outColor = vec4(c, thru.a);
+        outColor = vec4(c, thru.a * glass_sky_keep(mix(vec3(0.965, 0.98, 0.975), vec3(0.90, 0.945, 0.935), pow(1.0 - ndv, 2.0)) * (1.0 - fc)));
         return;
     }
 
@@ -259,6 +259,7 @@ void main() {
     // Tinted (privacy) glass (grass_params.w, internal.h glass_shade; the bus's windows): lets a
     // sixth of the light through, a cool grey - the inside reads dim, the reflections stay.
     col *= mix(vec3(1.0), vec3(0.15, 0.17, 0.18), clamp(pc.grass_params.w, 0.0, 1.0));
+    vec3 thru_k = glass_absorb(ndv) * mix(vec3(1.0), vec3(0.15, 0.17, 0.18), clamp(pc.grass_params.w, 0.0, 1.0));     // (what of the background gets through: glass_sky_keep)
 
     // ---- on it ----
     float fres = glass_fresnel(ndv);
@@ -273,7 +274,7 @@ void main() {
         float e = min(min(vUv.x, vUv.y), 1.0 - vUv.x - vUv.y);
         float edge = 1.0 - smoothstep(0.0, 0.085, e);
         col = mix(col, (sky * 0.75 + glass_sunlight() * 0.22) * vec3(0.80, 1.0, 0.93), edge * 0.7);
-        outColor = vec4(col, behind.a);
+        outColor = vec4(col, behind.a * glass_sky_keep(thru_k * vec3(0.80, 0.93, 0.88) * (1.0 - clamp(fres + 0.14, 0.0, 1.0)) * (1.0 - edge * 0.7)));
         return;
     }
     // (the scene mirrored where it is on the screen; else the room - eye indoors, grass_params.x -
@@ -281,11 +282,12 @@ void main() {
     vec3 Nd = normalize(N + drops.xyz);
     vec3 Rd = reflect(-V, Nd);
     env = glass_reflection(vWorld, Rd, pc.prev_mvp, uv, pc.grass_params.x);
-    col = mix(col, env, clamp(glass_fresnel(clamp(dot(Nd, V), 0.0, 1.0)) + 0.08 * drops.w, 0.0, 1.0));
+    float f_on = clamp(glass_fresnel(clamp(dot(Nd, V), 0.0, 1.0)) + 0.08 * drops.w, 0.0, 1.0);
+    col = mix(col, env, f_on);
     col += glass_glint(Rd, 260.0, 14.0, 20.0, 0.10) * drops.w;          // (a drop's spark of sun)
     // A window is never spotless: a breath of dust, seen where the light rakes it.
     float dust = fract(sin(dot(floor(vUv * 37.0), vec2(12.9898, 78.233))) * 43758.5453);
     col += sky * 0.012 * dust * (0.4 + 0.6 * (1.0 - ndv));
     col = car_crack(col, N, dist * 1.2 * scene.viewport.w);
-    outColor = vec4(col, behind.a);
+    outColor = vec4(col, behind.a * glass_sky_keep(thru_k * (1.0 - f_on)));
 }
