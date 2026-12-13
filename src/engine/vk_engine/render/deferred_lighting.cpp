@@ -16,6 +16,7 @@
 #include "engine/vk_engine/state/lights.h"
 #include "engine/vk_engine/render/light_vis_lamps.h"
 #include "engine/vk_engine/render/lamp_denoise.h"
+#include "engine/vk_engine/render/refl_denoise.h"
 #include "engine/vk_pipelines.h"
 
 #include <algorithm>
@@ -58,7 +59,7 @@ void VulkanEngine::init_deferred_lighting() {
         // SAD gap on indoor / shadow-side surfaces. Image is in GENERAL
         // layout when cube.frag writes via imageStore — sampler2D reads
         // are allowed from GENERAL.
-        VkDescriptorSetLayoutBinding b[49]{};
+        VkDescriptorSetLayoutBinding b[52]{};
         b[0].binding = 0;
         b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         b[0].descriptorCount = 1;
@@ -146,11 +147,13 @@ void VulkanEngine::init_deferred_lighting() {
         b[44] = b[9]; b[44].binding = 44;
         // 45..48: the lamps' shadow filter (lamp_denoise.cpp): the lighting pass's record, the two histories, the lit picture
         for (int i = 45; i < 49; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
+        // 49..51: the glossy reflection filter (refl_denoise.cpp): the lighting pass's record, the two histories
+        for (int i = 49; i < 52; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
         for (auto& e : b) e.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
         VkDescriptorSetLayoutCreateInfo dlci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 49, .pBindings = b,
+            .bindingCount = 52, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
                                               &deferred_lighting_desc_layout_),
@@ -240,6 +243,7 @@ void VulkanEngine::destroy_deferred_lighting() {
     light_port_destroy(allocator_);
     light_vis_destroy(device_, allocator_);
     lamp_dn_destroy(device_, allocator_);
+    refl_dn_destroy(device_, allocator_);
     if (deferred_lighting_pipeline_) {
         vkDestroyPipeline(device_, deferred_lighting_pipeline_, nullptr);
         deferred_lighting_pipeline_ = VK_NULL_HANDLE;
@@ -284,6 +288,10 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     if (lamp_dn_stale(render_extent_)) {      // (the lamps' shadow filter's pictures: lamp_denoise.cpp)
         wait_gpu_frames_idle();
         lamp_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
+    }
+    if (refl_dn_stale(render_extent_)) {      // (the glossy reflection filter's pictures: refl_denoise.cpp)
+        wait_gpu_frames_idle();
+        refl_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
     }
     // Refresh descriptor set every frame (cheap — 6 writes). Could be
     // pinned at staging-target recreate; doing it every frame keeps
@@ -496,12 +504,16 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(lv_list))) * 1099511628211ull;
         // (45..48: the lamps' shadow filter - lamp_denoise.cpp; 48 the lit picture itself, as a storage image)
-        VkImageView dn_views[4];
+        VkImageView dn_views[7];
         lamp_dn_bindings(dn_views);
-        dn_views[3] = lamp_dn_active() ? staging_color_view_ : dn_views[1];
-        VkDescriptorImageInfo dn_ii[4];
-        VkWriteDescriptorSet dw[4]{};
-        for (int i = 0; i < 4; ++i) {
+        dn_views[3] = (lamp_dn_active() || refl_dn_active()) ? staging_color_view_ : dn_views[1];
+        // (49..51: the glossy reflection filter - refl_denoise.cpp)
+        VkImageView rf_views[3];
+        refl_dn_bindings(rf_views);
+        VkDescriptorImageInfo dn_ii[7];
+        VkWriteDescriptorSet dw[7]{};
+        for (int i = 0; i < 7; ++i) {
+            if (i >= 4) dn_views[i] = rf_views[i - 4];
             dn_ii[i] = { VK_NULL_HANDLE, dn_views[i], VK_IMAGE_LAYOUT_GENERAL };
             dw[i] = w[9]; dw[i].dstBinding = uint32_t(45 + i); dw[i].pImageInfo = &dn_ii[i];
             sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(dn_views[i]))) * 1099511628211ull;
@@ -510,7 +522,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             wait_gpu_frames_idle();   // the in-flight frame may still use the set
             vkUpdateDescriptorSets(device_, 32, w, 0, nullptr);
             vkUpdateDescriptorSets(device_, 12, lw, 0, nullptr);
-            vkUpdateDescriptorSets(device_, 4, dw, 0, nullptr);
+            vkUpdateDescriptorSets(device_, 7, dw, 0, nullptr);
             deferred_desc_sig_ = sig;
         }
     }
@@ -533,6 +545,8 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &hb, 0, nullptr, 0, nullptr);
     }
     lamp_dn_begin(cmd);      // (the lamps' shadow filter: this frame's record cleared - lamp_denoise.cpp)
+    const bool refl_rr = dlss_rr_active() && rt_.dlss_rr_low_samples;      // (Ray Reconstruction denoises the glossy ray itself: deferred_lighting.frag rr_q)
+    refl_dn_begin(cmd, refl_rr);      // (the glossy reflection filter: this frame's record cleared - refl_denoise.cpp)
     // Transition staging_color into COLOR_ATTACHMENT layout.
     vkinit::transition_image(cmd, staging_color_image_,
                               VK_IMAGE_LAYOUT_UNDEFINED,
@@ -630,14 +644,15 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     // garbage in the downstream blit on NVIDIA — vkCmdBlitImage requires
     // a TRANSFER_SRC_OPTIMAL (or GENERAL) source layout.
     // THE LAMPS' SHADOW, FILTERED (lamp_denoise.cpp, lamp_shadow_dn.comp): the lit picture corrected in place first.
-    if (lamp_dn_active()) {
+    if (lamp_dn_active() || (refl_dn_active() && !refl_rr)) {
         prof_mark(cmd, "deferred_lighting_main");
         vkinit::transition_image(cmd, staging_color_image_,
                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
-        lamp_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_);
+        if (lamp_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_)) prof_mark(cmd, "lamp_dn");
+        // THE GLOSSY REFLECTION, FILTERED (refl_denoise.cpp, refl_dn.comp): after the lamps' filter, on the path without RR.
+        if (refl_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, refl_rr)) prof_mark(cmd, "refl_dn");
         vkinit::transition_image(cmd, staging_color_image_,
                                   VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        prof_mark(cmd, "lamp_dn");
     } else
     vkinit::transition_image(cmd, staging_color_image_,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,

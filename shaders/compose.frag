@@ -1952,6 +1952,17 @@ void main() {
         // through the midtones, f(1) = peak / paper), then BT.709 ->
         // BT.2020, scale to nits and PQ-encode (SMPTE ST 2084).
         float P = max(pc.tone.w / pc.tone.z, 1.0);
+        // THE SKY IS NOT A HIGHLIGHT (2026-12-13, agent "render": "a flat band of pure white over the horizon", from the
+        // ground and from floor 33). The expansion below is for highlights - a lamp, a glint, the sun. The clear sky near the
+        // horizon is a broad, smooth area at 0.85 - 0.97 of the SDR curve; stretched by it to 2 - 5 x paper white (up to the
+        // display's peak) with its channels already at 1, the last ten degrees over the horizon came out as one flat white
+        // band at several hundred nits - in the picture (and the screenshots, which clip above paper white) the same white.
+        // The sky's share of a pixel keeps the SDR grading (paper-relative: a bright, graded haze); only the sun and the glow
+        // round it (about 6 degrees) are still expanded. Geometry is untouched.
+        if (edge_w > 0.0) {
+            float sun_k = smoothstep(0.995, 0.99996, dot(view_ray(gl_FragCoord.xy * pc.viewport.zw), normalize(pc.sun_dir.xyz)));
+            P = mix(P, mix(1.0, P, sun_k), clamp(edge_w, 0.0, 1.0));
+        }
         float Y = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
         float y = clamp(Y, 0.0, 1.0);
         float y4 = y * y; y4 *= y4;

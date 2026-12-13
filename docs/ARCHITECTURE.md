@@ -4945,6 +4945,32 @@ term for one pixel of each 2 x 2 a frame, in turn, and dispatches its shadow / o
 - **Cost** (RTX, DLSS RR, 640 x 360 inside, the food court): 0.05 - 0.09 ms (`lamp_dn` in gpu-passes); the lighting pass
   unchanged (0.77 ms). `VIBE_LAMP_DN=0`: off.
 
+### The glossy reflection's filter (2026-12-13, agent "render"): one reflection ray a pixel, denoised without RR
+- **What it fixes.** The lighting pass traces ONE GGX-sampled glossy reflection ray a pixel ("Ray-traced glossy
+  reflections"). Ray Reconstruction denoises it on its path; on the other paths (FSR on AMD, DLSS without RR) the upscaler
+  kept it as grain on every polished metal, glossy stone and car paint - the tower's lift steel and brass, the lobby's dark
+  wall and floor. The firefly hold and stratified samples of "tower2" only made it finer.
+- **How** (`vk_engine/render/refl_denoise.cpp`, `shaders/refl_dn.comp`; `deferred_lighting.frag` "THE GLOSSY REFLECTION,
+  FILTERED"). The lighting pass leaves per pixel what the ray brought (raw radiance), the roughness, and the reflection's
+  weight in the picture k = rt_w x Fresnel (car paint: the coat's) x occlusion x the shade x what haze and fog leave
+  (binding 49, rgba32ui, cleared each frame; not for mirrors under 0.06, skin, hair, eyes, cloth, the mouth, mesh asphalt,
+  first-person people). A compute pass after the lamps' filter, on the lit picture in place (binding 48): the raw radiance
+  of the alike pixels of a 3 x 3 (same plane, facing, roughness; 1 - 3 px apart by roughness), each weighted 1 / (1 + luma)
+  so one bright sample does not make a blot; blended with this point's own of last frame (reprojected by the surface,
+  bilinear over the taps whose view depth agrees; up to 1/16 new a frame on rough metal, 1/3 near a mirror; bindings 50/51 by
+  turn, rgba32ui: rgb + frames as halves, view depth); the history clamped to the 3 x 3's mean +- 1.25 sigma (a change in
+  what is mirrored - the camera moved, a car passed - is taken at once: no ghost) and its length cut to 3 when it was clamped
+  hard. Back: lit += k x (filtered - raw).
+- **Rules.** Only the reflection ray's radiance is smoothed; the env gradient, Fresnel and occlusion stay the pixel's own. A
+  new factor applied to `spec_ambient` after the ray must go into `rf_k` too (or set it to 0 for that material). The pass
+  does not run while Ray Reconstruction is on (`dlss_rr_active() && dlss_rr_low_samples` = the shader's `rr_q`): that path is
+  unchanged. `VIBE_REFL_DN=0`: off.
+- **Measured** (RX 9070 XT, FSR 3 + frame generation, 1280 x 720, the owner's settings): `refl_dn` 0.06 ms in the lobby by the
+  lifts, the lighting pass +0.08 - 0.16 ms for the record (4.90 -> 4.98 third person, 5.65 -> 5.81 first person); frame
+  sum +0.12 - 0.29 ms. Pictures
+  `build/trshot/render_r1_off_day_0` / `_on_day_0` (lobby, still), `render_r1_mov_off_0` / `_mov_on_0` (moving camera:
+  no ghost), `render_refl_*` (first person at the lift).
+
 ### The renderer round of 2026-12-04: measured first, then three fixes
 
 Asked: "optimise the renderer further; see how the reference game does various parts." Measured first, with nothing
@@ -16966,7 +16992,20 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   last few degrees over the horizon pass the tone curve's white at the fixed exposure the owner plays with. From the ground
   hills and trees hide it; from floor 33 nothing does. A luminance roll-off of the sky in `compose.frag atmo_sky` was
   tried and changed nothing in the picture (so the clipping comes after it: exposure / local tone mapping / the FSR path's
-  sky fill) - taken out again. Open.
+  sky fill) - taken out again. FOUND AND FIXED (2026-12-13, agent "render"): it is the HDR10 OUTPUT (`hdr_output = 1`, the
+  owner's setting; compose.frag's HDR branch), not the sky, the exposure or a pass before - "The sky is not an HDR highlight"
+  below.
+- **The sky is not an HDR highlight (2026-12-13, agent "render").** compose.frag's HDR10 branch expands the SDR picture's
+  highlights toward the display peak, y / (1 - (1 - 1 / P) y^4) on luminance (P = peak / paper: 1000 / 200 = 5). It is meant
+  for lamps, glints and the sun; the clear sky over the horizon sits at y 0.85 - 0.97 of the SDR curve, a broad smooth area
+  whose channels are already at 1, and came out at 2 - 5 x paper white: one flat white band of several hundred nits over the
+  last ten degrees. The screenshots (screenshot.cpp: paper-relative, clipped above paper white) showed it as (255, 255, 255).
+  Why nothing upstream changed it: every edit before the tone curve only moved values the expansion then pushed over the
+  peak anyway (and a stage probe in compose's 8-bit branch never ran: the HDR branch returns before it). Now the sky's share of
+  a pixel keeps its SDR grading (P = 1, paper-relative); only the sun and the glow within ~6 degrees of it are expanded.
+  Geometry, SDR output and the sun are unchanged. Pictures `build/trshot/render_sky_before_*` / `render_sky_after_*` (car
+  park and floor 33, noon and low sun, AMD PC, the owner's settings in the first person), `render_sky_after_sdr_*` (SDR).
+  Cost: none measurable (a dot product for sky pixels).
 - **The car's ceiling** (the story's wish, round 8: it bloomed over the actor's head): the panel is `g_l_ceil` (a third
   of `g_light`'s glow, a smaller diffuser) and its lamp 0.6 instead of 0.9.
 - **The apartment furnished (tower2)**: upholstery is SCULPTED (`soft` in `tower_inside.py`: rounded rings under a

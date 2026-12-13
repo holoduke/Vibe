@@ -1,0 +1,134 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// THE GLOSSY REFLECTION, FILTERED (2026-12-13, agent "render"; vk_engine/render/refl_denoise.cpp; docs/ARCHITECTURE.md
+// "The glossy reflection's filter"). Runs right after the lighting pass (and the lamps' shadow filter), over its picture
+// (binding 48, in place), on the path WITHOUT Ray Reconstruction only.
+//
+// The lighting pass traces ONE glossy reflection ray a pixel (deferred_lighting.frag "Ray-traced glossy reflections").
+// Ray Reconstruction denoises it on its path; without it the upscaler kept it as grain on every polished metal, stone
+// and car paint. The lighting pass leaves per pixel what the ray brought (raw) and its weight in the picture (k: the
+// reflection's share x Fresnel x occlusion x what the haze and fog leave) - binding 49. Here, the usual recipe kept small:
+//   * space:  the raw radiance of the alike pixels of the 3 x 3 round this one (the same plane, facing and roughness),
+//             spaced 1 - 3 px by roughness (a near mirror takes only close neighbours), each weighted down by its
+//             brightness (1 / (1 + luma): a single bright sample - a lamp's lens met by one ray - does not make a blot);
+//   * time:   blended with this point's own of last frame (reprojected through last frame's matrix, bilinear over the
+//             taps whose view depth agrees), up to 1/16 new a frame on a rough metal, 1/3 near a mirror;
+//   * clamp:  the history held within the neighbourhood's mean +- 1.25 sigma (colour, the 3 x 3's raw values) - what the
+//             surface mirrors changed (the camera moved, a car passed): taken at once, no ghost;
+//   * back:   lit += k x (filtered - raw).
+// The history (binding 50/51 by turn, rgba32ui): rgb + frames (halves), the view depth (float bits).
+#include "depth_conv.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "scene_ubo.glsl"
+layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
+layout(set = 0, binding = 4) uniform sampler2D u_depth;
+layout(push_constant) uniform PC {
+    mat4 inv_vp;
+    mat4 prev_vp;
+    vec4 light_pos[4];
+    vec4 light_col[4];
+} pc;
+layout(set = 0, binding = 48, rgba16f) uniform image2D u_lit;
+layout(set = 0, binding = 49, rgba32ui) uniform readonly uimage2D u_rf_aux;
+layout(set = 0, binding = 50, rgba32ui) uniform uimage2D u_rf_h0;
+layout(set = 0, binding = 51, rgba32ui) uniform uimage2D u_rf_h1;
+
+const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 octa_decode(vec2 e) {
+    e = e * 2.0 - 1.0;
+    vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+    float t = max(-n.z, 0.0);
+    n.x += (n.x > 0.0) ? -t : t;
+    n.y += (n.y > 0.0) ? -t : t;
+    return normalize(n);
+}
+
+// A pixel's record of this frame (cleared to 0 before the lighting pass: k = 0 is "none").
+bool rf_load(ivec2 p, out vec3 raw, out float r, out vec3 k) {
+    uvec4 q = imageLoad(u_rf_aux, p);
+    vec2 a = unpackHalf2x16(q.x), b = unpackHalf2x16(q.y), c = unpackHalf2x16(q.z), d = unpackHalf2x16(q.w);
+    raw = vec3(a, b.x); r = b.y; k = vec3(c, d.x);
+    return dot(k, kY) > 1e-6;
+}
+
+vec3 rf_world(ivec2 p) {
+    vec2 uv = (vec2(p) + 0.5) * scene.viewport.zw;
+    vec4 w = pc.inv_vp * vec4(uv * 2.0 - 1.0, texelFetch(u_depth, p, 0).r, 1.0);
+    return w.xyz / w.w;
+}
+
+uvec4 rf_hist_load(ivec2 p, bool odd) { return odd ? imageLoad(u_rf_h0, p) : imageLoad(u_rf_h1, p); }
+void  rf_hist_store(ivec2 p, bool odd, uvec4 h) { if (odd) imageStore(u_rf_h1, p, h); else imageStore(u_rf_h0, p, h); }
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(scene.viewport.xy + 0.5);
+    if (px.x >= size.x || px.y >= size.y) return;
+    bool odd = (scene.rt_flags.w & 1) != 0;
+    vec3 raw0, k0; float r0;
+    if (!rf_load(px, raw0, r0, k0)) { rf_hist_store(px, odd, uvec4(0u)); return; }
+    vec3  P = rf_world(px);
+    vec3  N = octa_decode(texelFetch(u_gbuffer1, px, 0).xy);
+    float vd = (scene.lp_vp * vec4(P, 1.0)).w;
+
+    // last frame's at this point (bilinear over the taps that saw the same surface)
+    vec4 h = vec4(0.0);
+    vec4 pclip = pc.prev_vp * vec4(P, 1.0);
+    if (pclip.w > 1e-3) {
+        vec2 sp = ((pclip.xy / pclip.w) * 0.5 + 0.5) * scene.viewport.xy - 0.5;
+        ivec2 b = ivec2(floor(sp)); vec2 f = sp - vec2(b);
+        float hw = 0.0;
+        for (int i = 0; i < 4; ++i) {
+            ivec2 q = b + ivec2(i & 1, i >> 1);
+            if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+            uvec4 t = rf_hist_load(q, odd);
+            vec2 t0 = unpackHalf2x16(t.x), t1 = unpackHalf2x16(t.y);
+            float tvd = uintBitsToFloat(t.z);
+            if (t1.y < 0.5 || abs(tvd - pclip.w) > 0.03 * pclip.w + 0.02) continue;
+            float w = ((i & 1) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y) + 1e-4;
+            h += vec4(t0, t1) * w; hw += w;
+        }
+        h = hw > 0.05 ? h / hw : vec4(0.0);
+    }
+
+    // the alike pixels round it
+    int   stp = r0 < 0.15 ? 1 : (r0 < 0.3 || h.w >= 4.0 ? 2 : 3);
+    float tol = 0.01 + 0.004 * vd * float(stp);
+    vec3  cs = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
+    float ws = 0.0, ns = 0.0;
+    for (int dy = -1; dy <= 1; ++dy)
+    for (int dx = -1; dx <= 1; ++dx) {
+        ivec2 q = px + ivec2(dx, dy) * stp;
+        if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+        vec3 raw, k; float r;
+        if (!rf_load(q, raw, r, k)) continue;
+        float w = (dx == 0 ? 1.0 : 0.5) * (dy == 0 ? 1.0 : 0.5);
+        if (dx != 0 || dy != 0) {
+            if (abs(dot(N, rf_world(q) - P)) > tol) continue;
+            w *= pow(max(dot(N, octa_decode(texelFetch(u_gbuffer1, q, 0).xy)), 0.0), 32.0);
+            w *= exp(-abs(r - r0) * 12.0);
+            if (w < 0.02) continue;
+        }
+        m1 += raw; m2 += raw * raw; ns += 1.0;
+        w /= 1.0 + dot(raw, kY);
+        cs += raw * w; ws += w;
+    }
+    vec3 sp_mean = cs / max(ws, 1e-6);
+    m1 /= ns; m2 /= ns;
+    vec3 sig = sqrt(max(m2 - m1 * m1, vec3(0.0)));
+
+    // over time: more frames the rougher (a near mirror changes with every step of the eye)
+    float nmax = mix(2.0, 15.0, smoothstep(0.08, 0.35, r0));
+    float n = min(h.w, nmax);
+    vec3  hc = clamp(h.rgb, max(m1 - 1.25 * sig, vec3(0.0)), m1 + 1.25 * sig);
+    if (n > 0.0 && dot(abs(hc - h.rgb), kY) > 0.25 * dot(sig, kY) + 1e-4) n = min(n, 3.0);      // (the history went past the neighbourhood: a short one)
+    vec3  outc = mix(hc, sp_mean, 1.0 / (n + 1.0));
+    rf_hist_store(px, odd, uvec4(packHalf2x16(min(outc.rg, vec2(60000.0))), packHalf2x16(vec2(min(outc.b, 60000.0), n + 1.0)),
+                                 floatBitsToUint(vd), 0u));
+
+    // the pixel's reflection replaced by the filtered one
+    vec4 c = imageLoad(u_lit, px);
+    c.rgb = max(c.rgb + k0 * (outc - raw0), vec3(0.0));
+    imageStore(u_lit, px, c);
+}

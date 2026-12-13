@@ -496,6 +496,13 @@ bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], 
 // x: E.rg, y: E.b U.r, z: U.gb (halves), w: the diffuse albedo x what the haze and fog leave of it (unorm8 rgb) + the frame & 255.
 // A dummy 8 x 8 picture is bound while the filter is off (VIBE_LAMP_DN=0): nothing is written then.
 layout(set = 0, binding = 45, rgba32ui) uniform writeonly uimage2D u_ld_aux;
+// THE GLOSSY REFLECTION, FILTERED (2026-12-13, agent "render"; render/refl_denoise.cpp, shaders/refl_dn.comp). Without
+// Ray Reconstruction the one glossy ray a pixel stayed as grain on polished metal, stone and paint. This pass leaves per
+// pixel what that ray brought (rf_raw) and how much of it reaches the picture (rf_k: the reflection's weight - rt_w x
+// Fresnel x occlusion x the shade, the haze and fog after it); the filter averages the ray's radiance over alike pixels and
+// over frames and puts back lit += rf_k x (filtered - raw). x: raw.rg, y: raw.b roughness, z: k.rg, w: k.b (halves).
+// Only on the path without Ray Reconstruction (that one denoises the ray itself); a dummy 8 x 8 picture otherwise.
+layout(set = 0, binding = 49, rgba32ui) uniform writeonly uimage2D u_rf_aux;
 
 void dl_main() {
     vec2 uv = vUv;
@@ -1854,6 +1861,7 @@ void dl_main() {
     // Specular ambient: sky / ground radiance in the reflection direction
     // through the split-sum env BRDF, occluded by sky visibility + AO.
     vec3 spec_ambient;
+    vec3 rf_raw = vec3(0.0), rf_k = vec3(0.0); float rf_r = 0.0;      // (THE GLOSSY REFLECTION, FILTERED: binding 49)
     {
         vec3  Rr   = reflect(-Vv, N);
         float up_r = smoothstep(-0.15, 0.35, Rr.y);
@@ -1976,6 +1984,7 @@ void dl_main() {
                 env = mix(env, refl, rt_w);
                 so  = mix(so, so_rt, rt_w);
                 spec_ambient = env * F_env * ms_comp * so;
+                if (!rr_q) { rf_raw = refl; rf_r = rr_r; rf_k = rt_w * so * (cpaint ? vec3(cc_Fe) : F_env * ms_comp); }
             } else {
                 spec_ambient = env * F_env * ms_comp * so;
             }
@@ -2624,6 +2633,10 @@ void dl_main() {
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
+    // (THE GLOSSY REFLECTION, FILTERED: only where spec_ambient is still the ray's - not skin, hair, eyes, cloth, the mouth,
+    //  asphalt on a mesh, people in the first person - and with what multiplied it since)
+    if (pfx || road_mesh || material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || material_id == 17) rf_k = vec3(0.0);
+    rf_k *= people_shade;
     // ASPHALT ON A MESH: the ground's last two steps (terrain_rm_main_gi.glsl "Final-colour AO multiplier" and
     // "Contrast" - KEEP IN STEP): the occlusion on the whole pixel by the 'AO final strength', then the raymarched
     // ground's contrast curve about the brightness of average ground under this sun and sky.
@@ -2840,6 +2853,14 @@ void dl_main() {
         imageStore(u_ld_aux, ivec2(gl_FragCoord.xy),
                    uvec4(packHalf2x16(min(ld_e.rg, vec2(60000.0))), packHalf2x16(min(vec2(ld_e.b, ld_u.r), vec2(60000.0))),
                          packHalf2x16(min(ld_u.gb, vec2(60000.0))), packUnorm4x8(vec4(clamp(ld_d, 0.0, 1.0), ld_st))));
+    }
+    // THE GLOSSY REFLECTION, FILTERED (binding 49): this pixel's ray and its weight in the picture (the haze and fog since).
+    // Mirrors (under 0.06) are left as they are: their ray is nearly the same every frame.
+    if (rf_r >= 0.06 && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && imageSize(u_rf_aux).x >= int(scene.viewport.x + 0.5)) {
+        vec3 rk = rf_k * ground_haze_ext(cam_dist) * (1.0 - ld_fog);
+        vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
+        imageStore(u_rf_aux, ivec2(gl_FragCoord.xy),
+                   uvec4(packHalf2x16(rr.rg), packHalf2x16(vec2(rr.b, rf_r)), packHalf2x16(rk.rg), packHalf2x16(vec2(rk.b, 0.0))));
     }
     // THE SKIN'S HIGHLIGHT (2026-12-08 "skinlit"): the light under the skin (skin_blur.frag) spreads the DIFFUSE light,
     // not the oil's highlight on top - blurred with it, the sheen and every pore's glint were smeared, and red more than
