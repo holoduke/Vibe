@@ -395,6 +395,7 @@ float spec_occlusion(float NoV, float ao, float r) {
 #include "people_light.glsl"   // people close up: hair strands, cloth sheen (and people_gbuf.glsl: what gbuffer1.b holds for them)
 #include "people_caps.glsl"    // people's capsules: the shade people give (engine/people_caps.h)
 #include "people_ao.glsl"      // people's fine occlusion from the depth picture (round two, 2026-12-07)
+#include "ground_contact_ao.glsl"   // the ground's shade round a stone's foot, from the depth picture (the stone carpet, round 2)
 #include "metal_finish_light.glsl"   // brushed metal (material 15): the anisotropic lobe about the brush's direction
 
 // Distance-LOD sample reducer — same as cube.frag's lod_samples. Close
@@ -999,6 +1000,14 @@ void dl_main() {
         // (kept apart from the occlusion: a floor indoors is lit by bounce light and by what it mirrors, which the
         //  occlusion does not touch - as part of it the shade did not show at all)
         people_shade = mix(1.0, shade, 1.0 - smoothstep(45.0, 70.0, cam_dist));
+    }
+    // THE GROUND ROUND A STONE (ground_contact_ao.glsl; the stone carpet, round 2): the soil at a stone's foot is in its
+    // shade - the occlusion (the sky's light) and, half of it, the soil's own colour (damp and sheltered there).
+    // scene.rm_perf.x bit 131072 (VIBE_NO_GROUND_CONTACT_AO=1): off.
+    if (material_id == 3 && cam_dist < 30.0 && (int(scene.rm_perf.x) & 131072) == 0) {
+        float gca = mix(ground_contact_ao(world_pos, N, uv), 1.0, smoothstep(20.0, 30.0, cam_dist));
+        ao *= gca;
+        albedo *= mix(1.0, gca, 0.5);
     }
     // The bent direction: the mean open direction, as a turn of the normal away from what the
     // rays found occluded (taken against the mean of all the rays' directions, so that a fully

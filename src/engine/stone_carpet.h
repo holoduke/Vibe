@@ -73,7 +73,7 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
     scr *= sstep(0.34f, 0.60f, noise(x, z, 0.19f, 57.0f, 57.0f) * 0.7f + noise(x, z, 0.71f, 11.0f, 11.0f) * 0.3f);
     const float rock   = sstep(0.15f, 0.6f, rockw);
     const float patchy = sstep(0.35f, 0.75f, noise(x, z, 0.11f, 23.0f, 71.0f));
-    const float high   = sstep(62.0f, 82.0f, h) * (0.25f + 0.75f * patchy);
+    const float high   = sstep(75.0f, 95.0f, h) * (0.25f + 0.75f * patchy);      // (round 2: over the grass's line - 62 m put stones on the meadows by the mall)
     float w = std::fmax(scr, 0.65f * rock * (0.45f + 0.55f * patchy));
     w = std::fmax(w, std::fmax(0.45f * high, 0.55f * sand * (0.35f + 0.65f * patchy)));
     return std::fmin(std::fmax(w * hold, 0.0f), 1.0f);
@@ -82,6 +82,14 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
 inline float clump(float x, float z) { return sstep(0.25f, 0.70f, noise(x, z, 0.55f, 5.0f, 9.0f) * 0.65f + noise(x, z, 1.7f, 2.0f, 3.0f) * 0.35f); }
 // The share of candidates kept where the ground's weight is w and the clump c.
 inline float keep_share(float w, float c) { return w * (0.30f + 0.70f * c); }
+// (round 2: bare stretches between the stony ones - a 7 m patch noise; the placement multiplies the weight by it)
+inline float bare(float x, float z) { return 0.35f + 0.65f * sstep(0.30f, 0.62f, noise(x, z, 0.14f, 41.0f, 13.0f)); }
+// THE GROUND UNDER A STONE (round 2; tuft_place.comp carpet_kink / carpet_ground): the lower of the line between two
+// height samples and the two slopes carried in from either side - in a hollow's kink the kink, never over the line.
+inline float kink(float a, float b, float c, float d, float t) {
+    const float lin = b + (c - b) * t, l1 = b + (b - a) * t, l2 = c - (d - c) * (1.0f - t);
+    return std::fmin(lin, std::fmax(l1, l2));
+}
 
 // One candidate as tuft_place.comp carpet_place decides it, for the tests: given the ground the GPU reads there.
 struct Ground { float h = 0.0f, ny = 1.0f, wl = -100.0f, sand = 0.0f; bool hard = false; };      // hard: a road, paving, a building (the near-field bake's alpha 0, the rules picture's hard byte)
@@ -90,7 +98,7 @@ inline Stone decide(int cx, int cz, uint32_t cand, uint32_t kind, float x, float
     Stone s;
     s.size = size_of(hash01(cx, cz, 0x31000000u + cand, kind));
     if (g.hard) return s;
-    const float w = weight(x, z, g.h, g.ny, g.wl, g.sand);
+    const float w = weight(x, z, g.h, g.ny, g.wl, g.sand) * bare(x, z);
     if (w <= 0.01f) return s;
     if (hash01(cx, cz, 0x32000000u + cand, kind) >= keep_share(w, clump(x, z))) return s;
     s.there = true;

@@ -648,7 +648,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (K.lawn == 6) { static const char* tf = std::getenv("VIBE_TEST_FISH"); if (tf) P[2].x = std::clamp(float(std::atof(tf)), 0.0f, 1.0f); }
             // VIBE_TEST_KELP=1: kelp on any bed of its depth (not only rock) - a kelp forest to look at
             if (K.lawn == 5 && std::getenv("VIBE_TEST_KELP")) P[2].z = 1.0f;
-            if (K.lawn == 9 && std::getenv("VIBE_TEST_STONE_CARPET")) P[2].z = 1.0f;      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
+            if (K.lawn == 9 && std::getenv("VIBE_TEST_STONE_CARPET")) P[2].z = 1.0f;
+            if (K.lawn == 9 && std::getenv("VIBE_STONE_CARPET_R1")) P[2].y = 1.0f;      // VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) - the floating pebbles, to compare      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
             P[3] = glm::vec4(K.size0, K.size1, K.grow, 1.0f);
             if (K.lawn == 9) P[3] = glm::vec4(K.size0, K.size1, scarpet::kLod0Px, scarpet::kLod1Px);      // (the stone carpet: the levels' pixel limits)
             P[4] = glm::vec4(scatter_.tuft_cap_ext, float(K.species), K.room, float(K.lawn));

@@ -43,6 +43,7 @@ void main() {
     if (inPosScale.w < 0.0 && int(inUv.x + 0.5) == 40) {
         vec2 dd = base.xz - pc.model[0].xz;
         if (dot(dd, dd) > pc.model[0].w * pc.model[0].w) return;
+        if (-inPosScale.w < pc.model[0].w * 0.0017) return;      // (under 2.5 texels of this map: 2 cm in the near one, 8 cm in the 64 m one)
         float q = inRotTint.y;
         vec2  oe = vec2(floor(q / 2048.0), mod(q, 2048.0)) / 2047.0 * 2.0 - 1.0;
         vec3  up = normalize(vec3(oe.x, max(1.0 - abs(oe.x) - abs(oe.y), 0.05), oe.y));

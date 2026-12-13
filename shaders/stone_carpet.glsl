@@ -37,11 +37,13 @@ float scp_weight(vec2 xz, float h, float ny, float wl, float sand) {
     scr *= smoothstep(0.34, 0.60, scp_noise(xz, 0.19, vec2(57.0)) * 0.7 + scp_noise(xz, 0.71, vec2(11.0)) * 0.3);
     float rock   = smoothstep(0.15, 0.6, rockw);
     float patchy = smoothstep(0.35, 0.75, scp_noise(xz, 0.11, vec2(23.0, 71.0)));
-    float high   = smoothstep(62.0, 82.0, h) * (0.25 + 0.75 * patchy);
+    float high   = smoothstep(75.0, 95.0, h) * (0.25 + 0.75 * patchy);      // (round 2: over the grass's line)
     float w = max(scr, 0.65 * rock * (0.45 + 0.55 * patchy));
     w = max(w, max(0.45 * high, 0.55 * sand * (0.35 + 0.65 * patchy)));
     return clamp(w * hold, 0.0, 1.0);
 }
 float scp_clump(vec2 xz) { return smoothstep(0.25, 0.70, scp_noise(xz, 0.55, vec2(5.0, 9.0)) * 0.65 + scp_noise(xz, 1.7, vec2(2.0, 3.0)) * 0.35); }
 float scp_keep_share(float w, float c) { return w * (0.30 + 0.70 * c); }
+// (round 2: bare stretches between the stony ones - a 7 m patch noise; the placement multiplies the weight by it)
+float scp_bare(vec2 xz) { return mix(0.35, 1.0, smoothstep(0.30, 0.62, scp_noise(xz, 0.14, vec2(41.0, 13.0)))); }
 #endif

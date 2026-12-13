@@ -353,13 +353,12 @@ void VulkanEngine::render_clutter_shadow(VkCommandBuffer cmd) {
             // The small debris (species 19..29 - 27..29 the sea's strand line -, ground_fx): small contact shadows, in the near map only.
             if (layer == 1 && rt_.ground_debris)
                 for (int sp = 19; sp <= 29; ++sp) draw_plants_gpu(cmd, sp);
-            // THE STONE CARPET (species 37..44, 2026-12-13): the stones' shadows on the ground and on each other, in the near map
-            // (tuft_shadow.vert: tilted and sunk as scatter.vert draws them; not their coarsest level - the stones under 12 px, whose shadow is a few texels)
-            if (layer == 1 && rt_.ground_debris) {
-                pg_->draw_levels = 2;
+            // THE STONE CARPET (species 37..44, 2026-12-13): the stones' shadows on the ground and on each other - every
+            // level (round 2, the owner: "make sure pebbles are casting and receiving shadows"; round 1 left out the smallest
+            // on the screen), in the near map and the 64 m map (tuft_shadow.vert: tilted and sunk as scatter.vert draws them;
+            // in each map only the stones over 2.5 of its texels)
+            if (layer <= 1 && rt_.ground_debris)
                 for (int sp = ScatterSet::kStoneSpecies0; sp <= ScatterSet::kStoneSpecies1; ++sp) draw_plants_gpu(cmd, sp);
-                pg_->draw_levels = 3;
-            }
         }
         // The soldiers: in the sun's two maps, and in the flashlight's (not the one holding it).
         if (layer <= 2) draw_skinned_shadows(cmd, cvp, layer != 2);

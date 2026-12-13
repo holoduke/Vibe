@@ -10044,6 +10044,70 @@ height (as the debris), so on rough ground a small one can sink into or sit a ce
 seen: night, rain, snow, beyond the home tile, the AMD PC; not in the TLAS (no RT shadows/AO of their own); no collisions.
 
 
+### The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2")
+The owner, playing 75150c7b by the coast highway's bridge east of the mall (1494.6, 1674.2): "some stone pebbles are
+floating in the air" - and "make sure pebbles are casting and receiving shadows. make them blend better with nature".
+
+**Why they floated** (round 1's own pictures, `VIBE_STONE_CARPET_R1=1` against round 2 at his spot): the hard pieces on
+the ground - the carpet's stones and the GPU debris' pebbles, grit and stones (which share the rule) - were LIFTED by
+things the drawn ground near the eye does not have: (1) the open ground's hummocks (`grc_ground_h`, up to ~7 cm): the
+terrain raises those by screen-space displacement only, and that steps back round the eye; (2) the whole close relief
+(0.045 - 0.2 m) beside a highway, where `rm_ground_detail` keeps none on the asphalt and verge and half on the graded shelf
+to ~15 m out; (3) the height samples 1 m apart: their straight line runs over the toe of a cut, a fill, a ditch or a
+bank by up to a third of a metre; (4) round 1's extra 3 cm on rocky ground. And (5) round 1's "stony high ground" from
+62 m put the carpet on the green meadows round the mall (68 - 74 m), where a stone on turf with nothing round it reads
+as laid on top.
+**Fix** (`tuft_place.comp`): `carpet_ground` - per axis the lower of the samples' line and the two slopes carried in from
+either side (exact in a hollow's kink, the line on a crest, never over the drawn ground: `scarpet::kink`, tested);
+`carpet_relief_keep` - the relief's lift only where the drawn ground has it (the near-field bake's cut-outs scanned to
+16 m: none at a cut's edge, half to ~12 m; the station's and the castle car park's boxes as `rm_ground_detail`); a
+centimetre of margin; no hummock lift. The 3 cm stay on rock and scree only (the scans' relief IS marched there within
+9 m - without them the pebbles went under). The same for the debris' pebbles, grit and stones (twigs, leaves, needles,
+cones and litter lie as before). The stony high ground starts at 75 m (over the grass's line), the outcrops' ring is
+weaker (0.45). `VIBE_STONE_CARPET_R1=1`: round 1's heights, to compare.
+**Checked at the places** (no stones on paving, floors, footways, in buildings - the near-field bake's alpha and the rules
+picture's hard byte keep them off): the tow yard, the service station, the castle lane's car park, the works depot, the
+airfield's apron, the tower / hospital - none on any of them (`stones2_places_*`).
+
+**Shadows**: the stones cast into BOTH small-caster maps now, every level of detail (round 1: the near map only, not the
+smallest on the screen) - each map only the stones over 2.5 of its texels (2 cm in the 16 m map, 8 cm in the 64 m map:
+`tuft_shadow.vert`); the screen-space contact shadow toward the sun already caught the pebbles. Receiving: material 1 in
+the deferred pass - the ray-traced sun shadow (trees, buildings, the player), the small casters' maps, the sky.
+**The ground round a stone** (`shaders/ground_contact_ao.glsl`, called in `deferred_lighting.frag`): a ground pixel within
+30 m looks at 8 taps of the depth picture in a 16 cm disc and takes the share of its hemisphere that solid meshes'
+pixels hold (material 1, not foliage - the grass and the ground's own relief do not count): that darkens the occlusion
+and, half of it, the soil's colour - a soft shade round every stone's foot, pebbles too. `VIBE_NO_GROUND_CONTACT_AO=1`
+(rm_perf bit 131072): off.
+**Blending with nature** (`scatter.frag`): the grain from the rock scan's HEIGHT (pits darker, rims lighter) and only a
+fifth from its colour - the lichen blotches read as camouflage; the tone nearer the ground's own (60 % of its hue, x1.18);
+a stronger soil foot (to 55 % of half the height) with dirt thinning upward and moss creeping up on damp ground, the moss
+on the tops darker; matt like the ground, wet with it in rain (the fraction of `ripple_info.z` - round 1 read the snow's
+whole part as wetness). Bare stretches between stony ones (`scp_bare`, a 7 m patch noise, 0.35 .. 1), a third as many on
+the quarry's working floor (`quarry.h kPit`), and the grass gives way less (0.45 of the stones' share, was 0.8): blades
+stand among and over them. Round 6's kit stones on rocky ground (`objects.cpp` "STONES ON ROCKY GROUND" - the kit's
+big-boulder bake shrunk: the camouflage-blotched shards) are OFF while the carpet is on (`VIBE_ROCK_STONES=1` brings them
+back).
+
+**Not done / open**: the drawn ground's finest octaves (beyond the 9 of the samples) are not known on the GPU - the margin
+covers a centimetre, not more; a pebble can still sit under a hump of them. The contact shade counts any solid mesh's
+pixels (a wall's foot gets it too, over 16 cm). Night, rain and snow only reasoned, not seen.
+
+**Cost**: measured only where the run was clean (the rest of that run's views ran while the GPU was shared - 60 - 130 ms
+frames, the window behind another): scree looking down 5.43 -> 5.34 ms, stony level 5.00 -> 4.71 ms (frame sum, round 1 ->
+round 2, the same views and settings) - fewer stones pay for the contact shade and the second shadow map. Not measured
+cleanly: the contact shade's own cost (8 depth + 16 G-buffer taps a ground pixel within 30 m).
+**Pictures** (`build/trshot/stones2_*_pair.png`, left round 1 = 75150c7b, right round 2): at the owner's spot in his own
+settings (third person) `ownerspot`, `ownerspot_down`, `ownerspot_turned`, `ownerspot_crop` (round 1's dark stones on the
+turf, lifted; round 2: none on the meadow); the places `places_towyard`, `_station`, `_castlecarpark`, `_depot`,
+`_airfield`, `_tower` (nothing on any); the look, first person with the fixed test sun: `heathbank`, `rockyslope`,
+`rockyslope_down`, `scree`, `scree_down`, `quarry`, `sandstone`, `stonylevel`.
+**Honest judgement**: no stone stands over the ground any more in the pictures, the meadows are clear, the camouflage
+blotches are gone (round 6's kit stones off, the carpet's grain from the scan's height) and the stones take the ground's
+colour and its soil at the foot. The price: there are clearly FEWER stones (the bare stretches, the stony high ground
+from 75 m, the quarry's floor) and the small ones sit deeper - on the scree and the rocky slope the carpet reads less as
+a carpet than round 1's. The knobs: `scp_bare`'s floor (0.35) and `kCandidates`, if the owner wants more.
+
+
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 
 **SINCE 2026-12-11 the plot is 50 m further south (origin (1358.5, 70.5, 1734.5)), the layout is turned half round (the

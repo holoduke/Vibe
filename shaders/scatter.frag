@@ -186,12 +186,16 @@ void main() {
         vec3  aX = texture(u_albedo[45], tp.zy).rgb, aY = texture(u_albedo[45], tp.xz).rgb, aZ = texture(u_albedo[45], tp.xy).rgb;
         vec3  a3 = aX * bw3.x + aY * bw3.y + aZ * bw3.z;
         vec3  am = max(textureLod(u_albedo[45], vec2(0.5), 12.0).rgb, vec3(0.02));
+        // (round 2: the grain mostly from the scan's HEIGHT - pits darker, the rims lighter - and only a fifth from its colour:
+        //  the colour's lichen and moss blotches, even at half strength, read as camouflage on the big stones)
+        vec4  nX = texture(u_normal[45], tp.zy), nY = texture(u_normal[45], tp.xz), nZ = texture(u_normal[45], tp.xy);
+        float hgt = nX.a * bw3.x + nY.a * bw3.y + nZ.a * bw3.z;
         float grain = clamp(dot(a3, vec3(0.333)) / dot(am, vec3(0.333)), 0.45, 1.8);
-        grain = mix(1.0, grain, 0.5);                                // (the scan's moss blotches at this scale read as camouflage: its grain at half)
+        grain = mix(1.0, grain, 0.2) * mix(0.78, 1.12, smoothstep(0.15, 0.8, hgt));
         // (the scan's normal, whiteout blend per plane; weaker far off, where the pixel covers its grain)
         float nk = 0.7 * (1.0 - smoothstep(6.0, 22.0, vDistToCam));
         if (nk > 0.01) {
-            vec3 tX = texture(u_normal[45], tp.zy).xyz * 2.0 - 1.0, tY = texture(u_normal[45], tp.xz).xyz * 2.0 - 1.0, tZ = texture(u_normal[45], tp.xy).xyz * 2.0 - 1.0;
+            vec3 tX = nX.xyz * 2.0 - 1.0, tY = nY.xyz * 2.0 - 1.0, tZ = nZ.xyz * 2.0 - 1.0;
             tX.xy *= nk; tY.xy *= nk; tZ.xy *= nk;
             tX = vec3(tX.xy + nw.zy, abs(tX.z) * nw.x);
             tY = vec3(tY.xy + nw.xz, abs(tY.z) * nw.y);
@@ -202,28 +206,33 @@ void main() {
         bool hasg = sc_ground_colour(vInst.xz, vDistToCam, gcl);
         // (a stone is the rock of the place - greyer and lighter than the soil it lies in, as cobbles are lighter than their
         //  joints: that is what makes them read; in the sandstone country its cream - the baked floor there is a duller buff)
-        vec3 tone = hasg ? mix(vec3(dot(gcl, vec3(0.333))) * vec3(1.0, 0.98, 0.94), gcl, 0.4) * 1.3 : scene.rm_rock.rgb;
+        // (round 2, "blend better with nature": nearer the ground's own colour - more of its hue, a little less lift)
+        vec3 tone = hasg ? mix(vec3(dot(gcl, vec3(0.333))) * vec3(1.0, 0.98, 0.94), gcl, 0.6) * 1.18 : scene.rm_rock.rgb;
         tone = mix(tone, vec3(0.60, 0.54, 0.44), vGround.w);
-        albedo = tone * vColor * mix(1.0, grain, 0.85);
+        albedo = tone * vColor * grain;
         // moss on its top (vGround.x: how damp and green the place is), in patches over the stone
         float mn = fract(sin(dot(floor(vWorldPos * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.35
                  + 0.65 * (0.5 + 0.5 * sin(dot(vWorldPos, vec3(7.1, 5.3, 6.7)) + 6.2831 * fract(vInst.x * 0.13)));
-        float mz = vGround.x * smoothstep(0.35, 0.85, N.y) * smoothstep(0.45, 0.75, mn);
-        albedo = mix(albedo, vec3(0.075, 0.095, 0.035) * mix(1.0, grain, 0.5), mz * 0.75);
+        float mz = vGround.x * smoothstep(0.30, 0.85, N.y) * smoothstep(0.40, 0.70, mn);
+        albedo = mix(albedo, vec3(0.062, 0.072, 0.036) * mix(1.0, grain, 0.5), mz * 0.6);
         // its foot: the soil it lies in, a crease where it goes in, and the lower part in the shade of the ground round it
         float hg = vUv.y;                                            // (metres over the ground line: scatter.vert)
-        float band = clamp(0.35 * vGround.z, 0.006, 0.05);
+        // (round 2: a stronger foot - the soil splashed and caked on its lower part, thinning upward, then the band's own)
+        float band = clamp(0.55 * vGround.z, 0.008, 0.07);
         float foot = 1.0 - smoothstep(0.0, band, hg);
-        if (hasg) albedo = mix(albedo, gcl * 0.85 * mix(1.0, grain, 0.4), foot * foot * 0.85);
+        float dirt = (1.0 - smoothstep(0.0, 2.2 * band, hg)) * (0.55 + 0.45 * mn);
+        if (hasg) albedo = mix(albedo, gcl * 0.82 * mix(1.0, grain, 0.4), max(foot * foot * 0.92, dirt * 0.45));
+        // (moss creeps up from the soil on the damp side too: the lower band, where the place is damp)
+        albedo = mix(albedo, vec3(0.06, 0.075, 0.03), vGround.x * dirt * smoothstep(0.55, 0.8, mn) * 0.5);
         // (the crease and the shade toward the ground fade out once the stone is a few pixels: far off they made dark dots)
         float near_k = 1.0 - smoothstep(0.35, 1.2, vDistToCam / max(vInst.w * 60.0, 0.1));
         albedo *= 1.0 - 0.42 * smoothstep(0.55, 1.0, foot) * near_k;
         albedo *= mix(mix(0.62, 0.85, 1.0 - near_k), 1.0, smoothstep(0.0, 1.2 * vGround.z, hg));
-        c_rough = mix(0.88, 0.70, smoothstep(0.8, 1.4, grain));
-        // wet in the rain (scene ripple_info.z: the ground's wetness)
-        float wet = clamp(scene.ripple_info.z, 0.0, 1.0) * (1.0 - foot * 0.5);
-        albedo *= mix(1.0, 0.62, wet);
-        c_rough = mix(c_rough, 0.28, wet);
+        c_rough = mix(0.92, 0.78, smoothstep(0.6, 1.0, hgt)) * mix(1.0, 1.05, mz);      // (as matt as the ground round it; the worn rims a little smoother)
+        // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
+        float wet = fract(scene.ripple_info.z);
+        albedo *= mix(1.0, 0.60, wet);
+        c_rough = mix(c_rough, mix(0.30, 0.45, foot), wet);
         if (gfx.lsd_fade.z > 0.5) albedo = vec3(1.0, 0.0, 1.0);       // (VIBE_TEST_DEBRIS=1: where they lie)
         if (pc.color.w > 1.5) albedo = hasg ? gcl : vec3(1.0, 0.0, 0.0);      // (VIBE_TEST_STONE_CARPET=2: the baked ground's colour under it; red = not read)
     }

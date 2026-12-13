@@ -369,6 +369,63 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
 //   pos_scale  xyz = where it stands on the ground (the close relief's lift in rot as for the debris), w = minus its size
 //   rot_tint   x = turn + whole turns of lift, y = the up axis (octahedral, 2 x 11 bits), z = its colour (3 x 8 bits,
 //              x 1/128 = a factor round the ground's tone), w = buried share x 255 + 256 x moss x 255 + 65536 x the sandstone country's share x 255
+// THE GROUND UNDER A STONE, NEVER ABOVE THE DRAWN ONE (2026-12-13, round 2 - the owner: "some stone pebbles are floating
+// in the air"). The heights the placement reads are samples 1 m apart (the home tile's map, the near-field bake); the
+// drawn ground is the formula itself, and where it bends sharply UP - the toe of a road's cut or fill, a ditch, a
+// terrace's foot, a bank - the straight line between two samples runs over it (by up to a third of a metre at a 1:1.5
+// cut's toe): a stone laid on that line floated. Here each axis takes the lower of the line between the samples and
+// the two slopes carried in from either side (the ground in a hollow is the higher of those two, and never above the
+// line): on smooth ground the same as before, in a hollow's kink the kink's own height, on a crest the line (a little
+// low - a stone sunk by a centimetre shows nothing). 4 x 4 samples, rows first.
+float carpet_texel_h(ivec2 i, bool home_map) {
+    if (home_map) return texelFetch(u_height, clamp(i, ivec2(0), textureSize(u_height, 0) - 1), 0).r;
+    vec3 c = texelFetch(u_near, clamp(i, ivec2(0, 1), ivec2(int(kNfSide) - 1)), 0).rgb;
+    return c.r * 255.0 + c.g * (255.0 / 256.0) + c.b * (255.0 / 65536.0) - 64.0;
+}
+float carpet_kink(float a, float b, float c, float d, float t) {
+    float lin = mix(b, c, t);
+    float l1 = b + (b - a) * t, l2 = c - (d - c) * (1.0 - t);
+    return min(lin, max(l1, l2));
+}
+float carpet_ground(vec2 xz) {
+    bool home_map = !(max(abs(xz.x), abs(xz.y)) > kSide * 0.5 && g_nf_ok);
+    vec2 g;
+    if (home_map) { float W = float(textureSize(u_height, 0).x); g = (xz / kSide + 0.5) * (W - 1.0); }
+    else g = xz - g_nf_org;
+    ivec2 i0 = ivec2(floor(g));
+    vec2  f = g - vec2(i0);
+    float r[4];
+    for (int j = 0; j < 4; ++j) {
+        ivec2 q = i0 + ivec2(0, j - 1);
+        r[j] = carpet_kink(carpet_texel_h(q + ivec2(-1, 0), home_map), carpet_texel_h(q, home_map),
+                           carpet_texel_h(q + ivec2(1, 0), home_map), carpet_texel_h(q + ivec2(2, 0), home_map), f.x);
+    }
+    return carpet_kink(r[0], r[1], r[2], r[3], f.y);
+}
+// How much of the formula's close relief the drawn ground has here (terrain_rm_heightfield.glsl rm_ground_detail): none on
+// what the near-field bake cuts out - a highway's asphalt and verge, paving, a building -, half of it on a highway's graded
+// shelf within ~15 m of that, and none under the service station's paving and the castle lane's car park (the same
+// boxes). The stones' lift follows it: round 1 lifted them by the whole relief next to roads, where the drawn ground has
+// none - up to 20 cm in the air.
+float carpet_relief_keep(vec2 xz) {
+    float st = max(max(1585.0 - xz.x, xz.x - (abs(xz.y - 545.0) < 17.0 ? 1662.0 : 1643.6)), max(507.5 - xz.y, xz.y - 582.5));
+    st = min(st, max(max(100.0 - xz.x, xz.x - 126.0), max(324.0 - xz.y, xz.y - 346.0)));
+    float keep = smoothstep(0.0, 1.0, st);
+    if (keep <= 0.0 || !g_nf_ok || !nf_inside(xz)) return keep;
+    float dc = 99.0;
+    const float R[5] = float[5](1.5, 3.0, 6.0, 10.0, 16.0);
+    for (int k = 0; k < 8; ++k) {
+        vec2 dir = k < 4 ? vec2(k == 0 ? 1.0 : (k == 1 ? -1.0 : 0.0), k == 2 ? 1.0 : (k == 3 ? -1.0 : 0.0)) : vec2((k & 1) == 0 ? 0.7071 : -0.7071, k < 6 ? 0.7071 : -0.7071);
+        for (int m = 0; m < 5; ++m) {
+            if (R[m] >= dc) break;
+            vec2 p = xz + dir * R[m];
+            if (!nf_inside(p)) break;
+            if (texelFetch(u_near, ivec2(floor(p - g_nf_org + 0.5)), 0).a < 0.5 / 255.0) { dc = R[m]; break; }
+        }
+    }
+    return keep * smoothstep(0.5, 4.0, dc) * mix(0.5, 1.0, smoothstep(6.0, 15.0, dc));
+}
+
 void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2) {
     float sz = scp_size(cl_hash01(cell_id, 0x31000000u + cand, kind_k));
     // (the eye stands ~1.7 m over the ground: the distance a stone is seen at, before the ground is known)
@@ -394,6 +451,10 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
                               ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
     float wl = pc.misc.z + sea_at(PB, xz).y;
     float w  = scp_weight(xz, h, Nn.y, wl, sand_ground(xz));
+    // (the quarry's working floor - its pit, quarry.h kPit: trucks run there; a few stones, not a field of them)
+    w *= 1.0 - 0.7 * (1.0 - smoothstep(0.0, 6.0, length(max(max(vec2(-590.0, 400.0) - xz, xz - vec2(-480.0, 470.0)), vec2(0.0)))));
+    // (bare stretches between the stony ones: a 7 m patch noise - no even scatter over the whole slope)
+    w *= scp_bare(xz);
     // (round an outcrop of the open ground: a ring of stones at its foot, none on the rock - ground_relief_cells.glsl)
     if (pc.misc.y > 2.5) {
         vec2 oc; vec3 orr; float oa, oH;
@@ -401,7 +462,7 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         if (oR > 0.0) {
             float od = length(xz - oc) / oR;
             if (od < 0.9) return;
-            w = max(w, 0.8 * (1.0 - smoothstep(1.1, 2.2, od)) * smoothstep(0.28, 0.45, Nn.y));
+            w = max(w, 0.45 * (1.0 - smoothstep(1.1, 2.0, od)) * smoothstep(0.28, 0.45, Nn.y));      // (round 2: 0.45, was 0.8 - a ring of stones on a green meadow)
         }
     }
     w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
@@ -433,15 +494,21 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
     vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * 0.36;
     vec3 up = normalize(Nn + vec3(tj.x, 0.0, tj.y));
-    // the close relief's lift, as the debris (scatter.vert fades it with the terrain's own over 10 - 26 m), and the
-    // rock's and scree's displacement on rocky ground (a couple of centimetres on average: gnd_scan_relief)
-    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) : 0.0;
-    if (pc.misc.y > 2.5) {
+    // ON THE GROUND AS DRAWN, NEVER OVER IT (round 2): the height by carpet_ground (the kinks the samples cut across), the
+    // close relief's lift only where the drawn ground has it (carpet_relief_keep; scatter.vert fades it with the terrain's
+    // own over 10 - 26 m), less a centimetre of margin. Not the open ground's hummocks (grc_ground_h, round 1): the terrain
+    // raises those by displacement only, which steps back round the eye - a pebble on them stood in the air. On rock and
+    // scree round 1's 3 cm stay: there the drawn ground IS higher round the eye (the scans' relief is marched within 9 m:
+    // rk_march_begin) - without them the pebbles went under it.
+    const bool r1 = P_OBJ.y > 0.5;      // (VIBE_STONE_CARPET_R1: round 1's height, to compare)
+    if (!r1) h = carpet_ground(xz);
+    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) * (r1 ? 1.0 : carpet_relief_keep(xz)) - (r1 ? 0.0 : 0.010) : 0.0;
+    if (r1 && pc.misc.y > 2.5) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * dd);
     }
     float lift = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
-    vec3  pos  = vec3(xz.x, h + 0.03 * (1.0 - smoothstep(0.5, 0.8, Nn.y)), xz.y);
+    vec3  pos  = vec3(xz.x, h - (rel_h < 0.0 ? -rel_h : 0.0) + 0.03 * (1.0 - smoothstep(0.5, 0.8, Nn.y)), xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
     vec3  c = pos + up * (0.15 * sz);
@@ -839,7 +906,7 @@ void main() {
     // carpet's reach.
     if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
         float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
-        if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + idx % (N * 5u), kind_k) < 0.8 * sw) return;
+        if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + idx % (N * 5u), kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)
     }
     // under water (the debris: the water's own level there - the sea stands under the datum, THE SEA)
     if (h < (P_CAP.w > 2.5 ? pc.misc.z + sea_at(PB, xz).y : pc.misc.z) + 0.15) return;
@@ -975,9 +1042,20 @@ void main() {
     // (2026-12-12, round 2: and onto the open ground's hummocks, worn earth and mud - grc_ground_h, the coarse part of
     //  what terrain_rm_ground_relief.glsl raises the ground by - with that relief's own exclusions: steep ground, the
     //  shore's band, the heath. Its finer hummocks fade sooner than the terrain's at any screen size: fpx 6 mm a metre.)
-    if (pc.misc.y > 2.5 && !flat_under && hkind == 0) {
+    // (2026-12-13, the stone carpet's round 2 - the owner: "some stone pebbles are floating in the air": the debris' pebbles,
+    //  grit and stones by the bridge's abutment on the coast highway stood up to ~10 cm over the drawn ground - lifted onto
+    //  the hummocks, which the terrain raises by screen-space displacement only (it steps back round the eye), by the whole
+    //  close relief next to a highway (where the drawn ground has half of it or none), on the 1 m samples' line over a
+    //  bank's toe. Hard pieces now stand as the carpet's stones do: carpet_ground, carpet_relief_keep, a centimetre of
+    //  margin, no hummocks. Twigs, leaves, needles, cones and litter lie as before: soft, they bend into the ground.)
+    const bool dhard = dkind == 2 || dkind == 6 || dkind == 7;
+    if (pc.misc.y > 2.5 && !flat_under && hkind == 0 && !dhard) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
+    }
+    if (dhard && !flat_under) {
+        rel_h = rel_h * carpet_relief_keep(xz) - 0.01;
+        pos.y = min(pos.y, carpet_ground(xz) - 0.02) + min(rel_h, 0.0);
     }
     float lift  = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
     if (dkind >= 0) {

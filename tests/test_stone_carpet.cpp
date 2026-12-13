@@ -132,3 +132,19 @@ TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, three levels 
         }
     }
 }
+
+TEST_CASE("stone carpet: the height under a stone is never over the drawn ground at a kink (round 2: floating pebbles)", "[stone_carpet]") {
+    // a cut's or a fill's toe, a ditch, a terrace's foot: flat, then rising 1:1.5 from k (the samples are 1 m apart)
+    for (int s = 0; s < 2; ++s)
+        for (float k = -0.95f; k < 1.95f; k += 0.05f) {
+            auto f = [&](float x) { const float v = std::max(0.0f, 1.5f * (x - k)); return s == 0 ? v : -v; };      // (s 1: a crest)
+            for (float t = 0.0f; t <= 1.0f; t += 0.05f) {
+                const float h = kink(f(-1.0f), f(0.0f), f(1.0f), f(2.0f), t);
+                REQUIRE(h <= f(t) + 1e-4f);                         // never over it
+                REQUIRE(h >= f(t) - 0.76f);                         // (a crest: at most the line between the samples' error)
+                if (s == 0) REQUIRE(h == Catch::Approx(f(t)).margin(1e-4));      // a hollow's kink: exactly on it
+            }
+        }
+    // smooth or plane ground: the line between the samples
+    for (float t = 0.0f; t <= 1.0f; t += 0.1f) REQUIRE(kink(1.0f, 1.3f, 1.6f, 1.9f, t) == Catch::Approx(1.3f + 0.3f * t).margin(1e-5));
+}

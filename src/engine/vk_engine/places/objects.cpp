@@ -41,6 +41,7 @@
 #include "engine/log.h"
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
+#include "engine/stone_carpet.h"
 #include "engine/road_clear.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/rock_formations.h"
@@ -380,7 +381,11 @@ void VulkanEngine::objects_poll() {
                 // A cluster per 2 m cell by chance (more on steeper ground and in 9 m patches); 16 m cells within 70 m, filled
                 // on a worker, a pure function of the cell; the pieces' own LODs. Kept off roads, the "rocks" places and the
                 // shore's band. VIBE_NO_GROUND_RELIEF=1 or VIBE_NO_ROCK_STONES=1: none.
-                static const bool stones_off = std::getenv("VIBE_NO_ROCK_STONES") != nullptr;      // VIBE_NO_ROCK_STONES=1: no stone clusters on rocky ground (round 6)
+                // (2026-12-13, the stone carpet's round 2: the carpet - engine/stone_carpet.h - lays rocky ground's stones now; these
+                //  kit pieces, the kit's big-boulder bake shrunk, read as camouflage-blotched shards among them. Off while the
+                //  carpet is on; VIBE_ROCK_STONES=1 brings them back.)
+                static const bool stones_off = std::getenv("VIBE_NO_ROCK_STONES") != nullptr      // VIBE_NO_ROCK_STONES=1: no stone clusters on rocky ground (round 6)
+                    || (!scarpet::hook_off() && std::getenv("VIBE_ROCK_STONES") == nullptr);      // VIBE_ROCK_STONES=1: round 6's kit stones on rocky ground also while the stone carpet is on
                 std::vector<OcKind> slabs;
                 for (const char* nm : { "river_slab1", "river_block1" })
                     for (size_t p = 0; p < kit.size(); ++p) {
