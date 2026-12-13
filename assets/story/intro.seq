@@ -75,7 +75,7 @@ shot 20.8 handheld 0.5
 
 # ---- THE DRONE SHOTS ON THE COAST (2026-12-13, round 3; the owner: "I don't like the nuclear power setting. Let the bus
 #      drive alongside the coast before the fuel station"). The bus (`busc`) drives the coast road toward the service
-#      station from 365 m before it and passes it at 36 s. From 23.3 the morning is further on: the sun 7 degrees up.
+#      station from 365 m before it (shots 6 and 7); shot 8 is further on, at the launch site. From 23.3 the morning is further on: the sun 7 degrees up.
 #      (round 4) ON THE COAST THE SUN STANDS IN THE SOUTH-SOUTH-EAST (`sun 7 155`), over the sea ahead of the bus: every
 #      coast shot looks south along the shore - never north, where the power station's steam stands on the horizon - and
 #      so looks toward the sun: its glitter path on the sea, the bus driving into the light. West of the road the hill
@@ -98,12 +98,16 @@ shot 28.3
   key 28.3  pos @fuel 18.0 23.9 208     look @busc -8 1.5 12   mm 35
   key 30.85 pos @fuel 25.6 19.6 146.5   look @busc -8 1.5 12   mm 35
   key 33.4  pos @fuel 33.2 12.8 85      look @busc -8 1.5 12   mm 35
-# ---- shot 8: DRONE, past the service station (35 mm) - from 9 m over the road north of it, looking south: the bus comes
-#      out from under the drone and drives down past the station's sign and canopy, the sea on the left, the road on
-#      toward the tower far off; the drone sinks and follows a little ----
+# ---- shot 8: FROM BEHIND THE ROCKET (24 mm; round 7 - the owner: "Make a different shot from behind the rocket. A cool
+#      shot where you see the bus passing"; it replaces the drone shot past the service station). The coast road goes on
+#      south past the launch site, 100 m east of the pad. The drone hangs 62 - 70 m up, 120 m north-west of the rocket, its body
+#      and gantry left of centre, and looks south-east past it down to the road: the bus (`busr`) comes out from
+#      behind the rocket and crosses to the right, into the low sun at the picture's upper right; the drone slides on
+#      round the rocket and rises (the rocket moves against the road). `@pad r u f`: the pad's middle (1500, 830), u over
+#      its terrace (36 m); the rocket stands on its mount, 20 .. 96 m ----
 shot 33.4
-  key 33.4 pos @fuel 27 17 70      look @fuel 34 2 -60   mm 35
-  key 38.5 pos @fuel 29 14.5 52    look @fuel 36 0 -80   mm 35
+  key 33.4 pos @pad -95 62 70   look @pad 90 10 -125   mm 24
+  key 38.5 pos @pad -84 70 82   look @pad 90 10 -125   mm 24
 # the dip to black is the rest of the journey; the picture comes back in the tower's car park
 fade 37.7 0.8 black out
 fade 38.8 0.8 black in
@@ -116,13 +120,15 @@ shot 38.5 handheld 0.35
   key 38.5 pos @tower -5.5 1.50 9.0   look @tower 5.2 1.6 1.0   mm 28
   key 41.0 pos @tower -5.4 1.50 8.7   look @tower 5.2 1.6 0.7   mm 28
 
-# ---- shot 9b: INSIDE THE BUS (28 mm, held by hand; round 4) - from the aisle's left by the front: he gets up from his
-#      seat, comes forward to the open door and goes down its step, out onto the pavement - all of it in one take from
-#      inside, unhurried (the step down is seen from behind him: out of doors his body still tilts, see shot 16) ----
-shot 41.0 handheld 0.4 fill 0.7
-  key 41.0 pos @bus3 -0.55 1.85 3.7   look @bus3 0.65 1.60 1.0   mm 28
-  key 44.2 pos @bus3 -0.60 1.85 3.9   look @bus3 0.60 1.62 1.8   mm 28
-  key 46.5 pos @bus3 -0.60 1.85 3.9   look @bus3 1.00 1.50 2.5   mm 28
+# ---- shot 9b: THE DOOR (28 mm, f/2.8; round 7 - the owner: "Remove scene where Ritler walks in the bus ... Do a scene
+#      where door opens. Camera on the door. Ritler steps out.") - from the pavement north of the door's axis, chest high, the
+#      sun out of the picture (looking straight through the bus it stood in its windows): the bus's door and a piece of its flank, still for a second; the doors open (42.0) - he stands in the doorway,
+#      lit by a bounce card from the lens's side; he steps down onto the pavement toward the lens (43.2 - 45.4), unhurried,
+#      and stands. Nothing of him walking inside the bus is shown: he is at the door when it opens ----
+shot 41.0 handheld 0.25 fill 0.9
+  key 41.0 pos @tower -0.6 1.50 2.6    look @tower 4.9 1.65 0.0   mm 28 focus 5.9 fstop 2.8
+  key 43.2 pos @tower -0.6 1.50 2.6    look @tower 4.9 1.65 0.0   mm 28 focus 5.7 fstop 2.8
+  key 46.5 pos @tower -0.5 1.52 2.5    look @tower 4.2 1.62 0.0   mm 28 focus 2.9 fstop 2.8
 
 # ---- shot 10: ON THE PAVEMENT (50 mm, f/2.8) - from the tower's side: he stands where he got off, the bus a wall behind
 #      him; it shuts its doors and pulls away to the right; he looks up. A bounce card from the lens's side ----
@@ -216,14 +222,18 @@ actor tower mark at 383 0 -7092 level 66
 actor lot mark at -1272 0 -3331 level 44.46
 # the bus on the south highway, 800 m before the tower's side road (the road's point nearest the tower), for the drone
 actor fuel mark at 231 0 -3541 level 41.83
-actor busc bus road course 1.7 -305 76 by fuel speed 24 start 23.3
+actor pad mark at 115 0 -3826 level 36
+# the bus on the coast road past the launch site (shot 8): from 60 m before the road's point nearest the pad, southward
+actor busr bus road course 1.7 -60 66 by pad speed 24 start 33.4
+  act 33.4 dust 0
+actor busc bus road course 1.7 -305 -62 by fuel speed 24 start 23.3
   act 23.3 dust 0
 # the bus at the tower: down the car park's west aisle; it brakes from 39.3, stands from 41.5 with its door (2.65 m ahead
 # of its middle) at the paved way's axis; doors open 41.8, shut 42.7; it pulls away at 43.0
 actor bus3 bus path @tower 6.25 0 13.05 @tower 6.25 0 -66 speed 8 start 38.5
   act 38.5 dust 0
   act 38.9 speed 0 1.8
-  act 41.0 doors 1
+  act 42.0 doors 1
   act 47.0 doors 0
   act 47.3 speed 8 3.0
 # (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; the covered shape beside its
@@ -234,8 +244,13 @@ clear box 113 45 335 40 15 40
 clear box 1745 67 4096 75 25 60 people
 # ... and the coast road is the bus's alone from before shot 6's picture to past the service station (the road's corridor
 # only: the station's own parked cars stay)
-clear box 1632 55 325 33 40 185 cars
-clear box 1662 42 610 9 20 110 cars
+clear box 1632 55 325 36 40 190 cars
+# ... and past the launch site (shot 8), in the tower car park's west aisle where the bus comes in (the bays' parked cars
+# stay), and on the access road of part 1: wherever a bus of the scene drives, no other vehicle is on its way - it is on
+# rails and would go through one (the game's rule: vehicles never pass through each other)
+clear box 1600 40 930 45 30 150 cars
+clear box 1774.25 67 4120 2.2 6 48 cars
+clear box 1420 50 -2960 110 45 430 cars
 actor saloon car at @lot -6.6 0 -7.5 yaw 180
 actor shape shroud at @lot -4.85 0 -7.3 yaw 172
 actor stone stone at 3.30 0 1.0 yaw -90
@@ -249,14 +264,13 @@ actor stone stone at 3.30 0 1.0 yaw -90
 # and from above, 2026-12-12)
 actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 21.4 gaze 64 -11 2.2
-# (part 2) the same seat in the bus at the tower. When it has stopped he gets up (41.1), goes to the door (42.5) and steps
-# down onto the pavement (44.4 - 46.6, unhurried), facing the tower; he looks up at it. After the flashback his eyes come down and he walks:
+# (part 2) the same seat in the bus at the tower. When it has stopped he stands at its door, inside (40.9, unseen); the doors
+# open (42.0) and he steps down onto the pavement (43.2 - 45.4, unhurried), facing the tower; he looks up at it. After the flashback his eyes come down and he walks:
 # across the forecourt (shot 16), in through the doors (17) and up to the lift (18), a cut between each.
   act 33.5 seat @bus3 0.82 1.06 0.66 yaw 14
-  act 40.6 gaze off 0.5
-  act 41.1 stand_up 1.4
-  act 42.5 step_out @bus3 0.45 0.62 2.65 yaw 90 1.8
-  act 44.4 step_out @tower 3.5 0.21 0 yaw -90 2.2
+  act 40.6 gaze off 0.3
+  act 40.9 stand @bus3 0.50 0.62 2.65 yaw 90
+  act 43.2 step_out @tower 3.5 0.21 0 yaw -90 2.2
   act 46.7 gaze 0 26 1.5
   act 64.5 gaze 0 2 1.7
   act 66.4 gaze off 0.8
@@ -305,7 +319,7 @@ music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
 duck 16.0 0.3 fade 1.2
 music_vol 16.0 1.0 fade 1.2
 sound 16.5 assets/story/intro_voice.ogg vol 3.3
-sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 38.5
+sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
 sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1

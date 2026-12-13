@@ -15172,6 +15172,22 @@ The owner: "Fix it" (round 3's weak points). `intro.seq` is 83.5 s as before. Pi
   asphalt; the car's door is shut (no openable door); the lamp also lights the rock face behind the car, which is the
   brightest thing in the wide shot; in real time the picture is still adapting from daylight during the white fade-in;
   the sun's glare in the coast shots is large in real time; "to the lift" shows no lift.
+- **Round 7 (same day): the door.** The owner: "Remove scene where Ritler walks in the bus. That is not good. Do a scene
+  where door opens. Camera on the door. Ritler steps out." The one take inside the bus is gone. Shot 9b (41.0 - 46.5) is
+  from the pavement north of the door's axis, 28 mm: the stopped bus's door, a second of stillness (he stands behind its
+  glass), the doors open (42.0), he stands in the doorway lit by the shot's bounce card, steps down onto the pavement
+  (`step_out` 43.2 - 45.4) and stands; then the pavement shot as before. Tried first: from straight before the door
+  (50 mm) - the low sun stood in the bus's far windows and washed the picture out, and his head was over the frame.
+  Shot 8 (33.4 - 38.5) is from behind the rocket: 24 mm, the drone 62 - 70 m up and 120 m north-west of the pad, the rocket
+  and its gantry left of centre against the sea, the low sun flaring past its edge at the upper right, the coast road
+  across the middle; a second bus (`busr`, 60 m before the road's point nearest the pad) crosses left to right toward the
+  rocket. First try (45 m up, 28 m off, 28 mm) was a wall of rocket with the bus hidden behind it. The bus reads small.
+  The `clear ... cars` boxes widened/added (coast road, launch site, the car park's west aisle, part 1's access road):
+  in stills at 5 - 48 s no vehicle overlaps a scene bus; other traffic beyond the boxes is seen far ahead of the bus.
+  Sound of the recording: the whole -15.2 LUFS, peak -0.8 dBFS; coast -16.0, rocket -15.7, tower -15.9, flashback
+  -13.3, lobby and title -17.8. Not listened to.
+  Pictures `build/trshot/story7_door_closed.png`, `_door_open.png`, `_step_out.png`, `_on_pavement.png`, `story7_rocket_1.png`, `_rocket_2.png`; the recording
+  `build/trshot/intro_r7.mp4`.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
