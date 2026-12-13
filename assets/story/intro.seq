@@ -7,7 +7,7 @@
 #   t 10.5 at the stone (s 151440) - t 15.8 .. 23.3 along the bay's west shore, the water on its right (s 151570 .. 151750)
 #   - t 23.3 .. 28.3 toward the bend at the bay's head - t 28.3 .. 33.3 round it, along the north shore (s 151870 .. 151990)
 scene intro
-length 83.5
+length 85.1
 # the access road to the power station, its last straight in the open land before the station; looking north along it
 anchor 1385 -2996 0
 # a dry, mild December morning (2026-12-11, intro3: "more in the morning"): the clock at 6.2, the sun 2.4 degrees up -
@@ -172,24 +172,24 @@ shot 63.3 handheld 0.25 fill 1.1
 #      each). No lift car, no floor above the lobby, no corridor, no apartment (the places' session is building them). So
 #      the way home goes as far as the lift's doors and ends there; shots 19 - 22 below are PLACEHOLDERS, commented out,
 #      with the anchors' names the tower's package will bring - to be filled in before the title.
-# ---- shot 16: BEFORE THE TOWER (28 mm) - from behind him on the paved way: his back, the bollards, the lit lobby; the
-#      lens closes in past his shoulder. (His walk over the plaza is NOT shown: out of doors on the plaza the body walks
-#      tilted some 20 degrees - `# walk:` at his acts; in the lobby it walks upright. Seen 2026-12-13 after the scene-walk
-#      change; pictures and the log's numbers in the docs.) ----
-shot 66.6
-  key 66.6 pos @tower 6.3 1.75 1.0   look @tower -29 3.4 0   mm 28
-  key 70.0 pos @tower 5.7 1.82 0.9   look @tower -29 3.7 0   mm 28
+# ---- shot 16: ACROSS THE FORECOURT (35 mm; round 5) - three-quarter from before him, the drone backing away at his pace
+#      on the pavers north of the paved way: he walks from the bus stop toward the tower, the car park and the morning
+#      behind him. (The scene's camera carries the player's own capsule, and that opens automatic doors too: no camera
+#      of these shots comes within 8 m of the entrance before he does.) ----
+shot 66.6 fill 0.6
+  key 66.6 pos @tower -1.5 1.50 3.2   look @ritler 0 1.3 0.5   mm 35
+  key 71.6 pos @tower -7.6 1.50 3.0   look @ritler 0 1.3 0.5   mm 35
 # ---- shot 17: THROUGH THE DOORS (35 mm) - from inside the lobby: the doors slide open, he comes in off the plaza, the
 #      morning behind him; the lens draws back over the marble before him ----
-shot 70.0 fill 0.8
-  key 70.0 pos @tower -37.5 1.55 2.2   look @tower -30.0 1.55 0.0   mm 35 focus @ritler fstop 4
-  key 75.4 pos @tower -41.5 1.55 2.9   look @tower -34.0 1.55 0.0   mm 35 focus @ritler fstop 4
+shot 71.6 fill 0.8
+  key 71.6 pos @tower -37.5 1.55 2.2   look @tower -30.0 1.55 0.0   mm 35 focus @ritler fstop 4
+  key 77.0 pos @tower -41.5 1.55 2.9   look @tower -34.0 1.55 0.0   mm 35 focus @ritler fstop 4
 # ---- shot 18: TO THE LIFT (35 mm, f/2.8; round 4) - from the lift's doors looking back at him: he comes up, stops and looks
 #      up at the indicator over the lens, the lobby and its daylight soft behind him. (From here the core's wall is not in
 #      the picture: it is speckled black - the lobby's own lighting, the places' side.) The title; black ----
-shot 75.4 fill 0.7
-  key 75.4 pos @tower -59.55 1.72 -8.45   look @tower -57.0 1.60 -9.2   mm 35 focus @ritler fstop 2.8
-  key 83.5 pos @tower -59.55 1.70 -8.55   look @tower -57.0 1.66 -9.2   mm 35 focus @ritler fstop 2.8
+shot 77.0 fill 0.7
+  key 77.0 pos @tower -59.55 1.72 -8.45   look @tower -57.0 1.60 -9.2   mm 35 focus @ritler fstop 2.8
+  key 85.1 pos @tower -59.55 1.70 -8.55   look @tower -57.0 1.66 -9.2   mm 35 focus @ritler fstop 2.8
 # ---- PLACEHOLDERS (not played: the tower has none of this yet; anchors by the names its package is to bring) ----
 # shot 19: THE LIFT'S DOORS - they open, he steps in (act .. step_out @lift_car), turns, they close on him; the indicator counts.
 #   shot <t>   key .. pos @lobby_lift 2.5 1.6 1.5   look @lift_car 0 1.5 0   mm 35
@@ -200,8 +200,8 @@ shot 75.4 fill 0.7
 # shot 22: AT THE WINDOW - he puts his bag down and stands at @apartment_window, the island below from mid height; the title.
 #   shot <t>   key .. pos @apartment_inside 0 1.7 0   look @apartment_window 0 1.6 0   mm 24
 #   handover @apartment_spawn 0 0 0
-card 77.6 82.6 1.5 VIBE
-fade 81.2 1.4 black out
+card 79.2 84.2 1.5 VIBE
+fade 82.8 1.4 black out
 # ... and he plays on in the lobby before the lifts (in his apartment, when the tower has one: `handover @apartment_spawn`)
 handover @tower -57.6 0.22 -9.2 yaw -90
 
@@ -239,7 +239,7 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 21.4 gaze 64 -11 2.2
 # (part 2) the same seat in the bus at the tower. When it has stopped he gets up (41.1), goes to the door (42.5) and steps
 # down onto the pavement (44.4 - 46.6, unhurried), facing the tower; he looks up at it. After the flashback his eyes come down and he walks:
-# in through the doors (shot 17) and up to the lift (18), a cut between the two.
+# across the forecourt (shot 16), in through the doors (17) and up to the lift (18), a cut between each.
   act 33.5 seat @bus3 0.82 1.06 0.66 yaw 14
   act 40.6 gaze off 0.5
   act 41.1 stand_up 1.4
@@ -248,12 +248,12 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 46.7 gaze 0 26 1.5
   act 64.5 gaze 0 2 1.7
   act 66.4 gaze off 0.8
-# walk: act 66.9 walk 30 21          (the paved way to the doors - not shown, see shot 16)
-  act 70.0 stand @tower -28.0 0.21 0 yaw -90
-  act 70.1 walk 7.4 5.0
-  act 75.4 stand @tower -55.2 0.22 -9.2 yaw -90
-  act 75.5 walk 3.1 2.6
-  act 78.4 gaze 0 18 1.2
+  act 66.9 walk 7.0 4.8
+  act 71.6 stand @tower -27.4 0.21 0 yaw -90
+  act 71.7 walk 8.0 5.4
+  act 77.0 stand @tower -55.2 0.22 -9.2 yaw -90
+  act 77.1 walk 3.1 2.6
+  act 80.0 gaze 0 18 1.2
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
@@ -300,4 +300,4 @@ sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1
 sound 62.25 assets/story/flash.ogg vol 2.0
 duck 75.5 1.0 fade 2.0
 music_vol 75.5 0.3 fade 2.0
-music_stop 81.0 fade 2.6
+music_stop 82.6 fade 2.6

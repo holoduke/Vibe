@@ -507,8 +507,8 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
     CHECK(stance_at(IR, 20.0f).mode == 0);
     CHECK(stance_at(IR, 45.0f).mode == 2);
-    CHECK(stance_at(IR, 72.0f).mode == 2);                        // (inside the doors, then before the lift: standing pictures)
-    CHECK(stance_at(IR, 80.0f).at != stance_at(IR, 72.0f).at);
+    CHECK(stance_at(IR, 70.0f).walked > 3.0f);                    // (across the forecourt, in through the doors, up to the lift: three walks)
+    CHECK(stance_at(IR, 81.0f).at != stance_at(IR, 74.0f).at);
     CHECK(I.has_handover);
     CHECK(env_now(I, 55.0f).rain > 0.5f);                            // the flashback: rain at night
     CHECK(env_now(I, 55.0f).hour > 22.0f);

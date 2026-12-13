@@ -15059,9 +15059,17 @@ The owner: "Fix it" (round 3's weak points). `intro.seq` is 83.5 s as before. Pi
 - **How the recording was made**: the game in real time (`VIBE_TEST_REALTIME=1`, `VIBE_AUDIO_RECORD=<wav>`), the window's
   rectangle of the DESKTOP grabbed with ffmpeg's gdigrab (grabbing the window by its title gives a still picture - the
   swapchain is not GDI's), picture and sound cut at the log's "the clock starts" (its wall time; its audio frame / 48000).
-- **Still weak**: the step down from the bus tilts (the plaza, the animation's side); "to the lift" shows no lift; the
+- **Still weak** (round 4; the tilt is mended, see round 5 below): "to the lift" shows no lift; the
   rock face is still in shot 6's right edge; a lamp post stands in shot 7's right; oncoming traffic can blur past the
   lens in shot 7; the flashback is as it was.
+- **Round 5 (same day, after the foot-lock fix 67b9e633): the forecourt walk is shown.** `intro.seq` is 85.1 s. Shot 16
+  (66.6 - 71.6) is a three-quarter tracking shot from before him as he walks from the bus stop toward the tower; then
+  through the doors (71.6 - 77.0) and to the lift (77.0 - 85.1; the title 79.2 - 84.2, black from 82.8). The log on the
+  plaza, walking west at 1.2 - 1.6 m/s (`VIBE_LOG_SCENE_WALK=1`): `facing 270.0 deg: figure -0.8 .. 2.8 deg, hips over
+  the feet 0.007 .. 0.046 m` (before the fix: -18 .. -25 deg, -0.49 .. -0.59 m); the step down from the bus is upright
+  too. No camera of these shots is within 8 m of the entrance before he is (the scene's camera carries the player's
+  capsule, which opens automatic doors as he does). Pictures `build/trshot/story5_01..06_*.png`; the recording with
+  sound `build/trshot/intro_r5.mp4` (`intro_r4.mp4` is the same file): the whole mix -15.3 LUFS, peak -1.0 dBFS.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
