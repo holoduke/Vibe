@@ -28,6 +28,7 @@
 // caller says no (buildings, the car park, the castle), or through another formation.
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/highway.h"
+#include "engine/sea_cliffs.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
 #include "engine/airfield.h"
 #include "engine/road_clear.h"     // (THE rule that keeps rocks off every road)
@@ -324,127 +325,55 @@ bool add_fixed(const Env& env, int piece, glm::vec2 c, float y, float yaw, float
     return true;
 }
 
-// THE SEA CLIFF. The shore near home is searched for its steepest stretch - where the land
-// stands highest over the sea 30 m in from the waterline, averaged over 340 m of shore - away
-// from the highways (30 m from a verge), their bridges, the launch site and the station. From
-// the middle of that stretch the waterline is followed both ways, a piece's width at a time,
-// for as long as the land stays at least 45 % as high (at most 9 pieces each way). The pieces
-// stand with their feet in the water, 3 m (x size) in from the waterline, facing the sea, in
-// the WHITE look (chalk: rock_form.glsl); their size is the land's height there (16 - 60 m of
-// cliff). The run's last piece on the side its right end points to is the headland; one or
-// two stacks stand 45 - 75 m out in the sea.
-// The terrain is NOT changed for it: where the land rises more gently than the cliff stands
-// (everywhere a real sea cliff would need a sheer drop), there is lower ground behind the top.
+// THE SEA CLIFF (2026-12-13: engine/sea_cliffs.h). The land itself is the cliff now - a ground feature that
+// raises the coast south-east of home into sandstone faces 20 - 56 m high with the clifftop behind them, and the
+// cliff walls (rock_cliffs.cpp) dress its steep ground. Until then this placed a row of white face meshes on a
+// 40-degree slope: their tops stood over the land behind them (a wall with nothing behind it). What is left here is
+// what the ground cannot be: SEA STACKS and an ARCH on the wave-cut platform off the face (remnants of the cliff,
+// about as tall as the cliff there) and FALLEN BLOCKS at its foot - every one by a hash of its place along the coast
+// (the same on every PC), in the sea cliff's look (look 1: rock_form.glsl rf_chalk_colour, the sandstone of
+// sea_cliffs.glsl).
 void place_coast(const Env& env) {
-    const int faces[4] = { find("face_a"), find("face_b"), find("face_c"), find("face_cave") };
-    const int head = find("headland"), stack = find("seastack");
-    if (faces[0] < 0 || faces[1] < 0 || faces[2] < 0 || faces[3] < 0) return;
+    const int stack = find("seastack"), arch = find("arch"), head = find("headland");
+    const int blocks[4] = { find("pile"), find("outcrop"), find("sea_boulder1"), find("sea_boulder3") };
     const float wl = env.water;
-    // the waterline near a point, and which way is inland there
-    auto shore = [&](glm::vec2 guess, glm::vec2& q, glm::vec2& in) {
-        const glm::vec2 g(env.ground(guess.x + 10.0f, guess.y) - env.ground(guess.x - 10.0f, guess.y), env.ground(guess.x, guess.y + 10.0f) - env.ground(guess.x, guess.y - 10.0f));
-        if (glm::length(g) < 1e-4f) return false;
-        in = glm::normalize(g);
-        float a = -48.0f, fa = env.ground(guess.x + in.x * a, guess.y + in.y * a) - wl;
-        for (float b = -44.0f; b <= 48.0f; b += 4.0f) {
-            const float fb = env.ground(guess.x + in.x * b, guess.y + in.y * b) - wl;
-            if (fa < 0.0f && fb >= 0.0f) {
-                float lo = a, hi = b;
-                for (int k = 0; k < 12; ++k) { const float m = 0.5f * (lo + hi); (env.ground(guess.x + in.x * m, guess.y + in.y * m) - wl < 0.0f ? lo : hi) = m; }
-                q = guess + in * (0.5f * (lo + hi));
-                return true;
-            }
-            a = b; fa = fb;
-        }
-        return false;
+    auto at = [&](float z, float u, glm::vec2& p, float& yaw) {      // (a point u metres inland of the face's foot at z; yaw facing the sea)
+        const float x = sea_cliffs::line_x(z) + sea_cliffs::off(z) - u;
+        const float m = sea_cliffs::line_m(z);
+        p = glm::vec2(x, z);
+        yaw = yaw_of(glm::normalize(glm::vec2(1.0f, -m)));
     };
-    auto rise_at = [&](glm::vec2 q, glm::vec2 in) { return env.ground(q.x + in.x * 30.0f, q.y + in.y * 30.0f) - wl; };
-    auto clear = [&](glm::vec2 q, glm::vec2 in) {
-        for (float o = -10.0f; o <= 50.0f; o += 15.0f) {
-            const glm::vec2 p = q + in * o;
-            float d, h, s; int ln = 0;
-            if (highway::nearest(p.x, p.y, 64.0f, d, h, s, ln)) { const float k = highway::line_width(ln); if (std::abs(d) * k < highway::kVerge * k + 30.0f) return false; }
-            float dk; if ((highway::deck(p.x, p.y, dk) || highway::ramp_at(p.x, p.y, 14.0f, dk))) return false;
+    auto height_of = [&](int piece) { return piece >= 0 ? std::max(g_kit[size_t(piece)].bmax.y - g_kit[size_t(piece)].bmin.y, 1.0f) : 1.0f; };
+    int n_stack = 0, n_block = 0;
+    // 1. stacks and an arch: one in every 140 - 220 m of coast, on the platform 14 - 24 m off the face
+    float z = -2330.0f + 60.0f * float(hash_u(0x5EAu, 1u, 7u) % 100u) / 100.0f;
+    for (int k = 0; z < -1470.0f; ++k) {
+        const float H = sea_cliffs::height(z);
+        const uint32_t hz = hash_u(uint32_t(int(z) + 65536), 0x57ACu, 3u);
+        if (H > 14.0f && sea_cliffs::cove(z) < 0.3f) {
+            const int piece = (k == 2 && arch >= 0) ? arch : (k == 4 && head >= 0 ? head : stack);
+            glm::vec2 p; float yaw;
+            at(z, -(14.0f + 10.0f * float(hz % 97u) / 97.0f), p, yaw);
+            const float sc = (piece == arch ? 0.55f : 0.62f + 0.3f * float((hz >> 8) % 89u) / 89.0f) * H / height_of(piece);
+            if (sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y) < wl - 0.2f && add_fixed(env, piece, p, wl - 1.4f - 0.1f * sc * height_of(piece), yaw + float(int(hz % 7u) - 3) * 0.25f, sc, 6, 1)) ++n_stack;
         }
-        return !(env.blocked && env.blocked(q.x, q.y, 60.0f));
-    };
-    // 1. the shore's points
-    struct Sh { glm::vec2 q, in; float rise; };
-    std::vector<Sh> sh;
-    constexpr float kX0 = 900.0f, kX1 = 3700.0f, kZ0 = -2600.0f, kZ1 = 3400.0f, kStep = 28.0f;
-    const int nx = int((kX1 - kX0) / kStep), nz = int((kZ1 - kZ0) / kStep);
-    std::vector<float> hh(size_t(nx * nz));
-    for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) hh[size_t(j * nx + i)] = env.ground(kX0 + float(i) * kStep, kZ0 + float(j) * kStep);
-    for (int j = 1; j + 1 < nz; ++j)
-        for (int i = 1; i + 1 < nx; ++i) {
-            const float h = hh[size_t(j * nx + i)];
-            if (h < wl + 0.3f) continue;
-            if (!(hh[size_t(j * nx + i - 1)] < wl - 0.2f || hh[size_t(j * nx + i + 1)] < wl - 0.2f || hh[size_t((j - 1) * nx + i)] < wl - 0.2f || hh[size_t((j + 1) * nx + i)] < wl - 0.2f)) continue;
-            Sh s;
-            if (!shore(glm::vec2(kX0 + float(i) * kStep, kZ0 + float(j) * kStep), s.q, s.in)) continue;
-            // (the open sea, not the river or a pond: water still 120 m out)
-            if (env.ground(s.q.x - s.in.x * 120.0f, s.q.y - s.in.y * 120.0f) > wl - 1.0f) continue;
-            if (!clear(s.q, s.in)) continue;
-            s.rise = rise_at(s.q, s.in);
-            sh.push_back(s);
+        z += 140.0f + 80.0f * float((hz >> 16) % 101u) / 101.0f;
+    }
+    // 2. fallen blocks at the foot: one in every 18 - 40 m, 2 - 9 m off the face, about a fifth of the cliff
+    for (float zb = -2340.0f; zb < -1460.0f;) {
+        const uint32_t hb = hash_u(uint32_t(int(zb) + 65536), 0xB10Cu, 5u);
+        const float H = sea_cliffs::height(zb);
+        const int piece = blocks[hb % 4u];
+        if (H > 8.0f && piece >= 0) {
+            glm::vec2 p; float yaw;
+            at(zb, -(2.0f + 7.0f * float((hb >> 4) % 61u) / 61.0f), p, yaw);
+            const float sc = (0.10f + 0.12f * float((hb >> 10) % 53u) / 53.0f) * H / height_of(piece) * 2.0f;
+            const float g = sea_cliffs::ground(env.ground(p.x, p.y), p.x, p.y);      // (the rule again: the same if its tiles are in, and right if they are not yet - this runs at start-up)
+            if (add_fixed(env, piece, p, std::min(g, wl) - 0.25f * sc * height_of(piece), float(hb % 628u) * 0.01f, sc, 6, 1)) ++n_block;
         }
-    if (sh.size() < 8) { log::infof("[rocks] sea cliff: no open shore found near home (%zu points)", sh.size()); return; }
-    // 2. its steepest stretch
-    size_t best = 0; float best_rise = -1.0f, all = 0.0f;
-    for (size_t i = 0; i < sh.size(); ++i) {
-        float sum = 0.0f; int n = 0;
-        for (const Sh& o : sh) if (glm::distance(o.q, sh[i].q) < 170.0f) { sum += o.rise; ++n; }
-        all += sh[i].rise;
-        if (n >= 6 && sum / float(n) > best_rise) { best_rise = sum / float(n); best = i; }
+        zb += 18.0f + 22.0f * float((hb >> 20) % 97u) / 97.0f;
     }
-    if (best_rise < 0.0f) return;
-    const float cliff = glm::clamp(best_rise, 16.0f, 60.0f), sc = cliff / kFaceH, step = kFaceW * sc * 0.96f;
-    // 3. along the waterline from there, both ways
-    std::vector<Sh> chain;
-    for (int dir = -1; dir <= 1; dir += 2) {
-        std::vector<Sh> part;
-        Sh cur = sh[best];
-        for (int k = 0; k < 9; ++k) {
-            const glm::vec2 t = glm::vec2(-cur.in.y, cur.in.x) * float(dir);
-            Sh nxt;
-            if (!shore(cur.q + t * step, nxt.q, nxt.in)) break;
-            if (glm::dot(nxt.in, cur.in) < 0.80f) break;                              // (the shore turns a corner)
-            nxt.rise = rise_at(nxt.q, nxt.in);
-            if (nxt.rise < 0.45f * best_rise || !clear(nxt.q, nxt.in)) break;
-            part.push_back(nxt);
-            cur = nxt;
-        }
-        if (dir < 0) { std::reverse(part.begin(), part.end()); chain = part; chain.push_back(sh[best]); }
-        else chain.insert(chain.end(), part.begin(), part.end());
-    }
-    log::infof("[rocks] sea cliff: %zu shore points near home, the land 30 m in stands %.1f m over the sea on average; steepest stretch round (%.0f, %.0f): %.1f m - a cliff of %.0f m, %zu pieces of %.0f m",
-               sh.size(), double(all / float(sh.size())), double(sh[best].q.x), double(sh[best].q.y), double(best_rise), double(cliff), chain.size() > 0 ? chain.size() - 1 : 0, double(step));
-    if (chain.size() < 3) return;
-    const float y = wl - 0.35f * sc;
-    int last_kind = -1;
-    for (size_t i = 0; i + 1 < chain.size(); ++i) {
-        const glm::vec2 a = chain[i].q, b = chain[i + 1].q, d = glm::normalize(b - a);
-        glm::vec2 in(-d.y, d.x);
-        if (glm::dot(in, chain[i].in + chain[i + 1].in) < 0.0f) in = -in;
-        const float yaw = yaw_of(-in);
-        const glm::vec2 ax(std::cos(yaw), -std::sin(yaw));
-        // (the headland: the end piece its right end points out of the run from)
-        const bool right_is_onward = glm::dot(ax, d) > 0.0f;
-        const bool end_piece = right_is_onward ? i + 2 == chain.size() : i == 0;
-        int kind = int(hash_u(uint32_t(i), 0x5EAu, 7u) % 4u);
-        if (kind == last_kind) kind = (kind + 1) % 4;
-        last_kind = kind;
-        add_fixed(env, end_piece && head >= 0 ? head : faces[kind], 0.5f * (a + b) + in * (3.0f * sc), y, yaw, sc, 6, 1);
-    }
-    // 4. stacks out in the sea
-    Rng r(0x57ACu);
-    for (int k = 1; k <= 2; ++k) {
-        const Sh& s = chain[chain.size() * size_t(k) / 3];
-        const glm::vec2 t(-s.in.y, s.in.x);
-        const glm::vec2 p = s.q - s.in * (r.in(45.0f, 75.0f) * std::max(sc, 0.7f)) + t * r.in(-12.0f, 12.0f);
-        if (env.ground(p.x, p.y) > wl - 0.3f) continue;
-        add_fixed(env, stack, p, wl - 0.5f * sc, r.in(-3.14f, 3.14f), sc * r.in(0.75f, 1.0f), 6, 1);
-    }
+    log::infof("[rocks] sea cliff (the ground's: engine/sea_cliffs.h): %d stacks / arches off the face, %d fallen blocks at its foot", n_stack, n_block);
 }
 
 // A CRAG BAND on an inland cliff: three face pieces in the dark rock along the contour at the

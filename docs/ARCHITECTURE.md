@@ -17136,3 +17136,50 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Open**: impact material is mostly "stone" (the physics gives no material; wood / metal only where a caller sets it);
   the dropped magazine and casings are particles (a quad), not models; no tinkle sound per surface; the near-miss whip is
   the existing passby sound only (no extra streak); the NPC flash for soldiers uses the rifle style.
+
+## The sea cliffs: the land itself is the cliff (2026-12-13, agent "cliffs")
+
+The owner: "greatly improve the cliffs. make them higher. variations. also fill the gap behind. there is nothing behind
+it. make it realistic and nice. maybe the water below more blueish because of sandstone?"
+
+- **What they were**: `rock_formations.cpp place_coast` searched the shore near home for its steepest stretch (round
+  (1658, -1844)) and stood 18 white chalk face meshes (`face_a/b/c/cave`, `headland`, one scale for the whole run) in a
+  row with their feet in the water. The coast there is a ~40-degree slope, so the meshes' tops (a 65-degree plane)
+  stood metres over the land behind them: from the sea a flat white wall, from above a thin wall with nothing behind.
+- **Now the ground is the cliff** (`engine/sea_cliffs.h`, the rule; no engine types). The open coast from z -2400 to
+  -1400 (no road, no place near): the face's foot follows the natural waterline (a fifth-degree fit, `kLineC`, of the
+  formula's waterline at sea level 20.9 m), pushed out into buttresses and back into three coves (`off`); its height
+  20 - 56 m over the sea by two slow waves along the coast, halved in each cove, faded out over the last 100 m at each
+  end (`height`); the face rises from a wave-cut platform 0.9 m under the water in six sandstone beds (steep risers,
+  narrow ledges, `beds`), about 75 degrees overall (`face_run` = 0.27 H + 2 m); behind the top a gently rolling
+  clifftop at the top's height that comes down to the natural ground over 90 - 300 m inland. It only FILLS
+  (max with the natural ground) - never digs.
+- **It ships as height tiles** (`assets/regions`: `h_2-14-8194-8188/8189.vht` and their coarser copies,
+  `idx_2-8-128-127.txt`; written by `vibe_placeauthor sea_cliffs` - `tools/place_pkg/author_main.cpp
+  sea_cliffs_tiles`; run it again when the rule or the land there changes). First tried as a `ground feature` in
+  `world_map.glsl wm_stamps`: the terrain shader then no longer compiled with the optimiser (glslc crashed / "ID
+  overflow" - `wm_stamps` is inlined at every height evaluation). As tiles the height costs the terrain shader
+  nothing new; the patch terrain, the RT mesh, physics, grass, woods and the bake take them as every region tile.
+  The RT-shadow rule holds: the tiles are part of the base ground.
+- **Colour** (`shaders/sea_cliffs.glsl`, its twin of the line, height and zone; `scl_zone`, `scl_colour`): red,
+  ochre, buff and pale pink level beds 1 - 2 m, broad 8 m bands, laminae, iron bands, dark streaks from the rim,
+  the foot dark and wet, an algae band at the tide line. Used by the terrain's steep face near
+  (`terrain_rm_main_ground.glsl`, after the white sandstone) and far (`getMaterial`, which also lays pale sand on the
+  platform under the water), and by the sea cliff's mesh look (look 1, normal index -10: `rock_form.glsl
+  rf_chalk_colour` is that sandstone now, beds 1.2 m and joints 2.6 m; it was white chalk). The cliff walls
+  (`rock_cliffs.cpp`) on the face take the layered kind and look 1 inside the zone (`in_sea_cliffs`).
+- **The water** (`terrain_rm_main_water.glsl`, by `scl_zone`): deep (0.035, 0.105, 0.165), shallow turquoise
+  (0.13, 0.40, 0.39), the shallow band 6 m (the platform is 1 - 2 m under) - only along the cliffs; the beach, the bay,
+  the river keep theirs.
+- **Meshes left** (`place_coast`, rewritten): sea stacks, one arch and one headland piece on the platform 14 - 24 m
+  off the face, as tall as 0.55 - 0.9 of the cliff there, one every 140 - 220 m; fallen blocks (pile, outcrop, sea
+  boulders) 2 - 9 m off the foot every 18 - 40 m - all by hashes of z, look 1. The ground at start-up is taken through
+  the rule again (`sea_cliffs::ground` is idempotent once its tiles are in). `VIBE_NO_SEA_CLIFF=1` leaves those out.
+- **Tests** `[seacliff]` (`tests/test_sea_cliffs.cpp`): fills only, nothing outside the box, faded at its edges;
+  the foot at the water, the top within the face's run, NO VOID: 90 m behind the top never 2.5 m under it, then
+  down at most 1 in 2.5; height range; the shader's numbers are the header's; the shipped tiles hold the rule's delta.
+  (`test_package_levels.cpp`'s race-track tile test now skips tiles away from the track.)
+- **Limits**: the line was read at water level 20.9 (a different `water_level` setting leaves the platform dry or
+  deep). A heightfield has no overhangs or caves; the beds are 1.2 m tile steps, softened by bilinear reading. The
+  cliff-wall cells made before the tiles have streamed in (1.8 km reach) keep the old ground until made again. In a
+  chart other than home's the tiles still apply (regions work anywhere); the colour zone is by home coordinates.

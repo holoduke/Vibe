@@ -1528,6 +1528,16 @@
         deep = max(deep, vec3(0.0));
         float shore_blend = max(0.1, scene.water_shore.x);
         float shore_noise = scene.water_shore.y;
+
+        // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13; the owner: "maybe the water below more blueish because of
+        // sandstone?"): clear water over pale sand - turquoise over the wave-cut platform, a deeper blue further out,
+        // the shallow band wider (the platform is 1 - 2 m under).
+        float wt_scz = scl_zone(wpos.xz) * (1.0 - wt_riv_k);
+        if (wt_scz > 0.001) {
+            deep = mix(deep, vec3(0.035, 0.105, 0.165), wt_scz);
+            shallow_tint = mix(shallow_tint, vec3(0.13, 0.40, 0.39), wt_scz);
+            shore_blend = mix(shore_blend, 6.0, wt_scz);
+        }
 #ifdef VIBE_WATER
         // wpos.xz was already 1 cm-snapped at the source (line ~1692)
         // so everything in this block — terrain_y, foam, shore noise,

@@ -932,6 +932,8 @@ TEST_CASE("places from code: the race track's shipped height tiles are the track
         const std::string bytes = slurp(e.path().string());
         region::Tile t;
         REQUIRE(region::decode(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), t));
+        { const glm::dvec2 mid = sector::to_chart(globe::Chart{}, t.id, 0.5, 0.5);      // (other ground that ships as tiles - the sea cliffs, 2026-12-13 - is not the track's)
+          if (std::abs(mid.x - 0.5 * double(T.box.x + T.box.z)) > 1200.0 || std::abs(mid.y - 0.5 * double(T.box.y + T.box.w)) > 1200.0) continue; }
         ++tiles;
         constexpr int S = region::kTileN - 1;
         for (int ib = 0; ib < region::kTileN; ++ib)

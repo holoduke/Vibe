@@ -11,6 +11,7 @@
 //   * broken up by a 28 m noise (patches of paler and darker sand).
 #ifndef SANDSTONE_REGION_GLSL
 #define SANDSTONE_REGION_GLSL
+#include "sea_cliffs.glsl"   // (the sea cliffs' sandstone colour, scl_colour - and where they are, scl_zone)
 #include "quarry_region.glsl"   // (the quarry's fresh cut faces: sand_strata_key, qr_face_key)
 float sg_h21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);

@@ -185,9 +185,9 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
 // `flint`: 1 on a flint band - every few beds a parting carries a broken line of dark nodules.
 float rf_chalk_h(vec3 wp, vec3 N, out float flint) {
     float u   = abs(N.x) > abs(N.z) ? wp.z : wp.x;                    // along the face
-    float bed = wp.y / 0.55 + 0.6 * rf_vn(vec2(u * 0.05, wp.y * 0.3));
+    float bed = wp.y / 1.2 + 0.6 * rf_vn(vec2(u * 0.05, wp.y * 0.3));
     float bi  = floor(bed), bf = bed - bi;
-    float uj  = u / 1.1 + rf_h21(vec2(bi, 3.0)) * 7.0 + 0.15 * rf_vn(vec2(u * 0.7, wp.y * 0.9));
+    float uj  = u / 2.6 + rf_h21(vec2(bi, 3.0)) * 7.0 + 0.15 * rf_vn(vec2(u * 0.7, wp.y * 0.9));
     float ji  = floor(uj), jf = uj - ji;
     float part  = smoothstep(0.0, 0.09, min(bf, 1.0 - bf));
     float joint = smoothstep(0.0, 0.045, min(jf, 1.0 - jf));
@@ -205,9 +205,9 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     float u   = abs(Ng.x) > abs(Ng.z) ? wp.z : wp.x;
     float face = smoothstep(0.25, 0.6, 1.0 - abs(Ng.y));
     float n1 = rf_vn(wp.xz * 0.09 + wp.y * 0.05), n2 = rf_vn(vec2(u * 0.31, wp.y * 0.27) + 7.0), n3 = rf_vn(wp.xz * 1.3 + wp.y * 0.7);
-    // white to cream, the scan's grain at a third of its contrast; the freshest falls palest
-    vec3 c = mix(vec3(0.74, 0.72, 0.65), vec3(0.86, 0.85, 0.81), n1) * mix(1.0, lum, 0.35);
-    c = mix(c, vec3(0.90, 0.90, 0.87), smoothstep(0.62, 0.80, n2) * 0.7);
+    // (2026-12-13: the sea cliff is red and ochre SANDSTONE now, no longer white chalk - sea_cliffs.glsl scl_colour,
+    //  the same beds as the terrain's face behind it; the scan's grain at a third of its contrast)
+    vec3 c = scl_colour(wp, face) * mix(1.0, lum, 0.35) * mix(0.94, 1.06, n2);
     c *= mix(0.80, 1.04, smoothstep(0.15, 0.85, m.h));
     // streaks under seeps: rust and grey, long and upright
     float s1 = rf_vn(vec2(u * 0.9, wp.y * 0.055)), s2 = rf_vn(vec2(u * 0.55 + 40.0, wp.y * 0.04 + 3.0));
@@ -215,11 +215,9 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     c = mix(c, c * vec3(0.60, 0.62, 0.61), face * 0.55 * smoothstep(0.58, 0.84, s2));
     // the blocks' joints and partings, and the flint
     c *= mix(0.66, 1.0, lines);
-    c = mix(c, vec3(0.045, 0.045, 0.05), flint * 0.9);
+    c = mix(c, vec3(0.30, 0.17, 0.10), flint * 0.5);      // (iron nodules, not flint, in the sandstone)
     // algae from the splash zone up, the foot dark and wet
-    float alg = 1.0 - smoothstep(1.5, 9.0, hgt + 3.0 * (n3 - 0.5) + 2.5 * (n1 - 0.5));
-    c = mix(c, vec3(0.17, 0.21, 0.12) * (0.7 + 0.5 * lum), alg * 0.78);
-    c *= mix(0.55, 1.0, smoothstep(-0.3, 2.2, hgt));
+    // (the foot's wet band and the algae: scl_colour, by the sea's level)
     float occ = 1.0 - clamp(ao, 0.0, 1.0);
     c *= mix(1.0, 0.48, smoothstep(0.12, 0.85, occ));
     c  = mix(c, c * vec3(0.78, 0.88, 0.74), smoothstep(0.35, 0.9, occ));

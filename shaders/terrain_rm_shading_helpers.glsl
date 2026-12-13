@@ -747,6 +747,19 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
         }
     }
 
+    // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13): their faces are red and ochre sandstone in level beds
+    // (scl_colour; the near face's own detail: terrain_rm_main_ground.glsl), the wave-cut platform and the
+    // shallows at their foot pale sand - what makes the water over it turquoise.
+    {
+        float sz = scl_zone(pos.xz);
+        if (sz > 0.001) {
+            float stp = 1.0 - smoothstep(0.55, 0.80, slope);
+            col = mix(col, scl_colour(pos, stp), sz * stp);
+            float wet = 1.0 - smoothstep(scene.water_params.y - 0.2, scene.water_params.y + 1.2, pos.y);
+            col = mix(col, vec3(0.50, 0.43, 0.31), sz * wet * (1.0 - stp) * 0.85);
+        }
+    }
+
     // Two-region shore tint — grass-area gets one colour, bare-
     // terrain gets another. Both fade smoothly with height above the
     // water level. Each is gated by grass_amt so they never compete.

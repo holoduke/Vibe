@@ -1,4 +1,4 @@
-// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [--water <m>] [--out <assets/places>] [--ground <home ground dump>]
+// vibe_placeauthor [control_house] [launch_car_park] [castle_car_park] [race_track] [race_pit] [castle_grounds] [castle_outposts] [sea_cliffs] [--water <m>] [--out <assets/places>] [--ground <home ground dump>]
 //
 // THE PLACES THAT WERE BUILT IN CODE AT START-UP, WRITTEN ONCE AS PACKAGES (2026-12-13, agent "pkg2"; the owner: "make
 // all objects go through our loading system"; docs/ARCHITECTURE.md "Step P"). Until now vk_engine/places/rocket.cpp
@@ -39,6 +39,7 @@
 #include "engine/track_dress.h"
 #include "game/race.h"
 #include "engine/region_tile.h"
+#include "engine/sea_cliffs.h"
 #include "engine/resource.h"
 #include "engine/road_joins.h"
 #include "engine/terrain.h"
@@ -1502,6 +1503,45 @@ void castle_outposts() {
         std::printf("%s: %s at (%.2f, %.3f, %.2f), %zu triangles, %zu colliders\n", P.id.c_str(), style_name[st], cd.p.x, cd.p.y, cd.p.z, tris, lv.aabbs.size());
     }
 }
+// THE SEA CLIFFS (2026-12-13; engine/sea_cliffs.h): the coast south-east of home raised into sandstone cliffs with the
+// clifftop behind them - the rule's delta over the land (sea_cliffs::ground(h) - h, h the land without any stored
+// tile), written as height tiles into assets/regions. Run it again when the rule or the land there changes.
+void sea_cliffs_tiles() {
+    region::Store store;
+    store.local_dir = "assets/regions";
+    const float* b = sea_cliffs::kBox;
+    const glm::dvec2 c(0.5 * double(b[0] + b[2]), 0.5 * double(b[1] + b[3]));
+    const double radius = 0.5 * std::sqrt(double(b[2] - b[0]) * double(b[2] - b[0]) + double(b[3] - b[1]) * double(b[3] - b[1])) + 20.0;
+    std::vector<sector::Id> cells;
+    sector::cover(globe::to_planet(globe::Chart{}, c.x, c.y), radius, region::kTileLevel, cells);
+    std::vector<region::Tile> tiles;
+    size_t touched_samples = 0;
+    float top = 0.0f;
+    for (sector::Id id : cells) {
+        region::Tile t(id);
+        bool touched = false;
+        constexpr int S = region::kTileN - 1;
+        for (int ib = 0; ib < region::kTileN; ++ib)
+            for (int ia = 0; ia < region::kTileN; ++ia) {
+                const glm::dvec2 p = sector::to_chart(globe::Chart{}, id, double(ia) / S, double(ib) / S);
+                const float x = float(p.x), z = float(p.y);
+                if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+                const float h = world_ground_height(x, z, g_water, 9) - region::ground_delta(x, z);
+                const float d = sea_cliffs::ground(h, x, z) - h;
+                if (d < 0.01f) continue;
+                top = std::max(top, d);
+                t.at(ia, ib) = region::to_sample(d, t.unit_m);
+                touched = true; ++touched_samples;
+            }
+        if (touched) tiles.push_back(std::move(t));
+    }
+    for (size_t i = 0; i < tiles.size(); ++i)
+        for (size_t j = i + 1; j < tiles.size(); ++j) region::join_tiles(tiles[i], tiles[j]);
+    const auto has = [&](sector::Id id) { for (const region::Tile& t : tiles) if (t.id == id) return true; return false; };
+    int saved = 0;
+    for (region::Tile& t : tiles) { region::join_corners(t, has); if (store.save_tile(t, true, false)) { ++saved; std::printf("  assets/regions/%s\n", region::Store::tile_file(t.id).c_str()); } }
+    std::printf("sea_cliffs: %d height tiles in assets/regions, %zu samples raised, at most %.1f m\n", saved, touched_samples, double(top));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1531,6 +1571,7 @@ int main(int argc, char** argv) {
         else if (w == "race_track") dirt_track();
         else if (w == "castle_grounds") castle_grounds();
         else if (w == "castle_outposts") castle_outposts();
+        else if (w == "sea_cliffs") sea_cliffs_tiles();
         else { std::fprintf(stderr, "vibe_placeauthor: `%s` is not a place this tool writes\n", w.c_str()); return 2; }
     }
     return 0;
