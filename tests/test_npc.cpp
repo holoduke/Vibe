@@ -151,6 +151,9 @@ TEST_CASE("npc: a state goes over the wire and a replica follows it", "[npc]") {
         REQUIRE(pv[i].kind == hv[i].kind);
         REQUIRE(pv[i].hidden == hv[i].hidden);
     }
+    // "where it is now" is the host's alone: a replica's newest state is ahead of what it draws (2026-12-13 review - a
+    // client's car met an oncoming car's outline metres before the car on its screen)
+    { npc::View now; CHECK(host.view_now(0, now)); CHECK_FALSE(peer.view_now(0, now)); CHECK_FALSE(host.view_now(-1, now)); }
     // damaged messages are refused
     REQUIRE_FALSE(peer.apply(msg.data(), msg.size() - 1));
     msg[0] = 'X';

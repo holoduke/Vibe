@@ -483,12 +483,6 @@ struct Commute::Impl {
                 add_link(pd.lane, L.len, pd.base, (!B.ring && nb.u < 3.0f) ? 0.0f : nb.u);
             }
         }
-        // (a lane that ran into another's beginning and that one's start: the link above made once)
-        for (size_t i = 2; i < lanes.size(); ++i) {
-            const Lane& L = lanes[i];
-            if (L.end_target >= 0) continue;
-            (void)L;
-        }
         // ---- the conflicts of the lanes that give way
         {
             std::unordered_map<int64_t, std::vector<std::pair<int, int>>> pgrid;

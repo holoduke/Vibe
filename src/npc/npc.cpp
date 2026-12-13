@@ -1157,11 +1157,15 @@ void World::views(std::vector<View>& out) const {
 
 bool World::view_now(int id, View& out) const {
     const Impl& w = *d_;
-    if (id < 0 || size_t(id) >= w.cur.size()) return false;
+    // A REPLICA HAS NO "NOW" (2026-12-13 review): its newest state (cur) is where the car WILL be drawn when the blend
+    // from the state before gets there - up to the gap between two states ahead of the picture (5 m at 20 m/s and four
+    // states a second). Given out as "where it is", a client's driven car hit the air before the car it saw. A client's
+    // outline for the blows is the drawn one, as before the crash rounds.
+    if (w.is_replica || id < 0 || size_t(id) >= w.cur.size()) return false;
     out = w.cur[size_t(id)];
     // (the agent's own place, not even what the step shows: show() lets what is drawn catch up over a few steps - a car the
-    //  guard stopped dead stood 1.9 m further on than its view; a replica has only its views)
-    if (!w.is_replica && size_t(id) < w.agents.size()) { out.pos = w.agents[size_t(id)].pos; out.yaw = w.agents[size_t(id)].yaw; }
+    //  guard stopped dead stood 1.9 m further on than its view)
+    if (size_t(id) < w.agents.size()) { out.pos = w.agents[size_t(id)].pos; out.yaw = w.agents[size_t(id)].yaw; }
     return true;
 }
 

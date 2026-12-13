@@ -159,6 +159,8 @@ private:
     float    dt_ = 0.016f, log_wait_ = 0.0f, log_every_ = 0.0f;
     uint32_t next_id_ = 1;
     bool     no_live_ = false;
+    std::vector<int> no_script_;       // sets whose engine script could not be made (none in assets/engine_sim): the loops play, nothing is tried again
+    bool no_script(int set) const { for (int s : no_script_) if (s == set) return true; return false; }
 };
 
 }  // namespace vibe

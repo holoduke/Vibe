@@ -191,13 +191,16 @@ WorldSound::Live* WorldSound::live_for(int set, uint32_t id, bool make, bool own
     if (!own && id && others >= others_allowed_) return nullptr;       // (the budget: live_budget)
     if (!rest) {
         if (!own && of_kind >= (id ? 3 : 1)) return nullptr;
+        if (no_script(set)) return nullptr;
         const std::string script = "assets/engine_sim/" + (size_t(set) < set_names_.size() ? set_names_[size_t(set)] : std::string()) + ".mr";
         auto l = std::make_unique<Live>();
         l->set = set;
         { CPU_SCOPE("+snd-live-create"); l->eng = LiveEngine::create(script); }
         if (!l->eng) {
-            static std::string told;
-            if (told.find(script) == std::string::npos) { told += script; log::warnf("[world-sound] no engine script %s: the loops play", script.c_str()); }
+            // (remembered: a kind with loops but no script - the ambulance, the police car - was asked for its file again
+            //  every frame its sound was wanted, and its start waited the full 3 s for an engine that never comes: 2026-12-13)
+            no_script_.push_back(set);
+            log::warnf("[world-sound] no engine script %s: the loops play", script.c_str());
             return nullptr;
         }
         live_.push_back(std::move(l));
@@ -257,10 +260,8 @@ void WorldSound::live_budget() {
 void WorldSound::engine_prewarm(int set) { live_for(set, 0, true, false); }
 
 bool WorldSound::live_ready(int set) const {
-    if (set < 0 || no_live_ || !LiveEngine::available()) return true;
-    bool any = false;
-    for (const auto& l : live_) if (l->set == set) { any = true; if (l->eng->ready() || l->eng->failed()) return true; }
-    (void)any;
+    if (set < 0 || no_live_ || !LiveEngine::available() || no_script(set)) return true;      // (no live engine will come: start on the loops)
+    for (const auto& l : live_) if (l->set == set && (l->eng->ready() || l->eng->failed())) return true;
     return false;       // (none made yet, or still compiling: the caller warms one, and waits at most a few seconds)
 }
 
