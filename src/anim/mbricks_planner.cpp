@@ -132,7 +132,7 @@ bool Planner::prepare(std::string* why) {
     bool any_plain = false;
     for (const MotionRange& r : set_.db.ranges()) any_plain = any_plain || plain(rt.clip(r.clip).name);
     for (const MotionRange& r : set_.db.ranges()) {
-        if ((r.tags & (kTagLocomotion | kTagCrouch | kTagIdle)) == 0 || (r.tags & (kTagJump | kTagAction | kTagArmed)) != 0) continue;      // (armed: LaFAN1's aimed takes - the rifle up in both hands, not a target for a plain walk)
+        if ((r.tags & (kTagLocomotion | kTagCrouch | kTagIdle)) == 0 || (r.tags & (kTagJump | kTagAction | kTagArmed | kTagStrafe)) != 0) continue;      // (strafe: the aimed set, 2026-12-13; armed: LaFAN1's aimed takes - the rifle up in both hands, not a target for a plain walk)
         if (any_plain && !plain(rt.clip(r.clip).name)) continue;
         const float dur = rt.clip(r.clip).duration;
         for (float t = 0.3f; t + 0.4f < dur && windows_.size() < 4000; t += 0.4f) cut(r.clip, t, -1, r.tags);

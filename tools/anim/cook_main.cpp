@@ -13,6 +13,7 @@
 #include "anim/offline/cook.h"
 #include "anim/offline/lafan.h"
 #include "anim/offline/motion_build.h"
+#include "anim/offline/strafe_set.h"
 #include "anim/runtime.h"
 #include "game/player.h"
 
@@ -80,9 +81,26 @@ static int backbone_main(int argc, char** argv) {
     return 0;
 }
 
+// The strafe set on top of a cooked asset (2026-12-13; anim/offline/strafe_set.h, docs/animation/locomotion_data.md "The strafe set"):
+//   vibe_animcook --strafe <dir of sw_*.bvh> <base.qanim> <out.qanim>
+// The takes are generated on this PC (HY-Motion 1.0); the result may be committed. <base.qanim> must not have loco_strafe_ clips yet.
+static int strafe_main(int argc, char** argv) {
+    if (argc < 5) { std::fprintf(stderr, "usage: vibe_animcook --strafe <dir of sw_*.bvh> <base.qanim> <out.qanim>\n"); return 2; }
+    std::string why;
+    anim::AnimAsset base, out;
+    if (!base.load(argv[3], &why)) { std::fprintf(stderr, "%s: %s\n", argv[3], why.c_str()); return 1; }
+    anim::offline::StrafeStats st;
+    const auto log = [](const std::string& s) { std::printf("%s\n", s.c_str()); std::fflush(stdout); };
+    if (!anim::offline::build_strafe_asset(base, argv[2], out, st, log, &why)) { std::fprintf(stderr, "strafe cook failed: %s\n", why.c_str()); return 1; }
+    if (!out.save(argv[4], &why)) { std::fprintf(stderr, "%s: %s\n", argv[4], why.c_str()); return 1; }
+    std::printf("wrote %s (%.2f MB)\n", argv[4], double(out.serialize().size()) / 1048576.0);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "--lafan")) return lafan_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--backbone")) return backbone_main(argc, argv);
+    if (argc > 1 && !std::strcmp(argv[1], "--strafe")) return strafe_main(argc, argv);
     if (argc < 4) {
         std::fprintf(stderr, "usage: vibe_animcook <100STYLE dir> <soldier_fp.qchar> <out.qanim> [--cmu <dir of CMU .bvh>] [--actions <dir of action .bvh>] [--cmu-actions <dir>] [--loco <dir of locomotion .bvh>] [--dance <dir>] [--loops <dir>] [--no-reversed] [--rate HZ] [--no-optimize]\n");
         return 2;

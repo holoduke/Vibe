@@ -617,6 +617,15 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   every frame of it costs `MotionQuery::filler_cost` (1.0) more in `MotionDatabase::search` / `cost` / `search_reference`
   (motion_db.cpp `range_bias`); LaFAN cook version 3. Survey of a take set: `tools/anim/mocap_survey.pl`; per-kind posture and the
   capture's own stance slide: `vibe_animgait clips <asset> <prefix>`; new gait case `aimed_back`. Tests `[backbone]`.
+- **The strafe set (2026-12-13, agent "strafe"; `docs/animation/locomotion_data.md` "The strafe set")**. Walking while aiming:
+  58 generated (HY-Motion) rifle-ready walking loops, starts and stops in 8 directions, `loco_strafe_*` in `soldier.qanim`, tag
+  `kTagStrafe` (types.h). Cook: `anim/offline/strafe_set.{h,cpp}` (`strafe_take` names, `turn_facing`, `find_strafe_loop`,
+  `unroll_loop`, `mirror_clip`, `build_strafe_asset`), by hand `vibe_animcook --strafe <dir> <base.qanim> <out.qanim>`
+  (`append_to_asset(..., extend_base)` / `extend_end_futures(b, first_range)`: the base's ranges untouched). Runtime:
+  character_animator.cpp lower_body "THE STRAFE SET" (aiming a rifle, moving, under 1.4 x the set's pace: the search requires
+  the tag - else excludes it; diagonal snap to eighths, no run on turned legs, `MotionDatabase::strafe_cruise`); motion_db.cpp
+  `range_mirrors` (the set never searched mirrored), the features' normalisation and the plain cruise speeds leave it out,
+  `MotionDatabase::has_tag`; mbricks_planner.cpp leaves it out. Tests `[strafe]` (tests/anim/test_strafe.cpp).
 - (2026-12-07) Comparing text-to-motion generators on our body: `VIBE_ANIM_ASSET=<qanim>` loads a test cook beside the game's set;
   `VIBE_BODY_CLIP=<clips>` (with `VIBE_BODY_FRONT`) shows clips as cooked at even moments for picture strips (`tools/anim/strips.sh`);
   `tools/anim/soma_to_smplh.pl` (SOMA body -> the cook's SMPL-H input), `tools/anim/motion_metrics.pl` (slide, sinking, joint ranges, shake). docs/animation/actions.md "Comparing generators".

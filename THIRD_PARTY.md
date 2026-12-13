@@ -27,7 +27,8 @@ particular:
   the player's own body's motion): NVIDIA Corporation, the NVIDIA Open Model Agreement - "Licensed by NVIDIA Corporation
   under the NVIDIA Open Model Agreement." (the text: third_party/motionbricks_cpp/NVIDIA_Open_Model_Agreement.txt, also in
   assets/mbricks). Run by motion-bricks.cpp (LocalAI, Apache-2.0) and GGML (MIT), fetched at build time.
-- Action and death clips in assets/character/soldier.qanim (the clips not from 100STYLE or CMU):
+- Action and death clips in assets/character/soldier.qanim (the clips not from 100STYLE or CMU), and since 2026-12-13
+  the strafe set (`loco_strafe_*`: walking while aiming, 8 directions; docs/animation/locomotion_data.md):
   generated with Tencent HY-Motion 1.0 (text to motion) under the Tencent HY-Motion 1.0 Community
   License, which does not grant use in the EU, the UK and South Korea.
 - Car engine sounds (assets/sounds/engines): rendered with engine-sim by Ange Yaghi, MIT.

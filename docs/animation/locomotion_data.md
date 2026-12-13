@@ -146,3 +146,103 @@ In the game (`bash tools/anim/animlab.sh <shot> all BUILD=<name>`, docs/animatio
   `loco_` yet (another agent's file).
 - Sets 1 / 2 hold more clean material not cooked: set 2 "normal" waves and hand raises (standing gestures, for NPCs), set 1's
   gestures in "normal".
+
+# The strafe set (2026-12-13, agent "strafe")
+
+Walking while aiming: the body faces the aim, the legs go any way while the upper body holds the rifle (the arms and the
+trunk's aim are the aim grid's, `anim/aim_grid.h` - only the legs and hips of these clips matter). Before, the aimed walk came
+from generic data - 100STYLE's sidestep (1.2 m/s at most), the stretched generated sidewalks (`hy_sidewalk_*_x*`), the backbone
+(no sidesteps) and LaFAN1 filler (sideways runs) - with mirror flips: the lab's aim_walk switched clips 2.4 times a second, 1.2
+of them flips. Now a structured set, `loco_strafe_*` in `soldier.qanim`, 8 directions, rifle-ready walking loops, plus starts
+and stops, made with HY-Motion 1.0 on this PC (docs/animation/actions.md; licence: THIRD_PARTY.md).
+
+## Generated (`C:/Users/gillis/dev/hy-motion`, prompts `vibe_prompts`-style, outputs `vibe_out_strafe`, `vibe_out_strafe2`)
+
+| batch | prompts | seeds | takes | came out at |
+|---|---|---|---:|---|
+| 1 | walk F FR R BR B BL L FL; "jog" the same; start R / L / B; stop R / L / B; plant L->R, F->B | 11 23 37 | 72 | walks 1.3 - 2.0 m/s while moving (the takes walk a few steps and stand); sidesteps 0.7 - 1.6; "jogs" 0.8 - 2.6 with flight |
+| 2 | brisk walk (the old `sidewalk` wording: "walks briskly ... small quick side steps") 8 ways; "runs ... at a jogging pace" 8 ways | 51 67 83 | 48 | brisk 1.0 - 1.9; jogs 1.6 - 3.0, flight 0 - 72 % of the frames (a sideways gallop) |
+
+All 120 takes are under `C:/Users/gillis/dev/mocap/hy_strafe` (the cook's input; outside the repo, like `hy_loco`).
+
+## The cook (`anim/offline/strafe_set.{h,cpp}`, `vibe_animcook --strafe <dir> <base.qanim> <out.qanim>`)
+
+Per take (`sw_<gait>_<dir>_s<seed>.bvh` -> `loco_strafe_<gait>_<dir>_s<seed>`): retarget (`smplh_params`); the facing turned by
+a constant so the take's travel IS its direction (a rifle stance blades the hips 10 - 35 degrees; more than 40 = the take went
+another way: left out); the stance feet pinned (`clean_foot_skate`), contacts by the strict rule; for a loop, within the longest
+run of frames at the take's own pace, the stretch of 0.9 - 3 s whose two ends match best on the legs' and hips' joints, the
+hips' height and the root's velocity, with the same feet down (`find_strafe_loop`); the seam spread over the loop and the loop
+laid end to end to 3 s (`unroll_loop`: the search never enters a range's last second - its path features end there - so a
+1-second loop alone was never found). The checks: speed band (walk 0.45 - 2.3 m/s), the facing's turn over a loop (20 degrees),
+the trunk's mean lean (18), the carrying knee's mean bend (45: a rifle-ready walk is low, 30 - 40), flight at a walk (8 %).
+Every clip that goes to a side is also cooked as its mirror image, a clip of its own for the other side (`..._s51m`: the
+generator gave the left sidestep 0.7 - 1.0 m/s and the right 1.0 - 1.6). Tags `kTagLocomotion | kTagStrafe` (+ `kTagTransition`
+for starts and stops). Appended after the base's clips (`append_to_asset`, every base clip keeps its index; the base's
+ranges are left as they are - `extend_end_futures` only on the new ones).
+
+Kept: 35 of the 72 walk / brisk / start / stop / plant takes, + 23 mirrored = **58 clips**, 5 716 frames (3.2 min), 0.97 MB;
+database 140 957 -> 146 673 frames; soldier.qanim 43.7 -> 45.5 MiB. Left out: 12 went another way than asked (the facing would
+have to turn over 40 degrees), 10 flight at a walk, 7 lean over, 3 knees too bent, 5 the facing turns (a curve) - among them all 6 plants and 7 of the 9 starts. Not cooked:
+the 48 jogs (`StrafeParams::jogs` false) - with them the aimed walk (the game caps aiming at 1.8 m/s) played a jog with flight
+and slid 14.6 cm/s offline against 0.7 without.
+
+| direction | loops (own + mirrored) | m/s (loop) |
+|---|---|---|
+| F | walk 3, brisk 2 | 1.4 - 1.7 |
+| FR / FL | walk 3 / 3, brisk 3 / 1 (+ mirrors) | 0.9 - 1.9 |
+| R / L | walk 1 / 0, brisk 3 / 1 (+ mirrors) | 1.0 - 1.6 |
+| BR / BL | walk 1 / 1, brisk 2 / 1 (+ mirrors) | 1.2 - 2.1 |
+| B | walk 2, brisk 2 | 1.2 - 1.8 |
+| starts / stops | start B 2; stop B 1, L 1, R 2 (+ mirrors) | |
+
+Per kind (`vibe_animgait clips <asset> loco_strafe`): trunk 8.2 degrees mean, knee 35, the clips' own stance slide 10.8 cm/s
+after pinning (the backbone's walk 14.9, Neutral_SW 7.8).
+
+## The runtime
+
+- `character_animator.cpp` "THE STRAFE SET" (lower_body): aiming a rifle, standing, on the ground, moving, the set in the
+  database (`MotionDatabase::has_tag`), not faster than 1.4 x the set's fastest pace -> the search REQUIRES `kTagStrafe`; else it
+  EXCLUDES it. While strafing the diagonal snap is to eighths (not quarters), there is no run on turned legs, and the request
+  is mapped onto the set's own cruise speeds (`MotionDatabase::strafe_cruise`; the plain cruise speeds leave the set out).
+- `motion_db.cpp`: a `kTagStrafe` range is searched only as captured, never mirrored (`range_mirrors`) - no mirror flip inside a
+  direction; the normalisation of the features leaves the set out (every unaimed search is exactly what it was).
+- `mbricks_planner.cpp`: the set is no MotionBricks target. Note: `CharacterAnimationInput::aiming` defaults to TRUE; a caller
+  that never sets it (tests, tools) gets the set below 1.4 x its pace.
+
+## Measured
+
+Offline (`vibe_animgait motion <asset> lab_aim_walk lab_aim_sweep_walk lab_strafe lab_backpedal`; slide cm/s (worst frame),
+switches / flips a second, pop cm, turn pop degrees, carrying knee):
+
+| scenario | shipped, before | shipped + strafe set | with LaFAN1 (the game), before | with LaFAN1, after |
+|---|---|---|---|---|
+| aim_walk | 4.7 (623), 1.27 / 0.82, 14.6, 23.5, 34 | 1.0 (152), 1.00 / 0.09, 11.2, 29.8, 33 | 1.1 (192), 1.91 / 0.45, 17.3, 28.3, 29 | 1.2 (394), 1.09 / 0.09, 8.2, 15.6, 33 |
+| aim_sweep_walk | 0.7 (25), 1.31 / 0.23, 8.0, 26.1, 21 | 0.0 (4), 0.77 / 0.00, 8.9, 17.1, 38 | 1.3 (20), 1.38 / 0.31, 9.8, 19.6, 19 | 0.0 (4), 0.77 / 0.00, 8.9, 17.1, 38 |
+| strafe, backpedal (not aimed) | | the same to the digit | | the same to the digit |
+
+In the game (`bash tools/anim/animlab.sh <shot> aim_walk,strafe,backpedal,aim_sweep_walk BUILD=strafe`, LaFAN1 on; the "after"
+run was one cook earlier - the set without the normalisation and extend rules above, which changed the unaimed scenarios a
+little; those are the same to the digit now offline):
+
+| scenario | before: slide (worst), switches / flips, pop, hips p2p | after |
+|---|---|---|
+| aim_walk | 1.8 (226), 2.36 / 1.18, 16.9, 3.2 | 3.1 (324: the stop into LaFAN's idle at the end), 1.45 / 0.09, 9.9, 6.7 |
+| aim_sweep_walk | 1.0 (30), 2.62 / 2.23, 8.6, 3.1 | 1.1 (47), 0.77 / 0.00, 8.7, 3.1 |
+| strafe (not aimed) | 4.6 (280), 2.20 / 1.10, 17.7 | 6.4 (345), 2.00 / 1.30, 20.4 (that cook; see above) |
+| backpedal (not aimed) | 2.5 (306), 1.86 / 1.15, 8.6 | the same |
+
+Pictures: `build/trshot/strafe_before_*` / `strafe_after_*` (the lab's `_side` / `_behind` / `_shoulder` strips and frames).
+
+Which won: the generated set, by measurement - the 100STYLE / stretched-sidewalk fallback is what "before" plays, and the set
+roughly halves the switches and takes the flips from 0.2 - 2.2 to 0 - 0.1 a second; the mean slide stays at 0 - 1.2 cm/s.
+
+## Open
+
+- The set is low and bent-kneed (carrying knee 35 - 37 against the plain walk's 21 - 29): a combat walk, but the generator's
+  takes never stood taller. The hips bob more (lab hips p2p 3.2 -> 6.7 cm in aim_walk).
+- On the shipped set alone the largest turn pop of aim_walk went 23.5 -> 29.8 degrees (offline; with LaFAN1 28.3 -> 15.6):
+  entering and leaving the set. The stop into the idle is the worst slide frame (lab 324, offline 394 cm/s for one frame) - the settle steps are the "gait"
+  agent's.
+- No plants (all 6 left out: they turned or went the wrong way), only back starts; no jog loops (the generator's jogs gallop
+  sideways). A capture or a better generator is the fix; `StrafeParams::jogs` puts the jogs back in.
+- Uneven sides: the left was generated slower; the mirrors fill it, so left and right now play mirror images of the same takes.

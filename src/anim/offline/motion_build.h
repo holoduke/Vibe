@@ -38,10 +38,12 @@ struct AppendStats {
 };
 // (2026-12-12, "gait4") the path features of a steady locomotion piece's last second go on beyond its end at the pace and the
 // way it ends with (they stopped at its last frame); the number of pieces. Run by append_to_asset (the backbone and LaFAN1 cooks).
-int extend_end_futures(MotionDatabaseBuilder& b);
+// (2026-12-13) from range `first_range` on: the strafe cook extends only its own ranges (append_to_asset extend_base false) - the
+// shipped database's base ranges are not extended (cooked before this existed), and extending them changed the plain sprint.
+int extend_end_futures(MotionDatabaseBuilder& b, size_t first_range = 0);
 bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std::vector<std::vector<uint8_t>>& blobs,
                      const std::function<bool(const MotionRange&, const ClipInfo&)>& keep_base,
                      const std::function<uint32_t(const MotionRange&)>& extra_tags, AnimAsset& out, AppendStats* st = nullptr,
-                     std::string* why = nullptr);
+                     std::string* why = nullptr, bool extend_base = true);
 
 }  // namespace vibe::anim::offline

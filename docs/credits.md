@@ -21,4 +21,5 @@ data the game's people move with. A release carries the same lines in `CREDITS.t
   clean backbone), and the walking / standing base when LaFAN1 is not there.
 - **CMU Graphics Lab Motion Capture Database**, http://mocap.cs.cmu.edu - "The data used in this project was obtained
   from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." Runs and everyday actions.
-- Generated motion (text to motion, run locally): see `THIRD_PARTY.md` and `docs/animation/actions.md`.
+- Generated motion (text to motion, run locally): see `THIRD_PARTY.md` and `docs/animation/actions.md`; the strafe set
+  (`loco_strafe_*`, walking while aiming) too: `docs/animation/locomotion_data.md` "The strafe set".

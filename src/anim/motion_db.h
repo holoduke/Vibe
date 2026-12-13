@@ -108,6 +108,10 @@ public:
     // or crouched: a high percentile of the root speed of the frames going that way. A request
     // for more than this finds only single moments, not whole steps. 0 = nothing captured.
     float cruise_speed(bool crouched, int axis) const { return cruise_[crouched ? 1 : 0][axis < 0 ? 0 : axis > 2 ? 2 : axis]; }
+    // (2026-12-13) the same for the strafe set alone (kTagStrafe; not in cruise_speed): 0 = the database has none that way.
+    float strafe_cruise(int axis) const { return cruise_[2][axis < 0 ? 0 : axis > 2 ? 2 : axis]; }
+    // Every tag some range has (or-ed at load): has_tag(kTagStrafe) - the strafe set is there.
+    bool has_tag(uint32_t t) const { return (tags_ & t) == t; }
 
     // Exhaustive search over every frame a range allows, both as captured and mirrored.
     MotionMatch search(const MotionQuery& q) const;
@@ -127,7 +131,8 @@ private:
     std::vector<MotionRange>     ranges_;
     std::vector<uint32_t>        range_of_;
     std::vector<MotionJump>      jumps_;
-    float    cruise_[2][3] = {};
+    float    cruise_[3][3] = {};          // standing, crouched, the strafe set
+    uint32_t tags_ = 0;
     // Per block of kBlock frames: the least and the greatest of every (normalised) feature. A
     // block whose box is further from the query than the best match so far holds nothing better
     // and is skipped whole (search); the result is the same as looking at every frame.

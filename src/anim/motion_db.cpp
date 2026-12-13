@@ -44,15 +44,26 @@ std::vector<uint8_t> MotionDatabaseBuilder::serialize() const {
     const size_t n = info.size();
     const int F = MotionSchema::kFeat, S = MotionSchema::kStride;
     // Normalisation over the data and its mirror image together: left/right symmetric by construction.
+    // (2026-12-13) Not over the strafe set (kTagStrafe), unless there is nothing else: it is searched only while aiming, and every
+    // other search stays as it was without it (with it in the normalisation the unaimed lab strafe slid 4.6 -> 6.4 cm/s).
+    std::vector<uint8_t> use(n, 1);
+    for (const MotionRange& rg : ranges)
+        if (rg.tags & kTagStrafe)
+            for (uint32_t f = rg.first; f < rg.first + rg.count && f < n; ++f) use[f] = 0;
+    size_t used = 0;
+    for (uint8_t u : use) used += u;
+    if (used == 0) { std::fill(use.begin(), use.end(), uint8_t(1)); used = n; }
     double mean[MotionSchema::kFeat] = {}, var[MotionSchema::kFeat] = {};
     float mr[MotionSchema::kFeat];
     for (size_t i = 0; i < n; ++i) {
+        if (!use[i]) continue;
         const float* r = &raw[i * size_t(F)];
         MotionDatabase::mirror_raw(r, mr);
         for (int k = 0; k < F; ++k) mean[k] += double(r[k]) + double(mr[k]);
     }
-    for (int k = 0; k < F; ++k) mean[k] /= double(std::max<size_t>(2 * n, 1));
+    for (int k = 0; k < F; ++k) mean[k] /= double(std::max<size_t>(2 * used, 1));
     for (size_t i = 0; i < n; ++i) {
+        if (!use[i]) continue;
         const float* r = &raw[i * size_t(F)];
         MotionDatabase::mirror_raw(r, mr);
         for (int k = 0; k < F; ++k) {
@@ -65,7 +76,7 @@ std::vector<uint8_t> MotionDatabaseBuilder::serialize() const {
     for (int g = 0; g < kFeatureGroups; ++g) {
         const int a = MotionSchema::kGroupFirst[g], b = MotionSchema::kGroupFirst[g + 1];
         double sd = 0.0;
-        for (int k = a; k < b; ++k) sd += std::sqrt(var[k] / double(std::max<size_t>(2 * n, 1)));
+        for (int k = a; k < b; ++k) sd += std::sqrt(var[k] / double(std::max<size_t>(2 * used, 1)));
         sd /= double(b - a);
         const float s = float(std::max(sd, 1e-6)) / std::max(group_weight[g], 1e-6f);
         for (int k = a; k < b; ++k) { scale[k] = s; offset[k] = float(mean[k]); }
@@ -168,11 +179,14 @@ bool MotionDatabase::load(const uint8_t* data, size_t size, uint64_t rig_id, std
         }
     }
     // What pace each direction of the capture sustains (see cruise_speed).
-    for (int stance = 0; stance < 2; ++stance) {
+    // (2026-12-13) the strafe set (kTagStrafe) apart: its own row, and not in the standing one (unaimed paces unchanged)
+    tags_ = 0;
+    for (const MotionRange& rg : ranges_) tags_ |= rg.tags;
+    for (int stance = 0; stance < 3; ++stance) {
         std::vector<float> sp[3];
         for (const MotionRange& rg : ranges_) {
             if (rg.tags & kTagJump) continue;
-            if (stance == 0 ? !(rg.tags & kTagLocomotion) : !(rg.tags & kTagCrouch)) continue;
+            if (stance == 0 ? (!(rg.tags & kTagLocomotion) || (rg.tags & kTagStrafe)) : stance == 1 ? !(rg.tags & kTagCrouch) : !(rg.tags & kTagStrafe)) continue;
             for (uint32_t f = rg.first; f < rg.first + rg.count; ++f) {
                 const float x = std::abs(info_[f].root_vel_x), z = info_[f].root_vel_z, v = std::sqrt(x * x + z * z);
                 if (v < 0.4f) continue;
@@ -275,6 +289,9 @@ bool range_allowed(const MotionRange& r, const MotionQuery& q) {
 }
 // What every frame of the range costs on top of its features (kTagFiller).
 float range_bias(const MotionRange& r, const MotionQuery& q) { return (r.tags & kTagFiller) ? std::max(q.filler_cost, 0.0f) : 0.0f; }
+// (2026-12-13) How many ways a range is searched: as captured and mirrored - but the strafe set (kTagStrafe) only as captured: it has
+// its own left and right, and a step of it mirrored is a flip in the middle of a direction (anim/offline/strafe_set.h).
+int range_mirrors(const MotionRange& r) { return (r.tags & kTagStrafe) ? 1 : 2; }
 }  // namespace
 
 MotionMatch MotionDatabase::cost(const MotionQuery& q, uint32_t frame, bool mirrored) const {
@@ -306,7 +323,7 @@ MotionMatch MotionDatabase::search(const MotionQuery& q) const {
         const uint32_t a = r.first + r.head, b = r.first + r.count - tail_of(r, q);
         const float bias = range_bias(r, q);
         if (bias >= best) { skipped += 2 * (b - a); continue; }
-        for (int m = 0; m < 2; ++m) {
+        for (int m = 0; m < range_mirrors(r); ++m) {
             // block by block: a block whose box cannot beat the best so far is skipped whole
             // (with a hair of margin for rounding, so nothing that could win is ever skipped)
             for (uint32_t i0 = a; i0 < b;) {
@@ -336,7 +353,7 @@ MotionMatch MotionDatabase::search_reference(const MotionQuery& q) const {
     for (const MotionRange& r : ranges_) {
         if (!range_allowed(r, q)) continue;
         for (uint32_t i = r.first + r.head; i < r.first + r.count - tail_of(r, q); ++i) {
-            for (int m = 0; m < 2; ++m) {
+            for (int m = 0; m < range_mirrors(r); ++m) {
                 // The candidate's own features, mirrored for real, against the query as given.
                 raw_features(i, m != 0, raw);
                 normalise(raw, fn);

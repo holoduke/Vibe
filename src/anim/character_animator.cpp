@@ -840,6 +840,16 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     const bool airborne = !in.grounded && !in.swimming;
     const glm::vec2 wish(in.desired_velocity.x, in.desired_velocity.z);
+    // THE STRAFE SET (2026-12-13, agent "strafe"; anim/offline/strafe_set.h, docs/animation/locomotion_data.md): a rifle aimed,
+    // standing, the set in the database - while the body moves, only its clips (8 directions: the diagonal snap below is to
+    // eighths and there is no run on turned legs) at the set's own paces; else never them. Not faster than 1.4 times the set's
+    // fastest pace (the game caps aiming at 1.8 m/s; an aiming NPC that runs, or a caller that leaves `aiming` at its default
+    // true, runs on the plain set - a walk played at 3x is no run).
+    constexpr float kStrafeSetMaxPace = 1.4f;
+    const float strafe_top = std::max({ db.strafe_cruise(0), db.strafe_cruise(1), db.strafe_cruise(2) });
+    const bool strafing = db.has_tag(kTagStrafe) && in.aiming && in.held == HeldItem::Rifle && in.crouch < 0.5f && !in.swimming &&
+                          !(speed < 0.25f && glm::length(wish) < 0.1f) &&
+                          std::max(speed, glm::length(wish)) < kStrafeSetMaxPace * strafe_top;
     // Game speeds are mapped onto what the capture sustains in the direction of travel (its
     // back-pedal is slower than its run): asking for more finds single fast moments, never a
     // whole step, and the search would jump back to that moment for ever.
@@ -848,7 +858,7 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         const float ang = std::atan2(v_local.x, v_local.y);                    // 0 = backward, pi = forward
         const float a = std::abs(snap_on_ ? snap_axis_ : ang);
         const int axis = a > 2.36f ? 0 : a > 0.79f ? 1 : 2;
-        const float cruise = db.cruise_speed(in.crouch > 0.5f, axis);
+        const float cruise = strafing && db.strafe_cruise(axis) > 0.0f ? db.strafe_cruise(axis) : db.cruise_speed(in.crouch > 0.5f, axis);
         if (cruise > 0.0f) {
             mp.run_speed = cruise;
             // (2026-12-01: the game's paces are a human's now - asked for 1:1 up to 90 % of what the
@@ -918,13 +928,14 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         if (tuning.orient_warp && speed > 1.0f) {
             const float kQuarter = 1.57079633f;
             const float ang = std::atan2(v_local.x, v_local.y);
-            float axis = std::round(ang / kQuarter) * kQuarter;
-            if (snap_on_ && std::abs(wrap_angle(ang - snap_axis_)) < 0.96f) axis = snap_axis_;       // 55 degrees
+            const float step = strafing ? 0.5f * kQuarter : kQuarter;      // (the strafe set: eighths, kept to 27.5 degrees past the middle)
+            float axis = std::round(ang / step) * step;
+            if (snap_on_ && std::abs(wrap_angle(ang - snap_axis_)) < (strafing ? 0.48f : 0.96f)) axis = snap_axis_;       // 55 degrees
             // A fast sidestep is not something legs do: the capture's sidestep is 1.4 m/s, and at
             // 8 the feet would have to cross four times a second, a stride each. At speed the
             // character runs instead, on legs turned the way it goes, the torso twisted back
             // onto the aim (forward when it goes sideways or ahead, backward otherwise).
-            strafe_run_ = in.crouch < 0.5f && speed > (strafe_run_ ? tuning.strafe_run_speed - 1.0f : tuning.strafe_run_speed);
+            strafe_run_ = !strafing && in.crouch < 0.5f && speed > (strafe_run_ ? tuning.strafe_run_speed - 1.0f : tuning.strafe_run_speed);
             if (strafe_run_ && std::abs(std::abs(axis) - kQuarter) < 0.1f) axis = std::abs(ang) > kQuarter - 0.09f ? 2.0f * kQuarter : 0.0f;
             snap_axis_ = axis;
             snap_on_ = true;
@@ -942,6 +953,8 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         if (speed < 0.25f && glm::length(wish) < 0.1f && !in.swimming) mi.require_tags |= kTagIdle;
         // (2026-12-11) LaFAN1's aimed takes (a rifle up in both hands) only for a character aiming a long gun.
         if (!(in.aiming && in.held == HeldItem::Rifle)) mi.exclude_tags |= kTagArmed;
+        if (strafing) mi.require_tags |= kTagStrafe;      // (THE STRAFE SET, above)
+        else mi.exclude_tags |= kTagStrafe;
         mi.rate = rate_;
         mi.force_search = ao.finished;
         if (in.lod == 1) { mp.search_interval *= 3.0f; mp.change_interval *= 3.0f; }

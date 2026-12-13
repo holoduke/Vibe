@@ -160,14 +160,15 @@ namespace vibe::anim::offline {
 // pieces already did when they were cooked): the root's path is rebuilt from the frames' own velocities and turn rates, and
 // the features of the last second are written again from it. The piece then plays to its end, where the jump is forced -
 // once a piece, not once a step.
-int extend_end_futures(MotionDatabaseBuilder& b) {
+int extend_end_futures(MotionDatabaseBuilder& b, size_t first_range) {
     constexpr float kMinMedian = 0.6f;
     const int F = MotionSchema::kFeat;
     float max_h = 0.0f;
     for (float h : b.horizons) max_h = std::max(max_h, h);
     const int look = int(std::lround(max_h * b.rate));
     int n_done = 0;
-    for (const MotionRange& r : b.ranges) {
+    for (size_t ri = first_range; ri < b.ranges.size(); ++ri) {
+        const MotionRange& r = b.ranges[ri];
         if ((r.tags & kTagLocomotion) == 0 || (r.tags & (kTagIdle | kTagTransition | kTagJump | kTagAction | kTagShortTake)) != 0) continue;
         const int n = int(r.count);
         if (n < look + 10) continue;
@@ -212,7 +213,7 @@ int extend_end_futures(MotionDatabaseBuilder& b) {
 
 bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std::vector<std::vector<uint8_t>>& blobs,
                      const std::function<bool(const MotionRange&, const ClipInfo&)>& keep_base,
-                     const std::function<uint32_t(const MotionRange&)>& extra_tags, AnimAsset& out, AppendStats* st, std::string* why) {
+                     const std::function<uint32_t(const MotionRange&)>& extra_tags, AnimAsset& out, AppendStats* st, std::string* why, bool extend_base) {
     auto fail = [&](const std::string& m) { if (why) *why = m; return false; };
     if (raw.size() != blobs.size()) return fail("clips and blobs differ in number");
     MotionDatabase db;
@@ -260,7 +261,8 @@ bool append_to_asset(const AnimAsset& base, const std::vector<RawClip>& raw, std
         b.ranges.push_back(r);
     }
     for (MotionJump j : add.jumps) { j.takeoff += f0; j.apex += f0; j.land += f0; b.jumps.push_back(j); }
-    const int extended = extend_end_futures(b);
+    const size_t base_ranges = b.ranges.size() - add.ranges.size();
+    const int extended = extend_end_futures(b, extend_base ? 0 : base_ranges);
     if (st) st->extended = extended;
     out = base;
     for (size_t i = 0; i < raw.size(); ++i) {
