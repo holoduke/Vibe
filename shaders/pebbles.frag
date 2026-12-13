@@ -35,7 +35,9 @@ void main() {
     }
     // (the stone's own grain: patches of a lighter and a darker mineral, in its own frame so they turn with it)
     float g = pb_noise(vObj * 5.0 + vSeed) * 0.65 + pb_noise(vObj * 13.0 + vSeed * 1.7) * 0.35;
-    vec3 col = vColor * (0.74 + 0.52 * g);
+    // (its underside is darker: the ground takes the sky from it - with the shade drawn under it in the FX pass, what
+    //  keeps a lying stone from floating)
+    vec3 col = vColor * (0.74 + 0.52 * g) * (0.6 + 0.4 * smoothstep(-0.7, 0.3, N.y));
     // (wet ground: its stones are dark and a little glossy)
     float wet = scene_wet();
     col *= mix(1.0, 0.62, wet);

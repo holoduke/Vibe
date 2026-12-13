@@ -16230,3 +16230,42 @@ from the text above, THIS is what the code has:
 world for its route and the run had `VIBE_NO_NPC=1`. The recipe that would show it: `VIBE_TEST_JEEP=0.6,9
 VIBE_TEST_DRIVE=track:3:16.7` WITHOUT `VIBE_NO_NPC`. So the rolling sprinkle, the pinched stones and the sheet beside a car
 sliding ON gravel are tested as maths only (tests "rolling on gravel at 60 km/h", "the throw's direction from the slip").
+
+### Round 3: stones that look like stones, the shade under them, the steady drive seen (2026-12-13, agent "pebbles")
+
+In round 2's close picture the flying stones were long pale blue-grey shards. Where a number differs from the text above,
+this is what the code has.
+
+- **The streak** (`pebbles.vert`, `kStreak` 0.7, was 1.5): 0.7 frames of travel, 10 cm at most (was 30), never over three
+  drawn widths, and less for a big stone - x 2.5 cm / its real width, down to 0.3 (the real width rides in `Inst::prev.w`):
+  a clod stays a clod.
+- **Why they were blue, and the light now** (`pebbles_fx.frag`): the over-dust pass took the sun's visibility from the
+  froxel fog - the visibility of the AIR at the stone. Inside the wheel's dust that says "shadow": the sun's term went to
+  nothing and the sky's blue was all that lit the stone. Now the sun is never under 45 % there, wrapped a little round the
+  stone; the ambient is the sky with 70 % of its colour taken out plus the sun's light thrown back by the ground; the
+  underside is darker (the same in `pebbles.frag`). The x 1.5 is gone.
+- **The colour is the ground's** (`pebbles_wheel`): `car_smoke::ground_dust`'s colour under that wheel - dirt brown, scree
+  grey - 15 - 55 % toward its own grey and at 42 - 72 % of its brightness, each stone its own; a clod the earth at 42 %. No
+  fixed rock grey any more.
+- **The shade under a stone** (`pebbles_draw_fx`, first draw; `VIBE_NO_PEBBLE_SHADE=1`: none): a stone that lies or rolls
+  gets a dark soft patch on the ground - its mesh pressed flat, 1.9 widths across, half a centimetre over the ground,
+  black at 45 % in the middle fading to nothing at the rim, drawn into the lit picture in the FX pass (depth-tested, 0.2 %
+  nearer the eye). Not under a stone in the air or in an arch. Stones are still not in the ray-tracing structure.
+- **Rolling**: `kRollRate` 80 a wheel (was 45), `kPinchShare` 0.5 (was 0.35) - raised after the steady drive's pictures,
+  where the scatter was there but faint.
+
+**Seen and measured** (the AMD test PC, 1280 x 720, the muscle car, quality 2; three runs):
+- *A steady 60 km/h round the dirt track, the game's own chase view* (run 1; `VIBE_TEST_JEEP=0.6,9
+  VIBE_TEST_DRIVE=track:5:16.7`, the NPC world on; with `kRollRate` 45 and the pinch at 0.35): about 100 stones thrown a
+  second on a straight, 100 in the air, 400 live; up to 613 a second and 1521 live where the car slid through a bend;
+  `+pebbles` 0.05 ms on the straights, 0.115 ms at the most; `fx` 0.06 - 0.13 ms. `build/trshot/pebbles3_a_t4.png` ..
+  `_t33.png` and `_t36.png` .. `_t65.png` (clips `pebbles3_steady_1.mp4` / `.gif`, `pebbles3_steady_2.mp4` / `.gif`),
+  enlarged `pebbles3_a_t15_crop.png`, `pebbles3_a_t50_crop.png`: brown stones the colour of the track with a dark patch
+  under them beside and behind the wheels, a few in the air - a light scatter, there but faint; hence the raise.
+- **Not seen**: (1) the scatter at the raised rate; (2) A SLIDE ON GRAVEL - two tries with the player's keys failed: the
+  handbrake turn at 3.3 s was too slow to slide (run 2, `pebbles3_b_*`: 150 stones a second, next to nothing in the
+  picture), and full lock with full throttle from rest took the car off the track and through the fence (run 3,
+  `pebbles3_c_*`); the bends of run 1 are the only slides on gravel in a picture; (3) the new streak, colour and shade
+  from close by - only from the chase view's distance (the two enlarged pictures).
+- A recipe for the slide that was not tried: the track route faster than the car can hold it,
+  `VIBE_TEST_JEEP=0.9,9 VIBE_TEST_DRIVE=track:2:24` (the NPC world on) with `VIBE_TEST_JEEP_DRONE=0:0.55,-0.10,3.6,0.45`.

@@ -57,7 +57,7 @@ struct Emitter {
 struct Inst {                   // 64 B, shaders/pebbles.vert
     glm::vec4 pos_size;         // xyz from the origin (the draw's push constant), w the width (m)
     glm::vec4 quat;
-    glm::vec4 prev;             // xyz last frame's place from the same origin
+    glm::vec4 prev;             // xyz last frame's place from the same origin; w its real width (m; negative: in an arch)
     glm::vec4 col_seed;
 };
 

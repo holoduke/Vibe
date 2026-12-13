@@ -68,8 +68,8 @@ TEST_CASE("pebbles: a rolling wheel throws few, a spinning or sliding one many",
     const float slide = pebbles::emission(wheel(8.0f, 8.0f, 9.0f)).rate;
     CHECK(still == 0.0f);
     CHECK(roll > 10.0f);                 // (a light, steady sprinkle)
-    CHECK(roll < 45.0f);
-    CHECK(spin > 4.0f * roll);
+    CHECK(roll < 70.0f);
+    CHECK(spin > 3.5f * roll);
     CHECK(lock > 4.0f * roll);
     CHECK(slide > 3.0f * roll);
     // the load and the wet
@@ -313,8 +313,8 @@ TEST_CASE("pebbles: a burnout's fan lands near the car and stays low enough to b
 TEST_CASE("pebbles: rolling on gravel at 60 km/h - a light sprinkle that pops up behind every wheel", "[pebbles]") {
     const pebbles::Wheel w = wheel(16.7f, 16.7f);
     const pebbles::Emission e = pebbles::emission(w);
-    CHECK(e.rate > 25.0f);
-    CHECK(e.rate < 45.0f);
+    CHECK(e.rate > 50.0f);
+    CHECK(e.rate < 80.0f);
     uint32_t s = 5u;
     float top = 0.0f, mean = 0.0f;
     for (int i = 0; i < 200; ++i) {

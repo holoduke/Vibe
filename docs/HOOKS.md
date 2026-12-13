@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1259 hooks.
+1260 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -606,6 +606,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_PATH_FLOOR` | `npc/npc_people.cpp` | as before 2026-12-10, to compare | A walker's height on a navmesh path (2026-12-10, agent "sink": "NPCs sometimes walk inside the ground ... like 30 cm, then suddenly it's correct") |
 | `VIBE_NO_PEBBLES` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLES=1: no stones off the wheels | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_NO_PEBBLE_OVER` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLE_OVER=1: flying stones are not drawn again over the dust (as the first round) | Round 2: stones that are SEEN in flight (2026-12-13, agent "pebbles") |
+| `VIBE_NO_PEBBLE_SHADE` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLE_SHADE=1: no dark patch on the ground under a stone that lies or rolls | Round 3: stones that look like stones, the shade under them, the steady drive seen (2026-12-13, agent "pebbles") |
 | `VIBE_NO_PEBBLE_SOUND` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_NO_PEBBLE_SOUND=1: the stones are silent | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_NO_PEOPLE_CAPS` | `engine/vk_engine/people/people_caps.cpp` | VIBE_NO_PEOPLE_CAPS=1: no capsules - people's shade as before 2026-12-07 (to compare) | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_NO_PEOPLE_FIRST` | `npc/manoeuvre.cpp` | 1: off for all; 2: off for all but the commuters - a count of strikes without the rule | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
@@ -1067,7 +1068,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_JEEP` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/car_crashfx.cpp` | VIBE_TEST_JEEP=<throttle>[,<steer>]: drives itself (tests). | Working on it |
 | `VIBE_TEST_JEEP_AT` | `engine/vk_engine/jeep.cpp` | "<x>,<z>[,<yaw>]": somewhere else (tests) | The jeep (2026-11-22) |
 | `VIBE_TEST_JEEP_CAM_AT` | `engine/vk_engine/jeep.cpp` | [marks2 2026-12-05] VIBE_TEST_JEEP_CAM_AT=<x>,<y>,<z>,<yaw>,<pitch>: while the car stands (after its test route), the view stands there (world, radians - tes... | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
-| `VIBE_TEST_JEEP_DRONE` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_JEEP_DRONE="[w]<frame>:<yaw>,<pitch>,<distance>[,<height>];...": a drone that follows the driven car, from key to key (video captures) |  |
+| `VIBE_TEST_JEEP_DRONE` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_JEEP_DRONE="[w]<frame>:<yaw>,<pitch>,<distance>[,<height>];...": a drone that follows the driven car, from key to key (video captures) | Round 3: stones that look like stones, the shade under them, the steady drive seen (2026-12-13, agent "pebbles") |
 | `VIBE_TEST_JEEP_FLIP` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_TEST_JEEP_LIFT` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_JEEP_LIFT=<s>: after <s> seconds at the wheel, the foot off the throttle (tests: the change up on lifting off). | The cage car, fifth round: seams, dents from the physics, tripping, smoke (2026-11-27) |
 | `VIBE_TEST_JEEP_LIGHTS` | `engine/vk_engine/jeep.cpp` | tests: the head lights on | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |

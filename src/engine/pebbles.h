@@ -30,7 +30,7 @@ constexpr float kSizeMin = 0.008f, kSizeMax = 0.05f, kSizeAlpha = 2.0f;     // a
 constexpr float kClodMin = 0.06f, kClodMax = 0.10f;                         // a clod of earth: breaks where it lands
 constexpr float kClodShare = 0.035f;
 constexpr int   kShapes = 5;                                                // stone meshes (the carpet's 0, 2, 3, 5, 7)
-constexpr float kRollRate = 45.0f;      // stones a second off a wheel rolling fast on the loosest ground
+constexpr float kRollRate = 80.0f;      // stones a second off a wheel rolling fast on the loosest ground
 constexpr float kSlipRate = 240.0f;     // ... off one whose tread slides at 10 m/s there
 constexpr float kThrowMax = 8.0f;        // the most of a tread's speed a stone leaves with (m/s): a fan 2 - 6 m back and up to 1.5 m high
 // DRAWN no smaller than this share of its distance from the eye (about a pixel of the picture the game renders at half
@@ -38,8 +38,8 @@ constexpr float kThrowMax = 8.0f;        // the most of a tread's speed a stone 
 // what the eye follows: about two pixels of the finished picture.
 constexpr float kDrawMin = 0.0035f, kDrawMinAir = 0.007f;
 constexpr float kDrawMinReach = 15.0f;   // ... growing with the distance no further than this (m)
-constexpr float kStreak = 1.5f;          // a flying stone is drawn stretched back along its way by this many frames of travel (pebbles.vert)
-constexpr float kPinchShare = 0.35f;     // the share of a rolling wheel's stones shot out sideways from under the tread's edge, going along with the car
+constexpr float kStreak = 0.7f;          // a flying stone is drawn stretched back along its way by this many frames of travel, 10 cm at most, less for a big one (pebbles.vert)
+constexpr float kPinchShare = 0.50f;     // the share of a rolling wheel's stones shot out sideways from under the tread's edge, going along with the car
 constexpr float kNear = 40.0f, kFar = 90.0f;      // a car this far from the eye: all its stones .. none (its dust stays)
 
 // How many stones live at once, by the setting `pebble_quality` (0 off).

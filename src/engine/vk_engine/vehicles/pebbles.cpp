@@ -118,11 +118,12 @@ void VulkanEngine::pebbles_wheel(const void* car, int wheel, const pebbles::Whee
         s.prev = carried ? wh.centre + to_world(wh, s.p) : s.p;
         s.emitter = uint16_t(slot);
         s.plane = glm::vec4(wh.up, -glm::dot(wh.up, wh.centre - wh.up * wh.radius));
-        // (a stone's colour: the ground's dust with grey rock in it, each its own shade; a clod is the earth, darker)
-        const glm::vec3 rock(0.40f + 0.16f * rnd(S.rng));
-        s.col = clod ? dust_col * 0.62f : glm::mix(dust_col * 0.80f, rock, 0.25f + 0.5f * rnd(S.rng)) * (0.75f + 0.35f * rnd(S.rng));
+        // (a stone's colour is THE GROUND'S under the wheel - car_smoke.h ground_dust: dirt brown, scree grey -, greyer and
+        //  darker than its dust as stone is, each its own shade; a clod is the earth itself, darker still. Round 3: a fixed
+        //  rock grey mixed in and the sky's tint made them pale blue-grey on a brown track)
+        const float lum = glm::dot(dust_col, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        s.col = clod ? dust_col * 0.42f : glm::mix(dust_col, glm::vec3(lum), 0.15f + 0.40f * rnd(S.rng)) * (0.42f + 0.30f * rnd(S.rng));
         s.col *= 1.0f - 0.35f * glm::clamp(wh.wet, 0.0f, 1.0f);
-        s.col *= 0.62f;       // (seen in the game: at full albedo they lay nearly white on the track)
         s.seed = rnd(S.rng) * 64.0f;
         s.shape = uint8_t(pcg(S.rng) % uint32_t(kShapes));
         s.flags = clod ? 1 : 0;
@@ -566,7 +567,8 @@ bool VulkanEngine::pebbles_draw(VkCommandBuffer cmd, const glm::mat4& vp, const 
             I.pos_size = glm::vec4(v.p - S.origin, v.size);
             I.quat = glm::vec4(s.q.x, s.q.y, s.q.z, s.q.w);
             // (where it was: the motion vector, and - in the air - the streak; a stone on the ground or in an arch has none)
-            I.prev = glm::vec4((v.air ? s.prev : v.p) - S.origin, 0.0f);
+            // (.w: its real width - the streak is shorter for a big stone; negative: in an arch, no shade under it)
+            I.prev = glm::vec4((v.air ? s.prev : v.p) - S.origin, s.state == kArch ? -s.size : s.size);
             I.col_seed = glm::vec4(s.col, s.seed);
             s.prev = v.p;
         }
@@ -616,7 +618,9 @@ void VulkanEngine::pebbles_draw_fx(VkCommandBuffer cmd) {
     using namespace pebbles;
     PebbleState& S = g_pb;
     static const bool off = std::getenv("VIBE_NO_PEBBLE_OVER") != nullptr;      // VIBE_NO_PEBBLE_OVER=1: flying stones are not drawn again over the dust (as the first round)
-    if (!S.ok || !S.pipeline_fx || off || S.sim_frame != frame_number_ || S.n_air == 0) return;
+    static const bool no_blob = std::getenv("VIBE_NO_PEBBLE_SHADE") != nullptr;      // VIBE_NO_PEBBLE_SHADE=1: no dark patch on the ground under a stone that lies or rolls
+    const bool blobs = !no_blob && S.n_inst > S.n_air, air = !off && S.n_air > 0;
+    if (!S.ok || !S.pipeline_fx || S.sim_frame != frame_number_ || (!blobs && !air)) return;
     const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.pipeline_fx);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
@@ -628,6 +632,18 @@ void VulkanEngine::pebbles_draw_fx(VkCommandBuffer cmd) {
     pc.mvp = current_frame_view_.vp;
     pc.prev_mvp = prev_view_proj_;
     pc.color = glm::vec4(S.origin, 0.0f);
+    if (blobs) {
+        // THE SHADE UNDER A STONE that lies or rolls (round 3: "so it doesn't float"; stones are not in the ray-tracing
+        // structure and cast no shadow): the same mesh pressed flat on the ground under it, 1.9 widths across, drawn dark
+        // and soft into the lit picture (pebbles.vert / pebbles_fx.frag, emissive.z = 1). Level 2 meshes: it is a disc.
+        pc.emissive = glm::vec4(0.002f, 0.0f, 1.0f, 0.0f);
+        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        for (int lv = 0; lv < kLevels; ++lv)
+            for (int k = 0; k < kShapes; ++k)
+                if (S.n_part[0][lv][k])
+                    vkCmdDrawIndexed(cmd, S.part[kLevels - 1][k].index_count, S.n_part[0][lv][k], S.part[kLevels - 1][k].first_index, S.part[kLevels - 1][k].vertex_offset, S.first_part[0][lv][k]);
+    }
+    if (!air) return;
     pc.emissive = glm::vec4(0.004f, kStreak, 0.0f, 0.0f);       // (x: pulled this share of its distance toward the eye)
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     for (int lv = 0; lv < kLevels; ++lv)
