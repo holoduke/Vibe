@@ -27,16 +27,70 @@ if(NOT VIBE_CCACHE STREQUAL "off" AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
         set(CMAKE_CXX_COMPILER_LAUNCHER "${VIBE_SCCACHE_EXE}")
     endif()
 endif()
-# The dependencies' SOURCES are fetched once, into build/_deps, and every other build folder of this tree
-# reads them from there (their objects are each folder's own).
-if(NOT FETCHCONTENT_BASE_DIR AND NOT VIBE_OWN_DEPS AND NOT CMAKE_BINARY_DIR STREQUAL "${CMAKE_SOURCE_DIR}/build")
-    foreach(_dep glfw glm vk_bootstrap vma catch2 joltphysics imgui tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
-        string(TOUPPER ${_dep} _DEP)
-        if(NOT FETCHCONTENT_SOURCE_DIR_${_DEP} AND EXISTS "${CMAKE_SOURCE_DIR}/build/_deps/${_dep}-src/.git")
-            set(FETCHCONTENT_SOURCE_DIR_${_DEP} "${CMAKE_SOURCE_DIR}/build/_deps/${_dep}-src" CACHE PATH "shared with build/")
+# The dependencies' SOURCES are fetched once on a machine, into the shared build's build/_deps, and every other
+# build folder reads them from there (their objects are each folder's own): another folder of this tree, AND a
+# git worktree of it (the main tree is found through the worktree's common .git folder). No clone per worktree,
+# and - the paths being the same - what one worktree compiled of them every other gets from the compiler cache.
+# A dependency is declared with vibe_dep(): FetchContent_Declare() plus that look. A pool's copy is taken only
+# when it is AT the tag / commit this tree declares (a worktree on another version of a dependency fetches its
+# own), and is looked at again at every configure. -DVIBE_OWN_DEPS=ON: always fetch.
+set(_vibe_dep_pools "")
+# (FetchContent keeps FETCHCONTENT_BASE_DIR in the cache from the first configure on: "not set, or its default")
+if(NOT VIBE_OWN_DEPS AND (NOT FETCHCONTENT_BASE_DIR OR FETCHCONTENT_BASE_DIR STREQUAL "${CMAKE_BINARY_DIR}/_deps"))
+    if(NOT CMAKE_BINARY_DIR STREQUAL "${CMAKE_SOURCE_DIR}/build")
+        list(APPEND _vibe_dep_pools "${CMAKE_SOURCE_DIR}/build/_deps")
+    endif()
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        execute_process(COMMAND ${GIT_EXECUTABLE} -C "${CMAKE_SOURCE_DIR}" rev-parse --path-format=absolute --git-common-dir
+                        OUTPUT_VARIABLE _vibe_git_common OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _vibe_rc)
+        if(_vibe_rc EQUAL 0 AND _vibe_git_common MATCHES "/\\.git$")
+            get_filename_component(_vibe_main_tree "${_vibe_git_common}" DIRECTORY)
+            if(NOT _vibe_main_tree STREQUAL "${CMAKE_SOURCE_DIR}")
+                list(APPEND _vibe_dep_pools "${_vibe_main_tree}/build/_deps")
+            endif()
         endif()
-    endforeach()
+    endif()
 endif()
+function(vibe_dep NAME)
+    # (argument by argument: ${ARGN} would drop an empty one - GIT_SUBMODULES "")
+    set(_code "FetchContent_Declare(${NAME}")
+    math(EXPR _last "${ARGC} - 1")
+    foreach(_i RANGE 1 ${_last})
+        string(APPEND _code " [==[${ARGV${_i}}]==]")
+    endforeach()
+    cmake_language(EVAL CODE "${_code})")
+    cmake_parse_arguments(D "" "GIT_TAG" "" ${ARGN})
+    string(TOLOWER ${NAME} _lc)
+    string(TOUPPER ${NAME} _UC)
+    # (what an earlier configure took from a pool is looked at again: the pool may be gone, or at another version)
+    if(VIBE_DEP_SHARED_${_UC} AND "${FETCHCONTENT_SOURCE_DIR_${_UC}}" STREQUAL "${VIBE_DEP_SHARED_${_UC}}")
+        unset(FETCHCONTENT_SOURCE_DIR_${_UC} CACHE)
+    endif()
+    unset(VIBE_DEP_SHARED_${_UC} CACHE)
+    if(FETCHCONTENT_SOURCE_DIR_${_UC})
+        return()                       # (given by hand, or by a configure from before 2026-12-13)
+    endif()
+    foreach(_pool ${_vibe_dep_pools})
+        set(_src "${_pool}/${_lc}-src")
+        if(NOT EXISTS "${_src}/.git")
+            continue()
+        endif()
+        if(Git_FOUND AND D_GIT_TAG)
+            execute_process(COMMAND ${GIT_EXECUTABLE} -C "${_src}" rev-parse HEAD
+                            OUTPUT_VARIABLE _have OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            execute_process(COMMAND ${GIT_EXECUTABLE} -C "${_src}" rev-parse --verify -q "${D_GIT_TAG}^{commit}"
+                            OUTPUT_VARIABLE _want OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+            if(NOT _have OR NOT "${_have}" STREQUAL "${_want}")
+                message(STATUS "Vibe: ${NAME} in ${_pool} is not at ${D_GIT_TAG} - this folder fetches its own")
+                continue()
+            endif()
+        endif()
+        set(FETCHCONTENT_SOURCE_DIR_${_UC} "${_src}" CACHE PATH "shared with ${_pool}" FORCE)
+        set(VIBE_DEP_SHARED_${_UC} "${_src}" CACHE INTERNAL "the pool this folder reads ${NAME} from")
+        return()
+    endforeach()
+endfunction()
 
 if(MSVC)
     # /Zc:inline  an inline function nobody calls leaves nothing in the object file (smaller objects, faster link)
@@ -103,27 +157,27 @@ set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(glfw
+vibe_dep(glfw
     GIT_REPOSITORY https://github.com/glfw/glfw.git
     GIT_TAG 3.5.1
     GIT_SHALLOW TRUE)
 
-FetchContent_Declare(glm
+vibe_dep(glm
     GIT_REPOSITORY https://github.com/g-truc/glm.git
     GIT_TAG 1.0.3
     GIT_SHALLOW TRUE)
 
-FetchContent_Declare(vk_bootstrap
+vibe_dep(vk_bootstrap
     GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git
     GIT_TAG v1.4.363
     GIT_SHALLOW TRUE)
 
-FetchContent_Declare(vma
+vibe_dep(vma
     GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
     GIT_TAG v3.5.0
     GIT_SHALLOW TRUE)
 
-FetchContent_Declare(Catch2
+vibe_dep(Catch2
     GIT_REPOSITORY https://github.com/catchorg/Catch2.git
     GIT_TAG v3.16.1
     GIT_SHALLOW TRUE)
@@ -156,13 +210,13 @@ endif()
 # with a literal $config when its export() runs from inside FetchContent, which
 # trips a "$<CONFIG:$Config>" generator-expression error during Generate.
 set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(JoltPhysics
+vibe_dep(JoltPhysics
     GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
     GIT_TAG v5.7.0
     SOURCE_SUBDIR Build
     GIT_SHALLOW TRUE)
 
-FetchContent_Declare(imgui
+vibe_dep(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG v1.93.0
     GIT_SHALLOW TRUE)
@@ -178,7 +232,7 @@ set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(TINYGLTF_BUILD_GL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(TINYGLTF_BUILD_VALIDATOR_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(TINYGLTF_BUILD_BUILDER_EXAMPLE OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(tinygltf
+vibe_dep(tinygltf
     GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
     GIT_TAG v2.9.7
     GIT_SHALLOW TRUE)
@@ -190,7 +244,7 @@ FetchContent_Declare(tinygltf
 # TINYEXR_IMPLEMENTATION ourselves (which would also need miniz on our include
 # path).
 set(TINYEXR_BUILD_SAMPLE OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(tinyexr
+vibe_dep(tinyexr
     GIT_REPOSITORY https://github.com/syoyo/tinyexr.git
     GIT_TAG v3.4.0
     GIT_SHALLOW TRUE)
@@ -200,20 +254,20 @@ FetchContent_Declare(tinyexr
 # stb_vorbis. We pull just the source tree and wire a header-only
 # INTERFACE target ourselves; the implementation goes in vma_impl.cpp's
 # sibling (audio.cpp) so MINIAUDIO_IMPLEMENTATION lives in exactly one TU.
-FetchContent_Declare(miniaudio
+vibe_dep(miniaudio
     GIT_REPOSITORY https://github.com/mackron/miniaudio.git
     GIT_TAG 0.11.26
     GIT_SHALLOW TRUE)
 
 # FastNoiseLite — single-header noise (MIT). Used by the procedural
 # terrain generator (src/engine/terrain.cpp).
-FetchContent_Declare(fastnoiselite
+vibe_dep(fastnoiselite
     GIT_REPOSITORY https://github.com/Auburn/FastNoiseLite.git
     GIT_TAG v1.1.1
     GIT_SHALLOW TRUE)
 
 # ENet - reliable UDP for games (MIT). LAN multiplayer transport (src/engine/net).
-FetchContent_Declare(enet
+vibe_dep(enet
     GIT_REPOSITORY https://github.com/lsalzman/enet.git
     GIT_TAG v1.3.18
     GIT_SHALLOW TRUE)
@@ -221,7 +275,7 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # meshoptimizer - index / vertex order for the GPU, simplification, meshlets (MIT).
 # Used by src/engine/mesh_opt.h; the base for cluster LOD work.
-FetchContent_Declare(meshoptimizer
+vibe_dep(meshoptimizer
     GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
     GIT_TAG v1.3
     GIT_SHALLOW TRUE)
@@ -239,7 +293,7 @@ set(ozz_build_tests OFF CACHE BOOL "" FORCE)
 set(ozz_build_simd_ref OFF CACHE BOOL "" FORCE)
 set(ozz_build_postfix OFF CACHE BOOL "" FORCE)
 set(ozz_build_msvc_rt_dll ON CACHE BOOL "" FORCE)
-FetchContent_Declare(ozz
+vibe_dep(ozz
     GIT_REPOSITORY https://github.com/guillaumeblanc/ozz-animation.git
     GIT_TAG 0.17.0
     GIT_SHALLOW TRUE)
@@ -249,7 +303,7 @@ FetchContent_Declare(ozz
 set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
 set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
 set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(recastnavigation
+vibe_dep(recastnavigation
     GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
     GIT_TAG v1.6.0
     GIT_SHALLOW TRUE)
@@ -496,7 +550,7 @@ target_link_libraries(vibe_anim PUBLIC vibe_core PRIVATE ozz_animation ozz_base)
 # is gone from upstream; 076861cd is the last commit before `ggml_mul_mat_set_prec`, which the port uses, was pruned.
 # Our one source fix (a missing #include <span> in its src/soma.hpp) is a forced include below, not a patched file.
 # CPU only: no second Vulkan device next to the renderer (the test round measured 1 s spikes there).
-FetchContent_Declare(mb_ggml
+vibe_dep(mb_ggml
     GIT_REPOSITORY https://github.com/ggml-org/ggml.git
     GIT_TAG 076861cdfcc5b37ffbbcaa392513786bce9d5b70
     SOURCE_SUBDIR do-not-add)          # (only its sources: motion-bricks.cpp adds it itself)
@@ -511,7 +565,7 @@ set(GGML_OPENMP OFF CACHE BOOL "" FORCE)            # (GGML's own thread pool, a
 set(GGML_AVX2 ON CACHE BOOL "" FORCE)               # (the game needs AVX2 + FMA anyway: src/cpu_check.cpp)
 set(GGML_FMA ON CACHE BOOL "" FORCE)
 set(GGML_F16C ON CACHE BOOL "" FORCE)
-FetchContent_Declare(motionbricks_cpp
+vibe_dep(motionbricks_cpp
     GIT_REPOSITORY https://github.com/localai-org/motion-bricks.cpp.git
     GIT_TAG 5d84b64e756c5a5241ee419f0afec4c1ad32c541
     GIT_SUBMODULES ""                  # (its ggml submodule points at the vanished commit: mb_ggml above instead)
@@ -1011,6 +1065,33 @@ set(VIBE_CACHE_DIR "${VIBE_CACHE_DIR}" CACHE PATH "Build caches outside the tree
 execute_process(COMMAND ${Vulkan_GLSLC_EXECUTABLE} --version OUTPUT_VARIABLE _vibe_glslc_ver ERROR_QUIET)
 string(SHA256 VIBE_GLSLC_ID "${_vibe_glslc_ver}")
 string(SUBSTRING "${VIBE_GLSLC_ID}" 0 12 VIBE_GLSLC_ID)
+# The cache's clean-up: a compiled shader nobody has used for VIBE_SHADER_CACHE_DAYS days is deleted (a hit
+# touches its file). Looked at when CMake configures, at most once a day on a machine (the store had grown to
+# 24 GB / 40 000 files by 2026-12-13: nothing ever left it).
+set(VIBE_SHADER_CACHE_DAYS 4 CACHE STRING "Compiled shaders unused for this many days leave the shader cache")
+if(VIBE_SHADER_CACHE AND EXISTS "${VIBE_CACHE_DIR}/shaders")
+    string(TIMESTAMP _vibe_today "%Y-%m-%d")
+    set(_vibe_swept "")
+    if(EXISTS "${VIBE_CACHE_DIR}/shaders/.swept")
+        file(READ "${VIBE_CACHE_DIR}/shaders/.swept" _vibe_swept)
+    endif()
+    if(NOT _vibe_swept STREQUAL _vibe_today)
+        file(WRITE "${VIBE_CACHE_DIR}/shaders/.swept" "${_vibe_today}")
+        string(TIMESTAMP _vibe_now "%s")
+        math(EXPR _vibe_old "${_vibe_now} - ${VIBE_SHADER_CACHE_DAYS} * 86400")
+        file(GLOB_RECURSE _vibe_cached "${VIBE_CACHE_DIR}/shaders/*.spv" "${VIBE_CACHE_DIR}/shaders/*.tmp")
+        set(_vibe_gone 0)
+        foreach(_f ${_vibe_cached})
+            file(TIMESTAMP "${_f}" _t "%s")
+            if(_t AND _t LESS _vibe_old)
+                file(REMOVE "${_f}")
+                math(EXPR _vibe_gone "${_vibe_gone} + 1")
+            endif()
+        endforeach()
+        list(LENGTH _vibe_cached _vibe_n)
+        message(STATUS "Vibe shader cache: ${_vibe_n} compiled shaders, ${_vibe_gone} unused for ${VIBE_SHADER_CACHE_DAYS} days deleted")
+    endif()
+endif()
 
 # vibe_shader(<output name> <source in shaders/> [STAGE <stage>] [DEFS -DA=1 ...] [NOTE <words>])
 # One compiled shader: build/shaders/<output name>.spv from shaders/<source>. A second BUILD of a source
@@ -1179,6 +1260,25 @@ if(MSVC AND VIBE_DEV_COLD AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Relea
     list(LENGTH VIBE_ENGINE_COLD _n_cold)
     list(LENGTH _vibe_engine_hot _n_hot)
     message(STATUS "Vibe dev build: ${_n_hot} engine files fully optimised, ${_n_cold} cold (${VIBE_COLD_FLAGS})")
+endif()
+
+# --- Files with a function the optimiser chokes on (2026-12-13; docs/ARCHITECTURE.md "Build speed, third round") ---
+# The optimiser's time grows far faster than a function's length. Measured 2026-12-13 (MSVC 14.44, /d2cgsummary):
+#   anim/character_animator.cpp   787 s, of which CharacterAnimator::arms (1000 lines)  784 s
+#   vk_engine/npc_world.cpp       255 s, of which VulkanEngine::npc_pose (1740 lines)   ~250 s
+# and every header either includes waits for it. /d2ReducedOptimizeHugeFunctions (the compiler's own switch for
+# this: functions of more than 20 000 instructions get the cheaper optimiser passes; everything else in the file
+# is compiled as before) makes them 52 s and 42 s. Inlining level makes no difference (/Ob1: 766 s).
+# DEV build only, MSVC only; the ship build optimises them fully. This list is a stop-gap for a file, not a home:
+# the cure is cutting the function into real functions or vibe::fn_part pieces (engine/fn_part.h) - then take the
+# file off. `perl tools/dev/build_times.pl <build folder>` shows the slowest files of a build.
+option(VIBE_DEV_HUGE_FN "Dev build: cheaper optimiser passes for the huge functions of VIBE_HUGE_FN_FILES" ON)
+set(VIBE_HUGE_FN_FILES
+    src/anim/character_animator.cpp
+    src/engine/vk_engine/npc_world.cpp
+)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND VIBE_DEV_HUGE_FN AND NOT VIBE_SHIP AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    set_source_files_properties(${VIBE_HUGE_FN_FILES} PROPERTIES COMPILE_OPTIONS "/d2ReducedOptimizeHugeFunctions")
 endif()
 
 # --- Precompiled headers (option VIBE_PCH; the rules are in src/engine/pch.h) ---

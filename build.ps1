@@ -10,6 +10,8 @@
 #   ./build.ps1 -Clang                dev build with clang-cl + lld-link -> build_clang\   (timing analysis; see docs)
 #   ./build.ps1 -Unity                dev build in unity ("jumbo") batches -> build_unity\  (builds from nothing)
 #   -Clean   wipe that build folder first        -Test   run the unit tests after the build
+#   -FreshEnv   run vcvars64.bat again instead of reading what it set from the cache (after a compiler update that
+#               kept its folder name; normally the cache notices a new compiler or SDK itself)
 #   -Target a,b   build only these targets (default: everything, tests and tools included)
 #
 # Each kind has its own folder, so switching kind never rebuilds or deletes another one.
@@ -24,6 +26,7 @@ param(
     [ValidateSet("off", "instrument", "use")][string]$Pgo = "off",
     [switch]$Clean,
     [switch]$Test,
+    [switch]$FreshEnv,
     [string[]]$Target
 )
 
@@ -44,11 +47,45 @@ if (-not $env:VULKAN_SDK) { $env:VULKAN_SDK = [Environment]::GetEnvironmentVaria
 $vsInstaller = "C:\Program Files (x86)\Microsoft Visual Studio\Installer"
 if (Test-Path $vsInstaller) { $env:Path = "$vsInstaller;$env:Path" }
 
-# Source vcvars64.bat into this PowerShell session.
-Write-Host "Loading MSVC environment..." -ForegroundColor Cyan
-& cmd /c "`"$vcvars`" && set" | ForEach-Object {
-    if ($_ -match "^(.+?)=(.*)$") {
-        Set-Item -Path "env:$($matches[1])" -Value $matches[2] -ErrorAction SilentlyContinue
+# Source vcvars64.bat into this PowerShell session. The batch file takes 2 - 3 s, every time, and gives the same
+# answer until the compiler or the Windows SDK is updated: what it set is kept in a file outside the tree
+# (%LOCALAPPDATA%\vibe_build_cache\vcvars64_<key>.txt; the key: the installed compiler and SDK versions and the
+# PATH it started from) and read from there. -FreshEnv, or deleting the file, runs the batch file again.
+$envCache = $null
+if ($env:LOCALAPPDATA -and -not $FreshEnv) {
+    try {
+        $vcRoot = Split-Path (Split-Path (Split-Path $vcvars))      # (...\VC)
+        $have = @($vcvars, (Get-Item $vcvars).LastWriteTimeUtc.Ticks, $env:Path, $env:VULKAN_SDK)
+        $have += @(Get-ChildItem (Join-Path $vcRoot "Tools\MSVC") -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $have += @(Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        $sha = [Security.Cryptography.SHA1]::Create()
+        $key = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($have -join "|"))) -replace "-", "").Substring(0, 16)
+        $envCache = Join-Path $env:LOCALAPPDATA "vibe_build_cache\vcvars64_$key.txt"
+    } catch { $envCache = $null }
+}
+if ($envCache -and (Test-Path $envCache)) {
+    foreach ($line in [IO.File]::ReadAllLines($envCache)) {
+        $eq = $line.IndexOf("=", 1)
+        if ($eq -gt 0) { Set-Item -Path "env:$($line.Substring(0, $eq))" -Value $line.Substring($eq + 1) -ErrorAction SilentlyContinue }
+    }
+} else {
+    Write-Host "Loading MSVC environment..." -ForegroundColor Cyan
+    $before = @{}
+    Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+    $changed = New-Object System.Collections.Generic.List[string]
+    & cmd /c "`"$vcvars`" && set" | ForEach-Object {
+        if ($_ -match "^(.+?)=(.*)$") {
+            if ($before[$matches[1]] -cne $matches[2]) { $changed.Add($_) }       # (only what the batch file set or changed)
+            Set-Item -Path "env:$($matches[1])" -Value $matches[2] -ErrorAction SilentlyContinue
+        }
+    }
+    if ($envCache -and $env:VCToolsInstallDir) {
+        try {
+            New-Item -ItemType Directory -Force (Split-Path $envCache) | Out-Null
+            $tmp = "$envCache.$PID.tmp"
+            [IO.File]::WriteAllLines($tmp, $changed)
+            Move-Item -Force $tmp $envCache
+        } catch { }
     }
 }
 

@@ -13,8 +13,16 @@ if(NOT _rc EQUAL 0)
     file(REMOVE "${OUT}.pp")
     message(FATAL_ERROR "${_err}")
 endif()
-file(SHA256 "${OUT}.pp" _text_hash)
+# The text names its files by their full path (`#line 1 "C:/.../shaders/x.glsl"`): taken out before the key is
+# made, or every git worktree of the tree compiled every shader again - the terrain's builds are a minute each -
+# and kept its own copies in the cache (it had grown to 24 GB by 2026-12-13). Nothing of the path is in the
+# compiled shader (no -g).
+file(READ "${OUT}.pp" _text)
 file(REMOVE "${OUT}.pp")
+get_filename_component(_src_dir "${SRC}" DIRECTORY)
+string(REPLACE "${_src_dir}/" "" _text "${_text}")
+string(SHA256 _text_hash "${_text}")
+unset(_text)
 string(SHA256 _key "${_text_hash}|${ARGS}|${GLSLC_ID}")
 string(SUBSTRING "${_key}" 0 2 _sub)
 set(_hit "${CACHE}/${_sub}/${_key}.spv")

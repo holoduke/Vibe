@@ -62,7 +62,10 @@ out=""
 # let a test run that is under way finish (up to 5 minutes) instead of killing it: no new one can
 # start while we hold the build lock (run.sh waits for it)
 exe_w=$(cygpath -w "$PWD/$dir/vibe.exe")
-running() { powershell -NoProfile -Command "@(Get-Process vibe -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq '$exe_w' }).Count" 2>/dev/null | tr -d '\r'; }
+# (no vibe.exe on the machine at all - the usual case - is answered by tasklist in 0.1 s; PowerShell, which
+#  knows each one's folder, is 0.9 s a call and is asked only when there is one)
+running() { tasklist //FI "IMAGENAME eq vibe.exe" //NH 2>/dev/null | grep -qi "^vibe.exe" || { echo 0; return; }
+  powershell -NoProfile -Command "@(Get-Process vibe -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq '$exe_w' }).Count" 2>/dev/null | tr -d '\r'; }
 w=0
 while [ $w -lt 300 ] && [ "$(running)" != "0" ]; do ping -n 11 127.0.0.1 > /dev/null; w=$((w+10)); done
 [ $w -gt 0 ] && echo "(waited $w s for a running game copy)"
@@ -72,7 +75,9 @@ if [ $tests = 0 ] && [ -f "$dir/tests/vibe_tests.exe" ] && [ -n "$(find tests -n
 [ $tests != 0 ] && targets="vibe,vibe_tests,vibe_anim_tests,vibe_server"
 tgt="-Target $targets"; [ $all = 1 ] && tgt=""
 for i in 1 2 3 4 5 6; do
-  powershell -NoProfile -Command "Get-Process vibe -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq '$exe_w' } | ForEach-Object { \$_.CloseMainWindow() | Out-Null }" > /dev/null 2>&1
+  if [ "$(running)" != "0" ]; then
+    powershell -NoProfile -Command "Get-Process vibe -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq '$exe_w' } | ForEach-Object { \$_.CloseMainWindow() | Out-Null }" > /dev/null 2>&1
+  fi
   if [ "$(running)" != "0" ]; then
     ping -n 5 127.0.0.1 > /dev/null
     powershell -NoProfile -Command "Get-Process vibe -ErrorAction SilentlyContinue | Where-Object { \$_.Path -eq '$exe_w' } | Stop-Process -Force" > /dev/null 2>&1

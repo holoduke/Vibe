@@ -23,7 +23,7 @@ Which build for what (the same list is in `CMakePresets.json`; flags and reasons
 | **ship** | `build_ship\` | a release (`tools/release/stage.sh` takes the exe from here when it exists) | dev + `/GL /LTCG`; the link takes minutes |
 | ship + PGO | `build_ship\` | a release, when the last per cent matter | `tools/perf/pgo.sh`: instrumented build, three scripted scenes, optimised build |
 | debug | `build_debug\` | stepping through code | no optimisation |
-| **own folder** | `build_<name>\` | an agent's (or a second task's) own work: `./build.ps1 -Name <name>`, `bash build/trshot/bld.sh <name>` | the dev build without precompiled headers, every compile through the compiler cache: what any folder compiled before is a file copy |
+| **own folder** | `build_<name>\` | an agent's (or a second task's) own work: `./build.ps1 -Name <name>`, `bash build/trshot/bld.sh <name>` | the dev build without precompiled headers, every compile through the compiler cache: what any folder of the SAME tree compiled before is a file copy. A git worktree compiles the game's own files once for itself (the compiler cache goes by full paths); the dependencies and the shaders it gets from the caches |
 | clang (opt-in) | `build_clang\` | `./build.ps1 -Clang`: clang-cl + lld-link | compiles the engine in 2/3 of the time; 3 of 474 unit tests fail in it, so not the default |
 | unity (opt-in) | `build_unity\` | `./build.ps1 -Unity`: a build from nothing on a machine that only does that | the engine in batches of 8; one changed file rebuilds its batch |
 
@@ -41,6 +41,15 @@ Build speed in short (numbers, reasons and rules: `docs/ARCHITECTURE.md` "Build 
 - **Headers**: new state goes in a header of its own under `src/engine/vk_engine/state/`, not in
   `vk_engine.h`; `vk_engine.h` includes no subsystem's header that changes often (forward
   declarations). A long, slow-to-compile function is cut with `vibe::fn_part` (`engine/fn_part.h`).
+- **A file that takes over ~30 s to compile** holds a function the optimiser chokes on (its time grows far faster
+  than the function): `perl tools/dev/build_times.pl <build folder>` lists the slowest files of a build, `/d2cgsummary`
+  names the function. Cut it into real functions or `fn_part` pieces. Until then the file can go on
+  `VIBE_HUGE_FN_FILES` (`CMakeLists.txt`; dev build only): 2026-12-13 `anim/character_animator.cpp` 787 s -> 48 s,
+  `vk_engine/npc_world.cpp` 255 s -> 42 s - still the two slowest files; taking them off the list by cutting
+  `CharacterAnimator::arms` and `VulkanEngine::npc_pose` is the open job.
+- **Worktrees**: the dependencies' sources are read from the main tree's `build/_deps` (no clone per worktree; declare a
+  new dependency with `vibe_dep(...)`, not `FetchContent_Declare`), and the shader cache no longer goes by the
+  tree's path. Never put a full path, a date or a commit id into a header or a shader: it defeats both caches.
 
 Each build has its own folder: switching never deletes or rebuilds another one. `-Clean` wipes
 that build's folder; `-Target a,b` builds only those targets. New shader files under `shaders/`

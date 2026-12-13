@@ -5322,6 +5322,77 @@ The three header rows that stay long are ONE file each: every one of those rebui
 - The distributed compile, when the second machine is on.
 - The shared `build\` folder: ~20 GB of old renamed exes and debug files to delete.
 
+## Build speed, third round: where the time goes, measured (2026-12-13)
+
+The owner: "make sure that for specific building of the game maybe we don't recompile the entire game again and again. can we optimize our build system. integrate what AAA games also integrate." Measured first, in a git worktree with a build folder of its own (`build_buildsys\`, cache-first, no precompiled headers), MSVC 14.44, Ninja; the machine was shared the whole day (other agents' builds, test copies of the game: load 30 - 100 %), so every time is "about" and the pairs before / after were not taken under the same load.
+
+**What cost the time**
+
+1. **Two functions.** `CharacterAnimator::arms` (`anim/character_animator.cpp`, 1000 lines): 784 of the file's 787 s. `VulkanEngine::npc_pose` (`vk_engine/npc_world.cpp`, 1740 lines): ~250 of 255 s. They had grown since round two (60 - 109 s and 45 s then): the optimiser's time is far from linear in a function's length. Not inlining: `/Ob1` 766 s, `/Ob2` 801 s; without the optimiser the file is 10 s. `npc_world.cpp` includes nearly every state header, so ANY of them changed was a 4 - 5 minute build (`state/environment.h`, 37 objects: 222 s, of which 211 waiting for that one file).
+2. **A git worktree shared nothing.** The fetched dependencies were looked for in `<tree>/build/_deps` only: every worktree cloned all 17 (and `mb_ggml` / `motionbricks_cpp` were missing from the list, so every FOLDER cloned those). The shader cache's key held the tree's full path (`#line 1 "C:/.../shaders/x.glsl"` in the preprocessed text): every worktree compiled all 150 shaders again - the terrain's builds are 30 - 190 s each, ~550 CPU-seconds - and kept its own copies: the cache was 24 GB / 40 000 files and nothing ever left it. The compiler cache goes by full paths too (below). A new worktree's first build of game + tests: **1873 s** (31 minutes; three worktrees were compiling the same `character_animator.cpp` side by side at the time).
+3. **The scripts round a small build.** Nothing to do: Ninja 0.1 s, `bld.sh` 6 s - `vcvars64.bat` (2 - 3 s, every time) and three PowerShell starts to ask whether a game copy runs from the folder.
+4. **`vk_engine.h` reaches half the game.** 165 of the game's 343 objects include it, and through it 40 other headers (`net/net_state.h`, `physics_world.h`, `settings_types.h`, `scatter.h`, `airfield.h`, `car_kinds.h` ...) reach the same 165. It changed 131 times in the last 14 days; `net_state.h` 38, `settings_types.h` 29, `physics_world.h` 20. Each is one rebuild of the engine in every build folder (139 s now, 427 s before, on the loaded machine).
+5. **NOT the cost**: parsing headers (front end of a typical engine file 1.8 s of 7 - 9: vulkan + windows 0.36, glm 0.36, the standard library ~1.0 - `<chrono>` 0.30, `<future>` 0.25, `<functional>` 0.14; the game's own headers together ~0.3), the link (1.6 s alone on warm files, the 749 MB `vibe_engine.lib` before it 1.1 s; under load 3 - 9 s for both), the dependency scan (no stamp or generated headers; a no-op is one glob check).
+
+**What changed**
+
+- **`VIBE_HUGE_FN_FILES`** (`CMakeLists.txt`; option `VIBE_DEV_HUGE_FN`, dev build + MSVC only): the two files above get `/d2ReducedOptimizeHugeFunctions` - the compiler's own switch for this: a function of more than 20 000 instructions gets the cheaper optimiser passes, the rest of the file is compiled as before. 787 -> 48 s and 255 -> 42 s (it works with the shared build's precompiled header: 55 s, no warning). Run time: `vibe_animbench` (64 characters, full level, best of three alternating runs) 12.44 -> 12.97 ms, +4 %; `npc_pose` has no bench and was not measured in the game. The ship build optimises both fully. The list is a stop-gap: both functions still take 40 s, and stay the floor of every wide rebuild until they are cut into real functions (or `vibe::fn_part` pieces) by whoever works in them - not done here: both files were being edited by other sessions (`npc_world.cpp` 24 commits in 3 days).
+- **`vibe_dep(...)`** instead of `FetchContent_Declare(...)`: a build folder reads a dependency's sources from the pool - this tree's `build/_deps`, or, in a git worktree, the MAIN tree's (found through `git rev-parse --git-common-dir`) - when the pool's copy is at the tag / commit the tree declares; else it fetches its own. Looked at again at every configure. No list of names to keep up. With the paths the same everywhere, the compiler cache serves the dependencies' ~600 files to every worktree. `-DVIBE_OWN_DEPS=ON` fetches always.
+- **The shader cache's key has no path in it** (`tools/cmake/shader_cache.cmake`: the source folder is taken out of the preprocessed text before it is hashed). Checked: the terrain's ground build asked for from a copy of `shaders/` in another folder is a hit in 0.17 s, the same bytes. **And it is cleaned**: at a configure, at most once a day, compiled shaders unused for `VIBE_SHADER_CACHE_DAYS` (4) days are deleted (17 761 of 40 687 on the first run).
+- **`build.ps1` keeps what `vcvars64.bat` set** in `%LOCALAPPDATA%\vibe_build_cache\vcvars64_<key>.txt` (the key: the installed compiler and SDK versions, the PATH it starts from); `-FreshEnv` runs the batch file again. **`bld.sh`** asks `tasklist` first (0.1 s) and starts PowerShell only when some `vibe.exe` runs. A build with nothing to do: 6 s -> 2 s.
+- **`perl tools/dev/build_times.pl [<build folder>] [<n>]`**: where the last build's time went, per library, and its slowest steps (from `.ninja_log`). How the two functions were found; run it when a build feels slow.
+
+**Measured** (own folder; "before" = the tree at 06a9f199; every compile really made, `SCCACHE_RECACHE=1`; wall time):
+
+| | before | after |
+|---|---|---|
+| a new worktree: game + tests from nothing | 1873 s | 476 s with EVERYTHING compiled (dependencies and all shaders too); the next worktree gets those two from the caches |
+| nothing changed (Ninja / `bld.sh`) | 0.1 s / 6 s | 0.1 s / 2 - 3.6 s |
+| `main.cpp` (the link) | 5.5 s | 5.9 s |
+| engine: `render/world_render.cpp` | 16.2 s | 12.1 s |
+| engine, cold: `core/settings.cpp` | 12.4 s | 5.9 s |
+| npc: `npc/commute.cpp` (+ tests: 10.7 s) | 11.7 s | 9.7 s (+ tests: 9.7 s) |
+| anim: `anim/life_layers.cpp` | 11.5 s | 3.3 s |
+| game: `game/player.cpp` | 3.0 s | 3.6 s |
+| one test file (`test_npc.cpp`) | 8.2 s | 7.6 s |
+| `anim/character_animator.cpp` | 787 s | 48 s |
+| `state/environment.h` (37 objects) | 222 s | 80 s |
+| `npc/npc.h` (62 objects) | 300 s | 94 s |
+| `vk_engine.h` (169 objects) | 427 s | 139 s |
+| a shader touched, text unchanged | 0.3 s | 0.3 s |
+| the link alone / the engine's library | 1.6 s / 1.1 s | unchanged |
+| the unit tests alone (218 steps, 8 threads) | - | 149 s |
+| the ship build of the game from nothing (`build_ship`, whole-program pass; its flags are untouched) | not measured | 1220 s |
+
+The rows of one small `.cpp` did not change (their differences are the machine's load): they were already one compile and one link.
+
+**Looked at and left, with the reason**
+
+- *The compiler cache across worktrees* (sccache `basedirs`: the tree's root taken out of what is hashed). It works with MSVC when the roots are in the cache server's own environment - and is NOT safe: on a hit sccache replays the first tree's `/showIncludes` output, so Ninja records the OTHER worktree's headers as this object's dependencies; a header edited here then rebuilds nothing. (Tested with a private server and two roots; sccache 0.20.1 also ignores `SCCACHE_BASEDIRS` given per compile.) So a worktree compiles the game's own ~340 files once; after this round that is minutes, not half an hour. Worth another look when sccache rewrites the include notes.
+- *Unity batches as the dev default*: no. One changed file would recompile its batch (15 - 40 s against 5 - 12), 41 files already need to stay out, and every new name clash is everybody's broken build. A full build is rare now (caches); the opt-in stays.
+- *The engine as several static libraries* (render, npc, world ...): it would not save one compile - Ninja already rebuilds exactly the objects whose headers changed; what decides that is who includes what, not which library a file is in. NPC, anim, nav, server, core ARE libraries already. The gain would be the 1 s library step.
+- *Faster link*: `/OPT:NOREF,NOICF` 1.4 - 2.9 s, `/DEBUG:FASTLINK` 1.1 - 1.8 s, lld-link 1.3 s, objects instead of the library 1.5 - 1.8 s, against 1.6 s as it is: all inside the noise. `/INCREMENTAL` needs the engine linked as objects and no `/OPT`: not for 1 s.
+- *The tests' own files without the optimiser*: built, measured, taken out. It saves ~40 % of their compile (`test_story.cpp` 12 s -> 3.6 s) and makes the quick test run 89 s instead of 55 s on the same machine: a loss for the usual "change one thing, run the tests".
+- *The tests compiling 19 engine files a second time*: true (about 60 CPU-seconds from nothing); sharing the objects means compiling them with the engine's switches and definitions for both. Left.
+- *Precompiled headers per library in own folders*: a compile with one cannot be cached (round two). Unchanged: the shared `build\` has them, own folders do not.
+- *C++20 modules*: no. MSVC + Ninja + CMake build them, but sccache cannot cache a module build, clang-cl (the opt-in second compiler) cannot consume MSVC's module files, and the gain is parse time - 1.8 s of a file here. The engine's cost is the optimiser and the reach of `vk_engine.h`.
+- *Distributed compile*: one PC; the second machine is only on now and then (round two, item 10).
+- *Include hygiene in `vk_engine.h`* (`<future>`, `<chrono>`, `<functional>`: ~0.6 s in each of 165 files in a folder without precompiled headers): left - the file changes ten times a day in other sessions.
+- *Hot reload of tuning data*: candidates only - `anim::AnimTuning` (the bench tool already reads it from a text file), the car kinds' handling numbers, the traffic's timings (`npc/` constants). Shaders and the settings file reload already.
+
+**Rules** (also in `CLAUDE.md`)
+- A file over ~30 s to compile: find the function (`/d2cgsummary`), cut it. `VIBE_HUGE_FN_FILES` only until then.
+- A new dependency: `vibe_dep(...)`.
+- No full path, date or commit id in a header or a shader.
+- `vk_engine.h`: nothing new that another file does not have to call (round two's rule). Every line added there is ten engine rebuilds a day for every folder.
+
+**Open, in order of gain**
+1. Cut `CharacterAnimator::arms` and `VulkanEngine::npc_pose`: the two 40 s files are what every wide rebuild still waits for (without them `npc.h` would be about 25 s instead of 94 - an estimate from the other files, not a measurement).
+2. `net/net_state.h` (38 changes in 14 days), `settings_types.h` (29), `physics_world.h` (20) out of `vk_engine.h` (members behind a pointer, as `fx_` / `compose_` are): each change is an engine rebuild today.
+3. sccache across worktrees, when it is safe (above).
+
+**What everybody does once after pulling**: nothing by hand - the next build configures itself again. It will (a) compile every shader once on this machine (the cache's key changed; the first build folder pays ~5 minutes, the others copy), (b) in a worktree that had fetched its own dependencies: switch to the main tree's and so compile everything once more (its own `_deps/*-src` folders are then unused and can be deleted), (c) recompile the two files of `VIBE_HUGE_FN_FILES`. Folders of the main tree keep their objects.
+
 ## Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03)
 
 Closes what the bomb / security / hit-physics rounds of the same day left open. Code: `src/npc/turn_round.h` (new), `npc.cpp`, `commute.cpp`, `car_ride.h`, `security.cpp`; engine side `security_world.cpp`, `car_hits.cpp`, `combat.cpp`, `jeep.cpp`. Tests: `tests/test_turn_round.cpp` (`[turn]`), `test_security.cpp` (`[route]`, `[hole][turn]`, `[ride]`), `test_npc.cpp` (`[commute][hole]`).
