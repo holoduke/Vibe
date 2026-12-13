@@ -367,12 +367,15 @@ inline Seq parse(const std::string& text) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
             Act X; X.t = a; X.what = w[2];
             size_t i = 3;
-            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out") {
+            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out" || X.what == "put_down") {
                 if (!place(w, i, X.at)) { err("act " + X.what + ": needs a place"); continue; }
                 X.has_at = true;
                 if (i + 1 < w.size() && w[i] == "yaw" && num(w[i + 1], X.yaw)) X.has_yaw = true;
                 // (step_out <place> [yaw <deg>] [<s>]: its seconds - "scenewalk")
-                if (const size_t j = X.has_yaw ? i + 2 : i; X.what == "step_out" && j < w.size() && num(w[j], X.a)) X.n = 1;
+                if (const size_t j = X.has_yaw ? i + 2 : i; (X.what == "step_out" || X.what == "put_down") && j < w.size() && num(w[j], X.a)) X.n = 1;
+            } else if (X.what == "carry") {          // (carry duffel: the bag in his right hand - agent "duffel", carry_at below)
+                if (i + 1 != w.size() || w[i] != "duffel") { err("act carry: duffel"); continue; }
+                X.word = w[i];
             } else if (X.what == "door") {           // (door <name> open|close: a door of a place by its name, on cue - the tower's)
                 if (i + 2 != w.size() || (w[i + 1] != "open" && w[i + 1] != "close")) { err("act door: <name> open|close"); continue; }
                 X.word = w[i]; X.a = w[i + 1] == "open" ? 1.0f : 0.0f; X.n = 1;
@@ -558,6 +561,42 @@ inline Stance stance_at(const Actor& A, float t) {
         }
     }
     return z;
+}
+
+// ---- what he carries (2026-12-13, agent "duffel") -------------------------------------------------------------------
+// `act t carry duffel` - from t the duffel bag is in his right hand by its handles (engine/carry_bag.h: the hand at his side,
+// the trunk a little away from the weight). `act t put_down <place> [yaw <deg>] [<s>]` - standing, he bends, sets it on the
+// floor at that place (its bottom at the place's height, its length along the yaw) and straightens over s seconds
+// (kPutDownTime); it then stands there. `act t pick_up [<s>]` - he bends, takes it by its handles, straightens (kPickUpTime).
+// The place should be beside his right foot (0.3 - 0.4 m to his right): he does not walk to it. Out of order (put_down with
+// nothing in hand, pick_up with nothing down) an act changes nothing.
+constexpr float kPutDownTime = 1.8f, kPickUpTime = 1.6f;
+struct Carry {
+    enum Phase { None, InHand, PuttingDown, Down, PickingUp };
+    int phase = None; float u = 0.0f;                     // (PuttingDown / PickingUp: 0 .. 1)
+    const Act* put = nullptr;                             // (PuttingDown / Down / PickingUp: the put_down - where it goes)
+};
+inline float put_down_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kPutDownTime; }
+inline float pick_up_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kPickUpTime; }
+inline Carry carry_at(const Actor& A, float t) {
+    Carry c;
+    std::vector<const Act*> acts;
+    for (const Act& X : A.acts) if ((X.what == "carry" || X.what == "put_down" || X.what == "pick_up") && X.t <= t) acts.push_back(&X);
+    std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
+    for (const Act* X : acts) {
+        if (X->what == "carry") { c = Carry{}; c.phase = Carry::InHand; }
+        else if (X->what == "put_down") {
+            if (c.phase != Carry::InHand) continue;
+            const float u = (t - X->t) / put_down_time(*X);
+            c.put = X; c.phase = u < 1.0f ? Carry::PuttingDown : Carry::Down; c.u = u < 1.0f ? std::max(u, 0.0f) : 0.0f;
+        } else if (X->what == "pick_up") {
+            if (c.phase != Carry::Down) continue;
+            const float u = (t - X->t) / pick_up_time(*X);
+            if (u < 1.0f) { c.phase = Carry::PickingUp; c.u = std::max(u, 0.0f); }
+            else { c = Carry{}; c.phase = Carry::InHand; }
+        }
+    }
+    return c;
 }
 
 // ---- a place's lifts and doors on cue (2026-12-13, round 8: the tower) -------------------------------------------------

@@ -58,6 +58,20 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
     }
     if (!any || in.lod >= 3) return;
     rt.local_to_model(*ctx_, pose_, model_);
+    // the trunk away from a weight in one hand (hold_lean, a bag: engine/carry_bag.h) - about the body's forward axis at the
+    // first spine joint (the hips stay as the walk has them), the neck taking half of it back; before the arms, so the hand
+    // still goes to its grip
+    if (const float lean = in.hold_lean * std::max(hold_w_[0], hold_w_[1]); std::abs(lean) > 1e-4f) {
+        const int sp = rig[Role::Spine], hp = rig[Role::Hips], s2 = rig[Role::Spine2], nk = rig[Role::Neck];
+        if (sp >= 0 && hp >= 0) {
+            const glm::quat Q = glm::angleAxis(lean, glm::vec3(0.0f, 0.0f, 1.0f));
+            auto turn = [&](int j, glm::quat parent, glm::quat q) { pose_[size_t(j)].r = glm::normalize(glm::inverse(parent) * q * parent * pose_[size_t(j)].r); };
+            const glm::quat r_s2 = s2 >= 0 ? glm::quat_cast(glm::mat3(model_[size_t(s2)])) : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            turn(sp, glm::normalize(glm::quat_cast(glm::mat3(model_[size_t(hp)]))), Q);
+            if (nk >= 0 && s2 >= 0) turn(nk, glm::normalize(Q * r_s2), glm::angleAxis(-0.5f * lean, glm::vec3(0.0f, 0.0f, 1.0f)));
+            rt.local_to_model(*ctx_, pose_, model_);
+        }
+    }
     for (int side = 0; side < 2; ++side) {
         const float w = hold_w_[side];
         if (w <= 0.0f) { for (auto& b : hold_blend_[side]) b.on = false; continue; }

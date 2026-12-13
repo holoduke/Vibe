@@ -17,6 +17,8 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/fp_body.h"
+#include "engine/carry_bag.h"
+#include "game/story_seq.h"
 #include "engine/vk_engine/state/sway.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/net/net_anim.h"
@@ -656,6 +658,14 @@ void VulkanEngine::update_player_body(float dt) {
     // (2026-12-13, "scenewalk") A STORY SCENE HAS THE BODY: where it puts him, his facing and walking speed - nothing of his own
     // weapon, aim, view or crouch (engine/body_drive.h scene; the scene draws him unarmed)
     if (story_sit) body_drive::scene(in, feet, yaw, glm::length(glm::vec2(story_walk.x, story_walk.z)));
+    // ("duffel") ... and the bag he carries in his right hand, puts down or picks up (engine/carry_bag.h; story.cpp draws it)
+    if (int ph = 0; story_sit) {
+        float u = 0.0f, by = 0.0f; glm::vec3 base(0.0f);
+        if (story_player_carry(ph, u, base, by) && ph != game::story::Carry::Down) {
+            const carry_bag::Motion m = ph == game::story::Carry::PuttingDown ? carry_bag::put_down(u) : ph == game::story::Carry::PickingUp ? carry_bag::pick_up(u) : carry_bag::Motion{};
+            carry_bag::apply(in, carry_bag::side_hold(anim_set_), to_model(base + carry_bag::kGrip), m);
+        }
+    }
     in.presence = talk_w;      // (standing tall in a talk: anim/posture.h upright_turns - the back straight, the chest open, the chin level)
     // (and his eyes on who he talks to: the head goes to the view's line - talk.cpp keeps that on her head - and stays
     //  there, instead of the idle's looking about, at the ground now and then: CharacterAnimator look_layer, weight 4)

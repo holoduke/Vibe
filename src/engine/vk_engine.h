@@ -2967,6 +2967,8 @@ private:
     void      story_body_after_pose(float yaw);              // (player_body.cpp) ... posed: drawn as a body seen from outside
     bool      story_player_outfit(std::string_view& name) const;   // the player actor's `outfit <name>` while a scene plays (false: none)
     bool      story_player_look(float& yaw, float& pitch, float& w) const;   // the player actor's `gaze` now: degrees from his seat's way, its weight 0..1
+    void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
+    bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
     void      story_weather();                                // the scene's light and weather at its clock: the hour, rain, a strike of lightning (story_tick)
     bool      story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);   // (world_render.cpp) ... and drawn

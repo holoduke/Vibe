@@ -47,7 +47,14 @@ struct VulkanEngine::StoryState {
         game::story::Lizard liz;
         std::vector<game::story::LizardAct> acts;
         float dust_acc = 0.0f;
+        game::story::Carry carry;       // the player: the duffel (story_seq.h carry_at; agent "duffel")
+        glm::vec3 put_at{0.0f}; float put_yaw = 0.0f;       // ... its put_down's place (the bag's bottom) and yaw, world
     };
+    // (agent "duffel") THE DUFFEL BAG the player carries (engine/carry_bag.h): its model (assets/props/duffel, loaded on first
+    // use), drawn from his posed hand while held, standing where his hand set it down after a put_down
+    bool bag_tried = false, bag_shown = false, bag_had = false;
+    std::vector<CastleMeshGpu> bag;
+    glm::vec3 bag_down{0.0f}; float bag_down_yaw = 0.0f; bool bag_down_set = false;
     std::vector<Live> live;
     // the camera
     game::story::CamOut cam;

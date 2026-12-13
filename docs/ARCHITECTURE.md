@@ -15098,6 +15098,22 @@ game's picture only - the bars, the fades to black and white and the title are t
     facing the way he goes, turned to the place's yaw at the end, his height eased between (a bus's door steps). Out of a
     bus: `stand_up`, `step_out` into the aisle (its yaw along it), `step_out` down to the pavement (its yaw where he goes
     next), then `walk`. Tests `[story][scene]`.
+  - (2026-12-13, agent "duffel") THE DUFFEL BAG (`assets/props/duffel/` from `tools/props/make_duffel.py`; logic
+    `engine/carry_bag.h`, timeline `story_seq.h carry_at`, drawn by `story.cpp story_bag_place` / `story_parts`):
+    `act t carry duffel` - from t the bag is in his right hand by its handles, walking or standing.
+    `act t put_down <place> [yaw <deg>] [<s>]` (1.8 s) - standing still, he bends (the crouch plus a deeper eye drop), the
+    handles go to the place (the bag's bottom: give the floor's height), the hand lets go at 55 %, he straightens; the bag
+    then stands where his hand set it (under the hand, on the place's height), its length turned to the yaw.
+    `act t pick_up [<s>]` (1.6 s) - he bends to it, takes it at 45 %, straightens with it. Put the place 0.3 - 0.4 m to his
+    right, beside his right foot: he does not walk to it. Out of order (a put_down with nothing in hand) an act does nothing.
+    The hold: the animator's hold layer (`hold_hands` = right, the grip from this body's rest shoulder and arm length -
+    the wrist 12 cm out from the shoulder, 93 % of the arm down, palm to the thigh, fingers down), plus the new
+    `CharacterAnimationInput::hold_lean` (radians, + to his left: the trunk away from the weight, 0.05 rad, eased with the
+    hold; the neck takes half back) - `hold_layer.cpp`, before the arms. The bag is drawn from the posed palm, so it never
+    floats off the hand; its model's flat colours come from `duffel.txt`, levels of detail as every mesh part. Only for the
+    scene's player body (not NPCs, not free play). Tests `[duffel]`: the act's grammar, the palm on the handles walking
+    and standing (< 3 cm), the trunk's lean (< 6 deg, and more than without the bag), the palm reaching the floor spot when
+    putting down, the set-down frame on the floor.
   - What the scene's body is given (`engine/body_drive.h scene`, called by `update_player_body` after its own weapon and
     aim): his feet, his facing, his walking speed - nothing of the player's own weapon (the scene draws him unarmed), aim,
     camera turn, crouch or jump. His floor is the scene's (`PoseJob::floor`, the feet less 5 cm): the ground probe knows the

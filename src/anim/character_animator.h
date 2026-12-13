@@ -633,6 +633,10 @@ struct CharacterAnimationInput {
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };
     float     hold_curl[2]{ 1.0f, 1.0f };
     float     hold_halflife = 0.12f;
+    // hold_lean: radians the trunk leans to its left (+) or right (-) away from a weight carried in one hand (a bag: engine/
+    // carry_bag.h) - shared over the three spine joints, the neck taking half of it back (the head stays near level); eased
+    // in and out with the holding hands' weight (hold_layer.cpp).
+    float     hold_lean = 0.0f;
     // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
     // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
     // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With

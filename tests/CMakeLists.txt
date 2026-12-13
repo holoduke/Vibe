@@ -246,6 +246,7 @@ add_executable(vibe_anim_tests
     anim/test_pose_golden.cpp
     anim/test_gait.cpp
     anim/test_strafe.cpp
+    anim/test_duffel.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/vk_engine/player/seat_body.cpp
 )
 target_link_libraries(vibe_anim_tests PRIVATE

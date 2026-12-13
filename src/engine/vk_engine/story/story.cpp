@@ -27,6 +27,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/audio.h"
+#include "engine/carry_bag.h"
 #include "engine/world_sound.h"
 #include "engine/gpu_particles.h"
 #include "engine/ground_cover.h"
@@ -46,6 +47,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <sstream>
 
@@ -409,6 +411,16 @@ void VulkanEngine::story_actors(float dt) {
         put(z, L.pos, L.yaw, L.speed);
         L.standing = z.mode == 2;
         L.rising = z.rising; L.rise_u = z.rise_u;
+        // ("duffel") what he carries, and where a put_down sets it
+        if (L.kind == 4) {
+            L.carry = st::carry_at(A, S.t);
+            if (L.carry.put) {
+                L.put_at = story_place(L.carry.put->at);
+                const int on = L.carry.put->at.actor;
+                L.put_yaw = (on >= 0 && size_t(on) < S.live.size() ? S.live[size_t(on)].yaw : glm::radians(S.seq.heading)) + glm::radians(L.carry.put->has_yaw ? L.carry.put->yaw : 0.0f);
+            }
+            if (L.carry.phase != st::Carry::PuttingDown && L.carry.phase != st::Carry::Down && L.carry.phase != st::Carry::PickingUp) S.bag_down_set = false;
+        }
         // ("scenewalk") stepping out: from where he stood to the step's place, eased; facing the way he goes, then the place's yaw
         if (z.step && z.from) {
             glm::vec3 p0, p1; float y0, y1, v0;
@@ -848,6 +860,20 @@ bool VulkanEngine::story_player_seat(PlayerSeat& out) const {
     }
     return false;
 }
+// ... the duffel ("duffel": `act t carry duffel`, `put_down`, `pick_up` - player_body.cpp puts his hand on it, engine/carry_bag.h).
+// base: where it stands or is to stand (its bottom), yaw its length's way - where his hand really set it, once it did.
+bool VulkanEngine::story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw) const {
+    if (!story_active()) return false;
+    for (const StoryState::Live& L : story_->live) {
+        if (L.kind != 4) continue;
+        if (L.carry.phase == st::Carry::None) return false;
+        phase = L.carry.phase; u = L.carry.u;
+        const bool real = story_->bag_down_set && L.carry.phase != st::Carry::PuttingDown;
+        base = real ? story_->bag_down : L.put_at; yaw = real ? story_->bag_down_yaw : L.put_yaw;
+        return true;
+    }
+    return false;
+}
 bool VulkanEngine::story_player_stands(glm::vec3& vel) const {
     if (!story_active()) return false;
     for (const StoryState::Live& L : story_->live) {
@@ -893,6 +919,58 @@ void VulkanEngine::story_body_after_pose(float yaw) {
     glm::vec3 walk(0.0f);
     a.corpse = false; a.seated = !story_player_stands(walk); a.unarmed = true; a.face_pack = 0.0f;
     a.drawn = body_palette_ >= 0; a.present = true;
+    story_bag_place(yaw);
+}
+
+// ("duffel") THE BAG: its model once (assets/props/duffel: a part a material, coloured as duffel.txt says, levels of detail as
+// every mesh part has them), then each frame its frame - from his posed right hand while held, on the floor once set down.
+void VulkanEngine::story_bag_place(float yaw) {
+    StoryState& S = *story_;
+    int phase = 0; float u = 0.0f, put_yaw = 0.0f; glm::vec3 put(0.0f);
+    S.bag_shown = false;
+    if (!story_player_carry(phase, u, put, put_yaw) || !body_animator_) { S.bag_had = false; return; }
+    if (!S.bag_tried) {
+        S.bag_tried = true;
+        std::map<std::string, glm::vec3> colour;
+        if (FILE* f = std::fopen("assets/props/duffel/duffel.txt", "r")) {
+            char line[256], nm[64]; float r, g, b;
+            while (std::fgets(line, sizeof(line), f)) if (std::sscanf(line, "colour %63s %f %f %f", nm, &r, &g, &b) == 4) colour[nm] = glm::vec3(r, g, b);
+            std::fclose(f);
+        }
+        for (auto& g : game::load_mesh_groups("assets/props/duffel/duffel.mesh")) {
+            dress_group(g.mesh, g.name);
+            const auto it = colour.find(g.name);
+            const glm::vec3 c = it != colour.end() ? it->second : glm::vec3(0.1f);
+            g.mesh.tex_albedo = g.mesh.tex_normal = -1; g.mesh.tint = c; g.mesh.fallback = c;
+            std::vector<CastleMeshGpu> one{ make_mesh_part(g.mesh) };
+            build_mesh_part_blas(one);
+            S.bag.push_back(one[0]);
+        }
+        if (S.bag.empty()) log::warnf("[story] assets/props/duffel/duffel.mesh missing (blender -b --python tools/props/make_duffel.py)");
+    }
+    if (S.bag.empty()) return;
+    namespace cb = carry_bag;
+    const bool held = phase == st::Carry::InHand || (phase == st::Carry::PuttingDown && cb::put_down(u).held) || (phase == st::Carry::PickingUp && cb::attached_pick(u));
+    glm::mat4 M;
+    if (held) {
+        const cb::Hold h = cb::side_hold(anim_set_);
+        const int hd = anim_set_.runtime->rig()[anim::Role::RightHand];
+        if (hd < 0) return;
+        const glm::vec3 pm = cb::grip_of_wrist(glm::vec3(body_animator_->model()[size_t(hd)][3]), h, anim_set_.hand[1].ok ? anim_set_.hand[1].palm : 0.08f);
+        const glm::vec3 grip = glm::vec3(body_model_ * glm::vec4(pm, 1.0f));
+        float by = yaw;
+        if (phase == st::Carry::PuttingDown) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::put_down(u).reach;
+        if (phase == st::Carry::PickingUp) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::pick_up(u).reach;
+        M = cb::bag_frame(grip, by);
+        if (phase == st::Carry::PuttingDown) {        // (where it will stand when the hand lets go: under the hand, on the place's floor)
+            S.bag_down = glm::vec3(grip.x, put.y, grip.z); S.bag_down_yaw = by; S.bag_down_set = true;
+        }
+    } else M = S.bag_down_set ? cb::bag_on_floor(S.bag_down, S.bag_down_yaw) : cb::bag_on_floor(put, put_yaw);
+    for (CastleMeshGpu& g : S.bag) {
+        g.xf_prev = S.bag_had ? g.xf : M; g.xf = M;
+        g.bmin = glm::vec3(M[3]) - glm::vec3(1.0f); g.bmax = glm::vec3(M[3]) + glm::vec3(1.0f);
+    }
+    S.bag_had = S.bag_shown = true;
 }
 bool VulkanEngine::story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
     if (!story_active() || !story_->body_av.drawn) return false;
@@ -1355,6 +1433,7 @@ void VulkanEngine::story_parts(std::vector<const CastleMeshGpu*>& out) const {
     bool stone_drawn = false;
     for (const auto& P : story_->props) stone_drawn = stone_drawn || (P.drawn && !P.stone.empty());
     if (stone_drawn) for (const CastleMeshGpu& g : story_->dressing) out.push_back(&g);
+    if (story_->bag_shown) for (const CastleMeshGpu& g : story_->bag) out.push_back(&g);      // ("duffel": the bag he carries or set down)
 }
 
 }  // namespace vibe

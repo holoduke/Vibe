@@ -475,6 +475,37 @@ TEST_CASE("story: the player gets up from his seat and steps out to a place", "[
     CHECK(step_out_time(*mid.step) == 2.0f);       // (step_out's own seconds read as its time)
 }
 
+TEST_CASE("story: he carries the duffel, puts it down at a place and picks it up again", "[story][duffel]") {
+    // (2026-12-13, agent "duffel": `act t carry duffel`, `act t put_down <place> [yaw <deg>] [<s>]`, `act t pick_up [<s>]`)
+    const Seq S = parse("scene t\nlength 40\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 0 0 0\n"
+                        "actor r player at @m 0 0 0\n act 1 stand @m 0 0 0\n"
+                        " act 2 carry duffel\n act 5 put_down @m 0.35 0 0.1 yaw 30\n act 10 pick_up\n act 20 put_down 1 2 3 2.0\n act 30 pick_up 1.0\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& R = S.actors[size_t(S.actor("r"))];
+    CHECK(carry_at(R, 1.5f).phase == Carry::None);
+    CHECK(carry_at(R, 3.0f).phase == Carry::InHand);
+    const Carry pd = carry_at(R, 5.9f);
+    REQUIRE(pd.phase == Carry::PuttingDown);
+    CHECK_THAT(pd.u, WithinAbs(0.9 / kPutDownTime, 1e-4));
+    REQUIRE(pd.put);
+    CHECK((pd.put->has_at && pd.put->has_yaw && pd.put->yaw == 30.0f && pd.put->at.actor == S.actor("m")));
+    CHECK(carry_at(R, 8.0f).phase == Carry::Down);
+    CHECK(carry_at(R, 10.8f).phase == Carry::PickingUp);
+    CHECK(carry_at(R, 12.0f).phase == Carry::InHand);
+    const Carry d2 = carry_at(R, 21.0f);
+    CHECK((d2.phase == Carry::PuttingDown && put_down_time(*d2.put) == 2.0f));
+    CHECK(carry_at(R, 30.5f).phase == Carry::PickingUp);
+    CHECK(carry_at(R, 31.1f).phase == Carry::InHand);
+    // out of order: nothing to pick up, nothing to put down
+    const Seq O = parse("scene t\nlength 10\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 1 pick_up\n act 2 put_down 0 0 0\n");
+    REQUIRE(O.errors.empty());
+    CHECK(carry_at(O.actors[0], 5.0f).phase == Carry::None);
+    // what is not a bag is refused
+    CHECK(!parse("scene t\nlength 10\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 1 carry piano\n").errors.empty());
+}
+
 TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[story]") {
     const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
                         "actor m mark at 0 0 0\nactor b bus path 0 0 0 0 0 50 speed 5\n"
