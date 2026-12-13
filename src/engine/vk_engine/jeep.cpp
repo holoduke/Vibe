@@ -5362,6 +5362,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
             // down on to its springs further on. Height and pitch from the two axles; the roll stays the ground's.
             // VIBE_NPC_NO_RIDE=1: laid on the ground as before. Every flight of 0.12 s or more is logged ("[ride]").
             static const bool kNoRide = std::getenv("VIBE_NPC_NO_RIDE") != nullptr;
+            vibe::fn_part([&] {      // (its `return`s are the lambda ground_for's)
             if (!kNoRide) {
                 if (g_npc_ride.size() != npc_cars_.size()) g_npc_ride.assign(npc_cars_.size(), NpcRide{});
                 NpcRide& Rd = g_npc_ride[size_t(&c - npc_cars_.data())];
@@ -5437,6 +5438,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
                     }
                 }
             }
+            });
             fit_us += double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()) * 1e-3; ++fit_n;
             if (static const bool lg = std::getenv("VIBE_LOG_NPC_GROUND") != nullptr; lg && frame_number_ % 300 == 0 && fit_n > 0) {
                 log::infof("[npc-cars] on the ground: %d cars laid in 300 frames, %.1f us each, %.3f ms a frame; car %d at (%.1f, %.2f, %.1f): the lane said y %.2f, the wheels' ground %.2f",
@@ -5469,6 +5471,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
         // THE BRAKE LAMP (2026-12-04; engine/car_lamps.h BrakeLamp - the why): from the smoothed deceleration, with
         // two thresholds and a least time on; held at a stand. VIBE_OLD_BRAKE_LAMP=1: the frame's own difference, as
         // before. VIBE_LOG_BRAKE=1: every 10 s how often the lamps of the shown cars came on by each rule.
+        vibe::fn_part([&] {
         {
             const bool was = J.brake_lamp.on;
             const bool raw = (accel < -0.8f && std::abs(v.speed) > 0.2f) || (v.pose == npc::Pose::Drive && std::abs(v.speed) < 0.15f);
@@ -5495,6 +5498,7 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
                 }
             }
         }
+        });
         J.body_prev = jump ? B : prev.body;
         J.posed = true;
         jeep_place(J, jump ? J.st : prev, dt);
