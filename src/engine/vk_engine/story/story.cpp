@@ -377,15 +377,38 @@ void VulkanEngine::story_actors(float dt) {
         const st::Actor& A = S.seq.actors[i];
         // (the player may change seats or stand up on cue: st::stance_at - `act t seat <place>`, `act t stand <place>`, `act t walk <m> <s>`)
         const st::Stance z = L.kind == 4 ? st::stance_at(A, S.t) : st::Stance{};
-        const st::Place& at = z.at ? z.at->at : A.at;
-        const float own_yaw = z.at ? (z.at->has_yaw ? z.at->yaw : 0.0f) : A.yaw;
-        L.pos = story_place(at);
-        const int on = at.actor;
-        const bool rides = on >= 0 && size_t(on) < S.live.size();
-        L.yaw = (rides ? S.live[size_t(on)].yaw : glm::radians(S.seq.heading)) + glm::radians(own_yaw);
-        L.speed = rides ? S.live[size_t(on)].speed : 0.0f;
+        // (where a stance puts him: the place, its yaw, standing where he rose - the seat's foot -, the walk so far)
+        auto put = [&](const st::Stance& s, glm::vec3& p, float& y, float& v) {
+            const st::Place& at = s.at ? s.at->at : A.at;
+            const float own_yaw = s.at ? (s.at->has_yaw ? s.at->yaw : 0.0f) : A.yaw;
+            p = story_place(at);
+            const int on = at.actor;
+            const bool rides = on >= 0 && size_t(on) < S.live.size();
+            y = (rides ? S.live[size_t(on)].yaw : glm::radians(S.seq.heading)) + glm::radians(own_yaw);
+            v = rides ? S.live[size_t(on)].speed : 0.0f;
+            const glm::vec3 f(std::sin(y), 0.0f, -std::cos(y));
+            if (s.rose) { p.y -= 0.44f; p += f * 0.30f; }      // ("scenewalk": stood up - on the seat's floor, 0.30 m before it: seat_choice.h seated_root)
+            if (s.mode == 2) { p += f * s.walked; v = s.speed; }
+        };
+        put(z, L.pos, L.yaw, L.speed);
         L.standing = z.mode == 2;
-        if (L.standing) { L.pos += glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * z.walked; L.speed = z.speed; }
+        L.rising = z.rising; L.rise_u = z.rise_u;
+        // ("scenewalk") stepping out: from where he stood to the step's place, eased; facing the way he goes, then the place's yaw
+        if (z.step && z.from) {
+            glm::vec3 p0, p1; float y0, y1, v0;
+            put(*z.from, p0, y0, v0);
+            st::Stance to; to.mode = 2; to.at = z.step;
+            put(to, p1, y1, v0);
+            const float u = z.step_u, e = u * u * (3.0f - 2.0f * u);
+            const glm::vec3 d = p1 - p0;
+            const float flat = glm::length(glm::vec2(d.x, d.z)), secs = st::step_out_time(*z.step);
+            const float yt = flat > 0.05f ? std::atan2(d.x, -d.z) : y0;
+            auto turn = [](float a, float b, float k) { return a + std::remainder(b - a, 6.2831853f) * k; };
+            const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
+            L.pos = p0 + d * e;
+            L.yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
+            L.speed = secs > 1e-3f ? flat / secs * 6.0f * u * (1.0f - u) : 0.0f;      // (the eased way's pace)
+        }
     }
 }
 
@@ -780,6 +803,7 @@ bool VulkanEngine::story_player_seat(PlayerSeat& out) const {
         out = PlayerSeat{};
         // (on his feet - `act t stand <place>`: no seat is active, seat_pos is where his feet are: story_player_stands)
         out.active = !L.standing; out.kind = 0; out.seat_pos = L.pos; out.seat_yaw = L.yaw; out.phase = 1.0f;
+        out.leaving = L.rising; out.leave_phase = L.rise_u;      // ("scenewalk": `act t stand_up` - seat_body.cpp plays the stand_up clip as a seat is left)
         return true;
     }
     return false;

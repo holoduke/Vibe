@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1262 hooks.
+1263 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -344,6 +344,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_ROCKET_NET` | `engine/vk_engine/places/rocket.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_ROCKS` | `engine/vk_engine/nature/rock_formations.cpp`, `engine/vk_engine/nature/rock_formations_gpu.cpp`, `engine/vk_engine/nature/rock_cliffs.cpp` +3 | Test aid: VIBE_LOG_ROCKS=1 lists the larger boulders near the castle. | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
 | `VIBE_LOG_SANDSTONE` | `engine/vk_engine/nature/rock_sandstone.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
+| `VIBE_LOG_SCENE_WALK` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pos... | The intro, part 2: the tower, the flashback (2026-12-13, agent "story2") |
 | `VIBE_LOG_SCREE` | `engine/vk_engine/nature/scree_stream.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_LOG_SEA_GRID` | `engine/vk_engine/water/water_grid.cpp` |  | Materials at the water, a wider stream, the sea's projected grid (2026-11-26, night) |
 | `VIBE_LOG_SEA_LIFE` | `engine/vk_engine/nature/plant_gpu.cpp` |  | The sea's shore and life: seaweed, the tidal zone, the strand line, gulls, fish (2026-12-01) |

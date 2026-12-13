@@ -1463,7 +1463,7 @@ private:
     // pose taken over in turn (pose_finish: the palette and the scratch pose are the engine's).
     // (scale: the body drawn against the model's size - a player's soldier game::Player::kBodyScale; the
     //  input's world-space parts are brought into the model's units for the animator: net_anim.h player_body_frame)
-    struct PoseJob { anim::CharacterAnimator* animator; anim::CharacterAnimationInput* in; float scale = 1.0f; };
+    struct PoseJob { anim::CharacterAnimator* animator; anim::CharacterAnimationInput* in; float scale = 1.0f; float floor = -1e30f; };      // (floor: a story scene's body - the ground it is given no lower than this, world y; body_drive.h scene)
     void pose_update_all(PoseJob* jobs, int count);
     // (world: what is around the body for the limb guard - people/limb_guard.cpp; nullptr: the body alone, at full weight)
     void pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, int build = 0,

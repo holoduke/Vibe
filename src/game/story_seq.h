@@ -72,6 +72,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -337,10 +338,12 @@ inline Seq parse(const std::string& text) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
             Act X; X.t = a; X.what = w[2];
             size_t i = 3;
-            if (X.what == "at" || X.what == "seat" || X.what == "stand") {
+            if (X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out") {
                 if (!place(w, i, X.at)) { err("act " + X.what + ": needs a place"); continue; }
                 X.has_at = true;
                 if (i + 1 < w.size() && w[i] == "yaw" && num(w[i + 1], X.yaw)) X.has_yaw = true;
+                // (step_out <place> [yaw <deg>] [<s>]: its seconds - "scenewalk")
+                if (const size_t j = X.has_yaw ? i + 2 : i; X.what == "step_out" && j < w.size() && num(w[j], X.a)) X.n = 1;
             } else if (X.what == "gaze") {           // (gaze <yaw> <pitch> [<s>] | gaze off [<s>])
                 bool ok = true;
                 if (i < w.size() && w[i] == "off") { X.off = true; ++i; }
@@ -468,15 +471,42 @@ inline bool doors_open(const Actor& A, float t) {
 // where an `act t stand <place>` puts him (2) - `at` is that act. Standing, each `act t walk <m> <s>` since takes him m
 // metres ahead in s seconds: `walked` so far, `speed` now (he starts and stops over kWalkEase seconds, not at once).
 constexpr float kWalkEase = 0.6f;
-struct Stance { int mode = 0; const Act* at = nullptr; float walked = 0.0f, speed = 0.0f; };
+// (2026-12-13, agent "scenewalk") GETTING UP AND STEPPING OUT: `act t stand_up [<s>]` - from his seat (the actor's own `at` or
+// an `act seat`) he rises over s seconds (kStandUpTime: the seat path's own stand_up clip, weight forward, push up - story.cpp
+// hands it to player_body.cpp as a seat being left); then he STANDS where he rose (`rose`: the seat's foot, 0.30 m before it
+// on its floor - story.cpp). `act t step_out <place> [yaw <deg>] [<s>]` - standing, he goes to that place over s seconds
+// (kStepOutTime): facing the way he goes, turned to the place's yaw at the end, his height eased between the two (the bus's
+// door steps). Stepping out from where he stands now: `from` is the stance before it (story.cpp works its place out).
+constexpr float kStandUpTime = 1.2f, kStepOutTime = 1.6f;
+struct Stance {
+    int mode = 0; const Act* at = nullptr; float walked = 0.0f, speed = 0.0f;
+    bool rising = false; float rise_u = 0.0f;           // (mode 0 / 1: getting up, 0 .. 1)
+    bool rose = false;                                    // (mode 2: standing where he rose from `at`'s seat)
+    const Act* step = nullptr; float step_u = 0.0f;       // (mode 2: stepping out to step->at, 0 .. 1 - over; then at = step)
+    std::shared_ptr<Stance> from;                         // (stepping out: where from)
+};
+inline float stand_up_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kStandUpTime; }
+inline float step_out_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kStepOutTime; }
 inline Stance stance_at(const Actor& A, float t) {
     Stance z;
     std::vector<const Act*> acts;
-    for (const Act& X : A.acts) if ((X.what == "seat" || X.what == "stand" || X.what == "walk") && X.t <= t) acts.push_back(&X);
+    for (const Act& X : A.acts)
+        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out") && X.t <= t) acts.push_back(&X);
     std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
     for (const Act* X : acts) {
         if (X->what == "seat") { z = Stance{}; z.mode = 1; z.at = X; }
         else if (X->what == "stand") { z = Stance{}; z.mode = 2; z.at = X; }
+        else if (X->what == "stand_up") {
+            if (z.mode == 2) continue;                    // (already on his feet)
+            const float u = (t - X->t) / stand_up_time(*X);
+            if (u < 1.0f) { z.rising = true; z.rise_u = std::max(u, 0.0f); }
+            else { const Act* seat = z.at; z = Stance{}; z.mode = 2; z.at = seat; z.rose = true; }
+        } else if (X->what == "step_out") {
+            if (z.mode != 2) continue;                    // (stepping out is from his feet)
+            const float u = (t - X->t) / step_out_time(*X);
+            if (u < 1.0f) { auto from = std::make_shared<Stance>(z); from->step = nullptr; z.from = from; z.step = X; z.step_u = std::max(u, 0.0f); z.speed = 0.0f; }
+            else { z = Stance{}; z.mode = 2; z.at = X; }
+        }
         else if (z.mode == 2 && X->a > 0.0f && X->b > 1e-3f) {
             const float m = X->a, s = X->b, e = std::min(kWalkEase, 0.5f * s), vc = m / (s - e), u = t - X->t;
             float d = m, v = 0.0f;

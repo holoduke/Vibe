@@ -73,6 +73,24 @@ std::vector<Scenario> make_scenarios() {
         sc.ledge = h;
         s.push_back(std::move(sc));
     }
+    // ("scenewalk") a story scene's walk at its two paces, the body facing its line (and turning to its travel; the view turning)
+    for (const auto& [name, v, ft, vr] : { std::tuple{ "scene09", 0.9f, false, 0.0f }, std::tuple{ "scene14", 1.4f, false, 0.0f },
+                                           std::tuple{ "scene09_tps", 0.9f, true, 0.0f }, std::tuple{ "scene14_tps", 1.4f, true, 0.0f },
+                                           std::tuple{ "scene09_view", 0.9f, false, 0.6f }, std::tuple{ "scene14_view", 1.4f, true, 0.6f } }) {
+        Scenario sc{ name, 1.0f, 5.0f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = v; sc.scene_face_travel = ft; sc.scene_view_rate = vr;
+        s.push_back(std::move(sc));
+    }
+    for (const auto& [name, v] : { std::tuple{ "scene09_empty", 0.9f }, std::tuple{ "scene14_empty", 1.4f } }) {      // (nothing in his hands)
+        Scenario sc{ name, 1.0f, 5.0f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = v; sc.scene_empty_hands = true;
+        s.push_back(std::move(sc));
+    }
+    for (const auto& [name, v] : { std::tuple{ "scene09_floor", 0.9f }, std::tuple{ "scene14_floor", 1.4f } }) {      // (his floor 0.66 m over the ground he is given: the intro at the tower)
+        Scenario sc{ name, 1.0f, 5.0f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = v; sc.scene_ground_below = 0.66f;
+        s.push_back(std::move(sc));
+    }
     for (int f : { 1, 3, 5 }) {
         Scenario sc{ "flicker" + std::to_string(f), 2.0f, 6.0f, 0.0f, k_walk };
         sc.flicker = f;
@@ -310,6 +328,22 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.has_aim_point = true;
         in.aim_point = in.eye_local + glm::vec3(std::sin(in.aim_yaw) * 30.0f, 0.0f, -std::cos(in.aim_yaw) * 30.0f);
         if (has_ground) { in.ground_height = ground_fn; in.ground_user = &gr; }
+        if (sc.scene_speed > 0.0f) {      // ("scenewalk": a story scene's `act t walk` - put along a line, facing it; player_body.cpp)
+            const glm::vec3 f0(std::sin(sc.yaw0), 0.0f, -std::cos(sc.yaw0));
+            const glm::vec3 v = f0 * sc.scene_speed;
+            in.position = glm::vec3(sc.start.x, 0.0f, sc.start.y) + f0 * (sc.scene_speed * (t + sc.preroll));
+            in.velocity = v; in.desired_velocity = v; in.facing_yaw = sc.yaw0; in.grounded = true;
+            in.face_travel = sc.scene_face_travel; in.view_yaw_rate = sc.scene_view_rate;
+            in.aim_yaw = 0.0f; in.aim_pitch = 0.0f; in.aiming = false; in.has_aim_point = false;
+            feet = in.position; body_yaw = sc.yaw0;
+            if (sc.scene_empty_hands) in.held = HeldItem::None;
+            if (sc.scene_ground_below > 0.0f) {      // (the floor the scene stands him on is not in the ground he is given)
+                static float below = 0.0f;
+                below = sc.scene_ground_below;
+                in.ground_height = [](void*, float, float) { return -below; };
+                in.ground_user = nullptr;
+            }
+        }
         player_walk_band(an.tuning, k.aiming, opt.walk_band);      // (player_body.cpp: anim/player_tuning.h)
         an.update(in);
 

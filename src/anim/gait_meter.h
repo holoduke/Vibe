@@ -40,6 +40,9 @@ struct Metrics {
     // knees (Leg) and the ankles (Foot), and the knees' minimum - from behind, legs together read as a tightrope
     float hip_w = 0.0f, knee_w = 0.0f, ankle_w = 0.0f, knee_w_min = 0.0f;
     float chest_roll_sd = 0.0f, chest_roll_p2p = 0.0f;      // (gait7) degrees: the chest's roll at a run, its spread and its range
+    float trunk_lean = 0.0f, trunk_lean_max = 0.0f;      // ("scenewalk") degrees: the hips-to-neck line's tilt to the side (+ right), mean and the worst
+    float body_lean = 0.0f, body_lean_max = 0.0f;        // ("scenewalk") degrees: the feet's middle to the head, to the side (+ right) - the whole figure
+    float shoulder_tilt = 0.0f, shoulder_tilt_max = 0.0f;   // ("scenewalk") degrees: the shoulder line's tilt (+ the right one higher), mean and the worst
     std::string top_clip;                                // the clip played most, with its share
 };
 
@@ -51,6 +54,9 @@ public:
         const SkeletonDef& sk = rt.skeleton();
         hips_ = sk.find("Hips");
         chest_ = sk.find("Spine2");
+        neck_ = sk.find("Neck");
+        head_ = sk.find("Head");
+        arm_[0] = sk.find("LeftArm"); arm_[1] = sk.find("RightArm");
         foot_[0] = sk.find("LeftFoot"); foot_[1] = sk.find("RightFoot");
         up_[0] = sk.find("LeftUpLeg"); up_[1] = sk.find("RightUpLeg");
         lo_[0] = sk.find("LeftLeg"); lo_[1] = sk.find("RightLeg");
@@ -110,6 +116,21 @@ public:
             last_slide_[k] = float(R_.slide.sum - before);      // (cm/s this frame, 0 unless planted both frames)
         }
         if (hips_ >= 0) R_.hips.add(model[size_t(hips_)][3].x);
+        if (hips_ >= 0 && neck_ >= 0) {      // ("scenewalk": the trunk's tilt to the side)
+            const glm::vec3 d = glm::vec3(model[size_t(neck_)][3]) - glm::vec3(model[size_t(hips_)][3]);
+            const double l = glm::degrees(std::atan2(double(d.x), double(d.y)));
+            lean_s_ += l; ++lean_n_; lean_max_ = std::max(lean_max_, std::abs(l));
+            if (head_ >= 0 && foot_[0] >= 0 && foot_[1] >= 0) {
+                const glm::vec3 fm = 0.5f * (glm::vec3(model[size_t(foot_[0])][3]) + glm::vec3(model[size_t(foot_[1])][3])), e = glm::vec3(model[size_t(head_)][3]) - fm;
+                const double b = glm::degrees(std::atan2(double(e.x), double(e.y)));
+                blean_s_ += b; blean_max_ = std::max(blean_max_, std::abs(b));
+            }
+            if (arm_[0] >= 0 && arm_[1] >= 0) {
+                const glm::vec3 s = glm::vec3(model[size_t(arm_[1])][3]) - glm::vec3(model[size_t(arm_[0])][3]);
+                const double st = glm::degrees(std::atan2(double(s.y), double(s.x)));
+                stilt_s_ += st; stilt_max_ = std::max(stilt_max_, std::abs(st));
+            }
+        }
         R_.switches.add_count(g.switches, dt);
         R_.flips.add_flag(g.mirrored, dt);
         R_.pop.add(joints_, dt);
@@ -165,6 +186,9 @@ public:
         m.knee_deg = knee_n_ ? float(knee_ / knee_n_) : 0.0f;
         for (int k = 0; k < 2; ++k) m.foot_side[k] = side_n_[k] ? 100.0f * float(side_[k] / side_n_[k]) : 0.0f;
         m.step_width = m.foot_side[1] - m.foot_side[0];
+        if (lean_n_) { m.trunk_lean = float(lean_s_ / lean_n_); m.trunk_lean_max = float(lean_max_); }
+        if (lean_n_) { m.body_lean = float(blean_s_ / lean_n_); m.body_lean_max = float(blean_max_); }
+        if (lean_n_) { m.shoulder_tilt = float(stilt_s_ / lean_n_); m.shoulder_tilt_max = float(stilt_max_); }
         if (w_n_ && chest_ >= 0) { const double mu = roll_s_ / w_n_; m.chest_roll_sd = float(std::sqrt(std::max(0.0, roll_s2_ / w_n_ - mu * mu))); m.chest_roll_p2p = float(roll_hi_ - roll_lo_); }
         if (w_n_) { m.hip_w = float(100.0 * hw_ / w_n_); m.knee_w = float(100.0 * kw_ / w_n_); m.ankle_w = float(100.0 * aw_ / w_n_); m.knee_w_min = float(100.0 * kmin_); }
         m.cross_pct = side_n_[0] + side_n_[1] > 0 ? 100.0f * float(cross_n_) / float(side_n_[0] + side_n_[1]) : 0.0f;
@@ -194,6 +218,12 @@ private:
     int    w_n_ = 0;
     int    chest_ = -1;
     double roll_s_ = 0.0, roll_s2_ = 0.0, roll_lo_ = 1e9, roll_hi_ = -1e9;      // (gait7: the chest's roll at a run)
+    double lean_s_ = 0.0, lean_max_ = 0.0;      // ("scenewalk": the trunk's tilt to the side, every frame)
+    int    lean_n_ = 0, neck_ = -1;
+    double blean_s_ = 0.0, blean_max_ = 0.0;
+    double stilt_s_ = 0.0, stilt_max_ = 0.0;
+    int    arm_[2] = { -1, -1 };
+    int    head_ = -1;
     float last_slide_[2] = { 0.0f, 0.0f };
     std::vector<float> pops_;
     std::map<int, int> clips_;

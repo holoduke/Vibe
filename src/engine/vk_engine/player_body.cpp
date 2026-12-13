@@ -99,7 +99,7 @@ double now_ms() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; };      // (scale: PoseJob's - the animator asks in the model's units)
+struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; float floor = -1e30f; };      // (scale: PoseJob's - the animator asks in the model's units)
 
 }  // namespace
 
@@ -394,15 +394,17 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
     if (count <= 0) return;
     static const auto ground_cb = [](void* user, float x, float z) -> float {
         const GroundProbe* p = static_cast<const GroundProbe*>(user);
-        if (p->scale == 1.0f) return p->engine->anim_ground_height(x, z, p->feet_y);
-        return p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y) / p->scale;
+        // (2026-12-13, "scenewalk": a story scene's body stands on the scene's floor - the paved way before the tower, 0.66 m over
+        //  the ground the probe knows there: its floors are known only round the player's own capsule, which travels with the camera)
+        if (p->scale == 1.0f) return std::max(p->engine->anim_ground_height(x, z, p->feet_y), p->floor);
+        return std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y), p->floor) / p->scale;
     };
     GroundProbe probes[1 + net::kMaxPlayers];
     count = std::min(count, int(std::size(probes)));
     for (int i = 0; i < count; ++i) {
         anim::CharacterAnimationInput& in = *jobs[i].in;
         const float s = jobs[i].scale > 0.0f ? jobs[i].scale : 1.0f;
-        probes[i] = GroundProbe{ this, in.position.y, s };
+        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor };
         // (level floors are known within the broadphase's reach of the local player; further out a
         // character's feet stay level rather than follow terrain that may lie under a floor)
         const glm::vec2 dc(in.position.x - near_static_center_.x, in.position.z - near_static_center_.y);
@@ -613,8 +615,6 @@ void VulkanEngine::update_player_body(float dt) {
         body_drive::fill(in, drv, body_drive::Aim{ yaw, pitch, tps_aim_yaw }, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
-    if (story_sit) { in.velocity = story_walk; in.grounded = true; in.swimming = false; in.has_aim_point = false; }
-    if (story_stand) in.desired_velocity = story_walk;
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);
@@ -653,6 +653,9 @@ void VulkanEngine::update_player_body(float dt) {
     in.hit_seq = body_hit_seq_;
     in.hit_dir = dir_to_model(body_hit_dir_);
     in.reloading = body_reload_left_ > 0.0f;
+    // (2026-12-13, "scenewalk") A STORY SCENE HAS THE BODY: where it puts him, his facing and walking speed - nothing of his own
+    // weapon, aim, view or crouch (engine/body_drive.h scene; the scene draws him unarmed)
+    if (story_sit) body_drive::scene(in, feet, yaw, glm::length(glm::vec2(story_walk.x, story_walk.z)));
     in.presence = talk_w;      // (standing tall in a talk: anim/posture.h upright_turns - the back straight, the chest open, the chin level)
     // (and his eyes on who he talks to: the head goes to the view's line - talk.cpp keeps that on her head - and stays
     //  there, instead of the idle's looking about, at the ground now and then: CharacterAnimator look_layer, weight 4)
@@ -850,6 +853,7 @@ void VulkanEngine::update_player_body(float dt) {
         }
         body_drive::tune_frame(*body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
         PoseJob job{ body_animator_.get(), &in, S };
+        if (story_sit) job.floor = feet.y - 0.05f;      // ("scenewalk": his floor is the scene's, under his feet)
         pose_update_all(&job, 1);
         // (SWAY - people/sway_people.cpp: the player's own loose cloth and long hair, on a MetaHuman body that has any)
         SwayCtx sway_c;
@@ -858,6 +862,32 @@ void VulkanEngine::update_player_body(float dt) {
         t_player_body = true;
         pose_finish(*body_animator_, in, &body_palette_, nullptr, player_build_, &lw);
         mbricks_player::after_pose(anim_set_, *body_animator_, body_model_, in.desired_velocity, frame_number_);      // (VIBE_LOG_MBRICKS_HIPS)
+        if (static const bool kLogSceneWalk = std::getenv("VIBE_LOG_SCENE_WALK") != nullptr; kLogSceneWalk && story_sit && frame_number_ % 5u == 0u) {      // VIBE_LOG_SCENE_WALK=1: while a story scene has the player's body (seated, standing, walking), every 5 frames its trunk's lean to the side (the animator's pose and the drawn joints), the clip, MotionBricks, the ground under the feet
+            const anim::Rig& rg = anim_set_.runtime->rig();
+            const int hj = rg[anim::Role::Hips], nj = rg[anim::Role::Neck];
+            auto lean_of = [](glm::vec3 h, glm::vec3 n) { const glm::vec3 d = n - h; return glm::degrees(std::atan2(d.x, d.y)); };
+            const auto am = body_animator_->model();
+            const float lean_anim = (hj >= 0 && nj >= 0) ? lean_of(glm::vec3(am[size_t(hj)][3]), glm::vec3(am[size_t(nj)][3])) : 0.0f;
+            const float lean_drawn = (hj >= 0 && nj >= 0 && size_t(nj) < body_P_.size()) ? lean_of(body_P_[size_t(hj)], body_P_[size_t(nj)]) : 0.0f;
+            const anim::AnimDebug& d = body_animator_->debug();
+            const mbricks_player::PolicyNow mb = mbricks_player::policy_now();
+            // (the whole figure: the feet's middle to the head, to the side; the hips over the feet; the chest's and hips' yaw against the frame)
+            const int lf = rg[anim::Role::LeftFoot], rf = rg[anim::Role::RightFoot], hd = rg[anim::Role::Head], s2 = rg[anim::Role::Spine2];
+            float fig = 0.0f, hips_x = 0.0f, chest_yaw = 0.0f, hips_yaw = 0.0f;
+            if (lf >= 0 && rf >= 0 && hd >= 0 && hj >= 0) {
+                const glm::vec3 fm = 0.5f * (glm::vec3(am[size_t(lf)][3]) + glm::vec3(am[size_t(rf)][3]));
+                fig = lean_of(fm, glm::vec3(am[size_t(hd)][3]));
+                hips_x = am[size_t(hj)][3].x - fm.x;
+                auto yaw_of = [&](int j) { const glm::vec3 f = glm::mat3(am[size_t(j)]) * glm::vec3(0.0f, 0.0f, -1.0f); return glm::degrees(std::atan2(f.x, -f.z)); };
+                hips_yaw = yaw_of(hj);
+                if (s2 >= 0) chest_yaw = yaw_of(s2);
+            }
+            log::infof("[scenewalk] stand %d vel %.2f facing %.1f deg: lean anim %.1f drawn %.1f, figure %.1f deg, hips over the feet %.3f m, yaw hips %.1f chest %.1f deg, clip %s, mode %s, mbricks state %d model %d, feet y %.2f ground %.2f, build %d",
+                       int(story_stand), double(glm::length(story_walk)), double(glm::degrees(yaw)), double(lean_anim), double(lean_drawn),
+                       double(fig), double(hips_x), double(hips_yaw), double(chest_yaw),
+                       d.clip >= 0 ? anim_set_.runtime->clip(d.clip).name.c_str() : "-", d.mode, mb.state, int(mb.model), double(feet.y),
+                       double(anim_ground_height(feet.x, feet.z, feet.y)), player_build_);
+        }
         t_player_body = false;
         t_own_view = false;
         sway_pending_ = nullptr;

@@ -10,10 +10,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 using namespace vibe;
 using namespace vibe::anim;
@@ -297,6 +299,54 @@ TEST_CASE("gait: walking off a rock's edge is a step, not a fall - a real drop s
         INFO(name);
         CHECK(gait::run(*set, *gait::find_scenario(name)).flights == 1);
     }
+}
+
+TEST_CASE("gait: a story scene's walk is upright at both paces", "[anim][gait][scene]") {
+    // (2026-12-13, "scenewalk": "the body walks leaning about 20 degrees to its left" - the scene's input as body_drive.h scene
+    //  gives it: along a line, facing it, nothing held, no aim, no view turn)
+    const AnimationSet* set = lafan();
+    if (!set) set = shipped();
+    if (!set) { WARN("no animation set: skipped"); return; }
+    for (const char* name : { "scene09", "scene14", "scene09_empty", "scene14_empty", "scene09_tps", "scene14_tps" }) {
+        INFO(name);
+        const gait::Metrics m = gait::run(*set, *gait::find_scenario(name));
+        INFO("trunk " << m.trunk_lean_max << ", figure " << m.body_lean_max << ", shoulders " << m.shoulder_tilt_max << " degrees at worst");
+        CHECK(m.trunk_lean_max < 3.0f);                  // (measured 1.2 - 2.2)
+        CHECK(m.body_lean_max < 3.0f);
+        CHECK(m.shoulder_tilt_max < 5.0f);               // (a walk's own shoulder sway: 3.9 at 0.9 m/s on another machine's cook)
+    }
+}
+
+TEST_CASE("gait: getting up from a seat ends standing, the feet on the ground and still", "[anim][gait][scene]") {
+    // (2026-12-13, "scenewalk": `act t stand_up` - the seat path's own stand_up clip, as seat_body.cpp plays it, then standing)
+    const AnimationSet* set = shipped();
+    if (!set) { WARN("assets/character/soldier.qanim not loaded: skipped"); return; }
+    const ClipId clip = set->runtime->find_clip("stand_up");
+    REQUIRE(clip >= 0);
+    const float dur = set->runtime->clip(clip).duration;
+    CharacterAnimator a(*set);
+    CharacterAnimationInput in;
+    in.dt = 1.0f / 60.0f;
+    in.grounded = true;
+    in.held = HeldItem::None;
+    in.aiming = false;
+    for (float t = 0.0f; t < dur; t += in.dt) { in.action_clip = clip; in.action_time = t; a.update(in); }
+    in.action_clip = kNoClip;
+    std::vector<glm::vec3> before;
+    const Rig& rig = set->runtime->rig();
+    const int lf = rig[Role::LeftFoot], rf = rig[Role::RightFoot], hips = rig[Role::Hips];
+    float moved = 0.0f;
+    for (int i = 0; i < 90; ++i) {      // (a second to settle into the stance, then the last half second measured)
+        a.update(in);
+        const glm::vec3 l(a.model()[size_t(lf)][3]), r(a.model()[size_t(rf)][3]);
+        if (i >= 60 && !before.empty()) moved = std::max({ moved, glm::distance(l, before[0]), glm::distance(r, before[1]) });
+        before = { l, r };
+    }
+    const glm::vec3 l(a.model()[size_t(lf)][3]), r(a.model()[size_t(rf)][3]), h(a.model()[size_t(hips)][3]);
+    INFO("feet at " << l.y << " / " << r.y << " m, hips " << h.y << " m (standing " << set->stand_hips << "), feet moved " << moved * 100.0f << " cm in a frame at most");
+    CHECK(std::max(l.y, r.y) < 0.15f);                   // (both feet down: the ankle joints over the floor)
+    CHECK(h.y > 0.85f * set->stand_hips);                // (standing, not crouched)
+    CHECK(moved < 0.01f);                                 // (planted: under 1 cm a frame for the last half second)
 }
 
 TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it ends with", "[anim][gait]") {

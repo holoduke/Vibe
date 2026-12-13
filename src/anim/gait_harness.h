@@ -44,6 +44,13 @@ struct Scenario {
     // the controller's own step-down (0.45 m) and fall; and a grounded flag that drops for `flicker` frames every half second
     float ledge = 0.0f;
     int   flicker = 0;
+    // (2026-12-13, "scenewalk") A STORY SCENE'S WALK: no controller - the body is put along a straight line at this speed (m/s), its
+    // facing the line's, the velocity and the wish along it, as story.cpp / player_body.cpp hand a scene's `act t walk` to the animator
+    float scene_speed = 0.0f;
+    bool  scene_face_travel = false;      // (the body turns to its travel - third person, not aiming)
+    float scene_view_rate = 0.0f;         // (the player's own view turning meanwhile, rad/s - the film camera)
+    float scene_ground_below = 0.0f;      // (the ground the animator is given this far under the feet - in the game a scene's floor not in the ground probe: 0.66 m)
+    bool  scene_empty_hands = false;      // (nothing held - as the scene draws him; else the rifle, as his game holds it)
 };
 
 const std::vector<Scenario>& scenarios();

@@ -224,6 +224,26 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
     in.aiming = d.aiming;
 }
 
+// A STORY SCENE'S BODY (2026-12-13, agent "scenewalk"; story.cpp story_player_seat / story_player_stands): the scene puts the
+// body - where its feet are, which way it faces, how fast it walks that way (0: it stands) - and nothing of the player's own
+// state reaches it: not his weapon (a scene draws him unarmed: story_body_after_pose), not his aim or his camera's turn (the
+// camera is the film's), not his crouch or a jump. One path with fill(): call it after fill() and after the caller's own
+// weapon and aim, so it has the last word. (A seat is the caller's: seat_body.)
+inline void scene(anim::CharacterAnimationInput& in, glm::vec3 feet, float yaw, float speed) {
+    const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw));
+    in.position = feet;
+    in.facing_yaw = yaw;
+    in.velocity = fwd * speed;
+    in.desired_velocity = in.velocity;
+    in.grounded = true; in.swimming = false; in.wants_jump = false; in.crouch = 0.0f;
+    in.held = anim::HeldItem::None;
+    in.aiming = false; in.aim_yaw = 0.0f; in.aim_pitch = 0.0f; in.has_aim_point = false; in.aim_point_always = false;
+    in.sight_aim = false; in.first_person = false;
+    in.face_travel = false;            // (the scene turns him: `stand ... yaw`)
+    in.view_yaw_rate = 0.0f;           // (the film's camera is not his view)
+    in.reloading = false;
+}
+
 // The player's own tuning (anim/player_tuning.h): once on a new animator, then every frame the walk band with the aim.
 inline void tune_new(anim::CharacterAnimator& a, const anim::MotionDatabase& db) { anim::apply_player_tuning(a.tuning, db); }
 inline void tune_frame(anim::CharacterAnimator& a, bool aiming) { anim::player_walk_band(a.tuning, aiming); }

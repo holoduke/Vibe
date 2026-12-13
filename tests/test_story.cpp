@@ -438,6 +438,37 @@ TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not 
     CHECK(S.handover.p == glm::vec3(1.0f, 0.2f, 2.0f));
 }
 
+TEST_CASE("story: the player gets up from his seat and steps out to a place", "[story][scene]") {
+    // (2026-12-13, agent "scenewalk": `act t stand_up [<s>]`, `act t step_out <place> [yaw <deg>] [<s>]`)
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 0 0 0\n"
+                        "actor r player at @m 0.8 1 0.6 yaw 14\n"
+                        " act 5 stand_up\n act 8 step_out @m 0 0.5 -3 yaw 90 2\n act 11 walk 2 2\n act 20 stand_up 1.0\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& R = S.actors[size_t(S.actor("r"))];
+    // seated before, rising over the default 1.2 s, then standing where he rose
+    CHECK((stance_at(R, 4.9f).mode == 0 && !stance_at(R, 4.9f).rising));
+    const Stance up = stance_at(R, 5.6f);
+    CHECK((up.mode == 0 && up.rising));
+    CHECK_THAT(up.rise_u, WithinAbs(0.6 / kStandUpTime, 1e-4));
+    const Stance stood = stance_at(R, 6.5f);
+    CHECK((stood.mode == 2 && stood.rose && !stood.rising && stood.at == nullptr));      // (from the actor's own seat)
+    // stepping out over its 2 s: from there, to the place, then standing at it (and a walk goes on from it)
+    const Stance mid = stance_at(R, 9.0f);
+    REQUIRE((mid.mode == 2 && mid.step && mid.from));
+    CHECK_THAT(mid.step_u, WithinAbs(0.5, 1e-4));
+    CHECK((mid.from->rose && mid.from->step == nullptr));
+    CHECK(mid.step->has_yaw);
+    CHECK(mid.step->yaw == 90.0f);
+    const Stance there = stance_at(R, 10.5f);
+    CHECK((there.mode == 2 && !there.step && !there.rose && there.at && there.at->what == "step_out"));
+    CHECK_THAT(stance_at(R, 14.0f).walked, WithinAbs(2.0, 1e-4));
+    // a stand_up on his feet changes nothing
+    CHECK((stance_at(R, 20.5f).mode == 2 && !stance_at(R, 20.5f).rising));
+    CHECK(step_out_time(*mid.step) == 2.0f);       // (step_out's own seconds read as its time)
+}
+
 TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[story]") {
     const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
                         "actor m mark at 0 0 0\nactor b bus path 0 0 0 0 0 50 speed 5\n"

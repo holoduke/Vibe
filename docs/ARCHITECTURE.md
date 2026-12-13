@@ -184,7 +184,7 @@ its local variables and are not self-contained.
 | Which captured frame is played next | `src/anim/motion_matcher.cpp` (ground), `src/anim/airborne.cpp` (jumps, falls, landings) |
 | Where the hands hold the weapon, recoil and reload timing | `WeaponDef` in `src/anim/character_animator.h` |
 | The service pistol as held: its measures, the holster on the hip, the draw (the one WeaponDef the game, the tool and the tests share) | `src/anim/pistol_hold.h` (`anim::pistol::def`) |
-| What a player's body is driven by - the animator's input for the own body and every other player's copy, one path | `src/engine/body_drive.h` (`body_drive::fill`, `tune_frame`); called from `player_body.cpp` and the network's body (`net/net_anim.h`) |
+| What a player's body is driven by - the animator's input for the own body and every other player's copy, one path | `src/engine/body_drive.h` (`body_drive::fill`, `tune_frame`, `scene` - a story scene's body); called from `player_body.cpp` and the network's body (`net/net_anim.h`) |
 | Jumps, falls and landings: when the body is in the air at all (a flight, not a step down), which captured flight frame | `src/anim/airborne.h` (`is_flight`: a jump, a drop of over 0.6 m, 0.25 s off the ground), `airborne.cpp`; the `[body] airborne` / `landed` log lines: `player_body.cpp` |
 | The motion harness: the player's animation driven offline - the real capsule, the body frame, the pace, the lab's floor and scripts - and its numbers | `src/anim/gait_harness.{h,cpp}` (scenarios, `gait::run`), `src/anim/gait_meter.h` (slide, pops, flips, step width, leg spacing, chest roll, flights - over `gait_metrics.h`, the lab's own definitions); the tool `tools/anim/gait_main.cpp` (`vibe_animgait motion`), tests `tests/anim/test_gait.cpp` `[gait]`; docs/animation/lafan.md "Motion" |
 | The animation lab in the game (scripted scenarios, the numbers, the strips) | `src/engine/vk_engine/player/animlab.cpp`; `animlab.h` is what `main.cpp` asks before the engine exists; scripts `game/animlab_script.h`, floor `game/animlab_layout.h`; docs/animation/animlab.md |
@@ -14876,6 +14876,24 @@ game's picture only - the bars, the fades to black and white and the title are t
     last place as "last frame").
   - The player: `act t seat <place>`, `act t stand <place> [yaw]`, `act t walk <m> <s>` (`stance_at`). Standing he is
     posed by `update_player_body` with no seat, his feet at the place (`story_player_stands`).
+  - (2026-12-13, agent "scenewalk") `act t stand_up [<s>]` (1.2 s): from his seat he gets up - `story_player_seat` reports
+    the seat as being left (`leaving`, `leave_phase`), so `seat_body` plays the seat path's own `stand_up` clip (weight
+    forward, push up) - and then stands where he rose: the seat's foot, 0.30 m before it on its floor (`Stance::rose`).
+    `act t step_out <place> [yaw <deg>] [<s>]` (1.6 s): standing, he goes from where he stands to that place, eased -
+    facing the way he goes, turned to the place's yaw at the end, his height eased between (a bus's door steps). Out of a
+    bus: `stand_up`, `step_out` into the aisle (its yaw along it), `step_out` down to the pavement (its yaw where he goes
+    next), then `walk`. Tests `[story][scene]`.
+  - What the scene's body is given (`engine/body_drive.h scene`, called by `update_player_body` after its own weapon and
+    aim): his feet, his facing, his walking speed - nothing of the player's own weapon (the scene draws him unarmed), aim,
+    camera turn, crouch or jump. His floor is the scene's (`PoseJob::floor`, the feet less 5 cm): the ground probe knows the
+    floors only round the player's own capsule, which travels with the scene's camera - at the tower the probe's ground lay
+    0.66 m under the paved way he stands on. `VIBE_LOG_SCENE_WALK=1`: every 5 frames of a scene, his trunk's and figure's
+    lean to the side, the hips over the feet, the clip, MotionBricks and the ground. The 20-degree lean of his walk in the
+    intro (seen 2026-12-13 by the story session) was not reproduced: the intro's own walk measured upright in the game (the
+    trunk within 2 degrees of upright, run 1 on the AMD PC), a test scene at the same place walked upright in pictures
+    (run 2), and the harness's scene walks (`scene09` / `scene14`: with and without a rifle, turning to the travel, the view
+    turning, the floor 0.66 m over the ground) are upright - left untried: the intro's uniform (its cloth's sway) and his
+    seated history in the bus.
   - `shot <t> fill <k>` away from the stone lights the standing player's head, or else what the lens looks at.
 - **The weather on cue** (`story.cpp story_weather`, before `apply_environment` of the same frame): a new setting puts
   the clock at its hour; while its `rain` is on, the weather driver's own state (`wx_cur_` / `wx_tgt_`) is held at a
