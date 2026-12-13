@@ -18,6 +18,7 @@
 #include "anim/character_animator.h"
 #include "anim/gait_harness.h"
 #include "anim/gait_metrics.h"
+#include "anim/lean_measure.h"
 #include "anim/offline/bvh.h"
 #include "anim/offline/lafan.h"
 #include "anim/offline/raw_clip.h"
@@ -507,6 +508,54 @@ void strip(const std::string& out, const std::vector<anim::gait::Frame>& fr, con
     else std::printf("    %s: frames %.2f - %.2f s\n", out.c_str(), double(best) / 60.0, double(best + 55) / 60.0);
 }
 
+// THE LEAN BACK (2026-12-13, agent "leanback"; the owner, third person: "often the character is almost falling backwards. Head
+// is also slightly pointing up sometimes"). `vibe_animgait lean <asset.qanim> [scenario ...]`: the harness's third-person runs
+// (standing, walking, running, stopping) measured per frame - the trunk's lean (hips to neck against the vertical, + back),
+// the face against the horizon and against the chest (+ up), the hips over the feet (+ behind) - all as the drawn pose has
+// them less the skeleton's own at rest. Per scenario the worst and the mean; LEAN_TRACE=<scenario> every frame with its clip.
+using anim::LeanNumbers;
+using anim::lean_of;
+
+int lean_main(int argc, char** argv) {
+    anim::AnimationSet set;
+    std::string why;
+    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const anim::IAnimationRuntime& rt = *set.runtime;
+    const anim::Rig& rig = rt.rig();
+    const int el = set.face.eye[0], er = set.face.eye[1];
+    const LeanNumbers rest = anim::lean_raw(rt.skeleton().rest_pos, rig, el, er);
+    std::vector<std::string> names;
+    anim::gait::Options opt;
+    for (int i = 3; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a.rfind("--tune.", 0) == 0) { const size_t eq = a.find('='); opt.tune.push_back({ a.substr(7, eq - 7), float(std::atof(a.c_str() + eq + 1)) }); }
+        else if (a == "--pace") opt.pace = true;
+        else names.push_back(a);
+    }
+    if (names.empty()) names = { "lab_start_stop", "walk", "run", "sprint", "start_stop", "run_start_stop", "turn180", "slope", "downhill20" };
+    const char* trace = std::getenv("LEAN_TRACE");
+    std::printf("| scenario | trunk back, worst / mean (deg) | face up vs horizon, worst / mean | face up vs chest, worst | hips behind feet, worst (cm) | clip at the worst lean |\n|---|---|---|---|---|---|\n");
+    for (const std::string& nm : names) {
+        const anim::gait::Scenario* sc = anim::gait::find_scenario(nm);
+        if (!sc) { std::printf("| %s | (no such scenario) |\n", nm.c_str()); continue; }
+        std::vector<anim::gait::Frame> fr;
+        anim::gait::run(set, *sc, &fr, opt);
+        float wt = -1e9f, st = 0, wf = -1e9f, sf = 0, wc = -1e9f, wh = -1e9f; std::string wclip = "-"; float wclip_t = 0;
+        for (size_t i = 0; i < fr.size(); ++i) {
+            const LeanNumbers n = lean_of(fr[i].model, rig, el, er, rest);
+            st += n.trunk_back; sf += n.face_up;
+            if (n.trunk_back > wt) { wt = n.trunk_back; wclip = fr[i].clip >= 0 ? rt.clip(fr[i].clip).name : "-"; wclip_t = fr[i].clip_time; }
+            wf = std::max(wf, n.face_up); wc = std::max(wc, n.face_on_chest); wh = std::max(wh, n.hips_behind);
+            if (trace && nm == trace)
+                std::printf("  f%4zu trunk %+5.1f face %+5.1f (on chest %+5.1f) hips %+5.1f cm  %s %.2f%s\n", i, double(n.trunk_back), double(n.face_up), double(n.face_on_chest), double(n.hips_behind),
+                            fr[i].clip >= 0 ? rt.clip(fr[i].clip).name.c_str() : "-", double(fr[i].clip_time), fr[i].mirrored ? " (mirrored)" : "");
+        }
+        const float k = 1.0f / float(std::max<size_t>(fr.size(), 1));
+        std::printf("| %s | %+.1f / %+.1f | %+.1f / %+.1f | %+.1f | %+.1f | %s %.2f s |\n", nm.c_str(), double(wt), double(st * k), double(wf), double(sf * k), double(wc), double(wh), wclip.c_str(), double(wclip_t));
+    }
+    return 0;
+}
+
 int motion_main(int argc, char** argv) {
     anim::AnimationSet set;
     std::string why;
@@ -576,6 +625,7 @@ int motion_main(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 2 && !std::strcmp(argv[1], "lean")) return lean_main(argc, argv);
     if (argc > 2 && !std::strcmp(argv[1], "motion")) return motion_main(argc, argv);
     if (argc > 2 && !std::strcmp(argv[1], "clips")) return clips_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "retarget")) return retarget_main(argc, argv);

@@ -602,6 +602,49 @@ The lab (main = 70bf5e58 with gait6 at 6 cm; gait7 = 7.5 cm): planted slide cm/s
 | ramp20, backpedal, start_stop | 19.1, 2.6, 4.8 | 19.0, 2.7, 4.7 |
 | walk, aim_walk, aim sweeps, shoot | 2.7, 2.8, 3.2, 2.4, 1.4 | the same |
 
+## Leaning back (2026-12-13, agent "leanback")
+
+The owner, third person: "often the character is almost falling backwards. Head is also slightly pointing up sometimes".
+`vibe_animgait lean <asset> [scenario ...] [--tune.<x>=<v>]` runs the harness's third-person scenarios and measures every
+frame (`anim/lean_measure.h`, each less the skeleton's rest): the trunk (hips -> neck against the vertical, + back), the
+face against the horizontal and against the chest (+ up), the hips over the feet; `LEAN_TRACE=<scenario>` prints every frame
+with its clip and time.
+
+The leads, checked:
+
+1. **The camera's pitch** - not it, seen from outside: `body_drive.h step` scales the aim's pitch by the aim's weight, so
+   not aiming (and no shot for 1.5 s) the camera's pitch never reaches the body (test below). After a shot from the hip the
+   body is on the aim for `kShotHold` and the upper body does follow the camera then - deliberate, left.
+2. **The data - yes.** On the LaFAN1 cook the stand after a stop was `lafan_walk2_s1_id02`: walk2 s1's performer standing,
+   looking up at something - the face 28 degrees up at worst against the horizontal (40 against the chest) on a trunk 5
+   back, chosen for the stand after every walk's stop (lab_start_stop, start_stop). Other look-up idles: sprint1 s4 id05
+   (13). A generated sprint stop (`hy_sprint_stop_s37`, 3.4 s) leans 14 degrees back over feet behind the hips.
+3. **The stop's braking lean - yes.** The acceleration lean (`accel_lean`, `max_lean` 0.22) leaned the trunk back up to 12.6
+   degrees braking, on top of a stop frame that already leans back.
+4. The slope lean, the scene floor, `face_below_line` - not reached here (walking on the flat, not aiming).
+
+The fixes:
+
+- the cook (`offline/lafan.cpp lafan_upright`, cook version 5): a STANDING frame (under 0.5 m/s) with the face more than
+  `kLafanFaceUpMax` (11 degrees) up is not a gait frame - out, as the bent-over ones. (Moving frames as well: 15 and 8 degrees
+  cut 30 - 50 % of LaFAN's clips and the run turn about's plant pivot test failed - 869 cm/s worst slide.) `frame_posture`
+  measures `face` from the head to the mid-eyes against the horizontal, less the rest's.
+- `AnimTuning::max_lean_back` (0.05 rad): the acceleration lean takes the trunk back at most 3 degrees.
+- `AnimTuning::trunk_back_max` (0.07 rad): on the ground the trunk (hips -> neck, against its rest) leans back at most 4
+  degrees; past it it is turned forward at the base of the spine, the legs keeping theirs (any data, any layer before it).
+
+| `lean`, worst (degrees) | trunk back before -> after | face up before -> after |
+|---|---|---|
+| LaFAN1 cook: lab_start_stop | 10.4 -> 4.3 | 28.4 -> 1.5 |
+| start_stop / run_start_stop | 6.5 / 8.0 -> 4.0 / 4.2 | 2.2 / 13.6 -> -7.1 / -0.8 |
+| turn180 (walking) | 0.9 -> 2.4 | 21.9 -> 10.7 |
+| walk / run / sprint | unchanged (-1.7 / 0.4 / -10.2 - leaning forward) | unchanged |
+
+(before = the v4 cook, `--tune.max_lean_back=0.22 --tune.trunk_back_max=-1`). Test `[lean]` (tests/anim/test_gait.cpp): on
+the shipped set and on a LaFAN1 cook of version 5 in cache/anim, standing, walking, stopping and turning about, the trunk under
+5 degrees back and the face under 12 up; the cook's rule; the camera's pitch not reaching the body unaimed.
+Not verified in the game: the cook version 5 makes every machine cook again at its next start (seconds).
+
 ## For the other animation work
 
 - **MotionBricks targets** (`mbricks_planner.cpp`, its prefix list `Neutral_ / Crouched_ / cmu_ / hy_`): with LaFAN on, the

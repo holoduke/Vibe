@@ -612,6 +612,18 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   after the head's turn onto the sight) - every step that put the eye on the sight did it by pitching the head down, and the
   drawn chin lay on the chest (the face 46 degrees under a level aim). `VIBE_LOG_AIMHEAD=1`: the head's pitch on the chest
   after each stage of the animator and as drawn (`[aimhead]` lines; AnimTuning::debug_head, AnimDebug::head_stage).
+  (2026-12-13, agent "aimdown"; aim_grid.md "Aiming down") RULES: the arms are a continuous function of the aim - no step
+  that switches on or off at a threshold (fade it), no best-of-N choice without hysteresis (`arm_swivel.h arm_pole` follows
+  the valley the last frame's elbow lies in; the support hand's place round the fore-end keeps its place unless another,
+  not a neighbour, is clearly better). Seen from outside the held gun's line goes down at most `aim_line_down` (80 degrees,
+  eased in from 70 - `held_point`, `eased_view` in character_animator.cpp): the body follows the aim only to 70, and past it
+  the arms went over the top. The bore turn (step h) is solved in one step, exactly. `anim/aim_sweep.h` sweeps a case from
+  +60 to -90 in 0.5 degree steps and measures the arms' steps; `vibe_animaimgrid aimdown` prints every case (AIMDOWN_CASE=
+  one case, step by step); the lab's `aim_down` scenario looks down to -88.
+  (2026-12-13, agent "leanback"; lafan.md "Leaning back") RULES: on the ground the trunk leans back at most
+  `AnimTuning::trunk_back_max` (4 degrees, hips -> neck against the rest; past it turned forward at the base of the spine) and
+  the braking lean at most `max_lean_back` (3); the LaFAN1 cook (version 5) leaves out standing frames that look up more than
+  `kLafanFaceUpMax` (11). `anim/lean_measure.h` measures a pose's lean and face; `vibe_animgait lean` per scenario.
   (2026-12-12, agent "gait"; "our player is drunk, the pose too crumbled") The cook keeps only an UPRIGHT gait:
   `lafan_takes` has no walk3 / walk4 / walk2 s4 (stylised walks); `cut_take` drops frames bent over or walking hunched
   (`lafan_upright`: `frame_posture` trunk lean against `lafan_max_trunk_lean(speed)`, a standing knee); the capture's knee

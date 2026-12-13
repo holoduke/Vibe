@@ -87,12 +87,14 @@ bool build_lafan_asset(const AnimAsset& base, const std::string& zip_path, AnimA
 struct FramePosture {
     float trunk = 0.0f;     // hips -> neck, degrees forward of vertical (in the hips' own facing; + forward)
     float knee = 0.0f;      // the straighter knee's bend, degrees (the leg that carries)
+    float face = 0.0f;      // (2026-12-13, "leanback") the face, degrees above where it points at rest (the head to the eyes, in the hips' facing; + up)
 };
 FramePosture frame_posture(const SkeletonDef& s, const std::vector<glm::vec3>& model_pos);
 // The bound of the trunk's lean at a pace (m/s): 14 degrees standing, + 4 a metre a second, 34 at most (clean captures:
 // 2 - 8 standing, 6 - 11 walking, 13 - 18 running, 25 - 30 sprinting); 12 degrees back. Standing (under 0.5 m/s) the
 // carrying knee bent at most 28 degrees (hands on the knees, a crouch before a jump: out).
 float lafan_max_trunk_lean(float speed);
+constexpr float kLafanFaceUpMax = 11.0f;      // (2026-12-13, "leanback") degrees the face may point up from its rest in a gait frame
 bool lafan_upright(const FramePosture& p, float speed);
 
 // LAFAN1 AS FILLER (2026-12-12, agent "locodata"; docs/animation/locomotion_data.md). Which of the base asset's database ranges
@@ -106,8 +108,9 @@ uint32_t lafan_range_tags(uint32_t tags);
 // A quick 64-bit fingerprint of a file's bytes (the cache key: the zip and the base asset). 0 = unreadable.
 uint64_t file_fingerprint(const std::string& path);
 // Bumped whenever the cook's result would change: part of the cache file's name.
-constexpr int kLafanCookVersion = 4;      // (2: walk3 / walk4 out, walk2 s1 in, bent-over and hunched frames out - lafan_upright, 2026-12-12;
+constexpr int kLafanCookVersion = 5;      // (2: walk3 / walk4 out, walk2 s1 in, bent-over and hunched frames out - lafan_upright, 2026-12-12;
                                           //  3: LaFAN as filler - the clean backbone kept, LaFAN's locomotion tagged kTagFiller, 2026-12-12;
-                                          //  4: steady pieces' path goes on beyond their end - motion_build.h extend_end_futures, 2026-12-12 "gait4")
+                                          //  4: steady pieces' path goes on beyond their end - motion_build.h extend_end_futures, 2026-12-12 "gait4";
+                                          //  5: frames with the face over kLafanFaceUpMax up out - lafan_upright, 2026-12-13 "leanback")
 
 }  // namespace vibe::anim::offline

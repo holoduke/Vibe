@@ -312,6 +312,81 @@ Open: not on a client for the reload (the host knows it; `wanted_npc_reload`); t
 (up to 55 degrees); no magazine is drawn in the hand (`magazine_in_hand()` says when); crouched behind cover the aim
 bends the clip's trunk as standing.
 
+## Aiming down (2026-12-13, agent "aimdown")
+
+The owner: "when aiming down, suddenly the arm position gets in a weird position". `vibe_animaimgrid aimdown <asset>`
+(`anim/aim_sweep.h`) sweeps the view from +60 to -90 degrees in 0.5 degree steps - every gun (laser rifle, machine gun,
+pistol), seen from outside and in the own view, standing (each step held 10 frames: the springs settle, so a jump is the
+pose's) and walking (a frame a step, the arms in the chest's frame), aimed (yaw -60 / 0 / +60) and at the ready - and
+prints per case the largest step of a wrist, an elbow or a palm, of an elbow's swivel, the barrel's error and what the
+joint limits would take; `AIMDOWN_CASE=<case>` prints every step (positions, swivels, elbows, the support hand's place,
+limits, grid weight, barrel), `AIMDOWN_DUMP=<pitch>` every joint that moved over 1 cm in that step.
+
+**What jumped, seen from outside** (shipped asset; the crosshair's point is the floor when the view looks down):
+
+| where | pitch | what | cause |
+|---|---|---|---|
+| both arms, the rifle, the head | -73 / -76 | 3 - 6 cm in a step | step h (bore to the point) ran its fixed-point steps away to the 20 degree cap (the floor under a metre from the muzzle) and then dropped the turn at once; the stock weld (b2) cut a joint off when its reach fell under 0.02 |
+| the head and both arms sideways | -80 | 4 - 8 cm | step g leaned the head one way and, if worse, the other: with the neck nearly along the line the test flipped |
+| the trigger elbow, both hands | -78 .. -87 | **20 - 32 cm**, the elbow round over the shoulder | the body follows the aim to 70 degrees; past it a gun kept on the crosshair turns in front of a still trunk - and the floor point passes UNDER the drawn eye (which leans out over the gun), the way to it turns round and the gun with it |
+| the support hand | anywhere | 2 - 3 cm | its place round the fore-end, the best of 13, traded between two nearly as good |
+| own view, the support elbow | -72 .. -77 | 10 - 16 cm, over the top (the joint limits then take 60 - 140 degrees) | "under the picture" (fp_elbow_under) is measured in the view: looking steeply down that is back toward the chest |
+
+Not it: the grid's last row (-60: the weights are continuous, clamped - C0, no jump), the elbow pole as such (arm_pole had
+two valleys, but followed now - below), the face floor.
+
+**The fixes** (character_animator.cpp unless said):
+
+- `AnimTuning::aim_line_down` (1.40 rad, 80 degrees) / `aim_line_knee` (0.17, from 70): seen from outside, the line the gun is held
+  on goes no steeper than that - `held_point`: the pitch eased onto the floor, `knee - k (1 - e^((p - knee)/k))`,
+  continuous with its slope; below the knee its heading goes over to the view's. The shouldered pose works in the view
+  frame eased the same way (`eased_view`). Past the knee the drawn barrel points short of a near floor point (the shot is
+  the game's own). `VIBE_ANIM_TUNE=aim_line_down=-1`: as before.
+- step h solved in one step: the bore's point |T - sight| from the rear sight turned onto T (exact, any distance over twice
+  the bore's offset); a turn over 20 degrees cut to 20, not dropped.
+- the bore-to-point turn before the shouldered pose (the own view, the ready): faded out from 1 m to 0.5 m along the bore and
+  between 20 and 30 degrees, not dropped at 0.5 m / 20 degrees.
+- b2 (stock weld): each joint's share faded between a reach of 0.06 and 0.02.
+- g (the head's lean): the roll from what a roll does to the eye, damped least squares (3 cm) - no try-and-flip.
+- `arm_swivel.h arm_pole`: the valley the last frame's elbow lies in is followed (downhill from it), another taken only
+  when 40 % cheaper and 40 under it.
+- the support hand's place round the fore-end: kept unless another, not a neighbour, is 15 % and 10 cheaper. (Tried: the
+  bottom of the parabola between places - smooth, but one cast body's support wrist went to 25.3 degrees, over the rule.)
+- own view: the support elbow's "under the picture" in the eased view frame; the shoulder's place among its 11 flexions a
+  soft minimum (1 cm wide), not the best one.
+
+**Measured** (the largest step of a wrist, elbow or palm per 0.5 degrees, cm; `aimdown` before -> after):
+
+| case | before | after |
+|---|---|---|
+| outside, aimed, standing (rifles, yaw -60 / 0 / +60) | 19.5 - 24.2 (the trigger elbow at -78 .. -87) | 1.4 - 3.3 (the support hand to its neighbour place) |
+| outside, aimed, walking (rifles) | 8.7 - 31.9 | 0.6 - 2.0 |
+| outside, pistol aimed, standing / walking | 6.1 - 18.5 | 0.8 - 3.1 |
+| outside at the ready (all) | 0.6 - 1.9 | 0.6 - 1.95 |
+| own view, aimed, standing (rifles) | 8.6 - 12.7 (-66 .. -73) | 0.7 - 8.9 (-72 .. -77; one case 17.4 at -87) |
+| own view, at the ready, standing | 13.6 - 16.4 | 13.6 - 16.6 |
+| own view, walking | 3.0 - 7.4 | 0.8 - 4.5 |
+
+The smooth parts move 0.3 - 2 cm a step (the grid's bend, the elbows), the support hand's step to a neighbour place round
+the fore-end up to 3.3 (eased over 0.2 s in the game), so the test takes 3.5 cm as a jump. The barrel stays on the crosshair's point down to -55 (0.03 degrees, rifles; 0.08 the pistol); the
+hold test's worst support wrist outside aimed 24.43 degrees (was 24.72; the rule 25).
+
+**In the lab** (AMD test PC, the new scenario `aim_down`: 0 .. -88 in 4 s, held, back; the third-person camera's
+crosshair point; `aim_line_down` 1.31 then, `VIBE_ANIM_TUNE=aim_line_down=-1` for "without the limit" - every other fix in
+both): pop 4.71 cm (RightLeg, the feet's own) both ways - in the game the camera's crosshair point lies ahead of the body,
+so the floor point never passes under the eye there and the arms were already smooth with the other fixes; barrel to the
+crosshair mean / worst 0.01 / 0.07 degrees without the limit, 1.29 / 18.9 with it (the limit's cost). So the limit is now
+1.40 (80 degrees, eased in from 70; not run in the lab): it keeps the arms whole when the aim point comes close under
+the body (the offline sweep's eye-based point - an NPC's or a camera pulled in close would do the same) and costs less of
+the barrel. Strips: `build/trshot/aimdown_lab_{before,after}_{side,shoulder,behind}.png`.
+
+**Open**: the own view below about -72. There the support elbow still swings round over the top in a few steps (rate-limited
+to 6 rad/s, so in the game a quick swing rather than a snap) and the run-time joint limits take 60 - 140 degrees of the
+elbow - also before this round. The own view's gun follows the camera (it cannot be held short as outside), the body stops
+at 70 degrees, so the arms have to fold more than an arm does; tried here: the upper arm's twist range in the own view's
+pole (it takes the joint limits to 20 - 50 degrees, but the trigger elbow then jumps 22 cm at the ready). Seen from
+outside the pistol's trigger elbow has one 3.1 cm step at -34 (a valley change of the pole that is clearly better).
+
 ## Open
 
 - Lab (2026-12-12, after aimgrid2): the sweeps' pop 4.6 -> 6.0 cm standing, barrel worst 2.9 -> 3.9 degrees - the bore beside the
@@ -337,3 +412,6 @@ bends the clip's trunk as standing.
   more than `clav_lift_max` and the run-time joint limits changing less than 10 degrees anywhere (aimgrid2);
 - real asset: the grid comes and goes with the aim without a pop (no trunk, neck or collar joint turns more than 6 degrees
   in a frame; the weight moves less than 0.35 a frame).
+- real asset (aimdown): seen from outside, every gun, standing and walking, aimed (yaw -60 / 0 / +60) and at the ready, the
+  view swept +60 .. -90 in 0.5 degree steps: no wrist, elbow or palm moves 3.5 cm or more in a step, and aimed the barrel
+  is within half a degree of the crosshair's point down to -55.

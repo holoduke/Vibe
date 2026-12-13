@@ -18,6 +18,25 @@ constexpr float kPi = 3.14159265f;
 constexpr float kDipHalflife = 0.13f;      // seconds: how quickly the pelvis gives under a landing and comes back (0.10 until the knees took it, 2026-12-01)
 
 float smooth01(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); }
+
+// (2026-12-13, agent "aimdown"; AnimTuning::aim_line_down) A pitch eased onto a floor: above knee = -down + k as it is, below
+// knee - k (1 - e^((p - knee) / k)) - continuous with its slope, never under -down. down < 0: unchanged.
+float eased_pitch(float p, float down, float k) {
+    if (down < 0.0f) return p;
+    k = std::max(k, 1e-3f);
+    const float knee = -down + k;
+    return p >= knee ? p : knee - k * (1.0f - std::exp((p - knee) / k));
+}
+// The view frame V (model space) turned about its own right axis so its pitch is eased_pitch's: what the arms work in, so
+// nothing they do follows the view further down than the body does.
+glm::mat4 eased_view(const glm::mat4& V, float down, float k) {
+    const glm::vec3 f = glm::normalize(glm::mat3(V) * glm::vec3(0.0f, 0.0f, -1.0f)), rx = glm::normalize(glm::mat3(V) * glm::vec3(1.0f, 0.0f, 0.0f));
+    const float pv = std::asin(std::clamp(f.y, -1.0f, 1.0f)), p = eased_pitch(pv, down, k);
+    if (p == pv) return V;
+    glm::mat4 Vh = glm::mat4_cast(glm::angleAxis(p - pv, rx)) * V;
+    Vh[3] = V[3];
+    return Vh;
+}
 // A part of a long function kept OUT OF LINE (2026-12-13, agent "pistol"): arms() is one function of a thousand lines whose
 // lambdas are all inlined (/Ob3); with the holster's and the reload's blocks inlined into it as well the optimiser took 19
 // minutes over this file (22 s before). The same cut as engine/fn_part.h (this library includes no engine header).
@@ -1235,7 +1254,9 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
         }
         pitch_t = (a_local.y * tuning.accel_lean + (tp ? 0.0f : v_local.y * tuning.speed_lean)) * g;
         roll_t = std::clamp(roll_t * tuning.lean_strength, -tuning.max_lean, tuning.max_lean);
-        pitch_t = std::clamp(pitch_t * tuning.lean_strength, -tuning.max_lean, tuning.max_lean);
+        // (2026-12-13, "leanback": BACK - a stop's braking - at most max_lean_back: a person stopping keeps his weight over his
+        //  feet; the full 12.6 degrees put on a stop frame that already leans back read as falling backwards)
+        pitch_t = std::clamp(pitch_t * tuning.lean_strength, -tuning.max_lean, std::min(tuning.max_lean, tuning.max_lean_back));
     }
     if (in.swimming) pitch_t = -std::min(0.12f * speed, 0.7f);              // stretched out along the stroke
     spring_to(lean_roll_, lean_roll_v_, roll_t, 0.12f, dt);
@@ -1278,6 +1299,25 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
         rotate_in_model(base, glm::angleAxis(std::clamp(ex * k, -0.6f, 0.6f), glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(fwd_turn));
     }
     if (tp) put_lean();
+    // THE TRUNK NO FURTHER BACK THAN trunk_back_max (2026-12-13, agent "leanback"; the owner, third person: "often the character is
+    // almost falling backwards"). Hips -> neck against the vertical, less the rest pose's own, in the body's frame: what leans
+    // back past it is turned forward at the base of the spine (the legs keep theirs). The data had it - a generated sprint
+    // stop 14 degrees back over feet behind the hips, a walk's stop frame 8 - and the stop's braking lean added up to 12.6.
+    if (tuning.trunk_back_max >= 0.0f && !in.swimming && !airborne && in.dying <= 0.0f) {
+        const IAnimationRuntime& rt = *set_.runtime;
+        rt.local_to_model(*ctx_, pose_, model_, hips);
+        const int base = rig[Role::Spine], neck = rig[Role::Neck];
+        if (base >= 0 && neck >= 0) {
+            const SkeletonDef& sk = rt.skeleton();
+            const glm::vec3 pn(model_[size_t(neck)][3]), ph(model_[size_t(hips)][3]), pb(model_[size_t(base)][3]);
+            const glm::vec3 r0 = sk.rest_pos[size_t(neck)] - sk.rest_pos[size_t(hips)];
+            const float back = std::atan2(pn.z - ph.z, std::max(pn.y - ph.y, 0.05f)) - std::atan2(r0.z, std::max(r0.y, 0.05f));      // (+ back: the model's forward is -z)
+            if (back > tuning.trunk_back_max) {
+                const float gain = std::clamp(glm::length(pn - ph) / std::max(glm::length(pn - pb), 0.05f), 1.0f, 1.6f);
+                rotate_in_model(base, rot_x(-std::min((back - tuning.trunk_back_max) * gain, 0.6f)));
+            }
+        }
+    }
     dbg_.lean_roll = lean_roll_;
 
     dbg_.lean_pitch = lean_pitch_;
@@ -2306,23 +2346,30 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                                         : (in.aim_point_always ? 1.0f : 1.0f - sunk) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry);
         const glm::vec3 pivot_m(W * glm::vec4(weapon.butt, 1.0f));
         glm::quat C(1.0f, 0.0f, 0.0f, 0.0f);
-        bool ok = w > 1e-3f;
-        for (int it = 0; it < 3 && ok; ++it) {
-            const glm::mat4 Wc = about(pivot_m, C) * W;
-            const glm::vec3 m(Wc * glm::vec4(weapon.muzzle, 1.0f));
-            const glm::vec3 d = glm::normalize(glm::mat3(Wc) * glm::vec3(0.0f, 0.0f, -1.0f));
-            const glm::vec3 to = in.aim_point - m;
-            if (glm::dot(to, d) < 0.5f) { ok = false; break; }
-            C = glm::normalize(quat_from_to(d, glm::normalize(to)) * C);
-        }
-        if (ok) {
-            // (never more than 20 degrees: a point that far off the aim is not what the aim is on)
-            const float ang = 2.0f * std::acos(std::clamp(std::abs(C.w), 0.0f, 1.0f));
-            if (ang < 0.35f) {
-                corr = about(pivot_m, glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), C, w));
-                W = corr * W;
-                off = glm::inverse(V) * W;
+        // (2026-12-13, agent "aimdown": faded, not switched - a point less than a metre along the bore fades the turn out
+        //  from 1 m to 0.5 (it was dropped below 0.5), a turn from 20 to 30 degrees fades out (it was dropped over 20): looking steeply
+        //  down, the floor point passed both, and the gun and both arms jumped 10 - 16 cm in one 0.5 degree step of the view)
+        float near_k = 1.0f;
+        if (w > 1e-3f)
+            for (int it = 0; it < 3; ++it) {
+                const glm::mat4 Wc = about(pivot_m, C) * W;
+                const glm::vec3 m(Wc * glm::vec4(weapon.muzzle, 1.0f));
+                const glm::vec3 d = glm::normalize(glm::mat3(Wc) * glm::vec3(0.0f, 0.0f, -1.0f));
+                const glm::vec3 to = in.aim_point - m;
+                const float along = glm::dot(to, d);
+                if (it == 0) near_k = std::clamp((along - 0.5f) / 0.5f, 0.0f, 1.0f);
+                if (along < 0.05f) break;
+                C = glm::normalize(quat_from_to(d, glm::normalize(to)) * C);
             }
+        if (w * near_k > 1e-3f) {
+            // (never more than 20 degrees: a point that far off the aim is not what the aim is on)
+            if (C.w < 0.0f) C = -C;
+            const float ang = 2.0f * std::acos(std::clamp(C.w, 0.0f, 1.0f));
+            const float far_k = std::clamp((0.52f - ang) / 0.17f, 0.0f, 1.0f);      // (all of it to 20 degrees, none from 30)
+            const float k = w * near_k * near_k * (3.0f - 2.0f * near_k) * far_k * far_k * (3.0f - 2.0f * far_k);
+            corr = about(pivot_m, glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), C, k));
+            W = corr * W;
+            off = glm::inverse(V) * W;
         }
     }
     // THE SHOULDERED POSE (in.sight_aim and aiming, seen from outside) - a modern upright stance,
@@ -2355,12 +2402,15 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         sw = smooth01(sight_w_) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry) * gun_k;
         eye_sight_ = butt_shoulder_ = eye_line_ = butt_joint_ = eye_side_ = eye_up_ = 0.0f;
         if (sw > 1e-3f) {
+            // (2026-12-13, aimdown: the shouldered pose is made in the view's frame with its pitch eased onto the held line's
+            //  floor - AnimTuning::aim_line_down, held_point below: past it nothing here follows the view further down)
+            const glm::mat4 Vs = eased_view(V, tuning.aim_line_down, tuning.aim_line_knee);
             const int ej = set_.face.eye[1], shj = rig[Role::RightArm], neck = rig[Role::Neck], head = rig[Role::Head];
             auto eye_now = [&]() {
                 return ej >= 0 ? glm::vec3(model_[size_t(ej)][3])
-                               : glm::vec3(model_[size_t(head)][3]) + glm::mat3(V) * glm::vec3(0.03f, 0.07f, -0.08f);
+                               : glm::vec3(model_[size_t(head)][3]) + glm::mat3(Vs) * glm::vec3(0.03f, 0.07f, -0.08f);
             };
-            const glm::vec3 axr = glm::normalize(glm::mat3(V) * glm::vec3(1.0f, 0.0f, 0.0f)), axf = glm::normalize(glm::mat3(V) * glm::vec3(0.0f, 0.0f, -1.0f));
+            const glm::vec3 axr = glm::normalize(glm::mat3(Vs) * glm::vec3(1.0f, 0.0f, 0.0f)), axf = glm::normalize(glm::mat3(Vs) * glm::vec3(0.0f, 0.0f, -1.0f));
             // a: square chest (no turn toward the gun), the upper body a little forward
             const float stock = std::clamp(weapon.stock, 0.0f, 1.0f);      // (0: a pistol - no butt in the shoulder)
             rotate_in_model(rig[Role::Spine1], glm::angleAxis(-0.07f * sw * (0.5f + 0.5f * stock), axr));
@@ -2378,6 +2428,29 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             //     degrees of shrug). A shooter brings the face down onto the stock instead: here what the collarbone may not give
             //     (tuning.clav_lift_max) is taken by pitching the chest, the neck and the head forward - each by its share and
             //     its own reach (radians of eye drop against the shoulder per radian), within kWeld's limits; two rounds.
+            // THE LINE THE GUN IS HELD ON (2026-12-13, agent "aimdown"; AnimTuning::aim_line_down): from the eye `e` to the aim point,
+            // its pitch eased onto a floor - x above the knee as it is, below it -k (1 - e^(x/k)): continuous with its slope, never
+            // under the floor. Its heading is the way to the point's, the view's for a point straight under the eye. Returns the
+            // point on it as far from the eye as the aim point.
+            auto held_point = [&](glm::vec3 e) {
+                const glm::vec3 Tp = in.has_aim_point && glm::length(in.aim_point - e) > 1.0f ? in.aim_point : e + glm::mat3(Vs) * glm::vec3(0.0f, 0.0f, -60.0f);
+                if (tuning.aim_line_down < 0.0f) return Tp;
+                const glm::vec3 to = Tp - e;
+                const float dist = glm::length(to);
+                const glm::vec3 d0 = to / dist;
+                const float p0 = std::asin(std::clamp(d0.y, -1.0f, 1.0f)), k = std::max(tuning.aim_line_knee, 1e-3f), knee = -tuning.aim_line_down + k;
+                if (p0 >= knee) return Tp;
+                const float p = knee - k * (1.0f - std::exp((p0 - knee) / k));
+                // (the heading goes over to the view's below the knee: aiming steeply down the floor point passes under the drawn
+                //  eye - which leans out over the gun - and the way to it turned round, the gun and both arms with it)
+                glm::vec3 vf = glm::mat3(Vs) * glm::vec3(0.0f, 0.0f, -1.0f);
+                vf.y = 0.0f;
+                vf = glm::dot(vf, vf) > 1e-8f ? glm::normalize(vf) : glm::vec3(0.0f, 0.0f, -1.0f);
+                const float t = 1.0f - std::exp((p0 - knee) / k);
+                glm::vec3 hz = vf * (t + 1e-3f) + glm::vec3(d0.x, 0.0f, d0.z) * (1.0f - t);
+                hz = glm::dot(hz, hz) > 1e-10f ? glm::normalize(hz) : vf;
+                return e + (hz * std::cos(p) + glm::vec3(0.0f, std::sin(p), 0.0f)) * dist;
+            };
             const int clav = rig[Role::RightShoulder];
             if (clav >= 0 && stock > 1e-3f && tuning.stock_weld > 0.0f && tuning.clav_lift_max >= 0.0f && neck >= 0 && head >= 0) {
                 struct Weld { int j; float share, most; bool carries_shoulder; };
@@ -2388,7 +2461,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 const float k_weld = std::clamp(tuning.stock_weld, 0.0f, 1.0f) * sw * stock, k_chest = sw * stock;
                 for (int it = 0; it < 2; ++it) {
                     const glm::vec3 e = eye_now();
-                    const glm::vec3 Tt = in.has_aim_point && glm::length(in.aim_point - e) > 1.0f ? in.aim_point : e + glm::mat3(V) * glm::vec3(0.0f, 0.0f, -60.0f);
+                    const glm::vec3 Tt = held_point(e);
                     const glm::vec3 dd = glm::normalize(Tt - e);
                     glm::vec3 rr = glm::cross(dd, glm::vec3(0.0f, 1.0f, 0.0f));
                     rr = glm::length(rr) > 1e-4f ? glm::normalize(rr) : glm::vec3(1.0f, 0.0f, 0.0f);
@@ -2411,8 +2484,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                         // (a forward pitch is a turn about -axr: the eye's motion against the shoulder per radian, along -uu)
                         const glm::vec3 rel = W1.carries_shoulder ? e - ps : e - pj;
                         const float rate = -glm::dot(glm::cross(-axr, rel), uu);
-                        if (rate < 0.02f) continue;
-                        const float th = std::min(W1.most * (W1.carries_shoulder ? k_chest : k_weld) - done[w], W1.share * need / rate);
+                        // (2026-12-13, aimdown: faded out between a reach of 0.06 and 0.02, not cut at 0.02 - aiming steeply down the
+                        //  head's reach falls through it, and the face, the butt and both arms jumped 5 cm in one 0.5 degree step at -76)
+                        const float fade = std::clamp((rate - 0.02f) / 0.04f, 0.0f, 1.0f);
+                        if (fade <= 0.0f) continue;
+                        const float th = std::min(W1.most * (W1.carries_shoulder ? k_chest : k_weld) - done[w], W1.share * need / rate) * fade * fade * (3.0f - 2.0f * fade);
                         if (th <= 1e-4f) continue;
                         done[w] += th;
                         left -= th * rate;
@@ -2440,8 +2516,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             };
             // the aim point (other players' copies: 60 m along their aim)
             const glm::vec3 eye0 = eye_now();
-            const glm::vec3 T = in.has_aim_point && glm::length(in.aim_point - eye0) > 1.0f ? in.aim_point
-                                                                                           : eye0 + glm::mat3(V) * glm::vec3(0.0f, 0.0f, -60.0f);
+            const glm::vec3 T = held_point(eye0);      // (aimdown: on the held line - the aim point itself above the knee)
             // c: the rifle up to the eye: the rear sight eye_relief in front of it, the line of sight through T
             const glm::vec3 d = glm::normalize(T - eye0);
             glm::vec3 r = glm::cross(d, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -2532,15 +2607,15 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     return v - d * glm::dot(v, d);
                 };
                 if (neck >= 0) {
+                    // (2026-12-13, aimdown: the roll's way from what a roll about the line does to the eye - `rate`, metres sideways per
+                    //  radian - damped where that is small (least squares, 3 cm). It was tried one way and, if worse, turned the
+                    //  other: aiming steeply down the neck lies nearly along the line, the test flipped, and the head and both arms
+                    //  jumped 4 - 8 cm sideways in a 0.5 degree step at -80.)
                     const float lat = glm::dot(eye_off(), rr);
-                    const float h = std::max(glm::length(eye_now() - glm::vec3(model_[size_t(neck)][3])), 0.05f);
-                    const float ang = std::clamp(lat / h, -0.20f, 0.20f) * sw;
+                    const float rate = glm::dot(glm::cross(d, eye_now() - glm::vec3(model_[size_t(neck)][3])), rr);
+                    const float ang = std::clamp(-lat * rate / (rate * rate + 0.03f * 0.03f), -0.20f, 0.20f) * sw;
                     rotate_in_model(neck, glm::angleAxis(ang, d));
                     rt.local_to_model(*ctx_, pose_, model_, neck);
-                    if (std::abs(glm::dot(eye_off(), rr)) > std::abs(lat)) {            // (the other way round)
-                        rotate_in_model(neck, glm::angleAxis(-2.0f * ang, d));
-                        rt.local_to_model(*ctx_, pose_, model_, neck);
-                    }
                 }
                 const glm::vec3 eo = eye_off();
                 const float up = std::clamp(glm::dot(eo, uu), -0.02f, 0.02f), side = std::clamp(glm::dot(eo, rr), -0.02f, 0.02f);
@@ -2550,21 +2625,24 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             //    c - g put the LINE OF SIGHT through T; the bore runs parallel to it the sight's height under it (and the pocket's
             //    and the lean's give beside it), so at a near point - the floor 1.8 m away aiming 60 degrees down, a dummy at 5 m -
             //    the barrel passed the crosshair by 2 - 4 degrees (the lab's aim sweeps). The rifle is turned about its rear sight
-            //    (the eye stays behind it) until the bore goes through T: fixed-point steps until the turn is under 0.05 degrees (at most 12), never more than 20 degrees.
+            //    (the eye stays behind it) until the bore goes through T, never more than 20 degrees.
+            //    (2026-12-13, agent "aimdown": in one step, exactly - the bore is a line at |o| from the rear sight; turned about the
+            //    sight it passes T when its point |T - sight| away is turned onto T. The fixed-point steps this replaces went wrong
+            //    aiming steeply down, the floor under a metre from the muzzle: they ran away to the 20 degree cap (the barrel 19
+            //    degrees off at -72), then dropped the turn at once when T came nearer than 0.5 m along the bore (13 degrees; every
+            //    joint of both arms 3 - 6 cm in one 0.5 degree step of the view). A turn over the cap is cut to it, not dropped.)
             if (in.has_aim_point && tuning.bore_to_point > 0.0f) {
-                const glm::vec3 rs(A * glm::vec4(weapon.sight, 1.0f));
-                glm::quat C(1.0f, 0.0f, 0.0f, 0.0f);
-                bool ok = true;
-                for (int it = 0; it < 12 && ok; ++it) {      // (each step leaves about |muzzle - sight| / |T - muzzle| of the error: 0.6 at the floor 1.8 m away)
-                    const glm::mat4 Ac = about(rs, C) * A;
-                    const glm::vec3 m(Ac * glm::vec4(weapon.muzzle, 1.0f));
-                    const glm::vec3 db = glm::normalize(glm::mat3(Ac) * glm::vec3(0.0f, 0.0f, -1.0f)), to = T - m;
-                    if (glm::dot(to, db) < 0.5f) { ok = false; break; }
-                    const glm::quat step = quat_from_to(db, glm::normalize(to));
-                    C = glm::normalize(step * C);
-                    if (std::abs(step.w) > 0.9999999f) break;      // (under 0.05 degrees)
+                const glm::vec3 rs(A * glm::vec4(weapon.sight, 1.0f)), mz(A * glm::vec4(weapon.muzzle, 1.0f));
+                const glm::vec3 db = glm::normalize(glm::mat3(A) * glm::vec3(0.0f, 0.0f, -1.0f)), tt = T - rs;
+                const glm::vec3 o = (mz - rs) - db * glm::dot(mz - rs, db);      // (the bore's nearest point to the sight)
+                const float D = glm::length(tt), h2 = glm::dot(o, o);
+                if (D > 0.05f && D * D > 4.0f * h2) {
+                    const glm::vec3 on = o + db * std::sqrt(D * D - h2);          // (the bore's point D from the sight, before the turn)
+                    glm::quat C = quat_from_to(glm::normalize(on), tt / D);
+                    if (C.w < 0.0f) C = -C;
+                    const float c_ang = 2.0f * std::acos(std::clamp(C.w, 0.0f, 1.0f));
+                    if (c_ang > 1e-6f) A = about(rs, glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), C, std::min(1.0f, 0.35f / c_ang))) * A;
                 }
-                if (ok && 2.0f * std::acos(std::clamp(std::abs(C.w), 0.0f, 1.0f)) < 0.35f) A = about(rs, C) * A;
             }
             line_pitch_ = std::asin(std::clamp(d.y, -1.0f, 1.0f));
             if (head >= 0) {         // (where the head looks: its rotation from the rest pose, applied to the model's forward)
@@ -2865,13 +2943,16 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                 if (side == 0) {
                     // (the support elbow stays UNDER the picture - the owner, grip5: "Lower arm is too high" -: in the view's
                     //  frame no higher than fp_elbow_under of its distance out below the eye's line, the forearm rising to the hand)
-                    const glm::mat4 Vi = glm::inverse(V);
+                    // (2026-12-13, aimdown: in the view's frame with its pitch eased as the body's - AnimTuning::aim_line_down. In
+                    //  the view itself, looking steeply down, "under the picture" is back toward the chest, and the elbow was
+                    //  pushed up and over the top - past the joint limits by 60 degrees, 10 cm a 0.5 degree step at -72)
+                    const glm::mat4 Ve = eased_view(V, tuning.aim_line_down, tuning.aim_line_knee), Vi = glm::inverse(Ve);
                     glm::vec3 ev(Vi * glm::vec4(e, 1.0f));
                     const glm::vec3 wv(Vi * glm::vec4(wrist, 1.0f));
                     const float top = std::min(-weapon.fp_elbow_under * glm::mix(1.0f, weapon.fp_aim_view, ads) * std::max(-ev.z, 0.0f), wv.y - 0.03f);      // (aimed the view is narrower: its lower edge nearer the eye line - fp_aim_view)
                     if (ev.y > top) {
                         ev.y = top;
-                        e = glm::vec3(V * glm::vec4(ev, 1.0f));
+                        e = glm::vec3(Ve * glm::vec4(ev, 1.0f));
                         const glm::vec3 d = e - wrist;
                         if (glm::dot(d, d) > 1e-8f) e = wrist + glm::normalize(d) * own_l2[side];
                     }
@@ -2888,7 +2969,9 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                         p = glm::normalize(p);
                         const float t = glm::radians(side == 0 ? glm::mix(weapon.fp_pron_l, weapon.fp_pron_l_aimed, ads) : weapon.fp_pron_r);
                         const glm::vec3 m = glm::angleAxis(sx * t, f) * p, h = -sx * m;
-                        glm::vec3 best_s = s; float bd = 1e9f;
+                        // (2026-12-13, aimdown: the eleven flexions weighed softly - a soft minimum, 1 cm wide - not the best one taken: the
+                        //  best one changed from one sample to the next as the view went down, and the shoulder stepped 3 cm with it)
+                        glm::vec3 cand[11]; float cd[11]; float bd = 1e9f;
                         for (int i = 0; i <= 10; ++i) {
                             const float th = glm::radians(40.0f + 10.0f * float(i));
                             const glm::vec3 a = glm::angleAxis(-th, h) * f;
@@ -2897,8 +2980,11 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                             //  across the lower left of the picture - seen in the first run)
                             const float sz = glm::vec3(glm::inverse(V) * glm::vec4(sc, 1.0f)).z;
                             const float dd = glm::distance(sc, s) + (sc.y < e.y ? 2.0f * (e.y - sc.y) : 0.0f) + (sz < 0.04f ? 4.0f * (0.04f - sz) : 0.0f);
-                            if (dd < bd) { bd = dd; best_s = sc; }
+                            cand[i] = sc; cd[i] = dd; bd = std::min(bd, dd);
                         }
+                        glm::vec3 best_s(0.0f); float wsum = 0.0f;
+                        for (int i = 0; i <= 10; ++i) { const float wgt = std::exp(-(cd[i] - bd) / 0.01f); best_s += cand[i] * wgt; wsum += wgt; }
+                        best_s /= wsum;
                         glm::vec3 d = best_s - s;
                         const float dl = glm::length(d);
                         const float move_max = glm::mix(weapon.fp_shoulder_move, weapon.fp_shoulder_move_aimed, ads);
@@ -2918,7 +3004,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // taken, a place near l_palm's preferred. Eased over time (a choice among thirteen would step).
             if (side == 0 && follow_k > 1e-3f && weapon.fore_r > 0.0f && weapon.l_roll_twist > 0.0f && in.lod == 0 && !in.first_person) {
                 const glm::vec3 s = own_pos(ua);
-                float best = 0.0f, bc = 1e30f;
+                float best = 0.0f, bc = 1e30f, cost13[13]; int bi = 6;
                 for (int i = 0; i < 13; ++i) {
                     l_roll_set = true; l_roll_now = weapon.l_roll_twist * (float(i) - 6.0f) / 6.0f;
                     RifleHand h = rifle_hand(0, W, glm::vec3(0.0f), 1.0f);
@@ -2934,12 +3020,22 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     const swivel::ArmTwist t = swivel::arm_twist(s, e, wr, h.n1, sx, chest_r, arm_a0);
                     const float pe = std::max({ 0.0f, t.pron - (swivel::kPronMax - swivel::kTwistEase), (swivel::kPronMin + swivel::kTwistEase) - t.pron }), ue = std::max(0.0f, std::abs(t.upper) - (swivel::kUpperTwistMax - swivel::kTwistEase));
                     const float c = bend * bend + 6.0f * pe * pe + 6.0f * ue * ue + 0.02f * glm::degrees(l_roll_now) * glm::degrees(l_roll_now);
-                    if (c < bc) { bc = c; best = l_roll_now; }
+                    cost13[i] = c;
+                    if (c < bc) { bc = c; best = l_roll_now; bi = i; }
                 }
+                // (2026-12-13, aimdown: the place kept until another is clearly better - 15 % and 10 under it: two places nearly as good
+                //  traded the lead back and forth as the aim went down, and the hand slid round the fore-end and back. A neighbour
+                //  is taken as before: one step, 0.35 rad, eased by the spring below - 2 - 3 cm at the hand in the slow sweep.
+                //  Tried and dropped: the bottom of the parabola between the places - smooth, but the drawn body's support wrist
+                //  then bent 25.3 degrees on one of the cast, over the rule's 25: the hold test)
+                if (l_roll_init_ && l_roll_pick_ >= 0 && std::abs(l_roll_pick_ - bi) > 1 && !(bc < 0.85f * cost13[l_roll_pick_] - 10.0f)) bi = l_roll_pick_;
+                l_roll_pick_ = bi;
+                best = weapon.l_roll_twist * (float(bi) - 6.0f) / 6.0f;
                 if (!l_roll_init_ || in.teleported) { l_roll_s_ = best; l_roll_v_ = 0.0f; l_roll_init_ = true; }
                 spring_to(l_roll_s_, l_roll_v_, best, 0.10f, std::clamp(in.dt, 0.0f, 0.1f));
                 l_roll_now = l_roll_s_ * follow_k; l_roll_set = true;
-            } else if (side == 0) { l_roll_set = false; l_roll_init_ = false; }
+                dbg_.l_roll = l_roll_now; dbg_.l_roll_best = best;
+            } else if (side == 0) { l_roll_set = false; l_roll_init_ = false; l_roll_pick_ = -1; }
             if (follow_k > 1e-3f)
                 for (int it = 0; it < 2; ++it) {
                     const glm::vec3 s = own_pos(ua);

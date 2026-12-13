@@ -3,9 +3,12 @@
 // bounds for what reads as wonky: planted feet that slide, the matcher hopping (and hopping to the mirrored step), legs
 // that snap, MotionBricks on plain flat ground. Measured numbers, the LaFAN1 cook's too: docs/animation/lafan.md "Motion".
 #include "anim/gait_harness.h"
+#include "anim/lean_measure.h"
+#include "anim/offline/lafan.h"
 #include "anim/offline/motion_build.h"
 #include "anim/pace_sync.h"
 #include "anim/trajectory.h"
+#include "engine/body_drive.h"
 #include "game/player.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -403,4 +406,67 @@ TEST_CASE("cook: a steady piece's path goes on beyond its end, at the pace it en
     c.raw = before;
     c.ranges[0].tags = kTagLocomotion | kTagTransition;
     CHECK(extend_end_futures(c) == 0);
+}
+
+// THE LEAN BACK (2026-12-13, agent "leanback"; docs/animation/lafan.md "Leaning back"; the owner, third person: "often the character
+// is almost falling backwards. Head is also slightly pointing up sometimes").
+namespace {
+// The worst trunk lean back and face up (anim/lean_measure.h) over the harness's third-person runs.
+void lean_worst(const AnimationSet& set, float& trunk, float& face, std::string& where) {
+    const Rig& rig = set.runtime->rig();
+    const int el = set.face.eye[0], er = set.face.eye[1];
+    const LeanNumbers rest = lean_raw(set.runtime->skeleton().rest_pos, rig, el, er);
+    trunk = face = -1e9f;
+    for (const char* nm : { "lab_start_stop", "walk", "start_stop", "run_start_stop", "turn180" }) {
+        const gait::Scenario* sc = gait::find_scenario(nm);
+        REQUIRE(sc != nullptr);
+        std::vector<gait::Frame> fr;
+        gait::run(set, *sc, &fr);
+        for (const gait::Frame& f : fr) {
+            const LeanNumbers n = lean_of(f.model, rig, el, er, rest);
+            if (n.trunk_back > trunk) { trunk = n.trunk_back; where = nm; }
+            face = std::max(face, n.face_up);
+        }
+    }
+}
+}  // namespace
+
+TEST_CASE("lean back: standing, walking, stopping and turning about, the trunk leans back at most 5 degrees and the face is up at most 12", "[anim][gait][lean]") {
+    // (before: the LaFAN1 cook's stand after a stop was walk2 s1's idle id02 - the performer looking up, the face 36 - 41
+    //  degrees up on a trunk 5 back - and the stop's braking lean added up to 12.6 degrees back: 10 back, the face 58 up.
+    //  Seen from outside not aiming the camera's pitch does not reach the body: body_drive.h step scales it by the aim's weight.)
+    for (int k = 0; k < 2; ++k) {
+        const AnimationSet* set = k == 0 ? shipped() : lafan();
+        if (!set) { WARN((k == 0 ? "soldier.qanim" : "no LaFAN1 cook in cache/anim") << ": skipped"); continue; }
+        float trunk = 0.0f, face = 0.0f; std::string where;
+        lean_worst(*set, trunk, face, where);
+        INFO((k == 0 ? "shipped" : "LaFAN1 cook") << ": the trunk " << trunk << " degrees back at worst (" << where << "), the face " << face << " up");
+        CHECK(trunk < 5.0f);
+        if (k == 0 || set->runtime->find_clip("lafan_walk2_s1_id02") < 0) CHECK(face < 12.0f);      // (an older cook still has the look-up idle; 10.7 at worst: a turn about's glance, base data)
+    }
+}
+
+TEST_CASE("lean back: the cook leaves out a frame that looks up; the stop's lean back is capped", "[anim][gait][lean]") {
+    offline::FramePosture p;
+    p.trunk = 2.0f; p.knee = 5.0f;
+    p.face = 5.0f;  CHECK(offline::lafan_upright(p, 0.0f));
+    p.face = 38.0f; CHECK_FALSE(offline::lafan_upright(p, 0.0f));
+    p.face = offline::kLafanFaceUpMax + 0.5f; CHECK_FALSE(offline::lafan_upright(p, 0.3f));
+    const AnimTuning t;
+    CHECK(t.max_lean_back <= 0.06f);
+    CHECK(t.trunk_back_max <= 0.09f);
+}
+
+TEST_CASE("lean back: seen from outside, not aiming, the camera looking up 60 degrees does not reach the body", "[anim][gait][lean]") {
+    // (the lead "the camera's pitch feeds the spine": body_drive.h step scales the aim's pitch by how far the body is on the
+    //  aim - not aiming and no shot it eases to nothing; for kShotHold after a shot it is the hip fire's)
+    body_drive::Facing S;
+    body_drive::Drive d;
+    d.aim_pitch = 1.05f;
+    body_drive::Aim a;
+    for (int i = 0; i < 60; ++i) a = body_drive::step(S, d, 1.0f / 60.0f, 0.0f, true);
+    CHECK(std::abs(a.pitch) < 0.01f);
+    d.aiming = true;
+    for (int i = 0; i < 60; ++i) a = body_drive::step(S, d, 1.0f / 60.0f, 0.0f, true);
+    CHECK(a.pitch > 1.0f);
 }

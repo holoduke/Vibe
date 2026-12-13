@@ -63,6 +63,7 @@ struct Frame {                                           // one drawn moment (st
     glm::vec3 feet{0.0f};                                // world
     float yaw = 0.0f;
     bool  mirrored = false, switched = false;
+    int   clip = -1; float clip_time = 0.0f;              // (AnimDebug: the clip playing and its time)
 };
 
 struct Options {

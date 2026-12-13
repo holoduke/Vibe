@@ -150,7 +150,10 @@ float pad_top(const std::vector<game::animlab::Pad>& pads, float x, float z) {  
 }
 
 void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few switches to find a cause: vibe_animgait --tune.<name>=<v>)
-    if (k == "foot_lock") tu.foot_lock = v != 0.0f;
+    if (k == "idle_look") tu.idle_look = v;      // (2026-12-13, "leanback")
+    else if (k == "max_lean_back") tu.max_lean_back = v;
+    else if (k == "trunk_back_max") tu.trunk_back_max = v;
+    else if (k == "foot_lock") tu.foot_lock = v != 0.0f;
     else if (k == "foot_ik") tu.foot_ik = v != 0.0f;
     else if (k == "stride_warp") tu.stride_warp = v != 0.0f;
     else if (k == "orient_warp") tu.orient_warp = v != 0.0f;
@@ -434,6 +437,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             f.yaw = body_yaw;
             f.mirrored = g.mirrored;
             f.switched = sw;
+            f.clip = g.clip; f.clip_time = g.clip_time;      // (2026-12-13, "leanback": which capture frame)
             frames->push_back(std::move(f));
         }
     }

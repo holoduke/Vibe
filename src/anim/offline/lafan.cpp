@@ -198,6 +198,15 @@ FramePosture frame_posture(const SkeletonDef& s, const std::vector<glm::vec3>& p
         return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(u), glm::normalize(w)), -1.0f, 1.0f)));
     };
     o.knee = std::min(bend(lu, ll, lf), bend(ru, rl, rf));
+    {   // (2026-12-13, "leanback") the face: the head to the mid-eyes against the horizontal, less the rest pose's own
+        const int hd = s.find("Head"), el = s.find("LeftEye"), er = s.find("RightEye");
+        if (hd >= 0 && el >= 0 && er >= 0) {
+            auto up_deg = [&](glm::vec3 e, glm::vec3) { return glm::degrees(std::atan2(e.y, std::sqrt(e.x * e.x + e.z * e.z))); };      // (against the horizontal, whichever way the head turns)
+            const glm::vec3 e = 0.5f * (p[size_t(el)] + p[size_t(er)]) - p[size_t(hd)];
+            const glm::vec3 e0 = 0.5f * (s.rest_pos[size_t(el)] + s.rest_pos[size_t(er)]) - s.rest_pos[size_t(hd)];
+            o.face = up_deg(e, fwd) - up_deg(e0, glm::vec3(0.0f, 0.0f, -1.0f));
+        }
+    }
     return o;
 }
 
@@ -206,6 +215,11 @@ float lafan_max_trunk_lean(float speed) { return std::min(14.0f + 4.0f * std::ma
 bool lafan_upright(const FramePosture& p, float speed) {
     if (p.trunk > lafan_max_trunk_lean(speed) || p.trunk < -12.0f) return false;
     if (speed < 0.5f && p.knee > 28.0f) return false;
+    // (2026-12-13, agent "leanback"; the owner: "often the character is almost falling backwards. Head is also slightly pointing
+    //  up sometimes". walk2 s1's idle id02 - the performer standing, looking up at something - holds the face 36 - 41 degrees up
+    //  on a trunk 4 - 5 back; it was chosen for the stand after every walk's stop. A face more than kFaceUpMax up is a look at
+    //  something, not a gait: out, as the bent-over frames)
+    if (speed < 0.5f && p.face > kLafanFaceUpMax) return false;      // (standing only: moving, the cut cost the turn about its frames)
     return true;
 }
 

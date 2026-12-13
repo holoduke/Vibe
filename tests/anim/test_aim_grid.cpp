@@ -4,9 +4,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "anim/aim_grid.h"
+#include "anim/aim_sweep.h"
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
+#include "anim/pistol_hold.h"
 #include "anim/shoulder_girdle.h"
+#include "engine/hold_probe.h"
 #include "fixtures.h"
 #include "game/player.h"
 
@@ -343,4 +346,41 @@ TEST_CASE("real asset: shouldered, the barrel stays on the crosshair's point whi
     CHECK(worst[1] < 1.0f * kDeg);
     CHECK(mean[1] < 0.3f * kDeg);
     CHECK(worst[1] < worst[0]);
+}
+
+TEST_CASE("real asset: aiming down to the view's limit the arms move smoothly - no jump, no elbow over the top", "[anim][aimgrid][asset]") {
+    // (2026-12-13, agent "aimdown"; anim/aim_sweep.h, docs/animation/aim_grid.md "Aiming down"; the owner: "when aiming down,
+    //  suddenly the arm position gets in a weird position") Seen from outside, every gun (the laser rifle, the machine gun, the
+    // service pistol), standing and walking, aimed (yaw -60 / 0 / +60) and at the ready: the view swept from +60 down to -90
+    // degrees in 0.5 degree steps. Before: up to 32 cm in one step (the trigger elbow over the top past -78; the rifle and
+    // both arms 4 - 6 cm where the bore turn, the stock weld and the head's lean switched). The smooth parts of the sweep
+    // move a wrist, an elbow or a palm 0.3 - 1.7 cm a step (the grid's own bend, the support hand going round the fore-end);
+    // a jump is over 3.5 cm. (The own view is not in it: docs, "Aiming down", open.)
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
+        WARN("assets/character/soldier.qanim not loaded (" << why << "): skipped");
+        return;
+    }
+    constexpr float kJumpCm = 3.5f;
+    for (int gun = 0; gun < 3; ++gun)
+        for (int walk = 0; walk < 2; ++walk)
+            for (int aimed = 0; aimed < 2; ++aimed)
+                for (int y = -1; y <= 1; ++y) {
+                    if (!aimed && y != 0) continue;
+                    aimsweep::Case c;
+                    if (gun < 2) hold_probe::weapon_as_game(c.weapon, gun == 1, true); else c.weapon = pistol::def();
+                    c.walking = walk != 0; c.aimed = aimed != 0; c.yaw = float(y) * 60.0f * kDeg;
+                    c.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -0.11f / game::Player::kBodyScale);
+                    c.stand_eye_height = game::Player::kBodyEyeHeight;
+                    const auto v = aimsweep::run(set, c);
+                    const aimsweep::Jump j = aimsweep::worst(v);
+                    float barrel = 0.0f;
+                    for (const auto& s : v) if (aimed && s.pitch >= -55.0f * kDeg) barrel = std::max(barrel, s.barrel_deg);
+                    INFO((gun == 0 ? "laser rifle" : gun == 1 ? "machine gun" : "pistol") << (walk ? ", walking" : ", standing") << (aimed ? ", aimed" : ", at the ready")
+                         << ", yaw " << y * 60 << ": the worst step " << j.cm << " cm (" << j.what << " at " << j.pitch / kDeg << " degrees), the barrel off the crosshair's point down to -55: "
+                         << barrel << " degrees");
+                    CHECK(j.cm < kJumpCm);
+                    if (aimed) CHECK(barrel < 0.5f);
+                }
 }

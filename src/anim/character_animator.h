@@ -266,6 +266,8 @@ struct AnimTuning {
     float turn_lean_ahead = 0.020f;      // radians per m/s^2 of the sideways acceleration the input's future (has_future) has over its first third of a second: the lean into a turn begins before it
     float turn_lean_mix = 0.6f;          // ... that share of the lean's sideways part is the coming turn's, the rest the acceleration now
     float max_lean = 0.22f;
+    float max_lean_back = 0.05f;         // (2026-12-13, "leanback") radians the acceleration lean may take the trunk BACK (a stop: 3 degrees)
+    float trunk_back_max = 0.07f;        // (2026-12-13, "leanback") radians the trunk (hips -> neck, against its rest) may lean back on the ground; past it turned forward at the base of the spine (< 0: no limit)
     float flinch = 0.22f;                // radians the torso gives under an ordinary hit (0 = none)
     // The face (seen from outside, full detail only). The three *_hold values are for looking at
     // it: they force the lids shut / the jaw open / the eyes to a side, whatever else is going on.
@@ -395,6 +397,13 @@ struct AnimTuning {
     // aim point (arms() step h; the line of sight runs parallel to it the sight's height above). 0 = the sight line on it and
     // the bore beside it (as before: 2 - 4 degrees off a point a few metres away).
     float bore_to_point = 1.0f;
+    // (2026-12-13, agent "aimdown"; docs/animation/aim_grid.md "Aiming down") seen from outside, the line the gun is held on (sight
+    // and bore) goes no steeper down than aim_line_down (80 degrees) - eased in over aim_line_knee (10) above it - however far
+    // the view goes (to -89 degrees); the shouldered pose and the own view's support elbow work in the view's frame eased the
+    // same way. The body follows the aim only to aim_pitch_down (70 degrees); past it a gun kept on the crosshair turned in
+    // front of a still trunk, and the arms holding it went over the top: elbows round the shoulder, both hands 20 cm in a step.
+    // Past the knee the drawn barrel points short of the crosshair. < 0: no limit (as before).
+    float aim_line_down = 1.40f, aim_line_knee = 0.17f;
     // THE GUN COMES TO THE ARMS (2026-12-10, agent "guns2"; character_animator.cpp arms): seen from outside a rifle whose grips
     // the drawn body's arms (in.body_rest) cannot hold is turned about its butt (gun_turn_max radians at most) and moved
     // (gun_move_max m) toward the shoulder that is short; an arm counts as reaching to gun_arm_reach of its length; a
@@ -701,6 +710,7 @@ struct AnimDebug {
     // (2026-12-12, aimgrid5; AnimTuning::debug_head) the head's pitch on the chest (degrees, + up: the head's forward in Spine2's frame)
     // after each stage: the clip, + the captured aim, + upper_body (grid, spread, life layers), + arms (the shouldered pose), handed on
     float head_stage[5] = { 0, 0, 0, 0, 0 };
+    float l_roll = 0.0f, l_roll_best = 0.0f;      // (2026-12-13, aimdown) the support hand's place round the fore-end (radians from l_palm's): eased, and the search's choice
 };
 
 class CharacterAnimator {
@@ -828,7 +838,7 @@ private:
     float grip_pin_[2] = { 0.0f, 0.0f };      // (the hand on the held weapon / torch / tablet: character_animator.cpp)
     float inline_w_[2] = { 0.0f, 0.0f }, inline_top_[2] = { 0.0f, 0.0f };
     float stow_w_ = 0.0f, stow_v_ = 0.0f;     // (the weapon stowed, eased: in.stow)
-    float l_roll_s_ = 0.0f, l_roll_v_ = 0.0f; bool l_roll_init_ = false;      // (the support hand's place round the fore-end, eased: arms())
+    float l_roll_s_ = 0.0f, l_roll_v_ = 0.0f; bool l_roll_init_ = false; int l_roll_pick_ = -1;      // (the support hand's place round the fore-end, eased: arms())
     glm::vec3 gun_mov_s_{0.0f}, gun_mov_v_{0.0f}, gun_rot_s_{0.0f}, gun_rot_v_{0.0f}; bool gun_init_ = false;      // (the gun brought to the arms, eased: arms())
     glm::vec3 pole_prev_[2]{}; bool pole_prev_ok_[2] = { false, false };      // (each rifle arm's elbow side last frame: arm_pole's hint)
     std::vector<int> left_arm_;              // (the joints from the left collarbone down: given back to the clip while stowed)

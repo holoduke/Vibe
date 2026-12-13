@@ -12,6 +12,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace vibe::anim::swivel {
@@ -138,13 +139,27 @@ inline glm::vec3 arm_pole(glm::vec3 shoulder, glm::vec3 wrist, float l1, float l
         const float over = std::max(0.0f, e.y - elbow_top) * 100.0f;      // (cm over the top)
         return bend * bend + 6.0f * pe * pe + 6.0f * ue * ue + 30.0f * over * over + 0.004f * glm::degrees(ang) * glm::degrees(ang);
     };
+    // (2026-12-13, agent "aimdown": the cost has two valleys when the arm reaches steeply down - the elbow out and up, or in
+    //  and down - and the deeper one changes with the aim. The plain best of the circle jumped from one to the other: the
+    //  trigger elbow went over the top at about -80 degrees of aim, 20 cm in a 0.5 degree step. Now the valley the given
+    //  pole (`pole`: last frame's elbow) lies in is followed - downhill from it - and left only for one clearly better:
+    //  kSwitchShare cheaper and kSwitchMin under it. Within a valley the choice moves smoothly.)
+    constexpr float kSwitchShare = 0.6f, kSwitchMin = 40.0f;
     const float step = 6.2831853f / float(N);
-    float best = 0.0f, bc = cost(0.0f);
-    for (int i = 1; i < N; ++i) {
-        const float ang = -3.14159265f + step * float(i);
-        const float c = cost(ang);
-        if (c < bc) { bc = c; best = ang; }
+    std::array<float, 64> cs{};
+    const int n = std::min(N, 64);
+    int gi = 0;
+    for (int i = 0; i < n; ++i) { cs[size_t(i)] = cost(-3.14159265f + step * float(i)); if (cs[size_t(i)] < cs[size_t(gi)]) gi = i; }
+    int li = int(std::lround(3.14159265f / step)) % n;      // (the sample at the given pole, angle 0) ...
+    for (int guard = 0; guard < n; ++guard) {               // ... walked downhill to its valley's floor
+        const int a = (li + n - 1) % n, b = (li + 1) % n;
+        const int nx = cs[size_t(a)] < cs[size_t(b)] ? a : b;
+        if (cs[size_t(nx)] >= cs[size_t(li)]) break;
+        li = nx;
     }
+    const int pick = cs[size_t(gi)] < kSwitchShare * cs[size_t(li)] - kSwitchMin ? gi : li;
+    float best = -3.14159265f + step * float(pick), bc = cs[size_t(pick)];
+    (void)bc;
     float lo = best - step, hi = best + step;
     for (int i = 0; refine && i < 14; ++i) {
         const float m1 = lo + (hi - lo) / 3.0f, m2 = hi - (hi - lo) / 3.0f;

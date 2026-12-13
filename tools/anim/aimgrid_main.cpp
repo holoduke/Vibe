@@ -20,11 +20,17 @@
 //       cells with and without it (<prefix>_{side,front,over}.png, <prefix>_before_*.png), the low ready, the hold over walk
 //       and idle ACTION CLIPS with CharacterAnimationInput::arms_over_clip and without (wrist to grip; <prefix>_clip_<name>.png:
 //       rows without / at the ready / aimed), the draw and the holstering (<prefix>_draw.png) and the reload (<prefix>_reload.png).
+//   vibe_animaimgrid aimdown <asset.qanim>
+//       the view swept +60 .. -90 in 0.5 degree steps for every gun, view, stance and readiness at yaw -60 / 0 / +60
+//       (2026-12-13, agent "aimdown"; anim/aim_sweep.h): per case the largest step of a wrist, elbow or palm. AIMDOWN_CASE=<case>
+//       every step; AIMDOWN_DUMP=<pitch> with it: every joint that moved over 1 cm there; AIMDOWN_LINE=<down>,<knee>,
+//       AIMDOWN_NOBORE, AIMDOWN_FACE / _WELD / _SETTLE / _PDOWN=<value>: tuning to try.
 //   vibe_animaimgrid reload <asset.qanim> <out_prefix>
 //       the reload of the MR-7 and the pistol, third and first person (2026-12-13, agent "reload"): the phases, the support
 //       palm's distances to the magazine, the pouch and the bolt; <prefix>_reload.png (side), <prefix>_reload_over.png.
 #define _CRT_SECURE_NO_WARNINGS        // (fopen)
 #include "anim/aim_grid.h"
+#include "anim/aim_sweep.h"
 #include "anim/asset.h"
 #include "anim/character_animator.h"
 #include "anim/joint_limits.h"
@@ -704,7 +710,75 @@ int reload_main(int, char** argv) {
     return 0;
 }
 
+// THE AIM SWEEP DOWN (2026-12-13, agent "aimdown"; anim/aim_sweep.h): every gun, view, stance and readiness at yaw -60 / 0 /
+// +60, pitch +60 .. -90 in 0.5 degree steps. Per case the worst step of a wrist, elbow or palm and of a swivel; AIMDOWN_CASE=<name>
+// prints that case's every step (pitch, wrists, elbows, swivels, l_roll, limits, grid weight, barrel).
+std::vector<aimsweep::Case> aimdown_cases() {
+    std::vector<aimsweep::Case> v;
+    const float S = game::Player::kBodyScale;
+    static char names[256][64];
+    int n = 0;
+    for (int gun = 0; gun < 3; ++gun)
+        for (int fp = 0; fp < 2; ++fp)
+            for (int walk = 0; walk < 2; ++walk)
+                for (int aimed = 0; aimed < 2; ++aimed)
+                    for (int y = -1; y <= 1; ++y) {
+                        if (gun == 2 && fp) continue;       // (the pistol: an NPC's, seen from outside)
+                        aimsweep::Case c;
+                        if (gun < 2) hold_probe::weapon_as_game(c.weapon, gun == 1, !fp); else c.weapon = pistol::def();
+                        if (const char* e = std::getenv("AIMDOWN_PDOWN")) c.tuning.aim_pitch_down = float(std::atof(e));
+                        if (std::getenv("AIMDOWN_NOBORE")) c.tuning.bore_to_point = 0.0f;
+                        if (const char* e = std::getenv("AIMDOWN_LINE")) std::sscanf(e, "%f,%f", &c.tuning.aim_line_down, &c.tuning.aim_line_knee);
+                        if (const char* e = std::getenv("AIMDOWN_FACE")) c.tuning.face_below_line = float(std::atof(e));
+                        if (const char* e = std::getenv("AIMDOWN_WELD")) c.tuning.stock_weld = float(std::atof(e));
+                        if (const char* e = std::getenv("AIMDOWN_SETTLE")) c.tuning.arm_settle = float(std::atof(e));
+                        c.first_person = fp; c.walking = walk; c.aimed = aimed; c.yaw = float(y) * 1.0471976f;
+                        c.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -(fp ? 0.04f : 0.11f) / S);
+                        c.stand_eye_height = game::Player::kBodyEyeHeight;
+                        std::snprintf(names[n], 64, "%s_%s_%s_%s_y%+d", gun == 0 ? "lr9" : gun == 1 ? "mr7" : "pistol", fp ? "fp" : "tp", walk ? "walk" : "stand", aimed ? "aim" : "ready", y * 60);
+                        c.name = names[n++];
+                        v.push_back(c);
+                    }
+    return v;
+}
+
+int aimdown_main(int, char** argv) {
+    AnimationSet set;
+    std::string why;
+    if (!set.load(argv[2], &why)) { std::fprintf(stderr, "%s: %s\n", argv[2], why.c_str()); return 1; }
+    const char* only = std::getenv("AIMDOWN_CASE");
+    std::printf("| case | worst move (cm) | at pitch | joint | worst swivel step (deg) | at pitch | worst barrel (deg) | worst limits (deg) | worst move, pitch -60 .. +60 (cm) | worst barrel, pitch -60 .. +60 (deg) |\n|---|---:|---:|---|---:|---:|---:|---:|---:|---:|\n");
+    for (const aimsweep::Case& c : aimdown_cases()) {
+        if (only && std::strcmp(only, c.name)) continue;
+        const char* dump = only ? std::getenv("AIMDOWN_DUMP") : nullptr;      // (a pitch, degrees: every joint that moved over 1 cm in that step)
+        const auto v = aimsweep::run(set, c, 0.5f / kDeg, dump != nullptr);
+        if (dump)
+            for (size_t i = 1; i < v.size(); ++i)
+                if (std::abs(v[i].pitch * kDeg - float(std::atof(dump))) < 0.01f)
+                    for (size_t jn = 0; jn < v[i].all.size(); ++jn)
+                        if (glm::distance(v[i].all[jn], v[i - 1].all[jn]) > 0.01f) std::printf("  %s %.2f cm\n", set.runtime->skeleton().names[jn].c_str(), double(glm::distance(v[i].all[jn], v[i - 1].all[jn]) * 100));
+        const aimsweep::Jump j = aimsweep::worst(v);
+        float bw = 0, lw = 0;
+        for (const auto& s : v) { bw = std::max(bw, s.barrel_deg); lw = std::max(lw, s.limit_deg); }
+        const aimsweep::Jump j60 = aimsweep::worst(v, -60.01f / kDeg, 60.01f / kDeg);
+        float bw60 = 0;
+        for (const auto& s : v) if (s.pitch >= -60.01f / kDeg) bw60 = std::max(bw60, s.barrel_deg);
+        std::printf("| %s | %.2f | %+.1f | %s | %.1f | %+.1f | %.2f | %.1f | %.2f | %.2f |\n", c.name, double(j.cm), double(j.pitch * kDeg), j.what, double(j.swivel_deg), double(j.swivel_pitch * kDeg), double(bw), double(lw), double(j60.cm), double(bw60));
+        if (only)
+            for (size_t i = 0; i < v.size(); ++i) {
+                const auto& s = v[i];
+                const auto& p = v[i ? i - 1 : 0];
+                std::printf("  %+6.1f  Lw %5.2f Le %5.2f Lp %5.2f  Rw %5.2f Re %5.2f Rp %5.2f cm | swivel L %+6.1f R %+6.1f elbows %.0f %.0f | l_roll %+5.2f (best %+5.2f) | limits %4.1f %s | grid %.2f | barrel %.2f | butt %+.3f %+.3f %+.3f muzzle %+.3f %+.3f %+.3f head %+.3f %+.3f %+.3f\n",
+                            double(s.pitch * kDeg), double(glm::distance(s.wrist[0], p.wrist[0]) * 100), double(glm::distance(s.elbow[0], p.elbow[0]) * 100), double(glm::distance(s.palm[0], p.palm[0]) * 100),
+                            double(glm::distance(s.wrist[1], p.wrist[1]) * 100), double(glm::distance(s.elbow[1], p.elbow[1]) * 100), double(glm::distance(s.palm[1], p.palm[1]) * 100),
+                            double(s.swivel[0] * kDeg), double(s.swivel[1] * kDeg), double(s.bend[0]), double(s.bend[1]), double(s.l_roll), double(s.l_roll_best), double(s.limit_deg), s.limit_what, double(s.grid_w), double(s.barrel_deg), double(s.butt.x), double(s.butt.y), double(s.butt.z), double(s.neck.x), double(s.neck.y), double(s.neck.z), double(s.rsh.x), double(s.rsh.y), double(s.rsh.z), double(s.head.x), double(s.head.y), double(s.head.z));
+            }
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && !std::strcmp(argv[1], "aimdown")) return aimdown_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "reload")) return reload_main(argc, argv);
     if (argc > 3 && !std::strcmp(argv[1], "hold")) return hold_main(argc, argv);
     if (argc > 2 && !std::strcmp(argv[1], "sweep")) return sweep_main(argc, argv);

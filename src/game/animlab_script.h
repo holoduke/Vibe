@@ -75,6 +75,9 @@ inline const std::vector<Scenario>& scenarios() {
         { "aim_sweep_walk", "aimed, walking: pitch -60..+60, yaw -90..+90", kTurnSpot,
           { look(0.5f, 0, 1, kAim, 0, 0, 0, -60), look(3.0f, 0, 1, kAim, 0, 0, -60, 60), look(1.5f, 0, 1, kAim, 0, 0, 60, 0),
             look(2.0f, 0, 1, kAim, 0, -90, 0, 0), look(4.0f, 0, 1, kAim, -90, 90, 0, 0), look(2.0f, 0, 1, kAim, 90, 0, 0, 0) } },
+        // (2026-12-13, agent "aimdown"; docs/animation/aim_grid.md "Aiming down": the view down to its limit, slowly, and back)
+        { "aim_down", "aimed, standing: pitch 0..-88 in 4 s, held, back", kFireSpot,
+          { look(4.0f, 0, 0, kAim, 0, 0, 0, -88), look(1.0f, 0, 0, kAim, 0, 0, -88, -88), look(2.0f, 0, 0, kAim, 0, 0, -88, 0) } },
         { "shoot", "aimed at the dummies: bursts standing, then strafing", kFireSpot,
           { mv(0.6f, 0, 0, kAim), mv(0.4f, 0, 0, kAim | kFire), mv(0.6f, 0, 0, kAim), mv(0.4f, 0, 0, kAim | kFire), mv(0.6f, 0, 0, kAim),
             mv(0.4f, 0, 0, kAim | kFire), mv(0.6f, 0, 0, kAim), mv(0.4f, -1, 0, kAim | kFire), mv(0.6f, -1, 0, kAim), mv(0.4f, -1, 0, kAim | kFire),
