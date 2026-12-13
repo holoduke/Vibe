@@ -215,6 +215,11 @@ its local variables and are not self-contained.
 | Talking to people (E at the beach-bar keeper: dialogue, film camera, subtitles, choices, the drink served) | words: `assets/world/*.dialog` (format and runner `game/dialog.h`, shots `game/film_shot.h`, tests `[dialog]`); voices and face curves `assets/voice/<who>/` (hers, the player's man `hero` and woman `heroine`; `tools/voice/make_voice.sh`, mouth shaping `engine/face_curve.h`, live face `engine/talk_calm.h`); engine side `vk_engine/people/talk.cpp`, state `state/talk.h`; the person's pose and face `npc_world.cpp` (`talk_person`), held by `npc::World::hold` - section "Talking to people (2026-12-07)" |
 | The airfield's staff car park (commuters who live there park and walk to the operations building, the tower, the hangar) | layout: `engine/airfield.h` kStaff* + `make_airfield.py staff_car_park` (keep in step); lanes, bays, walks: `npc_world.cpp commute_setup`; a home's own car park: `npc/commute.cpp` "HOME'S OWN CAR PARK" (`CommuteSetup::Bay::home`, tests `[staff]`) |
 | Loading screen | "The loading screen" below: `loader_screen.cpp`, `loader_early.cpp`, `engine/load_progress.h`; art in `assets/loader/` made by `tools/splash/make_splash.py` |
+| Tree roots (the flare, the buttresses, roots that surface; how they are laid on the ground) | grown with the tree: `engine/tree_roots.{h,cpp}` (called from `engine/eztree.cpp`; the header has the rules the shader repeats: `ground_weight`, `ground_offset`, `kMaxDy`, `encode_lift`, `root_exposure`); laid on the drawn ground per vertex: `shaders/veg_roots.glsl` (from `veg.vert`); tests `[roots]`; "Tree roots: grown with the tree" below |
+| The open ground close up (hummocks, worn earth, dried mud, mole hills, outcrops) and the stones on rocky ground | relief and colour: `shaders/terrain_rm_ground_relief.glsl`; where each feature is: `shaders/ground_relief_cells.glsl` = `engine/ground_cells.h` (KEEP IN STEP; the outcrop meshes: `places/objects.cpp`); the stones: `engine/stone_carpet.h` = `shaders/stone_carpet.glsl`, placed in `shaders/tuft_place.comp` (`carpet_place`), their shade on the ground `shaders/ground_contact_ao.glsl`; the near-ground window's size: `engine/road_field_window.h`; the bake's levels by height: `engine/bake_levels.h`; tests `[ground_cells]`, `[stone_carpet]`; "The open ground close up" below |
+| The driven car's own sound (start, shifts, limiter, pops, cabin / outside, the road under the tyres) | the rules: `engine/car_voice.h` (`OwnEngine`, `kind_of`); the live engine and its thread: `engine/live_engine.{h,cpp}`; the tyres' and the road's sound: `engine/road_synth.h`; who gets a live engine: `engine/world_sound.cpp` (`live_for`, `live_budget`, `live_ready`); the game side: `jeep.cpp car_audio_tick`; tests `[car_voice]` |
+| Traffic lights' phases, a junction's lanes, the car parks' bays | phases per junction: `engine/signal_plan.h` (drawn and switched in `places/signals.cpp`); lanes from the baked roads: `engine/commute_lanes.h`; who gives way, bays, the commute: `npc/commute.cpp` (`pick_bay`, `commute_gives_way`); tests `[signals]`, `[mouth]`, `[roadfit]` |
+| What a police officer does about a wanted player, and what he says | the duty by wanted level (challenge, walk up, arrest, pistol out / holstered): `npc/officer_duty.h`, driven from `people/wanted_world.cpp`; the voices: rules, the bank of recordings and the wire's packing `npc/police_voice.h`, the sound and the moments `people/police_voice.{h,cpp}`, recordings `assets/voice/police/` (made by `tools/voice/make_police.sh`); tests `[duty]`, `[polvoice]`, `[wanted]` |
 | Key bindings and the controller | `src/engine/window.cpp` (`Action`, `InputBindings`: reads keys, mouse and gamepad into one `InputFrame`; the controller's layout per mode - on foot, driving, flying - `game/pad_map.h`), `vk_engine.cpp` `run()` (acts on it), `ui_menu.cpp` Controls tab (rebinding; saved as `bind_key_*` / `bind_pad_*`) |
 
 ## Working on it
@@ -15692,3 +15697,60 @@ The three gaps the police round left for the animation code (above, "For the ani
   `wanted_world.cpp wanted_npc_reload(view)` (the host's) starts the reload motion. Nothing replicated: no protocol change.
 - `arms()`' new blocks are out of line (`out_of_line`, as `engine/fn_part.h`).
 - Tests `[pistol]`; pictures `build/trshot/pistol_*.png`.
+
+## Review of three days' work, 2026-12-11 .. 13 (2026-12-13, agent "review")
+The owner: "do a big massive review on our work. improve where needed." Six read-only reviews by area (story / bus
+interior / paint / walker turns; crashes / tow truck / car sound; traffic / police; ground relief / stone carpet / grass;
+tree roots; LAN replication), each finding checked against the code before it was touched. What was wrong and is fixed:
+
+- **Story.** Closing the window during the intro wrote the scene's stopped clock, hour, season, lens and camera place into
+  `vibe_settings.cfg` (`shutdown` saved without ending the scene; the autosave had the guard, the last save did not): the
+  scene is ended first. Started in a LAN session the scene's hour, season and still weather became every player's
+  (`mp_sync_world` sends them; a client's are a request the host takes): **a scene starts only for a player on foot, alone,
+  on home's chart** - `game/story_seq.h refusal` (a car, an aircraft, a talk, a seat, a bed, a LAN session, a far chart),
+  each refusal a toast in the menu; a scene that is playing ends when a session forms. The typed title was silent the second
+  time (`typed_heard` kept). Tests `[story]`.
+- **Cars.** `npc::World::view_now` (crash round 3: "where the car IS") gave a LAN client its NEWEST state - ahead of the
+  blended picture by up to the gap between two states - so a client's car struck air before the car it saw: a replica
+  has no "now", its outline is the drawn one (as before the crash rounds). A car kind with loops but no engine script
+  (ambulance, police car, crash tender, refueller, roller, tug) waited 3 s for a live engine at every start and its
+  script was looked for every frame: `WorldSound::no_script_`.
+- **Police.** A voice line's numbers travelled in the event's place `a`; protocol 57 sends an `NpcFire` only to clients
+  within 1.5 km of `a`, so clients heard no officer anywhere but near the world's origin. `a` is the officer's place now,
+  the numbers ride in the event's float (`npc/police_voice.h pack_said / unpack_said`). **A rule for the wire: an event
+  the host filters by place must carry a real place there.** Also: the pistol stayed in the hands of an officer who went
+  back to a scene's task; the duty's distance was 3D against flat limits (no "under arrest" before the bust); a killed
+  officer could report "lost him"; recordings were decoded without `jobs::Background`; the audio thread could play a new
+  recording from the old one's position for a block.
+- **Tree roots.** The ground's difference was clamped to 3 m in the shader only (C++ twin: not at all): far roots on steep
+  ground hung in the air. One limit, `roots::kMaxDy` 8 m, in both; test. A planter tree's roots swayed in the wind.
+  The round-3 soil berms are gone (code, shader branch, `VIBE_ROOT_BERMS`).
+- **Ground.** Round 6's kit-stone clusters are gone (`VIBE_ROCK_STONES`, `VIBE_NO_ROCK_STONES`; their two kit models were
+  still built and given a ray-tracing shape at every start). `gr_colour` reads the earth scan only where a bare feature
+  shows. The stone carpet asks the hard-ground list last. The ground's contact shade is off while the loose stones are
+  (the "ground debris" setting). The comments of five ground hooks stood on each other's lines (wrong or empty rows in
+  `docs/HOOKS.md`).
+
+**Found, not changed** (reported to the owner; the reasons):
+- *Grass colour beyond the home tile*: `grass_ground.glsl` copies `getMaterial` only; beyond the home tile the terrain lays
+  its own brown and green turf patches over that at 85 % (`terrain_rm_main_light.glsl`, "Turf where the home tile's grass
+  thins out"), so out there the blades do not follow the ground they stand on - the 2026-12-11 wish holds on the home
+  tile only. Tried: the turf block added to `grass_ground_colour` - at the road works depot about half the grass turns
+  to straw. It does what was asked, but it changes the look of all the outer land and costs five more noises a clump
+  vertex: the owner's call, not a review's. Not committed.
+- *LAN (another agent's code, `src/server`, `engine/net`)*: a client that rejoins on a new connection keeps its old
+  `ClientRep` on the host - what stands still is never told again; a driven car further than 1.2 km moves stop-go
+  (states 480 ms apart against 250 ms of extrapolation); a lost packet loses the "cut" flag; `CarInterest` does not hash
+  lights / siren / tipper body; a packet with no records reads as damaged.
+- *Crash round 3's kinematic bodies*: the host moves a traffic car's physics body to the agent's own place, which changes
+  ten times a second - the body jumps a step's way in one frame. Extrapolating would push it past where the guard stops
+  it, interpolating brings back the lag round 3 removed: a design question, to be judged in a run with a car leaned on.
+- *The near geometry* (`VIBE_GROUND_GEO`, rounds 4 - 5; `terrain_geo_disp.glsl`, three always-empty patch levels, the
+  vertex stage on bindings 46 - 48): judged twice as worse than without, costs shader compile time in three shaders; its
+  removal touches the terrain's hit pass and the patch quadtree and needs pictures - not done blind.
+- *Outcrops*: the shader asks a rock's place with the pixel's slope, the placement with the cell's - on rolling ground a
+  collar without its rock or a rock without its collar; the collar is cut at its 5 m cell's edge. *The shore band*
+  (0.6 - 2.6 m over the water) has the relief's height without its colour. *The hard-ground list* is rebuilt every frame.
+- *Story*: a seat's keys are read before the scene's (covered by the refusal); the return to the game has no black.
+- *Police voices*: a delayed line ("in custody", +4 s) books the channel from now, so no officer speaks for ~4.7 s.
+- *No test*: a home car park's "only a bay with room" rule (`commute.cpp pick_bay` is not reachable from a test).
