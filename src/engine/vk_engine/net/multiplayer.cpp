@@ -755,7 +755,7 @@ void VulkanEngine::mp_hud() {
     if (!net_) return;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    // A GAME OF ANOTHER VERSION ON THE NETWORK (engine/net/version_notice.h, protocol 58): said on the screen of both
+    // A GAME OF ANOTHER VERSION ON THE NETWORK (engine/net/version_notice.h, protocol 60): said on the screen of both
     // while it is there - the two never join, and until now only the log said why each kept "searching".
     if (const std::string vn = net_->version_notice(); !vn.empty()) {
         const float wrap = std::min(disp.x * 0.7f, 900.0f);

@@ -5317,7 +5317,7 @@ record    slot | named 1 [ key 16 (class << 12 | id) | sub 1 | rolls 1 ] | motio
                        : x (17 - 2 prec) | y (15 - 2 prec) | z (17 - 2 prec)   signed, unit 2 cm << (2 prec + shift), from the cell
           mask 7 (6 until protocol 57): heading, speed, turn, slope, class byte 0, class byte 1, acceleration - then those that are set:
           heading (12 - 2 prec bits round the circle) | speed 13 (signed, 2 cm/s) | turn 8 (signed, 0.01 rad/s)
-          | slope 7 (signed, 0.005) | byte 8 | byte 8 | acceleration 8 (signed, 0.1 m/s2; protocol 58)
+          | slope 7 (signed, 0.005) | byte 8 | byte 8 | acceleration 8 (signed, 0.1 m/s2; protocol 60)
   slow    full 1 | n 5 | tick 8 | full ? n bytes : mask n, the bytes whose bit is set
 ```
 
@@ -5524,7 +5524,7 @@ said once. (4) The near-only event filter asks first whether the event carries a
 (`jeep.cpp`, `npc::World::view_now`, the crash rounds' code) - a per-frame place for it is that code's to make, not
 the replication's view layer (which only tells clients).
 
-**Files.** `src/engine/net/player_stream.h`, `version_notice.h` (new), `net.cpp`, `net.h`, `net_state.h` (58),
+**Files.** `src/engine/net/player_stream.h`, `version_notice.h` (new), `net.cpp`, `net.h`, `net_state.h` (60),
 `src/server/replication.{h,cpp}`, `views.{h,cpp}`, `vk_engine/net/server_world.cpp`, `net_audit.cpp`, `multiplayer.cpp`,
 `npc_world.cpp`, `people/wanted_world.cpp`, `tools/server/server_main.cpp`, `engine/net/car_interest.h`, `tests/test_netint.cpp` (`[netint]`, 23 cases).
 

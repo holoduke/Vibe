@@ -26,7 +26,7 @@ bool unpack_view(const Shown& s, npc::View& v);
 // car - is noted with the time of this state, so that no client blends across it.
 // (2026-12-13, protocol 57: and how it MOVES - how fast a car's heading turns and how steep its way is, measured
 // from one step of the world to the next: the client carries it on by them - replication.h predict)
-// (2026-12-13, protocol 58: and whether it BRAKES OR PULLS AWAY - view_accel: the last kPaceN paces of a car all rising or
+// (2026-12-13, protocol 60: and whether it BRAKES OR PULLS AWAY - view_accel: the last kPaceN paces of a car all rising or
 // all falling are an acceleration, their slope; a pace that swells and ebbs round its mean - a car at a coarser level of
 // simulation - is none)
 constexpr int kPaceN = 5;

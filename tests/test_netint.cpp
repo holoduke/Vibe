@@ -542,7 +542,7 @@ TEST_CASE("a car the world carries on in leaps is an even car to a client", "[ne
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// protocol 58: the players' states per receiver (engine/net/player_stream.h), haze, the acceleration, the notice
+// protocol 60: the players' states per receiver (engine/net/player_stream.h), haze, the acceleration, the notice
 // ---------------------------------------------------------------------------------------------------------------
 #include "engine/net/player_stream.h"
 #include "engine/net/version_notice.h"

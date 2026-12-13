@@ -87,7 +87,7 @@ struct Ent {
 struct Motion { glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f, turn = 0.0f, grade = 0.0f, accel = 0.0f; };
 // Where it is `dt` seconds on (dt may be a little negative): along its heading at its speed, round the arc of
 // its turn, up its slope. Heading 0 looks toward -z.
-// (2026-12-13, protocol 58 - THE ACCELERATION: its pace changes by `accel` for kAccelS at most and never through
+// (2026-12-13, protocol 60 - THE ACCELERATION: its pace changes by `accel` for kAccelS at most and never through
 //  standing still - a car that brakes to a stop stops, on the client as on the server, and is not told again on
 //  the way; one that pulls away is carried up to the pace it will have in kAccelS and told again when it is not.)
 constexpr float kAccelS = 2.0f;
@@ -112,7 +112,7 @@ struct Viewer {
 constexpr float kSeeMax = 3.0f, kSeeMin = 0.5f;
 // How far he sees from how high he is over the ground (metres): the radii grow with height, to three times at 400 m.
 inline float see_of_height(float over_ground) { return std::clamp(1.0f + over_ground / 200.0f, 1.0f, kSeeMax); }
-// HAZE AND FOG SHRINK IT (2026-12-13, protocol 58). What the renderer hides in the air is not told: the distance at
+// HAZE AND FOG SHRINK IT (2026-12-13, protocol 60). What the renderer hides in the air is not told: the distance at
 // which the air between leaves 5 % of a thing's contrast (exp(-3)), from the two things the renderer thickens the
 // air with - the haze of distance near the ground (shaders/ground_haze.glsl: kGroundHazeClear's green, 0.000213 a
 // metre on a clear day, times the weather's factor 1 .. 8: environment.cpp haze_k) and the fog volume (its density

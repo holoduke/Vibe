@@ -1,4 +1,4 @@
-// THE PLAYERS' STATES, PER RECEIVER (2026-12-13, protocol 58; docs/ARCHITECTURE.md "LAN: what each player is told",
+// THE PLAYERS' STATES, PER RECEIVER (2026-12-13, protocol 60; docs/ARCHITECTURE.md "LAN: what each player is told",
 // "The players' states"). Until protocol 57 the host told every client every other player's whole state (48 bytes and
 // 8 of name and time) thirty times a second wherever they stood, and a client its own to the host: 1.86 kB/s a
 // client and player. Now, between the game's PackedState on one machine and the same struct on the other:

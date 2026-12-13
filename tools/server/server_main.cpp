@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> pk, ack;
     // VIBE_SERVER_FOG=<metres>: every client sees that far (replication.h see_of_visibility: haze and fog shrink what he is told)
     const float fog_see = std::getenv("VIBE_SERVER_FOG") ? see_of_visibility(float(std::atof(std::getenv("VIBE_SERVER_FOG")))) : 1.0f;
-    // `mix`: THE PLAYERS' STATES (engine/net/player_stream.h, protocol 58): every client is a player the others are told of,
+    // `mix`: THE PLAYERS' STATES (engine/net/player_stream.h, protocol 60): every client is a player the others are told of,
     // thirty times a second, each by how near he is to the one told - the bytes with net.cpp's head of five.
     std::vector<net::PlayerFeed> ps_tx(static_cast<size_t>(n_clients));
     std::vector<net::PlayerRx> ps_rx(static_cast<size_t>(n_clients));
@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
                 v.id = uint16_t(kTrafficId + i); v.kind = npc::Kind::Car; v.pose = npc::Pose::Drive; v.pos = p; v.yaw = yaw; v.speed = c.v; v.look = uint8_t(i * 5);
                 Ent e; pack_view(v, e);
                 e.turn = c.turn; e.grade = c.grade;
-                // (its pace swells and ebbs evenly: where that is an acceleration - views.h kAccelMin - it is told as one, protocol 58)
+                // (its pace swells and ebbs evenly: where that is an acceleration - views.h kAccelMin - it is told as one, protocol 60)
                 if (const float acc = 0.9f * std::cos(float(t) * 0.3f + float(i)); std::abs(acc) >= kAccelMin) e.accel = acc;
                 ents.push_back(e);
             }

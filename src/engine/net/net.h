@@ -191,7 +191,7 @@ public:
     void send_plane(const PlaneState& s);
     bool take_plane(PlaneState& out, uint32_t& from);
 
-    // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 58). The host: how far client `id` sees, of the plain
+    // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 60). The host: how far client `id` sees, of the plain
     // radii (server::Viewer::see - high in the air further, in haze less): beyond that he is told of a player only for the map.
     void set_player_see(uint32_t id, float see);
     // How many connections client `id` has had (the host): it changes when he joins anew - what is kept per client

@@ -29,7 +29,7 @@ namespace {
 
 #pragma pack(push, 1)
 struct Beacon     { char magic[4]; uint8_t ver; uint8_t role; uint8_t nplayers; uint16_t port; uint32_t id; };
-// (protocol 58, player_stream.h: kMsgState - a client's own state - and kMsgSnap - the other players' - are this head and
+// (protocol 60, player_stream.h: kMsgState - a client's own state - and kMsgSnap - the other players' - are this head and
 //  the bits of PlayerFeed::build: differences to what the receiver acknowledged, each receiver at his own rate)
 struct MsgPsHdr   { uint8_t type; uint32_t t; };
 constexpr size_t kMaxPsBytes = sizeof(MsgPsHdr) + 8 + size_t(kPsSlots) * (sizeof(PackedState) + 8);
@@ -140,7 +140,7 @@ struct Session::Impl {
         for (auto it = fleet_prev.begin(); it != fleet_prev.end();) it = uint32_t(it->first) == peer ? fleet_prev.erase(it) : std::next(it);
     }
     VersionNotice other_version;           // (a game of another protocol on the network: version_notice.h - in the log once, on the screen while it is there)
-    // (player_stream.h, protocol 58 - the players' states: the host's stream to each client and that client's to the host,
+    // (player_stream.h, protocol 60 - the players' states: the host's stream to each client and that client's to the host,
     //  by connection; a client's own two; how far each client sees)
     struct PeerStream { PlayerFeed tx; PlayerRx rx; };
     std::map<ENetPeer*, PeerStream> ps;
@@ -877,7 +877,7 @@ void Session::update(double now, const PlayerState& local) {
             const int n = recvfrom(d_->disc, reinterpret_cast<char*>(&b), sizeof(b), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (n <= 0) break;
             // (A GAME OF ANOTHER PROTOCOL: not joined, not hosted for - and said, once per game, so nobody waits for it)
-            // (... and on the SCREEN of both while it is there: version_notice.h, Session::version_notice - protocol 58)
+            // (... and on the SCREEN of both while it is there: version_notice.h, Session::version_notice - protocol 60)
             if (n == sizeof(b) && std::memcmp(b.magic, "VIBE", 4) == 0 && b.ver != kVersion && b.id != id_ && b.id != 0 && d_->other_version.seen(b.id, int(b.ver), now)) {
                 log::warnf("[net] a game of another version is on the network (id %08X speaks protocol %d, this one %d): refused - it is not joined and cannot join; both need the same release", b.id, int(b.ver), int(kVersion));
             }
@@ -958,7 +958,7 @@ void Session::update(double now, const PlayerState& local) {
         //  second one a repeat - and to each client WITHOUT its own state, which it threw away: with two
         //  players 5.7 kB/s became 1.5)
         d_->next_snap = std::max(d_->next_snap + kSendInterval, now - kSendInterval);
-        // (2026-12-13, protocol 58 - player_stream.h: to each client what HE needs of the others - every state of who is
+        // (2026-12-13, protocol 60 - player_stream.h: to each client what HE needs of the others - every state of who is
         //  near him, in his car or in his sights, fewer of who is further, one in two seconds of who is out of his sight -
         //  and of a state only what changed against what he acknowledged. With two players standing 1.86 kB/s became 0.1.)
         for (auto& pi : d_->peers) {

@@ -1,4 +1,4 @@
-// A GAME OF ANOTHER VERSION ON THE NETWORK (2026-12-13, protocol 58; docs/ARCHITECTURE.md "LAN: what each player
+// A GAME OF ANOTHER VERSION ON THE NETWORK (2026-12-13, protocol 60; docs/ARCHITECTURE.md "LAN: what each player
 // is told"). Two releases that speak different protocols never join each other (net.cpp drops the other's beacon) -
 // and until now only the log said so: two players stood side by side, each "searching for other players", and
 // nothing on either screen said why. Each machine now remembers the other game's beacon and shows the words while
