@@ -15,6 +15,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/net/net.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/vk_engine/state/people.h"

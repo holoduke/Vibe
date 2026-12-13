@@ -40,6 +40,7 @@
 //   of every body that lies, from the eye (VIBE_TEST_OLD_KNOCK=1: with the push a bolt had before).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/net/net.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"

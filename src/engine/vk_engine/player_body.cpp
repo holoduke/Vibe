@@ -10,6 +10,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/road_walk.h"
 #include "anim/character_animator.h"

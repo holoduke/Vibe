@@ -6,6 +6,7 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/net/net.h"            // (net::kMaxPlayers, the session: vk_engine.h has only net/player_state.h)
 #include "engine/net/net_anim.h"      // (RemoteBody, body_drive::Drive)
 
 namespace vibe {

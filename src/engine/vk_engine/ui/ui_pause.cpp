@@ -21,6 +21,7 @@
 // Hook: VIBE_TEST_MENU=<page>[:<entry>] (menu_keys below).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/net/net.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/place_stream.h"

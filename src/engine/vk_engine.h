@@ -45,7 +45,7 @@
 #include "game/level.h"
 #include "engine/cam_shake.h"
 #include "game/player.h"
-#include "engine/net/net.h"   // LAN multiplayer session (plain data + Session)
+#include "engine/net/player_state.h"   // (NOT engine/net/net.h since 2026-12-13: forward declarations below; a file that speaks to the network includes it)
 #include "engine/cluster_lod.h"
 #include "engine/flight_model.h" // the aircraft a player flies (vk_engine/pilot.cpp)
 #include "engine/sound_occlusion.h" // what is between a sound and the ear (vk_engine/sound_env.cpp)
@@ -59,6 +59,7 @@ namespace vibe::anim::limb { struct World; }
 namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
 namespace vibe::paint { struct Item; }          // (engine/paint.h)
 namespace vibe { class PhysicsWorld; }          // (engine/physics_world.h)
+namespace vibe::net { class Session; struct Event; struct NpcCarTaken; }      // (engine/net/net.h, net_state.h)
 
 #include "engine/object_field.h"
 #include <functional>
