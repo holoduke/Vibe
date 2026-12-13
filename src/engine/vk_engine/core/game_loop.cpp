@@ -940,6 +940,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     { CPU_SCOPE("station-detail"); stdet_poll(); }                    // (the service station's fine detail by zone, its jukebox and radio: station_detail.cpp)
     { CPU_SCOPE("scree"); scree_poll(); }                            // (scree round the camera: scree_stream.cpp)
     { CPU_SCOPE("+uk-river"); river_stream::poll(allocator_, player_.eye_position(), globe::current().home, rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24)); }   // (the river's plants beyond the home tile)
+    story_stream_lead_end();      // (story/story.cpp, round 10: the streams above loaded round the next shot's lens before a far cut; the rest is this shot's)
     if (veg_job_active_ && veg_job_.valid() &&
         veg_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         VegJobResult r = veg_job_.get();

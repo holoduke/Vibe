@@ -94,10 +94,14 @@ shot 23.3
 #      the light, the sea, its glitter and the low sun ahead on the left; the drone holds its place by the bus. (Round 6:
 #      over the road's middle, clear of the verge's posts; and the coast road has no other traffic in these shots -
 #      `clear box .. cars` below - a car coming the other way went through the lens as a smear.) ----
+#      ROUND 10 (the owner: "Remove the drone shot after that. Instead a fixed camera."): a LOCKED camera on a tripod on the
+#      road's seaward verge, 7 m east of its middle and 2.5 m over it, 15 m before where the bus is at the cut, looking south-south-east down the road to the sea and
+#      the low sun: the bus comes in past the lens on the right (28.8 - 29.4, 7 m off) and drives away down the road into
+#      the light; it is 80 m off at the cut. (The road there, from the scene's log: the bus's middle at r 18.8 u 20.2
+#      f 190 at 28.3, r 27 u 14.7 f 125 at 31.0, r 33.5 u 8.2 f 68 at 33.4.)
 shot 28.3
-  key 28.3  pos @fuel 18.0 23.9 208     look @busc -8 1.5 12   mm 35
-  key 30.85 pos @fuel 25.6 19.6 146.5   look @busc -8 1.5 12   mm 35
-  key 33.4  pos @fuel 33.2 12.8 85      look @busc -8 1.5 12   mm 35
+  key 28.3  pos @fuel 27.5 21.2 175     look @fuel 37 11.5 85   mm 35
+  key 33.4  pos @fuel 27.5 21.2 175     look @fuel 37 11.5 85   mm 35
 # ---- shot 8: FROM BEHIND THE ROCKET (24 mm; round 7 - the owner: "Make a different shot from behind the rocket. A cool
 #      shot where you see the bus passing"; it replaces the drone shot past the service station). The coast road goes on
 #      south past the launch site, 100 m east of the pad. The drone hangs 62 - 70 m up, 120 m north-west of the rocket, its body
@@ -133,10 +137,13 @@ shot 38.5 handheld 0.35
 #      sun out of the picture (looking straight through the bus it stood in its windows): the bus's door and a piece of its flank, still for a second; the doors open (42.0) - he stands in the doorway,
 #      lit by a bounce card from the lens's side; he steps down onto the pavement toward the lens (43.2 - 45.4), unhurried,
 #      and stands. Nothing of him walking inside the bus is shown: he is at the door when it opens ----
+#      ROUND 10 (the owner: "don't show the feet when he steps out - makes animation quirks"): a medium shot now, 50 mm from
+#      eye height looking a little up - the picture's foot is at his belt in the doorway and stays over his knees while he
+#      steps down; the door's top and the bus's roof line stay in it
 shot 41.0 handheld 0.25 fill 0.9
-  key 41.0 pos @tower -0.6 1.50 2.6    look @tower 4.9 1.65 0.0   mm 28 focus 5.9 fstop 2.8
-  key 43.2 pos @tower -0.6 1.50 2.6    look @tower 4.9 1.65 0.0   mm 28 focus 5.7 fstop 2.8
-  key 46.5 pos @tower -0.5 1.52 2.5    look @tower 4.2 1.62 0.0   mm 28 focus 2.9 fstop 2.8
+  key 41.0 pos @tower -0.6 1.72 2.6    look @tower 4.9 1.95 0.0   mm 50 focus @ritler fstop 2.8
+  key 43.2 pos @tower -0.6 1.72 2.6    look @tower 4.9 1.95 0.0   mm 50 focus @ritler fstop 2.8
+  key 46.5 pos @tower -0.5 1.74 2.5    look @tower 4.2 1.80 0.0   mm 50 focus @ritler fstop 2.8
 
 # ---- shot 10: ON THE PAVEMENT (50 mm, f/2.8) - from the tower's side: he stands where he got off, the bus a wall behind
 #      him; it shuts its doors and pulls away to the right; he looks up. A bounce card from the lens's side ----
@@ -194,7 +201,7 @@ shot 63.3 handheld 0.25 fill 1.1
 #      of these shots comes within 8 m of the entrance before he does.) ----
 shot 66.6 fill 0.6
   key 66.6 pos @tower -1.5 1.50 3.2   look @ritler 0 1.3 0.5   mm 35
-  key 71.6 pos @tower -7.6 1.50 3.0   look @ritler 0 1.3 0.5   mm 35
+  key 71.6 pos @tower -9.2 1.50 3.0   look @ritler 0 1.3 0.5   mm 35
 # ---- shot 17: THROUGH THE DOORS (35 mm) - from inside the lobby: the doors slide open, he comes in off the plaza, the
 #      morning behind him; the lens draws back over the marble before him ----
 shot 71.6 fill 0.8
@@ -214,8 +221,8 @@ shot 71.6 fill 0.8
 #      its light at the right edge.
 shot 77.0 fill 0.7
   key 77.0 pos @tower -59.65 1.62 12.95  look @tower -57.6 1.50 11.2   mm 32 focus @ritler fstop 2.0
-  key 79.4 pos @tower -59.65 1.62 12.95  look @tower -58.2 1.55 11.0   mm 32 focus @ritler fstop 2.0
-  key 80.6 pos @tower -59.65 1.62 12.90  look @tower -58.4 1.55 11.0   mm 32 focus @ritler fstop 2.0
+  key 79.4 pos @tower -59.65 1.62 12.95  look @tower -58.2 2.00 11.0   mm 32 focus @ritler fstop 2.0
+  key 80.6 pos @tower -59.65 1.62 12.90  look @tower -58.4 2.00 11.0   mm 32 focus @ritler fstop 2.0
 # ---- shot 19: IN (35 mm) - from the lobby, square to the lift: he steps into the car; its doors close on him ----
 shot 80.6 fill 0.8
   key 80.6 pos @tower -54.2 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.5 fstop 4
@@ -227,7 +234,12 @@ shot 80.6 fill 0.8
 env at 83.4 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 shot 83.4 fill 1.0
   key 83.4 pos @tower -60.40 1.86 11.95   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
-  key 86.0 pos @tower -60.45 1.86 11.90   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
+  key 84.9 pos @tower -60.43 1.86 11.92   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
+# ROUND 10 (the places' session: the car's floor indicator counts during the ride - the owner had not seen it): an insert,
+# his eyes' view up at the digits over the car's doors as they count to 33 (40 mm, from before his face)
+shot 84.9 fill 1.0
+  key 84.9 pos @tower -60.95 1.80 11.40   look @tower -59.95 2.62 11.40   mm 40
+  key 86.0 pos @tower -60.95 1.80 11.40   look @tower -59.95 2.64 11.40   mm 40
 env at 86.0 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 # ---- shot 21: FLOOR 33 - THE CORRIDOR (28 mm), one take: from the corridor's end, the lift's doors open on him and he
 #      walks toward the lens, which backs away before him ----
@@ -235,7 +247,7 @@ env at 86.0 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 #      lamp clips at any). The lens is high now (2.4 m, over the lamp's 2.35): the lamp's image in the mirror lies over
 #      his head, not behind it, and the lens looks down at him a little.
 shot 86.0 fill 0.8
-  key 86.0 pos @tower -55.2 134.62 11.5   look @tower -61.0 133.45 11.4   mm 28 focus @ritler fstop 4
+  key 86.0 pos @tower -55.2 134.62 11.5   look @tower -61.0 133.75 11.4   mm 28 focus @ritler fstop 4
   key 91.6 pos @tower -52.3 134.50 11.5   look @tower -56.5 133.55 11.4   mm 28 focus @ritler fstop 4
 # ---- shot 22: HIS DOOR (28 mm) - from inside the apartment: the door opens and he comes in ----
 #      ROUND 9: it is a pair of leaves that swing in to both sides (tower.doors: hinges at x -54.8 and -53.2); from off the
@@ -244,7 +256,7 @@ shot 86.0 fill 0.8
 env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
 shot 91.6 fill 0.8
   key 91.6 pos @tower -54.0 133.65 16.4   look @tower -54.0 133.45 12.0   mm 28 focus @ritler fstop 4
-  key 95.2 pos @tower -54.0 133.65 17.0   look @tower -54.0 133.40 13.0   mm 28 focus @ritler fstop 4
+  key 95.2 pos @tower -54.0 133.65 18.8   look @tower -54.0 133.40 14.5   mm 28 focus @ritler fstop 4
 # ---- shot 23: AT THE WINDOW (24 mm) - from behind him: he crosses the room to the window, the island below in the
 #      morning light; a slow push; the title; black. He plays on here, inside the apartment ----
 shot 95.2 fill 0.6
@@ -314,28 +326,43 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 43.2 step_out @tower 3.5 0.21 0 yaw -90 2.2
   act 46.7 gaze 0 26 1.5
   act 64.5 gaze 0 2 1.7
-  act 66.4 gaze off 0.8
-  act 66.9 walk 7.0 4.8
+# ROUND 10 (the owner: "Ritler starts from still position each new scene. Weird."): at every cut into a shot he walks in he
+# is already walking in its first frame. He sets off in the shot BEFORE a cut where a walk begins (65.9: the last 0.7 s of
+# his face; 80.0: before the lift's doors, the end of the call shot); where a walk goes on across a cut to another place
+# (71.6, 77.0, 91.6, 95.2) the walk before it is still at his pace at the cut, and the one after it is `moving` - no start,
+# the same pace (1.67 m/s; tests [story] check each cut). The bag he carries off the bus (`carry duffel` from 40.9, unseen
+# inside the bus) stays in his right hand to the apartment.
+  act 40.9 carry duffel
+  act 65.4 gaze off 0.6
+  act 65.9 walk 9.7 6.4
   act 71.6 stand @tower -27.4 0.21 0 yaw -90
-  act 71.7 walk 8.0 5.4
+  act 71.6 walk 9.5 6.0 moving
   act 77.0 stand @tower -55.2 0.22 11.4 yaw -90
-  act 77.1 walk 3.0 2.4
+  act 77.0 walk 3.0 2.1 moving
+# THE PRESS (for the lift's own motion when it lands - `act t press <button anchor> [<s>]`): he stops at 79.1 before the
+# landing's doors of shaft 3; his right finger should press `lobby_call` at 79.2 - 79.5 (the doors answer at 79.4, `lift 3 0`).
+# The floor indicator over those doors is in this shot's picture (above his head, right of the lens's axis).
+#   act 79.2 press lobby_call 0.5
   act 79.4 lift 3 0
-  act 79.6 gaze 0 18 0.8
-  act 80.5 gaze off 0.4
-  act 80.6 walk 2.95 2.2
+  act 79.6 gaze 0 18 0.6
+  act 79.9 gaze off 0.3
+  act 80.0 walk 2.95 2.8
   act 83.4 stand @tower -61.35 0.22 11.4 yaw 90
   act 83.4 door lift_car close
   act 83.5 gaze 0 16 0.6
   act 85.9 gaze off 0.3
   act 86.0 stand @tower -61.35 132.22 11.4 yaw 90
   act 86.4 door floor_car open
-  act 87.2 walk 6.9 4.3
-  act 91.6 stand @tower -54.0 132.22 11.2 yaw 0
-  act 91.8 door apartment_door open
-  act 92.3 walk 3.6 2.9
+  act 87.2 walk 8.0 5.0
+# (his door opens a moment before the cut - it swings in, away from him; he comes to it on the move from 1.4 m before it)
+  act 91.4 door apartment_door open
+  act 91.6 stand @tower -54.0 132.22 10.6 yaw 0
+  act 91.6 walk 6.5 4.2 moving
   act 95.2 stand @tower -53.6 132.22 16.8 yaw 31
-  act 95.6 walk 5.4 4.6
+  act 95.2 walk 5.4 3.8 moving
+# THE BAG SET DOWN in the apartment (the duffel's `put_down`, beside his right foot when he stops by the window, 99.0):
+# waiting for the fix of his forearms after a put-down (they stayed raised forward) - then:
+#   act 99.4 put_down @tower -50.55 132.22 21.6 yaw 31
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43

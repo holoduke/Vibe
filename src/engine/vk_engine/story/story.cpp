@@ -61,6 +61,8 @@ namespace film = game::film;
 
 namespace {
 constexpr float kPreroll = 4.0f;         // black at the start while the place streams in, its grass included (the clock held at 0)
+constexpr float kStreamLead = 3.0f;      // (round 10) seconds before a cut to a far place that the streams load round its lens
+constexpr float kStreamJump = 200.0f;    // ... "far": the next shot's lens this many metres from this one's
 std::string read_text(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return {};
@@ -618,6 +620,19 @@ void VulkanEngine::story_tick(float dt) {
         S.have_view = true;
         // the player goes with the camera, unseen: the world streams, the ear hears, the LODs choose from here
         player_.position = eye - glm::vec3(0.0f, player_.eye_offset_y() - player_.step_smooth_offset, 0.0f);
+        S.cam_pos = player_.position; S.lead = false;
+        // (round 10, the owner: "the first drone shot ... you see popping in of objects like rocks. Preload?") Within
+        // kStreamLead s of a cut to a lens more than kStreamJump m off, the streams load round the next shot's first lens
+        // (the cut into the coast drone shot jumped 3.5 km: the road's mesh, the cliff, the posts and the grass came in over
+        // 1.5 s of the shot). Only the polls see that place - story_stream_lead_end puts him back before the rest.
+        if (const size_t nx = size_t(S.cam.shot + 1); S.cam.shot >= 0 && nx < S.seq.shots.size() && S.seq.shots[nx].t - S.t < kStreamLead) {
+            const st::CamOut n = st::camera_at(S.seq, S.seq.shots[nx].t + 0.001f, resolve);
+            if (n.valid && glm::distance(n.eye, eye) > kStreamJump) {
+                S.lead = true;
+                S.lead_pos = n.eye - glm::vec3(0.0f, player_.eye_offset_y(), 0.0f);
+                player_.position = S.lead_pos;
+            }
+        }
         prev_player_position_ = player_.position;
         player_.velocity = glm::vec3(0.0f);
         player_.yaw = film::yaw_of(fwd); player_.pitch = film::pitch_of(fwd);
@@ -803,6 +818,13 @@ float VulkanEngine::story_dof(float& focus, float& aperture, float& radius, floa
     return 1.0f;
 }
 float VulkanEngine::story_blur_reach() const { return story_active() ? story_->seq.look_v("blur_reach", 1.0f) : 1.0f; }
+
+// (round 10) after the streams' polls (game_loop.cpp loop_upkeep): the player back at this shot's lens, for the shadows, the ear, the doors
+// and the picture, when story_tick had put him at the next shot's for the streams
+void VulkanEngine::story_stream_lead_end() {
+    if (!story_active() || !story_->lead) return;
+    player_.position = story_->cam_pos; prev_player_position_ = player_.position;
+}
 
 bool VulkanEngine::story_view(glm::vec3& eye, glm::mat4& view, float& fov) const {
     if (!story_active() || !story_->have_view) return false;

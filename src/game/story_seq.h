@@ -65,7 +65,8 @@
 //                                      the player: gaze <yaw deg> <pitch deg> [<s>] - the head turns there over s seconds
 //                                      (default kGazeBlend), eased in and out, and holds | gaze off [<s>] - back to the clip's own
 //                                      | seat <place> [yaw <deg>] - from t he sits there | stand <place> [yaw <deg>] - from t he
-//                                      STANDS there, his feet at the place | walk <m> <s> - he walks that far ahead in s seconds
+//                                      STANDS there, his feet at the place | walk <m> <s> [moving] - he walks that far ahead in s seconds
+//                                      (`moving`: already at his pace at t - a cut on the move; only the stop eased)
 //                                      a bus: speed <m/s> [<s>] - its speed changes to that over s seconds (0 stops it: rail_run)
 //                                      | doors <0|1> - its doors shut / open
 //                                      | dust <k> - the dust in its wake x k from t on (0: none - on a clean road)
@@ -391,6 +392,8 @@ inline Seq parse(const std::string& text) {
             } else {
                 if (i < w.size() && num(w[i], X.a)) { ++i; ++X.n; }
                 if (i < w.size() && num(w[i], X.b)) { ++i; ++X.n; }
+                // (round 10: `walk <m> <s> moving` - already walking at t, at his pace from the first frame: a cut on the move)
+                if (X.what == "walk" && i < w.size() && w[i] == "moving") { X.word = w[i]; ++i; }
             }
             S.actors.back().acts.push_back(X);
         } else err("unknown statement '" + k + "'");
@@ -552,9 +555,13 @@ inline Stance stance_at(const Actor& A, float t) {
             else { z = Stance{}; z.mode = 2; z.at = X; }
         }
         else if (z.mode == 2 && X->a > 0.0f && X->b > 1e-3f) {
-            const float m = X->a, s = X->b, e = std::min(kWalkEase, 0.5f * s), vc = m / (s - e), u = t - X->t;
+            // (`moving`: no start - at his pace from t, only the stop eased; m = vc (s - e/2))
+            const bool mv = X->word == "moving";
+            const float m = X->a, s = X->b, e = std::min(kWalkEase, 0.5f * s), vc = m / (mv ? s - 0.5f * e : s - e), u = t - X->t;
             float d = m, v = 0.0f;
-            if (u < e) { d = 0.5f * vc * u * u / e; v = vc * u / e; }
+            if (mv && u < s - e) { d = vc * u; v = vc; }
+            else if (mv && u < s) { d = m - 0.5f * vc * (s - u) * (s - u) / e; v = vc * (s - u) / e; }
+            else if (u < e) { d = 0.5f * vc * u * u / e; v = vc * u / e; }
             else if (u < s - e) { d = vc * (u - 0.5f * e); v = vc; }
             else if (u < s) { d = m - 0.5f * vc * (s - u) * (s - u) / e; v = vc * (s - u) / e; }
             z.walked += d; z.speed = v;

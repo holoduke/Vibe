@@ -60,6 +60,10 @@ struct VulkanEngine::StoryState {
     game::story::CamOut cam;
     int last_shot = -1;
     glm::vec3 eye{0.0f}; glm::mat4 view{1.0f}; float fov = 40.0f; bool have_view = false;
+    // (round 10) THE STREAMS LEAD THE CUT: within kStreamLead s of a cut to a place far off, the world's streams (game_loop.cpp
+    // loop_upkeep, its polls) load round the NEXT shot's lens - the player is put there for them and back at the lens
+    // after them (story_stream_lead_end), so the shadows, the ear and the picture stay with this shot
+    bool lead = false; glm::vec3 lead_pos{0.0f}, cam_pos{0.0f};
     // sound
     size_t next_cue = 0;
     float  place_cue_t = -1.0f;         // (round 8) the clock up to which the place cues (act lift / act door) are done

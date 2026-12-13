@@ -2949,6 +2949,7 @@ private:
     bool      story_active() const;
     void      story_input(InputFrame& in, float dt);          // its keys (skip); the game's are blanked while it runs
     void      story_tick(float dt);                           // the clock, the actors, the cues, the camera
+    void      story_stream_lead_end();                        // (game_loop.cpp, after the streams' polls) the player back at the lens after the streams loaded round the next shot
     void      story_actors(float dt);
     void      story_env();                                    // (game_loop.cpp, after apply_environment) the scene's sun, clouds, haze
     bool      story_view(glm::vec3& eye, glm::mat4& view, float& fov) const;   // (world_render.cpp) the scene's camera

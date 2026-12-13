@@ -549,6 +549,33 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
 }
 
+TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the intro's walks are in motion at their cuts", "[story]") {
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n"
+                        " act 1 stand 0 0 0\n act 2 walk 6 4 moving\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& R = S.actors[0];
+    const float vc = 6.0f / (4.0f - 0.5f * kWalkEase);
+    CHECK_THAT(stance_at(R, 2.0f).speed, WithinAbs(vc, 1e-4));        // at his pace from its first instant
+    CHECK_THAT(stance_at(R, 2.0f).walked, WithinAbs(0.0, 1e-5));
+    CHECK_THAT(stance_at(R, 3.0f).walked, WithinAbs(vc, 1e-4));
+    CHECK_THAT(stance_at(R, 6.5f).walked, WithinAbs(6.0, 1e-4));       // all of it at the end, the stop eased
+    CHECK(stance_at(R, 6.5f).speed == 0.0f);
+    float prev = 0.0f; bool grows = true;
+    for (float t = 2.0f; t <= 6.5f; t += 0.05f) { const float w = stance_at(R, t).walked; grows = grows && w >= prev - 1e-5f; prev = w; }
+    CHECK(grows);
+    // the intro (round 10, the owner: "Ritler starts from still position each new scene"): at every cut into a shot he
+    // walks in, he is already walking in its first frame
+    const Seq I = parse(read("assets/story/intro.seq"));
+    REQUIRE(I.errors.empty());
+    const Actor& IR = I.actors[size_t(I.actor("ritler"))];
+    for (float cut : { 66.6f, 71.6f, 77.0f, 80.6f, 91.6f, 95.2f }) {
+        INFO("cut " << cut);
+        CHECK(stance_at(IR, cut + 0.001f).speed > 1.0f);
+        CHECK(stance_at(IR, cut - 0.02f).speed > 1.0f);                // ... and was in the shot before
+    }
+}
+
 TEST_CASE("story: a place's lift and doors on cue (act lift / act door), in time order, each once", "[story]") {
     const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
                         "actor m mark at 0 0 0\n act 9 door apartment_door open\n act 4 lift 3 0\n"
