@@ -15,6 +15,12 @@
 // GRAMMAR (one statement per line; # starts a comment; times in seconds from the scene's start):
 //   scene <name>                       length <seconds>                anchor <x> <z> <heading deg>
 //   env hour <h> sun <elev deg> <azimuth deg from the anchor's forward, + to the right> clouds <0..1> haze <k> dry
+//   env at <t> hour .. [sun ..] [clouds ..] [haze ..] [dry] [rain <0..1>] [exposure <EV>]   (2026-12-13, part 2) the light and weather FROM t on
+//                                      (a flashback's night and rain, and back: env_now); `rain`: it rains that hard under a closed
+//                                      deck and the ground is wet; without `sun` the clock's own sun or moon of that hour;
+//                                      `exposure`: the lens's compensation while it is in force (else `look exposure`)
+//   lightning <t>                      a strike at t: the sky's flash and a bolt far ahead of the lens (its thunder is a `sound`)
+//   handover <place> [yaw <deg>]       where the player stands when the scene is over (default: where he was)
 //   look <key> <value> ...             the camera profile: motion_blur, flare, glare, grain, vignette, shafts, bloom,
 //                                      exposure (EV), dust (the bus's dust x), fill, key, sun_disc, fog (x), mist (the low
 //                                      mist on water and land, 0..3), fog_falloff (1/m)
@@ -30,11 +36,19 @@
 //                                      (a `focus ` key followed by a `focus ` key: the focus is pulled from a to b between them)
 //     key <t> pos <place> look <place> [mm <focal length>] [focus <metres | @actor>] [fstop <N>]
 //   music <t> <file> [vol <v>] [fade <s>]                music_stop <t> [fade <s>]
+//   music_vol <t> <v> [fade <s>]       the music's volume from t on, eased over s seconds (under a voice-over)
 //   sound <t> <file> [at <place> | follow @actor] [vol <v>] [ref <m>] [loop] [until <t>]   (follow: a moving source, Doppler;
 //                                      ref: a placed sound's reference distance - larger carries further)| follow @actor] [vol <v>] [loop] [until <t>]   (follow: a moving source, Doppler)
 //   actor <name> <kind> [at <place>] [yaw <deg>] [path <place> <place> ... ] [speed <m/s>] [start <t>] [look <n>]
-//         [road <id> <lane m> <from m> <to m>] [outfit <name>] [gaze <yaw deg> <pitch deg>]   (on rails along a road of the network: its centre line from chainage
-//                                               `from` to `to`, `lane` metres right of it in the way it goes)
+//         [road <id> <lane m> <from m> <to m> [by <actor>]] [outfit <name>] [gaze <yaw deg> <pitch deg>] [level <y>]
+//                                              (on rails along a road of the network: its centre line from chainage
+//                                               `from` to `to`, `lane` metres right of it in the way it goes; `by <actor>`: the two
+//                                               chainages count from the road's point nearest that actor - a place's own road
+//                                               without knowing its metres. `level <y>`: the actor's origin at that height of the
+//                                               world instead of on the ground - a `mark` on a place's slab)
+//     more kinds (2026-12-13, part 2): `mark` - nothing drawn, a fixed frame for places (`@tower r u f`: with yaw 0 right is east,
+//     forward north); `car` - a parked saloon; `shroud` - a covered shape lying on the ground. A bus that has not started yet
+//     (before `start`) is not in the scene, as one past its rails' end.
 //     kinds: bus (on rails: path or road), lizard, stone, and two SEATED PEOPLE (2026-12-11, the bus interior): `player`
 //     (the player's own body, his model and outfit - Ritler) and `passenger` (a person of the NPC world's, `look` its
 //     appearance byte: npc::View::look). A seated one's `at` is its SEAT POINT (where the pelvis rests; ` r u f` rides
@@ -47,6 +61,10 @@
 //                                      at <place> [yaw <deg>] | peek <m> <s> | bob <n> <s> (push-ups)
 //                                      the player: gaze <yaw deg> <pitch deg> [<s>] - the head turns there over s seconds
 //                                      (default kGazeBlend), eased in and out, and holds | gaze off [<s>] - back to the clip's own
+//                                      | seat <place> [yaw <deg>] - from t he sits there | stand <place> [yaw <deg>] - from t he
+//                                      STANDS there, his feet at the place | walk <m> <s> - he walks that far ahead in s seconds
+//                                      a bus: speed <m/s> [<s>] - its speed changes to that over s seconds (0 stops it: rail_run)
+//                                      | doors <0|1> - its doors shut / open
 //   end <t>                            the scene hands over at t (default: length)
 // A place is three numbers or `@actor r u f`. Unknown words are errors with their line (Seq::errors).
 #include <algorithm>
@@ -91,23 +109,25 @@ struct Card { float t0 = 0, t1 = 0, fade = 1; std::string text; float cps = 0; }
 struct Fade { float t = 0, dur = 1; glm::vec3 col{0.0f}; int mode = 0; };       // mode 0 in, 1 out, 2 flash
 struct Letterbox { float t = 0; float aspect = 0; float fade = 0; };            // aspect 0: off
 struct Cue {
-    float t = 0; int kind = 0;        // 0 music, 1 music_stop, 2 sound
+    float t = 0; int kind = 0;        // 0 music, 1 music_stop, 2 sound, 3 music_vol
     std::string file; float vol = 1, fade = 0, until = -1, ref = 0; bool loop = false;      // (ref > 0: a placed sound's own reference distance, metres)
     bool positional = false; Place at; int follow = -1; std::string follow_name;
 };
 struct Act { float t = 0; std::string what; float a = 0, b = 0; Place at; bool has_at = false; float yaw = 0; bool has_yaw = false;
-             float c = -1.0f; bool off = false; };      // (gaze: a yaw, b pitch, c the blend's seconds (< 0: kGazeBlend); off: the look let go)
+             float c = -1.0f; bool off = false; int n = 0; };      // (n: how many numbers the line gave)      // (gaze: a yaw, b pitch, c the blend's seconds (< 0: kGazeBlend); off: the look let go)
 struct Actor {
     std::string name, kind;
     Place at; float yaw = 0;          // degrees in the scene's frame
     std::vector<Place> path; float speed = 0, start = 0;
     std::string road; float road_lane = 0, road_s0 = 0, road_s1 = 0;     // on rails along a road (instead of path)
+    std::string road_by;                                                // ... its chainages counted from the road's point nearest this actor ("" the road's own metres)
+    bool has_level = false; float level = 0;                            // its origin at this height of the world (not on the ground)
     int look = -1;                                                      // a passenger: its appearance (npc::View::look); -1 the scene's choice
     std::string outfit;                                                 // the player: the outfit he wears in the scene ("" his own as he is)
     bool has_gaze = false; float gaze_yaw = 0, gaze_pitch = 0;          // the player: his head held turned from the start (degrees)
     std::vector<Act> acts;
 };
-struct Env { float hour = -1, sun_elev = -100, sun_az = 0, clouds = -1, haze = -1; bool dry = false; };
+struct Env { float hour = -1, sun_elev = -100, sun_az = 0, clouds = -1, haze = -1; bool dry = false; float rain = 0; float t = 0; float exposure = -100; };      // (t: an `env at`'s time)
 struct LookKV { std::string key; float v = 0; };
 
 struct Seq {
@@ -115,6 +135,9 @@ struct Seq {
     float length = 0, end = -1;
     float ax = 0, az = 0, heading = 0;          // the anchor
     Env env;
+    std::vector<Env> envs;                      // `env at <t>`: the light and weather from t on, in time order
+    std::vector<float> lightning;               // strikes (seconds)
+    bool has_handover = false; Place handover; float handover_yaw = 0;      // where the player stands after the scene
     std::vector<LookKV> look;
     std::vector<Letterbox> boxes;
     std::vector<Fade> fades;
@@ -179,14 +202,28 @@ inline Seq parse(const std::string& text) {
         else if (k == "end" && w.size() >= 2 && num(w[1], a)) S.end = a;
         else if (k == "anchor" && w.size() >= 4 && num(w[1], a) && num(w[2], b) && num(w[3], c)) { S.ax = a; S.az = b; S.heading = c; }
         else if (k == "env") {
-            for (size_t i = 1; i < w.size(); ++i) {
-                if (w[i] == "hour" && i + 1 < w.size() && num(w[i + 1], a)) { S.env.hour = a; ++i; }
-                else if (w[i] == "sun" && i + 2 < w.size() && num(w[i + 1], a) && num(w[i + 2], b)) { S.env.sun_elev = a; S.env.sun_az = b; i += 2; }
-                else if (w[i] == "clouds" && i + 1 < w.size() && num(w[i + 1], a)) { S.env.clouds = a; ++i; }
-                else if (w[i] == "haze" && i + 1 < w.size() && num(w[i + 1], a)) { S.env.haze = a; ++i; }
-                else if (w[i] == "dry") S.env.dry = true;
+            // (`env at <t> ..`: from t on - a whole setting of its own, not laid over the scene's first)
+            Env timed; size_t i = 1;
+            const bool at = w.size() >= 3 && w[1] == "at";
+            if (at) { if (!num(w[2], timed.t)) { err("env at: needs a time"); continue; } i = 3; }
+            Env& E = at ? timed : S.env;
+            for (; i < w.size(); ++i) {
+                if (w[i] == "hour" && i + 1 < w.size() && num(w[i + 1], a)) { E.hour = a; ++i; }
+                else if (w[i] == "sun" && i + 2 < w.size() && num(w[i + 1], a) && num(w[i + 2], b)) { E.sun_elev = a; E.sun_az = b; i += 2; }
+                else if (w[i] == "clouds" && i + 1 < w.size() && num(w[i + 1], a)) { E.clouds = a; ++i; }
+                else if (w[i] == "haze" && i + 1 < w.size() && num(w[i + 1], a)) { E.haze = a; ++i; }
+                else if (w[i] == "rain" && i + 1 < w.size() && num(w[i + 1], a)) { E.rain = std::clamp(a, 0.0f, 1.0f); ++i; }
+                else if (w[i] == "exposure" && i + 1 < w.size() && num(w[i + 1], a)) { E.exposure = a; ++i; }
+                else if (w[i] == "dry") E.dry = true;
                 else err("env: unknown '" + w[i] + "'");
             }
+            if (at) S.envs.push_back(timed);
+        } else if (k == "lightning" && w.size() >= 2 && num(w[1], a)) S.lightning.push_back(a);
+        else if (k == "handover") {
+            size_t i = 1;
+            if (!place(w, i, S.handover)) { err("handover: needs a place"); continue; }
+            S.has_handover = true;
+            if (i + 1 < w.size() && w[i] == "yaw") num(w[i + 1], S.handover_yaw);
         } else if (k == "look") {
             for (size_t i = 1; i + 1 < w.size(); i += 2) {
                 if (!num(w[i + 1], a)) { err("look: " + w[i] + " needs a number"); break; }
@@ -249,6 +286,10 @@ inline Seq parse(const std::string& text) {
             Cue Q; Q.t = a; Q.kind = 1;
             if (w.size() >= 4 && w[2] == "fade") num(w[3], Q.fade);
             S.cues.push_back(Q);
+        } else if (k == "music_vol" && w.size() >= 3 && num(w[1], a) && num(w[2], b)) {
+            Cue Q; Q.t = a; Q.kind = 3; Q.vol = b;
+            if (w.size() >= 5 && w[3] == "fade") num(w[4], Q.fade);
+            S.cues.push_back(Q);
         } else if (k == "sound" && w.size() >= 3 && num(w[1], a)) {
             Cue Q; Q.t = a; Q.kind = 2; Q.file = w[2];
             bool ok = true;
@@ -276,24 +317,28 @@ inline Seq parse(const std::string& text) {
                 else if (x == "look" && i < w.size()) { float v = 0; ok = num(w[i++], v) && v >= 0.0f && v < 256.0f; A.look = int(v); }
                 else if (x == "outfit" && i < w.size()) A.outfit = w[i++];
                 else if (x == "gaze" && i + 2 <= w.size()) { ok = num(w[i], A.gaze_yaw) && num(w[i + 1], A.gaze_pitch); A.has_gaze = ok; i += 2; }
-                else if (x == "road" && i + 4 <= w.size()) { A.road = w[i]; ok = num(w[i + 1], A.road_lane) && num(w[i + 2], A.road_s0) && num(w[i + 3], A.road_s1); i += 4; }
+                else if (x == "road" && i + 4 <= w.size()) {
+                    A.road = w[i]; ok = num(w[i + 1], A.road_lane) && num(w[i + 2], A.road_s0) && num(w[i + 3], A.road_s1); i += 4;
+                    if (ok && i + 1 < w.size() && w[i] == "by") { A.road_by = w[i + 1]; i += 2; }
+                }
+                else if (x == "level" && i < w.size()) { ok = num(w[i++], A.level); A.has_level = ok; }
                 else if (x == "path") {
                     Place p;
                     while (i < w.size() && w[i] != "speed" && w[i] != "start" && w[i] != "yaw" && w[i] != "at" && w[i] != "road" && w[i] != "look"
-                           && w[i] != "outfit" && w[i] != "gaze") {
+                           && w[i] != "outfit" && w[i] != "gaze" && w[i] != "level") {
                         if (!place(w, i, p)) { ok = false; break; }
                         A.path.push_back(p);
                     }
                 } else ok = false;
             }
-            if (!ok) { err("actor: <name> <kind> [at <place>] [yaw deg] [path <place>...] [road id lane from to] [speed m/s] [start t] [look n] [outfit name] [gaze yaw pitch]"); continue; }
+            if (!ok) { err("actor: <name> <kind> [at <place>] [yaw deg] [path <place>...] [road id lane from to [by actor]] [speed m/s] [start t] [look n] [outfit name] [gaze yaw pitch] [level y]"); continue; }
             S.actors.push_back(A);
         } else if (k == "act" && w.size() >= 3 && num(w[1], a)) {
             if (S.actors.empty()) { err("act before any actor"); continue; }
             Act X; X.t = a; X.what = w[2];
             size_t i = 3;
-            if (X.what == "at") {
-                if (!place(w, i, X.at)) { err("act at: needs a place"); continue; }
+            if (X.what == "at" || X.what == "seat" || X.what == "stand") {
+                if (!place(w, i, X.at)) { err("act " + X.what + ": needs a place"); continue; }
                 X.has_at = true;
                 if (i + 1 < w.size() && w[i] == "yaw" && num(w[i + 1], X.yaw)) X.has_yaw = true;
             } else if (X.what == "gaze") {           // (gaze <yaw> <pitch> [<s>] | gaze off [<s>])
@@ -303,8 +348,8 @@ inline Seq parse(const std::string& text) {
                 if (ok && i < w.size()) ok = num(w[i++], X.c) && X.c >= 0.0f;
                 if (!ok || i < w.size()) { err("act gaze: <yaw deg> <pitch deg> [<s>] or off [<s>]"); continue; }
             } else {
-                if (i < w.size()) num(w[i++], X.a);
-                if (i < w.size()) num(w[i++], X.b);
+                if (i < w.size() && num(w[i], X.a)) { ++i; ++X.n; }
+                if (i < w.size() && num(w[i], X.b)) { ++i; ++X.n; }
             }
             S.actors.back().acts.push_back(X);
         } else err("unknown statement '" + k + "'");
@@ -323,7 +368,13 @@ inline Seq parse(const std::string& text) {
         res(Q.at);
         if (!Q.follow_name.empty() && (Q.follow = S.actor(Q.follow_name)) < 0) S.errors.push_back("no actor '" + Q.follow_name + "'");
     }
-    for (auto& A : S.actors) { res(A.at); for (auto& p : A.path) res(p); for (auto& X : A.acts) res(X.at); }
+    for (auto& A : S.actors) {
+        res(A.at); for (auto& p : A.path) res(p); for (auto& X : A.acts) res(X.at);
+        if (!A.road_by.empty() && S.actor(A.road_by) < 0) S.errors.push_back("no actor '" + A.road_by + "'");
+    }
+    if (S.has_handover) res(S.handover);
+    std::stable_sort(S.envs.begin(), S.envs.end(), [](const Env& x, const Env& y) { return x.t < y.t; });
+    std::sort(S.lightning.begin(), S.lightning.end());
     for (auto& H : S.shots) {
         std::stable_sort(H.keys.begin(), H.keys.end(), [](const CamKey& x, const CamKey& y) { return x.t < y.t; });
         if (H.keys.empty()) S.errors.push_back("shot at " + std::to_string(H.t) + " has no keys");
@@ -365,6 +416,77 @@ inline Gaze gaze_at(const Actor& A, float t) {
         from = now; to = next; t0 = X->t; dur = X->c >= 0.0f ? X->c : kGazeBlend;
     }
     return at(t);
+}
+
+// ---- the light and weather at a time (2026-12-13, part 2: the flashback's night and rain) --------------------------------
+// Which setting is in force at t: -1 the scene's own `env`, else the last `env at` whose time has come.
+inline int env_index(const Seq& S, float t) {
+    int k = -1;
+    for (size_t i = 0; i < S.envs.size(); ++i) if (S.envs[i].t <= t) k = int(i);
+    return k;
+}
+inline const Env& env_now(const Seq& S, float t) { const int k = env_index(S, t); return k < 0 ? S.env : S.envs[size_t(k)]; }
+
+// ---- a bus's way along its rails (part 2: it pulls up at the tower, stands, drives on) -------------------------------------
+// How far along its rails it is at t and how fast: `speed` from `start` on (before `start`: a negative distance - it is
+// not in the scene yet), and each `act t speed <v> [<s>]` changes the speed to v evenly over s seconds (at once without s).
+struct RailRun { float dist = 0.0f, speed = 0.0f; };
+inline RailRun rail_run(const Actor& A, float t) {
+    RailRun r; r.speed = A.speed; r.dist = (t - A.start) * A.speed;
+    if (t <= A.start) return r;
+    std::vector<const Act*> acts;
+    for (const Act& X : A.acts) if (X.what == "speed" && X.t >= A.start) acts.push_back(&X);
+    if (acts.empty()) return r;
+    std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
+    float tc = A.start, v = A.speed, d = 0.0f;
+    for (size_t i = 0; i < acts.size(); ++i) {
+        const Act& X = *acts[i];
+        if (t <= X.t) break;
+        d += v * (X.t - tc); tc = X.t;
+        // (the change runs to its end, or to the next act's time when that comes first)
+        const float full = X.n >= 2 ? std::max(X.b, 0.0f) : 0.0f;
+        const float end = std::min({ X.t + full, t, i + 1 < acts.size() ? acts[i + 1]->t : 1e30f });
+        if (full > 1e-4f) {
+            const float u = (end - X.t) / full, v1 = v + (X.a - v) * u;
+            d += 0.5f * (v + v1) * (end - X.t);
+            v = v1;
+        } else v = X.a;
+        tc = end;
+    }
+    r.dist = d + v * (t - tc); r.speed = v;
+    return r;
+}
+// A bus's doors at t: open after an `act t doors 1`, shut after `doors 0` (and before any).
+inline bool doors_open(const Actor& A, float t) {
+    float last = -1e30f; bool open = false;
+    for (const Act& X : A.acts) if (X.what == "doors" && X.t <= t && X.t >= last) { last = X.t; open = X.a > 0.5f; }
+    return open;
+}
+
+// ---- the player actor: seated, standing, walking (part 2: Ritler on the pavement at the tower) ----------------------------
+// What he does at t: seated at the actor's own `at` (mode 0), seated where an `act t seat <place>` puts him (1), or STANDING
+// where an `act t stand <place>` puts him (2) - `at` is that act. Standing, each `act t walk <m> <s>` since takes him m
+// metres ahead in s seconds: `walked` so far, `speed` now (he starts and stops over kWalkEase seconds, not at once).
+constexpr float kWalkEase = 0.6f;
+struct Stance { int mode = 0; const Act* at = nullptr; float walked = 0.0f, speed = 0.0f; };
+inline Stance stance_at(const Actor& A, float t) {
+    Stance z;
+    std::vector<const Act*> acts;
+    for (const Act& X : A.acts) if ((X.what == "seat" || X.what == "stand" || X.what == "walk") && X.t <= t) acts.push_back(&X);
+    std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
+    for (const Act* X : acts) {
+        if (X->what == "seat") { z = Stance{}; z.mode = 1; z.at = X; }
+        else if (X->what == "stand") { z = Stance{}; z.mode = 2; z.at = X; }
+        else if (z.mode == 2 && X->a > 0.0f && X->b > 1e-3f) {
+            const float m = X->a, s = X->b, e = std::min(kWalkEase, 0.5f * s), vc = m / (s - e), u = t - X->t;
+            float d = m, v = 0.0f;
+            if (u < e) { d = 0.5f * vc * u * u / e; v = vc * u / e; }
+            else if (u < s - e) { d = vc * (u - 0.5f * e); v = vc; }
+            else if (u < s) { d = m - 0.5f * vc * (s - u) * (s - u) / e; v = vc * (s - u) / e; }
+            z.walked += d; z.speed = v;
+        }
+    }
+    return z;
 }
 
 // ---- levels at a time -----------------------------------------------------------------------------------------
@@ -434,7 +556,11 @@ inline float fade_level(const Seq& S, float t, glm::vec3& col) {
         const float u = (t - F.t) / F.dur;
         float k = 0.0f;
         if (F.mode == 0) k = u < 0.0f ? (t < F.t ? 1.0f : 0.0f) : 1.0f - smooth01(u);   // (before an "in": still covered)
-        else if (F.mode == 1) k = u <= 0.0f ? 0.0f : smooth01(u);
+        else if (F.mode == 1) {
+            k = u <= 0.0f ? 0.0f : smooth01(u);
+            // (2026-12-13: an "out" holds the colour until a later "in" begins - the scene goes on after a dip to black or white)
+            for (const auto& G : S.fades) if (G.mode == 0 && G.t >= F.t && t >= G.t) k = 0.0f;
+        }
         else k = (u <= 0.0f || u >= 1.0f) ? 0.0f : (u < 0.12f ? smooth01(u / 0.12f) : 1.0f - smooth01((u - 0.12f) / 0.88f));
         if (F.mode == 0 && F.t > 0.05f && t < F.t) k = 0.0f;                                // (a later "in" only covers from its out)
         if (k > best) { best = k; col = F.col; }

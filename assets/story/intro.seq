@@ -1,11 +1,13 @@
-# THE INTRO, PART 1: the road between the power station and the airbase, the lizard, the bus; inside the bus along the
-# bay (Ritler by the window); two drone shots.
+# THE INTRO, PART 1 (0 - 33.4 s): the road between the power station and the airbase, the lizard, the bus; inside the bus
+# along the bay (Ritler by the window); two drone shots.
+# PART 2 (33.4 - 78 s, 2026-12-13): the bus comes to the tower, Ritler gets off and looks up at it; the flashback - the
+# castle car park, a night of rain; back at the tower he walks to its door. His voice-over runs from 16.5 s to 75 s.
 # (grammar: src/game/story_seq.h; rules: docs/ARCHITECTURE.md "Story and cutscenes")
 # Where the bus is when (it runs 24 m/s on power_station/access from chainage 151000, 7.8 s before the clock):
 #   t 10.5 at the stone (s 151440) - t 15.8 .. 23.3 along the bay's west shore, the water on its right (s 151570 .. 151750)
 #   - t 23.3 .. 28.3 toward the bend at the bay's head - t 28.3 .. 33.3 round it, along the north shore (s 151870 .. 151990)
 scene intro
-length 33.5
+length 78
 # the access road to the power station, its last straight in the open land before the station; looking north along it
 anchor 1385 -2996 0
 # a dry, mild December morning (2026-12-11, intro3: "more in the morning"): the clock at 6.2, the sun 2.4 degrees up -
@@ -95,8 +97,109 @@ shot 28.3
 
 fade 32.2 1.2 black out
 
+# =====================================================================================================================
+# PART 2 (2026-12-13, agent "story2"). Two fixed frames, `mark` actors (declared with the actors below):
+#   @tower r u f   the tower's plot (tools/tower/make_tower.py's own numbers): r east, f north, u over the plot's level (66).
+#                  The tower's axis is at (-52, 0), its door in the east face at r -29; pavers (u 0.20) from there east to
+#                  the car park (r 4 .. 104); the lay-by before the door r -7 .. 4; the car park's west aisle r 4 .. 8.5.
+#   @lot r u f     the castle car park's slab (26 m x 22 m, its top at 44.46): r east, f north from its middle. Bays along
+#                  the north and south kerbs, the aisle between (f -5.3 .. 5.3); two lamps on the south kerb at r +-6.5.
+# The voice-over's pauses (scene seconds): 33.5 - 35.2, 42.7 - 44.6, 52.5 - 53.5, 60.1 - 61.0, 65.3 - 66.9; it ends at 74.9.
+# =====================================================================================================================
+# the dip to black is the journey; the picture comes back on the south highway - later in the morning: the sun 7 degrees
+# up in the east-north-east, on the tower's east face and behind the lens of the shots that look at it
+env at 33.4 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
+fade 34.3 1.3 black in
+
+# ---- shot 8: DRONE toward the tower (28 mm) - low behind the bus on the south highway, the tower ahead to its right, the
+#      low sun behind the lens on its glass. The drone rides in the bus's frame and closes in 10 m; the lens stays on the
+#      tower's foot, a fixed point (a lens on the bus would swing with every bend) ----
+shot 33.4
+  key 33.4 pos @bus2 2.5 6.5 -48   look @tower -52 45 0   mm 28
+  key 38.5 pos @bus2 2.0 5.5 -38   look @tower -52 50 0   mm 28
+
+# ---- shot 9: THE ARRIVAL (28 mm, held by hand) - from the pavers north of the door's way, looking south-east along the
+#      bus as it comes down the car park's west aisle and pulls up, its door before the paved way to the tower; the car
+#      park and the land south of it in the low sun behind. It stops at 41.6; the doors open ----
+shot 38.5 handheld 0.35
+  key 38.5 pos @tower -5.5 1.50 9.0   look @tower 5.2 1.6 1.0   mm 28
+  key 42.4 pos @tower -5.3 1.50 8.6   look @tower 5.2 1.6 0.6   mm 28
+
+# ---- shot 10: RITLER ON THE PAVEMENT (50 mm, f/2.8) - chest up, from the tower's side: he stands where he got off, the
+#      bus a wall behind him; its doors shut, it pulls away to the right and the morning opens behind him. He looks up.
+#      A bounce card from the lens's side (the sun is behind him to his right). The lens looks south-east, the sun out of it ----
+shot 42.4 handheld 0.3 fill 1.0
+  key 42.4 pos @tower 1.0 1.64 1.9   look @tower 3.5 1.66 0.0   mm 50 focus @ritler fstop 2.8
+  key 46.0 pos @tower 1.2 1.66 1.7   look @tower 3.5 1.70 0.0   mm 50 focus @ritler fstop 2.8
+
+# ---- shot 11: UP THE FACADE (24 mm) - from low behind him: his head and shoulders at the picture's foot, the tower
+#      rising over him; the lens tilts up its glass ----
+shot 46.0
+  key 46.0 pos @tower 4.9 0.95 -0.9   look @tower -52 30 0   mm 24
+  key 48.6 pos @tower 4.9 0.95 -0.9   look @tower -52 78 0   mm 24
+
+# ---- shot 12: HIS FACE (65 mm, f/2.8), from below his eye line on his shadow side, a slow push; he looks up at the tower -
+#      and the picture burns out to white: the flashback ----
+shot 48.6 handheld 0.25 fill 1.1
+  key 48.6 pos @tower 2.05 1.76 0.45   look @tower 3.5 1.88 0.0   mm 65 focus @ritler fstop 2.8
+  key 51.0 pos @tower 2.25 1.77 0.40   look @tower 3.5 1.88 0.0   mm 65 focus @ritler fstop 2.8
+fade 50.6 0.4 white out
+
+# ---- THE FLASHBACK (51.0 - 63.3): three weeks ago, the car park below the castle, a night of rain. The white holds for
+#      nearly a second while the place comes in. Her saloon stands askew in the aisle, a covered shape on the ground beside it.
+env at 51.0 hour 23.4 clouds 1 haze 2.2 rain 0.85 exposure 0.9
+fade 51.9 0.9 white in
+# ---- shot 13: wide (32 mm) from the gate's corner across the wet asphalt toward the lamps: the car's dark side, the shape
+#      before it; a slow push. Lightning at 52.9 ----
+shot 51.0
+  key 51.0 pos @lot 10.5 1.60 7.5   look @lot -4.0 0.9 -1.5   mm 32
+  key 56.2 pos @lot 9.2 1.55 6.7    look @lot -4.0 0.9 -1.5   mm 32
+lightning 52.9
+# ---- shot 14: close and low (50 mm, f/2.8) - the sheet's edge and form at the picture's side, the rain on the asphalt,
+#      the car's flank behind; a slow push-in. Lightning again at 60.5 - and white ----
+shot 56.2 fill 0.45
+  key 56.2 pos @lot -1.7 0.34 2.45   look @lot -3.7 0.24 0.25   mm 50 focus 2.6 fstop 2.8
+  key 63.3 pos @lot -2.1 0.31 1.95   look @lot -3.7 0.24 0.25   mm 50 focus 2.1 fstop 2.8
+lightning 60.5
+fade 62.95 0.35 white out
+
+# ---- back at the tower, the same morning ----
+env at 63.3 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
+fade 64.0 0.8 white in
+# ---- shot 15: his face again, closer (75 mm): his eyes come down from the tower ----
+shot 63.3 handheld 0.25 fill 1.1
+  key 63.3 pos @tower 2.2 1.78 0.40   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
+  key 66.6 pos @tower 2.3 1.78 0.38   look @tower 3.5 1.88 0.0   mm 75 focus @ritler fstop 2.8
+# ---- shot 16: BEFORE THE TOWER (28 mm) - from behind him on the paved way: his back, the way between its bollards, the
+#      tower's foot and its lit lobby; the lens closes in past his shoulder. The title; he sets off for the door as the
+#      picture fades. (His walk is not shown: moved by the scene, the player's body walks leaning 20 degrees to one side -
+#      seen 2026-12-13, not found; the animation's side. `act t walk` works, it is the pose that is wrong.) ----
+shot 66.6
+  key 66.6 pos @tower 6.3 1.75 1.0   look @tower -29 3.4 0   mm 28
+  key 77.0 pos @tower 5.1 1.88 0.75  look @tower -29 4.0 0   mm 28
+card 70.2 76.6 1.5 VIBE
+fade 75.4 1.4 black out
+# ... and he plays on before the tower's door
+handover @tower -25.5 0.2 0 yaw -90
+
 # ---- actors ----
-actor bus bus road power_station/access 1.4 151000 152140 speed 24 start -7.8
+# (part 2: its rails end where it is when the picture has gone black, 33.4 s - the journey goes on with `bus2`)
+actor bus bus road power_station/access 1.4 151000 151988 speed 24 start -7.8
+# ---- part 2's frames, buses, car and shape ----
+actor tower mark at 383 0 -7092 level 66
+actor lot mark at -1272 0 -3331 level 44.46
+# the bus on the south highway, 800 m before the tower's side road (the road's point nearest the tower), for the drone
+actor bus2 bus road south 1.7 -800 -676 by tower speed 24 start 33.4
+# the bus at the tower: down the car park's west aisle; it brakes from 39.3, stands from 41.5 with its door (2.65 m ahead
+# of its middle) at the paved way's axis; doors open 41.8, shut 42.7; it pulls away at 43.0
+actor bus3 bus path @tower 6.25 0 17.85 @tower 6.25 0 -66 speed 8 start 38.5
+  act 39.3 speed 0 2.2
+  act 41.8 doors 1
+  act 42.7 doors 0
+  act 43.0 speed 8 3.0
+# her saloon askew in the aisle, its nose west-north-west; the covered shape on its right, in its shadow from the lamps
+actor saloon car at @lot -4.5 0 -1.2 yaw -72
+actor shape shroud at @lot -3.6 0 0.35 yaw -60
 actor stone stone at 3.30 0 1.0 yaw -90
 # the people in the bus: seats are tools/bus/make_bus.py's (npc_people.cpp bus_seat): right +-0.40 / +-0.85, rows forward
 # 2.2 - 0.8 k, the cushion 1.06 over the road; `look` = how a passenger is dressed (npc::View::look: civilians 0x20..0x2F)
@@ -108,6 +211,15 @@ actor stone stone at 3.30 0 1.0 yaw -90
 # and from above, 2026-12-12)
 actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 21.4 gaze 64 -11 2.2
+# (part 2) the same seat in the bus at the tower; on the pavement from 42.4, facing the tower; he looks up at it; after the
+# flashback his eyes come down; he sets off for the door under the last fade
+  act 33.5 seat @bus3 0.82 1.06 0.66 yaw 14
+  act 42.4 stand @tower 3.5 0.21 0 yaw -90
+  act 42.4 gaze 0 3 0.1
+  act 44.0 gaze 0 26 1.9
+  act 64.5 gaze 0 2 1.7
+  act 66.4 gaze off 0.8
+  act 75.8 walk 2.5 2.4
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
@@ -135,8 +247,17 @@ actor lizard lizard at @stone 0.05 0 -0.05 yaw 150
 # (liz7: heard before it is seen - on the road the tyres carry further (`ref 24`) and are louder; from the cut into the
 #  bus on, as they were)
 sound 0    tyre_roll follow @bus vol 1.6 ref 24 loop until 15.8
-sound 15.8 tyre_roll follow @bus vol 0.8 loop until 33.5
+sound 15.8 tyre_roll follow @bus vol 0.8 loop until 33.4
 sound 4.6  bird_4 at -70 8 160 vol 0.45
 sound 13.9 bird_2 at 50 6 110 vol 0.40
 music 15.8 assets/story/intro_score.ogg vol 0.75 fade 5
-music_stop 32.0 fade 1.4
+# ---- part 2: Ritler's voice-over (the owner's own recording, 58.4 s) from 16.5 s, the score held under it; the flashback's
+#      cuts (flash.ogg: a swell into a thump, the thump 1.05 s in - on the cut); thunder after each strike ----
+music_vol 16.0 0.36 fade 1.5
+sound 16.5 assets/story/intro_voice.ogg vol 1.25
+sound 33.4 tyre_roll follow @bus2 vol 0.9 ref 24 loop until 38.5
+sound 49.95 assets/story/flash.ogg vol 0.9
+sound 53.25 assets/sounds/thunder_1.mp3 vol 0.85
+sound 60.85 assets/sounds/thunder_3.mp3 vol 1.0
+sound 62.25 assets/story/flash.ogg vol 0.9
+music_stop 75.2 fade 2.6

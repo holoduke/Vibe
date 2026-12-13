@@ -52,6 +52,7 @@
 namespace vibe {
 
 void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
+void resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::LevelMesh>>& out);      // residential.cpp: a car kind whole in its own frame (0 the saloon), one dressed mesh a material
 
 namespace st = game::story;
 namespace film = game::film;
@@ -64,7 +65,8 @@ std::string read_text(const std::string& path) {
     std::stringstream ss; ss << f.rdbuf();
     return ss.str();
 }
-int kind_of(const std::string& k) { return k == "bus" ? 1 : k == "lizard" ? 2 : k == "stone" ? 3 : k == "player" ? 4 : k == "passenger" ? 5 : 0; }
+int kind_of(const std::string& k) { return k == "bus" ? 1 : k == "lizard" ? 2 : k == "stone" ? 3 : k == "player" ? 4 : k == "passenger" ? 5 : k == "mark" ? 6 : k == "car" ? 7 : k == "shroud" ? 8 : 0; }
+constexpr float kStandEyes = 1.66f;      // (a standing man's eyes over his feet: what a focus on him is set to)
 constexpr float kSeatOverFloor = 0.44f;  // (tools/bus/make_bus.py seat(): the cushion's top FL + 0.44 - the player's feet on the floor under it)
 // THE FILL (2026-12-11, `look fill <k>`): a film set's bounce card for the stone and the lizard, which the low sun lights
 // from behind - a soft, wide light sprite from the camera's side and a little above (shadowed since 2026-12-11), a few metres of reach,
@@ -163,6 +165,9 @@ bool VulkanEngine::story_start(const std::string& name) {
     for (int i = 0; i < 4; ++i) S.saved_season_w[i] = season_w_[i];
     S.saved_pos = player_.position; S.saved_yaw = player_.yaw; S.saved_pitch = player_.pitch;
     S.saved_fly = fly_mode_; S.saved_holster = holstered_;
+    S.saved_wx_cur = wx_cur_; S.saved_wx_tgt = wx_tgt_; S.saved_weather_timer = weather_timer_; S.saved_weather_init = weather_init_;
+    S.saved_lightning_timer = lightning_timer_; S.saved_ws = env_->ws;
+    S.env_i = -1; S.raining = false; S.next_bolt = 0; S.hand = false;
     fly_mode_ = true; holstered_ = true; player_.velocity = glm::vec3(0.0f);
     // ---- the scene's light and weather: a still clock at its hour, no weather of the game's, its season
     const st::Env& E = S.seq.env;
@@ -192,25 +197,49 @@ bool VulkanEngine::story_start(const std::string& name) {
     // ---- the actors
     S.live.assign(S.seq.actors.size(), StoryState::Live{});
     S.props.clear(); S.has_stone = false;
+    // (the marks first: fixed frames that other actors' places are given in, wherever in the file they stand)
+    for (size_t i = 0; i < S.seq.actors.size(); ++i) {
+        const st::Actor& A = S.seq.actors[i];
+        if (kind_of(A.kind) != 6) continue;
+        S.live[i].kind = 6; S.live[i].yaw = glm::radians(S.seq.heading + A.yaw);
+        S.live[i].pos = story_place(A.at);
+        if (A.has_level) S.live[i].pos.y = A.level;
+    }
     for (size_t i = 0; i < S.seq.actors.size(); ++i) {
         const st::Actor& A = S.seq.actors[i];
         StoryState::Live& L = S.live[i];
         L.kind = kind_of(A.kind);
-        L.yaw = glm::radians(S.seq.heading + A.yaw);
+        // (in a mark's frame: turned with it)
+        const bool in_mark = A.at.actor >= 0 && size_t(A.at.actor) < S.live.size() && S.live[size_t(A.at.actor)].kind == 6 && L.kind != 6;
+        L.yaw = (in_mark ? S.live[size_t(A.at.actor)].yaw : glm::radians(S.seq.heading)) + glm::radians(A.yaw);
         L.pos = story_place(A.at);
+        if (A.has_level) L.pos.y = A.level;
         L.look = A.look >= 0 ? A.look : int((uint8_t(npc::Dress::Civilian) << 4) | uint8_t(i % 8));      // (a passenger's clothes, face: npc::View::look)
         for (const st::Place& p : A.path) L.path.push_back(story_place(p));
         if (!A.road.empty()) {          // (on rails along a road of the network: its centre line, a lane's width to the right)
             const float dir = A.road_s1 >= A.road_s0 ? 1.0f : -1.0f;
             const int n = std::max(2, int(std::abs(A.road_s1 - A.road_s0) / 4.0f) + 1);
+            // (`by <actor>`: the chainages count from the road's point nearest that actor - the road's vertex nearest to it,
+            //  and that vertex's own chainage as highway::nearest tells it)
+            float s_base = 0.0f;
+            if (const int by = A.road_by.empty() ? -1 : S.seq.actor(A.road_by); by >= 0) {
+                const glm::vec3 m = S.live[size_t(by)].pos;
+                glm::vec3 best(0.0f); float bd = 1e30f;
+                if (const std::vector<glm::vec3>* P = highway::road_points(A.road)) for (const glm::vec3& q : *P) { const float d = glm::distance(glm::vec2(q.x, q.z), glm::vec2(m.x, m.z)); if (d < bd) { bd = d; best = q; } }
+                float d = 0.0f, h = 0.0f, s = 0.0f; int li = -1;
+                if (bd < 1e29f && highway::nearest(best.x, best.z, 6.0f, d, h, s, li) && li == highway::road_line(A.road)) s_base = s;
+                else log::warnf("[story] actor %s: road '%s' has no point by '%s'", A.name.c_str(), A.road.c_str(), A.road_by.c_str());
+                log::infof("[story] actor %s: road '%s' is nearest '%s' at chainage %.0f, (%.0f, %.1f, %.0f), %.0f m off", A.name.c_str(), A.road.c_str(), A.road_by.c_str(), double(s_base), double(best.x), double(best.y), double(best.z), double(bd));
+            }
             for (int k = 0; k < n; ++k) {
-                const float s = A.road_s0 + (A.road_s1 - A.road_s0) * float(k) / float(n - 1);
+                const float s = s_base + A.road_s0 + (A.road_s1 - A.road_s0) * float(k) / float(n - 1);
                 glm::vec3 p; glm::vec2 d;
                 if (!highway::road_point(A.road, s, p, d)) continue;
                 d *= dir;
                 L.path.push_back(p + glm::vec3(-d.y, 0.0f, d.x) * A.road_lane);
             }
             if (L.path.size() < 2) log::warnf("[story] actor %s: road '%s' %.0f .. %.0f not found", A.name.c_str(), A.road.c_str(), double(A.road_s0), double(A.road_s1));
+            else log::infof("[story] actor %s: its rails from (%.0f, %.1f, %.0f) to (%.0f, %.1f, %.0f)", A.name.c_str(), double(L.path.front().x), double(L.path.front().y), double(L.path.front().z), double(L.path.back().x), double(L.path.back().y), double(L.path.back().z));
         }
         if (L.kind == 2) {
             L.liz = st::Lizard{}; L.liz.pos = L.pos; L.liz.yaw = L.yaw;
@@ -271,9 +300,26 @@ void VulkanEngine::story_stop(bool skipped) {
     // what the player had (the clock and weather driver recomputes its values from them next frame)
     rt_ = S.saved_rt;
     env_->applied = false;
+    // (the weather's own state, which a scene's rain took over: as it was)
+    wx_cur_ = S.saved_wx_cur; wx_tgt_ = S.saved_wx_tgt; weather_timer_ = S.saved_weather_timer; weather_init_ = S.saved_weather_init;
+    lightning_timer_ = S.saved_lightning_timer; lightning_t_ = -1.0f;
+    if (S.raining) env_->ws = S.saved_ws;
+    S.raining = false;
     for (int i = 0; i < 4; ++i) season_w_[i] = S.saved_season_w[i];
     player_.position = S.saved_pos; prev_player_position_ = S.saved_pos;
     player_.yaw = S.saved_yaw; player_.pitch = S.saved_pitch; player_.velocity = glm::vec3(0.0f);
+    // (`handover <place> [yaw]`: the story has taken him somewhere - he plays on there, on his feet, looking that way;
+    //  skipped or played to its end alike. His settings are his own again either way.)
+    //  Not when the game is closed or a LAN session cut the scene short: then he is where he was.
+    if (S.seq.has_handover && S.hand) {
+        const glm::vec3 feet = story_place(S.seq.handover);
+        const st::Place& hp = S.seq.handover;
+        const float base = hp.actor >= 0 && size_t(hp.actor) < S.live.size() ? S.live[size_t(hp.actor)].yaw : glm::radians(S.seq.heading);
+        player_.position = feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.03f, 0.0f); prev_player_position_ = player_.position;
+        player_.yaw = base + glm::radians(S.seq.handover_yaw); player_.pitch = 0.0f;
+        fly_mode_ = false;
+        log::infof("[story] the player plays on at (%.1f, %.1f, %.1f)", double(player_.position.x), double(player_.position.y), double(player_.position.z));
+    }
     fly_mode_ = S.saved_fly; holstered_ = S.saved_holster;
     prev_view_proj_valid_ = false;         // (a cut back to the game: no history across it)
     prev_menu_key_ = true;                 // (the Esc that skipped does not open the menu as well)
@@ -293,7 +339,7 @@ void VulkanEngine::story_input(InputFrame& in, float /*dt*/) {
     // (somebody joined, or we found a host, while it plays: its clock and weather are not the session's - story_seq.h refusal)
     if (in_session(net_)) { story_stop(true); return; }
     const bool skip = in.menu_key || in.nav.back;
-    if (skip && !S.prev_skip) { story_stop(true); in = InputFrame{}; return; }
+    if (skip && !S.prev_skip) { S.hand = true; story_stop(true); in = InputFrame{}; return; }
     S.prev_skip = skip;
     InputFrame keep{};
     keep.using_pad = in.using_pad; keep.pad_connected = in.pad_connected; keep.screenshot = in.screenshot;
@@ -307,14 +353,18 @@ void VulkanEngine::story_actors(float dt) {
         StoryState::Live& L = S.live[i];
         const st::Actor& A = S.seq.actors[i];
         if (L.kind == 1 && L.path.size() >= 2) {          // a bus on rails
-            const float dist = (S.t - A.start) * A.speed;
+            const st::RailRun run = st::rail_run(A, S.t);      // (its speed may change on cue: it pulls up, stands, drives on)
+            const float dist = run.dist;
             const st::RailPose r = st::rail_at(L.path, dist);
             float total = 0.0f;
             for (size_t k = 0; k + 1 < L.path.size(); ++k) total += glm::length(glm::vec2(L.path[k + 1].x - L.path[k].x, L.path[k + 1].z - L.path[k].z));
             L.pos = r.p; L.pos.y = car_ground(r.p.x, r.p.z); L.yaw = r.yaw;
-            L.speed = (dist > 0.0f && dist < total) ? A.speed : 0.0f;
+            L.speed = (dist > 0.0f && dist < total) ? run.speed : 0.0f;
             L.frame = bus_body_frame(L.pos, L.yaw, true);
-            L.gone = dist > total + 0.5f;      // (past its rails' end it leaves the scene: a second bus on another stretch is a cut in the journey)
+            // (past its rails' end it leaves the scene: a second bus on another stretch is a cut in the journey; and it is
+            //  not there before its `start` - 2026-12-13: a later stretch's bus stood on its road from the scene's first second)
+            L.gone = dist > total + 0.5f || S.t < A.start;
+            L.doors = st::doors_open(A, S.t);
         } else if (L.kind == 2) {
             auto surface = [&](float x, float z) { return story_lizard_surface(x, z); };
             st::lizard_step(L.liz, L.acts, dt, surface);
@@ -325,11 +375,17 @@ void VulkanEngine::story_actors(float dt) {
         StoryState::Live& L = S.live[i];
         if (L.kind != 4 && L.kind != 5) continue;
         const st::Actor& A = S.seq.actors[i];
-        L.pos = story_place(A.at);
-        const int on = A.at.actor;
+        // (the player may change seats or stand up on cue: st::stance_at - `act t seat <place>`, `act t stand <place>`, `act t walk <m> <s>`)
+        const st::Stance z = L.kind == 4 ? st::stance_at(A, S.t) : st::Stance{};
+        const st::Place& at = z.at ? z.at->at : A.at;
+        const float own_yaw = z.at ? (z.at->has_yaw ? z.at->yaw : 0.0f) : A.yaw;
+        L.pos = story_place(at);
+        const int on = at.actor;
         const bool rides = on >= 0 && size_t(on) < S.live.size();
-        L.yaw = (rides ? S.live[size_t(on)].yaw : glm::radians(S.seq.heading)) + glm::radians(A.yaw);
+        L.yaw = (rides ? S.live[size_t(on)].yaw : glm::radians(S.seq.heading)) + glm::radians(own_yaw);
         L.speed = rides ? S.live[size_t(on)].speed : 0.0f;
+        L.standing = z.mode == 2;
+        if (L.standing) { L.pos += glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * z.walked; L.speed = z.speed; }
     }
 }
 
@@ -397,6 +453,7 @@ void VulkanEngine::story_tick(float dt) {
     }
     S.body_av.drawn = false;           // (player_body.cpp poses the seated player after this: story_body_after_pose)
     story_actors(sdt);
+    story_weather();
     // ---- cues
     while (S.next_cue < S.seq.cues.size() && S.seq.cues[S.next_cue].t <= S.t) {
         const st::Cue& Q = S.seq.cues[S.next_cue++];
@@ -408,6 +465,8 @@ void VulkanEngine::story_tick(float dt) {
         } else if (Q.kind == 1) {
             if (S.music) audio_->music_stop(S.music, Q.fade);
             S.music = 0;
+        } else if (Q.kind == 3) {
+            if (S.music) audio_->music_volume(S.music, Q.vol, Q.fade);
         } else {
             StoryState::Src q; q.follow = Q.follow; q.until = Q.until; q.vol = Q.vol;
             q.at = Q.positional && Q.follow < 0 ? story_place(Q.at) : glm::vec3(0.0f);
@@ -475,6 +534,7 @@ void VulkanEngine::story_tick(float dt) {
         const StoryState::Live& L = S.live[size_t(a)];
         // (the lizard: its EYE - 6 cm ahead of its origin; head-on at close range the trunk's distance left the face soft)
         const glm::vec3 p = L.kind == 2 ? L.liz.pos + glm::vec3(std::sin(L.liz.yaw), 0.0f, -std::cos(L.liz.yaw)) * (0.075f * st::liz::kS) + glm::vec3(0.0f, 0.018f, 0.0f)
+                           : (L.kind == 4 && L.standing) ? L.pos + glm::vec3(0.0f, kStandEyes, 0.0f)      // (standing: his eyes over his feet)
                            : (L.kind == 4 || L.kind == 5) ? L.pos + glm::vec3(0.0f, 0.74f, 0.0f)      // (seated: the eyes over the seat)
                            : L.pos + glm::vec3(0.0f, 1.2f, 0.0f);
         return glm::length(p - S.cam.eye);
@@ -556,6 +616,26 @@ void VulkanEngine::story_tick(float dt) {
             g_back.pos = g_back.aim + glm::vec3(std::sin(a) * std::cos(e), std::sin(e), -std::cos(a) * std::cos(e)) * 1.7f;
         }
     }
+    // (2026-12-13, part 2) A SHOT'S FILL ON THE STANDING PLAYER: `shot <t> fill <k>` away from the stone lights the man the
+    // lens looks at - the same bounce card, from the lens's side and a little above his head, while the lens is within 8 m
+    // of him. Only when the shot asks: the scene's `look fill` is the stone's.
+    if (!g_fill.on && sh && sh->fill > 0.0f) {
+        for (const StoryState::Live& L : S.live) {
+            if (L.kind != 4 || !L.standing || glm::distance(S.eye, L.pos) > 8.0f) continue;
+            const glm::vec3 head = L.pos + glm::vec3(0.0f, kStandEyes - 0.06f, 0.0f);
+            glm::vec3 to_cam = S.eye - head; to_cam.y = 0.0f;
+            to_cam = glm::length(to_cam) > 1e-3f ? glm::normalize(to_cam) : glm::vec3(0.0f, 0.0f, 1.0f);
+            g_fill.on = true; g_fill.k = sh->fill; g_fill.aim = head;
+            g_fill.pos = head + to_cam * 1.5f + glm::vec3(0.0f, 0.35f, 0.0f);
+        }
+        // (... and with neither the stone nor the man near: what the lens looks at - the flashback's shape on the ground)
+        if (!g_fill.on && S.cam.valid && glm::distance(S.eye, S.cam.target) < 8.0f) {
+            glm::vec3 to_cam = S.eye - S.cam.target; to_cam.y = 0.0f;
+            to_cam = glm::length(to_cam) > 1e-3f ? glm::normalize(to_cam) : glm::vec3(0.0f, 0.0f, 1.0f);
+            g_fill.on = true; g_fill.k = sh->fill; g_fill.aim = S.cam.target;
+            g_fill.pos = S.cam.target + to_cam * 1.6f + glm::vec3(0.0f, 0.9f, 0.0f);
+        }
+    }
     if (static const bool lg = std::getenv("VIBE_LOG_STORY") != nullptr; lg) {      // VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second
         static float acc = 0.0f; acc += dt;
         if (acc >= 1.0f) {
@@ -574,14 +654,14 @@ void VulkanEngine::story_tick(float dt) {
             }
         }
     }
-    if (S.t >= S.seq.end_t()) story_stop(false);
+    if (S.t >= S.seq.end_t()) { S.hand = true; story_stop(false); }
 }
 
 // After apply_environment: the scene's sun, clouds and haze over what the clock and weather made.
 void VulkanEngine::story_env() {
     if (!story_active()) return;
     const StoryState& S = *story_;
-    const st::Env& E = S.seq.env;
+    const st::Env& E = st::env_now(S.seq, S.t);      // (the scene's own, or the last `env at` whose time has come)
     if (E.sun_elev > -90.0f) {
         rt_.sun_pitch_deg = E.sun_elev;
         rt_.sun_yaw_deg = 180.0f - (S.seq.heading + E.sun_az);       // (rt_.sun_yaw_deg: 0 = +z; the scene's heading: 0 = -z)
@@ -592,6 +672,45 @@ void VulkanEngine::story_env() {
     if (E.haze >= 0.0f) env_->haze_k = E.haze;
     if (const float fog = S.seq.look_v("fog", -1.0f); fog >= 0.0f) rt_.fog_density *= fog;
     if (E.dry) { env_->snow = 0.0f; env_->snowfall = 0.0f; env_->rain = 0.0f; env_->wet = 0.0f; }
+    // (rain: the ground is wet from its first frame - the surfaces' own step takes minutes of rain to get there)
+    if (E.rain > 0.0f) { env_->wet = 1.0f; env_->ws.film = 1.0f; env_->ws.puddle = std::max(env_->ws.puddle, 0.75f * E.rain); env_->ws.dry_air = env_->ws.dry_sun = 0.0f; }
+}
+
+// THE SCENE'S LIGHT AND WEATHER AT ITS CLOCK (2026-12-13, part 2: a flashback is a night of rain inside a dry morning).
+// When another setting comes into force (story_seq.h env_index) the clock is put at its hour; while its `rain` is on, the
+// game's weather is the scene's - a closed deck, that much rain, wind, no strikes of its own - held every frame (the driver
+// would wander off to a type of its own choosing); dry again, the weather's state is what the player had. A `lightning`
+// line is the driver's own strike (environment.cpp: the sky's flicker, fx.cpp: the bolt), 700 m ahead of the lens and to
+// its right. Called from story_tick, before apply_environment of the same frame.
+void VulkanEngine::story_weather() {
+    StoryState& S = *story_;
+    const int ei = st::env_index(S.seq, S.t);
+    const st::Env& E = ei < 0 ? S.seq.env : S.seq.envs[size_t(ei)];
+    if (ei != S.env_i) {
+        S.env_i = ei;
+        if (E.hour >= 0.0f) { rt_.day_night_enabled = true; rt_.day_length_minutes = 0.0f; rt_.time_of_day = E.hour; }
+        rt_.exposure_comp_ev = E.exposure > -50.0f ? E.exposure : S.seq.look_v("exposure", S.saved_rt.exposure_comp_ev);
+        env_->sky_init = false;      // (the sky's eased direction starts at the new hour's, not on its way there)
+        const bool rain = E.rain > 0.0f;
+        if (!rain && S.raining) { wx_cur_ = S.saved_wx_cur; wx_tgt_ = S.saved_wx_tgt; env_->ws = S.saved_ws; rt_.weather_enabled = false; }
+        S.raining = rain;
+        log::infof("[story] %.2f s: the light and weather: hour %.1f%s", double(S.t), double(rt_.time_of_day), rain ? ", rain" : "");
+    }
+    if (S.raining) {
+        Wx w; w.cover = 1.0f; w.overcast = 1.0f; w.rain = E.rain; w.thunder = 0.0f; w.wind = 0.55f; w.fog = 0.12f;
+        rt_.weather_enabled = true; rt_.weather_preset = -1; rt_.weather_manual = -1.0f;
+        wx_cur_ = wx_tgt_ = w; weather_init_ = true; weather_timer_ = 1.0e6f; lightning_timer_ = 1.0e6f;
+    }
+    while (S.next_bolt < S.seq.lightning.size() && S.seq.lightning[S.next_bolt] <= S.t) {
+        if (S.t - S.seq.lightning[S.next_bolt] < 0.5f && S.have_view) {      // (a scene started part way does not strike for what is past)
+            const glm::vec3 f = glm::vec3(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw)), r(std::cos(player_.yaw), 0.0f, std::sin(player_.yaw));
+            lightning_t_ = 0.0f; lightning_seed_ = S.next_bolt % 2 ? 0.25f : 0.75f;      // (three flickers, then two)
+            lightning_pos_ = S.eye + f * 700.0f + r * (S.next_bolt % 2 ? -260.0f : 220.0f);
+            lightning_pos_.y = std::max(sample_terrain_height(lightning_pos_.x, lightning_pos_.z), rt_.water_level);
+            log::infof("[story] %.2f s: lightning", double(S.t));
+        }
+        ++S.next_bolt;
+    }
 }
 
 // Depth of field: the lens's own blur (a thin lens of the shot's focal length and f-number, sharp at its focus).
@@ -620,9 +739,12 @@ bool VulkanEngine::story_view(glm::vec3& eye, glm::mat4& view, float& fov) const
 void VulkanEngine::story_bus_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
     for (const StoryState::Live& L : story_->live) {
-        if (L.kind != 1 || L.gone) continue;
+        if (L.kind != 1) continue;
         npc::View v;
-        v.id = 0xFFFE; v.kind = npc::Kind::Car; v.style = npc::kCarBus;
+        // (a bus that is not in the scene - not started, or past its rails - keeps its place among the buses, hidden: the
+        //  next stretch's bus would else take over its slot and with it its last frame's place - a streak across the picture)
+        v.hidden = L.gone;
+        v.id = 0xFFFE; v.kind = npc::Kind::Car; v.style = uint8_t(npc::kCarBus | (L.doors ? npc::kCarBusDoors : 0));
         v.pos = L.pos; v.yaw = L.yaw; v.speed = L.speed;
         views.push_back(v);
     }
@@ -656,8 +778,18 @@ bool VulkanEngine::story_player_seat(PlayerSeat& out) const {
     for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         out = PlayerSeat{};
-        out.active = true; out.kind = 0; out.seat_pos = L.pos; out.seat_yaw = L.yaw; out.phase = 1.0f;
+        // (on his feet - `act t stand <place>`: no seat is active, seat_pos is where his feet are: story_player_stands)
+        out.active = !L.standing; out.kind = 0; out.seat_pos = L.pos; out.seat_yaw = L.yaw; out.phase = 1.0f;
         return true;
+    }
+    return false;
+}
+bool VulkanEngine::story_player_stands(glm::vec3& vel) const {
+    if (!story_active()) return false;
+    for (const StoryState::Live& L : story_->live) {
+        if (L.kind != 4) continue;
+        vel = glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * (L.standing ? L.speed : 0.0f);
+        return L.standing;
     }
     return false;
 }
@@ -694,7 +826,8 @@ void VulkanEngine::story_body_after_pose(float yaw) {
     a.view_inv = glm::mat4(glm::vec4(r, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-f, 0.0f), glm::vec4(a.eye, 1.0f));
     a.weapon_offset = body_weapon_offset_; a.fire_offset = body_fire_offset_;
     a.mesh_lod = 0; a.person = 0; a.build = uint8_t(player_build_); a.outfit = uint8_t(player_outfit_now());
-    a.corpse = false; a.seated = true; a.unarmed = true; a.face_pack = 0.0f;
+    glm::vec3 walk(0.0f);
+    a.corpse = false; a.seated = !story_player_stands(walk); a.unarmed = true; a.face_pack = 0.0f;
     a.drawn = body_palette_ >= 0; a.present = true;
 }
 bool VulkanEngine::story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
@@ -799,6 +932,68 @@ void VulkanEngine::story_props_setup() {
             if (z == S.dress_names.size()) { S.dress_names.push_back(zone); S.dress_proto.emplace_back(); }
             S.dress_proto[z].push_back(one[0]);
         }
+        // (2026-12-13, part 2: the flashback's car park) A PARKED CAR: the game's saloon as the places' parked cars are made
+        // (residential.cpp: body and wheels in the car's own frame, front -z, its origin on the ground), in a dark blue paint.
+        {
+            std::vector<std::pair<std::string, game::LevelMesh>> parts;
+            resi_read_car_parts(0, parts);
+            for (auto& pr : parts) {
+                if (pr.first == "s_paint") pr.second.tint = pr.second.fallback = glm::vec3(0.035f, 0.050f, 0.085f);
+                std::vector<CastleMeshGpu> one{ make_mesh_part(pr.second) };
+                build_mesh_part_blas(one);
+                S.car_proto.push_back(one[0]);
+            }
+            if (S.car_proto.empty()) log::warnf("[story] the saloon's model is missing (assets/saloon)");
+        }
+        // ... and A COVERED SHAPE ON THE GROUND: a pale sheet over somebody lying on her side - nothing of her is modelled,
+        // the sheet's form says it (the head, a shoulder, the hip, the knees drawn up a little, the feet), its edge on the ground.
+        // Its own frame: lying along z, the head toward -z; 1.9 m x 0.9 m.
+        {
+            game::LevelMesh m;
+            m.tex_albedo = m.tex_normal = -1; m.tint = m.fallback = glm::vec3(0.50f, 0.51f, 0.53f); m.relief = 0.0f;
+            const int nx = 28, nz = 56; const float hw = 0.45f, hl = 0.95f;
+            auto bump = [](float x, float c, float w) { const float d = (x - c) / w; return std::exp(-d * d); };
+            auto H = [&](float x, float z) {
+                const float v = (z + hl) / (2.0f * hl);                 // 0 the head's end .. 1 the feet's
+                // (the body's line under the sheet, from the head's end to the feet's: how high the sheet lies and how wide
+                //  the body is there - the head, the dip of the neck, the shoulder (the highest: she lies on her side), the
+                //  waist, the hip, the thighs falling to the knees, the shins, the feet's small rise. One smooth line through
+                //  these, so the side view is a person's and not a row of mounds.)
+                static const float kV[] = { 0.00f, 0.08f, 0.16f, 0.27f, 0.40f, 0.52f, 0.66f, 0.78f, 0.90f, 0.95f, 1.00f };
+                static const float kTop[] = { 0.10f, 0.21f, 0.14f, 0.31f, 0.24f, 0.29f, 0.21f, 0.17f, 0.11f, 0.14f, 0.08f };
+                static const float kWide[] = { 0.10f, 0.12f, 0.11f, 0.25f, 0.21f, 0.24f, 0.20f, 0.17f, 0.13f, 0.12f, 0.10f };
+                int k = 0;
+                while (k + 2 < int(std::size(kV)) && v > kV[k + 1]) ++k;
+                const float u = std::clamp((v - kV[k]) / (kV[k + 1] - kV[k]), 0.0f, 1.0f);
+                const int k0 = std::max(k - 1, 0), k3 = std::min(k + 2, int(std::size(kV)) - 1);
+                const float top = std::max(0.05f, st::cr(kTop[k0], kTop[k], kTop[k + 1], kTop[k3], u));
+                const float wide = std::max(0.08f, st::cr(kWide[k0], kWide[k], kWide[k + 1], kWide[k3], u));
+                const float mid = 0.04f * std::sin(v * 5.2f) - 0.05f * bump(v, 0.70f, 0.14f);      // (the knees drawn up a little to one side)
+                const float d = (x - mid) / wide;
+                const float body = top / (1.0f + d * d * d * d);        // (a flat-topped ridge with soft shoulders: cloth lying on it)
+                const float folds = 0.008f * std::sin(x * 31.0f + v * 9.0f) * std::sin(v * 23.0f + x * 7.0f);
+                const float ex = std::min(1.0f, (hw - std::abs(x)) / 0.10f), ez = std::min(1.0f, (hl - std::abs(z)) / 0.10f);
+                const float edge = std::clamp(std::min(ex, ez), 0.0f, 1.0f);
+                return (body + 0.012f + folds) * edge * edge * (3.0f - 2.0f * edge);
+            };
+            for (int j = 0; j <= nz; ++j) for (int i = 0; i <= nx; ++i) {
+                const float x = -hw + 2.0f * hw * float(i) / float(nx), z = -hl + 2.0f * hl * float(j) / float(nz), e = 0.01f;
+                game::LevelVertex v;
+                v.p = glm::vec3(x, H(x, z), z);
+                v.n = glm::normalize(glm::vec3(H(x - e, z) - H(x + e, z), 2.0f * e, H(x, z - e) - H(x, z + e)));
+                v.u = x; v.v = z;
+                m.verts.push_back(v);
+            }
+            for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) {
+                const uint32_t a = uint32_t(j * (nx + 1) + i), b = a + 1, d = a + uint32_t(nx + 1), e2 = d + 1;
+                m.idx.insert(m.idx.end(), { a, d, b, b, d, e2 });       // (front faces up: as the close ground's)
+            }
+            m.bmin = glm::vec3(-hw, 0.0f, -hl); m.bmax = glm::vec3(hw, 0.35f, hl);
+            std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
+            build_mesh_part_blas(one);
+            one[0].lod_levels = 0;
+            S.shroud_proto.push_back(one[0]);
+        }
         // the skin's and the stone's pictures (scene binding 79: story/story_atlas.h)
         story_atlas::load(device_, allocator_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
         // (its top as a height grid of its own triangles: what the lizard stands on - story_lizard_surface)
@@ -836,9 +1031,16 @@ void VulkanEngine::story_props_setup() {
     }
     for (size_t i = 0; i < S.live.size(); ++i) {
         const StoryState::Live& L = S.live[i];
-        if (L.kind != 2 && L.kind != 3) continue;
+        if (L.kind != 2 && L.kind != 3 && L.kind != 7 && L.kind != 8) continue;
         StoryState::PropInst P; P.actor = int(i);
         if (L.kind == 2) for (int k = 0; k < st::liz::kParts; ++k) P.parts[k] = S.liz_proto[k];
+        else if (L.kind == 7 || L.kind == 8) {
+            // (a car, a covered shape: where the file puts it - its place's own height, on a place's slab - turned by its yaw)
+            P.rigid = L.kind == 7 ? S.car_proto : S.shroud_proto;
+            const glm::vec3 f(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)), r(std::cos(L.yaw), 0.0f, std::sin(L.yaw));
+            const glm::mat4 M(glm::vec4(r, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-f, 0.0f), glm::vec4(L.pos, 1.0f));
+            for (CastleMeshGpu& g : P.rigid) { g.xf = g.xf_prev = M; g.bmin = L.pos - glm::vec3(3.0f); g.bmax = L.pos + glm::vec3(3.0f); }
+        }
         else {
             P.stone = S.stone_proto;
             // (where the lizard can stand on it: its middle, its top over the ground, its half sizes)
@@ -1056,6 +1258,7 @@ void VulkanEngine::story_props_place() {
     for (auto& P : S.props) {
         const StoryState::Live& L = S.live[size_t(P.actor)];
         const bool was = P.drawn;
+        if (L.kind == 7 || L.kind == 8) { P.drawn = true; continue; }      // (placed once: story_props_setup)
         if (L.kind == 2) {
             const st::LizardPose pose = st::lizard_pose(L.liz, [this](float x, float z) { return story_lizard_surface(x, z); });
             for (int k = 0; k < st::liz::kParts; ++k)
@@ -1082,6 +1285,7 @@ void VulkanEngine::story_parts(std::vector<const CastleMeshGpu*>& out) const {
             for (const CastleMeshGpu& g : P.parts[k]) out.push_back(&g);
         }
         for (const CastleMeshGpu& g : P.stone) out.push_back(&g);
+        for (const CastleMeshGpu& g : P.rigid) out.push_back(&g);
     }
     // (the ground round the stone: with the stone)
     bool stone_drawn = false;

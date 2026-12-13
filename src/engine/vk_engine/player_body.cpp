@@ -508,6 +508,10 @@ void VulkanEngine::update_player_body(float dt) {
     // puts it - not where the camera is (the player is carried with the scene's camera) - and drawn from outside.
     PlayerSeat story_seat;
     const bool story_sit = story_player_seat(story_seat);
+    // (2026-12-13, part 2: ... or ON HIS FEET where the scene puts him - `act t stand <place>`, `act t walk <m> <s>`: no seat is
+    //  active then, story_seat.seat_pos is where his feet are, story_walk his velocity)
+    glm::vec3 story_walk(0.0f);
+    const bool story_stand = story_sit && story_player_stands(story_walk);
     if (body_bones_.empty() || !body_animator_ || (!game_.player_body && !tps_active() && !story_sit)) return;
     CPU_SCOPE("player body");
     dt = glm::clamp(dt, 0.0f, 0.05f);
@@ -558,7 +562,8 @@ void VulkanEngine::update_player_body(float dt) {
     const float back = (tps ? kBack0 : glm::mix(kBackFp, kBack0, look_down)) + kBackDown * look_down + 0.25f * crouch;
     const glm::vec3 eye = player_eye_drawn_;              // (the camera's eye in first person; in third person the camera is behind)
     // (seated in a story scene: the root where game/seat_choice.h seated_root has it - 0.30 m before the seat, on the floor under it)
-    glm::vec3 feet = story_sit ? glm::vec3(story_seat.seat_pos.x, story_seat.seat_pos.y - 0.44f, story_seat.seat_pos.z) + fwd * 0.30f
+    glm::vec3 feet = story_stand ? story_seat.seat_pos
+                   : story_sit ? glm::vec3(story_seat.seat_pos.x, story_seat.seat_pos.y - 0.44f, story_seat.seat_pos.z) + fwd * 0.30f
                                : eye - glm::vec3(0.0f, eye_h, 0.0f) - fwd * back;
     // THE HUMAN PACE AND SOFT SYNC (2026-12-12, agent "gait2"; anim/pace_sync.h, docs/animation/lafan.md "Motion"): third
     // person on foot the drawn body starts, stops and turns at a person's pace and its root follows the capsule within
@@ -608,7 +613,8 @@ void VulkanEngine::update_player_body(float dt) {
         body_drive::fill(in, drv, body_drive::Aim{ yaw, pitch, tps_aim_yaw }, feet, back, tps, !tps || tps_faces_view(), !tps || tps_aim_target(ap) ? 1.0f : 0.0f, view_rate);
     }
     in.first_person = std::getenv("VIBE_BODY_FRONT") == nullptr && !tps && !story_sit;      // (looked at from outside by the test hook or in third person: as others see it)
-    if (story_sit) { in.velocity = glm::vec3(0.0f); in.grounded = true; in.swimming = false; in.has_aim_point = false; }
+    if (story_sit) { in.velocity = story_walk; in.grounded = true; in.swimming = false; in.has_aim_point = false; }
+    if (story_stand) in.desired_velocity = story_walk;
     // (a story scene's `gaze`: his head held turned - out of the bus's window - by the animator's held look, 2026-12-11 "uniform")
     if (float gy = 0.0f, gp = 0.0f, gw = 0.0f; story_sit && story_player_look(gy, gp, gw)) {
         in.head_look_w = gw; in.head_look_yaw = glm::radians(gy); in.head_look_pitch = glm::radians(gp);

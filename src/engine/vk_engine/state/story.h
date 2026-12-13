@@ -5,6 +5,7 @@
 #include "anim/character_animator.h"   // (MpAvatar holds one: the seated player's drawn body)
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
+#include "engine/weather_surface.h"
 
 #include <string>
 #include <vector>
@@ -23,9 +24,20 @@ struct VulkanEngine::StoryState {
     float saved_season_w[4] = {};
     glm::vec3 saved_pos{0.0f}; float saved_yaw = 0.0f, saved_pitch = 0.0f;
     bool saved_fly = false, saved_holster = false;
+    // (2026-12-13, part 2: the weather's own state - a scene with an `env at .. rain` sets it for a while; given back at its
+    //  end and whenever the scene's weather is dry again)
+    VulkanEngine::Wx saved_wx_cur{}, saved_wx_tgt{};
+    float saved_weather_timer = 0.0f, saved_lightning_timer = 0.0f; bool saved_weather_init = false;
+    WeatherSurface saved_ws{};
+    int env_i = -1;                     // which setting is in force (story_seq.h env_index)
+    bool raining = false;               // the scene's weather is rain now (the game's weather state is the scene's)
+    size_t next_bolt = 0;               // the next `lightning` line
+    bool hand = false;                  // the scene ended or was skipped by the player: its `handover` place is his (not at shutdown)
     // the actors as they are now
     struct Live {
-        int kind = 0;                   // 0 other, 1 bus, 2 lizard, 3 stone, 4 the player seated, 5 a seated passenger
+        int kind = 0;                   // 0 other, 1 bus, 2 lizard, 3 stone, 4 the player (seated or standing), 5 a seated passenger, 6 a mark (a frame, nothing drawn), 7 a parked car, 8 a covered shape on the ground
+        bool standing = false;          // the player: on his feet (story_seq.h stance_at mode 2) - pos is where his feet are
+        bool doors = false;             // a bus: its doors are open
         glm::vec3 pos{0.0f}; float yaw = 0.0f; float speed = 0.0f;
         glm::mat4 frame{1.0f};          // a bus: its frame as drawn (rocket.cpp bus_body_frame: tilted on its wheels) - what rides in it
         int look = 0;                   // a passenger: npc::View::look
@@ -52,7 +64,9 @@ struct VulkanEngine::StoryState {
     bool props_tried = false;
     std::vector<CastleMeshGpu> liz_proto[game::story::liz::kParts];
     std::vector<CastleMeshGpu> stone_proto;
-    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; bool drawn = false, tongue = false; };
+    struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false; };      // (rigid: a car, a shroud - placed once)
+    // (part 2) a parked car - the game's saloon, whole, one part a material - and a covered shape on the ground (made in code)
+    std::vector<CastleMeshGpu> car_proto, shroud_proto;
     std::vector<PropInst> props;
     // the ground round the stone (make_lizard.py pebbles.mesh; story_props_setup lays it): a model per zone, the parts as laid
     std::vector<std::vector<CastleMeshGpu>> dress_proto; std::vector<std::string> dress_names;

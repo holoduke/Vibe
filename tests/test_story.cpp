@@ -88,8 +88,8 @@ TEST_CASE("story: the intro's file is read without an error", "[story]") {
     CHECK(S.shots.size() >= 3);
     CHECK(S.actor("bus") >= 0);
     CHECK(S.actor("lizard") >= 0);
-    CHECK(S.cards.size() == 1);
-    CHECK(S.length > 20.0f);
+    CHECK(S.cards.size() == 2);                 // (the date and place; the title at the end)
+    CHECK(S.length > 70.0f);
 }
 
 TEST_CASE("story: letterbox, fades and cards over time", "[story]") {
@@ -363,4 +363,119 @@ TEST_CASE("story: a scene starts only for a player on foot, alone, on home's cha
     }
     Busy both; both.flying = true; both.in_session = true;            // (the aircraft's line first: it is what he can do something about)
     CHECK(std::string(refusal(both)).find("AIRCRAFT") != std::string::npos);
+}
+
+// ---- part 2 of the intro (2026-12-13): the light and weather on cue, a bus that pulls up, the player on his feet ----
+TEST_CASE("story: env at - the light and weather from a time on; lightning; a fade out holds until a later in", "[story]") {
+    const Seq S = parse("scene t\nlength 30\nenv hour 6.2 sun 2.4 30 clouds 0.04 haze 2.3 dry\n"
+                        "env at 20 hour 6.2 sun 2.4 30 dry\nenv at 10 hour 23.5 clouds 1 haze 2 rain 0.8 exposure 0.9\n"
+                        "lightning 14\nlightning 12\nfade 9 1 white out\nfade 11 1 white in\nfade 28 1 black out\n"
+                        "shot 0\n key 0 pos 0 1 0 look 0 1 1\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    REQUIRE(S.envs.size() == 2);
+    CHECK(S.envs[0].t == 10.0f);                                   // in time order, whatever the file's
+    CHECK(env_index(S, 5.0f) == -1);
+    CHECK(env_index(S, 10.0f) == 0);
+    CHECK(env_index(S, 25.0f) == 1);
+    CHECK(env_now(S, 5.0f).dry);
+    CHECK_THAT(env_now(S, 12.0f).rain, WithinAbs(0.8, 1e-5));
+    CHECK_THAT(env_now(S, 12.0f).hour, WithinAbs(23.5, 1e-5));
+    CHECK(env_now(S, 12.0f).sun_elev < -90.0f);                    // no `sun`: the clock's own
+    CHECK_FALSE(env_now(S, 12.0f).dry);
+    CHECK(env_now(S, 22.0f).rain == 0.0f);
+    CHECK_THAT(env_now(S, 12.0f).exposure, WithinAbs(0.9, 1e-5));
+    CHECK(env_now(S, 22.0f).exposure < -50.0f);                     // (none given: the scene's `look exposure`)
+    CHECK((S.lightning.size() == 2 && S.lightning[0] == 12.0f));
+    glm::vec3 c;
+    CHECK(fade_level(S, 8.9f, c) == 0.0f);
+    CHECK_THAT(fade_level(S, 10.5f, c), WithinAbs(1.0, 1e-5));     // white, held between the out and the in
+    CHECK(c.x > 0.9f);
+    CHECK_THAT(fade_level(S, 11.5f, c), WithinAbs(0.5, 1e-5));     // coming back
+    CHECK(fade_level(S, 13.0f, c) == 0.0f);                         // ... and gone: the scene goes on
+    CHECK_THAT(fade_level(S, 29.5f, c), WithinAbs(1.0, 1e-5));     // the last out stays
+    CHECK(c.x < 0.1f);
+    CHECK_FALSE(parse("scene t\nlength 5\nenv at x hour 3\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
+    CHECK_FALSE(parse("scene t\nlength 5\nenv at 2 storm\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
+}
+
+TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not in the scene before its start", "[story]") {
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 5 0 5 level 66 yaw 0\n"
+                        "actor b bus path @m 0 0 0 @m 0 0 100 speed 8 start 10\n"
+                        " act 12 speed 0 2\n act 14.5 doors 1\n act 15.5 doors 0\n act 16 speed 6 3\n"
+                        "actor c bus road south 1.7 -800 -676 by m speed 24 start 3\n"
+                        "music_vol 4 0.4 fade 1.5\nhandover @m 1 0.2 2 yaw -90\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& M = S.actors[size_t(S.actor("m"))];
+    CHECK((M.kind == "mark" && M.has_level && M.level == 66.0f));
+    const Actor& B = S.actors[size_t(S.actor("b"))];
+    CHECK(rail_run(B, 9.0f).dist < 0.0f);                           // before its start
+    CHECK_THAT(rail_run(B, 11.0f).dist, WithinAbs(8.0, 1e-4));
+    CHECK_THAT(rail_run(B, 12.0f).dist, WithinAbs(16.0, 1e-4));
+    CHECK_THAT(rail_run(B, 13.0f).dist, WithinAbs(16.0 + 6.0, 1e-4));   // braking evenly: 8 -> 4 m/s in the first second
+    CHECK_THAT(rail_run(B, 13.0f).speed, WithinAbs(4.0, 1e-4));
+    CHECK_THAT(rail_run(B, 14.0f).dist, WithinAbs(24.0, 1e-4));    // stopped after 8 m of braking
+    CHECK(rail_run(B, 15.0f).speed == 0.0f);
+    CHECK_THAT(rail_run(B, 16.0f).dist, WithinAbs(24.0, 1e-4));    // it stands
+    CHECK_THAT(rail_run(B, 19.0f).dist, WithinAbs(24.0 + 9.0, 1e-4));   // 0 -> 6 m/s in three seconds
+    CHECK_THAT(rail_run(B, 20.0f).dist, WithinAbs(24.0 + 9.0 + 6.0, 1e-4));
+    CHECK_THAT(rail_run(B, 20.0f).speed, WithinAbs(6.0, 1e-4));
+    CHECK_FALSE(doors_open(B, 14.0f));
+    CHECK(doors_open(B, 15.0f));
+    CHECK_FALSE(doors_open(B, 15.6f));
+    // a road's metres counted from the point nearest an actor
+    const Actor& C = S.actors[size_t(S.actor("c"))];
+    CHECK((C.road == "south" && C.road_by == "m" && C.road_s0 == -800.0f && C.road_s1 == -676.0f));
+    CHECK_THAT(rail_run(C, 4.0f).dist, WithinAbs(24.0, 1e-4));     // (no speed acts: as before)
+    CHECK_FALSE(parse("scene t\nlength 5\nactor c bus road south 1 0 9 by nobody speed 5\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
+    // the music's volume on cue; where the player plays on
+    bool vol = false;
+    for (const Cue& q : S.cues) vol = vol || (q.kind == 3 && q.t == 4.0f && q.vol == 0.4f && q.fade == 1.5f);
+    CHECK(vol);
+    CHECK((S.has_handover && S.handover.actor == S.actor("m") && S.handover_yaw == -90.0f));
+    CHECK(S.handover.p == glm::vec3(1.0f, 0.2f, 2.0f));
+}
+
+TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[story]") {
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 0 0 0\nactor b bus path 0 0 0 0 0 50 speed 5\n"
+                        "actor r player at @b 0.8 1 0.6 yaw 14\n"
+                        " act 5 seat @m 1 1 1 yaw 20\n act 10 stand @m 3.5 0.2 0 yaw -90\n act 12 walk 6 5\n act 20 walk 3 3\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& R = S.actors[size_t(S.actor("r"))];
+    CHECK((stance_at(R, 1.0f).mode == 0 && stance_at(R, 1.0f).at == nullptr));
+    const Stance s1 = stance_at(R, 6.0f);
+    REQUIRE((s1.mode == 1 && s1.at));
+    CHECK((s1.at->at.actor == S.actor("m") && s1.at->has_yaw && s1.at->yaw == 20.0f));
+    const Stance s2 = stance_at(R, 11.0f);
+    REQUIRE((s2.mode == 2 && s2.at));
+    CHECK((s2.at->yaw == -90.0f && s2.walked == 0.0f && s2.speed == 0.0f));
+    // the walk: all of its metres at its end, none before, a start and a stop that are not at once
+    CHECK_THAT(stance_at(R, 17.0f).walked, WithinAbs(6.0, 1e-4));
+    CHECK(stance_at(R, 17.5f).speed == 0.0f);
+    const Stance mid = stance_at(R, 14.5f);
+    CHECK_THAT(mid.walked, WithinAbs(3.0, 1e-3));                   // half way at half time
+    CHECK_THAT(mid.speed, WithinAbs(6.0 / (5.0 - kWalkEase), 1e-4));
+    CHECK((stance_at(R, 12.2f).speed > 0.0f && stance_at(R, 12.2f).speed < mid.speed));
+    float prev = 0.0f; bool grows = true;
+    for (float t = 12.0f; t <= 17.0f; t += 0.05f) { const float w = stance_at(R, t).walked; grows = grows && w >= prev - 1e-5f; prev = w; }
+    CHECK(grows);
+    CHECK_THAT(stance_at(R, 24.0f).walked, WithinAbs(9.0, 1e-4));  // a second walk goes on from where the first ended
+    // the intro: Ritler stands at the tower in part 2 and the scene hands him over before its door
+    const Seq I = parse(read("assets/story/intro.seq"));
+    REQUIRE(I.actor("ritler") >= 0);
+    const Actor& IR = I.actors[size_t(I.actor("ritler"))];
+    CHECK(stance_at(IR, 20.0f).mode == 0);
+    CHECK(stance_at(IR, 45.0f).mode == 2);
+    CHECK(stance_at(IR, 77.9f).walked > 1.0f);
+    CHECK(I.has_handover);
+    CHECK(env_now(I, 55.0f).rain > 0.5f);                            // the flashback: rain at night
+    CHECK(env_now(I, 55.0f).hour > 22.0f);
+    CHECK(env_now(I, 70.0f).dry);
+    glm::vec3 c;
+    CHECK(fade_level(I, 40.0f, c) == 0.0f);                          // the dip to black at 32.2 is over
+    CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
 }

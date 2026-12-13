@@ -217,7 +217,7 @@ its local variables and are not self-contained.
 | The airfield (runway, hangar, tower, operations building, gate, fence; its ground, people, based aircraft) | model: `tools/airfield/make_airfield.py`; place and ground: `engine/airfield.h` + `shaders/world_map.glsl wm_airfield` (keep in step); engine: `vk_engine/places/airfield.cpp` - section "The airfield" |
 | The plane spotters' viewpoint at the hill track's end (the food caravan, buying at its counter, the spotters, the parked cars) | a place PACKAGE: `assets/places/spotting/` (made by `tools/spotting/make_spotting.py`: model, sidecar, nav, level block); numbers both sides need: `engine/spotting.h` (tests `[spotting]`); behaviour: `vk_engine/places/spotting.cpp` (E at the counter, the HUD, the one wallet `player_cash()` in `race_game.cpp`); people: `npc_world.cpp` (add_site of the package's nav), roles `Spotter` / `Vendor` and items `Binoculars` / `Camera` (`npc_people.cpp`, `npc_world.cpp` carry::); cars: `jeep.cpp` "THE SPOTTERS' CARS" - section "The airfield round (2026-12-07)" |
 | The signature tune (start / busted / back again; the sets, when each plays, a new tune) | rules `engine/jingle.h`, playing `engine/jingle.cpp`; files `assets/sounds/jingle/set_<n>/`; made by `tools/sound/make_jingle.sh`; tests `[jingle]` - section "The signature tune (2026-12-13)" |
-| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone; letterbox, cards, fades, the scene's light and lens) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - section "Story and cutscenes (2026-12-10)" |
+| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone, the tower, the flashback; letterbox, cards, fades, the scene's light, weather and lens; a standing player, cars, marks) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - sections "Story and cutscenes (2026-12-10)", "The intro, part 2: the tower, the flashback (2026-12-13)" |
 | The player's outfit (Ritler's field uniform with his name tape) and a story actor's held head turn (`outfit`, `gaze`) | `VulkanEngine::player_outfit_set` / `player_outfit_now` (player_body.cpp), `mhp::find_outfit`, outfit "uniform" in `tools/character/garments/wardrobe.json` + `patterns/field_jacket.json`, `prints.py` (camo, text), the held look `CharacterAnimator::hold_look` (life_layers.cpp), `game/story_seq.h gaze_at` - section "The player's uniform; a held look (2026-12-11)" |
 | A person's clothes missing at a distance (a garment lost at a level of detail) | the cook: `tools/character/make_mh_people.py collapse_kept` ("THE FAR RULE"), recook with `tools/character/recook_bodies.sh`; the check on the files `engine/mh_people.h worn_cover` / `far_missing`, tests `[farlegs]` - "MetaHuman people, stage 3", bullet "The far rule" |
 | Talking to people (E at the beach-bar keeper: dialogue, film camera, subtitles, choices, the drink served) | words: `assets/world/*.dialog` (format and runner `game/dialog.h`, shots `game/film_shot.h`, tests `[dialog]`); voices and face curves `assets/voice/<who>/` (hers, the player's man `hero` and woman `heroine`; `tools/voice/make_voice.sh`, mouth shaping `engine/face_curve.h`, live face `engine/talk_calm.h`); engine side `vk_engine/people/talk.cpp`, state `state/talk.h`; the person's pose and face `npc_world.cpp` (`talk_person`), held by `npc::World::hold` - section "Talking to people (2026-12-07)" |
@@ -14819,6 +14819,60 @@ the pose (`game/story_lizard.h`); the camera and the lights are as liz3 left the
   `pebbles.mesh`, `tongue.mesh`, the tail and the legs come out byte for byte as before.
 - Not done: the freckles on the head are still coarse blots; the tongue is a straight rod (no curl); the eye is the
   procedural finish.
+
+## The intro, part 2: the tower, the flashback (2026-12-13, agent "story2")
+
+`assets/story/intro.seq` goes on after the dip to black at 32.2 s: 78 s in all. Pictures `build/trshot/story2_01..13_*.png`
+(one per shot), a silent clip `build/trshot/story2.mp4`.
+
+- **The shots as shipped** (scene seconds): 33.4 - 38.5 DRONE low behind the bus on the south highway, the tower ahead
+  (the picture comes back from black 34.3 - 35.6); 38.5 - 42.4 THE ARRIVAL, the bus comes down the tower car park's west
+  aisle and stops with its door at the paved way to the tower (stops 41.5, doors open 41.8); 42.4 - 46.0 RITLER ON THE
+  PAVEMENT, chest up, the bus behind him shuts its doors and pulls away, he looks up; 46.0 - 48.6 UP THE FACADE from low
+  behind him, a tilt; 48.6 - 51.0 HIS FACE, looking up - white; 51.0 - 56.2 THE FLASHBACK, wide: the castle car park at
+  night in rain, her saloon askew in the aisle, a covered shape beside it, lightning at 52.9; 56.2 - 63.3 close and low
+  on the sheet with the car's flank behind, lightning at 60.5 - white; 63.3 - 66.6 his face again, his eyes come down;
+  66.6 - 78 BEFORE THE TOWER from behind him, the lobby ahead, the title "VIBE" (70.2 - 76.6), black from 75.4. The
+  player then stands before the tower's door (`handover`).
+- **The voice-over** is the owner's own recording (58.4 s; `assets/story/intro_voice.ogg`, mono, -18 LUFS), laid BY TIME -
+  there is no text of it in the repo, so no subtitles and no cut is tied to a word. It starts at 16.5 s (after the bus has
+  passed the stone) and ends at 74.9. The cuts are put in its pauses (found with a silence detector; scene seconds
+  33.5 - 35.2, 42.7 - 44.6, 52.5 - 53.5, 60.1 - 61.0, 65.3 - 66.9): the cut to the tower, Ritler on the pavement, both
+  strikes of lightning, the last shot. The score is held under it (`music_vol 16.0 0.36`, the voice at 1.25).
+- **New in the grammar** (`game/story_seq.h`, tests `[story]`):
+  - `env at <t> hour .. [sun ..] [clouds ..] [haze ..] [dry] [rain <k>] [exposure <EV>]` - the light and weather from t on
+    (`env_index`, `env_now`); `lightning <t>`; `music_vol <t> <v> [fade <s>]`; `handover <place> [yaw]`.
+  - A fade `out` holds its colour until a later `in` begins (it held for ever: a scene could not come back from black).
+  - Actor kinds `mark` (a fixed frame, nothing drawn - `@tower r u f` is the tower model's own east / up / north), `car`
+    (the game's saloon as the places' parked cars are made, `resi_read_car_parts`), `shroud` (a covered shape, made in
+    code). `level <y>`: an actor's origin at a height of the world. `road <id> <lane> <from> <to> by <actor>`: the
+    chainages count from the road's point nearest that actor (the log says which chainage that is).
+  - A bus: `act t speed <v> [<s>]` (`rail_run`: it brakes, stands, drives on), `act t doors <0|1>`; it is not in the
+    scene before its `start` (hidden - it keeps its slot among the buses, so the next stretch's bus does not inherit its
+    last place as "last frame").
+  - The player: `act t seat <place>`, `act t stand <place> [yaw]`, `act t walk <m> <s>` (`stance_at`). Standing he is
+    posed by `update_player_body` with no seat, his feet at the place (`story_player_stands`).
+  - `shot <t> fill <k>` away from the stone lights the standing player's head, or else what the lens looks at.
+- **The weather on cue** (`story.cpp story_weather`, before `apply_environment` of the same frame): a new setting puts
+  the clock at its hour; while its `rain` is on, the weather driver's own state (`wx_cur_` / `wx_tgt_`) is held at a
+  closed deck with that rain, and `story_env` holds the ground wet (film 1, puddles) - the surfaces' own step needs
+  minutes of rain. Dry again, and at the scene's end, the weather state and the surfaces are what the player had. A
+  strike is the driver's own (`lightning_t_ = 0`: the sky's flicker, the bolt of fx.cpp), 700 m ahead of the lens.
+- **Cuts to a place kilometres off**: the picture is held black (1.3 s) or white (0.9 s) after the cut while the place
+  streams in around the camera. Seen in real-time runs on the main PC: nothing missing when the picture comes back.
+- **The sun in part 2** is `sun 7 60` at hour 7.0 (part 1: 2.4 degrees, north-north-east): at 2.4 degrees the tower and
+  its plot read as dusk, the sky behind them near black. Later in the morning, the sun in the east-north-east - on the
+  tower's east face, behind the lens of the shots toward it, out of the picture of the shots toward the car park.
+- **Hand-over**: at the scene's end, or when the player skips it, he stands at `handover`; when the game is closed or a
+  LAN session cuts the scene short he is where he was. His settings are his own again either way.
+- **Weak / not done**: (1) HIS WALK TO THE DOOR IS NOT SHOWN - moved by the scene, the player's body walks leaning about
+  20 degrees to its left (hips beside the feet; the same at 0.9 and 1.4 m/s; standing it is upright). Not found; the
+  animator's side (motion matching without MotionBricks: the scene flies the player, `fly_mode_`). He sets off under the
+  last fade. (2) He does not step out of the bus: a cut from the stopped bus to him on the pavement. (3) No bag, no
+  police tape, no open car door (no such props). (4) The car park's own parked cars stand round her saloon - it is not
+  alone under the lamp. (5) NPC people walk through the last shot, sometimes close past the lens. (6) The flashback's
+  wide shot is dark between the strikes; the rain shows in the lightning. (7) The covered shape is a height field with a
+  body's line, no cloth simulation. (8) The sound was not listened to (levels set by numbers).
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
