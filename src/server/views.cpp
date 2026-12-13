@@ -14,6 +14,7 @@ void pack_view(const npc::View& v, Ent& e) {
     e.at = v.pos;
     e.has_dyn = !(v.kind == npc::Kind::Person && v.hidden);
     e.rolls = v.kind == npc::Kind::Car;
+    e.urgent = v.kind == npc::Kind::Car && (v.style & npc::kCarSiren) != 0;      // (a siren counts as near from twice as far)
     e.pos = v.pos; e.yaw = v.yaw; e.speed = v.speed;
     e.slow_n = 16;
     e.slow[0] = uint8_t(uint8_t(v.kind) | (uint8_t(v.pose) << 1) | ((v.seat & 3) << 4) | (v.hidden ? 0x80 : 0));
@@ -60,13 +61,68 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
     for (size_t i = 0; i < views.size(); ++i) {
         const npc::View& v = views[i];
         ViewCut& c = cut[i];
-        if (view_absent(v) || v.id >= npc::kMaxViews) { c.have = false; continue; }
+        if (view_absent(v) || v.id >= npc::kMaxViews) { c.have = false; c.moved = false; continue; }
         const uint8_t act = uint8_t(v.act), sit = v.pose == npc::Pose::Sit ? 1 : 0, hid = v.hidden ? 1 : 0, kind = uint8_t(v.kind);
         if (!c.have || c.act != act || c.sit != sit || c.hidden != hid || c.kind != kind) c.at = stamp_ms;
+        const bool cut_now = c.at == stamp_ms;
         c.act = act; c.sit = sit; c.hidden = hid; c.kind = kind; c.have = true;
+        // how it moves: from the world's last step to this one (the same step asked again: as measured then)
+        if (stamp_ms != c.stamp) {
+            float dt = float(int32_t(stamp_ms - c.stamp)) * 0.001f;
+            // (the world steps a tenth of a second at a time; its stamps follow the clock by a millisecond or two a step -
+            //  Server::stamp_ms - which is 2 % of a pace measured over one step: the steps are counted, not the milliseconds)
+            { const float n = std::round(dt / npc::kStep); if (n >= 1.0f && std::abs(dt - n * npc::kStep) < 0.012f) dt = n * npc::kStep; }
+            const bool was_paced = c.paced;
+            const float turn_was = c.turn;
+            c.turn = 0.0f; c.grade = 0.0f; c.paced = false;
+            if (!c.moved || cut_now) c.leap = false;
+            if (c.moved && !cut_now && dt > 0.02f && dt < 0.5f) {
+                const glm::vec3 d = v.pos - c.pos;
+                // A CAR CARRIED ALONG ITS ROUTE IN LEAPS. A commuter at the far level of simulation is put on along its lane
+                // every twelfth step - 26 m at a go - and stands in between (seen in the game's log, 2026-12-13: "car 471,
+                // 708 m from the eye, 0.0 m/s" jumping 26 m a second on a client, as on the host). A client is told an EVEN
+                // car instead: from where the last leap put it, on along its heading at the simulation's speed - the next
+                // leap lands where that has got to, give or take a metre, and nothing is sent in between.
+                if (v.kind == npc::Kind::Car) {
+                    const float len = glm::length(d);
+                    if (std::abs(v.speed) > 0.5f && len > 3.0f * std::abs(v.speed) * dt + 0.5f) { c.leap = true; c.leap_pos = v.pos; c.leap_stamp = stamp_ms; }
+                    else if (len > 1e-3f || std::abs(v.speed) <= 0.5f) c.leap = false;      // (it moves as cars move, or it stands for good)
+                }
+                const float along = d.x * std::sin(v.yaw) - d.z * std::cos(v.yaw);
+                if (!c.leap && std::abs(along) > 0.05f && glm::dot(d, d) < 400.0f) c.grade = std::clamp(d.y / along, -0.31f, 0.31f);
+                if (v.kind == npc::Kind::Car && !c.leap) {
+                    // (A CAR'S PACE AS IT REALLY MOVED: the world shows a car evenly over its own interval - npc.cpp "SHOWN OVER
+                    //  ITS OWN INTERVAL" - and View::speed is the simulation's, on average 1 m/s off what the shown car does
+                    //  (measured: tools/server, 2026-12-13). Carried on by that speed a client was 30 cm wrong in a third of
+                    //  a second, every car, all the time.)
+                    // (... and EVENLY: a car at the middle level of simulation is stepped every other step with the time that
+                    //  passed and shown over it - its shown pace goes 42.6, 46.8, 44.4, 42.9 m/s from one stretch to the next
+                    //  round what it really does (traced: tools/server VIBE_SERVER_TRACE). The pace told is the eased one; a
+                    //  change of more than 8 % - a real one: braking, pulling away - is taken at once. The turn the same.)
+                    if (glm::dot(d, d) < 400.0f) {
+                        const float raw = along / dt;
+                        if (!was_paced || std::abs(raw - c.pace) > std::max(0.6f, 0.08f * std::abs(c.pace))) c.pace = raw;
+                        else c.pace += (raw - c.pace) * 0.25f;
+                        c.paced = true;
+                    }
+                    float w = v.yaw - c.yaw;
+                    while (w > 3.14159265f) w -= 6.2831853f;
+                    while (w < -3.14159265f) w += 6.2831853f;
+                    const float raw_turn = std::clamp(w / dt, -1.27f, 1.27f);
+                    c.turn = was_paced && std::abs(raw_turn - turn_was) < std::max(0.03f, 0.3f * std::abs(turn_was)) ? turn_was + (raw_turn - turn_was) * 0.25f : raw_turn;
+                }
+            }
+            c.pos = v.pos; c.yaw = v.yaw; c.stamp = stamp_ms; c.moved = true;
+        }
         Ent e;
         pack_view(v, e);
         e.cut_ms = c.at;
+        e.turn = c.turn; e.grade = c.grade;
+        if (c.paced) e.speed = c.pace;
+        if (c.leap) {
+            const float t = std::min(float(int32_t(stamp_ms - c.leap_stamp)) * 0.001f, 2.5f);
+            e.pos = c.leap_pos + glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * (v.speed * t);
+        }
         // (somebody who sits in a car counts as being where the car is)
         if (!e.has_dyn && v.car != npc::kNoCar && size_t(v.car) < views.size()) e.at = views[v.car].pos;
         out.push_back(e);

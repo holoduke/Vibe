@@ -41,6 +41,7 @@ struct Link {
         bytes += pk.size(); largest = std::max(largest, pk.size()); ++packets;
         if (drop && (++n % drop) == 0) return true;                 // lost on the way
         REQUIRE(rx.receive(pk.data(), pk.size(), ack));
+        if (ack.empty()) return true;                              // (a beat: nothing in it, nothing to acknowledge)
         REQUIRE(rep.ack(ack.data(), ack.size()));
         return true;
     }
@@ -154,12 +155,15 @@ TEST_CASE("what stands is told once; what is far is not told; who goes away is t
     REQUIRE(s7);
     CHECK(glm::distance(s7->pos, glm::vec3(56.0f, 0.0f, 0.0f)) < 0.01f);
     // acknowledged and nothing moves: nothing more is sent
-    for (int k = 0; k < 20; ++k) { t += 100; CHECK_FALSE(L.tick(ents, glm::vec3(0.0f), t)); }
+    // (but the beat - 8 bytes, two and a half a second: the server is alive, carry on)
+    const size_t quiet = L.bytes;
+    for (int k = 0; k < 20; ++k) { t += 100; L.tick(ents, glm::vec3(0.0f), t); }
+    CHECK(L.bytes - quiet <= 5 * 8);
     const size_t before = L.bytes;
     // one of them moves: only that one is told
     ents[3].pos.x += 1.0f; ents[3].at = ents[3].pos;
     t += 100; REQUIRE(L.tick(ents, glm::vec3(0.0f), t));
-    CHECK(L.bytes - before == 7 + 3 + kDynBytes);
+    CHECK(L.bytes - before <= 15 + 12);                 // (the packet's head and one record: the slot, the place, a mask)
     // the client goes 3 km away: it is told to forget them all, and then hears nothing
     t += 100; REQUIRE(L.tick(ents, glm::vec3(0.0f, 0.0f, 3000.0f), t));
     L.rx.advance(double(t)); L.rx.sample(double(t), Cls::View, sh);
@@ -508,7 +512,7 @@ TEST_CASE("a car that drives past through every band never jumps on the client a
         if (sh.empty()) { have = false; continue; }
         if (have) {
             const float step = sh[0].pos.x - last_x;
-            INFO("at " << ms << " ms, x " << sh[0].pos.x << ", band " << int(sh[0].band));
+            INFO("at " << ms << " ms, x " << sh[0].pos.x);
             CHECK(step < 3.0f * v * 0.01f + 1.5f);                // (the picture's own check, net_audit.cpp)
             worst_step = std::max(worst_step, step); least_step = std::min(least_step, step);
             if (step < 0.02f) ++stood;

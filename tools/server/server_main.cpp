@@ -2,7 +2,12 @@
 // sound, no socket: it links vibe_server_core alone - the proof that the world can be decided in a process
 // of its own, and the place where a backend's transport is to be put in.
 //
-//   vibe_server [level file] [seconds=60] [clients=2] [realtime]
+//   vibe_server [level file] [seconds=60] [clients=2] [realtime|mix]
+//
+// `mix` (2026-12-13, the interest round - docs/ARCHITECTURE.md "LAN: what each player is told"): the pretended
+// clients are one who STANDS at the busiest place, one who DRIVES the course at 28 m/s, one who FLIES a circle of
+// 1.5 km at 300 m over it, and so on in turn; at the end each one's bytes a second (the first five seconds - the
+// join - apart), what his packets cost the host to make, and how far what he is shown is from the world.
 //
 // WITH A LEVEL FILE (assets/world/home.server.level, written by the game with VIBE_DUMP_LEVEL - server/level.h;
 // run from the game's folder, the nav files are read from assets/): THE GAME'S OWN coast road, service
@@ -63,7 +68,13 @@ struct Client {
     ClientRep rep;
     Replica   rx;
     size_t    bytes = 0, packets = 0;
-    glm::vec3 eye{0.0f};
+    glm::vec3 eye{0.0f}, vel{0.0f};
+    glm::vec2 look{0.0f};
+    int       mode = 0;                          // 0 stands, 1 drives the course, 2 flies
+    size_t    join_bytes = 0, run_bytes = 0, peak = 0, sec_bytes = 0;      // the first five seconds, the rest, the worst second
+    double    cpu_us = 0.0; size_t builds = 0;
+    double    err_sum = 0.0, err_max = 0.0; size_t err_n = 0;      // what he is shown against the world (m, within 150 m of him)
+    size_t    told_sum = 0, told_n = 0;
 };
 }  // namespace
 
@@ -74,16 +85,19 @@ int main(int argc, char** argv) {
     const double seconds = argc > a0 ? std::atof(argv[a0]) : 60.0;
     const int n_clients = argc > a0 + 1 ? std::max(1, std::min(std::atoi(argv[a0 + 1]), 64)) : 2;
     const bool realtime = argc > a0 + 2 && std::strcmp(argv[a0 + 2], "realtime") == 0;
+    const bool mix = argc > a0 + 2 && std::strcmp(argv[a0 + 2], "mix") == 0;
 
     npc::World npcw;
     World w;
     Server srv(w);
+    npc::Road course = ring_road();        // (what the driving clients of `mix` follow)
     std::vector<glm::vec3> spots;          // where the pretended clients are: the station, a junction, a gate ...
     if (level_path) {
         Level l; std::string why;
         if (!load_level(l, level_path)) { std::printf("%s is not a level of this version (write it again: VIBE_DUMP_LEVEL=%s with the game)\n", level_path, level_path); return 1; }
         if (!build_level(l, npcw, w, &why)) { std::printf("the level could not be built: %s (run from the game's folder)\n", why.c_str()); return 1; }
         npcw.populate(20261124u);          // (the game's own seed)
+        course = level_road(l);
         for (const auto& s : l.sites) spots.push_back(s.second);
         for (const LightHead& h : l.lights) spots.push_back(h.foot);
         for (const GateBar& g : l.gates) spots.push_back(g.bar);
@@ -109,12 +123,19 @@ int main(int argc, char** argv) {
     srv.attach(&npcw);
 
     std::vector<Client> clients(static_cast<size_t>(n_clients));
-    for (int i = 0; i < n_clients; ++i) clients[size_t(i)].id = uint32_t(i + 1);
+    for (int i = 0; i < n_clients; ++i) { clients[size_t(i)].id = uint32_t(i + 1); clients[size_t(i)].mode = mix ? i % 3 : 0; }
     std::printf("vibe_server: the server module alone - %d agents, %zu lights, %zu gates, %d clients, %.0f s%s\n",
                 npcw.agent_count(), w.lights.size(), w.gates.size(), n_clients, seconds, realtime ? " in real time" : "");
 
     const float dt = 0.05f;
     std::vector<Ent> ents;
+    // `mix`: TRAFFIC ON THE COURSE that is not the NPC world's (the level file has no commuters yet): kTraffic cars, both
+    // ways, each at its own pace that swells and ebbs - what a client on the highway and one in the air are told about.
+    constexpr int kTraffic = 160;
+    constexpr uint16_t kTrafficId = 2000;
+    struct Tcar { float s = 0.0f, v = 0.0f; glm::vec3 pos{0.0f}; float yaw = 0.0f, turn = 0.0f, grade = 0.0f; bool have = false; };
+    std::vector<Tcar> traffic(mix && !std::getenv("VIBE_SERVER_NO_TRAFFIC") ? size_t(kTraffic) : 0u);      // (VIBE_SERVER_NO_TRAFFIC=1: the NPC world alone)
+    for (size_t i = 0; i < traffic.size(); ++i) traffic[i].s = course.length * float(i) / float(kTraffic);
     std::vector<uint8_t> pk, ack;
     double t = 0.0, next_line = 1.0;
     const auto t0 = std::chrono::steady_clock::now();
@@ -134,8 +155,25 @@ int main(int argc, char** argv) {
             c.eye = glm::vec3(r * std::cos(a), 1.7f, r * std::sin(a));
             // (the game's level: each client walks a 30 m circle round its own spot - the station, the pavilion, ...)
             if (!spots.empty()) c.eye = spots[size_t(i) % spots.size()] + glm::vec3(30.0f * std::cos(a), 1.7f, 30.0f * std::sin(a));
-            PlayerIn p; p.id = c.id; p.eye = c.eye; p.on_foot = true; p.feet = c.eye - glm::vec3(0.0f, 1.7f, 0.0f);
-            p.look = glm::vec2(-std::sin(a), std::cos(a));
+            c.look = glm::vec2(-std::sin(a), std::cos(a));
+            c.vel = glm::vec3(0.0f);
+            if (mix) {
+                const glm::vec3 home = spots.empty() ? glm::vec3(0.0f) : spots[size_t(i / 3) % spots.size()];
+                if (c.mode == 0) { c.eye = home + glm::vec3(6.0f * std::cos(a), 1.7f, 6.0f * std::sin(a)); }
+                else if (c.mode == 1) {
+                    // (the course at 28 m/s, each driver a stretch further on)
+                    glm::vec3 p0; glm::vec2 d0;
+                    const float s0 = std::fmod(28.0f * float(t) + 700.0f * float(i), course.length);
+                    if (course.at(s0, p0, d0)) { c.eye = p0 + glm::vec3(0.0f, 1.2f, 0.0f); c.look = d0; c.vel = glm::vec3(d0.x, 0.0f, d0.y) * 28.0f; }
+                } else {
+                    // (a circle of 1.5 km at 300 m over the place, 70 m/s)
+                    const float w = 70.0f / 1500.0f, b = float(t) * w + float(i);
+                    c.eye = home + glm::vec3(1500.0f * std::cos(b), 300.0f, 1500.0f * std::sin(b));
+                    c.look = glm::vec2(-std::sin(b), std::cos(b)); c.vel = glm::vec3(c.look.x, 0.0f, c.look.y) * 70.0f;
+                }
+            }
+            PlayerIn p; p.id = c.id; p.eye = c.eye; p.on_foot = c.mode == 0; p.feet = c.eye - glm::vec3(0.0f, 1.7f, 0.0f);
+            p.look = c.look; p.vel = c.vel;
             players.push_back(p);
         }
         srv.set_players(players);
@@ -147,16 +185,78 @@ int main(int argc, char** argv) {
             const uint32_t now = uint32_t(t * 1000.0);
             ents.clear();
             srv.entities(ents, now);
+            if (const char* tr = std::getenv("VIBE_SERVER_TRACE")) {      // (VIBE_SERVER_TRACE=<view>: that view's motion as it goes out, every step; -1: the fastest car's)
+                static int who = std::atoi(tr);
+                if (who < 0 && t > 20.0) { float best = 3.0f; for (const Ent& e : ents) if (e.cls == Cls::View && e.sub && std::abs(e.speed) > best) { best = std::abs(e.speed); who = e.id; } }
+                for (const Ent& e : ents) if (e.cls == Cls::View && int(e.id) == who)
+                    std::printf("TRACE %u t %u pos %.2f %.2f %.2f yaw %.4f pace %.2f (view %.2f) turn %.3f grade %.3f\n", unsigned(e.id), srv.stamp_ms(now), e.pos.x, e.pos.y, e.pos.z, e.yaw, e.speed, npcw.state()[e.id].speed, e.turn, e.grade);
+            }
+            for (size_t i = 0; i < traffic.size(); ++i) {
+                Tcar& c = traffic[i];
+                const float dir = i % 2 ? 1.0f : -1.0f, step = 2.0f * dt;
+                c.v = 20.0f + float((i * 7) % 11) + 3.0f * std::sin(float(t) * 0.3f + float(i));
+                c.s = std::fmod(c.s + dir * c.v * step + course.length, course.length);
+                glm::vec3 p; glm::vec2 d;
+                if (!course.at(c.s, p, d)) continue;
+                p += glm::vec3(-d.y, 0.0f, d.x) * (1.8f * dir);
+                const float yaw = std::atan2(d.x * dir, -d.y * dir);
+                // (how it turns and climbs, from the last step to this - as views.cpp measures the NPC world's)
+                if (c.have) {
+                    float w = yaw - c.yaw;
+                    while (w > 3.14159265f) w -= 6.2831853f;
+                    while (w < -3.14159265f) w += 6.2831853f;
+                    c.turn = w / step;
+                    const float along = (p.x - c.pos.x) * std::sin(yaw) - (p.z - c.pos.z) * std::cos(yaw);
+                    c.grade = std::abs(along) > 0.05f ? std::clamp((p.y - c.pos.y) / along, -0.31f, 0.31f) : 0.0f;
+                }
+                c.pos = p; c.yaw = yaw; c.have = true;
+                npc::View v;
+                v.id = uint16_t(kTrafficId + i); v.kind = npc::Kind::Car; v.pose = npc::Pose::Drive; v.pos = p; v.yaw = yaw; v.speed = c.v; v.look = uint8_t(i * 5);
+                Ent e; pack_view(v, e);
+                e.turn = c.turn; e.grade = c.grade;
+                ents.push_back(e);
+            }
             const uint32_t stamp = srv.stamp_ms(now);
             for (Client& c : clients) {
                 pk.clear(); ack.clear();
-                if (!c.rep.build(ents, c.eye, stamp, double(now), pk) || pk.empty()) continue;
+                const auto c0 = std::chrono::steady_clock::now();
+                Viewer who; who.eye = c.eye; who.vel = c.vel; who.look = c.look;
+                who.see = c.mode == 2 ? see_of_height(300.0f) : 1.0f;        // (the flier is 300 m over the place)
+                const bool any = c.rep.build(ents, who, stamp, double(now), pk);
+                c.cpu_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - c0).count(); ++c.builds;
+                if (!any || pk.empty()) continue;
                 c.bytes += pk.size(); ++c.packets;
+                (t < 5.0 ? c.join_bytes : c.run_bytes) += pk.size(); c.sec_bytes += pk.size();
                 if (c.rx.receive(pk.data(), pk.size(), ack) && !ack.empty()) c.rep.ack(ack.data(), ack.size());
             }
         }
         if (t >= next_line) {
             next_line += 1.0;
+            // what each is shown against the world as it is now (people and cars within 150 m of him)
+            for (Client& c : clients) {
+                if (t >= 5.0) c.peak = std::max(c.peak, c.sec_bytes);
+                c.sec_bytes = 0;
+                c.told_sum += c.rep.stats().relevant; ++c.told_n;
+                std::vector<Shown> sh;
+                const double now = t * 1000.0;
+                c.rx.advance(now);
+                c.rx.sample(now, Cls::View, sh);
+                for (const Shown& s : sh) {
+                    if (s.has_dyn && s.id >= kTrafficId && size_t(s.id - kTrafficId) < traffic.size()) {
+                        const Tcar& tc = traffic[size_t(s.id - kTrafficId)];
+                        if (glm::distance(tc.pos, c.eye) > 150.0f) continue;
+                        const double e = double(glm::distance(tc.pos, s.pos));
+                        c.err_sum += e; c.err_max = std::max(c.err_max, e); ++c.err_n;
+                        continue;
+                    }
+                    if (!s.has_dyn || s.id >= npcw.state().size()) continue;
+                    const npc::View& v = npcw.state()[s.id];
+                    if (view_absent(v) || glm::distance(v.pos, c.eye) > 150.0f) continue;
+                    const double e = double(glm::distance(v.pos, s.pos));
+                    c.err_sum += e; c.err_max = std::max(c.err_max, e); ++c.err_n;
+                }
+            }
+            if (mix) continue;
             std::printf("t %5.0f s  %zu entities; lights %d %d; gate %d;", t, ents.size(), w.light(w.lights[0]), w.light(w.lights[1]), int(w.gates[0].g.st));
             for (Client& c : clients) {
                 const ClientRep::Stats& s = c.rep.stats();
@@ -166,6 +266,25 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
         if (realtime) std::this_thread::sleep_until(t0 + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(t + double(dt))));
+    }
+    if (mix) {
+        static const char* kMode[3] = { "stands", "drives", "flies" };
+        double all = 0.0, cpu = 0.0;
+        for (Client& c : clients) {
+            const double run = double(c.run_bytes) / std::max(1.0, seconds - 5.0);
+            all += run; cpu += c.cpu_us / double(std::max<size_t>(1, c.builds));
+            std::printf("client %u %-6s: told %4zu on average; the join (5 s) %6zu B; then %6.0f B/s (%5.1f kbit/s), the worst second %5zu B; a packet costs the host %5.1f us; shown %5.2f m off on average, %5.1f m at worst (%zu samples)\n",
+                        c.id, kMode[c.mode], c.told_sum / std::max<size_t>(1, c.told_n), c.join_bytes, run, run * 8.0 / 1000.0, c.peak,
+                        c.cpu_us / double(std::max<size_t>(1, c.builds)), c.err_n ? c.err_sum / double(c.err_n) : 0.0, c.err_max, c.err_n);
+        }
+        for (Client& c : clients) {
+            const ClientRep::Stats& s = c.rep.stats();
+            std::printf("client %u: %llu records in %llu packets (%llu motions, %llu slow parts, %llu named); motions of people / cars: new %llu / %llu, place %llu / %llu, heading %llu / %llu, stop-go %llu / %llu, cut %llu / %llu, again %llu / %llu\n", c.id,
+                        (unsigned long long)s.ents, (unsigned long long)s.packets, (unsigned long long)s.motions, (unsigned long long)s.slows, (unsigned long long)s.names,
+                        (unsigned long long)s.why[0][0], (unsigned long long)s.why[0][1], (unsigned long long)s.why[1][0], (unsigned long long)s.why[1][1], (unsigned long long)s.why[2][0], (unsigned long long)s.why[2][1],
+                        (unsigned long long)s.why[3][0], (unsigned long long)s.why[3][1], (unsigned long long)s.why[4][0], (unsigned long long)s.why[4][1], (unsigned long long)s.why[5][0], (unsigned long long)s.why[5][1]);
+        }
+        std::printf("all %d clients: %.0f B/s out of the host; the replication %.1f us a tick (ten a second)\n", n_clients, all, cpu);
     }
     std::printf("vibe_server: done; the NPC world took %d steps and is %s\n", npcw.step_count(), npcw.sane() ? "sane" : "NOT sane");
     return npcw.sane() ? 0 : 1;

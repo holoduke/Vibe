@@ -19,8 +19,10 @@ server::Server& srv();             // who decides it on this machine (a client's
 std::string     srv_audit();       // (net_audit.cpp) the replication's counts
 
 // HOST, every frame: the clients' acknowledgements in, and ten times a second each client's own packet out
-// (what is near it, under the budget). `clients`: id and where each is.
-void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, glm::vec3>>& clients, npc::World* npc, float dt);
+// (what is near it, under its rate). `clients`: id and who each is for the replication - where he is, how he moves,
+// where he looks and aims, how far he sees (server::Viewer; 2026-12-13, protocol 57).
+// VIBE_NET_KBIT=<n>: each client's rate in kbit/s (64 unless set).
+void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, server::Viewer>>& clients, npc::World* npc, float dt);
 // CLIENT, every frame: the host's packets in, acknowledged; the world as it is shown now: `views` for
 // npc::World::show, and srv_world() filled (server::show).
 void srv_client_take(net::Session& net, float dt, std::vector<npc::View>& views);

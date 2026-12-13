@@ -24,7 +24,11 @@ bool unpack_view(const Shown& s, npc::View& v);
 // Every view of the list as an entity. `cut` (per view number, kept by the caller between calls) and
 // `stamp_ms`: a change that is no movement - an act begun or ended, sat down or got up, into or out of a
 // car - is noted with the time of this state, so that no client blends across it.
-struct ViewCut { uint8_t act = 0, sit = 0, hidden = 0, kind = 0; bool have = false; uint32_t at = 0; };
+// (2026-12-13, protocol 57: and how it MOVES - how fast a car's heading turns and how steep its way is, measured
+// from one step of the world to the next: the client carries it on by them - replication.h predict)
+struct ViewCut { uint8_t act = 0, sit = 0, hidden = 0, kind = 0; bool have = false; uint32_t at = 0;
+                 glm::vec3 pos{0.0f}; float yaw = 0.0f, turn = 0.0f, grade = 0.0f, pace = 0.0f; uint32_t stamp = 0; bool moved = false, paced = false;
+                 bool leap = false; glm::vec3 leap_pos{0.0f}; uint32_t leap_stamp = 0; };      // (a car carried along its route in leaps: views.cpp)
 void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::vector<ViewCut>& cut, std::vector<Ent>& out);
 // A client's views from what it was told (those not told: not in the world, as npc::World::apply leaves them).
 // Always npc::kMaxViews of them.

@@ -1340,8 +1340,22 @@ void VulkanEngine::npc_tick(float dt) {
         npc_->populate(20261124u);
         log::infof("[npc] the host is gone: this machine runs the world now");
     } else if (role == net::Role::Host) {
-        std::vector<std::pair<uint32_t, glm::vec3>> cl;
-        if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) cl.push_back({ a.id, glm::vec3(a.st.px, a.st.py, a.st.pz) });
+        // (2026-12-13, protocol 57: WHO each client is for the replication - server/replication.h Viewer: where he is and
+        //  how he moves, where he looks, the point his crosshair is on, and how far he sees: high over the ground further)
+        std::vector<std::pair<uint32_t, server::Viewer>> cl;
+        if (mp_) for (const MpAvatar& a : mp_->avatars) if (a.id && a.present) {
+            server::Viewer w;
+            w.eye = glm::vec3(a.st.px, a.st.py, a.st.pz);
+            w.vel = glm::vec3(a.st.vx, a.st.vy, a.st.vz);
+            w.look = glm::vec2(std::sin(a.st.yaw), -std::cos(a.st.yaw));
+            if (a.st.aim_dist > 0.0f) {
+                const float cp = std::cos(a.st.pitch);
+                w.has_aim = true;
+                w.aim = w.eye + glm::vec3(std::sin(a.st.yaw) * cp, std::sin(a.st.pitch), -std::cos(a.st.yaw) * cp) * a.st.aim_dist;
+            }
+            w.see = server::see_of_height(a.st.py - world_ground_height(a.st.px, a.st.pz, rt_.water_level, 5));
+            cl.push_back({ a.id, w });
+        }
         { npc::cost::Scope cs_(npc::cost::Replication); srv_host_send(*net_, cl, npc_.get(), dt); }
     }
     // (VIBE_NPC_FAST=<n>: n times as fast - to watch an hour of their life in minutes)

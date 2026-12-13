@@ -9,6 +9,10 @@
 #include <iphlpapi.h>
 
 #include "engine/net/net.h"
+#include "engine/net/car_interest.h"
+#include "engine/net/block_delta.h"
+
+#include <map>
 #include "engine/log.h"
 
 #include <algorithm>
@@ -33,6 +37,20 @@ struct MsgWorld   { uint8_t type; WorldState w; };
 struct MsgCar     { uint8_t type; uint32_t id; uint32_t t; uint8_t t_frac; PackedCar c; };      // (t_frac: 1/256 ms)
 struct MsgPlane   { uint8_t type; uint32_t id; PackedPlane p; };                                // (id: its flyer)
 #pragma pack(pop)
+
+// Is this state of a players' car for client `peer` to go to him now (car_interest.h)? A client whose place is not
+// known yet gets everything.
+static bool car_for_peer(CarInterest& ci, const std::vector<RemotePlayer>& players, uint32_t peer, const PackedCar& c, double now_s) {
+    float dist = 0.0f;
+    for (const RemotePlayer& p : players)
+        if (p.id == peer && p.fresh) dist = std::sqrt((p.state.px - c.p[0]) * (p.state.px - c.p[0]) + (p.state.py - c.p[1]) * (p.state.py - c.p[1]) + (p.state.pz - c.p[2]) * (p.state.pz - c.p[2]));
+    // (where it is and how it stands: the place's three floats and the attitude's four numbers, as they are on the wire)
+    uint8_t pose[sizeof(c.p) + sizeof(c.q)];
+    std::memcpy(pose, c.p, sizeof(c.p)); std::memcpy(pose + sizeof(c.p), c.q, sizeof(c.q));
+    return ci.pass(peer, c.key ? c.key : uint16_t(0xFF00u | c.car), dist, pose, sizeof(pose), (c.flags & kCarDriven) != 0, (c.flags & kCarTeleport) != 0, now_s * 1000.0);
+}
+
+static_assert(int(Event::NpcFire) == kEventNpcFire, "car_interest.h names the kind of an armed NPC's shot");
 
 enum : uint8_t { kMsgState = 1, kMsgSnap = 2, kMsgEvent = 3, kMsgHello = 4, kMsgWorld = 5, kMsgCar = 6, kMsgNpc = 7, kMsgCarDamage = 8, kMsgPlane = 9, kMsgMedic = 10, kMsgQuarry = 11, kMsgTaxi = 12, kMsgSnapshot = 13, kMsgSnapshotAck = 14, kMsgJoin = 15, kMsgWorks = 16 };      // (7 was the whole NPC world as one block: gone with protocol 26)
 constexpr uint8_t kVersion = kProtocolVersion;
@@ -98,6 +116,27 @@ struct Session::Impl {
         if (driven) { o.id = who; o.t = now; o.driven = true; }
         else if (o.id == who) { o.t = now; o.driven = false; }
     }
+    // (2026-12-13, protocol 57 - car_interest.h: which of the players' cars' states are worth each client's bytes)
+    CarInterest car_interest;
+    // (block_delta.h: the fleets' blocks go as what changed against the block each client got last - by kind and client)
+    std::map<uint64_t, std::vector<uint8_t>> fleet_prev;
+    void send_fleet(uint8_t type, const uint8_t* data, size_t size, uint32_t to) {
+        std::vector<uint8_t> out;
+        if (!to) {      // (to everybody: the whole block, and nobody's last one is known any more)
+            for (auto it = fleet_prev.begin(); it != fleet_prev.end();) it = uint8_t(it->first >> 32) == type ? fleet_prev.erase(it) : std::next(it);
+            block_encode({}, data, size, out);
+        } else {
+            if (!peer_of(to)) return;      // (not connected yet: nothing goes, nothing is remembered as gone)
+            std::vector<uint8_t>& prev = fleet_prev[(uint64_t(type) << 32) | to];
+            block_encode(prev, data, size, out);
+            prev.assign(data, data + size);
+        }
+        send_block(type, out.data(), out.size(), to, true);
+    }
+    void fleet_forget(uint32_t peer) {
+        for (auto it = fleet_prev.begin(); it != fleet_prev.end();) it = uint32_t(it->first) == peer ? fleet_prev.erase(it) : std::next(it);
+    }
+    uint32_t  other_version_seen = 0;      // (a game of another protocol on the network: said once per id)
     PlayerState local{};
     double    server_now_ms = 0.0;
     Session::Stats* stats = nullptr;
@@ -353,6 +392,8 @@ void Session::to_solo(const char* why) {
     d_->have_offset = false;
     players_.clear();
     gate_.clear();
+    medic_.clear(); quarry_.clear(); works_.clear(); taxi_.clear(); medic_new_ = quarry_new_ = works_new_ = taxi_new_ = false;      // (block_delta.h: the next host's first block is a whole one)
+    d_->fleet_prev.clear();
     car_dmg_in_.clear(); planes_in_.clear(); snaps_in_.clear(); acks_in_.clear(); joins_in_.clear(); world_new_ = false;      // (the old host's damage, people and world are not applied after a rejoin)
     role_ = Role::Solo;
 }
@@ -365,6 +406,16 @@ void Session::send_event(Event e) {
     if (static const bool tr = std::getenv("VIBE_LOG_CAR_TRUTH") != nullptr; tr && e.kind == Event::Fire)
         log::infof("[shottruth] TX %.3f %u %u", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(), unsigned(id_), unsigned(e.seq));
     MsgEvent m{ kMsgEvent, e };
+    // (an armed NPC's shot is a tracer, a flash and a bang - nothing that decides anything: only to the clients who can
+    //  see or hear it, car_interest.h event_near_only. The hit, if any, goes to its player as an Event::Hit of its own.)
+    if (role_ == Role::Host && event_near_only(e.kind)) {
+        for (auto& po : d_->peers) {
+            bool away = false;
+            for (const RemotePlayer& p : players_) if (p.id == po.id && p.fresh) away = event_is_far(e.a, p.state.px, p.state.py, p.state.pz);
+            if (!away) d_->send(po.peer, &m, sizeof(m), true);
+        }
+        return;
+    }
     if (role_ == Role::Host) d_->send_all(&m, sizeof(m), true);
     else if (role_ == Role::Client) d_->send(d_->server, &m, sizeof(m), true);
 }
@@ -427,7 +478,7 @@ bool Session::clock_known() const { return role_ != Role::Client || d_->have_off
 
 void Session::send_medic(const uint8_t* data, size_t size, uint32_t to) {
     if (!d_->host || role_ != Role::Host || !data || size == 0 || size > kMaxMedicBytes) return;
-    d_->send_block(kMsgMedic, data, size, to, false);
+    d_->send_fleet(kMsgMedic, data, size, to);
 }
 
 bool Session::take_medic(std::vector<uint8_t>& out) {
@@ -439,7 +490,7 @@ bool Session::take_medic(std::vector<uint8_t>& out) {
 
 void Session::send_works(const uint8_t* data, size_t size, uint32_t to) {
     if (!d_->host || role_ != Role::Host || !data || size == 0 || size > kMaxMedicBytes) return;
-    d_->send_block(kMsgWorks, data, size, to, false);
+    d_->send_fleet(kMsgWorks, data, size, to);
 }
 
 bool Session::take_works(std::vector<uint8_t>& out) {
@@ -451,7 +502,7 @@ bool Session::take_works(std::vector<uint8_t>& out) {
 
 void Session::send_quarry(const uint8_t* data, size_t size, uint32_t to) {
     if (!d_->host || role_ != Role::Host || !data || size == 0 || size > kMaxMedicBytes) return;
-    d_->send_block(kMsgQuarry, data, size, to, false);
+    d_->send_fleet(kMsgQuarry, data, size, to);
 }
 
 bool Session::take_quarry(std::vector<uint8_t>& out) {
@@ -463,7 +514,7 @@ bool Session::take_quarry(std::vector<uint8_t>& out) {
 
 void Session::send_taxi(const uint8_t* data, size_t size, uint32_t to) {
     if (!d_->host || role_ != Role::Host || !data || size == 0 || size > kMaxMedicBytes) return;
-    d_->send_block(kMsgTaxi, data, size, to, false);
+    d_->send_fleet(kMsgTaxi, data, size, to);
 }
 
 bool Session::take_taxi(std::vector<uint8_t>& out) {
@@ -601,7 +652,8 @@ void Session::update(double now, const PlayerState& local) {
                     for (auto& pi : d_->peers)
                         if (pi.peer == ev.peer && pi.id == m.id && !d_->car_taken_by_other(m.c.key, m.id, now)) {
                             d_->car_seen(m.c.key, m.id, (m.c.flags & kCarDriven) != 0, now);
-                            add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now); d_->send_all(&m, sizeof(m), false, ev.peer);
+                            add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now);
+                            for (auto& po : d_->peers) if (po.peer != ev.peer && car_for_peer(d_->car_interest, players_, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false);
                         }
                 } else if (ev.peer == d_->server) {
                     add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now);
@@ -665,14 +717,14 @@ void Session::update(double now, const PlayerState& local) {
                 if (who && acks_in_.size() < 256) acks_in_.push_back({ who, std::vector<uint8_t>(data + 1, data + len) });
             } else if (type == kMsgJoin && len > 1 && len <= 1 + kMaxJoinBytes) {
                 if (ev.peer == d_->server && joins_in_.size() < 8) joins_in_.emplace_back(data + 1, data + len);
-            } else if (type == kMsgMedic && len > 1 && len <= 1 + kMaxMedicBytes) {
-                if (ev.peer == d_->server) { medic_.assign(data + 1, data + len); medic_new_ = true; }      // (only the host's; npc::Medic::apply checks it)
-            } else if (type == kMsgQuarry && len > 1 && len <= 1 + kMaxMedicBytes) {
-                if (ev.peer == d_->server) { quarry_.assign(data + 1, data + len); quarry_new_ = true; }     // (only the host's; npc::Quarry::apply checks it)
-            } else if (type == kMsgWorks && len > 1 && len <= 1 + kMaxMedicBytes) {
-                if (ev.peer == d_->server) { works_.assign(data + 1, data + len); works_new_ = true; }       // (only the host's; npc::Works::apply checks it)
-            } else if (type == kMsgTaxi && len > 1 && len <= 1 + kMaxMedicBytes) {
-                if (ev.peer == d_->server) { taxi_.assign(data + 1, data + len); taxi_new_ = true; }         // (only the host's; npc::TaxiSim::apply checks it)
+            } else if (type == kMsgMedic && len > 1 && len <= 4 + kMaxMedicBytes) {
+                if (ev.peer == d_->server) medic_new_ = block_decode(data + 1, len - 1, medic_);      // (only the host's; npc::Medic::apply checks it)
+            } else if (type == kMsgQuarry && len > 1 && len <= 4 + kMaxMedicBytes) {
+                if (ev.peer == d_->server) quarry_new_ = block_decode(data + 1, len - 1, quarry_);     // (only the host's; npc::Quarry::apply checks it)
+            } else if (type == kMsgWorks && len > 1 && len <= 4 + kMaxMedicBytes) {
+                if (ev.peer == d_->server) works_new_ = block_decode(data + 1, len - 1, works_);       // (only the host's; npc::Works::apply checks it)
+            } else if (type == kMsgTaxi && len > 1 && len <= 4 + kMaxMedicBytes) {
+                if (ev.peer == d_->server) taxi_new_ = block_decode(data + 1, len - 1, taxi_);         // (only the host's; npc::TaxiSim::apply checks it)
             } else if (type == kMsgWorld && len == sizeof(MsgWorld)) {
                 MsgWorld m; std::memcpy(&m, data, sizeof(m));
                 // host: only requests from clients; client: only from the host
@@ -711,6 +763,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (rp.last_rx <= 0.0) rp.last_rx = now;        // (so one that never sends a state is let go too)
                     if (src) {
                         src->id = m.id; std::memcpy(src->name, m.name, sizeof(src->name));
+                        d_->car_interest.forget(m.id); d_->fleet_forget(m.id);      // (a new connection: what the old one had is not known here)
                         d_->send_all(&m, sizeof(m), true, ev.peer);
                         log::infof("[net] %s joined", m.name);
                     }
@@ -730,6 +783,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (d_->peers[i].peer != ev.peer) continue;
                     const uint32_t pid = d_->peers[i].id;
                     d_->peers.erase(d_->peers.begin() + ptrdiff_t(i));
+                    d_->car_interest.forget(pid); d_->fleet_forget(pid);
                     if (pid) {
                         MsgEvent m{ kMsgEvent, {} };
                         m.e.kind = Event::Leave; m.e.from = pid;
@@ -753,6 +807,11 @@ void Session::update(double now, const PlayerState& local) {
             Beacon b; sockaddr_in from{}; int fl = sizeof(from);
             const int n = recvfrom(d_->disc, reinterpret_cast<char*>(&b), sizeof(b), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (n <= 0) break;
+            // (A GAME OF ANOTHER PROTOCOL: not joined, not hosted for - and said, once per game, so nobody waits for it)
+            if (n == sizeof(b) && std::memcmp(b.magic, "VIBE", 4) == 0 && b.ver != kVersion && b.id != id_ && b.id != 0 && d_->other_version_seen != b.id) {
+                d_->other_version_seen = b.id;
+                log::warnf("[net] a game of another version is on the network (id %08X speaks protocol %d, this one %d): refused - it is not joined and cannot join; both need the same release", b.id, int(b.ver), int(kVersion));
+            }
             if (n != sizeof(b) || std::memcmp(b.magic, "VIBE", 4) != 0 || b.ver != kVersion || b.id == id_ || b.id == 0) continue;
             bool found = false;
             for (auto& s : d_->seen) if (s.id == b.id) { s = { b.id, from.sin_addr.s_addr, b.port, b.role, b.nplayers, now }; found = true; }
@@ -811,7 +870,7 @@ void Session::update(double now, const PlayerState& local) {
             const double ts = qc.t_ms;
             MsgCar m{ kMsgCar, id_, uint32_t(ts), uint8_t((ts - std::floor(ts)) * 256.0), pack_car(qc.s) };
             if (role_ == Role::Host) d_->car_seen(m.c.key, id_, (m.c.flags & kCarDriven) != 0, now);      // (the host's own cars too - by KEY, as protocol 37 names them; it was the car's number)
-            if (role_ == Role::Host) d_->send_all(&m, sizeof(m), false);
+            if (role_ == Role::Host) { for (auto& po : d_->peers) if (car_for_peer(d_->car_interest, players_, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false); }
             else d_->send(d_->server, &m, sizeof(m), false);
         }
     }

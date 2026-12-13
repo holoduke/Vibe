@@ -109,7 +109,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | MotionBricks for the player (NVIDIA's in-between motion model on the player's own MetaHuman body, motion matching under it as the fallback) | `src/anim/mbricks_planner.{h,cpp}` (the buffer, targets, worker), `mbricks_model.{h,cpp}` (motion-bricks.cpp's C API), `mbricks_table.{h,cpp}` + `mbricks_table_data.inc` (the fixed SOMA <-> canonical table), `mbricks_hook.{h,cpp}` (CharacterAnimationInput::base_override); engine glue `vk_engine/player/mbricks_player.{h,cpp}`; the body on a seat for every player, with or without the model: `vk_engine/player/seat_body.{h,cpp}` (tests `[seatbody]`) (hooks VIBE_NO_MBRICKS, VIBE_LOG_MBRICKS, VIBE_TEST_MBRICKS, VIBE_MBRICKS_THREADS); step 2 (2026-12-11): the landing asked for before touchdown, the vault's two keys, targets on the ground under them (stairs, slopes) - `Planner::request_landing`, `request_vault_key`, `ground_at`; every call puts the model's floor (y 0) under its context: `Planner::floor_at` (2026-12-11 check: without it the body tumbled down long flights); the VAULT itself `game/vault.h` (pure: when, the path; `Player::vault`, game/player.cpp; tests `[vault]`; VIBE_NO_VAULT; VIBE_LOG_VAULT: why one did not begin); the vault and hard-landing target clips `assets/character/mbricks_targets.qanim` (vibe_animcook with "-" as the 100STYLE dir); hooks VIBE_TEST_MBRICKS2 (scene `check` with VIBE_TEST_REALTIME=1: on the wall clock, for screen-recorded videos), VIBE_LOG_MBRICKS_HIPS; the runtime fetched by CMake (`third_party/motionbricks_cpp/README.md`: pins, licences); weights `assets/mbricks/` (git-ignored, `tools/anim/mbricks_weights.sh`, shipped by `tools/release/stage.sh`); table measured by `tools/anim/mbricks_table.py`; 2026-12-11 ("walks like a drunk", agent "mbfix"): WHICH MOVES ARE THE MODEL'S is one table, `src/anim/mbricks_policy.h` `kPolicy` (classifier + 0.6 s gate; settings `player_mbricks` 0 off / 1 selective, the default: vault, landing, stairs and steep slopes, walking up to a seat and sitting / 2 every move on foot) - plain walking, running, strafing, turning are motion matching's (on LaFAN1); target windows also from `lafan_*`, not `kTagArmed` (measured steadier: section 6d); a late call is crossfaded in (`Planner::splice`, `kXfade`), a hand-over keeps sampling the buffer while the weight goes out; test scene VIBE_TEST_MBRICKS2=<f>,walk; tests `[mbricks]`; docs `docs/animation/motionbricks.md` |
 | The animation lab: the real game on a floor of its own (grid, ramps, stairs, dummies) for the player's walk, run, turns, strafe, aim and shoot - by hand or scripted, with live gait numbers, a CSV and picture strips | `vk_engine/player/animlab.{h,cpp}` (`--animlab`, VIBE_ANIMLAB); pure parts `game/animlab_layout.h`, `game/animlab_script.h`, `anim/gait_metrics.h` (tests `[animlab]`); `tools/anim/animlab.sh`; docs `docs/animation/animlab.md` |
 | LAN multiplayer: discovery, host election, snapshots, interpolation | `src/engine/net/net.h`, `net.cpp` (ENet; no engine types); what is replicated, its wire form, buffering, events: `net_state.h`; what a player's body is driven by, own or another's - the hips' turn, the aim, the animator's input (2026-12-13): `src/engine/body_drive.h`; a state <-> that Drive and a remote player's animator input: `net_anim.h` (`drive_to_state`, `drive_from_state`, `remote_body_input`; the NPC world's people: `remote_animation_input`) |
-| The server module: the world decided in one place (lights, booms, sharks, the vehicle space; steps the NPC systems), replication by distance to each client, the client's replica | `src/server/` (no engine types; `server.h` says what it is), the game's side `server_world.cpp`; `VIBE_LOG_NET`: `net_audit.cpp`; alone: `tools/server/server_main.cpp` (`vibe_server`); the level in a file for it: `server/level.h`, `assets/world/home.server.level` |
+| The server module: the world decided in one place (lights, booms, sharks, the vehicle space; steps the NPC systems), replication by distance to each client (2026-12-13: in bits, by motion, at a rate per client - "LAN: what each player is told"; `engine/net/car_interest.h`, `block_delta.h`), the client's replica | `src/server/` (no engine types; `server.h` says what it is), the game's side `server_world.cpp`; `VIBE_LOG_NET`: `net_audit.cpp`; alone: `tools/server/server_main.cpp` (`vibe_server`); the level in a file for it: `server/level.h`, `assets/world/home.server.level` |
 | The brain: every NPC agent's level of simulation (FULL / MEDIUM / FAR, asleep sites), who is stepped when; what the NPC systems cost | `src/npc/brain.h` (the rules at its top), `brain.cpp`; in the world: `npc.cpp` "THE BRAIN", `cruise_far`, `show`; the commuters: `commute.cpp` `brain_place`, `far_drive`; the meter: `npc/cost.h` (`VIBE_LOG_NPC_COST`); the road's table: `npc/road_table.h`; tests `tests/test_npc_brain.cpp` |
 | Multiplayer game side: other players (avatars), their shots, hits, health, HUD | `multiplayer.cpp` |
 | A killed player falls as a physics ragdoll | `ragdoll.cpp`, `physics_world.cpp` (`add_ragdoll`) |
@@ -5039,7 +5039,7 @@ sound or socket header anywhere in the folder).**
 they are shown now and `server::show` for the rest. If the host leaves, the client that takes over starts
 its NPC world anew (as before) and goes on stepping the lights and booms from where they were.
 
-**Wire format (`kMsgSnapshot`, unreliable; one packet at most 1200 bytes, ten a second per client).**
+**Wire format (`kMsgSnapshot`, unreliable; one packet at most 1200 bytes, ten a second per client) - AS IT WAS until protocol 56; since 2026-12-13 (protocol 57) bits, slots, the client's own cell and motions: "LAN: what each player is told" below.**
 `u16 seq, u32 time (ms, the session's clock), u8 n_forget, n x u16 key`, then entities until the end:
 `u16 key` (class << 12 | id), `u8 flags` (bits 0-1 what follows: fast / slow / both; bits 2-3 the band; 16
 cut - do not blend from the last state; 32 rolls; 64 sub-kind), the fast part (15 bytes: place 3 x 24 bits
@@ -5214,6 +5214,175 @@ machine; a late joiner misses them - glass needs a list in the join state, `glas
 agent's this round); a ragdoll's fall; the field jets and the air defence (their simulation and drawing
 are one piece of engine code); ambulances and lorries are still their own blocks, not entities of the
 per-client packets (their replicas take a whole fleet's block; now by distance).
+
+## LAN: what each player is told (2026-12-13, agent "netint"; protocol 57)
+
+The owner: *"for lan we need to have npcs and cars shared as well. we need to compress that information as best as
+possible. so other players don't get all information of everything sent. otherwise data becomes too big. think of
+something smart here. certain distance only. server lan must process per player. of course the AI npc world must do
+the whole world. give life to everyone."*
+
+**What there was (protocol 26 .. 56, "The server module" above).** The host already decided the whole world and made
+each client its own packets by distance (three bands a class, forgotten beyond), acknowledged, under 1200 bytes a
+packet. But: a record was 18 bytes (a key of 16 bits, a place in whole centimetres of the world, 15 bytes of "fast
+part" whatever had changed in it) and everything that moved was told again at its band's rate - ten, four, one a
+second - whether or not the client could have worked it out; a client saw the world 250 ms (near) to 1150 ms (far) in
+the past; the radii were the same on the ground and in the air; the fleets (ambulances, lorries, road works, the
+aircraft that taxi) went as whole blocks of 200 - 600 bytes up to four times a second; the players' cars' states
+went from the host to everybody wherever they stood.
+
+**Who simulates what (unchanged, checked).** The host decides the whole world, for everybody: the brain's levels of
+simulation and the one space of all vehicles are fed EVERY player's place and view (`npc_world.cpp`: `set_eyes`,
+`set_eye_dirs`, `vspace_tick` - the host's own and each client's), so there is full life round every client; the
+ambulances, lorries and road works run the whole world whoever is near. What is per client is only what is SENT.
+
+**The design as built.**
+
+1. **Per client, who counts as near** (`server/replication.h` `Viewer`, `seen_dist`). The host gives the replication
+   each client's place, velocity, view direction, the point his crosshair is on (from his own state: aim + aim
+   distance) and how far he sees (`see_of_height`: 1 on the ground to 3 at 400 m over it - `npc_world.cpp` asks the
+   ground under him). An entity's distance for the bands is the least of: as it is now, as it will be in 1.5 s by his
+   velocity, as it will be in 1.5 s by its own; halved for a car with its siren on; 5 m when his crosshair is on it;
+   divided by `see` (what moves only - a light or a door is told as far as it is drawn); 1.3 times when it is behind
+   his back and further than 40 m - but never forgotten for being behind him. The bands (near / mid / far, per class:
+   `rule()`, unchanged radii, left 12 % beyond) now say how often something MAY be told; beyond the last it is
+   forgotten (the client drops it) and told anew, in full, when it comes back.
+2. **Only what the client cannot work out.** The client carries every entity on by its MOTION (`predict`): along its
+   heading at its speed, round the arc of its turn rate, up its slope. The server does the same sum with what that
+   client was last told and tells the entity again only when the result is wrong by more than a tolerance that grows
+   with distance (`tol_of`: 6 cm beside him, 2.5 mm a metre, 6 m at most; the heading 3 degrees for what rolls, 6 for
+   somebody on foot), or it stopped / pulled away, or its class's bytes changed. A car on a steady stretch, a walker on
+   a straight line, everything that stands: nothing at all. (The motion is MEASURED from one step of the world to the
+   next - `views.cpp` `views_to_ents`: a car's turn rate and slope, and its pace as it is really shown, eased: the
+   world's `View::speed` is the simulation's and was 1 m/s off what the shown car does.) This is the "walkers on
+   paths as chainage" idea without a table of paths on the client: the arc and the slope ARE the stretch of road the
+   car is on, and what a bend changes is told when it changes. A commuter at the far level of simulation, which the
+   world puts on along its lane 26 m at a go every twelfth step and lets stand in between, is told as an EVEN car
+   (from where the last leap put it, on at the simulation's speed): a client sees it drive, where the host's own
+   picture has it leap.
+3. **Bits** (`server/bits.h`). An entity is named in full once (class and number, 16 bits) and is a SLOT of that
+   client from then on - the lowest free one, so a slot is as many bits as his highest slot needs (7 - 8 at a busy
+   place). A slot is his until he acknowledged forgetting it.
+4. **Places in the client's own cell.** The packet carries the client's cell (64 m in x and z, 16 m in y); a place is
+   relative to it at 2 cm (17 + 15 + 17 bits, reaching 1310 m round the cell), 8 cm (15 + 13 + 15) or 32 cm
+   (13 + 11 + 13) - the coarsest that keeps the error under a quarter of the entity's tolerance. A client who sees
+   far gets the same bits with every unit doubled once, twice or three times (`shift`). A place that does not fit
+   goes as whole centimetres of the world (72 bits).
+5. **Only the fields that changed against what he ACKNOWLEDGED.** Of the motion the place always goes; heading
+   (12 / 10 / 8 bits), speed (13 bits, 2 cm/s), turn (8 bits, 0.01 rad/s), slope (7 bits, 0.5 %) and the two class
+   bytes go only when they differ from what the client has acknowledged or an unacknowledged packet carried them. The
+   slow part (16 bytes of a view) goes as a mask and the bytes that changed. Nothing is a difference to an earlier
+   packet (a place is a place), so a lost packet delays and never breaks; a packet that arrives after a newer one is
+   not taken in and NOT acknowledged (it was, until now - the server then believed the client had it).
+6. **A rate per client** (`ClientRep::set_budget`, 64 kbit/s unless `VIBE_NET_KBIT=<n>`): bytes saved up at that
+   rate, a packet's worth (1200) at most. What is due is sorted by class weight x how overdue x how wrong (new and
+   changed-slow-part first); what does not fit waits and its priority grows - nobody starves (test: 600 cars that are
+   all wrong all the time at 2 kB/s - everybody known, the near ones under 1 m off, the far under 15 m).
+7. **The client's picture** (`Replica`). Every entity is shown 150 ms in the past (it was 250 - 1150), carried on from
+   its newest state; what a new state corrects fades in over 200 ms (from its own time, or from when it arrived if
+   late) - no jump, and no standing still between tellings however far apart. A flagged change that is no movement
+   and anything over 8 m is never blended across. With no word from the server for 1.2 s nothing is carried on any
+   further; the server sends a beat (8 bytes) when it has had nothing to say for 0.4 s.
+8. **The fleets' blocks** (`engine/net/block_delta.h`): the ambulances', lorries', road works' and taxiing aircraft's
+   blocks go reliably, as the runs of bytes that changed against the block THAT client got last.
+9. **The players' cars** (`engine/net/car_interest.h`): the host passes a car's state on per client - every state
+   within 400 m of him, ten a second to 1.2 km, two to 3 km, one in two seconds beyond; a car that stands as it stood
+   three times and then every five seconds; a jump or a change of driver at once.
+10. **Events.** An armed NPC's shot (`Event::NpcFire`: tracer, flash, bang - its hit is an `Event::Hit` of its own)
+   goes only to clients within 1.5 km of it. Everything else is state and goes to everybody as before.
+11. **Another version on the network** is refused in words: the beacon of a game that speaks another protocol is not
+   joined (as before) and the log says once `[net] a game of another version is on the network (... protocol 56,
+   this one 57): refused`.
+
+**Wire format, `kMsgSnapshot` (unreliable; bits, lowest first; the last byte filled with zeros).**
+
+```
+head      seq 16 | time 32 (ms, the session's clock: the world's step the entities are as of) | n_forget 6 | n_records 10
+          - a BEAT ends here (8 bytes) -
+          cell x 16 (signed, 64 m) | cell z 16 | cell y 12 (signed, 16 m) | shift 2 | slot_bits 4
+forget    n_forget x slot
+record    slot | named 1 [ key 16 (class << 12 | id) | sub 1 | rolls 1 ] | motion 1 | slow 1
+  motion  cut 1 | whole 1 | prec 2
+          place: whole ? 3 x 24 (signed cm of the world: x y z)
+                       : x (17 - 2 prec) | y (15 - 2 prec) | z (17 - 2 prec)   signed, unit 2 cm << (2 prec + shift), from the cell
+          mask 6: heading, speed, turn, slope, class byte 0, class byte 1 - then those that are set:
+          heading (12 - 2 prec bits round the circle) | speed 13 (signed, 2 cm/s) | turn 8 (signed, 0.01 rad/s)
+          | slope 7 (signed, 0.005) | byte 8 | byte 8
+  slow    full 1 | n 5 | tick 8 | full ? n bytes : mask n, the bytes whose bit is set
+```
+
+The client answers every packet that had something in it with `kMsgSnapshotAck` (6 bytes: the newest seq taken in
+and a mask of the 32 before it). The fleets (`kMsgMedic`, `kMsgQuarry`, `kMsgWorks`, `kMsgTaxi`, reliable):
+`u8 0, the block` or `u8 1, u16 size, runs of (skip, count, count bytes)` with 7-bit numbers.
+
+**Measured.**
+
+*In the game* (two instances on one PC, `tools/dev/lan_pair.sh`, host and client standing at the service station, the
+game's whole world - 640 - 663 entities, 135 - 160 of them told to the client; `VIBE_LOG_NET=1`, the host's bytes by
+kind; before = protocol 56, commit 3b484b59). The before run's host stood in the background behind the client's
+window and ran at a quarter of the clock, so its numbers are per second of the GAME (what the world did in that
+second is the same); the after run's host ran on the clock (both copies with `VIBE_TEST_HIDE=1`).
+
+| host -> one client, B/s | before | after |
+|---|---|---|
+| the world's packets (`kMsgSnapshot`) | 4292 | 773 |
+| the fleets: road works + ambulances + lorries + taxiing | 862 + 493 + 440 + 208 = 2003 | 6 + 5 + 124 + 18 = 153 |
+| the world, together | 6295 | **926** |
+| players' states (untouched: 30 a second) | 1041 (1856 on the clock) | 1856 |
+| weather and clock, events | 99 | 103 |
+
+The after run is from BEFORE the leaping far commuters were made even (`views.cpp`, the last change): they were told
+as "stands" and "goes" by turns (1201 of its 7863 motions) and at their band's rate (most of the 4250 "place" ones);
+that should come off the 773 B/s - not measured in the game again (the six paired runs were used). The players' cars
+did not move in these runs (nobody drove): `car_interest.h` is covered by its unit test only.
+
+*In `vibe_server assets/world/home.server.level 120 <n> mix`* (the game's level without its commuters, 343 agents,
+plus 160 cars on the 12 km course at 20 - 30 m/s whose pace swells and ebbs; pretended clients, no sockets, no loss;
+one stands at a busy place, one drives the course at 28 m/s, one flies a 1.5 km circle 300 m up; B/s after the
+first five seconds, in brackets the join's five seconds):
+
+| client | before | after | told (before -> after) |
+|---|---|---|---|
+| stands at the service station | 2415 (12.3 kB) | 516 (5.6 kB) | 100 -> 101 |
+| drives the highway | 1578 (8.6 kB) | 376 (3.0 kB) | 30 -> 31 |
+| flies | 224 (3.8 kB) | 463 (4.8 kB) | 10 -> 104 (he sees three times as far now) |
+| 2 clients, all of the host's | 3993 | 892 | |
+| 8 clients, all of the host's | 13853 | 3622 | |
+
+What a client is shown against where the thing is NOW (people and cars within 150 m): standing 2.42 m off on average
+before, 0.59 m after; driving 11.9 m before, 3.45 m after (it is the delay: 250 - 1150 ms then, 150 ms now).
+
+*The host's cost.* Making one client's packet: 6.5 - 8.6 us before, 7 - 10 us after in `vibe_server` (500 entities);
+33 - 44 us in the game (663 entities, 160 told; before: not measured there). 8 clients: 36.5 us -> 70 us a tick, ten
+ticks a second - 0.7 ms of a second.
+
+**If the host is slow.** A host under 15 frames a second runs its world slower than the clock (the frame's time is
+capped) and `Server::stamp_ms` begins its count again every few steps: a client then carries things on too far and is
+corrected - seen in the paired runs whose host stood in the background at 3 - 4 frames a second. Hide both copies
+(`VIBE_TEST_HIDE=1`) for a measurement.
+
+
+**Files.** `src/server/replication.{h,cpp}` (rewritten), `bits.h` (new), `views.{h,cpp}` (the measured motion),
+`src/engine/net/car_interest.h`, `block_delta.h` (new), `net.cpp` (per-client car states, fleets, the near-only
+event, the version notice), `net_state.h` (57), `vk_engine/net/server_world.cpp` + `npc_world.cpp` (the viewers, the
+rate hook, the audit's counts), `tools/server/server_main.cpp` (`mix`), `tests/test_netint.cpp` (`[netint]`, 11
+cases), `tests/test_server.cpp` (adapted).
+
+**Hooks.** `VIBE_NET_KBIT=<n>`: each client's rate for the world's packets. `VIBE_LOG_NET=1` (as before) now also
+says per client how many records went, why each motion went (new, place, heading, stop-go, cut, again; people /
+cars) and what a client's packet cost to make. `vibe_server <level> <secs> <clients> mix`: the measuring harness
+(`VIBE_SERVER_NO_TRAFFIC=1`: without its own highway traffic; `VIBE_SERVER_TRACE=<view>`: one view's motion every step).
+
+**Not done.** (a) No table of paths: a car is carried on by arc and slope, not by "road id + chainage" - the clients
+have no roads by id for every lane yet, and the arc gave most of it (above). (b) The fleets are still whole blocks
+per fleet (now as changes), not entities with bands; the lorries' block changes most (350 - 550 B/s near the quarry
+road). (c) Players' states go to everybody 30 times a second (48 bytes: the other session's path, untouched).
+(d) Events other than an NPC's shot go to everybody. (e) The rate is one number for all clients (the hook); no
+setting, no measuring of the link. (f) A client's fog or haze does not shrink his radii - only his height widens
+them. (g) No acceleration in the motion: a car that brakes or pulls away is told at its band's rate while it does.
+(h) Seen with two instances only (a host and one client, standing at the service station); 8 clients only in
+`vibe_server` (pretended clients, no sockets, no loss); no run with `VIBE_NET_LAG` / `VIBE_NET_LOSS` in the game
+(the unit tests lose 30 % of the packets and of the acknowledgements).
 
 ## Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03)
 

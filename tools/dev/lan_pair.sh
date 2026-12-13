@@ -8,6 +8,8 @@
 # Both take their picture at the same moment of the SESSION's clock (VIBE_SHOT_AT_MS=<shot_ms>, counted
 # from the host's start of the network) and end right after. cfg: build/trshot/<name>.cfg (the client's:
 # <name>_c.cfg when there is one). Leaves <name>_h.png/.log and <name>_c.png/.log. VIBE_LOG_NET=1 is on.
+# (2026-12-13: for a MEASUREMENT pass VIBE_TEST_HIDE=1 - the host's window behind the client's runs at 3 - 4 frames a second,
+#  its world at a quarter of the clock, and every number of the run is of that; hidden, both run on the clock.)
 cd "$(dirname "$0")/../.." || exit 1          # (the project root; the old path build/trshot/lan_pair.sh forwards here)
 mkdir -p build/trshot                           # (the work folder: locks, cfgs, pictures, logs - not tracked)
 n=$1; at=$2; shift; shift

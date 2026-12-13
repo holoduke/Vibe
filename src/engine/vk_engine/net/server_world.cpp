@@ -18,7 +18,9 @@
 #include "server/wire.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 
 namespace vibe {
@@ -30,7 +32,8 @@ struct Glue {
     server::Server  server{world};
     server::Replica replica;
     std::map<uint32_t, server::ClientRep> reps;
-    std::vector<std::pair<uint32_t, glm::vec3>> clients;
+    std::vector<std::pair<uint32_t, server::Viewer>> clients;
+    double rep_us = 0.0; uint64_t rep_n = 0; double a_us = 0.0; uint64_t a_n = 0;      // (what the clients' packets cost to make)
     std::vector<server::Ent> ents;
     float  send_acc = 0.0f;
     bool   was_client = false;
@@ -51,7 +54,7 @@ constexpr size_t kHolesKept = 256;
 server::World&  srv_world() { return G().world; }
 server::Server& srv() { return G().server; }
 
-void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, glm::vec3>>& clients, npc::World* npc, float dt) {
+void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, server::Viewer>>& clients, npc::World* npc, float dt) {
     Glue& g = G();
     g.was_client = false;
     g.clients = clients;
@@ -75,10 +78,16 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, glm:
     g.ents.clear();
     g.server.entities(g.ents, uint32_t(now));
     const uint32_t stamp = g.server.stamp_ms(uint32_t(now));
+    static const uint32_t kbit = [] { const char* e = std::getenv("VIBE_NET_KBIT"); return e ? uint32_t(std::max(8, std::atoi(e))) : 0u; }();      // VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget)
     for (const auto& c : clients) {
+        const bool fresh = g.reps.find(c.first) == g.reps.end();
         server::ClientRep& rep = g.reps[c.first];
+        if (fresh && kbit) rep.set_budget(kbit * 1000u);
         m.clear();
-        if (!rep.build(g.ents, c.second, stamp, now, m) || m.empty()) continue;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool any = rep.build(g.ents, c.second, stamp, now, m);
+        g.rep_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); ++g.rep_n;
+        if (!any || m.empty()) continue;
         net.send_snapshot(c.first, m.data(), m.size());
         g.tx_bytes += m.size(); ++g.tx_packets;
     }
@@ -115,7 +124,7 @@ void srv_send_fleet(net::Session& net, int fleet, const std::vector<uint8_t>& by
         //  3.5 x that, where they are a dot; every four seconds beyond, only so that it knows what they do
         //  when it comes nearer)
         float d = where.empty() ? 0.0f : 1e9f;
-        for (const glm::vec3& p : where) d = std::min(d, glm::distance(glm::vec2(p.x, p.z), glm::vec2(c.second.x, c.second.z)));
+        for (const glm::vec3& p : where) d = std::min(d, glm::distance(glm::vec2(p.x, p.z), glm::vec2(c.second.eye.x, c.second.eye.z)));
         const double every = d < near_r ? 0.0 : d < near_r * 3.5f ? 1000.0 : 4000.0;
         double& last = g.fleet_last[(uint64_t(fleet) << 32) | c.first];
         if (now - last < every && now >= last) continue;
@@ -195,7 +204,7 @@ size_t srv_join_take(const uint8_t* data, size_t n) {
 
 std::string srv_audit() {
     Glue& g = G();
-    char b[360];
+    char b[720];
     std::string o;
     if (g.was_client) {
         std::snprintf(b, sizeof(b), "client: %zu entities known, %llu B/s in %llu packets, %llu damaged; %zu holes told",
@@ -207,9 +216,15 @@ std::string srv_audit() {
         o = b;
         for (const auto& r : g.reps) {
             const server::ClientRep::Stats& s = r.second.stats();
-            std::snprintf(b, sizeof(b), " client %u: told %u (near %u, mid %u, far %u), has %u, last packet %u sent %u left out", r.first, s.relevant, s.band[0], s.band[1], s.band[2], s.known, s.sent, s.waiting);
+            std::snprintf(b, sizeof(b), " client %u: told %u (near %u, mid %u, far %u), has %u, last packet %u sent %u left out; so far %llu records in %llu packets (%llu motions, %llu slow parts, %llu named; motions of people / cars: new %llu / %llu, place %llu / %llu, heading %llu / %llu, stop-go %llu / %llu, cut %llu / %llu, again %llu / %llu)", r.first, s.relevant, s.band[0], s.band[1], s.band[2], s.known, s.sent, s.waiting,
+                          (unsigned long long)s.ents, (unsigned long long)s.packets, (unsigned long long)s.motions, (unsigned long long)s.slows, (unsigned long long)s.names,
+                          (unsigned long long)s.why[0][0], (unsigned long long)s.why[0][1], (unsigned long long)s.why[1][0], (unsigned long long)s.why[1][1], (unsigned long long)s.why[2][0], (unsigned long long)s.why[2][1],
+                          (unsigned long long)s.why[3][0], (unsigned long long)s.why[3][1], (unsigned long long)s.why[4][0], (unsigned long long)s.why[4][1], (unsigned long long)s.why[5][0], (unsigned long long)s.why[5][1]);
             o += b;
         }
+        std::snprintf(b, sizeof(b), " a client's packet costs %.1f us to make", g.rep_n > g.a_n ? (g.rep_us - g.a_us) / double(g.rep_n - g.a_n) : 0.0);
+        o += b;
+        g.a_us = g.rep_us; g.a_n = g.rep_n;
     }
     g.a_tx = g.tx_bytes; g.a_txp = g.tx_packets; g.a_rx = g.rx_bytes; g.a_rxp = g.rx_packets; g.a_fleet = g.fleet_bytes;
     return o;
