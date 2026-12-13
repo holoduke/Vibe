@@ -3,6 +3,7 @@
 // Event::NpcHit), the test hook that shoots somebody (npc_test_input), the network events about
 // the people and their cars (npc_event), and the blood (spawn_blood, blood_update).
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/net/net_anim.h"

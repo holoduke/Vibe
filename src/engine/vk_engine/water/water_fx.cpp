@@ -13,6 +13,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/voxel.h"

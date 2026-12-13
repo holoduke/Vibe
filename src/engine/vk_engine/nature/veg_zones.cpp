@@ -14,6 +14,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/state/cluster_draw.h"
 #include "engine/log.h"

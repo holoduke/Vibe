@@ -27,6 +27,7 @@
 // Hooks (each takes ids with commas, or `all`): VIBE_NO_PLACE (engine/place_package.cpp: the package is not there at
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/resource.h"
 #include "engine/jobs.h"
 #include "engine/frame_budget.h"

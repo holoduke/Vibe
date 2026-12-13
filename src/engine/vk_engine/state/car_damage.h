@@ -5,6 +5,7 @@
 // here and costs nothing. vk_engine.h holds a pointer (private_state.cpp makes and frees it).
 #include "engine/vk_engine.h"
 #include "engine/car_damage.h"
+#include "engine/physics_world.h"      // (PhysicsWorld::VehicleContact)
 #include "engine/car_flap.h"
 #include "engine/mesh.h"
 

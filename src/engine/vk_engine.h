@@ -4,6 +4,7 @@
 
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
+#include <glm/gtc/quaternion.hpp>
 
 #include <array>
 #include <atomic>
@@ -24,7 +25,7 @@
 #include "engine/frustum.h"
 #include "engine/window.h"
 #include "engine/mesh.h"
-#include "engine/physics_world.h"
+#include "engine/physics_types.h"   // (NOT engine/physics_world.h since 2026-12-13: `class PhysicsWorld;` below; a file that calls the physics includes it)
 #include "engine/skybox.h"
 #include "engine/terrain.h"
 #include "engine/terrain_clod.h"
@@ -57,6 +58,7 @@ namespace vibe::anim { struct AnimationSet; class CharacterAnimator; struct Char
 namespace vibe::anim::limb { struct World; }
 namespace vibe::body_drive { struct Drive; }      // (engine/body_drive.h: what a player's body is driven by - the own and every other player's)
 namespace vibe::paint { struct Item; }          // (engine/paint.h)
+namespace vibe { class PhysicsWorld; }          // (engine/physics_world.h)
 
 #include "engine/object_field.h"
 #include <functional>
@@ -2962,7 +2964,7 @@ private:
     void      rockf_parts(std::vector<const CastleMeshGpu*>& out) const;
     const std::vector<const tricol::Mesh*>& rockf_walk_meshes() const;     // the rock formations' surfaces near the player (the walker)
     void      rockf_drop_colliders();
-    void      hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const;     // the guard rail near a place, for physics
+    void      hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) const;     // the guard rail near a place, for physics
     // The jeep (jeep.cpp): a vehicle to drive.
     struct JeepState;
     bool      body_seated_ = false;              // the player's body is in a car's seat this frame
@@ -3003,7 +3005,7 @@ private:
     bool      race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at, bool blow);      // an AI race car (its own cage, race_game.cpp) struck or leaned on: false when J is none (blow: its own contact deals no dent for 0.5 s)
     void      jeep_marks(JeepState& J, float dt);
     bool      jeep_driver(glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;     // the driver's seat and the wheel's rim, world (player_body.cpp)
-    void      jeep_place(JeepState& J, const PhysicsWorld::VehicleState& prev, float dt);
+    void      jeep_place(JeepState& J, const PhysVehicleState& prev, float dt);
     void      jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puffs, std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up);
     bool      jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;     // a car's beam, as the torch's uniforms (descriptors.cpp)   // tyre marks and smoke (fx.cpp)
     std::vector<CastleMeshGpu> jeep_owned_;      // its meshes (body, one wheel, steering wheel)
@@ -3027,7 +3029,7 @@ private:
     // the lean's clip over the upper body (car_lean_out going out, car_lean_in coming back; `rising`: going out) - car_entry.cpp
     void      ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const;
     void      jeep_player_colliders(std::vector<collision::AABB>& out) const;   // the cars as obstacles for a player on foot (jeep.cpp)
-    void      corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysicsWorld::CorpseCar>& out) const;   // the cars without physics, for a fallen body (jeep.cpp)
+    void      corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out) const;   // the cars without physics, for a fallen body (jeep.cpp)
     // The people and cars of the NPC engine (src/npc), as shown here (npc_world.cpp; the cars: jeep.cpp).
     std::unique_ptr<npc::World> npc_;
     std::vector<npc::View>      npc_views_;      // this frame's
@@ -3200,7 +3202,7 @@ private:
     void      jeep_ride_place();
     bool      jeep_passenger_seat(int car, glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::SeatExtras* more = nullptr) const;
     void      hw_lamps_near(glm::vec3 eye, float reach, std::vector<glm::vec3>& out) const;      // the road's street lamps (highway_furniture.cpp)
-    void      hw_pole_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const;
+    void      hw_pole_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) const;
     void      jeep_grass_press(glm::vec4 out[4]) const;     // the cars the grass lies down under (scene UBO car_press)
     void      jeep_snow_fill(glm::vec4 out[16]) const;      // the snow each car still carries (scene UBO car_snow)
     glm::vec4 jeep_flex() const;                            // the driven cage car's live twist and bend, as shown (scene UBO car_flex)

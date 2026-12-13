@@ -24,6 +24,7 @@
 // build/trshot/sit_<tag>_NN_<what>.png of it (with the HUD). VIBE_LOG_SIT=1: the phases and the seats held.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/player_seat.h"

@@ -6,6 +6,7 @@
 // + fog-wisp procedural textures. Split out of world.cpp (maintainability).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/gltf_loader.h"
 #include "engine/grass.h"
 #include "engine/skybox.h"

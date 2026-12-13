@@ -18,6 +18,7 @@
 // (a fire and a dust stream on the ground 14 m in front of the camera, for pictures and timings),
 // VIBE_NO_PARTICLE_COLLIDE=1 (no collisions).
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/state/gpu_particles.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/smoke_volume.h"

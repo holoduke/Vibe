@@ -12,6 +12,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "engine/physics_types.h"
 #include <vector>
 
 namespace vibe {
@@ -40,7 +42,7 @@ public:
     // than calling add_static_box per brush at level load (Jolt's
     // AddBodiesPrepare/Finalize amortizes the body-mutex acquire and the
     // broadphase tree rebuild). Bodies stay disabled until prepare returns.
-    struct StaticBox { glm::vec3 center; glm::vec3 half_extents; };
+    using StaticBox = PhysStaticBox;                  // (engine/physics_types.h)
     void add_static_boxes(const StaticBox* boxes, size_t count);
     // Removes the static box that was added with this centre and these half extents (to the
     // centimetre) - a sheet of glass that bolts fly through from now on (glass.cpp). False when
@@ -247,7 +249,7 @@ public:
     // moved there over `dt`, one no longer in it is removed.
     struct CorpseProp { glm::vec3 center{0.0f}, half_extents{0.1f}; float yaw = 0.0f; };
     void corpse_props_add(const CorpseProp* boxes, size_t n);
-    struct CorpseCar { uint32_t key = 0; glm::mat4 body{1.0f}; const StaticBox* boxes = nullptr; size_t n_boxes = 0; };
+    using CorpseCar = PhysCorpseCar;                  // (engine/physics_types.h)
     void corpse_cars_set(const CorpseCar* cars, size_t n, float dt);
     size_t corpse_cars_count() const;
     // A body that died in a car is held to it (a seat belt, 2026-12-01): part `part` of ragdoll `rag`
@@ -395,19 +397,8 @@ public:
         int       tyre_model = -1;
         float     stability = 1.0f;
     };
-    struct VehicleState {
-        glm::mat4 body{1.0f};
-        glm::mat4 wheel[4];                // world; the wheel mesh's axle is +x
-        bool      wheel_contact[4]{};
-        float     wheel_spin[4]{}, wheel_slip[4]{}, suspension[4]{};
-        glm::vec3 velocity{0.0f}, angular_velocity{0.0f};
-        float     steer = 0.0f, rpm = 0.0f;
-        int       gear = 0;
-        bool      shifting = false;          // a change of gear under way (the cage car; engine/traction.h)
-        bool      active = false;
-        glm::vec4 flex{0.0f};              // the cage-driven car: the chassis' live twist and bend (cage_car.h Car::flex)
-    };
-    struct OrientedBox { glm::vec3 center; glm::vec3 half_extents; float yaw; };
+    using VehicleState = PhysVehicleState;            // (engine/physics_types.h)
+    using OrientedBox = PhysOrientedBox;              // (engine/physics_types.h)
     uint32_t vehicle_create(const VehicleDesc& d);
     void     vehicle_remove();
     bool     vehicle_exists() const;

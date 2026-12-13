@@ -12,6 +12,7 @@
 // the screen-space displacement pass moves their pixels (LevelMesh::ssdm).
 // Home's chart only.
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/jobs.h"
 #include "engine/mesh_lod.h"
 #include "engine/world_places.h"

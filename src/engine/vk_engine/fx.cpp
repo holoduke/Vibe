@@ -20,6 +20,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "npc/npc.h"
 #include "engine/vk_engine/beam_pieces.h"
 #include "engine/vk_engine/state/environment.h"

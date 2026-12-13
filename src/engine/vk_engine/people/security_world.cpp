@@ -37,6 +37,7 @@
 // with --screenshot the picture is taken a few seconds after its officer is out).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/rock_formations.h"
 #include "engine/vk_engine/state/regions.h"

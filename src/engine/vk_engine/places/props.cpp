@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/hud_mode.h"

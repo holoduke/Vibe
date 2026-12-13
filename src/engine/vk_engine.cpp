@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <system_error>
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "npc/npc.h"
 #include "anim/character_animator.h"

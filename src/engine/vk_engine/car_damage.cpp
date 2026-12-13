@@ -22,6 +22,7 @@
 // blow, every piece that falls, the cost every 300 frames), VIBE_TEST_CAR_HITS=<car>[,<frame>]
 // (a set of blows to that car at that frame - for a picture), VIBE_NO_CAR_DAMAGE=1 (none of it).
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"

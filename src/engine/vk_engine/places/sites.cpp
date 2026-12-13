@@ -24,6 +24,7 @@
 //   site_uniform()    what the shaders need of the site in sight
 
 #include "engine/vk_engine/internal.h"
+#include "engine/physics_world.h"
 #include "engine/globe.h"
 #include "engine/ground_cover.h"
 #include "engine/road.h"
