@@ -336,10 +336,24 @@ void VulkanEngine::objects_poll() {
                 if (fam[2].empty()) fam[2] = fam[1];
                 const float wl = rt_.water_level;
                 const int rocks_layer = places::home().layer("rocks");
+                // BUILT GROUND (2026-12-13, the stone carpet's round 3 - the owner: "stones and pebbles are also in carparks ...
+                // they come through the terrain": the open ground's outcrop rocks stood up through the tower's car park, whose
+                // place claims no `rocks` margin). Any place's levelled or sunk ground - a `ground flat / slope / sink` shape:
+                // a terrace, a car park, paving - is built: no rock there, from the same shapes the ground is levelled by, so a
+                // new place is covered without a word here. (Its blend - the bank round it - stays open ground.)
+                auto built = [](float x, float z, float r) {
+                    for (const places::Stamp& S : places::home().stamps()) {
+                        if (S.kind != places::Stamp::Flat && S.kind != places::Stamp::Slope && S.kind != places::Stamp::Sink) continue;
+                        if (x < S.box.x - r || x > S.box.z + r || z < S.box.y - r || z > S.box.w + r) continue;
+                        for (const places::StampShape& sh : S.shapes)
+                            if (std::abs(x - sh.c.x) < sh.e.x + r && std::abs(z - sh.c.y) < sh.e.y + r) return true;
+                    }
+                    return false;
+                };
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
-                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                     const float kR = gcell::cell_size(5.0f);
                     const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
                     for (float iz = std::floor(z0 / kR) - 1.0f; iz <= std::floor(z1 / kR); iz += 1.0f)
@@ -352,7 +366,7 @@ void VulkanEngine::objects_poll() {
                             const gcell::Outcrop oc = gcell::outcrop_of_cell(ix, iz, n.y);
                             if (oc.r <= 0.0f || oc.cx < x0 || oc.cx >= x1 || oc.cz < z0 || oc.cz >= z1) continue;      // (each in the cell its middle lies in)
                             if (n.y < 0.6f) continue;
-                            if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r)) continue;
+                            if (road_clear::on_road(oc.cx, oc.cz, oc.r) || places::home().blocked(rocks_layer, oc.cx, oc.cz, oc.r) || built(oc.cx, oc.cz, oc.r)) continue;
                             // (stood on the lowest ground under it, so no edge hangs in the air on a slope)
                             float gy = ground(oc.cx, oc.cz);
                             for (int k = 0; k < 4; ++k) {
@@ -399,7 +413,7 @@ void VulkanEngine::objects_poll() {
                         break;
                     }
                 if (!stones_off) {
-                    objects_add_layer(16.0f, 70.0f, [bould = fam[0], slabs, ground, wl, rocks_layer](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
+                    objects_add_layer(16.0f, 70.0f, [bould = fam[0], slabs, ground, wl, rocks_layer, built](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                         const float kC = gcell::cell_size(2.0f), nC = gcell::cells(2.0f);
                         const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
                         for (float iz = std::floor(z0 / kC) - 1.0f; iz <= std::floor(z1 / kC); iz += 1.0f)
@@ -423,7 +437,7 @@ void VulkanEngine::objects_poll() {
                                     if (sx < x0 || sx >= x1 || sz < z0 || sz >= z1) continue;      // (each in the cell it lies in)
                                     const float d = 0.08f + 0.52f * std::pow(gcell::cell_rnd(ix, iz, nC, fs + 2.0f), 1.6f) * (1.0f - 0.6f * rr / R);
                                     const float rs = 0.5f * d;
-                                    if (road_clear::on_road(sx, sz, rs) || places::home().blocked(rocks_layer, sx, sz, rs)) continue;
+                                    if (road_clear::on_road(sx, sz, rs) || places::home().blocked(rocks_layer, sx, sz, rs) || built(sx, sz, rs)) continue;
                                     const float gy = ground(sx, sz) + std::max(0.0f, raymarch_ground_relief(sx, sz, ground(sx, sz), wl)) + 0.02f;      // (on the ground as drawn: the close relief's CPU twin, and ~the displacement's lift - on the base height alone they sank out of sight)
                                     if (gy < wl + 2.6f) continue;
                                     const bool slab = !slabs.empty() && d > 0.18f && gcell::cell_rnd(ix, iz, nC, fs + 3.0f) < 0.3f;

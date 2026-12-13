@@ -188,6 +188,28 @@ bool in_car(uint PB, vec2 xz, float h) {
     return false;
 }
 
+// HARD GROUND (2026-12-13, the stone carpet's round 3 - the owner: "stones and pebbles are also in carparks ... they come
+// through the terrain"; plant_gpu.cpp kHardRows, after the cars): every place's grass cuts, drive pads (car parks, forecourts:
+// slabs over the terrain) and roofs as rectangles, every road's and track's centre line to its verge's edge as capsules -
+// the nearest within 70 m. True when a piece of radius r at xz would touch one: no stone, pebble or grit there.
+bool on_hard(uint PB, vec2 xz, float r) {
+    uint h0 = uint(P_PIX.z + 0.5) + 32u;
+    vec4 H = par[h0];
+    int nr = int(H.x + 0.5), nc = int(H.y + 0.5);
+    for (int i = 0; i < nr; ++i) {
+        vec4 R = par[h0 + 1u + uint(i)];
+        if (xz.x > R.x - r && xz.x < R.z + r && xz.y > R.y - r && xz.y < R.w + r) return true;
+    }
+    for (int i = 0; i < nc; ++i) {
+        vec4 A = par[h0 + 49u + 2u * uint(i)];
+        float hw = par[h0 + 50u + 2u * uint(i)].x;
+        vec2 ab = A.zw - A.xy;
+        float t = clamp(dot(xz - A.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        if (distance(A.xy + ab * t, xz) < hw + r) return true;
+    }
+    return false;
+}
+
 // How much of a field this place is in (kinds that grow in fields only): 1 inside, 0 outside,
 // the edge frayed by the clustering noise.
 float field_w(uint PB, vec2 xz) {
@@ -440,6 +462,7 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     // the near-field bake's alpha 0 = cut out (a road, its verge, a building, paving, a deck): none there
     float nfa = g_nf_ok && nf_inside(xz) ? texelFetch(u_near, ivec2(floor(xz - g_nf_org + 0.5)), 0).a : 1.0;
     if (nfa < 0.5 / 255.0) return;
+    if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;                            // (round 3: paved and built ground - car parks, roads, floors)
     // the home tile's rules picture: its third byte is 255 where the ground is hard (scatter.cpp: paint, buildings, the road)
     if (home && abs(xz.x) < P_CAP.x - 1.0 && abs(xz.y) < P_CAP.x - 1.0) {
         ivec2 rn = textureSize(u_rules, 0);
@@ -508,7 +531,8 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * dd);
     }
     float lift = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
-    vec3  pos  = vec3(xz.x, h - (rel_h < 0.0 ? -rel_h : 0.0) + 0.03 * (1.0 - smoothstep(0.5, 0.8, Nn.y)), xz.y);
+    // (round 3: the 3 cm over all rock AND scree - from ny 0.85, not 0.8 - so the scree's pebbles are not under its marched relief)
+    vec3  pos  = vec3(xz.x, h - (rel_h < 0.0 ? -rel_h : 0.0) + 0.03 * (1.0 - smoothstep(0.62, 0.85, Nn.y)), xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
     vec3  c = pos + up * (0.15 * sz);
@@ -1053,6 +1077,7 @@ void main() {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
     }
+    if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     if (dhard && !flat_under) {
         rel_h = rel_h * carpet_relief_keep(xz) - 0.01;
         pos.y = min(pos.y, carpet_ground(xz) - 0.02) + min(rel_h, 0.0);

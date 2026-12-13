@@ -81,14 +81,24 @@ inline float weight(float x, float z, float h, float ny, float wl, float sand) {
 // The clumps: stones gather in drifts a metre or two across with sparser soil between.
 inline float clump(float x, float z) { return sstep(0.25f, 0.70f, noise(x, z, 0.55f, 5.0f, 9.0f) * 0.65f + noise(x, z, 1.7f, 2.0f, 3.0f) * 0.35f); }
 // The share of candidates kept where the ground's weight is w and the clump c.
-inline float keep_share(float w, float c) { return w * (0.30f + 0.70f * c); }
-// (round 2: bare stretches between the stony ones - a 7 m patch noise; the placement multiplies the weight by it)
-inline float bare(float x, float z) { return 0.35f + 0.65f * sstep(0.30f, 0.62f, noise(x, z, 0.14f, 41.0f, 13.0f)); }
+inline float keep_share(float w, float c) { return std::fmin(w * (0.45f + 0.85f * c), 1.0f); }      // (round 3: denser in the clumps - round 6's kit stones, which filled them out, are off)
+// (round 2: bare stretches between the stony ones - a 7 m patch noise; the placement multiplies the weight by it. Round 3:
+//  only occasional gaps - the lowest ~15 % of the noise; round 2's 0.35 .. 1 over two thirds of the area emptied the scree)
+inline float bare(float x, float z) { return 0.15f + 0.85f * sstep(0.16f, 0.30f, noise(x, z, 0.14f, 41.0f, 13.0f)); }
 // THE GROUND UNDER A STONE (round 2; tuft_place.comp carpet_kink / carpet_ground): the lower of the line between two
 // height samples and the two slopes carried in from either side - in a hollow's kink the kink, never over the line.
 inline float kink(float a, float b, float c, float d, float t) {
     const float lin = b + (c - b) * t, l1 = b + (b - a) * t, l2 = c - (d - c) * (1.0f - t);
     return std::fmin(lin, std::fmax(l1, l2));
+}
+
+// HARD GROUND (round 3; tuft_place.comp on_hard, plant_gpu.cpp kHardRows): a piece of radius r at (x, z) touches a paved
+// or built rectangle (x0, z0, x1, z1) or a road's capsule (a, b, half width) - then it is not placed.
+inline bool touches_rect(const glm::vec4& R, float x, float z, float r) { return x > R.x - r && x < R.z + r && z > R.y - r && z < R.w + r; }
+inline bool touches_road(glm::vec2 a, glm::vec2 b, float half, float x, float z, float r) {
+    const glm::vec2 ab = b - a, q(x, z);
+    const float t = std::fmin(std::fmax(glm::dot(q - a, ab) / std::fmax(glm::dot(ab, ab), 1e-6f), 0.0f), 1.0f);
+    return glm::distance(a + ab * t, q) < half + r;
 }
 
 // One candidate as tuft_place.comp carpet_place decides it, for the tests: given the ground the GPU reads there.

@@ -10108,6 +10108,39 @@ from 75 m, the quarry's floor) and the small ones sit deeper - on the scree and 
 a carpet than round 1's. The knobs: `scp_bare`'s floor (0.35) and `kCandidates`, if the owner wants more.
 
 
+### The stone carpet, round 3: the density back, and no stone on anything paved or built (2026-12-13, agent "stones2")
+The coordinator on round 2's pictures: on the scree the stones were almost gone - round 1's density was what made it work.
+The owner (playing round 1): "stones and pebbles are also in carparks. that's not good. they come through the terrain."
+- **Density** (round 2's fixes all kept): the bare stretches are occasional gaps now (`scp_bare` 0.15 .. 1 over the lowest
+  ~15 % of its 7 m noise, was 0.35 .. 1 over two thirds of the area), the clumps denser (`scp_keep_share` w x (0.45 + 0.85
+  c), was 0.30 + 0.70 c - round 6's kit stones, off since round 2, had filled them out), and round 1's 3 cm over the scree
+  too (from ny 0.85, was 0.8 - the scree's relief is marched round the eye, its pebbles went under it). Meadows stay clear
+  (the stony high ground from 75 m), the quarry's working floor thinned.
+- **Hard ground, a rule for the carpet AND the debris' pebbles, grit and stones** (`plant_gpu.cpp` kHardRows, `tuft_place.comp`
+  `on_hard`, C++ twin `scarpet::touches_rect / touches_road`, tested): the nearest 48 rectangles within 70 m of every place's
+  grass cuts (`nograss` in the packages' sidecars and the code-made places' cuts), drive pads (`pad`: car parks, forecourts,
+  plazas - the slabs over the terrain, +30 cm so no stone's edge comes up through a slab's) and roofs (`shelter`), and the
+  nearest 48 road and track segments as capsules to the verge's edge (`highway.h` lines x `road_surface::verge_edge`): a
+  piece touching one is not placed. From the data that paves those surfaces - a new place's pads and cuts are covered
+  without a word here. Why it was needed: the near-field bake's cut-outs (round 1's guard) are only made where the eye is
+  within ~500 m of the home tile's edge, and the rules picture covers +-280 m; between them - the castle lane's car park,
+  for one - nothing kept stones off, and a car park's slab hid the ground they were placed on.
+- **Built ground for the CPU-placed rocks too** (`objects.cpp` BUILT GROUND): what the owner saw coming up through a car park
+  were mostly the open ground's OUTCROP rocks (round 2 of "the open ground close up": kit boulders, mossy, 40 - 80 cm) - the
+  tower's car park claims no `rocks` margin. Now no outcrop and no round-6 stone inside any place's `ground flat / slope /
+  sink` shape (the terrace, the paving, the car park - from the shapes the ground is levelled by; its blend bank stays open).
+- `VIBE_STONE_CARPET_R1=1` also leaves this hard-ground test out (round 1, for the pictures).
+**Pictures**: `build/trshot/stones3_scree_down_pair.png`, `stones3_rockyslope_pair.png` (left round 1, right round 3; first
+person, the fixed test sun), `stones3_ownerspot_pair.png` (the owner's settings), `stones3_carpark_mall_pair.png`,
+`stones3_carpark_tower_pair.png` (left: round 1's heights without the hard-ground test - the outcrop rocks through the tower's
+car park; right: round 3, first person - the last of the four runs).
+**Seen**: the scree back to about round 1's carpet (less round 6's kit stones, off since round 2), the rocky slope's boulder
+field back, the tower's car park clear (its two mossy outcrop rocks gone), the mall's car park clear, the owner's meadow
+clear. Not measured: cost (no timing run left; the hard-ground list is 97 more rows a frame and at most 96 tests a placed
+candidate). Not seen: the airfield's staff park, the beach bar, the hospital's park in this round (round 2's pictures of the
+places showed none; the rule covers them by their pads and cuts).
+
+
 ## Kestrel Court: the shopping centre by the interchange (2026-12-09)
 
 **SINCE 2026-12-11 the plot is 50 m further south (origin (1358.5, 70.5, 1734.5)), the layout is turned half round (the

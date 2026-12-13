@@ -29,6 +29,8 @@
 #include <cstring>
 #include "engine/heath.h"
 #include "engine/stone_carpet.h"
+#include "engine/highway.h"
+#include "engine/road_surface.h"
 
 namespace vibe {
 
@@ -62,6 +64,18 @@ constexpr int kCraterRows = 16;
 // x, z), zw the way it faces (unit x, z); [1] x half its width, y half its length (the union of its collision boxes, 15 cm
 // more), z its underside, w its top (world y). x = 0: no more cars.
 constexpr int kCarRows = 16;
+// HARD GROUND near the eye, after the cars (2026-12-13, the stone carpet's round 3 - the owner: "stones and pebbles are also
+// in carparks ... they come through the terrain"): no stone of the carpet and no pebble, grit or stone of the debris on a
+// paved or built surface. From the same data that paves them, so a new place is covered without a word here: every place's
+// grass cuts (home_grass_cuts_: the packages' `nograss` lines and the code-made places'), its drive pads (`pad`: the car
+// parks' and forecourts' slabs that stand over the terrain - 30 cm more, so no stone's edge comes up through a slab's) and its
+// roofs (`shelter`: what is built), and every road's and track's centre line out to its verge's edge (highway.h lines,
+// road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, -, -); then kHardRects rects (x0, z0, x1,
+// z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, -, -, -)) - the nearest within 70 m of the eye.
+// tuft_place.comp on_hard. The near-field bake's cut-outs (veg_stream.cpp) say the same beyond the home tile; this list is
+// what holds where that bake is not made (the home tile's middle: the castle's car park lay in no mask at all).
+constexpr int kHardRects = 48, kHardCaps = 48;
+constexpr int kHardRows = 1 + kHardRects + 2 * kHardCaps;
 constexpr int kSeaN = 20;
 constexpr float kSeaStep = 24.0f;
 constexpr int kSeaRows = 1 + kSeaN * kSeaN / 2;
@@ -140,7 +154,7 @@ void VulkanEngine::init_plant_gpu() {
     if (mp) std::memcpy(mp, tmpl.data(), size_t(cmd_bytes));
     vmaFlushAllocation(allocator_, pg_->tmpl_alloc, 0, VK_WHOLE_SIZE);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
-    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
+    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
     pg_->spec_mapped = this;       // (only says: the path is up)
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
@@ -438,7 +452,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t grass_pts[kGrassKinds] = {};
     {
-        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows] = {};
+        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows] = {};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
             spec[sp] = glm::vec4(float(scatter_.plant_first[sp]), float(scatter_.plant_count[sp]), plant_max_d(sp), 0.0f);
         // The numbers the game keeps per kind of plant and per quality setting (they are not in
@@ -589,6 +603,53 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             std::sort(near_c.begin(), near_c.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             for (const auto& c : near_c) { if (n_craters >= kCraterRows) break; spec[SB + kSeaRows + n_craters++] = glm::vec4(c.second.x, c.second.z, c.second.w, 0.0f); }
         }
+        // (HARD GROUND near the eye: kHardRows above)
+        {
+            const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
+            constexpr float kReach = 70.0f;
+            std::vector<std::pair<float, glm::vec4>> rects;
+            auto rect = [&](float x0, float z0, float x1, float z1, float m) {
+                const glm::vec2 q = glm::clamp(e2, glm::vec2(x0, z0), glm::vec2(x1, z1));
+                const float d = glm::distance(q, e2);
+                if (d < kReach) rects.push_back({ d, glm::vec4(x0 - m, z0 - m, x1 + m, z1 + m) });
+            };
+            if (globe::current().home) {
+                for (const glm::vec4& c : home_grass_cuts_) rect(c.x, c.y, c.z, c.w, 0.0f);
+                for (const DrivePad& p : drive_pads_) rect(std::min(p.x0, p.x1), std::min(p.z0, p.z1), std::max(p.x0, p.x1), std::max(p.z0, p.z1), 0.3f);
+                for (const Shelter& r : shelters_) rect(std::min(r.lo.x, r.hi.x), std::min(r.lo.y, r.hi.y), std::max(r.lo.x, r.hi.x), std::max(r.lo.y, r.hi.y), 0.1f);
+            }
+            std::sort(rects.begin(), rects.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            const int nr = std::min(int(rects.size()), kHardRects);
+            const int H0 = SB + kSeaRows + kCraterRows + kCarRows;
+            for (int i = 0; i < nr; ++i) spec[H0 + 1 + i] = rects[size_t(i)].second;
+            std::vector<std::pair<float, std::pair<glm::vec4, float>>> caps;
+            if (globe::current().home && highway::ready()) {
+                std::vector<int> lines;
+                for (int li = 0; li < highway::line_count(); ++li) lines.push_back(li);
+                { int loop = -1, access = -1; highway::track_lines(loop, access); for (int li : { loop, access, highway::track_pit_line() }) if (li >= 0) lines.push_back(li); }
+                for (int li : lines) {
+                    const std::vector<glm::vec3>& P = highway::line_points(li);
+                    const float k = highway::line_width(li);
+                    for (size_t i = 0; i + 1 < P.size(); ++i) {
+                        const glm::vec2 a(P[i].x, P[i].z), b(P[i + 1].x, P[i + 1].z), ab = b - a;
+                        const float t = glm::clamp(glm::dot(e2 - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                        const float dc = glm::distance(a + ab * t, e2);
+                        if (dc > kReach + 10.0f * k) continue;      // (the verge's edge is under 9.5 x the width class: the noise only for the near ones)
+                        const glm::vec2 m = 0.5f * (a + b);
+                        const float half = (road_surface::verge_edge(m.x, m.y) + 0.3f) * k;
+                        const float d = dc - half;
+                        if (d < kReach) caps.push_back({ d, { glm::vec4(a, b), half } });
+                    }
+                }
+            }
+            std::sort(caps.begin(), caps.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            const int nc = std::min(int(caps.size()), kHardCaps);
+            for (int i = 0; i < nc; ++i) {
+                spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
+                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
+            }
+            spec[H0] = glm::vec4(float(nr), float(nc), 0.0f, 0.0f);
+        }
         // (the cars near the eye: kCarRows above - the players' and parked cars, and the traffic's that have a model)
         {
             std::vector<std::pair<float, const JeepState*>> near_cars;
@@ -649,7 +710,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // VIBE_TEST_KELP=1: kelp on any bed of its depth (not only rock) - a kelp forest to look at
             if (K.lawn == 5 && std::getenv("VIBE_TEST_KELP")) P[2].z = 1.0f;
             if (K.lawn == 9 && std::getenv("VIBE_TEST_STONE_CARPET")) P[2].z = 1.0f;
-            if (K.lawn == 9 && std::getenv("VIBE_STONE_CARPET_R1")) P[2].y = 1.0f;      // VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) - the floating pebbles, to compare      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
+            if (K.lawn == 9 && std::getenv("VIBE_STONE_CARPET_R1")) P[2].y = 1.0f;      // VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard ground - the floating pebbles, to compare      // VIBE_TEST_STONE_CARPET=1: the stone carpet on any ground (not roads, water) - its placement without the ground's material rule
             P[3] = glm::vec4(K.size0, K.size1, K.grow, 1.0f);
             if (K.lawn == 9) P[3] = glm::vec4(K.size0, K.size1, scarpet::kLod0Px, scarpet::kLod1Px);      // (the stone carpet: the levels' pixel limits)
             P[4] = glm::vec4(scatter_.tuft_cap_ext, float(K.species), K.room, float(K.lawn));

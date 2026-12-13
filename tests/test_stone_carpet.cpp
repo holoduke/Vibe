@@ -148,3 +148,15 @@ TEST_CASE("stone carpet: the height under a stone is never over the drawn ground
     // smooth or plane ground: the line between the samples
     for (float t = 0.0f; t <= 1.0f; t += 0.1f) REQUIRE(kink(1.0f, 1.3f, 1.6f, 1.9f, t) == Catch::Approx(1.3f + 0.3f * t).margin(1e-5));
 }
+
+TEST_CASE("stone carpet: hard ground - a car park's slab, a road to its verge - takes no stone, nor its edge (round 3)", "[stone_carpet]") {
+    const glm::vec4 pad(100.0f, 300.0f, 126.0f, 346.0f);              // (a car park's slab, as plant_gpu.cpp sends it: 30 cm more)
+    REQUIRE(touches_rect(pad, 113.0f, 320.0f, 0.05f));               // on it
+    REQUIRE(touches_rect(pad, 99.9f, 320.0f, 0.15f));                // a 30 cm stone beside it: its edge would come up through
+    REQUIRE_FALSE(touches_rect(pad, 99.5f, 320.0f, 0.15f));          // clear of it
+    // a road: the centre line, half width to the verge's edge
+    REQUIRE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 25.0f, 7.9f, 0.0f));
+    REQUIRE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 25.0f, 8.1f, 0.2f));
+    REQUIRE_FALSE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 25.0f, 8.5f, 0.2f));
+    REQUIRE_FALSE(touches_road({ 0.0f, 0.0f }, { 50.0f, 0.0f }, 8.0f, 60.0f, 0.0f, 0.2f));      // (past the segment's end)
+}
