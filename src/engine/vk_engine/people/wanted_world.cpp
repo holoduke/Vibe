@@ -49,6 +49,7 @@
 #include "game/wanted.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
+#include "npc/officer_duty.h"
 #include "engine/vk_engine/people/nav_simple.h"
 #include "npc/npc.h"
 
@@ -79,6 +80,8 @@ constexpr float kAimShow = 2.5f;           // seconds an armed body keeps aiming
 constexpr float kHoldFor = 4.0f;           // seconds a soldier stays held after he last saw his target
 constexpr float kFlashS = 0.07f;           // seconds an armed NPC's muzzle flash shows
 constexpr float kBusyCallM = 30.0f;        // a player's shot fired this near a busy officer (or passing him) calls him to the fight
+constexpr int   kPistolMag = 12;           // an officer's shots before he reloads ...
+constexpr float kReloadS = 2.4f;           // ... and how long that takes (no shot meanwhile)
 
 struct Target { uint32_t id = 0; glm::vec3 chest{0.0f}, eye{0.0f}, vel{0.0f}; bool in_car = false, local = false; };
 struct Unit { int id = -1; uint32_t who = 0; glm::vec3 sent{1e9f}; glm::vec3 last{1e9f}; float slow = 0.0f; float reach = 90.0f; };
@@ -92,6 +95,11 @@ struct ArmedOne {
     bool heard = false; glm::vec3 heard_at{0.0f};      // (gunfire of a player's heard since the last frame: wanted_shot)
     float cov_t = 0.0f; bool covered = true;          // (his cover still between him and the target, looked at 4 times a second)
     npc::combat::State last_st = npc::combat::State::Idle;
+    float trace_t = 0.0f;                              // (VIBE_LOG_WANTED: an officer's line once a second)
+    // AN OFFICER'S DUTY (npc/officer_duty.h): approach, warn at gunpoint, arrest, or the fight; his pistol out or holstered
+    npc::duty::Duty duty; bool drawn = false;
+    int mag = 0; float reload = 0.0f;                  // (shots since he last reloaded; seconds left of reloading - no shot meanwhile)
+    glm::vec3 stuck_at{1e9f}; float stuck_t = 0.0f;    // (told to move and not moving: combat_ai.h Brain::blocked)
 };
 
 struct WantedState {
@@ -117,6 +125,7 @@ struct WantedState {
     int shots = 0, hits = 0;
     NavSimple nav;                                        // (npc/nav_query.h for the fight: today's simple one - nav_simple.h)
     std::vector<npc::CoverPoint> covers;                  // (scratch)
+    int test_stop = -1;                                   // (VIBE_TEST_GO_POLICE with stars: that unit stops at once when it is sent)
 };
 WantedState& ws() { static WantedState s; return s; }
 bool off() { static const bool o = std::getenv("VIBE_NO_WANTED") != nullptr; return o; } // VIBE_NO_WANTED=1: no stars, no hunt, no fire
@@ -348,9 +357,11 @@ void VulkanEngine::wanted_tick(float dt) {
     }
     // VIBE_TEST_GO_POLICE=<frame>[,<aside m>]: at that frame the local player's stars go and he is put that far (12 m) to the
     // right of the first police unit, facing it (with VIBE_TEST_INCIDENT_NEAR_POLICE: a scene beside him)
-    if (static const char* tp = std::getenv("VIBE_TEST_GO_POLICE"); tp && authority) {
-        int at = 0; float aside = 12.0f;
-        if (std::sscanf(tp, "%d,%f", &at, &aside) >= 1 && int(frame_number_) == at) {
+    // VIBE_TEST_GO_POLICE=<frame>,<aside m>,<stars>[,<ahead m>]: ... and he has that many stars at once, <ahead m> further along the
+    // car's way; the unit stops where it is when the hunt sends it, so its officer gets out beside him (2026-12-13)
+    if (static const char* tp = std::getenv("VIBE_TEST_GO_POLICE"); tp && authority) {      // VIBE_TEST_GO_POLICE=<frame>[,<aside m>[,<stars>[,<ahead m>]]]: the player put beside the first police unit; with stars: wanted at once, and that unit stops there
+        int at = 0, tst = 0; float aside = 12.0f, ahead = 0.0f;
+        if (std::sscanf(tp, "%d,%f,%d,%f", &at, &aside, &tst, &ahead) >= 1 && int(frame_number_) == at) {
             std::vector<npc::World::PoliceUnit> pu;
             npc_->police_units(pu);
             if (!pu.empty()) {
@@ -358,7 +369,7 @@ void VulkanEngine::wanted_tick(float dt) {
                 const npc::View* cv = size_t(pu[0].id) < npc_views_.size() ? &npc_views_[size_t(pu[0].id)] : nullptr;
                 const float yaw = cv ? cv->yaw : 0.0f;
                 const glm::vec3 right(std::cos(yaw), 0.0f, std::sin(yaw));
-                const glm::vec3 p = pu[0].pos + right * aside;
+                const glm::vec3 p = pu[0].pos + right * aside + glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)) * ahead;
                 if (jeep_driving() || jeep_ride_ >= 0) jeep_use(true);
                 player_.position = glm::vec3(p.x, car_ground(p.x, p.z) + game::Player::kHalfExtents.y + 0.15f, p.z);
                 player_.velocity = glm::vec3(0.0f); prev_player_position_ = player_.position;
@@ -366,6 +377,8 @@ void VulkanEngine::wanted_tick(float dt) {
                 player_.yaw = std::atan2(d.x, -d.z); player_.pitch = -0.05f;
                 globe_moved_player_ = true;      // (VIBE_TEST_HOLD holds this place now)
                 log::infof("[wanted] test: stars cleared, the player put %.0f m beside police unit %d at (%.0f, %.0f) at frame %d", double(aside), pu[0].id, double(p.x), double(p.z), at);
+                // (a third number: that many stars at once, and that unit stops where it is the moment the hunt sends it - its officer gets out beside him)
+                if (tst > 0) { W.players[self].stars = std::clamp(tst, 0, wt::kMaxStars); W.test_stop = pu[0].id; log::infof("[wanted] test: %d star(s), unit %d is to stop beside him", tst, pu[0].id); }
             }
         }
     }
@@ -403,7 +416,7 @@ void VulkanEngine::wanted_tick(float dt) {
                 for (size_t i = 0; i < npc_views_.size(); ++i) {
                     const npc::View& v = npc_views_[i];
                     const bool firing = i < W.aim_until.size() && W.aim_until[i] >= float(W.clock);
-                    const int kind = firing ? 0 : ar::busy_officer(v) ? 1 : (v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice)) ? 2 : 9;
+                    const int kind = firing ? 0 : (ar::busy_officer(v) || (v.kind == npc::Kind::Person && !v.hidden && npc::is_police(v.look))) ? 1 : (v.kind == npc::Kind::Car && !v.hidden && (v.style & npc::kCarPolice)) ? 2 : 9;
                     const float d = glm::distance(v.pos, eye);
                     if (kind == 9 || d > 400.0f || kind > kind_best || (kind == kind_best && d >= best)) continue;
                     kind_best = kind; best = d; to = v.pos + glm::vec3(0.0f, kind == 0 ? 1.4f : 0.8f, 0.0f);
@@ -510,6 +523,27 @@ void VulkanEngine::wanted_tick(float dt) {
             if (sees) seen_now[tg->id] = true;
         }
         const bool hostile = tg && stars_of(tg->id) >= from;
+        // ---- AN OFFICER'S DUTY (npc/officer_duty.h, 2026-12-13; the owner: officers "are not shooting or doing anything"):
+        //      below the level officers fire from he does not just walk up and stand - within 16 m his pistol is out and on
+        //      the player, he calls, comes the last metres at a walk and holds him there (the arrest's clock ends it); from that
+        //      level the fight has him, the pistol out. Nobody wanted: back in its holster. What the pistol is (in his hands or
+        //      holstered) is Item::Pistol in his view - every machine draws it from that.
+        const bool cop = !soldier && v.kind == npc::Kind::Person && !v.hidden && npc::is_police(v.look) && v.car == npc::kNoCar && !busy;
+        if (A.reload > 0.0f) A.reload -= dt;
+        if (cop) {
+            npc::duty::In di;
+            di.stars = tg ? stars_of(tg->id) : 0; di.fire_from = from; di.sees = sees; di.dist = td;
+            if (tg) { di.speed = glm::length(glm::vec2(tg->vel.x, tg->vel.z)); di.can_arrest = !tg->in_car || (tg->local && di.speed < npc::duty::kStillV); }
+            const npc::duty::Do was = A.duty.st;
+            const npc::duty::Out du = A.duty.tick(di, dt);
+            if (du.gun_out != A.drawn || (du.gun_out && !ar::gun_in_hands(v.item))) { if (npc_->officer_gun(int(i), du.gun_out)) A.drawn = du.gun_out; }
+            if (du.aim && tg && v.pose != npc::Pose::Run) { W.aim_until[i] = std::max(W.aim_until[i], float(W.clock) + 0.3f); W.aim_at[i] = tg->chest; }
+            if (tg && tg->local) {
+                if (du.call) hud_notice(tg->in_car ? "POLICE! STOP THE CAR!" : "POLICE! STAND STILL!", 2.5f);
+                if (du.arrest_call) hud_notice("DON'T MOVE - YOU ARE UNDER ARREST", 2.5f);
+            }
+            if (lg() && du.what != was) log::infof("[wanted] officer %zu: duty %s -> %s (%.1f m, %d star(s), sees %d, pistol %s)", i, npc::duty::name(was), npc::duty::name(du.what), double(tg ? td : -1.0f), di.stars, int(sees), du.gun_out ? "out" : "holstered");
+        } else if (A.duty.st != npc::duty::Do::Idle || A.drawn) { A.duty = npc::duty::Duty(); A.drawn = false; }      // (in his car again, busy, gone: the car's step put the pistol away)
         // ---- THE FIGHT (npc/combat_ai.h): where he goes, whether he may fire now
         npc::combat::Sense se;
         se.hostile = able && hostile;
@@ -543,7 +577,23 @@ void VulkanEngine::wanted_tick(float dt) {
                 if (A.path_req && Q.path_ready(A.path_req, A.path)) { A.path_req = 0; A.path_i = A.path.size() > 1 ? 1 : 0; }
                 while (A.path_i + 1 < A.path.size() && glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(A.path[A.path_i].x, A.path[A.path_i].z)) < 0.8f) ++A.path_i;
                 to = A.path_i < A.path.size() ? A.path[A.path_i] : od.go;
-            } else { A.path_goal = glm::vec3(1e9f); A.path.clear(); A.path_req = 0; }
+                // (AN OFFICER'S OWN CAR IN THE WAY - npc/officer_duty.h way_round_box: round its nearer end, not on the spot against it)
+                if (cop) {
+                    const int car = npc_->officer_car(int(i));
+                    if (car >= 0 && size_t(car) < npc_views_.size() && !npc_views_[size_t(car)].hidden) {
+                        const npc::View& cv = npc_views_[size_t(car)];
+                        const auto& ck = npc::kCarKind[npc::car_kind(cv.look)];
+                        glm::vec3 via;
+                        if (glm::distance(cv.pos, v.pos) < 12.0f && npc::duty::way_round_box(v.pos, od.go, cv.pos, cv.yaw, ck.half_l, ck.half_w, via)) to = via;
+                    }
+                }
+                // (BARRED: told to move and a second on the spot - combat_ai.h Brain::blocked: he fights from here)
+                if (glm::distance(v.pos, A.stuck_at) > 0.4f) { A.stuck_at = v.pos; A.stuck_t = 0.0f; }
+                else if ((A.stuck_t += dt) > 1.2f) {
+                    A.stuck_t = 0.0f; A.brain.blocked();
+                    if (lg()) log::infof("[wanted] %s %zu is barred on his way at (%.1f, %.1f): he fights from where he stands", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
+                }
+            } else { A.path_goal = glm::vec3(1e9f); A.path.clear(); A.path_req = 0; A.stuck_at = glm::vec3(1e9f); A.stuck_t = 0.0f; }
             if (npc_->fight(int(i), true, to, od.move ? od.speed : 0.0f, od.crouch, od.face) && !A.fighting) {
                 A.fighting = true;
                 if (lg()) log::infof("[wanted] %s %zu joins the fight", soldier ? "soldier" : "officer", i);
@@ -553,9 +603,17 @@ void VulkanEngine::wanted_tick(float dt) {
             A.fighting = false; A.path.clear(); A.path_req = 0; A.path_goal = glm::vec3(1e9f);
             if (lg()) log::infof("[wanted] %s %zu leaves the fight", soldier ? "soldier" : "officer", i);
         }
+        // (THE TRACE of every officer on foot near a wanted player, once a second: what he is, what he knows, what he does)
+        if (lg() && !soldier && npc::is_police(v.look) && !v.hidden && v.kind == npc::Kind::Person && (A.trace_t -= dt) <= 0.0f) {
+            A.trace_t = 1.0f;
+            log::infof("[wanted] trace officer %zu: at (%.1f, %.1f) pose %d act %d mood %d item %d car %d | armed %d able %d target %d (%.1f m, %d star) sees %d hostile %d | brain %s fighting %d move %d may_fire %d | aim %d",
+                       i, double(v.pos.x), double(v.pos.z), int(v.pose), int(v.act), int(npc::mood_of(v.mood)), int(v.item & 15), int(v.car), int(armed_view(v)), int(able), tg ? 1 : 0, double(tg ? td : -1.0f), tg ? stars_of(tg->id) : 0, int(sees), int(hostile),
+                       npc::combat::state_name(od.st), int(A.fighting), int(od.move), int(od.may_fire), int(W.aim_until[i] >= float(W.clock)));
+        }
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
         A.last_st = od.st;
-        const bool fire = A.gun.tick(sp, dt, sees && hostile && (!A.fighting || od.may_fire), A.rng);
+        const bool fire = A.gun.tick(sp, dt, sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
+        if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
             if (!(A.fighting && od.move)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (running to cover: not aiming)
             else W.aim_until[i] = -1.0f;
@@ -671,6 +729,7 @@ void VulkanEngine::wanted_tick(float dt) {
             switch (u->state) {
             case 0:
                 if (npc_->police_send(un.id, feet, 900.0f, 10.0f)) { un.sent = feet; log::infof("[wanted] unit %d sent after player %u, %.0f m away", un.id, un.who, double(glm::distance(u->pos, feet))); }
+                if (un.id == W.test_stop && npc_->police_stop(un.id)) { W.test_stop = -1; un.reach = 200.0f; log::infof("[wanted] test: unit %d stops where it is", un.id); }
                 break;
             case 1: {
                 const float d = glm::distance(u->pos, feet);
@@ -685,7 +744,13 @@ void VulkanEngine::wanted_tick(float dt) {
             }
             case 2:
                 if (glm::distance(u->pos, feet) > std::max(kRecall, un.reach)) { npc_->police_release(un.id); un.sent = glm::vec3(1e9f); un.reach = kRecall; }
-                else npc_->police_chase(un.id, feet, stars_of(un.who) >= wt::kOfficerFireStars ? 7.0f : 2.0f);      // (below that: he comes to arrest him)
+                else {
+                    // (below the level officers fire from he comes to arrest him: to npc/officer_duty.h kStopM, the last metres at a walk with the pistol on him)
+                    bool walk = false;
+                    for (size_t k = 0; k < npc_views_.size() && k < W.armed.size(); ++k)
+                        if (npc_->officer_car(int(k)) == un.id) { walk = W.armed[k].duty.st == npc::duty::Do::Warn || W.armed[k].duty.st == npc::duty::Do::Arrest; break; }
+                    npc_->police_chase(un.id, feet, stars_of(un.who) >= wt::kOfficerFireStars ? 7.0f : npc::duty::kStopM, walk);
+                }
                 break;
             default: break;
             }
@@ -697,7 +762,11 @@ void VulkanEngine::wanted_tick(float dt) {
             if (st > 0)
                 for (const npc::View& v : npc_views_)
                     if (armed_view(v) && !is_soldier(v)) od = std::min(od, glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(t.eye.x, t.eye.z)));
-            if (!W.arrests[t.id].tick(hdt, st, od, glm::length(glm::vec2(t.vel.x, t.vel.z)), !t.in_car)) continue;
+            // (in a car that stands - this machine's player: arrested through the door, 1.5 m of car between them, and taken out of it)
+            const float tv = glm::length(glm::vec2(t.vel.x, t.vel.z));
+            const bool in_stood_car = t.in_car && t.local && tv < npc::duty::kStillV;
+            if (!W.arrests[t.id].tick(hdt, st, od - (in_stood_car ? 1.5f : 0.0f), tv, !t.in_car || in_stood_car)) continue;
+            if (in_stood_car && (jeep_driving() || jeep_ride_ >= 0)) jeep_use(true);
             const long long fine = (long long)(wt::kFinePerStar) * st;
             log::infof("[wanted] player %u ARRESTED with %d star(s): fined $%lld", t.id, st, fine);
             W.players[t.id].clear();

@@ -457,7 +457,13 @@ public:
     // THE HUNT (2026-12-10, game/wanted.h): a police car whose officer is out at a scene (state 2) is given where its
     // target is now - the officer runs after it and stands a few metres off it, facing it, as long as he is given
     // new places (the scene is held meanwhile). police_release ends it. False: not a unit at a scene.
-    bool police_chase(int id, glm::vec3 pos, float near = 7.0f);      // (near: where the officer stops - 2 m to arrest him)
+    bool police_chase(int id, glm::vec3 pos, float near = 7.0f, bool walk = false);      // (near: where the officer stops - 2 m to arrest him; walk: the last metres at a walk, his pistol on him - npc/officer_duty.h WARN)
+    // AN OFFICER'S PISTOL (2026-12-13, npc/officer_duty.h): out - Item::Pistol in his hands, what every machine draws and
+    // aims - or back in its holster (his hands free). Only a police car's officer who is out of his car, with nothing else
+    // in his hands. False: nobody like that.
+    bool officer_gun(int id, bool out);
+    // The police car a person is the officer of (its number), or -1.
+    int officer_car(int id) const;
     // A UNIT HELD UP ON ITS WAY (in traffic, near the player): it stops where it is and is at its scene - its officer gets
     // out (police_chase then sends him on foot). False: not a unit on its way.
     bool police_stop(int id);

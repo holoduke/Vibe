@@ -450,3 +450,175 @@ TEST_CASE("wanted: a player at the wheel is in a car - known by the car he owns 
     REQUIRE_FALSE(ar::drives(9u, true, 7u));           // somebody else's
     REQUIRE_FALSE(ar::drives(0u, true, 0u));           // nobody's car, nobody
 }
+
+// (2026-12-13) NO RUNNING TO AND FRO: seen in the game - an officer behind his car, the player 12 m off, ran between two
+// places 2 m apart every 1.3 s: neither hid him (a car is not in the cover check's world), each "flanked" sent him to the other.
+TEST_CASE("fight: flanked moves him once; the next place does not send him back for a while", "[fight]") {
+    const glm::vec3 foe(0.0f, 0.0f, -12.0f);
+    npc::CoverPoint c1; c1.pos = glm::vec3(0.0f); c1.normal = glm::vec3(0.0f, 0.0f, -1.0f); c1.low = true;
+    npc::CoverPoint c2 = c1; c2.pos = glm::vec3(3.0f, 0.0f, 0.0f);
+    cb::Brain b;
+    b.tick(sense(c1.pos, foe, true), 0.1f); b.cover(&c1); b.tick(sense(c1.pos, foe, true), 0.0f);
+    cb::Sense s = sense(c1.pos, foe, true); s.covered = false;
+    cb::Order o = b.tick(s, 0.1f);
+    for (int i = 0; i < 40 && o.st == cb::State::Fire; ++i) o = b.tick(s, 0.1f);
+    REQUIRE(o.st == cb::State::Reposition);
+    b.cover(&c2);
+    s.me = c2.pos;
+    int fire = 0, moved = 0;
+    for (int i = 0; i < 70; ++i) {                               // 7 s in the new place, still "not covered"
+        o = b.tick(s, 0.1f);
+        if (o.st == cb::State::Fire) { ++fire; continue; }
+        ++moved;
+        if (o.want_cover) b.cover(&c1);
+    }
+    CHECK(moved == 0);
+    CHECK(fire == 70);
+}
+
+// ---- AN OFFICER'S DUTY BY THE WANTED LEVEL (npc/officer_duty.h, 2026-12-13)
+#include "npc/officer_duty.h"
+namespace du = vibe::npc::duty;
+
+TEST_CASE("duty: nobody wanted - idle, the pistol holstered", "[duty][wanted]") {
+    du::Duty d;
+    const du::Out o = d.tick(du::In{}, 0.1f);
+    CHECK(o.what == du::Do::Idle);
+    CHECK_FALSE(o.gun_out);
+    CHECK_FALSE(o.aim);
+    CHECK_FALSE(o.call);
+}
+
+TEST_CASE("duty: one star - he runs up holstered, draws and warns within reach, walks up, holds a player who keeps still", "[duty][wanted]") {
+    du::Duty d;
+    du::In in; in.stars = 1; in.fire_from = 2; in.sees = true; in.dist = 40.0f; in.speed = 0.0f;
+    du::Out o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Approach);
+    CHECK_FALSE(o.gun_out);
+    CHECK(o.stop_at == du::kStopM);
+    // near, but behind a wall: still the approach
+    in.dist = 10.0f; in.sees = false;
+    CHECK(d.tick(in, 0.1f).what == du::Do::Approach);
+    // seen within reach: the pistol out and on him, one call
+    in.sees = true;
+    o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Warn);
+    CHECK(o.gun_out);
+    CHECK(o.aim);
+    CHECK(o.call);
+    CHECK(o.stop_at < du::kArrestM);                             // (he comes within arrest distance)
+    int calls = 0;
+    for (int i = 0; i < 200; ++i) calls += d.tick(in, 0.1f).call ? 1 : 0;      // 20 s, the player standing: no more calls
+    CHECK(calls == 0);
+    // beside him, the player still: held at gunpoint, told once
+    in.dist = 2.4f;
+    o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Arrest);
+    CHECK(o.arrest_call);
+    CHECK(o.aim);
+    CHECK_FALSE(d.tick(in, 0.1f).arrest_call);
+    // arrested: the stars gone - idle at once, the pistol back after a moment
+    in.stars = 0;
+    o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Idle);
+    CHECK_FALSE(o.aim);
+    CHECK(o.gun_out);
+    for (int i = 0; i < 40; ++i) o = d.tick(in, 0.1f);
+    CHECK_FALSE(o.gun_out);
+}
+
+TEST_CASE("duty: the player runs - called again, chased at a run with the pistol away, drawn again when near", "[duty][wanted]") {
+    du::Duty d;
+    du::In in; in.stars = 1; in.sees = true; in.dist = 8.0f; in.speed = 5.0f;
+    du::Out o = d.tick(in, 0.1f);
+    REQUIRE(o.what == du::Do::Warn);
+    CHECK(o.call);
+    int calls = 0;
+    for (int i = 0; i < 170; ++i) calls += d.tick(in, 0.1f).call ? 1 : 0;      // 17 s on the move: called again every 8 s
+    CHECK(calls == 2);
+    // a moving player is never "held", however near
+    in.dist = 2.0f;
+    CHECK(d.tick(in, 0.1f).what == du::Do::Warn);
+    // out of reach (with a margin: no flicker at 16 m)
+    in.dist = 19.0f;
+    CHECK(d.tick(in, 0.1f).what == du::Do::Warn);
+    in.dist = 30.0f;
+    o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Approach);
+    CHECK_FALSE(o.aim);
+    for (int i = 0; i < 40; ++i) o = d.tick(in, 0.1f);
+    CHECK_FALSE(o.gun_out);                                      // (put away on the run)
+    in.dist = 12.0f;
+    o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Warn);
+    CHECK(o.gun_out);
+}
+
+TEST_CASE("duty: in a moving car nobody is held; from the level officers fire at the fight has him, pistol out", "[duty][wanted]") {
+    du::Duty d;
+    du::In in; in.stars = 1; in.sees = true; in.dist = 2.5f; in.speed = 0.0f; in.can_arrest = false;
+    CHECK(d.tick(in, 0.1f).what == du::Do::Warn);
+    in.can_arrest = true;
+    CHECK(d.tick(in, 0.1f).what == du::Do::Arrest);
+    in.stars = 2; in.dist = 30.0f; in.sees = false;
+    du::Out o = d.tick(in, 0.1f);
+    CHECK(o.what == du::Do::Fight);
+    CHECK(o.gun_out);
+    CHECK_FALSE(o.aim);                                          // (the fight's own: when he sees him)
+    CHECK(o.stop_at > du::kArrestM);
+    in.stars = 0;                                                // (down, or the stars gone: over at once)
+    CHECK(d.tick(in, 0.1f).what == du::Do::Idle);
+}
+
+// (2026-12-13) Seen in the game at two stars: the officer got out at the driver's door, wanted the cover on the car's other
+// side and ran on the spot against his own car for 12 s. Now the way goes round the car's nearer end.
+TEST_CASE("duty: the way to the other side of his own car goes round its nearer end, never through it", "[duty][wanted]") {
+    const glm::vec3 car(10.0f, 0.0f, 20.0f);
+    const float yaw = 0.6f, hl = 2.4f, hw = 1.0f;
+    const glm::vec2 f(std::sin(yaw), -std::cos(yaw)), r(std::cos(yaw), std::sin(yaw));
+    const auto world = [&](float x, float z) { return glm::vec3(car.x + r.x * x + f.x * z, 0.0f, car.z + r.y * x + f.y * z); };
+    const auto local = [&](glm::vec3 p) { const glm::vec2 d(p.x - car.x, p.z - car.z); return glm::vec2(glm::dot(d, r), glm::dot(d, f)); };
+    const auto inside = [&](glm::vec3 p) { const glm::vec2 l = local(p); return std::abs(l.x) < hw + 0.15f && std::abs(l.y) < hl + 0.15f; };      // (the car and a little: he starts at the door, 1.2 m from its middle)
+    glm::vec3 me = world(-1.2f, 0.5f);                           // at the driver's door
+    const glm::vec3 goal = world(1.6f, 1.0f);                    // cover: the car's other side
+    glm::vec3 via;
+    REQUIRE(du::way_round_box(me, goal, car, yaw, hl, hw, via));
+    CHECK(local(via).x < 0.0f);                                  // first along his own side ...
+    CHECK(local(via).y > hl);                                    // ... to the nearer end (the front: both are forward of the middle)
+    // walked: 5 cm steps toward what it says; he arrives, and is never inside the car
+    bool there = false;
+    for (int i = 0; i < 400 && !there; ++i) {
+        glm::vec3 to = goal;
+        if (du::way_round_box(me, goal, car, yaw, hl, hw, via)) to = via;
+        const glm::vec3 d = to - me;
+        const float l = glm::length(d);
+        me += l > 0.05f ? d * (0.05f / l) : d;
+        REQUIRE_FALSE(inside(me));
+        there = glm::distance(me, goal) < 0.1f;
+    }
+    CHECK(there);
+    // nothing in the way: no detour (the same side, and a goal away from the car)
+    CHECK_FALSE(du::way_round_box(world(-1.8f, 0.0f), world(-1.8f, 6.0f), car, yaw, hl, hw, via));
+    CHECK_FALSE(du::way_round_box(world(-1.8f, 0.0f), world(-9.0f, 3.0f), car, yaw, hl, hw, via));
+}
+
+TEST_CASE("fight: barred on the way to a cover he fights where he stands, and does not run at it again at once", "[fight]") {
+    const glm::vec3 me(0.0f), foe(0.0f, 0.0f, -12.0f);
+    npc::CoverPoint c; c.pos = glm::vec3(3.0f, 0.0f, 0.0f); c.normal = glm::vec3(0.0f, 0.0f, -1.0f); c.low = true;
+    cb::Brain b;
+    b.tick(sense(me, foe, true), 0.1f); b.cover(&c);
+    cb::Order o = b.tick(sense(me, foe, true), 0.1f);
+    REQUIRE(o.st == cb::State::TakeCover);
+    REQUIRE(o.move);
+    b.blocked();
+    int fired = 0, asked = 0;
+    for (int i = 0; i < 100; ++i) {                              // 10 s: in the open, firing, no new run for cover
+        o = b.tick(sense(me, foe, true), 0.1f);
+        fired += o.may_fire && !o.move ? 1 : 0;
+        asked += o.want_cover ? 1 : 0;
+    }
+    CHECK(fired == 100);
+    CHECK(asked == 0);
+    for (int i = 0; i < 80 && !o.want_cover; ++i) o = b.tick(sense(me, foe, true), 0.1f);      // ... later he looks again
+    CHECK(o.want_cover);
+}

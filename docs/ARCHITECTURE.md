@@ -15053,3 +15053,72 @@ standing over a dark hollow, the thin roots reading as lines painted on the grou
 - **The roots' bark** only a little lighter than the trunk's (x (1.06, 1.04, 1.01); round 3: 1.16, 1.10, 1.02).
 - Pictures: `build/trshot/roots4_{2m,5m_lawn,young,above}.png`. Not done: soil really heaped along a root (a terrain
   displacement from a per-tree root mask was the other way - not tried); the young tree's roots are still thin fins.
+
+## Police who act: duty by wanted level, the pistol in the hands, the driver is the officer (2026-12-13, agent "police2")
+The owner, playing 75150c7b: "police men stepping out or arresting me are not shooting or doing anything. their pistol is
+floating. their posture is wrong. also suddenly new police driver is appearing out of nowhere. unrealistic."
+Each cause was found by tracing ONE officer in the log (`VIBE_LOG_WANTED=1`: a `trace officer` line a second; `VIBE_LOG_NPC_HOLD=1`).
+- **OFFICERS DID NOTHING - three causes.** (1) Below the level officers fire from (one star) there was no behaviour at
+  all: `step_officer`'s chase ran him to 2 m and stood him there; the arrest was a silent 3 s clock. (2) At two stars
+  and more the fight sent him to the cover on the OTHER side of his own car - the straight line there goes through the
+  car, so he ran on the spot against it for 12 s (`kMoveGiveUp`), fired for 3 s in the open, and ran at it again.
+  (3) Once behind the car he moved between two places 2 m apart every 1.3 s: a car is not in the cover check's world,
+  so each place read as "flanked" and sent him to the other. Now:
+  - `npc/officer_duty.h` (`duty::Duty`, tests `[duty]`), run by the host for every officer on foot
+    (`wanted_world.cpp`): IDLE (pistol holstered) / APPROACH (one star, further than 16 m or unseen: he runs up,
+    holstered) / WARN (seen within 16 m: the pistol out and on the player in both hands, "POLICE! STAND STILL!" - once,
+    again every 8 s while the player keeps moving -, the last metres at a walk: `World::police_chase(.., walk)`) /
+    ARREST (the player still within 2.8 m: held at gunpoint, "DON'T MOVE - YOU ARE UNDER ARREST", `game/wanted.h
+    Arrest` ends it; this machine's player in a car that stands is arrested too and taken out of it) / FIGHT (from
+    `kOfficerFireStars`: `combat_ai.h` has him). No stars - arrested, dead, decayed: idle at once, the pistol back after
+    2.5 s, he walks (jogs when far) back to the car.
+  - `duty::way_round_box`: the next point of the way to a goal behind his own car - along his side to the nearer end,
+    across it. `combat::Brain::blocked()` (the engine: told to move and a second on the spot): he fights where he
+    stands and looks for cover again only after 15 s; a chase that is barred becomes a search.
+  - `combat_ai.h kFlankAgainS` 10 s: "flanked" moves him once, the next place does not send him back.
+  - An officer's magazine: 12 shots, then 2.4 s without a shot (`kPistolMag`, `kReloadS`; no reload animation yet).
+- **THE PISTOL FLOATED, THE POSTURE WAS WRONG - one cause: action clips.** `npc_world.cpp` gives a walking person a walk
+  loop, one who has stood a while a look-about loop, one crouched in the fight the "scared" upper body. An ACTION CLIP is
+  the whole pose: under one the animator fits no hands to the gun and makes no weapon frame. Measured on the officer:
+  wrist to grip 0.6 - 1.4 m with a clip, 0.07 m without; the gun was drawn at the model's origin or in the air before
+  the chest while the arms swung or lay on the belt. It showed since 2026-12-10 for every officer who WALKED (they all
+  walk from the car) - the pictures of that round were of standing people. **Rule: a body with a gun in its hands
+  (`armed::gun_in_hands(v.item)`, or aiming - `wanted_npc_aim`) gets no loop, no layer, no fidgets** ("A GUN IN THE
+  HANDS IS HELD BY THE ANIMATOR'S OWN CHAIN"); the animator's own locomotion walks him and its arms chain holds the gun:
+  the pistol's low ready, and aimed the two-hand hold on the eye's line (`tps.cpp held_pistol_def`, `sight_aim`), the
+  face on the target (`look_at` = the aim point), a face at work (no smile over the sights).
+  The aim pose grid (`anim/aim_grid.h`) is the shouldered rifle's: measured on the aiming officer its weight was 0 (the
+  sight pose 1.0), so the pistol stance is the animator's procedural one - see "for the animation owner" below.
+- **IN THE HOLSTER OR IN THE HANDS.** Until now every officer out of his car held the pistol at the low ready whatever he
+  did. Now `Item::Pistol` in his view is the pistol in his hands (`npc::World::officer_gun(id, out)`, the host's; the
+  item is on the wire already - no protocol change); hands free, it is in a HOLSTER on his right hip
+  (`npc_world.cpp g_holster`, `draw_npc_bodies`: a few boxes carried by the pelvis joint's pose rows, on every officer
+  build, the near levels of detail; the pistol's grip and slide stand out of it while it is not drawn). Who is armed
+  and who fires is unchanged (`armed::armed_now`). A client sees a warning officer aim the way the host turned him
+  (it is told only shots: `Event::NpcFire`).
+- **A NEW DRIVER OUT OF NOWHERE - `gone` counted as "in the car".** `police_on_call` / `route_call` had `in_car =
+  no officer || cm_state == 0 || officer.gone > 0`: the moment the officer was shot the car had a driver at its wheel
+  (drawn from the car's pose), and 75 s later `step_officer` put "another officer" in it who stepped out again. Now
+  `npc/officer_scene.h officer_in_car` (cm_state 0 only) and `kOfficerDown`: `World::kill` of an officer makes his car
+  driverless - it stands empty, its call over, cleared like any car whose driver was shot (the recovery truck / the
+  two-minute rule), and only the car that `respawn` puts on the road elsewhere has an officer again. The car drives
+  only after HE walked back and got in (`Act::CarEnter`); officers come out through `Act::CarExit` only. Tests
+  `[npc][police]` ("the car stands empty ... drives only after he got back in", "an officer shot ... is not replaced in view").
+- **Hooks**: `VIBE_TEST_GO_POLICE=<frame>,<aside m>,<stars>[,<ahead m>]` (new numbers: wanted at once, and that unit
+  stops where it is so its officer gets out beside the player), `VIBE_LOG_NPC_HOLD=1` (every second each armed body
+  near the eye: the animator's inputs, the action clip, wrist-to-grip distances), `VIBE_LOG_WANTED=1` now also traces
+  every officer once a second and says each duty change; `VIBE_WANTED_LOOK` also turns to an officer on foot.
+- **Seen in the game** (7 runs, 1280 x 720, `build/trshot/police2_*.png`): one star - he steps out (`_1`), walks up with
+  the pistol on the player (`_2`, `_3`), holds him at 2 m in a two-hand aim (`_4`), "BUSTED", walks back with the
+  pistol in its holster (`_5`), opens the door and gets in (`_6`, `_7`), the car drives off (`_8`); two stars - he goes round the car to its far side and fires from behind its tail in a two-hand aim (`_9`, `_9.._crop`), moves along it
+  (`_10.._crop`); the log of that run: 7 shots, 1 hit in the first bursts, a flank move. Before: `police2_0_before_floating.png` (the pistol in the air before the chest, the hands on the belt).
+- **Open / weak**: no reload or handcuff animation (pauses and HUD lines); the calls are HUD text, no voice; shots at a
+  driven car are still chance hits on the driver (x 0.55), tyres are not aimed at; a remote player in a car is not
+  arrested (only this machine's player is taken out of his car); the pistol goes from holster to hands without a draw
+  motion; an officer whose way round the car is barred by something else (a guard rail) fights from the open.
+- **For the animation owner** (src/anim, not touched): (1) an action clip switches the whole weapon chain off - a
+  per-input "keep the held item's arms over an action clip" (arms mask) would let an armed person keep a walk loop or an
+  idle of his own; today the NPC world must drop the clip. (2) The aim grid and the shouldered steps (b2, the stock
+  weld) ask `weapon.stock`; a PISTOL grid (arms out, shoulders forward, head level) for `stock == 0` would improve the
+  two-hand stance - today it is the procedural spread alone. (3) A draw / holster motion (`equip`) driven by an input
+  flag, and a pistol reload, would replace today's instant change and pause.

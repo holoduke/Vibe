@@ -761,6 +761,104 @@ TEST_CASE("npc traffic: a police car taken and come back still has its officer a
     REQUIRE(w.state()[size_t(car)].pose == npc::Pose::Drive);         // ... and drove on with him in it
 }
 
+// THE DRIVER IS THE OFFICER (2026-12-13, npc/officer_scene.h; the owner: "suddenly new police driver is appearing out of
+// nowhere"). A police car has one person. While he is out the wheel is empty; the car drives again only after HE walked
+// back and got in (Act::CarEnter); shot, nobody takes his place in the car that stands there.
+namespace {
+int police_officer_out(npc::World& w, int car) {      // (the view number of that car's officer when he is out of it, else -1)
+    const auto& v = w.state();
+    for (size_t i = 0; i < v.size(); ++i)
+        if (v[i].kind == npc::Kind::Person && !v[i].hidden && npc::is_police(v[i].look) && w.officer_car(int(i)) == car) return int(i);
+    return -1;
+}
+int police_at_scene(npc::World& w) {                  // (a unit sent to a place 250 m off, at its scene, its officer out)
+    std::vector<npc::World::PoliceUnit> u;
+    w.police_units(u);
+    REQUIRE(!u.empty());
+    const int car = u[0].id;
+    const glm::vec3 at = w.state()[size_t(car)].pos;
+    glm::vec3 best(0.0f), p; glm::vec2 d; float err = 1e9f;
+    for (float s = 0.0f; s < oval_road().length; s += 5.0f)
+        if (oval_road().at(s, p, d)) { const float e = std::abs(glm::distance(p, at) - 250.0f); if (e < err) { err = e; best = p; } }
+    bool sent = false;
+    for (float t = 0.0f; t < 60.0f && !sent; t += 1.0f) { sent = w.police_send(car, best, 30.0f, 20.0f); if (!sent) run(w, 1.0f); }
+    REQUIRE(sent);
+    bool on = false;
+    for (float t = 0.0f; t < 200.0f && !on; t += npc::kStep) { w.update(npc::kStep); w.police_units(u); for (const auto& x : u) if (x.id == car) on = x.state == 2; }
+    REQUIRE(on);
+    run(w, 8.0f);
+    return car;
+}
+}
+
+TEST_CASE("npc police: the car stands empty while its officer is out and drives only after he got back in", "[npc][police]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car = police_at_scene(w);
+    const int cop = police_officer_out(w, car);
+    REQUIRE(cop >= 0);
+    REQUIRE(w.state()[size_t(car)].pose == npc::Pose::Park);
+    // his pistol: out on the host's word, back in the holster, never in the car
+    REQUIRE(w.officer_gun(cop, true));
+    w.update(npc::kStep);
+    CHECK(npc::Item(w.state()[size_t(cop)].item & 15) == npc::Item::Pistol);
+    REQUIRE(w.officer_gun(cop, false));
+    w.update(npc::kStep);
+    CHECK((w.state()[size_t(cop)].item & 15) == 0);
+    // the call is over: he walks back, opens the door, gets in - and only then the car has a driver
+    w.police_release(car);
+    bool entered = false, drove = false;
+    for (float t = 0.0f; t < 120.0f && !drove; t += npc::kStep) {
+        w.update(npc::kStep);
+        const npc::View& c = w.state()[size_t(car)];
+        const npc::View& o = w.state()[size_t(cop)];
+        if (o.act == npc::Act::CarEnter) entered = true;
+        if (c.pose == npc::Pose::Drive) {
+            drove = true;
+            CHECK(entered);                                       // (he got in through the door first)
+            CHECK(o.hidden);                                      // (... and is in it: nobody stands outside while it drives)
+        } else CHECK(std::abs(c.speed) < 0.6f);                   // (empty: it stands - at most the creep to the shoulder)
+    }
+    CHECK(drove);
+    CHECK_FALSE(w.officer_gun(cop, true));                        // (in the car: no pistol in anybody's hands)
+}
+
+TEST_CASE("npc police: an officer shot out of his car is not replaced in view - the car stays empty, no new driver, nobody new gets out", "[npc][police]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car = police_at_scene(w);
+    const int cop = police_officer_out(w, car);
+    REQUIRE(cop >= 0);
+    REQUIRE(w.kill(cop));
+    std::vector<npc::World::PoliceUnit> u;
+    // 110 s (under the two minutes after which a wreck nobody watches is cleared): the car where it was, nobody at its
+    // wheel, nobody of the police on foot beside it, the unit answers no call
+    const glm::vec3 at = w.state()[size_t(car)].pos;
+    for (float t = 0.0f; t < 110.0f; t += npc::kStep) {
+        w.update(npc::kStep);
+        const npc::View& c = w.state()[size_t(car)];
+        REQUIRE_FALSE(c.hidden);
+        REQUIRE(c.pose == npc::Pose::Park);
+        REQUIRE(glm::distance(c.pos, at) < 0.5f);
+        REQUIRE(police_officer_out(w, car) < 0);
+    }
+    w.police_units(u);
+    for (const auto& x : u) if (x.id == car) { CHECK(x.dead); CHECK_FALSE(x.able); }
+    CHECK_FALSE(w.police_send(car, at, 30.0f, 20.0f));
+    // cleared away as any wreck; the car that comes in its place (elsewhere on the road) has an officer in it again
+    bool again = false;
+    for (float t = 0.0f; t < 400.0f && !again; t += 1.0f) {
+        run(w, 1.0f);
+        w.police_units(u);
+        for (const auto& x : u) if (x.id == car && !x.dead && x.able) again = true;
+    }
+    REQUIRE(again);
+    CHECK(glm::distance(w.state()[size_t(car)].pos, at) > 30.0f);
+    CHECK(w.state()[size_t(car)].pose == npc::Pose::Drive);
+}
+
 // OFF THE LANE BEFORE IT STANDS (2026-12-10, the queue at the service station: a unit at its scene stood with part of its
 // body in the lane - it braked to a stand before its move to the shoulder was done - and the lane behind it stood with
 // it; held up by the hunt, World::police_stop, it stood in the middle of its lane). Both now stand on the shoulder.

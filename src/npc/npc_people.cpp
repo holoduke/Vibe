@@ -742,7 +742,8 @@ void World::Impl::respawn(Agent& a) {
         //  jammed came back without one, drove off from its next scene and left him walking after it. 2026-12-05 review)
         a.officer = officer;
         Agent& o = agents[size_t(officer)];
-        if (o.gone <= 0.0f) { o.cm_state = 0; o.hidden = true; o.car = -1; o.act = 0; o.act_t = 0.0f; }
+        // (one who was shot too - kOfficerDown, or still counting: the new car, put on the road out of sight, is where an officer is again)
+        o.gone = 0.0f; o.cm_state = 0; o.hidden = true; o.car = -1; o.act = 0; o.act_t = 0.0f; o.fight = o.fight_back = false;
     }
     a.kind = k; a.look = look;
     if (k == Kind::Person) a.look = dressed(look, Local);

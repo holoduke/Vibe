@@ -42,6 +42,8 @@ constexpr float kPeekMin = 1.8f, kPeekMax = 3.0f;  // s up, firing
 constexpr float kCoverStay = 9.0f;                 // s in one cover before he moves to another (+ up to 4 s)
 constexpr float kLostS = 3.0f;                     // s unseen while he fights before he goes after him
 constexpr float kFlankedS = 2.0f;                  // s in a cover before "flanked" moves him on
+constexpr float kFlankAgainS = 10.0f;              // s after a move for being flanked before "flanked" moves him again (2026-12-13: an officer behind his car, the
+                                                   // player 12 m off, ran between two places 2 m apart every 1.3 s - neither hid him, each sent him to the other)
 constexpr float kSearchS = 20.0f, kSearchR = 10.0f;
 constexpr float kFlankChance = 0.35f;
 constexpr float kSuppressHit = 0.35f, kSuppressDecay = 0.25f, kSuppressDown = 0.7f;
@@ -146,6 +148,8 @@ struct Brain {
     glm::vec3 left_at{0.0f};
     glm::vec3 search_to{0.0f};
     float     suppress = 0.0f;      // 0..1: the target's fire round him
+    float     since_flank = 1e3f;   // seconds since "flanked" last moved him
+    float     open_s = 5.0f;        // FIRE in the open: seconds before he looks for cover again (longer after a way that was barred)
     uint32_t  rng = 0x9E3779B9u;
 
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng >> 8) * (1.0f / 16777216.0f); }
@@ -153,6 +157,13 @@ struct Brain {
     void enter(State s) { st = s; t = 0.0f; asked = false; }
     // A shot of the target's passed near him.
     void shot_near() { suppress = std::min(1.0f, suppress + kSuppressHit); }
+    // BARRED ON HIS WAY (2026-12-13, the engine: he has not moved for a second while told to - seen in the game: an officer
+    // ran on the spot against his own car for 12 s, the cover on its other side, fired for 3 s, and ran at it again):
+    // to a cover - he fights where he stands and does not try for cover again for a while; after the target - he searches from here.
+    void blocked() {
+        if (st == State::TakeCover || st == State::Reposition) { enter(State::Fire); has_cover = false; up = true; open_s = 15.0f; }
+        else if (st == State::Chase) { enter(State::Search); search_to = last; }
+    }
     // The engine's answer to want_cover: the cover picked (null: none).
     void cover(const CoverPoint* c) {
         has_cover = c != nullptr;
@@ -164,6 +175,7 @@ struct Brain {
     Order tick(const Sense& s, float dt) {
         Order o;
         suppress = std::max(0.0f, suppress - kSuppressDecay * dt);
+        since_flank += dt;
         if (!s.hostile) {
             if (st != State::Idle) { enter(State::Idle); known = false; has_cover = false; }
             o.st = st;
@@ -201,9 +213,9 @@ struct Brain {
             //  for 3 s on the run and chased on at once, cover to cover, never firing)
             if (!s.sees && unseen > kLostS && t > kLostS) { enter(State::Chase); return tick_again(s, o); }
             if (s.sees && dist > s.range * 0.95f) { enter(State::Chase); return tick_again(s, o); }
-            if (covered_here && !s.covered && t > kFlankedS) { reposition(); return tick_again(s, o); }      // (flanked - and not the moment he gets there: an officer moved every 0.4 s, 2026-12-10)
+            if (covered_here && !s.covered && t > kFlankedS && since_flank > kFlankAgainS) { since_flank = 0.0f; reposition(); return tick_again(s, o); }      // (flanked - and not the moment he gets there: an officer moved every 0.4 s, 2026-12-10)
             if (covered_here && t > kCoverStay + 4.0f * (float(rng & 255u) / 255.0f)) { reposition(); return tick_again(s, o); }
-            if (!covered_here && t > 5.0f) { take_cover(); return tick_again(s, o); }      // (in the open: look for cover again)
+            if (!covered_here && t > open_s) { open_s = 5.0f; take_cover(); return tick_again(s, o); }      // (in the open: look for cover again)
             if (covered_here) {
                 phase -= dt;
                 if (phase <= 0.0f) {

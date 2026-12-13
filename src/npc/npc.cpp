@@ -1,6 +1,7 @@
 // The NPC engine: see npc.h. This file: World's public functions, and the site's file, its places and the vehicle
 // space of World::Impl (npc/npc_impl.h has the struct and says which file holds the rest).
 #include "npc/npc_impl.h"
+#include "npc/officer_scene.h"       // (kOfficerDown: THE DRIVER IS THE OFFICER)
 
 namespace vibe::npc {
 
@@ -675,6 +676,12 @@ bool World::kill(int id) {
             for (int& r : c.riders) if (r == id) { r = -1; if (c.out > 0) --c.out; }
         }
     }
+    // (THE DRIVER IS THE OFFICER, 2026-12-13: a police car's officer shot out of his car - the car has nobody now. It stands
+    //  empty where it is, its call over, and is cleared as any car whose driver was shot; never a new driver in view.)
+    if (a.role == Officer && a.cm_place >= 0 && size_t(a.cm_place) < w.agents.size()) {
+        Agent& pc = w.agents[size_t(a.cm_place)];
+        if (pc.kind == Kind::Car && pc.officer == id && !pc.driverless) { pc.driverless = true; pc.abandoned = 0.0f; pc.pose = Pose::Park; }
+    }
     const bool runner = a.role == Runner;
     // (THE CROWD: who sees him fall is frightened - a Fall where he stood)
     if (!a.hidden) { Threat t; t.pos = a.pos; t.loud = crowd::kFallDb; t.kind = ThreatKind::Fall; w.threats_in.push_back(t); w.falls.push_back({ a.pos, w.clock }); }
@@ -683,7 +690,8 @@ bool World::kill(int id) {
     // somebody new, and World::fight lets nobody go who is hidden: he would never be replaced, his car never have him back)
     a.fight = a.fight_back = a.fight_homed = false; a.fight_v = 0.0f; a.talk_hold = false;
     a.tasks.clear(); a.route.clear(); a.act = 0; a.car = -1; a.hidden = true; a.speed = 0.0f;
-    a.gone = runner ? 1e9f : 75.0f;                // (a soldier who fell is not replaced)
+    a.gone = runner ? 1e9f : 75.0f;
+    if (a.role == Officer) a.cm_state = kOfficerDown;                // (a soldier who fell is not replaced)
     a.pos.y -= 20000.0f;                           // (out of everybody's way)
     w.snapshot(w.cur);
     return true;
@@ -975,14 +983,33 @@ void World::police_release(int id) {
 }
 
 // THE HUNT (npc.h): the unit at its scene follows a player - its officer runs after him (step_officer).
-bool World::police_chase(int id, glm::vec3 pos, float near) {
+bool World::police_chase(int id, glm::vec3 pos, float near, bool walk) {
     Impl& w = *d_;
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
     if (c.kind != Kind::Car || c.cls != Police || c.gone > 0.0f || c.call != 2 || !std::isfinite(pos.x + pos.y + pos.z)) return false;
     c.chase_near = std::clamp(near, 1.5f, 30.0f);
+    c.chase_walk = walk;
     c.chase = true; c.call_pos = pos; c.call_t = std::min(c.call_t, 1.6f);      // (held while it is given places; 1.6: its officer still gets out)
     return true;
+}
+bool World::officer_gun(int id, bool out) {
+    Impl& w = *d_;
+    if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
+    Agent& a = w.agents[size_t(id)];
+    if (a.kind != Kind::Person || a.role != Officer || a.hidden || a.gone > 0.0f || a.car >= 0) return false;
+    if (!out) a.gun_out = false;
+    const Item h = Item(a.item & 15);
+    if (h != Item::None && h != Item::Pistol) return false;      // (a phone in his hand: his task's - the fight puts it away first)
+    a.gun_out = out;
+    a.item = uint8_t((a.item & 0xF0u) | (out ? uint8_t(Item::Pistol) : uint8_t(0)));
+    return true;
+}
+int World::officer_car(int id) const {
+    const Impl& w = *d_;
+    if (id < 0 || size_t(id) >= w.agents.size()) return -1;
+    const Agent& a = w.agents[size_t(id)];
+    return a.kind == Kind::Person && a.role == Officer && a.cm_place >= 0 && size_t(a.cm_place) < w.agents.size() ? a.cm_place : -1;
 }
 bool World::police_stop(int id) {
     Impl& w = *d_;

@@ -220,7 +220,7 @@ float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) 
     }
     c.siren = false; c.lights = true; lat_want = kCallLat;
     if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = c.officer < 0 || agents[size_t(c.officer)].cm_state == 0 || agents[size_t(c.officer)].gone > 0.0f;
+    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
     c.call_out = !in_car;
     if (c.call == 3 && in_car && c.call_t > 1.0f) { c.call = 0; c.lights = false; c.call_out = false; c.siren_t = rng.range(60.0f, 170.0f); c.held = 0.0f; c.jam = 0.0f; }
     // (OFF THE LANE BEFORE IT STANDS - npc/officer_scene.h call_pull_over: still partly in the lane, it creeps on over
@@ -232,7 +232,11 @@ float World::Impl::police_on_call(Agent& c, float dt, float v, float& lat_want) 
 void World::Impl::step_officer(Agent& a, float dt) {
     if (a.cm_place < 0 || size_t(a.cm_place) >= agents.size()) return;
     Agent& c = agents[size_t(a.cm_place)];
-    if (a.gone > 0.0f) { a.gone -= dt; if (a.gone <= 0.0f) { a.cm_state = 0; a.hidden = true; a.car = -1; a.act = 0; a.pos = c.pos; } return; }      // (shot: another officer is in the car the next time)
+    // (SHOT: he is down for good - cm_state kOfficerDown. Nobody takes his place in view: his car stands empty (World::kill made it
+    //  driverless), is taken away as any wreck, and the car that comes in its place far off - respawn - has him in it again.
+    //  Until 2026-12-13 "another officer was in the car the next time": a driver popped into the empty car the moment he fell.)
+    if (a.gone > 0.0f) { a.gone -= dt; if (a.gone <= 0.0f) { a.gone = 0.0f; a.cm_state = kOfficerDown; a.hidden = true; a.car = -1; a.act = 0; a.pos = c.pos; } return; }
+    if (a.cm_state == kOfficerDown) { a.hidden = true; a.pos = c.pos; return; }
     const glm::vec3 right(std::cos(c.yaw), 0.0f, std::sin(c.yaw)), fwd(std::sin(c.yaw), 0.0f, -std::cos(c.yaw));
     const auto on_ground = [&](glm::vec3 p) { p.y = ground_h ? ground_h(p.x, p.z) : c.pos.y; return p; };
     const glm::vec3 door = on_ground(c.pos - right * 1.2f);
@@ -243,9 +247,12 @@ void World::Impl::step_officer(Agent& a, float dt) {
         const glm::vec2 d(to.x - a.pos.x, to.z - a.pos.z);
         const float l = glm::length(d);
         if (l < 0.15f) { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; return true; }
-        const float st = std::min(1.4f * dt, l);
+        // (far from it - he ran after somebody - he jogs back: the car waits for him, nobody else drives it)
+        const bool jog = l > 12.0f && a.cm_state == 4;
+        const float wv = jog ? 3.0f : 1.4f;
+        const float st = std::min(wv * dt, l);
         a.pos = on_ground(a.pos + glm::vec3(d.x, 0.0f, d.y) * (st / l));
-        a.yaw = yaw_of(d / l); a.pose = Pose::Walk; a.speed = a.walk_v = 1.4f;
+        a.yaw = yaw_of(d / l); a.pose = jog ? Pose::Run : Pose::Walk; a.speed = a.walk_v = wv;
         return false;
     };
     switch (a.cm_state) {
@@ -281,21 +288,22 @@ void World::Impl::step_officer(Agent& a, float dt) {
         break; }
     case 3: {
         a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f;
-        if (c.call != 2) { a.cm_state = 4; a.cm_leg = 0; a.cm_t = 0.0f; a.mood = Mood::Calm; a.manner = 0; a.item = 0; break; }
+        if (c.call != 2) { a.cm_state = 4; a.cm_leg = 0; a.cm_t = 0.0f; a.mood = Mood::Calm; a.manner = 0; a.item = 0; a.gun_out = false; break; }
         if (c.chase) {
             // THE HUNT (World::police_chase): after the player, at a run, to chase_near of him (2 m to arrest, 7 to fire); there he stands and faces
             // him (his rifle: npc/armed.h armed_now). Over ground a person can walk and round nothing solid: what stops him stops him.
             a.cm_t += dt;
-            a.mood = Mood::Calm; a.manner = 0; a.item = 0; a.style = 0;
+            a.mood = Mood::Calm; a.manner = 0; a.item = a.gun_out ? uint8_t(Item::Pistol) : uint8_t(0); a.style = 0;      // (his pistol: World::officer_gun)
             const glm::vec2 to(c.call_pos.x - a.pos.x, c.call_pos.z - a.pos.z);
             const float dist = glm::length(to);
-            const float kChaseNear = c.chase_near; constexpr float kChaseRun = 3.4f;
+            // (WARN - npc/officer_duty.h: the pistol on the player, he comes the last metres at a walk)
+            const float kChaseNear = c.chase_near; const float kChaseRun = c.chase_walk ? 1.5f : 3.4f;
             if (dist > kChaseNear + 0.5f) {
                 const glm::vec2 u = to / dist;
                 const float st = std::min(kChaseRun * dt, dist - kChaseNear);
                 const glm::vec3 next = on_ground(a.pos + glm::vec3(u.x, 0.0f, u.y) * st);
                 const bool ok = std::abs(next.y - a.pos.y) <= kOfficerStep + 0.4f * st && !(solid && solid(next, 0.35f));
-                if (ok) { a.pos = next; a.pose = Pose::Run; a.speed = a.walk_v = kChaseRun; }
+                if (ok) { a.pos = next; a.pose = c.chase_walk ? Pose::Walk : Pose::Run; a.speed = a.walk_v = kChaseRun; }
                 else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; }
                 a.yaw = yaw_of(u);
             } else {
@@ -311,7 +319,7 @@ void World::Impl::step_officer(Agent& a, float dt) {
         const bool kneel = c.call_rad < kOfficerKneelR && dist < kOfficerStandOff + c.call_rad + 0.6f;
         const OfficerBeat b = officer_beat(a.cm_t, uint32_t(&a - agents.data()), kneel);
         a.mood = Mood::Gather; a.manner = b.manner;
-        a.item = b.phone ? uint8_t(Item::Phone) : uint8_t(0);
+        a.item = a.gun_out ? uint8_t(Item::Pistol) : b.phone ? uint8_t(Item::Phone) : uint8_t(0);      // (his pistol out - World::officer_gun - before the phone)
         a.style = b.manner == kRingWatch ? 7 : b.manner == kRingPhone ? 3 : b.manner == kRingPoint ? 5 : 0;
         a.aim = c.call_pos + glm::vec3(0.0f, 0.2f, 0.0f);
         if (dist > 0.05f) turn_to(a, wrap_pi(yaw_of(to / dist) + b.look), dt);
@@ -847,7 +855,7 @@ void World::Impl::route_call(Agent& c, float dt) {
     if (c.call == 0) return;
     c.siren = false; c.lights = true;
     if (c.call == 2 && c.call_t > c.call_hold) { c.call = 3; c.call_t = 0.0f; }
-    const bool in_car = c.officer < 0 || agents[size_t(c.officer)].cm_state == 0 || agents[size_t(c.officer)].gone > 0.0f;
+    const bool in_car = officer_in_car(c.officer < 0, c.officer < 0 ? 0 : agents[size_t(c.officer)].cm_state);      // (THE DRIVER IS THE OFFICER: officer_scene.h)
     c.call_out = !in_car;
     if (c.call == 3 && in_car && c.call_t > 1.0f) route_back(c);
 }

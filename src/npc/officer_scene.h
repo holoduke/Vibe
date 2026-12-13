@@ -32,6 +32,15 @@ constexpr float kOfficerReach = 120.0f;      // m: no further from where he left
 constexpr float kOfficerKneelR = 2.0f;       // a place this small (its radius) and he this near: he kneels at it
 constexpr float kOfficerStep = 1.0f;         // m: a rise from one metre of the line to the next he does not walk up
 
+// THE DRIVER IS THE OFFICER (2026-12-13; the owner: "suddenly new police driver is appearing out of nowhere"). A police
+// car has ONE person: its officer (step_officer's cm_state: 0 in the car, 1 getting out .. 5 getting in). The person
+// drawn at its wheel is he - so the seat is taken only while he really sits in it. Shot, he is kOfficerDown: the car
+// stays empty (driverless, cleared as a wreck) and only the car that replaces it out of sight has an officer again.
+// (Before, "shot" counted as "in the car": a driver appeared at the wheel the moment the officer fell, and a new
+//  officer stepped out 75 s later.) A car without an officer agent (none made): its drawn driver, as any car's.
+constexpr int kOfficerDown = 7;
+inline bool officer_in_car(bool no_officer, int cm_state) { return no_officer || cm_state == 0; }
+
 // Where he goes: from `from` toward `place` (radius `radius`), as far as `clear(p)` - the caller's: can he stand at
 // p (the ground's height at it, no wall there) - says the line is good, in steps of 0.5 m; stops kOfficerStandOff
 // (+ the radius) short of the place. `clear` takes (point, the point before it) and says whether the step between
