@@ -104,6 +104,29 @@ void VulkanEngine::net_audit(float dt) {
     // IN THE OTHER). Counted per second, said in the "picture" line.
     static int jumps = 0, inside = 0;
     static float worst_jump = 0.0f;
+    // (... and a remote PLAYER who is somewhere else than his velocity allows since the last frame - more than 3 x speed x dt
+    //  + 0.25 m - or who stands for a frame while his velocity says he goes: the players' stream, engine/net/player_stream.h)
+    static int p_jumps = 0, p_stalls = 0;
+    static float p_worst = 0.0f, p_way = 0.0f;
+    if (net_) {
+        struct PWas { uint32_t id; glm::vec3 pos; uint32_t frame; };
+        static std::vector<PWas> pwas;
+        for (const auto& p : net_->players()) {
+            if (!p.fresh) continue;
+            const glm::vec3 at(p.state.px, p.state.py, p.state.pz);
+            const float sp = glm::length(glm::vec3(p.state.vx, p.state.vy, p.state.vz));
+            PWas* w = nullptr;
+            for (PWas& x : pwas) if (x.id == p.id) w = &x;
+            if (!w) { pwas.push_back({ p.id, at, 0u }); w = &pwas.back(); }
+            else if (w->frame + 1 == uint32_t(frame_number_) && dt > 0.0f && !p.teleported) {
+                const float d = glm::distance(at, w->pos);
+                p_way += d;
+                if (d > 3.0f * sp * dt + 0.25f) { ++p_jumps; p_worst = std::max(p_worst, d); }
+                if (sp > 1.0f && d < 0.1f * sp * dt) ++p_stalls;
+            }
+            w->pos = at; w->frame = uint32_t(frame_number_);
+        }
+    }
     static char worst_who[96] = "";
     {
         struct Was { glm::vec3 pos; uint32_t frame; };
@@ -176,6 +199,8 @@ void VulkanEngine::net_audit(float dt) {
         }
         log::infof("[netaudit] t=%u views %zu: people %d cars %d driving %d;%s", t, npc_views_.size(), people, cars, driving, first.c_str());
         log::infof("[netaudit] t=%u picture: %d jumps of a car this second (the worst %.1f m: %s), %d frames x pairs of cars one in the other (within 400 m)", t, jumps, double(worst_jump), jumps ? worst_who : "-", inside);
+        if (net_ && !net_->players().empty()) log::infof("[netaudit] t=%u players: %d jumps of a player this second (the worst %.2f m), %d frames he stood while his velocity said he went; %.1f m gone", t, p_jumps, double(p_worst), p_stalls, double(p_way));
+        p_jumps = 0; p_stalls = 0; p_worst = 0.0f; p_way = 0.0f;
         jumps = 0; inside = 0; worst_jump = 0.0f;
         int amb = 0, lor = 0;
         if (medic_) amb = int(medic_->units.size());

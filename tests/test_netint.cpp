@@ -749,7 +749,7 @@ TEST_CASE("the players' states by how near: every state beside him, in his car, 
 
 TEST_CASE("a player told seldom is carried on between two tellings: he never stands, and is where he is", "[netint]") {
     // the receiver's side as net.cpp has it: the told states and the carried-on ones go into the buffer the game reads
-    auto run = [](bool circle, float lose, float* worst_out, float* least_step_out) {
+    auto run = [](bool circle, float lose, float* worst_out, float* least_step_out, bool kerbs = false) {
         PsLink L;
         L.lose = lose;
         net::PsView him; him.known = true; him.yaw = 3.14159265f;
@@ -766,12 +766,14 @@ TEST_CASE("a player told seldom is carried on between two tellings: he never sta
                 const float a = t * 5.0f / 40.0f;
                 s.px = 40.0f * std::sin(a); s.pz = -200.0f + 40.0f * std::cos(a); s.vx = 5.0f * std::cos(a); s.vz = -5.0f * std::sin(a);
             } else { s.px = 5.0f * t; s.pz = -200.0f; s.vx = 5.0f; s.vz = 0.0f; }
+            if (kerbs) s.py = 0.3f * float(ms / 1500) - 1.2f * float(ms / 7000);      // (up a kerb every second and a half, off a ledge every seven - on the ground all the while, vy 0)
             if (ms % 33 < 11) {
                 const net::PlayerFeed::Subject subj{ 9u, uint32_t(now), net::pack_state(s), true };
                 L.tick(now, him, &subj, 1);
                 for (const auto& g : L.got) {
                     net::ps_carry_told(carry, buf.snaps, g.t);
-                    if (buf.add(g.t, net::unpack_state(g.s), uint32_t(now))) net::ps_carry_begin(carry, g.thin, g.t, buf.snaps.back().s);
+                    const net::PlayerState told = net::unpack_state(g.s);
+                    if (buf.add(g.t, told, uint32_t(now))) { if (g.thin) buf.snaps.back().s.vy = told.vy; net::ps_carry_begin(carry, g.thin, g.t, told); }
                     CHECK(g.thin);
                 }
             }
@@ -797,6 +799,11 @@ TEST_CASE("a player told seldom is carried on between two tellings: he never sta
     CHECK(n_circle <= 140);              // (every state would be 600)
     CHECK(worst < net::ps_tol(200.0f) + 0.35f);
     CHECK(least > 0.02f);
+    // kerbs and a ledge: the height changes in a step while he is on the ground (vy 0) - the buffer makes a vertical velocity
+    // of two states' heights for its own quarter second; carried on for a whole one he rose into the air or sank into the
+    // ground (seen in the game, 2026-12-13: a 14 m jump). He is carried on by the velocity he was TOLD with.
+    run(false, 0.0f, &worst, &least, true);
+    CHECK(worst < 1.3f);                 // (the ledge itself, for a moment - never metres)
     // a fifth of the packets lost: later now and then, never off for good
     run(true, 0.2f, &worst, &least);
     CHECK(worst < 4.0f);
@@ -948,4 +955,73 @@ TEST_CASE("a game of another version on the network: said once in the log, on th
     net::VersionNotice other;
     CHECK(other.seen(0x01, 58, 5.0));
     CHECK(other.text(57, 5.1).find("newer") != std::string::npos);
+}
+
+TEST_CASE("a car the world shows evenly, lets stand and puts on by turns never leaps on a client", "[netint]") {
+    // as seen in the game (2026-12-13): 19.4 m/s on average - half a second evenly, standing, a leap of 35 m, every 2.4 s
+    std::vector<npc::View> views(1);
+    std::vector<ViewCut> cut;
+    Link L;
+    const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+    float worst_step = 0.0f, worst_off = 0.0f, back = 0.0f;
+    glm::vec3 last(0.0f); bool have = false;
+    float x = -400.0f;
+    for (int ms = 0; ms <= 40000; ms += 10) {
+        const uint32_t t = 1000u + uint32_t(ms);
+        if (ms % 100 == 0) {
+            const int ph = (ms / 100) % 24;
+            if (ph == 0 && ms > 0) x += 35.0f;
+            else if (ph >= 1 && ph <= 6) x += 1.94f;
+            npc::View& v = views[0];
+            v.id = 0; v.kind = npc::Kind::Car; v.pose = npc::Pose::Drive; v.yaw = 1.5707963f; v.speed = 19.4f;
+            v.pos = glm::vec3(x, 0.0f, -400.0f);
+            std::vector<Ent> ents;
+            views_to_ents(views, t, cut, ents);
+            L.tick(ents, who, t);
+        }
+        L.rx.advance(double(t));
+        std::vector<Shown> sh; L.rx.sample(double(t), Cls::View, sh);
+        if (ms < 4000 || sh.empty()) continue;
+        if (have) { const float st = sh[0].pos.x - last.x; worst_step = std::max(worst_step, st); back = std::min(back, st); }
+        last = sh[0].pos; have = true;
+        worst_off = std::max(worst_off, std::abs(sh[0].pos.x - x));
+    }
+    CHECK(worst_step < 0.45f);                // (a quarter over its speed at most: 0.24 m a sample - never 35 m)
+    CHECK(back > -0.05f);                     // never back
+    CHECK(worst_off < 50.0f);                 // within a leap and a bit of where the world has it
+}
+
+TEST_CASE("a car the world puts on faster than its speed says is followed in a higher gear, never in leaps", "[netint]") {
+    // traced in the game (VIBE_NET_TRACE_VIEW, car 471): 18.7 m/s by its speed - put on 30 m, standing a second, evenly for a
+    // second (1.86 m a step), put on again: 24.6 m/s on average
+    std::vector<npc::View> views(1);
+    std::vector<ViewCut> cut;
+    Link L;
+    const Viewer who = at(glm::vec3(0.0f, 1.7f, 0.0f));
+    float worst_step = 0.0f, worst_off = 0.0f, back = 0.0f, x = -600.0f;
+    glm::vec3 last(0.0f); bool have = false;
+    for (int ms = 0; ms <= 90000; ms += 10) {
+        const uint32_t t = 1000u + uint32_t(ms);
+        if (ms % 100 == 0) {
+            const int ph = (ms / 100) % 19;
+            if (ph == 0 && ms > 0) x += 30.0f;
+            else if (ph >= 10) x += 1.86f;
+            npc::View& v = views[0];
+            v.id = 0; v.kind = npc::Kind::Car; v.pose = npc::Pose::Drive; v.yaw = 1.5707963f; v.speed = 18.71f;
+            v.pos = glm::vec3(x, 0.0f, -600.0f);
+            std::vector<Ent> ents;
+            views_to_ents(views, t, cut, ents);
+            L.tick(ents, who, t);
+        }
+        L.rx.advance(double(t));
+        std::vector<Shown> sh; L.rx.sample(double(t), Cls::View, sh);
+        if (ms < 4000 || sh.empty()) continue;
+        if (have) { const float st = sh[0].pos.x - last.x; worst_step = std::max(worst_step, st); back = std::min(back, st); }
+        last = sh[0].pos; have = true;
+        worst_off = std::max(worst_off, std::abs(sh[0].pos.x - x));
+    }
+    CHECK(worst_step < 0.45f);                // (10 ms: 0.19 m at its speed, 0.37 in the highest gear - never 30 m)
+    CHECK(back > -0.05f);
+    CHECK(worst_off < 85.0f);
+    CHECK(L.rep.stats().motions <= 40);       // 900 steps of the world
 }

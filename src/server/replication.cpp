@@ -293,7 +293,7 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
         uint8_t why = 0;
         if (e.has_dyn) {
             const double age = now_ms - r.dyn_ms;
-            bool off = true, cut = false;
+            bool off = true, cut = false, stands_now = false, stood_then = false;
             if (r.have_dyn) {
                 glm::vec3 pp; float py;
                 predict(r.sent, float(int32_t(t_ms - r.stamp)) * 0.001f, pp, py);
@@ -307,9 +307,13 @@ bool ClientRep::build(const std::vector<Ent>& ents, const Viewer& who, uint32_t 
                 const bool stands = std::lround(double(e.speed) / 0.02) == 0;
                 const bool stood = std::lround(double(pace_at(r.sent, float(int32_t(t_ms - r.stamp)) * 0.001f)) / 0.02) == 0;
                 if (cut) why = 4;
+                stands_now = stands; stood_then = stood;
                 off = wrong > 1.0f || cut || stands != stood || e.dyn[0] != r.q_sent.d[0] || e.dyn[1] != r.q_sent.d[1];
             } else wrong = 4.0f;
-            if (off) due_dyn = !r.have_dyn || cut || age >= iv - 30.0;
+            // (2026-12-13, second round - seen in the game: a car 500 - 800 m off that pulled away was told up to a second
+            //  late - its band's rate - and then crossed 17 m in a fifth of a second on the client. What stood and goes, or
+            //  went and stands, does not wait for its band: a quarter of a second at most.)
+            if (off) due_dyn = !r.have_dyn || cut || age >= iv - 30.0 || (r.have_dyn && stands_now != stood_then && age >= std::min(iv, double(kStopGoMs)) - 30.0);
             else if (!r.dyn_acked && age >= std::max(iv, double(kResendMs))) { due_dyn = true; why = 5; }
         }
         // THE SLOW PART: as it was last sent?
@@ -557,6 +561,14 @@ bool Replica::receive(const uint8_t* data, size_t n, std::vector<uint8_t>& ack_o
             }
             // (what it corrects fades in over kBlendMs before its own time - or from now on, when it came late)
             s.from = std::max(t - double(kBlendMs), from_floor);
+            // (2026-12-13, second round: what it corrects fades in over kBlendMs - or longer, so that catching up adds no
+            //  more than its own pace and 5 m/s: 17 m in a fifth of a second was a dash across the picture)
+            if (e.n > 0 && !s.cut) {
+                glm::vec3 was; float wy;
+                predict(e.s[e.n - 1].m, float(std::clamp(t - e.s[e.n - 1].t, -500.0, 3000.0) * 0.001), was, wy);
+                const float corr = glm::distance(was, s.m.pos);
+                if (corr < std::max(8.0f, std::abs(s.m.speed) * 1.5f + 2.0f)) s.blend = float(std::clamp(double(corr) / double(std::abs(s.m.speed) + 5.0f) * 1000.0, double(kBlendMs), double(kBlendMaxMs)));
+            }
             if (e.n > 0 && e.s[e.n - 1].t >= t) e.s[e.n - 1] = s;         // (the same step again, or the clock began again: a new host)
             else {
                 if (e.n == kSnaps) { for (int k = 1; k < kSnaps; ++k) e.s[k - 1] = e.s[k]; e.n = kSnaps - 1; }
@@ -594,7 +606,6 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
     out.clear();
     // (the moment shown; with no word from the server for kHoldMs nothing is carried on any further)
     const double t = std::min(now_ms - double(kDelayMs), newest_ + double(kHoldMs));
-    const double blend = double(kBlendMs);
     for (uint16_t key : live_) {
         if (cls_of(key) != cls) continue;
         const E& e = e_[key];
@@ -611,7 +622,7 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
             int i0 = 0;
             for (int i = e.n - 1; i >= 1; --i) {
                 const Snap& s = e.s[i];
-                if (s.cut ? t >= s.t : t >= s.from + blend) { i0 = i; break; }
+                if (s.cut ? t >= s.t : t >= s.from + double(s.blend)) { i0 = i; break; }
             }
             auto at = [&](const Snap& s, glm::vec3& p, float& y) { predict(s.m, float(std::max(t - s.t, -500.0) * 0.001), p, y); };
             auto pace = [&](const Snap& s) { return pace_at(s.m, float(std::max(t - s.t, -500.0) * 0.001)); };
@@ -624,7 +635,7 @@ void Replica::sample(double now_ms, Cls cls, std::vector<Shown>& out) const {
                 if (b.cut || t < b.from) break;
                 glm::vec3 pb; float yb;
                 at(b, pb, yb);
-                float u = float(std::clamp((t - b.from) / blend, 0.0, 1.0));
+                float u = float(std::clamp((t - b.from) / double(b.blend), 0.0, 1.0));
                 // (put somewhere else without a word: no sliding there)
                 if (glm::distance(o.pos, pb) > std::max(8.0f, std::abs(b.m.speed) * 1.5f + 2.0f)) { if (t < b.t) break; u = 1.0f; }
                 u = u * u * (3.0f - 2.0f * u);

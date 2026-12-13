@@ -147,6 +147,8 @@ constexpr uint32_t kBudgetBps = 64000;    // a client's rate unless set_budget s
 constexpr uint32_t kResendMs = 300;       // something sent and not acknowledged is sent again after this
 constexpr uint32_t kDelayMs = 150;        // a client shows the world this far in the past
 constexpr uint32_t kBlendMs = 200;        // what a new state corrects fades in over this
+constexpr uint32_t kBlendMaxMs = 1200;    // ... or up to this, when it is so much that 200 ms would be a dash (Replica::receive)
+constexpr uint32_t kStopGoMs = 250;       // what stood and goes (or went and stands) is told within this, whatever its band
 constexpr uint32_t kBeatMs = 400;         // a packet at least this often (an empty one says: the server is alive, carry on)
 constexpr uint32_t kHoldMs = 1200;        // with no packet for this long a client carries nothing on any further
 constexpr size_t   kAckBytes = 6;
@@ -278,7 +280,7 @@ class Replica {
 
    private:
     static constexpr int kSnaps = 6;
-    struct Snap { double t = 0.0, from = 0.0; Motion m{}; uint8_t dyn[2] = { 0, 0 }; bool cut = false; };
+    struct Snap { double t = 0.0, from = 0.0; Motion m{}; uint8_t dyn[2] = { 0, 0 }; bool cut = false; float blend = float(kBlendMs); };
     struct Slow { uint8_t b[kSlowMax] = {}; uint8_t n = 0, tick = 0; double t = 0.0; bool have = false; };
     struct E {
         bool live = false;

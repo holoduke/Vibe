@@ -328,7 +328,10 @@ void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now
     p.last_rx = now;
     ps_carry_told(p.carry, p.buf.snaps, t);      // (what was carried on for that time and after makes way for what he was told)
     if (!p.buf.add(t, s, uint32_t(std::max(0.0, d_->server_now_ms)))) { ++stats_.dropped_states; return; }
-    ps_carry_begin(p.carry, thin, t, p.buf.snaps.back().s);
+    // (carried on by the velocity he was TOLD with - not the vertical one the buffer makes of two heights on the ground: that
+    //  is right for its quarter second, and a kerb or a ledge carried on for a whole one was 14 m up or down, 2026-12-13)
+    if (thin) p.buf.snaps.back().s.vy = s.vy;
+    ps_carry_begin(p.carry, thin, t, s);
 }
 
 void Session::set_player_see(uint32_t id, float see) { if (id && std::isfinite(see)) d_->see[id] = see; }

@@ -5225,7 +5225,7 @@ agent's this round); a ragdoll's fall; the field jets and the air defence (their
 are one piece of engine code); ambulances and lorries are still their own blocks, not entities of the
 per-client packets (their replicas take a whole fleet's block; now by distance).
 
-## LAN: what each player is told (2026-12-13, agent "netint"; protocol 57)
+## LAN: what each player is told (2026-12-13, agent "netint"; protocol 57 - and 58: "The second round" at its end)
 
 The owner: *"for lan we need to have npcs and cars shared as well. we need to compress that information as best as
 possible. so other players don't get all information of everything sent. otherwise data becomes too big. think of
@@ -5315,9 +5315,9 @@ record    slot | named 1 [ key 16 (class << 12 | id) | sub 1 | rolls 1 ] | motio
   motion  cut 1 | whole 1 | prec 2
           place: whole ? 3 x 24 (signed cm of the world: x y z)
                        : x (17 - 2 prec) | y (15 - 2 prec) | z (17 - 2 prec)   signed, unit 2 cm << (2 prec + shift), from the cell
-          mask 6: heading, speed, turn, slope, class byte 0, class byte 1 - then those that are set:
+          mask 7 (6 until protocol 57): heading, speed, turn, slope, class byte 0, class byte 1, acceleration - then those that are set:
           heading (12 - 2 prec bits round the circle) | speed 13 (signed, 2 cm/s) | turn 8 (signed, 0.01 rad/s)
-          | slope 7 (signed, 0.005) | byte 8 | byte 8
+          | slope 7 (signed, 0.005) | byte 8 | byte 8 | acceleration 8 (signed, 0.1 m/s2; protocol 58)
   slow    full 1 | n 5 | tick 8 | full ? n bytes : mask n, the bytes whose bit is set
 ```
 
@@ -5383,7 +5383,7 @@ says per client how many records went, why each motion went (new, place, heading
 cars) and what a client's packet cost to make. `vibe_server <level> <secs> <clients> mix`: the measuring harness
 (`VIBE_SERVER_NO_TRAFFIC=1`: without its own highway traffic; `VIBE_SERVER_TRACE=<view>`: one view's motion every step).
 
-**Not done.** (a) No table of paths: a car is carried on by arc and slope, not by "road id + chainage" - the clients
+**Not done (as of the first round - (c), (f), (g) and part of (h) were done in the second, below).** (a) No table of paths: a car is carried on by arc and slope, not by "road id + chainage" - the clients
 have no roads by id for every lane yet, and the arc gave most of it (above). (b) The fleets are still whole blocks
 per fleet (now as changes), not entities with bands; the lorries' block changes most (350 - 550 B/s near the quarry
 road). (c) Players' states go to everybody 30 times a second (48 bytes: the other session's path, untouched).
@@ -5393,6 +5393,105 @@ them. (g) No acceleration in the motion: a car that brakes or pulls away is told
 (h) Seen with two instances only (a host and one client, standing at the service station); 8 clients only in
 `vibe_server` (pretended clients, no sockets, no loss); no run with `VIBE_NET_LAG` / `VIBE_NET_LOSS` in the game
 (the unit tests lose 30 % of the packets and of the acknowledgements).
+
+### The second round: the players' states, the acceleration, haze, the notice (2026-12-13, agent "netint2"; protocol 58)
+
+The owner's follow-up: verify in the game what the first round left open; the players' states - the largest item left,
+1.86 kB/s a client and player - under the same scheme; haze shrinks a client's radius; an acceleration in the motion;
+a join refused for another protocol said on the screen.
+
+**1. The players' states** (`engine/net/player_stream.h`; `net.cpp` only frames and schedules). Until protocol 57 the
+host sent every client every other player's whole `PackedState` (48 bytes + 8) thirty times a second, and each client
+its own to the host. Now, with `PackedState` itself, `pack_state` / `unpack_state`, `SnapBuffer` and everything the
+animation reads (`body_drive.h`, `net_anim.h`) untouched - they are handed the same struct stream:
+
+- *A difference to what the receiver acknowledged* (`state_delta`, `state_write`, `state_read`): a mask of 17 fields
+  and those that differ. The place as millimetres from the acknowledged place (10 or 14 bits a component, else the
+  floats), the velocity in 1/256 m/s for the components that changed (else the floats), everything else to the bit.
+  What the receiver reads is `cur` except the place (within half a millimetre) and the velocity (within 2 mm/s); a
+  velocity of exactly 0 stays 0. Somebody who stands is no record at all.
+- *The stream* (`PlayerFeed`, `PlayerRx`): a packet is `seq 8 | base? 1 [base seq 8] | alive? 1 [mask 16] | n 5 |
+  records` after `ack? 1 | ack 8` (the newest packet of the OTHER direction this side took in - each direction's
+  acknowledgement rides on the other's packets). A record: `slot 4 | named 1 [id 32] | thin 1 | back? 1 [ms 11] |
+  the state` (whole when named, else against the base's state of that slot). Both sides keep the last 32 packets'
+  tables (16 slots: id, time, state); a packet is the base's table with its records put in, on both sides alike. The
+  base is always one the receiver SAID it has, so a lost packet delays and never breaks; whatever differs from the base
+  goes again by itself. More than 30 packets without a word: whole states. A packet whose base the receiver does not
+  hold is not taken in and not acknowledged. A stream belongs to its connection (a new connection: both sides anew).
+- *The frame*: `kMsgSnap` (host to a client) and `kMsgState` (a client's own, one record) are `type 1 | time 4 | bits`.
+  The time is the session clock as before (the client's clock sync reads it off every `kMsgSnap`). With nothing to say a
+  beat goes ten times a second (9 bytes: the clock, the acknowledgement, who is alive); `alive` is who the host still
+  hears from - a client keeps a silent player fresh by it, as the repeated state did before.
+- *A rate per receiver* (`ps_band`): **near** - within 80 m (as they will be in 1.5 s by both velocities), in the same
+  car, in the receiver's sights or the receiver in his (the aim ray within 3.5 m, as far as he is told at all): every
+  state; **mid** to 300 m: ten a second at most; **far** to 1500 m x the receiver's `see` (below: height widens, haze
+  shrinks): two a second at most; **beyond**: one in two seconds - NOT nothing, because the map draws every player's
+  dot (`ui_map.cpp`); it costs 3 B/s a player. 12 % of hysteresis. What is no movement - a shot (`shot_seq`), health,
+  weapon, flags, the car, the body, a seat - goes at once in any band but the last.
+- *Carried on between tellings* (`PsCarry`, `ps_carry_right`): a record of mid and beyond carries the `thin` bit. The
+  receiver then hands `SnapBuffer` a state every 100 ms between two tellings - the told one moved on along its velocity,
+  for a second at most - so its own 250 ms of carrying on never runs out and he never stands (they go in beside
+  `add()`: no arrival, the lag and the present clock are the told states'; a told state older than what was made up
+  replaces it). The sender does the same sum and tells him again only when it is wrong by more than `ps_tol` (10 cm,
+  2.5 mm a metre, 3 m at most), his aim by 3 / 7 degrees, his keys, wish or stance changed - or after 0.7 s if he moves.
+  The animation path allows it because its inputs (`move`, `wish_yaw`, `wish_push`, the aim) are held, not extrapolated.
+
+**2. The acceleration** (`replication.h` `Motion::accel`, `pace_at`, `kAccelS`; `views.cpp` `view_accel`). A motion has
+a seventh field: m/s2 along its way. `predict` changes the pace by it for 2 s at most and never through standing
+still: a car that brakes stops on the client where the server's sum says, and "it stands where he has it going" is
+asked of the pace he carries it on at NOW. Measured from a car's last five paces, only when they all rise or all
+fall (a pace that swells and ebbs round its mean - a coarser level of simulation - is none), from 0.5 m/s2; the
+eased pace is told three steps on (it runs that far behind one that changes evenly). Unit test: a car that brakes
+to a stop, stands and pulls away - told 26 times, 45 and more without.
+
+**3. Haze and fog** (`replication.h` `visibility_m`, `see_of_visibility`, `see_of`; `npc_world.cpp`). `Viewer::see` is
+`see_of_height` x what the air leaves: the distance at which the air leaves 5 % of contrast, from the two things the
+renderer thickens it with - the haze near the ground (`ground_haze.glsl` `kGroundHazeClear` x `env_->haze_k`) and the
+fog volume (`rt_.fog_density`, which carries the weather, thinning by `fog_height_falloff` over a metre above the
+water). Under 1000 m the radii shrink in proportion, never under half (`kSeeMin`: lamps carry further than shapes);
+14 km on a clear day, 220 m in the Fog type at the water, 1.8 km at 30 m over it; 400 m over a fog the volume is gone
+and height widens again. The weather and the hour are the host's for everybody, so the host knows each client's air.
+The same `see` bounds how far he is told of players (`Session::set_player_see`). KEEP `kHazeClear` in step with the shader.
+
+**4. Another version on the network** (`engine/net/version_notice.h`, `Session::version_notice`, `mp_hud`): each
+machine that hears a beacon of another protocol shows, while that game is there and six seconds after, "A game on
+this network runs another version (newer / older than this one): it cannot be joined, and it cannot join here. Both
+need the same release." - on both sides, since each hears the other. The log says it once as before.
+
+**5. An officer's reload** (`wanted_world.cpp`): the host's `Event::NpcFire` of his magazine's last round carries
+`v + 2`; a client then runs the same `reload_until` and his body reloads there too.
+
+**6. Verified in the game - and what that found** (two copies, hidden, at the service station). The first round's
+"far commuters as an even car" did NOT hold: the client's picture had 6 - 9 leaps of a car a second, 20 - 38 m each
+(`[netaudit] picture`). Traced (`VIBE_NET_TRACE_VIEW`): the world does not only leap - a car 300 - 900 m from the
+players is put on 30 m, stands a second, goes evenly for a second, is put on again (the world's own picture cuts
+when a stretch is longer than it allows, `npc_step.cpp` `show`; the HOST's picture has those leaps too, 1 - 4 a
+second - the NPC world's, not the replication's), at 24.6 m/s on average where `View::speed` says 18.7; every leap
+after an even stretch went out as a leap. The even car is now a car of its own (`views.cpp`): from the first leap it
+drives behind the world's car along its heading at that car's speed times a gear (a quarter up when it has fallen
+55 m behind, a quarter down when ahead, at most every 1.5 s), never in a jump unless the world put its car
+somewhere else (80 m behind, 30 m ahead, 25 m beside), and is the world's car again when that has not leapt for
+six seconds and it has caught up.
+
+@@MEASURED@@
+
+**Files.** `src/engine/net/player_stream.h`, `version_notice.h` (new), `net.cpp`, `net.h`, `net_state.h` (58),
+`src/server/replication.{h,cpp}`, `views.{h,cpp}`, `vk_engine/net/server_world.cpp`, `net_audit.cpp`, `multiplayer.cpp`,
+`npc_world.cpp`, `people/wanted_world.cpp`, `tools/server/server_main.cpp`, `tests/test_netint.cpp` (`[netint]`, 20 cases).
+
+**Hooks.** `VIBE_NET_TRACE_VIEW=<n>[,<n>..]`: the host logs those views every step, as the world has them and as
+the clients are told them. `VIBE_TEST_NET_NOTICE=1`: as if a game of a newer version were on the network.
+`VIBE_SERVER_FOG=<metres>` (`vibe_server`): every pretended client sees that far. `VIBE_LOG_NET=1` now also says the
+players' states per client (packets, bytes, states by band) and each jump of a car in the picture (the first hundred).
+`vibe_server ... mix` now also runs the players' stream between its pretended clients.
+
+**Not done / open.** (a) The fleets are still blocks per fleet (as changes): together 150 B/s at the service station
+(the lorries 115); making them banded entities needs each fleet's own state taken apart on the client
+(`npc::Quarry::apply` and its like take the whole block) - not small, left. (b) No table of paths. (c) Events other
+than an NPC's shot go to everybody. (d) The rate is one number for all clients. (e) Darkness alone shrinks nothing
+(only what the air does). (f) A client's own state goes to the host at every change (the host needs it for
+everybody); only as differences. (g) The world's own leaps of far cars on the HOST's screen (above) are the NPC
+world's to mend.
 
 ## Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03)
 

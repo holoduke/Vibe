@@ -35,6 +35,7 @@ float view_accel(const float* pace, const float* dt, int n);
 struct ViewCut { uint8_t act = 0, sit = 0, hidden = 0, kind = 0; bool have = false; uint32_t at = 0;
                  glm::vec3 pos{0.0f}; float yaw = 0.0f, turn = 0.0f, grade = 0.0f, pace = 0.0f; uint32_t stamp = 0; bool moved = false, paced = false;
                  bool leap = false; glm::vec3 leap_pos{0.0f}; uint32_t leap_stamp = 0;         // (a car carried along its route in leaps: views.cpp)
+                 glm::vec3 even{0.0f}; float even_pace = 0.0f, gear = 1.0f; uint32_t leap_last = 0, gear_stamp = 0;         // (... the even car the clients are told instead, and its last leap)
                  float accel = 0.0f, ph[kPaceN] = {}, pdt[kPaceN] = {}; uint8_t pn = 0; };      // (its acceleration, from its last paces: view_accel)
 void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::vector<ViewCut>& cut, std::vector<Ent>& out);
 // A client's views from what it was told (those not told: not in the world, as npc::World::apply leaves them).

@@ -97,10 +97,40 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
                 // 708 m from the eye, 0.0 m/s" jumping 26 m a second on a client, as on the host). A client is told an EVEN
                 // car instead: from where the last leap put it, on along its heading at the simulation's speed - the next
                 // leap lands where that has got to, give or take a metre, and nothing is sent in between.
+                // (2026-12-13, second round - traced in the game with two copies, VIBE_NET_TRACE_VIEW: the world does not only
+                //  leap. A car 300 - 900 m from a player is put on 30 m, stands a second, goes evenly for a second, is put on again -
+                //  the world's own picture cuts when a stretch is longer than it allows (npc_step.cpp show) - at 24 m/s on average
+                //  where its speed says 18.7; and every leap after an even stretch reached the client as a leap, 6 - 9 a second.
+                //  So the even car is a car of its OWN: from the first leap on it drives behind the world's car, along its heading,
+                //  at that car's speed times a gear (1 at first; a quarter up when it has fallen 55 m behind, a quarter down when it
+                //  is ahead - at most every second and a half: an even pace is what a client carries on for nothing). It is never put
+                //  anywhere in a jump unless it is 80 m behind, 30 m ahead or 25 m beside (the world put its car somewhere else),
+                //  and it is the world's car again once that has not leapt for six seconds and it has caught up.)
                 if (v.kind == npc::Kind::Car) {
                     const float len = glm::length(d);
-                    if (std::abs(v.speed) > 0.5f && len > 3.0f * std::abs(v.speed) * dt + 0.5f) { c.leap = true; c.leap_pos = v.pos; c.leap_stamp = stamp_ms; }
-                    else if (len > 1e-3f || std::abs(v.speed) <= 0.5f) c.leap = false;      // (it moves as cars move, or it stands for good)
+                    if (std::abs(v.speed) > 0.5f && len > 3.0f * std::abs(v.speed) * dt + 0.5f) {
+                        if (!c.leap) { c.even = c.pos; c.even_pace = v.speed; c.gear = 1.0f; c.gear_stamp = stamp_ms; }
+                        c.leap = true; c.leap_last = stamp_ms;
+                    }
+                    if (c.leap) {
+                        const glm::vec3 dir(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
+                        const float behind = glm::dot(v.pos - c.even, dir);
+                        const float beside = glm::length(v.pos - c.even - dir * behind);
+                        const bool settle = int32_t(stamp_ms - c.leap_last) > 6000 || std::abs(v.speed) <= 0.5f;      // (no leap any more, or it stands for good: up to it, and stop)
+                        float adv = 0.0f;
+                        if (behind > 80.0f || behind < -30.0f || beside > 25.0f) { adv = behind; c.even_pace = v.speed; c.gear = 1.0f; }
+                        else if (settle) { adv = std::clamp(behind, 0.0f, 1.25f * std::max(std::abs(v.speed), 4.0f) * dt); c.even_pace = adv / dt; }
+                        else {
+                            if (int32_t(stamp_ms - c.gear_stamp) > 1500) {
+                                if (behind > 55.0f && c.gear < 2.0f) { c.gear += 0.25f; c.gear_stamp = stamp_ms; }
+                                else if (behind < -5.0f && c.gear > 0.5f) { c.gear -= 0.25f; c.gear_stamp = stamp_ms; }
+                            }
+                            c.even_pace = v.speed * c.gear;
+                            adv = c.even_pace * dt;
+                        }
+                        c.even = v.pos - dir * (behind - adv);
+                        if (settle && std::abs(behind - adv) < 1.0f) c.leap = false;
+                    }
                 }
                 const float along = d.x * std::sin(v.yaw) - d.z * std::cos(v.yaw);
                 if (!c.leap && std::abs(along) > 0.05f && glm::dot(d, d) < 400.0f) c.grade = std::clamp(d.y / along, -0.31f, 0.31f);
@@ -144,10 +174,7 @@ void views_to_ents(const std::vector<npc::View>& views, uint32_t stamp_ms, std::
             e.speed = (now_pace > 0.0f) == (c.pace > 0.0f) ? now_pace : 0.0f;
             e.accel = c.accel;
         }
-        if (c.leap) {
-            const float t = std::min(float(int32_t(stamp_ms - c.leap_stamp)) * 0.001f, 2.5f);
-            e.pos = c.leap_pos + glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * (v.speed * t);
-        }
+        if (c.leap) { e.pos = c.even; e.speed = c.even_pace; }
         // (somebody who sits in a car counts as being where the car is)
         if (!e.has_dyn && v.car != npc::kNoCar && size_t(v.car) < views.size()) e.at = views[v.car].pos;
         out.push_back(e);

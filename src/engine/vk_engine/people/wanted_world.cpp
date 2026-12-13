@@ -330,6 +330,10 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         if (glm::dot(d, d) < 0.5f) return;
         if (W.aim_until.size() < size_t(npc::kMaxViews)) { W.aim_until.assign(size_t(npc::kMaxViews), -1.0f); W.aim_at.assign(size_t(npc::kMaxViews), glm::vec3(0.0f)); }
         W.aim_until[size_t(view)] = float(W.clock) + kAimShow; W.aim_at[size_t(view)] = o + d * 30.0f;
+        if (e.v >= 1.5f) {      // (his magazine's last round - the host's word, protocol 58: his body reloads here too, wanted_npc_reload)
+            if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f);
+            W.reload_until[size_t(view)] = float(W.clock) + kReloadS;
+        }
         MpAvatar* body = nullptr;
         for (MpAvatar& a : npc_bodies_) if (a.id == uint32_t(view) + 1u && a.present) body = &a;
         W.firing = true;
@@ -691,6 +695,8 @@ void VulkanEngine::wanted_tick(float dt) {
         if (net_) {
             net::Event e{}; e.kind = net::Event::NpcFire; e.from = self; e.to = uint32_t(i);
             e.a[0] = o.x; e.a[1] = o.y; e.a[2] = o.z; e.b[0] = d.x; e.b[1] = d.y; e.b[2] = d.z; e.v = hit ? 1.0f : 0.0f;
+            // (protocol 58: + 2 - it was his magazine's last round: the clients' bodies of him reload as the host's does)
+            if (i < W.reload_until.size() && W.reload_until[i] >= float(W.clock) + kReloadS - 0.01f) e.v += 2.0f;
             net_->send_event(e);
         }
         if (lg()) log::infof("[wanted] %s %zu fires at player %u, %.0f m: %s", soldier ? "soldier" : "officer", i, tg->id, double(td), hit ? "HIT" : "miss");
