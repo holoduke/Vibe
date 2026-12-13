@@ -14823,7 +14823,8 @@ the pose (`game/story_lizard.h`); the camera and the lights are as liz3 left the
 ## The intro, part 2: the tower, the flashback (2026-12-13, agent "story2")
 
 `assets/story/intro.seq` goes on after the dip to black at 32.2 s: 78 s in all. Pictures `build/trshot/story2_01..13_*.png`
-(one per shot), a silent clip `build/trshot/story2.mp4`.
+(one per shot), a silent clip `build/trshot/story2.mp4` (34.3 - 77.3 s from a `--screenshot-burst` run at the fixed 60 Hz step: the
+game's picture only - the bars, the fades to black and white and the title are the HUD's and are not in it).
 
 - **The shots as shipped** (scene seconds): 33.4 - 38.5 DRONE low behind the bus on the south highway, the tower ahead
   (the picture comes back from black 34.3 - 35.6); 38.5 - 42.4 THE ARRIVAL, the bus comes down the tower car park's west
