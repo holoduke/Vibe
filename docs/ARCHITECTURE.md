@@ -15979,9 +15979,13 @@ starting again." - and: "pick one song randomly".
   and three semitones down in one resampling, through a low-pass, with an echo and a synthesised low thud at its end;
   again is the hook's first 0.9 s reversed as a swell, then its first notes two semitones up and 12 % quicker. A new
   tune is that one command; nothing in the code names a file.
-  **The three sets in the tree are PLACEHOLDERS** (`make_jingle.sh --placeholders`, `tools/sound/jingle_placeholder.pl`:
-  a six-note motif, 0 4 7 9 7 12 semitones over the root at 100 bpm, stated twice, a closing chord, a sub hit; three keys
-  and timbres) until produced tunes replace them.
+  **The four sets in the tree are produced tunes** (2026-12-13: four 10 s instrumental candidates from a music
+  generation service, each run through `make_jingle.sh <file> <n>`; the raw files are outside the repo,
+  `dev/voice_raw/jingle/cand_<n>.mp3`; start 10.0 s, busted 4.2 s, again 3.6 s each). They replaced the three
+  synthesised placeholder sets (`make_jingle.sh --placeholders`, `tools/sound/jingle_placeholder.pl`: a six-note motif,
+  0 4 7 9 7 12 semitones over the root at 100 bpm, stated twice, a closing chord, a sub hit; three keys and timbres -
+  still there to fill a gap). Nobody has listened to them in the game: the owner picks, and a set he does not want is
+  deleted and the last one renumbered into its place (no gap in the numbers).
 - **When** (`engine/jingle.h` has the rules, no sound engine in them; `jingle.cpp` plays through `AudioEngine::music_*`,
   a stream read and decoded on the sound engine's threads - the loading's hitches on the main thread do not cut it):
   - *start*: `jingle::begin` right after the sound engine exists (`vk_engine.cpp`, the loading screen is up); once a
