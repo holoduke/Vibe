@@ -115,6 +115,7 @@ static bool in_shoreside(float x, float z) {
     if (x > 1932.0f - 24.0f && x < 1954.0f + 24.0f && z > 2628.0f - 24.0f && z < 2656.0f + 24.0f) return true;      // (and Shoreside's car park's north end, place shoreside_park 2026-12-07: woods 24, blend 20)
     if (x > 2018.0f - 45.0f && x < 2165.0f + 45.0f && z > 2617.0f - 45.0f && z < 2803.0f + 45.0f) return true;
     if (x > 1951.2f - 2.0f && x < 1990.0f + 2.0f && z > 2664.45f - 2.0f && z < 2669.55f + 2.0f) return true;      // (and the ground under the beach's way down, place beach_stairway 2026-12-08: a sink, no claims)
+    if (x > 1802.0f - 45.0f && x < 1912.0f + 45.0f && z > 2275.0f - 45.0f && z < 2435.0f + 45.0f) return true;      // (and the police station and the prison, place police_station 2026-12-13: ground blend 30, woods 30, rocks 12 + 12)
     return x > 1862.0f - 45.0f && x < 1970.0f + 45.0f && z > 2655.0f - 45.0f && z < 2775.0f + 45.0f;
 }
 
@@ -699,7 +700,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    CHECK(print == 11359588741805291270ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose)
+    CHECK(print == 15933329580997001682ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

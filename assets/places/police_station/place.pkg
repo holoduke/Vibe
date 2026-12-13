@@ -1,0 +1,95 @@
+# THE POLICE STATION AND THE PRISON - a place package (engine/place_package.h), made by
+# tools/police_station/make_police_station.py (a working copy: no checksums). North of Shoreside, in the hollow east of
+# the south highway: the station (lobby, booking desk, three holding cells, a garage of three bays), its visitors'
+# strip, its fenced car park of ten bays; beside it the prison (a wall with a fence and wire, a gatehouse with a
+# vehicle lock, a cell block with eight cells inside, a service block, an exercise yard, two watch towers).
+# Streamed in two levels: the model within 900 m, beyond that the far model its script made. The two insides are sets
+# of their own drawn within 70 m (police.col `zone`). Its ground is police.places, its road police.roads.
+# NO BEHAVIOUR is in it: the gates, barriers and cell doors are modelled open. Whoever writes behaviour (police cars
+# that park, arrests, a release) finds the places by NAME in police.col (`anchor <name> x y z yaw`;
+# engine/police_station.h reads them; docs/ARCHITECTURE.md "The police station and the prison").
+vibe-place 2
+id police_station
+version 1
+places police.places
+roads police.roads
+stream far  police_far.mesh read 6000 free 7000
+stream main police.mesh     read 900  free 1300
+level near in 800 out 1000 draw main:* cars
+level far                  draw far:*
+col police.col
+# THE VISITORS' CARS: parking.col holds the visitors' strip's nine bays (`bay x y z yaw toward`); a parked car in about
+# half of them, each drawn within 150 m. The police cars' own bays are anchors, not `bay` lines: they stay empty.
+col parking.col
+parked take 0.35 0.55 with main within 150 180
+roomlights 70 100
+# slots: 24 concrete, 26 wood, 27 stone, 37 brick, 38 asphalt, 40 profiled cladding, 41 pavers, 48 a plastered wall,
+# 50 a seat's cloth; -1 painted, -2 bare steel, -3 glass, -7 a pane whose room the shader draws
+material k_slab        24 0.80 0.80 0.78 tile 3.0
+material k_conc        24 0.86 0.85 0.82 tile 3.0
+material k_conc_d      24 0.52 0.52 0.50 tile 3.0
+material k_yardc       24 0.70 0.70 0.68 tile 3.5
+material k_pwall       24 0.95 0.93 0.88 tile 4.0
+material k_asphalt     38 0.85 0.85 0.87 tile 3.0
+material k_paver       41 1.00 1.00 1.00 tile 1.8
+material k_kerb        -1 0.40 0.40 0.385
+material k_court       -1 0.045 0.15 0.10
+material k_brick       37 1.05 1.00 0.97 tile 1.6
+material k_brick_d     37 0.78 0.72 0.70 tile 1.6
+material k_cb          37 1.10 1.02 0.86 tile 1.6
+material k_cb_u        24 1.02 1.00 0.95 tile 3.0
+material k_clad        40 1.05 1.04 1.00 tile 2.0
+material k_clad_d      40 0.42 0.45 0.49 tile 2.0
+material k_panel       -1 0.045 0.065 0.11
+material k_plinth      -1 0.065 0.065 0.07
+material k_band        -1 0.60 0.60 0.57
+material k_coping      -2 0.24 0.25 0.27
+material k_roof        -1 0.10 0.10 0.11
+material k_frame       -1 0.030 0.033 0.038
+material k_sill        -1 0.45 0.45 0.43
+material k_window      -7 0.10 0.14 0.17
+material k_pane        -1 0.025 0.04 0.055
+material k_glass       -3 0.055 0.085 0.095
+material k_door        -1 0.04 0.09 0.20
+material k_door_in     -1 0.48 0.50 0.53
+material k_steel       -2 0.30 0.31 0.33
+material k_galv        -2 0.60 0.61 0.62
+material k_wire        -2 0.50 0.51 0.52 nolod
+material k_bar         -2 0.25 0.26 0.28 nolod
+material k_bunk        -2 0.36 0.37 0.39
+material k_unit        -1 0.55 0.57 0.58
+material k_white       -1 0.86 0.86 0.84
+material k_black       -1 0.018 0.018 0.020
+material k_yellow      -1 0.86 0.62 0.03
+material k_red         -1 0.62 0.035 0.030
+material k_flag        -1 0.03 0.10 0.45 nolod
+material k_flag_w      -1 0.86 0.86 0.84 nolod
+material k_sign_m      -1 0.03 0.06 0.20
+material k_cork        -1 0.42 0.28 0.15
+material k_mattress    -1 0.10 0.17 0.27
+material k_pillow      -1 0.78 0.78 0.75
+material k_seat_d      -1 0.03 0.03 0.035
+material k_desk_top    -1 0.70 0.70 0.68 own 0.03 0.03 0.03
+material k_wood        26 0.95 0.90 0.82 tile 1.6
+material k_desk        26 0.75 0.62 0.48 tile 1.6 own 0.03 0.025 0.02
+material k_seat        50 0.07 0.20 0.92 tile 0.5 own 0.003 0.008 0.035
+material k_wall        48 0.86 0.85 0.81 tile 2.0 own 0.20 0.195 0.18
+material k_ceil        -1 0.78 0.78 0.76 own 0.16 0.16 0.15
+material k_floor       27 0.62 0.61 0.59 tile 2.4 own 0.03 0.03 0.03
+material k_floor_p     24 0.62 0.66 0.62 tile 3.0 own 0.03 0.03 0.03
+# lit things: the POLICE sign and its letters (dimmed by day), the blue lamp by the door, lamp heads (on at night),
+# the rooms' panels (by day too), the mast's red lamp, the gate's amber, the lock's green
+material k_sign_b      -1 0.03 0.10 0.50 glow 0.06 0.22 1.30
+material k_letters     -1 1.0 0.98 0.94 glow 2.4 2.35 2.2
+material k_lamp_b      -1 0.10 0.30 1.0 glow 0.25 0.8 3.2 day
+material k_lamp        -1 1.0 0.95 0.84 glow 3.4 3.2 2.7 night lamp 0.5 4.0
+material k_lamp_can    -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 night lamp 2.0 1.0
+material k_lamp_in     -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 day
+material k_lamp_r      -1 1.0 0.10 0.06 glow 3.4 0.30 0.20 day point 0.6
+material k_lamp_a      -1 1.0 0.55 0.05 glow 3.0 1.6 0.15 day
+material k_lamp_g      -1 0.10 1.0 0.25 glow 0.2 2.6 0.4 day
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh police_station.navtiles
+# Its painted markings (engine/paint.h; written by make_police_station.py): lane lines, the visitors' and the police
+# cars' bays and their numbers, stop lines and words, the yellow box before the garage, the yard's court.
+paint police.paint

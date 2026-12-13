@@ -1,0 +1,28 @@
+# The level-file blocks of the place package `police_station` (engine/world_places.h; home coordinates): its outline,
+# what it asks of the rules round it, where its model stands, and its ground.
+#
+# THE POLICE STATION AND THE PRISON (2026-12-13; tools/police_station/make_police_station.py; engine/police_station.h -
+# keep kAt in step): 190 m north of Shoreside, in the hollow between the south highway's ridge and the coast, a plot
+# of 110 m (east-west) by 160 m (north-south). The hollow's floor lies at 50 - 53 m, its two shoulders at 57 - 60 m
+# under the plot's north and south ends: ONE terrace at 55 m (the shoulders cut 3 - 5 m, the floor filled 3 - 5 m),
+# the formula's ground back over 30 m. Its road comes in from the west (police.roads): the terrace gives way sooner
+# there. Clear of the power line to Shoreside's substation (its tower at 1770, 2390 stands 32 m west of the plot, the
+# substation 52 m south of it).
+place police_station
+  order 270
+  shape rect 1802 2275 1912 2435
+  clear rocks 12
+  clear props 4
+  clear trees 8
+  at 1857 55 2355
+  ground flat 55 blend 30 west 20
+  woods 8 30
+
+# ... and under its paving the ground lies 40 cm lower (the plot is paved from edge to edge: nothing of the ground's
+# relief, its stones or its plants comes up through the slab).
+place police_station_paving
+  order 280
+  shape rect 1802.4 2275.4 1911.6 2434.6
+  tag roadside
+  tag paving
+  ground sink 0.40 feather -0.8 -0.3

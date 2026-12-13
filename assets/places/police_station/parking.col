@@ -1,0 +1,11 @@
+# the visitors' strip before the police station: the bays a parked car may stand in (place.pkg `parked`) -
+# `bay x y z yaw toward`, game space from the place's `at`
+bay -24.300 0.090 -60.200 1.5708 1.00
+bay -24.300 0.090 -57.400 1.5708 1.00
+bay -24.300 0.090 -54.600 1.5708 1.00
+bay -24.300 0.090 -51.800 1.5708 1.00
+bay -24.300 0.090 -49.000 1.5708 1.00
+bay -24.300 0.090 -46.200 1.5708 1.00
+bay -24.300 0.090 -43.400 1.5708 1.00
+bay -24.300 0.090 -40.600 1.5708 1.00
+bay -24.300 0.090 -37.800 1.5708 1.00

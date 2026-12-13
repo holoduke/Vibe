@@ -90,12 +90,12 @@ inline float ease_reach(float shown, float want, float dt) {
 
 // ---- points of interest ---------------------------------------------------------------------------
 enum class Poi : int { Castle, Fuel, BeachBar, DirtTrack, Power, Launch, Airfield, Hospital, Quarry, Town, Depot, Tower,
-                       Parking, Travel, Mission, Waypoint, Count };
+                       Parking, Travel, Mission, Waypoint, Police, Count };
 struct PoiInfo { Poi kind; const char* name; int rank; };      // rank: 0 most important (kept first among labels)
 inline const char* poi_legend(Poi k) {
     static const char* const n[] = { "Castle", "Fuel", "Beach bar", "Dirt track", "Power station", "Launch site", "Airfield",
                                      "Hospital", "Quarry", "Town", "Works depot", "Tower", "Car park", "Travel spot",
-                                     "Mission", "Waypoint" };
+                                     "Mission", "Waypoint", "Police" };
     const int i = int(k);
     return i >= 0 && i < int(Poi::Count) ? n[i] : "";
 }
@@ -117,6 +117,7 @@ inline bool poi_for_place(std::string_view id, PoiInfo& out) {
         { "works_depot", Poi::Depot, "Works depot", 2 },
         { "tower", Poi::Tower, "The tower", 1 },
         { "castle_car_park", Poi::Parking, "Car park", 3 },
+        { "police_station", Poi::Police, "Police station and prison", 1 },
     };
     for (const Row& r : k) if (id == r.id) { out = { r.kind, r.name, r.rank }; return true; }
     return false;

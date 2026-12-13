@@ -1,0 +1,21 @@
+# THE POLICE STATION'S ROAD (engine/place_roads.h): two narrow lanes from the south highway east down the ridge's flank
+# into the hollow, to the middle of the plot's west edge, entered heading east. It leaves the highway square (a T: the
+# side road gives way - home.signs `road default`; signed as "Police" - `dest police`), runs straight for 22 m, turns
+# right on a long bend and is straight for its last 60 m. Some 13 m down over 185 m (about 7.5 %), eased at both
+# ends; it crosses the ridge's shoulder at its lowest (a cut of some 3 m) and the hollow on a bank of 2 - 3 m.
+# Who drives it asks for `police_station/access` (highway::road_line). A chainage of its own: what stands along it is
+# placed by its metres.
+road access
+  from south
+  reach 80
+  width 6
+  chainage 80000
+  leave 1626 2365
+  square 7 22
+  via 1672 2346
+  via 1705 2347.5
+  via 1742 2353
+  via 1780 2355
+  arrive 1802 55.09 2355
+  end 40
+  ease 3 9

@@ -58,6 +58,7 @@ dest depot      place works_depot       "Works Depot"
 dest track      place track_paddock     "Race Track"
 dest power      place power_station     "Power Station"    name
 dest hilltrack  at 1069 -163            "Hill Track"
+dest police     place police_station    "Police"           name       # (the police station and the prison, off the south highway north of Shoreside: assets/places/police_station)
 
 ahead aircraft  at 1534.8 -430   700
 ahead bus       points bus_stop  170

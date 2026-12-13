@@ -476,6 +476,7 @@ ImU32 poi_colour(wm::Poi k) {
     case wm::Poi::Depot:     return IM_COL32(234, 120, 24, 255);
     case wm::Poi::Tower:     return IM_COL32(90, 70, 150, 255);
     case wm::Poi::Parking:   return IM_COL32(40, 96, 200, 255);
+    case wm::Poi::Police:    return IM_COL32(24, 52, 150, 255);
     case wm::Poi::Travel:    return IM_COL32(30, 34, 42, 255);
     case wm::Poi::Mission:   return hud::kMission;      // (ui/hud_style.h: the label over the circle wears it too)
     case wm::Poi::Waypoint:  return IM_COL32(236, 52, 140, 255);
@@ -558,6 +559,11 @@ void draw_icon(ImDrawList* dl, wm::Poi k, ImVec2 c, float r, float a, ImFont* fo
         dl->AddTriangleFilled(P(-0.35f, 0.45f), P(0.35f, 0.45f), P(0, -0.55f), W);
         dl->AddLine(P(-0.2f, 0.05f), P(0.2f, 0.05f), B, t);
         dl->AddLine(P(-0.5f, 0.5f), P(0.5f, 0.5f), W, t);
+        break;
+    case wm::Poi::Police:            // a shield
+        dl->AddRectFilled(P(-0.42f, -0.5f), P(0.42f, 0.05f), W);
+        dl->AddTriangleFilled(P(-0.42f, 0.04f), P(0.42f, 0.04f), P(0, 0.6f), W);
+        dl->AddLine(P(-0.2f, -0.18f), P(0.2f, -0.18f), B, t);
         break;
     case wm::Poi::Tower:             // a tall block with a mast
         dl->AddRectFilled(P(-0.22f, -0.35f), P(0.22f, 0.58f), W);
@@ -1088,7 +1094,7 @@ void VulkanEngine::build_map_ui() {
     }
     {   // the legend: what is on the map
         static const wm::Poi kinds[] = { wm::Poi::Castle, wm::Poi::Town, wm::Poi::Fuel, wm::Poi::BeachBar, wm::Poi::DirtTrack, wm::Poi::Airfield,
-                                         wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
+                                         wm::Poi::Launch, wm::Poi::Power, wm::Poi::Hospital, wm::Poi::Police, wm::Poi::Quarry, wm::Poi::Depot, wm::Poi::Tower,
                                          wm::Poi::Parking, wm::Poi::Travel, wm::Poi::Mission, wm::Poi::Waypoint };
         static const std::pair<wm::RoadClass, const char*> roads[] = { { wm::RoadClass::Highway, "Highway" }, { wm::RoadClass::Lane, "Lane" },
                                                                         { wm::RoadClass::Dirt, "Dirt road" }, { wm::RoadClass::RaceTrack, "Race track" } };

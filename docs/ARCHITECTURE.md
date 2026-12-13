@@ -15576,3 +15576,98 @@ them realistic sounding. also integrated in the environment in tone, level, etc.
   notices is untried. No mouth movement (an officer's face has no curve baked: the talk's face baker would do it, 144
   lines at ~5 s each). "Unit responding" and "He's in the vehicle" are not in the set. Soldiers say nothing. The radio
   copy is only for the two calm groups.
+
+## The police station and the prison (2026-12-13, agent "station")
+
+The owner: "we need a police station near the residential area. Make a high quality one in Blender. With a police car
+park. A prison as well. Connect it to the highway." It is a PLACE PACKAGE and nothing else: `assets/places/police_station/`
+(a new asset folder: a release ships it), made by `tools/police_station/make_police_station.py`, read by the one loader.
+No engine file names it but the map's row and `engine/police_station.h` (constants and the anchors' reader, for whoever
+writes behaviour there). **No behaviour was written**: no police car parks there yet, nobody is booked.
+
+- **Where** (`police.places`): the plot is x 1802 - 1912, z 2275 - 2435 (110 m east-west, 160 m north-south), its middle
+  `at 1857 55 2355`, 190 m north of Shoreside's north edge, in the hollow between the south highway's ridge and the coast.
+  Why there: the land between the highway and Shoreside itself falls 18 m in 130 m and holds Shoreside's road; west of
+  the highway are hills of 80 - 95 m; south of Shoreside the land falls 10 m in 60 m. The hollow's floor is level within
+  3 m over 160 x 90 m (50 - 53 m), its shoulders 57 - 60 m: ONE terrace at 55 m (cut 3 - 5 m at the two ends, fill 3 - 5 m
+  in the middle), `blend 30`. It is clear of the power line to Shoreside's substation (the line's tower at 1770, 2390 is
+  32 m west of the plot, the substation 52 m south), of every road, place and stream. Claims: `clear rocks 12`,
+  `clear props 4`, `clear trees 8`, `woods 8 30`; under the slab the ground is sunk 40 cm (`police_station_paving`, tags
+  `roadside` `paving`), the sidecar has one `pad` over the whole plot and a `nograss` box 40 cm wider - no grass, stone
+  or tree on the paving.
+- **The model** (`police.mesh`, 75 500 triangles in 26 zones; `police_far.mesh`, 212 triangles, drawn beyond 900 m and
+  read from 6 km): designed with its road coming in from the design's south and TURNED by quarter turns to the world
+  (`TURN = 3`: the road comes from the west; a box stays a box). The plot's spine road runs east from the road's end.
+  *North half, the police station*: two storeys, 36 x 16 m - brick below, cladding above, a dark panelled entrance bay
+  60 cm proud with the lit POLICE sign, a glazed front with its sliding doors standing open, a canopy on two posts, the
+  blue lamp; window frames, sills, a plinth, a band course, parapet cappings, downpipes; on the roof a plant room, three
+  air handlers, ducts, vents, a dish. The closed rooms' windows are material -7 (the shader's rooms). INSIDE (set `st_in`,
+  drawn within 70 m - `zone`): the lobby with the booking desk (a counter with a glass screen and a hatch, two screens,
+  chairs, cabinets), a waiting row of five seats, a notice board; a corridor with three holding cells (barred fronts,
+  the barred doors standing open into the cell, a bunk, a steel toilet). A garage wing of three roller doors (shut) faces
+  the car park. Before the station: a plaza with bollards, benches, the flagpole, the visitors' strip of nine bays
+  (`parking.col` `bay`: parked cars of the loader, about half of them), a totem sign by the spine. Behind it: THE POLICE
+  CAR PARK, fenced (welded mesh, three strands), ten marked and numbered bays, a sliding gate (open, on its rail) and a
+  barrier (raised) on the spine, lamp posts, a 24 m lattice mast with dishes and a red lamp.
+  *South half, the prison*: a wall 5.2 m high (buttresses every 8 m, a capping) with a mesh of 1.1 m and a razor coil
+  on it, wall lamps outside; a gatehouse with a vehicle lock through it (both sliding gates open beside their portals,
+  a barrier, a signal), a visitors' door; a cell block of two storeys with barred windows and a stair tower - INSIDE
+  (set `pr_in`, within 70 m) its ground floor's lobby and a landing between two rows of four cells (double bunks, toilet,
+  shelf, the barred doors open); a service block (kitchen, workshops); the exercise yard - a court with its lines (paint)
+  and two hoops inside a 4 m fence, benches, a pull-up frame; two watch towers (a glazed cabin on a shaft, a railed
+  deck, searchlights); five floodlight masts.
+  Lamps: 36 `light` (night) and 24 `lightin` (rooms, by day too; `roomlights 70 100`). Markings are `police.paint`
+  (64 items, one hatch). 440 colliders (fences and bars are `see`); `police_station.navtiles` baked by `vibe_navbake`.
+- **THE ANCHORS** - the model's promise to the behaviour's author. Lines of `police.col`: `anchor <name> x y z yaw` in
+  the place's frame (yaw in radians, forward = (sin yaw, ., -cos yaw)); `police_station::parse_anchors(text, place.at)` /
+  `find` / `numbered` read them. World coordinates (x, z) and the way faced:
+
+  | anchor | where | what |
+  |---|---|---|
+  | `police_bay_0` .. `9` | (1903.6, 2285.6) .. (1903.6, 2310.8), 2.8 m apart, facing east | the police cars' bays: the car's middle, nose in |
+  | `garage_bay_0` .. `2` | (1873.0, 2296 / 2301 / 2306), facing west | before the three roller doors, nose to the door |
+  | `entry_in` / `entry_out` | (1805.0, 2356.8) east / (1805.0, 2353.2) west | the two lanes where the public road ends |
+  | `spine_station` / `spine_prison` / `spine_yard` | (1827 / 1859 / 1885, 2356.8) east | on the spine abreast of the turn to the forecourt / the prison's lane / the car park's gate |
+  | `visitor_strip` | (1828.5, 2325.0) north | the aisle before the visitors' bays |
+  | `yard_gate_in` / `yard_gate_out` | (1887.6, 2347.0) north / (1884.4, 2347.0) south | the car park's gateway, each lane |
+  | `yard_lane_in` / `yard_lane_out` | (1887.6, 2331.0) north / (1884.4, 2331.0) south | 16 m inside the gate |
+  | `station_door` / `station_lobby` | (1843.4, 2311.0) / (1846.6, 2311.0) east | outside the entrance, facing in / inside |
+  | `booking_desk` / `booking_officer` | (1849.1, 2310.7) east / (1851.4, 2310.7) west | before the desk's hatch / behind it |
+  | `station_cells_door` | (1846.3, 2317.8) south | the start of the cells' corridor |
+  | `station_cell_0` .. `2` | (1849.1, 2318.7 / 2322.6 / 2326.4) west | in a holding cell, facing its door |
+  | `station_release` | (1839.5, 2311.0) west | on the plaza |
+  | `prison_gate` / `prison_gate_out` | (1860.2, 2363.0) south / (1862.8, 2363.0) north | before the vehicle lock, the lane in / out |
+  | `prison_sally` / `prison_gate_inner` | (1861.5, 2372.0) / (1861.5, 2382.0) south | inside the lock / in the compound beyond it |
+  | `prison_block_door` / `prison_block_lobby` | (1893.0, 2392.0) / (1893.0, 2394.2) south | the cell block's door / its lobby |
+  | `prison_cell_0` .. `7` | (1889.7, 2396.7 .. 2409.5) east, (1896.3, 2396.7 .. 2409.5) west | in a cell, facing its door |
+  | `prison_yard` / `prison_yard_gate` | (1830.0, 2382.5) / (1828.6, 2394.2) | the court's middle / the gap in its fence |
+  | `prison_visitors_door` / `release` | (1868.1, 2364.3) / (1868.1, 2362.0) north | the gatehouse's door / where a freed prisoner stands, outside the wall |
+
+  Heights: the pad is 55.06, asphalt 55.09, a floor 55.075. RULE: a new anchor of the script's is named in the header's
+  list and in the test's (`[police_station]` counts them).
+- **Its road** (`police.roads`, `police_station/access`, chainage 80 000): two narrow lanes (6 m) off the south highway
+  at (1626.9, 2366.0), square for 22 m, a bend of 45 m radius, straight for its last 60 m into the middle of the plot's
+  west edge at 55.09 m (`end 40`: a kEnd record). 173 m, 7.5 % on average, 9.8 % at its steepest (Shoreside's: 7.8 / 10.2).
+  A T with a side-mouth record (the generic one of the packages' roads): the side road gives way (`road default`), the
+  highway's edge line is broken across the mouth by the ground's rule, and it is the way to `dest police` ("Police",
+  `name`: a board where one arrives). `vibe_roadbake` written (`home.roadnet`; `home.paint` unchanged), `--check`: the
+  same network bit for bit; `--junctions --strict`: 34 arms, 0 break a limit - its side arm: 90 degrees, tightest bend
+  45.3 m, straight 18 m, step 1.4 cm, signed; its end: step 1.2 cm. `kBuilderVersion` not bumped (the builder is as it
+  was; a package's roads are in the bake's signature). No slip lane: it is a side road that stops at the highway, as
+  Shoreside's and the depot's (rule 1 of the standard is for lanes that leave or join at speed).
+- **The map**: `game/world_map.h` `Poi::Police` (a shield, dark blue; the last kind before `Count`), the place
+  `police_station` is "Police station and prison", rank 1; the legend has it.
+- **Tests** `[police_station]` (`tests/test_police_station.cpp`): the package loads and stands where the header says,
+  one pad and a no-grass box over the plot; every promised anchor exists, once, on the paving (within 4 cm over the
+  pad), inside the plot, a standing man there in no collider; every cell is closed in on three sides; the ten police
+  bays, the three garage places and the visitors' bays hold a car's outline that touches no collider and no other bay;
+  the road's file ends at the plot's edge and, from the shipped bake, both its arms keep the junction check. `[places]`:
+  the plot joined the places made after the code's lists, the ground's print is the new one.
+- **To make it again**: Blender `make_police_station.py`, `vibe_navbake assets/places/police_station`; after a change of
+  `police.places` / `police.roads`: `vibe_roadbake`, then `--check` and `--junctions --strict`.
+- **Open**: (1) the gates, barriers, roller doors and cell doors do not move - a gate that opens for a police car is
+  code by the place's id, as `gates.cpp`'s booms; there are no hung doors (`.doors`): every doorway one walks through is
+  an opening; (2) no people (no `nav` site: an NPC site sizes the network's tables) and no police cars on the bays;
+  (3) the upper floors, the garage, the gatehouse's rooms and the east half of the cell block are closed volumes;
+  (4) the traffic does not know the road (`commute` has no lane into it - nothing drives there by itself);
+  (5) looked at in the game on the test PC only, with a build without the upscaler SDK at render scale 1.

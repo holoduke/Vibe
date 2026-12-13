@@ -39,6 +39,7 @@ add_executable(vibe_tests
     test_sleep.cpp
     test_seat.cpp
     test_spotting.cpp
+    test_police_station.cpp
     test_officer_scene.cpp
     test_impact_sparks.cpp
     test_blast_solids.cpp
