@@ -1,0 +1,30 @@
+# THE LAUNCH SITE'S CAR PARK, ITS ACCESS ROAD AND THE SITE'S FENCE - a place package (engine/place_package.h; a working
+# copy: no checksums). It was code until 2026-12-13 (vk_engine/places/rocket.cpp place_parking: built box by box at
+# every start). Every file but this one is written by `vibe_placeauthor launch_car_park` (tools/place_pkg/author_main.cpp):
+# run it again when the roads, the land or the level file change. launch_car_park_far.mesh:
+# `vibe_placepack assets/places/launch_car_park --far 800`. The gate on the road is the package launch_gate.
+# Behaviour, hooked by the id in code (places/rocket.cpp): the bays of car_park.col are where the players' cars stand.
+vibe-place 2
+id launch_car_park
+version 1
+places launch_car_park.places
+# (the fence and the road reach far beyond the slab the level file outlines: the box the distances count from)
+box plot -156 -74 134 188
+stream far  launch_car_park_far.mesh read 6000 free 7000
+stream main car_park.mesh read 900 free 1100
+# (the road's end at the coast road dives under the ground's road: engine/road_joins.h)
+stream road road.mesh     read 900 free 1100 joins
+# (the fence: 30 000 triangles of thin bars - a file of its own, drawn with the near level only, not in the far stand-in)
+stream fence fence.mesh   read 900 free 1100
+level near in 700 out 800 draw main:* road:*
+level far draw far:*
+detail fence in 700 out 800 with near draw fence:*
+col car_park.col
+paint car_park.paint
+# materials: 32 asphalt (the road in the roads' own tone: vk_engine/road_tone.h), 24 concrete, -5 dark steel, -1 painted
+material asphalt 32 0.92 0.92 0.92
+material road 32 0.6 0.62 0.66
+material kerb 24 1 1 1
+material steel -5 0.3 0.31 0.33
+material lamp -1 1 0.96 0.86 glow 2.6 2.4 2
+material fence -5 0.2 0.22 0.24

@@ -581,7 +581,9 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             else if (std::sscanf(line, "shelter %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &clear) >= 5) { D.roofs.push_back({ glm::vec2(b.x + p.x, b.z + p.z), glm::vec2(b.x + q.x, b.z + q.z), b.y + h0, clear }); }
             else if (std::sscanf(line, "pad %f %f %f %f %f %f", &p.x, &p.z, &q.x, &q.z, &h0, &h1) == 6) {
                 D.pads.push_back({ b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z, b.y + h0, b.y + h1 });
-                paved_colliders(D.cols, b, p.x, p.z, q.x, q.z, h0, h1, -0.7f);      // (the paving is solid: rocket.cpp paved_colliders)
+                // (the paving is solid: rocket.cpp paved_colliders. `pad .. open`: not made solid here - its solid is the sidecar's own
+                //  boxes, as deep and as high as its author gave them: a slab whose edge dives under a road - 2026-12-13)
+                if (!std::strstr(line, " open")) paved_colliders(D.cols, b, p.x, p.z, q.x, q.z, h0, h1, -0.7f);
             }
             else if (std::sscanf(line, "nograss %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) { D.cuts.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z)); }
             else if (std::sscanf(line, "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) == 5) D.bays.push_back({ b + p, yaw, toward });

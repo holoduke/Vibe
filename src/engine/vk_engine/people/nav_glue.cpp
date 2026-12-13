@@ -371,7 +371,7 @@ void VulkanEngine::nav_tick(float dt) {
         npc_->set_nav(&G.strict);
         // (the site files as npc_world.cpp gave them to add_site / load_site)
         static const char* kSiteNavs[] = { "assets/places/service_station/gasstation.nav", "assets/places/beach/beach.nav", "assets/places/office/office.nav", "assets/places/launch_site/site.nav",
-            "assets/places/launch_site/gate.nav", "assets/places/airfield/airfield.nav", "assets/places/quarry/quarry.nav", "assets/places/works_depot/depot.nav",
+            "assets/places/launch_gate/gate.nav", "assets/places/airfield/airfield.nav", "assets/places/quarry/quarry.nav", "assets/places/works_depot/depot.nav",
             "assets/places/shoreside/shoreside.nav", "assets/places/power_station/station.nav", "pkg:spotting/spotting.nav", "pkg:mall/mall.nav", "assets/police/station_people.nav" };
         std::string on;
         for (const char* s : kSiteNavs) {

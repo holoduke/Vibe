@@ -988,6 +988,11 @@ add_executable(vibe src/main.cpp src/cpu_check.cpp)
 add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)
 target_link_libraries(vibe_roadbake PRIVATE vibe_engine)
 target_include_directories(vibe_roadbake PRIVATE ${tinygltf_SOURCE_DIR})      # (stb_image_write: --picture)
+# The places that were built in code at start-up, written once as place packages (tools/place_pkg/author_main.cpp;
+# docs/ARCHITECTURE.md "Step P"): vibe_placeauthor [<place> ..]. It links the engine for the same reason: the game's own
+# roads and land are what those places are fitted to.
+add_executable(vibe_placeauthor tools/place_pkg/author_main.cpp)
+target_link_libraries(vibe_placeauthor PRIVATE vibe_engine)
 # cpu_check.cpp runs before anything else and must itself run on any x64 CPU: no AVX2, no whole-program pass.
 if(MSVC)
     set_source_files_properties(src/cpu_check.cpp PROPERTIES COMPILE_OPTIONS "/arch:SSE2;/GL-" SKIP_PRECOMPILE_HEADERS ON)

@@ -4,9 +4,7 @@
 // running -> finished -> resetting -> idle), game/race.h (gates, laps, places, the AI drivers), game/race_cars.h (an
 // AI car's own world: a grid of heights, the other cars as moving boxes). This file is what the engine adds:
 //
-//   minigame_place   the start circle's ring on the ground as drawn (assets/world/home.minigames) and THE PIT
-//                    (assets/track/pit.mesh + pit.col, tools/track/make_pit.py) - in the level's meshes, so streamed
-//                    with the track's place like its walls;
+//   minigame_place   where THE PIT stands and the game's spots in it: the marks of the place package race_pit (the ring and the pit themselves are that package's)
 //   minigame_drive   after the driver's controls: a race car held on the grid through the count, the player's car
 //                    when a crew member (or a test's autopilot) has the wheel;
 //   minigame_tick    after the physics: the phases, the three AI cars (each a cage car of its own - the driven car's
@@ -38,6 +36,7 @@
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/race_track.h"
+#include "engine/resource.h"
 #include "engine/region_tile.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
@@ -66,7 +65,6 @@
 #include <vector>
 
 namespace vibe {
-void quarry_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);      // (quarry.cpp: the yards' shared materials, q_*)
 namespace {
 namespace mg = game::minigame;
 namespace race = game::race;
@@ -85,7 +83,6 @@ const glm::vec3 kAway(0.0f, -20000.0f, 0.0f);
 // along the track. Since 2026-12-07 the exact place is the PIT LANE's (home.track `pit`, race_track::pit_offset): the
 // piece's lane (pit.col `lane`) is laid on the lane's middle beside the track's line here, so the garages face the
 // lane's dirt and its wall stands between the lane and the track.
-const glm::vec2 kPitAt(1360.5f, 2279.0f);
 constexpr int   kRacers = 3, kCrew = 4, kPeople = kRacers + kCrew;
 constexpr float kStep = 1.0f / 120.0f;
 constexpr float kDirtGrip = 0.86f, kDirtDrag = 0.012f, kGravity = 14.2f;      // (the track's dirt and the cars' gravity: tests/test_race_track.cpp)
@@ -219,24 +216,6 @@ void load_defs() {
                double(g.circle.x), double(g.circle.y), g.def.laps, g.C.gates, mg::cash_text(g.def.prize[0]).c_str(), mg::cash_text(g.def.prize[1]).c_str(), mg::cash_text(g.def.prize[2]).c_str());
 }
 
-void set_mat(game::LevelMesh& m, glm::vec3 tint, glm::vec3 emissive) {
-    m.tex_albedo = m.tex_normal = -1; m.tint = m.fallback = tint; m.emissive = emissive;
-    m.full_emissive = emissive != glm::vec3(0.0f); m.lit_by_day = m.full_emissive; m.relief = 0.0f;
-}
-void add_quad(game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
-    const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
-    const uint32_t o = uint32_t(m.verts.size());
-    for (glm::vec3 p : { a, b, c, d }) { m.verts.push_back({ p, n, p.x, p.z }); m.bmin = glm::min(m.bmin, p); m.bmax = glm::max(m.bmax, p); }
-    for (uint32_t i : { 0u, 1u, 2u, 0u, 2u, 3u }) m.idx.push_back(o + i);
-}
-void add_box(game::LevelMesh& m, glm::vec3 lo, glm::vec3 hi) {
-    add_quad(m, { lo.x, hi.y, lo.z }, { lo.x, hi.y, hi.z }, { hi.x, hi.y, hi.z }, { hi.x, hi.y, lo.z });
-    add_quad(m, { lo.x, lo.y, hi.z }, { hi.x, lo.y, hi.z }, { hi.x, hi.y, hi.z }, { lo.x, hi.y, hi.z });
-    add_quad(m, { hi.x, lo.y, lo.z }, { lo.x, lo.y, lo.z }, { lo.x, hi.y, lo.z }, { hi.x, hi.y, lo.z });
-    add_quad(m, { lo.x, lo.y, lo.z }, { lo.x, lo.y, hi.z }, { lo.x, hi.y, hi.z }, { lo.x, hi.y, lo.z });
-    add_quad(m, { hi.x, lo.y, hi.z }, { hi.x, lo.y, lo.z }, { hi.x, hi.y, lo.z }, { hi.x, hi.y, hi.z });
-}
-glm::vec2 pit_xz(float x, float z) { return g.pit_at + g.pit_f * x + g.pit_r * z; }
 // (on the pit's concrete: the garages' floor and the strip before them - not the lane, which is the ground's dirt)
 bool in_pit(glm::vec2 p) { const glm::vec2 q = p - g.pit_at; const float z = glm::dot(q, g.pit_r); return g.pit && std::abs(glm::dot(q, g.pit_f)) < g.pit_hx && z > g.slab_z0 && z < g.slab_z1; }
 
@@ -283,101 +262,39 @@ bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// THE CIRCLE'S RING AND THE PIT, into the level's meshes (place_race_track calls this)
+// THE CIRCLE'S RING AND THE PIT are the place package `race_pit` (assets/places/race_pit; 2026-12-13): its model, its
+// colliders and its lamps are streamed by the one loader (package_stream.cpp). They were built here at every start -
+// the ring laid on the ground, the pit piece turned along the pit lane - and that code is now the author's tool
+// (tools/place_pkg/author_main.cpp `race_pit`), which writes the piece's frame and the game's spots into the sidecar
+// as marks. What stays here is reading those marks: where the piece stands (the level's `at`), which way it lies
+// (`frame`), its size (`size`, `slab`, `lane`), and where the people, the crew and the pickup stand (`spot`).
 void VulkanEngine::minigame_place() {
     load_defs();
     if (!g.usable) return;
-    const float wl = rt_.water_level;
-    auto ground = [&](float x, float z) { return track_ground(x, z, wl); };
-    // THE RING: a lit band on the ground as it lies, a post with a lit head at its north side (seen over the cars)
-    {
-        game::LevelMesh ring, post;
-        set_mat(ring, glm::vec3(1.0f, 0.55f, 0.05f), glm::vec3(3.0f, 1.6f, 0.15f));
-        set_mat(post, glm::vec3(0.03f, 0.03f, 0.035f), glm::vec3(0.0f));
-        const int n = 56;
-        const float r1 = g.def.radius, r0 = r1 - 0.24f;
-        for (int i = 0; i < n; ++i) {
-            const float a0 = 6.2831853f * float(i) / float(n), a1 = 6.2831853f * float(i + 1) / float(n);
-            // (a low lit kerb, over the grass: its top, its outer and its inner side)
-            auto P = [&](float a, float r, float up) { const float x = g.circle.x + std::cos(a) * r, z = g.circle.y + std::sin(a) * r; return glm::vec3(x, ground(x, z) + up, z); };
-            add_quad(ring, P(a0, r0, 0.16f), P(a0, r1, 0.16f), P(a1, r1, 0.16f), P(a1, r0, 0.16f));
-            add_quad(ring, P(a0, r1, 0.16f), P(a0, r1, -0.1f), P(a1, r1, -0.1f), P(a1, r1, 0.16f));
-            add_quad(ring, P(a1, r0, 0.16f), P(a1, r0, -0.1f), P(a0, r0, -0.1f), P(a0, r0, 0.16f));
-        }
-        for (int k = 0; k < 4; ++k) {
-            const float a = 0.785398f + 1.570796f * float(k);
-            const float x = g.circle.x + std::cos(a) * (r1 + 0.25f), z = g.circle.y + std::sin(a) * (r1 + 0.25f), y = ground(x, z);
-            add_box(post, { x - 0.05f, y - 0.2f, z - 0.05f }, { x + 0.05f, y + 1.05f, z + 0.05f });
-            add_box(ring, { x - 0.09f, y + 1.05f, z - 0.09f }, { x + 0.09f, y + 1.23f, z + 0.09f });
-        }
-        world_.meshes.push_back(std::move(ring)); world_.meshes.push_back(std::move(post));
-    }
-    // THE PIT
-    auto groups = game::load_mesh_groups("assets/track/pit.mesh");
-    std::ifstream cf("assets/track/pit.col");
-    if (groups.empty() || !cf) { log::warnf("[minigame] assets/track/pit.mesh / pit.col missing - the race without its pit (blender -b --python tools/track/make_pit.py)"); return; }
-    race_track::Near nr;
-    glm::vec2 f(0.0f, -1.0f);
-    float pit_s = -1.0f;
-    if (race_track::nearest(*g.T, kPitAt.x, kPitAt.y, 60.0f, nr)) { race_track::at(*g.T, nr.s, &f); pit_s = nr.s; }
-    g.pit_at = kPitAt; g.pit_f = f; g.pit_r = glm::vec2(-f.y, f.x);
-    struct Box { glm::vec3 lo, hi; };
-    std::vector<Box> boxes;
+    const places::Place* pl = places::home().find("race_pit");
+    const res::Blob col = res::read("pkg:race_pit/pit.col");
+    if (!pl || !pl->has_at || !col.ok) { log::warnf("[minigame] the place package race_pit (assets/places/race_pit: pit.col, its place) is not there - the race without its pit (vibe_placeauthor race_pit)"); return; }
+    g.pit_at = glm::vec2(pl->at.x, pl->at.z); g.pit_y = pl->at.y;
+    bool framed = false;
+    std::istringstream cf{ std::string(col.text()) };
     std::string line;
     while (std::getline(cf, line)) {
         std::istringstream ls(line);
         std::string w; ls >> w;
-        if (w == "size") ls >> g.pit_hx >> g.pit_hz >> g.pit_slab;
+        if (w == "frame") { ls >> g.pit_f.x >> g.pit_f.y; g.pit_r = glm::vec2(-g.pit_f.y, g.pit_f.x); framed = true; }
+        else if (w == "size") ls >> g.pit_hx >> g.pit_hz >> g.pit_slab;
         else if (w == "slab") ls >> g.slab_z0 >> g.slab_z1;
         else if (w == "lane") ls >> g.lane_z;
-        else if (w == "box") { Box b; ls >> b.lo.x >> b.lo.y >> b.lo.z >> b.hi.x >> b.hi.y >> b.hi.z; boxes.push_back(b); }
-        else if (w == "spot") { RaceGame::Spot s; float x = 0.0f, z = 0.0f; ls >> s.name >> x >> z >> s.yaw; s.p = pit_xz(x, z); s.yaw += yaw_of(f) - 1.5707963f; g.spots.push_back(s); }
+        else if (w == "spot") { RaceGame::Spot s; float x = 0.0f, z = 0.0f; ls >> s.name >> x >> z >> s.yaw; s.p = g.pit_at + glm::vec2(x, z); g.spots.push_back(s); }      // (from `at`, in the world: the tool turned them)
     }
-    // ON THE PIT LANE: the piece's lane middle on the lane's (its offset beside the line here; the spots were read in
-    // the old frame - moved with it)
-    if (pit_s >= 0.0f && !g.T->pit_line.empty()) {
-        const float off = race_track::pit_offset(*g.T, pit_s);
-        if (off != 0.0f) {
-            const glm::vec2 at = glm::vec2(race_track::at(*g.T, pit_s).x, race_track::at(*g.T, pit_s).z) + g.pit_r * (off - g.lane_z * (off > 0.0f ? 1.0f : -1.0f));
-            for (RaceGame::Spot& s : g.spots) s.p += at - g.pit_at;
-            g.pit_at = at;
-        }
-    }
-    // (its slab's top a hand over the highest ground under it: the skirt goes down where the land falls away)
-    float y = -1e9f;
-    for (float gx : { -g.pit_hx, 0.0f, g.pit_hx }) for (float gz : { -g.pit_hz, 0.0f, g.pit_hz }) { const glm::vec2 q = pit_xz(gx, gz); y = std::max(y, ground(q.x, q.y)); }
-    g.pit_y = y - 0.02f;
-    size_t tris = 0;
-    for (auto& gr : groups) {
-        const size_t bar = gr.name.find('|');
-        const std::string mat = bar == std::string::npos ? gr.name : gr.name.substr(bar + 1);
-        game::LevelMesh& m = gr.mesh;
-        if (mat == "t_orange") set_mat(m, glm::vec3(0.90f, 0.27f, 0.03f), glm::vec3(0.0f)); else quarry_dress(m, mat, glm::vec3(0.0f));
-        m.bmin = glm::vec3(1e9f); m.bmax = glm::vec3(-1e9f);
-        for (game::LevelVertex& v : m.verts) {
-            const glm::vec2 q = pit_xz(v.p.x, v.p.z), n = g.pit_f * v.n.x + g.pit_r * v.n.z;
-            v.p = glm::vec3(q.x, g.pit_y + v.p.y, q.y); v.n = glm::vec3(n.x, v.n.y, n.y);
-            m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
-        }
-        tris += m.idx.size() / 3;
-        world_.meshes.push_back(std::move(m));
-    }
-    auto solid = [&](glm::vec3 lo, glm::vec3 hi) {
-        glm::vec2 a(1e9f), b(-1e9f);
-        for (float gx : { lo.x, hi.x }) for (float gz : { lo.z, hi.z }) { const glm::vec2 q = pit_xz(gx, gz); a = glm::min(a, q); b = glm::max(b, q); }
-        world_.aabbs.push_back({ glm::vec3(a.x, g.pit_y + lo.y - (lo.y <= 0.001f ? 0.3f : 0.0f), a.y), glm::vec3(b.x, g.pit_y + hi.y, b.y) });
-    };
-    for (const Box& b : boxes) solid(b.lo, b.hi);
-    // (the slab itself, in strips: something to stand and drive on where the land is lower than it)
-    for (int i = 0; i < 10; ++i) solid({ -g.pit_hx + 2.0f * g.pit_hx * float(i) / 10.0f, -0.9f, g.slab_z0 }, { -g.pit_hx + 2.0f * g.pit_hx * float(i + 1) / 10.0f, g.pit_slab, g.slab_z1 });
-    for (const char* n : { "bay1", "bay3" }) if (const RaceGame::Spot* s = spot(n)) lamp_lights_.push_back(glm::vec3(s->p.x, g.pit_y + 3.3f, s->p.y));
+    if (!framed) { log::warnf("[minigame] pkg:race_pit/pit.col has no `frame` line - the race without its pit (vibe_placeauthor race_pit)"); g.spots.clear(); return; }
     g.pit = true;
     // the people's places
     for (int i = 0; i < kRacers; ++i) { char n[16]; std::snprintf(n, sizeof(n), "driver%d", i); if (const RaceGame::Spot* s = spot(n)) { g.people[size_t(i)].home = s->p; g.people[size_t(i)].home_yaw = s->yaw; } }
     for (int i = 0; i < kCrew; ++i) { char n[16]; std::snprintf(n, sizeof(n), "crew%d", i); if (const RaceGame::Spot* s = spot(n)) { g.people[size_t(kRacers + i)].home = s->p; g.people[size_t(kRacers + i)].home_yaw = s->yaw; } }
     for (Person& P : g.people) { P.pos = glm::vec3(P.home.x, 0.0f, P.home.y); P.yaw = P.home_yaw; }
     if (const RaceGame::Spot* s = spot("pickup")) { g.truck.home = s->p; g.truck.home_yaw = s->yaw; g.truck.pos = glm::vec3(s->p.x, 0.0f, s->p.y); g.truck.yaw = s->yaw; }
-    log::infof("[minigame] the pit at (%.2f, %.2f), along (%.4f, %.4f): %zu triangles, %zu colliders, %zu spots; slab at %.2f m, its concrete %.1f .. %.1f m across", double(g.pit_at.x), double(g.pit_at.y), double(f.x), double(f.y), tris, boxes.size() + 10, g.spots.size(), double(g.pit_y + g.pit_slab), double(g.slab_z0), double(g.slab_z1));
+    log::infof("[minigame] the pit at (%.2f, %.2f), along (%.4f, %.4f): the package race_pit, %zu spots; slab at %.2f m, its concrete %.1f .. %.1f m across", double(g.pit_at.x), double(g.pit_at.y), double(g.pit_f.x), double(g.pit_f.y), g.spots.size(), double(g.pit_y + g.pit_slab), double(g.slab_z0), double(g.slab_z1));
 }
 
 namespace {

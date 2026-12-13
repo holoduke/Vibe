@@ -769,6 +769,10 @@ def write_site_col(path):
         # (the place package launch_site since 2026-12-10: the colliders that were written in rocket.cpp - the apron, the
         #  mount's six legs, the table's ring of twelve, the tower, the four mast posts; MZ is the table's height)
         f.write('box -70 -2.5 -70 70 0.35 70\n')
+        # (the apron is paving cars drive on - `open`: its solid is the box above - and no grass grows on it or on its
+        #  gravel skirt, 1.7 m wide: rocket.cpp place_parking said both until 2026-12-13)
+        f.write('pad -70 -70 70 70 0.35 0.35 open\n')
+        f.write('nograss -71.5 -71.5 71.5 71.5\n')
         for k in range(6):
             a = 6.2831853 * (k + 0.5) / 6.0; x, z = 7.8 * math.cos(a), -7.8 * math.sin(a)
             f.write('box %.3f 0 %.3f %.3f %.3f %.3f\n' % (x - 1.6, z - 1.6, x + 1.6, 20.0 - 3.6, z + 1.6))

@@ -6,6 +6,7 @@
 #include "engine/place_package.h"
 #include "engine/place_plots.h"
 #include "engine/place_roads.h"
+#include "engine/terrain.h"
 #include "engine/world_places.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -609,8 +610,8 @@ int lines_of(const std::string& path, const char* word) {
 }  // namespace
 
 // WHAT EACH PLACE HAD BEFORE THE MOVE, counted in the old folders on 2026-12-13: nothing was lost on the way, and each
-// file is one its manifest names (the two of the launch site that are not - the control house's doors and the gate's
-// guards, in frames of their own - are said so in its manifest and listed here with no kind).
+// file is one its manifest names (the control house's doors and the gate's guards, in frames of their own, were the
+// two that were not: since the same day they are the packages control_house and launch_gate).
 TEST_CASE("package side files: every place has the doors, people, shelves and lights it had", "[package][pkgside]") {
     struct Row { const char* id; const char* kind; const char* file; const char* word; int n; };
     const Row rows[] = {
@@ -622,8 +623,8 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         { "houses", "doors", "villas.doors", "door", 4 },
         { "launch_site", "doors", "site.doors", "door", 1 },          { "launch_site", "lights", "site.lights", "*", 72 },
         { "launch_site", "nav", "site.nav", "node", 29 },             { "launch_site", "nav", "site.nav", "spot", 54 },
-        { "launch_site", "", "house.doors", "door", 1 },              { "launch_site", "", "gate.nav", "node", 5 },
-        { "launch_site", "", "gate.nav", "spot", 5 },
+        { "control_house", "doors", "house.doors", "door", 1 },       { "launch_gate", "nav", "gate.nav", "node", 5 },
+        { "launch_gate", "nav", "gate.nav", "spot", 5 },
         { "tower", "doors", "tower.doors", "door", 2 },
         { "hospital", "doors", "hospital.doors", "door", 12 },        { "hospital", "nav", "people.nav", "node", 4 },
         { "hospital", "nav", "people.nav", "spot", 6 },
@@ -658,7 +659,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         REQUIRE(place_package::make_record(dir, rec, &err));
         REQUIRE(rec.doors);
     }
-    REQUIRE(with_doors == 10);
+    REQUIRE(with_doors == 11);      // (2026-12-13, later: the control house is a package of its own - eleven)
     // ... and no constant stands in for the level: a place it does not have is (0, 0, 0), "not there".
     REQUIRE(R.origin("nowhere") == glm::vec3(0.0f));
     REQUIRE(R.origin("service_station") == R.find("service_station")->at);
@@ -672,6 +673,8 @@ TEST_CASE("package side files: the old folders' paths are named nowhere", "[pack
         { "office", "office.doors" }, { "office", "office.nav" }, { "houses", "villas.doors" },
         { "rocket", "gate.nav" }, { "rocket", "house.doors" }, { "rocket", "site.doors" }, { "rocket", "site.lights" }, { "rocket", "site.nav" },
         { "tower", "tower.doors" }, { "hospital", "hospital.doors" }, { "hospital", "people.nav" }, { "church", "chapel.doors" },
+        // (2026-12-13, later - the places that were built in code: their models moved into their packages)
+        { "rocket", "house.mesh" }, { "signal", "gate_site.mesh" }, { "places/launch_site", "house.doors" }, { "places/launch_site", "gate.nav" },
     };
     std::vector<std::string> paths;
     for (const auto& r : retired) {
@@ -693,4 +696,108 @@ TEST_CASE("package side files: the old folders' paths are named nowhere", "[pack
             for (const std::string& p : paths) { INFO(it->path().generic_string() << " names " << p); REQUIRE(s.find(p) == std::string::npos); }
         }
     REQUIRE(read > 500);
+}
+
+// THE PLACES THAT WERE BUILT IN CODE AT EVERY START ARE PACKAGES (2026-12-13, agent "pkg2"; docs/ARCHITECTURE.md "Step
+// P"): the control house and its path, the launch site's car park, access road, fence and gate, the castle's car park,
+// the mini game's ring and pit. tools/place_pkg/author_main.cpp (vibe_placeauthor) is the code that built them, moved
+// to the author's desk. WHAT THE CODE MADE, counted in it on the day of the move (and seen in a game of that day:
+// VIBE_DUMP_SOLIDS, before against after) - nothing was lost on the way.
+TEST_CASE("places from code: each package holds the solids, bays, lamps and marks the code made", "[package][pkgcode]") {
+    struct Row { const char* id; const char* file; const char* word; int n; };
+    const Row rows[] = {
+        // the control house: twelve colliders typed in, its roof; the step onto the apron; the button's mark
+        { "control_house", "house.col", "box", 12 },    { "control_house", "house.col", "shelter", 1 },   { "control_house", "house.col", "button", 1 },
+        { "control_house", "path.col", "box", 1 },      { "control_house", "path.col", "nograss", 30 },
+        // the car park: the slab, 52 pieces of road, 9 runs of fence, 3 lamp posts; 42 bays; the slab and the road as paving
+        { "launch_car_park", "car_park.col", "box", 65 },    { "launch_car_park", "car_park.col", "bay", 42 },     { "launch_car_park", "car_park.col", "light", 3 },
+        { "launch_car_park", "car_park.col", "pad", 53 },    { "launch_car_park", "car_park.col", "nograss", 4 },
+        // the gate: its walls, columns, booths and barrier housings, both sides
+        { "launch_gate", "gate.col", "box", 8 },        { "launch_gate", "gate.col", "nograss", 1 },
+        // the castle's car park: the slab, five kerbs, eighteen pieces of the bell mouth's, two lamp posts, the board
+        { "castle_car_park", "slab.col", "box", 27 },   { "castle_car_park", "slab.col", "light", 2 },    { "castle_car_park", "slab.col", "pad", 1 },
+        { "castle_car_park", "castle_car_park.col", "bay", 16 },
+        // the pit: the piece's 80 boxes and its slab in ten strips; two lamps; its frame and the game's sixteen spots
+        { "race_pit", "pit.col", "box", 90 },           { "race_pit", "pit.col", "light", 2 },            { "race_pit", "pit.col", "frame", 1 },
+        { "race_pit", "pit.col", "spot", 16 },          { "race_pit", "pit.col", "size", 1 },             { "race_pit", "pit.col", "circle", 1 },
+        // the launch site's apron: paving, bare of grass (it was two lines of the car park's code)
+        { "launch_site", "site.col", "pad", 1 },        { "launch_site", "site.col", "nograss", 1 },
+    };
+    for (const Row& r : rows) {
+        INFO(r.id << " " << r.file << " " << r.word);
+        const std::string dir = std::string(VIBE_SOURCE_DIR "/assets/places/") + r.id;
+        place_package::Package p;
+        std::string err;
+        REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
+        REQUIRE(std::count(p.cols.begin(), p.cols.end(), std::string(r.file)) == 1);
+        REQUIRE(lines_of(dir + "/" + r.file, r.word) == r.n);
+    }
+    // every one of them has its place in the level, with an `at`: where the loader stands it and what behaviour asks
+    const places::Registry& R = places::home();
+    for (const char* id : { "control_house", "launch_car_park", "launch_gate", "castle_car_park", "race_pit" }) {
+        INFO(id);
+        const places::Place* pl = R.find(id);
+        REQUIRE(pl); REQUIRE(pl->has_at);
+    }
+    // THE MARKS BEHAVIOUR GOES BY, where the code had them: the control house 88 m west and 14 m north of the pad, 3 cm
+    // under the terrace (its floor's underside); the gate on the access road's axis, 50 m east of the car park.
+    const glm::vec3 pad = R.origin("launch_site");
+    REQUIRE(pad == glm::vec3(kLaunchSiteX, kLaunchSiteH, kLaunchSiteZ));
+    const glm::vec3 house = R.origin("control_house"), gate = R.origin("launch_gate"), park = R.origin("launch_car_park");
+    REQUIRE(glm::distance(house, pad + glm::vec3(-88.0f, -0.03f, -14.0f)) < 0.002f);
+    REQUIRE(std::abs(gate.x - (pad.x + 120.0f)) < 0.002f); REQUIRE(std::abs(gate.z - (pad.z - 96.0f)) < 0.002f);
+    REQUIRE(gate.y > pad.y + 0.1f); REQUIRE(gate.y < pad.y + 0.5f);      // (on the road's top, between the car park's level and the coast road's)
+    REQUIRE(glm::distance(park, pad + glm::vec3(48.0f, 0.35f, -88.0f)) < 0.002f);
+    // the castle's car park: the slab's middle and top, as the lane's end gives it (highway::lane_end + 3 cm) to half a centimetre
+    const places::Place* cp = R.find("castle_car_park");
+    REQUIRE(cp->at.x == 0.5f * (kCastlePark[0] + kCastlePark[2])); REQUIRE(cp->at.z == 0.5f * (kCastlePark[1] + kCastlePark[3]));
+    // a bay of the launch car park, from its `at`: on the slab (44 x 36 m), at its top
+    {
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/launch_car_park/car_park.col"));
+        std::string line; int bays = 0;
+        while (std::getline(in, line)) {
+            glm::vec3 p; float yaw = 0.0f, toward = 0.0f;
+            if (std::sscanf(line.c_str(), "bay %f %f %f %f %f", &p.x, &p.y, &p.z, &yaw, &toward) != 5) continue;
+            ++bays;
+            REQUIRE(std::abs(p.x) < 22.0f); REQUIRE(std::abs(p.z) < 18.0f); REQUIRE(p.y == 0.0f);
+        }
+        REQUIRE(bays == 42);
+    }
+    // the launch button's mark: on the console, 1.39 m over the house's `at` (make_rocket.py BUTTON)
+    {
+        const std::string t = slurp(std::string(VIBE_SOURCE_DIR "/assets/places/control_house/house.col"));
+        const size_t at = t.find("\nbutton ");
+        REQUIRE(at != std::string::npos);
+        glm::vec3 b(0.0f);
+        REQUIRE(std::sscanf(t.c_str() + at + 1, "button %f %f %f", &b.x, &b.y, &b.z) == 3);
+        REQUIRE(glm::distance(b, glm::vec3(2.55f, 1.39f, 0.0f)) < 0.001f);
+    }
+    // the pit's frame is a direction, and every person of the game has a spot
+    {
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/race_pit/pit.col"));
+        std::string line, names;
+        glm::vec2 f(0.0f);
+        while (std::getline(in, line)) {
+            char nm[32] = {}; float x = 0.0f, z = 0.0f, yaw = 0.0f;
+            if (std::sscanf(line.c_str(), "frame %f %f", &f.x, &f.y) == 2) continue;
+            if (std::sscanf(line.c_str(), "spot %31s %f %f %f", nm, &x, &z, &yaw) == 4) { names += std::string(" ") + nm; REQUIRE(std::hypot(x, z) < 20.0f); }
+        }
+        REQUIRE(std::abs(glm::length(f) - 1.0f) < 1e-3f);
+        for (const char* nm : { " driver0", " crew0", " pickup", " bay1", " bay3" }) { INFO(nm); REQUIRE(names.find(nm) != std::string::npos); }
+    }
+}
+
+// `pad .. open`: paving cars drive on whose solid is the sidecar's own boxes (a slab whose edge dives under a road -
+// the castle's car park; the launch site's apron). The manifest parses with the files that say it.
+TEST_CASE("places from code: an open pad is in a sidecar beside the box that is its solid", "[package][pkgcode]") {
+    for (const char* f : { "launch_car_park/car_park.col", "castle_car_park/slab.col", "launch_site/site.col" }) {
+        INFO(f);
+        std::ifstream in(std::string(VIBE_SOURCE_DIR "/assets/places/") + f);
+        std::string line; int open = 0, boxes = 0;
+        while (std::getline(in, line)) {
+            if (line.rfind("pad ", 0) == 0) { REQUIRE(line.find(" open") != std::string::npos); ++open; }
+            if (line.rfind("box ", 0) == 0) ++boxes;
+        }
+        REQUIRE(open >= 1); REQUIRE(boxes >= open);
+    }
 }

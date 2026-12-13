@@ -1,0 +1,5 @@
+# THE DIRT TRACK'S PIT on its pit lane, and the mini game's start circle. `at`: the pit piece's middle on the lane, its slab's foot.
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place race_pit
+  shape rect 1346.94 2266.41 1363.28 2310.10
+  at 1355.109 75.928 2279.520

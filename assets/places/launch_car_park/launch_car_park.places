@@ -1,0 +1,5 @@
+# THE LAUNCH SITE'S CAR PARK east of the pavilion, its access road to the coast road, the site's fence. `at`: the slab's middle, its top.
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place launch_car_park
+  shape rect 1526.00 724.00 1570.00 760.00
+  at 1548.000 36.350 742.000

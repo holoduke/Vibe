@@ -1,0 +1,36 @@
+# THE LAUNCH SITE'S CONTROL HOUSE - a place package (engine/place_package.h; a working copy: no checksums). It was code
+# until 2026-12-13 (vk_engine/places/rocket.cpp place_house, place_house_path: the model read at start-up, twelve
+# colliders typed in, the path built on the ground at every start). house.mesh: tools/rocket/make_rocket.py; house.col,
+# path.mesh, path.col, control_house.places: `vibe_placeauthor control_house` (tools/place_pkg/author_main.cpp - run it
+# again when the land or the model changes). control_house_far.mesh: `vibe_placepack assets/places/control_house --far 800`.
+# Behaviour, hooked by the id in code (places/rocket.cpp): the launch button (house.col `button`), the room's light.
+# The other planets' sites stand the same model with the same sidecar on their own ground (places/sites.cpp).
+vibe-place 2
+id control_house
+version 1
+places control_house.places
+stream far  control_house_far.mesh read 6000 free 7000
+stream main house.mesh read 900 free 1100
+stream path path.mesh  read 900 free 1100
+level near in 700 out 800 draw main:* path:*
+level far draw far:*
+col house.col
+col path.col
+doors house.doors
+# materials: what the level's table said (vk_engine/places/rocket.cpp kMats) for the rows this model uses; path_*: the way in
+material concrete_w 24 0.96 0.95 0.93 tile 2
+material floor 5 0.62 0.62 0.6 tile 2 own 0.05 0.05 0.045
+material wall_in -1 0.62 0.62 0.58 own 0.1 0.1 0.09
+material steel_dark -1 0.06 0.064 0.072
+material roof 24 0.42 0.42 0.42 tile 2
+material console -1 0.42 0.44 0.46 own 0.06 0.065 0.07
+material console_top -1 0.06 0.06 0.07
+material screen -1 0.1 0.6 0.35 glow 0.5 2.6 1.5
+material hazard -1 0.8 0.56 0.04
+material button -1 0.85 0.04 0.03 glow 3.6 0.1 0.06
+material steel_grey -1 0.4 0.42 0.45
+material white -1 0.84 0.85 0.86
+material lamp -1 1 0.96 0.86 glow 3.4 3.2 2.7
+material lamp_in -1 1 0.96 0.88 glow 5 4.7 4
+material path_slab 24 0.92 0.91 0.88
+material path_grit 33 0.82 0.76 0.66

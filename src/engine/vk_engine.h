@@ -2331,7 +2331,6 @@ private:
     void      destroy_sites();
     bool      site_here() const;                 // the slot's content exists where the engine is now
     void      place_house(game::Level& lv, glm::vec3 hp);    // (rocket.cpp)
-    void      place_house_path(glm::vec3 hp);                // (rocket.cpp) the control house's slab and path
     std::vector<glm::vec4> room_lights_;         // rooms' ceiling lamps of buildings in the home world (position, strength): lit day and night
     void      place_office();                    // (rocket.cpp) the pavilion by the launch pad
     void      place_gasstation();                // (rocket.cpp) the service station on the coast highway (tools/gasstation)
@@ -2353,9 +2352,7 @@ private:
     struct DrivePad { float x0, z0, x1, z1, h0, h1; };
     std::vector<DrivePad> drive_pads_;
     std::vector<glm::vec4> parking_bays_;        // the car park's bays: x, y, z of the middle, w = yaw
-    void      place_parking();
     void      place_bridges();                   // (bridges.cpp)
-    void      place_castle_parking();            // (rocket.cpp) the car park at the castle lane's end
     std::vector<glm::vec4> home_grass_mown_;     // ... and where it is MOWN: a garden's lawn, a green (the same rectangles; short turf - veg_stream.cpp, tuft_place.comp)
     std::vector<glm::vec4> home_grass_cuts_;     // home's chart: where no grass may grow beyond the home tile (min x, min z, max x, max z)
     // Fields of the flowering meadow (plant_gpu.cpp, tuft_place.comp; at most four): x, z of the

@@ -190,6 +190,24 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 player_.pitch = glm::clamp(player_.pitch + glm::radians(pitch) * frame_dt, -1.4f, 1.4f);
             }
         }
+        // VIBE_DUMP_SOLIDS=<file>: every 500 frames, what stands solid and what is laid on the ground round the home -
+        // the level's colliders (L) and the place packages' (P), the paving cars drive on (D), the grass cuts (G), the
+        // lamps (A), the car park's bays (B), the roofs (S), the launch site's marks (M) - to <file>_<frame>.txt. A place
+        // moved from code into a package is compared with this, before against after (2026-12-13, agent "pkg2").
+        if (static const char* ds = std::getenv("VIBE_DUMP_SOLIDS"); ds && frame_number_ > 0 && frame_number_ % 500 == 0 && globe::current().home) {
+            if (FILE* fp = std::fopen((std::string(ds) + "_" + std::to_string(frame_number_) + ".txt").c_str(), "w")) {
+                for (const collision::AABB& b : world_.aabbs) std::fprintf(fp, "L %.3f %.3f %.3f %.3f %.3f %.3f\n", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+                for (const collision::AABB& b : pkg_colliders_own()) std::fprintf(fp, "P %.3f %.3f %.3f %.3f %.3f %.3f\n", b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+                for (const auto& d : drive_pads_) std::fprintf(fp, "D %.3f %.3f %.3f %.3f %.3f %.3f\n", d.x0, d.z0, d.x1, d.z1, d.h0, d.h1);
+                for (const glm::vec4& c : home_grass_cuts_) std::fprintf(fp, "G %.3f %.3f %.3f %.3f\n", c.x, c.y, c.z, c.w);
+                for (const glm::vec3& l : lamp_lights_) std::fprintf(fp, "A %.3f %.3f %.3f\n", l.x, l.y, l.z);
+                for (const glm::vec4& b : parking_bays_) std::fprintf(fp, "B %.3f %.3f %.3f %.4f\n", b.x, b.y, b.z, b.w);
+                for (const Shelter& s : shelters_) std::fprintf(fp, "S %.3f %.3f %.3f %.3f %.3f\n", s.lo.x, s.lo.y, s.hi.x, s.hi.y, s.top);
+                std::fprintf(fp, "M gate %.3f %.3f %.3f\nM house %.3f %.3f %.3f\nM button %.3f %.3f %.3f\n", launch_gate_.x, launch_gate_.y, launch_gate_.z,
+                             launch_house_.x, launch_house_.y, launch_house_.z, launch_button_.x, launch_button_.y, launch_button_.z);
+                std::fclose(fp);
+            }
+        }
         // VIBE_LOG_LOOK=1: once, the ground point the camera looks at, the ground round it and
         // the highway beside it (for placing things "where I am looking").
         if (static const bool log_look = std::getenv("VIBE_LOG_LOOK") != nullptr; log_look && frame_number_ == 30) {

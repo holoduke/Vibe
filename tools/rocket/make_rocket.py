@@ -6,7 +6,7 @@
 #                pad_kit.py (the apron's rim, flame deflector, tank farm, pipe rack, deluge ring,
 #                cabinets, hydrants) (origin: pad centre at ground level)
 #   site.col     the ground equipment's colliders
-#   house.mesh   the control house with the launch button (origin: floor centre at ground level)
+#   house.mesh   (assets/places/control_house) the control house with the launch button (origin: floor centre at ground level)
 #   hull.png / hull_h.png, concrete.png / concrete_h.png   colour + height (the game derives the
 #                normal maps from the heights)
 #   rocket.blend the same geometry as Blender objects, to look at
@@ -144,7 +144,7 @@ def disc(g, c, z, r0, r1, seg=32, up=True):
 
 def write_mesh(name):
     global G
-    with MeshParts(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', name + '.mesh') if name == 'site' else os.path.join(OUT, name + '.mesh')) as f:      # (the site: the place package launch_site since 2026-12-10)
+    with MeshParts(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', name + '.mesh') if name == 'site' else os.path.join(os.path.dirname(OUT), 'places', 'control_house', name + '.mesh') if name == 'house' else os.path.join(OUT, name + '.mesh')) as f:      # (the site: the place package launch_site since 2026-12-10)
         for g, v in G.items():
             f.group(g, len(v) // 3)
             for p, n, uv in v:
@@ -594,7 +594,7 @@ build_house(); write_mesh('house')
 for (lst, nm, title) in ((HOUSE_DOORS, 'house', 'the control house'), (SITE_DOORS, 'site', 'the launch site (origin: the pad)')):
     DOORS[:] = []
     for a in lst: put_door(*a)
-    write_doors(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', nm + '.doors'), title + ': its doors (tools/rocket/make_rocket.py)')
+    write_doors(os.path.join(os.path.dirname(OUT), 'places', 'control_house' if nm == 'house' else 'launch_site', nm + '.doors'), title + ': its doors (tools/rocket/make_rocket.py)')
 make_hull(); make_concrete()
 if not os.environ.get('VIBE_KIT_NO_ATLAS'): paint_atlas()      # (assets/rocket/kit_*.png: gse_kit.py)
 with open(os.path.join(os.path.dirname(OUT), 'places', 'launch_site', 'site.lights'), 'w') as f:      # (the engine's frame: x, z, -y)

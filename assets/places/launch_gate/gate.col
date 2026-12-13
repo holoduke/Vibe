@@ -1,0 +1,12 @@
+# The sidecar (engine/place_package.h) - from the place's `at`, game space (x east, y up, z south). Written by
+# vibe_placeauthor (tools/place_pkg/author_main.cpp): not by hand.
+# the gate's solids (tools/signal/make_gate.py's numbers); its model: gate.mesh
+box 0.300 -0.600 -14.600 0.850 1.100 -4.300
+box 8.700 -0.600 -4.950 9.300 5.000 -4.350
+box 4.900 -0.600 -5.650 7.300 2.500 -3.950
+box 3.680 -0.600 -4.070 4.120 1.100 -3.630
+box 0.300 -0.600 4.300 0.850 1.100 14.600
+box 8.700 -0.600 4.350 9.300 5.000 4.950
+box 4.900 -0.600 3.950 7.300 2.500 5.650
+box 3.680 -0.600 3.630 4.120 1.100 4.070
+nograss -0.500 -15.000 9.800 15.000

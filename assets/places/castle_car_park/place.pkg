@@ -5,9 +5,24 @@
 vibe-place 2
 id castle_car_park
 version 1
-stream main castle_car_park.mesh read 500 free 650
-level near in 400 out 460 draw main:* cars
+stream far  castle_car_park_far.mesh read 6000 free 7000
+stream main castle_car_park.mesh read 900 free 1100
+# THE SLAB, ITS KERBS, THE BELL MOUTH'S, THE LAMPS AND THE BOARD (2026-12-13: they were built in code at every start -
+# vk_engine/places/rocket.cpp place_castle_parking; now `vibe_placeauthor castle_car_park`, tools/place_pkg/author_main.cpp,
+# writes slab.mesh, kerbs.mesh and slab.col). `joins`: the slab's east edge dives under the lane the ground draws
+# (engine/road_joins.h "castle_gate") - one surface, no lip. castle_car_park_far.mesh: `vibe_placepack assets/places/castle_car_park --far 800`.
+stream slab  slab.mesh  read 900 free 1100 joins
+stream kerbs kerbs.mesh read 900 free 1100
+level near in 700 out 800 draw main:* slab:* kerbs:* cars
+level far draw far:*
 col castle_car_park.col
+col slab.col
+material asphalt 32 0.92 0.92 0.92
+material kerb 24 1 1 1
+material steel -5 0.3 0.31 0.33
+material lamp -1 1 0.96 0.86 glow 2.6 2.4 2
+material sign -1 0.04 0.16 0.55
+material letter -1 0.8 0.8 0.77
 # A parked car in four bays in nine, each drawn within 150 m.
 parked take 0.45 0.45 with main within 150 180
 material stop 24 0.86 0.86 0.84 tile 2.0

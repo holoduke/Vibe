@@ -12541,8 +12541,9 @@ batch 1 of 6, the loose files. **The package format's number stays 2** - three m
   level file (`at .. stored ..`: on the stored heights, as its model - the chapel), then the designs' doors on their
   plots; a package that arrives late goes through the same function. A door's name is `<package id> #<n>` (the pump
   house's were `pad #0`, now `launch_site #0`; keys on the wire are made of the names on both sides alike - the
-  protocol is unchanged). STILL IN CODE, two rows: the control house's doors (`pkg:launch_site/house.doors` at the
-  engine's `launch_house_`) and the castle keep's (`assets/doors/castle.doors`) - neither is a package yet.
+  protocol is unchanged). STILL IN CODE, one row: the castle keep's (`assets/doors/castle.doors`) - the castle is
+  not a package. (The control house's was the other for a few hours: the package `control_house` since "Step P",
+  its door `control_house #0`.)
 - **Shelves** (`places/shop_goods.cpp`): the mart's and the shopping centre's shelf files by `file_of("shelf")`.
   **Lights** (`places/rocket.cpp`): the pad's by `file_of("lights")`.
 - **People** (`npc_world.cpp`, `people/nav_glue.cpp`, `people/ragdoll.cpp` - the other session's files): only the path
@@ -12565,9 +12566,67 @@ batch 1 of 6, the loose files. **The package format's number stays 2** - three m
 - **Tests** `[pkgside]` (`tests/test_package_levels.cpp`): the three lines parse; every place has the doors, sites,
   shelves and lights it had before the move, counted then, each in its manifest; a package with doors has an `at`
   and a record that says so; no file under `src/`, `tools/`, `tests/` or `shaders/` names a retired path.
-- **Left for the next batches**: the control house, the launch site's car park, fence and gate, the castle's car
-  park and the pit as packages (then `house.doors` and `gate.nav` get manifests, and `kLaunchSite*` can go from
-  `rocket.cpp`); the people's sites by the manifests' `nav` lines.
+- **Left for the next batches**: the people's sites by the manifests' `nav` lines. (The control house, the launch
+  site's car park, fence and gate, the castle's car park and the pit: "Step P" below, the same day.)
+
+### Step P: the places that were built in code at every start are packages (2026-12-13, agent "pkg2")
+
+Batch 2 of "make all objects go through our loading system": four things `rocket.cpp` and `race_game.cpp` built box
+by box at every start, on the ground as the road builder and the land's formula give it.
+
+| what | was | now |
+|---|---|---|
+| the control house, its slab and gravel path | `place_house` (12 colliders typed in), `place_house_path` | `assets/places/control_house`: `house.mesh` (moved from `assets/rocket`), `house.col`, `path.mesh`, `path.col`, `house.doors` |
+| the launch site's car park, access road and its mouth, the fence | `place_parking` (270 lines) | `assets/places/launch_car_park`: `car_park.mesh`, `road.mesh` (`joins`), `fence.mesh` (a `detail`), `car_park.col`, `car_park.paint` |
+| the site's gate building | `place_parking` | `assets/places/launch_gate`: `gate.mesh` (moved from `assets/signal/gate_site.mesh`), `gate.col`, `gate.nav` |
+| the castle car park's slab, kerbs, bell mouth, lamps, board | `place_castle_parking` | the package it had: `slab.mesh` (`joins`), `kerbs.mesh`, `slab.col` beside the stops, bays and paint |
+| the mini game's ring and the pit | `minigame_place` | `assets/places/race_pit`: `pit.mesh` (the piece turned along the pit lane), `ring.mesh`, `pit.col` |
+
+- **The author's tool is that code**: `vibe_placeauthor [<place> ..]` (`tools/place_pkg/author_main.cpp`; it links the
+  engine as `vibe_roadbake` does, so the roads and the land it fits things to are the game's own). It writes each
+  package's `.mesh`, `.col`, `.paint` and `<id>.places` from the place's `at` and prints the manifest's `material`
+  lines from the game's tables (`rocket.cpp kMats`, `quarry.cpp kQMats`); the manifests are kept by hand. RUN IT AGAIN
+  after a change to the road builder, the land's formula, the level file, the track or one of the models, then
+  `vibe_placepack <folder> --far 800` for the far stand-ins and `vibe_roadbake` (a package's places are inputs of the
+  road bake). It builds for the settings' defaults: water 20.9 m, 18 octaves of ground (the code read the player's
+  own settings - a ground detail setting other than the default moved the path and the road a few centimetres).
+- **The format gained one word**: `pad x0 z0 x1 z1 h0 h1 open` - paving cars drive on that the loader does NOT make
+  solid tile by tile: its solid is the sidecar's own boxes, as deep and as high as the code had them (the castle
+  slab's solid top lies 6 cm under the lane the ground draws over its edge). The launch site's apron is such a pad in
+  `launch_site/site.col` now, with its `nograss` line (they were two lines of the car park's code).
+- **Marks in a sidecar** (lines the loader skips, read by the place's own code): `button x y z` in `house.col` (the
+  launch button's top: `rocket.cpp`), `frame`, `size`, `slab`, `lane`, `spot <name> x z yaw` and `circle` in
+  `race_pit/pit.col` (`race_game.cpp`: which way the pit lies, where drivers, crew and pickup stand). The car park's
+  `bay` lines are the players' cars' bays (`parking_bays_`). The gate is a place of its own, so `launch_gate_` -
+  what the other session's `gates.cpp` and `npc_world.cpp` go by - is simply the level's `at` of `launch_gate`.
+- **What is left in `rocket.cpp`** of the site: `place_house` stands the control house's model and sidecar on a site
+  of another planet (`sites.cpp`); `place_launch_site` reads the places and marks. `terrain.h`'s `kLaunchSite*` is no
+  longer read by `rocket.cpp` at all - the pad's position is the level's. The constants stay for the rules that read
+  them: the coast road's plan (`highway.cpp`), the terrace and its shader twin (`terrain.cpp`, `world_map.glsl`),
+  the flower field and the planting's keep-outs, and the author's tool. `kCastlePark` stays for the terrace
+  (`world.cpp`) and the tool.
+- **Far stand-ins**: every one of the five has a `<id>_far.mesh` (the old code's meshes went through the places
+  stream, which made far versions itself). The fence - 30 000 triangles of thin bars - is a `detail`, drawn within
+  800 m only.
+- **Seen before against after** in a game on the test machine (`VIBE_DUMP_SOLIDS`, new: every 500 frames the
+  level's and the packages' colliders, the pads, grass cuts, lamps, bays, roofs and the launch site's marks to a
+  file): 497 + 36 + 137 solid boxes round the launch site, the castle's car park and the pit, the same boxes to the
+  centimetre; 64 + 1 pads, 55 + 1 grass cuts, 42 bays, the gate, the house and the button where they were. The seven
+  lamps are the packages' `light` lines (they light at night as every package's). One thing looks different: the
+  access road's edge lines round the mouth's corners are paint now and show on the coast road's asphalt - as a mesh
+  they were fitted under it.
+- **Tests** `[pkgcode]` (`tests/test_package_levels.cpp`): each package holds the solids, bays, lamps and marks the
+  code made, counted on the day; the places and marks stand where the code had them; an open pad lies beside the
+  box that is its solid. `[pkgside]` knows the control house's doors and the gate's guards in their new packages.
+- **Not done**: the people's sites are still added by name in `npc_world.cpp` (the gate's moved with one path
+  string); `assets/track/pit.mesh` / `pit.col` stay where `make_pit.py` writes them, as the tool's source - the game
+  no longer reads them; the new packages have no navmesh (`vibe_navbake`) - people walked there by their sites
+  before, and still do.
+- **Next (the dirt track)**: `places/race_track.cpp` still sets the track's walls, boards, posts, bales, gantry and
+  paddock in code, and `race_track::delta` is its ground. As a package it needs what the pit needed and more: a model
+  that follows a line (the tool can bake it - `vibe_placeauthor` already loads the track), the tyre walls and what
+  breaks as data, the grid slots and gates as marks, and the track's ground as the package's own `ground` rule or a
+  streamed height tile.
 
 ### The streamed highways: measured, the bake planned in detail (2026-12-10, agent "planet"; NOT built)
 (2026-12-10, agent "roads": (a) and (b) are built - "Highways as data: the bake, and roads by id" below.)

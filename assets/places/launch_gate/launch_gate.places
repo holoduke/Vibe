@@ -1,0 +1,5 @@
+# THE LAUNCH SITE'S GATE on its access road, 50 m from the car park: a portal, two booths, barriers, flank walls. `at`: the road's top on its axis.
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place launch_gate
+  shape rect 1619.50 719.00 1629.80 749.00
+  at 1620.000 36.320 734.000

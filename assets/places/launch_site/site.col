@@ -71,6 +71,8 @@ box -22.150 0.350 -66.150 -21.850 1.150 -65.850
 box 13.850 0.350 -66.150 14.150 1.150 -65.850
 # (2026-12-10, the package: the colliders that were written in rocket.cpp place_launch_site - apron, mount legs, the table ring, the tower, the four mast posts)
 box -70 -2.5 -70 70 0.35 70
+pad -70 -70 70 70 0.35 0.35 open
+nograss -71.5 -71.5 71.5 71.5
 box 5.155 0 -5.500 8.355 16.400 -2.300
 box -1.600 0 -9.400 1.600 16.400 -6.200
 box -8.355 0 -5.500 -5.155 16.400 -2.300

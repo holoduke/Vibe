@@ -1,0 +1,17 @@
+# The sidecar (engine/place_package.h) - from the place's `at`, game space (x east, y up, z south). Written by
+# vibe_placeauthor (tools/place_pkg/author_main.cpp): not by hand.
+# the house itself (its model: house.mesh, tools/rocket/make_rocket.py)
+shelter -3.900 -3.400 3.900 3.400 3.550
+box -3.800 -3.000 -3.300 3.800 0.300 3.300
+box -3.500 0.300 -3.000 -3.200 3.300 3.000
+box 3.200 0.300 -3.000 3.500 3.300 3.000
+box -3.500 0.300 -3.000 3.500 3.300 -2.700
+box -3.500 0.300 2.700 -2.500 3.300 3.000
+box -1.500 0.300 2.700 3.500 3.300 3.000
+box -2.500 2.400 2.700 -1.500 3.300 3.000
+box -4.000 3.300 -3.500 4.000 3.640 3.500
+box 2.050 0.300 -2.200 3.200 1.260 2.200
+box -3.200 0.300 -2.700 -2.100 2.200 -2.150
+box -2.800 -1.500 3.000 -1.200 0.280 3.900
+box -2.800 -1.500 3.900 -1.200 0.130 4.600
+button 2.550 1.390 0.000

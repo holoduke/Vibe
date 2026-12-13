@@ -98,10 +98,8 @@ glm::vec3 paint_of(const std::string& p, int scheme) {
 }
 // WHERE THE DOORS' FILES ARE (2026-12-13): a place's doors are its PACKAGE's - the manifest's `doors <file>` line
 // (engine/place_package.h), hung at the place's `at` of the level file. No file's path and no position is named here.
-// What is left in code is what is not a package yet: the launch site's control house (it stands beside the pad, at
-// the engine's launch_house_; its file lies in the launch site's package) and the castle's keep (built in code,
-// game/level.cpp; its file is written by hand).
-constexpr const char* kControlHouseDoors = "pkg:launch_site/house.doors";
+// What is left in code is what is not a package: the castle's keep (built in code, game/level.cpp; its file is
+// written by hand). (The launch site's control house was the other until 2026-12-13: the package control_house.)
 constexpr const char* kCastleDoors = "assets/doors/castle.doors";
 bool doors_off() { static const bool off = std::getenv("VIBE_NO_DOORS") != nullptr; return off; }
 }  // namespace
@@ -248,10 +246,8 @@ void VulkanEngine::wdoor_tick(float dt) {
         W.hung = true;
         int total = 0;
         total += hang_package(nullptr);
-        {   // (what is not a package yet: kControlHouseDoors above)
-            int n = launch_site_placed_ ? read(res::resolve(kControlHouseDoors), "control", 0, false, 0, launch_house_) : 0;
-            if (n) log::infof("[doors] %s: %d doors", kControlHouseDoors, n);
-            total += n;
+        {   // (what is not a package: kCastleDoors above)
+            int n = 0;
             n = read(kCastleDoors, "castle_keep", 0, false, 0, places::home().origin("castle_keep", glm::vec3(0.0f)));
             if (n) log::infof("[doors] %s: %d doors", kCastleDoors, n);
             total += n;

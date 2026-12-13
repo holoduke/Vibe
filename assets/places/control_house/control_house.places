@@ -1,0 +1,5 @@
+# THE LAUNCH SITE'S CONTROL HOUSE: west of the pad, on the pad's own level ground, its window to the rocket. `at`: its floor's underside.
+# Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
+place control_house
+  shape rect 1408.00 812.50 1416.00 822.60
+  at 1412.000 35.970 816.000

@@ -1219,7 +1219,7 @@ void VulkanEngine::npc_tick(float dt) {
             if (!office) log::warnf("[npc] assets/places/office/office.nav missing - nobody in the pavilion (blender -b --python tools/office/make_office.py)");
             if (!pad) log::warnf("[npc] assets/places/launch_site/site.nav missing - nobody on the launch pad");
             // the launch site's gate (rocket.cpp place_parking): its guards
-            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site("assets/places/launch_site/gate.nav", launch_gate_)) log::warnf("[npc] assets/places/launch_site/gate.nav missing - nobody at the launch site's gate");
+            if (launch_gate_ != glm::vec3(0.0f) && !npc_->add_site("assets/places/launch_gate/gate.nav", launch_gate_)) log::warnf("[npc] assets/places/launch_gate/gate.nav missing - nobody at the launch site's gate");
             // The airfield's people (tools/airfield/make_airfield.py writes its nav): guards at the gate,
             // ground crew, pilots in the briefing room. VIBE_NO_AIRFIELD=1: none.
             if (!std::getenv("VIBE_NO_AIRFIELD") && !npc_->add_site("assets/places/airfield/airfield.nav", glm::vec3(airfield::kOriginX, airfield::kLevel, airfield::kOriginZ)))

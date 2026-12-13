@@ -1,0 +1,30 @@
+# THE LAUNCH SITE'S GATE on its access road - a place package (engine/place_package.h; a working copy: no checksums).
+# It was code until 2026-12-13 (vk_engine/places/rocket.cpp place_parking). gate.mesh: tools/signal/make_gate.py;
+# gate.col and launch_gate.places: `vibe_placeauthor launch_car_park` (the gate stands on the road that tool lays);
+# launch_gate_far.mesh: `vibe_placepack assets/places/launch_gate --far 800`. Behaviour, hooked by the id in code: its
+# barriers (vk_engine/places/gates.cpp) and its guards (gate.nav, in this place's frame: vk_engine/npc_world.cpp) -
+# both go by the place's `at`, which rocket.cpp hands on as before.
+vibe-place 2
+id launch_gate
+version 1
+places launch_gate.places
+stream far  launch_gate_far.mesh read 6000 free 7000
+stream main gate.mesh read 900 free 1100
+level near in 700 out 800 draw main:*
+level far draw far:*
+col gate.col
+nav gate.nav
+# materials: what the level's table said (vk_engine/places/rocket.cpp kMats) for the rows this model uses
+material g_kerb -1 0.4 0.4 0.385
+material o_concrete 28 1.12 1.1 1.07 tile 3.6
+material g_steel -1 0.05 0.052 0.058
+material o_soil -1 0.05 0.038 0.028
+material o_plant_d -1 0.04 0.135 0.045
+material g_white -1 0.86 0.86 0.84
+material o_glass -3 0.055 0.085 0.095
+material g_roof -2 0.22 0.23 0.25
+material o_light -1 1 0.95 0.84 glow 2.8 2.55 2.1 day
+material console -1 0.42 0.44 0.46 own 0.06 0.065 0.07
+material g_yellow -1 0.86 0.62 0.03
+material g_metal -2 0.52 0.54 0.56
+material g_black -1 0.018 0.018 0.02

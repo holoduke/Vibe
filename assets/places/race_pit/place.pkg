@@ -1,0 +1,49 @@
+# THE DIRT TRACK'S PIT AND THE MINI GAME'S START CIRCLE - a place package (engine/place_package.h; a working copy: no
+# checksums). It was code until 2026-12-13 (vk_engine/places/race_game.cpp minigame_place: the pit piece turned along
+# the pit lane and the ring laid on the ground at every start). Every file but this one is written by
+# `vibe_placeauthor race_pit` (tools/place_pkg/author_main.cpp) from tools/track/make_pit.py's piece
+# (assets/track/pit.mesh, pit.col): run it again when the track, the land or the piece change. race_pit_far.mesh:
+# `vibe_placepack assets/places/race_pit --far 800`.
+# Behaviour, hooked by the id in code (places/race_game.cpp): the race, its people and crew - pit.col's `frame`, `size`,
+# `slab`, `lane`, `spot` and `circle` lines are the marks it goes by.
+vibe-place 2
+id race_pit
+version 1
+places race_pit.places
+stream far  race_pit_far.mesh read 6000 free 7000
+stream main pit.mesh  read 900 free 1100
+stream ring ring.mesh read 900 free 1100
+level near in 700 out 800 draw main:* ring:*
+level far draw far:*
+col pit.col
+# materials: what the yards' table said (vk_engine/places/quarry.cpp kQMats) for the rows this piece uses; ring, post: the circle's
+material q_concrete 24 0.95 0.95 0.92 tile 4
+material q_paint_w -1 0.82 0.82 0.8
+material q_paint_y -1 0.84 0.62 0.05
+material q_black -1 0.02 0.02 0.022
+material q_steel -2 0.4 0.41 0.43
+material q_plate -2 0.38 0.39 0.4
+material q_yellow -1 0.86 0.6 0.04
+material q_clad 40 0.7 0.72 0.7 tile 2
+material q_galv -2 0.6 0.61 0.62
+material q_block 24 1 0.86 0.64 tile 2
+material q_grate -2 0.34 0.35 0.36
+material q_paint_k -1 0.03 0.03 0.03
+material t_orange -1 0.9 0.27 0.03
+material q_lamp_w -1 1 0.97 0.9 glow 3.4 3.3 3
+material q_paint_b -1 0.05 0.11 0.28
+material q_paint_r -1 0.6 0.05 0.04
+material q_tank -1 0.1 0.26 0.13
+material q_cont 40 0.12 0.32 0.6 tile 2
+material q_desk -1 0.62 0.55 0.45
+material q_cabin 40 0.86 0.86 0.82 tile 2
+material q_tyre -1 0.02 0.02 0.021
+material q_chrome -4 0.7 0.71 0.73
+material q_wood 26 0.92 0.82 0.66
+material q_glass -3 0.055 0.085 0.095
+material q_paint_g -1 0.12 0.26 0.16
+material q_screen -1 0.5 0.7 0.9 glow 0.3 0.5 0.7 day
+material q_seat -1 0.05 0.05 0.055
+material q_lamp_a -1 1 0.55 0.05 glow 3 1.6 0.15 day
+material ring -1 1 0.55 0.05 glow 3 1.6 0.15 day
+material post -1 0.03 0.03 0.035

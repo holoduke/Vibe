@@ -220,7 +220,8 @@ for nm, m in (('scan_red', 'g_sig_r'), ('scan_green', 'g_sig_g')):
 
 gate(); stats('gate.mesh', write('gate.mesh')); to_blend('gate'); G.clear()
 stopline(); stats('stopline.mesh', write('stopline.mesh')); to_blend('stopline'); G.clear()
-gate(False); stats('gate_site.mesh', write('gate_site.mesh')); to_blend('gate_site'); G.clear()
+# (the launch site's gate: the model of the place package launch_gate since 2026-12-13 - assets/places/launch_gate/gate.mesh)
+gate(False); stats('gate_site.mesh', write(os.path.join('..', 'places', 'launch_gate', 'gate.mesh'))); to_blend('gate_site'); G.clear()
 post(); stats('post.mesh', write('post.mesh')); to_blend('post'); G.clear()
 for nm, sd in (('psign_r', 1.0), ('psign_l', -1.0)):
     psign(sd); stats(nm + '.mesh', write(nm + '.mesh')); to_blend(nm); G.clear()

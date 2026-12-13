@@ -14,9 +14,9 @@ col site.col
 # Its side files (2026-12-13: they lay loose in the old asset folders, named by path in code - now the package's, named here):
 # the pump house's door (vk_engine/places/doors.cpp), the pad's lights (`kind x y z dx dy dz`, lit by places/rocket.cpp;
 # tools/rocket/make_rocket.py), the crew's site (written by hand; vk_engine/npc_world.cpp). All in the pad's frame.
-# ALSO IN THIS FOLDER, NOT NAMED HERE: house.doors (the control house's - it stands beside the pad, in its own frame)
-# and gate.nav (the gate's guards, in the gate's frame). They belong to the control house and the gate, which are code
-# still (places/rocket.cpp): a line here would mean "at the pad". They get manifests of their own with those packages.
+# (The control house's doors and the gate's guards lay here for a few hours: they are the packages control_house and
+#  launch_gate now, each in its own frame. The car park, its road and the fence: launch_car_park.)
+# site.col also says the apron is paving (`pad .. open`: its solid is the apron's own box) and bare of grass.
 doors site.doors
 lights site.lights
 nav site.nav
