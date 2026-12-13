@@ -17272,7 +17272,10 @@ or less of something ... make it part of the algorithm."
   mesh asphalt's wet road in `deferred_lighting.frag` - KEEP IN STEP): every lamp, car lamp and the car's beam as an
   anisotropic Beckmann lobe, rough along the view (0.30, puddle 0.11) and sharp across it (0.09, puddle 0.035) - the
   long streak a lamp draws toward the eye on a wet road - weighted by the puddle or 0.55 x the wet film on flat
-  ground, out to 150 m. Not shadowed.
+  ground, out to 150 m. On the raymarched ground these are the lamps its own lamp loop found and SHADOWED (at most
+  four: its exact ones and its pick - kept in `rl_gc` / `rl_gd`); a walk of its own there pushed `terrain_raymarch.frag`
+  and `water.frag` past what the SPIR-V optimiser takes ("failed to optimize: ID" - 2026-12-13, after "Ground round 6";
+  the shader is at that edge: add little to it). On a mesh's wet asphalt the walk, unshadowed.
 - **Cost** (RTX 4080, 1280 x 720 at render scale 0.5, the owner's settings, full rain at the castle car park): the
   `rain` pass (mark `fx_pre_rain` .. `rain`) stays under the profiler's 0.05 ms print floor; the CPU's 5200-streak job
   is gone. The lamps in the wet ground are inside `w_terrain_ground` (0.76 - 0.93 ms in that view) and

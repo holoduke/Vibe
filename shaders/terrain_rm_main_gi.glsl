@@ -340,6 +340,9 @@
     // light_list.glsl): the strongest K of this point's grid cell exactly and ONE of the rest
     // picked by weight, scaled by sum / weight (as deferred_lighting.frag) - at most K + 1 rays
     // whatever the number of lights. Off (VIBE_OLD_LIGHTS=1): the 24 slots, all looped.
+    // (the lamps that reach this point unshadowed, kept for their glint in the wet ground below: rain_light.glsl)
+    vec3 rl_gc[4] = vec3[4](vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0)), rl_gd[4] = rl_gc;
+    int  rl_gn = 0;
     {
         vec2 lseed = gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 31)) * vec2(17.13, 9.71);
         bool vl = vl_on();
@@ -429,6 +432,7 @@
             if (slot >= 0 && slot < 24) LAMP_PLANT_VIS(u_clutter_shadow, pos + nor * 0.03, slot, lamp_pv)
 #endif
             lin += lc * (ndl * blade_vis * lamp_pv * wmul);
+            if (rl_gn < 4) { rl_gc[rl_gn] = lc * (lamp_pv * wmul); rl_gd[rl_gn] = ld; ++rl_gn; }
         }
     }
     vec3 col = mate * lin + gi_indirect;
@@ -590,12 +594,16 @@
             float sg_lobe = mix(sg64 * sg64, pow(sg, sg_n) * (sg_n + 2.0) / 130.0, sw_sh);
             col += scene.sun_color.rgb * scene.sun_color.a * sg_lobe * sha * cl_sh * max(puddle, 0.12 * film) * 1.5;
             // THE LAMPS IN THE WET GROUND (2026-12-13, rain_light.glsl mode 1 - KEEP IN STEP with
-            // deferred_lighting.frag's wet road): each lamp, car lamp and the car's beam mirrored as a streak drawn
-            // out toward the eye - sharp in a puddle, long and soft on the soaked asphalt. Not shadowed.
+            // deferred_lighting.frag's wet road): each lamp and car lamp the lamp loop above found unshadowed (at most four: its exact
+            // ones and its pick) mirrored as a streak drawn out toward the eye - sharp in a puddle, long and soft on the soaked asphalt. (Not a walk of its own: the
+            // ground's shader is at the edge of what the SPIR-V optimiser takes - 2026-12-13, it failed with one.)
             float lw = max(puddle, 0.55 * wet * smoothstep(0.6, 0.95, nor.y));
             if (lw > 0.01 && pd < 150.0) {
                 vec2 la = mix(vec2(0.09, 0.30), vec2(0.035, 0.11), puddle);
-                col += rain_lights(1, pos + nor * 0.03, rd, pn_n, -rd, la) * (lw * ao_shaped);
+                vec3 rl_ta, rl_ts;
+                rl_frame(pn_n, -rd, rl_ta, rl_ts);
+                for (int k = 0; k < rl_gn; ++k)
+                    col += rl_gc[k] * (rl_lobe(1, rl_gd[k], rd, pn_n, -rd, rl_ta, rl_ts, la) * lw * ao_shaped);
             }
             // A thin line of foam where the water runs out.
             if (shore_foam > 0.01) {

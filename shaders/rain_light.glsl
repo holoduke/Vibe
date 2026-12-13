@@ -34,6 +34,14 @@ float rl_lobe(int mode, vec3 ld, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 ts, vec2
     return min(D * F / (4.0 * max(dot(n, v), 0.08)), 60.0);
 }
 
+// The frame of the glint's lobe: ta along the view over the surface, ts across it.
+void rl_frame(vec3 n, vec3 v, out vec3 ta, out vec3 ts) {
+    ta = v - n * dot(v, n);
+    float l = length(ta);
+    ta = l > 1e-4 ? ta / l : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
+    ts = cross(n, ta);
+}
+
 vec3 rl_one(VlLight L, int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 ts, vec2 aa) {
     int fl = vl_flags(L);
     if ((fl & (VL_FLAG_SKIP | VL_FLAG_SPRITE)) != 0) return vec3(0.0);      // (sprites - lit windows, signs - light no rain)
@@ -54,12 +62,7 @@ vec3 rl_one(VlLight L, int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 
 vec3 rain_lights(int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec2 aa) {
     vec3 sum = vec3(0.0);
     vec3 ta = vec3(1.0, 0.0, 0.0), ts = vec3(0.0, 0.0, 1.0);
-    if (mode == 1) {
-        ta = v - n * dot(v, n);
-        float l = length(ta);
-        ta = l > 1e-4 ? ta / l : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
-        ts = cross(n, ta);
-    }
+    if (mode == 1) rl_frame(n, v, ta, ts);
     if (vl_on()) {
         if (vl_tree()) {
             int stack[24];
