@@ -15671,6 +15671,10 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   1.20) in the bus's frame), driven by the view's kCarBusDoors - story and NPC buses alike, and on a LAN client from the
   same replicated flag. The story shuts them at 46.6 (hiss 46.55), before the bus pulls away. NPC buses have no hiss.
   Strip `build/trshot/story16_door_strip.png`.
+- **Round 17** (2026-12-14): he carries the bag in his LEFT hand from the bus (`carry duffel left`, 09290b3d) - the right
+  presses the keys with no bag near it; the put-down by the window is at his left foot. The lobby insert: the key steel before,
+  amber at the contact (`story17_press_insert.png`); the car's press (`story17_car_press.png`). The car's step to the panel
+  stays a `step_out` (1.4 s): he has to move 1.2 m to it, not only turn.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

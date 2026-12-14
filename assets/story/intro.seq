@@ -365,7 +365,7 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
 # (71.6, 77.0, 91.6, 95.2) the walk before it is still at his pace at the cut, and the one after it is `moving` - no start,
 # the same pace (1.67 m/s; tests [story] check each cut). The bag he carries off the bus (`carry duffel` from 40.9, unseen
 # inside the bus) stays in his right hand to the apartment.
-  act 40.9 carry duffel
+  act 40.9 carry duffel left
   act 65.4 gaze off 0.6
   act 65.9 walk 9.7 6.4
   act 71.6 stand @tower -27.4 0.21 0 yaw -90
@@ -405,8 +405,8 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 95.2 stand @tower -50.7 132.22 16.9 yaw -2.5
   act 95.2 walk 4.5 3.2 moving
 # THE BAG SET DOWN by the window (round 11, the arms' fix c49625a2): he stops at (-50.9, 21.4) (98.4); the bag goes 0.45 m
-# to his right, beside his right foot
-  act 99.4 put_down @tower -50.45 132.22 21.42 yaw 0
+# to his LEFT, beside his left foot (round 17: he carries it in his left hand - the right presses the lift's keys)
+  act 99.4 put_down @tower -51.35 132.22 21.38 yaw 0
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
