@@ -2975,7 +2975,7 @@ bool PhysicsWorld::vehicle_take_cage_bent(std::vector<glm::vec3>& local, std::ve
 }
 
 // (crashes round 4; physics_world.h)
-bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w, float half_l, float zone) {
+bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w, float half_l, float zone, float com_h) {
     if (!vehicle_ || !vehicle_->cage || vehicle_->cars.find(key) == vehicle_->cars.end()) return false;
     auto& D = vehicle_->dyn;
     auto it = D.find(key);
@@ -2983,6 +2983,8 @@ bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, gl
     VehicleImpl::DynCar d;
     d.b.key = key + 1u; d.b.mass = mass; d.b.inertia = inertia; d.b.com = com; d.b.v = glm::vec3(vel.x, 0.0f, vel.z); d.b.w = yaw_rate; d.b.yaw = 0.0f; d.b.half_w = half_w; d.b.half_l = half_l;
     if (zone > 0.0f) { d.b.crush_end_m = zone; d.b.crush_side_m = zone; }
+    { const glm::vec3 r(body[0].x, 0.0f, body[0].z), b(body[2].x, 0.0f, body[2].z); if (glm::dot(r, r) > 1e-6f) d.b.right0 = glm::normalize(r); if (glm::dot(b, b) > 1e-6f) d.b.back0 = glm::normalize(b); }
+    d.b.tcar.mass = mass; d.b.tcar.com_h = com_h; d.b.tcar.half_track = 0.85f * half_w; d.b.tcar.half_wb = 0.62f * half_l;
     d.B0 = body; d.com0 = com; d.left = seconds;
     D.emplace(key, d);
     std::vector<cage_car::OtherBody> o;
@@ -2999,6 +3001,7 @@ void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
     for (const cage_car::OtherPush& q : p) {
         if (q.key == 0) continue;
         CarPush c; c.key = q.key - 1u; c.dv = q.dv; c.dw = q.dw; c.peak = q.peak; c.contacts = q.contacts; c.crushed = q.crushed; c.unload = q.unload;
+        c.pitch = q.tilt.pitch; c.roll = q.tilt.roll; c.wp = q.tilt.wp; c.wr = q.tilt.wr; c.lying = q.tilt.lying;
         const auto it = vehicle_->dyn.find(c.key);
         if (it != vehicle_->dyn.end()) c.zone = it->second.b.crush_end_m;
         if (it != vehicle_->dyn.end()) c.body = glm::translate(glm::mat4(1.0f), q.com) * glm::rotate(glm::mat4(1.0f), q.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -it->second.com0) * it->second.B0;

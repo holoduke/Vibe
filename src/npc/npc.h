@@ -34,6 +34,8 @@
 #include "npc/walk_ahead.h"
 
 namespace vibe::npc {
+// (crashes round 5) slide pieces of cars held by a crash, and how many the vehicle space refused - since start (VIBE_LOG_CRASH4 trace)
+void crash_slide_counts(int& pieces, int& stops);
 
 // (kMaxAgents, kMaxCommuters, kMaxViews: npc/limits.h - what other modules size their tables by)
 constexpr uint16_t kNoCar = 0xFFFF;            // View::car: none

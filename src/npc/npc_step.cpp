@@ -3,6 +3,8 @@
 #include "npc/npc_impl.h"
 #include "npc/tow_rule.h"
 
+namespace vibe::npc { int g_crash_pieces = 0, g_crash_stops = 0; void crash_slide_counts(int& pieces, int& stops) { pieces = g_crash_pieces; stops = g_crash_stops; } }
+
 namespace vibe::npc {
 
 bool World::Impl::far_plain(const Agent& c) const {
@@ -157,6 +159,7 @@ void World::Impl::step_car(Agent& c, float dt) {
     if (c.spook > 0.0f) { c.spook -= dt; if (c.spook <= 0.0f && c.v_base > 0.0f) { c.v_want = c.v_base; c.v_base = 0.0f; } }      // (THE CROWD: a shot near - for a while faster on the road)
     const int me = int(&c - agents.data());
     // Struck (push_car): it slides and turns, less and less.
+    c.crash_hold = std::max(0.0f, c.crash_hold - dt);
     if (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f) {
         // (2026-12-12, round 3: in pieces of at most 0.3 m - a step of 0.1 s at 22 m/s went 2 m, over a rail; the static
         //  world stops it - car_slide::slide_blocked; on its lane the driver steers along it while he brakes - steer_back)
@@ -173,7 +176,14 @@ void World::Impl::step_car(Agent& c, float dt) {
             }
             const glm::vec2 f0(std::sin(y0), -std::cos(y0)), f1(std::sin(c.yaw), -std::cos(c.yaw));
             // (2026-12-09: never into anything - the guard, as for the commuters' cars; it stops there)
-            if ((space && !space->may_move(vs_box_of(c))) || (!old && (car_slide::slide_blocked(solid, p0, f0, c.pos, f1) || car_slide::kerb_blocked(ground_h, p0, f0, c.pos, f1)))) {      // (2026-12-13: nor up a kerb or a bank - kerb_blocked)
+            // (crashes round 5: a car the driven car's cage is pushing - crash_hold - is not stopped at a players' car by the guard: in a head-on its
+            //  momentum carries it INTO the striker, the cage's contact holds the two apart, and the guard zeroed its whole slide - the struck
+            //  1700 kg estate stood where it was hit instead of going on at ~5 m/s)
+            uint32_t blk = 0;
+            const bool held = c.crash_hold > 0.0f;
+            const bool guard_stops = space && !space->may_move(vs_box_of(c), &blk, [held](const VBox& o) { return held && vs_sys(o.key) == VSys::Player; });
+            if (held) { ++g_crash_pieces; if (guard_stops) ++g_crash_stops; }      // (counted for the engine's VIBE_LOG_CRASH4 trace: crash_slide_counts)
+            if (guard_stops || (!old && (car_slide::slide_blocked(solid, p0, f0, c.pos, f1) || car_slide::kerb_blocked(ground_h, p0, f0, c.pos, f1)))) {      // (2026-12-13: nor up a kerb or a bank - kerb_blocked)
                 c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
             }
             const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));

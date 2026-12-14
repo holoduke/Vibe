@@ -91,6 +91,8 @@ struct Run {
     float pitch = 0.0f, yaw = 0.0f, roll = 0.0f;  // the most the striker turned (deg): nose up or down, about up, about its length
     float other_v = 0.0f, car_v = 0.0f;           // speeds 0.5 s after the touch
     float peak_g = 0.0f;                          // the striker's highest deceleration over 1/120 s, in g (9.81)
+    float o_pitch = 0.0f, o_roll = 0.0f; bool o_lying = false;      // (round 5: the struck car's most pitch and roll, deg)
+    float min_d2 = 1e9f;      // (the least distance between the two centres on the ground plan)
 };
 // The striker at `speed` (m/s) along -z into the other car standing `gap` m ahead; `offset`: the other's middle that far
 // to the side; `dynamic` false: the other is a wall (as before round 4); `low`: the other's box only to 0.75 m (a low car).
@@ -111,6 +113,7 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
     if (dynamic) {
         cage_car::OtherBody o; o.key = kKey; o.mass = other_mass; o.com = w.c0 + glm::vec3(0.0f, 0.55f, 0.0f);
         o.inertia = other_mass * (0.9f * 0.9f + 2.2f * 2.2f) / 3.0f * 1.15f; o.half_w = w.hx; o.half_l = w.hz;
+        if (side) { o.right0 = glm::vec3(0.0f, 0.0f, 1.0f); o.back0 = glm::vec3(-1.0f, 0.0f, 0.0f); o.half_w = 0.95f; o.half_l = 2.2f; o.tcar.half_track = 0.8f; }      // (struck in its side: its long axis along x)
         car.set_others({ o });
     }
     car.input(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -137,8 +140,10 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
         r.pitch = std::max(r.pitch, glm::degrees(std::abs(std::asin(std::clamp(f.y, -1.0f, 1.0f)))));
         r.yaw = std::max(r.yaw, glm::degrees(std::abs(std::atan2(-f.x, -f.z))));
         r.roll = std::max(r.roll, glm::degrees(std::acos(std::clamp(u.y, -1.0f, 1.0f))));
+        for (const auto& ob : car.others()) if (ob.key == kKey) { r.o_pitch = std::max(r.o_pitch, std::abs(ob.tilt.pitch) * 57.3f); r.o_roll = std::max(r.o_roll, std::abs(ob.tilt.roll) * 57.3f); r.o_lying |= ob.tilt.lying; }
         const glm::vec3 oc = other_c();
         r.min_gap = std::min(r.min_gap, std::abs(car.com().z - oc.z));
+        r.min_d2 = std::min(r.min_d2, glm::length(glm::vec2(car.com().x - oc.x, car.com().z - oc.z)));
         if (t_touch >= 0.0f && t - t_touch <= 0.5f) { r.other_v = -other_v().z; r.car_v = vz; }
         if (std::abs(t - t_p) < dt * 0.5f) r.p_after = -(p.d.mass * car.velocity().z + other_mass * other_v().z);
     }
@@ -156,8 +161,8 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
     return r;
 }
 void tell(const char* what, const Run& r) {
-    std::printf("[crash4] %-34s t90 %.3f s, peak %.0f g, crush %.2f m, momentum %.0f -> %.0f, after 0.5 s striker %.1f / struck %.1f m/s, gap %.2f m, pitch %.1f yaw %.1f roll %.1f deg\n",
-                what, double(r.t90), double(r.peak_g), double(r.crush), double(r.p_before), double(r.p_after), double(r.car_v), double(r.other_v), double(r.min_gap), double(r.pitch), double(r.yaw), double(r.roll));
+    std::printf("[crash4] %-34s t90 %.3f s, peak %.0f g, crush %.2f m, momentum %.0f -> %.0f, after 0.5 s striker %.1f / struck %.1f m/s, gap %.2f m, pitch %.1f yaw %.1f roll %.1f deg; struck: pitch %.1f roll %.1f deg%s; centres at least %.2f m apart\n",
+                what, double(r.t90), double(r.peak_g), double(r.crush), double(r.p_before), double(r.p_after), double(r.car_v), double(r.other_v), double(r.min_gap), double(r.pitch), double(r.yaw), double(r.roll), double(r.o_pitch), double(r.o_roll), r.o_lying ? " LYING" : "", double(r.min_d2));
 }
 }  // namespace
 
@@ -195,6 +200,11 @@ TEST_CASE("crash4: the crush grows with the energy; the nose gives, nothing pass
     const Run d = crash(25.0f, 0.0f, true, 1400.0f, true);
     tell("90 km/h into a car's side", d);
     CHECK(d.min_gap > 2.2f + 0.95f - 1.9f);      // (a door gives less: its zone 0.7 m with the striker's nose)
+    const Run e = crash(16.7f, 0.0f, true, 1400.0f, true);
+    tell("60 km/h into a car's side", e);
+    // (round 5: thrown sideways on its tyres the struck car trips - at 90 km/h on to its side, at 60 it rocks back on its wheels)
+    CHECK(d.o_lying);
+    CHECK(!e.o_lying);
 }
 
 TEST_CASE("crash4: a hard hit pitches the striker, an offset one turns it, a low car is ridden up", "[crash4]") {

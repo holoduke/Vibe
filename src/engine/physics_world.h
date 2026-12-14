@@ -453,9 +453,10 @@ public:
     // mass for `seconds` - the cage pushes it in every substep, equal and opposite, instead of meeting it as a wall (its
     // centre of mass `com`, its speed, its turning about +y; `body` its pose now). Meanwhile its body here is where the
     // cage has pushed it, whatever vehicle_set_cars says. Again while it is one: its window is lengthened. False: not here.
-    bool     vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w = 0.9f, float half_l = 2.2f, float zone = 0.0f);      // (zone: how far it may give - its dent; 0: OtherBody's defaults)
+    bool     vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w = 0.9f, float half_l = 2.2f, float zone = 0.0f, float com_h = 0.55f);      // (zone: how far it may give - its dent; 0: OtherBody's defaults)
     // What those cars were given since the last call: the change of speed and turning, and where they are now (their pose).
-    struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; int contacts = 0; float crushed = 0.0f, zone = 0.0f; bool unload = false; };
+    struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; int contacts = 0; float crushed = 0.0f, zone = 0.0f; bool unload = false;
+                      float pitch = 0.0f, roll = 0.0f, wp = 0.0f, wr = 0.0f; bool lying = false; };      // (round 5: its tilt - engine/car_tilt.h)
     void     vehicle_take_car_pushes(std::vector<CarPush>& out);
     // [ruts 2026-12-05] THE GROUND'S RELIEF THAT IS IN NO SHAPE: tyre ruts in the soil (engine/soil_field.h - the field the
     // ground is drawn with). Asked by the vehicle's wheels only - the cage car's rays, the rigid car's tester - where they meet

@@ -230,6 +230,7 @@ struct Agent {
     glm::vec2 knock{0.0f}; float knock_w = 0.0f;       // struck (push_car): it slides (m/s, world) and turns (rad/s); both die away
     bool show_snap = false;                            // ... struck hard: drawn where it is at once (show(); 2026-12-12, crashes round 3)
     float knock_loose = 0.0f;                          // ... its brakes let go this long yet: it rolls along its axis (npc/car_slide.h)
+    float crash_hold = 0.0f;                           // (crashes round 5) struck in a crash the driven car's cage hands over (push_car crash): this long the vehicle space's guard does not stop its slide at a players' car - the cage's contact holds the two apart
     float shaken = 0.0f;                               // ... and its driver stands this long yet
     // ---- a person put out of a car out on the road: stands there so many seconds more, then is gone
     float leave = 0.0f;

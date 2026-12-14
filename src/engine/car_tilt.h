@@ -1,0 +1,98 @@
+#pragma once
+// A CAR THAT TIPS (2026-12-14, crashes round 5; docs/ARCHITECTURE.md "Crashes round 5"). The pitch and roll of a car that is
+// NOT the driven one (its cage tips by itself) when it is struck: a light rigid state - two angles, their rates, the car's
+// mass, the height of its centre of mass, half its track and half its wheelbase. Pure numbers (tests/test_crash5.cpp).
+//
+// The model, per axis (roll about the car's length, pitch about its width):
+//   - ON ITS WHEELS (under the lift angle): the suspension, a spring-damper - 1.4 Hz, damping 0.25 of critical - about the
+//     centre of mass. A blow dips the nose, lifts the rear, rolls the body; it settles.
+//   - ON TWO WHEELS (past the lift angle): the car pivots on the wheel line it leans to; gravity holds it back with
+//     m g (w cos a - h sin a) (w half the track, h the centre's height, a the angle) - zero at the tip angle atan(w / h),
+//     about 55 degrees for a saloon. Under it, it falls back; past it, it goes over.
+//   - LYING: at 90 degrees of roll it comes down on its side; still turning fast (over kRoofRate) it goes on to its roof
+//     (180). Lying is for good (`lying`): what stands it up again is the recovery truck, not this. Pitch is held to
+//     kPitchMax - a car does not go end over end from a car-to-car blow here.
+// Energy: the springs and gravity only take (the damping) - nothing is put in; a car that lands on its side keeps the
+// side's angle with no rate.
+#include <algorithm>
+#include <cmath>
+
+namespace vibe::car_tilt {
+
+constexpr float kHz = 1.4f, kDamp = 0.25f;
+constexpr float kLift = 0.10f;          // rad (about 6 degrees): beyond it the wheels on one side are off the ground
+constexpr float kRoofRate = 3.0f;       // rad/s still turning when it lands on its side: it goes on to its roof
+constexpr float kPitchMax = 0.45f;      // rad (26 degrees)
+constexpr float kG = 14.2f;             // the game's gravity for cars
+
+struct State {
+    float pitch = 0.0f, roll = 0.0f;    // rad; pitch + : nose up; roll + : about +z (the car's back), its top toward its left (-x)
+    float wp = 0.0f, wr = 0.0f;         // rad/s
+    bool  lying = false;                // on its side (roll +-90 deg) or its roof (180): for good
+};
+struct Car { float mass = 1500.0f, com_h = 0.55f, half_track = 0.78f, half_wb = 1.35f; };
+
+inline float inertia(const Car& c, bool roll) {     // about the wheel line (it pivots there once tipping)
+    const float w = roll ? c.half_track : c.half_wb;
+    return c.mass * (w * w + c.com_h * c.com_h) * 1.15f;      // (about the wheel line: the centre's distance squared, and a little for the body's own size)
+}
+// An angular impulse (N m s) about the car's width (pitch) and length (roll).
+inline void impulse(State& s, const Car& c, float lp, float lr) {
+    if (s.lying) return;
+    s.wp += lp / inertia(c, false);
+    s.wr += lr / inertia(c, true);
+}
+inline float tip_angle(const Car& c, bool roll) { return std::atan2(roll ? c.half_track : c.half_wb, c.com_h); }
+
+// One step of one axis: the spring on its wheels, gravity on two wheels.
+inline void axis(float& a, float& w, const Car& c, bool roll, float dt) {
+    const float I = inertia(c, roll), om = 6.2831853f * kHz;
+    const float m = std::abs(a);
+    float acc;
+    if (m < kLift) acc = -om * om * a - 2.0f * kDamp * om * w;
+    else {
+        const float wl = roll ? c.half_track : c.half_wb;
+        const float phi = m;                   // (on the wheel line: the body's lean - the tip angle is then atan(w / h))
+        const float back = c.mass * kG * (wl * std::cos(phi) - c.com_h * std::sin(phi));      // (+: back on to its wheels)
+        acc = -std::copysign(back / I, a) - 0.4f * w;      // (a little air and scrub)
+    }
+    w += acc * dt;
+    a += w * dt;
+}
+
+inline void step(State& s, const Car& c, float dt) {
+    if (s.lying || dt <= 0.0f) return;
+    axis(s.pitch, s.wp, c, false, dt);
+    if (std::abs(s.pitch) > kPitchMax) { s.pitch = std::copysign(kPitchMax, s.pitch); if (s.wp * s.pitch > 0.0f) s.wp = 0.0f; }
+    axis(s.roll, s.wr, c, true, dt);
+    const float half_pi = 1.5707963f;
+    if (std::abs(s.roll) >= half_pi) {
+        if (std::abs(s.wr) > kRoofRate && std::abs(s.roll) < 2.0f * half_pi) { /* (still turning fast: on over the side to the roof) */ }
+        else {
+            s.roll = std::abs(s.roll) >= 2.0f * half_pi - 0.05f ? std::copysign(2.0f * half_pi, s.roll) : std::copysign(half_pi, s.roll);
+            s.wr = 0.0f; s.wp = 0.0f; s.pitch *= 0.3f;
+            s.lying = true;
+        }
+        if (std::abs(s.roll) >= 2.0f * half_pi) { s.roll = std::copysign(2.0f * half_pi, s.roll); s.wr = 0.0f; s.wp = 0.0f; s.pitch = 0.0f; s.lying = true; }
+    }
+}
+// Settled: on its wheels with no motion left (then the owner's own lean and dip are all that is drawn).
+inline bool settled(const State& s) { return !s.lying && std::abs(s.pitch) < 0.003f && std::abs(s.roll) < 0.003f && std::abs(s.wp) < 0.02f && std::abs(s.wr) < 0.02f; }
+
+}  // namespace vibe::car_tilt
+
+namespace vibe::car_tilt {
+// THE TRIP (round 5): a car sliding sideways on its tyres is held by them at the ground - under its centre of mass - so the
+// scrub that slows its slide rolls it toward the way it slides (the classic tripped roll-over; a kerb that stops the slide at
+// once does the same in one blow). `v_lat` its sliding speed across itself (m/s, + toward its right, +x), `mu` the tyres'
+// grip; returns the speed across it after `dt`, and gives the roll.
+constexpr float kScrubMu = 0.8f;
+inline float trip(State& s, const Car& c, float v_lat, float dt, float mu = kScrubMu) {
+    if (s.lying || dt <= 0.0f || std::abs(v_lat) < 1e-3f) return v_lat;
+    const float dv = std::min(std::abs(v_lat), mu * kG * dt);
+    // (the force on the tyres is against the slide; about the centre, which is com_h above them, it turns the top TOWARD the slide:
+    //  sliding toward +x the top goes to +x - roll about +z negative)
+    impulse(s, c, 0.0f, -std::copysign(c.mass * dv * c.com_h, v_lat));
+    return v_lat - std::copysign(dv, v_lat);
+}
+}  // namespace vibe::car_tilt

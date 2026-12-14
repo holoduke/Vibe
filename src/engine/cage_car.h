@@ -19,6 +19,7 @@
 // substeps.
 #include "engine/physics_world.h"
 #include "engine/tyre_brush.h"
+#include "engine/car_tilt.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
@@ -89,9 +90,12 @@ struct OtherBody {
     bool touch = false;        // (a contact on it was solved in the last substep)
     float crushed = 0.0f;      // (how far the two have closed along the crash's way since they met: the pair's crush - not a contact's depth, which a body of
                                //  several boxes starts again at every box: in the game a 60 km/h shunt went 2.4 m in)
+    car_tilt::State tilt; car_tilt::Car tcar;      // (crashes round 5: its pitch and roll - engine/car_tilt.h -, driven by the contact's moments about its centre)
+    glm::vec3 right0{1.0f, 0.0f, 0.0f}, back0{0.0f, 0.0f, 1.0f};      // (its own right and back - ground plan, unit - when it was made a body; turned by `yaw`)
+    glm::vec3 axis_of(glm::vec3 a) const { const float c = std::cos(yaw), s = std::sin(yaw); return glm::vec3(c * a.x + s * a.z, 0.0f, -s * a.x + c * a.z); }
 };
 // What a body was given since the last take: the change of its speed and turning (and where it is now).
-struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; };      // (contacts: on it in the last step; crushed, unload: its state - logs)
+struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; car_tilt::State tilt; };      // (contacts: on it in the last step; crushed, unload: its state - logs)
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).

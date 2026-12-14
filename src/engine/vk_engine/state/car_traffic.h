@@ -7,13 +7,19 @@
 #include "engine/road_synth.h"
 #include "engine/car_voice.h"
 #include "engine/live_engine.h"
+#include "engine/car_tilt.h"
 
 #include <memory>
 #include <unordered_map>
 
 namespace vibe {
 
+// (crashes round 5) a struck car's pitch and roll (engine/car_tilt.h): from the driven car's cage while it pushes it, then stepped here
+// until it settles - or for good, lying on its side or roof. Drawn about the wheel line it tips over (crash_tilt_m, jeep.cpp).
+struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; };
+
 struct VulkanEngine::CarTrafficState {
+    std::unordered_map<const void*, CarTilt> tilt;        // by the car (a JeepState*)
     // A players' car that nobody simulates and that was struck: it slides and turns, less and
     // less (cars_collide). `cool`: not struck again by the same blow. `claim`: this machine
     // took it over a moment ago - what another machine still says of it meanwhile is old.

@@ -608,6 +608,7 @@ void Car::step(float dt, World& world) {
         P->peak = std::max(P->peak, glm::length(B.v - ov0[o]));
         P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
         P->crushed = B.crushed; P->unload = B.unload;
+        P->tilt = B.tilt;
     }
     frame();
     // the wheels as drawn
@@ -658,6 +659,12 @@ void Car::substep(float h) {
     const auto& d = P_.d;
     frame();
     for (size_t o = 0; o < others_.size(); ++o) { oc_[o] += glm::vec3(others_[o].v.x, 0.0f, others_[o].v.z) * h; others_[o].yaw += others_[o].w * h; }      // (the other cars of finite mass move on: crashes round 4)
+    for (OtherBody& B : others_) car_tilt::step(B.tilt, B.tcar, h);      // (crashes round 5: its pitch and roll)
+    for (OtherBody& B : others_) {      // (round 5: its tyres scrub its sideways slide and trip it - car_tilt::trip; car_slide's scrub, 8 m/s2)
+        const glm::vec3 ax = B.axis_of(B.right0);
+        const float vl = glm::dot(B.v, ax);
+        B.v += ax * (car_tilt::trip(B.tilt, B.tcar, vl, h, 8.0f / car_tilt::kG) - vl);
+    }
     for (OtherBody& B : others_) {      // (loading while the two close along the crash's way, unloading once they no longer do; a new approach loads again)
         if (glm::dot(B.axis, B.axis) < 0.5f) continue;
         const float cl = glm::dot(v_cm_ - B.v, B.axis);
@@ -1077,8 +1084,9 @@ void Car::substep(float h) {
             if (std::abs(c.n.y) < 0.5f && B.crushed > 0.05f && B.crushed < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.crushed - 0.05f) / 0.35f), 0.0f));
             // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
             //  shapes is upward: the striker stood on it and slid in over it, 2026-12-14 run crash4_dbg - is the crushed metal it climbs:
-            //  a ramp at 45 degrees against the crash's way. It pushes the other along and lifts the climber - an override)
-            if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f) c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, 1.0f, 0.0f));
+            //  a ramp at 30 degrees against the crash's way (45 drove a 90 km/h nose right over a low car). It pushes the other along and lifts the climber - an override)
+            if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
+                c.nd = B.crushed < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
             const glm::vec3 nn = c.nd;
             const float C = glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
             if (C >= 0.0f) continue;
@@ -1095,6 +1103,11 @@ void Car::substep(float h) {
             const glm::vec3 dc = -nh * (lam / B.mass);
             const float dyaw = -lam * s / B.inertia;
             oc_[size_t(c.dyn)] += dc; B.yaw += dyaw;
+            {   // (round 5: the contact's moment about its centre tips it - pitch about its width, roll about its length)
+                const glm::vec3 L = glm::cross(q - oc_[size_t(c.dyn)], -nn * (lam / h));
+                const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
+                car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az));
+            }
             B.v += dc / h; B.w += dyaw / h;
             corr[k] = lam * den;
             continue;
@@ -1149,6 +1162,11 @@ void Car::substep(float h) {
             for (int j = 0; j < 3; ++j) tie_add(c.node[j], P * (c.w[j] / tied_m(c.node[j])), v_);
             B.v -= glm::vec3(P.x, 0.0f, P.z) / B.mass;
             B.w -= (r.z * P.x - r.x * P.z) / B.inertia;
+            {
+                const glm::vec3 L = glm::cross(other_q(c) - oc_[size_t(c.dyn)], -P);
+                const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
+                car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az));
+            }
             continue;
         }
         const float vn = glm::dot(vc, c.n);
