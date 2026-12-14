@@ -1017,6 +1017,46 @@ void dl_main() {
         ao *= gca;
         albedo *= mix(1.0, gca, (int(scene.rm_perf.x) & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
     }
+    // THE GROUND UNDER A CAR (2026-12-14, the owner: "in the shade a parked car's road is as light as next to it").
+    // In shade the light of a floor is the sky's and the bounce's, and none of their rays met a car: the occlusion rays
+    // within 18 m reach only ao_radius (0.1 m; a car's floor is 0.2 - 0.4 m up), the bounce rays (mask 0x04) and their
+    // cache (cells of 0.5 m and up) leave a standing car out (its body is 0x03: rt.cpp). Up-facing surfaces within 45 m
+    // (paving, a road, a floor; not the ground, 3, nor leaves or people) send four rays of 1.5 m, mask 0x02 (cars standing
+    // and moving, crates, bags, walls - not the ground's BLAS), the far occlusion rays' directions (dl_vis.glsl), fading
+    // out 18 - 45 m where those take over. near_occ darkens the sky's, the bounce's and the flat ambient light only -
+    // never the sun (a mesh road's whole-pixel occlusion below leaves it out). VIBE_NO_NEAR_OCC=1 (rm_perf bit 524288): off.
+    float near_occ = 1.0;
+    float near_dbg = -1.0, near_dbg_b = 0.0;      // (VIBE_DEBUG_NEAR_OCC=2: the share of the 4 rays that meet mask 0x02 with the default flags / mask 0x01)
+    bool  near_dbg_on = (int(scene.rm_perf.x) & (1048576 | 2097152)) != 0;
+    {
+        float up_k = smoothstep(0.55, 0.8, dls.Ng.y) * (1.0 - smoothstep(18.0, 45.0, cam_dist));
+        if ((int(scene.rm_perf.x) & 524288) == 0 && scene.rt_flags2.w > 0 && scene.rt_flags.z > 0 && material_id != 3 &&
+            !foliage && !leafy && !person && !pfx && up_k > 0.0) {
+            vec3 t_u = abs(dls.Ng.y) < 0.999 ? normalize(cross(vec3(0.0, 1.0, 0.0), dls.Ng)) : vec3(1.0, 0.0, 0.0);
+            vec3 t_v = cross(dls.Ng, t_u);
+            vec3 no_o = dls.wp_safe + dls.Ng * (0.03 + cam_dist * 0.002);
+            // (the turn of the four: interleaved gradient noise over the pixel AND the frame - pao_ign, people_ao.glsl - so
+            //  that the temporal filter averages 4 x many directions; a fixed turn per pixel left a still grain of 0 .. 4 hits
+            //  in the shaded band without Ray Reconstruction)
+            float rot = 6.28318530718 * pao_ign(gl_FragCoord.xy, float(scene.rt_flags.w & 63) * 5.588238);
+            const float kNoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
+            float hits = 0.0;
+            for (int i = 0; i < 4; ++i) {
+                float phi = rot + (float(i) + 0.37) * (6.28318530718 / 4.0);
+                float ct = sqrt(kNoR2[i]), st = sqrt(1.0 - kNoR2[i]);
+                vec3 nd = normalize(t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + dls.Ng * ct);
+                g_rq_leaf_solid = true;                 // (as the far occlusion rays: "is anything that way", a card is solid)
+                if (any_hit_m(no_o, nd, 1.5, 0x02u)) hits += 1.0;
+                g_rq_leaf_solid = false;
+                if (near_dbg_on) {      // (the debug picture: the same ray with the default flags, and against mask 0x01)
+                    near_dbg = max(near_dbg, 0.0);
+                    if (any_hit_m(no_o, nd, 1.5, 0x02u)) near_dbg += 0.25;
+                    if (any_hit_m(no_o, nd, 1.5, 0x01u)) near_dbg_b += 0.25;
+                }
+            }
+            near_occ = mix(1.0, 1.0 - 0.25 * hits, up_k);
+        }
+    }
     // The bent direction: the mean open direction, as a turn of the normal away from what the
     // rays found occluded (taken against the mean of all the rays' directions, so that a fully
     // open surface keeps its normal whatever the fixed directions are).
@@ -1861,7 +1901,7 @@ void dl_main() {
     if (material_id == 2 || leafy) ao = mix(1.0, ao, clamp(cam_dist * 0.005, 0.0, 1.0));
     float ao_floored = mix(0.05, 1.0, mix(ao * ao, ao, 0.7 * face_down));
     // Diffuse ambient keeps the energy the specular lobe did not take.
-    vec3 ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * ao_floored;
+    vec3 ambient_term = diff_albedo * (1.0 - F_env) * ambient_combined * ao_floored * near_occ;
     // PEOPLE-9: THE LIGHT FROM BELOW (2026-12-09, "peoplelit"). Under a roof all light comes from above, so a face turned
     // to the ground - the chin's underside, a cheek bulging over a smile, cloth tucked in under the bust - had the floor's
     // 40 %, times the form's 0.62, times its own and the fine occlusion squared: a black line under the jaw. What lights
@@ -2646,12 +2686,15 @@ void dl_main() {
     // the normal's direction by the softener, times the occlusion); this pass's bounce counts the lit land as well.
     // Under a low sun that was twice the ground's (the ruler, 2026-12-04: 0.120 beside 0.063) - a mesh road glowed
     // pink beside a dark one. A mesh's asphalt takes the ground's estimate; what stands near it is in the occlusion.
-    if (road_mesh) gi_indirect = road_sky(N) * (pow(ao, max(scene.ambient.w, 0.5)) * scene.rt_params2.x);
+    // (THE GROUND UNDER A CAR, above: the bounce light, whose rays and cache do not see a standing car, takes the near
+    //  occlusion too - 0.85 of it: what the bounce brings from beyond the car is cut, its own bounce off the car is not counted)
+    gi_indirect *= mix(1.0, near_occ, 0.85);
+    if (road_mesh) gi_indirect = road_sky(N) * (pow(ao, max(scene.ambient.w, 0.5)) * near_occ * scene.rt_params2.x);
     // (the mouth's inside, 17: the sky's fill, the bounce and the lamps, too, only as far as they come in through the lips)
     if (material_id == 17) { sky_fill *= eye_ao; gi_indirect *= eye_ao; point_term *= eye_ao; }
     // (people's capsules, pcap: the bounce rays and the sky's fill see no person - they are traced against what stands still)
     vec3 lit = sun_term + point_term +
-               (ambient_term + spec_ambient + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;
+               (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
     // (THE GLOSSY REFLECTION, FILTERED: only where spec_ambient is still the ray's - not skin, hair, eyes, cloth, the mouth,
     //  asphalt on a mesh, people in the first person - and with what multiplied it since)
@@ -2742,6 +2785,24 @@ void dl_main() {
         float dv = scene.people_info.w > 5.5 ? p2_fao : scene.people_info.w > 4.5 ? p2_lamp_shade
                  : scene.people_info.w > 3.5 ? dot(gi_indirect, vec3(0.2126, 0.7152, 0.0722)) * 4.0 : scene.people_info.w > 2.5 ? pcap : ao;
         outColor = vec4(vec3(dv), 1.0);
+        return;
+    }
+    // VIBE_DEBUG_NEAR_OCC (rm_perf bits 1048576 / 2097152; THE GROUND UNDER A CAR): 2 = r 1 - near_occ, g the share of the same
+    // rays that meet mask 0x02 with the default ray flags, b the share that meet mask 0x01; where no rays were sent: dark
+    // blue (a mesh road brighter); 3 = the
+    // terms of this pixel (4: see below) (luminance x 8): r the sun, g the ambient term, b the bounce light (diffuse); alpha unused.
+    if ((int(scene.rm_perf.x) & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
+        const vec3 kYs = vec3(0.2126, 0.7152, 0.0722);
+        outColor = vec4(8.0 * dot(spec_ambient, kYs), 8.0 * dot(lit, kYs), 8.0 * dot(sky_fill, kYs), 1.0);
+        return;
+    }
+    if ((int(scene.rm_perf.x) & 1048576) != 0) {
+        outColor = near_dbg < 0.0 ? vec4(0.0, 0.0, road_mesh ? 0.5 : 0.25, 1.0) : vec4(1.0 - near_occ, near_dbg, near_dbg_b, 1.0);
+        return;
+    }
+    if ((int(scene.rm_perf.x) & 2097152) != 0) {
+        const vec3 kYn = vec3(0.2126, 0.7152, 0.0722);
+        outColor = vec4(8.0 * dot(sun_term, kYn), 8.0 * dot(ambient_term, kYn), 8.0 * dot(diff_albedo * gi_indirect, kYn), 1.0);
         return;
     }
     // VIBE_RM_SKIP bit 1073741824: this pass's light terms - r the sun's visibility (1 - shadow),

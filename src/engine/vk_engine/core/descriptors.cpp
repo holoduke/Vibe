@@ -48,6 +48,9 @@
 namespace vibe {
 
 extern VkSamplerCreateInfo g_texture_sampler_ci;      // (tex_stream_gpu.cpp: how the texture sampler was made - its mip bias goes to the terrain shader, rm_perf)
+// THE GROUND UNDER A CAR (deferred_lighting.frag near_occ): 0 on, 1 off (VIBE_NO_NEAR_OCC=1), 2 / 3 / 4 the debug pictures, 5 = 3 with it off
+// (VIBE_DEBUG_NEAR_OCC=<2..4>); a view of VIBE_TEST_VIEWS sets it too (game_loop_test.cpp)
+int g_vibe_near_mode = std::getenv("VIBE_DEBUG_NEAR_OCC") ? std::atoi(std::getenv("VIBE_DEBUG_NEAR_OCC")) : std::getenv("VIBE_NO_NEAR_OCC") ? 1 : 0;
 
 bool skin_blur_split_on();      // (render/skin_blur.cpp: the skin blur ran last frame - "THE SKIN'S HIGHLIGHT")
 
@@ -1513,6 +1516,7 @@ void VulkanEngine::update_scene_ubo() {
                                  ([]{ static const bool old = std::getenv("VIBE_OLD_STEEP_DETAIL") != nullptr; return old; }() ? 65536.0f : 0.0f) +      // VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too (terrain_rm_shading_helpers.glsl calcNormal)
                                  (([]{ static const bool off = std::getenv("VIBE_NO_GROUND_CONTACT_AO") != nullptr; return off; }() || !rt_.ground_debris) ? 131072.0f : 0.0f) +      // VIBE_NO_GROUND_CONTACT_AO=1: no shade on the ground round a stone's foot (deferred_lighting.frag, ground_contact_ao.glsl; the stone carpet, round 2). Off too while the ground's loose stones are (the "ground debris" setting): its 8 - 24 taps a ground pixel within 30 m then shaded round stones that are not there
                                  ([]{ static const bool off = std::getenv("VIBE_NO_STONE_SKY") != nullptr; return off; }() ? 262144.0f : 0.0f) +      // VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' blend with the ground (stoneblend, 2026-12-13: deferred_lighting.frag, scatter.frag) is off - the "before" pictures
+                                 (g_vibe_near_mode == 1 ? 524288.0f : g_vibe_near_mode == 2 ? 1048576.0f : g_vibe_near_mode == 3 ? 2097152.0f : g_vibe_near_mode == 4 ? 3145728.0f : g_vibe_near_mode == 5 ? 2621440.0f : 0.0f) +      // VIBE_NO_NEAR_OCC=1: no 1.5 m occlusion rays on up-facing surfaces (deferred_lighting.frag near_occ) and no object occlusion on the raymarched ground's bounce light (terrain_rm_main_gi.glsl) - as before 2026-12-14
                                  256.0f * float(std::clamp(int(std::lround(-g_texture_sampler_ci.mipLodBias * 4.0f)), 0, 15)) +      // (the texture sampler's mip bias under an upscaler, in quarters: RM_TEX_BIAS, terrain_rm_heightfield.glsl)
                                  ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_start_at_hit) ? 8.0f : 0.0f),
                              float(tr_->march_div),

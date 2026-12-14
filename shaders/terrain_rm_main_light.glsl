@@ -301,6 +301,7 @@
         // analytical-only path.
         ao = mix(1.0, ao_local, rt_lod_t);
     }
+    float ao_rt = ao;      // (the traced objects' share only, before the ground's own cavities: the bounce light takes it - terrain_rm_main_gi.glsl)
     // Terrain's own cavities (the RT rays above skip the terrain).
     {
         float cav_w = 1.0 - smoothstep(180.0, 260.0, cam_dist_pos);

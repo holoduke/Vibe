@@ -10670,6 +10670,31 @@ the deferred pass - the ray-traced sun shadow (trees, buildings, the player), th
 pixels hold (material 1, not foliage - the grass and the ground's own relief do not count): that darkens the occlusion
 and, half of it, the soil's colour - a soft shade round every stone's foot, pebbles too. `VIBE_NO_GROUND_CONTACT_AO=1`
 (rm_perf bit 131072): off.
+**The ground under a car** (2026-12-14, agent "carao"; the owner: "in shade a parked car's road is as light as next to
+it"). Cause: in shade the ground's light is the sky's and the bounce's, and none of the rays that make it met a car - the
+objects' occlusion rays within 18 m reach only `ao_radius` (0.1 m; a car's floor is 0.2 - 0.4 m up), the bounce rays
+(deferred 0x04, the raymarched ground's 0x10) leave a standing car out (its body is 0x03, `rt.cpp` "PARKED NPC CARS"),
+and the bounce cache's cells (0.5 m and up, coarser with distance) are larger than the shade. Fix, ray traced: (1)
+`deferred_lighting.frag` `near_occ`: up-facing surfaces (Ng.y 0.55 - 0.8 ramp) within 45 m, not the ground (material 3),
+leaves or people, send four 1.5 m rays, mask 0x02 (cars standing and moving, crates, bags, walls - not the ground's BLAS),
+the far occlusion rays' directions, fading out 18 - 45 m where those (`dl_vis.glsl`) take over. It multiplies the
+ambient term, the sky's reflection (spec_ambient: on dull asphalt in shade as large a share as the ambient term - measured
+with the debug view) and 0.85 of the bounce light (a mesh road's bounce estimate in full) - never the sun: it is kept out of `ao`,
+which a mesh road applies to its whole pixel (a first try put it into `ao` and darkened sunlit asphalt beside cars).
+Traced in the lighting pass, not the visibility pass: `light_vis`' pictures have no free channel. (2) The raymarched
+ground (`terrain_rm_main_light.glsl` `ao_rt`, `terrain_rm_main_gi.glsl`): its own 2 m AO rays (0x02) already saw the car
+but only darkened the sky fill, which in an object's shade is already cut to 30 %; the bounce light now takes 0.85 of
+that occlusion too. `VIBE_NO_NEAR_OCC=1` (rm_perf bit 524288): both off. `VIBE_TEST_VIEWS` views may carry
+`,<near occ off 0/1>,<weather preset>` after the hour (one run, before and after). Cost (AMD RX 9070 XT, 1280 x 720, no Ray Reconstruction, car park views): with the rays in the visibility pass
+(the first try) light_vis +0.05 - 0.07 ms, the rest within noise; in the lighting pass as shipped:
+deferred_lighting_main +0.15 - 0.35 ms (about +0.3). Rays with `g_rq_leaf_solid` (a card is solid), as the far occlusion.
+Debug: `VIBE_DEBUG_NEAR_OCC=2` (r 1 - near_occ, g / b the same rays with default flags / mask 0x01; dark blue: no rays),
+`=3` (r sun, g ambient term, b bounce; luminance x 8), `=4` (r sky reflection, g the whole pixel, b sky fill); rm_perf
+bits 1048576 / 2097152. Measured darkening right in front of the cars (dusk -20 %, rain -27 %, the open paving the same);
+the four rays' turn is interleaved gradient noise over the pixel and the frame (`pao_ign`), so the temporal filter
+averages it: the grain of a fixed turn per pixel is gone in the AMD pictures (no Ray Reconstruction). `=5`: the `=3` picture
+with near_occ off - the noon check: the sun channel the same to the grey level (frozen clouds). Ray Reconstruction path:
+not verified.
 **Blending with nature** (`scatter.frag`): the grain from the rock scan's HEIGHT (pits darker, rims lighter) and only a
 fifth from its colour - the lichen blotches read as camouflage; the tone nearer the ground's own (60 % of its hue, x1.18);
 a stronger soil foot (to 55 % of half the height) with dirt thinning upward and moss creeping up on damp ground, the moss

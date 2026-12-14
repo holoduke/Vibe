@@ -28,6 +28,7 @@ namespace vibe { int world_river_course(const glm::vec2*& pts); }      // (engin
 #include <string>
 
 namespace vibe {
+extern int g_vibe_near_mode;      // (core/descriptors.cpp: VIBE_NO_NEAR_OCC; a view of VIBE_TEST_VIEWS sets it)
 
 // Input that does not come from the player: the --autodemo walk, the VIBE_TEST_* hooks that
 // hold the camera, fly it or pull the trigger for captures, and the --scene teleport.
@@ -503,6 +504,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 //  there as a jump by the travel menu would: home's chart, then a near chart round the spot when it is beyond
                 //  home's reach. 2026-12-10: places in any chart)
                 static std::vector<char> home_view;
+                // (2026-12-14, agent "carao": a plain view may carry, after the hour, two more numbers - the near occlusion's mode
+                //  (0 on, 1 off - VIBE_NO_NEAR_OCC -, 2..4 its debug pictures - VIBE_DEBUG_NEAR_OCC; a before / after in one run) and a weather preset index (-1: leave it) - "..,<pitch>,<hour>,<near occ mode>,<wx>")
+                static std::vector<std::array<float, 3>> view_extra;
                 static std::vector<std::array<float, 6>> list = [this] {
                     std::vector<std::array<float, 6>> v;
                     const char* c = std::getenv("VIBE_TEST_VIEWS");
@@ -527,7 +531,9 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                                 v.push_back(q);
                             }
                         } else if (std::sscanf(c + 1, "H%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4]) == 5) { home_view.resize(v.size() + 1, 0); home_view[v.size()] = 1; v.push_back(q); }
-                        else if (std::sscanf(c + 1, "%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) >= 5) v.push_back(q);      // (a sixth number: the clock's hour at that view - day, dusk and night in one run; 2026-12-13)
+                        else if (std::array<float, 3> e{ -1.0f, -1.0f, -1.0f }; std::sscanf(c + 1, "%f,%f,%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5], &e[1], &e[2]) >= 5) {      // (a sixth number: the clock's hour at that view - day, dusk and night in one run; 2026-12-13)
+                            view_extra.resize(v.size() + 1, { -1.0f, -1.0f, -1.0f }); view_extra[v.size()] = e; v.push_back(q);
+                        }
                         c = std::strchr(c + 1, '/');
                     }
                     return v;
@@ -557,6 +563,11 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                         if (q[5] >= 0.0f) rt_.time_of_day = q[5];
                         // (a view's y under -9000: on the ground the CPU knows there, the eye 1.7 m up - as VIBE_TEST_GROUND; 2026-12-12)
                         if (q[1] < -9000.0f) hold_pos.y = std::max(sample_terrain_height(q[0], q[2]), rt_.water_level) + 1.7f - 0.75f;
+                        if (size_t(at) < view_extra.size()) {
+                            const auto& e = view_extra[size_t(at)];
+                            if (e[1] >= 0.0f) g_vibe_near_mode = int(e[1] + 0.5f);
+                            if (e[2] >= 0.0f) { rt_.weather_enabled = true; rt_.weather_preset = int(e[2]); }
+                        }
                         if (size_t(at) < home_view.size() && home_view[size_t(at)]) {
                             if (!globe::current().home) globe_go_home();
                             player_.position = hold_pos; player_.yaw = q[3]; player_.pitch = q[4];
