@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <vector>
 
@@ -204,4 +205,16 @@ TEST_CASE("crash4: a hard hit pitches the striker, an offset one turns it, a low
     CHECK(h.pitch > 1.2f);
     CHECK(o.yaw > 8.0f);
     CHECK(std::max(l.pitch, l.roll) > 2.0f);
+}
+
+TEST_CASE("crash4: what the finite-mass body costs the cage's step", "[crash4]") {
+    // (the cage's own step, 0.5 s of a 60 km/h crash, the other a wall against a body of finite mass)
+    auto ms = [](bool dyn) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int k = 0; k < 4; ++k) crash(16.7f, 0.0f, dyn);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 4.0;
+    };
+    const double wall = ms(false), body = ms(true);
+    std::printf("[crash4] a 3 s run (360 steps of 1/120 s, 12 substeps each): the other a wall %.1f ms, a body %.1f ms - %.3f ms a step more\n", wall, body, (body - wall) / 360.0);
+    CHECK(body < wall * 1.5 + 5.0);
 }

@@ -5890,6 +5890,19 @@ void VulkanEngine::cars_collide(float dt) {
     // last steps (PhysicsWorld::vehicle_car_crash) goes to that car's owner frame by frame - an NPC car's to the NPC engine (as a
     // crash slide: its driver's speed goes into it), a players' car that stands to its slide here. So both cars change speed over
     // the crush, as the cage's crumple zone gives, not in one frame.
+    // VIBE_LOG_CRASH4=1: every frame for 1.5 s after a blow of the driven car (any rule - also VIBE_CRASH_OLD=1, to compare): its
+    // speed, its deceleration, pitch, roll and height, and where the car it struck is ("[crash4] t ...")
+    static const bool log4 = std::getenv("VIBE_LOG_CRASH4") != nullptr;      // VIBE_LOG_CRASH4=1: the driven car frame by frame for 1.5 s after its first blow (crashes round 4: speed, g, pitch, roll, the struck car)
+    static float t4 = -1.0f, v4 = 0.0f; static const JeepState* o4 = nullptr; static glm::vec3 o4p(0.0f), me4(0.0f);
+    if (log4 && sim && t4 >= 0.0f && t4 < 1.5f) {
+        const glm::vec3 f = -glm::vec3(me.st.body[2]), u = glm::vec3(me.st.body[1]);
+        const float v = glm::length(glm::vec2(me.st.velocity.x, me.st.velocity.z));
+        const glm::vec3 op = o4 ? glm::vec3(o4->st.body[3]) : glm::vec3(0.0f);
+        log::infof("[crash4] t %.3f s: driven %.2f m/s (%.1f g), pitch %+.1f roll %.1f deg, up %.2f m, moved %.2f m; struck car %.2f m from where it stood, %.2f m from the driven",
+                   double(t4), double(v), double((v4 - v) / dt / 9.81f), double(glm::degrees(std::asin(std::clamp(f.y, -1.0f, 1.0f)))), double(glm::degrees(std::acos(std::clamp(u.y, -1.0f, 1.0f)))),
+                   double(me.st.body[3].y - me4.y), double(glm::distance(glm::vec2(me.st.body[3].x, me.st.body[3].z), glm::vec2(me4.x, me4.z))), double(glm::distance(op, o4p)), double(glm::distance(op, glm::vec3(me.st.body[3]))));
+        t4 += dt; v4 = v;
+    }
     if (sim && physics_) {
         static std::vector<PhysicsWorld::CarPush> pushes;
         physics_->vehicle_take_car_pushes(pushes);
@@ -6012,6 +6025,11 @@ void VulkanEngine::cars_collide(float dt) {
                         if (const auto it = X.shove.find(O.J); it != X.shove.end()) w0 = it->second.w;
                         dyn = physics_->vehicle_car_crash(O.key, O.mass, car_crash::plate_inertia(O.mass, O.box.hx, O.box.hz), com, glm::vec3(O.v.x, 0.0f, O.v.y), w0, O.B, 1.2f, O.box.hx, O.box.hz);
                     }
+                }
+                if (log4 && (a_mine || t_mine) && !scrape && t4 < 0.0f) {
+                    t4 = 0.0f; v4 = glm::length(glm::vec2(me.st.velocity.x, me.st.velocity.z));
+                    o4 = a_mine ? T.J : A.J; o4p = glm::vec3(o4->st.body[3]); me4 = glm::vec3(me.st.body[3]);
+                    log::infof("[crash4] the blow: closing %.1f m/s, %s (%.0f kg on %.0f kg)%s", double(R.closing), car_crash::kind_name(R.kind), double(A.mass), double(T.mass), dyn ? " - over the crush, the other a body of finite mass" : " - one blow (as before)");
                 }
                 const float cool = scrape ? 0.12f : 0.3f;
                 const glm::vec2 dv = (scrape || dyn) ? glm::vec2(0.0f) : R.dv_b, dva = (scrape || dyn) ? glm::vec2(0.0f) : R.dv_a;
