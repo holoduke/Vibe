@@ -46,7 +46,7 @@ enum class Loco : uint8_t {
 //     short steep bump on a gentler hill does not count.
 // A smooth hill of 10 - 35 degrees is the matcher's whatever its pace (tests/anim/test_mbricks.cpp, test_gait.cpp [mbricks]).
 inline constexpr float kStairsProbe = 0.6f, kStairsRise = 0.25f;
-inline constexpr float kProbeStep = 0.1f, kSteepProbe = 1.2f, kStepDev = 0.05f, kSteepTan = 0.78f;
+inline constexpr float kProbeStep = 0.1f, kSteepProbe = 1.2f, kStepDev = 0.05f, kSteepTan = 0.78f, kEdgeStep = 0.45f;
 inline constexpr int   kProbeN = 13;                       // samples 0, 0.1 .. 1.2 m ahead
 // ground(s): the ground's height s metres ahead on the wish (s = 0: under the feet).
 struct GroundProbe { float rise = 0.0f, rise_far = 0.0f, dev = 0.0f; bool steps = false, steep = false; };      // (the numbers behind it: logs)
@@ -54,7 +54,14 @@ template <class GroundAhead>
 inline GroundProbe probe_ground(GroundAhead&& ground) {
     float g[kProbeN];
     for (int i = 0; i < kProbeN; ++i) g[i] = ground(float(i) * kProbeStep);
-    constexpr int n6 = 6;                                    // (0.6 m: kStairsProbe / kProbeStep)
+    // (2026-12-14, agent "outfit_floor") AN EDGE IS NEITHER A STAIR NOR A SLOPE: from one sample to the next (10 cm) the ground
+    // changes by more than kEdgeStep - more than the controller steps up or down (0.45 m) - where a floor ends: a slab's edge, a
+    // window, a lift shaft, a doorway between two floor boxes, a cliff. Beyond it the lookup gives what lies below (on floor 33
+    // the terrain 132 m down) and the profile read a scramble or a flight of stairs. The profile stops there: the samples after
+    // an edge keep the last height before it.
+    for (int i = 1; i < kProbeN; ++i)
+        if (std::abs(g[i] - g[i - 1]) > kEdgeStep) { for (int j = i; j < kProbeN; ++j) g[j] = g[i - 1]; break; }
+    constexpr int n6 = 6;                                   // (0.6 m: kStairsProbe / kProbeStep)
     const float rise = g[n6] - g[0];
     float dev = 0.0f;
     for (int i = 1; i < n6; ++i) dev = std::max(dev, std::abs(g[i] - (g[0] + rise * float(i) / float(n6))));

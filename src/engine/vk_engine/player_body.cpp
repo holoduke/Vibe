@@ -20,6 +20,7 @@
 #include "engine/carry_bag.h"
 #include "engine/press_motion.h"
 #include "game/story_seq.h"
+#include "engine/ground_support.h"
 #include "engine/vk_engine/state/sway.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/net/net_anim.h"
@@ -102,7 +103,8 @@ double now_ms() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; float floor = -1e30f; };      // (scale: PoseJob's - the animator asks in the model's units)
+struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; float floor = -1e30f; float support = -1e30f; };      // (scale: PoseJob's - the animator asks in the model's units)
+inline float support_ground(float g, float support) { return ground::with_support(g, support); }      // ("outfit_floor": engine/ground_support.h)
 
 }  // namespace
 
@@ -400,15 +402,15 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
         const GroundProbe* p = static_cast<const GroundProbe*>(user);
         // (2026-12-13, "scenewalk": a story scene's body stands on the scene's floor - the paved way before the tower, 0.66 m over
         //  the ground the probe knows there: its floors are known only round the player's own capsule, which travels with the camera)
-        if (p->scale == 1.0f) return std::max(p->engine->anim_ground_height(x, z, p->feet_y), p->floor);
-        return std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y), p->floor) / p->scale;
+        if (p->scale == 1.0f) return support_ground(std::max(p->engine->anim_ground_height(x, z, p->feet_y), p->floor), p->support);
+        return support_ground(std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y), p->floor), p->support) / p->scale;
     };
     GroundProbe probes[1 + net::kMaxPlayers];
     count = std::min(count, int(std::size(probes)));
     for (int i = 0; i < count; ++i) {
         anim::CharacterAnimationInput& in = *jobs[i].in;
         const float s = jobs[i].scale > 0.0f ? jobs[i].scale : 1.0f;
-        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor };
+        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor, jobs[i].support };
         // (level floors are known within the broadphase's reach of the local player; further out a
         // character's feet stay level rather than follow terrain that may lie under a floor)
         const glm::vec2 dc(in.position.x - near_static_center_.x, in.position.z - near_static_center_.y);
@@ -733,6 +735,28 @@ void VulkanEngine::update_player_body(float dt) {
     static glm::vec3 last_feet(1e9f);
     in.teleported = glm::length(feet - last_feet) > 6.0f + 2.0f * glm::length(player_.velocity) * dt;
     last_feet = feet;
+    // THE CAPSULE'S SUPPORT (2026-12-14, agent "outfit_floor"): the height the controller last had him standing on (the feet of his
+    // box), kept 0.3 s through a grounded flag that drops for a few frames. The ground lookup (anim_ground_height: the terrain, the
+    // paved pads and pavements, the boxes near him) has gaps where a floor is not one box - a doorway between two slabs, a lift's
+    // threshold, a window - and there it gives what lies below: on floor 33 the terrain 132 m down. Under that support it is
+    // not believed (support_ground below): the animator's ground, the planner's (MotionBricks' stairs probe and landing) and the
+    // flight rule's drop see the floor he stands on. A real fall still falls: off the ground the support lapses after 0.3 s.
+    {
+        static float since = 1e9f;
+        if (player_.on_ground && !player_swimming_) { capsule_support_y_ = player_.position.y - game::Player::kHalfExtents.y; since = 0.0f; }
+        else since += dt;
+        // (off the ground it lapses after 0.3 s, or at once when his feet sink 15 cm under it - walked off an edge, jumped down: a fall is a fall)
+        if (since > 0.3f || in.teleported || player_.position.y - game::Player::kHalfExtents.y < capsule_support_y_ - 0.15f) capsule_support_y_ = -1e30f;
+        // (VIBE_LOG_HILLS=1 also: every 15th frame the support, the lookup under his feet and 1 m ahead, and what the animator gets)
+        static const bool kLogHills = std::getenv("VIBE_LOG_HILLS") != nullptr;
+        if (kLogHills && frame_number_ % 15u == 0u) {
+            const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
+            const float fy = player_.position.y - game::Player::kHalfExtents.y;
+            const float here = anim_ground_height(player_.position.x, player_.position.z, fy), ahead = anim_ground_height(player_.position.x + f.x, player_.position.z + f.z, fy);
+            log::infof("[hills] ground: support %.2f, feet %.2f, lookup here %.2f ahead %.2f -> given %.2f / %.2f; grounded %d",
+                       double(capsule_support_y_), double(fy), double(here), double(ahead), double(support_ground(here, capsule_support_y_)), double(support_ground(ahead, capsule_support_y_)), int(player_.on_ground));
+        }
+    }
 
     // Aiming brings the held gun's sight onto the crosshair: each model's sight sits elsewhere.
     // (VIBE_ADS="x,y,z": where the aimed weapon goes in the player's own view, metres from its usual place)
@@ -877,15 +901,15 @@ void VulkanEngine::update_player_body(float dt) {
                 }
             }
             // the ground under a target (stairs, slopes): what a foot there stands on, up to reach_up over the feet
-            struct GroundAt { const VulkanEngine* e; float feet_y; float floor; };
+            struct GroundAt { const VulkanEngine* e; float feet_y; float floor; float support; };
             static GroundAt ga_user;
             // (2026-12-14, the owner: "when walking outside the elevator, he is inside the ground" - a story scene's floors are not in the
             //  ground probe: on floor 33 it gave the terrain 132 m below his feet (198.22 / 65.55), and the planner took that for a drop.
             //  The scene's floor is under his feet, as for the pose below: job.floor)
-            ga_user = GroundAt{ this, feet.y, story_sit ? feet.y - 0.05f : -1e30f };
+            ga_user = GroundAt{ this, feet.y, story_sit ? feet.y - 0.05f : -1e30f, story_sit ? -1e30f : capsule_support_y_ };      // ("outfit_floor": in free play, the capsule's support)
             mw.ground = [](void* u, float x, float z, float reach_up) {
                 const GroundAt* p = static_cast<const GroundAt*>(u);
-                return std::max(p->e->anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor);      // (it takes a box up to 0.6 m over feet_y as a floor)
+                return support_ground(std::max(p->e->anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor), p->support);      // (it takes a box up to 0.6 m over feet_y as a floor)
             };
             mw.ground_user = &ga_user;
             in.base_override = mbricks_player::tick(anim_set_, in, *body_animator_, body_model_, mw, frame_number_);
@@ -893,6 +917,7 @@ void VulkanEngine::update_player_body(float dt) {
         body_drive::tune_frame(*body_animator_, in.aiming);      // (anim/player_tuning.h: a brisk walk asked for as the captured walk)
         PoseJob job{ body_animator_.get(), &in, S };
         if (story_sit) job.floor = feet.y - 0.05f;      // ("scenewalk": his floor is the scene's, under his feet)
+        else job.support = capsule_support_y_;      // ("outfit_floor": free play - the floor his capsule stands on)
         pose_update_all(&job, 1);
         // (SWAY - people/sway_people.cpp: the player's own loose cloth and long hair, on a MetaHuman body that has any)
         SwayCtx sway_c;
@@ -2189,6 +2214,7 @@ int VulkanEngine::player_mh_build(int choice) const {
 // scene's player actor with `outfit <name>` wins while it plays (story_player_outfit). Sent as PlayerState::outfit (protocol 54).
 bool VulkanEngine::player_outfit_set(std::string_view name) {
     player_outfit_name_ = std::string(name);
+    game_.player_outfit = player_outfit_name_;      // (2026-12-14, "outfit_floor": kept in the settings - the next start wears it too)
     const int mh = people_ ? mh_of_build(player_build_) : -1;
     return mh >= 0 && people_->mh_ok[mh] && mhp::find_outfit(people_->mh_rig[mh].outfits, name) >= 0;
 }

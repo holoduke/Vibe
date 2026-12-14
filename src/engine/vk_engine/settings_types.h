@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdlib>
+#include <string>
 
 namespace vibe {
 
@@ -1012,6 +1013,9 @@ struct GameSettings {
         float tps_pace_turn    = 7.0f;    // rad/s: a moving body's travel turns toward a new direction at most this fast
         // METAHUMANS (2026-12-08, stage 1; engine/mh_people.h - only when assets/people_mh is there, the cook's git-ignored folder)
         int   player_mh        = 1;       // the player's own body: 0 the soldier in kit and helmet, 1 the soldier out of uniform (the cast's "places player" identity; the default since 2026-12-09 - without the MetaHuman files: the soldier), 2 the MetaHuman woman (others see it: net PlayerState::body)
+        // (2026-12-14, agent "outfit_floor") the outfit he wears, by its NAME in his identity's .outfits ("uniform": Ritler's field uniform,
+        // kept after the intro - VulkanEngine::player_outfit_set). Empty: his first outfit. Read at start; written when it changes.
+        std::string player_outfit;
         int   player_mbricks   = 1;       // the player's MetaHuman body on the MotionBricks model (2026-12-11, anim/mbricks_policy.h): 0 never, 1 selective - the vault, the landing, stairs and steep slopes, walking up to a seat and sitting (plain walking, running, strafing and turning stay motion matching: measured steadier), 2 every move on foot (as 2026-12-10). VIBE_NO_MBRICKS=1: 0
         int   people_mh        = 1;       // people who are MetaHumans: 0 nobody, 1 most (everybody at the beach and its bar - the bartender as her own identity, nadia -, half the civilians, office people, technicians), 2 all but uniforms
         bool  weapons_enabled  = true;    // the player can shoot / call airstrikes

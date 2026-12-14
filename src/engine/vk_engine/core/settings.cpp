@@ -4,6 +4,7 @@
 // line; vec3 fields use space-separated triples.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/settings_io.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/dlss.h"
@@ -248,14 +249,9 @@ void VulkanEngine::apply_render_scale() {
     recreate_swapchain();
 }
 
-namespace {
-std::string trim(std::string s) {
-    auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return {};
-    auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-} // namespace
+using settings_io::trim;      // (engine/settings_io.h: the file's lines and values, shared with the unit tests)
+using settings_io::write_value;
+using settings_io::parse_value;
 
 // The write time of the settings file as this game last wrote it (save_settings): a change of the
 // file that is NOT this one was made by somebody else - an editor, a script - and is read in.
@@ -760,6 +756,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("tps_pace_stop", s.game_.tps_pace_stop);
     f("tps_pace_turn", s.game_.tps_pace_turn);
     f("player_mh", s.game_.player_mh);
+    f("player_outfit", s.game_.player_outfit);        // (the chosen outfit's name - player_outfit_set; empty: his first)
     f("player_mbricks", s.game_.player_mbricks);      // (0 off, 1 selective, 2 all: anim/mbricks_policy.h)
     f("people_mh", s.game_.people_mh);
     f("minimap", s.game_.minimap);
@@ -772,37 +769,6 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("player_pitch", s.player_.pitch);
 }
 
-namespace {
-template <class T> void write_value(std::ostream& o, const T& v) {
-    if constexpr (std::is_same_v<T, bool>)            o << (v ? 1 : 0);
-    else if constexpr (std::is_same_v<T, glm::vec3>)  o << v.x << " " << v.y << " " << v.z;
-    else if constexpr (std::is_enum_v<T>)             o << static_cast<int>(v);
-    else                                              o << v;
-}
-// Returns false on a malformed value (the field is left unchanged).
-template <class T> bool parse_value(const std::string& s, T& out) {
-    if constexpr (std::is_same_v<T, bool>)      { out = std::stoi(s) != 0; }
-    else if constexpr (std::is_same_v<T, int>)  { out = std::stoi(s); }
-    else if constexpr (std::is_same_v<T, float>) {
-        const float f = std::stof(s);
-        if (!std::isfinite(f)) return false;   // NaN would also break the autosave change check
-        out = f;
-    }
-    else if constexpr (std::is_same_v<T, glm::vec3>) {
-        glm::vec3 v;
-        if (std::sscanf(s.c_str(), "%f %f %f", &v.x, &v.y, &v.z) != 3) return false;
-        if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return false;
-        out = v;
-    } else if constexpr (std::is_enum_v<T>) {
-        const int m = std::stoi(s);   // only enum: TerrainBrushMode (0..ErodeSmooth = 7)
-        if (m < 0 || m > 7) return false;
-        out = static_cast<T>(m);
-    } else {
-        static_assert(sizeof(T) == 0, "settings: add a parse_value overload for this type");
-    }
-    return true;
-}
-} // namespace
 
 void VulkanEngine::save_settings() const {
     // Test / capture runs (--frames, --screenshot, --autodemo, --scene,
@@ -921,6 +887,7 @@ void VulkanEngine::load_settings() {
         kv.erase(it);
     });
     for (const auto& [k, v] : kv) log::warnf("settings: unknown key '%s' (ignored)", k.c_str());
+    player_outfit_name_ = game_.player_outfit;      // (the chosen outfit - player_outfit_set; resolved against his body when drawn)
     // Clamp loaded values into sane ranges. A hand-edited or corrupted cfg
     // shouldn't be able to set shadow_samples = -1 and crash the renderer.
     auto clampi = [](int& v, int lo, int hi) { v = std::max(lo, std::min(hi, v)); };

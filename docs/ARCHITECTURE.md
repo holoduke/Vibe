@@ -15734,6 +15734,23 @@ The owner: "gun shots in different scenarios - long distance in mountains, long 
 - **Found on the way: `play_effect` played everything at full level** (`audio.cpp`, 2026-12-11). miniaudio's spatialiser with `ma_attenuation_model_none` takes a short path that neither pans nor applies the sound's volume (the volume lives in the spatialiser's gainer, which that path skips). So every fire-and-forget effect - explosions near and far, the AA burst, the shots - was heard at its file's full level from the middle, whatever level its caller computed (the demo's 400 m burst measured as loud as the 10 m one). Now the inverse law with a minimum distance of 10 000 km: gain exactly 1, the spatialiser's full path - the caller's volume and the direction. RULE: never `ma_attenuation_model_none` on a sound whose volume matters. Far explosions are quieter now, as `fx.cpp play_explosion_audio` always meant them.
 
 ## The player's uniform; a held look (2026-12-11, agent "uniform"; protocol 54)
+(2026-12-14, agent "outfit_floor") **The outfit is a setting:** `GameSettings::player_outfit` (`player_outfit = <name>` in
+vibe_settings.cfg; empty = his first outfit). `player_outfit_set` writes it (the intro's hand-over: "uniform"), `load_settings` gives
+it back to `player_outfit_name_` (resolved against his body when drawn, as before); the wire sends the resolved index as before
+(PlayerState::outfit) - no protocol change, no menu to fight. The file's values are read and written by `engine/settings_io.h`
+(shared with `tests/test_settings_io.cpp`, `[settings]`).
+
+**The ground on floors the lookup does not know** (free play; story scenes have their own floor, `PoseJob::floor`): the
+animator's and the planner's ground (`anim_ground_height`: terrain, paved pads, pavements, the collider boxes near him) has
+gaps where a floor is not one box - on floor 33 the lookup a metre ahead gave the terrain at 66.2 m (logged in the apartment,
+`VIBE_HOME=tower VIBE_TEST_MOVE=1 VIBE_LOG_HILLS=1`). Two rules: (1) under the capsule's SUPPORT (`capsule_support_y_`: the
+height his capsule stands on, kept 0.3 s through a dropped grounded flag, gone when his feet sink 15 cm under it) the lookup is
+not believed more than 0.5 m down (`engine/ground_support.h with_support`; `PoseJob::support`, the planner's `mw.ground`); (2)
+MotionBricks' stairs probe stops at an EDGE - the ground changing by more than 0.45 m from one 10 cm sample to the next
+(`mbricks_policy.h probe_ground`, kEdgeStep). NPCs: their bodies get the lookup only within 20 m of the player, as before (no
+support of their own). Tests `[mbricks]`, `[airborne]` (tests/anim/test_floor_ground.cpp). `VIBE_LOG_HILLS` also logs the support
+and the lookup under and ahead of him.
+
 The story's Ritler (the player's own MetaHuman, identity `hero`) in an army field uniform with a name tape reading
 RITLER, as an ADDITIONAL outfit (his long sleeves and jeans stay his first), and his head turned to look out of the bus's
 window.

@@ -1469,7 +1469,7 @@ private:
     // pose taken over in turn (pose_finish: the palette and the scratch pose are the engine's).
     // (scale: the body drawn against the model's size - a player's soldier game::Player::kBodyScale; the
     //  input's world-space parts are brought into the model's units for the animator: net_anim.h player_body_frame)
-    struct PoseJob { anim::CharacterAnimator* animator; anim::CharacterAnimationInput* in; float scale = 1.0f; float floor = -1e30f; };      // (floor: a story scene's body - the ground it is given no lower than this, world y; body_drive.h scene)
+    struct PoseJob { anim::CharacterAnimator* animator; anim::CharacterAnimationInput* in; float scale = 1.0f; float floor = -1e30f; float support = -1e30f; };      // (support: the height its capsule stands on, world y - the ground lookup more than kSupportDrop under it is not believed: player_body.cpp)      // (floor: a story scene's body - the ground it is given no lower than this, world y; body_drive.h scene)
     void pose_update_all(PoseJob* jobs, int count);
     // (world: what is around the body for the limb guard - people/limb_guard.cpp; nullptr: the body alone, at full weight)
     void pose_finish(anim::CharacterAnimator& a, const anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, int build = 0,
@@ -1617,6 +1617,7 @@ private:
     // "own" his first), resolved against his body now; a story scene's player actor with `outfit` wins while it plays. Sent as
     // net PlayerState::outfit. player_outfit_set: false when the body he has now has no outfit of that name (the name is kept).
     std::string player_outfit_name_;
+    float capsule_support_y_ = -1e30f;      // (player_body.cpp: the height his capsule last stood on, world y; -1e30 none - the ground lookup is not believed under it)
     bool player_outfit_set(std::string_view name);
     int  player_outfit_now() const;                                  // which of his identity's outfits he wears now (0 the first)
     void grip_log();                                                 // VIBE_LOG_GRIP: the held hands and the held weapon's bore against the crosshair (tps.cpp)

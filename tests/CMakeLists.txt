@@ -16,6 +16,7 @@ add_executable(vibe_tests
     test_sector.cpp
     test_region_tile.cpp
     test_settings_migrate.cpp
+    test_settings_io.cpp
     test_upscale_inputs.cpp
     test_join_state.cpp
     test_spirv_layout.cpp
@@ -249,6 +250,7 @@ add_executable(vibe_anim_tests
     anim/test_aim_grid.cpp
     anim/test_pistol.cpp
     anim/test_reload.cpp
+    anim/test_floor_ground.cpp
     anim/test_pose_golden.cpp
     anim/test_gait.cpp
     anim/test_strafe.cpp
