@@ -39,6 +39,7 @@ layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
 #define VL_SET 0
 #define VL_BINDING 26
 #define VL_REUSE_BINDING 31
+#define VL_SPEC_LOBE 1      // (the lighting pass's lobe weight - light_list.glsl vl_lobe_from_gbuffer)
 #include "light_list.glsl"
 
 void main() {
@@ -61,6 +62,7 @@ void main() {
     vec3  world_pos = world4.xyz / world4.w;
     vec3  N = octa_decode(g1.xy);
     vec3  Vv = normalize(scene.camera_pos.xyz - world_pos);
+    vl_lobe_from_gbuffer(material_id, g0.rgb, g1);      // (KEEP IN STEP with deferred_lighting.frag)
 
     // The choice (deferred_lighting.frag "Local lights" - KEEP IN STEP: the same values for the same pixel).
     int   sh_i[4] = int[4](-1, -1, -1, -1);

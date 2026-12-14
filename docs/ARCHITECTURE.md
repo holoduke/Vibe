@@ -17221,12 +17221,29 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
     60/85 deg) light the ceiling, which read dark by day and night. Cost (RTX 4080, no upscaler, 1280 x 720,
     `deferred_lighting_main`): apartment by day 1.72 - 1.95 ms, corridor 1.62 - 1.84 ms; RX 9070 XT, FSR: apartment by day 3.05 -> 4.27 ms, corridor by day 3.48 -> 4.02, at night 5.35 -> 5.29, lobby 4.69 -> 4.61 (one run each). Pictures
     `build/trshot/towerlight_nvb_*` (before) / `towerlight_nva_*` (after), `towerlight_amdb_*` / `towerlight_amda_*`.
-    **The lobby core's black speckle, NOT fixed**: it lies in the glossy core's highlight lobes of the chandeliers'
-    lamps (vertical, so the story's Ray Reconstruction picture showed bands). Found by switches: it stays with every
-    lamp's shadow ray off (`VIBE_TEST_NO_LAMP_SHADOW=1`) and with a normal-variance roughness widening in the G-buffer,
-    and it is the same at 7, 12.5 and 23 h (not the sun). Left: the one glossy reflection ray a pixel against the
-    chandeliers' bright emissive rings (`refl_dn` / Ray Reconstruction), to be shown with `VIBE_REFL_DN=0` and the ring
-    material's glow.
+    **The lobby core's black speckle (round 2, "towerlight2")**: it lay in the glossy core's highlight lobes of the
+    chandeliers' lamps (stretched vertically - the story's Ray Reconstruction picture showed bands). Found by switching
+    terms in one run (shader hot reload between views, RR path): it stays with the lamps' shadow rays off, with the
+    reflection ray replaced by its gradient and with the reflection's self-lit hits off; it goes with the lamps'
+    HIGHLIGHT off. The cause: the light pick (`light_list.glsl vl_weight`) weighed every lamp by a fixed lobe (diffuse +
+    0.04 x GGX of alpha^2 0.09) - on a dark glossy surface (albedo ~0.25) the chandeliers' highlights are most of what
+    it shows of them, but they were weighed as diffuse light: those lamps fell to the pick of "the rest" (one pixel in a
+    few, scaled up, capped) - lit and black pixels. Now (`VL_SPEC_LOBE`, defined in `deferred_lighting.frag` and
+    `light_vis_pick.comp` only - the ground's and the fog's text is unchanged) the weight is the pixel's own lobe from
+    the G-buffer (`vl_lobe_from_gbuffer`: diffuse albedo, F0, roughness^4 floored at 0.01; plain lit surfaces - not
+    the ground, people, car paint, signs, brushed metal, leaves): lamp luminance x (N.L x albedo / pi + F0 x D / (4 N.V)).
+    The highlights' lamps are now the exactly shaded ones where they are bright. Both passes call the same function (the
+    pick's stored weight is divided by it at the taking pixel). Bounce and reflection hits keep the fixed lobe
+    (`vl_lobe_off`). Clean on both paths: `build/trshot/towerlight_r2nv_1` (before, RR) / `towerlight2_nv_1`, `_3`
+    (after, RR), `towerlight2_amd_1` (FSR). Cost: lobby `deferred_lighting_main` 0.49 -> 0.49 ms (RTX 4080, RR), 4.69 ->
+    4.41 (RX 9070 XT).
+    The plaster (`world_textures.cpp`, slot 48: every painted wall and plain ceiling) takes its relief at 0.45 instead of
+    1.2: its roller stipple stood out of every lamp-lit wall as a speckle. Still open: the night window's mirror image
+    (`glass_common.glsl glass_ssr`) - streaks of hit / fallback on the path without RR (a per-pixel jitter of the march
+    was tried and turned them into grain on FSR; not kept).
+    A worktree build with the upscalers: its `external/FidelityFX-SDK`, `external/FidelityFX-FSR2` (empty submodule
+    folders) and `external/streamline` (downloaded, untracked) made junctions to the main tree's (`mklink /J`), then a
+    fresh `bld.sh <name>`: the build copies the DLLs next to its exe.
 
 
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")

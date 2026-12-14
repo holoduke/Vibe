@@ -154,6 +154,7 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define VL_SET 0
 #define VL_BINDING 26
 #define VL_REUSE_BINDING 31          // (the light tree's neighbour reuse: last frame's picks - lights.cpp light_reuse_buffer)
+#define VL_SPEC_LOBE 1      // (light_list.glsl: lamps weighed by this pixel's own lobe - "towerlight")
 #include "light_list.glsl"
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
 #define LP_TEX_COUNT 60
@@ -2414,6 +2415,7 @@ void dl_main() {
     {
         vec2 lseed = vec2(float(scene.rt_flags.w & 31)) * vec2(17.13, 9.71);
         bool vl = vl_on();
+        vl_lobe_from_gbuffer(material_id, g0.rgb, g1);      // (the pick weighs lamps by this surface's own lobe - light_list.glsl VL_SPEC_LOBE; KEEP IN STEP with light_vis_pick.comp)
         int   sh_i[4] = int[4](-1, -1, -1, -1);
         float sh_w[4] = float[4](1.0, 1.0, 1.0, 1.0);
         int   n_shade = 0;
@@ -2617,6 +2619,7 @@ void dl_main() {
         if (vl_ru_on)
             vl_reuse_store(ivec2(gl_FragCoord.xy), world_pos, N, vl_pk >= 0 ? sh_i[vl_pk] : -1,
                            vl_pk >= 0 && vl_pk_vis ? sh_w[vl_pk] : 0.0, vl_pk_M);
+        vl_lobe_off();
     }
     // Hand flashlight: a spot light with a shadow ray, diffuse + specular.
     {

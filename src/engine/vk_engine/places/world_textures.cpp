@@ -852,11 +852,13 @@ struct OT { const char* file; float strength; };
         // (and the jeep's: its paint and its seat canvas - assets/jeep/tex/)
         // (and the service station's six: assets/gasstation/tex/)
         // (and the rooms' five: assets/airfield/tex/)
+        // ("towerlight" 2026-12-14: the plaster's relief 1.2 -> 0.45 - its roller stipple, 2 - 3 mm in a 2 m tile, stood out of
+        //  every lamp-lit wall and ceiling as a speckle of light and dark dots; painted plaster reads smooth)
 const OT ot[19] = { { "corten", 2.6f }, { "oak", 1.6f }, { "floor", 0.7f }, { "board", 3.2f }, { "fabric", 3.0f },
                            { "../../jeep/tex/paint", 1.1f }, { "../../jeep/tex/canvas", 2.6f }, { "screens", 0.0f },
                             { "../../gasstation/tex/brick", 3.0f }, { "../../gasstation/tex/asphalt", 2.2f }, { "../../gasstation/tex/checker", 0.5f },
                             { "../../gasstation/tex/cladding", 2.4f }, { "../../gasstation/tex/pavers", 2.6f }, { "../../gasstation/tex/subway", 1.4f },
-                            { "../../airfield/tex/plaster", 1.2f }, { "../../airfield/tex/ceiling", 3.0f }, { "../../airfield/tex/leather", 2.6f },
+                            { "../../airfield/tex/plaster", 0.45f }, { "../../airfield/tex/ceiling", 3.0f }, { "../../airfield/tex/leather", 2.6f },
                             { "../../airfield/tex/metal", 1.0f }, { "../../airfield/tex/laminate", 1.0f } };
         // (Each was read, and its normal map made, one after the other: 1.6 s. Now six at a time
         //  on the workers; the uploads stay in order on this thread.)

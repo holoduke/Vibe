@@ -107,6 +107,33 @@ vec3 vl_at(VlLight L, vec3 p, out vec3 ld, out float d) {
 
 // The weight a light is picked by at p (the reference game's: luminance x falloff x N.L x a
 // glossy lobe of a2 = 0.09; here diffuse + a 0.04 Fresnel share of that lobe). n = 0: no N.L.
+// THE SURFACE'S OWN LOBE ("towerlight" 2026-12-14; only where VL_SPEC_LOBE is defined: the lighting pass and the
+// visibility pass's pick - the ground's and the fog's text is unchanged). With the fixed lobe above, a glossy dark
+// surface - the lobby's polished core: albedo ~0.25, roughness ~0.2 - weighed every lamp by its DIFFUSE light, though
+// what it shows of a lamp is mostly the highlight: the chandeliers' highlights on the core went through the pick of
+// "the rest" (shaded by one pixel in a few, scaled up, capped at 32) - a speckle of lit and black pixels, and under Ray
+// Reconstruction black smears in vertical bands (the highlights' lobes). Set per pixel: the diffuse albedo's
+// luminance, F0's, and the GGX alpha^2 (vl_set_lobe); the weight is then the pixel's own diffuse + highlight.
+#ifdef VL_SPEC_LOBE
+bool  g_vl_lobe = false;      // (off: the fixed lobe - a bounce or reflection ray's hit, which has no lobe of its own here)
+float g_vl_kd = 0.0, g_vl_ks = 0.0, g_vl_a2 = 0.09;
+// (alpha^2 floored at 0.01: a lamp is no point - its size widens a mirror's highlight, deferred_lighting.frag a_l)
+void vl_set_lobe(float diff_l, float f0_l, float a2) { g_vl_lobe = true; g_vl_kd = 0.31831 * diff_l; g_vl_ks = f0_l; g_vl_a2 = clamp(a2, 0.01, 1.0); }
+void vl_lobe_off() { g_vl_lobe = false; }
+// From the G-buffer, the SAME in the lighting pass and the visibility pass's pick (lv_sel_take divides by this weight at
+// its own pixel): plain lit surfaces only - not the ground (3), people (4, 9, 10, 11, 17), the coded roughness channels
+// (car paint 12 / 13, signs 14, brushed metal 15), leaves or bark (g1.a's flags) - those keep the fixed lobe.
+void vl_lobe_from_gbuffer(int material_id, vec3 albedo, vec4 g1) {
+    g_vl_lobe = false;
+    if (material_id == 3 || material_id == 4 || (material_id >= 9 && material_id <= 15) || material_id == 17) return;
+    if (g1.a > 0.17 && g1.a < 0.5 || g1.a > 0.83) return;
+    float metal = (g1.a > 0.5 && g1.a < 0.83) ? 1.0 : 0.0;
+    float r = clamp(g1.b, 0.05, 1.0);
+    vec3  F0 = mix(vec3(0.04), albedo, metal);
+    const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
+    vl_set_lobe(dot(albedo, kY) * (1.0 - metal), dot(F0, kY), r * r * r * r);
+}
+#endif
 float vl_weight(VlLight L, vec3 p, vec3 n, vec3 v) {
     if ((vl_flags(L) & VL_FLAG_SKIP) != 0) return 0.0;
     vec3 ld; float d;
@@ -119,6 +146,13 @@ float vl_weight(VlLight L, vec3 p, vec3 n, vec3 v) {
     if (ndl <= 0.0) return 0.0;
     vec3 h = normalize(ld + v);
     float nh = max(dot(n, h), 0.0);
+#ifdef VL_SPEC_LOBE
+    if (g_vl_lobe) {
+        float ts = nh * nh * (g_vl_a2 - 1.0) + 1.0;
+        float Ds = g_vl_a2 / (3.14159265 * ts * ts);
+        return lum * (ndl * g_vl_kd + g_vl_ks * Ds * 0.25 / max(dot(n, v), 0.2));      // (GGX x Smith's 1 / (4 N.L N.V), N.L cancelled)
+    }
+#endif
     float t = nh * nh * (0.09 - 1.0) + 1.0;
     float D = 0.09 / (3.14159265 * t * t);
     return lum * ndl * (0.31831 + 0.04 * D);
