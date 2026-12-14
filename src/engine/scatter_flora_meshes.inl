@@ -40,31 +40,26 @@ void build_thrift(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
     }
 }
 
-// 46 GORSE: a rounded, spiny shrub ~0.9 m - woody stems fanning up, dark needle leaves along them, small yellow
-// flowers crowding the outer parts.
+// 46 GORSE (round 2: a shrub, not stalks): a dense rounded dome ~0.75 m high, 1.1 m across - a few woody stems inside, the
+// surface closed by short spiny sprays (dark needles) studded with small yellow flowers; flattened a little on one side
+// (the wind) by the instance's turn.
 void build_gorse(std::vector<Vertex>& v, std::vector<uint32_t>& ix) {
     lsys::Rng r{ 46u };
-    for (int k = 0; k < 9; ++k) {
-        const float a = 6.2831853f * (float(k) + r.range(-0.3f, 0.3f)) / 9.0f;
-        const float lean = r.range(0.25f, 0.6f), hgt = r.range(0.65f, 0.95f);
+    for (int k = 0; k < 5; ++k) {
+        const float a = 6.2831853f * float(k) / 5.0f;
         const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
-        std::vector<glm::vec3> path;
-        for (int s = 0; s <= 4; ++s) {
-            const float t = float(s) / 4.0f;
-            path.push_back(out * (lean * std::sin(t * 1.4f) * 0.55f) + glm::vec3(0.0f, hgt * t, 0.0f));
-        }
-        plant_tube(v, ix, path, 0.012f, 0.004f, 4, 0.0f, 1.0f);
-        // needle sprays and flowers along the upper two thirds
-        for (int j = 0; j < 6; ++j) {
-            const float t = r.range(0.35f, 1.0f);
-            const int seg = std::min(3, int(t * 4.0f));
-            const glm::vec3 p = glm::mix(path[size_t(seg)], path[size_t(seg + 1)], t * 4.0f - float(seg));
-            const float b = a + r.range(-1.2f, 1.2f);
-            const glm::vec3 d = glm::normalize(glm::vec3(std::cos(b), r.range(0.2f, 0.9f), std::sin(b)));
-            plant_leaf(v, ix, p, d, r.range(0.10f, 0.16f), 0.010f, 0.01f, t, 2, 1);
-            if (r.u() < 0.8f) flora_blossom(v, ix, p + d * 0.06f, glm::normalize(d + glm::vec3(0, 0.6f, 0)), 0.016f, t, r.range(0.0f, 3.0f));
-            if (r.u() < 0.6f) flora_blossom(v, ix, p + d * 0.11f, glm::normalize(d + glm::vec3(0, 0.6f, 0)), 0.014f, t, r.range(0.0f, 3.0f));
-        }
+        plant_tube(v, ix, { glm::vec3(0.0f), out * 0.15f + glm::vec3(0, 0.3f, 0), out * 0.3f + glm::vec3(0, 0.5f, 0) }, 0.02f, 0.008f, 4, 0.0f, 0.6f);
+    }
+    for (int k = 0; k < 90; ++k) {
+        // a point on the dome's surface (more of them up top), the spray pointing out of it
+        const float a = 6.2831853f * r.u(), e = std::asin(std::sqrt(r.u()));
+        glm::vec3 n(std::cos(a) * std::cos(e), std::sin(e), std::sin(a) * std::cos(e));
+        glm::vec3 p(n.x * 0.55f, 0.05f + n.y * 0.68f, n.z * 0.55f);
+        if (n.x > 0.3f) p.x *= 0.8f;                                  // (the leeward side lower)
+        const float sw = glm::clamp(p.y / 0.73f, 0.0f, 1.0f);
+        const glm::vec3 d = glm::normalize(n + glm::vec3(r.range(-0.3f, 0.3f), 0.2f, r.range(-0.3f, 0.3f)));
+        plant_leaf(v, ix, p - d * 0.06f, d, r.range(0.10f, 0.15f), 0.022f, 0.0f, sw, 2, 1);
+        if (r.u() < 0.75f) flora_blossom(v, ix, p + d * 0.02f, d, 0.022f, sw, r.range(0.0f, 3.0f));
     }
 }
 

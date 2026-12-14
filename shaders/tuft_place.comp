@@ -592,6 +592,13 @@ vec2 fl_grid_node(uint G, ivec2 i, int n) {
     vec4 r = par[G + 1u + uint(k >> 1)];
     return (k & 1) == 0 ? r.xy : r.zw;
 }
+bool fl_grid_inside(vec2 xz) {     // (the flora grid covers xz: its forest is known there)
+    uint G = uint(par[0].w + 0.5);
+    if (G == 0u) return false;
+    vec4 H = par[G];
+    vec2 g = (xz - H.xy) / max(H.z, 1.0);
+    return all(greaterThanEqual(g, vec2(0.0))) && all(lessThan(g, vec2(H.w - 1.001)));
+}
 vec2 fl_grid(vec2 xz) {                   // x the forest's density, y the distance to a river (m)
     uint G = uint(par[0].w + 0.5);
     if (G == 0u) return vec2(0.0, 1e4);
@@ -712,7 +719,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     } else slot = fl_pick(G, season, u0, u1, u2, comm);
     if (slot < 0) return;
     if (kFlMesh[slot] == 36 && P_FIELD(1).z < 0.5) return;                          // (the heather's list has no room without the heath)
-    if (on_hard(PB, xz, 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line)
+    if (on_hard(PB, xz, (home && h > 52.0) ? 9.0 : 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line; round 2: 9 m on the home tile over 52 m, where the turf (cut there by height) no longer shows the lawn mask lets grass onto a highway's wide paved shoulder)
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     if (d3 >= range) return;
@@ -1265,7 +1272,7 @@ void main() {
         float hue  = clamp((0.62 * zone + 0.38 * c0 - 0.5) * 2.1 + 0.5, 0.0, 1.0);
         col = heath_clump_colour(hkind - 1, hue, h_sin(f + 8.0), c1);
         col.b += 2.0;
-    } else if (far_ring && dkind < 0 && heath_k <= 0.35 && par[0].w > 0.5) {
+    } else if (far_ring && dkind < 0 && heath_k <= 0.35 && par[0].w > 0.5 && (home || fl_grid_inside(xz))) {      // (round 2: only where the forest is known - the home tile's cover picture, or the flora grid; beyond, a wood's far turf got meadow colours)
         // THE WILD FLORA FROM AFAR (2026-12-13): the far turf takes the colour of the flowers its ground's community grows - the
         // same rule and dice as flora_place (flora_community.glsl), so a poppy drift reads red from 300 m, a thrift slope pink,
         // the heath's gorse yellow. A share of the clumps (the flowers' own density), half way to the flower's colour.
@@ -1275,7 +1282,7 @@ void main() {
         uint cand = idx % (N * 5u);
         int  s = fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), cl_hash01(cell_id, 0x74000000u + cand, kind_k),
                          cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
-        if (s >= 0 && (kFlFlag[s] & 1) != 0 && comm != 3) {
+        if (s >= 0 && (kFlFlag[s] & 1) != 0 && comm != 3 && G.forest < 0.15) {
             col = mix(col, fl_colour(s, c0, c1, par[1].w) * 0.85, 0.5);
             col.b += 2.0;
         }

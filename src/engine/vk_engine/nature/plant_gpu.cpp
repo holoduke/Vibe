@@ -751,7 +751,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             CPU_SCOPE("+pl-flora");
             constexpr int N = flora::kGridN;
             constexpr float st = flora::kGridStep;
-            if (pg_->flora_cache.size() != 32u * 32u) pg_->flora_cache.assign(32u * 32u, glm::vec4(1e9f, 1e9f, 0.0f, 1e4f));
+            if (pg_->flora_cache.size() != 64u * 64u) pg_->flora_cache.assign(64u * 64u, glm::vec4(1e9f, 1e9f, 0.0f, 1e4f));
             const glm::vec2 org = glm::vec2(std::floor(fv.eye_pos.x / st) - float(N / 2 - 1), std::floor(fv.eye_pos.z / st) - float(N / 2 - 1)) * st;
             const float wl = rt_.water_level;
             int fresh = 0;
@@ -759,7 +759,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 for (int i = 0; i < N; ++i) {
                     const float x = org.x + float(i) * st, z = org.y + float(j) * st;
                     const int ix = int(std::floor(x / st + 0.5f)), iz = int(std::floor(z / st + 0.5f));
-                    glm::vec4& C = pg_->flora_cache[size_t(((iz % 32) + 32) % 32) * 32u + size_t(((ix % 32) + 32) % 32)];
+                    glm::vec4& C = pg_->flora_cache[size_t(((iz % 64) + 64) % 64) * 64u + size_t(((ix % 64) + 64) % 64)];
                     if ((C.x != x || C.y != z) && fresh < flora::kGridFreshMax) {
                         const float h = world_ground_height(x, z, wl, 8);
                         const float hx = world_ground_height(x + 4.0f, z, wl, 8), hz = world_ground_height(x, z + 4.0f, wl, 8);

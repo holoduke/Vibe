@@ -89,14 +89,14 @@ const int kFlCommSlot[kFlComm * 8] = int[](
     28, 29, 30, 26, 1, 27, 25, 0,         // alpine
     12, 6, 20, 23, 9, 8, 7, 16);          // rare patch (the type picks one of the first four)
 const float kFlCommW[kFlComm * 8] = float[](
-    3.0, 2.0, 1.0, 0.6, 0.5, 0.4, 0.3, 0.3,
+    3.0, 3.0, 1.5, 0.6, 0.5, 0.8, 0.3, 0.3,
     1.0, 1.2, 1.2, 0.8, 1.5, 0.8, 0.6, 0.15,
     3.0, 1.0, 1.2, 0.8, 0.8, 0.4, 0.3, 0.3,
     3.0, 1.5, 1.0, 0.5, 0.6, 0.6, 0.5, 0.15,
     3.0, 1.5, 1.2, 1.5, 0.6, 0.2, 0.2, 0.2,
     2.0, 0.8, 1.0, 1.2, 0.6, 0.4, 0.3, 0.0,
     0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 0.15);
-const float kFlDensity[kFlComm] = float[](0.55, 0.50, 0.65, 0.50, 0.70, 0.35, 0.85);
+const float kFlDensity[kFlComm] = float[](0.70, 0.50, 0.65, 0.50, 0.70, 0.35, 0.85);
 
 struct FlGround {
     vec2  xz;
@@ -111,7 +111,7 @@ struct FlGround {
 
 // The six community weights (+ the rare patch), a partition of one.
 void fl_weights(FlGround g, out float w[kFlComm]) {
-    float coast = smoothstep(0.25, 0.65, g.sea) * (1.0 - smoothstep(8.0, 20.0, g.hw));
+    float coast = smoothstep(0.25, 0.65, g.sea) * (1.0 - smoothstep(30.0, 55.0, g.hw));
     float alt   = g.h - 10.0 * g.sunny + 20.0 * (fl_vn(g.xz * (1.0 / 160.0) + vec2(3.1, 7.9)) - 0.5);
     float alpine = max(smoothstep(105.0, 130.0, alt), smoothstep(30.0, 40.0, g.slope) * smoothstep(40.0, 70.0, alt));
     float wet   = max(1.0 - smoothstep(0.4, 2.6, g.hw), 1.0 - smoothstep(6.0, 22.0, g.river)) * (1.0 - smoothstep(18.0, 30.0, g.slope));
@@ -156,7 +156,9 @@ int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
         if (comm != 6 || k >= 4) wk *= 0.12 + 1.8 * smoothstep(0.4, 0.78, fl_vn(g.xz * (1.0 / 24.0) + vec2(13.7, 5.3) * float(s + 1)));
         wk *= fl_season(kFlFlag[s], season);
         if (s == 13) wk *= 1.0 - smoothstep(0.8, 1.4, g.hw);          // (reeds: at the water's edge)
-        if (s == 0)  wk *= smoothstep(0.6, 1.4, g.hw);                // (marram: above the strand)
+        if (s == 0)  wk *= smoothstep(0.6, 1.4, g.hw);
+        if (s == 0)  wk *= 1.0 - smoothstep(8.0, 16.0, g.hw);            // (marram: on the dunes, not the clifftops)
+        if (s == 5 && comm == 0) wk *= smoothstep(4.0, 10.0, g.hw);      // (the coast's wind-bent gorse: up on the slopes and clifftops)                // (marram: above the strand)
         sw[k] = wk; tot += wk;
     }
     if (tot <= 1e-4) return -1;

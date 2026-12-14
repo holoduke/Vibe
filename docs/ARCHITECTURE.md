@@ -17799,3 +17799,13 @@ of round 2 (no geometry). Dusk in rain, close up: after, the stones duller and n
   sandstone tone there. *Cliff walls on new ground*: `rockf::cliff_ground_changed` (called from
   `regions_ground_changed`) drops the cells over a tile that came, went or changed - the streamer makes them again,
   nearest first; a cell in the making there is thrown away.
+### The wild flora, round 2 (2026-12-14, agent "flora")
+- **Coast**: a wider band - the sea's weight and up to 30 - 55 m over the water (grassy slopes, the sandstone clifftops at
+  z -2400 .. -1400); more thrift (weight 3) and sea campion (1.5), density 0.70; marram only on the dunes (< 8 - 16 m up),
+  the coast's gorse (wind-bent, low) only from 4 - 10 m up.
+- **Gorse** (`build_gorse`): a dense rounded dome ~0.75 m x 1.1 m - 90 spiny sprays over its surface, three quarters
+  with a yellow flower, a few woody stems inside, the leeward side lower.
+- **Far woods**: the flora grid is now 40 x 40 nodes 16 m apart (±312 m; cache 64 x 64); the far turf takes a flower's
+  colour only where the forest is known (the home tile's cover picture or the grid) and under 0.15 forest.
+- **Paved shoulders**: on the home tile over 52 m (where the turf's height cut hides the lawn mask letting grass onto a
+  highway's wide paved shoulder) the flora keeps 9 m off the hard ground's capsules, 2.5 m elsewhere.

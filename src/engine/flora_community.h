@@ -21,8 +21,8 @@ constexpr unsigned kRoom = 5000u;          // room in each list (each level) of 
 constexpr float kCastleSquare0 = 250.0f, kCastleSquare1 = 290.0f;
 // THE FLORA GRID (plant_gpu.cpp): the forest's density and the distance to a river round the camera, kGridN x kGridN
 // nodes kGridStep apart, two a vec4 after the hard ground's rows (header: origin x z, step, n).
-constexpr int kGridN = 28;
-constexpr float kGridStep = 8.0f;
+constexpr int kGridN = 40;
+constexpr float kGridStep = 16.0f;
 constexpr int kGridRows = 1 + kGridN * kGridN / 2;
 constexpr int kGridFreshMax = 40;          // nodes worked out a frame at most (the rest the next frames)
 
@@ -55,14 +55,14 @@ constexpr int kCommSlot[kComm * 8] = {
     17, 18, 19, 20, 21, 22, 23, 8,   24, 5, 25, 26, 27, 1, 7, 10,   28, 29, 30, 26, 1, 27, 25, 0,
     12, 6, 20, 23, 9, 8, 7, 16 };
 constexpr float kCommW[kComm * 8] = {
-    3.0f, 2.0f, 1.0f, 0.6f, 0.5f, 0.4f, 0.3f, 0.3f,
+    3.0f, 3.0f, 1.5f, 0.6f, 0.5f, 0.8f, 0.3f, 0.3f,
     1.0f, 1.2f, 1.2f, 0.8f, 1.5f, 0.8f, 0.6f, 0.15f,
     3.0f, 1.0f, 1.2f, 0.8f, 0.8f, 0.4f, 0.3f, 0.3f,
     3.0f, 1.5f, 1.0f, 0.5f, 0.6f, 0.6f, 0.5f, 0.15f,
     3.0f, 1.5f, 1.2f, 1.5f, 0.6f, 0.2f, 0.2f, 0.2f,
     2.0f, 0.8f, 1.0f, 1.2f, 0.6f, 0.4f, 0.3f, 0.0f,
     0.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f, 0.15f };
-constexpr float kDensity[kComm] = { 0.55f, 0.50f, 0.65f, 0.50f, 0.70f, 0.35f, 0.85f };
+constexpr float kDensity[kComm] = { 0.70f, 0.50f, 0.65f, 0.50f, 0.70f, 0.35f, 0.85f };
 // The meshes the flora draws into (plant_gpu.cpp gives their lists room): every kMesh value.
 constexpr int kSpecies[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 45, 46, 47, 48 };      // (15, 36: the tufts' and the heather's own lists)
 
@@ -71,7 +71,7 @@ struct Ground {
 };
 
 inline void weights(const Ground& g, float w[kComm]) {
-    const float coast = smoothstep(0.25f, 0.65f, g.sea) * (1.0f - smoothstep(8.0f, 20.0f, g.hw));
+    const float coast = smoothstep(0.25f, 0.65f, g.sea) * (1.0f - smoothstep(30.0f, 55.0f, g.hw));
     const float alt = g.h - 10.0f * g.sunny + 20.0f * (vn(g.x * (1.0f / 160.0f) + 3.1f, g.z * (1.0f / 160.0f) + 7.9f) - 0.5f);
     const float alpine = std::fmax(smoothstep(105.0f, 130.0f, alt), smoothstep(30.0f, 40.0f, g.slope) * smoothstep(40.0f, 70.0f, alt));
     const float wet = std::fmax(1.0f - smoothstep(0.4f, 2.6f, g.hw), 1.0f - smoothstep(6.0f, 22.0f, g.river)) * (1.0f - smoothstep(18.0f, 30.0f, g.slope));
@@ -112,6 +112,8 @@ inline int pick_in(const Ground& g, const float season[4], int comm, float u1, f
         wk *= season_share(kFlag[s], season);
         if (s == 13) wk *= 1.0f - smoothstep(0.8f, 1.4f, g.hw);
         if (s == 0)  wk *= smoothstep(0.6f, 1.4f, g.hw);
+        if (s == 0)  wk *= 1.0f - smoothstep(8.0f, 16.0f, g.hw);
+        if (s == 5 && comm == kCoast) wk *= smoothstep(4.0f, 10.0f, g.hw);
         sw[k] = wk; tot += wk;
     }
     if (tot <= 1e-4f) return -1;
