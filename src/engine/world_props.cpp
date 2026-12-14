@@ -14,6 +14,7 @@
 #include "engine/tree_roots.h"
 #include "engine/garden.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
+#include "engine/slab_beds.h"       // (the slab rock: its beds, the pavements' sizes)
 #include "engine/vk_engine/rock_formations.h"     // (rockf::structure_at: the region's bedding, for the boulders' beds)
 #include "engine/vk_engine/rock_sandstone.h"      // (rockf::sand_ground: no trees in the sandstone country)
 #include "engine/road_clear.h"        // (THE rule that keeps rocks off every road)
@@ -654,10 +655,10 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             float h = h_at(x, z);
             if (h < P.water_level + 1.2f || h > P.tree_line + 20.0f) continue;
             if (ny_at(x, z) < 0.90f) continue;
-            float s = 3.5f + 4.5f * u();
+            float s = slabrock::pavement_size(u());       // (2026-12-14: smaller and thicker - engine/slab_beds.h)
             if (!try_mark(x, z, s * 1.25f)) continue;
             const int variant = 1 + 3 * int(u() * 2.99f);          // 1, 4 or 7: the slab archetypes
-            add_rock_ex(x, z, s, 0.26f + 0.16f * u(), variant, 0.10f);
+            add_rock_ex(x, z, s, slabrock::pavement_squash(u()), variant, 0.10f);
             if (pavements < 4) log::infof("[rock] pavement at (%.1f, %.1f, %.1f) size %.1f", x, h, z, s);
             ++pavements;
         }

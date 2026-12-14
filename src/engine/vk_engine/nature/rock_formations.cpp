@@ -27,6 +27,7 @@
 // Nothing stands on a road or within 1.3 m of a verge, on a bridge, in the water, where the
 // caller says no (buildings, the car park, the castle), or through another formation.
 #include "engine/vk_engine/rock_formations.h"
+#include "engine/slab_beds.h"     // (thick slabs: the bank shelf's smallest scale)
 #include "engine/highway.h"
 #include "engine/sea_cliffs.h"
 #include "engine/rock_rule.h"       // (the rule for rocks in groups: few, apart, low)
@@ -784,7 +785,9 @@ void place_river_boulders(const Env& env) {
                 const float up = large ? r.in(-0.6f, 1.2f) : (small ? r.in(0.4f, 5.0f) : r.in(0.0f, 3.0f));
                 const glm::vec2 c = world_of(qa + nrm * (sd * (edge + up)));
                 const bool worn = std::find(Wn.begin(), Wn.end(), piece) != Wn.end();
-                const float sc = worn ? r.in(0.45f, 0.75f) : r.in(0.8f, 1.25f);      // (a whaleback is 8 m long at 1)
+                float sc = worn ? r.in(0.45f, 0.75f) : r.in(0.8f, 1.25f);      // (a whaleback is 8 m long at 1)
+                // (2026-12-14: a bank shelf no smaller than thick slabs allow - engine/slab_beds.h)
+                if (g_kit[size_t(piece)].name.rfind("worn_shelf", 0) == 0) sc = std::max(sc, slabrock::shelf_min_scale());
                 const float wade = large ? 1.2f : (small ? 0.0f : 0.4f);        // (how far below the water the footprint may reach: try_add)
                 if (!try_add(env, piece, c, r.in(-3.14f, 3.14f), sc, 9, 0.25f * P.bmax.y, true, wade)) {
                     if (std::getenv("VIBE_LOG_ROCKS")) log::infof("[rocks] boulder refused at (%.1f, %.1f): ground %.2f, water %.2f, wade %.1f, blocked %d", double(c.x), double(c.y), double(env.ground(c.x, c.y)), double(env.level ? env.level(c.x, c.y) : env.water), double(wade), env.blocked ? int(env.blocked(c.x, c.y, radius_of(P, sc))) : -1);
@@ -1351,6 +1354,7 @@ void place_river_worn(const Env& env) {
     const int w_low[4] = { find("worn_whale1"), find("worn_whale2"), find("worn_shelf1"), find("worn_shelf2") };
     if (w_out < 0 || w_low[0] < 0) return;
     int swapped = 0;
+    int thin_shelves = 0;       // (shelves that would have been thin plates: whalebacks)
     for (Inst& in : g_inst) {
         if (in.why == 5 || in.why == 6) continue;                    // (not the test row, not the sea cliff)
         const std::string& nm = g_kit[size_t(in.piece)].name;
@@ -1368,9 +1372,14 @@ void place_river_worn(const Env& env) {
         else if (big_river) to = nm.rfind("river_tall", 0) == 0 ? w_pil[h & 1u] : nm.rfind("river_slab", 0) == 0 ? w_low[2 + (h & 1u)] : w_low[h & 1u];
         if (to < 0) continue;
         const Piece& A = g_kit[size_t(in.piece)];
+        const float ea = std::max(A.bmax.x - A.bmin.x, A.bmax.z - A.bmin.z);
+        auto fit = [&](int p) { const Piece& Q = g_kit[size_t(p)]; return glm::clamp(ea / std::max(std::max(Q.bmax.x - Q.bmin.x, Q.bmax.z - Q.bmin.z), 0.1f), 0.5f, 2.5f); };
+        float k = fit(to);
+        // (2026-12-14, the owner: "the horizontal slabs of rock near river are too thin ... more as one piece": a bank
+        //  shelf that would come out with thin stacked slabs is a whaleback instead - engine/slab_beds.h shelf_ok)
+        if ((to == w_low[2] || to == w_low[3]) && !slabrock::shelf_ok(in.scale * fit(to))) { to = w_low[h & 1u]; k = fit(to);
+            if (++thin_shelves <= 8) log::infof("[rocks] a thin bank shelf at (%.1f, %.1f, %.1f) is a whaleback instead", double(in.pos.x), double(in.pos.y), double(in.pos.z)); }
         const Piece& B = g_kit[size_t(to)];
-        const float ea = std::max(A.bmax.x - A.bmin.x, A.bmax.z - A.bmin.z), eb = std::max(B.bmax.x - B.bmin.x, B.bmax.z - B.bmin.z);
-        float k = glm::clamp(ea / std::max(eb, 0.1f), 0.5f, 2.5f);
         if (big_river && nm.rfind("river_tall", 0) == 0) k = glm::clamp(A.bmax.y / std::max(B.bmax.y, 0.1f), 0.5f, 2.5f);      // (a tall stone keeps its height)
         const float top_was = in.pos.y + in.scale * A.bmax.y;
         in.piece = to;
@@ -1389,6 +1398,7 @@ void place_river_worn(const Env& env) {
         ++swapped;
     }
     log::infof("[rocks] %d formations by the river made water-worn", swapped);
+    log::infof("[rocks] %d thin bank shelves laid as whalebacks", thin_shelves);
 }
 
 // ROCKS IN THE SEA (2026-12-01, the owner: "a few realistic boulders and rocks in the ocean, also near

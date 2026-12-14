@@ -1002,27 +1002,8 @@ namespace {
 // shaders/rock_sdf.glsl (same hashes, same beds). The mesh is the hull
 // the ray march starts from, the ray-traced / shadow-map shadow caster,
 // and the source of the stepped colliders. ----
-float rk_h1(float x) { float p = glm::fract(x * 0.1031f); p *= p + 33.33f; p *= p + p; return glm::fract(p); }   // = rock_sdf.glsl
-struct SlabBed { float yc, th; glm::vec2 off; float ang[5], rad[5]; float r; };
-std::vector<SlabBed> slab_beds(float seed) {
-    std::vector<SlabBed> beds;
-    for (int i = 0; i < 4; ++i) {
-        const float fi = float(i);
-        const float h = rk_h1(seed + fi * 7.3f);
-        if (i == 3 && h < 0.45f) break;
-        SlabBed b;
-        b.th = 0.085f + 0.04f * rk_h1(seed + fi * 2.9f);
-        b.yc = -0.27f + 0.215f * fi;
-        b.r  = 1.08f - 0.20f * fi - 0.10f * h;
-        b.off = (glm::vec2(rk_h1(seed + fi * 3.1f), rk_h1(seed + fi * 5.7f)) - 0.5f) * 0.30f * fi;
-        for (int k = 0; k < 5; ++k) {
-            b.ang[k] = h * 6.2832f + float(k) * 1.2566f + (rk_h1(seed + fi + float(k) * 1.7f) - 0.5f) * 0.5f;
-            b.rad[k] = b.r * (0.72f + 0.28f * rk_h1(seed + fi * 4.1f + float(k)));
-        }
-        beds.push_back(b);
-    }
-    return beds;
-}
+using SlabBed = slabrock::Bed;
+inline std::vector<SlabBed> slab_beds(float seed) { return slabrock::beds(seed); }   // (the rule: engine/slab_beds.h)
 void build_slab_rock(LevelMesh& m, float seed) {
     const glm::vec3 C(0.0f, 0.35f, 0.0f);
     for (const SlabBed& b : slab_beds(seed)) {
@@ -1043,7 +1024,7 @@ void build_slab_rock(LevelMesh& m, float seed) {
         // pillow). This mesh is what is drawn, what casts the ray-traced
         // shadow and what the colliders are derived from.
         const float th = b.th + 0.018f;
-        const float cham = 0.035f;
+        const float cham = slabrock::kChamfer;
         glm::vec3 r0[5], r1[5], r2[5];                       // bottom ring, shoulder ring, top ring (inset)
         for (int k = 0; k < 5; ++k) {
             const glm::vec2 q = pts[k] + b.off;
