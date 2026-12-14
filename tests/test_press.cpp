@@ -94,3 +94,46 @@ TEST_CASE("press: a button's light follows the press and the lift", "[press][tow
     for (int i = 0; i < 300; ++i) tower::lamp_step(L, false, false, false, 0.1f);
     CHECK(!L.on);
 }
+
+TEST_CASE("press2: a ride counts to its target floor by arrival, whatever its length", "[press2][tower]") {
+    for (float len : { 0.6f, 1.0f, 2.6f, tower::kRideSeconds, 10.0f }) {
+        INFO("a ride of " << len << " s");
+        CHECK(tower::ride_floor(0, 33, 0.0f, len) == 0);
+        CHECK(tower::ride_floor(0, 33, len - tower::ride_hold(len) + 1e-3f, len) == 33);
+        CHECK(tower::ride_floor(0, 33, len, len) == 33);
+        CHECK(tower::ride_floor(33, 0, len, len) == 0);
+        int last = 0;
+        for (float t = 0.0f; t <= len; t += 1.0f / 120.0f) { const int f = tower::ride_floor(0, 33, t, len); CHECK(f >= last); last = f; }
+    }
+    // the intro's: in the car at 83.4, cut to floor 33 at 86.0 - the scene says how long
+    const st::Seq S = st::parse("length 100\nactor ritler player at 0 0 0\nact 83.4 stand 0 0 0 yaw 90\nact 83.4 door lift_car close\nact 86.0 stand 0 132 0 yaw 90\n");
+    INFO((S.errors.empty() ? std::string() : S.errors[0]));
+    REQUIRE(S.errors.empty());
+    const float len = st::next_place_in(S.actors[0], 83.42f);
+    CHECK(std::abs(len - 2.58f) < 1e-3f);
+    CHECK(tower::ride_floor(0, 33, len, len) == 33);
+    CHECK(tower::ride_floor(0, 33, 1.5f, len) > 15);      // (it counted 19 .. 27 by the cut before: half way it is past half now)
+    CHECK(st::next_place_in(S.actors[0], 86.5f) < 0.0f);
+}
+
+TEST_CASE("press2: a cued door holds against the actor's nearness", "[press2][tower]") {
+    // the flat door cued open at 91.4 with him 3 m off: nearness says shut (> 2.6 m), the cue keeps it open
+    auto prox = [](float d) { return d < 1.8f ? 1 : (d > 2.6f && d < 12.0f) ? 0 : -1; };
+    tower::DoorCue c;
+    CHECK(tower::door_rule(c, 3.0f, 1.8f, 2.6f, prox(3.0f)) == 0);      // (no cue: the old rule)
+    tower::door_cue(c, true);
+    for (float d : { 3.2f, 3.0f, 2.7f, 2.2f, 1.2f, 0.3f, 1.0f, 2.0f, 2.5f }) { INFO(d); CHECK(tower::door_rule(c, d, 1.8f, 2.6f, prox(d)) == 1); }
+    CHECK(tower::door_rule(c, 2.8f, 1.8f, 2.6f, prox(2.8f)) == 0);      // (through and past: the nearness rule again, it shuts)
+    CHECK(c.want < 0);
+    // a cued close holds while he stands at the doors, until he has gone and comes back
+    tower::door_cue(c, false);
+    CHECK(tower::door_rule(c, 1.0f, 2.4f, 3.0f, 1) == 0);
+    CHECK(tower::door_rule(c, 2.0f, 2.4f, 3.0f, 1) == 0);
+    CHECK(tower::door_rule(c, 3.5f, 2.4f, 3.0f, -1) == 0);
+    CHECK(tower::door_rule(c, 2.0f, 2.4f, 3.0f, 1) == 1);
+    // a lift's car cued open while he stands in it (nearness says nothing): open until he has walked out past 3 m
+    tower::door_cue(c, true);
+    CHECK(tower::door_rule(c, 1.3f, 2.4f, 3.0f, -1) == 1);
+    CHECK(tower::door_rule(c, 2.9f, 2.4f, 3.0f, -1) == 1);
+    CHECK(tower::door_rule(c, 3.1f, 2.4f, 3.0f, -1) == -1);
+}

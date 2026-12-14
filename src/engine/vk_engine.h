@@ -2975,6 +2975,7 @@ private:
     bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw
     bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
     bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
+    float     story_player_next_place() const;                                              // ("press2") ... seconds until the scene next places him (-1 none): a scene's lift ride's length
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
     void      story_weather();                                // the scene's light and weather at its clock: the hour, rain, a strike of lightning (story_tick)
     bool      story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);   // (world_render.cpp) ... and drawn

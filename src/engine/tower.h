@@ -226,10 +226,38 @@ inline void lamp_step(Lamp& l, bool call, bool open, bool riding, float dt) {
     if (l.t > kLampMax) l = Lamp{};
 }
 
+// A SCENE'S CUED DOOR (2026-12-14, "press2"). The scene's actor is a cue by himself (places/tower.cpp: a door opens as he
+// comes near and shuts as he is past it); a cue BY NAME (tower_cue, `act t door <name> open|close`) must not be undone by
+// that the next frame (the intro's flat door, cued open at 91.4 with him 3 m off, was shut again at once - he walked into
+// it and it opened 1.1 s late). A cued OPEN holds until he has passed through - come within `near_r`, then gone beyond
+// `far_r` - or a cued close; a cued CLOSE holds until a cued open, or until he, having been beyond `far_r`, comes within
+// `near_r` again. Without a cue the nearness rule stands (prox: 1 open, 0 shut, -1 nothing). Returns the wish.
+struct DoorCue { int want = -1; bool came = false, gone = false; };
+inline void door_cue(DoorCue& c, bool open) { c = DoorCue{}; c.want = open ? 1 : 0; }
+inline int door_rule(DoorCue& c, float d, float near_r, float far_r, int prox) {
+    if (c.want == 1) {
+        if (d < near_r) c.came = true;
+        if (c.came && d > far_r) { c = DoorCue{}; return prox; }
+        return 1;
+    }
+    if (c.want == 0) {
+        if (d > far_r) c.gone = true;
+        if (c.gone && d < near_r) { c = DoorCue{}; return prox; }
+        return 0;
+    }
+    return prox;
+}
+
 // THE FLOOR AN INDICATOR SHOWS during a ride of kRideSeconds from `from_floor` to `to_floor`: still for the first and
 // last second (the car starts and stops), the floors counted evenly between - a car at about 7 m/s.
-inline int ride_floor(int from_floor, int to_floor, float t) {
-    const float k = std::clamp((t - 1.0f) / (kRideSeconds - 2.0f), 0.0f, 1.0f);
+// (2026-12-14, "press2") A RIDE OF ANY LENGTH (`len`: a scene's cut to the other car comes when the scene says - the intro's
+// is 2.6 s): the still ends are a sixth of it (1 s of the 6 s ride), the counting scaled to fit between, so the indicator
+// shows the target floor when the car arrives, however long the ride.
+inline float ride_hold(float len) { return std::min(1.0f, len / 6.0f); }
+inline int ride_floor(int from_floor, int to_floor, float t, float len = kRideSeconds) {
+    len = std::max(len, 0.05f);
+    const float h = ride_hold(len);
+    const float k = std::clamp((t - h) / std::max(len - 2.0f * h, 1e-3f), 0.0f, 1.0f);
     return from_floor + int(std::lround(float(to_floor - from_floor) * k));
 }
 // A floor's text on a two-digit indicator: the lobby "L", else the number.

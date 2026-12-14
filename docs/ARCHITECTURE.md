@@ -17079,6 +17079,16 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   20 s. In a scene the car button also starts the indicators' ride (`scene_car`). A scene that has any `press` for the
   player's body takes the story lift's doors off his proximity cue (no open within 2.4 m, no shut as he comes in): the
   buttons open and shut them. Free play: E lights the button; the press motion is not played for E (not done).
+- **A ride of any length; cued doors hold (2026-12-14, agent "press2")** (`engine/tower.h`, `places/tower.cpp`; tests
+  `[press2]`). `tower::ride_floor(from, to, t, len)`: the still ends are a sixth of the ride (1 s of the 6 s one), the
+  counting scaled between, so the indicator shows the target floor on arrival. A scene's ride is as long as the scene
+  says: from the actor's car shutting on him to his next placing act (`st::next_place_in`, `story_player_next_place`;
+  the intro's 83.4 -> 86.0 is 2.6 s, it counted 19 .. 27 before); at its end the shaft "is" at the other stop. A DOOR
+  CUED BY NAME (`tower_cue`, `act t door <name> open|close`) now holds against the actor's nearness rule
+  (`tower::DoorCue`, `door_rule`): a cued open until he has come within reach and gone past (the flat: 1.8 / 2.6 m; a
+  lift's doors: 2.4 / 3.0 m from the car's front) or a cued close; a cued close until a cued open or until he has gone
+  beyond reach and comes back. Before, the flat door cued open at 91.4 with him 3 m off was shut again the next frame.
+  The cues are cleared when the scene ends.
 - **Speckle on metal, measured (tower2, AMD / FSR path)**: the highlight-through-the-filter change above did not visibly
   change the lift (pictures `build/trshot/tower2_day_1` vs `tower2_old_day_1`); the larger part is the ONE GLOSSY
   REFLECTION RAY a pixel (`deferred_lighting.frag`, "Ray-traced glossy reflections"), which only Ray Reconstruction

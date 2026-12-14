@@ -916,6 +916,12 @@ bool VulkanEngine::story_player_presses() const {
     for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4 && st::presses(story_->seq.actors[i])) return true;
     return false;
 }
+// ... ("press2") seconds until the scene next places him (st::next_place_in; -1 none): a lift ride's length in a scene
+float VulkanEngine::story_player_next_place() const {
+    if (!story_active()) return -1.0f;
+    for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4) return st::next_place_in(story_->seq.actors[i], story_->t);
+    return -1.0f;
+}
 bool VulkanEngine::story_player_stands(glm::vec3& vel) const {
     if (!story_active()) return false;
     for (const StoryState::Live& L : story_->live) {

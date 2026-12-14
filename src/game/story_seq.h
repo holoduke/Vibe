@@ -627,6 +627,14 @@ inline Press press_at(const Actor& A, float t) {
         if (X.what == "press" && X.t <= t && t < X.t + press_time(X) && (!p.act || X.t >= p.act->t)) { p.act = &X; p.u = (t - X.t) / press_time(X); }
     return p;
 }
+// (2026-12-14, "press2") Seconds from t until the scene next PLACES this actor (`at`, `seat`, `stand`, `step_out` after t;
+// -1 none) - a lift ride's length in a scene: the cut to the other car (places/tower.cpp counts the floors to fit it).
+inline float next_place_in(const Actor& A, float t) {
+    float best = -1.0f;
+    for (const Act& X : A.acts)
+        if ((X.what == "at" || X.what == "seat" || X.what == "stand" || X.what == "step_out") && X.t > t + 1e-4f && (best < 0.0f || X.t - t < best)) best = X.t - t;
+    return best;
+}
 inline bool presses(const Actor& A) { for (const Act& X : A.acts) if (X.what == "press") return true; return false; }
 
 // ---- a place's lifts and doors on cue (2026-12-13, round 8: the tower) -------------------------------------------------
