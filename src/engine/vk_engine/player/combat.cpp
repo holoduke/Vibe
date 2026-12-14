@@ -427,7 +427,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 glm::vec3 b_prev = bp;       // default: no swept test on first frame
                 if (!std::isnan(it->prev_pos.x)) b_prev = it->prev_pos;
                 // somebody else's bullet going past the listener: the crack or the whiz (gun_audio.cpp)
-                if (it->rifle && it->remote && !it->hitscan) bullet_passby(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, it->spawn_origin);
+                if (it->rifle && it->remote && !it->hitscan) { bullet_passby(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, it->spawn_origin); gunfx_near_miss(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp); }      // (and a faint streak past the head: gun_fx.cpp)
                 // Multiplayer: did this bolt of ours pass through another player?
                 if (net_ && !it->remote) {
                     glm::vec3 mp_hit;
@@ -994,7 +994,10 @@ void VulkanEngine::update_projectiles(float dt) {
                 // (GPU particles: a hit in the earth throws up chips and a puff of dust, no sparks;
                 //  anything harder sparks - engine/gpu_particles.h)
                 const float gy = gpup::on() ? world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9) : -1e9f;
-                if (gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f)) {
+                // WHAT WAS STRUCK (2026-12-14, gun_fx): the natural ground is soil / grass / sand - but not the road (the highway's
+                // deck, its shoulders): asphalt is struck like stone (dust, chips, a flash). Anything above the ground keeps hit_mat.
+                const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f;
+                if (gpup::on() && (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) && !(on_road && gunfx_on())) {
                     const glm::vec3 n = ground_hit ? ground_n : glm::vec3(0.0f, 1.0f, 0.0f);
                     const glm::vec3 out = glm::normalize(n * 1.4f + glm::normalize(reflect + glm::vec3(1e-5f)) * 0.6f);
                     gpup::Burst d; d.kind = gpup::Debris; d.count = 10;

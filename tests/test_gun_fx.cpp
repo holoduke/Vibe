@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/gun_fx.h"
+#include <algorithm>
 
 using namespace vibe::gunfx;
 
@@ -114,4 +115,21 @@ TEST_CASE("gunfx: a ricochet only at a grazing angle, never head-on", "[gunfx]")
     for (int i = 0; i < 100; ++i) n += ricochets(0.05f, float(i) / 100.0f) ? 1 : 0;
     REQUIRE(n > 30);
     REQUIRE(n < 90);
+}
+
+TEST_CASE("gunfx: a casing and a magazine fall, bounce low, never sink, and come to rest", "[gunfx]") {
+    for (bool mag : { false, true }) {
+        Bit b; b.mag = mag; b.floor_y = 0.0f; b.pos = glm::vec3(0.0f, 1.4f, 0.0f);
+        b.vel = mag ? glm::vec3(0.0f, -0.5f, 0.0f) : glm::vec3(2.8f, 1.6f, 0.5f); b.spin = 30.0f;
+        float top_after_first = 0.0f; int heard = 0;
+        for (int i = 0; i < 600; ++i) {
+            if (bit_step(b, 1.0f / 120.0f)) ++heard;
+            REQUIRE(b.pos.y >= b.floor_y);
+            if (b.bounces >= 1) top_after_first = std::max(top_after_first, b.pos.y);
+        }
+        REQUIRE(b.resting);
+        REQUIRE(top_after_first < 0.12f);          // (a low hop, not a ball's bounce)
+        REQUIRE(heard <= 2);
+        if (!mag) REQUIRE(glm::length(glm::vec2(b.pos.x, b.pos.z)) < 4.0f);
+    }
 }

@@ -47,6 +47,11 @@ using GunFxSound = std::function<void(int what, glm::vec3 pos, bool local)>;
 // Done). `player_reloading` false ends the player's reload unfinished (a weapon change, the holster); `player_well`
 // moves its drop point with the gun.
 void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, const GunFxSound& sound);
+// The casings and dropped magazines lying or falling (small boxes): model, last frame's model, colour - drawn with the
+// moving things in the depth pre-pass and the world pass (world_render.cpp).
+void gunfx_bits(const std::function<void(const glm::mat4&, const glm::mat4&, glm::vec4)>& f);
+// A round of somebody else went from a to b this step: a faint streak if it passed within 1.5 m of the head.
+void gunfx_near_miss(glm::vec3 a, glm::vec3 b);
 // Live flashes (tests, the log).
 size_t gunfx_flash_count();
 

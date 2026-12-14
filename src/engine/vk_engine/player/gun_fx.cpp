@@ -26,8 +26,12 @@ struct GunFxState {
     gunfx::Ammo rifle{ gunfx::mag_size(gunfx::Gun::Rifle) }, none{ 0 };
     struct Reload { uint32_t who = 0; glm::vec3 well{0.0f}, vel{0.0f}; float total = 1.5f, t = 0.0f, floor_y = -1.0e9f; gunfx::Gun gun = gunfx::Gun::Rifle; bool local = false; };
     gunfx::Ring<Reload, 24> reloads;
-    struct Tink { glm::vec3 pos{0.0f}; float t = 0.0f; };
-    gunfx::Ring<Tink, 32> tinks;
+    struct BitSlot { gunfx::Bit b; glm::mat4 model{1.0f}, prev{1.0f}; bool fresh = true; bool pistol = false; };
+    gunfx::Ring<BitSlot, 96> bits;      // (casings and magazines: the oldest goes when full)
+    int mags_live = 0;
+    // near misses: a faint streak where a round passed the head
+    struct Near { glm::vec3 a{0.0f}, b{0.0f}; float age = 0.0f; };
+    gunfx::Ring<Near, 8> nears;
 };
 GunFxState& gs() { static GunFxState s; return s; }
 bool lg() { static const bool l = std::getenv("VIBE_LOG_GUNFX") != nullptr; return l; }      // VIBE_LOG_GUNFX=1: once a second the live flashes, shots and strikes made
@@ -63,28 +67,22 @@ void gunfx_shot(glm::vec3 muzzle, glm::vec3 dir, gunfx::Gun g, bool view_space, 
     gunfx::Flash f = gunfx::make_flash(muzzle, dir, g, S.rng);
     if (view_space) { f.view_space = true; f.scale *= 0.6f; f.pos = glm::vec3(view * glm::vec4(muzzle, 1.0f)); f.dir = glm::normalize(glm::vec3(view * glm::vec4(dir, 0.0f))); }
     S.flashes.push(f);
-    if (!gpup::on()) return;
     const gunfx::Style& st = gunfx::style_of(g);
     const float d_eye = glm::distance(muzzle, S.eye);
     const glm::vec3 up0(0.0f, 1.0f, 0.0f);
     const glm::vec3 right = std::abs(dir.y) < 0.98f ? glm::normalize(glm::cross(dir, up0)) : glm::vec3(1.0f, 0.0f, 0.0f);
     const glm::vec3 up = glm::cross(right, dir);
-    // the casing: out of the port on the right, brass, falls, bounces, rests (GPU debris)
+    // the casing: out of the port on the right, a small brass box that falls, bounces low and lies (gun_fx.h Bit)
     if (st.eject_back > 0.0f && d_eye < gunfx::kCasingNearM) {
-        gpup::Burst b; b.kind = gpup::Debris; b.count = 1;
-        b.pos = muzzle - dir * (st.eject_back * (view_space ? 0.35f : 1.0f)) + right * 0.03f + up * 0.02f;      // (first person: further out, or it starts beside the lens and fills a corner of the screen)
-        b.vel = gunfx::casing_launch(right, up, dir, S.rng) + shooter_vel; b.vel_jit = 0.3f;
-        b.size = (g == gunfx::Gun::Pistol ? 0.0045f : 0.0065f) * (view_space ? 0.6f : 1.0f); b.size_jit = 0.1f;
-        b.life = 5.0f; b.life_jit = 0.2f;
-        b.color = glm::vec3(0.78f, 0.56f, 0.22f);
-        b.floor_y = floor_y;
-        gpup::emit(b);
-        if (d_eye < 18.0f) {      // (its tinkle when it lands: the time from the launch, flat ground at floor_y)
-            const glm::vec3 v = b.vel;
-            const float t = gunfx::casing_land_time(v, b.pos.y - std::max(floor_y, b.pos.y - 2.5f));
-            S.tinks.push({ b.pos + glm::vec3(v.x, 0.0f, v.z) * t, t + 0.02f * S.rng.next() });
-        }
+        GunFxState::BitSlot s;
+        s.b.pos = muzzle - dir * (st.eject_back * (view_space ? 0.35f : 1.0f)) + right * 0.03f + up * 0.02f;      // (first person: further out, or it starts beside the lens)
+        s.b.vel = gunfx::casing_launch(right, up, dir, S.rng) + shooter_vel;
+        s.b.axis = right; s.b.spin_axis = glm::normalize(up + dir * 0.3f); s.b.spin = 25.0f + 20.0f * S.rng.next();
+        s.b.floor_y = floor_y; s.b.life = 20.0f; s.b.mag = false;
+        s.pistol = g == gunfx::Gun::Pistol;
+        S.bits.push(s);
     }
+    if (!gpup::on()) return;
     // the muzzle's smoke: a faint puff that hangs a moment (more of it builds up over a burst)
     if (st.smoke > 0.0f && d_eye < gunfx::kSmokeNearM) {
         gpup::Burst s; s.kind = gpup::Smoke; s.count = 2;
@@ -210,6 +208,13 @@ void gunfx_draw(const glm::mat4& inv_view,
                 const std::function<float(glm::vec3, float, float)>& min_w) {
     if (!gunfx_on()) return;
     GunFxState& S = gs();
+    S.nears.each([&](const GunFxState::Near& n) {      // (a round that passed the head: a faint thin streak, a few hundredths of a second)
+        const float k = 1.0f - n.age / 0.08f;
+        const glm::vec3 pts[3] = { n.a, glm::mix(n.a, n.b, 0.7f), n.b };
+        const float ws[3] = { min_w(pts[0], 0.002f, 0.4f), min_w(pts[1], 0.004f, 0.7f), min_w(pts[2], 0.003f, 0.5f) };
+        const float as[3] = { 0.0f, 0.35f * k, 0.15f * k };
+        strip3(pts, ws, as, glm::vec3(1.0f, 0.75f, 0.5f));
+    });
     S.flashes.each([&](const gunfx::Flash& f) {
         const gunfx::Style& st = gunfx::style_of(f.gun);
         const float k = gunfx::flash_k(f.age, st.life_s);
@@ -276,23 +281,55 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
         r.t += dt;
         const bool heard = r.local || glm::distance(r.well, S.eye) < 40.0f;
         for (int i = 0; i < 4; ++i) if ((m & (1u << i)) && heard && sound) sound(i, r.well, r.local);
-        if ((m & 1u) && gpup::on() && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while
-            gpup::Burst b; b.kind = gpup::Debris; b.count = 1;
-            b.pos = r.well; b.vel = r.vel + glm::vec3(0.0f, -0.6f, 0.0f); b.vel_jit = 0.25f;
-            b.size = r.gun == gunfx::Gun::Pistol ? 0.022f : 0.032f; b.size_jit = 0.05f;
-            b.life = 30.0f; b.life_jit = 0.1f;
-            b.color = glm::vec3(0.06f, 0.065f, 0.07f);
-            b.floor_y = r.floor_y;
-            gpup::emit(b);
+        if ((m & 1u) && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while (a small dark box, gun_fx.h Bit)
+            GunFxState::BitSlot s;
+            s.b.pos = r.well; s.b.vel = r.vel + glm::vec3(0.0f, -0.5f, 0.0f);
+            s.b.axis = glm::vec3(0.0f, 1.0f, 0.0f); s.b.spin_axis = glm::vec3(1.0f, 0.0f, 0.0f); s.b.spin = 1.5f;
+            s.b.floor_y = r.floor_y; s.b.life = 40.0f; s.b.mag = true;
+            s.pistol = r.gun == gunfx::Gun::Pistol;
+            S.bits.push(s);
         }
         if ((m & 16u) && r.who == 0) S.rifle.refill();
     });
     S.reloads.reap([](const GunFxState::Reload& r) { return r.t >= r.total; });
-    S.tinks.each([&](GunFxState::Tink& k) {
-        k.t -= dt;
-        if (k.t <= 0.0f && sound) sound(4, k.pos, false);
+    // the casings and magazines: a step each, a tinkle at a casing's first touches within 18 m, the model for the draw
+    S.bits.each([&](GunFxState::BitSlot& s) {
+        const bool heard = gunfx::bit_step(s.b, dt);
+        if (heard && !s.b.mag && sound && glm::distance(s.b.pos, S.eye) < 18.0f) sound(4, s.b.pos, false);
+        const glm::vec3 size = s.b.mag ? (s.pistol ? glm::vec3(0.022f, 0.075f, 0.030f) : glm::vec3(0.026f, 0.11f, 0.055f))
+                                       : (s.pistol ? glm::vec3(0.009f, 0.019f, 0.009f) : glm::vec3(0.010f, 0.045f, 0.010f));
+        // (the box's long side along `axis`, turned by `angle` about `spin_axis`)
+        const glm::vec3 y = glm::normalize(s.b.axis);
+        const glm::vec3 x = std::abs(y.y) < 0.95f ? glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), y)) : glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 z = glm::cross(x, y);
+        const glm::mat4 basis(glm::vec4(x, 0.0f), glm::vec4(y, 0.0f), glm::vec4(z, 0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        const glm::mat4 m = glm::translate(glm::mat4(1.0f), s.b.pos) * glm::rotate(glm::mat4(1.0f), s.b.angle, glm::normalize(s.b.spin_axis)) * basis * glm::scale(glm::mat4(1.0f), size);
+        s.prev = s.fresh ? m : s.model; s.model = m; s.fresh = false;
     });
-    S.tinks.reap([](const GunFxState::Tink& k) { return k.t <= 0.0f; });
+    S.bits.reap([](const GunFxState::BitSlot& s) { return s.b.age >= s.b.life; });
+    S.nears.each([&](GunFxState::Near& n) { n.age += dt; });
+    S.nears.reap([](const GunFxState::Near& n) { return n.age > 0.08f; });
+}
+
+void gunfx_bits(const std::function<void(const glm::mat4&, const glm::mat4&, glm::vec4)>& f) {
+    if (!gunfx_on()) return;
+    gs().bits.each([&](const GunFxState::BitSlot& s) {
+        if (s.fresh) return;
+        f(s.model, s.prev, s.b.mag ? glm::vec4(0.05f, 0.052f, 0.056f, 1.0f) : glm::vec4(0.80f, 0.58f, 0.24f, 1.0f));
+    });
+}
+
+void gunfx_near_miss(glm::vec3 a, glm::vec3 b) {
+    if (!gunfx_on()) return;
+    GunFxState& S = gs();
+    const glm::vec3 ab = b - a;
+    const float l2 = glm::dot(ab, ab);
+    if (l2 < 1e-6f) return;
+    const float t = glm::clamp(glm::dot(S.eye - a, ab) / l2, 0.0f, 1.0f);
+    const glm::vec3 c = a + ab * t;
+    if (glm::distance(c, S.eye) > 1.5f || t <= 0.0f || t >= 1.0f) return;      // (only a round that passes the head within 1.5 m in this step)
+    const glm::vec3 d = ab / std::sqrt(l2);
+    S.nears.push({ c - d * 2.5f, c + d * 1.0f, 0.0f });
 }
 
 size_t gunfx_flash_count() { return gs().flashes.count(); }

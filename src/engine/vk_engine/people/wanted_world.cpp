@@ -145,8 +145,8 @@ void muzzle_of(const Body* body, glm::vec3 tip, glm::vec3 eye, glm::vec3 aim, gl
     dir = aim;
     pos = body && body->drawn ? glm::vec3(body->view_inv * body->fire_offset * glm::vec4(tip, 1.0f)) : eye + aim * 0.6f;
 }
-void add_flash(glm::vec3 pos, glm::vec3 dir, bool pistol = false, float floor_y = -1.0e9f) {
-    gunfx_shot(pos, dir, pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, false, glm::mat4(1.0f), glm::vec3(0.0f), floor_y);      // (gunfire's look: player/gun_fx.cpp)
+void add_flash(glm::vec3 pos, glm::vec3 dir, gunfx::Gun gun = gunfx::Gun::Rifle, float floor_y = -1.0e9f) {
+    gunfx_shot(pos, dir, gun, false, glm::mat4(1.0f), glm::vec3(0.0f), floor_y);      // (gunfire's look: player/gun_fx.cpp)
     auto& f = ws().flashes;
     if (f.size() >= 32) f.erase(f.begin());
     f.push_back({ pos, dir, kFlashS });
@@ -342,12 +342,13 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         W.firing = true;
         mp_->remote_shot = true;
         if (body && body->animator) shot_weapon_offset_ = &body->fire_offset;
-        gunfx_next_shooter(body && body->pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, uint32_t(view));      // (his tracer cadence, his gun: gun_fx.cpp)
+        const gunfx::Gun gun_kind = body && body->pistol ? gunfx::Gun::Pistol : (size_t(view) < npc_views_.size() && is_soldier(npc_views_[size_t(view)]) ? gunfx::Gun::Soldier : gunfx::Gun::Rifle);      // (a soldier's rifle has its own flash: gun_fx.h)
+        gunfx_next_shooter(gun_kind, uint32_t(view));      // (his tracer cadence, his gun: gun_fx.cpp)
         fire_projectile(body && body->drawn ? body->eye : o, d, true);
         shot_weapon_offset_ = nullptr;
         mp_->remote_shot = false;
         W.firing = false;
-        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(view), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, body && body->pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
+        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(view), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, gun_kind, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
         if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
     }
@@ -689,12 +690,13 @@ void VulkanEngine::wanted_tick(float dt) {
         W.firing = true;
         mp_->remote_shot = true;
         if (body && body->animator && body->drawn) shot_weapon_offset_ = &body->fire_offset;
-        gunfx_next_shooter(body && body->pistol ? gunfx::Gun::Pistol : gunfx::Gun::Rifle, uint32_t(i));      // (his tracer cadence, his gun: gun_fx.cpp)
+        const gunfx::Gun gun_kind = body && body->pistol ? gunfx::Gun::Pistol : (size_t(i) < npc_views_.size() && is_soldier(npc_views_[size_t(i)]) ? gunfx::Gun::Soldier : gunfx::Gun::Rifle);      // (a soldier's rifle has its own flash: gun_fx.h)
+        gunfx_next_shooter(gun_kind, uint32_t(i));      // (his tracer cadence, his gun: gun_fx.cpp)
         fire_projectile(o, d, true);
         shot_weapon_offset_ = nullptr;
         mp_->remote_shot = false;
         W.firing = false;
-        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(i), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, body && body->pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
+        { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(i), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, gun_kind, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
         if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
         if (net_) {

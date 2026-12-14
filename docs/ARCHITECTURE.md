@@ -17757,3 +17757,15 @@ not shown; the far quarry looks the same before and after (its dark specks at 20
 remaining cause, probably their own shading or other rocks, is not found); the soil ring is only the wider contact shade
 of round 2 (no geometry). Dusk in rain, close up: after, the stones duller and nearer the wet soil's tone.
 - **Round 2 (2026-12-14, the owner: "make it read from 15 m up")**: the band 1.7x wider (`1.4 + 0.9 hw` m, clamp 5 m; flood line `0.7 + 0.45 hw`; still x0.4 on the outside of a bend). The home tile's lawn mask (the ground's own green and the turf) is cleared along the band by the same rule on the CPU (`terrain_textures.cpp`, the stream loop: `wc::at` + `rbank::stony`, x1.25), so the ground there is the bank strip's gravel, not green under the stones. The bank strip on a stream reaches 6 m past the wet reach, 2.3x higher (hab gate 3.2 m), patches at 0.22 - 0.30 (nearly unbroken) - so the stones and the strip match. The debris' pebbles (+0.55) and stones (+0.08) are thick in the band (`tuft_place.comp`, open ground). The wild flora reads a stream's edge outside the stony band (band < 0.2, within 4 m) as a river's edge: the wet community (reeds, iris) on the soft, muddy stretches.
+
+**Gunfire's look, round 2 (2026-12-14, gun_fx; the section "Gunfire's look and reloading" above)**: (1) what a round strikes: the natural ground is soil / grass (chips + dust,
+  no sparks) unless it is the road (`highway::distance` < 5.7 m: asphalt - struck as stone), anything above the ground keeps
+  its `hit_mat` (stone; steel where a caller sets it: signs, posts, lamps); water, glass, cars and people have their own
+  effects as before. Buildings give no material (the physics carries none per body) - all stone. (2) A NEAR MISS: a remote
+  round passing within 1.5 m of the head in a step (`gunfx_near_miss`, from the passby call in combat.cpp) leaves a faint
+  thin streak for 0.08 s; the crack / whiz sound is the existing `bullet_passby`. (3) CASINGS AND DROPPED MAGAZINES are small
+  boxes now (`gunfx::Bit`, pooled 96, simulated on the CPU: gravity, the floor under the shooter, a low bounce - brass 0.25,
+  magazine 0.12 - friction, spin, then lying flat; casings 20 s, magazines 40 s), drawn with the moving things in the depth
+  pre-pass and the world pass (world_render.cpp `gunfx_bits`); not in the shadows or the ray tracing. A casing tinkles at
+  its first two touches within 18 m. (4) Soldiers fire `Gun::Soldier`: three long prongs (a flash hider), a shorter tongue,
+  a tracer every 3rd round.

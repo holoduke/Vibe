@@ -4,6 +4,7 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_pipelines.h"
+#include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/cpu_prof.h"
@@ -629,6 +630,7 @@ void VulkanEngine::render_world_depth_pass(VkCommandBuffer cmd) {
         // rebuild_dyn_render_cache (was per-draw glm::scale here).
         push_depth(dr.model);
     }
+    gunfx_bits([&](const glm::mat4& m, const glm::mat4&, glm::vec4) { push_depth(m); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
     // Terrain: quadtree CLOD, single instanced draw. The pre-pass and
     // colour pass share terrain.vert + the same instance list + the same
     // push constants, so the primed depth is bit-identical to the colour
@@ -1417,6 +1419,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
                    dyn_props_[i].uv_scale, /*object_space=*/true);
         ++drawn_dyn;
     }
+    gunfx_bits([&](const glm::mat4& m, const glm::mat4& pm, glm::vec4 c) { draw_brush(m, pm, c, glm::vec3(0.0f), false, -1, -1, 1.0f, false); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
 
     prof_mark(cmd, "w_brushes_dyn");
     CPU_LAP(rw_lap, "+rw-ssdm-veg-dyn");

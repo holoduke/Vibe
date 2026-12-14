@@ -22,7 +22,7 @@
 
 namespace vibe::gunfx {
 
-enum class Gun : uint8_t { Laser = 0, Rifle = 1, Pistol = 2, Shotgun = 3, Impact = 4 };
+enum class Gun : uint8_t { Laser = 0, Rifle = 1, Pistol = 2, Shotgun = 3, Impact = 4, Soldier = 5 };      // (Soldier: the soldiers' service rifle - a three-prong flash hider, 2026-12-14)
 
 struct Style {
     float     life_s;           // how long the flash shows
@@ -42,13 +42,14 @@ struct Style {
 };
 
 inline const Style& style_of(Gun g) {
-    static const std::array<Style, 5> k = {{
+    static const std::array<Style, 6> k = {{
         //  life   core  rays  ray   tongue  w      bright tint                       reach power  every dim   eject smoke
         { 0.050f, 0.055f, 0,  0.00f, 0.10f, 0.020f, 5.0f, {1.00f, 0.30f, 0.80f},     4.0f, 2.0f,  1, 1.00f, 0.00f, 0.0f },   // laser: a small magenta pop
         { 0.050f, 0.090f, 4,  0.16f, 0.42f, 0.045f, 9.0f, {1.00f, 0.70f, 0.32f},     8.0f, 6.0f,  4, 0.00f, 0.36f, 0.6f },   // rifle: a star and a long tongue
         { 0.034f, 0.060f, 3,  0.07f, 0.13f, 0.040f, 7.0f, {1.00f, 0.74f, 0.38f},     5.5f, 4.0f,  0, 0.00f, 0.11f, 0.35f },  // pistol: small and quick
         { 0.060f, 0.140f, 6,  0.12f, 0.30f, 0.110f, 9.0f, {1.00f, 0.66f, 0.28f},     9.0f, 8.0f,  0, 0.00f, 0.00f, 1.0f },   // shotgun: wide
         { 0.030f, 0.050f, 0,  0.00f, 0.00f, 0.000f, 6.0f, {1.00f, 0.80f, 0.50f},     0.0f, 0.0f,  1, 1.00f, 0.00f, 0.0f },   // a strike's flash on a hard surface
+        { 0.045f, 0.075f, 3,  0.24f, 0.30f, 0.035f, 9.0f, {1.00f, 0.66f, 0.30f},     8.0f, 6.0f,  3, 0.00f, 0.36f, 0.6f },   // soldier's rifle: three long prongs (a flash hider), a shorter tongue, every 3rd a tracer
     }};
     return k[std::min<size_t>(size_t(g), k.size() - 1)];
 }
@@ -149,7 +150,7 @@ inline bool ricochets(float graze, float u) {
 // animator's reload_time (WeaponDef::reload_time), at the ENDS OF ITS PHASES (anim ReloadPhase, docs/animation/reload.md,
 // 2026-12-13): the magazine drops at the end of MagOut, the pouch at the grab, the click at the end of MagIn, the bolt at
 // the end of Chamber - the same fractions the animator uses, so the sounds and the drop land on its motion.
-inline int mag_size(Gun g) { return g == Gun::Rifle ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
+inline int mag_size(Gun g) { return g == Gun::Rifle || g == Gun::Soldier ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
 struct Ammo {
     int size = 0, left = 0;
     explicit Ammo(int n = 0) : size(n), left(n) {}
@@ -186,6 +187,43 @@ inline uint32_t reload_steps(float a, float b, float total, bool pistol = false)
 inline float casing_land_time(glm::vec3 v, float height, float g = 9.81f) {
     const float h = std::max(0.0f, height);
     return (v.y + std::sqrt(v.y * v.y + 2.0f * g * h)) / g;
+}
+
+// SPENT BRASS AND DROPPED MAGAZINES as small meshes (2026-12-14, the owner: "the weak points"): a box each, simulated here
+// - gravity, a floor (the ground under the shooter), a low bounce with friction and spin, then lying still. Pooled.
+struct Bit {
+    glm::vec3 pos{0.0f}, vel{0.0f}, axis{0.0f, 0.0f, 1.0f}, spin_axis{1.0f, 0.0f, 0.0f};
+    float     spin = 0.0f, angle = 0.0f, floor_y = -1.0e9f, age = 0.0f, life = 20.0f;
+    bool      mag = false, resting = false;
+    int       bounces = 0;
+};
+constexpr float kBitGravity = 9.81f;
+// One step; returns true on a bounce that should be heard (the first two, fast enough).
+inline bool bit_step(Bit& b, float dt) {
+    b.age += dt;
+    if (b.resting) return false;
+    b.vel.y -= kBitGravity * dt;
+    b.vel *= std::exp(-0.15f * dt);                    // (air)
+    b.pos += b.vel * dt;
+    b.angle += b.spin * dt;
+    const float half = b.mag ? 0.02f : 0.005f;
+    if (b.pos.y < b.floor_y + half) {
+        b.pos.y = b.floor_y + half;
+        const float vy = -b.vel.y;
+        const bool heard = vy > 0.6f && b.bounces < 2;
+        const float rest = b.mag ? 0.12f : 0.25f;      // (brass rings and hops a little, a magazine thuds)
+        b.vel.y = vy * rest;
+        b.vel.x *= 0.55f; b.vel.z *= 0.55f;            // (friction at the touch)
+        b.spin *= 0.5f;
+        ++b.bounces;
+        if (b.vel.y < 0.35f && glm::length(glm::vec2(b.vel.x, b.vel.z)) < 0.25f) {
+            b.resting = true; b.vel = glm::vec3(0.0f); b.spin = 0.0f;
+            b.spin_axis = glm::vec3(0.0f, 1.0f, 0.0f);      // (lies flat: only its turn about the vertical stays)
+            if (b.mag) b.axis = glm::normalize(glm::vec3(b.axis.x + 0.7f, 0.0f, b.axis.z + 0.01f));      // (a magazine falls over onto its side)
+        }
+        return heard;
+    }
+    return false;
 }
 
 }  // namespace vibe::gunfx
