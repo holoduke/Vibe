@@ -5925,6 +5925,8 @@ void VulkanEngine::cars_collide(float dt) {
                 S.v += glm::vec2(p.dv.x, p.dv.z); S.w = std::clamp(S.w + p.dw, -3.5f, 3.5f);
                 S.loose = npc::car_slide::rule().loose_time;
             }
+            if (log4) { const JeepState* oc = p.key < jeep_all_.size() ? jeep_all_[p.key] : nullptr; for (const NpcCar& nc : npc_cars_) if (p.key >= 1000u && nc.agent == int(p.key - 1000u)) oc = nc.car;
+                if (oc) log::infof("[crash4]   push %.2f m/s, %d contacts, crushed %.2f of %.2f m%s; the plate %.2f m from the drawn car (plate at %.2f, %.2f; drawn %.2f, %.2f)", double(glm::length(p.dv)), p.contacts, double(p.crushed), double(p.zone), p.unload ? " (unloading)" : "", double(glm::distance(glm::vec2(p.body[3].x, p.body[3].z), glm::vec2(oc->st.body[3].x, oc->st.body[3].z))), double(p.body[3].x), double(p.body[3].z), double(oc->st.body[3].x), double(oc->st.body[3].z)); }
             if (crash_log) log::infof("[cars] crash4: car %u pushed by the cage %.2f m/s (most in a step %.2f), turning %+.2f rad/s", p.key, double(glm::length(p.dv)), double(p.peak), double(p.dw));
         }
     }
@@ -6023,7 +6025,9 @@ void VulkanEngine::cars_collide(float dt) {
                         const glm::vec3 com(O.B * glm::vec4(0.0f, O.J->tune.com_height, 0.5f * (z0 + z1), 1.0f));
                         float w0 = 0.0f;
                         if (const auto it = X.shove.find(O.J); it != X.shove.end()) w0 = it->second.w;
-                        dyn = physics_->vehicle_car_crash(O.key, O.mass, car_crash::plate_inertia(O.mass, O.box.hx, O.box.hz), com, glm::vec3(O.v.x, 0.0f, O.v.y), w0, O.B, 1.2f, O.box.hx, O.box.hz);
+                        dyn = physics_->vehicle_car_crash(O.key, O.mass, car_crash::plate_inertia(O.mass, O.box.hx, O.box.hz), com, glm::vec3(O.v.x, 0.0f, O.v.y), w0, O.B, 1.2f, O.box.hx, O.box.hz,
+                                                             // (it gives as far as its drawn dent: the share of crush_depth the damage deals for its part of the energy - drawn = real)
+                                                             std::max(0.1f, car_damage::kDentShare * car_deform::crush_depth(a_mine ? R.ebs_b : R.ebs_a, [&] { if (cdmg_) if (auto* dc = cdmg_->car(*O.J, false); dc && dc->model) return dc->model->toughness; return 1.0f; }())));
                     }
                 }
                 if (log4 && (a_mine || t_mine) && !scrape && t4 < 0.0f) {

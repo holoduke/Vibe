@@ -82,13 +82,16 @@ struct Params {
 // bonnet or boot, the car is lifted and pitched (offset: rolled).
 struct OtherBody {
     uint32_t key = 0; float mass = 1500.0f, inertia = 3000.0f; glm::vec3 com{0.0f}, v{0.0f}; float w = 0.0f, yaw = 0.0f;
-    float half_w = 0.9f, half_l = 2.2f, crush_g = 8.0f, crush_end_m = 1.0f, crush_side_m = 0.7f;
+    float half_w = 0.9f, half_l = 2.2f, crush_g = 8.0f, crush_end_m = 0.6f, crush_side_m = 0.4f;
     // (the crash's way - the two's relative speed when they met - and whether they have stopped closing along it: then the
     //  crushed metal UNLOADS - it does not spring back, the contact pushes with 15 % of the crush load at most)
     glm::vec3 axis{0.0f}; bool unload = false;
+    bool touch = false;        // (a contact on it was solved in the last substep)
+    float crushed = 0.0f;      // (how far the two have closed along the crash's way since they met: the pair's crush - not a contact's depth, which a body of
+                               //  several boxes starts again at every box: in the game a 60 km/h shunt went 2.4 m in)
 };
 // What a body was given since the last take: the change of its speed and turning (and where it is now).
-struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; };
+struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; };      // (contacts: on it in the last step; crushed, unload: its state - logs)
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).

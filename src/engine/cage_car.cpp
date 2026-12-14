@@ -606,6 +606,8 @@ void Car::step(float dt, World& world) {
         P->dv += B.v - ov0[o]; P->dw += B.w - ow0[o];
         P->com = B.com; P->yaw = B.yaw;
         P->peak = std::max(P->peak, glm::length(B.v - ov0[o]));
+        P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
+        P->crushed = B.crushed; P->unload = B.unload;
     }
     frame();
     // the wheels as drawn
@@ -660,6 +662,8 @@ void Car::substep(float h) {
         if (glm::dot(B.axis, B.axis) < 0.5f) continue;
         const float cl = glm::dot(v_cm_ - B.v, B.axis);
         if (cl < 0.3f) B.unload = true; else if (cl > 2.0f) B.unload = false;
+        if (!B.unload && cl > 0.0f && B.touch) B.crushed += cl * h;      // (only while they touch: the striker's own dent, morphed into its cage at the blow, opens a gap that is no crush of this one)
+        B.touch = false;
     }
     const glm::vec3 up = R_[1], fwd_car = -R_[2];
     // ---- the driver: steering (the front wheels about the car's up), the gearbox, the engine
@@ -1070,7 +1074,11 @@ void Car::substep(float h) {
             //  is used up; and the deeper in, the more the crushed metal is a ramp: the normal tilted up)
             const float pen0 = -glm::dot(xc0 - q, c.n);
             c.nd = c.n;
-            if (std::abs(c.n.y) < 0.5f && pen0 > 0.05f && pen0 < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (pen0 - 0.05f) / 0.35f), 0.0f));
+            if (std::abs(c.n.y) < 0.5f && B.crushed > 0.05f && B.crushed < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.crushed - 0.05f) / 0.35f), 0.0f));
+            // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
+            //  shapes is upward: the striker stood on it and slid in over it, 2026-12-14 run crash4_dbg - is the crushed metal it climbs:
+            //  a ramp at 45 degrees against the crash's way. It pushes the other along and lifts the climber - an override)
+            if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f) c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::vec3 nn = c.nd;
             const float C = glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
             if (C >= 0.0f) continue;
@@ -1080,9 +1088,10 @@ void Car::substep(float h) {
             float den = glm::dot(nh, nn) / B.mass + s * s / B.inertia;
             for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] / tied_m(c.node[j]);
             float lam = -C / std::max(den, 1e-9f);
-            if (pen0 < c.budget && c.cap > 0.0f) lam = std::min(lam, c.cap * (1.0f + std::max(pen0, 0.0f) / c.budget) * h * h);      // (force = lam / h2; progressive: twice at the end of the zone)
-            if (B.unload && pen0 < c.budget && c.cap > 0.0f) lam = std::min(lam, 0.15f * c.cap * h * h);      // (crushed metal does not spring back)
+            if (B.crushed < c.budget && c.cap > 0.0f) lam = std::min(lam, c.cap * (1.0f + B.crushed / c.budget) * h * h);      // (force = lam / h2; progressive: twice at the end of the zone)
+            if (B.unload && c.cap > 0.0f) lam = std::min(lam, 0.15f * c.cap * h * h);      // (crushed metal does not spring back)
             for (int j = 0; j < 3; ++j) tie_add(c.node[j], nn * (c.w[j] * lam / tied_m(c.node[j])), x_);
+            B.touch = true;
             const glm::vec3 dc = -nh * (lam / B.mass);
             const float dyaw = -lam * s / B.inertia;
             oc_[size_t(c.dyn)] += dc; B.yaw += dyaw;

@@ -191,15 +191,15 @@ TEST_CASE("crash4: the crush grows with the energy; the nose gives, nothing pass
     std::printf("[crash4] the pair's crush 30 / 60 / 90 km/h: %.2f / %.2f / %.2f m\n", double(in(a)), double(in(b)), double(in(c)));
     CHECK(in(a) < in(b));
     CHECK(in(b) < in(c));
-    CHECK(in(c) < 2.4f);                         // (60 km/h: both noses; 90: the striker's nose rides up on to the other's bonnet - an override, pitched 7 deg - over, not through)
+    CHECK(in(c) < 1.2f);                         // (the pair's zone 0.6 m, then the striker's own cage nose: never through to the cabins)
     const Run d = crash(25.0f, 0.0f, true, 1400.0f, true);
     tell("90 km/h into a car's side", d);
     CHECK(d.min_gap > 2.2f + 0.95f - 1.9f);      // (a door gives less: its zone 0.7 m with the striker's nose)
 }
 
 TEST_CASE("crash4: a hard hit pitches the striker, an offset one turns it, a low car is ridden up", "[crash4]") {
-    const Run h = crash(25.0f), o = crash(25.0f, 1.1f), l = crash(25.0f, 0.6f, true, 1100.0f, false, true);
-    tell("90 km/h head-on", h);
+    const Run h = crash(16.7f), o = crash(25.0f, 1.1f), l = crash(25.0f, 0.6f, true, 1100.0f, false, true);
+    tell("60 km/h head-on", h);
     tell("90 km/h, 60 % offset", o);
     tell("90 km/h into a low car, offset", l);
     CHECK(h.pitch > 1.2f);
