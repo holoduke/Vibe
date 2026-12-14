@@ -57,7 +57,38 @@ struct Params {
     // (the driver's aids off; VIBE_CAR_ABS=0 for every car). Not the handbrake.
     float abs = 1.0f;
     float abs_slip = 0.10f;
+    // CRUMPLE ZONES (2026-12-14, crashes round 4): the beams beyond the axles (the nose and the tail) give way at this
+    // share of crush_g - a car's front and rear are built to fold at 12 - 15 g over half a metre, the cabin between the
+    // axles keeps crush_g. 1: one load everywhere, as before (VIBE_CRASH_OLD=1).
+    // Default 1 (one load): 0.2 - 0.3 were tried - the damage's dent, morphed into the cage after a blow (car_damage -> morph_to),
+    // then fought the cage's own deeper crush and put energy in (test_cage_crash: +160 kJ at 133 km/h into a corner). The
+    // crush of a car-to-car crash is the contact's instead (OtherBody: both cars' crumple zones).
+    // (also: the ends' yield floor scales with it)
+    float crush_end = 1.0f;
 };
+
+// ANOTHER CAR MET AS A BODY OF FINITE MASS (2026-12-14, crashes round 4; docs/ARCHITECTURE.md "Crashes round 4"). In a
+// crash the car this cage strikes (or is struck by) is a rigid plate on the ground plan - its mass, its moment of inertia
+// about +y, its centre, its speed and turning - pushed by the cage's contacts with it in every substep, equal and opposite
+// (the position-based contact of two bodies: the correction split by the two inverse masses). So a car striking another
+// pushes it away over the crush, and both slow over ~0.1 s instead of the striker meeting a wall. The plate takes only
+// what lies on the ground plan; the up-and-down of the contact is borne by its tyres (the ground) - the cage can ride up
+// on it, pitch and roll over it. `key`: the contact's `other` (a car's key + 1).
+// ITS OWN CRUMPLE ZONE: the contact on it pushes with at most its crush load (`crush_g` of its weight at its nose and tail, rising to twice that as the zone is used up - a
+// crumple zone's load grows as it folds -, 2.2
+// times that at its doors - car_crash::stiffness's zones) until the two have given `crush_end_m` (its nose or tail and the striker's nose together) or `crush_side_m` (its door and the striker's nose) -
+// what it gave is kept (plastic: no spring back), beyond it it is as hard as the cabin. And THE RAMP of crushed metal: a
+// contact that has gone in deeper than 0.1 m is tilted up, to 0.6 (31 degrees) at 0.5 m - a nose rides up over a crushed
+// bonnet or boot, the car is lifted and pitched (offset: rolled).
+struct OtherBody {
+    uint32_t key = 0; float mass = 1500.0f, inertia = 3000.0f; glm::vec3 com{0.0f}, v{0.0f}; float w = 0.0f, yaw = 0.0f;
+    float half_w = 0.9f, half_l = 2.2f, crush_g = 8.0f, crush_end_m = 1.0f, crush_side_m = 0.7f;
+    // (the crash's way - the two's relative speed when they met - and whether they have stopped closing along it: then the
+    //  crushed metal UNLOADS - it does not spring back, the contact pushes with 15 % of the crush load at most)
+    glm::vec3 axis{0.0f}; bool unload = false;
+};
+// What a body was given since the last take: the change of its speed and turning (and where it is now).
+struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; };
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).
@@ -193,6 +224,12 @@ public:
     // Each point's beams' overload since the last call (metres of yield, summed) and the points (car's frame).
     bool take_overload(std::vector<float>& per_point, std::vector<glm::vec3>& local, std::vector<float>* per_beam = nullptr);      // (per_beam: the same by beam, in Params::beams' order)
     std::vector<Hit>& hits() { return hits_; }
+    // The other cars that are bodies of finite mass now (OtherBody above): given before a step - a body already known keeps
+    // the state this cage gave it (the caller hands the pose in only for a new one); one not in the list is dropped.
+    void set_others(const std::vector<OtherBody>& o);
+    const std::vector<OtherBody>& others() const { return others_; }
+    // What each was given since the last call (summed); peak: the most it was given in one step, m/s.
+    void take_pushes(std::vector<OtherPush>& out);
     int trips() const { return trips_; }                                         // (wheels stopped sideways by a kerb so far; tests)
     bool wheel_held(int w) const { return w >= 0 && w < 4 && held_[w]; }       // (a wheel held against a kerb's face now; tests)
 
@@ -209,7 +246,11 @@ public:
     glm::vec4 debug_input() const { return glm::vec4(fwd_, brake_, hand_, drive_[2]); }
 
 private:
-    struct CContact { uint8_t node[3]; float w[3]; glm::vec3 off[3]; glm::vec3 q, n; float mu; uint32_t other; bool ground; bool body_mu; };      // (body_mu: mu is the body's grip on the ground, final - step)
+    struct CContact { uint8_t node[3]; float w[3]; glm::vec3 off[3]; glm::vec3 q, n; float mu; uint32_t other; bool ground; bool body_mu; int dyn = -1; glm::vec3 rq{0.0f}; glm::vec3 nd{0.0f}; float cap = 0.0f, budget = 0.0f; };      // (body_mu: mu is the body's grip on the ground, final - step; dyn: an OtherBody's index, rq: q from its centre, in its own yaw)
+    std::vector<OtherBody> others_;
+    std::vector<glm::vec3> oc_;                         // per other: its centre relative to org_ during a step
+    std::vector<OtherPush> pushes_;
+    glm::vec3 other_q(const CContact& c) const;         // a contact's point on a moving other, now (relative to org_)
     void frame();                                          // c_, R_, v_cm_, w_, Iinv_ from the points
     glm::vec3 v_at(glm::vec3 p) const { return v_cm_ + glm::cross(w_, p - c_); }
     void apply_at(int wheel, glm::vec3 dv_impulse);        // an impulse at a wheel's two points

@@ -229,7 +229,17 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     crush_ = P_.crush_g > 0.0f && !env_off("VIBE_CAR_CRUSH");
     if (crush_) {
         const float fy = P_.crush_g * 9.81f * M_ / std::max(P_.crush_paths, 1.0f);
-        for (size_t b = 0; b < yield_.size(); ++b) yield_[b] = std::clamp(fy / (std::max(P_.chassis_k, 1.0f) * rest0_[b]), std::min(P_.crush_min, kYieldStrain), kYieldStrain);
+        // (crashes round 4: the crumple zones - a beam whose middle lies beyond an axle gives way at crush_end of the load;
+        //  VIBE_CRASH_OLD=1 one load everywhere)
+        static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();
+        const float zf = std::min(P_.d.wheel_pos[0].z, P_.d.wheel_pos[1].z), zr = std::max(P_.d.wheel_pos[2].z, P_.d.wheel_pos[3].z);
+        const float end = old ? 1.0f : std::clamp(P_.crush_end, 0.1f, 1.0f);
+        for (size_t b = 0; b < yield_.size(); ++b) {
+            const float zm = 0.5f * (P_.nodes[P_.beams[b].first].z + P_.nodes[P_.beams[b].second].z);
+            const bool zone = zm < zf || zm > zr;
+            const float f = zone ? fy * end : fy;
+            yield_[b] = std::clamp(f / (std::max(P_.chassis_k, 1.0f) * rest0_[b]), std::min(P_.crush_min * (zone ? end : 1.0f), kYieldStrain), kYieldStrain);      // (the floor too: at the cars' stiffness the ends sat on it)
+        }
     }
     over_.assign(ns_, 0.0f);
     dig_.assign(ns_, 0.0f);
@@ -483,6 +493,11 @@ void Car::step(float dt, World& world) {
     raw_.clear();
     world.collide(*this, raw_);
     cc_.clear();
+    // (the other cars of finite mass this step: their centres relative to the origin; what they hold at the start - crashes round 4)
+    oc_.resize(others_.size());
+    std::vector<glm::vec3> ov0(others_.size());
+    std::vector<float> ow0(others_.size());
+    for (size_t o = 0; o < others_.size(); ++o) { oc_[o] = others_[o].com - org_; ov0[o] = others_[o].v; ow0[o] = others_[o].w; }
     for (float& d : dig_) d = std::max(0.0f, d - dt / kDigFade);      // (the digging in fades: body_grip_mu)
     for (const Contact& c : raw_) {
         if (!finite3(c.p) || !finite3(c.q) || !finite3(c.n)) continue;
@@ -505,12 +520,31 @@ void Car::step(float dt, World& world) {
         //  the car that met it. A STANDING FACE of the world (a wall, a rock's side) is slid along: its
         //  friction is 0.25 at most - at the ground's 0.5 a car that grazed a wall at 30 degrees lost half
         //  its speed along it and was turned into it.
+        // (crashes round 4: a car of finite mass - its point of contact moves with it; the closing is against ITS point's speed)
+        glm::vec3 vo(0.0f);
+        if (c.other != 0) for (size_t o = 0; o < others_.size(); ++o) if (others_[o].key == c.other) {
+            k.dyn = int(o);
+            const float cy = std::cos(-others_[o].yaw), sy = std::sin(-others_[o].yaw);
+            const glm::vec3 r = k.q - oc_[o];
+            k.rq = glm::vec3(cy * r.x + sy * r.z, r.y, -sy * r.x + cy * r.z);      // (into its own yaw: rotated back by it)
+            vo = others_[o].v + glm::cross(glm::vec3(0.0f, others_[o].w, 0.0f), glm::vec3(r.x, 0.0f, r.z));
+            if (glm::dot(others_[o].axis, others_[o].axis) < 0.5f) {      // (the crash's way: set at the first touch)
+                const glm::vec3 rel = v_cm_ - others_[o].v;
+                const glm::vec3 rh(rel.x, 0.0f, rel.z);
+                if (glm::dot(rh, rh) > 1.0f) others_[o].axis = glm::normalize(rh);
+            }
+            break;
+        }
+        // (round 4: a real crash is not flattened - a nose that rides up a bonnet or a boot lifts and pitches the car; a
+        //  touch under 3 m/s still is: a bonnet's slope must not launch a car that brushes it)
+        const float closing0 = -glm::dot(v_at(c.p - org_) - vo, glm::normalize(c.n));
         if (shove_) {
-            if (c.other != 0 && std::abs(k.n.y) < 0.9f) { k.n.y *= 0.25f; k.n = glm::normalize(k.n); }
+            if (c.other != 0 && std::abs(k.n.y) < 0.9f && (k.dyn < 0 || closing0 < 3.0f)) { k.n.y *= 0.25f; k.n = glm::normalize(k.n); }
             if (c.other == 0 && std::abs(k.n.y) < 0.5f) k.mu = std::min(k.mu, 0.25f);
         }
+        if (k.dyn >= 0) k.mu = std::max(k.mu, 0.45f);      // (crushed metal into crushed metal hooks: car_crash::friction_at's knock)
          k.other = c.other; k.ground = c.ground;
-        const glm::vec3 v = v_at(c.p - org_);
+        const glm::vec3 v = v_at(c.p - org_) - vo;
         const float closing = -glm::dot(v, k.n);
         // THE BODY'S OWN GRIP (2026-12-07, cage_car.h body_grip_mu): on the ground (not a standing face) the
         // surface's, less on a panel lying flat, more where the point struck hard (it digs in and levers the car
@@ -546,9 +580,33 @@ void Car::step(float dt, World& world) {
         if (h.fresh && closing > 2.5f && c.depth > -0.03f) blow_t_ = 0.3f;
     }
     prev_touch_.swap(touch_now);
+    // (round 4: each contact on a car of finite mass carries its share of that car's crush load - OtherBody)
+    for (size_t o = 0; o < others_.size(); ++o) {
+        int cnt = 0;
+        for (const CContact& k : cc_) if (k.dyn == int(o)) ++cnt;
+        if (!cnt) continue;
+        const OtherBody& B = others_[o];
+        for (CContact& k : cc_) {
+            if (k.dyn != int(o)) continue;
+            const bool end = std::abs(k.rq.z) > B.half_l - 0.5f;
+            k.cap = B.crush_g * (end ? 1.0f : 2.2f) * 9.81f * B.mass / float(cnt);
+            k.budget = end ? B.crush_end_m : B.crush_side_m;
+            k.nd = k.n;
+        }
+    }
     const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
     const float h = dt / float(n_sub);
     for (int s = 0; s < n_sub; ++s) substep(h);
+    for (size_t o = 0; o < others_.size(); ++o) {      // (what each other car was given this step: summed until taken)
+        OtherBody& B = others_[o];
+        B.com = oc_[o] + org_;
+        OtherPush* P = nullptr;
+        for (OtherPush& p : pushes_) if (p.key == B.key) P = &p;
+        if (!P) { pushes_.push_back(OtherPush{}); P = &pushes_.back(); P->key = B.key; }
+        P->dv += B.v - ov0[o]; P->dw += B.w - ow0[o];
+        P->com = B.com; P->yaw = B.yaw;
+        P->peak = std::max(P->peak, glm::length(B.v - ov0[o]));
+    }
     frame();
     // the wheels as drawn
     const glm::vec3 up2 = R_[1];
@@ -572,9 +630,37 @@ void Car::step(float dt, World& world) {
     else good_ = pose();
 }
 
+static const float kRamp = [] { const char* e = std::getenv("VIBE_CRASH_RAMP"); return e ? float(std::atof(e)) : 1.0f; }();      // VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 1 = 45 degrees, the default; 0 none) - crashes round 4
+
+glm::vec3 Car::other_q(const CContact& c) const {
+    const OtherBody& B = others_[size_t(c.dyn)];
+    const float cy = std::cos(B.yaw), sy = std::sin(B.yaw);
+    return oc_[size_t(c.dyn)] + glm::vec3(cy * c.rq.x + sy * c.rq.z, c.rq.y, -sy * c.rq.x + cy * c.rq.z);
+}
+
+void Car::set_others(const std::vector<OtherBody>& o) {
+    std::vector<OtherBody> next;
+    for (const OtherBody& b : o) {
+        if (!(b.mass > 1.0f) || !(b.inertia > 1.0f) || !finite3(b.com) || !finite3(b.v)) continue;
+        OtherBody k = b;
+        for (const OtherBody& was : others_) if (was.key == b.key) { k = was; k.mass = b.mass; k.inertia = b.inertia; }      // (known: it keeps what this cage gave it)
+        next.push_back(k);
+    }
+    if (!next.empty() && asleep_) wake();
+    others_.swap(next);
+}
+
+void Car::take_pushes(std::vector<OtherPush>& out) { out.swap(pushes_); pushes_.clear(); }
+
 void Car::substep(float h) {
     const auto& d = P_.d;
     frame();
+    for (size_t o = 0; o < others_.size(); ++o) { oc_[o] += glm::vec3(others_[o].v.x, 0.0f, others_[o].v.z) * h; others_[o].yaw += others_[o].w * h; }      // (the other cars of finite mass move on: crashes round 4)
+    for (OtherBody& B : others_) {      // (loading while the two close along the crash's way, unloading once they no longer do; a new approach loads again)
+        if (glm::dot(B.axis, B.axis) < 0.5f) continue;
+        const float cl = glm::dot(v_cm_ - B.v, B.axis);
+        if (cl < 0.3f) B.unload = true; else if (cl > 2.0f) B.unload = false;
+    }
     const glm::vec3 up = R_[1], fwd_car = -R_[2];
     // ---- the driver: steering (the front wheels about the car's up), the gearbox, the engine
     steer_ = -right_ * d.max_steer;
@@ -974,6 +1060,36 @@ void Car::substep(float h) {
         // from nothing), a car in a wedge pressed down onto its bump stops (test_cage_crash, bent+marks).
         glm::vec3 xc0(0.0f);
         for (int j = 0; j < 3; ++j) xc0 += c.w[j] * (xp[c.node[j]] + R_ * c.off[j]);
+        if (c.dyn >= 0) {
+            // TWO BODIES (crashes round 4): the correction split by the cage's points' and the other car's inverse masses -
+            // the cage's points by the mass a push on each meets (tied_m), the other a plate on the ground plan (its
+            // horizontal part; the vertical is its tyres'). Equal and opposite: what the points gain the plate loses.
+            OtherBody& B = others_[size_t(c.dyn)];
+            const glm::vec3 q = other_q(c);
+            // (its crumple zone: what went in is kept - no push out -, the push is at most its crush load until the zone
+            //  is used up; and the deeper in, the more the crushed metal is a ramp: the normal tilted up)
+            const float pen0 = -glm::dot(xc0 - q, c.n);
+            c.nd = c.n;
+            if (std::abs(c.n.y) < 0.5f && pen0 > 0.05f && pen0 < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (pen0 - 0.05f) / 0.35f), 0.0f));
+            const glm::vec3 nn = c.nd;
+            const float C = glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
+            if (C >= 0.0f) continue;
+            const glm::vec3 r = q - oc_[size_t(c.dyn)];
+            const glm::vec3 nh(nn.x, 0.0f, nn.z);
+            const float s = r.z * nn.x - r.x * nn.z;
+            float den = glm::dot(nh, nn) / B.mass + s * s / B.inertia;
+            for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] / tied_m(c.node[j]);
+            float lam = -C / std::max(den, 1e-9f);
+            if (pen0 < c.budget && c.cap > 0.0f) lam = std::min(lam, c.cap * (1.0f + std::max(pen0, 0.0f) / c.budget) * h * h);      // (force = lam / h2; progressive: twice at the end of the zone)
+            if (B.unload && pen0 < c.budget && c.cap > 0.0f) lam = std::min(lam, 0.15f * c.cap * h * h);      // (crushed metal does not spring back)
+            for (int j = 0; j < 3; ++j) tie_add(c.node[j], nn * (c.w[j] * lam / tied_m(c.node[j])), x_);
+            const glm::vec3 dc = -nh * (lam / B.mass);
+            const float dyaw = -lam * s / B.inertia;
+            oc_[size_t(c.dyn)] += dc; B.yaw += dyaw;
+            B.v += dc / h; B.w += dyaw / h;
+            corr[k] = lam * den;
+            continue;
+        }
         const float C0 = glm::dot(xc0 - c.q, c.n);
         const float target = std::min(0.0f, C0 + 1.5f * h);
         float here = target;
@@ -999,6 +1115,33 @@ void Car::substep(float h) {
         glm::vec3 vc(0.0f);
         float w2 = 0.0f;
         for (int j = 0; j < 3; ++j) { vc += c.w[j] * v_[c.node[j]]; w2 += c.w[j] * c.w[j]; }
+        if (c.dyn >= 0) {
+            // (two bodies, round 4: no bounce and friction on the speed of the cage's point AGAINST the other car's point; the
+            //  impulse split by the inverse masses, equal and opposite)
+            OtherBody& B = others_[size_t(c.dyn)];
+            const glm::vec3 r = other_q(c) - oc_[size_t(c.dyn)];
+            auto vb_at = [&] { return glm::vec3(B.v.x, 0.0f, B.v.z) + B.w * glm::vec3(r.z, 0.0f, -r.x); };
+            const glm::vec3 rel = vc - vb_at();
+            glm::vec3 vc0(0.0f);
+            for (int j = 0; j < 3; ++j) vc0 += c.w[j] * vpre[c.node[j]];
+            const float vn = glm::dot(rel, c.nd), vn_allowed = std::max(0.0f, glm::dot(vc0 - vb_at(), c.nd));
+            const glm::vec3 vt = rel - c.nd * vn;
+            const float vtl = glm::length(vt);
+            glm::vec3 dv(0.0f);
+            if (vn > vn_allowed) dv -= c.nd * (vn - vn_allowed);
+            if (vtl > 1e-4f) dv -= vt * (std::min(vtl, c.mu * corr[k] / h) / vtl);
+            const float dl = glm::length(dv);
+            if (dl < 1e-6f) continue;
+            const glm::vec3 u = dv / dl, uh(u.x, 0.0f, u.z);
+            const float s = r.z * u.x - r.x * u.z;
+            float den = glm::dot(uh, u) / B.mass + s * s / B.inertia;
+            for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] / tied_m(c.node[j]);
+            const glm::vec3 P = dv / std::max(den, 1e-9f);      // (on the cage; -P on the other)
+            for (int j = 0; j < 3; ++j) tie_add(c.node[j], P * (c.w[j] / tied_m(c.node[j])), v_);
+            B.v -= glm::vec3(P.x, 0.0f, P.z) / B.mass;
+            B.w -= (r.z * P.x - r.x * P.z) / B.inertia;
+            continue;
+        }
         const float vn = glm::dot(vc, c.n);
         const glm::vec3 vt = vc - c.n * vn;
         const float vtl = glm::length(vt);

@@ -435,7 +435,9 @@ public:
     // m/s) and it turns by `spin` (rad/s). What goes along the car changes its speed, the rest
     // slides it sideways and dies away; after a hard knock its driver stands a few seconds
     // before he drives on. A parked car is shoved and stays where it comes to rest.
-    bool push_car(int id, glm::vec3 dv, float spin);
+    // `crash` (crashes round 4): a crash handed over in pieces, frame by frame (the cage pushes it over the crush) - each piece
+    // is taken as a crash (its driver's speed goes into the slide) however small.
+    bool push_car(int id, glm::vec3 dv, float spin, bool crash = false);
     // WRECKS ON THE ROADS (2026-12-05, the authority's; npc/works.h recovery trucks): the cars that stand for good -
     // a commuter's wreck, a car of the traffic whose driver is gone - by their view number; tow_wreck takes one out of
     // its system at once (the recovery truck on whose winch it is shows it from then on). A driverless car of the

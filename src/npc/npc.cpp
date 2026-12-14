@@ -824,7 +824,7 @@ void World::set_space(VehicleSpace* space) {
     d_->planner.set_space(space);
 }
 
-bool World::push_car(int id, glm::vec3 dv, float spin) {
+bool World::push_car(int id, glm::vec3 dv, float spin, bool crash) {
     Impl& w = *d_;
     if (w.is_replica || id < 0) return false;
     if (id >= kMaxAgents) return w.commute ? w.commute->push(id - kMaxAgents, dv, spin) : false;      // (a commuter's car: views from kMaxAgents on)
@@ -836,7 +836,7 @@ bool World::push_car(int id, glm::vec3 dv, float spin) {
     if (hit > 30.0f) d *= 30.0f / hit;
     const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
     const bool driving = c.cs == Cruise || c.cs == Approach || c.cs == OnPath || c.cs == OnRoute;
-    if (driving && std::abs(c.speed) > 1.5f && car_slide::crash_of(hit) && !car_slide::crash_old()) {
+    if (driving && std::abs(c.speed) > 1.5f && (car_slide::crash_of(hit) || crash) && !car_slide::crash_old()) {
         // A REAL CRASH WHILE IT DRIVES (2026-12-12, round 2, the owner): the blow went into its driver's speed and the driver
         // then braked to a stand on its lane - a car struck from the side at 50 km/h drove straight on as if on rails, one
         // struck head-on stopped dead. Now its own motion and the blow are one slide: it goes where the two together take it,
@@ -855,7 +855,7 @@ bool World::push_car(int id, glm::vec3 dv, float spin) {
         //  driver's speed nothing; it rolls with its brakes let go a moment - npc/car_slide.h)
         c.speed = 0.0f;
     }
-    if (car_slide::crash_of(hit) && !car_slide::crash_old()) c.show_snap = true;      // (round 3: it is drawn where it is at the blow - show())
+    if ((car_slide::crash_of(hit) || crash) && !car_slide::crash_old()) c.show_snap = true;      // (round 3: it is drawn where it is at the blow - show())
     c.knock_loose = car_slide::rule().loose_time;
     c.knock += d;
     c.knock_w = std::clamp(c.knock_w + spin, -2.5f, 2.5f);

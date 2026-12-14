@@ -1946,6 +1946,10 @@ struct PhysicsWorld::VehicleImpl {
     };
     struct OtherCar { JPH::BodyID id; bool seen = false; };
     std::unordered_map<uint32_t, OtherCar> cars;      // the other cars' bodies, by their keys (vehicle_set_cars)
+    // (crashes round 4: the other cars that are bodies of finite mass for a while - vehicle_car_crash. The cage moves them; their
+    //  bodies here are put where the cage has them, not where their owners say)
+    struct DynCar { cage_car::OtherBody b; glm::mat4 B0{1.0f}; glm::vec3 com0{0.0f}; float left = 0.0f; };
+    std::unordered_map<uint32_t, DynCar> dyn;
     WheelGround wheel_ground;
     std::vector<float> patch_samples;  // (Jolt keeps a pointer for the shape's life only: kept anyway)
     // (a test's record: the cage's side contacts - normal under 45 degrees from level - of the last steps, with what they
@@ -2806,8 +2810,27 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
     VehicleImpl& V = *vehicle_;
     for (auto& kv : V.cars) kv.second.seen = false;
     bool changed = false;
+    // (crashes round 4: a car in a crash is where the cage has pushed it, for its window; then its owner's again)
+    if (!V.dyn.empty() && V.cage) {
+        bool dropped = false;
+        for (auto it = V.dyn.begin(); it != V.dyn.end();) {
+            it->second.left -= dt;
+            bool listed = false;
+            for (size_t i = 0; i < count; ++i) if (cars[i].key == it->first) listed = true;
+            if (it->second.left <= 0.0f || !listed) { it = V.dyn.erase(it); dropped = true; } else ++it;
+        }
+        if (dropped) {
+            std::vector<cage_car::OtherBody> o;
+            for (const auto& kv : V.dyn) o.push_back(kv.second.b);
+            V.cage->set_others(o);
+        }
+    }
     for (size_t i = 0; i < count; ++i) {
-        const CarBody& c = cars[i];
+        CarBody c = cars[i];
+        if (const auto dk = V.dyn.find(c.key); dk != V.dyn.end() && V.cage) {
+            for (const cage_car::OtherBody& ob : V.cage->others()) if (ob.key == c.key + 1u)
+                c.body = glm::translate(glm::mat4(1.0f), ob.com) * glm::rotate(glm::mat4(1.0f), ob.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -dk->second.com0) * dk->second.B0;
+        }
         if (!c.boxes || !c.n_boxes) continue;
         const glm::quat gq = glm::normalize(glm::quat_cast(glm::mat3(c.body)));
         const JPH::Quat q(gq.x, gq.y, gq.z, gq.w);
@@ -2949,6 +2972,37 @@ namespace vibe {
 bool PhysicsWorld::vehicle_take_cage_bent(std::vector<glm::vec3>& local, std::vector<float>& rest) {
     if (!vehicle_ || !vehicle_->cage) return false;
     return vehicle_->cage->take_bent(local, rest);
+}
+
+// (crashes round 4; physics_world.h)
+bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w, float half_l) {
+    if (!vehicle_ || !vehicle_->cage || vehicle_->cars.find(key) == vehicle_->cars.end()) return false;
+    auto& D = vehicle_->dyn;
+    auto it = D.find(key);
+    if (it != D.end()) { it->second.left = std::max(it->second.left, seconds); return true; }
+    VehicleImpl::DynCar d;
+    d.b.key = key + 1u; d.b.mass = mass; d.b.inertia = inertia; d.b.com = com; d.b.v = glm::vec3(vel.x, 0.0f, vel.z); d.b.w = yaw_rate; d.b.yaw = 0.0f; d.b.half_w = half_w; d.b.half_l = half_l;
+    d.B0 = body; d.com0 = com; d.left = seconds;
+    D.emplace(key, d);
+    std::vector<cage_car::OtherBody> o;
+    for (const auto& kv : D) o.push_back(kv.second.b);
+    vehicle_->cage->set_others(o);
+    return true;
+}
+
+void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
+    out.clear();
+    if (!vehicle_ || !vehicle_->cage) return;
+    std::vector<cage_car::OtherPush> p;
+    vehicle_->cage->take_pushes(p);
+    for (const cage_car::OtherPush& q : p) {
+        if (q.key == 0) continue;
+        CarPush c; c.key = q.key - 1u; c.dv = q.dv; c.dw = q.dw; c.peak = q.peak;
+        const auto it = vehicle_->dyn.find(c.key);
+        if (it != vehicle_->dyn.end()) c.body = glm::translate(glm::mat4(1.0f), q.com) * glm::rotate(glm::mat4(1.0f), q.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -it->second.com0) * it->second.B0;
+        else continue;
+        out.push_back(c);
+    }
 }
 
 }  // namespace vibe

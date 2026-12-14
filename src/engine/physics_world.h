@@ -449,6 +449,14 @@ public:
     // The vehicle's wheels do not stand on them. `key`: the same car has the same number.
     struct CarBody { uint32_t key = 0; glm::mat4 body{1.0f}; const StaticBox* boxes = nullptr; size_t n_boxes = 0; };
     void     vehicle_set_cars(const CarBody* cars, size_t count, float dt);
+    // CRASHES ROUND 4 (2026-12-14, the cage-driven car only): the car `key` (given by vehicle_set_cars) is a body of finite
+    // mass for `seconds` - the cage pushes it in every substep, equal and opposite, instead of meeting it as a wall (its
+    // centre of mass `com`, its speed, its turning about +y; `body` its pose now). Meanwhile its body here is where the
+    // cage has pushed it, whatever vehicle_set_cars says. Again while it is one: its window is lengthened. False: not here.
+    bool     vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w = 0.9f, float half_l = 2.2f);
+    // What those cars were given since the last call: the change of speed and turning, and where they are now (their pose).
+    struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; };
+    void     vehicle_take_car_pushes(std::vector<CarPush>& out);
     // [ruts 2026-12-05] THE GROUND'S RELIEF THAT IS IN NO SHAPE: tyre ruts in the soil (engine/soil_field.h - the field the
     // ground is drawn with). Asked by the vehicle's wheels only - the cage car's rays, the rigid car's tester - where they meet
     // the ground: `h` metres up from it there, `slope` (dh/dx, dh/dz). False: nothing here. The car's body does not meet it
