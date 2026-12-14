@@ -8,8 +8,10 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 using namespace vibe;
 using namespace vibe::anim;
@@ -109,4 +111,91 @@ TEST_CASE("duffel: putting it down, the handles reach where the bag stands on th
     CHECK(std::abs(M[1].y - 1.0f) < 1e-5f);
     const glm::vec3 handles = glm::vec3(M * glm::vec4(carry_bag::kGrip, 1.0f));
     CHECK(std::abs(handles.y - (12.5f + carry_bag::kGrip.y)) < 1e-5f);
+}
+
+// ---- the bag swings (duffel3: carry_bag::Swing, a damped pendulum from the handles) ----------------------------------------
+namespace {
+// A hand that walks along -z (yaw 0): speed eased in over 0.6 s from t0 and out over 0.6 s from t1 (t1 <= 0: never), plus
+// the arm's swing `arm` m fore and aft at 0.9 Hz; stepped at `hz` frames a second. `fwd` every 0.05 s.
+std::vector<float> walk_run(float hz, float total, float t0, float t1, float speed, float arm, float every_s = 0.05f) {
+    carry_bag::Swing s;
+    auto vel = [&](float u) {
+        auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+        float v = speed * ease((u - t0) / 0.6f);
+        if (t1 > 0.0f) v *= 1.0f - ease((u - t1) / 0.6f);
+        return v;
+    };
+    const float dt = 1.0f / hz;
+    std::vector<float> out;
+    float d = 0.0f, t = 0.0f;
+    const int every = std::max(1, int(std::lround(every_s * hz)));      // (sampled on frames only: at 30 Hz a sample between frames read a state up to 33 ms old)
+    const int frames = int(total * hz);
+    for (int i = 0; i <= frames; ++i) {
+        t = float(i) * dt;
+        const float swing = arm * std::sin(6.2831853f * 0.9f * t) * (vel(t) / speed);
+        const glm::vec3 grip(0.35f, 0.8f, -d - swing);
+        carry_bag::step(s, grip, 0.0f, 0.35f, dt);
+        if (i % every == 0) out.push_back(s.fwd);
+        for (int k = 0; k < 20; ++k) d += vel(t + (float(k) + 0.5f) * dt / 20.0f) * dt / 20.0f;      // (the walked distance, finely)
+    }
+    return out;
+}
+}  // namespace
+
+TEST_CASE("duffel: the bag hangs from the handles, swings with the stride, settles after a stop, never into the leg", "[duffel]") {
+    using namespace vibe::carry_bag;
+    {   // at rest: straight down under the hand
+        Swing s;
+        const glm::vec3 grip(0.35f, 0.8f, 0.0f);
+        for (int i = 0; i < 120; ++i) step(s, grip, 0.0f, 0.35f, 1.0f / 60.0f);
+        const glm::vec3 d = grip - bag_point(grip, 0.0f, s, glm::vec3(0.0f));
+        const float deg = glm::degrees(std::acos(std::clamp(d.y / glm::length(d), -1.0f, 1.0f)));
+        INFO("at rest the bag hangs " << deg << " deg off the vertical");
+        CHECK(deg < 2.0f);
+    }
+    {   // walking: a swing of a few degrees at the stride's rate (0.9 Hz)
+        const std::vector<float> f = walk_run(60.0f, 10.0f, 0.5f, 0.0f, 1.4f, 0.03f);
+        float top = 0.0f; int flips = 0;
+        for (size_t i = 61; i < f.size(); ++i) {      // (from 3 s on)
+            top = std::max(top, std::abs(f[i]));
+            if ((f[i] > 0.0f) != (f[i - 1] > 0.0f)) ++flips;
+        }
+        const float rate = float(flips) / 2.0f / (float(f.size() - 61) * 0.05f);
+        INFO("walking: swing up to " << glm::degrees(top) << " deg, " << rate << " swings a second");
+        CHECK(glm::degrees(top) > 1.0f);
+        CHECK(glm::degrees(top) < 15.0f);
+        CHECK(std::abs(rate - 0.9f) < 0.15f);
+    }
+    {   // a stop (eased over 0.6 s from 3 s): it swings on past the hand and back, and settles within about 1.5 s
+        const std::vector<float> f = walk_run(60.0f, 8.0f, 0.5f, 3.0f, 1.4f, 0.0f);
+        float peak = 0.0f, late = 0.0f;
+        for (size_t i = 0; i < f.size(); ++i) {
+            const float t = float(i) * 0.05f;
+            if (t > 3.0f && t < 4.5f) peak = std::max(peak, std::abs(f[i]));
+            if (t > 3.6f + 1.5f) late = std::max(late, std::abs(f[i]));
+        }
+        INFO("stopping: overshoot " << glm::degrees(peak) << " deg; 1.5 s after the stop at most " << glm::degrees(late) << " deg");
+        CHECK(glm::degrees(peak) > 2.0f);
+        CHECK(glm::degrees(late) < 1.0f);
+    }
+    {   // never into the leg: shaken hard sideways, the bag's inner edge stays outside the leg's surface
+        Swing s;
+        float closest = 1.0f;
+        for (int i = 0; i < 600; ++i) {
+            const float t = float(i) / 60.0f;
+            const glm::vec3 grip(0.35f + 0.05f * std::sin(6.2831853f * 1.1f * t), 0.8f, 0.0f);      // (the hand shaken 5 cm in and out)
+            step(s, grip, 0.0f, grip.x, 1.0f / 60.0f);
+            for (float y : { 0.0f, kBottom - kTopEdge }) closest = std::min(closest, bag_point(grip, 0.0f, s, glm::vec3(0.0f, y, -kHalfAcross)).x - kLegOut);
+        }
+        INFO("the inner edge came within " << closest * 100.0f << " cm of the leg's surface (negative: into it)");
+        CHECK(closest > -0.002f);
+    }
+    {   // the same at 30, 60 and 144 frames a second
+        const std::vector<float> a = walk_run(30.0f, 8.0f, 0.5f, 3.0f, 1.4f, 0.03f, 1.0f / 6.0f), b = walk_run(60.0f, 8.0f, 0.5f, 3.0f, 1.4f, 0.03f, 1.0f / 6.0f),
+                                 c = walk_run(144.0f, 8.0f, 0.5f, 3.0f, 1.4f, 0.03f, 1.0f / 6.0f);      // (compared every 1/6 s: a frame at all three rates)
+        float worst = 0.0f;
+        for (size_t i = 0; i < std::min({ a.size(), b.size(), c.size() }); ++i) worst = std::max({ worst, std::abs(a[i] - c[i]), std::abs(b[i] - c[i]) });
+        INFO("30 / 60 / 144 Hz differ by at most " << glm::degrees(worst) << " deg");
+        CHECK(glm::degrees(worst) < 1.0f);
+    }
 }

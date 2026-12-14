@@ -15194,13 +15194,21 @@ game's picture only - the bars, the fades to black and white and the title are t
     is then the index fingertip's target, no grip spring; `hold_layer.cpp` measures the posed tip and moves the wrist so it
     lands there); `story.cpp story_player_press` -> `player_body.cpp`. Any body with finger joints (soldier, MetaHuman).
     The hold: the animator's hold layer (`hold_hands` = right, the grip from this body's rest shoulder and arm length -
-    the wrist 17 cm out from the shoulder and 7 cm forward, 93 % of the arm down, palm to the thigh, fingers down), plus the new
+    the wrist 20 cm out from the shoulder and 7 cm forward, 95 % of the arm down, palm to the thigh, fingers down), plus the new
     `CharacterAnimationInput::hold_lean` (radians, + to his left: the trunk away from the weight, 0.05 rad, eased with the
-    hold; the neck takes half back) - `hold_layer.cpp`, before the arms. The bag is drawn from the posed palm, so it never
+    hold; the neck takes half back; the carrying side's collar bone turned down 1.2 x the lean) - `hold_layer.cpp`, before
+    the arms. (duffel3) THE ARM SWINGS with the stride: the grip goes forward as the left foot does (`carry_bag::arm_fore`,
+    0.15 x the feet's fore-aft gap, at most 4.5 cm; last frame's feet). THE BAG SWINGS (`carry_bag::Swing`, `step`,
+    `bag_frame_swung`): a pendulum from the handles (0.27 m to its middle, damping 0.4) - two angles in the body's frame
+    (bottom forward, bottom out) driven by the grip's acceleration (finite differences of the posed grip), and a twist about
+    the vertical driven by the body's turning; fixed 1/240 s substeps, so 30 / 60 / 144 Hz match. The inward swing stops where
+    the bag's inner edge meets the leg (a surface `kLegOut` = 0.19 m out from the body's middle line). Bending to put it down
+    or take it, the swing is damped away with the reach. Stepped on the scene's clock in `story_bag_place`. The bag is drawn from the posed palm, so it never
     floats off the hand; its model's flat colours come from `duffel.txt`, levels of detail as every mesh part. Only for the
     scene's player body (not NPCs, not free play). Tests `[duffel]`: the act's grammar, the palm on the handles walking
     and standing (< 3 cm), the trunk's lean (< 6 deg, and more than without the bag), the palm reaching the floor spot when
-    putting down, the set-down frame on the floor.
+    putting down, the set-down frame on the floor; (duffel3) hanging within 2 deg at rest, a stride-rate swing walking, a
+    stop's overshoot settled within 1.5 s, never into the leg, 30 / 60 / 144 Hz alike.
   - What the scene's body is given (`engine/body_drive.h scene`, called by `update_player_body` after its own weapon and
     aim): his feet, his facing, his walking speed - nothing of the player's own weapon (the scene draws him unarmed), aim,
     camera turn, crouch or jump. His floor is the scene's (`PoseJob::floor`, the feet less 5 cm): the ground probe knows the

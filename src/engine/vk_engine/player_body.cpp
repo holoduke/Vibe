@@ -665,7 +665,11 @@ void VulkanEngine::update_player_body(float dt) {
         float u = 0.0f, by = 0.0f; glm::vec3 base(0.0f);
         if (story_player_carry(ph, u, base, by) && ph != game::story::Carry::Down) {
             const carry_bag::Motion m = ph == game::story::Carry::PuttingDown ? carry_bag::put_down(u) : ph == game::story::Carry::PickingUp ? carry_bag::pick_up(u) : carry_bag::Motion{};
-            carry_bag::apply(in, carry_bag::side_hold(anim_set_), to_model(base + carry_bag::kGrip), m);
+            // (duffel3: the arm swings with the stride - the right hand forward as the left foot is; last frame's feet)
+            const anim::Rig& brig = anim_set_.runtime->rig();
+            const int lf = brig[anim::Role::LeftFoot], rf = brig[anim::Role::RightFoot];
+            const float fore = lf >= 0 && rf >= 0 ? carry_bag::arm_fore(body_animator_->model()[size_t(lf)][3].z, body_animator_->model()[size_t(rf)][3].z) : 0.0f;
+            carry_bag::apply(in, carry_bag::side_hold(anim_set_), to_model(base + carry_bag::kGrip), m, fore);
         }
     }
     // ("press") ... and a tower button he presses with a finger (`act t press <button>`: engine/press_motion.h)

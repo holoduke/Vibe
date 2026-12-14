@@ -70,6 +70,13 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
             turn(sp, glm::normalize(glm::quat_cast(glm::mat3(model_[size_t(hp)]))), Q);
             if (nk >= 0 && s2 >= 0) turn(nk, glm::normalize(Q * r_s2), glm::angleAxis(-0.5f * lean, glm::vec3(0.0f, 0.0f, 1.0f)));
             rt.local_to_model(*ctx_, pose_, model_);
+            // (duffel3) the carrying side's shoulder pulled down by the weight: its collar bone turned down 1.2 x the lean
+            // (a lean to the left carries on the right)
+            const int cl = rig[lean > 0.0f ? Role::RightShoulder : Role::LeftShoulder];
+            if (cl >= 0 && s2 >= 0) {
+                turn(cl, glm::normalize(glm::quat_cast(glm::mat3(model_[size_t(s2)]))), glm::angleAxis(-1.2f * lean, glm::vec3(0.0f, 0.0f, 1.0f)));
+                rt.local_to_model(*ctx_, pose_, model_);
+            }
         }
     }
     for (int side = 0; side < 2; ++side) {

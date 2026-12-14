@@ -6,6 +6,7 @@
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
 #include "engine/weather_surface.h"
+#include "engine/carry_bag.h"
 
 #include <string>
 #include <vector>
@@ -55,6 +56,7 @@ struct VulkanEngine::StoryState {
     bool bag_tried = false, bag_shown = false, bag_had = false;
     std::vector<CastleMeshGpu> bag;
     glm::vec3 bag_down{0.0f}; float bag_down_yaw = 0.0f; bool bag_down_set = false;
+    carry_bag::Swing bag_swing; float bag_t = -1.0f;      // (duffel3: the bag swings from the hand - engine/carry_bag.h; the scene clock it was last stepped at)
     std::vector<Live> live;
     // the camera
     game::story::CamOut cam;

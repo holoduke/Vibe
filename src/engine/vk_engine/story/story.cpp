@@ -1016,11 +1016,19 @@ void VulkanEngine::story_bag_place(float yaw) {
         float by = yaw;
         if (phase == st::Carry::PuttingDown) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::put_down(u).reach;
         if (phase == st::Carry::PickingUp) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::pick_up(u).reach;
-        M = cb::bag_frame(grip, by);
+        // (duffel3) it swings: a pendulum from the handles, stepped on the scene's clock; bending to the floor it settles
+        const float settle = phase == st::Carry::PuttingDown ? cb::put_down(u).reach : phase == st::Carry::PickingUp ? cb::pick_up(u).reach : 0.0f;
+        const float sdt = S.bag_t >= 0.0f ? std::clamp(S.t - S.bag_t, 0.0f, 0.1f) : 0.0f;
+        if (S.bag_t < 0.0f || S.t < S.bag_t) S.bag_swing.reset();      // (first held frame, or the clock went back: at rest)
+        S.bag_t = S.t;
+        const glm::vec3 r(std::cos(yaw), 0.0f, std::sin(yaw));
+        cb::step(S.bag_swing, grip, by, glm::dot(grip - glm::vec3(body_model_[3]), r), sdt, settle);
+        M = cb::bag_frame_swung(grip, by, S.bag_swing);
         if (phase == st::Carry::PuttingDown) {        // (where it will stand when the hand lets go: under the hand, on the place's floor)
             S.bag_down = glm::vec3(grip.x, put.y, grip.z); S.bag_down_yaw = by; S.bag_down_set = true;
         }
-    } else M = S.bag_down_set ? cb::bag_on_floor(S.bag_down, S.bag_down_yaw) : cb::bag_on_floor(put, put_yaw);
+    } else { S.bag_t = -1.0f; }
+    if (!held) M = S.bag_down_set ?cb::bag_on_floor(S.bag_down, S.bag_down_yaw) : cb::bag_on_floor(put, put_yaw);
     for (CastleMeshGpu& g : S.bag) {
         g.xf_prev = S.bag_had ? g.xf : M; g.xf = M;
         g.bmin = glm::vec3(M[3]) - glm::vec3(1.0f); g.bmax = glm::vec3(M[3]) + glm::vec3(1.0f);
