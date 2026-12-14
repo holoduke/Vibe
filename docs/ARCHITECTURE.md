@@ -635,7 +635,11 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   `lafan_takes` has no walk3 / walk4 / walk2 s4 (stylised walks); `cut_take` drops frames bent over or walking hunched
   (`lafan_upright`: `frame_posture` trunk lean against `lafan_max_trunk_lean(speed)`, a standing knee); the capture's knee
   bias is taken out (`RetargetParams::knee_unbend` 8 degrees, in `retarget_bvh`); cook version 2. MotionBricks' stairs probe
-  is `mbricks_policy.h kStairsRise` 0.25 m (was 0.12: every hill). Measured with the new `vibe_animgait` (tools/anim/gait_main.cpp:
+  is `mbricks_policy.h kStairsRise` 0.25 m (was 0.12: every hill). (2026-12-14, "hills2": the 0.25 m alone was every hill of 23 degrees and up - MotionBricks' steep-slope motion,
+  trunk down and arms out, read as "constantly falling". `stairs_ahead` now samples the ground every 0.1 m to 1.2 m ahead
+  on the wish: STAIRS = the 0.25 m rise in 0.6 m WITH a step pattern - 5 cm off the straight line between its ends (a flight
+  7 - 10 cm, a hillside a few); a SCRAMBLE = past 38 degrees over both 0.6 and 1.2 m. Harness `hill20/30_*`: 17 - 100 % of
+  frames to the model before, 0 now; 40 degrees up and down the model's; the lab's stairs 50 %. Tests `[mbricks]`, `[gait]`.) Measured with the new `vibe_animgait` (tools/anim/gait_main.cpp:
   `retarget` capture vs retarget per take and pace, `player` the controller's posture, clips played and stick figures of the
   capture's frame beside ours, `clips` every clip's lean); numbers in docs/animation/lafan.md "Posture".
   (2026-12-12, agent "gait2"; "still wonkey" - in MOTION) THE MOTION HARNESS `src/anim/gait_harness.{h,cpp}` drives the real

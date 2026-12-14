@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1278 hooks.
+1280 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -271,6 +271,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_GUNSFX` | `engine/vk_engine/player/gun_audio.cpp`, `engine/vk_engine/sound_env.cpp` | VIBE_LOG_GUNSFX=1: each shot heard (distance, echo, the layers' gains, level, delay, what is between), each pass-by, the surroundings each second; =2 also, o... | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_LOG_HEIGHTS` | `engine/vk_engine/player/tps.cpp` | VIBE_LOG_HEIGHTS=1: how tall the player stands against the people drawn near (by numbers). | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_HIGHWAY` | `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/places/rocket.cpp` |  | Highways: roads from a line (2026-11-22) |
+| `VIBE_LOG_HILLS` | `engine/vk_engine/player/mbricks_player.cpp` |  |  |
 | `VIBE_LOG_HITS` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_LOG_HOME_ROCKS` | `engine/vk_engine/nature/rock_formations_gpu.cpp` | where they are, for a test shot | World sound and live engines (2026-11-30) |
 | `VIBE_LOG_INIT` | `engine/vk_engine.cpp`, `engine/vk_engine/jeep.cpp`, `engine/vk_engine/loader_screen.cpp` +3 |  | The loading screen (2026-12-03) |
@@ -1205,6 +1206,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_SPEAK_SHOTS` | `engine/vk_engine/player_body.cpp` | VIBE_TEST_SPEAK_SHOTS=<tag>: while the player says a line in a talk, a picture every 9 frames - build/trshot/<tag>_speak_NN.png (60 at most) | Brows that are brows; the player's body speaks; the soldier's jaw (2026-12-10, agent "brows") |
 | `VIBE_TEST_SPOT_BUY` | `engine/vk_engine/places/spotting.cpp` | VIBE_TEST_SPOT_BUY=<frame>[,<n>]: buys at the counter from that frame on, one every 30 frames (tests) | The HUD's look (2026-12-07) |
 | `VIBE_TEST_STAGES` | `engine/vk_engine/player/tps.cpp` | VIBE_TEST_STAGES=<start>,<frames>:<weapon><f/t>[<orbit>][@<body>]/..: several views of the held weapon in one run (weapon, first or third person, the picture... | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
+| `VIBE_TEST_STEEP` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/game_loop_test.cpp` |  |  |
 | `VIBE_TEST_STEP_OUT` | `engine/vk_engine/car_hits.cpp`, `engine/vk_engine/game_loop_test.cpp` | VIBE_TEST_RACE=run/quick/results/wreck/armed: a race at the dirt track run by hooks (places/race_game.cpp); the camera's hold is off with it (and off with VI... | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_STONE_CARPET` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/render/world_render.cpp` | .w 2: VIBE_TEST_STONE_CARPET=2 - the stone carpet in the baked ground's colour under each stone, red where it is not read: scatter.frag | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_TEST_STRIKE` | `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/fx.cpp` |  |  |

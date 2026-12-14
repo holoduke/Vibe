@@ -71,7 +71,7 @@ std::vector<Scenario> make_scenarios() {
         for (const auto& [dir, yaw] : { std::pair{ "up", 0.0f }, std::pair{ "down", kPi }, std::pair{ "across", 0.75f * kPi } })
             for (const auto& [pace, keys] : { std::pair{ "run", k_run }, std::pair{ "sprint", k_sprint } }) {
                 Scenario sc{ "hill" + std::to_string(deg) + "_" + dir + "_" + pace, 1.0f, 4.0f, float(deg), keys };
-                sc.hill = true; sc.yaw0 = yaw;
+                sc.hill = true; sc.yaw0 = yaw; sc.hill_ripple = deg >= 50 ? 0.25f : 0.10f;
                 s.push_back(std::move(sc));
             }
     for (const auto& [name, h, keys] : { std::tuple{ "kerb20_walk", 0.2f, k_walk }, std::tuple{ "kerb20_run", 0.2f, k_run },
@@ -139,6 +139,7 @@ struct Ground {
     const std::vector<collision::AABB>* aabbs = nullptr;      // (a ledge scenario: the controller's own boxes)
     float feet_y = 0.0f;
     bool  hill = false;
+    float ripple = 0.25f;
 };
 float ground_fn(void* u, float x, float z) {
     const Ground* g = static_cast<const Ground*>(u);
@@ -149,7 +150,7 @@ float ground_fn(void* u, float x, float z) {
         return best > -1e8f ? best : 0.0f;
     }
     if (g->boxes) return game::animlab::floor_at(*g->boxes, *g->pads, x, z, g->feet_y + 0.6f);
-    if (g->hill) return -z * g->tan_slope + 0.45f * std::sin(z * 1.6f) + 0.15f * std::sin(x * 0.9f + z * 0.7f);      // ("hills": ripples - the local slope up to 0.86 steeper or shallower: on a 35 - 40 degree hill patches past the 56-degree walkable limit, as the real terrain has)
+    if (g->hill) return -z * g->tan_slope + g->ripple * std::sin(z * 1.6f) + 0.6f * g->ripple * std::sin(x * 0.9f + z * 0.7f);      // ("hills": ripples - the local slope up to 0.5 steeper or shallower, 25 cm bumps 4 m long: on a 50 - 60 degree hill patches past the 56-degree walkable limit; 0.45 until "hills2" - its bends, 5 cm off a 0.6 m chord, read as steps)
     return -z * g->tan_slope;
 }
 float pad_top(const std::vector<game::animlab::Pad>& pads, float x, float z) {      // (internal.h sloped_pad_top)
@@ -229,7 +230,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         gr.aabbs = &world;
     }
     if (sc.hill) {      // (the hillside is the terrain: no boxes - a floor far below for the controller; game_loop.cpp's rule below)
-        gr.hill = true;
+        gr.hill = true; gr.ripple = sc.hill_ripple;
         world = { { glm::vec3(-1e5f, -2001.0f, -1e5f), glm::vec3(1e5f, -2000.0f, 1e5f) } };
     }
     const bool ctrl_floor = sc.lab_floor || sc.ledge > 0.0f || sc.hill;      // (the feet drawn from the controller's height)
@@ -426,8 +427,8 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             li.wish_fwd = glm::dot(v, fwd);
             li.wish_right = glm::dot(v, right);
             if (glm::length(glm::vec2(v.x, v.z)) > 0.3f) {
-                const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z)) * mbricks::kStairsProbe;
-                li.stairs = mbricks::stairs_ahead(ground_fn(&gr, feet.x, feet.z), ground_fn(&gr, feet.x + d.x, feet.z + d.y));
+                const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z));
+                li.stairs = mbricks::stairs_ahead([&](float s) { return ground_fn(&gr, feet.x + d.x * s, feet.z + d.y * s); });
             }
             const bool on = gate.update(mbricks::uses_model(mbricks::classify(li), mbricks::kSelective), dt);
             mb_on = on;

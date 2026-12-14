@@ -48,6 +48,7 @@ struct Scenario {
     // slope_deg with ripples (the local slope swings about 20 degrees either way), the capsule kept on it by game_loop.cpp's
     // terrain rule (snapped up; held down - the sticky snap - within kStepDown 0.45 m while walkable, steeper than 56 degrees not)
     bool  hill = false;
+    float hill_ripple = 0.25f;            // ("hills2") metres: the bumps' height (4 m long) - 0.10 on the 20 - 40 degree hills (an ordinary hillside, +-9 degrees), 0.25 on the 50 / 60 ones (past the walkable limit in places)
     // (2026-12-13, "scenewalk") A STORY SCENE'S WALK: no controller - the body is put along a straight line at this speed (m/s), its
     // facing the line's, the velocity and the wish along it, as story.cpp / player_body.cpp hand a scene's `act t walk` to the animator
     float scene_speed = 0.0f;

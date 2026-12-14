@@ -10,6 +10,7 @@
 // 1 selective (the table; the default), 2 the model for every state on foot (as 2026-12-10 - 12-11). VIBE_NO_MBRICKS=1: 0.
 // Pure (no engine): tests [mbricks].
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -35,8 +36,34 @@ enum class Loco : uint8_t {
 // which the hills of the home island pass all the time, so on ordinary hillsides the model walked (its trunk leans and sways
 // 1.5 - 3x as much as the matcher's: the drunk look the selective mode was made against). 0.25 m is 23 degrees: two treads
 // of a flight (0.17 - 0.20 m each) and a really steep slope pass it, a hill does not.
+// (2026-12-14, agent "hills2": "when running on steep hills the character is constantly falling") THE RISE ALONE WAS A HILL TOO:
+// 0.25 m in 0.6 m is 23 degrees, which ordinary hillsides pass all the time - and the model's steep-slope motion (the trunk
+// down, the arms out) reads as falling. Now the ground is sampled every kProbeStep along the wish, and it is the model's only for
+//   STAIRS - a STEP PATTERN: over the first 0.6 m the rise is past kStairsRise AND the ground leaves the straight line between
+//     its ends by more than kStepDev somewhere (a flight's treads and risers: 0.07 - 0.10 m off it; a hillside, however
+//     uneven, a few centimetres), or
+//   A SCRAMBLE - truly steep: past kSteepTan (38 degrees) both over the first 0.6 m and over the whole kSteepProbe (1.2 m), so a
+//     short steep bump on a gentler hill does not count.
+// A smooth hill of 10 - 35 degrees is the matcher's whatever its pace (tests/anim/test_mbricks.cpp, test_gait.cpp [mbricks]).
 inline constexpr float kStairsProbe = 0.6f, kStairsRise = 0.25f;
-inline bool stairs_ahead(float ground_here, float ground_ahead) { return std::abs(ground_ahead - ground_here) > kStairsRise; }
+inline constexpr float kProbeStep = 0.1f, kSteepProbe = 1.2f, kStepDev = 0.05f, kSteepTan = 0.78f;
+inline constexpr int   kProbeN = 13;                       // samples 0, 0.1 .. 1.2 m ahead
+// ground(s): the ground's height s metres ahead on the wish (s = 0: under the feet).
+struct GroundProbe { float rise = 0.0f, rise_far = 0.0f, dev = 0.0f; bool steps = false, steep = false; };      // (the numbers behind it: logs)
+template <class GroundAhead>
+inline GroundProbe probe_ground(GroundAhead&& ground) {
+    float g[kProbeN];
+    for (int i = 0; i < kProbeN; ++i) g[i] = ground(float(i) * kProbeStep);
+    constexpr int n6 = 6;                                    // (0.6 m: kStairsProbe / kProbeStep)
+    const float rise = g[n6] - g[0];
+    float dev = 0.0f;
+    for (int i = 1; i < n6; ++i) dev = std::max(dev, std::abs(g[i] - (g[0] + rise * float(i) / float(n6))));
+    const bool steps = std::abs(rise) > kStairsRise && dev > kStepDev;
+    const bool steep = std::abs(rise) > kSteepTan * kStairsProbe && std::abs(g[kProbeN - 1] - g[0]) > kSteepTan * kSteepProbe;
+    return GroundProbe{ rise, g[kProbeN - 1] - g[0], dev, steps, steep };
+}
+template <class GroundAhead>
+inline bool stairs_ahead(GroundAhead&& ground) { const GroundProbe p = probe_ground(ground); return p.steps || p.steep; }
 
 struct PolicyRow { Loco state; bool model; const char* why; };
 

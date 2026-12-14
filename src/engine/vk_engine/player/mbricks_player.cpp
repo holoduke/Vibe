@@ -267,10 +267,21 @@ const anim::BaseOverride* tick(const anim::AnimationSet& set, const anim::Charac
         li.wish_right = v.x * r.x + v.z * r.z;
         // (stairs: only looked for when the table gives them to the model - one ground probe kStairsProbe ahead on the wish, mbricks_policy.h)
         if (want.ground && glm::length(glm::vec2(v.x, v.z)) > 0.3f && anim::mbricks::uses_model(anim::mbricks::Loco::Stairs, want.mode)) {
-            const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z)) * anim::mbricks::kStairsProbe;
-            const float g = want.ground(want.ground_user, in.position.x + d.x, in.position.z + d.y, 0.45f);
-            const float g0 = want.ground(want.ground_user, in.position.x, in.position.z, 0.45f);      // (against the ground under the feet, not the drawn feet: the controller smooths its steps)
-            li.stairs = anim::mbricks::stairs_ahead(g0, g);
+            // (2026-12-14, "hills2": the ground's profile along the wish - a step pattern or a scramble, not a hill; from the ground under
+            //  the feet, not the drawn feet: the controller smooths its steps)
+            const glm::vec2 d = glm::normalize(glm::vec2(v.x, v.z));
+            const anim::mbricks::GroundProbe gp = anim::mbricks::probe_ground([&](float s) { return want.ground(want.ground_user, in.position.x + d.x * s, in.position.z + d.y * s, 0.45f); });
+            li.stairs = gp.steps || gp.steep;
+            // VIBE_LOG_HILLS=1 ("hills2"): every 15th frame on foot and moving, the ground's profile along the wish (the slope over
+            // 0.6 and 1.2 m, the step pattern), the rule's verdict and the old one's (0.25 m in 0.6 m), the controller's grounded
+            // flag and vertical speed - then the policy's state below
+            static const bool kLogHills = std::getenv("VIBE_LOG_HILLS") != nullptr;
+            static unsigned hill_n = 0;
+            if (kLogHills && (hill_n++ % 15u) == 0u)
+                log::infof("[hills] slope %.1f deg (over 1.2 m %.1f), off the line %.3f m: steps %d steep %d (old rule %d); grounded %d vy %.2f, at %.1f %.1f %.1f",
+                           double(glm::degrees(std::atan(gp.rise / anim::mbricks::kStairsProbe))), double(glm::degrees(std::atan(gp.rise_far / anim::mbricks::kSteepProbe))),
+                           double(gp.dev), int(gp.steps), int(gp.steep), int(std::abs(gp.rise) > anim::mbricks::kStairsRise), int(in.grounded), double(in.velocity.y),
+                           double(in.position.x), double(in.position.y), double(in.position.z));
         }
     }
     const anim::mbricks::Loco state = anim::mbricks::classify(li);

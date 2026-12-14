@@ -281,6 +281,28 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                        double(c.x), double(c.z), double(sample_terrain_height(c.x, c.z)), double(base_at(c.x, c.z)),
                        double(world_ground_height(c.x, c.z, rt_.water_level, oct)), double(wc::stream_distance(glm::vec2(c.x, c.z), rt_.water_level)));
         }
+        // VIBE_TEST_STEEP=<degrees> (2026-12-14, agent "hills2"): at frame 90 the player is put on the terrain within 400 m of where he
+        // stands whose slope over 4 m (+-2 m both ways) is nearest that, and above the sea - with VIBE_TEST_WALK=sprint he weaves round
+        // it (up, down and across the hill); VIBE_LOG_HILLS says what the ground and the policy did
+        if (static const char* steep = std::getenv("VIBE_TEST_STEEP"); steep && frame_number_ == 90) {
+            const float want = std::tan(glm::radians(float(std::atof(steep))));
+            const glm::vec3 c = player_.position;
+            float best = 1e9f; glm::vec3 at = c; float up_yaw = 0.0f;
+            for (float dz = -400.0f; dz <= 400.0f; dz += 4.0f)
+                for (float dx = -400.0f; dx <= 400.0f; dx += 4.0f) {
+                    const float x = c.x + dx, z = c.z + dz, h = sample_terrain_height(x, z);
+                    if (h < rt_.water_level + 2.0f) continue;
+                    const float gx = (sample_terrain_height(x + 2.0f, z) - sample_terrain_height(x - 2.0f, z)) / 4.0f;
+                    const float gz = (sample_terrain_height(x, z + 2.0f) - sample_terrain_height(x, z - 2.0f)) / 4.0f;
+                    const float err = std::abs(std::sqrt(gx * gx + gz * gz) - want);
+                    if (err < best) { best = err; at = glm::vec3(x, h, z); up_yaw = std::atan2(gx, -gz); }
+                }
+            player_.position = at + glm::vec3(0.0f, 0.95f, 0.0f);
+            player_.velocity = glm::vec3(0.0f);
+            player_.yaw = up_yaw;
+            log::infof("[hills] put on a %.0f-degree hill (off by %.1f deg) at %.1f %.1f %.1f, facing up it (yaw %.2f)", std::atof(steep),
+                       double(glm::degrees(std::atan(want + best)) - glm::degrees(std::atan(want))), double(at.x), double(at.y), double(at.z), double(up_yaw));
+        }
         // VIBE_TEST_WALK=1: the forward key held (walk into something; with it the player's
         // place is logged once a second).
         static const bool test_walk = std::getenv("VIBE_TEST_WALK") != nullptr;

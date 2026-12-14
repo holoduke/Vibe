@@ -322,6 +322,11 @@ TEST_CASE("gait: running up, down and across steep hills is no fall", "[anim][ga
                 const gait::Metrics m = gait::run(*set, *sc);
                 INFO("capsule off the ground " << m.off_ground_s << " s (longest " << m.off_ground_longest << "), the drop at most " << m.drop_max << " m");
                 CHECK(m.flights == 0);
+                // ("hills2") MotionBricks' steep-slope motion only on a scramble: none on an ordinary hillside (20 - 30 degrees, the
+                // terrain's bumps +-9 degrees - 17 - 100 % of the frames before, the 0.25 m rise in 0.6 m alone), the model's up and
+                // down a 40-degree one (straight across it the way is gentle)
+                if (deg <= 30) CHECK(m.mbricks == 0.0f);
+                if (deg == 40 && std::string(dir) != "across") CHECK(m.mbricks > 50.0f);
             }
 }
 

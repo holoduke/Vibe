@@ -301,11 +301,28 @@ TEST_CASE("mbricks planner: a call that lands late is crossfaded in, never a jum
 
 // (2026-12-12, agent "gait": "our player is drunk" again - the stairs probe took every hillside for stairs)
 TEST_CASE("mbricks policy: a hill is not stairs, a flight and a really steep slope are", "[anim][mbricks]") {
-    const float d = mbricks::kStairsProbe;
-    auto rise = [&](float deg) { return d * std::tan(deg * 3.14159265f / 180.0f); };
-    CHECK_FALSE(mbricks::stairs_ahead(0.0f, rise(11.0f)));       // (the old 0.12 m: an 11-degree hillside was "stairs")
-    CHECK_FALSE(mbricks::stairs_ahead(5.0f, 5.0f - rise(18.0f)));    // (down a steep hill: still the matcher's walk)
-    CHECK(mbricks::stairs_ahead(0.0f, 2.0f * 0.18f));                // (two treads of a flight within the probe)
-    CHECK(mbricks::stairs_ahead(1.0f, 1.0f - 2.0f * 0.17f));         // (down a flight)
-    CHECK(mbricks::stairs_ahead(0.0f, rise(28.0f)));
+    // (2026-12-14, "hills2": the probe is a profile now - a step pattern or a scramble past 38 degrees; a smooth hill of any
+    //  ordinary steepness is not stairs, up or down, smooth or rippled)
+    auto tanof = [](float deg) { return std::tan(deg * 3.14159265f / 180.0f); };
+    for (float deg : { 5.0f, 11.0f, 18.0f, 23.0f, 28.0f, 30.0f, 35.0f })
+        for (float sgn : { 1.0f, -1.0f })
+            for (float ph = 0.0f; ph < 6.28f; ph += 0.5f) {
+                INFO(deg << " degrees " << (sgn > 0 ? "up" : "down") << ", ripple phase " << ph);
+                CHECK_FALSE(mbricks::stairs_ahead([&](float s) { return sgn * s * tanof(deg); }));
+                // (the terrain's bumps, 15 cm high and 4 m long, up to 30 degrees: on 35 they make spots past 38 - a scramble there)
+                if (deg <= 30.0f) CHECK_FALSE(mbricks::stairs_ahead([&](float s) { return sgn * s * tanof(deg) + 0.15f * std::sin(1.6f * s + ph); }));
+            }
+    // a flight - treads 0.26 - 0.30 m, risers 0.15 - 0.20 m - up and down, wherever on a tread the feet are
+    for (float tread : { 0.26f, 0.28f, 0.30f })
+        for (float riser : { 0.15f, 0.17f, 0.20f })
+            for (float sgn : { 1.0f, -1.0f })
+                for (float off = 0.0f; off < tread; off += 0.03f) {
+                    INFO("flight " << tread << " x " << riser << (sgn > 0 ? " up" : " down") << ", " << off << " m into a tread");
+                    CHECK(mbricks::stairs_ahead([&](float s) { return sgn * riser * std::floor((s + off) / tread); }));
+                }
+    // truly steep: a scramble
+    CHECK(mbricks::stairs_ahead([&](float s) { return s * tanof(42.0f); }));
+    CHECK(mbricks::stairs_ahead([&](float s) { return -s * tanof(45.0f); }));
+    // a short steep bump on a 20-degree hill is not a scramble
+    CHECK_FALSE(mbricks::stairs_ahead([&](float s) { return s * tanof(20.0f) + (s < 0.6f ? s * 0.5f : 0.3f); }));
 }
