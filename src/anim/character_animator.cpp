@@ -2342,9 +2342,15 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
     // by 3.5 degrees at most). Not while aiming down the sight: there the sight is on the crosshair, as it was.
     glm::mat4 corr(1.0f);
     if (in.has_aim_point && held_ == HeldItem::Rifle) {
-        const float w = in.first_person ? (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - ads)
+        // (2026-12-14, agent "crosshair"; the owner: "the aim mode is again not exactly following the crosshair") AIMING DOWN THE SIGHT TOO:
+        // it was left out (the sight on the crosshair, the bore parallel to it 4 - 8 cm under) - in the lab's own view the barrel passed
+        // the crosshair's point by 0.4 degrees on average and 2.2 - 3.7 at a near point (a wall, the floor looking down). Now the bore
+        // converges there aimed as well, the gun turned about its REAR SIGHT (the eye stays behind it: the sight line moves by the same
+        // small angle) - about the butt at the hip, eased between by the aim (kCrosshairOff = 1: as before).
+        static const bool kCrosshairOff = std::getenv("VIBE_FP_ADS_PARALLEL") != nullptr;      // VIBE_FP_ADS_PARALLEL=1: aimed in the own view, the bore parallel to the sight line (as before 2026-12-14)
+        const float w = in.first_person ? (1.0f - lowered) * (1.0f - reload_w_) * (kCrosshairOff ? 1.0f - ads : 1.0f)
                                         : (in.aim_point_always ? 1.0f : 1.0f - sunk) * (1.0f - lowered) * (1.0f - reload_w_) * (1.0f - carry);
-        const glm::vec3 pivot_m(W * glm::vec4(weapon.butt, 1.0f));
+        const glm::vec3 pivot_m(W * glm::vec4(in.first_person && !kCrosshairOff ? glm::mix(weapon.butt, weapon.sight, ads) : weapon.butt, 1.0f));
         glm::quat C(1.0f, 0.0f, 0.0f, 0.0f);
         // (2026-12-13, agent "aimdown": faded, not switched - a point less than a metre along the bore fades the turn out
         //  from 1 m to 0.5 (it was dropped below 0.5), a turn from 20 to 30 degrees fades out (it was dropped over 20): looking steeply

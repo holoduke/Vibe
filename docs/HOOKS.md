@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1287 hooks.
+1289 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -29,6 +29,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_ANIMLAB_CAPTURE` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_CAPTURE=1: each scenario also writes two strips of 12 frames over a second, from the side and over the shoulder (and the frames themselves) | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_ANIMLAB_OUT` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_OUT=<path prefix>: where the lab writes <prefix>.csv and its strips <prefix>_<scenario>_<view>.png (build/trshot/animlab) |  |
 | `VIBE_ANIMLAB_SLIDE_LOG` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_SLIDE_LOG=<cm/s>: every planted foot that slides faster than that in one frame, with the animator's state (gait3) | Character animation (`src/anim`, `docs/animation/`) |
+| `VIBE_ANIMLAB_VIEW` | `engine/vk_engine/player/animlab.cpp` | VIBE_ANIMLAB_VIEW=fp: the lab in the player's own view (2026-12-14, "crosshair": the barrel to the crosshair there too) |  |
 | `VIBE_ANIM_ASSET` | `engine/vk_engine/player_body.cpp` | VIBE_ANIM_ASSET=<path.qanim>: this cooked set instead of soldier.qanim (a test cook with extra clips beside the game's own) | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_ANIM_DEBUG` | `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_ANIM_LOD` | `engine/vk_engine/net/multiplayer.cpp` |  |  |
@@ -142,6 +143,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_FOG_NO_HISTORY` | `engine/vk_engine/render/atmosphere.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FOG_PLAIN_UPSAMPLE` | `engine/vk_engine/render/lens_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_FORCE_VENDOR` | `engine/vk_engine/core/setup.cpp` |  |  |
+| `VIBE_FP_ADS_PARALLEL` | `anim/character_animator.cpp` | VIBE_FP_ADS_PARALLEL=1: aimed in the own view, the bore parallel to the sight line (as before 2026-12-14) |  |
 | `VIBE_FP_CUFF` | `engine/vk_engine/player_body.cpp` | VIBE_FP_CUFF=<m>: in first person the own forearms are made no thicker than this near the wrist (0: as made - the default since 2026-12-10; 0.028 as before) | Human joint ranges, pops, the head's look (2026-12-08, agent "anim2") |
 | `VIBE_FRAME_NORMAL_PRIORITY` | `engine/vk_engine.cpp` | VIBE_FRAME_NORMAL_PRIORITY=1: the frame thread at normal priority, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_FSR3_NO_PREPARE` | `engine/vk_engine/render/frame.cpp` | dispatch_fsr3_fg_prepare; VIBE_FSR3_NO_PREPARE=1 leaves it out, as it was) |  |

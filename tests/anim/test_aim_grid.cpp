@@ -381,7 +381,7 @@ TEST_CASE("real asset: aiming down to the view's limit the arms move smoothly - 
                          << ", yaw " << y * 60 << ": the worst step " << j.cm << " cm (" << j.what << " at " << j.pitch / kDeg << " degrees), the barrel off the crosshair's point down to -55: "
                          << barrel << " degrees");
                     CHECK(j.cm < kJumpCm);
-                    if (aimed) CHECK(barrel < 0.5f);
+                    if (aimed) CHECK(barrel < 0.3f);      // ("crosshair", 2026-12-14: 0.5 -> 0.3; measured 0.03 rifles, 0.08 the pistol)
                 }
     // (2026-12-14, agent "fpaim") THE OWN VIEW down to -90 (both long guns, standing and walking, aimed and at the ready): below -60
     // the support elbow no longer goes over the top. Before: 8.5 - 16.4 cm in one 0.5 degree step at -72 .. -82 (the elbow's two
@@ -412,5 +412,13 @@ TEST_CASE("real asset: aiming down to the view's limit the arms move smoothly - 
                     CHECK(elbow < kJumpCm);
                     CHECK(wrist < 8.0f);
                     CHECK(lim < 80.0f);
+                    // (2026-12-14, agent "crosshair": aimed down the sight the bore converges on the crosshair's point too - it ran parallel to
+                    //  the sight line, 2.5 - 3.75 degrees off a near point; the game keeps the point 4 m out at least, the sweep does not)
+                    if (aimed) {
+                        float barrel = 0.0f;
+                        for (const auto& s : v) if (s.pitch >= -50.0f * kDeg) barrel = std::max(barrel, s.barrel_deg);
+                        INFO("aimed, the barrel off the crosshair's point down to -50: " << barrel << " degrees");
+                        CHECK(barrel < 0.3f);
+                    }
                 }
 }

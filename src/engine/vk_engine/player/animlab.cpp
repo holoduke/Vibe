@@ -303,7 +303,7 @@ void VulkanEngine::animlab_input(InputFrame& in) {
         if (!bad.empty()) log::warnf("[animlab] unknown scenarios: %s", bad.c_str());
         S.scripted = !S.queue.empty();
         rt_.day_night_enabled = false; rt_.time_of_day = 13.0f; rt_.weather_enabled = false;      // (plain midday light; a lab run never saves settings)
-        game_.third_person = true;
+        game_.third_person = !(std::getenv("VIBE_ANIMLAB_VIEW") && std::strcmp(std::getenv("VIBE_ANIMLAB_VIEW"), "fp") == 0);      // VIBE_ANIMLAB_VIEW=fp: the lab in the player's own view (2026-12-14, "crosshair": the barrel to the crosshair there too)
         weapon_ = 2; holstered_ = false;
         put(lab::kRunSpot);
         log::infof("[animlab] the lab: %zu scenarios queued; keys F4 help, F5 camera, F6 next scenario (shift: all), F7 stop / reset, F8 capture", S.queue.size());

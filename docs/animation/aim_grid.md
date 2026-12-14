@@ -367,6 +367,16 @@ two valleys, but followed now - below), the face floor.
 | own view, at the ready, standing | 13.6 - 16.4 | 13.6 - 16.6 |
 | own view, walking | 3.0 - 7.4 | 0.8 - 4.5 |
 
+(2026-12-14, agent "crosshair"; the owner: "the aim mode is again not exactly following the crosshair") **Aimed down the sight in the
+own view the bore converges on the crosshair's point.** Measured in the lab (AMD PC, new `VIBE_ANIMLAB_VIEW=fp`), barrel to the
+crosshair's point mean / worst: third person 0.01 - 0.04 / 0.02 - 0.08 (aim_down's worst 3.8: the 80-degree held line, by
+design); the own view aim_sweep 0.37 / 2.23, aim_sweep_walk 0.38 / 2.72, shoot 0.44 / 0.77, aim_down 2.21 / 3.68 - aimed, the
+bore-to-point turn of the own view (`arms`, "ON THE AIM POINT") was left out (`1 - ads`): the gun parallel to the sight line,
+its bore 4 - 8 cm under it, off any near point. Now it turns aimed too, about the REAR SIGHT (about the butt at the hip, eased by
+the aim): offline (`vibe_animaimgrid aimdown`, the own view aimed, -60 .. +60) 2.5 - 3.75 -> 0.4 - 0.5 degrees (0.0 - 0.2 down to
+-50; the game keeps the point 4 m out). `VIBE_FP_ADS_PARALLEL=1`: as before. Tests `[aimgrid]`: the barrel within 0.3 degrees of
+the point in both views (third person to -55, the own view to -50).
+
 (2026-12-14, agent "fpaim") **The own view down to -90.** Root cause of the support elbow over the top there: the own view
 places the shoulder for an elbow one forearm behind the wrist along the hand, under the picture (`fp_elbow_under`, the
 eased view) - a place that moves smoothly - and then `swivel::arm_pole` chose the elbow afresh round the shoulder-wrist
