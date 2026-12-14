@@ -15644,6 +15644,11 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   The shift (0.045, -0.60, 0) / (0.09, -1.20, 0) is in the Blender frame: in the game's (x, y, z) = (0.045, 0, +0.60) and
   (0.09, 0, +1.20); slid fully they give door_open.mesh's bounds exactly (door_open.mesh has no handles; the leaves do).
 - Recording `build/trshot/intro_r15.mp4`; pictures `story15_lowcam.png`, `_table`, `_door`, `_rocket` (before over after).
+- **Round 16** (2026-12-14): the bus's doors SLIDE - the two leaves (fd443531: `door_leaf0/1.mesh`, shut) are drawn with an
+  open amount eased over 1.2 s (rocket.cpp bus_place `door_u`, smoothstep; leaf 0 by (0.045, 0, 0.60), leaf 1 by (0.09, 0,
+  1.20) in the bus's frame), driven by the view's kCarBusDoors - story and NPC buses alike, and on a LAN client from the
+  same replicated flag. The story shuts them at 46.6 (hiss 46.55), before the bus pulls away. NPC buses have no hiss.
+  Strip `build/trshot/story16_door_strip.png`.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

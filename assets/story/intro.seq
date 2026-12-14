@@ -319,7 +319,7 @@ actor bus3 bus path @tower 6.25 0 13.05 @tower 6.25 0 -66 speed 8 start 38.5
 # pneumatic hiss (assets/story/bus_hiss.ogg, made with ffmpeg); their leaves still jump open - the model has both leaves in
 # one mesh (assets/bus/door_open / door_shut), so they cannot slide yet
   act 41.6 doors 1
-  act 47.0 doors 0
+  act 46.6 doors 0
   act 47.3 speed 8 3.0
 # (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; the covered shape beside its
 # driver's door. The car park's own parked cars and people are out of the scene (`clear`), and the walkers of the tower's
@@ -448,7 +448,7 @@ music_vol 16.0 1.0 fade 1.2
 sound 16.5 assets/story/intro_voice.ogg vol 3.3
 sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
 sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
-sound 46.95 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
+sound 46.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
 sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1

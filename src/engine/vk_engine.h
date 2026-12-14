@@ -2885,8 +2885,8 @@ private:
     std::vector<char> bus_shown_;
     bool      bus_tried_ = false;
     // (its wheels - six a bus, turned by the way it has gone - and its door, open or shut)
-    std::vector<CastleMeshGpu> wheel_proto_, door_open_proto_, door_shut_proto_;
-    struct BusLive { std::vector<CastleMeshGpu> wheel[6], door_open, door_shut; float spin = 0.0f; bool doors = false; glm::vec3 pos{0.0f}, fwd{0.0f, 0.0f, -1.0f}; float speed = 0.0f, speed_prev = 0.0f; };
+    std::vector<CastleMeshGpu> wheel_proto_, door_open_proto_, door_shut_proto_, door_leaf_proto_[2];
+    struct BusLive { std::vector<CastleMeshGpu> wheel[6], door_open, door_shut, leaf[2]; float spin = 0.0f; bool doors = false; float door_u = 0.0f; glm::vec3 pos{0.0f}, fwd{0.0f, 0.0f, -1.0f}; float speed = 0.0f, speed_prev = 0.0f; };
     std::vector<BusLive> bus_live_;
     uint32_t  bus_voice_ = 0; int bus_snd_set_ = -2;
     void      bus_lights(std::vector<glm::vec4>& out) const;

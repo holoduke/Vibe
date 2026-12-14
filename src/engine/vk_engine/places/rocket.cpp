@@ -489,6 +489,8 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
         load("assets/bus/wheel.mesh", wheel_proto_);
         load("assets/bus/door_open.mesh", door_open_proto_);
         load("assets/bus/door_shut.mesh", door_shut_proto_);
+        load("assets/bus/door_leaf0.mesh", door_leaf_proto_[0]);      // (2026-12-14, story2: the two leaves apart, shut - they slide: kLeafSlide)
+        load("assets/bus/door_leaf1.mesh", door_leaf_proto_[1]);
         log::infof("[bus] the shuttle bus: %zu parts, its stop: %zu parts", bus_proto_.size(), stop_proto_.size());
     }
     if (bus_proto_.empty() || !npc_) return;
@@ -537,6 +539,7 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             bus_inst_.push_back(bus_proto_); bus_shown_.push_back(0);
             BusLive L; for (int k = 0; k < kBusWheels; ++k) L.wheel[k] = wheel_proto_;      // (slots past kBusWheels stay empty)
             L.door_open = door_open_proto_; L.door_shut = door_shut_proto_;
+            L.leaf[0] = door_leaf_proto_[0]; L.leaf[1] = door_leaf_proto_[1];
             bus_live_.push_back(std::move(L));
         }
         const glm::vec3 fwd(std::sin(v.yaw), 0.0f, -std::cos(v.yaw));
@@ -554,6 +557,18 @@ void VulkanEngine::bus_place(const std::vector<npc::View>& views, float dt) {
             L.speed_prev = L.speed; L.speed = v.speed; L.pos = v.pos; L.fwd = fwd;
             L.spin = std::fmod(L.spin + v.speed * dt / 0.47f, 6.2831853f);
             L.doors = (v.style & npc::kCarBusDoors) != 0;
+            // (2026-12-14, the owner: "The door of the bus opens instantly. Also weird.") THE DOORS SLIDE: their open amount goes to
+            // the doors' state over kDoorTime, eased (smoothstep); each leaf moves by it along its own slide (make_bus.py door():
+            // leaf 0 0.045 out and 0.60 back, leaf 1 twice that - slid fully they are door_open.mesh). Story and NPC buses alike
+            // (the state is the view's kCarBusDoors, on a LAN client too: it moves there the same way).
+            constexpr float kDoorTime = 1.2f;
+            L.door_u = std::clamp(L.door_u + (L.doors ? 1.0f : -1.0f) * dt / kDoorTime, 0.0f, 1.0f);
+            const float du = L.door_u * L.door_u * (3.0f - 2.0f * L.door_u);
+            static const glm::vec3 kLeafSlide[2] = { { 0.045f, 0.0f, 0.60f }, { 0.09f, 0.0f, 1.20f } };
+            for (int k = 0; k < 2; ++k) {
+                const glm::mat4 D = M * glm::translate(glm::mat4(1.0f), kLeafSlide[k] * du);
+                for (CastleMeshGpu& g : L.leaf[k]) { g.xf_prev = was ? g.xf : D; g.xf = D; g.bmin = v.pos - glm::vec3(6.0f); g.bmax = v.pos + glm::vec3(6.0f); }
+            }
             // (1.04 m out: the tyre's face 5 cm inside the skin - at 1.09 it stood flush, and past
             //  the body where the nose rounds in, so it looked cut into the bodywork; 2026-11-30)
             static const glm::vec3 kW[kBusWheels] = { { kBusTrack, 0.47f, -kBusAxle }, { -kBusTrack, 0.47f, -kBusAxle }, { kBusTrack, 0.47f, kBusAxle }, { -kBusTrack, 0.47f, kBusAxle } };
@@ -605,7 +620,8 @@ void VulkanEngine::bus_parts(std::vector<const CastleMeshGpu*>& out) const {
         for (const CastleMeshGpu& g : bus_inst_[i]) out.push_back(&g);
         const BusLive& L = bus_live_[i];
         for (const auto& w : L.wheel) for (const CastleMeshGpu& g : w) out.push_back(&g);
-        for (const CastleMeshGpu& g : (L.doors ? L.door_open : L.door_shut)) out.push_back(&g);
+        if (!L.leaf[0].empty() && !L.leaf[1].empty()) { for (int k = 0; k < 2; ++k) for (const CastleMeshGpu& g : L.leaf[k]) out.push_back(&g); }      // (the sliding leaves)
+        else for (const CastleMeshGpu& g : (L.doors ? L.door_open : L.door_shut)) out.push_back(&g);      // (no leaves: the two states)
     }
     const glm::vec3 eye = player_.eye_position();
     for (const auto& st : stop_inst_)
