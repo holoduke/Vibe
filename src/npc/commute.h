@@ -102,7 +102,7 @@ public:
     // the car (m/s, world), `spin` rad/s. A car on the road slides and turns with it (never into anything: the
     // guard), its driver stands on the brake and stays a few seconds, then drives on - through the planner, back
     // onto its route from wherever it was left. A blow of 16 m/s or more: it is a wreck where it stops.
-    bool push(int k, glm::vec3 dv, float spin);
+    bool push(int k, glm::vec3 dv, float spin, bool crash = false);      // (crash: crashes round 5 - World::push_car's)
     // (2026-12-05) its wrecks (view: 2 k, counted from its base), and one taken by a recovery truck (npc.h World::wrecks)
     void wrecks(std::vector<World::Wreck>& out) const;
     bool tow(int k);

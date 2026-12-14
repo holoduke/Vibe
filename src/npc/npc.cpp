@@ -827,7 +827,7 @@ void World::set_space(VehicleSpace* space) {
 bool World::push_car(int id, glm::vec3 dv, float spin, bool crash) {
     Impl& w = *d_;
     if (w.is_replica || id < 0) return false;
-    if (id >= kMaxAgents) return w.commute ? w.commute->push(id - kMaxAgents, dv, spin) : false;      // (a commuter's car: views from kMaxAgents on)
+    if (id >= kMaxAgents) return w.commute ? w.commute->push(id - kMaxAgents, dv, spin, crash) : false;      // (a commuter's car: views from kMaxAgents on)
     if (size_t(id) >= w.agents.size()) return false;
     Agent& c = w.agents[size_t(id)];
     if (c.kind != Kind::Car || c.gone > 0.0f || !std::isfinite(dv.x + dv.z + spin)) return false;

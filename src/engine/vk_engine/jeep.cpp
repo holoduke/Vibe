@@ -5478,7 +5478,12 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
             G = glm::translate(glm::mat4(1.0f), v.pos) * glm::rotate(glm::mat4(1.0f), -v.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) *
                 glm::rotate(glm::mat4(1.0f), c.pitch, glm::vec3(1.0f, 0.0f, 0.0f));
         }
-        if (cars_x_ && !cars_x_->tilt.empty()) G = G * crash_tilt_m(cars_x_->tilt, &J);      // (crashes round 5: struck - pitched, rolled, on its side)
+        if (cars_x_ && !cars_x_->tilt.empty()) {
+            // (crashes round 5: while the driven car's cage pushes it, it is drawn WHERE THE CAGE HAS IT - its view (a commuter's carried on by
+            //  its pace, npc/car_show.h) ran 0.5 m on into the striker in 0.2 s; and struck, it is pitched, rolled, on its side)
+            if (const auto ti = cars_x_->tilt.find(&J); ti != cars_x_->tilt.end() && ti->second.fed + 1 >= frame_number_) G = ti->second.plate;
+            G = G * crash_tilt_m(cars_x_->tilt, &J);
+        }
         {   // (its snow: blown off as it drives, settling again where it stands in falling snow - cars_snow_tick)
             VIBE_CAR_WEATHER_IN(cw_in)
             car_weather_tick(J, std::abs(v.speed), dt, physics_.get(), cw_in, env_->ws_rate);      // (and its wetness: engine/weather_surface.h)
@@ -5856,9 +5861,9 @@ void VulkanEngine::cars_collide(float dt) {
         //  view says, which knows the driver's speed only: then it goes as it was seen to move since the last frame.
         //  So a struck car that slides into a third strikes it.)
         {
-            static std::vector<glm::vec3> was(size_t(npc::kMaxAgents), glm::vec3(0.0f));
-            static std::vector<uint64_t> was_f(size_t(npc::kMaxAgents), ~0ull);
-            const size_t ai = size_t(nc.agent) % size_t(npc::kMaxAgents);
+            static std::vector<glm::vec3> was(size_t(npc::kMaxViews), glm::vec3(0.0f));      // (round 5: by view number - a commuter's car, past kMaxAgents, shared a slot with a traffic car and its speed was garbage)
+            static std::vector<uint64_t> was_f(size_t(npc::kMaxViews), ~0ull);
+            const size_t ai = size_t(nc.agent) % size_t(npc::kMaxViews);
             if (was_f[ai] + 1 == uint64_t(frame_number_)) {
                 const glm::vec2 m((v.pos.x - was[ai].x) / dt, (v.pos.z - was[ai].z) / dt);
                 if (glm::length(m - k.v) > 1.0f && glm::length(m) < 60.0f) { k.v = m; k.mover = glm::length(m) > 0.5f; k.reversing = false; }
@@ -5927,7 +5932,7 @@ void VulkanEngine::cars_collide(float dt) {
                     CarTilt& T = X.tilt[car];
                     const JeepState* J = static_cast<const JeepState*>(car);
                     if (T.fed == 0) { float hx, z0, z1; J->body_box(hx, z0, z1); T.zmid = 0.5f * (z0 + z1); T.c.mass = J->tune.mass; T.c.com_h = J->tune.com_height; T.c.half_track = 0.85f * hx; T.c.half_wb = 0.31f * (z1 - z0); }
-                    T.s.pitch = p.pitch; T.s.roll = p.roll; T.s.wp = p.wp; T.s.wr = p.wr; T.s.lying = p.lying; T.fed = frame_number_;
+                    T.s.pitch = p.pitch; T.s.roll = p.roll; T.s.wp = p.wp; T.s.wr = p.wr; T.s.lying = p.lying; T.fed = frame_number_; T.plate = p.body;
                 }
             }
             if (glm::length(p.dv) < 1e-3f && std::abs(p.dw) < 1e-3f) continue;
@@ -6053,7 +6058,7 @@ void VulkanEngine::cars_collide(float dt) {
             const float least = (npc_pair || (A.agent >= 0 && A.reversing)) ? 2.5f : 0.6f;
             const bool scrape = !npc_pair && !(A.agent >= 0 && A.reversing) && !(R.hit && R.closing > 0.6f) && gap < 0.06f && std::abs(R.slide) > 2.5f;
             if ((R.hit && R.closing > least) || scrape) {
-                const size_t ta = t_npc ? size_t(T.agent) % size_t(npc::kMaxAgents) : 0, aa = A.agent >= 0 ? size_t(A.agent) % size_t(npc::kMaxAgents) : 0;
+                const size_t ta = t_npc ? size_t(T.agent) % size_t(npc::kMaxViews) : 0, aa = A.agent >= 0 ? size_t(A.agent) % size_t(npc::kMaxViews) : 0;
                 if (t_npc ? X.npc_cool[ta] > 0.0f : (t_mine ? (A.agent >= 0 && X.npc_cool[aa] > 0.0f) : X.shove[T.J].cool > 0.0f)) continue;
                 // CRASHES ROUND 4: the driven car's cage in a real crash with a car it can push (of the traffic, or a players'
                 // car that stands) - that car becomes a body of finite mass in the cage's solve for 1.2 s (lengthened by

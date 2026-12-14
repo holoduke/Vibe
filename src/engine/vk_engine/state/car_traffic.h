@@ -16,7 +16,7 @@ namespace vibe {
 
 // (crashes round 5) a struck car's pitch and roll (engine/car_tilt.h): from the driven car's cage while it pushes it, then stepped here
 // until it settles - or for good, lying on its side or roof. Drawn about the wheel line it tips over (crash_tilt_m, jeep.cpp).
-struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; };
+struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; glm::mat4 plate{1.0f}; };      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
 
 struct VulkanEngine::CarTrafficState {
     std::unordered_map<const void*, CarTilt> tilt;        // by the car (a JeepState*)
@@ -25,7 +25,8 @@ struct VulkanEngine::CarTrafficState {
     // took it over a moment ago - what another machine still says of it meanwhile is old.
     struct Shove { glm::vec2 v{0.0f}; float w = 0.0f, cool = 0.0f, claim = 0.0f, loose = 0.0f; };      // (loose: its brakes let go this long yet - npc/car_slide.h)
     std::unordered_map<const void*, Shove> shove;        // by the car (a JeepState*)
-    float npc_cool[npc::kMaxAgents] = {};                            // an NPC car: not pushed again by the same blow (one per agent: it was 100 after the world grew to 200, so agents N and N + 100 shared one)
+    float npc_cool[npc::kMaxViews] = {};      // (round 5: by VIEW number - kMaxViews: a commuter's car is a view past kMaxAgents; it shared a slot with an agent of the traffic)
+                               // an NPC car: not pushed again by the same blow (one per agent: it was 100 after the world grew to 200, so agents N and N + 100 shared one)
     int   strikes = 0;                                   // (tests: how many blows this machine has dealt)
     int   test_agent = -1; uint64_t test_until = 0;      // (VIBE_TEST_CRASH: the struck NPC car, tracked in the log until that frame)
 

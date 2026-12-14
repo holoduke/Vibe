@@ -236,6 +236,7 @@ struct Car {
     std::shared_ptr<const Plan> man_pend; float man_pend_t = 0.0f; uint8_t trace_st = 255; bool man_roll = false;
     glm::vec2 knock{0.0f}; float knock_w = 0.0f, shaken = 0.0f; bool was_struck = false;      // (STRUCK: Commute::push)
     float knock_loose = 0.0f;            // (its brakes let go this long yet after a blow: npc/car_slide.h)
+    float crash_hold = 0.0f;             // (crashes round 5: pushed by the driven car's cage - the guard does not stop its slide at a players' car; World::push_car crash)
     bool own_none = false;                           // (it found no way round for ITSELF where the road is not closed: it may turn - note_block)
     float ppl_look = 0.0f, ppl_cap = 1e9f, ppl_held = 0.0f;           // (PEOPLE FIRST: step_drive)
     float re_look = 0.0f, early_cool = 0.0f, early_t = 0.0f; bool turn_early = false; int early_fail = 0; glm::vec3 early_at{0.0f};      // (A ROAD CLOSED FURTHER ON: step_drive)
@@ -2224,6 +2225,7 @@ struct Commute::Impl {
         // STRUCK (Commute::push): it slides and turns, less and less - never into anything (the guard); what it was
         // doing is over (a plan, a turn); its driver stays on the brake `shaken` seconds; then it asks the planner
         // for a way back onto its route from where it was left.
+        c.crash_hold = std::max(0.0f, c.crash_hold - dt);
         if (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f) {
             if (c.man.on) end_man(c, k, false, "struck");
             if (c.man_ticket) { man->cancel(c.man_ticket); c.man_ticket = 0; }
@@ -2235,7 +2237,8 @@ struct Commute::Impl {
                 const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
                 c.pos.x += c.knock.x * h; c.pos.z += c.knock.y * h;
                 c.yaw = wrap_pi(c.yaw + c.knock_w * h);
-                if ((space && !space->may_move(box_of(c))) || (!car_slide::crash_old() && car_slide::slide_blocked(solid, p0, fwd_of(y0), c.pos, fwd_of(c.yaw)))) {
+                const bool held = c.crash_hold > 0.0f;
+                if ((space && !space->may_move(box_of(c), nullptr, [held](const VBox& o) { return held && vs_sys(o.key) == VSys::Player; })) || (!car_slide::crash_old() && car_slide::slide_blocked(solid, p0, fwd_of(y0), c.pos, fwd_of(c.yaw)))) {
                     c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
                 }
                 const glm::vec2 f = fwd_of(c.yaw);
@@ -3442,7 +3445,7 @@ bool Commute::kill(int k) {
 // foot) leaves the commuters' world - the game makes it a players' car. Its driver, at the wheel or beside
 // it, runs (the crowd's run: `scared`): from the road 25 m off to the left and is gone; at the car park back
 // into the tower. One at work finds no car and goes home another way (Inside). The day goes on from home.
-bool Commute::push(int k, glm::vec3 dv, float spin) {
+bool Commute::push(int k, glm::vec3 dv, float spin, bool crash) {
     if (k < 0 || (k & 1) || size_t(k / 2) >= d_->cars.size() || !std::isfinite(dv.x + dv.z + spin)) return false;
     Car& c = d_->cars[size_t(k / 2)];
     if (!c.present || (c.phase != ToWork && c.phase != ToHome && c.phase != BackOut)) return false;
@@ -3455,7 +3458,9 @@ bool Commute::push(int k, glm::vec3 dv, float spin) {
     //  2026-12-09 - a car struck head-on is thrown back, not stopped dead; a standing one rolls, brakes let go)
     // (2026-12-12, round 2: a real crash while it drives - car_slide::crash_of - is all slide, its own motion with the blow,
     //  braked; it went on along its way at the speed the blow left it, as on rails)
-    if (c.v > 1.5f && car_slide::crash_of(hit) && !car_slide::crash_old()) { d += f * c.v; c.v = 0.0f; }
+    // (round 5: a crash handed over in pieces by the driven car's cage - `crash` - is all slide from the first piece: small pieces went into its
+    //  driver's speed, and the driver braked that away - a 1700 kg estate struck head-on kept none of its momentum)
+    if ((crash || c.v > 1.5f) && (car_slide::crash_of(hit) || crash) && !car_slide::crash_old()) { d += f * c.v; c.v = 0.0f; if (crash) c.crash_hold = 1.5f; }
     else if (c.v > 1.5f && c.v + along >= 0.0f) { c.v += along; d -= f * along; }
     else { d += f * c.v; c.v = 0.0f; }                   // (its own speed and the blow, all of it a slide)
     c.knock_loose = car_slide::rule().loose_time;

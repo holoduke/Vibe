@@ -1088,7 +1088,14 @@ void Car::substep(float h) {
             if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
                 c.nd = B.crushed < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
             const glm::vec3 nn = c.nd;
-            const float C = glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
+            // (round 5: an UPWARD contact turned to the crash's way has its point on the top face, at the cage point's own place - a
+            //  distance along the new normal says nothing there: it resists the two points' RELATIVE motion along it instead - a 60 km/h
+            //  head-on went 1.5 m in over a bonnet)
+            const bool turned = c.n.y >= 0.5f && nn.y < 0.5f * c.n.y;
+            const glm::vec3 rq3 = q - oc_[size_t(c.dyn)];
+            const glm::vec3 vbp = glm::vec3(B.v.x, 0.0f, B.v.z) + B.w * glm::vec3(rq3.z, 0.0f, -rq3.x);
+            const float C = turned ? glm::dot(xc - xc0, nn) - glm::dot(vbp, nn) * h
+                                   : glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
             if (C >= 0.0f) continue;
             const glm::vec3 r = q - oc_[size_t(c.dyn)];
             const glm::vec3 nh(nn.x, 0.0f, nn.z);
