@@ -229,11 +229,10 @@ inline void fill(anim::CharacterAnimationInput& in, const Drive& d, const Aim& a
 // state reaches it: not his weapon (a scene draws him unarmed: story_body_after_pose), not his aim or his camera's turn (the
 // camera is the film's), not his crouch or a jump. One path with fill(): call it after fill() and after the caller's own
 // weapon and aim, so it has the last word. (A seat is the caller's: seat_body.)
-inline void scene(anim::CharacterAnimationInput& in, glm::vec3 feet, float yaw, float speed) {
-    const glm::vec3 fwd(std::sin(yaw), 0.0f, -std::cos(yaw));
+inline void scene(anim::CharacterAnimationInput& in, glm::vec3 feet, float yaw, glm::vec3 velocity) {      // ("sceneturn": the velocity as he really moves, not along his facing)
     in.position = feet;
     in.facing_yaw = yaw;
-    in.velocity = fwd * speed;
+    in.velocity = glm::vec3(velocity.x, 0.0f, velocity.z);
     in.desired_velocity = in.velocity;
     in.grounded = true; in.swimming = false; in.wants_jump = false; in.crouch = 0.0f;
     in.held = anim::HeldItem::None;

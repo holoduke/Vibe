@@ -541,14 +541,26 @@ struct Stance {
     bool rose = false;                                    // (mode 2: standing where he rose from `at`'s seat)
     const Act* step = nullptr; float step_u = 0.0f;       // (mode 2: stepping out to step->at, 0 .. 1 - over; then at = step)
     std::shared_ptr<Stance> from;                         // (stepping out: where from)
+    // (2026-12-14, agent "sceneturn") TURNS IN PLACE: `act t turn <yaw> [<s>]` - standing, he turns to that yaw (degrees, the place's
+    // frame, as a `stand`'s) over s seconds (turn_time: 0.45 s and 0.55 s more for each 90 degrees) on the spot - the animator's
+    // turn in place steps his feet round. Walks after it go the new way: `legs` - each turn begins a leg (its yaw, metres walked);
+    // the walks before the first turn are `walked`, along the place's own yaw.
+    struct Leg { float yaw_deg = 0.0f, walked = 0.0f; };
+    std::vector<Leg> legs;
+    const Act* turn = nullptr; float turn_u = 0.0f;       // (turning now, 0 .. 1)
+    bool turn_from_own = true; float turn_from_deg = 0.0f; // (... from the place's own yaw, or a turned one)
 };
 inline float stand_up_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kStandUpTime; }
 inline float step_out_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kStepOutTime; }
+inline float turn_time(const Act& X, float from_deg) {
+    if (X.n >= 2 && X.b > 0.05f) return X.b;
+    return 0.45f + 0.55f * std::abs(std::remainder(X.a - from_deg, 360.0f)) / 90.0f;
+}
 inline Stance stance_at(const Actor& A, float t) {
     Stance z;
     std::vector<const Act*> acts;
     for (const Act& X : A.acts)
-        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out") && X.t <= t) acts.push_back(&X);
+        if ((X.what == "seat" || X.what == "stand" || X.what == "walk" || X.what == "stand_up" || X.what == "step_out" || X.what == "turn") && X.t <= t) acts.push_back(&X);
     std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
     for (const Act* X : acts) {
         if (X->what == "seat") { z = Stance{}; z.mode = 1; z.at = X; }
@@ -564,6 +576,14 @@ inline Stance stance_at(const Actor& A, float t) {
             if (u < 1.0f) { auto from = std::make_shared<Stance>(z); from->step = nullptr; z.from = from; z.step = X; z.step_u = std::max(u, 0.0f); z.speed = 0.0f; }
             else { z = Stance{}; z.mode = 2; z.at = X; }
         }
+        else if (X->what == "turn") {
+            if (z.mode != 2 || z.step) continue;          // (a turn is on his feet, standing)
+            const float own = z.at ? (z.at->has_yaw ? z.at->yaw : 0.0f) : A.yaw;
+            const float from = z.legs.empty() ? own : z.legs.back().yaw_deg;
+            const float u = (t - X->t) / turn_time(*X, from);
+            if (u < 1.0f) { z.turn = X; z.turn_u = std::max(u, 0.0f); z.turn_from_own = z.legs.empty(); z.turn_from_deg = from; z.speed = 0.0f; }
+            else { z.turn = nullptr; Stance::Leg L; L.yaw_deg = X->a; z.legs.push_back(L); }
+        }
         else if (z.mode == 2 && X->a > 0.0f && X->b > 1e-3f) {
             // (`moving`: no start - at his pace from t, only the stop eased; m = vc (s - e/2))
             const bool mv = X->word == "moving";
@@ -574,7 +594,7 @@ inline Stance stance_at(const Actor& A, float t) {
             else if (u < e) { d = 0.5f * vc * u * u / e; v = vc * u / e; }
             else if (u < s - e) { d = vc * (u - 0.5f * e); v = vc; }
             else if (u < s) { d = m - 0.5f * vc * (s - u) * (s - u) / e; v = vc * (s - u) / e; }
-            z.walked += d; z.speed = v;
+            (z.legs.empty() ? z.walked : z.legs.back().walked) += d; z.speed = v;
         }
     }
     return z;

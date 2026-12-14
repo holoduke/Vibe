@@ -422,6 +422,19 @@ void VulkanEngine::story_actors(float dt) {
             const glm::vec3 f(std::sin(y), 0.0f, -std::cos(y));
             if (s.rose) { p.y -= 0.44f; p += f * 0.30f; }      // ("scenewalk": stood up - on the seat's floor, 0.30 m before it: seat_choice.h seated_root)
             if (s.mode == 2) { p += f * s.walked; v = s.speed; }
+            // ("sceneturn") the legs after each turn in place, and a turn under way (the shortest way round, eased)
+            if (s.mode == 2) {
+                const float frame = y - glm::radians(own_yaw);
+                for (const st::Stance::Leg& Lg : s.legs) {
+                    y = frame + glm::radians(Lg.yaw_deg);
+                    p += glm::vec3(std::sin(y), 0.0f, -std::cos(y)) * Lg.walked;
+                }
+                if (s.turn) {
+                    const float a = frame + glm::radians(s.turn_from_deg), b = frame + glm::radians(s.turn->a);
+                    const float u = s.turn_u, e = u * u * (3.0f - 2.0f * u);
+                    y = a + std::remainder(b - a, 6.2831853f) * e;
+                }
+            }
         };
         put(z, L.pos, L.yaw, L.speed);
         L.standing = z.mode == 2;
@@ -449,9 +462,17 @@ void VulkanEngine::story_actors(float dt) {
             auto turn = [](float a, float b, float k) { return a + std::remainder(b - a, 6.2831853f) * k; };
             const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
             L.pos = p0 + d * e;
-            L.yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
+            // ("sceneturn", 2026-12-14; the owner: "when Ritler walks inside the elevator the movements are super bad. And his
+            //  turning must be better") A STEP ASIDE WITH A TURN: a short way (under 1.2 m) or a place's yaw more than 45 degrees
+            //  off the way is not walked facing the way - he turned to the way and then turned again, twice in a second, his feet
+            //  told he walked forward. He turns once, the shortest way from where he faced to the place's yaw, over the whole
+            //  step, and his feet are told the way he really moves (L.vel): the animator's turn in place steps them round.
+            const bool aside = flat < 1.2f || std::abs(std::remainder(y1 - yt, 6.2831853f)) > glm::radians(45.0f);
+            if (aside) L.yaw = turn(y0, y1, e);
+            else L.yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
             L.speed = secs > 1e-3f ? flat / secs * 6.0f * u * (1.0f - u) : 0.0f;      // (the eased way's pace)
-        }
+            L.vel = flat > 0.05f ? glm::vec3(d.x, 0.0f, d.z) / flat * L.speed : glm::vec3(0.0f);
+        } else L.vel = glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * (L.standing ? L.speed : 0.0f);
     }
 }
 
@@ -952,7 +973,7 @@ bool VulkanEngine::story_player_stands(glm::vec3& vel) const {
     if (!story_active()) return false;
     for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
-        vel = glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * (L.standing ? L.speed : 0.0f);
+        vel = L.standing ? L.vel : glm::vec3(0.0f);      // ("sceneturn": how his feet really move - a step aside is not along his facing)
         return L.standing;
     }
     return false;

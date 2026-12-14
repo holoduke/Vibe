@@ -458,6 +458,37 @@ TEST_CASE("story: a bus pulls up, stands with its doors open and drives on; not 
     CHECK(S.handover.p == glm::vec3(1.0f, 0.2f, 2.0f));
 }
 
+TEST_CASE("story: the player turns in place - `act t turn <yaw> [<s>]` - and walks on the new way", "[story][scene]") {
+    // (2026-12-14, agent "sceneturn")
+    const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"
+                        "actor m mark at 0 0 0\n"
+                        "actor r player at @m 0 0 0 yaw 0\n"
+                        " act 1 stand @m 0 0 0 yaw -90\n act 2 walk 2 2\n act 5 turn 180\n act 8 walk 1 1.2\n act 10 turn 90 0.6\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    const Actor& R = S.actors[size_t(S.actor("r"))];
+    // the default time: 0.45 s and 0.55 s more per 90 degrees (here 90: -90 -> 180)
+    const Act* t5 = nullptr;
+    for (const Act& X : R.acts) if (X.what == "turn" && X.t == 5.0f) t5 = &X;
+    REQUIRE(t5);
+    CHECK_THAT(turn_time(*t5, -90.0f), WithinAbs(1.0, 1e-4));
+    // turning: from the place's yaw (-90), standing still, no leg yet
+    Stance z = stance_at(R, 5.5f);
+    CHECK((z.mode == 2 && z.turn == t5 && z.turn_from_own && z.turn_from_deg == -90.0f && z.legs.empty()));
+    CHECK_THAT(z.turn_u, WithinAbs(0.5, 1e-4));
+    CHECK(z.speed == 0.0f);
+    // turned: a leg along 180 - the walk after it goes there; the walk before stays along the place's yaw
+    z = stance_at(R, 9.5f);
+    CHECK((z.turn == nullptr && z.legs.size() == 1 && z.legs[0].yaw_deg == 180.0f));
+    CHECK_THAT(z.walked, WithinAbs(2.0, 1e-4));
+    CHECK_THAT(z.legs[0].walked, WithinAbs(1.0, 1e-4));
+    // a second turn, its own seconds, from the turned yaw
+    z = stance_at(R, 10.3f);
+    CHECK((z.turn && !z.turn_from_own && z.turn_from_deg == 180.0f));
+    CHECK_THAT(z.turn_u, WithinAbs(0.5, 1e-4));
+    CHECK(stance_at(R, 11.0f).legs.size() == 2);
+}
+
 TEST_CASE("story: the player gets up from his seat and steps out to a place", "[story][scene]") {
     // (2026-12-13, agent "scenewalk": `act t stand_up [<s>]`, `act t step_out <place> [yaw <deg>] [<s>]`)
     const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\n"

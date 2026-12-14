@@ -661,7 +661,7 @@ void VulkanEngine::update_player_body(float dt) {
     in.reloading = body_reload_left_ > 0.0f;
     // (2026-12-13, "scenewalk") A STORY SCENE HAS THE BODY: where it puts him, his facing and walking speed - nothing of his own
     // weapon, aim, view or crouch (engine/body_drive.h scene; the scene draws him unarmed)
-    if (story_sit) body_drive::scene(in, feet, yaw, glm::length(glm::vec2(story_walk.x, story_walk.z)));
+    if (story_sit) body_drive::scene(in, feet, yaw, story_walk);
     // ("duffel") ... and the bag he carries in his right hand, puts down or picks up (engine/carry_bag.h; story.cpp draws it)
     if (int ph = 0; story_sit) {
         float u = 0.0f, by = 0.0f; glm::vec3 base(0.0f);
@@ -961,6 +961,15 @@ void VulkanEngine::update_player_body(float dt) {
                        int(d.locked[0]), double(d.lock_lag[0]), double(d.foot_target[0].x), double(d.foot_target[0].z), double(fl.x), double(fl.z),
                        int(d.locked[1]), double(d.lock_lag[1]), double(d.foot_target[1].x), double(d.foot_target[1].z), double(fr.x), double(fr.z),
                        double(d.warp), double(d.stride), double(d.rate), double(moved.x), double(moved.z), double(in.velocity.x * 5.0f * in.dt), double(in.velocity.z * 5.0f * in.dt), int(in.teleported));
+            // ("liftfeet") ... and the heights, world y: the scene's feet, the drawn root (body_model_), each drawn ankle and toe, the
+            // lookup under the feet, the support; the animator's own root height (in.position, the model's units x S)
+            {
+                const int lt = rg[anim::Role::LeftToe], rt = rg[anim::Role::RightToe];
+                auto wy = [&](int j) { return j >= 0 && size_t(j) < am.size() ? (body_model_ * am[size_t(j)])[3].y : -1.0f; };
+                log::infof("[scenewalk]   heights: feet %.3f, root %.3f, ankles %.3f %.3f, toes %.3f %.3f, lookup %.3f, support %.3f, anim root %.3f (x S %.3f)",
+                           double(feet.y), double(body_model_[3].y), double(wy(lf)), double(wy(rf)), double(wy(lt)), double(wy(rt)),
+                           double(anim_ground_height(feet.x, feet.z, feet.y)), double(capsule_support_y_), double(in.position.y), double(S));
+            }
         }
         t_player_body = false;
         t_own_view = false;

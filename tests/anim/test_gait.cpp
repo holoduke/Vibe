@@ -498,3 +498,25 @@ TEST_CASE("lean back: seen from outside, not aiming, the camera looking up 60 de
     for (int i = 0; i < 60; ++i) a = body_drive::step(S, d, 1.0f / 60.0f, 0.0f, true);
     CHECK(a.pitch > 1.0f);
 }
+
+TEST_CASE("gait: a scene's turn in place and its step aside with a turn - feet that step, not slide", "[anim][gait][scene]") {
+    // (2026-12-14, agent "sceneturn"; the owner: "when Ritler walks inside the elevator the movements are super bad. And his
+    //  turning must be better" - the lift car: a 0.7 m step in and a 90-degree turn to the panel. step_out faced the way, then
+    //  the place - two turns in a second - with the feet told he walked forward: 5.0 cm/s of planted slide. Now: one turn, the
+    //  feet told the real way (story.cpp), and `act t turn <yaw>` - a turn on the spot. Measured on the LaFAN1 cook: the turn
+    //  1.5 cm/s, pop 2.1 cm; the step aside over 1.4 s 1.8 cm/s, pop 4.2 cm.)
+    const AnimationSet* set = lafan();
+    if (!set) set = shipped();
+    if (!set) { WARN("no animation set: skipped"); return; }
+    const gait::Metrics turn = gait::run(*set, *gait::find_scenario("scene_turn_place"));
+    const gait::Metrics old_way = gait::run(*set, *gait::find_scenario("scene_aside_old"));
+    const gait::Metrics aside = gait::run(*set, *gait::find_scenario("scene_aside14"));
+    INFO("turn in place: slide " << turn.slide << " cm/s, pop " << turn.pop_cm << " cm; step aside (1.4 s): slide " << aside.slide
+         << " cm/s, pop " << aside.pop_cm << " cm, turn pop " << aside.turn_pop << "; as it was (1 s): slide " << old_way.slide);
+    CHECK(turn.slide < 3.0f);
+    CHECK(turn.pop_cm < 6.0f);
+    CHECK(aside.slide < 3.0f);
+    CHECK(aside.slide < old_way.slide);
+    CHECK(aside.pop_cm < 8.0f);
+    CHECK(aside.turn_pop < 15.0f);
+}

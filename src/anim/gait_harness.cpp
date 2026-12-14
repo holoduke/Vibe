@@ -94,6 +94,11 @@ std::vector<Scenario> make_scenarios() {
         sc.scene_speed = 1.0f; sc.scene_turn = true; sc.scene_empty_hands = true;
         s.push_back(std::move(sc));
     }
+    for (const auto& [name, step] : { std::tuple{ "scene_turn_place", 1 }, std::tuple{ "scene_aside_old", 2 }, std::tuple{ "scene_aside", 3 }, std::tuple{ "scene_aside_fwd", 4 }, std::tuple{ "scene_aside14", 5 }, std::tuple{ "scene_aside14_fwd", 6 } }) {      // ("sceneturn": the lift's turn to the panel)
+        Scenario sc{ name, 0.5f, 3.5f, 0.0f, [](float) { return Keys{}; } };
+        sc.scene_speed = 1.0f; sc.scene_step = step; sc.scene_empty_hands = true;
+        s.push_back(std::move(sc));
+    }
     for (const auto& [name, below] : { std::tuple{ "scene_ride", 0.0f }, std::tuple{ "scene_ride_floor", 0.66f } }) {      // ("lean": off the bus, then walking - on a raised floor too)
         Scenario sc{ name, 3.5f, 5.0f, 0.0f, [](float) { return Keys{}; } };
         sc.scene_speed = 1.4f; sc.scene_ride = true; sc.scene_empty_hands = true; sc.scene_ground_below = below;
@@ -395,6 +400,25 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 const glm::vec3 fy(std::sin(sy), 0.0f, -std::cos(sy));
                 sp += fy * (speed * dt);
                 in.position = sp; in.velocity = fy * speed; in.desired_velocity = in.velocity; in.facing_yaw = sy;
+            }
+            if (sc.scene_step > 0) {      // ("sceneturn": standing 1 s, then the turn / the step aside over 1 s, then standing 2 s - story.cpp's rules)
+                const float tt = t + sc.preroll, dur = sc.scene_step >= 5 ? 1.4f : 1.0f, u = std::clamp((tt - 1.0f) / dur, 0.0f, 1.0f), e = u * u * (3.0f - 2.0f * u);
+                auto turn = [](float a, float b, float k) { return a + std::remainder(b - a, 6.2831853f) * k; };
+                const float y0 = sc.yaw0, y1 = sc.yaw0 + 1.5708f;
+                const glm::vec3 base(sc.start.x, 0.0f, sc.start.y);
+                // (the step: 0.7 m to the front-right, between the two facings - as at the lift: in through the doors, turned to the panel)
+                const float ya = sc.yaw0 + 0.6f;
+                const glm::vec3 dir(std::sin(ya), 0.0f, -std::cos(ya)), d = sc.scene_step == 1 ? glm::vec3(0.0f) : dir * 0.7f;
+                const float flat = glm::length(d), speed = flat / dur * 6.0f * u * (1.0f - u), yt = flat > 0.05f ? std::atan2(d.x, -d.z) : y0;
+                in.position = base + d * e;
+                float yaw = turn(y0, y1, e);
+                if (sc.scene_step == 2) {
+                    const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
+                    yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
+                }
+                in.facing_yaw = yaw;
+                in.velocity = (sc.scene_step == 2 || sc.scene_step == 4 || sc.scene_step == 6) ? glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)) * speed : (flat > 0.05f ? d / flat * speed : glm::vec3(0.0f));
+                in.desired_velocity = in.velocity;
             }
             if (sc.scene_ride) {      // ("lean": walked 1.5 s, carried 40 m in a clip for 2 s - the bus, the stand-up - then walking on)
                 const float tt = t + sc.preroll;

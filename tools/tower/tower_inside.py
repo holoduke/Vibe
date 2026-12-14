@@ -115,7 +115,12 @@ def lift_car(k, zb, st, stop):
     box(st + 'g_l_mirror', (xb + 0.04, y0 + 0.25, fz + 0.95), (xb + 0.05, y0 + 1.95, fz + 2.25))    # the mirror
     for (a, b) in (((xb + 0.10, y0 + 0.15), (xb + 0.10, y0 + 2.05)), ((xb + 0.3, y0 + 0.10), (xf - 0.6, y0 + 0.10)), ((xb + 0.3, y0 + 2.10), (xf - 0.6, y0 + 2.10))):
         cyl(st + 'g_t_brass', (a[0], a[1], fz + 0.9), (b[0], b[1], fz + 0.9), 0.02, 8)             # the handrail
-    box(st + 'g_t_brass', (xb + 0.04, y0 + 0.02, fz), (xf - 0.3, y0 + 2.18, fz + 0.1))              # a kick band
+    # a kick band along the back and the two side walls, 1.2 cm proud of them (2026-12-14, "liftfeet"; the owner: "in the scene where
+    # Ritler walks out of the lift, he is standing with his feet inside the ground" - it was ONE box over the whole car's floor,
+    # 10 cm high: the car's floor as drawn stood 10 cm over the floor he stands on, a brass plate up to his ankles)
+    box(st + 'g_t_brass', (xb + 0.04, y0 + 0.04, fz), (xb + 0.052, y0 + 2.16, fz + 0.1))
+    box(st + 'g_t_brass', (xb + 0.04, y0 + 0.04, fz), (xf - 0.3, y0 + 0.052, fz + 0.1))
+    box(st + 'g_t_brass', (xb + 0.04, y0 + 2.148, fz), (xf - 0.3, y0 + 2.16, fz + 0.1))
     # the panel beside the door: a floor indicator, the floor's buttons
     box(st + 'g_black', (xf - 0.6, y0 + 0.04, fz + 0.95), (xf - 0.32, y0 + 0.06, fz + 1.75))
     box(st + 'g_lcd', (xf - 0.55, y0 + 0.06, fz + 1.55), (xf - 0.37, y0 + 0.065, fz + 1.7))

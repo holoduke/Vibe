@@ -57,6 +57,7 @@ struct Scenario {
     float scene_ground_below = 0.0f;      // (the ground the animator is given this far under the feet - in the game a scene's floor not in the ground probe: 0.66 m)
     bool  scene_empty_hands = false;      // (nothing held - as the scene draws him; else the rifle, as his game holds it)
     bool  scene_turn = false;             // ("lean") the story session's plaza walk: off at 1.7 m/s, turned 105 degrees slowing to a stop, off again to 2.2 m/s
+    int   scene_step = 0;                 // ("sceneturn") 1 a 90-degree turn in place (1 s); 2 a 0.7 m step aside with a 90-degree turn as step_out played it (facing the way, then the place, the feet told forward); 3 the same as it plays now (one turn, the real way)
     bool  scene_ride = false;             // ("lean") walked, then carried 40 m in a clip (the bus: seated, standing up), then walked again - the plaza lean
 };
 

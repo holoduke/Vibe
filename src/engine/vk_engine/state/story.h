@@ -41,6 +41,7 @@ struct VulkanEngine::StoryState {
         bool rising = false; float rise_u = 0.0f;      // the player: getting up from his seat (`act t stand_up`), 0 .. 1 - player_body.cpp: a seat being left ("scenewalk")
         bool doors = false;             // a bus: its doors are open
         glm::vec3 pos{0.0f}; float yaw = 0.0f; float speed = 0.0f;
+        glm::vec3 vel{0.0f};            // ("sceneturn") the player standing: how his feet really move (a step aside is not along his facing)
         glm::mat4 frame{1.0f};          // a bus: its frame as drawn (rocket.cpp bus_body_frame: tilted on its wheels) - what rides in it
         int look = 0;                   // a passenger: npc::View::look
         bool gone = false;              // a bus past the end of its rails: out of the scene (not drawn, not in the traffic's way)
