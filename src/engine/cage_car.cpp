@@ -672,7 +672,7 @@ void Car::step(float dt, World& world) {
     else good_ = pose();
 }
 
-static const float kRamp = [] { const char* e = std::getenv("VIBE_CRASH_RAMP"); return e ? float(std::atof(e)) : 1.0f; }();      // VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 1 = 45 degrees, the default; 0 none) - crashes round 4
+static const float kRamp = [] { const char* e = std::getenv("VIBE_CRASH_RAMP"); return e ? float(std::atof(e)) : 0.6f; }();      // VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 0 none) - crashes round 4; round 6: 0.6 (31 degrees) the default, 1 before - the crush lasts longer now and a high nose climbed right on to a low car
 
 glm::vec3 Car::other_q(const CContact& c) const {
     const OtherBody& B = others_[size_t(c.dyn)];

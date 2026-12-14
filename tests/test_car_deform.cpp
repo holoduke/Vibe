@@ -140,7 +140,7 @@ TEST_CASE("the cabin keeps its shape: the crumple zones give, the cell does not"
     CHECK(limit(c, { 0.0f, 0.6f, 2.1f }) == Catch::Approx(kMaxCrush));
     // no step in the limit along the car
     float prev = limit(c, { 0.0f, 0.6f, -2.2f });
-    for (float z = -2.2f; z <= 2.2f; z += 0.01f) { const float l = limit(c, { 0.0f, 0.6f, z }); CHECK(std::abs(l - prev) < 0.03f); prev = l; }
+    for (float z = -2.2f; z <= 2.2f; z += 0.01f) { const float l = limit(c, { 0.0f, 0.6f, z }); CHECK(std::abs(l - prev) < 0.06f); prev = l; }      // (round 6: 0.03 with kMaxCrush 0.55 - the blend is as wide, the step it spans larger)
     // held: never past the limit, the direction kept, small movements untouched
     const glm::vec3 big(0.3f, 0.0f, 0.9f);      // (along the car: the footwell, the dash - kCabinGive)
     const glm::vec3 h = hold(c, { -0.9f, 0.7f, 0.0f }, big);

@@ -29,7 +29,7 @@
 
 namespace vibe::car_deform {
 
-constexpr float kMaxCrush = 0.55f;       // the most a vertex of a crumple zone moves by the impacts (m)
+constexpr float kMaxCrush = 0.90f;       // the most a vertex of a crumple zone moves by the impacts (m; round 6: 0.55 before - a 90 km/h head-on crushes each car 0.9 m, engine/crumple.h, and the drawn dent follows it)
 constexpr float kCabinGive = 0.10f;      // ... and one of the cabin's
 constexpr float kCabinSide = 0.24f;      // ... and one of the cabin's moved across the car (a door, a pillar in a side blow; 2026-12-12)
 constexpr float kCellBlend = 0.35f;      // the limit goes from one to the other over this far outside the cell (m)

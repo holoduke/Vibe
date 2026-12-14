@@ -97,7 +97,7 @@ void push(Cage& c, glm::vec3 at, glm::vec3 dir, float depth, float radius);
 // After a push: beams strained past `yield` (a share of their length) keep the excess, the rest
 // spring back. Points further than 1.6 x `radius` from `at` hold still (the blow does not move
 // the car's far end). No point ends up more than kMaxDisp from where it was built.
-constexpr float kYield = 0.015f, kMaxDisp = 0.60f;
+constexpr float kYield = 0.015f, kMaxDisp = 0.90f;      // (round 6: kMaxDisp 0.6 before - car_deform::kMaxCrush)
 void settle(Cage& c, glm::vec3 at, float radius, int iterations = 40);
 float max_displacement(const Cage& c);
 // ON THE CRUSHED BODY (2026-12-13): `p` (the car's frame, as built) moved with the cage - each station's mean

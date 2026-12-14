@@ -5624,7 +5624,7 @@ void VulkanEngine::cars_collide(float dt) {
     // VIBE_TEST_CAR_SLAM=<frame>[,<m/s>[,<way>[,<offset m>]]]: at that frame another car is stood next to the simulated one
     // and the simulated one is thrown into it at that speed (tests: a hit and its dents). <way> 0: the other
     // beside it on its left, thrown sideways (a T-bone into its door); 1: behind it, thrown backwards (its
-    // rear); 2: ahead of it, thrown forwards (its front). VIBE_TEST_CAR_DROP=<frame>[,<m>]: the simulated car
+    // rear); 2: ahead of it, thrown forwards (its front); 3 (round 6): ahead of it ACROSS, thrown forwards into its door; 4: ahead of it FACING it, thrown forwards - a head-on. VIBE_TEST_CAR_DROP=<frame>[,<m>]: the simulated car
     // turned upside down that high over where it stands and let fall on its roof.
     if (static const char* ts = std::getenv("VIBE_TEST_CAR_SLAM"); ts && sim) {
         int at = 0, way = 0; float sp = 12.0f, off = 0.0f;
@@ -5636,12 +5636,12 @@ void VulkanEngine::cars_collide(float dt) {
             const glm::vec3 f = glm::normalize(-glm::vec3(me.st.body[2].x, 0.0f, me.st.body[2].z));
             const float yaw_me = std::atan2(-f.x, -f.z);
             const float half_len = 0.5f * std::abs(me.wheel_pos[2].z - me.wheel_pos[0].z) + 1.0f;
-            const glm::vec3 to = way == 1 ? -f : way == 2 ? f : -r;        // (where the other stands, and the way thrown)
-            const float gap = way == 0 ? 4.0f : 4.3f + half_len;      // (the other end on: its nose 0.5 m or so off)
+            const glm::vec3 to = way == 1 ? -f : (way >= 2) ? f : -r;        // (where the other stands, and the way thrown)
+            const float gap = way == 0 ? 4.0f : way == 3 ? half_len + 1.5f : 4.3f + half_len;      // (the other end on: its nose 0.5 m or so off; round 6, way 3: across ahead - its door 0.5 m off the nose)
             glm::vec3 p = glm::vec3(me.st.body[3]) + to * gap;
             if (way != 0) p += r * off;
             p.y = surface(p.x, p.z);
-            car_settle(*t, p, way == 0 ? yaw_me + 1.5708f : yaw_me);      // (beside: end on, its nose to the door - a T-bone; ahead / behind: in line)
+            car_settle(*t, p, (way == 0 || way == 3) ? yaw_me + 1.5708f : way == 4 ? yaw_me + 3.14159265f : yaw_me);      // (beside: end on, its nose to the door - a T-bone; ahead / behind: in line)
             const glm::vec3 com(me.st.body * glm::vec4(0.0f, me.tune.com_height, 0.0f, 1.0f));
             physics_->vehicle_impulse(to * (me.tune.mass * sp), com);
             if (cdmg_) cdmg_->blow_skip = 3;      // (the throw is no blow: no dent, no shake from it)
@@ -5901,6 +5901,31 @@ void VulkanEngine::cars_collide(float dt) {
             bodies.push_back(b);
         }
         physics_->vehicle_set_cars(bodies.data(), bodies.size(), dt);
+        // (ROUND 6: A CAR ABOUT TO BE STRUCK IS A BODY OF FINITE MASS BEFORE THE TOUCH. The handover below comes when the two boxes
+        //  overlap - a frame after the cage first met the other as a kinematic wall: at 90 km/h that frame took 10 m/s off the striker
+        //  at once, the "hard first 50 ms" of rounds 4 and 5. Now a car that the driven car closes on at over 3 m/s and will reach
+        //  within two frames is made the body ahead of the touch.)
+        if (physics_->vehicle_is_cage() && !npc::car_slide::crash_old()) {
+            const Car* M = nullptr;
+            for (const Car& k : cars) if (k.J == jeep_) M = &k;
+            if (M) for (const Car& O : cars) {
+                if (O.J == jeep_ || !(O.agent >= 0 || (!O.race && !O.J->driving && (O.J->net_mine || O.J->net_owner == 0)))) continue;
+                const glm::vec2 d = O.box.c - M->box.c;
+                const float dl = glm::length(d);
+                if (dl < 1e-3f || dl > 12.0f) continue;
+                const glm::vec2 n = d / dl, t(-n.y, n.x);
+                auto proj = [](const Box2& b, glm::vec2 u) { return std::abs(b.hx * glm::dot(b.ax, u)) + std::abs(b.hz * glm::dot(b.az, u)); };
+                const float closing = glm::dot(M->v - O.v, n);
+                if (closing < 3.0f) continue;
+                const float gap = dl - proj(M->box, n) - proj(O.box, n);
+                if (gap > closing * 2.0f * dt + 0.15f || std::abs(glm::dot(d, t)) > proj(M->box, t) + proj(O.box, t) + 0.2f) continue;
+                float hx, z0, z1; O.J->body_box(hx, z0, z1);
+                const glm::vec3 com(O.B * glm::vec4(0.0f, O.J->tune.com_height, 0.5f * (z0 + z1), 1.0f));
+                float w0 = 0.0f;
+                if (const auto it = X.shove.find(O.J); it != X.shove.end()) w0 = it->second.w;
+                physics_->vehicle_car_crash(O.key, O.mass, car_crash::plate_inertia(O.mass, O.box.hx, O.box.hz), com, glm::vec3(O.v.x, 0.0f, O.v.y), w0, O.B, 1.2f, O.box.hx, O.box.hz, 0.0f, O.J->tune.com_height);
+            }
+        }
     }
 
     // ---- 2. who strikes whom
@@ -6005,7 +6030,7 @@ void VulkanEngine::cars_collide(float dt) {
         if (pc && pc != jeep_ && !pc->driving && pc->net_owner == 0 && pc->posed && T.fed + 1 < frame_number_) {
             const auto sh = X.shove.find(pc);
             glm::vec4& g = T.ground;
-            if (sh != X.shove.end() && (glm::length(sh->second.v) >= 0.03f || std::abs(sh->second.w) >= 0.03f)) g.w = -1e9f;      // (sliding: the slide lays it)
+            if (sh != X.shove.end() && (glm::length(sh->second.v) >= 0.03f || std::abs(sh->second.w) >= 0.03f)) { /* (sliding: the slide lays it and keeps `ground`) */ }
             else {
                 if (g.w < -1e8f) {      // (where it stands untipped: the body less its tilt, once - then kept, nothing drifts)
                     const glm::mat4 G0 = pc->st.body * glm::inverse(crash_tilt_m(X.tilt, pc));
@@ -6248,7 +6273,11 @@ void VulkanEngine::cars_collide(float dt) {
             continue;
         }
         const PhysicsWorld::VehicleState prev = c->st;
-        const glm::vec3 p0(prev.body[3]);
+        // (ROUND 6: a tipped car slides from where it STANDS - its untipped place, CarTilt::ground -, not from its tipped body's origin:
+        //  that moved by the tilt's pivot every frame and a car rolling over ran off at 100 m/s, round 6's first side run)
+        const auto tip6 = X.tilt.find(c);
+        const bool tipped6 = tip6 != X.tilt.end() && tip6->second.ground.w > -1e8f;
+        const glm::vec3 p0 = tipped6 ? glm::vec3(tip6->second.ground) : glm::vec3(prev.body[3]);
         glm::vec3 p1 = p0 + glm::vec3(S.v.x, 0.0f, S.v.y) * dt;
         // (not through a wall, a tree or a rock: it stops there)
         bool blocked = false;
@@ -6291,7 +6320,9 @@ void VulkanEngine::cars_collide(float dt) {
         {   // (on its four wheels where it has slid to: 2026-11-27 - it kept the tilt and the height of where
             //  it was struck, and over a dip or a rise it hung in the air or sank in)
             const glm::vec3 fw = -glm::vec3(c->st.body[2]);
-            c->st.body = car_on_ground(*c, p1, std::atan2(-fw.x, -fw.z)) * crash_tilt_m(X.tilt, c);      // (round 5: and tipped as struck)
+            const float yaw6 = tipped6 ? tip6->second.ground.w + S.w * dt : std::atan2(-fw.x, -fw.z);
+            c->st.body = car_on_ground(*c, p1, yaw6) * crash_tilt_m(X.tilt, c);      // (round 5: and tipped as struck)
+            if (tip6 != X.tilt.end()) tip6->second.ground = glm::vec4(p1, yaw6);      // (round 6: where it stands, untipped)
             for (int w = 0; w < 4; ++w) c->st.wheel[w] = c->st.body * glm::translate(glm::mat4(1.0f), c->wheel_pos[w]);
         }
         c->st.velocity = glm::vec3(S.v.x, 0.0f, S.v.y);
