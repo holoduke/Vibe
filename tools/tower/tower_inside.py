@@ -125,7 +125,7 @@ def lift_car(k, zb, st, stop):
     box(st + 'g_black', (xf - 0.6, y0 + 0.04, fz + 0.95), (xf - 0.32, y0 + 0.06, fz + 1.75))
     box(st + 'g_lcd', (xf - 0.55, y0 + 0.06, fz + 1.55), (xf - 0.37, y0 + 0.065, fz + 1.7))
     SIGNS.append((k, stop, 2, (xf - 0.46, y0 + 0.066, fz + 1.625), (0.0, 1.0), 0.18, 0.15))
-    for j in range(4): box(st + ('g_light' if j == (0 if stop == 0 else 3) else 'g_metal'), (xf - 0.5, y0 + 0.06, fz + 1.02 + j * 0.12), (xf - 0.42, y0 + 0.068, fz + 1.10 + j * 0.12))
+    for j in range(4): box(st + ('g_key' if j == (0 if stop == 0 else 3) else 'g_metal'), (xf - 0.5, y0 + 0.06, fz + 1.02 + j * 0.12), (xf - 0.42, y0 + 0.068, fz + 1.10 + j * 0.12))
     for j in range(4):      # (the buttons as the game knows them: the bottom one the lobby, the top one floor 33, the two between not served)
         BTNS.append((k, stop, 1, 0 if j == 0 else 1 if j == 3 else -1, (xf - 0.46, y0 + 0.069, fz + 1.06 + j * 0.12), (0.0, 1.0)))
     box(st + 'g_lcd', (xf - 0.24, y0 + 0.8, fz + 2.2), (xf - 0.235, y0 + 1.4, fz + 2.34))           # over the door, inside
@@ -146,7 +146,7 @@ def lift_front(g, k, zb, working):
     box(g + 'g_lcd', (CORE + 0.02, y + 0.85, fz + 2.63), (CORE + 0.06, y + 1.35, fz + 2.78))
     if working: SIGNS.append((k, 0 if zb < 1.0 else 1, 0, (CORE + 0.061, y + 1.1, fz + 2.705), (1.0, 0.0), 0.5, 0.15))
     box(g + 'g_t_brass', (CORE + 0.02, y + 2.5, fz + 0.83), (CORE + 0.07, y + 2.62, fz + 1.08))
-    box(g + ('g_light' if working else 'g_metal'), (CORE + 0.07, y + 2.53, fz + 0.93), (CORE + 0.078, y + 2.59, fz + 0.99))      # the call button (lit: in service)
+    box(g + ('g_key' if working else 'g_metal'), (CORE + 0.07, y + 2.53, fz + 0.93), (CORE + 0.078, y + 2.59, fz + 0.99))      # the call button (a steel key: tower.cpp lights it amber when pressed - 2026-12-14, "duffel4")
     if working: BTNS.append((k, 0 if zb < 1.0 else 1, 0, 0 if zb < 1.0 else 1, (CORE + 0.079, y + 2.56, fz + 0.96), (1.0, 0.0)))
 
 
@@ -772,7 +772,7 @@ def tower_preview(out_dir):
     """Pictures of the inside with Blender's workbench (TOWER_PREVIEW=<folder>), to look at before the game is run."""
     col = {'g_t_marble': (0.8, 0.78, 0.72), 'g_t_stone': (0.2, 0.2, 0.19), 'g_t_brass': (0.8, 0.6, 0.25), 'g_l_panel': (0.55, 0.56, 0.58), 'g_l_mirror': (0.75, 0.8, 0.85),
            'g_h_carpet': (0.1, 0.12, 0.2), 'g_h_wall': (0.8, 0.76, 0.68), 'g_a_floor': (0.6, 0.45, 0.3), 'g_a_wall': (0.9, 0.87, 0.8), 'g_a_wood': (0.5, 0.36, 0.22), 'g_a_dark': (0.06, 0.07, 0.08),
-           'g_a_linen': (0.92, 0.91, 0.88), 'g_a_blanket': (0.2, 0.26, 0.36), 'g_a_rug': (0.42, 0.36, 0.3), 'g_a_sofa': (0.3, 0.33, 0.36), 'g_a_lampw': (1.0, 0.8, 0.5), 'g_light': (1, 1, 0.95),
+           'g_a_linen': (0.92, 0.91, 0.88), 'g_a_blanket': (0.2, 0.26, 0.36), 'g_a_rug': (0.42, 0.36, 0.3), 'g_a_sofa': (0.3, 0.33, 0.36), 'g_a_lampw': (1.0, 0.8, 0.5), 'g_light': (1, 1, 0.95), 'g_key': (0.52, 0.51, 0.49),
            'g_glass': (0.5, 0.65, 0.7), 'g_black': (0.03, 0.03, 0.03), 'g_metal': (0.5, 0.52, 0.54), 'g_lcd': (0.3, 0.6, 0.9), 'g_ceiling': (0.85, 0.85, 0.83), 'g_wood': (0.5, 0.36, 0.22),
            'g_t_onyx': (1.0, 0.7, 0.35), 'g_t_frame': (0.26, 0.21, 0.15), 'g_t_leather': (0.2, 0.12, 0.08), 'g_t_rug': (0.3, 0.07, 0.06), 'g_t_window': (0.12, 0.2, 0.28), 'g_t_spandrel': (0.08, 0.1, 0.12)}
     sc = bpy.context.scene

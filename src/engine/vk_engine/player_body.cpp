@@ -664,14 +664,17 @@ void VulkanEngine::update_player_body(float dt) {
     if (story_sit) body_drive::scene(in, feet, yaw, story_walk);
     // ("duffel") ... and the bag he carries in his right hand, puts down or picks up (engine/carry_bag.h; story.cpp draws it)
     if (int ph = 0; story_sit) {
-        float u = 0.0f, by = 0.0f; glm::vec3 base(0.0f);
-        if (story_player_carry(ph, u, base, by) && ph != game::story::Carry::Down) {
+        float u = 0.0f, by = 0.0f, sw = -1.0f; glm::vec3 base(0.0f); int hand = 1;
+        if (story_player_carry(ph, u, base, by, &hand, &sw) && ph != game::story::Carry::Down) {
             const carry_bag::Motion m = ph == game::story::Carry::PuttingDown ? carry_bag::put_down(u) : ph == game::story::Carry::PickingUp ? carry_bag::pick_up(u) : carry_bag::Motion{};
-            // (duffel3: the arm swings with the stride - the right hand forward as the left foot is; last frame's feet)
+            // (duffel3: the arm swings with the stride - the carrying hand forward as the other foot is; last frame's feet)
             const anim::Rig& brig = anim_set_.runtime->rig();
             const int lf = brig[anim::Role::LeftFoot], rf = brig[anim::Role::RightFoot];
-            const float fore = lf >= 0 && rf >= 0 ? carry_bag::arm_fore(body_animator_->model()[size_t(lf)][3].z, body_animator_->model()[size_t(rf)][3].z) : 0.0f;
-            carry_bag::apply(in, carry_bag::side_hold(anim_set_), to_model(base + carry_bag::kGrip), m, fore);
+            const float lz = lf >= 0 ? body_animator_->model()[size_t(lf)][3].z : 0.0f, rz = rf >= 0 ? body_animator_->model()[size_t(rf)][3].z : 0.0f;
+            const float fore = hand == 1 ? carry_bag::arm_fore(lz, rz) : carry_bag::arm_fore(rz, lz);
+            // (duffel4: in either hand; switching, from the other hand to this one)
+            if (sw >= 0.0f) carry_bag::apply_switch(in, carry_bag::side_hold(anim_set_, 1 - hand), carry_bag::side_hold(anim_set_, hand), sw);
+            else carry_bag::apply(in, carry_bag::side_hold(anim_set_, hand), to_model(base + carry_bag::kGrip), m, fore);
         }
     }
     // ("press") ... and a tower button he presses with a finger (`act t press <button>`: engine/press_motion.h)

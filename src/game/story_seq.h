@@ -382,8 +382,10 @@ inline Seq parse(const std::string& text) {
                 // (step_out <place> [yaw <deg>] [<s>]: its seconds - "scenewalk")
                 if (const size_t j = X.has_yaw ? i + 2 : i; (X.what == "step_out" || X.what == "put_down") && j < w.size() && num(w[j], X.a)) X.n = 1;
             } else if (X.what == "carry") {          // (carry duffel: the bag in his right hand - agent "duffel", carry_at below)
-                if (i + 1 != w.size() || w[i] != "duffel") { err("act carry: duffel"); continue; }
-                X.word = w[i];
+                // (duffel4: [left|right] - the hand, right when not said; X.a 1 right, 0 left)
+                const bool hand_ok = i + 1 == w.size() || (i + 2 == w.size() && (w[i + 1] == "left" || w[i + 1] == "right"));
+                if (i >= w.size() || w[i] != "duffel" || !hand_ok) { err("act carry: duffel [left|right]"); continue; }
+                X.word = w[i]; X.a = i + 2 == w.size() && w[i + 1] == "left" ? 0.0f : 1.0f; X.n = 1;
             } else if (X.what == "door") {           // (door <name> open|close: a door of a place by its name, on cue - the tower's)
                 if (i + 2 != w.size() || (w[i + 1] != "open" && w[i + 1] != "close")) { err("act door: <name> open|close"); continue; }
                 X.word = w[i]; X.a = w[i + 1] == "open" ? 1.0f : 0.0f; X.n = 1;
@@ -607,30 +609,42 @@ inline Stance stance_at(const Actor& A, float t) {
 // (kPutDownTime); it then stands there. `act t pick_up [<s>]` - he bends, takes it by its handles, straightens (kPickUpTime).
 // The place should be beside his right foot (0.4 - 0.5 m to his right): he does not walk to it. Out of order (put_down with
 // nothing in hand, pick_up with nothing down) an act changes nothing.
-constexpr float kPutDownTime = 1.8f, kPickUpTime = 1.6f;
+// (2026-12-14, "duffel4") `act t carry duffel [left|right]` - in that hand (right when not said); `act t switch_hands [<s>]` -
+// over s seconds (kSwitchTime) the bag comes in front of him, the other hand takes the handles, the first lets go and it hangs
+// at the other side. Put the put_down place beside the carrying hand's foot. (`act t press` uses the right hand: carry left.)
+constexpr float kPutDownTime = 1.8f, kPickUpTime = 1.6f, kSwitchTime = 0.8f;
 struct Carry {
     enum Phase { None, InHand, PuttingDown, Down, PickingUp };
     int phase = None; float u = 0.0f;                     // (PuttingDown / PickingUp: 0 .. 1)
+    int hand = 1;                                         // (duffel4) the hand it is in: 1 right, 0 left (switching: the hand it goes to)
+    float sw = -1.0f;                                     // (duffel4) switching hands (`switch_hands`): 0 .. 1, else < 0
     const Act* put = nullptr;                             // (PuttingDown / Down / PickingUp: the put_down - where it goes)
 };
 inline float put_down_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kPutDownTime; }
 inline float pick_up_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kPickUpTime; }
+inline float switch_time(const Act& X) { return X.n >= 1 && X.a > 0.05f ? X.a : kSwitchTime; }
 inline Carry carry_at(const Actor& A, float t) {
     Carry c;
     std::vector<const Act*> acts;
-    for (const Act& X : A.acts) if ((X.what == "carry" || X.what == "put_down" || X.what == "pick_up") && X.t <= t) acts.push_back(&X);
+    for (const Act& X : A.acts) if ((X.what == "carry" || X.what == "put_down" || X.what == "pick_up" || X.what == "switch_hands") && X.t <= t) acts.push_back(&X);
     std::stable_sort(acts.begin(), acts.end(), [](const Act* x, const Act* y) { return x->t < y->t; });
     for (const Act* X : acts) {
-        if (X->what == "carry") { c = Carry{}; c.phase = Carry::InHand; }
+        if (X->what == "carry") { c = Carry{}; c.phase = Carry::InHand; c.hand = X->a > 0.5f ? 1 : 0; }
+        else if (X->what == "switch_hands") {
+            if (c.phase != Carry::InHand || c.sw >= 0.0f) continue;          // (only from a hand, not while bending or switching)
+            const float u = (t - X->t) / switch_time(*X);
+            c.hand = 1 - c.hand;
+            if (u < 1.0f) c.sw = std::max(u, 0.0f);
+        }
         else if (X->what == "put_down") {
-            if (c.phase != Carry::InHand) continue;
+            if (c.phase != Carry::InHand || c.sw >= 0.0f) continue;
             const float u = (t - X->t) / put_down_time(*X);
             c.put = X; c.phase = u < 1.0f ? Carry::PuttingDown : Carry::Down; c.u = u < 1.0f ? std::max(u, 0.0f) : 0.0f;
         } else if (X->what == "pick_up") {
             if (c.phase != Carry::Down) continue;
             const float u = (t - X->t) / pick_up_time(*X);
             if (u < 1.0f) { c.phase = Carry::PickingUp; c.u = std::max(u, 0.0f); }
-            else { c = Carry{}; c.phase = Carry::InHand; }
+            else { const int h = c.hand; c = Carry{}; c.phase = Carry::InHand; c.hand = h; }
         }
     }
     return c;

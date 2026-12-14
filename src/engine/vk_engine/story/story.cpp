@@ -932,12 +932,14 @@ bool VulkanEngine::story_player_seat(PlayerSeat& out) const {
 }
 // ... the duffel ("duffel": `act t carry duffel`, `put_down`, `pick_up` - player_body.cpp puts his hand on it, engine/carry_bag.h).
 // base: where it stands or is to stand (its bottom), yaw its length's way - where his hand really set it, once it did.
-bool VulkanEngine::story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw) const {
+bool VulkanEngine::story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw, int* hand, float* sw) const {
     if (!story_active()) return false;
     for (const StoryState::Live& L : story_->live) {
         if (L.kind != 4) continue;
         if (L.carry.phase == st::Carry::None) return false;
         phase = L.carry.phase; u = L.carry.u;
+        if (hand) *hand = L.carry.hand;
+        if (sw) *sw = L.carry.sw;
         const bool real = story_->bag_down_set && L.carry.phase != st::Carry::PuttingDown;
         base = real ? story_->bag_down : L.put_at; yaw = real ? story_->bag_down_yaw : L.put_yaw;
         return true;
@@ -1021,9 +1023,9 @@ void VulkanEngine::story_body_after_pose(float yaw) {
 // every mesh part has them), then each frame its frame - from his posed right hand while held, on the floor once set down.
 void VulkanEngine::story_bag_place(float yaw) {
     StoryState& S = *story_;
-    int phase = 0; float u = 0.0f, put_yaw = 0.0f; glm::vec3 put(0.0f);
+    int phase = 0, hand = 1; float u = 0.0f, put_yaw = 0.0f, sw = -1.0f; glm::vec3 put(0.0f);
     S.bag_shown = false;
-    if (!story_player_carry(phase, u, put, put_yaw) || !body_animator_) { S.bag_had = false; return; }
+    if (!story_player_carry(phase, u, put, put_yaw, &hand, &sw) || !body_animator_) { S.bag_had = false; return; }
     if (!S.bag_tried) {
         S.bag_tried = true;
         std::map<std::string, glm::vec3> colour;
@@ -1048,22 +1050,34 @@ void VulkanEngine::story_bag_place(float yaw) {
     const bool held = phase == st::Carry::InHand || (phase == st::Carry::PuttingDown && cb::put_down(u).held) || (phase == st::Carry::PickingUp && cb::attached_pick(u));
     glm::mat4 M;
     if (held) {
-        const cb::Hold h = cb::side_hold(anim_set_);
-        const int hd = anim_set_.runtime->rig()[anim::Role::RightHand];
-        if (hd < 0) return;
-        const glm::vec3 pm = cb::grip_of_wrist(glm::vec3(body_animator_->model()[size_t(hd)][3]), h, anim_set_.hand[1].ok ? anim_set_.hand[1].palm : 0.08f);
+        // (duffel4: from the hand it is in - the right or the left; switching, from the one hand and then the other)
+        auto palm_mid = [&](int k) {
+            const int hd = anim_set_.runtime->rig()[k == 0 ? anim::Role::LeftHand : anim::Role::RightHand];
+            return hd < 0 ? glm::vec3(0.0f) : cb::grip_of_wrist(glm::vec3(body_animator_->model()[size_t(hd)][3]), cb::side_hold(anim_set_, k), cb::palm_of(anim_set_, k));
+        };
+        glm::vec3 pm = palm_mid(hand);
+        int sx_hand = hand;
+        if (sw >= 0.0f) {
+            const cb::SwitchPose sp = cb::switch_pose(cb::side_hold(anim_set_, 1 - hand), cb::side_hold(anim_set_, hand), sw);
+            const glm::vec3 a = palm_mid(1 - hand) - (cb::hand_on_handle(glm::vec3(0.0f), true)), b = pm - cb::hand_on_handle(glm::vec3(0.0f), false);
+            pm = glm::mix(a, b, sp.to_w);
+            if (sp.to_w < 0.5f) sx_hand = 1 - hand;
+        }
         const glm::vec3 grip = glm::vec3(body_model_ * glm::vec4(pm, 1.0f));
         float by = yaw;
         if (phase == st::Carry::PuttingDown) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::put_down(u).reach;
         if (phase == st::Carry::PickingUp) by = yaw + std::remainder(put_yaw - yaw, 6.2831853f) * cb::pick_up(u).reach;
         // (duffel3) it swings: a pendulum from the handles, stepped on the scene's clock; bending to the floor it settles
-        const float settle = phase == st::Carry::PuttingDown ? cb::put_down(u).reach : phase == st::Carry::PickingUp ? cb::pick_up(u).reach : 0.0f;
+        float settle = phase == st::Carry::PuttingDown ? cb::put_down(u).reach : phase == st::Carry::PickingUp ? cb::pick_up(u).reach : 0.0f;
+        if (sw >= 0.0f) settle = 0.8f * std::sin(3.14159265f * sw);      // (switching: calmed while it is in front of him)
         const float sdt = S.bag_t >= 0.0f ? std::clamp(S.t - S.bag_t, 0.0f, 0.1f) : 0.0f;
         if (S.bag_t < 0.0f || S.t < S.bag_t) S.bag_swing.reset();      // (first held frame, or the clock went back: at rest)
         S.bag_t = S.t;
         const glm::vec3 r(std::cos(yaw), 0.0f, std::sin(yaw));
-        cb::step(S.bag_swing, grip, by, glm::dot(grip - glm::vec3(body_model_[3]), r), sdt, settle);
-        M = cb::bag_frame_swung(grip, by, S.bag_swing);
+        const float sx = cb::side_x(sx_hand);
+        const float out_from_middle = sw >= 0.0f ? 1.0f : glm::dot(grip - glm::vec3(body_model_[3]), r) * sx;      // (in front of him while switching: no leg in the way)
+        cb::step(S.bag_swing, grip, by, out_from_middle, sdt, settle, sx);
+        M = cb::bag_frame_swung(grip, by, S.bag_swing, sx);
         if (phase == st::Carry::PuttingDown) {        // (where it will stand when the hand lets go: under the hand, on the place's floor)
             S.bag_down = glm::vec3(grip.x, put.y, grip.z); S.bag_down_yaw = by; S.bag_down_set = true;
         }

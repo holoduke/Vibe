@@ -46,6 +46,8 @@ material g_t_crown       -1 1.0 0.92 0.78 glow 2.2 2.0 1.6 day
 material g_t_rug         29 0.30 0.07 0.06 tile 1.2 own 0.012 0.003 0.003
 material g_t_leather     -1 0.085 0.050 0.030 own 0.006 0.004 0.002
 material g_light         -1 1.0 0.97 0.90 glow 2.6 2.5 2.25 day
+# (2026-12-14, "duffel4": a lift's working key - brushed steel, unlit; tower.cpp draws its amber light over it while pressed)
+material g_key           -1 0.52 0.51 0.49
 # (lamp heads out of doors - masts, bollards, wall lamps: a pale lens by day, on at night; the panels under a canopy: a quarter of the glow by day. Never the rooms' `day` material)
 material g_lamp          -1 1.0 0.95 0.84 glow 3.4 3.2 2.7 night lamp 0.5 4.0
 material g_lcd           -1 0.5 0.8 1.0 glow 0.28 0.55 0.75 day

@@ -15320,6 +15320,13 @@ game's picture only - the bars, the fades to black and white and the title are t
     and standing (< 3 cm), the trunk's lean (< 6 deg, and more than without the bag), the palm reaching the floor spot when
     putting down, the set-down frame on the floor; (duffel3) hanging within 2 deg at rest, a stride-rate swing walking, a
     stop's overshoot settled within 1.5 s, never into the leg, 30 / 60 / 144 Hz alike.
+    (2026-12-14, "duffel4") EITHER HAND: `act t carry duffel [left|right]` (right when not said) and `act t switch_hands [<s>]`
+    (0.8 s: the handles come in front of his middle, the other hand takes them from 35 %, the first lets go at 60 %, on to the
+    other side - `carry_bag::switch_pose` / `apply_switch`). Everything mirrors with `Hold::side` / `side_x`: the grip and the
+    hand's directions, the lean (to his right for the left hand) and so the shoulder drop on the left, the swing's `out` and the
+    leg check (`step` / `bag_frame_swung` take sx = -1). Put-down and pick-up use the carrying hand; put the place beside that
+    hand's foot. `act t press` uses the right hand: carry the bag left for a press. Tests: the left hand on the handles and its
+    lean, its swing equal to the right's, never into the left leg; the switch's ends, both hands in the middle, no jump.
   - What the scene's body is given (`engine/body_drive.h scene`, called by `update_player_body` after its own weapon and
     aim): his feet, his facing, his walking speed - nothing of the player's own weapon (the scene draws him unarmed), aim,
     camera turn, crouch or jump. His floor is the scene's (`PoseJob::floor`, the feet less 5 cm): the ground probe knows the
@@ -15633,6 +15640,10 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   its lamp is off (`cap_part`), and the lamp itself is less hot (emissive 5.0 -> 2.2): steel until the contact, amber after,
   not clipped. The insert is from over the key, 58 mm, f/5.6, exposure -0.7. Still weak: the mesh key's 8 mm sides still glow
   round the cap; the bag's corner shows at the frame's lower right before the hand comes in; the finger is soft (motion).
+  (2026-12-14, "duffel4") The root cause is gone: every working key (the call plates' and the car panels' lit one) is now the
+  material `g_key` - brushed steel, unlit (place.pkg; tower_inside.py), and the place package was made again (only those
+  groups' names changed in tower.mesh: the same triangles, the anchors in tower.col untouched). The cap is removed; the amber
+  lamp (2.2) is the only light a key has.
 
 ## The intro, round 15 (2026-12-14, agent "story2")
 

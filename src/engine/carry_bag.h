@@ -26,7 +26,8 @@ constexpr float kReach = 0.95f;                       // shoulder to wrist: this
 constexpr float kCrouch = 0.45f;                      // bent fully: the crouch input (under 0.5: the standing takes, see apply)
 constexpr float kDrop = 0.80f;                       // bent fully: the eye this much lower than standing (the hips follow)
 
-struct Hold { glm::vec3 grip{0.0f}, fingers{0.0f, -1.0f, 0.0f}, palm{-1.0f, 0.0f, 0.0f}; };
+struct Hold { glm::vec3 grip{0.0f}, fingers{0.0f, -1.0f, 0.0f}, palm{-1.0f, 0.0f, 0.0f}; int side = 1; };      // (side: 1 the right hand, 0 the left - duffel4)
+inline float side_x(int side) { return side == 0 ? -1.0f : 1.0f; }      // (+1 right: model x of that side)
 
 inline float smooth(float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 
@@ -34,23 +35,26 @@ inline float smooth(float a, float b, float x) { const float t = std::clamp((x -
 // along the fingers and off the surface).
 inline glm::vec3 grip_of_wrist(glm::vec3 wrist, const Hold& h, float palm_len) { return wrist + h.fingers * (palm_len * 0.80f) + h.palm * 0.028f; }
 inline glm::vec3 wrist_of_grip(glm::vec3 grip, const Hold& h, float palm_len) { return grip - h.fingers * (palm_len * 0.80f) - h.palm * 0.028f; }
+inline float palm_of(const anim::AnimationSet& set, int side) { return set.hand[side & 1].ok ? set.hand[side & 1].palm : 0.08f; }
 
-// The right hand at the side with the bag: from this body's own rest skeleton (its shoulder and arm's length).
-inline Hold side_hold(const anim::AnimationSet& set) {
-    Hold h;
-    h.fingers = glm::normalize(glm::vec3(-0.12f, -1.0f, -0.10f));
-    h.palm = glm::normalize(glm::vec3(-1.0f, 0.0f, 0.0f) - h.fingers * glm::dot(glm::vec3(-1.0f, 0.0f, 0.0f), h.fingers));
+// A hand at the side with the bag (1 right, 0 left - mirrored in x): from this body's own rest skeleton (its shoulder and arm's length).
+inline Hold side_hold(const anim::AnimationSet& set, int side = 1) {
+    Hold h; h.side = side;
+    const float sx = side_x(side);
+    h.fingers = glm::normalize(glm::vec3(-0.12f * sx, -1.0f, -0.10f));
+    h.palm = glm::normalize(glm::vec3(-sx, 0.0f, 0.0f) - h.fingers * glm::dot(glm::vec3(-sx, 0.0f, 0.0f), h.fingers));
     const anim::IAnimationRuntime& rt = *set.runtime;
-    const int ua = rt.rig()[anim::Role::RightArm], fa = rt.rig()[anim::Role::RightForeArm], hd = rt.rig()[anim::Role::RightHand];
-    glm::vec3 sh(0.18f, 1.42f, 0.0f); float L = 0.56f;
+    const int ua = rt.rig()[side == 0 ? anim::Role::LeftArm : anim::Role::RightArm], fa = rt.rig()[side == 0 ? anim::Role::LeftForeArm : anim::Role::RightForeArm],
+              hd = rt.rig()[side == 0 ? anim::Role::LeftHand : anim::Role::RightHand];
+    glm::vec3 sh(0.18f * sx, 1.42f, 0.0f); float L = 0.56f;
     if (ua >= 0 && fa >= 0 && hd >= 0) {
         const auto& rp = rt.skeleton().rest_pos;
         sh = rp[size_t(ua)];
         L = glm::length(rp[size_t(fa)] - sh) + glm::length(rp[size_t(hd)] - rp[size_t(fa)]);
     }
     const float r = kReach * L;
-    const glm::vec3 wrist = sh + glm::vec3(kOut, -std::sqrt(std::max(r * r - kOut * kOut - 0.0049f, 0.01f)), -0.07f);
-    h.grip = grip_of_wrist(wrist, h, set.hand[1].ok ? set.hand[1].palm : 0.08f);
+    const glm::vec3 wrist = sh + glm::vec3(kOut * sx, -std::sqrt(std::max(r * r - kOut * kOut - 0.0049f, 0.01f)), -0.07f);
+    h.grip = grip_of_wrist(wrist, h, palm_of(set, side));
     return h;
 }
 
@@ -76,13 +80,14 @@ inline bool attached_pick(float u) { return u >= 0.45f; }
 // Into the animator's input: the hand on the grip (between the carry and floor_grip by the motion's reach), the lean, the bend.
 inline void apply(anim::CharacterAnimationInput& in, const Hold& carry, glm::vec3 floor_grip, const Motion& m, float arm_fore = 0.0f) {
     if (m.held) {
-        in.hold_hands = uint8_t(in.hold_hands | 2u);
-        in.hold_grip[1] = glm::mix(carry.grip + glm::vec3(0.0f, 0.0f, arm_fore), floor_grip, m.reach);      // (arm_fore: the arm's swing with the stride, below)
-        in.hold_fingers[1] = carry.fingers;
-        in.hold_palm[1] = carry.palm;
-        in.hold_curl[1] = 1.0f;
+        const int k = carry.side & 1;
+        in.hold_hands = uint8_t(in.hold_hands | (1u << k));
+        in.hold_grip[k] = glm::mix(carry.grip + glm::vec3(0.0f, 0.0f, arm_fore), floor_grip, m.reach);      // (arm_fore: the arm's swing with the stride, below)
+        in.hold_fingers[k] = carry.fingers;
+        in.hold_palm[k] = carry.palm;
+        in.hold_curl[k] = 1.0f;
         in.hold_halflife = 0.15f;
-        in.hold_lean = kLean * (1.0f - m.reach);      // (+: to his left, away from the right hand's weight)
+        in.hold_lean = kLean * side_x(k) * (1.0f - m.reach);      // (+: to his left, away from the right hand's weight; the other way for the left)
     }
     if (m.bend > 1e-3f) {
         // (duffel2: never past half a crouch. At crouch > 0.5 the matcher goes to the crouch takes (Crouched_ID); rising,
@@ -95,7 +100,38 @@ inline void apply(anim::CharacterAnimationInput& in, const Hold& carry, glm::vec
     }
 }
 
-// THE ARM'S SWING WITH THE STRIDE (duffel3): the carrying (right) hand goes forward as the left foot does - model-space z
+// SWITCHING HANDS (2026-12-14, "duffel4"; `act t switch_hands [<s>]`). Over u 0 .. 1 the handles go from the first hand's
+// place at its side to a point in front of his middle (by u 0.45), wait there while the other hand takes them (from 0.35)
+// and the first lets go (at 0.6), and go on to the other hand's place at its side. The two hands hold the handles a hand's
+// width apart along them (the handles run along his forward axis): the first behind, the other in front.
+constexpr float kHandApart = 0.045f;
+struct SwitchPose { glm::vec3 handle{0.0f}; bool from_holds = true, to_holds = false; float to_w = 0.0f; };
+inline glm::vec3 switch_front(const Hold& a, const Hold& b) { return glm::vec3(0.0f, 0.5f * (a.grip.y + b.grip.y) + 0.10f, -0.40f); }
+inline SwitchPose switch_pose(const Hold& from, const Hold& to, float u) {
+    SwitchPose p;
+    const glm::vec3 front = switch_front(from, to);
+    p.handle = u < 0.5f ? glm::mix(from.grip, front, smooth(0.0f, 0.45f, u)) : glm::mix(front, to.grip, smooth(0.55f, 1.0f, u));
+    p.from_holds = u < 0.6f; p.to_holds = u > 0.35f;
+    p.to_w = smooth(0.40f, 0.60f, u);           // (whose hand the bag hangs from, drawn: the first's, then the other's)
+    return p;
+}
+inline glm::vec3 hand_on_handle(glm::vec3 handle, bool first) { return handle + glm::vec3(0.0f, 0.0f, first ? kHandApart : -kHandApart); }
+inline void apply_switch(anim::CharacterAnimationInput& in, const Hold& from, const Hold& to, float u) {
+    const SwitchPose p = switch_pose(from, to, u);
+    auto put = [&](const Hold& h, bool first) {
+        const int k = h.side & 1;
+        in.hold_hands = uint8_t(in.hold_hands | (1u << k));
+        in.hold_grip[k] = hand_on_handle(p.handle, first);
+        in.hold_fingers[k] = h.fingers; in.hold_palm[k] = h.palm; in.hold_curl[k] = 1.0f;
+    };
+    if (p.from_holds) put(from, true);
+    if (p.to_holds) put(to, false);
+    in.hold_halflife = 0.10f;
+    in.hold_lean = kLean * glm::mix(side_x(from.side), side_x(to.side), smooth(0.3f, 0.7f, u)) * (1.0f - std::sin(3.14159265f * u));      // (upright while it is in front)
+}
+
+// THE ARM'S SWING WITH THE STRIDE (duffel3): the carrying hand goes forward as the other foot does (the right hand with the left
+// foot; for the left hand pass the feet the other way round) - model-space z
 // of the two feet (-z forward), last frame's pose. Metres along z to add to the grip (negative: forward).
 constexpr float kArmSwing = 0.15f, kArmSwingMax = 0.045f;
 inline float arm_fore(float left_foot_z, float right_foot_z) {
@@ -149,14 +185,14 @@ inline float inward_limit(float side) {
 }
 // One frame: the grip's place (world), the body's yaw, how far out from the body's middle the grip is (m), the frame's dt.
 // settle: 0 .. 1, how far the swing is let die (bending to the floor: the bag comes to rest as it goes down).
-inline void step(Swing& s, glm::vec3 grip, float yaw, float side, float dt, float settle = 0.0f) {
+inline void step(Swing& s, glm::vec3 grip, float yaw, float side, float dt, float settle = 0.0f, float sx = 1.0f) {      // (sx: -1 the left hand - `out` is then to his left; side is still measured outward)
     const glm::vec2 g(grip.x, grip.z);
     if (!s.seen) { s = Swing{}; s.b = g; s.beta = yaw; s.p_prev = grip; s.yaw_prev = yaw; s.seen = true; return; }
     if (dt <= 1e-5f) return;
     const glm::vec2 g0(s.p_prev.x, s.p_prev.z), vg = (g - g0) / dt;
     const float y0 = s.yaw_prev, dy = std::remainder(yaw - y0, 6.2831853f), vy = dy / dt;
     s.p_prev = grip; s.yaw_prev = yaw;
-    const glm::vec2 f(std::sin(yaw), -std::cos(yaw)), r(std::cos(yaw), std::sin(yaw));
+    const glm::vec2 f(std::sin(yaw), -std::cos(yaw)), r(sx * std::cos(yaw), sx * std::sin(yaw));
     const float w = std::sqrt(9.81f / kPendL), lo = std::sin(inward_limit(side)) * kPendL, hi = std::sin(kMaxSwing) * kPendL;
     const float zeta = kZeta + settle * 2.0f, tz = kTwistZeta + settle * 2.0f;
     float done = 0.0f;
@@ -196,16 +232,16 @@ inline void step(Swing& s, glm::vec3 grip, float yaw, float side, float dt, floa
 
 // The bag's frame in the world, swung: its grip at `grip`, its length along the yaw turned by the twist, its bottom tipped
 // forward by `fwd` and out by `out` - for the RIGHT hand (out = +x of the body).
-inline glm::mat4 bag_frame_swung(glm::vec3 grip, float yaw, const Swing& s) {
+inline glm::mat4 bag_frame_swung(glm::vec3 grip, float yaw, const Swing& s, float sx = 1.0f) {
     const glm::vec3 f(std::sin(yaw), 0.0f, -std::cos(yaw)), r(std::cos(yaw), 0.0f, std::sin(yaw));
-    const glm::mat4 R = glm::mat4_cast(glm::angleAxis(s.fwd, r) * glm::angleAxis(s.out, -f) * glm::angleAxis(-s.twist, glm::vec3(0.0f, 1.0f, 0.0f)));
+    const glm::mat4 R = glm::mat4_cast(glm::angleAxis(s.fwd, r) * glm::angleAxis(s.out, -f * sx) * glm::angleAxis(-s.twist, glm::vec3(0.0f, 1.0f, 0.0f)));
     const glm::vec3 up(0.0f, 1.0f, 0.0f), z = glm::cross(f, up);
     const glm::mat4 B(glm::vec4(f, 0.0f), glm::vec4(up, 0.0f), glm::vec4(z, 0.0f), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
     const glm::mat4 M = R * B;
     return glm::translate(glm::mat4(1.0f), grip) * M * glm::translate(glm::mat4(1.0f), -kGrip);
 }
 // Where the bag's bottom middle is, swung (tests: hanging, the leg).
-inline glm::vec3 bag_point(glm::vec3 grip, float yaw, const Swing& s, glm::vec3 local) { return glm::vec3(bag_frame_swung(grip, yaw, s) * glm::vec4(local, 1.0f)); }
+inline glm::vec3 bag_point(glm::vec3 grip, float yaw, const Swing& s, glm::vec3 local, float sx = 1.0f) { return glm::vec3(bag_frame_swung(grip, yaw, s, sx) * glm::vec4(local, 1.0f)); }
 
 // The bag's frame in the world: its grip at `grip`, hanging upright, its length along the yaw (0 looks down -z).
 inline glm::mat4 bag_frame(glm::vec3 grip, float yaw) {

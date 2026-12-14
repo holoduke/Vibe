@@ -549,6 +549,23 @@ TEST_CASE("story: he carries the duffel, puts it down at a place and picks it up
     CHECK(carry_at(O.actors[0], 5.0f).phase == Carry::None);
     // what is not a bag is refused
     CHECK(!parse("scene t\nlength 10\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 1 carry piano\n").errors.empty());
+    CHECK(!parse("scene t\nlength 10\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 1 carry duffel up\n").errors.empty());
+    CHECK(carry_at(R, 3.0f).hand == 1);                               // (right when not said)
+    // (duffel4) the left hand; switching hands over 0.8 s (or its own seconds); the hand kept through a put-down and pick-up
+    const Seq L = parse("scene t\nlength 40\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n act 0.5 stand 0 0 0\n"
+                        " act 1 carry duffel left\n act 4 switch_hands\n act 8 switch_hands 1.5\n act 12 put_down 0.4 0 0\n act 16 pick_up\n");
+    for (const auto& e : L.errors) WARN(e);
+    REQUIRE(L.errors.empty());
+    const Actor& LR = L.actors[0];
+    CHECK((carry_at(LR, 2.0f).hand == 0 && carry_at(LR, 2.0f).sw < 0.0f));
+    const Carry s1 = carry_at(LR, 4.4f);
+    CHECK((s1.hand == 1 && s1.phase == Carry::InHand));
+    CHECK_THAT(s1.sw, WithinAbs(0.4 / kSwitchTime, 1e-4));
+    CHECK((carry_at(LR, 5.0f).hand == 1 && carry_at(LR, 5.0f).sw < 0.0f));
+    CHECK_THAT(carry_at(LR, 8.75f).sw, WithinAbs(0.5, 1e-4));
+    CHECK(carry_at(LR, 10.0f).hand == 0);
+    CHECK((carry_at(LR, 14.0f).phase == Carry::Down && carry_at(LR, 14.0f).hand == 0));
+    CHECK((carry_at(LR, 18.0f).phase == Carry::InHand && carry_at(LR, 18.0f).hand == 0));
 }
 
 TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[story]") {

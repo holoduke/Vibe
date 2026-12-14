@@ -32,8 +32,8 @@ CharacterAnimationInput walker(float speed, float dt) {
 }
 // Where the posed right palm's middle is (the hold layer's rule from the posed wrist and the hold's directions).
 glm::vec3 palm_mid(const CharacterAnimator& a, const AnimationSet& set, const carry_bag::Hold& h) {
-    const int hd = set.runtime->rig()[Role::RightHand];
-    return carry_bag::grip_of_wrist(glm::vec3(a.model()[size_t(hd)][3]), h, set.hand[1].ok ? set.hand[1].palm : 0.08f);
+    const int hd = set.runtime->rig()[h.side == 0 ? Role::LeftHand : Role::RightHand];
+    return carry_bag::grip_of_wrist(glm::vec3(a.model()[size_t(hd)][3]), h, carry_bag::palm_of(set, h.side));
 }
 // The trunk's sideways lean: degrees from upright, + towards his left (the free side when the bag is in the right hand).
 float lean_left(const CharacterAnimator& a, const AnimationSet& set) {
@@ -43,12 +43,14 @@ float lean_left(const CharacterAnimator& a, const AnimationSet& set) {
 }
 }  // namespace
 
-TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk upright", "[duffel][anim][asset]") {
+TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk upright - in either hand", "[duffel][anim][asset]") {
     AnimationSet set;
     if (!load_soldier(set)) return;
-    const carry_bag::Hold h = carry_bag::side_hold(set);
     const float dt = 1.0f / 60.0f;
+    for (int side : { 1, 0 })      // (duffel4: the right hand, then the left - the lean then to his right)
     for (float speed : { 0.0f, 1.4f }) {
+        const carry_bag::Hold h = carry_bag::side_hold(set, side);
+        const float free_side = side == 1 ? 1.0f : -1.0f;
         CharacterAnimator a(set), bare(set);
         float worst = 0.0f, lean_max = -90.0f, lean_sum = 0.0f, bare_sum = 0.0f; int n = 0;
         for (int i = 0; i < 300; ++i) {
@@ -57,10 +59,10 @@ TEST_CASE("duffel: the hand stays on the handles walking and standing, the trunk
             a.update(in); bare.update(b);
             if (i < 60) continue;
             worst = std::max(worst, glm::length(palm_mid(a, set, h) - h.grip));
-            const float l = lean_left(a, set);
-            lean_max = std::max(lean_max, l); lean_sum += l; bare_sum += lean_left(bare, set); ++n;
+            const float l = free_side * lean_left(a, set);
+            lean_max = std::max(lean_max, l); lean_sum += l; bare_sum += free_side * lean_left(bare, set); ++n;
         }
-        INFO("speed " << speed << ": the palm at most " << worst * 100.0f << " cm from the handles; lean towards the free side up to "
+        INFO((side == 1 ? "right" : "left") << " hand, speed " << speed << ": the palm at most " << worst * 100.0f << " cm from the handles; lean towards the free side up to "
              << lean_max << " deg, mean " << lean_sum / float(n) << " (without the bag " << bare_sum / float(n) << ")");
         CHECK(worst < 0.03f);
         CHECK(lean_max < 6.0f);
@@ -197,5 +199,48 @@ TEST_CASE("duffel: the bag hangs from the handles, swings with the stride, settl
         for (size_t i = 0; i < std::min({ a.size(), b.size(), c.size() }); ++i) worst = std::max({ worst, std::abs(a[i] - c[i]), std::abs(b[i] - c[i]) });
         INFO("30 / 60 / 144 Hz differ by at most " << glm::degrees(worst) << " deg");
         CHECK(glm::degrees(worst) < 1.0f);
+    }
+}
+
+TEST_CASE("duffel: in the left hand it swings the same, mirrored, and never into the left leg; switching hands passes it over", "[duffel]") {
+    using namespace vibe::carry_bag;
+    {   // walking on with the hand at his left: the same fore-and-aft swing as on the right
+        Swing l, r;
+        float diff = 0.0f, top = 0.0f;
+        for (int i = 0; i < 600; ++i) {
+            const float t = float(i) / 60.0f, z = -1.4f * t - 0.03f * std::sin(6.2831853f * 0.9f * t);
+            step(r, glm::vec3(0.35f, 0.8f, z), 0.0f, 0.35f, 1.0f / 60.0f, 0.0f, 1.0f);
+            step(l, glm::vec3(-0.35f, 0.8f, z), 0.0f, 0.35f, 1.0f / 60.0f, 0.0f, -1.0f);
+            diff = std::max(diff, std::abs(l.fwd - r.fwd)); top = std::max(top, std::abs(l.fwd));
+        }
+        INFO("left hand: swing up to " << glm::degrees(top) << " deg, the right's differs by " << glm::degrees(diff));
+        CHECK(glm::degrees(top) > 1.0f);
+        CHECK(diff < 1e-4f);
+    }
+    {   // shaken in and out at his left side: the inner edge (toward his middle: +x there) stays outside the left leg
+        Swing s;
+        float closest = 1.0f;
+        for (int i = 0; i < 600; ++i) {
+            const float t = float(i) / 60.0f;
+            const glm::vec3 grip(-0.35f - 0.05f * std::sin(6.2831853f * 1.1f * t), 0.8f, 0.0f);
+            step(s, grip, 0.0f, -grip.x, 1.0f / 60.0f, 0.0f, -1.0f);
+            for (float y : { 0.0f, kBottom - kTopEdge }) closest = std::min(closest, -bag_point(grip, 0.0f, s, glm::vec3(0.0f, y, kHalfAcross), -1.0f).x - kLegOut);
+        }
+        INFO("left hand: the inner edge came within " << closest * 100.0f << " cm of the leg's surface (negative: into it)");
+        CHECK(closest > -0.002f);
+    }
+    {   // switching: the handles start at the first hand's place and end at the other's, both hands on them in the middle
+        Hold a, b; a.side = 1; a.grip = glm::vec3(0.36f, 0.78f, -0.05f); b.side = 0; b.grip = glm::vec3(-0.36f, 0.78f, -0.05f);
+        CHECK(glm::length(switch_pose(a, b, 0.0f).handle - a.grip) < 1e-5f);
+        CHECK(glm::length(switch_pose(a, b, 1.0f).handle - b.grip) < 1e-5f);
+        const SwitchPose mid = switch_pose(a, b, 0.5f);
+        CHECK((mid.from_holds && mid.to_holds));
+        CHECK(std::abs(mid.handle.x) < 1e-5f);
+        float step_max = 0.0f;
+        for (int i = 1; i <= 100; ++i) step_max = std::max(step_max, glm::length(switch_pose(a, b, float(i) / 100.0f).handle - switch_pose(a, b, float(i - 1) / 100.0f).handle));
+        CHECK(step_max < 0.05f);      // (no jump: at most 5 cm a hundredth of the way)
+        anim::CharacterAnimationInput in;
+        apply_switch(in, a, b, 0.5f);
+        CHECK(in.hold_hands == 3);
     }
 }
