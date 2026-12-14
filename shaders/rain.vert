@@ -13,6 +13,7 @@
 //   pc.color      x time (s, wraps at 600), y rain 0..1, z n_near, w n_far
 //   pc.emissive   xyz fall velocity (m/s), w n_splash
 //   pc.tex_params x the angle of one pixel (rad), y the exposure (s), z brightness, w 1: debug colours
+//   pc.model[3]   xyz how far the rain has fallen (m, integrated per frame in fx.cpp)
 //   pc.prev_mvp   the inverse view-projection (a splash finds the ground in the depth picture)
 
 layout(push_constant) uniform PC {
@@ -83,7 +84,7 @@ void main() {
         vec3 box = far_l ? vec3(96.0, 48.0, 96.0) : vec3(20.0, 14.0, 20.0);
         vec3 b = vec3(rf(s), rf(s), rf(s));
         float spd = 0.85 + 0.3 * rf(s);
-        vec3 w = b * box + fall * (t * spd);
+        vec3 w = b * box + pc.model[3].xyz * spd;      // (the fall so far, integrated in fx.cpp - not fall x time: a gust moved the whole field)
         vec3 rel = w - eye;
         rel -= box * floor(rel / box + 0.5);
         vec3 p = eye + rel;

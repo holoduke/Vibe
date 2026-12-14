@@ -1839,6 +1839,22 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         PushConstants pc{};
         pc.mvp = fv.vp;
         pc.model = glm::mat4(1.0f);
+        // HOW FAR THE RAIN HAS FALLEN (2026-12-14, the owner: "the rain in the kill scene is erratically moving
+        // horizontally"): the shader placed each drop at fall x time - with the clock up to 600 s and the fall leaned
+        // by the gusting wind (tick_flags: gusts on 1.1 and 2.9 rad/s), a change of 0.1 m/s in the lean moved the whole
+        // field by up to 60 m from one frame to the next, and the wrap round the eye scattered it. Now the fall is
+        // INTEGRATED here, frame by frame (real time, clamped at a tenth of a second - a hitch or a cut does not throw
+        // it), so a gust only bends where the drops go from now on. Re-zeroed after 20 km of fall (one jump in ~35 min).
+        static glm::dvec3 rain_fallen(0.0);
+        static double rain_last = glfwGetTime();
+        {
+            const double now_t = glfwGetTime();
+            const double dt = std::clamp(now_t - rain_last, 0.0, 0.1);
+            rain_last = now_t;
+            rain_fallen += glm::dvec3(rain_gpu.fall) * dt;
+            if (std::abs(rain_fallen.y) > 2.0e4) rain_fallen = glm::dvec3(0.0);
+        }
+        pc.model[3] = glm::vec4(glm::vec3(rain_fallen), 1.0f);      // (rain.vert: the fall so far)
         pc.prev_mvp = fv.inv_vp;
         pc.color = glm::vec4(static_cast<float>(std::fmod(glfwGetTime(), 600.0)), rain_gpu.rain, float(rain_gpu.n_near), float(rain_gpu.n_far));
         pc.emissive = glm::vec4(rain_gpu.fall, float(rain_gpu.n_splash));

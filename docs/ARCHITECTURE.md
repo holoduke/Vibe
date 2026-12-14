@@ -17694,6 +17694,7 @@ or less of something ... make it part of the algorithm."
     fluttering, no splashes, lit by the lamps; the CPU streaks are left only for `VIBE_OLD_RAIN=1`.
   - *Cost*: the `rain` pass still under the 0.05 ms print floor (snow at the car park, 1280 x 720 at 0.5).
   - *Not seen working*: the rain inside car headlight beams (the test car's lamps were not lit in the round-2 picture).
+- **The rain jumping sideways** (2026-12-14, the owner: "the rain in the kill scene is erratically moving horizontally"). *Cause*: rain.vert placed each drop at `fall x time` (time up to 600 s); the fall is leaned by `wind_vel_`, which `tick_flags` gusts on 1.1 and 2.9 rad/s (strongest where flags fly - the castle) - a 0.1 m/s change of the lean moved the whole field by up to 60 m between two frames, and the wrap round the eye scattered it. Not the camera, the cuts or the upscaler. *Fix*: the fall is integrated per frame in `fx.cpp` (`rain_fallen`, real time clamped at 0.1 s; `pc.model[3]`), so a gust only bends where the drops go from then on. Rule: never multiply a velocity that can change by an absolute clock - integrate it. (The old CPU streaks behind `VIBE_OLD_RAIN` keep the old formula.)
 - **Open**: the splashes need the depth picture, so none land on what the depth does not hold (water is drawn into it -
   they land there too); a lamp's light on the rain is unshadowed; the glints use no shadow either (a lamp behind a
   wall is mirrored in the road); the far streaks are thinner per cubic metre than the near ones (each is drawn at least a
