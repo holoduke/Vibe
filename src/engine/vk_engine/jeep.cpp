@@ -56,6 +56,7 @@
 #include "engine/car_damage.h"
 #include "engine/car_inner_parts.h"
 #include "npc/car_kinds.h"
+#include "npc/car_pool.h"                // (a parked car that drives off keeps its model)
 #include "engine/car_crash.h"
 #include "npc/car_handling.h"
 #include "engine/tyre_brush.h"
@@ -4778,7 +4779,11 @@ bool VulkanEngine::npc_car_make(const net::NpcCarTaken& t) {
     int ptex = -6;
     const glm::vec3 paint = bus ? glm::vec3(0.93f, 0.94f, 0.95f)
                           : npc_paint_of(t.look == npc::kTowLook ? t.look : npc::car_look(int(t.kind) % npc::kCarKinds, t.look), police, int(t.kind) == npc::kAmbulance, ptex);      // (and its finish: car_kinds.h car_finish)
-    if (!roller) paint_car(jeep_draw_, *J, paint, ptex);      // (a roller keeps its model's yellow)
+    // (2026-12-14, the owner: "sometimes car colour changes when I step in": the very model this machine showed as that car
+    //  keeps its paint - the record's look is the wire's, which for a car shown with a model of another kind (all of its
+    //  own lent) is re-kinded and so re-painted. Painted from the record only where the car was not shown as this model)
+    const bool shown_so = rank == 4 && !police && !bus;
+    if (!roller && !shown_so) paint_car(jeep_draw_, *J, paint, ptex);      // (a roller keeps its model's yellow)
     J->net_owner = 0; J->net_driven = false; J->net_mine = false; J->snd_running = false; J->lights_on = false; J->brake_in = 0.0f;
     // (its own work: a lorry keeps the load it had - every machine reads it from the lorries' last state)
     J->siren = false; J->tip = J->tip_want = 0.0f; J->load = 0.0f;
@@ -5041,8 +5046,17 @@ void VulkanEngine::npc_enter_test(InputFrame& in) {
         phase = 1;
         return;
     }
+    // VIBE_TEST_ENTER_FRAMES=<prefix>: pictures <prefix>_before.png (seen from 9 m, before the door), _in.png (at the
+    // wheel) and _away.png, and the model's paint logged before and after ("[enter] paint") - the car stepped into keeps its look
+    static const char* frames = std::getenv("VIBE_TEST_ENTER_FRAMES");
+    auto paint_of = [&](const JeepState& J, const char* when) {
+        for (size_t i = 0; i < J.n_parts(); ++i) if (J.painted[i]) { const auto& g = jeep_draw_[J.draw_first + i];
+            log::infof("[enter] paint %s: %s model %p tint (%.3f, %.3f, %.3f) finish %d", when, J.dir.c_str(), (const void*)&J, double(g.tint.x), double(g.tint.y), double(g.tint.z), int(g.tex_albedo)); return; }
+    };
+    auto shot = [&](const char* tag) { if (frames && pending_screenshot_path_.empty()) pending_screenshot_path_ = std::string(frames) + "_" + tag + ".png"; };
     if (phase == 1) {
         in.fwd = in.back = in.left = in.right = in.jump = false; in.move_x = in.move_y = 0.0f;
+        if (int(frame_number_) == t0 + 60) { shot("before"); for (const NpcCar& c : npc_cars_) if (c.agent == target) paint_of(*c.car, "before"); }
         if (int(frame_number_) < t0 + 70) return;
         const NpcCar* nc = nullptr;
         for (const NpcCar& c : npc_cars_) if (c.agent == target && c.car->posed) { nc = &c; break; }
@@ -5094,11 +5108,14 @@ void VulkanEngine::npc_enter_test(InputFrame& in) {
             log::infof("[enter] %s: at the wheel of %s (%d frames to get in), entry variant %d, mass %.0f kg, %zu gears, %s", kind.c_str(), jeep_->dir.c_str(), took,
                        jeep_->entry_variant, double(jeep_->tune.mass), jeep_->tune.gears.size(), jeep_->tune.cage ? "driven by its cage" : "rigid");
             phase = 3;
+            paint_of(*jeep_, "at the wheel");
         } else if (int(frame_number_) > t0 + 900) fail("never got to the wheel");
         return;
     }
     // phase 3: away
     const int n = int(frame_number_) - t0;
+    if (n == 3) shot("in");
+    if (n == 90) shot("away");
     const float sp = glm::length(jeep_->st.velocity);
     top = std::max(top, sp);
     const bool tipper = dir_kind(jeep_->dir) == npc::kTipper;
@@ -5224,6 +5241,17 @@ void VulkanEngine::npc_cars_place(const std::vector<npc::View>& views, float dt)
     for (size_t k = 0; k < npc_cars_.size(); ++k) {
         NpcCar& c = npc_cars_[k];
         if (c.agent >= 0 && c.agent < int(views.size()) && !views[size_t(c.agent)].hidden && holds_body(k)) continue;
+        // (2026-12-14: a parked car that drives off - a commuter backing out of its bay - keeps the model it stood as:
+        //  that model joins the moving pool and a free one of it takes its place among the standing. Before, the model
+        //  was let go and another picked - its dents reset, and of another kind when its own were all lent: "cars
+        //  change when pedestrians step in". npc/car_pool.h)
+        if (c.agent >= 0 && c.still && c.agent < int(views.size()) && wanted(c.agent) && !standing(views[size_t(c.agent)]) && !(views[size_t(c.agent)].style & npc::kCarCarried)) {
+            const int other = npc::car_pool::hand_over_to_moving(npc_cars_, k, [](const NpcCar& e) { return e.car->dir; });
+            if (std::getenv("VIBE_LOG_COMMUTE") || std::getenv("VIBE_TRACE_CAR"))
+                log::infof("[carpool] NPC car %d drives off: model %zu (%s) kept, model %d to the standing pool", c.agent, k, c.car->dir.c_str(), other);
+            c.roll = 0.0f; c.pitch = 0.0f; c.steer = 0.0f; c.last_speed = 0.0f;      // (roll was the standing pool's "laid the simple way" flag)
+            continue;
+        }
         if (c.agent >= 0 && (!(c.agent < int(views.size()) && wanted(c.agent)) || (c.still && !standing(views[size_t(c.agent)]) && !(views[size_t(c.agent)].style & npc::kCarCarried)))) {      // (a wreck's model goes up onto the truck with it: works_world.cpp)
             c.agent = -1;
             c.car->snd_running = false;

@@ -3739,7 +3739,12 @@ home, leave the world at the garage when no player is within 160 m. How long eac
 - **Shown** as the NPC world's cars and people: views `kMaxAgents + 2k` (car) and `+ 2k + 1` (driver); `View::id` and
   `View::car` are two bytes, "no car" is `npc::kNoCar`. Car models lent to NPC cars come from two pools (jeep.cpp `npc_cars_init`): 40 for cars that move (`VIBE_NPC_CAR_POOL`)
   and 142 for cars that stand (`VIBE_NPC_PARKED_POOL`, 150 asked; no trucks or ambulances) - a parked car is posed once
-  when lent and then left alone (its parts keep their matrices, go through the mesh-part path: GPU culling, levels of
+  when lent and then left alone. **2026-12-14 (the owner: "cars change when pedestrians step in")**: a parked car that
+  drives off KEEPS its model - the entry joins the moving pool and a free moving model takes its place among the
+  standing (`npc/car_pool.h`, test `[carpool]`; log `[carpool]` with `VIBE_LOG_COMMUTE`). Before, the model was let go
+  and another picked: dents reset, and another kind when every model of its own was lent. And a car the player steps
+  into keeps the paint of the model it was shown with (`npc_car_make`: not repainted from the wire's re-kinded look;
+  `VIBE_TEST_ENTER_FRAMES`) (its parts keep their matrices, go through the mesh-part path: GPU culling, levels of
   detail, batched draws). At the car park view all 97 standing cars within 700 m were drawn (87 from the standing
   pool). In the ray-traced set a standing car is only within 60 m of the eye, only its body and only for shadow rays
   (rt.cpp "PARKED NPC CARS"; `VIBE_RT_PARKED_ALL=1` the old way): with all of their ~20 overlapping parts in it the
