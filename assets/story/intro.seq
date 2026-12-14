@@ -116,8 +116,11 @@ shot 28.3
 #      crosses the picture right to left between, 60 m off (a fifth of its width), and the lens slides 24 m south along the road for parallax ----
 #      ROUND 9: the rocket read pale grey - a dark silhouette now: the sun 3 degrees up right behind it (280), less haze (at 245 m the
 #      haze's glow made it pale), the shot's key and fill low; a little to the right (the pylons stay at the left edge).
-env at 33.4 hour 7.0 sun 3 280 clouds 0.04 haze 0.9 dry exposure -1.1
-shot 33.4 key 0.3 fill 0.25
+#      ROUND 15 (the owner: "slightly more tone, maybe the sun a bit lower"): the sun 1.8 degrees up (was 3) - longer, warmer
+#      light, the rocket and gantry darker against it; the shot's own grade (`grade`, new): warmer, more saturated, a stronger
+#      split (cool shadows, warm highlights); the exposure up 0.2 so the bus on the road still reads.
+env at 33.4 hour 7.0 sun 1.8 280 clouds 0.04 haze 0.9 dry exposure -0.9
+shot 33.4 key 0.3 fill 0.25 grade 0.25 1.15 0.6
   key 33.4 pos @pad 245 10 -45    look @pad 0 30 -18   mm 24
   key 38.5 pos @pad 245 10.5 -66  look @pad 0 30 -26   mm 24
 # the dip to black is the rest of the journey; the picture comes back in the tower's car park
@@ -241,9 +244,11 @@ shot 80.25 fill 0.7
   key 80.25 pos @tower -55.55 1.60 14.35  look @tower -59.85 2.05 11.8   mm 32 focus @ritler fstop 2.8
   key 80.6 pos @tower -55.6 1.60 14.3   look @tower -59.9 2.10 11.7   mm 32 focus @ritler fstop 2.8
 # ---- shot 19: IN (35 mm) - from the lobby, square to the lift: he steps into the car; its doors close on him ----
+#      ROUND 15 (the owner: "When Ritler walks inside the elevator the movements are super bad. Maybe shoot it without showing
+#      the feet"): 55 mm from 1.75 m - the picture's foot is at his hips as he walks in and turns to the panel.
 shot 80.6 fill 0.8
-  key 80.6 pos @tower -54.2 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.5 fstop 4
-  key 83.4 pos @tower -54.5 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.2 fstop 4
+  key 80.6 pos @tower -54.2 1.75 11.9   look @tower -61.35 1.62 11.4   mm 55 focus 5.5 fstop 4
+  key 83.4 pos @tower -54.5 1.75 11.9   look @tower -61.35 1.62 11.2   mm 55 focus 5.2 fstop 4
 # ---- shot 20: THE RIDE (32 mm, f/2.8) - inside the car, by its doors: his face, eyes on the floors going by over the
 #      doors; two and a half seconds of the six ----
 #      ROUND 9: the car's ceiling light bloomed over his head - the lens is lower and looks level, 40 mm: the ceiling
@@ -265,22 +270,28 @@ env at 86.0 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
 #      ROUND 9: the lamp in the car's back mirror bloomed round his head (the exposure did not help: a mirror's image of a
 #      lamp clips at any). The lens is high now (2.4 m, over the lamp's 2.35): the lamp's image in the mirror lies over
 #      his head, not behind it, and the lens looks down at him a little.
+#      ROUND 15 (the owner: "lower the camera so Ritler walks over the camera; that's a cool shot"): the lens ON THE CARPET,
+#      15 cm up, 20 mm, a hand's width beside his line, 6.3 m from the car - looking up the corridor at the lift's doors and
+#      the lit ceiling: the doors open, he steps out toward it and walks over it (about 91.0); the cut on his stride (91.6).
 shot 86.0 fill 0.8
-  key 86.0 pos @tower -55.2 134.62 11.5   look @tower -61.0 133.75 11.4   mm 28 focus @ritler fstop 4
-  key 91.6 pos @tower -52.3 134.50 11.5   look @tower -56.5 133.55 11.4   mm 28 focus @ritler fstop 4
+  key 86.0 pos @tower -55.05 132.37 11.25   look @tower -61.0 133.30 11.4   mm 20 focus @ritler fstop 4
+  key 91.6 pos @tower -55.05 132.37 11.25   look @tower -61.0 133.30 11.4   mm 20 focus @ritler fstop 4
 # ---- shot 22: HIS DOOR (28 mm) - from inside the apartment: the door opens and he comes in ----
 #      ROUND 9: it is a pair of leaves that swing in to both sides (tower.doors: hinges at x -54.8 and -53.2); from off the
 #      axis one leaf stood between the lens and him. Now on the doorway's axis: the leaves open away to both sides of the
 #      picture and he walks down the middle toward the lens, which backs off before him.
-env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
+# (round 15: with the tower's daylight in the window bays the apartment is bright - its walls clipped white)
+env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.4
 shot 91.6 fill 0.8
   key 91.6 pos @tower -54.0 133.65 16.4   look @tower -54.0 133.45 12.0   mm 28 focus @ritler fstop 4
   key 95.2 pos @tower -54.0 133.65 18.8   look @tower -54.0 133.40 14.5   mm 28 focus @ritler fstop 4
 # ---- shot 23: AT THE WINDOW (24 mm) - from behind him: he crosses the room to the window, the island below in the
 #      morning light; a slow push; the title; black. He plays on here, inside the apartment ----
+#      ROUND 15: he comes in on the table's east side now - the lens behind him on that line
+env at 95.2 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -0.7
 shot 95.2 fill 0.6
-  key 95.2  pos @tower -55.0 133.90 15.4   look @tower -49.0 132.60 25.0   mm 24
-  key 104.0 pos @tower -54.0 133.85 17.4   look @tower -48.6 132.50 25.4   mm 24
+  key 95.2  pos @tower -51.6 133.90 14.6   look @tower -50.0 132.60 25.0   mm 24
+  key 104.0 pos @tower -51.3 133.85 16.6   look @tower -49.8 132.50 25.4   mm 24
 card 99.8 104.4 1.5 VIBE
 fade 103.0 1.4 black out
 handover @tower -50.9 132.22 21.6 yaw 31
@@ -304,7 +315,10 @@ actor busc bus road course 1.7 -305 -62 by fuel speed 24 start 23.3
 actor bus3 bus path @tower 6.25 0 13.05 @tower 6.25 0 -66 speed 8 start 38.5
   act 38.5 dust 0
   act 38.9 speed 0 1.8
-  act 42.0 doors 1
+# (round 15, the owner: "The door of the bus opens instantly. Also weird.") the doors open as it comes to rest (41.6), with a
+# pneumatic hiss (assets/story/bus_hiss.ogg, made with ffmpeg); their leaves still jump open - the model has both leaves in
+# one mesh (assets/bus/door_open / door_shut), so they cannot slide yet
+  act 41.6 doors 1
   act 47.0 doors 0
   act 47.3 speed 8 3.0
 # (round 6) her saloon ALONE in the bay under the west lamp, its nose to the south kerb; the covered shape beside its
@@ -371,7 +385,7 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
 #  from the cut, and a turn to the panel inside)
   act 80.1 step_out @tower -59.3 0.22 11.4 yaw -90 0.5
   act 80.6 walk 2.0 1.6 moving
-  act 82.3 step_out @tower -60.24 0.22 10.79 yaw 180 1.0
+  act 82.3 step_out @tower -60.24 0.22 10.79 yaw 180 1.4
   act 83.7 press car_button_33
   act 84.4 door lift_car close
   act 84.7 gaze 0 16 0.5
@@ -383,11 +397,16 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 91.4 door apartment_door open
   act 91.6 stand @tower -54.0 132.22 10.6 yaw 0
   act 91.6 walk 6.5 4.2 moving
-  act 95.2 stand @tower -53.6 132.22 16.8 yaw 31
-  act 95.2 walk 5.4 3.8 moving
-# THE BAG SET DOWN in the apartment (round 11, the arms' fix c49625a2): he stops by the window at (-50.82, 21.43) (99.0);
-# the bag goes 0.45 m to his right, beside his right foot, along his way
-  act 99.4 put_down @tower -50.43 132.22 21.20 yaw 31
+# ROUND 15 (the owner: "When Ritler walks inside his room, he walks through the table"): his straight line to the window
+# crossed the dining table (tower.col: x -52.80 .. -51.30, z 17.70 .. 18.60 in the scene's frame) and passed the desk
+# (x -54.20 .. -52.60, z 20.89 .. 21.64). A scene walk is straight, so the turn is at the cut (95.2): in the window shot he
+# walks from beside the dresser up the table's east side (x -50.7 .. -50.9: 0.4 m clear of it, 2.3 m of the bed) to
+# the window, at the same pace.
+  act 95.2 stand @tower -50.7 132.22 16.9 yaw -2.5
+  act 95.2 walk 4.5 3.2 moving
+# THE BAG SET DOWN by the window (round 11, the arms' fix c49625a2): he stops at (-50.9, 21.4) (98.4); the bag goes 0.45 m
+# to his right, beside his right foot
+  act 99.4 put_down @tower -50.45 132.22 21.42 yaw 0
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
@@ -428,6 +447,8 @@ duck 16.0 0.3 fade 1.2
 music_vol 16.0 1.0 fade 1.2
 sound 16.5 assets/story/intro_voice.ogg vol 3.3
 sound 23.3 tyre_roll follow @busc vol 0.6 ref 24 loop until 33.4
+sound 41.55 assets/story/bus_hiss.ogg follow @bus3 vol 2.2
+sound 46.95 assets/story/bus_hiss.ogg follow @bus3 vol 2.0
 sound 49.95 assets/story/flash.ogg vol 2.0
 sound 53.25 assets/sounds/thunder_1.mp3 vol 1.8
 sound 60.85 assets/sounds/thunder_3.mp3 vol 2.1

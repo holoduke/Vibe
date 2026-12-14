@@ -15623,6 +15623,24 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   not clipped. The insert is from over the key, 58 mm, f/5.6, exposure -0.7. Still weak: the mesh key's 8 mm sides still glow
   round the cap; the bag's corner shows at the frame's lower right before the hand comes in; the finger is soft (motion).
 
+## The intro, round 15 (2026-12-14, agent "story2")
+
+- **Floor 33 (86.0 - 91.6)**: the lens on the carpet, 15 cm up, 20 mm, beside his line: the doors open, he walks out and over it.
+- **The lift (80.6 - 83.4)**: 55 mm from 1.75 m, the picture's foot at his hips; the turn to the panel 1.4 s.
+- **The apartment**: his straight line crossed the dining table (scene x -52.80 .. -51.30, z 17.70 .. 18.60): the turn is at
+  the 95.2 cut - in the window shot he walks up the table's east side (x -50.7 .. -50.9) to the window; the lens behind him on
+  that line. The tower's daylight (bade9146) clipped the walls: exposure -1.4 in the door shot, -0.7 at the window.
+- **The rocket shot**: the sun 1.8 degrees up (was 3); `shot .. grade <temperature> <saturation> <split tone>` (new, tests
+  `[story]`): a shot's own colour grade (`rt_.grade_*`, the player's own outside such shots) - 0.25 / 1.15 / 0.6 there.
+- **Pop-in at every cut**: `kStreamJump` 200 -> 25 m (the 76 m jump to the coast's fixed shot was not warmed). Frames every
+  0.1 s after 23.3, 28.3 and 33.4 show nothing coming in.
+- **The bus's doors**: open as it comes to rest (41.6) with a hiss (`assets/story/bus_hiss.ogg`, ffmpeg), the hiss again as
+  they shut. They still jump open: `assets/bus/door_open.mesh` / `door_shut.mesh` hold both leaves in one mesh at two places,
+  so nothing can slide them. Needed from the model (tools/bus/make_bus.py `door`): each leaf its own mesh in the SHUT place
+  (`door_leaf0.mesh`, `door_leaf1.mesh`); the engine then moves leaf 0 by u x (0.045, -0.60, 0) and leaf 1 by u x (0.09,
+  -1.20, 0) in the bus's frame, u eased over ~1.2 s (bus.cpp / rocket.cpp's bus draw; NPC buses the same).
+- Recording `build/trshot/intro_r15.mp4`; pictures `story15_lowcam.png`, `_table`, `_door`, `_rocket` (before over after).
+
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
 **1a. The "garbled grid" bank under the flyover** (`tour_a_050`; after: `terr3_ix_bank_low_after`, `terr3_ix_wall_from_highway`,

@@ -563,6 +563,27 @@ TEST_CASE("story: the player actor changes seats, stands and walks on cue", "[st
     CHECK(fade_level(I, 51.4f, c) > 0.99f);                          // white into the flashback
 }
 
+TEST_CASE("story: a shot's own colour grade (shot .. grade <temp> <sat> <split>)", "[story]") {
+    const Seq S = parse("scene t\nlength 10\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nshot 5 fill 0.4 grade 0.25 1.15 0.6\n key 5 pos 0 1 0 look 0 1 1\n");
+    for (const auto& e : S.errors) WARN(e);
+    REQUIRE(S.errors.empty());
+    REQUIRE(S.shots.size() == 2);
+    CHECK(!S.shots[0].has_grade);
+    CHECK(S.shots[1].has_grade);
+    CHECK(S.shots[1].grade_temp == 0.25f);
+    CHECK(S.shots[1].grade_sat == 1.15f);
+    CHECK(S.shots[1].grade_split == 0.6f);
+    CHECK(S.shots[1].fill == 0.4f);
+    // out of range or short: an error
+    CHECK(!parse("scene t\nlength 10\nshot 0 grade 2 1 0.5\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
+    CHECK(!parse("scene t\nlength 10\nshot 0 grade 0.2 1\n key 0 pos 0 1 0 look 0 1 1\n").errors.empty());
+    // the intro's rocket shot has one
+    const Seq I = parse(read("assets/story/intro.seq"));
+    bool rocket = false;
+    for (const Shot& H : I.shots) if (H.t == 33.4f) rocket = H.has_grade;
+    CHECK(rocket);
+}
+
 TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the intro's walks are in motion at their cuts", "[story]") {
     const Seq S = parse("scene t\nlength 30\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor r player at 0 0 0\n"
                         " act 1 stand 0 0 0\n act 2 walk 6 4 moving\n");

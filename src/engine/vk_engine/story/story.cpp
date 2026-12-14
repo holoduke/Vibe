@@ -63,7 +63,7 @@ namespace film = game::film;
 namespace {
 constexpr float kPreroll = 4.0f;         // black at the start while the place streams in, its grass included (the clock held at 0)
 constexpr float kStreamLead = 3.0f;      // (round 10) seconds before a cut to a far place that the streams load round its lens
-constexpr float kStreamJump = 200.0f;    // ... "far": the next shot's lens this many metres from this one's
+constexpr float kStreamJump = 25.0f;     // ... "far": the next shot's lens this many metres from this one's (round 15: 200 left the 76 m jump to the coast's fixed shot unwarmed - its rocks came in)
 std::string read_text(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return {};
@@ -619,6 +619,12 @@ void VulkanEngine::story_tick(float dt) {
     });
     if (S.cam.valid) {
         if (S.cam.shot != S.last_shot) { prev_view_proj_valid_ = false; S.last_shot = S.cam.shot; }    // (a cut: no history across it)
+        // (round 15) a shot's own colour grade (`shot .. grade <temp> <sat> <split>`), else the player's own (saved_rt)
+        if (const st::Shot* gs = S.cam.shot >= 0 && size_t(S.cam.shot) < S.seq.shots.size() ? &S.seq.shots[size_t(S.cam.shot)] : nullptr; gs && gs->has_grade) {
+            rt_.grade_temperature = gs->grade_temp; rt_.grade_saturation = gs->grade_sat; rt_.grade_split_tone = gs->grade_split;
+        } else {
+            rt_.grade_temperature = S.saved_rt.grade_temperature; rt_.grade_saturation = S.saved_rt.grade_saturation; rt_.grade_split_tone = S.saved_rt.grade_split_tone;
+        }
         glm::vec3 eye = S.cam.eye, fwd = S.cam.target - S.cam.eye;
         fwd = glm::length(fwd) > 1e-4f ? glm::normalize(fwd) : glm::vec3(0.0f, 0.0f, -1.0f);
         float roll = 0.0f;

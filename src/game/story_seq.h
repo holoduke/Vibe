@@ -29,7 +29,7 @@
 //   card <t0> <t1> <fade s> [typed <chars/s>] <text ...>  a title card, bottom left above the lower bar; `typed`: it
 //                                      appears as if typed - letter by letter behind a cursor, an uneven hand
 //                                      (typed_times), a key's click each (the engine: assets/story/keys/)
-//   shot <t> [handheld <amount>] [smooth] [back <k> <az> <elev>] [key <k>] [fill <k>]     a cut; the keys that follow belong to it. back: this
+//   shot <t> [handheld <amount>] [smooth] [back <k> <az> <elev>] [key <k>] [fill <k>] [grade <temp> <sat> <split>]     a cut; the keys that follow belong to it. back: this
 //                                      shot's own second low light on the stone (strength, where it stands: degrees from the
 //                                      anchor's forward + to the right, degrees over the horizon): the subject's long shadow
 //                                      key / fill: the key's / the fill's strength in this shot (instead of `look key` / `look fill`)
@@ -116,6 +116,8 @@ struct Shot {
     float back = 0.0f, back_az = 0.0f, back_el = 10.0f;      // this shot's back light on the stone: strength, where it stands (degrees from the anchor's forward, + to the right; over the horizon)
     float key = -1.0f;                // >= 0: the key's strength (`look key`) in this shot
     float fill = -1.0f;               // >= 0: the fill's strength (`look fill`) in this shot
+    bool has_grade = false;           // (round 15) `grade <temperature> <saturation> <split tone>`: this shot's colour grade
+    float grade_temp = 0.0f, grade_sat = 1.0f, grade_split = 0.0f;      // (temperature -1 cool .. +1 warm; saturation x; split tone 0 .. 1: cool shadows, warm highlights)
     std::vector<CamKey> keys;
 };
 
@@ -287,6 +289,11 @@ inline Seq parse(const std::string& text) {
                 else if (w[i] == "back" && i + 3 < w.size() && num(w[i + 1], b) && num(w[i + 2], H.back_az) && num(w[i + 3], H.back_el)) { H.back = b; i += 3; }
                 else if (w[i] == "key" && i + 1 < w.size() && num(w[i + 1], b) && b >= 0.0f) { H.key = b; ++i; }
                 else if (w[i] == "fill" && i + 1 < w.size() && num(w[i + 1], b) && b >= 0.0f) { H.fill = b; ++i; }
+                else if (w[i] == "grade" && i + 3 < w.size() && num(w[i + 1], H.grade_temp) && num(w[i + 2], H.grade_sat) && num(w[i + 3], H.grade_split)) {
+                    H.has_grade = H.grade_temp >= -1.0f && H.grade_temp <= 1.0f && H.grade_sat >= 0.0f && H.grade_sat <= 2.0f && H.grade_split >= 0.0f && H.grade_split <= 1.0f;
+                    if (!H.has_grade) err("shot grade: <temperature -1..1> <saturation 0..2> <split tone 0..1>");
+                    i += 3;
+                }
                 else err("shot: unknown '" + w[i] + "'");
             }
             S.shots.push_back(H);
