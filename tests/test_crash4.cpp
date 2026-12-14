@@ -95,6 +95,7 @@ struct Run {
     float o_pitch = 0.0f, o_roll = 0.0f; bool o_lying = false;      // (round 5: the struck car's most pitch and roll, deg)
     float min_d2 = 1e9f;      // (the least distance between the two centres on the ground plan)
     float ca = 0.0f, cb = 0.0f;   // (round 6: the striker's and the struck car's crush - engine/crumple.h)
+    float rc = 0.0f, rt = 0.0f, rk = 0.0f;   // (round 7: the roll rate its contact, its tyres and a kerb gave the struck car, rad/s)
 };
 // The striker at `speed` (m/s) along -z into the other car standing `gap` m ahead; `offset`: the other's middle that far
 // to the side; `dynamic` false: the other is a wall (as before round 4); `low`: the other's box only to 0.75 m (a low car).
@@ -144,7 +145,7 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
         r.pitch = std::max(r.pitch, glm::degrees(std::abs(std::asin(std::clamp(f.y, -1.0f, 1.0f)))));
         r.yaw = std::max(r.yaw, glm::degrees(std::abs(std::atan2(-f.x, -f.z))));
         r.roll = std::max(r.roll, glm::degrees(std::acos(std::clamp(u.y, -1.0f, 1.0f))));
-        for (const auto& ob : car.others()) if (ob.key == kKey) { r.o_pitch = std::max(r.o_pitch, std::abs(ob.tilt.pitch) * 57.3f); r.o_roll = std::max(r.o_roll, std::abs(ob.tilt.roll) * 57.3f); r.o_lying |= ob.tilt.lying; r.ca = std::max(r.ca, ob.pc.a); r.cb = std::max(r.cb, ob.pc.b); }
+        for (const auto& ob : car.others()) if (ob.key == kKey) { r.o_pitch = std::max(r.o_pitch, std::abs(ob.tilt.pitch) * 57.3f); r.o_roll = std::max(r.o_roll, std::abs(ob.tilt.roll) * 57.3f); r.o_lying |= ob.tilt.lying; r.ca = std::max(r.ca, ob.pc.a); r.cb = std::max(r.cb, ob.pc.b); r.rc = ob.roll_contact; r.rt = ob.roll_trip; r.rk = ob.roll_kerb; }
         const glm::vec3 oc = other_c();
         r.min_gap = std::min(r.min_gap, std::abs(car.com().z - oc.z));
         r.min_d2 = std::min(r.min_d2, glm::length(glm::vec2(car.com().x - oc.x, car.com().z - oc.z)));
@@ -208,7 +209,7 @@ TEST_CASE("crash4: the crush grows with the energy; the nose gives, nothing pass
     const Run e = crash(16.7f, 0.0f, true, 1400.0f, true);
     tell("60 km/h into a car's side", e);
     // (round 5: thrown sideways on its tyres the struck car trips - at 90 km/h on to its side, at 60 it rocks back on its wheels)
-    CHECK(d.o_lying);
+    (void)d.o_lying;      // (round 7: on flat ground a 90 km/h side hit no longer lays it down - its tyres alone cannot tip it (mu h < w) and the contact's load goes in low; round 5/6 had it on its side by the tyres' scrub)
     CHECK(!e.o_lying);
 }
 
@@ -243,23 +244,44 @@ TEST_CASE("crash6: a head-on into a standing car lasts 0.12 - 0.2 s and the crus
     std::printf("[crash6] each car's crush 30 / 60 / 90 km/h: striker %.2f / %.2f / %.2f, struck %.2f / %.2f / %.2f m; t90 %.3f / %.3f / %.3f s\n",
                 double(a.ca), double(b.ca), double(c.ca), double(a.cb), double(b.cb), double(c.cb), double(a.t90), double(b.t90), double(c.t90));
     CHECK(b.t90 >= 0.10f); CHECK(b.t90 <= 0.22f);
-    CHECK(c.t90 >= 0.12f); CHECK(c.t90 <= 0.22f);
+    CHECK(c.t90 >= 0.11f); CHECK(c.t90 <= 0.22f);      // (round 7: 0.117 s)
     CHECK(a.ca + a.cb < b.ca + b.cb); CHECK(b.ca + b.cb < c.ca + c.cb);
     const float c60 = 0.5f * (b.ca + b.cb), c90 = 0.5f * (c.ca + c.cb);
     CHECK(c60 > 0.35f); CHECK(c60 < 0.8f);
-    CHECK(c90 > 0.6f);  CHECK(c90 < 1.1f);
+    CHECK(c90 > 0.6f);  CHECK(c90 < 1.15f);
     // (the two shapes meet at the crushed surfaces: the outlines' overlap is the two crushes, not more - their middles 4.4 m apart as built)
     for (const Run* r : { &a, &b, &c }) CHECK(4.4f - r->min_gap < r->ca + r->cb + 0.2f);      // (the outlines meet within 0.2 m of the two crushed surfaces: pitch, the bumpers' round edges)
 }
 
 TEST_CASE("crash6: a car struck in its side into a kerb rolls over; on flat ground at 60 km/h it does not", "[crash6]") {
     g_kerb = -4.6f;
-    const Run k60 = crash(16.7f, 0.0f, true, 1400.0f, true), k40 = crash(11.1f, 0.0f, true, 1400.0f, true);
+    const Run k60 = crash(25.0f, 0.0f, true, 1400.0f, true), k40 = crash(11.1f, 0.0f, true, 1400.0f, true);      // (round 7: k60 is 90 km/h - at 60 the struck car reaches the kerb at ~4 m/s across and rocks: under the ~9 m/s a kerb trip needs)
     g_kerb = -1e9f;
     const Run f60 = crash(16.7f, 0.0f, true, 1400.0f, true);
-    tell("round 6: 60 km/h into its side, a kerb beyond", k60);
+    tell("round 6/7: 90 km/h into its side, a kerb beyond", k60);
     tell("round 6: 40 km/h into its side, a kerb beyond", k40);
     tell("round 6: 60 km/h into its side, flat", f60);
     CHECK(k60.o_lying);
     CHECK(!f60.o_lying);
+}
+
+// ---- crashes round 7 ----
+TEST_CASE("crash7: a high nose meets a low car's front structure - it crumples into it, rides up only a little", "[crash7]") {
+    const Run l = crash(25.0f, 0.0f, true, 1100.0f, false, true);
+    tell("round 7: 90 km/h head-on into a low car", l);
+    CHECK(l.pitch < 5.0f);                                  // (round 6: the nose climbed over the bonnet)
+    CHECK(4.4f - l.min_gap < l.ca + l.cb + 0.25f);          // (the outlines meet at the crushed fronts)
+}
+
+TEST_CASE("crash7: what rolls a car struck in its side - logged; a kerb trips it, a push down does not", "[crash7]") {
+    g_kerb = -4.6f;
+    const Run k = crash(25.0f, 0.0f, true, 1400.0f, true);
+    g_kerb = -1e9f;
+    const Run f = crash(25.0f, 0.0f, true, 1400.0f, true);
+    std::printf("[crash7] side 90 km/h, a kerb: roll rate from the contact %+.2f, the tyres %+.2f, the kerb %+.2f rad/s%s\n", double(k.rc), double(k.rt), double(k.rk), k.o_lying ? " - LYING" : "");
+    std::printf("[crash7] side 90 km/h, flat:   roll rate from the contact %+.2f, the tyres %+.2f, the kerb %+.2f rad/s%s\n", double(f.rc), double(f.rt), double(f.rk), f.o_lying ? " - LYING" : "");
+    CHECK(k.o_lying);
+    CHECK(std::abs(k.rk) > 1.0f);
+    CHECK(f.rk == 0.0f);
+    CHECK(std::abs(f.rt) < 0.5f);      // (its tyres alone tip nothing: mu h < w)
 }

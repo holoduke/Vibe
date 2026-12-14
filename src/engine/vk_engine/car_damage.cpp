@@ -589,6 +589,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (auto* C = X.car(*jeep_, true); C && !C->morph_pending && local.size() == C->st.cage.pos.size() && rest.size() == C->st.cage.beams.size()) {
                 C->st.cage.pos = local;
                 for (size_t b = 0; b < rest.size(); ++b) C->st.cage.beams[b].rest = rest[b];
+                { const glm::vec3 wp[4] = { jeep_->wheel_pos[0], jeep_->wheel_pos[1], jeep_->wheel_pos[2], jeep_->wheel_pos[3] }; car_damage::align_from_bend(C->st, wp); }      // (round 7: the bent mounts turn the wheels)
                 ++C->st.gen; ++C->changes;
             }
         // (the pieces lose hit points by the beams' overload round them - as the studied car's parts do)

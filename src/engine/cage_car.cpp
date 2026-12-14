@@ -612,9 +612,14 @@ void Car::step(float dt, World& world) {
     //  body goes on over them: car_tilt::kerb_trip. The ground is asked under its leading wheel line and a little beyond, once a step)
     for (size_t o = 0; o < others_.size(); ++o) {
         OtherBody& B = others_[o];
-        if (B.tripped || B.tilt.lying) continue;
+        if (B.tilt.lying) continue;
         const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
         const float vl = glm::dot(B.v, ax);
+        if (B.tripped) {      // (round 7: its wheels held at the kerb - what still pushes it across goes into the roll about them, step by step)
+            if (vl * B.trip_dir > 0.5f && std::abs(B.tilt.roll) < 0.5f) {      // (until its wheels on that side are off the ground: then it goes over by what it has)
+                const float w0 = B.tilt.wr; B.v += ax * (car_tilt::kerb_trip(B.tilt, B.tcar, vl, 0.5f) - vl); B.roll_kerb += B.tilt.wr - w0; }
+            continue;
+        }
         if (std::abs(vl) < car_tilt::kKerbSpeed) continue;
         const float sd = vl > 0.0f ? 1.0f : -1.0f;
         const glm::vec3 base = oc_[o] + org_ - glm::vec3(0.0f, B.tcar.com_h, 0.0f);
@@ -625,7 +630,7 @@ void Car::step(float dt, World& world) {
             if (world.ray(foot + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f, t0, n0) && world.ray(ahead + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f, t1, n1))
                 step_up = std::max(step_up, t0 - t1);
         }
-        if (step_up > car_tilt::kKerbStep) { B.v += ax * (car_tilt::kerb_trip(B.tilt, B.tcar, vl) - vl); B.tripped = true; }
+        if (step_up > car_tilt::kKerbStep) { const float w0 = B.tilt.wr; B.v += ax * (car_tilt::kerb_trip(B.tilt, B.tcar, vl) - vl); B.tripped = true; B.trip_dir = vl > 0.0f ? 1.0f : -1.0f; B.roll_kerb += B.tilt.wr - w0; }
     }
     const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
     const float h = dt / float(n_sub);
@@ -642,7 +647,7 @@ void Car::step(float dt, World& world) {
         P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
         P->crushed = B.crushed; P->unload = B.unload;
         P->tilt = B.tilt;
-        P->crush_a = B.pc.a; P->crush_b = B.pc.b;
+        P->crush_a = B.pc.a; P->crush_b = B.pc.b; P->roll_contact = B.roll_contact; P->roll_trip = B.roll_trip; P->roll_kerb = B.roll_kerb;
         {   // (round 6: where the contact on it is, and its way into it)
             glm::vec3 a(0.0f), n(0.0f); int c = 0;
             for (const CContact& k : cc_) if (k.dyn == int(o)) { a += other_q(k); n -= k.n; ++c; }
@@ -674,6 +679,16 @@ void Car::step(float dt, World& world) {
 
 static const float kRamp = [] { const char* e = std::getenv("VIBE_CRASH_RAMP"); return e ? float(std::atof(e)) : 0.6f; }();      // VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 0 none) - crashes round 4; round 6: 0.6 (31 degrees) the default, 1 before - the crush lasts longer now and a high nose climbed right on to a low car
 
+// (round 7: a car's front structure reaches kStructOver over its centre of mass - about its bonnet line; a high nose meeting it rides up
+//  kStructRide (tan) at most. VIBE_CRASH_OLD_RAMP=1: round 6's ramp everywhere)
+static constexpr float kStructOver = 0.30f, kStructRide = 0.12f;
+static bool old_ramp() { static const bool o = [] { const char* e = std::getenv("VIBE_CRASH_OLD_RAMP"); return e && e[0] == '1'; }(); return o; }      // VIBE_CRASH_OLD_RAMP=1: no front structure in a car-to-car contact - the crushed-metal ramp everywhere, as round 6
+// (round 7: WHERE A CRASH'S LOAD GOES IN, for its moments on the struck car: through its stiff structure - bumper beam, rails, sill, floor -,
+//  low; its upper panels and glass carry little. A contact high on its door or bonnet tipped it as if the whole load went in there: a
+//  60 km/h side hit rolled a car on flat ground at 9 rad/s from the contact alone (the [crash7] roll log), a head-on pitched it 25
+//  degrees. The arm's height is held between its sill (0.3 m over the ground) and 0.15 m over its centre of mass.)
+static glm::vec3 load_arm(glm::vec3 r, const OtherBody& B) { r.y = std::clamp(r.y, 0.3f - B.tcar.com_h, 0.15f); return r; }
+
 glm::vec3 Car::other_q(const CContact& c) const {
     const OtherBody& B = others_[size_t(c.dyn)];
     const float cy = std::cos(B.yaw), sy = std::sin(B.yaw);
@@ -702,7 +717,7 @@ void Car::substep(float h) {
     for (OtherBody& B : others_) {      // (round 5: its tyres scrub its sideways slide and trip it - car_tilt::trip; car_slide's scrub, 8 m/s2)
         const glm::vec3 ax = B.axis_of(B.right0);
         const float vl = glm::dot(B.v, ax);
-        B.v += ax * (car_tilt::trip(B.tilt, B.tcar, vl, h, car_tilt::kSlideMu) - vl);      // (car_slide's 8 m/s2 - car_tilt::kSlideMu)
+        const float w0 = B.tilt.wr; B.v += ax * (car_tilt::trip(B.tilt, B.tcar, vl, h, car_tilt::kSlideMu) - vl); B.roll_trip += B.tilt.wr - w0;      // (car_slide's 8 m/s2 - car_tilt::kSlideMu)
     }
     for (OtherBody& B : others_) {      // (loading while the two close along the crash's way, unloading once they no longer do; a new approach loads again)
         if (glm::dot(B.axis, B.axis) < 0.5f) continue;
@@ -1120,11 +1135,18 @@ void Car::substep(float h) {
             //  is used up; and the deeper in, the more the crushed metal is a ramp: the normal tilted up)
             const float pen0 = -glm::dot(xc0 - q, c.n);
             c.nd = c.n;
-            if (std::abs(c.n.y) < 0.5f && B.pc.b > 0.05f && B.pc.b < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.pc.b - 0.05f) / 0.35f), 0.0f));      // (round 6: by ITS crush - the metal that is crushed is its)
+            // (ROUND 7: ITS FRONT STRUCTURE - bumper beam, crash boxes, rails: an underride guard up to its bonnet line, struct_top above its
+            //  ground, kStructOver over its centre of mass - holds a higher nose: the contact there is turned to the crash's way, the nose
+            //  crumples into it and rides up a little (kStructRide). Over it - the bonnet, the windscreen - the crushed metal is a ramp as before.
+            //  Round 6: a jeep's nose climbed every low car it met head-on, 0.2 - 0.4 m up, and lay 1 - 1.3 m into it.)
+            const float hq = other_q(c).y - oc_[size_t(c.dyn)].y + B.tcar.com_h;
+            const bool structure = !old_ramp() && hq < B.tcar.com_h + kStructOver;
+            if (structure && !B.unload && glm::dot(B.axis, B.axis) > 0.5f && (c.n.y >= 0.5f || std::abs(c.n.y) < 0.5f)) c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, kStructRide, 0.0f));
+            else if (std::abs(c.n.y) < 0.5f && B.pc.b > 0.05f && B.pc.b < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.pc.b - 0.05f) / 0.35f), 0.0f));      // (round 6: by ITS crush - the metal that is crushed is its)
             // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
             //  shapes is upward: the striker stood on it and slid in over it, 2026-12-14 run crash4_dbg - is the crushed metal it climbs:
             //  a ramp at 30 degrees against the crash's way (45 drove a 90 km/h nose right over a low car). It pushes the other along and lifts the climber - an override)
-            if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
+            if (!structure && c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
                 c.nd = B.pc.b < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
             const glm::vec3 nn = c.nd;
             // (round 5: an UPWARD contact turned to the crash's way has its point on the top face, at the cage point's own place - a
@@ -1153,9 +1175,10 @@ void Car::substep(float h) {
             const float dyaw = -lam * s / B.inertia;
             oc_[size_t(c.dyn)] += dc; B.yaw += dyaw;
             {   // (round 5: the contact's moment about its centre tips it - pitch about its width, roll about its length)
-                const glm::vec3 L = glm::cross(q - oc_[size_t(c.dyn)], -nn * (lam / h));
+                glm::vec3 F = -nn * (lam / h); F.y = 0.0f;      // (round 7: the up and down of the contact is its tyres' and the ground's - the plate takes none of it, so its moment had no mass against it: a contact under its sill lifted a 60 km/h side hit over at 9 rad/s)
+                const glm::vec3 L = glm::cross(load_arm(q - oc_[size_t(c.dyn)], B), F);
                 const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
-                car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az));
+                { const float w0 = B.tilt.wr; car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az)); B.roll_contact += B.tilt.wr - w0; }
             }
             B.v += dc / h; B.w += dyaw / h;
             corr[k] = lam * den;
@@ -1212,9 +1235,9 @@ void Car::substep(float h) {
             B.v -= glm::vec3(P.x, 0.0f, P.z) / B.mass;
             B.w -= (r.z * P.x - r.x * P.z) / B.inertia;
             {
-                const glm::vec3 L = glm::cross(other_q(c) - oc_[size_t(c.dyn)], -P);
+                const glm::vec3 L = glm::cross(load_arm(other_q(c) - oc_[size_t(c.dyn)], B), glm::vec3(-P.x, 0.0f, -P.z));      // (round 7: as above - the vertical is its tyres')
                 const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
-                car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az));
+                { const float w0 = B.tilt.wr; car_tilt::impulse(B.tilt, B.tcar, glm::dot(L, ax), glm::dot(L, az)); B.roll_contact += B.tilt.wr - w0; }
             }
             continue;
         }

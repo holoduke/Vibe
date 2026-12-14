@@ -92,7 +92,11 @@ inline float trip(State& s, const Car& c, float v_lat, float dt, float mu = kScr
     const float dv = std::min(std::abs(v_lat), mu * kG * dt);
     // (the force on the tyres is against the slide; about the centre, which is com_h above them, it turns the top TOWARD the slide:
     //  sliding toward +x the top goes to +x - roll about +z negative)
-    impulse(s, c, 0.0f, -std::copysign(c.mass * dv * c.com_h, v_lat));
+    // (round 7: only what its weight cannot hold. Its tyres' scrub at the ground tips it only if mu h > w - the static stability
+    //  factor: a saloon needs 1.4 g across, a tyre gives at most ~0.9 -; below that the weight shifts to the outer wheels and holds it.
+    //  Round 5 put the whole scrub into the roll: a 90 km/h side hit on flat ground rolled a car over by its tyres alone, 11 rad/s.)
+    const float over = std::max(0.0f, 1.0f - c.half_track / std::max(mu * c.com_h, 1e-3f));
+    impulse(s, c, 0.0f, -std::copysign(c.mass * dv * c.com_h * over, v_lat));
     return v_lat - std::copysign(dv, v_lat);
 }
 // ROUND 6: the scrub of a struck car's tyres sliding sideways (the plate in the cage's solve).
@@ -102,8 +106,8 @@ constexpr float kSlideMu = 8.0f / kG;      // (0.85 was tried: a 60 km/h side hi
 // line), so it turns at m v h / I about it and its centre goes on at that turn's speed. A saloon goes over from ~9 m/s across
 // (33 km/h; its suspension takes some first) - a tripped roll-over. Returns the speed across it after; gives the roll.
 constexpr float kKerbStep = 0.07f, kKerbSpeed = 3.0f;
-inline float kerb_trip(State& s, const Car& c, float v_lat) {
-    if (s.lying || std::abs(v_lat) < kKerbSpeed) return v_lat;
+inline float kerb_trip(State& s, const Car& c, float v_lat, float min_v = kKerbSpeed) {      // (round 7: min_v - a car already held at the kerb by its wheels: every push across after it goes into the roll too)
+    if (s.lying || std::abs(v_lat) < min_v) return v_lat;
     const float I = inertia(c, true);
     const float w = c.mass * std::abs(v_lat) * c.com_h / I;
     s.wr += -std::copysign(w, v_lat);

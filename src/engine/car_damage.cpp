@@ -367,6 +367,25 @@ float toe(const Cage& c, glm::vec3 wheel) {
     return std::clamp(0.3f * a, -0.035f, 0.035f);
 }
 
+void align_from_bend(State& s, const glm::vec3 wheel[4]) {
+    const Cage& c = s.cage;
+    if (!c.valid() || c.stations < 2) return;
+    for (int w = 0; w < 4; ++w) {
+        int best = 0;
+        for (int st = 1; st < c.stations; ++st)
+            if (std::abs(c.rest[size_t(4 * st)].z - wheel[w].z) < std::abs(c.rest[size_t(4 * best)].z - wheel[w].z)) best = st;
+        const int side = wheel[w].x < 0.0f ? 0 : 1;
+        const size_t lo = size_t(4 * best + side), hi = size_t(4 * best + 2 + side);
+        const float dlo = c.pos[lo].x - c.rest[lo].x, dhi = c.pos[hi].x - c.rest[hi].x;
+        const float hgt = std::max(c.rest[hi].y - c.rest[lo].y, 0.2f);
+        // (camber +: its top leans to the right - the bottom pushed left of the top)
+        const float cam = std::clamp(std::atan2(dhi - dlo, hgt), -car_deform::kMaxCamber, car_deform::kMaxCamber);
+        const float t = std::clamp(4.0f * toe(c, wheel[w]), -car_deform::kMaxToe, car_deform::kMaxToe);      // (toe() is the steering's share, 0.3 of the angle: the wheel itself turns by all of it)
+        if (std::abs(cam) > std::abs(s.align[w].camber) + 0.005f) s.align[w].camber = cam;
+        if (std::abs(t) > std::abs(s.align[w].toe) + 0.005f) s.align[w].toe = t;
+    }
+}
+
 // ---- A CAR'S DAMAGE
 void State::reset(const Cage& built) {
     cage = built;

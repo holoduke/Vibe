@@ -27,8 +27,8 @@ TEST_CASE("crash6: a crumple zone folds progressively, bottoms out, then holds",
         float c = 0.0f; while (crumple::energy(z, c) < e && c < 2.0f) c += 0.01f;
         std::printf("[crash6] one zone's crush for %.0f km/h into a standing equal car: %.2f m\n", double(kmh), double(c));
         if (kmh == 30.0f) { CHECK(c > 0.15f); CHECK(c < 0.4f); }
-        if (kmh == 60.0f) { CHECK(c > 0.45f); CHECK(c < 0.7f); }
-        if (kmh == 90.0f) { CHECK(c > 0.75f); CHECK(c < 1.0f); }
+        if (kmh == 60.0f) { CHECK(c > 0.45f); CHECK(c < 0.75f); }
+        if (kmh == 90.0f) { CHECK(c > 0.75f); CHECK(c < 1.1f); }
     }
 }
 
@@ -70,4 +70,24 @@ TEST_CASE("crash6: a struck car's tilt round trip over the wire", "[crash6]") {
     s.lying = true; s.roll = 3.14159f; car_tilt_net::pack(s, a, b);
     REQUIRE(car_tilt_net::unpack(a, b, r)); CHECK(r.lying);
     a[1] = 50.0f; CHECK_FALSE(car_tilt_net::unpack(a, b, r));      // (not a tilt: the receiver keeps its own)
+}
+
+#include "engine/car_damage.h"
+#include <glm/vec3.hpp>
+TEST_CASE("crash7: a bent wheel mount turns the wheel - camber and toe from the cage", "[crash7]") {
+    std::vector<glm::vec3> pts;
+    for (int i = 0; i <= 10; ++i) for (int k = 0; k <= 22; ++k) { pts.push_back({ -0.9f + 0.18f * float(i), 0.2f, -2.2f + 0.2f * float(k) }); pts.push_back({ -0.9f + 0.18f * float(i), 1.4f, -2.2f + 0.2f * float(k) }); }
+    car_damage::State s;
+    s.cage = car_damage::build_cage(pts.data(), pts.size(), { -0.9f, 0.2f, -2.2f }, { 0.9f, 1.4f, 2.2f });
+    REQUIRE(s.cage.valid());
+    const glm::vec3 wheel[4] = { { -0.8f, 0.35f, -1.4f }, { 0.8f, 0.35f, -1.4f }, { -0.8f, 0.35f, 1.4f }, { 0.8f, 0.35f, 1.4f } };
+    car_damage::align_from_bend(s, wheel);
+    for (int w = 0; w < 4; ++w) { CHECK(s.align[w].camber == 0.0f); CHECK(s.align[w].toe == 0.0f); }
+    // (the front left's lower corner at its station pushed in 15 cm: its wheel's foot goes in - camber)
+    int best = 0; for (int st = 1; st < s.cage.stations; ++st) if (std::abs(s.cage.rest[size_t(4 * st)].z + 1.4f) < std::abs(s.cage.rest[size_t(4 * best)].z + 1.4f)) best = st;
+    s.cage.pos[size_t(4 * best)].x += 0.15f;
+    car_damage::align_from_bend(s, wheel);
+    std::printf("[crash7] the front left mount in 0.15 m at its foot: camber %.1f deg, toe %.1f deg\n", double(s.align[0].camber * 57.3f), double(s.align[0].toe * 57.3f));
+    CHECK(std::abs(s.align[0].camber) > 0.05f);
+    CHECK(s.align[1].camber == 0.0f);
 }

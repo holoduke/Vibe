@@ -22,7 +22,7 @@ namespace vibe::crumple {
 
 constexpr float kG = 9.81f;
 constexpr float kPreload = 2.0f;        // g of the car's own weight: what the bumper beam and its foam take at once
-constexpr float kRate = 149.0f;         // N/m per kg: the rails' fold (a 1400 kg car: 208 kN/m)
+constexpr float kRate = 110.0f;         // N/m per kg: the rails' fold (a 1400 kg car: 154 kN/m; round 6 had 149 - with the front structure holding a high nose (round 7) the pulse fell to 0.108 s)
 constexpr float kBottom = 8.0f;         // past the zone: that much steeper (engine block, firewall)
 constexpr float kCabin = 0.25f;         // m past the zone: the cabin - rigid
 constexpr float kSideStiff = 2.2f;      // a door against a nose

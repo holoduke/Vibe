@@ -206,6 +206,11 @@ void deform(const State& s, const std::vector<Frame>& rest_f, const std::vector<
 // How far the cage has turned a wheel (toe, radians, + = toward the right): only a little - a
 // crash bends the alignment mildly (at most 2 degrees).
 float toe(const Cage& c, glm::vec3 wheel);
+// ROUND 7: A WHEEL'S ALIGNMENT FROM THE BENT CAGE (the soft-body reference: a wheel hangs on the body's nodes, so a bent mount
+// turns it). At each wheel's station the cage's lower and upper corner on its side: pushed in at the bottom more than at the top
+// tilts the wheel (camber), the station ahead and behind pushed across differently turns it (toe). Only ever worse: what the
+// blows already knocked into s.align stays when the bend says less. `wheel`: the four wheels' middles (the car's frame).
+void align_from_bend(State& s, const glm::vec3 wheel[4]);
 
 // A HARD LANDING (2026-12-03): the car's fall was stopped by `dv` m/s within a step with wheels `mask` (bit w) on
 // the ground - over car_deform::kLandingKnock those wheels' arms bend (camber, a little toe). True: it changed.
