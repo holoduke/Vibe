@@ -2,7 +2,8 @@
 #   "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" -b --python tools/bus/make_bus.py
 # (set BUS_PREVIEW=1 to also render assets/bus/preview_front34.png / preview_rear34.png / preview_front.png /
 #  preview_rear.png of the drivable body, in the cars' material names)
-# Output (assets/bus/): bus.mesh, wheel.mesh, door_open.mesh, door_shut.mesh, stop.mesh (one block
+# Output (assets/bus/): bus.mesh, wheel.mesh, door_open.mesh, door_shut.mesh, door_leaf0.mesh,
+# door_leaf1.mesh (each leaf alone, shut), stop.mesh (one block
 # per material: "mesh <name> <triangles>", then position, normal, uv in metres per vertex), bus.blend.
 #
 # (2026-11-29, the owner: "add bus where +20 people can go inside ... make it high quality in
@@ -589,10 +590,13 @@ def wheel():
     emit_grid(P, N, cf, periodic=True)
 
 
-def door(open_):
+def door(open_, only=None):
     """The door's two leaves: the skin's own cells in the opening, given a thickness. Shut they
-    fill it; open they have slid back, one behind the other, outside the skin."""
-    for leaf in (0, 1):
+    fill it; open they have slid back, one behind the other, outside the skin. only=0/1 draws that leaf
+    alone, shut (door_leaf0/1.mesh: the two together are door_shut.mesh). Each leaf is a whole panel
+    (glass, frame, seals, handle): the game slides leaf 0 by u*(0.045, -0.60, 0) and leaf 1 by
+    u*(0.09, -1.20, 0) (Blender frame), u = 1 being door_open.mesh's leaves."""
+    for leaf in ((0, 1) if only is None else (only,)):
         lo, hi = (DOOR0, 2.65) if leaf == 0 else (2.65, DOOR1)
         def cf(i, j, lo=lo, hi=hi):
             region, s, sx, z = cell_kind(i, j)
@@ -783,6 +787,7 @@ def to_blend(col_name):
 wheel(); stats('wheel.mesh', write('wheel.mesh')); to_blend('wheel'); G.clear()
 door(True); stats('door_open.mesh', write('door_open.mesh')); G.clear()
 door(False); stats('door_shut.mesh', write('door_shut.mesh')); to_blend('door'); G.clear()
+for k in (0, 1): door(False, only=k); stats('door_leaf%d.mesh' % k, write('door_leaf%d.mesh' % k)); G.clear()
 bus()
 stats('bus.mesh', write('bus.mesh'))
 for g, v in sorted(G.items(), key=lambda kv: -len(kv[1])): print('   %-10s %6d' % (g, len(v) // 3))

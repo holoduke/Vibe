@@ -15639,6 +15639,10 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   so nothing can slide them. Needed from the model (tools/bus/make_bus.py `door`): each leaf its own mesh in the SHUT place
   (`door_leaf0.mesh`, `door_leaf1.mesh`); the engine then moves leaf 0 by u x (0.045, -0.60, 0) and leaf 1 by u x (0.09,
   -1.20, 0) in the bus's frame, u eased over ~1.2 s (bus.cpp / rocket.cpp's bus draw; NPC buses the same).
+  The model side is done (2026-12-14): make_bus.py writes `door_leaf0.mesh` / `door_leaf1.mesh` (748 triangles each, a whole
+  panel: glass, frame, seals, handle), same frame as `door_shut.mesh`; together they are door_shut.mesh vertex for vertex.
+  The shift (0.045, -0.60, 0) / (0.09, -1.20, 0) is in the Blender frame: in the game's (x, y, z) = (0.045, 0, +0.60) and
+  (0.09, 0, +1.20); slid fully they give door_open.mesh's bounds exactly (door_open.mesh has no handles; the leaves do).
 - Recording `build/trshot/intro_r15.mp4`; pictures `story15_lowcam.png`, `_table`, `_door`, `_rocket` (before over after).
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
