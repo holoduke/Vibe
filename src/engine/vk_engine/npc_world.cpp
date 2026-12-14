@@ -2455,6 +2455,12 @@ void VulkanEngine::npc_pose(float dt) {
                 fidgets = 1.0f;
                 if (at_desk) { fidgets = desk_do == 2 ? 1.0f : 0.3f; free_hands = desk_do == 2 ? 3 : desk_do == 3 ? 0 : 2; }
                 else if (v.style == 5 || v.style == 6) { fidgets = 0.3f; }      // (lying on a sunbed or a towel: the held pose, no seated clip over it)
+                // (2026-12-14, agent "passenger"; the owner, the intro: "the person sitting behind Ritler has his arms moving very
+                //  weirdly") A PASSENGER RIDING (npc::kStyleRider: the story's bus) got the plain seat's upper-body clips - a stretch,
+                //  a raised hand, a laugh, elbows to the knees, a doze - every 16 s, laid over the seat pose that puts his hands on
+                //  his thighs: the clip pulled the arms up and the hand targets pulled them back, at a stretch's pace. Riding, the hands
+                //  rest on the thighs (the plain seat's places, below) and only the small shifts move them.
+                else if (v.style == npc::kStyleRider) { fidgets = 0.25f; }
                 else if (!loop_nm) {
                     // (2026-11-29, the owner: "many soldiers that are sitting are holding their hand in front of
                     //  them. not holding anything". A third of them played the phone clip with no phone, and
@@ -2496,6 +2502,11 @@ void VulkanEngine::npc_pose(float dt) {
             });
             if (!have(layer_nm)) layer_nm = nullptr;
             if (tp) { layer_nm = nullptr; fidgets = 0.0f; }      // (talked to: no head that looks about, no hand to the hair)
+            // VIBE_LOG_SEATED=1 ("passenger"): once a second, every seated person within 8 m of the player - style, loop, layer, fidgets
+            if (static const bool kLogSeated = std::getenv("VIBE_LOG_SEATED") != nullptr; kLogSeated && v.pose == npc::Pose::Sit && frame_number_ % 60u == 0u &&
+                glm::distance(v.pos, player_.position) < 8.0f)
+                log::infof("[seated] id %u style %d at (%.1f %.1f %.1f): loop %s, layer %s, fidgets %.2f, free hands %d", unsigned(v.id), int(v.style), double(v.pos.x), double(v.pos.y), double(v.pos.z),
+                           loop_nm ? loop_nm : "-", layer_nm ? layer_nm : "-", double(fidgets), free_hands);
         });
         }
         // A GUN IN THE HANDS IS HELD BY THE ANIMATOR'S OWN CHAIN - NO CLIP OVER IT (2026-12-13; the owner: "their pistol is

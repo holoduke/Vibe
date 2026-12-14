@@ -14888,6 +14888,13 @@ rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the mai
     camera key on `@bus` ride with the bus's frame AS DRAWN - `bus_body_frame` (rocket.cpp, tilted on its four wheels' ground),
     shared by `bus_place` and the story - so nothing inside moves against the bus. The bus's interior is the model's own
     (make_bus.py: six rows of 2 + 2 seats, poles, rails, light strips): seats at `kBusSeat`'s places, cushion 1.06 over the road.
+  - (2026-12-14, agent "passenger"; the owner: "the person sitting behind Ritler has his arms moving very weirdly") A passenger
+    RIDES: `npc::kStyleRider` (Sit style 7). As a plain seat (style 0) he got the plain seat's upper-body clips over the seat
+    pose that puts his hands on his thighs - `sit_idle` (two in three) and, by 16 s turns, a stretch, a raised hand, a laugh, a
+    doze, elbows to the knees - with fidgets at 1.0 (a hand to the hair, the neck): the clip pulled the arms up, the hand
+    targets pulled them back. Riding (npc_world.cpp): no clip over the arms, the hands on the thighs, fidgets 0.25 (small
+    shifts). Measured in the intro at 15 .. 28 s (AMD PC, `VIBE_LOG_SEATED=1`: every seated person within 8 m, once a second):
+    before 3 of 5 passengers under `sit_idle`, all at fidgets 1.0; after none, 0.25. `VIBE_OLD_PASSENGERS=1`: as before.
   - *The bus's windows from inside* (fx.cpp): a rider's eye within a shuttle bus's box sees its glass as a car's from inside
     (glass.frag "IN A CAR": nearly clear) - the privacy tint (a sixth of the light) made the sea a dim grey; outside it stays.
   - *The lizard's shadow*: (1) solid receivers at a grazing sun (`dl_vis.glsl dl_sun_trace`): the ray's clearance along the

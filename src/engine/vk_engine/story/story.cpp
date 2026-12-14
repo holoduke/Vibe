@@ -869,7 +869,7 @@ void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
         if (L.kind != 5) continue;
         npc::View v;
         v.id = uint16_t(views.size());
-        v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = 0;
+        v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = std::getenv("VIBE_OLD_PASSENGERS") ? uint8_t(0) : npc::kStyleRider;      // ("passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14)
         v.look = uint8_t(L.look); v.car = npc::kNoCar;
         v.pos = L.pos; v.aim = L.pos; v.yaw = L.yaw; v.speed = 0.0f;
         views.push_back(v);
