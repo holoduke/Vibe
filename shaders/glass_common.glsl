@@ -60,23 +60,49 @@ vec3 glass_glint(vec3 R, float tight, float tight_gain, float wide, float wide_g
 float glass_fresnel(float ndv) { return 0.075 + 0.925 * pow(1.0 - ndv, 5.0); }
 
 // ON IT, from what is on the screen: the mirrored line of sight marched through the depth
-// buffer in world space, each step projected by `vp` (world -> clip), up to ~70 m. A hit is a
-// step that went behind what is drawn there by less than the step's own length; it is refined
-// by halving. xy: where on the screen the lit scene is taken (the frame copy), z: how sure (0 =
-// nothing found: off the screen, the sky, or it went behind the eye - then the caller's fallback shows).
+// buffer in world space, each step projected by `vp` (world -> clip), up to ~70 m. Where a step
+// goes from in front of what is drawn to behind it, the crossing is refined by halving; it is a
+// hit when, there, the ray lies behind the surface by less than a surface's thickness - else the
+// ray passed BEHIND something (a post, a lamp) and the march goes on. xy: where on the screen the
+// lit scene is taken (the frame copy), z: how sure (0 = nothing found: off the screen, the sky, or
+// it went behind the eye - then the caller's fallback shows).
+//
+// NO STREAKS (2026-12-14, the tower apartment's windows on the FSR path: black vertical streaks,
+// worst at night). The march had one fixed run of step lengths for every pixel, and judged "hit
+// or hidden" by how far the coarse STEP had gone behind the depth (`> step x 1.5 + 0.25`): whether
+// a pixel's ray counted a post as a hit or gave up on it depended on where that fixed run of
+// steps happened to fall, so neighbouring pixels flipped between the scene and the fallback in
+// bands - the contours of the step run, drawn down the glass as streaks (Ray Reconstruction
+// smoothed them; FSR keeps them). A jittered start broke the bands into grain. Now: (1) the
+// test is made at the refined crossing, where the step's length no longer enters - hit or not
+// follows the geometry; (2) passing behind something no longer ends the march (the ray finds
+// what is beyond, as the eye would); (3) a step covers at most ~16 pixels on the screen, so a
+// thin post is not jumped over by some pixels and met by their neighbours; (4) the hit's weight
+// eases out with how far behind the surface the ray lies, instead of switching.
 vec3 glass_ssr(vec3 P, vec3 R, mat4 vp) {
-    float t = 0.12, prev = 0.0;
-    for (int i = 0; i < 30; ++i) {
+    const vec2 px = vec2(textureSize(u_scene_depth, 0));
+    vec4 c0 = vp * vec4(P, 1.0);
+    vec2 s_prev = c0.xy / max(c0.w, 1e-4) * 0.5 + 0.5;
+    float t = 0.06, prev = 0.0;
+    bool was_front = true;
+    for (int i = 0; i < 40; ++i) {
         vec4 c = vp * vec4(P + R * t, 1.0);
         if (c.w < 0.08) break;                                         // (behind the eye)
         vec2 s = c.xy / c.w * 0.5 + 0.5;
+        float pl = length((s - s_prev) * px);
+        if (pl > 16.0) {                                               // (at most ~16 px a step)
+            t = prev + (t - prev) * (16.0 / pl);
+            c = vp * vec4(P + R * t, 1.0);
+            if (c.w < 0.08) break;
+            s = c.xy / c.w * 0.5 + 0.5;
+        }
         if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0) break;
         float zs = dz_std(textureLod(u_scene_depth, s, 0.0).r);
         float ds = scene.lp_params.x / (zs + scene.lp_params.y);       // view depth of what is drawn there
-        if (c.w > ds + 0.02 && ds > 0.05) {
-            if (c.w - ds > (t - prev) * 1.5 + 0.25) break;             // went behind something thick: hidden, not hit
+        bool behind = c.w > ds + 0.02 && ds > 0.05;
+        if (behind && was_front) {
             float lo = prev, hi = t;
-            for (int k = 0; k < 5; ++k) {
+            for (int k = 0; k < 6; ++k) {
                 float m = 0.5 * (lo + hi);
                 vec4 cm = vp * vec4(P + R * m, 1.0);
                 vec2 sm = cm.xy / cm.w * 0.5 + 0.5;
@@ -85,11 +111,18 @@ vec3 glass_ssr(vec3 P, vec3 R, mat4 vp) {
             }
             vec4 ch = vp * vec4(P + R * hi, 1.0);
             vec2 sh = ch.xy / ch.w * 0.5 + 0.5;
-            vec2 e = min(sh, 1.0 - sh);
-            float conf = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(40.0, 70.0, t));
-            return vec3(clamp(sh, vec2(0.001), vec2(0.999)), conf);
+            float dh = scene.lp_params.x / (dz_std(textureLod(u_scene_depth, sh, 0.0).r) + scene.lp_params.y);
+            float under = ch.w - dh;                                   // how far behind the surface, at the crossing
+            float thick = 0.30 + 0.02 * dh;
+            if (under < thick) {
+                vec2 e = min(sh, 1.0 - sh);
+                float conf = smoothstep(0.0, 0.08, min(e.x, e.y)) * (1.0 - smoothstep(40.0, 70.0, hi))
+                           * (1.0 - smoothstep(0.5 * thick, thick, under));
+                return vec3(clamp(sh, vec2(0.001), vec2(0.999)), conf);
+            }
         }
-        prev = t;
+        was_front = !behind;
+        prev = t; s_prev = s;
         t = t * 1.22 + 0.05;
     }
     return vec3(0.0);

@@ -20,6 +20,8 @@
                     often it is worn (engine/mh_people.h pick_outfit).
     --body-only     only the body files of the first outfit (and its .sway): a cook change that touches bodies alone
                     (tools/character/recook_bodies.sh; 2026-12-10, agent clip)
+    --leg-fit=<k>   THE THIGH GAP (leg_fit.py; 2026-12-14, agent legs): every body file's inner thighs drawn in k of their way
+                    toward the thigh's line below the crotch (default leg_fit.K = 0.2; 0: off; game.json "leg_fit" per person)
     --no-clip-fix   SKIN UNDER CLOTHES off (the cook as before it, to compare); --no-clip-check: THE CLIP RULE off
 
 <raw dir>/game.json (optional; written by hand or by the UE-side cast script, never in the repo):
@@ -2686,7 +2688,33 @@ def collapse_kept(obj, max_tris, tris0, fname):
     return (obj, pre, grp)
 
 
-def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None):
+LEG_FIT = float(OPT.get("--leg-fit", GAME.get("leg_fit", -1.0)))      # (THE THIGH GAP: k of leg_fit.py; 0 / --leg-fit=0: off)
+LEG_CROTCH = []                          # (the nearest level's crotch, kept for the coarser levels)
+
+
+def leg_gap(out_v, out_i):
+    sys.path.insert(0, HERE)
+    import leg_fit
+    k = leg_fit.K if LEG_FIT < 0.0 else LEG_FIT
+    joints = {n: tuple(ROW_G[CI[n]]) for n in ("Hips", "LeftUpLeg", "LeftLeg", "RightUpLeg", "RightLeg")}
+    legs = {}
+    for side in ("Left", "Right"):
+        rows = {CI[side + "UpLeg"], CI[side + "Leg"]}
+        rows |= {row for row, name, kind, a, b, t in extras_out if a in rows}
+        legs[side] = rows
+    P = np.array([v_[0] for v_ in out_v], np.float64)
+    P2, info = leg_fit.fit(P, np.array(out_i, np.int64).reshape(-1, 3), np.array([v_[3] for v_ in out_v]), np.array([v_[4] for v_ in out_v]),
+                           joints, legs, k, LEG_CROTCH[0] if LEG_CROTCH else None)
+    if not LEG_CROTCH and info["crotch"] is not None:
+        LEG_CROTCH.append(info["crotch"])
+    for i in np.nonzero(np.any(P2 != P, axis=1))[0]:
+        v_ = out_v[i]
+        out_v[i] = (tuple(float(c_) for c_ in P2[i]),) + tuple(v_[1:])
+    log(f"  thigh gap: crotch at {info['crotch'] if info['crotch'] is None else round(info['crotch'], 3)} m, {info['moved']} inner-thigh vertices drawn in "
+        f"(k {k:.2f}, most {info['most'] * 100.0:.1f} cm)")
+
+
+def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None, legs=False):
     out_v, out_i, vmap = [], [], {}
     decs = {}
     for part in parts:                  # (every part at this level's size first: the body's fit is against the garments as written)
@@ -2785,6 +2813,8 @@ def write_qchar(fname, parts, kit_level=None, out_dir=None, head_file=None):
             obj.modifiers.remove(m_)
         if grp_ is not None:
             obj.vertex_groups.remove(grp_)
+    if legs and LEG_FIT != 0.0 and out_v:   # (THE THIGH GAP, leg_fit.py: the inner thighs drawn in below the crotch - skin and garments by one field)
+        leg_gap(out_v, out_i)
     if head_file:                  # (HEAD GUARD: the garments clear of the head's skin, in the file's frame)
         OUT_I_NOW[:] = out_i
         sys.path.insert(0, HERE)
@@ -2984,7 +3014,7 @@ for game_lod, (bl, fl, ol, hl, brl) in enumerate([(1, 1, 1, 1, 1), (2, 2, 2, 3, 
             head_parts.append(Part(BROWS[brl], lambda si: ("brow", BROW_KEY), rigid=CI["Head"], uv_name="LightMapUV"))
         counts[f"head{sfx}"] = write_qchar(f"mh_{WHO}_head{sfx}.qchar", head_parts)
     counts[f"body{sfx}"] = write_qchar(f"{BODY_NAME}{sfx}.qchar", parts, kit_level=game_lod if (UNIFORM or DOGTAGS or HARDHAT or CAP or EPAULETTES) else None, out_dir=STAGE,
-                                       head_file=os.path.join(OUT, f"mh_{WHO}_head{sfx}.qchar") if CLIP_FIX else None)
+                                       head_file=os.path.join(OUT, f"mh_{WHO}_head{sfx}.qchar") if CLIP_FIX else None, legs=True)
     if OUTFIT and HAT:                         # (THE HAIR UNDER A HAT, for any outfit - 2026-12-10, agent kit: the identity's hair file less what this outfit's hat covers)
         HAT_HAIR[game_lod] = KIT.hat_hair(game_lod, os.path.join(OUT, f"mh_{WHO}_hair{sfx}.qchar"), os.path.join(OUT, f"mh_{WHO}_hair_{OUTFIT}{sfx}.qchar"), log)
     if OUTFIT or BODY_ONLY:                    # (another outfit: the body files only)

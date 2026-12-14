@@ -618,6 +618,24 @@ The lab (main = 70bf5e58 with gait6 at 6 cm; gait7 = 7.5 cm): planted slide cm/s
 | ramp20, backpedal, start_stop | 19.1, 2.6, 4.8 | 19.0, 2.7, 4.7 |
 | walk, aim_walk, aim sweeps, shoot | 2.7, 2.8, 3.2, 2.4, 1.4 | the same |
 
+## Motion, round 8 (2026-12-14, agent "legs"): the legs-together look is the mesh's - the thigh gap
+
+The player's bodies, measured on the files (hip joints; the gap between the thighs as seen from behind at 2 and 8 cm below
+the crotch, mid-thigh, 6 cm above the knee; legs straight under the hips / a stride of +30 / -15 degrees):
+
+| body | hips apart | legs straight | stride |
+|---|---|---|---|
+| soldier (player_mh 0), unchanged | 23.3 cm | 0.6 / 2.1 / 3.9 / 6.2 | 1.5 / 3.0 / 5.5 / 8.3 |
+| hero (player_mh 1, the default), before | 18.7 cm | 0.0 / 0.4 / 2.5 / 3.6 | 0.5 / 1.7 / 3.7 / 5.2 |
+| hero, after (THE THIGH GAP, k 0.2) | 18.7 cm | 0.8 / 3.7 / 5.5 / 4.8 | 1.8 / 4.9 / 6.1 / 5.8 |
+
+The hero's joints are a normal man's (hip joint centres ~17 - 19 cm), so the skeleton is not widened (it would move every
+animation); the inner thighs are drawn in at the cook (`tools/character/leg_fit.py`; docs/ARCHITECTURE.md "THE THIGH GAP").
+Thigh width (front view, mid-thigh, in the trousers) 15.2 -> 13.7 cm. The gait numbers cannot change (no joint moved):
+`vibe_animgait motion` lab_run: slide 0.0, hips 0.9 / 4.4 cm, pop 8.0 cm, step width 14.5 cm, knees 22.9 cm apart; the
+lab's run on the AMD PC before and after the same (slide 0.8 cm/s, pop 13.0 cm). Pictures: `build/trshot/legs_crop_*.png`
+(before left, after right, behind, enlarged), `legs_before_run_behind.png`, `legs_after_run_behind.png`.
+
 ## Leaning back (2026-12-13, agent "leanback")
 
 The owner, third person: "often the character is almost falling backwards. Head is also slightly pointing up sometimes".
