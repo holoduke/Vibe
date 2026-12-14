@@ -1,4 +1,5 @@
 #include "engine/audio.h"
+#include "engine/audio_tap.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
 #include "engine/jobs.h"
@@ -65,6 +66,7 @@ std::atomic<float> g_limit_min{ 1.0f };
 FILE* g_rec = nullptr;
 uint32_t g_rec_ch = 2, g_rec_sr = 48000;
 std::atomic<uint64_t> g_played{ 0 };
+std::atomic<MixTap> g_mix_tap{ nullptr };                   // (audio_tap.h)
 void rec_header(FILE* f, uint32_t ch, uint32_t sr, uint64_t frames) {
     const uint32_t data = uint32_t((std::min<uint64_t>)(frames * ch * 4u, 0xFFFFFF00u));
     auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
@@ -92,6 +94,7 @@ void timed_data_callback(ma_device* dev, void* out, const void*, ma_uint32 frame
         g_limit_gain = g;
         if (lo < g_limit_min.load(std::memory_order_relaxed)) g_limit_min.store(lo, std::memory_order_relaxed);
         if (g_rec) std::fwrite(out, sizeof(float) * ch, frames, g_rec);
+        if (MixTap tap = g_mix_tap.load(std::memory_order_acquire)) tap(static_cast<const float*>(out), frames, ch, dev->sampleRate);   // (the movie recorder: audio_tap.h)
     }
     g_played.fetch_add(frames, std::memory_order_relaxed);
     const auto t1 = std::chrono::steady_clock::now();
@@ -1103,6 +1106,7 @@ void AudioEngine::set_duck(float g) {
 }
 float AudioEngine::duck() const { return impl_ ? impl_->duck : 1.0f; }
 float AudioEngine::limiter_take() { return g_limit_min.exchange(1.0f, std::memory_order_relaxed); }
+void audio_set_mix_tap(MixTap tap) { g_mix_tap.store(tap, std::memory_order_release); }
 
 } // namespace vibe
 

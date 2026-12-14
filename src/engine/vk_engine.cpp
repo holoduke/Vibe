@@ -749,7 +749,7 @@ void VulkanEngine::run(const RunOptions& opts) {
             const bool f6 = keys_ok && glfwGetKey(vw, GLFW_KEY_F6) == GLFW_PRESS;
             const bool f7 = keys_ok && glfwGetKey(vw, GLFW_KEY_F7) == GLFW_PRESS;
             video_rec::init(device_, allocator_, gpu_vendor_ == GpuVendor::Nvidia ? 1 : gpu_vendor_ == GpuVendor::Amd ? 2 : 0);
-            video_rec::update(f6 && !f6_prev, f7 && !f7_prev, real_dt, rt_.video_fps, frame_number_);
+            video_rec::update(f6 && !f6_prev, f7 && !f7_prev, real_dt, rt_.video_fps, frame_number_, rt_.video_audio);
             f6_prev = f6; f7_prev = f7;
         }
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }

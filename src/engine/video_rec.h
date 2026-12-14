@@ -15,7 +15,7 @@ namespace vibe::video_rec {
 void init(VkDevice device, VmaAllocator allocator, int vendor);
 
 // Every frame, before the UI is built: this frame's key edges (F6 / F7, or the test hook's), the frame time.
-void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_number);
+void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_number, bool audio);
 
 // In the frame's command buffer, right after the compose pass (tonemapped, upscaled; before the UI): the picture
 // is copied to a free host buffer, when recording. `image` is in COLOR_ATTACHMENT_OPTIMAL and is left so.

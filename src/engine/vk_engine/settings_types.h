@@ -906,6 +906,7 @@ struct RtSettings {
         float film_grain        = 0.166f;
         float vignette_strength = 0.346f;
         int   video_fps = 60;              // the movie recorder's frame rate, 30 or 60 (F6 / F7: engine/video_rec.h)
+        bool  video_audio = true;          // the game's sound in the videos (its own mix, AAC 192k)
         // Post-processing after the reference game (post_fx.cpp; docs/ARCHITECTURE.md "Post
         // effects"). Each has an environment override VIBE_PFX_<KEY in capitals>.
         int   agx_look = 1;                // AgX path: day saturation / shadow gain, the night look

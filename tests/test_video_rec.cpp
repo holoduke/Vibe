@@ -5,6 +5,9 @@
 
 #include "engine/video_rec_logic.h"
 
+#include <cmath>
+#include <cstdlib>
+
 using namespace vibe::video_rec;
 
 TEST_CASE("video rec: F6 starts and continues, F7 pauses then saves", "[video_rec]") {
@@ -106,4 +109,57 @@ TEST_CASE("video rec: a pause leaves no gap and no frozen stretch", "[video_rec]
     CHECK(first_after <= 1);                                // (not 3 s of the paused picture)
     CHECK(written >= 59);
     CHECK(written <= 61);
+}
+
+namespace {
+// The audio thread's blocks (`block` samples each, every block/rate s of the SOUND CARD's clock - `clock_scale` of
+// real time - delivered with up to `jitter_s` of jitter) through audio_align.
+struct AudioRun { int64_t written = 0; int64_t pads = 0, skips = 0; };
+AudioRun play_audio(double secs, int rate, int block, double clock_scale, double jitter_s) {
+    AudioRun r;
+    uint32_t seed = 12345;
+    for (double t = 0.0; t < secs; t += double(block) / rate * clock_scale) {
+        seed = seed * 1664525u + 1013904223u;
+        const double j = (double(seed >> 8) / double(1u << 24) - 0.5) * 2.0 * jitter_s;   // (bursty delivery)
+        const AudioFix f = audio_align(t + j, block, rate, r.written);
+        r.written += f.pad + (block - f.skip);
+        if (f.pad) ++r.pads;
+        if (f.skip) ++r.skips;
+    }
+    return r;
+}
+}  // namespace
+
+TEST_CASE("video rec: the sound is placed by the recording clock", "[video_rec]") {
+    {   // on time, bursty by +-8 ms: nothing is added or cut (no clicks), and it lasts as long as the clock
+        const AudioRun r = play_audio(60.0, 48000, 480, 1.0, 0.008);
+        CHECK(r.pads == 0);
+        CHECK(r.skips == 0);
+        CHECK(std::llabs(r.written - 60 * 48000) <= 960);
+    }
+    {   // the first block 0.5 s into the recording (a hitch): silence first
+        const AudioFix f = audio_align(0.5, 480, 48000, 0);
+        CHECK(f.pad == 24000);
+        CHECK(f.skip == 0);
+    }
+    {   // blocks ahead of the clock: their heads are cut, never more than the block
+        const AudioFix f = audio_align(1.0, 480, 48000, 48000 + 4800);
+        CHECK(f.skip == 480);
+        const AudioFix g = audio_align(1.0, 4800, 48000, 48000 + 2400);
+        CHECK(g.skip == 2400);
+    }
+    // the sound card's clock 0.1 % slow or fast against real time, 10 minutes: the sound stays on the clock
+    for (double scale : { 0.999, 1.001 }) {
+        const double secs = 600.0;
+        const AudioRun r = play_audio(secs, 48000, 480, scale, 0.004);
+        CHECK(std::abs(double(r.written) / 48000.0 - secs) < 0.04);
+        CHECK(r.pads + r.skips > 0);
+    }
+}
+
+TEST_CASE("video rec: the sound is padded to the video's length", "[video_rec]") {
+    CHECK(audio_tail(3600, 60, 48000, int64_t(48000) * 59) == 48000);
+    CHECK(audio_tail(3600, 60, 48000, int64_t(48000) * 60) == 0);
+    CHECK(audio_tail(3600, 60, 48000, int64_t(48000) * 61) == 0);       // (longer: left as it is - a block at most)
+    CHECK(audio_tail(900, 30, 44100, 0) == int64_t(30) * 44100);
 }

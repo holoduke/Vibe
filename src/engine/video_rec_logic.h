@@ -60,4 +60,28 @@ inline int64_t frames_due(double t, int fps, int64_t written) {
     return want > written ? want - written : 0;
 }
 
+// The sound's place in the video. The game's mix comes in blocks (the audio thread, in bursts); a block whose first
+// sample belongs at recording time `t` should start at sample round(t * rate). `written` samples (a sample = one
+// frame of all channels) are out already. Within `tol_s` of that, the block goes on as it is (the bursts' jitter is
+// not corrected: no clicks); later than that, `pad` samples of silence first (a pause's start, dropped blocks, the
+// audio clock slower than real time); earlier, the block's first `skip` samples are left out (the audio clock fast).
+// Video and sound are both placed by the recording clock, so a dropped video frame never moves the sound.
+struct AudioFix { int64_t pad = 0; int64_t skip = 0; };
+inline AudioFix audio_align(double t, int64_t block, int rate, int64_t written, double tol_s = 0.03) {
+    if (t < 0.0) t = 0.0;
+    const int64_t want = int64_t(std::llround(t * double(rate)));
+    const int64_t d = want - written;
+    const int64_t tol = int64_t(tol_s * double(rate));
+    AudioFix f;
+    if (d > tol) f.pad = d;
+    else if (d < -tol) f.skip = -d < block ? -d : block;
+    return f;
+}
+
+// Silence to add at the end so the sound lasts as long as the video (`video_frames` at `fps`).
+inline int64_t audio_tail(int64_t video_frames, int fps, int rate, int64_t written) {
+    const int64_t want = int64_t(std::llround(double(video_frames) / double(fps) * double(rate)));
+    return want > written ? want - written : 0;
+}
+
 }  // namespace vibe::video_rec

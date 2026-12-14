@@ -20,6 +20,7 @@
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
+#include "engine/audio_tap.h"
 
 #include <imgui.h>
 
@@ -108,7 +109,75 @@ struct Session {
     std::string fail_why;
     int64_t written = 0;           // frames really written (writer)
     double write_ms_max = 0.0;     // the slowest write of one picture (writer)
+    // sound (the game's mix: audio_tap.h)
+    bool audio = false;
+    int a_rate = 0, a_ch = 0;
+    std::wstring pipe_name;
+    HANDLE pipe = INVALID_HANDLE_VALUE;
+    std::thread feeder;
+    int64_t a_out = 0;             // samples sent to ffmpeg (feeder), silence included
+    int64_t a_tail = 0;            // silence added at the end (feeder)
+    std::atomic<bool> a_close{false};   // the pictures are all out: the feeder ends when the ring is empty
+    std::atomic<bool> a_done{false};    // the feeder has finished
 };
+
+// ---------------------------------------------------------------- the sound: audio thread -> ring -> feeder -> ffmpeg
+// One ring for all recordings (one records at a time): the audio thread is its only writer, the session's feeder its
+// only reader. The audio thread never waits: a full ring drops the block (counted); the alignment pads it later.
+struct AudioRing {
+    static constexpr size_t kCap = size_t(1) << 20;          // floats: ~10 s of 48 kHz stereo
+    std::vector<float> buf = std::vector<float>(kCap);
+    std::atomic<size_t> w{0}, r{0};
+    size_t free_space() const { return kCap - (w.load(std::memory_order_relaxed) - r.load(std::memory_order_acquire)); }
+    bool push(const float* src, size_t n) {                 // (src null: silence)
+        if (n > free_space()) return false;
+        const size_t at = w.load(std::memory_order_relaxed);
+        for (size_t i = 0; i < n; ++i) buf[(at + i) & (kCap - 1)] = src ? src[i] : 0.0f;
+        w.store(at + n, std::memory_order_release);
+        return true;
+    }
+    size_t pop(float* dst, size_t max) {
+        const size_t at = r.load(std::memory_order_relaxed);
+        const size_t n = std::min(max, w.load(std::memory_order_acquire) - at);
+        for (size_t i = 0; i < n; ++i) dst[i] = buf[(at + i) & (kCap - 1)];
+        r.store(at + n, std::memory_order_release);
+        return n;
+    }
+};
+AudioRing g_ring;
+std::atomic<bool> g_aud_on{false};          // a recording takes the sound
+std::atomic<bool> g_aud_running{false};     // ... and is not paused
+std::atomic<double> g_aud_banked{0.0}, g_aud_run_from{0.0};   // the recording clock (Clock), for the audio thread
+std::atomic<uint32_t> g_aud_gen{0};         // a new recording: the audio thread starts counting again
+std::atomic<uint32_t> g_aud_rate{0}, g_aud_ch{0};             // the mix's format (seen by the tap)
+std::atomic<int64_t> g_aud_dropped{0};      // samples lost to a full ring
+std::atomic<bool> g_feeder_busy{false};     // a recording's feeder still runs (the next one waits for it)
+
+void mix_tap(const float* in, uint32_t frames, uint32_t ch, uint32_t rate) {     // (audio thread)
+    g_aud_rate.store(rate, std::memory_order_relaxed);
+    g_aud_ch.store(ch, std::memory_order_relaxed);
+    if (!g_aud_on.load(std::memory_order_acquire)) return;
+    static uint32_t gen = 0;
+    static int64_t written = 0;
+    const uint32_t gnow = g_aud_gen.load(std::memory_order_acquire);
+    if (gnow != gen) { gen = gnow; written = 0; }
+    if (!g_aud_running.load(std::memory_order_acquire)) return;          // (paused: the sound of the pause is left out, as the pictures are)
+    const double t = g_aud_banked.load(std::memory_order_relaxed) + (now_s() - g_aud_run_from.load(std::memory_order_relaxed));
+    const AudioFix fx = audio_align(t, frames, int(rate), written);
+    if (fx.pad > 0 && g_ring.push(nullptr, size_t(fx.pad) * ch)) written += fx.pad;
+    const int64_t n = int64_t(frames) - fx.skip;
+    if (n > 0) {
+        if (g_ring.push(in + size_t(fx.skip) * ch, size_t(n) * ch)) written += n;
+        else g_aud_dropped.fetch_add(n, std::memory_order_relaxed);
+    }
+}
+
+void aud_clock(const Clock& c, bool running) {      // (main thread: the clock the audio thread reads)
+    g_aud_running.store(false, std::memory_order_release);
+    g_aud_banked.store(c.banked, std::memory_order_relaxed);
+    g_aud_run_from.store(c.run_from, std::memory_order_relaxed);
+    if (running) g_aud_running.store(true, std::memory_order_release);
+}
 
 struct Notice { std::string text; float ttl; bool error; };
 
@@ -266,6 +335,42 @@ void run_probe() {
 
 // ---------------------------------------------------------------- the writer thread
 
+// The sound's feeder: the ring -> ffmpeg's second input (a named pipe), never in the audio thread's way. At the end the
+// sound is padded with silence to the video's length.
+void feeder(Session* s) {
+    const BOOL conn = ConnectNamedPipe(s->pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
+    std::vector<float> chunk(size_t(4096) * size_t(std::max(1, s->a_ch)));
+    bool ok = conn != FALSE;
+    auto put = [&](const float* data, size_t floats) {
+        const uint8_t* b = reinterpret_cast<const uint8_t*>(data);
+        const size_t bytes = floats * sizeof(float);
+        size_t at = 0;
+        while (ok && at < bytes) {
+            DWORD wrote = 0;
+            if (!WriteFile(s->pipe, b + at, DWORD(bytes - at), &wrote, nullptr) || wrote == 0) { ok = false; break; }
+            at += wrote;
+        }
+    };
+    for (;;) {
+        const size_t n = g_ring.pop(chunk.data(), chunk.size());
+        if (n) { put(chunk.data(), n); s->a_out += int64_t(n) / s->a_ch; continue; }
+        if (s->a_close.load(std::memory_order_acquire)) break;
+        Sleep(3);
+    }
+    s->a_tail = audio_tail(s->written, s->fps, s->a_rate, s->a_out);
+    std::fill(chunk.begin(), chunk.end(), 0.0f);
+    for (int64_t left = s->a_tail; left > 0 && ok;) {
+        const int64_t k = std::min<int64_t>(left, int64_t(chunk.size()) / s->a_ch);
+        put(chunk.data(), size_t(k) * size_t(s->a_ch));
+        s->a_out += k; left -= k;
+    }
+    if (conn) FlushFileBuffers(s->pipe);
+    // (no DisconnectNamedPipe: it ends the pipe as an error for ffmpeg - "Error during demuxing"; closing it is its end of input)
+    CloseHandle(s->pipe);
+    s->pipe = INVALID_HANDLE_VALUE;
+    s->a_done.store(true, std::memory_order_release);
+}
+
 void writer(Session* s) {
     {   // the probe (started with the game) is normally long done
         std::unique_lock<std::mutex> lk(g.pm);
@@ -277,18 +382,38 @@ void writer(Session* s) {
     const std::filesystem::path log_path = std::filesystem::absolute(std::filesystem::path("videos") / "ffmpeg.log", ec);
     Proc p;
     if (!g.ffmpeg.empty()) {
-        char args[768];
+        // the sound's input: a named pipe ffmpeg opens as its second input (made before ffmpeg starts)
+        if (s->audio) {
+            static std::atomic<int> n_pipe{0};
+            s->pipe_name = L"\\\\.\\pipe\\vibe_rec_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(++n_pipe);
+            s->pipe = CreateNamedPipeW(s->pipe_name.c_str(), PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 1,
+                                       1u << 20, 0, 0, nullptr);
+            if (s->pipe == INVALID_HANDLE_VALUE) { s->audio = false; log::warnf("[rec] no sound: the pipe for it could not be made"); }
+        }
+        char a_in[256] = "", a_out[96] = "";
+        if (s->audio) {
+            std::snprintf(a_in, sizeof(a_in), "-f f32le -ar %d -ac %d -i %s ", s->a_rate, s->a_ch,
+                          std::string(s->pipe_name.begin(), s->pipe_name.end()).c_str());
+            std::snprintf(a_out, sizeof(a_out), "-map 0:v -map 1:a -c:a aac -b:a 192k ");
+        }
+        char args[1200];
         std::snprintf(args, sizeof(args),
                       " -hide_banner -nostats -loglevel info -y -f rawvideo -pix_fmt nv12 -color_range tv -colorspace bt709 "
-                      "-s %ux%u -framerate %d -i - %s -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 "
+                      "-s %ux%u -framerate %d -i - %s%s%s -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 "
                       "-movflags +faststart ",
-                      s->ow, s->oh, s->fps, encoder_args(s->encoder).c_str());
+                      s->ow, s->oh, s->fps, a_in, a_out, encoder_args(s->encoder).c_str());
         const std::wstring cmd = wq(g.ffmpeg) + widen(args) + wq(widen(s->path));
         p = spawn(cmd, true, log_path.wstring());
-        log::infof("[rec] ffmpeg started: encoder %s (%s), NV12 %ux%u at %d fps -> %s (its messages: videos/ffmpeg.log)",
-                   s->encoder.c_str(), is_gpu_encoder(s->encoder) ? "GPU" : "CPU", s->ow, s->oh, s->fps, s->path.c_str());
+        char snd[96] = ", no sound";
+        if (s->audio) std::snprintf(snd, sizeof(snd), ", sound AAC 192k at %d Hz x %d", s->a_rate, s->a_ch);
+        log::infof("[rec] ffmpeg started: encoder %s (%s), NV12 %ux%u at %d fps%s -> %s (its messages: videos/ffmpeg.log)",
+                   s->encoder.c_str(), is_gpu_encoder(s->encoder) ? "GPU" : "CPU", s->ow, s->oh, s->fps, snd, s->path.c_str());
     }
     if (!p.proc) { s->fail_why = g.ffmpeg.empty() ? "ffmpeg not found" : "ffmpeg did not start"; s->failed = true; }
+    if (s->pipe != INVALID_HANDLE_VALUE) {
+        if (p.proc) { g_feeder_busy.store(true); s->feeder = std::thread(feeder, s); }
+        else { CloseHandle(s->pipe); s->pipe = INVALID_HANDLE_VALUE; }
+    }
     for (;;) {
         Job j{};
         {
@@ -319,6 +444,22 @@ void writer(Session* s) {
         j.slot->use.store(Slot::Free);
     }
     if (p.in) CloseHandle(p.in);              // end of input: ffmpeg finishes the file
+    if (s->feeder.joinable()) {               // the sound to its end (the pictures' length), then its end of input too
+        s->a_close.store(true, std::memory_order_release);
+        bool poked = false;
+        while (!s->a_done.load(std::memory_order_acquire)) {
+            // (ffmpeg gone before it opened the sound's pipe: the feeder still waits for it - open it ourselves to let it go)
+            if (WaitForSingleObject(p.proc, 50) == WAIT_OBJECT_0 && !poked) {
+                poked = true;
+                HANDLE h = CreateFileW(s->pipe_name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+            }
+        }
+        s->feeder.join();
+        log::infof("[rec] sound: %.2f s sent (%.3f s of silence added at the end), %lld samples lost to a full buffer",
+                   double(s->a_out) / s->a_rate, double(s->a_tail) / s->a_rate, (long long)g_aud_dropped.load());
+        g_feeder_busy.store(false);
+    }
     if (p.proc) {
         const DWORD code = wait_exit(p.proc, 120000);
         if (code != 0 && !s->failed) { s->fail_why = "ffmpeg failed (videos/ffmpeg.log)"; s->failed = true; }
@@ -432,6 +573,7 @@ void stop_current(const char* why) {
     Session* s = g.cur.get();
     s->clock.pause(now_s());
     s->stop_requested = true;
+    if (s->audio) { aud_clock(s->clock, false); g_aud_on.store(false, std::memory_order_release); }
     const double secs = s->clock.at(now_s());
     const int64_t wanted = s->captured + s->dropped_busy;      // (pictures for which video frames were due)
     log::infof("[rec] stop (%s): %.1f s, encoder %s; %lld pictures taken, %lld DROPPED (%.2f %%: no free buffer - writer or ffmpeg behind), "
@@ -447,7 +589,8 @@ void stop_current(const char* why) {
     notice("Saving the video ...", 2.0f);
 }
 
-void start_new(int fps) {
+void start_new(int fps, bool want_audio) {
+    if (g_feeder_busy.load()) { notice("Still saving the last video ...", 2.0f); return; }
     {
         std::lock_guard<std::mutex> lk(g.pm);
         if (g.probed && g.ffmpeg.empty()) {
@@ -461,6 +604,15 @@ void start_new(int fps) {
     s->fps = clamp_fps(fps);
     s->clock.start(now_s());
     s->win_from = now_s();
+    s->a_rate = int(g_aud_rate.load()); s->a_ch = int(g_aud_ch.load());
+    s->audio = want_audio && s->a_rate > 0 && s->a_ch > 0;      // (no sound device: a silent video)
+    if (s->audio) {
+        g_ring.r.store(g_ring.w.load(std::memory_order_acquire), std::memory_order_release);   // (nobody reads it now: the last feeder has ended)
+        g_aud_dropped.store(0);
+        g_aud_gen.fetch_add(1, std::memory_order_acq_rel);
+        aud_clock(s->clock, true);
+        g_aud_on.store(true, std::memory_order_release);
+    }
     // (w / h: taken from the first picture - record_copy)
     g.cur = std::move(s);
     g.state = State::Recording;
@@ -518,11 +670,12 @@ void init(VkDevice device, VmaAllocator allocator, int vendor) {
     g.vendor = vendor;
     g.init_t = now_s();
     g.probe = std::thread(run_probe);
+    audio_set_mix_tap(mix_tap);        // (the game's mix, for the sound of the videos)
 }
 
 bool active() { return g.state != State::Idle; }
 
-void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_number) {
+void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_number, bool audio) {
     if (!g.inited) return;
     for (HookStep& h : hook_steps()) {
         if (h.fired) continue;
@@ -532,13 +685,15 @@ void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_nu
     const Act a = on_keys(g.state, f6, f7);
     const double t = now_s();
     switch (a) {
-        case Act::Start: start_new(fps_setting); break;
+        case Act::Start: start_new(fps_setting, audio); break;
         case Act::Pause:
             g.cur->clock.pause(t); g.state = State::Paused;
+            if (g.cur->audio) aud_clock(g.cur->clock, false);
             log::infof("[rec] paused at %.2f s", g.cur->clock.at(t));
             break;
         case Act::Resume:
             g.cur->clock.resume(t); g.state = State::Recording;
+            if (g.cur->audio) aud_clock(g.cur->clock, true);
             notice("Recording", 2.0f);
             log::infof("[rec] continued at %.2f s", g.cur->clock.at(t));
             break;
@@ -724,6 +879,7 @@ void shutdown() {
             log::infof("[rec] saved %s at exit (%lld frames)", s->path.c_str(), (long long)s->written);
     }
     g.finishing.clear();
+    audio_set_mix_tap(nullptr);
     if (g.probe.joinable()) g.probe.join();
     free_buffers();
     g.inited = false;

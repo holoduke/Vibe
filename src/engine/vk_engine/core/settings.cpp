@@ -615,6 +615,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("film_grain", s.rt_.film_grain);
     f("vignette_strength", s.rt_.vignette_strength);
     f("video_fps", s.rt_.video_fps);
+    f("video_audio", s.rt_.video_audio);
     f("agx_look", s.rt_.agx_look);
     f("exposure_comp_ev", s.rt_.exposure_comp_ev);
     f("exposure_indoor", s.rt_.exposure_indoor);

@@ -17808,6 +17808,18 @@ ground round big stones, moss by compass side, the stones in the TLAS.
   settings too -, empty = software) on an NV12 test picture; if it does not open, `libx264 -preset veryfast -crf 20`
   (which cannot keep up with 1080p60 on most CPUs). The log says which ran: `[rec] ffmpeg found; encoder X (GPU|CPU)`
   at the first frame and `[rec] ffmpeg started: encoder X ...` at each recording.
+- **Sound** (third round, 2026-12-14; setting `video_audio`, on by default): the GAME's own mix, not the PC's - a tap
+  on the final mix in `audio.cpp timed_data_callback` (after the limiter, as it goes to the device; `engine/audio_tap.h`,
+  `audio_set_mix_tap`), at the device's rate and channels (float). The audio thread only copies each block into a
+  lock-free ring (one writer, one reader, ~10 s) and never waits; a full ring drops the block (counted in the log). A
+  feeder thread per recording empties the ring into a named pipe (`\\.\pipe\vibe_rec_<pid>_<n>`) that ffmpeg reads as
+  its second input (`-f f32le`), encoded AAC 192 kb/s into the same mp4. SYNC: each block is placed by the SAME
+  recording clock as the pictures (`audio_align`, tests `[video_rec]`): within 30 ms of where the clock says it
+  belongs it goes on as it is (the audio thread's bursts are not "corrected": no clicks); later, silence is put in
+  first; earlier, the block's head is cut. So a pause leaves out its sound exactly as its pictures, dropped video frames
+  never move the sound, and a sound card clock off by 0.1 % stays on time over any length. At the end the sound is
+  padded with silence to the video's length (`audio_tail`). A recording started while the last one's sound is still
+  being written waits ("Still saving the last video ..."). No sound device: a silent video.
 - **Notices** (ImGui, top right, never in the video): "REC mm:ss" with a blinking red dot while recording, "Paused mm:ss
   (F6 continue, F7 save)" while paused, and for a few seconds "Recording", "Saving the video ...", "Saved: <path>", or
   the error.
