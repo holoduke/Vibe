@@ -2982,7 +2982,7 @@ bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, gl
     if (it != D.end()) { it->second.left = std::max(it->second.left, seconds); return true; }
     VehicleImpl::DynCar d;
     d.b.key = key + 1u; d.b.mass = mass; d.b.inertia = inertia; d.b.com = com; d.b.v = glm::vec3(vel.x, 0.0f, vel.z); d.b.w = yaw_rate; d.b.yaw = 0.0f; d.b.half_w = half_w; d.b.half_l = half_l;
-    if (zone > 0.0f) { d.b.crush_end_m = zone; d.b.crush_side_m = zone; }
+    if (zone > 0.0f) { d.b.crush_end_m = zone; d.b.crush_side_m = zone; d.b.zone_m = zone; }      // (round 6: zone_m - its crumple zone given; 0 by its size)
     { const glm::vec3 r(body[0].x, 0.0f, body[0].z), b(body[2].x, 0.0f, body[2].z); if (glm::dot(r, r) > 1e-6f) d.b.right0 = glm::normalize(r); if (glm::dot(b, b) > 1e-6f) d.b.back0 = glm::normalize(b); }
     d.b.tcar.mass = mass; d.b.tcar.com_h = com_h; d.b.tcar.half_track = 0.85f * half_w; d.b.tcar.half_wb = 0.62f * half_l;
     d.B0 = body; d.com0 = com; d.left = seconds;
@@ -3002,6 +3002,7 @@ void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
         if (q.key == 0) continue;
         CarPush c; c.key = q.key - 1u; c.dv = q.dv; c.dw = q.dw; c.peak = q.peak; c.contacts = q.contacts; c.crushed = q.crushed; c.unload = q.unload;
         c.pitch = q.tilt.pitch; c.roll = q.tilt.roll; c.wp = q.tilt.wp; c.wr = q.tilt.wr; c.lying = q.tilt.lying;
+        c.crush_a = q.crush_a; c.crush_b = q.crush_b; c.at = q.at; c.n_in = q.n_in;
         const auto it = vehicle_->dyn.find(c.key);
         if (it != vehicle_->dyn.end()) c.zone = it->second.b.crush_end_m;
         if (it != vehicle_->dyn.end()) c.body = glm::translate(glm::mat4(1.0f), q.com) * glm::rotate(glm::mat4(1.0f), q.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -it->second.com0) * it->second.B0;

@@ -95,4 +95,18 @@ inline float trip(State& s, const Car& c, float v_lat, float dt, float mu = kScr
     impulse(s, c, 0.0f, -std::copysign(c.mass * dv * c.com_h, v_lat));
     return v_lat - std::copysign(dv, v_lat);
 }
+// ROUND 6: the scrub of a struck car's tyres sliding sideways (the plate in the cage's solve).
+constexpr float kSlideMu = 8.0f / kG;      // (0.85 was tried: a 60 km/h side hit then rolled a car over on flat asphalt - its tyres alone cannot: a saloon needs 1.4 g across, so the round-5 scrub stays; the roll-over comes from a kerb)
+// A KERB TRIP (round 6): the wheels on the side the car slides to strike a step (over kKerbStep m) at over kKerbSpeed m/s across
+// itself: they stop, the body goes on over them - its angular momentum about the wheel line, m v h, is kept (a blow at that
+// line), so it turns at m v h / I about it and its centre goes on at that turn's speed. A saloon goes over from ~9 m/s across
+// (33 km/h; its suspension takes some first) - a tripped roll-over. Returns the speed across it after; gives the roll.
+constexpr float kKerbStep = 0.07f, kKerbSpeed = 3.0f;
+inline float kerb_trip(State& s, const Car& c, float v_lat) {
+    if (s.lying || std::abs(v_lat) < kKerbSpeed) return v_lat;
+    const float I = inertia(c, true);
+    const float w = c.mass * std::abs(v_lat) * c.com_h / I;
+    s.wr += -std::copysign(w, v_lat);
+    return std::copysign(w * c.com_h, v_lat);
+}
 }  // namespace vibe::car_tilt

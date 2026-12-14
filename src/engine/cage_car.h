@@ -20,6 +20,7 @@
 #include "engine/physics_world.h"
 #include "engine/tyre_brush.h"
 #include "engine/car_tilt.h"
+#include "engine/crumple.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
@@ -92,10 +93,16 @@ struct OtherBody {
                                //  several boxes starts again at every box: in the game a 60 km/h shunt went 2.4 m in)
     car_tilt::State tilt; car_tilt::Car tcar;      // (crashes round 5: its pitch and roll - engine/car_tilt.h -, driven by the contact's moments about its centre)
     glm::vec3 right0{1.0f, 0.0f, 0.0f}, back0{0.0f, 0.0f, 1.0f};      // (its own right and back - ground plan, unit - when it was made a body; turned by `yaw`)
+    // CRASHES ROUND 6 (engine/crumple.h): the two crumple zones in series - this car's (`zb`: its nose, tail or door) and the
+    // striker's own (`za`: the cage's nose, tail or side), set at the first touch; `pc` what each has given. The contact pushes
+    // with the force through both (progressive, bottoming out at the engine block, rigid at the cabins). `zone_m` over 0: this
+    // car's zone length as given (else by its size). `cnt`: its contacts in this step; `tripped`: its wheels met a kerb sideways.
+    crumple::Zone za, zb; crumple::Pair pc; bool zoned = false, tripped = false; int cnt = 0; float zone_m = 0.0f;
     glm::vec3 axis_of(glm::vec3 a) const { const float c = std::cos(yaw), s = std::sin(yaw); return glm::vec3(c * a.x + s * a.z, 0.0f, -s * a.x + c * a.z); }
 };
 // What a body was given since the last take: the change of its speed and turning (and where it is now).
-struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; car_tilt::State tilt; };      // (contacts: on it in the last step; crushed, unload: its state - logs)
+struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; car_tilt::State tilt;      // (contacts: on it in the last step; crushed, unload: its state - logs)
+                   float crush_a = 0.0f, crush_b = 0.0f; glm::vec3 at{0.0f}, n_in{0.0f}; };      // (round 6: the striker's and its own crush, m; where the contact on it is and its way into it - world: the game draws its dent so)
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).
@@ -340,7 +347,8 @@ private:
     glm::mat4 good_{1.0f};                                // the last pose with everything finite
     int resets_ = 0;
     int watchdog_ = 0;
-    float blow_t_ = 0.0f;                               // seconds since a blow is still under 0.3: the shaking watchdog waits
+    float zone_end_ = 0.88f;                            // (round 6: the cage's own crumple zone at its nose and tail - crumple::end_length of its length)
+    float blow_t_ = 0.0f;                              // seconds since a blow is still under 0.3: the shaking watchdog waits
     std::vector<glm::vec3> morph_;                       // the shape being taken (morph_to), and the time left
     float morph_t_ = 0.0f;
     std::vector<glm::vec3> prev_touch_;                 // where the body touched last step (the car's frame): a hit there again is not a fresh blow

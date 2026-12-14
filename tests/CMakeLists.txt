@@ -108,6 +108,7 @@ add_executable(vibe_tests
     test_cage_crash.cpp
     test_crash4.cpp
     test_crash5.cpp
+    test_crash6.cpp
     test_water_course.cpp
     test_water_solver.cpp
     test_surf.cpp

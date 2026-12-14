@@ -16,7 +16,9 @@ namespace vibe {
 
 // (crashes round 5) a struck car's pitch and roll (engine/car_tilt.h): from the driven car's cage while it pushes it, then stepped here
 // until it settles - or for good, lying on its side or roof. Drawn about the wheel line it tips over (crash_tilt_m, jeep.cpp).
-struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; glm::mat4 plate{1.0f}; };      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
+// (round 6: dent / dent_me - the dents drawn of it and of the driven car in this crash, the crush tops them up; sent - when its tilt
+//  was last told (Event::CarTilt), -2 no more; ground - a players' car at rest: where it stands on its wheels and its yaw, w < -1e8 not yet)
+struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; glm::mat4 plate{1.0f}; float dent = 0.0f, dent_me = 0.0f; float sent = -1.0f; glm::vec4 ground{0.0f, 0.0f, 0.0f, -1e9f}; };      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
 
 struct VulkanEngine::CarTrafficState {
     std::unordered_map<const void*, CarTilt> tilt;        // by the car (a JeepState*)

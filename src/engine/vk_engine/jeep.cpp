@@ -43,6 +43,7 @@
 #include "engine/gpu_particles.h"
 #include "engine/tyre_synth.h"
 #include "engine/vk_engine/state/car_traffic.h"
+#include "engine/car_tilt_net.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_hub.h"
 #include "engine/platform_carry.h"
@@ -5933,6 +5934,22 @@ void VulkanEngine::cars_collide(float dt) {
                     const JeepState* J = static_cast<const JeepState*>(car);
                     if (T.fed == 0) { float hx, z0, z1; J->body_box(hx, z0, z1); T.zmid = 0.5f * (z0 + z1); T.c.mass = J->tune.mass; T.c.com_h = J->tune.com_height; T.c.half_track = 0.85f * hx; T.c.half_wb = 0.31f * (z1 - z0); }
                     T.s.pitch = p.pitch; T.s.roll = p.roll; T.s.wp = p.wp; T.s.wr = p.wr; T.s.lying = p.lying; T.fed = frame_number_; T.plate = p.body;
+                    // (ROUND 6: THE DRAWN DENTS FOLLOW THE CRUSH - each car's share of the pair's crush, engine/crumple.h. Where the drawn dent is
+                    //  8 cm and more short of it, a blow at the contact deepens it - the dent crush_depth gives that closing; so the two crushed
+                    //  shapes meet instead of passing into each other: a 90 km/h head-on was 1 - 1.5 m in at its nearest, round 5)
+                    if (cdmg_ && p.contacts > 0 && glm::dot(p.n_in, p.n_in) > 0.5f) {
+                        auto top_up = [&](JeepState& J, float want, float& drawn, glm::vec3 n_out, int agent) {
+                            const float extra = want - drawn;
+                            if (extra < 0.08f) return;
+                            const float closing = 2.0f + extra / (car_damage::kDentShare * 0.0168f);
+                            if (agent >= 0) car_npc_impact(agent, p.at, n_out, closing, true);
+                            else cdmg_->hit(J, p.at, n_out, closing, 0.0f, "the crush of a crash (round 6)");
+                            drawn = want;
+                        };
+                        const int ag = p.key >= 1000u && p.key < 5000u ? int(p.key - 1000u) : -1;
+                        top_up(*const_cast<JeepState*>(J), p.crush_b, T.dent, -p.n_in, ag);
+                        top_up(me, p.crush_a, T.dent_me, p.n_in, -1);
+                    }
                 }
             }
             if (glm::length(p.dv) < 1e-3f && std::abs(p.dw) < 1e-3f) continue;
@@ -5968,6 +5985,40 @@ void VulkanEngine::cars_collide(float dt) {
         for (const NpcCar& nc : npc_cars_) if (nc.car == it->first) { here = true; agent = nc.agent; }
         if (!here) { it = X.tilt.erase(it); continue; }
         if (T.fed != frame_number_) car_tilt::step(T.s, T.c, dt);
+        // (ROUND 6: A STRUCK NPC CAR'S TILT GOES OVER THE NETWORK - Event::CarTilt, protocol 61: the machine whose cage struck it
+        //  tells it ten times a second until it settles, and once when it comes to lie; the others step it between - car_tilt_net.h)
+        if (T.fed != 0 && agent >= 0 && net_ && T.sent > -2.0f) {
+            T.sent = std::max(T.sent, 0.0f) + dt;
+            if (T.sent >= 0.1f || T.s.lying || car_tilt::settled(T.s)) {
+                net::Event e{};
+                e.kind = net::Event::CarTilt; e.from = net_->id(); e.to = uint32_t(agent);
+                car_tilt_net::pack(T.s, e.a, e.b);
+                net_->send_event(e);
+                T.sent = (T.s.lying || car_tilt::settled(T.s)) ? -2.0f : 0.0f;
+            }
+        }
+        // (ROUND 6: a players' car still tipping - or lying - after its slide stopped: laid on the ground and tipped by its tilt every
+        //  frame, so what is drawn AND its boxes for the physics (st.body: the driven car's contacts, shots, people) follow it on to
+        //  its side or roof - round 5 left the body as the slide's last frame had it, upright)
+        JeepState* pc = nullptr;
+        for (JeepState* k : jeep_all_) if (k == it->first) pc = k;
+        if (pc && pc != jeep_ && !pc->driving && pc->net_owner == 0 && pc->posed && T.fed + 1 < frame_number_) {
+            const auto sh = X.shove.find(pc);
+            glm::vec4& g = T.ground;
+            if (sh != X.shove.end() && (glm::length(sh->second.v) >= 0.03f || std::abs(sh->second.w) >= 0.03f)) g.w = -1e9f;      // (sliding: the slide lays it)
+            else {
+                if (g.w < -1e8f) {      // (where it stands untipped: the body less its tilt, once - then kept, nothing drifts)
+                    const glm::mat4 G0 = pc->st.body * glm::inverse(crash_tilt_m(X.tilt, pc));
+                    const glm::vec3 fw = -glm::vec3(G0[2]);
+                    g = glm::vec4(glm::vec3(G0[3]), std::atan2(-fw.x, -fw.z));
+                }
+                pc->body_prev = pc->st.body;
+                pc->st.body = car_on_ground(*pc, glm::vec3(g), g.w) * crash_tilt_m(X.tilt, pc);
+                for (int w = 0; w < 4; ++w) pc->st.wheel[w] = pc->st.body * glm::translate(glm::mat4(1.0f), pc->wheel_pos[w]);
+                pc->st.velocity = pc->st.angular_velocity = glm::vec3(0.0f);
+                jeep_place(*pc, pc->st, dt);
+            }
+        }
         if (T.s.lying && !T.told) {
             T.told = true;
             if (agent >= 0 && agent < npc::kMaxAgents && npc_ && authority) npc_->kill(agent);
@@ -6076,7 +6127,9 @@ void VulkanEngine::cars_collide(float dt) {
                                                              // (it gives as far as its drawn dent: the share of crush_depth the damage deals for its part of the energy - drawn = real
                                                              // (round 5: and at least 0.3 m - its bumper, foam and crash beam: with the dent alone, 0.1 m at 60 km/h, the contact went rigid in the
                                                              //  first frame - 22 g at 60, 34 g at 90 in the game)
-                                                             std::max(0.3f, car_damage::kDentShare * car_deform::crush_depth(a_mine ? R.ebs_b : R.ebs_a, [&] { if (cdmg_) if (auto* dc = cdmg_->car(*O.J, false); dc && dc->model) return dc->model->toughness; return 1.0f; }())), O.J->tune.com_height);
+                                                             0.0f, O.J->tune.com_height);      // (round 6: 0 - its crumple zone by its size, engine/crumple.h; its drawn dent follows the crush - the dent top-up after the pushes)
+                        if (dyn) { CarTilt& T6 = X.tilt[O.J]; T6.dent = std::max(T6.dent, car_damage::kDentShare * car_deform::crush_depth(a_mine ? R.ebs_b : R.ebs_a, [&] { if (cdmg_) if (auto* dc = cdmg_->car(*O.J, false); dc && dc->model) return dc->model->toughness; return 1.0f; }()));
+                                   T6.dent_me = std::max(T6.dent_me, car_damage::kDentShare * car_deform::crush_depth(a_mine ? R.ebs_a : R.ebs_b, 1.0f)); }      // (what the blow's damage draws: the dents the top-up adds to)
                     }
                 }
                 if (log4 && (a_mine || t_mine) && !scrape && t4 < 0.0f) {

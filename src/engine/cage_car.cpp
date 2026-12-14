@@ -241,6 +241,11 @@ void Car::init(const Params& p, const glm::mat4& pose) {
             yield_[b] = std::clamp(f / (std::max(P_.chassis_k, 1.0f) * rest0_[b]), std::min(P_.crush_min * (zone ? end : 1.0f), kYieldStrain), kYieldStrain);      // (the floor too: at the cars' stiffness the ends sat on it)
         }
     }
+    {   // (round 6: its own crumple zone's length - crumple::end_length of the cage's length)
+        float lo = 1e9f, hi = -1e9f;
+        for (const glm::vec3& p : P_.nodes) { lo = std::min(lo, p.z); hi = std::max(hi, p.z); }
+        zone_end_ = crumple::end_length(hi > lo ? hi - lo : 4.4f);
+    }
     over_.assign(ns_, 0.0f);
     dig_.assign(ns_, 0.0f);
     over_b_.assign(P_.beams.size(), 0.0f);
@@ -585,14 +590,42 @@ void Car::step(float dt, World& world) {
         int cnt = 0;
         for (const CContact& k : cc_) if (k.dyn == int(o)) ++cnt;
         if (!cnt) continue;
-        const OtherBody& B = others_[o];
+        OtherBody& B = others_[o];
+        B.cnt = cnt;
         for (CContact& k : cc_) {
             if (k.dyn != int(o)) continue;
             const bool end = std::abs(k.rq.z) > B.half_l - 0.5f;
-            k.cap = B.crush_g * (end ? 1.0f : 2.2f) * 9.81f * B.mass / float(cnt);
-            k.budget = end ? B.crush_end_m : B.crush_side_m;
+            if (!B.zoned) {      // (round 6: the two zones, at the first touch - its end or its door; the cage's nose, tail or side by the crash's way in its frame)
+                B.zoned = true;
+                B.zb = end ? crumple::end_zone(B.mass, 2.0f * B.half_l) : crumple::side_zone(B.mass);
+                if (B.zone_m > 0.0f) B.zb.length = B.zone_m;
+                const glm::vec3 ax = glm::dot(B.axis, B.axis) > 0.5f ? B.axis : glm::normalize(glm::vec3(k.n.x, 0.0f, k.n.z) * -1.0f + glm::vec3(1e-6f));
+                const float along = std::abs(glm::dot(ax, R_[2]));
+                B.za = along > 0.6f ? crumple::Zone{ M_, zone_end_, 1.0f } : crumple::side_zone(M_);
+            }
+            k.cap = B.crush_g * (end ? 1.0f : 2.2f) * 9.81f * B.mass / float(cnt);      // (round 4/5's rule: kept for the record; round 6's force is crumple::series_force in the substep)
+            k.budget = B.zb.length;
             k.nd = k.n;
         }
+    }
+    // (round 6: A STRUCK CAR SLIDING SIDEWAYS INTO A KERB TRIPS - its wheels on the side it slides to are stopped by the step, the
+    //  body goes on over them: car_tilt::kerb_trip. The ground is asked under its leading wheel line and a little beyond, once a step)
+    for (size_t o = 0; o < others_.size(); ++o) {
+        OtherBody& B = others_[o];
+        if (B.tripped || B.tilt.lying) continue;
+        const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
+        const float vl = glm::dot(B.v, ax);
+        if (std::abs(vl) < car_tilt::kKerbSpeed) continue;
+        const float sd = vl > 0.0f ? 1.0f : -1.0f;
+        const glm::vec3 base = oc_[o] + org_ - glm::vec3(0.0f, B.tcar.com_h, 0.0f);
+        float step_up = 0.0f;
+        for (float zz : { -B.tcar.half_wb, B.tcar.half_wb }) {
+            const glm::vec3 foot = base + ax * (sd * B.tcar.half_track) + az * zz, ahead = foot + ax * (sd * 0.3f);
+            float t0 = 0.0f, t1 = 0.0f; glm::vec3 n0, n1;
+            if (world.ray(foot + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f, t0, n0) && world.ray(ahead + glm::vec3(0.0f, 0.6f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), 1.2f, t1, n1))
+                step_up = std::max(step_up, t0 - t1);
+        }
+        if (step_up > car_tilt::kKerbStep) { B.v += ax * (car_tilt::kerb_trip(B.tilt, B.tcar, vl) - vl); B.tripped = true; }
     }
     const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
     const float h = dt / float(n_sub);
@@ -609,6 +642,12 @@ void Car::step(float dt, World& world) {
         P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
         P->crushed = B.crushed; P->unload = B.unload;
         P->tilt = B.tilt;
+        P->crush_a = B.pc.a; P->crush_b = B.pc.b;
+        {   // (round 6: where the contact on it is, and its way into it)
+            glm::vec3 a(0.0f), n(0.0f); int c = 0;
+            for (const CContact& k : cc_) if (k.dyn == int(o)) { a += other_q(k); n -= k.n; ++c; }
+            if (c > 0 && glm::dot(n, n) > 1e-6f) { P->at = a / float(c) + org_; P->n_in = glm::normalize(n); }
+        }
     }
     frame();
     // the wheels as drawn
@@ -663,13 +702,13 @@ void Car::substep(float h) {
     for (OtherBody& B : others_) {      // (round 5: its tyres scrub its sideways slide and trip it - car_tilt::trip; car_slide's scrub, 8 m/s2)
         const glm::vec3 ax = B.axis_of(B.right0);
         const float vl = glm::dot(B.v, ax);
-        B.v += ax * (car_tilt::trip(B.tilt, B.tcar, vl, h, 8.0f / car_tilt::kG) - vl);
+        B.v += ax * (car_tilt::trip(B.tilt, B.tcar, vl, h, car_tilt::kSlideMu) - vl);      // (car_slide's 8 m/s2 - car_tilt::kSlideMu)
     }
     for (OtherBody& B : others_) {      // (loading while the two close along the crash's way, unloading once they no longer do; a new approach loads again)
         if (glm::dot(B.axis, B.axis) < 0.5f) continue;
         const float cl = glm::dot(v_cm_ - B.v, B.axis);
         if (cl < 0.3f) B.unload = true; else if (cl > 2.0f) B.unload = false;
-        if (!B.unload && cl > 0.0f && B.touch) B.crushed += cl * h;      // (only while they touch: the striker's own dent, morphed into its cage at the blow, opens a gap that is no crush of this one)
+        if (!B.unload && cl > 0.0f && B.touch) { B.crushed += cl * h; crumple::series_add(B.za, B.zb, B.pc, cl * h); }      // (only while they touch: the striker's own dent, morphed into its cage at the blow, opens a gap that is no crush of this one; round 6: shared by the two zones in series)
         B.touch = false;
     }
     const glm::vec3 up = R_[1], fwd_car = -R_[2];
@@ -1081,12 +1120,12 @@ void Car::substep(float h) {
             //  is used up; and the deeper in, the more the crushed metal is a ramp: the normal tilted up)
             const float pen0 = -glm::dot(xc0 - q, c.n);
             c.nd = c.n;
-            if (std::abs(c.n.y) < 0.5f && B.crushed > 0.05f && B.crushed < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.crushed - 0.05f) / 0.35f), 0.0f));
+            if (std::abs(c.n.y) < 0.5f && B.pc.b > 0.05f && B.pc.b < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.pc.b - 0.05f) / 0.35f), 0.0f));      // (round 6: by ITS crush - the metal that is crushed is its)
             // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
             //  shapes is upward: the striker stood on it and slid in over it, 2026-12-14 run crash4_dbg - is the crushed metal it climbs:
             //  a ramp at 30 degrees against the crash's way (45 drove a 90 km/h nose right over a low car). It pushes the other along and lifts the climber - an override)
             if (c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
-                c.nd = B.crushed < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
+                c.nd = B.pc.b < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
             const glm::vec3 nn = c.nd;
             // (round 5: an UPWARD contact turned to the crash's way has its point on the top face, at the cage point's own place - a
             //  distance along the new normal says nothing there: it resists the two points' RELATIVE motion along it instead - a 60 km/h
@@ -1103,8 +1142,11 @@ void Car::substep(float h) {
             float den = glm::dot(nh, nn) / B.mass + s * s / B.inertia;
             for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] / tied_m(c.node[j]);
             float lam = -C / std::max(den, 1e-9f);
-            if (B.crushed < c.budget && c.cap > 0.0f) lam = std::min(lam, c.cap * (1.0f + B.crushed / c.budget) * h * h);      // (force = lam / h2; progressive: twice at the end of the zone)
-            if (B.unload && c.cap > 0.0f) lam = std::min(lam, 0.15f * c.cap * h * h);      // (crushed metal does not spring back)
+            {   // (round 6: the force through the two crumple zones in series - engine/crumple.h: force = lam / h2, shared by its contacts;
+                //  past both zones and the bottoming the cabins: rigid. Crushed metal does not spring back: unloading, 15 % of it at most)
+                const float F = crumple::series_force(B.za, B.zb, B.pc);
+                if (F < 1e11f) lam = std::min(lam, (B.unload ? 0.15f : 1.0f) * F / float(std::max(B.cnt, 1)) * h * h);
+            }
             for (int j = 0; j < 3; ++j) tie_add(c.node[j], nn * (c.w[j] * lam / tied_m(c.node[j])), x_);
             B.touch = true;
             const glm::vec3 dc = -nh * (lam / B.mass);

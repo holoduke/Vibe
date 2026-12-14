@@ -28,6 +28,8 @@
 #include "engine/vk_engine/player/seat_body.h"
 #include "engine/vk_engine/state/player_seat.h"
 #include "engine/fn_part.h"
+#include "engine/car_tilt_net.h"
+#include "engine/vk_engine/state/car_traffic.h"
 
 #include <algorithm>
 #include <chrono>
@@ -235,6 +237,16 @@ void VulkanEngine::mp_update(float dt) {
             car_entry_event(e);                            // another player begins to get into or out of a car (car_entry.cpp)
         } else if (e.kind == net::Event::CarImpact) {
             car_impact_event(e);                           // another machine's car struck an NPC car (car_damage.cpp)
+        } else if (e.kind == net::Event::CarTilt) {
+            // (crashes round 6: an NPC car struck by another machine's cage tips here as there - engine/car_tilt_net.h; stepped on between)
+            car_tilt::State s;
+            if (cars_x_ && car_tilt_net::unpack(e.a, e.b, s))
+                for (const NpcCar& nc : npc_cars_) if (nc.agent == int(e.to) && nc.car) {
+                    CarTilt& T = cars_x_->tilt[nc.car];
+                    if (T.c.mass <= 0.0f || T.zmid == 0.0f) { float hx, z0, z1; nc.car->body_box(hx, z0, z1); T.zmid = 0.5f * (z0 + z1); T.c.mass = nc.car->tune.mass; T.c.com_h = nc.car->tune.com_height; T.c.half_track = 0.85f * hx; T.c.half_wb = 0.31f * (z1 - z0); }
+                    T.s = s;
+                    break;
+                }
         } else if (e.kind == net::Event::CarFx) {
             car_crashfx_event(e);                          // a car's wheel off, pane, fire as its owner tells it (car_crashfx.cpp)
         } else if (e.kind == net::Event::Rocket) {

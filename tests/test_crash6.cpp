@@ -1,0 +1,73 @@
+// Crashes round 6 (2026-12-14; docs/ARCHITECTURE.md "Crashes round 6"): the crumple zone's profile and two zones in series
+// (engine/crumple.h), the kerb trip (engine/car_tilt.h) and a struck car's tilt on the wire (engine/car_tilt_net.h).
+// The cage crashes themselves are in tests/test_crash4.cpp ("crash6: ...").
+#include "engine/crumple.h"
+#include "engine/car_tilt.h"
+#include "engine/car_tilt_net.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdio>
+
+using namespace vibe;
+
+TEST_CASE("crash6: a crumple zone folds progressively, bottoms out, then holds", "[crash6]") {
+    const crumple::Zone z = crumple::end_zone(1400.0f, 4.4f);
+    CHECK(z.length > 0.8f); CHECK(z.length < 0.95f);
+    float last = 0.0f;
+    for (float c = 0.0f; c < z.length; c += 0.05f) { const float f = crumple::force(z, c); CHECK(f >= last); last = f; }
+    // (the fold: 2 g at once, about 16 g at the zone's end; past it 8 times as steep; the cabin rigid)
+    CHECK(crumple::force(z, 0.0f) / (1400.0f * 9.81f) > 1.5f);
+    CHECK(crumple::force(z, z.length - 0.01f) / (1400.0f * 9.81f) < 18.0f);
+    CHECK(crumple::force(z, z.length + 0.1f) > 1.7f * crumple::force(z, z.length));
+    CHECK(crumple::force(z, z.length + crumple::kCabin + 0.01f) > 1e11f);
+    // (each car's crush into a standing car of its weight - the energy of the closing shared by two equal zones)
+    for (float kmh : { 30.0f, 60.0f, 90.0f }) {
+        const float v = kmh / 3.6f, e = 0.125f * 1400.0f * v * v;      // (the reduced mass m/2: 1/2 (m/2) v2, half of it each)
+        float c = 0.0f; while (crumple::energy(z, c) < e && c < 2.0f) c += 0.01f;
+        std::printf("[crash6] one zone's crush for %.0f km/h into a standing equal car: %.2f m\n", double(kmh), double(c));
+        if (kmh == 30.0f) { CHECK(c > 0.15f); CHECK(c < 0.4f); }
+        if (kmh == 60.0f) { CHECK(c > 0.45f); CHECK(c < 0.7f); }
+        if (kmh == 90.0f) { CHECK(c > 0.75f); CHECK(c < 1.0f); }
+    }
+}
+
+TEST_CASE("crash6: two zones in series - the weaker folds first, the force is the same through both", "[crash6]") {
+    const crumple::Zone hard = crumple::end_zone(2400.0f, 5.0f), soft = crumple::end_zone(1000.0f, 3.8f), door = crumple::side_zone(1400.0f);
+    crumple::Pair p;
+    for (int i = 0; i < 100; ++i) crumple::series_add(hard, soft, p, 0.01f);
+    std::printf("[crash6] a 2400 kg nose into a 1000 kg nose, 1 m together: %.2f m and %.2f m\n", double(p.a), double(p.b));
+    CHECK(p.b > p.a);                                                   // (the light car's softer zone gives more)
+    CHECK(std::abs(p.a + p.b - 1.0f) < 1e-3f);
+    CHECK(std::abs(crumple::force(hard, p.a) - crumple::force(soft, p.b)) < 0.1f * crumple::series_force(hard, soft, p) + 5000.0f);
+    crumple::Pair q;
+    for (int i = 0; i < 60; ++i) crumple::series_add(soft, door, q, 0.01f);
+    std::printf("[crash6] a 1000 kg nose into a 1400 kg door, 0.6 m together: nose %.2f m, door %.2f m\n", double(q.a), double(q.b));
+    CHECK(q.a > 0.0f); CHECK(q.b > 0.0f);
+}
+
+TEST_CASE("crash6: a kerb trips a car sliding sideways - over from about 33 km/h across", "[crash6]") {
+    const car_tilt::Car c;
+    auto over = [&](float v) {
+        car_tilt::State s;
+        car_tilt::kerb_trip(s, c, v);
+        for (int i = 0; i < 2000 && !s.lying; ++i) car_tilt::step(s, c, 1.0f / 1000.0f);
+        return s.lying;
+    };
+    CHECK(!over(2.5f));      // (under kKerbSpeed: nothing)
+    CHECK(!over(4.5f));      // (rocks up on two wheels and back)
+    CHECK(over(10.0f));      // (from about 9 m/s across: 33 km/h)
+    CHECK(over(-10.0f));
+}
+
+TEST_CASE("crash6: a struck car's tilt round trip over the wire", "[crash6]") {
+    car_tilt::State s; s.pitch = 0.12f; s.roll = -1.1f; s.wp = 0.5f; s.wr = -4.2f; s.lying = false;
+    float a[3], b[3];
+    car_tilt_net::pack(s, a, b);
+    car_tilt::State r;
+    REQUIRE(car_tilt_net::unpack(a, b, r));
+    CHECK(r.pitch == s.pitch); CHECK(r.roll == s.roll); CHECK(r.wp == s.wp); CHECK(r.wr == s.wr); CHECK(r.lying == s.lying);
+    s.lying = true; s.roll = 3.14159f; car_tilt_net::pack(s, a, b);
+    REQUIRE(car_tilt_net::unpack(a, b, r)); CHECK(r.lying);
+    a[1] = 50.0f; CHECK_FALSE(car_tilt_net::unpack(a, b, r));      // (not a tilt: the receiver keeps its own)
+}

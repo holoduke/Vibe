@@ -456,7 +456,8 @@ public:
     bool     vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w = 0.9f, float half_l = 2.2f, float zone = 0.0f, float com_h = 0.55f);      // (zone: how far it may give - its dent; 0: OtherBody's defaults)
     // What those cars were given since the last call: the change of speed and turning, and where they are now (their pose).
     struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; int contacts = 0; float crushed = 0.0f, zone = 0.0f; bool unload = false;
-                      float pitch = 0.0f, roll = 0.0f, wp = 0.0f, wr = 0.0f; bool lying = false; };      // (round 5: its tilt - engine/car_tilt.h)
+                      float pitch = 0.0f, roll = 0.0f, wp = 0.0f, wr = 0.0f; bool lying = false;
+                      float crush_a = 0.0f, crush_b = 0.0f; glm::vec3 at{0.0f}, n_in{0.0f}; };      // (round 6: the striker's and its crush - engine/crumple.h -, where the contact on it is and its way in: its dent is drawn so)      // (round 5: its tilt - engine/car_tilt.h)
     void     vehicle_take_car_pushes(std::vector<CarPush>& out);
     // [ruts 2026-12-05] THE GROUND'S RELIEF THAT IS IN NO SHAPE: tyre ruts in the soil (engine/soil_field.h - the field the
     // ground is drawn with). Asked by the vehicle's wheels only - the cage car's rays, the rigid car's tester - where they meet
