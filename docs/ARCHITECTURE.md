@@ -17248,6 +17248,17 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
     A worktree build with the upscalers: its `external/FidelityFX-SDK`, `external/FidelityFX-FSR2` (empty submodule
     folders) and `external/streamline` (downloaded, untracked) made junctions to the main tree's (`mklink /J`), then a
     fresh `bld.sh <name>`: the build copies the DLLs next to its exe.
+  - *Round 3 (2026-12-14, "towerlight3")*: the intro's lift shots (77 - 83 s, `env .. sun 7 60`) still had big dark patches
+    with ragged, speckled edges on the lift core. Not the stone: its texture (slot 27, `assets/office/tex/floor.png`) is
+    an even pale grey with soft clouding. They are the SUN's shadows: at 7 degrees from the east-north-east the morning sun
+    crosses the lobby through its glass and lays the facade's fins and frames on the core 30 m in. Their penumbrae were
+    1 - 2 m wide: `dl_vis.glsl dl_sun_trace` widened the shadow cone's ANGLE with the blocker's distance (up to 6x the
+    softness) on top of the width a constant angle already gives - a field of one-ray samples Ray Reconstruction could
+    not settle. Now the cone eases from 6x to 1.5x the softness for blockers 12 - 30 m off (the sun's disc is ~0.6x the
+    owner's 0.008). Holds for every object's sun shadow from a far blocker (the ground's own shadows, `terrain_rm_main_light.glsl`,
+    are untouched). Pictures (RR, the scene replayed: `VIBE_STORY=intro VIBE_STORY_AT=76.5 VIBE_STORY_SHOTS=78.5,80.2,81.2,82.2`):
+    before `build/trshot/story12_s1` / `_s2` / `_s3`, after `towerlight3_after_s0` .. `_s3`: crisp sun bands, a thin
+    stippled fringe left. Cost: the ray count is the same (lobby `deferred_lighting_main` 0.60, `light_vis` 0.16 ms).
 
 
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")

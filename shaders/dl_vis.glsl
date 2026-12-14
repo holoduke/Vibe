@@ -219,9 +219,16 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
             float curve_exp = mix(1.0, 3.0,
                                   clamp(scene.rt_params2.w, 0.0, 1.0));
             float scale = pow(max(t_norm, 0.0), curve_exp);
+            // (THE FAR BLOCKER'S PENUMBRA, "towerlight3" 2026-12-14. The cone is an ANGLE: a constant one already widens the
+            //  penumbra in step with the blocker's distance. The curve above widens the angle as well - right for the contact
+            //  hardening of a near blocker, but from a blocker 20 - 35 m off it reached 4 - 6x the softness. The intro's
+            //  morning sun (7 deg, through the lobby's glass) laid the facade's fins on the lift core 30 m in with penumbrae
+            //  1 - 2 m wide: the core a field of one-ray samples, which Ray Reconstruction left as dark blotches with ragged,
+            //  speckled edges. Beyond 12 m the cone eases to 1.5x the softness at 30 m - still wider than the sun's disc.)
+            float pen_hi = base_softness * mix(6.0, 1.5, smoothstep(12.0, 30.0, avg_t));
             float penumbra = clamp(base_softness * scale * 0.6,
                                    base_softness * 0.25,
-                                   base_softness * 6.0);
+                                   max(pen_hi, base_softness * 0.25));
 
             // Stratified shadow rays — cube.frag's half-rate PCSS:
             // each frame fires only HALF the ray budget alternating via
