@@ -232,6 +232,38 @@ TEST_CASE("vortons: the air turns about the axis, hardest at the core's edge, no
 
 #include "engine/smoke_volume.h"
 
+TEST_CASE("smoke source budget: a full list merges, replaces or drops, never refuses for sprites", "[smoke]") {
+    using namespace vibe::smokevol;
+    int a = 0, b = 0, far_car = 0, driven = 0;
+    std::vector<SlotView> have;
+    for (int i = 0; i < kMaxSources; ++i)      // 16 sources of car b, 3 m apart along x, 40 m off
+        have.push_back({ &b, KDust, glm::vec3(3.0f * float(i), 0.0f, 0.0f), source_weight(0.5f, false, 40.0f) });
+    // room left: appended
+    CHECK(budget_pick(have.data(), 3, kMaxSources, { &a, KDust, glm::vec3(0.0f), 1.0f }).act == Budget::Append);
+    // the same car again: merged into its nearest source
+    BudgetPick p = budget_pick(have.data(), kMaxSources, kMaxSources, { &b, KDust, glm::vec3(10.0f, 0.0f, 0.0f), 0.01f });
+    CHECK(p.act == Budget::Merge); CHECK(p.at == 3);
+    // another car within 1.5 m: merged; another kind there: not merged
+    p = budget_pick(have.data(), kMaxSources, kMaxSources, { &a, KDust, glm::vec3(6.5f, 0.0f, 0.0f), 0.01f });
+    CHECK(p.act == Budget::Merge); CHECK(p.at == 2);
+    CHECK(budget_pick(have.data(), kMaxSources, kMaxSources, { &a, KTyre, glm::vec3(6.5f, 0.0f, 0.0f), 0.01f }).act != Budget::Merge);
+    // the driven car far from the others: it takes the weakest one's place
+    have[7].weight = 0.001f;
+    p = budget_pick(have.data(), kMaxSources, kMaxSources, { &driven, KTyre, glm::vec3(0.0f, 0.0f, 100.0f), source_weight(0.3f, true, 3.0f) });
+    CHECK(p.act == Budget::Replace); CHECK(p.at == 7);
+    // a weak far source: into the nearest of its kind within 6 m, else dropped (it is the weakest smoke there is)
+    p = budget_pick(have.data(), kMaxSources, kMaxSources, { &far_car, KDust, glm::vec3(4.0f, 0.0f, 4.0f), 0.0f });
+    CHECK(p.act == Budget::Merge); CHECK(p.at == 1);
+    CHECK(budget_pick(have.data(), kMaxSources, kMaxSources, { &far_car, KDust, glm::vec3(0.0f, 0.0f, 300.0f), 0.0f }).act == Budget::Drop);
+    // priority: the driven car outweighs a near traffic car of the same mass; nearer outweighs farther
+    CHECK(source_weight(0.5f, true, 30.0f) > source_weight(0.5f, false, 2.0f));
+    CHECK(source_weight(0.5f, false, 5.0f) > source_weight(0.5f, false, 80.0f));
+    // merging keeps the mass and moves the patch by the shares
+    Source s1, s2; s1.smoke = 1.0f; s1.patch = glm::vec3(0.0f); s2.smoke = 3.0f; s2.patch = glm::vec3(4.0f, 0.0f, 0.0f); s2.heat = 0.7f;
+    merge_source(s1, s2);
+    CHECK(s1.smoke == Catch::Approx(4.0f)); CHECK(s1.patch.x == Catch::Approx(3.0f)); CHECK(s1.heat == Catch::Approx(0.7f));
+}
+
 TEST_CASE("a wheel's load from its spring: 1 at rest, 0 hanging, more pressed down", "[smoke]") {
     using namespace vibe::car_smoke;
     const float hz = 1.5f, rest = 0.30f;

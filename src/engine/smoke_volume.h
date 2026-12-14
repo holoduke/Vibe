@@ -83,6 +83,43 @@ struct Source {
     float     heat = 0.0f;
 };
 
+// THE SOURCE BUDGET (2026-12-14; the owner: "very occasionally I still see the old sprite smoke with cars sliding"): kMaxSources
+// places a frame. Before, a wheel past the 16th fell back to sprite particles - with several cars sliding on dirt the budget filled
+// and the extra wheels smoked the old way. Now a full budget never gives sprites: the newcomer MERGES into a source of its kind of
+// the same vehicle (the nearest) or any within kMergeReach; else it REPLACES the weakest source if it weighs more (weight: mass x
+// priority - the driven car far ahead, then by nearness to the eye: source_weight); else it merges into the nearest of its kind
+// within kMergeFar, else it is DROPPED (the weakest smoke in view, far off). car_smoke.cpp add_src applies it.
+constexpr float kMergeReach = 1.5f, kMergeFar = 6.0f;
+struct SlotView { const void* key = nullptr; int kind = KTyre; glm::vec3 patch{0.0f}; float weight = 0.0f; };
+enum class Budget { Append, Merge, Replace, Drop };
+struct BudgetPick { Budget act = Budget::Drop; int at = -1; };
+inline float source_weight(float mass, bool driven, float eye_dist) { return mass * (driven ? 8.0f : 1.0f / (1.0f + eye_dist / 25.0f)); }
+inline BudgetPick budget_pick(const SlotView* have, int n, int max_n, const SlotView& in) {
+    if (n < max_n) return { Budget::Append, n };
+    int best = -1; float bd = 1.0e9f;
+    for (int i = 0; i < n; ++i) {
+        if (have[i].kind != in.kind) continue;
+        const float d = glm::distance(have[i].patch, in.patch);
+        if ((have[i].key == in.key || d < kMergeReach) && d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) return { Budget::Merge, best };
+    int weak = -1; float ww = in.weight;
+    for (int i = 0; i < n; ++i) if (have[i].weight < ww) { ww = have[i].weight; weak = i; }
+    if (weak >= 0) return { Budget::Replace, weak };
+    for (int i = 0; i < n; ++i) {
+        if (have[i].kind != in.kind) continue;
+        const float d = glm::distance(have[i].patch, in.patch);
+        if (d < kMergeFar && d < bd) { bd = d; best = i; }
+    }
+    return best >= 0 ? BudgetPick{ Budget::Merge, best } : BudgetPick{ Budget::Drop, -1 };
+}
+// b's smoke into a: the masses add, where it comes off and how it is thrown by their shares, the hotter heat
+inline void merge_source(Source& a, const Source& b) {
+    const float t = b.smoke / std::max(a.smoke + b.smoke, 1e-6f);
+    a.patch += (b.patch - a.patch) * t; a.throw_vel += (b.throw_vel - a.throw_vel) * t;
+    a.soot += (b.soot - a.soot) * t; a.heat = std::max(a.heat, b.heat); a.smoke += b.smoke;
+}
+
 struct Lamp { glm::vec3 pos{0.0f}; float reach = 3.0f; glm::vec3 color{0.0f}; glm::vec3 dir{0.0f}; };      // dir: the way it shines (0: all ways)
 // A car's body in the grids: a box that is solid and carries the air inside it along at its own speed.
 // (eighth round: `half.x` is the BODY's width - from the arches up the smoke cannot be inside the panels, where it was hidden
@@ -176,9 +213,10 @@ inline glm::vec4& outer_corner() { static glm::vec4 c(0.0f); return c; }
 // (... and car_smoke.cpp: xyz the FIELD's corner, w 1 = it is live and drawn - smoke made inside it needs no particles at all)
 inline glm::vec4& field_corner() { static glm::vec4 c(0.0f); return c; }
 // WHEEL DUST FROM OUTSIDE car_smoke.cpp (2026-12-05: the quarry's lorries): a source of dust into the volume this frame, as a car's
-// wheel gives it (car_smoke.h dust_step / dust_throw). False where the volume does not take it (off, full, outside the field): the
-// caller then makes particles. `key`: what it belongs to (one per vehicle). Defined in vk_engine/car_smoke.cpp.
-bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color);
+// wheel gives it (car_smoke.h dust_step / dust_throw). False only where the volume does not take it (off, VIBE_DUST_SPRITES, outside
+// the field): the caller then makes particles. A full budget is no reason any more (budget_pick). `key`: what it belongs to (one per
+// vehicle). `half_width` / `spin` (< 0: rolling) of the wheel. Defined in vk_engine/car_smoke.cpp.
+bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width = 0.12f, float spin = -1.0f);
 
 inline glm::vec3 extent() { return glm::vec3(float(kNX), float(kNY), float(kNZ)) * kCell; }
 inline glm::vec3 extent_outer() { return extent() * float(kOuterMul); }
