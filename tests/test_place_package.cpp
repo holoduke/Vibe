@@ -192,6 +192,13 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     CHECK(!place_package::parse_lightin("lightin 0 0 0 1 spot 0 -1 0", L));
     CHECK(!place_package::parse_lightin("lightin 0 0 0 1 spot 0 -1 0 10 20 x", L));
     CHECK(!place_package::parse_lightin("light 0 0 0", L));
+    // `night` (2026-12-13): off by day, after the strength and the spot or alone
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3", L)); CHECK(!L.night_only);
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 0.9 night", L)); CHECK(L.night_only); CHECK(L.strength == 0.9f);
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 night", L)); CHECK(L.night_only); CHECK(L.strength == 0.8f);
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 1 spot 0 -1 0 20 40 night", L)); CHECK(L.night_only); CHECK(L.spot());
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 1 nightly", L));
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 1 night x", L));
 }
 
 // WHAT THE CHAPEL NEEDED OF THE FORMAT (2026-12-10): a material's `relief` / `ssdm` (a stone wall's depth - every

@@ -211,7 +211,7 @@ float iw_hash(glm::vec2 p) {
 // LIGHTS OF THE BUILDINGS' MODELS (2026-12-01): registered once as a model is placed (rocket.cpp).
 //   g_t_window (the tower's and the hospital's interior-mapped panes): each room (uv: x half a room
 //     a unit... floor(uv) is the room, as interior_window.glsl) is lit at night when iw_hash(room)
-//     < 0.52, warm or cool and dimmed by its hash as the shader draws it; the lit rooms are summed
+//     < 0.34 (flats) / 0.22 (offices) - the shader's rule since 2026-12-13 -, warm or cool and dimmed by its hash as the shader draws it; the lit rooms are summed
 //     into sections of about 14 x 12 m of one face (a few rooms, three floors) - one light sprite
 //     each, 1.2 m outside the glass, shining outward (a half-space spot).
 //   g_neon_* (signs): one sprite per 4 m of tube, its colour x its glowing area.
@@ -257,7 +257,10 @@ void light_static_from_mesh(const game::LevelMesh& m, const std::string& name, g
         // the lit rooms, into sections of one face
         for (const auto& [key, r] : rooms) {
             const glm::vec2 id(float(std::get<0>(key)), float(std::get<1>(key)));
-            if (iw_hash(id) >= 0.52f) continue;                                   // (dark tonight)
+            {   // (dark tonight - the shader's rule since 2026-12-13: a third of the flats (floors 15+, but one floor in five), a fifth of the offices)
+                const bool is_flat = id.y >= 15.0f && iw_hash(glm::vec2(id.y, 7.7f)) > 0.2f;
+                if (iw_hash(id) >= (is_flat ? 0.34f : 0.22f)) continue;
+            }
             ++lit_rooms;
             const float h1 = iw_hash(id + 17.3f), h2 = iw_hash(id + 41.9f);
             const glm::vec3 tone = h1 >= 0.6f ? glm::vec3(0.80f, 0.90f, 1.0f) : glm::vec3(1.0f, 0.86f, 0.66f);

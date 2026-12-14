@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1277 hooks.
+1278 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -237,7 +237,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_CAST` | `engine/vk_engine/player_body.cpp` | VIBE_LOG_CAST=<0/1>: the self-check of who is drawn, off / on (on by itself in a test run) | The dress rules: who is seen where in what; the cast's self-check (2026-12-10, agent "castfix") |
 | `VIBE_LOG_CHR_OCCL` | `engine/vk_engine/render/chr_occl.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_LOG_CLIFFS` | `engine/vk_engine/nature/rock_cliffs.cpp` |  | Rock formations: a kit made in Blender, stood by rule, pasted into the ground (2026-11-26) |
-| `VIBE_LOG_COMMUTE` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
+| `VIBE_LOG_COMMUTE` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp` | VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_LOG_CORPSE_OBST` | `engine/vk_engine/people/ragdoll.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_CORPSE_WATER` | `engine/vk_engine/people/ragdoll.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_LOG_CPU_STALL` | `engine/cpu_prof.cpp` | VIBE_LOG_CPU_STALL=<ms>: list a frame whose one frame-thread section took that long (GPU waits and workers not counted) | Video memory and RAM, and loading stalls (2026-12-05) |
@@ -1033,8 +1033,8 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_EDIT` | `engine/vk_engine/core/game_loop.cpp`, `engine/vk_engine/core/settings.cpp`, `engine/vk_engine/settings_types.h` | VIBE_EDITOR=1: the world editor (E, "Terrain Edit" tab) for a developer | Working on it |
 | `VIBE_TEST_ENGINE_SMOKE` | `engine/vk_engine/car_smoke.cpp` | VIBE_TEST_ENGINE_SMOKE=<health 0..1>[,<frame>:<health>...]: the driven car's engine smokes as at that health (0.6 pale, 0.3 grey, 0.05 a black column); from ... | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_ENTER` | `engine/vk_engine/jeep.cpp` |  | Every road vehicle can be driven (2026-12-01) |
+| `VIBE_TEST_ENTER_FRAMES` | `engine/vk_engine/jeep.cpp` |  | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_TEST_ENTER_SHOT` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_ENTER_SHOT=<path.png>: (VIBE_TEST_ENTER=police) a picture 20 frames after Use was pressed at the police car |  |
-| `VIBE_TEST_ENTER_FRAMES` | `engine/vk_engine/jeep.cpp` | VIBE_TEST_ENTER_FRAMES=<prefix>: (with VIBE_TEST_ENTER) pictures <prefix>_before/_in/_away.png and "[enter] paint" lines before and after - the car stepped into keeps its look (2026-12-14) |  |
 | `VIBE_TEST_ENTRY_AT` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
 | `VIBE_TEST_ENTRY_CAM` | `engine/vk_engine/car_entry.cpp`, `engine/vk_engine/player_body.cpp` | VIBE_TEST_ENTRY_CAM: from outside, at a place in the car's frame, at the body's middle | Getting in and out of a car; a passenger who shoots (2026-11-27) |
 | `VIBE_TEST_ENTRY_SIDE` | `engine/vk_engine/car_entry.cpp` |  | Getting in and out of a car; a passenger who shoots (2026-11-27) |
@@ -1258,7 +1258,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TOW_AWAY` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_AWAY=<m>: ... with every player that far from it (default 150 m; tests) |  |
 | `VIBE_TOW_LEFT` | `engine/vk_engine/places/tow_yard.cpp` | VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests) |  |
 | `VIBE_TP_SYNC_BOUNDS` | `engine/vk_engine/terrain/terrain_patches.cpp` | VIBE_TP_SYNC_BOUNDS=1: every box sampled on the frame thread when first looked at (the old way, to compare) | Video memory and RAM, and loading stalls (2026-12-05) |
-| `VIBE_TRACE_CAR` | `npc/commute.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
+| `VIBE_TRACE_CAR` | `npc/commute.cpp`, `engine/vk_engine/jeep.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |
 | `VIBE_TUFTS_CPU` | `engine/vk_engine/nature/veg_zones.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TUFT_SYNC_UPLOAD` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_TUFT_SYNC_UPLOAD=1: the blocking upload, as before (to compare). | Video memory and RAM, and loading stalls (2026-12-05) |
 | `VIBE_TYRES_OLD` | `engine/vk_engine/places/tyre_walls.cpp` | VIBE_TYRES_OLD=1: the race track's tyre walls as the old solid pieces (no loose tyres) | The race track's tyre walls: loose tyres (2026-12-05, protocol 38) |

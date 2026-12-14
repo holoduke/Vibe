@@ -431,6 +431,9 @@ struct VulkanEngine::PackageStreamState {
         std::vector<int> room_light_plot;               // ... and whose it is (-1: the package's own)
         std::vector<glm::vec4> room_spots;              // ... its spot's axis (xyz) and cos of its outer cone (w; < -1: all round) - place_package.h RoomLamp
         std::vector<float> room_cone_in;                // ... and cos of its inner cone
+        std::vector<uint8_t> room_night_only;          // ... and `night`: off by day (a room seen through glass from outside - the tower's apartment)
+        std::vector<int> room_light_zone;               // ... and the `zone` it lies in (-1: none): lit only while that zone is drawn
+        bool room_light_shown(size_t li) const { return li >= room_light_zone.size() || room_light_zone[li] < 0 || zones[size_t(room_light_zone[li])].on; }
         std::vector<Zone> zones;                        // the sidecar's `zone` lines
         std::vector<collision::AABB> cols;              // its colliders (a copy of what it put into the level's list: place_colliders)
         // WHAT ELSE ITS SIDECAR HOLDS, in its own terms (home coordinates near its base): carried into the chart the engine
@@ -580,7 +583,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             glm::vec3 p, q; float h0 = 0.0f, h1 = 0.0f, yaw = 0.0f, toward = 0.0f, clear = 0.0f; char zn[48] = {};
             if (std::sscanf(line, "zone %47s %f %f %f %f %f %f %f", zn, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 8) D.zones.push_back({ zn, b + glm::min(p, q), b + glm::max(p, q), h0 });
             else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) { if (std::strstr(line, " see")) D.see.push_back(uint32_t(D.cols.size())); D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) }); ++D.boxes; }
-            else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) { D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength)); D.room_light_plot.push_back(-1); D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer)); D.room_cones.push_back(glm::vec4(rl.cos_inner)); }
+            else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) { D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength)); D.room_light_plot.push_back(-1); D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer)); D.room_cones.push_back(glm::vec4(rl.cos_inner, rl.night_only ? 1.0f : 0.0f, 0.0f, 0.0f)); }
             else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) D.mown.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z));      // (short grass: a lawn, a green - veg_stream.cpp)
             else if (std::sscanf(line, "bed %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 7) D.beds.push_back({ b + p, b + q, h0 });      // (where a player lies down: player/sleep.cpp)
             else if (std::sscanf(line, "light %f %f %f", &p.x, &p.y, &p.z) == 3) { if (!pk.lamps_code) D.lamps.push_back(b + p); }      // (`lamps code`: the place's own code lights them - the beach's lamps are small lights of their kinds)
@@ -629,7 +632,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) {
                 D.room_lights.push_back(glm::vec4(b + plots::to_site(L, rl.pos), rl.strength)); D.room_light_plot.push_back(int(pi));
                 const glm::vec3 sd = plots::to_site(L, rl.pos + rl.dir) - plots::to_site(L, rl.pos);      // (the axis turned with the plot)
-                D.room_spots.push_back(glm::vec4(rl.spot() ? glm::normalize(sd) : rl.dir, rl.cos_outer)); D.room_cones.push_back(glm::vec4(rl.cos_inner));
+                D.room_spots.push_back(glm::vec4(rl.spot() ? glm::normalize(sd) : rl.dir, rl.cos_outer)); D.room_cones.push_back(glm::vec4(rl.cos_inner, rl.night_only ? 1.0f : 0.0f, 0.0f, 0.0f));
             }
             else if (std::sscanf(line, "bed %f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &k) == 7) D.beds.push_back({ b + plots::to_site(L, p), b + plots::to_site(L, q), k });
             else if (std::sscanf(line, "light %f %f %f", &p.x, &p.y, &p.z) == 3) { if (!pk.lamps_code) D.lamps.push_back(b + plots::to_site(L, p)); }
@@ -732,8 +735,14 @@ void VulkanEngine::pkg_side_apply(uint32_t slot, void* side) {
     P.plot_force = p_plot_force(pk);
     P.col_ok = D.col_ok;
     P.lamps = std::move(D.lamps); P.room_lights = std::move(D.room_lights); P.room_light_plot = std::move(D.room_light_plot);
-    P.room_spots = std::move(D.room_spots); for (const glm::vec4& c : D.room_cones) P.room_cone_in.push_back(c.x);
+    P.room_spots = std::move(D.room_spots); for (const glm::vec4& c : D.room_cones) { P.room_cone_in.push_back(c.x); P.room_night_only.push_back(c.y > 0.5f ? 1 : 0); }
     for (const SideData::Zone& z : D.zones) P.zones.push_back({ z.set, z.lo, z.hi, z.show, false });
+    // (a room lamp inside a `zone` box is lit only while that zone is drawn - tower3b, 2026-12-14: the tower's floor-33 lamps were
+    //  in the lamp list from the whole plot, 110 m round, though the rooms they light are drawn within 60 - 90 m)
+    P.room_light_zone.assign(P.room_lights.size(), -1);
+    for (size_t li = 0; li < P.room_lights.size(); ++li)
+        for (size_t z = 0; z < P.zones.size(); ++z)
+            if (glm::all(glm::greaterThanEqual(glm::vec3(P.room_lights[li]), P.zones[z].lo - 0.5f)) && glm::all(glm::lessThanEqual(glm::vec3(P.room_lights[li]), P.zones[z].hi + 0.5f))) { P.room_light_zone[li] = int(z); break; }
     for (const SideData::Plot& q : D.plots) { PackageStreamState::PlotSt Q; Q.pl = q.pl; Q.lo = q.lo; Q.hi = q.hi; Q.rlo = q.rlo; Q.rhi = q.rhi; P.plots.push_back(Q); }
     // ITS ROOFS, PADS, GRASS CUTS, LAWNS, BEDS AND WALKS are kept here in its own terms and go into the engine's lists
     // through pkg_lists_sync - carried into the chart the engine is in (2026-12-10: a package far out has them too).
@@ -1529,10 +1538,10 @@ void VulkanEngine::pkg_stream_lamps_near(glm::vec3 eye_c, float reach, std::vect
         for (const glm::vec3& p : P.lamps) if (glm::distance(p, eye) < reach) out.push_back(P.to_chart(p));
         // (`roomlights .. night`: the lamps inside as lanterns, only at night, while the nearest level is drawn - a yard's cabins)
         if (P.p->roomlights && P.p->room_night && P.drawn == 0)
-            for (const glm::vec4& p : P.room_lights) if (glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) out.push_back(P.to_chart(glm::vec3(p)));
+            for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) out.push_back(P.to_chart(glm::vec3(p)));
         // (`roomlights .. day`: by night the room lamps are lamps in rooms - the caller gives them a lantern's light, kept low)
         if (in_rooms && P.p->roomlights && P.p->room_day && P.drawn == 0)
-            for (const glm::vec4& p : P.room_lights) if (glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) in_rooms->push_back(P.to_chart(glm::vec3(p)));
+            for (size_t li = 0; li < P.room_lights.size(); ++li) if (const glm::vec4& p = P.room_lights[li]; P.room_light_shown(li) && glm::distance(glm::vec3(p), eye) < std::min(reach, P.p->room_fade1)) in_rooms->push_back(P.to_chart(glm::vec3(p)));
     }
 }
 
@@ -1557,6 +1566,9 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             // (a plot nobody is home in - place_plots.h home - is dark at night, until somebody walks into it)
             if (const int pi = P.room_light_plot[li]; pi >= 0 && P.night > 0.5f && !plots::home(pi) && plots::box_distance(eye, P.plots[size_t(pi)].rlo, P.plots[size_t(pi)].rhi) > 2.0f) continue;
             if (dd >= pk.room_fade1) continue;
+            // (`lightin .. night`: off by day - a room whose glass is seen from outside; the tower's apartment glowed by day)
+            if (li < P.room_night_only.size() && P.room_night_only[li] && P.night < 0.5f) continue;
+            if (!P.room_light_shown(li)) continue;      // (in a `zone`: only while it is drawn)
             const float w = l.w * (1.0f - glm::smoothstep(pk.room_fade0, pk.room_fade1, dd));
             // (a SPOT - `lightin .. spot`, place_package.h RoomLamp: straight into the lamp list with its axis and cone,
             //  state/lights.h light_list_add_room_spot; without the list's pick - VIBE_OLD_LIGHTS, lp_lamp_pick off - it

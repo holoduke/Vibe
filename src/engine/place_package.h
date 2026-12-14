@@ -231,7 +231,8 @@ struct Package {
 
 // A SIDECAR'S LAMP INSIDE (2026-12-10, agent "mallnight"; the owner: the shopping centre's black granite showed no
 // pools of light at night - an all-round lamp lights a floor evenly):
-//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>]
+//   lightin <x> <y> <z> [<strength>] [spot <dx> <dy> <dz> <inner> <outer>] [night]
+// `night`: the lamp is off by day (a room whose glass is seen from outside - Ritler's apartment in the tower glowed at noon).
 // `spot`: a SPOT LAMP - its axis (any length, made unit) and the half angles of its cone in degrees: full within
 // <inner>, nothing beyond <outer> (0 < inner <= outer < 90). The lamp list's spot law (light_list.glsl vl_at: a
 // smoothstep of the cosine between the two) applies it to the lamp's light before anything else - its shadow ray, the
@@ -242,6 +243,7 @@ struct RoomLamp {
     float     strength = 0.8f;                       // (no number, or <= 0: 0.8)
     glm::vec3 dir{0.0f, -1.0f, 0.0f};                // the spot's axis (unit)
     float     cos_inner = 1.0f, cos_outer = -2.0f;   // cos of the half angles; cos_outer < -1: all round
+    bool      night_only = false;                    // `night` (last word): off by day - a room seen through glass from outside (2026-12-13)
     bool spot() const { return cos_outer >= -1.0f; }
 };
 bool parse_lightin(std::string_view line, RoomLamp& out);

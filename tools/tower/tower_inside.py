@@ -24,7 +24,7 @@ APT_TOP = Z0 + 3.8
 ANCH = []                                    # (name, x, y, z, fx, fy)
 ZONES_IN = []                                # (set, lo, hi, metres)
 LIFTS = []                                   # (lift, stop, x, y, z): a car's middle on its floor
-LAMPS_IN = []                                # (x, y, z, strength): the upper floor's and the cars' lamps
+LAMPS_IN = []                                # (x, y, z, strength[, words]): the upper floor's and the cars' lamps; words: 'spot dx dy dz in out' (game axes), 'night' (off by day: the apartment's - its glass shows them from outside)
 BEDS = []                                    # (mid, head, width)
 SIGNS = []                                   # (shaft, stop, kind 0 landing 1 over the car's door 2 the car's panel, centre, outward normal (x, y), w, h): the floor indicators
 BTNS = []                                    # (shaft, stop, kind 0 call 1 the car's panel, the floor it asks for (-1: not served), centre, outward normal (x, y))
@@ -128,6 +128,178 @@ def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
     put_door(design, 's', flags, (x, y, z), yaw, w, h, travel, 0.9, 0.0, paint, 1)
 
 
+def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
+    """FLOOR 33'S HALL AND CORRIDOR, IN DETAIL (2026-12-13, agent "tower3"; the owner: "make the corridor on floor 33 much
+    more highly detailed, with better lighting and objects"). On every wall face the walker sees: a skirting, a wainscot
+    of oak panels to 0.95 m with stiles and a chair rail; casings round the flats' doors, a peephole on each locked leaf,
+    a bell push; a cove under the ceiling with a line of light; downlights down the middle with REAL spot lamps (their
+    pools on the runner), brass sconces with lit shades (small lamps); a runner with a border; pictures; a bench and
+    plants in the lift hall; a second console with a lamp; an extinguisher cabinet; the exit sign over the stair door.
+    All in the set `hall` (drawn within 60 m: its zone). There is no window at the corridor's end: both ends are
+    neighbours' flats (the floor's plan), so none is faked."""
+    FL0, TOP = FLZ, HALL_TOP
+    # the faces the walker sees: (axis of the plane, its coordinate, the walked side +1 / -1, from, to, openings)
+    lifts = [(LIFT_Y[k] - 0.15, LIFT_Y[k] + 2.75) for k in LIFT_ON]
+    stair = (hx0 + 1.2, hx0 + 2.2)
+    doors_e = [(-9.5, -8.5), (-3.5, -2.5), (2.5, 3.5)]
+    doors_s = [(TX - 0.5, TX + 0.5), (TX + 4.0, TX + 5.0)]
+    service = (11.1, 12.1)
+    ritler = (TX - 2.88, TX - 1.12)
+    faces = [('x', hx0, 1, hy0, hy1, lifts), ('y', hy0, 1, hx0, hx1, [stair]), ('x', hx1, -1, hy0, cy0, doors_e),
+             ('y', cy0, 1, hx1, cx1, doors_s), ('x', cx1, -1, cy0, cy1, [service]), ('y', hy1, -1, hx0, cx1, [ritler])]
+
+    def wb(fc, g, a, b, z0, z1, d0, d1, col=False):
+        """A box on face fc from a to b along it, z0..z1 high, d0..d1 out from the wall into the walked space."""
+        ax, c, s = fc[0], fc[1], fc[2]
+        if ax == 'x': box(g, (c + s * d0, a, z0), (c + s * d1, b, z1), col)
+        else: box(g, (a, c + s * d0, z0), (b, c + s * d1, z1), col)
+
+    def at(fc, a, d, z):
+        ax, c, s = fc[0], fc[1], fc[2]
+        return (c + s * d, a, z) if ax == 'x' else (a, c + s * d, z)
+
+    def facing(fc):      # (the way letters on it look: text's `face`)
+        return ('E' if fc[2] > 0 else 'W') if fc[0] == 'x' else ('N' if fc[2] > 0 else 'S')
+
+    def runs(lo, hi, gaps, m):
+        out, cur = [], lo
+        for (a, b) in sorted(gaps):
+            if a - m > cur + 0.05: out.append((cur, a - m))
+            cur = max(cur, b + m)
+        if hi > cur + 0.05: out.append((cur, hi))
+        return out
+
+    for fc in faces:
+        ax, c, s, lo, hi, gaps = fc
+        for (a, b) in runs(lo, hi, gaps, 0.10):
+            wb(fc, H + 'g_h_trim', a, b, FL0, FL0 + 0.13, 0.0, 0.018)                      # the skirting
+            wb(fc, H + 'g_h_wains', a, b, FL0 + 0.13, FL0 + 0.93, 0.0, 0.008)              # the wainscot's panels
+            wb(fc, H + 'g_h_trim', a, b, FL0 + 0.93, FL0 + 0.99, 0.0, 0.03)                # the chair rail
+            wb(fc, H + 'g_h_trim', a, b, FL0 + 0.99, FL0 + 1.005, 0.0, 0.018)
+            n = max(1, int(round((b - a) / 1.15)))
+            for i in range(n + 1):                                                          # stiles between the panels
+                u = a + (b - a) * i / n
+                wb(fc, H + 'g_h_trim', max(a, u - 0.03), min(b, u + 0.03), FL0 + 0.13, FL0 + 0.93, 0.0, 0.016)
+            for i in range(n):                                                              # a moulding inside each panel
+                u0, u1 = a + (b - a) * i / n + 0.12, a + (b - a) * (i + 1) / n - 0.12
+                if u1 - u0 < 0.15: continue
+                for (zz0, zz1) in ((FL0 + 0.25, FL0 + 0.265), (FL0 + 0.80, FL0 + 0.815)):
+                    wb(fc, H + 'g_h_trim', u0, u1, zz0, zz1, 0.0, 0.013)
+                for uu in (u0, u1 - 0.015):
+                    wb(fc, H + 'g_h_trim', uu, uu + 0.015, FL0 + 0.25, FL0 + 0.815, 0.0, 0.013)
+        # the cove: a ledge round the ceiling, a line of light along its lip (not over the lifts' indicators)
+        for (a, b) in (runs(lo, hi, gaps, 0.0) if ax == 'x' and c == hx0 else [(lo, hi)]):
+            wb(fc, H + 'g_ceiling', a, b, TOP - 0.30, TOP - 0.22, 0.0, 0.26)
+            wb(fc, H + 'g_h_trim', a, b, TOP - 0.31, TOP - 0.21, 0.24, 0.27)
+            wb(fc, H + 'g_h_cove', a, b, TOP - 0.215, TOP - 0.205, 0.05, 0.22)            # (the hidden strip: a glow seen past the lip)
+            wb(fc, H + 'g_h_cove', a, b, TOP - 0.316, TOP - 0.31, 0.245, 0.265)           # (its line under the lip)
+        # casings round the flats' doors, a peephole on the leaf, a bell push (not the lifts', not Ritler's pair: it has a frame)
+        if gaps is lifts or gaps == [ritler]: continue
+        for (a, b) in gaps:
+            hh = 2.1
+            wb(fc, H + 'g_h_trim', a - 0.09, a + 0.005, FL0, FL0 + hh + 0.09, 0.0, 0.028)
+            wb(fc, H + 'g_h_trim', b - 0.005, b + 0.09, FL0, FL0 + hh + 0.09, 0.0, 0.028)
+            wb(fc, H + 'g_h_trim', a - 0.11, b + 0.11, FL0 + hh + 0.09, FL0 + hh + 0.13, 0.0, 0.034)      # (the head, a cornice over it)
+            p0, p1 = at(fc, 0.5 * (a + b), -0.082, FL0 + 1.52), at(fc, 0.5 * (a + b), -0.070, FL0 + 1.52)
+            cyl(H + 'g_t_brass', p0, p1, 0.011, 10)                                          # the peephole
+            wb(fc, H + 'g_t_brass', b + 0.18, b + 0.25, FL0 + 1.10, FL0 + 1.20, 0.0, 0.008)  # the bell push
+            cyl(H + 'g_black', at(fc, b + 0.215, 0.008, FL0 + 1.15), at(fc, b + 0.215, 0.014, FL0 + 1.15), 0.012, 10)
+
+    # THE RUNNER: a deep red carpet with a gold border down the hall and along the corridor
+    def runner(x0, y0, x1, y1):
+        box(H + 'g_h_runner', (x0, y0, FL0), (x1, y1, FL0 + 0.006))
+        bw = 0.10
+        for (a, b) in (((x0, y0), (x1, y0 + bw)), ((x0, y1 - bw), (x1, y1)), ((x0, y0), (x0 + bw, y1)), ((x1 - bw, y0), (x1, y1))):
+            box(H + 'g_h_runb', (a[0], a[1], FL0 + 0.006), (b[0], b[1], FL0 + 0.008))
+    runner(hx0 + 0.55, hy0 + 0.5, hx1 - 0.55, cy1 - 0.55)
+    runner(hx1 - 0.55, cy0 + 0.55, cx1 - 0.5, cy1 - 0.55)
+
+    # DOWNLIGHTS: a trim and a lens flush in the ceiling, each a REAL spot lamp straight down (its pool on the runner)
+    spots = [(hx0 + 1.75, y) for y in (-12.0, -9.6, -7.2, -4.8, -2.4, 0.0, 2.4, 4.8, 7.2, 9.6, 12.0)]
+    spots += [(x, 0.5 * (cy0 + cy1)) for x in (TX - 3.5, TX - 1.3, TX + 0.9, TX + 3.1, TX + 5.3)]
+    # (tower3b: every other one is a real lamp, the rest are lenses - 9 lamps, not 16: the lamp list's cost and its grain
+    #  grow with the lamps in reach; the cone is wide and soft so the pools overlap)
+    real = set(range(0, 11, 2)) | {11, 13, 15}
+    for i, (x, y) in enumerate(spots):
+        cyl(H + 'g_metal', (x, y, TOP - 0.012), (x, y, TOP), 0.095, 16)
+        cyl(H + 'g_light', (x, y, TOP - 0.016), (x, y, TOP - 0.012), 0.06, 16)
+        if i in real: LAMPS_IN.append((x, y, TOP - 0.10, 0.9, 'spot 0 -1 0 34 72'))
+
+    # SCONCES: a brass plate, an arm, a lit fabric shade (emissive only)
+    def sconce(fc, a):
+        z = FL0 + 1.78
+        wb(fc, H + 'g_t_brass', a - 0.05, a + 0.05, z - 0.12, z + 0.08, 0.0, 0.015)
+        cyl(H + 'g_t_brass', at(fc, a, 0.015, z - 0.02), at(fc, a, 0.10, z - 0.02), 0.009, 8)
+        cyl(H + 'g_h_shade', at(fc, a, 0.11, z - 0.08), at(fc, a, 0.11, z + 0.10), 0.085, 16, r1=0.065)
+        # (no lamp of its own since tower3b: a lit shade, the downlights light the walls)
+    F = {k: fc for k, fc in zip(('w', 's', 'e', 'cs', 'ce', 'n'), faces)}
+    for y in (-6.0, -0.1, 4.9, 8.1): sconce(F['e'], y)
+    for y in (-2.75, 2.75): sconce(F['w'], y)
+    for x in (TX - 2.5, TX + 6.0): sconce(F['cs'], x)
+    for x in (TX - 3.4, TX - 0.6, TX + 4.6): sconce(F['n'], x)
+
+    # PICTURES: a frame, a pale mount, the canvas with fields of colour
+    def picture(fc, a, zc, w, h, cols):
+        wb(fc, H + 'g_t_frame', a - w / 2, a + w / 2, zc - h / 2, zc + h / 2, 0.0, 0.035)
+        wb(fc, H + 'g_a_canvas', a - w / 2 + 0.05, a + w / 2 - 0.05, zc - h / 2 + 0.05, zc + h / 2 - 0.05, 0.0, 0.037)
+        rnd = random.Random(int(a * 100) + int(zc * 10))
+        for k, g in enumerate(cols):
+            u0 = a - w / 2 + 0.12 + rnd.uniform(0.0, 0.3) * (w - 0.24)
+            u1 = min(a + w / 2 - 0.12, u0 + rnd.uniform(0.25, 0.6) * (w - 0.24))
+            v0 = zc - h / 2 + 0.12 + rnd.uniform(0.0, 0.4) * (h - 0.24)
+            v1 = min(zc + h / 2 - 0.12, v0 + rnd.uniform(0.2, 0.6) * (h - 0.24))
+            wb(fc, H + g, u0, u1, v0, v1, 0.0, 0.039 + 0.001 * k)
+    picture(F['w'], -5.6, FL0 + 1.65, 1.1, 0.8, ('g_a_art2', 'g_a_art3'))
+    picture(F['w'], 0.0, FL0 + 1.65, 1.4, 0.9, ('g_a_art1', 'g_a_art2', 'g_a_art3'))
+    picture(F['w'], 5.6, FL0 + 1.65, 1.1, 0.8, ('g_a_art3', 'g_a_art1'))
+    picture(F['e'], -5.0, FL0 + 1.65, 0.7, 0.55, ('g_a_art2',))
+    picture(F['cs'], TX + 2.25, FL0 + 1.6, 1.2, 0.8, ('g_a_art1', 'g_a_art3'))
+    picture(F['n'], TX + 2.0, FL0 + 1.75, 1.3, 0.85, ('g_a_art2', 'g_a_art1'))
+
+    # A CONSOLE on the corridor's north wall under the picture: a top, two legs, a lamp, a bowl
+    cxm = TX + 2.0
+    box(H + 'g_a_wood', (cxm - 0.8, hy1 - 0.38, FL0 + 0.74), (cxm + 0.8, hy1 - 0.02, FL0 + 0.79))
+    for x in (cxm - 0.72, cxm + 0.72):
+        box(H + 'g_t_brass', (x - 0.025, hy1 - 0.33, FL0), (x + 0.025, hy1 - 0.28, FL0 + 0.74))
+        box(H + 'g_t_brass', (x - 0.025, hy1 - 0.10, FL0), (x + 0.025, hy1 - 0.05, FL0 + 0.74))
+    box(H + 'g_t_brass', (cxm - 0.72, hy1 - 0.33, FL0 + 0.12), (cxm + 0.72, hy1 - 0.28, FL0 + 0.15))
+    collide((cxm - 0.8, hy1 - 0.38, FL0), (cxm + 0.8, hy1, FL0 + 0.79))
+    cyl(H + 'g_t_brass', (cxm - 0.5, hy1 - 0.2, FL0 + 0.79), (cxm - 0.5, hy1 - 0.2, FL0 + 0.82), 0.07, 16)
+    cyl(H + 'g_t_brass', (cxm - 0.5, hy1 - 0.2, FL0 + 0.82), (cxm - 0.5, hy1 - 0.2, FL0 + 1.15), 0.012, 8)
+    cyl(H + 'g_h_shade', (cxm - 0.5, hy1 - 0.2, FL0 + 1.10), (cxm - 0.5, hy1 - 0.2, FL0 + 1.32), 0.16, 20, r1=0.11)
+    cyl(H + 'g_a_pot', (cxm + 0.35, hy1 - 0.2, FL0 + 0.79), (cxm + 0.35, hy1 - 0.2, FL0 + 0.88), 0.09, 16, r1=0.16)
+
+    # THE LIFT HALL'S BENCH on the east wall facing the lifts: an oak frame, a leather seat, a brass foot rail
+    by0, by1 = -7.0, -5.0
+    box(H + 'g_t_leather', (hx1 - 0.50, by0, FL0 + 0.40), (hx1 - 0.04, by1, FL0 + 0.48))
+    box(H + 'g_a_wood', (hx1 - 0.52, by0 - 0.04, FL0 + 0.34), (hx1 - 0.02, by1 + 0.04, FL0 + 0.40))
+    for y in (by0 - 0.02, by1 - 0.02):
+        for x in (hx1 - 0.48, hx1 - 0.08):
+            box(H + 'g_a_wood', (x - 0.025, y - 0.02, FL0), (x + 0.025, y + 0.06, FL0 + 0.34))
+    box(H + 'g_t_brass', (hx1 - 0.47, by0, FL0 + 0.08), (hx1 - 0.43, by1, FL0 + 0.11))
+    collide((hx1 - 0.52, by0 - 0.04, FL0), (hx1, by1 + 0.04, FL0 + 0.48))
+
+    # PLANTS in tall pots at the hall's and the corridor's corners (planted by the game: garden.h)
+    for (px, py) in ((hx1 - 0.42, hy0 + 0.45), (hx0 + 0.42, hy1 - 0.45), (cx1 - 0.42, cy1 - 0.45), (cx1 - 0.42, cy0 + 0.45)):
+        cyl(H + 'g_a_pot', (px, py, FL0), (px, py, FL0 + 0.55), 0.20, 20, r1=0.26)
+        cyl(H + 'g_a_pot', (px, py, FL0 + 0.55), (px, py, FL0 + 0.58), 0.275, 20)
+        cyl(H + 'g_soil', (px, py, FL0 + 0.52), (px, py, FL0 + 0.555), 0.25, 20)
+        collide((px - 0.28, py - 0.28, FL0), (px + 0.28, py + 0.28, FL0 + 0.58))
+        POTS.append(('any', px, py, FL0 + 0.555, 0.24, True))
+
+    # THE EXTINGUISHER CABINET on the core's face south of the lifts, and the EXIT sign over the stair door
+    ey = 0.5 * (hy0 + lifts[0][0])
+    wb(F['w'], H + 'g_h_red', ey - 0.30, ey + 0.30, FL0 + 0.85, FL0 + 1.75, 0.0, 0.14)
+    wb(F['w'], H + 'g_black', ey - 0.25, ey + 0.25, FL0 + 0.90, FL0 + 1.62, 0.0, 0.142)
+    cyl(H + 'g_h_red', at(F['w'], ey, 0.075, FL0 + 0.93), at(F['w'], ey, 0.075, FL0 + 1.42), 0.075, 16)
+    cyl(H + 'g_black', at(F['w'], ey, 0.075, FL0 + 1.42), at(F['w'], ey, 0.075, FL0 + 1.50), 0.03, 10)
+    wb(F['w'], H + 'g_line', ey - 0.25, ey + 0.25, FL0 + 1.64, FL0 + 1.73, 0.0, 0.142)
+    text(H + 'g_h_red', 'FIRE', 0.07, at(F['w'], ey, 0.143, FL0 + 1.655), 'E', depth=0.004)
+    sx = 0.5 * (stair[0] + stair[1])
+    wb(F['s'], H + 'g_h_exit', sx - 0.26, sx + 0.26, FL0 + 2.30, FL0 + 2.48, 0.0, 0.05)
+    text(H + 'g_line', 'EXIT', 0.11, at(F['s'], sx, 0.051, FL0 + 2.34), 'N', depth=0.004)
+
+
 def apartment_floor():
     H = 'hall.'; A = 'apt.'
     hx0, hx1, hy0, hy1 = CORE, CORE + 3.5, -13.2, 13.6                 # the lift hall, north - south before the lifts
@@ -182,12 +354,9 @@ def apartment_floor():
     text(H + 'g_t_brass', '3305', 0.11, (TX + 0.0 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
     text(H + 'g_t_brass', '3306', 0.11, (TX + 4.5 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
     text(H + 'g_t_brass', '33', 0.3, (hx1 - 0.01, 6.5, FLZ + 1.9), 'W', depth=0.015)
-    for y in (-10.0, -4.0, 2.0, 8.0):
-        box(H + 'g_light', (hx0 + 1.2, y, HALL_TOP - 0.03), (hx0 + 2.3, y + 1.6, HALL_TOP))
-        LAMPS_IN.append((hx0 + 1.75, y + 0.8, HALL_TOP - 0.3, 1.0))
-    for x in (TX - 4.0, TX + 1.0, TX + 5.0):
-        box(H + 'g_light', (x, 11.1, HALL_TOP - 0.03), (x + 1.6, 12.1, HALL_TOP))
-        LAMPS_IN.append((x + 0.8, 11.6, HALL_TOP - 0.3, 1.0))
+    # (the ceiling's lights: downlights with real spot lamps, a cove, sconces - corridor_detail below; 2026-12-13
+    #  "tower3": they were seven lit panels flush with the ceiling)
+    corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1)
     box(H + 'g_wood', (hx1 - 0.42, 5.4, FLZ + 0.72), (hx1 - 0.02, 7.6, FLZ + 0.78))
     for y in (5.5, 7.5): box(H + 'g_t_brass', (hx1 - 0.4, y - 0.03, FLZ), (hx1 - 0.34, y + 0.03, FLZ + 0.72))
     collide((hx1 - 0.42, 5.4, FLZ), (hx1, 7.6, FLZ + 0.78))
@@ -263,7 +432,7 @@ def apartment_floor():
     for k in range(3):                                                                               # pendants over the bar
         cyl(A + 'g_black', P(1.95 + k * 0.55, 2.22, 2.2), P(1.95 + k * 0.55, 2.22, 3.58), 0.006, 6)
         cyl(A + 'g_a_lampw', P(1.95 + k * 0.55, 2.22, 2.05), P(1.95 + k * 0.55, 2.22, 2.2), 0.09, 10, r1=0.03)
-    LAMPS_IN.append(P(2.5, 2.2, 1.9) + (0.9,))
+    LAMPS_IN.append(P(2.5, 2.2, 1.9) + (0.9, "night"))
     # the bathroom: a closed room in the south-east corner, its door (locked) on its west side; a wardrobe on its north wall
     fb('g_a_wall', (9.0, 0.0, 0.0), (12.37, 2.9, 3.58), True)
     room_door(A, 'room', LOCKED, x0 + 8.95, ay0 + 1.0, FLZ, 90.0, 0.92, 2.05, 100.0, 'door_in')
@@ -309,7 +478,7 @@ def apartment_floor():
     fb('g_a_wood', (11.8, 7.1, 0.02), (12.3, 7.6, 0.5), True)
     fb('g_a_dark', (11.79, 7.15, 0.30), (11.8, 7.55, 0.44)); cyl(A + 'g_t_brass', P(11.8, 7.35, 0.37), P(11.76, 7.35, 0.37), 0.012, 8)
     cyl(A + 'g_t_brass', P(12.05, 7.35, 0.5), P(12.05, 7.35, 0.78), 0.012, 6); cyl(A + 'g_a_lampw', P(12.05, 7.35, 0.76), P(12.05, 7.35, 0.98), 0.11, 12, r1=0.07)
-    LAMPS_IN.append(P(11.9, 7.3, 1.05) + (0.6,))
+    LAMPS_IN.append(P(11.9, 7.3, 1.05) + (0.6, "night"))
     BEDS.append((P(11.2, 6.0, 0.56), P(12.1, 6.0, 0.56), 1.6))
     rug(8.6, 4.6, 10.0, 7.4, 'g_a_rug', 'g_a_rug2')
     # the living room: a television on a low board at the west wall, a sofa facing it, a low table, a rug, an armchair,
@@ -346,7 +515,7 @@ def apartment_floor():
     soft('g_a_cushion2', (1.86, 6.78, 0.52), (2.2, 6.94, 0.82), rc=0.10, puff=0.04, lean=(0.0, 0.07))
     cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 1.55), 0.015, 6); cyl(A + 'g_a_lampw', P(4.5, 6.4, 1.5), P(4.5, 6.4, 1.8), 0.17, 12, r1=0.11)
     cyl(A + 'g_black', P(4.5, 6.4, 0.0), P(4.5, 6.4, 0.02), 0.16, 16)                                      # its foot
-    LAMPS_IN.append(P(4.4, 6.3, 1.9) + (0.9,))
+    LAMPS_IN.append(P(4.4, 6.3, 1.9) + (0.9, "night"))
     # A PLANT in the corner by the window (a pot, earth, stems and broad leaves - its own, not the gardener's)
     def plant(px, py, rs=0.2, hs=1.5, n=26):
         cyl(A + 'g_a_pot', P(px, py, 0.0), P(px, py, 0.44), rs * 0.75, 16, r1=rs)
@@ -429,13 +598,13 @@ def apartment_floor():
     for (lx, ly) in ((4.66, dyy + 0.06), (6.14, dyy + 0.06), (4.66, dyy + 0.69), (6.14, dyy + 0.69)): fb('g_black', (lx - 0.02, ly - 0.02, 0.0), (lx + 0.02, ly + 0.02, 0.72))
     fb('g_metal', (5.2, dyy + 0.25, 0.76), (5.6, dyy + 0.52, 0.775)); fb('g_lcd', (5.2, dyy + 0.52, 0.775), (5.6, dyy + 0.535, 1.03))
     cyl(A + 'g_t_brass', P(4.85, dyy + 0.55, 0.76), P(4.85, dyy + 0.55, 1.12), 0.012, 6); cyl(A + 'g_a_lampw', P(4.85, dyy + 0.55, 1.1), P(4.85, dyy + 0.55, 1.26), 0.1, 12, r1=0.05)
-    LAMPS_IN.append(P(4.95, dyy + 0.45, 1.35) + (0.7,))
+    LAMPS_IN.append(P(4.95, dyy + 0.45, 1.35) + (0.7, "night"))
     fb('g_a_dark', (5.2, dyy - 0.62, 0.42), (5.65, dyy - 0.2, 0.47)); fb('g_a_dark', (5.2, dyy - 0.66, 0.47), (5.65, dyy - 0.62, 0.92))
     cyl(A + 'g_black', P(5.42, dyy - 0.41, 0.0), P(5.42, dyy - 0.41, 0.42), 0.03, 8)
     # ceiling lamps (recessed, warm), a coat rack by the door
     for (lx, ly) in ((2.0, 4.8), (6.8, 4.4), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
         cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.58), 0.12, 12)
-        LAMPS_IN.append(P(lx, ly, 3.3) + (1.0,))
+        LAMPS_IN.append(P(lx, ly, 3.3) + (1.0, "night"))
     fb('g_a_wood', (5.6, 0.02, 1.6), (6.8, 0.06, 1.7))
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor
@@ -469,7 +638,7 @@ def tower_anchors():
 
 def write_inside(f):
     """The sidecar's lines of the inside (game space: x east, y up, z south)."""
-    for (x, y, z, s) in LAMPS_IN: f.write('lightin %.3f %.3f %.3f %.1f\n' % (x, z, -y, s))
+    for L in LAMPS_IN: f.write(('lightin %.3f %.3f %.3f %.2f' % (L[0], L[2], -L[1], L[3])) + ''.join(' ' + w for w in L[4:]) + '\n')      # (extra words: `spot ..`, `night`)
     for (st, lo, hi, m) in ZONES_IN:
         f.write('zone %s %.3f %.3f %.3f %.3f %.3f %.3f %.0f\n' % (st, min(lo[0], hi[0]), min(lo[2], hi[2]), -max(lo[1], hi[1]), max(lo[0], hi[0]), max(lo[2], hi[2]), -min(lo[1], hi[1]), m))
     for (mid, head, w) in BEDS: f.write('bed %.3f %.3f %.3f  %.3f %.3f %.3f  %.2f\n' % (mid[0], mid[2], -mid[1], head[0], head[2], -head[1], w))
@@ -482,6 +651,15 @@ def write_inside(f):
     f.write('# stop it asks for, -1 a floor the lift does not serve).\n')
     for (k, stop, kind, c, n, w, h) in SIGNS: f.write('liftsign %d %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n' % (k, stop, kind, c[0], c[2], -c[1], n[0], -n[1], w, h))
     for (k, stop, kind, fl, c, n) in BTNS: f.write('liftbtn %d %d %d %d %.3f %.3f %.3f %.3f %.3f\n' % (k, stop, kind, fl, c[0], c[2], -c[1], n[0], -n[1]))
+    # (the story lift's buttons as named anchors - agent "press" placed them by hand on these `liftbtn` faces; emitted here
+    #  since 2026-12-14 so that a regenerate keeps them)
+    f.write('# BUTTON ANCHORS (engine/tower.h): `button <name> x y z nx ny nz` - the story lift\'s (shaft 3) call plates and car panel.\n')
+    names = {(0, 0, 0): 'lobby_call', (0, 1, 0): 'car_button_L', (0, 1, 1): 'car_button_33', (1, 0, 1): 'floor_call', (1, 1, 0): 'car33_button_L', (1, 1, 1): 'car33_button_33'}
+    for key in ((0, 0, 0), (0, 1, 0), (0, 1, 1), (1, 0, 1), (1, 1, 0), (1, 1, 1)):
+        for (k, stop, kind, fl, c, n) in BTNS:
+            if k == 3 and (stop, kind, fl) == key:
+                f.write('button %s %.3f %.3f %.3f %.3f %.3f %.3f\n' % (names[key], c[0], c[2], -c[1], n[0] + 0.0, 0.0, -n[1] + 0.0))
+                break
     f.write('# ANCHORS (engine/tower.h): `anchor <name> x y z yaw` - yaw in radians, forward = (sin yaw, ., -cos yaw).\n')
     for (nm, x, y, z, fx, fy_) in ANCH: f.write('anchor %s %.3f %.3f %.3f %.4f\n' % (nm, x, z, -y, math.atan2(fx, fy_)))
 

@@ -17089,6 +17089,42 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   materials in `place.pkg` (`g_a_head`, `g_a_cushion*`, `g_a_throw`, `g_a_rug2`, `g_a_curtain`, `g_a_pot`, `g_plant*`,
   `g_a_canvas`, `g_a_art1..3`, `g_a_oven`, `g_l_ceil`). The `apt` set went from ~3.0 k to ~15 k triangles, still drawn
   within 90 m only; the colliders are the boxes they were (+ the pot).
+- **Round 3 (2026-12-13, agent "tower3")**. The owner: "from outside Ritler's room looks different than the others. It's
+  illuminated also in day. Make other rooms also visible" and "make the corridor on floor 33 much more highly detailed".
+  - *His window by day*: the apartment's lamps were `lightin` lamps of a `roomlights .. day` package - on by day - and its
+    shades glowed by day (`g_a_lampw ... day`). New sidecar word `lightin .. night` (`place_package::RoomLamp::night_only`,
+    tests `[package]`; `pkg_stream_room_lights` skips such a lamp while `P.night < 0.5`): the apartment's eight lamps carry
+    it, its shades are night-lit only. Its five panes are `g_t_glass` (a `-3` pane tinted by `glass_shade` to three
+    quarters, near `interior_window.glsl kIwGlassT`) instead of the lobby's clear `g_glass`. Frames and fins were already
+    the facade's own.
+  - *The other rooms* (`shaders/interior_window.glsl`): floors 3..14 offices, 15+ flats (one floor in five stays
+    offices). A flat's room is a living room, a bedroom or a kitchen-diner by its hash: back-wall furnishing (TV and
+    cabinet, headboard and pictures, kitchen runs), boards and a rug, downlights, a picture or a wardrobe on a side
+    wall, and furniture as planes parallel to the glass (sofa back, armchair, floor lamp; bed foot, bedside lamp; table,
+    chairs, pendant; plants by the glass) that parallax against the walls. Curtains (pleated, some half drawn), sheers,
+    office blinds. Light: by day the daylight falls off from the glass inward, lamps on in 4 %; at night a third of the
+    flats and a fifth of the offices are lit, each by its lamp's pool (fall-off from the lamp's spot in the box), a few
+    dark living rooms have a TV's blue light. `interior_window_room_mean` (the far fade and the far card) follows.
+  - *The corridor* (`tower_inside.py corridor_detail`, set `hall`, within 60 m): skirting, oak wainscot with stiles,
+    mouldings and a chair rail, casings, peepholes and bell pushes at the flats' doors, a cove with a line of light,
+    16 downlights with REAL spot lamps (`lightin .. spot 0 -1 0 28 62`, replacing the seven flush panels), 11 brass
+    sconces (small lamps), a red runner with a gold border, six pictures, a console with a lamp, the lift hall's bench
+    (the mirror was there), four planted pots (`pot` lines: garden.h), an extinguisher cabinet, an exit sign over the
+    stair door. No window at the corridor's end: both ends are neighbours' flats. `hall` grew by ~15 k triangles;
+    new materials `g_h_*` in place.pkg. Navmesh rebaked (bench, pots, console).
+  - Test hook: `VIBE_TEST_VIEWS` takes a sixth number per view, the clock's hour there (day, dusk, night in one run).
+  - *Round 3b (2026-12-14, "tower3b")*: a sidecar `lightin` that lies inside a `zone` box is lit only while that zone is
+    drawn (`package_stream.cpp` `room_light_zone`, `room_light_shown`; every package, both the day and the night lamp
+    paths) - before, a package's room lamps were in the lamp list within `roomlights`' 110 m of the WHOLE plot. The
+    corridor has 9 real downlights (spot 34/72 deg, 0.9) out of 16 lenses; the sconces and the console lamp are lit shades
+    only. The tower's `roomlights` is no longer `day`: at night the lamps stay room lamps (spots, through the lamp-shadow
+    filter) instead of low lanterns, which had left the corridor's carpet grainy. `hall.g_ceiling` is pale (the lobby's
+    dark ceiling read black over the corridor by day). The facade's lit-window lights (`render/lights.cpp`) follow the
+    shader's new rule (a third of the flats, a fifth of the offices). `tower_inside.py` writes the story lift's six
+    `button` anchors (agent "press" placed them by hand). Measured on the RX 9070 XT, 1280 x 720, against a965cc61, per
+    view: plaza 11.90 -> 11.59 ms, 2 km 11.81 -> 11.70, corridor 11.80 -> 11.56, apartment (day) 11.74 -> 11.62.
+  - `tower_far.mesh` was NOT made again: glass is never in a far stand-in, and `vibe_placepack --far` now takes the
+    interiors' sets in too (+20 k triangles never seen from 1 km) - a set filter in placepack is the open item.
 
 
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")

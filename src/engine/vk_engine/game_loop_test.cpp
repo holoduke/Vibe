@@ -481,13 +481,13 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 //  there as a jump by the travel menu would: home's chart, then a near chart round the spot when it is beyond
                 //  home's reach. 2026-12-10: places in any chart)
                 static std::vector<char> home_view;
-                static std::vector<std::array<float, 5>> list = [this] {
-                    std::vector<std::array<float, 5>> v;
+                static std::vector<std::array<float, 6>> list = [this] {
+                    std::vector<std::array<float, 6>> v;
                     const char* c = std::getenv("VIBE_TEST_VIEWS");
                     stay = std::max(1, std::atoi(c));
                     c = std::strchr(c, ':');
                     while (c) {
-                        std::array<float, 5> q{};
+                        std::array<float, 6> q{}; q[5] = -1.0f;
                         int ci = 0; float a = 0.0f, s = 0.0f, u = 2.0f, la = 10.0f, ls = 0.0f;
                         if (std::sscanf(c + 1, "S%d,%f,%f,%f,%f,%f", &ci, &a, &s, &u, &la, &ls) == 6) {
                             const wc::Course& st = wc::stream(rt_.water_level);
@@ -505,7 +505,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                                 v.push_back(q);
                             }
                         } else if (std::sscanf(c + 1, "H%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4]) == 5) { home_view.resize(v.size() + 1, 0); home_view[v.size()] = 1; v.push_back(q); }
-                        else if (std::sscanf(c + 1, "%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4]) == 5) v.push_back(q);
+                        else if (std::sscanf(c + 1, "%f,%f,%f,%f,%f,%f", &q[0], &q[1], &q[2], &q[3], &q[4], &q[5]) >= 5) v.push_back(q);      // (a sixth number: the clock's hour at that view - day, dusk and night in one run; 2026-12-13)
                         c = std::strchr(c + 1, '/');
                     }
                     return v;
@@ -532,6 +532,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     if (at < int(list.size())) {
                         const auto& q = list[size_t(at)];
                         hold_pos = glm::vec3(q[0], q[1], q[2]); player_.yaw = q[3]; player_.pitch = q[4];
+                        if (q[5] >= 0.0f) rt_.time_of_day = q[5];
                         // (a view's y under -9000: on the ground the CPU knows there, the eye 1.7 m up - as VIBE_TEST_GROUND; 2026-12-12)
                         if (q[1] < -9000.0f) hold_pos.y = std::max(sample_terrain_height(q[0], q[2]), rt_.water_level) + 1.7f - 0.75f;
                         if (size_t(at) < home_view.size() && home_view[size_t(at)]) {

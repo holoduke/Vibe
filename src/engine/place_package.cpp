@@ -419,6 +419,10 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
         L.cos_inner = std::cos(glm::radians(ai)); L.cos_outer = std::cos(glm::radians(ao));
     }
     while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+    if (!std::strncmp(r, "night", 5) && (r[5] == '\0' || r[5] == ' ' || r[5] == '\t' || r[5] == '\r' || r[5] == '#')) {      // (off by day)
+        L.night_only = true; r += 5;
+        while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+    }
     if (*r != '\0' && *r != '#') return false;      // (anything else after the numbers: a mistake - `spot` half written)
     out = L;
     return true;
