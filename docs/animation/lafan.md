@@ -484,6 +484,22 @@ took it, and that was the 20-degree ramp's gain (its turn at the far end: 19.2 -
 is the same move on the stairs' top landing, where it cost 4.3 -> 6.1 cm/s and 18 -> 24 cm pop. Level ground within
 1.2 m does not tell the two apart. Off, so nothing is worse than main. `VIBE_ANIM_TUNE=turn_pivot_setoff=1` turns it on.
 
+(2026-12-14, agent "ramppivot") **ON NOW.** The stairs' cost was mostly the meter (`anim/gait_metrics.h FootSlide`): a foot
+swinging over the next tread up read as UNDER its ground, which reset its "lowest" and counted the step's travel as a
+planted slide. Now a foot more than kPlantBand under the ground read for it is neither planted nor a new lowest, and a frame
+pair counts only if the ground under the foot is the same at both ends (within 5 cm). Re-measured in the lab (AMD PC, the
+same build, `VIBE_ANIM_TUNE=turn_pivot_setoff=0 / 1`), planted slide cm/s (worst), pop cm:
+
+| scenario | setoff off | setoff on |
+|---|---|---|
+| ramp20 | **21.3 (625)**, 22.4 | **2.5 (52)**, 15.8 |
+| ramp10 | 8.3 (313), 19.8 | 7.3 (239), 20.1 |
+| stairs | 11.3 (452), 31.2 | 11.5 (452), 23.1 |
+| turn180, turn90, start_stop, backpedal, strafe, walk, run | 1.1, 0.9, 2.4, 1.5, 2.9, 1.2, 2.9 | the same |
+
+So the default is on. The stairs' 11 cm/s is the same either way (its worst, 452, is a start up the flight - open).
+Unit test `[animlab]`: a foot stepping over a stair edge is not a planted slide, one dragged up a ramp is.
+
 Not done: **the captured pivot** (the clean set's 180 - 230-degree walking turns as the pivot's motion instead of a held
 search). **Duration** 0.15 s stays: 0.2 - 0.3 s move single fallback switches around and help one scenario while hurting
 another.

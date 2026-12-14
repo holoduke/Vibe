@@ -383,4 +383,34 @@ TEST_CASE("real asset: aiming down to the view's limit the arms move smoothly - 
                     CHECK(j.cm < kJumpCm);
                     if (aimed) CHECK(barrel < 0.5f);
                 }
+    // (2026-12-14, agent "fpaim") THE OWN VIEW down to -90 (both long guns, standing and walking, aimed and at the ready): below -60
+    // the support elbow no longer goes over the top. Before: 8.5 - 16.4 cm in one 0.5 degree step at -72 .. -82 (the elbow's two
+    // valleys trading places), the joint limits taking 74 - 147 degrees. Now every elbow moves under kJumpCm a step there, and
+    // the limits take under 80 (the walk at the ready: the wrist at its range's end, open). Left open: a single step of a
+    // support WRIST of up to 7.4 cm at full stretch (three cases) - the arm straight, the hand short of its grip.
+    for (int gun = 0; gun < 2; ++gun)
+        for (int walk = 0; walk < 2; ++walk)
+            for (int aimed = 0; aimed < 2; ++aimed)
+                for (int y = -1; y <= 1; ++y) {
+                    aimsweep::Case c;
+                    hold_probe::weapon_as_game(c.weapon, gun == 1, false);
+                    c.first_person = true; c.walking = walk != 0; c.aimed = aimed != 0; c.yaw = float(y) * 60.0f * kDeg;
+                    c.eye_local = glm::vec3(0.0f, game::Player::kBodyEyeHeight, -0.04f / game::Player::kBodyScale);
+                    c.stand_eye_height = game::Player::kBodyEyeHeight;
+                    const auto v = aimsweep::run(set, c);
+                    float elbow = 0.0f, wrist = 0.0f, lim = 0.0f;
+                    for (size_t i = 1; i < v.size(); ++i) {
+                        if (v[i].pitch > -60.0f * kDeg) continue;
+                        for (int s = 0; s < 2; ++s) {
+                            elbow = std::max(elbow, glm::distance(v[i].elbow[s], v[i - 1].elbow[s]) * 100.0f);
+                            wrist = std::max(wrist, glm::distance(v[i].wrist[s], v[i - 1].wrist[s]) * 100.0f);
+                        }
+                        lim = std::max(lim, v[i].limit_deg);
+                    }
+                    INFO("own view, " << (gun == 0 ? "laser rifle" : "machine gun") << (walk ? ", walking" : ", standing") << (aimed ? ", aimed" : ", at the ready") << ", yaw " << y * 60
+                         << ", pitch -60 .. -90: the worst elbow step " << elbow << " cm, wrist " << wrist << " cm, the joint limits " << lim << " degrees");
+                    CHECK(elbow < kJumpCm);
+                    CHECK(wrist < 8.0f);
+                    CHECK(lim < 80.0f);
+                }
 }

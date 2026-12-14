@@ -332,7 +332,7 @@ struct AnimTuning {
     float turn_pivot_time = 0.0f, turn_pivot_angle = 2.09f, turn_pivot_speed = 1.0f;
     float turn_pivot_flat = 0.04f;        // (gait5) the ground within 0.6 m no more than this off level (m), else no pivot
     bool  turn_pivot_air = false;         // (gait5) true: a pivot may start with both feet off the ground (a run strafe's reversal: nothing to pivot on, 1.2 -> 3.6 cm/s)
-    bool  turn_pivot_setoff = false;      // (gait5) true: also a set-off the other way after a stop and a turn in place (measured mixed: character_animator.cpp)
+    bool  turn_pivot_setoff = true;       // (gait5) also a set-off the other way after a stop and a turn in place - on since 2026-12-14 ("ramppivot": the lab, new meter: ramp20 21.3 -> 2.5 cm/s, stairs 11.3 -> 11.5, pop 31 -> 23 cm; docs/animation/lafan.md)
     bool  touchdown = true;              // a foot taken hold of is held where it was drawn the frame before, not where the pose has it now (round 3, 2026-12-02)
     float touchdown_share = 0.15f;        // ... by at most this share of what a held foot may lag at that pace (foot_lock_break .. _fast)
     bool  reach_keep = true;             // a foot not held is kept within lock_reach of its hip (below 5 m/s; and in a recovery step)

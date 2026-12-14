@@ -47,6 +47,25 @@ TEST_CASE("gait metrics: a swinging foot (lifted, or no contact) is not counted 
     CHECK(t.n == 0);
 }
 
+TEST_CASE("gait metrics: a foot stepping over a stair edge is not a planted slide; a foot dragged up a ramp is", "[anim][animlab]") {
+    // (2026-12-14, agent "ramppivot": at a stair edge the ground under a stepping foot is a tread higher or lower - its height
+    //  over the new tread read "down", and the step's travel counted as 4 - 7 m/s of planted slide)
+    const float dt = 1.0f / 60.0f;
+    gm::FootSlide s;
+    // planted on the lower tread, then carried 8 cm a frame over the edge onto the next one up (17 cm higher) at its height:
+    // under it the ground jumps, the foot is "below" the new tread and the contact flag is still on
+    for (int i = 0; i < 10; ++i) s.add(0, glm::vec3(0.0f, 0.02f, 0.0f), 0.0f, true, dt);
+    for (int i = 1; i <= 6; ++i) s.add(0, glm::vec3(0.08f * float(i), 0.12f, 0.0f), 0.08f * float(i) > 0.15f ? 0.17f : 0.0f, true, dt);
+    CHECK(s.worst < 100.0f);                        // (before: 480 cm/s at the edge)
+    // dragged up a 20-degree ramp at 0.3 m/s, its foot on the slope: still counted
+    gm::FootSlide r;
+    for (int i = 0; i < 60; ++i) {
+        const float x = 0.3f * float(i) * dt, g = x * std::tan(20.0f * 3.14159265f / 180.0f);
+        r.add(0, glm::vec3(x, g + 0.02f, 0.0f), g, true, dt);
+    }
+    CHECK_THAT(r.mean_cm_s(), WithinAbs(30.0, 0.5));
+}
+
 TEST_CASE("gait metrics: hip wobble is the spread about the mean", "[anim][animlab]") {
     gm::Wobble w;
     for (int i = 0; i < 1000; ++i) w.add(0.3f + 0.05f * std::sin(float(i) * 0.1f));      // 5 cm sway round 30 cm

@@ -367,6 +367,20 @@ two valleys, but followed now - below), the face floor.
 | own view, at the ready, standing | 13.6 - 16.4 | 13.6 - 16.6 |
 | own view, walking | 3.0 - 7.4 | 0.8 - 4.5 |
 
+(2026-12-14, agent "fpaim") **The own view down to -90.** Root cause of the support elbow over the top there: the own view
+places the shoulder for an elbow one forearm behind the wrist along the hand, under the picture (`fp_elbow_under`, the
+eased view) - a place that moves smoothly - and then `swivel::arm_pole` chose the elbow afresh round the shoulder-wrist
+line with no upper-arm twist in its cost (`arm_a0` 0 in the own view): its two valleys traded places at -72 .. -82 and
+the chooser followed the cheaper one. Now, from 45 down to 65 degrees of the view, the pole is blended onto that PLANNED
+elbow (`character_animator.cpp`, after `arm_pole`; looking up and level the chooser's elbow is kept - the shoulder cannot
+reach its planned place there and the planned pole bent the wrist 80 degrees). `vibe_animaimgrid aimdown`, pitch -60 ..
+-90, the own view: the worst elbow step 8.5 - 16.4 cm -> under 1.2; the joint limits 74 - 147 -> 17 - 77 degrees (walking at
+the ready the wrist stays at its range's end). Open: a single support-wrist step of 5.6 - 7.4 cm at full stretch in three
+cases (the arm straight, the hand short of its grip: the MR-7 aimed at -72 / -87, walking aimed at -84); the trigger
+elbow's 3.9 - 6.7 cm step at -3.5 .. -5 aimed and the support elbow's 5.7 cm at +47 at the ready are older (above -60,
+unchanged). The barrel in the own view is the view's (2 - 5 degrees off the floor point down there, as before). Test
+`[aimgrid]` "aiming down to the view's limit" has the own view now.
+
 The smooth parts move 0.3 - 2 cm a step (the grid's bend, the elbows), the support hand's step to a neighbour place round
 the fore-end up to 3.3 (eased over 0.2 s in the game), so the test takes 3.5 cm as a jump. The barrel stays on the crosshair's point down to -55 (0.03 degrees, rifles; 0.08 the pistol); the
 hold test's worst support wrist outside aimed 24.43 degrees (was 24.72; the rule 25).

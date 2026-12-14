@@ -2925,7 +2925,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // (the player's own view: the shoulder joint is where the view needs it - its twist against the chest is nobody's to see)
             const glm::vec3 arm_a0 = in.first_person ? glm::vec3(0.0f) : own.empty() ? skd.rest_pos[size_t(fa)] - skd.rest_pos[size_t(ua)] : own[size_t(fa)] - own[size_t(ua)];
             // (of two places as good, the one the elbow had last frame: no flip between them from frame to frame)
-            const glm::vec3 pole_hint = pole_prev_ok_[side] && held_ == HeldItem::Rifle ? pole_prev_[side] : pole;
+            glm::vec3 pole_hint = pole_prev_ok_[side] && held_ == HeldItem::Rifle ? pole_prev_[side] : pole;
             auto arm_pole = [&](glm::vec3 s, glm::vec3 w, glm::vec3 hand, glm::vec3 palm) {
                 if (!(held_ == HeldItem::Rifle && inline_k > 0.0f)) return pole;
                 const glm::vec3 p_in = swivel::arm_pole(s, w, own_l1[side], own_l2[side], hand, palm, sx, chest_r, arm_a0, pole_hint, std::min(s.y + elbow_top, fp_top_y));
@@ -2937,6 +2937,8 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             // Nobody sees his own shoulder joint: it is moved (at most fp_shoulder_move) to where an elbow one forearm behind
             // the wrist, along the hand, is one upper arm away - then the forearm IS the hand's line and the hand keeps the
             // turn on its grip that the owner approved.
+            bool fp_planned = false;
+            glm::vec3 fp_elbow(0.0f);
             if (in.first_person && follow_k > 1e-3f && weapon.fp_shoulder_move > 0.0f) {
                 const glm::vec3 s = own_pos(ua);
                 glm::vec3 e = wrist - a1 * own_l2[side];
@@ -2993,6 +2995,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                         rt.local_to_model(*ctx_, pose_, model_, sh);
                     }
                 }
+                fp_planned = true; fp_elbow = e;
             }
             glm::vec3 grip_base = follow_k > 1e-3f ? rifle_hand(side, W, glm::vec3(0.0f), 0.0f).grip : grip;
             // THE SUPPORT HAND'S PLACE ROUND THE FORE-END, CHOSEN FOR AN ARM A PERSON HAS (2026-12-10, agent "guns2"; the owner: the
@@ -3101,7 +3104,30 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             //  steeply into a hand that points across the fore-end: the wrist bent 63 degrees in the player's own view.)
             // (2026-12-10, guns2: the trigger arm too, and by the drawn body's own shoulder and lengths; on that body the elbow is
             //  put there again as drawn - engine/build_fit.h inline_elbow)
+            // (2026-12-14, agent "fpaim") THE OWN VIEW'S ELBOW IS THE ONE ITS SHOULDER WAS PLACED FOR. Above, the shoulder was moved so
+            // an elbow one forearm behind the wrist along the hand (under the picture for the support arm) is one upper arm away -
+            // a place that moves smoothly with the view. Then arm_pole chose the elbow afresh round the shoulder-wrist line, with
+            // no upper-arm twist in its cost (arm_a0 0 in the own view): looking steeply down its two valleys traded places, and the
+            // support elbow swung over the top - 9 - 16 cm in a 0.5 degree step past -72, the joint limits 60 - 140 degrees. Now the
+            // pole is that planned elbow, as far as follow_k has the arm on its grip, looking down (below).
             pole = arm_pole(own_pos(ua), wrist, a1, n1);
+            // (Looking up and level the chooser's elbow is the better one - the planned place is where the shoulder was asked to go, and
+            //  up there it cannot go all the way; so the planned pole comes in from 45 down to 65 degrees of the view, before either
+            //  ready or aimed view reaches the valleys' crossing at -72 .. -82.)
+            if (fp_planned && side == 0 && glm::dot(pole, pole) > 1e-8f) {
+                const float kdown = smooth01((-in.aim_pitch - glm::radians(45.0f)) / glm::radians(20.0f)) * follow_k;
+                const glm::vec3 s = own_pos(ua);
+                glm::vec3 u = wrist - s;
+                if (kdown > 1e-4f && glm::dot(u, u) > 1e-8f) {
+                    u = glm::normalize(u);
+                    glm::vec3 pe = fp_elbow - s; pe -= u * glm::dot(pe, u);
+                    glm::vec3 pc = pole - u * glm::dot(pole, u);
+                    if (glm::dot(pe, pe) > 1e-8f && glm::dot(pc, pc) > 1e-8f) {
+                        const glm::vec3 p = glm::mix(glm::normalize(pc), glm::normalize(pe), kdown);
+                        if (glm::dot(p, p) > 1e-6f) pole = glm::normalize(p) * glm::length(pole);
+                    }
+                }
+            }
             if (held_ == HeldItem::Rifle && glm::dot(pole, pole) > 1e-8f) {
                 // (the elbow goes round at an arm's pace - 6 rad/s at most: where two places are as good and the body's sway tips the
                 //  choice from one to the other - a sprint - the forearm snapped across in a frame, 96 rad/s)

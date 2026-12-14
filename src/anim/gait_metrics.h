@@ -30,6 +30,7 @@ namespace vibe::anim::gait {
 
 inline constexpr float kPlantBand = 0.03f;     // m over the foot's lowest: still planted
 inline constexpr float kLowRise = 0.05f;       // m/s the "lowest" creeps up, so one low frame (a dip, a slope) is forgotten within a second or so
+inline constexpr float kPlantGroundStep = 0.05f;   // m the ground under a foot may change from one frame to the next for the pair to count as planted ("ramppivot")
 inline constexpr float kMinDt = 1.0f / 400.0f, kMaxDt = 1.0f / 10.0f;
 
 inline bool dt_ok(float dt) { return dt >= kMinDt && dt <= kMaxDt; }
@@ -37,6 +38,7 @@ inline bool dt_ok(float dt) { return dt >= kMinDt && dt <= kMaxDt; }
 // A planted foot moving over the ground.
 struct FootSlide {
     float low[2] = { 1e9f, 1e9f };      // the lowest each foot has been over its ground (m)
+    float g_plant[2] = { 0.0f, 0.0f };  // ("ramppivot") the ground under each foot the frame before
     bool  was[2] = { false, false };    // planted the frame before
     glm::vec2 last[2]{};
     double sum = 0.0;                   // cm/s summed over planted frame pairs
@@ -45,12 +47,22 @@ struct FootSlide {
     // foot k at world position `p` (y up), the ground under it `ground_y`, the clip's contact flag.
     void add(int k, glm::vec3 p, float ground_y, bool contact, float dt) {
         const float h = p.y - ground_y;
-        low[k] = std::min(low[k] + (dt_ok(dt) ? kLowRise * dt : 0.0f), h);
-        const bool planted = contact && h <= low[k] + kPlantBand;
+        // ("ramppivot") a foot UNDER the ground read for it is over another surface than its own (the next tread up, a kerb's top,
+        // seen from the step's swing): neither planted nor a new "lowest"
+        const bool under = h < -kPlantBand;
+        if (!under) low[k] = std::min(low[k] + (dt_ok(dt) ? kLowRise * dt : 0.0f), h);
+        // (2026-12-14, agent "ramppivot") A PLANTED FOOT STAYS ON THE GROUND IT WAS SET ON. At a stair edge the ground under a foot
+        // that is stepping over the next tread is 13 - 19 cm higher (going up) or lower: its height over THAT ground read as
+        // "down", and the step's travel was counted as a planted slide of 4 - 7 m/s for a frame or two - the stairs' cost of
+        // turn_pivot_setoff was mostly that. A frame pair counts only if the ground under the foot is the same at both ends
+        // (within kPlantGroundStep): a foot that changed ground between them is stepping, not planted. A ramp moves it a few mm.
+        bool planted = contact && !under && h <= low[k] + kPlantBand;
+        const bool same_ground = std::abs(ground_y - g_plant[k]) <= kPlantGroundStep;
+        g_plant[k] = ground_y;
         ++frames;
         if (planted) ++planted_frames;
         const glm::vec2 xz(p.x, p.z);
-        if (planted && was[k] && dt_ok(dt)) {
+        if (planted && was[k] && same_ground && dt_ok(dt)) {
             const float v = glm::length(xz - last[k]) / dt * 100.0f;
             sum += v; ++n; worst = std::max(worst, v);
         }
