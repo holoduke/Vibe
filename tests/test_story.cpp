@@ -142,6 +142,20 @@ TEST_CASE("story: a typed card - its letters' times, the pauses, how many show",
     CHECK(card_alpha(C, 2.25f) > 0.5f);                                  // (a typed card is there at once - its cursor)
 }
 
+TEST_CASE("story: a vehicle's heading on its rails turns smoothly through the corners", "[story]") {
+    // a 4 m polyline round a circle of 200 m: rail_at's segment yaw steps at every corner, rail_heading does not
+    std::vector<glm::vec3> pts;
+    for (int k = 0; k <= 60; ++k) { const float a = float(k) * 0.02f; pts.emplace_back(200.0f * std::sin(a), 0.0f, -200.0f * std::cos(a) + 200.0f); }
+    float worst_seg = 0.0f, worst_new = 0.0f, prev_seg = rail_at(pts, 20.0f).yaw, prev_new = rail_heading(pts, 20.0f, 3.8f, 0.0f);
+    for (float d = 20.1f; d < 200.0f; d += 0.4f) {            // (24 m/s at 60 frames a second)
+        const float ys = rail_at(pts, d).yaw, yn = rail_heading(pts, d, 3.8f, 0.0f);
+        worst_seg = std::max(worst_seg, std::abs(ys - prev_seg)); worst_new = std::max(worst_new, std::abs(yn - prev_new));
+        prev_seg = ys; prev_new = yn;
+    }
+    CHECK(worst_seg > 0.019f);                // (a whole corner's turn in one frame)
+    CHECK(worst_new < 0.003f);                // (about the even turn per frame: 0.4 / 200 = 0.002)
+}
+
 TEST_CASE("story: the camera between keys; a cut; an actor's frame; the lens", "[story]") {
     const Seq S = parse(kSmall);
     // (the scene's places on flat ground at height 0; the car's frame at its rail position)

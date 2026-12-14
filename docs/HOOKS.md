@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1286 hooks.
+1287 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -380,7 +380,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_SPREAD` | `engine/vk_engine/player/combat.cpp` |  | "I want to change ..." -> open this |
 | `VIBE_LOG_STATION` | `engine/vk_engine/people/custody_world.cpp`, `engine/vk_engine/places/station_detail.cpp` | VIBE_LOG_STATION=1: every 5 s the police cars' states at the station; every phase of a custody | Fine detail and music (2026-12-03) |
 | `VIBE_LOG_STEPS` | `engine/vk_engine/core/game_loop.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_LOG_STORY` | `engine/vk_engine/story/story.cpp` | VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second | Story and cutscenes (2026-12-10, agent "intro") |
+| `VIBE_LOG_STORY` | `engine/vk_engine/story/story.cpp` | VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second (=2: also the first bus and the eye every frame) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_LOG_STREAM` | `engine/vk_engine/water/water_fx.cpp`, `engine/water_course.cpp` |  | The stream, running water, rocks in the water (2026-11-26, later) |
 | `VIBE_LOG_STREAM_BANKS` | `engine/vk_engine/places/world.cpp` |  | White water as lace, the stream's banks, the bed from scanned sets (2026-11-26, late) |
 | `VIBE_LOG_STUCK` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/npc_world.cpp` | VIBE_OLD_LEVEL=1: as before. VIBE_LOG_STUCK=1 says each car the old rule would have put under a deck. | Cars, the round of 2026-12-04: who sits in a car, calipers, brake lamps, lorries that steer |
@@ -955,6 +955,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_STONE_CARPET_R1` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_STONE_CARPET_R1=1: the stones' height as round 1 laid them (the 1 m samples' line, the whole close relief, the hummocks) and without round 3's hard grou... | The stone carpet, round 2: never over the drawn ground, shadows, the ground round a stone (2026-12-13, agent "stones2") |
 | `VIBE_STORY` | `engine/vk_engine/story/story.cpp` | VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_STORY_AT` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_AT=<seconds>: a story scene starts that far in (its actors stepped there) | Story and cutscenes (2026-12-10, agent "intro") |
+| `VIBE_STORY_SEG_YAW` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison) | Story and cutscenes (2026-12-10, agent "intro") |
 | `VIBE_STORY_SHOTS` | `engine/vk_engine/story/story.cpp` | VIBE_STORY_SHOTS="<s>,<s>,...": story pictures <shot>_s0.png .. at those scene seconds; the last ends the run | The third lizard, its textures, the ground round the stone (2026-12-11, agent "lizard") |
 | `VIBE_STREAM_ALL` | `engine/vk_engine/render/cluster_draw.cpp` | keep everything loaded | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_SWAY_WIND` | `engine/vk_engine/people/sway_people.cpp` | VIBE_SWAY_WIND=<x>: how much of the game's wind cloth and hair take (0.5) | Sway: loose cloth and long hair on spring bones (2026-12-09, agent "sway") |

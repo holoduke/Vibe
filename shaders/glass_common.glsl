@@ -16,7 +16,20 @@ vec4 glass_through_k(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z
     uv_r = clamp(uv_r, vec2(0.001), vec2(0.999));
     // (not what stands in FRONT of the pane: there the background is taken straight)
     if (dz_std(textureLod(u_scene_depth, uv_r, 0.0).r) < frag_z - 1e-6) uv_r = uv;
-    return textureLod(u_scene_copy, uv_r, 0.0);
+    vec4 s = textureLod(u_scene_copy, uv_r, 0.0);
+    // (2026-12-14, the bus intro: "thick grey contours around trees against the sky", seen only through a window.) Where
+    // the sky lies behind, the copy holds the stand-in sky colour (deferred_lighting.frag: scene.sky_color) and its
+    // alpha says how much; the sky fill turns that share into the real sky afterwards - but only on pixels whose OWN
+    // depth is the sky (compose.frag SKY_FILL discards the rest). The bent, filtered look-up takes sky into pixels
+    // whose own depth is a tree: there the stand-in stayed, a pale grey rim round every silhouette, and its alpha told
+    // compose the pixel was part sky. On such a pixel the stand-in's share is the pixel's own object instead, and the
+    // pane passes on no sky.
+    ivec2 own = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(u_scene_depth, 0) - 1);
+    if (s.a > 0.0 && dz_std(texelFetch(u_scene_depth, own, 0).r) < 0.9999999) {
+        vec3 o = texelFetch(u_scene_copy, clamp(own, ivec2(0), textureSize(u_scene_copy, 0) - 1), 0).rgb;
+        s = vec4(max(s.rgb - scene.sky_color.rgb * s.a, vec3(0.0)) + o * s.a, 0.0);
+    }
+    return s;
 }
 vec4 glass_through(vec3 P, vec3 N, vec3 V, mat4 to_clip, vec2 uv, float frag_z, float dist, vec3 extra) {
     return glass_through_k(P, N, V, to_clip, uv, frag_z, dist, extra, 1.0);

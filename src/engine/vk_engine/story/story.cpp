@@ -16,7 +16,8 @@
 //     rides with the bus's frame as drawn (rocket.cpp bus_body_frame: tilted on its wheels), and so does a camera key on
 //     `@bus`: inside, nothing moves against the bus.
 // Hooks: VIBE_STORY=<scene>[:<frame>] plays a scene from that frame (default 60); VIBE_STORY_AT=<seconds> starts it
-// that far in; VIBE_LOG_STORY=1 logs the camera and the actors once a second.
+// that far in; VIBE_LOG_STORY=1 logs the camera and the actors once a second (=2: also the bus and the eye every frame);
+// VIBE_STORY_SEG_YAW=1 the bus's old stepped heading on its rails.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/story.h"
@@ -385,7 +386,12 @@ void VulkanEngine::story_actors(float dt) {
             const st::RailPose r = st::rail_at(L.path, dist);
             float total = 0.0f;
             for (size_t k = 0; k + 1 < L.path.size(); ++k) total += glm::length(glm::vec2(L.path[k + 1].x - L.path[k].x, L.path[k + 1].z - L.path[k].z));
-            L.pos = r.p; L.pos.y = car_ground(r.p.x, r.p.z); L.yaw = r.yaw;
+            // (2026-12-14, the owner: "the outside world is moving very jittery" from inside the bus) The rails are a
+            //  polyline with a corner every 4 m: the segment's own yaw turned the bus - and the camera riding in it - by a
+            //  step at every corner, six times a second at 24 m/s. Its heading is now the line from the rear axle's
+            //  point on the rails to the front axle's, as a real vehicle's: continuous through the corners.
+            L.pos = r.p; L.pos.y = car_ground(r.p.x, r.p.z); L.yaw = st::rail_heading(L.path, dist, 3.8f, r.yaw);
+            if (static const bool seg = std::getenv("VIBE_STORY_SEG_YAW") != nullptr; seg) L.yaw = r.yaw;      // VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison)
             L.speed = (dist > 0.0f && dist < total) ? run.speed : 0.0f;
             L.frame = bus_body_frame(L.pos, L.yaw, true);
             // (past its rails' end it leaves the scene: a second bus on another stretch is a cut in the journey; and it is
@@ -732,7 +738,14 @@ void VulkanEngine::story_tick(float dt) {
             g_fill.pos = S.cam.target + to_cam * 1.6f + glm::vec3(0.0f, 0.9f, 0.0f);
         }
     }
-    if (static const bool lg = std::getenv("VIBE_LOG_STORY") != nullptr; lg) {      // VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second
+    if (static const char* lg = std::getenv("VIBE_LOG_STORY"); lg) {      // VIBE_LOG_STORY=1: a story scene logs its camera and actors once a second (=2: also the first bus and the eye every frame)
+        if (std::atoi(lg) == 2) {
+            static glm::vec3 pe(0.0f), pb(0.0f); static float py = 0.0f;
+            for (const StoryState::Live& L : S.live) if (L.kind == 1 && !L.gone) {
+                log::infof("[story] f dt %.4f t %.3f bus d %.4f dyaw %.5f eye d %.4f", double(dt), double(S.t), double(glm::distance(L.pos, pb)), double(std::remainder(L.yaw - py, 6.2831853f)), double(glm::distance(S.eye, pe)));
+                pb = L.pos; py = L.yaw; pe = S.eye; break;
+            }
+        }
         static float acc = 0.0f; acc += dt;
         if (acc >= 1.0f) {
             acc = 0.0f;

@@ -797,6 +797,14 @@ inline RailPose rail_at(const std::vector<glm::vec3>& pts, float dist) {
     return r;
 }
 
+// A vehicle's heading on the rails at `dist`: from the point `half_wb` behind to the point `half_wb` ahead (its axles).
+// Continuous through the polyline's corners, where rail_at's segment yaw steps. `fallback` if the chord is degenerate.
+inline float rail_heading(const std::vector<glm::vec3>& pts, float dist, float half_wb, float fallback) {
+    const glm::vec3 a = rail_at(pts, dist - half_wb).p, b = rail_at(pts, dist + half_wb).p;
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    return dx * dx + dz * dz > 1e-6f ? std::atan2(dx, -dz) : fallback;
+}
+
 // ---- the camera at a time -----------------------------------------------------------------------------------------
 struct CamOut {
     bool valid = false;

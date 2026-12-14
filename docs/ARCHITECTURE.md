@@ -14895,8 +14895,26 @@ rushing past, a drone shot after it. Start it with `VIBE_STORY=intro` or the mai
     targets pulled them back. Riding (npc_world.cpp): no clip over the arms, the hands on the thighs, fidgets 0.25 (small
     shifts). Measured in the intro at 15 .. 28 s (AMD PC, `VIBE_LOG_SEATED=1`: every seated person within 8 m, once a second):
     before 3 of 5 passengers under `sit_idle`, all at fidgets 1.0; after none, 0.25. `VIBE_OLD_PASSENGERS=1`: as before.
+  - *The bus's heading on its rails* (2026-12-14, agent "busfx"; the owner: "the outside world is moving very jittery"):
+    the rails are a polyline with a corner every 4 m, and `rail_at`'s segment yaw turned the bus - and every camera key on
+    `@bus` - by a step at each corner (measured with `VIBE_LOG_STORY=2` on the bay: 0 for nine frames, then 0.0085 rad in one,
+    six times a second). The bus and the camera were on the same clock all along (one `story_tick`, the camera after the
+    actors). Now `st::rail_heading` (story_seq.h): the line from the rear axle's point on the rails to the front axle's
+    (+-3.8 m), continuous through the corners - largest step per frame 0.0010 rad, the same mean (test `[story]` "heading on
+    its rails"). `VIBE_STORY_SEG_YAW=1`: the old heading.
   - *The bus's windows from inside* (fx.cpp): a rider's eye within a shuttle bus's box sees its glass as a car's from inside
     (glass.frag "IN A CAR": nearly clear) - the privacy tint (a sixth of the light) made the sea a dim grey; outside it stays.
+  - *Grey rims round trees seen through any pane* (2026-12-14, agent "busfx"; the owner: "thick grey contours around trees
+    against the sky", only through a window). Found by switching in one run of the intro (AMD PC, FSR): without the lens
+    blur and without the motion blur the rims stayed; without the bus's glass they were gone. Cause (`glass_common.glsl
+    glass_through_k`): the copy behind a pane holds the stand-in sky colour (`scene.sky_color`, deferred_lighting.frag) where
+    the sky is, with its share in alpha; the sky fill makes that the real sky afterwards ONLY on pixels whose own depth is
+    the sky (compose.frag `SKY_FILL` discards the rest - the pane writes no depth). The pane's bent, filtered look-up took
+    some sky into pixels whose own depth is a tree: the stand-in stayed there as a pale grey rim, and the pane's alpha told
+    compose the pixel was part sky. Now on such a pixel the stand-in's share is replaced by the pixel's own object and the
+    pane passes on no sky. Every pane (glass.frag, glass_pane.frag). Cost: two texel reads per glass pixel. The earlier
+    theories (the lens blur's depth, the local tone mapping made before the blurs) were tried on the RR path and changed
+    nothing. Pictures: `build/trshot/busfx_glass_*`.
   - *The lizard's shadow*: (1) solid receivers at a grazing sun (`dl_vis.glsl dl_sun_trace`): the ray's clearance along the
     normal (3.5 cm at N.L 0.05) is a height it keeps over the surface all the way - over the 3 cm lizard; now 8 mm stay on
     the normal and the rest goes toward the sun (as the sun grazes, N.L under 0.35). (2) The ground (`terrain_raymarch.frag
