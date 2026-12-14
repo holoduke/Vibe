@@ -19,9 +19,10 @@ namespace vibe::carry_bag {
 
 constexpr glm::vec3 kGrip{ 0.0f, 0.415f, 0.0f };     // the handles' grip in the bag's frame (duffel.txt `grip`)
 constexpr float kLean = 0.05f;                        // radians the trunk leans away (about 2.9 degrees)
-constexpr float kOut = 0.12f;                         // the wrist this far out to the side of the shoulder (clear of the thigh)
+constexpr float kOut = 0.17f;                         // the wrist this far out to the side of the shoulder (clear of the thigh)
 constexpr float kReach = 0.93f;                       // shoulder to wrist: this share of the arm (the elbow a touch bent)
-constexpr float kDrop = 0.80f;                        // bent fully: the eye this much lower than standing (the hips follow)
+constexpr float kCrouch = 0.45f;                      // bent fully: the crouch input (under 0.5: the standing takes, see apply)
+constexpr float kDrop = 0.80f;                       // bent fully: the eye this much lower than standing (the hips follow)
 
 struct Hold { glm::vec3 grip{0.0f}, fingers{0.0f, -1.0f, 0.0f}, palm{-1.0f, 0.0f, 0.0f}; };
 
@@ -46,7 +47,7 @@ inline Hold side_hold(const anim::AnimationSet& set) {
         L = glm::length(rp[size_t(fa)] - sh) + glm::length(rp[size_t(hd)] - rp[size_t(fa)]);
     }
     const float r = kReach * L;
-    const glm::vec3 wrist = sh + glm::vec3(kOut, -std::sqrt(std::max(r * r - kOut * kOut - 0.0009f, 0.01f)), -0.03f);
+    const glm::vec3 wrist = sh + glm::vec3(kOut, -std::sqrt(std::max(r * r - kOut * kOut - 0.0049f, 0.01f)), -0.07f);
     h.grip = grip_of_wrist(wrist, h, set.hand[1].ok ? set.hand[1].palm : 0.08f);
     return h;
 }
@@ -82,7 +83,11 @@ inline void apply(anim::CharacterAnimationInput& in, const Hold& carry, glm::vec
         in.hold_lean = kLean * (1.0f - m.reach);      // (+: to his left, away from the right hand's weight)
     }
     if (m.bend > 1e-3f) {
-        in.crouch = m.bend;
+        // (duffel2: never past half a crouch. At crouch > 0.5 the matcher goes to the crouch takes (Crouched_ID); rising,
+        //  its search from that crouched pose found the best standing match in a LaFAN run take (lafan_run1_s2_id00) and
+        //  held it 2.7 s after he was up - both forearms forward. Below 0.5 it stays on the standing idle; the depth is the
+        //  eye's drop - the knees - and the crouch's own forward bend of the back.)
+        in.crouch = kCrouch * m.bend;
         in.eye_local.y = std::min(in.eye_local.y, in.stand_eye_height - kDrop * m.bend);
         in.velocity = in.desired_velocity = glm::vec3(0.0f);
     }

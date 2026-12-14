@@ -575,7 +575,7 @@ inline Stance stance_at(const Actor& A, float t) {
 // the trunk a little away from the weight). `act t put_down <place> [yaw <deg>] [<s>]` - standing, he bends, sets it on the
 // floor at that place (its bottom at the place's height, its length along the yaw) and straightens over s seconds
 // (kPutDownTime); it then stands there. `act t pick_up [<s>]` - he bends, takes it by its handles, straightens (kPickUpTime).
-// The place should be beside his right foot (0.3 - 0.4 m to his right): he does not walk to it. Out of order (put_down with
+// The place should be beside his right foot (0.4 - 0.5 m to his right): he does not walk to it. Out of order (put_down with
 // nothing in hand, pick_up with nothing down) an act changes nothing.
 constexpr float kPutDownTime = 1.8f, kPickUpTime = 1.6f;
 struct Carry {
