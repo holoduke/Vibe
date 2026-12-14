@@ -17742,3 +17742,12 @@ ground round big stones, moss by compass side, the stones in the TLAS.
   the first frame with an `s` (the same state machine as the keys). The log (`[rec]`) gives at the start the game's frame time before recording, and at the stop the
   pictures taken / dropped, the video frames, the game's frame time while recording and the recorder's own main-thread
   cost.
+
+**Round 3 (2026-12-14)**: `VIBE_FIND_STONY` also logs the stony spots with the least open sky ("stony gully", the sky
+share by the horizon in 8 directions to 80 m; best near home: (43, -353) sky 0.57, (-482, 478) sky 0.53). The debris'
+pebbles take the ground's tone from 8 - 28 m (`scatter.frag` "stoneblend round 3"). Pictures
+`build/trshot/stoneblend3_<gully|gully2|closeup|rockyslope|far>_<noon|duskrain>_pair.png`. Honest: the two gully views
+failed as pictures (the camera at the spot looks into the dark bank / a wall - no stones readable), so the sky fix is still
+not shown; the far quarry looks the same before and after (its dark specks at 20 - 40 m are not the debris' albedo - the
+remaining cause, probably their own shading or other rocks, is not found); the soil ring is only the wider contact shade
+of round 2 (no geometry). Dusk in rain, close up: after, the stones duller and nearer the wet soil's tone.

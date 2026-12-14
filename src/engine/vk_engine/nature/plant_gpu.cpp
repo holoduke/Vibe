@@ -456,6 +456,33 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                     if (picked.size() >= 8) break;
                 }
             }
+            // (stoneblend round 3: the stony spots with the LEAST open sky - a gully, the foot of a bank - by the horizon in 8
+            //  directions to 80 m on the CPU's heights; "sky" = the share of the sky dome seen, 1 on open level ground)
+            std::vector<Spot> gully;
+            for (int c = 0; c < 3; ++c)
+                for (const Spot& s : best[c]) {
+                    if (s.s < 0.5f) continue;
+                    float sky = 0.0f;
+                    for (int d = 0; d < 8; ++d) {
+                        const float a = float(d) * 0.785398f, dx = std::sin(a), dz = -std::cos(a);
+                        float mx = 0.0f;
+                        for (float r = 4.0f; r <= 80.0f; r *= 1.25f)
+                            mx = std::max(mx, (sample_terrain_height(s.x + dx * r, s.z + dz * r) - s.h - 1.0f) / r);
+                        const float c2 = 1.0f / (1.0f + mx * mx);      // (cos^2 of the horizon's angle: the dome's share over it)
+                        sky += c2 / 8.0f;
+                    }
+                    gully.push_back({ s.s * (1.0f - sky), s.x, s.z, s.h, sky, s.face });
+                }
+            std::sort(gully.begin(), gully.end(), [](const Spot& a, const Spot& b) { return a.s > b.s; });
+            std::vector<Spot> gp;
+            for (const Spot& s : gully) {
+                bool close_by = false;
+                for (const Spot& p : gp) close_by |= std::hypot(p.x - s.x, p.z - s.z) < 40.0f;
+                if (close_by) continue;
+                gp.push_back(s);
+                log::infof("[stones] stony gully: score %.2f at (%.0f, %.1f, %.0f), sky %.2f, the slope faces yaw %.2f", double(s.s), double(s.x), double(s.h), double(s.z), double(s.deg), double(s.face));
+                if (gp.size() >= 8) break;
+            }
         }
     }
     // VIBE_FIND_FLORA=<x>,<z>,<radius>: once, the purest spot of each of THE WILD FLORA's communities round (x, z) by its rule

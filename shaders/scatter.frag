@@ -669,6 +669,12 @@ void main() {
                 albedo = mix(albedo, gcl * 1.05, smoothstep(0.55, 0.95, N.y) * 0.30 * (1.0 - wet) * (1.0 - foot));
                 albedo *= mix(1.0, 0.62, wet);
             }
+            // (stoneblend round 3: from 10 m out a pebble is the ground's own tone - its crease and its own grey gone - so where
+            //  the meshes end they and the ground's drawn pebbles are the same; dark specks on the quarry's pale floor before)
+            if (sb_on) {
+                float far_k = smoothstep(8.0, 28.0, vDistToCam);
+                albedo = mix(albedo, gcl * clamp(albedo / max(tone, vec3(0.02)), vec3(0.85), vec3(1.1)), far_k * 0.8);
+            }
         }
     }
     // Half-Lambert wrap (same reason as grass.frag): hard Lambert on
