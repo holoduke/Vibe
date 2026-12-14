@@ -6,12 +6,12 @@
 #define RIVER_BANK_GLSL
 float rb_width(float size, float inner, float ny) {
     float s = clamp(size, 0.3, 3.0);
-    float w = (0.8 + 0.6 * s) * (1.0 + 0.8 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0)) * (0.4 + 0.6 * smoothstep(0.55, 0.90, ny));
-    return clamp(w, 0.25, 3.0);
+    float w = (1.4 + 0.9 * s) * (1.0 + 0.8 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0)) * (0.4 + 0.6 * smoothstep(0.55, 0.90, ny));
+    return clamp(w, 0.25, 5.0);
 }
-float rb_flood(float size, float inner) { return (0.50 + 0.35 * clamp(size, 0.3, 3.0)) * (1.0 + 0.4 * max(inner, 0.0)); }
+float rb_flood(float size, float inner) { return (0.70 + 0.45 * clamp(size, 0.3, 3.0)) * (1.0 + 0.4 * max(inner, 0.0)); }
 float rb_stony(float e, float hab, float size, float inner, float speed, float ny, float n) {
-    if (e > 4.5 || hab > 3.5) return 0.0;
+    if (e > 7.0 || hab > 3.5) return 0.0;
     float W = rb_width(size, inner, ny) * (0.65 + 0.7 * n);
     float F = rb_flood(size, inner) * (0.75 + 0.5 * n);
     float s = (1.0 - smoothstep(W - 0.3, W + 0.3, e)) * (1.0 - smoothstep(F - 0.15, F + 0.15, hab));

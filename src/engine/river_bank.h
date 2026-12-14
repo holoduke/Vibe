@@ -30,20 +30,20 @@ inline float sstep(float e0, float e1, float x) { float t = std::fmin(std::fmax(
 // The band's width out from the water's edge (m), before the ragged edge.
 inline float width(float size, float inner, float ny) {
     const float s = std::clamp(size, 0.3f, 3.0f);
-    float w = 0.8f + 0.6f * s;                                                   // (half width 1 m: 1.4 m of stones)
+    float w = 1.4f + 0.9f * s;                                                   // (half width 1 m: 2.3 m of stones; round 2: 1.7x round 1)
     w *= 1.0f + 0.8f * std::fmax(inner, 0.0f);                                   // (the inside of a bend: the gravel bar)
     w *= 1.0f - 0.6f * std::fmax(-inner, 0.0f);                                  // (the outside: the cut bank)
     w *= 0.4f + 0.6f * sstep(0.55f, 0.90f, ny);                                  // (a steep face: a seam only)
-    return std::clamp(w, 0.25f, 3.0f);
+    return std::clamp(w, 0.25f, 5.0f);
 }
 // The flood line: how high over the water the bare stones reach (m).
 inline float flood(float size, float inner) {
     const float s = std::clamp(size, 0.3f, 3.0f);
-    return (0.50f + 0.35f * s) * (1.0f + 0.4f * std::fmax(inner, 0.0f));
+    return (0.70f + 0.45f * s) * (1.0f + 0.4f * std::fmax(inner, 0.0f));
 }
 // How stony (bare of grass) the ground is at a place by the stream, 0..1.
 inline float stony(float e, float hab, float size, float inner, float speed, float ny, float n) {
-    if (e > 4.5f || hab > 3.5f) return 0.0f;
+    if (e > 7.0f || hab > 3.5f) return 0.0f;
     const float W = width(size, inner, ny) * (0.65f + 0.7f * n);
     const float F = flood(size, inner) * (0.75f + 0.5f * n);
     float s = (1.0f - sstep(W - 0.3f, W + 0.3f, e)) * (1.0f - sstep(F - 0.15f, F + 0.15f, hab));

@@ -18,6 +18,8 @@
 #include "engine/terrain.h"
 #include "engine/texture.h"
 #include "engine/water_course.h"
+#include "engine/river_bank.h"
+#include "engine/stone_carpet.h"
 #include "engine/vk_engine/rock_sandstone.h"   // (sand_ground: the grass is thin in the sandstone country)
 
 #include <GLFW/glfw3.h>
@@ -765,6 +767,7 @@ void VulkanEngine::init_grass_mask_texture() {
     }
     // ... nor in the stream's water (engine/water_course.h).
     if (!grass_mask_data_.empty()) {
+        static const bool kNoStonyBanks = std::getenv("VIBE_NO_STONY_BANKS") != nullptr;
         const wc::Course& st = wc::stream(rt_.water_level);
         const float cell = kWorldSide / float(dim);
         // (over the boxes' union, each texel once: the boxes overlap, and a texel in three of them
@@ -783,9 +786,27 @@ void VulkanEngine::init_grass_mask_texture() {
                         if (wq.x >= S.x && wq.x <= S.z && wq.y >= S.y && wq.y <= S.w) { in = true; break; }
                     if (!in) continue;
                     const float d = wc::stream_distance(wq, rt_.water_level);
-                    if (d > 1.5f) continue;
+                    if (d > 7.0f) continue;
                     uint8_t& r = grass_mask_data_[(size_t(mz) * dim + mx) * 2];
-                    r = uint8_t(float(r) * glm::smoothstep(0.0f, 1.5f, d));
+                    float keep = glm::smoothstep(0.0f, 1.5f, d);
+                    // THE STONY STREAM BANKS (2026-12-14; engine/river_bank.h): no lawn green on the band of bare stone - the
+                    // ground there is the bank strip's gravel (terrain_rm_main_light.glsl), as the placement clears its blades
+                    if (!kNoStonyBanks) {
+                        const wc::At A = wc::at(st, wq);
+                        if (A.on) {
+                            const float h = world_ground_height(wq.x, wq.y, rt_.water_level, 6);
+                            const float hx = world_ground_height(wq.x + 1.0f, wq.y, rt_.water_level, 6), hz = world_ground_height(wq.x, wq.y + 1.0f, rt_.water_level, 6);
+                            const float ny = 1.0f / std::sqrt(1.0f + (hx - h) * (hx - h) + (hz - h) * (hz - h));
+                            const wc::At A1 = wc::at(st, wq - 5.0f * A.fdir), A2 = wc::at(st, wq + 5.0f * A.fdir);
+                            const float turn = (A1.fdir.x * A2.fdir.y - A1.fdir.y * A2.fdir.x) / 10.0f;
+                            const float inner = std::clamp(turn * rbank::kBendR * (A.lat >= 0.0f ? 1.0f : -1.0f), -1.0f, 1.0f);
+                            const float e = A.dist - (A.half_w + A.depth / rbank::kBankRise);
+                            const float n = 0.6f * scarpet::noise(wq.x, wq.y, 0.35f, 31.0f, 7.0f) + 0.4f * scarpet::noise(wq.x, wq.y, 1.3f, 3.0f, 61.0f);
+                            const float sb = rbank::stony(e, h - A.surf, A.half_w, inner, rbank::speed_of(A.drop > 0.01f ? A.slope : A.sslope), ny, n);
+                            keep *= 1.0f - std::min(1.25f * sb, 1.0f);
+                        }
+                    }
+                    r = uint8_t(float(r) * keep);
                 }
         }
     }
