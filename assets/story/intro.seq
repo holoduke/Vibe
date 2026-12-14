@@ -258,8 +258,7 @@ shot 86.0 fill 0.8
 #      ROUND 9: it is a pair of leaves that swing in to both sides (tower.doors: hinges at x -54.8 and -53.2); from off the
 #      axis one leaf stood between the lens and him. Now on the doorway's axis: the leaves open away to both sides of the
 #      picture and he walks down the middle toward the lens, which backs off before him.
-# (round 11: since the tower's round 3 the apartment by day is lit by the window alone - dark in the default exposure)
-env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure 1.0
+env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
 shot 91.6 fill 0.8
   key 91.6 pos @tower -54.0 133.65 16.4   look @tower -54.0 133.45 12.0   mm 28 focus @ritler fstop 4
   key 95.2 pos @tower -54.0 133.65 18.8   look @tower -54.0 133.40 14.5   mm 28 focus @ritler fstop 4
@@ -350,12 +349,15 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
 # car's panel (press spot of `car_button_33`: @tower -60.24 0.22 10.79, facing south) and presses 33 (83.7, contact 84.08);
 # the doors shut on him (84.4) and the ride counts to 33 by the cut (86.0).
   act 77.0 stand @tower -56.1 0.22 12.64 yaw -90
-  act 77.0 walk 3.4 2.35 moving
-  act 79.4 press lobby_call
-  act 80.0 gaze 0 18 0.5
-  act 80.5 gaze off 0.3
-  act 80.35 step_out @tower -61.35 0.22 11.4 yaw 90 2.4
-  act 82.85 step_out @tower -60.24 0.22 10.79 yaw 180 0.8
+  act 77.0 walk 3.4 2.2 moving
+  act 79.2 press lobby_call
+  act 79.6 gaze 0 18 0.4
+  act 80.0 gaze off 0.2
+# (round 12: no shuffle into the car - a half step to the doors' axis while they open, then a short walk straight in
+#  from the cut, and a turn to the panel inside)
+  act 80.1 step_out @tower -59.3 0.22 11.4 yaw -90 0.5
+  act 80.6 walk 2.0 1.6 moving
+  act 82.3 step_out @tower -60.24 0.22 10.79 yaw 180 1.0
   act 83.7 press car_button_33
   act 84.4 door lift_car close
   act 84.7 gaze 0 16 0.5

@@ -15478,6 +15478,10 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
 - **The apartment** is lit by its window alone since the tower's round 3: `exposure 1.0` from 91.6.
 - Pictures `build/trshot/story11_press_lobby.png`, `_press_car`, `_counter33`, `_door`, `_bag`, `_window`; recording
   `build/trshot/intro_r11.mp4` (-15.2 LUFS, peak -0.8 dBFS).
+- **Round 12** (2026-12-14): with the tower's daylight in the apartment (bade9146) its exposure boost is gone - it reads well
+  without. Into the car: a half step to the doors' axis while they open (80.1), a short walk straight in from the cut
+  (`walk 2.0 1.6 moving`), a turn to the panel inside (82.3). The dark blotches on the lobby's core wall beside the doors
+  are still in the call shot after 395ede2d. Recording `build/trshot/intro_r12.mp4`, pictures `story12_s0..6.png`.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 
