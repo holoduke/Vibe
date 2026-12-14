@@ -17307,7 +17307,5 @@ its sky and the stones on it kept all of theirs.
 - `scatter.frag`: the carpet takes the ground's dust on its up faces where the place is dry (not over moss); the debris'
   pebbles the same, and wet in rain; the kit stones / scree wet and glossy in rain (they stayed dry on a wet ground).
 - `VIBE_NO_STONE_SKY=1` (rm_perf bit 262144): all of the above off - the "before".
-**Not verified at commit time**: the owner played the whole session, so no test run could be made; the pictures
-(`build/trshot/stoneblend_*_pair.png`) and the cost are open. Expected cost: two texture reads a stone pixel in the deferred
-pass, a few ALU in scatter.frag - far under 0.3 ms. Not done: per-stone bent normal beyond the traced occlusion, raised
+**Measured** (2026-12-14, after the owner closed the game; RTX 4080, his settings, 1280 x 720, scale 0.5; four views per run, ~130 readings each, VIBE_NO_STONE_SKY=1 against on): deferred lighting 0.113 -> 0.117 ms noon, 0.115 -> 0.117 dusk, 0.164 -> 0.164 rain; the stones' pass unchanged; frame sum within noise. **Pictures** `build/trshot/stoneblend_<scree|rockyslope|verge|quarry>_<noon|dusk|rain>_pair.png` (left before, right after): the change is SMALL - the views are open ground, where the horizon factor is near 1; the rocky slope's stones and the quarry's pebbles in rain a little darker and nearer the ground's tone, the verge and the scree nearly identical. A gully view (where the fix bites most) was not shot. Not done: per-stone bent normal beyond the traced occlusion, raised
 ground round big stones, moss by compass side, the stones in the TLAS.
