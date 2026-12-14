@@ -17643,6 +17643,21 @@ or less of something ... make it part of the algorithm."
   it is wet).
 - **Hooks**: `VIBE_OLD_RAIN=1` (the CPU streaks, unlit, instead - before / after pictures; the wet ground's lamps stay),
   `VIBE_NO_GPU_RAIN=1` (no rain drawn), `VIBE_RAIN_DEBUG=1` (streaks red by the lamps' light, green by the sky's).
+- **Round 2** (2026-12-14, the owner: "do the weak points"):
+  - *Rain in a lamp's light down the street*: the far box 96 x 48 x 96 m, seen to 46 m, 20000 streaks at full rain;
+    a far streak's lamp light x 5 (it is a pixel wide and fainter for it) - in the dark it stays as it was.
+  - *Car beams*: in the air a dipped beam keeps its reach (`2 / (1 + (d/12)^2)` instead of the fog's d/4) and a fifth
+    of it spills above the cut-off (rain between the car and the eye over the beam's top).
+  - *Splashes*: crowns twice the size (4 - 12 cm), lit x 2 at the point they land (the same for the quad's corners);
+    rings to 20 cm over 0.35 s, lit by the lamps' glint lobe - on a puddle the lamp's ripple.
+  - *Shadowed*: `RL_SHADOW` in `rain_light.glsl` - at most two shadow rays per call toward lamps that cast shadows and
+    bring more than a little light; the includer defines `rl_visible`. rain.vert (TLAS binding 1 now also in the
+    vertex stage; lit once at the streak's middle) and the mesh asphalt's wet road in `deferred_lighting.frag`
+    (`closest_hit`). The raymarched ground already used its lamp loop's shadowed lights.
+  - *Snow on the GPU*: the same streaks (`RainGpu::snow`, `pc.grass_params.x`): 1.5 m/s, 3 cm, 1.3 cm wide,
+    fluttering, no splashes, lit by the lamps; the CPU streaks are left only for `VIBE_OLD_RAIN=1`.
+  - *Cost*: the `rain` pass still under the 0.05 ms print floor (snow at the car park, 1280 x 720 at 0.5).
+  - *Not seen working*: the rain inside car headlight beams (the test car's lamps were not lit in the round-2 picture).
 - **Open**: the splashes need the depth picture, so none land on what the depth does not hold (water is drawn into it -
   they land there too); a lamp's light on the rain is unshadowed; the glints use no shadow either (a lamp behind a
   wall is mirrored in the road); the far streaks are thinner per cubic metre than the near ones (each is drawn at least a

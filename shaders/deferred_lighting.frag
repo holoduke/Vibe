@@ -156,6 +156,7 @@ layout(set = 0, binding = 25, std430) readonly buffer LpMaterials { LpMaterial l
 #define VL_REUSE_BINDING 31          // (the light tree's neighbour reuse: last frame's picks - lights.cpp light_reuse_buffer)
 #define VL_SPEC_LOBE 1      // (light_list.glsl: lamps weighed by this pixel's own lobe - "towerlight")
 #include "light_list.glsl"
+#define RL_SHADOW 2                // (2026-12-14: the lamps in a wet mesh road shadowed - rl_visible below closest_hit)
 #include "rain_light.glsl"         // the lamps mirrored in a wet road (the wet road, below)
 #define LP_TEX_COUNT 60
 layout(set = 0, binding = 27) uniform sampler2D u_lp_albedo[LP_TEX_COUNT];
@@ -265,6 +266,15 @@ bool rc_lookup(vec3 p, vec3 n, out vec3 radiance) {
 
 bool closest_hit(vec3 origin, vec3 dir, float t_max, out float out_t) {
     return closest_hit_m(origin, dir, t_max, 0x01u, out_t);
+}
+// (rain_light.glsl RL_SHADOW: a lamp mirrored in a wet road only where it is seen from there)
+float rl_visible(vec3 p, vec3 lp, float lr) {
+    vec3 to = lp - p;
+    float d = length(to);
+    float tm = d - max(2.6 * lr, 0.15);
+    if (tm <= 0.05) return 1.0;
+    float th;
+    return closest_hit(p, to / d, tm, th) ? 0.0 : 1.0;
 }
 
 // ---- Screen march before the hardware ray (scene.lp_flags bit 32; light_port.cpp) ----

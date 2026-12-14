@@ -1418,9 +1418,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // they were when the camera moves. Drawn with the droplet shader.
     // Snow uses the same streaks: slow, short, wider, drifting.
     // (2026-12-13: RAIN is drawn on the GPU now - rain_gpu_params / rain.vert, lit by the lamps round it;
-    //  only snow is built here)
+    //  2026-12-14: the snow too - this CPU path is left for VIBE_OLD_RAIN only)
     static const bool old_rain = std::getenv("VIBE_OLD_RAIN") != nullptr;      // VIBE_OLD_RAIN=1: the CPU streaks (unlit by lamps) instead of the GPU rain - a before / after picture
-    if ((old_rain ? (env_->rain > 0.01f || env_->snowfall > 0.01f) : (env_->snowfall > 0.01f && env_->snowfall >= env_->rain)) && !(rt_.water_enabled && eye.y < rt_.water_level)) {
+    if (old_rain && (env_->rain > 0.01f || env_->snowfall > 0.01f) && !(rt_.water_enabled && eye.y < rt_.water_level)) {
         const bool snowing = env_->snowfall > env_->rain;
         const glm::vec3 box(20.0f, 14.0f, 20.0f);
         // The wind leans the rain, but only so far: at storm wind speeds it
@@ -1844,6 +1844,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         pc.emissive = glm::vec4(rain_gpu.fall, float(rain_gpu.n_splash));
         static const float rain_dbg = std::getenv("VIBE_RAIN_DEBUG") ? 1.0f : 0.0f;      // VIBE_RAIN_DEBUG=1: the streaks red by the lamps' light on them, green by the sky's
         pc.tex_params = glm::vec4(px_ang, rain_gpu.exposure, rain_gpu.bright, rain_dbg);
+        pc.grass_params = glm::vec4(rain_gpu.snow ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);      // (x: snow)
         vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
         vkCmdDraw(cmd, uint32_t(rain_gpu.n_near + rain_gpu.n_far + rain_gpu.n_splash) * 6u, 1, 0, 0);
         prof_mark(cmd, "rain");

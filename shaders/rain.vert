@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
 // RAIN ON THE GPU (2026-12-13; fx.cpp rain_draw, docs/ARCHITECTURE.md "Rain at night"). No vertex
 // buffer: every six vertices are one quad worked out from gl_VertexIndex alone.
 //   near streaks  [0, n_near)            a 20 x 14 x 20 m box round the eye (as the CPU rain was)
@@ -29,8 +30,21 @@ layout(push_constant) uniform PC {
 #define VL_SET 0
 #define VL_BINDING 65
 #include "light_list.glsl"
+layout(set = 0, binding = 1) uniform accelerationStructureEXT topLevelAS;
 #define RL_AIR          // (rain_light.glsl: the lamps' light on the drops falls off as in the air)
+#define RL_SHADOW 2     // (rain_light.glsl: at most two shadow rays a streak, toward the lamps that cast shadows)
 #include "rain_light.glsl"
+// A lamp behind a wall lights no rain on this side (2026-12-14): one ray, opaque geometry only (leaves let it by).
+float rl_visible(vec3 p, vec3 lp, float lr) {
+    vec3 to = lp - p;
+    float d = length(to);
+    float tmax = d - max(2.6 * lr, 0.15);
+    if (tmax <= 0.05) return 1.0;
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsTerminateOnFirstHitEXT, 0x01u, p, 0.02, to / d, tmax);
+    while (rayQueryProceedEXT(rq)) {}
+    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
 layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
 
 layout(location = 0) out vec3 vWorld;
@@ -63,33 +77,43 @@ void main() {
 
     if (idx < n_near + n_far) {
         bool far_l = idx >= n_near;
+        bool snow = pc.grass_params.x > 0.5;
         uint s = uint(idx) * 747796405u + (far_l ? 2891336453u : 12345u);
-        vec3 box = far_l ? vec3(72.0, 40.0, 72.0) : vec3(20.0, 14.0, 20.0);
+        // (2026-12-14: the far box 96 x 48 x 96, seen to 46 m - the rain in a lamp's cone 20 - 40 m down the street)
+        vec3 box = far_l ? vec3(96.0, 48.0, 96.0) : vec3(20.0, 14.0, 20.0);
         vec3 b = vec3(rf(s), rf(s), rf(s));
         float spd = 0.85 + 0.3 * rf(s);
         vec3 w = b * box + fall * (t * spd);
         vec3 rel = w - eye;
         rel -= box * floor(rel / box + 0.5);
         vec3 p = eye + rel;
-        float dist = length(rel);
+        if (snow) p += vec3(sin(t * 1.3 + b.x * 40.0), 0.0, cos(t * 1.1 + b.z * 40.0)) * 0.10;     // (a flake flutters)
+        float dist = length(p - eye);
         float a;
-        if (far_l) a = smoothstep(7.0, 10.0, dist) * (1.0 - smoothstep(26.0, 34.0, dist));
+        if (far_l) a = smoothstep(7.0, 10.0, dist) * (1.0 - smoothstep(36.0, 46.0, dist));
         else       a = (1.0 - smoothstep(7.5, 10.0, dist)) * smoothstep(0.6, 1.2, dist);
         if (a <= 0.0) { degenerate(); return; }
         // the streak: as long as the drop falls in the exposure; at least a pixel wide (fainter when thinner)
         float len = length(fall) * spd * pc.tex_params.y;
-        float wd0 = far_l ? 0.0085 : 0.007;
+        float wd0 = snow ? 0.013 : far_l ? 0.0085 : 0.007;
         float wd = max(wd0, dist * px * 1.05);
-        a *= clamp(wd0 / wd, far_l ? 0.45 : 0.30, 1.0) * (far_l ? 0.9 : 0.45);
+        a *= clamp((snow ? 0.007 : wd0) / wd, far_l ? 0.45 : 0.30, 1.0) * (snow ? 1.0 : far_l ? 0.9 : 0.45);
         vec3 side = normalize(cross(fdir, eye - p)) * wd;
         vec3 p0 = p - fdir * len;
         bool tail = (c4 == 0 || c4 == 1);
         float across = (c4 == 0 || c4 == 3) ? -1.0 : 1.0;
         vec3 q = (tail ? p0 : p) + side * across;
-        // the light it sends to the eye: lamps (forward-scattering), the flashes, the sky and the sun
-        vec3 rd = normalize(q - eye);
-        vec3 L = rain_lights(0, q, rd, vec3(0.0), -rd, vec2(0.0)) * 0.6 + rain_flash_lights(q) * 0.25 + sky_sun_drop(rd);
-        if (pc.tex_params.w > 0.5) L = vec3(dot(L - sky_sun_drop(rd), vec3(0.33)) * 4.0, dot(sky_sun_drop(rd), vec3(0.33)) * 4.0, 0.0);      // (VIBE_RAIN_DEBUG: red the lamps, green the sky)
+        // the light it sends to the eye: lamps (forward-scattering, shadowed: RL_SHADOW), the flashes, the sky and
+        // the sun - worked out once at the streak's middle (the same for its four corners)
+        vec3 pm = 0.5 * (p + p0);
+        vec3 rd = normalize(pm - eye);
+        vec3 amb = snow ? scene.sun_color.rgb * scene.sun_color.a * 0.30 + scene.sky_color.rgb * 0.55 : sky_sun_drop(rd);
+        vec3 lamps = rain_lights(0, pm, rd, vec3(0.0), -rd, vec2(0.0)) * 0.6 + rain_flash_lights(pm) * 0.25;
+        // (a far streak is a pixel wide and fainter for it: in a lamp's light it is given that back - 5 x - so
+        //  the rain in a cone down the street reads; in the dark it stays as it was)
+        if (far_l) lamps *= 5.0;
+        vec3 L = lamps + amb;
+        if (pc.tex_params.w > 0.5) L = vec3(dot(lamps, vec3(0.33)) * 4.0, dot(amb, vec3(0.33)) * 4.0, 0.0);      // (VIBE_RAIN_DEBUG: red the lamps, green the sky)
         vWorld = q;
         vLight = L * pc.tex_params.z;
         vInfo = vec4(a, across, 0.0, tail ? 0.0 : 1.0);
@@ -101,7 +125,7 @@ void main() {
     int j = idx - n_near - n_far;
     if (j >= n_spl) { degenerate(); return; }
     uint s = uint(j) * 2654435761u + 97u;
-    const float T = 0.55, life = 0.32;
+    const float T = 0.6, life = 0.45;         // (2026-12-14: rings a little longer - the puddles' ripples)
     float ph = rf(s);
     float cyc = floor(t / T + ph);
     float tl = (t / T + ph - cyc) * T;          // seconds since it landed
@@ -140,18 +164,18 @@ void main() {
     float across = (c4 == 0 || c4 == 3) ? -1.0 : 1.0;
     float up = (c4 == 0 || c4 == 1) ? -1.0 : 1.0;
     vec3 q; float kind; float a;
-    if (tl < 0.075) {
-        // the crown: a little upright fan of droplets facing the eye, 2 - 6 cm
+    if (tl < 0.10) {
+        // the crown: an upright fan of droplets facing the eye, 4 - 12 cm (2026-12-14: twice the size - they did not read)
         vec3 sd = normalize(cross(vec3(0.0, 1.0, 0.0), to_eye));
-        float h = 0.05 * sz * (0.5 + 6.0 * tl);
-        float wdt = max(0.035 * sz, dist * px * 1.5);
+        float h = 0.09 * sz * (0.5 + 5.0 * tl);
+        float wdt = max(0.06 * sz, dist * px * 1.5);
         q = p + sd * (across * wdt) + vec3(0.0, (up * 0.5 + 0.5) * max(h, dist * px * 2.0) + 0.004, 0.0);
         kind = 1.0;
-        a = fade * clamp(0.035 * sz / wdt, 0.35, 1.0) * (1.0 - tl / 0.075);
+        a = fade * clamp(0.06 * sz / wdt, 0.35, 1.0) * (1.0 - tl / 0.10);
     } else {
         // the ring: spreading on the wet surface (in a puddle it is the ripple), fading
-        float k = (tl - 0.075) / (life - 0.075);
-        float R = (0.03 + 0.11 * k) * sz;
+        float k = (tl - 0.10) / (life - 0.10);
+        float R = (0.04 + 0.16 * k) * sz;
         R = max(R, dist * px * 2.0);
         vec3 t1 = normalize(cross(nrm, vec3(0.0, 0.0, 1.0)));
         vec3 t2 = cross(nrm, t1);
@@ -159,10 +183,12 @@ void main() {
         kind = 2.0;
         a = fade * (1.0 - k) * (1.0 - k);
     }
-    vec3 rd = normalize(q - eye);
+    // (lit at the point it landed - the same for the quad's corners; a crown x 2: a splash is a burst of beads)
+    vec3 pl = p + nrm * 0.03;
+    vec3 rd = normalize(pl - eye);
     vec3 L;
-    if (kind < 1.5) L = rain_lights(0, q, rd, vec3(0.0), -rd, vec2(0.0)) * 0.6 + rain_flash_lights(q) * 0.25 + sky_sun_drop(rd);
-    else            L = rain_lights(1, p + nrm * 0.02, rd, nrm, -rd, vec2(0.12, 0.30)) * 0.5 + rain_flash_lights(p) * 0.1 + scene.sky_color.rgb * 0.30;
+    if (kind < 1.5) L = rain_lights(0, pl, rd, vec3(0.0), -rd, vec2(0.0)) * 1.2 + rain_flash_lights(pl) * 0.25 + sky_sun_drop(rd);
+    else            L = rain_lights(1, pl, rd, nrm, -rd, vec2(0.12, 0.30)) * 0.7 + rain_flash_lights(p) * 0.1 + scene.sky_color.rgb * 0.30;
     vWorld = q;
     vLight = L * pc.tex_params.z;
     vInfo = vec4(a, across, kind, kind < 1.5 ? up : up);

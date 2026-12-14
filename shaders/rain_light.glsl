@@ -42,24 +42,51 @@ void rl_frame(vec3 n, vec3 v, out vec3 ta, out vec3 ts) {
     ts = cross(n, ta);
 }
 
+#ifdef RL_SHADOW
+// (2026-12-14) A shadow ray toward a lamp that casts shadows, where the light it brings is worth one: the
+// includer defines rl_visible(p, light position, the light's radius) - 1 seen, 0 blocked. At most
+// RL_SHADOW rays per call of rain_lights (the strongest lamps are met first by the tree only by chance:
+// the budget goes to the first ones that bring more than a little light).
+float rl_visible(vec3 p, vec3 lp, float lr);
+int rl_rays = 0;
+#endif
+
 vec3 rl_one(VlLight L, int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec3 ta, vec3 ts, vec2 aa) {
     int fl = vl_flags(L);
     if ((fl & (VL_FLAG_SKIP | VL_FLAG_SPRITE)) != 0) return vec3(0.0);      // (sprites - lit windows, signs - light no rain)
     vec3 ld; float d;
     vec3 c = vl_at(L, p, ld, d);
     if (dot(c, c) <= 1e-12) return vec3(0.0);
+#ifdef RL_AIR
+    // In the air (rain.vert): a lamp's light on the drops round it falls off as the inverse square from a few metres
+    // out (the lamps' own laws are gentle, made to light the ground evenly: every streak in a 30 m street was lit
+    // alike) - 2 x at the lamp, 1 at 4 m, 1/9 at 16 m. A car's dipped beam keeps more of its reach (2026-12-14: the
+    // rain in the headlights was hardly seen with the fog's 1 / (1 + d^2/16)): 1 at 12 m.
+    if (mode == 0) c *= (fl & VL_FLAG_DIPPED) != 0 ? 2.0 / (1.0 + (d * d) / 144.0) : 2.0 / (1.0 + (d * d) / 16.0);
+    // (and the dipped beam's cut-off is not a wall in rain: a fifth of the beam spills above it - the drops over the
+    //  beam's top between the car and the eye glow; with the hard cut they were dark)
+    if (mode == 0 && (fl & VL_FLAG_DIPPED) != 0) {
+        VlLight U = L; U.info.z -= float(VL_FLAG_DIPPED);
+        vec3 ldu; float du;
+        c = max(c, vl_at(U, p, ldu, du) * (0.2 * 2.0 / (1.0 + (d * d) / 144.0)));
+    }
+#else
     // (in the air a dipped beam thins as a lamp's light does: froxel_fog.comp)
     if (mode == 0 && (fl & VL_FLAG_DIPPED) != 0) c *= 1.0 / (1.0 + (d * d) / 16.0);
-#ifdef RL_AIR
-    // (and a lamp's light on the drops round it falls off as the inverse square from a few metres out - the lamps'
-    //  own laws are gentle, made for lighting the ground evenly; in the air that lit every streak in a 30 m street
-    //  alike, with no bright cone round the lamp. 2 x at the lamp, 1 at 4 m, 1/9 at 16 m)
-    else if (mode == 0) c *= 2.0 / (1.0 + (d * d) / 16.0);
+#endif
+#ifdef RL_SHADOW
+    if ((fl & VL_FLAG_SHADOW) != 0 && rl_rays < RL_SHADOW && dot(c, vec3(0.2126, 0.7152, 0.0722)) > 0.002) {
+        ++rl_rays;
+        c *= rl_visible(p, L.pos_reach.xyz, L.col_size.w);
+    }
 #endif
     return c * rl_lobe(mode, ld, rd, n, v, ta, ts, aa);
 }
 
 vec3 rain_lights(int mode, vec3 p, vec3 rd, vec3 n, vec3 v, vec2 aa) {
+#ifdef RL_SHADOW
+    rl_rays = 0;
+#endif
     vec3 sum = vec3(0.0);
     vec3 ta = vec3(1.0, 0.0, 0.0), ts = vec3(0.0, 0.0, 1.0);
     if (mode == 1) rl_frame(n, v, ta, ts);

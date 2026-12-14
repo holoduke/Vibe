@@ -5,10 +5,10 @@
 
 using vibe::rain_gpu_from;
 
-TEST_CASE("rain on the GPU: nothing when dry, snowing or under water", "[rain]") {
+TEST_CASE("rain on the GPU: nothing when dry or under water, snow slow without splashes", "[rain]") {
     REQUIRE_FALSE(rain_gpu_from(0.0f, 0.0f, glm::vec3(0.0f), false).on);
     REQUIRE_FALSE(rain_gpu_from(0.005f, 0.0f, glm::vec3(0.0f), false).on);
-    REQUIRE_FALSE(rain_gpu_from(0.5f, 0.8f, glm::vec3(0.0f), false).on);     // (snow: the CPU streaks)
+    { const auto s = rain_gpu_from(0.0f, 0.8f, glm::vec3(0.0f), false); REQUIRE(s.on); REQUIRE(s.snow); REQUIRE(s.n_splash == 0); REQUIRE(s.fall.y > -2.0f); }
     REQUIRE_FALSE(rain_gpu_from(1.0f, 0.0f, glm::vec3(0.0f), true).on);
 }
 
