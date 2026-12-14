@@ -29,6 +29,8 @@
 #include <cstring>
 #include "engine/heath.h"
 #include "engine/stone_carpet.h"
+#include "engine/river_bank.h"
+#include "engine/water_course.h"
 #include "engine/flora_community.h"
 #include "engine/highway.h"
 #include "engine/road_surface.h"
@@ -83,6 +85,9 @@ constexpr int kHardRows = 1 + kHardRects + 2 * kHardCaps;
 constexpr int kSeaN = 20;
 constexpr float kSeaStep = 24.0f;
 constexpr int kSeaRows = 1 + kSeaN * kSeaN / 2;
+// THE BANK ROWS (2026-12-14, engine/river_bank.h; tuft_place.comp via river_bank.glsl rb_at): the stream segments near the eye, after
+// the flora grid - row 0 (n, -, -, -), then 3 rows a segment. Their start in the species table's row 3 (.w).
+constexpr int kBankRows = 1 + 3 * rbank::kSegs;
 VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, bool host, VmaAllocation& alloc, void** mapped) {
     VkBufferCreateInfo bci{};
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -159,7 +164,7 @@ void VulkanEngine::init_plant_gpu() {
     if (mp) std::memcpy(mp, tmpl.data(), size_t(cmd_bytes));
     vmaFlushAllocation(allocator_, pg_->tmpl_alloc, 0, VK_WHOLE_SIZE);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
-    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
+    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
     pg_->spec_mapped = this;       // (only says: the path is up)
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
@@ -502,7 +507,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t grass_pts[kGrassKinds] = {};
     {
-        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows] = {};
+        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows] = {};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
             spec[sp] = glm::vec4(float(scatter_.plant_first[sp]), float(scatter_.plant_count[sp]), plant_max_d(sp), 0.0f);
         // The numbers the game keeps per kind of plant and per quality setting (they are not in
@@ -746,6 +751,49 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             const float ssum = std::max(season_w_[0] + season_w_[1] + season_w_[2] + season_w_[3], 1e-3f);
             spec[1].w = season_w_[2] / ssum;
             spec[2].w = season_w_[3] / ssum;
+        }
+        // THE BANK ROWS (2026-12-14; engine/river_bank.h, river_bank.glsl rb_at): the stream's segments within rbank::kReach of
+        // the eye, nearest first - the grass gives way and the stone carpet lays river stones along their banks.
+        {
+            const int BR = FG + flora::kGridRows;
+            int nb = 0;
+            static const bool bank_off = std::getenv("VIBE_NO_STONY_BANKS") != nullptr;      // VIBE_NO_STONY_BANKS=1: no stony band along the streams (grass to the water, as before 2026-12-14)
+            const wc::Course& st = wc::stream(rt_.water_level);
+            if (place && !bank_off && st.ok && globe::current().home && st.pts.size() >= 2) {
+                const glm::vec2 eye(fv.eye_pos.x, fv.eye_pos.z);
+                std::vector<std::pair<float, int>> near_s;
+                for (int k = 0; k + 1 < int(st.pts.size()); ++k) {
+                    if (!wc::joined(st, k)) continue;
+                    const glm::vec2 a(st.pts[size_t(k)]), b(st.pts[size_t(k + 1)]);
+                    const glm::vec2 ab = b - a;
+                    const float t = std::clamp(glm::dot(eye - a, ab) / std::max(glm::dot(ab, ab), 1e-4f), 0.0f, 1.0f);
+                    const float d = glm::distance(eye, a + t * ab);
+                    if (d < rbank::kReach) near_s.push_back({ d, k });
+                }
+                std::sort(near_s.begin(), near_s.end());
+                for (const auto& ns : near_s) {
+                    if (nb >= rbank::kSegs) break;
+                    const int k = ns.second;
+                    const glm::vec4 A = st.pts[size_t(k)], Bp = st.pts[size_t(k + 1)];
+                    const wc::Run R = wc::run_of(st, k);
+                    // the turn at this segment: the change of direction from the one before to the one after, a metre
+                    auto dir = [&](int j) { return glm::normalize(glm::vec2(st.pts[size_t(j + 1)]) - glm::vec2(st.pts[size_t(j)]) + glm::vec2(1e-6f)); };
+                    const int k0 = std::max(k - 1, R.first), k1 = std::min(k + 1, R.last - 1);
+                    const glm::vec2 d0 = dir(k0), d1 = dir(k1);
+                    const float span = std::max(0.5f * glm::distance(glm::vec2(st.pts[size_t(k0)]), glm::vec2(st.pts[size_t(k1 + 1)])), 2.0f);
+                    const float turn = std::atan2(d0.x * d1.y - d0.y * d1.x, glm::dot(d0, d1)) / span;
+                    const float L = std::max(glm::distance(glm::vec2(A), glm::vec2(Bp)), 0.1f);
+                    const float f = R.last > R.first ? (float(k) + 0.5f - float(R.first)) / float(R.last - R.first) : 0.5f;
+                    const float depth = R.depth0 + (R.depth1 - R.depth0) * f;
+                    const float speed = rbank::speed_of(std::max(A.z - Bp.z, 0.0f) / L);
+                    spec[BR + 1 + 3 * nb]     = glm::vec4(A.x, A.y, Bp.x, Bp.y);
+                    spec[BR + 2 + 3 * nb]     = glm::vec4(A.z, Bp.z, 0.5f * (std::abs(A.w) + std::abs(Bp.w)), depth);
+                    spec[BR + 3 + 3 * nb]     = glm::vec4(turn, speed, 0.0f, 0.0f);
+                    ++nb;
+                }
+            }
+            spec[BR] = glm::vec4(float(nb), 0.0f, 0.0f, 0.0f);
+            spec[3].w = nb > 0 ? float(BR) : 0.0f;
         }
         // (the cars near the eye: kCarRows above - the players' and parked cars, and the traffic's that have a model)
         {

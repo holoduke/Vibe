@@ -118,6 +118,7 @@ add_executable(vibe_tests
     test_object_field.cpp
     test_ground_cells.cpp
     test_stone_carpet.cpp
+    test_river_bank.cpp
     test_jobs.cpp
     test_veg_rt_slots.cpp
     test_world_places.cpp

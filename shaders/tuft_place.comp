@@ -47,6 +47,7 @@ layout(set = 0, binding = 4) uniform sampler2DArray u_hiz;                      
 #include "heath_region.glsl"       // THE HEATH: where the plume grass, the heather and the rusty tussocks grow (heath_cover), their colours
 #include "ground_relief_cells.glsl" // the open ground's outcrops (terrain_rm_ground_relief.glsl): stones lie round their foot
 #include "stone_carpet.glsl"       // THE STONE CARPET's rule (src/engine/stone_carpet.h is its C++ twin)
+#include "river_bank.glsl"         // THE STONY STREAM BANKS (src/engine/river_bank.h is its C++ twin): no grass on them, river stones
 #include "flora_community.glsl"     // THE WILD FLORA: the plant communities (src/engine/flora_community.h is its C++ twin)
 layout(set = 0, binding = 5) uniform sampler2D u_rules;                            // long grass: density (0 = none), dryness, -, -
 layout(set = 0, binding = 6) uniform sampler2D u_height;                           // the home tile's heights (m), 2048 m square
@@ -489,6 +490,10 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         }
     }
     w = max(w, P_OBJ.z);                                          // (VIBE_TEST_STONE_CARPET: every ground)
+    // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): river stones along a stream - many, in the band's clumps, rounder,
+    // paler and cleaner, the big ones bigger at the waterline (some out in the water)
+    vec2 rbk = home ? rb_at(xz, h, Nn.y) : vec2(0.0, 1e9);
+    w = max(w, 0.95 * rbk.x);
     if (w <= 0.01) return;
     // (the summer snow: none under it; winter's cover: fewer, the small ones under it)
     if (h > kSnowLowest - 6.0) w *= 1.0 - smoothstep(snow_line_start(tile_noise2(xz, 0.04, vec2(0.0)) * tile_noise2(xz, 0.005, vec2(0.0)), Nn.z) - 6.0,
@@ -503,13 +508,15 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         }
         w *= near_cut;
     }
-    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, scp_clump(xz))) return;
+    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(scp_clump(xz), max(scp_clump(xz), 0.6), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)
     if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;
     if (in_car(PB, xz, h)) return;
     int   shape = min(int(cl_hash01(cell_id, 0x33000000u + cand, kind_k) * float(kScpShapes)), kScpShapes - 1);
+    if (rbk.x > 0.3 && cl_hash01(cell_id, 0x3A000000u + cand, kind_k) < 0.8) shape = cl_hash01(cell_id, 0x3B000000u + cand, kind_k) < 0.5 ? 3 : 7;      // (the two weathered, rounded meshes)
+    if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
     // (the size cut's band and the range's end: the stone goes down into the ground, it does not shrink)
@@ -561,6 +568,7 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     if (sw > 0.3) col *= mix(vec3(1.0), mix(vec3(1.08, 1.0, 0.86), vec3(1.10, 0.92, 0.78), step(0.75, c1)), sw);
     // moss on the stones where the ground is damp and green (low, not the sandstone country nor the high ground)
     float moss = clamp((1.0 - sw) * (1.0 - smoothstep(55.0, 80.0, h)) * smoothstep(0.45, 0.9, scp_noise(xz, 0.21, vec2(3.0, 17.0))) * 0.8, 0.0, 1.0);
+    if (rbk.x > 0.01) { col *= mix(1.0, 1.18, rbk.x * smoothstep(0.1, 1.0, rbk.y)); moss *= 1.0 - rbk.x; }      // (river stones: washed clean, paler above the wet margin)
     vec2 oe = up.xz / (abs(up.x) + abs(up.y) + abs(up.z));        // (up.y > 0: the upper half of the octahedron only)
     vec2 oq = floor(clamp(oe * 0.5 + 0.5, 0.0, 1.0) * 2047.0 + 0.5);
     uvec3 cb = uvec3(clamp(col * 128.0, 0.0, 255.0));
@@ -679,6 +687,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     if (pc.misc.w > 2.5) carpet = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz);
     if (fl_excluded(grows, G.hw, carpet, false)) return;
     if (carpet > 0.03 && cl_hash01(cell_id, 0x5D000000u + cand, kind_k) < carpet) return;
+    if (home) { float sb = rb_at(xz, h, Nn.y).x; if (sb > 0.01 && cl_hash01(cell_id, 0x5F000000u + cand, kind_k) < sb * 1.3) return; }      // (THE STONY STREAM BANKS: the wet plants stand at the band's top, not on the gravel)
     if (pc.misc.y > 2.5) {
         float gb = grc_bare(xz, Nn.y);
         if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + cand, kind_k) < gb) return;
@@ -1073,6 +1082,12 @@ void main() {
                 }
             }
         }
+    }
+    // THE STONY STREAM BANKS (2026-12-14; river_bank.glsl): the grass, the turf and the meadow give way on the band of bare
+    // stone along a stream - a hashed share by its weight, so its edge is ragged, not a line.
+    if (P_CAP.w < 2.5 && home) {
+        float sb = rb_at(xz, h, Nn.y).x;
+        if (sb > 0.01 && cl_hash01(cell_id, 0x5E000000u + idx % (N * 5u), kind_k) < sb * 1.15) return;
     }
     // THE HEATH, on the ground as it is here: its drifts (denser on slopes and sunny faces, none by the water, on steep
     // ground or in the snow's country). Its own kinds grow by it; the turf and the long tufts in it give way and turn

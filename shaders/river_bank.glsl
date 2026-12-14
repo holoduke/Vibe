@@ -1,0 +1,46 @@
+// river_bank.glsl - THE STONY BANKS OF THE SMALL STREAMS (2026-12-14). GLSL twin of src/engine/river_bank.h (KEEP IN STEP).
+// Needs `par[]` (tuft_place.comp's Params) and stone_carpet.glsl (scp_noise). THE BANK ROWS (plant_gpu.cpp): par[3].w = their
+// start B; par[B].x = segments n; then 3 rows a segment: (ax, az, bx, bz), (surface at a, at b, half width, depth),
+// (turn toward the left of the flow (rad/m), current (m/s), -, -).
+#ifndef RIVER_BANK_GLSL
+#define RIVER_BANK_GLSL
+float rb_width(float size, float inner, float ny) {
+    float s = clamp(size, 0.3, 3.0);
+    float w = (0.8 + 0.6 * s) * (1.0 + 0.8 * max(inner, 0.0)) * (1.0 - 0.6 * max(-inner, 0.0)) * (0.4 + 0.6 * smoothstep(0.55, 0.90, ny));
+    return clamp(w, 0.25, 3.0);
+}
+float rb_flood(float size, float inner) { return (0.50 + 0.35 * clamp(size, 0.3, 3.0)) * (1.0 + 0.4 * max(inner, 0.0)); }
+float rb_stony(float e, float hab, float size, float inner, float speed, float ny, float n) {
+    if (e > 4.5 || hab > 3.5) return 0.0;
+    float W = rb_width(size, inner, ny) * (0.65 + 0.7 * n);
+    float F = rb_flood(size, inner) * (0.75 + 0.5 * n);
+    float s = (1.0 - smoothstep(W - 0.3, W + 0.3, e)) * (1.0 - smoothstep(F - 0.15, F + 0.15, hab));
+    s *= smoothstep(-1.0, -0.4, e);
+    float slow = 1.0 - smoothstep(0.78, 0.95, speed);
+    s *= 1.0 - 0.75 * slow * (1.0 - 0.6 * max(inner, 0.0));
+    return clamp(s, 0.0, 1.0);
+}
+// The band at xz (h the ground's height, ny its normal's y): x stony 0..1, y metres out from the water's edge.
+vec2 rb_at(vec2 xz, float h, float ny) {
+    uint B = uint(par[3].w + 0.5);
+    if (B == 0u) return vec2(0.0, 1e9);
+    int n = int(par[B].x + 0.5);
+    float bd = 1e9; int bi = -1; float bt = 0.0;
+    for (int i = 0; i < n; ++i) {
+        vec4 S = par[B + 1u + uint(3 * i)];
+        vec2 ab = S.zw - S.xy;
+        float t = clamp(dot(xz - S.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+        float d = distance(xz, S.xy + t * ab);
+        if (d < bd) { bd = d; bi = i; bt = t; }
+    }
+    if (bi < 0 || bd > 12.0) return vec2(0.0, 1e9);
+    vec4 S0 = par[B + 1u + uint(3 * bi)], S1 = par[B + 2u + uint(3 * bi)], S2 = par[B + 3u + uint(3 * bi)];
+    vec2 ab = S0.zw - S0.xy;
+    float side = (ab.x * (xz.y - S0.y) - ab.y * (xz.x - S0.x)) >= 0.0 ? 1.0 : -1.0;
+    float inner = clamp(S2.x * 12.0 * side, -1.0, 1.0);
+    float e = bd - (S1.z + S1.w / 0.55);
+    float hab = h - mix(S1.x, S1.y, bt);
+    float nz = 0.6 * scp_noise(xz, 0.35, vec2(31.0, 7.0)) + 0.4 * scp_noise(xz, 1.3, vec2(3.0, 61.0));
+    return vec2(rb_stony(e, hab, S1.z, inner, S2.y, ny, nz), e);
+}
+#endif
