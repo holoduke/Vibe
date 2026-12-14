@@ -56,6 +56,11 @@ vec2 people_tile_uv(vec2 uv, vec2 from, vec2 from_size, vec2 to, vec2 to_size) {
 }
 
 vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p);
+// (2026-12-14, agent "belt") A skinned person's REST position (cube_skin.vert vShellBase), set by the caller before people_surface.
+// Belts and reflective bands are laid on THIS, not on the posed p: on the posed p a band stayed at a fixed height in the
+// model while the body moved under it (a crouch or a seat put the web belt across the chest; a stride slid it up and down).
+// RULE: anything drawn by height on a person's clothes uses g_people_rest; wounds, which are placed where a hit was, keep p.
+vec3 g_people_rest = vec3(0.0);
 
 // WOUNDS (2026-11-30; player_body.cpp avatar_wound): up to three, two rows each after the look
 // block - where the bullet passed (posed, this frame) and how long ago, the way it came from and
@@ -106,7 +111,7 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
         return people_rows[base + kPeopleLookRow + 2].rgb * mix(0.85, 1.0, clamp(dot(col, vec3(0.333)) * 2.0, 0.0, 1.0));
     }
     if ((region != 3 && region != 4) || people_rows[base + kPeopleLookRow + 3].a > -0.5) return col;
-    float y = p.y;
+    float y = g_people_rest.y;
     float band = region == 3 ? max(step(abs(y - 1.20), 0.030), step(abs(y - 1.03), 0.030))
                              : max(step(abs(y - 0.33), 0.026), step(abs(y - 0.22), 0.026));
     if (band > 0.5) { g_people_rough = 0.32; g_people_mat = 1; return vec3(0.62, 0.63, 0.62); }     // (tape, not cloth: no sheen)
@@ -406,10 +411,10 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2026-12-11, agent "uniform": A FIELD UNIFORM'S WEB BELT - L3.a -4, an outfit's "belt 1" (player_body.cpp
         //  people_mh_player_look): olive webbing round the waist at the police belt's height, on whatever is worn there (the
         //  made jacket is an own-coloured garment, part 10), a dull metal buckle at the front - the model faces -Z)
-        if ((part == 2 || part == 3 || part == 10) && L3.a < -3.5 && abs(p.y - 1.005) < 0.024) {
-            if (p.z < 0.0 && abs(p.x) < 0.030 && abs(p.y - 1.005) < 0.020) { g_people_rough = 0.40; g_people_mat = 1; return vec3(0.20, 0.20, 0.18); }
+        if ((part == 2 || part == 3 || part == 10) && L3.a < -3.5 && abs(g_people_rest.y - 1.005) < 0.024) {
+            if (g_people_rest.z < 0.0 && abs(g_people_rest.x) < 0.030 && abs(g_people_rest.y - 1.005) < 0.020) { g_people_rough = 0.40; g_people_mat = 1; return vec3(0.20, 0.20, 0.18); }
             g_people_rough = 0.85; g_people_mat = 11;
-            return vec3(0.070, 0.078, 0.042) * (0.85 + 0.15 * step(0.5, fract(p.y * 420.0)));      // (the webbing's ribs)
+            return vec3(0.070, 0.078, 0.042) * (0.85 + 0.15 * step(0.5, fract(g_people_rest.y * 420.0)));      // (the webbing's ribs)
         }
         if (part >= 10 && part <= 11) return c.rgb;
         // (2026-12-08, mh4c: a tinted garment's a = how much of the person's colour; where it is 0 - a print, a trim,
@@ -417,8 +422,8 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         // (2026-12-09, agent cast2: a paramedic's and a worker's uniform - L3.a -1 / -2, player_body.cpp UNIFORMS - has the reflective
         //  bands round the jacket and the trousers at the MakeHuman uniform's heights: every MetaHuman file is on the canonical scale)
         if ((part == 2 || part == 3) && L3.a < -0.5 && L3.a > -2.5) {
-            float band = part == 2 ? max(step(abs(p.y - 1.20), 0.030), step(abs(p.y - 1.03), 0.030))
-                                   : max(step(abs(p.y - 0.33), 0.026), step(abs(p.y - 0.22), 0.026));
+            float band = part == 2 ? max(step(abs(g_people_rest.y - 1.20), 0.030), step(abs(g_people_rest.y - 1.03), 0.030))
+                                   : max(step(abs(g_people_rest.y - 0.33), 0.026), step(abs(g_people_rest.y - 0.22), 0.026));
             if (band > 0.5) { g_people_rough = 0.32; g_people_mat = 1; return vec3(0.62, 0.63, 0.62); }
         }
         // (2026-12-10, agent "cops": A POLICE OFFICER - L3.a -3, player_body.cpp UNIFORMS - the owner saw officers "dressed as
@@ -426,10 +431,10 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         //  yellow and blue squares, two rows, round the chest (and the sleeves where they pass it), and a black duty belt at the
         //  waist on whichever garment is there. Heights on the canonical scale, as the bands above.)
         if ((part == 2 || part == 3) && L3.a < -2.5) {
-            if (abs(p.y - 1.005) < 0.026) { g_people_rough = 0.45; g_people_mat = 1; return vec3(0.018, 0.018, 0.02); }     // (the belt: leather)
-            if (part == 2 && abs(p.y - 1.215) < 0.042) {
-                float round_m = atan(p.x, p.z) * 0.16;                                     // (metres round the chest, about)
-                float chk = mod(floor(round_m / 0.042) + floor((p.y - 1.173) / 0.042), 2.0);
+            if (abs(g_people_rest.y - 1.005) < 0.026) { g_people_rough = 0.45; g_people_mat = 1; return vec3(0.018, 0.018, 0.02); }     // (the belt: leather)
+            if (part == 2 && abs(g_people_rest.y - 1.215) < 0.042) {
+                float round_m = atan(g_people_rest.x, g_people_rest.z) * 0.16;                                     // (metres round the chest, about)
+                float chk = mod(floor(round_m / 0.042) + floor((g_people_rest.y - 1.173) / 0.042), 2.0);
                 g_people_rough = 0.32; g_people_mat = 1;
                 return chk < 0.5 ? vec3(0.80, 0.66, 0.03) : vec3(0.015, 0.035, 0.20);
             }

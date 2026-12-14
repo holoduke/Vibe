@@ -182,7 +182,8 @@ void main() {
     gl_Position = pc.mvp * vec4(p, 1.0);
     const vec4 wp = pc.model * vec4(p, 1.0);
     vWorldPos = wp.xyz;
-    vShellBase = wp.xyz;
+    vShellBase = rest.xyz;          // (2026-12-14, agent "belt": a skinned person's REST position, model metres - cube.frag reads vShellBase only for
+                                    //  tree impostors; people.glsl lays its belts and bands on it, so they ride the skinned cloth, people_rest_pos)
     vNormal = mat3(pc.model) * n;
     vColor = pc.color.rgb;
     vEmissive = pc.emissive;

@@ -15740,6 +15740,14 @@ window.
   `"belt": true` -> the cook writes `belt 1` on the `.outfits` line (`make_mh_people.py BELT`, `mhp::Outfit::belt`) ->
   `people_mh_player_look` sets look row 3 a = -4 -> `people.glsl people_mh_surface` lays olive webbing at 0.98 - 1.03 m on
   whatever is worn there (the jacket is an own-coloured garment, part 10) with a dull buckle at the front.
+  **Laid on the REST position (2026-12-14, agent "belt")**: the owner saw the belt "loose, or not part of the model". It
+  was never geometry: it was drawn at 0.98 - 1.03 m of the POSED model position, so it stayed at that height while the
+  body moved under it - a stride slid it up and down the hips, a crouch put it on the chest, a seat (the bus) across the
+  chest and arms. Now `cube_skin.vert` hands the vertex's rest position on in `vShellBase` (cube.frag reads that only for
+  tree impostors) and `people.glsl` lays every height-drawn mark on it (`g_people_rest`, set by `cube_main_surfaces.glsl`):
+  the web belt, the police duty belt and chest squares, the paramedic / worker bands (MetaHuman and MakeHuman). They are
+  part of the cloth they are painted on, skinned with it (at the belt: Hips and the thighs, a little spine), at every LOD
+  and in first person; the leg fit does not reach 1 m. No body file changed. Wounds keep the posed position.
   Cook (copies, as always): `RAW=.. MADE=$RAW/_made_uniform OUT=<copy of people_mh> TILES=<copy of _tiles> blender -b
   --python tools/character/garments/wardrobe.py -- sew|sheet|cook hero@uniform`. Drape 166 s, cook 48 s. The clip rule:
   27 skin vertices through at level 0 (limit 104), 1 / 4 at levels 1 / 2. New files: `mh_hero.outfits`,
