@@ -126,6 +126,7 @@ A new file goes into the folder of its subject and into `CMakeLists.txt` with th
 | The minimap and the full map (M): the picture baked from the world, roads, points of interest, waypoint | rules `game/world_map.h` (tests `[map]`); `vk_engine/ui/ui_map.cpp` ("The map" below) |
 | Settings: load / save / presets / types | `settings.cpp`, `settings_types.h` |
 | Loading screen, screenshots | `loader_screen.cpp`, `loader_early.cpp` (its own thread), `engine/load_progress.h`, `screenshot.cpp` |
+| Movie recorder (F6 record / continue, F7 pause / save -> `videos/*.mp4`) | `engine/video_rec.h` + `engine/video_rec.cpp` (readback ring, writer thread, ffmpeg child); the rules in `engine/video_rec_logic.h` (tests `[video_rec]`); the copy in `render/frame.cpp record_compose_and_ui`. "Movie recorder" below |
 | Voxel tower | `voxel.cpp`, `../voxel/` |
 
 ## Shaders
@@ -17628,3 +17629,43 @@ ground round big stones, moss by compass side, the stones in the TLAS.
 - **Where it acts** (`tuft_place.comp`): the long tufts, the turf and the meadow give way by a hashed share of the band's weight (x1.15); the wild flora by x1.3 (the wet plants stand at the band's top, not on the gravel); THE STONE CARPET takes `max(w, 0.95 band)` with its clumps at least 0.6, 80 % of its stones there from the two rounded meshes (3, 7), paler above the wet margin and without moss, and stones over 12 cm up to 2.2x larger within 0.8 m of the waterline (boulders ~0.6 m).
 - **The ground's material** (`terrain_rm_main_light.glsl`, the bank strip; constants only): on a stream the strip reaches 3.5 m past the wet reach (was 1.5), up to 1.7x higher (the hab gate 2.4 m, was 1.4), its patches cover more (0.36 - 0.44, was 0.50 - 0.58), and the stones are darker at the water, paler up the bank. The big river, the lake and the sea's beaches are unchanged.
 - **Switch**: `VIBE_NO_STONY_BANKS=1` (no bank rows: the grass and the carpet as before; the material change stays).
+
+## Movie recorder (F6 / F7, 2026-12-14, agent "rec")
+
+- **Keys**: F6 starts a recording, or continues a paused one; F7 pauses; F7 again (while paused) stops and saves. The
+  rules are `engine/video_rec_logic.h` (`on_keys`, `after`; tests `[video_rec]`). Closing the game while recording or
+  paused saves the file too (`video_rec::shutdown`, right after the device is idle in `VulkanEngine::shutdown`).
+  Not in the animation lab (`--animlab`, `animlab_active()`): there F4 - F8 stay the lab's own keys and the recorder
+  only follows its hook. Not while a text field has the keys or the menu waits for a key to bind. F6 / F7 are read
+  straight from the window (not bindable actions, like F12's neighbours F9 / the lab's keys).
+- **What is in the video**: the picture as compose leaves it - tonemapped, graded, upscaled (DLSS / FSR / TAAU),
+  bloom, post effects - copied in `record_compose_and_ui` right after the compose pass and before the UI pass. The
+  whole HUD (health, minimap, crosshair, the stats and fps overlay, menus, debug text, notices) is ImGui and is drawn
+  after that copy, so NONE of it is in the video; that is the only mode (a "with HUD" capture would also carry the
+  REC dot). The terrain brush ring of the edit mode is drawn by compose itself and does show. With frame generation
+  the video has the rendered frames only (no generated ones). HDR output (A2B10G10R10 PQ) is converted to 8-bit sRGB on
+  the writer thread (paper white = 1.0, highlights clip; the same mapping as the screenshots).
+- **Output**: `videos/vibe_YYYY-MM-DD_HH-MM-SS.mp4` in the game folder, H.264 yuv420p, the output resolution (an odd
+  width / height is cropped by one pixel), a steady 60 fps (setting `video_fps` = 30 or 60). ffmpeg's own messages:
+  `videos/ffmpeg.log`.
+- **Stamping**: each picture is stamped with the recording's clock (real time, pauses not counted) and fills the video
+  frames due by then (`frames_due`): a game faster than the video drops pictures, a slower one (or a dropped picture)
+  holds the last one. Playback speed is real time at any game frame rate; a pause leaves no frozen stretch.
+- **No stall**: the copy goes into one of 3 host-visible, cached buffers (`VMA ... HOST_ACCESS_RANDOM`); `poll` (after
+  each submit) checks the graphics timeline WITHOUT waiting and hands the finished ones to the session's writer
+  thread, which writes the bytes to ffmpeg's stdin (an 8 MB pipe). When all 3 buffers are busy (ffmpeg behind) the
+  frame's picture is simply not taken. Stopping hands the last copies over as they finish; the file is closed on the
+  writer thread ("Saving ..." then "Saved: <path>").
+- **ffmpeg**: an external program, looked for in this order: `VIBE_FFMPEG`, next to `vibe.exe`, `tools/ffmpeg/ffmpeg.exe`
+  in the game folder, PATH, `%LOCALAPPDATA%\Microsoft\WinGet\Links`. Not found: F6 shows "Cannot record: ffmpeg.exe not
+  found" and nothing else happens. A release does not ship it yet: putting a static `ffmpeg.exe` (LGPL / GPL build)
+  next to `vibe.exe` in the release folder is enough. At the first frame a background thread tries the GPU's encoder
+  (NVIDIA `h264_nvenc`, AMD `h264_amf`; `VIBE_REC_ENCODER=<name>` another, empty = software) on a test picture; if it
+  does not open, `libx264 -preset veryfast -crf 20`.
+- **Notices** (ImGui, top right, never in the video): "REC mm:ss" with a blinking red dot while recording, "Paused mm:ss
+  (F6 continue, F7 save)" while paused, and for a few seconds "Recording", "Saving the video ...", "Saved: <path>", or
+  the error.
+- **Hook**: `VIBE_TEST_REC="<frame>:f6,<frame>:f7,..."` presses the recorder's keys at those frames (the same state
+  machine as the keys). The log (`[rec]`) gives at the start the game's frame time before recording, and at the stop the
+  pictures taken / dropped, the video frames, the game's frame time while recording and the recorder's own main-thread
+  cost.

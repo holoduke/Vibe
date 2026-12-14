@@ -30,6 +30,7 @@
 #include "engine/voxel/voxel_world.h"
 
 #include "engine/audio.h"
+#include "engine/video_rec.h"
 #include "engine/world_sound.h"
 
 #include "engine/frustum.h"
@@ -251,6 +252,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     sl_marker(3);   // PCL render submit end
     ++gfx_timeline_value_;
     upload_ring_.in_frame = false;
+    { CPU_SCOPE("video-rec"); video_rec::poll(device_, gfx_timeline_); }   // (the recorder's copies the GPU has finished -> its writer; never waits)
 
     if (want_screenshot) {
         CPU_SCOPE("screenshot");
@@ -1827,6 +1829,9 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
     prof_mark(frame.command_buffer, "compose");
     capture_hudless_snapshot(frame.command_buffer, img_index);
     dlssg_capture_hudless(frame.command_buffer, img_index);
+    // The movie recorder's picture (F6): here - tonemapped, upscaled, before the UI: no HUD, stats or menus (engine/video_rec.h)
+    video_rec::record_copy(frame.command_buffer, swapchain_images_[img_index], swapchain_extent_, hdr_active_,
+                           rt_.hdr_paper_nits, gfx_timeline_value_ + 1);
 
     // ---------- Pass 3: ImGui directly on swapchain (still in COLOR_ATTACHMENT) ----------
 

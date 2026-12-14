@@ -905,6 +905,7 @@ struct RtSettings {
         float grade_split_tone  = 0.333f;   // teal shadows / warm highlights
         float film_grain        = 0.166f;
         float vignette_strength = 0.346f;
+        int   video_fps = 60;              // the movie recorder's frame rate, 30 or 60 (F6 / F7: engine/video_rec.h)
         // Post-processing after the reference game (post_fx.cpp; docs/ARCHITECTURE.md "Post
         // effects"). Each has an environment override VIBE_PFX_<KEY in capitals>.
         int   agx_look = 1;                // AgX path: day saturation / shadow gain, the night look

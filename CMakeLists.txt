@@ -715,6 +715,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/places/bridges.cpp
     src/engine/vk_engine/core/mem_log.cpp
     src/engine/vk_engine/render/frame.cpp
+    src/engine/video_rec.cpp
     src/engine/vk_engine/render/frame_upload.cpp
     src/engine/frame_pacer.cpp
     src/engine/vk_engine/render/rr_guides.cpp

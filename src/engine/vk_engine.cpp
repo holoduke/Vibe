@@ -66,6 +66,8 @@
 #include "engine/window.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
+#include "engine/video_rec.h"
+#include "engine/vk_engine/player/animlab.h"   // (animlab_active: the lab keeps F6 / F7 for itself)
 
 #include <cstdlib>
 #include <VkBootstrap.h>
@@ -739,6 +741,17 @@ void VulkanEngine::run(const RunOptions& opts) {
             pending_screenshot_path_ = buf;
             log::infof("[screenshot] F12 queued %s", buf);
         }
+        {   // F6 record / continue, F7 pause / save (engine/video_rec.h). Not in the animation lab (its own F4 - F8) or while typing / binding a key.
+            CPU_SCOPE("up-video-rec");
+            static bool f6_prev = false, f7_prev = false;
+            GLFWwindow* vw = window_ ? window_->handle() : nullptr;
+            const bool keys_ok = vw && !animlab_active() && rebind_action_ < 0 && !(imgui_initialized_ && ImGui::GetIO().WantTextInput);
+            const bool f6 = keys_ok && glfwGetKey(vw, GLFW_KEY_F6) == GLFW_PRESS;
+            const bool f7 = keys_ok && glfwGetKey(vw, GLFW_KEY_F7) == GLFW_PRESS;
+            video_rec::init(device_, allocator_, gpu_vendor_ == GpuVendor::Nvidia ? 1 : gpu_vendor_ == GpuVendor::Amd ? 2 : 0);
+            video_rec::update(f6 && !f6_prev, f7 && !f7_prev, real_dt, rt_.video_fps, frame_number_);
+            f6_prev = f6; f7_prev = f7;
+        }
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }
         talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
         { CPU_SCOPE("up-seat"); seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
@@ -820,6 +833,7 @@ void VulkanEngine::run(const RunOptions& opts) {
             loader_fade_draw_();               // (the loading screen fading away over the first frames: loader_screen.cpp)
             { CPU_SCOPE("+ui-map"); build_map_ui(); }                    // the full map on M (ui/ui_map.cpp; over the HUD, under the menu and its fade)
             { CPU_SCOPE("+ui-menu"); build_menu_ui(); }
+            video_rec::draw_hud();             // (the recorder's REC dot and notices: UI only, never in the video - engine/video_rec.h)
             // VIBE_TEST_SCALE_UI="300:0.72,600:0.5": the render scale changed at those frames from
             // here, where the menu changes it (in the middle of a frame: the targets
             // are re-allocated at the next frame, settings.cpp - rebuilt on the spot, as before 2026-11-23, the device was lost).
@@ -1136,6 +1150,8 @@ void VulkanEngine::shutdown() {
     // a hung GPU just stalls shutdown for seconds before returning DEVICE_LOST
     // anyway. Subsequent vkDestroy* calls accept a "device_lost" device.
     if (device_ && !device_lost_) vkDeviceWaitIdle(device_);
+    g_exit_stage.store("video_rec: the movie being recorded is finished");
+    video_rec::shutdown();            // (a recording still running is saved: engine/video_rec.h)
     as_check_idle();      // (VIBE_CHECK_TLAS: nothing is in flight now - helpers.cpp)
     log::infof("VulkanEngine::shutdown() (device_lost=%d)",
                device_lost_ ? 1 : 0);
