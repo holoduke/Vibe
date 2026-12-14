@@ -15603,6 +15603,11 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   with player_outfit_set at load). "Inside the ground" on floor 33: the ground probe knows no story floor (198.22 his feet,
   65.55 the probe - the terrain), and the motion planner's ground (`mw.ground`, player_body.cpp) had no floor under it as
   the pose's has (`job.floor`): it is now clamped to the scene's floor too.
+- **Round 14** (2026-12-14): the call key. The place's mesh draws every working key as an always-lit white face (`g_light`,
+  tools/tower/tower_inside.py), so it glowed before the press. `tower.cpp` now draws a brushed-steel cap over each key while
+  its lamp is off (`cap_part`), and the lamp itself is less hot (emissive 5.0 -> 2.2): steel until the contact, amber after,
+  not clipped. The insert is from over the key, 58 mm, f/5.6, exposure -0.7. Still weak: the mesh key's 8 mm sides still glow
+  round the cap; the bag's corner shows at the frame's lower right before the hand comes in; the finger is soft (motion).
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

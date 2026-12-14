@@ -229,9 +229,14 @@ shot 77.0 fill 0.7
 #      But without the bag."): an INSERT, close on the call key from over it (65 mm, 0.5 m, looking down: the bag's handles in the same hand lie under his fingers): his finger comes in from
 #      the left and presses (contact 79.58), the key lights; the bag hangs far below the frame. Then back to the lobby
 #      lens for the doors opening and his half step to them.
+# ROUND 14 (the owner: the key was an over-bright white block, the hand soft, the key lit before the press): the key is a
+#      steel cap until pressed and then an amber light (tower.cpp cap_part); the lens over the key from beyond it (0.55 m, 58 mm,
+#      f/5.6, focused on the key: square to it the lens was inside his sleeve; lower or wider the bag came in) so the hand reads as a hand, and the exposure down 0.7 for the lamp
+env at 78.9 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -0.7
 shot 78.9 fill 0.8
-  key 78.9  pos @tower -59.62 1.52 13.20   look @tower -59.92 1.20 12.90   mm 65 focus 0.50 fstop 2.8
-  key 80.25 pos @tower -59.62 1.51 13.19   look @tower -59.92 1.20 12.90   mm 65 focus 0.50 fstop 2.8
+  key 78.9  pos @tower -59.60 1.50 13.26   look @tower -59.92 1.23 12.88   mm 58 focus 0.58 fstop 5.6
+  key 80.25 pos @tower -59.60 1.49 13.25   look @tower -59.92 1.23 12.88   mm 58 focus 0.58 fstop 5.6
+env at 80.25 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
 shot 80.25 fill 0.7
   key 80.25 pos @tower -55.55 1.60 14.35  look @tower -59.85 2.05 11.8   mm 32 focus @ritler fstop 2.8
   key 80.6 pos @tower -55.6 1.60 14.3   look @tower -59.9 2.10 11.7   mm 32 focus @ritler fstop 2.8

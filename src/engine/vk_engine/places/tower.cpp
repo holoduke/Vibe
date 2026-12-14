@@ -82,6 +82,7 @@ struct TowerState {
     std::vector<tower::ButtonAnchor> btn_anchors;
     std::vector<tower::Lamp> lamps;               // per button
     std::vector<int> lamp_part;                   // per button: its lit face's part
+    std::vector<int> cap_part;                    // per button: its unlit cap (2026-12-14, story2: the mesh's key is an always-lit face)
     // ("press2") a scene's ride's length (its cut to the other car), and the doors cued by name (held against nearness)
     float scene_len = tower::kRideSeconds;
     bool scene_done = false;                      // (its end has set the shaft's floor)
@@ -463,7 +464,23 @@ void VulkanEngine::tower_tick(float dt) {
             face_quad(m, f, -h, -h, h, h);
             T.lamp_part[i] = int(P->size());
             part(m);
-            P->back().emissive = glm::vec4(5.0f, 3.4f, 1.1f, P->back().emissive.w);
+            P->back().emissive = glm::vec4(2.2f, 1.5f, 0.48f, P->back().emissive.w);
+        }
+        // (2026-12-14, agent "story2": the place's mesh draws every working key as an always-lit face, so a press never read as
+        //  lighting up. Over it, while its lamp is off, a brushed-steel cap: the key is a plain push button until pressed)
+        T.cap_part.assign(T.buttons.size(), -1);
+        for (size_t i = 0; i < T.buttons.size(); ++i) {
+            const tower::Button& b = T.buttons[i];
+            Face f = face_of(b.c, b.n);
+            f.o += f.n * 0.0015f;
+            const float h = b.kind == 0 ? 0.031f : 0.040f;
+            game::LevelMesh m;
+            face_quad(m, f, -h, -h, h, h);
+            m.tex_albedo = m.tex_normal = -1;
+            m.tint = glm::vec3(0.52f, 0.51f, 0.49f); m.fallback = m.tint;
+            m.relief = 0.0f;
+            T.cap_part[i] = int(P->size());
+            P->push_back(make_mesh_part(m));
         }
         T.parts = P;
         log::infof("[tower] the lifts: %zu floor indicators, %zu buttons (%zu parts of digits)", T.signs.size(), T.buttons.size(), P->size());
@@ -589,6 +606,8 @@ void VulkanEngine::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
         if (T.label_of[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 8.0f) out.push_back(&P[size_t(T.label_of[i])]);
     for (size_t i = 0; i < T.lamp_part.size() && i < T.lamps.size(); ++i)      // ("press") the lit buttons
         if (T.lamps[i].on && T.lamp_part[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 30.0f) out.push_back(&P[size_t(T.lamp_part[i])]);
+    for (size_t i = 0; i < T.cap_part.size() && i < T.lamps.size(); ++i)        // (story2) ... and the unlit ones capped in steel
+        if (!T.lamps[i].on && T.cap_part[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 30.0f) out.push_back(&P[size_t(T.cap_part[i])]);
 }
 
 void VulkanEngine::tower_destroy() {
