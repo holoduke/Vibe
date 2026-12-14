@@ -157,7 +157,7 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
     c *= mix(0.84, 1.06, smoothstep(0.15, 0.85, m.h));                       // the scan's pits darker
     float occ = 1.0 - clamp(ao, 0.0, 1.0);
     c *= mix(1.0, 0.68, smoothstep(0.12, 0.85, occ));                        // clefts, the roof of an overhang
-    c  = mix(c, c * vec3(0.78, 0.88, 0.74), smoothstep(0.35, 0.9, occ));     // ... damp, a little green
+    c  = mix(c, c * vec3(0.86, 0.80, 0.72), smoothstep(0.35, 0.9, occ));      // (round 2: warm in the clefts, not green-grey)     // ... damp, a little green
     float edge = smoothstep(0.58, 0.85, curv) * (1.0 - occ);
     c  = mix(c, c * 1.30 + vec3(0.012), 0.5 * edge);                         // worn edges
     c *= 1.0 - 0.15 * smoothstep(0.42, 0.20, curv);                          // creases
@@ -212,15 +212,15 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     // streaks under seeps: rust and grey, long and upright
     float s1 = rf_vn(vec2(u * 0.9, wp.y * 0.055)), s2 = rf_vn(vec2(u * 0.55 + 40.0, wp.y * 0.04 + 3.0));
     c = mix(c, c * vec3(0.84, 0.66, 0.46), face * 0.55 * smoothstep(0.62, 0.86, s1));
-    c = mix(c, c * vec3(0.60, 0.62, 0.61), face * 0.55 * smoothstep(0.58, 0.84, s2));
+    c = mix(c, c * vec3(0.66, 0.55, 0.46), face * 0.45 * smoothstep(0.58, 0.84, s2));
     // the blocks' joints and partings, and the flint
-    c *= mix(0.66, 1.0, lines);
+    c *= mix(0.80, 1.0, lines);      // (round 2: the partings fainter - the face read as even stripes)
     c = mix(c, vec3(0.30, 0.17, 0.10), flint * 0.5);      // (iron nodules, not flint, in the sandstone)
     // algae from the splash zone up, the foot dark and wet
     // (the foot's wet band and the algae: scl_colour, by the sea's level)
     float occ = 1.0 - clamp(ao, 0.0, 1.0);
     c *= mix(1.0, 0.48, smoothstep(0.12, 0.85, occ));
-    c  = mix(c, c * vec3(0.78, 0.88, 0.74), smoothstep(0.35, 0.9, occ));
+    c  = mix(c, c * vec3(0.86, 0.80, 0.72), smoothstep(0.35, 0.9, occ));      // (round 2: warm in the clefts, not green-grey)
     c *= 1.0 - 0.2 * smoothstep(0.42, 0.20, curv);
     // turf: on the top and on every ledge that holds earth (not on the fallen blocks at the foot)
     float turf = smoothstep(0.62, 0.86, Nd.y) * smoothstep(3.5, 6.0, hgt) * (1.0 - smoothstep(0.3, 0.7, occ));

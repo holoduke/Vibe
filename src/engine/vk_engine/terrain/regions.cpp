@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include "engine/vk_engine/rock_formations.h"     // (rockf::cliff_ground_changed)
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -537,6 +538,7 @@ void VulkanEngine::regions_ground_changed(uint64_t tile) {
         r = float(0.5 * glm::length(hi - lo)) + 2.0f;
     }
     regions_box_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);
+    rockf::cliff_ground_changed(float(c.x) - r, float(c.y) - r, float(c.x) + r, float(c.y) + r);      // the cliff walls there (rock_cliffs.cpp)
     wv_nf_invalidate();                                     // the ground the grass stands on (veg_stream.cpp)
     wv_ground_changed(glm::vec2(c), r);                     // the streamed woods' cells there
     // Home's own systems are built from its heightmap; a tile over the home tile adds to that.

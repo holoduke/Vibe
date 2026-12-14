@@ -94,6 +94,7 @@ float cliff_steep_tan();
 // slots when the worker is done. cliff_wait() waits for a cell still being made (before shutdown).
 using CliffEnvFor = std::function<Env(glm::vec2 lo, glm::vec2 hi)>;
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye);     // true when the slots changed
+void cliff_ground_changed(float x0, float z0, float x1, float z1);   // a height tile came / went there: its cells are made again (chart x, z)
 void cliff_wait();
 const std::vector<Inst>& cliff_slots();
 const std::vector<uint32_t>& cliff_slot_gen();

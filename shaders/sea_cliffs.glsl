@@ -44,25 +44,42 @@ float scl_zone(vec2 p) {
 }
 // (GPU only from here)
 float scl_h11(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
-// THE SANDSTONE'S COLOUR at world point wp (albedo, the scale of sand_key_colour): level beds 0.9 - 2 m of buff,
-// ochre, rust-red and pale pink, broad red and pale bands of ~8 m, laminae, a thin iron band at the foot of some
-// beds; dark streaks hanging from the rim; the foot dark and wet, an algae band at the tide line.
-// `face`: 0..1 how much the surface stands up (streaks and wet foot only there).
+// The palette: warm buff, ochre, rust-red, pale pink-buff (no grey-white: round 2), picked by t 0..1.
+vec3 scl_pal(float t) {
+    return t < 0.30 ? vec3(0.80, 0.61, 0.40) : t < 0.55 ? vec3(0.79, 0.52, 0.28) : t < 0.76 ? vec3(0.68, 0.38, 0.23) : vec3(0.84, 0.66, 0.46);
+}
+// THE SANDSTONE'S COLOUR at world point wp (albedo, the scale of sand_key_colour). Round 2 (2026-12-13, "less even and
+// stripy"): the beds are of uneven thickness (0.6 - 2.5 m) and dip gently along the coast, they swell and pinch out
+// (each bed's base line wanders by its own noise), each bed's colour drifts along it between two tones, cross-bedding
+// inside a bed (laminae at 15 - 25 degrees, each bed leaning its own way, cut off at the bed's top), an iron band at
+// the foot of some beds; broad red and pale packages of ~8 m; dark streaks from the rim; the foot dark and wet, an
+// algae band at the tide line. `face`: 0..1 how much the surface stands up (streaks and wet foot only there).
 vec3 scl_colour(vec3 wp, float face) {
     float along = wp.x * 0.6 + wp.z * 0.8;
     float hgt = wp.y - kSclWater;
-    float bl = hgt + 0.9 * sin(along * 0.021) + 0.5 * sin(along * 0.067 + 1.3);
-    float bed = bl / 1.45;
-    float bi = floor(bed), bf = bed - bi;
-    float r = scl_h11(bi);
-    vec3 c = r < 0.30 ? vec3(0.80, 0.60, 0.40) : r < 0.55 ? vec3(0.78, 0.50, 0.27) : r < 0.78 ? vec3(0.66, 0.36, 0.22) : vec3(0.84, 0.68, 0.53);
+    // the bedding coordinate: a dip along the coast, slow undulation, and thickness varying with height
+    float bl = hgt + 0.012 * along + 1.1 * sin(along * 0.013) + 0.45 * sin(along * 0.031 + 1.7);
+    float bc = bl / 1.35 + 0.32 * sin(bl * 0.61 + 0.8) + 0.18 * sin(bl * 1.37 + 2.1);
+    float bi0 = floor(bc);
+    // pinch and swell: the boundary below each bed moves up and down along it by its own noise
+    float pin = 0.35 * sin(along * (0.021 + 0.013 * scl_h11(bi0 + 3.0)) + 6.2832 * scl_h11(bi0 + 5.0));
+    bc += pin * smoothstep(0.0, 0.5, fract(bc)) * (1.0 - smoothstep(0.5, 1.0, fract(bc)));
+    float bi = floor(bc), bf = bc - bi;
+    // the bed's colour, drifting along it between two tones
+    float drift = 0.5 + 0.5 * sin(along * (0.017 + 0.02 * scl_h11(bi + 11.0)) + 6.2832 * scl_h11(bi + 13.0));
+    vec3 c = mix(scl_pal(scl_h11(bi)), scl_pal(scl_h11(bi + 71.0)), smoothstep(0.25, 0.75, drift) * 0.7);
+    // broad packages
     float broad = 0.5 + 0.5 * sin(bl * 0.75 + 0.6 * sin(along * 0.013));
-    c = mix(c, c * vec3(0.92, 0.78, 0.70), 0.45 * broad);
-    c *= mix(0.90, 1.05, 0.5 + 0.5 * sin(bed * 6.2832 * 4.0 + sin(along * 0.4)));
-    c = mix(c, vec3(0.42, 0.22, 0.12), step(0.62, scl_h11(bi + 37.0)) * (1.0 - smoothstep(0.0, 0.07, bf)) * 0.8);
+    c = mix(c, c * vec3(0.95, 0.82, 0.74), 0.35 * broad);
+    // cross-bedding: laminae inclined within the bed, each bed leaning its own way, cut at its top
+    float lean = (scl_h11(bi + 23.0) < 0.5 ? -1.0 : 1.0) * mix(0.27, 0.47, scl_h11(bi + 29.0));
+    float lam = fract(bf * 7.0 + along * lean * 0.9 / 1.35);
+    c *= mix(0.88, 1.06, smoothstep(0.1, 0.5, lam) * (1.0 - smoothstep(0.6, 0.95, lam)));
+    c *= mix(1.0, 0.93, 1.0 - smoothstep(0.0, 0.05, 1.0 - bf));                    // (a parting under each bed's top)
+    c = mix(c, vec3(0.44, 0.23, 0.12), step(0.66, scl_h11(bi + 37.0)) * (1.0 - smoothstep(0.0, 0.06, bf)) * 0.75);
     float st = 0.5 + 0.5 * sin(along * 0.37 + 2.0 * sin(along * 0.11)) * sin(along * 0.093 + 1.7);
-    c *= mix(1.0, 0.72, face * smoothstep(0.62, 0.9, st) * smoothstep(-2.0, 10.0, hgt));
-    c *= mix(1.0, mix(0.50, 1.0, smoothstep(0.5, 3.5, hgt)), face);
+    c *= mix(1.0, 0.74, face * smoothstep(0.62, 0.9, st) * smoothstep(-2.0, 10.0, hgt));
+    c *= mix(1.0, mix(0.52, 1.0, smoothstep(0.5, 3.5, hgt)), face);
     float alg = (1.0 - smoothstep(0.8, 2.2, hgt + 0.6 * sin(along * 0.9))) * smoothstep(-1.5, -0.3, hgt);
     c = mix(c, vec3(0.10, 0.12, 0.06), alg * 0.75 * face);
     return c * 0.66;

@@ -75,8 +75,9 @@ std::unordered_map<uint64_t, std::vector<uint32_t>> g_cells;
 size_t g_live = 0;
 
 struct CellOut { std::vector<Inst> walls; size_t steep = 0; double ms = 0.0; int why[8] = {}; };
-struct Job { bool live = false; int cx = 0, cz = 0; std::future<CellOut> fut; };
+struct Job { bool live = false, stale = false; int cx = 0, cz = 0; std::future<CellOut> fut; };
 Job g_job;
+bool g_dropped = false;                                   // (cliff_ground_changed gave cells up: the slots changed)
 
 uint32_t hash_u(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
@@ -550,11 +551,28 @@ bool load_cliff_kit(const char* path) {
 int cliff_base() { return g_base; }
 float cliff_steep_tan() { return steep_tan(); }
 
+// THE GROUND CHANGED (2026-12-13, round 2): a height tile came, went or changed (regions.cpp regions_ground_changed) -
+// the cells over that box were made on the ground before it (the sea cliffs' tiles stream in after the walls near the
+// start were made: walls on the old 40-degree slope). Their walls go; the streamer makes each again, nearest first; a
+// cell being made there now is thrown away when it comes.
+void cliff_ground_changed(float x0, float z0, float x1, float z1) {
+    auto over = [&](int cx, int cz) { return float(cx) * kCell < x1 && float(cx + 1) * kCell > x0 && float(cz) * kCell < z1 && float(cz + 1) * kCell > z0; };
+    for (auto it = g_cells.begin(); it != g_cells.end();) {
+        const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
+        if (!over(cx, cz)) { ++it; continue; }
+        for (uint32_t s : it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
+        g_dropped = g_dropped || !it->second.empty();
+        it = g_cells.erase(it);
+    }
+    if (g_job.live && over(g_job.cx, g_job.cz)) g_job.stale = true;
+}
+
 bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     static const bool off = std::getenv("VIBE_NO_CLIFF_WALLS") != nullptr;
     if (off || g_base < 0 || !env_for) return false;
     static const bool verbose = std::getenv("VIBE_LOG_CLIFFS") != nullptr || std::getenv("VIBE_LOG_ROCKS") != nullptr;
     bool changed = false;
+    if (g_dropped) { changed = true; g_dropped = false; }
     // given back: cells beyond kFree
     for (auto it = g_cells.begin(); it != g_cells.end();) {
         const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
@@ -568,7 +586,8 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
         if (g_job.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return changed;
         g_job.live = false;
         CellOut res = g_job.fut.get();
-        if (cell_dist(g_job.cx, g_job.cz, eye) <= kFree && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
+        const bool stale = g_job.stale; g_job.stale = false;
+        if (!stale && cell_dist(g_job.cx, g_job.cz, eye) <= kFree && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
             const auto t0 = std::chrono::steady_clock::now();
             // (slots full: the cells farther from the eye than this one give theirs up first - else a
             //  near cliff stayed bare, or half made and never made again, while far ones held the slots;

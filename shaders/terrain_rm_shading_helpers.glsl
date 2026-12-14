@@ -747,19 +747,6 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
         }
     }
 
-    // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13): their faces are red and ochre sandstone in level beds
-    // (scl_colour; the near face's own detail: terrain_rm_main_ground.glsl), the wave-cut platform and the
-    // shallows at their foot pale sand - what makes the water over it turquoise.
-    {
-        float sz = scl_zone(pos.xz);
-        if (sz > 0.001) {
-            float stp = 1.0 - smoothstep(0.55, 0.80, slope);
-            col = mix(col, scl_colour(pos, stp), sz * stp);
-            float wet = 1.0 - smoothstep(scene.water_params.y - 0.2, scene.water_params.y + 1.2, pos.y);
-            col = mix(col, vec3(0.50, 0.43, 0.31), sz * wet * (1.0 - stp) * 0.85);
-        }
-    }
-
     // Two-region shore tint — grass-area gets one colour, bare-
     // terrain gets another. Both fade smoothly with height above the
     // water level. Each is gated by grass_amt so they never compete.
@@ -782,6 +769,27 @@ vec3 getMaterial(vec3 pos, vec3 nor) {
             float gt_w = 1.0 - smoothstep(0.0, gt_fade, h_above_water);
             col = mix(col, scene.terrain_shore_general_color.rgb,
                       gt_w * gt_strength * (1.0 - grass_amt));
+        }
+    }
+    // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13; round 2): their faces are red, ochre and buff sandstone in beds
+    // (scl_colour; the near face's own detail: terrain_rm_main_ground.glsl); the strip at their foot and the shelf under
+    // the water warm pale sand weathered out of them - darker and wet at the waterline (laid after the shore tints, which
+    // made it grey). The pale shelf is what makes the water over it turquoise.
+    {
+        float sz = scl_zone(pos.xz);
+        if (sz > 0.001) {
+            float stp = 1.0 - smoothstep(0.55, 0.80, slope);
+#ifdef VIBE_WATER
+            col = mix(col, vec3(0.50, 0.37, 0.24), sz * stp);
+#else
+            col = mix(col, scl_colour(pos, stp), sz * stp);
+#endif
+            float hw = pos.y - scene.water_params.y;
+            float sn = tile_noise2(pos.xz, 0.21, vec2(41.0));
+            vec3  sand = mix(vec3(0.60, 0.49, 0.33), vec3(0.68, 0.57, 0.40), sn);
+            sand = mix(sand, sand * vec3(0.66, 0.62, 0.58), 1.0 - smoothstep(-0.1, 0.45, hw));      // wet at the waterline and under it
+            float beach = 1.0 - smoothstep(1.6, 3.2, hw + 0.8 * sn);
+            col = mix(col, sand, sz * beach * (1.0 - stp));
         }
     }
     // Ground saturation (settings).

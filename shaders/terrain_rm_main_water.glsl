@@ -2250,6 +2250,16 @@
             }
         }
 
+
+        // THE SEA CLIFFS' SHALLOWS (2026-12-13, round 2): clear water over pale sand scatters the SKY's light back
+        // turquoise - also where the cliff's shadow lies on the bed (the bed seen through it is dark there). Lit by the
+        // sky only, so it reads the same in the shade; strongest over 0.5 - 3 m of water.
+        if (wt_scz > 0.001) {
+            vec3 scat = vec3(0.10, 0.36, 0.35) * scene.sky_color.rgb * 0.9;      // (no constant: at night it glowed)
+            float k = wt_scz * 0.40 * smoothstep(0.05, 0.6, depth_m) * (1.0 - smoothstep(2.5, 7.0, depth_m));
+            baseTint = mix(baseTint, scat, k);
+        }
+
         // What a facet turned away from the eye mirrors: the water further on (wt_rdown above).
         // (On still water - a lake, the sea - seen low across it, a ray turned down by a ripple meets the
         //  next wave's face and is reflected up again at a grazing Fresnel near 1: the mirror there

@@ -578,14 +578,11 @@
                         rm_cliff_alb = mix(rm_cliff_alb, sc, rm_cliff_sand);
                     }
 
-                    // THE SEA CLIFFS (sea_cliffs.glsl scl_colour, 2026-12-13): red and ochre sandstone in level beds,
-                    // streaked from the rim, wet and weedy at the foot; the scan's grain at a third.
+                    // THE SEA CLIFFS (sea_cliffs.glsl, 2026-12-13): the face keeps the rock's relief here, but its colour is
+                    // getMaterial's (scl_colour, called there only: a second call ran the terrain shader out of the
+                    // compiler's ids) - the light pass lays rm_cliff_alb by rm_cliff, so that share goes.
                     float rm_scz = scl_zone(pos.xz);
-                    if (rm_scz > 0.001) {
-                        vec3 sc = scl_colour(pos, 1.0) * mix(1.0, clamp(dot(aK, vec3(0.299, 0.587, 0.114)), 0.6, 1.5), 0.33);
-                        rm_cliff_alb = mix(rm_cliff_alb, sc, rm_scz);
-                        rm_cliff_sand = max(rm_cliff_sand, rm_scz);
-                    }
+                    if (rm_scz > 0.001) { rm_cliff *= 1.0 - rm_scz; rm_cliff_sand = max(rm_cliff_sand, rm_scz); }
                 }
             }
             vec3 dn = vec3((nD.xy * 2.0 - 1.0) * mix(1.35, 0.95, smoothstep(80.0, 600.0, t)), 1.0);     // (the big far tiles: a little flatter)

@@ -1,4 +1,5 @@
 #include "engine/scatter.h"
+#include "engine/sea_cliffs.h"
 #include "engine/veg_paint.h"
 #include "engine/jobs.h"
 #include "engine/road.h"
@@ -72,6 +73,9 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
             const float mx = (float(cx) + 0.5f) * cell, mz = (float(cz) + 0.5f) * cell;
             const float mh = h_at(mx, mz);
             if (mh < params.water_level + 0.3f) continue;
+            // (the sea cliffs' sand strip: kept clear - the grey stones on it read as gravel; the fallen blocks are there.
+            //  engine/sea_cliffs.h, 2026-12-13 round 2)
+            if (mh < params.water_level + 4.0f && sea_cliffs::zone(mx, mz) > 0.5f) continue;
             {
                 float steepest = n_y_at(mx, mz);
                 for (int k = 0; k < 4; ++k) steepest = (std::min)(steepest, n_y_at(mx + (k < 2 ? (k == 0 ? -12.0f : 12.0f) : 0.0f), mz + (k >= 2 ? (k == 2 ? -12.0f : 12.0f) : 0.0f)));

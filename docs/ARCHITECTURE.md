@@ -17769,3 +17769,18 @@ of round 2 (no geometry). Dusk in rain, close up: after, the stones duller and n
   pre-pass and the world pass (world_render.cpp `gunfx_bits`); not in the shadows or the ray tracing. A casing tinkles at
   its first two touches within 18 m. (4) Soldiers fire `Gun::Soldier`: three long prongs (a flash hider), a shorter tongue,
   a tracer every 3rd round.
+
+## The sea cliffs, round 2: the weak points (2026-12-14, agent "cliffs"; see "The sea cliffs: the land itself is the cliff")
+
+- *beds* (`scl_colour`): uneven thickness (0.6 - 2.5 m), a gentle dip
+  along the coast, beds that swell and pinch out (each base line wanders by its own noise), a colour that drifts along
+  each bed between two tones, cross-bedding inside each bed (laminae leaning 15 - 25 degrees, each bed its own way, cut
+  at its top); the pale tone is warm buff, and the walls' grey streaks and green-grey clefts (`rf_chalk_colour`) are
+  warm. *The strip at the foot*: warm pale sand, darker and wet at the waterline - laid in `getMaterial` AFTER the shore
+  tints (they had turned it grey). *Water in the cliff's shade*: over 0.05 - 7 m of water in the zone the water
+  scatters the sky's light back turquoise (`terrain_rm_main_water.glsl`, lit by the sky only). *One call of
+  scl_colour*: the near face (`terrain_rm_main_ground.glsl`) gives its colour share up to `getMaterial` in the zone
+  (a second inlined call ran the terrain shader out of the compiler's ids again); the water pass takes a flat
+  sandstone tone there. *Cliff walls on new ground*: `rockf::cliff_ground_changed` (called from
+  `regions_ground_changed`) drops the cells over a tile that came, went or changed - the streamer makes them again,
+  nearest first; a cell in the making there is thrown away.
