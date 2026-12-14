@@ -17668,29 +17668,42 @@ ground round big stones, moss by compass side, the stones in the TLAS.
   whole HUD (health, minimap, crosshair, the stats and fps overlay, menus, debug text, notices) is ImGui and is drawn
   after that copy, so NONE of it is in the video; that is the only mode (a "with HUD" capture would also carry the
   REC dot). The terrain brush ring of the edit mode is drawn by compose itself and does show. With frame generation
-  the video has the rendered frames only (no generated ones). HDR output (A2B10G10R10 PQ) is converted to 8-bit sRGB on
-  the writer thread (paper white = 1.0, highlights clip; the same mapping as the screenshots).
-- **Output**: `videos/vibe_YYYY-MM-DD_HH-MM-SS.mp4` in the game folder, H.264 yuv420p, the output resolution (an odd
-  width / height is cropped by one pixel), a steady 60 fps (setting `video_fps` = 30 or 60). ffmpeg's own messages:
-  `videos/ffmpeg.log`.
+  the video has the rendered frames only (no generated ones). HDR output (A2B10G10R10 PQ) is converted to 8-bit sRGB in
+  the NV12 shader (paper white = 1.0, highlights clip; the same mapping as the screenshots).
+- **Output**: `videos/vibe_YYYY-MM-DD_HH-MM-SS.mp4` in the game folder, H.264 (BT.709, limited range, 4:2:0), the
+  output resolution (width cut to a multiple of 4, height to a multiple of 2: at most 3 pixels), a steady 60 fps
+  (setting `video_fps` = 30 or 60). ffmpeg's own messages (encoder, stream mapping, warnings): `videos/ffmpeg.log`,
+  written again for each recording.
+- **On the GPU, not the CPU** (second round, 2026-12-14): the swapchain picture is copied to a device-local scratch
+  buffer and `shaders/video_nv12.comp` (buffer device addresses, no descriptors) writes NV12 - Y plane, then CbCr
+  interleaved at half size, 1.5 bytes a pixel - straight into a host-visible buffer. ffmpeg gets `-pix_fmt nv12`,
+  which NVENC / AMF / x264 take as it is: no colour conversion anywhere on the CPU. WHY: the first version piped BGRA
+  (4 bytes a pixel), ffmpeg converted every frame (and every repeat of one) to YUV on the CPU at below-normal priority,
+  and its 3 buffers were also spent on pictures the video did not need - the owner's 13-minute clip at 2178 x 1062
+  on an RTX 4080 (h264_nvenc, game ~80 fps) lost 23 % of its pictures ("dropped (writer busy)") and stuttered.
+  Now: 6 buffers, ffmpeg at normal priority, a 16 MB pipe, and the frames due are decided BEFORE the copy (a picture
+  the video does not need is not copied at all).
 - **Stamping**: each picture is stamped with the recording's clock (real time, pauses not counted) and fills the video
   frames due by then (`frames_due`): a game faster than the video drops pictures, a slower one (or a dropped picture)
   holds the last one. Playback speed is real time at any game frame rate; a pause leaves no frozen stretch.
-- **No stall**: the copy goes into one of 3 host-visible, cached buffers (`VMA ... HOST_ACCESS_RANDOM`); `poll` (after
-  each submit) checks the graphics timeline WITHOUT waiting and hands the finished ones to the session's writer
-  thread, which writes the bytes to ffmpeg's stdin (an 8 MB pipe). When all 3 buffers are busy (ffmpeg behind) the
-  frame's picture is simply not taken. Stopping hands the last copies over as they finish; the file is closed on the
+- **No stall**: the NV12 picture goes into one of 6 host-visible, cached buffers (`VMA ... HOST_ACCESS_RANDOM`); `poll`
+  (after each submit) checks the graphics timeline WITHOUT waiting and hands the finished ones to the session's writer
+  thread, which writes the bytes to ffmpeg's stdin. When all 6 buffers are busy (ffmpeg behind) the frame's picture
+  is not taken ("DROPPED" in the log; over 3 % in 3 s shows "Recording can't keep up" on screen); its frames stay due
+  and the next picture fills them. Stopping hands the last copies over as they finish; the file is closed on the
   writer thread ("Saving ..." then "Saved: <path>").
 - **ffmpeg**: an external program, looked for in this order: `VIBE_FFMPEG`, next to `vibe.exe`, `tools/ffmpeg/ffmpeg.exe`
   in the game folder, PATH, `%LOCALAPPDATA%\Microsoft\WinGet\Links`. Not found: F6 shows "Cannot record: ffmpeg.exe not
   found" and nothing else happens. A release does not ship it yet: putting a static `ffmpeg.exe` (LGPL / GPL build)
   next to `vibe.exe` in the release folder is enough. At the first frame a background thread tries the GPU's encoder
-  (NVIDIA `h264_nvenc`, AMD `h264_amf`; `VIBE_REC_ENCODER=<name>` another, empty = software) on a test picture; if it
-  does not open, `libx264 -preset veryfast -crf 20`.
+  (NVIDIA `h264_nvenc`, AMD `h264_amf`; `VIBE_REC_ENCODER=<name>` another - `hevc_nvenc`, `av1_nvenc`, `hevc_amf` have
+  settings too -, empty = software) on an NV12 test picture; if it does not open, `libx264 -preset veryfast -crf 20`
+  (which cannot keep up with 1080p60 on most CPUs). The log says which ran: `[rec] ffmpeg found; encoder X (GPU|CPU)`
+  at the first frame and `[rec] ffmpeg started: encoder X ...` at each recording.
 - **Notices** (ImGui, top right, never in the video): "REC mm:ss" with a blinking red dot while recording, "Paused mm:ss
   (F6 continue, F7 save)" while paused, and for a few seconds "Recording", "Saving the video ...", "Saved: <path>", or
   the error.
-- **Hook**: `VIBE_TEST_REC="<frame>:f6,<frame>:f7,..."` presses the recorder's keys at those frames (the same state
-  machine as the keys). The log (`[rec]`) gives at the start the game's frame time before recording, and at the stop the
+- **Hook**: `VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,..."` presses the recorder's keys at those frames, or seconds after
+  the first frame with an `s` (the same state machine as the keys). The log (`[rec]`) gives at the start the game's frame time before recording, and at the stop the
   pictures taken / dropped, the video frames, the game's frame time while recording and the recorder's own main-thread
   cost.

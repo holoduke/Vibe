@@ -1,18 +1,25 @@
 // The movie recorder: engine/video_rec.h. docs/ARCHITECTURE.md "Movie recorder".
 //
 // Flow of one picture:
-//   record_copy (render thread, in the frame's command buffer, after compose, before the UI)
-//     -> a free Slot (host-visible buffer) gets the swapchain picture, stamped with the recording clock
-//   poll (next frames): the timeline says the GPU is done -> the slot goes to the session's writer with the
-//     number of video frames it fills (video_rec_logic.h frames_due; 0 = dropped)
-//   writer thread: (HDR -> 8-bit sRGB) and the bytes to ffmpeg's stdin, as often as asked; the slot is free again.
+//   record_copy (render thread, in the frame's command buffer, after compose, before the UI): the recording clock
+//     says how many video frames are due (video_rec_logic.h frames_due); none -> nothing is done this frame. Else a
+//     free Slot gets the picture: swapchain -> a device-local scratch copy (BGRA / HDR) -> shaders/video_nv12.comp
+//     writes NV12 (BT.709, limited range: 1.5 bytes a pixel) straight into the slot's host-visible buffer
+//   poll (next frames): the timeline says the GPU is done -> the slot goes to the session's writer thread
+//   writer thread: the NV12 bytes to ffmpeg's stdin, as many times as frames were due; the slot is free again.
+//   ffmpeg encodes NV12 as it comes (NVENC / AMF take it as it is: no conversion on the CPU anywhere).
 // No free slot (the writer or ffmpeg is behind): the picture is not taken - the next one is held longer instead.
 // The frame never waits for the GPU or for ffmpeg.
+//
+// 2026-12-14 second round (agent "rec"): the first version piped BGRA (4 bytes a pixel, ~550 MB/s at 2178 x 1062
+// x 60 with the repeats), ffmpeg converted every frame to YUV on the CPU, at below-normal priority, with 3 slots that
+// were also spent on pictures that turned out "too early" - 23 % of the pictures were dropped on an RTX 4080.
 
 #include "engine/video_rec.h"
 #include "engine/video_rec_logic.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
+#include "engine/vk_pipelines.h"
 
 #include <imgui.h>
 
@@ -41,6 +48,10 @@
 #endif
 #include <windows.h>
 
+#ifndef VIBE_SHADER_DIR
+#define VIBE_SHADER_DIR "shaders"
+#endif
+
 namespace vibe::video_rec {
 namespace {
 
@@ -50,7 +61,7 @@ double now_s() {
     return std::chrono::duration<double>(clk::now() - t0).count();
 }
 
-constexpr int kSlots = 3;   // pictures in flight: copied by the GPU, waiting, or being written
+constexpr int kSlots = 6;   // pictures in flight: converted by the GPU, waiting, or being written (~0.1 s at 60 fps)
 
 struct Session;
 
@@ -58,14 +69,13 @@ struct Slot {
     VkBuffer buf = VK_NULL_HANDLE;
     VmaAllocation alloc = nullptr;
     void* mapped = nullptr;
+    VkDeviceAddress addr = 0;
     VkDeviceSize size = 0;
     enum Use { Free, Gpu, Writer };
     std::atomic<int> use{Free};
-    uint64_t value = 0;      // timeline value the copy is done at
-    double stamp = 0.0;      // recording clock when taken
-    uint32_t w = 0, h = 0;
-    bool hdr = false;
-    float paper = 200.0f;
+    uint64_t value = 0;      // timeline value the conversion is done at
+    int64_t repeats = 0;     // video frames this picture fills
+    size_t bytes = 0;        // NV12 bytes
     Session* owner = nullptr;
 };
 
@@ -73,15 +83,18 @@ struct Job { Slot* slot; int64_t repeats; };
 
 struct Session {
     std::string path;              // videos/vibe_....mp4 (relative to the game folder)
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0, h = 0;         // the swapchain's size
+    uint32_t ow = 0, oh = 0;       // the video's (w to a multiple of 4, h to a multiple of 2)
     int fps = 60;
+    std::string encoder;
     Clock clock;
-    int64_t planned = 0;           // video frames handed to the writer (main thread)
-    int pending_gpu = 0;           // slots copied, not yet handed over
+    int64_t planned = 0;           // video frames given to pictures (main thread)
+    int pending_gpu = 0;           // slots converting, not yet handed over
     bool stop_requested = false;
     bool close_sent = false;
     // statistics
     int64_t captured = 0, dropped_busy = 0, dropped_early = 0;
+    int64_t win_due = 0, win_busy = 0; double win_from = 0.0;     // the last few seconds, for the on-screen warning
     double game_ms_sum = 0.0; int64_t game_frames = 0; double game_ms_max = 0.0;
     double rec_ms_sum = 0.0;       // the recorder's own main-thread time
     // writer
@@ -94,6 +107,7 @@ struct Session {
     std::atomic<bool> done{false};
     std::string fail_why;
     int64_t written = 0;           // frames really written (writer)
+    double write_ms_max = 0.0;     // the slowest write of one picture (writer)
 };
 
 struct Notice { std::string text; float ttl; bool error; };
@@ -103,6 +117,14 @@ struct G {
     VmaAllocator alloc = nullptr;
     int vendor = 0;
     Slot slots[kSlots];
+    // the scratch copy of the swapchain picture (device-local; one: every use is in the graphics queue's order)
+    VkBuffer scratch = VK_NULL_HANDLE;
+    VmaAllocation scratch_alloc = nullptr;
+    VkDeviceAddress scratch_addr = 0;
+    VkDeviceSize scratch_size = 0;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipeline pipe = VK_NULL_HANDLE;
+    bool pipe_failed = false;
     State state = State::Idle;
     std::unique_ptr<Session> cur;
     std::vector<std::unique_ptr<Session>> finishing;
@@ -113,12 +135,14 @@ struct G {
     std::condition_variable pcv;
     bool probed = false;
     std::wstring ffmpeg;           // empty = not found
-    std::string encoder;           // h264_nvenc / h264_amf / libx264
+    std::string encoder;           // h264_nvenc / h264_amf / libx264 / ...
     bool inited = false;
     double game_ms_ema = 0.0;      // the game's frame time over the last ~100 frames (logged at a start: what recording is compared with)
+    double init_t = 0.0;
 } g;
 
 void notice(const std::string& s, float ttl, bool error = false) {
+    for (Notice& n : g.notices) if (n.text == s) { n.ttl = ttl; n.error = error; return; }
     g.notices.push_back({ s, ttl, error });
     if (g.notices.size() > 4) g.notices.erase(g.notices.begin());
 }
@@ -167,12 +191,11 @@ Proc spawn(const std::wstring& cmd, bool want_stdin, const std::wstring& log_pat
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
     HANDLE rd = nullptr, wr = nullptr;
     if (want_stdin) {
-        if (!CreatePipe(&rd, &wr, &sa, 8u << 20)) return p;
+        if (!CreatePipe(&rd, &wr, &sa, 16u << 20)) return p;
         SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);      // (our end stays ours: ffmpeg sees the end of input when we close it)
     }
-    HANDLE out = INVALID_HANDLE_VALUE;
-    out = CreateFileW(log_path.empty() ? L"NUL" : log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                      &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE out = CreateFileW(log_path.empty() ? L"NUL" : log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     HANDLE nul_in = nullptr;
     if (!want_stdin) nul_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
     STARTUPINFOW si{}; si.cb = sizeof(si);
@@ -182,8 +205,8 @@ Proc spawn(const std::wstring& cmd, bool want_stdin, const std::wstring& log_pat
     si.hStdError = out;
     PROCESS_INFORMATION pi{};
     std::wstring line = cmd;
-    const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
-                                   nullptr, nullptr, &si, &pi);
+    // (normal priority: below normal, the first version's ffmpeg lost the CPU to the game's own threads)
+    const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
     if (rd) CloseHandle(rd);
     if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
     if (nul_in && nul_in != INVALID_HANDLE_VALUE) CloseHandle(nul_in);
@@ -205,25 +228,32 @@ DWORD wait_exit(HANDLE proc, DWORD ms) {
 std::wstring wq(const std::wstring& s) { return L"\"" + s + L"\""; }
 
 std::string encoder_args(const std::string& enc) {
-    if (enc == "h264_nvenc") return "-c:v h264_nvenc -preset p4 -rc vbr -cq 20 -b:v 0";
-    if (enc == "h264_amf")   return "-c:v h264_amf -usage transcoding -quality balanced -rc cqp -qp_i 20 -qp_p 22";
-    return "-c:v libx264 -preset veryfast -crf 20";
+    if (enc == "h264_nvenc") return "-c:v h264_nvenc -preset p4 -rc vbr -cq 23 -b:v 0 -maxrate 60M -bufsize 120M";
+    if (enc == "hevc_nvenc") return "-c:v hevc_nvenc -preset p4 -rc vbr -cq 25 -b:v 0 -maxrate 40M -bufsize 80M -tag:v hvc1";
+    if (enc == "av1_nvenc")  return "-c:v av1_nvenc -preset p4 -rc vbr -cq 30 -b:v 0";
+    if (enc == "h264_amf")   return "-c:v h264_amf -usage transcoding -quality balanced -rc cqp -qp_i 21 -qp_p 23";
+    if (enc == "hevc_amf")   return "-c:v hevc_amf -usage transcoding -quality balanced -rc cqp -qp_i 23 -qp_p 25 -tag:v hvc1";
+    if (enc == "libx264")    return "-c:v libx264 -preset veryfast -crf 20";
+    return "-c:v " + enc;
 }
+bool is_gpu_encoder(const std::string& e) { return e.find("nvenc") != std::string::npos || e.find("amf") != std::string::npos || e.find("qsv") != std::string::npos; }
 
-// The GPU's encoder, if this ffmpeg has it and the driver opens it: a short encode of a test picture.
+// The GPU's encoder, if this ffmpeg has it and the driver opens it: a short NV12 encode of a test picture.
 void run_probe() {
     std::wstring ff = find_ffmpeg();
     std::string enc = "libx264";
     if (!ff.empty()) {
         const char* hw = g.vendor == 1 ? "h264_nvenc" : g.vendor == 2 ? "h264_amf" : nullptr;
-        if (const char* e = std::getenv("VIBE_REC_ENCODER")) hw = *e ? e : nullptr;      // VIBE_REC_ENCODER=<ffmpeg encoder>: the movie recorder tries this one first (empty: libx264 at once)
+        if (const char* e = std::getenv("VIBE_REC_ENCODER")) hw = *e ? e : nullptr;      // VIBE_REC_ENCODER=<ffmpeg encoder>: the movie recorder tries this one first (h264_nvenc, hevc_nvenc, av1_nvenc, h264_amf, ...; empty: libx264 at once)
         if (hw) {
-            const std::wstring cmd = wq(ff) + L" -hide_banner -loglevel error -f lavfi -i color=c=gray:s=320x240:r=30 -frames:v 4 " +
-                                     widen(encoder_args(hw)) + L" -pix_fmt yuv420p -f null -";
+            const std::wstring cmd = wq(ff) + L" -hide_banner -loglevel error -f lavfi -i color=c=gray:s=640x360:r=30 -frames:v 4 -pix_fmt nv12 " +
+                                     widen(encoder_args(hw)) + L" -f null -";
             Proc p = spawn(cmd, false, L"");
-            if (p.proc && wait_exit(p.proc, 15000) == 0) enc = hw;
+            const DWORD code = p.proc ? wait_exit(p.proc, 15000) : DWORD(-1);
+            if (code == 0) enc = hw;
+            else log::warnf("[rec] the GPU encoder %s did not open here (ffmpeg exit %ld): libx264 on the CPU instead", hw, long(code));
         }
-        log::infof("[rec] ffmpeg found; encoder %s", enc.c_str());
+        log::infof("[rec] ffmpeg found; encoder %s (%s)", enc.c_str(), is_gpu_encoder(enc) ? "GPU" : "CPU");
     } else {
         log::warnf("[rec] ffmpeg not found (VIBE_FFMPEG, next to vibe.exe, tools/ffmpeg/, PATH): F6 recording is not available");
     }
@@ -234,40 +264,6 @@ void run_probe() {
     g.pcv.notify_all();
 }
 
-// ---------------------------------------------------------------- HDR (A2B10G10R10 PQ / BT.2020) -> sRGB BGRA
-
-void hdr_to_bgra(const uint32_t* src, uint8_t* dst, size_t n, float paper) {
-    static float lut[1024];
-    static float lut_paper = -1.0f;
-    static uint8_t srgb[4096];
-    static bool srgb_ok = false;
-    if (lut_paper != paper) {
-        lut_paper = paper;
-        for (int i = 0; i < 1024; ++i) {
-            const float p = std::pow(float(i) / 1023.0f, 1.0f / 78.84375f);
-            const float nn = std::max(p - 0.8359375f, 0.0f) / (18.8515625f - 18.6875f * p);
-            lut[i] = std::pow(nn, 1.0f / 0.1593017578125f) * 10000.0f / paper;
-        }
-    }
-    if (!srgb_ok) {
-        srgb_ok = true;
-        for (int i = 0; i < 4096; ++i) {
-            const float l = float(i) / 4095.0f;
-            const float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
-            srgb[i] = uint8_t(std::clamp(s * 255.0f + 0.5f, 0.0f, 255.0f));
-        }
-    }
-    auto enc = [](float v) { return srgb[int(std::clamp(v, 0.0f, 1.0f) * 4095.0f + 0.5f)]; };
-    for (size_t i = 0; i < n; ++i) {
-        const uint32_t v = src[i];
-        const float r0 = lut[v & 1023u], g0 = lut[(v >> 10) & 1023u], b0 = lut[(v >> 20) & 1023u];
-        dst[i * 4 + 2] = enc( 1.6605f * r0 - 0.5876f * g0 - 0.0728f * b0);
-        dst[i * 4 + 1] = enc(-0.1246f * r0 + 1.1329f * g0 - 0.0083f * b0);
-        dst[i * 4 + 0] = enc(-0.0182f * r0 - 0.1006f * g0 + 1.1187f * b0);
-        dst[i * 4 + 3] = 255;
-    }
-}
-
 // ---------------------------------------------------------------- the writer thread
 
 void writer(Session* s) {
@@ -275,18 +271,24 @@ void writer(Session* s) {
         std::unique_lock<std::mutex> lk(g.pm);
         g.pcv.wait(lk, [] { return g.probed; });
     }
-    const std::filesystem::path log_path = std::filesystem::path("videos") / "ffmpeg.log";
+    s->encoder = g.encoder;
+    std::error_code ec;
+    std::filesystem::create_directories("videos", ec);
+    const std::filesystem::path log_path = std::filesystem::absolute(std::filesystem::path("videos") / "ffmpeg.log", ec);
     Proc p;
     if (!g.ffmpeg.empty()) {
-        char args[512];
+        char args[768];
         std::snprintf(args, sizeof(args),
-                      " -hide_banner -loglevel warning -y -f rawvideo -pix_fmt bgra -s %ux%u -framerate %d -i - "
-                      "-vf crop=trunc(iw/2)*2:trunc(ih/2)*2 %s -pix_fmt yuv420p -movflags +faststart ",
-                      s->w, s->h, s->fps, encoder_args(g.encoder).c_str());
-        p = spawn(wq(g.ffmpeg) + widen(args) + wq(widen(s->path)), true, std::filesystem::absolute(log_path).wstring());
+                      " -hide_banner -nostats -loglevel info -y -f rawvideo -pix_fmt nv12 -color_range tv -colorspace bt709 "
+                      "-s %ux%u -framerate %d -i - %s -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 "
+                      "-movflags +faststart ",
+                      s->ow, s->oh, s->fps, encoder_args(s->encoder).c_str());
+        const std::wstring cmd = wq(g.ffmpeg) + widen(args) + wq(widen(s->path));
+        p = spawn(cmd, true, log_path.wstring());
+        log::infof("[rec] ffmpeg started: encoder %s (%s), NV12 %ux%u at %d fps -> %s (its messages: videos/ffmpeg.log)",
+                   s->encoder.c_str(), is_gpu_encoder(s->encoder) ? "GPU" : "CPU", s->ow, s->oh, s->fps, s->path.c_str());
     }
     if (!p.proc) { s->fail_why = g.ffmpeg.empty() ? "ffmpeg not found" : "ffmpeg did not start"; s->failed = true; }
-    std::vector<uint8_t> conv;
     for (;;) {
         Job j{};
         {
@@ -296,13 +298,9 @@ void writer(Session* s) {
             j = s->q.front(); s->q.pop_front();
         }
         if (!s->failed) {
+            const auto t0 = clk::now();
             const uint8_t* px = static_cast<const uint8_t*>(j.slot->mapped);
-            const size_t bytes = size_t(j.slot->w) * j.slot->h * 4;
-            if (j.slot->hdr) {
-                conv.resize(bytes);
-                hdr_to_bgra(static_cast<const uint32_t*>(j.slot->mapped), conv.data(), size_t(j.slot->w) * j.slot->h, j.slot->paper);
-                px = conv.data();
-            }
+            const size_t bytes = j.slot->bytes;
             for (int64_t r = 0; r < j.repeats && !s->failed; ++r) {
                 size_t at = 0;
                 while (at < bytes) {
@@ -315,6 +313,7 @@ void writer(Session* s) {
                 }
                 if (!s->failed) ++s->written;
             }
+            s->write_ms_max = std::max(s->write_ms_max, std::chrono::duration<double, std::milli>(clk::now() - t0).count());
         }
         j.slot->owner = nullptr;
         j.slot->use.store(Slot::Free);
@@ -327,37 +326,82 @@ void writer(Session* s) {
     s->done = true;
 }
 
-// ---------------------------------------------------------------- sessions (main thread)
+// ---------------------------------------------------------------- GPU side (main thread)
 
-void free_slots() {
+VkDeviceAddress addr_of(VkBuffer b) {
+    VkBufferDeviceAddressInfo ai{ VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO };
+    ai.buffer = b;
+    return vkGetBufferDeviceAddress(g.device, &ai);
+}
+
+bool make_buffer(VkDeviceSize size, bool host, VkBuffer& buf, VmaAllocation& al, void** mapped) {
+    VkBufferCreateInfo bi{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+    bi.size = size;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO;
+    if (host) ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;   // (cached: the writer reads it fast)
+    else ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    VmaAllocationInfo info{};
+    if (vmaCreateBuffer(g.alloc, &bi, &ai, &buf, &al, &info) != VK_SUCCESS) { buf = VK_NULL_HANDLE; al = nullptr; return false; }
+    if (mapped) *mapped = info.pMappedData;
+    return true;
+}
+
+void free_buffers() {
     for (Slot& sl : g.slots) {
         if (sl.buf) vmaDestroyBuffer(g.alloc, sl.buf, sl.alloc);
         sl.buf = VK_NULL_HANDLE; sl.alloc = nullptr; sl.mapped = nullptr; sl.size = 0;
     }
+    if (g.scratch) vmaDestroyBuffer(g.alloc, g.scratch, g.scratch_alloc);
+    g.scratch = VK_NULL_HANDLE; g.scratch_size = 0;
+    if (g.pipe) vkDestroyPipeline(g.device, g.pipe, nullptr);
+    if (g.layout) vkDestroyPipelineLayout(g.device, g.layout, nullptr);
+    g.pipe = VK_NULL_HANDLE; g.layout = VK_NULL_HANDLE;
 }
 
-bool ensure_slots(VkDeviceSize need) {
+struct ConvPC { uint64_t src, dst; uint32_t src_w, out_w, out_h, hdr; float paper; };
+
+bool ensure_pipeline() {
+    if (g.pipe) return true;
+    if (g.pipe_failed) return false;
+    VkShaderModule m = vkpipe::load_shader_module(g.device, std::string(VIBE_SHADER_DIR) + "/video_nv12.comp.spv");
+    if (!m) { g.pipe_failed = true; log::errorf("[rec] shaders/video_nv12.comp.spv missing"); return false; }
+    VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ConvPC) };
+    VkPipelineLayoutCreateInfo li{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    li.pushConstantRangeCount = 1; li.pPushConstantRanges = &pr;
+    vkCreatePipelineLayout(g.device, &li, nullptr, &g.layout);
+    VkComputePipelineCreateInfo ci{ VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO };
+    ci.stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main", nullptr };
+    ci.layout = g.layout;
+    const VkResult r = vkCreateComputePipelines(g.device, VK_NULL_HANDLE, 1, &ci, nullptr, &g.pipe);
+    vkDestroyShaderModule(g.device, m, nullptr);
+    if (r != VK_SUCCESS) { g.pipe = VK_NULL_HANDLE; g.pipe_failed = true; log::errorf("[rec] the NV12 pipeline failed (%d)", int(r)); return false; }
+    return true;
+}
+
+bool ensure_buffers(VkDeviceSize scratch_need, VkDeviceSize slot_need) {
+    if (g.scratch_size < scratch_need) {
+        for (const Slot& sl : g.slots) if (sl.use.load() == Slot::Gpu) return false;   // (a frame in flight may still read the old one)
+        if (g.scratch) vmaDestroyBuffer(g.alloc, g.scratch, g.scratch_alloc);      // (only between recordings or at a size change: nothing uses it then)
+        g.scratch = VK_NULL_HANDLE; g.scratch_size = 0;
+        if (!make_buffer(scratch_need, false, g.scratch, g.scratch_alloc, nullptr)) return false;
+        g.scratch_size = scratch_need;
+        g.scratch_addr = addr_of(g.scratch);
+    }
     for (Slot& sl : g.slots) {
-        if (sl.size >= need) continue;
-        if (sl.use.load() != Slot::Free) return false;
+        if (sl.size >= slot_need || sl.use.load() != Slot::Free) continue;
         if (sl.buf) vmaDestroyBuffer(g.alloc, sl.buf, sl.alloc);
-        sl.buf = VK_NULL_HANDLE;
-        VkBufferCreateInfo bi{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-        bi.size = need;
-        bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        VmaAllocationCreateInfo ai{};
-        ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;   // (cached: the writer reads it fast)
-        ai.usage = VMA_MEMORY_USAGE_AUTO;
-        VmaAllocationInfo info{};
-        if (vmaCreateBuffer(g.alloc, &bi, &ai, &sl.buf, &sl.alloc, &info) != VK_SUCCESS) {
-            sl.buf = VK_NULL_HANDLE; sl.size = 0; return false;
-        }
-        sl.mapped = info.pMappedData;
-        sl.size = need;
+        sl.buf = VK_NULL_HANDLE; sl.size = 0;
+        if (!make_buffer(slot_need, true, sl.buf, sl.alloc, &sl.mapped)) return false;
+        sl.size = slot_need;
+        sl.addr = addr_of(sl.buf);
     }
     return true;
 }
+
+// ---------------------------------------------------------------- sessions (main thread)
 
 std::string new_path() {
     std::error_code ec;
@@ -389,9 +433,12 @@ void stop_current(const char* why) {
     s->clock.pause(now_s());
     s->stop_requested = true;
     const double secs = s->clock.at(now_s());
-    log::infof("[rec] stop (%s): %.1f s, %lld pictures taken, %lld dropped (writer busy), %lld too early, %lld video frames; "
-               "game frame %.2f ms avg / %.2f ms max while recording, recorder %.3f ms/frame on the main thread",
-               why, secs, (long long)s->captured, (long long)s->dropped_busy, (long long)s->dropped_early, (long long)s->planned,
+    const int64_t wanted = s->captured + s->dropped_busy;      // (pictures for which video frames were due)
+    log::infof("[rec] stop (%s): %.1f s, encoder %s; %lld pictures taken, %lld DROPPED (%.2f %%: no free buffer - writer or ffmpeg behind), "
+               "%lld skipped (game faster than the video: normal), %lld video frames; game frame %.2f ms avg / %.2f ms max while recording, "
+               "recorder %.3f ms/frame on the main thread",
+               why, secs, s->encoder.empty() ? g.encoder.c_str() : s->encoder.c_str(), (long long)s->captured, (long long)s->dropped_busy,
+               wanted ? 100.0 * double(s->dropped_busy) / double(wanted) : 0.0, (long long)s->dropped_early, (long long)s->planned,
                s->game_frames ? s->game_ms_sum / double(s->game_frames) : 0.0, s->game_ms_max,
                s->game_frames ? s->rec_ms_sum / double(s->game_frames) : 0.0);
     if (s->pending_gpu == 0) send_close(s);
@@ -408,10 +455,12 @@ void start_new(int fps) {
             return;
         }
     }
+    if (!ensure_pipeline()) { notice("Cannot record: the video shader is missing", 6.0f, true); return; }
     auto s = std::make_unique<Session>();
     s->path = new_path();
     s->fps = clamp_fps(fps);
     s->clock.start(now_s());
+    s->win_from = now_s();
     // (w / h: taken from the first picture - record_copy)
     g.cur = std::move(s);
     g.state = State::Recording;
@@ -422,30 +471,33 @@ void start_new(int fps) {
 void hand_over(Slot& sl) {
     Session* s = sl.owner;
     --s->pending_gpu;
-    const int64_t n = frames_due(sl.stamp, s->fps, s->planned);
-    if (n <= 0 || s->failed) {
-        ++s->dropped_early;
+    if (s->failed) {
         sl.owner = nullptr;
         sl.use.store(Slot::Free);
     } else {
-        s->planned += n;
         vmaInvalidateAllocation(g.alloc, sl.alloc, 0, VK_WHOLE_SIZE);
         sl.use.store(Slot::Writer);
-        { std::lock_guard<std::mutex> lk(s->m); s->q.push_back({ &sl, n }); }
+        { std::lock_guard<std::mutex> lk(s->m); s->q.push_back({ &sl, sl.repeats }); }
         s->cv.notify_one();
     }
     if (s->stop_requested && s->pending_gpu == 0) send_close(s);
 }
 
-// VIBE_TEST_REC="<frame>:f6,<frame>:f7,...": the recorder's keys pressed at those frames (scripted recording)
-struct HookStep { uint64_t frame; bool f6; };
-const std::vector<HookStep>& hook_steps() {
-    static const std::vector<HookStep> v = [] {
+// VIBE_TEST_REC="<when>:f6,<when>:f7,...": the recorder's keys pressed then; <when> a frame number, or seconds since
+// the first frame with an "s" (e.g. "40s:f6,100s:f7,101s:f7")
+struct HookStep { double at; bool secs; bool f6; bool fired; };
+std::vector<HookStep>& hook_steps() {
+    static std::vector<HookStep> v = [] {
         std::vector<HookStep> out;
-        const char* e = std::getenv("VIBE_TEST_REC");      // VIBE_TEST_REC="<frame>:f6,<frame>:f7,...": the movie recorder's keys at those frames (F6 record / continue, F7 pause / save)
+        const char* e = std::getenv("VIBE_TEST_REC");      // VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,...": the movie recorder's keys at those frames / seconds after the first frame (F6 record / continue, F7 pause / save)
         for (const char* p = e; p && *p; ) {
-            unsigned long long fr = 0; char k[8] = {};
-            if (std::sscanf(p, "%llu:%7[^,]", &fr, k) == 2) out.push_back({ fr, k[1] == '6' });
+            double at = 0.0; char* end = nullptr;
+            at = std::strtod(p, &end);
+            if (end && end != p) {
+                const bool secs = *end == 's';
+                const char* k = std::strchr(end, ':');
+                if (k && (k[1] == 'f' || k[1] == 'F')) out.push_back({ at, secs, k[2] == '6', false });
+            }
             while (*p && *p != ',') ++p;
             if (*p == ',') ++p;
         }
@@ -464,6 +516,7 @@ void init(VkDevice device, VmaAllocator allocator, int vendor) {
     g.device = device;
     g.alloc = allocator;
     g.vendor = vendor;
+    g.init_t = now_s();
     g.probe = std::thread(run_probe);
 }
 
@@ -471,8 +524,11 @@ bool active() { return g.state != State::Idle; }
 
 void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_number) {
     if (!g.inited) return;
-    for (const HookStep& h : hook_steps())
-        if (h.frame == frame_number) { if (h.f6) f6 = true; else f7 = true; }
+    for (HookStep& h : hook_steps()) {
+        if (h.fired) continue;
+        const bool now = h.secs ? now_s() - g.init_t >= h.at : double(frame_number) >= h.at;
+        if (now) { h.fired = true; if (h.f6) f6 = true; else f7 = true; break; }      // (one a frame)
+    }
     const Act a = on_keys(g.state, f6, f7);
     const double t = now_s();
     switch (a) {
@@ -491,11 +547,22 @@ void update(bool f6, bool f7, float frame_dt, int fps_setting, uint64_t frame_nu
     }
     if (g.state == State::Idle) g.game_ms_ema = g.game_ms_ema == 0.0 ? frame_dt * 1000.0 : g.game_ms_ema * 0.99 + double(frame_dt) * 10.0;
     if (g.cur && g.state == State::Recording) {
-        g.cur->game_ms_sum += double(frame_dt) * 1000.0;
-        g.cur->game_ms_max = std::max(g.cur->game_ms_max, double(frame_dt) * 1000.0);
-        ++g.cur->game_frames;
-        if (g.cur->failed) {
-            notice(std::string("Recording stopped: ") + g.cur->fail_why, 6.0f, true);
+        Session* s = g.cur.get();
+        s->game_ms_sum += double(frame_dt) * 1000.0;
+        s->game_ms_max = std::max(s->game_ms_max, double(frame_dt) * 1000.0);
+        ++s->game_frames;
+        // more than 3 % of the pictures dropped over the last 3 s: say so on screen (and in the log)
+        if (t - s->win_from >= 3.0) {
+            if (s->win_due >= 30 && s->win_busy * 100 > s->win_due * 3) {
+                char buf[128];
+                std::snprintf(buf, sizeof(buf), "Recording can't keep up: %d%% of the frames dropped", int(100 * s->win_busy / s->win_due));
+                notice(buf, 3.5f, true);
+                log::warnf("[rec] %s (last 3 s)", buf);
+            }
+            s->win_due = s->win_busy = 0; s->win_from = t;
+        }
+        if (s->failed) {
+            notice(std::string("Recording stopped: ") + s->fail_why, 6.0f, true);
             stop_current("failed");
         }
     }
@@ -507,42 +574,69 @@ void record_copy(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, bool hdr
     if (!g.cur || g.state != State::Recording) return;
     const auto t0 = clk::now();
     Session* s = g.cur.get();
-    if (s->w == 0) { s->w = extent.width; s->h = extent.height; }
+    auto spent = [&] { s->rec_ms_sum += std::chrono::duration<double, std::milli>(clk::now() - t0).count(); };
+    if (s->w == 0) {
+        s->w = extent.width; s->h = extent.height;
+        s->ow = extent.width & ~3u; s->oh = extent.height & ~1u;
+    }
     if (s->w != extent.width || s->h != extent.height) {      // (the window changed size: this video ends here)
         notice("Window size changed: video saved", 4.0f);
         stop_current("size changed");
         return;
     }
+    if (s->ow < 16 || s->oh < 16) return;
+    // Frames due by now? None: the game is ahead of the video - this picture is not needed (no copy, no buffer).
+    const int64_t due = frames_due(s->clock.at(now_s()), s->fps, s->planned);
+    if (due <= 0) { ++s->dropped_early; spent(); return; }
+    ++s->win_due;
     if (!s->th.joinable()) s->th = std::thread(writer, s);
-    const VkDeviceSize need = VkDeviceSize(extent.width) * extent.height * 4;
+    const size_t nv12 = size_t(s->ow) * s->oh * 3 / 2;
     Slot* sl = nullptr;
-    if (ensure_slots(need))
-        for (Slot& c : g.slots) if (c.use.load() == Slot::Free && c.size >= need) { sl = &c; break; }
-    if (!sl) { ++s->dropped_busy; s->rec_ms_sum += std::chrono::duration<double, std::milli>(clk::now() - t0).count(); return; }
+    if (ensure_buffers(VkDeviceSize(extent.width) * extent.height * 4, nv12))
+        for (Slot& c : g.slots) if (c.use.load() == Slot::Free && c.size >= nv12) { sl = &c; break; }
+    // No free buffer: dropped; the frames stay due and the next picture fills them (held, evenly from then on).
+    if (!sl) { ++s->dropped_busy; ++s->win_busy; spent(); return; }
+    s->planned += due;
     sl->use.store(Slot::Gpu);
     sl->owner = s;
     sl->value = signal_value;
-    sl->stamp = s->clock.at(now_s());
-    sl->w = extent.width; sl->h = extent.height;
-    sl->hdr = hdr; sl->paper = std::max(80.0f, paper);
+    sl->repeats = due;
+    sl->bytes = nv12;
     ++s->pending_gpu;
     ++s->captured;
 
+    // swapchain -> scratch (after the last conversion has read the scratch)
+    VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    VkDependencyInfo di{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+    di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd, &di);
     vkinit::transition_image(cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy region{};
     region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
     region.imageExtent = { extent.width, extent.height, 1 };
-    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sl->buf, 1, &region);
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g.scratch, 1, &region);
     vkinit::transition_image(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkMemoryBarrier2 hb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-    hb.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    hb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    hb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-    hb.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-    VkDependencyInfo di{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-    di.memoryBarrierCount = 1; di.pMemoryBarriers = &hb;
+    // scratch -> NV12 in the slot
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     vkCmdPipelineBarrier2(cmd, &di);
-    s->rec_ms_sum += std::chrono::duration<double, std::milli>(clk::now() - t0).count();
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipe);
+    const ConvPC pc{ g.scratch_addr, sl->addr, extent.width, s->ow, s->oh, hdr ? 1u : 0u, std::max(80.0f, paper) };
+    vkCmdPushConstants(cmd, g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+    vkCmdDispatch(cmd, (s->ow / 4 + 7) / 8, (s->oh / 2 + 7) / 8, 1);
+    // the NV12 bytes -> the host (after the timeline says the frame is done)
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    vkCmdPipelineBarrier2(cmd, &di);
+    spent();
 }
 
 void poll(VkDevice device, VkSemaphore timeline) {
@@ -553,7 +647,7 @@ void poll(VkDevice device, VkSemaphore timeline) {
     if (any) {
         uint64_t done = 0;
         vkGetSemaphoreCounterValue(device, timeline, &done);
-        // in the order they were taken (the stamps must reach frames_due in order)
+        // in the order they were taken (the writer must get them in order)
         Slot* order[kSlots]; int n = 0;
         for (Slot& sl : g.slots) if (sl.use.load() == Slot::Gpu && sl.value <= done) order[n++] = &sl;
         std::sort(order, order + n, [](Slot* a, Slot* b) { return a->value < b->value; });
@@ -570,8 +664,9 @@ void poll(VkDevice device, VkSemaphore timeline) {
         if (s->th.joinable()) s->th.join();
         if (s->written > 0 && !s->failed) {
             notice("Saved: " + s->path, 6.0f);
-            log::infof("[rec] saved %s (%lld frames, %.1f s at %d fps)", std::filesystem::absolute(s->path).string().c_str(),
-                       (long long)s->written, double(s->written) / s->fps, s->fps);
+            log::infof("[rec] saved %s (%lld frames, %.1f s at %d fps, encoder %s; slowest write of one picture %.1f ms)",
+                       std::filesystem::absolute(s->path).string().c_str(), (long long)s->written, double(s->written) / s->fps, s->fps,
+                       s->encoder.c_str(), s->write_ms_max);
         } else if (s->failed) {
             notice("Video not saved: " + s->fail_why, 6.0f, true);
             log::warnf("[rec] %s not saved: %s", s->path.c_str(), s->fail_why.c_str());
@@ -620,7 +715,7 @@ void draw_hud() {
 void shutdown() {
     if (!g.inited) return;
     if (g.cur) stop_current("game closed");
-    // the device is idle: every copy is done
+    // the device is idle: every conversion is done
     for (Slot& sl : g.slots) if (sl.use.load() == Slot::Gpu && sl.owner) hand_over(sl);
     for (auto& s : g.finishing) {
         send_close(s.get());
@@ -630,7 +725,7 @@ void shutdown() {
     }
     g.finishing.clear();
     if (g.probe.joinable()) g.probe.join();
-    free_slots();
+    free_buffers();
     g.inited = false;
 }
 
