@@ -380,6 +380,9 @@ inline Seq parse(const std::string& text) {
             } else if (X.what == "door") {           // (door <name> open|close: a door of a place by its name, on cue - the tower's)
                 if (i + 2 != w.size() || (w[i + 1] != "open" && w[i + 1] != "close")) { err("act door: <name> open|close"); continue; }
                 X.word = w[i]; X.a = w[i + 1] == "open" ? 1.0f : 0.0f; X.n = 1;
+            } else if (X.what == "press") {          // (press <button anchor> [<s>]: a finger on a tower button - agent "press", press_at below)
+                if (i >= w.size() || i + 2 < w.size() || (i + 1 < w.size() && (!num(w[i + 1], X.a) || X.a < 0.3f))) { err("act press: <button anchor> [<s> >= 0.3]"); continue; }
+                X.word = w[i]; X.n = i + 1 < w.size() ? 1 : 0;
             } else if (X.what == "lift") {           // (lift <shaft> <stop>: the key at that stop's doors)
                 if (i + 2 != w.size() || !num(w[i], X.a) || !num(w[i + 1], X.b)) { err("act lift: <shaft> <stop>"); continue; }
                 X.n = 2;
@@ -606,17 +609,43 @@ inline Carry carry_at(const Actor& A, float t) {
     return c;
 }
 
+// ---- pressing a button (2026-12-13, agent "press") ------------------------------------------------------------------
+// `act t press <button anchor> [<s>]` - standing, he presses that tower button (engine/tower.h ButtonAnchor: lobby_call,
+// car_button_33, car_button_L, floor_call, car33_button_L, car33_button_33) with the index finger of his near hand over s
+// seconds (kPressTime, at least 0.3): the hand comes up, the fingertip goes to the button along its normal, rests there
+// 0.15 s, goes back (engine/press_motion.h). At the contact (press_contact) the button lights and does what E on it does
+// (places/tower.cpp tower_press). He does not walk to it: stand him within reach first, facing it, the button a little to
+// his right (tower::press_spot: 0.42 m out, 0.22 m aside). Not while walking. A scene with a press in it takes the story
+// lift's doors off the actor's proximity cue (the buttons open and shut them).
+constexpr float kPressTime = 0.9f, kPressIn = 0.42f;        // (kPressIn: the share of the press at the contact - press_motion.h kIn)
+inline float press_time(const Act& X) { return X.n >= 1 && X.a >= 0.3f ? X.a : kPressTime; }
+inline float press_contact(const Act& X) { return kPressIn * press_time(X); }
+struct Press { const Act* act = nullptr; float u = 0.0f; };      // (act null: none now)
+inline Press press_at(const Actor& A, float t) {
+    Press p;
+    for (const Act& X : A.acts)
+        if (X.what == "press" && X.t <= t && t < X.t + press_time(X) && (!p.act || X.t >= p.act->t)) { p.act = &X; p.u = (t - X.t) / press_time(X); }
+    return p;
+}
+inline bool presses(const Actor& A) { for (const Act& X : A.acts) if (X.what == "press") return true; return false; }
+
 // ---- a place's lifts and doors on cue (2026-12-13, round 8: the tower) -------------------------------------------------
 // `act <t> lift <shaft> <stop>` (the key at that stop's doors) and `act <t> door <name> open|close` (a door of the place by
 // its name - the tower's `lobby_lift`, `lift_car`, `floor_lift`, `floor_car`, `apartment_door`), under any actor. The engine
 // asks each frame for those whose time it has just passed: t0 < t <= t1, in time order.
-struct PlaceCue { float t = 0.0f; bool lift = false; int shaft = 0, stop = 0; std::string door; bool open = false; };
+// (agent "press") `act <t> press <button>`: its CONTACT is a cue too - press = true, door = the button anchor's name.
+struct PlaceCue { float t = 0.0f; bool lift = false; int shaft = 0, stop = 0; std::string door; bool open = false; bool press = false; };
 inline std::vector<PlaceCue> place_cues(const Seq& S, float t0, float t1) {
     std::vector<PlaceCue> out;
     for (const Actor& A : S.actors) for (const Act& X : A.acts) {
         if (!(X.t > t0 && X.t <= t1)) continue;
         if (X.what == "lift" && X.n == 2) { PlaceCue c; c.t = X.t; c.lift = true; c.shaft = int(std::lround(X.a)); c.stop = int(std::lround(X.b)); out.push_back(c); }
         else if (X.what == "door" && !X.word.empty()) { PlaceCue c; c.t = X.t; c.door = X.word; c.open = X.a > 0.5f; out.push_back(c); }
+    }
+    for (const Actor& A : S.actors) for (const Act& X : A.acts) {
+        if (X.what != "press" || X.word.empty()) continue;
+        const float tc = X.t + press_contact(X);
+        if (tc > t0 && tc <= t1) { PlaceCue c; c.t = tc; c.press = true; c.door = X.word; out.push_back(c); }
     }
     std::stable_sort(out.begin(), out.end(), [](const PlaceCue& x, const PlaceCue& y) { return x.t < y.t; });
     return out;

@@ -544,6 +544,7 @@ void VulkanEngine::story_tick(float dt) {
     // ---- a place's lifts and doors on cue (round 8: `act .. lift` / `act .. door`, st::place_cues) - the tower's
     for (const st::PlaceCue& c : st::place_cues(S.seq, S.place_cue_t, S.t)) {
         if (c.lift) tower_lift_press(c.shaft, c.stop);
+        else if (c.press) { if (!tower_press(c.door)) log::warnf("[story] %.2f s: no button '%s' to press", double(S.t), c.door.c_str()); }      // ("press": the fingertip's contact)
         else if (!tower_cue(c.door, c.open)) log::warnf("[story] %.2f s: no door '%s' to %s", double(S.t), c.door.c_str(), c.open ? "open" : "close");
         log::infof("[story] %.2f s: %s", double(S.t), c.lift ? "a lift's key" : c.door.c_str());
     }
@@ -894,6 +895,25 @@ bool VulkanEngine::story_player_carry(int& phase, float& u, glm::vec3& base, flo
         base = real ? story_->bag_down : L.put_at; yaw = real ? story_->bag_down_yaw : L.put_yaw;
         return true;
     }
+    return false;
+}
+// ... pressing a button ("press": `act t press <button>`, st::press_at) - the button's face point and normal (the tower's
+// anchor), the press's share u and its seconds; player_body.cpp hands it to the animator (engine/press_motion.h).
+bool VulkanEngine::story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const {
+    if (!story_active()) return false;
+    for (size_t i = 0; i < story_->live.size(); ++i) {
+        if (story_->live[i].kind != 4) continue;
+        const st::Press pr = st::press_at(story_->seq.actors[i], story_->t);
+        if (!pr.act || !tower_button_anchor(pr.act->word, p, n)) return false;
+        u = pr.u; secs = st::press_time(*pr.act);
+        return true;
+    }
+    return false;
+}
+// ... a scene whose player body presses buttons: the story lift's doors are the buttons', not his nearness's (places/tower.cpp)
+bool VulkanEngine::story_player_presses() const {
+    if (!story_active()) return false;
+    for (size_t i = 0; i < story_->live.size(); ++i) if (story_->live[i].kind == 4 && st::presses(story_->seq.actors[i])) return true;
     return false;
 }
 bool VulkanEngine::story_player_stands(glm::vec3& vel) const {

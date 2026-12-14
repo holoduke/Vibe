@@ -33,6 +33,7 @@ struct Metrics {
     // (2026-12-13, "falls") the airborne model: flights it took over (a jump's or a fall's pose), landings it played, seconds in it
     int   flights = 0, landings = 0;
     float air_s = 0.0f;
+    float off_ground_s = 0.0f, off_ground_longest = 0.0f, drop_max = 0.0f;      // ("hills") the capsule not on the ground: seconds, its longest stretch, the largest drop to the ground under it (m)
     // (2026-12-12, "gait6") THE STEP'S WIDTH: each planted foot's side offset from the hips (model x, cm; left -, right +), the
     // width between them, and the share of planted foot-frames on the other foot's side of the hips (a foot crossing over)
     float foot_side[2] = { 0.0f, 0.0f }, step_width = 0.0f, cross_pct = 0.0f;

@@ -2912,7 +2912,10 @@ private:
     int       tower_lift_at(bool* riding = nullptr) const; // the stop of the car the player is in (-1: none)
     bool      tower_home();                                // the player to the apartment (anchor apartment_spawn)
     bool      tower_cue(std::string_view what, bool open); // a scene's cue by name: lobby_lift, lift_car, floor_lift, floor_car, apartment_door
-    bool      tower_use();                                 // E at a lift's button the eye looks at (game_loop.cpp's chain)
+    bool      tower_press(std::string_view button);         // ("press") a button anchor pressed by a scene's finger: it lights and does what E on it does
+    bool      tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const;      // ("press") a button anchor (tower.col `button`): its face point and normal, in the world
+    bool      tower_button(int i, bool by_scene);            // ("press") the button i pressed (E or a scene's finger): the light and what it does
+    bool      tower_use();                             // E at a lift's button the eye looks at (game_loop.cpp's chain)
     bool      tower_button_looked() const;                 // ... one is looked at (the doors' prompt gives way)
     void      tower_hud();                                 // its prompt
     void      tower_parts(std::vector<const CastleMeshGpu*>& out) const;      // the floor indicators' digits (signals_parts)
@@ -2970,6 +2973,8 @@ private:
     bool      story_player_look(float& yaw, float& pitch, float& w) const;   // the player actor's `gaze` now: degrees from his seat's way, its weight 0..1
     void      story_bag_place(float yaw);                    // (story.cpp) ... the bag's frame, after his pose
     bool      story_player_carry(int& phase, float& u, glm::vec3& base, float& yaw) const;      // (player_body.cpp, agent "duffel") ... the duffel: game::story::Carry's phase and u, where it stands / goes (its bottom) and its yaw
+    bool      story_player_press(glm::vec3& p, glm::vec3& n, float& u, float& secs) const;      // ("press") ... pressing a tower button now: its face point, normal, the press's share and seconds
+    bool      story_player_presses() const;                                                 // ("press") ... the scene has him press buttons (the story lift's doors are theirs)
     bool      story_player_stands(glm::vec3& vel) const;      // (player_body.cpp) ... he is on his feet there (story_player_seat's place is where they are), walking at vel
     void      story_weather();                                // the scene's light and weather at its clock: the hour, rain, a strike of lightning (story_tick)
     bool      story_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);   // (world_render.cpp) ... and drawn

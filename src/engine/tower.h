@@ -168,6 +168,64 @@ inline int pick_button(const std::vector<Button>& v, glm::vec3 eye, glm::vec3 fw
     }
     return best;
 }
+// BUTTON ANCHORS (2026-12-13, agent "press"; tower.col `button <name> x y z nx ny nz`): a point on a lift button's face and
+// the face's outward normal, for a scene's body to press with a finger (`act t press <name>`: engine/press_motion.h). The
+// story's lift (kStoryShaft): lobby_call (the landing's call plate in the lobby), car_button_33 / car_button_L (the panel in
+// its car at the lobby), floor_call (the landing's at floor 33), car33_button_L / car33_button_33 (the panel in its car
+// there). Each sits on one of the `liftbtn` lines (button_of finds it: the light and what a press does are that button's).
+struct ButtonAnchor {
+    std::string name;
+    glm::vec3 p{0.0f}, n{1.0f, 0.0f, 0.0f};
+};
+inline std::vector<ButtonAnchor> parse_button_anchors(std::string_view text, glm::vec3 base) {
+    std::vector<ButtonAnchor> out;
+    each_line(text, "button", [&](const std::string& line) {
+        char name[64] = {};
+        ButtonAnchor a; float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (std::sscanf(line.c_str(), "button %63s %f %f %f %f %f %f", name, &x, &y, &z, &a.n.x, &a.n.y, &a.n.z) != 7) return;
+        a.name = name; a.p = base + glm::vec3(x, y, z);
+        a.n = glm::length(a.n) > 1e-4f ? glm::normalize(a.n) : glm::vec3(1.0f, 0.0f, 0.0f);
+        out.push_back(std::move(a));
+    });
+    return out;
+}
+inline const ButtonAnchor* find_button(const std::vector<ButtonAnchor>& v, std::string_view name) {
+    for (const ButtonAnchor& a : v) if (a.name == name) return &a;
+    return nullptr;
+}
+// The `liftbtn` an anchor is on (-1: none within 2 cm).
+inline int button_of(const std::vector<Button>& v, glm::vec3 p) {
+    int best = -1; float bd = 0.02f;
+    for (size_t i = 0; i < v.size(); ++i) if (const float d = glm::distance(v[i].c, p); d < bd) { bd = d; best = int(i); }
+    return best;
+}
+// Where to stand to press it with the right hand: `out` in front of the face, a little to the button's left (seen from
+// the body), facing it. yaw: radians, forward = (sin, ., -cos). Feet at `floor_y`.
+inline glm::vec3 press_spot(const ButtonAnchor& a, float floor_y, float& yaw, float out = 0.42f, float aside = 0.22f) {
+    const glm::vec2 n = glm::length(glm::vec2(a.n.x, a.n.z)) > 1e-4f ? glm::normalize(glm::vec2(a.n.x, a.n.z)) : glm::vec2(1.0f, 0.0f);
+    const glm::vec2 fwd = -n, right(-fwd.y, fwd.x);              // (forward (fx, fz): his right is (-fz, fx))
+    yaw = std::atan2(fwd.x, -fwd.y);
+    const glm::vec2 q = glm::vec2(a.p.x, a.p.z) + n * out - right * aside;
+    return glm::vec3(q.x, floor_y, q.y);
+}
+// A BUTTON'S LIGHT: lit at the press (the fingertip's contact, or E); a landing call goes out when its stop's doors stand
+// open (the lift has come - at once if they were open), a car's floor button when the ride it started is over (seen
+// riding, then not), or after kLampMax if no ride came.
+inline constexpr float kLampMax = 20.0f;
+struct Lamp {
+    bool on = false, rode = false;
+    float t = 0.0f;
+};
+inline void lamp_press(Lamp& l) { l = Lamp{}; l.on = true; }
+// call: a landing's call button; open: its stop's doors stand open; riding: the shaft's ride (this machine's or a scene's) goes on.
+inline void lamp_step(Lamp& l, bool call, bool open, bool riding, float dt) {
+    if (!l.on) return;
+    l.t += dt;
+    if (call) { if (open) l = Lamp{}; }
+    else { if (riding) l.rode = true; else if (l.rode) l = Lamp{}; }
+    if (l.t > kLampMax) l = Lamp{};
+}
+
 // THE FLOOR AN INDICATOR SHOWS during a ride of kRideSeconds from `from_floor` to `to_floor`: still for the first and
 // last second (the car starts and stops), the floors counted evenly between - a car at about 7 m/s.
 inline int ride_floor(int from_floor, int to_floor, float t) {

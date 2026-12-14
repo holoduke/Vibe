@@ -42,6 +42,7 @@ add_executable(vibe_tests
     test_spotting.cpp
     test_police_station.cpp
     test_tower.cpp
+    test_press.cpp
     test_station_play.cpp
     test_custody.cpp
     test_officer_scene.cpp
@@ -251,6 +252,7 @@ add_executable(vibe_anim_tests
     anim/test_gait.cpp
     anim/test_strafe.cpp
     anim/test_duffel.cpp
+    anim/test_press.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/vk_engine/player/seat_body.cpp
 )
 target_link_libraries(vibe_anim_tests PRIVATE

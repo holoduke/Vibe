@@ -78,6 +78,10 @@ struct TowerState {
     void* parts = nullptr;                        // std::vector<VulkanEngine::CastleMeshGpu>: per sign kGlyphs (below), then one label per labelled button
     bool parts_tried = false;
     std::vector<int> label_of;                    // per button: its label's part (-1 none)
+    // ("press") THE BUTTONS' LIGHTS and the anchors a scene's finger presses
+    std::vector<tower::ButtonAnchor> btn_anchors;
+    std::vector<tower::Lamp> lamps;               // per button
+    std::vector<int> lamp_part;                   // per button: its lit face's part
 };
 constexpr int kTens = 3, kUnits = 11, kGlyphs = kTens + kUnits + 2;      // a sign's parts: tens "1" "2" "3", units "L" "0".."9", the arrows up, down
 TowerState g_tw;
@@ -94,6 +98,8 @@ void tw_read(TowerState& T) {
     T.cars = tower::parse_cars(text, T.at);
     T.signs = tower::parse_signs(text, T.at);
     T.buttons = tower::parse_buttons(text, T.at);
+    T.btn_anchors = tower::parse_button_anchors(text, T.at);
+    T.lamps.assign(T.buttons.size(), tower::Lamp{});
     T.there = !T.cars.empty();
     log::infof("[tower] %zu anchors, %zu lift cars (%s)", T.anchors.size(), T.cars.size(), T.there ? "two cars a shaft, 132 m apart" : "no lifts");
 }
@@ -302,13 +308,15 @@ void VulkanEngine::tower_tick(float dt) {
             glm::vec3 v(0.0f);
             if (story_player_stands(v)) {
                 const glm::vec3 a = ps.seat_pos;
-                const int in = tower::car_of(T.cars, a);
+                // ("press") a scene in which he presses the buttons: the story lift's doors and its ride are theirs (tower_press)
+                const bool by_buttons = story_player_presses();
+                const int in = by_buttons ? -1 : tower::car_of(T.cars, a);
                 const bool came_in = in >= 0 && in != T.story_in;      // (shut ONCE as he comes in: a scene's cue may open them again while he is in it - he gets out at floor 33)
                 T.story_in = in;
                 if (came_in && (T.scene_car < 0 || T.cars[size_t(T.scene_car)].shaft != T.cars[size_t(in)].shaft || T.scene_t > tower::kRideSeconds + 2.0f)) { T.scene_car = in; T.scene_t = 0.0f; }      // (tower2: the car's indicators count his ride - the scene cuts to the other car itself)
                 for (size_t c = 0; c < T.cars.size(); ++c) {
                     const glm::vec3 d = a - T.cars[c].front();
-                    if (std::abs(d.y) > 1.5f) continue;
+                    if (std::abs(d.y) > 1.5f || (by_buttons && T.cars[c].shaft == tower::kStoryShaft)) continue;
                     if (in == int(c)) { if (came_in) tw_wish(T.leaves[c], 0); }
                     else if (glm::length(glm::vec2(d.x, d.z)) < 2.4f) tw_wish(T.leaves[c], 1);
                 }
@@ -373,6 +381,18 @@ void VulkanEngine::tower_tick(float dt) {
     // THE INDICATORS (2026-12-13, "tower2"): a shaft's car "is" where its doors opened last; this machine's ride counts.
     for (size_t c = 0; c < T.cars.size(); ++c)
         if (!T.leaves[c].empty() && tw_open(T, int(c)) > 0.3f) T.floor_of_shaft[size_t(T.cars[c].shaft) & 7u] = floor_at(T.cars[c].stop);
+    // ("press") THE BUTTONS' LIGHTS: a call (or a car's own-floor button) out when its stop's doors stand open, a car's other-floor
+    // button when the ride is over (tower::lamp_step)
+    for (size_t i = 0; i < T.buttons.size() && i < T.lamps.size(); ++i) {
+        if (!T.lamps[i].on) continue;
+        const tower::Button& b = T.buttons[i];
+        int c = -1;
+        for (size_t k = 0; k < T.cars.size(); ++k) if (T.cars[k].shaft == b.shaft && T.cars[k].stop == b.stop) c = int(k);
+        const bool open = c >= 0 && !T.leaves[size_t(c)].empty() && tw_open(T, c) > 0.3f;
+        auto rides = [&](int car, float t) { return car >= 0 && size_t(car) < T.cars.size() && T.cars[size_t(car)].shaft == b.shaft && t < tower::kRideSeconds; };
+        const bool riding = (T.ride.phase == tower::Ride::Riding && rides(T.ride.car, T.ride.t)) || (scene && rides(T.scene_car, T.scene_t));
+        tower::lamp_step(T.lamps[i], b.kind == 0 || b.floor == b.stop, open, riding, dt);
+    }
     if (!T.parts_tried && !T.signs.empty()) {
         T.parts_tried = true;
         auto* P = new std::vector<CastleMeshGpu>();
@@ -407,6 +427,19 @@ void VulkanEngine::tower_tick(float dt) {
             T.label_of[i] = int(P->size());
             part(m);
         }
+        // ("press") each button's lit face: an amber square just over its face (the call plate's 6 cm, the panel's 8 cm), brighter than the digits
+        T.lamp_part.assign(T.buttons.size(), -1);
+        for (size_t i = 0; i < T.buttons.size(); ++i) {
+            const tower::Button& b = T.buttons[i];
+            Face f = face_of(b.c, b.n);
+            f.o += f.n * 0.002f;
+            const float h = b.kind == 0 ? 0.027f : 0.036f;
+            game::LevelMesh m;
+            face_quad(m, f, -h, -h, h, h);
+            T.lamp_part[i] = int(P->size());
+            part(m);
+            P->back().emissive = glm::vec4(5.0f, 3.4f, 1.1f, P->back().emissive.w);
+        }
         T.parts = P;
         log::infof("[tower] the lifts: %zu floor indicators, %zu buttons (%zu parts of digits)", T.signs.size(), T.buttons.size(), P->size());
     }
@@ -435,9 +468,38 @@ bool VulkanEngine::tower_use() {
     TowerState& T = g_tw;
     if (story_active()) return false;
     if (T.look < 0 || size_t(T.look) >= T.buttons.size()) return false;
-    const tower::Button& b = T.buttons[size_t(T.look)];
+    return tower_button(T.look, false);
+}
+
+// ("press") A SCENE'S FINGER on a button anchor: that button lights and does what E on it does.
+bool VulkanEngine::tower_press(std::string_view name) {
+    TowerState& T = g_tw;
+    tw_read(T);
+    const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
+    if (!a) return false;
+    const int i = tower::button_of(T.buttons, a->p);
+    if (i < 0) return false;
+    return tower_button(i, true);
+}
+bool VulkanEngine::tower_button_anchor(std::string_view name, glm::vec3& p, glm::vec3& n) const {
+    TowerState& T = g_tw;
+    tw_read(T);
+    const tower::ButtonAnchor* a = tower::find_button(T.btn_anchors, name);
+    if (!a) return false;
+    p = a->p; n = a->n;
+    return true;
+}
+
+// A button pressed (E, or a scene's finger: by_scene): a landing's call opens that stop's doors; in the car the other floor's
+// shuts them (and the car leaves once they stand shut - in a scene its indicators count the ride: the scene cuts to the
+// other car itself), its own floor's opens them; a floor the lift does not serve says so. It lights (tower::Lamp).
+bool VulkanEngine::tower_button(int bi, bool by_scene) {
+    TowerState& T = g_tw;
+    if (bi < 0 || size_t(bi) >= T.buttons.size()) return false;
+    const tower::Button& b = T.buttons[size_t(bi)];
     if (audio_ && world_sound_) world_sound_->play_at(ClipID::Beep, b.c, 0.12f, 0.0f, 0.0f);      // (the button's click)
-    T.said_t = glfwGetTime();
+    if (!by_scene) T.said_t = glfwGetTime();
+    if (b.floor >= 0 || b.kind == 0) { if (T.lamps.size() != T.buttons.size()) T.lamps.assign(T.buttons.size(), tower::Lamp{}); tower::lamp_press(T.lamps[size_t(bi)]); }
     int c = -1;
     for (size_t k = 0; k < T.cars.size(); ++k) if (T.cars[k].shaft == b.shaft && T.cars[k].stop == b.stop) c = int(k);
     if (c < 0) return true;
@@ -445,6 +507,7 @@ bool VulkanEngine::tower_use() {
     const server::World& W = srv_world();
     bool open = false;
     for (size_t k : T.leaves[size_t(c)]) open = open || W.doors[k].st.want != 0;
+    if (by_scene && b.kind == 1 && b.floor >= 0 && b.floor != b.stop) { T.scene_car = c; T.scene_t = 0.0f; }      // (a scene's ride: the indicators count it)
     if (b.kind == 0 || b.floor == b.stop) {
         T.said = open ? "THE LIFT IS HERE" : "";
         if (!open) tower_lift_press(b.shaft, b.stop);
@@ -499,6 +562,8 @@ void VulkanEngine::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
     }
     for (size_t i = 0; i < T.label_of.size() && i < T.buttons.size(); ++i)
         if (T.label_of[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 8.0f) out.push_back(&P[size_t(T.label_of[i])]);
+    for (size_t i = 0; i < T.lamp_part.size() && i < T.lamps.size(); ++i)      // ("press") the lit buttons
+        if (T.lamps[i].on && T.lamp_part[i] >= 0 && glm::distance(T.buttons[i].c, eye) < 30.0f) out.push_back(&P[size_t(T.lamp_part[i])]);
 }
 
 void VulkanEngine::tower_destroy() {

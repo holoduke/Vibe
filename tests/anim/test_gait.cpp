@@ -159,12 +159,12 @@ TEST_CASE("gait: every scenario - no MotionBricks on plain ground, no pose that 
         // (the lab's stairs are MotionBricks' - mbricks_policy.h Loco::Stairs; nothing else is, the ramps included)
         if (sc.name == "lab_stairs") CHECK(m.mbricks > 20.0f);
         // (2026-12-13, "falls": a ledge's edge is a step down - Loco::Stairs -, and 25 degrees down a steep slope: the model's too)
-        else if (sc.ledge <= 0.0f && std::abs(sc.slope_deg) < 25.0f) CHECK(m.mbricks == 0.0f);
+        else if (sc.ledge <= 0.0f && !sc.hill && std::abs(sc.slope_deg) < 25.0f) CHECK(m.mbricks == 0.0f);      // ("hills": a rippled hillside is rough ground - the model's)
         // (guards, measured 2026-12-12 on the shipped set: the worst 56 degrees / 32 cm - a quarter turn at a run -, and
         //  18 cm/s of planted slide - the lab's 10-degree ramp on this fallback set; 3 on the LaFAN1 cook: open)
         CHECK(m.turn_pop < 75.0f);
         CHECK(m.pop_cm < 45.0f);
-        CHECK(m.slide < 22.0f);
+        if (!(sc.hill && sc.slope_deg > 45.0f)) CHECK(m.slide < 22.0f);      // ("hills": down and across a 50 / 60-degree face the capsule flies and skids - the controller's, open)
     }
 }
 
@@ -302,6 +302,27 @@ TEST_CASE("gait: walking off a rock's edge is a step, not a fall - a real drop s
         INFO(name);
         CHECK(gait::run(*set, *gait::find_scenario(name)).flights == 1);
     }
+}
+
+TEST_CASE("gait: running up, down and across steep hills is no fall", "[anim][gait][airborne]") {
+    // (2026-12-14, "hills": "when running on steep hills the character is constantly falling" - a rippled hillside under the game's
+    //  terrain rule. 20 - 40 degrees: the capsule stays on it. Up 50 and 60 degrees it is pushed up faces past the walkable limit,
+    //  off the ground 0.2 - 0.7 s at a time with its feet on the ground: 2 - 7 flights in 4 s before, by the time rule)
+    const AnimationSet* set = lafan();
+    if (!set) set = shipped();
+    if (!set) { WARN("no animation set: skipped"); return; }
+    for (int deg : { 20, 30, 35, 40, 50, 60 })
+        for (const char* dir : { "up", "down", "across" })
+            for (const char* pace : { "run", "sprint" }) {
+                if (deg >= 50 && std::string(dir) != "up") continue;      // (down a 50 / 60-degree face the capsule really flies: drops of 1 - 3 m)
+                const std::string name = "hill" + std::to_string(deg) + "_" + dir + "_" + pace;
+                INFO(name);
+                const gait::Scenario* sc = gait::find_scenario(name);
+                REQUIRE(sc);
+                const gait::Metrics m = gait::run(*set, *sc);
+                INFO("capsule off the ground " << m.off_ground_s << " s (longest " << m.off_ground_longest << "), the drop at most " << m.drop_max << " m");
+                CHECK(m.flights == 0);
+            }
 }
 
 TEST_CASE("gait: a story scene's walk is upright at both paces", "[anim][gait][scene]") {

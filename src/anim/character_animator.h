@@ -646,6 +646,10 @@ struct CharacterAnimationInput {
     // carry_bag.h) - shared over the three spine joints, the neck taking half of it back (the head stays near level); eased
     // in and out with the holding hands' weight (hold_layer.cpp).
     float     hold_lean = 0.0f;
+    // hold_point (2026-12-13, agent "press"): a hand of hold_hands with this set POINTS - the index finger straight, the other
+    // fingers and the thumb curled - and hold_grip is then where its INDEX FINGERTIP goes (not the palm), followed without the
+    // grip's spring (the caller moves it smoothly: engine/press_motion.h, a lift button pressed).
+    bool      hold_point[2]{ false, false };
     // THE HELD WEAPON'S ARMS OVER AN ACTION CLIP (2026-12-13, agent "pistol"). An action clip is the whole pose: until now the
     // weapon chain (the weapon's frame, the aim's upper body, both arms fitted to the grips) ran for locomotion only, and a
     // body that played a walk or an idle clip had its gun drawn at the model's origin with the arms swinging beside it. With

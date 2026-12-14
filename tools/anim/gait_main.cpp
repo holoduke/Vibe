@@ -613,9 +613,9 @@ int motion_main(int argc, char** argv) {
         std::printf("    (pop: %s; largest turn pop: %s at %.2f s; planted feet from the hips L %.1f R %.1f cm: step width %.1f cm, crossed %.0f %%; at a run, apart: hips %.1f knees %.1f (min %.1f) ankles %.1f cm; chest roll sd %.1f range %.1f deg)\n", m.pop_joint.c_str(),
                     m.turn_pop_joint.c_str(), double(m.turn_pop_time), double(m.foot_side[0]), double(m.foot_side[1]), double(m.step_width), double(m.cross_pct),
                     double(m.hip_w), double(m.knee_w), double(m.knee_w_min), double(m.ankle_w), double(m.chest_roll_sd), double(m.chest_roll_p2p));
-        std::printf("    (airborne model: %d flights, %d landings, %.2f s; trunk lean %.1f deg, worst %.1f; the figure %.1f, worst %.1f; shoulders %.1f, worst %.1f; hips over the feet %.3f m, worst %.3f)\n", m.flights, m.landings,
+        std::printf("    (airborne model: %d flights, %d landings, %.2f s; trunk lean %.1f deg, worst %.1f; the figure %.1f, worst %.1f; shoulders %.1f, worst %.1f; hips over the feet %.3f m, worst %.3f; capsule off the ground %.2f s, longest %.2f s, drop to the ground at most %.2f m)\n", m.flights, m.landings,
                     double(m.air_s), double(m.trunk_lean), double(m.trunk_lean_max), double(m.body_lean), double(m.body_lean_max), double(m.shoulder_tilt), double(m.shoulder_tilt_max),
-                    double(m.hips_off), double(m.hips_off_max));
+                    double(m.hips_off), double(m.hips_off_max), double(m.off_ground_s), double(m.off_ground_longest), double(m.drop_max));
         std::fflush(stdout);
         if (prefix) strip(std::string(prefix) + "_" + sc.name + ".png", fr, set.runtime->skeleton());
     }

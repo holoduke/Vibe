@@ -44,6 +44,10 @@ struct Scenario {
     // the controller's own step-down (0.45 m) and fall; and a grounded flag that drops for `flicker` frames every half second
     float ledge = 0.0f;
     int   flicker = 0;
+    // (2026-12-14, "hills": "when running on steep hills the character is constantly falling") A HILLSIDE as the game's terrain:
+    // slope_deg with ripples (the local slope swings about 20 degrees either way), the capsule kept on it by game_loop.cpp's
+    // terrain rule (snapped up; held down - the sticky snap - within kStepDown 0.45 m while walkable, steeper than 56 degrees not)
+    bool  hill = false;
     // (2026-12-13, "scenewalk") A STORY SCENE'S WALK: no controller - the body is put along a straight line at this speed (m/s), its
     // facing the line's, the velocity and the wish along it, as story.cpp / player_body.cpp hand a scene's `act t walk` to the animator
     float scene_speed = 0.0f;

@@ -26,7 +26,7 @@ struct AirborneParams {
     // walk goes on. (is_flight below; mbricks_player.cpp asks for a landing only in a flight.)
     float jump_speed = 1.0f;          // m/s up
     float flight_min_drop = 0.6f;     // metres from the feet down to the ground
-    float flight_min_time = 0.25f;    // seconds off the ground
+    float flight_min_time = 0.25f;    // seconds off the ground - only where the ground under the feet is not known ("hills", is_flight)
     float reach_time = 0.30f;         // seconds before predicted contact the legs reach down
     float fall_speed_ref = 9.0f;      // m/s of fall at which the "falling" pose is fully in
     float max_scrub_rate = 3.0f;      // frames advance at most this many times the capture's pace
@@ -73,8 +73,16 @@ struct AirborneOutput {
 
 // Off the ground this long, rising this fast, this high over the ground: a flight (a jump or a fall), not a step down.
 inline bool is_flight(float air_time, float vertical_speed, float ground_distance, const AirborneParams& p) {
-    // (a ground distance not known - 1e9: no ground function, a body far off - is no drop: a jump or the time decides)
-    return vertical_speed > p.jump_speed || (ground_distance < 1e8f && ground_distance > p.flight_min_drop) || air_time >= p.flight_min_time;
+    // (2026-12-14, "hills": "when running on steep hills the character is constantly falling") THE GROUND DECIDES WHEN IT IS KNOWN:
+    // with the ground under the feet within flight_min_drop and the body not rising like a jump, it is no flight however long the
+    // capsule has been off the ground - up a hillside past the controller's walkable limit (56 degrees: no sticky snap, pushed
+    // up the face) the capsule is "in the air" for 0.3 - 0.7 s with its feet ON the ground, and the time rule played a fall
+    // over and over (harness hill50/60_up: 2 - 7 flights in 4 s, the drop 0.00 m). The time decides only when the ground is
+    // not known (1e9: no ground function, a body far off). A real fall still flies: the ground falls away past 0.6 m in a
+    // fraction of a second (a 80 cm edge, a cliff, a sprint off a 60-degree face), and a jump rises faster than jump_speed.
+    if (vertical_speed > p.jump_speed) return true;
+    if (ground_distance < 1e8f) return ground_distance > p.flight_min_drop;
+    return air_time >= p.flight_min_time;
 }
 // Seconds until the feet reach the ground, by the controller's gravity. Huge if never.
 float time_to_contact(float ground_distance, float vertical_speed, float gravity);

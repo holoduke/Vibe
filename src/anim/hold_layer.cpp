@@ -44,7 +44,7 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         //  it in a jump - an item that changes, a cup that went from the mouth to the waist in one frame -
         //  moves the hand quickly, never in one frame)
         if (want > 0.0f) {
-            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported;
+            const bool fresh = hold_w_[side] <= 0.0f || !started_ || in.teleported || in.hold_point[side];      // (a pointing hand: the caller's path as it is - "press")
             const float g = fresh ? 1.0f : 1.0f - std::exp(-dt * 0.69314718f / 0.05f);
             auto dir = [&](glm::vec3 from, glm::vec3 to) { const glm::vec3 m = glm::mix(from, to, g); return glm::length(m) > 1e-4f ? glm::normalize(m) : to; };
             hold_grip_[side] = glm::mix(hold_grip_[side], in.hold_grip[side], g);
@@ -85,11 +85,31 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         glm::vec3 n1 = hold_palm_[side] - a1 * glm::dot(hold_palm_[side], a1);
         n1 = glm::length(n1) > 1e-4f ? glm::normalize(n1) : glm::vec3(-sx, 0.0f, 0.0f);
         // the palm's middle is on the grip: the wrist a palm's length back along the fingers, and off the surface
-        const glm::vec3 wrist = hold_grip_[side] - a1 * (H.palm * 0.80f) - n1 * 0.028f;
+        const bool point = in.hold_point[side] && H.finger[0][2] >= 0;
+        glm::vec3 wrist = hold_grip_[side] - a1 * (H.palm * 0.80f) - n1 * 0.028f;
         const glm::vec3 pole(sx * 0.9f, -1.0f, 0.5f);
-        fit_limb(ua, fa, hd, wrist, &pole, true);
         const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1, n1, glm::cross(a1, n1));
         const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
+        glm::quat f_was[4][3], t_was[3];
+        for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) f_was[f][j] = H.finger[f][j] >= 0 ? pose_[size_t(H.finger[f][j])].r : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        for (int j = 0; j < 3; ++j) t_was[j] = H.thumb[j] >= 0 ? pose_[size_t(H.thumb[j])].r : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        if (point) {
+            // ("press") POINTING: the index straight, the others and the thumb a fist; the hand turned as the grip says, and
+            // the wrist where that puts the index FINGERTIP on hold_grip (the hand's turn is fixed in model space, so the tip's
+            // offset from the wrist is too: measured once on the posed hand)
+            for (int f = 0; f < 4; ++f)
+                for (int j = 0; j < 3; ++j)
+                    if (H.finger[f][j] >= 0) pose_[size_t(H.finger[f][j])].r = f == 0 ? glm::angleAxis(0.04f, H.b0) : glm::angleAxis(j == 0 ? 1.45f : j == 1 ? 1.55f : 1.0f, H.b0);
+            for (int j = 0; j < 3; ++j)
+                if (H.thumb[j] >= 0) pose_[size_t(H.thumb[j])].r = glm::angleAxis(-sx * (j == 0 ? 0.70f : 0.0f), H.a0) * glm::angleAxis(j == 0 ? 0.30f : 0.45f, H.b0);
+            fit_limb(ua, fa, hd, wrist, &pole, true);
+            pose_[size_t(hd)].r = glm::normalize(glm::inverse(glm::quat_cast(glm::mat3(model_[size_t(fa)]))) * G);
+            rt.local_to_model(*ctx_, pose_, model_);
+            const int j3 = H.finger[0][2];
+            const glm::vec3 tip = glm::vec3(model_[size_t(j3)][3]) + glm::mat3(model_[size_t(j3)]) * H.tip[0];
+            wrist = glm::vec3(model_[size_t(hd)][3]) + (hold_grip_[side] - tip);
+        }
+        fit_limb(ua, fa, hd, wrist, &pole, true);
         const glm::quat Rf = glm::quat_cast(glm::mat3(model_[size_t(fa)]));
         pose_[size_t(hd)].r = glm::normalize(glm::inverse(Rf) * G);
         // eased: between where the arm was and where the grip wants it
@@ -98,7 +118,10 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         pose_[size_t(fa)].r = steady_mix(hold_blend_[side][1], r_fa, pose_[size_t(fa)].r, s);
         pose_[size_t(hd)].r = steady_mix(hold_blend_[side][2], r_hd, pose_[size_t(hd)].r, s);
         // the fingers round it, the thumb over them
-        if (in.lod < 2) {
+        if (point) {           // (the pointing hand's fingers, eased from the pose's own as the arm is)
+            for (int f = 0; f < 4; ++f) for (int j = 0; j < 3; ++j) if (H.finger[f][j] >= 0) { glm::quat& q = pose_[size_t(H.finger[f][j])].r; q = glm::slerp(f_was[f][j], q, s); }
+            for (int j = 0; j < 3; ++j) if (H.thumb[j] >= 0) { glm::quat& q = pose_[size_t(H.thumb[j])].r; q = glm::slerp(t_was[j], q, s); }
+        } else if (in.lod < 2) {
             const float c = std::clamp(hold_curl_[side], 0.0f, 1.0f) * s;
             static const float kCurl[3] = { 1.05f, 1.30f, 0.85f };
             for (int f = 0; f < 4; ++f)

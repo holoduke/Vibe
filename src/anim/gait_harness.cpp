@@ -66,6 +66,14 @@ std::vector<Scenario> make_scenarios() {
         { "downhill20",     2.0f, 6.0f, -20.0f, k_slope },
         { "downhill25",     2.0f, 6.0f, -25.0f, k_run },
     };
+    // (2026-12-14, "hills") a rippled hillside under the game's terrain rule: up, down and diagonally across, running and sprinting
+    for (int deg : { 20, 30, 35, 40, 50, 60 })      // (50, 60: past the controller's 56-degree walkable limit in places - no sticky snap there)
+        for (const auto& [dir, yaw] : { std::pair{ "up", 0.0f }, std::pair{ "down", kPi }, std::pair{ "across", 0.75f * kPi } })
+            for (const auto& [pace, keys] : { std::pair{ "run", k_run }, std::pair{ "sprint", k_sprint } }) {
+                Scenario sc{ "hill" + std::to_string(deg) + "_" + dir + "_" + pace, 1.0f, 4.0f, float(deg), keys };
+                sc.hill = true; sc.yaw0 = yaw;
+                s.push_back(std::move(sc));
+            }
     for (const auto& [name, h, keys] : { std::tuple{ "kerb20_walk", 0.2f, k_walk }, std::tuple{ "kerb20_run", 0.2f, k_run },
                                          std::tuple{ "rock50_walk", 0.5f, k_walk }, std::tuple{ "rock50_run", 0.5f, k_run },
                                          std::tuple{ "rock80_run", 0.8f, k_run }, std::tuple{ "ledge150_run", 1.5f, k_run } }) {
@@ -130,6 +138,7 @@ struct Ground {
     const std::vector<game::animlab::Pad>* pads = nullptr;
     const std::vector<collision::AABB>* aabbs = nullptr;      // (a ledge scenario: the controller's own boxes)
     float feet_y = 0.0f;
+    bool  hill = false;
 };
 float ground_fn(void* u, float x, float z) {
     const Ground* g = static_cast<const Ground*>(u);
@@ -140,6 +149,7 @@ float ground_fn(void* u, float x, float z) {
         return best > -1e8f ? best : 0.0f;
     }
     if (g->boxes) return game::animlab::floor_at(*g->boxes, *g->pads, x, z, g->feet_y + 0.6f);
+    if (g->hill) return -z * g->tan_slope + 0.45f * std::sin(z * 1.6f) + 0.15f * std::sin(x * 0.9f + z * 0.7f);      // ("hills": ripples - the local slope up to 0.86 steeper or shallower: on a 35 - 40 degree hill patches past the 56-degree walkable limit, as the real terrain has)
     return -z * g->tan_slope;
 }
 float pad_top(const std::vector<game::animlab::Pad>& pads, float x, float z) {      // (internal.h sloped_pad_top)
@@ -218,10 +228,16 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         world.push_back({ glm::vec3(sc.start.x - 5.0f, 0.0f, sc.start.y - 3.0f), glm::vec3(sc.start.x + 5.0f, sc.ledge, sc.start.y + 20.0f) });
         gr.aabbs = &world;
     }
-    const bool ctrl_floor = sc.lab_floor || sc.ledge > 0.0f;      // (the feet drawn from the controller's height)
+    if (sc.hill) {      // (the hillside is the terrain: no boxes - a floor far below for the controller; game_loop.cpp's rule below)
+        gr.hill = true;
+        world = { { glm::vec3(-1e5f, -2001.0f, -1e5f), glm::vec3(1e5f, -2000.0f, 1e5f) } };
+    }
+    const bool ctrl_floor = sc.lab_floor || sc.ledge > 0.0f || sc.hill;      // (the feet drawn from the controller's height)
     const bool has_ground = ctrl_floor || gr.tan_slope != 0.0f;
     game::Player p;
     p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y + sc.ledge, sc.start.y);
+    if (sc.hill) p.position.y = ground_fn(&gr, sc.start.x, sc.start.y) + game::Player::kHalfExtents.y;
+    float off_s = 0.0f, off_run = 0.0f, off_longest = 0.0f, drop_max = 0.0f;      // ("hills": the capsule off the ground)
     p.on_ground = true;
     CharacterAnimator an(set);
     if (opt.matcher) an.tuning.matcher = *opt.matcher;
@@ -267,6 +283,18 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 if (feet_now < h0) { p.position.y = h0 + half; if (p.velocity.y < 0.0f) p.velocity.y = 0.0f; p.on_ground = true; }
                 else if (h0 > -1e8f && was_on_ground && !p.on_ground && p.velocity.y <= 0.5f && feet_now - h0 < 0.45f) {
                     p.position.y = h0 + half; p.velocity.y = 0.0f; p.on_ground = true;
+                }
+            }
+            if (sc.hill) {      // (game_loop.cpp, the terrain: KEEP IN STEP - snapped up; the sticky snap within kStepDown while walkable)
+                constexpr float kHalf = 0.9f, kStepDown = 0.45f, kMinGroundN = 0.55f, kD = 1.0f;
+                const float gx = p.position.x, gz = p.position.z, h0 = ground_fn(&gr, gx, gz);
+                const glm::vec3 nrm = glm::normalize(glm::vec3(-(ground_fn(&gr, gx + kD, gz) - ground_fn(&gr, gx - kD, gz)) / (2.0f * kD), 1.0f,
+                                                               -(ground_fn(&gr, gx, gz + kD) - ground_fn(&gr, gx, gz - kD)) / (2.0f * kD)));
+                const bool walkable = nrm.y > kMinGroundN;
+                const float feet_now = p.position.y - kHalf;
+                if (feet_now < h0) { p.position.y = h0 + kHalf; if (p.velocity.y < 0.0f) p.velocity.y = 0.0f; if (walkable) p.on_ground = true; }
+                else if (walkable && was_on_ground && !p.on_ground && p.velocity.y <= 0.5f && feet_now - h0 < kStepDown) {
+                    p.position.y = h0 + kHalf; p.velocity.y = 0.0f; p.on_ground = true;
                 }
             }
         }
@@ -329,6 +357,10 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.facing_yaw = body_yaw;
         in.aim_yaw = std::clamp(wrap_pi(aim_yaw - body_yaw), -1.55f, 1.55f) * aim_w;
         in.grounded = p.on_ground;
+        if (i >= 0) {      // ("hills")
+            if (!p.on_ground) { off_s += dt; off_run += dt; off_longest = std::max(off_longest, off_run); } else off_run = 0.0f;
+            if (has_ground) drop_max = std::max(drop_max, p.position.y - game::Player::kHalfExtents.y - ground_fn(&gr, p.position.x, p.position.z));
+        }
         if (sc.flicker > 0 && t >= 1.0f && (int(std::lround(t / dt)) % 30) < sc.flicker) in.grounded = false;      // (the flag drops out)
         in.crouch = 0.0f;
         const float S = game::Player::kBodyScale;
@@ -443,6 +475,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     }
     Metrics m = meter.result();
     m.flights = int(flights_now - flights0); m.landings = landings; m.air_s = air_s;
+    m.off_ground_s = off_s; m.off_ground_longest = off_longest; m.drop_max = drop_max;
     return m;
 }
 

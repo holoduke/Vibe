@@ -186,7 +186,7 @@ its local variables and are not self-contained.
 | Where the hands hold the weapon, recoil and reload timing | `WeaponDef` in `src/anim/character_animator.h` |
 | The service pistol as held: its measures, the holster on the hip, the draw (the one WeaponDef the game, the tool and the tests share) | `src/anim/pistol_hold.h` (`anim::pistol::def`) |
 | What a player's body is driven by - the animator's input for the own body and every other player's copy, one path | `src/engine/body_drive.h` (`body_drive::fill`, `tune_frame`, `scene` - a story scene's body); called from `player_body.cpp` and the network's body (`net/net_anim.h`) |
-| Jumps, falls and landings: when the body is in the air at all (a flight, not a step down), which captured flight frame | `src/anim/airborne.h` (`is_flight`: a jump, a drop of over 0.6 m, 0.25 s off the ground), `airborne.cpp`; the `[body] airborne` / `landed` log lines: `player_body.cpp` |
+| Jumps, falls and landings: when the body is in the air at all (a flight, not a step down), which captured flight frame | `src/anim/airborne.h` (`is_flight`: a jump, a drop of over 0.6 m; 0.25 s off the ground only where the ground is not known - "hills"), `airborne.cpp`; the `[body] airborne` / `landed` log lines: `player_body.cpp` |
 | The motion harness: the player's animation driven offline - the real capsule, the body frame, the pace, the lab's floor and scripts - and its numbers | `src/anim/gait_harness.{h,cpp}` (scenarios, `gait::run`), `src/anim/gait_meter.h` (slide, pops, flips, step width, leg spacing, chest roll, flights - over `gait_metrics.h`, the lab's own definitions); the tool `tools/anim/gait_main.cpp` (`vibe_animgait motion`), tests `tests/anim/test_gait.cpp` `[gait]`; docs/animation/lafan.md "Motion" |
 | The animation lab in the game (scripted scenarios, the numbers, the strips) | `src/engine/vk_engine/player/animlab.cpp`; `animlab.h` is what `main.cpp` asks before the engine exists; scripts `game/animlab_script.h`, floor `game/animlab_layout.h`; docs/animation/animlab.md |
 | The cooked locomotion besides the shipped set: LaFAN1 (cooked on the player's machine at the first start), the clean backbone (Bandai Namco), the aimed strafe set | `src/anim/offline/lafan.{h,cpp}` (and `vk_engine/player/lafan_prep.{h,cpp}`: the fetch and the cook at the first start, the loading screen), `src/anim/offline/bandai.{h,cpp}` (`loco_*` clips), `src/anim/offline/strafe_set.{h,cpp}` (`loco_strafe_*`, `kTagStrafe`); docs/animation/lafan.md, locomotion_data.md |
@@ -561,6 +561,12 @@ hooks, tests, known gaps), `architecture.md` the design and status, `performance
   0.6 m, or 0.25 s off the ground); less is a step down and the walk goes on - a step off a 50 cm rock edge, or the grounded
   flag dropping for a few frames, showed a jump's flight pose and the player's MotionBricks landing (a knee bend held about a
   second). The log says `[body] airborne: ...` and `[body] landed ...` for each flight (trigger, grounded flags, drop, place).
+  (2026-12-14, "hills": "when running on steep hills the character is constantly falling") The 0.25 s counts only where the
+  ground under the feet is NOT known: with it known, a drop of over 0.6 m (or a jump) is the only flight. Up a hillside past
+  the controller's walkable limit (game_loop.cpp: 56 degrees over a 2 m sample, no sticky snap) the capsule is pushed up the
+  face and is "off the ground" 0.2 - 0.7 s at a time with its feet on it - harness `hill<deg>_<up|down|across>_<run|sprint>`
+  (a rippled hillside under the game's terrain rule): 2 - 7 flights in 4 s before, none now. Down a 50 / 60-degree face the
+  capsule really leaves the ground (drops of 1 - 3 m: still flights). Tests `[gait][airborne]`.
 - **Every change of source** is hidden by inertialisation (`inertializer.cpp`).
 - **Fitting to the game**: game speed mapped onto the pace the capture sustains in that direction,
   playback rate, stride (a foot beyond the leg's reach leaves the ground), legs turned to the
@@ -15129,6 +15135,15 @@ game's picture only - the bars, the fades to black and white and the title are t
     past 0.5 the matcher went to the crouch takes, and rising from them its search found a LaFAN run take's frame and held
     it 2.7 s - both forearms raised forward after the put-down (VIBE_LOG_SCENE_WALK showed `Crouched_ID` then
     `lafan_run1_s2_id00`). Below 0.5 it stays on the standing idle; the depth is the eye's drop.) Out of order (a put_down with nothing in hand) an act does nothing.
+  - (2026-12-13, agent "press") PRESSING A BUTTON: `act t press <button anchor> [<s>]` (0.9 s, at least 0.3) - standing, the
+    near hand comes up POINTING (index straight, the other fingers and the thumb curled), the fingertip comes in along the
+    button's normal from 10 cm, rests on it 0.15 s from 42 % of the press (the CONTACT: the button lights and does what E
+    does - a place cue, `st::place_cues` press, `tower_press`), goes back out, the arm lets go. Anchors: the tower's
+    `button` lines (`lobby_call`, `car_button_33`, `car_button_L`, `floor_call`, `car33_button_L`, `car33_button_33`). He
+    does not walk or turn to it: stand him first (`tower::press_spot`). Timeline `story_seq.h press_at`; motion
+    `engine/press_motion.h` into the animator's hold layer through the new `CharacterAnimationInput::hold_point` (hold_grip
+    is then the index fingertip's target, no grip spring; `hold_layer.cpp` measures the posed tip and moves the wrist so it
+    lands there); `story.cpp story_player_press` -> `player_body.cpp`. Any body with finger joints (soldier, MetaHuman).
     The hold: the animator's hold layer (`hold_hands` = right, the grip from this body's rest shoulder and arm length -
     the wrist 17 cm out from the shoulder and 7 cm forward, 93 % of the arm down, palm to the thigh, fingers down), plus the new
     `CharacterAnimationInput::hold_lean` (radians, + to his left: the trunk away from the weight, 0.05 rad, eased with the
@@ -17050,6 +17065,20 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
   middle buttons say NOT IN SERVICE. "L" and "33" are lit labels beside the panel's buttons. No buttons in a scene.
   HUM: a stream of the world's sound while riding (motor 50 - 58 Hz with harmonics, the shaft's air rising with speed),
   eased in and out; a chime (the beep) on arrival, a click per button. Nothing new on the wire.
+- **Button anchors, a finger's press and the buttons' lights (2026-12-13, agent "press")** (`engine/tower.h`,
+  `places/tower.cpp`, `engine/press_motion.h`; tests `[press]`). `tower.col` gains `button <name> x y z nx ny nz` - a point
+  on a button's face and its outward normal, on the story lift's (shaft 3) `liftbtn` faces: `lobby_call` (-59.921 1.180
+  -12.860, n +x), `car_button_L` / `car_button_33` (-60.460 1.280 / 1.640 -10.369, n -z), `floor_call` (-59.921 133.180
+  -12.860), `car33_button_L` / `car33_button_33` (-60.460 133.280 / 133.640 -10.369). Added BY HAND at the file's end:
+  `tower_inside.py` does not write them yet - a regenerated `tower.col` must keep them (or the script must emit them).
+  Readers `tower::parse_button_anchors`, `find_button`, `button_of` (the `liftbtn` an anchor sits on), `press_spot` (where
+  to stand: 0.42 m out, 0.22 m to the button's left, facing it). `tower_press(name)` (a scene's finger) and E
+  (`tower_use`) both go to `tower_button(i, by_scene)`: the same doors as before, and the button LIGHTS (`tower::Lamp`: an
+  amber square over its face, one part per button, `tower_parts`): a call (or a car's own-floor button) goes out when its
+  stop's doors stand open, a car's other-floor button when the ride it started is over (seen riding, then not), at most
+  20 s. In a scene the car button also starts the indicators' ride (`scene_car`). A scene that has any `press` for the
+  player's body takes the story lift's doors off his proximity cue (no open within 2.4 m, no shut as he comes in): the
+  buttons open and shut them. Free play: E lights the button; the press motion is not played for E (not done).
 - **Speckle on metal, measured (tower2, AMD / FSR path)**: the highlight-through-the-filter change above did not visibly
   change the lift (pictures `build/trshot/tower2_day_1` vs `tower2_old_day_1`); the larger part is the ONE GLOSSY
   REFLECTION RAY a pixel (`deferred_lighting.frag`, "Ray-traced glossy reflections"), which only Ray Reconstruction

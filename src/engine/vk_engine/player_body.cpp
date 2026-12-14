@@ -18,6 +18,7 @@
 #include "engine/vk_engine/state/people.h"
 #include "engine/fp_body.h"
 #include "engine/carry_bag.h"
+#include "engine/press_motion.h"
 #include "game/story_seq.h"
 #include "engine/vk_engine/state/sway.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
@@ -667,7 +668,12 @@ void VulkanEngine::update_player_body(float dt) {
             carry_bag::apply(in, carry_bag::side_hold(anim_set_), to_model(base + carry_bag::kGrip), m);
         }
     }
-    in.presence = talk_w;      // (standing tall in a talk: anim/posture.h upright_turns - the back straight, the chest open, the chin level)
+    // ("press") ... and a tower button he presses with a finger (`act t press <button>`: engine/press_motion.h)
+    if (glm::vec3 bp(0.0f), bn(0.0f); story_sit) {
+        float u = 0.0f, secs = 0.0f;
+        if (story_player_press(bp, bn, u, secs)) press::apply(in, to_model(bp), dir_to_model(bn), u, secs);
+    }
+    in.presence = talk_w;    // (standing tall in a talk: anim/posture.h upright_turns - the back straight, the chest open, the chin level)
     // (and his eyes on who he talks to: the head goes to the view's line - talk.cpp keeps that on her head - and stays
     //  there, instead of the idle's looking about, at the ground now and then: CharacterAnimator look_layer, weight 4)
     if (talk_w > 0.5f && tps) {

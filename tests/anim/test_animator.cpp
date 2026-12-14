@@ -266,7 +266,7 @@ TEST_CASE("animator: jumps with normal, 2x and 3x airtime never run out of clip"
     }
 }
 
-TEST_CASE("animator: a step down is no flight - only a jump, a drop of over 0.6 m or a quarter second off the ground", "[anim][animator][airborne]") {
+TEST_CASE("animator: a step down is no flight - only a jump, a drop of over 0.6 m or a quarter second off unknown ground", "[anim][animator][airborne]") {
     // (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement" - a step off a 50 cm edge, 0.2 s off
     //  the ground, showed a jump's flight pose; a grounded flag dropping for a few frames did the same)
     fx::SetFixture f;
@@ -282,6 +282,7 @@ TEST_CASE("animator: a step down is no flight - only a jump, a drop of over 0.6 
         in.gravity = 25.0f;
         in.ground_height = [](void* u, float, float) { return -static_cast<const G*>(u)->drop; };
         in.ground_user = &g;
+        if (drop < 0.0f) { in.ground_height = nullptr; in.ground_user = nullptr; }
         for (int i = 0; i < 60; ++i) { in.grounded = true; in.velocity.y = 0.0f; a.update(in); }
         float vy = vy0;
         for (int i = 0; i < air_frames; ++i) { in.grounded = false; in.velocity.y = vy; vy -= in.gravity * in.dt; a.update(in); }
@@ -292,7 +293,10 @@ TEST_CASE("animator: a step down is no flight - only a jump, a drop of over 0.6 
     CHECK(walk_off(0.2f, 8, 0.0f) == 0);        // off a kerb
     CHECK(walk_off(0.0f, 5, 0.0f) == 0);        // the grounded flag dropping for 5 frames on flat ground
     CHECK(walk_off(0.8f, 15, 0.0f) == 1);       // off an 80 cm edge: a fall
-    CHECK(walk_off(0.3f, 20, 0.0f) == 1);       // a third of a second off the ground, however low: a fall
+    // (2026-12-14, "hills": the ground under the feet decides when it is known - a third of a second off the ground with the
+    //  ground 30 cm under the feet is the capsule pushed up a steep face, not a fall; with no ground known the time still does)
+    CHECK(walk_off(0.3f, 20, 0.0f) == 0);
+    CHECK(walk_off(-1.0f, 20, 0.0f) == 1);      // (-1: no ground function - a third of a second off the ground is a fall)
     CHECK(walk_off(0.0f, 30, 7.0f) == 1);       // a jump
 }
 
