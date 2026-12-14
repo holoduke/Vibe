@@ -17309,3 +17309,19 @@ its sky and the stones on it kept all of theirs.
 - `VIBE_NO_STONE_SKY=1` (rm_perf bit 262144): all of the above off - the "before".
 **Measured** (2026-12-14, after the owner closed the game; RTX 4080, his settings, 1280 x 720, scale 0.5; four views per run, ~130 readings each, VIBE_NO_STONE_SKY=1 against on): deferred lighting 0.113 -> 0.117 ms noon, 0.115 -> 0.117 dusk, 0.164 -> 0.164 rain; the stones' pass unchanged; frame sum within noise. **Pictures** `build/trshot/stoneblend_<scree|rockyslope|verge|quarry>_<noon|dusk|rain>_pair.png` (left before, right after): the change is SMALL - the views are open ground, where the horizon factor is near 1; the rocky slope's stones and the quarry's pebbles in rain a little darker and nearer the ground's tone, the verge and the scree nearly identical. A gully view (where the fix bites most) was not shot. Not done: per-stone bent normal beyond the traced occlusion, raised
 ground round big stones, moss by compass side, the stones in the TLAS.
+
+**Round 2 (2026-12-14, the coordinator: "round 1 barely shows")** - `scatter.frag` "STONEBLEND ROUND 2" (carpet stones),
+`ground_contact_ao.glsl`, `deferred_lighting.frag`; all under `VIBE_NO_STONE_SKY=1` for the "before":
+- the lower ~40 % of the part of each stone that stands out of the ground (from its buried share and height) takes the
+  ground's own colour (x0.78, soft gradient) and is darker toward the ground line (x0.62 at the foot);
+- moss on the north side (-z) and in the scan's pits, by the place's damp;
+- from 12 - 30 m the stone's tone moves to the ground's (no x1.18 lift, its saturation) so the carpet's last stones and the
+  ground's drawn pebbles read alike;
+- the ground's contact shade round a stone wider (0.24 m, was 0.16), stronger (3.4, floor 0.22) and the soil there darker
+  (0.75 of the shade into its colour, was 0.5).
+- Tried and left out: lichen spots (hashed cells read as flat yellow facets, a sine pattern as rows of dots). Not done:
+  heaped soil as geometry, extra grit at the foot (the carpet's own pebbles are there).
+- Cost (noon / dusk, five views each): deferred +0.001 ms, the stones' pass +0.00 .. +0.03 ms.
+- Pictures `build/trshot/stoneblend2_<scree|rockyslope|closeup|bank|far>_noon_pair.png`: the close-up and the rocky slope
+  show it clearly - the stones darker and soil-coloured toward their feet, less pale, sitting in the ground; the scree a
+  little; the far quarry and the bank (under it there are no stones in that view - the sky fix shows on none) unchanged.

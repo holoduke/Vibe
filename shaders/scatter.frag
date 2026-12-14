@@ -233,6 +233,26 @@ void main() {
         // (stoneblend: in dry places the ground's dust lies on its up faces - the same colour as the ground round it, so from
         //  afar a stone fades into the ground's tone instead of standing out lighter; damp places keep the moss)
         if (sb_on && hasg) albedo = mix(albedo, gcl * mix(1.0, grain, 0.3), smoothstep(0.6, 0.95, N.y) * (1.0 - vGround.x) * (1.0 - mz) * 0.35);
+        if (sb_on) {
+            // STONEBLEND ROUND 2 (2026-12-14): what makes a stone sit IN the ground, at every distance.
+            float vis_h = max(2.0 * vGround.z * (1.0 - vGround.y), 0.01);       // (how much of it stands out of the ground, m)
+            float rel   = clamp(hg / vis_h, 0.0, 1.0);                          // (0 at the ground line .. 1 at its top)
+            // (1) the lower third: the ground's own colour, soaked up and splashed on, a soft gradient, and in the
+            //     ground's shade - the sky it cannot see down there (the traced occlusion does not see the stone itself)
+            float low = 1.0 - smoothstep(0.0, 0.40, rel);
+            if (hasg) albedo = mix(albedo, gcl * 0.78 * mix(1.0, grain, 0.35), low * 0.65);
+            albedo *= mix(0.62, 1.0, smoothstep(0.0, 0.5, rel));
+            // (3) moss on the north side (-z) and in the grain's pits where the place is damp; lichen on old exposed tops
+            float north = smoothstep(-0.1, 0.7, -N.z) * (1.0 - smoothstep(0.6, 0.95, N.y));
+            float pits  = 1.0 - smoothstep(0.25, 0.55, hgt);
+            float mossk = clamp(vGround.x * 1.4, 0.0, 1.0) * max(north * smoothstep(0.35, 0.65, mn), pits * 0.6) * (1.0 - low * 0.5);
+            albedo = mix(albedo, vec3(0.055, 0.070, 0.030) * mix(1.0, grain, 0.5), mossk * 0.75);
+            // (lichen spots were tried - hashed cells read as flat facets, a sine pattern as rows of dots: left out)
+            // (4) from 15 m out the stone is the ground's tone (the ground's own pebble texture beside it): no lift, no
+            //     extra saturation, so stones and the ground's drawn pebbles read the same where the carpet ends
+            float far_k = smoothstep(12.0, 30.0, vDistToCam);
+            if (hasg) albedo = mix(albedo, mix(albedo, gcl * mix(1.0, grain, 0.5), 0.55) * 0.92, far_k);
+        }
         // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
         float wet = fract(scene.ripple_info.z);
         albedo *= mix(1.0, 0.60, wet);

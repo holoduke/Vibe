@@ -10,13 +10,15 @@
 #ifndef VIBE_GROUND_CONTACT_AO_GLSL
 #define VIBE_GROUND_CONTACT_AO_GLSL
 
-const float kGcaRadius = 0.16;     // m: a pebble's ring to a big stone's skirt
+const float kGcaRadius = 0.24;     // m: a pebble's ring to a big stone's skirt (stoneblend round 2: 0.24, was 0.16 - a skirt of shade round a big stone, the soil heaped and damp at its foot)
 const int   kGcaTaps   = 8;
 
 float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
+    float gca_leaf = (int(scene.rm_perf.x) & 262144) != 0 ? 0.17 : 0.83;      // (VIBE_NO_STONE_SKY=1: round 2 of the stone carpet as it was)
+    float gr = gca_leaf > 0.5 ? kGcaRadius : 0.16;
     vec3  V = normalize(scene.camera_pos.xyz - P);
     vec3  side = normalize(cross(V, abs(V.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    vec4  c0 = pc.prev_vp * vec4(P, 1.0), c1 = pc.prev_vp * vec4(P + side * kGcaRadius, 1.0);
+    vec4  c0 = pc.prev_vp * vec4(P, 1.0), c1 = pc.prev_vp * vec4(P + side * gr, 1.0);
     if (c0.w <= 1e-3 || c1.w <= 1e-3) return 1.0;
     float rpx = length((c1.xy / c1.w - c0.xy / c0.w) * 0.5 * scene.viewport.xy);
     if (rpx < 2.0) return 1.0;
@@ -26,7 +28,6 @@ float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
     float jit = pao_ign(gl_FragCoord.xy + 31.0, f * 2.718 + 3.0);
     // (stoneblend, 2026-12-13: the debris' pebbles, grit and stones are written as "bark" - 1/3 - and were left out; now only
     //  the leaves are. VIBE_NO_STONE_SKY=1: as before)
-    float gca_leaf = (int(scene.rm_perf.x) & 262144) != 0 ? 0.17 : 0.83;
     float occ = 0.0;
     for (int i = 0; i < kGcaTaps; ++i) {
         float t = (float(i) + jit) / float(kGcaTaps);
@@ -42,10 +43,10 @@ float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
         float l  = length(v);
         if (l < 1e-4) continue;
         float c = dot(v, N) / l;
-        occ += max(c - 0.05, 0.0) * (1.0 - smoothstep(kGcaRadius * 0.6, kGcaRadius * 1.4, l));
+        occ += max(c - 0.05, 0.0) * (1.0 - smoothstep(gr * 0.6, gr * 1.4, l));
     }
-    occ *= 2.6 / float(kGcaTaps);
-    return clamp(1.0 - occ, 0.35, 1.0);
+    occ *= (gca_leaf > 0.5 ? 3.4 : 2.6) / float(kGcaTaps);      // (stoneblend round 2: 3.4 and down to 0.22, was 2.6 and 0.35)
+    return clamp(1.0 - occ, gca_leaf > 0.5 ? 0.22 : 0.35, 1.0);
 }
 
 #endif

@@ -1015,7 +1015,7 @@ void dl_main() {
     if (material_id == 3 && cam_dist < 30.0 && (int(scene.rm_perf.x) & 131072) == 0) {
         float gca = mix(ground_contact_ao(world_pos, N, uv), 1.0, smoothstep(20.0, 30.0, cam_dist));
         ao *= gca;
-        albedo *= mix(1.0, gca, 0.5);
+        albedo *= mix(1.0, gca, (int(scene.rm_perf.x) & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
     }
     // The bent direction: the mean open direction, as a turn of the normal away from what the
     // rays found occluded (taken against the mean of all the rays' directions, so that a fully
