@@ -423,6 +423,16 @@ bool parse_lightin(std::string_view line_v, RoomLamp& out) {
         L.night_only = true; r += 5;
         while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
     }
+    if (!std::strncmp(r, "sky", 3) && (r[3] == '\0' || r[3] == ' ' || r[3] == '\t' || r[3] == '\r' || r[3] == '#')) {      // (a window's sky light: by day, a spot - RoomLamp)
+        if (!L.spot() || L.night_only) return false;
+        L.sky = true; r += 3;
+        while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+    }
+    if (!std::strncmp(r, "wash", 4) && (r[4] == '\0' || r[4] == ' ' || r[4] == '\t' || r[4] == '\r' || r[4] == '#')) {      // (a cove's wash: a light sprite, a spot - RoomLamp)
+        if (!L.spot() || L.night_only || L.sky) return false;
+        L.wash = true; r += 4;
+        while (*r == ' ' || *r == '\t' || *r == '\r') ++r;
+    }
     if (*r != '\0' && *r != '#') return false;      // (anything else after the numbers: a mistake - `spot` half written)
     out = L;
     return true;

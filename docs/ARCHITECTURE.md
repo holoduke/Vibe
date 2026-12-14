@@ -17209,6 +17209,24 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
     view: plaza 11.90 -> 11.59 ms, 2 km 11.81 -> 11.70, corridor 11.80 -> 11.56, apartment (day) 11.74 -> 11.62.
   - `tower_far.mesh` was NOT made again: glass is never in a far stand-in, and `vibe_placepack --far` now takes the
     interiors' sets in too (+20 k triangles never seen from 1 km) - a set filter in placepack is the open item.
+  - *Light round (2026-12-14, "towerlight")*: two new last words for a sidecar's `lightin .. spot ..` (`place_package.h`
+    RoomLamp, `package_stream.cpp pkg_stream_room_lights`, `state/lights.h light_list_add_room_spot`; tests `[package]`):
+    **`sky`** - A WINDOW'S SKY LIGHT (a sky portal): on by day only, scaled by (1 - the package's night factor), the sky's
+    hue (`sky_portal_tint`: 60 % of the way from the room white to the sky colour, same luminance), a source 0.5 m round
+    (soft shadows), shadowed through the lamp filter like any lamp. The apartment has five, one 40 cm inside each bay at
+    135.2 m, aimed into the room and down (0.25, -0.6, 0.76), cone 45/80 deg, strength 0.8; its five recessed ceiling
+    lamps are no longer `night` (on by day too). Before, by day the flat was lit by the few bounce rays that found the
+    window: a cave at normal exposure. **`wash`** - A COVE'S WASH: the spot is a light SPRITE (unshadowed, diffuse,
+    summed exactly - no shadow ray, no pick, no grain); 18 under the hall's and corridor's cove (0.3, aimed up and in,
+    60/85 deg) light the ceiling, which read dark by day and night. Cost (RTX 4080, no upscaler, 1280 x 720,
+    `deferred_lighting_main`): apartment by day 1.72 - 1.95 ms, corridor 1.62 - 1.84 ms; RX 9070 XT, FSR: apartment by day 3.05 -> 4.27 ms, corridor by day 3.48 -> 4.02, at night 5.35 -> 5.29, lobby 4.69 -> 4.61 (one run each). Pictures
+    `build/trshot/towerlight_nvb_*` (before) / `towerlight_nva_*` (after), `towerlight_amdb_*` / `towerlight_amda_*`.
+    **The lobby core's black speckle, NOT fixed**: it lies in the glossy core's highlight lobes of the chandeliers'
+    lamps (vertical, so the story's Ray Reconstruction picture showed bands). Found by switches: it stays with every
+    lamp's shadow ray off (`VIBE_TEST_NO_LAMP_SHADOW=1`) and with a normal-variance roughness widening in the G-buffer,
+    and it is the same at 7, 12.5 and 23 h (not the sun). Left: the one glossy reflection ray a pixel against the
+    chandeliers' bright emissive rings (`refl_dn` / Ray Reconstruction), to be shown with `VIBE_REFL_DN=0` and the ring
+    material's glow.
 
 
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")

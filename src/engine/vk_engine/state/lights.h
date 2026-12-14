@@ -117,7 +117,21 @@ void light_list_add(const LightIn& l);
 // (the slots' readers - fog, grass, the ground's passes - have no cone).
 constexpr float kRoomSpotReach = 12.0f;     // (m: a room spot's reach - lights.cpp; mount one no higher than ~10 m over what it lights)
 constexpr float kRoomLampPower = 2.1f;      // (a room lamp's strength 1 -> its light; 3.0 bleached the white walls)
-void light_list_add_room_spot(glm::vec3 pos, float power, glm::vec3 dir, float cos_inner, float cos_outer);
+void light_list_add_room_spot(glm::vec3 pos, float power, glm::vec3 dir, float cos_inner, float cos_outer,
+                              glm::vec3 tint = glm::vec3(1.0f), float size = -1.0f, bool wash = false);      // (tint x the room white; size: the source radius, < 0 the spot's 8 cm; wash: a light sprite - unshadowed, diffuse, summed exactly)
+// A WINDOW'S SKY LIGHT (`lightin .. sky`, "towerlight" 2026-12-14): a sky portal is a big soft source - half a metre round, so
+// the shadows it lays on the floor (a chair, a sofa) are as soft as a window's - and its colour is the sky's HUE at the room
+// lamp's brightness (the luminance stays the strength's: the sky's level is the day's, given by the package's night factor).
+constexpr float kSkyPortalSize = 0.5f;
+inline glm::vec3 sky_portal_tint(glm::vec3 sky) {
+    const glm::vec3 room(1.0f, 0.90f, 0.76f);                                  // (lamp_light's room white)
+    const glm::vec3 w(0.2126f, 0.7152f, 0.0722f);
+    const float ls = glm::dot(sky, w);
+    if (!(ls > 1e-4f)) return glm::vec3(1.0f);
+    const glm::vec3 hue = sky / ls;                                            // (luminance 1)
+    const glm::vec3 t = glm::mix(glm::vec3(1.0f), hue / room, 0.6f);          // (60 % of the way: a north window's light is cool, not blue)
+    return t * (glm::dot(room, w) / glm::dot(room * t, w));                   // (the room white x t has the room white's luminance)
+}
 // The buffer (kFrameOverlap regions; made on first use) - the same as light_port_lamp_buffer().
 VkBuffer light_list_buffer(VmaAllocator a);
 void light_list_destroy(VmaAllocator a);

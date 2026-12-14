@@ -224,6 +224,15 @@ def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
         cyl(H + 'g_metal', (x, y, TOP - 0.012), (x, y, TOP), 0.095, 16)
         cyl(H + 'g_light', (x, y, TOP - 0.016), (x, y, TOP - 0.012), 0.06, 16)
         if i in real: LAMPS_IN.append((x, y, TOP - 0.10, 0.9, 'spot 0 -1 0 34 72'))
+    # THE COVE'S WASH ("towerlight" 2026-12-14; the ceiling read dark by day and night - the downlights shine down, the dark
+    # carpet sends little back): along the long walls, under the cove, a `wash` lamp aimed up and in - a light sprite
+    # (no shadow ray, summed exactly: no grain) that lights the ceiling and the walls' tops as the cove's strip would
+    for x in (TX - 3.0, TX, TX + 3.0, TX + 5.7):
+        LAMPS_IN.append((x, cy1 - 0.15, TOP - 0.20, 0.3, 'spot 0 0.6 0.8 60 85', 'wash'))
+        LAMPS_IN.append((x, cy0 + 0.15, TOP - 0.20, 0.3, 'spot 0 0.6 -0.8 60 85', 'wash'))
+    for y in (11.0, 5.0, -1.0, -7.0, -12.5):
+        LAMPS_IN.append((hx0 + 0.15, y, TOP - 0.20, 0.3, 'spot 0.8 0.6 0 60 85', 'wash'))
+        LAMPS_IN.append((hx1 - 0.15, y, TOP - 0.20, 0.3, 'spot -0.8 0.6 0 60 85', 'wash'))
 
     # SCONCES: a brass plate, an arm, a lit fabric shade (emissive only)
     def sconce(fc, a):
@@ -604,7 +613,11 @@ def apartment_floor():
     # ceiling lamps (recessed, warm), a coat rack by the door
     for (lx, ly) in ((2.0, 4.8), (6.8, 4.4), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
         cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.58), 0.12, 12)
-        LAMPS_IN.append(P(lx, ly, 3.3) + (1.0, "night"))
+        LAMPS_IN.append(P(lx, ly, 3.3) + (1.0,))      # ("towerlight" 2026-12-14: on by day too - the flat was a cave by day)
+    # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm
+    # inside the middle of each of the five bays, aimed into the room and down - the sky seen through the glass
+    for (gx, gz) in ((-57.39, -20.61), (-54.92, -21.42), (-52.45, -22.23), (-49.98, -23.04), (-47.51, -23.85)):      # (game axes)
+        LAMPS_IN.append((gx, -gz, 135.2, 0.8, 'spot 0.25 -0.60 0.76 45 80', 'sky'))
     fb('g_a_wood', (5.6, 0.02, 1.6), (6.8, 0.06, 1.7))
     ZONES_IN.append(('apt', (x0, ay0, Z0), (x1, f1, APT_TOP), 90.0))
     # ---- the anchors of this floor

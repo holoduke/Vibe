@@ -199,6 +199,16 @@ TEST_CASE("packages: a sidecar's lamp inside - all round, or a spot with its axi
     REQUIRE(place_package::parse_lightin("lightin 1 2 3 1 spot 0 -1 0 20 40 night", L)); CHECK(L.night_only); CHECK(L.spot());
     CHECK(!place_package::parse_lightin("lightin 1 2 3 1 nightly", L));
     CHECK(!place_package::parse_lightin("lightin 1 2 3 1 night x", L));
+    // `sky` (2026-12-14, "towerlight"): a window's sky light - a spot only, never with `night`
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 2 spot 0.3 -0.6 0.8 40 80 sky", L)); CHECK(L.sky); CHECK(!L.night_only); CHECK(L.spot());
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 1 spot 0 -1 0 20 40", L)); CHECK(!L.sky);
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 2 sky", L));
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 2 spot 0 -1 0 20 40 night sky", L));
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 2 spot 0 -1 0 20 40 skyward", L));
+    // `wash`: a cove's light sprite - a spot only, alone
+    REQUIRE(place_package::parse_lightin("lightin 1 2 3 0.3 spot 0 0.6 0.8 60 85 wash", L)); CHECK(L.wash); CHECK(!L.sky); CHECK(!L.night_only);
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 0.3 wash", L));
+    CHECK(!place_package::parse_lightin("lightin 1 2 3 0.3 spot 0 1 0 60 85 sky wash", L));
 }
 
 // WHAT THE CHAPEL NEEDED OF THE FORMAT (2026-12-10): a material's `relief` / `ssdm` (a stone wall's depth - every
