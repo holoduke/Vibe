@@ -338,6 +338,13 @@ void VulkanEngine::story_stop(bool skipped) {
         player_.position = feet + glm::vec3(0.0f, game::Player::kHalfExtents.y + 0.03f, 0.0f); prev_player_position_ = player_.position;
         player_.yaw = base + glm::radians(S.seq.handover_yaw); player_.pitch = 0.0f;
         fly_mode_ = false;
+        // (the owner, 2026-12-14: "after intro I don't have the military outfit anymore") - he plays on as the scene's player
+        // actor was dressed (`outfit uniform`: Ritler's field uniform): that becomes his own choice (player_outfit_set)
+        for (size_t i = 0; i < S.live.size(); ++i)
+            if (S.live[i].kind == 4 && !S.seq.actors[i].outfit.empty()) {
+                const bool has = player_outfit_set(S.seq.actors[i].outfit);
+                log::infof("[story] he plays on in his outfit '%s'%s", S.seq.actors[i].outfit.c_str(), has ? "" : " (not on the body he has now)");
+            }
         log::infof("[story] the player plays on at (%.1f, %.1f, %.1f)", double(player_.position.x), double(player_.position.y), double(player_.position.z));
     }
     fly_mode_ = S.saved_fly; holstered_ = S.saved_holster;

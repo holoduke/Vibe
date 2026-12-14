@@ -15502,6 +15502,13 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
   without. Into the car: a half step to the doors' axis while they open (80.1), a short walk straight in from the cut
   (`walk 2.0 1.6 moving`), a turn to the panel inside (82.3). The dark blotches on the lobby's core wall beside the doors
   are still in the call shot after 395ede2d. Recording `build/trshot/intro_r12.mp4`, pictures `story12_s0..6.png`.
+- **Round 13** (2026-12-14): the call is an INSERT now (the owner: "only show the hand. But without the bag") - close on the
+  key from over it, 65 mm (the bag's handles are in the pressing hand, under his fingers). He PLAYS ON IN THE UNIFORM: at
+  the hand-over `story_stop` makes the scene player's `outfit` his own (`player_outfit_set`) - for the session only: no
+  setting stores the outfit (needs a `player_outfit` string in the game settings, read and written in settings.cpp, applied
+  with player_outfit_set at load). "Inside the ground" on floor 33: the ground probe knows no story floor (198.22 his feet,
+  65.55 the probe - the terrain), and the motion planner's ground (`mw.ground`, player_body.cpp) had no floor under it as
+  the pose's has (`job.floor`): it is now clamped to the scene's floor too.
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

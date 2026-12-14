@@ -873,12 +873,15 @@ void VulkanEngine::update_player_body(float dt) {
                 }
             }
             // the ground under a target (stairs, slopes): what a foot there stands on, up to reach_up over the feet
-            struct GroundAt { const VulkanEngine* e; float feet_y; };
+            struct GroundAt { const VulkanEngine* e; float feet_y; float floor; };
             static GroundAt ga_user;
-            ga_user = GroundAt{ this, feet.y };
+            // (2026-12-14, the owner: "when walking outside the elevator, he is inside the ground" - a story scene's floors are not in the
+            //  ground probe: on floor 33 it gave the terrain 132 m below his feet (198.22 / 65.55), and the planner took that for a drop.
+            //  The scene's floor is under his feet, as for the pose below: job.floor)
+            ga_user = GroundAt{ this, feet.y, story_sit ? feet.y - 0.05f : -1e30f };
             mw.ground = [](void* u, float x, float z, float reach_up) {
                 const GroundAt* p = static_cast<const GroundAt*>(u);
-                return p->e->anim_ground_height(x, z, p->feet_y + reach_up - 0.6f);      // (it takes a box up to 0.6 m over feet_y as a floor)
+                return std::max(p->e->anim_ground_height(x, z, p->feet_y + reach_up - 0.6f), p->floor);      // (it takes a box up to 0.6 m over feet_y as a floor)
             };
             mw.ground_user = &ga_user;
             in.base_override = mbricks_player::tick(anim_set_, in, *body_animator_, body_model_, mw, frame_number_);
