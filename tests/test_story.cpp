@@ -569,7 +569,7 @@ TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the i
     const Seq I = parse(read("assets/story/intro.seq"));
     REQUIRE(I.errors.empty());
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
-    for (float cut : { 66.6f, 71.6f, 77.0f, 80.6f, 91.6f, 95.2f }) {
+    for (float cut : { 66.6f, 71.6f, 77.0f, 91.6f, 95.2f }) {      // (80.6: he is stepping into the car then - step_out)
         INFO("cut " << cut);
         CHECK(stance_at(IR, cut + 0.001f).speed > 1.0f);
         CHECK(stance_at(IR, cut - 0.02f).speed > 1.0f);                // ... and was in the shot before

@@ -218,7 +218,7 @@ its local variables and are not self-contained.
 | The airfield (runway, hangar, tower, operations building, gate, fence; its ground, people, based aircraft) | model: `tools/airfield/make_airfield.py`; place and ground: `engine/airfield.h` + `shaders/world_map.glsl wm_airfield` (keep in step); engine: `vk_engine/places/airfield.cpp` - section "The airfield" |
 | The plane spotters' viewpoint at the hill track's end (the food caravan, buying at its counter, the spotters, the parked cars) | a place PACKAGE: `assets/places/spotting/` (made by `tools/spotting/make_spotting.py`: model, sidecar, nav, level block); numbers both sides need: `engine/spotting.h` (tests `[spotting]`); behaviour: `vk_engine/places/spotting.cpp` (E at the counter, the HUD, the one wallet `player_cash()` in `race_game.cpp`); people: `npc_world.cpp` (add_site of the package's nav), roles `Spotter` / `Vendor` and items `Binoculars` / `Camera` (`npc_people.cpp`, `npc_world.cpp` carry::); cars: `jeep.cpp` "THE SPOTTERS' CARS" - section "The airfield round (2026-12-07)" |
 | The signature tune (start / busted / back again; the sets, when each plays, a new tune) | rules `engine/jingle.h`, playing `engine/jingle.cpp`; files `assets/sounds/jingle/set_<n>/`; made by `tools/sound/make_jingle.sh`; tests `[jingle]` - section "The signature tune (2026-12-13)" |
-| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone, the tower, the flashback; letterbox, cards, fades, the scene's light, weather and lens; a standing player, cars, marks) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - sections "Story and cutscenes (2026-12-10)", "The intro, part 2: the tower, the flashback (2026-12-13)", "The intro, round 8", "The intro, round 9", "The intro, round 10" |
+| Story scenes / cutscenes (the intro: the road, the lizard, the bus, the drone, the tower, the flashback; letterbox, cards, fades, the scene's light, weather and lens; a standing player, cars, marks) | scenes: `assets/story/*.seq` (grammar and rules `game/story_seq.h`, the lizard `game/story_lizard.h` + `story_lizard.cpp` (its step and pose), tests `[story]`); engine side `vk_engine/story/story.cpp`, state `state/story.h`; props `tools/story/make_lizard.py` -> `assets/story/lizard/`; music `AudioEngine::music_*` - sections "Story and cutscenes (2026-12-10)", "The intro, part 2: the tower, the flashback (2026-12-13)", "The intro, round 8", "The intro, round 9", "The intro, round 10", "The intro, round 11" |
 | The player's outfit (Ritler's field uniform with his name tape) and a story actor's held head turn (`outfit`, `gaze`) | `VulkanEngine::player_outfit_set` / `player_outfit_now` (player_body.cpp), `mhp::find_outfit`, outfit "uniform" in `tools/character/garments/wardrobe.json` + `patterns/field_jacket.json`, `prints.py` (camo, text), the held look `CharacterAnimator::hold_look` (life_layers.cpp), `game/story_seq.h gaze_at` - section "The player's uniform; a held look (2026-12-11)" |
 | A person's clothes missing at a distance (a garment lost at a level of detail) | the cook: `tools/character/make_mh_people.py collapse_kept` ("THE FAR RULE"), recook with `tools/character/recook_bodies.sh`; the check on the files `engine/mh_people.h worn_cover` / `far_missing`, tests `[farlegs]` - "MetaHuman people, stage 3", bullet "The far rule" |
 | Talking to people (E at the beach-bar keeper: dialogue, film camera, subtitles, choices, the drink served) | words: `assets/world/*.dialog` (format and runner `game/dialog.h`, shots `game/film_shot.h`, tests `[dialog]`); voices and face curves `assets/voice/<who>/` (hers, the player's man `hero` and woman `heroine`; `tools/voice/make_voice.sh`, mouth shaping `engine/face_curve.h`, live face `engine/talk_calm.h`); engine side `vk_engine/people/talk.cpp`, state `state/talk.h`; the person's pose and face `npc_world.cpp` (`talk_person`), held by `npc::World::hold` - section "Talking to people (2026-12-07)" |
@@ -15433,6 +15433,22 @@ is shaft 3 (`tower::kStoryShaft`): landing `@tower -58.4 0.22 11.4`, car 2.95 m 
 - **Weapons**: none in any picture of the recording or the stills; the scene already holsters (`holstered_` true from
   `story_start`, restored by `story_stop`) and draws his body `unarmed`. Restored at the hand-over as he had them.
 - Pictures `build/trshot/story10_s0..14.png`; recording `build/trshot/intro_r10.mp4` (854x480, 104.4 s).
+
+## The intro, round 11: the presses, the counter, the bag set down (2026-12-14, agent "story2")
+
+- **The call** (77.0 - 80.6): he walks straight to `lobby_call`'s press spot (`tower::press_spot`: @tower -59.50 0.22 12.64,
+  facing west), presses it (`act 79.4 press lobby_call`, contact 79.78: the key lights, the doors open - no `lift` cue
+  now); a new lens from the lobby behind his right frames the key, the doors and the indicator over them.
+- **Into the car**: `step_out` through the doors from 80.35 (in motion at the 80.6 cut), a second `step_out` to
+  `car_button_33`'s spot (@tower -60.24 0.22 10.79, facing south), `act 83.7 press car_button_33`; shot 20 is now that press
+  from the car's back corner (his finger and face, 32 mm); the doors are cued shut at 84.4; the indicator insert reads 33
+  on arrival (86.0).
+- **His door** (cued 91.4) stays open as he comes: he no longer walks into a shut door.
+- **The bag**: `act 99.4 put_down @tower -50.43 132.22 21.20 yaw 31` - 0.45 m to his right where he stops by the window;
+  his arms hang after it.
+- **The apartment** is lit by its window alone since the tower's round 3: `exposure 1.0` from 91.6.
+- Pictures `build/trshot/story11_press_lobby.png`, `_press_car`, `_counter33`, `_door`, `_bag`, `_window`; recording
+  `build/trshot/intro_r11.mp4` (-15.2 LUFS, peak -0.8 dBFS).
 
 ## Visual tour fixes, third look: retaining walls at the interchange, the snow's flecks (2026-12-11, agent "terr3")
 

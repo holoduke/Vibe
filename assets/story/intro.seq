@@ -219,10 +219,13 @@ shot 71.6 fill 0.8
 #      ROUND 9 (the owner: the lit car was the subject, not he): from beside the doors against the core wall, 2.5 m from
 #      where he stops, 32 mm, f/2: he walks up toward the lens into the left third, his face to it; the open car only
 #      its light at the right edge.
+#      ROUND 11 (the press; the indicator): he walks to the call key beside the doors, so the lens is no longer there - from
+#      the lobby behind his right, 32 mm: he walks away from it to the key on the core's wall, his finger presses it, the
+#      doors open; the indicator over the doors is in the picture's top.
 shot 77.0 fill 0.7
-  key 77.0 pos @tower -59.65 1.62 12.95  look @tower -57.6 1.50 11.2   mm 32 focus @ritler fstop 2.0
-  key 79.4 pos @tower -59.65 1.62 12.95  look @tower -58.2 2.00 11.0   mm 32 focus @ritler fstop 2.0
-  key 80.6 pos @tower -59.65 1.62 12.90  look @tower -58.4 2.00 11.0   mm 32 focus @ritler fstop 2.0
+  key 77.0 pos @tower -55.4 1.60 14.4   look @tower -59.6 1.60 12.2   mm 32 focus @ritler fstop 2.8
+  key 79.4 pos @tower -55.5 1.60 14.4   look @tower -59.8 2.05 11.9   mm 32 focus @ritler fstop 2.8
+  key 80.6 pos @tower -55.6 1.60 14.3   look @tower -59.9 2.10 11.7   mm 32 focus @ritler fstop 2.8
 # ---- shot 19: IN (35 mm) - from the lobby, square to the lift: he steps into the car; its doors close on him ----
 shot 80.6 fill 0.8
   key 80.6 pos @tower -54.2 1.62 11.9   look @tower -61.35 1.45 11.4   mm 35 focus 5.5 fstop 4
@@ -232,9 +235,11 @@ shot 80.6 fill 0.8
 #      ROUND 9: the car's ceiling light bloomed over his head - the lens is lower and looks level, 40 mm: the ceiling
 #      is out of the top of the picture, 0.35 m in from the doors (their leaf closing crossed the lens) (the tower's light is not touched); the ride a little darker, the corridor more (env)
 env at 83.4 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure -1.0
+#      ROUND 11: the press of 33 - from the car's back corner on his right, 32 mm: his finger on the panel's key, his
+#      face in profile; the doors shut (84.4)
 shot 83.4 fill 1.0
-  key 83.4 pos @tower -60.40 1.86 11.95   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
-  key 84.9 pos @tower -60.43 1.86 11.92   look @tower -61.35 1.82 11.15   mm 40 focus @ritler fstop 2.8
+  key 83.4 pos @tower -61.85 1.80 11.55   look @tower -60.45 1.62 10.50   mm 32 focus 1.5 fstop 2.8
+  key 84.9 pos @tower -61.85 1.80 11.52   look @tower -60.45 1.62 10.50   mm 32 focus 1.5 fstop 2.8
 # ROUND 10 (the places' session: the car's floor indicator counts during the ride - the owner had not seen it): an insert,
 # his eyes' view up at the digits over the car's doors as they count to 33 (40 mm, from before his face)
 shot 84.9 fill 1.0
@@ -253,7 +258,8 @@ shot 86.0 fill 0.8
 #      ROUND 9: it is a pair of leaves that swing in to both sides (tower.doors: hinges at x -54.8 and -53.2); from off the
 #      axis one leaf stood between the lens and him. Now on the doorway's axis: the leaves open away to both sides of the
 #      picture and he walks down the middle toward the lens, which backs off before him.
-env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry
+# (round 11: since the tower's round 3 the apartment by day is lit by the window alone - dark in the default exposure)
+env at 91.6 hour 7.0 sun 7 60 clouds 0.04 haze 2.3 dry exposure 1.0
 shot 91.6 fill 0.8
   key 91.6 pos @tower -54.0 133.65 16.4   look @tower -54.0 133.45 12.0   mm 28 focus @ritler fstop 4
   key 95.2 pos @tower -54.0 133.65 18.8   look @tower -54.0 133.40 14.5   mm 28 focus @ritler fstop 4
@@ -337,19 +343,22 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 65.9 walk 9.7 6.4
   act 71.6 stand @tower -27.4 0.21 0 yaw -90
   act 71.6 walk 9.5 6.0 moving
-  act 77.0 stand @tower -55.2 0.22 11.4 yaw -90
-  act 77.0 walk 3.0 2.1 moving
-# THE PRESS (for the lift's own motion when it lands - `act t press <button anchor> [<s>]`): he stops at 79.1 before the
-# landing's doors of shaft 3; his right finger should press `lobby_call` at 79.2 - 79.5 (the doors answer at 79.4, `lift 3 0`).
-# The floor indicator over those doors is in this shot's picture (above his head, right of the lens's axis).
-#   act 79.2 press lobby_call 0.5
-  act 79.4 lift 3 0
-  act 79.6 gaze 0 18 0.6
-  act 79.9 gaze off 0.3
-  act 80.0 walk 2.95 2.8
-  act 83.4 stand @tower -61.35 0.22 11.4 yaw 90
-  act 83.4 door lift_car close
-  act 83.5 gaze 0 16 0.6
+# ROUND 11 (the press, ae99682f): he walks straight to the call key's press spot (tower::press_spot of `lobby_call`: 0.42 m
+# out from it, 0.22 m to its side - the key a little to his right; @tower -59.50 0.22 12.64, facing west) and stops (79.35);
+# his finger presses it (79.4, contact at 42 % = 79.78: the key lights, the doors open - in a scene with a press the lift
+# no longer opens by itself); he looks up at the indicator, steps sideways in through the doors (`step_out`), turns to the
+# car's panel (press spot of `car_button_33`: @tower -60.24 0.22 10.79, facing south) and presses 33 (83.7, contact 84.08);
+# the doors shut on him (84.4) and the ride counts to 33 by the cut (86.0).
+  act 77.0 stand @tower -56.1 0.22 12.64 yaw -90
+  act 77.0 walk 3.4 2.35 moving
+  act 79.4 press lobby_call
+  act 80.0 gaze 0 18 0.5
+  act 80.5 gaze off 0.3
+  act 80.35 step_out @tower -61.35 0.22 11.4 yaw 90 2.4
+  act 82.85 step_out @tower -60.24 0.22 10.79 yaw 180 0.8
+  act 83.7 press car_button_33
+  act 84.4 door lift_car close
+  act 84.7 gaze 0 16 0.5
   act 85.9 gaze off 0.3
   act 86.0 stand @tower -61.35 132.22 11.4 yaw 90
   act 86.4 door floor_car open
@@ -360,9 +369,9 @@ actor ritler player at @bus 0.82 1.06 0.66 yaw 14 outfit uniform gaze 58 -8
   act 91.6 walk 6.5 4.2 moving
   act 95.2 stand @tower -53.6 132.22 16.8 yaw 31
   act 95.2 walk 5.4 3.8 moving
-# THE BAG SET DOWN in the apartment (the duffel's `put_down`, beside his right foot when he stops by the window, 99.0):
-# waiting for the fix of his forearms after a put-down (they stayed raised forward) - then:
-#   act 99.4 put_down @tower -50.55 132.22 21.6 yaw 31
+# THE BAG SET DOWN in the apartment (round 11, the arms' fix c49625a2): he stops by the window at (-50.82, 21.43) (99.0);
+# the bag goes 0.45 m to his right, beside his right foot, along his way
+  act 99.4 put_down @tower -50.43 132.22 21.20 yaw 31
 actor p1 passenger at @bus -0.85 1.06 -0.2 look 34
 actor p2 passenger at @bus -0.40 1.06 -1.8 look 37
 actor p3 passenger at @bus 0.40 1.06 -1.0 look 43
