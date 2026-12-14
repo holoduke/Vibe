@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1282 hooks.
+1283 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -1201,6 +1201,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_SIT_SHOTS` | `engine/vk_engine/player/seat.cpp` | VIBE_TEST_SIT_SHOTS=<tag>: pictures build/trshot/sit_<tag>_NN_<what>.png of the test's sitting down and getting up (with the HUD) | The player on a seat: chairs, bar stools, sunbeds, towels (2026-12-10, agent "sit"; protocol 53) |
 | `VIBE_TEST_SIZE` | `engine/vk_engine.cpp`, `engine/vk_engine/core/descriptors.cpp`, `main.cpp` |  | Working on it |
 | `VIBE_TEST_SKY_JITTER` | `engine/vk_engine/render/frame.cpp` | VIBE_TEST_SKY_JITTER=1 puts the jitter back (to compare). | Working on it |
+| `VIBE_TEST_SKY_OLD` | `engine/vk_engine/places/package_stream.cpp` | sharp shadows to lose. VIBE_TEST_SKY_OLD=<frame>: the old shadowed lamps until that frame (a before / after). | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
 | `VIBE_TEST_SLEEP` | `engine/vk_engine/player/sleep.cpp` | VIBE_TEST_SLEEP=<frame>: tests - beside the nearest bed, then lies down at that frame | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_TEST_SMOKE_COLD` | `engine/vk_engine/car_smoke.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |
 | `VIBE_TEST_SMOKE_ENGINE` | `engine/vk_engine/car_smoke.cpp` |  | The station's life, round two (2026-11-25, v0.4.0) |

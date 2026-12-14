@@ -1578,8 +1578,15 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
                 w *= 1.0f - P.night;
                 if (w <= 0.01f || !spots || li >= P.room_spots.size() || P.room_spots[li].w < -1.0f) continue;
                 const glm::vec3 ax = glm::normalize(glm::mat3(P.X) * glm::vec3(P.room_spots[li]));
+                // ("aptfix" 2026-12-14, the owner on the RR path: "the light on the wall flickers a bit, mainly opposite the window")
+                // A sky portal is a LIGHT SPRITE, as `wash`: unshadowed, never in the list's random pick, summed exactly. Five
+                // shadowed 0.5 m sources a few metres from a pale wall gave it a soft shadow from a few rays a pixel and a pick
+                // that changed from frame to frame - noise the denoiser could not hold still. A window's daylight has no
+                // sharp shadows to lose. VIBE_TEST_SKY_OLD=<frame>: the old shadowed lamps until that frame (a before / after).
+                static const long long sky_old = [] { const char* e = std::getenv("VIBE_TEST_SKY_OLD"); return e ? std::atoll(e) : -1LL; }();
+                const bool sprite = sky_old < 0 || frame_number_ >= uint64_t(sky_old);
                 light_list_add_room_spot(P.to_chart(glm::vec3(l)), w * kRoomLampPower, ax, P.room_cone_in[li], P.room_spots[li].w,
-                                         sky_portal_tint(last_sky_rgb_), kSkyPortalSize);
+                                         sky_portal_tint(last_sky_rgb_), kSkyPortalSize, sprite);
                 continue;
             }
             if (kind == 3) {      // (`lightin .. wash`: a cove's glow on the ceiling - a light sprite, state/lights.h)

@@ -33,6 +33,61 @@ BTNS = []                                    # (shaft, stop, kind 0 call 1 the c
 def anchor(name, x, y, z, fx, fy): ANCH.append((name, x, y, z, fx, fy))
 
 
+def _solid(g, pts):
+    """A six-sided solid from its eight corners (0..3 one end, 4..7 the other, in the same order round): each face turned
+    to face away from the solid's middle."""
+    c = sum((Vector(p) for p in pts), Vector((0, 0, 0))) / 8.0
+    for f in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+        a, b, cc, d = [Vector(pts[k]) for k in f]
+        n = (b - a).cross(cc - a)
+        if n.dot((a + b + cc + d) / 4.0 - c) < 0.0: a, b, cc, d = d, cc, b, a
+        quad(g, a, b, cc, d)
+
+
+def apt_bay(a0, b0, b1, a1, last):
+    """ONE BAY OF THE APARTMENT'S WINDOW ("aptfix" 2026-12-14; the owner: "one big window - can it be more like a frame?").
+    a0, b0: the pane's foot at its two posts (the spandrel's top), b1, a1: its head (the slab above) - the facade's own
+    quad, which leans with the tower's twist. The glass is THREE PANES, split where the facade's two sunshade blades
+    cross the bay outside (z0 + 2.05 and + 3.05: the shader's windows of the neighbouring bays have that subdivision,
+    one pane per bay between the fins), and on the room's side a bronze frame (g_t_frame, the fins' metal): a mullion
+    7 cm wide and 8 cm deep at each post, transoms 7 cm high and 6 cm deep behind the blades, a head under the ceiling,
+    a bottom rail on the sill, and in the top light an opening sash (a frame inside the frame, a handle). All of it 5 mm
+    behind the glass's plane (never in it). Shell geometry (no set): the glass shows it from outside too."""
+    a0, b0, b1, a1 = Vector(a0), Vector(b0), Vector(b1), Vector(a1)
+    z0, zt = a0.z, a1.z
+    zf = Z0 + 0.0                                           # (the storey's slab: the blades are at zf + 2.05 / 3.05)
+    def L(foot, head, z): return foot + (head - foot) * ((z - z0) / (zt - z0))
+    t = (b0 - a0); t.z = 0.0; t.normalize()
+    nin = Vector((t.y, -t.x, 0.0))
+    if nin.dot(Vector((TX, TY, 0.0)) - Vector((a0.x, a0.y, 0.0))) < 0.0: nin = -nin
+    cuts = [z0, zf + 2.075, zf + 3.075, zt]
+    for k in range(3):                                      # the panes
+        quad2('g_t_glass', L(a0, a1, cuts[k]), L(b0, b1, cuts[k]), L(b0, b1, cuts[k + 1]), L(a0, a1, cuts[k + 1]))
+    G_ = 'g_t_frame'
+    def piece(u0, u1, za, zb, d0, d1):
+        """A bar from u0 to u1 metres along the bay (from post a), za..zb high, d0..d1 in from the glass."""
+        pts = []
+        for z in (za, zb):
+            for (u, d) in ((u0, d0), (u1, d0), (u1, d1), (u0, d1)):
+                base = L(a0, a1, z) + (L(b0, b1, z) - L(a0, a1, z)) * (u / W)
+                pts.append(base + nin * d)
+        _solid(G_, [pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[7]])
+    W = (b0 - a0).length
+    zlo, ztop = z0 - 0.01, APT_TOP + 0.02                  # (into the sill's ledge and through the ceiling: no face in theirs)
+    piece(-0.035, 0.035, zlo, ztop, 0.005, 0.085)           # the mullion at post a
+    if last: piece(W - 0.035, W + 0.035, zlo, ztop, 0.005, 0.085)
+    piece(0.0, W, zlo, z0 + 0.06, 0.005, 0.065)             # the bottom rail
+    for zc in (zf + 2.075, zf + 3.075):                     # the transoms
+        piece(0.0, W, zc - 0.035, zc + 0.035, 0.005, 0.065)
+    piece(0.0, W, APT_TOP - 0.07, ztop, 0.005, 0.07)        # the head
+    # the top light's opening sash: its frame 4 cm, 2 cm proud of the frame's plane, a lever at its foot's middle
+    s0, s1 = zf + 3.11, APT_TOP - 0.07
+    m = 0.06
+    piece(0.035 + m, W - 0.035 - m, s0, s0 + 0.04, 0.005, 0.045); piece(0.035 + m, W - 0.035 - m, s1 - 0.04, s1, 0.005, 0.045)
+    piece(0.035 + m, 0.075 + m, s0, s1, 0.005, 0.045); piece(W - 0.075 - m, W - 0.035 - m, s0, s1, 0.005, 0.045)
+    piece(0.5 * W - 0.06, 0.5 * W + 0.06, s0 + 0.005, s0 + 0.025, 0.045, 0.06)
+
+
 def post(k, z): return plan(z)[16 + k][0]    # the north face's post k at height z
 
 
@@ -53,7 +108,9 @@ def lift_car(k, zb, st, stop):
     box(st + 'g_l_panel', (xb, y0, fz), (xb + 0.04, y0 + 2.2, fz + 2.41))                           # back
     box(st + 'g_l_panel', (xb, y0, fz), (xf - 0.28, y0 + 0.04, fz + 2.41))                          # sides
     box(st + 'g_l_panel', (xb, y0 + 2.16, fz), (xf - 0.28, y0 + 2.2, fz + 2.41))
-    box(st + 'g_ceiling', (xb, y0, fz + 2.41), (xf, y0 + 2.2, fz + 2.45))
+    # (on floor 33 the ceiling stops at the hall wall: its underside and the wall's lintel over the doorway were one plane
+    #  - "aptfix" 2026-12-14, a flicker over the doors; the lobby's car has no lintel there, only the slab 18 cm higher)
+    box(st + 'g_ceiling', (xb, y0, fz + 2.41), (xf - (0.2 if st else 0.0), y0 + 2.2, fz + 2.45))
     box(st + 'g_l_ceil', (xb + 0.6, y0 + 0.5, fz + 2.39), (xf - 0.8, y0 + 1.7, fz + 2.41))           # a lit ceiling panel (tower2: a soft diffuser, not a flare over his head in the scene)
     box(st + 'g_l_mirror', (xb + 0.04, y0 + 0.25, fz + 0.95), (xb + 0.05, y0 + 1.95, fz + 2.25))    # the mirror
     for (a, b) in (((xb + 0.10, y0 + 0.15), (xb + 0.10, y0 + 2.05)), ((xb + 0.3, y0 + 0.10), (xf - 0.6, y0 + 0.10)), ((xb + 0.3, y0 + 2.10), (xf - 0.6, y0 + 2.10))):
@@ -334,6 +391,14 @@ def apartment_floor():
         cur = lo
         for gp in sorted(gaps):
             a, b = gp[0], gp[1]; gh = gp[2] if len(gp) > 2 else 2.1
+            # THE THRESHOLD ("aptfix" 2026-12-14; the owner: "a small gap between the floor of the room and the corridor - you
+            # can see through it"): the carpet ends at the wall's face, the room's floor at its other face, and under a
+            # doorway nothing was built across the wall's 20 cm - a slot to the void below. An oak saddle spans the wall
+            # and 3 cm of each floor, 4 mm proud (never in a floor's plane), down to the slab's foot. (Not under a lift's
+            # doorway: the car's floor runs under the wall there.)
+            if gh <= 2.2:
+                if axis == 'y': box(H + 'g_a_wood', (x0 - 0.03, a, Z0 - 0.3), (x1 + 0.03, b, FLZ + 0.004))
+                else: box(H + 'g_a_wood', (a, y0 - 0.03, Z0 - 0.3), (b, y1 + 0.03, FLZ + 0.004))
             if axis == 'y':
                 box(H + 'g_h_wall', (x0, cur, FLZ), (x1, a, z1), col=True); box(H + 'g_h_wall', (x0, a, FLZ + gh), (x1, b, z1), col=True)
             else:
@@ -345,7 +410,7 @@ def apartment_floor():
     wall(hx0 - T, hy0, hx0, hy1, [(LIFT_Y[k], LIFT_Y[k] + 2.2, 2.41) for k in LIFT_ON])      # (a lift's doorway is 2.41 m high)
     wall(hx0 - T, hy0 - T, hx1 + T, hy0, [(hx0 + 1.2, hx0 + 2.2)], 'x')                              # its south end: the stair door (locked)
     wall(hx1, hy0, hx1 + T, cy0, [(-9.5, -8.5), (-3.5, -2.5), (2.5, 3.5)])                           # its east wall: three flats' doors (locked)
-    wall(hx0 - T, hy1, cx1 + T, hy1 + T, [(TX - 2.8, TX - 1.2)], 'x')                                # the north wall: Ritler's door (1.6 m: a pair of leaves - through 1.2 m the navmesh's walker, 35 cm round on 20 cm cells, does not pass)
+    wall(hx0 - T, hy1, cx1 + T, hy1 + T, [(TX - 2.88, TX - 1.12, 2.18)], 'x')                       # (the opening is the frame's outside since "aptfix": its jambs' and head's faces lay in the wall's ends and lintel - the flicker round the door)                                # the north wall: Ritler's door (1.6 m: a pair of leaves - through 1.2 m the navmesh's walker, 35 cm round on 20 cm cells, does not pass)
     wall(cx0 + T, cy0 - T, cx1 + T, cy0, [(TX - 0.5, TX + 0.5), (TX + 4.0, TX + 5.0)], 'x')          # the corridor's south wall: two more flats
     wall(cx1, cy0, cx1 + T, cy1, [(11.1, 12.1)])                                                     # its east end: a service door
     # the doors: frames of the kit; every one but Ritler's is locked (a neighbour's flat: nothing is built behind it)
@@ -355,7 +420,7 @@ def apartment_floor():
     room_door(H, 'steel', LOCKED, cx1 + 0.1, 11.1, FLZ, 90.0, 1.0, 2.1, -100.0, 'steel')
     put_pair('room', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')              # RITLER'S: a pair that opens into the flat
     for (a, b, za, zb) in ((TX - 2.88, TX - 2.8, FLZ, FLZ + 2.18), (TX - 1.2, TX - 1.12, FLZ, FLZ + 2.18), (TX - 2.88, TX - 1.12, FLZ + 2.1, FLZ + 2.18)):
-        box(H + 'g_a_wood', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb))                              # its frame
+        box(H + 'g_a_wood', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb), col=(zb - za > 1.0))          # its frame (the jambs collide: the wall's boxes stop at them)
     # number plates, a brass strip at hand height, cove lights, a console table and a plant pot by the lifts
     for (n, x, y, f) in (('3301', hx1 - 0.01, -9.0 + 0.9, 'W'), ('3302', hx1 - 0.01, -3.0 + 0.9, 'W'), ('3303', hx1 - 0.01, 3.0 + 0.9, 'W')):
         text(H + 'g_t_brass', n, 0.11, (x, y, FLZ + 1.55), f, depth=0.01)
@@ -404,9 +469,31 @@ def apartment_floor():
     def fb(g, a, b, col=False): box(A + g, P(*a), P(*b), col)
     # the kitchen corner: an L of cabinets along the south and west walls, a stone top, a hob, a sink, wall cabinets,
     # a tall fridge, a breakfast bar with two stools
-    fb('g_a_dark', (0.05, 0.05, 0.1), (3.5, 0.65, 0.88), True); fb('g_t_marble', (0.03, 0.03, 0.88), (3.54, 0.69, 0.92))
+    # (the south run with its sink - "aptfix" 2026-12-14, the owner: "no sink hole and the tap is wrongly oriented": the sink
+    #  was a steel slab on the top and the tap stood at the FRONT with its spout toward the wall. Now the top is cut round
+    #  a recessed basin (22 cm deep, a drain, a rim), the cabinet under it is lower, the tap stands at the back edge)
+    SX0, SX1, SY0, SY1, SB = 2.62, 3.18, 0.17, 0.55, 0.70                                               # the basin's hole, its bottom
+    collide(P(0.05, 0.05, 0.1), P(3.5, 0.65, 0.88))
+    fb('g_a_dark', (0.05, 0.05, 0.1), (SX0 - 0.02, 0.65, 0.88)); fb('g_a_dark', (SX1 + 0.02, 0.05, 0.1), (3.5, 0.65, 0.88))
+    fb('g_a_dark', (SX0 - 0.02, 0.05, 0.1), (SX1 + 0.02, 0.65, SB - 0.04))
+    fb('g_t_marble', (0.03, 0.03, 0.88), (SX0, 0.69, 0.92)); fb('g_t_marble', (SX1, 0.03, 0.88), (3.54, 0.69, 0.92))
+    fb('g_t_marble', (SX0, 0.03, 0.88), (SX1, SY0, 0.92)); fb('g_t_marble', (SX0, SY1, 0.88), (SX1, 0.69, 0.92))
+    fb('g_metal', (SX0, SY0, SB - 0.012), (SX1, SY1, SB))                                               # the basin: its bottom, four walls
+    for (a, b) in (((SX0, SY0), (SX0 + 0.01, SY1)), ((SX1 - 0.01, SY0), (SX1, SY1)), ((SX0, SY0), (SX1, SY0 + 0.01)), ((SX0, SY1 - 0.01), (SX1, SY1))):
+        fb('g_metal', (a[0], a[1], SB), (b[0], b[1], 0.92))
+    for (a, b) in (((SX0 - 0.015, SY0 - 0.015), (SX1 + 0.015, SY0)), ((SX0 - 0.015, SY1), (SX1 + 0.015, SY1 + 0.015)),
+                   ((SX0 - 0.015, SY0), (SX0, SY1)), ((SX1, SY0), (SX1 + 0.015, SY1))):
+        fb('g_metal', (a[0], a[1], 0.92), (b[0], b[1], 0.926))                                          # the rim, a lip on the stone
+    smx, smy = 0.5 * (SX0 + SX1), 0.5 * (SY0 + SY1)
+    cyl(A + 'g_metal', P(smx, smy, SB), P(smx, smy, SB + 0.003), 0.045, 16); cyl(A + 'g_black', P(smx, smy, SB + 0.003), P(smx, smy, SB + 0.005), 0.03, 16)      # the drain
+    # the tap at the back edge, its spout over the basin's middle: a base, a column, an arm forward, the outlet down, a lever
+    cyl(A + 'g_metal', P(smx, 0.11, 0.92), P(smx, 0.11, 0.935), 0.03, 12)
+    cyl(A + 'g_metal', P(smx, 0.11, 0.935), P(smx, 0.11, 1.22), 0.014, 10)
+    cyl(A + 'g_metal', P(smx, 0.11, 1.21), P(smx, smy - 0.02, 1.21), 0.011, 8)
+    cyl(A + 'g_metal', P(smx, smy - 0.02, 1.21), P(smx, smy - 0.02, 1.16), 0.011, 8)
+    cyl(A + 'g_metal', P(smx, 0.11, 1.05), P(smx + 0.09, 0.11, 1.08), 0.006, 6)
     fb('g_a_dark', (0.05, 0.65, 0.1), (0.65, 2.6, 0.88), True); fb('g_t_marble', (0.03, 0.69, 0.88), (0.69, 2.62, 0.92))
-    fb('g_black', (1.4, 0.12, 0.92), (2.2, 0.6, 0.93)); fb('g_metal', (2.6, 0.14, 0.905), (3.2, 0.58, 0.925)); fb('g_metal', (2.86, 0.52, 0.92), (2.9, 0.56, 1.2))
+    fb('g_black', (1.4, 0.12, 0.92), (2.2, 0.6, 0.93))
     fb('g_a_dark', (0.05, 0.05, 1.5), (3.5, 0.4, 2.2)); fb('g_metal', (1.4, 0.05, 1.42), (2.2, 0.5, 1.5))
     fb('g_metal', (0.05, 2.62, 0.02), (0.75, 3.34, 1.95), True); fb('g_black', (0.75, 2.7, 0.9), (0.77, 2.74, 1.5))
     fb('g_a_wood', (1.7, 1.9, 0.9), (3.3, 2.55, 0.96)); fb('g_a_dark', (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
@@ -428,7 +515,6 @@ def apartment_floor():
     cyl(A + 'g_metal', P(1.5, 0.70, 0.70), P(2.1, 0.70, 0.70), 0.012, 8)
     for (hx_, hy_, hr) in ((1.6, 0.26, 0.09), (2.0, 0.26, 0.07), (1.6, 0.47, 0.07), (2.0, 0.47, 0.09)):
         cyl(A + 'g_metal', P(hx_, hy_, 0.93), P(hx_, hy_, 0.934), hr, 16); cyl(A + 'g_black', P(hx_, hy_, 0.934), P(hx_, hy_, 0.936), hr * 0.6, 12)
-    cyl(A + 'g_metal', P(2.88, 0.54, 1.2), P(2.88, 0.36, 1.2), 0.012, 8); cyl(A + 'g_metal', P(2.88, 0.36, 1.2), P(2.88, 0.36, 1.14), 0.012, 8)
     fb('g_black', (0.75, 2.62, 1.24), (0.758, 3.34, 1.26))                                               # the fridge: two doors
     for (za, zb) in ((0.30, 1.15), (1.40, 1.82)):
         cyl(A + 'g_metal', P(0.80, 2.70, za), P(0.80, 2.70, zb), 0.012, 8)

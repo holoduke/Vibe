@@ -128,7 +128,7 @@ def shaft():
             # the pane: from the spandrel's top to the slab above. uv = (half a bay a room's width, the floor)
             u0, u1 = i * 0.5, i * 0.5 + 0.5
             if f == APT_F and i in APT_BAYS:      # (the apartment's bays: real glass, a room behind it - tower_inside.py)
-                quad2('g_t_glass', Am[i][0], Am[j][0], B[j][0], B[i][0])      # (tinted as the drawn panes: place.pkg g_t_glass)
+                apt_bay(Am[i][0], Am[j][0], B[j][0], B[i][0], i == max(APT_BAYS))      # (tinted glass as the drawn panes - place.pkg g_t_glass - in three panes and a bronze frame, "aptfix")
             else:
                 quv('g_t_window', [Am[i][0], Am[j][0], B[j][0], B[i][0]], [(u0, f + 0.24), (u1, f + 0.24), (u1, f + 1.0), (u0, f + 1.0)])
             # the spandrel: a band 10 cm proud, with its top and bottom

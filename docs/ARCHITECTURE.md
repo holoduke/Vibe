@@ -17279,6 +17279,36 @@ floor and enters his apartment." - and "the tower as home". All of it is the pla
     are untouched). Pictures (RR, the scene replayed: `VIBE_STORY=intro VIBE_STORY_AT=76.5 VIBE_STORY_SHOTS=78.5,80.2,81.2,82.2`):
     before `build/trshot/story12_s1` / `_s2` / `_s3`, after `towerlight3_after_s0` .. `_s3`: crisp sun bands, a thin
     stippled fringe left. Cost: the ray count is the same (lobby `deferred_lighting_main` 0.60, `light_vis` 0.16 ms).
+  - *The apartment's door, window and sink (2026-12-14, "aptfix")*; the owner, playing in the flat: a gap at the door, a
+    flickering door frame, "one big window", a sink with no hole and a tap the wrong way, the wall opposite the window
+    flickering. All in `tools/tower/tower_inside.py` (+ one call in `make_tower.py shaft`) and the package made again:
+    - **The gap**: under every doorway of floor 33 nothing spanned the wall's 20 cm - the carpet ends at one face, the
+      flat's floor at the other, and the kit's own threshold is 12 cm deep (none under Ritler's pair: no kit frame). Now
+      `wall()` lays an oak SADDLE under each doorway (not a lift's - the car's floor runs under the wall there): across
+      the wall and 3 cm onto each floor, 4 mm proud (in no floor's plane), down to the slab's foot. Not a collider.
+    - **The flicker round the door**: Ritler's hand-made frame stood INSIDE the wall's opening, so its jambs' inner
+      faces lay in the wall's end faces and its head's underside in the lintel's - the same planes, the same way round:
+      z-fighting. The wall's opening is now the frame's outside (TX-2.88 .. TX-1.12, 2.18 m) and the jambs collide in its
+      place. The same fault over both lift doors on floor 33: the car's ceiling ran under the hall wall's lintel (one
+      plane at 2.41 m) - it now stops at the wall. The corridor's other casings, the kit frames and the lift fronts' brass
+      have no shared plane (checked by their numbers).
+    - **The window** (`apt_bay`): each of the five bays is three panes of the tinted glass, split where the facade's two
+      sunshade blades cross it outside (+2.075 / +3.075 m over the slab: the drawn windows of the other bays are one pane
+      a bay between the fins, cut by the same blades), and on the room's side a bronze frame (`g_t_frame`): a mullion at
+      each post (7 x 8.5 cm), two transoms and a head (7 cm, 6 cm deep), a bottom rail on the oak sill, and an opening
+      sash with a lever in the top light. All of it follows the bay's leaning quad (the twist) and stands 5 mm behind the
+      glass's plane. Shell geometry (no set): +650 triangles, seen through the glass from outside too.
+    - **The sink**: the stone top is cut round a steel basin 56 x 38 cm, 22 cm deep (a bottom, four walls, a lip on the
+      stone, a drain), the cabinet under it is lower; the tap stands at the back edge, its arm and outlet over the basin's
+      middle (it stood at the front pointing at the wall). The cabinet run's collider is the one box it was.
+    - **The wall opposite the window** (`package_stream.cpp`, the `sky` kind): the five sky portals are LIGHT SPRITES now
+      (as `wash`: no shadow ray, not in the list's random pick, summed exactly). Shadowed 0.5 m sources a few metres from a
+      pale wall gave it a soft penumbra of a few rays a pixel plus a pick that changed per frame - noise Ray
+      Reconstruction could not hold still. A window's daylight loses no sharp shadow by it. Without the shadow ray a sky
+      portal also reaches through the flat's south wall into the corridor by day (12 m reach, the cone's edge): a faint
+      cool tint on the corridor's floor by the north wall. `VIBE_TEST_SKY_OLD=<frame>`: the old shadowed portals until
+      that frame (a before / after in one run).
+    - Anchors, buttons, colliders' count (226 -> 228: the two jambs) and the navmesh's walkable floor are as they were.
 
 
 ## Gunfire's look and reloading (2026-12-13, agent "gunfx")
