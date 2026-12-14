@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1294 hooks.
+1297 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |
 |---|---|---|---|
@@ -98,7 +98,9 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_COCKPIT_LEVEL` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
 | `VIBE_COMMUTERS` | `engine/vk_engine/npc_world.cpp` | 250 since 2026-12-10: a quarter of them drive to the shopping centre; 220 before | The commuters: cars that drive to the tower, park, and go in (2026-12-01) |
 | `VIBE_COOK_CONTACT_TRACE` | `anim/offline/raw_clip.cpp` | diagnosis: what the rule saw in this foot | Character animation (`src/anim`, `docs/animation/`) |
+| `VIBE_CRASH_NO_CAGE7` | `engine/vk_engine/jeep.cpp` | VIBE_CRASH_NO_CAGE7=1: a struck car gets no beam cage of its own - its dent by the top-up blow (crashes round 6) | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_CRASH_OLD` | `engine/cage_car.cpp`, `engine/car_deform.cpp`, `npc/car_slide.h` | VIBE_CRASH_OLD=1 one load everywhere) | Crashes that crumple and stick: bounce by speed, braked slides, buckled panels, bent inner parts (2026-12-12) |
+| `VIBE_CRASH_OLD_RAMP` | `engine/cage_car.cpp` | VIBE_CRASH_OLD_RAMP=1: no front structure in a car-to-car contact - the crushed-metal ramp everywhere, as round 6 | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_CRASH_RAMP` | `engine/cage_car.cpp` | VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 0 none) - crashes round 4; round 6: 0.6 (31 degrees) the default, 1 before -... | Crashes round 4: the struck car is a body of finite mass, the crush takes time (2026-12-14, agent "crash4") |
 | `VIBE_CROWD_CAM` | `engine/vk_engine/npc_world.cpp` | VIBE_CROWD_CAM | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
 | `VIBE_DEBRIS_OLD` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Walking, glass, debris, the control house's path (2026-11-27) |
@@ -246,7 +248,8 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_LOG_CORPSE_OBST` | `engine/vk_engine/people/ragdoll.cpp` |  | Weapons, deaths, aircraft, the rocket on the network (2026-11-27) |
 | `VIBE_LOG_CORPSE_WATER` | `engine/vk_engine/people/ragdoll.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
 | `VIBE_LOG_CPU_STALL` | `engine/cpu_prof.cpp` | VIBE_LOG_CPU_STALL=<ms>: list a frame whose one frame-thread section took that long (GPU waits and workers not counted) | Video memory and RAM, and loading stalls (2026-12-05) |
-| `VIBE_LOG_CRASH4` | `engine/vk_engine/jeep.cpp` | VIBE_LOG_CRASH4=1: the driven car frame by frame for 1.5 s after its first blow (crashes round 4: speed, g, pitch, roll, the struck car) | Crashes round 4: the struck car is a body of finite mass, the crush takes time (2026-12-14, agent "crash4") |
+| `VIBE_LOG_CRASH4` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/net/multiplayer.cpp` | VIBE_LOG_CRASH4=1: the driven car frame by frame for 1.5 s after its first blow (crashes round 4: speed, g, pitch, roll, the struck car) | Crashes round 4: the struck car is a body of finite mass, the crush takes time (2026-12-14, agent "crash4") |
+| `VIBE_LOG_CRASH7` | `engine/vk_engine/jeep.cpp` | VIBE_LOG_CRASH7=1: every frame, every car the driven car's cage has as a body of finite mass (crashes round 7) | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_LOG_CRASHFX` | `engine/vk_engine/car_crashfx.cpp` | every crash-spectacle event (wheel off, pane, fire), the cost every 300 frames | Crash spectacle: wheels off, glass, sparks, engine fires (2026-12-05) |
 | `VIBE_LOG_CROSSINGS` | `engine/vk_engine/places/crossings.cpp` | VIBE_LOG_CROSSINGS=1: every 30 s a line per crossing that was used - walked over, cars held, the longest waits, stuck | Kestrel Court's traffic, lights and crossings (2026-12-10, agent "cross") |
 | `VIBE_LOG_CROWD` | `engine/vk_engine/npc_world.cpp` | VIBE_LOG_CROWD | The crowd: running from shots, hiding, gathering round a body (2026-12-01) |
@@ -727,7 +730,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_NO_STEPS` | `engine/vk_engine/core/game_loop.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_NO_STONE_CARPET` | `engine/stone_carpet.h` | VIBE_NO_STONE_CARPET=1: no GPU stone carpet on rocky ground (2026-12-13; the "before" pictures) | The open ground close up, round 7: the stone carpet (2026-12-13, agent "stones2") |
 | `VIBE_NO_STONE_SKY` | `engine/vk_engine/core/descriptors.cpp` | VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' ble... | Stones blend with the ground: sky light, contact shade, dust and rain (2026-12-14, agent "stoneblend") |
-| `VIBE_NO_STONY_BANKS` | `engine/vk_engine/nature/plant_gpu.cpp` | VIBE_NO_STONY_BANKS=1: no stony band along the streams (grass to the water, as before 2026-12-14) | Stony stream banks (2026-12-14, agent "riverbank") |
+| `VIBE_NO_STONY_BANKS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/vk_engine/terrain/terrain_textures.cpp` | VIBE_NO_STONY_BANKS=1: no stony band along the streams (grass to the water, as before 2026-12-14) | Stony stream banks (2026-12-14, agent "riverbank") |
 | `VIBE_NO_STREAM_BOULDERS` | `engine/vk_engine/nature/rock_formations.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_NO_STREAM_RELIEF` | `engine/vk_engine/water/water_fx.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | Water round of 2026-11-27: the stream's edge, a longer stream, relief, the sea's waves, a falling river, waterfalls |
 | `VIBE_NO_STREAM_SEAM_FIX` | `engine/vk_engine/water/water_wet.cpp`, `engine/water_course.cpp` | water_course.glsl wc_stream_at: the segment by reach, not by distance | Shores: bank strip, shore kit, calm margins; shaded grass; the stream's seam (2026-11-26, night 2) |
@@ -1085,7 +1088,7 @@ file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of t
 | `VIBE_TEST_GUNSFX` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX=<frame>: the gunshot demonstration from that frame - bursts at 10, 80 and 400 m from where the player stands, then (VIBE_TEST_GUNSFX_HILLS=<... | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_GUNSFX_HILLS` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_HILLS=<x>,<z>[,<yaw>]: where the demonstration's hills part is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
 | `VIBE_TEST_GUNSFX_OPEN` | `engine/vk_engine/player/gun_audio.cpp` | VIBE_TEST_GUNSFX_OPEN=<x>,<z>[,<yaw>]: where the demonstration's first part (open land) is heard | Weapon sounds: gunshots by distance and surroundings, bullets going past (2026-12-11, agent "gunsfx") |
-| `VIBE_TEST_HIDE` | `engine/window.cpp` | VIBE_TEST_HIDE=1 keeps it out of sight: never shown; it keeps its size, so the picture is drawn as always. | LAN: what each player is told (2026-12-13, agent "netint"; protocol 57 - and 60: "The second round" at its end) |
+| `VIBE_TEST_HIDE` | `engine/window.cpp` | VIBE_TEST_HIDE=1 keeps it out of sight: never shown; it keeps its size, so the picture is drawn as always. | Crashes round 7: front structures, struck cars with cages of their own, what rolls a car, damage from bent mounts (2026-12-14, agent "crash6") |
 | `VIBE_TEST_HIGHWAY_RIDE` | `engine/vk_engine/places/highway_furniture.cpp` |  | Levels of detail and shader builds |
 | `VIBE_TEST_HIT_BURST` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
 | `VIBE_TEST_HIT_SHOT` | `engine/vk_engine/car_hits.cpp` |  | Roads, second look: turning round, police on every road, people hit, aircraft are solid (2026-12-03) |

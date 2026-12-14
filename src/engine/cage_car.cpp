@@ -548,7 +548,7 @@ void Car::step(float dt, World& world) {
             if (c.other == 0 && std::abs(k.n.y) < 0.5f) k.mu = std::min(k.mu, 0.25f);
         }
         if (k.dyn >= 0) k.mu = std::max(k.mu, 0.45f);      // (crushed metal into crushed metal hooks: car_crash::friction_at's knock)
-         k.other = c.other; k.ground = c.ground;
+         k.other = c.other; k.ground = c.ground; k.touching = c.depth > -0.03f;
         const glm::vec3 v = v_at(c.p - org_) - vo;
         const float closing = -glm::dot(v, k.n);
         // THE BODY'S OWN GRIP (2026-12-07, cage_car.h body_grip_mu): on the ground (not a standing face) the
@@ -587,11 +587,11 @@ void Car::step(float dt, World& world) {
     prev_touch_.swap(touch_now);
     // (round 4: each contact on a car of finite mass carries its share of that car's crush load - OtherBody)
     for (size_t o = 0; o < others_.size(); ++o) {
-        int cnt = 0;
-        for (const CContact& k : cc_) if (k.dyn == int(o)) ++cnt;
+        int cnt = 0, live = 0;
+        for (const CContact& k : cc_) if (k.dyn == int(o)) { ++cnt; if (k.touching) ++live; }
         if (!cnt) continue;
         OtherBody& B = others_[o];
-        B.cnt = cnt;
+        B.cnt = std::max(live, 1);      // (round 7: the crush force shared by the contacts that touch - shared by all found, the ones only ahead took their part of it into nothing: a 124 km/h head-on met a quarter of its crush force for 50 ms)
         for (CContact& k : cc_) {
             if (k.dyn != int(o)) continue;
             const bool end = std::abs(k.rq.z) > B.half_l - 0.5f;
@@ -1109,6 +1109,7 @@ void Car::substep(float h) {
         over_[P_.beams[b].first] += std::abs(excess); over_[P_.beams[b].second] += std::abs(excess); over_b_[b] += std::abs(excess);      // (the overload: pieces near it lose hit points - take_overload)
         bent_ = true;
     }
+    for (OtherBody& B : others_) { if (B.act > 0) B.cnt = B.act; B.act = 0; }      // (round 7: the crush force shared by the contacts that pushed in the substep before)
     static thread_local std::vector<float> corr;
     corr.assign(cc_.size(), 0.0f);
     glm::vec3 out_sum(0.0f); int out_n = 0;
@@ -1158,6 +1159,7 @@ void Car::substep(float h) {
             const float C = turned ? glm::dot(xc - xc0, nn) - glm::dot(vbp, nn) * h
                                    : glm::dot(xc - q, nn) - std::min(0.0f, glm::dot(xc0 - q, nn));
             if (C >= 0.0f) continue;
+            ++B.act;
             const glm::vec3 r = q - oc_[size_t(c.dyn)];
             const glm::vec3 nh(nn.x, 0.0f, nn.z);
             const float s = r.z * nn.x - r.x * nn.z;

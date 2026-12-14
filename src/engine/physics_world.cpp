@@ -2034,7 +2034,8 @@ struct PhysicsWorld::VehicleImpl {
             // (speculative: what the car will reach within this step is found now - at 20 m/s that is 17 cm. Found
             //  only once it was inside, a blow sank the car into what it hit and was pushed out slowly - the
             //  cage never met it hard enough to bend)
-            s.mMaxSeparationDistance = std::clamp((glm::length(car.velocity()) + 5.0f) * dt * 1.5f, 0.03f, 0.6f);
+            { float vo = 0.0f; for (const cage_car::OtherBody& ob : car.others()) vo = std::max(vo, glm::length(ob.v));      // (round 7: and as far as a car of finite mass coming at it moves - a 124 km/h head-on closed 0.58 m a frame and its noses went in past the contacts found)
+              s.mMaxSeparationDistance = std::clamp((glm::length(car.velocity()) + vo + 5.0f) * dt * 1.5f, 0.03f, 1.0f); }
             s.mBackFaceMode = JPH::EBackFaceMode::IgnoreBackFaces;
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> col;
             Layers2 lf;

@@ -5735,6 +5735,7 @@ void VulkanEngine::cars_collide(float dt) {
                 if (nc.agent < 0 || !nc.car->posed || size_t(nc.agent) >= npc_views_.size()) continue;
                 const npc::View& v = npc_views_[size_t(nc.agent)];
                 if (kind == 6 ? !(v.pose == npc::Pose::Park && std::abs(v.speed) < 0.05f) : v.speed < (kind == 7 ? 8.0f : 4.0f)) continue;
+                if (kind == 7 && std::abs(v.pos.y - world_ground_height(v.pos.x, v.pos.z, wl, 9)) > 1.0f) continue;      // (round 7: on the ground, not on a bridge - the first try put the jeep on the road under the car)
                 if (const float d = glm::distance(v.pos, mp); d < bd) { bd = d; best = &nc; }
             }
             if (best) {
@@ -5990,7 +5991,7 @@ void VulkanEngine::cars_collide(float dt) {
                         auto top_up = [&](JeepState& J, float want, float& drawn, glm::vec3 n_out, int agent) {
                             const float extra = want - drawn;
                             if (extra < 0.08f) return;
-                            const float closing = 2.0f + extra / (car_damage::kDentShare * 0.0168f);
+                            const float closing = std::min(20.0f, 2.0f + extra / (car_damage::kDentShare * 0.0168f));      // (round 7: 20 m/s a blow at most - a 124 km/h head-on topped the jeep up by 1.4 m in a few blows and folded it in half)
                             if (agent >= 0) car_npc_impact(agent, p.at, n_out, closing, true);
                             else cdmg_->hit(J, p.at, n_out, closing, 0.0f, "the crush of a crash (round 6)");
                             drawn = want;
@@ -6006,7 +6007,7 @@ void VulkanEngine::cars_collide(float dt) {
                         bool caged = false;
                         if (!no_cage7 && SJ.tune.cage_nodes.size() >= 8 && SJ.tune.cage_beams.size() >= 8) {
                             int live = 0; for (const auto& kv : X.tilt) if (kv.second.cage) ++live;
-                            if (!T.cage && live < kMaxStruckCages) {
+                            if (!T.cage && live < kMaxStruckCages && T.cage_in >= 0.0f) {
                                 cage_car::Params P; P.d = SJ.tune; P.nodes = SJ.tune.cage_nodes; P.beams = SJ.tune.cage_beams; P.chassis_k = SJ.tune.chassis_k; P.chassis_damp = SJ.tune.chassis_damp;
                                 glm::mat4 pose = p.body; pose[3].y += 0.05f;
                                 T.cage = std::make_shared<cage_car::Car>();
@@ -6021,11 +6022,13 @@ void VulkanEngine::cars_collide(float dt) {
                                 const glm::vec3 at(toK * glm::vec4(p.at, 1.0f)), nin = glm::normalize(glm::vec3(toK * glm::vec4(p.n_in, 0.0f)));
                                 float J = SJ.tune.mass * std::max(0.0f, glm::dot(glm::vec3(p.dv.x, 0.0f, p.dv.z), p.n_in));      // (what the plate was pushed by along the way in)
                                 J += std::min(SJ.tune.mass * 3.0f, 12000.0f * std::max(0.0f, p.crush_b - T.cage_in));      // (behind the pair's share: pushed on)
-                                if (J > 1.0f) { K.local_impulse(nin * J, at, 0.6f); K.impulse(-nin * J, K.com()); }
+                                if (J > 1.0f) { K.local_impulse(nin * J, at, 0.6f); K.local_impulse(-nin * J, at + nin * 3.0f, 1.2f); }      // (round 7: the same back on the same line, at its far end - a squeeze with no turn in it: back at its centre the push tipped the cage on to its roof in the 124 km/h run and its bend was drawn upside down)
                                 StruckGround G; G.h = [&](float x, float z) { return surface(x, z); };
                                 K.step(dt, G);
                                 std::vector<glm::vec3> local; std::vector<float> rest;
-                                if (K.take_bent(local, rest))
+                                bool sane = K.rotation()[1].y > 0.85f;      // (round 7: its own cage is only a shape - one that tipped over is no shape to draw: let go, the top-up blow from here)
+                                if (!sane) { T.cage.reset(); caged = false; T.cage_in = -1.0f; }      // (cage_in -1: given up - not made again for this crash)
+                                if (sane && K.take_bent(local, rest))
                                     if (auto* C = cdmg_->car(SJ, true); C && local.size() == C->st.cage.pos.size() && rest.size() == C->st.cage.beams.size()) {
                                         C->st.cage.pos = local;
                                         for (size_t b = 0; b < rest.size(); ++b) C->st.cage.beams[b].rest = rest[b];
@@ -6042,10 +6045,11 @@ void VulkanEngine::cars_collide(float dt) {
                             }
                         }
                         if (!caged) top_up(SJ, p.crush_b, T.dent, -p.n_in, ag);
-                        top_up(me, p.crush_a, T.dent_me, p.n_in, -1);
+                        top_up(me, std::min(p.crush_a, 0.7f), T.dent_me, p.n_in, -1);      // (round 7: drawn to 0.7 m at most - past it the crush is the engine and the firewall, not more nose)
                     }
                 }
             }
+            if (static const bool lg7 = std::getenv("VIBE_LOG_CRASH7") != nullptr; lg7) log::infof("[crash7] frame %llu: car %u a body of finite mass - %d contacts, its plate at (%.2f, %.2f), the driven car at (%.2f, %.2f)", (unsigned long long)frame_number_, p.key, p.contacts, double(p.body[3].x), double(p.body[3].z), double(me.st.body[3].x), double(me.st.body[3].z));      // VIBE_LOG_CRASH7=1: every frame, every car the driven car's cage has as a body of finite mass (crashes round 7)
             if (glm::length(p.dv) < 1e-3f && std::abs(p.dw) < 1e-3f) continue;
             if (p.key >= 1000u && p.key < 5000u) {
                 const int agent = int(p.key - 1000u);
@@ -6083,14 +6087,15 @@ void VulkanEngine::cars_collide(float dt) {
         if (T.cage && T.fed != frame_number_ && (T.cage_t += dt) > 0.6f) T.cage.reset();      // (round 7: its own cage lives while it is pushed, and a little after)
         // (ROUND 6: A STRUCK NPC CAR'S TILT GOES OVER THE NETWORK - Event::CarTilt, protocol 61: the machine whose cage struck it
         //  tells it ten times a second until it settles, and once when it comes to lie; the others step it between - car_tilt_net.h)
-        if (T.fed != 0 && agent >= 0 && net_ && T.sent > -2.0f) {
+        if (T.fed != 0 && agent >= 0 && net_ && T.sent > -2.0f && (T.sent >= 0.0f || !car_tilt::settled(T.s))) {      // (round 7: from its first tip on - a car made a body ahead of a touch that never came, or not tipped yet, was told once as settled and never again)
             T.sent = std::max(T.sent, 0.0f) + dt;
-            if (T.sent >= 0.1f || T.s.lying || car_tilt::settled(T.s)) {
+            const bool done7 = T.s.lying || (car_tilt::settled(T.s) && T.fed + 30 < frame_number_);      // (round 7: settled only once the cage has let it go - in the LAN run the first frame of the blow, not yet tipped, read as settled and ended the telling)
+            if (T.sent >= 0.1f || done7) {
                 net::Event e{};
                 e.kind = net::Event::CarTilt; e.from = net_->id(); e.to = uint32_t(agent);
                 car_tilt_net::pack(T.s, e.a, e.b);
                 net_->send_event(e);
-                T.sent = (T.s.lying || car_tilt::settled(T.s)) ? -2.0f : 0.0f;
+                T.sent = done7 ? -2.0f : 0.0f;
             }
         }
         // (ROUND 6: a players' car still tipping - or lying - after its slide stopped: laid on the ground and tipped by its tilt every

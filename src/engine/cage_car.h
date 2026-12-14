@@ -97,7 +97,7 @@ struct OtherBody {
     // striker's own (`za`: the cage's nose, tail or side), set at the first touch; `pc` what each has given. The contact pushes
     // with the force through both (progressive, bottoming out at the engine block, rigid at the cabins). `zone_m` over 0: this
     // car's zone length as given (else by its size). `cnt`: its contacts in this step; `tripped`: its wheels met a kerb sideways.
-    crumple::Zone za, zb; crumple::Pair pc; bool zoned = false, tripped = false; int cnt = 0; float zone_m = 0.0f;
+    crumple::Zone za, zb; crumple::Pair pc; bool zoned = false, tripped = false; int cnt = 0, act = 0; float zone_m = 0.0f;
     float roll_contact = 0.0f, roll_trip = 0.0f, roll_kerb = 0.0f, trip_dir = 0.0f;      // (round 7: trip_dir - the way it slid into the kerb, +-1 along its right;: the roll rate, rad/s, its contact, its tyres' scrub and a kerb have given it - what rolled it, logged)
     glm::vec3 axis_of(glm::vec3 a) const { const float c = std::cos(yaw), s = std::sin(yaw); return glm::vec3(c * a.x + s * a.z, 0.0f, -s * a.x + c * a.z); }
 };
@@ -261,7 +261,7 @@ public:
     glm::vec4 debug_input() const { return glm::vec4(fwd_, brake_, hand_, drive_[2]); }
 
 private:
-    struct CContact { uint8_t node[3]; float w[3]; glm::vec3 off[3]; glm::vec3 q, n; float mu; uint32_t other; bool ground; bool body_mu; int dyn = -1; glm::vec3 rq{0.0f}; glm::vec3 nd{0.0f}; float cap = 0.0f, budget = 0.0f; };      // (body_mu: mu is the body's grip on the ground, final - step; dyn: an OtherBody's index, rq: q from its centre, in its own yaw)
+    struct CContact { uint8_t node[3]; float w[3]; glm::vec3 off[3]; glm::vec3 q, n; float mu; uint32_t other; bool ground; bool body_mu; int dyn = -1; glm::vec3 rq{0.0f}; glm::vec3 nd{0.0f}; float cap = 0.0f, budget = 0.0f; bool touching = true; };      // (round 7: touching - in contact at the step's start, not only found ahead: the crush force is shared by these)      // (body_mu: mu is the body's grip on the ground, final - step; dyn: an OtherBody's index, rq: q from its centre, in its own yaw)
     std::vector<OtherBody> others_;
     std::vector<glm::vec3> oc_;                         // per other: its centre relative to org_ during a step
     std::vector<OtherPush> pushes_;

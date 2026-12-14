@@ -245,6 +245,7 @@ void VulkanEngine::mp_update(float dt) {
                     CarTilt& T = cars_x_->tilt[nc.car];
                     if (T.c.mass <= 0.0f || T.zmid == 0.0f) { float hx, z0, z1; nc.car->body_box(hx, z0, z1); T.zmid = 0.5f * (z0 + z1); T.c.mass = nc.car->tune.mass; T.c.com_h = nc.car->tune.com_height; T.c.half_track = 0.85f * hx; T.c.half_wb = 0.31f * (z1 - z0); }
                     T.s = s;
+                    if (static const bool lg7 = std::getenv("VIBE_LOG_CRASH4") != nullptr; lg7) log::infof("[crash7] told a struck car's tilt: NPC car %u pitch %+.1f roll %+.1f deg%s", e.to, double(s.pitch * 57.3f), double(s.roll * 57.3f), s.lying ? " (lying)" : "");
                     break;
                 }
         } else if (e.kind == net::Event::CarFx) {
