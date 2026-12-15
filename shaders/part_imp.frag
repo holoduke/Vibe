@@ -30,11 +30,7 @@ layout(push_constant) uniform PC {
     vec4 params;       // x the frame (dither)
 } pc;
 
-vec2 octa_encode(vec3 n) {                       // (cube.frag's)
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    vec2 e = (n.z >= 0.0) ? n.xy : ((1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0));
-    return e * 0.5 + 0.5;
-}
+#include "octa_normal.glsl"
 float pi_hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 
 void main() {

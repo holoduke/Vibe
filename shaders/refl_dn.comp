@@ -35,14 +35,7 @@ layout(set = 0, binding = 51, rgba32ui) uniform uimage2D u_rf_h1;
 
 const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
 
-vec3 octa_decode(vec2 e) {
-    e = e * 2.0 - 1.0;
-    vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
-    float t = max(-n.z, 0.0);
-    n.x += (n.x > 0.0) ? -t : t;
-    n.y += (n.y > 0.0) ? -t : t;
-    return normalize(n);
-}
+#include "octa_normal.glsl"
 
 // A pixel's record of this frame (cleared to 0 before the lighting pass: k = 0 is "none").
 bool rf_load(ivec2 p, out vec3 raw, out float r, out vec3 k) {

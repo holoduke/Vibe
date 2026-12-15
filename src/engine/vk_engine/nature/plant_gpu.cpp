@@ -88,6 +88,9 @@ constexpr int kSeaRows = 1 + kSeaN * kSeaN / 2;
 // THE BANK ROWS (2026-12-14, engine/river_bank.h; tuft_place.comp via river_bank.glsl rb_at): the stream segments near the eye, after
 // the flora grid - row 0 (n, -, -, -), then 3 rows a segment. Their start in the species table's row 3 (.w).
 constexpr int kBankRows = 1 + 3 * rbank::kSegs;
+using PlantTable = glm::vec4[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows];
+static_assert(sizeof(PlantTable) <= 65536, "vkCmdUpdateBuffer size limit");
+static_assert(sizeof(VkDrawIndexedIndirectCommand) == 5 * sizeof(uint32_t));
 VkBuffer pg_buffer(VmaAllocator a, VkDeviceSize size, VkBufferUsageFlags usage, bool host, VmaAllocation& alloc, void** mapped) {
     VkBufferCreateInfo bci{};
     bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -157,15 +160,14 @@ void VulkanEngine::init_plant_gpu() {
     pg_->packed_buf = pg_buffer(allocator_, VkDeviceSize(pg_->packed_cap) * sizeof(ScatterInstance),
                                ssbo | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, pg_->packed_alloc, nullptr);
     const VkDeviceSize cmd_bytes = tmpl.size() * sizeof(VkDrawIndexedIndirectCommand);
-    pg_->cmd_buf = pg_buffer(allocator_, cmd_bytes, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    pg_->cmd_buf = pg_buffer(allocator_, cmd_bytes, ssbo | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                             false, pg_->cmd_alloc, nullptr);
     void* mp = nullptr;
     pg_->tmpl_buf = pg_buffer(allocator_, cmd_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, pg_->tmpl_alloc, &mp);
     if (mp) std::memcpy(mp, tmpl.data(), size_t(cmd_bytes));
     vmaFlushAllocation(allocator_, pg_->tmpl_alloc, 0, VK_WHOLE_SIZE);
     // (in GPU memory, refreshed each frame with vkCmdUpdateBuffer: the shader reads it per plant)
-    pg_->spec_buf = pg_buffer(allocator_, sizeof(glm::vec4) * (ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
-    pg_->spec_mapped = this;       // (only says: the path is up)
+    pg_->spec_buf = pg_buffer(allocator_, sizeof(PlantTable), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->spec_alloc, nullptr);
     pg_->inst_buf = pg_buffer(allocator_, VkDeviceSize(total) * sizeof(ScatterInstance), ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false, pg_->inst_alloc, nullptr);
     pg_->inst_gen = 0;
 
@@ -362,34 +364,25 @@ void VulkanEngine::destroy_plant_gpu() {
     if (pg_->tmpl_buf) vmaDestroyBuffer(allocator_, pg_->tmpl_buf, pg_->tmpl_alloc);
     if (pg_->spec_buf) vmaDestroyBuffer(allocator_, pg_->spec_buf, pg_->spec_alloc);
     if (pg_->inst_buf) vmaDestroyBuffer(allocator_, pg_->inst_buf, pg_->inst_alloc);
-    for (int i = 0; i < 2; ++i) {      // (VIBE_LOG_GRASS's readback)
+    for (uint32_t i = 0; i < kFrameOverlap; ++i) {      // (VIBE_LOG_GRASS's readback)
         if (pg_->grass_rb[i]) vmaDestroyBuffer(allocator_, pg_->grass_rb[i], pg_->grass_rb_alloc[i]);
-        pg_->grass_rb[i] = VK_NULL_HANDLE; pg_->grass_rb_alloc[i] = nullptr; pg_->grass_rb_map[i] = nullptr;
     }
     if (pg_->sea_depth_pipeline) vkDestroyPipeline(device_, pg_->sea_depth_pipeline, nullptr);
     if (pg_->sea_depth_frag) vkDestroyShaderModule(device_, pg_->sea_depth_frag, nullptr);
-    pg_->sea_depth_pipeline = VK_NULL_HANDLE; pg_->sea_depth_frag = VK_NULL_HANDLE; pg_->sea_depth_failed = false;
-    for (uint32_t& r : pg_->sea_room) r = 0;
     if (pg_->tuft_pipeline) vkDestroyPipeline(device_, pg_->tuft_pipeline, nullptr);
     if (pg_->tuft_module) vkDestroyShaderModule(device_, pg_->tuft_module, nullptr);
     if (pg_->tuft_sampler) vkDestroySampler(device_, pg_->tuft_sampler, nullptr);
     if (pg_->tuft_view) vkDestroyImageView(device_, pg_->tuft_view, nullptr);
     if (pg_->tuft_img) vmaDestroyImage(allocator_, pg_->tuft_img, pg_->tuft_img_alloc);
-    pg_->tuft_view = VK_NULL_HANDLE; pg_->tuft_img = VK_NULL_HANDLE; pg_->tuft_img_alloc = nullptr;
-    pg_->tuft_pipeline = VK_NULL_HANDLE; pg_->tuft_module = VK_NULL_HANDLE; pg_->tuft_sampler = VK_NULL_HANDLE;
-    pg_->tuft_room = 0; pg_->turf_room = 0; pg_->tuft_gen = 0;
-    pg_->ground_view = VK_NULL_HANDLE; pg_->lawn_view = VK_NULL_HANDLE; pg_->near_view = VK_NULL_HANDLE; pg_->meadow_room = 0;
-    pg_->inst_buf = VK_NULL_HANDLE;
-    pg_->pipeline = VK_NULL_HANDLE; pg_->layout = VK_NULL_HANDLE; pg_->module = VK_NULL_HANDLE; pg_->pool = VK_NULL_HANDLE;
-    pg_->set_layout = VK_NULL_HANDLE; pg_->set = VK_NULL_HANDLE;
-    pg_->packed_buf = pg_->cmd_buf = pg_->tmpl_buf = pg_->spec_buf = VK_NULL_HANDLE;
-    pg_->spec_mapped = nullptr; pg_->total = 0; pg_->hiz_bound = false;
+    // A replacement descriptor set needs all bindings written, even if the
+    // terrain and rock-top images survived a scatter rebuild.
+    *pg_ = PlantGpuState{};
 }
 
 // Each frame, after cull_vegetation (it decides whether the depth pyramid may be used).
 void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     pg_->drawn = false;
-    if (!pg_->pipeline || !pg_->hiz_bound || (pg_->total == 0 && !pg_->tuft_pipeline) || !pg_->spec_mapped) return;
+    if (!pg_->pipeline || !pg_->hiz_bound || (pg_->total == 0 && !pg_->tuft_pipeline) || !pg_->spec_buf) return;
     { CPU_SCOPE("+pl-upload");
     // A crater has changed where long grass may grow: the rules picture again, copied in this frame's command buffer
     // (2026-12-05: upload_tuft_ground's blocking one-time submit of 4 MB was a 10 - 13 ms frame each time a bomb fell -
@@ -534,7 +527,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     // numbers of each kind of grass tuft_place.comp places.
     uint32_t grass_pts[kGrassKinds] = {};
     {
-        glm::vec4 spec[ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams + kSeaRows + kCraterRows + kCarRows + kHardRows + flora::kGridRows + kBankRows] = {};
+        PlantTable spec{};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
             spec[sp] = glm::vec4(float(scatter_.plant_first[sp]), float(scatter_.plant_count[sp]), plant_max_d(sp), 0.0f);
         // The numbers the game keeps per kind of plant and per quality setting (they are not in
@@ -556,7 +549,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // turf: everywhere the lawn's mask has grass. Thinned with distance as the meadow is (2026-12-05,
             // veg_lod.h GrassThin: the same branch of tuft_place.comp, its own growth only up to where the
             // thinning starts); VIBE_GRASS_OLD_TURF=1 every clump to the range, growing with distance
-            { 17, float(pg_->turf_room), std::clamp(rt_.grass_raymarch_distance, 24.0f, 75.0f), 9.0f * std::clamp(rt_.grass_density, 0.4f, 1.6f),
+            { 17, float(pg_->turf_room), veglod::near_turf_range(rt_.grass_raymarch_distance), 9.0f * std::clamp(rt_.grass_density, 0.4f, 1.6f),
               12.0f, 0.0f, 0.0f, 38.0f,
               0.65f, 1.05f, veglod::kTurfThin.grow,
               veglod::hook_old_turf() ? 0.0f : veglod::kTurfThin.share, veglod::hook_old_turf() ? 0.0f : veglod::kTurfThin.band,
@@ -602,14 +595,11 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
               0.012f, 0.0f, 0.0f, 90.0f,
               0.8f, 1.4f, 0.0f, 0.0f, 0.0f, 0.75f, 1.0f, kSeaShape[4], 8,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f) },
-            // THE FAR TURF (2026-12-05, veg_lod.h): the turf past its near range, to the quality's grass distance. Only
-            // the near kind's kept share of the candidates (cells three times as large: the placement's work is about
-            // the near kind's), every one keeping its size (share 1, no thinning), grown in tuft_place.comp by P_FAR.x
-            // as the near kind's kept ones are; it dissolves in where the near kind dissolves out (P_FAR.yz) and out
-            // over its own last quarter. The same mesh lists (species 17), the size cut, the field rule, the colours.
+            // THE FAR TURF shares the near turf's mesh lists. P_OBJ.z carries its density
+            // multiplier for the combined footprint correction after the pixel cut.
             { 17, float(pg_->turf_room), veglod::far_turf_range(rt_.grass_raymarch_distance, veglod::hook_far_turf()),
               9.0f * std::clamp(rt_.grass_density, 0.4f, 1.6f) * veglod::far_turf_candidates(),
-              12.0f, 0.0f, 0.0f, 38.0f,
+              12.0f, 0.0f, veglod::kFarTurfDensity, 38.0f,
               0.65f, 1.05f, 0.0f, 1.0f, veglod::kFarTurfBand, 1.0f, 1.0f, ScatterSet::kTurfShape, 1,
               glm::mix(bot, top, 0.8f), top * 1.15f, glm::mix(top, straw, 0.6f) },
             // THE HEATH (2026-12-06; shaders/heath_region.glsl, engine/heath.h): three kinds that grow only in its drifts,
@@ -869,8 +859,6 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 if (!near_field) continue;
             }
             const float cs = std::max(K.range / 3.0f, 4.0f);                     // half the side of a cell: the range is three of them
-            // (the far ring to 560 m: 75 000 points a cell keep its candidates as dense as they were at 300 m - tuft_place.comp
-            //  ends a far candidate the size cut is sure to drop before it looks at the ground)
             grass_pts[k] = uint32_t(std::clamp(K.candidates * 4.0f * cs * cs / 5.0f, 64.0f, k == kFarTurf ? 80000.0f : 40000.0f));
             glm::vec4* P = &spec[ScatterSet::kPlantSpecies + k * kGrassParams];
             P[0] = glm::vec4(cs, std::floor(fv.eye_pos.x / (2.0f * cs) + 0.5f), std::floor(fv.eye_pos.z / (2.0f * cs) + 0.5f), float(grass_pts[k]));
@@ -952,14 +940,28 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (k == kFlora) {
                 // (THE WILD FLORA, tuft_place.comp flora_place: P_FIELD(0) the season's weights - spring, summer, autumn, winter;
                 //  P_FIELD(1) .x a community forced everywhere (VIBE_TEST_FLORA=<0..6>: coast, meadow, wet, wood, hill, alpine, rare;
-                //  -1 = by the rule), .y 1 = the home chart (the castle's hand-scattered square is left to scatter.cpp))
+                //  -1 = by the rule), .y 1 = the home chart (the castle's hand-scattered square is left to scatter.cpp),
+                //  .zw shared instance limits for heather and grass tufts)
                 static const char* tfl = std::getenv("VIBE_TEST_FLORA");      // VIBE_TEST_FLORA=<0..6>: the wild flora's community forced everywhere (0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch) - to look at one
                 P[9]  = glm::vec4(season_w_[0], season_w_[1], season_w_[2], season_w_[3]);
-                P[10] = glm::vec4(tfl ? float(std::clamp(std::atoi(tfl), 0, flora::kComm - 1)) : -1.0f, globe::current().home ? 1.0f : 0.0f, pg_->heather_room > 0 ? 1.0f : 0.0f, 0.0f);
+                P[10] = glm::vec4(tfl ? float(std::clamp(std::atoi(tfl), 0, flora::kComm - 1)) : -1.0f, globe::current().home ? 1.0f : 0.0f, float(pg_->heather_room), float(pg_->tuft_room));
                 P[11] = glm::vec4(0.0f);
                 P[15].z = heath_near ? 1.0f : 0.0f;
             }
         }
+        // The uploads and reset reuse buffers from the previous frame. Order them
+        // before overwriting even when the separate tree cull did not run.
+        VkMemoryBarrier2 reuse{};
+        reuse.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        reuse.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        reuse.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        reuse.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        reuse.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        VkDependencyInfo before{};
+        before.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        before.memoryBarrierCount = 1;
+        before.pMemoryBarriers = &reuse;
+        vkCmdPipelineBarrier2(cmd, &before);
         vkCmdUpdateBuffer(cmd, pg_->spec_buf, 0, sizeof(spec), spec);
     }
     // The plants themselves, when the CPU has rewritten them (a crater, the surface they stand on).
@@ -967,59 +969,6 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         VkBufferCopy ic{ 0, 0, VkDeviceSize(pg_->total) * sizeof(ScatterInstance) };
         vkCmdCopyBuffer(cmd, scatter_.plant_buffer, pg_->inst_buf, 1, &ic);
         pg_->inst_gen = scatter_.plant_gen;
-    }
-    // VIBE_LOG_GRASS=1: what the GPU grass drew - last frame's draw commands of species 15..18 (still in
-    // the command buffer here) copied to a host buffer of this frame slot, read when the slot comes round
-    // again (its fence waited); once a second a "[grass]" line: instances per level and triangles per kind.
-    // With it the colour pass and the placement get a GPU mark per kind (world_render.cpp w_g_*, c_place_*).
-    if (static const bool log_grass = std::getenv("VIBE_LOG_GRASS") != nullptr; log_grass && pg_->cmd_buf) {      // VIBE_LOG_GRASS=1: GPU grass instances / triangles per kind and level once a second, GPU marks per kind (w_g_*, c_place_*)
-        constexpr int kSp0 = 15, kNsp = 6;      // (15..18, then the heath's 35, 36)
-        constexpr VkDeviceSize kBytes = VkDeviceSize(kNsp) * kLevels * sizeof(VkDrawIndexedIndirectCommand);
-        const int slot = int(frame_number_ % 2);
-        if (!pg_->grass_rb[slot]) {
-            VkBufferCreateInfo bci{};
-            bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-            bci.size = kBytes;
-            bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-            aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-            VmaAllocationInfo ai{};
-            if (vmaCreateBuffer(allocator_, &bci, &aci, &pg_->grass_rb[slot], &pg_->grass_rb_alloc[slot], &ai) == VK_SUCCESS)
-                pg_->grass_rb_map[slot] = ai.pMappedData;
-        } else if (pg_->grass_rb_map[slot] && frame_number_ % 60 == 0 && frame_number_ > 4) {
-            vmaInvalidateAllocation(allocator_, pg_->grass_rb_alloc[slot], 0, VK_WHOLE_SIZE);
-            const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(pg_->grass_rb_map[slot]);
-            static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather" };
-            std::string s = "[grass]";
-            for (int k = 0; k < kNsp; ++k) {
-                if (k == 1) continue;
-                double tris = 0.0; uint32_t n[kLevels] = {};
-                for (int l = 0; l < kLevels; ++l) { n[l] = c[k * kLevels + l].instanceCount; tris += double(n[l]) * double(c[k * kLevels + l].indexCount / 3u); }
-                char b[160];
-                std::snprintf(b, sizeof(b), " %s %u/%u/%u = %u inst %.2f M tris;", kName[k], n[0], n[1], n[2], n[0] + n[1] + n[2], tris * 1e-6);
-                s += b;
-            }
-            log::info(s.c_str());
-        }
-        if (pg_->grass_rb[slot]) {
-            VkMemoryBarrier2 rb{};
-            rb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            rb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            rb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-            rb.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-            rb.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-            VkDependencyInfo rdep{};
-            rdep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            rdep.memoryBarrierCount = 1; rdep.pMemoryBarriers = &rb;
-            vkCmdPipelineBarrier2(cmd, &rdep);
-            const VkDeviceSize one = VkDeviceSize(kLevels) * sizeof(VkDrawIndexedIndirectCommand);
-            const VkBufferCopy rc[2] = { { VkDeviceSize(kSp0) * one, 0, 4 * one }, { VkDeviceSize(ScatterSet::kPlumeSpecies) * one, 4 * one, 2 * one } };
-            vkCmdCopyBuffer(cmd, pg_->cmd_buf, pg_->grass_rb[slot], 2, rc);
-            rb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT; rb.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;      // (before the reset below writes it)
-            rb.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            vkCmdPipelineBarrier2(cmd, &rdep);
-        }
     }
     // Counts back to zero: the command template over the command buffer.
     VkBufferCopy cp{ 0, 0, VkDeviceSize(ScatterSet::kPlantSpecies) * kLevels * sizeof(VkDrawIndexedIndirectCommand) };
@@ -1048,6 +997,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     if (pg_->total > 0) vkCmdDispatch(cmd, (pg_->total + 127) / 128, 1, 1);
 
+    static const bool log_grass = std::getenv("VIBE_LOG_GRASS") != nullptr;
     // ---- The automatic grass: placed now, into the same lists (tuft_place.comp) ----
     if (place) {
         VkMemoryBarrier2 cb{};
@@ -1065,8 +1015,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         tp.prev_vp = veg_cull_prev_vp_;
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pg_->tuft_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pg_->layout, 0, 1, &pg_->set, 0, nullptr);
-        static const bool mark_kinds = std::getenv("VIBE_LOG_GRASS") != nullptr;      // (a GPU mark per kind's placement: c_place_*)
-        if (mark_kinds) prof_mark(cmd, "c_plants_cull");
+        if (log_grass) prof_mark(cmd, "c_plants_cull");
         for (int k = 0; k < kGrassKinds; ++k) {
             if (grass_pts[k] == 0) continue;
             // (.y: 1 = the raymarched ground, + 2 = with the open ground's relief - its bare features, where the grass gives
@@ -1078,28 +1027,77 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, carpet ? 3.0f : 1.0f);
             vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
             vkCmdDispatch(cmd, (grass_pts[k] * 80u + 127u) / 128u, 1, 1);
-            if (mark_kinds) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
+            if (log_grass) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
         }
     }
 
-    mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    // The command template provides index counts and offsets even for empty draws.
+    mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
     mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
     mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+    const bool sample = log_grass && frame_number_ % 60 == 0;
+    if (sample) {
+        mb.dstStageMask |= VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        mb.dstAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
+    }
     vkCmdPipelineBarrier2(cmd, &dep);
+    // Sample completed command counts only on logging frames. The frame fence
+    // protects the matching host slot until its next use, including after a rebuild.
+    if (sample) {
+        constexpr int kSp0 = 15, kNsp = 6;      // (15..18, then the heath's 35, 36)
+        constexpr VkDeviceSize kBytes = VkDeviceSize(kNsp) * kLevels * sizeof(VkDrawIndexedIndirectCommand);
+        const int slot = int(frame_number_ % kFrameOverlap);
+        if (!pg_->grass_rb[slot]) {
+            VkBufferCreateInfo bci{};
+            bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+            bci.size = kBytes;
+            bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            VmaAllocationCreateInfo aci{};
+            aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+            aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            VmaAllocationInfo ai{};
+            if (vmaCreateBuffer(allocator_, &bci, &aci, &pg_->grass_rb[slot], &pg_->grass_rb_alloc[slot], &ai) == VK_SUCCESS)
+                pg_->grass_rb_map[slot] = ai.pMappedData;
+        } else if (pg_->grass_rb_map[slot]) {
+            vmaInvalidateAllocation(allocator_, pg_->grass_rb_alloc[slot], 0, VK_WHOLE_SIZE);
+            const auto* c = static_cast<const VkDrawIndexedIndirectCommand*>(pg_->grass_rb_map[slot]);
+            static const char* kName[kNsp] = { "tufts", "lily", "turf", "meadow", "plume", "heather" };
+            std::string s = "[grass]";
+            for (int k = 0; k < kNsp; ++k) {
+                if (k == 1) continue;
+                double tris = 0.0; uint32_t n[kLevels] = {};
+                for (int l = 0; l < kLevels; ++l) { n[l] = c[k * kLevels + l].instanceCount; tris += double(n[l]) * double(c[k * kLevels + l].indexCount / 3u); }
+                char b[160];
+                std::snprintf(b, sizeof(b), " %s %u/%u/%u = %u inst %.2f M tris;", kName[k], n[0], n[1], n[2], n[0] + n[1] + n[2], tris * 1e-6);
+                s += b;
+            }
+            log::info(s.c_str());
+        }
+        if (pg_->grass_rb[slot]) {
+            const VkDeviceSize one = VkDeviceSize(kLevels) * sizeof(VkDrawIndexedIndirectCommand);
+            const VkBufferCopy rc[2] = { { VkDeviceSize(kSp0) * one, 0, 4 * one }, { VkDeviceSize(ScatterSet::kPlumeSpecies) * one, 4 * one, 2 * one } };
+            vkCmdCopyBuffer(cmd, pg_->cmd_buf, pg_->grass_rb[slot], 2, rc);
+            mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+            mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            mb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+            mb.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+            vkCmdPipelineBarrier2(cmd, &dep);
+        }
+    }
     pg_->drawn = true;
 }
 
 // One species, with the plant pipeline and its push constants already set.
 // Returns false when the GPU list is not available this frame (CPU cells then).
-bool VulkanEngine::draw_plants_gpu(VkCommandBuffer cmd, int sp) {
+bool VulkanEngine::draw_plants_gpu(VkCommandBuffer cmd, int sp, int levels) {
     if (!pg_->drawn) return false;
     // VIBE_SKIP_SP=<bit mask>: leave species out (to see which plant is which).
     { static const char* sk = std::getenv("VIBE_SKIP_SP"); if (sk && ((std::atoll(sk) >> sp) & 1)) return true; }
     const Mesh* lods[kLevels] = { &scatter_.plant_mesh[sp], &scatter_.plant_mesh_far[sp], &scatter_.plant_mesh_far2[sp] };
     if (!lods[1]->vertex_buffer) lods[1] = lods[0];
     if (!lods[2]->vertex_buffer) lods[2] = lods[1];
-    for (int l = 0; l < std::clamp(pg_->draw_levels, 1, kLevels); ++l) {
+    for (int l = 0; l < std::clamp(levels, 1, kLevels); ++l) {
         VkBuffer vb[2] = { lods[l]->vertex_buffer, pg_->packed_buf };
         VkDeviceSize off[2] = { 0, 0 };
         vkCmdBindVertexBuffers(cmd, 0, 2, vb, off);

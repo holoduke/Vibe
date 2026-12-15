@@ -382,27 +382,21 @@ inline double turf_clumps(bool new_scheme, float d0, float d1, float ppm, float 
     return n;
 }
 // ---- THE FAR TURF, and fade instead of pop (2026-12-05) -------------------------------------------
-// The owner: "lots of green grass popping in ... much higher draw distance, but same performance". The turf ended
-// at 75 m at every quality (its range was clamp(grass distance, 24, 75)); past 37.5 m only its kept fifth stands,
-// grown x 2.6, and past ~56 m (at 720 lines) the 9 px size cut thins that. A FAR RING (tuft_place.comp P_FAR,
-// plant_gpu.cpp "THE FAR TURF") carries on from there: a kind of its own with cells three times as large and only
-// that fifth of the candidates (so the placement does not grow with the square of the range), its clumps already
-// grown as the near kind's kept ones are, dissolving in over the band where the near kind dissolves out, to the
-// quality's grass distance (at most kFarTurfMax). Past ~56 m the size cut keeps the clumps a far ring draws growing
-// only with the logarithm of its range.
-// TWICE AS FAR (2026-12-11, the owner: "grass must be rendered further away ... less dense ... let it fade in"): the far
-// ring reaches kFarTurfReach times the grass distance (insane 350 -> 560 m, very high 220 -> 352, high 150 -> 240, medium
-// 100 -> 160), at most kFarTurfMax; beyond the home tile the near ground's window is 1024 m for it (veg_stream.cpp
-// kNfSide). Paid for by fewer clumps further out (kFarTurfLimit) and placement work that ends early for a candidate the
-// size cut is sure to drop (tuft_place.comp); its clumps grow by the cut at most kFarTurfCutGrow (no giant clumps far off:
-// thinner there, the ground under it has the grass's colour).
-constexpr float kFarTurfMax = 600.0f;      // (tuft_place.comp drops everything past 600 m)
-constexpr float kFarTurfReach = 1.6f;
+// The far pass crossfades with the near turf over its last 10%. Increasing radius from
+// 1.6 to 2 times the setting costs 1.5625 times the area. Keep 56% of the previous
+// candidates per square metre for 87.5% of the previous dispatch at normal presets.
+// Compensate for density after the pixel cut so it cannot increase acceptance.
+// Outside the home tile the streamed ground still fades at the 1024 m window edges.
+constexpr float kFarTurfMax = 700.0f;
+constexpr float kFarTurfReach = 2.0f;
+constexpr float kFarTurfDensity = 0.56f;
 constexpr float kFarTurfCutGrow = 2.0f;   // the size cut grows a far-ring clump at most this much (share floor 1 / 4)
 constexpr float kFarTurfBand = 0.25f;      // its own dissolve at its far end (share of its range)
 // Its size-cut limit: the near kind's at its fade-in, rising to kFarTurfLimit times that by 2.5 times the distance -
 // fewer, larger clumps further out (there each instance is what costs; the cover is the same: the kept ones grow).
-constexpr float kFarTurfLimit = 2.2f;      // (1.7 before 2026-12-11, with the range at most 300 m)
+// In the outer band, acceptance is proportional to 1 / limit squared.
+// 0.56 * (2.2 / 1.65)^2 retains 99.6% of the former distant clump density.
+constexpr float kFarTurfLimit = 1.65f;
 inline float far_turf_limit(float d, float fade_in1, float base_px, float top = kFarTurfLimit) {
     return base_px * (1.0f + (top - 1.0f) * smoothstep(fade_in1, 2.5f * fade_in1, d));
 }
@@ -424,8 +418,11 @@ inline float far_turf_fade_in0(float grass_m) { return near_turf_range(grass_m) 
 inline float far_turf_fade_in1(float grass_m) { return near_turf_range(grass_m); }
 // The far ring's clumps: grown as the near kind's kept share is past its thinning (thin_size there).
 inline float far_turf_growth() { return thin_size(kTurfThin, kTurfThin.range); }
-// The far ring's candidates against the near kind's: its kept share.
-inline float far_turf_candidates() { return kTurfThin.share; }
+// The reduced candidate share and combined scale in tuft_place.comp.
+inline float far_turf_candidates() { return kTurfThin.share * kFarTurfDensity; }
+inline float far_turf_scale(float pixel_share) {
+    return 1.0f / std::sqrt(std::max(kFarTurfDensity * pixel_share, 1.0f / (kFarTurfCutGrow * kFarTurfCutGrow)));
+}
 // FADE, NOT POP: a clump whose number is `u` (0..1) at a size-cut share `share`: its opacity. A linear ramp 0.4 x
 // share wide round share - so the mean over u is the share (the cover as before) up to 0.6 - moving up to 1.2 by a
 // share of 1, where every clump is whole (no step where the cut begins; above 0.6 a little more cover than the

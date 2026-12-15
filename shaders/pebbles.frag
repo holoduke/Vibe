@@ -15,11 +15,7 @@ layout(location = 2) out vec4 outGBuffer0;
 layout(location = 3) out vec4 outGBuffer1;
 #include "scene_ubo.glsl"
 
-vec2 octa_encode(vec3 n) {                       // (cube.frag's)
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    vec2 e = (n.z >= 0.0) ? n.xy : ((1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0));
-    return e * 0.5 + 0.5;
-}
+#include "octa_normal.glsl"
 float pb_hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float pb_noise(vec3 p) {
     vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);

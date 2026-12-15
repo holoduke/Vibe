@@ -20,7 +20,8 @@
 #define FLORA_COMMUNITY_GLSL
 
 const int kFlComm = 7;          // 0 coast, 1 meadow, 2 wet, 3 wood, 4 hill heath, 5 alpine, 6 rare patch
-const int kFlSlots = 32;
+const int kFlSlots = 33;
+const int kFlPurpleGrass = 32;
 
 float fl_h21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -42,35 +43,35 @@ const int kFlMesh[kFlSlots] = int[](
     7, 12, 13, 6, 0,                  // 13 reed, 14 yellow flag, 15 meadowsweet, 16 loosestrife, 17 fern
     3, 1, 12, 14, 11, 48,             // 18 bluebell, 19 wood anemone, 20 foxglove, 21 fungi, 22 nettle, 23 bramble
     36, 47, 15, 3,                    // 24 heather, 25 bilberry, 26 bent grass, 27 harebell
-    47, 5, 1, 9);                     // 28 moss campion, 29 gentian, 30 saxifrage, 31 plantain
+    47, 5, 1, 9, 15);                     // 28 moss campion, 29 gentian, 30 saxifrage, 31 plantain, 32 purple grass
 const vec3 kFlColA[kFlSlots] = vec3[](
     vec3(0.33, 0.38, 0.24), vec3(0.86, 0.36, 0.56), vec3(0.93, 0.91, 0.87), vec3(0.46, 0.56, 0.76), vec3(0.96, 0.82, 0.10), vec3(0.98, 0.78, 0.06),
     vec3(0.80, 0.06, 0.03), vec3(0.95, 0.76, 0.06), vec3(0.88, 0.87, 0.82), vec3(0.16, 0.26, 0.85), vec3(0.88, 0.86, 0.80), vec3(0.98, 0.74, 0.04), vec3(0.80, 0.30, 0.55),
     vec3(0.32, 0.38, 0.16), vec3(0.96, 0.82, 0.12), vec3(0.93, 0.89, 0.72), vec3(0.78, 0.20, 0.62), vec3(0.09, 0.21, 0.055),
     vec3(0.22, 0.20, 0.62), vec3(0.94, 0.93, 0.91), vec3(0.80, 0.32, 0.62), vec3(0.50, 0.33, 0.18), vec3(0.6, 0.6, 0.6), vec3(0.93, 0.90, 0.88),
     vec3(0.55, 0.18, 0.45), vec3(0.16, 0.18, 0.42), vec3(0.40, 0.37, 0.17), vec3(0.45, 0.52, 0.88),
-    vec3(0.95, 0.55, 0.74), vec3(0.10, 0.18, 0.80), vec3(0.95, 0.95, 0.93), vec3(0.6, 0.6, 0.6));
+    vec3(0.95, 0.55, 0.74), vec3(0.10, 0.18, 0.80), vec3(0.95, 0.95, 0.93), vec3(0.6, 0.6, 0.6), vec3(0.34, 0.11, 0.30));
 const vec3 kFlColB[kFlSlots] = vec3[](
     vec3(0.43, 0.45, 0.29), vec3(0.95, 0.56, 0.72), vec3(0.95, 0.80, 0.85), vec3(0.62, 0.68, 0.82), vec3(0.98, 0.70, 0.08), vec3(0.95, 0.65, 0.04),
     vec3(0.70, 0.04, 0.03), vec3(0.98, 0.84, 0.10), vec3(0.92, 0.90, 0.86), vec3(0.32, 0.30, 0.90), vec3(0.85, 0.55, 0.65), vec3(0.98, 0.80, 0.08), vec3(0.45, 0.22, 0.75),
     vec3(0.42, 0.40, 0.20), vec3(0.98, 0.88, 0.20), vec3(0.96, 0.93, 0.82), vec3(0.62, 0.16, 0.70), vec3(0.12, 0.26, 0.07),
     vec3(0.32, 0.26, 0.70), vec3(0.95, 0.88, 0.92), vec3(0.62, 0.25, 0.70), vec3(0.68, 0.56, 0.40), vec3(0.6, 0.6, 0.6), vec3(0.90, 0.70, 0.78),
     vec3(0.64, 0.30, 0.62), vec3(0.22, 0.20, 0.50), vec3(0.50, 0.44, 0.22), vec3(0.55, 0.60, 0.92),
-    vec3(0.96, 0.92, 0.92), vec3(0.20, 0.26, 0.90), vec3(0.97, 0.92, 0.95), vec3(0.6, 0.6, 0.6));
+    vec3(0.96, 0.92, 0.92), vec3(0.20, 0.26, 0.90), vec3(0.97, 0.92, 0.95), vec3(0.6, 0.6, 0.6), vec3(0.54, 0.26, 0.61));
 const vec2 kFlSize[kFlSlots] = vec2[](
     vec2(0.75, 1.25), vec2(0.8, 1.3), vec2(0.6, 0.9), vec2(0.6, 0.95), vec2(0.8, 1.1), vec2(0.75, 1.35),
     vec2(0.9, 1.4), vec2(1.0, 1.5), vec2(1.0, 1.5), vec2(1.0, 1.4), vec2(0.9, 1.3), vec2(0.9, 1.3), vec2(1.0, 1.5),
     vec2(0.75, 1.3), vec2(0.75, 1.05), vec2(1.0, 1.4), vec2(1.0, 1.4), vec2(0.6, 1.2),
     vec2(1.0, 1.4), vec2(0.55, 0.8), vec2(0.8, 1.25), vec2(0.85, 1.25), vec2(0.85, 1.25), vec2(0.8, 1.3),
     vec2(0.8, 1.3), vec2(0.8, 1.2), vec2(0.45, 0.8), vec2(0.7, 1.0),
-    vec2(0.7, 1.2), vec2(0.6, 0.9), vec2(0.45, 0.7), vec2(0.9, 1.3));
+    vec2(0.7, 1.2), vec2(0.6, 0.9), vec2(0.45, 0.7), vec2(0.9, 1.3), vec2(0.48, 0.86));
 const int kFlFlag[kFlSlots] = int[](
     24, 1, 1, 1, 1, 9,
     1, 1, 1, 1, 9, 1, 1,
     8, 1, 1, 1, 8,
     2, 2, 1, 4, 8, 9,
     25, 8, 24, 1,
-    1, 1, 1, 8);
+    1, 1, 1, 8, 24);
 // The mesh's height at size 1 (m): the culling sphere and the projected-size cut.
 const float kFlHeight[kFlSlots] = float[](
     0.90, 0.26, 0.34, 0.62, 0.44, 0.95,
@@ -78,7 +79,7 @@ const float kFlHeight[kFlSlots] = float[](
     1.40, 0.95, 0.62, 0.66, 0.55,
     0.34, 0.34, 0.95, 0.12, 0.55, 0.85,
     0.40, 0.14, 0.90, 0.34,
-    0.14, 0.26, 0.34, 0.20);
+    0.14, 0.26, 0.34, 0.20, 0.90);
 // Each community's eight slots and their weights (0 = none).
 const int kFlCommSlot[kFlComm * 8] = int[](
     0, 1, 2, 3, 4, 5, 31, 10,             // coast
@@ -96,7 +97,7 @@ const float kFlCommW[kFlComm * 8] = float[](
     3.0, 1.5, 1.2, 1.5, 0.6, 0.2, 0.2, 0.2,
     2.0, 0.8, 1.0, 1.2, 0.6, 0.4, 0.3, 0.0,
     0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.25, 0.15);
-const float kFlDensity[kFlComm] = float[](0.70, 0.50, 0.65, 0.50, 0.70, 0.35, 0.85);
+const float kFlDensity[kFlComm] = float[](0.70, 0.38, 0.65, 0.50, 0.56, 0.35, 0.62);
 
 struct FlGround {
     vec2  xz;
@@ -143,8 +144,18 @@ float fl_season(int flag, vec4 season) {
 int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
     // more or less of everything (a slow patch noise), and clearings
     float patchy = 0.3 + 1.4 * smoothstep(0.3, 0.8, fl_vn(g.xz * (1.0 / 38.0) + vec2(7.7, 1.3)));
-    float clear  = 1.0 - 0.85 * smoothstep(0.72, 0.86, fl_vn(g.xz * (1.0 / 61.0) + vec2(-3.1, 12.9)));
+    // Open ground uses the low end of the clearing noise for broad purple drifts.
+    // Reuse the species die and remap the remainder to preserve the other species' ratios.
+    bool openGround = comm == 1 || comm == 4;
+    float freq = openGround ? 1.0 / 96.0 : 1.0 / 61.0;
+    float zone = fl_vn(g.xz * freq + vec2(-3.1, 12.9));
+    float clear = 1.0 - 0.85 * smoothstep(0.72, 0.86, zone);
     if (u1 >= kFlDensity[comm] * patchy * clear) return -1;
+    if (openGround) {
+        float purple = 0.88 * (1.0 - smoothstep(0.23, 0.50, zone));
+        if (u2 < purple) return kFlPurpleGrass;
+        u2 = (u2 - purple) / (1.0 - purple);
+    }
     // the rare patch's type: one of its first four slots, by the patch's cell
     int rtype = int(fl_h21(floor(g.xz * (1.0 / 150.0)) + vec2(5.0, 9.0)) * 4.0);
     float sw[8];

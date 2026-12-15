@@ -12,6 +12,8 @@ terrain_step("${GLSLC}" ${_opts} -O0 -MD -MF "${OUT}.d" -MT "${OUT}" "${SRC}" -o
 terrain_step("${OPT}" --target-env=vulkan1.3 --eliminate-dead-functions --merge-return
     --inline-entry-points-exhaustive --eliminate-dead-functions --eliminate-local-single-block
     --eliminate-local-single-store --compact-ids "${OUT}.raw" -o "${OUT}.inline")
-terrain_step("${OPT}" --target-env=vulkan1.3 -O "${OUT}.inline" -o "${OUT}.ready")
+# The final optimization can leave millions of unused IDs. Keep driver
+# lookup tables small and remove debug records just as glslc -O does.
+terrain_step("${OPT}" --target-env=vulkan1.3 -O --strip-debug --compact-ids "${OUT}.inline" -o "${OUT}.ready")
 file(RENAME "${OUT}.ready" "${OUT}")
 file(REMOVE "${OUT}.inline" "${OUT}.raw")

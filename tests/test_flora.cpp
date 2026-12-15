@@ -147,6 +147,31 @@ TEST_CASE("flora: exclusions - roads, paving, places, water, the stone carpet", 
     REQUIRE_FALSE(fl::excluded(1.0f, 5.0f, 0.1f, false));
 }
 
+TEST_CASE("flora: purple grass forms broad patches and leaves space between wildflowers", "[flora]") {
+    REQUIRE(fl::kMesh[fl::kPurpleGrass] == 15);
+    REQUIRE((fl::kFlag[fl::kPurpleGrass] & 16) != 0);
+    for (int community : {fl::kMeadow, fl::kHill}) {
+        int purple = 0, flowers = 0, core = 0, neighbour = 0;
+        for (int i = 0; i < 40000; ++i) {
+            auto g = at(u01(i, 1) * 6000.0f - 3000.0f, u01(i, 2) * 6000.0f - 3000.0f, 32.0f, 12.0f);
+            int s = fl::pick_in(g, kSummer, community, u01(i, 3), u01(i, 4));
+            if (s == fl::kPurpleGrass) ++purple;
+            if (s >= 0 && (fl::kFlag[s] & 1)) ++flowers;
+            // Probe the dominant species without random gaps in the stand.
+            if (fl::pick_in(g, kSummer, community, 0.0f, 0.5f) == fl::kPurpleGrass) {
+                ++core;
+                g.x += 24.0f;
+                if (fl::pick_in(g, kSummer, community, 0.0f, 0.5f) == fl::kPurpleGrass) ++neighbour;
+            }
+        }
+        INFO(community << " purple " << purple << " flowers " << flowers << " neighbours " << neighbour << "/" << core);
+        CHECK(purple > 2000);
+        CHECK(flowers > 1000);
+        CHECK(flowers < 11000);
+        CHECK(neighbour > 0.65 * core);
+    }
+}
+
 TEST_CASE("flora: the shader's tables are the C++ ones", "[flora]") {
     std::ifstream f(VIBE_SOURCE_DIR "/shaders/flora_community.glsl");
     REQUIRE(f.good());

@@ -396,6 +396,11 @@ float terrainB_lod_pw(vec2 p, float ray_t, float tpl) {
 // road's shelf, sculpting) is still evaluated at the three points, with the formula's value
 // stepped along its slope. Was three passes of up to 20 octaves a pixel: the largest single
 // item of the shading (docs/ARCHITECTURE.md, where the frame goes).
+// (RM_ONE_COPY: [[dont_unroll]] where the includer defines it so, as terrain_raymarch.frag does;
+//  other includers get a plain loop)
+#ifndef RM_ONE_COPY
+#define RM_ONE_COPY
+#endif
 float terrainB_slope(vec2 wp, float ray_t, float tpl, float e, out float bR, out float bU) {
     vec2 p = rm_flat_p0(wp);
     int oct_full = int(pc.tex_params.w);
@@ -430,19 +435,21 @@ float terrainB_slope(vec2 wp, float ray_t, float tpl, float e, out float bR, out
         J = (m2 * J) * 2.0;
     }
     vec2 wr = wp + vec2(e, 0.0), wu = wp + vec2(0.0, e);
-    bR = mix(rm_world_h(rm_shape(a + ga.x * e, wr, oct_f), wr), pc.color.w, tpl) + sampleHeightDelta(wr);
-    bU = mix(rm_world_h(rm_shape(a + ga.y * e, wu, oct_f), wu), pc.color.w, tpl) + sampleHeightDelta(wu);
-    return mix(rm_world_h(rm_shape(a, wp, oct_f), wp), pc.color.w, tpl) + sampleHeightDelta(wp);
+    // One world-map evaluation site, preserving right, up, centre order.
+    vec3 height;
+    RM_ONE_COPY for (int i = 0; i < 3; ++i) {
+        vec2 pos = i == 0 ? wr : (i == 1 ? wu : wp);
+        float shape = i == 0 ? a + ga.x * e : (i == 1 ? a + ga.y * e : a);
+        height[i] = mix(rm_world_h(rm_shape(shape, pos, oct_f), pos), pc.color.w, tpl) + sampleHeightDelta(pos);
+    }
+    bR = height.x;
+    bU = height.y;
+    return height.z;
 }
 float terrainH_lod_pw(vec2 p, float ray_t, float tpl) {
     float h = terrainB_lod_pw(p, ray_t, tpl);
     return h + rm_ground_detail(p, ray_t, h) * (1.0 - tpl);
 }
-// (RM_ONE_COPY: [[dont_unroll]] where the includer defines it so, as terrain_raymarch.frag does;
-//  other includers get a plain loop)
-#ifndef RM_ONE_COPY
-#define RM_ONE_COPY
-#endif
 // Several taps of the height in ONE loop, so the (very large) height function is in the compiled
 // shader once instead of once per tap - a driver compiles every call site as a copy of it.
 // (x, y, z, w) = h(p - (e,0)), h(p + (e,0)), h(p - (0,e)), h(p + (0,e)).
@@ -613,12 +620,15 @@ vec3 rm_patch_coarse_n(vec2 p, float t) {
 #ifdef RM_GEO_HEIGHT
     bool gs0 = g_geo_skip; g_geo_skip = true;      // (the landscape's normal, without the rocky relief round the eye)
 #endif
-    float hx0 = rm_patch_height(p - vec2(e, 0.0), t, true), hx1 = rm_patch_height(p + vec2(e, 0.0), t, true);
-    float hz0 = rm_patch_height(p - vec2(0.0, e), t, true), hz1 = rm_patch_height(p + vec2(0.0, e), t, true);
+    vec4 h;
+    RM_ONE_COPY for (int i = 0; i < 4; ++i) {
+        vec2 o = i < 2 ? vec2(e, 0.0) : vec2(0.0, e);
+        h[i] = rm_patch_height((i & 1) == 0 ? p - o : p + o, t, true);
+    }
 #ifdef RM_GEO_HEIGHT
     g_geo_skip = gs0;
 #endif
-    return normalize(vec3(hx0 - hx1, 2.0 * e, hz0 - hz1));
+    return normalize(vec3(h.x - h.y, 2.0 * e, h.z - h.w));
 }
 
 #ifndef VIBE_PATCH_VS

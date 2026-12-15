@@ -10,7 +10,8 @@
 
 namespace vibe::flora {
 
-constexpr int kComm = 7, kSlots = 32;
+constexpr int kComm = 7, kSlots = 33;
+constexpr int kPurpleGrass = 32;
 enum Comm { kCoast = 0, kMeadow = 1, kWet = 2, kWood = 3, kHill = 4, kAlpine = 5, kRare = 6 };
 
 // The GPU kind's numbers (plant_gpu.cpp kinds[14]).
@@ -48,8 +49,8 @@ inline float vn(float x, float y) {                         // fl_vn
     return mix(mix(h21(ix, iy), h21(ix + 1.0f, iy), fx), mix(h21(ix, iy + 1.0f), h21(ix + 1.0f, iy + 1.0f), fx), fy);
 }
 
-constexpr int kMesh[kSlots] = { 15, 45, 1, 13, 2, 46, 2, 5, 1, 4, 8, 10, 6, 7, 12, 13, 6, 0, 3, 1, 12, 14, 11, 48, 36, 47, 15, 3, 47, 5, 1, 9 };
-constexpr int kFlag[kSlots] = { 24, 1, 1, 1, 1, 9, 1, 1, 1, 1, 9, 1, 1, 8, 1, 1, 1, 8, 2, 2, 1, 4, 8, 9, 25, 8, 24, 1, 1, 1, 1, 8 };
+constexpr int kMesh[kSlots] = { 15, 45, 1, 13, 2, 46, 2, 5, 1, 4, 8, 10, 6, 7, 12, 13, 6, 0, 3, 1, 12, 14, 11, 48, 36, 47, 15, 3, 47, 5, 1, 9, 15 };
+constexpr int kFlag[kSlots] = { 24, 1, 1, 1, 1, 9, 1, 1, 1, 1, 9, 1, 1, 8, 1, 1, 1, 8, 2, 2, 1, 4, 8, 9, 25, 8, 24, 1, 1, 1, 1, 8, 24 };
 constexpr int kCommSlot[kComm * 8] = {
     0, 1, 2, 3, 4, 5, 31, 10,   6, 7, 8, 9, 10, 11, 31, 12,   13, 14, 15, 16, 17, 7, 22, 10,
     17, 18, 19, 20, 21, 22, 23, 8,   24, 5, 25, 26, 27, 1, 7, 10,   28, 29, 30, 26, 1, 27, 25, 0,
@@ -62,7 +63,7 @@ constexpr float kCommW[kComm * 8] = {
     3.0f, 1.5f, 1.2f, 1.5f, 0.6f, 0.2f, 0.2f, 0.2f,
     2.0f, 0.8f, 1.0f, 1.2f, 0.6f, 0.4f, 0.3f, 0.0f,
     0.0f, 0.0f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f, 0.15f };
-constexpr float kDensity[kComm] = { 0.70f, 0.50f, 0.65f, 0.50f, 0.70f, 0.35f, 0.85f };
+constexpr float kDensity[kComm] = { 0.70f, 0.38f, 0.65f, 0.50f, 0.56f, 0.35f, 0.62f };
 // The meshes the flora draws into (plant_gpu.cpp gives their lists room): every kMesh value.
 constexpr int kSpecies[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 45, 46, 47, 48 };      // (15, 36: the tufts' and the heather's own lists)
 
@@ -100,8 +101,16 @@ inline float season_share(int flag, const float season[4]) {
 
 inline int pick_in(const Ground& g, const float season[4], int comm, float u1, float u2) {
     const float patchy = 0.3f + 1.4f * smoothstep(0.3f, 0.8f, vn(g.x * (1.0f / 38.0f) + 7.7f, g.z * (1.0f / 38.0f) + 1.3f));
-    const float clear = 1.0f - 0.85f * smoothstep(0.72f, 0.86f, vn(g.x * (1.0f / 61.0f) - 3.1f, g.z * (1.0f / 61.0f) + 12.9f));
+    const bool open = comm == kMeadow || comm == kHill;
+    const float freq = open ? 1.0f / 96.0f : 1.0f / 61.0f;
+    const float zone = vn(g.x * freq - 3.1f, g.z * freq + 12.9f);
+    const float clear = 1.0f - 0.85f * smoothstep(0.72f, 0.86f, zone);
     if (u1 >= kDensity[comm] * patchy * clear) return -1;
+    if (open) {
+        const float purple = 0.88f * (1.0f - smoothstep(0.23f, 0.50f, zone));
+        if (u2 < purple) return kPurpleGrass;
+        u2 = (u2 - purple) / (1.0f - purple);
+    }
     const int rtype = int(h21(std::floor(g.x * (1.0f / 150.0f)) + 5.0f, std::floor(g.z * (1.0f / 150.0f)) + 9.0f) * 4.0f);
     float sw[8], tot = 0.0f;
     for (int k = 0; k < 8; ++k) {

@@ -12,14 +12,7 @@ const int kLvQuarter = 16384;      // one pixel of each 2 x 2 is traced a frame;
 const int kLvSet1    = 32768;      // this frame's pictures are the second pair (the first pair holds last frame's)
 
 // Octahedral normal decode - matches cube.frag's encode (the G-buffer's normal).
-vec3 octa_decode(vec2 e) {
-    e = e * 2.0 - 1.0;
-    vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
-    float t = max(-n.z, 0.0);
-    n.x += (n.x > 0.0) ? -t : t;
-    n.y += (n.y > 0.0) ? -t : t;
-    return normalize(n);
-}
+#include "octa_normal.glsl"
 
 // A pixel the deferred pass lights with rays (the others are sky, self-lit, or lit already by their own pass).
 // Materials: 1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin; 9 hair, 10 an eye, 11 cloth,

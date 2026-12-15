@@ -12,13 +12,8 @@ namespace vibe {
 struct VulkanEngine::PlantGpuState {
     uint32_t      total = 0, packed_cap = 0;
     bool          hiz_bound = false, drawn = false;
-    // How many levels of detail draw_plants_gpu draws (the small plants' shadow maps: 2 for the turf and the meadow -
-    // their maps reach 16 m and the coarsest level starts at 48 m: those clumps were run through the vertex shader
-    // only to be clipped; with the far turf, 2026-12-05, that was most of them)
-    int           draw_levels = 3;
     VkBuffer      packed_buf = VK_NULL_HANDLE, cmd_buf = VK_NULL_HANDLE, tmpl_buf = VK_NULL_HANDLE, spec_buf = VK_NULL_HANDLE;
     VmaAllocation packed_alloc = nullptr, cmd_alloc = nullptr, tmpl_alloc = nullptr, spec_alloc = nullptr;
-    void*         spec_mapped = nullptr;
     // The culling shader's own copy of the plants, in GPU memory (the engine's instance buffer is
     // in host memory, for the CPU to rewrite: read from a shader it costs a trip per plant).
     VkBuffer      inst_buf = VK_NULL_HANDLE;
@@ -64,10 +59,10 @@ struct VulkanEngine::PlantGpuState {
     VkShaderModule sea_depth_frag = VK_NULL_HANDLE;
     bool           sea_depth_failed = false;
     // VIBE_LOG_GRASS=1 (2026-12-05): the draw counts of the GPU grass read back, one buffer a frame in flight
-    // (plant_gpu.cpp grass_count_readback) - instances and triangles per kind and level, once a second.
-    VkBuffer       grass_rb[2] = {};
-    VmaAllocation  grass_rb_alloc[2] = {};
-    void*          grass_rb_map[2] = {};
+    // Sample instances and triangles per kind and level every 60 frames.
+    VkBuffer       grass_rb[kFrameOverlap] = {};
+    VmaAllocation  grass_rb_alloc[kFrameOverlap] = {};
+    void*          grass_rb_map[kFrameOverlap] = {};
 };
 
 } // namespace vibe

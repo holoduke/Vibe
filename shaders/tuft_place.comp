@@ -718,7 +718,10 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         slot = fl_pick_in(G, season, comm, u1, u2);
     } else slot = fl_pick(G, season, u0, u1, u2, comm);
     if (slot < 0) return;
-    if (kFlMesh[slot] == 36 && P_FIELD(1).z < 0.5) return;                          // (the heather's list has no room without the heath)
+    // These counters also include the tufts and heather placed by other dispatches.
+    int mesh = kFlMesh[slot];
+    uint room = uint(mesh == 15 ? P_FIELD(1).w : mesh == 36 ? P_FIELD(1).z : P_CAP.z);
+    if (room == 0u) return;
     if (on_hard(PB, xz, (home && h > 52.0) ? 9.0 : 2.5)) return;                                                 // (paved, built: never - and 2.5 m off them: a road's paved shoulder reaches past its verge line; round 2: 9 m on the home tile over 52 m, where the turf (cut there by height) no longer shows the lawn mask lets grass onto a highway's wide paved shoulder)
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
@@ -760,11 +763,9 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     float fbyte = floor(255.0 * fout * nf_edge * pop_fade + 0.5);
     if (fbyte < 1.0) return;
     // ---- the record ----
-    int   mesh = kFlMesh[slot];
     uint  lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
     uint  b = (uint(mesh) * 3u + lod) * 5u;
     uint  rslot = atomicAdd(cmd[b + 1u], 1u);
-    uint  room = (mesh == 15 || mesh == 36) ? uint(P_CAP.z) * 4u : uint(P_CAP.z);      // (the tufts' and the heather's lists are larger - 60 000, 90 000: plant_gpu.cpp; the flora takes up to 20 000 of them)
     if (rslot >= room) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
     float c0 = cl_hash01(cell_id, 0x77000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x78000000u + cand, kind_k);
     vec3  col = fl_colour(slot, c0, c1, clamp(season.z / max(dot(season, vec4(1.0)), 1e-3), 0.0, 1.0));
@@ -802,47 +803,51 @@ void main() {
     const uint  kind_k  = uint(seed + 0.5);
     float fp = float(parent);
     vec2  rot = vec2(cl_hash01(cell_id, 0x7F4A7C15u, kind_k), cl_hash01(cell_id, 0x9E3779B9u, kind_k));
-    vec2 pt = (fract(vec2(fp * 0.7548776, fp * 0.5698403) + 0.5 + rot) * 2.0 - 1.0) * cs
-            + vec2(cl_hash01(cell_id, parent * 4u + 1u, kind_k), cl_hash01(cell_id, parent * 4u + 2u, kind_k)) - 0.5;
+    const bool old_pick = P_PICK.x > 0.5;       // (VIBE_GRASS_OLD_PICK=1: as before, to compare)
+    // Only the far turf can exceed the old 600 m placement limit.
+    const bool far_ring = P_FAR.z > P_FAR.y;
+    const float range = min(P_SHAPE.z, far_ring ? 3.0 * cs : min(600.0, 3.0 * cs));
+    vec2 base_pt = (fract(vec2(fp * 0.7548776, fp * 0.5698403) + 0.5 + rot) * 2.0 - 1.0) * cs;
+    // Reject distant turf before jitter, disc rotation and terrain reads. Jitter moves a
+    // point at most sqrt(0.5) m and a child at most 1 m. Include float rounding far from
+    // the origin. The legacy layout uses a different parent and skips this shortcut.
+    if (far_ring && !old_pick) {
+        float pad = 2.0 + 1e-6 * max(abs(cell_mid.x), abs(cell_mid.y));
+        float nearest = max(distance(cell_mid + base_pt, pc.cam.xz) - pad, 0.0);
+        if (nearest >= range) return;
+        if (P_PICK.w > 0.5 && P_PIX.y > 0.0) {
+            // The pixel limit only increases and d3 >= nearest. The greatest possible
+            // cut_fade threshold is 1.4 times the share (1.2 below a share of 0.6).
+            float limit = P_PIX.y * mix(1.0, P_FAR.w, smoothstep(P_FAR.z, 2.5 * P_FAR.z, nearest));
+            float ratio = P_SHAPE.x * P_OBJ2.y * P_FAR.x * P_PIX.x / (max(nearest, 0.1) * limit);
+            float share = ratio * ratio;
+            float upper = (share < 0.6 ? 1.2 : 1.4) * share + 1e-4;
+            if (cl_hash01(cell_id, 0x60000000u + idx % (N * 5u), kind_k) >= upper) return;
+        }
+    }
+    vec2 pt = base_pt + vec2(cl_hash01(cell_id, parent * 4u + 1u, kind_k), cl_hash01(cell_id, parent * 4u + 2u, kind_k)) - 0.5;
     // Its child: pushed out on a disc of up to a metre, the disc turned by the point's own hash.
     vec2 r2 = vec2(fract(f * 0.7548776 + 0.5), fract(f * 0.5698403 + 0.5)) * 2.0 - 1.0;
     vec2 q  = (abs(r2) + 2.0) * r2;
     vec2 cq = q * (max(abs(r2.x), abs(r2.y)) * inversesqrt(max(dot(q, q), 1e-8)));
     float ca = 6.2831853 * cl_hash01(cell_id, parent * 4u + 3u, kind_k);
     vec2 xz = cell_mid + pt + vec2(cos(ca) * cq.x - sin(ca) * cq.y, sin(ca) * cq.x + cos(ca) * cq.y);
-    const bool old_pick = P_PICK.x > 0.5;       // (VIBE_GRASS_OLD_PICK=1: as before, to compare)
     if (old_pick) xz = cell_mid + (vec2(fract(fp * 0.7548776 + 0.5), fract(fp * 0.5698403 + 0.5)) * 2.0 - 1.0) * cs
                      + vec2(h_sqrt(seed + fp + 11.0), h_sqrt(seed + fp + 12.0)) - 0.5 + cq;
 
     // ---- 2. Range, and the shrinking of a share of them toward its end ----
-    const float range = min(P_SHAPE.z, 3.0 * cs);
     float d2  = distance(xz, pc.cam.xz);
     float hsh = cl_hash01(cell_id, 0x40000000u + idx % (N * 5u), kind_k);      // (the clump's own number: the kept share, the crater's frayed rim)
     if (old_pick) { hsh = fract(abs(xz.y) * 0.5698403 + abs(xz.x) * 0.7548776); hsh = hsh < 0.5 ? hsh * 2.0 : 2.0 - hsh * 2.0; }
     float tri = hsh;
     float fade = tri < P_FADE.z ? 1.0
                : 1.0 - clamp(max(d2 - P_FADE2.x * range, 0.0) / max((P_FADE2.y - P_FADE2.x) * range, 0.01), 0.0, 1.0);
-    if (d2 >= 600.0 || d2 >= range || fade <= 0.2) return;      // (600: veg_lod.h kFarTurfMax)
+    if (d2 >= range || fade <= 0.2) return;
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
-    const bool far_ring = P_FAR.z > P_FAR.y;
     if (P_CAP.w > 9.5) { flora_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
     if (P_CAP.w > 8.5) { carpet_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2); return; }      // (THE STONE CARPET above: its own size cut and culling)
     if (P_CAP.w > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
-    // THE FAR RING ENDS EARLY what the size cut will drop (2026-12-11, veg_lod.h "TWICE AS FAR"): the cut (step 5)
-    // keeps a clump while its own number u is under the ramp round its share (cut_fade: u < 1.4 share at the most), the
-    // share being (height on the screen / limit)^2. Here the largest that height can be - the largest size (the far
-    // ring's growth, every other factor at most 1), the distance over the ground (d3 >= d2) - against the smallest limit
-    // (the one at d2): a candidate over even that is dropped before it reads the ground. The same clumps stand as
-    // without it; most of the far ring's candidates end here.
-    if (far_ring && P_PICK.w > 0.5 && P_PIX.y > 0.0) {
-        float lim0 = P_PIX.y * mix(1.0, P_FAR.w, smoothstep(P_FAR.z, 2.5 * P_FAR.z, d2));
-        float hmax = P_SHAPE.x * P_OBJ2.y * P_FAR.x / max(d2, 0.1) * P_PIX.x;
-        if (hmax < lim0) {
-            float smax = (hmax / lim0) * (hmax / lim0);
-            if (cl_hash01(cell_id, 0x60000000u + idx % (N * 5u), kind_k) >= 1.4 * smax + 1e-4) return;
-        }
-    }
     // A BOMB'S CRATER (2026-12-03, "bomb craters should [not] have grass remaining. show only dirt"; plant_gpu.cpp sends
     // the craters near the eye: P_PIX.zw). Nothing grows or lies in the bowl, on its rim or on the earth thrown round it:
     // out to 1.5 bowl radii, the edge frayed by a metre. Every kind of this pass - tufts, turf, the fields' flowers,
@@ -1129,7 +1134,7 @@ void main() {
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     if (dkind == 5 && surf_y > -1e8) pos.y = surf_y + 0.005;      // (litter on the car park's slab, not under it)
     float d3 = distance(pos, pc.cam.xyz);
-    if (d3 >= range || d3 >= 600.0) return;
+    if (d3 >= range) return;
     if (far_ring && d3 <= P_FAR.y) return;
 
     // ---- 4. Rejections ----
@@ -1211,6 +1216,7 @@ void main() {
     if (soft && P_FADE.z > 0.0 && tri >= P_FADE.z) pop_fade = smoothstep(0.2, 0.4, fade);
     // (the far ring: the limit rises from the near kind's at its fade-in to P_FAR.w times it by 2.5 times that distance -
     //  fewer, larger clumps further out, each instance being what costs there; the same cover: veg_lod.h far_turf_limit)
+    float pixel_share = 1.0;
     float lim = P_PIX.y;
     if (far_ring) lim *= mix(1.0, P_FAR.w, smoothstep(P_FAR.z, 2.5 * P_FAR.z, d3));
     if (lim > 0.0) {
@@ -1226,11 +1232,12 @@ void main() {
                 if (cf <= 0.0) return;
                 pop_fade *= cf;
             } else if (h_sqrt(seed + f + 11.0) > share) return;
-            // (the far ring's clumps grow by the cut at most 2 x - veg_lod.h kFarTurfCutGrow: thinner far off, not giant clumps
-            //  standing up out of the ground; the ground under them has the grass's colour)
-            size *= inversesqrt(max(share, far_ring ? 0.25 : 0.05));
+            pixel_share = share;
+            if (!far_ring) size *= inversesqrt(max(share, 0.05));
         }
     }
+    // Combine both density reductions under the old 2x growth cap (veglod::far_turf_scale).
+    if (far_ring) size *= inversesqrt(max(pixel_share * P_OBJ.z, 0.25));
     float yaw = clamp(P_OBJ2.w, 0.0, 1.0) * 6.283185 * h_sin(f + 1.0);
 
     // ---- 6. Culling ----
@@ -1254,6 +1261,9 @@ void main() {
     fout *= nf_edge;
     float fbyte = floor(255.0 * fout * pop_fade + 0.5);
     if (fbyte < 1.0) return;
+    // Reject before incrementing instanceCount. Every reserved slot must be written.
+    const bool dhard = dkind == 2 || dkind == 6 || dkind == 7;
+    if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     // ---- 7. The record ----
     uint lod = d3 < kLod1 ? 0u : (d3 < kLod2 ? 1u : 2u);
     uint b = (uint(P_CAP.y + float(max(dkind, 0))) * 3u + lod) * 5u;      // (the debris: one species per kind)
@@ -1282,8 +1292,8 @@ void main() {
         uint cand = idx % (N * 5u);
         int  s = fl_pick(G, season, cl_hash01(cell_id, 0x73000000u + cand, kind_k), cl_hash01(cell_id, 0x74000000u + cand, kind_k),
                          cl_hash01(cell_id, 0x75000000u + cand, kind_k), comm);
-        if (s >= 0 && (kFlFlag[s] & 1) != 0 && comm != 3 && G.forest < 0.15) {
-            col = mix(col, fl_colour(s, c0, c1, par[1].w) * 0.85, 0.5);
+        if (s >= 0 && (s == kFlPurpleGrass || (kFlFlag[s] & 1) != 0) && comm != 3 && G.forest < 0.15) {
+            col = mix(col, fl_colour(s, c0, c1, par[1].w) * 0.85, s == kFlPurpleGrass ? 0.85 : 0.5);
             col.b += 2.0;
         }
     } else if (heath_k > 0.35 && dkind < 0) {
@@ -1304,12 +1314,10 @@ void main() {
     //  close relief next to a highway (where the drawn ground has half of it or none), on the 1 m samples' line over a
     //  bank's toe. Hard pieces now stand as the carpet's stones do: carpet_ground, carpet_relief_keep, a centimetre of
     //  margin, no hummocks. Twigs, leaves, needles, cones and litter lie as before: soft, they bend into the ground.)
-    const bool dhard = dkind == 2 || dkind == 6 || dkind == 7;
     if (pc.misc.y > 2.5 && !flat_under && hkind == 0 && !dhard) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * d3);
     }
-    if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)
     if (dhard && !flat_under) {
         rel_h = rel_h * carpet_relief_keep(xz) - 0.01;
         pos.y = min(pos.y, carpet_ground(xz) - 0.02) + min(rel_h, 0.0);

@@ -82,14 +82,7 @@ layout(location = 3) out vec4 outGBuffer1;
 // Octahedral normal encoding (Meyer et al. 2010). Stable, branchless,
 // fits a unit normal into vec2 of [0,1] with ~10-bit precision per
 // component — enough for diffuse, no banding under our materials.
-vec2 octa_encode(vec3 n) {
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    vec2 e = (n.z >= 0.0)
-        ? n.xy
-        : ((1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0,
-                                     n.y >= 0.0 ? 1.0 : -1.0));
-    return e * 0.5 + 0.5;
-}
+#include "octa_normal.glsl"
 
 #include "scene_ubo.glsl"
 #include "veg_leaf.glsl"

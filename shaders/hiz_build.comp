@@ -23,17 +23,24 @@ void main() {
     ivec2 dsz = imageSize(u_dst);
     if (d.x >= dsz.x || d.y >= dsz.y) return;
     ivec2 ssz = pc.info.yz;
-    ivec2 s0 = d * 2;
+    // The base level rounds up, subsequent levels round down. For a 5 -> 3
+    // reduction the middle texel overlaps source texels 1, 2 and 3. Starting
+    // at 2 would omit an occlusion gap. Shift only the rounded-up axes.
+    ivec2 shift = clamp(2 * dsz - ssz, ivec2(0), ssz - 1);
+    ivec2 s0 = d * 2 - shift;
     float m = 0.0;
-    for (int y = 0; y < 3; ++y)
-        for (int x = 0; x < 3; ++x) {
-            if ((x == 2 && (ssz.x & 1) == 0) || (y == 2 && (ssz.y & 1) == 0)) continue;
-            ivec2 s = min(s0 + ivec2(x, y), ssz - 1);
+    // Odd source dimensions use the third row or column for every
+    // footprint. These bounds are uniform across the entire dispatch.
+    ivec2 taps = min(ssz, ivec2(2) + (ssz & ivec2(1)));
+    for (int y = 0; y < taps.y; ++y)
+        for (int x = 0; x < taps.x; ++x) {
+            ivec2 s = clamp(s0 + ivec2(x, y), ivec2(0), ssz - 1);
             float v;
-            if (pc.info.x == 1) v = dz_std(texelFetch(u_src_depth, s, 0).r);
-            else if (pc.info.x == 3) v = texelFetch(u_src_depth, s, 0).r;
-            else if (pc.info.x == 2) { float p = texelFetch(u_src_depth, s, 0).r; v = p > 1e-12 ? kPatchNear / p : 1e30; }
-            else v = imageLoad(u_src, s).r;
+            if (pc.info.x >= 1 && pc.info.x <= 3) {
+                v = texelFetch(u_src_depth, s, 0).r;
+                if (pc.info.x == 1) v = dz_std(v);
+                else if (pc.info.x == 2) v = v > 1e-12 ? kPatchNear / v : 1e30;
+            } else v = imageLoad(u_src, s).r;
             m = max(m, v);
         }
     imageStore(u_dst, d, vec4(m));

@@ -1,0 +1,42 @@
+# Shader builds and comparisons
+
+The game and the standalone build use the same source list, variant flags, dependency tracking and hot-reload commands in `tools/cmake/shaders.cmake`. With CMake 3.24+, glslc, spirv-opt and spirv-val on PATH, run from the project root.
+
+```sh
+cmake -S . -B build/shader-check -DVIBE_SHADERS_ONLY=ON
+cmake --build build/shader-check --parallel 3
+python3 tools/perf/shader_report.py build/shader-check/shaders
+```
+
+For the other depth convention, add `-DVIBE_STANDARD_DEPTH=ON` at configure time in a separate build directory. Use `-DVIBE_SHADER_CACHE=OFF` for a cold build. To compare sizes and binding slots, save the previous shaders directory including `hot_manifest.txt` before rebuilding, then run
+
+```sh
+python3 tools/perf/shader_report.py build/shader-check/shaders --baseline build/shader-baseline
+```
+
+The report runs Vulkan 1.3 validation on each listed module. It flags changes in variant names and numeric binding, location and specialization slots. Check buffer layouts and rendered frames separately. Compiled file sizes describe the SPIR-V sent to the driver. Measure frame times on the target GPU.
+
+## What to preserve
+
+- Terrain and water evaluate the same height taps in the same order. Keep the centre-only path for deep water and disabled surf. The loops avoid repeated inlining of the whole height function. Check sculpted slopes, snow, shallow coastlines and the transition to deep water.
+- The two local tone-mapping passes share an 8 × 40 strip across each 8 × 8 workgroup. The original luma still controls the bilateral weights in both passes. Every lane must reach the barrier, even on partial tiles. Test both passes at dimensions smaller than eight and odd dimensions.
+- The first depth reduction rounds dimensions up. Subsequent mip levels round down. Odd dimensions need overlapping samples on the correct side of each footprint. An axis of length one needs only one tap.
+- Planet shading and spatial upscaling live in `compose_planet.glsl` and `compose_upscale.glsl`. G-buffer readers and writers share `octa_normal.glsl`.
+
+## Checking depth reduction on macOS
+
+With Metal, Swift and MoltenVKShaderConverter installed, run the compiled shader against an independent CPU calculation. The check covers all four input modes, single-pixel axes, odd dimensions and partial workgroups. It expects the converter to assign the destination to texture 0 and the sources to textures 1 and 2.
+
+```sh
+swiftc -O tools/perf/check_hiz.swift -o build/check_hiz
+MoltenVKShaderConverter -si build/shader-check/shaders/hiz_build.comp.spv -mo build/hiz.metal
+build/check_hiz build/hiz.metal reversed
+```
+
+For a standard-depth build, convert its SPIR-V and pass `standard` as the last argument.
+
+## Measurement snapshot
+
+With shaderc 2026.2 in reversed depth, the 163 modules went from 52,235,212 to 47,665,876 bytes compared with commit 9320b652. The local tone-mapping module grew by 752 bytes to share samples. In isolated Metal runs on an M3 Pro using MoltenVKShaderConverter and synthetic 1280 × 720 RGBA32F textures, the median time per tone-mapping pass dropped by roughly 60–70%. Both tone-mapping passes matched the earlier output bit for bit at six test sizes. The corrected depth reduction matched 3,009,920 CPU reference values per depth configuration within a relative tolerance of 0.000001. These comparisons do not cover the whole game or its production texture formats.
+
+The small-plant cull finds the last species whose starting offset is at or below the instance index. Keep the table in ascending order, including empty species. In a synthetic M3 Pro test with occlusion disabled, 255,000 inputs produced the same 96,700 visible instances and detail levels before and after the change. Median GPU time over 41 measured runs fell from 0.160 ms to 0.095 ms. On Vulkan, use `VIBE_LOG_GRASS=1` to capture placement timings and sample the draw counts every 60 frames.

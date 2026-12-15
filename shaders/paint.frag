@@ -21,14 +21,7 @@ layout(location = 0) out vec4 o_scene;      // multiplied in (the pre-lit ground
 layout(location = 1) out vec4 o_g0;         // blended over the colour (alpha: how much paint)
 layout(location = 2) out vec4 o_g1;         // its blue: paint's roughness over the surface's (alpha: how much paint)
 
-vec3 octa_decode(vec2 e) {
-    e = e * 2.0 - 1.0;
-    vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
-    float t = max(-n.z, 0.0);
-    n.x += (n.x > 0.0) ? -t : t;
-    n.y += (n.y > 0.0) ? -t : t;
-    return normalize(n);
-}
+#include "octa_normal.glsl"
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vnoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);

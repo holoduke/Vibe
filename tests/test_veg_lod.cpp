@@ -411,10 +411,22 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
     for (float g : { 60.0f, 100.0f, 150.0f, 220.0f, 350.0f }) CHECK(veglod::near_turf_range(g) == std::clamp(g, 24.0f, 75.0f));
     CHECK(veglod::far_turf_range(60.0f) == 0.0f);                   // low: no far ring (cheap stays cheap)
     CHECK(veglod::far_turf_range(80.0f) == 0.0f);                   // (not worth a dispatch for 5 m)
-    CHECK(veglod::far_turf_range(100.0f) == Approx(160.0f));      // (2026-12-11: 1.6 x the grass distance - twice as far as it was seen)
-    CHECK(veglod::far_turf_range(150.0f) == Approx(240.0f));
-    CHECK(veglod::far_turf_range(220.0f) == Approx(352.0f));
-    CHECK(veglod::far_turf_range(350.0f) == Approx(560.0f));      // insane: 560 m (was 300)
+    for (float setting : {100.0f, 150.0f, 220.0f, 350.0f}) {
+        const float before = setting * 1.6f, now = veglod::far_turf_range(setting);
+        CHECK(now == Approx(setting * 2.0f));
+        // Dispatch scales with cell area. Draws exclude the inner disc and depend on projection.
+        CHECK(now * now * veglod::far_turf_candidates() < before * before * veglod::kTurfThin.share);
+        for (float rows : {720.0f, 1080.0f, 1440.0f, 2160.0f}) {
+            const float ppm = veglod::pixels_per_radian(rows);
+            for (float limit : {0.0f, 9.0f}) {
+                const float start = veglod::far_turf_fade_in0(setting);
+                CHECK(veglod::kFarTurfDensity * veglod::kept_turf_clumps(start, now, ppm, limit, true)
+                      <= veglod::kept_turf_clumps(start, before, ppm, limit, true, 2.2f));
+            }
+        }
+    }
+    const float ratio = 2.2f / veglod::kFarTurfLimit;
+    CHECK(veglod::kFarTurfDensity * ratio * ratio == Approx(1.0f).margin(0.01f));
     CHECK(veglod::far_turf_range(500.0f) == veglod::kFarTurfMax); // (the placement's own limit)
     CHECK(veglod::far_turf_range(350.0f, 0.0f) == 0.0f);            // VIBE_GRASS_FAR=0: as before
     CHECK(veglod::far_turf_range(60.0f, 200.0f) == 200.0f);         // VIBE_GRASS_FAR=<m> overrides the setting
@@ -428,10 +440,12 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
             CHECK(near_out + far_in == Approx(1.0f).margin(1e-5));
         }
     }
-    // Its clumps are the near turf's kept share: as many a square metre and as large, so the cover has no step.
+    // Before the pixel cut, fewer clumps maintain the near turf's footprint at the handoff.
     const veglod::GrassThin& T = veglod::kTurfThin;
     CHECK(veglod::far_turf_growth() == Approx(veglod::thin_size(T, T.range - 0.1f)).epsilon(1e-5));
-    CHECK(veglod::far_turf_candidates() * veglod::far_turf_growth() * veglod::far_turf_growth() ==
+    const float scale = veglod::far_turf_growth() * veglod::far_turf_scale(1.0f);
+    CHECK(veglod::far_turf_scale(0.01f) == Approx(veglod::kFarTurfCutGrow));
+    CHECK(veglod::far_turf_candidates() * scale * scale ==
           Approx(veglod::thin_cover(T, T.range - 0.1f)).epsilon(1e-4));
     // What it costs: past where the size cut starts the clumps drawn grow with the logarithm of the range. At 720 lines
     // (the cut from ~38 m) 75 .. 300 m draws about twice what 37.5 .. 75 m does today, 75 .. 150 m about as much; at
@@ -446,12 +460,58 @@ TEST_CASE("veglod: the far turf carries the turf on past 75 m by the quality's g
         CHECK(ring300_old < (lines < 1000.0f ? 1.2 : 2.2) * today);       // (720: 1.12 x, 1440: 2.1 x - against 2.0 x and 3.8 x with a flat limit)
         // TWICE AS FAR (2026-12-11): the ring to 560 m with its limit rising to 2.2 x draws no more than the ring to 300 m did
         // with 1.7 x (the model: 0.95 x at 720, 1112 and 1440 lines) - the same instances, spread twice as far.
-        CHECK(veglod::kept_turf_clumps(75.0f, 560.0f, ppm, 9.0f, true) <= 1.0 * ring300_old);
+        CHECK(veglod::kept_turf_clumps(75.0f, 560.0f, ppm, 9.0f, true, 2.2f) <= 1.0 * ring300_old);
     }
     // The limit starts at the near kind's (no step at the band) and rises without a step.
     CHECK(veglod::far_turf_limit(75.0f, 75.0f, 9.0f) == Approx(9.0f));
     CHECK(veglod::far_turf_limit(300.0f, 75.0f, 9.0f) == Approx(9.0f * veglod::kFarTurfLimit));
-    for (float d = 75.0f; d < 300.0f; d += 0.5f) CHECK(veglod::far_turf_limit(d + 0.5f, 75.0f, 9.0f) - veglod::far_turf_limit(d, 75.0f, 9.0f) < 0.08f);      // (at most 0.072 px a half metre with the 2.2 x top)
+    for (float d = 75.0f; d < 300.0f; d += 0.5f) CHECK(veglod::far_turf_limit(d + 0.5f, 75.0f, 9.0f) - veglod::far_turf_limit(d, 75.0f, 9.0f) < 0.08f);
+}
+
+TEST_CASE("veglod: rejecting far turf before jitter retains every visible child", "[veglod][grassfar]") {
+    // Match tuft_place.comp step 1 against full placement, including the last sliver
+    // of the opacity ramp. Exercise the cell boundary and large world coordinates.
+    constexpr uint32_t kind = 9u * 977u;
+    auto fract = [](float x) { return x - std::floor(x); };
+    for (float range : {200.0f, 700.0f}) {
+        const float cs = range / 3.0f;
+        for (int origin : {0, 1000}) {
+            int rejected = 0, visible = 0, lost = 0;
+            const float eyeX = (origin + 0.99f) * cs, eyeZ = (-origin - 0.15f) * cs;
+            for (int i = 0; i < 16; ++i) {
+                int cx = origin + (i % 4) * 2 - 3, cz = -origin + (i / 4) * 2 - 3;
+                float mx = cx * cs, mz = cz * cs;
+                float rx = veglod::cl_hash01(cx, cz, 0x7F4A7C15u, kind);
+                float rz = veglod::cl_hash01(cx, cz, 0x9E3779B9u, kind);
+                for (uint32_t n = 0; n < 400000; n += 49) {
+                    const float fp = float(n / 5u);
+                    float bx = mx + (fract(fp * 0.7548776f + 0.5f + rx) * 2 - 1) * cs;
+                    float bz = mz + (fract(fp * 0.5698403f + 0.5f + rz) * 2 - 1) * cs;
+                    float pad = 2.0f + 1e-6f * std::max(std::abs(mx), std::abs(mz));
+                    float nearest = std::max(0.0f, std::hypot(bx - eyeX, bz - eyeZ) - pad);
+                    auto share = [](float d) {
+                        return veglod::size_cut_kept(0.36f * 1.05f, veglod::far_turf_growth(), d,
+                            veglod::pixels_per_radian(1440.0f), veglod::far_turf_limit(d, 75.0f, 9.0f));
+                    };
+                    float u = veglod::cl_hash01(cx, cz, 0x60000000u + n, kind);
+                    float bound = share(nearest);
+                    bool skip = nearest >= range || u >= (bound < 0.6f ? 1.2f : 1.4f) * bound + 1e-4f;
+                    rejected += skip;
+                    float x, z;
+                    veglod::cl_candidate(mx, mz, cs, n, kind, x, z);
+                    float d = std::hypot(x - eyeX, z - eyeZ);
+                    if (d > 67.5f && d < range && veglod::cut_fade(share(d), u) > 0) {
+                        ++visible;
+                        lost += skip;
+                    }
+                }
+            }
+            INFO(range << " m, origin " << origin << ", rejected " << rejected << ", visible " << visible);
+            CHECK(visible > 1000);
+            CHECK(lost == 0);
+            CHECK(rejected > (range > 600.0f ? 120000 : 85000));
+        }
+    }
 }
 
 TEST_CASE("veglod: grass clumps fade at the size cut instead of popping", "[veglod][grassfar]") {

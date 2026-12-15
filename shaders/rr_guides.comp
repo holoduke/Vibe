@@ -23,14 +23,7 @@ layout(push_constant) uniform PC {
     vec4 cam_pos;     // xyz
 } pc;
 
-vec3 octa_decode(vec2 e) {
-    e = e * 2.0 - 1.0;
-    vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
-    float t = max(-n.z, 0.0);
-    n.x += (n.x > 0.0) ? -t : t;
-    n.y += (n.y > 0.0) ? -t : t;
-    return normalize(n);
-}
+#include "octa_normal.glsl"
 
 // Streamline DLSS-RR guide, section 4.2.1 [Ray Tracing Gems, ch. 32].
 vec3 env_brdf_approx2(vec3 spec_color, float alpha, float NoV) {

@@ -85,13 +85,21 @@ void main() {
     float sk = wt_sea_k(xz);
     vec3 P = vec3(xz.x, wl, xz.y);
     if (sk > 0.0 && t < 19000.0) {
-        float bed0 = terrainM_lod(xz, t);
+        // The centre always determines depth. Only shallow, enabled surf
+        // needs the other two taps. Keep one copy of the terrain evaluator.
+        const float e = 2.0;
+        vec3 bed = vec3(0.0);
+        for (int i = 0; i < 3; ++i) {
+            vec2 pos = i == 0 ? xz : xz + (i == 1 ? vec2(e, 0.0) : vec2(0.0, e));
+            bed[i] = terrainM_lod(pos, t);
+            if (i == 0 && !(scene.water_flags.z > 0.5 && wl - bed.x < 60.0)) break;
+        }
+        float bed0 = bed.x;
         float dep = wl - bed0;
         float dk = 1.0;
         float su_h = 0.0;      // (the surf's fronts near a beach: water_surf.glsl, as the full-screen pass)
         if (scene.water_flags.z > 0.5 && dep < 60.0) {
-            const float e = 2.0;
-            float bx2 = terrainM_lod(xz + vec2(e, 0.0), t), bz2 = terrainM_lod(xz + vec2(0.0, e), t);
+            float bx2 = bed.y, bz2 = bed.z;
             dk = smoothstep(0.0, 1.0, ww_shore_dist(max(dep, 0.0), vec2(bx2 - bed0, bz2 - bed0) / e) / 150.0);
             dk = max(dk, smoothstep(25.0, 55.0, dep));      // (2026-12-07: deep water feels no coast - terrain_raymarch.frag)
             if (su_on()) {

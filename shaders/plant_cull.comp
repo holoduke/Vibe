@@ -53,10 +53,14 @@ void main() {
     vec3  base = I.pos_scale.xyz;
     float scale = I.pos_scale.w;
 
-    // Which species (the instances lie species by species).
-    uint sp = 0u;
-    uint nsp = uint(pc.params.y);
-    for (uint k = 1u; k < nsp; ++k) if (float(i) >= spec[k].x && spec[k].y > 0.0) sp = k;
+    // scatter.cpp stores contiguous ranges in species order. Upper bound
+    // skips empty ranges sharing the same start, in at most six probes for 49 species.
+    uint sp = 0u, end = uint(pc.params.y);
+    while (sp + 1u < end) {
+        uint mid = (sp + end) / 2u;
+        if (spec[mid].x <= float(i)) sp = mid;
+        else end = mid;
+    }
     vec4 S = spec[sp];
 
     // Range and thinning: the rule of scatter.vert (keep in sync), a little

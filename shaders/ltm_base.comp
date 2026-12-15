@@ -32,19 +32,36 @@ layout(push_constant) uniform PC { vec4 p; } pc;   // xy: level-0 size, z: the p
 const int   kR = 16;
 const float kRange = 0.09;
 
+// One 8x8 group shares an 8x40 strip, including both 16-texel halos.
+// Store original luma alongside the horizontal result for the range test.
+// Consecutive lanes load neighbouring pixels even for the vertical pass.
+const int kWidth = 8;
+const int kPitch = kWidth + 2*kR;
+shared vec2 strip[kWidth*kPitch];
+
 void main() {
     ivec2 ip = ivec2(gl_GlobalInvocationID.xy);
     ivec2 sz = ivec2(pc.p.xy);
-    if (ip.x >= sz.x || ip.y >= sz.y) return;
-    vec3 a = texelFetch(u_a, ip, 0).xyz;
     bool second = pc.p.z > 0.5;
     ivec2 dir = second ? ivec2(0, 1) : ivec2(1, 0);
-    float c = a.y;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    int pitch = second ? kWidth : kPitch;
+    ivec2 origin = ip - local - dir*kR;
+    for (int n = int(gl_LocalInvocationIndex); n < kWidth*kPitch; n += kWidth*kWidth) {
+        ivec2 q = clamp(origin + ivec2(n % pitch, n / pitch), ivec2(0), sz - 1);
+        float luma = texelFetch(u_a, q, 0).y;
+        strip[n] = vec2(second ? texelFetch(u_t, q, 0).x : luma, luma);
+    }
+    // Even outside the last partial tile, lanes must load and synchronize.
+    barrier();
+    if (ip.x >= sz.x || ip.y >= sz.y) return;
+    int stepSize = second ? kWidth : 1;
+    int center = local.y*pitch + local.x + kR*stepSize;
+    float c = strip[center].y;
     float sw = 0.0, sl = 0.0;
     for (int k = -kR; k <= kR; ++k) {
-        ivec2 q = clamp(ip + dir * k, ivec2(0), sz - 1);
-        float lq = second ? texelFetch(u_t, q, 0).x : texelFetch(u_a, q, 0).y;
-        float rq = second ? texelFetch(u_a, q, 0).y : lq;      // (the range is judged by the texel's own luma)
+        vec2 tap = strip[center + k*stepSize];
+        float lq = tap.x, rq = tap.y;
         float ds = float(k) / (0.5 * float(kR));
         float dr = (rq - c) / kRange;
         float w = exp(-0.5 * (ds * ds + dr * dr));
@@ -52,9 +69,10 @@ void main() {
     }
     float base = sl / max(sw, 1e-6);
     if (!second) { imageStore(o, ip, vec4(base, 0.0, 0.0, 1.0)); return; }
+    vec4 a = texelFetch(u_a, ip, 0);
     float k = clamp(base / max(c, 1e-4), 0.25, 4.0);
-    vec3 lb = clamp(a * k, 0.0, 1.0);
+    vec3 lb = clamp(a.xyz * k, 0.0, 1.0);
     vec3 w = exp(-0.5 * pfx.d.ltm.w * (lb - 0.5) * (lb - 0.5)) + 1e-5;
     w /= (w.x + w.y + w.z);
-    imageStore(o_c, ip, vec4(dot(w, a) / max(c, 1e-4), texelFetch(u_a, ip, 0).w, 0.0, 0.0));      // (y: the texel's exposed brightness in stops, ltm_lum.comp)
+    imageStore(o_c, ip, vec4(dot(w, a.xyz) / max(c, 1e-4), a.w, 0.0, 0.0));      // (y: the texel's exposed brightness in stops, ltm_lum.comp)
 }
