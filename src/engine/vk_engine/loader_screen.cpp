@@ -2,6 +2,7 @@
 // notice while the large shaders compile in the background. Split out of vk_engine.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 // Pulled in here (not in vk_engine.h) so the unique_ptr<voxel::VoxelWorld>
 // member's destructor can be generated in this TU where the type is

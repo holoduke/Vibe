@@ -7,6 +7,7 @@
 // physics: it folds, spins and falls as its weight and the ground decide. Every frame the
 // capsules' positions are read back into the skeleton and the mesh is skinned from them.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "npc/npc.h"

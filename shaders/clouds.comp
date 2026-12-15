@@ -191,7 +191,9 @@ float sample_cloud(vec3 p, bool detail) {
 
     // Coverage sets the height the clouds reach there: towers where the
     // weather is thick, low puffs at its edges.
-    float local_h = tallest * mix(0.25, 1.0, pow(map_cov, 0.7));
+    // The atlas already contains the vertical profile. Weather modulates
+    // density without stretching the same puff across neighbouring rays.
+    float local_h = pc.params.z > 0. ? tallest : tallest * mix(0.25, 1.0, pow(map_cov, 0.7));
     float hp = (alt - base_alt) / local_h;
     if (hp > 1.0) return 0.0;
 
@@ -211,7 +213,8 @@ float sample_cloud(vec3 p, bool detail) {
     // leaves holes), the towers rising out of it.
     float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, 0.40, hp)) * (0.45 + 0.35 * base);
     if (pc.params.z > 0.) {
-        float formation = lab_shape(ho,hp,map_cov,base,detail);
+        float detailWeight = detail ? 1. - smoothstep(9500., 18000., length(p - pc.eye.xyz)) : 0.;
+        float formation = lab_shape(ho,hp,map_cov,base,detailWeight);
         // Keep the continuous bad-weather deck even with isolated tower presets.
         float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
         return max(formation,deck)*fade;
@@ -230,7 +233,13 @@ float sample_cloud(vec3 p, bool detail) {
     return clamp(d, 0.0, 1.0);
 }
 // Soft edge: density below the threshold band counts as haze, not cloud.
-float soft_edge(float raw) { return smoothstep(0.0, max(pc.params3.z, 0.01), raw); }
+float soft_edge(float raw) {
+    // The atlas returns a coverage-weighted mask. A narrow threshold on
+    // that mask turns isolated wisps into opaque slices between march steps.
+    float width = max(pc.params3.z, .01);
+    if (pc.params.z > 0.) width = mix(.22, 1., width);
+    return smoothstep(0., width, raw);
+}
 
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * kAtmoPI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
 
@@ -292,8 +301,10 @@ vec4 cumulus(ivec2 px) {
     t_far = min(min(t_far, t_near + kMaxDistance), t_land);
     if (t_far <= t_near) { return vec4(0.0); }
 
-    // Per-pixel jitter (interleaved gradient noise, frame-varying).
-    float jit = fract(52.9829189 * fract(dot(vec2(px) + mod(pc.params2.x,64.) * 5.588, vec2(0.06711056, 0.00583715))));
+    // Anchor the march to each ray. A full random stride each frame
+    // made narrow wisps alternate between opaque and empty.
+    float noise = fract(52.9829189 * fract(dot(vec2(px), vec2(0.06711056, 0.00583715))));
+    float jit = pc.params.z > 0. ? mix(.08, .92, noise) : mix(.32, .68, noise);
     vec3 sun = normalize(pc.sun.xyz);
     float cth = dot(rd, sun);
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
@@ -315,7 +326,9 @@ vec4 cumulus(ivec2 px) {
     vec3 L = vec3(0.0);
     float T = 1.0;
     float t = t_near;
-    float step_len = 70.0;             // first step (m); grows with distance
+    // Sample the near field more finely while retaining the distant horizon.
+    float step_len = pc.params.z > 0. ? 56.0 : 70.0;
+    float growth = pc.params.z > 0. ? 1.014 : 1.012;
     int hits = 0;
     float first_hit = -1.0;
     // Where the weather map has no cloud at any height (sample_cloud < 0) the march strides
@@ -338,7 +351,7 @@ vec4 cumulus(ivec2 px) {
                 stride_back = big - step_len;
                 t += big;
             }
-            step_len = min(step_len * 1.012, 900.0);
+            step_len = min(step_len * growth, 900.0);
             continue;
         }
         stride_back = 0.0;
@@ -387,7 +400,7 @@ vec4 cumulus(ivec2 px) {
         } else {
             t += step_len * 1.9;                      // empty space: bigger stride
         }
-        step_len = min(step_len * 1.012, 900.0);     // resolution falls off with distance
+        step_len = min(step_len * growth, 900.0);     // resolution falls off with distance
     }
     float alpha = 1.0 - T;
     // Distant clouds sink into the atmosphere (they take on the sky colour
@@ -489,16 +502,18 @@ void render(ivec2 px) {
         vec4 depth=dz_std(textureGather(u_depth,(vec2(px)+.5)/vec2(sz),0));
         if (all(greaterThanEqual(depth,vec4(.9999999)))) {
             old=imageLoad(previous_clouds,px);
-            // Alternate coherent 8x8 blocks so whole execution lanes can exit.
-            if (old.a>=0. && ((px.x/8+px.y/8+int(pc.params2.x))&1)==1) {
-                imageStore(o_clouds,px,old);
-                return;
-            }
         }
     }
     vec4 c = cumulus(px);
     if (c.a < 0.995) c += (1.0 - c.a) * cirrus(px);           // (behind the cumulus, premultiplied)
-    if (old.a>0. && abs(c.a-old.a)<.12 && c.a>.001) c=mix(c,old,.25);
+    // Every visible ray gets a fresh sample. History damps fine variations
+    // but loses influence smoothly at moving silhouettes and lighting changes.
+    if (old.a > .001 && c.a > .001) {
+        float opacity = 1. - smoothstep(.025, .16, abs(c.a-old.a));
+        float change = length(c.rgb-old.rgb) / max(.05, length(c.rgb)+length(old.rgb));
+        float light = 1. - smoothstep(.08, .35, change);
+        c = mix(c, old, .72 * opacity * light);
+    }
     imageStore(o_clouds, px, c);
 }
 

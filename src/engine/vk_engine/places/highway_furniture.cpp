@@ -13,6 +13,7 @@
 // To add another kind of roadside object: make it in build_stretch(). No colliders yet.
 // What of it breaks (signs, lamps, reflector posts: 2026-12-04) is listed for roadside_break.cpp at "WHAT BREAKS".
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/lane_edge.h"
 #include "engine/terrain.h"

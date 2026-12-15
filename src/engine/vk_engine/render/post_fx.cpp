@@ -13,6 +13,7 @@
 // vec4 is written by exposure.comp. All of this file's images stay in VK_IMAGE_LAYOUT_GENERAL.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/bloom.h"

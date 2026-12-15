@@ -36,6 +36,7 @@
 // VIBE_SECURITY_CAM=1 (the eye is put by the first unit that reaches a scene, looking at it and the hole;
 // with --screenshot the picture is taken a few seconds after its officer is out).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/server_world.h"

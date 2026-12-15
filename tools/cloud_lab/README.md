@@ -30,6 +30,12 @@ The ground shadow pass samples the same advected field as the camera. Vibe handl
 temporal filtering, fog, exposure and sky lighting. The extra volumes occupy
 about 23 MiB before driver overhead, including when Classic is selected.
 
+Each isolated cloud uses a single horizontal transform per cell, preserving the
+atlas aspect ratio. Weather changes the density within a formation. Changing
+the height at each sample or warping the cell grid can stretch the same lobe
+into parallel streaks. For a regression check, use Cumulus with 0.53 coverage
+and zero wind at the flight view (1600, 700, 600), yaw 2.4, pitch 0.2, hour 15.
+
 For a visual check, look toward the sun at low elevation and compare Classic
 with Cumulus. Check terrain, water and fog as the wind moves the cloud bank.
 The terrain debug mask 2097152 shows cloud transmission. At zero coverage the
@@ -38,10 +44,16 @@ the shadow moves independently of the formation.
 
 ## Temporal updates
 
+Cloud Lab measures cloud detail against the window size and caps the result
+at the internal sky resolution and the 1920 by 1080 pixel budget. At 50%
+render scale and 50% cloud detail, a 1280 by 720 window gets a 640 by 360
+layer. Classic and the VIBE_CLOUD_RES test override use internal pixels.
+
 With `cloud_temporal` enabled, mode 7 reprojects the previous view into an
 RGBA16F scratch image. It adds 8 bytes per cloud pixel, about 15.8 MiB at
-1920×1080. The sky alternates 8×8 blocks where history is usable. At low
-camera speed, the shadow map also alternates blocks and the local lighting
+1920×1080. Every visible pixel is marched each frame. Similar opacity and
+lighting allow a filtered history sample to stabilize the result. At low
+camera speed, the shadow map alternates blocks and the local lighting
 grid refreshes every other frame. A change of chart or formation, a resize,
 a large turn, fast motion or proximity to cloud base triggers full updates.
 The shadow map is published before terrain and foliage draw.

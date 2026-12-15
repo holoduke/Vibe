@@ -5,6 +5,8 @@
 // and grew large enough to crowd the main engine file.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/dlss.h"

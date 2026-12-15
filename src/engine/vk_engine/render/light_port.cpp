@@ -9,6 +9,7 @@
 // VIBE_LP_LAMP_PICK, VIBE_LP_SCREEN_MARCH = 0 / 1. VIBE_LOG_LP=1 logs the state every 2 s.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_pipelines.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/scene_ubo.h"

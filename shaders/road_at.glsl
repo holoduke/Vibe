@@ -58,8 +58,6 @@ void rm_det_sample(int idx, vec2 uv, float lod, out vec4 n, out vec3 a) {
     n = rm_at_normal(idx, A, lod);
     a = rm_at_albedo(idx, A, lod);
 }
-// (rm_slope_proj / rm_slope_turn: here since 2026-12-12 from terrain_rm_shading_helpers.glsl, unchanged - the patch vertex
-//  shader lays the rock's height on the same planes: terrain_geo_disp.glsl)
 // A SLOPE'S OWN PROJECTION for the rock and scree scans (2026-12-09). A scan laid from above is stretched down a
 // slope by 1 / n.y, one laid on the wall by 1 / sqrt(1 - n.y^2): at 45 degrees both are 1.4 times as long as wide
 // and their blend is a smear of two. So between the ground plane and the wall there is a third plane, tilted 45

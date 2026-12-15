@@ -8,6 +8,8 @@
 // game_loop_test.cpp (the script's input, the keys), player_body.cpp (the metrics after the pose), world_render.cpp
 // compute_frame_view (the lab's cameras), vk_engine.cpp (the overlay), settings.cpp (a lab run never saves settings).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/player/mbricks_player.h"
 #include "engine/vk_engine/player/animlab.h"

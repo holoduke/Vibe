@@ -24,6 +24,8 @@
 // (the left shoulder), VIBE_LOG_TPS=1 (camera, distance, aim point once a second),
 // VIBE_LOG_HEIGHTS=1 (the player's eye and the nearest drawn person's head, every 2 s).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "anim/character_animator.h"
 #include "anim/arm_swivel.h"

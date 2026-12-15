@@ -25,6 +25,7 @@
 // animation clock is the wall clock, the faster frames reached frame 2500 at another moment of the surf's
 // cycle. With the clock held (VIBE_TEST_ANIM_TIME) the two draw the same picture (0.2 - 0.4 of 255).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
 

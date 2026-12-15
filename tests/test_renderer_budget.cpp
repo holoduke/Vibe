@@ -77,3 +77,13 @@ TEST_CASE("Height pyramid propagates extrema and missing samples", "[renderer]")
     REQUIRE(h.range.back().x>h.range.back().y);
     REQUIRE(h.range[256]==glm::vec2(0,18));
 }
+
+TEST_CASE("Cloud Lab detail survives upscaling without oversampling the sky", "[renderer]") {
+    using render::cloud_side;
+    CHECK(cloud_side(640,1280,.5)==640);
+    CHECK(cloud_side(360,720,.5)==360);
+    CHECK(cloud_side(640,1280,1.)==640);
+    CHECK(cloud_side(640,1280,.25)==320);
+    CHECK(cloud_side(1920,1920,.5)==960);
+    CHECK(cloud_side(0,0,.5)==16);
+}

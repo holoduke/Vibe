@@ -21,6 +21,7 @@
 //        the police cars' states; every phase of an arrest), VIBE_NO_STATION_PLAY=1 (no cars, no people, an arrest is a fine
 //        on the spot as before).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jingle.h"
 #include "engine/vk_engine/state/jeep.h"

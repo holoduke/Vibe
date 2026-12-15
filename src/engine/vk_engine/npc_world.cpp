@@ -9,6 +9,7 @@
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
@@ -38,6 +39,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/terrain.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
+#include "engine/jobs.h"
 #include "engine/fn_part.h"      // (npc_pose is cut into parts: it was 250 s of the optimiser as one function)
 #include "anim/anim_lod.h"
 #include "engine/vk_engine/state/people.h"
@@ -1444,8 +1446,6 @@ void VulkanEngine::npc_tick(float dt) {
     npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
     npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
     g_npc_hours = npc_hours;                     // (and what the beach's guests wear on the way home: npc_pose, engine/beach_dress.h)
-    { glm::vec3 sp(0.0f); const bool there = beach_sound_place(sp) && globe::current().home; const double ses = net_ && net_->role() != net::Role::Off && net_->clock_known() ? net_->session_ms() * 0.001 : -1.0;
-      beach_music_tick(world_sound_.get(), there, sp, player_.eye_position(), npc_hours, npc_fair, ses, dt); beach_party_tick(dt); }      // (the bar's music: places/beach_music.cpp)
     if (static const bool lg_beach = std::getenv("VIBE_LOG_BEACH") != nullptr; lg_beach && frame_number_ % 120 == 0) {
         const npc::World::BeachCount bc = npc_->beach_count();
         log::infof("[beach] %.2f h, fair %.2f: %d on the beach (%d sitting), %d on the way home, %d at home; %d of their cars in the world (%d driving)", npc_hours, npc_fair, bc.here, bc.sitting, bc.leaving, bc.away, bc.cars, bc.cars_driving);
@@ -1471,7 +1471,19 @@ void VulkanEngine::npc_tick(float dt) {
     // VIBE_NPC_BRAIN=0: the brain (npc/brain.h) switched off - every agent in full detail every step, as before it
     // (the "before" of a before/after: VIBE_LOG_NPC_COST).
     if (static const bool brain_off = std::getenv("VIBE_NPC_BRAIN") && std::atoi(std::getenv("VIBE_NPC_BRAIN")) == 0; brain_off) npc_->brain().set_on(false);
-    { CPU_SCOPE("+npc-sim"); srv().attach(npc_.get()); srv().set_time_of_day(npc_hours); srv().step_npc(dt * kFast); }
+    auto& simulation = srv();
+    simulation.attach(npc_.get());
+    simulation.set_time_of_day(npc_hours);
+    jobs::Group traffic;
+    jobs::run(traffic, [&simulation, seconds = dt * kFast] {
+        CPU_SCOPE("+npc-sim");
+        simulation.step_npc(seconds);
+    });
+    { glm::vec3 sp(0.0f); const bool there = beach_sound_place(sp) && globe::current().home; const double ses = net_ && net_->role() != net::Role::Off && net_->clock_known() ? net_->session_ms() * 0.001 : -1.0;
+      beach_music_tick(world_sound_.get(), there, sp, player_.eye_position(), npc_hours, npc_fair, ses, dt); }      // (the bar's music: places/beach_music.cpp)
+    for (float& t : npc_nodriver_) t = std::max(0.0f, t - dt);
+    { CPU_SCOPE("+npc-sim-wait"); jobs::wait(traffic); }
+    beach_party_tick(dt);
     // VIBE_LOG_COMMUTE=1: the commuters' routes as they are planned, cars stuck, and every 600 frames a census
     if (static const bool lc = std::getenv("VIBE_LOG_COMMUTE") != nullptr; !npc_->replica()) {
         const std::string cl = npc_->commute_log();       // (taken every frame, logged or not)
@@ -1523,7 +1535,7 @@ void VulkanEngine::npc_tick(float dt) {
                             [this](float x, float z, float stand, float ed) {      // (the land as drawn from close by: vk_engine/ground_close.h)
                                 return ground_close(x, z, stand, sample_terrain_height(x, z), rt_.water_level, std::clamp(rt_.terrain_raymarch_octaves, 4, 24), ed);
                             }); }
-    for (float& t : npc_nodriver_) t = std::max(0.0f, t - dt);
+
     // (shot or taken a moment ago, and this copy of the host's world has not heard yet)
     for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
         if (npc_gone_[i] <= 0.0f) continue;
@@ -1545,6 +1557,26 @@ void VulkanEngine::npc_tick(float dt) {
     { CPU_SCOPE("+npc-works"); works_tick(dt, kFast); }
     works_views(npc_views_);
     minigame_views(npc_views_);            // (the race's drivers and pit crew: places/race_game.cpp)
+    // The hotel door team stays at the two posts and luggage carts.
+    // Append after service vehicles so their network IDs never change.
+    const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
+    if (glm::distance(player_.position, hotel) < 110.f || story_active()) {
+        auto staff = [&](float x, float z, float yaw, uint8_t look, bool porter) {
+            npc::View v{};
+            v.id = uint16_t(npc_views_.size());
+            v.kind = npc::Kind::Person;
+            v.pose = porter ? npc::Pose::Work : npc::Pose::Stand;
+            v.car = npc::kNoCar;
+            v.pos = v.aim = hotel + glm::vec3(x,.22f,z);
+            v.look = look;
+            v.yaw = yaw;
+            npc_views_.push_back(v);
+        };
+        staff(-27.65f, -2.35f, 1.8f, 2, false);
+        staff(-27.65f,  2.35f, 1.3f, 5, false);
+        staff(-24.6f, -4.1f, 0.f, 72, true);
+        staff(-24.6f,  4.1f, 3.14159f, 73, true);
+    }
     story_people_views(npc_views_);       // (a story scene's seated passengers: story/story.cpp)
     quarry_place_loads();
     works_place();
@@ -2122,21 +2154,43 @@ void VulkanEngine::npc_pose(float dt) {
             log::infof("[dress] guest %d -> %s at (%.0f, %.0f), %.2f h, %.0f m from the eye, %s", int(v.id), s.street ? "street clothes" : "beachwear",
                        double(v.pos.x), double(v.pos.z), double(g_npc_hours), double(glm::distance(v.pos, cam)), on_screen ? "on screen" : "off screen");
     }
+    // Each slot has a single owner. Resolve appearance from immutable
+    // views and rigs before the serial interactions and animator updates.
+    struct Identity { uint32_t person; uint8_t dress, build; };
+    static std::vector<Identity> identities;
+    identities.resize(near_.size());
+    const bool scene_active = story_active();
+    {
+        CPU_SCOPE("+np-cast");
+        jobs::parallel_for(int(near_.size()), 12, [&](int first, int last) {
+            for (int j = first; j < last; ++j) {
+                const size_t k = size_t(j);
+                if (body_of[k] < 0) continue;
+                Identity& a = identities[k];
+                const npc::View& v = npc_views_[size_t(near_[k].view)];
+                // WHO IT IS TO LOOK AT (player_body.cpp people_look): the agent and its look byte - the same on
+                // every machine; a car's driver that the NPC engine does not have is the car's. Dressed as the
+                // NPC engine says (npc::Dress); a police car's driver is a police officer in uniform (npc.h driver_look - he was a
+                // soldier of the base off duty, in civilian clothes, until 2026-12-10).
+                a.person = ((uint32_t(v.id) + (v.kind == npc::Kind::Car ? 1000u : 0u)) << 8 | uint32_t(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) + 1u;
+                a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
+                if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
+                    a.dress |= kDressGeneral;
+                if (v.kind == npc::Kind::Person && v.id < npc::kMaxViews && bd_look[v.id] >= 0 && bd_state[v.id].street) a.dress |= kDressStreet;      // (DRESSED FOR THE WAY HOME, above)
+                a.build = uint8_t(people_body_build(a.person, a.dress));
+            }
+        });
+    }
     for (size_t k = 0; k < near_.size(); ++k) {
         if (body_of[k] < 0) continue;
         MpAvatar& a = npc_bodies_[size_t(body_of[k])];
         const npc::View& v = npc_views_[size_t(near_[k].view)];
         // TALKED TO (people/talk.cpp): what she plays, where she looks, her face and hands - set below where each is
         const TalkPerson* tp = (near_[k].car < 0 && v.kind == npc::Kind::Person) ? talk_person(v.id) : nullptr;
-        // WHO IT IS TO LOOK AT (player_body.cpp people_look): the agent and its look byte - the same on
-        // every machine; a car's driver that the NPC engine does not have is the car's. Dressed as the
-        // NPC engine says (npc::Dress); a police car's driver is a police officer in uniform (npc.h driver_look - he was a
-        // soldier of the base off duty, in civilian clothes, until 2026-12-10).
-        a.person = ((uint32_t(v.id) + (v.kind == npc::Kind::Car ? 1000u : 0u)) << 8 | uint32_t(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) + 1u;
-        a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
-        if (v.kind == npc::Kind::Person && v.id < npc::kMaxViews && bd_look[v.id] >= 0 && bd_state[v.id].street) a.dress |= kDressStreet;      // (DRESSED FOR THE WAY HOME, above)
         const uint8_t build_was = a.build;
-        a.build = uint8_t(people_body_build(a.person, a.dress));       // (the body its pose is put on - and drawn with)
+        a.person = identities[k].person;
+        a.dress = identities[k].dress;
+        a.build = identities[k].build;
         if (build_was != a.build && a.pose_rows.size()) a.fresh_pose = true;      // (another body - the way home's clothes can be another face: no blur from the last one)
         a.palette_prev = a.fresh_pose ? -1 : a.palette;
         a.palette = -1;

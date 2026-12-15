@@ -4,6 +4,8 @@
 // Split out of the old monolithic world.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/rel_view.h"
@@ -536,7 +538,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
         const auto& meshes = rifle ? rifle_gltf_ : viewmodel_gltf_;
         if (!meshes.empty()) {
             glm::mat4 root = view_inv_recoil * (rifle ? rifle_root_offset_ : viewmodel_root_offset_);
-            const bool lens_hr = rel && glass_lens_hr_target() != VK_NULL_HANDLE;
+            const bool overlay_dot = rel && (mp_->draw == nullptr || glass_lens_hr_target() != VK_NULL_HANDLE);
             const bool mag_on = !reload_an || reload_an->magazine_on_gun();
             bool carried = false;
             glm::mat4 in_hand(1.0f);
@@ -552,8 +554,8 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
                     if (carried) draw_part(vm.mesh, in_hand, vm.base_color, vm.emissive, false);
                     continue;
                 }
-                // (a red dot: the lens draws it, sharp, when it is drawn after the upscaler - glass.cpp)
-                if (vm.sight_dot && lens_hr) continue;
+                // Use one local overlay in both native and upscaled rendering.
+                if (vm.sight_dot && overlay_dot) continue;
                 // (a sight's lens is glass: left for the glass pass, after the lighting - glass.cpp)
                 if (vm.lens && rel) { glass_lens(vm, root, vp, mp_->draw == nullptr, rifle); continue; }
                 draw_part(vm.mesh, root, vm.base_color, vm.emissive, false);

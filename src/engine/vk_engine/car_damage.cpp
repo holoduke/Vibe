@@ -26,6 +26,7 @@
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
+#include "engine/panel_mesh.h"
 #include "engine/car_crashfx.h"
 #include "engine/car_engine.h"
 #include "engine/car_landing.h"
@@ -95,6 +96,8 @@ VulkanEngine::CarDamageState::Car* VulkanEngine::CarDamageState::car(const JeepS
         M.binding = std::async(std::launch::async, [mp]() {
             std::vector<std::vector<car_damage::Bind>> out(mp->parts.size());
             for (size_t i = 0; i < mp->parts.size(); ++i) {
+                auto& part=mp->parts[i];
+                car_damage::refine_panels(part.verts,part.idx,mp->shape.lo.z,mp->shape.hi.z);
                 out[i].resize(mp->parts[i].verts.size());
                 for (size_t v = 0; v < out[i].size(); ++v) out[i][v] = car_damage::bind_vertex(mp->cage, mp->rest_f, mp->parts[i].verts[v].position);
             }
@@ -589,7 +592,9 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (auto* C = X.car(*jeep_, true); C && !C->morph_pending && local.size() == C->st.cage.pos.size() && rest.size() == C->st.cage.beams.size()) {
                 C->st.cage.pos = local;
                 for (size_t b = 0; b < rest.size(); ++b) C->st.cage.beams[b].rest = rest[b];
-                { const glm::vec3 wp[4] = { jeep_->wheel_pos[0], jeep_->wheel_pos[1], jeep_->wheel_pos[2], jeep_->wheel_pos[3] }; car_damage::align_from_bend(C->st, wp); }      // (round 7: the bent mounts turn the wheels)
+                if (physics_->vehicle_has_pair())
+                    car_damage::shell_damage(C->st,jeep_->tune.wheel_pos,jeep_->tune.wheel_radius);
+                else car_damage::align_from_bend(C->st,jeep_->tune.wheel_pos);
                 ++C->st.gen; ++C->changes;
             }
         // (the pieces lose hit points by the beams' overload round them - as the studied car's parts do)
@@ -806,7 +811,9 @@ void VulkanEngine::car_damage_tick(float dt) {
         while (net_->take_car_damage(buf, key)) car_damage_receive(buf.data(), buf.size(), key);
     }
     // ---- 3. each damaged car: pieces that fell, the debris, the meshes, its place, the network
-    const glm::vec3 eye = player_.eye_position();
+    // The driving camera can leave the on-foot player far behind. Both cars
+    // in view need mesh uploads, loose parts and debris at the crash site.
+    const glm::vec3 eye = cam_eye();
     for (auto& kv : X.cars) {
         JeepState& J = *const_cast<JeepState*>(static_cast<const JeepState*>(kv.first));
         CarDamageState::Car& C = *kv.second;
@@ -816,7 +823,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         const bool close_by = J.posed && (glm::distance(at, eye) < 400.0f || (&J == jeep_ && J.driving));      // (the driven car always: a test drive may leave the player's body behind - 2026-12-03)
         // LOOSE PIECES SWING (2026-12-12, round 2; engine/car_flap.h): the car's acceleration from where it is drawn frame to
         // frame (smoothed over ~0.08 s, a jump of a lent model is no blow), its inertia along the way each loose piece opens
-        if (close_by && dt > 1e-4f && !npc::car_slide::crash_old()) {
+        if (close_by && dt > 1e-4f) {
             const glm::vec3 v = C.flap_have ? (at - C.flap_p) / dt : glm::vec3(0.0f);
             glm::vec3 a = C.flap_have ? (v - C.flap_v) / dt : glm::vec3(0.0f);
             if (!(glm::length(v) < 90.0f) || !(glm::length(a) < 400.0f)) a = glm::vec3(0.0f);      // (put somewhere: no swing from it)
@@ -934,7 +941,7 @@ void VulkanEngine::car_damage_tick(float dt) {
         // not shown (written and its ray-tracing structures built in a submit of their own, a fence);
         // (3) once the GPU is done, that set is shown. A set is written again only 5 frames after it
         // was last shown (the frames in flight are done with it). Near cars only (400 m), at most
-        // every 0.25 s, once the skin is bound.
+        // Refresh more often during a nearby impact, once the skin is bound.
         if (C.pending_set >= 0 && vkGetFenceStatus(device_, C.fence) == VK_SUCCESS) {
             for (auto& t : C.temp) vmaDestroyBuffer(allocator_, t.first, t.second);
             C.temp.clear();
@@ -945,6 +952,8 @@ void VulkanEngine::car_damage_tick(float dt) {
                 g.mesh = S[i].mesh; g.blas = S[i].blas; g.blas_buf = S[i].blas_buf; g.blas_alloc = S[i].blas_alloc; g.blas_addr = S[i].blas_addr;
             }
             for (size_t i = J.draw_first; i < J.draw_first + J.n_parts() && i < X.flag.size(); ++i) X.flag[i] = 1;
+            C.draw_pos.swap(C.upload_pos);
+            C.placed_dirty = true;
             C.drawn = C.pending_changes; C.swap_frame = frame_number_;
             ++X.uploads;
         }
@@ -992,17 +1001,11 @@ void VulkanEngine::car_damage_tick(float dt) {
                            J.dir.c_str(), nv, ns, double(mv), C.bend_ms, ms_since(t1), create ? ", its own copies made" : "");
             }
         }
-        if (C.changes != C.drawn && C.changes != C.bending_changes && !C.bending.valid() && C.pending_set < 0 && close_by && C.since_upload > 0.25f && M.bound && !M.parts.empty()) {
+        const float upload_interval = X.struck_t > 0.0f && glm::distance(at,eye)<25.0f ? 0.04f : 0.25f;
+        if (C.changes != C.drawn && C.changes != C.bending_changes && !C.bending.valid() && C.pending_set < 0 && close_by && C.since_upload > upload_interval && M.bound && !M.parts.empty()) {
             std::shared_ptr<CarDamageState::Model> mp = C.model;
             car_damage::State snap = C.st;
-            // (THE BODY SETTLES INTO ITS DENT: what is drawn moves a quarter of the way to the cage's shape at each
-            //  write - every quarter second - and writes go on until it is there: a soft settling, as the studied
-            //  car's body vertices go a quarter of the way per frame)
-            if (C.draw_pos.size() != snap.cage.pos.size()) C.draw_pos = M.cage.rest;
-            float left = 0.0f;
-            for (size_t i = 0; i < C.draw_pos.size(); ++i) { C.draw_pos[i] += 0.25f * (snap.cage.pos[i] - C.draw_pos[i]); left = std::max(left, glm::distance(C.draw_pos[i], snap.cage.pos[i])); }
-            snap.cage.pos = C.draw_pos;
-            const bool settling = left > 0.005f;
+            C.upload_pos = snap.cage.pos;
             double* bend_ms = &C.bend_ms;
             C.bending = std::async(std::launch::async, [mp, snap, bend_ms]() {
                 const auto tb = Clock::now();
@@ -1011,7 +1014,7 @@ void VulkanEngine::car_damage_tick(float dt) {
                 return v;
             });
             C.bending_changes = C.changes;
-            if (settling) ++C.changes;            // (another write follows: still settling)
+
             C.since_upload = 0.0f;
         }
         // a car nobody places every frame (it stands): its pieces placed again
@@ -1095,11 +1098,11 @@ glm::mat4 VulkanEngine::car_piece_m(const JeepState& J, int p, const glm::mat4& 
     }
     // (2026-12-12, round 2, engine/car_flap.h: the swing on its hinge, driven by the car's motion - it opens further and
     //  comes back, not welded at its angle)
-    const float swing = npc::car_slide::crash_old() ? 0.0f : std::copysign(C.flap[p].a, ang) * std::min(1.0f, 0.4f + k);
+    const float swing = std::copysign(C.flap[p].a, ang) * std::min(1.0f, 0.4f + k);
     glm::mat4 m = attached;
     // TORN, HANGING BY ONE MOUNT (car_flap::tear_of: under a fifth of its hit points). The end that holds is on the side the
     // car was crushed less (the cage: the same on every machine); the other end has let go.
-    const float tear = npc::car_slide::crash_old() ? 0.0f : car_flap::tear_of(C.st.hp[p] / hp0);
+    const float tear = car_flap::tear_of(C.st.hp[p] / hp0);
     if (tear > 0.0f) {
         float left = 0.0f, right = 0.0f;
         const auto& cg = C.st.cage;
@@ -1139,7 +1142,7 @@ glm::mat4 VulkanEngine::car_cap_m(const JeepState& J, int p, const glm::mat4& bo
     //  strength gapes at its seams - what is behind it, bent with the body, now shows through the gap instead of the hollow
     //  inside of the skin; it lies within the piece's bounds, under it, so the closed parts of the piece still cover it)
     const auto& st = it->second->st;
-    const bool gapes = !npc::car_slide::crash_old() && st.hp[p] < 0.35f * car_damage::piece_hp(p);
+    const bool gapes = st.hp[p] < 0.35f * car_damage::piece_hp(p);
     return ((st.lost & (1u << p)) || gapes) ? body : kHidden;
 }
 

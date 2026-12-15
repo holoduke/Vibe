@@ -4,6 +4,7 @@
 // hopefully) any in-game screenshot key.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/join_shots.h"
 
 #include <algorithm>

@@ -13,6 +13,7 @@
 // painted area changes.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/jobs.h"

@@ -2238,7 +2238,7 @@ struct Commute::Impl {
                 c.pos.x += c.knock.x * h; c.pos.z += c.knock.y * h;
                 c.yaw = wrap_pi(c.yaw + c.knock_w * h);
                 const bool held = c.crash_hold > 0.0f;
-                if ((space && !space->may_move(box_of(c), nullptr, [held](const VBox& o) { return held && vs_sys(o.key) == VSys::Player; })) || (!car_slide::crash_old() && car_slide::slide_blocked(solid, p0, fwd_of(y0), c.pos, fwd_of(c.yaw)))) {
+                if ((space && !space->may_move(box_of(c), nullptr, [held](const VBox& o) { return held && vs_sys(o.key) == VSys::Player; })) || (car_slide::slide_blocked(solid, p0, fwd_of(y0), c.pos, fwd_of(c.yaw)))) {
                     c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
                 }
                 const glm::vec2 f = fwd_of(c.yaw);
@@ -3460,7 +3460,7 @@ bool Commute::push(int k, glm::vec3 dv, float spin, bool crash) {
     //  braked; it went on along its way at the speed the blow left it, as on rails)
     // (round 5: a crash handed over in pieces by the driven car's cage - `crash` - is all slide from the first piece: small pieces went into its
     //  driver's speed, and the driver braked that away - a 1700 kg estate struck head-on kept none of its momentum)
-    if ((crash || c.v > 1.5f) && (car_slide::crash_of(hit) || crash) && !car_slide::crash_old()) { d += f * c.v; c.v = 0.0f; if (crash) c.crash_hold = 1.5f; }
+    if ((crash || c.v > 1.5f) && (car_slide::crash_of(hit) || crash)) { d += f * c.v; c.v = 0.0f; if (crash) c.crash_hold = 1.5f; }
     else if (c.v > 1.5f && c.v + along >= 0.0f) { c.v += along; d -= f * along; }
     else { d += f * c.v; c.v = 0.0f; }                   // (its own speed and the blow, all of it a slide)
     c.knock_loose = car_slide::rule().loose_time;

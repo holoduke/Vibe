@@ -32,6 +32,7 @@
 // totals every 2 s), VIBE_TEX_STREAM_BUDGET=<MB>, VIBE_TEX_STREAM_NO_FADE=1,
 // VIBE_TEX_STREAM_TAIL=<px> (the levels kept for ever, 256).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 
 #include "engine/jobs.h"
 #include "engine/log.h"

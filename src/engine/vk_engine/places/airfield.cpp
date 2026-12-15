@@ -19,6 +19,8 @@
 // VIBE_NO_PLACE=airfield; the ground stays), VIBE_LOG_AIRFIELD=1 (aircraft phases; streaming: VIBE_LOG_PLACE=airfield), VIBE_AIRFIELD_JET_SOON=1 (the first
 // departure after 3 s), VIBE_AIRFIELD_SEARCH=1 (where the field could go: below).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/net/net.h"
 #include "engine/resource.h"
 #include "engine/jobs.h"

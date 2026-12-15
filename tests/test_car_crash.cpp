@@ -78,8 +78,8 @@ TEST_CASE("a rear-end shunt shoves the struck car forward; nose and boot share t
     // a parked car struck at 60 is NOT a wall at 60: half the energy stays as motion; each as a wall at about 30
     CHECK(r.ebs_a > 26.0f * kmh);
     CHECK(r.ebs_a < 34.0f * kmh);
-    CHECK(r.ebs_a > r.ebs_b);                                  // the nose is the softer: the striker's front gives more than the boot
-    CHECK(r.ebs_b > 0.8f * r.ebs_a);
+    CHECK(r.ebs_b > r.ebs_a);                                  // the softer tail absorbs more of the energy
+    CHECK(r.ebs_a > 0.8f * r.ebs_b);
 }
 
 TEST_CASE("a T-bone caves the door in, and off the middle it spins the struck car", "[crash]") {

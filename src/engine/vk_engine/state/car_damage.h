@@ -78,7 +78,7 @@ struct VulkanEngine::CarDamageState {
         uint32_t  physics_synced = 0;             // the changes the simulated cage-driven car has been told of (its beams' rest)
         bool      placed_dirty = true;            // its pieces must be placed again (a parked car)
         bool      morph_pending = false;          // its cage was dented by a blow: the simulated cage is to take that shape
-        std::vector<glm::vec3> draw_pos;          // the cage's shape as drawn: it follows the real one a quarter of the way per write
+        std::vector<glm::vec3> draw_pos, upload_pos; // cage snapshots for visible and in-flight meshes
         float     engine = 1.0f;                  // the engine's health 0..1 (car_engine_health: from the cage's crush; cached for engine_gen)
         uint32_t  engine_gen = 0xFFFFFFFFu;
         float     smoke_acc = 0.0f;               // the bonnet's smoke still owed (puffs)

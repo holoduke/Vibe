@@ -29,6 +29,8 @@
 // Hooks: VIBE_TEST_MAP=<metres a pixel>[,x,z] opens the full map at frame 5 (there; the player's place without x, z);
 // VIBE_LOG_MAP=1 logs the bakes and the gathering.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 

@@ -22,7 +22,11 @@
 //
 // Budget: kWvPool instances at 32 bytes, plus the visible lists. One compute
 // thread per slot per frame in veg_cull.comp (an empty slot returns at once).
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "engine/veg_lod.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
 #include "engine/world_places.h"

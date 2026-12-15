@@ -1,0 +1,510 @@
+#if defined(VIBE_WATER_PASS) || defined(VIBE_GROUND)
+    // THE GROUND PASS AND THE WATER PASS (vk_engine/terrain_water_pass.cpp): the hit pass before them
+    // (VIBE_HIT) found this pixel's surface and left it at binding 64. Everything the shading takes
+    // from the search is rebuilt from it here, with the same expressions the search used.
+    vec4  wrec = imageLoad(u_water_hit, ivec2(gl_FragCoord.xy));
+#ifdef VIBE_GROUND
+#ifdef RM_QUAD_SHARE
+    {
+        // (sky, an object or a plant in front, or water: not the ground's. A quad with no ground at all is dropped;
+        //  in a quad that has some, the pixel without is DEMOTED - it stays for the derivatives of the others and
+        //  traces nothing, g_rm_dead. On every upscaler path, Ray Reconstruction too: its one ray a pixel was
+        //  traced by the helpers as well. lp_flags.x bit 67108864, VIBE_RM_QUAD_LONE=0: the plain discard as before.)
+        bool mine = wrec.y >= 2.5;
+        if ((scene.lp_flags.x & 67108864) != 0) {
+            bool any = subgroupQuadBroadcast(mine, 0u) || subgroupQuadBroadcast(mine, 1u) ||
+                       subgroupQuadBroadcast(mine, 2u) || subgroupQuadBroadcast(mine, 3u);
+            if (!any) discard;
+            // (the demoted pixel shades at the distance of the quad's ground, not at the eye: at distance 0 it ran the
+            //  dearest, close-up material for nothing, and the others' derivatives were taken against the eye)
+            float t_mine = mine ? wrec.x : 0.0;
+            float t_quad = max(max(subgroupQuadBroadcast(t_mine, 0u), subgroupQuadBroadcast(t_mine, 1u)),
+                               max(subgroupQuadBroadcast(t_mine, 2u), subgroupQuadBroadcast(t_mine, 3u)));
+            if (!mine) { g_rm_dead = true; wrec = vec4(t_quad, 3.0, 0.0, 0.0); demote; }
+        } else if (!mine) discard;
+    }
+#else
+    if (wrec.y < 2.5) discard;                       // (sky, an object in front, or water: not the ground's)
+#endif
+#else
+    if (wrec.y < 0.5 || wrec.y > 2.5) discard;       // (not water)
+#endif
+    bool  air = !water_only && ro.y > terrainMaxHeight() + 60.0;
+    bool  patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
+    g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;
+    if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl: the ground per pixel)
+    g_bake_lmin = floor(g_bake_t0 / 8.0);
+    g_bake_t0 -= 8.0 * g_bake_lmin;
+    if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }       // (no far levels: VIBE_NO_GROUND_VT=1 - terrain_rm_bake.glsl)
+#ifdef VIBE_GROUND
+    float t = wrec.x;                                // (the ground's hit)
+    g_patch_steep = clamp((wrec.y - 3.0) * 2.0, 0.0, 1.0);      // (the weight of the patch mesh over the formula: terrain_rm_heightfield.glsl rm_patch_hit)
+    float t_water = -1.0;
+    if (SW_ON(2048) && wrec.z > 0.5) {
+        // VIBE_DEBUG_STREAM_EDGE=1: the rule that left this ground dry beside the stream (the hit
+        // pass's wt_dbg_r): blue beyond the reach, green ground above the surface, cyan the same in
+        // the sinking margin, yellow the walk back began under water, magenta an edge crossing;
+        // darker on odd segments.
+        int rr = int(wrec.z + 0.5);
+        vec3 dc = rr == 1 ? vec3(0.1, 0.2, 1.0) : rr == 2 ? vec3(0.1, 0.8, 0.1) : rr == 3 ? vec3(0.0, 0.9, 0.9) : rr == 4 ? vec3(1.0, 0.9, 0.0) : vec3(1.0, 0.0, 1.0);
+        dc *= (int(wrec.w - 1.0) & 1) != 0 ? 0.55 : 1.0;
+        vec4 cd = pc.mvp * vec4(ro + rd * t, 1.0);
+        gl_FragDepth = dz_cap(cd.z / max(cd.w, 1e-4), 0.999989);
+        outColor = vec4(dc * 0.3, 1.0);
+        outMotion = vec2(0.0);
+        outGBuffer0 = vec4(dc * 0.3, 8.0 / 255.0);
+        outGBuffer1 = vec4(0.5, 0.5, 0.7, 0.0);
+        return;
+    }
+#else
+    float t = -1.0;                                  // (the ground behind: not used by the water's shading)
+    float t_water = wrec.x;
+    float wt_stream_y = wrec.y > 1.5 ? wrec.z : -1e9;      // (the stream's surface as the hit found it: z holds it for the stream)
+    float wt_sw_k = wrec.y > 1.5 ? 0.0 : wrec.z;
+    vec2  wt_sw_g = wt_sw_k > 1e-4 ? wt_sw_k * wt_swell((ro + rd * t_water).xz, scene.water_params.w).yz : vec2(0.0);
+    float wt_shore_d = wrec.w;
+    float wt_fft_k = wrec.y > 1.5 ? 0.0 : clamp((wrec.y - 1.0) / 0.4, 0.0, 1.0);      // (the hit's cascade weight)
+    bool  wt_sea_new = scene.water_fft.y > 1.5;
+#endif
+#else
+#ifndef VIBE_WATER
+    // Stop at the nearest pre-pass surface (full-resolution pass only: the
+    // depth copy matches this target pixel for pixel). The depth test
+    // already rejected the terrain behind trees / rocks / the castle - but
+    // only after the whole march and the shading had been paid for. Not
+    // when the water plane is nearer than the object (things standing in
+    // the water are seen through it).
+    float t_stop = t_water_plane;
+    bool  obj_stop = false;
+    float t_obj_end = -1.0;     // (the object's own distance, unpadded: the stream's search ends there)
+    if (pc.emissive.x < 0.0 && !water_only) {
+        float zpre = dz_std(texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r);
+        if (zpre < 0.9999999) {
+            vec4 Pp = mix(vWNear, vWFar, zpre);
+            Pp.xyz += ro * Pp.w;                 // (vWNear / vWFar are relative to the camera)
+            t_obj_end = distance(Pp.xyz / Pp.w, ro);
+            float t_obj = t_obj_end * 1.02 + 0.3;
+            // Inside the castle: camera and surface both stand on the flat
+            // plateau (a square, so the whole sight line does too) - the
+            // ground cannot be in front of that surface. Without this every
+            // courtyard pixel marched along just above the hidden ground.
+            {
+                vec3 Po = Pp.xyz / Pp.w;
+                vec2 e  = vec2(pc.color.z);
+                if (all(lessThan(abs(ro.xz - pc.color.xy), e)) && all(lessThan(abs(Po.xz - pc.color.xy), e)) &&
+                    ro.y > pc.color.w + 0.02 && Po.y > pc.color.w + 0.02 &&
+                    sampleHeightDelta(Po.xz) < 0.015 && sampleHeightDelta(0.5 * (Po.xz + ro.xz)) < 0.015)
+                    RM_NO_SURFACE;
+            }
+            if (t_water_plane < 0.0 || t_obj < t_water_plane) { t_stop = t_obj; obj_stop = true; }
+        }
+        // [forest3 2026-12-06] A small plant in front (the stop depth is nearer than the pre-pass): the ground is
+        // looked for no further than the plant - 0.3 % and 4 cm past it, not the objects' 2 % and 30 cm (ground
+        // is always that near behind a blade of grass; a plant has no base the relief could rise through).
+        float zstop = dz_std(texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r);
+        if (zstop < zpre) {
+            vec4 Ps = mix(vWNear, vWFar, zstop);
+            float t_plant = length(Ps.xyz / Ps.w) * 1.003 + 0.04;
+            if ((t_water_plane < 0.0 || t_plant < t_water_plane) && (!obj_stop || t_plant < t_stop)) { t_stop = t_plant; obj_stop = true; }
+        }
+    }
+    // From the air (the eye well above the highest ground) the whole landscape is found by
+    // the far march: a careful walk made for the full-detail heights. The normal march takes
+    // long strides at distance, counting on the smoothed far LOD - with the detail kept from
+    // the air it stepped over thin ridges and left cracks and slivers in the land.
+    // The same anywhere outside the home tile: the normal march leans on that tile's baked
+    // heights to skip empty space, and without them lost the land beyond a hundred metres
+    // (the water plane showed instead).
+    // (Outside the home tile on the ground the normal march is used again: it lost the land there
+    // only through the empty-space bug fixed in terrain_rm_heightfield.glsl, and the far march for
+    // every pixel cost five times as much.)
+    bool air = !water_only && ro.y > terrainMaxHeight() + 60.0;
+    // The patch renderer (settings 'terrain_patches'; vk_engine/terrain_patches.cpp): the ground
+    // within the march's reach was rasterised as a mesh into a depth picture of its own before
+    // this pass, and this pixel reads its distance there instead of marching for it
+    // (tex_params.x, the march's step count, is negative then). Everything else - what stands in
+    // front, the water, the far march, the shading - is as it was. Not from the air.
+    bool patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
+    // Where the low-resolution march got to: the nearest of the four blocks round this
+    // pixel (each is clear to there by more than its own width). 1e9: no ground in range.
+    // (The low-resolution terrain pass - pc.emissive.x > 0, rm_perf.flags bit 32 - starts there too.
+    //  Not for speed: a ray that skims ground falling away from the camera creeps along it in
+    //  ever smaller steps and, started at the eye, was taken for a hit a hundred metres out -
+    //  a strip of far field drawn in FRONT of the wood beyond it, over the trunks. Started
+    //  where the low-resolution march got to, it has those steps left for the ground it is
+    //  really going to. Its pixels are not the picture's: the place is taken from vNDC.)
+    float t_start = 0.0;
+    bool  lr_start = pc.emissive.x > 0.0 && (scene.rm_perf.flags & 32) != 0;
+    if ((scene.rm_perf.flags & 1) != 0 && (pc.emissive.x < 0.0 || lr_start) && !water_only && !air) {
+        vec2 mpx = lr_start ? (vNDC * 0.5 + 0.5) / scene.viewport.zw : gl_FragCoord.xy;      // in the picture's pixels
+        vec4 g4 = textureGather(u_march_lo, mpx / (scene.rm_perf.march_div * vec2(textureSize(u_march_lo, 0))), 0);
+        t_start = min(min(g4.x, g4.y), min(g4.z, g4.w));
+        // "Start from the low-resolution hit" (rm_perf.flags bit 8): that march went on to the
+        // ground itself (without the close relief). Where the four blocks round this pixel
+        // agree on how far it is - one unbroken slope, no edge between them - this pixel
+        // starts a little short of the nearest of them and has only the last steps to do.
+        // Checked: the starting point has to be clear of the ground, relief included.
+        if ((scene.rm_perf.flags & 8) != 0 && t_start > 0.0 && t_start < 1e8) {
+            vec2 suv = gl_FragCoord.xy / (scene.rm_perf.march_div * vec2(textureSize(u_shade_lo, 0)));
+            vec4 h4 = textureGather(u_shade_lo, suv, 2), v4 = textureGather(u_shade_lo, suv, 3);
+            if (min(min(v4.x, v4.y), min(v4.z, v4.w)) > 0.1) {
+                float h_lo = min(min(h4.x, h4.y), min(h4.z, h4.w)), h_hi = max(max(h4.x, h4.y), max(h4.z, h4.w));
+                if (h_hi - h_lo < 0.02 * h_lo + 0.5) {
+                    float tc = h_lo - (0.6 / clamp(-rd.y, 0.1, 1.0) + 0.006 * h_lo);
+                    if (tc > t_start) {
+                        vec3 pc0 = ro + rd * tc;
+                        if (pc0.y - terrainM_lod(pc0.xz, tc) > 0.34) t_start = tc;
+                    }
+                }
+            }
+        }
+    }
+    g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;       // (the baked ground texture: with the patches only - terrain_rm_bake.glsl)
+    if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl with 134217728 as well: the ground worked out per pixel, not from its baked texture)
+    g_bake_lmin = floor(g_bake_t0 / 8.0);                   // (its first level in use rides in the eights)
+    g_bake_t0 -= 8.0 * g_bake_lmin;
+    if (g_bake_t0 >= 4.0) { g_bake_t0 -= 4.0; g_bake_top = 6.0; }   // (4 more: no far levels, VIBE_NO_GROUND_VT=1)
+    float t = water_only ? raymarchMesh(ro, rd, t_water_plane)
+                         : (air ? -1.0 : patch_mode ? rm_patch_hit(ro, rd, t_stop)
+                                : (t_start > 1e8 ? -1.0 : raymarch(ro, rd, t_stop, t_start)));
+    // An object owns this pixel - unless it stands in the stream with its seen point under the
+    // stream's surface (2026-11-28, the owner: "the rocks in the little river are completely visible
+    // even when the water is in front of it"). The stream lies above the sea's plane, so the plane
+    // test above never put the water in front; without a ground hit the stream's search below never
+    // ran and the boulders showed dry. Now the search runs to the object and the water is recorded.
+    bool obj_stream = false;
+    if (!air && obj_stop && t < 0.0) {
+#ifdef VIBE_HIT
+        if (scene.stream_info.x > 1.5 && t_obj_end > 0.0) {
+            vec3 Po = ro + rd * t_obj_end;
+            obj_stream = wr_stream_surface(Po.xz) > Po.y + 0.002;
+        }
+#endif
+        if (!obj_stream) RM_NO_SURFACE;
+    }
+    // From the air (above 1 km): the landscape beyond the normal march's reach.
+    if (t < 0.0 && !water_only && (air || !obj_stop)) {
+        float fl = rm_far_limit(ro.y);
+        float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
+        if (patch_mode) t=rm_distant_hit(ro,rd,end_t,air);
+        if (t<0.) t = raymarch_far(ro, rd, end_t, air);     // (t_stop: the water plane or an object in front)
+        if (obj_stop && t < 0.0) RM_NO_SURFACE;
+    }
+
+#if !defined(VIBE_WATER) && !defined(VIBE_LITE) && !defined(VIBE_HIT)
+    if (RMDBG(64)) {
+        // Profiling (VIBE_RM_SKIP bit 64): the march alone. Nothing is shaded; the picture
+        // shows how many steps each pixel's march took (black 0 .. white 64, red beyond).
+        if (t < 0.0) discard;
+        vec4 cd = pc.mvp * vec4(ro + rd * t, 1.0);
+        gl_FragDepth = dz_cap(cd.z / max(cd.w, 1e-4), 0.999989);
+        float sc = float(g_rm_steps) / 64.0;
+        outColor = vec4(sc > 1.0 ? vec3(1.0, 0.0, 0.0) * min(sc - 1.0, 1.0) + vec3(0.0, 0.0, 0.2) : vec3(sc), 1.0);
+        outMotion = vec2(0.0);
+        outGBuffer0 = vec4(clamp(outColor.rgb, vec3(0.0), vec3(1.0)), 8.0 / 255.0);
+        outGBuffer1 = vec4(0.5, 0.5, 0.7, 0.0);
+        return;
+    }
+#endif
+    // Resolve water vs terrain ordering for the rest of the shader.
+    float t_water = -1.0;
+    // (not behind an object standing in the stream: the plane lies beyond it - obj_stop says so - and
+    //  the stream's search below must start at the object, not out there behind it)
+    if (t_water_plane > 0.0 && !obj_stream && (t < 0.0 || t_water_plane < t)) {
+        t_water = t_water_plane;
+    }
+    // The eye UNDER the stream's surface (diving in one of its pools): the ray leaves the water
+    // where it crosses the surface from below - found back from where it ends (the ground, or
+    // 60 m: rays to the sky too) if it is out of the water there. The water's shading then draws
+    // the surface from underneath (Snell's window: cam_under, water_swell.x being the stream's
+    // surface at the eye - water_fx.cpp water_surface_y).
+    float wt_under_t = -1.0, wt_under_y = -1e9;
+    if (scene.stream_info.x > 1.5 && wr_stream_surface(ro.xz) > ro.y) {
+        float te = t > 0.0 ? t : 60.0;
+        vec3  Pe = ro + rd * te;
+        if (Pe.y > wr_stream_surface(Pe.xz)) {
+            float ta = 0.0, tb = te;
+            for (int i = 0; i < 14; ++i) {
+                float tm = 0.5 * (ta + tb);
+                vec3  Pm = ro + rd * tm;
+                if (Pm.y > wr_stream_surface(Pm.xz)) tb = tm; else ta = tm;
+            }
+            vec3  Pc = ro + rd * tb;
+            float Sc = wr_stream_surface(Pc.xz);
+            if (abs(Pc.y - Sc) < 0.08) { wt_under_t = tb; wt_under_y = Sc; t_water = tb; }
+        }
+    }
+    // THE SWASH OVER THE SAND (water_surf.glsl): on a sea beach the surf's sheet runs up over ground
+    // that stands above the sea's level - the ray met that ground, but the sheet's surface lies over
+    // it: back along the ray to where it crossed the sheet (bisection; the bed's height along the
+    // ray taken from its slope here - the sheet is a few metres long and follows the ground).
+    bool wt_swash_hit = false;
+    float wt_swash_d = 1e4;
+#if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
+    if (t_water < 0.0 && t > 0.0 && water_on && !water_only && su_on() && rd.y < -0.004) {
+        vec3  Pg = ro + rd * t;
+        float lv = SW_ON(8192) ? wl_at(Pg.xz) : scene.water_params.y;
+        float W  = su_wind();
+        float z0 = Pg.y - lv;
+        // (2026-12-01: the sheet's height x the surf's weight - it was on above a weight of 0.5 and off below, a
+        //  hard edge along the weight's contour; now it reaches less far up the sand as the weight fades)
+        float swk = wt_sea_k(Pg.xz) * wt_surf_k(Pg.xz);
+        if (z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02) {      // (wt_surf_k: not on the river mouth's banks)
+            float b0 = terrainM_lod(Pg.xz, t);
+            vec2  g  = vec2(terrainM_lod(Pg.xz + vec2(1.0, 0.0), t) - b0, terrainM_lod(Pg.xz + vec2(0.0, 1.0), t) - b0);
+            float be = length(g);
+            SuPl  pl = su_place(Pg.xz);
+            float tw_t = scene.water_params.w;
+            SuAt  S  = su_at(z0, be, tw_t, pl, W);
+            if (swk * S.eta > z0 + 0.004) {
+                float ta = max(0.0, t - (swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
+                for (int i = 0; i < 9; ++i) {
+                    float tm = 0.5 * (ta + tb);
+                    vec3  Pm = ro + rd * tm;
+                    float zm = z0 + dot(g, Pm.xz - Pg.xz);
+                    if (Pm.y - lv > swk * su_at(zm, be, tw_t, pl, W).eta) ta = tm; else tb = tm;
+                }
+                t_water = tb;
+                wt_swash_hit = true;
+                wt_swash_d = -z0 / max(be, 0.004);
+            }
+        }
+    }
+#endif
+
+    if (t < 0.0 && t_water < 0.0 && !obj_stream) {
+        // Sky — let the existing compose-pass sky handle this pixel.
+#else /* VIBE_WATER */
+    // RASTERISED WATER PLANE: this shader is only ever bound by the
+    // water-plane pipeline. The terrain mesh already wrote its depth
+    // this frame, so occlusion (terrain in front of water) is a
+    // pixel-exact HARDWARE depth test on real geometry. We must NOT
+    // re-decide water-vs-land from the heightmap here: raymarchMesh()
+    // disagrees with the rasterised+displaced terrain silhouette by a
+    // few px, so discarding "land" punched a thin shore/far band that
+    // neither water nor terrain filled → cleared sky bled through and
+    // crawled as the camera moved. Always shade the water plane; the
+    // depth test hides it wherever terrain is nearer. (Also drops the
+    // expensive per-pixel terrain march from the water pass.)
+    float t = -1.0;
+    float t_water = t_water_plane;
+    if (t_water <= 0.0) {
+        // Ray never crosses the water plane (degenerate / looking away)
+        // — nothing to shade. Plane geometry rarely produces these.
+#endif /* VIBE_WATER */
+        RM_NO_SURFACE;
+    }
+
+    // The sea's swell (terrain_rm_water.glsl wt_swell): the surface has real height. The ray is
+    // followed from where it passes the crests' tops to where it is under the troughs: six
+    // steps (closer together near the eye) find the first crossing - a near crest hides what is
+    // behind it - and four of regula falsi the point. wt_sw_k: the swell's scale here (0 on
+    // lakes, the river and at the shore: wt_sea_k, wt_swell_shore). The mesh terrain's water
+    // plane (VIBE_WATER) is drawn flat: there the swell is in the normal only.
+    float wt_sw_k = 0.0;
+    vec2  wt_sw_g = vec2(0.0);
+    // The stream (water_course.glsl): water ABOVE the sea, with its own surface height along its
+    // course. Its channel is carved into the ground formula, so the march finds the bed; if that
+    // bed lies under the stream's surface, the ray passed the water on the way: back along it to
+    // where it crossed the surface (bisection), and the water is drawn there.
+    float wt_stream_y = -1e9;
+#ifndef VIBE_WATER
+    // (Also where the ray met the river's plane first: the stream's last metres run down into the
+    //  river above its level, over a bed that is already under it - there the stream's surface is
+    //  the one met first; without this it ended in a cut over the river's flat water.)
+    float t_wend = obj_stream ? t_obj_end : (t_water > 0.0 ? t_water : t);
+    if (wt_under_y > -1e8) { t_water = wt_under_t; wt_stream_y = wt_under_y; }      // (the eye under the stream's surface: found above, before the sky's pixels were let go)
+    else if (t_wend > 0.0 && scene.stream_info.x > 1.5) {
+        vec3 Pb = ro + rd * t_wend;
+        float Sb = wr_stream_surface(Pb.xz);
+        // (the eye need not be above THIS point's surface - looking up at a fall from its foot,
+        //  the face stands above the eye; the walk back below starts above the water, or no water)
+        if (Sb > Pb.y + 0.002) {
+            float ta = max(0.0, t_wend - (Sb - Pb.y + 2.0) / max(-rd.y, 0.04)), tb = t_wend;
+            float ta0 = ta;
+            vec3  Pa = ro + rd * ta;
+            if (Pa.y > wr_stream_surface(Pa.xz)) {
+                for (int i = 0; i < 10; ++i) {
+                    float tm = 0.5 * (ta + tb);
+                    vec3  Pm = ro + rd * tm;
+                    if (Pm.y > wr_stream_surface(Pm.xz)) ta = tm; else tb = tm;
+                }
+                // (a crossing at the edge of the stream's water - where its surface stops - is no
+                //  surface: the ray came in from the side under a bank. No water drawn there.)
+                vec3  Pc = ro + rd * tb;
+                float Sc = wr_stream_surface(Pc.xz);
+                if (abs(Pc.y - Sc) < 0.08) { t_water = tb; wt_stream_y = Sc; }
+                else {
+                    // (2026-11-27, the owner's straight edge by the rapid: VIBE_DEBUG_STREAM_EDGE painted these
+                    //  pixels magenta - the bed lies under the water, but the search ended on a JUMP in the
+                    //  surface (where the segment holding a point changes, the reach's sinking margin differs
+                    //  between them) and the water was dropped: a cut edge along the seam. Now the water is
+                    //  drawn at the bed's own surface height Sb, where the ray crosses it: the edge is where
+                    //  the ground rises out of that water.)
+                    float tp = t_wend - (Sb - Pb.y) / max(-rd.y, 1e-3);
+                    if (tp > ta0 && tp < t_wend) { t_water = tp; wt_stream_y = Sb; }
+                }
+            }
+        }
+    }
+    if (obj_stream && t_water < 0.0) RM_NO_SURFACE;     // (no stream found in front of the object after all: it owns the pixel)
+#endif
+    // The open sea's surface also moves with the wind sea's FFT cascades (water_waves.glsl
+    // ww_fft_height; CPU twin water_sim.cpp), and both fade toward the coast by the distance to it
+    // (ww_shore_dist: from the depth and the bed's slope - two more taps of the ground, near a
+    // coast only) as well as by the depth (a trough never reaches the bed).
+    float wt_shore_d = 1e4;     // the distance to the coast (m), the open sea near a coast only
+    float wt_fft_k = 0.0;
+    bool  wt_sea_new = scene.water_fft.y > 1.5;     // (2026-12-01 the choppy sea seen right: refined hit, shading at the undisplaced place, slope variance; water_sim.cpp, VIBE_OLD_SEA=1: off)
+    // (the surf near a sea beach, water_surf.glsl: the bed's height over the sea's level at the hit, its
+    //  slope and the place's numbers - the search below takes the bed along the ray from its slope)
+    bool  wt_su = false;
+    float wt_su_z0 = 0.0, wt_su_b = 0.0, wt_su_W = 0.0, wt_su_k = 1.0;      // (wt_su_k: the sea's weight - the estuary fades the surf in, wt_sea_k)
+    vec2  wt_su_g = vec2(0.0), wt_su_p0 = vec2(0.0);
+    SuPl  wt_su_pl = SuPl(0.0, 0.0, 1.0, vec4(0.0), vec4(0.0), vec4(1.0));      // (su_place: 2026-12-08 a struct)
+#ifndef VIBE_LITE
+    if ((scene.water_wind.w > 1e-4 || scene.water_fft.y > 0.5) && t_water > 0.0 && wt_stream_y < -1e8) {      // (water pixels only; not the stream)
+        float tw_t = scene.water_params.w;
+        vec3  pw = ro + rd * t_water;
+        float sk = wt_sea_k(pw.xz);
+        if (sk > 0.0) {
+            // (the bed here and two steps aside, in one loop: one copy of the ground's height in the code)
+            const float e = 2.0;
+            float bed0 = 0.0, bx = 0.0, bz = 0.0, dep = 0.0;
+            RM_ONE_COPY for (int i = 0; i < 3; ++i) {
+                vec2 q = pw.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0));
+                float b = water_only ? meshHeight(q) : terrainM_lod(q, t_water);
+                if (i == 0) { bed0 = b; dep = water_y - bed0; if (!(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
+                else if (i == 1) bx = b; else bz = b;
+            }
+            float dk = 1.0;
+            if (scene.water_flags.z > 0.5 && dep < 60.0) {
+                wt_shore_d = ww_shore_dist(max(dep, 0.0), vec2(bx - bed0, bz - bed0) / e);
+                dk = smoothstep(0.0, 1.0, wt_shore_d / 150.0);      // (the swell and the wind sea die out over the last 150 m)
+                // (2026-12-07: and by the depth - 25 .. 55 m down the swell no longer feels the coast. depth / slope is the coast's
+                //  distance only on an even slope: where the bed bends (a beach's shelf meeting the deep, a steep coast) it jumped,
+                //  and at the 60 m cut above dk went from a fraction to 1 at once - calm water with a HARD OUTLINE round a beach.
+                //  Keep in step: water_grid.vert, water_fx.cpp water_swell_height)
+                dk = max(dk, smoothstep(25.0, 55.0, dep));
+            }
+            if (su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
+                wt_su_W = su_wind();
+                if (wt_shore_d < su_reach(wt_su_W) + 12.0) {
+                    wt_su = true; wt_su_k = sk * wt_surf_k(pw.xz); wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
+                    wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
+                }
+            }
+            wt_sw_k = scene.water_wind.w * sk * min(dk, wt_swell_shore(dep, scene.water_wind.w));
+            if (scene.water_fft.y > 0.5) wt_fft_k = sk * min(dk, smoothstep(0.0, 1.0, dep / (0.5 + 3.0 * scene.water_fft.z)));
+        }
+#ifndef VIBE_WATER
+        // (the sea's height along the ray: the swell and the cascades - each cascade faded where a
+        //  pixel is wider than its waves)
+        //  + the foam's lift: where the cascades fold over the surface stands up to water_grid.y m
+        //  higher - a whitecap is a body of foam, for the hit as for the colour)
+        // (2026-12-01: the cascades' height at the DISPLACED place - water_waves.glsl ww_fft_height_at undoes the
+        //  choppy sideways motion, so the hit meets the surface the grid draws; VIBE_OLD_SEA=1: at the place itself)
+        #define WT_FFT_FOOT(tt) (max(tt, 1.0) * 0.0025 / max(abs(rd.y), 0.12))
+        #define WT_FFT_H(tt) (wt_sea_new ? ww_fft_height_at(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt), wt_fft_k) : wt_fft_k * ww_fft_height(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt), vec4(1.0)))
+        #define WT_SEA_H(tt) (wt_sw_k * wt_swell(ro.xz + rd.xz * (tt), tw_t).x + (wt_fft_k > 1e-4 ? WT_FFT_H(tt) + wt_fft_k * wt_foam_lift(ro.xz + rd.xz * (tt), WT_FFT_FOOT(tt)) : 0.0) + WT_SU_H(tt))
+        // (+ the surf: its fronts' height near a beach, the bed along the ray from its slope at the hit)
+        #define WT_SU_H(tt) (wt_su ? wt_su_k * su_at(wt_su_z0 + dot(wt_su_g, ro.xz + rd.xz * (tt) - wt_su_p0), wt_su_b, tw_t, wt_su_pl, wt_su_W).eta : 0.0)
+        // THE SEA'S PROJECTED GRID (water_grid.cpp, water_grid.vert): the surface - swell, the
+        // cascades with their horizontal displacement, the foam's lift - rasterised into a depth
+        // picture of its own; the hit is read there instead of searched for along the ray.
+        bool wt_grid_done = false;
+        // (the swash's sheet over the sand was found above, along the ray: kept as it is)
+        if (wt_swash_hit) { wt_grid_done = true; wt_su = false; wt_shore_d = wt_swash_d; }
+        if (!wt_grid_done && scene.water_grid.x > 0.5 && (wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su) && ro.y > water_y + scene.water_swell.x && rd.y < 0.05) {
+            float tg = wg_hit(ro, rd);
+            // (2026-12-01, the owner's "spiky patterns close by": the grid's 8 px triangles ARE the surface
+            //  it draws - a surf front's steep face and the folds of the choppy cascades were cut into saw
+            //  teeth along the cells. Near the camera the grid's hit is now only the start: three secant
+            //  steps on the surface's own height along the ray (WT_SEA_H: swell, the cascades at the
+            //  displaced place, the foam's lift, the surf) put the hit on the smooth surface; far out a
+            //  cell is a pixel or less and the grid stays. VIBE_OLD_SEA=1: the grid's hit as it is.)
+            if (tg > 0.0 && wt_sea_new && tg < 150.0) {
+                float ta = tg, fa = ro.y + rd.y * ta - water_y - WT_SEA_H(ta);
+                float tb = tg * (fa > 0.0 ? 1.03 : 0.97) + (fa > 0.0 ? 0.05 : -0.05);
+                float fb = ro.y + rd.y * tb - water_y - WT_SEA_H(tb);
+                for (int i = 0; i < 3; ++i) {
+                    float dfd = fb - fa;
+                    if (abs(dfd) < 1e-6) break;
+                    float tn = clamp(tb - fb * (tb - ta) / dfd, tg * 0.8 - 0.3, tg * 1.25 + 0.3);
+                    ta = tb; fa = fb;
+                    tb = tn; fb = ro.y + rd.y * tb - water_y - WT_SEA_H(tb);
+                }
+                // (kept where it converged; where it did not - a surf bore's near-vertical face, a fold - the
+                //  grid's triangles would cut it into teeth again: the bracketing search below takes the pixel)
+                if (abs(fb) < 0.05 && tb > 0.0) tg = tb; else tg = -1.0;
+            }
+            if (tg > 0.0) {
+                wt_grid_done = true;
+                t_water = (t > 0.0 && tg > t) ? -1.0 : tg;      // (ground in front of the sea: the ground)
+            }
+        }
+        if (!wt_grid_done && (wt_sw_k > 1e-4 || wt_fft_k > 1e-4 || wt_su) && ro.y > water_y + scene.water_swell.x && rd.y < -1e-4) {
+            float hi = 0.70 * 32.5 * wt_sw_k + wt_fft_k * (scene.water_fft.z + scene.water_grid.y), lo = 0.44 * 32.5 * wt_sw_k + wt_fft_k * scene.water_fft.z;
+            hi += wt_su ? 1.9 * su_h0(wt_su_W) + 0.2 : 0.0;
+            float ta = max((water_y + hi - ro.y) / rd.y, 0.0);
+            float tb = min((water_y - lo - ro.y) / rd.y, t_water * 3.0 + 300.0);
+            float t0 = ta;
+            float f0 = ro.y + rd.y * ta - water_y - WT_SEA_H(ta);
+            float t1 = -1.0, f1 = 0.0;
+            if (f0 >= 0.0) {
+                for (int i = 1; i <= 6; ++i) {
+                    float u = float(i) / 6.0;
+                    float ti = mix(ta, tb, u * u);
+                    float fi = ro.y + rd.y * ti - water_y - WT_SEA_H(ti);
+                    if (fi < 0.0) { t1 = ti; f1 = fi; break; }
+                    t0 = ti; f0 = fi;
+                }
+            }
+            if (t1 > 0.0) {
+                for (int i = 0; i < 4; ++i) {
+                    float tm = t0 - f0 * (t1 - t0) / min(f1 - f0, -1e-6);
+                    float fm = ro.y + rd.y * tm - water_y - WT_SEA_H(tm);
+                    if (fm < 0.0) { t1 = tm; f1 = fm; } else { t0 = tm; f0 = fm; }
+                }
+                float th = t0 - f0 * (t1 - t0) / min(f1 - f0, -1e-6);
+                // (a trough behind ground that stands in front: the ground shows)
+                t_water = (t > 0.0 && th > t) ? -1.0 : th;
+            }
+        }
+#endif /* ! VIBE_WATER */
+        if (wt_sw_k > 1e-4 && t_water > 0.0) wt_sw_g = wt_sw_k * wt_swell((ro + rd * t_water).xz, tw_t).yz;
+    }
+#endif /* ! VIBE_LITE */
+#ifdef VIBE_HIT
+    // VIBE_DEBUG_STREAM_EDGE=1 (water_wet bit 2048): for a ground pixel near the stream, WHICH RULE
+    // left it dry, into z (the ground pass paints it): 1 beyond the wet reach + 1.5 m, 2 the ground
+    // stands above the surface inside the reach, 3 the same in the sinking 1.5 m past the reach,
+    // 4 the surface stands over the ground but the walk back started under the water, 5 the
+    // crossing was found at the water's edge (|y - surface| >= 8 cm). w = the holding segment.
+    float wt_dbg_r = 0.0, wt_dbg_s = 0.0;
+    if (SW_ON(2048) && t_water <= 0.0 && t > 0.0 && scene.stream_info.x > 1.5) {
+        vec3 Pd = ro + rd * t;
+        WcAt Ad = wc_stream_at(Pd.xz);
+        if (Ad.on) {
+            float over = Ad.dist - wc_wet_reach(Ad);
+            wt_dbg_s = Ad.seg + 1.0;
+            if (over >= 1.5) wt_dbg_r = 1.0;
+            else {
+                float Sd = wr_stream_surface(Pd.xz);      // (with its relief, as the search sees it)
+                if (Sd <= Pd.y + 0.002) wt_dbg_r = over > 0.0 ? 3.0 : 2.0;
+                else {
+                    float ta = max(0.0, t - (Sd - Pd.y + 2.0) / max(-rd.y, 0.04));
+                    vec3 Pa = ro + rd * ta;
+                    wt_dbg_r = Pa.y > wr_stream_surface(Pa.xz) ? 5.0 : 4.0;
+                }
+            }
+        }
+    }
+    // The hit pass's result (binding 64): the water's hit, or the ground's (y = 3).
+    // (y 1 .. 1.4 the lake / river / sea: + 0.4 x the cascades' weight wt_fft_k, which the water pass needs to
+    //  undo the choppy motion as the hit did - 2026-12-01; 2 the stream)
+    if (t_water > 0.0) imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(t_water, wt_stream_y > -1e8 ? 2.0 : 1.0 + 0.4 * clamp(wt_fft_k, 0.0, 1.0), wt_stream_y > -1e8 ? wt_stream_y : wt_sw_k, wt_shore_d));
+    else               imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s));     // (y 3 .. 3.5: how far a face the patch mesh cannot follow - rm_patch_hit)
+    return;
+#endif
+#endif /* ! VIBE_WATER_PASS && ! VIBE_GROUND */

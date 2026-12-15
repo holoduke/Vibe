@@ -161,6 +161,11 @@ inline GroundDust ground_dust(int surf, bool dirt_road, float water = 0.0f) {
     }
     return g;
 }
+// Only a tread outrunning the ground digs a powered rooster tail.
+inline float dust_spin(float wheel_speed, float ground_speed) {
+    return glm::smoothstep(0.9f, 6.0f, std::abs(wheel_speed)-std::abs(ground_speed));
+}
+
 struct DustOut {
     float mass = 0.0f;          // for the volume (smoke_volume.h Source::smoke): 1 a wheel rolling fast on a dry dirt road, 3 one spinning hard
     float rate = 0.0f;          // particles a second where the volume does not take it
@@ -177,8 +182,9 @@ inline DustOut dust_step(const WheelIn& w, float wet, float loose = 1.0f) {
     const float keep = dry * dry * glm::clamp(loose, 0.0f, 1.0f);
     o.roll = glm::smoothstep(1.5f, 16.0f, w.v_long);
     o.slide = glm::smoothstep(1.0f, 7.0f, slide_speed(w));
-    o.mass = (1.2f * o.roll + 2.2f * o.slide) * keep;
-    o.rate = (18.0f * o.roll + 60.0f * o.slide) * keep;
+    const float digging = dust_spin(w.wheel_speed,w.v_long) * glm::clamp(w.load,0.0f,1.25f);
+    o.mass = (1.2f * o.roll + 2.2f * o.slide + 1.15f * digging) * keep;
+    o.rate = (18.0f * o.roll + 60.0f * o.slide + 28.0f * digging) * keep;
     o.opacity = 0.22f + 0.18f * o.slide;
     o.size = 0.22f + 0.18f * o.roll;
     o.life = 2.6f + 2.0f * o.roll;
@@ -198,6 +204,18 @@ inline void dust_throw(glm::vec3 fw, glm::vec3 up, glm::vec3 out, glm::vec3 v, f
     vel = v * 0.30f + up * (0.5f + 0.9f * roll + 0.04f * std::abs(v_long)) + out * (0.4f + 0.3f * roll);
     vel += fw * (0.55f * tread) + up * (0.45f * std::abs(tread));            // (the rooster tail, or the plough of a locked wheel)
     vel += v_side * (0.6f * slide) + up * (0.25f * slide * glm::length(v_side));
+    const float digging = dust_spin(spin_speed,v_long);
+    if (digging>0.0f) {
+        // Release at the trailing edge. As the tread digs in, its own
+        // motion dominates the car's wake even when accelerating at speed.
+        const float way = spin_speed<0.0f ? -1.0f : 1.0f;
+        const float excess = std::min(std::abs(spin_speed)-std::abs(v_long),24.0f);
+        const float back = 0.88f*excess;
+        const float lift = 0.75f+0.52f*excess;
+        pos += digging * radius * (up*0.16f-fw*(0.37f*way));
+        vel += digging * (fw*(-way*back-glm::dot(vel,fw)) +
+                          up*(lift-glm::dot(vel,up)) + out*(0.08f*back));
+    }
 }
 
 // ---- A DAMAGED ENGINE'S SMOKE (2026-12-04: into the smoke volume, smoke_volume.h KEngine; it was billboards of its own).

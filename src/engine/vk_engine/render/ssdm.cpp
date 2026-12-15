@@ -40,6 +40,7 @@
 // Switches: VIBE_NO_SSDM=1 off (the stonework is back on its parallax / box relief);
 // VIBE_SSDM_NO_BRUSHES=1 mesh parts only; VIBE_SSDM_DEBUG=1 paints the covered pixels red.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/ssdm.h"
 #include "engine/vk_engine/state/static_clusters.h"

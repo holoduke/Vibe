@@ -6,6 +6,8 @@
 // (player_body.cpp): for each of them the solver is run with THEIR state
 // swapped in, writing into their own vertex buffer.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"

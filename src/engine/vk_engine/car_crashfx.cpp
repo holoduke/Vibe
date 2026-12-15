@@ -32,6 +32,7 @@
 // fire (it burns now), total (the fire spreads to the whole car), age<s> (the fire that many seconds on), push<km/h>
 // (shoved forward to that speed).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_crashfx.h"

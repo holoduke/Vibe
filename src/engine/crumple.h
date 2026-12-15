@@ -27,6 +27,8 @@ constexpr float kBottom = 8.0f;         // past the zone: that much steeper (eng
 constexpr float kCabin = 0.25f;         // m past the zone: the cabin - rigid
 constexpr float kDrawMax = 0.85f;      // (round 8) the most one car is crushed: what its drawn body can show (car_deform::kMaxCrush 0.9 less a margin) - past it the hard contact holds
 constexpr float kSideStiff = 2.2f;      // a door against a nose
+constexpr float kTailStiff = 0.76f;     // tuning for the boot and rear rails before the cabin
+constexpr float kDynamicClosing = 1.1f; // m/s, above the cage's 1 m/s impact-axis threshold
 constexpr float kRigid = 1e12f;
 
 struct Zone { float mass = 1400.0f, length = 0.88f, stiff = 1.0f; };

@@ -42,6 +42,7 @@
 // VIBE_LOG_PART_IMP=1 (every 2 s: groups, cards, parts and triangles not drawn, bakes and their cost).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/part_impostor.h"
 #include "engine/vk_engine/state/place_stream.h"

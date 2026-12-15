@@ -5,7 +5,11 @@
 // used when the instance count is unchanged (the common case); a full
 // BUILD only happens on count changes (spawn / despawn).
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "engine/veg_lod.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/cpu_prof.h"

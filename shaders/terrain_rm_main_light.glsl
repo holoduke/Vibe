@@ -188,9 +188,6 @@
     if (GND_SSDM && t < kSsdmReach && shadow < 0.98 && g_gnd_ssdm_h > 0.0) {
         float rs_fade = 1.0 - clamp(max(0.0, t - kSsdmReach * 0.75) / (kSsdmReach * 0.25), 0.0, 1.0);
         float rs_amp  = rs_fade * (1.0 + 4.0 * clamp(t * 0.01, 0.0, 1.0));       // (the displacement's own amplitude over distance: ssdm_displace.glsl)
-#ifdef RM_GEO_DISP
-        rs_amp *= 1.0 + (kGeoAmp - 1.0) * g_geo_share;      // (where the relief is geometry it stands kGeoAmp x the baked height: terrain_geo_disp.glsl)
-#endif
         rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp), 0.85));
     }
 #endif

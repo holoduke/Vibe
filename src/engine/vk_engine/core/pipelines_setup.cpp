@@ -5,6 +5,7 @@
 // Split out of setup.cpp (maintainability pass).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/cache_dir.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/state/svgf.h"

@@ -44,6 +44,7 @@ struct Impact {
     float depth = 0.0f;                  // metres at the middle
     float radius = 0.3f;                 // reach
     uint8_t seed = 0;                    // which folds
+    float shortening = 0.0f;             // measured rail shortening for a simulated shell
 };
 
 // THE CELL: the box round the people. valid false: no limit but kMaxCrush.

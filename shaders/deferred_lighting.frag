@@ -1022,11 +1022,11 @@ void dl_main() {
     }
     // THE GROUND ROUND A STONE (ground_contact_ao.glsl; the stone carpet, round 2): the soil at a stone's foot is in its
     // shade - the occlusion (the sky's light) and, half of it, the soil's own colour (damp and sheltered there).
-    // scene.rm_perf.x bit 131072 (VIBE_NO_GROUND_CONTACT_AO=1): off.
-    if (material_id == 3 && cam_dist < 30.0 && (int(scene.rm_perf.x) & 131072) == 0) {
+    // scene.rm_perf.flags bit 131072 (VIBE_NO_GROUND_CONTACT_AO=1): off.
+    if (material_id == 3 && cam_dist < 30.0 && (scene.rm_perf.flags & 131072) == 0) {
         float gca = mix(ground_contact_ao(world_pos, N, uv), 1.0, smoothstep(20.0, 30.0, cam_dist));
         ao *= gca;
-        albedo *= mix(1.0, gca, (int(scene.rm_perf.x) & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
+        albedo *= mix(1.0, gca, (scene.rm_perf.flags & 262144) == 0 ? 0.75 : 0.5);      // (stoneblend round 2: 0.75 - the soil at the foot darker, damp)
     }
     // THE GROUND UNDER A CAR (2026-12-14, the owner: "in the shade a parked car's road is as light as next to it").
     // In shade the light of a floor is the sky's and the bounce's, and none of their rays met a car: the occlusion rays
@@ -1038,10 +1038,10 @@ void dl_main() {
     // never the sun (a mesh road's whole-pixel occlusion below leaves it out). VIBE_NO_NEAR_OCC=1 (rm_perf bit 524288): off.
     float near_occ = 1.0;
     float near_dbg = -1.0, near_dbg_b = 0.0;      // (VIBE_DEBUG_NEAR_OCC=2: the share of the 4 rays that meet mask 0x02 with the default flags / mask 0x01)
-    bool  near_dbg_on = (int(scene.rm_perf.x) & (1048576 | 2097152)) != 0;
+    bool  near_dbg_on = (scene.rm_perf.flags & (1048576 | 2097152)) != 0;
     {
         float up_k = smoothstep(0.55, 0.8, dls.Ng.y) * (1.0 - smoothstep(18.0, 45.0, cam_dist));
-        if ((int(scene.rm_perf.x) & 524288) == 0 && scene.rt_flags2.w > 0 && scene.rt_flags.z > 0 && material_id != 3 &&
+        if ((scene.rm_perf.flags & 524288) == 0 && scene.rt_flags2.w > 0 && scene.rt_flags.z > 0 && material_id != 3 &&
             !foliage && !leafy && !person && !pfx && up_k > 0.0) {
             vec3 t_u = abs(dls.Ng.y) < 0.999 ? normalize(cross(vec3(0.0, 1.0, 0.0), dls.Ng)) : vec3(1.0, 0.0, 0.0);
             vec3 t_v = cross(dls.Ng, t_u);
@@ -1836,7 +1836,7 @@ void dl_main() {
     // theirs: lit, pasted on. A solid mesh's point within ~0.45 m over the home tile's ground (u_lawn_height, the same
     // 2048 m domain as the bake) takes the same factor, fading out over 0.25 .. 0.45 m (a wall's or a car's foot gets
     // the ground's sky there too - the shade that ties them down). VIBE_NO_STONE_SKY=1 (rm_perf bit 262144): off.
-    else if (material_id == 1 && !leafy && (int(scene.rm_perf.x) & 262144) == 0) {
+    else if (material_id == 1 && !leafy && (scene.rm_perf.flags & 262144) == 0) {
         vec2 sg_uv = world_pos.xz / 2048.0 + 0.5;
         if (all(greaterThan(sg_uv, vec2(0.001))) && all(lessThan(sg_uv, vec2(0.999)))) {
             float sg_h = world_pos.y - textureLod(u_lawn_height, sg_uv, 0.0).r;
@@ -2804,16 +2804,16 @@ void dl_main() {
     // rays that meet mask 0x02 with the default ray flags, b the share that meet mask 0x01; where no rays were sent: dark
     // blue (a mesh road brighter); 3 = the
     // terms of this pixel (4: see below) (luminance x 8): r the sun, g the ambient term, b the bounce light (diffuse); alpha unused.
-    if ((int(scene.rm_perf.x) & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
+    if ((scene.rm_perf.flags & 3145728) == 3145728) {      // (4: r the specular ambient - the sky's reflection -, g the whole pixel as lit, b sky_fill; luminance x 8)
         const vec3 kYs = vec3(0.2126, 0.7152, 0.0722);
         outColor = vec4(8.0 * dot(spec_ambient, kYs), 8.0 * dot(lit, kYs), 8.0 * dot(sky_fill, kYs), 1.0);
         return;
     }
-    if ((int(scene.rm_perf.x) & 1048576) != 0) {
+    if ((scene.rm_perf.flags & 1048576) != 0) {
         outColor = near_dbg < 0.0 ? vec4(0.0, 0.0, road_mesh ? 0.5 : 0.25, 1.0) : vec4(1.0 - near_occ, near_dbg, near_dbg_b, 1.0);
         return;
     }
-    if ((int(scene.rm_perf.x) & 2097152) != 0) {
+    if ((scene.rm_perf.flags & 2097152) != 0) {
         const vec3 kYn = vec3(0.2126, 0.7152, 0.0722);
         outColor = vec4(8.0 * dot(sun_term, kYn), 8.0 * dot(ambient_term, kYn), 8.0 * dot(diff_albedo * gi_indirect, kYn), 1.0);
         return;

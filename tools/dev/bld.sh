@@ -1,5 +1,5 @@
 #!/bin/bash
-# bld.sh [<name>] [--tests] [--all] [--clean] [--list]      (docs/ARCHITECTURE.md "Build speed")
+# bld.sh [<name>] [--tests] [--game-only] [--all] [--clean] [--list]      (docs/ARCHITECTURE.md "Build speed")
 #
 #   bld.sh                 the shared build: build\vibe.exe + its shaders. ONE at a time for everybody
 #                          (lock build/trshot/.buildlock); closes the game copy that runs from build\.
@@ -23,11 +23,12 @@
 # Says honestly whether vibe.exe was linked: "linked now" / "nothing to link: vibe.exe is from HH:MM:SS".
 cd "$(dirname "$0")/../.." || exit 1          # (the project root; the old path build/trshot/bld.sh forwards here)
 mkdir -p build/trshot                           # (the work folder: locks, cfgs, pictures, logs - not tracked)
-name=""; tests=0; all=0; clean=0
+name=""; game_only=0; tests=0; all=0; clean=0
 for a in "$@"; do
   case "$a" in
     --tests) tests=1 ;;
     --tests=*) tests=1; tags="${a#--tests=}" ;;
+    --game-only) game_only=1 ;;  # skip automatic test rebuilds in a shared checkout
     --all) all=1 ;;
     --clean) clean=1 ;;
     --list)
@@ -71,7 +72,7 @@ while [ $w -lt 300 ] && [ "$(running)" != "0" ]; do ping -n 11 127.0.0.1 > /dev/
 [ $w -gt 0 ] && echo "(waited $w s for a running game copy)"
 # What to build: the game alone (its shaders come with it); the tests when asked for, or when somebody is working on them.
 targets="vibe"
-if [ $tests = 0 ] && [ -f "$dir/tests/vibe_tests.exe" ] && [ -n "$(find tests -newer "$dir/tests/vibe_tests.exe" -type f 2>/dev/null | head -1)" ]; then tests=2; fi
+if [ $game_only = 0 ] && [ $tests = 0 ] && [ -f "$dir/tests/vibe_tests.exe" ] && [ -n "$(find tests -newer "$dir/tests/vibe_tests.exe" -type f 2>/dev/null | head -1)" ]; then tests=2; fi
 [ $tests != 0 ] && targets="vibe,vibe_tests,vibe_anim_tests,vibe_server"
 tgt="-Target $targets"; [ $all = 1 ] && tgt=""
 for i in 1 2 3 4 5 6; do
@@ -84,12 +85,14 @@ for i in 1 2 3 4 5 6; do
     ping -n 2 127.0.0.1 > /dev/null
   fi
   touch -c "$L"      # (-c: never make a FILE called .buildlock when the folder is gone - mkdir could then never take it)
-  powershell -NoProfile -Command "try { .\build.ps1 -Config Release $psname $tgt *> \"$(cygpath -w "$log")\" } catch { }"
+  build_rc=0
+  powershell -NoProfile -Command "try { .\build.ps1 -Config Release $psname $tgt *> \"$(cygpath -w "$log")\" } catch { Write-Host \$_; exit 1 }" || build_rc=$?
   # (a source FILE named error.cpp - a dependency has one - is not an error: its name is taken out before the check;
   #  a real error inside it still matches, "error.cpp(12): error C2065" keeps its "error C2065")
   out=$(tr -d '\0' < "$log" | sed -E 's#[^ ]*error\.(c|cc|cpp|cxx)(\.obj|\.o)?##g' | grep -E "error|FAILED|Permission denied" | head -20)
   if echo "$out" | grep -q "LNK1104\|Permission denied\|C1041\|C1083.*pdb"; then ping -n 10 127.0.0.1 > /dev/null; continue; fi
   [ -n "$out" ] && echo "$out"
+  if [ "$build_rc" != 0 ] && [ -z "$out" ]; then tr -d '\0' < "$log" | tail -10; out="exit $build_rc"; fi
   if [ -n "$out" ]; then echo "BUILD FAILED (try $i) - errors above"; rm -f "$mark"; exit 1; fi
   if [ $dir/vibe.exe -nt "$mark" ]; then echo "BUILD DONE (try $i), $dir/vibe.exe linked now"
   else echo "BUILD DONE (try $i), nothing to link: $dir/vibe.exe is from $(date -r $dir/vibe.exe '+%H:%M:%S')"; fi

@@ -3,6 +3,8 @@
 // horizontal-impulse loop. All depend on `physics_` (Jolt) being live.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/physics_world.h"
 #include "npc/npc.h"
 #include "engine/net/net.h"

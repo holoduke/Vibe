@@ -15,6 +15,7 @@
 // VIBE_REGION_NEW=1.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/state/regions.h"

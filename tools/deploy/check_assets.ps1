@@ -1,0 +1,17 @@
+# Fail before mirroring anything. Check actual files, including untracked
+# textures and ignored generated assets which robocopy will also send.
+param([string]$Root = "$PSScriptRoot/../../assets")
+$ErrorActionPreference = 'Stop'
+$rootPath = (Resolve-Path -LiteralPath $Root).Path
+$count = 0
+foreach ($path in [IO.Directory]::EnumerateFiles($rootPath,'*',[IO.SearchOption]::AllDirectories)) {
+    $info = [IO.FileInfo]::new($path)
+    if ($info.Length -gt 1024 -or $info.Length -lt 30) { continue }
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ([Text.Encoding]::ASCII.GetString($bytes) -match '^version https://(git-lfs.github.com/spec|hawser.github.com/spec)/v1\s') {
+        [Console]::Error.WriteLine("Git LFS pointer in $path")
+        ++$count
+    }
+}
+if ($count) { throw "$count unresolved assets. Run git lfs pull before syncing." }
+Write-Output "Asset check passed for $rootPath"

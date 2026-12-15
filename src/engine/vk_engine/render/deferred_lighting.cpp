@@ -7,6 +7,7 @@
 // deferred output to the canonical scene_color writer.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/clutter_shadow.h"

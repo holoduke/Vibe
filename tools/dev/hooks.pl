@@ -50,8 +50,9 @@ my %work; my %what_committed = %what;
 for my $f (sort(@untracked, grep { $changed{$_} } @tracked)) { my @l = lines_of($f, 0); scan($f, \@l, \%work); }
 for my $n (keys %work) { next if $files{$n}; $files{$n} = $work{$n}; $pending{$n} = 1; }
 for my $n (keys %what) { $what{$n} = $what_committed{$n} // "" unless $pending{$n}; }
-my %told;      # the first section of docs/ARCHITECTURE.md that names the hook
-if (open my $fh, "<:raw", "docs/ARCHITECTURE.md") {
+my %told;
+for my $page (sort glob("docs/systems/*.md")) {
+  open my $fh, "<:raw", $page or die $!;
   my $head = "";
   while (my $line = <$fh>) {
     if ($line =~ /^#{2,3} (.+?)\s*$/) { $head = $1; $head =~ s/\|/\//g; next; }
@@ -63,9 +64,9 @@ my $out = "# The `VIBE_*` environment hooks\n\n"
   . "Written by `perl tools/dev/hooks.pl` from the code - do not edit by hand. A hook is an environment variable the game\n"
   . "reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` among the extras of `tools/dev/run.sh`.\n"
   . "\"What the code says\" is the comment on the line that reads the hook; an empty cell means nobody wrote one - open the\n"
-  . "file. The dated rounds in `docs/ARCHITECTURE.md` tell the story behind most of them (search the name there).\n"
+  . "file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).\n"
   . "`tests/test_hooks.cpp` fails while this table and the code name different hooks.\n\n"
-  . scalar(keys %files) . " hooks.\n\n| Hook | Read in (`src/`) | What the code says | Told in `ARCHITECTURE.md` under |\n|---|---|---|---|\n";
+  . scalar(keys %files) . " hooks.\n\n| Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |\n|---|---|---|---|\n";
 for my $n (sort keys %files) {
   my @f = sort { $files{$n}{$b} <=> $files{$n}{$a} || $a cmp $b } keys %{ $files{$n} };
   my $fl = join(", ", map { "`$_`" } @f[0 .. ($#f > 2 ? 2 : $#f)]); $fl .= " +" . (@f - 3) if @f > 3;

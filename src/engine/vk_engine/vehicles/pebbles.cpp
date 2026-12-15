@@ -15,6 +15,7 @@
 // Hooks: VIBE_NO_PEBBLES=1, VIBE_PEBBLE_QUALITY=<0..3>, VIBE_LOG_PEBBLES=1 (a line a second), VIBE_TEST_PEBBLES=<stones a
 // second> (the rear wheels of every car told here throw that many as if spinning at 12 m/s, on any ground, standing too).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/pebbles.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/environment.h"

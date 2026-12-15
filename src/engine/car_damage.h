@@ -119,11 +119,15 @@ struct Mark {
     float scratch = 0.0f;              // 0 .. 1: to the primer
     float dent = 0.0f;                // metres (2026-12-03: up to kMaxDent, with folds - car_deform.h displace; it was 9 cm at most)
     uint8_t seed = 0;                  // which folds
+    float shortening = 0.0f;           // local offline shell damage, metres
 };
 constexpr float kMaxDent = 0.36f;      // a mark's own dent at most (on top of the cage's bend)
 constexpr float kDentShare = 0.75f;    // ... of car_deform::crush_depth for one blow
 constexpr float kCabinCage = 0.22f;    // the cage's points round the cabin move at most this far level (the roof may still come down)
 constexpr int kMaxMarks = 24;
+struct State;
+// Cosmetic detail only. The live shell already absorbed the impact energy.
+bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip);
 
 // ---- a car's damage
 struct State {
@@ -211,6 +215,8 @@ float toe(const Cage& c, glm::vec3 wheel);
 // tilts the wheel (camber), the station ahead and behind pushed across differently turns it (toe). Only ever worse: what the
 // blows already knocked into s.align stays when the bend says less. `wheel`: the four wheels' middles (the car's frame).
 void align_from_bend(State& s, const glm::vec3 wheel[4]);
+// Apply a new permanent shell shape to panels and suspension pickup points.
+void shell_damage(State& s, const glm::vec3 wheel[4], float radius);
 // ROUND 8: THE DRAWN DENT IS THE PHYSICAL CRUSH. A car-to-car crash crushes the face that met the other car in by `depth` (m): the
 // cage's points facing `n_out` (the car's frame, out of the car toward the other) within `reach` across of `at` (the car's frame) that lie
 // beyond a plane `depth` in from where that face was built are flattened on to it (never pulled back out), the beams take the new

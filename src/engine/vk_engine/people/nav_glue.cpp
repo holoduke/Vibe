@@ -17,6 +17,7 @@
 // player drawn (its outline yellow, its polygons' edges dim, cover points - low green, high blue - the latest paths
 // magenta, the obstacles' footprints red) and every tile's build time in the log. VIBE_LOG_NAV=1: the log alone.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/jeep.h"

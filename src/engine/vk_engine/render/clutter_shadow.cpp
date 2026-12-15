@@ -6,6 +6,7 @@
 // deferred_lighting.frag (binding 14) for terrain receivers.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/clutter_shadow.h"
 #include "engine/vk_engine/state/multiplayer.h"

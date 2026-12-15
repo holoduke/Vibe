@@ -4,6 +4,7 @@
 
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
+#include "game/hotel_arrival.h"
 
 #include <fstream>
 #include <sstream>
@@ -680,4 +681,28 @@ TEST_CASE("story: a place's lift and doors on cue (act lift / act door), in time
     // bad lines are errors with their words
     CHECK(!parse("scene t\nlength 3\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor m mark at 0 0 0\n act 1 door x ajar\n").errors.empty());
     CHECK(!parse("scene t\nlength 3\nshot 0\n key 0 pos 0 1 0 look 0 1 1\nactor m mark at 0 0 0\n act 1 lift 3\n").errors.empty());
+}
+
+TEST_CASE("story: a descent after the intro plays the General on leaving the lift once", "[story][tower]") {
+    HotelArrival a;
+    CHECK_FALSE(a.exit(1, true));
+    CHECK_FALSE(a.exit(0, false));
+    CHECK_FALSE(a.exit(-1, false));
+    a.phase = HotelArrival::FreeWalk;
+    for (int stop : {-1, 0, -1, 1, -1}) CHECK_FALSE(a.exit(stop, false));
+    CHECK_FALSE(a.exit(0, true));
+    CHECK_FALSE(a.exit(1, false));
+    CHECK_FALSE(a.exit(-1, false));
+    CHECK_FALSE(a.exit(1, true));
+    CHECK_FALSE(a.exit(0, false));
+    CHECK_FALSE(a.exit(0, false));
+    CHECK(a.exit(-1, false));
+    CHECK_FALSE(a.exit(1, true));
+    CHECK_FALSE(a.exit(0, false));
+    CHECK_FALSE(a.exit(-1, false));
+    const Seq seq = parse(read("assets/story/general.seq"));
+    REQUIRE(seq.errors.empty());
+    CHECK(seq.shots.size() == 7);
+    CHECK_FALSE(seq.boxes.empty());
+    CHECK_FALSE(seq.has_handover);
 }

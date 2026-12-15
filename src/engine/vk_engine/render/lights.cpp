@@ -13,6 +13,7 @@
 // 2 without). VIBE_LIGHTS_NO_CARS=1 / VIBE_LIGHTS_NO_PAD=1: leave those sources out.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/lights.h"

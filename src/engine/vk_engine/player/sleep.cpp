@@ -10,6 +10,7 @@
 // Hooks: VIBE_TEST_SLEEP=<frame> lies down in the bed nearest the eye at that frame (the eye is put beside it first,
 // looking at it); VIBE_LOG_SLEEP=1 logs the phases.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "engine/vk_engine/state/multiplayer.h"

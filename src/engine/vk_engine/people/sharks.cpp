@@ -33,6 +33,7 @@
 // somebody in the water (also while flying). VIBE_TEST_SHARK_NEAR=<m>: they are made m .. 2 m metres
 // off instead of 110 .. 190. VIBE_TEST_SHARK_MOOD=surface: all of them swim with the fin out.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/server_world.h"

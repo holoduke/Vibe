@@ -178,7 +178,7 @@ void main() {
     // stone's own factor; moss on its top where the ground is damp; its foot in the soil with a crease; darker toward the
     // ground (the light it does not get there - the stones are not in the ray-traced scene); wet and glossy in the rain.
     float c_rough = 0.8;
-    bool  sb_on = (int(scene.rm_perf.x) & 262144) == 0;      // (stoneblend, 2026-12-13; VIBE_NO_STONE_SKY=1: off)
+    bool  sb_on = (scene.rm_perf.flags & 262144) == 0;      // (stoneblend, 2026-12-13; VIBE_NO_STONE_SKY=1: off)
     if (carpet) {
         const float kScpTex = 4.5;
         vec3  nw = N;

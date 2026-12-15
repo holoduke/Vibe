@@ -82,7 +82,7 @@ vec3 calcNormal(vec3 pos, float t) {
     // Under a dense lawn (settings: simpler relief under grass) the three taps read the
     // relief's main rills only: the blades hide the rest.
     float lawn = -1.0;
-    if ((int(scene.rm_perf.x) & 2) != 0 && t < 26.0) {
+    if ((scene.rm_perf.flags & 2) != 0 && t < 26.0) {
         lawn = grassEligibility(pos.xz, pos.y);
         g_rm_relief_lite = lawn > 0.80;
     }
@@ -103,8 +103,8 @@ vec3 calcNormal(vec3 pos, float t) {
     // micro-bump below are 2D patterns read from above - on a slope each is stretched down the fall line by 1 / ny, and on
     // rock faces that was the streaks (the "melted" look; not the screen-space displacement: the same with it off). There
     // the rock and scree layers' normal maps (laid on the slope's own plane, rm_slope_proj - terrain_rm_main_ground.glsl)
-    // carry the detail alone. kf: 1 up to ~41 degrees, 0 from ~63. VIBE_OLD_STEEP_DETAIL=1 (scene rm_perf.x bit 65536): as before.
-    float kf = (int(scene.rm_perf.x) & 65536) != 0 ? 1.0 : smoothstep(0.45, 0.75, inversesqrt(1.0 + dot(g_nb, g_nb)));
+    // carry the detail alone. kf: 1 up to ~41 degrees, 0 from ~63. VIBE_OLD_STEEP_DETAIL=1 (scene rm_perf.flags bit 65536): as before.
+    float kf = (scene.rm_perf.flags & 65536) != 0 ? 1.0 : smoothstep(0.45, 0.75, inversesqrt(1.0 + dot(g_nb, g_nb)));
     if (RMDBG(524288)) g_rm_relief_lite = true;       // profiling: the normal's relief from the main rills alone
     vec3 d3;
     // (the three taps in one loop: one copy of the relief in the compiled shader)

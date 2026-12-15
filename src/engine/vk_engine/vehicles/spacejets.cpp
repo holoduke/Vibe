@@ -6,6 +6,8 @@
 // landing, taxi) are airfield.cpp's; they are SpacejetFlights flown by that file in JetMode::Base.
 // Split out of props.cpp (2026-11-27 review).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"

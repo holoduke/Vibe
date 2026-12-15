@@ -10,6 +10,7 @@
 // disentangled.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_pipelines.h"

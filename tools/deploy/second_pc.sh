@@ -30,6 +30,7 @@ while [ $# -gt 0 ]; do
 done
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$REPO"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy/check_assets.ps1 || exit 7
 SRC=build; LOCK=build/trshot/.buildlock
 if [ -n "$NAME" ] && [ "$NAME" != build ]; then SRC="build_$NAME"; LOCK="build/trshot/.buildlock_$NAME"; fi
 [ -x "$SRC/vibe.exe" ] || { echo "no $SRC/vibe.exe - build first"; exit 1; }

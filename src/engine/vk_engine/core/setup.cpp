@@ -4,6 +4,7 @@
 // used to live here moved to pipelines_setup.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/crash_handler.h"
 #include "engine/vk_engine/state/streamline.h"
 #include "engine/vk_engine/state/plants_first_gpu.h"

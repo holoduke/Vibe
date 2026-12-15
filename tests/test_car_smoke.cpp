@@ -1167,6 +1167,33 @@ TEST_CASE("dust is thrown as the wheel moves: up behind a rolling wheel, back in
     CHECK(glm::dot(v, out) > 3.0f);
 }
 
+TEST_CASE("powered dirt spray persists behind a moving tyre in either direction", "[smoke][dust]") {
+    const glm::vec3 fw(0,0,-1), up(0,1,0), out(1,0,0);
+    for (float way : {-1.0f,1.0f}) {
+        glm::vec3 p,v;
+        car_smoke::dust_throw(fw,up,out,fw*(14.0f*way),22.0f*way,0.36f,glm::vec3(0),0.9f,1,p,v);
+        CHECK(glm::dot(v,fw)*way < -6.0f);
+        CHECK(glm::dot(p,fw)*way < -0.2f);
+        vibe::smoketrc::Grain grain;
+        grain.p=p;
+        grain.own=v;
+        for (int i=0;i<30;++i) vibe::smoketrc::dust_grain_step(grain,glm::vec3(0),1.0f/60,0);
+        CHECK(glm::dot(grain.p,fw)*way < -1.9f);
+        CHECK(grain.p.y>0.15f);
+    }
+    auto wheel=rolling(14);
+    wheel.surface=car_smoke::Earth;
+    wheel.wheel_speed=22;
+    const auto powered=car_smoke::dust_step(wheel,0);
+    wheel.wheel_speed=6;
+    CHECK(powered.mass > car_smoke::dust_step(wheel,0).mass+0.9f);
+    wheel.wheel_speed=22;
+    CHECK(car_smoke::dust_step(wheel,0.5f).mass==Approx(powered.mass*0.25f));
+    CHECK(car_smoke::dust_step(wheel,1).mass==0);
+    wheel.load=0.1f;
+    CHECK(car_smoke::dust_step(wheel,0).mass < powered.mass);
+}
+
 TEST_CASE("dust tracers are heavier than smoke: the rooster tail arcs and falls, the fine dust settles and is laid down", "[smoke][dust]") {
     using namespace vibe::smoketrc;
     // the kind rides in the age's sign

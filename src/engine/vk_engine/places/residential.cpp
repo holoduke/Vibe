@@ -90,13 +90,13 @@ bool r_wheel(const std::string& json, const char* name, glm::vec3& p) {
 }
 // A car kind whole in its own frame (front -z, origin on the ground under the middle of the wheelbase): the
 // body and its four wheels, one mesh a material.
-void r_read_car(int kind, std::vector<Item>& out) {
-    const std::string dir = std::string("assets/") + kCarDirs[kind];
+void r_read_car(int kind, std::vector<Item>& out, bool jeep = false) {
+    const std::string dir = std::string("assets/") + (jeep ? "jeep" : kCarDirs[kind]);
     const std::vector<game::MeshGroup> body = game::load_mesh_groups((dir + "/body.mesh").c_str()), whl = game::load_mesh_groups((dir + "/wheel.mesh").c_str());
     if (body.empty()) return;
     const std::vector<game::MeshGroup> whl_rear = game::load_mesh_groups((dir + "/wheel_rear.mesh").c_str());      // (a kind with larger rear wheels: the muscle car)
     std::string json;
-    if (FILE* jf = std::fopen((dir + "/car.json").c_str(), "rb")) { char buf[4096]; size_t n; while ((n = std::fread(buf, 1, sizeof(buf), jf)) > 0) json.append(buf, n); std::fclose(jf); }
+    if (FILE* jf = std::fopen((dir + (jeep ? "/jeep.json" : "/car.json")).c_str(), "rb")) { char buf[4096]; size_t n; while ((n = std::fread(buf, 1, sizeof(buf), jf)) > 0) json.append(buf, n); std::fclose(jf); }
     std::map<std::string, game::LevelMesh> by;
     for (const auto& g : body) r_append(by[g.name], g.mesh);
     for (const char* w : { "front_left", "front_right", "rear_left", "rear_right" }) {
@@ -111,6 +111,10 @@ void r_read_car(int kind, std::vector<Item>& out) {
     for (auto& kv : by) {
         if (kv.second.idx.empty()) continue;
         Item it; it.mat = kv.first;
+        if (jeep && it.mat.starts_with("j_")) {
+            it.mat[0] = 's';
+            if (it.mat == "s_steel") it.mat = "s_paint_dark";
+        }
         it.mesh = std::move(kv.second);
         r_dress(it.mesh, it.mat, glm::vec3(0.0f));
         out.push_back(std::move(it));
@@ -120,6 +124,11 @@ void r_read_car(int kind, std::vector<Item>& out) {
 
 // (package_stream.cpp: every package's parked cars) A car kind whole in its own frame, one dressed mesh a material;
 // how many kinds there are; a kind's half length.
+void story_read_jeep(std::vector<std::pair<std::string, game::LevelMesh>>& out) {
+    std::vector<Item> parts;
+    r_read_car(0, parts, true);
+    for (Item& it : parts) out.emplace_back(it.mat, std::move(it.mesh));
+}
 int   resi_car_kinds() { return int(std::size(kCarDirs)); }
 float resi_car_half_length(int kind) { return kCarHalfL[std::clamp(kind, 0, int(std::size(kCarHalfL)) - 1)]; }
 void  resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::LevelMesh>>& out) {

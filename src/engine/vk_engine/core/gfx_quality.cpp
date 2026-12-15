@@ -10,6 +10,7 @@
 // value changed by hand under the Graphics tab stays - the row then simply shows the level
 // it was last set to.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
 #include <imgui.h>

@@ -14,7 +14,7 @@ const float kGcaRadius = 0.24;     // m: a pebble's ring to a big stone's skirt 
 const int   kGcaTaps   = 8;
 
 float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
-    float gca_leaf = (int(scene.rm_perf.x) & 262144) != 0 ? 0.17 : 0.83;      // (VIBE_NO_STONE_SKY=1: round 2 of the stone carpet as it was)
+    float gca_leaf = (scene.rm_perf.flags & 262144) != 0 ? 0.17 : 0.83;      // (VIBE_NO_STONE_SKY=1: round 2 of the stone carpet as it was)
     float gr = gca_leaf > 0.5 ? kGcaRadius : 0.16;
     vec3  V = normalize(scene.camera_pos.xyz - P);
     vec3  side = normalize(cross(V, abs(V.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));

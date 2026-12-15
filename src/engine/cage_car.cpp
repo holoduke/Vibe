@@ -229,11 +229,9 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     crush_ = P_.crush_g > 0.0f && !env_off("VIBE_CAR_CRUSH");
     if (crush_) {
         const float fy = P_.crush_g * 9.81f * M_ / std::max(P_.crush_paths, 1.0f);
-        // (crashes round 4: the crumple zones - a beam whose middle lies beyond an axle gives way at crush_end of the load;
-        //  VIBE_CRASH_OLD=1 one load everywhere)
-        static const bool old = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }();
+        // (crashes round 4: the crumple zones - a beam whose middle lies beyond an axle gives way at crush_end of the load.)
         const float zf = std::min(P_.d.wheel_pos[0].z, P_.d.wheel_pos[1].z), zr = std::max(P_.d.wheel_pos[2].z, P_.d.wheel_pos[3].z);
-        const float end = old ? 1.0f : std::clamp(P_.crush_end, 0.1f, 1.0f);
+        const float end = std::clamp(P_.crush_end, 0.1f, 1.0f);
         for (size_t b = 0; b < yield_.size(); ++b) {
             const float zm = 0.5f * (P_.nodes[P_.beams[b].first].z + P_.nodes[P_.beams[b].second].z);
             const bool zone = zm < zf || zm > zr;
@@ -241,6 +239,7 @@ void Car::init(const Params& p, const glm::mat4& pose) {
             yield_[b] = std::clamp(f / (std::max(P_.chassis_k, 1.0f) * rest0_[b]), std::min(P_.crush_min * (zone ? end : 1.0f), kYieldStrain), kYieldStrain);      // (the floor too: at the cars' stiffness the ends sat on it)
         }
     }
+    crash_yield_.clear();
     {   // (round 6: its own crumple zone's length - crumple::end_length of the cage's length)
         float lo = 1e9f, hi = -1e9f;
         for (const glm::vec3& p : P_.nodes) { lo = std::min(lo, p.z); hi = std::max(hi, p.z); }
@@ -368,10 +367,392 @@ void Car::apply_at(int wi, glm::vec3 J) {
     for (int k = 0; k < 2; ++k) { const size_t n = size_t(wn_[wi][k]); v_[n] += J * (ww_[wi][k] * im_[n]); }
 }
 
+void Car::start_motion(glm::vec3 velocity, float yaw_rate) {
+    wake();
+    frame();
+    const glm::vec3 omega(0.0f, yaw_rate, 0.0f);
+    for (size_t i = 0; i < x_.size(); ++i) v_[i] = velocity + glm::cross(omega, x_[i] - c_);
+    for (int i = 0; i < 4; ++i)
+        wspin_[i] = glm::dot(velocity + glm::cross(omega, mount_of(i) - c_), -R_[2]) / std::max(P_.d.wheel_radius, 0.01f);
+    frame();
+}
+
+Car::PairStats Car::step_pair(float dt, World& world, Car& b, World& bw) {
+    PairStats stats;
+    if (&b == this || dt <= 0.0f || x_.empty() || b.x_.empty()) return stats;
+    wake(); b.wake();
+    StepStart sa, sb;
+    prepare_step(dt, world, sa);
+    b.prepare_step(dt, bw, sb);
+    const float limit = std::max(1e-4f, std::min(P_.substep, b.P_.substep));
+    const int steps = std::clamp(int(std::ceil(dt / limit)), 1, 96);
+    const float h = dt / float(steps);
+    // Keep the constraint order independent of which seat the player occupies.
+    const glm::vec3 d = b.com() - com();
+    const bool reverse = (std::abs(d.z) >= std::abs(d.x) ? d.z : d.x) < 0.0f;
+    // Prepare the end crumple zones only on contact.
+    auto load_profile = [](Car& c) {
+        c.crash_yield_ = c.yield_;
+        const auto& w = c.P_.d.wheel_pos;
+        // Payload raises inertia but does not reinforce the bumper skin.
+        // Limit the mass contribution at the outermost cross members.
+        const float skin = std::min(1.0f,3000.0f/c.M_);
+        for (size_t i=0; i<c.P_.beams.size(); ++i) {
+            const auto [a0,b0] = c.P_.beams[i];
+            const float z = 0.5f*(c.x0_[a0].z+c.x0_[b0].z);
+            const bool edge = a0<4 || b0<4 || a0>=c.ns_-4 || b0>=c.ns_-4;
+            const float end = edge ? std::min(0.26f,0.40f*skin) : 0.40f;
+            if (z < std::min(w[0].z,w[1].z)) c.crash_yield_[i] *= end;
+            if (z > std::max(w[2].z,w[3].z)) c.crash_yield_[i] *= end*crumple::kTailStiff;
+        }
+        c.yield_.swap(c.crash_yield_);
+    };
+    // The struck side gives locally at the door and sill. Keep the
+    // far-side rails and both axles at their usual strength.
+    auto load_side = [&](Car& c,glm::vec3 hit) {
+        if (std::abs(glm::dot(stats.normal,c.R_[0]))<0.85f || std::abs(hit.x)<0.2f) return;
+        const auto& w=c.P_.d.wheel_pos;
+        for (size_t i=0;i<c.P_.beams.size();++i) {
+            const auto [a0,b0]=c.P_.beams[i];
+            const auto a=c.x0_[a0], end=c.x0_[b0];
+            const float z=0.5f*(a.z+end.z);
+            if (z<w[0].z || z>w[2].z || std::max(a.x*hit.x,end.x*hit.x)<=0) continue;
+            const float local=1.0f-glm::smoothstep(0.55f,1.35f,std::abs(z-hit.z));
+            c.yield_[i]*=1.0f-0.88f*local;
+        }
+    };
+    bool loaded = false;
+    for (int i = 0; i < steps; ++i) {
+        substep(h);
+        b.substep(h);
+        if (reverse) b.solve_pair(*this, h, stats);
+        else solve_pair(b, h, stats);
+        if (!loaded && stats.impulse > 0.0f) {
+            load_profile(*this); load_profile(b);
+            load_side(*this,reverse ? stats.skin_b : stats.skin_a);
+            load_side(b,reverse ? stats.skin_a : stats.skin_b);
+            loaded = true;
+        }
+    }
+    if (loaded) { yield_.swap(crash_yield_); b.yield_.swap(b.crash_yield_); }
+    if (reverse) {
+        stats.normal = -stats.normal;
+        std::swap(stats.skin_a,stats.skin_b);
+    }
+    finish_step(dt, sa);
+    b.finish_step(dt, sb);
+    return stats;
+}
+
+// Intersect the live shell triangles along the least-overlap axis. Each contact
+// carries the barycentric weights of BOTH triangles. No rigid car impulse or
+// prescribed dent is added. The next beam solve transmits the load to the rails.
+void Car::solve_pair(Car& b, float h, PairStats& stats) {
+    if (ns_ < 8 || b.ns_ < 8 || ns_ % 4 || b.ns_ % 4) return;
+    const glm::vec3 offset = b.org_ - org_;
+    const glm::vec3 delta = offset + b.c_ - c_;
+    auto range = [](const Car& car, glm::vec3 axis, float shift) {
+        glm::vec2 r(1e9f, -1e9f);
+        for (size_t i = 0; i < car.ns_; ++i) {
+            const float p = glm::dot(car.x_[i], axis) + shift;
+            r.x = std::min(r.x, p); r.y = std::max(r.y, p);
+        }
+        return r;
+    };
+    auto span = [&](glm::vec3 axis) {
+        const auto a0 = range(*this, axis, 0.0f), b0 = range(b, axis, glm::dot(offset, axis));
+        return glm::vec2(std::max(a0.x, b0.x), std::min(a0.y, b0.y));
+    };
+    float least = 1e9f;
+    glm::vec3 n(0.0f);
+    auto axis_test = [&](glm::vec3 axis) {
+        const auto s = span(axis);
+        const float overlap = s.y - s.x;
+        if (overlap < least) { least = overlap; n = glm::dot(axis, delta) < 0.0f ? -axis : axis; }
+        return overlap >= -0.003f;
+    };
+    // Two vehicles on the same road meet at the ends of their rails. A tall
+    // body can have very little vertical overlap with a low nose. Choosing
+    // that as the escape direction makes an ordinary rear hit lift the van.
+    const glm::vec3 base_delta = delta + R_*c0_ - b.R_*b.c0_;
+    const glm::vec3 road_up = glm::normalize(R_[1]+b.R_[1]+glm::vec3(0,1e-6f,0));
+    const bool level = R_[1].y > 0.85f && b.R_[1].y > 0.85f && std::abs(glm::dot(base_delta,road_up)) < 0.45f;
+    if (level) {
+        const auto heights = span(road_up);
+        if (heights.y <= heights.x) return;
+        for (auto axis : {R_[0], R_[2], b.R_[0], b.R_[2]})
+            if (!axis_test(glm::normalize(axis-road_up*glm::dot(axis,road_up)))) return;
+    } else for (int i = 0; i < 3; ++i) if (!axis_test(R_[i]) || !axis_test(b.R_[i])) return;
+    const auto flank=[&] {
+        return std::abs(glm::dot(n,R_[2]))<0.7f || std::abs(glm::dot(n,b.R_[2]))<0.7f;
+    };
+    // Once one corner folds, the shortest path out can lie between
+    // the two body axes. Follow the evolving diagonal contact plane
+    // instead of jumping from the front face straight to the door.
+    if (least>0.025f && R_[1].y>0.85f && b.R_[1].y>0.85f && (flank() || glm::dot(R_[2],b.R_[2])<0.8f)) {
+        glm::vec3 axis=glm::normalize(R_[0]-road_up*glm::dot(R_[0],road_up));
+        const bool crossing=glm::dot(R_[2],b.R_[2])>=-0.5f;
+        const float cosine=crossing ? 0.99619470f : 0.98480775f;
+        const float sine=crossing ? 0.08715574f : 0.17364818f;
+        for (int i=1;i<(crossing ? 36 : 18);++i) {
+            axis=axis*cosine+glm::cross(road_up,axis)*sine;
+            if (!axis_test(axis)) return;
+        }
+        if (flank()) {
+            for (float slope : {0.04366f,0.02182f,0.01091f,0.00545f,0.00273f}) {
+                const auto base=n, tangent=glm::cross(road_up,base)*slope;
+                if (!axis_test(glm::normalize(base+tangent)) || !axis_test(glm::normalize(base-tangent))) return;
+            }
+        }
+    }
+
+    const glm::vec3 ref = std::abs(n.y) < 0.85f ? glm::vec3(0,1,0) : glm::vec3(1,0,0);
+    const glm::vec3 u = glm::normalize(glm::cross(ref, n)), v = glm::cross(n, u);
+    const auto su = span(u), sv = span(v);
+    if (su.y <= su.x || sv.y <= sv.x) return;
+    struct Face { size_t id[3]{}; glm::vec3 w{0}; float depth = -1e9f; };
+    struct Sample { glm::vec2 uv; Face a, b; };
+    // Include the sill and top edge. A pair of interior rays can miss a low
+    // bonnet passing under a tall vehicle until it has reached the windscreen.
+    Sample samples[15+2*8+2*5+3+2*7]{}; // grid, corners, cross members, supports, side rails
+    int count = 0;
+    for (float x : {0.08f, 0.5f, 0.92f}) for (float y : {0.04f, 0.24f, 0.50f, 0.76f, 0.96f})
+        samples[count++].uv = {glm::mix(su.x, su.y, x), glm::mix(sv.x, sv.y, y)};
+    // Follow the corners as they fold. A fixed grid alone can lose contact
+    // with an overhanging rail as the bonnet pitches below the first row.
+    const auto contact_band = span(n);
+    auto corners = [&](const Car& c, glm::vec3 shift, bool second) {
+        const int stop = count + 8;
+        for (size_t i=0; i<c.ns_ && count<stop; ++i) {
+            const glm::vec3 p = c.x_[i]+shift;
+            const float z = glm::dot(n,p);
+            if (second ? z > contact_band.y+0.03f : z < contact_band.x-0.03f) continue;
+            const glm::vec2 uv(glm::dot(u,p),glm::dot(v,p));
+            const glm::vec2 q(glm::clamp(uv.x,su.x,su.y),glm::clamp(uv.y,sv.x,sv.y));
+            if (glm::distance(q,uv)>0.025f) continue;
+            samples[count++].uv = glm::mix(q,glm::vec2(su.x+su.y,sv.x+sv.y)*0.5f,0.001f);
+        }
+    };
+    corners(*this,glm::vec3(0),false);
+    corners(b,offset,true);
+    auto project = [&](Car& c, glm::vec3 shift, bool second) {
+        auto triangle = [&](size_t i, size_t j, size_t k) {
+            const glm::vec3 p = c.x_[i] + shift, e = c.x_[j] - c.x_[i], f = c.x_[k] - c.x_[i];
+            const float eu = glm::dot(e,u), ev = glm::dot(e,v), fu = glm::dot(f,u), fv = glm::dot(f,v);
+            const float det = eu * fv - ev * fu;
+            if (std::abs(det) < 1e-6f) return;
+            const glm::vec2 origin(glm::dot(p,u), glm::dot(p,v));
+            for (int sample=0; sample<count; ++sample) {
+                auto& s = samples[sample];
+                const glm::vec2 t = s.uv - origin;
+                const float a = (t.x * fv - t.y * fu) / det, d = (t.y * eu - t.x * ev) / det;
+                if (a < 0.0f || d < 0.0f || a + d > 1.0f) continue;
+                Face& face = second ? s.b : s.a;
+                const float z = glm::dot(p + e*a + f*d, n) * (second ? -1.0f : 1.0f);
+                if (z > face.depth) face = Face{{i,j,k}, {1.0f-a-d,a,d}, z};
+            }
+        };
+        auto quad = [&](size_t a, size_t q, size_t r, size_t s) {
+            triangle(a,q,s); triangle(a,s,r);
+        };
+        for (size_t i = 0; i + 4 < c.ns_; i += 4) {
+            quad(i,i+2,i+4,i+6); quad(i+1,i+3,i+5,i+7);
+            quad(i,i+1,i+4,i+5); quad(i+2,i+3,i+6,i+7);
+        }
+        for (size_t i : {size_t(0), c.ns_ - 4}) quad(i,i+1,i+2,i+3);
+    };
+    project(*this, glm::vec3(0), false);
+    project(b, offset, true);
+    // A cross member has thickness. On a level end impact it still engages
+    // when the lower edges miss each other by less than a bumper height.
+    if (level && std::abs(glm::dot(n,R_[2]))>0.85f && std::abs(glm::dot(n,b.R_[2]))>0.85f) {
+        // In a head-on impact both bonnet rails can fold past the bumper.
+        const bool frontal = glm::dot(n,R_[2])<0 && glm::dot(n,b.R_[2])>0;
+        for (int row=0; row<=(frontal ? 2 : 0); row+=2)
+        for (float f : {0.015f,0.25f,0.50f,0.75f,0.985f}) {
+            const float across=glm::mix(su.x,su.y,f);
+            auto rail=[&](const Car& c,glm::vec3 shift,float sign,Face& face) {
+                const size_t end=row+(glm::dot(c.R_[2],n)*sign>0 ? c.ns_-4 : 0);
+                // As the nose folds, the next cross member can become the
+                // leading edge. Track it before it pierces the opposite floor.
+                auto leading=[&](size_t k) {
+                    if (frontal && c.ns_>=8 && sign*glm::dot(c.x_[k+4]-c.x_[k],n)>0) return k+4;
+                    return k;
+                };
+                const size_t i=leading(end), j=leading(end+1);
+                const glm::vec3 p=c.x_[i]+shift, d=c.x_[j]-c.x_[i];
+                const float width=glm::dot(u,d);
+                if (std::abs(width)<1e-4f) return 1e6f*sign;
+                const float t=(across-glm::dot(p,u))/width;
+                if (t<0 || t>1) return 1e6f*sign;
+                face=Face{{i,j,i},{1-t,t,0},sign*glm::dot(p+t*d,n)};
+                return glm::dot(p+t*d,v);
+            };
+            auto& s=samples[count];
+            const float ha=rail(*this,glm::vec3(0),1,s.a), hb=rail(b,offset,-1,s.b);
+            // A tall rear overhang has an underride bar. Keep its load path
+            // engaged while a short nose is pitching underneath it.
+            if (std::abs(ha-hb)<(frontal ? 1.25f : std::max(M_,b.M_)>4000.0f ? 1.0f:0.40f)) {
+                s.uv={across,(ha+hb)*0.5f};
+                ++count;
+            }
+        }
+    }
+    // The projected hulls can first meet at a single corner, between
+    // all shell rays. Once the upright bodies overlap in height, treat
+    // the two rows of each end frame as a continuous vertical structure.
+    // The projected support points approximate the load on its two rails.
+    if (level && least>0.025f && (flank() || glm::dot(R_[2],b.R_[2])<0.8f) &&
+        std::max(std::abs(glm::dot(delta,R_[0])),std::abs(glm::dot(delta,b.R_[0])))>0.30f) {
+        for (size_t row : {size_t(0),size_t(2),size_t(4)}) {
+            if (row==4 && !flank() && glm::dot(R_[2],b.R_[2]) < -0.8f) break;
+            auto support=[&](const Car& c,glm::vec3 shift,float sign) {
+                Face face;
+                for (size_t i=0;i<c.ns_;++i) {
+                    if (row<4 && (i&2u)!=row) continue;
+                    const float z=sign*glm::dot(n,c.x_[i]+shift);
+                    if (z>face.depth) face=Face{{i,i,i},{1,0,0},z};
+                }
+                return face;
+            };
+            auto& s=samples[count];
+            s.a=support(*this,glm::vec3(0),1);
+            s.b=support(b,offset,-1);
+            if (row==4 && (s.a.id[0]&2u)==(s.b.id[0]&2u)) continue;
+            auto p=x_[s.a.id[0]], q=b.x_[s.b.id[0]]+offset;
+            // A flat side may have two equally exposed pillars. Interpolate
+            // along their common support line to avoid alternating the
+            // impulse between the front and back of the passenger cell.
+            if (flank()) {
+                auto distribute=[&](Face& face,const Car& c,glm::vec3 shift,float sign,glm::vec3 other) {
+                    const size_t i=face.id[0];
+                    const auto origin=c.x_[i]+shift;
+                    const float wanted=glm::dot(other-origin,u);
+                    float best=std::abs(wanted);
+                    for (size_t j=i&2u;j<c.ns_;j+=4) for (size_t k : {j,j+1}) {
+                        const auto d=c.x_[k]-c.x_[i];
+                        const float width=glm::dot(d,u);
+                        if (std::abs(width)<1e-4f || wanted*width<=0 || -sign*glm::dot(d,n)>0.012f) continue;
+                        const float t=std::min(wanted/width,1.0f);
+                        const float error=std::abs(wanted-width*t);
+                        if (error>=best) continue;
+                        best=error;
+                        face=Face{{i,k,i},{1-t,t,0},sign*glm::dot(origin+t*d,n)};
+                    }
+                    return origin+(c.x_[face.id[1]]-c.x_[i])*face.w.y;
+                };
+                p=distribute(s.a,*this,glm::vec3(0),1,q);
+                q=distribute(s.b,b,offset,-1,p);
+            }
+            s.uv={0.5f*glm::dot(p+q,u),0.5f*glm::dot(p+q,v)};
+            ++count;
+        }
+    }
+    // Side strikes need a local contact on the sill or waist rail.
+    // Intersect both outlines at the same transverse coordinate so the
+    // impulse cannot jump to the opposite end of a long vehicle.
+    if (level && (flank() || std::abs(glm::dot(R_[2],b.R_[2]))<=0.8f)) {
+        for (size_t row : {size_t(0),size_t(2)}) {
+            for (float f : {0.005f,0.12f,0.30f,0.5f,0.70f,0.88f,0.995f}) {
+                const float across=glm::mix(su.x,su.y,f);
+                auto outline_at=[&](const Car& c,glm::vec3 shift,float sign) {
+                    Face face;
+                    auto edge=[&](size_t i,size_t j) {
+                        const auto p=c.x_[i]+shift, d=c.x_[j]-c.x_[i];
+                        const float width=glm::dot(d,u);
+                        if (std::abs(width)<1e-5f) return;
+                        const float t=(across-glm::dot(p,u))/width;
+                        if (t<0 || t>1) return;
+                        const float z=sign*glm::dot(n,p+d*t);
+                        if (z>face.depth) face=Face{{i,j,i},{1-t,t,0},z};
+                    };
+                    edge(row,row+1);
+                    for (size_t i=row;i+4<c.ns_;i+=4) {
+                        edge(i,i+4); edge(i+1,i+5);
+                    }
+                    edge(c.ns_-4+row,c.ns_-3+row);
+                    return face;
+                };
+                auto& s=samples[count];
+                s.a=outline_at(*this,glm::vec3(0),1);
+                s.b=outline_at(b,offset,-1);
+                if (s.a.depth+s.b.depth < -0.003f) continue;
+                const auto p=glm::mix(x_[s.a.id[0]],x_[s.a.id[1]],s.a.w.y);
+                const auto q=glm::mix(b.x_[s.b.id[0]],b.x_[s.b.id[1]],s.b.w.y)+offset;
+                s.uv={across,0.5f*glm::dot(p+q,v)};
+                ++count;
+            }
+        }
+    }
+    float deepest = 0.0f;
+    for (int sample=0; sample<count; ++sample) {
+        const auto& s = samples[sample];
+        const float initial = s.a.depth + s.b.depth;
+        if (initial < -0.003f) continue;
+        deepest = std::max(deepest, initial);
+        glm::vec3 rel(0);
+        float inv = 0.0f,depth=-glm::dot(offset,n);
+        for (int k = 0; k < 3; ++k) {
+            const auto i = s.a.id[k], j = s.b.id[k];
+            depth += glm::dot(n,x_[i]*s.a.w[k]-b.x_[j]*s.b.w[k]);
+            rel += v_[i]*s.a.w[k] - b.v_[j]*s.b.w[k];
+            inv += s.a.w[k]*s.a.w[k]/tied_m(i) + s.b.w[k]*s.b.w[k]/b.tied_m(j);
+        }
+        const float closing = glm::dot(rel,n);
+        if (depth < -0.003f || inv <= 0.0f) continue;
+        const glm::vec3 tangent = rel - closing*n;
+        // Compliant outer skin. Each sample damps relative velocity over a
+        // few milliseconds. Resistance rises as the bumper foam bottoms out.
+        const float compression = std::clamp(depth/0.037f,0.0f,1.0f);
+        // A fast approach should use the available stroke before the rails
+        // lock. Limit the damping force in the soft part of the travel.
+        const float relaxation = 0.015f*(1.0f-compression)*(1.0f+std::max(0.0f,closing)/12.0f);
+        const float response = h/(h+relaxation);
+        const float jn = response*std::max(0.0f,closing)/inv;
+        const float slip = glm::length(tangent);
+        const glm::vec3 J = jn*n + tangent*std::min(1.0f/inv,0.25f*jn/std::max(slip,1e-6f));
+        // Integrate the impulse in this substep, including the attached core.
+        // Project any remaining drift at the loaded nodes only. This lets
+        // the rails shorten without translating the entire car backwards.
+        const float residual = std::clamp(depth-jn*inv*h-0.014f,0.0f,3.0f*h);
+        const glm::vec3 dx=J*h+n*(residual/inv);
+        stats.correction += (residual/inv)*(1.0f/M_+1.0f/b.M_);
+        for (int k = 0; k < 3; ++k) {
+            const auto i = s.a.id[k], j = s.b.id[k];
+            const float wa=-s.a.w[k]/tied_m(i), wb=s.b.w[k]/b.tied_m(j);
+            tie_add(i,J*wa,v_); b.tie_add(j,J*wb,b.v_);
+            tie_add(i,dx*wa,x_); b.tie_add(j,dx*wb,b.x_);
+        }
+        if (jn<=0) continue;
+        ++stats.contacts;
+        stats.impulse += jn;
+        if (jn > stats.strongest) {
+            stats.strongest = jn;
+            stats.slip = slip;
+            stats.point = org_ + u*s.uv.x + v*s.uv.y + n*(0.5f*(s.a.depth-s.b.depth));
+            stats.normal = n;
+            stats.skin_a = stats.skin_b = glm::vec3(0);
+            for (int k=0;k<3;++k) {
+                stats.skin_a += x0_[s.a.id[k]]*s.a.w[k];
+                stats.skin_b += b.x0_[s.b.id[k]]*s.b.w[k];
+            }
+        }
+    }
+    stats.penetration = std::max(stats.penetration, deepest);
+}
+
 void Car::step(float dt, World& world) {
-    if (dt <= 0.0f || x_.empty()) return;
+    if (dt <= 0.0f || x_.empty() || asleep_) return;
+    StepStart start;
+    prepare_step(dt, world, start);
+    const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
+    const float h = dt / float(n_sub);
+    for (int s = 0; s < n_sub; ++s) substep(h);
+    finish_step(dt, start);
+}
+
+void Car::prepare_step(float dt, World& world, StepStart& start) {
     hits_.reserve(16);
-    if (asleep_) return;
     frame();
     {   // (the origin moved to the centre of mass)
         const glm::vec3 s = c_;
@@ -500,8 +881,10 @@ void Car::step(float dt, World& world) {
     cc_.clear();
     // (the other cars of finite mass this step: their centres relative to the origin; what they hold at the start - crashes round 4)
     oc_.resize(others_.size());
-    std::vector<glm::vec3> ov0(others_.size());
-    std::vector<float> ow0(others_.size());
+    auto& ov0 = start.linear;
+    auto& ow0 = start.angular;
+    ov0.resize(others_.size());
+    ow0.resize(others_.size());
     for (size_t o = 0; o < others_.size(); ++o) { oc_[o] = others_[o].com - org_; ov0[o] = others_[o].v; ow0[o] = others_[o].w; }
     for (float& d : dig_) d = std::max(0.0f, d - dt / kDigFade);      // (the digging in fades: body_grip_mu)
     for (const Contact& c : raw_) {
@@ -597,11 +980,17 @@ void Car::step(float dt, World& world) {
             const bool end = std::abs(k.rq.z) > B.half_l - 0.5f;
             if (!B.zoned) {      // (round 6: the two zones, at the first touch - its end or its door; the cage's nose, tail or side by the crash's way in its frame)
                 B.zoned = true;
-                B.zb = end ? crumple::end_zone(B.mass, 2.0f * B.half_l) : crumple::side_zone(B.mass);
-                if (B.zone_m > 0.0f) B.zb.length = B.zone_m;
                 const glm::vec3 ax = glm::dot(B.axis, B.axis) > 0.5f ? B.axis : glm::normalize(glm::vec3(k.n.x, 0.0f, k.n.z) * -1.0f + glm::vec3(1e-6f));
-                const float along = std::abs(glm::dot(ax, R_[2]));
-                B.za = along > 0.6f ? crumple::Zone{ M_, zone_end_, 1.0f } : crumple::side_zone(M_);
+                // rq is in the initial WORLD axes. A rotated car's tail need not be along world Z.
+                const glm::vec3 back = B.axis_of(B.back0);
+                const float along = glm::dot(ax, R_[2]);
+                const float face = -glm::dot(ax, back);
+                const bool tail = face > 0.7f && glm::dot(other_q(k) - oc_[o], back) > 0.5f * B.half_l;
+                B.zb = std::abs(face) > 0.7f ? crumple::end_zone(B.mass, 2.0f * B.half_l) : crumple::side_zone(B.mass);
+                if (tail) B.zb.stiff = crumple::kTailStiff;
+                if (B.zone_m > 0.0f) B.zb.length = B.zone_m;
+                B.za = std::abs(along) > 0.6f ? crumple::Zone{ M_, zone_end_, along > 0.0f ? crumple::kTailStiff : 1.0f } : crumple::side_zone(M_);
+                B.rear_load = tail && along < -0.7f && std::abs(c_.y - oc_[o].y) < 0.6f;
             }
             k.cap = B.crush_g * (end ? 1.0f : 2.2f) * 9.81f * B.mass / float(cnt);      // (round 4/5's rule: kept for the record; round 6's force is crumple::series_force in the substep)
             k.budget = B.zb.length;
@@ -632,9 +1021,11 @@ void Car::step(float dt, World& world) {
         }
         if (step_up > car_tilt::kKerbStep) { const float w0 = B.tilt.wr; B.v += ax * (car_tilt::kerb_trip(B.tilt, B.tcar, vl) - vl); B.tripped = true; B.trip_dir = vl > 0.0f ? 1.0f : -1.0f; B.roll_kerb += B.tilt.wr - w0; }
     }
-    const int n_sub = std::clamp(int(std::ceil(dt / std::max(P_.substep, 1e-4f))), 1, 96);
-    const float h = dt / float(n_sub);
-    for (int s = 0; s < n_sub; ++s) substep(h);
+}
+
+void Car::finish_step(float dt, const StepStart& start) {
+    const auto& ov0 = start.linear;
+    const auto& ow0 = start.angular;
     for (size_t o = 0; o < others_.size(); ++o) {      // (what each other car was given this step: summed until taken)
         OtherBody& B = others_[o];
         B.com = oc_[o] + org_;
@@ -680,9 +1071,8 @@ void Car::step(float dt, World& world) {
 static const float kRamp = [] { const char* e = std::getenv("VIBE_CRASH_RAMP"); return e ? float(std::atof(e)) : 0.6f; }();      // VIBE_CRASH_RAMP=<x>: how steep the ramp of crushed metal gets (tan of its angle; 0 none) - crashes round 4; round 6: 0.6 (31 degrees) the default, 1 before - the crush lasts longer now and a high nose climbed right on to a low car
 
 // (round 7: a car's front structure reaches kStructOver over its centre of mass - about its bonnet line; a high nose meeting it rides up
-//  kStructRide (tan) at most. VIBE_CRASH_OLD_RAMP=1: round 6's ramp everywhere)
+//  kStructRide (tan) at most.)
 static constexpr float kStructOver = 0.30f, kStructRide = 0.12f;
-static bool old_ramp() { static const bool o = [] { const char* e = std::getenv("VIBE_CRASH_OLD_RAMP"); return e && e[0] == '1'; }(); return o; }      // VIBE_CRASH_OLD_RAMP=1: no front structure in a car-to-car contact - the crushed-metal ramp everywhere, as round 6
 // (round 7: WHERE A CRASH'S LOAD GOES IN, for its moments on the struck car: through its stiff structure - bumper beam, rails, sill, floor -,
 //  low; its upper panels and glass carry little. A contact high on its door or bonnet tipped it as if the whole load went in there: a
 //  60 km/h side hit rolled a car on flat ground at 9 rad/s from the contact alone (the [crash7] roll log), a head-on pitched it 25
@@ -805,7 +1195,7 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
                     if (d <= 0.0f) { inside = false; break; }
                     const float e = d - (f == crushed_face ? allow_i : 0.0f);
                     if (e <= 0.0f) { inside = false; break; }      // (in the slab its crush took away: free)
-                    if (f == 4 && ly < B.tcar.com_h + kStructOver) continue;      // (out over its top only above its front structure: below it the structure holds - pushed up there, a nose rode right over a car of its height)
+                    if (f == 4 && (ly < B.tcar.com_h + kStructOver || (B.rear_load && !B.unload))) continue;
                     if (e < dmin) { dmin = e; fmin = f; }
                 }
                 if (!inside || fmin < 0) continue;
@@ -817,13 +1207,26 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
                 const float wn = P.a == P.b ? 1.0f / tied_m(P.a) : wa * wa / tied_m(P.a) + wb * wb / tied_m(P.b);
                 float wp = 0.0f; float sm = 0.0f;
                 if (fmin < 4) { sm = r.z * nf.x - r.x * nf.z; wp = 1.0f / B.mass + sm * sm / B.inertia; }
+                // Split the rear impact impulse. A corner entering the box or a change in the
+                // crushed outline can reveal old penetration. Separate it fully,
+                // but only cancel the relative motion into this face this substep.
+                const glm::vec3 prev = glm::mix(xp[P.a], xp[P.b], P.s);
+                const float approach = (glm::dot(B.v, nf) + sm * B.w) * h - glm::dot(xpnt - prev, nf);
                 const float lam = dmin / (wn + wp);
-                if (P.a == P.b) tie_add(P.a, nf * (lam / tied_m(P.a)), x_);
-                else { tie_add(P.a, nf * (lam * wa / tied_m(P.a)), x_); tie_add(P.b, nf * (lam * wb / tied_m(P.b)), x_); }
+                const float impulse = B.rear_load ? std::clamp(approach, 0.0f, dmin) / (wn + wp) : lam;
+                auto separate = [&](size_t i, float weight) {
+                    tie_add(i, nf * (lam * weight / tied_m(i)), x_);
+                    if (impulse < lam) tie_add(i, nf * ((lam - impulse) * weight / tied_m(i)), xp);
+                };
+                separate(P.a, wa);
+                if (P.a != P.b) separate(P.b, wb);
                 if (fmin < 4) {
                     const glm::vec3 dc = -nf * (lam / B.mass);
                     const float dyaw = -lam * sm / B.inertia;
-                    oc_[o] += dc; B.yaw += dyaw; B.v += dc / std::max(h, 1e-5f); B.w += dyaw / std::max(h, 1e-5f);
+                    oc_[o] += dc; B.yaw += dyaw;
+                    const float fraction = impulse / lam;
+                    B.v += dc * fraction / h;
+                    B.w += dyaw * fraction / h;
                 }
             }
             // (round 8: the other car's crushed face's corners against the cage's own box were tried too - the two passes fought, pushed each
@@ -1279,7 +1682,7 @@ void Car::substep(float h) {
             //  crumples into it and rides up a little (kStructRide). Over it - the bonnet, the windscreen - the crushed metal is a ramp as before.
             //  Round 6: a jeep's nose climbed every low car it met head-on, 0.2 - 0.4 m up, and lay 1 - 1.3 m into it.)
             const float hq = other_q(c).y - oc_[size_t(c.dyn)].y + B.tcar.com_h;
-            const bool structure = !old_ramp() && hq < B.tcar.com_h + kStructOver;
+            const bool structure = hq < B.tcar.com_h + kStructOver;
             if (structure && !B.unload && glm::dot(B.axis, B.axis) > 0.5f && (c.n.y >= 0.5f || std::abs(c.n.y) < 0.5f)) c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, kStructRide, 0.0f));
             else if (std::abs(c.n.y) < 0.5f && B.pc.b > 0.05f && B.pc.b < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.pc.b - 0.05f) / 0.35f), 0.0f));      // (round 6: by ITS crush - the metal that is crushed is its)
             // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
@@ -1287,6 +1690,11 @@ void Car::substep(float h) {
             //  a ramp at 30 degrees against the crash's way (45 drove a 90 km/h nose right over a low car). It pushes the other along and lifts the climber - an override)
             if (!structure && c.n.y >= 0.5f && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
                 c.nd = B.pc.b < c.budget ? glm::normalize(-B.axis * 1.73f + glm::vec3(0.0f, 1.0f, 0.0f)) : -B.axis;      // (round 5: past its zone it is the hard part - the cabin, a pillar -: held, not climbed over; a 90 km/h nose went right over a low car)
+            // A boot lid can supply a nearly vertical box normal during bumper overlap.
+            // Carry the load through the rear rails. The suspension still reacts to the
+            // height of the impulse and an off-centre hit still has its yaw moment.
+            if (B.rear_load && !B.unload && glm::dot(B.axis, B.axis) > 0.5f)
+                c.nd = -B.axis;
             const glm::vec3 nn = c.nd;
             // (round 5: an UPWARD contact turned to the crash's way has its point on the top face, at the cage point's own place - a
             //  distance along the new normal says nothing there: it resists the two points' RELATIVE motion along it instead - a 60 km/h

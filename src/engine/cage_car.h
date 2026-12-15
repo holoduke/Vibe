@@ -61,7 +61,7 @@ struct Params {
     float abs_slip = 0.10f;
     // CRUMPLE ZONES (2026-12-14, crashes round 4): the beams beyond the axles (the nose and the tail) give way at this
     // share of crush_g - a car's front and rear are built to fold at 12 - 15 g over half a metre, the cabin between the
-    // axles keeps crush_g. 1: one load everywhere, as before (VIBE_CRASH_OLD=1).
+    // axles keeps crush_g. 1: one load everywhere, as before.
     // Default 1 (one load): 0.2 - 0.3 were tried - the damage's dent, morphed into the cage after a blow (car_damage -> morph_to),
     // then fought the cage's own deeper crush and put energy in (test_cage_crash: +160 kJ at 133 km/h into a corner). The
     // crush of a car-to-car crash is the contact's instead (OtherBody: both cars' crumple zones).
@@ -88,6 +88,7 @@ struct OtherBody {
     // (the crash's way - the two's relative speed when they met - and whether they have stopped closing along it: then the
     //  crushed metal UNLOADS - it does not spring back, the contact pushes with 15 % of the crush load at most)
     glm::vec3 axis{0.0f}; bool unload = false;
+    bool rear_load = false;  // latched on first contact while the bumpers overlap in height
     bool touch = false;        // (a contact on it was solved in the last substep)
     float crushed = 0.0f;      // (how far the two have closed along the crash's way since they met: the pair's crush - not a contact's depth, which a body of
                                //  several boxes starts again at every box: in the game a 60 km/h shunt went 2.4 m in)
@@ -194,6 +195,18 @@ public:
     void wheel_off(int w, bool off = true) { if (w >= 0 && w < 4) { off_[w] = off; wake(); } }
     bool wheel_is_off(int w) const { return w >= 0 && w < 4 && off_[w]; }
     void step(float dt, World& w);
+    struct PairStats {
+        int contacts = 0;
+        float impulse = 0.0f, penetration = 0.0f;
+        glm::vec3 point{0.0f}, normal{0.0f};
+        // Material coordinates on the undeformed shells at the strongest contact.
+        glm::vec3 skin_a{0.0f}, skin_b{0.0f};
+        float strongest = 0.0f, slip = 0.0f;
+        float correction = 0.0f; // combined position adjustment over all substeps, metres
+    };
+    // Both cars advance exactly once. The worlds must exclude the partner's rigid proxy.
+    PairStats step_pair(float dt, World& world, Car& partner, World& partner_world);
+    void start_motion(glm::vec3 velocity, float yaw_rate);
 
     // the rigid frame (the body's origin: on the ground under mid-wheelbase, as built)
     glm::mat4 pose() const;
@@ -277,6 +290,10 @@ private:
     void compute_flex();
     glm::vec4 flex_{0.0f};
     void substep(float h);
+    struct StepStart { std::vector<glm::vec3> linear; std::vector<float> angular; };
+    void prepare_step(float dt, World& world, StepStart& start);
+    void finish_step(float dt, const StepStart& start);
+    void solve_pair(Car& other, float h, PairStats& stats);
     // (round 8: the cage's real crush where a car of finite mass is, and no overlap with it beyond the crushed surfaces - cage_car.cpp)
     void crush_and_hold(float h, std::vector<glm::vec3>& xp);
     void wake() { asleep_ = false; still_t_ = 0.0f; }
@@ -295,6 +312,7 @@ private:
     std::vector<glm::vec3> with_core(const std::vector<glm::vec3>& shell) const;
     std::vector<float> m_, im_, rest_, rest0_;
     std::vector<float> yield_;                         // per beam: the strain it yields at (init: from the car's weight)
+    std::vector<float> crash_yield_;                   // lower collapse load in the overhangs during a coupled impact
     std::vector<float> over_;                          // per point: the beams' overload (yield excess, m) since take_overload
     std::vector<float> over_b_;                        // per beam: the same (take_overload's per_beam)
     bool bent_ = false;

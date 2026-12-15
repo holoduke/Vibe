@@ -35,6 +35,7 @@
 // VIBE_TEST_GROUND_SUN=1 (every made texel "in shadow": the far ground where it is read goes dark).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/ground_sun.h"
 

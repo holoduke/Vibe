@@ -42,7 +42,7 @@
 // (anim/character_animator.h is NOT included here since 2026-12-03: the animator's header changes daily, and 130
 //  files include this one. The few files that pose characters include it themselves - forward declarations below.)
 #include "engine/texture.h"   // for BackgroundDecodeHandle
-#include "engine/vk_engine/settings_types.h"  // RtSettings / GameSettings
+namespace vibe { struct RtSettings; struct GameSettings; }
 #include "game/level.h"
 #include "engine/cam_shake.h"
 #include "game/player.h"
@@ -552,10 +552,7 @@ private:
     VkShaderModule frag_gbuf_terrain_module_ = VK_NULL_HANDLE;   // cube_gbuf_terrain (VIBE_TERRAIN_ONLY)
     VkPipeline pipeline_gbuf_ = VK_NULL_HANDLE;
     VkPipeline terrain_gbuf_pipeline_ = VK_NULL_HANDLE;
-    bool deferred_owns_lighting() const {
-        return deferred_lighting_active_ && deferred_lighting_pipeline_ &&
-               !rt_.svgf_enabled && !rt_.gi_restir_enabled;
-    }
+    bool deferred_owns_lighting() const;
     VkPipeline world_pipeline() const {
         return (pipeline_gbuf_ && deferred_owns_lighting()) ? pipeline_gbuf_ : pipeline_;
     }
@@ -3041,7 +3038,6 @@ private:
     bool smoke_volume_drawing() const;                  // this frame the volume is drawn (the particles hide inside it)
     int  smoke_look() const;          // 0 the procedural billow, 1 the flipbook (VIBE_SMOKE_LOOK)
     int  smoke_air() const;           // 0 vortons, 1 the grid, 2 both (VIBE_SMOKE_AIR)
-    static bool car_smoke_old();      // VIBE_SMOKE_OLD=1: exhaust shimmer, tyre puffs and the boost's glow as before 2026-12-03 (to compare)
     void jeep_positions(std::vector<glm::vec3>& out) const;    // where the posed cars stand (grass_trail.cpp)
     JeepState* jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint = nullptr);
     void      jeep_park(JeepState& J, glm::vec3 pos, float yaw);
@@ -3469,15 +3465,7 @@ private:
     void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, std::vector<uint32_t>& out) const;
     // Small-plant species draw distance for scatter.vert / clutter_shadow.vert
     // (`max_d`: the shader fades plants out by 0.85 x max_d).
-    float plant_max_d(int species) const {
-        const float d = species == 16 ? 70.0f                                        // water lilies (a heavy mesh: 9000 rafts at 120 m cost 3 ms)
-                      : species == 7 ? rt_.reed_draw_distance
-                      : species == 15 ? std::max(rt_.ground_draw_distance, rt_.flower_draw_distance)   // grass tufts
-                      : species == 17 ? std::clamp(rt_.grass_raymarch_distance, 24.0f, 75.0f) * 0.85f                // turf (plant_gpu.cpp places it to that range)
-                      : species == 18 ? 230.0f * 0.85f                                                               // flowering meadow (plant_gpu.cpp places it to that range)
-                      : species >= 8 ? rt_.ground_draw_distance : rt_.flower_draw_distance;
-        return std::max(10.0f, d) / 0.85f;
-    }
+    float plant_max_d(int species) const;
     void init_castle_meshes();       // GPU upload (init_world)
     void build_castle_mesh_blas();   // BLAS per part (init_rt)
     void build_mesh_part_blas(std::vector<CastleMeshGpu>& parts);
@@ -3911,16 +3899,11 @@ private:
     // while raymarch terrain is active — the mesh BLAS shape doesn't
     // match the visible FBM surface, so castle/dyn-prop RT shadows would
     // land on the wrong geometry.
-    inline bool tlas_includes_terrain_blas() const {
-        return terrain_blas_device_address_ != 0 && !rt_.terrain_raymarch_enabled;
-    }
+    bool tlas_includes_terrain_blas() const;
     // True when something on screen samples the heightmap-shadow texture
     // (cube.frag's mesh-terrain branch + grass.vert). Raymarch terrain
     // and raymarch grass don't read it.
-    inline bool needs_heightmap_shadow() const {
-        return !rt_.terrain_raymarch_enabled ||
-               (rt_.grass_enabled && !rt_.grass_raymarch_enabled);
-    }
+    bool needs_heightmap_shadow() const;
     // Set whenever bake_static_brushes() reseeds static_brush_materials_
     // / _worlds_ / _instances_; cleared after the per-frame memcpy
     // copies them into the GPU-visible buffers. Avoids re-uploading
@@ -4280,14 +4263,14 @@ private:
     void prof_read_slot(uint32_t slot);
     void prof_log();
 
-    // Live tuning state. The RtSettings / GameSettings struct definitions
-    // were extracted to engine/vk_engine/settings_types.h to shrink this
-    // header. rt_ = graphics/render knobs, game_ = gameplay knobs.
-    RtSettings   rt_;
-    GameSettings game_;
+    // Keep settings and snapshots out of the engine layout.
+    struct SettingsState;
+    std::unique_ptr<SettingsState> settings_;
+    RtSettings& rt_;
+    GameSettings& game_;
 
-    GameSettings game_last_saved_{};
-    GameSettings game_prev_frame_{};
+    GameSettings& game_last_saved_;
+    GameSettings& game_prev_frame_;
 
     // Auto-save state.
     //   rt_last_saved_  = snapshot of rt_ at last successful save_settings().
@@ -4296,9 +4279,9 @@ private:
     // a slider" (timer reset), and rt_last_saved_ to detect "needs to be
     // flushed" (timer counts up). Keeping both stops the timer from resetting
     // forever just because the live struct still differs from the saved one.
-    RtSettings rt_last_saved_{};
-    RtSettings simple_saved_rt_{};      // the settings as they were when "simplest shading" was switched on
-    RtSettings rt_prev_frame_{};
+    RtSettings& rt_last_saved_;
+    RtSettings& simple_saved_rt_;      // the settings as they were when "simplest shading" was switched on
+    RtSettings& rt_prev_frame_;
     float      settings_dirty_timer_ = 0.0f;
 
     // ---- Voxel buildings (Session A) ----

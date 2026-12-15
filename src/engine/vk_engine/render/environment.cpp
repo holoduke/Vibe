@@ -22,6 +22,7 @@
 // swapped back for saving, so the cfg always holds what the user chose.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/join_shots.h"
 #include "engine/vk_engine/state/clouds.h"

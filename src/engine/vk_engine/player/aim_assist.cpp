@@ -18,6 +18,8 @@
 // Hooks: VIBE_TEST_AIMASSIST=walk[,<metres>] | wall | people (below); the `[pad] aim assist` lines
 // with VIBE_LOG_PAD=1 or a synthetic controller (VIBE_TEST_PAD).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/spacejets.h"
 

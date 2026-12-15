@@ -38,7 +38,7 @@ layout(set = 0, binding = 34) uniform sampler2D u_march_lo;
 
 void main() {
     vec2  tile = pc.color.xy;
-    float dv   = max(scene.rm_perf.y, 1.0);                 // the march's block size in pixels
+    float dv   = max(scene.rm_perf.march_div, 1.0);                 // the march's block size in pixels
     ivec2 msz  = textureSize(u_march_lo, 0);
     vec2  p0   = floor(gl_FragCoord.xy) * tile / dv;        // this tile's corner, in the march's texels
     // (with a border of one block: a tile beside an outline stays at full rate too)

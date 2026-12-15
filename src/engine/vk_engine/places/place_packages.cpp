@@ -12,6 +12,7 @@
 // Hooks: VIBE_PLACE_PACKAGES=<folder>[;...] (packages from outside assets/: engine/place_package.cpp),
 // VIBE_NO_PLACE_PACKAGES=1, VIBE_NO_PLACE=<id>[,..] (place_package.cpp), and package_stream.cpp's.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/place_package.h"

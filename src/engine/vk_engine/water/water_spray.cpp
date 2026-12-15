@@ -8,6 +8,7 @@
 // mist as soft billboards (kind 8, fx_ribbon.frag). Rates: engine/water_solver_cpu.h.
 // Switch: VIBE_NO_SPRAY=1. Hook: VIBE_LOG_SPRAY=1 (once a second: emitters, droplets, mist puffs).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/globe.h"
 #include "engine/cpu_prof.h"

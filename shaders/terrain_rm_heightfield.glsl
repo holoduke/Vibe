@@ -43,12 +43,12 @@ bool g_rm_no_relief = false;
 // stones and clods, rock, roadside gravel) and main() writes it into the G-buffer; the
 // screen-space pass moves the pixel by it. The materials' own parallax is then left out.
 // Only upward: shadows, collision and the grass's roots stay those of the marched surface.
-#define GND_SSDM ((int(scene.rm_perf.x) & 64) != 0)
-#define GND_LAYERS ((int(scene.rm_perf.x) & 128) != 0)     // (the ground's material layers close by: terrain_rm_main_ground.glsl)
-#define GND_ROCK ((int(scene.rm_perf.x) & 16384) != 0)     // (the rock's and the scree's deeper relief, displaced and marched round the eye: gnd_scan_relief, rk_march_* - VIBE_NO_ROCK_RELIEF=1 off)
+#define GND_SSDM ((scene.rm_perf.flags & 64) != 0)
+#define GND_LAYERS ((scene.rm_perf.flags & 128) != 0)     // (the ground's material layers close by: terrain_rm_main_ground.glsl)
+#define GND_ROCK ((scene.rm_perf.flags & 16384) != 0)     // (the rock's and the scree's deeper relief, displaced and marched round the eye: gnd_scan_relief, rk_march_* - VIBE_NO_ROCK_RELIEF=1 off)
 // The texture sampler's mip bias under an upscaler, as a positive number of mips (descriptors.cpp: bits 256..2048 of
-// rm_perf.x, in quarters; 2 at half size, 0 without an upscaler or at full size).
-#define RM_TEX_BIAS (float((int(scene.rm_perf.x) >> 8) & 15) * 0.25)
+// rm_perf.flags, in quarters; 2 at half size, 0 without an upscaler or at full size).
+#define RM_TEX_BIAS (float((scene.rm_perf.flags >> 8) & 15) * 0.25)
 // THE BAKE'S MIPS WHERE THE GRAIN IS PUT BACK (2026-12-09, "ground3"; terrain_rm_main_ground.glsl "THE SCANS' GRAIN").
 // The frame's pixels are jittered and gathered over time, which is what the bias is for; a texel of the baked ground
 // texture is drawn once, and with the bias it reads the scans finer than a texel can hold. Measured (640 x 360 inside,
@@ -363,9 +363,9 @@ float terrainB_lod_pw(vec2 p, float ray_t, float tpl) {
     float oct_f  = float(oct_full) - lod_f * float(oct_full - oct_min);
     // Detail finer than the pixel (settings: 'normal detail limit'): those octaves only add
     // noise to the lighting at a distance. Same rule as the march above.
-    if (scene.rm_perf.w > 0.0) {
+    if (scene.rm_perf.normal_px > 0.0) {
         float fp = max(ray_t, 1.0) * 1.68 * scene.viewport.w;
-        oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.w * fp)) + 1.0, float(oct_min)));
+        oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.normal_px * fp)) + 1.0, float(oct_min)));
     }
     int   oct    = int(ceil(oct_f));
     float frac   = 1.0 - (float(oct) - oct_f);
@@ -407,9 +407,9 @@ float terrainB_slope(vec2 wp, float ray_t, float tpl, float e, out float bR, out
     int oct_min  = max(2, min(oct_full, int(pc.emissive.w)));
     float lod_f  = smoothstep(pc.emissive.y, pc.emissive.z, ray_t);
     float oct_f  = float(oct_full) - lod_f * float(oct_full - oct_min);
-    if (scene.rm_perf.w > 0.0) {
+    if (scene.rm_perf.normal_px > 0.0) {
         float fp = max(ray_t, 1.0) * 1.68 * scene.viewport.w;
-        oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.w * fp)) + 1.0, float(oct_min)));
+        oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.normal_px * fp)) + 1.0, float(oct_min)));
     }
     int   oct    = int(ceil(oct_f));
     float frac   = 1.0 - (float(oct) - oct_f);
@@ -581,11 +581,6 @@ float terrainM_shadow(vec2 p, float ray_t) {
 // over, stones included). `t`: distance from the eye - the formula's detail goes by it, as in
 // the march. On the castle road the surface is the baked one (the march and main() slide the
 // hit onto it: see "On the road the marched surface IS the baked one"), with the blown sand.
-#ifdef RM_GEO_DISP
-float rm_geo_disp(vec2 wp, float t, float hb);      // (terrain_geo_disp.glsl: the rocky ground's relief as geometry round the eye - in the passes that read the bake)
-float rm_geo_share(vec2 wp, float t);
-bool  g_geo_skip = false;             // rm_patch_coarse_n: the landscape without it (terrain_geo_disp.glsl)
-#endif
 float rm_patch_height(vec2 wp, float t, bool lite) {
     bool lite0 = g_rm_relief_lite;
     g_rm_relief_lite = lite;
@@ -606,9 +601,6 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
             h = mix(hr, h, smoothstep(keep, keep + 0.9, rdist));
         }
     }
-#ifdef RM_GEO_HEIGHT
-    h += rm_geo_disp(wp, t, h);       // (the patch mesh and the hit pass stand on it alike)
-#endif
     return h;
 }
 
@@ -617,17 +609,11 @@ float rm_patch_height(vec2 wp, float t, bool lite) {
 float g_patch_steep = 0.0;
 vec3 rm_patch_coarse_n(vec2 p, float t) {
     float e = clamp(t * 0.02, 0.4, 4.0);
-#ifdef RM_GEO_HEIGHT
-    bool gs0 = g_geo_skip; g_geo_skip = true;      // (the landscape's normal, without the rocky relief round the eye)
-#endif
     vec4 h;
     RM_ONE_COPY for (int i = 0; i < 4; ++i) {
         vec2 o = i < 2 ? vec2(e, 0.0) : vec2(0.0, e);
         h[i] = rm_patch_height((i & 1) == 0 ? p - o : p + o, t, true);
     }
-#ifdef RM_GEO_HEIGHT
-    g_geo_skip = gs0;
-#endif
     return normalize(vec3(h.x - h.y, 2.0 * e, h.z - h.w));
 }
 
@@ -707,7 +693,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
     if (t_start > 0.0) t = max(t, t_start - jitter * 0.5);
     t_prev = t;
     // Fast final approach (settings): see the step below.
-    float conv = scene.rm_perf.z;
+    float conv = scene.rm_perf.converge;
     float h_last = 0.0;
     bool  real_last = false;
     for (int i = 0; i < kSteps; i++) {
@@ -946,7 +932,7 @@ float raymarch_lo(vec3 ro, vec3 rd, float t_max, float cone, out float t_grass) 
     float t_safe = t;
     // (the same fast approach as the full march, aimed at where the clearance reaches the
     // margin - without it a ray skimming the ground crept toward it in dozens of steps)
-    float conv = scene.rm_perf.z;
+    float conv = scene.rm_perf.converge;
     float h_last = 0.0, t_last = t;
     bool  real_last = false;
     bool  been_low = false;
@@ -1261,10 +1247,6 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             vec4 rsite = vec4(0.0);
             vec3 rn_pl = normalize(vec3(-gr.x, 1.0, -gr.y));
             bool rmarch = rk_march_begin(p, rn_pl, t, rsite);
-#ifdef RM_GEO_DISP
-            if (rmarch) rsite.y *= 1.0 - rm_geo_share(p.xz, t);      // (where the relief is geometry - terrain_geo_disp.glsl - it is not marched again)
-            rmarch = rmarch && rsite.y > 0.02;
-#endif
 #else
             const bool gmarch = false, rmarch = false;
             vec4 rsite = vec4(0.0); vec3 rn_pl = vec3(0.0, 1.0, 0.0);

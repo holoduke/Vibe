@@ -4,6 +4,8 @@
 // rounds (drawn in fx.cpp) that can damage and down the jets.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/audio.h"

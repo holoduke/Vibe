@@ -1,0 +1,701 @@
+# Traffic and navigation
+
+[Architecture overview](../ARCHITECTURE.md)
+
+## People and cars that live their own life: the NPC engine (2026-11-24)
+
+**`src/npc/npc.h`, `npc.cpp`** - in `vibe_core`, no Vulkan, physics or network in it. Up to 100 agents (`kMaxAgents`), fixed steps of 0.1 s, a seeded generator: the same seed and number of steps give the same world. It is given
+- a **site**: a text file of nodes and links (where one walks), seats, spots (till, stove, shelves, pumps), bays, pump stops and car paths. The station's is `assets/places/service_station/gasstation.nav`, written by `nav()` in make_gasstation.py - change the model and the life follows;
+- a **road**: a closed course as a function from metres to a point and a direction.
+
+Who lives there: a cashier, two cooks and a server at their places; 14 locals who sit (booths, stools, tables, the benches outside), look at the shelves and wander; 26 cars round the course, half each way, on their right-hand lane, keeping behind the car in front. The cars that pass the station on their side carry one to three people; 38 % of them pull in - to a pump (the driver fills up, may shop and pay) or to a bay (they eat) - wait for their people and drive on. Five cars stand parked. A car that stood 20 s on the site behind another goes anyway: nothing may stand for good.
+
+**Shown by the engine** (`vk_engine/npc_world.cpp`; shooting them, their network events and the blood: `vk_engine/people/npc_hits.cpp`; the cars in jeep.cpp `npc_cars_init` / `npc_cars_place`):
+- People: the soldier's mesh and animator, as other players are drawn (`MpAvatar`, `unarmed`), sitting with the animator's seat pose. The nearest 28 within 150 m (a frame can skin 48 bodies in all). There is one body mesh: everybody is a soldier until there are civilians.
+- Cars: 15 cars without physics (copies of the sports car, saloon and pickup: the same meshes), lent each frame to the NPC cars within 700 m, nearest first; paint from the agent's `look`. Wheels roll and steer, brake lights, head lights in the dark. A walker collides with them; they do not collide with a driven car and cannot be entered.
+- Only in home's chart.
+
+**Multiplayer** (protocol 5, `kMsgNpc`): the host steps the world and sends it four times a second (`serialize()`: 4 + 18 bytes an agent, unreliable); a client `apply()`s it and only blends between the last two states. A client that becomes host starts the world anew from the seed (one jump).
+
+**The bus always goes on (2026-12-01; `npc.cpp` "A BUS ALWAYS GOES ON", `bus_speed` / `bus_depart`).** Owner: three buses stood at a stop for good, the traffic behind them too. Cause: a bus stood its 20 s and then a second more for as long as anybody was on his way to its door or on the step - unbounded; boarders all make for one point by the door and had to come within 0.25 m of it while `keep_apart` held them a body's width apart, so some circled it for good; the buses behind queued in the lane short of the stop (they only open at the stop) and the cars behind counted the standing bus as a car in the queue (`queued`) and never went round. Now: a bus stands `kBusDwell` (20 s), more only while somebody is on the step, never over `kBusDwellMax` (35 s) - then who is still walking to the door stays behind (back to the stop), who is on the step is put in his seat or out by the door; nobody starts for the door in its last 12 s; "at the door" is within 0.9 m; a bus held short of its stop for `kBusHeldStop` (6 s, within 40 m) opens its doors where it stands; a bus standing at a stop is not `queued` (the traffic goes round it); a bus stood elsewhere for `kBusStuck` (40 s, 90 s if a player is within 120 m) drives on through what holds it at 3 m/s for 6 s, as the commuters' cars do; a commuter shot while he had a seat gives it back. `VIBE_LOG_BUS=1` now also logs every 600 frames a line a bus (s, way, speed, stop it stands at, time left, time stood, seats taken, the car in front and the gap, and every commuter it waits for with his state and distance to the door) and the counts of people left behind / buses driven on.
+
+Tests: `tests/test_npc.cpp` (half an hour stays sane, same seed same world, every car leaves again, the wire, taking over; 2026-11-27: four of them failed because `World::serialize` no longer wrote the agent count - `out[3] = ...` had ended up inside the comment after the format byte, so every state message said 0 agents and `apply` refused it: no LAN replica of the station's people. Fixed in `npc.cpp`; 132 / 132 test cases pass). Hooks: `VIBE_LOG_NPC=1` (census and what each car at the site does, every 300 frames), `VIBE_NPC_FAST=<n>` (n times as fast), `VIBE_NO_NPC=1`.
+
+Measured (1280 x 536, in the diner, 18 people posed): CPU frame 3.14 -> 3.28 ms; GPU passes unchanged. Two instances on one PC: the client's counts follow the host's.
+
+Found on the way: a car that reserved a lane's far pump while another stood at the near one never got there, and the near one waited for the far one - both stood for good. Now the far stop is only taken while the near one is free.
+
+Not done / not checked: people are not solid and do not avoid each other or the player; nobody opens a car door or is seen inside a car; cars do not react to a player's car on the road; a still picture cannot show flicker - the fixes above are in the model but were not watched in motion; night.
+
+## NPC cars drive like cars; people in them; the edge that stopped a walker (2026-11-25)
+
+- **How a car moves** (`npc.cpp`, "HOW A CAR MOVES"). It was a point slid along its line with the nose eased round: where the way in left the lane it jumped two metres sideways, it turned on the spot, and south of the mouth it drove out through the air. Now it is a bicycle model: a rear axle, a 2.7 m wheelbase, front wheels that steer (0.6 rad at most, 1.5 rad/s), speed that changes by 1.8 m/s2 up and 3.2 down, and no faster through a bend than 2.6 m/s2 sideways. It steers at a point of its line ahead of it (pure pursuit) - on the road the line is its lane, on the site the nav file's paths - and is never put anywhere: it drives from the lane into the station, out of a bay backwards on an arc, and out on to the road, where it waits for a gap. `s` along the road is the place on the lane beside the car (so the inside of a bend is shorter).
+- **What the body does** (jeep.cpp `npc_cars_place`): it lies on the slope, leans out of a bend, squats under power, dips under the brakes; the wheels stay on the ground and point where the turn says. This is a model of how a car moves, not the rigid-body simulation the player's car has: there is one simulated vehicle in the physics world. NPC cars do not collide with a driven car.
+- **People in the cars**: a hidden person's `View` says which car and seat (`car`, `seat`; the wire is 19 bytes an agent, format 2). The driver and whoever sits beside him are posed in the shown car's seats (`npc_car_seat`), hands on the wheel. A moving car with nobody of the engine's at its wheel gets a driver all the same. Within 90 m. Seen through the glass they are dark figures: they sit in the roof's shadow behind tinted glass.
+- **The ways' heights** (make_gasstation.py `onroad`): the ground east of the plot as the engine makes it, not clamped at the terrace's level.
+- **The edge that stopped a walker**: the forecourt's collision slab had its top exactly at the ground, and its east face stopped a player walking in from the road at x 1642.3 (by the drain cover). The slab's top is now 4 cm under the ground; the level ground itself is walked on. Rule: a collider's top that is meant to be flush with the terrain goes under it.
+- Tests: "a car only ever drives" (40 minutes step by step: no step longer than its speed allows, no turn over 0.09 rad a step, under 12 cm sideways). Hooks: `VIBE_NPC_WARM=<s>` (so much of their life has passed at start; with `VIBE_LOG_NPC` the moments a car turns in are logged), `VIBE_NPC_NO_RIDERS=1`, `build/trshot/walk.sh` (walks the player forward from a place and prints where it got).
+- Looked at: four moments of a pickup turning in, a close view, with and without riders; 20x for 30 minutes of their time on the real site (cars stop within 0.4 m of a pump's mark and 0.1 m of a bay's, all leave again). Not looked at in motion on screen - stills and numbers only; night.
+
+## Nobody walks through anything; car doors (2026-11-26)
+
+- **NPCs and obstacles** (`npc.cpp`, "NOBODY WALKS THROUGH ANYTHING"). A walker *steers*: whoever or whatever is close and in the way pushes its heading away and round - people pass on the right, a car is gone round by the side nearer the walker's target (`steer_clear`). And it *cannot*: after every step it is put outside every car's outline (2.04 x 4.7 m, plus a body's 0.34 m) and 0.54 m from everybody else (`keep_apart`). Its own car is not in its way. A place it cannot reach (somebody on it, a car over it) is given up after 4 s without getting nearer. A car on the site waits for somebody on foot within 8 m ahead of it (its own people excepted; after 20 s it goes, as before). Test: over 40 minutes no walker is ever inside a standing car's outline or nearer than 0.30 m to another person.
+- **Doors** (`jeep.cpp`, "THE FRONT DOORS open"). The car models have no doors - a body is one skin with the gaps drawn on it. At load the two front doors are cut out of `body.mesh`: every triangle whose middle lies in the door's box (beside the front seat, sill to roof, from 1.05 m ahead of the seat to 0.5 m behind) is the door's - skin, glass, mirror, trim. Each turns 64 degrees on a hinge down its front edge; open or shut in under half a second. Shut, nothing shows (the same triangles in the same place); open, the cut follows the triangles' edges, not a drawn gap. Not the jeep (open-sided). `VIBE_NO_CAR_DOORS=1`: none.
+  - An NPC's door is open while it gets in or out (`npc_cars_place`: its `Act` and seat), shut again for the last half second.
+  - The player's: the driver's door stands open for a second when getting in or out (the getting in itself is still instant).
+- Seen: a driver getting out at a pump, five moments - shut, open, open, open, shut. Not seen: the player's own door; a passenger's door; people going round a car (the test holds the rule, no capture was made).
+
+## The commuters: cars that drive to the tower, park, and go in (2026-12-01)
+
+`src/npc/commute.h` / `commute.cpp` (in `vibe_core`), owned and stepped by `npc::World` (`set_commute`, before
+`populate`). By default 220 commuters (`VIBE_COMMUTERS=<n>`, at most `npc::kMaxCommuters` 300; `VIBE_NO_COMMUTE=1`
+for none), 80 % living at the airfield, 20 % at the service station. A commuter's day: home (its car not in the world),
+drive to a bay of the tower's car park, get out, walk to the lobby and go in, stay, come out, get in, back out, drive
+home, leave the world at the garage when no player is within 160 m. How long each stay lasts depends on the hour.
+- **The roads are a graph of one-way lanes** (`npc::CommuteSetup`, built in `vk_engine/npc_world.cpp`
+  `commute_setup`): the course's two directions (from the NPC world's road), the south highway's two lanes, the four
+  ramps (in their driving order: R4 and R3 are stored against it), the tower road and its T junction (in: a right turn;
+  out: a left turn across the southbound lane), the car park (in at the gate, north up the east aisle, along the north
+  end, down five aisles, out along the south end), the airfield's road and its mouth, the station's site paths
+  (`site:inpark+aisle`, `site:outpark`). Where a lane leaves or joins another is found from its ends (within 9 m,
+  the same way; a lane change blended in over 35 m); where a `minor` lane meets or crosses another lane is found from
+  the geometry (2.2 m, and within 2.5 m in height: a flyover crosses nothing). The log lists every lane, what it leaves
+  and joins, and where it gives way.
+- **Navigation up front**: when a commuter gets its task (to work, home) Dijkstra over the junctions plans the whole
+  route, which becomes one path with the speed allowed at every point (the lane's, the bends', a stop at the end) and
+  the places where it gives way. Then it drives that path.
+- **Driving**: whatever is on its path ahead (commuters, the world's cars, players' cars, players on foot) it follows
+  at a time gap; of two cars each on the other's path the one nearer goes first; at a place to give way it goes only
+  into a gap of 3 s (commuters on that lane, and the world's traffic on the course). Within 400 m of a player a car is
+  the bicycle model with pure pursuit (as the world's traffic), beyond it is moved along its path (no steering). The
+  world's traffic sees commuters on the course as its own cars (`build_things`); the station's own cars wait for them
+  on the site. Nothing stands for good: stood 40 s unseen (90 s seen) where it should drive, it drives on (logged "stuck").
+- **Two jams found and removed (2026-12-01, the owner: "still huge traffic jams ... a van driving through cars")**, both by a 25-minute run at `VIBE_NPC_FAST=10` with `VIBE_LOG_COMMUTE=1` and the eye held at the place. (1) THE TOWER'S CAR PARK: `park-out` began a metre BEHIND where `aisle-1` ends; a car's place along its route only walked forward (`step_drive`, "how far along"), so at that step back every car out of aisle-1 lost its route, drove on off it and stood - the park filled behind it and each car, "stuck" after 40 / 90 s, drove on THROUGH the others (the ghost rule): 123 stuck and 47 off the path, then 0 and 0. The lane now begins at the aisle's end (`npc_world.cpp commute_setup`), and the walk also takes the nearest point within the next 5 m. (2) THE GARAGES: a car come home left the world only with no player within 160 m (`kWatch`), so with a player anywhere at the service station they stood at the end of the way in and queued. Now `seen()`: a player within 160 m who is within 14 m or looks that way within 75 degrees (`World::set_eye_dirs` / `Commute::set_eye_dirs`, from `npc_world.cpp`); a car looked at stands 25 s at most once another has come up behind it. Leaving home asks `seen()` too. Not done: the lorries and ambulances have no give-way rule of their own at a T; the ghost rule stays as the last resort.
+- **Shown** as the NPC world's cars and people: views `kMaxAgents + 2k` (car) and `+ 2k + 1` (driver); `View::id` and
+  `View::car` are two bytes, "no car" is `npc::kNoCar`. Car models lent to NPC cars come from two pools (jeep.cpp `npc_cars_init`): 40 for cars that move (`VIBE_NPC_CAR_POOL`)
+  and 142 for cars that stand (`VIBE_NPC_PARKED_POOL`, 150 asked; no trucks or ambulances) - a parked car is posed once
+  when lent and then left alone. **2026-12-14 (the owner: "cars change when pedestrians step in")**: a parked car that
+  drives off KEEPS its model - the entry joins the moving pool and a free moving model takes its place among the
+  standing (`npc/car_pool.h`, test `[carpool]`; log `[carpool]` with `VIBE_LOG_COMMUTE`). Before, the model was let go
+  and another picked: dents reset, and another kind when every model of its own was lent. And a car the player steps
+  into keeps the paint of the model it was shown with (`npc_car_make`: not repainted from the wire's re-kinded look;
+  `VIBE_TEST_ENTER_FRAMES`) (its parts keep their matrices, go through the mesh-part path: GPU culling, levels of
+  detail, batched draws). At the car park view all 97 standing cars within 700 m were drawn (87 from the standing
+  pool). In the ray-traced set a standing car is only within 60 m of the eye, only its body and only for shadow rays
+  (rt.cpp "PARKED NPC CARS"; `VIBE_RT_PARKED_ALL=1` the old way): with all of their ~20 overlapping parts in it the
+  car park cost deferred lighting 0.36 -> 2 ms and the ground 0.5 -> 1.2 ms (every ray over it walked ~2000 more
+  instances; the TLAS was full, 18980 candidate parts for 9067 places). Measured at the car park view (RTX 4080,
+  1280 x 720 test window, 90 standing cars drawn): GPU frame 5.2 - 5.4 ms (5.4 ms with no standing pool at all;
+  7.0 - 7.6 ms before the fix). Shot drivers: the car rolls to a stop and is
+  cleared when nobody sees it. Commuter cars cannot be taken (the take event has a one-byte agent).
+- **Network**: host-authoritative; the NPC wire format 7 (30 bytes a view, views not in the world not sent), protocol 20.
+- Hooks: `VIBE_LOG_COMMUTE=1` (the graph, routes as planned - lane by lane -, stuck cars, a census every 600 frames:
+  where they all are, stuck / off the path / wrong way counts, the step's cost); `VIBE_TEST_DRIVE=<lane>|tower|home`
+  with `VIBE_TEST_JEEP=<t>,9`: the player's car is put at the start of the route through that lane (R1 .. R4,
+  turn-out, base-mouth-in, ...) and drives it at its planned speeds; `[drive]` lines say how far off the route it is
+  and how high over its surface. Test: `tests/test_npc.cpp` "[commute]".
+
+## One space for every vehicle: no vehicle passes through another (2026-12-01)
+
+- **Why** (the owner: "Ambulances can drive through cars. Let other cars move out of the way. And no ghosting. Never."):
+  five systems moved vehicles each for itself - the world's traffic, station cars and buses (`npc.cpp`), the commuters
+  (`commute.cpp`), the ambulances (`medic.cpp`: they slid along their drive through everything), the quarry's lorries
+  (`quarry.cpp`: they saw only each other), the players' physical cars - and several rules let a vehicle drive on THROUGH
+  what held it (the commuters' "stuck 40 s / 90 s: drives on through for 6 s", the bus's "stood 40 s: on through it,
+  slowly"), so overlaps were by design.
+- **`npc/vehicle_space.h|.cpp`** (vibe_core; tests `tests/test_vehicle_space.cpp`): outlines on the ground (middle, yaw, half
+  length / width from `car_kinds.h`, height, velocity, flags siren / physical / parked / person) under a key `vs_key(VSys,
+  index)`, in a 16 m hash grid. Every system puts its own vehicles in it each step (`World::set_space` - also the commuters -,
+  `Medic::set_space`, `Quarry::set_space`; null, the default and the tests', changes nothing). Queries: **the guard**
+  `may_move` (a move into anything the vehicle is not in already, or deeper into what it is in, is refused: every
+  system's integrator undoes it and the vehicle stands - World `drive()`, commuters `step_drive` near and far, ambulances
+  and lorries `drive_step`); **the look** `sweep` along a vehicle's own way (first touch, the other's speed along it;
+  moving others swept over a horizon - gap acceptance for passing) with `follow_speed`; **sirens** `siren_for` (a siren
+  behind on its way within 120 m and 6 m of its line, or coming toward it) and `siren_near`; `free` (spawn / put-on
+  places); `seen` (the players' eyes and view directions); `overlaps` (the check).
+- **Rules now**: ambulances follow whatever is on their way and, siren on, pass down the middle (1.25 m left) when that
+  strip is free or in the other lane (3.8 m) when nothing comes within the passing time, else wait behind; back in once
+  their lane is clear beside and ahead. Everything else makes way for a siren: the traffic as for the police (to its
+  shoulder; within 45 m behind it stops there), commuters 1.2 m right and slow / stopped (not in the car park) and hold
+  at a give-way line while a siren is within 90 m, lorries 1.1 m right (on a one-lane road or in the yard they only
+  stop). Nobody stops while still in the siren's way (the ambulance marks what its look meets: `mark_in_way` /
+  `in_way` - it rolls on moving over, and does not hold at a junction) nor for a siren that itself stands (a first run
+  had everything round a held-up ambulance stopped for it: a jam nobody could leave). Lorries follow everything. Deadlocks: a commuter stood 40 s leaves the road (home) when no player can see it,
+  in sight it waits; a bus stood 40 s with nobody within 250 m is put on along its lane past the hold-up where there is
+  room; a world car blocked by the guard 60 s, unseen, leaves the road (as A JAM); ambulances (30 s) and lorries
+  (60 s) unseen are put on along their drive where there is room and nobody sees. Spawns ask `free` (world respawn,
+  also unseen; commuters leaving home; a taken lorry's replacement).
+- **In the game** (`vk_engine/people/vehicle_space_world.cpp`, its state file-local): on the stepping machine, every frame
+  (`npc_tick`) the players' cars (all of `jeep_all_` that stand somewhere, flag physical) and players on foot are put in
+  it, the eyes set, the systems given it (`vspace_tick`); after the systems stepped `vspace_check`. A client's systems
+  are replicas: nothing is given to them. Physical crashes with the player's car stay as they were (`cars_collide`).
+  Hooks: `VIBE_NO_VSPACE=1` (off, as before), `VIBE_LOG_OVERLAP=1` (each new overlapping pair deeper than 5 cm, and every
+  600 frames a census: NPC with NPC, with a player's car), `VIBE_LOG_SIREN=1` (once a second each siren and what is
+  ahead of it on its way: distance, side offset, speed), `VIBE_SIREN_CAM=1` (the eye goes 16 m behind the first
+  ambulance with its siren on), `VIBE_TEST_YIELD=1` (once that ambulance is on the course, three 9 m/s cars are
+  put 80 / 110 / 140 m ahead of it in its lane; with `VIBE_SIREN_CAM` the `--screenshot` is taken the moment one of them
+  stands 2 m or more right of the ambulance's line within 40 m ahead).
+- **People on foot are in the space too** (`VSys::People`: this world's people - not those getting into or out of their car
+  at its door, nor those inside a bus -, the commuters walking to and from the tower, the paramedics): the guard keeps
+  every vehicle out of them and the check counts a vehicle in one. This world's walkers are also put outside the other
+  systems' vehicles after each step (`keep_out_of_vehicles`), a commuter on foot waits rather than walk into a vehicle
+  (`walk_on_clear`; a parked one he may brush, 4 cm), and the commuters' cars brake for him. A station car that has
+  waited 3 s for somebody standing in its way makes him STEP ASIDE (`Agent::aside`: off its way to the nearer side, then
+  on with what he did); after 20 s its rough look ahead (a straight box, which also met people beside a curving way)
+  gives way to the guard - it rolls only where it touches nobody (before, it drove on through them).
+- **Round three (2026-12-01)**: the guard lets a vehicle brush a PARKED one by 4 cm (under the check's 5 cm) - pulling into
+  a bay between two; it asks somebody on foot it stopped for to step aside (`take_asides`: this world's people step off
+  its way); a commuter car guard-held in the car park eases back onto its line a few cm a step, and one held 3 s by
+  somebody on foot backs up along its way (up to 4 m) to give him room; a commuter car stops for a walker only 5 s,
+  then creeps on to the guard; a commuter on foot goes round a vehicle in his way (`walk_on_clear`, `Car::p_side`) and
+  finishes his walk at the door whatever stands beside it; this world's people are put out of other vehicles in six
+  rounds (the last three by their sides) and, if there is no room (a gap between parked cars too narrow), stay where
+  they were before the step; the players' parked cars are put only in bays the space has free (`vspace_free`). The
+  stuck log names what holds a car (`[commute] car N stuck ... held by the guard (commuter M) / somebody on foot /
+  a commuter / giving way`). Measured: 0 frames with an overlap (vehicles and people) in 3600 frames at
+  `VIBE_NPC_FAST=10` (~10 min); commuters stuck 40 s: 46-50 a run before, 30 after. The rest were mostly cars pulling
+  into a bay whose turn swept the parked neighbour (the tower's aisles are 5.5 m wide, the bays 2.5 m): bay paths that
+  swing wide and go in straight were tried and made it worse (in a 5.5 m aisle the swing meets the row opposite) - so
+  `pick_bay` takes a bay with nobody either side while there is one (the car park fills every other bay first).
+  Measured then: 0 overlap frames in 3600, stuck 13 (none at a bay).
+- **Not done**: no horn sound; a station car does not reverse to get round somebody; the ambulance does not reverse to
+  get round a blockage; a jam in a player's sight waits rather than resolves.
+
+## The jam ladder: nobody waits for ever at a hole (2026-12-05)
+
+The owner: "I noticed a huge traffic jam, all waiting for a hole in the road. Make more alternative actions to make sure people don't remain in traffic forever."
+
+- **Reproduced** (`VIBE_TEST_BOMB=300,1554,1304 VIBE_NPC_FAST=4 VIBE_NO_WORKS=1 VIBE_LOG_JAM=1`: a crater across the forest road west of the interchange, trees both sides, no way round, traffic both ways). Before: 30 - 45 vehicles standing within 400 m of it and the longest wait grew with the clock (346 s at 361 s; the car at its rim never moved). The causes: (1) the heads of both queues "cannot turn round here (no lane back beside it)" and waited for good - only the cars that happened to be last turned; (2) a closed lane was REOPENED by "somebody got round" - a round of something else, or of the same hole in the other lane; (3) the car the bomb fell beside had its nose in the crater's edge: every plan search ended at its first node; (4) a commuter asked the same unreachable parking place every few seconds; (5) a car of the traffic half way back into its lane (`ov` 2) with nothing in its own list ahead was not "jammed", so no rule ever looked at it.
+- **The ladder** (`npc/jam_ladder.h`, pure numbers; both systems ask it - `commute.cpp` "THE JAM LADDER" in `step_drive`, `npc_traffic.cpp` after the jam turn): every driver has his own **patience** (`jam_patience`, 0.6 - 1.6 on every wait, the same every run). Rungs, by how long he has stood (`still_t`: since he last made 2 m) and what the road allows: **round** what stands for good (the planners, as before); **turn** in the road where one fits (30 s x patience when the road is known blocked, four times that behind a queue of unknown cause); **back up** along its own way to where a turn fits (only the last of a queue: `last_in_queue`, `back_spot` 15 - 90 m back); **park off the lane** after 150 s x patience - a planned way to a free place 3.6 - 7 m off EVERY lane (the land as drawn, `lane_dist`), then the driver gets out and walks back along the verge (commuters: `begin_on_foot` / `step_on_foot`, the car goes when nobody sees it; traffic: `park_on` in `round_planned`, the car is left driverless off the lane). Failed searches move on to the next place (`jl_park_try`).
+- **Beyond the last rung** (`jam_leave`): a car whose search for a place off the lane failed again and again (2 for a car of the traffic, 6 for a commuter) and that has stood park x 1.25 x patience (at most 300 s) cannot move at all: its driver leaves it where it stands as a WRECK (commuter `dead`, traffic `driverless`) and walks; the others pass it as a wreck, the recovery trucks tow it (`World::wrecks`). The one exception to "never in the lane".
+- **Turn tokens** (`JamTokens`, in `Manoeuvre::turns()`): one vehicle turns or backs out at a time within 30 m, of either system and either direction - the next in the queue and the head of the oncoming queue give way (`turn_token_wait` in commute's `begin_turn`, `turn_token()` in the traffic's); held while it turns, free 3 s after it was last held.
+- **Closures hold**: a closed lane is reopened only by a round of the same thing (within 15 m) in the same direction (`Manoeuvre::note_round(at, dir)`, `since_round(at, r, dir)`, `rounds_since`); a round of unknown direction counts for both. The traffic's `Closed`, the commuters' `blocks` / `doubts` all ask it. When the hole is repaired its hazard goes and the closure with it (as before).
+- **Measured** (the same forest test, 12 000 frames, about 9 minutes of game time; the meter `VIBE_LOG_JAM`): 3 - 38 standing within 400 m (it rises and falls: the flow keeps coming and no works fill the hole in this test), the longest wait 244 s by the meter (the car at the rim, left as a wreck), at the end 163 s. Ladder events: 26 turns in the road, 5 backed up to where a turn fits, 8 parked off the lane (6 commuters, 2 of the traffic); 6 cars that could not move at all were left as wrecks. With the works on (the tower crater, `VIBE_TEST_BOMB=300,1934,3975`): the heads turned round one at a time, the road was closed both ways, then filled and open again about 4 minutes after the bomb (the closure lifted with the hazard). Pictures `build/trshot/jam_a2_s0.png` (the head of the queue turning at the crater), `jam_a2_s3.png` (a car on the verge by the sea), `jam_a1_s4.png` (the queue beyond the crater), `jam_a1_s9.png` (the works crew at the hole). Unit tests `tests/test_jam_ladder.cpp` `[jam]`.
+- **Hooks**: `VIBE_LOG_JAM=1` (every 10 s per hole: how many stand within 400 m, by system, the longest now and ever; `vehicle_space_world.cpp jam_meter`), `VIBE_JAM_CAM=<dx>,<dy>,<dz>` (the eye at that offset from the first hole, looking at it), `VIBE_NO_LADDER=1` (the old behaviour). `VIBE_LOG_PLAN=1` also says what a car of the traffic that stood 200 s is held by.
+- **Not verified / open**: a car of the traffic on a police call (`call`) is not on the ladder (it waits for its officer); a wreck left in the lane in the forest needs the recovery truck (not run with the works on in the forest test); the meter counts what stands, not who has given up.
+- **[2026-12-05] Follow-up: why the planner found no move, and a car left only when truly boxed in** (`npc/manoeuvre.cpp`, `vehicle_space.cpp`, `commute.cpp`, `npc_traffic.cpp`; tests `[jam][plan]`, `[vehicle_space]`):
+  - *Searches of one node* (14 - 21 a run): a car whose start pose stood in no-go deeper than 0.35 m (the bomb fell beside it) could take no move at all. Now from a start in no-go every move that gives more room is a move, down to the start's own depth (`floor_` in `PlanSearch::step`); and when the whole outline stands in a hole's box, free_box's hollow pocket says nothing about which way is out, so the search uses **the depth** (`PlanGrid::depth`: signed, the pocket counted as no-go, two more distance passes in `finish`). 1 such search left in the forest run.
+  - *Two cars corner to corner*: free_box also hollowed the other car's corner (its outline + 0.2 m margin), so the plan went straight past it and the guard refused the first move - 96 plans in a row, the car never moved. free_box now leaves cells another vehicle stands on (`held_`, stamped by `block_space`; not people, not holes): the car starts in no-go and is planned out by the rule above. The guard's "out of it" now also lets a move that leaves the two less deep (before: only one that took the middles apart - a car round the other's corner first comes nearer it). The give-up line names the guard's blocker and the gap (`VIBE_LOG_PLAN`).
+  - *The car-park aisle wreck after the tower crater* (commuter 35 in commuter 80, gap -4): the same start-in-overlap failures, then left by the leave rule. *Truly boxed in* is now: the planner found no place off the lane again and again (as before) AND nobody moving stands behind it (commuters `last_in_queue(c, true)`, the traffic a mover within 16 m behind) - or it has stood 300 s whatever stands behind. A car that can still back up is never left.
+  - *Commuters at a give-way* (waiting 569 s in one run) now enter the ladder after 60 s still; the traffic's park search tries 28 places (7 along x 4 out) instead of the few beside it; a commuter whose park search failed twice backs 25 m and looks for a place off the lane from there (`back_spot` room-only - not yet seen to happen in a test).
+  - *Measured* (the forest test as above, 12 000 frames): before (the first ladder) / after: turns in the road 26 / 7, backed up 5 / 7, parked off the lane 10 / 9 (8 + 2 of the traffic / 8 + 1), left as wrecks 3 / 1, planned manoeuvres given up 26 / 23 (179 in the run before the corner fix: two cars refusing each other), 3 - 38 / 2 - 35 standing within 400 m, the longest wait by the meter at t ~ 540 s 244 / 330 s (the car the bomb fell beside was left as a wreck at 244 s before; now it gets out). The run after reached only t 873 s (fewer frames a second beside the owner's game): its longest at the end was 532 s, commuter 184 near the head of the queue, still on the ladder (park searches failed; it had not reached its 300 s leave). Logs `build/trshot/jam_r14.log` (before), `jam2_f5.log` (after).
+  - *Tow*: with the works on (`jam2_f0`, forest crater) a recovery truck drove out and winched the wreck at (1592, 1233); further tow jobs followed. The tower crater again with the works on (`jam2_t0`, to t 723 s): 7 heads turned round, 3 cars of the traffic parked off the lane, nobody left as a wreck (before: commuter 35 in the car-park aisle), the hole repaired, 11 plans given up.
+  - *Open*: the room-only back-off has not been seen in a test; the meter's global line names the ambulance waiting at the hospital (1831, 3908) as the longest stand - a meter artifact, not a jam; a head-of-queue car can still stand 5 - 9 minutes before its last rung (patience x 150 s to park, then up to 300 s before it is left).
+
+## The brain: one scheduler for every NPC agent's level of simulation (2026-12-04)
+
+The owner: "optimise the NPC intelligence system: central, optimised, not everything in full detail when NPCs are far away." Later the simulation moves to a backend, so all of it sits in `vibe_core` under the server module: the brain is the NPC world's (`npc::World::brain()`), reached through `server::Server::brain()`, fed by `Server::set_players` (ALL players - a host's clients too), and runs the same in `vibe_server` with no window.
+
+**Measured first** (`npc/cost.h`, the permanent meter: `VIBE_LOG_NPC_COST=1` - `=<n>`: every n frames, 600 by default - logs `[npc-cost]`: per system the mean per frame and the worst frame in microseconds, exclusive times that add up to the total; the mean of a frame that ran a step of the NPC world; the worst frame; the agents per level; `vibe_server` prints the same line). The scene: `build/trshot/brain1_a.cfg` - above the junction by the tower at 08:00, `VIBE_NPC_WARM=600`, 220 commuters (71 on the road), 230 agents of the NPC world, 670 views; the test clock (60 steps a second, so every sixth frame runs a step of the NPC world); nobody played from `build\` during the runs, other agents' builds and test runs shared the CPU.
+- What it cost: 0.23 ms a frame on average, **1.2 - 1.4 ms in every sixth frame**, 2.5 - 4.7 ms in the worst frame. Traffic 0.45 ms a step for 26 cars on the course, the commuters 0.45 ms, the vehicle space and the road's things 0.2 ms with a worst of 1.5 - 3.3 ms, people 0.08 ms, the lights 15 us in EVERY frame, the quarry 9 us a frame; planner, hits, security, taxi, works, doors, medic: under 3 us each.
+- Why: (1) **the road's function** - the game's is a search in the highway's line, three times over for the direction: 2 us a question. A car asked it twenty times a step (lane, bends ahead), and finding ONE obstacle on the course asked it 1200 times: the 1.5 - 3.3 ms frame. (2) **Everything in full detail everywhere**: all 26 cars of the course steered their bicycle model and ran the whole rules of the road ten times a second, 5 km from anybody; the commuters had their own rule (as a car within 400 m of a player, along the path beyond - but every rule of the way ten times a second everywhere); the added sites had theirs (asleep beyond 560 m); the first site's people none. Of 450 people and cars 450 were stepped every step; 40 - 45 are within what a player can tell apart.
+
+**The road as a table** (`npc/road_table.h`, `npc_world.cpp` gives the world `npc::road_table(road)`): the function asked once every metre, read between two samples. The traffic's step 0.45 -> 0.11 ms, the worst frame of the space 3.3 -> 0.15 ms. The unit tests' roads are closed forms and are given as they are (a table moves a car by tenths of a millimetre, and three long tests of the commuters come out differently - they are tuned to the last digit).
+
+**The brain** (`src/npc/brain.h` - the rules at its top, `brain.cpp`; tests `[brain]` in `tests/test_npc_brain.cpp`). Each agent has a slot. Every step its system says where it is and what its state allows (`place(slot, pos, floor, ceil)`); `begin_step()` gives each slot a level, whether it is due in this step, and the time since its own last step:
+
+| level | stepped | a car of the course | a commuter | a person |
+|---|---|---|---|---|
+| FULL | every step (0.1 s) | bicycle model, the whole rules, the planner | driven as a car (pure pursuit) | everything |
+| MEDIUM | every 2nd step (0.2 s) | the same rules a fifth of a second at a time, the guard along the way of each step | moved along its path by the way's whole rules | walks, acts, decides |
+| FAR | every 10th step (1 s) | alone on its stretch: carried along its lane at its speed, slower for bends (`cruise_far`); not alone: the rules in fifths | nothing on its way: carried along its path (`far_drive`); else the rules twice a second | timers only (sits, stands, works); whoever moves is MEDIUM |
+| ASLEEP | never | | | a site nobody is near (the old rule, now the brain's `Kind::Site`) |
+
+- **The level** is from the distance to the NEAREST of all players, weighted by where he looks: behind his back counts 1.6 times further, within 30 m never (`Brain::distance`). Radii (`Brain::Config`), entered / left: a person FULL 80 / 100 m, FAR 170 / 150 m; a car FULL 230 / 270 m, FAR 480 / 430 m - set beside the replication's bands (a person 10/s to 50 m, 3/s to 120 m; a car 10/s to 120 m, 4/s to 350 m, 1/s to 900 m), so what a client is told is never coarser than its band.
+- **What the agent's state allows.** `floor`: the least detail it may have now - a car in a planned manoeuvre, turning round, on the station's ways, a police car on a call, a bus at its stop, somebody afraid or stepping aside: FULL wherever it is; a car in a queue, overtaking, a bus, the police, somebody walking or in an act: MEDIUM. `ceil`: the most detail worth having - a parked car, a commuter at home or at work, somebody not in the world: FAR beside a player too. A state that demands more detail than the agent has is served AT ONCE (`urgent`).
+- **Who is due when**: on entering a level an agent's first wait is its slot's place in the level's round, so the agents of a level are spread over the steps; a budget per step (96 MEDIUM, 24 FAR; who has waited longest first, the slot decides between equals) - what does not fit is due next step and its wait adds to its dt: nobody starves, no time is lost.
+- **Promotion is seamless** (`npc.cpp` "SHOWN OVER ITS OWN INTERVAL", `World::Impl::show`): a level changes only when the agent is due, at the end of the stretch it was last stepped over. What is SHOWN of an agent (the views, the state the host sends) moves evenly over as many steps as its last step stood for - a little in the past, as every view already is between two steps - and always starts from where it is shown NOW; shown behind where it is (promoted out of turn), it catches up at a quarter more than its speed. So nothing jumps, teleports or passes through anything when a player arrives. The STATE is the agent's own at every level (the same struct, its place on its lane or path): a queue that formed far away is that queue.
+- **No ghosting at any level**: a step longer than a tenth of a second checks THE GUARD along the way there (every 2.5 m in `drive`, 3 m on a commuter's path, 4 m in `cruise_far`) - nothing is jumped over. A car is only carried along FAR when nothing of the road's things is on its side of the road as far as it drives and brakes and 100 m, no siren within 300 m, nobody on foot near its stretch (PEOPLE FIRST: the whole rules look out for him), no road closed ahead, not about to decide on the service station; else the whole rules. A commuter likewise (`far_drive`: the look along its path in the one space of all vehicles), and only on the open road - in a car park's ways it is stepped five times a second at least.
+- **Nobody told where the players are** (`set_eyes` never called: the unit tests, tools): everybody FULL, every step - the world exactly as it was (all 551 older test cases unchanged). `VIBE_NPC_BRAIN=0` / `brain().set_on(false)`: the same with players - the "before" of a before/after.
+- **One rule for "does a player see this"**: `Brain::seen` / `watched` (and the static `Brain::sees` that `VehicleSpace::seen` uses for the ambulances, the lorries and the road works). The commuters' own eyes, `seen`, `watched` and `kNear`, the NPC world's `watched` and the sites' wake radius are gone.
+- **Also**: people near the road are a mark on the person (`Agent::ped`), not a list made anew by whoever happened to be stepped; the traffic lights are stepped ten times a second, not every frame (`Server::step_lights`, 15 -> 7 us a frame).
+
+**Rules for adding a new NPC system to the brain.**
+1. One slot an agent (`brain.add(Kind::Person | Car)`), kept for the agent's life; a slot is never given back - an agent that is gone is placed with `ceil = Lod::Far`.
+2. Every step BEFORE `Brain::begin_step` (the NPC world calls it in `World::step`; a system outside it is given the brain by `Server::brain()` and placed from `Server::step_roads`): `place(slot, pos, floor, ceil)`. Work out `floor` and `ceil` from the agent's STATE, never from a distance - distances are the brain's.
+3. In the step: only who is `due(slot)`, with `dt(slot)` - every timer and every move by that dt. Code that is only right for short steps (steering, a controller with a gain) is called in pieces of at most 0.2 s when dt is longer.
+4. A step longer than 0.1 s must check the guard ALONG the way (`VehicleSpace::may_move` every few metres), not only where it ends. FAR may skip rules only where it has looked that nothing is there to apply them to; otherwise it runs the rules.
+5. State is carried, never rebuilt: the FAR model writes the same fields the FULL model reads (place, heading, speed, where on its way). No "spawn when near".
+6. Nothing per step may depend on being stepped every step: a list filled by the agents' steps must be kept on the agent (see `Agent::ped`).
+7. What is shown: the system's views go through the world's `show` (a commuter: `Commute::shown`); a system with its own views must show a slow agent over its own interval the same way.
+8. "May this happen unseen" asks `Brain::seen` / `watched` (or `VehicleSpace::seen`); no system keeps its own list of players.
+9. Give it a `cost::Scope` (`npc/cost.h`: add a `Sys`), and a test with players at several distances: no overlap in the space, what is shown never moves further in a step than its speed allows, the same outcome far and near.
+
+**Threads.** The agents' steps stay on the thread that steps the world: every step writes the one space of all vehicles (hash maps), the planner's passages and the other agents it gives way to - none of it may be written from two threads, so the job system (`engine/jobs.h`, which `vibe_core` cannot see anyway) has nothing safe to take here yet. What would make it possible: the steps reading a frozen copy of the space and writing their moves to be applied afterwards. The brain's own pass is 3 us a frame.
+
+**Before and after, the same scene** (us a frame, the range over five windows of 600 frames; the worst single frame of each window):
+
+| | mean a frame | a frame with a step | worst frame | traffic | commuters | space | people | lights | brain |
+|---|---|---|---|---|---|---|---|---|---|
+| before | 223 - 255 | 1196 - 1367 | 2478 - 4706 | 67 - 83 | 73 - 83 | 32 - 46 | 13 - 16 | 15 - 17 | - |
+| the road's table, lights at 10/s (`VIBE_NPC_BRAIN=0`) | 139 - 157 | 741 - 839 | 1245 - 1665 | 17 - 19 | 69 - 79 | 18 - 21 | 13 - 15 | 6 - 8 | 2 - 3 |
+| with the brain | 99 - 113 | 500 - 579 | 811 - 976 | 8 - 9 | 44 - 49 | 16 - 17 | 8 - 9 | 6 - 8 | 5 - 9 |
+
+Levels in that scene: 38 - 44 FULL, 41 - 53 MEDIUM, 356 - 365 FAR, 7 sites asleep; 2 FULL by their state where no player would make them so. Of the 68 commuters on the road 19 FULL, 15 MEDIUM, 34 FAR (carried along about as often as driven by the rules). A frame in which a car asks the planner for a square is 5 ms with or without the brain (seen in two of ten windows).
+
+**Is the world still alive far away.** (1) Ten minutes of their life at twenty times the speed (`VIBE_NPC_FAST=20`, the same scene; that speed is rough on the traffic by itself): without the brain 120 trips done, 391 routes planned, 113 cars stuck, 19 wedged, 1 off its path; with it 127 trips, 388 routes, 124 stuck, 11 wedged, 3 off their path. (2) The unit test's commuters with a player 630 m from their car park: 16 trips in forty minutes against 13 in full detail, none stuck, no overlap. (3) A drive (`build/trshot/brain1_drive*.png`: `VIBE_TEST_JEEP=1,9 VIBE_TEST_DRIVE=tower VIBE_SHOT_SEQ=1500,5`, 150 s): traffic ahead on the coast road, and at the service station - 3 km from where the drive began - a queue with its brake lights on and the forecourt in use; the test's driver ran into the queue's tail, whereupon the station's people were afraid and 60 - 80 of them FULL by their state (levels over the drive: 7 - 15 FULL, 81 - 98 MEDIUM, 342 - 359 FAR on the road; 94 - 108 FULL at the station after the crash).
+
+**Not done.** The ambulances, the lorries, the road works' teams, the aircraft that taxi and the sharks are not stepped by the brain: fleets of a dozen with fixed steps and no dt in their code (under 10 us a frame together; the sharks have their own streaming radius); they only share its rule for "seen". The doors' look at who is near is still five times a second for every door. The commuters' step still makes its lists of bodies and publishes all 220 cars every step (50 us a step). A planner's square asked by a car that stands wedged is 5 ms in one frame, as before (the car AI round's cost; it is the worst frame now). Clients: the levels follow the nearest of all players by construction and the tests give two players - NOT looked at with two instances. Nobody watched a promotion happen in motion on the screen (stills, the tests' bound on what is shown, and counts).
+
+## Navigation (2026-12-10; `src/nav`, `vk_engine/people/nav_glue.cpp`)
+
+**What it is.** One navigation foundation for everybody on foot - pedestrians, shop staff, police and guards in a fight,
+later helpers - on **Recast & Detour** (zlib; FetchContent `recastnavigation` v1.6.0; FastLZ for the layers). Paths are
+asked of a thread of its own and answered a frame or more later; the game thread never voxelises, never searches.
+
+**The pieces** (no engine types in `src/nav`; the library `vibe_nav`, linked by the engine, the tests and the bake tool):
+- `nav_config.h` - the walker (0.35 m round, 1.8 m tall, steps 0.45 m, slopes to 40 degrees), the voxels (0.2 x 0.15 m),
+  the tiles (32 m on a fixed grid of the mesh's frame), the areas (ground, paved, road - three times dearer - door).
+- `nav_build.h` - ONE TILE from its input: a height grid (the ground), solid boxes (colliders; a box's top is a floor only
+  when one can stand on it: not a wall's or a shelf's) and triangles. Voxelised, filtered, eroded by the walker's radius,
+  cut into TileCache height layers (a floor under a roof is two), compressed. Any thread.
+- `nav_build.cpp` COVER - per tile, from the voxels: every edge of the walkable surface with something solid rising from
+  its floor within 1.2 m: 0.8 - 1.6 m high = LOW cover (anywhere along it); higher = HIGH cover, only at a CORNER (within
+  0.8 m along the edge the wall ends or drops to low - where one steps out to fire). 1.2 m apart. `npc::CoverPoint`:
+  the feet, the way to what covers, low or not.
+- `nav_mesh.h` - one Detour navmesh + TileCache: tiles in and out, moving obstacles (upright turned boxes, cylinders),
+  path (string-pulled; partial = as near as it gets), raycast, nearest point, the debug edges. Single-threaded.
+- `nav_crowd.h` - DetourCrowd on a mesh (corridors + sampled-velocity avoidance) for agents handed over whole. Tested;
+  nobody in the game uses it yet (the site people keep their own steering - below).
+- `nav_file.h` - a PLACE PACKAGE'S BAKED MESH: `vibe_navbake <package folder> | --all` builds every tile of the package's
+  sidecars (`box`, flat `pad`) IN THE PACKAGE'S OWN FRAME and writes `<id>.navtiles` + the manifest line
+  `navmesh <id>.navtiles` (a new optional kind: `place_package.cpp`, `named_files` - so a remote package fetches it -
+  and the packed index holds a package to the bake's head too: `record_sig`, `index_fresh`; rewrite the index with
+  `vibe_placepack --index` after a bake). The land round a package is not in its bake.
+- `nav_world.h` - THE SYSTEM, `npc::NavQuery` (cops2's interface, `src/npc/nav_query.h`): the world's mesh in the
+  current chart (tiles within 96 m of a player built, beyond 160 m freed), a mesh per package with a bake (in its frame;
+  queries carried in and out by `place_frame`, so a package can stand anywhere), obstacles, cover, the thread.
+
+**Rules.**
+- *The game thread only copies.* Requests, tile inputs, obstacle lists go into an inbox (a mutex held for a copy); answers
+  come from an outbox. `raycast_walkable` is answered at once under a SHARED lock that the nav thread holds exclusively
+  only while it changes a mesh, one tile at a time; busy, or no mesh there: the fallback answers.
+- *No tile, the fallback.* The fight's fallback is `people/nav_simple.h` (collider rays): paths, cover and rays where no
+  tile is (far from every player, before the first tiles). The NPC world asks `request_path_strict`: no mesh = no way,
+  and the site's graph walks it as before.
+- *The ground is gathered on the game thread in slices* (`nav_glue.cpp`, 0.05 ms a frame): `people_ground` on a 1 m
+  grid, water (nobody walks there), the highways' asphalt (road area) and the colliders over the tile (the level's and the
+  packages'). The nav thread never calls engine code.
+- *Obstacles:* the NPC world's cars, the players' cars, ambulances, lorries, the road works' vehicles, the packages' parked
+  cars (their bakes have none). At most 400, the nearest to a player first; a moving one only within 60 m of a player and
+  moved at most once a second; at most 24 changes a round (the TileCache takes 64). An obstacle is put again on every tile
+  that comes later (TileCache applies one only to the tiles there when it came).
+- *Who walks by it:* the fight (`people/wanted_world.cpp`: paths, cover, the line to the cover) and the SHOPPING CENTRE's
+  people (`npc::World::set_nav` / `nav_site("pkg:mall/mall.nav")`: a `GoNode` walk - to a seat, a spot, a node - asks a
+  path to where it ends, the walker stands for the step or two the answer takes, follows its corners with its own
+  steering (round people and cars), asks again after 4 s held up; no answer in a second, or no way: the graph).
+  ROUND 2: EVERY SITE's people do so (nav_glue.cpp kSiteNavs: the station, the beach, office, launch pad and gate,
+  airfield, quarry, depot, Shoreside, power station, viewpoint, mall); a path that ends short of its place (the sea for a
+  swimmer, a seat inside a booth) takes the last steps straight, as the graph did.
+- *Which mesh answers* (`NavWorld::solve`): both ends on one package's mesh and a whole way on it: the package's. Else,
+  where the WORLD's mesh has tiles at both ends, one path of it (its tiles hold the packages' colliders too): a walker
+  crosses a package's edge on one path, and a package's islands are joined (the beach's bake has its decks, not the sand
+  between them). Else the package legs and the world's leg between them, as in round 1.
+- *Crowd avoidance* (round 2, `npc/avoid.h`, `npc_people.cpp crowd_pick / crowd_avoid`): the 64 people nearest to a
+  player (on foot, within 120 m; picked again every 8 steps of the NPC world) choose their velocity by sampled reciprocal
+  velocities among their ten nearest neighbours (26 candidates; scored by the wanted and the current velocity, the time to
+  touch somebody within 2.2 s, passing on the right) - what DetourCrowd's avoidance does, as a plain function, on the game
+  thread with no navmesh lock. Everybody else keeps `steer_clear`'s push; `keep_apart` stays the hard rule for all.
+- *Doors* (round 2, `nav/nav_doors.h`): a world door (`npc/door.h`, `srv_world().doors`) within 150 m that stands shut
+  and that people do not open as they come (not automatic, not `kNpcOpens`) is an obstacle over its doorway; a locked one
+  always; an open one is none. A players' car's front door that stands open is an obstacle beside the car (its leaf).
+- *The bakes line up* (round 2): once a package's mesh is in, the tops of its 40 widest colliders - where the game put
+  them in the chart - are looked for on its mesh (`NavWorld::nearest_on_package`); the log says how many were found.
+- *Host-authoritative:* the host (or a game alone) runs it; a client has no NPC to walk and builds nothing.
+- *A new place package:* run `vibe_navbake <folder>` after the script that makes it, then `vibe_placepack --index`. Every package is baked
+  since round 2 (designs on plots too: Shoreside's houses); `places.index` is not tracked - each tree writes its own.
+
+**Hooks:** `VIBE_NAV_DEBUG=1` draws the mesh round the player (outline yellow, inner edges dim blue, cover points low green
+/ high blue with the way to their cover, the latest paths magenta, the obstacles' footprints red, a line of numbers) and
+logs every tile's build; `VIBE_LOG_NAV=1` the log alone (and every 10 s: the game thread's cost, the nav thread's load,
+tiles, obstacles, paths, memory, the NPC walks by the mesh, the crowd's walkers and cost, cover asked of the mesh and of the
+fallback); `VIBE_NO_NAV=1` none of it. The debug view is DEPTH-TESTED since round 2 (a line whose ends a ray of the
+physics' solids from the eye reaches; cached, 2500 new rays a frame); `VIBE_NAV_DEBUG=xray` draws through everything.
+`VIBE_NAV_TOUR=<frame>,<x>,<z>,<yaw>;...` puts the player at each place at its frame (one test run, several places).
+
+**Tests** (`tests/test_nav.cpp`, tag `[nav]`): a tile of a small level and its cover (low behind a low wall, high only at
+the wall's end), a path round a wall and the ray through it refused, a parked car that closes a gap and opens it again,
+two crowd agents that pass each other, a bake written, read back and placed by a turned frame, the thread building the
+tiles round a player and answering 50 paths (what asking costs the asking thread), the fallback where no tile is.
+Round 2: a shut door closes its doorway and an open one does not (doors people open never do, locked ones always); a
+path from the floor onto a package's deck and from deck to deck (the world's mesh joins the bake's islands); crowd
+avoidance - two who meet head on pass (0.71 m apart at the closest, radii 0.68), eight who cross a ring all get through
+(0.82 m), 0.1 - 0.7 us a velocity.
+
+**Measured, round 2** (2026-12-10, RTX 4080 PC, 1280 x 720, at the beach bar at 14:00, `VIBE_NAV_DEBUG=1`; pictures
+`build/trshot/nav2_beach_bar.png`, `nav2_beach_deck.png`):
+- the 14 new bakes: 4 - 659 KB on disk (the power station's 202 tiles the most), 3 - 96 ms each to bake; all 15 packages'
+  meshes read and put in at the start in 0.6 - 76 ms each on the nav thread, 2.5 MB with the world's tiles;
+- they line up: of the tops of each package's widest colliders, 25 - 40 of 40 on its mesh, 0.02 - 0.12 m above them
+  (the misses: tops under furniture or too high to stand on - the launch site, the power station, the quarry);
+- crowd avoidance: 31 walkers in the crowd, 4 - 12 us a step of the NPC world for all of them (0.5 - 0.8 us a velocity);
+- the game thread's nav: 0.05 - 0.08 ms a frame (worst 0.33); the nav thread 1 - 2 % busy; 56 walks by the mesh in two
+  minutes, none late, 12 by the graph (no mesh at their ends);
+- the corrected run (the station at 14:00, then a 4-star fight at the power station's gate; pictures
+  `build/trshot/nav2_station.png`, `nav2_guard_cover.png`): the station's walkers 25 walks by the mesh, none late, none
+  without a way, 18 in the crowd; two walks crossed the package's edge (both by the package's leg and the world's leg, no
+  failure); in the fight the soldiers asked cover 44 times, every time answered from the navmesh (0 by the fallback), and
+  went to it by mesh paths; the game thread's nav 0.06 - 0.09 ms a frame (worst 0.84 at the teleport).
+  (The first run stayed at the beach: VIBE_TEST_HOLD pinned the player - the hold is off with VIBE_NAV_TOUR since.)
+
+**Measured** (2026-12-10, RTX 4080 PC, 1280 x 720, the mall and the open land west of it, `VIBE_NAV_DEBUG=1`; pictures
+`build/trshot/nav_mall_shops.png`, `nav_mall_atrium.png`, `nav_carpark_obstacles.png`, `nav_open_ground_road.png`):
+- a world tile on the nav thread: 3.6 ms mean, 5.2 worst (32 m, a 1 m ground grid and the colliders over it, 3 - 4 thousand
+  triangles); the mall's bake: 36 tiles in 14 ms (8 threads), 166 KB on disk, read and put in in 30 ms on the nav thread;
+- the game thread: 0.06 - 0.08 ms a frame while a tile's ground is gathered (0.04 ms of samples + 12 000 of the 42 667
+  colliders a frame), 0.01 ms when nothing is wanted; asking a path 0.5 us, picking it up 0.1 us (tests);
+- the nav thread: 1 - 2 % busy (tiles coming in round a moving player, 240 obstacles, the mall's walkers' paths at
+  65 - 100 us each); memory 1 MB for 50 world tiles and the mall's mesh;
+- the mall's people: every walk by the mesh answered in time (38 walks in two minutes, none late, none without a way).
+
+### A walker's height on a navmesh path (2026-12-10, agent "sink": "NPCs sometimes walk inside the ground ... like 30 cm, then suddenly it's correct")
+
+**The cause** (`npc_people.cpp nav_walk` + `walk_toward`). A walker's height went in a straight line from his own to
+the next corner's (the share of the way he went), and the corner's was held to half a metre from his own *anew every
+step*. A path's corners are tens of metres apart where the site's graph had a node every few metres, and they lie on
+the navmesh's polygons (voxels 0.15 m high, TileCache layers: no detail mesh - flat over metres of slope). So on any
+floor that rises or falls more than half a metre between two corners (the beach's 1 in 20 sand, the dunes' foot, the
+way down) the height lagged: 0.5 ln(L / left) instead of the rise - under the sand on the way up, over it on the way
+down. `foot_height` (the feet as drawn) puts somebody on what is under him only within `kFootReach` (0.5 m) of the
+simulation's height, and never DOWN onto bare ground: so he floated up to half a metre going down, walked in the
+ground beyond half a metre going up, and came right at once at the next seat, spot or node (`GoPoint` goes the whole
+way to its height).
+
+**The rule** (`npc/foot_height.h path_height`, `tests/test_foot_height.cpp`). *A path's height only says which level.*
+Every step of a walk by the navmesh the walker's own height is put on what lies under him where he now is - after his
+steering, `keep_apart` and the crowd's avoidance moved him: the higher of the ground people stand on (`set_ground` =
+`people_ground`, with a bus stop's strip) and the top of a solid thing in reach (`World::set_floor`: the same ray as
+the drawn feet's, `npc_world.cpp npc_solid_under`), the ground also when it is lower (a navmesh is built from the
+ground and the solids only). Nothing within `kFootReach`: the path's height stands (a storey without a solid). The
+last bit of a path that ends short of its place (a seat in a booth, the sea) keeps the site's height, as before.
+The drawn feet's rule is unchanged and smooths a step as before (`foot_follow`, 1.6 m/s).
+`VIBE_NO_PATH_FLOOR=1`: as before. `VIBE_LOG_NPC_FLOAT=walk`: every 600 frames how far the feet of everybody who
+walks within 60 m of the eye are from what is under them (mean, lowest, highest; and since the start).
+
+**Second round, the same day: the worst cases traced walker by walker** (`VIBE_LOG_NPC_FLOAT=walk` now writes a line
+for every walker more than 10 cm off: where, what is under him - ground, solid top, close land - and what moves him,
+`npc::World::walk_state`: navmesh, the last bit off the mesh, the site's graph, to a seat or spot, a fight). The
+measure was right about the ground (on the sand `people_ground` = the terrain = the formula, to the millimetre; the
+beach's sand is the terrain, no collider) and wrong about one thing: it took any solid within reach for his floor.
+Three causes, all in the drawn feet's rule (`npc/foot_height.h`):
+- *A sunbed's end as a step* (the "-0.4 m"). The beds' boxes stand 0.43 m over the sand; paths run along the rows'
+  ends, and a walker whose middle was 8 cm inside a box was taken up onto it (the probe reached 0.45 m up) and let
+  down a stride later. **A solid is stepped on only when it is a step: `kStepUp` 0.32 m** (`solid_is_floor`; a tread
+  is 0.17, a kerb 0.16, the boardwalk 0.27).
+- *A site file's height a little over the sand* (+0.12 .. +0.36 m, the graph's walks and the walk to a seat's or a
+  spot's stand point). With no solid under him nobody was ever lowered - he floated by that much.
+- *... and so not "on the land"* (-0.11 .. -0.17 m): 3 cm or more over the ground he did not get the land's close
+  relief (`foot_height_close`, `kOnLand`), which on the sand is 10 - 20 cm: in the drawn sand to the ankles, and put on
+  it at once when his height came within 3 cm. **With no solid, somebody up to `kLowerMax` 0.40 m over the ground
+  stands on the ground** (the pavilion's terrace without a solid, 0.45 m, stands as before).
+
+**Looked at and left.** The bake's voxel height and the missing detail mesh no longer reach anybody's feet, so they
+stay (a detail mesh would cost every TileCache rebuild). The fight's movement (`step_person`, `World::fight`) takes
+the ground's height every step already and keeps level on a floor; the drawn feet put him on the floor's top. The
+site graph's walks (no mesh, no answer) go from node to node at the file's heights, a few metres apart, as before.
+
+## Turning corners: a walker's way as a curve, and WalkAhead (2026-12-11, agent "turns")
+
+The owner: "people ... when they make a turn it looks very robotic". **Why it was**: a walker went straight at the next
+corner of his way (a navmesh path's string-pulled corner, a site graph's node), "arrived" within 0.4 - 0.5 m, and then
+swung toward the next at up to 3 rad/s from the first step, his speed dropping to a tenth while the heading was off: a
+stop-turn-go at every node, a pivot at every corner, a dead stop while a new path was asked for.
+
+**Now** (`npc/walk_path.h` - numbers only; `npc_people.cpp` `plan_walk` / `follow_plan` / `pass_mark` / `publish_ahead`):
+- *The plan.* When a Go* task starts, its corners - and those of every GoPoint after it - are made ONE curve from where he
+  stands: each corner an arc with a tangent length of 0.9 s of his pace (0.5 - 2.5 m, at most half of either leg), so a
+  gentle bend is wide and a right angle has ~1.2 m of radius. A navmesh corner is the inside of its bend: the arc is moved
+  out along the bisector until it passes through the corner; a graph node lies in the open: out by half. Every arc is
+  checked with `NavQuery::raycast_walkable` (a site without a mesh: the mesh's "yes"); refused, it is moved out less, made
+  smaller, and at last the corner is taken sharp (at 0.35 m/s).
+- *Speed along it*: on an arc no more than sqrt(1.0 m/s2 x r) and 1.8 rad/s x r; then braked into it at 0.6 m/s2 and
+  back up at 0.8 - he slows BEFORE the bend, not in it. A way that ends at a seat, a spot or a car door runs down to 0.
+- *Following*: his place projected on the curve (never backward), the steering point `lookahead(v)` (0.4 + 0.5 v m) ahead
+  on it, the planned speed as a cap; avoidance (`steer_clear`, `crowd_avoid`) and `keep_apart` act on top as before. The
+  marks (graph nodes, navmesh corners, GoPoint ends) are passed as he goes by them (0.25 m before the arc's middle) - the
+  tasks and `at_node` / `nav_i` move on as before; only the last one is "arrived" (0.1 m for a stop). Held up - not half a
+  metre on along it in 4 s: a new navmesh path, or (graph) the next mark - as before. WITH A CAR WITHIN 2.5 M he steers at
+  the next corner instead of the point ahead (`car_on`): a point a metre ahead beside a car that waits for him pulled him
+  back into `steer_clear`'s push, and he edged round it at a crawl while it waited - the site's cars stood for half an hour
+  (tests "every car that pulls in drives out again", "commuters go round a hole" caught it).
+- *Heading*: `walkpath::steer_yaw` for EVERY walker (`walk_toward`, the crowd's too): at most `kTurnWalk` 2.0 rad/s
+  (running 3.0), its rate changed by at most 7 rad/s2 (10 running), slowed in time not to swing past.
+- *No snapping*: no stop at nodes (one curve through them); a new navmesh path (`t.step` 0 -> 1) lets a walker run out
+  his step instead of standing at once; seat approaches end on the curve, and the stop's facing is published (below).
+- A plan not followed in a step (sitting, the crowd took him, a fight ...) is dropped (`step_person_at`).
+- Also: `turn_to` (turning where he stands) leaves its rate in `yaw_rate`, and the brain keeps such a person at least at
+  medium detail until he is round (`person_need`) - before, one could be left half way round for seconds. STEPPING ASIDE
+  for a vehicle turns at the walkers' rate instead of snapping. `VIBE_OLD_TURNS=1`: corners, heading and stepping aside
+  as before (to compare).
+
+**The head leads the turn** (`npc_world.cpp`, the life layer's look target): somebody on his plan whose sample 1 s ahead
+lies more than 0.3 rad off his facing looks at that point (eye height 1.45 m, look_weight 4, look_id 40) - over a glance
+at the player or a car (< 2), not over a guard's watch or a talk. The gaze's own spring turns the head in ~0.5 s, so it
+leads the body's turn by about half a second.
+
+**WalkAhead for the animation** (`npc/walk_ahead.h` - read its header comment):
+`struct WalkAhead { uint8_t n; float t[6]; glm::vec2 pos[6]; glm::vec2 dir[6]; float speed[6]; };` - samples at
+0.2, 0.4, 0.6, 0.8, 1.0, 1.4 s after the walker's last step (world x/z; dir the path's tangent = intended facing; speed the
+planned speed), and `WalkStop { stop, pos, dir, in, step }` - where the way ends and the facing he turns to there (a
+seat's or a spot's yaw), in how many seconds. Read with
+`bool npc::World::walk_ahead(uint16_t view_id, WalkAhead&, WalkStop* = nullptr, float* lag = nullptr) const`
+(`lag`: how far `views()` of this frame is behind the samples' t = 0). Per walker a seqlock slot (atomic words): any
+thread, no lock, never torn (test). Written once per step of each walker (near ones every 0.1 s); n == 0: no plan now.
+**Host only**: the NPC world steps on the authority; a client's replica returns false, nothing goes over the wire
+(no protocol change).
+
+**Cost** (`[nav]` log line with `VIBE_LOG_NAV=1`: "ways as curves N planned, X us a step"; measured 2026-12-11, RTX 4080 PC,
+the pavilion / launch pad at 14:00, 10 - 13 walkers on plans): 18 - 77 us a step of the NPC world for planning, following
+and WalkAhead together (the world steps ten times a second: under 0.01 ms a frame); 2 - 10 ways planned per 5 s. The
+NPC world's whole `people` column was 16 - 35 us a frame. Pictures `build/trshot/turns_station*_s*.png`.
+**Tests**: `tests/test_walk_path.cpp` `[walkpath]` (arc on the walkable area incl. a corridor too narrow for the wide arc;
+slower before a right angle, back to pace, stop at the end; heading rate and its change bounded, follower on the curve;
+samples monotonic and on the way, stop pose; the slot under a racing writer) and `test_npc.cpp` "walkers on their
+planned way turn at a bounded rate" (a whole site for 6 minutes).
+
+**The body's half: motion matching on the way ahead** (2026-12-11, agent "npcturn"; `anim/future_path.h/.cpp`,
+`engine/npc_future.h`, `npc_world.cpp` "THE WAY AHEAD FOR THE BODY"). **Why it was robotic too**: the NPC bodies' motion
+matcher was asked with the path the PLAYER's movement model predicts from the velocity now (`predict_trajectory`, wish =
+velocity): a corner entered the request only once the body had begun to turn, a stop only once it slowed - so the search
+picked a straight step into every bend and the facing turned over it; and five of the eight ways of walking
+(`walk_brisk`, `walk_relaxed`, `walk_pockets`, `walk_phone`) are clips played ON THE SPOT while the body is carried and
+turned - through a corner their feet swung round under a turning statue. **Now**, for the people near (animation level
+0 - 1) on foot:
+- *The request* (`CharacterAnimationInput::has_future` / `future`, used by `lower_body` instead of `predict_trajectory`):
+  the walker's WalkAhead samples at the database's horizons (1/3, 2/3, 1 s) of the DRAWN moment - the samples' t = 0 is
+  `lag - age` after it (`lag` from `walk_ahead`, `age` = the steps since the slot was written: `step_count() - 1 -
+  WalkStop::step`), interpolated from the drawn body to the first sample, held at the stop past it; a slot older than
+  0.8 s is not used. No plan (and on a CLIENT, where `walk_ahead` returns false): `future_from_motion` - the drawn speed
+  carried on with its smoothed acceleration (to a stop), the way and the facing turned by the smoothed yaw rate dying out
+  over 0.5 s - so a client's walker is asked the same kind of question.
+- *The lean* (`pelvis_and_warp`): 60 % of the sideways lean is the coming turn's (speed x the facing's turn over the first
+  horizon, `AnimTuning::turn_lean_ahead` 0.02 rad per m/s2, `turn_lean_mix`): leaning into the corner as it is entered.
+- *Starts and arrivals*: the wish is the planned velocity 0.2 s on (zero in the last steps of a stop; zero while a start's
+  way leaves more than 0.5 rad off the facing and the body is under 0.3 m/s). With no wish and under 0.6 m/s the animator's
+  turn in place has the body: the hips follow the facing after `CharacterAnimationInput::turn_start` 0.3 rad (the player's
+  0.7), each foot steps round - a stop-and-turn on the feet, not a body rotating above planted legs, and a start that first
+  steps round toward its way.
+- *Own ways of walking*: handed to the matcher (the plain walk, which plants the feet and picks a turning step) while the
+  way ahead bends more than 0.6 rad or a stop is under 1.5 s off; back after 0.5 s of straight way (the clip's own dwell,
+  0.6 s, still holds).
+- **What the motion database lacks**: no captured WALKING turn-starts, stop-and-turns or plant-and-turn steps (the
+  generated `hy_run_turn_*`, `hy_run_pivot_*`, `hy_run_start_*`, `hy_run_stop_*` are at a run's pace; `walk_start` and
+  `walk_stop2` were dropped). The procedural turn in place stands in. Clips that would make starts and arrivals look
+  captured: `walk_start_turn_{l,r}_{90,180}`, `walk_stop_turn_{l,r}_{90,180}`, `walk_turn_{l,r}_90` (a plant-and-turn in
+  stride), `stand_turn_{l,r}_{90,180}` (stepping round on the spot) - cooked with `--loco` like the run takes.
+- `VIBE_OLD_TURN_ANIM=1`: as before (the path's own switch is `VIBE_OLD_TURNS`). `VIBE_LOG_NPC_TURN=1`: every 600 frames
+  the way ahead's cost a body and a near walker's whole animation update.
+- **Cost**: (`VIBE_LOG_NPC_TURN=1`, the station plaza at 14:20, RTX 4080 PC, two runs) the way ahead 0.6 - 1.1 us a body a frame (the seqlock read and the build; 25 - 59 % of the near bodies on a plan, the rest from their motion), only at animation levels 0 - 1 (within ~13 m full detail, then by size on screen) and on foot: about 10 - 25 us a frame for the near people together. A near walker's whole animation update 45 - 63 us with it against 51 - 70 us without (the two runs followed different walkers: no measurable change); matcher searches a walker-frame 0.00 - 0.10 against 0.06 - 0.15.
+- **Tests**: `tests/anim/test_future.cpp` `[future]` (sample timing against the drawn moment for lag 0 - 0.1 s and slot ages,
+  a corner in the body's frame at any yaw, a stop's place / time / facing / no wish, the motion fallback straight, turning
+  and slowing to a stop, stale samples skipped, old slots refused).
+
+## Leftovers: the bartender's brows and smile, long sleeves, out of a high cab, a talker's elbow, the keeper's wrists (2026-12-10, agent "left")
+Five open items of the MetaHuman / animation rounds. Cook-side changes work on a COPY of the cooked people
+(`mh_raw/_cooked/people_mh_left`, tiles `_tiles_left`); `assets/people_mh` of the repo is not changed by this round.
+- **Nadia's brows** (`make_mh_people.py` "THE BROWS"; new game.json keys `brow_reach`, `brow_tone`, `brow_blur`, `brow_edge`,
+  `brow_grain`; `paint_hair(..., edge, col_grain)`). The brow groom's cards are single hairs, thinner than a pixel at a talk's
+  distance: their coverage is dithered to dots whatever the tile does (tried and dropped: fuller locks and a two-valued
+  coverage - 28 % -> 10 % of a card's texels in the dither's band at the tile's size, the same dots from the second mip on). The
+  scribble was the SHADE under them as much: a grainy fill (the scalp's noise in cover and colour) with a ragged outline (its
+  coarse edge noise) and a gap in the middle. Her own now: the shade's edge blurred 2 texels, the outline broken at 0.25 of
+  the scalp's, the colour's grain at 0.3, density 0.7, tone 0.62 (the cards' own shade) - a filled, soft-edged brow in one
+  colour with the cards' hairs over it. Tried in the game first at density 0.85 / tone 0.6 / no blur: heavy, marker-drawn
+  brows (`build/trshot/left_heavybrows_talk_left_*.png`) - the numbers above are lighter than that and were looked at only as
+  the painted texture (`left_nadia_brow_paint_master_heavy_final.png`: the master's, the heavy try, the final). Defaults keep
+  everybody else's brows byte for byte (the colour formula is the old one at `col_grain` 1).
+- **Her smile read older**: the face shapes (`mh_face_shapes.py`, game.json `"face"`, read by `cook()` from the person's game
+  file - `make_mh_people.py` passes its own): `"gain"` multiplies `KEY_GAIN` for that person (Nadia: cheek squint x0.7,
+  smile x0.9, eye squint x0.85), `"soften"` evens out the moves of `SOFT_KEYS` (smile, cheek / eye squint, dimples, the
+  smile pairs) over the skin, welded across uv seams, keeping each unit's largest moves (the mouth's corners) - the cheek
+  rises as one soft mass instead of a crease (6 passes: folds evened by up to 4.4 / 5.3 mm at levels 0 / 1), `"turn_most"`
+  her skin normals' cap (14 degrees, everybody's 20). And her skin tile (`make_mh_people.py` "YOUNGER SKIN", game.json
+  `"skin_smooth"` 0.45): the head picture's fine relief x0.55 (the blurred form kept) and its roughness evened toward its mean
+  (0.67). Seen in a real talk (lip sync: "Hello stranger", the answer, "No worries..." - jaw and lips move, the smile is soft);
+  the brows in those pictures are the heavy try.
+- **Long sleeves** (`tools/character/garments/sew.py` "THE ELBOW STRAIGHTENED FOR THE DRAPE", pattern key `"straighten"`:
+  degrees of bend left; `fitted_shirt.json` variant `long` sets 4). The cast's arms are made bent 37 degrees: a long sleeve
+  laid round the arm's two lines and sewn under it was pulled across the inside of the bend and closed OVER the forearm. Now
+  the body's forearm (its own weights under `lowerarm_<s>`) is turned straight about the elbow in the bend's plane before the
+  drape - the joints, the colliders and what the cloth is sewn round follow - and the garment is taken back to the made pose by
+  its own weights at the end, the bend included (`pose()` blends the shoulder's and the elbow's turns per vertex; the arms-
+  hanging pass, `hang_fix`, works from the made pose and turns only the shoulders). Outfit `shirt_long` (wardrobe.json) on
+  Walter over his cargo trousers: drape 181 s; level 0 / 1 / 2 5 572 / 1 500 / 400 triangles; pose sheet (`$MADE/shirt_long/
+  sheet_c_walter.png`, `build/trshot/left_shirt_long_sheet.png`): the sleeve a tube to a cuff at the wrist in every pose;
+  vertices in the body made 28, hanging 54, up 54, sitting 69, bowing 80 (the rolled shirt's round-3 numbers); the cook's
+  clip rule passes (2 / 3 / 20 skin vertices in front at levels 0 / 1 / 2). Not seen in the game.
+- **Out of a high cab** (`car_out_high`): a new generated take, "a person sitting in the driver seat of a tall SUV turns on the
+  seat to the left, puts the left foot down onto the step and then onto the road, holds the door frame with the right hand,
+  steps down and closes the door" (`hy-motion/vibe_prompts/left_out_high.txt`, 3 prompts x seeds 11 / 23 / 37; chosen
+  `out_high_a_s23` frames 13 - 126: no wrist over the head at any frame - the old take had both over it 86 % of the time -, the
+  left foot down first, the right hand at the door frame's height, standing on the road at the end; the door is shut by the
+  plan's own `PushShut`, so the take's last turn back to the door is cut). Cooked through the same line (`fix_climb`: "a climb
+  down (its height made again) - moved +10.6 cm onto its ground"); the audit: score 28.0 -> 10.2, skate 55.7 -> 18.9 cm/s, no
+  "feet hardly ever on the ground" warning. `build/trshot/left_car_out_high_old_new.png` (`vibe_animbench sheet`, old above,
+  new below). Not seen in the game on a car.
+- **The bar group talker's elbow every few seconds** (`npc_world.cpp`, the talker's calm arm layer; `engine/loop_time.h`,
+  tests `[looptime]`). The talker plays the listening loop's arms over the talking clip at half weight on the CALLER's clock
+  (`layer_time`), and `clip_layer` does not fade a timed layer at its wrap - `grp_listen` is not made to loop, so at every
+  wrap the arms jumped from its last frame to its first (whatever the talking clip under it; with a glass in the hand through
+  the collarbone: the hold layer turns the arm from its parent's turn). Now the layer's place goes back and forth
+  (`looptime::back_and_forth`); `VIBE_TALK_LAYER_WRAP=1` as before. Seen before the fix in this round's run: body 282 (talker,
+  `grp_talk_b`) right elbow 832 / 1087 deg/s in two frames. NOT seen after (no run left). `engine/talk_calm.h` is not changed.
+- **The keeper's wrists in her counter** (`npc_world.cpp`, the limb guard's counter for style 12). `VIBE_LOG_BAR_HANDS` now
+  also prints the DRAWN wrists (her own joints after build_fit, the limb guard and the joint limits) and the counter's top -
+  the line before is the animator's pose on the canonical skeleton. Measured (top 1.08 m, its edge 0.21 m in front of her):
+  in `wk_mix` 9 of 178 wrist samples more than 2 cm past the edge lay under the top, 6 cm on average, 17 cm at most; `wk_slice`
+  keeps its hands in front of the edge. The guard's counter was a 6 cm board, and a wrist more than 5 cm under its underside is
+  taken as "a hand under a table" (`kTopFull` .. `kTopNone`) and left there. Now it is a block 0.30 m deep under the top, so a
+  hand past the edge comes up onto it (`kTop`); `VIBE_BAR_COUNTER_BOARD=1` as before. NOT seen after (no run left).
+- **Lesson**: `tools/dev/run.sh` starts the game again (up to four times) when the run leaves no picture - a run that ends
+  itself (`VIBE_TEST_TALK_SHOTS` closes the game after the talk) is started again: give such a run its own picture or run the
+  exe directly when runs are counted.
+
+## The tour's defects: tow yard, airfield, empty car parks (2026-12-10, agent "tourA")
+
+- **Two ground shapes that only touch leave a band between them.** A `ground sink` fades out over the last 80 cm inside
+  EACH rectangle's own edge (`Registry::ground`: the deepest inside of all its outlines), so where two slabs' rectangles
+  met edge to edge the ground was not sunk along the joint and came up through the paving (the airfield, between the
+  apron and the forecourt at x 1300). Rule: where slabs meet, one rectangle runs 2 m INTO the other - never out over
+  unpaved ground (that is a ditch beside the slab). `airfield.places` and `engine/airfield.h kPaved` have the same
+  numbers; the area they cover together is unchanged.
+- **A place beside a road must clear the road's bank or take its height.** A road lays its shelf and bank over the
+  places' ground (met by the land 30 x its width class out: 16.4 m for the depot's 6 m road). The tow yard stood 3 m
+  from the depot's access road at 53.0 m where the road is 53.1 - 54.7 m: the bank lay in the yard's corner and the
+  drive 0.8 m under the road. It now stands 17 m from the road's middle at 53.3 m with its gate at the east end, and a
+  drive laid on the road's own heights (`tools/towyard/make_towyard.pl @ROADH` - measured with `highway::nearest`;
+  measure again when the road moves). Its fence has a plinth 1.2 m into the ground.
+- **The tow yard's own**: three old cars along the west fence are the package's parked cars (`bay` lines, `parked take
+  1 1`), apart from the eight `towbay` places, which all stay free for towed cars; the yard's recovery truck is a
+  players' car (`tow_yard.col towtruck`, `tow_yard_truck_spot`, `jeep.cpp init_jeep` - after every other car, the
+  first truck of the kind stays the NPC pool's model) with its deck drawn by `works_world.cpp` (slot `kTows`).
+  (Why no towed NPC car was seen there until the agent "tow2" section below: a wreck nobody looked at was cleared
+  from the traffic before a truck reached it.)
+- **Parked cars in a car park** are a package's `bay x y z yaw toward` lines and its `parked` line, with `cars` on the
+  near level. The hospital and the power station have them in a sidecar of their own, `parking.col`, written by their
+  scripts (the hospital's `bay` lines in hospital.col are the ambulances'). The castle car park is made in code
+  (`place_castle_parking`): the package `assets/places/castle_car_park` (`tools/castle/make_castle_parking.pl`) holds
+  only its bays and wheel stops; its place is home.places' block, whose `at` is the slab's middle and top. The
+  players' ambulance stands before the hospital's emergency wing (`init_jeep`, a spot car).
+- **The airfield**: the tower's shaft is smooth concrete (`a_tower`) - its texture coordinates were right; the
+  board-marked concrete's relief lit along the wall by a low sun read as diagonal streaks - with windows that have a
+  dark reveal behind the pane and a steel frame; the wing roof has a box-section verge all round and is painted light
+  zinc (`a_roof_l`; bare steel, -2, mirrors the sky and reads dark).
+
+## Traffic after the junctions round: lights, lanes and crossings held to the baked roads (2026-12-11, agent "jx")
+
+The junctions round moved the tower's, the hospital's, Shoreside's, the power station's and the race track's roads, and
+the shopping centre's roads and west gate moved the same day. What stands and drives on them was looked over; what was
+off, and the check that finds it the next time a road moves. Pictures `build/trshot/jx_*.png`.
+
+**The check: `tests/test_signal_plan.cpp` (`[roadfit]`, `[signals]`; in the quick test run).** Four cases on the BAKED
+network (`home.roadnet`; the search when the bake is not today's):
+- the tower's lights (`engine/signal_plan.h`): J on the highway's line, the side road square to it; each stop line in its
+  lane, right of its way, square across it; the highway's two the same distance either side of the mouth; poles off the
+  lanes and (the side road's) behind the footway; the zebra on the side road's line with asphalt under its four corners
+  and none 1.2 m past the kerbs, exactly where `road_walk::kerbs` drops the kerbs; the side road's stop line before it;
+- the commuters' lanes and turns at the tower's T and Shoreside's mouth (`engine/commute_lanes.h`, the same functions
+  `commute_setup` calls): every point at least 2 of 5.5 inside the paving (`highway::distance`), no step turning 20 deg,
+  each turn beginning and ending on its lanes, the two turns in ending 5 m apart; Shoreside's last 12 m straight;
+- the road graph of the ambulances, lorries and guards (`npc/road_graph.h`, built as medic_world.cpp builds it): no edge
+  off the asphalt, and a way from the south highway to both ends of the tower's, hospital's, Shoreside's and power
+  station's roads that stays on it (the race track's access road is no line of that graph);
+- the shopping centre's marks (`mall.col`) against `mall/main`, `mall/west` and the two public roads: stop lines in
+  their half of the road, zebras on the road and square to it, poles on a verge, `main:near` / `main:far` a little past
+  their own stop lines and facing their traffic.
+At start-up `commute_setup` also looks every lane over for a step that turns more than 50 deg ("[commute] N lanes looked
+over: K with a kink").
+
+**What was off, and what changed:**
+- *The tower's T was found by the highway's nearest 8 m point* - 1.7 m along the highway from where the road now meets
+  it: the two stop lines stood 19.7 and 16.3 m from the mouth. `signals.cpp` now takes the mouth from the road's
+  `kSideMouth` record (`signal_plan::plan`): J, the way out, both widths, the corners' radius. No coordinate is left.
+- *The side road's stop line lay on the new crossing* (11 m from J; the dropped kerbs are at 10.5 .. 13.5 m). With
+  `walk` in home.signs it is 1.2 m before the zebra (14.7 m), its pole behind the footway (it stood in the footway's
+  middle), and the corner posts are left out (the kerb marks the corners; they stood on the footway's back edge).
+- *The crossing over the tower road's mouth* is a crossing of the tower's junction (`signals_tower_crossing`,
+  `crossings.cpp`): walkers go with the highway's green, a car turning in gives way to who is on it; its zebra is paint
+  laid with the stop lines (`paint_code_set("signals")`), a walkers' head each side. The navigation takes it as no road
+  (`crossing_at`), and the footway strip is already ground to it (the road area ends at 5.0 of 5.5).
+- *Shoreside's mouth: the right turns ran 0.7 m outside the asphalt* (6.8 and 6.5 of 5.5: the connector from 14 m before
+  the mouth to 9 m in cut the corner). `cm_mouth_turns(.., corner = true)`: turns cornered where the lanes' lines meet,
+  as the tower's. Now inside the check's 3.5 of 5.5. The shopping centre's mouths keep their curves.
+- *The shopping centre's aisles: the way in ended in a hook* - its curve's end direction was the world's `(-sx, 0)`,
+  which since the layout lies turned half round pointed back out of the aisle; now `mp::to_plot(-sx)`.
+- Nothing else held a position: the power station's, hospital's and race track's roads are followed from their lines.
+
+**Test hooks made for it:** `VIBE_TEST_DRIVE=road:<id>[:<m/s>[:<metres>]]` drives a road by its name; a test drive
+whose car falls 25 m under its route (ground not loaded where it was put) is put back on it;
+`VIBE_SHOT_CAM=stops,<from>,<frames each>,x,y,z,lx,ly,lz,...` stands the held camera at several places in one run.
+Start a picture run NEAR the place (the settings' player position): after a 2.8 km jump of the held camera the tower's
+and Shoreside's roads were drawn without asphalt for the whole run (`jx_far_jump_no_asphalt.png`).
+
+**Open:** the footway has no collision (people stand 12 cm lower: the pavements' round) and no NPC route uses it yet;
+in the tower's car park a car that "finds no way on from where its manoeuvre left it" (1808, 4038) held aisle-2 and
+`park-in` back to the gate's side; at the shopping centre three cars in turn stood on `mall-aisle-e3-in` at (1305, 1756)
+turning into bay 501 (slot 17), held by commuter 139's box - not traced; at Shoreside's mouth `shore-left-in` and
+`shore-left-out` each give way to the other (one car stood there); `west:near` has no mark (the near way's head at the
+west junction stands 14 m past its stop line); heath.h keeps the heath off the access road's OLD line.
+
+## Traffic faults after the exits round: who waits at a mouth, bays in an aisle's bend (2026-12-12, agent "jx2")
+
+- **Two turns of one mouth never both wait** (`npc.h CommuteLane::rank`, `commute_gives_way`; `commute.cpp` "the
+  conflicts of the lanes that give way"; `npc_world.cpp mouth()`). Every `minor` lane had a place to give way wherever it
+  met ANY lane - another minor lane too: at Shoreside's mouth (no lights) `shore-left-in` listed `shore-left-out` and
+  `shore-left-out` listed `shore-left-in`. Now a minor lane gives way to every main lane as before, and to another minor
+  lane only when that one's rank is NOT higher than its own: of two minor lanes that cross, the higher rank waits, the
+  lower does not (one rank: both, as before - never give two turns of one mouth the same rank). A mouth's turns: left in
+  0 (it leaves the public road: waits for the oncoming lane only), right out 1, left out 2 (waits for everybody). Nothing
+  passes through anything for it: the one without the place still follows what is on its own path, and the guard holds.
+  With lights (the shopping centre's mouths) the ways out are not minor and nothing changes. Tests `[mouth]`
+  (`tests/test_npc.cpp`): the rule; the game's own mouth (`cm_mouth_turns`, cornered) on a straight road - each pair's
+  lists; and (slow list) fifty minutes of 80 commuters through it, both left turns in use: nobody stands 90 s, no two
+  cars' middles within 1.5 m. That test world did NOT lock with one rank either - the wait "for ever" was the game's.
+- **What a car that gives way is waiting for** is in its `stuck` line (`VIBE_LOG_COMMUTE`): "giving way on <lane> to a
+  commuter / the course's traffic / another vehicle / a siren, N m before the place at V m/s" (`Car::give_*`, set
+  where `clear()` says no). "held by giving way -1 at (0, 0)" said nothing.
+- **A bay right after an aisle's bend is nobody's** (`commute.cpp` bay geometry, `kBayBend`). A car leaves its aisle 6 m
+  before its bay (`u_in`). For the first bay of each of the tower's rows (Y 54.75; the aisle's curve off the way in ends
+  at Y 60) that point is still in the curve: the car came at the bay across the corner - commuter 53 stood at the top of
+  aisle-2, 2 m beside the aisle's line and 3 m short of the bay, "wedged", asked the planner for a way back again and
+  again ("finds no way on from where its manoeuvre left it"), and aisle-2 and `park-in` filled up behind it to the gate.
+  Where the aisle at `u_in`, or 3 m before it (the car is to be straight in its aisle when it begins), does not run as
+  it does beside the bay (more than 14 degrees off) the bay is given up; the log lists them ("[commute] N bays given up:
+  the aisle still bends where a car would turn in - ..."). Any car park's. Worked out from the earlier run's log and
+  the lanes' numbers, NOT traced: what exactly the car touched there (the row's end, or the neighbour) is not known.
+- **The slip lanes' tapers and the commuters' lanes, from the numbers**: a lane that leaves for a
+  ramp is a curve from 8 m before the ramp's first point to `kBlend` 35 m along it (`commute.cpp` pass 1), from 1.9 m
+  to the ramp's middle 5.8 m off the road's centre line. The asphalt's outer edge over the taper runs from 5.36 m to
+  8.1 m in 50 m. A car 2 m wide has its outer side at 3.3 m of 5.4 where the ramp begins, 5.7 of 6.5 at 20 m and 6.8 of
+  7.3 at 35 m: inside the paving all the way, and on the road's own shoulder until the taper is wide enough. The same
+  mirrored where a ramp joins. R3's lane begins 70 m earlier with its line; nothing in the traffic holds a position.
+- **Two runs after it (2026-12-12, `build/trshot/jx2_shore.*`, `jx2_exit.*`; `VIBE_NPC_FAST=4 VIBE_LOG_COMMUTE=1
+  VIBE_LOG_CROSSINGS=1`, 12 000 frames each), what the logs said:**
+  - *Shoreside's mouth*: nobody stood on `shore-left-in`. Who stood 40 s was the head of the way OUT, by the rules:
+    "giving way on south-nb to a commuter 58.3 m before the place at 14.5 m/s" / "on south-sb ... 36.0 m ... 13.8 m/s" -
+    a gap in both lanes of a busy road (a left turn out wants ~11 s of it), with four or five queued behind. The mouth was
+    empty at the run's end. No car held by another turn of the mouth. Open: the gap asked for counts the car at 3 m/s
+    all the way over; counting its acceleration would ask ~8 s - not changed (the tower's jam of 2026-12-02 came from
+    gaps taken too eagerly).
+  - *Bays given up*: 20 - the tower's 18 (the first two each side of four aisles, the first of aisle-2) and 2 of the
+    staff car park's 46; none of the shopping centre's 38. No "wedged" / "finds no way on" line at the tower in either run.
+  - *The ramps*: no car stood on R1 - R4 or where they leave and join in either run (the log; the one picture caught
+    no car on a taper).
+- **A lane that begins ON another lane keeps its own shape** (`commute.cpp` pass 1, `kOnLane` 1.5 m; the shopping
+  centre's "bay 501"). Traced: cars bound for three different bays stood at the same spot of `mall-aisle-e3-in`, 2 m off
+  the lane's line, against commuter 139 parked in the row's first visitors' bay. The aisle's lane begins on the ring
+  road where the ring's corner ends; smoothed, the ring's line lay over 0.5 m from that point, so the lane was taken
+  for a lane BESIDE the ring and its first 35 m (its turn through the opening, the straight past the first bays) became
+  one long lane-change curve - a diagonal over the row. Now a lane change is laid only for a lane that begins more than
+  1.5 m off the other's middle (a slip lane: 3.9 m); nearer, its first point is laid on that lane and the rest is as
+  given ("[commute] lane X begins d m off the middle of Y: its own turn"). Test `[mouth]` (park-e begins 0.9 m off).
+- **A home's own car park gives only a bay with nobody beside it** (`pick_bay`). The staff car park (46 bays, some 150
+  people) is always full: each car got a bay beside a parked one, swept its tail turning in and stood 40 s and more,
+  held by the guard ("my bay 428 ... it: bay 430", three in a run), the aisle's queue behind it back over the zebra -
+  the car that "stalls at the airfield's crossing" (`airfield:car_park_aisle`: a car waited 22 - 25 s, one stood ON it).
+  None roomy: no bay - the garage, as when the car park is full. The stuck line names the holder's state and both bays.
+- **NOT SEEN AFTER THE LAST TWO FIXES** (the owner's game took the PC): the aisle e3 lane and the staff car park's
+  bays are unit-tested / reasoned from the traces, not run again. Check in the next run's log: "lane mall-aisle-e3-in
+  begins" (and which OTHER lanes say it - each was a 35 m curve before), no car stuck at (1305, 1756), no "on a bay,
+  held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
+  (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.

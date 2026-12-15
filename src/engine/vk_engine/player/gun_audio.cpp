@@ -20,6 +20,7 @@
 // VIBE_TEST_GUNSFX=<frame>: the demonstration (below): bursts at 10, 80, 400 m, then 400 m among the hills, then bullets
 // going past - for a recording (VIBE_AUDIO_RECORD).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/sound_env.h"
 #include "engine/vk_engine/state/multiplayer.h"

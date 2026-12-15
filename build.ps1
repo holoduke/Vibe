@@ -127,13 +127,16 @@ if ($Clean -and (Test-Path $build)) {
 # Configure when the folder has no CMake cache (a new folder, or a configure that was aborted), or when
 # the cache was made for another setting (the profile step of a ship build; a folder from before
 # 2026-12-03, when Debug and Release shared build\).
-function Get-Cached([string]$name) {
-    $cache = Join-Path $build "CMakeCache.txt"
-    if (-not (Test-Path $cache)) { return $null }
-    $line = Select-String -Path $cache -Pattern "^${name}:[A-Z]+=(.*)$" | Select-Object -First 1
-    if ($line) { return $line.Matches[0].Groups[1].Value }
-    return ""
+# Read the configuration once per invocation, even when checking multiple options.
+$cachePath = Join-Path $build "CMakeCache.txt"
+$cacheValues = @{}
+if (Test-Path -LiteralPath $cachePath) {
+    foreach ($entry in [IO.File]::ReadLines($cachePath)) {
+        if ($entry -cmatch '^([^:#/]+):[A-Z_]+=(.*)$') { $cacheValues[$Matches[1]] = $Matches[2] }
+    }
 }
+function Get-Cached([string]$name) { return $cacheValues[$name] }
+
 # Precompiled headers in a folder of one's own (-Name):
 #   in the MAIN tree, with the compiler cache installed: OFF. A compile with a precompiled header cannot be cached, and
 #       what one folder of the tree compiled every other folder then gets as a file copy (a new folder: 16 s instead of
@@ -235,6 +238,16 @@ if ($Target) { $buildArgs += "--target"; $buildArgs += $Target }
 $buildArgs += @("--", "-l", [string][Environment]::ProcessorCount)
 # VIBE_BUILD_JOBS=<n> in the environment: at most n compiles at once (half the cores while somebody plays on the machine).
 if ($env:VIBE_BUILD_JOBS -match '^\d+$') { $buildArgs += @("-j", $env:VIBE_BUILD_JOBS) }
+elseif (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) {
+    # Keep concurrent named folders from each launching a full machine of compilers.
+    $locks = @(Get-ChildItem -LiteralPath (Join-Path $root "build\trshot") -Directory -Force -Filter ".buildlock*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-25) })
+    if ($locks.Count -gt 1) {
+        $slots = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount / $locks.Count))
+        $buildArgs += @("-j", "$slots")
+        Write-Host "Sharing the machine with $($locks.Count) builds, using $slots jobs"
+    }
+}
 if ($env:VIBE_NINJA_KEEP_GOING) { $buildArgs += @("-k", "0") }     # (tools/cmake/unity_fix.sh: all the errors of one round)
 $prev = $ErrorActionPreference
 $ErrorActionPreference = "Continue"

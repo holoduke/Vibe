@@ -103,7 +103,7 @@ struct Run {
 // to the side; `dynamic` false: the other is a wall (as before round 4); `low`: the other's box only to 0.75 m (a low car).
 float g_kerb = -1e9f;      // (round 6: where crash()'s world has its kerb - CarWorld::kerb_z)
 float g_other_v = 0.0f;   // (round 8: the other car coming at the striker at this speed, m/s - a moving head-on)
-Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mass = 1400.0f, bool side = false, bool low = false, float t_p = -1.0f) {
+Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mass = 1400.0f, bool side = false, bool low = false, float t_p = -1.0f, bool rear = false, float lead = 0.0f) {
     cage_car::Car car;
     const cage_car::Params p = params();
     car.init(p, glm::mat4(1.0f));
@@ -122,7 +122,9 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
         cage_car::OtherBody o; o.key = kKey; o.mass = other_mass; o.com = w.c0 + glm::vec3(0.0f, 0.55f, 0.0f);
         o.inertia = other_mass * (0.9f * 0.9f + 2.2f * 2.2f) / 3.0f * 1.15f; o.half_w = w.hx; o.half_l = w.hz;
         if (side) { o.right0 = glm::vec3(0.0f, 0.0f, 1.0f); o.back0 = glm::vec3(-1.0f, 0.0f, 0.0f); o.half_w = 0.95f; o.half_l = 2.2f; o.tcar.half_track = 0.8f; }      // (struck in its side: its long axis along x)
-        o.v = glm::vec3(0.0f, 0.0f, g_other_v);
+        if (!side && !rear) { o.right0 = -o.right0; o.back0 = -o.back0; }
+        o.tcar.mass = other_mass;
+        o.v = glm::vec3(0.0f, 0.0f, g_other_v - lead);
         car.set_others({ o });
     }
     car.input(0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -132,7 +134,7 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
     auto other_c = [&] { glm::vec3 c; float y; w.pose(c, y); return c; };
     r.p_before = speed * p.d.mass;      // (velocity() is the frame of the last step: the throw is not in it yet)
     float t = 0.0f, t_touch = -1.0f;
-    const float close0 = speed;
+    const float close0 = speed - lead;
     float v_was = -car.velocity().z;
     for (int i = 0; i < 360; ++i, t += dt) {
         car.step(dt, w);
@@ -185,6 +187,131 @@ void tell(const char* what, const Run& r) {
                 what, double(r.t90), double(r.peak_g), double(r.crush), double(r.p_before), double(r.p_after), double(r.car_v), double(r.other_v), double(r.min_gap), double(r.pitch), double(r.yaw), double(r.roll), double(r.o_pitch), double(r.o_roll), r.o_lying ? " LYING" : "", double(r.min_d2), double(r.ca), double(r.cb));
 }
 }  // namespace
+
+TEST_CASE("Two free chassis conserve horizontal momentum without adding energy", "[softpair]") {
+    struct FreeFall : cage_car::World {
+        void collide(const cage_car::Car&, std::vector<cage_car::Contact>&) override {}
+        bool ray(glm::vec3,glm::vec3,float,float&,glm::vec3&) override { return false; }
+    } world;
+    auto p = params();
+    p.d.drag = p.d.downforce = 0.0f;
+    cage_car::Car a,b;
+    a.init(p,glm::mat4(1));
+    b.init(p,glm::translate(glm::mat4(1),glm::vec3(0,0,-4.9f)));
+    a.impulse({0,0,-16.7f*p.d.mass},a.com());
+    const float energy0 = a.energy()+b.energy();
+    float peak = energy0, impulse = 0, error = 0;
+    for (int i=0; i<36; ++i) {
+        auto s = a.step_pair(1.0f/120,world,b,world);
+        impulse += s.impulse;
+        const auto v = a.velocity()+b.velocity();
+        error = std::max(error,glm::length(glm::vec2(v.x,v.z+16.7f))/16.7f);
+        peak = std::max(peak,a.energy()+b.energy());
+    }
+    std::printf("[softpair] free pair momentum error %.4f, energy %.0f -> %.0f J (peak %.0f), impulse %.0f Ns\n",
+                error,energy0,a.energy()+b.energy(),peak,impulse);
+    CHECK(impulse > 0.0f);
+    CHECK(error < 0.01f);
+    CHECK(peak < energy0*1.01f);
+    CHECK(a.energy()+b.energy() < energy0*0.8f);
+}
+
+TEST_CASE("Two live cages share the impact independent of the driver seat", "[softpair]") {
+    struct Result { glm::vec3 va, vb; float da, db; };
+    auto run = [](bool swap, float offset, float speed) {
+        auto p = params();
+        cage_car::Car a, b;
+        CarWorld ground;
+        ground.dynamic = false;
+        ground.c0 = {0,0,-1000};
+        a.init(p, glm::mat4(1));
+        b.init(p, glm::translate(glm::mat4(1), glm::vec3(offset,0,-4.9f)));
+        constexpr float dt = 1.0f/120;
+        for (int i=0; i<60; ++i) { a.step(dt,ground); b.step(dt,ground); }
+        a.start_motion({0,0,-speed},0);
+        b.start_motion({0,0,0},0);
+        float impulse = 0, depth = 0, tilt = 0;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i=0; i<120; ++i) {
+            const auto s = swap ? b.step_pair(dt,ground,a,ground) : a.step_pair(dt,ground,b,ground);
+            if (s.contacts) {
+                CHECK(s.strongest > 0.0f);
+                CHECK(s.strongest <= s.impulse);
+                CHECK(s.slip >= 0.0f);
+                // Material coordinates must stay on the striker's nose and
+                // the target's tail even when the caller swaps seats.
+                CHECK((swap ? s.skin_b : s.skin_a).z < 0.0f);
+                CHECK((swap ? s.skin_a : s.skin_b).z > 0.0f);
+            } else CHECK(s.strongest == 0.0f);
+            impulse += s.impulse;
+            depth = std::max(depth,s.penetration);
+            tilt = std::max(tilt,1.0f-std::min(a.rotation()[1].y,b.rotation()[1].y));
+            REQUIRE(a.finite()); REQUIRE(b.finite());
+        }
+        auto dent = [&](cage_car::Car& c) {
+            std::vector<glm::vec3> local; std::vector<float> rest;
+            if (!c.take_bent(local,rest)) return 0.0f;
+            float max_d = 0;
+            for (size_t i=0; i<local.size(); ++i) max_d = std::max(max_d,glm::distance(local[i],p.nodes[i]));
+            return max_d;
+        };
+        Result r{a.velocity(),b.velocity(),dent(a),dent(b)};
+        const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/120;
+        std::printf("[softpair] %.1f m/s offset %.2f speeds %.2f %.2f dents %.3f %.3f penetration %.3f tilt %.3f impulse %.0f Ns %.3f ms/tick\n",
+                    speed,offset,-r.va.z,-r.vb.z,r.da,r.db,depth,tilt,impulse,ms);
+        CHECK(a.resets()+b.resets()==0);
+        if (offset > 2.0f) { CHECK(impulse == 0.0f); CHECK(glm::length(r.vb)<0.1f); }
+        else {
+            CHECK(impulse > 0.0f);
+            CHECK(-r.vb.z > 0.2f*speed);
+            CHECK(-r.vb.z < 0.8f*speed);
+            CHECK(tilt < 0.1f);
+            CHECK(r.da > 0.02f); CHECK(r.db > 0.02f);
+            CHECK(depth < 0.05f);
+        }
+        return r;
+    };
+    for (float offset : {0.0f,0.65f}) {
+        const auto a = run(false,offset,16.7f), b = run(true,offset,16.7f);
+        CHECK(glm::distance(a.va,b.va)<0.01f);
+        CHECK(glm::distance(a.vb,b.vb)<0.01f);
+        CHECK(std::abs(a.da-b.da)<0.001f);
+        CHECK(std::abs(a.db-b.db)<0.001f);
+    }
+    run(false,3.0f,16.7f);
+}
+
+TEST_CASE("Rear impacts transfer speed and fold the tail without launching either car", "[rear]") {
+    for (float lead : {0.0f, 12.0f}) for (float offset : {0.0f, 0.65f, 1.1f}) {
+        const Run r = crash(lead + 16.7f, offset, true, 1400.0f, false, false, -1.0f, true, lead);
+        CAPTURE(lead, offset, r.pitch, r.roll, r.o_roll, r.ca, r.cb, r.peak_g, r.other_v);
+        std::printf("[rear] lead %.1f offset %.2f tilt %.2f / %.2f crush %.3f / %.3f peak %.1f g pulse %.3f speed %.1f / %.1f\n",
+                    lead, offset, r.roll, r.o_roll, r.ca, r.cb, r.peak_g, r.t90, r.car_v, r.other_v);
+        CHECK(r.roll < 20.0f);
+        CHECK(r.o_roll < 20.0f);
+        CHECK_FALSE(r.o_lying);
+        CHECK(r.pov < 0.03f);
+        CHECK(r.other_v > lead + 2.0f);
+        if (offset == 0.0f) {
+            CHECK(r.cb > r.ca);
+            CHECK(r.cb > 0.45f);
+            CHECK(r.t90 >= 0.1f);
+        }
+    }
+}
+
+TEST_CASE("Rear impacts at a low bumper transfer momentum without a vertical launch", "[rear]") {
+    for (float offset : {-0.65f, 0.0f, 0.65f}) {
+        const Run r = crash(25.0f, offset, true, 1480.0f, false, true, -1.0f, true);
+        CAPTURE(offset, r.roll, r.o_roll, r.other_v, r.peak_g);
+        CHECK(r.roll < 20.0f);
+        CHECK(r.o_roll < 20.0f);
+        CHECK_FALSE(r.o_lying);
+        CHECK(r.other_v > 4.0f);
+        CHECK(r.other_v < 18.0f);
+        CHECK(r.pov < 0.03f);
+    }
+}
 
 TEST_CASE("crash4: a cage striking a standing car of finite mass keeps the momentum of the two", "[crash4]") {
     for (float sp : { 8.3f, 16.7f, 25.0f }) {

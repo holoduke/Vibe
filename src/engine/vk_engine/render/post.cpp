@@ -4,6 +4,7 @@
 // feeds binding 3 lives in vk_engine/bloom.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/fsr2.h"

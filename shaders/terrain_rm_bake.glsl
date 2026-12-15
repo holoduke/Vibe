@@ -45,8 +45,8 @@ vec3  g_dbg_mate = vec3(0.0), g_dbg_nor = vec3(0.0, 1.0, 0.0), g_dbg_mat = vec3(
 // terrain_rm_main_ground.glsl; the baked pixels take it too.)
 bool rm_lo_shadow(vec3 rd, float t, vec3 Np, out vec2 lo_sh) {
     lo_sh = vec2(0.0);
-    if ((int(scene.rm_perf.x) & 5) != 5 || pc.emissive.x >= 0.0 || t <= 0.0 || t >= 1400.0) return false;
-    float dv = scene.rm_perf.y;
+    if ((scene.rm_perf.flags & 5) != 5 || pc.emissive.x >= 0.0 || t <= 0.0 || t >= 1400.0) return false;
+    float dv = scene.rm_perf.march_div;
     vec2  tc = gl_FragCoord.xy / dv - 0.5;
     ivec2 i0 = ivec2(floor(tc));
     vec2  f  = fract(tc);

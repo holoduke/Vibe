@@ -35,11 +35,8 @@ constexpr float kScrub      = 8.0f;    // m/s2 across it: the tyres slide sidewa
 constexpr float kSpinDecay  = 5.0f;    // rad/s2: the four sliding tyres' moment over the car's yaw inertia
 constexpr float kLooseTime  = 0.3f;    // s after a blow (or while it is pushed) the brakes are off
 
-// VIBE_CRASH_OLD=1: the numbers before 2026-12-12 (loose 1.5 s, braked 6, scrub 5, spin 3) - with car_crash's restitution 0.08,
-// no buckle (car_deform.cpp) and the parts behind the pieces and the glass not bent (jeep_load): the crash as it was, to compare.
-inline bool crash_old() { static const bool b = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }(); return b; }      // VIBE_CRASH_OLD=1: car crashes as before 2026-12-12 (restitution 0.08, the old slide, no buckle, inner parts and glass not bent)
 struct Rule { float roll_loose = kRollLoose, roll_braked = kRollBraked, scrub = kScrub, spin = kSpinDecay, loose_time = kLooseTime; };
-inline const Rule& rule() { static const Rule r = [] { Rule x; if (crash_old()) { x.roll_loose = 0.6f; x.roll_braked = 6.0f; x.scrub = 5.0f; x.spin = 3.0f; x.loose_time = 1.5f; } return x; }(); return r; }
+inline const Rule& rule() { static constexpr Rule r{}; return r; }
 
 // THE WORLD STOPS A SLIDE (2026-12-12, round 3, the owner: "fix the still weak points": a struck traffic car slid on
 // through rails, posts and walls - only other vehicles stopped it). `solid(p, r)`: the static world near p within r (the

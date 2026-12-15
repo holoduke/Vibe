@@ -22,7 +22,7 @@
 //   3. THE ENERGY that is gone after the blow (kinetic before - after: exact, with the turning) is
 //      what bent metal. It is SPLIT BY STIFFNESS: two structures pressed together carry the same
 //      force, so the softer one takes the larger share - E_a = E x k_b / (k_a + k_b). Stiffness by
-//      WHERE a car is struck (`stiffness`): the nose and the tail are crumple zones (1, 1.15), the
+//      WHERE a car is struck (`stiffness`): the nose and the tail are crumple zones, the
 //      doors in between twice as stiff over the cabin (2.2), a corner at a wheel in between
 //      (1.5) - and by the car: its mass (a lorry's frame) x its toughness.
 //   4. Each car's share as THE SPEED AT WHICH IT WOULD HAVE TO STRIKE A WALL to bend as much
@@ -35,6 +35,7 @@
 //      (long, shallow: the sliding speed is handed on with the blow).
 // And NO TUNNELLING: `time_of_impact` sweeps the two outlines over the step - at 250 km/h closing a
 // step of 1 / 30 s is 2.3 m, half a car.
+#include "crumple.h"
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -95,7 +96,7 @@ inline Zone zone(const Body& b, glm::vec2 p) {
 }
 // How stiff a car is where it is struck (1: a saloon's nose).
 inline float stiffness(const Body& b, glm::vec2 p) {
-    static constexpr float kZone[4] = { 1.0f, 1.15f, 2.2f, 1.5f };
+    static constexpr float kZone[4] = { 1.0f, crumple::kTailStiff, crumple::kSideStiff, 1.5f };
     return kZone[zone(b, p)] * (b.mass / 1500.0f) * std::max(b.toughness, 0.2f);
 }
 

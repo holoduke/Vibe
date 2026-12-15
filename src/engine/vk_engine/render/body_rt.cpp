@@ -14,6 +14,7 @@
 // and the small-object shadow map (clutter_shadow.cpp) already puts it on the ground.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/multiplayer.h"

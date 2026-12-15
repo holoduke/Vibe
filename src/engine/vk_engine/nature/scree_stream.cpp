@@ -10,6 +10,7 @@
 // VIBE_NO_SCREE=1: none. VIBE_LOG_ROCKS=1: the count each time the set changes.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/scree.h"
 #include "engine/globe.h"

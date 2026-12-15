@@ -47,6 +47,7 @@
 //        VIBE_TEST_GLASS_BLAST=<frame>                       a blast 2 m in front of the camera at that frame.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/fx.h"
 #include "engine/vk_engine/state/glass.h"
@@ -895,9 +896,8 @@ void VulkanEngine::glass_lens(const ViewmodelMesh& vm, const glm::mat4& model, c
     // on its red dot.
     L.mag = rifle ? 1.06f : 1.22f;
     L.reticle = (own && !rifle) ? 1.0f : 0.0f;
-    // A sight's dot on the axis: drawn by the lens itself after the upscaler (the part is then
-    // left out: props.cpp), at the angle the part spans from the eye.
-    if (vm.dot_radius > 0.0f && glass_lens_hr_target() != VK_NULL_HANDLE) {
+    // Draw the local dot in the same shader as the HUD-aligned cross.
+    if (vm.dot_radius > 0.0f && (own || glass_lens_hr_target() != VK_NULL_HANDLE)) {
         const glm::vec3 dp = glm::vec3(model * glm::vec4(vm.dot_centre, 1.0f));
         const float dd = glm::length(dp);
         L.dot_s = glm::dot(dp - L.centre, L.axis);
@@ -920,7 +920,7 @@ void VulkanEngine::glass_draw_lenses(VkCommandBuffer cmd) {
         pc.mvp = L.mvp;
         pc.model = L.model;
         pc.prev_mvp = L.to_clip;
-        pc.color = glm::vec4(L.glow, 1.0f);
+        pc.color = glm::vec4(L.glow, L.dot_s);
         pc.emissive = glm::vec4(L.centre, 2.0f);
         pc.tex_params = glm::vec4(L.axis, L.radius);
         pc.grass_params = glm::vec4(L.aim, L.mag, L.reticle, L.dot_ang);

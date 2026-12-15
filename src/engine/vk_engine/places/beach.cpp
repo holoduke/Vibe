@@ -19,6 +19,7 @@
 // Hooks: VIBE_NO_BEACH=1 (no model, no people; the sand stays), VIBE_LOG_BEACH=1 (what was placed; the people's
 // census: npc_world.cpp).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/resource.h"
 #include "engine/beach.h"
 #include "engine/ground_cover.h"

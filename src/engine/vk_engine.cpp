@@ -24,6 +24,8 @@
 //   engine/mesh.cpp        — cube/cylinder/glTF mesh data → vertex/index VkBuffer
 //
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/lafan_prep.h"
 #include "engine/boot_log.h"
 #include <ctime>
@@ -125,7 +127,49 @@ static std::atomic<const char*> g_exit_stage{ "running" };
 
 // Frustum + extract_frustum + aabb_visible live in engine/frustum.h.
 
-VulkanEngine::VulkanEngine() : anim_set_(*new anim::AnimationSet) { alloc_private_state(); }
+struct VulkanEngine::SettingsState {
+    RtSettings rt_{};
+    GameSettings game_{};
+    GameSettings game_last_saved_{};
+    GameSettings game_prev_frame_{};
+    RtSettings rt_last_saved_{};
+    RtSettings simple_saved_rt_{};
+    RtSettings rt_prev_frame_{};
+};
+
+VulkanEngine::VulkanEngine()
+    : anim_set_(*new anim::AnimationSet), settings_(std::make_unique<SettingsState>()),
+      rt_(settings_->rt_),
+      game_(settings_->game_),
+      game_last_saved_(settings_->game_last_saved_),
+      game_prev_frame_(settings_->game_prev_frame_),
+      rt_last_saved_(settings_->rt_last_saved_),
+      simple_saved_rt_(settings_->simple_saved_rt_),
+      rt_prev_frame_(settings_->rt_prev_frame_) { alloc_private_state(); }
+
+bool VulkanEngine::deferred_owns_lighting() const {
+        return deferred_lighting_active_ && deferred_lighting_pipeline_ &&
+               !rt_.svgf_enabled && !rt_.gi_restir_enabled;
+    }
+
+float VulkanEngine::plant_max_d(int species) const {
+        const float d = species == 16 ? 70.0f                                        // water lilies (a heavy mesh: 9000 rafts at 120 m cost 3 ms)
+                      : species == 7 ? rt_.reed_draw_distance
+                      : species == 15 ? std::max(rt_.ground_draw_distance, rt_.flower_draw_distance)   // grass tufts
+                      : species == 17 ? std::clamp(rt_.grass_raymarch_distance, 24.0f, 75.0f) * 0.85f                // turf (plant_gpu.cpp places it to that range)
+                      : species == 18 ? 230.0f * 0.85f                                                               // flowering meadow (plant_gpu.cpp places it to that range)
+                      : species >= 8 ? rt_.ground_draw_distance : rt_.flower_draw_distance;
+        return std::max(10.0f, d) / 0.85f;
+    }
+
+bool VulkanEngine::tlas_includes_terrain_blas() const {
+        return terrain_blas_device_address_ != 0 && !rt_.terrain_raymarch_enabled;
+    }
+
+bool VulkanEngine::needs_heightmap_shadow() const {
+        return !rt_.terrain_raymarch_enabled ||
+               (rt_.grass_enabled && !rt_.grass_raymarch_enabled);
+    }
 VulkanEngine::~VulkanEngine() { shutdown(); free_private_state(); delete &anim_set_; }
 
 void VulkanEngine::init() {

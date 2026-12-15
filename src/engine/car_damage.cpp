@@ -318,21 +318,61 @@ Bind bind_vertex(const Cage& c, const std::vector<Frame>& rf, glm::vec3 p) {
     return b;
 }
 
+bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip) {
+    if (impulse <= 3.0f || glm::dot(inward,inward)<1e-6f) return false;
+    const float load = std::clamp((impulse-3.0f)/85.0f,0.0f,1.0f);
+    const float radius = 0.18f+0.32f*std::sqrt(load);
+    const float paint = std::clamp(0.8f*load+0.07f*slip,0.0f,1.0f);
+    const float fold = 0.028f*load*load;
+    Mark* mark = nullptr;
+    for (auto& m : state.marks)
+        if (glm::distance(m.p,point)<0.65f*std::max(radius,m.r)) { mark=&m; break; }
+    if (!mark) {
+        if (state.marks.size()>=kMaxMarks) return false;
+        mark=&state.marks.emplace_back();
+        mark->p=point;
+        mark->dir=glm::normalize(inward);
+        mark->seed=uint8_t(state.marks.size()*37);
+    } else if (mark->scratch>=paint && mark->dent>=fold && mark->r>=radius) return false;
+    // Holding a contact for another frame must not deepen it again.
+    mark->r=std::max(mark->r,radius);
+    mark->scratch=std::max(mark->scratch,paint);
+    mark->dent=std::max(mark->dent,fold);
+    ++state.gen;
+    return true;
+}
+
 void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Frame>& nf, const Bind& b,
             glm::vec3 p, glm::vec3 n, glm::vec3& out_p, glm::vec3& out_n, float& scratch) {
     glm::vec3 dp(0.0f), tilt(0.0f);
     scratch = 0.0f;
+    float squeeze=0.0f;
     for (const Mark& m : s.marks) {
+        squeeze=std::max(squeeze,m.shortening);
         const glm::vec3 v = p - m.p;
         const float d = glm::length(v);
         if (d >= m.r) continue;
         const float q = d / m.r, f = (1.0f - q * q) * (1.0f - q * q);
         if (m.dent > 0.0f) {
             // (the blow's own dent with its folds: car_deform.h - until 2026-12-03 a smooth dimple, m.dir x dent x f)
-            dp += car_deform::displace(car_deform::Impact{ m.p, m.dir, m.dent, m.r, m.seed }, p);
-            const glm::vec3 rad = v - glm::dot(v, n) * n;
-            const float rl = glm::length(rad);
-            if (rl > 1e-4f) tilt += rad * (m.dent * (-4.0f * q * (1.0f - q * q) / m.r) / rl);
+            const car_deform::Impact impact{m.p,m.dir,m.dent,m.r,m.seed,m.shortening};
+            const auto displacement = car_deform::displace(impact,p);
+            dp += displacement;
+            if (m.shortening>0.03f) {
+                // Follow the creased surface in the lighting as well as the silhouette.
+                constexpr float step=0.004f;
+                glm::vec3 slope(0);
+                for (int axis=0;axis<3;++axis) {
+                    auto q1=p;
+                    q1[axis]+=step;
+                    slope[axis]=glm::dot(n,car_deform::displace(impact,q1)-displacement)/step;
+                }
+                tilt -= slope-n*glm::dot(n,slope);
+            } else {
+                const glm::vec3 rad = v - glm::dot(v, n) * n;
+                const float rl = glm::length(rad);
+                if (rl > 1e-4f) tilt += rad * (m.dent * (-4.0f * q * (1.0f - q * q) / m.r) / rl);
+            }
         }
         const float rs = std::min(m.r, 0.5f);      // (the paint is scratched where it was touched, not over the whole crumple)
         scratch = std::max(scratch, m.scratch * smooth01(rs, 0.4f * rs, d));
@@ -348,6 +388,63 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
         const glm::vec3 l = b.l[k] + glm::transpose(R0.R) * dp;
         op += b.w[k] * (R1.o + R1.R * l);
         on += b.w[k] * (R1.R * (glm::transpose(R0.R) * n2));
+    }
+    // At a collapsed rail a triangle's rigid frame can turn inside out and
+    // pull the grille through the hood. Interpolate the actual displacement
+    // across each four-corner section instead, fading in as the beam yields.
+    const auto& c=s.cage;
+    if (squeeze>0.03f && c.valid() && c.stations>=2 && c.pos.size()>=size_t(4*c.stations)) {
+        int j=0;
+        while (j+2<c.stations && c.rest[4*j+4].z<p.z) ++j;
+        const int lo=4*j;
+        const float dz=std::max(0.01f,c.rest[lo+4].z-c.rest[lo].z);
+        const float t=std::clamp((p.z-c.rest[lo].z)/dz,0.0f,1.0f);
+        glm::vec3 dx(0),dy(0);
+        auto section=[&](int i,float weight) {
+            const auto& a=c.rest[i];
+            const float height=std::max(0.01f,c.rest[i+2].y-a.y);
+            const float y=std::clamp((p.y-a.y)/height,0.0f,1.0f);
+            const float width=std::max(0.01f,-2.0f*glm::mix(a.x,c.rest[i+2].x,y));
+            const float x=std::clamp(0.5f+p.x/width,0.0f,1.0f);
+            auto d=[&](int k) {return c.pos[i+k]-c.rest[i+k];};
+            const auto bottom=glm::mix(d(0),d(1),x),top=glm::mix(d(2),d(3),x);
+            dx+=weight*glm::mix(d(1)-d(0),d(3)-d(2),y)/width;
+            dy+=weight*(top-bottom)/height;
+            return glm::mix(bottom,top,y);
+        };
+        const auto start=section(lo,1-t);
+        const auto end=section(lo+4,t);
+        const float blend=smooth01(0.03f,0.09f,squeeze);
+        op=glm::mix(op,p2+glm::mix(start,end,t),blend);
+        dx.x+=1; dy.y+=1;
+        const glm::vec3 dz_axis=glm::vec3(0,0,1)+(end-start)/dz;
+        const glm::vec3 normal=glm::cross(dy,dz_axis)*n2.x+glm::cross(dz_axis,dx)*n2.y+glm::cross(dx,dy)*n2.z;
+        if (glm::length(normal)>1e-5f) on=glm::mix(on,glm::normalize(normal),blend);
+        // A shortened upper rail leaves more sheet than fits between its
+        // ends. A single transverse crease takes a share of that excess.
+        // Weight by height to keep the sill and wheel mounts in place.
+        if (c.stations>=5 && (j<2 || j>=c.stations-3)) {
+            const bool front=j<2;
+            const int end_i=front ? 0 : 4*(c.stations-1);
+            const int inner_i=end_i+(front ? 8:-8);
+            const float sign=front ? 1.0f:-1.0f;
+            const float span=std::abs(c.rest[end_i].z-c.rest[inner_i].z);
+            const float z=sign*(p.z-c.rest[end_i].z)/std::max(span,0.01f);
+            if (z>0 && z<1) {
+                const float side=std::clamp(0.5f+p.x/std::max(0.1f,2*c.rest[end_i+3].x),0.0f,1.0f);
+                auto axial=[&](int i) {
+                    return glm::mix(c.pos[i+2].z-c.rest[i+2].z,c.pos[i+3].z-c.rest[i+3].z,side);
+                };
+                const float excess=std::clamp(sign*(axial(end_i)-axial(inner_i))-0.04f,0.0f,0.35f);
+                const float height=glm::mix(c.rest[lo+2].y,c.rest[lo+6].y,t);
+                const float upper=smooth01(height-0.42f,height-0.08f,p.y);
+                const float rise=blend*upper*std::min(0.18f,0.24f*std::sqrt(excess*std::max(0.0f,2*span-excess)));
+                const float peak=0.36f+0.12f*side;
+                const float ramp=z<peak ? z/peak : (1-z)/(1-peak);
+                op.y+=rise*ramp*ramp;
+                on.z-=on.y*2*rise*ramp*sign/((z<peak ? peak:peak-1)*std::max(span,0.01f));
+            }
+        }
     }
     out_p = car_deform::keep_out(s.cell, p, op);      // (2026-12-12, round 3: never into the people's room - a door pushed in 0.24 m showed the driver's arm through it)
     out_n = glm::length(on) > 1e-6f ? glm::normalize(on) : n2;
@@ -482,6 +579,43 @@ void align_from_bend(State& s, const glm::vec3 wheel[4]) {
         const float t = std::clamp(4.0f * toe(c, wheel[w]), -car_deform::kMaxToe, car_deform::kMaxToe);      // (toe() is the steering's share, 0.3 of the angle: the wheel itself turns by all of it)
         if (std::abs(cam) > std::abs(s.align[w].camber) + 0.005f) s.align[w].camber = cam;
         if (std::abs(t) > std::abs(s.align[w].toe) + 0.005f) s.align[w].toe = t;
+    }
+}
+
+void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
+    const Cage& c=s.cage;
+    if (!c.valid() || c.stations<2) return;
+    align_from_bend(s,wheel);
+    for (auto& m:s.marks) {
+        for (const auto& beam:c.beams) {
+            if (beam.rest>=beam.rest0 || beam.rest0<0.01f) continue;
+            const auto a=c.rest[beam.a], b=c.rest[beam.b];
+            const float distance=std::min(glm::distance(m.p,a),glm::distance(m.p,b));
+            const float reach=std::max(0.65f,m.r+0.35f);
+            if (distance>=reach) continue;
+            const float along=std::abs(glm::dot(b-a,m.dir))/beam.rest0;
+            const float shortening=(beam.rest0-beam.rest)*along*(1.0f-distance/reach);
+            m.shortening=std::max(m.shortening,std::min(shortening,0.14f));
+        }
+    }
+    if (radius<=0.0f) return;
+    for (int w=0;w<4;++w) {
+        const auto bit=uint16_t(1u<<(kWheelBit+w));
+        if (s.lost&bit) continue;
+        // Same longitudinal interpolation as the two lower spring supports.
+        int j=0;
+        while (j+2<c.stations && c.rest[4*(j+1)].z<wheel[w].z) ++j;
+        const int lo=4*j+(wheel[w].x<0 ? 0:1);
+        const float dz=c.rest[lo+4].z-c.rest[lo].z;
+        if (dz<=0.01f) continue;
+        const float t=std::clamp((wheel[w].z-c.rest[lo].z)/dz,0.0f,1.0f);
+        auto bend=[&](int i) { return glm::mix(c.pos[i]-c.rest[i],c.pos[i+4]-c.rest[i+4],t); };
+        // Differential motion, so translating the whole shell cannot tear a wheel off.
+        const auto shear=bend(lo)-bend(lo+2);
+        const float strain=glm::length(shear)/radius;
+        const float remaining=std::clamp((0.85f-strain)/0.60f,0.0f,1.0f);
+        s.wheel_hp[w]=std::min(s.wheel_hp[w],remaining*kWheelHp);
+        if (remaining<=0.0f) s.lost|=bit;
     }
 }
 

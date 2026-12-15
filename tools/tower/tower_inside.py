@@ -190,6 +190,9 @@ def room_door(st, design, flags, x, y, z, yaw, w, h, travel, paint='door_in'):
     put_door(design, 's', flags, (x, y, z), yaw, w, h, travel, 0.9, 0.0, paint, 1)
 
 
+exec(open(os.path.join(HERE, 'floor33.py'), encoding='utf-8').read())
+
+
 def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
     """FLOOR 33'S HALL AND CORRIDOR, IN DETAIL (2026-12-13, agent "tower3"; the owner: "make the corridor on floor 33 much
     more highly detailed, with better lighting and objects"). On every wall face the walker sees: a skirting, a wainscot
@@ -270,6 +273,7 @@ def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
     # THE RUNNER: a deep red carpet with a gold border down the hall and along the corridor
     def runner(x0, y0, x1, y1):
         box(H + 'g_h_runner', (x0, y0, FL0), (x1, y1, FL0 + 0.006))
+        runner_weave(H,x0,y0,x1,y1)
         bw = 0.10
         for (a, b) in (((x0, y0), (x1, y0 + bw)), ((x0, y1 - bw), (x1, y1)), ((x0, y0), (x0 + bw, y1)), ((x1 - bw, y0), (x1, y1))):
             box(H + 'g_h_runb', (a[0], a[1], FL0 + 0.006), (b[0], b[1], FL0 + 0.008))
@@ -303,11 +307,12 @@ def corridor_detail(H, hx0, hx1, hy0, hy1, cx0, cx1, cy0, cy1):
         cyl(H + 'g_t_brass', at(fc, a, 0.015, z - 0.02), at(fc, a, 0.10, z - 0.02), 0.009, 8)
         cyl(H + 'g_h_shade', at(fc, a, 0.11, z - 0.08), at(fc, a, 0.11, z + 0.10), 0.085, 16, r1=0.065)
         # (no lamp of its own since tower3b: a lit shade, the downlights light the walls)
+    portals(H, faces, wb, at, facing)
     F = {k: fc for k, fc in zip(('w', 's', 'e', 'cs', 'ce', 'n'), faces)}
     for y in (-6.0, -0.1, 4.9, 8.1): sconce(F['e'], y)
     for y in (-2.75, 2.75): sconce(F['w'], y)
     for x in (TX - 2.5, TX + 6.0): sconce(F['cs'], x)
-    for x in (TX - 3.4, TX - 0.6, TX + 4.6): sconce(F['n'], x)
+    for x in (TX - 3.4, TX - 0.35, TX + 4.6): sconce(F['n'], x)
 
     # PICTURES: a frame, a pale mount, the canvas with fields of colour
     def picture(fc, a, zc, w, h, cols):
@@ -426,12 +431,7 @@ def apartment_floor():
     put_pair('room', 's', NPC, (TX - 2.0, hy1 + 0.1, FLZ), 0.0, 0.8, 2.1, 100.0, 0.9, 0.0, '#3a2a1c')              # RITLER'S: a pair that opens into the flat
     for (a, b, za, zb) in ((TX - 2.88, TX - 2.8, FLZ, FLZ + 2.18), (TX - 1.2, TX - 1.12, FLZ, FLZ + 2.18), (TX - 2.88, TX - 1.12, FLZ + 2.1, FLZ + 2.18)):
         box(H + 'g_a_wood', (a, hy1 - 0.03, za), (b, hy1 + T + 0.03, zb), col=(zb - za > 1.0))          # its frame (the jambs collide: the wall's boxes stop at them)
-    # number plates, a brass strip at hand height, cove lights, a console table and a plant pot by the lifts
-    for (n, x, y, f) in (('3301', hx1 - 0.01, -9.0 + 0.9, 'W'), ('3302', hx1 - 0.01, -3.0 + 0.9, 'W'), ('3303', hx1 - 0.01, 3.0 + 0.9, 'W')):
-        text(H + 'g_t_brass', n, 0.11, (x, y, FLZ + 1.55), f, depth=0.01)
-    text(H + 'g_t_brass', '3304', 0.11, (TX - 2.0 + 0.95, hy1 - 0.01, FLZ + 1.55), 'S', depth=0.01)
-    text(H + 'g_t_brass', '3305', 0.11, (TX + 0.0 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
-    text(H + 'g_t_brass', '3306', 0.11, (TX + 4.5 - 0.9, cy0 + 0.01, FLZ + 1.55), 'N', depth=0.01)
+    # The number plates are built with their surrounds in portals().
     text(H + 'g_t_brass', '33', 0.3, (hx1 - 0.01, 6.5, FLZ + 1.9), 'W', depth=0.015)
     # (the ceiling's lights: downlights with real spot lamps, a cove, sconces - corridor_detail below; 2026-12-13
     #  "tower3": they were seven lit panels flush with the ceiling)
@@ -472,6 +472,7 @@ def apartment_floor():
     # ---- its furniture (set `apt`, within 90 m). ax / ay: metres east of the west wall / north of the south wall
     def P(ax, ay, z=0.0): return (x0 + ax, ay0 + ay, FLZ + z)
     def fb(g, a, b, col=False): box(A + g, P(*a), P(*b), col)
+    parquet(A,P,x1-x0,f0-ay0,f1-ay0)
     # the kitchen corner: an L of cabinets along the south and west walls, a stone top, a hob, a sink, wall cabinets,
     # a tall fridge, a breakfast bar with two stools
     # (the south run with its sink - "aptfix" 2026-12-14, the owner: "no sink hole and the tap is wrongly oriented": the sink
@@ -503,14 +504,10 @@ def apartment_floor():
     fb('g_metal', (0.05, 2.62, 0.02), (0.75, 3.34, 1.95), True); fb('g_black', (0.75, 2.7, 0.9), (0.77, 2.74, 1.5))
     fb('g_a_wood', (1.7, 1.9, 0.9), (3.3, 2.55, 0.96)); fb('g_a_dark', (1.8, 2.0, 0.02), (3.2, 2.45, 0.9), True)
     for sx in (2.1, 2.9):
-        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.025, 8); fb('g_t_leather', (sx - 0.18, 2.77, 0.62), (sx + 0.18, 3.13, 0.68))
+        cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.62), 0.025, 8)
         cyl(A + 'g_metal', P(sx, 2.95, 0.0), P(sx, 2.95, 0.015), 0.17, 16)                                  # (the stool's foot)
     # (the kitchen's detail, 2026-12-13: doors and handles on the cabinets, a stone splashback, the oven under the hob,
     #  the hob's rings, a tap with a spout, the fridge's two doors and their handles, a kettle, a board, a bowl)
-    for k in range(6):                                                                                   # the south run: doors 0.58 wide
-        xa = 0.7 + k * 0.47
-        if 1.4 <= xa <= 2.2: continue                                                                    # (the oven is there)
-        fb('g_black', (xa, 0.65, 0.14), (xa + 0.004, 0.655, 0.84)); fb('g_metal', (xa + 0.06, 0.655, 0.74), (xa + 0.24, 0.67, 0.755))
     for k in range(3):                                                                                   # the west run
         ya = 0.75 + k * 0.62
         fb('g_black', (0.65, ya, 0.14), (0.655, ya + 0.004, 0.84)); fb('g_metal', (0.655, ya + 0.06, 0.74), (0.67, ya + 0.24, 0.755))
@@ -657,18 +654,15 @@ def apartment_floor():
             slab('g_black', u0, v0, u1, v1, 0.0, 0.04)
         for (g, u0, v0, u1, v1) in colours:
             slab(g, -hw + u0 * w, v0 * h, -hw + u1 * w, v1 * h, 0.025, 0.028)
-    picture(12.37, 6.0, 1.30, 1.3, 0.7, 'W', [('g_a_art2', 0.08, 0.12, 0.46, 0.88), ('g_a_art3', 0.52, 0.12, 0.92, 0.55), ('g_a_art1', 0.52, 0.62, 0.92, 0.88)])
-    picture(0.0, 4.8, 1.80, 0.9, 0.5, 'E', [('g_a_art1', 0.12, 0.10, 0.88, 0.42), ('g_a_art3', 0.12, 0.50, 0.88, 0.62), ('g_a_art2', 0.30, 0.70, 0.70, 0.90)])
+    picture(x1-x0-.033, 6.0, 1.30, 1.3, 0.7, 'W', [('g_a_art2', 0.08, 0.12, 0.46, 0.88), ('g_a_art3', 0.52, 0.12, 0.92, 0.55), ('g_a_art1', 0.52, 0.62, 0.92, 0.88)])
+    picture(.033, 4.8, 1.80, 0.9, 0.5, 'E', [('g_a_art1', 0.12, 0.10, 0.88, 0.42), ('g_a_art3', 0.12, 0.50, 0.88, 0.62), ('g_a_art2', 0.30, 0.70, 0.70, 0.90)])
     door_u = 0.5 * (dx0 + dx1) - x0
     pc_u = 4.4 if abs(4.4 - door_u) > 1.4 else 7.5
     picture(pc_u, 0.0, 1.35, 0.9, 0.6, 'N', [('g_a_art3', 0.06, 0.08, 0.94, 0.38), ('g_a_art2', 0.06, 0.46, 0.60, 0.92), ('g_a_art1', 0.66, 0.46, 0.94, 0.92)])
     # a dining table with two chairs between the sofa and the bed
     fb('g_a_wood', (6.0, 3.9, 0.7), (7.5, 4.8, 0.75)); collide(P(6.0, 3.9, 0.0), P(7.5, 4.8, 0.75))
     for (lx, ly) in ((6.08, 3.98), (7.42, 3.98), (6.08, 4.72), (7.42, 4.72)): leg(lx, ly, 0.7, 0.025, 'g_black')
-    for (cxx, cyy, bk) in ((6.4, 3.45, -1), (7.1, 5.25, 1)):
-        fb('g_a_dark', (cxx - 0.2, cyy - 0.2, 0.40), (cxx + 0.2, cyy + 0.2, 0.43)); fb('g_a_dark', (cxx - 0.2, cyy + bk * 0.2 - 0.02, 0.46), (cxx + 0.2, cyy + bk * 0.2 + 0.02, 0.9))
-        soft('g_t_leather', (cxx - 0.19, cyy - 0.19, 0.42), (cxx + 0.19, cyy + 0.19, 0.48), rc=0.05, puff=0.01)
-        for (lx, ly) in ((-0.17, -0.17), (0.17, -0.17), (-0.17, 0.17), (0.17, 0.17)): leg(cxx + lx, cyy + ly, 0.42, 0.016, 'g_black')
+    # Chairs and table settings are built together in furnish().
     # CURTAINS at the two ends of the glass (pleated, floor to ceiling, a rail along the whole window)
     def fx_in(x, z, d): return Vector((x, fy(x, z) - d, z))
     def curtain(xa, xb, n):
@@ -699,11 +693,11 @@ def apartment_floor():
     fb('g_metal', (5.2, dyy + 0.25, 0.76), (5.6, dyy + 0.52, 0.775)); fb('g_lcd', (5.2, dyy + 0.52, 0.775), (5.6, dyy + 0.535, 1.03))
     cyl(A + 'g_t_brass', P(4.85, dyy + 0.55, 0.76), P(4.85, dyy + 0.55, 1.12), 0.012, 6); cyl(A + 'g_a_lampw', P(4.85, dyy + 0.55, 1.1), P(4.85, dyy + 0.55, 1.26), 0.1, 12, r1=0.05)
     LAMPS_IN.append(P(4.95, dyy + 0.45, 1.35) + (0.7, "night"))
-    fb('g_a_dark', (5.2, dyy - 0.62, 0.42), (5.65, dyy - 0.2, 0.47)); fb('g_a_dark', (5.2, dyy - 0.66, 0.47), (5.65, dyy - 0.62, 0.92))
-    cyl(A + 'g_black', P(5.42, dyy - 0.41, 0.0), P(5.42, dyy - 0.41, 0.42), 0.03, 8)
-    # ceiling lamps (recessed, warm), a coat rack by the door
-    for (lx, ly) in ((2.0, 4.8), (6.8, 4.4), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
-        cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.58), 0.12, 12)
+    furnish(A, P, fb, soft, dyy, door_u, x1-x0)
+    # Trimmed downlights. The dining table has its own pendant.
+    for (lx, ly) in ((2.0, 4.8), (5.0, 1.6), (10.6, 6.0), (7.5, 7.4)):
+        cyl(A + 'g_t_brass', P(lx, ly, 3.554), P(lx, ly, 3.58), 0.148, 20)
+        cyl(A + 'g_a_lampw', P(lx, ly, 3.55), P(lx, ly, 3.554), 0.12, 12)
         LAMPS_IN.append(P(lx, ly, 3.3) + (1.0,))      # ("towerlight" 2026-12-14: on by day too - the flat was a cave by day)
     # A WINDOW'S SKY LIGHT ("towerlight" 2026-12-14): a soft spot (`sky`: by day, the sky's hue, half a metre round) 40 cm
     # inside the middle of each of the five bays, aimed into the room and down - the sky seen through the glass
@@ -770,18 +764,24 @@ def write_inside(f):
 
 def tower_preview(out_dir):
     """Pictures of the inside with Blender's workbench (TOWER_PREVIEW=<folder>), to look at before the game is run."""
-    col = {'g_t_marble': (0.8, 0.78, 0.72), 'g_t_stone': (0.2, 0.2, 0.19), 'g_t_brass': (0.8, 0.6, 0.25), 'g_l_panel': (0.55, 0.56, 0.58), 'g_l_mirror': (0.75, 0.8, 0.85),
-           'g_h_carpet': (0.1, 0.12, 0.2), 'g_h_wall': (0.8, 0.76, 0.68), 'g_a_floor': (0.6, 0.45, 0.3), 'g_a_wall': (0.9, 0.87, 0.8), 'g_a_wood': (0.5, 0.36, 0.22), 'g_a_dark': (0.06, 0.07, 0.08),
-           'g_a_linen': (0.92, 0.91, 0.88), 'g_a_blanket': (0.2, 0.26, 0.36), 'g_a_rug': (0.42, 0.36, 0.3), 'g_a_sofa': (0.3, 0.33, 0.36), 'g_a_lampw': (1.0, 0.8, 0.5), 'g_light': (1, 1, 0.95), 'g_key': (0.52, 0.51, 0.49),
-           'g_glass': (0.5, 0.65, 0.7), 'g_black': (0.03, 0.03, 0.03), 'g_metal': (0.5, 0.52, 0.54), 'g_lcd': (0.3, 0.6, 0.9), 'g_ceiling': (0.85, 0.85, 0.83), 'g_wood': (0.5, 0.36, 0.22),
-           'g_t_onyx': (1.0, 0.7, 0.35), 'g_t_frame': (0.26, 0.21, 0.15), 'g_t_leather': (0.2, 0.12, 0.08), 'g_t_rug': (0.3, 0.07, 0.06), 'g_t_window': (0.12, 0.2, 0.28), 'g_t_spandrel': (0.08, 0.1, 0.12)}
+    # Hide the unshaded export copies before drawing the coloured preview.
+    bpy.data.collections['tower'].hide_render = True
     sc = bpy.context.scene
+    col = {}
+    with open(os.path.join(OUT, 'place.pkg'), encoding='utf-8') as pkg:
+        for line in pkg:
+            fields = line.split()
+            if fields[:1] == ['material']:
+                col[fields[1]] = tuple(map(float, fields[3:6]))
     for g, v in G.items():
-        if not v or g in ('g_ceiling', 'hall.g_ceiling', 'g_glass'): continue           # (ceilings and glass off: the camera looks in)
+        if not v or g in ('g_ceiling', 'g_glass'): continue
         me = bpy.data.meshes.new(g)
         me.from_pydata([tuple(p) for p, n, uv in v], [], [(i, i + 1, i + 2) for i in range(0, len(v), 3)]); me.update()
         ob = bpy.data.objects.new(g, me); sc.collection.objects.link(ob)
-        m = bpy.data.materials.new(g); c = col.get(g.split('.')[-1], (0.6, 0.6, 0.6)); m.diffuse_color = (c[0], c[1], c[2], 1.0); me.materials.append(m)
+        m = bpy.data.materials.new(g)
+        c = col.get(g, col.get(g.split('.')[-1], (0.6, 0.6, 0.6)))
+        m.diffuse_color = (*c, 1.0)
+        me.materials.append(m)
     sc.render.engine = 'BLENDER_WORKBENCH'
     sh = sc.display.shading; sh.light = 'STUDIO'; sh.color_type = 'MATERIAL'; sh.show_cavity = True; sh.show_backface_culling = True
     sc.render.resolution_x, sc.render.resolution_y = 1280, 720

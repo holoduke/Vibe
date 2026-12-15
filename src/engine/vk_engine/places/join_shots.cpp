@@ -11,6 +11,7 @@
 // patches' corners in the picture. The camera is the held one (run with VIBE_TEST_HOLD, as run.sh does); the run
 // ends after the last picture. tools/dev/joins.sh runs the four lights and prints the table.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/join_shots.h"

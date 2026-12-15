@@ -165,12 +165,11 @@ void World::Impl::step_car(Agent& c, float dt) {
         //  world stops it - car_slide::slide_blocked; on its lane the driver steers along it while he brakes - steer_back)
         const int n = std::clamp(int(std::ceil(glm::length(c.knock) * dt / 0.3f)), 1, 12);
         const float h = dt / float(n);
-        const bool old = car_slide::crash_old();
         for (int k = 0; k < n && (glm::dot(c.knock, c.knock) > 1e-4f || std::abs(c.knock_w) > 1e-3f); ++k) {
             const glm::vec3 p0 = c.pos; const float y0 = c.yaw;
             c.pos.x += c.knock.x * h; c.pos.z += c.knock.y * h;
             c.yaw = wrap_pi(c.yaw + c.knock_w * h);
-            if (!old && (c.cs == Cruise || c.cs == Approach)) {
+            if (c.cs == Cruise || c.cs == Approach) {
                 glm::vec3 lp; glm::vec2 lf;
                 if (lane_at(c, c.s, lp, lf, 0.0f)) c.yaw = wrap_pi(car_slide::steer_back(c.yaw, yaw_of(lf), c.knock_w, c.knock_loose, h));
             }
@@ -183,7 +182,7 @@ void World::Impl::step_car(Agent& c, float dt) {
             const bool held = c.crash_hold > 0.0f;
             const bool guard_stops = space && !space->may_move(vs_box_of(c), &blk, [held](const VBox& o) { return held && vs_sys(o.key) == VSys::Player; });
             if (held) { ++g_crash_pieces; if (guard_stops) ++g_crash_stops; }      // (counted for the engine's VIBE_LOG_CRASH4 trace: crash_slide_counts)
-            if (guard_stops || (!old && (car_slide::slide_blocked(solid, p0, f0, c.pos, f1) || car_slide::kerb_blocked(ground_h, p0, f0, c.pos, f1)))) {      // (2026-12-13: nor up a kerb or a bank - kerb_blocked)
+            if (guard_stops || ((car_slide::slide_blocked(solid, p0, f0, c.pos, f1) || car_slide::kerb_blocked(ground_h, p0, f0, c.pos, f1)))) {      // (2026-12-13: nor up a kerb or a bank - kerb_blocked)
                 c.pos = p0; c.yaw = y0; c.knock = glm::vec2(0.0f); c.knock_w = 0.0f;
             }
             const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));

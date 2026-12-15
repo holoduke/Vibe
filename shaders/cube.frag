@@ -307,6 +307,8 @@ float g_gp_rock_above = 1e9;
 float g_gp_share = 0.0;          // the ground's share at the pixel (its roughness)
 float g_rf_rough = 1.0;          // a rock formation's detail roughness close by (x the surface's)
 void main() {
+    gp_dx = dFdx(vWorldPos.xz) * 0.45;
+    gp_dy = dFdy(vWorldPos.xz) * 0.45;
 #ifdef VIBE_PART_BATCH
     part_batch_load(vPartInst);
     if (part_lod_dither_drop(vPartInst, gl_FragCoord.xy)) discard;      // (a level cross-fade: part_batch.glsl)
@@ -837,17 +839,18 @@ void main() {
     // (with the paste on - ground_paste.glsl, below - the soil and the shade are its; the moss stays here)
     bool gp_on = gfx.paste.x > 0.5;
     if (g_veg_solid) {
-        float gh = textureLod(u_heightmap_full, vWorldPos.xz / 2048.0 + 0.5, 0.0).r;
-        float above = vWorldPos.y - gh;
+        float above;
+        if (!gp_on) above = vWorldPos.y - textureLod(u_heightmap_full, vWorldPos.xz / 2048.0 + 0.5, 0.0).r;
         if (gp_on) {
+            float zone = gp_zone(cam_dist);
             GpGround gg = gp_ground(vWorldPos, 1e9);
             above = gg.above;
-            if (above < 1.8) {
+            if (above < max(1.5, gp_reach(zone))) {
                 bool  rock = int(vUv.y + 0.5) == 4;
                 float n1 = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
                 float n3 = tnoise(vWorldPos.xz * 1.9 + vWorldPos.y * 1.3 + 4.0);
                 float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-                g_gp_share = gp_paste(albedo, N, vWorldPos, normalize(vNormal), clamp(lum * 3.0, 0.0, 1.0), cam_dist, gg, rock, 0.55);
+                g_gp_share = gp_paste(albedo, N, vWorldPos, n1, clamp(lum * 3.0, 0.0, 1.0), cam_dist, zone, gg, rock, 0.55);
                 float moss_w = (1.0 - smoothstep(0.10, rock ? 0.95 : 1.50, above)) * smoothstep(0.42, 0.74, n3) *
                                (rock ? smoothstep(0.15, 0.80, N.y) : 0.65);
                 albedo = mix(albedo, vec3(0.070, 0.105, 0.038) * mix(0.8, 1.25, n1), moss_w * 0.62 * (1.0 - g_gp_share));
@@ -880,10 +883,11 @@ void main() {
     if (!is_terrain && !veg_imp && !g_veg_solid && (gp_on || g_gp_self_rock) && cam_dist < 1600.0 &&
         !is_foliage_px && int(vTexParams.y - 0.5) != -8 && int(vTexParams.y - 0.5) != -7 && int(vTexParams.y - 0.5) != -9 && vTexParams.w > -0.5) {
         vec3 Ngp = normalize(vNormal);
-        GpGround gg = gp_ground(vWorldPos, g_gp_rock_above);
-        float reach = gfx.paste.w + 2.9 * clamp((cam_dist - 500.0) * 0.002, 0.0, 1.0) + 0.8;
-        bool  built = !g_gp_self_rock;
-        if (gg.above < reach && (!built || Ngp.y < 0.7)) {
+        bool built = !g_gp_self_rock;
+        float zone = gp_zone(cam_dist);
+        GpGround gg = GpGround(1e9, vec2(0.0), 0);
+        if (!built || Ngp.y < 0.7) gg = gp_ground(vWorldPos, g_gp_rock_above);
+        if (gg.above < gp_reach(zone)) {
             bool indoor = false;
             if (built) {
                 rayQueryEXT rq;
@@ -909,7 +913,8 @@ void main() {
                     vec3 ref = use_albedo ? textureLod(u_albedo[clamp(albedo_idx_raw, 0, kTextureCount - 1)], vec2(0.5), 12.0).rgb * vColor : vColor;
                     mh = clamp(0.5 * dot(albedo, vec3(0.333)) / max(dot(ref, vec3(0.333)), 1e-3), 0.0, 1.0);
                 }
-                g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, Ngp, mh, cam_dist, gg, g_gp_self_rock, built ? 0.78 : 0.62));
+                float fine = tnoise(vWorldPos.xz * 3.1 + vWorldPos.y * 2.3);
+                g_gp_share = max(g_gp_share, gp_paste(albedo, N, vWorldPos, fine, mh, cam_dist, zone, gg, g_gp_self_rock, built ? 0.78 : 0.62));
             }
         }
     }

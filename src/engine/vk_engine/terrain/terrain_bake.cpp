@@ -24,6 +24,7 @@
 // Setting: rt_.terrain_bake (VIBE_TERRAIN_BAKE=0|1). VIBE_LOG_TERRAIN_BAKE=1 logs what is drawn.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/terrain_bake.h"
@@ -332,7 +333,7 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
     group();
     const float q[] = { d.water_params.x, d.water_params.y, std::floor(d.ripple_info.z), d.globe_info.x, d.globe_info.w,
                         std::round(d.season.x * 64.0f), std::round(d.season.y * 64.0f), std::round(d.season.z * 64.0f), std::round(d.season.w * 64.0f),
-                        d.viewport.w, float(int(d.rm_perf.x) & (2 | 64 | 128 | 3840 | 4096 | 8192 | 16384 | 65536)), d.rm_perf.w,
+                        d.viewport.w, d.rm_perf.normal_px,
                         float(rt_.terrain_raymarch_octaves), float(rt_.terrain_raymarch_normal_octaves),
                         // (the formula's distances grow with the camera's height over the water - in steps
                         //  here: read to the last digit they changed every frame of a drive over a hill, and
@@ -340,8 +341,10 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
                         rt_.terrain_raymarch_lod_near_m, rt_.terrain_raymarch_lod_far_m, kbake_steps ? std::round(std::log2(std::max(rm_air_lod_k_, 1.0f)) * 2.0f) : 0.0f,
                         float(rt_.terrain_raymarch_lod_min_octaves), float(globe::chart_serial()), rt_.textures_enabled ? 1.0f : 0.0f };
     add(q, 9 * sizeof(float)); group();
-    add(q + 9, 3 * sizeof(float)); group();
-    add(q + 12, sizeof(q) - 12 * sizeof(float)); group();
+    const int flags = d.rm_perf.flags & (2 | 64 | 128 | 3840 | 4096 | 8192 | 16384 | 65536);
+    add(&flags, sizeof(flags));
+    add(q + 9, 2 * sizeof(float)); group();
+    add(q + 11, sizeof(q) - 11 * sizeof(float)); group();
     // (the height factor is not in the hash: what it changes - each level's octaves - is followed level by level,
     //  engine/bake_octaves.h; update_terrain_bake draws a level whose count changed again in place)
     {
@@ -351,7 +354,7 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
         in.octaves = rt_.terrain_raymarch_octaves; in.normal_octaves = rt_.terrain_raymarch_normal_octaves;
         in.min_octaves = rt_.terrain_raymarch_lod_min_octaves;
         in.t0 = std::min(3.2f, TerrainBakeState::kTexel0 * float(render_extent_.height) / 1.68f);      // (= update_terrain_bake's S.t0)
-        in.pixel = d.viewport.w; in.normal_px = d.rm_perf.w;
+        in.pixel = d.viewport.w; in.normal_px = d.rm_perf.normal_px;
         const auto key = bake_octaves::key<TerrainBakeState::kLevels>(in);
         for (int l = 0; l < TerrainBakeState::kLevels; ++l)
             tb_->okey_now[l] = { key[size_t(3 * l)], key[size_t(3 * l + 1)], key[size_t(3 * l + 2)] };
@@ -593,8 +596,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             b[i].srcAccessMask = from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT;
             b[i].dstAccessMask = to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? (VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT) : VK_ACCESS_SHADER_READ_BIT;
         }
-        // (the vertex stage too: the patch terrain's vertices read the arrays - terrain_geo_disp.glsl, 2026-12-12)
-        const VkPipelineStageFlags fs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        const VkPipelineStageFlags fs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, co = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         vkCmdPipelineBarrier(cmd, from == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs,
                              to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ? co : fs, 0, 0, nullptr, 0, nullptr, 3, b);
     };
@@ -612,7 +614,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         }
         vkCmdPipelineBarrier(cmd, ss, ds, 0, 0, nullptr, 0, nullptr, 3, b);
     };
-    const VkPipelineStageFlags kFs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, kCs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,      // (+ vertex: terrain_geo_disp.glsl)
+    const VkPipelineStageFlags kFs = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, kCs = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                                kCo = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     if (!S.bc) barrier(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     else ibar(S.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT, kFs | kCs, kCs);

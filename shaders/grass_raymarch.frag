@@ -792,8 +792,8 @@ void main() {
     // Skip the open air (raymarched terrain, settings 'low-resolution march first'): the
     // nearest of the four blocks round this pixel says where a ray first comes near the
     // ground. Nothing nearer than that can be a blade.
-    if ((int(scene.rm_perf.x) & 1) != 0 && pc.emissive.x < 0.5) {
-        vec4 g4 = textureGather(u_march_lo, gl_FragCoord.xy / (scene.rm_perf.y * vec2(textureSize(u_march_lo, 0))), 1);
+    if ((scene.rm_perf.flags & 1) != 0 && pc.emissive.x < 0.5) {
+        vec4 g4 = textureGather(u_march_lo, gl_FragCoord.xy / (scene.rm_perf.march_div * vec2(textureSize(u_march_lo, 0))), 1);
         float tg = min(min(g4.x, g4.y), min(g4.z, g4.w));
         if (tg > 1e8) discard;
         if (tg > 0.5) t = max(t, tg - 0.3);

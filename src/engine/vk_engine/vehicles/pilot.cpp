@@ -28,6 +28,7 @@
 // VIBE_TEST_PILOT_CAM=1 the view from behind; VIBE_PILOT_EYE=<x>,<y>,<z> the eye in the aircraft's frame
 // (right, up, ahead of its middle); VIBE_LOG_PILOT=1.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/flight_model.h"

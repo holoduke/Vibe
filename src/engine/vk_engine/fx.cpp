@@ -19,6 +19,7 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
@@ -1412,75 +1413,6 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         }
     }
 
-    // Rain: streaks in a box that travels with the camera. Stateless - each
-    // streak's position is a hash, advanced by time along the fall velocity
-    // and wrapped into the box in WORLD space, so drops keep falling where
-    // they were when the camera moves. Drawn with the droplet shader.
-    // Snow uses the same streaks: slow, short, wider, drifting.
-    // (2026-12-13: RAIN is drawn on the GPU now - rain_gpu_params / rain.vert, lit by the lamps round it;
-    //  2026-12-14: the snow too - this CPU path is left for VIBE_OLD_RAIN only)
-    static const bool old_rain = std::getenv("VIBE_OLD_RAIN") != nullptr;      // VIBE_OLD_RAIN=1: the CPU streaks (unlit by lamps) instead of the GPU rain - a before / after picture
-    if (old_rain && (env_->rain > 0.01f || env_->snowfall > 0.01f) && !(rt_.water_enabled && eye.y < rt_.water_level)) {
-        const bool snowing = env_->snowfall > env_->rain;
-        const glm::vec3 box(20.0f, 14.0f, 20.0f);
-        // The wind leans the rain, but only so far: at storm wind speeds it
-        // used to travel more sideways than down (20 degrees at most now).
-        glm::vec3 drift = glm::vec3(wind_vel_.x, 0.0f, wind_vel_.z) * (snowing ? 0.10f : 0.22f);
-        const float drift_max = snowing ? 1.1f : 3.3f;
-        if (const float dl = glm::length(drift); dl > drift_max) drift *= drift_max / dl;
-        const glm::vec3 fall = drift + glm::vec3(0.0f, snowing ? -1.5f : -9.2f, 0.0f);
-        const glm::vec3 fdir = glm::normalize(fall);
-        const int n = int(5200.0f * std::max(env_->rain, 0.85f * env_->snowfall));
-        const float tr = static_cast<float>(std::fmod(glfwGetTime(), 600.0));
-        // Every streak owns six vertices at a fixed offset and its random
-        // numbers depend only on its index, so the workers fill disjoint
-        // ranges of the vertex array directly (no shared state, no insert).
-        // (not under a roof: the streaks that would fall inside a shelter are left out)
-        std::vector<Shelter> roofs;
-        shelters_near(eye, 30.0f, roofs, 8);
-        const size_t rain_base = spray.v.size();
-        spray.v.resize(rain_base + size_t(n) * 6);
-        Vertex* const rain_out = spray.v.data() + rain_base;
-        jobs::parallel_for(n, 1024, [&](int i_begin, int i_end) {
-        CPU_SCOPE("+rain-job");
-        for (int i = i_begin; i < i_end; ++i) {
-            uint32_t hs = (uint32_t(i) + 1u) * 0x9E3779B9u;
-            hs ^= hs >> 16; hs *= 0x7FEB352Du; hs ^= hs >> 15; hs |= 1u;
-            auto h01 = [&hs]() { hs ^= hs << 13; hs ^= hs >> 17; hs ^= hs << 5; return float(hs & 0xFFFFFF) / 16777216.0f; };
-            Vertex* const o = rain_out + size_t(i) * 6;
-            const glm::vec3 b(h01(), h01(), h01());
-            const float spd = 0.85f + 0.3f * h01();
-            glm::vec3 w = b * box + fall * (tr * spd);
-            // wrap around the eye
-            glm::vec3 rel = w - eye;
-            rel -= box * glm::floor(rel / box + 0.5f);
-            glm::vec3 p = eye + rel;
-            if (snowing) p += glm::vec3(std::sin(tr * 1.3f + b.x * 40.0f), 0.0f, std::cos(tr * 1.1f + b.z * 40.0f)) * 0.10f;   // flutter
-            const float dist = glm::length(rel);
-            bool roofed = false;
-            for (const Shelter& s : roofs)
-                if (p.x > s.lo.x && p.x < s.hi.x && p.z > s.lo.y && p.z < s.hi.y && p.y < s.top) { roofed = true; break; }
-            if (dist < 0.6f || roofed) {   // too close to the lens, or under a roof: zero-area quad
-                const Vertex z{eye, glm::vec3(1.0f), {0.0f, 0.0f}};
-                for (int k = 0; k < 6; ++k) o[k] = z;
-                continue;
-            }
-            // Long streaks (a ~1/12 s exposure): thin short ones are averaged
-            // away by the temporal upscaler.
-            const float len = snowing ? 0.03f : 0.80f * spd;
-            const float wd = min_w(p, snowing ? 0.013f : 0.007f, 1.05f);
-            // sub-pixel streaks are drawn a pixel wide, proportionally fainter; fade at the box edge
-            float a = glm::clamp(0.007f / wd, 0.30f, 1.0f) * (snowing ? 1.0f : 0.60f);
-            a *= 1.0f - glm::smoothstep(7.5f, 10.0f, dist);
-            const glm::vec3 side = glm::normalize(glm::cross(fdir, eye - p)) * wd;
-            const glm::vec3 p0 = p - fdir * len;
-            const glm::vec3 one(1.0f);
-            Vertex q0{p0 - side, one, {0.0f, -1.0f}}, q1{p0 + side, one, {0.0f, 1.0f}};
-            Vertex q2{p + side, one, {a, 1.0f}},      q3{p - side, one, {a, -1.0f}};
-            o[0] = q0; o[1] = q1; o[2] = q2; o[3] = q0; o[4] = q2; o[5] = q3;
-        }
-        });
-    }
 
     // The rocket: exhaust, entry glow, smoke trail, the clouds round the pad (rocket.cpp).
     {
@@ -1585,7 +1517,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
 
     // (rain on the GPU: engine/rain_params.h; VIBE_NO_GPU_RAIN=1: none at all, to measure what it costs)
     static const bool no_gpu_rain = std::getenv("VIBE_NO_GPU_RAIN") != nullptr;
-    const RainGpu rain_gpu = (no_gpu_rain || std::getenv("VIBE_OLD_RAIN")) ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
+    const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
     const size_t n_smoke = smoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
         n_smoke + n_glow + n_flash + pwire.v.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;

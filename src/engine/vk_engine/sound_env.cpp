@@ -21,6 +21,7 @@
 // The numbers (how much each adds) are in this file's kXxx constants, set by reasoning and
 // the log (VIBE_LOG_SOUND_SPACE=1), not by ear.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sound_env.h"
 
 #include "engine/audio.h"

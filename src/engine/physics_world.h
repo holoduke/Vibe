@@ -449,6 +449,11 @@ public:
     // The vehicle's wheels do not stand on them. `key`: the same car has the same number.
     struct CarBody { uint32_t key = 0; glm::mat4 body{1.0f}; const StaticBox* boxes = nullptr; size_t n_boxes = 0; };
     void     vehicle_set_cars(const CarBody* cars, size_t count, float dt);
+    bool vehicle_has_pair() const;
+    void vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4]);
+    bool vehicle_start_pair(uint32_t key, const VehicleDesc& tune, const glm::mat4& body, glm::vec3 velocity,
+                            float yaw_rate, const std::vector<glm::vec3>* damage);
+    bool vehicle_in_pair(uint32_t key) const;
     // CRASHES ROUND 4 (2026-12-14, the cage-driven car only): the car `key` (given by vehicle_set_cars) is a body of finite
     // mass for `seconds` - the cage pushes it in every substep, equal and opposite, instead of meeting it as a wall (its
     // centre of mass `com`, its speed, its turning about +y; `body` its pose now). Meanwhile its body here is where the
@@ -456,6 +461,14 @@ public:
     bool     vehicle_car_crash(uint32_t key, float mass, float inertia, glm::vec3 com, glm::vec3 vel, float yaw_rate, const glm::mat4& body, float seconds, float half_w = 0.9f, float half_l = 2.2f, float zone = 0.0f, float com_h = 0.55f);      // (zone: how far it may give - its dent; 0: OtherBody's defaults)
     // What those cars were given since the last call: the change of speed and turning, and where they are now (their pose).
     struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; int contacts = 0; float crushed = 0.0f, zone = 0.0f; bool unload = false;
+                      struct SoftState {
+                          VehicleState motion{};
+                          std::vector<glm::vec3> nodes;
+                          std::vector<float> rest, point_load, beam_load;
+                          glm::vec3 skin_a{0.0f}, skin_b{0.0f};
+                          float strongest = 0.0f, slip = 0.0f;
+                      };
+                      std::shared_ptr<SoftState> soft;
                       float pitch = 0.0f, roll = 0.0f, wp = 0.0f, wr = 0.0f; bool lying = false;
                       float crush_a = 0.0f, crush_b = 0.0f; glm::vec3 at{0.0f}, n_in{0.0f}; float roll_contact = 0.0f, roll_trip = 0.0f, roll_kerb = 0.0f; float overlap = 0.0f; glm::vec3 fp0{0.0f}, fp1{0.0f}; };      // (round 6: the striker's and its crush - engine/crumple.h -, where the contact on it is and its way in: its dent is drawn so)      // (round 5: its tilt - engine/car_tilt.h)
     void     vehicle_take_car_pushes(std::vector<CarPush>& out);

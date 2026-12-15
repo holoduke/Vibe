@@ -18,6 +18,7 @@
 // flashlight_beam), so it is a clean cone at full resolution.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"

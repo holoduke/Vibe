@@ -7,6 +7,7 @@
 //   - world_render.cpp       (compute_frame_view + the raster render passes)
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/place_package.h"      // (the chapel: a place package)
 #include "engine/world_places.h"

@@ -14,6 +14,7 @@
 // VIBE_LOG_GROUND_FX=1 logs what is drawn and listed.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/ground_fx.h"
 #include "engine/globe.h"

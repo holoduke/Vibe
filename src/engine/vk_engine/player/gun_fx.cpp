@@ -1,6 +1,10 @@
 // Gunfire's look, the engine's side (gun_fx_api.h; numbers in engine/gun_fx.h). Muzzle flashes for every shot seen
 // (the player's, other players', armed NPCs'), their lights in the frame's light list, casings and muzzle smoke as GPU
 // particles, and a strike's flash / chips / dust on hard surfaces. Nothing here goes over the network.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <glm/gtc/matrix_transform.hpp>
 #include "engine/vk_engine/player/gun_fx_api.h"
 #include "engine/gpu_particles.h"
 #include "engine/impact_sparks.h"

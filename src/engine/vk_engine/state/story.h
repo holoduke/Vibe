@@ -2,9 +2,11 @@
 // Story scenes (vk_engine/story/story.cpp): their state. vk_engine.h knows only the name (story_); made on first
 // use. The rules and the file's grammar: game/story_seq.h, game/story_lizard.h; docs/ARCHITECTURE.md "Story and cutscenes".
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "anim/character_animator.h"   // (MpAvatar holds one: the seated player's drawn body)
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
+#include "game/hotel_arrival.h"
 #include "engine/weather_surface.h"
 #include "engine/carry_bag.h"
 
@@ -17,6 +19,7 @@ struct VulkanEngine::StoryState {
     game::story::Seq seq;
     std::string name;
     bool active = false;
+    game::story::HotelArrival arrival;
     float t = 0.0f;                     // the scene's clock (seconds)
     float preroll = 0.0f;               // black at t = 0 while the place streams in, before the clock runs
     bool ending = false; float end_k = 0.0f;
@@ -83,7 +86,7 @@ struct VulkanEngine::StoryState {
     std::vector<CastleMeshGpu> stone_proto;
     struct PropInst { int actor = -1; std::vector<CastleMeshGpu> parts[game::story::liz::kParts]; std::vector<CastleMeshGpu> stone; std::vector<CastleMeshGpu> rigid; bool drawn = false, tongue = false; };      // (rigid: a car, a shroud - placed once)
     // (part 2) a parked car - the game's saloon, whole, one part a material - and a covered shape on the ground (made in code)
-    std::vector<CastleMeshGpu> car_proto, shroud_proto;
+    std::vector<CastleMeshGpu> car_proto, jeep_proto, shroud_proto;
     std::vector<PropInst> props;
     // the ground round the stone (make_lizard.py pebbles.mesh; story_props_setup lays it): a model per zone, the parts as laid
     std::vector<std::vector<CastleMeshGpu>> dress_proto; std::vector<std::string> dress_names;

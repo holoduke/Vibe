@@ -23,6 +23,7 @@
 // SINGLE PLAYER. Nothing of this goes over the network: with other players in the session the circle says so and
 // does not arm.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"

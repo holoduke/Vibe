@@ -26,6 +26,7 @@
 // volume does not reach - outside its field (about 100 m round the smoke it holds) or with the volume off - and within kDustReach.
 // VIBE_DUST_SPRITES=1: the old way, every wheel's dust as particles (to compare).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/car_damage.h"
@@ -146,7 +147,6 @@ car_smoke::Engine engine_of(const std::string& dir) {
 }
 }  // namespace
 
-bool VulkanEngine::car_smoke_old() { static const bool old = std::getenv("VIBE_SMOKE_OLD") != nullptr; return old; }
 
 float VulkanEngine::car_exhaust_shimmer(const JeepState* c) const {
     auto it = g_fx.find(c);
@@ -156,7 +156,7 @@ float VulkanEngine::car_exhaust_shimmer(const JeepState* c) const {
 // One wheel of a car simulated here (jeep_marks): g the contact patch, axle / up the wheel's, v the
 // patch's velocity over the ground, hard: on asphalt or paving. Returns how hard it smokes (0..1).
 float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 axle, glm::vec3 up, glm::vec3 v, float dt, bool hard) {
-    if (dt <= 0.0f || w < 0 || w > 3 || (car_smoke_old() && hard)) return 0.0f;
+    if (dt <= 0.0f || w < 0 || w > 3) return 0.0f;
     CarFx& F = g_fx[&J];
     F.seen = frame_number_;
     const glm::mat4& B = J.st.body;
@@ -212,14 +212,16 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
         const car_smoke::DustOut du = car_smoke::dust_step(in, in.wet, gd.loose);
         if (du.mass > 0.01f) {
             glm::vec3 dpos, dvel;
-            car_smoke::dust_throw(fw, up, out, v, wheel_speed * way, J.wheel_radius, g, du.roll, du.slide, dpos, dvel);
-            const bool held = !dust_sprites_only() && smokevol::feed_dust(&J, dpos, g + up * J.wheel_radius, smokevol::spin_axis(fw, up), J.wheel_radius, v, dvel, du.mass, gd.color,
-                                                                          std::max(0.5f * J.wheel_width, 0.08f), wheel_speed * way / std::max(J.wheel_radius, 0.1f));
+            // A powered wheel can turn against a rollback on a slope.
+            const float dust_way = &J==jeep_ && physics_ && physics_->vehicle_is_cage() && std::abs(J.st.wheel_spin[w])>1.0f
+                ? (J.st.wheel_spin[w]<0 ? -1.0f : 1.0f) : way;
+            car_smoke::dust_throw(fw, up, out, v, wheel_speed * dust_way, J.wheel_radius, g, du.roll, du.slide, dpos, dvel);
+            const bool held = !dust_sprites_only() && smokevol::feed_dust(&J, dpos, g + up * J.wheel_radius, smokevol::spin_axis(fw, up)*dust_way, J.wheel_radius, v, dvel, du.mass, gd.color,
+                                                                          std::max(0.5f * J.wheel_width, 0.08f), wheel_speed / std::max(J.wheel_radius, 0.1f));
             if (!held && gpup::on() && glm::distance(g, glm::vec3(current_frame_view_.inv_view[3])) < kDustReach)
                 dust_particles(J.dust_acc[w], du, dpos, dvel, gd.color, g.y - 0.05f, dt);
         }
     }
-    if (car_smoke_old()) return 0.0f;
     const car_smoke::TyreOut o = car_smoke::tyre_step(F.tyre[w], in, dt, gpup::on() ? gpup::smoke_quality() : 0);
     if (o.rate <= 0.0f && o.spray <= 0.0f && o.mass <= 0.01f) return o.smoke;      // (mass without rate: a hot tyre that no longer slides still fumes into the volume)
     F.smoke_now = std::max(F.smoke_now, o.smoke);
@@ -325,7 +327,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
     const bool vol_on = smoke_volume_wanted();
     // (the eye: the picture's own - at the wheel the player's body is not where the view is)
     const glm::vec3 eye = frame_number_ > 2 ? glm::vec3(current_frame_view_.inv_view[3]) : player_.eye_position();
-    const int quality = gpup::on() && !car_smoke_old() ? gpup::smoke_quality() : 0;
+    const int quality = gpup::on() ? gpup::smoke_quality() : 0;
     static const bool log_on = std::getenv("VIBE_LOG_SMOKE") != nullptr;
     static const bool test_cold = std::getenv("VIBE_TEST_SMOKE_COLD") != nullptr;
     const bool cold = test_cold || env_->temp_c < 6.0f;
@@ -487,7 +489,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         }
         // ---- THE BOOST: an afterfire where it comes in, at each change of gear and where it is let go; while it
         //      pushes a short flame licks out of each pipe. (The blue glow at the tail it had is gone.)
-        const bool pop = !car_smoke_old() && (o.pop || (c->boosting && !F.boost_was) || (!c->boosting && F.boost_was));
+        const bool pop = (o.pop || (c->boosting && !F.boost_was) || (!c->boosting && F.boost_was));
         F.boost_was = c->boosting;
         if (pop && gpup::on()) {
             F.pop_t = 0.10f;
@@ -505,7 +507,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 gpup::emit(k);
             }
         }
-        if (c->boosting && gpup::on() && !car_smoke_old()) {
+        if (c->boosting && gpup::on()) {
             if (const uint32_t n = gpup::take_rate(F.flame_acc, 70.0f, dt)) {
                 for (int s = 0; s < 2; ++s) {
                     gpup::Burst b; b.kind = gpup::Flame; b.count = (n + uint32_t(s)) / 2u;
@@ -797,5 +799,5 @@ bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axl
 }  // namespace vibe::smokevol
 
 namespace vibe {
-float VulkanEngine::car_boost_view() const { return jeep_ && jeep_->driving && !car_smoke_old() ? glm::clamp(jeep_->boost_k, 0.0f, 1.0f) : 0.0f; }
+float VulkanEngine::car_boost_view() const { return jeep_ && jeep_->driving ? glm::clamp(jeep_->boost_k, 0.0f, 1.0f) : 0.0f; }
 }  // namespace vibe

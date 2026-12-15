@@ -17,6 +17,7 @@
 // moved; the result is copied into the texture at the start of a frame.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/cpu_prof.h"

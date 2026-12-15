@@ -23,6 +23,7 @@
 // VIBE_NO_LANDMARKS=1: none. VIBE_LANDMARK_AT=<x>,<z>: where (home coordinates). The log tells
 // where it stands.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/globe.h"
 #include "engine/log.h"

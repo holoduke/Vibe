@@ -51,6 +51,7 @@
 // w (the camera held 75 m short of the last bomb's impact, looking at it) - for test runs with
 // VIBE_TEST_PILOT; VIBE_AA_HUNT=1 every players' aircraft in the air is a target; VIBE_LOG_AIR=1 logs it all.
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/spacejets.h"

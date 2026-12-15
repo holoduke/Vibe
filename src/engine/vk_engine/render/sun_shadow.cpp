@@ -8,6 +8,7 @@
 // one TU. Methods stay as VulkanEngine members.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_pipelines.h"
 #include "engine/frustum.h"

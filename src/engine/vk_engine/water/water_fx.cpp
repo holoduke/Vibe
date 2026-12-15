@@ -12,6 +12,7 @@
 // the body is in open water).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/spacejets.h"

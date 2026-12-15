@@ -10,7 +10,7 @@ The cloud shadow pass now precedes vegetation and terrain. Cloud lighting and th
 
 | Saved setting | Enabled behavior | Reference |
 | --- | --- | --- |
-| `cloud_temporal` | Reproject sky and alternate 8×8 blocks. Refresh light less often during slow movement. | Full updates |
+| `cloud_temporal` | Blend reprojected sky where lighting and opacity agree. Refresh light less often during slow movement. | Full updates |
 | `terrain_extended` | Use patch depth up to 6,144 m and camera altitudes up to 4,800 m. | 1,500 m reach and 260 m altitude cutoff |
 | `terrain_height_cache` | Guide airborne patch refinement and open-air strides with five levels of height ranges. | Procedural checks without the hierarchy |
 | `terrain_water_grid` | Skip river or stream channel searches outside expanded segment bounds during terrain intersection. | Run the original searches |
@@ -37,7 +37,7 @@ Read `timings.csv` alongside the raw logs and per-frame traces. Wall-time percen
 
 ## Isolated cloud measurement
 
-On an M3 Pro via MoltenVK, a synthetic 640×360 static sky with a 512×512 sun shadow map gave these median GPU timestamp intervals over 16 measured frames after five warm-up frames. The intervals cover shadow, density, light, reprojection and view dispatches.
+Before the full sky update change, on an M3 Pro via MoltenVK, a synthetic 640×360 static sky with a 512×512 sun shadow map gave these median GPU timestamp intervals over 16 measured frames after five warm-up frames. The intervals cover shadow, density, light, reprojection and view dispatches.
 
 | Cumulus coverage | Full updates | Temporal updates | Mean absolute opacity difference |
 | --- | ---: | ---: | ---: |

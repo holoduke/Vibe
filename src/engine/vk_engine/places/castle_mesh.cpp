@@ -10,6 +10,7 @@
 // SPOM, corner softening, shell extrusion).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/vk_engine/state/environment.h"

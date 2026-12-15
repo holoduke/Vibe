@@ -160,30 +160,33 @@ void lab_bake(ivec3 id) {
     imageStore(out_field,id,vec4(clamp(mix(f,-.5,smoothstep(.456,.498,wall)),-.5,.5)));
 }
 
-// Home-space coordinates follow wind and remain continuous across chart changes.
-// Mirror decks, vary individual towers by cell, and warp the grid with tileable noise.
-float lab_shape(vec2 ho, float hp, float mapCov, float base, bool detail) {
+// Position a formation with one transform for the entire cell. Distorting
+// the horizontal lattice per sample can fold it over itself and turn a
+// single lobe into many parallel streaks. Detail belongs in the 3D field.
+float lab_shape(vec2 ho, float hp, float mapCov, float base, float detail) {
     vec2 grid = pc.shape0.xz + ho/(kShapePeriod*pc.params2.w);
-    vec2 tile = grid + .32*(noise3(vec3(grid.x,.3,grid.y)).rg-.5);
-    vec2 uv = fract(tile);
+    vec2 uv = fract(grid);
+    float stretch = 1.;
     if (blanket()) {
-        uv = 1.-abs(2.*uv-1.);
+        // Each tile spans a full deck, mirrored across its shared edge.
+        vec2 cellIndex = floor(grid) + floor((pc.wx_a.xy+pc.wx_a.zw)*(kWeatherCell/kShapePeriod));
+        uv = mix(uv, 1.-uv, greaterThan(mod(cellIndex,2.),vec2(.5)));
     } else {
-        vec2 key = floor(tile)-floor(pc.shape0.xz);
-        // The absolute weather lattice supplies variation without camera-relative seeds.
-        vec2 center = (key+.5-pc.shape0.xz)*(kShapePeriod/kWeatherCell);
+        vec2 center = (floor(grid)+.5-pc.shape0.xz)*(kShapePeriod/kWeatherCell);
         float r = hvalue(ivec2(pc.wx_a.xy),pc.wx_a.zw+center);
         if (r<.5) uv.x=1.-uv.x;
         if (r>.66) uv=uv.yx;
-        uv = .5+(uv-.5)*mix(1.0,1.38,r);
+        stretch = mix(1.,1.22,r);
+        uv = .5+(uv-.5)*stretch*max(span.x,span.z)/span.xz;
         if (any(greaterThan(abs(uv-.5),vec2(.5)))) return 0.;
     }
-    vec3 q = advect(world(vec3(uv.x,mix(.5-origin.y/span.y-.035,.98,hp),uv.y)));
+    float y = .5-origin.y/span.y-.035;
+    vec3 q = advect(world(vec3(uv.x,mix(y,.98,hp*stretch),uv.y)));
     vec3 halfCell = .5/vec3(textureSize(field,0));
     vec3 st = clamp(coord(q),halfCell,1.-halfCell);
     float d = textureLod(field,st,0.).r;
     if (d<-.33) return 0.;
-    if (detail && d<.39) d=boundary(q,d,true);
+    if (detail>0. && d<.39) d=mix(d,boundary(q,d,true),detail);
     d += .15*(base-.5)-.16*(1.-mapCov);
     return mask(d)*mapCov;
 }

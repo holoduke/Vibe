@@ -24,6 +24,7 @@
 // within 30 m of the eye) presses the key at those doors (`look`: the player's own key, at the door he looks at) two seconds after the start (VIBE_TEST_DOOR_AT=<seconds>: then; VIBE_TEST_DOOR_AGAIN=<seconds>: once more then); VIBE_TEST_DOOR_HOLD=1
 // no door shuts itself (a picture of a door with a closer, open); VIBE_NO_DOORS=1 none.
 #include "engine/vk_engine.h"
+#include "npc/npc.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/player_seat.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -310,6 +311,14 @@ void VulkanEngine::wdoor_tick(float dt) {
         // (a story scene's player actor on his feet - Ritler at the tower's doors: an automatic door opens for him as for the player)
         if (PlayerSeat ps; story_player_seat(ps)) { glm::vec3 v(0.0f); if (story_player_stands(v)) feet.push_back(ps.seat_pos + glm::vec3(0.0f, 0.9f, 0.0f)); }
         if (mp_) for (const auto& a : mp_->avatars) if (a.id != 0) feet.push_back(glm::vec3(a.model[3]));
+        // Story pedestrians also trip the hotel sliding doors.
+        if (story_active()) {
+            for (size_t i = npc::kMaxViews; i < npc_views_.size(); ++i) {
+                const auto& v = npc_views_[i];
+                if (!v.hidden && v.kind == npc::Kind::Person && v.pose == npc::Pose::Walk)
+                    feet.push_back(v.pos + glm::vec3(0,.9f,0));
+            }
+        }
         srv().step_doors(dt, &feet);
     }
     // the leaves near the eye: where they stand now, what they sound like

@@ -233,7 +233,7 @@
         // (cells 0.5 m and up, coarser with distance) whose rays do not see a parked car (mask 0x10; a standing car's
         // body is 0x03 - rt.cpp). The AO rays above (2 m, mask 0x02) do see it: the near field's visibility is applied
         // to the far field's light, as an irradiance cache with near-field AO does. VIBE_NO_NEAR_OCC=1 (rm_perf bit 524288): as before.
-        if (!((int(scene.rm_perf.x) & 524288) != 0)) gi_indirect *= mix(1.0, ao_rt, 0.85);
+        if (!((scene.rm_perf.flags & 524288) != 0)) gi_indirect *= mix(1.0, ao_rt, 0.85);
     }
 
     vec3 lin = vec3(0.0);

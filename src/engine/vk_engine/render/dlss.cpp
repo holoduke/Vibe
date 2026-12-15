@@ -10,6 +10,7 @@
 // source routing are shared with the FSR paths.
 
 #include "engine/vk_pipelines.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/upscale_inputs.h"
 #include "engine/vk_engine/state/streamline.h"

@@ -33,6 +33,7 @@
 // it at that speed, 40 by default; cam 1: the eye put 7 m beside the wall looking at it - a still camera for pictures).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/roadside_break.h"
 #include "engine/vk_engine/state/jeep.h"

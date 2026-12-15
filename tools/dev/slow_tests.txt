@@ -23,3 +23,23 @@ race: four AI drivers race three laps
 npc: fifty minutes at a side road's mouth
 car show world: a busy hour on the road
 car show world: the commuters' day
+npc: a car only ever drives
+brain world: what is shown of a car never jumps
+npc: commuters whose home has a car park
+npc: commuters drive to work
+server: a crater exactly where the commuters turn
+server: a crater that takes the whole road
+a wall at 60 km/h: head-on
+bus: a place's riders walk the way given for it
+npc: whoever the views show in a car can be shot - in a car that stands too
+a T-bone between two cages: the struck car shoved and turned
+npc: nobody walks through a car or through somebody else
+brain world: commuters far from every player still drive to work and home - as many trips
+the bench: a car up each ramp at 55
+fetch: http against a server on 127.0.0.1 - a file
+roots: nothing of the roots flies off
+roadbake: a searched network written and read back is the same
+package levels: every shipped package is whole - files there
+ruts: what is drawn is what is felt - the GPU's sums from the very halves it reads
+the beach guests' cars: they stand in bays by day
+Fleet crash audit uses real body meshes and flags vehicles without a cage tune

@@ -9,6 +9,8 @@
 // and draws it with the ordinary mesh shader. The animator never touches the controller.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
@@ -1874,7 +1876,8 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
     // (a beach DAY guest - not the staff (bit 7), not the bar's (bit 3) - on his way home: the street's clothes; engine/beach_dress.h)
     const bool homeward = (dress & kDressStreet) && d == npc::Dress::Beach && (((person - 1u) & 0x88u) == 0u);
     const uint32_t women_pc = d == npc::Dress::Office ? 58u : d == npc::Dress::Civilian ? 48u : d == npc::Dress::Soldier ? 18u : d == npc::Dress::Beach ? 50u : 28u;
-    L.female = ((person * 2246822519u) >> 13) % 100u < women_pc;
+    const bool general = (dress & kDressGeneral) != 0;
+    L.female = !general && ((person * 2246822519u) >> 13) % 100u < women_pc;
     // (the beach bar's bartender is a woman: she has lines - assets/world/tideline.dialog, people/talk.cpp. Bits 7 + 3 of the look byte)
     if (d == npc::Dress::Beach && (((person - 1u) & 0x88u) == 0x88u)) L.female = true;
     L.head = r.pick(kPeopleFirstWoman);
@@ -1932,6 +1935,11 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
     default: L.outfit = r.chance(0.6f) ? 3 : 5; break;
     }
     if (L.outfit == 5) { top = kJacket[r.pick(5)]; bottom = kTrousers[r.pick(4)]; }
+    if (general) {
+        L.outfit = 5;
+        L.gear = 0;
+        top = bottom = glm::vec3(.029f, .039f, .064f);
+    }
     // the unit's shade: woodland as painted, a little faded or darker from one issue to the next
     const float fade = r.range(-0.08f, 0.12f);
     L.row[2] = glm::vec4(glm::vec3(1.0f + fade, 1.0f + fade * 0.9f, 1.0f + fade * 0.6f), beard);
@@ -2050,7 +2058,7 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
     //  MetaHuman when the cast has somebody for them - mode 1 no longer half the civilians, office people and technicians; the
     //  paramedics, the workers and the police in UNIFORMS of the cast (engine/mh_people.h pick_uniform). The MakeHuman body stays
     //  the fallback: people_mh 0, no files, or nobody in the cast for a job.)
-    if (const int mode = g_mh_mode; mode > 0) {
+    if (const int mode = g_mh_mode; mode > 0 && !general) {
         const uint32_t lk = (person - 1u) & 0xFFu;
         const bool staff = d == npc::Dress::Beach && (lk & 0x80u) != 0, talker = staff && (lk & 0x08u) != 0;
         const uint32_t place = d == npc::Dress::Beach ? (staff ? mhp::kBeachStaff : mhp::kBeach)

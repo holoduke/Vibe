@@ -4,6 +4,8 @@
 // line; vec3 fields use space-separated triples.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/settings_io.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/state/environment.h"

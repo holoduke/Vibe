@@ -8,6 +8,7 @@
 // the vegetation pipelines and veg.vert (the instance is found through a
 // slot in the vegetation "visible" list reserved for each clustered rock).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/cache_dir.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/internal.h"

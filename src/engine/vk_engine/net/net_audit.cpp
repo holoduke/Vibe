@@ -18,6 +18,7 @@
 //             sky     hour of the day, the weather type, the nine weather amounts
 //             world   craters, bodies lying, flights (field jets and all), players' cars: place of the first three
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/medic.h"

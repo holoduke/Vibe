@@ -31,6 +31,7 @@
 // every 2 s what is loaded, what was drawn and what it cost. VIBE_NO_OBJECTS=1: none.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
 #include "engine/vk_engine/part_lod.h"

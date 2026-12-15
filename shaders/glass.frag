@@ -71,6 +71,10 @@ vec4 lens(vec2 uv) {
     // in a little more toward the rim (the curve of the glass)
     vec4 cc = pc.prev_mvp * vec4(c, 1.0);
     vec2 uv_c = cc.w > 1e-4 ? (cc.xy / cc.w) * 0.5 + 0.5 : uv;
+    // The local HUD is centred in output pixels. Use that same centre
+    // for both render resolutions, easing out of the model-space overlay.
+    vec2 hudPx = (uv - .5) / max(fwidth(uv), vec2(1e-7));
+    uv_c = mix(uv_c, vec2(.5), aim);
     float mag = mix(1.0, max(pc.grass_params.y, 1.0), aim);
     vec2 uv_s = uv_c + (uv - uv_c) / mag * (1.0 - 0.07 * rr * rr);
     uv_s = clamp(uv_s, vec2(0.001), vec2(0.999));
@@ -97,6 +101,7 @@ vec4 lens(vec2 uv) {
         vec3 e2 = cross(ax, e1);
         vec2 q = vec2(dot(d, e1), dot(d, e2)) / R;
         float px = max(length(dFdx(q)), length(dFdy(q)));
+        q = mix(q, dFdx(q) * hudPx.x + dFdy(q) * hudPx.y, aim);
         float w = max(0.010, px * 0.9);
         vec2 aq = abs(q);
         float ln = 0.0;
@@ -110,17 +115,17 @@ vec4 lens(vec2 uv) {
         vec3 glow = max(pc.color.rgb, vec3(0.02)) / max(max(pc.color.r, pc.color.g), max(pc.color.b, 0.02));
         col = mix(col, glow * 2.6, ln * (0.25 + 0.75 * aim) * (1.0 - smoothstep(0.80, 0.86, rr)));
     }
-    // a sight's dot (grass_params.z = 2; only after the upscaler: the model's own glowing part is
-    // then left out - props.cpp sight_dot): the lit tip on the lens's axis (color.a: how far along
-    // it from the lens's centre), seen through the glass - enlarged with it about its centre.
+    // The local dot transitions from the model to the same HUD anchor
+    // as the cross, in both the native and post-upscale passes.
     // grass_params.w: its angular radius; color.rgb: its light.
     if (pc.grass_params.z > 1.5) {
         vec3 fwd = normalize(c + ax * pc.color.a);
         vec3 dv = P / max(dist, 1e-5);
         vec3 cd = normalize(c);
         dv = normalize(cd + (dv - cd) / mag);
-        float a = length(cross(dv, fwd)) * step(0.0, dot(dv, fwd));
+        vec3 offset = dv - fwd;
         float px = max(length(dFdx(dv)), length(dFdy(dv)));
+        float a = length(mix(offset, dFdx(dv) * hudPx.x + dFdy(dv) * hudPx.y, aim));
         float r = max(pc.grass_params.w, px * 0.8);
         float core = 1.0 - smoothstep(r - px * 0.5, r + px * 0.5, a);
         vec3 dc = max(pc.color.rgb, vec3(0.0)) / max(max(pc.color.r, pc.color.g), max(pc.color.b, 0.02));

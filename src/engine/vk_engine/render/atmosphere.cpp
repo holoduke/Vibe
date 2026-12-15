@@ -11,6 +11,7 @@
 // storage targets here and sampled textures in compose.frag.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/fog.h"
@@ -652,21 +653,18 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
 // render extents are scaled down to the old pixel budget.
 void VulkanEngine::ensure_cloud_target() {
     if (!cloud_->pipeline || !cloud_->img.image) return;
-    uint32_t w = std::max(16u, render_extent_.width), h = std::max(16u, render_extent_.height);
+    // VIBE_CLOUD_RES=<0.25..1> retains its explicit internal-resolution override.
+    static const char* e = std::getenv("VIBE_CLOUD_RES");
+    const double detail = e ? std::atof(e) : double(rt_.cloud_res);
+    const bool lab = cloud_->lab_available && rt_.cloud_lab > 0 && !e;
+    const auto target = lab ? swapchain_extent_ : render_extent_;
+    uint32_t w = render::cloud_side(render_extent_.width, target.width, detail);
+    uint32_t h = render::cloud_side(render_extent_.height, target.height, detail);
     const double budget = double(kCloudW) * double(kCloudH);
     if (double(w) * double(h) > budget) {
         const double k = std::sqrt(budget / (double(w) * double(h)));
         w = std::max(16u, uint32_t(double(w) * k));
         h = std::max(16u, uint32_t(double(h) * k));
-    }
-    // The layer smaller than the picture (settings 'cloud_res', 0.5 = half a side: a quarter of the rays).
-    // Clouds have no sharp detail and the sky fill reads the layer with a linear filter, so this is the
-    // cheapest quarter of the sky's cost there is. VIBE_CLOUD_RES=<0.25..1>: the same for one run (test hook).
-    {
-        static const char* e = std::getenv("VIBE_CLOUD_RES");
-        const double s = glm::clamp(e ? std::atof(e) : double(rt_.cloud_res), 0.25, 1.0);
-        w = std::max(16u, uint32_t(double(w) * s + 0.5));
-        h = std::max(16u, uint32_t(double(h) * s + 0.5));
     }
     if (w == cloud_->w && h == cloud_->h) return;
     wait_gpu_frames_idle();

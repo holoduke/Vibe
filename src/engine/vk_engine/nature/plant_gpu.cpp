@@ -11,6 +11,7 @@
 // The plants' shadow map (clutter_shadow.cpp) still uses the CPU cells: it
 // is drawn from the light, which this camera-side selection knows nothing of.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/veg_lod.h"
 #include "engine/vk_engine/state/plant_gpu.h"
@@ -20,6 +21,7 @@
 #include "engine/vk_initializers.h"
 #include "engine/log.h"
 #include "engine/cpu_prof.h"
+#include "engine/jobs.h"
 #include "engine/terrain.h"
 
 #include <algorithm>
@@ -646,6 +648,57 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         // node worked out only when it first comes into the window (each costs the CPU's continent
         // field: a frame's whole grid at once would be ~a millisecond).
         const int SB = ScatterSet::kPlantSpecies + kGrassKinds * kGrassParams;
+        // Only this job owns the hard-ground rows. The frame thread fills
+        // sea, crater, flora and vehicle rows until the buffer upload.
+        jobs::Group hard;
+        const bool at_home = globe::current().home;
+        jobs::run(hard, [&, at_home] {
+            CPU_SCOPE("+pl-hard");
+            const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
+            constexpr float kReach = 70.0f;
+            std::vector<std::pair<float, glm::vec4>> rects;
+            auto rect = [&](float x0, float z0, float x1, float z1, float m) {
+                const glm::vec2 q = glm::clamp(e2, glm::vec2(x0, z0), glm::vec2(x1, z1));
+                const float d = glm::distance(q, e2);
+                if (d < kReach) rects.push_back({ d, glm::vec4(x0 - m, z0 - m, x1 + m, z1 + m) });
+            };
+            if (at_home) {
+                for (const glm::vec4& c : home_grass_cuts_) rect(c.x, c.y, c.z, c.w, 0.0f);
+                for (const DrivePad& p : drive_pads_) rect(std::min(p.x0, p.x1), std::min(p.z0, p.z1), std::max(p.x0, p.x1), std::max(p.z0, p.z1), 0.3f);
+                for (const Shelter& r : shelters_) rect(std::min(r.lo.x, r.hi.x), std::min(r.lo.y, r.hi.y), std::max(r.lo.x, r.hi.x), std::max(r.lo.y, r.hi.y), 0.1f);
+            }
+            std::sort(rects.begin(), rects.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            const int nr = std::min(int(rects.size()), kHardRects);
+            const int H0 = SB + kSeaRows + kCraterRows + kCarRows;
+            for (int i = 0; i < nr; ++i) spec[H0 + 1 + i] = rects[size_t(i)].second;
+            std::vector<std::pair<float, std::pair<glm::vec4, float>>> caps;
+            if (at_home && highway::ready()) {
+                std::vector<int> lines;
+                for (int li = 0; li < highway::line_count(); ++li) lines.push_back(li);
+                { int loop = -1, access = -1; highway::track_lines(loop, access); for (int li : { loop, access, highway::track_pit_line() }) if (li >= 0) lines.push_back(li); }
+                for (int li : lines) {
+                    const std::vector<glm::vec3>& P = highway::line_points(li);
+                    const float k = highway::line_width(li);
+                    for (size_t i = 0; i + 1 < P.size(); ++i) {
+                        const glm::vec2 a(P[i].x, P[i].z), b(P[i + 1].x, P[i + 1].z), ab = b - a;
+                        const float t = glm::clamp(glm::dot(e2 - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
+                        const float dc = glm::distance(a + ab * t, e2);
+                        if (dc > kReach + 10.0f * k) continue;      // (the verge's edge is under 9.5 x the width class: the noise only for the near ones)
+                        const glm::vec2 m = 0.5f * (a + b);
+                        const float half = (road_surface::verge_edge(m.x, m.y) + 0.3f) * k;
+                        const float d = dc - half;
+                        if (d < kReach) caps.push_back({ d, { glm::vec4(a, b), half } });
+                    }
+                }
+            }
+            std::sort(caps.begin(), caps.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            const int nc = std::min(int(caps.size()), kHardCaps);
+            for (int i = 0; i < nc; ++i) {
+                spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
+                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
+            }
+            spec[H0] = glm::vec4(float(nr), float(nc), 0.0f, 0.0f);
+        });
         const float tide = water_tide();
         const glm::vec2 sea_org = glm::vec2(std::floor(fv.eye_pos.x / kSeaStep) - float(kSeaN / 2 - 1), std::floor(fv.eye_pos.z / kSeaStep) - float(kSeaN / 2 - 1)) * kSeaStep;
         pg_->sea_near = false;
@@ -683,53 +736,6 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             }
             std::sort(near_c.begin(), near_c.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             for (const auto& c : near_c) { if (n_craters >= kCraterRows) break; spec[SB + kSeaRows + n_craters++] = glm::vec4(c.second.x, c.second.z, c.second.w, 0.0f); }
-        }
-        // (HARD GROUND near the eye: kHardRows above)
-        {
-            const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
-            constexpr float kReach = 70.0f;
-            std::vector<std::pair<float, glm::vec4>> rects;
-            auto rect = [&](float x0, float z0, float x1, float z1, float m) {
-                const glm::vec2 q = glm::clamp(e2, glm::vec2(x0, z0), glm::vec2(x1, z1));
-                const float d = glm::distance(q, e2);
-                if (d < kReach) rects.push_back({ d, glm::vec4(x0 - m, z0 - m, x1 + m, z1 + m) });
-            };
-            if (globe::current().home) {
-                for (const glm::vec4& c : home_grass_cuts_) rect(c.x, c.y, c.z, c.w, 0.0f);
-                for (const DrivePad& p : drive_pads_) rect(std::min(p.x0, p.x1), std::min(p.z0, p.z1), std::max(p.x0, p.x1), std::max(p.z0, p.z1), 0.3f);
-                for (const Shelter& r : shelters_) rect(std::min(r.lo.x, r.hi.x), std::min(r.lo.y, r.hi.y), std::max(r.lo.x, r.hi.x), std::max(r.lo.y, r.hi.y), 0.1f);
-            }
-            std::sort(rects.begin(), rects.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            const int nr = std::min(int(rects.size()), kHardRects);
-            const int H0 = SB + kSeaRows + kCraterRows + kCarRows;
-            for (int i = 0; i < nr; ++i) spec[H0 + 1 + i] = rects[size_t(i)].second;
-            std::vector<std::pair<float, std::pair<glm::vec4, float>>> caps;
-            if (globe::current().home && highway::ready()) {
-                std::vector<int> lines;
-                for (int li = 0; li < highway::line_count(); ++li) lines.push_back(li);
-                { int loop = -1, access = -1; highway::track_lines(loop, access); for (int li : { loop, access, highway::track_pit_line() }) if (li >= 0) lines.push_back(li); }
-                for (int li : lines) {
-                    const std::vector<glm::vec3>& P = highway::line_points(li);
-                    const float k = highway::line_width(li);
-                    for (size_t i = 0; i + 1 < P.size(); ++i) {
-                        const glm::vec2 a(P[i].x, P[i].z), b(P[i + 1].x, P[i + 1].z), ab = b - a;
-                        const float t = glm::clamp(glm::dot(e2 - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-                        const float dc = glm::distance(a + ab * t, e2);
-                        if (dc > kReach + 10.0f * k) continue;      // (the verge's edge is under 9.5 x the width class: the noise only for the near ones)
-                        const glm::vec2 m = 0.5f * (a + b);
-                        const float half = (road_surface::verge_edge(m.x, m.y) + 0.3f) * k;
-                        const float d = dc - half;
-                        if (d < kReach) caps.push_back({ d, { glm::vec4(a, b), half } });
-                    }
-                }
-            }
-            std::sort(caps.begin(), caps.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            const int nc = std::min(int(caps.size()), kHardCaps);
-            for (int i = 0; i < nc; ++i) {
-                spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
-                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
-            }
-            spec[H0] = glm::vec4(float(nr), float(nc), 0.0f, 0.0f);
         }
         // THE FLORA GRID (2026-12-13; flora_community.glsl fl_grid): the forest's density and the distance to a river round
         // the camera - the same world_forest the streamed trees stand by, so the woodland floor's plants are under the trees -
@@ -949,6 +955,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 P[15].z = heath_near ? 1.0f : 0.0f;
             }
         }
+        { CPU_SCOPE("+pl-hard-wait"); jobs::wait(hard); }
         // The uploads and reset reuse buffers from the previous frame. Order them
         // before overwriting even when the separate tree cull did not run.
         VkMemoryBarrier2 reuse{};

@@ -32,6 +32,7 @@
 // allocation cost.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_pipelines.h"

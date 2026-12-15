@@ -15,6 +15,7 @@
 // Not on the castle plateau and not in the water.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/net/net.h"

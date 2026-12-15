@@ -27,6 +27,8 @@
 // eye is put beside the aircraft). VIBE_TAXI_SHOT_EYE=<ahead>,<right>,<up> (that picture's eye, from the aircraft).
 // VIBE_TAXI_TIPS=<out>,<up>,<back> (where the wing tips' lamps are, model units: to try others).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/airfield.h"

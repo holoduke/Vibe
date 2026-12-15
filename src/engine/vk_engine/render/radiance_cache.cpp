@@ -17,6 +17,7 @@
 // its own rays (deferred_lighting.frag ic_lookup; rt_.irradiance_cache).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"

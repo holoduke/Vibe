@@ -22,6 +22,7 @@
 //
 // Hooks: VIBE_NO_TRACK=1 (no track at all: engine/race_track.cpp home), VIBE_LOG_TRACK=1 (what was handed over).
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/tyre_walls.h"

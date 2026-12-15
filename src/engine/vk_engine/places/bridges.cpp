@@ -8,6 +8,7 @@
 // it), as static meshes with the launch site's. Solid for a walker (boxes a metre long: the
 // deck and both parapets) and for a vehicle (highway::deck in its ground patch, jeep.cpp).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/highway.h"
 #include "engine/bridge_deck.h"
 #include "engine/cut_track.h"

@@ -54,6 +54,7 @@
 // darts, the brows and cheeks lifting a little on a stressed syllable (engine/talk_calm.h "A LIVE FACE").
 // VIBE_LOG_TALK prints the sound's position against the face's clock once a second.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/talk.h"
 #include "engine/talk_calm.h"

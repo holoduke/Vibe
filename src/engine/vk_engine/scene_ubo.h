@@ -7,11 +7,20 @@
 // block's FIELDS are named; a function that merely passes it on declares `struct SceneUBO;`.
 
 #include <glm/glm.hpp>
+#include <cstdint>
 
 
 namespace vibe {
 
 // Per-frame scene UBO, bound at scene_desc_set binding 0.
+struct WaterWet { int flags; float y, z, w; };
+static_assert(sizeof(WaterWet) == sizeof(glm::vec4));
+struct TerrainPerf {
+    std::int32_t flags;
+    float march_div, converge, normal_px;
+};
+static_assert(sizeof(TerrainPerf) == sizeof(glm::vec4));
+
 struct SceneUBO {
     glm::vec4  sun_direction;
     glm::vec4  sun_color;
@@ -316,7 +325,7 @@ struct SceneUBO {
     glm::vec4  globe_info;
     glm::ivec4 globe_cell[12];
     glm::vec4  globe_frac[12];
-    glm::vec4  rm_perf;          // raymarched terrain, speed settings (scene_ubo.glsl)
+    TerrainPerf rm_perf;          // raymarched terrain, speed settings (scene_ubo.glsl)
     glm::vec4  site_ground;      // the site in sight: centre in this chart, flag (scene_ubo.glsl)
     glm::vec4  site_shape;       // ... and the shape of its ground
     glm::vec4  sea_org;          // the sea's wave field: local origin + per-octave constants (scene_ubo.glsl)
@@ -361,7 +370,7 @@ struct SceneUBO {
     glm::vec4  water_sun;        // x: the sun's disc seen through the cloud deck (glints, caustics; water_sim.cpp)
     glm::vec4  water_sw;         // the shallow-water solver's window: corner x z, size (m), 1 = on (water_solver.cpp; scene_ubo.glsl water_sw)
     glm::vec4  water_sw2;        // x 1 = foam particles on
-    glm::vec4  water_wet;        // materials at the water: switches, growth rate, band heights (water_wet.cpp; scene_ubo.glsl water_wet)
+    WaterWet water_wet;        // materials at the water: switches, growth rate, band heights (water_wet.cpp; scene_ubo.glsl water_wet)
     glm::vec4  water_grid;       // the sea's projected grid, foam lift, lamp glint, in-water fog light (water_wet.cpp)
     glm::vec4  car_flex;         // the driven car's live twist and bend (jeep.cpp jeep_flex_fill; scene_ubo.glsl car_flex)
     glm::vec4  weather;          // weather on surfaces: film, air drying, puddle level, runoff (engine/weather_surface.h; descriptors.cpp)

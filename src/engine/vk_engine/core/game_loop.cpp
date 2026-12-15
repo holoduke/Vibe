@@ -5,6 +5,8 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include <ctime>
 #include <filesystem>

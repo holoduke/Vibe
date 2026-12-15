@@ -37,6 +37,7 @@
 // VIBE_SMOKE_TUNE="k=v,k=v": the look's numbers without a build (see `tune()` below).
 // VIBE_SMOKE_NO_MV=1: no motion vectors of its own (to compare a pan).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/smoke_volume.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"

@@ -31,6 +31,7 @@
 // what was drawn. See docs/ARCHITECTURE.md "Patch terrain".
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/terrain_patches.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
@@ -294,16 +295,6 @@ void VulkanEngine::update_terrain_patches() {
     // Split a node while the camera is nearer than kSplit times its side: vertices are then
     // never further apart than about 1 / (kSplit * kN) of their distance - two to five pixels.
     static const float kSplit = [] { const char* e = std::getenv("VIBE_TEST_PATCH_SPLIT"); return e ? std::clamp(float(std::atof(e)), 0.75f, 6.0f) : 2.0f; }();
-    // BELOW THE OLD FINEST LEVEL (0.25 m; round 4 of "the open ground close up", terrain_geo_disp.glsl): only where the
-    // node is steep - its ground rises over half its side - so rock and scree, whose relief is then real geometry, get
-    // vertices 3 - 12 cm apart near the eye; grass and soil keep 0.25 m. OFF by default since 2026-12-12 (round 5): VIBE_GROUND_GEO=1 turns it on (VIBE_NO_GROUND_RELIEF=1: never).
-    static const bool kGeoOff = std::getenv("VIBE_GROUND_GEO") == nullptr || std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;      // VIBE_GROUND_GEO=1: geometry for the rocky ground's relief near the eye (finer patches, terrain_geo_disp.glsl)
-    // (the node's OWN bounds, without their margin - tpnodes::margin; a child that borrows its parent's is not split yet)
-    const auto fine_ok = [&](int level, int ix, int iz, const TerrainPatchState::Bounds& b, float size) {
-        if (level > TerrainPatchState::kOldFinest) return true;
-        if (kGeoOff || !rt_.textures_enabled || S.bounds.find(tpnodes::key(level, ix, iz)) == S.bounds.end()) return false;
-        return b.hi - b.lo - 2.0f * tpnodes::margin(size) > 0.5f * size;
-    };
     const Frustum& fr = fv.frustum;
     S.list.clear(); S.list_d.clear();
     std::fill(std::begin(S.per_level), std::end(S.per_level), 0);
@@ -365,7 +356,7 @@ void VulkanEngine::update_terrain_patches() {
         // Reserve a slot for every pending node. When the budget runs
         // out, keep the parent instead of dropping a later visible patch.
         if (S.list.size() + sp + 4 <= TerrainPatchState::kMaxPatches &&
-            n.level > 0 && dist < split * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256) {
+            n.level > 0 && dist < split * size && sp + 4 <= 256) {
             for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             continue;
         }
@@ -408,7 +399,7 @@ void VulkanEngine::update_terrain_patches() {
                 const glm::vec3 mn(float(n.ix) * size, b.lo, float(n.iz) * size), mx(mn.x + size, b.hi, mn.z + size);
                 const float dist = glm::length(glm::clamp(ahead, mn, mx) - ahead);
                 if (dist > range) continue;
-                if (n.level > 0 && dist < split * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256)
+                if (n.level > 0 && dist < split * size && sp + 4 <= 256)
                     for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             }
         }
@@ -567,9 +558,6 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         static_cast<float>(std::clamp(rt_.terrain_raymarch_shadow_steps, 16, 96)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
-    // (.y: the baked ground texture's level-0 distance, as the terrain's pass gets it - world_render.cpp: the vertices stand
-    //  the rocky ground on its baked relief, terrain_geo_disp.glsl)
-    pc.grass_params = glm::vec4(0.0f, terrain_bake_ready() ? terrain_bake_read_t0() : 0.0f, 0.0f, 0.0f);
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT32);
     if (S.culled) {

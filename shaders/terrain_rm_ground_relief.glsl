@@ -32,17 +32,17 @@
 // out where the ground's material is: in the baked ground texture (terrain_rm_bake.glsl - once per texel as the camera
 // moves; the relief shadow rm_bake_relief_shadow reads the bake's height) and for the pixels worked out per frame.
 // Within kGrReach only; every feature gone once it is smaller than about two texels / pixels.
-// Switch: scene rm_perf.x bit 4096 (VIBE_NO_GROUND_RELIEF=1 off; in the bake's key). The placement's side has its own
+// Switch: scene rm_perf.flags bit 4096 (VIBE_NO_GROUND_RELIEF=1 off; in the bake's key). The placement's side has its own
 // (P_COL1.w ... see tuft_place.comp "THE OPEN GROUND'S BARE FEATURES").
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
 #include "ground_relief_cells.glsl"   // where the bare features are (shared with the plants' placement)
-#define GND_RELIEF ((int(scene.rm_perf.x) & 4096) != 0)
+#define GND_RELIEF ((scene.rm_perf.flags & 4096) != 0)
 const float kGrReach = 40.0;            // the height and the normal (the displacement reaches 48 m)
 const float kGrColReach = 80.0;         // the bare features' colour (where the grass gives way: tuft_place.comp fades its cut out by then)
 const int   kGrEarth = 44;              // the bare earth's scan: dry silt with grit and grass bits (Ground083, the water bed's silt set - loaded already)
 const float kGrEarthK = 0.9;            // its repeats a metre
 const float kGrHumLight = 2.0;          // the hummocks' slope in the light, against their height (gr_slope)
-#define GR_DEBUG ((int(scene.rm_perf.x) & 8192) != 0)     // VIBE_TEST_GROUND_RELIEF=1: the features in false colours (gr_colour)
+#define GR_DEBUG ((scene.rm_perf.flags & 8192) != 0)     // VIBE_TEST_GROUND_RELIEF=1: the features in false colours (gr_colour)
 
 // What the relief needs to know about the place - worked out once per pixel (slow fields), not per tap.
 struct GrSite {

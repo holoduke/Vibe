@@ -11,6 +11,13 @@ constexpr uint32_t canopy_level(uint32_t level, int last, float edge, float pixe
     return level;
 }
 
+// Cloud Lab detail is relative to the output, capped by the pre-upscale sky pass.
+// Applying the detail factor to already downscaled pixels loses detail twice.
+constexpr uint32_t cloud_side(uint32_t render, uint32_t output, double detail) {
+    const auto requested = uint32_t(double(output) * std::clamp(detail, .25, 1.) + .5);
+    return std::max(16u, std::min(render, requested));
+}
+
 struct CloudUpdate {
     bool history, light, partial_shadow;
 };

@@ -11,6 +11,14 @@
 #ifndef VIBE_SCENE_UBO_GLSL
 #define VIBE_SCENE_UBO_GLSL
 
+struct WaterWet { int flags; float y, z, w; };
+struct TerrainPerf {
+    int flags;
+    float march_div;
+    float converge;
+    float normal_px;
+};
+
 layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   sun_direction;
     vec4   sun_color;
@@ -99,7 +107,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   globe_info;       // x: 1 = a far chart (not home's), y: the chart origin's local x (m), z: 1 = the near-field ground bake is valid, w: profiling mask (VIBE_RM_SKIP: terrain shader sections left out)
     ivec4  globe_cell[12];   // the landscape FBM's lattice at the chart's origin, per octave: cell ...
     vec4   globe_frac[12];   // ... and position in it (world_map.glsl wm_shape3)
-    vec4   rm_perf;          // raymarched terrain, speed: x = bits (1: low-resolution march first, 2: simpler relief under grass, 4: sun shadows from that march's pass, 8: start at that march's hit, 32: the low-resolution terrain pass starts at the march too, 64: the ground is displaced in screen space - write its height, no parallax of its own, 128: the ground's material layers close by - rock, scree, turf scans; VIBE_NO_GROUND_LAYERS=1 off), y = that march's pixel size (full-res pixels), z = fast final approach 0..1, w = normal: drop detail finer than this many pixels (0 = keep all)
+    TerrainPerf rm_perf;          // raymarched terrain, speed: x = bits (1: low-resolution march first, 2: simpler relief under grass, 4: sun shadows from that march's pass, 8: start at that march's hit, 32: the low-resolution terrain pass starts at the march too, 64: the ground is displaced in screen space - write its height, no parallax of its own, 128: the ground's material layers close by - rock, scree, turf scans; VIBE_NO_GROUND_LAYERS=1 off), y = that march's pixel size (full-res pixels), z = fast final approach 0..1, w = normal: drop detail finer than this many pixels (0 = keep all)
     // The sea's wave field far from the world's origin (terrain_raymarch.frag sea_map). xy of
     // sea_org: the point (m) the waves are worked out from, near the camera. Per octave of
     // the wave field, that point's coordinate in the octave's own space, split up so that no
@@ -229,13 +237,13 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   water_sw;
     vec4   water_sw2;
     // Materials at the water and the sea's surface (vk_engine/water_wet.cpp; shaders/shore_wet.glsl):
-    // water_wet: x = bits (1 the wet band, 2 the sea's swash, 4 puddles in the hollows, 8 growth
+    // water_wet: flags = bits (1 the wet band, 2 the sea's swash, 4 puddles in the hollows, 8 growth
     //   under water, 16 the bed's tint by depth, 32 the bed's relief march, 64 no snow in the band),
     //   y = the growth's rate, z = the band's height W at a lake / the river (m), w = at the stream;
     // water_grid: x 1 = the open sea from the projected grid's depth picture (scene binding 62),
     //   y = the foam's lift (m), z 1 = one picked lamp glints on the water, w 1 = the fog volume's
     //   in-scatter inside the water.
-    vec4   water_wet;
+    WaterWet water_wet;
     vec4   water_grid;
     // car_flex: the driven car's live twist and bend (jeep.cpp jeep_flex; cube.vert, its parts drawn with
     //   tex_params.w -3 / -4): x twist (rad per m along the car), y bend (m per m2), z the length's
@@ -268,9 +276,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   layout_end;
 } scene;
 
-// water_wet.x is a whole number below 2^24, held exactly: read it as it is. (+ 0.5 broke it once the bits passed 2^23,
-// where a float has no halves: the tie rounded to even, carried into bit 2048 and turned the stream-edge debug on.)
-#define SW_ON(bit) ((int(scene.water_wet.x) & (bit)) != 0)
+// Keep the stream-edge debug bit independent of every higher water flag.
+#define SW_ON(bit) ((scene.water_wet.flags & (bit)) != 0)
 // The water's FIXED pattern axis (2026-12-08): the wind's mean way (environment.h water_wind's default, 0.337 rad from +x
 // toward +z; CPU twin water_fx.cpp kWaterAxis). Patterns laid along the wind in WORLD coordinates (the swell's crests, the
 // sea's slicks and wind rows, the lakes' wave trains, the river's cascades) take this, not scene.water_wind.xy: the live

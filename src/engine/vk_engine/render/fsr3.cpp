@@ -14,6 +14,7 @@
 // architecture work outside one session.
 
 #include "engine/vk_pipelines.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/streamline.h"
 #include "engine/vk_engine/state/compose.h"

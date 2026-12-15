@@ -25,6 +25,7 @@
 //   power_wire_hit     an aircraft against the conductors (pilot.cpp)
 //   power_map          VIBE_DUMP_MAP: the lines on the plan (drawn into world.cpp's file at the end of power_lines_init)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/power.h"
 #include "engine/frustum.h"
 #include "engine/globe.h"

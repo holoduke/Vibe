@@ -6,6 +6,7 @@
 // descriptor work (memcpy into a host-mapped UBO buffer).
 
 #include "engine/terrain.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/story/story_atlas.h"
@@ -454,7 +455,7 @@ void VulkanEngine::init_descriptors() {
     bindings[45].binding = 45;
 
     // Bindings 46..48: the baked ground texture's three pictures, arrays of levels (terrain_bake.cpp).
-    for (int b = 46; b <= 48; ++b) { bindings[b] = bindings[31]; bindings[b].binding = uint32_t(b); bindings[b].stageFlags |= VK_SHADER_STAGE_VERTEX_BIT; }      // (vertex: terrain_patch.vert stands the rocky ground on its baked relief - terrain_geo_disp.glsl)
+    for (int b = 46; b <= 48; ++b) { bindings[b] = bindings[31]; bindings[b].binding = uint32_t(b); }
     // Bindings 49, 50: the regions' height tiles - the table that says which tile lies where,
     // and the tiles, an array texture (regions.cpp; shaders/region_tiles.glsl). Read by every
     // shader that works out the ground's height: the terrain's passes and the patch vertex shader.
@@ -1540,24 +1541,23 @@ void VulkanEngine::update_scene_ubo() {
         }
     }
     // Raymarched terrain, speed settings (terrain_raymarch.frag; scene_ubo.glsl rm_perf).
-    data.rm_perf = glm::vec4((tr_march_prepass_on() ? 1.0f : 0.0f) + (rt_.terrain_rm_relief_lite ? 2.0f : 0.0f) +
-                                 ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_shade_lo) ? 4.0f : 0.0f) +
-                                 ((tr_march_prepass_on() && tr_use_lowres()) ? 32.0f : 0.0f) +       // (the low-resolution terrain pass starts at the march)
-                                 (ground_ssdm_active() ? 64.0f : 0.0f) +                             // (the ground is displaced in screen space: ssdm.cpp)
-                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_GROUND_LAYERS") != nullptr; return !off; }()) ? 128.0f : 0.0f) +      // VIBE_NO_GROUND_LAYERS=1: no rock / scree / turf scans, no grain over the baked ground. Not "as before": the loose stones keep their new shapes (terrain_rm_main_ground.glsl "GROUND LAYERS", "THE SCANS' GRAIN")                             // (the ground is displaced in screen space: ssdm.cpp)
-                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr; return !off; }()) ? 4096.0f : 0.0f) +      // VIBE_NO_GROUND_RELIEF=1: no hummocks, worn earth, dried mud, mole hills, burrows or outcrops on the open ground (terrain_rm_ground_relief.glsl)
-                                 ([]{ static const bool dbg = std::getenv("VIBE_TEST_GROUND_RELIEF") != nullptr; return dbg; }() ? 8192.0f : 0.0f) +      // VIBE_TEST_GROUND_RELIEF=1: the open ground's features in false colours - worn earth yellow, dried mud blue, cracks dark blue, mole hills / burrows magenta, outcrops red
-                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_ROCK_RELIEF") != nullptr; return !off; }()) ? 16384.0f : 0.0f) +      // VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief)
-                                 ((rt_.textures_enabled && []{ static const bool on = std::getenv("VIBE_GROUND_GEO") != nullptr && std::getenv("VIBE_NO_GROUND_RELIEF") == nullptr; return on; }()) ? 32768.0f : 0.0f) +      // VIBE_GROUND_GEO=1: the rocky ground's relief as geometry near the eye (terrain_geo_disp.glsl; its finer patches: terrain_patches.cpp) - rounds 4 and 5, judged worse than without: off
-                                 ([]{ static const bool old = std::getenv("VIBE_OLD_STEEP_DETAIL") != nullptr; return old; }() ? 65536.0f : 0.0f) +      // VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too (terrain_rm_shading_helpers.glsl calcNormal)
-                                 (([]{ static const bool off = std::getenv("VIBE_NO_GROUND_CONTACT_AO") != nullptr; return off; }() || !rt_.ground_debris) ? 131072.0f : 0.0f) +      // VIBE_NO_GROUND_CONTACT_AO=1: no shade on the ground round a stone's foot (deferred_lighting.frag, ground_contact_ao.glsl; the stone carpet, round 2). Off too while the ground's loose stones are (the "ground debris" setting): its 8 - 24 taps a ground pixel within 30 m then shaded round stones that are not there
-                                 ([]{ static const bool off = std::getenv("VIBE_NO_STONE_SKY") != nullptr; return off; }() ? 262144.0f : 0.0f) +      // VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' blend with the ground (stoneblend, 2026-12-13: deferred_lighting.frag, scatter.frag) is off - the "before" pictures
-                                 (g_vibe_near_mode == 1 ? 524288.0f : g_vibe_near_mode == 2 ? 1048576.0f : g_vibe_near_mode == 3 ? 2097152.0f : g_vibe_near_mode == 4 ? 3145728.0f : g_vibe_near_mode == 5 ? 2621440.0f : 0.0f) +      // VIBE_NO_NEAR_OCC=1: no 1.5 m occlusion rays on up-facing surfaces (deferred_lighting.frag near_occ) and no object occlusion on the raymarched ground's bounce light (terrain_rm_main_gi.glsl) - as before 2026-12-14
-                                 256.0f * float(std::clamp(int(std::lround(-g_texture_sampler_ci.mipLodBias * 4.0f)), 0, 15)) +      // (the texture sampler's mip bias under an upscaler, in quarters: RM_TEX_BIAS, terrain_rm_heightfield.glsl)
-                                 ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_start_at_hit) ? 8.0f : 0.0f),
+    data.rm_perf = {(tr_march_prepass_on() ? 1 : 0) | (rt_.terrain_rm_relief_lite ? 2 : 0) |
+                                 ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_shade_lo) ? 4 : 0) |
+                                 ((tr_march_prepass_on() && tr_use_lowres()) ? 32 : 0) |       // (the low-resolution terrain pass starts at the march)
+                                 (ground_ssdm_active() ? 64 : 0) |                             // (the ground is displaced in screen space: ssdm.cpp)
+                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_GROUND_LAYERS") != nullptr; return !off; }()) ? 128 : 0) |      // VIBE_NO_GROUND_LAYERS=1: no rock / scree / turf scans, no grain over the baked ground. Not "as before": the loose stones keep their new shapes (terrain_rm_main_ground.glsl "GROUND LAYERS", "THE SCANS' GRAIN")                             // (the ground is displaced in screen space: ssdm.cpp)
+                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr; return !off; }()) ? 4096 : 0) |      // VIBE_NO_GROUND_RELIEF=1: no hummocks, worn earth, dried mud, mole hills, burrows or outcrops on the open ground (terrain_rm_ground_relief.glsl)
+                                 ([]{ static const bool dbg = std::getenv("VIBE_TEST_GROUND_RELIEF") != nullptr; return dbg; }() ? 8192 : 0) |      // VIBE_TEST_GROUND_RELIEF=1: the open ground's features in false colours - worn earth yellow, dried mud blue, cracks dark blue, mole hills / burrows magenta, outcrops red
+                                 ((rt_.textures_enabled && []{ static const bool off = std::getenv("VIBE_NO_ROCK_RELIEF") != nullptr; return !off; }()) ? 16384 : 0) |      // VIBE_NO_ROCK_RELIEF=1: rock and scree with round 2's relief - no deeper displacement, no near march of their scans (terrain_rm_heightfield.glsl gnd_scan_relief)
+                                 ([]{ static const bool old = std::getenv("VIBE_OLD_STEEP_DETAIL") != nullptr; return old; }() ? 65536 : 0) |      // VIBE_OLD_STEEP_DETAIL=1: the close relief / pebbles / micro-bump read from above on steep ground too (terrain_rm_shading_helpers.glsl calcNormal)
+                                 (([]{ static const bool off = std::getenv("VIBE_NO_GROUND_CONTACT_AO") != nullptr; return off; }() || !rt_.ground_debris) ? 131072 : 0) |      // VIBE_NO_GROUND_CONTACT_AO=1: no shade on the ground round a stone's foot (deferred_lighting.frag, ground_contact_ao.glsl; the stone carpet, round 2). Off too while the ground's loose stones are (the "ground debris" setting): its 8 - 24 taps a ground pixel within 30 m then shaded round stones that are not there
+                                 ([]{ static const bool off = std::getenv("VIBE_NO_STONE_SKY") != nullptr; return off; }() ? 262144 : 0) |      // VIBE_NO_STONE_SKY=1: stones and mesh feet near the ground keep their own open sky light instead of the ground's baked horizon visibility, and the stones' blend with the ground (stoneblend, 2026-12-13: deferred_lighting.frag, scatter.frag) is off - the "before" pictures
+                                 (g_vibe_near_mode == 1 ? 524288 : g_vibe_near_mode == 2 ? 1048576 : g_vibe_near_mode == 3 ? 2097152 : g_vibe_near_mode == 4 ? 3145728 : g_vibe_near_mode == 5 ? 2621440 : 0) |      // VIBE_NO_NEAR_OCC=1: no 1.5 m occlusion rays on up-facing surfaces (deferred_lighting.frag near_occ) and no object occlusion on the raymarched ground's bounce light (terrain_rm_main_gi.glsl) - as before 2026-12-14
+                                 (std::clamp(int(std::lround(-g_texture_sampler_ci.mipLodBias * 4.0f)), 0, 15) << 8) |      // (the texture sampler's mip bias under an upscaler, in quarters: RM_TEX_BIAS, terrain_rm_heightfield.glsl)
+                                 ((tr_march_prepass_on() && !tr_use_lowres() && rt_.terrain_rm_start_at_hit) ? 8 : 0),
                              float(tr_->march_div),
                              rt_.terrain_rm_converge,
-                             rt_.terrain_rm_normal_px);
+                             rt_.terrain_rm_normal_px};
     data.ripple_info = glm::vec4(float(std::min<size_t>(16, water_ripples_.size())), env_->rain,
                                    std::min(env_->wet, 0.99f) + std::floor(glm::clamp(env_->snow, 0.0f, 1.0f) * 255.0f),   // fract = wet, whole = snow (scene_ubo.glsl)
                                    0.0f);

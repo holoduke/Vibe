@@ -18,6 +18,7 @@
 // Time runs faster while the rocket is out of sight (a real orbit takes an hour and a half).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "npc/npc.h"

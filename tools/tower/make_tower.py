@@ -335,7 +335,7 @@ def site():
     PADS.append((PX0 + 2.0, PY0 + 4.0, CPX0, PY1 - 4.0, WALK, WALK))
     # (the way from the door to the car park: a dark band of stone, bollards with lights)
     box('g_t_stone', (LX1 + 0.4, -3.0, WALK), (CPX0, 3.0, WALK + 0.006))
-    for x in (LX1 + 8.0, LX1 + 14.0, LX1 + 20.0):
+    for x in (LX1 + 20.0,):
         for y in (-3.6, 3.6):
             cyl('g_t_frame', (x, y, WALK), (x, y, WALK + 0.9), 0.09, 10)
             box('g_lamp', (x - 0.07, y - 0.07, WALK + 0.9), (x + 0.07, y + 0.07, WALK + 0.96))
@@ -371,13 +371,13 @@ def site():
     box('g_line', (CPX1 - 1.2, -5.0, ASPH), (CPX1 - 0.9, 0.0, ASPH + 0.05))
     text('g_line', 'IN', 1.6, (CPX1 - 6.0, 2.6, ASPH + 0.05), 'U', depth=0.004)
     text('g_line', 'OUT', 1.6, (CPX1 - 6.0, -2.6, ASPH + 0.05), 'U', depth=0.004)
-    # (the drop-off: a lay-by of asphalt before the door)
-    box('g_asphalt', (LX1 + 22.0, -16.0, 0.0), (CPX0, 16.0, ASPH + 0.15))
+    hotel()
     NOGRASS.append((PX0, PY0, PX1, PY1))
     print('TOWER car park:', bays, 'bays')
 
 
 exec(open(os.path.join(HERE, 'tower_inside.py'), encoding='utf-8').read())      # (the lifts, the apartment floor, the anchors)
+exec(open(os.path.join(HERE, 'hotel.py'), encoding='utf-8').read())
 shaft()
 podium()
 site()

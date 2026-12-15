@@ -9,6 +9,7 @@
 // compose pass that also samples them.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/fsr2.h"
 #include "engine/vk_engine/state/taau.h"
 #include "engine/vk_engine/state/compose.h"

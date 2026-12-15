@@ -4,6 +4,7 @@
 // Split out of vk_engine.cpp (maintainability pass).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/fsr2.h"
@@ -926,8 +927,6 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     prof_mark(frame.command_buffer, "terrain_raymarch_lr");
 
     // ---------- Pass 0.52a: the baked ground texture - what is missing of it ----------
-    // (before the patches since 2026-12-12: their vertices read it - terrain_geo_disp.glsl, the rocky ground's relief as
-    //  geometry; a strip that came in this frame must be there, not last frame's wrapped texels)
     update_terrain_bake(frame.command_buffer);
     prof_mark(frame.command_buffer, "terrain_bake");
     // ---------- Pass 0.52: the patch terrain's depth picture ----------

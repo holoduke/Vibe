@@ -59,14 +59,21 @@ void main() {
         // A rock formation: the scan's own height. Chalk (-10): its blocks between their
         // partings and joints (rf_chalk_h), the scan's grain on top of them.
         vec3  rn = normalize(vNormal);
-        RfMat rf = rf_material(vWorldPos, rn, dFdx(vWorldPos), dFdy(vWorldPos), distance(vWorldPos, scene.camera_pos.xyz));
+        vec3 toEye = scene.camera_pos.xyz - vWorldPos;
+        float eyeDist = length(toEye);
+        RfMat rf = rf_material(vWorldPos, rn, dFdx(vWorldPos), dFdy(vWorldPos), eyeDist);
         float rh = rf.h;
         if (rlook == -10) {
             float fl;
             rh = 0.8 * rf_chalk_h(vWorldPos, rn, fl) + 0.2 * rf.h;
         }
-        if (dot(rn, scene.camera_pos.xyz - vWorldPos) < 0.0) rn = -rn;
-        outHeight = feed(rn, rh);
+        // Taper only the screen-space offset. In a narrow opening the
+        // projected relief otherwise bridges unrelated foreground and
+        // background surfaces, and the normal flips across the silhouette.
+        float facing = dot(rn, toEye) / max(eyeDist, 1e-5);
+        float relief = smoothstep(.85, 3.5, eyeDist) * smoothstep(.08, .38, abs(facing));
+        if (facing < 0.) rn = -rn;
+        outHeight = feed(rn, rh * relief);
         return;
     }
     if (hix < 0) {

@@ -19,6 +19,7 @@
 // that far in; VIBE_LOG_STORY=1 logs the camera and the actors once a second (=2: also the bus and the eye every frame);
 // VIBE_STORY_SEG_YAW=1 the bus's old stepped heading on its rails.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/story/story_atlas.h"
@@ -52,7 +53,11 @@
 #include <fstream>
 #include <sstream>
 
+#include "engine/tower.h"
+#include "engine/world_places.h"
+
 namespace vibe {
+void story_read_jeep(std::vector<std::pair<std::string, game::LevelMesh>>& out);
 
 void dress_group(game::LevelMesh& m, const std::string& name);       // rocket.cpp: a model part's material
 void resi_read_car_parts(int kind, std::vector<std::pair<std::string, game::LevelMesh>>& out);      // residential.cpp: a car kind whole in its own frame (0 the saloon), one dressed mesh a material
@@ -70,7 +75,7 @@ std::string read_text(const std::string& path) {
     std::stringstream ss; ss << f.rdbuf();
     return ss.str();
 }
-int kind_of(const std::string& k) { return k == "bus" ? 1 : k == "lizard" ? 2 : k == "stone" ? 3 : k == "player" ? 4 : k == "passenger" ? 5 : k == "mark" ? 6 : k == "car" ? 7 : k == "shroud" ? 8 : 0; }
+int kind_of(const std::string& k) { return k == "bus" ? 1 : k == "lizard" ? 2 : k == "stone" ? 3 : k == "player" ? 4 : k == "passenger" ? 5 : k == "mark" ? 6 : k == "car" ? 7 : k == "shroud" ? 8 : k == "jeep" ? 9 : 0; }
 constexpr float kStandEyes = 1.66f;      // (a standing man's eyes over his feet: what a focus on him is set to)
 constexpr float kSeatOverFloor = 0.44f;  // (tools/bus/make_bus.py seat(): the cushion's top FL + 0.44 - the player's feet on the floor under it)
 // THE FILL (2026-12-11, `look fill <k>`): a film set's bounce card for the stone and the lizard, which the low sun lights
@@ -307,6 +312,9 @@ void VulkanEngine::story_stop(bool skipped) {
     StoryState& S = *story_;
     log::infof("[story] '%s' %s at %.1f s", S.name.c_str(), skipped ? "skipped" : "ends", double(S.t));
     S.active = false;
+    if (S.name == "intro" && S.hand) {
+        S.arrival.phase = st::HotelArrival::FreeWalk;
+    }
     scene_clear_set({});               // (what the scene's `clear` lines kept out is back)
     g_fill.on = false; g_key.on = false; g_back.on = false; g_strike.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
     cover::home().remove("story_stone");
@@ -355,6 +363,12 @@ void VulkanEngine::story_stop(bool skipped) {
 }
 
 void VulkanEngine::story_input(InputFrame& in, float /*dt*/) {
+    if (story_ && story_->arrival.phase != st::HotelArrival::Off && !story_active() && state_ == State::Playing) {
+        bool moving = false;
+        const int stop = tower_lift_at(&moving);
+        if (story_->arrival.exit(stop, moving) && !story_start("general"))
+            story_->arrival.phase = st::HotelArrival::FreeWalk;
+    }
     // VIBE_STORY=<scene>[:<frame>]: plays that scene at that frame (default 60) - a test, or a start straight into it
     if (static const char* hook = std::getenv("VIBE_STORY"); hook && state_ == State::Playing) {      // VIBE_STORY=<scene>[:<frame>]: plays assets/story/<scene>.seq at that frame (default 60)
         static bool done = false;
@@ -380,7 +394,7 @@ void VulkanEngine::story_actors(float dt) {
     for (size_t i = 0; i < S.live.size(); ++i) {
         StoryState::Live& L = S.live[i];
         const st::Actor& A = S.seq.actors[i];
-        if (L.kind == 1 && L.path.size() >= 2) {          // a bus on rails
+        if ((L.kind == 1 || L.kind == 9) && L.path.size() >= 2) {          // a bus on rails
             const st::RailRun run = st::rail_run(A, S.t);      // (its speed may change on cue: it pulls up, stands, drives on)
             const float dist = run.dist;
             const st::RailPose r = st::rail_at(L.path, dist);
@@ -390,10 +404,10 @@ void VulkanEngine::story_actors(float dt) {
             //  polyline with a corner every 4 m: the segment's own yaw turned the bus - and the camera riding in it - by a
             //  step at every corner, six times a second at 24 m/s. Its heading is now the line from the rear axle's
             //  point on the rails to the front axle's, as a real vehicle's: continuous through the corners.
-            L.pos = r.p; L.pos.y = car_ground(r.p.x, r.p.z); L.yaw = st::rail_heading(L.path, dist, 3.8f, r.yaw);
+            L.pos = r.p; if (L.kind == 1) L.pos.y = car_ground(r.p.x, r.p.z); L.yaw = st::rail_heading(L.path, dist, 3.8f, r.yaw);
             if (static const bool seg = std::getenv("VIBE_STORY_SEG_YAW") != nullptr; seg) L.yaw = r.yaw;      // VIBE_STORY_SEG_YAW=1: the old stepped heading (a comparison)
             L.speed = (dist > 0.0f && dist < total) ? run.speed : 0.0f;
-            L.frame = bus_body_frame(L.pos, L.yaw, true);
+            if (L.kind == 1) L.frame = bus_body_frame(L.pos, L.yaw, true);
             // (past its rails' end it leaves the scene: a second bus on another stretch is a cut in the journey; and it is
             //  not there before its `start` - 2026-12-13: a later stretch's bus stood on its road from the scene's first second)
             L.gone = dist > total + 0.5f || S.t < A.start;
@@ -409,7 +423,7 @@ void VulkanEngine::story_actors(float dt) {
         if (L.kind != 4 && L.kind != 5) continue;
         const st::Actor& A = S.seq.actors[i];
         // (the player may change seats or stand up on cue: st::stance_at - `act t seat <place>`, `act t stand <place>`, `act t walk <m> <s>`)
-        const st::Stance z = L.kind == 4 ? st::stance_at(A, S.t) : st::Stance{};
+        const st::Stance z = st::stance_at(A, S.t);
         // (where a stance puts him: the place, its yaw, standing where he rose - the seat's foot -, the walk so far)
         auto put = [&](const st::Stance& s, glm::vec3& p, float& y, float& v) {
             const st::Place& at = s.at ? s.at->at : A.at;
@@ -909,6 +923,11 @@ void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
         v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = std::getenv("VIBE_OLD_PASSENGERS") ? uint8_t(0) : npc::kStyleRider;      // ("passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14)
         v.look = uint8_t(L.look); v.car = npc::kNoCar;
         v.pos = L.pos; v.aim = L.pos; v.yaw = L.yaw; v.speed = 0.0f;
+        if (L.standing) {
+            v.speed = L.speed;
+            v.pose = L.speed > .02f ? npc::Pose::Walk : npc::Pose::Stand;
+            v.style = 0;
+        }
         views.push_back(v);
     }
 }
@@ -1287,9 +1306,22 @@ void VulkanEngine::story_props_setup() {
     }
     for (size_t i = 0; i < S.live.size(); ++i) {
         const StoryState::Live& L = S.live[i];
-        if (L.kind != 2 && L.kind != 3 && L.kind != 7 && L.kind != 8) continue;
+        if (L.kind != 2 && L.kind != 3 && L.kind != 7 && L.kind != 8 && L.kind != 9) continue;
         StoryState::PropInst P; P.actor = int(i);
         if (L.kind == 2) for (int k = 0; k < st::liz::kParts; ++k) P.parts[k] = S.liz_proto[k];
+        else if (L.kind == 9) {
+            if (S.jeep_proto.empty()) {
+                std::vector<std::pair<std::string, game::LevelMesh>> parts;
+                story_read_jeep(parts);
+                for (auto& [mat, mesh] : parts) {
+                    if (mat == "s_paint") mesh.tint = mesh.fallback = glm::vec3(.085f,.105f,.068f);
+                    std::vector<CastleMeshGpu> one{make_mesh_part(mesh)};
+                    build_mesh_part_blas(one);
+                    S.jeep_proto.push_back(one.front());
+                }
+            }
+            P.rigid = S.jeep_proto;
+        }
         else if (L.kind == 7 || L.kind == 8) {
             // (a car, a covered shape: where the file puts it - its place's own height, on a place's slab - turned by its yaw)
             P.rigid = L.kind == 7 ? S.car_proto : S.shroud_proto;
@@ -1514,6 +1546,18 @@ void VulkanEngine::story_props_place() {
     for (auto& P : S.props) {
         const StoryState::Live& L = S.live[size_t(P.actor)];
         const bool was = P.drawn;
+        if (L.kind == 9) {
+            P.drawn = !L.gone;
+            const float c = std::cos(L.yaw), s = std::sin(L.yaw);
+            const glm::mat4 m({c,0, s,0}, {0,1,0,0}, {-s,0,c,0}, glm::vec4(L.pos,1));
+            for (auto& g : P.rigid) {
+                g.xf_prev = was ? g.xf : m;
+                g.xf = m;
+                g.bmin = L.pos - glm::vec3(3);
+                g.bmax = L.pos + glm::vec3(3);
+            }
+            continue;
+        }
         if (L.kind == 7 || L.kind == 8) { P.drawn = true; continue; }      // (placed once: story_props_setup)
         if (L.kind == 2) {
             const st::LizardPose pose = st::lizard_pose(L.liz, [this](float x, float z) { return story_lizard_surface(x, z); });

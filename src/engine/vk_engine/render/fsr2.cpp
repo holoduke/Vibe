@@ -10,6 +10,7 @@
 // builds if the submodule wasn't initialized.
 
 #include "engine/vk_pipelines.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/fsr2.h"
 #include "engine/vk_engine/state/compose.h"

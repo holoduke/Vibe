@@ -99,6 +99,7 @@ function(vibe_shader OUT_NAME SRC_NAME)
         set(_note "Compiling shader ${OUT_NAME} (${S_NOTE})")
     endif()
     set(_compiler "")
+    set(_own_cache FALSE)
     set(_opt "")
     set(_extra_dep "")
     string(REPLACE ";" " " _args_text "${_args}")
@@ -108,11 +109,24 @@ function(vibe_shader OUT_NAME SRC_NAME)
         set(_extra_dep "${CMAKE_SOURCE_DIR}/tools/cmake/terrain_opt.cmake")
         set(_compiler "${CMAKE_COMMAND}" "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DOPT=${_opt}"
             "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}" -P "${_extra_dep}")
+    elseif(SRC_NAME STREQUAL "terrain_raymarch.frag")
+        # Other terrain variants still need a compact, validated ID space.
+        # This recipe caches the unoptimized input itself.
+        find_program(VIBE_VAL spirv-val HINTS "${_vibe_sdk_bin}" REQUIRED)
+        set(_extra_dep "${CMAKE_SOURCE_DIR}/tools/cmake/terrain_shader.cmake")
+        set(_cache "")
+        if(VIBE_SHADER_CACHE)
+            set(_cache "${VIBE_CACHE_DIR}/shaders")
+        endif()
+        set(_compiler "${CMAKE_COMMAND}" "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DOPT=${VIBE_SPIRV_OPT}"
+            "-DVAL=${VIBE_VAL}" "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}"
+            "-DCACHE_DIR=${_cache}" -P "${_extra_dep}")
+        set(_own_cache TRUE)
     else()
         set(_compiler "${Vulkan_GLSLC_EXECUTABLE}" ${_args} -MD -MF "${_out}.d" "${_src}" -o "${_out}")
     endif()
     set(_build ${_compiler})
-    if(VIBE_SHADER_CACHE)
+    if(VIBE_SHADER_CACHE AND NOT _own_cache)
         set(_build "${CMAKE_COMMAND}" "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DOPT=${_opt}"
             "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}"
             "-DCACHE=${VIBE_CACHE_DIR}/shaders" "-DGLSLC_ID=${VIBE_GLSLC_ID}"

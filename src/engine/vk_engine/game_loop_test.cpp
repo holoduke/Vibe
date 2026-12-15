@@ -3,6 +3,7 @@
 // for captures, and the --scene teleport. run() calls loop_test_input first in a loop turn
 // (game_loop.cpp has the rest: keys, weapons, simulation, upkeep).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/animlab.h"   // (animlab_active: the lab moves the player itself)
 #include "engine/globe.h"
 #include "engine/terrain.h"

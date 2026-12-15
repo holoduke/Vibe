@@ -4,6 +4,7 @@
 // (ui_setup.cpp: font_hud_ / font_hud_big_, Bahnschrift from Windows).
 // The look (colours, panels, text shadow) is ui/hud_style.h, shared by every HUD drawer.
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/fsr3.h"

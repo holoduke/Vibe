@@ -25,6 +25,7 @@
 // litres, ms a frame), VIBE_TEST_BLOOD=<frame>[,<ml>[,<metres ahead>]] (at that frame a hit's spurt and
 // a wound that bleeds <ml> over 20 s on the floor <metres> ahead of the eye - default 600 ml, 4 m).
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
 #include "engine/blood_fluid.h"
 #include "engine/highway.h"

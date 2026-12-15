@@ -10,7 +10,6 @@
 namespace vibe::car_deform {
 
 namespace {
-bool old_rule() { static const bool b = [] { const char* e = std::getenv("VIBE_CRASH_OLD"); return e && e[0] == '1'; }(); return b; }      // VIBE_CRASH_OLD=1 (npc/car_slide.h)
 float smooth01(float e0, float e1, float x) {
     const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
@@ -37,8 +36,6 @@ Cell cell_from(glm::vec3 hip, float hull_x, float roof_y, float body_rear_z) {
 
 glm::vec3 keep_out(const Cell& c, glm::vec3 rest, glm::vec3 bent) {
     if (!c.valid || c.occ_x <= 0.0f) return bent;
-    const bool old = old_rule();
-    if (old) return bent;
     const float m = c.occ_x + kOccMargin;
     if (std::abs(rest.x) < m || rest.y < c.occ_y0 || rest.y > c.occ_y1) return bent;      // (the seats, the dash, the floor: their own)
     const float w = smooth01(c.lo.z - 0.2f, c.lo.z, rest.z) * (1.0f - smooth01(c.hi.z, c.hi.z + 0.2f, rest.z));
@@ -100,7 +97,9 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
     glm::vec3 out = m.dir * (m.depth * f);
     // THE FOLDS: strongest where the skin is squeezed most - half way out (f (1 - f) x 4 is 1 there, 0 at
     // the middle and the rim) - and only for a blow that is more than a knock (from 3 cm)
-    const float fold = kFoldShare * m.depth * smooth01(0.03f, 0.10f, m.depth) * (0.35f * f + 2.6f * f * (1.0f - f));
+    const float squeeze = std::max(m.depth,m.shortening);
+    const float amplitude = squeeze*smooth01(0.03f,0.10f,squeeze);
+    const float fold = kFoldShare * amplitude * (0.35f * f + 2.6f * f * (1.0f - f));
     if (fold > 1e-5f) {
         // (the ridges lie across the blow: the noise is taken at the vertex's place ACROSS it - so a ridge
         //  runs the same along the blow's depth - and moves the vertex along the blow, and a little
@@ -109,7 +108,7 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
         const float n2 = fold_noise(ac * 1.7f + m.p + glm::vec3(3.1f, 1.7f, 5.3f), uint8_t(m.seed + 17u));
         // (2026-12-12, round 3, "creases and sharp folds": the smooth noise read as soft waves; sheet metal folds along LINES.
         //  Half of it is now ridged - 1 - 2|n| has a sharp crest where the noise crosses zero - so each fold has a crease)
-        const float ridged = old_rule() ? n1 : 0.4f * n1 + 0.6f * (1.0f - 2.0f * std::abs(n1));
+        const float ridged = 0.4f * n1 + 0.6f * (1.0f - 2.0f * std::abs(n1));
         out += m.dir * (fold * ridged);
         const float al2 = glm::dot(ac, ac);
         if (al2 > 1e-8f) out += (ac / std::sqrt(al2)) * (0.5f * fold * n2);
@@ -122,8 +121,7 @@ glm::vec3 displace(const Impact& m, glm::vec3 p) {
     // from its axis, a wave along the blow (kBuckleLength from crest to crest, placed by the seed), mostly outward,
     // strongest where the panel is shortened most - half way out - and nothing on the axis or at the rim. Every
     // vertex at a place gets the same (an inner face moves with its outer face: no panel grows thick or thin).
-    const bool old = old_rule();
-    const float buck = old ? 0.0f : kBuckleShare * m.depth * smooth01(0.03f, 0.10f, m.depth) * 4.0f * f * (1.0f - f);
+    const float buck = kBuckleShare * amplitude * 4.0f * f * (1.0f - f);
     if (buck > 1e-5f) {
         const float acl = std::sqrt(glm::dot(ac, ac));
         const float away = smooth01(0.04f, 0.22f, acl);      // (on the axis there is no "away": the bow fades in)
@@ -147,8 +145,7 @@ float limit(const Cell& c, glm::vec3 p) {
 float limit(const Cell& c, glm::vec3 p, glm::vec3 disp) {
     const float most = limit(c, p);
     const float l = glm::length(disp);
-    const bool old = old_rule();
-    if (!c.valid || old || l < 1e-6f) return most;
+    if (!c.valid || l < 1e-6f) return most;
     // A SIDE BLOW INTO THE CABIN (2026-12-12, round 2, the owner: "side impacts: doors and the B-pillar crush inward, the
     // cabin intrudes a bit at high speed"). The cell's 10 cm held a 90 km/h T-bone's door as a 30 km/h one's. A door and
     // its pillar have half a metre of room to the seat (the side's crush zone is the door itself, its beam and the

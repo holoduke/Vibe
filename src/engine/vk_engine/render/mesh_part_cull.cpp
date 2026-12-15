@@ -50,6 +50,7 @@
 // VIBE_LOG_PART_RECORD=1 (castle_mesh.cpp: the CPU time of recording the parts' draws).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/vk_engine/state/mesh_part_cull.h"
