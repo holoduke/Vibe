@@ -2,6 +2,7 @@
 #include "anim/aim_grid.h"
 #include "anim/arm_swivel.h"
 #include "anim/pace_sync.h"
+#include "anim/sole_contact.h"
 #include "anim/shoulder_girdle.h"
 
 #include "game/player.h"
@@ -208,7 +209,7 @@ void CharacterAnimator::reset() {
     snap_on_ = strafe_run_ = false;
     flinch_pitch_ = flinch_pitch_v_ = flinch_roll_ = flinch_roll_v_ = 0.0f;
     mag_visible_ = false;
-    dip_ = dip_v_ = pelvis_ik_ = pelvis_ik_v_ = 0.0f;
+    dip_ = dip_v_ = pelvis_ik_ = pelvis_ik_v_ = pelvis_ik_target_ = 0.0f;
     for (Lock& l : lock_) l = Lock{};
     legs_yaw_ = dyaw_ = still_t_ = 0.0f; legs_turning_ = false;
     posture_init_ = false; chest_swing_ = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
@@ -353,6 +354,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         yaw_rate_ = 0.0f;
         accel_ = glm::vec3(0.0f);
         for (Lock& l : lock_) l = Lock{};
+        pelvis_ik_ = pelvis_ik_v_ = pelvis_ik_target_ = 0.0f;
         posture_init_ = false;
         legs_yaw_ = 0.0f; legs_turning_ = false;
         prev_pitch_ = in.aim_pitch; pitch_rate_ = 0.0f; fp_init_ = false;
@@ -2210,10 +2212,16 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             const float influence = follow(g);
             if (influence>0.f && cur_.contact[side]) {
                 const float gt = ground_at(in, t + glm::vec3(0.0f, 0.0f, -0.16f));
-                slope[side] = std::min(influence,follow(gt))*std::clamp(std::atan2(gt - g, 0.16f), -0.5f, 0.5f);
+                const float toe = std::min(influence, follow(gt));
+                if (toe > 0.f) slope[side] = toe * sole_tilt(g, gt, .16f, .5f, [&] {
+                    return ground_at(in, t + glm::vec3(0.f, 0.f, -.08f));
+                });
                 // (and across: a foot on a side slope rolls with it, the sole flat on the ground)
                 const float gs = ground_at(in, t + glm::vec3(0.10f, 0.0f, 0.0f));
-                roll[side] = std::min(influence,follow(gs))*std::clamp(std::atan2(gs - g, 0.10f), -0.4f, 0.4f);
+                const float across = std::min(influence, follow(gs));
+                if (across > 0.f) roll[side] = across * sole_tilt(g, gs, .10f, .4f, [&] {
+                    return ground_at(in, t + glm::vec3(.05f, 0.f, 0.f));
+                });
             }
             g *= influence;
         }
@@ -2237,7 +2245,10 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     }
     // Pelvis compensation: when a foot has to go down, the hips go with it so the other leg is not
     // stretched; and a long stride is taken lower.
-    if (!any_planted) lowest = pelvis_ik_target_;            // (both feet in the air: as it was)
+    // Hold the previous support through the flight phase of a running
+    // stride only. In real flight the spring returns the hips to neutral.
+    if (!on_ground || !full || !in.ground_height) lowest = 0.f;
+    else if (!any_planted) lowest = pelvis_ik_target_;
     pelvis_ik_target_ = lowest;
     if (on_ground) lowest -= std::clamp((stride_ - 1.0f) * tuning.stride_drop, 0.0f, tuning.max_stride_drop);
     spring_to(pelvis_ik_, pelvis_ik_v_, lowest, 0.08f, dt);

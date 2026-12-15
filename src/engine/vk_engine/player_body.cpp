@@ -377,6 +377,16 @@ void VulkanEngine::destroy_player_body() {
 // standing on. Level boxes are known near the local player only (the collision broadphase).
 float VulkanEngine::anim_ground_height(float x, float z, float feet_y) const {
     float g = sample_terrain_height(x, z);
+    // Match the mover's non-box floors, including ledges above deep terrain.
+    if (bridge_placed_) {
+        const float deck = game::stone_bridge_deck_height(bridge_a_, bridge_b_, 2.0f * castle_road_.half_width, x, z);
+        if (deck > g && deck <= feet_y + .6f) g = deck;
+    }
+    const auto& rocks = rockf_walk_meshes();
+    if (!rocks.empty()) {
+        float y; glm::vec3 normal;
+        if (tricol::floor_below(rocks, x, z, feet_y + .6f, g, .55f, y, normal)) g = y;
+    }
     if (const float sp = sloped_pad_top(drive_pads_, x, z); sp > g && sp < feet_y + 0.6f) g = sp;      // (a paved ramp: internal.h)
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g && wh < feet_y + 0.6f) g = wh;       // (a road's pavement: road_walk.h Floor)
     for (const collision::AABB& a : near_static_) {
@@ -387,7 +397,7 @@ float VulkanEngine::anim_ground_height(float x, float z, float feet_y) const {
     // (a boulder's round top: the walker stands on the stone, not on its box - tri_collision.h)
     for (const collision::AABB& a : near_round_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
-        const std::vector<tricol::Round> one{ tricol::round_in_box(a.min, a.max) };
+        const tricol::Round one[] = { tricol::round_in_box(a.min, a.max) };
         float y = 0.0f; glm::vec3 n;
         if (tricol::floor_below_rounds(one, x, z, feet_y + 0.6f, g, 0.5f, y, n)) g = std::max(g, y);
     }
@@ -597,7 +607,10 @@ void VulkanEngine::update_player_body(float dt) {
     if (!walk_mode) walk_contact_ = {};
     else drv.grounded = walk_contact_.grounded(player_.on_ground, drv.jump, player_.velocity.y, dt,
         foot_center.y, game::Player::kHalfExtents.x * .9f, [&](float x, float z) {
-            return anim_ground_height(foot_center.x+x,foot_center.z+z,foot_center.y);
+            // The general IK probe accepts a tread 60 cm above the foot.
+            // Limit this search to the contact band so a higher obstacle
+            // cannot hide a valid floor underneath it.
+            return anim_ground_height(foot_center.x+x, foot_center.z+z, foot_center.y + .18f - .60f);
         });
     const bool pace_on = tps && game_.tps_pace && walk_mode && drv.grounded && std::getenv("VIBE_BODY_WALK") == nullptr;
     {

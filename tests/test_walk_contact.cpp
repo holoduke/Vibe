@@ -1,3 +1,4 @@
+#include "anim/sole_contact.h"
 #include "game/slope_contact.h"
 #include "anim/walk_contact.h"
 #include "anim/posture.h"
@@ -64,4 +65,33 @@ TEST_CASE("Steep contact follows continuous ground and rejects cliffs and takeof
     REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.8f,normal,-.2f,slope));
     REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.085f,normal,-.2f,
         [](float,float){return -2.f;}));
+}
+
+TEST_CASE("diagonal support survives repeated gaps without hiding a jump", "[movement]") {
+    for (int fps : {30, 60, 120}) {
+        WalkContact c;
+        auto edge = [](float x, float z) { return x < -.1f && z > .1f ? 3.f : -10.f; };
+        for (int i = 0; i < fps; ++i)
+            REQUIRE(c.grounded(false, false, -.2f, 1.f/fps, 3.f, .27f, edge));
+        CHECK_FALSE(c.grounded(false, true, 6.f, 1.f/fps, 3.05f, .27f, edge));
+        CHECK_FALSE(c.grounded(false, false, -2.f, 1.f/fps, 3.1f, .27f, edge));
+    }
+}
+
+TEST_CASE("ankles follow continuous ramps but stay level over a stair edge", "[movement]") {
+    using vibe::anim::sole_tilt;
+    for (float direction : {-1.f, 1.f}) {
+        for (float span : {.1f, .16f}) {
+            float rise = direction * .19f;
+            CHECK(sole_tilt(0.f, rise, span, .5f, [&]{ return rise * .5f; }) == direction * .5f);
+            CHECK(sole_tilt(0.f, rise, span, .5f, [&]{ return rise; }) == 0.f);
+            CHECK(sole_tilt(0.f, rise, span, .5f, []{ return 0.f; }) == 0.f);
+            float rough = sole_tilt(0.f, rise, span, .5f, [&]{ return rise * .5f + .035f; });
+            CHECK(direction * rough > 0.f);
+            CHECK(direction * rough < .5f);
+        }
+    }
+    int samples = 0;
+    CHECK(sole_tilt(.01f, .02f, .16f, .5f, [&]{ ++samples; return 0.f; }) > 0.f);
+    CHECK(samples == 0);
 }

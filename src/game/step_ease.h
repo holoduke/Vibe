@@ -46,4 +46,12 @@ inline void tick(State& s, float dt) {
     if (std::abs(s.off) < 1e-5f && std::abs(s.vel) < 1e-4f) { s.off = 0.0f; s.vel = 0.0f; }
 }
 
+// Terrain and rock contacts are solved after the box mover. Replay from
+// the pre-tick spring so a provisional drop and lift cancel exactly.
+inline State resolved_step(State before, float delta, float dt) {
+    if (std::abs(delta) > 0.02f) add(before, delta);
+    tick(before, dt);
+    return before;
+}
+
 }  // namespace vibe::game::step_ease

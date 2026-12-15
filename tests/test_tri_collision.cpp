@@ -117,3 +117,18 @@ TEST_CASE("a walker glides round a boulder's round body and stands on its top") 
     REQUIRE(y == Approx(std::sqrt(1.0f - 0.01f)).margin(1e-4));
     REQUIRE_FALSE(floor_below_rounds(rs, 0.95f, 0.0f, 2.0f, 0.0f, 0.55f, y, n));
 }
+
+TEST_CASE("a diagonal rock edge supports a walker without extending step reach", "[movement]") {
+    Mesh ledge;
+    quad(ledge, {.11f,.32f,.11f}, {.11f,.32f,.4f}, {.4f,.32f,.4f}, {.4f,.32f,.11f});
+    ledge.build();
+    float y = 0;
+    REQUIRE(step_floor({&ledge}, {}, 0, 0, .45f, -.45f, .55f, y));
+    CHECK(y == Approx(.32f));
+    CHECK_FALSE(step_floor({&ledge}, {}, 0, 0, .3f, -.45f, .55f, y));
+    CHECK_FALSE(step_floor({&ledge}, {}, 0, 0, 1.f, .4f, .55f, y));
+    CHECK_FALSE(step_floor({&ledge}, {}, -.15f, -.15f, .45f, -.45f, .55f, y));
+    const Round stone = round_in_box({-.1f, 0, -.1f}, {.1f,.4f,.1f});
+    REQUIRE(step_floor({&ledge}, {stone}, 0, 0, .45f, -.45f, .55f, y));
+    CHECK(y == Approx(.4f));
+}

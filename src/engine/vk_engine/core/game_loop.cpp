@@ -555,9 +555,14 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 if (pc.got_on)  { player_.velocity.x -= pc.vel.x; player_.velocity.z -= pc.vel.z; }
                 if (pc.got_off) { player_.velocity += pc.vel; pc.got_off = false; }
             }
+            // The broadphase diagnostic advances ref_player too.
+            const float start_y = player_.position.y;
+            const game::step_ease::State start_ease{player_.step_smooth_offset, player_.step_smooth_vel};
+            const bool started_walking = was_on_ground && !player_swimming_ && !player_.vault.active;
             game::Player ref_player = player_;
             { CPU_SCOPE("+player");
             game::update_player(player_, pin, tick_aabbs_, kFixedDt, tick_static_count_); }
+            const float box_y = player_.position.y;
             // The current carries a swimmer downstream (the river's and the stream's: water_fx.cpp
             // water_river_flow, the CPU twin of what the water shader draws); a wader is pushed by
             // the part of the body that is in it.
@@ -696,8 +701,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             // (2026-11-27, "moving against a small thing the movement stops; the mesh rocks are
             // sharp and difficult to move around") The wall test now starts at the STEP height:
             // the capsule's lower sphere sits kStepUp over the feet, so an edge, a knob or a lip
-            // below that is not a wall but a step - the floor probe (five points: the middle and
-            // four 20 cm out) finds the highest walkable face within the step and lifts the walker
+            // below that is not a wall but a step - the floor probe (centre and an eight-point ring) finds the highest walkable face within the step and lifts the walker
             // onto it, eased on the screen by step_smooth_offset. Before, the whole body was the
             // capsule and any edge over 13 cm (where the push turns steeper than the walkable
             // slope) stopped it. The same for the round obstacles (boulders, trunks, the water's
@@ -730,24 +734,26 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                         const float feet = player_.position.y - half;
                         float reach = (was_on_ground && !player_swimming_) ? kStepDown : 0.06f;
                         if (c.ground) reach = std::max(reach, kStepUp + 0.05f);       // (lifted by a slope: back down onto it)
-                        static const glm::vec2 kProbe[5] = { { 0.0f, 0.0f }, { 0.2f, 0.0f }, { -0.2f, 0.0f }, { 0.0f, 0.2f }, { 0.0f, -0.2f } };
-                        float best = -1e30f; bool found = false;
-                        for (const glm::vec2& p : kProbe) {
-                            float fy = 0.0f; glm::vec3 fn(0.0f, 1.0f, 0.0f);
-                            const float x = player_.position.x + p.x, z = player_.position.z + p.y;
-                            if (!rocks.empty() && tricol::floor_below(rocks, x, z, feet + kStepUp + 0.05f, feet - reach, kWalkN, fy, fn) && fy > best) { best = fy; found = true; }
-                            if (!rounds.empty() && tricol::floor_below_rounds(rounds, x, z, feet + kStepUp + 0.05f, feet - reach, kWalkN, fy, fn) && fy > best) { best = fy; found = true; }
-                        }
+                        float best = 0.f;
+                        const bool found = tricol::step_floor(rocks, rounds, player_.position.x, player_.position.z,
+                                                              feet + kStepUp + .05f, feet - reach, kWalkN, best);
                         // (not pulled down off ground the boxes or the terrain already carry)
-                        if (found && !(grounded_before && best < feet - 0.01f)) {
-                            const float lift = best - feet;
-                            if (lift > 0.02f) player_.step_smooth_offset = std::clamp(player_.step_smooth_offset + lift, -game::step_ease::kMax, game::step_ease::kMax);
+                        if (found && (!grounded_before || best >= feet)) {
                             player_.position.y = best + half;
                             if (player_.velocity.y < 0.0f) player_.velocity.y = 0.0f;
                             ground = true;
                         }
                     }
                     if (ground) { player_.on_ground = true; player_.air_jumps_left = game::Player::kAirJumps; }
+                    // A rock on top of terrain or a box can win back the same
+                    // height every tick. Ease only the final signed step, including
+                    // the descent back to terrain. Leave jumps and landings alone.
+                    if (started_walking && player_.on_ground && !player_.vault.active &&
+                        (ground || std::abs(player_.position.y - box_y) > .02f)) {
+                        const auto ease = game::step_ease::resolved_step(start_ease, player_.position.y - start_y, kFixedDt);
+                        player_.step_smooth_offset = ease.off;
+                        player_.step_smooth_vel = ease.vel;
+                    }
                     static const bool kLogWalk = std::getenv("VIBE_LOG_WALK") != nullptr;
                     static int walk_log_n = 0;
                     if (kLogWalk && c.touched && (++walk_log_n % 30) == 1)

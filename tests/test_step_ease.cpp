@@ -2,6 +2,7 @@
 // step down). docs/ARCHITECTURE.md "Stairs: the eye over steps" (2026-12-08).
 #include "game/player.h"
 #include "game/step_ease.h"
+#include "game/tri_collision.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -122,4 +123,67 @@ TEST_CASE("stairs: a jump is not eased, a ledge higher than a step is a fall", "
     }
     REQUIRE(fell);
     REQUIRE(std::abs(P.position.y - 0.9f) < 0.02f);
+}
+
+TEST_CASE("overlapping floors do not pump the camera spring", "[stairs]") {
+    using namespace game::step_ease;
+    for (float dt : {1.f/30, 1.f/60, 1.f/120}) {
+        State spring;
+        float previous = 0.f;
+        for (int i = 0; i < 2 / dt; ++i) {
+            // The rock stays 32 cm above the provisional terrain or box.
+            const float floor = .32f;
+            spring = resolved_step(spring, floor - previous, dt);
+            previous = floor;
+            CHECK(spring.off >= 0.f);
+            CHECK(spring.off <= .32f);
+        }
+        REQUIRE(std::abs(spring.off) < 1e-4f);
+        spring = resolved_step(spring, -.32f, dt);
+        CHECK(spring.off < -.28f);
+        for (int i = 0; i < 2 / dt; ++i) spring = resolved_step(spring, 0.f, dt);
+        CHECK(std::abs(spring.off) < 1e-4f);
+    }
+}
+
+TEST_CASE("walk across a rock over a box floor without repeated visual steps", "[stairs]") {
+    tricol::Mesh rock;
+    rock.add({0,.32f,-1}, {0,.32f,1}, {8,.32f,1});
+    rock.add({0,.32f,-1}, {8,.32f,1}, {8,.32f,-1});
+    rock.build();
+    const std::vector<const tricol::Mesh*> meshes{&rock};
+    const std::vector<collision::AABB> boxes{{{-10,-1,-2}, {15,0,2}}};
+    game::Player p;
+    constexpr float half = game::Player::kHalfExtents.y, dt = 1.f/120;
+    p.position = {-1, half, 0};
+    p.yaw = 1.5707963f;
+    p.on_ground = true;
+    game::PlayerInput input;
+    input.ay = 1;
+    float eye = half;
+    int overlap_ticks = 0;
+    for (int i = 0; i < 1200 && p.position.x < 11; ++i) {
+        const auto before = p;
+        game::update_player(p, input, boxes, dt);
+        const float feet = p.position.y - half;
+        float top;
+        if (tricol::step_floor(meshes, {}, p.position.x, p.position.z, feet+.45f, feet-.45f, .55f, top)) {
+            if (feet < .05f) ++overlap_ticks;
+            p.position.y = top + half;
+            p.velocity.y = 0;
+            p.on_ground = true;
+            const auto ease = game::step_ease::resolved_step(
+                {before.step_smooth_offset, before.step_smooth_vel}, p.position.y - before.position.y, dt);
+            p.step_smooth_offset = ease.off;
+            p.step_smooth_vel = ease.vel;
+        }
+        REQUIRE(p.on_ground);
+        const float drawn = p.position.y - p.step_smooth_offset;
+        REQUIRE(std::abs(drawn - eye) < .02f);
+        if (p.position.x > 3 && p.position.x < 7) REQUIRE(std::abs(drawn - half - .32f) < .01f);
+        eye = drawn;
+    }
+    REQUIRE(overlap_ticks > 30);
+    REQUIRE(p.position.x >= 11);
+    REQUIRE(std::abs(eye - half) < .01f);
 }

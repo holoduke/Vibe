@@ -216,7 +216,7 @@ void resolve_capsule_rounds(const std::vector<Round>& rounds, glm::vec3& a, glm:
     }
 }
 
-bool floor_below_rounds(const std::vector<Round>& rounds, float x, float z, float y_hi, float y_lo,
+bool floor_below_rounds(std::span<const Round> rounds, float x, float z, float y_hi, float y_lo,
                         float walk_ny, float& y, glm::vec3& normal) {
     bool found = false;
     for (const Round& o : rounds) {
@@ -256,6 +256,27 @@ bool floor_below(const std::vector<const Mesh*>& meshes, float x, float z, float
             if (!found || h > y) { y = h; normal = nn.y > 0.0f ? nn : -nn; found = true; }
         }
     }
+    return found;
+}
+
+bool step_floor(const std::vector<const Mesh*>& meshes, const std::vector<Round>& rounds,
+                float x, float z, float hi, float lo, float walk_ny, float& height) {
+    // Eight points on a ring avoid the gaps between the old cross probes.
+    constexpr float r = .2f, d = r * .70710678f;
+    static constexpr glm::vec2 probes[] = {{0,0}, {r,0}, {-r,0}, {0,r}, {0,-r},
+                                          {d,d}, {-d,d}, {d,-d}, {-d,-d}};
+    bool found = false;
+    glm::vec3 normal;
+    float y;
+    for (auto p : probes) {
+        if (!meshes.empty() && floor_below(meshes, x+p.x, z+p.y, hi, lo, walk_ny, y, normal)) {
+            found = true; lo = y;
+        }
+        if (!rounds.empty() && floor_below_rounds(rounds, x+p.x, z+p.y, hi, lo, walk_ny, y, normal)) {
+            found = true; lo = y;
+        }
+    }
+    if (found) height = lo;
     return found;
 }
 

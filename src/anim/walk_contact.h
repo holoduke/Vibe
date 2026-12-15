@@ -20,8 +20,11 @@ struct WalkContact {
             float dy = feet - height(x,z);
             return dy >= -.18f && dy <= .50f;
         };
+        // A diagonal edge can support the capsule without crossing either axis.
+        const float d = radius * .70710678f;
         if (near(0,0) || near(radius,0) || near(-radius,0) ||
-            near(0,radius) || near(0,-radius)) {
+            near(0,radius) || near(0,-radius) ||
+            near(d,d) || near(d,-d) || near(-d,d) || near(-d,-d)) {
             gap = 0.f;
             return true;
         }

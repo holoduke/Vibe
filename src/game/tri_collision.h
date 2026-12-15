@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <vector>
+#include <span>
 
 namespace vibe::tricol {
 
@@ -66,8 +67,12 @@ Round round_in_box(const glm::vec3& lo, const glm::vec3& hi);
 void resolve_capsule_rounds(const std::vector<Round>& rounds, glm::vec3& a, glm::vec3& b, float r,
                             glm::vec3& vel, float walk_ny, Contact& out, int iters = 3);
 // As floor_below, on the tops of round obstacles.
-bool floor_below_rounds(const std::vector<Round>& rounds, float x, float z, float y_hi, float y_lo,
+bool floor_below_rounds(std::span<const Round> rounds, float x, float z, float y_hi, float y_lo,
                         float walk_ny, float& y, glm::vec3& normal);
+
+// Highest walkable support in the inner 20 cm of the capsule.
+bool step_floor(const std::vector<const Mesh*>& meshes, const std::vector<Round>& rounds,
+                float x, float z, float hi, float lo, float walk_ny, float& height);
 
 // The nearest point on triangle (a, b, c) to p.
 glm::vec3 closest_on_triangle(const glm::vec3& p, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c);
