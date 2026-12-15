@@ -27,6 +27,7 @@ struct Keys {                        // what the player does at a moment
     float view_yaw = 0.0f;           // radians (the mouse)
     float view_pitch = 0.f;
     bool  stick = false;             // pushed on a controller's stick (the lab's scripts), not with the keys
+    bool  crouch = false;
 };
 
 struct Scenario {
@@ -44,6 +45,7 @@ struct Scenario {
     // (2026-12-13, "falls") A LEDGE: a box this high under the start, its edge 3 m ahead (a kerb, a rock's edge) - walked off with
     // the controller's own step-down (0.45 m) and fall; and a grounded flag that drops for `flicker` frames every half second
     float ledge = 0.0f;
+    float riser = 0.f;
     int   flicker = 0;
     // (2026-12-14, "hills": "when running on steep hills the character is constantly falling") A HILLSIDE as the game's terrain:
     // slope_deg with ripples (the local slope swings about 20 degrees either way), the capsule kept on it by game_loop.cpp's

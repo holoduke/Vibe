@@ -182,14 +182,20 @@ The packaged loop lasts 1.4 seconds at about 4.34 m/s. Generated body only shows
 
 The third-person player uses the Kimodo walk and run on the spine and shoulders during forward aimed movement. The game still owns the hips, foot contacts, terrain adaptation and head direction. The animator measures thigh motion to correct the playback phase, fades between the two recordings with speed, and fades out for stops and direction changes. Standing poses retain the existing capture selection. First-person animation is unchanged. The shared movement rule now gives Shift plus aim a 4 m/s run in either camera mode, with aim alone walking at 1.8 m/s. Multiplayer peers should use the same build for consistent movement prediction.
 
-The optional pack contains only two clips and their rig. It is appended after the shipped or local LaFAN database at load time. Explicit VIBE_ANIM_ASSET overrides use their own clips. Set VIBE_ANIM_TUNE=moving_aim=0 to disable the local player's new torso layer for comparison. No model or network access is needed for playback.
+The optional pack contains two moving aim clips, five traversal clips and their rig. It is appended after the shipped or local LaFAN database at load time. Explicit VIBE_ANIM_ASSET overrides use their own clips. Set VIBE_ANIM_TUNE=moving_aim=0 to disable the local player's new torso layer for comparison. No model or network access is needed for playback.
 
-To rebuild from the two converted takes above, run from the project root.
+### Traversal and recovery
+
+Tap the crouch binding (Left Ctrl by default) while moving forward above 3.45 m/s on the ground to slide. Momentum decays over 0.94 seconds. A wall, jump or loss of ground ends the slide. Holding the key keeps the player crouched after the slide. The standing collision hull stays in use.
+
+After 2.4 m of descent the third-person pose prepares for impact. At least 3.2 m of descent and a downward speed over 10 m/s trigger a hands-down landing and automatic rise. Movement returns for the last 0.27 seconds of the 1.55 second recovery. A single rise over 21 cm through 51 cm blends in a step. Sustained uphill travel above roughly 39 degrees slows the player and alternates hand plants on the sampled terrain. The existing collision rules determine what is traversable.
+
+Rebuild from the converted takes above and a local Kimodo install with cached SOMA weights. The generator uses sparse pose constraints and a bounded model correction on CPU. To inspect the resulting motions, run the gait report below with high_drop, step_up, hill50_up_run, hill60_up_sprint or running_slide as the scenario.
 
 ```sh
-mkdir -p build/player-motion
-cp build/kimodo-run-only/kimodo_aim_run.bvh build/kimodo-extra/kimodo_aim_walk.bvh build/player-motion/
-build/gait/vibe_animcook --kimodo-pack build/player-motion assets/character/soldier.qanim assets/character/player_motion.qanim
+PYTHONPATH="$PWD/build/kimodo" OMP_NUM_THREADS=3 HF_HUB_OFFLINE=1 build/kimodo-env/bin/python tools/anim/kimodo_traversal.py build/traversal
+cp build/kimodo-run-only/kimodo_aim_run.bvh build/kimodo-extra/kimodo_aim_walk.bvh build/traversal/smplh/
+build/gait/vibe_animcook --kimodo-pack build/traversal/smplh assets/character/soldier.qanim assets/character/player_motion.qanim
 build/gait/vibe_gait_report assets/character/soldier.qanim --motion-pack=assets/character/player_motion.qanim --only=moving_aim --frames=build/gameplay.csv
 ```
 

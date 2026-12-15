@@ -68,6 +68,14 @@ std::vector<Scenario> make_scenarios() {
         { "downhill20",     2.0f, 6.0f, -20.0f, k_slope },
         { "downhill25",     2.0f, 6.0f, -25.0f, k_run },
     };
+    Scenario step{"step_up", .5f, 2.f, 0.f, k_run};
+    step.riser = .32f;
+    s.push_back(step);
+    s.push_back({"running_slide", 1.f, 3.f, 0.f, [](float t){
+        Keys k = k_sprint(t);
+        k.crouch = t > .5f && t < .7f;
+        return k;
+    }});
     s.push_back({"idle", 2.f, 6.f, 0.f, [](float){ return Keys{}; }});
     s.push_back({"moving_aim", 1.f, 8.f, 0.f, [](float t){
         Keys k;
@@ -107,7 +115,7 @@ std::vector<Scenario> make_scenarios() {
             }
     for (const auto& [name, h, keys] : { std::tuple{ "kerb20_walk", 0.2f, k_walk }, std::tuple{ "kerb20_run", 0.2f, k_run },
                                          std::tuple{ "rock50_walk", 0.5f, k_walk }, std::tuple{ "rock50_run", 0.5f, k_run },
-                                         std::tuple{ "rock80_run", 0.8f, k_run }, std::tuple{ "ledge150_run", 1.5f, k_run } }) {
+                                         std::tuple{ "rock80_run", 0.8f, k_run }, std::tuple{ "ledge150_run", 1.5f, k_run }, std::tuple{ "high_drop", 12.f, k_run } }) {
         Scenario sc{ name, 0.5f, 4.0f, 0.0f, keys };
         sc.ledge = h;
         s.push_back(std::move(sc));
@@ -264,6 +272,10 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         for (const game::animlab::Box& b : lab_boxes) world.push_back({ b.lo, b.hi });
         gr.boxes = &lab_boxes; gr.pads = &lab_pads;
     }
+    if (sc.riser > 0.f) {
+        world.push_back({glm::vec3(-5,0,-30), glm::vec3(5,sc.riser,-3)});
+        gr.aabbs = &world;
+    }
     if (sc.ledge > 0.0f) {      // (a ledge: a box under the start, its edge 3 m ahead along the view)
         world.push_back({ glm::vec3(sc.start.x - 5.0f, 0.0f, sc.start.y - 3.0f), glm::vec3(sc.start.x + 5.0f, sc.ledge, sc.start.y + 20.0f) });
         gr.aabbs = &world;
@@ -272,7 +284,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         gr.hill = true; gr.ripple = sc.hill_ripple;
         world = { { glm::vec3(-1e5f, -2001.0f, -1e5f), glm::vec3(1e5f, -2000.0f, 1e5f) } };
     }
-    const bool ctrl_floor = sc.lab_floor || sc.ledge > 0.0f || sc.hill;      // (the feet drawn from the controller's height)
+    const bool ctrl_floor = sc.lab_floor || sc.riser > 0.f || sc.ledge > 0.0f || sc.hill;      // (the feet drawn from the controller's height)
     const bool has_ground = ctrl_floor || gr.tan_slope != 0.0f;
     game::Player p;
     p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y + sc.ledge, sc.start.y);
@@ -313,10 +325,11 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         Keys k = sc.keys(std::max(t, 0.0f));
         k.view_yaw += sc.yaw0;
         game::PlayerInput pin{};
-        pin.ax = k.ax; pin.ay = k.ay; pin.sprint = k.sprint; pin.aiming = k.aiming;
+        pin.ax = k.ax; pin.ay = k.ay; pin.crawl = k.crouch; pin.sprint = k.sprint; pin.aiming = k.aiming;
         p.yaw = k.view_yaw;
         for (int step = 0; step < 2; ++step) {      // (the game's 120 Hz physics)
             const auto previous = p.position;
+            const float previous_vy = p.velocity.y;
             const bool was_on_ground = p.on_ground;
             game::update_player(p, pin, world, dt * 0.5f);
             if (sc.lab_floor) {      // (a sloping pad is a floor: game_loop.cpp - snapped up onto it, held down on it)
@@ -345,6 +358,10 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                     p.velocity.y=0.f;
                     p.on_ground=walkable;
                 }
+            }
+            if (set.traversal[int(game::Traverse::Fall)] >= 0) {
+                const auto d = p.position - previous;
+                p.traversal.finish(p.on_ground, d.y, glm::length(glm::vec2(d.x,d.z)), previous_vy, dt*.5f);
             }
         }
         // the body frame
@@ -376,10 +393,13 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         const glm::vec3 vf(std::sin(k.view_yaw), 0.0f, -std::cos(k.view_yaw)), vr(std::cos(k.view_yaw), 0.0f, std::sin(k.view_yaw));
         const glm::vec3 wish = vf * mv.y + vr * mv.x;
         glm::vec3 desired(0.0f);
-        if (glm::dot(wish, wish) > 1e-6f) desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint, false, k.aiming) * std::min(glm::length(mv), 1.0f);
+        if (glm::dot(wish, wish) > 1e-6f) desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint && !k.crouch, k.crouch, k.aiming) * std::min(glm::length(mv), 1.0f);
+        desired *= p.traversal.uphill_speed();
+        if (p.traversal.slide > 0) desired = glm::vec3(hv.x,0,hv.y);
+        if (p.traversal.bracing()) desired = glm::vec3(0);
         const glm::vec3 capsule_wish = desired;      // (the controller always had the stick)
         if (k.stick && !opt.stick_moves && glm::dot(wish, wish) > 1e-6f)      // (b5754cf8's player_body.cpp read only the keys: the full pace, whatever the stick's push)
-            desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint, false, k.aiming);
+            desired = glm::normalize(wish) * game::kPlayerMove.max_walk_speed * game::pace_mult(k.sprint && !k.crouch, k.crouch, k.aiming);
         glm::vec3 feet = p.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f) - fwd * 0.11f;
         // the drawn root's human pace and soft sync (pace_sync.h; player_body.cpp)
         const glm::vec2 drawn = pace.update(glm::vec2(feet.x, feet.z), hv, glm::vec2(capsule_wish.x, capsule_wish.z), opt.pace_params, dt, opt.pace);
@@ -418,7 +438,8 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 p.position.y-game::Player::kHalfExtents.y, game::Player::kHalfExtents.x*.9f,
                 [&](float x,float z){ return ground_fn(&gr,p.position.x+x,p.position.z+z); });
         }
-        in.crouch = 0.0f;
+        in.crouch = p.crouch_factor;
+        in.traversal = p.traversal.pose();
         const float S = game::Player::kBodyScale;
         in.eye_local = glm::vec3(0.0f, game::Player::kHalfExtents.y + p.eye_offset_y(), -0.11f) / S;
         in.stand_eye_height = game::Player::kBodyEyeHeight;

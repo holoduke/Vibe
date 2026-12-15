@@ -426,6 +426,11 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             pin.aiming = body_aim_;
             pin.gravity = game_.gravity;
             if (sleep_busy() || seat_busy()) { pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false; pin.ax = pin.ay = 0.0f; }      // (in a bed: player/sleep.cpp; on a seat: player/seat.cpp)
+            if (fly_mode_ || seat_busy() || sleep_busy()) player_.traversal = {};
+            if (player_.traversal.bracing()) {
+                pin.fwd = pin.back = pin.left = pin.right = pin.sprint = false;
+                pin.ax = pin.ay = 0.f;
+            }
             last_pin_ = pin;                 // (what the player wants: the animation's prediction reads it)
             // Water: how much of the 1.8 m body is under the surface.
             // Swimming starts once the water reaches the chest (the
@@ -786,6 +791,13 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     if (ground) { player_.on_ground = true; player_.air_jumps_left = game::Player::kAirJumps; }
                 }
             }
+            if (fly_mode_ || seat_busy() || player_swimming_ || player_.vault.active || ref_player.vault.active || sleep_busy()) {
+                player_.traversal = {};
+            } else {
+                const auto d = player_.position - pre_step_position;
+                player_.traversal.finish(player_.on_ground, player_.position.y - start_y,
+                                         glm::length(glm::vec2(d.x, d.z)), pre_vel.y, kFixedDt);
+            }
             // Audio triggers from the player tick. Land sound used to
             // fire on every air→ground transition, but on_ground flickers
             // each tick while walking over uneven terrain → it doubled as
@@ -814,7 +826,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 static float walked = 0.0f;
                 static int   made = 0, last = -1;
                 const float sp = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z));
-                const bool walking = !no_steps && player_.on_ground && !player_swimming_ && !fly_mode_ && !body_seated_ && sp > 0.8f && sp < 14.0f;
+                const bool walking = !no_steps && player_.traversal.slide <= 0.f && !player_.traversal.bracing() && player_.on_ground && !player_swimming_ && !fly_mode_ && !body_seated_ && sp > 0.8f && sp < 14.0f;
                 if (!walking) walked = std::min(walked, 0.3f);       // (the first step after standing comes soon)
                 else {
                     walked += sp * kFixedDt;

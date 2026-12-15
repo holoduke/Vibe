@@ -4,6 +4,7 @@
 #include "game/level.h"
 #include "game/physics.h"
 #include "game/vault.h"
+#include "game/traversal.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -51,6 +52,7 @@ struct Player {
     float yaw   = 0.0f;   // radians; 0 looks down -Z
     float pitch = 0.0f;   // radians; clamped to (-pi/2, +pi/2)
     bool on_ground = false;
+    Traversal traversal{};
     // 0 = standing, 1 = crawling. Lerped toward in.crawl per tick. Drives the
     // eye-height drop so the camera physically lowers when Ctrl is held.
     // Hitbox is intentionally NOT scaled — avoids the "uncrouch into a low

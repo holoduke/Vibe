@@ -35,6 +35,7 @@
 #include "anim/runtime.h"
 #include "anim/seat_extras.h"
 #include "game/physics.h"
+#include "game/traversal.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -69,6 +70,10 @@ struct AnimationSet {
     size_t asset_bytes = 0;
 
     bool load(const char* path, std::string* why = nullptr, const char* motion_pack = nullptr);
+    static constexpr const char* traversal_names[] = {
+        "", "kimodo_fall", "kimodo_recover", "kimodo_climb", "kimodo_step", "kimodo_slide"
+    };
+    ClipId traversal[6] = {-1,-1,-1,-1,-1,-1};
     ClipId moving_aim[2] = {-1, -1}; // optional player walk and run
     bool init(const AnimAsset& asset, std::string* why = nullptr);
     void build_masks();
@@ -424,6 +429,7 @@ struct AnimTuning {
 struct BaseOverride;                     // (anim/mbricks_hook.h)
 
 struct CharacterAnimationInput {
+    game::TraversalPose traversal{};
     float     dt = 0.0f;
     // A BASE POSE FROM ELSEWHERE (2026-12-10, MotionBricks for the player: anim/mbricks_hook.h). On foot only: it takes
     // the place of the motion matcher's pose by its weight, before every layer (lean, aim, feet, arms, hands, face).
@@ -798,6 +804,11 @@ private:
     // grips are reached for: spine and collarbones. Nothing when the set has no such clip (the shipped database).
     void aim_data_layer(const CharacterAnimationInput& in);
     void moving_aim_layer(const CharacterAnimationInput& in, glm::vec2 local, float speed);
+    void traversal_layer(const CharacterAnimationInput& in, float dt);
+    glm::vec3 hand_plant_[2]{};
+    bool planted_[2]{};
+    game::TraversalPose travel_{};
+    float travel_blend_ = 0.f;
     float motion_time_[2]{}, motion_weight_[2]{}, moving_blend_ = 0.f;
     float thigh_lead_ = 0.f;
     ClipId aim_clip_ = -2;                     // (-2: not looked up yet)

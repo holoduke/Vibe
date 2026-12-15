@@ -270,7 +270,7 @@ const ActionInfo kActionInfo[kActionCount] = {
     { "Right",                    "right",      GLFW_KEY_D },
     { "Jump / swim up",           "jump",       GLFW_KEY_SPACE },
     { "Sprint",                   "sprint",     GLFW_KEY_LEFT_SHIFT },
-    { "Crouch / dive",            "crouch",     GLFW_KEY_LEFT_CONTROL },
+    { "Crouch / slide / dive",    "crouch",     GLFW_KEY_LEFT_CONTROL },
     { "Fire",                     "fire",       InputBindings::kMouseBase + GLFW_MOUSE_BUTTON_LEFT },
     { "Aim",                      "aim",        InputBindings::kMouseBase + GLFW_MOUSE_BUTTON_RIGHT },
     { "Use",          "use",        GLFW_KEY_E },

@@ -187,3 +187,70 @@ TEST_CASE("walk across a rock over a box floor without repeated visual steps", "
     REQUIRE(p.position.x >= 11);
     REQUIRE(std::abs(eye - half) < .01f);
 }
+
+TEST_CASE("Traversal separates hard impacts, single steps and sustained climbs", "[traversal]") {
+    using game::Traverse;
+    game::Traversal t;
+    constexpr float dt = 1.f/120;
+    t.finish(true, .32f, .03f, 0, dt);
+    CHECK(t.pose().move == Traverse::Step);
+    CHECK(t.climb == 0.f);
+    for (int i=0; i<60; ++i) t.finish(true,.02f,.02f,0,dt);
+    CHECK(t.pose().move == Traverse::Climb);
+    for (int i=0; i<60; ++i) {
+        t.begin(false,true,4,false,dt);
+        t.finish(true,-.02f,.02f,0,dt);
+    }
+    CHECK(t.pose().move == Traverse::None);
+    for (int i=0; i<10; ++i) t.finish(false,-.1f,.02f,-12,dt);
+    t.finish(true,0,0,-12,dt);
+    CHECK_FALSE(t.bracing());
+    for (int i=0; i<40; ++i) t.finish(false,-.1f,.02f,-12,dt);
+    CHECK(t.pose().move == Traverse::Fall);
+    t.finish(true,0,0,-12,dt);
+    CHECK(t.bracing());
+    CHECK(t.pose().move == Traverse::Recover);
+    for (int i=0; i<200; ++i) t.begin(false,true,0,false,dt);
+    CHECK(t.pose().move == Traverse::None);
+}
+
+TEST_CASE("Running slide carries momentum, respects walls and requires a fresh press", "[traversal]") {
+    std::vector<collision::AABB> world{{{-10,-1,-50},{10,0,10}}};
+    game::Player p;
+    p.position = {0,game::Player::kHalfExtents.y,0};
+    p.yaw = 0;
+    game::PlayerInput in{};
+    in.ay = 1;
+    auto tick = [&]{ game::update_player(p,in,world,1.f/120); };
+    for (int i=0; i<100; ++i) tick();
+    REQUIRE(p.on_ground);
+    REQUIRE(p.velocity.z < -3.45f);
+    in.crawl = true;
+    tick();
+    REQUIRE(p.traversal.slide > 0);
+    const float speed = -p.velocity.z;
+    SECTION("holding crouch") {
+        for (int i=0; i<30; ++i) tick();
+        CHECK(-p.velocity.z < speed);
+        CHECK(-p.velocity.z > 1.f);
+        for (int i=0; i<120; ++i) tick();
+        CHECK(p.traversal.slide == 0);
+        game::Traversal t = p.traversal;
+        t.begin(true,true,6,false,.01f);
+        CHECK(t.slide == 0);
+    }
+    SECTION("jump") {
+        in.jump = true;
+        tick();
+        CHECK(p.traversal.slide == 0);
+        CHECK(p.velocity.y > 0);
+    }
+    SECTION("wall") {
+        const float wall = p.position.z - 1.f;
+        world.push_back({{-10,0,wall-1},{10,4,wall}});
+        in.crawl = false;
+        for (int i=0; i<50; ++i) tick();
+        CHECK(p.position.z > wall);
+        CHECK(p.traversal.slide == 0);
+    }
+}

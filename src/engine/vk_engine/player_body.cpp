@@ -668,6 +668,7 @@ void VulkanEngine::update_player_body(float dt) {
         in.grounded = kAir > 1e8f;
         in.swimming = false;
     }
+    if (walk_mode && !hooked && !story_stand) in.traversal = player_.traversal.pose();
     if (kFire > 0.0f) body_shot_seq_ = uint32_t(glfwGetTime() * double(kFire));
     if (kReload && body_reload_left_ <= 0.0f && std::fmod(glfwGetTime(), 3.0) < 0.1) { ++body_reload_seq_; body_reload_left_ = body_animator_->weapon.reload_time; }
     in.held = flashlight_on_ ? anim::HeldItem::Torch : holstered_ ? anim::HeldItem::None : (weapon_ == 1 ? anim::HeldItem::Tablet : anim::HeldItem::Rifle);
@@ -679,6 +680,10 @@ void VulkanEngine::update_player_body(float dt) {
     in.shot_seq = body_shot_seq_;
     in.reload_seq = body_reload_seq_;
     in.aiming = body_aim_;
+    if (!in.first_person && in.traversal.move != game::Traverse::None &&
+        in.traversal.move != game::Traverse::Step && anim_set_.traversal[int(in.traversal.move)] >= 0) {
+        in.aiming = false;
+    }
     // VIBE_BODY_CARRY=1 (with VIBE_BODY_FRONT): the rifle carried low, as somebody else running with it is seen (net_anim.h)
     if (static const bool kCarry = std::getenv("VIBE_BODY_CARRY") != nullptr; kCarry) { in.carry = 1.0f; in.aiming = false; }
     {   // (VIBE_TEST_RAGDOLL: the 23 frames before it the body buckles, as a killed player's does)

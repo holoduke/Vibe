@@ -49,11 +49,18 @@ void update_player(Player& p, const PlayerInput& in,
         p.pitch = std::clamp(p.pitch, -kPitchCap, kPitchCap);
     }
 
+    auto& travel = p.traversal;
+    if (in.swim || p.vault.active) travel = {};
+    else travel.begin(in.crawl, p.on_ground,
+                      p.velocity.x * std::sin(p.yaw) - p.velocity.z * std::cos(p.yaw),
+                      in.jump && !p.jump_edge, dt);
+    const bool sliding = travel.slide > 0;
+    const bool recovering = travel.bracing();
     // Smooth crouch lerp at ~8/sec (≈125 ms full transition). Decoupled from
     // hitbox to avoid the "uncrouch into a low ceiling" trap.
     {
         static const bool test_crawl = std::getenv("VIBE_TEST_CRAWL") != nullptr;   // capture hook
-        float target = ((in.crawl && !in.swim) || test_crawl) ? 1.0f : 0.0f;
+        float target = ((in.crawl && !in.swim) || sliding || travel.recovery > .65f || test_crawl) ? 1.0f : 0.0f;
         float k = std::min(1.0f, 8.0f * dt);
         p.crouch_factor += (target - p.crouch_factor) * k;
         p.crouch_factor = std::clamp(p.crouch_factor, 0.0f, 1.0f);
@@ -139,7 +146,7 @@ void update_player(Player& p, const PlayerInput& in,
         const bool pushing = glm::length(wh) > 0.1f && glm::length(vh) > 1.0f && glm::dot(glm::normalize(wh), glm::normalize(vh)) > 0.7f;
         VaultPlan plan;
         const char* why = "";
-        if (!kNoVault && p.on_ground && !in.crawl && pushing && (in.sprint || jp) &&
+        if (!sliding && !recovering && !kNoVault && p.on_ground && !in.crawl && pushing && (in.sprint || jp) &&
             find_vault(p.position, Player::kHalfExtents.y, p.velocity, world_aabbs, plan, {}, &why)) {
             plan.seq = p.vault.seq + 1;
             p.vault = plan;
@@ -178,16 +185,24 @@ void update_player(Player& p, const PlayerInput& in,
         float len = std::sqrt(wish_len_sq);
         wishdir = wish / len;
         const float amount = std::min(len, 1.0f);
-        // Sprint wins over crawl if both keys are held. Air movement keeps
+        // Holding crouch after sliding keeps the slower pace. Air movement keeps
         // the base air_wish_cap regardless — sprint/crawl are ground-only.
-        float speed_mult = pace_mult(in.sprint, in.crawl, in.aiming);
+        float speed_mult = pace_mult(in.sprint && !in.crawl, in.crawl, in.aiming);
+        speed_mult *= travel.uphill_speed();
         // Wading: water around the legs / waist slows the walk.
         speed_mult *= 1.0f - 0.55f * std::clamp(in.wade, 0.0f, 1.0f);
         wishspeed = kPlayerMove.max_walk_speed * speed_mult * amount;
     }
 
     // Apply ground friction or air drag style behavior, then accelerate.
-    if (p.on_ground) {
+    if (recovering || sliding) {
+        // Carry the existing momentum through the normal collision sweep.
+        // No acceleration from the stick until the slide or brace ends.
+        const float drag = recovering ? 15.f : 1.65f;
+        const float keep = std::exp(-drag * dt);
+        p.velocity.x *= keep;
+        p.velocity.z *= keep;
+    } else if (p.on_ground) {
         // 0.05 m/s snap threshold (matches Quake's "1 unit/s" for our meters world).
         p.velocity = physics::apply_friction(p.velocity,
             kPlayerMove.ground_friction, kPlayerMove.stop_speed, dt, 0.05f);
@@ -202,6 +217,17 @@ void update_player(Player& p, const PlayerInput& in,
             kPlayerMove.air_accel, kPlayerMove.air_wish_cap, dt);
     }
 
+    // A steep terrain snap can momentarily clear on_ground. Limit the
+    // retained sprint momentum to what the climbing stride can cover.
+    if (travel.climb > 0 && travel.steep_time > .075f && p.velocity.y <= .5f) {
+        const float limit = 1.65f + (1.f-travel.climb)*6.f;
+        const float speed = std::sqrt(p.velocity.x*p.velocity.x + p.velocity.z*p.velocity.z);
+        if (speed > limit) {
+            p.velocity.x *= limit/speed;
+            p.velocity.z *= limit/speed;
+        }
+    }
+
     // Gravity (per-tick override from PlayerInput so the menu can drive it).
     p.velocity = physics::apply_gravity(p.velocity, in.gravity, dt);
 
@@ -210,7 +236,7 @@ void update_player(Player& p, const PlayerInput& in,
     // gets +10% boost AND a horizontal-speed-scaled extra kick — when
     // strafe-jumping (high horizontal speed), the second jump goes a
     // bit higher than a standing double-jump, rewarding the trick.
-    bool jump_pressed = in.jump && !p.jump_edge;
+    bool jump_pressed = !recovering && in.jump && !p.jump_edge;
     if (jump_pressed) {
         if (p.on_ground) {
             p.velocity.y = kPlayerMove.jump_speed;
@@ -244,6 +270,8 @@ void update_player(Player& p, const PlayerInput& in,
                                        world_aabbs, dt, 4, static_count);
     p.position = move.position;
     p.velocity = move.velocity;
+    if (sliding && p.velocity.x*p.velocity.x + p.velocity.z*p.velocity.z < .25f)
+        travel.slide = 0.f;
     bool was_grounded = p.on_ground;
     p.on_ground = move.grounded;
     // Refill air jumps the moment we touch ground (rising edge of

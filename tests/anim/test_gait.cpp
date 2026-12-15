@@ -157,7 +157,7 @@ TEST_CASE("gait: every scenario - no MotionBricks on plain ground, no pose that 
         INFO(sc.name);
         const gait::Metrics m = gait::run(*set, sc);
         // (the lab's stairs are MotionBricks' - mbricks_policy.h Loco::Stairs; nothing else is, the ramps included)
-        if (sc.name == "lab_stairs") CHECK(m.mbricks > 20.0f);
+        if (sc.name == "lab_stairs" || sc.riser > 0) CHECK(m.mbricks > 20.0f);
         // (2026-12-13, "falls": a ledge's edge is a step down - Loco::Stairs -, and 25 degrees down a steep slope: the model's too)
         else if (sc.ledge <= 0.0f && !sc.hill && std::abs(sc.slope_deg) < 25.0f) CHECK(m.mbricks == 0.0f);      // ("hills": a rippled hillside is rough ground - the model's)
         // (guards, measured 2026-12-12 on the shipped set: the worst 56 degrees / 32 cm - a quarter turn at a run -, and
@@ -670,7 +670,8 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[0] < 0);
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
-    REQUIRE(set.runtime->num_clips() == count+2);
+    REQUIRE(set.runtime->num_clips() == count+7);
+    for (int i=1; i<6; ++i) REQUIRE(set.traversal[i] >= count);
     for (auto id : set.moving_aim) REQUIRE(id >= count);
     const auto* sc = gait::find_scenario("moving_aim");
     REQUIRE(sc);
@@ -713,4 +714,38 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     gait::run(set,*reverse,&active);
     CHECK(active.back().moving_aim[0] < .01f);
     CHECK(active.back().moving_aim[1] < .01f);
+}
+
+TEST_CASE("Traversal clips brace, rise and scramble on the shipped rig", "[anim][gait][traversal]") {
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/";
+    AnimationSet set;
+    std::string why;
+    REQUIRE(set.load((dir+"soldier.qanim").c_str(), &why, (dir+"player_motion.qanim").c_str()));
+    const auto hips = set.runtime->rig()[Role::Hips];
+    for (std::string name : {"high_drop", "running_slide", "step_up", "hill50_up_run", "hill60_up_sprint"}) {
+        INFO(name);
+        const auto* sc = gait::find_scenario(name.c_str());
+        REQUIRE(sc);
+        std::vector<gait::Frame> frames;
+        auto metrics = gait::run(set,*sc,&frames);
+        REQUIRE_FALSE(frames.empty());
+        CHECK(metrics.flights == (name == "high_drop" ? 1 : 0));
+        CHECK(metrics.turn_pop < (sc->hill ? 35.f : 50.f));
+        if (sc->hill) CHECK(metrics.slide < 10.f);
+        if (name == "step_up") CHECK(std::abs(frames.back().feet.y-.32f) < .01f);
+        if (name == "high_drop") {
+            const auto& rig = set.runtime->rig();
+            float wrists = 2.f;
+            for (const auto& f : frames)
+                if (f.feet.y < .01f)
+                    wrists = std::min(wrists, std::max(f.model[rig[Role::LeftHand]].y, f.model[rig[Role::RightHand]].y));
+            CHECK(wrists < .11f);
+        }
+        if (name == "high_drop" || name == "running_slide") {
+            float low = 2.f;
+            for (const auto& f : frames) low = std::min(low, f.model[hips].y);
+            CHECK(low < .52f);
+            CHECK(frames.back().model[hips].y > low+.28f);
+        }
+    }
 }

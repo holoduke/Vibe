@@ -89,7 +89,9 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
             pack.runtime_format == asset.runtime_format && pack.motion_blob.empty()) {
             for (size_t i = 0; i < pack.clips.size(); ++i) {
                 const auto& c = pack.clips[i];
-                if ((c.name != "kimodo_aim_walk" && c.name != "kimodo_aim_run") ||
+                bool allowed = c.name == "kimodo_aim_walk" || c.name == "kimodo_aim_run";
+                for (const char* name : traversal_names) if (*name && c.name == name) allowed = true;
+                if (!allowed ||
                     !(c.duration > .5f && c.duration < 10.f) || asset.find_clip(c.name) >= 0) continue;
                 asset.clips.push_back(c);
                 asset.clip_blobs.push_back(std::move(pack.clip_blobs[i]));
@@ -115,6 +117,7 @@ bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
     for (const MotionRange& r : db.ranges())
         if (r.clip < 0 || r.clip >= rt->num_clips()) { if (why) *why = "motion database names a clip the asset does not have"; db = MotionDatabase{}; return false; }
     db.classify_sprints(asset.clips);
+    for (size_t i = 1; i < std::size(traversal_names); ++i) traversal[i] = rt->find_clip(traversal_names[i]);
     moving_aim[0] = rt->find_clip("kimodo_aim_walk");
     moving_aim[1] = rt->find_clip("kimodo_aim_run");
     if (!rt->rig().complete()) { if (why) *why = "the skeleton lacks a joint the animation needs"; db = MotionDatabase{}; return false; }
@@ -217,6 +220,7 @@ void CharacterAnimator::reset() {
     fp_sway_ = fp_sway_v_ = glm::vec2(0.0f); fp_lag_ = fp_lag_v_ = fp_hips_mean_ = glm::vec3(0.0f);
     fp_sprint_ = fp_sprint_v_ = fp_air_ = fp_air_v_ = 0.0f; fp_land_ = fp_land_v_ = 0.0f; fp_init_ = false; cam_bob_ = cam_bob_v_ = glm::vec4(0.0f); cam_contact_[0] = cam_contact_[1] = false;
     recoil_t_ = 0.0f; reload_t_ = -1.0f; reload_w_ = 0.0f; equip_t_ = 1.0f;
+    travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
     aim_clip_t_ = 0.f;
     for (int i=0; i<2; ++i) motion_time_[i] = motion_weight_[i] = 0.f;
     aim_velocity_ = 0.f; aim_w_ = 1.0f; since_shot_ = 1e9f; carry_w_ = 0.0f;
@@ -318,12 +322,139 @@ void CharacterAnimator::fit_limb(int a, int b, int c, glm::vec3 target, const gl
     set_.runtime->local_to_model(*ctx_, pose_, model_, a);
 }
 
+// Keep the locomotion solver running underneath the short traversal clips.
+// Only rotations and vertical hip displacement are authored. The controller
+// owns travel, and the feet keep their ground fit on slopes.
+void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float dt) {
+    using game::Traverse;
+    const auto request = in.traversal;
+    const auto& rt = *set_.runtime;
+    const auto& rig = rt.rig();
+    const bool active = request.move != Traverse::None && set_.traversal[int(request.move)] >= 0;
+    if (request.move != Traverse::Climb || in.teleported || in.lod != 0 || !in.ground_height)
+        planted_[0] = planted_[1] = false;
+    if (active) {
+        if (travel_.move != request.move && !(travel_.move == Traverse::Fall && request.move == Traverse::Recover))
+            travel_blend_ = 0.f;
+        travel_ = request;
+    }
+    travel_blend_ = std::clamp(travel_blend_ + (active ? 9.f : -8.f)*dt, 0.f, 1.f);
+    if (travel_blend_ <= 0.f || travel_.move == Traverse::None) return;
+    const bool climb = travel_.move == Traverse::Climb;
+    const bool step = travel_.move == Traverse::Step;
+    const bool brace = travel_.move == Traverse::Recover;
+    const int clip = set_.traversal[int(travel_.move)];
+    const float phase = std::clamp(travel_.phase, 0.f, 1.f);
+    aim_src_.resize(pose_.size());
+    rt.sample(*ctx_, 2, clip, phase * rt.clip(clip).duration, aim_src_);
+    if (travel_.mirror) mirror_pose(rig, aim_src_, scratch_);
+    // Bring the legs under the body in the last quarter second, using
+    // the same braced pose the recovery clip starts on.
+    if (travel_.move == Traverse::Fall && set_.traversal[int(Traverse::Recover)] >= 0) {
+        const float reach = smooth01(1.f - air_.time_to_contact/.26f);
+        if (reach > 0) {
+            rt.sample(*ctx_, 2, set_.traversal[int(Traverse::Recover)], 0.f, scratch_);
+            for (size_t j=1; j<pose_.size(); ++j) {
+                aim_src_[j].r = glm::slerp(aim_src_[j].r, scratch_[j].r, reach);
+                aim_src_[j].t = glm::mix(aim_src_[j].t, scratch_[j].t, reach);
+            }
+        }
+    }
+    const float w = smooth01(travel_blend_) * smooth01(travel_.weight);
+    const int hips = rig[Role::Hips];
+    for (int i = int(Role::Hips); i < int(Role::Count); ++i) {
+        const int j = rig[Role(i)];
+        if (j < 0) continue;
+        const bool leg = i >= int(Role::LeftUpLeg);
+        if (step && !leg && in.held != HeldItem::None) continue;
+        const float k = w * (step ? (leg ? .48f : .32f) : 1.f);
+        pose_[j].r = glm::normalize(glm::slerp(pose_[j].r, aim_src_[j].r, k));
+    }
+    if (!step && !climb) pose_[hips].t.y = glm::mix(pose_[hips].t.y, aim_src_[hips].t.y, w);
+    if (climb) pose_[hips].t.y -= .09f*w;
+    if ((!climb && !brace) || !in.ground_height || in.lod != 0) return;
+    rt.local_to_model(*ctx_, pose_, model_);
+    const float brace_load = smooth01(phase/.14f) * (1.f-smooth01((phase-.26f)/.22f));
+    if (brace) {
+        // Fold through the waist so the palms reach without stretching the arms.
+        const int spine = rig[Role::Spine];
+        rotate_in_model(spine, rot_x(-.43f*w*brace_load));
+        rt.local_to_model(*ctx_, pose_, model_, spine);
+    }
+    for (int side = 0; side < 2; ++side) {
+        if (climb) {
+            // Advance each ankle by the distance travelled during stance.
+            // Swing it back up the slope with clearance for the toe.
+            const float stride = std::fmod(phase + .5f*side, 1.f);
+            const float swing = std::max(0.f, (stride-.4f)/.6f);
+            const int thigh = rig[side ? Role::RightUpLeg : Role::LeftUpLeg];
+            const int knee = rig[side ? Role::RightLeg : Role::LeftLeg];
+            const int foot = rig[side ? Role::RightFoot : Role::LeftFoot];
+            const float lateral = side ? 1.f : -1.f;
+            const glm::vec3 pole(.15f*lateral,0,-1);
+            glm::vec3 ankle(.14f*lateral,0,-.29f + game::Traversal::stride_length*(stride-smooth01(swing)));
+            ankle.y = std::clamp(ground_at(in,ankle),-.35f,.48f) + .13f + .09f*std::sin(kPi*swing);
+            const auto up = pose_[thigh].r, lo = pose_[knee].r, ft = pose_[foot].r;
+            fit_limb(thigh,knee,foot,ankle,&pole,false,.08f);
+            pose_[thigh].r = glm::slerp(up,pose_[thigh].r,w);
+            pose_[knee].r = glm::slerp(lo,pose_[knee].r,w);
+            pose_[foot].r = glm::slerp(ft,pose_[foot].r,w);
+            if (w > .5f) {
+                dbg_.contact[side] = stride < .4f;
+                dbg_.locked[side] = false;
+                dbg_.foot_target[side] = ankle;
+            }
+        }
+        // Alternate support during the climb. On impact both palms brace.
+        const float load = climb ? smooth01(.45f + .8f*std::cos(phase*2.f*kPi + side*kPi))
+                                 : brace_load;
+        if (load*w < .001f) { planted_[side] = false; continue; }
+        const int arm = rig[side ? Role::RightArm : Role::LeftArm];
+        const int elbow = rig[side ? Role::RightForeArm : Role::LeftForeArm];
+        const int hand = rig[side ? Role::RightHand : Role::LeftHand];
+        const float sign = side ? 1.f : -1.f;
+        glm::vec3 target(sign*.26f, 0, climb ? -.94f : -.44f);
+        if (!climb || !planted_[side]) {
+            target.y = ground_at(in, target) + .065f;
+            if (climb && target.y > 1.38f) {
+                target.z *= std::max(.55f,1.30f/target.y);
+                target.y = ground_at(in,target) + .065f;
+            }
+            if (target.y < -.15f || target.y > 1.55f || (climb && target.y < .28f)) continue;
+            if (climb) {
+                hand_plant_[side] = in.position + model_to_world_vec(target, in.facing_yaw);
+                planted_[side] = true;
+            }
+        } else {
+            target = world_to_model_vec(hand_plant_[side] - in.position, in.facing_yaw);
+        }
+        // Release as the shoulder passes the planted palm.
+        const float contact = climb ? smooth01((-target.z-.24f)/.28f) : 1.f;
+        if (climb) {
+            // Use an outward pole through the whole plant. The animated
+            // elbow crosses the shoulder-to-palm line on steep grades.
+            const glm::vec3 pole(sign, -.45f, .45f);
+            const auto upper = pose_[arm].r, lower = pose_[elbow].r, wrist = pose_[hand].r;
+            fit_limb(arm, elbow, hand, target, &pole, false, .09f);
+            const float blend = w*load*contact;
+            pose_[arm].r = glm::slerp(upper, pose_[arm].r, blend);
+            pose_[elbow].r = glm::slerp(lower, pose_[elbow].r, blend);
+            pose_[hand].r = glm::slerp(wrist, pose_[hand].r, blend);
+        } else {
+            fit_limb(arm, elbow, hand, glm::mix(glm::vec3(model_[hand][3]), target, w*load), nullptr, false, .09f);
+        }
+    }
+}
+
 void CharacterAnimator::update(const CharacterAnimationInput& in) {
     const double t0 = now_ms();
     const IAnimationRuntime& rt = *set_.runtime;
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     time_ += dt;
     dbg_.lod = in.lod;
+    if (in.teleported || in.seated || in.swimming || in.action_clip >= 0 || in.dying > 0.f || in.first_person) {
+        travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
+    }
     moving_blend_ = 0.f;
     dbg_.moving_aim[0] = dbg_.moving_aim[1] = 0.f;
     if (in.teleported || in.seated || in.action_clip >= 0 || in.first_person)
@@ -504,6 +635,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.foot_ik && in.lod <= 1) feet(in, v_local, speed, glm::length(a_local));
     arms(in);
+    if (!in.first_person && !in.seated && !in.swimming && in.action_clip < 0 && in.dying <= 0.f) traversal_layer(in, dt);
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.debug_head) dbg_.head_stage[3] = head_pitch_on_chest();      // (+ the shouldered pose)
     }

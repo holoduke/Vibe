@@ -433,11 +433,16 @@ void VulkanEngine::body_drive_local(body_drive::Drive& d) {
         if (last_pin_.left) w -= view_right;
         if (last_pin_.ax != 0.0f || last_pin_.ay != 0.0f) w = view_fwd * last_pin_.ay + view_right * last_pin_.ax;
         if (glm::dot(w, w) > 1e-6f && state_ == State::Playing && !fly_mode_)
-            d.wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(last_pin_.sprint, last_pin_.crawl, last_pin_.aiming)
+            d.wish = glm::normalize(w) * game::kPlayerMove.max_walk_speed * game::pace_mult(last_pin_.sprint && !last_pin_.crawl, last_pin_.crawl, last_pin_.aiming)
                    * std::min(glm::length(w), 1.0f) * (1.0f - 0.55f * glm::clamp(last_pin_.wade, 0.0f, 1.0f));
     }
     d.wish_on = last_pin_.fwd || last_pin_.back || last_pin_.left || last_pin_.right || glm::length(glm::vec2(last_pin_.ax, last_pin_.ay)) > 0.1f;
-    d.sprint = last_pin_.sprint; d.crawl = last_pin_.crawl;
+    const auto& travel = player_.traversal;
+    d.wish *= travel.uphill_speed();
+    if (travel.slide > 0) d.wish = glm::vec3(player_.velocity.x, 0, player_.velocity.z);
+    if (travel.bracing()) d.wish = glm::vec3(0);
+    d.sprint = last_pin_.sprint && !last_pin_.crawl;
+    d.crawl = last_pin_.crawl || travel.slide > 0;
     d.aiming = body_aim_;
     // (third_person_strafe: always on the aim - the hips follow the view, the body walks sideways and backwards. Off by
     //  default since 2026-12-12, "gait2": not aiming, the body turns to its travel; facing the view plain walking was a
@@ -587,6 +592,9 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     a.build = uint8_t(player_build_);       // (the own body: the soldier or a MetaHuman - settings player_mh)
     a.corpse = a.seated = false;
     a.unarmed = holstered_ && !flashlight_on_;      // (empty hands: game/weapon_select.h)
+    const auto move = player_.traversal.pose().move;
+    if (move != game::Traverse::None && move != game::Traverse::Step && anim_set_.traversal[int(move)] >= 0)
+        a.unarmed = true; // Hands are committed to the full-body animation.
     a.face_pack = 0.0f;
     a.drawn = body_palette_ >= 0;
     a.present = true;
