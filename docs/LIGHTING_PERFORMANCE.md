@@ -92,3 +92,9 @@ The forest geometry audit uses 64 phases per archetype, unit scale, 1080p, full 
 | 300 m | 4,027 | 3,270 | 2,311 | 2,311 |
 
 For performance comparisons, isolate each change with the same forest traversal and collect GPU pass times plus median and 99th percentile frame times. Check motion captures for AO lag and abrupt changes in shadows.
+
+## Vegetation streaming and ray selection
+
+Ray selection keeps a compact list of live positions within 747 m. For the next 96 m of horizontal travel, the original 650 m search fits inside this list with 1 m of slack. Each pick still evaluates the exact squared distance and preserves source order before the 7,000 instance cap. Bulk changes invalidate the list. Streamed additions and removals invalidate it when they touch the buffered disc. The normal stream update flushes the span from its first written slot through its last and skips the flush entirely when no bytes changed.
+
+An isolated Apple M3 Pro CPU test used 180,000 live instances distributed uniformly across a 6 km square, 400 picks 13 m apart and no scene edits. Across four runs the original scan averaged about 171 microseconds per pick and the buffered version averaged 49, including rebuilds. This covers candidate gathering only. Frequent edits near the camera force more rebuilds and reduce the benefit. The regression test compares ordered index and squared distance pairs against a full scan, including edge cases, removals, reused slots and teleports.

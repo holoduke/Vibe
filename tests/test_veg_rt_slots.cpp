@@ -101,3 +101,48 @@ TEST_CASE("A recycled tree only inherits its own level", "[tlas]") {
     REQUIRE(change.entered == 1);
     REQUIRE(change.left == 1);
 }
+
+#include "engine/veg_rt_candidates.h"
+
+TEST_CASE("Buffered vegetation picks match an ordered full scan", "[tlas]") {
+    struct Point { float x, z, w; };
+    std::vector<Point> trees{{650,0,1},{649.99f,0,1},{745.99f,0,1},{746,0,1},{0,0,0},{-750,0,1}};
+    for (int i = 0; i < 30000; ++i)
+        trees.push_back({float((i * 37) % 2301 - 1150), float((i * 53) % 2047 - 1023), float(i % 3)});
+    Candidates cache;
+    std::vector<std::pair<float, uint32_t>> picked, expected;
+    auto scan = [&](float x, float z, bool dirty = false) {
+        expected.clear();
+        for (uint32_t i = 0; i < trees.size(); ++i) {
+            const auto& p = trees[i];
+            float dx = p.x - x, dz = p.z - z, d = dx * dx + dz * dz;
+            if (p.w > 0 && d < 650.f * 650.f) expected.emplace_back(d, i);
+        }
+        const bool rebuilt = cache.collect(x, z, uint32_t(trees.size()), dirty,
+            [&](uint32_t i) { return trees[i]; }, picked);
+        REQUIRE((picked == expected));
+        return rebuilt;
+    };
+    REQUIRE(scan(0,0));
+    REQUIRE_FALSE(scan(96,0));
+    REQUIRE_FALSE(scan(0,-96));
+    REQUIRE(scan(97,0));
+    REQUIRE(scan(-2000,-1000));
+    REQUIRE(scan(0,0));
+    StreamWrites writes;
+    REQUIRE(writes.end == 0);
+    writes.record(5, cache, trees[5].x, trees[5].z);
+    trees[5].w = 0;
+    REQUIRE_FALSE(writes.affects_pick);
+    REQUIRE_FALSE(scan(-90,0,writes.affects_pick));
+    writes.record(1, cache, trees[1].x, trees[1].z);
+    trees[1] = {4000,0,1};
+    writes.record(1, cache, trees[1].x, trees[1].z);
+    REQUIRE(writes.affects_pick);
+    REQUIRE(writes.first == 1);
+    REQUIRE(writes.end == 6);
+    REQUIRE(scan(0,0,writes.affects_pick));
+    trees.push_back({4,0,1});
+    REQUIRE(scan(0,0));
+    for (int i = -20; i < 20; ++i) scan(float(i)*12.25f, float(i%5)*7.5f);
+}

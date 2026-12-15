@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/jobs.h"
+#include "engine/veg_rt_candidates.h"
 #include "anim/walk_contact.h"
 
 #include <vulkan/vulkan.h>
@@ -3400,6 +3401,7 @@ private:
     glm::vec3 veg_rt_pick_eye_{0.0f};
     float veg_rt_pick_scale_ = 0.0f;
     bool veg_rt_pick_canopy_ = false, veg_rt_pick_medium_ = false;
+    vegrt::Candidates veg_rt_candidates_;
     bool veg_rt_valid_ = false;
     // Cached TLAS records for veg_rt_list_ (rebuild_tlas): rebuilt only when
     // the list, the material base slot or the texture toggle changes.
@@ -3467,7 +3469,7 @@ private:
     void cull_vegetation(VkCommandBuffer cmd);
     void draw_vegetation(VkCommandBuffer cmd, bool depth_only);
     void destroy_vegetation();
-    void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous, std::vector<uint32_t>& out) const;
+    void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous, std::vector<uint32_t>& out);
     // Small-plant species draw distance for scatter.vert / clutter_shadow.vert
     // (`max_d`: the shader fades plants out by 0.85 x max_d).
     float plant_max_d(int species) const;

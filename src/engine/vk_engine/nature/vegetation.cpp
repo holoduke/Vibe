@@ -254,6 +254,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         vis_base += veg_cluster_count_;
     }
     veg_count_ = uint32_t(veg_inst_cpu_.size());
+    veg_rt_valid_ = false;
     veg_vis_capacity_ = std::max(vis_base, 1u);
 
     const VkBufferUsageFlags ssbo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
@@ -730,19 +731,13 @@ void VulkanEngine::destroy_vegetation() {
 
 // TLAS: the instances nearest the camera (RT shadows / AO / GI).
 void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous,
-                                            std::vector<uint32_t>& out) const {
+                                            std::vector<uint32_t>& out) {
     out.clear();
-    if (veg_blas_.empty()) return;
-    const float R = 650.0f;   // trees cast RT shadows out to here
+    constexpr float R = vegrt::Candidates::radius;
     static thread_local std::vector<std::pair<float, uint32_t>> cand;
-    cand.clear();
-    for (uint32_t i = 0; i < veg_count_; ++i) {
-        const auto& v = veg_inst_cpu_[i];
-        if (v.pos_scale.w <= 0.0f) continue;   // destroyed (blast_vegetation)
-        float dx = v.pos_scale.x - eye.x, dz = v.pos_scale.z - eye.z;
-        float d2 = dx * dx + dz * dz;
-        if (d2 < R * R) cand.push_back({ d2, i });
-    }
+    veg_rt_candidates_.collect(eye.x, eye.z, veg_count_, !veg_rt_valid_,
+        [&](uint32_t i) -> const auto& { return veg_inst_cpu_[i].pos_scale; }, cand);
+    if (veg_blas_.empty()) return;
     // THE RIM OF THE SET (2026-12-03). The set is picked again every 12 m the camera moves: a tree
     // crossing its rim got or lost its whole shadow in one frame. The rim is where the set ends -
     // 650 m, or the furthest tree kept when there are more than `cap`. Over the last 18 % toward it

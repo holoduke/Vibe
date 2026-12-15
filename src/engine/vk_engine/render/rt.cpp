@@ -977,7 +977,6 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             veg_rt_pick_scale_ = scale;
             veg_rt_pick_canopy_ = canopy;
             veg_rt_pick_medium_ = medium;
-            veg_rt_valid_ = true;
             CPU_SCOPE("+tlas-vegpick");
             // EVERY TREE KEEPS ITS SLOT (2026-12-10, engine/veg_rt_slots.h): the pick used to replace the whole list
             // and force a full build - also when a wood cell far away changed and the set was the same. Now only
@@ -986,6 +985,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             static const bool old_pick = std::getenv("VIBE_VEG_RT_OLD_PICK") != nullptr;      // VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare)
             static std::vector<uint32_t> want;
             collect_veg_rt_instances(eye, 7000, g_veg_rt_slots, want);
+            veg_rt_valid_ = true;
             if (old_pick) { g_veg_rt_slots.clear(); prev_tlas_n_ = UINT32_MAX; }
             const auto ch = g_veg_rt_slots.merge(want, [&](uint32_t i) {
                 return vegrt::identity(veg_inst_cpu_[i]);

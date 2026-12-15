@@ -925,6 +925,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         if (d > pop_far) return false;
         return veglod::hook_no_fade() || veglod::presence_reach(veglod::decode_reach(vi.rot_arch_phase.y), std::max(d, pop_eye_h)) > 0.03f;
     };
+    vegrt::StreamWrites writes;
     auto set_live = [&](WvState::Cell& c, size_t want) {
         const CellData& D = *c.data;
         while (c.slots.size() > want) {                          // drop the tail
@@ -933,6 +934,8 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             if (s == UINT32_MAX) continue;
             const size_t a = size_t(D.items[c.slots.size()].rot_arch_phase.y + 0.5f);
             if (in_sight(D.items[c.slots.size()])) ++veglod::g_pops;
+            const auto& old = veg_inst_cpu_[veg_world_first_ + s].pos_scale;
+            writes.record(s, veg_rt_candidates_, old.x, old.z);
             gpu[veg_world_first_ + s].pos_scale.w = 0.0f;
             veg_inst_cpu_[veg_world_first_ + s].pos_scale.w = 0.0f;
             if (a < S.arch_used.size() && S.arch_used[a]) --S.arch_used[a];
@@ -950,6 +953,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                 VegInstance& g = gpu[veg_world_first_ + s];
                 g.rot_arch_phase = vi.rot_arch_phase;
                 g.pos_scale = vi.pos_scale;
+                writes.record(s, veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
                 veg_inst_cpu_[veg_world_first_ + s] = vi;
                 if (in_sight(vi)) ++veglod::g_pops;
             }
@@ -973,7 +977,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     const int rc = int(std::ceil(far_m * k_stretch / kCell)) + 1;
 
     std::vector<std::pair<float, WvState::Job>> want_jobs;
-    bool cols_changed = false, any_change = false;
+    bool cols_changed = false;
     // Camera height: from the air the forest thins out as a whole (no bushes under an aeroplane).
     // Not by the 3D distance to each cell, as it was: that kept the full forest in a disc under
     // the camera whose radius shrank while climbing - seen from above, a dark circle on the
@@ -999,7 +1003,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                 c.stale = false;
                 c.level = kLevels;
                 if (c.cols_live) { c.cols_live = false; cols_changed = true; }
-                any_change = true;
             }
             const float d = std::sqrt(d_h * d_h + eye_h * eye_h);        // (the order cells are generated in)
             int lvl = kLevels - 1, lvl_a = kLevels - 1;
@@ -1039,7 +1042,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                                   : size_t(D.n_far[lvl - kNearLevels]);
                 set_live(c, want);
                 c.level = lvl;
-                any_change = true;
             }
             const bool cols = d_h < 200.0f && eye_h < 150.0f && !c.data->lite;
             if (cols != c.cols_live) { c.cols_live = cols; cols_changed = true; }
@@ -1050,16 +1052,16 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         if (d > far_m && it->second.level != kLevels && it->second.data) {
             set_live(it->second, 0);
             it->second.level = kLevels;
-            any_change = true;
             if (it->second.cols_live) { it->second.cols_live = false; cols_changed = true; }
         }
         // (a cell that left the range before it was generated is forgotten too: its request goes with it)
         if ((d > far_m + 6.0f * kCell && it->second.data) || (d > far_m && !it->second.data)) it = S.cells.erase(it);
         else ++it;
     }
-    if (any_change) {
-        vmaFlushAllocation(allocator_, veg_inst_alloc_, sizeof(VegInstance) * veg_world_first_, sizeof(VegInstance) * kWvPool);
-        veg_rt_valid_ = false;                  // the ray-traced tree set is re-picked
+    if (writes.end) {
+        vmaFlushAllocation(allocator_, veg_inst_alloc_, sizeof(VegInstance) * (veg_world_first_ + writes.first),
+                           sizeof(VegInstance) * (writes.end - writes.first));
+        if (writes.affects_pick) veg_rt_valid_ = false;
     }
     if (cols_changed) {
         wv_cols_.clear();
