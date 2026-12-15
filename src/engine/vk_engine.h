@@ -1982,6 +1982,7 @@ private:
     uint32_t rain_voice_[2]{};
     void  apply_environment(float dt);
     void  weather_shelter_init();                          // the shelter map round the player (weather_shelter.cpp): with the scene set
+    glm::vec4 weather_shelter_window() const;
     void  weather_shelter_dispatch(VkCommandBuffer cmd);
     void  weather_shelter_destroy();
     void  env_swap_base();

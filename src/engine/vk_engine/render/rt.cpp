@@ -966,7 +966,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         const glm::vec3 delta = eye - veg_rt_pick_eye_;
         const float distance2 = glm::dot(delta, delta);
         const float scale = float(swapchain_extent_.height) * std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale();
-        const bool canopy = rt_.foliage_ray_mode == 3 && season_w_[3] <= .02f;
+        const bool canopy = rt_.foliage_ray_mode == 3 && vegrt::adaptive_leaves(season_w_[3]);
         static const bool allow_medium = !std::getenv("VIBE_VEG_RT_NO_MEDIUM");
         const bool medium = allow_medium && canopy && rt_.adaptive_lighting;
         // Ignore small dynamic-resolution fluctuations between ordinary picks.
@@ -1005,6 +1005,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     sig = mix64(sig, wdoor_signature());      // (the world's doors near the eye: which, and how far open - doors.cpp)
     for (const auto& d : doors_) sig = mix64(sig, hash_f(d.angle));   // swinging doors move BLAS instances
     if (rocket_.stage != 0) { sig = mix64(sig, hash_f(float(rocket_.pos.y))); sig = mix64(sig, hash_f(float(rocket_.pos.x))); sig = mix64(sig, uint64_t(rocket_.stage)); }
+    const int season_sig = vegrt::season_key(season_w_[0], season_w_[2], season_w_[3]);
+    sig = mix64(sig, uint64_t(season_sig));
     if (tlas_first_build_done_ && sig == prev_dyn_signature_) {
         return;   // tlas_ contents still valid — skip build + signal
     }
@@ -1195,7 +1197,8 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     {
         // (the seasons change the leaves' colour in reflections and bounce light, and in
         // winter the leaf trees are bare: re-made when the season state moves a step)
-        const int season_sig = int(season_w_[0] * 12.0f) + 16 * int(season_w_[2] * 12.0f) + 256 * int(season_w_[3] * 12.0f);
+        // Exactly .5 and just above it share a colour bucket but different geometry.
+        const bool bare = vegrt::bare(season_w_[3]);
         // (THE BUDGET: the mesh parts - buildings, the airfield, the rock formations, the aircraft near
         //  the eye - are kept room for before the trees and rocks take theirs: up to half the structure,
         //  then 1024 for crates, projectiles and the rest. 2026-11-27: before, the trees took all but
@@ -1279,8 +1282,12 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 const float rim_k = 1.0f - float((ve >> 24) & 63u) / 63.0f;      // (a tree at the rim of the traced set: its shape shrinks away - vegetation.cpp collect_veg_rt_instances)
                 const VegInstance& I = veg_inst_cpu_[vi];
                 int a = int(I.rot_arch_phase.y + 0.5f);
-                const size_t bq = size_t(a) * kVegRtLevels + lvl;
-                if (a < 0 || bq >= veg_blas_.size() || !veg_blas_[bq].addr) { hole(); continue; }
+                if (a < 0 || size_t(a) >= veg_arch_.size()) { hole(); continue; }
+                const size_t ri = size_t(a) * kVegDrawLods + size_t(veglod::bucket_of_level(int(lvl)));
+                const auto& shape = veg_lod_ranges_[ri];
+                const bool winter = bare && vegrt::winter_shape(veg_arch_[a].species, shape.card_start, shape.index_count);
+                const size_t bq = (size_t(a) + (winter ? veg_arch_.size() : 0)) * kVegRtLevels + lvl;
+                if (bq >= veg_blas_.size() || !veg_blas_[bq].addr) { hole(); continue; }
                 float s = I.pos_scale.w * rim_k, ysq = I.rot_arch_phase.w > 0.0f ? I.rot_arch_phase.w : 1.0f;
                 glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(I.pos_scale)) *
                               glm::rotate(glm::mat4(1.0f), -I.rot_arch_phase.x, glm::vec3(0, 1, 0)) *
@@ -1320,14 +1327,9 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 }
                 inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
                 inst.accelerationStructureReference = veg_blas_[bq].addr;
-                {   // foliage-atlas cell + 1 for the alpha-tested leaf cards (ray queries read it back)
-                    const size_t ri = size_t(a) * size_t(kVegDrawLods) + size_t(veglod::bucket_of_level(int(lvl)));
-                    if (ri < veg_lod_ranges_.size() && veg_lod_ranges_[ri].card_start != 0xFFFFFFFFu)
-                        inst.instanceShaderBindingTableRecordOffset = uint32_t(veg_lod_ranges_[ri].card_cell) + 1u;
-                    // Winter: a leaf tree casts the shadow of its branches only.
-                    if (sp == 1 && season_w_[3] > 0.5f && inst.instanceShaderBindingTableRecordOffset != 0u)
-                        inst.instanceShaderBindingTableRecordOffset = 100u;
-                }
+                // Branch-only geometry has no alpha candidates or atlas cell.
+                if (!winter && shape.card_start != 0xFFFFFFFFu)
+                    inst.instanceShaderBindingTableRecordOffset = uint32_t(shape.card_cell) + 1u;
                 inst_out = inst;
                 vmats[3 * slot] = col;
                 vmats[3 * slot + 1] = glm::vec4(0.0f);

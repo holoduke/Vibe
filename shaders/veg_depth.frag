@@ -21,6 +21,8 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[19];      // 15 / 18: th
 layout(depth_less) out float gl_FragDepth;
 #endif
 void main() {
+    // Capture derivatives before any lanes drop out of the LOD blend.
+    vec2 card_dx = dFdx(vObjectNormal.xy), card_dy = dFdy(vObjectNormal.xy);
 #if defined(VIBE_REVZ) && !defined(VIBE_VEG_MESH)
     gl_FragDepth = gl_FragCoord.z;
 #endif
@@ -32,7 +34,7 @@ void main() {
     } else {
         int vm = int(vUv.y + 0.5);
         if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
-        if (vm == 7 && texture(u_albedo[15], veg_card_uv(vObjectNormal.xy, vObjectNormal.z, 0.5 * max(fwidth(vObjectNormal.x), fwidth(vObjectNormal.y))), -0.7).a < 0.33) discard;
+        if (vm == 7 && veg_card_sample(u_albedo[15], vObjectNormal, card_dx, card_dy).a < 0.33) discard;
         if (vm == 7 && vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (not in a garden plant: cube.frag)
     }
 }

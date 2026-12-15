@@ -18,7 +18,8 @@ float rm_smax(float a, float b, float k) { return log(exp(k * a) + exp(k * b)) /
 float rm_snow_on(float d, vec2 wp, float h, float road_keep) {
     float sn = g_snow;
     if (sn < 0.01 || (scene.water_params.x > 0.5 && h < scene.water_params.y + 0.05)) return d;
-    float open_h = rm_smax(d, sn * snow_layer_h(wp), 28.0);
+    float open_h = 0.0;
+    if (road_keep > 0.0) open_h = rm_smax(d, sn * snow_layer_h(wp), 28.0);
     float road_h = 0.0;
     if (road_keep < 0.999)
         road_h = snow_road_patch(wp) * smoothstep(0.15, 0.6, sn) * (0.05 + 0.06 * noise2(wp * 1.7 + 5.0));

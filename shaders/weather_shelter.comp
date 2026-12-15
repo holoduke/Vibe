@@ -7,6 +7,7 @@
 //       a car), relative to pc.win.w; -1000 = nothing
 //   g = how much the leaves of crowns over it hold back, 0 .. 0.95 (leaf cards met above the solid)
 //   b = the height of the lowest leaf met, relative to pc.win.w; -1000 = none
+//   a = solid height for mesh snow, or -1000 for sky, people or uncertain canopy
 // A point lower than r by more than a few decimetres is under a roof: no rain, no snow there.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
@@ -34,13 +35,15 @@ void main() {
             t_leaf = max(t_leaf, t);
         }
     }
-    float top = -1000.0;
+    float top = -1000.0, solid = -1000.0;
     if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
         float t = rayQueryGetIntersectionTEXT(rq, true);
         top = o.y - t - pc.win.w;
+        if (t_leaf < 0.0 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) != 1u)
+            solid = top;
         if (t_leaf > t) { t_leaf = t; }          // (leaves under the roof do not count as a crown)
     }
     float crown = min(1.0 - T, 0.95);
     float leaf_lo = t_leaf >= 0.0 ? o.y - t_leaf - pc.win.w : -1000.0;
-    imageStore(o_map, p, vec4(top, crown, leaf_lo, 1.0));
+    imageStore(o_map, p, vec4(top, crown, leaf_lo, solid));
 }

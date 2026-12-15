@@ -901,7 +901,9 @@
         float sn = g_snow;
         if (sn > 0.01 && !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y)) {
             float road_w = clamp(rm_road.x, 0.0, 1.0);
-            snow_cov = mix(smoothstep(0.1, 0.5, sn), snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, sn), road_w);
+            snow_cov = smoothstep(0.1, 0.5, sn);
+            if (road_w > 0.0)
+                snow_cov = mix(snow_cov, snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, sn), road_w);
             // WINTER ROADS (2026-11-28, the owner: "in winter make the road a bit more realistic, no snow
             // at the fuel station"): a highway is ploughed - its wheel tracks bare, wet asphalt; slush
             // left along the edges and in a ridge down the middle, patchy; the plough's bank on the
@@ -916,16 +918,17 @@
             snow_cov *= 1.0 - 0.95 * scene_cleared(pos) * smoothstep(0.975, 0.995, nor.y);      // (the paving is level; a grass bank beside it keeps its snow)
             if (snow_cov > 0.01) {
                 vec3 n_s = nor;
-                if (t < 70.0) {
-                    float se = max(0.02, t * 0.004), stpl = plateauWeight(pos.xz);
-                    if (g_nb_ok) {
-                        n_s = g_nrm_plain;
-                    } else {
-                        vec4 h4 = rm_h4_cross(pos.xz, se, t, stpl);      // (terrain_rm_heightfield.glsl: one copy of the height in a loop)
-                    float hx0 = h4.x, hx1 = h4.y;
-                        float hz0 = h4.z, hz1 = h4.w;
-                        n_s = normalize(vec3(hx0 - hx1, 2.0 * se, hz0 - hz1));
+                // Reuse the macro normal when available. Fade the four
+                // extra height evaluations before the displacement limit.
+                float reach = g_nb_ok ? 70.0 : 48.0;
+                if (t < reach) {
+                    vec3 plain = g_nrm_plain;
+                    if (!g_nb_ok) {
+                        float se = max(0.02, t * 0.004);
+                        vec4 h4 = rm_h4_cross(pos.xz, se, t, plateauWeight(pos.xz));
+                        plain = normalize(vec3(h4.x - h4.y, 2.0 * se, h4.z - h4.w));
                     }
+                    n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
                 // Close by the snow lies in the low places of what is under it first - the joints
@@ -944,8 +947,7 @@
                     snow_cov = mix(in_low, snow_cov, smoothstep(14.0, 24.0, t));
                 }
                 // Fine grain of the snow surface (it is never a mirror-smooth sheet).
-                vec2 gq = pos.xz * 38.0;
-                n_s = normalize(n_s + vec3(tile_noise2(pos.xz, 38.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(pos.xz, 38.0, vec2(17.0)) - 0.5) * 0.10 * (1.0 - smoothstep(4.0, 22.0, t)));
+                if (t < 22.0) n_s = normalize(n_s + vec3(tile_noise2(pos.xz, 38.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(pos.xz, 38.0, vec2(17.0)) - 0.5) * 0.10 * (1.0 - smoothstep(4.0, 22.0, t)));
                 // Tracks (post_fx.cpp): the snow's normal follows the ruts and their rims - the
                 // displacement alone barely showed on a white sheet (its normal came from the
                 // landscape's height, which knows nothing of them).
@@ -955,7 +957,7 @@
                         const float te = 0.05;
                         float fx0 = foot_depth(pos.xz - vec2(te, 0.0)), fx1 = foot_depth(pos.xz + vec2(te, 0.0));
                         float fz0 = foot_depth(pos.xz - vec2(0.0, te)), fz1 = foot_depth(pos.xz + vec2(0.0, te));
-                        n_s = normalize(n_s + vec3(fx1 - fx0, 0.0, fz1 - fz0) * (0.5 / te));
+                        n_s = normalize(n_s + vec3(fx1 - fx0, 0.0, fz1 - fz0) * ((0.5 / te) * (1.0 - smoothstep(32.0, 40.0, t))));
                     }
                 }
                 nor = normalize(mix(nor, n_s, snow_cov));

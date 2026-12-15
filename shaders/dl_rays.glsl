@@ -51,7 +51,7 @@ vec4 leaf_card_sample(rayQueryEXT rq) {
     uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
     if (cell1 == 0u) return vec4(0.0, 0.0, 0.0, 1.0);
     if (cell1>=100u) return vec4(0.);
-    if (((scene.rt_flags.x>>2)&3)==3 && scene.season.w<=.02 &&
+    if (((scene.rt_flags.x>>2)&3)==3 && adaptive_leaves() &&
         rayQueryGetIntersectionTEXT(rq,false)>115.) return vec4(0.,0.,0.,1.);
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
@@ -96,9 +96,8 @@ bool leaf_tint_candidate(rayQueryEXT rq) {      // true: confirm (the ray is blo
 // shadow close by keeps the exact leaf shapes.
 bool g_rq_leaf_solid = false;
 // Foliage ray mode (rt_flags.x bits 2-3): 0 exact everywhere, 1 as described above,
-// 2 solid cards for every ray, 3 distance and size. Not in winter: bare trees keep their cards in the BLAS and
-// only the per-leaf test knows they are gone.
-int rq_leaf_mode() { return scene.season.w > 0.02 ? 0 : ((scene.rt_flags.x >> 2) & 3); }
+// 2 solid cards for every ray, 3 distance and size. Leaf fall keeps exact testing.
+int rq_leaf_mode() { return !adaptive_leaves() ? 0 : ((scene.rt_flags.x >> 2) & 3); }
 // Set for a solid receiver (not terrain, not foliage): a ray that leaves it and at once meets
 // a surface FROM BEHIND started inside the receiver's own traced shape - walls with relief are
 // drawn with their depth pushed into the stone (cube.frag), up to some 20 cm behind the traced

@@ -126,20 +126,26 @@ bool veg_card(vec2 uv, float kind, out float shade) {
     return false;
 }
 
-// Leaf card from the foliage atlas (albedo slot 15: broadleaf twig in the
-// left half, conifer spray in the right). `uv` as for veg_card. Returns
-// rgb + coverage; `lod_bias` < 0 keeps thin needles from fading with the mips.
-// `m` = edge margin in cell uv: half the pixel footprint keeps the
-// bilinear taps of the chosen mip inside the cell (a fixed 0.006 let the
-// neighbouring card bleed in from mip ~3 on: coloured fringes far away).
-vec2 veg_card_uv(vec2 uv, float kind, float m) {
-    // 2 x 2 cells: 0 oak, 1 spruce (top row), 2 birch, 3 pine (bottom row).
-    float cell = floor(kind);
-    m = clamp(m, 0.006, 0.2);
-    return vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, m, 1.0 - m) * 0.5) * 0.5,
-                (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, m, 1.0 - m)) * 0.5);
+// Each twig occupies one of 4 x 2 atlas cells. Keep the original UV
+// derivatives through the dither and edge clamp. The old scalar inset
+// stretched the edge along BOTH axes even for a long, narrow footprint.
+vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
+    vec2 span = abs(dx) + abs(dy);
+    float width = max(span.x, span.y);
+    // Keep the close bias (-0.7), resolve a little more structure on
+    // mid-sized sprays, then back off for subpixel twigs to limit shimmer.
+    float mid = smoothstep(0.018, 0.06, width) * (1.0 - smoothstep(0.14, 0.32, width));
+    float scale = 0.61557 - 0.105 * mid;
+    // Keep even the coarsest trilinear footprint inside the current
+    // species. Bound gradients for grazing and collapsing triangles.
+    scale = min(scale, 0.125 / max(width, 1e-6));
+    vec2 margin = clamp(max(0.5 * span, vec2(0.25 * width)), 0.006, 0.2);
+    vec2 uv = clamp(card.xy, margin, 1.0 - margin);
+    float cell = floor(card.z);
+    vec2 tile = vec2(2.0 * floor(cell * 0.25) + mod(cell, 2.0), mod(floor(cell * 0.5), 2.0));
+    vec2 grad = vec2(0.25, -0.5) * scale;
+    return textureGrad(atlas, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), dx * grad, dy * grad);
 }
-vec2 veg_card_uv(vec2 uv, float kind) { return veg_card_uv(uv, kind, 0.006); }
 
 // ---- Baked tree impostors (src/engine/vk_engine/veg_impostor.cpp) ----
 // the reference game's impostors (its impostor shader, read from the compiled shaders; our code):
@@ -215,7 +221,10 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     //  the margin below keeps the taps inside it; it was 2, and a tree a few pixels tall was read
     //  from a 24-texel tile at a handful of scattered points: it flickered and lost its thin parts.)
     float lod_raw = log2(px / (2.0 * R * ssy.x) * kImpTile + 1e-6);
-    float lod = clamp(lod_raw, 0.0, 4.0);
+    // Avoid double-softening the supersampled bake during the mesh
+    // handoff. Preserve the original filter for tiny distant silhouettes.
+    float sharpen = 0.38 * (1.0 - smoothstep(2.0, 3.5, lod_raw));
+    float lod = clamp(lod_raw - sharpen, 0.0, 4.0);
     // The cut follows the mip, as in the reference game: a small mip's coverage is an average
     // over leaves and the gaps between them, and cut at 0.5 a far crown shrinks and a far wood
     // thins out. 0.5 up to mip 2, 0.3 from mip 4 on.

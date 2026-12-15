@@ -65,3 +65,9 @@ SWEEP=120 bash tools/perf/views.sh sweep "forest field"
 ```
 
 Compare repeated runs without logging for timing. Record total frame time, CPU time, vegetation depth and colour, grass, terrain, shadows and lighting. The new `[veg-prims]` line breaks down `c_veg` by range after GPU culling with ordered draws. Avoid adding those subtotals to the total. `[veglod]` is a CPU estimate before occlusion. Use a slow forward and reverse walk through the same tree line, then a lateral pan at fixed distance. Compare normal playback and `VIBE_VEG_LOD_COLOURS=1`. Record frame-time spikes during streaming as well as steady-state medians.
+
+## Tree filtering across seasons
+
+Mesh leaves use the same explicit atlas gradients in the depth and colour passes. Both capture the footprint before the mesh and impostor dither. A narrow, angled twig keeps a smaller inset on its narrow axis. Intermediate footprints sample up to about a quarter mip finer. Impostors use up to 0.38 mip finer filtering during handoff and return to the original filter at mip 3.5. The triangle budget, transition distances and number of texture instructions are unchanged. Cache traffic can still change.
+
+Compare the forest shots from `tools/perf/castle_winter.py --views forest` with the previous build, then repeat a slow pan with the usual upscaler and at native resolution. Check leaf tips against bright sky, thin branches, colour bleeding across species and flicker in the far distance. Use the existing LOD colours to distinguish mesh blur from the impostor handoff.

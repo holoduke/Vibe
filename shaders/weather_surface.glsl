@@ -145,6 +145,16 @@ vec2 wx_cover(vec3 wp) {
 #endif
 
 #ifdef WX_RAYS
+#include "snow_exposure.glsl"
+float wx_mesh_snow(vec3 origin) {
+    vec4 w = scene.weather_c;
+    if (w.z <= 0.0) return -1.0;
+    vec2 uv = (origin.xz - w.xy) / w.z;
+    if (any(lessThan(uv, vec2(0.01))) || any(greaterThan(uv, vec2(0.99)))) return -1.0;
+    vec4 h = textureGather(u_wx_shelter, uv, 3);
+    return snow_exposure(min(min(h.x,h.y), min(h.z,h.w)),
+                         max(max(h.x,h.y), max(h.z,h.w)), origin.y - w.w);
+}
 // One ray straight up (40 m) from a surface: 1 = a roof - anything solid over it (no rain, no
 // snow reaches it); else how much the leaves of a crown over it hold back, 0 (open sky) .. 0.95.
 // A person's traced copy is looked through (a ray from a shoulder meets its own head).

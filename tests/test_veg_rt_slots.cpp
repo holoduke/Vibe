@@ -146,3 +146,41 @@ TEST_CASE("Buffered vegetation picks match an ordered full scan", "[tlas]") {
     REQUIRE(scan(0,0));
     for (int i = -20; i < 20; ++i) scan(float(i)*12.25f, float(i%5)*7.5f);
 }
+
+TEST_CASE("winter selects branch-only shapes only for broadleaf card meshes") {
+    CHECK_FALSE(bare(0.5f));
+    CHECK(bare(0.50001f));
+    CHECK(winter_shape(1, 120, 240));
+    CHECK(winter_shape(1, 0, 240)); // no wood, masked slot
+    CHECK_FALSE(winter_shape(1, 240, 240));
+    CHECK_FALSE(winter_shape(1, 0xFFFFFFFFu, 240));
+    for (int species : {0, 2, 3})
+        CHECK_FALSE(winter_shape(species, 120, 240));
+}
+
+namespace {
+#include "../shaders/snow_exposure.glsl"
+}
+
+TEST_CASE("mesh snow accepts continuous roofs and defers ambiguous spans to rays") {
+    for (float base : {-32.f, 0.f, 32.f}) {
+        CHECK(snow_exposure(base, base + 0.02f, base + 0.1f) == 0.f);
+        CHECK(snow_exposure(base + 3.f, base + 3.08f, base) == 1.f);
+        CHECK(snow_exposure(base, base + 3.f, base) < 0.f);
+        CHECK(snow_exposure(base + 0.2f, base + 0.2f, base) < 0.f);
+        CHECK(snow_exposure(base + 40.f, base + 40.f, base) < 0.f);
+        CHECK(snow_exposure(-1000.f, base, base) < 0.f);
+        CHECK(snow_exposure(-1000.f, -1000.f, base) < 0.f);
+    }
+}
+
+TEST_CASE("stationary winter camera invalidates geometry and cached sun independently") {
+    CHECK(season_key(0, 0, .5f) != season_key(0, 0, .5001f));
+    CHECK(canopy_key(.5f, 3) != canopy_key(.5001f, 3));
+    CHECK(canopy_key(0, 3) != canopy_key(1, 3));
+    CHECK(canopy_key(1, 0) != canopy_key(1, 3));
+    CHECK(adaptive_leaves(0));
+    CHECK_FALSE(adaptive_leaves(.1f));
+    CHECK_FALSE(adaptive_leaves(.9f));
+    CHECK(adaptive_leaves(1));
+}

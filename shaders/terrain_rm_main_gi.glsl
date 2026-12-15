@@ -75,7 +75,7 @@
         // crossed (0.7 ms of the 7.8 ms terrain pass there; the picture: 0.09 grey levels).
         int leaf_mode=(scene.rt_flags.x >> 2) & 3;
         float gi_dist = distance(pos, scene.camera_pos.xyz);
-        bool gi_solid = scene.season.w <= 0.02 && (leaf_mode==3 ? gi_dist>36. : leaf_mode>=1);
+        bool gi_solid = adaptive_leaves() && (leaf_mode==3 ? gi_dist>36. : leaf_mode>=1);
         bool gi_budget = (int(scene.render_budget.z) & 2) != 0;
         // A full stratum (one random direction over the entire hemisphere)
         // avoids a partially filled 2x2 sampling pattern in the distance.

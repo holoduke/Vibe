@@ -20,6 +20,23 @@
 
 namespace vibe::vegrt {
 
+// A second bank shares vertex/index storage. Only broadleaf shapes with
+// cards need a second BLAS. A card-only shape becomes an empty TLAS slot.
+constexpr bool winter_shape(int species, uint32_t first_card, uint32_t count) {
+    return species == 1 && first_card < count;
+}
+constexpr bool bare(float winter) { return winter > 0.5f; }
+// Matches adaptive_leaves in scene_ubo.glsl. Cache geometry and policy
+// independently so a stationary camera also notices a change of season.
+constexpr bool adaptive_leaves(float winter) { return winter <= .02f || winter >= .999f; }
+constexpr int canopy_key(float winter, int mode) {
+    return (bare(winter) ? 8 : 0) + (adaptive_leaves(winter) ? mode : 4);
+}
+constexpr int season_key(float spring, float autumn, float winter) {
+    return (bare(winter) ? 4096 : 0) + int(spring * 12) + 16 * int(autumn * 12) + 256 * int(winter * 12);
+}
+
+
 constexpr uint32_t kNone = 0xFFFFFFFFu;        // an empty slot (shrink 63 is never picked)
 constexpr uint32_t kEnterShrink = 56u;         // a tree comes in while a ninth of its shape is still there
 

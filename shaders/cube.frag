@@ -321,6 +321,9 @@ float g_rf_rough = 1.0;          // a rock formation's detail roughness close by
 #define DRAW_GRASS pc.grass_params
 #endif
 void main() {
+    float imp_px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
+    // Capture derivatives before any lanes drop out of the LOD blend.
+    vec2 card_dx = dFdx(vObjectNormal.xy), card_dy = dFdy(vObjectNormal.xy);
     gp_dx = dFdx(vWorldPos.xz) * 0.45;
     gp_dy = dFdy(vWorldPos.xz) * 0.45;
 #ifdef VIBE_PART_BATCH
@@ -500,7 +503,6 @@ void main() {
 #endif
     vec4 imp_col = vec4(0.0), imp_nrm = vec4(0.0);
     vec3 imp_surf = vWorldPos;
-    float imp_px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
     if (veg_imp) {
         // The baked card of this tree (veg_impostor.cpp; veg_leaf.glsl veg_imp_sample): its
         // silhouette, colour, normal and depth from the baked views round the direction to
@@ -519,7 +521,7 @@ void main() {
         int vm = int(vUv.y + 0.5);
         if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
         if (vm == 7) {
-            g_card_tex = texture(u_albedo[15], veg_card_uv(vObjectNormal.xy, vObjectNormal.z, 0.5 * max(fwidth(vObjectNormal.x), fwidth(vObjectNormal.y))), -0.7);
+            g_card_tex = veg_card_sample(u_albedo[15], vObjectNormal, card_dx, card_dy);
             if (g_card_tex.a < 0.33) discard;      // (the same cut as the depth pre-pass, veg_depth.frag: a pixel that one keeps and the other drops has depth but no surface - a bright speck)
             if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
         }

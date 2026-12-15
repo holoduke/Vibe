@@ -140,6 +140,7 @@ vec3 sample_sky(vec3 dir) {
 layout(set = 0, binding = 19) uniform sampler2D u_leaf_atlas;
 #define LEAF_ATLAS u_leaf_atlas
 #include "dl_rays.glsl"      // the leaf cards' cut-out, any_hit / closest_hit, pcg3d / rand, kVogel
+#define WX_SHELTER_MAP
 #define WX_RAYS
 #include "weather_surface.glsl"      // weather on surfaces over time: wetness, streams, the ray up (wx_*)
 
@@ -701,7 +702,12 @@ void dl_main() {
         if (wx_car >= 0.0) wet_here = wx_car > 0.003;
         float canopy = 0.0;
         if (sc > 0.001 || (wet_here && wx_d < 150.0 && wx_car < 0.0)) {
-            canopy = wx_sky_cover(world_pos + N * 0.05 + vec3(0.0, 0.05, 0.0));
+            vec3 origin = world_pos + N * 0.05 + vec3(0.0, 0.05, 0.0);
+            float cached = -1.0;
+            if (sc > 0.001 && wx_d > 5.0 && wx_car < 0.0 && !leafy && material_id != 4 && material_id != 9 && material_id != 10)
+                cached = wx_mesh_snow(origin);
+            if (cached >= 0.0) canopy = cached;
+            else canopy = wx_sky_cover(origin);
             if (canopy >= 1.0) { sc = 0.0; wet_here = false; }
             sc *= 1.0 - canopy;
         }

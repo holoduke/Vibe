@@ -191,7 +191,7 @@
         rm_road_vis = min(rm_road_vis, mix(1.0, rm_bake_relief_shadow(pos, t, sunDir, rs_amp), 0.85));
     }
 #endif
-    if (g_snow >= 0.01) rm_road_vis = mix(rm_road_vis, 1.0, snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, g_snow));
+    if (rm_road_vis < 1.0 && g_snow >= 0.01) rm_road_vis = mix(rm_road_vis, 1.0, snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, g_snow));
     rm_road_vis = mix(rm_road_vis, 1.0, sand_cov);
     float sha = (1.0 - shadow) * rm_road_vis * sun_horizon_lit(u_sun_horizon, pos);
 
@@ -957,15 +957,14 @@
     {
         float sn = g_snow;
         if (sn > 0.01 && !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y)) {
-            float road_w = clamp(rm_road.x, 0.0, 1.0);
-            float snow_patch = snow_road_patch(pos.xz) * smoothstep(0.15, 0.6, sn);
             float cover = snow_cov;        // (set before the lighting, with the snow's own normal)
             if (cover > 0.01) {
                 mate = mix(mate, vec3(0.90, 0.93, 0.97), cover);
                 // Footprints: the print itself is in the marched surface; here
                 // the pressed snow of its floor (denser, bluer) and the shade
                 // the low sun leaves inside it.
-                float dC = t < 30.0 ? foot_depth(pos.xz) : 0.0;
+                float dC = 0.0;
+                if (t < 30.0) dC = foot_depth(pos.xz);
                 if (dC > 0.002) {
                     float shade = 0.0;
                     vec3 sd3 = scene.sun_direction.xyz;

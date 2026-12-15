@@ -724,10 +724,18 @@ void VulkanEngine::build_veg_blas() {
     // One RT shape per mesh LOD, so the shape a shadow ray meets is the
     // one that is drawn (see collect_veg_rt_instances).
     static constexpr int kRtLod[kVegRtLevels] = { 0, 2, 4, 6 };      // (the built meshes' draw buckets: veg_lod.h bucket_of_level)
-    veg_blas_.resize(veg_arch_.size() * kVegRtLevels);
+    const size_t bank = veg_arch_.size() * kVegRtLevels;
+    veg_blas_.resize(2 * bank);
+    uint64_t winter_bytes = 0, skipped_cards = 0;
     for (size_t q = 0; q < veg_blas_.size(); ++q) {
-        const size_t a = q / kVegRtLevels;
+        const bool winter = q >= bank;
+        const size_t a = (q % bank) / kVegRtLevels;
         const auto& r = veg_lod_ranges_[a * kVegDrawLods + kRtLod[q % kVegRtLevels]];
+        if (winter) {
+            if (!vegrt::winter_shape(veg_arch_[a].species, r.card_start, r.index_count)) continue;
+            skipped_cards += (r.index_count - r.card_start) / 3;
+            if (r.card_start <= r.rt_start) continue;
+        }
         VkAccelerationStructureGeometryTrianglesDataKHR tri{};
         tri.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
         tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
@@ -758,7 +766,7 @@ void VulkanEngine::build_veg_blas() {
             prim_counts[1] = (r.index_count - r.card_start) / 3;
             geoms[1].flags = 0;
             ranges[1].primitiveOffset = r.card_start * uint32_t(sizeof(uint32_t));
-            ngeo = 2;
+            ngeo = winter ? 1 : 2;
         }
         // (a tree's far roots lie in front of the traced part and are left out: engine/tree_roots.h)
         const uint32_t rt0 = std::min(r.rt_start / 3u, prim_counts[0]);
@@ -767,12 +775,11 @@ void VulkanEngine::build_veg_blas() {
         ranges[0].primitiveCount = prim_counts[0];
         ranges[1].primitiveCount = prim_counts[1];
         bgi.geometryCount = ngeo; bgi.pGeometries = geoms;
-        uint32_t prims = r.index_count / 3;
-        (void)prims;
 
         VkAccelerationStructureBuildSizesInfoKHR sizes{};
         sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
         g_rt.get_as_build_sizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, prim_counts, &sizes);
+        if (winter) winter_bytes += sizes.accelerationStructureSize;
         auto& B = veg_blas_[q];
         {
             VkBufferCreateInfo bci{};
@@ -807,6 +814,8 @@ void VulkanEngine::build_veg_blas() {
         vmaDestroyBuffer(allocator_, scratch, salloc);
         B.addr = as_device_address(device_, B.as);
     }
+    log::infof("[veg] winter branches %.2f MiB, %llu leaf triangles omitted across shapes",
+               double(winter_bytes) / 1048576.0, (unsigned long long)skipped_cards);
 }
 
 void VulkanEngine::destroy_vegetation() {

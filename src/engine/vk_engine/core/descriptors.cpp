@@ -1591,7 +1591,7 @@ void VulkanEngine::update_scene_ubo() {
     // Weather on surfaces over time (engine/weather_surface.h; weather_surface.glsl).
     data.weather   = glm::vec4(env_->ws.film, env_->ws.dry_air, env_->ws.puddle, env_->ws.runoff);
     data.weather_b = glm::vec4(env_->ws.dry_sun, env_->ws.glass, env_->temp_c, env_->rain);
-    data.weather_c = env_->shelter.valid ? glm::vec4(env_->shelter.corner, 128.0f, env_->shelter.base_y) : glm::vec4(0.0f);
+    data.weather_c = weather_shelter_window();
     {   // Where people stand (deferred_lighting.frag PEOPLE-2): the 32 nearest the camera within 70 m.
         struct B { float d; glm::vec4 b; };
         std::vector<B> spots;

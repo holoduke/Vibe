@@ -372,6 +372,10 @@ vec3 season_leaf(vec3 col, float h) {
 // Weather on surfaces (packed in ripple_info.z by descriptors.cpp).
 // Under a roof: inside one of the shelter boxes (the engine lists what is roofed: fx.cpp
 // keeps the rain itself out of the same boxes).
+// Keep exact cutouts during leaf fall. In settled winter deciduous
+// shapes contain only opaque wood and remaining cards are evergreen.
+bool adaptive_leaves() { return scene.season.w <= 0.02 || scene.season.w >= 0.999; }
+
 bool scene_sheltered(vec3 wp) {
     for (int i = 0; i < 4; ++i) {
         if (scene.shelter_b[i].y < 0.5) break;
@@ -460,6 +464,7 @@ float car_wet_at(vec3 wp) {
     return -1.0;
 }
 float snow_cover(vec3 n, vec3 wp) {
+    if (n.y <= 0.5) return 0.0; // zero slope weight, skip shelter, vehicles and patch noise
     float s = scene_snow();
     if (s < 0.004 || scene_sheltered(wp)) return 0.0;
     s *= 1.0 - 0.95 * scene_cleared(wp);

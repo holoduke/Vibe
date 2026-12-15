@@ -45,7 +45,7 @@ Compare total GPU time, light_vis, deferred_lighting_main and ground time across
 
 ## Adaptive lighting follow-up
 
-The existing **Distance-based lighting budget** setting controls these changes. With that setting enabled, `VIBE_LIGHT_BUDGET` selects individual changes at launch. Add the values together. The default is 7. A value of 0 restores the previous sample policy while retaining the storage and lookup improvements above. The existing exact leaf mode and bare winter crowns bypass the new canopy shortcuts.
+The existing **Distance-based lighting budget** setting controls these changes. With that setting enabled, `VIBE_LIGHT_BUDGET` selects individual changes at launch. Add the values together. The default is 7. A value of 0 restores the previous sample policy while retaining the storage and lookup improvements above. Exact leaf mode and seasonal transitions bypass the canopy shortcuts. In settled winter the ray scene excludes deciduous leaf cards, so adaptive sampling can run again.
 
 | Value | Change | Guardrails |
 |---:|---|---|
@@ -125,7 +125,7 @@ The depth, terrain and shadow pyramids can produce the next mip in shared memory
 
 Vegetation mesh and billboard draws specialize the same material source for their known push constants. The reversed-depth mesh variant fell from 1,057,424 to 849,188 SPIR-V bytes. The billboard variant is 821,800 bytes and retains baked depth. The extra pipeline increases total packaged shader storage.
 
-Bit 16 requires bit 4. It makes an exception to the usual final sun trace on alternating visits beyond 180 m when all four previous samples agree on clear sun, neutral tint, open AO, depth and normal. The default still traces the final ray. Inspect newly arriving shadows, moving branches and disocclusions for lag. Winter and exact leaf mode bypass it.
+Bit 16 requires bit 4. It makes an exception to the usual final sun trace on alternating visits beyond 180 m when all four previous samples agree on clear sun, neutral tint, open AO, depth and normal. The default still traces the final ray. Inspect newly arriving shadows, moving branches and disocclusions for lag. Seasonal transitions and exact leaf mode bypass it.
 
 The experimental terrain depth path partitions each 66 by 66 quad grid including its skirt into 121 meshlets. Each workgroup emits 49 vertices and 72 triangles using the original height code. Shared edges cause duplicate height evaluations. The indexed draw remains available when this costs more than it saves. Compare depth silhouettes, skirt seams and terrain occlusion under motion before drawing conclusions about performance.
 
@@ -138,3 +138,17 @@ The external player pose joins the same nearest-body list as NPCs, within the ex
 An isolated Apple M3 Pro Vulkan compute check compared the new lamp rejection with the original angular overlap on 1,048,576 synthetic inputs. It rejected 454,296 before inverse trigonometry and missed zero positive overlaps. The input distribution is synthetic. In-game timing and appearance still require a ray-tracing GPU.
 
 For a matched capture, use the same camera, lighting, internal resolution and poses on both builds. Check the bartender in direct sun and under a roof, a turning head under the diner lamps, the dance crowd, and a third-person walk on steps. Watch the eyes, highlight stability, collars, moving feet and the transition across the 16–20 m fade. Repeat with contact shadows and quarter-rate visibility toggled separately. Compare the lighting and skin blur GPU passes and slow frame times. Existing diagnostic views include `VIBE_PEOPLE_CAPS_DEBUG=4` for lamp occlusion and `VIBE_PEOPLE_CAPS_DEBUG=5` for fine occlusion.
+
+## Winter and the castle
+
+Run the same game build in clear weather at a fixed 14:00, with no other game running. Use a new directory for each run. Repeat with the previous build to measure the change in winter cost.
+
+```sh
+python tools/perf/castle_winter.py --exe build/vibe.exe --out build/castle-after
+```
+
+The script holds the camera at the gate, courtyard, roofs and forest. It waits for the full terrain pipeline, saves a screenshot and log per season, and writes the median of the final ten smoothed GPU reports to `results.json`. Positive deltas mean winter took longer. Passes under 0.05 ms are absent from individual reports and count as zero in the breakdown. The GPU sum includes them. These are GPU timings, not frame percentiles. Use `--views courtyard roofs` for a shorter check.
+
+- Compare with `VIBE_NO_SHELTER_MAP=1` for the original mesh ray path in dry snow. This switch also disables ground shelter. Compare the cost of the shelter pass plus deferred lighting. Look for misplaced snow on floors, narrow battlements and near moving vehicles. The half-metre map refreshes over four frames. It can miss sub-texel openings. Mesh pixels within 5 m, uncertain spans, foliage and subjects with their own snow rules still trace directly.
+- Check the startup log for winter branch memory. The extra acceleration structures share mesh buffers and remain allocated in summer. The ray scene switches shapes above a winter weight of 0.5. Adaptive sampling resumes at 0.999. Check both directions of the transition while stationary and while walking.
+- Follow tracks toward the gate. Fine snow grain ends at 22 m, track normal detail fades from 32 to 40 m and extra height samples fade from 36 to 48 m. Cached terrain normals retain their longer reach. Compare the underlying snow contours against the original view.

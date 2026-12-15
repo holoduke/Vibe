@@ -342,7 +342,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         else {
         vec3  fo = pos + nor * (0.15 + cam_dist_pos * 0.002) + sunDir * (0.3 + cam_dist_pos * 0.002);
         int leafMode=(scene.rt_flags.x >> 2) & 3;
-        g_rq_leaf_solid = scene.season.w <= 0.02 && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
+        g_rq_leaf_solid = adaptive_leaves() && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
         // (the nearest hit, not the first found: its distance tells a canopy from a far crag - g_rm_block_t)
         float far_t;
         far_sh = closest_hit_no_terrain(fo, sunDir, 220.0, far_t) ? scene.rt_params.w * far_w : 0.0;

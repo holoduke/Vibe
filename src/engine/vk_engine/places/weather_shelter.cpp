@@ -12,10 +12,10 @@
 // leaf - heights relative to a base snapped to 32 m), its corner snapped to 16 m round the player.
 // When the window moves (or the weather starts to need it) it is traced whole; otherwise a quarter
 // a frame, so cars that come and go are seen within four frames. Only while the weather needs it
-// (rain, a wet film, puddles); otherwise scene.weather_c says "no map" and nothing is traced.
+// (rain, a wet film, puddles or lying snow); otherwise scene.weather_c says "no map" and nothing is traced.
 // Readers: the raymarched ground (weather_surface.glsl wx_cover, terrain_rm_main_gi.glsl), at scene
-// binding 66 with the window in scene.weather_c. Mesh pixels keep their own exact ray up
-// (deferred_lighting.frag wx_sky_cover). State: EnvState::shelter (state/environment.h).
+// binding 66 with the window in scene.weather_c. Mesh snow uses uniform solid spans and traces other pixels
+// exactly (deferred_lighting.frag wx_sky_cover). State: EnvState::shelter (state/environment.h).
 // VIBE_NO_SHELTER_MAP=1: off (the listed shelter boxes only, as before).
 
 #include "engine/vk_engine/internal.h"
@@ -69,7 +69,7 @@ void VulkanEngine::weather_shelter_init() {
     vk_check(vkCreateSampler(device_, &si, nullptr, &S.sampler), "shelter map sampler");
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
         vkinit::transition_image(cb, S.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-        VkClearColorValue none{ { -1000.0f, 0.0f, -1000.0f, 0.0f } };
+        VkClearColorValue none{ { -1000.0f, 0.0f, -1000.0f, -1000.0f } };
         VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vkCmdClearColorImage(cb, S.image, VK_IMAGE_LAYOUT_GENERAL, &none, 1, &r);
     });
@@ -141,12 +141,28 @@ void VulkanEngine::weather_shelter_destroy() {
     S = {};
 }
 
+// The scene UBO is staged BEFORE dispatch. Derive the same window for
+// both calls instead of publishing last frame's corner on a snap.
+glm::vec4 VulkanEngine::weather_shelter_window() const {
+    static const bool off = [] { const char* e = std::getenv("VIBE_NO_SHELTER_MAP"); return e && *e && *e != '0'; }();
+    if (off || !env_ || !env_->shelter.pipeline || !tlas_) return glm::vec4(0.0f);
+    if (env_->rain <= 0.01f && env_->ws.film <= 0.01f && env_->ws.puddle <= 0.01f &&
+        env_->snow < 2.0f / 255.0f) return glm::vec4(0.0f);
+    const glm::vec3 eye = player_.eye_position();
+    const float half = 0.5f * float(kShelterTexels) * kShelterTexel;
+    const glm::vec2 corner(std::floor((eye.x - half) / kShelterSnap) * kShelterSnap, std::floor((eye.z - half) / kShelterSnap) * kShelterSnap);
+    const float base = std::floor(eye.y / 32.0f) * 32.0f;
+    return glm::vec4(corner, 2.0f * half, base);
+}
+
 void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
     if (!env_) return;
     auto& S = env_->shelter;
-    static const bool off = [] { const char* e = std::getenv("VIBE_NO_SHELTER_MAP"); return e && *e && *e != '0'; }();
-    const bool need = !off && (env_->rain > 0.01f || env_->ws.film > 0.01f || env_->ws.puddle > 0.01f);
-    if (!need || !S.pipeline || !tlas_) { S.valid = false; return; }
+    const glm::vec4 window = weather_shelter_window();
+    if (window.z <= 0.0f) { S.valid = false; return; }
+    const glm::vec2 corner(window);
+    const float base = window.w;
+    const glm::vec3 eye = player_.eye_position();
     if (S.tlas_bound != tlas_) {
         wait_gpu_frames_idle();
         VkWriteDescriptorSetAccelerationStructureKHR as{};
@@ -159,10 +175,6 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         S.tlas_bound = tlas_;
     }
-    const glm::vec3 eye = player_.eye_position();
-    const float half = 0.5f * float(kShelterTexels) * kShelterTexel;
-    const glm::vec2 corner(std::floor((eye.x - half) / kShelterSnap) * kShelterSnap, std::floor((eye.z - half) / kShelterSnap) * kShelterSnap);
-    const float base = std::floor(eye.y / 32.0f) * 32.0f;
     const bool whole = !S.valid || corner != S.corner || base != S.base_y;
     S.corner = corner; S.base_y = base;
     const int rows = whole ? int(kShelterTexels) : int(kShelterTexels) / 4;
