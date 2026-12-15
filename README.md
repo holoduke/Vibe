@@ -1,5 +1,7 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
+**[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://vibethegame.com/trailer/) · [Download for Windows](https://vibethegame.com/#play)
+
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
 Everything in this game is done via AI. 3D renderer, meshes, sounds, animations, level design. There is no asset manager, level editor or any other UI. What we have is an environment that works well with AI.
 Pull the source code, attach your agent and instruct it to do something. 
