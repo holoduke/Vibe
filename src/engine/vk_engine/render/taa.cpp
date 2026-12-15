@@ -130,7 +130,7 @@ void VulkanEngine::init_taa() {
              "taa pipeline layout");
 
     std::string sd = VIBE_SHADER_DIR;
-    taa_->vert_module = vkpipe::load_shader_module(device_, sd + "/taa.vert.spv");
+    if (!taa_->vert_module) taa_->vert_module = vkpipe::load_shader_module(device_, sd + "/taa.vert.spv");
     taa_->frag_module = vkpipe::load_shader_module(device_, sd + "/taa.frag.spv");
 
     vkpipe::GraphicsPipelineConfig cfg{};

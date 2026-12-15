@@ -10,18 +10,15 @@
 //      of its own, into cache/anim/soldier_lafan_v<version>_<key>.qanim - the key is a fingerprint of the zip and of the
 //      shipped asset, so a new game version or another zip cooks again, and only once;
 //   3. init_player_body loads that file instead of soldier.qanim.
-// Start-up waits for it with "Preparing animations" and its progress on the loading screen: a cook (seconds) always;
-// a download for at most a minute - longer, the game starts on the shipped database and the download and cook finish
-// behind the game for the next start. No network / a bad download: one log line, the shipped database, a retry at the
-// next start. VIBE_NO_LAFAN=1: none of it (the shipped database, as before 2026-12-11). VIBE_NO_LAFAN_FETCH=1: no download.
+// A pending download or cook never blocks startup. Use the finished database next launch.
+// VIBE_NO_LAFAN=1: none of it (the shipped database, as before 2026-12-11). VIBE_NO_LAFAN_FETCH=1: no download.
 #include <string>
 
 namespace vibe::lafan_prep {
 
 // Early in start-up: starts the thread that fetches / cooks whatever is missing (does nothing when the cooked file is there).
 void begin(const std::string& base_asset);
-// From init_player_body: the cooked asset's path, or "" for the shipped one. Waits as described above, keeping the loading
-// screen alive with progress words.
+// Snapshot the ready asset without changing databases mid-session.
 std::string asset_for_start();
 // At exit: a download or cook still running is told to stop and is waited for.
 void shutdown();

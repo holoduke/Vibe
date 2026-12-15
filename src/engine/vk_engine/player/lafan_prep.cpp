@@ -42,14 +42,14 @@ constexpr const char* kNotice =
     "beside this file). Harvey, Yurick, Nowrouzezahrai, Pal: \"Robust Motion In-betweening\", ACM Transactions on Graphics\n"
     "39 (4), 2020. Vibe ships this zip exactly as published; the game retargets it to its own skeleton on the player's\n"
     "machine (into its cache folder) and never distributes the result.\n";
-constexpr double kDownloadWait = 60.0;      // seconds start-up waits for a download before it goes on without it
+
 
 enum Phase : int { kIdle, kFetching, kCooking, kReady, kFailed };
 
 struct State {
     std::thread       th;
     std::atomic<int>  phase{kIdle};
-    std::atomic<bool> cancel{false}, behind{false};      // behind: start-up went on without it
+    std::atomic<bool> cancel{false};
     std::mutex        m;
     float             share = 0.0f;
     std::string       words, result;
@@ -178,8 +178,7 @@ void run() {
     anim::offline::LafanStats st;
     const auto prog = [](float s, const char* w) { set(s, std::string("fitting the motion capture to our people: ") + w); };
     const auto lg = [](const std::string& s) { log::infof("[lafan] %s", s.c_str()); };
-    // (behind the game: two threads, so the frame keeps its pace; at start-up: all cores)
-    const int threads = g.behind.load() ? 2 : 0;
+    const int threads = 2; // bounded even if the cook spans the first playable frame
     if (!anim::offline::build_lafan_asset(base, kZip, cooked, st, prog, lg, &why, false, threads, &g.cancel)) {
         log::warnf("[lafan] the cook failed: %s - the shipped animation database is used", why.c_str());
         g.phase.store(kFailed);
@@ -215,35 +214,13 @@ void begin(const std::string& base_asset) {
 }
 
 std::string asset_for_start() {
-    if (!g.begun || g.phase.load() == kFailed) return "";
-    using clock = std::chrono::steady_clock;
-    const auto t0 = clock::now();
-    int last_pct = -1;
-    std::string last_words;
-    for (;;) {
-        const int ph = g.phase.load();
-        if (ph == kReady) { std::lock_guard<std::mutex> lk(g.m); return g.result; }
-        if (ph == kFailed) return "";
-        // A download that takes long is left to finish behind the game (it cooks too, for the next start); a cook is waited for.
-        if (ph == kFetching && std::chrono::duration<double>(clock::now() - t0).count() > kDownloadWait) {
-            g.behind.store(true);
-            log::infof("[lafan] the download goes on behind the game; the shipped animation database is used this time");
-            return "";
-        }
-        float share;
-        std::string words;
-        { std::lock_guard<std::mutex> lk(g.m); share = g.share; words = g.words; }
-        const int pct = int(share * 100.0f);
-        if (ph != kIdle && (pct != last_pct || words != last_words)) {
-            char w[200];
-            std::snprintf(w, sizeof(w), "Preparing animations: %s (%d %%)", words.c_str(), pct);
-            loader::note(w);
-            last_pct = pct;
-            last_words = words;
-        }
-        loader::pump();
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    if (!g.begun || g.phase.load() == kFailed) return {};
+    if (g.phase.load() == kReady) {
+        std::lock_guard<std::mutex> lk(g.m);
+        return g.result;
     }
+    log::info("[lafan] preparation continues in the background for the next launch");
+    return {};
 }
 
 void shutdown() {

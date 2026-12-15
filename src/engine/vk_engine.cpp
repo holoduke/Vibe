@@ -28,6 +28,10 @@
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/lafan_prep.h"
 #include "engine/boot_log.h"
+#include "engine/startup_cache.h"
+#include "engine/startup_jobs.h"
+#include "engine/vk_engine/state/dlss.h"
+#include <tuple>
 #include <ctime>
 #include <filesystem>
 #include <system_error>
@@ -179,6 +183,7 @@ void VulkanEngine::init() {
         const auto now = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(now - t_prev).count();
         t_prev = now;
+        boot::step(step, ms);
         if (li && ms > 15.0) log::infof("[init-step] %-40s %7.0f ms", step, ms);
         loader::pump();          // (the loading screen keeps moving between the steps)
     };
@@ -250,12 +255,23 @@ void VulkanEngine::init() {
     }
     for (int i = 0; i < 3; ++i)
         audio_->load_clip(ClipID(int(ClipID::Thunder1) + i), "assets/sounds/thunder_" + std::to_string(i + 1) + ".mp3");
+    tm("window and audio");
     jobs::init();        // worker pool (world build, frame jobs; and what is begun here)
+    preload_boot_settings(); tm("boot settings");
+    const unsigned cores = std::thread::hardware_concurrency();
+    startup::preparation = std::make_unique<startup::Queue>(std::clamp(cores/2,2u,8u));
+    struct DrainPreparation { ~DrainPreparation() { startup::preparation.reset(); } } drain;
+    prepare_vehicle_meshes();
     early_texture_prep();                 // (world_textures.cpp: disk + processor work, while the device comes up)
+    tm("start CPU preparation");
     init_vulkan(); tm("init_vulkan");
     boot::mark("device");
     init_pipeline_cache(); tm("init_pipeline_cache");
     if (!loader::paints()) loader::early_end();      // (the thread only read the pictures: the Vulkan loader draws)
+    auto target_settings = [&] {
+        return std::tuple{rt_.render_scale,rt_.hdr_output,rt_.fsr2_enabled,rt_.fsr_backend,rt_.fsr_min_render_scale};
+    };
+    const auto initial_targets = target_settings();
     init_swapchain(); tm("init_swapchain");
     init_depth_image(); tm("init_depth_image");
     init_commands(); tm("init_commands");
@@ -279,12 +295,6 @@ void VulkanEngine::init() {
     // user used to stare at a blank window for.
     loader_frame_();
     init_readback_buffer(); tm("init_readback_buffer");
-    // load_settings() runs AFTER init_world (it restores player pose
-    // that init_world otherwise overwrites). But init_world needs to
-    // know whether to source the heightmap from the shader-matching
-    // FBM (when raymarch is enabled) or the default FastNoiseLite path.
-    // Peek just that one flag here.
-    preload_terrain_raymarch_flag(); tm("preload_terrain_raymarch_flag");
     // The first-start landscape shader is one compile of half a minute: asked for NOW, so that it runs while
     // the world is built (vk_pipelines.h "the early pass"). With a filled cache it is nothing.
     // VIBE_NO_EARLY_SHADERS=1: as before.
@@ -296,6 +306,7 @@ void VulkanEngine::init() {
         vkpipe::set_early_pass(true);
         init_terrain_raymarch_pipeline();
         vkpipe::set_early_pass(false);
+        prepare_deferred_lighting_pipelines();
         tm("early shaders");
     }
     // Kick off JPG decodes for the world texture set BEFORE init_world
@@ -313,22 +324,18 @@ void VulkanEngine::init() {
     texture_upload_batch_begin(); tm("texture_upload_batch_begin");
     init_skybox(); tm("init_skybox");
     init_textures(); tm("init_textures");
+    startup::preparation.reset(); tm("join CPU preparation");
     texture_upload_batch_flush(device_, allocator_, graphics_queue_); tm("texture_upload_batch_flush");
-    if (physics_) physics_->finish_async();     // the terrain's collision shape, built during the texture loading
+    if (physics_) physics_->finish_async();
+    tm("terrain collision join");
     boot::mark("textures");
     mem_mark("textures");
     loader::note("Reading your settings");
     load_settings(); tm("load_settings");
     apply_vendor_upscaler_defaults();
-    // load_settings reads rt_.render_scale from disk, but init_swapchain
-    // already ran with the default scale of 1.0 — render_extent_ is wrong
-    // until something forces a recreate. If the saved scale differs from
-    // 1.0, apply it now so the user's preferred scale survives a restart
-    // without a manual Apply click.
-    // Same for hdr_output: init_swapchain picked the colour space from the
-    // DEFAULT before the cfg was read.
-    const bool hdr_mismatch = (rt_.hdr_output != 0) != hdr_active_;
-    if (std::abs(rt_.render_scale - 1.0f) > 1e-3f || hdr_mismatch) {
+    // Vendor defaults or migration can change the early choices.
+    if (target_settings() != initial_targets ||
+        (rt_.fsr2_enabled && rt_.fsr_backend == 2 && dlss_->supported && rt_.render_scale < .5f)) {
         const VkFormat fmt_before = swapchain_format_;
         apply_render_scale();
         // ImGui's pipeline was made for the swapchain's first format (the loading screen needs it
@@ -340,6 +347,8 @@ void VulkanEngine::init() {
             init_imgui();
         }
     }
+    // Compose targets the final swapchain format, including any HDR migration.
+    if (!std::getenv("VIBE_NO_EARLY_SHADERS")) prepare_compose_pipelines();
     // FSR2 mip-bias depends on the loaded fsr2_enabled flag + the actual
     // render_extent_, both of which are only known after the two calls
     // above. The recreated sampler is what write_scene_descriptors_once
@@ -439,7 +448,7 @@ void VulkanEngine::init() {
     // thread. Started after the initial full bake so the texture is
     // valid before grass renders.
     start_terrain_shadow_worker();
-    enqueue_terrain_shadow_rebake(terrain_shadow_sun_dir_);   // stream the real bake
+    if (!shadow_restored_) enqueue_terrain_shadow_rebake(terrain_shadow_sun_dir_);
     // Sun shadow map (binding 7). Created after descriptors so the
     // one-shot binding-7 write at the end of init_sun_shadow_resources
     // lands on the live scene set.
@@ -486,7 +495,10 @@ void VulkanEngine::init() {
     // finish_terrain_raymarch_pipeline(0) in the frame takes them over when they are ready.)
     // The pipelines the first picture needs were asked for along the way and built side by side on the
     // workers (vk_pipelines.h "the start's own builds"): here they are waited for and taken.
+    tm("remaining resources");
     { loader::note("Preparing shaders"); vkpipe::startup_builds_finish(); }
+    tm("shader join");
+    pipeline_cache_checkpoint();
     boot::mark("start's shaders");
     if (!terrain_raymarch_lite_pipeline_) { loader::stage(loader::kShaderWait); finish_terrain_raymarch_pipeline(1); }
     update_scene_ubo();
@@ -1026,6 +1038,7 @@ void VulkanEngine::run(const RunOptions& opts) {
                            "vkResetCommandBuffer");
 
             hz_ms[4] = hz_mark(hz_t);
+            collect_compose_effects();
             draw(img_index);
             hz_ms[5] = hz_mark(hz_t);
             for (int k = 0; k < 6; ++k) hitch_prev_[k] = hz_ms[k];
@@ -1043,7 +1056,11 @@ void VulkanEngine::run(const RunOptions& opts) {
             // wind, clouds the same in every capture: pictures of two builds can be compared).
             { static const char* at = std::getenv("VIBE_TEST_ANIM_TIME"); if (at) anim_time_ = static_cast<float>(std::atof(at)); }
             {
-                static bool first_logged = false;
+                static bool first_logged = false, play_logged = false;
+                if (!play_logged && state_ == State::Playing) {
+                    play_logged = true;
+                    log::infof("[boot] first submitted Playing frame %.3f s",boot::now());
+                }
                 if (first_logged) {
                     // ("everything loaded": no streaming body running and no shader build waiting, for two seconds)
                     const vkpipe::CompileStatus cs = vkpipe::compile_status();
@@ -1052,6 +1069,7 @@ void VulkanEngine::run(const RunOptions& opts) {
                 if (!first_logged) {
                     first_logged = true;
                     boot::mark("first frame");
+                    boot::report();
                     log::infof("[init] first game frame submitted %.0f ms after launch",
                                glfwGetTime() * 1000.0);
                     {   // video memory in use (all allocations of this process, per the driver)

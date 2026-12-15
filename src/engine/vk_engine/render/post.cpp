@@ -23,27 +23,10 @@
 
 namespace vibe {
 
-void VulkanEngine::init_compose() {
-    // Compose set's binding 3 samples bloom_->mip_views[0], so init_bloom()
-    // must have run first. linear_sampler_ comes from init_taa(). Both are
-    // sequenced from VulkanEngine::init() — this method just assumes them.
-    init_exposure();   // SSBO + compute; compose binding 4 reads the buffer
-    init_atmosphere();  // LUTs + aerial volume; compose bindings 5-7 sample them
-    {
-        VkDescriptorPoolSize sizes[] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 2 },   // + 12, 13: lens_fx.cpp (lens water, shimmer)
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
-        };
-        VkDescriptorPoolCreateInfo pci{
-            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .maxSets = kHistorySlots, .poolSizeCount = 4, .pPoolSizes = sizes,
-        };
-        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &compose_->desc_pool),
-                 "compose desc pool");
-    }
+void VulkanEngine::prepare_compose_pipelines() {
+    if (compose_->pipeline_layout) return;
+    if (!taa_->vert_module)
+        taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
         VkDescriptorSetLayoutBinding b[15]{};   // (10: post_fx parameters, 11: local tone mapping fit - post_fx.cpp; 12 - 14: lens_fx.cpp)
         for (int i = 0; i < 15; ++i) {
@@ -64,21 +47,6 @@ void VulkanEngine::init_compose() {
                                              &compose_->desc_set_layout),
                  "compose set layout");
     }
-    {
-        VkDescriptorSetLayout layouts[kHistorySlots] = {
-            compose_->desc_set_layout, compose_->desc_set_layout
-        };
-        VkDescriptorSetAllocateInfo dai{
-            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-            .pNext = nullptr,
-            .descriptorPool = compose_->desc_pool,
-            .descriptorSetCount = kHistorySlots, .pSetLayouts = layouts,
-        };
-        vk_check(vkAllocateDescriptorSets(device_, &dai, compose_->desc_sets),
-                 "compose set alloc");
-        rewrite_compose_image_bindings();
-    }
-
     VkPushConstantRange compose_pc{};
     compose_pc.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     compose_pc.offset = 0;
@@ -123,7 +91,7 @@ void VulkanEngine::init_compose() {
         // the clouds trail behind when looking around.
         scfg.color_formats = { scene_color_format_, motion_vec_format_ };
         scfg.dst_alpha_add_blend = true;
-        sky_fill_pipeline_ = vkpipe::build_graphics_pipeline(device_, scfg);
+        vkpipe::build_graphics_pipeline_startup(device_, scfg, &sky_fill_pipeline_);
         // Sun shafts before the upscaler: plain additive into the scene colour.
         sun_->shafts_frag_module = vkpipe::load_shader_module(device_, sd3 + "/sun_shafts.frag.spv");
         if (sun_->shafts_frag_module) {
@@ -131,7 +99,7 @@ void VulkanEngine::init_compose() {
             hcfg.frag = sun_->shafts_frag_module;
             hcfg.color_format = scene_color_format_;
             hcfg.additive_blend = true;
-            sun_->shafts_pipeline = vkpipe::build_graphics_pipeline(device_, hcfg);
+            compose_->shafts = vkpipe::build_graphics_pipeline_async(device_, hcfg, 1);
         }
         // The cloud layer in front of the land (camera inside / above it), before the upscaler.
         clouds_over_frag_module_ = vkpipe::load_shader_module(device_, sd3 + "/clouds_over.frag.spv");
@@ -140,15 +108,66 @@ void VulkanEngine::init_compose() {
             ocfg.frag = clouds_over_frag_module_;
             ocfg.color_format = scene_color_format_;
             ocfg.premultiplied_blend = true;
-            clouds_over_pipeline_ = vkpipe::build_graphics_pipeline(device_, ocfg);
+            compose_->clouds = vkpipe::build_graphics_pipeline_async(device_, ocfg, 1);
         }
     }
+}
+
+// Both draw sites already guard missing optional pipelines. Publish
+// only at a frame boundary on the render thread, never from a compiler.
+void VulkanEngine::collect_compose_effects() {
+    auto take = [](auto& future, VkPipeline& target) {
+        if (future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            try { target = future.get(); }
+            catch (...) { log::info("Optional compose pipeline unavailable"); }
+    };
+    take(compose_->shafts, sun_->shafts_pipeline);
+    take(compose_->clouds, clouds_over_pipeline_);
+}
+
+void VulkanEngine::init_compose() {
+    // Compose set's binding 3 samples bloom_->mip_views[0], so init_bloom()
+    // must have run first. linear_sampler_ comes from init_taa(). Both are
+    // sequenced from VulkanEngine::init() — this method just assumes them.
+    init_exposure();   // SSBO + compute; compose binding 4 reads the buffer
+    init_atmosphere();  // LUTs + aerial volume; compose bindings 5-7 sample them
+    {
+        VkDescriptorPoolSize sizes[] = {
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 10 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots * 2 },   // + binding 10: post_fx.cpp's parameter block
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kHistorySlots * 2 },   // + 12, 13: lens_fx.cpp (lens water, shimmer)
+            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kHistorySlots },       // + 14: lens_fx.cpp's block (moon, lens, shimmer)
+        };
+        VkDescriptorPoolCreateInfo pci{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+            .pNext = nullptr, .flags = 0,
+            .maxSets = kHistorySlots, .poolSizeCount = 4, .pPoolSizes = sizes,
+        };
+        vk_check(vkCreateDescriptorPool(device_, &pci, nullptr, &compose_->desc_pool),
+                 "compose desc pool");
+    }
+    prepare_compose_pipelines();
+    {
+        VkDescriptorSetLayout layouts[kHistorySlots] = {
+            compose_->desc_set_layout, compose_->desc_set_layout
+        };
+        VkDescriptorSetAllocateInfo dai{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .pNext = nullptr,
+            .descriptorPool = compose_->desc_pool,
+            .descriptorSetCount = kHistorySlots, .pSetLayouts = layouts,
+        };
+        vk_check(vkAllocateDescriptorSets(device_, &dai, compose_->desc_sets),
+                 "compose set alloc");
+        rewrite_compose_image_bindings();
+    }
+
     log::info("Compose pass initialized (ACES Fitted tonemap + sRGB encode)");
 }
 
 void VulkanEngine::rewrite_compose_image_bindings() {
     wait_gpu_frames_idle();   // compose set may be in use by the in-flight frame
-    if (!compose_->desc_set_layout) return;
+    if (!compose_->desc_sets[0]) return;
     // Four sources for compose's history binding, in priority order:
     //   FSR3  — HR upscaled output via ffx-api (FidelityFX SDK 1.1.4)
     //   FSR2  — HR upscaled output via legacy FSR2 static lib
@@ -236,6 +255,10 @@ void VulkanEngine::rewrite_compose_image_bindings() {
 }
 
 void VulkanEngine::destroy_compose() {
+    // At shutdown queued compiles were cancelled and running compiles joined.
+    if (compose_->shafts.valid()) compose_->shafts.wait();
+    if (compose_->clouds.valid()) compose_->clouds.wait();
+    collect_compose_effects();
     destroy_exposure();
     destroy_post_fx();
     destroy_lens_fx();

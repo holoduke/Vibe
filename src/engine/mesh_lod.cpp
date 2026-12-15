@@ -2,7 +2,7 @@
 #include "engine/mesh_lod.h"
 
 #include <meshoptimizer.h>
-#include "engine/cache_dir.h"
+#include "engine/startup_cache.h"
 #include <glm/vec3.hpp>
 
 #include <algorithm>
@@ -230,10 +230,11 @@ MeshLods lods_from_cache_or_made(const Vertex* verts, size_t vertex_count, const
             for (int k = 0; k < kMeshLods; ++k) { L.first[k] = hd.first[k]; L.count[k] = hd.count[k]; L.error[k] = hd.error[k]; }
             // (an index out of the mesh would be a broken file: then made again)
             for (uint32_t i : L.indices) if (i >= vertex_count) { ok = false; break; }
-            if (ok) return L;
+            if (ok) { ++startup::hits; return L; }
         }
         L = MeshLods{};
     }
+    ++startup::misses;
     g_lods_made.fetch_add(1);
     L = build_mesh_lods(verts, vertex_count, indices, index_count);
     if (FILE* fp = std::fopen(name, "wb")) {

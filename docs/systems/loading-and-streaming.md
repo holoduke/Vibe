@@ -2,6 +2,33 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Startup and measurement (2026-12-15)
+
+From the Windows game directory run `python tools/perf/boot.py --exe build/vibe.exe`.
+It runs 600 frames twice, first with an empty game cache and then with the same cache.
+Settings are copied from `vibe_settings.cfg` or `--cfg PATH` for each run. Both runs use temporary
+cache and region directories, with networking and LaFAN downloads disabled. The driver may already
+have shaders cached. Add `--cold-driver` for a third run forcing fresh shader IDs with warm CPU assets.
+Compare the same saved location, driver, resolution and graphics settings across builds.
+
+- `[boot]` measures the first submitted Playing frame and background settling separately.
+  `[boot-step]` sorts main-thread stages by elapsed time, including waits. `[boot-cache]` counts
+  derived CPU and geometry accesses. Check p95, p99 and frames over 50 ms for work shifted into play.
+- Read display settings and saved location before building targets. Compile required shaders alongside
+  world preparation. The final compose pass waits for HDR selection. Sun shafts and the foreground
+  cloud pass may appear later. Pending LaFAN work uses the shipped animation database for this session.
+- The startup CPU queue allows 2–8 workers with 512 MiB estimated concurrent scratch space.
+  Returned assets, shader compilers and other worker pools use additional memory. Vehicles prefetch
+  shared bodies, reuse cut meshes and batch uploads. Registration stays synchronous for stable IDs.
+- Prepare nearby places in full within 150 m. Elsewhere, show distant representations while streaming
+  details nearest first, with reduced upload budgets for the first 90 frames. Fine detail may appear
+  during play. `VIBE_FULL_PLACE_PRIME=1` restores the full entry radius. Collision remains a prerequisite.
+- The release smoke run populates the optional startup ZIP. Extract alongside the main archives.
+  Only selected CPU data ships. Driver pipelines and local animation cooks remain machine-specific.
+  Cache producers must hash every input and bump their version on algorithm or layout changes.
+  The fixed-size startup blobs validate key, size and checksum. Rebuild on any miss.
+  Set `VIBE_NO_STARTUP_CACHE=1` to bypass these blobs. Geometry and driver caches are separate.
+
 ## The loading screen (2026-12-03)
 
 Files: `engine/loader.h` (what the rest of the engine calls), `engine/load_progress.h` (the arithmetic, no engine headers; `tests/test_load_progress.cpp`, tag `[loader]`), `vk_engine/loader_early.cpp` (the thread that paints it), `vk_engine/loader_screen.cpp` (the stages, the words, the fade into the game), `tools/splash/` (the art).

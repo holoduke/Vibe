@@ -22,6 +22,7 @@
 // The numbers shared with the shaders (8 views, 128 px tiles, the 3 px margin) are in
 // veg_leaf.glsl as kImpViews / kImpTile / kImpMargin.
 
+#include "engine/startup_cache.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/world_props.h"
 
@@ -129,6 +130,20 @@ VegImpostorAtlas bake_veg_impostors
     out.h = ((out.rows + kCols - 1) / kCols) * kN * kTile;
     out.color.assign(size_t(out.w) * out.h * 4, 0);
     out.normal.assign(size_t(out.w) * out.h * 4, 0);
+
+    startup::Key key;
+    key.add(out.w); key.add(out.h); key.add(out.row);
+    key.add(leaf_w); key.add(leaf_h);
+    if (leaf_px) key.bytes(leaf_px,size_t(leaf_w)*leaf_h*4);
+    for (size_t a=0; a<archs.size(); ++a) if (out.row[a]>=0) {
+        key.add(archs[a].species); key.add(archs[a].height);
+        key.add(archs[a].lods[0].verts); key.add(archs[a].lods[0].idx);
+    }
+    const startup::Entry atlas("trees-v1",key);
+    if (atlas.load({out.color,out.normal})) return out;
+    // Restore the transparent background if a damaged entry partially filled it.
+    std::fill(out.color.begin(),out.color.end(),0);
+    std::fill(out.normal.begin(),out.normal.end(),0);
 
     // The leaf atlas in linear light (rgb) + coverage. Missing file: plain green, a soft disc.
     auto leaf = [&](glm::vec2 uv, int cell, glm::vec3& rgb) -> float {
@@ -366,6 +381,7 @@ VegImpostorAtlas bake_veg_impostors
             log::infof("[veg] far card mean colour (linear), %s: %.4f %.4f %.4f", s == 0 ? "conifers" : "leaf trees",
                        double(sp[s].x / sp[s].w), double(sp[s].y / sp[s].w), double(sp[s].z / sp[s].w));
     }
+    atlas.save({out.color,out.normal});
     return out;
 }
 

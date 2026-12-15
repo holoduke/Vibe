@@ -134,9 +134,15 @@ void VulkanEngine::init_castle_meshes() {
         // below (engine/mesh_lod.h "many meshes at once": 8.3 s of a first-ever start, one after the other)
         static const bool no_lod = std::getenv("VIBE_NO_MESH_LOD") != nullptr;
         std::vector<MeshLodAsk> asks;
-        for (const auto& lm : world_.meshes)
+        for (size_t i=0; i<world_.meshes.size(); ++i) {
+            const auto& lm = world_.meshes[i];
+            // Hidden detail has no far mesh. Its LODs can wait for the place worker.
+            if (pstream_->lm_place[i]>=0 && lm.show_m>0 && lm.show_m<pstream_->r_in &&
+                glm::distance(startup_focus_,glm::clamp(startup_focus_,lm.bmin,lm.bmax))>150.f &&
+                !std::getenv("VIBE_RELEASE_COOK")) continue;
             if (!lm.verts.empty() && !lm.idx.empty() && !no_lod && !lm.sway && lm.tex_albedo != -3 && !lm.full_emissive)
                 asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() });
+        }
         prepare_mesh_lods_many(asks);
         // (the far versions: their arrays, then THEIR levels the same way - a first-ever start made those one by one)
         std::vector<MeshLodAsk> far_asks;
@@ -876,12 +882,17 @@ void VulkanEngine::PlaceStreamState::prime(VulkanEngine& E) {
     const glm::vec3 eye = E.player_.eye_position();
     const double t0 = ps_now();
     size_t parts = 0, tris = 0;
+    const float radius = std::getenv("VIBE_FULL_PLACE_PRIME") ? S.r_in : std::min(S.r_in,150.f);
     for (Place& P : S.places) {
-        if (P.parts.empty() || glm::distance(eye, glm::clamp(eye, P.bmin, P.bmax)) >= S.r_in) continue;
+        if (P.parts.empty() || glm::distance(eye, glm::clamp(eye, P.bmin, P.bmax)) >= radius) continue;
         std::vector<MeshLodAsk> asks;
         for (int lmi : P.lmi) { const game::LevelMesh& lm = E.world_.meshes[size_t(lmi)]; asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() }); }
         prepare_mesh_lods_many(asks);
-        for (size_t k = 0; k < P.parts.size(); ++k) if (load_part(E, P, k)) ++parts;
+        for (size_t k = 0; k < P.parts.size();) {
+            GpuAsyncBatch uploads(E.device_, E.graphics_queue_, E.graphics_queue_family_);
+            const size_t end = std::min(P.parts.size(), k + 32);
+            for (; k < end; ++k) if (load_part(E, P, k)) ++parts;
+        }
         drop_prepared_mesh_lods();
         P.next = P.parts.size(); P.stage = In; tris += P.tris;
         log::infof("[places] %s is in at the start: %zu parts, %zu triangles", P.id.c_str(), P.parts.size(), P.tris);
@@ -915,19 +926,33 @@ void VulkanEngine::PlaceStreamState::tick(VulkanEngine& E) {
     if (S.far_only) return;
     const bool home = globe::current().home;
     const glm::vec3 eye = E.player_.eye_position();
-    size_t budget = kFrameTris;
+    const bool starting = E.frame_number_ < 90;
+    size_t budget = starting ? kFrameTris/2 : kFrameTris;
     // (and a time budget, 2026-12-05: the parts' allocations and submits, not their triangles, were the 30 - 60 ms
     //  "tlas" frames - the first mesh_parts_now of a frame is in the TLAS build. The first part always goes.
     //  VIBE_PLACE_NO_TIME_BUDGET=1: triangles only, as before)
     static const bool no_time = std::getenv("VIBE_PLACE_NO_TIME_BUDGET") != nullptr;
-    const FrameBudget fb(kFrameMs);
+    const FrameBudget fb(starting ? kFrameMs*.5 : kFrameMs);
     bool loaded_one = false;
+    // Keep place indices stable. Rank pending work by nearest point on the
+    // actual bounds, including after a spawn override or teleport.
+    S.order.clear();
+    size_t pending = 0;
     for (Place& P : S.places) {
         if (P.parts.empty()) continue;
         const float d = home ? glm::distance(eye, glm::clamp(eye, P.bmin, P.bmax)) : 1e9f;
+        if (P.stage == Out && d >= S.r_in) continue;
+        if (P.stage == In && d <= S.r_out) continue;
+        if (P.stage == Preparing || P.stage == Building) ++pending;
+        S.order.emplace_back(d,&P);
+    }
+    std::sort(S.order.begin(),S.order.end(),[](auto a,auto b){ return a.first < b.first; });
+    for (auto [d,place] : S.order) {
+        Place& P = *place;
         switch (P.stage) {
         case Out:
-            if (d < S.r_in) {
+            if (d < S.r_in && pending < 2) {
+                ++pending;
                 // (each part's levels read - a new model's: made - on a worker; the arrays are the level's own and stay)
                 std::vector<MeshLodAsk> asks;
                 for (int lmi : P.lmi) { const game::LevelMesh& lm = E.world_.meshes[size_t(lmi)]; asks.push_back({ reinterpret_cast<const Vertex*>(lm.verts.data()), lm.verts.size(), lm.idx.data(), lm.idx.size() }); }

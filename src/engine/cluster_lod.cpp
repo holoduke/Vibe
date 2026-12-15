@@ -81,7 +81,7 @@ ClusterMesh build_cluster_mesh(const Vertex* verts, size_t vertex_count, const u
 // Disk cache: the hierarchy of a mesh only depends on the mesh, and building
 // it for the castle takes over a second. Keyed by a hash of the input.
 // ---------------------------------------------------------------------
-#include "engine/cache_dir.h"
+#include "engine/startup_cache.h"
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -119,8 +119,9 @@ ClusterMesh build_cluster_mesh_cached(const Vertex* verts, size_t vertex_count, 
             m.levels = hd.levels; m.base_tris = hd.base_tris; m.coarsest_tris = hd.coarsest_tris;
         }
         std::fclose(fp);
-        if (ok) return m;
+        if (ok) { ++startup::hits; return m; }
     }
+    ++startup::misses;
     ClusterMesh m = build_cluster_mesh(verts, vertex_count, indices, index_count, uv_weight);
     if (m.clusters.empty()) return m;
     std::error_code ec;

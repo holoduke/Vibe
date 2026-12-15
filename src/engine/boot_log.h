@@ -8,6 +8,8 @@
 // Milestones: main, device, world, textures, init done, first frame, everything loaded.
 // docs/ARCHITECTURE.md "Start-up: the timeline and what was done about it".
 #include "engine/log.h"
+#include "engine/startup_cache.h"
+#include <algorithm>
 
 #include <chrono>
 #ifdef _WIN32
@@ -44,6 +46,20 @@ inline double ram_mb() {
     if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) return double(pmc.WorkingSetSize) / 1048576.0;
 #endif
     return 0.0;
+}
+
+// Main thread only. Wall time includes work it waited on. Do not sum
+// times of overlapping worker jobs into the startup total.
+struct Step { const char* name; double ms; };
+inline std::vector<Step> steps;
+inline void step(const char* name, double ms) { steps.push_back({name,ms}); }
+inline void report() {
+    std::stable_sort(steps.begin(),steps.end(),[](auto a,auto b){ return a.ms>b.ms; });
+    for (auto s : steps) log::infof("[boot-step] %.2f ms %s",s.ms,s.name);
+    const auto h = startup::hits.load(), m = startup::misses.load();
+    log::infof("[boot-cache] CPU derived data and geometry: %u hits %u misses (%.1f%%), %.1f MiB procedural reads",
+        h,m,h+m ? 100.*h/(h+m) : 0.,double(startup::bytes_read.load())/1048576.);
+    steps.clear();
 }
 
 inline double& last_mark() { static double t = 0.0; return t; }

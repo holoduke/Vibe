@@ -214,7 +214,7 @@ void VulkanEngine::destroy_lens_fx() {
 // Compose bindings 12 (the lens water), 13 (the shimmer offsets), 14 (the block). Called by
 // rewrite_compose_image_bindings (post.cpp) and when the shimmer target is resized.
 void VulkanEngine::write_lens_fx_compose_bindings() {
-    if (!compose_->desc_set_layout) return;
+    if (!compose_->desc_sets[0]) return;
     init_lens_fx();
     LensFxState& L = *lens_fx_;
     if (!L.pipeline) return;

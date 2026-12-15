@@ -12,6 +12,8 @@
 #include "engine/place_package.h"      // (the chapel: a place package)
 #include "engine/world_places.h"
 #include "engine/loader.h"
+#include "engine/startup_jobs.h"
+#include "engine/startup_cache.h"
 #include "engine/world_props.h"
 #include "engine/grass.h"
 #include "engine/terrain.h"
@@ -43,13 +45,14 @@ extern size_t g_hw_bridge_col_begin, g_hw_bridge_col_end;      // (bridges.cpp)
 extern std::vector<glm::vec3> g_hw_deck_tris;      // (bridges.cpp: the road bridges' decks and parapets as triangles)
 
 void VulkanEngine::init_world() {
+    std::future<std::vector<float>> collision_samples;
     // VIBE_LOG_INIT=1: how long each top-level block of this function took ("[world-step] line ...", over 30 ms).
     auto wtm_ = [t_prev = std::chrono::steady_clock::now()](int line) mutable {
         static const bool li = std::getenv("VIBE_LOG_INIT") != nullptr;
         const auto now = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(now - t_prev).count();
         t_prev = now;
-        if (li && ms > 30.0) log::infof("[world-step] up to line %d: %.0f ms", line, ms);
+        if ((li && ms > 30.0) || ms > 100.0) log::infof("[world-step] up to line %d: %.0f ms", line, ms);
         loader::pump();          // (the loading screen keeps moving between the blocks: engine/loader.h)
         // VIBE_LOG_MEM=1: the steps that commit 40 MB or more of RAM
         static const bool lm = std::getenv("VIBE_LOG_MEM") != nullptr;
@@ -759,6 +762,63 @@ void VulkanEngine::init_world() {
         terrain_data_.origin_x = hm.origin_x;
         terrain_data_.origin_z = hm.origin_z;
         terrain_data_.heights = hm.heights;
+        // Final sculpted heights are immutable through the end of init_world.
+        collision_samples = startup::preparation->submit(-1,32,[this] {
+            const int W = terrain_data_.dim+1, physics_samples = W-W%2;
+            // Build the physics-only height buffer (a copy — visual raymarch
+            // keeps terrain_data_.heights as-is). Inside the castle plateau
+            // we depress the floor by kCastleSink so it sits well below the
+            // 5 cm castle-floor brush at Y=22.05. Without this, any FBM
+            // residue or loaded sculpt deltas inside the plateau become
+            // physics-only "invisible hills" (visible terrain is discarded
+            // inside the castle, but Jolt still collides against them) and
+            // bounce the player up and down on what looks like flat tile.
+            // 0.6 m drop > kStepDown (0.45) so the heightmap-clamp branches
+            // never fire when the player is on the brush floor.
+            // Hard-coded to match the hp.* values used at heightmap-gen
+            // time (line ~1363) — hp itself is out of scope here.
+            const float kCastleSink   = 0.6f;
+            const float kPlateauH     = 22.0f;
+            // 10.5 m so the depressed zone stays strictly UNDER the courtyard
+            // brush floor (which extends to cr-wt/2 в‰€ 10.70 m on each axis).
+            // Previously 11.5 m — wider than the brush — left a ~50 cm
+            // ring where the depressed Jolt heightfield was the only collider
+            // and the brush didn't cover it. Boxes landing or rolling into
+            // that ring dropped to y=21.4 while the visible mesh terrain was
+            // rendered at yв‰€22, reading as "box inside terrain".
+            const float kSinkRadius   = 10.5f;
+            const float kSinkLimit    = kPlateauH - kCastleSink;
+            const glm::vec2 plateau_c(0.0f, 0.0f);
+            std::vector<float> jolt_heights(static_cast<size_t>(physics_samples) *
+                                             static_cast<size_t>(physics_samples));
+            startup::Key key;
+            key.add(W); key.add(terrain_data_.cell);
+            key.add(terrain_data_.origin_x); key.add(terrain_data_.origin_z);
+            key.add(terrain_data_.heights); key.add(kSinkRadius); key.add(kSinkLimit);
+            startup::Entry collision("collision-v1",key);
+            collision.path = cache_path("startup/collision-v1-0.bin"); // retain only the latest terrain revision
+            if (collision.load({jolt_heights})) return jolt_heights;
+            for (int z = 0; z < physics_samples; ++z) {
+                float wz = terrain_data_.origin_z +
+                           static_cast<float>(z) * terrain_data_.cell;
+                for (int x = 0; x < physics_samples; ++x) {
+                    float wx = terrain_data_.origin_x +
+                               static_cast<float>(x) * terrain_data_.cell;
+                    float h = terrain_data_.heights[
+                        static_cast<size_t>(z) * static_cast<size_t>(W) +
+                        static_cast<size_t>(x)];
+                    if (std::abs(wx - plateau_c.x) < kSinkRadius &&
+                        std::abs(wz - plateau_c.y) < kSinkRadius) {
+                        h = std::min(h, kSinkLimit);
+                    }
+                    jolt_heights[static_cast<size_t>(z) *
+                                  static_cast<size_t>(physics_samples) +
+                                  static_cast<size_t>(x)] = h;
+                }
+            }
+            collision.save({jolt_heights});
+            return jolt_heights;
+        });
         ++terrain_rev_;
         // Bake the 32×32 hi-Z max-cell grid from the (post sculpt-
         // overlay) heightmap. Each grid cell holds the MAX terrain
@@ -872,7 +932,9 @@ void VulkanEngine::init_world() {
         init_aa_meshes(); WTM();
         init_rocket_meshes(); WTM();
         loader::note("Loading vehicles");
-        init_jeep(); WTM();                     // (jeep.cpp)
+        const auto fleet_start = std::chrono::steady_clock::now();
+        init_jeep(); WTM();
+        log::infof("[world-step] fleet %.1f ms",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-fleet_start).count());                     // (jeep.cpp)
         loader::stage(loader::kForests);
         {
             auto t0 = std::chrono::steady_clock::now();
@@ -1027,50 +1089,7 @@ void VulkanEngine::init_world() {
     if (!terrain_data_.heights.empty()) {
         const int W = terrain_data_.dim + 1;        // 2049
         const int physics_samples = (W % 2 == 0) ? W : (W - 1);  // 2048
-        // Build the physics-only height buffer (a copy — visual raymarch
-        // keeps terrain_data_.heights as-is). Inside the castle plateau
-        // we depress the floor by kCastleSink so it sits well below the
-        // 5 cm castle-floor brush at Y=22.05. Without this, any FBM
-        // residue or loaded sculpt deltas inside the plateau become
-        // physics-only "invisible hills" (visible terrain is discarded
-        // inside the castle, but Jolt still collides against them) and
-        // bounce the player up and down on what looks like flat tile.
-        // 0.6 m drop > kStepDown (0.45) so the heightmap-clamp branches
-        // never fire when the player is on the brush floor.
-        // Hard-coded to match the hp.* values used at heightmap-gen
-        // time (line ~1363) — hp itself is out of scope here.
-        const float kCastleSink   = 0.6f;
-        const float kPlateauH     = 22.0f;
-        // 10.5 m so the depressed zone stays strictly UNDER the courtyard
-        // brush floor (which extends to cr-wt/2 в‰€ 10.70 m on each axis).
-        // Previously 11.5 m — wider than the brush — left a ~50 cm
-        // ring where the depressed Jolt heightfield was the only collider
-        // and the brush didn't cover it. Boxes landing or rolling into
-        // that ring dropped to y=21.4 while the visible mesh terrain was
-        // rendered at yв‰€22, reading as "box inside terrain".
-        const float kSinkRadius   = 10.5f;
-        const float kSinkLimit    = kPlateauH - kCastleSink;
-        const glm::vec2 plateau_c(0.0f, 0.0f);
-        std::vector<float> jolt_heights(static_cast<size_t>(physics_samples) *
-                                         static_cast<size_t>(physics_samples));
-        for (int z = 0; z < physics_samples; ++z) {
-            float wz = terrain_data_.origin_z +
-                       static_cast<float>(z) * terrain_data_.cell;
-            for (int x = 0; x < physics_samples; ++x) {
-                float wx = terrain_data_.origin_x +
-                           static_cast<float>(x) * terrain_data_.cell;
-                float h = terrain_data_.heights[
-                    static_cast<size_t>(z) * static_cast<size_t>(W) +
-                    static_cast<size_t>(x)];
-                if (std::abs(wx - plateau_c.x) < kSinkRadius &&
-                    std::abs(wz - plateau_c.y) < kSinkRadius) {
-                    h = std::min(h, kSinkLimit);
-                }
-                jolt_heights[static_cast<size_t>(z) *
-                              static_cast<size_t>(physics_samples) +
-                              static_cast<size_t>(x)] = h;
-            }
-        }
+        auto jolt_heights = collision_samples.get();
         // (on a worker: its 0.7 s overlaps the texture loading that follows; joined in init)
         physics_->add_static_heightfield_async(
             std::move(jolt_heights), physics_samples - 1,

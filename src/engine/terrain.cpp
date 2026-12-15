@@ -1,3 +1,4 @@
+#include "engine/startup_cache.h"
 #include "engine/terrain.h"
 #include "engine/highway.h"
 #include "engine/airfield.h"
@@ -679,6 +680,13 @@ Heightmap generate_heightmap_raymarch(const HeightmapParams& p) {
     const int H = hm.height();
     hm.heights.resize(static_cast<size_t>(W) * static_cast<size_t>(H));
 
+    // Only the immutable FBM baseline. Sculpt files, roads and all other
+    // mutable edits are still applied afterwards by init_world.
+    startup::Key key;
+    key.add(p.dim); key.add(p.cell_size); key.add(p.water_level);
+    key.add(p.plateau_center); key.add(p.plateau_extent); key.add(p.plateau_height);
+    const startup::Entry baseline("height-v1",key);
+    if (baseline.load({hm.heights})) return hm;
     // Multi-thread row-strip generation. 9 octaves × 2048² в‰€ 38 M FBM
     // evals — single-threaded would be ~10 s, parallel ~2-3 s on 8+
     // cores.
@@ -704,6 +712,7 @@ Heightmap generate_heightmap_raymarch(const HeightmapParams& p) {
         });
     }
     for (auto& w : workers) w.join();
+    baseline.save({hm.heights});
     log::infof("[terrain] heightmap_raymarch %dx%d cells, %.0fm side, plateau h=%.1f",
                p.dim, p.dim, hm.side(), p.plateau_height);
     return hm;

@@ -1,5 +1,5 @@
 #include "game/mesh_pack.h"
-#include "engine/cache_dir.h"
+#include "engine/startup_cache.h"
 
 #include <meshoptimizer.h>
 
@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -235,18 +236,37 @@ std::string part_path(const char* text_path, int part) {
     return p + n;
 }
 
-bool source_key(const char* text_path, Key& out) {
+static bool inspect_parts(const char* text_path, Key& out, bool fingerprint) {
     out = Key{};
     std::error_code ec;
     for (int part = 1; part < 64; ++part) {
         std::string f = part_path(text_path, part);
-        if (!std::filesystem::exists(f, ec)) f = meshpack::packed_path(f.c_str());
+        const bool packed = !std::filesystem::exists(f, ec);
+        if (packed) f = meshpack::packed_path(f.c_str());
         const auto sz = std::filesystem::file_size(f, ec);
         if (ec) break;
-        const auto tm = std::filesystem::last_write_time(f, ec);
-        if (ec) break;
+        // Zip extraction changes timestamps. Key release meshes by their
+        // packed bytes so the precomputed VMK survives installation.
+        uint64_t stamp;
+        if (packed && fingerprint) {
+            std::ifstream input(f, std::ios::binary);
+            if (!input) return false;
+            startup::Key key;
+            char block[32768];
+            uint64_t read = 0;
+            while (input.read(block,sizeof(block)) || input.gcount()) {
+                key.bytes(block,size_t(input.gcount()));
+                read += uint64_t(input.gcount());
+            }
+            if (read != sz || input.bad()) return false;
+            stamp = key.value;
+        } else {
+            const auto tm = std::filesystem::last_write_time(f, ec);
+            if (ec) break;
+            stamp = uint64_t(tm.time_since_epoch().count());
+        }
         out.size += uint64_t(sz);
-        out.time = int64_t(uint64_t(out.time) * 1000003ull + uint64_t(tm.time_since_epoch().count()));
+        out.time = int64_t(uint64_t(out.time) * 1000003ull + stamp);
         ++out.parts;
     }
     return out.parts > 0;
@@ -274,9 +294,13 @@ int named_parts(const char* text_path) {
 void (*g_report)(const char*) = nullptr;
 }  // namespace
 
+bool source_key(const char* text_path, Key& out) {
+    return inspect_parts(text_path,out,true);
+}
+
 bool parts_whole(const char* text_path, std::string* why) {
     Key k;
-    if (!source_key(text_path, k)) return true;
+    if (!inspect_parts(text_path, k, false)) return true;
     const int named = named_parts(text_path);
     if (named == 0 && k.parts <= 1) return true;
     if (named > 0 && int(k.parts) >= named) return true;      // (parts beyond the number are not read: read_any)

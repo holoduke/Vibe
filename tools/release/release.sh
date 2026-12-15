@@ -38,7 +38,7 @@ out=$(cd "$out" && pwd)
     lock="$PWD/build/trshot/.runlock"
     trap 'rmdir "$lock"' EXIT
     cd "$out/Vibe"
-    VIBE_CFG=../smoke.cfg VIBE_NO_NET=1 VIBE_TEST_HIDE=1 VIBE_TEST_SIZE=1280x720 \
+    VIBE_RELEASE_COOK=1 VIBE_NO_LAFAN=1 VIBE_CFG=../smoke.cfg VIBE_NO_NET=1 VIBE_TEST_HIDE=1 VIBE_TEST_SIZE=1280x720 \
         ./build/vibe.exe --screenshot ../smoke.png --screenshot-after 450 --frames 520 --log ../smoke.log
     test -s ../smoke.png
 )
@@ -46,7 +46,7 @@ previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$rev" 2>/dev/null |
 {
     echo "# Vibe $tag"
     echo
-    echo 'Extract the windows-x64 and people archives into the same folder and run Vibe/Vibe.cmd. MotionBricks is optional.'
+    echo 'Extract the windows-x64 and people archives into the same folder and run Vibe/Vibe.cmd. Extract the startup archive there too for prebuilt world and vehicle data. MotionBricks is optional.'
     echo
     git log --no-merges --format='- %s' "${previous:+$previous..}$rev"
 } > "$out/NOTES.md"

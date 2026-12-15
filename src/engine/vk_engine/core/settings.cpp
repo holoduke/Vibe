@@ -28,12 +28,9 @@
 
 namespace vibe {
 
-// Quick scan of vibe_settings.cfg for the raymarch flag — load_settings()
-// runs AFTER init_world() (it restores the saved player pose, which init_world
-// would otherwise overwrite), but init_world needs to know whether to use
-// the FBM-matching heightmap source up-front. So we peek just this one key
-// without applying anything else.
-void VulkanEngine::preload_terrain_raymarch_flag() {
+// Only settings needed for initial target allocation and world generation.
+// Full settings restore, including the player pose, follows world creation.
+void VulkanEngine::preload_boot_settings() {
     std::ifstream f(kSettingsPath);
     if (!f.is_open()) return;
     std::string line;
@@ -47,7 +44,21 @@ void VulkanEngine::preload_terrain_raymarch_flag() {
             while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))  s.pop_back();
         };
         trim(key); trim(val);
-        if (key == "terrain_raymarch_enabled") {
+        auto read = [&](auto& value) {
+            auto temp = value;
+            try {
+                if (settings_io::parse_value(val, temp) && std::isfinite(double(temp))) value = temp;
+            } catch (...) {} // full settings load reports malformed keys
+        };
+        if (key == "player_pos_x") read(startup_focus_.x);
+        else if (key == "player_pos_y") read(startup_focus_.y);
+        else if (key == "player_pos_z") read(startup_focus_.z);
+        else if (key == "render_scale") { read(rt_.render_scale); rt_.render_scale = glm::clamp(rt_.render_scale,.4f,2.5f); }
+        else if (key == "hdr_output") read(rt_.hdr_output);
+        else if (key == "fsr_backend") read(rt_.fsr_backend);
+        else if (key == "fsr2_enabled") read(rt_.fsr2_enabled);
+        else if (key == "fsr_min_render_scale") { read(rt_.fsr_min_render_scale); rt_.fsr_min_render_scale = glm::clamp(rt_.fsr_min_render_scale,.5f,1.f); }
+        else if (key == "terrain_raymarch_enabled") {
             rt_.terrain_raymarch_enabled = (std::atoi(val.c_str()) != 0);
             log::infof("preload: terrain_raymarch_enabled = %d",
                        rt_.terrain_raymarch_enabled ? 1 : 0);

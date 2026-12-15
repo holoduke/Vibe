@@ -60,6 +60,7 @@ struct VulkanEngine::PlaceStreamState {
         double t_ask = 0.0;
     };
     std::vector<Place> places;
+    std::vector<std::pair<float,Place*>> order;
     // (start-up only: a streamed mesh's far version before it is on the card - prep_far, then make_far)
     struct FarPrep { game::LevelMesh fm; bool fine = false, whole = false, done = false; };
     std::vector<FarPrep> prep;                  // by world_.meshes index

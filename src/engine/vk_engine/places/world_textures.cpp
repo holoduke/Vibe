@@ -3,6 +3,8 @@
 // the kWorldTexSpec table) and the photogrammetry PBR splat overrides.
 // Split out of the old monolithic world.cpp (maintainability pass).
 
+#include "engine/startup_cache.h"
+#include "engine/startup_jobs.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/gltf_loader.h"
@@ -798,46 +800,54 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
             if (p2) ::stbi_image_free(p2);
         }
         ::stbi_image_free(px0);
-        unsigned char* px = r.wide.data();
         w *= 2;
-        // The colour of the leaves is carried out into the empty texels round them (24 texels, a
-        // pass each). The picture's empty parts are grey; filtering and the smaller mips
-        // mixed that grey into every leaf's edge, and a crown against the sky had a dark
-        // grey fringe (the owner's "gray borders"). The coverage (alpha) is not touched.
-        // (A pass reads only texels filled by the passes before it and writes only empty ones:
-        //  its rows are done side by side on the workers.)
-        {
-            const size_t n = size_t(w) * size_t(h);
-            std::vector<unsigned char> filled(n), next_f(n);
-            for (size_t i = 0; i < n; ++i) filled[i] = px[i * 4 + 3] >= 96 ? 1 : 0;
-            const int cw = w / 4, ch = h / 2;
-            for (int pass = 0; pass < 24; ++pass) {
-                next_f = filled;
-                jobs::parallel_for(h, 64, [&](int y_begin, int y_end) {
-                    for (int y = y_begin; y < y_end; ++y) {
-                        const int y0 = y / ch * ch;
-                        for (int x = 0; x < w; ++x) {
-                            const size_t i = size_t(y) * size_t(w) + size_t(x);
-                            if (filled[i]) continue;
-                            int cr = 0, cg = 0, cb = 0, cn = 0;
-                            // (within the leaf's own quarter of the atlas: no colour from the next species)
-                            const int x0 = x / cw * cw;
-                            for (int k = 0; k < 4; ++k) {
-                                const int xx = x + (k == 0) - (k == 1), yy = y + (k == 2) - (k == 3);
-                                if (xx < x0 || yy < y0 || xx >= x0 + cw || yy >= y0 + ch) continue;
-                                const size_t j = size_t(yy) * size_t(w) + size_t(xx);
-                                if (!filled[j]) continue;
-                                cr += px[j * 4]; cg += px[j * 4 + 1]; cb += px[j * 4 + 2]; ++cn;
+        startup::Key key;
+        key.add(w); key.add(h); key.add(r.wide);
+        const startup::Entry sheet("leaves-v1",key);
+        auto original = r.wide;
+        if (!sheet.load({r.wide})) {
+            r.wide.swap(original);
+            unsigned char* px = r.wide.data();
+            // The colour of the leaves is carried out into the empty texels round them (24 texels, a
+            // pass each). The picture's empty parts are grey; filtering and the smaller mips
+            // mixed that grey into every leaf's edge, and a crown against the sky had a dark
+            // grey fringe (the owner's "gray borders"). The coverage (alpha) is not touched.
+            // (A pass reads only texels filled by the passes before it and writes only empty ones:
+            //  its rows are done side by side on the workers.)
+            {
+                const size_t n = size_t(w) * size_t(h);
+                std::vector<unsigned char> filled(n), next_f(n);
+                for (size_t i = 0; i < n; ++i) filled[i] = px[i * 4 + 3] >= 96 ? 1 : 0;
+                const int cw = w / 4, ch = h / 2;
+                for (int pass = 0; pass < 24; ++pass) {
+                    next_f = filled;
+                    jobs::parallel_for(h, 64, [&](int y_begin, int y_end) {
+                        for (int y = y_begin; y < y_end; ++y) {
+                            const int y0 = y / ch * ch;
+                            for (int x = 0; x < w; ++x) {
+                                const size_t i = size_t(y) * size_t(w) + size_t(x);
+                                if (filled[i]) continue;
+                                int cr = 0, cg = 0, cb = 0, cn = 0;
+                                // (within the leaf's own quarter of the atlas: no colour from the next species)
+                                const int x0 = x / cw * cw;
+                                for (int k = 0; k < 4; ++k) {
+                                    const int xx = x + (k == 0) - (k == 1), yy = y + (k == 2) - (k == 3);
+                                    if (xx < x0 || yy < y0 || xx >= x0 + cw || yy >= y0 + ch) continue;
+                                    const size_t j = size_t(yy) * size_t(w) + size_t(xx);
+                                    if (!filled[j]) continue;
+                                    cr += px[j * 4]; cg += px[j * 4 + 1]; cb += px[j * 4 + 2]; ++cn;
+                                }
+                                if (!cn) continue;
+                                // (a little darker with every texel out: what lies between the leaves is their own colour in shade)
+                                px[i * 4] = static_cast<unsigned char>(cr * 94 / (cn * 100)); px[i * 4 + 1] = static_cast<unsigned char>(cg * 95 / (cn * 100)); px[i * 4 + 2] = static_cast<unsigned char>(cb * 94 / (cn * 100));
+                                next_f[i] = 1;
                             }
-                            if (!cn) continue;
-                            // (a little darker with every texel out: what lies between the leaves is their own colour in shade)
-                            px[i * 4] = static_cast<unsigned char>(cr * 94 / (cn * 100)); px[i * 4 + 1] = static_cast<unsigned char>(cg * 95 / (cn * 100)); px[i * 4 + 2] = static_cast<unsigned char>(cb * 94 / (cn * 100));
-                            next_f[i] = 1;
                         }
-                    }
-                });
-                filled.swap(next_f);
+                    });
+                    filled.swap(next_f);
+                }
             }
+            sheet.save({r.wide});
         }
         r.w = w; r.h = h;
     }
@@ -921,13 +931,19 @@ std::vector<std::future<OTex>> g_office_fut;
 // processor only) and return; the call from init_textures, eight seconds later, takes the results and
 // uploads. Before, the jobs were started there and waited for: 1.0 s + 1.2 s of every start.
 bool g_tex_start_only = false;
+// Independent CPU tasks only. Never wait for a sibling from a worker.
+// The leaf-sheet coordinator stays outside this pool (it uses parallel_for).
+template<class F> auto prepare_pixels(F fn, unsigned scratch=64, int priority=2) {
+    if (startup::preparation) return startup::preparation->submit(priority,scratch,std::move(fn));
+    return std::async(std::launch::async,std::move(fn));
+}
 // Pictures that load_foliage_textures decodes: begun early too (path, channels asked for).
 struct EarlyImg { unsigned char* px = nullptr; int w = 0, h = 0, c = 0; };
 std::vector<std::pair<std::string, std::future<EarlyImg>>> g_early_img;
 void early_img_start(const std::string& path, int req) {
     std::ifstream f(path);
     if (!f.good()) return;
-    g_early_img.emplace_back(path, std::async(std::launch::async, [path, req]() {
+    g_early_img.emplace_back(path, prepare_pixels([path, req]() {
         EarlyImg r; r.px = ::stbi_load(path.c_str(), &r.w, &r.h, &r.c, req); return r; }));
 }
 // stbi_load, or the picture begun early when it is one of those (each is given out once).
@@ -945,7 +961,7 @@ void VulkanEngine::early_texture_prep() {
     using Arch = std::remove_reference_t<decltype(veg_arch_)>;
     g_leaf_sheet = std::async(std::launch::async, []() { return leaf_prep_make<Arch>(nullptr); });
     g_office_fut.clear();
-    for (int k = 0; k < 19; ++k) g_office_fut.push_back(std::async(std::launch::async, office_tex_make, k));
+    for (int k = 0; k < 19; ++k) g_office_fut.push_back(prepare_pixels([k]{ return office_tex_make(k); }));
     // (2026-12-04) the ground's procedural materials, the scanned ground sets, and the pictures the
     // foliage step decodes: begun here, taken in init_textures (g_tex_start_only above)
     g_tex_start_only = true;
@@ -1013,7 +1029,7 @@ void VulkanEngine::load_foliage_textures() {
                               "../character/people_face.jpg", "../character/people_face_n.jpg", "../character/people_atlas_n.png" }) {
         std::string p = resolve(tail);
         if (p.empty()) continue;
-        pre.emplace_back(p, std::async(std::launch::async, [p]() {
+        pre.emplace_back(p, prepare_pixels([p]() {
             Pre r; r.px = early_img_load(p.c_str(), &r.w, &r.h, &r.c, 4); return r; }));
     }
     auto stbi_load = [&](const char* path, int* w, int* h, int* c, int req) -> unsigned char* {
@@ -1505,7 +1521,7 @@ void VulkanEngine::load_terrain_pbr_overrides() {
         if (!begun) {
             begun = true;
             for (int si = 0; si < kSets; ++si)
-                futs.push_back(std::async(std::launch::async, prepare, si));
+                futs.push_back(prepare_pixels([prepare,si]{ prepare(si); },128,1));
         }
         if (g_tex_start_only) return;
         for (auto& f : futs) f.get();
@@ -1656,6 +1672,10 @@ void tm_generate(TmKind kind, int W, int H,
                  std::vector<unsigned char>& normal) {
     albedo.resize(static_cast<size_t>(W) * H * 4);
     normal.resize(static_cast<size_t>(W) * H * 4);
+    startup::Key key;
+    key.add(W); key.add(H); key.add(kind);
+    const startup::Entry material("material-v1",key);
+    if (material.load({albedo,normal})) return;
     std::vector<float> hf(static_cast<size_t>(W) * H);  // low-freq: drives albedo
     std::vector<float> rf(static_cast<size_t>(W) * H);  // fine relief: drives normal
 
@@ -1833,6 +1853,7 @@ void tm_generate(TmKind kind, int W, int H,
             normal[idx + 3] = tm_unorm8(reliefH);
         }
     }
+    material.save({albedo,normal});
 }
 
 } // namespace
@@ -1914,7 +1935,7 @@ void VulkanEngine::bake_terrain_materials() {
         if (!begun) {
             begun = true;
             for (int k = 0; k < kKinds; ++k)
-                futs.push_back(std::async(std::launch::async, [k]() { tm_generate(TmKind(k), 512, 512, albs[k], nrms[k]); }));
+                futs.push_back(prepare_pixels([k]() { tm_generate(TmKind(k), 512, 512, albs[k], nrms[k]); },8,1));
         }
         if (g_tex_start_only) return;
         for (auto& f : futs) f.get();

@@ -143,6 +143,7 @@ add_executable(vibe_tests
     test_prop_break.cpp
     test_tyre_wall.cpp
     test_asset_pack.cpp
+    test_startup.cpp
     test_face_morph.cpp
     test_mh_people.cpp
     test_sway.cpp

@@ -21,6 +21,10 @@
 //
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
+#include "engine/startup_cache.h"
+#include "engine/startup_jobs.h"
+#include "game/mesh_pack.h"
+#include "game/partition_mesh.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/road_walk.h"
@@ -117,6 +121,9 @@ int g_roll_clip = 0;
 //  model in other paint; each still gets meshes of its own, its damage dents them - then dropped)
 std::map<std::string, std::vector<game::MeshGroup>> g_mesh_file_cache;
 bool g_mesh_file_cache_on = false;
+using CarGroups = std::vector<game::MeshGroup>;
+std::map<std::string,std::future<CarGroups>> g_car_reads;
+double g_car_read_wait = 0;
 // (... and a kind's body AFTER it is cut for its pieces: the same cut for every colour of the kind - 15 to 65 ms each,
 //  five of the seventeen cars at start-up are a kind seen before. 2026-12-04)
 std::map<std::string, std::vector<game::MeshGroup>> g_body_cut_cache;
@@ -142,7 +149,16 @@ std::string car_part_key(const std::string& dir, int part, const game::MeshGroup
 std::vector<game::MeshGroup> car_mesh_groups(const std::string& path) {
     if (!g_mesh_file_cache_on) return game::load_mesh_groups(path.c_str());
     auto it = g_mesh_file_cache.find(path);
-    if (it == g_mesh_file_cache.end()) it = g_mesh_file_cache.emplace(path, game::load_mesh_groups(path.c_str())).first;
+    if (it == g_mesh_file_cache.end()) {
+        auto pending = g_car_reads.find(path);
+        if (pending == g_car_reads.end())
+            it = g_mesh_file_cache.emplace(path, game::load_mesh_groups(path.c_str())).first;
+        else {
+            const auto t = std::chrono::steady_clock::now();
+            it = g_mesh_file_cache.emplace(path, pending->second.get()).first;
+            g_car_read_wait += std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+        }
+    }
     return it->second;
 }
 
@@ -429,6 +445,21 @@ static bool dirt_route(const std::string& spec, std::vector<glm::vec4>& route) {
 }
 
 bool VulkanEngine::jeep_driving() const { return jeep_ && jeep_->driving; }
+
+// Decode the always-present fleet while Vulkan and terrain initialize.
+// Optional vehicles remain demand-loaded. Only the main thread touches
+// the vehicle registry, physics bodies, shared GPU parts and upload queue.
+void VulkanEngine::prepare_vehicle_meshes() {
+    if (std::getenv("VIBE_NO_BOOT_PREFETCH")) return;
+    g_car_read_wait = 0;
+    for (const char* dir : {"jeep","sportscar","saloon","pickup","hatchback","estate","suv","van",
+                            "roadster","truck","ambulance","tipper","muscle","bus","towtruck","police","roller"}) {
+        const auto path = std::string("assets/")+dir+"/body.mesh";
+        g_car_reads[path] = startup::preparation->submit(0,32,[path] {
+            return game::load_mesh_groups(path.c_str());
+        });
+    }
+}
 
 void VulkanEngine::init_jeep() {
     g_mesh_file_cache_on = true;
@@ -862,6 +893,8 @@ void VulkanEngine::init_jeep() {
             }
         }
     }
+    log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
+    g_car_reads.clear();
     g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear();
     if (jeep_all_.empty()) return;
     // HANDLING, 2026-11-27 ("feels a bit sluggish, as if gravity is too low"). Every kind: it
@@ -1158,12 +1191,45 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             body_groups = cut_it->second;
             for (const auto& g : body_groups) after += g.mesh.idx.size() / 3;
         } else {
-        for (auto& g : body_groups) {
-            before += g.mesh.idx.size() / 3;
-            for (const auto& pl : planes) split_by_plane(g.mesh, pl.axis, pl.at, pl.lo, pl.hi);
-            after += g.mesh.idx.size() / 3;
-        }
-        if (g_mesh_file_cache_on) g_body_cut_cache[cut_key] = body_groups;
+            startup::Key hash;
+            hash.add(planes);
+            for (const auto& g : body_groups) {
+                before += g.mesh.idx.size()/3;
+                hash.bytes(g.name.data(),g.name.size());
+                hash.add(g.mesh.verts); hash.add(g.mesh.idx);
+            }
+            const auto file = cache_path("startup/car-v1-")+std::to_string(hash.value)+".vmk";
+            const game::meshcook::Key source{hash.value,0,1};
+            std::vector<game::meshcook::Group> cuts;
+            static_assert(sizeof(game::LevelVertex)==8*sizeof(float));
+            bool cached = startup::enabled() && game::meshcook::read(file,source,cuts) && cuts.size()==body_groups.size();
+            for (size_t i=0; cached && i<cuts.size(); ++i) {
+                const auto& c = cuts[i];
+                cached = c.name==body_groups[i].name && c.verts.size()%8==0 && c.idx.size()%3==0 &&
+                    std::all_of(c.idx.begin(),c.idx.end(),[&](uint32_t j){ return j<c.verts.size()/8; });
+            }
+            if (cached) ++startup::hits;
+            else { ++startup::misses; cuts.clear(); }
+            for (auto& g : body_groups) {
+                auto& mesh = g.mesh;
+                if (cached) {
+                    auto& c = cuts[size_t(&g-body_groups.data())];
+                    mesh.verts.resize(c.verts.size()/8);
+                    if (!mesh.verts.empty()) std::memcpy(mesh.verts.data(),c.verts.data(),c.verts.size()*sizeof(float));
+                    mesh.idx = std::move(c.idx);
+                } else {
+                    for (const auto& pl : planes) split_by_plane(mesh, pl.axis, pl.at, pl.lo, pl.hi);
+                    if (startup::enabled()) {
+                        auto& c = cuts.emplace_back();
+                        c.name = g.name; c.idx = mesh.idx;
+                        c.verts.resize(mesh.verts.size()*8);
+                        if (!mesh.verts.empty()) std::memcpy(c.verts.data(),mesh.verts.data(),c.verts.size()*sizeof(float));
+                    }
+                }
+                after += mesh.idx.size()/3;
+            }
+            if (!cached && startup::enabled() && game::meshcook::write(file,source,cuts)) ++startup::writes;
+            if (g_mesh_file_cache_on) g_body_cut_cache[cut_key] = body_groups;
         }
         log::infof("[jeep] %s: body cut along %zu planes for the pieces (%zu -> %zu triangles)", dir.c_str(), planes.size(), before, after);
     } JTM();
@@ -1184,23 +1250,6 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     } JTM();
     const int race_number = [&] { const auto v = json_nums(js, "race_number"); return v.empty() ? 0 : int(v[0]); }();      // (the banger's livery: engine/banger.h)
     auto add_groups = [&](std::vector<game::MeshGroup> groups, int copies, int part, bool keep) -> size_t {
-        if (part >= 0)
-            for (auto& g : groups) {
-                // keep only this part's triangles (and the corners they use)
-                game::LevelMesh& lm = g.mesh;
-                std::vector<uint32_t> idx, remap(lm.verts.size(), 0xFFFFFFFFu);
-                std::vector<game::LevelVertex> verts;
-                for (size_t t = 0; t + 2 < lm.idx.size(); t += 3) {
-                    const glm::vec3 c = (lm.verts[lm.idx[t]].p + lm.verts[lm.idx[t + 1]].p + lm.verts[lm.idx[t + 2]].p) / 3.0f;
-                    if (piece_of(c) != part) continue;
-                    for (int k = 0; k < 3; ++k) {
-                        uint32_t& r = remap[lm.idx[t + size_t(k)]];
-                        if (r == 0xFFFFFFFFu) { r = uint32_t(verts.size()); verts.push_back(lm.verts[lm.idx[t + size_t(k)]]); }
-                        idx.push_back(r);
-                    }
-                }
-                lm.verts.swap(verts); lm.idx.swap(idx);
-            }
         size_t n = 0;
         std::vector<CastleMeshGpu> made;
         std::vector<uint8_t> made_fresh;      // (1: made here, 0: shared with an earlier car of the model)
@@ -1241,6 +1290,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                     asks.push_back({ reinterpret_cast<const Vertex*>(g.mesh.verts.data()), g.mesh.verts.size(), g.mesh.idx.data(), g.mesh.idx.size() });
             prepare_mesh_lods_many(asks);
         }
+        GpuAsyncBatch uploads(device_, graphics_queue_, graphics_queue_family_);
         for (auto& g : groups) {
             if (g.mesh.idx.empty()) continue;
             game::LevelMesh& lm = g.mesh;
@@ -1306,7 +1356,10 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             }
             lm.idx.swap(keep);
         }
-    J.n_body = add_groups(body_groups, 1, 0, true);
+    // Classify each triangle once. Preserve the previous piece, material
+    // and first-use vertex ordering, including vertices shared across cuts.
+    auto pieces = game::partition_mesh_groups<car_damage::kPieces>(std::move(body_groups),piece_of);
+    J.n_body = add_groups(std::move(pieces[0]), 1, 0, true);
     const bool rear_own = !json_nums(js, "wheel_rear_mesh").empty();      // (2026-12-05: twin rear tyres of the front's size - the refueller: wheel_rear.mesh, no lift)
     if (J.rear_lift > 0.0f || rear_own) {
         // (wheel_rear.mesh: the same groups in the same order - the two rear wheels are its copies)
@@ -1363,7 +1416,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
     for (int p = car_damage::kDoorL; p < car_damage::kPieces; ++p) {
         if ((p <= car_damage::kDoorR && !has_doors) || (p >= car_damage::kBumperF && !has_pieces)) continue;
         const size_t first = J.local.size();
-        const size_t n = add_groups(body_groups, 1, p, true);
+        const size_t n = add_groups(std::move(pieces[p]), 1, p, true);
         if (p <= car_damage::kDoorR) J.n_door[p - 1] = n; else J.n_piece[p] = n;
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (size_t i = first; i < J.local.size(); ++i) { lo = glm::min(lo, J.local[i].first); hi = glm::max(hi, J.local[i].second); }

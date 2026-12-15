@@ -289,9 +289,9 @@ private:
     void render_world_depth_pass(VkCommandBuffer cmd);
     void build_hud_ui();
     void load_settings();
-    // One-key peek that runs BEFORE init_world so the heightmap source
-    // (FBM vs FastNoiseLite) can match what the user toggled last session.
-    void preload_terrain_raymarch_flag();
+    // Scheduling hint only. The restored player pose wins during RT priming.
+    glm::vec3 startup_focus_{1610.13f,43.1f,521.11f};
+    void preload_boot_settings();
     void save_settings() const;
     // Persisted-settings registry (settings.cpp): calls f(key, member&)
     // for every saved key. Self = VulkanEngine or const VulkanEngine.
@@ -314,6 +314,8 @@ private:
     void init_bloom();
     void destroy_bloom();
     void recreate_bloom_targets();
+    void prepare_compose_pipelines();
+    void collect_compose_effects();
     void init_compose();
     void destroy_compose();
     // Rewrite compose_desc_sets_[]'s image bindings (history, depth, sky,
@@ -3054,6 +3056,7 @@ private:
     bool      jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;     // a car's beam, as the torch's uniforms (descriptors.cpp)   // tyre marks and smoke (fx.cpp)
     std::vector<CastleMeshGpu> jeep_owned_;      // its meshes (body, one wheel, steering wheel)
     std::vector<CastleMeshGpu> jeep_draw_;       // what is drawn: the same, the wheel four times, each with its place
+    void      prepare_vehicle_meshes();
     void      init_jeep();
     void      destroy_jeep();
     void      jeep_spawn();
@@ -3665,7 +3668,14 @@ private:
     // image. Distant tiles arrive with delay (acceptable per spec)
     // but the main FPS is never blocked by bake work.
     struct ShadowBakeTile { int ix, iz, w, h; float dist_sq; };
-    struct ShadowBakeJob  { int ix, iz, w, h; int ss; glm::vec3 sun_dir; };
+    struct ShadowSnapshot;
+    std::shared_ptr<ShadowSnapshot> initial_shadow_;
+    bool shadow_restored_ = false;
+    struct ShadowBakeJob {
+        int ix, iz, w, h, ss;
+        glm::vec3 sun_dir;
+        std::shared_ptr<ShadowSnapshot> snapshot;
+    };
     struct ShadowBakeResult {
         int ix, iz, w, h, ss;
         glm::vec3 sun_dir;
@@ -4012,6 +4022,7 @@ private:
     VkDescriptorSetLayout deferred_lighting_desc_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool deferred_lighting_desc_pool_ = VK_NULL_HANDLE;
     VkDescriptorSet  deferred_lighting_desc_set_ = VK_NULL_HANDLE;
+    void prepare_deferred_lighting_pipelines();
     void init_deferred_lighting();
     void destroy_deferred_lighting();
     void render_deferred_lighting(VkCommandBuffer cmd);

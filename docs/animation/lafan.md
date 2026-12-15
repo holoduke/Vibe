@@ -34,10 +34,9 @@ retargeted to our skeleton is Adapted Material, so we may make it but not hand i
      checked against its SHA-256 (`ea9180...a977`), put in place, with `license.txt` and `NOTICE.txt` beside it.
    - The cache key: a 64-bit fingerprint of the zip and of the shipped `soldier.qanim` (`file_fingerprint`), with the
      cook's version (`kLafanCookVersion`). A cooked file of that key is there: done. Otherwise the cook runs
-     (`build_lafan_asset`, all cores) and writes the file; older `soldier_lafan_*` files are deleted.
-2. `init_player_body` asks `lafan_prep::asset_for_start()`: it waits for the cook with "Preparing animations: ...
-   (NN %)" on the loading screen; a download is waited for at most 60 s - longer, the game starts on the shipped
-   database and the download and the cook (2 threads, below normal priority) finish behind the game for the next start.
+     (`build_lafan_asset`, two threads at below-normal priority) and writes the file. Older cooked files are deleted.
+2. `init_player_body` uses the cooked file if ready. While a download or cook is pending it immediately
+   selects the shipped database for this session. The finished cook becomes available on the next launch.
 3. No network, a bad download, a failed cook: one `[lafan]` log line, the shipped database, a new try at the next start.
 
 Hooks: `VIBE_NO_LAFAN=1` (none of it: the shipped database), `VIBE_NO_LAFAN_FETCH=1` (no download), `VIBE_CACHE_DIR`

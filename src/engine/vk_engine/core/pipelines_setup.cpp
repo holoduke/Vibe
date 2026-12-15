@@ -1904,7 +1904,7 @@ void VulkanEngine::init_pipeline_cache() {
     // __GL_SHADER_DISK_CACHE=0 on NVIDIA, a test copy compiles every shader as a first start does).
     hot::start(device_);              // (engine/shader_hot.h: only with VIBE_HOT=1)
     if (std::getenv("VIBE_NO_PIPELINE_CACHE")) { log::info("pipeline cache: off (VIBE_NO_PIPELINE_CACHE)"); return; }
-    g_cache_shader_stamp = shader_set_stamp();
+    g_cache_shader_stamp = 0; // the content scan matters only above the rollover threshold
     // (the stamp file: the shaders the cache was saved for, and the size it had then - a
     // cache of another size was written by something else, an older build for one)
     uint64_t saved_stamp = 0, saved_size = 0;
@@ -1914,21 +1914,37 @@ void VulkanEngine::init_pipeline_cache() {
     const uintmax_t on_disk = std::filesystem::file_size(kCachePath, ec);
     std::vector<char> initial;
     if (!ec && on_disk > 0) {
+        if (on_disk > kPipelineCacheCap) g_cache_shader_stamp = shader_set_stamp();
         if (on_disk > kPipelineCacheCap && (saved_stamp != g_cache_shader_stamp || saved_size != on_disk)) {
             log::infof("pipeline cache: %s is %.0f MB and it is not the one saved for these shaders - starting a "
                        "new one (this start compiles every shader again)", kCachePath, double(on_disk) / 1048576.0);
             std::filesystem::remove(kCachePath, ec);
         } else if (std::ifstream f(kCachePath, std::ios::binary); f) {
-            initial.resize(static_cast<size_t>(on_disk));
-            f.read(initial.data(), static_cast<std::streamsize>(on_disk));
-            log::infof("pipeline cache loaded: %s (%.1f MB)", kCachePath, double(on_disk) / 1048576.0);
+            VkPipelineCacheHeaderVersionOne header{};
+            VkPhysicalDeviceProperties gpu{};
+            vkGetPhysicalDeviceProperties(physical_device_, &gpu);
+            if (f.read(reinterpret_cast<char*>(&header),sizeof(header)) &&
+                header.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
+                header.headerSize == sizeof(header) && header.vendorID == gpu.vendorID &&
+                header.deviceID == gpu.deviceID &&
+                std::memcmp(header.pipelineCacheUUID,gpu.pipelineCacheUUID,VK_UUID_SIZE)==0) {
+                f.seekg(0);
+                initial.resize(static_cast<size_t>(on_disk));
+                if (!f.read(initial.data(), static_cast<std::streamsize>(on_disk))) initial.clear();
+                else log::infof("pipeline cache loaded: %s (%.1f MB)", kCachePath, double(on_disk) / 1048576.0);
+            } else log::info("pipeline cache header incompatible, rebuilding locally");
         }
     }
     VkPipelineCacheCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
     ci.initialDataSize = initial.size();
     ci.pInitialData = initial.empty() ? nullptr : initial.data();
-    if (vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_) == VK_SUCCESS) {
+    VkResult created = vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_);
+    if (created != VK_SUCCESS && !initial.empty()) {
+        ci.initialDataSize = 0; ci.pInitialData = nullptr;
+        created = vkCreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_);
+    }
+    if (created == VK_SUCCESS) {
         vkpipe::set_pipeline_cache(pipeline_cache_);
         g_cache_loaded_size = 0;
         vkGetPipelineCacheData(device_, pipeline_cache_, &g_cache_loaded_size, nullptr);
@@ -1975,6 +1991,7 @@ static void write_pipeline_cache(VkDevice device_, VkPipelineCache pipeline_cach
     {
         std::error_code ec;
         const uintmax_t now_size = std::filesystem::file_size(kCachePath, ec);
+        if (!ec && now_size > kPipelineCacheCap && !g_cache_shader_stamp) g_cache_shader_stamp = shader_set_stamp();
         if (std::ofstream sf(kCacheStampPath); sf) sf << g_cache_shader_stamp << " " << (ec ? 0 : now_size) << "\n";
     }
 }

@@ -1,0 +1,68 @@
+"""Measure launch and early frames twice from a Windows game directory."""
+import argparse
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+def report(log, trace):
+    match = re.search(r"\[boot\] first submitted Playing frame ([\d.]+) s", log)
+    frames = [float(line.split()[1]) for line in trace.splitlines() if line.strip()]
+    if not match or len(frames) < 2:
+        raise ValueError("Incomplete boot log or frame trace")
+    times = sorted(frames[1:])  # the first sample has no preceding game frame
+    def percentile(p):
+        return times[math.ceil(p * len(times)) - 1]
+    print(f"First play {match[1]} s, {len(times)} intervals, "
+          f"p95 {percentile(.95):.2f} ms, p99 {percentile(.99):.2f} ms, "
+          f"{sum(t > 50 for t in times)} over 50 ms")
+    for marker, count in (("[boot-step]", 5), ("[boot-cache]", 1)):
+        for line in [line for line in log.splitlines() if marker in line][:count]:
+            print("  " + line[line.index(marker):])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--exe", type=Path, default=Path("build/vibe.exe"))
+    parser.add_argument("--cfg", type=Path, default=Path("vibe_settings.cfg"))
+    parser.add_argument("--frames", type=int, default=600)
+    parser.add_argument("--cold-driver", action="store_true")
+    args = parser.parse_args()
+    if args.frames < 2 or not args.exe.is_file():
+        parser.error("Provide the game executable and at least two frames")
+    with tempfile.TemporaryDirectory(prefix="vibe-boot-") as tmp:
+        cache = Path(tmp).resolve() / "cache"
+        cache.mkdir()
+        runs = ["empty game cache", "warm game cache"]
+        if args.cold_driver:
+            runs.append("forced shader rebuild with warm assets")
+        for name in runs:
+            print(name, flush=True)
+            out = cache.parent / name.replace(" ", "-")
+            out.mkdir()
+            cfg, log, trace = out / "settings.cfg", out / "game.log", out / "frames.txt"
+            if args.cfg.is_file():
+                shutil.copyfile(args.cfg, cfg)
+            env = dict(os.environ, VIBE_CACHE_DIR=str(cache), VIBE_CFG=str(cfg),
+                       VIBE_REGION_DIR=str(cache / "regions"), VIBE_NO_NET="1",
+                       VIBE_LOG_INIT="1", VIBE_NO_LAFAN_FETCH="1", VIBE_TEST_HIDE="1",
+                       VIBE_TEST_REALTIME="1", VIBE_LOG_FRAME_MS=str(trace))
+            env.pop("VIBE_TEST_COLD_COMPILE", None)
+            if name.startswith("forced"):
+                env["VIBE_TEST_COLD_COMPILE"] = "1"
+            try:
+                subprocess.run([str(args.exe.resolve()), "--frames", str(args.frames),
+                                "--log", str(log)], env=env, check=True, timeout=900)
+                report(log.read_text(errors="replace"), trace.read_text())
+            except Exception:
+                if log.exists():
+                    print(log.read_text(errors="replace")[-2000:])
+                raise
+
+
+if __name__ == "__main__":
+    main()

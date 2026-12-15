@@ -549,7 +549,12 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
             // (memory: a build waiting for room looks again every half second - the running ones' memory
             //  falls when they finish, and that also wakes it)
             while (!g_q_cv.wait_for(lk, std::chrono::milliseconds(500), [key] {
-                return g_q_cancel || (!g_q_hold && *g_q_waiting.begin() == key && g_q_running < (key.first <= -100 ? (std::max)(compile_jobs(), 8) : compile_jobs()) && (g_q_running == 0 || key.first <= -100 || memory_allows_another()));      // (the start's own builds, priority -100: up to 8 side by side, no memory wait - they are what the first picture waits for)
+                if (g_q_cancel) return true;
+                if (g_q_hold || *g_q_waiting.begin()!=key) return false;
+                if (g_q_running==0) return true;
+                const bool required = key.first<=-100;
+                const int limit = required && !std::getenv("VIBE_PIPELINE_COMPILE_JOBS") ? 8 : compile_jobs();
+                return g_q_running < limit && memory_allows_another();
             })) {}
             g_q_waiting.erase(key);
             if (g_q_cancel) { g_batch[key.second].state = 2; return VkPipeline(VK_NULL_HANDLE); }   // (shutting down: not started, not built)

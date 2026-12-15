@@ -46,9 +46,8 @@ static_assert(sizeof(DeferredLightingPC) == 256,
               "DeferredLightingPC layout mismatch — check std140 expectations");
 
 
-void VulkanEngine::init_deferred_lighting() {
-    deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
-    init_radiance_cache();   // bindings 16-18
+void VulkanEngine::prepare_deferred_lighting_pipelines() {
+    if (deferred_lighting_pipeline_layout_) return;
     // Descriptor set layout: scene UBO + TLAS + gbuffer0 + gbuffer1 +
     // depth + sun_shadow. Six bindings, all fragment-stage. Reuses the
     // same binding numbers the shader declares.
@@ -182,6 +181,34 @@ void VulkanEngine::init_deferred_lighting() {
                  "deferred lighting pipeline layout");
     }
 
+    // Pipeline.
+    {
+        std::string sd = VIBE_SHADER_DIR;
+        deferred_lighting_vert_ = vkpipe::load_shader_module(
+            device_, sd + "/deferred_lighting.vert.spv");
+        deferred_lighting_frag_ = vkpipe::load_shader_module(
+            device_, sd + (g_rt.pos_fetch ? "/deferred_lighting_pf.frag.spv" : "/deferred_lighting.frag.spv"));   // (_pf: reads hit triangles' corners - light_port.cpp)
+
+        vkpipe::GraphicsPipelineConfig cfg{};
+        cfg.vert = deferred_lighting_vert_;
+        cfg.frag = deferred_lighting_frag_;
+        cfg.layout = deferred_lighting_pipeline_layout_;
+        cfg.color_formats = { scene_color_format_ };  // writes staging
+        cfg.depth_format  = VK_FORMAT_UNDEFINED;
+        cfg.depth_test    = false;
+        cfg.depth_write   = false;
+        cfg.cull          = VK_CULL_MODE_NONE;
+        cfg.vbindings.clear();
+        cfg.vattrs.clear();
+        vkpipe::build_graphics_pipeline_startup(device_, cfg, &deferred_lighting_pipeline_);     // (set at the end of init: vk_pipelines.h "the start's own builds")
+    }
+
+}
+
+void VulkanEngine::init_deferred_lighting() {
+    deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
+    init_radiance_cache();   // bindings 16-18
+    prepare_deferred_lighting_pipelines();
     // Descriptor pool + set.
     {
         VkDescriptorPoolSize sizes[] = {
@@ -211,28 +238,6 @@ void VulkanEngine::init_deferred_lighting() {
                                            &deferred_lighting_desc_set_),
                  "deferred lighting alloc desc set");
         ground_fx_bind_deferred();      // (binding 30: the ground effects' block - ground_fx.cpp; init_ground_fx ran before)
-    }
-
-    // Pipeline.
-    {
-        std::string sd = VIBE_SHADER_DIR;
-        deferred_lighting_vert_ = vkpipe::load_shader_module(
-            device_, sd + "/deferred_lighting.vert.spv");
-        deferred_lighting_frag_ = vkpipe::load_shader_module(
-            device_, sd + (g_rt.pos_fetch ? "/deferred_lighting_pf.frag.spv" : "/deferred_lighting.frag.spv"));   // (_pf: reads hit triangles' corners - light_port.cpp)
-
-        vkpipe::GraphicsPipelineConfig cfg{};
-        cfg.vert = deferred_lighting_vert_;
-        cfg.frag = deferred_lighting_frag_;
-        cfg.layout = deferred_lighting_pipeline_layout_;
-        cfg.color_formats = { scene_color_format_ };  // writes staging
-        cfg.depth_format  = VK_FORMAT_UNDEFINED;
-        cfg.depth_test    = false;
-        cfg.depth_write   = false;
-        cfg.cull          = VK_CULL_MODE_NONE;
-        cfg.vbindings.clear();
-        cfg.vattrs.clear();
-        vkpipe::build_graphics_pipeline_startup(device_, cfg, &deferred_lighting_pipeline_);     // (set at the end of init: vk_pipelines.h "the start's own builds")
     }
 
     log::info("[deferred] lighting pass initialised "

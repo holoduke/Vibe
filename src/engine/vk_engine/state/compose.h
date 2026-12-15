@@ -6,6 +6,7 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include <future>
 
 namespace vibe {
 
@@ -22,6 +23,7 @@ struct VulkanEngine::ComposeState {
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
     bool                   uses_dlss = false;
+    std::future<VkPipeline> shafts, clouds;
     VkShaderModule         frag_module = VK_NULL_HANDLE;
 };
 

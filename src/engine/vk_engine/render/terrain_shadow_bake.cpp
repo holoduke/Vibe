@@ -5,6 +5,7 @@
 // async sun-shadow bake worker, and the curvature/sky-vis aux + grass-mask
 // + fog-wisp procedural textures. Split out of world.cpp (maintainability).
 
+#include "engine/startup_cache.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/jobs.h"
@@ -28,6 +29,20 @@
 #include <vector>
 
 namespace vibe {
+
+// Shared by the initial tiles only. Disjoint rows within each tile
+// are written once. A cancelled batch never reaches the save point.
+struct VulkanEngine::ShadowSnapshot {
+    startup::Entry cache;
+    std::vector<uint8_t> pixels;
+    int width;
+    std::atomic<int> remaining{0};
+    ShadowSnapshot(startup::Key key, int w, int h)
+        : cache("shadow-v1",key), pixels(size_t(w)*h*2), width(w) {
+        // Keep only the most recent sun position. The header verifies the inputs.
+        cache.path = cache_path("startup/shadow-v1-0.bin");
+    }
+};
 
 void VulkanEngine::destroy_terrain_shadow_texture() {
     deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
@@ -159,32 +174,31 @@ void VulkanEngine::rebuild_terrain_shadow_texture(bool defer_bake) {
         }
     }
     terrain_shadow_active_ss_ = ss;
-    std::vector<uint8_t> base;
-    if (defer_bake) {
-        // R = 0 (lit), G = 255 (no occluder) - the worker streams in the
-        // real bake right after startup, nearest tiles first.
-        base.resize(static_cast<size_t>(hm.width()) * static_cast<size_t>(hm.height()) * 2);
-        for (size_t i = 0; i < base.size(); i += 2) { base[i] = 0; base[i + 1] = 255; }
-    } else {
-        base = bake_heightmap_shadow(hm, sun_dir);
-    }
-    const int W = hm.width()  * ss;
-    const int H = hm.height() * ss;
+    const int W = hm.width()*ss, H = hm.height()*ss;
     std::vector<uint8_t> shadow;
-    if (ss == 1) {
-        shadow = std::move(base);
-    } else {
-        shadow.resize(static_cast<size_t>(W) * static_cast<size_t>(H) * 2);
-        for (int z = 0; z < H; ++z) {
-            for (int x = 0; x < W; ++x) {
-                int sx = x / ss;
-                int sz = z / ss;
-                size_t dst = (static_cast<size_t>(z) * static_cast<size_t>(W) +
-                              static_cast<size_t>(x)) * 2;
-                size_t src = (static_cast<size_t>(sz) * static_cast<size_t>(hm.width()) +
-                              static_cast<size_t>(sx)) * 2;
-                shadow[dst]     = base[src];
-                shadow[dst + 1] = base[src + 1];
+    shadow_restored_ = false;
+    initial_shadow_.reset();
+    if (defer_bake && startup::enabled() && size_t(W)*H*2 <= 40u*1024*1024) {
+        startup::Key key;
+        key.add(hm.dim); key.add(hm.cell); key.add(hm.heights); key.add(sun_dir); key.add(ss);
+        initial_shadow_ = std::make_shared<ShadowSnapshot>(key,W,H);
+        if (initial_shadow_->cache.load({initial_shadow_->pixels})) {
+            shadow = std::move(initial_shadow_->pixels);
+            initial_shadow_.reset();
+            shadow_restored_ = true;
+        }
+    }
+    if (!shadow_restored_) {
+        shadow.resize(size_t(W)*H*2);
+        if (defer_bake) {
+            for (size_t i=0; i<shadow.size(); i+=2) shadow[i+1]=255;
+        } else {
+            auto base = bake_heightmap_shadow(hm,sun_dir);
+            if (ss==1) shadow = std::move(base);
+            else for (int z=0; z<H; ++z) for (int x=0; x<W; ++x) {
+                const size_t dst = (size_t(z)*W+x)*2, src = (size_t(z/ss)*hm.width()+x/ss)*2;
+                shadow[dst] = base[src];
+                shadow[dst+1] = base[src+1];
             }
         }
     }
@@ -333,6 +347,12 @@ void VulkanEngine::terrain_shadow_worker_loop() {
                                            job.ix, job.iz, job.w, job.h, job.ss,
                                            r.data.data());
         }
+        if (auto& s = job.snapshot) {
+            for (int row=0; row<r.h; ++row)
+                std::memcpy(s->pixels.data()+2*(size_t(r.iz+row)*s->width+r.ix),
+                            r.data.data()+2*size_t(row)*r.w,2*size_t(r.w));
+            if (--s->remaining==0) s->cache.save({s->pixels});
+        }
         {
             std::lock_guard<std::mutex> lk(terrain_shadow_mutex_);
             terrain_shadow_results_.push_back(std::move(r));
@@ -382,9 +402,10 @@ void VulkanEngine::enqueue_terrain_shadow_rebake(glm::vec3 target_sun) {
         std::lock_guard<std::mutex> lk(terrain_shadow_mutex_);
         terrain_shadow_jobs_.clear();
         terrain_shadow_results_.clear();
-        for (const auto& t : tiles) {
-            terrain_shadow_jobs_.push_back({t.ix, t.iz, t.w, t.h, ss, target_sun});
-        }
+        if (initial_shadow_) initial_shadow_->remaining = int(tiles.size());
+        for (const auto& t : tiles)
+            terrain_shadow_jobs_.push_back({t.ix, t.iz, t.w, t.h, ss, target_sun, initial_shadow_});
+        initial_shadow_.reset();
     }
     terrain_shadow_cv_.notify_all();
 }

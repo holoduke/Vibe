@@ -1,3 +1,4 @@
+#include "engine/startup_cache.h"
 #include "engine/world_props.h"
 #include "engine/veg_paint.h"
 
@@ -411,7 +412,12 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     const float fext = P.veg_half_extent + 8.0f;
     const int fn = int(std::ceil(2.0f * fext / fcell)) + 2;
     std::vector<float> fgrid(size_t(fn) * size_t(fn));
-    {
+    // The density field is deterministic. Always reapply live exclusion
+    // zones, roads, painted presets and player edits when placing instances.
+    startup::Key forest_key;
+    forest_key.add(fn); forest_key.add(fext); forest_key.add(fcell);
+    const startup::Entry forest_map("forest-v1",forest_key);
+    if (!forest_map.load({fgrid})) {
         const unsigned nt = (std::max)(1u, std::thread::hardware_concurrency());
         std::vector<std::thread> th;
         for (unsigned t = 0; t < nt; ++t)
@@ -422,6 +428,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                             forest_exact(-fext + float(i) * fcell, -fext + float(j) * fcell);
             });
         for (auto& t : th) t.join();
+        forest_map.save({fgrid});
     }
     ph("forest map");
     auto forest = [&](float x, float z) {
@@ -738,14 +745,38 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     };
     constexpr int kTryBlock = 262144;
     struct TreeTry { float x, z, h, scale; uint32_t rs; bool pine, old_tree; };
+    // Cache only deterministic terrain/density rejections. Accepted or
+    // unvisited candidates always pass through current road, rock, place,
+    // watercourse and occupancy rules. One writer per candidate byte.
+    startup::Key placement_key = forest_key;
+    placement_key.add(hm.dim); placement_key.add(hm.cell);
+    placement_key.add(hm.origin_x); placement_key.add(hm.origin_z);
+    placement_key.add(hm.heights);
+    placement_key.add(ext); placement_key.add(P.seed); placement_key.add(P.castle_clear);
+    placement_key.add(P.water_level); placement_key.add(P.tree_line); placement_key.add(P.grass_band_lo);
+    placement_key.add(P.tree_density); placement_key.add(P.bush_density);
+    placement_key.add(P.tree_attempts); placement_key.add(P.bush_attempts);
+    if (P.paint) {
+        placement_key.add(P.paint->layer[kPaintTrees]);
+        placement_key.add(P.paint->layer[kPaintBushes]);
+        placement_key.add(P.paint->presets);
+    }
+    startup::Entry placement("placement-v1",placement_key);
+    placement.path = cache_path("startup/placement-v1-0.bin"); // retain only the latest terrain revision
+    std::vector<uint8_t> tree_skip(size_t(std::max(0,P.tree_attempts))), bush_skip(size_t(std::max(0,P.bush_attempts)));
+    const bool known = placement.load({tree_skip,bush_skip});
+    if (!known) {
+        std::fill(tree_skip.begin(),tree_skip.end(),0);
+        std::fill(bush_skip.begin(),bush_skip.end(),0);
+    }
     auto judge_tree = [&](int a, TreeTry& T) {
+        if (tree_skip[a]) return false;
+        tree_skip[a] = 1;
         uint32_t rs = ((uint32_t(a) + 1u) * 2654435761u) ^ (uint32_t(P.seed) * 40503u);
         rs ^= rs >> 15; rs *= 0x2C1B3C6Du; rs ^= rs >> 12; rs |= 1u;
         auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
         float x = (u() * 2.0f - 1.0f) * ext, z = (u() * 2.0f - 1.0f) * ext;
         if (std::sqrt(x * x + z * z) < P.castle_clear) return false;
-        if (excluded(x, z) || road_d(x, z) < road_clear + 4.5f) return false;
-        if (tt_on && x > tt_x - 30.0f && x < tt_x + 110.0f && z > tt_z - 40.0f && z < tt_z + 100.0f) return false;
         float h = h_at(x, z);
         if (h < std::max(P.grass_band_lo, P.water_level + 2.0f) || h > P.tree_line) return false;
         if (!dry(x, z, 2.0f)) return false;
@@ -755,6 +786,9 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         float dens = f * f + 0.004f;                  // rare lone trees in meadows
         if (pt) dens = pt->tree_density;              // painted: the preset decides (0 = none)
         if (u() > dens * P.tree_density) return false;
+        tree_skip[a] = 0;
+        if (excluded(x, z) || road_d(x, z) < road_clear + 4.5f) return false;
+        if (tt_on && x > tt_x - 30.0f && x < tt_x + 110.0f && z > tt_z - 40.0f && z < tt_z + 100.0f) return false;
         bool pine = u() < std::clamp((h - 28.0f) / 30.0f, 0.15f, 0.95f);
         if (pt) pine = u() < pt->pine_share;
         float scale = 0.75f + 0.55f * u();
@@ -806,12 +840,13 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
     // cores, and only the cap is kept in the tries' order.
     int bushes = 0;
     auto judge_bush = [&](int a, VegInstance& vi) {
+        if (bush_skip[a]) return false;
+        bush_skip[a] = 1;
         uint32_t rs = ((uint32_t(a) + 1u) * 2246822519u) ^ (uint32_t(P.seed) * 69069u);
         rs ^= rs >> 15; rs *= 0x2C1B3C6Du; rs ^= rs >> 12; rs |= 1u;
         auto u = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return float(rs >> 8) / 16777216.0f; };
         float x = (u() * 2.0f - 1.0f) * ext, z = (u() * 2.0f - 1.0f) * ext;
         if (std::sqrt(x * x + z * z) < P.castle_clear - 6.0f) return false;
-        if (excluded(x, z) || road_d(x, z) < road_clear + 1.5f) return false;
         float h = h_at(x, z);
         if (h < P.water_level + 1.0f || h > P.tree_line + 8.0f) return false;
         if (ny_at(x, z) < 0.75f) return false;
@@ -822,6 +857,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
         float dens = std::clamp(f * 0.45f + (1.0f - std::abs(f - 0.4f) * 3.0f) * 0.5f, 0.0f, 1.0f) * 0.7f + 0.01f;
         if (pb) dens = pb->bush_density;              // painted: the preset decides (0 = none)
         if (u() > dens * P.bush_density) return false;
+        bush_skip[a] = 0;
+        if (excluded(x, z) || road_d(x, z) < road_clear + 1.5f) return false;
         float scale = 0.6f + 0.9f * u();
         const auto& pool = by_species[2];
         int ai = pool[size_t(u() * float(pool.size())) % pool.size()];
@@ -847,6 +884,7 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
                 }
         }
     }
+    if (!known) placement.save({tree_skip,bush_skip});
     ph("bushes");
     // Riverside: scrub on the banks of the river (river_shrub_density). The banks are a
     // narrow strip, so the tries are thrown at the river's own box, and - unlike everything
