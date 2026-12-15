@@ -6009,8 +6009,8 @@ void VulkanEngine::cars_collide(float dt) {
                         //  standing on the ground (StruckGround), given at the contact what the driven car's cage gave it - that push at the
                         //  contact and the same back at its centre (it is the plate that moves it: its own cage only folds), more where its
                         //  crush falls behind the pair's share (crumple.h): its beams yield, the bend goes into its drawn damage as the driven
-                        //  car's does. VIBE_CRASH_NO_CAGE7=1: the top-up blow as round 6.)
-                        static const bool no_cage7 = [] { const char* e = std::getenv("VIBE_CRASH_NO_CAGE7"); return e && e[0] == '1'; }();      // VIBE_CRASH_NO_CAGE7=1: a struck car gets no beam cage of its own - its dent by the top-up blow (crashes round 6)
+                        //  car's does. off by default since round 9 - VIBE_CRASH_CAGE7=1 turns it on.)
+                        static const bool no_cage7 = [] { const char* e = std::getenv("VIBE_CRASH_CAGE7"); return !(e && e[0] == '1'); }();      // VIBE_CRASH_CAGE7=1: a struck car folds by a beam cage of its own (crashes round 7); off by default since round 9 - its drawn crush is the footprint's (exact), and in the round-9 offset run its own cage squashed the struck roadster flat
                         JeepState& SJ = *const_cast<JeepState*>(J);
                         bool caged = false;
                         if (!no_cage7 && SJ.tune.cage_nodes.size() >= 8 && SJ.tune.cage_beams.size() >= 8) {
@@ -6059,13 +6059,21 @@ void VulkanEngine::cars_collide(float dt) {
                         (void)caged; (void)ag;
                         if (auto* C = cdmg_->car(SJ, true); C && glm::dot(p.n_in, p.n_in) > 0.5f) {
                             const glm::mat4 inv = glm::inverse(SJ.st.body);
-                            const glm::vec3 nl = glm::normalize(glm::vec3(inv * glm::vec4(-p.n_in, 0.0f))), al(inv * glm::vec4(p.at, 1.0f));
+                            const glm::vec3 nl0(inv * glm::vec4(-p.n_in, 0.0f)), al(inv * glm::vec4(p.at, 1.0f));
+                            const glm::vec3 nl = glm::length(glm::vec2(nl0.x, nl0.z)) > 1e-3f ? glm::normalize(glm::vec3(nl0.x, 0.0f, nl0.z)) : glm::vec3(0.0f, 0.0f, -1.0f);      // (round 9: level - a contact turned up the ramp crushed the struck roadster flat from above in the offset run)
                             // (ROUND 9: only where the driven car is - the footprint across its face, tapering 0.3 m beyond - as the physics holds it)
                             const glm::vec3 fw = p.fp1 - p.fp0;
                             if (glm::length(glm::vec2(fw.x, fw.z)) > 0.02f) {
                                 const glm::vec3 tl = glm::normalize(glm::vec3(inv * glm::vec4(glm::normalize(glm::vec3(fw.x, 0.0f, fw.z)), 0.0f)));
                                 const float ua = glm::dot(glm::vec3(inv * glm::vec4(p.fp0, 1.0f)), tl), ub = glm::dot(glm::vec3(inv * glm::vec4(p.fp1, 1.0f)), tl);
-                                if (car_damage::crush_footprint(C->st.cage, nl, tl, std::min(ua, ub), std::max(ua, ub), 0.3f, p.crush_b)) { ++C->st.gen; ++C->changes; }
+                                // (round 9: counted from its BOX - what the physics holds - not its drawn face: where the drawn nose stands out past the box, by that much more; the
+                                //  low roadster's drawn nose stood 0.2 - 0.4 m into the jeep through every crush)
+                                float hx = 1.0f, z0 = -2.2f, z1 = 2.2f; SJ.body_box(hx, z0, z1);
+                                float boxf = -1e9f, drawf = -1e9f;
+                                for (float sx : { -hx, hx }) for (float sz : { z0, z1 }) boxf = std::max(boxf, glm::dot(glm::vec3(sx, 0.0f, sz), glm::vec3(nl.x, 0.0f, nl.z)));
+                                for (const glm::vec3& r0 : C->st.cage.rest) drawf = std::max(drawf, glm::dot(glm::vec3(r0.x, 0.0f, r0.z), glm::vec3(nl.x, 0.0f, nl.z)));
+                                const float out = std::max(0.0f, drawf - boxf);
+                                if (car_damage::crush_footprint(C->st.cage, nl, tl, std::min(ua, ub), std::max(ua, ub), 0.3f, p.crush_b + out)) { ++C->st.gen; ++C->changes; }
                             }
                             (void)al;
                             if (auto* M = cdmg_->car(me, false); M && !M->morph_pending) {      // (ROUND 8: the driven car's bend read NOW - its damage tick read it before this frame's step: a frame behind, 0.2 - 0.4 m of drawn overlap at 124 km/h)
@@ -6079,7 +6087,7 @@ void VulkanEngine::cars_collide(float dt) {
                             if (auto* M = cdmg_->car(me, false)) {
                                 const float ov = car_damage::cage_overlap(M->st.cage, me.st.body, C->st.cage, SJ.st.body);
                                 T.vis = std::max(T.vis, ov);
-                                if (log4 || std::getenv("VIBE_LOG_CRASH8")) log::infof("[crash8]   physical overlap past the crushed surfaces %.3f m; drawn overlap now %.3f m (most %.3f m); crush striker %.2f struck %.2f m", double(p.overlap), double(ov), double(T.vis), double(p.crush_a), double(p.crush_b));      // VIBE_LOG_CRASH8=1: the drawn overlap of the two crashed cars, frame by frame (crashes round 8)
+                                if (log4 || std::getenv("VIBE_LOG_CRASH8")) log::infof("[crash8]   physical overlap past the crushed surfaces %.3f m; drawn overlap now %.3f m (most %.3f m); crush striker %.2f struck %.2f m; the footprint %.2f m wide", double(p.overlap), double(ov), double(T.vis), double(p.crush_a), double(p.crush_b), double(glm::length(glm::vec2(p.fp1.x - p.fp0.x, p.fp1.z - p.fp0.z))));      // VIBE_LOG_CRASH8=1: the drawn overlap of the two crashed cars, frame by frame (crashes round 8)
                             }
                         }
                     }
@@ -6316,7 +6324,7 @@ void VulkanEngine::cars_collide(float dt) {
                     const glm::vec3 pT = drawn(T, p3, false), nT = drawn(T, n3, true), pA = drawn(A, p3, false), nA = drawn(A, n3, true);
                     // (ROUND 8: in a crash over the crush (dyn) the DRIVEN car's dent is its cage's real crush (cage_car crush_and_hold) - its blow here only
                     //  marks and scratches it, 4 m/s at most: the energy's dent on top pulled its nose in a second time, ahead of the crush)
-                    const float ebs_me_a = (dyn && A.J == jeep_) ? std::min(R.ebs_a, 4.0f) : R.ebs_a, ebs_me_b = (dyn && T.J == jeep_) ? std::min(R.ebs_b, 4.0f) : R.ebs_b;
+                    const float ebs_me_a = (dyn && A.J == jeep_) ? 0.0f : R.ebs_a, ebs_me_b = (dyn && T.J == jeep_) ? 0.0f : R.ebs_b;      // (round 9: none at all - even a 4 m/s blow set its cage to be morphed, and while that was pending its crush was not read: drawn 0.2 - 0.4 m behind the physics)
                     if (t_npc) { if (R.ebs_b >= 1.0f) car_npc_impact(T.agent, pT, -nT, R.ebs_b, true); else if (slide > 0.0f) cdmg_->hit(*T.J, pT, -nT, 0.0f, slide, "was scraped"); }
                     else if (t_mine || T.J->net_mine || T.race) { if (cdmg_->hit(*T.J, p3, -n3, ebs_me_b, slide, "was struck")) if (auto* tc = cdmg_->car(*T.J, false)) tc->placed_dirty = true; }
                     if (A.agent >= 0) { if (R.ebs_a >= 1.0f) car_npc_impact(A.agent, pA, nA, R.ebs_a, true); else if (slide > 0.0f) cdmg_->hit(*A.J, pA, nA, 0.0f, slide, "scraped a car"); }
