@@ -135,7 +135,7 @@ void main() {
     float shadow = -1.0;
     vec3  sun_tint = vec3(1.0);
     if ((lv_tile_class(te) & kLvTileSun) != 0u && scene.rt_flags.x != 0 && scene.rt_params.w > 1e-3 &&
-        (ndl_raw > 0.04 || leafy || ((material_id == 4 || material_id == 9) && ndl_raw > -0.2)))      // (skin, hair: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
+        (ndl_raw > 0.04 || leafy || people_wrap_lit(material_id, ndl_raw)))      // (skin, hair and eyes: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
     {
         bool reuse_clear = stable && lastA.x == 0.0 && lastB.w >= 59000.0;
         bool coarse = reuse_clear && (int(scene.render_budget.z) & 16) != 0 &&

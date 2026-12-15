@@ -4,6 +4,7 @@
 // Needs scene_ubo.glsl.
 #ifndef VIBE_PEOPLE_CAPS_GLSL
 #define VIBE_PEOPLE_CAPS_GLSL
+#include "people_quality.glsl"
 
 const int kPcCaps = 18;
 
@@ -28,7 +29,8 @@ float pc_occlusion(vec3 p, vec3 n, vec3 a, vec3 b, float r) {
 
 // What is left of the light of the place (sky, bounce, ambient) at (p, n) with the people near: 1 = nothing in
 // the way. k: strength. A capsule further than 5 radii off (under 4 %) or behind the surface is not counted.
-float people_caps_ambient(vec3 p, vec3 n, float k) {
+float people_caps_ambient(vec3 p, vec3 n, float k, bool floor_pixel, out float sole) {
+    sole = 0.0;
     int np = int(scene.people_info.z + 0.5);
     float v = 1.0;
     for (int q = 0; q < np; ++q) {
@@ -37,6 +39,17 @@ float people_caps_ambient(vec3 p, vec3 n, float k) {
         for (int i = 0; i < kPcCaps; ++i) {
             vec4 A = scene.people_caps[(q * kPcCaps + i) * 2];
             vec4 B = scene.people_caps[(q * kPcCaps + i) * 2 + 1];
+            // Last two capsules run from ankle to toe. Project onto the
+            // receiver plane so the contact follows the stride on slopes.
+            if (floor_pixel && i >= 16) {
+                vec3 axis = B.xyz - A.xyz;
+                vec3 flat_axis = axis - n * dot(axis,n);
+                float t = clamp(dot(p - A.xyz, flat_axis) / max(dot(flat_axis,flat_axis),1e-6),0.0,1.0);
+                vec3 delta = A.xyz + axis*t - p;
+                float gap = dot(delta,n);
+                float lateral = length(delta - n * gap);
+                sole = max(sole, people_sole_weight(gap, lateral, A.w));
+            }
             // (quick rejects: wholly behind the surface's plane - it gives nothing -, or further than 5 radii - under
             //  4 % -; the capsules cost ~0.03 ms at the dance from 3.5 m, 2026-12-07)
             if (max(dot(n, A.xyz - p), dot(n, B.xyz - p)) < -A.w) continue;
@@ -57,7 +70,7 @@ float people_caps_ambient(vec3 p, vec3 n, float k) {
 // the usual overlap ramp). Reaches at most kPcLampReach along the ray (contact shade, not long shadows).
 // KEEP IN STEP: engine/people_caps.h cone_occlusion / light_left.
 const float kPcLampReach = 3.0;
-float pc_cone_occ(vec3 p, vec3 ld, float reach, vec3 a, vec3 b, float r, float cone) {
+float pc_cone_occ(vec3 p, vec3 ld, float reach, vec3 a, vec3 b, float r, float cone, vec2 sc) {
     vec3  d2 = b - a, w0 = p - a;
     float e = max(dot(d2, d2), 1e-8), bb = dot(ld, d2), c = dot(ld, w0), f = dot(d2, w0);
     float den = e - bb * bb;
@@ -66,10 +79,11 @@ float pc_cone_occ(vec3 p, vec3 ld, float reach, vec3 a, vec3 b, float r, float c
     if (t < 0.0) { t = 0.0; s = clamp(-c, 0.0, reach); }
     else if (t > 1.0) { t = 1.0; s = clamp(bb - c, 0.0, reach); }
     vec3  w = a + d2 * t - p;
-    float l = length(w);
-    if (l < r * 1.15) return 0.0;              // (the point is on this capsule: its own limb - N.L does that)
     float along = dot(w, ld);
-    if (along <= 0.0) return 0.0;
+    if (along <= 0.0 || along >= reach) return 0.0;
+    float l2 = dot(w,w);
+    if (l2 < (1.15*r)*(1.15*r) || people_miss_cone(l2, along, r, sc.x, sc.y)) return 0.0;
+    float l = sqrt(l2);
     float ts = asin(clamp(r / l, 0.0, 1.0));
     float al = acos(clamp(along / l, -1.0, 1.0));
     float o = clamp((ts + cone - al) / (2.0 * min(ts, cone)), 0.0, 1.0) * min(1.0, (ts * ts) / (cone * cone));
@@ -80,6 +94,7 @@ float people_caps_light(vec3 p, vec3 ld, float dist, float cone) {
     int   np = int(scene.people_info.z + 0.5);
     float reach = min(dist - 0.05, kPcLampReach);
     if (reach <= 0.05) return 1.0;
+    vec2 sc = vec2(sin(cone), cos(cone));
     vec3  mid = p + ld * (reach * 0.5);
     float v = 1.0;
     for (int q = 0; q < np; ++q) {
@@ -88,7 +103,7 @@ float people_caps_light(vec3 p, vec3 ld, float dist, float cone) {
         for (int i = 0; i < kPcCaps; ++i) {
             vec4 A = scene.people_caps[(q * kPcCaps + i) * 2];
             vec4 B = scene.people_caps[(q * kPcCaps + i) * 2 + 1];
-            v *= 1.0 - 0.9 * pc_cone_occ(p, ld, reach, A.xyz, B.xyz, A.w, cone);
+            v *= 1.0 - 0.9 * pc_cone_occ(p, ld, reach, A.xyz, B.xyz, A.w, cone, sc);
         }
     }
     return v;

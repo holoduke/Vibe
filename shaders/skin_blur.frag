@@ -1,5 +1,6 @@
 #version 460
 #include "depth_conv.glsl"
+#include "people_quality.glsl"
 // Light under the skin (skin_blur.cpp): one direction of the separable blur over the skin's
 // pixels (G-buffer material 4). Every other pixel is discarded - left as it was.
 // The light is blurred, not the colour: lit / albedo, blurred, x the albedo again.
@@ -46,9 +47,14 @@ vec4 cloth_pass(ivec2 px, vec4 g0, vec4 src0) {
     float sum = src0.a, wsum = 1.0;
     if (spx >= 0.5) {
         ivec2 lim = textureSize(u_src, 0) - 1;
-        for (int i = 1; i <= 9; ++i) {
-            float off = float(i) / 3.0 * spx;
-            float g = exp(-0.5 * float(i * i) / 9.0);
+        // Walk actual texels once. A fractional final weight avoids a step
+        // as a moving sleeve grows by a pixel. Keep the centre at unit weight.
+        float radius = 3.0 * spx;
+        int count = people_filter_count(radius, 9);
+        for (int i = 1; i <= count; ++i) {
+            float off = float(i);
+            float g = exp(-0.5 * off * off / (spx * spx)) * min(radius + 1.0 - off, 1.0);
+            g *= smoothstep(0.5, 0.8, spx);
             for (int s = -1; s <= 1; s += 2) {
                 ivec2 q = clamp(px + ivec2(round(pc.dir.xy * off * float(s))), ivec2(0), lim);
                 if (int(texelFetch(u_g0, q, 0).a * 255.0 + 0.5) != 11) continue;
@@ -79,10 +85,14 @@ void main() {
     const vec3 kSigma = vec3(0.50, 0.24, 0.15);       // of wpx: red widest
     vec3 sum = irr0, wsum = vec3(1.0);
     ivec2 lim = textureSize(u_src, 0) - 1;
-    for (int i = 1; i <= 12; ++i) {
-        float off = float(i) / 12.0 * wpx;
-        vec3 g = exp(-0.5 * (off / (kSigma * wpx)) * (off / (kSigma * wpx)));
-        if (g.r < 1e-3) break;
+    // Spend all twelve samples only when the projected scattering
+    // radius covers twelve distinct pixels. Keep the three colour widths.
+    int count = people_filter_count(wpx, 12);
+    float stride = max(1.0, wpx / 12.0);
+    for (int i = 1; i <= count; ++i) {
+        float off = float(i) * stride;
+        vec3 u = off / (kSigma * wpx);
+        vec3 g = exp(-0.5 * u * u) * min(wpx + 1.0 - off, 1.0) * smoothstep(0.75,1.25,wpx);
         for (int s = -1; s <= 1; s += 2) {
             ivec2 q = clamp(px + ivec2(round(pc.dir.xy * off * float(s))), ivec2(0), lim);
             vec4 gq = texelFetch(u_g0, q, 0);

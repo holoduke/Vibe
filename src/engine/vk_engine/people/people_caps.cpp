@@ -1,6 +1,6 @@
 // People's capsules for the light (engine/people_caps.h: the rule and why; shaders/people_caps.glsl: the
 // shade they give). Each frame the nearest people_caps::kPeople people within kRange of the eye who were posed
-// this frame - the NPC world's, other players, bodies on the ground - each as kCaps capsules in world space,
+// this frame - NPCs, the visible third-person player, other players and bodies on the ground - each as kCaps capsules in world space,
 // into the scene block: people_caps (two rows a capsule: a.xyz r, b.xyz), people_cbound (a sphere round
 // each person's capsules), people_info.z = how many people.
 #include "engine/vk_engine.h"
@@ -58,6 +58,14 @@ void VulkanEngine::people_caps_fill(SceneUBO& d) {
         const float d2 = glm::dot(c, c);
         if (d2 < pk::kRange * pk::kRange) cand[nc++] = { d2, &a };
     };
+    // The local body uses its own palette. First-person hides the head and
+    // parts of the torso, so only include the complete external pose.
+    if (body_drawn_ && (tps_active() || body_front_) && body_palette_map_ && body_palette_ >= 0 &&
+        body_bones_.size() <= kSkinBones) {
+        const glm::vec3 c = glm::vec3(body_model_[3]) + glm::vec3(0, .9f, 0) - eye;
+        const float d2 = glm::dot(c, c);
+        if (d2 < pk::kRange * pk::kRange) cand[nc++] = {d2, nullptr};
+    }
     for (const MpAvatar& a : npc_bodies_) add(a);
     if (net_) for (const MpAvatar& a : mp_->avatars) add(a);
     for (const Corpse& c : corpses_) if (c.rag) add(c.av);
@@ -66,26 +74,28 @@ void VulkanEngine::people_caps_fill(SceneUBO& d) {
     static const int cap_max = std::getenv("VIBE_PEOPLE_CAPS_MAX") ? std::clamp(std::atoi(std::getenv("VIBE_PEOPLE_CAPS_MAX")), 0, pk::kPeople) : pk::kPeople;
     const int n = std::min(nc, cap_max);
     for (int k = 0; k < n; ++k) {
-        const MpAvatar& a = *cand[k].a;
-        glm::mat4 bm = a.model;
+        const MpAvatar* a = cand[k].a;
+        const int build = a ? a->build : player_build_;
+        const glm::vec4* rows = a ? a->pose_rows.data() : body_palette_map_ + body_palette_;
+        glm::mat4 bm = a ? a->model : body_model_;
         float wide = 1.0f;
-        if (!a.corpse && a.person) {
-            const PersonLook L = people_look(a.person, a.dress);
+        if (a && !a->corpse && a->person) {
+            const PersonLook L = people_look(a->person, a->dress);
             bm = bm * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width));
             wide = L.width;
         }
-        const std::vector<glm::vec3>* g = a.build > 0 && a.build < kPeopleBuilds && people_ && people_->build_joints[a.build].size() >= body_bones_.size()
-                                        ? &people_->build_joints[a.build] : nullptr;
+        const std::vector<glm::vec3>* g = build > 0 && build < kPeopleBuilds && people_ && people_->build_joints[build].size() >= body_bones_.size()
+                                        ? &people_->build_joints[build] : nullptr;
         std::array<glm::vec3, pk::kJoints> J{};
         for (int j = 0; j < pk::kJoints; ++j) {
             const size_t i = size_t(bone[size_t(j)]);
-            const glm::vec4* r = &a.pose_rows[i * 3];
+            const glm::vec4* r = rows + i * 3;
             // (the head's tail: the soldier's head - every build wears his neck and head)
             const glm::vec3 rest = j == pk::HeadTop ? body_bones_[i].tail : (g ? (*g)[i] : body_bones_[i].head);
             const glm::vec3 posed(glm::dot(glm::vec3(r[0]), rest) + r[0].w, glm::dot(glm::vec3(r[1]), rest) + r[1].w, glm::dot(glm::vec3(r[2]), rest) + r[2].w);
             J[size_t(j)] = glm::vec3(bm * glm::vec4(posed, 1.0f));
         }
-        const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, pk::girth(a.build) * wide);
+        const std::array<pk::Capsule, pk::kCaps> caps = pk::capsules(J, pk::girth(build) * wide);
         glm::vec3 lo(1e9f), hi(-1e9f);
         for (int i = 0; i < pk::kCaps; ++i) {
             const pk::Capsule& c = caps[size_t(i)];
@@ -97,7 +107,7 @@ void VulkanEngine::people_caps_fill(SceneUBO& d) {
         //  capsules' lamp shade - people_caps.glsl people_caps_light - leaves it out; the frame's list or the last's)
         bool traced = false;
         for (const RtBodyInstance& b : body_rt_list_)
-            if (glm::distance(glm::vec3(b.model[3]), glm::vec3(a.model[3])) < 0.25f) { traced = true; break; }
+            if (glm::distance(glm::vec3(b.model[3]), glm::vec3(bm[3])) < 0.25f) { traced = true; break; }
         const float rad = glm::length(hi - lo) * 0.5f;
         d.people_cbound[size_t(k)] = glm::vec4((lo + hi) * 0.5f, traced ? -rad : rad);
     }

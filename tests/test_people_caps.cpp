@@ -101,3 +101,75 @@ TEST_CASE("people caps: a girth for every MetaHuman identity", "[people_caps]") 
     CHECK(vibe::people_caps::girth(7 + last) == 1.31f);
     vibe::people_caps::g_mh_girth[last] = was;
 }
+
+// Compile the actual shader policy so that its thresholds and the tests agree.
+namespace people_quality {
+using std::ceil;
+using std::max;
+using std::min;
+using glm::smoothstep;
+#include "../shaders/people_quality.glsl"
+}
+
+TEST_CASE("People lighting keeps wrapped eyes in shadow and scales the filters by screen size", "[people]") {
+    using namespace people_quality;
+    CHECK(people_wrap_lit(10, -0.25f));
+    CHECK_FALSE(people_wrap_lit(10, -0.26f));
+    for (int id : {4,9}) {
+        CHECK(people_wrap_lit(id, -0.19f));
+        CHECK_FALSE(people_wrap_lit(id, -0.21f));
+    }
+    CHECK_FALSE(people_wrap_lit(11, -0.1f));
+    CHECK(people_ao_count(2) == 0);
+    CHECK(people_ao_count(4) == 6);
+    CHECK(people_ao_count(8) == 9);
+    CHECK(people_ao_count(20) == 12);
+    CHECK(people_contact_count(0.f) == 6);
+    CHECK(people_contact_count(.5f) == 8);
+    CHECK(people_contact_count(1.f) == 10);
+    CHECK(people_skin_variance(1) == 0);
+    CHECK(people_skin_variance(.95f) > 0);
+    CHECK(people_skin_variance(.7f) == 0);
+    for (int cap : {9,12}) {
+        for (int i = 1; i <= 400; ++i) {
+            float radius = float(i) * .1f;
+            int n = people_filter_count(radius,cap);
+            REQUIRE(n <= cap);
+            int previous = 0;
+            for (int j = 1; j <= n; ++j) {
+                int offset = int(std::round(j*std::max(1.f,radius/cap)));
+                REQUIRE(offset > previous);
+                previous = offset;
+            }
+        }
+    }
+}
+
+TEST_CASE("Foot contact fades as the ankle rises and stays off raised receivers", "[people]") {
+    using namespace people_quality;
+    CHECK(people_sole_weight(.06f,0,.034f) == 1.f);
+    CHECK(people_sole_weight(.22f,0,.034f) == 0.f);
+    CHECK(people_sole_weight(-.05f,0,.034f) == 0.f);
+    CHECK(people_sole_weight(.06f,.18f,.034f) == 0.f);
+    float previous = 1.f;
+    for (int i = 8; i <= 25; ++i) {
+        float w = people_sole_weight(.01f*i,0,.034f);
+        REQUIRE(w <= previous);
+        previous = w;
+    }
+}
+
+TEST_CASE("Early lamp rejection preserves every intersecting capsule disc", "[people]") {
+    using namespace people_quality;
+    int skipped = 0;
+    for (float cone : {.10f,.25f,.6f,1.1f,1.5f})
+        for (float radius : {.025f,.045f,.12f})
+            for (float dist : {.14f,.38f,1.f,2.9f})
+                for (int i = 0; i <= 1500; ++i) {
+                    const float along = dist * std::cos(i*.001f);
+                    if (!people_miss_cone(dist*dist,along,radius,std::sin(cone),std::cos(cone))) continue;
+                    ++skipped;
+                    REQUIRE(std::acos(along/dist) >= std::asin(radius/dist) + cone);
+                }
+    REQUIRE(skipped > 10000);
+}

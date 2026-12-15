@@ -827,7 +827,7 @@ void dl_main() {
     const float kLeafWrap = 0.5;
     bool shadow_on = scene.rt_flags.x != 0 &&
                      scene.rt_params.w > 1e-3 &&
-                     (ndl_raw > 0.04 || leafy || ((material_id == 4 || material_id == 9) && ndl_raw > -0.2));      // (skin, hair: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
+                     (ndl_raw > 0.04 || leafy || people_wrap_lit(material_id, ndl_raw));      // (skin, hair and eyes: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
     if (shadow_on) {
         if (lv_got && lv_a.x >= 0.0) {      // (traced by the visibility pass)
             shadow = lv_a.x;
@@ -1006,9 +1006,10 @@ void dl_main() {
     // place - to themselves (an arm on the chest, the chin on the neck, the thighs on each other), to each other and to
     // what they stand, sit or lean on - from the capsules of this frame's pose, in closed form: smooth, steady, for
     // the twelve nearest (the occlusion rays above see only the ten traced copies, and as a hit or a miss).
-    float pcap = 1.0;
+    float pcap = 1.0, sole_contact = 0.0;
     if (scene.people_info.w > 0.5 && scene.people_info.z > 0.5 && cam_dist < 32.0) {
-        pcap = people_caps_ambient(world_pos + N * 0.004, N, person ? 0.9 : 0.75);
+        pcap = people_caps_ambient(world_pos + N * 0.004, N, person ? 0.9 : 0.75,
+                                  p2 && !person && !foliage && N.y > 0.35, sole_contact);
         pcap = mix(1.0, max(pcap, 0.12), 1.0 - smoothstep(22.0, 32.0, cam_dist));
         ao *= pcap;
     }
@@ -1016,9 +1017,11 @@ void dl_main() {
     // centimetres - eye sockets, the nose's sides, under the lip and the chin, the ear, the hair line, a collar, the
     // folds of a sleeve - from the depth picture as drawn. Into the occlusion (the ambient and its reflection) and the
     // capsules' factor (the sky's fill and the bounce). Within 20 m (further it is under two pixels anyway).
-    float p2_fao = 1.0;
+    float p2_fao = 1.0, person_px = 0.0;
     if (pfx && p2 && cam_dist < 20.0) {
-        p2_fao = people_fine_ao(world_pos, N, uv, material_id == 9 ? 0.6 : 1.0);
+        person_px = people_radius_px(z);
+        float fade = 1.0 - smoothstep(16.0,20.0,cam_dist);
+        p2_fao = people_fine_ao(world_pos, N, uv, (material_id == 9 ? 0.6 : 1.0) * fade, person_px);
         ao *= p2_fao;
         pcap *= p2_fao;
     }
@@ -1039,6 +1042,9 @@ void dl_main() {
         }
         // (kept apart from the occlusion: a floor indoors is lit by bounce light and by what it mirrors, which the
         //  occlusion does not touch - as part of it the shade did not show at all)
+        // Keep the stronger contact instead of stacking two floor shadows.
+        float sole_fade = smoothstep(.35,.65,N.y) * (1.0 - smoothstep(18.0, 30.0, cam_dist));
+        shade = min(shade, 1.0 - .58 * sole_contact * sole_fade);
         people_shade = mix(1.0, shade, 1.0 - smoothstep(45.0, 70.0, cam_dist));
     }
     // THE GROUND ROUND A STONE (ground_contact_ao.glsl; the stone carpet, round 2): the soil at a stone's foot is in its
@@ -1818,6 +1824,24 @@ void dl_main() {
             diff_albedo = albedo * 0.70;
         }
     }
+    // Skin's narrow oil lobe can be smaller than a pixel. Broaden the GGX
+    // distribution with local normal variance, without blurring the highlight
+    // into the diffuse pass or borrowing a normal from lashes and clothing.
+    if (material_id == 4 && person_px > 2.0 && roughness < 0.55) {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        ivec2 edge = textureSize(u_gbuffer1, 0) - 1;
+        float variance = 0.0;
+        for (int axis = 0; axis < 2; ++axis) {
+            ivec2 q = min(pixel + ivec2(1-axis,axis), edge);
+            if (int(texelFetch(u_gbuffer0,q,0).a * 255.0 + 0.5) != 4) continue;
+            vec3 neighbour = octa_decode(texelFetch(u_gbuffer1,q,0).xy);
+            variance += people_skin_variance(dot(N,neighbour));
+        }
+        float weight = smoothstep(2.0,5.0,person_px) * (1.0 - smoothstep(.40,.55,roughness)) *
+                       (1.0 - smoothstep(16.0,20.0,cam_dist));
+        float r2 = roughness * roughness;
+        roughness = sqrt(sqrt(r2*r2 + .12 * variance * weight));
+    }
     float a_r = max(roughness * roughness, 0.002);
     // Leaves / blades: the G-buffer normal is the crown's (a blob's, a little jittered per leaf),
     // but the pixel is a mass of small leaves turned every which way. At the crown's outline that
@@ -2160,7 +2184,13 @@ void dl_main() {
         vec3  cs_p = wp_safe + Ng * clamp(cam_dist * 0.002, 0.005, 0.5);
         float cs_j = ign(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 5.588238));
         vec2  cs_uv;
-        float cs_occ = contact_shadow(u_depth, cs_p, L, cs_len, cs_j, cs_uv);
+        float cs_occ;
+        if (person_px > 4.0 && cam_dist < 16.0) {
+            float detail = smoothstep(4.0,12.0,person_px) * (1.0 - smoothstep(12.0,16.0,cam_dist));
+            vec3 close_p = world_pos + Ng * .003 + Vv * .001;
+            cs_occ = people_contact(mix(cs_p, close_p, detail), L, cs_len, cs_j,
+                                    detail, people_contact_count(detail), cs_uv);
+        } else cs_occ = contact_shadow(u_depth, cs_p, L, cs_len, cs_j, cs_uv);
         if (cs_occ > 0.0) {
             vec4 cs_g1 = textureLod(u_gbuffer1, cs_uv, 0.0);
             bool cs_leaf = cs_g1.a > 0.83;
