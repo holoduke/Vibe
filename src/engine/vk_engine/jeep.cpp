@@ -6072,8 +6072,11 @@ void VulkanEngine::cars_collide(float dt) {
                                 float boxf = -1e9f, drawf = -1e9f;
                                 for (float sx : { -hx, hx }) for (float sz : { z0, z1 }) boxf = std::max(boxf, glm::dot(glm::vec3(sx, 0.0f, sz), glm::vec3(nl.x, 0.0f, nl.z)));
                                 for (const glm::vec3& r0 : C->st.cage.rest) drawf = std::max(drawf, glm::dot(glm::vec3(r0.x, 0.0f, r0.z), glm::vec3(nl.x, 0.0f, nl.z)));
-                                const float out = std::max(0.0f, drawf - boxf);
-                                if (car_damage::crush_footprint(C->st.cage, nl, tl, std::min(ua, ub), std::max(ua, ub), 0.3f, p.crush_b + out)) { ++C->st.gen; ++C->changes; }
+                                const float out = std::clamp(drawf - boxf, 0.0f, 0.3f);
+                                // (round 10: only while its crush grows - the face then met. Turning after the blow, every face it showed the jeep was crushed by its whole share in turn, and
+                                //  the struck roadster ended a flat sliver on the road, round 9's offset runs)
+                                if (p.crush_b > T.cb_drawn + 1e-3f && car_damage::crush_footprint(C->st.cage, nl, tl, std::min(ua, ub), std::max(ua, ub), 0.3f, p.crush_b + out)) { ++C->st.gen; ++C->changes; }
+                                T.cb_drawn = std::max(T.cb_drawn, p.crush_b);
                             }
                             (void)al;
                             if (auto* M = cdmg_->car(me, false); M && !M->morph_pending) {      // (ROUND 8: the driven car's bend read NOW - its damage tick read it before this frame's step: a frame behind, 0.2 - 0.4 m of drawn overlap at 124 km/h)
