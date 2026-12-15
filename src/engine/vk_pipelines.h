@@ -116,6 +116,7 @@ struct GraphicsPipelineConfig {
     // primitive-rate paths are intentionally inert — engine drives VRS
     // entirely via the attachment.
     bool enable_vrs = false;
+    bool mesh_stage = false;  // vert holds the mesh module. No vertex fetch or input assembly.
 };
 
 VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig& cfg);

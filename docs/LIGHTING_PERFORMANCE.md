@@ -98,3 +98,33 @@ For performance comparisons, isolate each change with the same forest traversal 
 Ray selection keeps a compact list of live positions within 747 m. For the next 96 m of horizontal travel, the original 650 m search fits inside this list with 1 m of slack. Each pick still evaluates the exact squared distance and preserves source order before the 7,000 instance cap. Bulk changes invalidate the list. Streamed additions and removals invalidate it when they touch the buffered disc. The normal stream update flushes the span from its first written slot through its last and skips the flush entirely when no bytes changed.
 
 An isolated Apple M3 Pro CPU test used 180,000 live instances distributed uniformly across a 6 km square, 400 picks 13 m apart and no scene edits. Across four runs the original scan averaged about 171 microseconds per pick and the buffered version averaged 49, including rebuilds. This covers candidate gathering only. Frequent edits near the camera force more rebuilds and reduce the benefit. The regression test compares ordered index and squared distance pairs against a full scan, including edge cases, removals, reused slots and teleports.
+
+## GPU follow-up
+
+Rebuild the executable and shaders together. The Hi-Z layout gained a storage image and vegetation culling gained an indirect dispatch list.
+
+| Path | Default | Comparison |
+|---|---|---|
+| Vegetation groups | On | `VIBE_VEG_NO_GROUPS=1` dispatches over the full pool |
+| Paired depth levels | On | `VIBE_HIZ_SINGLE=1` forces one level per dispatch |
+| Subgroup allocation | On where supported | `VIBE_VEG_NO_VOTE=1` forces individual atomics |
+| Specialized tree materials | Deferred, ordered draws with equal-depth testing | `VIBE_VEG_NO_EARLY=1` restores the shared material and depth pipelines |
+| Lower direct lighting sample rate | Off | `VIBE_LIGHT_BUDGET=23` enables bit 16 alongside the default 7 |
+| Asynchronous group culling | Off | `VIBE_VEG_ASYNC=1` requires a separate compute family and group culling |
+| Terrain mesh shaders | Off | `VIBE_PATCH_MESH=1` requires EXT mesh shaders and the indirect terrain patch path |
+
+The switches other than the numeric lighting budget are presence flags. Unset them to restore defaults. Compare the same camera paths with one change at a time using the views script above. Measure median and 99th percentile GPU frame times for forest, field and high terrain, including streaming and camera cuts.
+
+### What changes
+
+The CPU retains a conservative box for each group of 128 consecutive instance slots. Stream edits dirty the affected groups. These groups can span multiple spatial cells, which reduces culling efficiency for scattered slots. Compute rejects empty, out-of-range and offscreen groups, plus compact groups hidden by current terrain. The GPU dispatches detailed culling only for survivors. The original per-instance visibility, LOD and fade tests remain. Subgroups reserve consecutive slots with a single atomic when all active lanes target the same draw bucket. Mixed buckets use the previous allocation.
+
+Async mode schedules only the independent box tests before the acceleration structure build. Per-frame buffers are shared across the two queue families and synchronized through the build semaphore. This mode skips group-level terrain occlusion because the current depth is produced later. The detailed cull still runs on the graphics queue with depth available. Compare both queues in a GPU capture before enabling by default.
+
+The depth, terrain and shadow pyramids can produce the next mip in shared memory when both intermediate dimensions are even. Odd intermediate axes keep the original overlapping reduction. In an isolated Apple M3 Pro Vulkan compute check with synthetic samples, 307,605 base values and 23,256 paired values per depth convention agreed with the reference within relative tolerance 1e-6. This tested the reduction arithmetic and workgroup synchronization in isolation. It did not exercise game image bindings or queue synchronization.
+
+Vegetation mesh and billboard draws specialize the same material source for their known push constants. The reversed-depth mesh variant fell from 1,057,424 to 849,188 SPIR-V bytes. The billboard variant is 821,800 bytes and retains baked depth. The extra pipeline increases total packaged shader storage.
+
+Bit 16 requires bit 4. It makes an exception to the usual final sun trace on alternating visits beyond 180 m when all four previous samples agree on clear sun, neutral tint, open AO, depth and normal. The default still traces the final ray. Inspect newly arriving shadows, moving branches and disocclusions for lag. Winter and exact leaf mode bypass it.
+
+The experimental terrain depth path partitions each 66 by 66 quad grid including its skirt into 121 meshlets. Each workgroup emits 49 vertices and 72 triangles using the original height code. Shared edges cause duplicate height evaluations. The indexed draw remains available when this costs more than it saves. Compare depth silhouettes, skirt seams and terrain occlusion under motion before drawing conclusions about performance.

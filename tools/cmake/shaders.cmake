@@ -157,6 +157,10 @@ endforeach()
 # ... and the other builds of some of them (the same source, other switches):
 # G-buffer-only cube.frag: all forward lighting (RT shadows, path-traced GI, AO, fog) compiled out. For
 # brushes / props / mesh terrain whenever the deferred lighting pass owns their shading.
+vibe_shader(veg_groups_hiz.comp veg_groups.comp STAGE comp DEFS -DVIBE_GROUP_HIZ=1 NOTE "Vegetation group terrain occlusion")
+vibe_shader(veg_vote.comp veg_cull.comp STAGE comp DEFS -DVIBE_VEG_VOTE=1 NOTE "Subgroup vegetation compaction")
+vibe_shader(terrain_patch.mesh terrain_patch.vert STAGE mesh DEFS -DVIBE_PATCH_MESH=1 NOTE "Patch meshlets")
+vibe_shader(veg_card_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_CARD=1 NOTE "Baked tree impostors")
 vibe_shader(veg_mesh_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_MESH=1 NOTE "Early depth for vegetation meshes")
 vibe_shader(veg_mesh_depth.frag veg_depth.frag STAGE frag DEFS -DVIBE_VEG_MESH=1 NOTE "Matching vegetation raster depth")
 vibe_shader(cube_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 NOTE "G-buffer-only variant")

@@ -313,6 +313,13 @@ bool  g_gp_self_rock = false;
 float g_gp_rock_above = 1e9;
 float g_gp_share = 0.0;          // the ground's share at the pixel (its roughness)
 float g_rf_rough = 1.0;          // a rock formation's detail roughness close by (x the surface's)
+// These are the exact push constants of draw_vegetation. Exposing them
+// here lets the compiler remove non-vegetation material paths.
+#if defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
+#define DRAW_GRASS vec4(1.0, 1.0, 1.0, -1.0)
+#else
+#define DRAW_GRASS pc.grass_params
+#endif
 void main() {
     gp_dx = dFdx(vWorldPos.xz) * 0.45;
     gp_dy = dFdy(vWorldPos.xz) * 0.45;
@@ -321,7 +328,7 @@ void main() {
     if (part_lod_dither_drop(vPartInst, gl_FragCoord.xy)) discard;      // (a level cross-fade: part_batch.glsl)
 #endif
 #ifndef VIBE_TERRAIN_ONLY
-    if (vTexParams.w < 1.5 && pc.grass_params.x < 0.5 && scene.crater_info.x > 0.5 && crater_cut(vWorldPos, abs(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))).y))) discard;      // (crater_cut.glsl)
+    if (vTexParams.w < 1.5 && DRAW_GRASS.x < 0.5 && scene.crater_info.x > 0.5 && crater_cut(vWorldPos, abs(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))).y))) discard;      // (crater_cut.glsl)
 #endif
     // Default depth = rasterized depth; SPOM silhouette path may bump
     // to 1.0 below. The depth_greater qualifier on the gl_FragDepth
@@ -361,7 +368,7 @@ void main() {
     // gradient bends the mesh normal, its cavity term darkens the cracks.
     // No ray march, no discard, no depth write: silhouette, depth, ray-
     // traced shadow and collider are this one mesh from every angle.
-    if (vVegInfo.z < -0.5 && pc.grass_params.w < -0.5 && pc.grass_params.x > 0.5) {
+    if (vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5) {
         float r_variant = -vVegInfo.z - 1.0;
         float rs = vObjectNormal.x, rysq = vObjectNormal.y, rrot = vObjectNormal.z;
         float rc = cos(rrot), rsn = sin(rrot);
@@ -486,6 +493,8 @@ void main() {
     }
 #ifdef VIBE_VEG_MESH
     const bool veg_imp = false;
+#elif defined(VIBE_VEG_CARD)
+    const bool veg_imp = true;
 #else
     bool veg_imp = vVegInfo.z > 0.5;
 #endif
@@ -505,7 +514,7 @@ void main() {
         precise vec4 isc = pc.mvp * vec4(imp_surf, 1.0);
         precise float iz = isc.z / isc.w;
         if (vObjectNormal.y > 0.0) CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, iz));      // (a far card keeps its own depth: veg_imp_depth.frag does the same)
-    } else if (pc.grass_params.w < -0.5 && pc.grass_params.x > 0.5) {
+    } else if (DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5) {
         // GPU vegetation canopy / bush: leafy cut-out silhouette (veg_leaf.glsl).
         int vm = int(vUv.y + 0.5);
         if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
@@ -537,7 +546,7 @@ void main() {
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)
         if (vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
         // Self-lit textured mesh (stained glass): the texture is the light.
-        if (pc.grass_params.w < -0.5 && vTexParams.x > -0.5 && vTexParams.x < float(kTextureCount) - 0.5) {
+        if (DRAW_GRASS.w < -0.5 && vTexParams.x > -0.5 && vTexParams.x < float(kTextureCount) - 0.5) {
             vec2 tuv = vUv * vTexParams.z;
             // (a poster on the slot-36 sheet, 4096 x 6144 since 2026-11-28: v 2..3 the station's, in its
             //  top 4096 rows; v 3..4 the airfield's award posters, in the 2048 under them)
@@ -551,7 +560,7 @@ void main() {
         // A display (slot 36: 8 pictures in a 4 x 2 atlas; uv = its number + 0..1 across, 0..1
         // down): each shows one of them and changes to another every quarter of a minute -
         // not all at the same moment.
-        if (pc.grass_params.w < -0.5 && int(vTexParams.x + 0.5) == 36 && vUv.y < 1.5) {
+        if (DRAW_GRASS.w < -0.5 && int(vTexParams.x + 0.5) == 36 && vUv.y < 1.5) {
             float id = floor(vUv.x - 1e-4);
             vec2  f  = clamp(vec2(vUv.x - id, vUv.y), 0.004, 0.996);
             float turn = floor((scene.water_params.w + id * 3.7) / 16.0);
@@ -593,21 +602,23 @@ void main() {
 
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain_pre = true;    // cube_gbuf_terrain variant (mesh terrain pipeline)
+#elif defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
+    const bool is_terrain_pre = false;
 #else
     bool is_terrain_pre = vTexParams.w > 1.5;
 #endif
-    // Static castle mesh (round towers, roofs, arch): pc.grass_params.w = -1.
+    // Static castle mesh (round towers, roofs, arch): DRAW_GRASS.w = -1.
     // Vertex-UV texturing; skips every axis-aligned-box-only path.
-    bool is_mesh_draw = !is_terrain_pre && pc.grass_params.w < -0.5;
+    bool is_mesh_draw = !is_terrain_pre && DRAW_GRASS.w < -0.5;
     // Untextured world-prop mesh = foliage (canopies, needles, bushes):
     // flagged in gbuffer1.a so deferred lighting offsets its shadow / AO /
     // GI ray origins (the RT copy of a tree is static + lower detail while
     // the raster one sways - rays self-hit the canopy -> crawling patches).
-    bool is_foliage_px = is_mesh_draw && pc.grass_params.z > 0.5 &&
-                         (vTexParams.x < 0.0 || pc.grass_params.x > 0.5);   // .x = GPU veg draw
+    bool is_foliage_px = is_mesh_draw && DRAW_GRASS.z > 0.5 &&
+                         (vTexParams.x < 0.0 || DRAW_GRASS.x > 0.5);   // .x = GPU veg draw
     {   // GPU vegetation bark (0) and rocks (4) are not leaves.
         int vm_f = int(vUv.y + 0.5);
-        g_veg_solid = is_foliage_px && pc.grass_params.x > 0.5 && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
+        g_veg_solid = is_foliage_px && DRAW_GRASS.x > 0.5 && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
     }
 
     // ---- Terrain debug visualisation (set in pause-menu Graphics) ----
@@ -760,6 +771,8 @@ void main() {
     //       detail multiplied on top.
 #ifdef VIBE_TERRAIN_ONLY
     const bool is_terrain = true;
+#elif defined(VIBE_VEG_MESH) || defined(VIBE_VEG_CARD)
+    const bool is_terrain = false;
 #else
     bool  is_terrain     = vTexParams.w > 1.5;
 #endif
@@ -777,7 +790,7 @@ void main() {
     // The brush SPOM path below needs brush face data and excludes mesh
     // draws. Steep-parallax march in the dominant triplanar plane; the
     // shifted sample_pos then drives albedo AND normal sampling.
-    if (is_mesh_draw && pc.grass_params.z > 0.5 && albedo_idx_raw >= 0 &&
+    if (is_mesh_draw && DRAW_GRASS.z > 0.5 && albedo_idx_raw >= 0 &&
         scene.spom_params.x > 0.01) {
         int   hix   = height_idx_for_albedo(albedo_idx_raw);
         float fadeP = 1.0 - smoothstep(26.0, 50.0, distance(vWorldPos, scene.camera_pos.xyz));
@@ -930,7 +943,7 @@ void main() {
         }
     }
     // GPU-veg rocks: snow caps on up-facing surfaces above THE SUMMER SNOW LINE (snow_line.glsl).
-    if (is_mesh_draw && pc.grass_params.x > 0.5 && use_albedo) {
+    if (is_mesh_draw && DRAW_GRASS.x > 0.5 && use_albedo) {
         float sn = snow_summer(vWorldPos.y, 0.5, N.z) *
                    smoothstep(0.35, 0.75, N.y);
         sn *= 0.75 + 0.25 * tnoise(vWorldPos.xz * 1.7);
@@ -946,7 +959,7 @@ void main() {
         albedo = imp_col.rgb * vColor;
         if (imp_nrm.a > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
     }
-    if (is_mesh_draw && pc.grass_params.z > 0.5 && !use_albedo && !veg_imp) {
+    if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
         float big  = tnoise(vWorldPos.xz * 0.07 + vec2(3.1, 7.7));
         float fine = tnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 1.9) * 0.6 +
                      tnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.1) * 0.4;
@@ -954,7 +967,7 @@ void main() {
         albedo *= 0.65 + 0.7 * fine;
         albedo *= mix(0.55, 1.0, clamp(N.y * 0.5 + 0.6, 0.0, 1.0));
         // Seasons: this tree's leaves (veg.vert marks them in vEmissive.a).
-        bool season_px = pc.grass_params.x > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5;
+        bool season_px = DRAW_GRASS.x > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5;
         if (season_px) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
         // Leaf-scale facets (GPU vegetation, near): every ~8 cm cell is one
         // "leaf" with its own tilt and tone, so a canopy catches the sun
@@ -967,7 +980,7 @@ void main() {
         // undersides and the side away from the sun darker still.
         float crown = 1.0;
         vec3  crown_tint = vec3(1.0);
-        if (pc.grass_params.x > 0.5 && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
+        if (DRAW_GRASS.x > 0.5 && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
             float cd = distance(vWorldPos, scene.camera_pos.xyz);
             float n1 = br_noise(vObjectPos * 0.62 + 11.0);
             float n2 = br_noise(vObjectPos * 2.0 + 3.0);
@@ -994,7 +1007,7 @@ void main() {
             // leaf: darker there, so the twig's own structure shows inside its outline.
             albedo *= mix(0.58, 1.10, smoothstep(0.33, 0.95, g_card_tex.a));
             albedo *= crown * crown_tint;
-        } else if (pc.grass_params.x > 0.5) {
+        } else if (DRAW_GRASS.x > 0.5) {
             albedo *= crown * crown_tint;
             float lk = 1.0 - smoothstep(70.0, 150.0, distance(vWorldPos, scene.camera_pos.xyz));
             if (lk > 0.01 && vVegInfo.w > -0.5) {      // (a garden plant's blades are leaves already)

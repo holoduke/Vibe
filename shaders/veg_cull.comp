@@ -1,4 +1,11 @@
 #version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#ifdef VIBE_VEG_VOTE
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
 #include "depth_conv.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
 // One thread per instance:
@@ -27,6 +34,9 @@ layout(set = 1, binding = 4) uniform sampler2DArray u_hiz;    // max-depth pyram
 #include "hiz_test.glsl"
 layout(std430, set = 1, binding = 5) buffer Fade { float fade[]; };  // per visible slot
 
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Groups {
+    uint count, y, z, group[];
+};
 layout(push_constant) uniform PC {
     vec4 planes[6];
     vec4 cam;        // .xyz eye, .w pixels-per-radian
@@ -37,6 +47,7 @@ layout(push_constant) uniform PC {
                      // .y a level forced on every tree and bush, + 1 (0: none; VIBE_VEG_FORCE_LOD)
                      // .z bit 0: tint by level (VIBE_VEG_LOD_COLOURS); bit 1: no presence fades (VIBE_VEG_NO_FADE)
                      // .w the camera's height over the land, as the streamed woods count it (veg_stream.cpp)
+    uvec2 groups;
 } pc;
 
 // How many draw commands an archetype has: 9 index ranges of the mesh (veg_lod.h kDrawBuckets: the
@@ -55,7 +66,18 @@ float g_hide = 0.0;
 float pack_fd(float detail, float f) { return floor(clamp(detail, 0.0, 1.0) * 1023.0) + clamp(f, 0.0, 1.0) * 0.99 + 1024.0 * g_hide; }
 void emit(uint a, uint lod, uint id, float f) {
     uint b = a * kLods + lod;
-    uint slot = atomicAdd(cmd[b * 5u + 1u], 1u);
+    uint slot;
+#ifdef VIBE_VEG_VOTE
+    // Divergent emit sites include only currently active lanes. Reserve a
+    // consecutive range only when every participating lane targets this bin.
+    if (subgroupAllEqual(b)) {
+        uvec4 lanes = subgroupBallot(true);
+        uint base = 0u;
+        if (subgroupElect()) base = atomicAdd(cmd[b * 5u + 1u], subgroupBallotBitCount(lanes));
+        slot = subgroupBroadcastFirst(base) + subgroupBallotExclusiveBitCount(lanes);
+    } else
+#endif
+    slot = atomicAdd(cmd[b * 5u + 1u], 1u);
     uint at = cmd[b * 5u + 4u] + slot;
     // (the colours of VIBE_VEG_LOD_COLOURS: 1 .. 5 the level, 6 two levels blending, 7 fading in or out)
     if ((uint(pc.lod2.z) & 1u) != 0u) id |= (g_hide > 0.5 ? 7u : (fract(f) > 0.001 ? 6u : (lod >= kCard ? 5u : min(lod, 6u) / 2u + 1u))) << 28;
@@ -65,6 +87,8 @@ void emit(uint a, uint lod, uint id, float f) {
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
+    if (any(notEqual(pc.groups, uvec2(0))))
+        i = Groups(pc.groups).group[gl_WorkGroupID.x] * 128u + gl_LocalInvocationIndex;
     if (i >= uint(pc.params.x)) return;
     VegInstance I = inst[i];
     uint a = uint(I.rot_arch_phase.y + 0.5);

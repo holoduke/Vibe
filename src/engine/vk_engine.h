@@ -2,6 +2,7 @@
 
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
+#include "engine/veg_groups.h"
 #include "anim/walk_contact.h"
 
 #include <vulkan/vulkan.h>
@@ -487,6 +488,7 @@ private:
     // raster). On hardware without a separate compute family (e.g. mobile)
     // vk-bootstrap returns a queue from the graphics family — falls back to
     // simply using the graphics queue (no perf gain, no behavior change).
+    PFN_vkCmdDrawMeshTasksIndirectEXT patch_mesh_draw_ = nullptr;
     VkQueue compute_queue_ = VK_NULL_HANDLE;
     uint32_t compute_queue_family_ = 0;
     bool compute_queue_distinct_ = false;  // true iff family != graphics_queue_family_
@@ -3390,6 +3392,8 @@ private:
     VkPipelineLayout veg_layout_ = VK_NULL_HANDLE, veg_cull_layout_ = VK_NULL_HANDLE;
     VkPipeline veg_cull_pipeline_ = VK_NULL_HANDLE, veg_color_pipeline_ = VK_NULL_HANDLE,
                veg_gbuf_pipeline_ = VK_NULL_HANDLE, veg_depth_pipeline_ = VK_NULL_HANDLE, veg_imp_depth_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline veg_card_gbuf_pipeline_ = VK_NULL_HANDLE;
+    VkShaderModule veg_card_gbuf_module_ = VK_NULL_HANDLE;
     VkPipeline veg_mesh_depth_pipeline_ = VK_NULL_HANDLE, veg_mesh_gbuf_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule veg_vert_module_ = VK_NULL_HANDLE, veg_cull_module_ = VK_NULL_HANDLE;
@@ -3466,6 +3470,17 @@ private:
     void init_vegetation_pipelines();
     void build_veg_blas();
     void veg_cut_grass_rings();      // the home tile's lawn mask: a ring of bare soil round every tree's foot (vegetation.cpp, tree_roots.h)
+    static constexpr uint32_t kVegMaxGroups = 4096;
+    static constexpr VkDeviceSize kVegDispatchOffset = kVegMaxGroups * sizeof(veggroups::Box);
+    struct VegGroupSlot {
+        VkBuffer buffer{};
+        VmaAllocation alloc{};
+        VkDeviceAddress address{};
+    } veg_group_slot_[kFrameOverlap]{};
+    VkPipeline veg_groups_pipeline_ = VK_NULL_HANDLE;
+    bool veg_groups_async_ = false, veg_groups_ready_ = false;
+    veggroups::Cache veg_boxes_;
+    void prepare_veg_groups(VkCommandBuffer cmd);
     void cull_vegetation(VkCommandBuffer cmd);
     void draw_vegetation(VkCommandBuffer cmd, bool depth_only);
     void destroy_vegetation();

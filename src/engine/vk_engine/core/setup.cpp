@@ -367,7 +367,28 @@ void VulkanEngine::init_vulkan() {
         log::info("VK_EXT_device_fault not present — device-lost dumps CPU stack only");
     }
 
+    // Experimental patch path. Never make mesh shading a device requirement.
+    VkPhysicalDeviceMeshShaderFeaturesEXT mesh{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT};
+    if (std::getenv("VIBE_PATCH_MESH") && vkb_phys.is_extension_present(VK_EXT_MESH_SHADER_EXTENSION_NAME)) {  // Opt into mesh shading for terrain depth patches on supported devices.
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features.pNext = &mesh;
+        vkGetPhysicalDeviceFeatures2(physical_device_, &features);
+        VkPhysicalDeviceMeshShaderPropertiesEXT limits{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT};
+        VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        props.pNext = &limits;
+        vkGetPhysicalDeviceProperties2(physical_device_, &props);
+        const bool ok = mesh.meshShader && limits.maxMeshWorkGroupInvocations >= 64 &&
+            limits.maxMeshWorkGroupSize[0] >= 64 && limits.maxMeshOutputVertices >= 49 &&
+            limits.maxMeshOutputPrimitives >= 72 && limits.maxMeshWorkGroupCount[0] >= 121 &&
+            limits.maxMeshWorkGroupCount[1] >= 1024 && limits.maxMeshWorkGroupTotalCount >= 121 * 1024;
+        mesh = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT};
+        if (ok) {
+            vkb_phys.enable_extension_if_present(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+            mesh.meshShader = VK_TRUE;
+        }
+    }
     vkb::DeviceBuilder dev_builder{ vkb_phys };
+    if (mesh.meshShader) dev_builder.add_pNext(&mesh);
     if (vrs_supported_) dev_builder.add_pNext(&vrs_feat);
     if (device_fault_supported_) dev_builder.add_pNext(&fault_feat);
     if (anti_lag_supported_) dev_builder.add_pNext(&anti_lag_feat);
@@ -409,6 +430,8 @@ void VulkanEngine::init_vulkan() {
                                            dev_ret.error().message());
     auto vkb_dev = dev_ret.value();
     device_ = vkb_dev.device;
+    patch_mesh_draw_ = mesh.meshShader ? reinterpret_cast<PFN_vkCmdDrawMeshTasksIndirectEXT>(
+        vkGetDeviceProcAddr(device_, "vkCmdDrawMeshTasksIndirectEXT")) : nullptr;
     graphics_queue_ = vkb_dev.get_queue(vkb::QueueType::graphics).value();
     graphics_queue_family_ = vkb_dev.get_queue_index(vkb::QueueType::graphics).value();
     log::infof("vk device created, graphics queue family=%u", graphics_queue_family_);

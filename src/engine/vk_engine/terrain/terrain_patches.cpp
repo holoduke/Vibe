@@ -115,6 +115,7 @@ void VulkanEngine::init_terrain_patches() {
 
         VkDescriptorSetLayoutBinding b[4]{};
         for (uint32_t i = 0; i < 3; ++i) b[i] = { i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+        if (patch_mesh_draw_) b[1].stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
         b[3] = { 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -181,6 +182,26 @@ void VulkanEngine::init_terrain_patches() {
         cfg.vbindings = { b0 };
         cfg.vattrs = { a0, a1 };
         tp_->pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+        if (patch_mesh_draw_ && tp_->cull_pipeline) {
+            static_assert(TerrainPatchState::kN == 64 && TerrainPatchState::kMaxPatches == 1024);
+            VkDescriptorSetLayout sets[] = {scene_desc_set_layout_, tp_->cull_set_layout};
+            VkPushConstantRange range{VK_SHADER_STAGE_MESH_BIT_EXT, 0, sizeof(PushConstants)};
+            VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            layout.setLayoutCount = 2;
+            layout.pSetLayouts = sets;
+            layout.pushConstantRangeCount = 1;
+            layout.pPushConstantRanges = &range;
+            if (vkCreatePipelineLayout(device_, &layout, nullptr, &tp_->mesh_layout) == VK_SUCCESS) {
+                cfg.vert = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_patch.mesh.spv");
+                cfg.mesh_stage = true;
+                cfg.layout = tp_->mesh_layout;
+                if (cfg.vert) {
+                    try { tp_->mesh_pipeline = vkpipe::build_graphics_pipeline(device_, cfg); }
+                    catch (const std::runtime_error&) { log::info("[terrain] mesh pipeline unavailable, using indexed patches"); }
+                    vkDestroyShaderModule(device_, cfg.vert, nullptr);
+                }
+            }
+        }
     }
     log::infof("[terrain] patches: grid %d x %d quads + skirt, %u indices, %s", TerrainPatchState::kN, TerrainPatchState::kN, tp_->index_count,
                tp_->pipeline ? "pipeline built" : "NO pipeline (shader missing)");
@@ -189,6 +210,10 @@ void VulkanEngine::init_terrain_patches() {
 void VulkanEngine::destroy_terrain_patches() {
     if (!tp_) return;
     jobs::wait(tp_->job);                       // (the node boxes being sampled write into tp_)
+    if (tp_->mesh_pipeline) vkDestroyPipeline(device_, tp_->mesh_pipeline, nullptr);
+    if (tp_->mesh_layout) vkDestroyPipelineLayout(device_, tp_->mesh_layout, nullptr);
+    tp_->mesh_pipeline = VK_NULL_HANDLE;
+    tp_->mesh_layout = VK_NULL_HANDLE;
     if (tp_->pipeline) vkDestroyPipeline(device_, tp_->pipeline, nullptr);
     if (tp_->vert) vkDestroyShaderModule(device_, tp_->vert, nullptr);
     if (tp_->index_buf) vmaDestroyBuffer(allocator_, tp_->index_buf, tp_->index_alloc);
@@ -478,7 +503,7 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
         pc.cam = glm::vec4(fv.eye_pos, float(int(occl_mode_ + 0.5f) & 2));      // (last frame's pyramid only: layer 1 is these patches)
         pc.prev_vp = veg_cull_prev_vp_;
-        pc.info = glm::uvec4(S.count, slot * TerrainPatchState::kMaxPatches, S.index_count, slot * 5u);
+        pc.info = glm::uvec4(S.count, slot * TerrainPatchState::kMaxPatches, S.mesh_pipeline ? 121u : S.index_count, slot * 5u);
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
         mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
@@ -497,6 +522,10 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
         mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
         mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+        if (S.mesh_pipeline) {
+            mb.dstStageMask |= VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+            mb.dstAccessMask |= VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        }
         vkCmdPipelineBarrier2(cmd, &dep);
         S.culled = true;
     }
@@ -532,8 +561,6 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
     vkCmdSetViewport(cmd, 0, 1, &vp);
     VkRect2D sc{ {0, 0}, tr_->lr_extent };
     vkCmdSetScissor(cmd, 0, 1, &sc);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
     PushConstants pc{};
     pc.mvp = current_frame_view_.vp;
     pc.model = S.rel_proj;
@@ -551,14 +578,25 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         static_cast<float>(std::clamp(rt_.terrain_raymarch_shadow_steps, 16, 96)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
-    vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-    vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT16);
-    if (S.culled) {
-        vkCmdBindVertexBuffers(cmd, 0, 1, &S.vis_buf, &S.inst_offset);     // (the same slice of the cull's list)
-        vkCmdDrawIndexedIndirect(cmd, S.cmd_buf, VkDeviceSize(slot) * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+    if (S.culled && S.mesh_pipeline) {
+        VkDescriptorSet sets[] = {scene_desc_set_, S.cull_set};
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.mesh_layout, 0, 2, sets, 0, nullptr);
+        pc.grass_params.x = float(slot * TerrainPatchState::kMaxPatches);
+        vkCmdPushConstants(cmd, S.mesh_layout, VK_SHADER_STAGE_MESH_BIT_EXT, 0, sizeof(pc), &pc);
+        patch_mesh_draw_(cmd, S.cmd_buf, slot * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
     } else {
-        vkCmdBindVertexBuffers(cmd, 0, 1, &S.inst_buf, &S.inst_offset);
-        vkCmdDrawIndexed(cmd, S.index_count, S.count, 0, 0, 0);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, S.pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+        vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
+        vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT16);
+        if (S.culled) {
+            vkCmdBindVertexBuffers(cmd, 0, 1, &S.vis_buf, &S.inst_offset);     // (the same slice of the cull's list)
+            vkCmdDrawIndexedIndirect(cmd, S.cmd_buf, VkDeviceSize(slot) * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+        } else {
+            vkCmdBindVertexBuffers(cmd, 0, 1, &S.inst_buf, &S.inst_offset);
+            vkCmdDrawIndexed(cmd, S.index_count, S.count, 0, 0, 0);
+        }
     }
     vkCmdEndRendering(cmd);
     vkinit::transition_image_aspect(cmd, tr_->lr_depth_image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,

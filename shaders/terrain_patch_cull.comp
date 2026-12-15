@@ -61,6 +61,7 @@ void main() {
         uint c = pc.info.w;
         cmd[c] = pc.info.z;          // index count
         cmd[c + 1u] = s_sum[255];    // instance count
-        cmd[c + 2u] = 0u; cmd[c + 3u] = 0u; cmd[c + 4u] = 0u;
+        cmd[c + 2u] = pc.info.z == 121u ? 1u : 0u; // mesh dispatch Z or indexed firstIndex
+        cmd[c + 3u] = 0u; cmd[c + 4u] = 0u;
     }
 }

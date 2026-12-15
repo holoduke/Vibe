@@ -1,0 +1,49 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#ifdef VIBE_GROUP_HIZ
+layout(set=1,binding=4) uniform sampler2DArray u_hiz;
+#include "depth_conv.glsl"
+#include "hiz_test.glsl"
+#endif
+// One conservative box per contiguous range of 128 slots. The async variant
+// never touches depth, live instance buffers or previous-frame resources.
+layout(local_size_x=64) in;
+struct Box { vec4 lo; vec4 hi; };
+layout(buffer_reference,std430,buffer_reference_align=16) readonly buffer Bounds { Box boxes[]; };
+layout(buffer_reference,std430,buffer_reference_align=4) buffer Dispatch {
+    uint count, y, z, group[];
+};
+layout(push_constant) uniform PC {
+    vec4 planes[6];
+    vec4 eyeRange;
+    uvec2 bounds, outputAddress;
+    uint groups;
+#ifdef VIBE_GROUP_HIZ
+    uint mode;
+    mat4 prev_vp;
+#endif
+} pc;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.groups) return;
+    Box b = Bounds(pc.bounds).boxes[i];
+    if (b.lo.w == 0.0) return;
+    vec3 delta = clamp(pc.eyeRange.xyz,b.lo.xyz,b.hi.xyz) - pc.eyeRange.xyz;
+    if (dot(delta,delta) > pc.eyeRange.w * pc.eyeRange.w) return;
+    for (int j=0; j<6; ++j) {
+        vec4 p = pc.planes[j];
+        vec3 farthest = mix(b.lo.xyz,b.hi.xyz,greaterThanEqual(p.xyz,vec3(0)));
+        if (dot(p.xyz,farthest) + p.w < 0.0) return;
+    }
+#ifdef VIBE_GROUP_HIZ
+    // Only the current terrain can occlude a whole group. Leave scattered
+    // or near groups to the original per-instance visibility test.
+    if ((int(pc.mode) & HIZ_TERR) != 0 && dot(delta,delta) > 900.0 &&
+        all(lessThan(b.hi.xyz-b.lo.xyz,vec3(512))) &&
+        hiz_box_hidden(u_hiz,HIZ_TERR,b.lo.xyz,b.hi.xyz,pc.prev_vp,pc.planes,pc.eyeRange.xyz)) return;
+#endif
+    Dispatch dst = Dispatch(pc.outputAddress);
+    uint slot = atomicAdd(dst.count,1u);
+    dst.group[slot] = i;
+}

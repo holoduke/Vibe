@@ -137,6 +137,9 @@ void VulkanEngine::draw(uint32_t img_index) {
     // The frame's camera and every soldier's pose: the TLAS build skins their ray-tracing copies.
     { CPU_SCOPE("poses"); pose_characters_for_frame(); }
 
+    // Both queues must see the same streamed tree set this frame.
+    if (veg_cull_pipeline_ && veg_count_) wv_update(current_frame_view_.eye_pos);
+
     // ---------- Compute queue: per-frame TLAS rebuild ----------
     { CPU_SCOPE("tlas"); submit_tlas_build(frame); }
     hitch_draw_[1] = dz_mark();
@@ -235,7 +238,8 @@ void VulkanEngine::draw(uint32_t img_index) {
             // + COMPUTE: the froxel fog pass ray-queries the TLAS from compute.
             // + AS_BUILD: record_tlas_publish clones the stage TLAS at frame start.
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, frame.tlas_build_done),
+            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+            (veg_groups_async_ ? VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT : 0), frame.tlas_build_done),
     };
     // Signals: present semaphore + the frames-in-flight timeline (next
     // frame's TLAS rebuild waits for this value).
@@ -341,6 +345,7 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
         auto begin_c = vkinit::command_buffer_begin_info(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
         vk_check(vkBeginCommandBuffer(frame.compute_buffer, &begin_c),
                  "vkBeginCommandBuffer compute");
+        if (veg_groups_async_) prepare_veg_groups(frame.compute_buffer);
         rebuild_tlas(frame.compute_buffer);
         vk_check(vkEndCommandBuffer(frame.compute_buffer),
                  "vkEndCommandBuffer compute");
@@ -356,11 +361,9 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
             .pNext = nullptr,
             .semaphore = frame.tlas_build_done,
             .value = 0,
-            // Ensure the AS-build write has completed before the graphics
-            // queue's fragment shader reads the TLAS. The semaphore is
-            // signaled at the AS-build stage; the graphics queue waits at
-            // FRAGMENT_SHADER_BIT.
-            .stageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+            // The indirect header includes transfer writes and compute atomics.
+            .stageMask = veg_groups_async_ ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT :
+                         VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
             .deviceIndex = 0,
         };
         VkSubmitInfo2 csubmit{

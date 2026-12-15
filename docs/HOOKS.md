@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1297 hooks.
+1305 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -174,6 +174,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_GUNFX_SHADOW` | `engine/vk_engine/player/gun_fx.cpp` | VIBE_GUNFX_SHADOW=<n>: the nearest n muzzle lights cast a shadow ray (default 0) | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_HANG_DUMP` | `engine/crash_handler.cpp` | VIBE_HANG_DUMP=<s>: a run still going after <s> seconds logs every thread's stack and ends | Defects of the picture tour, second half (2026-12-10, agent "tourB") |
 | `VIBE_HIZ_OLD` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/terrain/terrain_patches.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_HIZ_SINGLE` | `engine/vk_engine/nature/vegetation.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` | Build one depth level per dispatch. |  |
 | `VIBE_HOME` | `engine/vk_engine/places/tower.cpp` |  | The player's uniform; a held look (2026-12-11, agent "uniform"; protocol 54) |
 | `VIBE_HOT` | `engine/shader_hot.cpp` |  | Build speed (2026-12-03, second round) |
 | `VIBE_HW_SYNC` | `engine/vk_engine/places/highway_furniture.cpp` | VIBE_HW_SYNC=1: chunks made on the frame thread as before (A/B of the stall) | Video memory and RAM, and loading stalls (2026-12-05) |
@@ -197,6 +198,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LIGHTS_NO_CARS` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LIGHTS_NO_PAD` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LIGHTS_NO_WINDOWS` | `engine/vk_engine/render/lights.cpp` |  | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
+| `VIBE_LIGHT_BUDGET` | `engine/vk_engine/core/descriptors.cpp` |  |  |
 | `VIBE_LIGHT_SPRITE_FAR` | `engine/vk_engine/render/lights.cpp` | the band where a light turns into a sprite as seen from the eye (VIBE_LIGHT_SPRITE_FAR=m: its far edge) | Lighting ports: techniques of the reference game's lighting (2026-11-26) |
 | `VIBE_LITE_TERRAIN` | `engine/vk_engine/render/world_render.cpp` | VIBE_LITE_TERRAIN=1: look at the first-start build | First start: shaders compile while you play |
 | `VIBE_LIVE_BUDGET` | `engine/world_sound.cpp` |  | World sound and live engines (2026-11-30) |
@@ -827,6 +829,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PART_IMP_DEBUG` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_PART_IMP_OLD` | `engine/vk_engine/render/part_impostor.cpp` | VIBE_PART_IMP_OLD=1: far cards only for the four lists of before 2026-12-04 | World sound and live engines (2026-11-30) |
 | `VIBE_PART_IMP_PX` | `engine/vk_engine/render/part_impostor.cpp` |  | Cluster LOD (Nanite-style) - rocks |
+| `VIBE_PATCH_MESH` | `engine/vk_engine/core/setup.cpp` | Opt into mesh shading for terrain depth patches on supported devices. |  |
 | `VIBE_PEBBLE_QUALITY` | `engine/vk_engine/vehicles/pebbles.cpp` | VIBE_PEBBLE_QUALITY=<0..3>: wins over the setting | Pebbles off the wheels (2026-12-13, agent "pebbles") |
 | `VIBE_PEOPLE_CAPS_DEBUG` | `engine/vk_engine/people/people_caps.cpp` |  | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
 | `VIBE_PEOPLE_CAPS_MAX` | `engine/vk_engine/people/people_caps.cpp` | VIBE_PEOPLE_CAPS_MAX=<n>: at most n people (default and most pk::kPeople) - to weigh the cost | People's light: patches, contact shade, clothes through limbs (2026-12-07, agent "plight") |
@@ -1281,16 +1284,21 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TYRES_OLD` | `engine/vk_engine/places/tyre_walls.cpp` | VIBE_TYRES_OLD=1: the race track's tyre walls as the old solid pieces (no loose tyres) | Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2") |
 | `VIBE_TYRE_BRUSH` | `engine/tyre_brush.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
 | `VIBE_TYRE_OLD` | `engine/tyre_brush.cpp` |  | The brush tyre and the stability helper (2026-12-04; the default since round 4) |
+| `VIBE_VEG_ASYNC` | `engine/vk_engine/nature/vegetation.cpp` | Schedule group culling on a separate compute family when available. |  |
 | `VIBE_VEG_DENSE_ROOTS` | `engine/veg_lod.h` |  |  |
 | `VIBE_VEG_DENSE_TUBES` | `engine/eztree.cpp` |  |  |
 | `VIBE_VEG_FORCE_LOD` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
 | `VIBE_VEG_LOD_COLOURS` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
+| `VIBE_VEG_NO_EARLY` | `engine/vk_engine/nature/vegetation.cpp` |  |  |
 | `VIBE_VEG_NO_EQ` | `engine/vk_engine/nature/vegetation.cpp` |  | Levels of detail and shader builds |
 | `VIBE_VEG_NO_FADE` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
+| `VIBE_VEG_NO_GROUPS` | `engine/vk_engine/nature/vegetation.cpp` | Use direct, per-instance vegetation culling. |  |
 | `VIBE_VEG_NO_HOME_REACH` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
 | `VIBE_VEG_NO_ORDER` | `engine/vk_engine/nature/vegetation.cpp` |  |  |
+| `VIBE_VEG_NO_VOTE` | `engine/vk_engine/nature/vegetation.cpp` | Use one atomic per visible instance. |  |
 | `VIBE_VEG_OLD_BUCKETS` | `engine/veg_lod.h` | VIBE_VEG_OLD_BUCKETS=7: the seven ranges of the first round - without the two under the coarsest mesh | Levels of detail and shader builds |
 | `VIBE_VEG_PLACE_OLD` | `engine/world_props.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
+| `VIBE_VEG_RT_NO_MEDIUM` | `engine/vk_engine/render/rt.cpp` |  |  |
 | `VIBE_VEG_RT_OLD_PICK` | `engine/vk_engine/render/rt.cpp` | VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_VEG_TRI_PX` | `engine/vk_engine/nature/vegetation.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_VK_13` | `engine/vk_engine/core/setup.cpp` |  | Build setup: a daily build and a ship build; Vulkan 1.4 (2026-12-03) |

@@ -48,6 +48,8 @@ struct VulkanEngine::TerrainPatchState {
     VkDeviceSize   inst_offset = 0;
     uint32_t       count       = 0;
 
+    VkPipeline mesh_pipeline = VK_NULL_HANDLE;
+    VkPipelineLayout mesh_layout = VK_NULL_HANDLE;
     VkShaderModule vert     = VK_NULL_HANDLE;
     VkPipeline     pipeline = VK_NULL_HANDLE;      // depth only
 

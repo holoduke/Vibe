@@ -109,7 +109,7 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
     VkPipelineShaderStageCreateInfo stages[4]{};
     uint32_t stage_count = 0;
     stages[stage_count].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[stage_count].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[stage_count].stage = cfg.mesh_stage ? VK_SHADER_STAGE_MESH_BIT_EXT : VK_SHADER_STAGE_VERTEX_BIT;
     stages[stage_count].module = cfg.vert;
     stages[stage_count].pName = "main";
     ++stage_count;
@@ -313,8 +313,8 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &rendering, .flags = 0,
         .stageCount = stage_count, .pStages = stages,
-        .pVertexInputState = &vi,
-        .pInputAssemblyState = &ia,
+        .pVertexInputState = cfg.mesh_stage ? nullptr : &vi,
+        .pInputAssemblyState = cfg.mesh_stage ? nullptr : &ia,
         .pTessellationState = use_tess ? &tess : nullptr,
         .pViewportState = &vp,
         .pRasterizationState = &rs,

@@ -68,6 +68,27 @@ bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, o
     return true;
 }
 
+// Only decimate direct visibility inside a uniformly clear, stationary
+// canopy. The enclosing history test alternates every four phases.
+bool lv_clear_patch(ivec2 px, vec3 world, vec3 normal) {
+    vec4 clip = pc.prev_vp * vec4(world, 1.0);
+    vec2 prev = (clip.xy / clip.w * .5 + .5) * scene.viewport.xy;
+    if (length(prev - (vec2(px) + .5)) > .45) return false;
+    bool set1 = (scene.lp_flags.x & kLvSet1) != 0;
+    ivec2 base = px & ~ivec2(1);
+    if (any(greaterThanEqual(base + 1, ivec2(scene.viewport.xy)))) return false;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 q = base + ivec2(i & 1, i >> 1);
+        vec4 a = set1 ? imageLoad(u_lv_a0, q) : imageLoad(u_lv_a1, q);
+        vec4 b = set1 ? imageLoad(u_lv_b0, q) : imageLoad(u_lv_b1, q);
+        vec4 k = set1 ? imageLoad(u_lv_k0, q) : imageLoad(u_lv_k1, q);
+        if (lv_stamp_frame(k.y) != ((scene.rt_flags.w - 1) & 63) || lv_stamp_age(k.y) > 3.0 ||
+            abs(k.x - clip.w) > .003 * clip.w || dot(normal, lv_unoct(k.zw)) < .98 ||
+            a.x != 0.0 || a.y != 1.0 || any(notEqual(a.zw,vec2(1))) || b.w < 59000.) return false;
+    }
+    return true;
+}
+
 void lv_store(bool quarter, ivec2 px, vec4 a, vec4 b, vec4 k) {
     if (quarter) { imageStore(u_lv_raw_a, lv_sample_xy(px), a); imageStore(u_lv_raw_b, lv_sample_xy(px), b); imageStore(u_lv_raw_k, lv_sample_xy(px), k); }
     else         { imageStore(u_lv_a0, px, a);    imageStore(u_lv_b0, px, b); }
@@ -117,7 +138,10 @@ void main() {
         (ndl_raw > 0.04 || leafy || ((material_id == 4 || material_id == 9) && ndl_raw > -0.2)))      // (skin, hair: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
     {
         bool reuse_clear = stable && lastA.x == 0.0 && lastB.w >= 59000.0;
-        dl_sun_trace(S, ndl_raw, reuse_clear, shadow, sun_tint);
+        bool coarse = reuse_clear && (int(scene.render_budget.z) & 16) != 0 &&
+                      S.cam_dist > 180.0 && lv_clear_patch(px, world_pos, N);
+        if (coarse) shadow = 0.0;
+        else dl_sun_trace(S, ndl_raw, reuse_clear, shadow, sun_tint);
     }
 
     float ao = 1.0;

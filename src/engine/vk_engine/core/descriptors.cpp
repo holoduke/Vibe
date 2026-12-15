@@ -682,6 +682,11 @@ void VulkanEngine::init_descriptors() {
         .pNext = &lfi, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT,
         .bindingCount = uint32_t(all_bindings.size()), .pBindings = all_bindings.data(),
     };
+    if (patch_mesh_draw_) {
+        // The mesh variant includes exactly the same terrain height code as the vertex path.
+        for (auto& b : all_bindings)
+            if (b.stageFlags & VK_SHADER_STAGE_VERTEX_BIT) b.stageFlags |= VK_SHADER_STAGE_MESH_BIT_EXT;
+    }
     if (!scene_desc_set_layout_)
     vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr,
                                          &scene_desc_set_layout_),
@@ -1489,7 +1494,7 @@ void VulkanEngine::update_scene_ubo() {
     // scene slots, never indices in the light tree (those reorder every frame).
     static const int budget_mask = [] {
         const char* e = std::getenv("VIBE_LIGHT_BUDGET");
-        return e ? std::clamp(std::atoi(e), 0, 15) : 7;
+        return e ? std::clamp(std::atoi(e), 0, 31) : 7;
     }();
     int budget = rt_.adaptive_lighting ? budget_mask : 0;
     const bool continuous = prev_view_proj_valid_ && frame_number_ > 0 && previous_budget_frame_ == frame_number_ - 1;

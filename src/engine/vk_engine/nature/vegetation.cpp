@@ -254,6 +254,7 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
         vis_base += veg_cluster_count_;
     }
     veg_count_ = uint32_t(veg_inst_cpu_.size());
+    veg_boxes_.reset();
     veg_rt_valid_ = false;
     veg_vis_capacity_ = std::max(vis_base, 1u);
 
@@ -340,7 +341,15 @@ void VulkanEngine::init_vegetation_pipelines() {
     if (!veg_set_layout_) return;
     const std::string sd = VIBE_SHADER_DIR;
     veg_vert_module_ = vkpipe::load_shader_module(device_, sd + "/veg.vert.spv");
-    veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_cull.comp.spv");
+    VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+    props.pNext = &sub;
+    vkGetPhysicalDeviceProperties2(physical_device_, &props);
+    constexpr VkSubgroupFeatureFlags ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT;
+    const bool vote = (sub.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (sub.supportedOperations & ops) == ops &&
+                      !std::getenv("VIBE_VEG_NO_VOTE");  // Use one atomic per visible instance.
+    if (vote) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_vote.comp.spv");
+    if (!veg_cull_module_) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_cull.comp.spv");
 
     VkPushConstantRange pc{};
     pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
@@ -354,7 +363,7 @@ void VulkanEngine::init_vegetation_pipelines() {
     plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pc;
     vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &veg_layout_), "veg layout");
 
-    VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 224 };
+    VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 240 };
     VkPipelineLayoutCreateInfo cplci = plci;
     cplci.pPushConstantRanges = &cpc;
     vk_check(vkCreatePipelineLayout(device_, &cplci, nullptr, &veg_cull_layout_), "veg cull layout");
@@ -368,6 +377,33 @@ void VulkanEngine::init_vegetation_pipelines() {
     vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_cull_pipeline_),
              "veg cull pipeline");
 
+    if (!std::getenv("VIBE_VEG_NO_GROUPS")) {  // Use direct, per-instance vegetation culling.
+        veg_groups_async_ = compute_queue_distinct_ && std::getenv("VIBE_VEG_ASYNC");  // Schedule group culling on a separate compute family when available.
+        cci.stage.module = vkpipe::load_shader_module(device_, sd + (veg_groups_async_ ? "/veg_groups.comp.spv" : "/veg_groups_hiz.comp.spv"));
+        if (cci.stage.module) {
+            const auto result = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_groups_pipeline_);
+            vkDestroyShaderModule(device_, cci.stage.module, nullptr);
+            if (result != VK_SUCCESS) veg_groups_pipeline_ = VK_NULL_HANDLE;
+        }
+        if (veg_groups_pipeline_) {
+            VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bi.size = kVegDispatchOffset + sizeof(VkDispatchIndirectCommand) + sizeof(uint32_t) * kVegMaxGroups;
+            bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+            const uint32_t families[] = {graphics_queue_family_, compute_queue_family_};
+            if (veg_groups_async_) {
+                bi.sharingMode = VK_SHARING_MODE_CONCURRENT;
+                bi.queueFamilyIndexCount = 2;
+                bi.pQueueFamilyIndices = families;
+            }
+            VmaAllocationCreateInfo alloc{};
+            alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+            for (auto& slot : veg_group_slot_) {
+                vk_check(vmaCreateBuffer(allocator_, &bi, &alloc, &slot.buffer, &slot.alloc, nullptr), "vegetation group buffer");
+                slot.address = buffer_device_address(device_, slot.buffer);
+            }
+        }
+    }
     vkpipe::GraphicsPipelineConfig cfg{};
     cfg.vert = veg_vert_module_;
     cfg.frag = frag_module_;
@@ -411,6 +447,11 @@ void VulkanEngine::init_vegetation_pipelines() {
             color.depth_write = false;
             vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_mesh_depth_pipeline_);
             vkpipe::build_graphics_pipeline_startup(device_, color, &veg_mesh_gbuf_pipeline_);
+            veg_card_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_card_gbuf.frag.spv");
+            if (veg_card_gbuf_module_) {
+                color.frag = veg_card_gbuf_module_;
+                vkpipe::build_graphics_pipeline_startup(device_, color, &veg_card_gbuf_pipeline_);
+            }
         }
     }
     // The far cards write the baked tree's own depth: their own pre-pass shader.
@@ -419,9 +460,71 @@ void VulkanEngine::init_vegetation_pipelines() {
     log::info("[veg] cull + draw pipelines built");
 }
 
+// Per-frame buffers are reused only after the slot fence. The optional
+// compute queue reads a snapshot of the boxes, never the live instance pool.
+void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
+    veg_groups_ready_ = false;
+    if (!veg_groups_pipeline_) return;
+    const uint32_t count = veg_cluster_count_ ? veg_cluster_first_ : veg_count_;
+    const uint32_t n = (count + veggroups::width - 1) / veggroups::width;
+    if (!n || n > kVegMaxGroups) return; // oversized editor scenes retain direct culling
+    auto& slot = veg_group_slot_[frame_number_ % kFrameOverlap];
+    if (!slot.buffer) return;
+    veg_boxes_.refresh(count, [&](veggroups::Box& box, uint32_t i) {
+        const auto& v = veg_inst_cpu_[i];
+        if (v.pos_scale.w <= 0.f) return;
+        const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y + .5f)];
+        box.add(v.pos_scale, arch.height, arch.radius, v.rot_arch_phase.w);
+    });
+    const VkDeviceSize box_bytes = n * sizeof(veggroups::Box);
+    const auto* data = reinterpret_cast<const uint8_t*>(veg_boxes_.boxes.data());
+    for (VkDeviceSize offset = 0; offset < box_bytes; offset += 65536)
+        vkCmdUpdateBuffer(cmd, slot.buffer, offset, std::min<VkDeviceSize>(65536, box_bytes - offset), data + offset);
+    const VkDispatchIndirectCommand empty{0,1,1};
+    vkCmdUpdateBuffer(cmd, slot.buffer, kVegDispatchOffset, sizeof(empty), &empty);
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &mb;
+    vkCmdPipelineBarrier2(cmd, &dep);
+    struct {
+        glm::vec4 planes[6], eye_range;
+        VkDeviceAddress bounds, output;
+        uint32_t count, mode, pad[2];
+        glm::mat4 prev_vp;
+    } pc{};
+    static_assert(offsetof(decltype(pc), count) == 128);
+    for (int i = 0; i < 6; ++i) pc.planes[i] = current_frame_view_.frustum.planes[i];
+    pc.eye_range = glm::vec4(current_frame_view_.eye_pos, std::min(object_far_, rt_.tree_draw_distance));
+    pc.bounds = slot.address;
+    pc.output = slot.address + kVegDispatchOffset;
+    pc.count = n;
+    static_assert(offsetof(decltype(pc), prev_vp) == 144);
+    if (!veg_groups_async_) {
+        pc.mode = uint32_t(occl_mode_ + .5f);
+        pc.prev_vp = veg_cull_prev_vp_;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_layout_, 1, 1, &veg_set_, 0, nullptr);
+    }
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_groups_pipeline_);
+    vkCmdPushConstants(cmd, veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+    vkCmdDispatch(cmd, (n + 63) / 64, 1, 1);
+    if (!veg_groups_async_) {
+        mb.srcStageMask |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        mb.srcAccessMask |= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        mb.dstStageMask |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
+        mb.dstAccessMask |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+        vkCmdPipelineBarrier2(cmd, &dep);
+    }
+    veg_groups_ready_ = true;
+}
+
 void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     if (!veg_cull_pipeline_ || veg_count_ == 0) return;
-    wv_update(current_frame_view_.eye_pos);          // the world's trees around the camera (veg_stream.cpp)
+    if (!veg_groups_async_) prepare_veg_groups(cmd);
     // Previous frame's indirect / vertex reads must be done before reset.
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -444,7 +547,10 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
-    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; } pc{};
+    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; } pc{};
+    static_assert(offsetof(decltype(pc), groups) == 224);
+    const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
+    if (veg_groups_ready_) pc.groups = group_slot.address + kVegDispatchOffset;
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
     //  as the streamed woods count it - veg_stream.cpp eye_h - for the trees' reach)
     pc.lod2 = glm::vec4(veg_tri_budget(), float(veglod::hook_force_lod() + 1),
@@ -527,7 +633,8 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_cull_layout_, 1, 1, &veg_set_, 0, nullptr);
     vkCmdPushConstants(cmd, veg_cull_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    vkCmdDispatch(cmd, (regular + 127) / 128, 1, 1);
+    if (veg_groups_ready_) vkCmdDispatchIndirect(cmd, group_slot.buffer, kVegDispatchOffset);
+    else vkCmdDispatch(cmd, (regular + 127) / 128, 1, 1);
 
     mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
@@ -585,9 +692,12 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
             for (int l = 0; l < kVegDrawLods; ++l) {
                 if (veglod::hook_skip() & (depth_only ? 64u : l == kVegDrawLods - 1 ? 32u : 16u)) continue;
                 if (count_levels) prims::prim_switch(cmd, prims::kVeg, l);
-                if (l == kVegDrawLods - 1)
-                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      depth_only && veg_imp_depth_pipeline_ ? veg_imp_depth_pipeline_ : p);
+                if (l == kVegDrawLods - 1) {
+                    VkPipeline card = p;
+                    if (depth_only && veg_imp_depth_pipeline_) card = veg_imp_depth_pipeline_;
+                    if (!depth_only && early && veg_card_gbuf_pipeline_) card = veg_card_gbuf_pipeline_;
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, card);
+                }
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
             }
@@ -706,7 +816,7 @@ void VulkanEngine::destroy_vegetation() {
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
     }
     veg_blas_.clear();
-    for (VkPipeline* p : { &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_ })
+    for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_ })
         if (*p) { vkDestroyPipeline(device_, *p, nullptr); *p = VK_NULL_HANDLE; }
     if (veg_layout_) vkDestroyPipelineLayout(device_, veg_layout_, nullptr);
     if (veg_cull_layout_) vkDestroyPipelineLayout(device_, veg_cull_layout_, nullptr);
@@ -714,12 +824,15 @@ void VulkanEngine::destroy_vegetation() {
     destroy_veg_hiz();
     destroy_veg_hiz_pipeline();
     if (veg_fade_buf_) { vmaDestroyBuffer(allocator_, veg_fade_buf_, veg_fade_alloc_); veg_fade_buf_ = VK_NULL_HANDLE; }
-    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_ })
+    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_ })
         if (*m) { vkDestroyShaderModule(device_, *m, nullptr); *m = VK_NULL_HANDLE; }
     if (veg_pool_) vkDestroyDescriptorPool(device_, veg_pool_, nullptr);
     if (veg_set_layout_) vkDestroyDescriptorSetLayout(device_, veg_set_layout_, nullptr);
     veg_pool_ = VK_NULL_HANDLE; veg_set_layout_ = VK_NULL_HANDLE;
     auto kill = [&](VkBuffer& b, VmaAllocation& a) { if (b) vmaDestroyBuffer(allocator_, b, a); b = VK_NULL_HANDLE; };
+    for (auto& slot : veg_group_slot_) { kill(slot.buffer, slot.alloc); slot = {}; }
+    veg_groups_ready_ = veg_groups_async_ = false;
+    veg_boxes_.reset();
     kill(veg_inst_buf_, veg_inst_alloc_);
     veg_inst_mapped_ = nullptr;
     kill(veg_vis_buf_, veg_vis_alloc_);
@@ -862,13 +975,14 @@ void VulkanEngine::create_veg_hiz() {
 
     // Build pipeline (once) + per-mip descriptor sets.
     if (!veg_hiz_pipeline_) {
-        VkDescriptorSetLayoutBinding hb[3]{};
+        VkDescriptorSetLayoutBinding hb[4]{};
         hb[0] = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         hb[1] = { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         hb[2] = { 2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 3; lci.pBindings = hb;
+        hb[3] = { 3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+        lci.bindingCount = 4; lci.pBindings = hb;
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &veg_hiz_set_layout_), "hiz set layout");
         VkPushConstantRange pr{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 16 };
         VkPipelineLayoutCreateInfo plci{};
@@ -887,7 +1001,7 @@ void VulkanEngine::create_veg_hiz() {
         vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_hiz_pipeline_), "hiz pipeline");
     }
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, uint32_t(2 * kVegHizMaxMips) },
-                                   { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, uint32_t(4 * kVegHizMaxMips) } };     // (two layers)
+                                   { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, uint32_t(6 * kVegHizMaxMips) } };     // (two layers)
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = 2 * kVegHizMaxMips; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -900,15 +1014,17 @@ void VulkanEngine::create_veg_hiz() {
         VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_copy_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
-        VkWriteDescriptorSet w[3]{};
-        for (int k = 0; k < 3; ++k) {
+        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
+        VkWriteDescriptorSet w[4]{};
+        for (int k = 0; k < 4; ++k) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = veg_hiz_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
         }
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di0;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[1].pImageInfo = &di1;
         w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[2].pImageInfo = &di2;
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[3].pImageInfo = &di3;
+        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
     }
     // Layer 1's sets: the patch depth goes into binding 0 when it is there (build_terrain_hiz).
     for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
@@ -919,15 +1035,17 @@ void VulkanEngine::create_veg_hiz() {
         VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_copy_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
-        VkWriteDescriptorSet w[3]{};
-        for (int k = 0; k < 3; ++k) {
+        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
+        VkWriteDescriptorSet w[4]{};
+        for (int k = 0; k < 4; ++k) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = veg_hiz_t_sets_[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
         }
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di0;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[1].pImageInfo = &di1;
         w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[2].pImageInfo = &di2;
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[3].pImageInfo = &di3;
+        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
     }
     veg_hiz_t_src_ = VK_NULL_HANDLE;
     veg_hiz_terrain_ok_ = false;
@@ -1001,13 +1119,16 @@ void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd) {
     uint32_t sw = render_extent_.width, sh = render_extent_.height;
     for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
         uint32_t dw = std::max(1u, veg_hiz_w_ >> m), dh = std::max(1u, veg_hiz_h_ >> m);
-        int32_t info[4] = { m == 0 ? 1 : 0, int32_t(sw), int32_t(sh), 0 };
+        static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
+        const bool pair = fuse && m + 1 < veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
+        int32_t info[4] = { m == 0 ? 1 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_layout_, 0, 1,
                                 &veg_hiz_sets_[m], 0, nullptr);
         vkCmdPushConstants(cmd, veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;
+        if (pair) { ++m; sw /= 2; sh /= 2; }
     }
     veg_hiz_ready_ = true;
 }
@@ -1072,13 +1193,16 @@ void VulkanEngine::build_terrain_hiz(VkCommandBuffer cmd) {
     uint32_t sw = render_extent_.width, sh = render_extent_.height;
     for (uint32_t m = 0; m < veg_hiz_mips_; ++m) {
         uint32_t dw = std::max(1u, veg_hiz_w_ >> m), dh = std::max(1u, veg_hiz_h_ >> m);
-        int32_t info[4] = { m == 0 ? 2 : 0, int32_t(sw), int32_t(sh), 0 };
+        static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
+        const bool pair = fuse && m + 1 < veg_hiz_mips_ && ((dw | dh) & 1u) == 0;
+        int32_t info[4] = { m == 0 ? 2 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_layout_, 0, 1,
                                 &veg_hiz_t_sets_[m], 0, nullptr);
         vkCmdPushConstants(cmd, veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;
+        if (pair) { ++m; sw /= 2; sh /= 2; }
     }
     veg_hiz_terrain_ok_ = true;
     occl_mode_ = float(int(occl_mode_ + 0.5f) | 4);
@@ -1151,6 +1275,7 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
     if (jet_debris_.size() > 400) jet_debris_.erase(jet_debris_.begin(), jet_debris_.begin() + (jet_debris_.size() - 400));
     size_t cols = !physics_ ? 0 : physics_->remove_compound_boxes_at(trunks.data(), trunks.size(), 0.8f) +
                                   physics_->static_remove_at(PhysicsWorld::kStaticVegetation, trunks.data(), trunks.size(), 0.8f);      // (the static world by cell: physics_world.h)
+    veg_boxes_.reset();
     veg_rt_valid_ = false;          // re-pick the RT tree set (destroyed ones drop out)
     log::infof("[veg] blast at (%.0f, %.0f, %.0f) r %.0f m: %d trees/bushes destroyed, %zu colliders removed",
                pos.x, pos.y, pos.z, radius, n_trees, cols);

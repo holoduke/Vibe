@@ -861,12 +861,15 @@ void VulkanEngine::build_shadow_pyramid(VkCommandBuffer cmd) {
     uint32_t sw = uint32_t(sun_->shadow_dim), sh = uint32_t(sun_->shadow_dim);
     for (uint32_t m = 0; m < S.spyr_mips; ++m) {
         const uint32_t dw = std::max(1u, S.spyr_w >> m), dh = std::max(1u, S.spyr_h >> m);
-        int32_t info[4] = { m == 0 ? 3 : 0, int32_t(sw), int32_t(sh), 0 };
+        static const bool fuse = !std::getenv("VIBE_HIZ_SINGLE");  // Build one depth level per dispatch.
+        const bool pair = fuse && m + 1 < S.spyr_mips && ((dw | dh) & 1u) == 0;
+        int32_t info[4] = { m == 0 ? 3 : 0, int32_t(sw), int32_t(sh), int32_t(pair) };
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, veg_hiz_layout_, 0, 1, &S.spyr_set[m], 0, nullptr);
         vkCmdPushConstants(cmd, veg_hiz_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, 16, info);
         vkCmdDispatch(cmd, (dw + 7) / 8, (dh + 7) / 8, 1);
         vkCmdPipelineBarrier2(cmd, &dep);
         sw = dw; sh = dh;
+        if (pair) { ++m; sw /= 2; sh /= 2; }
     }
     S.spyr_vp = sun_->shadow_light_vp;
     S.spyr_frame = frame_number_;
@@ -931,7 +934,7 @@ void VulkanEngine::shadow_pyramid_prepare() {
     });
     // The build's sets (hiz_build.comp's layout, vegetation.cpp): level 0 reads the map itself.
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, PartCullState::kSpyrMaxMips },
-                                   { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 * PartCullState::kSpyrMaxMips } };
+                                   { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * PartCullState::kSpyrMaxMips } };
     VkDescriptorPoolCreateInfo pci{};
     pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     pci.maxSets = PartCullState::kSpyrMaxMips; pci.poolSizeCount = 2; pci.pPoolSizes = ps;
@@ -944,15 +947,17 @@ void VulkanEngine::shadow_pyramid_prepare() {
         VkDescriptorImageInfo di0{ veg_hiz_sampler_, sun_->shadow_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo di1{ VK_NULL_HANDLE, S.spyr_mip[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di2{ VK_NULL_HANDLE, S.spyr_mip[m], VK_IMAGE_LAYOUT_GENERAL };
-        VkWriteDescriptorSet w[3]{};
-        for (int k = 0; k < 3; ++k) {
+        VkDescriptorImageInfo di3{ VK_NULL_HANDLE, S.spyr_mip[m + 1 < S.spyr_mips ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
+        VkWriteDescriptorSet w[4]{};
+        for (int k = 0; k < 4; ++k) {
             w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = S.spyr_set[m]; w[k].dstBinding = uint32_t(k); w[k].descriptorCount = 1;
         }
         w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[0].pImageInfo = &di0;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[1].pImageInfo = &di1;
         w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[2].pImageInfo = &di2;
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+        w[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;          w[3].pImageInfo = &di3;
+        vkUpdateDescriptorSets(device_, 4, w, 0, nullptr);
     }
     S.spyr_src = sun_->shadow_view;
     S.spyr_dim = sun_->shadow_dim;

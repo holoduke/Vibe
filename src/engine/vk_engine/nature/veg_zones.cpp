@@ -345,6 +345,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
         w[i].pBufferInfo = &bi[i];
     }
     vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+    veg_boxes_.reset();
     veg_rt_valid_ = false;                      // re-pick the ray-traced tree set
     wv_reset();                                 // the pool is empty again: every cell re-applies
     rebind_cluster_instance_buffers();          // the clustered rocks read the same (re-made) buffers

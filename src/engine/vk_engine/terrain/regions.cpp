@@ -731,6 +731,7 @@ void VulkanEngine::regions_refresh_home() {
     }
     if (moved) {
         if (gpu) vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, sizeof(VegInstance) * n);
+        veg_boxes_.reset();
         veg_rt_valid_ = false;
     }
     if (local)

@@ -1,4 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
+#include "engine/veg_groups.h"
+#include <array>
+#include <algorithm>
 #include "engine/render_budget.h"
 #include "engine/render_graph.h"
 #include "engine/terrain_acceleration.h"
@@ -117,4 +120,61 @@ TEST_CASE("Medium canopy proxy has distance and pixel hysteresis", "[renderer]")
     REQUIRE(canopy_level(0, 1, 80, 65, true) == 0);
     REQUIRE(canopy_level(0, 1, 96, 72, true) == 0);
     REQUIRE(canopy_level(2, 1, 96, 60, true) == 2);
+}
+
+TEST_CASE("Patch meshlets cover the indexed grid and skirt with matching winding", "[renderer]") {
+    const auto indices = tpnodes::grid_indices<64>();
+    using Triangle = std::array<uint16_t,3>;
+    std::vector<Triangle> expected, actual;
+    for (size_t i = 0; i < indices.size(); i += 3)
+        expected.push_back({indices[i], indices[i+1], indices[i+2]});
+    for (int tile = 0; tile < 121; ++tile) {
+        auto vertex = [&](int lane) {
+            REQUIRE(lane < 49);
+            const int x = tile % 11 * 6 + lane % 7;
+            const int y = tile / 11 * 6 + lane / 7;
+            return uint16_t(y * 67 + x);
+        };
+        for (int q = 0; q < 36; ++q) {
+            const int a = q + q / 6;
+            actual.push_back({vertex(a),vertex(a+7),vertex(a+1)});
+            actual.push_back({vertex(a+1),vertex(a+7),vertex(a+8)});
+        }
+    }
+    std::sort(expected.begin(),expected.end());
+    std::sort(actual.begin(),actual.end());
+    REQUIRE((expected == actual));
+}
+
+TEST_CASE("Vegetation bounds include stretched crowns at every growth factor", "[renderer]") {
+    veggroups::Cache cache;
+    int calls = 0;
+    bool alive = true;
+    auto add = [&](veggroups::Box& b, uint32_t i) {
+        ++calls;
+        if (i == 128 && alive) b.add({1,2,-3,2}, 24, 5, 1.75f);
+    };
+    cache.refresh(129,add);
+    REQUIRE(cache.boxes.size() == 2);
+    REQUIRE(cache.boxes[0].lo.w == 0.f);
+    auto b = cache.boxes[1];
+    REQUIRE(b.lo.w == 1.f);
+    for (int i = 0; i <= 35; ++i) {
+        float g = 1.f + .01f*i;
+        const float radius = 5.f*2*1.75f*g + .6f;
+        const glm::vec3 centre(1,2+24*1.75f*g,-3);
+        REQUIRE(glm::all(glm::lessThanEqual(glm::vec3(b.lo), centre-radius)));
+        REQUIRE(glm::all(glm::greaterThanEqual(glm::vec3(b.hi), centre+radius)));
+    }
+    calls = 0;
+    cache.refresh(129,add);
+    REQUIRE(calls == 0);
+    alive = false;
+    cache.touch(128);
+    cache.refresh(129,add);
+    REQUIRE(calls == 1);
+    REQUIRE(cache.boxes[1].lo.w == 0.f);
+    cache.reset();
+    cache.refresh(129,add);
+    REQUIRE(calls == 130);
 }
