@@ -1,0 +1,94 @@
+# Lighting performance audit
+
+15 December 2026, baseline 9ab2b497. The [forest audit](FOREST_PERFORMANCE.md) covers geometry. This pass targets temporary storage, visibility classification and repeated bounce-light lookups. Build the executable and shaders together because the scratch image dimensions and their addressing changed together.
+
+## What changes
+
+In quarter-rate mode the sun and ambient occlusion passes already trace a different pixel in each 2×2 block every frame. The join uses surface depth, normals and reprojected history. The lamp pass shares a light selection, then evaluates visibility at the receiving pixel. The new layout keeps all six history images at full internal resolution. Only the three raw sample images, lamp selection and sprite sum use half width and half height rounded up. Reprojection, temporal stamps, distance tests and lighting weights stay in full pixel coordinates.
+
+| Internal render size | Five scratch images before | After | Saved |
+|---|---:|---:|---:|
+| 960×540 | 23.7 MiB | 5.9 MiB | 17.8 MiB |
+| 1920×1080 | 94.9 MiB | 23.7 MiB | 71.2 MiB |
+| 2560×1440 | 168.8 MiB | 42.2 MiB | 126.6 MiB |
+| 3840×2160 | 379.7 MiB | 94.9 MiB | 284.8 MiB |
+
+These are texel payloads at 48 bytes per sample, excluding allocation padding. For 1080p output at 0.5 render scale use the first row. Full-rate mode does not allocate these five images.
+
+The tile classifier stops at its first eligible pixel. The ray pass already checks each sampled normal, leaf and skin before casting a shadow ray. This removes a normal texture read and the search for sun-facing surfaces across backlit tiles. The tile list allocation now follows the active tile size. Ray Reconstruction skips a world-space noise calculation whose result was immediately overwritten.
+
+Terrain and objects share irradiance cache code. The revised lookup computes the grid position once and skips retrying the same cell when jitter lands in the centre cell. It keeps the original fine, 4× and 16× search order and the early convergence and refresh rules. Stores reuse quantized values across all three scales.
+
+## Evidence and limits
+
+An isolated Vulkan compute comparison on Apple M3 Pro used 1,048,576 synthetic inputs, varying view distance, normals, jitter, leaf bias and coarse fallback. Both shader versions received identical synthetic cache responses keyed by the hash. There were zero mismatches in the selected results, failure reasons, coarse flags or store keys. Probe requests fell from 2,626,085 to 2,191,834. The actual hit distribution, hardware memory traffic and frame times depend on the scene. The full ray-tracing path and visual output still need testing on the target GPU.
+
+The [previous visibility measurements](ARCHITECTURE.md#L5018) already showed substantial savings from quarter-rate tracing in forests. The [earlier static shadow cache experiment](ARCHITECTURE.md#L2325) found little gain as the sun moved. Keep the existing shadow resolution and ray budgets until the following tests identify a limiting pass.
+
+## Next measurements
+
+Run the same views on both builds with a warmed shader cache and only one game instance. Use distinct tags for the baseline and revised builds.
+
+```sh
+bash tools/perf/views.sh lighting "forest field station hwn"
+SWEEP=120 bash tools/perf/views.sh rays "forest station hwn" VIBE_PROF_SWEEP_ONLY=light
+SWEEP=120 bash tools/perf/views.sh bounce "forest field" VIBE_PROF_SWEEP_ONLY=cache
+bash tools/perf/views.sh full "forest station" VIBE_LV_QUARTER=0 VIBE_LV_TILES=1
+bash tools/perf/views.sh lamps "hwn station" VIBE_LV_LAMPS=0
+```
+
+Compare total GPU time, light_vis, deferred_lighting_main and ground time across repeated runs. Test a slow canopy pan, sudden sky changes and a moving vehicle at night. Check odd internal resolutions and mode switches. Compare Ray Reconstruction and FSR independently.
+
+1. If forest visibility dominates, compare the existing adaptive canopy setting with exact leaf testing. Check winter branches and moving shadow edges before changing defaults.
+2. If bounce rays dominate while travelling, inspect VIBE_GI_DEBUG=2 for leaf cache misses. Test coarser cells only where motion and lighting remain stable. Watch for light leaking through the canopy.
+3. If nighttime lamps dominate, separate light selection from shadow-ray cost using the lamps run. Reusing the final shadow across moving headlights or thin occluders risks visible trails.
+
+## Adaptive lighting follow-up
+
+The existing **Distance-based lighting budget** setting controls these changes. With that setting enabled, `VIBE_LIGHT_BUDGET` selects individual changes at launch. Add the values together. The default is 7. A value of 0 restores the previous sample policy while retaining the storage and lookup improvements above. The existing exact leaf mode and bare winter crowns bypass the new canopy shortcuts.
+
+| Value | Change | Guardrails |
+|---:|---|---|
+| 1 | Fewer blocker and sun samples on foliage in adaptive canopy mode | Keep at least one actual sun test and preserve lower user counts. Retain the previous leaf cutout, transmission and tint logic. |
+| 2 | Distance-based indirect light on foliage and terrain, longer reuse of steady distant irradiance | Preserve close surfaces, moving-object handling and people. Keep the existing refresh rate on newly populated and unstable cells. |
+| 4 | Reuse a previous empty search cone on distant foliage | Quarter-rate path only, past 100 m. Reject camera cuts, rapid sun changes, disocclusion, motion, changed normals, stale samples, partial shadows and finite blockers. Alternate eligibility each four-phase cycle. Always trace the final sun ray. |
+| 8 | Experimental static lamp shadow reuse, off by default | Require an unchanged positive scene slot, one deterministic lamp, a distant solid surface, valid motion and depth, six accumulated samples and a fully blocked neighbourhood. Never use a cached result to grant another reuse. |
+
+Canopy distance uses metres multiplied by 1080 divided by internal height, clamped to 0.75–1.25. At internal 1080p the blocker search is capped at two above 40 m and one above 85 m. The final shadow test is capped at two above 55 m and one above 155 m. For example, with 18 requested sun samples, no Ray Reconstruction and adaptive foliage, a qualifying surface at 60 m goes from two blocker and nine direct rays to two and two. This counts rays for one traced sample. Existing one-ray paths stay at one direct ray.
+
+Foliage indirect samples cap at four, two and one above 24, 32 and 40 scaled metres. The old object curve already reaches one at 50 m. Ground GI takes one hemisphere sample beyond 90 m when enabled. Calm cache cells with a configured interval of at least 65 frames use at least 97 frames beyond 100 m and 127 beyond 240 m. A changed cell returns to the 17-frame schedule once its samples disagree. Delayed response to local lighting changes and increased noise in newly exposed areas need visual checks.
+
+The optional lamp path uses the existing filter buffers. A frame and slot tag shares the filter length channel. Only a fresh blocked ray can set it. It excludes candles, vehicle lights, effects, people, foliage, roads, multiple lights, and stochastic light picks. A moving blocker can uncover a surface during the single reused frame. Keep the feature opt-in pending door and character motion captures. Test on a wall farther than 18 m under one fixed lamp, including a lamp slot reorder. An unchanged view with many overlapping lamps may see no reuse.
+
+Run the following from the repository root on the full renderer. Capture the same camera paths with each setting, including the forest in winter, a low sun and the first seconds after a camera cut. Compare both median and slow frames with the earlier runs.
+
+```sh
+bash tools/perf/views.sh budget_base "forest field station hwn" VIBE_LIGHT_BUDGET=0
+bash tools/perf/views.sh canopy "forest field" VIBE_LIGHT_BUDGET=1
+bash tools/perf/views.sh indirect "forest field" VIBE_LIGHT_BUDGET=2
+bash tools/perf/views.sh history "forest field" VIBE_LIGHT_BUDGET=4
+bash tools/perf/views.sh combined "forest field station hwn" VIBE_LIGHT_BUDGET=7
+bash tools/perf/views.sh static_lamps "station hwn" VIBE_LIGHT_BUDGET=15 VIBE_LAMP_DN=1
+```
+
+Local checks included compiling the shader budget functions into the renderer tests and running an isolated M3 Pro compute comparison with 1,048,576 inputs. The latter checked shader lookup results and keys, lamp tags through unorm8 and float16, and the alternating search schedule. These checks do not measure in-game FPS or establish visual equivalence.
+
+## Dense forest follow-up
+
+With adaptive lighting and summer foliage ray mode 3, budget bit 1 reduces four contact AO taps to two in the final quarter of the contact fade. Far AO switches from four rays to two beyond a resolution-adjusted 75 m on foliage. Bit 4 allows an alternating quarter-rate sample to reuse fully open AO beyond 100 m and a resolution-adjusted 130 m. It requires the same motion, frame, depth and normal checks as the clear sun cone. Partial occlusion or a bent normal requires a new trace. A newly arrived occluder could take an extra sampling cycle to appear. The final sun visibility ray remains independent.
+
+Deferred vegetation meshes use raster depth in both the depth prepass and the equal-depth material pass. The latter explicitly requests early fragment tests. Both passes keep the alpha and crown cuts, testing transparent texels first. Impostors retain their custom depth. Use `VIBE_VEG_NO_EARLY=1` to compare the original pipeline pair. Inspect overlapping leaves, holes in the canopy and the mesh-to-impostor blend in both depth conventions.
+
+The ray scene keeps the 650 m selection radius and 7,000 instance cap. Adaptive mode adds a medium tree proxy past 95 m from the crown edge below 64 pixels of projected radius. It can persist to 80 m or 72 pixels. Disable this step with `VIBE_VEG_RT_NO_MEDIUM=1`. Recheck shadows when climbing, switching season, resizing, and crossing streamed cell boundaries. Slot history now follows instance identity and a stationary stream update with identical records can leave the vegetation revision unchanged.
+
+The forest geometry audit uses 64 phases per archetype, unit scale, 1080p, full render scale, bias 1.5 and no prior level. These are rounded mean triangles in the referenced ray-tracing meshes per tree, excluding untraced roots. A shared mesh may be referenced many times. These counts do not measure memory savings, ray intersections or GPU time.
+
+| Distance | Conifers before | Conifers after | Broadleaf before | Broadleaf after |
+|---|---:|---:|---:|---:|
+| 50 m | 13,112 | 13,112 | 18,558 | 18,558 |
+| 100 m | 13,112 | 13,112 | 18,395 | 18,395 |
+| 150 m | 9,511 | 8,128 | 9,829 | 9,198 |
+| 200 m | 6,600 | 5,941 | 6,161 | 6,161 |
+| 300 m | 4,027 | 3,270 | 2,311 | 2,311 |
+
+For performance comparisons, isolate each change with the same forest traversal and collect GPU pass times plus median and 99th percentile frame times. Check motion captures for AO lag and abrupt changes in shadows.

@@ -82,3 +82,22 @@ TEST_CASE("traced trees: the rim has hysteresis, holes are filled lowest first a
     S.merge(many, id, 4, 10);
     REQUIRE(S.list.size() == 4);
 }
+
+TEST_CASE("A recycled tree only inherits its own level", "[tlas]") {
+    struct Tree { float pos_scale[4], rot_arch_phase[4]; };
+    Tree tree{{1,2,3,1}, {0,1,0,1}};
+    Slots slots;
+    auto id = [&](uint32_t) { return identity(tree); };
+    REQUIRE(slots.previous_level(0, id(0)) == -1);
+    slots.merge({entry(0, 0, 2)}, id, 1, 1);
+    REQUIRE(slots.previous_level(0, id(0)) == 2);
+    for (auto& field : tree.rot_arch_phase) {
+        field += .25f;
+        REQUIRE(slots.previous_level(0, id(0)) == -1);
+        field -= .25f;
+    }
+    tree.rot_arch_phase[3] = 2;
+    const auto change = slots.merge({entry(0, 0, 2)}, id, 1, 1);
+    REQUIRE(change.entered == 1);
+    REQUIRE(change.left == 1);
+}

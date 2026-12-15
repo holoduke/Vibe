@@ -450,7 +450,8 @@ bool lv_fetch(ivec2 px, out vec4 a, out vec4 b) {
 layout(set = 0, binding = 42, rgba16f) uniform readonly image2D u_lv_raw_k;      // the traced pixels' view depth, frame, normal
 layout(set = 0, binding = 43, rgba32ui) uniform readonly uimage2D u_lv_sel;     // their choice of lights
 layout(set = 0, binding = 44, rgba16f) uniform readonly image2D u_lv_spr;       // their light sprites' sum
-bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], out float sh_w[4], out int n, out vec3 spr) {
+bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], out float sh_w[4], out int n, out vec3 spr, out int picked) {
+    picked = -1;
     sh_i = int[4](-1, -1, -1, -1); sh_w = float[4](1.0, 1.0, 1.0, 1.0); n = 0; spr = vec3(0.0);
     if ((scene.lp_flags.x & kLvQuarter) == 0) return false;
     int   frame = scene.rt_flags.w;
@@ -463,15 +464,15 @@ bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], 
         ivec2 c = q0 + ivec2(i & 1, i >> 1) * 2;
         spr_wt[i] = 0.0; spr_l[i] = 0.0; spr_c[i] = vec3(0.0);
         if (c.x < 0 || c.y < 0 || c.x >= size.x || c.y >= size.y) continue;
-        vec4 ck = imageLoad(u_lv_raw_k, c);
+        vec4 ck = imageLoad(u_lv_raw_k, lv_sample_xy(c));
         if (!(ck.x > 0.0) || int(ck.y + 0.5) != (frame & 63)) continue;
         float w = lv_sel_w(lv_join_w(key, ck.x, leafy ? 1.0 : dot(lv_unoct(ck.zw), N)), vec2(c - px));
         if (w > bw) { bw = w; best = c; }
         spr_wt[i] = w;
-        if (w > 0.0) { spr_c[i] = imageLoad(u_lv_spr, c).rgb; spr_l[i] = dot(spr_c[i], vec3(0.2126, 0.7152, 0.0722)); }
+        if (w > 0.0) { spr_c[i] = imageLoad(u_lv_spr, lv_sample_xy(c)).rgb; spr_l[i] = dot(spr_c[i], vec3(0.2126, 0.7152, 0.0722)); }
     }
     if (best.x < 0) return false;
-    uvec4 r = imageLoad(u_lv_sel, best);
+    uvec4 r = imageLoad(u_lv_sel, lv_sample_xy(best));
     if (!lv_sel_now(r.z, frame)) return false;
     n = lv_sel_count(r.z);
     int nl = vl_reg[vl_region()].head2.x;
@@ -483,6 +484,7 @@ bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], 
     // (the pick of the rest: its weight was made for the traced pixel's surface - the record holds it times the
     //  light's target value there; here it is divided by the target value at this pixel, capped as vl_select caps it)
     int pk = lv_sel_pick(r.z);
+    picked = pk;
     if (pk >= 0 && pk < 4) {
         float ph = vl_weight(vl_light(sh_i[pk]), world_pos, N, normalize(scene.camera_pos.xyz - world_pos));
         sh_w[pk] = ph > 0.0 ? min(uintBitsToFloat(r.w) / ph, kVlPickCap) : 0.0;
@@ -505,9 +507,28 @@ bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], 
 // pixel, the lamps' diffuse light before their shadow rays (U) and the part those rays took away (E); the filter after it
 // averages E / U over the alike pixels round it and over frames (reprojected), and puts the pixel's lamp light back as
 // U x (1 - that share). Only the shadow is filtered: the lamps' light, the albedo and the highlights stay this pixel's own.
-// x: E.rg, y: E.b U.r, z: U.gb (halves), w: the diffuse albedo x what the haze and fog leave of it (unorm8 rgb) + the frame & 255.
+// x: E.rg, y: E.b U.r, z: U.gb (halves), w: the diffuse albedo x what the haze and fog leave of it (unorm8 rgb) + a one-frame blocked lamp tag.
 // A dummy 8 x 8 picture is bound while the filter is off (VIBE_LAMP_DN=0): nothing is written then.
 layout(set = 0, binding = 45, rgba32ui) uniform writeonly uimage2D u_ld_aux;
+layout(set = 0, binding = 46, rgba16f) uniform readonly image2D u_ld_h0;
+layout(set = 0, binding = 47, rgba16f) uniform readonly image2D u_ld_h1;
+
+// The filter marks only fully occluded, settled neighbourhoods. A tag
+// identifies a fixed lamp slot and frame, never the light tree's sorted index.
+bool ld_blocked_last_frame(vec3 world, int slot) {
+    vec4 clip = pc.prev_vp * vec4(world, 1.0);
+    if (clip.w <= 0.0) return false;
+    vec2 prev = (clip.xy / clip.w * 0.5 + 0.5) * scene.viewport.xy;
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    if (any(lessThan(prev, vec2(0))) || any(greaterThanEqual(prev, scene.viewport.xy)) ||
+        length(prev - gl_FragCoord.xy) > 0.7) return false;
+    vec2 mv = texelFetch(u_motion, px, 0).rg;
+    if (mv != vec2(0) && length(gl_FragCoord.xy - (mv + scene.restir_params.zw) * scene.viewport.xy - prev) > 0.35) return false;
+    int frame = scene.rt_flags.w;
+    vec4 h = (frame & 1) != 0 ? imageLoad(u_ld_h0, ivec2(prev)) : imageLoad(u_ld_h1, ivec2(prev));
+    int tag = lamp_tag(slot, frame - 1);
+    return (int(h.z) >> 4) == tag && abs(h.w - clip.w) < 0.002 * clip.w + 0.005;
+}
 // THE GLOSSY REFLECTION, FILTERED (2026-12-13, agent "render"; render/refl_denoise.cpp, shaders/refl_dn.comp). Without
 // Ray Reconstruction the one glossy ray a pixel stayed as grain on polished metal, stone and paint. This pass leaves per
 // pixel what that ray brought (rf_raw) and how much of it reaches the picture (rf_k: the reflection's weight - rt_w x
@@ -812,7 +833,7 @@ void dl_main() {
             shadow = lv_a.x;
             sun_tint = lv_tint_unpack(lv_a.zw);
             g_sun_blocker_t = lv_b.w >= 5.9e4 ? 1e9 : lv_b.w;
-        } else dl_sun_trace(dls, ndl_raw, shadow, sun_tint);      // (dl_vis.glsl: the blocker search and the shadow rays)
+        } else dl_sun_trace(dls, ndl_raw, false, shadow, sun_tint);      // (dl_vis.glsl: the blocker search and the shadow rays)
     }
 
     // Terrain receivers: sample the baked terrain shadow texture (covers
@@ -1162,6 +1183,13 @@ void dl_main() {
         // RX 9070 XT: 13.1 -> 10.2 ms). scene.rt_flags.x bit 4: gi_leaf_lite.
         bool gi_leaf1 = (scene.rt_flags.x & 16) != 0 && leafy;
         if (gi_leaf1) taken_gi = 1;
+        // The global LOD already reaches one ray at 50 m. Thin only the
+        // middle band of high-frequency vegetation, keeping near detail.
+        bool gi_budget = (int(scene.render_budget.z) & 2) != 0 && !person;
+        if (gi_budget && foliage && rq_leaf_mode() == 3) {
+            float range = cam_dist * clamp(1080.0 * scene.viewport.w, 0.75, 1.25);
+            taken_gi = canopy_indirect(taken_gi, range);
+        }
         vec3 N_up  = abs(N.y) < 0.999 ? vec3(0,1,0) : vec3(1,0,0);
         vec3 N_tan = normalize(cross(N_up, N));
         vec3 N_bit = cross(N, N_tan);
@@ -1244,7 +1272,7 @@ void dl_main() {
                 //  samples, and one ray is the estimator a settled cell is fed with, so its value does not shift later.)
                 if (ic_coarse) ic_trace = ic_feeds_block(fpx, uint(scene.rt_flags.w), (gopt & kGiFeed1) != 0 ? 17u : 5u, 3u);
                 else if ((gopt & kGiBlocks) != 0) ic_trace = ic_feeds_block(fpx, uint(scene.rt_flags.w),
-                             ((gopt & kGiCalm) != 0 && !g_ic_calm) ? 17u : uint(max((gopt >> 24) & 127, 5)), bsh);
+                             ic_refresh_period(gopt, cam_dist, gi_budget), bsh);
                 else ic_trace = ic_feeds(fpx, uint(scene.rt_flags.w));
                 // (a ray set that only feeds a cell the picture does not wait for: one ray. The cell
                 //  counts samples, not rays, and its mean is the same.)
@@ -2005,7 +2033,7 @@ void dl_main() {
                         halb = lp_hit_albedo(halb);
                         vec3 hl = scene.ambient.rgb * ambient_strength * 0.8;
                         vec3 h_irr; float h_sv;
-                        if ((scene.rt_flags.x & 32) != 0 && ic_read(ic_hash(hp, ic_axis(hn, 0.5), vec3(0.0), 0), h_irr, h_sv))
+                        if ((scene.rt_flags.x & 32) != 0 && ic_read_centre(hp, ic_axis(hn, 0.5), h_irr, h_sv))
                             hl = hl * h_sv + h_irr;
                         if (scene.sun_color.a * max(scene.sun_color.r, scene.sun_color.g) > 0.02 &&
                             !any_hit_m(hp + hn * 0.02, L, 200.0, 0x01u))
@@ -2421,6 +2449,7 @@ void dl_main() {
     // the picks. Off (VIBE_OLD_LIGHTS=1): the 24 slots of the scene block, all looped.
     // (ld_u / ld_e: the shadowed lamps' light - diffuse x albedo + highlight - before the shadow rays, and what they took - THE LAMPS' SHADOW, FILTERED)
     vec3 ld_u = vec3(0.0), ld_e = vec3(0.0);
+    int ld_tag = 0;
     bool ld_on = !pfx && !road_mesh && imageSize(u_ld_aux).x >= int(scene.viewport.x + 0.5);
     {
         vec2 lseed = vec2(float(scene.rt_flags.w & 31)) * vec2(17.13, 9.71);
@@ -2434,7 +2463,8 @@ void dl_main() {
         float vl_pk_M = 1.0;
         bool  vl_ru_on = vl && vl_reuse_on();
         vec3  vl_spr_t;
-        if (vl && lv_sel_take(ivec2(gl_FragCoord.xy), world_pos, N, leafy, sh_i, sh_w, n_shade, vl_spr_t)) {
+        int tile_pick = -1;
+        if (vl && lv_sel_take(ivec2(gl_FragCoord.xy), world_pos, N, leafy, sh_i, sh_w, n_shade, vl_spr_t, tile_pick)) {
             // (chosen by the visibility pass for this 2 x 2 - lv_sel_take; it also kept the pick for the reuse)
             point_term += diff_albedo * vl_spr_t;
             vl_ru_on = false;
@@ -2521,7 +2551,16 @@ void dl_main() {
                 //  ray clear of the coarse traced copies of the world's own things.)
                 vec3 o_sh = skin_band ? wp_safe + N * 0.02 + dsh * 0.25 : wp_safe + N * (pfx ? 0.025 : (lfl & VL_FLAG_FINE) != 0 ? 0.008 : 0.06);
                 g_rq_body_faces = pfx;
-                bool lamp_hit = any_hit_m(o_sh, dsh, max(tsh - (skin_band ? 0.25 : 0.0), 0.05), 0x01u);
+                // Only a single deterministic fixed lamp on distant solid surfaces.
+                // A reused result cannot seed the following frame.
+                int slot = int(Lr.info.y);
+                bool eligible = (int(scene.render_budget.z) & 8) != 0 && ld_on && vl &&
+                    material_id == 1 && !foliage && cam_dist > 18.0 && lfl == VL_FLAG_SHADOW &&
+                    lamp_cacheable(slot, uint(scene.render_budget.w), n_shade, max(vl_pk, tile_pick)) &&
+                    scene.lamp_lights[slot].xyz == lpos;
+                bool reused = eligible && ld_blocked_last_frame(world_pos, slot);
+                bool lamp_hit = reused || any_hit_m(o_sh, dsh, max(tsh - (skin_band ? 0.25 : 0.0), 0.05), 0x01u);
+                if (eligible && !reused && lamp_hit) ld_tag = lamp_tag(slot, scene.rt_flags.w);
                 g_rq_body_faces = false;
                 if (lamp_hit) {
                     if (s == vl_pk) vl_pk_vis = false;
@@ -2947,7 +2986,7 @@ void dl_main() {
     // reach it (a pixel without a record of this frame is neither filtered nor a neighbour's sample).
     if (ld_on && dot(ld_u, vec3(0.2126, 0.7152, 0.0722)) > 1e-6) {
         vec3 ld_d = ground_haze_ext(cam_dist) * (1.0 - ld_fog);      // (ld_u / ld_e are radiance: the albedo and the highlight are in them)
-        float ld_st = float(scene.rt_flags.w & 255) / 255.0;
+        float ld_st = float(ld_tag) / 255.0;
         imageStore(u_ld_aux, ivec2(gl_FragCoord.xy),
                    uvec4(packHalf2x16(min(ld_e.rg, vec2(60000.0))), packHalf2x16(min(vec2(ld_e.b, ld_u.r), vec2(60000.0))),
                          packHalf2x16(min(ld_u.gb, vec2(60000.0))), packUnorm4x8(vec4(clamp(ld_d, 0.0, 1.0), ld_st))));

@@ -25,10 +25,17 @@
 // perf review (cube.frag was running on every fragment that the depth
 // pre-pass should have culled). The user opted in to shell-mapping
 // silhouette but we don't have to pay 0.5-1 ms of early-Z loss for it.
+// Mesh bins use hardware depth in both passes. Impostors still export depth.
+#ifdef VIBE_VEG_MESH
+layout(early_fragment_tests) in;
+#define CUBE_SET_DEPTH(value)
+#else
+#define CUBE_SET_DEPTH(value) gl_FragDepth = (value)
 #ifdef VIBE_REVZ
 layout(depth_less) out float gl_FragDepth;         // (it only ever moves away from the eye; reversed depth: depth_conv.glsl)
 #else
 layout(depth_greater) out float gl_FragDepth;
+#endif
 #endif
 
 layout(location = 0) in vec3 vNormal;
@@ -319,7 +326,7 @@ void main() {
     // Default depth = rasterized depth; SPOM silhouette path may bump
     // to 1.0 below. The depth_greater qualifier on the gl_FragDepth
     // declaration keeps early-Z enabled regardless.
-    gl_FragDepth = gl_FragCoord.z;
+    CUBE_SET_DEPTH(gl_FragCoord.z);
     // Screen-space motion vector — current_uv в€’ prev_uv. prev_uv comes from
     // perspective-divided prev_clip (smooth-interpolated by the rasterizer).
     // Behind-camera prev pixels (prev_clip.w ≤ 0) have no valid prev_uv —
@@ -477,7 +484,11 @@ void main() {
                                scene.sky_color.rgb * 0.35 * (0.5 + 0.5 * Nr.y)), 1.0);
         return;
     }
+#ifdef VIBE_VEG_MESH
+    const bool veg_imp = false;
+#else
     bool veg_imp = vVegInfo.z > 0.5;
+#endif
     vec4 imp_col = vec4(0.0), imp_nrm = vec4(0.0);
     vec3 imp_surf = vWorldPos;
     float imp_px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
@@ -493,15 +504,15 @@ void main() {
         imp_col = vec4(ic, 1.0); imp_nrm = vec4(inr, ilf);
         precise vec4 isc = pc.mvp * vec4(imp_surf, 1.0);
         precise float iz = isc.z / isc.w;
-        if (vObjectNormal.y > 0.0) gl_FragDepth = dz_farther(gl_FragCoord.z, iz);      // (a far card keeps its own depth: veg_imp_depth.frag does the same)
+        if (vObjectNormal.y > 0.0) CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, iz));      // (a far card keeps its own depth: veg_imp_depth.frag does the same)
     } else if (pc.grass_params.w < -0.5 && pc.grass_params.x > 0.5) {
         // GPU vegetation canopy / bush: leafy cut-out silhouette (veg_leaf.glsl).
         int vm = int(vUv.y + 0.5);
         if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
         if (vm == 7) {
-            if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
             g_card_tex = texture(u_albedo[15], veg_card_uv(vObjectNormal.xy, vObjectNormal.z, 0.5 * max(fwidth(vObjectNormal.x), fwidth(vObjectNormal.y))), -0.7);
             if (g_card_tex.a < 0.33) discard;      // (the same cut as the depth pre-pass, veg_depth.frag: a pixel that one keeps and the other drops has depth but no surface - a bright speck)
+            if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
         }
     }
     vec3 N = normalize(vNormal);

@@ -17,11 +17,11 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[19];      // 15 / 18: th
 // REVERSED DEPTH (depth_conv.glsl): the colour pass (cube.frag) writes gl_FragDepth = gl_FragCoord.z and is drawn
 // against this pass's depth (EQUAL for the trees). The rasteriser's own depth and gl_FragCoord.z agree to the
 // last bit only by the luck of a coarse buffer; now that the buffer is fine, this pass writes it the same way.
-#ifdef VIBE_REVZ
+#if defined(VIBE_REVZ) && !defined(VIBE_VEG_MESH)
 layout(depth_less) out float gl_FragDepth;
 #endif
 void main() {
-#ifdef VIBE_REVZ
+#if defined(VIBE_REVZ) && !defined(VIBE_VEG_MESH)
     gl_FragDepth = gl_FragCoord.z;
 #endif
     if (veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))) discard;      // (veg_leaf.glsl: two levels blending, a plant fading in or out)
@@ -32,7 +32,7 @@ void main() {
     } else {
         int vm = int(vUv.y + 0.5);
         if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
-        if (vm == 7 && vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (not in a garden plant: cube.frag)
         if (vm == 7 && texture(u_albedo[15], veg_card_uv(vObjectNormal.xy, vObjectNormal.z, 0.5 * max(fwidth(vObjectNormal.x), fwidth(vObjectNormal.y))), -0.7).a < 0.33) discard;
+        if (vm == 7 && vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (not in a garden plant: cube.frag)
     }
 }

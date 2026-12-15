@@ -1,6 +1,7 @@
 // CPU geometry audit. See docs/FOREST_PERFORMANCE.md for build and interpretation.
 #include "engine/world_props.h"
 #include "engine/veg_lod.h"
+#include "engine/render_budget.h"
 #include <glm/geometric.hpp>
 #include "engine/veg_root_lod.h"
 #include <iterator>
@@ -16,6 +17,7 @@ struct Group {
     int count = 0;
     double buckets[veglod::kDrawBuckets]{};
     double submitted[2][std::size(distances)]{};
+    double traced[2][2][std::size(distances)]{};
     double area[2][std::size(details)]{};
 };
 
@@ -82,6 +84,15 @@ int main() {
                     const float phase = (i + 0.5f) / (phases * 2.7182818f);
                     const float px = veglod::screen_px(a.radius + 0.6f, distances[j], veglod::pixels_per_radian(1080) * bias, phase);
                     const float d = veglod::tree_detail(px, a.species == 2, 1.f, float(tris[0]));
+                    // Cold pick, unit scale, equal archetype weighting. Count the
+                    // triangles of each referenced BLAS, excluding untraced roots.
+                    for (int medium = 0; medium < 2; ++medium) {
+                        auto level = render::canopy_level(veglod::detail_bucket(d), -1,
+                            distances[j] - (a.radius + 0.6f), px, medium && a.species < 2);
+                        const auto& m = a.lods[level];
+                        const size_t start = std::min<size_t>(m.rt_index_start, std::min<size_t>(m.idx.size(), m.card_index_start));
+                        group.traced[k][medium][j] += (m.idx.size() - start) / 3;
+                    }
                     const auto blend = veglod::card_blend(px, 24 * bias, a.species < 2);
                     int bucket = veglod::draw_bucket(d);
                     if (split) bucket = veglod::root_bucket(bucket, distances[j], a.radius + 0.6f, 1.f,
@@ -100,6 +111,10 @@ int main() {
             std::printf("\n  scale %.1f", k ? 0.5 : 1.);
             for (size_t j = 0; j < std::size(distances); ++j)
                 std::printf(" %dm=%.0f", distances[j], g.submitted[k][j] / (g.count * phases));
+            std::printf("\n  RT old/new");
+            for (size_t j = 0; j < std::size(distances); ++j)
+                std::printf(" %dm=%.0f/%.0f", distances[j], g.traced[k][0][j] / (g.count * phases),
+                            g.traced[k][1][j] / (g.count * phases));
             std::printf("\n  area %s", k ? "new" : "old");
             for (size_t j = 0; j < std::size(details); ++j)
                 std::printf(" %.3f=%.1f%%", details[j], 100 * g.area[k][j] / g.area[0][std::size(details)-1]);

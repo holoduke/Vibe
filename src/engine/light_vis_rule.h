@@ -16,15 +16,19 @@ constexpr int kQuarter = 16384;      // one pixel of each 2 x 2 is traced a fram
 constexpr int kSet1    = 32768;      // this frame's pictures are the second pair
 
 // A pixel the deferred pass lights with rays (1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin,
-// 9 hair, 10 an eye, 11 cloth, 12 / 13 car paint, 14 a sign's face, 15 brushed metal, 16 asphalt on a mesh).
+// 9 hair, 10 an eye, 11 cloth, 12 / 13 car paint, 14 a sign's face, 15 brushed metal, 16 asphalt on a mesh,
+// 17 mouth, 18 plain head parts).
 // 0 is "nothing written", 5..8 are self-lit or lit by their own pass (8: the raymarched ground).
-constexpr bool lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 16); }
+constexpr bool lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 18); }
 constexpr bool lit_pixel(int m, float albedo_sum, float z_std) {
     return z_std < 0.9999999f && lit_material(m) && albedo_sum >= 1e-4f;
 }
 
 // The pixel of every 2 x 2 block that is traced in frame f.
 struct Px { int x, y; };
+// Only one phase is stored in the scratch images at a time.
+constexpr int sample_extent(int n) { return n / 2 + n % 2; }
+constexpr Px sample_xy(Px p) { return { p.x >> 1, p.y >> 1 }; }
 constexpr Px   phase(int f) { return { f & 1, (f >> 1) & 1 }; }
 constexpr bool traced(Px p, int f) { return (p.x & 1) == phase(f).x && (p.y & 1) == phase(f).y; }
 // The traced pixel at or before p on each axis (may be one pixel off the screen: -1).
@@ -39,10 +43,9 @@ constexpr uint32_t tile_pack(int tx, int ty, uint32_t cls) { return uint32_t(tx)
 constexpr int  tile_x(uint32_t e) { return int(e & 4095u); }
 constexpr int  tile_y(uint32_t e) { return int((e >> 12) & 4095u); }
 constexpr uint32_t tile_class(uint32_t e) { return e >> 24; }
-// The class of a tile from what its pixels are: lit (any pixel the pass lights), sun (any of those the sun
-// can reach: a leaf, or a normal not turned from the sun by more than the margin).
-constexpr uint32_t pixel_class(bool lit, bool leafy, float n_dot_l, bool sun_on) {
-    return !lit ? 0u : (kTileLit | ((sun_on && (leafy || n_dot_l > -0.2f)) ? kTileSun : 0u));
+// Facing is tested by the ray pass once per traced pixel.
+constexpr uint32_t pixel_class(bool lit, bool sun_on) {
+    return lit ? kTileLit | (sun_on ? kTileSun : 0u) : 0u;
 }
 // The rows of work groups a list of n tiles needs.
 constexpr uint32_t rows(uint32_t n) { return n == 0 ? 0u : (n - 1) / kRow + 1u; }

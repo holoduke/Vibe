@@ -9,6 +9,7 @@
 // Before the include: dl_rays.glsl, `pc` (inv_vp), `u_depth`, depth_conv.glsl.
 #ifndef DL_VIS_GLSL
 #define DL_VIS_GLSL
+#include "lighting_budget.glsl"
 
 // A lit pixel's surface, as the rays need it.
 struct DlSurf {
@@ -56,12 +57,19 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int mate
         }
     }
 
-    // World-anchored noise seed for shadow / AO jitter. A screen-pixel
-    // seed printed the SAME noise pattern on screen whatever the camera
-    // did, so the world slid through a fixed grain. Hash the world
-    // position on a grid matched to the pixel footprint (power-of-two
-    // cell, ~1-2 px) instead: the grain sticks to surfaces like texture.
-    {
+    // DLSS Ray Reconstruction (rt_flags.x bit 1) is a temporal denoiser: it
+    // needs white noise that changes every frame. The frozen world grain
+    // looked like surface texture to it, so the 1-2 sample shadows
+    // came out as a blocky speckle (spiky penumbra edges) that never
+    // converged. Per-pixel, per-frame seed there.
+    if ((scene.rt_flags.x & 2) != 0)
+        seed_stable = uvec3(uint(fragc.x), uint(fragc.y), uint(scene.rt_flags.w));
+    else {
+        // World-anchored noise seed for shadow / AO jitter. A screen-pixel
+        // seed printed the SAME noise pattern on screen whatever the camera
+        // did, so the world slid through a fixed grain. Hash the world
+        // position on a grid matched to the pixel footprint (power-of-two
+        // cell, ~1-2 px) instead: the grain sticks to surfaces like texture.
         vec4 w2 = pc.inv_vp * vec4(ndc + vec2(2.0 * scene.viewport.z, 0.0), dz_buf(z), 1.0);
         float fp = max(distance(w2.xyz / w2.w, world_pos), 1e-4);
         float lvl = ceil(log2(fp));
@@ -70,13 +78,6 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int mate
         seed_stable = pcg3d(uvec3(q) + uvec3(0u, 0u, uint(int(lvl) + 64) * 7919u));
         seed_stable.z = 0u;
     }
-    // DLSS Ray Reconstruction (rt_flags.x bit 1) is a temporal denoiser: it
-    // needs white noise that changes every frame. The frozen world grain
-    // above looked like surface texture to it, so the 1-2 sample shadows
-    // came out as a blocky speckle (spiky penumbra edges) that never
-    // converged. Per-pixel, per-frame seed there.
-    if ((scene.rt_flags.x & 2) != 0)
-        seed_stable = uvec3(uint(fragc.x), uint(fragc.y), uint(scene.rt_flags.w));
     DlSurf S;
     S.world_pos = world_pos; S.wp_safe = wp_safe; S.N = N; S.Ng = Ng; S.cam_dist = cam_dist;
     S.material_id = material_id; S.foliage = foliage; S.leafy = leafy; S.bark = bark; S.pfx = pfx;
@@ -87,7 +88,7 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int mate
 // The sun's shadow: `shadow` 0 = in the sun .. 1 = blocked, `sun_tint` the hue the leaves on the way let
 // through (luminance 1), and g_sun_blocker_t (dl_rays.glsl) the distance to what blocks it.
 // Called only where the caller's rule says the sun can reach (N.L > 0.04, or a leaf).
-void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) {
+void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, out vec3 sun_tint) {
     vec3  world_pos = S.world_pos, wp_safe = S.wp_safe, N = S.N, Ng = S.Ng;
     float cam_dist = S.cam_dist;
     int   material_id = S.material_id;
@@ -186,7 +187,15 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
         // width; the shadow ray below is traced either way, and RR averages the width as well.)
         bool budget=scene.render_budget.x>.5 && !pfx && material_id!=3;
         int n_block = budget && cam_dist>120. ? 1 : budget && cam_dist>55. ? 2 : 4;
+        // Resolve fine leaf cutouts with the original rays nearby. At lower
+        // internal resolutions a crown covers fewer pixels at the same distance.
+        bool canopy = budget && foliage && rq_leaf_mode() == 3 && (int(scene.render_budget.z) & 1) != 0;
+        float range = cam_dist * clamp(1080.0 * scene.viewport.w, 0.75, 1.25);
+        if (canopy) n_block = canopy_blockers(n_block, range);
         if ((scene.rt_flags.x & 2) != 0) n_block = 1;
+        // A reprojected clear cone can skip the wide search only. The narrow
+        // shadow test below still runs with the regular no-blocker range.
+        if (reuse_clear) n_block = 0;
         for (int i = 0; i < n_block; ++i) {
             float r1 = rand(seed_stable + uvec3(uint(i), 91u, 13u));
             float r = sqrt(r1) * kBlockerCone;
@@ -251,6 +260,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
             int   N_s_eff = max(1, (N_s + (parity == 0 ? 1 : 0)) / 2);
             N_s = N_s_eff;
             if (budget && cam_dist>70.) N_s=min(N_s,cam_dist>200. ? 1 : 2);
+            if (canopy) N_s = canopy_shadows(N_s, range);
             int taken = 0;
             float blocked = 0.0;
             float pp_phi_s = rand(seed_stable + uvec3(1u, 99u, 0u)) * 6.28318530718;
@@ -316,12 +326,14 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
     // "flicker in the distance"); far terrain rays also false-hit the BLAS
     // detail that sits above the rasterised LOD surface. Fade it out by
     // 45 m and skip the rays entirely beyond.
+    bool canopy = foliage && !pfx && (int(scene.render_budget.z) & 1) != 0 && rq_leaf_mode() == 3;
+    float ao_range = cam_dist * clamp(1080.0 * scene.viewport.w, 0.75, 1.25);
     float ao_w = 1.0 - smoothstep(18.0, 45.0, cam_dist);
     ao_open = vec3(0.0), ao_all = vec3(0.0);      // (the bent cone, below)
     ao_n_open = 0.0, ao_n_all = 0.0;
     if (ao_mode > 0 && scene.rt_flags.z > 0 && ao_w > 0.01) {
         // 2-tap "fast" AO as default; full mode could expand to 4-8 taps.
-        int n_taps = (ao_mode == 1) ? 2 : 4;
+        int n_taps = (ao_mode == 1 || (canopy && ao_w < 0.25)) ? 2 : 4;
         // Ray Reconstruction: per-frame taps are averaged over time - 2
         // give the same mean as 4.
         float ao_radius = max(0.05, scene.rt_params.y);
@@ -382,7 +394,7 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
         float rot = rand(seed_stable + uvec3(5u, 61u, 17u)) * 6.28318530718;
         float far_hits = 0.0;
         const float kAoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
-        int farSamples=scene.render_budget.x>.5 && cam_dist>110. ? 2 : 4;
+        int farSamples = canopy_far_samples(scene.render_budget.x > .5, canopy, cam_dist, ao_range);
         for (int i=0;i<farSamples;++i) {
             float phi=rot+(float(i)+.37)*(6.28318530718/float(farSamples));
             float r2 = kAoR2[i];

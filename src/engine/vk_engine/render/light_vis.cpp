@@ -167,9 +167,15 @@ void light_vis_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipe
         ok = ok && make_image(al, ext, g.a[i]) && make_image(al, ext, g.b[i]);
         if (g.mode == 2) ok = ok && make_image(al, ext, g.key[i]);
     }
-    if (g.mode == 2) ok = ok && make_image(al, ext, g.raw_a) && make_image(al, ext, g.raw_b) && make_image(al, ext, g.raw_k);
-    if (g.mode == 2) ok = ok && make_image(al, ext, g.sel, VK_FORMAT_R32G32B32A32_UINT) && make_image(al, ext, g.spr);
-    const VkDeviceSize n_tiles = VkDeviceSize(lv::tiles_across(int(ext.width), 3)) * VkDeviceSize(lv::tiles_across(int(ext.height), 3));
+    // One trace per 2x2 block. Only the six resolved history images above
+    // need full resolution. Round up for the last phase on odd render sizes.
+    if (g.mode == 2) {
+        const VkExtent2D samples{ uint32_t(lv::sample_extent(int(ext.width))), uint32_t(lv::sample_extent(int(ext.height))) };
+        ok = ok && make_image(al, samples, g.raw_a) && make_image(al, samples, g.raw_b) && make_image(al, samples, g.raw_k);
+        ok = ok && make_image(al, samples, g.sel, VK_FORMAT_R32G32B32A32_UINT) && make_image(al, samples, g.spr);
+    }
+    const int shift = lv::tile_shift(g.mode == 2);
+    const VkDeviceSize n_tiles = VkDeviceSize(lv::tiles_across(int(ext.width), shift)) * lv::tiles_across(int(ext.height), shift);
     ok = ok && make_buffer(al, (8 + n_tiles) * sizeof(uint32_t), g.list, g.list_alloc);
     if (!ok) {
         free_pictures(al);

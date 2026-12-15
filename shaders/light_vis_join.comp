@@ -76,7 +76,7 @@ void main() {
     // Traced this frame: its own sample.
     if (lv_traced(px, frame)) {
         kn.y = lv_stamp(frame, 0.0);
-        put(set1, px, imageLoad(u_lv_raw_a, px), imageLoad(u_lv_raw_b, px), kn);
+        put(set1, px, imageLoad(u_lv_raw_a, lv_sample_xy(px)), imageLoad(u_lv_raw_b, lv_sample_xy(px)), kn);
         return;
     }
 
@@ -106,13 +106,13 @@ void main() {
     for (int i = 0; i < 4; ++i) {
         ivec2 c = q0 + ivec2(i & 1, i >> 1) * 2;
         if (c.x < 0 || c.y < 0 || c.x >= size.x || c.y >= size.y) continue;
-        vec4  ck = imageLoad(u_lv_raw_k, c);
+        vec4  ck = imageLoad(u_lv_raw_k, lv_sample_xy(c));
         if (!(ck.x > 0.0) || int(ck.y + 0.5) != (frame & 63)) continue;        // (nothing lit was traced there this frame)
         float wg = lv_join_w(key, ck.x, leafy ? 1.0 : dot(lv_unoct(ck.zw), N));      // (a leaf's normal says nothing of its neighbour's)
         float wd = lv_join_w(key, ck.x, 1.0);
         if (wd > best_w) { best_w = wd; best_c = c; }
         if (wg < 0.05) continue;                                                // (another surface)
-        vec4  ra = imageLoad(u_lv_raw_a, c), rb = imageLoad(u_lv_raw_b, c);
+        vec4  ra = imageLoad(u_lv_raw_a, lv_sample_xy(c)), rb = imageLoad(u_lv_raw_b, lv_sample_xy(c));
         if (ra.y < 0.0) continue;
         vec2  d = abs(vec2(c - px)) * 0.5;
         float w = wg * (1.0 - d.x) * (1.0 - d.y) + 1e-4;
@@ -160,7 +160,7 @@ void main() {
     // (a thin thing - a rail, a twig - takes its neighbour's; tracing it alone in the lighting pass costs several
     // times a ray of a pixel whose neighbours trace too).
     if (!h_ok && jw <= 1e-3 && best_w > 0.05) {
-        vec4 ra = imageLoad(u_lv_raw_a, best_c), rb = imageLoad(u_lv_raw_b, best_c);
+        vec4 ra = imageLoad(u_lv_raw_a, lv_sample_xy(best_c)), rb = imageLoad(u_lv_raw_b, lv_sample_xy(best_c));
         if (ra.y >= 0.0) {
             ja.y = ra.y; jb.xyz = rb.xyz; jw = 1.0;
             if (ra.x >= 0.0) { j_sh = ra.x; j_tint = ra.zw; j_bt = rb.w; jw_sun = 1.0; }

@@ -272,6 +272,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     uvec4 hydro_cells[64];
     vec4 height_origin;
     vec4 height_ranges[171];
+    // x adaptive, y height ranges, z lighting passes (1 canopy, 2 GI, 4 history,
+    // 8 static lamps), w unchanged lamp slots (24 bits exactly representable).
     vec4 render_budget;
     vec4   layout_end;
 } scene;

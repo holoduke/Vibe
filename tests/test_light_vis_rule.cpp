@@ -10,20 +10,18 @@
 using namespace vibe::lv;
 
 TEST_CASE("the lit materials are the ones the lighting pass traces for", "[lightvis]") {
-    for (int m : { 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16 }) CHECK(lit_material(m));
-    for (int m : { 0, 5, 6, 7, 8, 17, 255 }) CHECK_FALSE(lit_material(m));
+    for (int m : { 1, 2, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }) CHECK(lit_material(m));
+    for (int m : { 0, 5, 6, 7, 8, 19, 255 }) CHECK_FALSE(lit_material(m));
     CHECK(lit_pixel(1, 0.3f, 0.5f));
     CHECK_FALSE(lit_pixel(1, 0.3f, 1.0f));        // the sky
     CHECK_FALSE(lit_pixel(1, 0.0f, 0.5f));        // nothing written there
     CHECK_FALSE(lit_pixel(8, 0.3f, 0.5f));        // the raymarched ground: lit by its own pass
 }
 
-TEST_CASE("a tile's class: sky and self-lit tiles are not listed, a tile turned from the sun asks no sun", "[lightvis]") {
-    CHECK(pixel_class(false, false, 1.0f, true) == 0u);
-    CHECK(pixel_class(true, false, 0.5f, true) == (kTileLit | kTileSun));
-    CHECK(pixel_class(true, false, -0.9f, true) == kTileLit);
-    CHECK(pixel_class(true, true, -0.9f, true) == (kTileLit | kTileSun));      // a leaf is lit from behind too
-    CHECK(pixel_class(true, false, 0.5f, false) == kTileLit);                    // the sun's shadows are off
+TEST_CASE("Only lit tiles are listed and facing is left to the ray pass", "[lightvis]") {
+    CHECK(pixel_class(false, true) == 0u);
+    CHECK(pixel_class(true, true) == (kTileLit | kTileSun));
+    CHECK(pixel_class(true, false) == kTileLit);
     const uint32_t e = tile_pack(159, 89, kTileLit | kTileSun);
     CHECK(tile_x(e) == 159); CHECK(tile_y(e) == 89); CHECK(tile_class(e) == 3u);
     const uint32_t big = tile_pack(479, 269, kTileLit);                          // 3840 x 2160 in 8-pixel tiles
@@ -215,4 +213,128 @@ TEST_CASE("a light-sprite sum far brighter than its alike neighbours is left out
         const float l[4] = { 0.10f, 0.9f, 0.10f, 0.12f }, w[4] = { 1, 0, 1, 1 };
         CHECK(spr_outlier(l, w) == -1);     // the bright one is another surface (weight 0): not counted
     }
+}
+
+TEST_CASE("Quarter-rate scratch coordinates preserve every phase and edge pixel", "[lightvis]") {
+    for (Px size : { Px{1,1}, Px{2,3}, Px{15,16}, Px{17,19}, Px{63,37}, Px{128,72} }) {
+        const int w = sample_extent(size.x), h = sample_extent(size.y);
+        int covered = 0;
+        for (int f = 0; f < 4; ++f) {
+            std::vector<int> samples(w*h, -1);
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) {
+                    if (!traced({x,y}, f)) continue;
+                    const Px q = sample_xy({x,y});
+                    REQUIRE(q.x < w);
+                    REQUIRE(q.y < h);
+                    REQUIRE(samples[q.y*w+q.x] == -1);
+                    samples[q.y*w+q.x] = y*size.x+x;
+                    ++covered;
+                }
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) {
+                    const Px b = base({x,y}, f);
+                    for (int j : {0,2}) for (int i : {0,2}) {
+                        const Px c{b.x+i,b.y+j};
+                        if (c.x < 0 || c.y < 0 || c.x >= size.x || c.y >= size.y) continue;
+                        const Px q = sample_xy(c);
+                        REQUIRE(samples.at(q.y*w+q.x) == c.y*size.x+c.x);
+                    }
+                }
+        }
+        CHECK(covered == size.x*size.y);
+    }
+}
+
+// Compile the same pure rules the GPU uses, including the lamp filter's packing.
+namespace lighting_policy {
+using uint = uint32_t;
+using std::min;
+using std::max;
+#include "../shaders/lighting_budget.glsl"
+}
+
+TEST_CASE("Canopy budgets preserve close detail and never raise requested sample counts", "[lightvis]") {
+    using namespace lighting_policy;
+    for (int n = 1; n <= 32; ++n) {
+        int b = n, s = n, g = n;
+        for (int i = 0; i <= 400; ++i) {
+            const float d = float(i);
+            CHECK(canopy_blockers(n, d) <= b);
+            CHECK(canopy_shadows(n, d) <= s);
+            CHECK(canopy_indirect(n, d) <= g);
+            b = canopy_blockers(n, d);
+            s = canopy_shadows(n, d);
+            g = canopy_indirect(n, d);
+            if (i <= 24) CHECK(b + s + g == 3*n);
+        }
+        CHECK(b + s + g == 3);
+    }
+    CHECK(canopy_blockers(4, 60.f) == 2);
+    CHECK(canopy_shadows(9, 60.f) == 2);
+    CHECK(canopy_indirect(12, 35.f) == 2);
+}
+
+TEST_CASE("Distant search reuse always alternates on the next visit to a traced pixel", "[lightvis]") {
+    using namespace lighting_policy;
+    for (int f = 0; f < 64; ++f)
+        for (int x = 0; x < 32; ++x)
+            for (int y = 0; y < 32; ++y)
+                if (traced({x,y}, f))
+                    CHECK(clear_cone_turn(x,y,f) != clear_cone_turn(x,y,f+4));
+}
+
+TEST_CASE("Only calm distant cells extend their feed period within the cache lifetime", "[lightvis][gicache]") {
+    using namespace lighting_policy;
+    const int flags = (65 << 24) | 8192;
+    CHECK(indirect_period(flags, 100, true, true) == 65u);
+    CHECK(indirect_period(flags, 101, true, true) == 97u);
+    CHECK(indirect_period(flags, 241, true, true) == 127u);
+    CHECK(indirect_period(flags, 241, true, false) == 17u);
+    CHECK(indirect_period(flags, 241, false, true) == 65u);
+    CHECK(indirect_period(65 << 24, 241, true, true) == 65u);
+    CHECK(indirect_period((31 << 24) | 8192, 241, true, true) == 31u);
+}
+
+TEST_CASE("Lamp tags are unique and leave the filter length intact", "[lightvis]") {
+    using namespace lighting_policy;
+    std::set<int> tags;
+    for (int slot = 0; slot < 24; ++slot) {
+        const auto mask = 1u << slot;
+        CHECK(lamp_cacheable(slot, mask, 1, -1));
+        CHECK_FALSE(lamp_cacheable(slot, 0, 1, -1));
+        CHECK_FALSE(lamp_cacheable(slot, mask, 2, -1));
+        CHECK_FALSE(lamp_cacheable(slot, mask, 1, 0));
+        for (int f = 0; f < 4; ++f) {
+            const int tag = lamp_tag(slot, f);
+            CHECK(tags.insert(tag).second);
+            CHECK(tag > 0);
+            for (int age = 1; age <= 10; ++age) {
+                const int packed = tag*16 + age;
+                CHECK(packed <= 2048);
+                CHECK((packed & 15) == age);
+                CHECK((packed >> 4) == tag);
+            }
+        }
+    }
+    CHECK_FALSE(lamp_cacheable(-1, ~0u, 1, -1));
+    CHECK_FALSE(lamp_cacheable(24, ~0u, 1, -1));
+    CHECK(lamp_settled(6,1,1,3));
+    CHECK_FALSE(lamp_settled(5,1,1,3));
+    CHECK_FALSE(lamp_settled(6,0.5f,1,3));
+    CHECK_FALSE(lamp_settled(6,1,0.8f,3));
+    CHECK_FALSE(lamp_settled(6,1,1,1));
+}
+
+TEST_CASE("Distant canopy AO reuses only a fully open hemisphere", "[lighting]") {
+    using namespace lighting_policy;
+    REQUIRE_FALSE(canopy_open_ao(130, 1, 0));
+    REQUIRE_FALSE(canopy_open_ao(180, 0.999f, 0));
+    REQUIRE_FALSE(canopy_open_ao(180, 1, 0.001f));
+    REQUIRE(canopy_open_ao(180, 1, 0));
+    REQUIRE(canopy_far_samples(false, true, 180, 180) == 4);
+    REQUIRE(canopy_far_samples(true, false, 90, 90) == 4);
+    REQUIRE(canopy_far_samples(true, true, 90, 70) == 4);
+    REQUIRE(canopy_far_samples(true, true, 90, 90) == 2);
+    REQUIRE(canopy_far_samples(true, false, 120, 90) == 2);
 }

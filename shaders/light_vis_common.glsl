@@ -23,6 +23,9 @@ bool lv_lit_pixel(int m, vec3 albedo, float z_std) {
 }
 
 // The pixel of every 2 x 2 block that is traced in frame f: (0,0) (1,0) (0,1) (1,1), then again.
+// Only current-frame traced samples use compact coordinates. Bounds tests,
+// reprojection, weights and the two resolved histories use full pixel coordinates.
+ivec2 lv_sample_xy(ivec2 px) { return px >> 1; }
 ivec2 lv_phase(int f) { return ivec2(f & 1, (f >> 1) & 1); }
 bool  lv_traced(ivec2 px, int f) { return (px & ivec2(1)) == lv_phase(f); }
 // The traced pixel at or before px on each axis (this frame's samples lie on a lattice of step 2;
@@ -32,7 +35,7 @@ ivec2 lv_base(ivec2 px, int f) { ivec2 o = lv_phase(f); return px - ((px - o) & 
 // Tiles: a tile is 8 x 8 pixels at the full rate, 16 x 16 at the quarter rate (8 x 8 traced pixels either
 // way: one work group). A list entry: x | y << 12 | class << 24.
 const uint kLvTileLit = 1u;        // holds pixels the lighting pass lights
-const uint kLvTileSun = 2u;        // some of them can be reached by the sun (the sun's shadow is asked there)
+const uint kLvTileSun = 2u;        // sun enabled, exact facing test in light_vis.comp
 uint  lv_tile_pack(ivec2 t, uint cls) { return uint(t.x) | (uint(t.y) << 12) | (cls << 24); }
 ivec2 lv_tile_xy(uint e) { return ivec2(int(e & 4095u), int((e >> 12) & 4095u)); }
 uint  lv_tile_class(uint e) { return e >> 24; }

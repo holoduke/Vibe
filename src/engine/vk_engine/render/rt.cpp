@@ -963,10 +963,21 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
     // on every crossing.
     {
         glm::vec3 eye = player_.eye_position();
-        const float mdx = eye.x - veg_rt_pick_x_, mdz = eye.z - veg_rt_pick_z_;
-        if (mdx * mdx + mdz * mdz > 12.0f * 12.0f || !veg_rt_valid_) {
-            veg_rt_pick_x_ = eye.x; veg_rt_pick_z_ = eye.z; veg_rt_valid_ = true;
-            ++veg_rt_cell_x_;   // now a re-pick counter (feeds the signature below)
+        const glm::vec3 delta = eye - veg_rt_pick_eye_;
+        const float distance2 = glm::dot(delta, delta);
+        const float scale = float(swapchain_extent_.height) * std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale();
+        const bool canopy = rt_.foliage_ray_mode == 3 && season_w_[3] <= .02f;
+        static const bool allow_medium = !std::getenv("VIBE_VEG_RT_NO_MEDIUM");
+        const bool medium = allow_medium && canopy && rt_.adaptive_lighting;
+        // Ignore small dynamic-resolution fluctuations between ordinary picks.
+        const bool policy_changed = std::abs(scale - veg_rt_pick_scale_) > .05f * veg_rt_pick_scale_ ||
+                                    canopy != veg_rt_pick_canopy_ || medium != veg_rt_pick_medium_;
+        if (distance2 > 12.0f * 12.0f || policy_changed || !veg_rt_valid_) {
+            veg_rt_pick_eye_ = eye;
+            veg_rt_pick_scale_ = scale;
+            veg_rt_pick_canopy_ = canopy;
+            veg_rt_pick_medium_ = medium;
+            veg_rt_valid_ = true;
             CPU_SCOPE("+tlas-vegpick");
             // EVERY TREE KEEPS ITS SLOT (2026-12-10, engine/veg_rt_slots.h): the pick used to replace the whole list
             // and force a full build - also when a wood cell far away changed and the set was the same. Now only
@@ -974,19 +985,21 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
             // refit would stretch the old tree of boxes over a tree somewhere else).
             static const bool old_pick = std::getenv("VIBE_VEG_RT_OLD_PICK") != nullptr;      // VIBE_VEG_RT_OLD_PICK=1: every pick of the traced trees is a new list and a full build, as before 2026-12-10 (to compare)
             static std::vector<uint32_t> want;
-            collect_veg_rt_instances(eye, 7000, want);
+            collect_veg_rt_instances(eye, 7000, g_veg_rt_slots, want);
             if (old_pick) { g_veg_rt_slots.clear(); prev_tlas_n_ = UINT32_MAX; }
             const auto ch = g_veg_rt_slots.merge(want, [&](uint32_t i) {
-                const VegInstance& I = veg_inst_cpu_[i];
-                uint32_t b[4]; std::memcpy(b, &I.pos_scale, 16);
-                return (((uint64_t(b[0]) << 32) | b[2]) ^ (uint64_t(b[3]) * 0x9E3779B97F4A7C15ULL) ^ (uint64_t(b[1]) << 17) ^ uint64_t(I.rot_arch_phase.y + 0.5f)) | 1ULL;
+                return vegrt::identity(veg_inst_cpu_[i]);
             }, 7000u, veg_count_, old_pick ? 62u : vegrt::kEnterShrink);
-            veg_rt_list_ = g_veg_rt_slots.list;
+            // A distant stream event can leave every record intact. Camera motion
+            // still refreshes the per-instance far masks even with an identical list.
+            const bool changed = old_pick || ch.entered || ch.left || ch.reshaped || veg_rt_list_ != g_veg_rt_slots.list;
+            if (changed) veg_rt_list_ = g_veg_rt_slots.list;
+            if (changed || distance2 > 0.0f || policy_changed) ++veg_rt_revision_;
             ++g_veg_rt_picks;
             if (ch.entered + ch.left == 0) ++g_veg_rt_picks_same;
             g_veg_rt_moved += ch.entered + ch.left;
         }
-        sig = mix64(sig, uint64_t(uint32_t(veg_rt_cell_x_)) * 73856093ull);
+        sig = mix64(sig, uint64_t(veg_rt_revision_) * 73856093ull);
     }
     for (const auto& v : aa_) { sig = mix64(sig, hash_f(v.turret_yaw)); sig = mix64(sig, hash_f(v.gun_pitch)); sig = mix64(sig, uint64_t(v.rails) + 1u); }
     sig = mix64(sig, wdoor_signature());      // (the world's doors near the eye: which, and how far open - doors.cpp)
@@ -1206,21 +1219,23 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         static std::vector<float> vradius;                // (a slot's radius, for the far mask)
         static uint64_t veg_refs = 0;                     // (the slots' part of ref_hash)
         static uint64_t blas_sig_used = 0;
-        static uint32_t picks_used = 0;
+        static uint32_t revision_used = 0;
         uint64_t blas_sig = veg_blas_.size();
         VkDeviceAddress any_blas = 0;
         for (const VegBlas& b : veg_blas_) { blas_sig = blas_sig * 0x100000001B3ULL ^ uint64_t(b.addr); if (!any_blas) any_blas = b.addr; }
         const bool veg_all = veg_tlas_cache_base_ != static_mats || veg_tlas_cache_tex_ != tex_on || veg_tlas_cache_season_ != season_sig ||
                              veg_cap_used != veg_cap_now || blas_sig_used != blas_sig;
         vibe::fn_part([&] {
-        if (veg_all || picks_used != g_veg_rt_picks || veg_tlas_cache_list_ != veg_rt_list_ || who_cache != g_veg_rt_slots.who) {
+        // The merge tracks both identity and packed geometry. Avoid rereading
+        // all 7000 entries and identities on frames with no vegetation revision.
+        if (veg_all || revision_used != veg_rt_revision_ || veg_tlas_cache_list_.size() != veg_rt_list_.size()) {
             CPU_SCOPE("+tlas-veg");
             veg_cap_used = veg_cap_now;
             veg_tlas_cache_season_ = season_sig;
             veg_tlas_cache_base_ = static_mats;
             veg_tlas_cache_tex_ = tex_on;
             blas_sig_used = blas_sig;
-            picks_used = g_veg_rt_picks;
+            revision_used = veg_rt_revision_;
             // Leave room for the mesh parts (above), jets, crates, projectiles and particles.
             const size_t ns = std::min<size_t>(veg_rt_list_.size(), veg_cap_now);
             const size_t ns_was = veg_all ? 0 : std::min(ns, veg_tlas_inst_.size());

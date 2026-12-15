@@ -48,42 +48,50 @@ int ic_axis(vec3 n, float r) {
     if (r < a.x + a.y) return n.y > 0.0 ? 2 : 3;
     return n.z > 0.0 ? 4 : 5;
 }
-uvec2 ic_hash(vec3 p, int ax, vec3 jit, int up) {
+// A lookup can try five cells. Compute the distance octave and the normal
+// offset once, including when falling back to the 4x and 16x grids.
+int ic_level(vec3 p) {
+    float d = distance(p, scene.camera_pos.xyz);
+    return clamp(int(floor(log2(max(d, 1.0) / 8.0))) + 1, 0, 9) + g_ic_lvl_add;
+}
+vec3 ic_grid(vec3 p, int ax, int lvl) {
     vec3 an = vec3(0.0);
     an[ax >> 1] = (ax & 1) == 0 ? 1.0 : -1.0;
-    float d = distance(p, scene.camera_pos.xyz);
-    int lvl = clamp(int(floor(log2(max(d, 1.0) / 8.0))) + 1, 0, 9) + g_ic_lvl_add + up;
-    float cell = 0.5 * exp2(float(lvl));
-    ivec3 ip = ivec3(floor((p + an * 0.05) / cell + jit));
+    return (p + an * 0.05) / (0.5 * exp2(float(lvl)));
+}
+uvec2 ic_key(ivec3 ip, int ax, int lvl) {
     uint h = rc_pcg(uint(ip.x) + rc_pcg(uint(ip.y) + rc_pcg(uint(ip.z) +
              rc_pcg(uint(lvl * 8 + ax) + IC_SALT))));
     uint k = rc_pcg(h ^ 0x9E3779B9u) | 3u;
     return uvec2(h, k);
 }
-void ic_store_at(uvec2 hk, vec3 irradiance, float sky) {
+void ic_store_at(uvec2 hk, uvec3 q, uint sky_q, uint sq_q) {
     for (int i = 0; i < kRcProbe; ++i) {
         uint s = (hk.x + uint(i)) & (kRcEntries - 1u);
         uint prev = atomicCompSwap(rc_keys[s], 0u, hk.y);
         if (prev == 0u || prev == hk.y) {
-            uvec3 q = uvec3(clamp(irradiance, vec3(0.0), vec3(64.0)) * 256.0 + 0.5);
             atomicAdd(rc_acc[2u * s].x, q.x);
             atomicAdd(rc_acc[2u * s].y, q.y);
             atomicAdd(rc_acc[2u * s].z, q.z);
             atomicAdd(rc_acc[2u * s].w, 1u);
-            atomicAdd(rc_acc[2u * s + 1u].x, uint(clamp(sky, 0.0, 1.0) * 256.0 + 0.5));
-            // (the square of the sample's brightness, for the spread of a cell's samples: rc_resolve.comp)
-            float l = min(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)), 4.0);
-            atomicAdd(rc_acc[2u * s + 1u].y, uint(l * l * 65536.0 + 0.5));
+            atomicAdd(rc_acc[2u * s + 1u].x, sky_q);
+            atomicAdd(rc_acc[2u * s + 1u].y, sq_q);
             return;
         }
     }
 }
 void ic_store(vec3 p, vec3 n, float r_axis, vec3 irradiance, float sky) {
     int ax = ic_axis(n, r_axis);
-    ic_store_at(ic_hash(p, ax, vec3(0.0), 0), irradiance, sky);
+    int lvl = ic_level(p);
+    vec3 grid = ic_grid(p, ax, lvl);
+    uvec3 q = uvec3(clamp(irradiance, vec3(0.0), vec3(64.0)) * 256.0 + 0.5);
+    uint sky_q = uint(clamp(sky, 0.0, 1.0) * 256.0 + 0.5);
+    float l = min(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)), 4.0);
+    uint sq_q = uint(l * l * 65536.0 + 0.5);
+    ic_store_at(ic_key(ivec3(floor(grid)), ax, lvl), q, sky_q, sq_q);
     if (g_ic_coarse) {
-        ic_store_at(ic_hash(p, ax, vec3(0.0), 2), irradiance, sky);
-        ic_store_at(ic_hash(p, ax, vec3(0.0), 4), irradiance, sky);
+        ic_store_at(ic_key(ivec3(floor(grid * 0.25)), ax, lvl + 2), q, sky_q, sq_q);
+        ic_store_at(ic_key(ivec3(floor(grid * 0.0625)), ax, lvl + 4), q, sky_q, sq_q);
     }
 }
 // 0 = a settled value; 1 = no entry; 2 = an entry on too few samples; 3 = not fed for 4 s (or never resolved)
@@ -107,23 +115,41 @@ int ic_read_why(uvec2 hk, out vec3 irradiance, out float sky) {
     return 1;
 }
 bool ic_read(uvec2 hk, out vec3 irradiance, out float sky) { return ic_read_why(hk, irradiance, sky) == 0; }
+bool ic_read_centre(vec3 p, int ax, out vec3 irradiance, out float sky) {
+    int lvl = ic_level(p);
+    return ic_read(ic_key(ivec3(floor(ic_grid(p, ax, lvl))), ax, lvl), irradiance, sky);
+}
+// On a miss, the jittered and central cells often coincide. Resolved samples
+// are immutable during shading, so a second probe cannot return a better value.
+int ic_read_pair(vec3 grid, int ax, int lvl, vec3 offset, out vec3 irradiance, out float sky) {
+    ivec3 neighbour = ivec3(floor(grid + offset));
+    int why = ic_read_why(ic_key(neighbour, ax, lvl), irradiance, sky);
+    if (why == 0) return 0;
+    ivec3 centre = ivec3(floor(grid));
+    if (neighbour == centre) return why;
+    return ic_read_why(ic_key(centre, ax, lvl), irradiance, sky);
+}
 // jit: three numbers in 0..1; r_axis: one.
 // 'why': ic_read_why of the pixel's own cell when nothing was found (0 = found).
 // 'coarse': the value is a 4x / 16x cell's (g_ic_coarse) - the pixel's own cell has none yet.
 bool ic_lookup(vec3 p, vec3 n, vec3 jit, float r_axis, out vec3 irradiance, out float sky, out int why, out bool coarse) {
     int ax = ic_axis(n, r_axis);
-    why = 0; coarse = false;
-    if (ic_read(ic_hash(p, ax, jit - 0.5, 0), irradiance, sky)) return true;
-    why = ic_read_why(ic_hash(p, ax, vec3(0.0), 0), irradiance, sky);      // (the cell beside is empty or new: the pixel's own)
+    int lvl = ic_level(p);
+    vec3 grid = ic_grid(p, ax, lvl);
+    coarse = false;
+    why = ic_read_pair(grid, ax, lvl, jit - 0.5, irradiance, sky);
     if (why == 0) return true;
     if (g_ic_coarse) {
         coarse = true;
-        if (ic_read(ic_hash(p, ax, jit - 0.5, 2), irradiance, sky)) return true;
-        if (ic_read(ic_hash(p, ax, vec3(0.0), 2), irradiance, sky)) return true;
-        if (ic_read(ic_hash(p, ax, vec3(0.0), 4), irradiance, sky)) return true;
+        if (ic_read_pair(grid * 0.25, ax, lvl + 2, jit - 0.5, irradiance, sky) == 0) return true;
+        if (ic_read(ic_key(ivec3(floor(grid * 0.0625)), ax, lvl + 4), irradiance, sky)) return true;
         coarse = false;
     }
     return false;
+}
+#include "lighting_budget.glsl"
+uint ic_refresh_period(int flags, float dist, bool adaptive) {
+    return indirect_period(flags, dist, adaptive, g_ic_calm);
 }
 // One pixel in sixteen of a settled cell still traces, and feeds the cell.
 bool ic_feeds(uvec2 px, uint frame) {

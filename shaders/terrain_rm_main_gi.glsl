@@ -74,7 +74,12 @@
         // far shadow ray does): in a wood each of them asked the leaf texture at every card it
         // crossed (0.7 ms of the 7.8 ms terrain pass there; the picture: 0.09 grey levels).
         int leaf_mode=(scene.rt_flags.x >> 2) & 3;
-        bool gi_solid = scene.season.w <= 0.02 && (leaf_mode==3 ? distance(pos,scene.camera_pos.xyz)>36. : leaf_mode>=1);
+        float gi_dist = distance(pos, scene.camera_pos.xyz);
+        bool gi_solid = scene.season.w <= 0.02 && (leaf_mode==3 ? gi_dist>36. : leaf_mode>=1);
+        bool gi_budget = (int(scene.render_budget.z) & 2) != 0;
+        // A full stratum (one random direction over the entire hemisphere)
+        // avoids a partially filled 2x2 sampling pattern in the distance.
+        if (gi_budget && gi_dist > 90.0) N_gi = 1;
         int strata = int(ceil(sqrt(float(N_gi))));
         float inv_strata = 1.0 / float(strata);
         int  taken = 0;
@@ -117,7 +122,7 @@
                 bool gc_feed1 = (gopt & 262144) != 0;
                 if (gc_coarse) gc_trace = ic_feeds_block(fpx, uint(scene.rt_flags.w), gc_feed1 ? 17u : 5u, 3u);
                 else gc_trace = ic_feeds_block(fpx, uint(scene.rt_flags.w),
-                                               ((gopt & 8192) != 0 && !g_ic_calm) ? 17u : uint(max((gopt >> 24) & 127, 5)), 3u + uint((gopt >> 6) & 3));
+                                               ic_refresh_period(gopt, gi_dist, gi_budget), 3u + uint((gopt >> 6) & 3));
                 if (gc_trace && (!gc_coarse || gc_feed1)) N_gi = 1;       // (it only feeds a cell the picture does not wait for)
                 if (!gc_trace) N_gi = 0;
                 strata = int(ceil(sqrt(float(max(N_gi, 1)))));

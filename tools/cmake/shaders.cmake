@@ -157,6 +157,8 @@ endforeach()
 # ... and the other builds of some of them (the same source, other switches):
 # G-buffer-only cube.frag: all forward lighting (RT shadows, path-traced GI, AO, fog) compiled out. For
 # brushes / props / mesh terrain whenever the deferred lighting pass owns their shading.
+vibe_shader(veg_mesh_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 -DVIBE_VEG_MESH=1 NOTE "Early depth for vegetation meshes")
+vibe_shader(veg_mesh_depth.frag veg_depth.frag STAGE frag DEFS -DVIBE_VEG_MESH=1 NOTE "Matching vegetation raster depth")
 vibe_shader(cube_gbuf.frag cube.frag STAGE frag DEFS -DVIBE_GBUFFER_ONLY=1 NOTE "G-buffer-only variant")
 # ... with is_terrain a compile-time constant: the brush / prop / castle-mesh paths are compiled out of the
 # mesh-terrain pipeline (lower register pressure on the biggest raster pass).

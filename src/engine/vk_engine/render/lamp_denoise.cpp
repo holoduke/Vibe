@@ -134,7 +134,10 @@ void lamp_dn_bindings(VkImageView views[3]) {
 void lamp_dn_begin(VkCommandBuffer cmd) {
     if (!lamp_dn_active()) return;
     // (last frame's filter read the record: done before it is cleared; the clear done before the lighting pass writes)
-    barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, 0);
+    // Make the last filtered history visible to the optional fragment-stage
+    // shadow reuse as well as ordering the record clear after the old reads.
+    barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     clear(cmd, g.aux, false);
     barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);

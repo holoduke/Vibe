@@ -1485,7 +1485,29 @@ void VulkanEngine::update_scene_ubo() {
     }
     std::memcpy(data.hydro_cells,cache.grid.mask.data(),sizeof(data.hydro_cells));
     data.height_origin=glm::vec4(0,0,0,rt_.terrain_water_grid ? 1.f : 0.f);
-    data.render_budget=glm::vec4(rt_.adaptive_lighting ? 1.f : 0.f,0,0,0);
+    // Independent A/B switches. The optional lamp path uses only unchanged
+    // scene slots, never indices in the light tree (those reorder every frame).
+    static const int budget_mask = [] {
+        const char* e = std::getenv("VIBE_LIGHT_BUDGET");
+        return e ? std::clamp(std::atoi(e), 0, 15) : 7;
+    }();
+    int budget = rt_.adaptive_lighting ? budget_mask : 0;
+    const bool continuous = prev_view_proj_valid_ && frame_number_ > 0 && previous_budget_frame_ == frame_number_ - 1;
+    if (!continuous || glm::distance(previous_budget_sun_, glm::vec3(data.sun_direction)) > 0.001f)
+        budget &= ~4;
+    previous_budget_frame_ = frame_number_;
+    previous_budget_sun_ = glm::vec3(data.sun_direction);
+    uint32_t stable = 0;
+    if (budget_mask & 8) {
+        static_assert(sizeof(previous_lamps_) == sizeof(data.lamp_lights));
+        for (size_t i = 0; i < std::size(previous_lamps_); ++i) {
+            const auto& lamp = data.lamp_lights[i];
+            if (continuous && lamp.w > 0.f && lamp == previous_lamps_[i] && i != 6)
+                stable |= 1u << i;  // slot 6 may hold a moving effect
+            previous_lamps_[i] = lamp;
+        }
+    }
+    data.render_budget = glm::vec4(rt_.adaptive_lighting ? 1.f : 0.f, 0.f, float(budget), float(stable));
     if (terrain_patches_active() && rt_.terrain_extended) {
         data.height_origin=glm::vec4(tp_->height_origin,tp_->range,data.height_origin.w);
         if (rt_.terrain_height_cache && current_frame_view_.eye_pos.y>260.f) {

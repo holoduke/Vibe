@@ -53,6 +53,7 @@ namespace vibe { struct RtSettings; struct GameSettings; }
 #include "npc/limits.h"         // (npc::kMaxViews. NOT npc/npc.h since 2026-12-03 - forward declarations below; the files that use the NPC world include it)
 
 struct ImFont;      // Dear ImGui (HUD fonts)
+namespace vibe::vegrt { struct Slots; }
 namespace vibe::npc { class World; struct View; struct Obstacle; class VehicleSpace; class Works; class NavQuery; }
 namespace vibe::game::story { struct Place; struct Clear; }    // (game/story_seq.h)
 namespace vibe::game::custody { struct Verdict; }    // (game/custody.h)
@@ -3388,13 +3389,17 @@ private:
     VkPipelineLayout veg_layout_ = VK_NULL_HANDLE, veg_cull_layout_ = VK_NULL_HANDLE;
     VkPipeline veg_cull_pipeline_ = VK_NULL_HANDLE, veg_color_pipeline_ = VK_NULL_HANDLE,
                veg_gbuf_pipeline_ = VK_NULL_HANDLE, veg_depth_pipeline_ = VK_NULL_HANDLE, veg_imp_depth_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline veg_mesh_depth_pipeline_ = VK_NULL_HANDLE, veg_mesh_gbuf_pipeline_ = VK_NULL_HANDLE;
+    VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule veg_vert_module_ = VK_NULL_HANDLE, veg_cull_module_ = VK_NULL_HANDLE;
     struct VegBlas { VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkBuffer buf = VK_NULL_HANDLE;
                      VmaAllocation alloc = nullptr; VkDeviceAddress addr = 0; };
     std::vector<VegBlas> veg_blas_;
     std::vector<uint32_t> veg_rt_list_;
-    int  veg_rt_cell_x_ = 0, veg_rt_cell_z_ = 0;
-    float veg_rt_pick_x_ = 0.0f, veg_rt_pick_z_ = 0.0f;   // camera position of the last RT vegetation pick
+    uint32_t veg_rt_revision_ = 0;
+    glm::vec3 veg_rt_pick_eye_{0.0f};
+    float veg_rt_pick_scale_ = 0.0f;
+    bool veg_rt_pick_canopy_ = false, veg_rt_pick_medium_ = false;
     bool veg_rt_valid_ = false;
     // Cached TLAS records for veg_rt_list_ (rebuild_tlas): rebuilt only when
     // the list, the material base slot or the texture toggle changes.
@@ -3462,7 +3467,7 @@ private:
     void cull_vegetation(VkCommandBuffer cmd);
     void draw_vegetation(VkCommandBuffer cmd, bool depth_only);
     void destroy_vegetation();
-    void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, std::vector<uint32_t>& out) const;
+    void collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous, std::vector<uint32_t>& out) const;
     // Small-plant species draw distance for scatter.vert / clutter_shadow.vert
     // (`max_d`: the shader fades plants out by 0.85 x max_d).
     float plant_max_d(int species) const;
@@ -4217,6 +4222,9 @@ private:
     // (~150 cycles each).
     glm::mat4 last_inv_view_proj_{ 1.0f };
     bool      prev_view_proj_valid_ = false;
+    glm::vec4 previous_lamps_[24]{};
+    glm::vec3 previous_budget_sun_{};
+    uint64_t previous_budget_frame_ = ~uint64_t(0);
     // Previous frame's jitter (NDC-half-extent units, same convention
     // as FrameView::jitter). Used to compute (cur_jitter − prev_jitter)
     // in the shader so motion vec output excludes the per-frame jitter

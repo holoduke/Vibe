@@ -18,6 +18,7 @@
 // The lamps' light itself, the albedo and the highlights stay this pixel's own: only the shadow's share is smoothed,
 // over a pixel or so - a contact shadow stays sharp. The history (binding 46/47 by turn): E, U, frames, view depth.
 #include "depth_conv.glsl"
+#include "lighting_budget.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "scene_ubo.glsl"
 layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
@@ -40,11 +41,12 @@ const float kMargin = 0.2;
 #include "octa_normal.glsl"
 
 // A pixel's record of this frame (the picture is cleared to 0 before the lighting pass: U = 0 is "none").
-bool ld_load(ivec2 p, out vec3 e, out vec3 u, out vec3 d) {
+bool ld_load(ivec2 p, out vec3 e, out vec3 u, out vec3 d, out uint tag) {
     uvec4 r = imageLoad(u_ld_aux, p);
     vec2 a = unpackHalf2x16(r.x), b = unpackHalf2x16(r.y), c = unpackHalf2x16(r.z);
     e = vec3(a, b.x); u = vec3(b.y, c);
     d = unpackUnorm4x8(r.w).rgb;
+    tag = r.w >> 24;
     return dot(u, kY) > 1e-6;
 }
 
@@ -64,7 +66,8 @@ void main() {
     if (px.x >= size.x || px.y >= size.y) return;
     bool odd = (scene.rt_flags.w & 1) != 0;
     vec3 e0, u0, d0;
-    if (!ld_load(px, e0, u0, d0)) { ld_hist_store(px, odd, vec4(0.0)); return; }
+    uint tag;
+    if (!ld_load(px, e0, u0, d0, tag)) { ld_hist_store(px, odd, vec4(0.0)); return; }
     vec3  P = ld_world(px);
     vec3  N = octa_decode(texelFetch(u_gbuffer1, px, 0).xy);
     float vd = (scene.lp_vp * vec4(P, 1.0)).w;
@@ -76,6 +79,7 @@ void main() {
         ivec2 q = ivec2(floor(((pclip.xy / pclip.w) * 0.5 + 0.5) * scene.viewport.xy));
         if (q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y) {
             h = odd ? imageLoad(u_ld_h0, q) : imageLoad(u_ld_h1, q);
+            h.z = mod(h.z, 16.0); // low four bits are the filter length
             if (h.z < 0.5 || abs(h.w - pclip.w) > 0.03 * pclip.w + 0.02) h = vec4(0.0);
         }
     }
@@ -89,7 +93,8 @@ void main() {
         ivec2 q = px + ivec2(dx, dy) * stp;
         if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
         vec3 e, u, d;
-        if (!ld_load(q, e, u, d)) continue;
+        uint neighbour_tag;
+        if (!ld_load(q, e, u, d, neighbour_tag)) continue;
         float w = (dx == 0 ? 1.0 : 0.5) * (dy == 0 ? 1.0 : 0.5);
         if (dx != 0 || dy != 0) {
             if (abs(dot(N, ld_world(q) - P)) > tol) continue;
@@ -111,6 +116,10 @@ void main() {
     float fc = clamp(f, max(fmin - kMargin, 0.0), min(fmax + kMargin, 1.0));
     float nn = n + 1.0;
     if (fc != f) { f = fc; E = f * U; nn = min(nn, 3.0); }      // (the history went past what the pixels round it say)
+    // Max 96*16+10, exact in binary16. Only an observed blocked ray can
+    // grant one reuse, and only away from partial shadows and silhouettes.
+    if (tag != 0u && lamp_settled(nn, fmin, f, ws))
+        nn += float(tag * 16u);
     ld_hist_store(px, odd, vec4(E, U, nn, vd));
 
     // the pixel's lamp light, its shadow's share replaced

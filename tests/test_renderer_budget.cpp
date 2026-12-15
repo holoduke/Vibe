@@ -107,3 +107,14 @@ TEST_CASE("Terrain strips cover each quad and skirt once with the same diagonal 
         REQUIRE(idx[t+5] == a + row + 1);
     }
 }
+
+TEST_CASE("Medium canopy proxy has distance and pixel hysteresis", "[renderer]") {
+    using render::canopy_level;
+    REQUIRE(canopy_level(0, -1, 96, 60, true) == 1);
+    REQUIRE(canopy_level(0, -1, 96, 60, false) == 0);
+    REQUIRE(canopy_level(0, -1, 96, 65, true) == 0);
+    REQUIRE(canopy_level(0, 1, 85, 65, true) == 1);
+    REQUIRE(canopy_level(0, 1, 80, 65, true) == 0);
+    REQUIRE(canopy_level(0, 1, 96, 72, true) == 0);
+    REQUIRE(canopy_level(2, 1, 96, 60, true) == 2);
+}

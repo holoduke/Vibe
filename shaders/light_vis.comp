@@ -26,8 +26,13 @@ layout(push_constant) uniform PC {
     vec4 light_pos[4];
     vec4 light_col[4];
 } pc;
-layout(set = 0, binding = 33, rgba16f) uniform writeonly image2D u_lv_a0;      // the full rate writes the pictures the lighting reads
-layout(set = 0, binding = 34, rgba16f) uniform writeonly image2D u_lv_b0;
+layout(set = 0, binding = 33, rgba16f) uniform image2D u_lv_a0;      // the full rate writes the pictures the lighting reads
+layout(set = 0, binding = 34, rgba16f) uniform image2D u_lv_b0;
+layout(set = 0, binding = 35, rgba16f) uniform readonly image2D u_lv_a1;
+layout(set = 0, binding = 36, rgba16f) uniform readonly image2D u_lv_b1;
+layout(set = 0, binding = 39, rgba16f) uniform readonly image2D u_lv_k0;
+layout(set = 0, binding = 40, rgba16f) uniform readonly image2D u_lv_k1;
+layout(set = 0, binding = 11) uniform sampler2D u_motion;
 layout(set = 0, binding = 37, rgba16f) uniform writeonly image2D u_lv_raw_a;   // the quarter rate: this frame's samples, joined up by light_vis_join.comp
 layout(set = 0, binding = 38, rgba16f) uniform writeonly image2D u_lv_raw_b;
 layout(set = 0, binding = 42, rgba16f) uniform writeonly image2D u_lv_raw_k;   // and what they were traced for: view depth, the frame, the normal
@@ -40,8 +45,31 @@ layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
 #include "dl_rays.glsl"
 #include "dl_vis.glsl"
 
+// Validate once for empty blocker searches and fully open distant AO.
+// Alternate whole 8x8 blocks every four phases, so every traced position
+// gets a fresh search on the next visit. The join keeps the other phases.
+bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, out vec4 b) {
+    int frame = scene.rt_flags.w;
+    if (!clear_cone_turn(px.x, px.y, frame)) return false;
+    vec4 clip = pc.prev_vp * vec4(world, 1.0);
+    if (clip.w <= 0.0) return false;
+    vec2 prev = clip.xy / clip.w * 0.5 + 0.5;
+    if (any(lessThan(prev, vec2(0))) || any(greaterThanEqual(prev, vec2(1))) ||
+        length((prev - uv) * scene.viewport.xy) > 1.5) return false;
+    vec2 mv = texelFetch(u_motion, px, 0).rg;
+    if (mv != vec2(0) && length((uv - mv - scene.restir_params.zw - prev) * scene.viewport.xy) > 0.75) return false;
+    ivec2 q = ivec2(prev * scene.viewport.xy);
+    bool set1 = (scene.lp_flags.x & kLvSet1) != 0;
+    vec4 k = set1 ? imageLoad(u_lv_k0, q) : imageLoad(u_lv_k1, q);
+    if (lv_stamp_frame(k.y) != ((frame - 1) & 63) || lv_stamp_age(k.y) > 3.0 ||
+        abs(k.x - clip.w) > 0.005 * clip.w || dot(normal, lv_unoct(k.zw)) < 0.97) return false;
+    a = set1 ? imageLoad(u_lv_a0, q) : imageLoad(u_lv_a1, q);
+    b = set1 ? imageLoad(u_lv_b0, q) : imageLoad(u_lv_b1, q);
+    return true;
+}
+
 void lv_store(bool quarter, ivec2 px, vec4 a, vec4 b, vec4 k) {
-    if (quarter) { imageStore(u_lv_raw_a, px, a); imageStore(u_lv_raw_b, px, b); imageStore(u_lv_raw_k, px, k); }
+    if (quarter) { imageStore(u_lv_raw_a, lv_sample_xy(px), a); imageStore(u_lv_raw_b, lv_sample_xy(px), b); imageStore(u_lv_raw_k, lv_sample_xy(px), k); }
     else         { imageStore(u_lv_a0, px, a);    imageStore(u_lv_b0, px, b); }
 }
 
@@ -75,6 +103,11 @@ void main() {
     bool  bark = foliage && !leafy;
     DlSurf S = dl_surface(uv, fragc, z, world_pos, N, material_id, foliage, leafy, bark, pfx);
 
+    vec4 lastA, lastB;
+    bool stable = quarter && (int(scene.render_budget.z) & 4) != 0 &&
+        foliage && !person && rq_leaf_mode() == 3 && S.cam_dist > 100.0 &&
+        lv_stable_history(px, uv, world_pos, N, lastA, lastB);
+
     // The sun (the lighting pass's rule for asking: its shadow_on).
     vec3  L = normalize(scene.sun_direction.xyz);
     float ndl_raw = dot(N, L);
@@ -82,11 +115,20 @@ void main() {
     vec3  sun_tint = vec3(1.0);
     if ((lv_tile_class(te) & kLvTileSun) != 0u && scene.rt_flags.x != 0 && scene.rt_params.w > 1e-3 &&
         (ndl_raw > 0.04 || leafy || ((material_id == 4 || material_id == 9) && ndl_raw > -0.2)))      // (skin, hair: the band their wrap lights - dl_vis.glsl SKIN_BAND_RAY)
-        dl_sun_trace(S, ndl_raw, shadow, sun_tint);
+    {
+        bool reuse_clear = stable && lastA.x == 0.0 && lastB.w >= 59000.0;
+        dl_sun_trace(S, ndl_raw, reuse_clear, shadow, sun_tint);
+    }
 
-    float ao; vec3 ao_open, ao_all; float ao_n_open, ao_n_all;
-    dl_ao_trace(S, ao, ao_open, ao_all, ao_n_open, ao_n_all);
-    vec3 bent = dl_bent_delta(ao_open, ao_all, ao_n_open, ao_n_all);
+    float ao = 1.0;
+    vec3 bent = vec3(0);
+    float range = S.cam_dist * clamp(1080.0 * scene.viewport.w, 0.75, 1.25);
+    bool open_ao = stable && canopy_open_ao(range, lastA.y, dot(lastB.xyz, lastB.xyz));
+    if (!open_ao) {
+        vec3 ao_open, ao_all; float ao_n_open, ao_n_all;
+        dl_ao_trace(S, ao, ao_open, ao_all, ao_n_open, ao_n_all);
+        bent = dl_bent_delta(ao_open, ao_all, ao_n_open, ao_n_all);
+    }
 
     // (for the join: this sample's view depth, the frame it is of, its normal)
     vec4 k = vec4((scene.lp_vp * vec4(world_pos, 1.0)).w, float(scene.rt_flags.w & 63), lv_oct(N));

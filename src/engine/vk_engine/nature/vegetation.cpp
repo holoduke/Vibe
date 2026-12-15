@@ -22,6 +22,7 @@
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include <meshoptimizer.h>
 #include "engine/render_budget.h"
+#include "engine/veg_rt_slots.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
@@ -396,6 +397,21 @@ void VulkanEngine::init_vegetation_pipelines() {
     d.color_attachment_count = 0;
     d.depth_compare = VK_COMPARE_OP_LESS;
     vkpipe::build_graphics_pipeline_startup(device_, d, &veg_depth_pipeline_);
+    // Use fixed-function depth in BOTH passes so EQUAL is bit-exact even with reversed Z.
+    if (frag_gbuf_module_ && !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY")) {
+        veg_mesh_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_depth.frag.spv");
+        veg_mesh_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_gbuf.frag.spv");
+        if (veg_mesh_depth_module_ && veg_mesh_gbuf_module_) {
+            auto pre = d;
+            pre.frag = veg_mesh_depth_module_;
+            auto color = cfg;
+            color.frag = veg_mesh_gbuf_module_;
+            color.depth_compare = VK_COMPARE_OP_EQUAL;
+            color.depth_write = false;
+            vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_mesh_depth_pipeline_);
+            vkpipe::build_graphics_pipeline_startup(device_, color, &veg_mesh_gbuf_pipeline_);
+        }
+    }
     // The far cards write the baked tree's own depth: their own pre-pass shader.
     veg_imp_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_imp_depth.frag.spv");
     if (veg_imp_depth_frag_module_) { d.frag = veg_imp_depth_frag_module_; veg_imp_depth_pipeline_ = vkpipe::build_graphics_pipeline(device_, d); }
@@ -561,14 +577,20 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
         static_assert(prims::kVegBuckets == kVegDrawLods);
         const bool count_levels = !depth_only && prims::active_kind() == prims::kVeg;
         if (by_level || depth_only) {
+            const bool early = by_level && deferred_owns_lighting() && veg_gbuf_pipeline_ &&
+                               veg_mesh_gbuf_pipeline_ && veg_mesh_depth_pipeline_;
+            if (early) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                         depth_only ? veg_mesh_depth_pipeline_ : veg_mesh_gbuf_pipeline_);
             for (int l = 0; l < kVegDrawLods; ++l) {
                 if (veglod::hook_skip() & (depth_only ? 64u : l == kVegDrawLods - 1 ? 32u : 16u)) continue;
                 if (count_levels) prims::prim_switch(cmd, prims::kVeg, l);
-                if (depth_only && l == kVegDrawLods - 1 && veg_imp_depth_pipeline_) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, veg_imp_depth_pipeline_);
+                if (l == kVegDrawLods - 1)
+                    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                      depth_only && veg_imp_depth_pipeline_ ? veg_imp_depth_pipeline_ : p);
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
             }
-            if (depth_only && veg_imp_depth_pipeline_) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
+            if (early || (depth_only && veg_imp_depth_pipeline_)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
         } else {
             vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, 0, uint32_t(veg_cmd_template_.size()),
                                      sizeof(VkDrawIndexedIndirectCommand));
@@ -683,7 +705,7 @@ void VulkanEngine::destroy_vegetation() {
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
     }
     veg_blas_.clear();
-    for (VkPipeline* p : { &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_imp_depth_pipeline_ })
+    for (VkPipeline* p : { &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_ })
         if (*p) { vkDestroyPipeline(device_, *p, nullptr); *p = VK_NULL_HANDLE; }
     if (veg_layout_) vkDestroyPipelineLayout(device_, veg_layout_, nullptr);
     if (veg_cull_layout_) vkDestroyPipelineLayout(device_, veg_cull_layout_, nullptr);
@@ -691,7 +713,7 @@ void VulkanEngine::destroy_vegetation() {
     destroy_veg_hiz();
     destroy_veg_hiz_pipeline();
     if (veg_fade_buf_) { vmaDestroyBuffer(allocator_, veg_fade_buf_, veg_fade_alloc_); veg_fade_buf_ = VK_NULL_HANDLE; }
-    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_imp_depth_frag_module_ })
+    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_ })
         if (*m) { vkDestroyShaderModule(device_, *m, nullptr); *m = VK_NULL_HANDLE; }
     if (veg_pool_) vkDestroyDescriptorPool(device_, veg_pool_, nullptr);
     if (veg_set_layout_) vkDestroyDescriptorSetLayout(device_, veg_set_layout_, nullptr);
@@ -707,12 +729,13 @@ void VulkanEngine::destroy_vegetation() {
 }
 
 // TLAS: the instances nearest the camera (RT shadows / AO / GI).
-void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap,
+void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const vegrt::Slots& previous,
                                             std::vector<uint32_t>& out) const {
     out.clear();
     if (veg_blas_.empty()) return;
     const float R = 650.0f;   // trees cast RT shadows out to here
-    std::vector<std::pair<float, uint32_t>> cand;
+    static thread_local std::vector<std::pair<float, uint32_t>> cand;
+    cand.clear();
     for (uint32_t i = 0; i < veg_count_; ++i) {
         const auto& v = veg_inst_cpu_[i];
         if (v.pos_scale.w <= 0.0f) continue;   // destroyed (blast_vegetation)
@@ -735,8 +758,6 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap,
     const float rim = std::sqrt(rim2);
     // A LEVEL WITH A MEMORY: the shape a ray meets only changes once the tree's detail is 15 % past
     // the border (veg_lod.h detail_bucket_hyst) - picking again at a border flipped it both ways.
-    static std::vector<uint8_t> prev_lvl;
-    if (prev_lvl.size() != veg_count_) prev_lvl.assign(veg_count_, 0xFF);
     // Encode the RT shape level in the top 2 bits. It follows the LOD the
     // rasteriser picks (same pixel-radius thresholds as veg_cull.comp):
     // with a finer shape in the TLAS than on screen, the extra leaf clumps
@@ -759,16 +780,15 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap,
         if (a < veg_arch_.size() && veg_arch_[a].species <= 2) {     // trees / bushes: same detail curve as veg_cull.comp
             const float full = size_t(a) * kVegDrawLods < veg_cmd_template_.size() ? float(veg_cmd_template_[size_t(a) * kVegDrawLods].indexCount) / 3.0f : 1.0f;
             const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);      // (veg_cull.comp's curve and triangle budget)
-            const int was = prev_lvl[c.second] == 0xFF ? -1 : int(prev_lvl[c.second]);
+            const int was = previous.previous_level(c.second, vegrt::identity(v));
             lvl = uint32_t(veglod::detail_bucket_hyst(detail, was));
             // Leave visible geometry untouched. A distant crown gets a coarser
             // ray proxy only when both its distance and projected size allow it.
-            if (rt_.foliage_ray_mode == 3 && season_w_[3] <= .02f) {
+            if (veg_rt_pick_canopy_) {
                 const float d=glm::distance(cc,eye)-r;
-                lvl=render::canopy_level(lvl,was,d,px);
+                lvl = render::canopy_level(lvl, was, d, px, veg_rt_pick_medium_ && veg_arch_[a].species < 2);
             }
             if (veglod::hook_force_lod() >= 0) lvl = uint32_t(std::min(veglod::hook_force_lod(), 3));
-            prev_lvl[c.second] = uint8_t(lvl);
         }
         // (bits 24 .. 29: how far the shape has shrunk toward the rim, 0 whole .. 63 gone)
         const uint32_t shrink = veglod::hook_no_fade() ? 0u : uint32_t(std::clamp(veglod::smoothstep(0.82f * rim, rim, std::sqrt(c.first)) * 63.0f, 0.0f, 63.0f));

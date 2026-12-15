@@ -15,6 +15,7 @@
 //  - A slot whose tree left is empty (kNone) until another tree takes it, lowest slot first; empty slots at
 //    the end are cut off. The slot's number is its place in the structure and its material slot.
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace vibe::vegrt {
@@ -25,11 +26,28 @@ constexpr uint32_t kEnterShrink = 56u;         // a tree comes in while a ninth 
 inline uint32_t index_of(uint32_t e) { return e & 0x00FFFFFFu; }
 inline uint32_t shrink_of(uint32_t e) { return (e >> 24) & 63u; }
 
+// Streaming can replace a tree in place, even with one of the same species.
+template<class Instance> inline uint64_t identity(const Instance& v) {
+    uint32_t bits[8];
+    static_assert(sizeof(v.pos_scale) == 16 && sizeof(v.rot_arch_phase) == 16);
+    std::memcpy(bits, &v.pos_scale, 16);
+    std::memcpy(bits + 4, &v.rot_arch_phase, 16);
+    uint64_t key = 14695981039346656037ULL;
+    for (auto word : bits) key = (key ^ word) * 1099511628211ULL;
+    return key ? key : 1;
+}
+
 struct Slots {
     std::vector<uint32_t> list;        // per slot: the packed entry, or kNone
     std::vector<uint64_t> who;         // per slot: what stands there (0: empty)
     std::vector<uint32_t> slot_of;     // per instance index: its slot, or kNone
     struct Change { uint32_t entered = 0, left = 0, reshaped = 0; };
+
+    int previous_level(uint32_t index, uint64_t key) const {
+        if (index >= slot_of.size()) return -1;
+        const auto slot = slot_of[index];
+        return slot != kNone && who[slot] == key ? int(list[slot] >> 30) : -1;
+    }
 
     void clear() { list.clear(); who.clear(); slot_of.clear(); }
 
