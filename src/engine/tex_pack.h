@@ -1,7 +1,7 @@
 #pragma once
 // PACKED TEXTURES (.vtex, 2026-12-01): a texture as the GPU samples it - block-compressed (BC7,
 // 16 bytes a 4 x 4 block, a quarter of RGBA8) with its whole mip chain made offline - so a
-// release ships no JPG/PNG source and no decoded .qtc cache, the game decodes nothing at start
+// release can omit the JPG/PNG source and decoded .qtc cache
 // and the texture takes a quarter of the video memory.
 //
 // A packed file sits next to its source with ".vtex" appended ("Foo_Color.jpg.vtex"). It is
@@ -10,14 +10,16 @@
 // source is not there (a release) or when the source's size and time of writing are the ones the
 // packed file was made from; a source edited since is read as before.
 //
-// Layout: Header (48 bytes), then the mips from the largest down, each (ceil(w/4) * ceil(h/4))
-// blocks of 16 bytes (8 for BC1 and BC4), rows of blocks top to bottom. No CPU decoder in the game:
+// VTX2 adds a per-mip page table after the same header (tools/release/compact.py).
+// VTX1 layout: Header (48 bytes), then the mips from the largest down, each (ceil(w/4) * ceil(h/4))
+// blocks of 16 bytes (8 for BC1 and BC4), rows of blocks top to bottom. After page decoding,
 // every caller samples it as RGBA (engine/texture.cpp packed_vk_format / packed_swizzle).
 // WHICH FORMAT (2026-12-05) is engine/tex_format.h's rule: BC5 for a normal map (x, y; the shaders
 // rebuild z), BC4 for one channel, BC1 for opaque colour that passes its bar, else BC7; a map no block
 // format keeps well enough is stored as plain RGBA8 mips (kFormatRGBA8) - still no decode, no mip
 // making at load. Header::cook says which cook made the file (kCookVersion).
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,8 @@ constexpr uint32_t kFormatRGBA8 = 2;   // 4 bytes a texel: the maps BC7 cannot k
 constexpr uint32_t kFormatBC1 = 3;     // 8 bytes a block: opaque colour that passes the bar (engine/tex_format.h)
 constexpr uint32_t kFormatBC4 = 4;     // 8 bytes a block: one channel (heights, masks)
 constexpr uint32_t kFormatBC5 = 5;     // 16 bytes a block: two channels (a normal map's x and y; z is rebuilt in the shaders)
+constexpr uint32_t kFormatR8 = 6;     // grey, opaque
+constexpr uint32_t kFormatGreyAlpha = 7; // grey + alpha
 // THE COOK'S VERSION (Header::cook, 2026-12-05). 5: the format is chosen by engine/tex_format.h with the bars
 // measured that day (2 - 4: the same rule with other bars, a few hours on the development machine only).
 // RAISE IT whenever the rule or a bar in tex_format.h changes: the run-time cache's file names carry it too. A file of
@@ -38,7 +42,7 @@ constexpr uint32_t kCookVersion = 5;
 constexpr uint32_t kFlagSrgbMips = 1;     // mips were averaged in linear light (a colour map)
 
 struct Header {
-    char     magic[4];        // 'V','T','X','1'
+    char     magic[4];        // VTX1 or VTX2
     uint32_t width, height;   // the largest mip
     uint32_t mips;
     uint32_t format;          // kFormat*
@@ -58,6 +62,11 @@ struct Image {
     std::vector<uint8_t> data;    // every mip, largest first
 };
 
+// Only linear, byte-identical grey RGBA levels can use these shorter layouts.
+uint32_t grey_format(const uint8_t* pixels, size_t count);
+bool compact_channels(Image& img);
+// From just past the header, read the selected mip tail directly into staging.
+bool read_tail(FILE* fp, const Header& h, uint32_t first, void* dst, size_t bytes);
 // Bytes of mip `level` of a w x h texture.
 size_t mip_bytes(uint32_t w, uint32_t h, uint32_t level, uint32_t format = kFormatBC7);
 // Offset of mip `level` in Image::data.

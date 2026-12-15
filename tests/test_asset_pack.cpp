@@ -1,6 +1,8 @@
 // The release's packed asset formats read back what was written: models (.pmesh,
 // game/mesh_pack.h) and textures (.vtex, engine/tex_pack.h).
 #include "engine/seg_pack.h"
+#include "engine/release_data.h"
+#include <fstream>
 #include "engine/tex_pack.h"
 #include "game/mesh_pack.h"
 
@@ -361,4 +363,41 @@ TEST_CASE("mesh parts: every model under assets has all its parts", "[asset_pack
     }
     CHECK(models > 50);
     CHECK(in_parts >= 3);      // (the launch site, the service station, the beach)
+}
+
+
+TEST_CASE("Release data rejects broken streams and unsafe aliases", "[pack]") {
+    std::vector<uint8_t> v{'V','Z','0','1',16,0,0,0,120,156,99,96,64,5,0,0,16,0,1};
+    auto good=v;
+    REQUIRE(vibe::release_data::expand("clip.qanim",good));
+    CHECK(good==std::vector<uint8_t>(16));
+    v.pop_back();
+    CHECK_FALSE(vibe::release_data::expand("clip.qanim",v));
+    v={'V','R','F','1',0,0,0,0,'.','.','/','a','.','q','f','m'};
+    CHECK_FALSE(vibe::release_data::expand("clip.qfm",v));
+}
+
+TEST_CASE("Paged textures skip higher mips and check each requested page", "[pack]") {
+    using namespace vibe::texpack;
+    auto path=tmp_file("pages.vtex");
+    Header h{{'V','T','X','2'},4,4,2,kFormatBC7};
+    const uint8_t block[]{120,156,99,96,64,5,0,0,16,0,1};
+    std::vector<uint8_t> pixels(16);
+    const auto crc=vibe::release_data::checksum(pixels.data(),pixels.size());
+    uint32_t table[]={11,crc,11,crc};
+    for (int bad : {-1,0,1}) {
+        std::ofstream f(path,std::ios::binary);
+        f.write(reinterpret_cast<const char*>(&h),sizeof(h));
+        f.write(reinterpret_cast<const char*>(table),sizeof(table));
+        for (int m=0;m<2;++m) {
+            f.put(m==bad ? 0 : block[0]);
+            f.write(reinterpret_cast<const char*>(block+1),10);
+        }
+        f.close();
+        Image img;
+        CHECK(read(path,img)==(bad==-1));
+        CHECK(read(path,img,2)==(bad!=1));
+        if (bad!=1) CHECK(img.data==pixels);
+    }
+    std::filesystem::remove(path);
 }

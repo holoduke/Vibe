@@ -101,6 +101,15 @@ inline bool parse_name(const std::string& file_name, NameParts& out) {
     return true;
 }
 
+// Only scratch names the texture writer actually produces.
+inline bool abandoned_write(std::string file) {
+    if (!file.ends_with(".tmp")) return false;
+    file.resize(file.size()-4);
+    if (file.ends_with(".tmp")) file.resize(file.size()-4);
+    NameParts n;
+    return parse_name(file,n) && n.ext=="vtex";
+}
+
 inline bool old_cook_copy_goes(const NameParts& n, int current_cook, double hours_unused, bool current_sibling) {
     if (n.cook >= current_cook || hours_unused < double(kOldCookHours)) return false;
     return n.cook > 0 || current_sibling;

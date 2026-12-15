@@ -1,5 +1,6 @@
 #include "game/mesh_pack.h"
 #include "engine/startup_cache.h"
+#include "engine/release_data.h"
 
 #include <meshoptimizer.h>
 
@@ -153,7 +154,7 @@ bool read_packed(const char* path, std::vector<SoupGroup>& out, int* parts) {
     }
     const bool got = !blob.empty() && std::fread(blob.data(), 1, blob.size(), fp) == blob.size();
     std::fclose(fp);
-    if (!got) return false;
+    if (!got || !release_data::expand(path,blob)) return false;
     size_t at = 0;
     auto get = [&](void* p, size_t n) { if (at + n > blob.size()) return false; std::memcpy(p, blob.data() + at, n); at += n; return true; };
     auto get32 = [&](uint32_t& x) { return get(&x, 4); };

@@ -1,4 +1,5 @@
 #include "engine/seg_pack.h"
+#include "engine/release_data.h"
 
 #include <meshoptimizer.h>
 
@@ -111,9 +112,13 @@ bool read_whole(const std::string& path, std::vector<uint8_t>& out) {
 }
 
 bool read_file_or_packed(const std::string& path, std::vector<uint8_t>& out) {
-    if (read_whole(path, out)) return true;
+    if (read_whole(path, out)) {
+        if (release_data::expand(path, out)) return true;
+        out.clear();
+        return false;
+    }
     std::vector<uint8_t> pk;
-    return read_whole(packed_path(path), pk) && unpack(pk.data(), pk.size(), out);
+    return read_whole(packed_path(path), pk) && release_data::expand(packed_path(path), pk) && unpack(pk.data(), pk.size(), out);
 }
 
 bool file_or_packed_exists(const std::string& path) {

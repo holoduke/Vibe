@@ -16,6 +16,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rock_bake.h"
 #include "engine/log.h"
+#include "engine/seg_pack.h"
 #include "engine/vk_initializers.h"
 
 #include <cstdio>
@@ -35,24 +36,33 @@ void VulkanEngine::init_rock_bake() {
     vkGetPhysicalDeviceFormatProperties(physical_device_, fmt, &fp);
     const bool fmt_ok = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
 
+    struct BakeReader {
+        std::vector<uint8_t> bytes;
+        size_t pos = 0;
+        size_t read(void* dst, size_t stride, size_t count) {
+            if (!count || count > (bytes.size()-pos)/stride) return 0;
+            std::memcpy(dst, bytes.data()+pos, stride*count);
+            pos += stride*count;
+            return count;
+        }
+    };
     std::vector<uint8_t> data;
     uint32_t hdr[4] = { 4, 1, 1, 0 };                    // size, layers, mips, pieces
     bool ok = false;
     if (fmt_ok && !std::getenv("VIBE_NO_ROCK_BAKE_FILE")) {
-        if (FILE* fp2 = std::fopen("assets/rocks/kit_bake.bin", "rb")) {
+        if (BakeReader fp2; segpack::read_file_or_packed("assets/rocks/kit_bake.bin", fp2.bytes)) {
             char magic[4];
-            ok = std::fread(magic, 1, 4, fp2) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && std::fread(hdr, 4, 4, fp2) == 4 &&
+            ok = fp2.read(magic, 1, 4) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && fp2.read(hdr, 4, 4) == 4 &&
                  hdr[0] >= 64 && hdr[0] <= 4096 && (hdr[0] & (hdr[0] - 1)) == 0 && hdr[1] >= 1 && hdr[1] <= 256 && hdr[2] >= 1 && hdr[2] <= 8 &&
                  hdr[3] * 3 + 2 == hdr[1] && (hdr[0] >> (hdr[2] - 1)) >= 4;
             if (ok) {
                 B.range.resize(hdr[3]);
-                ok = std::fread(B.range.data(), 4, hdr[3], fp2) == hdr[3];
+                ok = fp2.read(B.range.data(), 4, hdr[3]) == hdr[3];
                 size_t per = 0;
                 for (uint32_t m = 0; m < hdr[2]; ++m) { const size_t s = hdr[0] >> m; per += (s / 4) * (s / 4) * 16; }
                 data.resize(per * hdr[1]);
-                ok = ok && std::fread(data.data(), 1, data.size(), fp2) == data.size();
+                ok = ok && fp2.read(data.data(), 1, data.size()) == data.size();
             }
-            std::fclose(fp2);
         }
     }
     // THE SHORE KIT's bake (tools/shore/make_shore_kit.py -> assets/shore/shore_bake.bin): its
@@ -89,9 +99,9 @@ void VulkanEngine::init_rock_bake() {
                         (kk < 3 || !std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) && (kk < 4 || !std::getenv("VIBE_NO_WORN_ROCKS")) && (kk != 5 || !std::getenv("VIBE_NO_SANDSTONE"));
     bool merged = false;
     if (ok && wanted && prev_ok) {
-        if (FILE* fs = std::fopen(bake_path, "rb")) {
+        if (BakeReader fs; segpack::read_file_or_packed(bake_path, fs.bytes)) {
             char magic[4]; uint32_t hs[4] = {};
-            bool sok = std::fread(magic, 1, 4, fs) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && std::fread(hs, 4, 4, fs) == 4 &&
+            bool sok = fs.read(magic, 1, 4) == 4 && std::memcmp(magic, "RKB1", 4) == 0 && fs.read(hs, 4, 4) == 4 &&
                        hs[3] >= 1 && hs[3] <= 64 && hs[1] == hs[3] * 3 + 2 && hs[2] >= 1 && hs[2] <= 8 &&
                        (hs[0] == hdr[0] || (hs[0] * 2 == hdr[0] && hs[2] + 1 >= hdr[2]));
             std::vector<float> srange;
@@ -99,12 +109,12 @@ void VulkanEngine::init_rock_bake() {
             size_t sper = 0;
             if (sok) {
                 srange.resize(hs[3]);
-                sok = std::fread(srange.data(), 4, hs[3], fs) == hs[3];
+                sok = fs.read(srange.data(), 4, hs[3]) == hs[3];
                 for (uint32_t m = 0; m < hs[2]; ++m) { const size_t s = hs[0] >> m; sper += (s / 4) * (s / 4) * 16; }
                 sdata.resize(sper * size_t(hs[3]) * 3);         // (its pieces' layers; its breaker is not read)
-                sok = sok && std::fread(sdata.data(), 1, sdata.size(), fs) == sdata.size();
+                sok = sok && fs.read(sdata.data(), 1, sdata.size()) == sdata.size();
             }
-            std::fclose(fs);
+            std::vector<uint8_t>().swap(fs.bytes);
             if (sok) {
                 size_t per = 0;
                 for (uint32_t m = 0; m < hdr[2]; ++m) { const size_t s = hdr[0] >> m; per += (s / 4) * (s / 4) * 16; }

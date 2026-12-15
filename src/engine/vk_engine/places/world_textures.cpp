@@ -19,6 +19,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <unordered_set>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -428,8 +429,6 @@ void VulkanEngine::init_textures() {
             }
         }
     } TTM();
-    // Slots 7-11: procedurally-baked seamless terrain materials.
-    bake_terrain_materials(); TTM();
 
     // SPOM displacement maps — bound to cube.frag as sampler2D u_height[5].
     // Order MUST match cube.frag's height_idx_for_albedo() switch:
@@ -656,6 +655,8 @@ void VulkanEngine::init_textures() {
 
     load_terrain_pbr_overrides(); TTM();
     load_foliage_textures(); TTM();
+    // Only missing channels need procedural stand-ins.
+    bake_terrain_materials(); TTM();
 }
 
 // ----------------------------------------------------------------------
@@ -1004,7 +1005,7 @@ void VulkanEngine::load_foliage_textures() {
         Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                                  px, w, h, fmt, label);
         if (!t.ok) return;
-        retired.push_back(slot);
+        if (slot.image) retired.push_back(slot);
         slot = { t.image, t.alloc, t.view };
     };
     // A normal map with its height in the alpha (vk_engine/nheight.h): the normal opaque into the slot (BC5 by the
@@ -1299,7 +1300,7 @@ void VulkanEngine::load_foliage_textures() {
             TextureSlot& slot = n ? normal_textures_[kTexMetaHuman + k] : albedo_textures_[kTexMetaHuman + k];
             if (Texture2D t = upload_texture_from_file_as(device_, allocator_, graphics_queue_, graphics_queue_family_, p,
                                                           n ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB, label.c_str()); t.ok) {
-                retired.push_back(slot);
+                if (slot.image) retired.push_back(slot);
                 slot = { t.image, t.alloc, t.view };
                 ++loaded;
             } else {
@@ -1925,7 +1926,7 @@ void VulkanEngine::bake_terrain_materials() {
     // kind + size); uploads stay on this thread (queue owner).
     // EACH KIND ONCE (2026-12-04): the list above has 46 entries of 5 kinds - 41 of them stand-ins that a
     // later step replaces - and every entry was generated anew, the rock 28 times: 1.0 s of every start.
-    // A kind is made once (the same bytes) and uploaded to each of its slots. Begun before the graphics
+    // A kind is made once. Immutable fallback slots share one upload per channel. Begun before the graphics
     // device exists (early_texture_prep, g_tex_start_only), taken here.
     constexpr int kKinds = 5;
     static std::vector<unsigned char> albs[kKinds], nrms[kKinds];
@@ -1941,26 +1942,43 @@ void VulkanEngine::bake_terrain_materials() {
         for (auto& f : futs) f.get();
         futs.clear();
     }
-    for (int i = 0; i < kTerrainMatCount; ++i) {
-        const Mat& m = mats[i];
-        std::vector<unsigned char>& alb = albs[int(m.kind)];
-        std::vector<unsigned char>& nrm = nrms[int(m.kind)];
-        Texture2D a = upload_texture_from_pixels(
-            device_, allocator_, graphics_queue_, graphics_queue_family_,
-            alb.data(), W, H, VK_FORMAT_R8G8B8A8_SRGB, m.name);
-        Texture2D n = upload_texture_from_pixels(
-            device_, allocator_, graphics_queue_, graphics_queue_family_,
-            nrm.data(), W, H, VK_FORMAT_R8G8B8A8_UNORM, m.name);
-        albedo_textures_[m.slot] = { a.image, a.alloc, a.view };
-        normal_textures_[m.slot] = { n.image, n.alloc, n.view };
+    TextureSlot shared[kKinds][2]{};
+    int uploads = 0, reused = 0;
+    for (const Mat& m : mats) {
+        const int k = int(m.kind);
+        // These slots can be replaced and freed independently during play.
+        const bool mutable_slot = m.slot==kTexVegShade || m.slot==kTexRoadField || m.slot==kTexRoadField+1;
+        for (int channel=0; channel<2; ++channel) {
+            auto& target = channel ? normal_textures_[m.slot] : albedo_textures_[m.slot];
+            if (target.image) continue;
+            auto& existing = shared[k][channel];
+            if (!mutable_slot && existing.image) {
+                target = existing;
+                ++reused;
+                continue;
+            }
+            const auto& pixels = channel ? nrms[k] : albs[k];
+            const auto fmt = channel ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
+            const auto label = std::string("terrain/fallback_") + std::to_string(k);
+            Texture2D t = upload_texture_from_pixels(device_, allocator_, graphics_queue_,
+                graphics_queue_family_, pixels.data(), W, H, fmt, label.c_str());
+            if (!t.ok) continue;
+            ++uploads;
+            target = { t.image, t.alloc, t.view };
+            // Fallback images are permanent, fully resident and have no streaming owner.
+            texture_stream_forget(t.image);
+            if (!mutable_slot) existing = target;
+        }
     }
     for (int k = 0; k < kKinds; ++k) { std::vector<unsigned char>().swap(albs[k]); std::vector<unsigned char>().swap(nrms[k]); }
-    log::infof("[texture] baked %d procedural terrain materials (%dx%d)",
-               kTerrainMatCount, W, H);
+    log::infof("[texture] procedural fallbacks: %d uploads, %d shared, %d replaced before upload",
+               uploads, reused, kTerrainMatCount*2-uploads-reused);
 }
 
 void VulkanEngine::destroy_textures() {
+    std::unordered_set<VkImage> freed;
     auto kill = [&](TextureSlot& s) {
+        if (s.image && !freed.insert(s.image).second) { s = {}; return; }
         if (s.view)  vkDestroyImageView(device_, s.view, nullptr);
         if (s.image) vmaDestroyImage(allocator_, s.image, s.alloc);
         s = {};

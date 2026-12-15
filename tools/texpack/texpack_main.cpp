@@ -17,6 +17,8 @@
 // line means no block format kept it well enough (tools/release/stage.sh ships the source then).
 #include "engine/tex_format.h"
 #include "engine/tex_pack.h"
+#include "engine/release_data.h"
+#include "engine/seg_pack.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -100,7 +102,51 @@ int write_jpg(const Rgba& img, const std::string& src, const std::string& dst, i
 
 }  // namespace
 
+// Read with the same code the player will run, before replacing the stage file.
+static bool verify_compact(const std::string& path, const std::string& candidate) {
+    if (std::filesystem::path(path).extension()==".vtex") {
+        vibe::texpack::Image a,b;
+        for (auto cap : {0u,256u}) {
+            if (!vibe::texpack::read(path,a,cap) || !vibe::texpack::read(candidate,b,cap) ||
+                a.data!=b.data || a.width!=b.width || a.height!=b.height || a.format!=b.format ||
+                a.flags!=b.flags || a.mips!=b.mips) return false;
+        }
+        return true;
+    }
+    std::vector<uint8_t> a,b;
+    return vibe::segpack::read_whole(path,a) && vibe::segpack::read_whole(candidate,b) &&
+           vibe::release_data::expand(path,b) && a==b;
+}
+
+static int compare_shots(const char* first, const char* second) {
+    int w=0,h=0,x=0,y=0;
+    auto* a=stbi_load(first,&w,&h,nullptr,3);
+    auto* b=stbi_load(second,&x,&y,nullptr,3);
+    if (!a || !b || w!=x || h!=y) { stbi_image_free(a); stbi_image_free(b); return 2; }
+    size_t changed=0;
+    double sum=0;
+    const size_t n=size_t(w)*h;
+    for (size_t i=0;i<n;++i) {
+        int worst=0;
+        for (size_t c=3*i;c<3*i+3;++c) {
+            const int d=std::abs(int(a[c])-int(b[c]));
+            worst=std::max(worst,d);
+            sum+=d;
+        }
+        if (worst>16) ++changed;
+    }
+    stbi_image_free(a);
+    stbi_image_free(b);
+    std::printf("Stage screenshots: mean absolute error %.4f, %.3f%% pixels over 16 levels\n",sum/(3*n),100.*changed/n);
+    // Allow frame jitter and moving objects. Exact asset comparisons run separately.
+    return (sum/(3*n)>2.0 || changed>n/50) ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc==4 && std::strcmp(argv[1],"--verify-compact")==0)
+        return verify_compact(argv[2],argv[3]) ? 0 : 1;
+    if (argc==4 && std::strcmp(argv[1],"--compare-shots")==0)
+        return compare_shots(argv[2],argv[3]);
     int max_dim = 4096, uber = 2, srgb = -1;
     double min_psnr = 35.0;
     int jpg_quality = 95;

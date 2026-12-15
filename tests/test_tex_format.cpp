@@ -299,3 +299,38 @@ TEST_CASE("texformat: an older cook's cached copies go, this cook's stay", "[tex
     CHECK_FALSE(old_cook_copy_goes(v5, 5, 500.0, true));   // this cook's: the 30-day rule's business
     CHECK_FALSE(old_cook_copy_goes(NameParts{ "t-0123456789abcdef", 6, "vtex" }, 5, 500.0, true));   // a newer build's
 }
+
+TEST_CASE("Linear grey levels keep all sampled channels and mip alignment", "[texformat]") {
+    for (bool alpha : {false,true}) {
+        texpack::Image img;
+        img.width=7; img.height=5; img.mips=3; img.format=texpack::kFormatRGBA8;
+        img.data.resize(texpack::mip_offset(7,5,3,img.format));
+        for (size_t i=0; i<img.data.size(); i+=4) {
+            img.data[i]=img.data[i+1]=img.data[i+2]=uint8_t(i);
+            img.data[i+3]=alpha ? uint8_t(137+i) : 255;
+        }
+        auto raw=img.data;
+        img.flags=texpack::kFlagSrgbMips;
+        REQUIRE_FALSE(texpack::compact_channels(img));
+        img.flags=0;
+        img.data[img.data.size()-2]++;
+        REQUIRE_FALSE(texpack::compact_channels(img));
+        img.data=raw;
+        REQUIRE(texpack::compact_channels(img));
+        CHECK(img.format==(alpha ? texpack::kFormatGreyAlpha : texpack::kFormatR8));
+        for (uint32_t m=0;m<3;++m) {
+            const size_t at=texpack::mip_offset(7,5,m,img.format);
+            CHECK(at%4==0);
+            auto px=texfmt::decode_level(img.format,img.data.data()+at,7>>m,5>>m);
+            CHECK(std::equal(px.begin(),px.end(),raw.begin()+texpack::mip_offset(7,5,m,texpack::kFormatRGBA8)));
+        }
+    }
+}
+
+TEST_CASE("Only interrupted texture cache writes are eligible for early cleanup", "[texformat]") {
+    CHECK(texcache::abandoned_write("rock-0123456789abcdef-v5.vtex.tmp"));
+    CHECK(texcache::abandoned_write("rock-0123456789abcdef-v5.vtex.tmp.tmp"));
+    CHECK_FALSE(texcache::abandoned_write("rock-0123456789abcdef-v5.vtex"));
+    CHECK_FALSE(texcache::abandoned_write("settings.cfg.tmp"));
+    CHECK_FALSE(texcache::abandoned_write("rock.vtex.tmp"));
+}

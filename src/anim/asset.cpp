@@ -3,6 +3,7 @@
 #include "anim/binary_io.h"
 
 #include <fstream>
+#include "engine/release_data.h"
 
 namespace vibe::anim {
 
@@ -97,6 +98,13 @@ bool AnimAsset::load(const char* path, std::string* why) {
     std::vector<uint8_t> b(static_cast<size_t>(n));
     f.read(reinterpret_cast<char*>(b.data()), n);
     if (!f.good()) { if (why) *why = "cannot read the animation asset"; *this = AnimAsset{}; return false; }
+#ifdef VIBE_PACKED_ANIMATION
+    if (!release_data::expand(path, b)) {
+        if (why) *why = "invalid packed animation";
+        *this = AnimAsset{};
+        return false;
+    }
+#endif
     return deserialize(b.data(), b.size(), why);
 }
 

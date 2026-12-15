@@ -254,6 +254,15 @@ std::vector<uint8_t> encode_mips(const unsigned char* rgba, int w, int h, bool s
     for (uint32_t m = 0; m < mips; ++m) {
         if (m > 0) { int nw, nh; half(lvl, lw, lh, nxt, nw, nh, srgb); lvl.swap(nxt); lw = nw; lh = nh; }
         uint8_t* dst = out.data() + texpack::mip_offset(uint32_t(w), uint32_t(h), m, format);
+        if (format == texpack::kFormatR8 || format == texpack::kFormatGreyAlpha) {
+            for (size_t i=0; i<lvl.size(); i+=4) {
+                if (srgb || lvl[i]!=lvl[i+1] || lvl[i]!=lvl[i+2] ||
+                    (format==texpack::kFormatR8 && lvl[i+3]!=255)) return {};
+                *dst++=lvl[i];
+                if (format==texpack::kFormatGreyAlpha) *dst++=lvl[i+3];
+            }
+            continue;
+        }
         if (format == texpack::kFormatRGBA8) { std::memcpy(dst, lvl.data(), lvl.size()); continue; }
         if (format == texpack::kFormatBC5) {
             // x and y of the UNIT normal are what is kept (the level itself stays as averaged: the next
@@ -299,6 +308,13 @@ void nm_unpack(const float texel[3], float out[3]) {
 std::vector<uint8_t> decode_level(uint32_t format, const uint8_t* data, int w, int h) {
     init_once();
     std::vector<uint8_t> out(size_t(w) * h * 4);
+    if (format == texpack::kFormatR8 || format == texpack::kFormatGreyAlpha) {
+        for (size_t i=0; i<out.size(); i+=4) {
+            out[i]=out[i+1]=out[i+2]=*data++;
+            out[i+3]=format==texpack::kFormatR8 ? 255 : *data++;
+        }
+        return out;
+    }
     if (format == texpack::kFormatRGBA8) { std::memcpy(out.data(), data, out.size()); return out; }
     const int bw = (w + 3) / 4, bh = (h + 3) / 4;
     const size_t bb = block_bytes(format);
@@ -316,6 +332,8 @@ std::vector<uint8_t> decode_level(uint32_t format, const uint8_t* data, int w, i
 const char* format_name(uint32_t format) {
     switch (format) {
         case texpack::kFormatBC7: return "BC7";
+        case texpack::kFormatR8: return "R8";
+        case texpack::kFormatGreyAlpha: return "RG8";
         case texpack::kFormatRGBA8: return "RGBA8";
         case texpack::kFormatBC1: return "BC1";
         case texpack::kFormatBC4: return "BC4";

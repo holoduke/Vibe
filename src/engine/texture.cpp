@@ -225,6 +225,8 @@ VkFormat packed_vk_format(uint32_t pformat, VkFormat asked) {
     const bool srgb = asked == VK_FORMAT_R8G8B8A8_SRGB;
     if (!srgb && asked != VK_FORMAT_R8G8B8A8_UNORM) return VK_FORMAT_UNDEFINED;
     switch (pformat) {
+        case texpack::kFormatR8: return srgb ? VK_FORMAT_UNDEFINED : VK_FORMAT_R8_UNORM;
+        case texpack::kFormatGreyAlpha: return srgb ? VK_FORMAT_UNDEFINED : VK_FORMAT_R8G8_UNORM;
         case texpack::kFormatRGBA8: return asked;
         case texpack::kFormatBC7: return srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
         case texpack::kFormatBC1: return srgb ? VK_FORMAT_BC1_RGB_SRGB_BLOCK : VK_FORMAT_BC1_RGB_UNORM_BLOCK;
@@ -238,7 +240,11 @@ VkFormat packed_vk_format(uint32_t pformat, VkFormat asked) {
 // 0, which is how shaders/normal_map.glsl nm_unpack knows to rebuild z; alpha reads 1 as before.
 VkComponentMapping packed_swizzle(uint32_t pformat) {
     VkComponentMapping m{ VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };
-    if (pformat == texpack::kFormatBC4) { m.g = VK_COMPONENT_SWIZZLE_R; m.b = VK_COMPONENT_SWIZZLE_R; m.a = VK_COMPONENT_SWIZZLE_ONE; }
+    if (pformat == texpack::kFormatGreyAlpha) {
+        m.g = m.b = VK_COMPONENT_SWIZZLE_R;
+        m.a = VK_COMPONENT_SWIZZLE_G;
+    }
+    if (pformat == texpack::kFormatBC4 || pformat == texpack::kFormatR8) { m.g = VK_COMPONENT_SWIZZLE_R; m.b = VK_COMPONENT_SWIZZLE_R; m.a = VK_COMPONENT_SWIZZLE_ONE; }
     if (pformat == texpack::kFormatBC5) { m.b = VK_COMPONENT_SWIZZLE_ZERO; m.a = VK_COMPONENT_SWIZZLE_ONE; }
     return m;
 }
@@ -286,8 +292,7 @@ TextureStreamStaged texture_stream_read(VkDevice device, VmaAllocator alloc, con
     if (FILE* fp = std::fopen(s.path.c_str(), "rb")) {
         texpack::Header h{};
         ok = std::fread(&h, sizeof(h), 1, fp) == 1 && h.width == s.width && h.height == s.height && h.mips == s.mips && h.format == s.pformat &&
-             _fseeki64(fp, static_cast<long long>(sizeof(h) + at), SEEK_SET) == 0 &&
-             std::fread(info.pMappedData, 1, total - at, fp) == total - at;
+             texpack::read_tail(fp,h,top,info.pMappedData,total-at);
         std::fclose(fp);
     }
     if (!ok) { vmaDestroyBuffer(alloc, st.buf, st.alloc); return TextureStreamStaged{}; }
@@ -393,11 +398,12 @@ void texture_upload_batch_flush(VkDevice device, VmaAllocator alloc, VkQueue que
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     static const bool log_mem = std::getenv("VIBE_LOG_TEX_MEM") != nullptr;
     if (log_mem)
-        log::infof("[texture] textures so far: %.1f MB of video memory (%.1f MB of it block-compressed): BC7 %.1f, BC1 %.1f, BC4 %.1f, BC5 %.1f, RGBA8 levels %.1f, RGBA8 as uploaded %.1f MB",
+        log::infof("[texture] textures so far: %.1f MB of video memory (%.1f MB of it block-compressed): BC7 %.1f, BC1 %.1f, BC4 %.1f, BC5 %.1f, RGBA8 levels %.1f, RGBA8 as uploaded %.1f MB, grey R8/RG8 %.1f MB",
                    double(g_tex_bytes.load()) / 1e6, double(g_tex_packed_bytes.load()) / 1e6,
                    double(g_tex_format_bytes[texpack::kFormatBC7].load()) / 1e6, double(g_tex_format_bytes[texpack::kFormatBC1].load()) / 1e6,
                    double(g_tex_format_bytes[texpack::kFormatBC4].load()) / 1e6, double(g_tex_format_bytes[texpack::kFormatBC5].load()) / 1e6,
-                   double(g_tex_format_bytes[texpack::kFormatRGBA8].load()) / 1e6, double(g_tex_format_bytes[0].load()) / 1e6);
+                   double(g_tex_format_bytes[texpack::kFormatRGBA8].load()) / 1e6, double(g_tex_format_bytes[0].load()) / 1e6,
+                   double(g_tex_format_bytes[texpack::kFormatR8].load()+g_tex_format_bytes[texpack::kFormatGreyAlpha].load())/1e6);
 }
 
 static Texture2D upload_packed_core(VkDevice device, VmaAllocator alloc, VkQueue queue, uint32_t qf,
@@ -474,7 +480,29 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
     }
     struct FreeCapped { unsigned char* p; ~FreeCapped() { std::free(p); } } free_capped{ capped };
     const auto t_start = std::chrono::steady_clock::now();
-    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4;
+    // A cold load can save the same channels as the cooked copy. Only
+    // immutable linear material maps qualify, never writable scene data.
+    uint32_t grey = 0;
+    if (compress && format==VK_FORMAT_R8G8B8A8_UNORM && label &&
+        (std::strstr(label,"SSDM") || std::strstr(label,"Displacement") ||
+         std::strstr(label,"_height") || std::strstr(label,"/relief"))) {
+        const auto candidate = texpack::grey_format(pixels,size_t(w)*h);
+        if (candidate!=texpack::kFormatRGBA8) {
+            const auto vf = packed_vk_format(candidate,format);
+            VmaAllocatorInfo ai{};
+            vmaGetAllocatorInfo(alloc,&ai);
+            VkFormatProperties props{};
+            vkGetPhysicalDeviceFormatProperties(ai.physicalDevice,vf,&props);
+            constexpr VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_BLIT_SRC_BIT |
+                VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+            if ((props.optimalTilingFeatures & needed)==needed) {
+                format=vf;
+                grey=candidate;
+            }
+        }
+    }
+    const unsigned channels = !grey ? 4 : grey==texpack::kFormatR8 ? 1 : 2;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * channels;
 
     VkBuffer stage_buf = VK_NULL_HANDLE;
     VmaAllocation stage_alloc = nullptr;
@@ -494,7 +522,13 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
                  "tex staging");
         VmaAllocationInfo info{};
         vmaGetAllocationInfo(alloc, stage_alloc, &info);
-        std::memcpy(info.pMappedData, pixels, static_cast<size_t>(bytes));
+        if (grey) {
+            auto* dst = static_cast<uint8_t*>(info.pMappedData);
+            for (size_t i=0;i<size_t(w)*h;++i) {
+                *dst++=pixels[i*4];
+                if (channels==2) *dst++=pixels[i*4+3];
+            }
+        } else std::memcpy(info.pMappedData, pixels, static_cast<size_t>(bytes));
     }
     // (caller owns `pixels` and frees it after we return)
 
@@ -528,6 +562,7 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
         vci.image = r.image;
         vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
         vci.format = format;
+        if (grey) vci.components = packed_swizzle(grey);
         vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         vci.subresourceRange.baseMipLevel = 0;
         vci.subresourceRange.levelCount = mip_count;
@@ -680,8 +715,9 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
                std::chrono::duration<double, std::milli>(t_sub - t_start).count(),
                std::chrono::duration<double, std::milli>(t_end - t_sub).count());
     loader::pump();          // (start-up only, main thread only: the loading screen keeps moving)
-    g_tex_bytes += mip_chain_bytes(w, h, 64, false);
-    g_tex_format_bytes[0] += mip_chain_bytes(w, h, 64, false);
+    const auto resident_bytes = mip_chain_bytes(w,h,64,false)/4*channels;
+    g_tex_bytes += resident_bytes;
+    g_tex_format_bytes[grey] += resident_bytes;
     r.ok = true;
     return r;
 }
@@ -797,7 +833,7 @@ static Texture2D upload_packed_core(VkDevice device, VmaAllocator alloc, VkQueue
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count());
     loader::pump();
     g_tex_bytes += bytes;
-    if (!rgba) g_tex_packed_bytes += bytes;
+    if (!rgba && pformat <= texpack::kFormatBC5) g_tex_packed_bytes += bytes;
     if (pformat < 8) g_tex_format_bytes[pformat] += bytes;
     r.width = w; r.height = h;
     r.ok = true;

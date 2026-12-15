@@ -133,6 +133,10 @@ void run_job(Job& j) {
     img.width = uint32_t(j.w); img.height = uint32_t(j.h); img.mips = mips;
     img.format = rgba ? texpack::kFormatRGBA8 : format; img.flags = j.srgb ? texpack::kFlagSrgbMips : 0;
     img.data = std::move(data);
+    if (texpack::compact_channels(img)) {
+        log::infof("[tex-cache] %s: lossless %s, %.1f MiB",j.label.c_str(),
+                   texfmt::format_name(img.format), double(img.data.size())/1048576.);
+    }
     // a file's copy goes next to it, keyed by its size and time (read before any decode)
     const bool by_file = !j.source.empty() && next_to_source() && texpack::source_key(j.source, img.src_size, img.src_time);
     // (a file whose older copy this run may still be reading level by level - recook_file - gets its new
@@ -140,7 +144,7 @@ void run_job(Job& j) {
     const std::string out = by_file ? (j.decode ? texpack::packed_path(j.source + ".next") : texpack::packed_path(j.source)) : cache_path(j.label.c_str(), j.hash, ".vtex"), tmp = out + ".tmp";
     if (!texpack::write(tmp, img)) return;
     std::filesystem::rename(tmp, out, ec);
-    log::infof("[tex-cache] made %s %dx%d %s (%.1f dB) in %.1f s", j.label.c_str(), j.w, j.h, rgba ? "RGBA8 levels" : texfmt::format_name(format), worst,
+    log::infof("[tex-cache] made %s %dx%d %s (%.1f dB) in %.1f s", j.label.c_str(), j.w, j.h, texfmt::format_name(img.format), worst,
                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
 }
 
@@ -155,9 +159,15 @@ void worker() {
         std::vector<std::filesystem::path> files;
         std::unordered_set<std::string> current;      // "<label>-<hash>" of this cook's copies and markers
         for (const auto& e : std::filesystem::directory_iterator(kDir, ec)) {
-            files.push_back(e.path());
+            if (e.is_symlink(ec) || !e.is_regular_file(ec)) continue;
+            const auto file = e.path().filename().string();
             NameParts n;
-            if (parse_name(e.path().filename().string(), n) && n.cook == int(texpack::kCookVersion)) current.insert(n.base);
+            if (parse_name(file, n)) {
+                files.push_back(e.path());
+                if (n.cook == int(texpack::kCookVersion)) current.insert(n.base);
+            } else if (abandoned_write(file)) {
+                files.push_back(e.path());
+            }
         }
         uint64_t freed = 0; int gone = 0;
         for (const auto& p : files) {
@@ -165,7 +175,8 @@ void worker() {
             if (ec) continue;
             const double hours = std::chrono::duration<double, std::ratio<3600>>(now - t).count();
             NameParts n;
-            bool go = hours > 24.0 * 30.0;
+            bool go = hours > 24.0 * 30.0 ||
+                (hours > 24.0 && abandoned_write(p.filename().string()));
             // (an older cook's copies: tex_cache.h old_cook_copy_goes)
             if (!go && parse_name(p.filename().string(), n)) go = old_cook_copy_goes(n, int(texpack::kCookVersion), hours, current.count(n.base) != 0);
             if (!go) continue;

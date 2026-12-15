@@ -1,4 +1,5 @@
 #include "engine/vk_pipelines.h"
+#include "engine/release_data.h"
 #include "engine/cache_dir.h"
 
 #include "engine/log.h"
@@ -76,8 +77,11 @@ VkShaderModule load_shader_module(VkDevice device, const std::string& path_in) {
     if (!f) throw std::runtime_error("can't open shader: " + path);
     std::streamsize sz = f.tellg();
     f.seekg(0);
-    std::vector<char> bytes(static_cast<size_t>(sz));
-    f.read(bytes.data(), sz);
+    if (sz<=0) throw std::runtime_error("empty shader: " + path);
+    std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+    if (!f.read(reinterpret_cast<char*>(bytes.data()), sz) || !release_data::expand(path,bytes) ||
+        bytes.size()<20 || bytes.size()%4) throw std::runtime_error("invalid shader: " + path);
+    sz = static_cast<std::streamsize>(bytes.size());
     // VIBE_TEST_COLD_COMPILE=1: every start a first start - the SPIR-V header's generator word
     // (informational only) is set to a number of this run, so no cache (ours or the driver's
     // own on disk) knows the shaders and the driver compiles them all again.

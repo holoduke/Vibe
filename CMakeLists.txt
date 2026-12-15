@@ -501,6 +501,7 @@ add_library(vibe_core STATIC
     tools/third_party/bc7enc/bc7decomp.cpp
     tools/third_party/bc7enc/rgbcx.cpp
     src/engine/seg_pack.cpp
+    src/engine/release_data.cpp
     src/engine/face_morph_data.cpp
     src/engine/mh_people.cpp
     src/engine/sway.cpp
@@ -511,7 +512,7 @@ add_library(vibe_core STATIC
 target_include_directories(vibe_core PUBLIC src)
 target_compile_definitions(vibe_core PRIVATE VIBE_ASSET_ROOT="${CMAKE_SOURCE_DIR}")      # (a last place to look for a level's file: tests and tools run from the build folder)
 target_include_directories(vibe_core PUBLIC tools/third_party/bc7enc)   # (BC7 encoder, and rgbcx for BC1 / BC4 / BC5: engine/tex_format.cpp)
-target_link_libraries(vibe_core PUBLIC glm::glm meshoptimizer)
+target_link_libraries(vibe_core PUBLIC glm::glm meshoptimizer PRIVATE miniz)
 
 # vibe_server_core: THE SERVER MODULE (src/server): the world's simulation and its replication. It links
 # vibe_core alone - nothing of the engine. The game links it; so does `vibe_server`, a world with no window.
@@ -559,6 +560,7 @@ target_link_libraries(vibe_navbake PRIVATE vibe_nav)
 # vibe_anim: character animation (skeleton + clip runtime on ozz, motion matching, layers, IK).
 # No Vulkan, no engine headers; tests and the cook tool link it directly.
 add_library(vibe_anim STATIC ${VIBE_ANIM_SOURCES})
+target_compile_definitions(vibe_anim PRIVATE VIBE_PACKED_ANIMATION)
 target_link_libraries(vibe_anim PUBLIC vibe_core PRIVATE ozz_animation ozz_base)
 
 # MotionBricks (docs/animation/motionbricks.md): NVIDIA's released in-between motion model, run through

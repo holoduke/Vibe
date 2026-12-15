@@ -7,10 +7,43 @@
 - Use `bash tools/dev/bld.sh hotel --game-only` for a named game build while someone else edits tests. Choose a separate folder name per active build. Concurrent builders share available processors unless you set `VIBE_BUILD_JOBS` or `CMAKE_BUILD_PARALLEL_LEVEL`.
 - Use `--tests` for the short suite and `--tests=all` for all simulations.
 - Run `tools/dev/monthly_cleanup.ps1` monthly to inventory cold output. Use `-Apply` while builds and games are idle. Default age is 30 days.
-- Run `bash tools/release/release.sh 1.2.3 --check` to check staging syntax and assets. Omit `--check` in a clean checkout for a ship build, tests, staging, smoke capture, three archives, notes and a local annotated tag.
-- Extract the windows-x64 and people downloads together. The MotionBricks model archive is optional. Verify the downloads with SHA256SUMS.
+- Run `bash tools/release/release.sh 1.2.3 --check` to check staging syntax and assets. Omit `--check` in a clean checkout for a ship build, tests, staging, paired smoke captures, four archives, notes and a local annotated tag.
+- Extract the windows-x64 and people downloads together. The MotionBricks model and startup cache archives are optional. Verify the downloads with SHA256SUMS.
 - Set VIBE_ATLAS_PYTHON to the executable path of a Python with NumPy (such as Blender's bundled Python) to compress the staged character PNGs. The packer compares all decoded channels with the source and only keeps smaller files.
 - Graphics types live in settings_types.h and gameplay types in game_settings.h. Include only the settings used in an implementation file. The engine header forward declares both and owns snapshots through private state.
+
+## Lossless release pass (2026-12-16)
+
+The release script renders a baseline with temporary caches, runs `tools/release/compact.py`
+on the staged copy and repeats the same view. The second launch populates the startup archive.
+`stage.sh` alone also compacts by default. `VIBE_DEFER_COMPACT=1` leaves that step to the
+release script. The pass needs Python 3 on PATH. FFmpeg enables audio packing and the Vulkan
+SDK's spirv-opt and spirv-val enable validated debug stripping. Missing optional tools leave
+those assets in their existing formats. Use a fresh staging directory and matching game and packers.
+
+- `asset-sizes.json` lists the bytes before and after the final pass, excluding caches.
+  These sizes precede ZIP compression. Place packages keep their own checksummed files.
+- VZ01 stores the original byte count and a zlib stream. VRF1 references a same-directory
+  copy by filename and checksum. Only one hop is allowed. The game recognizes both
+  markers at read time. Formats include rock bakes, facial data, the base animation,
+  character and rock VPK files and packed models. Multipart model headers retain their
+  directly readable footer. Identical staged shaders may share a single module file.
+- VTX2 keeps the 48-byte texture header and splits each mip into independently checked
+  256 KiB pages. Each table entry holds the stored length and CRC32 of decoded bytes.
+  Full-size pages with no savings stay raw. The reader seeks to the first requested mip.
+  Residency remains per mip. No sparse image feature is needed. VTX1 remains readable.
+- FLAC retains the existing audio path so authored references still work. Miniaudio
+  detects the payload. The packer compares rate, channels, frame count and every PCM
+  sample. Engine impulse responses remain WAV. No loader clips are recompressed.
+- `vibe_texpack --verify-compact` reads staged candidates through the runtime decoder before
+  replacement. The texture check compares full chains and the tail from 256 pixels down.
+  `visual-check.txt` records the before and after screenshot comparison. A mean RGB
+  difference above 2 levels or more than 2% of pixels changing by over 16 in any channel
+  fails the smoke check. These thresholds allow scene motion. The asset checks are exact.
+- In the game, only linear greyscale data with byte-identical RGB channels can use
+  R8 or RG8. The image view repeats red into RGB and supplies opaque or original alpha.
+  Immutable procedural fallbacks share images after material overrides. Live vegetation
+  and road field slots retain independent ownership.
 
 ## Libraries updated (2026-11-24)
 

@@ -201,6 +201,9 @@ Unreal Engine End User License Agreement. MetaHuman is a trademark or registered
 United States of America and elsewhere. The MetaHuman files in assets/people_mh may not be used to train or test any AI.
 NOTICE
 fi
+if [ "${VIBE_DEFER_COMPACT:-0}" != 1 ]; then
+  python tools/release/compact.py "$DEST" --verifier "$TEXPACK"
+fi
 echo "copied $n_copy, packed $n_mesh models / characters / rock kits and $n_tex textures, left out $n_drop"
 du -sh "$DEST" | sed 's/^/install size: /'
 
