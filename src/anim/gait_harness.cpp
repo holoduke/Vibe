@@ -94,7 +94,7 @@ std::vector<Scenario> make_scenarios() {
         sc.scene_speed = 1.0f; sc.scene_turn = true; sc.scene_empty_hands = true;
         s.push_back(std::move(sc));
     }
-    for (const auto& [name, step] : { std::tuple{ "scene_turn_place", 1 }, std::tuple{ "scene_aside_old", 2 }, std::tuple{ "scene_aside", 3 }, std::tuple{ "scene_aside_fwd", 4 }, std::tuple{ "scene_aside14", 5 }, std::tuple{ "scene_aside14_fwd", 6 } }) {      // ("sceneturn": the lift's turn to the panel)
+    for (const auto& [name, step] : { std::tuple{ "scene_turn_place", 1 }, std::tuple{ "scene_aside_old", 2 }, std::tuple{ "scene_aside", 3 }, std::tuple{ "scene_aside_fwd", 4 }, std::tuple{ "scene_aside14", 5 }, std::tuple{ "scene_aside14_fwd", 6 }, std::tuple{ "scene_step_turn", 7 }, std::tuple{ "scene_turn_step", 8 }, std::tuple{ "scene_aside14_old", 9 } }) {      // ("sceneturn": the lift's turn to the panel)
         Scenario sc{ name, 0.5f, 3.5f, 0.0f, [](float) { return Keys{}; } };
         sc.scene_speed = 1.0f; sc.scene_step = step; sc.scene_empty_hands = true;
         s.push_back(std::move(sc));
@@ -416,9 +416,25 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                     const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
                     yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
                 }
+                if (sc.scene_step == 9) {      // (as it was, over 1.4 s: the fair comparison)
+                    const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
+                    yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
+                }
+                if (sc.scene_step == 7 || sc.scene_step == 8) {      // (two parts of half the time each: 7 the step, then the turn; 8 the turn, then the step)
+                    const float ua = std::clamp(u * 2.0f, 0.0f, 1.0f), ub = std::clamp(u * 2.0f - 1.0f, 0.0f, 1.0f);
+                    auto sm = [](float x) { return x * x * (3.0f - 2.0f * x); };
+                    const float us = sc.scene_step == 7 ? ua : ub, ur = sc.scene_step == 7 ? ub : ua;      // (step, turn)
+                    in.position = base + d * sm(us);
+                    yaw = sc.scene_step == 7 ? (ur > 0.0f ? turn(y0, y1, sm(ur)) : y0) : turn(y0, y1, sm(ur));
+                    const float sp = (us > 0.0f && us < 1.0f) ? flat / (0.5f * dur) * 6.0f * us * (1.0f - us) : 0.0f;
+                    in.facing_yaw = yaw;
+                    in.velocity = flat > 0.05f ? d / flat * sp : glm::vec3(0.0f);
+                    in.desired_velocity = in.velocity;
+                } else {
                 in.facing_yaw = yaw;
-                in.velocity = (sc.scene_step == 2 || sc.scene_step == 4 || sc.scene_step == 6) ? glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)) * speed : (flat > 0.05f ? d / flat * speed : glm::vec3(0.0f));
+                in.velocity = (sc.scene_step == 2 || sc.scene_step == 4 || sc.scene_step == 6 || sc.scene_step == 9) ? glm::vec3(std::sin(yaw), 0.0f, -std::cos(yaw)) * speed : (flat > 0.05f ? d / flat * speed : glm::vec3(0.0f));
                 in.desired_velocity = in.velocity;
+                }
             }
             if (sc.scene_ride) {      // ("lean": walked 1.5 s, carried 40 m in a clip for 2 s - the bus, the stand-up - then walking on)
                 const float tt = t + sc.preroll;

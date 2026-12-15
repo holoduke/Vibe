@@ -500,23 +500,24 @@ TEST_CASE("lean back: seen from outside, not aiming, the camera looking up 60 de
 }
 
 TEST_CASE("gait: a scene's turn in place and its step aside with a turn - feet that step, not slide", "[anim][gait][scene]") {
-    // (2026-12-14, agent "sceneturn"; the owner: "when Ritler walks inside the elevator the movements are super bad. And his
-    //  turning must be better" - the lift car: a 0.7 m step in and a 90-degree turn to the panel. step_out faced the way, then
-    //  the place - two turns in a second - with the feet told he walked forward: 5.0 cm/s of planted slide. Now: one turn, the
-    //  feet told the real way (story.cpp), and `act t turn <yaw>` - a turn on the spot. Measured on the LaFAN1 cook: the turn
-    //  1.5 cm/s, pop 2.1 cm; the step aside over 1.4 s 1.8 cm/s, pop 4.2 cm.)
+    // (2026-12-14, agent "sceneturn"; 2026-12-15 "turnfix") The lift car: a 0.7 m step in and a 90-degree turn to the panel. Measured
+    // on three sets (the LaFAN1 v4 and v5 cooks, the shipped set): `act t turn` - a turn on the spot - 1.5 cm/s, pop 2.1 cm on all;
+    // step_out as it plays (facing the way, then the place's yaw) slides 1.5 - 5.0 cm/s over 1.0 s and 0.5 - 1.6 over 1.4 s, on
+    // each set less the slower. (sceneturn's "one turn over the whole step" slid 1.8 over 1.4 s on all three: more than the
+    // old way on v5 and the shipped set - taken out.) Measured on the newest LaFAN1 cook in cache/anim, else the shipped set:
+    // the bounds hold on each.
     const AnimationSet* set = lafan();
     if (!set) set = shipped();
     if (!set) { WARN("no animation set: skipped"); return; }
     const gait::Metrics turn = gait::run(*set, *gait::find_scenario("scene_turn_place"));
-    const gait::Metrics old_way = gait::run(*set, *gait::find_scenario("scene_aside_old"));
-    const gait::Metrics aside = gait::run(*set, *gait::find_scenario("scene_aside14"));
-    INFO("turn in place: slide " << turn.slide << " cm/s, pop " << turn.pop_cm << " cm; step aside (1.4 s): slide " << aside.slide
-         << " cm/s, pop " << aside.pop_cm << " cm, turn pop " << aside.turn_pop << "; as it was (1 s): slide " << old_way.slide);
+    const gait::Metrics fast = gait::run(*set, *gait::find_scenario("scene_aside_old"));
+    const gait::Metrics slow = gait::run(*set, *gait::find_scenario("scene_aside14_old"));
+    INFO("turn in place: slide " << turn.slide << " cm/s, pop " << turn.pop_cm << " cm; step_out over 1.4 s: slide " << slow.slide
+         << " cm/s, pop " << slow.pop_cm << " cm, turn pop " << slow.turn_pop << "; over 1.0 s: slide " << fast.slide);
     CHECK(turn.slide < 3.0f);
     CHECK(turn.pop_cm < 6.0f);
-    CHECK(aside.slide < 3.0f);
-    CHECK(aside.slide < old_way.slide);
-    CHECK(aside.pop_cm < 8.0f);
-    CHECK(aside.turn_pop < 15.0f);
+    CHECK(slow.slide < 3.0f);
+    CHECK(slow.slide < fast.slide);
+    CHECK(slow.pop_cm < 8.0f);
+    CHECK(slow.turn_pop < 15.0f);
 }

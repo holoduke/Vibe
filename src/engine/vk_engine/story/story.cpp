@@ -462,14 +462,11 @@ void VulkanEngine::story_actors(float dt) {
             auto turn = [](float a, float b, float k) { return a + std::remainder(b - a, 6.2831853f) * k; };
             const float k_in = std::clamp(u / 0.3f, 0.0f, 1.0f), k_out = std::clamp((u - 0.7f) / 0.3f, 0.0f, 1.0f);
             L.pos = p0 + d * e;
-            // ("sceneturn", 2026-12-14; the owner: "when Ritler walks inside the elevator the movements are super bad. And his
-            //  turning must be better") A STEP ASIDE WITH A TURN: a short way (under 1.2 m) or a place's yaw more than 45 degrees
-            //  off the way is not walked facing the way - he turned to the way and then turned again, twice in a second, his feet
-            //  told he walked forward. He turns once, the shortest way from where he faced to the place's yaw, over the whole
-            //  step, and his feet are told the way he really moves (L.vel): the animator's turn in place steps them round.
-            const bool aside = flat < 1.2f || std::abs(std::remainder(y1 - yt, 6.2831853f)) > glm::radians(45.0f);
-            if (aside) L.yaw = turn(y0, y1, e);
-            else L.yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
+            // ("turnfix", 2026-12-15) facing the way, then the place's yaw - as before "sceneturn". A step aside turned once over the
+            // whole step (sceneturn's rule) slid MORE on the LaFAN1 v5 cook and the shipped set at the same seconds (1.8 against
+            // 0.5 - 1.6 cm/s over 1.4 s; harness scene_aside14 / scene_aside14_old): taken out. What helps a step with a turn is TIME:
+            // over 1.0 s it slid 1.5 - 5.0 cm/s (by the set), over 1.4 s 0.5 - 1.6. The feet are told the way he really moves (L.vel).
+            L.yaw = k_out > 0.0f ? turn(yt, y1, k_out * k_out * (3.0f - 2.0f * k_out)) : turn(y0, yt, k_in * k_in * (3.0f - 2.0f * k_in));
             L.speed = secs > 1e-3f ? flat / secs * 6.0f * u * (1.0f - u) : 0.0f;      // (the eased way's pace)
             L.vel = flat > 0.05f ? glm::vec3(d.x, 0.0f, d.z) / flat * L.speed : glm::vec3(0.0f);
         } else L.vel = glm::vec3(std::sin(L.yaw), 0.0f, -std::cos(L.yaw)) * (L.standing ? L.speed : 0.0f);

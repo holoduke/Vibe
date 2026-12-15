@@ -15289,14 +15289,13 @@ game's picture only - the bars, the fades to black and white and the title are t
   - (2026-12-14, agent "sceneturn"; the owner, the lift: "the movements are super bad. And his turning must be better")
     `act t turn <yaw> [<s>]`: standing, he turns ON THE SPOT to that yaw (degrees in the place's frame, as a `stand`'s), the
     shortest way, eased, over s seconds (default 0.45 s + 0.55 s per 90 degrees: 90 -> 1.0 s, 180 -> 1.55 s); the animator's
-    turn in place steps his feet round. Walks after it go the new way (`Stance::legs`). A `step_out` that is a STEP ASIDE - its way
-    under 1.2 m, or the place's yaw more than 45 degrees off the way - is no longer walked facing the way and then turned again:
-    he turns once, from where he faced to the place's yaw, over the whole step, and his feet are told the way he really moves
-    (`Live::vel`, `body_drive::scene` takes a velocity; it was told along his facing). Harness `scene_turn_place`, `scene_aside*`
-    (a 0.7 m step and a 90-degree turn, as at the lift's panel): planted slide 5.0 cm/s as it was (1 s) -> 1.3 (1 s) / 1.8 cm/s
-    (1.4 s); over 1 s the clip search jumps once mid-turn (pop 11 cm, a 31-degree turn pop) - give a step aside with a turn
-    1.2 - 1.4 s (pop 4.2 cm). The lift: `act 82.3 step_out  -60.24 0.22 10.79 yaw 180 1.0` -> its seconds 1.4; or a
-    step in facing the way (`step_out ... yaw -90`) and an `act t turn 180`. Tests `[story][scene]`, `[gait][scene]`.
+    turn in place steps his feet round. Walks after it go the new way (`Stance::legs`). A `step_out` plays as before (facing the
+    way, then the place's yaw); his feet are now told the way he really moves (`Live::vel`, `body_drive::scene` takes a velocity).
+    (2026-12-15, "turnfix": sceneturn also turned a step aside once over the whole step - on the LaFAN1 v5 cook and the shipped
+    set it slid more than the old way, 1.8 against 0.5 - 1.6 cm/s over 1.4 s: taken out.) What helps a step with a turn is
+    time: harness `scene_aside_old` / `scene_aside14_old` (0.7 m and 90 degrees) slide 1.5 - 5.0 cm/s over 1.0 s and 0.5 - 1.6
+    over 1.4 s (by the set); `scene_turn_place` (a `turn` of 90) 1.5 cm/s, pop 2.1 cm on all three sets. The lift: `act 82.3
+    step_out @tower -60.24 0.22 10.79 yaw 180 1.0` -> its seconds 1.4. Tests `[story][scene]`, `[gait][scene]`.
   - (2026-12-13, agent "duffel") THE DUFFEL BAG (`assets/props/duffel/` from `tools/props/make_duffel.py`; logic
     `engine/carry_bag.h`, timeline `story_seq.h carry_at`, drawn by `story.cpp story_bag_place` / `story_parts`):
     `act t carry duffel` - from t the bag is in his right hand by its handles, walking or standing.
