@@ -168,6 +168,10 @@ void main() {
         // (seven ranges since 2026-12-03 - veg_lod.h kDrawDetail: 1, 0.7, 0.5, 0.33, 0.22, 0.14, 0.09 -
         //  the range that holds the tree's detail with the least left over; VIBE_VEG_OLD_BUCKETS: the four built ones)
         uint lod = detail > 0.7 ? 0u : (detail > 0.5 ? 1u : (detail > 0.33 ? 2u : (detail > 0.22 ? 3u : (detail > 0.14 ? 4u : (detail > 0.09 ? 5u : (detail > 0.055 ? 6u : (detail > 0.03 ? 7u : 8u)))))));      // (7, 8: the coarsest mesh without what is collapsed anyway - second round)
+        // Bit 5 guarantees bucket 1 has a full crown for outdoor trees.
+        // Match veglod::root_bucket. Use output pixels for the root silhouette.
+        if (lod == 0u && (uint(pc.lod2.z) & 32u) != 0u && ai.w < 1.5 && I.rot_arch_phase.z >= -0.5 &&
+            d > r + pc.cam.w * s * dither / 16.0) lod = 1u;
         if (kLods < 10u || (uint(pc.lod2.z) & 16u) != 0u) lod = min(lod, 6u);      // (VIBE_VEG_OLD_BUCKETS=7)
         if ((uint(pc.lod2.z) & 4u) != 0u) lod = min(lod, 6u) & 6u;
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
@@ -188,8 +192,11 @@ void main() {
             //  spawn view: 45 % cost 15 % more tree triangles than 30 %, both mesh and card being drawn.)
             float band_lo = (uint(pc.lod2.z) & 2u) != 0u ? 0.7 : 0.6;      // (VIBE_VEG_NO_FADE: the old band)
             float f = clamp((px - kImp * band_lo) / (kImp * (1.0 - band_lo)), 0.0, 1.0);
-            emit(a, kCard, i, pack_fd(detail, f));                       // draws where noise >= f
-            if (f > 0.0) emit(a, lod, i | 0x80000000u, pack_fd(detail, f));   // draws where noise <  f
+            // Zero in the packed fraction means an unblended draw. Test the
+            // stored value so rounding cannot briefly draw both levels whole.
+            float fd = pack_fd(detail, f);
+            emit(a, kCard, i, fd);
+            if (fract(fd) > 0.0) emit(a, lod, i | 0x80000000u, fd);
             return;
         }
         emit(a, lod, i, pack_fd(detail, 0.0));
@@ -206,9 +213,10 @@ void main() {
     if (lod > 0) {
         float t = th[lod - 1];
         float f = clamp((px - t * 0.85) / (t * 0.15), 0.0, 1.0);
-        if (f > 0.0) {
-            emit(a, lod == 4 ? kCard : uint(lod) * 2u, i, pack_fd(1.0, f));                 // draws where noise >= f   (a rock's four meshes are the even ranges)
-            emit(a, uint(lod - 1) * 2u, i | 0x80000000u, pack_fd(1.0, f)); // draws where noise <  f
+        float fd = pack_fd(1.0, f);
+        if (fract(fd) > 0.0) {
+            emit(a, lod == 4 ? kCard : uint(lod) * 2u, i, fd);                 // draws where noise >= f   (a rock's four meshes are the even ranges)
+            emit(a, uint(lod - 1) * 2u, i | 0x80000000u, fd); // draws where noise <  f
             return;
         }
     }

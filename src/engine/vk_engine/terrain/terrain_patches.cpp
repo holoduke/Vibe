@@ -66,18 +66,11 @@ bool VulkanEngine::terrain_patches_on() const {
 void VulkanEngine::init_terrain_patches() {
     // The grid: (kN + 3)^2 vertices in rows, two triangles a quad.
     {
-        const uint32_t row = uint32_t(TerrainPatchState::kN) + 3u;
-        std::vector<uint32_t> idx;
-        idx.reserve(size_t(row - 1) * (row - 1) * 6);
-        for (uint32_t j = 0; j + 1 < row; ++j)
-            for (uint32_t i = 0; i + 1 < row; ++i) {
-                const uint32_t a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-                idx.insert(idx.end(), { a, c, b, b, c, d });
-            }
+        const auto idx = tpnodes::grid_indices<TerrainPatchState::kN>();
         tp_->index_count = uint32_t(idx.size());
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = idx.size() * sizeof(uint32_t);
+        bci.size = idx.size() * sizeof(idx[0]);
         bci.usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
@@ -85,7 +78,7 @@ void VulkanEngine::init_terrain_patches() {
         aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
         VmaAllocationInfo ai{};
         vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &tp_->index_buf, &tp_->index_alloc, &ai), "terrain patch index buffer");
-        std::memcpy(ai.pMappedData, idx.data(), idx.size() * sizeof(uint32_t));
+        std::memcpy(ai.pMappedData, idx.data(), idx.size() * sizeof(idx[0]));
         vmaFlushAllocation(allocator_, tp_->index_alloc, 0, VK_WHOLE_SIZE);
     }
     {
@@ -559,7 +552,7 @@ void VulkanEngine::render_terrain_patch_depth(VkCommandBuffer cmd) {
         static_cast<float>(std::clamp(rt_.terrain_raymarch_octaves, 4, 24)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_normal_octaves, 4, 32)));
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-    vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT32);
+    vkCmdBindIndexBuffer(cmd, S.index_buf, 0, VK_INDEX_TYPE_UINT16);
     if (S.culled) {
         vkCmdBindVertexBuffers(cmd, 0, 1, &S.vis_buf, &S.inst_offset);     // (the same slice of the cull's list)
         vkCmdDrawIndexedIndirect(cmd, S.cmd_buf, VkDeviceSize(slot) * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));

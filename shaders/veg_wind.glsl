@@ -42,6 +42,10 @@ vec4  vw_qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.
 vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, float phase, float t, vec4 trail,
               inout vec3 n) {
     float dist = distance(base, scene.camera_pos.xyz);
+    // Beyond the wind cutoff the trail is also out of range (48 m).
+    // Avoid both gust evaluations per vertex in each pass.
+    float rH = clamp(1.0 / max(H, 0.05), 0.0, 1.0);
+    if (dist >= 256.0 - 192.0 * rH) return wp;
     vec3  rel  = wp - base;
     // 1. The wind here.
     vec3  Wd = normalize(vec3(0.871, 0.0, 0.490));
@@ -61,9 +65,8 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, flo
         }
     }
     // 2. Its fade.
-    float rH    = clamp(1.0 / max(H, 0.05), 0.0, 1.0);
     float wfade = 1.0 - clamp(rH * 12.0 - 15.0 + dist / 16.0, 0.0, 1.0);
-    if (dist < 256.0 - 192.0 * rH && S > 0.0 && wfade > 0.0) {
+    if (S > 0.0 && wfade > 0.0) {
         // 3. the whole plant
         float osc = vw_s2(vw_tri(t * 0.8 + base.y + 0.5)); osc = osc * osc + vw_s2(vw_tri(t + 0.5 + base.x));
         vec3  off = vec3(Wd.x, 0.0, Wd.z) * ((osc * S + S) * clamp(max(rel.y - H * 0.5, 0.0), 0.0, 1.0) * 0.005);

@@ -839,26 +839,50 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     auto qprio = [](float p) { return std::floor(glm::clamp(p, 0.0f, 1.0f) * 1023.0f); };
 
     // ---- Branches: tubes through the section rings ----
-    // Trunk and main limbs (levels 0-1) keep their full tessellation in
-    // every detail bucket: they are the big silhouettes, so losing sides or
-    // rings at a bucket switch was a visible pop (and they are cheap next
-    // to the leaves). Only thin twigs get coarser.
+    // Keep the two near meshes intact. In outdoor meshes at 22% and 9%
+    // detail cap radial tessellation, keeping the trunk and root collar in
+    // step. Keep branch endpoints so the leaf attachment points do not move.
+    static const bool dense_tubes = std::getenv("VIBE_VEG_DENSE_TUBES") != nullptr;
+    const bool coarse = o.forest_lod && !dense_tubes && max_detail <= kVegDetail[2];
+    const bool distant = coarse && max_detail <= kVegDetail[3];
     // (2026-12-12, roots: the hook for before / after pictures - the old foot, 2026-11 roots, 8-10 sided trunk)
     static const bool old_roots = std::getenv("VIBE_OLD_ROOTS") != nullptr;      // VIBE_OLD_ROOTS=1: trees grow the roots of before 2026-12-12 (a sleeve and a few 6-sided tubes) and their 8-10 sided trunk - a before picture
     const bool new_roots = o.roots > 0.01f && !old_roots && !g.branches.empty() && g.branches[0].sections.size() >= 2;
     // The trunk is round close by: 16 sides when the new roots' flare is built onto it (its top ring
     // lies on the trunk's facets, three flare sides to one of the trunk's at full detail).
-    const int trunk_segs = new_roots ? std::max(g.branches[0].segments, 16) : (g.branches.empty() ? 0 : g.branches[0].segments);
+    int trunk_segs = new_roots ? std::max(g.branches[0].segments, 16) : (g.branches.empty() ? 0 : g.branches[0].segments);
+    if (coarse) trunk_segs = std::min(trunk_segs, distant ? 8 : 12);
+    // Outdoor shrubs use the original generator (habit 0). Their thin stems
+    // are already below a pixel at the last mesh level.
+    const int limb_cap = distant ? (o.habit.kind == 0 ? 3 : 4) : 5;
     for (const auto& b : g.branches) {
         if (sp(b.prio) > max_detail) continue;
         const bool major = b.level <= 1;
         const int stride = (major || max_detail > 0.6f) ? 1 : 2;
         const int segs = (&b == &g.branches[0]) ? trunk_segs
-                       : major ? b.segments
+                       : major ? (coarse ? std::min(b.segments, limb_cap) : b.segments)
                                : std::max(3, int(std::lround(float(b.segments) * glm::mix(0.5f, 1.0f, max_detail))));
         std::vector<Section> ring;
         for (size_t i = 0; i < b.sections.size(); i += size_t(stride)) ring.push_back(b.sections[i]);
         if ((b.sections.size() - 1) % size_t(stride) != 0) ring.push_back(b.sections.back());
+        if (coarse && b.level == 1 && ring.size() > 2) {
+            // Skip isolated redundant rings only. Bound centreline and radius
+            // error together in metres, so bent or rapidly tapering limbs stay.
+            const float tolerance = (distant ? 0.005f : 0.002f) * target_height;
+            size_t keep = 1;
+            bool skipped = false;
+            for (size_t j = 1; j + 1 < ring.size(); ++j) {
+                const auto& left = ring[keep - 1];
+                const auto& mid = ring[j];
+                const auto& right = ring[j + 1];
+                const float deviation = glm::length(mid.origin - 0.5f * (left.origin + right.origin))
+                                      + std::abs(mid.radius - 0.5f * (left.radius + right.radius));
+                skipped = !skipped && deviation * sc <= tolerance;
+                if (!skipped) ring[keep++] = ring[j];
+            }
+            ring[keep++] = ring.back();
+            ring.resize(keep);
+        }
         if (o.clip != 0)            // (topiary: a shoot ends where the shears met it)
             for (size_t i = 1; i < ring.size(); ++i)
                 if (clip_d(ring[i].origin * sc) > -0.03f) { ring.resize(i + 1); ring[i].radius *= 0.5f; break; }

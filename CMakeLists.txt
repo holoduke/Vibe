@@ -1007,6 +1007,8 @@ add_executable(vibe src/main.cpp src/cpu_check.cpp)
 add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)
 target_link_libraries(vibe_roadbake PRIVATE vibe_engine)
 target_include_directories(vibe_roadbake PRIVATE ${tinygltf_SOURCE_DIR})      # (stb_image_write: --picture)
+add_executable(vibe_forest_lod EXCLUDE_FROM_ALL tools/perf/forest_lod.cpp)
+target_link_libraries(vibe_forest_lod PRIVATE vibe_engine)
 # The places that were built in code at start-up, written once as place packages (tools/place_pkg/author_main.cpp;
 # docs/ARCHITECTURE.md "Step P"): vibe_placeauthor [<place> ..]. It links the engine for the same reason: the game's own
 # roads and land are what those places are fitted to.

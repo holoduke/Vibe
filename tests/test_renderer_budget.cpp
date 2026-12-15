@@ -2,6 +2,7 @@
 #include "engine/render_budget.h"
 #include "engine/render_graph.h"
 #include "engine/terrain_acceleration.h"
+#include "engine/terrain_patch_nodes.h"
 #include <vector>
 
 using namespace vibe;
@@ -86,4 +87,23 @@ TEST_CASE("Cloud Lab detail survives upscaling without oversampling the sky", "[
     CHECK(cloud_side(640,1280,.25)==320);
     CHECK(cloud_side(1920,1920,.5)==960);
     CHECK(cloud_side(0,0,.5)==16);
+}
+
+TEST_CASE("Terrain strips cover each quad and skirt once with the same diagonal and winding", "[renderer]") {
+    const auto idx = tpnodes::grid_indices<64>();
+    constexpr int row = 67;
+    REQUIRE(idx.size() == 66 * 66 * 6);
+    std::vector<bool> seen(row * row);
+    for (size_t t = 0; t < idx.size(); t += 6) {
+        const int a = idx[t];
+        REQUIRE(a / row < row - 1);
+        REQUIRE(a % row < row - 1);
+        REQUIRE_FALSE(bool(seen[a]));
+        seen[a] = true;
+        REQUIRE(idx[t+1] == a + row);
+        REQUIRE(idx[t+2] == a + 1);
+        REQUIRE(idx[t+3] == a + 1);
+        REQUIRE(idx[t+4] == a + row);
+        REQUIRE(idx[t+5] == a + row + 1);
+    }
 }
