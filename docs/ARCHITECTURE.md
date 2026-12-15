@@ -5,6 +5,11 @@ AI agent (or a person) who has to change something quickly without reading
 the whole code base. Keep it short and true: when a file is split, renamed
 or gets a new job, update the matching line here in the same commit.
 
+For frame dependencies, terrain acceleration, adaptive ray budgets and
+performance comparisons, see [Renderer acceleration](renderer_acceleration.md).
+The scheduling rules live in `src/engine/render_graph.h`, the cloud and canopy
+rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
+
 ## How this file is laid out
 
 - **Part 1, the current state** (down to "Part 2"): the folders, the files by subject, "I want to change ... -> open

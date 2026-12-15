@@ -17,12 +17,20 @@ struct VulkanEngine::CloudState {
     glm::vec4 a{0.0f}, b{0.0f};
     float shadow_k_now = 0.0f;
     // Sunlight let through by the cloud layer, as a map of the land
-    // (512^2 over 6144 m; written by clouds.comp mode 3 every frame).
+    // (512^2 over 16384 m; written by clouds.comp mode 3 every frame).
     AtmoImage              shadow_map;
     VkSampler              shadow_sampler = VK_NULL_HANDLE;
     bool                   shadow_bound = false;
     // Volumetric clouds (clouds.comp): 960x540 cloud layer + tileable noise.
     AtmoImage              img, shape, detail;
+    AtmoImage              cells, forms, field, density, lighting, history;
+    uint64_t               last_frame = ~uint64_t(0);
+    uint32_t               last_chart = ~0u;
+    glm::mat4              last_vp{1.0f};
+    glm::vec4              last_eye{}, last_sun{}, last_params{}, last_shape{}, last_light{};
+    bool                   lab_available = false;
+    int                    baked_form = -1;
+    float                  baked_erosion = -1.0f;
     VkDescriptorSetLayout  set_layout = VK_NULL_HANDLE;
     VkDescriptorPool       pool = VK_NULL_HANDLE;
     VkDescriptorSet        set = VK_NULL_HANDLE;

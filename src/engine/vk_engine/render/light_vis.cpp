@@ -17,6 +17,7 @@
 //
 // Settings lv_tiles / lv_quarter (render menu); VIBE_LV_TILES / VIBE_LV_QUARTER = 0 / 1 override them.
 
+#include "engine/render_graph.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/render/light_vis_lamps.h"
@@ -233,26 +234,34 @@ bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescript
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, pc_size, pc);
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.tiles);
-    vkCmdDispatch(cmd, (tx + 7) / 8, (ty + 7) / 8, 1);
-    barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
-            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
-
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.trace);
-    vkCmdDispatchIndirect(cmd, g.list, 0);
-    // (the lamps' pick: the same list, the same traced pixels; it writes pictures of its own and the reuse buffer)
-    static const char* e_lamps = std::getenv("VIBE_LV_LAMPS");        // 0: the lamps' pick not in the visibility pass - every pixel of the lighting pass chooses its lights itself (as before 2026-12-05 evening)
-    if (quarter && !(e_lamps && e_lamps[0] == '0')) {
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pick);
-        vkCmdDispatchIndirect(cmd, g.list, 0);
-    }
-    if (quarter) {
-        barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.join);
-        vkCmdDispatchIndirect(cmd, g.list, 4 * sizeof(uint32_t));
-    }
+    static const char* e_lamps = std::getenv("VIBE_LV_LAMPS");
+    enum : render::Mask { Tiles=1, Rays=2, Lamps=4, Resolved=8 };
+    render::Graph<4> graph;
+    graph.add({"visibility_tiles",0,Tiles,0});
+    graph.add({"visibility_trace",Tiles,Rays,1});
+    if (quarter && !(e_lamps && e_lamps[0]=='0')) graph.add({"visibility_lamps",Tiles,Lamps,2});
+    if (quarter) graph.add({"visibility_join",Rays,Resolved,3});
+    graph.record(0,[&](const render::Pass& pass) {
+        switch (pass.mode) {
+        case 0:
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,g.tiles);
+            vkCmdDispatch(cmd,(tx+7)/8,(ty+7)/8,1);
+            barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+                    VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+            break;
+        case 1: case 2:
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pass.mode==1 ? g.trace : g.pick);
+            vkCmdDispatchIndirect(cmd,g.list,0);
+            break;
+        case 3:
+            barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,g.join);
+            vkCmdDispatchIndirect(cmd,g.list,4*sizeof(uint32_t));
+            break;
+        }
+    });
     barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);      // (write: the lighting pass stores into the reuse buffer the pick wrote)
     g.ran = true;

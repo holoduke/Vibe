@@ -6,6 +6,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/jobs.h"
+#include "engine/terrain_acceleration.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -30,6 +31,10 @@ struct VulkanEngine::TerrainPatchState {
     // How far the patches reach: what the ray march reaches (its t_limit). Beyond it the far
     // march draws the land, as before.
     static constexpr float    kRange      = 1500.0f;
+
+    terrain_accel::Heights heights;
+    glm::vec2 height_origin{};
+    float range = kRange;
 
     struct Instance {
         glm::vec4 patch;        // corner x, corner z, vertex spacing, level

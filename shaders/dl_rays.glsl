@@ -50,6 +50,9 @@ float rand(uvec3 seed) {
 vec4 leaf_card_sample(rayQueryEXT rq) {
     uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
     if (cell1 == 0u) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (cell1>=100u) return vec4(0.);
+    if (((scene.rt_flags.x>>2)&3)==3 && scene.season.w<=.02 &&
+        rayQueryGetIntersectionTEXT(rq,false)>115.) return vec4(0.,0.,0.,1.);
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
                                                                               : vec2(b.x, b.x + b.y);
@@ -57,7 +60,6 @@ vec4 leaf_card_sample(rayQueryEXT rq) {
     vec2 auv = vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, 0.006, 0.994) * 0.5) * 0.5,
                     (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, 0.006, 0.994)) * 0.5);
     vec4 s = textureLod(LEAF_ATLAS, auv, 1.5);
-    if (cell1 >= 100u) s.rgb = vec3(0.0);     // (bare in winter: no tint)
     return s;
 }
 bool leaf_card_hit(rayQueryEXT rq) {
@@ -94,7 +96,7 @@ bool leaf_tint_candidate(rayQueryEXT rq) {      // true: confirm (the ray is blo
 // shadow close by keeps the exact leaf shapes.
 bool g_rq_leaf_solid = false;
 // Foliage ray mode (rt_flags.x bits 2-3): 0 exact everywhere, 1 as described above,
-// 2 solid cards for every ray. Not in winter: bare trees keep their cards in the BLAS and
+// 2 solid cards for every ray, 3 distance and size. Not in winter: bare trees keep their cards in the BLAS and
 // only the per-leaf test knows they are gone.
 int rq_leaf_mode() { return scene.season.w > 0.02 ? 0 : ((scene.rt_flags.x >> 2) & 3); }
 // Set for a solid receiver (not terrain, not foliage): a ray that leaves it and at once meets

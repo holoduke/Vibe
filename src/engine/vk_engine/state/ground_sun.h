@@ -46,6 +46,7 @@ struct VulkanEngine::GroundSunState {
     float     round_lo = 0.0f, round_hi = 0.0f;
     double    round_time = -1.0;
     int       rounds = 0;
+    int       canopy_mode = -1;
     uint32_t  chart = ~0u;      // globe::chart_serial when made: another chart, other coordinates - all cleared
     uint32_t  texels_frame = 0;
     float     t0 = 0.0f;

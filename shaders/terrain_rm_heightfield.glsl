@@ -993,6 +993,18 @@ float rm_far_limit(float eye_y) {
     // its weather, has taken over - compose.frag has the same formula for the cross-fade)
     return clamp(1500.0 + max(eye_y, 0.0) * 100.0, 1500.0, 80000.0) * (1.0 - smoothstep(25000.0, 60000.0, eye_y));
 }
+// A missing cell has reversed extrema. Only use sampled ranges as hints.
+vec2 rm_height_bounds(vec2 wp, float footprint) {
+    vec2 l=(wp-scene.height_origin.xy)/256.;
+    if (scene.render_budget.y<.5 || any(lessThan(l,vec2(0))) || any(greaterThanEqual(l,vec2(16)))) return vec2(1,-1);
+    int level=clamp(int(floor(log2(max(footprint/256.,1.)))),0,4);
+    const int base[5]=int[](0,256,320,336,340);
+    ivec2 cell=ivec2(l)>>level;
+    int index=base[level]+cell.y*(16>>level)+cell.x;
+    vec4 pair=scene.height_ranges[index/2];
+    return (index&1)==0 ? pair.xy : pair.zw;
+}
+
 // The march for that: only used above 1 km, for rays the normal march
 // cannot reach. Looking down from the air there is nothing near the eye,
 // so this is a plain walk through the slab that holds the landscape.
@@ -1062,7 +1074,24 @@ float raymarch_far_impl(vec3 ro, vec3 rd, float t_end, bool whole) {
             return t;
         }
         t_prev = t; h_prev = h;
-        t += max(h * 0.55 * (1.0 + min(t * 0.006, 2.5)), 0.0025 * t);
+        float stride = max(h * 0.55 * (1.0 + min(t * 0.006, 2.5)), 0.0025 * t);
+#ifdef VIBE_HIT
+        // In flight, try a wider stride in open air. Stay inside one
+        // completely sampled cell and above its padded ceiling. Limit
+        // growth and retain the actual height tests and crossing search.
+        if (scene.render_budget.y>.5 && h>64. && stride<512.) {
+            float span=256.*exp2(clamp(floor(log2(stride/128.)),0.,4.));
+            vec2 bounds=rm_height_bounds(p.xz,span);
+            if (bounds.x<=bounds.y && p.y>bounds.y+8.) {
+                vec2 uv=fract((p.xz-scene.height_origin.xy)/span);
+                vec2 edge=mix(uv,1.-uv,greaterThanEqual(rd.xz,vec2(0)));
+                vec2 exitT=span*edge/max(abs(rd.xz),vec2(1e-6));
+                float above=(p.y-bounds.y-8.)/max(-rd.y,1e-5);
+                stride=max(stride,min(1.5*stride,min(above,min(exitT.x,exitT.y))));
+            }
+        }
+#endif
+        t+=stride;
     }
     // Out of steps. Just above the ground: that is where it is (never a hole to the water
     // plane). Still well clear of it (a level ray from the ground): open air.
@@ -1095,6 +1124,31 @@ float gr_march_step(vec2 q, vec4 site);
 bool  rk_march_begin(vec3 p, vec3 n_pl, float t, out vec4 site);       // (... and the rock's and the scree's scanned relief)
 float rk_march_step(vec3 q, vec3 n_pl, vec4 site);
 #endif
+// Distant mesh depth skips the open-air part of the march. Refine the
+// candidate against the actual procedural height, with the old far march
+// as the fallback for silhouettes, skirts, missing patches and bad guesses.
+float rm_distant_hit(vec3 ro, vec3 rd, float limit, bool air) {
+    if (scene.height_origin.z<1501. || rd.y>-.025) return -1.;
+    float z=texelFetch(u_patch_depth,ivec2(gl_FragCoord.xy),0).r;
+    if (z<=0.) return -1.;
+    float t=(kPatchNear/z)/max(dot(vec3(pc.mvp[0][3],pc.mvp[1][3],pc.mvp[2][3]),rd),1e-4);
+    if ((!air && t<1490.) || t>min(limit,scene.height_origin.z)) return -1.;
+    float pixel=max(.15,t*1.68*scene.viewport.w);
+    vec3 p=ro+t*rd;
+    vec2 bounds=rm_height_bounds(p.xz, max(pixel*64.,256.));
+    if (bounds.x<=bounds.y && (p.y<bounds.x || p.y>bounds.y)) return -1.;
+    float start=t;
+    g_rm_fp_only=true;
+    for (int i=0;i<3;++i) {
+        float err=p.y-terrainM_lod(p.xz,t);
+        if (abs(err)<.28*pixel) { g_rm_fp_only=false; return t; }
+        t+=err/max(-rd.y,.15);
+        if (t<=0. || t>limit || abs(t-start)>min(30.,pixel*4.)) break;
+        p=ro+t*rd;
+    }
+    g_rm_fp_only=false;
+    return -1.;
+}
 float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
     float zg = texelFetch(u_patch_depth, ivec2(gl_FragCoord.xy), 0).r;
     if (zg <= 0.0) return -1.0;

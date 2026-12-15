@@ -239,7 +239,8 @@ void VulkanEngine::update_terrain_patches() {
     const glm::vec3 eye = fv.eye_pos;
     // From the air the whole landscape is the far march's (terrain_raymarch.frag `air`:
     // the eye above terrainMaxHeight() + 60 = the highest ground, 120 m, + 80 + 60).
-    if (eye.y > 260.0f) return;
+    S.range = rt_.terrain_extended ? 6144.f : TerrainPatchState::kRange;
+    if (eye.y > (rt_.terrain_extended ? 4800.f : 260.f)) return;
 
     const bool home = globe::current().home;
     const float wl = rt_.water_level;
@@ -314,7 +315,23 @@ void VulkanEngine::update_terrain_patches() {
             if (ms > 8.0) log::warnf("[terrain-patches] slow pick %.1f ms: %d node boxes sampled, %d borrowed (%s), %zu kept", ms, S.bounds_made, S.bounds_borrowed, home ? "home" : "away", S.bounds.size());
         }
     } slow_log{ t_pick, S, home };
-    const float range = TerrainPatchState::kRange;
+    // Scale projected spacing with viewport height, within the vertex budget.
+    const float split = eye.y > 260.f ? kSplit * std::clamp(float(render_extent_.height)/1080.f, .65f, 1.35f) : kSplit;
+    const float range = S.range;
+    // Keep an aligned hierarchy for the shader from the same asynchronous
+    // node samples as the patch picker. Queue missing leaves, never wait.
+    if (rt_.terrain_height_cache && rt_.terrain_extended && eye.y > 260.f) {
+        const int x0=int(std::floor(eye.x/256.f))-8, z0=int(std::floor(eye.z/256.f))-8;
+        S.height_origin=glm::vec2(x0,z0)*256.f;
+        for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
+            const auto key=tpnodes::key(7,x0+i,z0+j);
+            auto it=S.bounds.find(key);
+            auto& cell=S.heights.range[j*16+i];
+            if (it==S.bounds.end()) { cell={1,-1}; ask(7,x0+i,z0+j,key); }
+            else cell={it->second.lo,it->second.hi};
+        }
+        S.heights.reduce();
+    }
     struct Node { int level, ix, iz; TerrainPatchState::Bounds pb; bool has_parent; };
     Node stack[256];
     int sp = 0;
@@ -345,11 +362,13 @@ void VulkanEngine::update_terrain_patches() {
             out = glm::dot(glm::vec3(pl), v) + pl.w < 0.0f;
         }
         if (out) continue;
-        if (n.level > 0 && dist < kSplit * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256) {
+        // Reserve a slot for every pending node. When the budget runs
+        // out, keep the parent instead of dropping a later visible patch.
+        if (S.list.size() + sp + 4 <= TerrainPatchState::kMaxPatches &&
+            n.level > 0 && dist < split * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256) {
             for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             continue;
         }
-        if (S.list.size() >= TerrainPatchState::kMaxPatches) continue;
         TerrainPatchState::Instance in{};
         in.patch = glm::vec4(mn.x, mn.z, TerrainPatchState::kSpacing0 * float(1 << n.level), float(n.level));
         // (.yz: the box terrain_patch_cull.comp tests - down to the skirt's foot at the patch's far side)
@@ -389,7 +408,7 @@ void VulkanEngine::update_terrain_patches() {
                 const glm::vec3 mn(float(n.ix) * size, b.lo, float(n.iz) * size), mx(mn.x + size, b.hi, mn.z + size);
                 const float dist = glm::length(glm::clamp(ahead, mn, mx) - ahead);
                 if (dist > range) continue;
-                if (n.level > 0 && dist < kSplit * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256)
+                if (n.level > 0 && dist < split * size && fine_ok(n.level, n.ix, n.iz, b, size) && sp + 4 <= 256)
                     for (int k = 0; k < 4; ++k) stack[sp++] = { n.level - 1, n.ix * 2 + (k & 1), n.iz * 2 + (k >> 1), b, true };
             }
         }

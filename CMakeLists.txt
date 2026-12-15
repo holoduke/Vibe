@@ -1114,6 +1114,8 @@ endif()
 # the running game compiles a changed shader with exactly that (engine/shader_hot.h, VIBE_HOT=1).
 set(COMPILED_SHADERS)
 set(VIBE_HOT_MANIFEST "")
+get_filename_component(_vibe_sdk_bin "${Vulkan_GLSLC_EXECUTABLE}" DIRECTORY)
+find_program(VIBE_SPIRV_OPT spirv-opt HINTS "${_vibe_sdk_bin}" REQUIRED)
 function(vibe_shader OUT_NAME SRC_NAME)
     cmake_parse_arguments(S "" "STAGE;NOTE" "DEFS" ${ARGN})
     set(_src "${CMAKE_SOURCE_DIR}/shaders/${SRC_NAME}")
@@ -1126,36 +1128,39 @@ function(vibe_shader OUT_NAME SRC_NAME)
     if(S_NOTE)
         set(_note "Compiling shader ${OUT_NAME} (${S_NOTE})")
     endif()
-    if(VIBE_SHADER_CACHE)
-        string(REPLACE ";" " " _args_text "${_args}")
-        add_custom_command(
-            OUTPUT ${_out}
-            COMMAND ${CMAKE_COMMAND} "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}"
-                    "-DCACHE=${VIBE_CACHE_DIR}/shaders" "-DGLSLC_ID=${VIBE_GLSLC_ID}"
-                    -P "${CMAKE_SOURCE_DIR}/tools/cmake/shader_cache.cmake"
-            DEPENDS ${_src} "${CMAKE_SOURCE_DIR}/tools/cmake/shader_cache.cmake"
-            COMMENT "${_note}"
-            DEPFILE ${_out}.d
-            VERBATIM)
+    set(_compiler "")
+    set(_opt "")
+    set(_extra_dep "")
+    string(REPLACE ";" " " _args_text "${_args}")
+    if(SRC_NAME STREQUAL "terrain_raymarch.frag" AND
+       ("-DVIBE_GROUND=1" IN_LIST _args OR "-DVIBE_LITE=1" IN_LIST _args OR "-DVIBE_WATER=1" IN_LIST _args))
+        set(_opt "${VIBE_SPIRV_OPT}")
+        set(_extra_dep "${CMAKE_SOURCE_DIR}/tools/cmake/terrain_opt.cmake")
+        set(_compiler "${CMAKE_COMMAND}" "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DOPT=${_opt}"
+            "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}" -P "${_extra_dep}")
     else()
-        add_custom_command(
-            OUTPUT ${_out}
-            COMMAND ${Vulkan_GLSLC_EXECUTABLE} ${_args} -MD -MF ${_out}.d ${_src} -o ${_out}
-            DEPENDS ${_src}
-            COMMENT "${_note}"
-            DEPFILE ${_out}.d
-            VERBATIM)
+        set(_compiler "${Vulkan_GLSLC_EXECUTABLE}" ${_args} -MD -MF "${_out}.d" "${_src}" -o "${_out}")
     endif()
+    set(_build ${_compiler})
+    if(VIBE_SHADER_CACHE)
+        set(_build "${CMAKE_COMMAND}" "-DGLSLC=${Vulkan_GLSLC_EXECUTABLE}" "-DOPT=${_opt}"
+            "-DARGS=${_args_text}" "-DSRC=${_src}" "-DOUT=${_out}"
+            "-DCACHE=${VIBE_CACHE_DIR}/shaders" "-DGLSLC_ID=${VIBE_GLSLC_ID}"
+            -P "${CMAKE_SOURCE_DIR}/tools/cmake/shader_cache.cmake")
+        list(APPEND _extra_dep "${CMAKE_SOURCE_DIR}/tools/cmake/shader_cache.cmake")
+    endif()
+    add_custom_command(OUTPUT ${_out} COMMAND ${_build}
+        DEPENDS ${_src} ${_extra_dep} COMMENT "${_note}" DEPFILE ${_out}.d VERBATIM)
     list(APPEND COMPILED_SHADERS ${_out})
     set(COMPILED_SHADERS "${COMPILED_SHADERS}" PARENT_SCOPE)
-    string(REPLACE ";" " " _plain "\"${Vulkan_GLSLC_EXECUTABLE}\" ${_args} -MD -MF \"${_out}.d\" \"${_src}\" -o \"${_out}\"")
+    list(JOIN _compiler "\" \"" _cmd)
+    set(_plain "\"${_cmd}\"")
     set(VIBE_HOT_MANIFEST "${VIBE_HOT_MANIFEST}${OUT_NAME}\t${_src}\t${_plain}\n" PARENT_SCOPE)
 endfunction()
 
 # Every shader file as it is ...
 # (terrain_raymarch.frag.spv is the terrain's ground pass: no water shading - terrain_water_pass.frag below.
-#  Since the terrain was split into passes - hit, ground, water; vk_engine/water/terrain_water_pass.cpp - each
-#  build is small enough for plain glslc -O: the largest id bound is ~0.93 M of the 4.19 M allowed, 2026-11-27.)
+#  Ground, lite and water use terrain_opt.cmake to compact temporary IDs during optimization.)
 foreach(SHADER ${SHADER_SOURCES})
     get_filename_component(SHADER_NAME ${SHADER} NAME)
     if(SHADER_NAME STREQUAL "terrain_raymarch.frag")

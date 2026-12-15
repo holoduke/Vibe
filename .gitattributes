@@ -21,3 +21,4 @@ assets/rocks/kit_bake.bin filter=lfs diff=lfs merge=lfs -text
 tests/data/place_pkg/** -text
 assets/people_mh/*.png filter=lfs diff=lfs merge=lfs -text
 *.navtiles binary
+assets/clouds/*.dat binary

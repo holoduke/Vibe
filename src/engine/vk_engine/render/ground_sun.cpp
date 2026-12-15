@@ -214,8 +214,11 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
                 S.texels_frame += uint32_t(xs[k][1]) * uint32_t(zs[j][1]);
             }
     };
-    // (another chart: the same coordinates are another place)
-    if (S.chart != globe::chart_serial()) {
+    // A changed leaf representation invalidates the old silhouette, even
+    // when the sun and the camera are stationary. Empty texels trace live.
+    const int canopy = season_w_[3] > .02f ? 4 : rt_.foliage_ray_mode;
+    if (S.chart != globe::chart_serial() || S.canopy_mode != canopy) {
+        S.canopy_mode = canopy;
         if (S.chart != ~0u) for (GS::Level& lv : S.level) if (lv.made) lv.c = glm::ivec2(1 << 30);
         S.chart = globe::chart_serial();
     }

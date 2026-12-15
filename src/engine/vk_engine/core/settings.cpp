@@ -372,6 +372,8 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("aerial_scale", s.rt_.aerial_scale);
     f("aerial_max_km", s.rt_.aerial_max_km);
     f("clouds_enabled", s.rt_.clouds_enabled);
+    f("cloud_temporal", s.rt_.cloud_temporal);
+    f("cloud_lab", s.rt_.cloud_lab);
     f("cloud_coverage", s.rt_.cloud_coverage);
     f("cloud_density", s.rt_.cloud_density);
     f("cloud_speed", s.rt_.cloud_speed);
@@ -639,6 +641,10 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
     f("terrain_gi_bounces_cap", s.rt_.terrain_gi_bounces_cap);
     f("terrain_ao_final_strength", s.rt_.terrain_ao_final_strength);
     f("terrain_rm_contrast", s.rt_.terrain_rm_contrast);
+    f("terrain_extended", s.rt_.terrain_extended);
+    f("terrain_height_cache", s.rt_.terrain_height_cache);
+    f("terrain_water_grid", s.rt_.terrain_water_grid);
+    f("adaptive_lighting", s.rt_.adaptive_lighting);
     f("terrain_patches", s.rt_.terrain_patches);
     f("terrain_bake", s.rt_.terrain_bake);
     f("ground_paste", s.rt_.ground_paste);
@@ -946,7 +952,8 @@ void VulkanEngine::load_settings() {
     clampi(rt_.tex_stream_bias, -2, 4);
     clampf(rt_.terrain_rm_converge, 0.0f, 1.0f);
     clampf(rt_.terrain_rm_normal_px, 0.0f, 4.0f);
-    clampi(rt_.foliage_ray_mode, 0, 2);
+    clampi(rt_.foliage_ray_mode, 0, 3);
+    clampi(rt_.cloud_lab, 0, 8);
     clampi(rt_.water_style, 0, 2);
     // (VIBE_TERRAIN_PATCHES=0|1: the patch terrain or the march, whatever the file says)
     if (const char* e = std::getenv("VIBE_TERRAIN_PATCHES")) rt_.terrain_patches = std::atoi(e) != 0;
@@ -960,6 +967,25 @@ void VulkanEngine::load_settings() {
     if (const char* e = std::getenv("VIBE_TEST_FOLIAGE")) apply_foliage_quality(std::atoi(e));
     if (const char* e = std::getenv("VIBE_TEST_SHADOWS")) apply_shadow_quality(std::atoi(e));
     gfx_test_hook();                    // (VIBE_TEST_GFX: gfx_quality.cpp)
+    // Headless A/B runs only. Both variants use the same cloud formation.
+    if (opts_.max_frames>0) {
+        if (const char* bench=std::getenv("VIBE_RENDER_AB")) {
+            const bool enabled=std::atoi(bench)!=0;
+            rt_.clouds_enabled=1;
+            rt_.sky_mode=1;
+            rt_.cloud_lab=1;
+            rt_.cloud_temporal=enabled;
+            rt_.terrain_patches=true;
+            rt_.terrain_extended=enabled;
+            rt_.terrain_height_cache=enabled;
+            rt_.terrain_water_grid=enabled;
+            rt_.adaptive_lighting=enabled;
+            rt_.foliage_ray_mode=enabled ? 3 : 0;
+            rt_.weather_enabled=false;
+            rt_.cloud_coverage=.5f;
+            log::infof("[render-ab] accelerated=%d", int(enabled));
+        }
+    }
     post_fx_settings_env();             // (VIBE_PFX_<KEY>: post_fx.cpp; also clamps those settings)
     clampf(rt_.tree_impostor_px, 7.0f, 64.0f);
     clampf(rt_.mesh_lod_px, 0.5f, 16.0f);

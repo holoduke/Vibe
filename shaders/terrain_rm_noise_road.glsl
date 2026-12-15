@@ -277,8 +277,18 @@ vec2 rm_world_vr(vec2 wp) {
 }
 #endif
 // (wm_height and wm_height_globe of world_map.glsl, with the two slow fields from rm_world_vr)
+// Exact broad phase. Outside the table use every candidate. Where a stream
+// can reach the cell, retain the original three-way seam and bank selection.
+uint hydro_mask(vec2 wp) {
+    ivec2 c=ivec2(floor(wp/64.))+16;
+    if (scene.height_origin.w<.5 || any(lessThan(c,ivec2(0))) || any(greaterThanEqual(c,ivec2(64)))) return ~0u;
+    return (scene.hydro_cells[c.y][c.x/16] >> uint((c.x%16)*2)) & 3u;
+}
 float rm_world_h(float a, vec2 wp) {
     if (!rm_far_chart()) {
+#if !defined(VIBE_GROUND)
+        uint hydro=hydro_mask(wp);
+#endif
         float h = a * 120.0;
         float w = smoothstep(1450.0, 1900.0, length(wp));     // (as wm_height_land: home's own formula within)
         if (w > 0.0) { vec2 vr = rm_world_vr(wp); h = wm_height_core(h, a, w, vr.y, vr.x, RM_WATER_LEVEL); }
@@ -286,12 +296,21 @@ float rm_world_h(float a, vec2 wp) {
         // (1 the ground shapes, 2 the river, 3 the streams, 4 the roads, 5 all four: left out - never by an early return;
         //  6: the roads worked out in full far from them, as before 2026-12-10)
         if (!(HSKIP(1) || HSKIP(5))) h = wm_stamps(h, wp);
-        if (!(HSKIP(2) || HSKIP(5))) h = wm_river(h, wp, RM_WATER_LEVEL);
-        if (!(HSKIP(3) || HSKIP(5))) h = wc_stream_carve(h, wp);
+        if ((hydro&2u)!=0u && !(HSKIP(2) || HSKIP(5))) h = wm_river(h, wp, RM_WATER_LEVEL);
+        if ((hydro&1u)!=0u && !(HSKIP(3) || HSKIP(5))) h = wc_stream_carve(h, wp);
         if (!(HSKIP(4) || HSKIP(5))) h = rm_highway(h, wp);
         return h;
 #else
-        return rm_highway(wc_stream_carve(wm_river(wm_stamps(h, wp), wp, RM_WATER_LEVEL), wp), wp);      // (CPU: terrain.cpp world_ground_height_impl, rm_terrain; the airfield: world_map.glsl wm_airfield)
+#ifdef VIBE_GROUND
+        // The ground pass consumes the hit. It only needs heights for material
+        // derivatives. Avoid expanding the spatial branches at every normal tap.
+        return rm_highway(wc_stream_carve(wm_river(wm_stamps(h,wp),wp,RM_WATER_LEVEL),wp),wp);
+#else
+        h=wm_stamps(h,wp);
+        if ((hydro&2u)!=0u) h=wm_river(h,wp,RM_WATER_LEVEL);
+        if ((hydro&1u)!=0u) h=wc_stream_carve(h,wp);
+        return rm_highway(h,wp);      // (CPU: terrain.cpp world_ground_height_impl, rm_terrain; the airfield: world_map.glsl wm_airfield)
+#endif
 #endif
     }
     vec2 vr = rm_world_vr(wp);

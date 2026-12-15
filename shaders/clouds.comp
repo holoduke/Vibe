@@ -2,7 +2,9 @@
 #include "depth_conv.glsl"
 // Volumetric clouds.
 //
-// The cloud model is a port of leoawen's "Universal Planetary Volumetric
+// Cloud Lab (cloud_lab.glsl) shares the weather field, planetary march,
+// atmosphere and shadow projection with Classic.
+// The Classic cloud model is a port of leoawen's "Universal Planetary Volumetric
 // Clouds & Scattering Atmosphere" (MIT License, Copyright (c) 2025 leoawen,
 // https://github.com/leoawen/volumetric_cloud_atmosphere_scattering),
 // rescaled from a planet seen from orbit to a landscape seen from the
@@ -24,11 +26,11 @@
 // What stays this engine's own: the sun colour through the physical
 // atmosphere (transmittance LUT), the ambient from the sky-view LUT, a
 // 4-tap march toward the sun instead of one shadow sample, the fade of
-// distant clouds into the atmosphere, and the temporal filtering (the
-// upscaler's, not a separate history buffer).
+// distant clouds into the atmosphere, and optional Cloud Lab history.
 //
-// pc.mode: 0 = generate shape noise (128^3), 1 = detail noise (64^3),
-//          2 = render the cloud layer for sky pixels.
+// pc.sun.w: 0 = generate shape noise (128^3), 1 = detail noise (64^3),
+//          2 = render, 3 = shadow map, 4 = bake formation,
+//          5 = moving density volume, 6 = light cache, 7 = reproject history.
 #include "atmosphere.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -38,7 +40,8 @@ layout(set = 0, binding = 1) uniform sampler2D u_skyview;
 layout(set = 0, binding = 2) uniform sampler2D u_depth;
 layout(set = 0, binding = 3) uniform sampler3D u_shape;
 layout(set = 0, binding = 4) uniform sampler3D u_detail;
-layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D o_clouds;
+layout(set = 0, binding = 5, rgba16f) uniform image2D o_clouds;
+layout(set=0, binding=17, rgba16f) uniform image2D previous_clouds;
 layout(set = 0, binding = 6, r16f) uniform writeonly image3D o_shape;
 layout(set = 0, binding = 7, r16f) uniform writeonly image3D o_detail;
 // Mode 3: how much direct sunlight the cloud layer lets through to the
@@ -47,9 +50,9 @@ layout(set = 0, binding = 8, r16f) uniform writeonly image2D o_shadow;
 
 layout(push_constant) uniform PC {
     mat4 inv_vp;
-    vec4 eye;       // xyz world camera (m), w = time (s)
+    vec4 eye;       // xyz world camera (m), w = wind travel (m)
     vec4 sun;       // xyz toward sun, w = mode
-    vec4 params;    // x coverage, y density, z wind speed (m/s), w sun intensity (engine units * pi)
+    vec4 params;    // x coverage, y density, z Cloud Lab selection, w sun intensity (engine units * pi)
     vec4 params2;   // x frame index, y camera planet radius (km), z direct-light factor, w cloud size (1 = default)
     vec4 params3;   // x cloud base altitude (m), y tallest cloud (m), z edge softness, w erosion strength
     vec4 light_col; // rgb colour of the direct light (white sun, bluish moon)
@@ -162,6 +165,8 @@ vec2 home_off(vec3 p) {
 // which is kilometres from the player in every chart but home's.
 float altitude(vec3 p) { vec2 l = p.xz - pc.eye.xz; return p.y + dot(l, l) / (2.0 * kPlanetR); }
 
+#include "cloud_lab.glsl"
+
 // Density 0..1 at world point p (sampleCloud). `detail`: erode the edges.
 float sample_cloud(vec3 p, bool detail) {
     float base_alt = pc.params3.x, tallest = pc.params3.y;
@@ -181,6 +186,7 @@ float sample_cloud(vec3 p, bool detail) {
     float wn = hvalue(ivec2(pc.wx_a.xy), pc.wx_a.zw + wl) * 0.7 + hvalue(ivec2(pc.wx_b.xy), pc.wx_b.zw + wl * 2.17) * 0.3;
     float cov = clamp(pc.params.x, 0.0, 1.0);
     float map_cov = smoothstep(0.2, 0.8, clamp(smoothstep(0.2, 0.8, wn) + (cov - 0.5) * 1.5, 0.0, 1.0));
+    if (pc.params.z > 0.) map_cov *= smoothstep(0.,.10,cov);
     if (map_cov <= 0.01) return -1.0;        // (no weather here at any height: the march strides on)
 
     // Coverage sets the height the clouds reach there: towers where the
@@ -204,6 +210,12 @@ float sample_cloud(vec3 p, bool detail) {
     // the layer once the coverage is high (the shape noise alone always
     // leaves holes), the towers rising out of it.
     float deck = smoothstep(0.68, 0.92, cov) * (1.0 - smoothstep(0.05, 0.40, hp)) * (0.45 + 0.35 * base);
+    if (pc.params.z > 0.) {
+        float formation = lab_shape(ho,hp,map_cov,base,detail);
+        // Keep the continuous bad-weather deck even with isolated tower presets.
+        float fade = smoothstep(0.,.04,hp)*(1.-smoothstep(.93,1.,hp));
+        return max(formation,deck)*fade;
+    }
     d = max(d, deck);
     if (d <= 0.0) return 0.0;
 
@@ -281,7 +293,7 @@ vec4 cumulus(ivec2 px) {
     if (t_far <= t_near) { return vec4(0.0); }
 
     // Per-pixel jitter (interleaved gradient noise, frame-varying).
-    float jit = fract(52.9829189 * fract(dot(vec2(px) + pc.params2.x * 5.588, vec2(0.06711056, 0.00583715))));
+    float jit = fract(52.9829189 * fract(dot(vec2(px) + mod(pc.params2.x,64.) * 5.588, vec2(0.06711056, 0.00583715))));
     vec3 sun = normalize(pc.sun.xyz);
     float cth = dot(rd, sun);
     // Dual phase (forward lobe g = 0.6 + a weak back lobe), original gain 3.
@@ -316,7 +328,7 @@ vec4 cumulus(ivec2 px) {
         float ts = t + step_len * jit;
         if (ts >= t_far) break;
         vec3 p = ro + rd * ts;
-        float raw = sample_cloud(p, true);
+        float raw = sample_cloud(p, pc.params.z == 0. || ts < 18000.);
         if (raw >= 0.0 && stride_back > 0.0) { walk_until = t; t -= stride_back; stride_back = 0.0; continue; }
         if (raw < 0.0) {
             if (t < walk_until) {                     // (walking a stride again: normal steps up to where the weather was found)
@@ -333,30 +345,42 @@ vec4 cumulus(ivec2 px) {
         float dens = soft_edge(raw);
         if (dens > 0.001) {
             if (first_hit < 0.0) first_hit = ts;
-            // Shadow: how much cloud lies toward the sun (4 taps, growing
-            // steps; the last two skip the detail texture).
-            float sd = 0.0, ls = max(step_len, 80.0);
-            vec3 lp = p;
-// (each tap at its own place within its stretch, another every pixel and frame: at
-            //  fixed distances the shadow inside a cloud came out in contour bands)
-            for (int k = 0; k < 4; ++k) {
-                float jl = fract(jit + 0.618034 * float(k + 1));
-                sd += max(sample_cloud(lp + sun * (ls * jl), k < 2), 0.0) * (ls / 110.0);
-                lp += sun * ls;
-                ls *= 1.7;
+            // Resolve long sun rays only beyond the local light cache. In the
+            // transition band both estimates contribute to a seamless blend.
+            float cached = pc.params.z > 0. ? lab_weight(lab_uv(p)) : 0.;
+            float sd = 0.;
+            if (cached < 1.) {
+                float ls = max(step_len, 80.);
+                vec3 lp = p;
+                for (int k = 0; k < 4; ++k) {
+                    float jl = fract(jit + .618034 * float(k + 1));
+                    float tap = sample_cloud(lp + sun * (ls * jl), k < 2);
+                    sd += (pc.params.z > 0. ? soft_edge(tap) : max(tap, 0.)) * (ls / 110.);
+                    lp += sun * ls;
+                    ls *= 1.7;
+                }
             }
-            // Beer's law and the powder term (dark edges facing the sun).
-            float beer = exp(-sd * 2.6);
-            float powder = 1.0 - exp(-sd * 2.0 * 2.6);
-            float illum = beer * (powder * 2.0 + 1.0);
-            vec3 direct = sun_l * illum * phase;
-            // Sky light, dimmed a little by the cloud above, brighter where
-            // the cloud is dense (internal scattering).
-            float alt_f = clamp((altitude(p) - base_alt) / max(pc.params3.y, 1.0), 0.0, 1.0);
-            vec3 ambient = amb * mix(0.35, 1.0, alt_f) * exp(-sd * 0.35) * (1.0 + dens * 0.5) * 0.8;
+            vec3 radiance;
+            if (pc.params.z > 0.) {
+                // The cache starts 205 m toward the light. Resolve the first
+                // two segments separately to keep thin backlit rims.
+                float nearDepth = 0.;
+                if (cached > 0.) {
+                    nearDepth = (.014*dens + .063*soft_edge(sample_cloud(p+sun*35.,true))
+                        + .128*soft_edge(sample_cloud(p+sun*128.,false))) * 1000.*dens_k*kSigma;
+                }
+                radiance = lab_scatter(p,cth,cached,nearDepth,sd*110.*dens_k*kSigma,sun_l,amb);
+            } else {
+                float beer = exp(-sd * 2.6);
+                float powder = 1.0 - exp(-sd * 2.0 * 2.6);
+                vec3 direct = sun_l * (beer * (powder * 2.0 + 1.0)) * phase;
+                float alt_f = clamp((altitude(p) - base_alt) / max(pc.params3.y, 1.0), 0.0, 1.0);
+                vec3 ambient = amb * mix(0.35, 1.0, alt_f) * exp(-sd * 0.35) * (1.0 + dens * 0.5) * 0.8;
+                radiance = direct + ambient;
+            }
             float od = dens * dens_k * kSigma * step_len;
             float a_step = 1.0 - exp(-od);
-            L += T * (direct + ambient) * a_step;
+            L += T * radiance * a_step;
             T *= 1.0 - a_step;
             t += step_len;
             if (++hits >= 72) break;
@@ -438,11 +462,43 @@ vec4 cirrus(ivec2 px) {
     return vec4(L, d);
 }
 
+// Mode 7 reads the last completed layer before mode 2 overwrites it.
+// Negative alpha is a rejected history sample. Never reuse offscreen texels.
+void reproject(ivec2 px) {
+    ivec2 sz=imageSize(o_clouds);
+    if (any(greaterThanEqual(px,sz))) return;
+    vec2 uv=(vec2(px)+.5)/vec2(sz);
+    vec4 old=pc.inv_vp*vec4(uv*2.-1.,dz_buf(1.),1.);
+    vec2 q=(old.xy/max(old.w,1e-6)*.5+.5)*vec2(sz)-.5;
+    ivec2 lo=ivec2(floor(q));
+    vec4 c=vec4(-1.);
+    if (old.w>0. && all(greaterThanEqual(lo,ivec2(0))) && all(lessThan(lo+1,sz))) {
+        vec2 f=fract(q);
+        vec4 a=imageLoad(o_clouds,lo), b=imageLoad(o_clouds,lo+ivec2(1,0));
+        vec4 d=imageLoad(o_clouds,lo+ivec2(0,1)), e=imageLoad(o_clouds,lo+1);
+        c=mix(mix(a,b,f.x),mix(d,e,f.x),f.y);
+        if (max(max(a.a,b.a),max(d.a,e.a))-min(min(a.a,b.a),min(d.a,e.a))>.45) c.a=-1.;
+    }
+    imageStore(previous_clouds,px,c);
+}
 void render(ivec2 px) {
     ivec2 sz = imageSize(o_clouds);
     if (any(greaterThanEqual(px, sz))) return;
+    vec4 old=vec4(-1.);
+    if (pc.params2.x>=64.) {
+        vec4 depth=dz_std(textureGather(u_depth,(vec2(px)+.5)/vec2(sz),0));
+        if (all(greaterThanEqual(depth,vec4(.9999999)))) {
+            old=imageLoad(previous_clouds,px);
+            // Alternate coherent 8x8 blocks so whole execution lanes can exit.
+            if (old.a>=0. && ((px.x/8+px.y/8+int(pc.params2.x))&1)==1) {
+                imageStore(o_clouds,px,old);
+                return;
+            }
+        }
+    }
     vec4 c = cumulus(px);
     if (c.a < 0.995) c += (1.0 - c.a) * cirrus(px);           // (behind the cumulus, premultiplied)
+    if (old.a>0. && abs(c.a-old.a)<.12 && c.a>.001) c=mix(c,old,.25);
     imageStore(o_clouds, px, c);
 }
 
@@ -454,6 +510,7 @@ void render(ivec2 px) {
 // is, and a point keeps its texel while the camera moves (scene_ubo.glsl cloud_shadow reads it
 // with a repeating sampler and the same extent - kCloudShadowExtent there).
 void shadow_map(ivec2 px) {
+    if (pc.params2.x>=64. && ((px.x/8+px.y/8+int(pc.params2.x))&1)==1) return;
     float ext = pc.shape0.w;
     vec2 xz = (vec2(px) + 0.5) / vec2(imageSize(o_shadow)) * ext;
     xz += ext * round((pc.eye.xz - xz) / ext);
@@ -476,6 +533,18 @@ void shadow_map(ivec2 px) {
 
 void main() {
     int mode = int(pc.sun.w + 0.5);
+    lab_setup();
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    if (mode == 7) { reproject(id.xy); return; }
+    if (mode == 4) { lab_bake(id); return; }
+    if (mode == 5) {
+        vec3 uv = (vec3(id)+.5)/vec3(imageSize(out_density));
+        vec3 p = vec3(pc.eye.x,pc.params3.x,pc.eye.z) + (uv-vec3(.5,0,.5))*lab_extent();
+        p.y -= altitude(p)-p.y;
+        imageStore(out_density,id,vec4(soft_edge(sample_cloud(p,true))));
+        return;
+    }
+    if (mode == 6) { lab_light(id); return; }
     if (mode == 3) { shadow_map(ivec2(gl_GlobalInvocationID.xy)); return; }
     if (mode == 0) { gen_shape(ivec3(gl_GlobalInvocationID)); return; }
     if (mode == 1) { gen_detail(ivec3(gl_GlobalInvocationID)); return; }

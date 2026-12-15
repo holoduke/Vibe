@@ -116,6 +116,8 @@ struct RtSettings {
         float star_brightness = 1.06f;        // 0 = no stars .. 2
         // Volumetric clouds (physical sky only).
         int   clouds_enabled = 1;
+        bool  cloud_temporal = true;
+        int   cloud_lab = 1;   // 0 classic, 1..8 Cloud Lab atlas index + 1
         float cloud_coverage = 0.15f;
         float cloud_density  = 1.09f;
         float cloud_speed    = 28.6f;   // wind, m/s
@@ -663,6 +665,10 @@ struct RtSettings {
         // The patch terrain (vk_engine/terrain_patches.cpp): the visible ground from a rasterised
         // mesh of instanced grid patches instead of the march. 0 = the march.
         bool  terrain_patches            = true;
+        bool  terrain_extended = true;
+        bool  terrain_height_cache = true;
+        bool  terrain_water_grid = true;
+        bool  adaptive_lighting = true;
         // The baked ground texture (vk_engine/terrain_bake.cpp): the ground's material read from
         // pictures kept round the camera instead of worked out per pixel. With the patches only.
         bool  terrain_bake               = true;
@@ -762,7 +768,7 @@ struct RtSettings {
         // leaf texture on every card it crosses (exact, very slow in a forest), 1 = only the
         // sun's shadow near the camera does; bounce light, ambient occlusion, the blocker
         // search and far shadows take a card as solid, 2 = all rays do.
-        int   foliage_ray_mode = 0;
+        int   foliage_ray_mode = 3; // adaptive, retain explicit modes 0..2
         bool  gi_leaf_lite = false;     // leaves take one bounce-light ray and no second-bounce ray (deferred_lighting.frag gi_leaf1)
         // The lighting ports (light_port.cpp, docs/ARCHITECTURE.md "Lighting ports"); each has an
         // environment override VIBE_LP_<NAME>=0/1 (light_port.cpp).

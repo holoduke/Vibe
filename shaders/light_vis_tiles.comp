@@ -24,16 +24,19 @@ layout(set = 0, binding = 41, std430) buffer LvTiles {
 
 
 uint lv_classify();
-shared uint s_cls[64];
+shared uint occupied[2];
 shared uint s_base;
 
 void main() {
     uint li = gl_LocalInvocationIndex;
-    s_cls[li] = lv_classify();
+    if (li<2u) occupied[li]=0u;
+    barrier();
+    uint cls=lv_classify();
+    uint word=li>>5, bit=1u<<(li&31u);
+    if (cls!=0u) atomicOr(occupied[word],bit);
     barrier();
     if (li == 0u) {
-        uint n = 0u;
-        for (int i = 0; i < 64; ++i) n += s_cls[i] != 0u ? 1u : 0u;
+        uint n=uint(bitCount(occupied[0])+bitCount(occupied[1]));
         uint base = 0u;
         if (n > 0u) {
             base = atomicAdd(lv_count, n);
@@ -44,10 +47,10 @@ void main() {
         s_base = base;
     }
     barrier();
-    if (s_cls[li] == 0u) return;
-    uint rank = 0u;
-    for (uint i = 0u; i < li; ++i) rank += s_cls[i] != 0u ? 1u : 0u;
-    lv_tile[s_base + rank] = lv_tile_pack(ivec2(gl_GlobalInvocationID.xy), s_cls[li]);
+    if (cls==0u) return;
+    uint rank=uint(bitCount(occupied[word]&(bit-1u)));
+    if (word==1u) rank+=uint(bitCount(occupied[0]));
+    lv_tile[s_base+rank]=lv_tile_pack(ivec2(gl_GlobalInvocationID.xy),cls);
 }
 
 // The class of this thread's tile (0: nothing the lighting pass lights in it).

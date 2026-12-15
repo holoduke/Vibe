@@ -21,6 +21,7 @@
 #include "engine/vk_engine/state/cluster_draw.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include <meshoptimizer.h>
+#include "engine/render_budget.h"
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
@@ -738,6 +739,12 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap,
             const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);      // (veg_cull.comp's curve and triangle budget)
             const int was = prev_lvl[c.second] == 0xFF ? -1 : int(prev_lvl[c.second]);
             lvl = uint32_t(veglod::detail_bucket_hyst(detail, was));
+            // Leave visible geometry untouched. A distant crown gets a coarser
+            // ray proxy only when both its distance and projected size allow it.
+            if (rt_.foliage_ray_mode == 3 && season_w_[3] <= .02f) {
+                const float d=glm::distance(cc,eye)-r;
+                lvl=render::canopy_level(lvl,was,d,px);
+            }
             if (veglod::hook_force_lod() >= 0) lvl = uint32_t(std::min(veglod::hook_force_lod(), 3));
             prev_lvl[c.second] = uint8_t(lvl);
         }

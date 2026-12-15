@@ -184,7 +184,8 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
         // (One, whatever the softness - 2026-11-24: the second ray was a third of all the sun's
         // shadow rays, spent on halving the noise of a distance that only sets the penumbra's
         // width; the shadow ray below is traced either way, and RR averages the width as well.)
-        int n_block = 4;
+        bool budget=scene.render_budget.x>.5 && !pfx && material_id!=3;
+        int n_block = budget && cam_dist>120. ? 1 : budget && cam_dist>55. ? 2 : 4;
         if ((scene.rt_flags.x & 2) != 0) n_block = 1;
         for (int i = 0; i < n_block; ++i) {
             float r1 = rand(seed_stable + uvec3(uint(i), 91u, 13u));
@@ -195,7 +196,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
             vec3 jitter = (vx * tan_u + vy * tan_v) * r;
             vec3 dir = normalize(L + jitter);
             float t;
-            g_rq_leaf_solid = rq_leaf_mode() >= 1;      // (only "is anything that way, how far")
+            g_rq_leaf_solid = rq_leaf_mode() == 3 ? cam_dist>36. : rq_leaf_mode() >= 1;      // (only "is anything that way, how far")
             bool blk = closest_hit_m(origin, dir, kBlockerTMax, shadow_mask, t);
             g_rq_leaf_solid = false;
             if (blk) {
@@ -249,6 +250,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
             if ((scene.rt_flags.x & 2) != 0) parity = (ip2.x + ip2.y + scene.rt_flags.w) & 1;
             int   N_s_eff = max(1, (N_s + (parity == 0 ? 1 : 0)) / 2);
             N_s = N_s_eff;
+            if (budget && cam_dist>70.) N_s=min(N_s,cam_dist>200. ? 1 : 2);
             int taken = 0;
             float blocked = 0.0;
             float pp_phi_s = rand(seed_stable + uvec3(1u, 99u, 0u)) * 6.28318530718;
@@ -269,7 +271,8 @@ void dl_sun_trace(DlSurf S, float ndl_raw, out float shadow, out vec3 sun_tint) 
                     vec3 jitter = (vx * tan_u + vy * tan_v) * r;
                     vec3 dir = normalize(L + jitter);
                     // (exact leaf shapes near the camera; solid cards where a leaf is a pixel)
-                    g_rq_leaf_solid = rq_leaf_mode() >= 2 || (rq_leaf_mode() == 1 && cam_dist > 70.0);
+                    g_rq_leaf_solid = rq_leaf_mode() == 2 || (rq_leaf_mode() == 1 && cam_dist > 70.0)
+                        || (rq_leaf_mode()==3 && cam_dist>115.);
                     g_rq_leaf_tint = lp_tint && !g_rq_leaf_solid;
                     g_rq_T = vec3(1.0);
                     if (any_hit_m(origin, dir, kShadowTMax, shadow_mask)) blocked += 1.0;
@@ -352,7 +355,7 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
             float st = sqrt(1.0 - r2);
             vec3 dir = normalize(
                 t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + Ng * ct);
-            g_rq_leaf_solid = rq_leaf_mode() >= 1;
+            g_rq_leaf_solid = rq_leaf_mode() == 3 ? cam_dist>36. : rq_leaf_mode() >= 1;
             bool ao_hit = any_hit(origin, dir, ao_radius);
             if (ao_hit) hits += 1.0; else ao_open += dir * ao_w;
             ao_all += dir * ao_w;
@@ -379,16 +382,18 @@ void dl_ao_trace(DlSurf S, out float ao, out vec3 ao_open, out vec3 ao_all, out 
         float rot = rand(seed_stable + uvec3(5u, 61u, 17u)) * 6.28318530718;
         float far_hits = 0.0;
         const float kAoR2[4] = float[4](0.30, 0.62, 0.45, 0.78);
-        for (int i = 0; i < 4; ++i) {
-            float phi = rot + (float(i) + 0.37) * (6.28318530718 / 4.0);
+        int farSamples=scene.render_budget.x>.5 && cam_dist>110. ? 2 : 4;
+        for (int i=0;i<farSamples;++i) {
+            float phi=rot+(float(i)+.37)*(6.28318530718/float(farSamples));
             float r2 = kAoR2[i];
             float ct = sqrt(r2), st = sqrt(1.0 - r2);
             vec3 dir = normalize(t_u * (cos(phi) * st) + t_v * (sin(phi) * st) + Ng * ct);
             g_rq_leaf_solid = true;                 // ("is anything that way": a card is solid)
             bool fh = any_hit(origin, dir, far_r);
             g_rq_leaf_solid = false;
-            if (fh) far_hits += 1.0; else ao_open += dir * far_w;
-            ao_all += dir * far_w;
+            float sampleWeight=4./float(farSamples);
+            if (fh) far_hits+=sampleWeight; else ao_open+=dir*far_w*sampleWeight;
+            ao_all+=dir*far_w*sampleWeight;
         }
         ao_n_open += (4.0 - far_hits) * far_w;
         ao_n_all  += 4.0 * far_w;

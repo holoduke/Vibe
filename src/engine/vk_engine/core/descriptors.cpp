@@ -30,6 +30,8 @@
 #include "engine/vk_pipelines.h"
 #include "engine/log.h"
 
+#include "engine/vk_engine/state/terrain_patches.h"
+#include "engine/terrain.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
@@ -1042,7 +1044,7 @@ void VulkanEngine::update_scene_ubo() {
     // .x: 0 = RT shadows off, 1 = on, 3 = on + Ray Reconstruction quality
     // mode (deferred_lighting.frag: longer / rougher reflections, a second
     // GI bounce on every ray). Shaders test != 0 for "shadows on".
-    data.rt_flags = glm::ivec4(rt_.shadow_enabled ? ((rr_low ? 3 : 1) | (std::clamp(rt_.foliage_ray_mode, 0, 2) << 2) | (rt_.gi_leaf_lite ? 16 : 0) | (rt_.irradiance_cache && rt_.radiance_cache ? 32 : 0)) : 0,   // bits 2-3: foliage ray mode; bit 4: one bounce-light ray on leaves
+    data.rt_flags = glm::ivec4(rt_.shadow_enabled ? ((rr_low ? 3 : 1) | (std::clamp(rt_.foliage_ray_mode, 0, 3) << 2) | (rt_.gi_leaf_lite ? 16 : 0) | (rt_.irradiance_cache && rt_.radiance_cache ? 32 : 0)) : 0,   // bits 2-3: foliage ray mode; bit 4: one bounce-light ray on leaves
                                shadow_samples_eff,
                                ao_samples_eff,
                                static_cast<int>(frame_number_));
@@ -1454,6 +1456,40 @@ void VulkanEngine::update_scene_ubo() {
             data.stream_course[c] = cu ? R.bb : glm::vec4(1e9f, 1e9f, -1e9f, -1e9f);
             data.stream_crange[c] = cu ? glm::vec4(float(R.first), float(R.last), float(R.box0), float(R.nbox)) : glm::vec4(0.0f);
             data.stream_cdepth[c] = glm::vec4(R.depth0, R.depth1, 0.0f, 0.0f);
+        }
+    }
+    // Keep the masks keyed by all geometry and ranges, including editor reloads.
+    struct HydroCache {
+        terrain_accel::WaterGrid grid;
+        glm::vec4 points[512]{}, runs[8]{};
+        int courses=-1;
+    };
+    static thread_local HydroCache cache;
+    const int courses=int(data.stream_info.w);
+    if (cache.courses!=courses || std::memcmp(cache.points,data.stream_pts,sizeof(cache.points)) ||
+            std::memcmp(cache.runs,data.stream_crange,sizeof(cache.runs))) {
+        cache.courses=courses;
+        std::memcpy(cache.points,data.stream_pts,sizeof(cache.points));
+        std::memcpy(cache.runs,data.stream_crange,sizeof(cache.runs));
+        cache.grid.mask.fill(glm::uvec4(0));
+        for (int c=0;c<courses;++c) {
+            const auto run=cache.runs[c];
+            for (int i=int(run.x);i<int(run.y);++i)
+                cache.grid.add(glm::vec2(cache.points[i]),glm::vec2(cache.points[i+1]),41.f,1u);
+        }
+        const glm::vec2* river=nullptr;
+        const int n=world_river_course(river);
+        // 120 m channel + 17 m meander + 6 m pool displacement + roundoff.
+        for (int i=1;i<n;++i) cache.grid.add(river[i-1],river[i],145.f,terrain_accel::WaterGrid::river);
+    }
+    std::memcpy(data.hydro_cells,cache.grid.mask.data(),sizeof(data.hydro_cells));
+    data.height_origin=glm::vec4(0,0,0,rt_.terrain_water_grid ? 1.f : 0.f);
+    data.render_budget=glm::vec4(rt_.adaptive_lighting ? 1.f : 0.f,0,0,0);
+    if (terrain_patches_active() && rt_.terrain_extended) {
+        data.height_origin=glm::vec4(tp_->height_origin,tp_->range,data.height_origin.w);
+        if (rt_.terrain_height_cache && current_frame_view_.eye_pos.y>260.f) {
+            std::memcpy(data.height_ranges,tp_->heights.range.data(),sizeof(tp_->heights.range));
+            data.render_budget.y=1.f;
         }
     }
     data.water_body = glm::vec4(player_.position, 0.0f);      // (the lilies part round the body, not the camera: scatter.vert)

@@ -451,6 +451,7 @@ layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
 bool leaf_card_hit(rayQueryEXT rq) {
     uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
     if (cell1 == 0u) return true;
+    if (cell1 >= 100u) return false;
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
                                                                               : vec2(b.x, b.x + b.y);
@@ -1156,7 +1157,8 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         if (far_v >= 0.0) far_sh = (1.0 - far_v) * scene.rt_params.w * far_w;
         else {
         vec3  fo = pos + nor * (0.15 + cam_dist_pos * 0.002) + sunDir * (0.3 + cam_dist_pos * 0.002);
-        g_rq_leaf_solid = scene.season.w <= 0.02 && ((scene.rt_flags.x >> 2) & 3) >= 1;
+        int leafMode=(scene.rt_flags.x >> 2) & 3;
+        g_rq_leaf_solid = scene.season.w <= 0.02 && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
         // (the nearest hit, not the first found: its distance tells a canopy from a far crag - g_rm_block_t)
         float far_t;
         far_sh = closest_hit_no_terrain(fo, sunDir, 220.0, far_t) ? scene.rt_params.w * far_w : 0.0;
@@ -1432,7 +1434,7 @@ void main() {
     if (wrec.y < 0.5 || wrec.y > 2.5) discard;       // (not water)
 #endif
     bool  air = !water_only && ro.y > terrainMaxHeight() + 60.0;
-    bool  patch_mode = pc.tex_params.x < 0.0 && !water_only && !air;
+    bool  patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
     g_bake_t0 = patch_mode ? pc.grass_params.y : (air && pc.grass_params.y < 0.0) ? -pc.grass_params.y : 0.0;
     if (RMDBG(1073741824) && RMDBG(268435456) && RMDBG(134217728)) g_bake_t0 = 0.0;      // (road_probe.glsl: the ground per pixel)
     g_bake_lmin = floor(g_bake_t0 / 8.0);
@@ -1526,7 +1528,7 @@ void main() {
     // this pass, and this pixel reads its distance there instead of marching for it
     // (tex_params.x, the march's step count, is negative then). Everything else - what stands in
     // front, the water, the far march, the shading - is as it was. Not from the air.
-    bool patch_mode = pc.tex_params.x < 0.0 && !water_only && !air;
+    bool patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
     // Where the low-resolution march got to: the nearest of the four blocks round this
     // pixel (each is clear to there by more than its own width). 1e9: no ground in range.
     // (The low-resolution terrain pass - pc.emissive.x > 0, rm_perf.x bit 32 - starts there too.
@@ -1587,7 +1589,9 @@ void main() {
     // From the air (above 1 km): the landscape beyond the normal march's reach.
     if (t < 0.0 && !water_only && (air || !obj_stop)) {
         float fl = rm_far_limit(ro.y);
-        t = raymarch_far(ro, rd, (t_stop > 0.0) ? min(fl, t_stop) : fl, air);     // (t_stop: the water plane or an object in front)
+        float end_t = t_stop > 0.0 ? min(fl,t_stop) : fl;
+        if (patch_mode) t=rm_distant_hit(ro,rd,end_t,air);
+        if (t<0.) t = raymarch_far(ro, rd, end_t, air);     // (t_stop: the water plane or an object in front)
         if (obj_stop && t < 0.0) RM_NO_SURFACE;
     }
 

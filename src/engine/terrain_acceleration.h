@@ -1,0 +1,54 @@
+#pragma once
+#include <glm/glm.hpp>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace vibe::terrain_accel {
+// Two bits per cell (any stream, river). Rasterise expanded segment bounds
+// only when stream geometry changes. Outside the table use the original path.
+struct WaterGrid {
+    static constexpr int side = 64;
+    static constexpr float cell = 64.f;
+    static constexpr int origin = -16;
+    static constexpr unsigned river = 2;
+    std::array<glm::uvec4, side*side/64> mask{};
+    static int index(float x) { return int(std::floor(x/cell))-origin; }
+    void add(glm::vec2 a, glm::vec2 b, float radius, unsigned bit) {
+        const glm::vec2 lo = glm::min(a,b)-radius, hi = glm::max(a,b)+radius;
+        for (int z=std::max(index(lo.y),0); z<=std::min(index(hi.y),side-1); ++z)
+            for (int x=std::max(index(lo.x),0); x<=std::min(index(hi.x),side-1); ++x)
+                mask[z][x/16] |= bit << (2*(x%16));
+    }
+    unsigned at(float x, float z) const {
+        const int i=index(x), j=index(z);
+        if (i<0 || j<0 || i>=side || j>=side) return ~0u;
+        return (mask[j][i/16] >> (2*(i%16))) & 3u;
+    }
+};
+
+// Min/max in metres, finest cells 256 m. Missing cells cannot establish
+// a bound. These are sample bounds and must never reject a ray by themselves.
+struct Heights {
+    static constexpr int side=16, count=341; // 16² + 8² + 4² + 2² + 1
+    std::array<glm::vec2,count> range{};
+    void reduce() {
+        int base=0;
+        for (int n=side;n>1;n/=2) {
+            int dst=base+n*n;
+            for (int y=0;y<n;y+=2) for (int x=0;x<n;x+=2) {
+                glm::vec2 b(1e9f,-1e9f);
+                for (int j : {0,1,n,n+1}) {
+                    auto child=range[base+y*n+x+j];
+                    if (child.x>child.y) { b={1,-1}; break; }
+                    b.x=std::min(b.x,child.x);
+                    b.y=std::max(b.y,child.y);
+                }
+                range[dst++]=b;
+            }
+            base+=n*n;
+        }
+    }
+};
+}

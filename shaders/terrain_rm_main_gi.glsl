@@ -73,7 +73,8 @@
         // (settings 'foliage rays' below 'every leaf', and not in the leafless season - as the
         // far shadow ray does): in a wood each of them asked the leaf texture at every card it
         // crossed (0.7 ms of the 7.8 ms terrain pass there; the picture: 0.09 grey levels).
-        bool gi_solid = scene.season.w <= 0.02 && ((scene.rt_flags.x >> 2) & 3) >= 1;
+        int leaf_mode=(scene.rt_flags.x >> 2) & 3;
+        bool gi_solid = scene.season.w <= 0.02 && (leaf_mode==3 ? distance(pos,scene.camera_pos.xyz)>36. : leaf_mode>=1);
         int strata = int(ceil(sqrt(float(N_gi))));
         float inv_strata = 1.0 / float(strata);
         int  taken = 0;

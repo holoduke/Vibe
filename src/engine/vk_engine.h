@@ -328,7 +328,7 @@ private:
     void dispatch_atmosphere(VkCommandBuffer cmd);   // per frame, before compose
     void init_clouds();
     void destroy_clouds();
-    void dispatch_clouds(VkCommandBuffer cmd);
+    void dispatch_clouds(VkCommandBuffer cmd, bool early);
     // Cloud layer target = internal render resolution (capped at the old
     // fixed 1920x1080 pixel count). Called before command recording.
     void ensure_cloud_target();
@@ -4264,7 +4264,7 @@ private:
     // prof_mark(cmd, "name") writes a timestamp; the time between mark
     // i-1 and mark i is attributed to "name". Results are EMA-smoothed
     // per name and logged once a second alongside the frame total.
-    static constexpr uint32_t kProfMaxMarks = 96;   // (48, then 64 were all in use: a pass whose name came after the last free one went unmeasured)
+    static constexpr uint32_t kProfMaxMarks = 128;   // (48, then 64 were all in use: a pass whose name came after the last free one went unmeasured)
     VkQueryPool prof_pool_ = VK_NULL_HANDLE;
     const char* prof_names_[2][kProfMaxMarks] = {};
     uint32_t    prof_count_[2] = {0, 0};

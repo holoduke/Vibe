@@ -261,6 +261,10 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     // ALWAYS THE LAST MEMBER (2026-12-04): new members go BEFORE it. x = the block's size in bytes as the exe
     // has it. layout_probe.comp reads it; the exe finds its offset in that shader's compiled file and refuses
     // a shaders folder that does not belong to it (engine/spirv_layout.h).
+    uvec4 hydro_cells[64];
+    vec4 height_origin;
+    vec4 height_ranges[171];
+    vec4 render_budget;
     vec4   layout_end;
 } scene;
 

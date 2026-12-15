@@ -28,6 +28,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include "engine/resource.h"
+#include "engine/render_graph.h"
+#include "engine/render_budget.h"
 
 namespace vibe {
 
@@ -187,7 +191,7 @@ struct CloudPC {
     glm::mat4 inv_vp;
     glm::vec4 eye;      // xyz camera (m), w time (s)
     glm::vec4 sun;      // xyz toward sun, w mode
-    glm::vec4 params;   // coverage, density, wind m/s, sun intensity (engine * pi)
+    glm::vec4 params;   // coverage, density, Cloud Lab selection, sun intensity (engine * pi)
     glm::vec4 params2;  // frame, camera planet radius (km), direct-light factor, cloud size
     glm::vec4 params3;  // cloud base altitude (m), tallest cloud (m), edge softness, erosion
     glm::vec4 light_col; // direct light colour
@@ -198,6 +202,7 @@ struct CloudPC {
     glm::vec4 cirrus;   // the high ice-cloud sheet: amount, its field's place at the camera (xy, shape tiles), its slow change
     glm::vec4 sun_true; // the real sun (xyz), its light on the cirrus (w)
 };
+static_assert(sizeof(CloudPC) == 256);
 // The cloud shadow map's reach round the camera (keep in step: scene_ubo.glsl kCloudShadowExtent).
 constexpr float kCloudShadowExtent = 16384.0f;
 // One tile of the cloud shape texture and one weather cell, in metres at cloud size 1 (clouds.comp).
@@ -298,10 +303,46 @@ void VulkanEngine::init_clouds() {
         vk_check(vkCreateSampler(device_, &si, nullptr, &cloud_->sampler), "cloud sampler");
     }
     make(cloud_->img,    VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kCloudW, kCloudH, 1, "cloud layer");
+    make(cloud_->history, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, kCloudW, kCloudH, 1, "cloud history");
+    cloud_->w = kCloudW; cloud_->h = kCloudH; cloud_->last_chart = ~0u; cloud_->depth_bound = VK_NULL_HANDLE;
     make(cloud_->shape,  VK_IMAGE_TYPE_3D, VK_FORMAT_R16_SFLOAT, kShapeN, kShapeN, kShapeN, "cloud shape noise");
     make(cloud_->detail, VK_IMAGE_TYPE_3D, VK_FORMAT_R16_SFLOAT, kDetailN, kDetailN, kDetailN, "cloud detail noise");
+    // Two immutable volumes. A missing asset falls back to Classic with valid dummy views.
+    const auto forms = res::read("asset:clouds/forms.dat");
+    const auto cells = res::read("asset:clouds/cells.dat");
+    cloud_->lab_available = forms.ok && cells.ok && forms.bytes.size() == 112*80*112*8 &&
+                            cells.bytes.size() == 96*96*96*4;
+    cloud_->baked_form = -1;
+    if (!cloud_->lab_available) log::warnf("[clouds] missing or invalid Cloud Lab data, using Classic");
+    auto volume = [&](AtmoImage& im, VkFormat fmt, uint32_t x, uint32_t y, uint32_t z, const char* name) {
+        if (!cloud_->lab_available) x = y = z = 1;
+        make(im, VK_IMAGE_TYPE_3D, fmt, x, y, z, name);
+    };
+    volume(cloud_->forms, VK_FORMAT_R8_UNORM, 112, 80, 112*8, "cloud forms");
+    volume(cloud_->cells, VK_FORMAT_R8G8B8A8_UNORM, 96, 96, 96, "cloud cells");
+    volume(cloud_->field, VK_FORMAT_R16_SFLOAT, 160, 112, 160, "cloud erosion");
+    volume(cloud_->density, VK_FORMAT_R16_SFLOAT, 128, 40, 128, "cloud density");
+    volume(cloud_->lighting, VK_FORMAT_R16G16B16A16_SFLOAT, 128, 40, 128, "cloud light");
+    VkBuffer staging{};
+    VmaAllocation allocation{};
+    if (cloud_->lab_available) {
+        VkBufferCreateInfo info{};
+        info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        info.size = forms.bytes.size() + cells.bytes.size();
+        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        VmaAllocationCreateInfo ac{};
+        ac.usage = VMA_MEMORY_USAGE_AUTO;
+        ac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo mapped{};
+        vk_check(vmaCreateBuffer(allocator_, &info, &ac, &staging, &allocation, &mapped), "cloud upload");
+        auto* dst = static_cast<uint8_t*>(mapped.pMappedData);
+        std::memcpy(dst, forms.bytes.data(), forms.bytes.size());
+        std::memcpy(dst + forms.bytes.size(), cells.bytes.data(), cells.bytes.size());
+        vk_check(vmaFlushAllocation(allocator_, allocation, 0, VK_WHOLE_SIZE), "cloud upload flush");
+    }
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
-        for (AtmoImage* im : { &cloud_->img, &cloud_->shape, &cloud_->detail })
+        for (AtmoImage* im : { &cloud_->img, &cloud_->shape, &cloud_->detail,
+                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting })
             vkinit::transition_image(cb, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
         VkClearColorValue z{};
         VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -312,25 +353,35 @@ void VulkanEngine::init_clouds() {
         VkDependencyInfo di{}; di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
         di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cb, &di);
+        if (staging) {
+            VkBufferImageCopy copy{};
+            copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            copy.imageExtent = {112, 80, 112*8};
+            vkCmdCopyBufferToImage(cb, staging, cloud_->forms.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            copy.bufferOffset = forms.bytes.size();
+            copy.imageExtent = {96, 96, 96};
+            vkCmdCopyBufferToImage(cb, staging, cloud_->cells.image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        }
         vkCmdClearColorImage(cb, cloud_->img.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &r);
         vkCmdPipelineBarrier2(cb, &di);
     });
+    if (staging) vmaDestroyBuffer(allocator_, staging, allocation);
     {
-        VkDescriptorSetLayoutBinding b[9]{};
-        for (int i = 0; i < 9; ++i) {
+        VkDescriptorSetLayoutBinding b[18]{};
+        for (int i = 0; i < 18; ++i) {
             b[i].binding = uint32_t(i);
-            b[i].descriptorType = (i < 5) ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+            b[i].descriptorType = (i < 5 || (i >= 9 && i <= 13)) ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                                           : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             b[i].descriptorCount = 1;
             b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         }
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 9; lci.pBindings = b;
+        lci.bindingCount = 18; lci.pBindings = b;
         vk_check(vkCreateDescriptorSetLayout(device_, &lci, nullptr, &cloud_->set_layout), "cloud set layout");
         VkDescriptorPoolSize sizes[] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          4 },
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          8 },
         };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -341,7 +392,7 @@ void VulkanEngine::init_clouds() {
         dai.descriptorPool = cloud_->pool; dai.descriptorSetCount = 1; dai.pSetLayouts = &cloud_->set_layout;
         vk_check(vkAllocateDescriptorSets(device_, &dai, &cloud_->set), "cloud set");
         // Binding 2 (scene depth) is written every dispatch (view changes on resize).
-        VkDescriptorImageInfo ii[9] = {
+        VkDescriptorImageInfo ii[18] = {
             { atmo_->sampler, atmo_->trans.view,   VK_IMAGE_LAYOUT_GENERAL },
             { atmo_->sampler, atmo_->sky.view,     VK_IMAGE_LAYOUT_GENERAL },
             { atmo_->sampler, VK_NULL_HANDLE,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -351,10 +402,19 @@ void VulkanEngine::init_clouds() {
             { VK_NULL_HANDLE, cloud_->shape.view,  VK_IMAGE_LAYOUT_GENERAL },
             { VK_NULL_HANDLE, cloud_->detail.view, VK_IMAGE_LAYOUT_GENERAL },
             { VK_NULL_HANDLE, cloud_->shadow_map.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->forms.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->cells.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->field.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->density.view, VK_IMAGE_LAYOUT_GENERAL },
+            { cloud_->sampler, cloud_->lighting.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->field.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->density.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->lighting.view, VK_IMAGE_LAYOUT_GENERAL },
+            { VK_NULL_HANDLE, cloud_->history.view, VK_IMAGE_LAYOUT_GENERAL },
         };
-        VkWriteDescriptorSet w[8]{};
+        VkWriteDescriptorSet w[17]{};
         int n = 0;
-        for (int i = 0; i < 9; ++i) {
+        for (int i = 0; i < 18; ++i) {
             if (i == 2) continue;
             w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[n].dstSet = cloud_->set;
@@ -398,7 +458,8 @@ void VulkanEngine::destroy_clouds() {
     if (cloud_->pipeline_layout) vkDestroyPipelineLayout(device_, cloud_->pipeline_layout, nullptr);
     if (cloud_->pool) vkDestroyDescriptorPool(device_, cloud_->pool, nullptr);
     if (cloud_->set_layout) vkDestroyDescriptorSetLayout(device_, cloud_->set_layout, nullptr);
-    for (AtmoImage* im : { &cloud_->img, &cloud_->shape, &cloud_->detail }) {
+    for (AtmoImage* im : { &cloud_->img, &cloud_->shape, &cloud_->detail,
+                           &cloud_->history, &cloud_->cells, &cloud_->forms, &cloud_->field, &cloud_->density, &cloud_->lighting }) {
         if (im->view) vkDestroyImageView(device_, im->view, nullptr);
         if (im->image) vmaDestroyImage(allocator_, im->image, im->alloc);
         *im = {};
@@ -407,7 +468,7 @@ void VulkanEngine::destroy_clouds() {
     cloud_->pool = VK_NULL_HANDLE; cloud_->set_layout = VK_NULL_HANDLE; cloud_->set = VK_NULL_HANDLE;
 }
 
-void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
+void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd, bool early) {
     if (!cloud_->pipeline || !depth_view_) return;
     if (cloud_->depth_bound != depth_view_) {   // depth view changes only on resize
         wait_gpu_frames_idle();
@@ -425,7 +486,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
     glm::vec3 sun(std::sin(y) * std::cos(p), std::sin(p), std::cos(y) * std::cos(p));
     CloudPC pc{};
     pc.inv_vp = fv.inv_vp;
-    // eye.w x params.z = metres the wind has carried the clouds (added up in descriptors.cpp).
+    // eye.w = wind travel in metres.
     pc.eye = glm::vec4(fv.eye_pos, float(cloud_->travel));
     const float cl_top = glm::clamp(rt_.cloud_base_m, 400.0f, 8000.0f) + glm::clamp(rt_.cloud_tower_m, 300.0f, 12000.0f);
     // (from above the layer the clouds lie over the land below. The march is made for clouds within some
@@ -434,7 +495,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
     const float cl_space = 1.0f - glm::smoothstep(cl_top + 4000.0f, cl_top + 14000.0f, fv.eye_pos.y);
     pc.params = glm::vec4(glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f) * cl_space,
                           std::max(0.0f, rt_.cloud_density) * cl_space,
-                          1.0f,
+                          cloud_->lab_available ? float(glm::clamp(rt_.cloud_lab, 0, 8)) : 0.0f,
                           (env_->applied ? env_->base.atmosphere_intensity * env_->cloud_k : rt_.atmosphere_intensity) * 3.14159265f *
                           // Night: clouds are lit by the moon and a dark sky only - less than half
                           // of what the sky model alone gave them (they glowed pale).
@@ -474,6 +535,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
         const float cov = glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f);
         float amount = (0.40f + 0.50f * glm::smoothstep(0.10f, 0.55f, cov)) * (1.0f - 0.7f * glm::smoothstep(0.6f, 1.0f, wx_cur_.rain));
         static const float kCirrus = std::getenv("VIBE_CIRRUS") ? float(std::atof(std::getenv("VIBE_CIRRUS"))) : -1.0f;
+        if (pc.params.z > 0.0f) amount *= glm::smoothstep(0.0f, 0.10f, cov);
         if (kCirrus >= 0.0f) amount = kCirrus;
         pc.cirrus = glm::vec4(amount * cl_space, float(cf.x - std::floor(cf.x)), float(cf.y - std::floor(cf.y)),
                               float(std::fmod(cloud_->travel / 240000.0, 1.0)));
@@ -488,7 +550,7 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloud_->pipeline_layout, 0, 1, &cloud_->set, 0, nullptr);
     auto barrier = [&]() {
         VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,
-                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                              VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                              VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
                              VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT };
@@ -502,13 +564,86 @@ void VulkanEngine::dispatch_clouds(VkCommandBuffer cmd) {
         vkCmdDispatch(cmd, gx, gy, gz);
         barrier();
     };
-    if (!cloud_->noise_ready) {
-        run(0.0f, kShapeN / 8, kShapeN / 8, kShapeN);
-        run(1.0f, kDetailN / 8, kDetailN / 8, kDetailN);
-        cloud_->noise_ready = true;
+    enum : render::Mask { Shape=1, Detail=2, Field=4, Density=8, Light=16, Shadow=32, History=64, Sky=128 };
+    render::Graph<8> graph;
+    render::Mask imports = 0;
+    const bool lab = pc.params.z > 0.f;
+    const bool rebake = cloud_->baked_form != int(pc.params.z) || cloud_->baked_erosion != pc.params3.w;
+    const uint32_t chart = globe::chart_serial();
+    const float movement = glm::distance(fv.eye_pos, glm::vec3(cloud_->last_eye));
+    // Row three of a perspective VP is the forward direction. A large
+    // turn can expose sky where last frame only saw foreground geometry.
+    const auto forward = [](const glm::mat4& vp) { return glm::vec3(vp[0].w,vp[1].w,vp[2].w); };
+    const bool continuous = glm::dot(forward(fv.vp),forward(cloud_->last_vp)) > .995f &&
+        cloud_->last_chart == chart && cloud_->last_frame + 1 == frame_number_ &&
+        !rebake && glm::distance(sun, glm::vec3(cloud_->last_sun)) < 0.002f &&
+        glm::distance(pc.params, cloud_->last_params) < 0.025f &&
+        glm::distance(pc.params3, cloud_->last_shape) < 0.05f &&
+        glm::distance(pc.light_col, cloud_->last_light) < 0.025f &&
+        std::abs(pc.eye.w - cloud_->last_eye.w) < 3.f && pc.params2.w == cloud_->last_sun.w;
+    const auto update=render::cloud_update(lab && rt_.cloud_temporal, continuous && pc.params.z==cloud_->last_params.z, movement,
+        pc.params3.x-fv.eye_pos.y, pc.params.x, frame_number_);
+    if (early) {
+        if (cloud_->noise_ready) imports |= Shape | Detail;
+        else {
+            graph.add({"cloud_shape",0,Shape,0});
+            graph.add({"cloud_detail",0,Detail,1});
+        }
+        if (!lab || !rebake) imports |= Field;
+        else graph.add({"cloud_form",0,Field,4});
+        graph.add({"cloud_shadow",Shape|Detail|Field,Shadow,3});
+        barrier();
+    } else {
+        imports = Shape | Detail | Field | Shadow;
+        // The local light cache may be one frame old only in slow motion.
+        if (lab && update.light) {
+            graph.add({"cloud_density",Shape|Field,Density,5});
+            graph.add({"cloud_light",Density,Light,6});
+        } else imports |= Light;
+        if (update.history) graph.add({"cloud_reproject",0,History,7});
+        else imports |= History;
+        graph.add({"cloud_view",Shape|Detail|Field|Light|History|Shadow,Sky,2});
     }
-    run(2.0f, (cloud_->w + 7) / 8, (cloud_->h + 7) / 8, 1);
-    run(3.0f, 512 / 8, 512 / 8, 1);          // sunlight reaching the ground (cloud shadow map)
+    const auto gx = (cloud_->w+7)/8, gy = (cloud_->h+7)/8;
+    graph.record(imports, [&](const render::Pass& pass) {
+        switch (pass.mode) {
+        case 0: run(0,kShapeN/8,kShapeN/8,kShapeN); break;
+        case 1: run(1,kDetailN/8,kDetailN/8,kDetailN); break;
+        case 2:
+            if (update.history) pc.params2.x += 64.f;
+            run(2,gx,gy,1); break;
+        case 3:
+            if (update.partial_shadow) pc.params2.x += 64.f;
+            run(3,64,64,1); break;
+        case 4: run(4,20,14,160); break;
+        case 5: case 6: run(float(pass.mode),16,5,128); break;
+        case 7:
+            // Project the far plane by camera rotation. The short baseline
+            // and minimum distance to cloud base limit translation error.
+            pc.inv_vp = cloud_->last_vp * glm::translate(glm::mat4(1.f),
+                glm::vec3(cloud_->last_eye)-fv.eye_pos) * fv.inv_vp;
+            run(7,gx,gy,1);
+            pc.inv_vp = fv.inv_vp;
+            break;
+        }
+        prof_mark(cmd, pass.name);
+    });
+    if (early) {
+        cloud_->noise_ready = true;
+        if (lab) {
+            cloud_->baked_form = int(pc.params.z);
+            cloud_->baked_erosion = pc.params3.w;
+        }
+    } else {
+        cloud_->last_frame = frame_number_;
+        cloud_->last_chart = chart;
+        cloud_->last_vp = fv.vp;
+        cloud_->last_eye = pc.eye;
+        cloud_->last_sun = glm::vec4(sun, pc.params2.w);
+        cloud_->last_params = pc.params;
+        cloud_->last_shape = pc.params3;
+        cloud_->last_light = pc.light_col;
+    }
 }
 
 // The cloud layer was a fixed 1920x1080 - 1.76x the pixels of a 1720x685
@@ -535,41 +670,46 @@ void VulkanEngine::ensure_cloud_target() {
     }
     if (w == cloud_->w && h == cloud_->h) return;
     wait_gpu_frames_idle();
-    if (cloud_->img.view) vkDestroyImageView(device_, cloud_->img.view, nullptr);
-    if (cloud_->img.image) vmaDestroyImage(allocator_, cloud_->img.image, cloud_->img.alloc);
-    cloud_->img = {};
-    VkImageCreateInfo ici{};
-    ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    ici.imageType = VK_IMAGE_TYPE_2D;
-    ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    ici.extent = { w, h, 1 };
-    ici.mipLevels = 1; ici.arrayLayers = 1;
-    ici.samples = VK_SAMPLE_COUNT_1_BIT;
-    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    VmaAllocationCreateInfo aci{};
-    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci, &cloud_->img.image, &cloud_->img.alloc, nullptr), "cloud layer");
-    VkImageViewCreateInfo vci{};
-    vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    vci.image = cloud_->img.image;
-    vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    vci.format = ici.format;
-    vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &cloud_->img.view), "cloud layer view");
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, cloud_->img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-        VkClearColorValue z{};
-        VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCmdClearColorImage(cb, cloud_->img.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &r);
-    });
-    VkDescriptorImageInfo ii{ VK_NULL_HANDLE, cloud_->img.view, VK_IMAGE_LAYOUT_GENERAL };
-    VkWriteDescriptorSet wr{};
-    wr.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    wr.dstSet = cloud_->set; wr.dstBinding = 5; wr.descriptorCount = 1;
-    wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    wr.pImageInfo = &ii;
-    vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
+    auto resize = [&](AtmoImage& target, uint32_t binding) {
+        if (target.view) vkDestroyImageView(device_, target.view, nullptr);
+        if (target.image) vmaDestroyImage(allocator_, target.image, target.alloc);
+        target = {};
+        VkImageCreateInfo ici{};
+        ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        ici.imageType = VK_IMAGE_TYPE_2D;
+        ici.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        ici.extent = { w, h, 1 };
+        ici.mipLevels = 1; ici.arrayLayers = 1;
+        ici.samples = VK_SAMPLE_COUNT_1_BIT;
+        ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateImage(allocator_, &ici, &aci, &target.image, &target.alloc, nullptr), "cloud layer");
+        VkImageViewCreateInfo vci{};
+        vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vci.image = target.image;
+        vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vci.format = ici.format;
+        vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+        vk_check(vkCreateImageView(device_, &vci, nullptr, &target.view), "cloud layer view");
+        vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+            vkinit::transition_image(cb, target.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+            VkClearColorValue z{};
+            VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            vkCmdClearColorImage(cb, target.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &r);
+        });
+        VkDescriptorImageInfo ii{ VK_NULL_HANDLE, target.view, VK_IMAGE_LAYOUT_GENERAL };
+        VkWriteDescriptorSet wr{};
+        wr.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        wr.dstSet = cloud_->set; wr.dstBinding = binding; wr.descriptorCount = 1;
+        wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        wr.pImageInfo = &ii;
+        vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
+    };
+    resize(cloud_->img,5);
+    resize(cloud_->history,17);
+    cloud_->last_chart = ~0u;
     cloud_->w = w; cloud_->h = h;
     rewrite_compose_image_bindings();     // compose / sky fill sample it (binding 8)
     log::infof("[clouds] layer %ux%u (render extent %ux%u)", w, h, render_extent_.width, render_extent_.height);
@@ -636,7 +776,8 @@ void VulkanEngine::dispatch_atmosphere(VkCommandBuffer cmd) {
     }
     run(2.0f, (kSkyW + 7) / 8, (kSkyH + 7) / 8);
     run(3.0f, (kApN + 7) / 8, (kApN + 7) / 8);
-    if (rt_.clouds_enabled) dispatch_clouds(cmd);
+    prof_mark(cmd, "atmosphere");
+    if (rt_.clouds_enabled) dispatch_clouds(cmd, false);
 }
 
 

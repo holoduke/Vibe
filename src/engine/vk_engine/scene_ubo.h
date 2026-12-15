@@ -373,6 +373,10 @@ struct SceneUBO {
     // people_info.w 1 = on. A sphere round each person (centre, radius), then 18 capsules a person, two rows each (a.xyz r, b.xyz)
     glm::vec4  people_cbound[12];
     glm::vec4  people_caps[12 * 18 * 2];
+    glm::uvec4 hydro_cells[64];
+    glm::vec4 height_origin; // xy = lower corner, z = patch reach, w = water grid enabled
+    glm::vec4 height_ranges[171];
+    glm::vec4 render_budget;
     glm::vec4  layout_end;       // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 

@@ -79,7 +79,7 @@ through a formula.
 | Terrain | A fractal height formula (layered noise with erosion) marched in the fragment shader; the number of noise octaves falls with distance; pebbles, puddles, snow, footprints and ice are shading detail |
 | Terrain upscaling | The ground is marched at reduced resolution and rebuilt by its own temporal upscaler; the slow fields of the world (continents, ranges, forest) are cached in two textures round the camera |
 | Water | Sea, lake and river surface with waves, flow, foam, a visible bed and an underwater view |
-| Volumetric clouds | Marched in a compute shader, grown from a 2D weather map |
+| Volumetric clouds | Eight Cloud Lab formations with wind, multiple scattering and a 3D light cache. Choose Classic in Clouds to use the original renderer. |
 | Atmosphere | Physically based sky from look-up tables (Hillaire 2020): transmittance, multiple scattering, sky view and an aerial-perspective volume |
 | Volumetric fog | 160 x 90 x 64 camera-aligned froxels (Wronski 2014, Hillaire 2015), with mist that lies on the lake |
 | Stonework | Screen-space displacement mapping: walls are drawn flat, then a per-pixel grid moves every pixel out by the height of its stone, with real outlines and the stones shading each other (after a published game's method); parallax relief as the fallback |
@@ -215,6 +215,7 @@ Visual Studio 2022 and the Vulkan SDK 1.3. Other dependencies are fetched by CMa
 
 ## Credits
 
+- Cloud shapes, airflow and lighting adapted from [Cloud Lab](https://github.com/lovisdotio/cloud-lab) (MIT). [Asset generation and settings](tools/cloud_lab/README.md).
 - Volumetric clouds: ported from
   [leoawen/volumetric_cloud_atmosphere_scattering](https://github.com/leoawen/volumetric_cloud_atmosphere_scattering) (MIT).
 - Procedural trees: a C++ port of [dgreenheck/ez-tree](https://github.com/dgreenheck/ez-tree) (MIT).

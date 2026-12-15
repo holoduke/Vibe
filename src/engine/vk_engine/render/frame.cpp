@@ -11,6 +11,7 @@
 #include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/taau.h"
 #include "engine/vk_engine/state/clouds.h"
+#include "engine/render_graph.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/terrain_keep.h"
 #include "engine/vk_engine/state/compose.h"
@@ -141,14 +142,30 @@ void VulkanEngine::draw(uint32_t img_index) {
 
     // ---------- Graphics command buffer ----------
     const uint32_t gpu_query_slot = frame_number_ % kFrameOverlap;
-    { CPU_SCOPE("rec-begin");   begin_frame_commands(frame, gpu_query_slot); }   // camera, uploads, culling, CLOD
-    { CPU_SCOPE("rec-shadow");  record_shadow_passes(frame); }                   // sun shadow, depth pre-pass, half-rate shadow
-    { CPU_SCOPE("rec-world");   record_terrain_and_world(frame); }               // low-res raymarch terrain + world G-buffer
-    { CPU_SCOPE("rec-light");   record_lighting_and_upscale(frame); }            // deferred, SVGF, TAA, sky fill, DLSS/FSR/TAAU
-    static const bool kNoHud = std::getenv("VIBE_SHOT_NO_HUD") != nullptr;   // clean captures from the command line
-    hide_ui_this_frame_ = kNoHud || (!pending_screenshot_path_.empty() && !pending_shot_ui_);   // F12 photo: no HUD / crosshair / debug boxes (a talk's test pictures keep it)
-    { CPU_SCOPE("rec-compose"); record_compose_and_ui(frame, img_index); }       // bloom, compose, ImGui -> swapchain
-
+    // First migration boundary: queue submission and presentation remain
+    // external. Each recording phase owns its image layout transitions.
+    enum : render::Mask { Camera=1, Depth=2, CloudShadow=4, Surface=8, Lit=16, BackBuffer=32 };
+    render::Graph<5> phases;
+    phases.add({"rec-begin",0,Camera,0});
+    phases.add({"rec-shadow",Camera,Depth|CloudShadow,1});
+    phases.add({"rec-world",Camera|Depth|CloudShadow,Surface,2});
+    phases.add({"rec-light",Surface|Depth|CloudShadow,Lit,3});
+    phases.add({"rec-compose",Lit|Depth,BackBuffer,4});
+    phases.record(0,[&](const render::Pass& pass) {
+        switch (pass.mode) {
+        case 0: { CPU_SCOPE("rec-begin"); begin_frame_commands(frame,gpu_query_slot); break; }
+        case 1: { CPU_SCOPE("rec-shadow"); record_shadow_passes(frame); break; }
+        case 2: { CPU_SCOPE("rec-world"); record_terrain_and_world(frame); break; }
+        case 3: { CPU_SCOPE("rec-light"); record_lighting_and_upscale(frame); break; }
+        case 4: {
+            static const bool kNoHud = std::getenv("VIBE_SHOT_NO_HUD") != nullptr;
+            hide_ui_this_frame_ = kNoHud || (!pending_screenshot_path_.empty() && !pending_shot_ui_);
+            CPU_SCOPE("rec-compose");
+            record_compose_and_ui(frame,img_index);
+            break;
+        }
+        }
+    });
 
     // Two screenshot triggers: the --screenshot CLI one-shot AND F12 in-game.
     std::string screenshot_path_this_frame;
@@ -442,7 +459,10 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     }
     // The depth pyramids the culls test against (shaders/hiz_test.glsl): last frame's depth, then
     // this frame's patch terrain - drawn here, before the culls (terrain_patches_early).
-    { CPU_SCOPE("+occlusion"); occlusion_begin(frame.command_buffer); terrain_patches_early(frame.command_buffer); prof_mark(frame.command_buffer, "occl_pyramids"); }
+    { CPU_SCOPE("+occlusion"); occlusion_begin(frame.command_buffer);
+      prof_mark(frame.command_buffer, "occl_pyramids");
+      terrain_patches_early(frame.command_buffer);
+      prof_mark(frame.command_buffer, "patch_depth_early"); }
     { CPU_SCOPE("+veg-cull");      // (by step: +vc-*, 2026-12-05 - 11 - 15 ms frames in a low flight)
       { CPU_SCOPE("+vc-veg"); cull_vegetation(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_veg");
       { CPU_SCOPE("+vc-clusters"); cull_clusters(frame.command_buffer); } prof_mark(frame.command_buffer, "cull_clusters");
@@ -598,6 +618,19 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
         };
         vkinit::transition_images_batch(c, post, 2);
         depth_copy_layout_valid_ = true;
+    }
+
+    // Publish this frame's shadow before the first vegetation or terrain draw.
+    // The shared cloud pipeline has a sampled depth descriptor even in its
+    // depth-independent modes. Keep the declared layout valid throughout.
+    if (rt_.sky_mode == 1 && rt_.clouds_enabled && atmo_->pipeline) {
+        VkCommandBuffer cmd = frame.command_buffer;
+        vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
+        prof_mark(cmd, "pre_cloud");
+        dispatch_clouds(cmd, true);
+        vkinit::transition_image_aspect(cmd, depth_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT);
     }
 
     // ---------- Pass 0.1: the small plants, before the ground is shaded (state/plants_first.h) ----------

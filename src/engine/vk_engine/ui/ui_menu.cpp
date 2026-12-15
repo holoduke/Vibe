@@ -453,6 +453,10 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         }
 
         if (ImGui::CollapsingHeader("Clouds")) {
+            static const char* const forms[] = {"Classic", "Cumulus", "Cumulonimbus", "Cirrus",
+                "Lenticular", "Mammatus", "Stratocumulus", "Supercell", "Sea of clouds"};
+            ImGui::Combo("Cloud Lab", &rt_.cloud_lab, forms, IM_ARRAYSIZE(forms));
+            if (rt_.cloud_lab) ImGui::Checkbox("Temporal clouds", &rt_.cloud_temporal);
             bool clouds = rt_.clouds_enabled != 0;
             if (ImGui::Checkbox("Clouds", &clouds)) rt_.clouds_enabled = clouds ? 1 : 0;
             if (rt_.weather_enabled) ImGui::TextDisabled("With weather on these are the fair-weather values; bad weather adds cloud.");
@@ -881,8 +885,9 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             ImGui::SliderFloat("Trees: card below this size (px)", &rt_.tree_impostor_px, 7.0f, 64.0f, "%.0f");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Far trees are drawn as one baked picture of themselves instead of their mesh.\nHigher: more trees are cards (faster). 7: only the very far ones, as before.");
             {
-                const char* fr_labels[] = { "Exact (slow in forests)", "Exact sun shadows nearby (default)", "Solid leaf cards for all rays (fastest)" };
-                ImGui::Combo("Foliage rays", &rt_.foliage_ray_mode, fr_labels, 3);
+                const char* fr_labels[] = { "Exact (slow in forests)", "Exact sun shadows nearby", "Solid leaf cards for all rays (fastest)", "Adaptive canopy (distance and size)" };
+                ImGui::Combo("Foliage rays", &rt_.foliage_ray_mode, fr_labels, 4);
+                ImGui::Checkbox("Distance-based lighting budget", &rt_.adaptive_lighting);
                 ImGui::Checkbox("Lighter bounce light on leaves", &rt_.gi_leaf_lite);
                 { bool ic = rt_.irradiance_cache != 0;
                   if (ImGui::Checkbox("Bounce light from the cache", &ic)) rt_.irradiance_cache = ic ? 1 : 0;
@@ -1025,6 +1030,9 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
                                 "patches (finer near the camera) instead of marching a ray\n"
                                 "per pixel. Same materials and light. Off = the march.");
             if (rt_.terrain_patches) {
+                ImGui::Checkbox("Distant terrain patches", &rt_.terrain_extended);
+                ImGui::Checkbox("Terrain height hierarchy", &rt_.terrain_height_cache);
+                ImGui::Checkbox("Stream and river grid", &rt_.terrain_water_grid);
                 ImGui::Checkbox("Baked ground texture", &rt_.terrain_bake);
                 ImGui::TextDisabled("The ground's material is kept in pictures round the camera\n"
                                     "and read from there, instead of worked out for every pixel.");
