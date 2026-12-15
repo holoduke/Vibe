@@ -8,6 +8,8 @@
 - Use `--tests` for the short suite and `--tests=all` for all simulations.
 - Run `tools/dev/monthly_cleanup.ps1` monthly to inventory cold output. Use `-Apply` while builds and games are idle. Default age is 30 days.
 - Run `bash tools/release/release.sh 1.2.3 --check` to check staging syntax and assets. Omit `--check` in a clean checkout for a ship build, tests, staging, smoke capture, three archives, notes and a local annotated tag.
+- Extract the windows-x64 and people downloads together. The MotionBricks model archive is optional. Verify the downloads with SHA256SUMS.
+- Set VIBE_ATLAS_PYTHON to the executable path of a Python with NumPy (such as Blender's bundled Python) to compress the staged character PNGs. The packer compares all decoded channels with the source and only keeps smaller files.
 - Graphics types live in settings_types.h and gameplay types in game_settings.h. Include only the settings used in an implementation file. The engine header forward declares both and owns snapshots through private state.
 
 ## Libraries updated (2026-11-24)

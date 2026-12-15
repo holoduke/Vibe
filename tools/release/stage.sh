@@ -109,26 +109,38 @@ LIST=$(mktemp)
   #  player's machine into cache/anim at its first start, and downloads the zip itself when a release has none.)
   if [ -f assets/lafan/lafan1.zip ]; then ls assets/lafan/lafan1.zip assets/lafan/license.txt assets/lafan/NOTICE.txt 2>/dev/null; else echo "(no assets/lafan: the game downloads LaFAN1 at its first start - tools/anim/lafan_fetch.sh)" >&2; fi ; } | sort -u > "$LIST"
 mkdir -p "$DEST"
-n_copy=0; n_drop=0; n_mesh=0
+# Filter once and copy in batches. Forking several tools per file is expensive on Windows.
+COPY=$(mktemp)
+KEEP=$(mktemp)
+trap 'rm -f "$COPY" "$KEEP" "$LIST"' EXIT
+grep -vE "$DROP_RE" "$LIST" > "$KEEP"
+n_drop=$(($(wc -l < "$LIST") - $(wc -l < "$KEEP")))
+n_copy=0; n_mesh=0
 while IFS= read -r f; do
   [ -f "$f" ] || continue
-  if echo "$f" | grep -qE "$DROP_RE"; then n_drop=$((n_drop + 1)); continue; fi
-  if echo "$PACK_TEX" | grep -qxF "$f"; then continue; fi          # (packed below)
-  mkdir -p "$DEST/$(dirname "$f")"
-  # A place package (a folder with a place.pkg, engine/place_package.h) names its files and their checksums in the
-  # manifest: its files ship exactly as they are - a packed .pmesh would be "not there" and the package refused.
-  if [ -f "$(dirname "$f")/place.pkg" ]; then cp -p "$f" "$DEST/$f"; n_copy=$((n_copy + 1)); continue; fi
-  case "$f" in
-    *.mesh)
-      "$MESHPACK" "$f" "$DEST/${f%.mesh}.pmesh" > /dev/null
-      n_mesh=$((n_mesh + 1)) ;;
-    *.qchar|*.rockf)
-      "$MESHPACK" "$f" "$DEST/$f.vpk" > /dev/null
-      n_mesh=$((n_mesh + 1)) ;;
-    *) cp -p "$f" "$DEST/$f"; n_copy=$((n_copy + 1)) ;;
-  esac
-done < "$LIST"
-rm -f "$LIST"
+  [[ "$PACK_TEX" != *$'\n'"$f"$'\n'* ]] || continue
+  dir=${f%/*}
+  # Packages name their files and checksums, so copy those verbatim.
+  if [[ ! -f "$dir/place.pkg" ]]; then
+    case "$f" in
+      *.mesh) packed="${f%.mesh}.pmesh" ;;
+      *.qchar|*.rockf) packed="$f.vpk" ;;
+      *) packed="" ;;
+    esac
+    if [[ -n "$packed" ]]; then
+      mkdir -p "$DEST/$dir"
+      "$MESHPACK" "$f" "$DEST/$packed" > /dev/null
+      n_mesh=$((n_mesh + 1))
+      continue
+    fi
+  fi
+  printf '%s\0' "$f" >> "$COPY"
+  n_copy=$((n_copy + 1))
+done < "$KEEP"
+xargs -0 -r cp -p --parents -t "$DEST" -- < "$COPY"
+if [[ -n "$VIBE_ATLAS_PYTHON" && -d "$DEST/assets/people_mh" ]]; then
+  "$VIBE_ATLAS_PYTHON" tools/release/pack_atlas.py assets/people_mh "$DEST/assets/people_mh"
+fi
 n_tex=0
 for f in $PACK_TEX; do
   [ -f "$f" ] || { echo "PACK_TEX source missing: $f"; exit 1; }

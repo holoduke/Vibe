@@ -46,7 +46,7 @@ previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$rev" 2>/dev/null |
 {
     echo "# Vibe $tag"
     echo
-    echo 'Extract all three archives into the same folder and run Vibe/Vibe.cmd.'
+    echo 'Extract the windows-x64 and people archives into the same folder and run Vibe/Vibe.cmd. MotionBricks is optional.'
     echo
     git log --no-merges --format='- %s' "${previous:+$previous..}$rev"
 } > "$out/NOTES.md"
