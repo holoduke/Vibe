@@ -6044,8 +6044,21 @@ void VulkanEngine::cars_collide(float dt) {
                                                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
                             }
                         }
-                        if (!caged) top_up(SJ, p.crush_b, T.dent, -p.n_in, ag);
-                        top_up(me, std::min(p.crush_a, 0.7f), T.dent_me, p.n_in, -1);      // (round 7: drawn to 0.7 m at most - past it the crush is the engine and the firewall, not more nose)
+                        // (ROUND 8: THE DRAWN DENT IS THE PHYSICAL CRUSH. Its face toward the driven car is crushed in by ITS share of the pair's
+                        //  crush, flat, where the two touch (car_damage::crush_plane) - exactly what the cage's hard contact holds it out of; the
+                        //  driven car's own share is in its cage's nodes (cage_car crush_and_hold) and drawn from there. No top-up blows: round 6/7's
+                        //  drew more or less than the physics had, and the meshes overlapped. The drawn overlap of the two is measured and logged.)
+                        (void)caged; (void)ag;
+                        if (auto* C = cdmg_->car(SJ, true); C && glm::dot(p.n_in, p.n_in) > 0.5f) {
+                            const glm::mat4 inv = glm::inverse(SJ.st.body);
+                            const glm::vec3 nl = glm::normalize(glm::vec3(inv * glm::vec4(-p.n_in, 0.0f))), al(inv * glm::vec4(p.at, 1.0f));
+                            if (car_damage::crush_plane(C->st.cage, nl, al, p.crush_b, 1.1f)) { ++C->st.gen; ++C->changes; }
+                            if (auto* M = cdmg_->car(me, false)) {
+                                const float ov = car_damage::cage_overlap(M->st.cage, me.st.body, C->st.cage, SJ.st.body);
+                                T.vis = std::max(T.vis, ov);
+                                if (log4 || std::getenv("VIBE_LOG_CRASH8")) log::infof("[crash8]   physical overlap past the crushed surfaces %.3f m; drawn overlap now %.3f m (most %.3f m); crush striker %.2f struck %.2f m", double(p.overlap), double(ov), double(T.vis), double(p.crush_a), double(p.crush_b));      // VIBE_LOG_CRASH8=1: the drawn overlap of the two crashed cars, frame by frame (crashes round 8)
+                            }
+                        }
                     }
                 }
             }

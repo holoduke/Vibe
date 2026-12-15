@@ -4,6 +4,8 @@
 
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -365,6 +367,83 @@ float toe(const Cage& c, glm::vec3 wheel) {
     // (the end ahead of the wheel pushed right: the wheel's nose points right)
     const float a = std::atan2(dx, std::abs(dz)) * (dz < 0.0f ? 1.0f : -1.0f);
     return std::clamp(0.3f * a, -0.035f, 0.035f);
+}
+
+bool crush_plane(Cage& c, glm::vec3 n_out, glm::vec3 at, float depth, float reach) {
+    if (!c.valid() || !(depth > 0.0f) || glm::dot(n_out, n_out) < 0.5f) return false;
+    const glm::vec3 n = glm::normalize(n_out);
+    auto across = [&](glm::vec3 p) { const glm::vec3 d = p - at; return glm::length(d - n * glm::dot(d, n)); };
+    float face = -1e9f;
+    for (const glm::vec3& r : c.rest) if (across(r) < reach) face = std::max(face, glm::dot(r, n));
+    if (face < -1e8f) return false;
+    const float plane = face - depth;
+    bool moved = false;
+    for (size_t i = 0; i < c.pos.size(); ++i) {
+        if (across(c.rest[i]) >= reach) continue;
+        const float pr = glm::dot(c.pos[i], n);
+        if (pr <= plane) continue;
+        c.pos[i] -= n * (pr - plane); moved = true;
+    }
+    if (moved)
+        for (Beam& b : c.beams) b.rest = std::clamp(glm::distance(c.pos[b.a], c.pos[b.b]), 0.5f * b.rest0, 1.5f * b.rest0);
+    return moved;
+}
+
+// (one cage's outline at a point of the car's frame: how deep the point is inside it, under 0 outside)
+static float inside_depth(const Cage& c, glm::vec3 p) {
+    const int S = c.stations;
+    if (S < 2) return -1.0f;
+    auto sz = [&](int s) { float z = 0.0f; for (int k = 0; k < 4; ++k) z += c.pos[size_t(4 * s + k)].z; return 0.25f * z; };
+    // (the stations run along z one way or the other)
+    const bool up = sz(S - 1) > sz(0);
+    const float z0 = up ? sz(0) : sz(S - 1), z1 = up ? sz(S - 1) : sz(0);
+    if (p.z <= z0 || p.z >= z1) return -1.0f;
+    for (int s = 0; s + 1 < S; ++s) {
+        const float za = sz(s), zb = sz(s + 1);
+        const float lo = std::min(za, zb), hi = std::max(za, zb);
+        if (p.z < lo || p.z > hi || hi - lo < 1e-4f) continue;
+        const float t = (p.z - za) / (zb - za);
+        glm::vec3 q[4];
+        for (int k = 0; k < 4; ++k) q[k] = glm::mix(c.pos[size_t(4 * s + k)], c.pos[size_t(4 * (s + 1) + k)], t);
+        // (q: lower left, lower right, upper left, upper right)
+        const float ylo = 0.5f * (q[0].y + q[1].y), yhi = 0.5f * (q[2].y + q[3].y);
+        if (p.y <= ylo || p.y >= yhi) return -1.0f;
+        const float v = (p.y - ylo) / std::max(yhi - ylo, 1e-4f);
+        const float xl = glm::mix(q[0].x, q[2].x, v), xr = glm::mix(q[1].x, q[3].x, v);
+        if (p.x <= xl || p.x >= xr) return -1.0f;
+        return std::min({ p.x - xl, xr - p.x, p.y - ylo, yhi - p.y, p.z - z0, z1 - p.z });
+    }
+    return -1.0f;
+}
+
+float cage_overlap(const Cage& a, const glm::mat4& A, const Cage& b, const glm::mat4& B) {
+    if (!a.valid() || !b.valid()) return 0.0f;
+    float worst = 0.0f;
+    const glm::mat4 ab = glm::inverse(B) * A, ba = glm::inverse(A) * B;
+    // (the points of its SURFACE, not only its corners - two equal noses meet corner to corner, their faces in each other: each
+    //  section's four edges at quarters, between two stations and at them, and the two end faces on a 3 x 3 grid)
+    auto surface = [](const Cage& c, std::vector<glm::vec3>& out) {
+        out.clear();
+        const int S = c.stations;
+        auto P = [&](int s, int k) { return c.pos[size_t(4 * s + k)]; };
+        static const int edge[4][2] = { { 0, 1 }, { 2, 3 }, { 0, 2 }, { 1, 3 } };
+        for (int s = 0; s < S; ++s)
+            for (float t : { 0.0f, 0.5f }) {
+                if (s + 1 >= S && t > 0.0f) continue;
+                const int s2 = std::min(s + 1, S - 1);
+                glm::vec3 q[4]; for (int k = 0; k < 4; ++k) q[k] = glm::mix(P(s, k), P(s2, k), t);
+                for (const auto& e : edge) for (float u : { 0.0f, 0.25f, 0.5f, 0.75f }) out.push_back(glm::mix(q[e[0]], q[e[1]], u));
+            }
+        for (int s : { 0, S - 1 })
+            for (float u : { 0.25f, 0.5f, 0.75f }) for (float v : { 0.25f, 0.5f, 0.75f })
+                out.push_back(glm::mix(glm::mix(P(s, 0), P(s, 1), u), glm::mix(P(s, 2), P(s, 3), u), v));
+    };
+    static thread_local std::vector<glm::vec3> pts;
+    surface(a, pts);
+    for (const glm::vec3& p : pts) worst = std::max(worst, inside_depth(b, glm::vec3(ab * glm::vec4(p, 1.0f))));
+    surface(b, pts);
+    for (const glm::vec3& p : pts) worst = std::max(worst, inside_depth(a, glm::vec3(ba * glm::vec4(p, 1.0f))));
+    return worst;
 }
 
 void align_from_bend(State& s, const glm::vec3 wheel[4]) {

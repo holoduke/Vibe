@@ -25,6 +25,7 @@ constexpr float kPreload = 2.0f;        // g of the car's own weight: what the b
 constexpr float kRate = 110.0f;         // N/m per kg: the rails' fold (a 1400 kg car: 154 kN/m; round 6 had 149 - with the front structure holding a high nose (round 7) the pulse fell to 0.108 s)
 constexpr float kBottom = 8.0f;         // past the zone: that much steeper (engine block, firewall)
 constexpr float kCabin = 0.25f;         // m past the zone: the cabin - rigid
+constexpr float kDrawMax = 0.85f;      // (round 8) the most one car is crushed: what its drawn body can show (car_deform::kMaxCrush 0.9 less a margin) - past it the hard contact holds
 constexpr float kSideStiff = 2.2f;      // a door against a nose
 constexpr float kRigid = 1e12f;
 
@@ -59,7 +60,14 @@ inline void series_add(const Zone& za, const Zone& zb, Pair& p, float dc) {
     // (in small pieces so that the two meet at one force when both fold)
     const int n = std::clamp(int(std::ceil(dc / 0.002f)), 1, 64);
     const float d = dc / float(n);
-    for (int i = 0; i < n; ++i) { if (force(za, p.a) <= force(zb, p.b)) p.a += d; else p.b += d; }
+    // (round 8: never past either cabin - beyond them nothing gives: the closing is stopped there by the hard contact and what is left
+    //  goes into the two cars' motion; round 7 counted on into metres no car has)
+    const float ma = std::min(za.length + kCabin, kDrawMax), mb = std::min(zb.length + kCabin, kDrawMax);
+    for (int i = 0; i < n; ++i) {
+        const bool fa = p.a < ma, fb = p.b < mb;
+        if (!fa && !fb) break;
+        if (fa && (!fb || force(za, p.a) <= force(zb, p.b))) p.a = std::min(ma, p.a + d); else p.b = std::min(mb, p.b + d);
+    }
 }
 // Whether the pair has met the cabins: no zone left on either.
 inline bool bottomed(const Zone& za, const Zone& zb, const Pair& p) { return p.a >= za.length + kCabin && p.b >= zb.length + kCabin; }

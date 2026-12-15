@@ -74,6 +74,7 @@ TEST_CASE("crash6: a struck car's tilt round trip over the wire", "[crash6]") {
 
 #include "engine/car_damage.h"
 #include <glm/vec3.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 TEST_CASE("crash7: a bent wheel mount turns the wheel - camber and toe from the cage", "[crash7]") {
     std::vector<glm::vec3> pts;
     for (int i = 0; i <= 10; ++i) for (int k = 0; k <= 22; ++k) { pts.push_back({ -0.9f + 0.18f * float(i), 0.2f, -2.2f + 0.2f * float(k) }); pts.push_back({ -0.9f + 0.18f * float(i), 1.4f, -2.2f + 0.2f * float(k) }); }
@@ -90,4 +91,23 @@ TEST_CASE("crash7: a bent wheel mount turns the wheel - camber and toe from the 
     std::printf("[crash7] the front left mount in 0.15 m at its foot: camber %.1f deg, toe %.1f deg\n", double(s.align[0].camber * 57.3f), double(s.align[0].toe * 57.3f));
     CHECK(std::abs(s.align[0].camber) > 0.05f);
     CHECK(s.align[1].camber == 0.0f);
+}
+
+TEST_CASE("crash8: the drawn dent is the physical crush - two crushed cages meet, not overlap", "[crash8]") {
+    std::vector<glm::vec3> pts;
+    for (int i = 0; i <= 10; ++i) for (int k = 0; k <= 22; ++k) { pts.push_back({ -0.9f + 0.18f * float(i), 0.2f, -2.2f + 0.2f * float(k) }); pts.push_back({ -0.9f + 0.18f * float(i), 1.4f, -2.2f + 0.2f * float(k) }); }
+    const car_damage::Cage built = car_damage::build_cage(pts.data(), pts.size(), { -0.9f, 0.2f, -2.2f }, { 0.9f, 1.4f, 2.2f });
+    for (float d : { 0.3f, 0.8f, 1.5f }) {
+        car_damage::Cage a = built, b = built;
+        // (a at the origin, its nose -z; b ahead of it facing it - its nose +z in a's frame: centres 4.4 - d apart)
+        const glm::mat4 A(1.0f);
+        const glm::mat4 B = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -(4.4f - d))) * glm::rotate(glm::mat4(1.0f), 3.14159265f, glm::vec3(0.0f, 1.0f, 0.0f));
+        const float before = car_damage::cage_overlap(a, A, b, B);
+        car_damage::crush_plane(a, { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.8f, -2.2f }, 0.5f * d, 1.1f);
+        car_damage::crush_plane(b, { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.8f, -2.2f }, 0.5f * d, 1.1f);
+        const float after = car_damage::cage_overlap(a, A, b, B);
+        std::printf("[crash8] two cages %.1f m into each other: overlap %.3f m, each crushed %.2f m flat: %.3f m\n", double(d), double(before), double(0.5f * d), double(after));
+        CHECK(before > 0.2f);
+        CHECK(after < 0.03f);
+    }
 }

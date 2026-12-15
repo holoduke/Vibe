@@ -211,6 +211,14 @@ float toe(const Cage& c, glm::vec3 wheel);
 // tilts the wheel (camber), the station ahead and behind pushed across differently turns it (toe). Only ever worse: what the
 // blows already knocked into s.align stays when the bend says less. `wheel`: the four wheels' middles (the car's frame).
 void align_from_bend(State& s, const glm::vec3 wheel[4]);
+// ROUND 8: THE DRAWN DENT IS THE PHYSICAL CRUSH. A car-to-car crash crushes the face that met the other car in by `depth` (m): the
+// cage's points facing `n_out` (the car's frame, out of the car toward the other) within `reach` across of `at` (the car's frame) that lie
+// beyond a plane `depth` in from where that face was built are flattened on to it (never pulled back out), the beams take the new
+// lengths. True when it moved anything. (The physics holds the other car out of exactly that crushed face - cage_car.cpp crush_and_hold.)
+bool crush_plane(Cage& c, glm::vec3 n_out, glm::vec3 at, float depth, float reach);
+// How far two drawn cages lie in each other (m): each one's points against the other's outline - its stations' four corners, a section
+// between two stations interpolated - both ways, the deepest. `A`, `B`: their poses (world). The round-8 check of the drawn shapes.
+float cage_overlap(const Cage& a, const glm::mat4& A, const Cage& b, const glm::mat4& B);
 
 // A HARD LANDING (2026-12-03): the car's fall was stopped by `dv` m/s within a step with wheels `mask` (bit w) on
 // the ground - over car_deform::kLandingKnock those wheels' arms bend (camber, a little toe). True: it changed.

@@ -647,7 +647,7 @@ void Car::step(float dt, World& world) {
         P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
         P->crushed = B.crushed; P->unload = B.unload;
         P->tilt = B.tilt;
-        P->crush_a = B.pc.a; P->crush_b = B.pc.b; P->roll_contact = B.roll_contact; P->roll_trip = B.roll_trip; P->roll_kerb = B.roll_kerb;
+        P->crush_a = B.pc.a; P->crush_b = B.pc.b; P->overlap = std::max(P->overlap, B.overlap); P->roll_contact = B.roll_contact; P->roll_trip = B.roll_trip; P->roll_kerb = B.roll_kerb;
         {   // (round 6: where the contact on it is, and its way into it)
             glm::vec3 a(0.0f), n(0.0f); int c = 0;
             for (const CContact& k : cc_) if (k.dyn == int(o)) { a += other_q(k); n -= k.n; ++c; }
@@ -695,6 +695,101 @@ glm::vec3 Car::other_q(const CContact& c) const {
     return oc_[size_t(c.dyn)] + glm::vec3(cy * c.rq.x + sy * c.rq.z, c.rq.y, -sy * c.rq.x + cy * c.rq.z);
 }
 
+
+// ROUND 8 (2026-12-15; docs/ARCHITECTURE.md "Crashes round 8"): THE CRUSH IS REAL AND NOTHING PASSES IT. Called every substep after the
+// contacts, before the velocities are taken from the positions.
+//  - The cage's own share of the pair's crush (OtherBody::da, from crumple::series_add) is put into its nodes: the ones facing the other
+//    car (along the crash's way, within 1.1 m across of where the two touch) beyond a plane that moves in by that share - flattened onto
+//    it, xp with them (no speed made), their beams taking the new lengths. So the cage's drawn shape (take_bent) IS its physical crush.
+//  - THE HARD CONTACT: every shell node against the other car's box - its crushed face (the one facing the striker) moved in by ITS
+//    crush pc.b, every other face where it is -, and the crushed face's corners against the cage's box; whatever is in is pushed out at
+//    once along the face it is least deep behind, split by the two masses on the ground plan (the other takes no vertical: a push up
+//    lifts the cage alone). No cap: what the zones could not take goes into the two bodies' motion - never into overlap.
+void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
+    (void)h;
+    if (others_.empty()) return;
+    static const bool off = [] { const char* e = std::getenv("VIBE_CRASH_SOFT"); return e && e[0] == '1'; }();      // VIBE_CRASH_SOFT=1: no hard contact and no crush in the nodes - round 7's crumple contact alone (the overlap still measured)
+    for (size_t o = 0; o < others_.size(); ++o) {
+        OtherBody& B = others_[o];
+        if (glm::dot(B.axis, B.axis) < 0.5f) { B.da = 0.0f; continue; }
+        const glm::vec3 ax = B.axis_of(B.right0), az = B.axis_of(B.back0);
+        const glm::vec3 up(0.0f, 1.0f, 0.0f);
+        // (where the two touch: the contacts on it)
+        glm::vec3 cent(0.0f); int nc = 0;
+        for (const CContact& k : cc_) if (k.dyn == int(o)) { cent += other_q(k); ++nc; }
+        // -- the cage's own crush into its nodes
+        if (!off && B.da > 1e-5f && nc > 0) {
+            cent /= float(nc);
+            const glm::vec3 n = glm::normalize(glm::vec3(B.axis.x, 0.0f, B.axis.z));
+            float fmax = -1e9f;
+            auto across = [&](glm::vec3 p) { const glm::vec3 d = p - cent; return glm::length(d - n * glm::dot(d, n)); };
+            for (size_t i = 0; i < ns_; ++i) if (across(x_[i]) < 1.1f) fmax = std::max(fmax, glm::dot(x_[i], n));
+            const float plane = fmax - B.da;
+            bool moved = false;
+            for (size_t i = 0; i < ns_; ++i) {
+                const float pr = glm::dot(x_[i], n);
+                if (pr <= plane || across(x_[i]) >= 1.1f) continue;
+                const glm::vec3 d = n * (pr - plane);
+                x_[i] -= d; xp[i] -= d; moved = true;
+                over_[i] += glm::length(d);
+            }
+            if (moved) {
+                for (size_t b = 0; b < rest_.size(); ++b) rest_[b] = std::clamp(glm::distance(x_[P_.beams[b].first], x_[P_.beams[b].second]), 0.5f * rest0_[b], 1.5f * rest0_[b]);
+                if (!core_w_.empty()) solve_core();
+                bent_ = true;
+            }
+        }
+        B.da = 0.0f;
+        // -- the hard contact
+        const glm::vec3 nfc = -glm::normalize(glm::vec3(B.axis.x, 0.0f, B.axis.z));      // (its crushed face's outward way: toward the striker)
+        // its faces: outward normal, half size along it
+        const glm::vec3 fn[5] = { ax, -ax, az, -az, up };
+        const float fh[5] = { B.half_w, B.half_w, B.half_l, B.half_l, 0.0f };
+        int crushed_face = 0; float best = -2.0f;
+        for (int f = 0; f < 4; ++f) if (glm::dot(fn[f], nfc) > best) { best = glm::dot(fn[f], nfc); crushed_face = f; }
+        const float allow = B.pc.b;
+        const float ground = oc_[o].y - B.tcar.com_h;
+        float worst = 0.0f;
+        for (int it = 0; it < 4; ++it) {      // (three passes that push out, a fourth that only measures what is left)
+            const bool apply = !off && it < 3;      // (VIBE_CRASH_SOFT: measured, not held)
+            worst = 0.0f;
+            for (size_t i = 0; i < ns_; ++i) {
+                const glm::vec3 r = x_[i] - oc_[o];
+                const float ly = x_[i].y - ground;
+                if (ly < B.y_lo || ly > B.y_hi) continue;
+                float dmin = 1e9f; int fmin = -1;
+                bool inside = true;
+                for (int f = 0; f < 5; ++f) {
+                    const float d = f < 4 ? fh[f] - glm::dot(r, fn[f]) : B.y_hi - ly;
+                    if (d <= 0.0f) { inside = false; break; }
+                    const float e = d - (f == crushed_face ? allow : 0.0f);
+                    if (e <= 0.0f) { inside = false; break; }      // (in the slab its crush took away: free)
+                    if (f == 4 && ly < B.tcar.com_h + kStructOver) continue;      // (out over its top only above its front structure: below it the structure holds - pushed up there, a nose rode right over a car of its height)
+                    if (e < dmin) { dmin = e; fmin = f; }
+                }
+                if (!inside || fmin < 0) continue;
+                worst = std::max(worst, dmin);
+                if (!apply) continue;
+                B.touch = true;      // (held by the hard contact is touching: the crush goes on - else an offset corner met a wall at 168 g)
+                const glm::vec3 nf = fn[fmin];
+                const float wn = 1.0f / tied_m(i);
+                float wp = 0.0f; float s = 0.0f;
+                if (fmin < 4) { s = r.z * nf.x - r.x * nf.z; wp = 1.0f / B.mass + s * s / B.inertia; }
+                const float lam = dmin / (wn + wp);
+                tie_add(i, nf * (lam * wn), x_);
+                if (fmin < 4) {
+                    const glm::vec3 dc = -nf * (lam / B.mass);
+                    const float dyaw = -lam * s / B.inertia;
+                    oc_[o] += dc; B.yaw += dyaw; B.v += dc / std::max(h, 1e-5f); B.w += dyaw / std::max(h, 1e-5f);
+                }
+            }
+            // (round 8: the other car's crushed face's corners against the cage's own box were tried too - the two passes fought, pushed each
+            //  other in turn and pumped speed in: a 60 % offset threw the struck car off at 50 m/s. The cage's points against its box alone.)
+        }
+        B.overlap = worst;      // (what the measuring pass still found: the hard contact's remainder)
+    }
+}
+
 void Car::set_others(const std::vector<OtherBody>& o) {
     std::vector<OtherBody> next;
     for (const OtherBody& b : o) {
@@ -723,7 +818,7 @@ void Car::substep(float h) {
         if (glm::dot(B.axis, B.axis) < 0.5f) continue;
         const float cl = glm::dot(v_cm_ - B.v, B.axis);
         if (cl < 0.3f) B.unload = true; else if (cl > 2.0f) B.unload = false;
-        if (!B.unload && cl > 0.0f && B.touch) { B.crushed += cl * h; crumple::series_add(B.za, B.zb, B.pc, cl * h); }      // (only while they touch: the striker's own dent, morphed into its cage at the blow, opens a gap that is no crush of this one; round 6: shared by the two zones in series)
+        if (!B.unload && cl > 0.0f && B.touch) { B.crushed += cl * h; const float a0 = B.pc.a; crumple::series_add(B.za, B.zb, B.pc, cl * h); B.da += B.pc.a - a0; }      // (only while they touch: the striker's own dent, morphed into its cage at the blow, opens a gap that is no crush of this one; round 6: shared by the two zones in series)
         B.touch = false;
     }
     const glm::vec3 up = R_[1], fwd_car = -R_[2];
@@ -1203,6 +1298,7 @@ void Car::substep(float h) {
         corr[k] = -C;
     }
     if (out_n > 0) { const glm::vec3 dl = out_sum / float(out_n); for (size_t i = 0; i < N; ++i) { x_[i] += dl; xp[i] += dl; } }      // (the way out, rigid: no speed)
+    crush_and_hold(h, xp);      // (round 8: the crush into the nodes, the hard contact with the cars of finite mass)
     // ---- the velocities from the positions; friction where it touches; the chassis' damping
     for (size_t i = 0; i < N; ++i) v_[i] = (x_[i] - xp[i]) / h;
     for (size_t k = 0; k < cc_.size(); ++k) {
