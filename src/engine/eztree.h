@@ -93,6 +93,8 @@ struct EzTreeOptions {
     // Roots at the foot of the trunk (eztree.cpp, Roots): 0 = none, 1 = a well rooted tree,
     // more for old giants. The flared foot and the roots that run out of it.
     float roots = 0.0f;
+    // Simplify tubes on the two smallest outdoor meshes. Keep garden meshes intact.
+    bool forest_lod = false;
     // LEAF BLADES (this engine's own): with leaf_blade != 0 every leaf is a blade of real geometry
     // (vertex material 6: both faces, no picture, lit as a leaf) instead of a card:
     //   1 oval  - fig, rubber plant, fiddle-leaf (widest at `blade_widest` of its length)

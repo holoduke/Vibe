@@ -2,6 +2,8 @@
 // ground - also once veg.vert has laid it on a slope - and the mesh's untraced part is what it says.
 #include "engine/eztree.h"
 #include "engine/tree_roots.h"
+#include "engine/veg_root_lod.h"
+#include "engine/veg_lod.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -64,6 +66,61 @@ TEST_CASE("roots: the same seed grows the same roots, another seed others", "[ro
         bool differs = s1.roots.size() != s3.roots.size();
         for (size_t i = 0; !differs && i < s1.roots.size(); ++i) differs = s1.roots[i].pts.back().c != s3.roots[i].pts.back().c;
         CHECK(differs);
+    }
+}
+
+TEST_CASE("forest root bucket keeps every full crown triangle and uses only medium roots", "[roots][veglod]") {
+    CHECK(veglod::root_bucket(0, 50, 10, 1, 640, 1) == 0);
+    CHECK(veglod::root_bucket(0, 51, 10, 1, 640, 1) == 1);
+    CHECK(veglod::root_bucket(0, 51, 10, 2, 640, 1) == 0);
+    CHECK(veglod::root_bucket(2, 150, 10, 1, 640, 1) == 2);
+    for (int kind = 1; kind <= 4; ++kind) {
+        const auto o = tree(kind, 581u, 0.6f, 1.0f);
+        game::LevelMesh full, medium;
+        build_ez_tree(full, o, 1.f, height_of(kind));
+        build_ez_tree(medium, o, 0.5f, height_of(kind));
+        const auto n = uint32_t(full.verts.size());
+        const auto mixed = veglod::medium_roots(full.idx, medium.idx, n, medium.rt_index_start,
+            [&](uint32_t i) { return i < n ? full.verts.at(i).v : medium.verts.at(i-n).v; });
+        REQUIRE(mixed.indices.size() < full.idx.size());
+        REQUIRE(mixed.rt_start == medium.rt_index_start);
+        REQUIRE(mixed.card_start < mixed.indices.size());
+        CHECK(std::equal(mixed.indices.begin() + mixed.card_start, mixed.indices.end(),
+                         full.idx.begin() + full.card_index_start, full.idx.end()));
+        std::vector<uint32_t> expected;
+        for (auto i : medium.idx) if (roots::is_root(medium.verts[i].v)) expected.push_back(i+n);
+        for (auto i : full.idx) if (!roots::is_root(full.verts[i].v)) expected.push_back(i);
+        CHECK(mixed.indices == expected);
+    }
+}
+
+TEST_CASE("forest LOD keeps near meshes and leaf attachments while reducing distant wood", "[roots][veglod]") {
+    for (int kind = 0; kind <= 4; ++kind) {
+        auto original = kind == 0 ? ez_preset_bush() : tree(kind, 581u, 0.6f, 1.0f);
+        auto outdoor = original;
+        outdoor.forest_lod = true;
+        const float h = kind == 0 ? 2.0f : height_of(kind);
+        for (float detail : kVegDetail) {
+            CAPTURE(kind, detail);
+            game::LevelMesh a, b;
+            build_ez_tree(a, original, detail, h);
+            build_ez_tree(b, outdoor, detail, h);
+            if (detail >= 0.5f) {
+                CHECK(same_mesh(a, b));
+                continue;
+            }
+            CHECK(b.idx.size() <= a.idx.size());
+            if (detail == 0.09f) CHECK(b.idx.size() < a.idx.size());
+            REQUIRE(b.rt_index_start <= b.card_index_start);
+            REQUIRE(b.card_index_start <= b.idx.size());
+            REQUIRE(a.idx.size() - a.card_index_start == b.idx.size() - b.card_index_start);
+            for (auto index : b.idx) REQUIRE(index < b.verts.size());
+            for (size_t j = 0; j < b.idx.size() - b.card_index_start; ++j) {
+                const auto& av = a.verts[a.idx[a.card_index_start + j]];
+                const auto& bv = b.verts[b.idx[b.card_index_start + j]];
+                REQUIRE(std::memcmp(&av, &bv, sizeof(av)) == 0);
+            }
+        }
     }
 }
 

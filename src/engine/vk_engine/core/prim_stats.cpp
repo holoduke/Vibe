@@ -17,6 +17,8 @@ bool g_failed = false;
 uint32_t g_slot = 0;
 uint32_t g_used[kSlots] = {};
 int8_t g_kind[kSlots][kPerSlot] = {};
+int8_t g_bucket[kSlots][kPerSlot] = {};
+double g_veg_sum[kVegBuckets] = {};
 int g_active = -1;                          // the query running now (index in the slot), -1 none
 double g_sum[kKinds] = {};                  // since the last line
 uint32_t g_frames = 0;
@@ -42,12 +44,13 @@ void frame_begin(VkDevice dev, VkCommandBuffer cmd, uint32_t slot) {
     vkCmdResetQueryPool(cmd, g_pool, g_slot * kPerSlot, kPerSlot);
 }
 
-void prim_switch(VkCommandBuffer cmd, Kind k) {
+void prim_switch(VkCommandBuffer cmd, Kind k, int veg_bucket) {
     if (!on()) return;
     prim_stop(cmd);
     if (g_used[g_slot] >= kPerSlot) return;
     const uint32_t i = g_used[g_slot]++;
     g_kind[g_slot][i] = int8_t(k);
+    g_bucket[g_slot][i] = int8_t(veg_bucket);
     vkCmdBeginQuery(cmd, g_pool, g_slot * kPerSlot + i, 0);
     g_active = int(i);
 }
@@ -67,7 +70,12 @@ void read(VkDevice dev, uint32_t slot) {
     if (n == 0) return;
     uint64_t v[kPerSlot] = {};
     if (vkGetQueryPoolResults(dev, g_pool, slot * kPerSlot, n, sizeof(v), v, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
-    for (uint32_t i = 0; i < n; ++i) g_sum[g_kind[slot][i]] += double(v[i]);
+    for (uint32_t i = 0; i < n; ++i) {
+        const int kind = g_kind[slot][i], bucket = g_bucket[slot][i];
+        g_sum[kind] += double(v[i]);
+        if (kind == kVeg && bucket >= 0 && bucket < kVegBuckets)
+            g_veg_sum[bucket] += double(v[i]);
+    }
     g_used[slot] = 0;
     ++g_frames;
 }
@@ -86,8 +94,19 @@ void log_line() {
     }
     std::snprintf(buf, sizeof(buf), " | colour pass %.0fk (%u frames)", camera / 1000.0, g_frames);
     s += buf;
-    g_frames = 0;
     log::info(s.c_str());
+    // Subtotals only, already included once in c_veg. The unordered debug path
+    // issues a single combined draw, so there is no breakdown for that path.
+    std::string detail;
+    for (int b = 0; b < kVegBuckets; ++b) {
+        if (g_veg_sum[b] > 0) {
+            std::snprintf(buf, sizeof(buf), " b%d=%.0f", b, g_veg_sum[b] / g_frames);
+            detail += buf;
+        }
+        g_veg_sum[b] = 0;
+    }
+    if (!detail.empty()) log::infof("[veg-prims] triangles/frame (b9 cards)%s", detail.c_str());
+    g_frames = 0;
 }
 
 void destroy(VkDevice dev) {

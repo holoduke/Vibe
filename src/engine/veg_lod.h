@@ -78,6 +78,15 @@ inline int draw_bucket(float detail) {
     for (int k = 1; k < kDrawBuckets; ++k) if (detail > kDrawDetail[k]) return k - 1;
     return kDrawBuckets - 1;
 }
+// Trees can spend bucket 1 on cheaper roots with the complete level-0 crown.
+// Keep the full foot until a metre at the nearest sphere edge is under 16 px.
+inline bool root_lod_enabled() {
+    static const bool enabled = !std::getenv("VIBE_VEG_DENSE_ROOTS");
+    return enabled;
+}
+inline int root_bucket(int bucket, float distance, float radius, float scale, float ppr, float dither) {
+    return bucket == 0 && distance > radius + ppr * scale * dither / 16.f ? 1 : bucket;
+}
 inline int bucket_of_level(int level) { return 2 * level; }      // a built mesh's (and a rock's) draw bucket
 // The priority of the tree element a vertex belongs to (eztree.h: branch tubes material 8,
 // leaf cards 7 and 9 ..), or -1: not an element - always drawn.

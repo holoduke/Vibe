@@ -102,7 +102,12 @@ void main() {
         float q = floor(inUv.x * 0.25);
         float corner = inUv.x - 4.0 * q;
         float prio = q / 1023.0;
-        float g = clamp((detail - prio) / (0.03 + 0.25 * prio), 0.0, 1.0);
+        // The fixed 0.03 ramp was as wide as the entire last bucket. Nearly
+        // every remaining leaf was still shrinking before the billboard arrived.
+        // Narrow only low-priority ramps, retaining the original maximum size.
+        float ramp = 0.03 + 0.25 * prio;
+        if (I.rot_arch_phase.z >= -0.5) ramp = min(ramp, 0.008 + 0.5 * prio);
+        float g = clamp((detail - prio) / ramp, 0.0, 1.0);
         // Fewer leaves -> larger ones, so the crown keeps its cover.
         float comp = inversesqrt(max(detail, 0.03));   // leaf count ~ detail -> area kept
         vec3 origin = inPosition - inNormal;

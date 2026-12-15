@@ -34,7 +34,9 @@ enum Kind : int {
 
 bool on();
 void frame_begin(VkDevice dev, VkCommandBuffer cmd, uint32_t slot);
-void prim_switch(VkCommandBuffer cmd, Kind k);
+// Optional vegetation detail breakdown within the existing colour-pass total.
+constexpr int kVegBuckets = 10;
+void prim_switch(VkCommandBuffer cmd, Kind k, int veg_bucket = -1);
 void prim_stop(VkCommandBuffer cmd);
 int  active_kind();    // (the kind being counted now, -1 none)
 void read(VkDevice dev, uint32_t slot);

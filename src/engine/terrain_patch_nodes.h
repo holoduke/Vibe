@@ -21,8 +21,27 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace tpnodes {
+
+// N interior quads plus a skirt all around. Six columns keep two adjacent
+// rows of a strip within 14 vertices, reusing expensive height evaluations.
+template<uint32_t N>
+std::vector<uint16_t> grid_indices() {
+    static_assert(N > 0 && N <= 253);
+    constexpr uint32_t row = N + 3, width = 6;
+    std::vector<uint16_t> out;
+    out.reserve((row - 1) * (row - 1) * 6);
+    for (uint32_t x = 0; x < row - 1; x += width)
+        for (uint32_t j = 0; j < row - 1; ++j)
+            for (uint32_t i = x; i < std::min(x + width, row - 1); ++i) {
+                const auto a = uint16_t(j * row + i), b = uint16_t(a + 1);
+                const auto c = uint16_t(a + row), d = uint16_t(c + 1);
+                out.insert(out.end(), { a, c, b, b, c, d });
+            }
+    return out;
+}
 
 struct Bounds { float lo, hi; };
 

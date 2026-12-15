@@ -1,0 +1,67 @@
+# Forest performance and LOD audit
+
+15 December 2026. Comparison against fb1d4707. Geometry counts use the game's generators. Current GPU frame time and visual quality in motion remain unverified. The local Mac lacks the Vulkan ray tracing features needed to run the full renderer.
+
+## Where the frame goes
+
+In the [December 3 measurements](ARCHITECTURE.md#L396), the native 720p forest view took 17.2 ms. Trees and shrubs cost 2.6 ms for 3.2 million triangles, lighting 4.5 ms. The field took 15.2 ms, with 4.2 ms for trees and 3.05 ms for grass. Vegetation can be expensive in both views. The forest result also warrants profiling lighting and shadows. Those captures predate the current root meshes. A previous reduction from 3.44 to 3.22 million forest triangles changed pass times by less than 0.05 ms.
+
+The CPU streams instances and packs shared mesh ranges. The compute shader rejects distant, out-of-view and occluded instances and writes indirect commands. Depth and colour both pay for visible geometry. Leaf cutouts and overlapping crowns also consume pixel work. Lighting and ray tracing are separate costs. Four physical meshes supply nine raster ranges and a tenth range holds two-triangle tree billboards. Bushes stay on meshes. The triangle budget guides the choice of range. Rounding up to a range, keeping structural geometry and enforcing minimum detail can all put actual submissions above that budget.
+
+## Triangles by distance
+
+Mean **submitted triangles per surviving instance in one pass** at 1080p native, 80° vertical reference FOV, detail bias 1.5, one target triangle per projected disc pixel and 24 px billboard threshold. Each entry gives the previous and revised counts. Distance is to the bounding sphere centre. Each living outdoor archetype has equal weight at unit scale across 64 evenly spaced LOD phases. Both submissions count during a blend. Visibility, streaming, density and shadows are outside this model.
+
+| Distance | Conifers (15) | Broadleaf (16) | Shrubs (11) |
+|---:|---:|---:|---:|
+| 25 m | 17,454 → 17,454 | 25,303 → 25,303 | 4,092 → 4,092 |
+| 50 m | 17,454 → 15,313 | 25,303 → 22,331 | 4,092 → 4,092 |
+| 100 m | 17,365 → 11,156 | 24,728 → 16,966 | 3,944 → 3,944 |
+| 150 m | 14,644 → 9,798 | 16,042 → 11,717 | 2,992 → 2,992 |
+| 200 m | 11,149 → 7,731 | 9,853 → 7,769 | 1,610 → 1,607 |
+| 300 m | 6,219 → 4,851 | 3,394 → 3,124 | 864 → 793 |
+| 450 m | 1,861 → 1,760 | 1,024 → 884 | 516 → 387 |
+| 600 m | 804 → 705 | 535 → 373 | 374 → 272 |
+
+At 0.5 render scale with the same output, 100 m broadleaf goes from 14,856 to 10,889 and 300 m from 1,530 to 1,160. Large trees can still be on meshes at 600 m. The cheapest range alone overstates typical savings.
+
+| Range | Conifer | Broadleaf | Shrub |
+|---|---:|---:|---:|
+| b0 | 17,454 | 25,303 | 4,092 |
+| b1 | 11,156 | 17,086 | 3,891 |
+| b2 | 6,575 | 9,182 | 2,063 |
+| b3 | 4,757 | 6,488 | 1,703 |
+| b4 | 2,229 | 3,224 | 1,138 |
+| b5 | 1,794 | 2,429 | 761 |
+| b6 | 755 | 1,083 | 469 |
+| b7 | 631 | 867 | 363 |
+| b8 | 518 | 678 | 190 |
+| b9 | 2 | 2 | — |
+
+## Changes and tradeoffs
+
+- **Roots.** The previous b1 retained fully tessellated roots. Each ground-following vertex can sample six heights and a lawn mask per pass. For outdoor trees b1 now combines the complete b0 crown and trunk with b2 roots using existing vertices. Both collars fit the 16-sided trunk. A b0 tree can move to b1 once a scaled metre at the nearest sphere edge projects below 16 output pixels, staggered by instance. Existing b1 trees also use this range. The full crown can submit some extra collapsed leaves there. Ray tracing keeps its four original range choices, so check contact shadows at the root switch.
+- **Distant wood.** The two coarsest outdoor meshes use fewer tube sides and skip isolated nearly straight limb rings. The first two physical meshes and leaf attachment points are unchanged. The coarser shapes are shared with ray tracing. Inspect trunk silhouettes against sky. Wind now exits before sampling gusts beyond the existing cutoff.
+- **Fading.** The old growth ramp was as wide as minimum detail. At 3% detail, total broadleaf triangle area after leaf growth was 16.1% of its full-detail leaf area. Narrowing the ramp for persistent leaves raises that to 34.5% and conifers go from 14.5% to 31.1%. This proxy ignores alpha, overlap, viewing angle and winter. Extra leaf coverage can increase pixel cost. At 22% detail the area is unchanged. The culler also checks the packed fade so rounding to zero cannot draw both levels at full strength. The existing 24 to 14.4 px dither band stays in place. Abrupt changes can still come from the baked angle selection, the 300 m card depth switch or a streamed instance being removed. Check these separately during motion.
+- **Terrain.** Eleven quadtree levels use 3.125 cm to 32 m spacing. The three finest levels are reserved for steep nearby relief. Each visible patch has 4,489 vertices and 8,712 triangles with skirts. Traversing six columns at a time keeps neighbouring rows close. A simulated 16-entry LRU cache misses 5,159 times per patch versus 8,844 in row order. Real GPU reuse varies. The 16-bit index buffer takes 52,272 bytes instead of 104,544. Coverage, diagonals, winding, patch density and reach stay fixed. [Earlier ground tests](ARCHITECTURE.md#L1471) on an RTX 4080 at 1080p and half scale measured patches at 0.3–0.5 ms, terrain hit at 0.4–0.8 ms and ground shading at 0.5–0.9 ms. High aerial views need separate far-march profiling.
+
+## Reproduce
+
+Build the optional CPU tool in a configured game build and run from the project root. Adjust the executable path for multi-configuration builds. The tool also prints leaf area for both ramps in each run.
+
+```sh
+cmake --build build --target vibe_forest_lod --config Release
+VIBE_VEG_DENSE_ROOTS=1 VIBE_VEG_DENSE_TUBES=1 build/vibe_forest_lod
+build/vibe_forest_lod
+```
+
+On the Windows Vulkan host, use the fixed views with one game copy and a warm shader cache. These switches isolate geometry in the same binary. Use fb1d4707 with its matching shaders for a complete baseline.
+
+```sh
+bash tools/perf/views.sh dense "forest field station" VIBE_VEG_DENSE_ROOTS=1 VIBE_VEG_DENSE_TUBES=1 VIBE_LOG_PRIMS=1
+bash tools/perf/views.sh revised "forest field station" VIBE_LOG_PRIMS=1
+bash tools/perf/views.sh detail "forest field station" VIBE_LOG_PRIMS=1 VIBE_LOG_GRASS=1 VIBE_LOG_VEGLOD=1 VIBE_LOG_TERRAIN_PATCHES=1
+SWEEP=120 bash tools/perf/views.sh sweep "forest field"
+```
+
+Compare repeated runs without logging for timing. Record total frame time, CPU time, vegetation depth and colour, grass, terrain, shadows and lighting. The new `[veg-prims]` line breaks down `c_veg` by range after GPU culling with ordered draws. Avoid adding those subtotals to the total. `[veglod]` is a CPU estimate before occlusion. Use a slow forward and reverse walk through the same tree line, then a lateral pan at fixed distance. Compare normal playback and `VIBE_VEG_LOD_COLOURS=1`. Record frame-time spikes during streaming as well as steady-state medians.

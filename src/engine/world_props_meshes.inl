@@ -746,6 +746,7 @@ void build_pine(LevelMesh& m, const PineParams& p, int lod, const Ico& lo, const
         o.leaf_count = 3;                                   // cards a side shoot (spruce) / a tuft (pine)
         // Roots: pines hold theirs mostly under the needle litter; the old ones show more.
         o.roots = p.old ? 0.80f + 0.35f * v1 : 0.30f + 0.40f * v2;
+        o.forest_lod = true;
         build_ez_tree(m, o, kVegDetail[lod], p.H);
         return;
     }
@@ -811,6 +812,7 @@ void build_oak(LevelMesh& m, const OakParams& p, int lod, const Ico& lo, const I
         o.habit.density = (p.old ? 0.92f : 1.15f) * (0.80f + 0.36f * v4);      // (thin crowns and full ones)                       // (the old ones are large enough to be costly)
         // Roots: a birch stands on a modest foot, an oak on a spreading one, an old oak on buttresses.
         o.roots = p.old ? 1.10f + 0.40f * v1 : (birch ? 0.35f + 0.35f * v1 : 0.65f + 0.45f * v2);
+        o.forest_lod = true;
         build_ez_tree(m, o, kVegDetail[lod], Ht);
         return;
     }
@@ -967,6 +969,7 @@ void build_river_shrub(LevelMesh& m, float seed, bool alder, float H, int lod) {
         o.leaf_count = 7;
         o.roots = 0.45f;                                  // an alder holds the bank with its roots
     }
+    o.forest_lod = true;
     build_ez_tree(m, o, kVegDetail[lod], H);
 }
 
@@ -980,6 +983,7 @@ void build_bush(LevelMesh& m, const BushParams& p, int lod, const Ico& lo, const
         o.children[0] = 7 + p.blobs % 4;
         o.angle[1] = glm::clamp(62.0f * p.sx / glm::max(p.sy, 0.3f), 40.0f, 78.0f);
         o.leaf_kind = glm::fract(p.seed * 2.3f) > 0.5f ? 2.0f : (glm::fract(p.seed * 5.9f) > 0.6f ? 4.0f : 0.0f);
+        o.forest_lod = true;
         build_ez_tree(m, o, kVegDetail[lod], 1.25f * p.sy + 0.25f);
         return;
     }
