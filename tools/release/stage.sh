@@ -95,6 +95,11 @@ assets/rocky_terrain/rocky-rugged-terrain-bl/rocky-rugged-terrain_1_height.png
 DROP_RE='(/places\.index$|\.qtc$|\.vtex$|\.pmesh$|\.tmp$|\.blend1$|\.blend$|/src/|/preview_|_preview\.|_metallic\.png$|^assets/level1_heights\.bin$|^assets/tex/(Bricks078|Tiles130)/.*_Displacement|^assets/tex/(Bricks067|Bricks076A|PaintedPlaster017)/|^assets/terrain_pbr/PavingStones131/|^assets/terrain_pbr/([A-Za-z0-9]+)/\4\.png$|rocky-rugged-terrain_1_ao\.png$)'
 
 cd "$REPO"
+if [ -f assets/lafan/lafan1.zip ]; then
+  for notice in assets/lafan/license.txt assets/lafan/NOTICE.txt; do
+    [ -s "$notice" ] || { echo "Missing $notice - run tools/anim/lafan_fetch.sh"; exit 1; }
+  done
+fi
 LIST=$(mktemp)
 # (assets/people_mh: the MetaHuman people, git-ignored - the licence keeps them out of the public repo - cooked here by
 #  tools/character/make_mh_people.py; a release ships them when this tree has them, with the notice below)
