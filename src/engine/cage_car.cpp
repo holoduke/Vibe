@@ -705,6 +705,9 @@ glm::vec3 Car::other_q(const CContact& c) const {
 //    crush pc.b, every other face where it is -, and the crushed face's corners against the cage's box; whatever is in is pushed out at
 //    once along the face it is least deep behind, split by the two masses on the ground plan (the other takes no vertical: a push up
 //    lifts the cage alone). No cap: what the zones could not take goes into the two bodies' motion - never into overlap.
+// (the whole face that met the other car: the hard contact allows its crush on the other's WHOLE face, so the drawn crush must be as wide -
+//  1.1 m across of the touch left the low roadster's corners whole and the drawn cars 0.4 m in each other while the physics had none)
+static constexpr float kCrushReach = 3.0f;
 void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
     (void)h;
     if (others_.empty()) return;
@@ -723,12 +726,12 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
             const glm::vec3 n = glm::normalize(glm::vec3(B.axis.x, 0.0f, B.axis.z));
             float fmax = -1e9f;
             auto across = [&](glm::vec3 p) { const glm::vec3 d = p - cent; return glm::length(d - n * glm::dot(d, n)); };
-            for (size_t i = 0; i < ns_; ++i) if (across(x_[i]) < 1.1f) fmax = std::max(fmax, glm::dot(x_[i], n));
+            for (size_t i = 0; i < ns_; ++i) if (across(x_[i]) < kCrushReach) fmax = std::max(fmax, glm::dot(x_[i], n));
             const float plane = fmax - B.da;
             bool moved = false;
             for (size_t i = 0; i < ns_; ++i) {
                 const float pr = glm::dot(x_[i], n);
-                if (pr <= plane || across(x_[i]) >= 1.1f) continue;
+                if (pr <= plane || across(x_[i]) >= kCrushReach) continue;
                 const glm::vec3 d = n * (pr - plane);
                 x_[i] -= d; xp[i] -= d; moved = true;
                 over_[i] += glm::length(d);
