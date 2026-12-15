@@ -74,6 +74,8 @@ struct BuildFitIn {
     float hand[2] = { 0.0f, 0.0f }; float seat = 0.0f, drawn = 1.0f; build_fit::Wrap wrap{};      // (seat, drawn: build_fit.h seat_shift; wrap: wrap_fingers)
     float clav_e0[2] = { 0.0f, 0.0f }, clav_drop = -1.0f;      // (the collarbones before the animator's reach, and how far they may sink: build_fit.h Limbs::clav_floor; < 0 no floor)
     float clav_lift = -1.0f;                                    // (2026-12-12, aimgrid2: how far they may rise: build_fit.h Limbs::clav_ceil; < 0 no ceiling)
+    float right_clav_lift = -1.f;
+    float elbow_weight = 0.0f;
     float inl[2] = { 0.0f, 0.0f }, inl_top[2] = { 0.0f, 0.0f };      // (each elbow put where the forearm lines up with the held hand, and how high it may go: build_fit.h inline_elbow)
 };
 thread_local const BuildFitIn* t_build_fit = nullptr;
@@ -256,7 +258,9 @@ void VulkanEngine::init_player_body() {
     for (const char* p : { kAsset ? kAsset : lafan.empty() ? "assets/character/soldier.qanim" : lafan.c_str(), "assets/character/soldier.qanim", "../assets/character/soldier.qanim" }) {
         std::ifstream t(p, std::ios::binary);
         if (!t.good()) continue;
-        loaded = anim_set_.load(p, &why);
+        const char* pack = std::ifstream("assets/character/player_motion.qanim").good()
+            ? "assets/character/player_motion.qanim" : "../assets/character/player_motion.qanim";
+        loaded = anim_set_.load(p, &why, kAsset ? nullptr : pack);
         if (loaded) { if (p == lafan.c_str()) log::infof("[body] animation: LaFAN1 cooked on this machine (%s)", p); break; }
         log::warnf("[body] %s: %s", p, why.c_str());
     }
@@ -336,6 +340,8 @@ void VulkanEngine::apply_anim_tuning(anim::AnimTuning& t) const {
         else if (k == "twist_damp") t.carry_twist_damp = v;
         else if (k == "rifle_follow") t.rifle_follow = v;
         else if (k == "strafe_run") t.strafe_run_speed = v;             // (m/s sideways from which the legs run turned to the side)
+        else if (k == "moving_aim") t.moving_aim = std::clamp(v, 0.f, 1.f);
+        else if (k == "aim_performer") t.aim_performer = int(std::clamp(v, 1.f, 4.f));
         else if (k == "aim_data") t.aim_data = v;                         // (2026-12-11: the captured aim's upper body, 0 = the built pose only)
         else if (k == "aim_blade") t.aim_blade = v;                       // (2026-12-11: the share of the captured aim's blade kept)
         else if (k == "aim_grid") t.aim_grid = v;                         // (2026-12-12: the aim pose grid, anim/aim_grid.h; 0 = the procedural spread alone)
@@ -480,6 +486,8 @@ void VulkanEngine::pose_finish(anim::CharacterAnimator& a, const anim::Character
         for (int s = 0; s < 2; ++s) fit.clav_e0[s] = a.debug().clav_e0[s];
         fit.clav_drop = a.tuning.clav_drop_max;
         fit.clav_lift = a.tuning.clav_lift_max;
+        fit.right_clav_lift = a.right_clav_lift();
+        fit.elbow_weight = a.elbow_clearance_weight();
         // (the elbows where the forearms line up with a rifle's hands, on this body's own arms - build_fit.h inline_elbow)
         for (int s = 0; s < 2; ++s) { fit.inl[s] = a.arm_inline(s); fit.inl_top[s] = a.arm_inline_top(s); }
         t_build_fit = &fit;
@@ -581,8 +589,15 @@ void VulkanEngine::update_player_body(float dt) {
     static body_drive::ViewRate view_turn;
     const float view_rate = view_turn.step(player_.yaw, dt);
     const glm::vec3 pace_wish = drv.wish;      // (the keys OR the stick, as far as it is pushed: body_drive_local)
-    const bool pace_on = tps && game_.tps_pace && !story_sit && player_.on_ground && !player_swimming_ && !fly_mode_ && !player_.vault.active &&
-                         !player_seat().active && jeep_ride_ < 0 && !jeep_driving() && !sleep_busy() && std::getenv("VIBE_BODY_WALK") == nullptr;
+    const glm::vec3 foot_center = player_.position - glm::vec3(0, game::Player::kHalfExtents.y, 0);
+    const bool walk_mode = !story_sit && !player_swimming_ && !fly_mode_ && !player_.vault.active &&
+                           !player_seat().active && jeep_ride_ < 0 && !jeep_driving() && !sleep_busy();
+    if (!walk_mode) walk_contact_ = {};
+    else drv.grounded = walk_contact_.grounded(player_.on_ground, drv.jump, player_.velocity.y, dt,
+        foot_center.y, game::Player::kHalfExtents.x * .9f, [&](float x, float z) {
+            return anim_ground_height(foot_center.x+x,foot_center.z+z,foot_center.y);
+        });
+    const bool pace_on = tps && game_.tps_pace && walk_mode && drv.grounded && std::getenv("VIBE_BODY_WALK") == nullptr;
     {
         anim::PaceParams pp;
         pp.start_time = game_.tps_pace_start; pp.stop_time = game_.tps_pace_stop; pp.turn_rate = game_.tps_pace_turn;
@@ -738,6 +753,10 @@ void VulkanEngine::update_player_body(float dt) {
     static glm::vec3 last_feet(1e9f);
     in.teleported = glm::length(feet - last_feet) > 6.0f + 2.0f * glm::length(player_.velocity) * dt;
     last_feet = feet;
+    if (in.teleported) {
+        walk_contact_ = {};
+        if (walk_mode && !hooked) in.grounded = player_.on_ground;
+    }
     // THE CAPSULE'S SUPPORT (2026-12-14, agent "outfit_floor"): the height the controller last had him standing on (the feet of his
     // box), kept 0.3 s through a grounded flag that drops for a few frames. The ground lookup (anim_ground_height: the terrain, the
     // paved pads and pavements, the boxes near him) has gaps where a floor is not one box - a doorway between two slabs, a lift's
@@ -1242,7 +1261,8 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
         const float e_clip = anim::girdle::elevation(body_P_[size_t(kUpArm[s])] - body_P_[size_t(kClav[s])]);
         clav_ref[s] = anim::girdle::elevation(body_Pb_[size_t(kUpArm[s])] - body_Pb_[size_t(kClav[s])]) + (t_build_fit->clav_e0[s] - e_clip);
         if (t_build_fit->clav_drop >= 0.0f) clav_floor[s] = clav_ref[s] - t_build_fit->clav_drop;
-        if (t_build_fit->clav_lift >= 0.0f) clav_ceil[s] = clav_ref[s] + t_build_fit->clav_lift;
+        const float lift = s == 1 ? t_build_fit->right_clav_lift : t_build_fit->clav_lift;
+        if (lift >= 0.0f) clav_ceil[s] = clav_ref[s] + lift;
     }
     // ITS OWN LIMBS TO WHAT THE CLIP TOUCHES (engine/build_fit.h; 2026-12-08): the feet on the floor as the clip has them, a
     // hand held to a grip, a carried thing or a counter where the clip's is - for a pose of the animator (pose_finish)
@@ -1402,7 +1422,8 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
             const build_fit::Limb& arm = F.L.arms[s];
             auto rest_of = [&](int j) { return g ? (*g)[size_t(j)] : body_bones_[size_t(j)].head; };
             const build_fit::ArmFrame fr{ body_R_[size_t(hj)] * anim_set_.hand[s].a0, body_R_[size_t(hj)] * anim_set_.hand[s].n0, s == 0 ? -1.0f : 1.0f, body_R_[size_t(kChest)],
-                                          t_own_view ? glm::vec3(0.0f) : rest_of(arm.mid) - rest_of(arm.root) };      // (the own view: the shoulder joint is the view's)
+                                          t_own_view ? glm::vec3(0.0f) : rest_of(arm.mid) - rest_of(arm.root),
+                                          !t_own_view ? t_build_fit->elbow_weight : 0.f };      // (the own view: the shoulder joint is the view's)
             const float k = t_build_fit->inl[s] * std::min(t_build_fit->hand[s], 1.0f);
             build_fit::inline_elbow(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, fr, t_build_fit->inl_top[s], k);
             build_fit::settle_arm(std::span<glm::mat3>(body_R_.data(), nb), body_Pb_, arm, rest_of(arm.mid) - rest_of(arm.root), rest_of(arm.end) - rest_of(arm.mid), k);

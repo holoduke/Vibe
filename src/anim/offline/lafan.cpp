@@ -115,10 +115,10 @@ std::vector<Span> cut_take(const SkeletonDef& skel, const RawClip& c) {
 }
 
 // THE AIM AT REST (2026-12-11, the owner: "use LaFAN1's aim posture as the base for holding / aiming the gun - the shoulder
-// from real data"): the longest stretch of an aimed take where the performer stands still with both hands up in front of
+// from real data"): a stable stretch of an aimed take where the performer stands still with both hands up in front of
 // the chest, a little apart (a rifle at the shoulder), as a clip of up to 2.5 s - lafan_aim_stand, an action clip the
 // animator's aim layer takes the upper body from (character_animator.cpp aim_data_layer). Frames [a, b); a == b: none.
-std::pair<int, int> aim_stand_span(const SkeletonDef& skel, const RawClip& c) {
+std::pair<int, int> aim_stand_span(const SkeletonDef& skel, const RawClip& c, bool legacy) {
     const int n = c.frames;
     const float rate = c.info.sample_rate;
     const int lh = skel.find("LeftHand"), rh = skel.find("RightHand"), ch = skel.find("Spine2"), hd = skel.find("Head");
@@ -126,6 +126,7 @@ std::pair<int, int> aim_stand_span(const SkeletonDef& skel, const RawClip& c) {
     std::vector<glm::quat> rot;
     std::vector<glm::vec3> pos;
     std::vector<char> ok(size_t(n), 0);
+    std::vector<glm::vec3> heads(n), left(n), right(n);
     for (int f = 0; f < n; ++f) {
         const int a = std::max(f - 3, 0), b = std::min(f + 3, n - 1);
         const glm::vec3 d = c.at(b, 0).t - c.at(a, 0).t;
@@ -135,23 +136,51 @@ std::pair<int, int> aim_stand_span(const SkeletonDef& skel, const RawClip& c) {
         const glm::quat inv = glm::inverse(rot[0]);
         auto L = [&](int j) { return inv * (pos[size_t(j)] - pos[0]); };          // root frame: x right, -z forward
         const glm::vec3 pl = L(lh), pr = L(rh), pc = L(ch), ph = L(hd);
+        heads[f] = ph;
+        left[f] = pl;
+        right[f] = pr;
         const float apart = glm::length(pl - pr);
         const bool up = pl.y > pc.y - 0.05f && pr.y > pc.y - 0.10f && pl.y < ph.y + 0.10f && pr.y < ph.y + 0.10f;
         const bool front = -(pl.z - pc.z) > 0.25f;                                    // the support hand well out in front
         ok[size_t(f)] = up && front && apart > 0.18f && apart < 0.65f;
     }
-    int best_a = 0, best_n = 0;
-    for (int f = 0; f < n;) {
-        if (!ok[size_t(f)]) { ++f; continue; }
-        int e = f;
-        while (e < n && ok[size_t(e)]) ++e;
-        if (e - f > best_n) { best_n = e - f; best_a = f; }
-        f = e;
+    // Retain the original range and its database statistics for older sets.
+    if (legacy) {
+        int start=0, count=0;
+        for (int i=0; i<n;) {
+            if (!ok[i]) { ++i; continue; }
+            int end=i+1;
+            while (end<n && ok[end]) ++end;
+            if (end-i>count) { count=end-i; start=i; }
+            i=end;
+        }
+        if (count<int(.8f*rate)) return {};
+        const int length=std::min(count,int(2.5f*rate));
+        start+=(count-length)/2;
+        return {start,start+length};
     }
-    if (best_n < int(0.8f * rate)) return { 0, 0 };
-    const int len = std::min(best_n, int(2.5f * rate));
-    const int a = best_a + (best_n - len) / 2;
-    return { a, a + len };
+    // Root speed alone accepts long intervals where the actor bends over or
+    // sweeps their arms. Score windows in root space on the retargeted rig.
+    const int min_len = std::max(2, int(.65f * rate));
+    const int max_len = int(2.5f * rate);
+    float best = 1e9f;
+    std::pair<int,int> span{};
+    const float head_height = skel.rest_pos[hd].y;
+    for (int a=0; a+min_len<=n; ++a) {
+        float motion=0.f, bend=0.f;
+        for (int f=a; f<n && f-a<max_len && ok[f]; ++f) {
+            const int len=f-a+1;
+            if (f>a) {
+                motion += glm::length(heads[f]-heads[f-1])
+                        + .25f*(glm::length(left[f]-left[f-1])+glm::length(right[f]-right[f-1]));
+            }
+            bend += std::max(0.f, head_height-heads[f].y-.055f);
+            if (len<min_len) continue;
+            const float score = motion*rate/(len-1) + 2.f*bend/len + .08f*rate/len;
+            if (score<best) { best=score; span={a,f+1}; }
+        }
+    }
+    return span;
 }
 
 void finish_clip(const SkeletonDef& skel, RawClip& clip, const CompressParams& cp) {
@@ -391,7 +420,12 @@ bool cook_lafan_clips(const std::string& zip_path, const SkeletonDef& skel, cons
                       100.0 * st.calib.elbow_axis_share[0], 100.0 * st.calib.elbow_axis_share[1]);
         note(line);
     }
-    const std::vector<LafanTake> takes = lafan_takes();
+    auto takes = lafan_takes();
+    // Additional performances provide stationary poses only. Do not mix
+    // their stepping styles into the movement database.
+    const auto movement_count = takes.size();
+    for (const char* file : {"aiming1_subject4.bvh", "aiming2_subject3.bvh"})
+        takes.push_back({file, kTagArmed});
     struct Out { std::vector<RawClip> raw; std::vector<std::vector<uint8_t>> blobs; std::string err; double read_s = 0.0; };
     std::vector<Out> outs(takes.size());
     std::atomic<int> next{0}, done{0};
@@ -414,12 +448,14 @@ bool cook_lafan_clips(const std::string& zip_path, const SkeletonDef& skel, cons
             const std::string base = "lafan_" + short_name(tk.file);
             std::vector<Span> spans;
             if (tk.tags & kTagJump) spans.push_back({ 0, whole.frames, 2 });
-            else spans = cut_take(skel, whole);
-            if ((tk.tags & kTagArmed) && !std::strcmp(tk.file, "aiming1_subject1.bvh")) {
-                const auto [a, z] = aim_stand_span(skel, whole);
+            else if (size_t(i) < movement_count) spans = cut_take(skel, whole);
+            if (tk.tags & kTagArmed) {
+                const char subject = tk.file[std::strlen(tk.file)-5];
+                const auto [a, z] = aim_stand_span(skel, whole, subject=='1');
                 if (z > a) {
                     RawClip c = sub_clip(whole, a, z);
                     c.info.name = "lafan_aim_stand";
+                    if (subject != '1') c.info.name += std::string("_s") + subject;
                     c.info.loop = true;
                     c.info.tags = kTagAction;
                     c.info.provenance = std::string("LaFAN1 lafan1.zip/") + tk.file + " frames " + std::to_string(a + b.calibration_dropped) + ".." +
@@ -428,11 +464,11 @@ bool cook_lafan_clips(const std::string& zip_path, const SkeletonDef& skel, cons
                     finish_clip(skel, c, cp);
                     std::vector<uint8_t> blob;
                     if (validate_clip(skel, c).ok && build_runtime_clip(skel, c, cp, blob, &e)) {
-                        note("lafan: aim pose lafan_aim_stand from " + std::string(tk.file) + " frames " + std::to_string(a) + ".." + std::to_string(z - 1));
+                        note("lafan: aim pose " + c.info.name + " from " + std::string(tk.file) + " frames " + std::to_string(a) + ".." + std::to_string(z - 1));
                         o.blobs.push_back(std::move(blob));
                         o.raw.push_back(std::move(c));
                     }
-                } else note(std::string("lafan: no standing aim found in ") + tk.file + " - the aim pose stays the built one");
+                } else note(std::string("lafan: no standing aim found in ") + tk.file + "");
             }
             for (size_t k = 0; k < spans.size(); ++k) {
                 RawClip c = (spans[k].a == 0 && spans[k].b == whole.frames) ? whole : sub_clip(whole, spans[k].a, spans[k].b);
@@ -497,7 +533,20 @@ bool build_lafan_asset(const AnimAsset& base, const std::string& zip_path, AnimA
     AppendStats as;
     const auto keep = [&](const MotionRange& r, const ClipInfo& ci) { return keep_base_locomotion || lafan_keeps_base_range(r.tags, ci.name); };
     const auto filler = [](const MotionRange& r) { return lafan_range_tags(r.tags); };
+    // Extra upper-body choices must not change normalization of the locomotion
+    // features. Preserve the original stance in the v5 database for compatibility.
+    std::vector<std::pair<ClipInfo,std::vector<uint8_t>>> variants;
+    for (size_t i=raw.size(); i-->0;) {
+        if (!raw[i].info.name.starts_with("lafan_aim_stand_s")) continue;
+        variants.emplace_back(raw[i].info, std::move(blobs[i]));
+        raw.erase(raw.begin()+i);
+        blobs.erase(blobs.begin()+i);
+    }
     if (!append_to_asset(base, raw, blobs, keep, filler, out, &as, why)) return false;
+    for (auto& [info, blob] : variants) {
+        out.clips.push_back(std::move(info));
+        out.clip_blobs.push_back(std::move(blob));
+    }
     st.db_frames_before = as.frames_before;
     st.db_frames_after = as.frames_after;
     st.jumps = as.jumps;

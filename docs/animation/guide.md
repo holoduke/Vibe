@@ -1,5 +1,7 @@
 # Character animation — working with it
 
+See [Movement quality review](movement_review.md) for the CPU-only gait report, measured results and visual checks.
+
 How the system is used, fed, tuned and debugged. Design and findings are in `architecture.md`,
 measurements in `performance.md`. To look at and measure the player's gait in the real game, quickly: the
 animation lab, `vibe.exe --animlab` (`animlab.md`).

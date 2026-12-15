@@ -1,0 +1,67 @@
+#include "game/slope_contact.h"
+#include "anim/walk_contact.h"
+#include "anim/posture.h"
+#include <catch2/catch_test_macros.hpp>
+
+using vibe::anim::WalkContact;
+
+TEST_CASE("Walking remains supported on steep faces and obstacle edges", "[movement]") {
+    for (int fps : {30,60,120}) {
+        WalkContact c;
+        for (int frame=0; frame<fps*2; ++frame) {
+            float y=3.f*frame/fps;
+            // The uphill edge touches a 60-degree slope, the centre is
+            // just above it and the drawn root trails behind the capsule.
+            auto slope=[&](float x,float) { return y+1.73205f*(x-.3f); };
+            REQUIRE(c.grounded(frame%17==0,false,3.f,1.f/fps,y,.27f,slope));
+            auto edge=[&](float,float z) { return z<-.2f ? y : y-4.f; };
+            REQUIRE(c.grounded(false,false,-2.f,1.f/fps,y,.27f,edge));
+        }
+    }
+}
+
+TEST_CASE("A seam is bridged but a drop releases contact until landing", "[movement]") {
+    auto low=[](float,float){return -20.f;};
+    auto floor=[](float,float){return 0.f;};
+    for (int fps : {30,60,120}) {
+        WalkContact c;
+        float dt=1.f/fps;
+        for (int i=0;i<fps/20;++i) REQUIRE(c.grounded(false,false,-1,dt,0,.27f,low));
+        REQUIRE(c.grounded(false,false,0,dt,0,.27f,floor));
+        int frames=0;
+        while (frames<fps && c.grounded(false,false,-2,dt,0,.27f,low)) ++frames;
+        CHECK(frames*dt<.0751f);
+        CHECK((frames+1)*dt>=.075f);
+        CHECK_FALSE(c.grounded(false,false,-6,dt,.1f,.27f,floor));
+        CHECK(c.grounded(true,false,0,dt,0,.27f,floor));
+        CHECK_FALSE(c.grounded(false,true,8.5f,dt,.05f,.27f,floor));
+        CHECK_FALSE(c.grounded(false,false,-1,dt,.2f,.27f,floor));
+        CHECK(c.grounded(true,false,0,dt,0,.27f,floor));
+    }
+}
+
+TEST_CASE("Spine transitions apply a shared turn once across the chain", "[anim]") {
+    const glm::quat rest(1,0,0,0);
+    const auto turn=glm::angleAxis(.6f,glm::vec3(0,1,0));
+    for (float w : {0.f,.25f,.5f,.75f,1.f}) {
+        auto parent=glm::angleAxis(.15f,glm::vec3(1,0,0));
+        for (int j=0;j<3;++j) {
+            parent=parent*vibe::anim::blend_model_joint(rest,j==1 ? -turn : turn,parent,w);
+            auto expected=glm::angleAxis(w*.6f,glm::vec3(0,1,0));
+            REQUIRE(glm::abs(glm::dot(parent,expected))>.999999f);
+        }
+    }
+}
+
+
+TEST_CASE("Steep contact follows continuous ground and rejects cliffs and takeoff", "[movement]") {
+    const auto normal=glm::normalize(glm::vec3(1.7f,1,0));
+    const glm::vec3 a(0,.9f,0), b(.05f,.898f,0);
+    auto slope=[](float x,float){return -1.7f*x;};
+    REQUIRE(vibe::game::follows_slope(a,b,.9f,-.085f,normal,-.2f,slope));
+    REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.085f,normal,8.f,slope));
+    REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.085f,normal,-5.f,slope));
+    REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.8f,normal,-.2f,slope));
+    REQUIRE_FALSE(vibe::game::follows_slope(a,b,.9f,-.085f,normal,-.2f,
+        [](float,float){return -2.f;}));
+}

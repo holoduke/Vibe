@@ -82,7 +82,7 @@ float inline_elbow(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& a
     glm::vec3 side = (e - s) - u * glm::dot(e - s, u);
     if (glm::dot(side, side) < 1e-8f) return 0.0f;                 // (a straight arm has no elbow side to turn)
     side = glm::normalize(side);
-    const glm::vec3 p = anim::swivel::arm_pole(s, wr, glm::distance(s, e), glm::distance(e, wr), fr.hand_a, fr.hand_n, fr.side, fr.chest, fr.a0, side, s.y + top);
+    const glm::vec3 p = anim::swivel::arm_pole(s, wr, glm::distance(s, e), glm::distance(e, wr), fr.hand_a, fr.hand_n, fr.side, fr.chest, fr.a0, side, s.y + top, 48, true, fr.clearance_weight);
     const float ang = std::atan2(glm::dot(glm::cross(side, p), u), glm::dot(side, p)) * std::min(w, 1.0f);
     if (std::abs(ang) < 1e-5f) return 0.0f;
     const glm::mat3 Q = glm::mat3_cast(glm::angleAxis(ang, u));

@@ -62,7 +62,7 @@ float hold(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& arm, glm:
 // elbow's place is chosen with the forearm's pronation and the upper arm's twist inside a person's ranges
 // (anim/arm_swivel.h arm_pole / arm_twist) - ArmFrame is what that needs: the hand's long axis and palm normal (model space),
 // the side (-1 left, +1 right), the chest's rotation from rest and the upper arm's direction at rest (this body's).
-struct ArmFrame { glm::vec3 hand_a{0.0f}, hand_n{0.0f}; float side = 1.0f; glm::mat3 chest{1.0f}; glm::vec3 a0{0.0f, -1.0f, 0.0f}; };
+struct ArmFrame { glm::vec3 hand_a{0.0f}, hand_n{0.0f}; float side = 1.0f; glm::mat3 chest{1.0f}; glm::vec3 a0{0.0f, -1.0f, 0.0f}; float clearance_weight = 0.0f; };
 float inline_elbow(std::span<glm::mat3> R, std::span<glm::vec3> P, const Limb& arm, const ArmFrame& fr, float top, float w);
 // ... and then the two bones are TURNED ABOUT THEMSELVES as that arm has them: the upper arm so that the elbow's hinge lies
 // in the arm's plane (shoulder, elbow, wrist - where they are), the forearm the hinge's plus half of the hand's turn about

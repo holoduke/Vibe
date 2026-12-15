@@ -44,6 +44,7 @@ enum ClipTag : uint32_t {
     kTagFiller     = 1u << 8,   // (2026-12-12) variety filler (LaFAN1's locomotion beside the clean backbone): searched, but every
                                 // frame of it costs MotionQuery::filler_cost more (motion_db.h) - it wins only where the backbone has
                                 // nothing close (docs/animation/locomotion_data.md)
+    kTagSprint     = 1u << 10,  // explosive sprint takes with a deep forward lean
     kTagStrafe     = 1u << 9,   // (2026-12-13) the strafe set (anim/offline/strafe_set.h): rifle-ready walking any way while facing the aim.
                                 // Searched only while a rifle is aimed, and then alone while the body moves (character_animator.cpp
                                 // "THE STRAFE SET"); never mirrored (motion_db.cpp) - the set has its own left and right

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/jobs.h"
+#include "anim/walk_contact.h"
 
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
@@ -1617,6 +1618,7 @@ private:
     // "own" his first), resolved against his body now; a story scene's player actor with `outfit` wins while it plays. Sent as
     // net PlayerState::outfit. player_outfit_set: false when the body he has now has no outfit of that name (the name is kept).
     std::string player_outfit_name_;
+    anim::WalkContact walk_contact_;
     float capsule_support_y_ = -1e30f;      // (player_body.cpp: the height his capsule last stood on, world y; -1e30 none - the ground lookup is not believed under it)
     bool player_outfit_set(std::string_view name);
     int  player_outfit_now() const;                                  // which of his identity's outfits he wears now (0 the first)

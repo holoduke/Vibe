@@ -5,6 +5,32 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+set(VIBE_ANIM_SOURCES
+    src/anim/types.cpp
+    src/anim/skeleton_def.cpp
+    src/anim/asset.cpp
+    src/anim/ozz_runtime.cpp
+    src/anim/motion_db.cpp
+    src/anim/trajectory.cpp
+    src/anim/future_path.cpp
+    src/anim/motion_matcher.cpp
+    src/anim/inertializer.cpp
+    src/anim/airborne.cpp
+    src/anim/character_animator.cpp
+    src/anim/life_layers.cpp
+    src/anim/hold_layer.cpp
+    src/anim/limb_guard.cpp
+    src/anim/clip_audit.cpp
+    src/anim/joint_limits.cpp
+    src/anim/gait_harness.cpp
+)
+
+option(VIBE_GAIT_ONLY "Build the CPU animation report without Vulkan or the game" OFF)
+if(VIBE_GAIT_ONLY)
+    include(tools/cmake/gait_only.cmake)
+    return()
+endif()
+
 # --- How the game is compiled (docs/ARCHITECTURE.md "Build setup"; the configs are in CMakePresets.json) ---
 #   dev  (the default; `build/`, what build.ps1 and build/trshot/bld.sh make): every optimisation of
 #        one translation unit, no whole-program pass - a changed .cpp is compiled and linked in seconds.
@@ -525,25 +551,7 @@ target_link_libraries(vibe_navbake PRIVATE vibe_nav)
 
 # vibe_anim: character animation (skeleton + clip runtime on ozz, motion matching, layers, IK).
 # No Vulkan, no engine headers; tests and the cook tool link it directly.
-add_library(vibe_anim STATIC
-    src/anim/types.cpp
-    src/anim/skeleton_def.cpp
-    src/anim/asset.cpp
-    src/anim/ozz_runtime.cpp
-    src/anim/motion_db.cpp
-    src/anim/trajectory.cpp
-    src/anim/future_path.cpp
-    src/anim/motion_matcher.cpp
-    src/anim/inertializer.cpp
-    src/anim/airborne.cpp
-    src/anim/character_animator.cpp
-    src/anim/life_layers.cpp
-    src/anim/hold_layer.cpp
-    src/anim/limb_guard.cpp
-    src/anim/clip_audit.cpp
-    src/anim/joint_limits.cpp
-    src/anim/gait_harness.cpp
-)
+add_library(vibe_anim STATIC ${VIBE_ANIM_SOURCES})
 target_link_libraries(vibe_anim PUBLIC vibe_core PRIVATE ozz_animation ozz_base)
 
 # MotionBricks (docs/animation/motionbricks.md): NVIDIA's released in-between motion model, run through

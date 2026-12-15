@@ -1,0 +1,134 @@
+#include "anim/gait_harness.h"
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <cmath>
+#include <iostream>
+
+using namespace vibe::anim;
+
+static void export_frames(std::ostream& out,const AnimationSet& set,const std::vector<gait::Frame>& frames) {
+    const auto& sk=set.runtime->skeleton();
+    out << "frame,clip,switch,mirror,pivot,contact_l,contact_r,lock_l,lock_r,floor_l,floor_r,pop,yaw,x,y,z";
+    std::vector<int> joints;
+    for (auto name : {"Hips","Spine","Spine1","Spine2","Neck","Head","LeftShoulder","RightShoulder","LeftArm","RightArm","LeftForeArm","RightForeArm","LeftHand","RightHand","LeftUpLeg","RightUpLeg","LeftLeg","RightLeg","LeftFoot","RightFoot","LeftToeBase","RightToeBase"}) {
+        const int j=sk.find(name);
+        if (j<0) continue;
+        joints.push_back(j);
+        for (auto axis : {"x","y","z"}) out << ',' << name << '_' << axis;
+    }
+    out << ",walk_layer,run_layer\n" << std::fixed << std::setprecision(5);
+    int index=0;
+    for (const auto& f : frames) {
+        out << index++ << ',' << std::quoted(f.clip<0 ? "-" : set.runtime->clip(f.clip).name)
+            << ',' << f.switched << ',' << f.mirrored << ',' << f.pivot
+            << ',' << f.contact[0] << ',' << f.contact[1] << ',' << f.locked[0] << ',' << f.locked[1]
+            << ',' << f.ground[0] << ',' << f.ground[1] << ',' << f.angular_pop
+            << ',' << f.yaw << ',' << f.feet.x << ',' << f.feet.y << ',' << f.feet.z;
+        for (int j : joints) {
+            const auto v=f.model[j];
+            out << ',' << v.x << ',' << v.y << ',' << v.z;
+        }
+        out << ',' << f.moving_aim[0] << ',' << f.moving_aim[1] << '\n';
+    }
+}
+
+static void inventory(const AnimationSet& set) {
+    std::puts("clip,seconds,transition,entry_frames,left_support,right_support,mean_speed,turn_degrees");
+    for (const auto& r : set.db.ranges()) {
+        int left=0,right=0,n=0;
+        double speed=0,turn=0;
+        for (unsigned i=0;i<r.count;++i) {
+            const auto& f=set.db.info(r.first+i);
+            speed+=std::hypot(f.root_vel_x,f.root_vel_z);
+            turn+=f.yaw_rate;
+            if (i<r.head || i+r.tail>=r.count) continue;
+            ++n;
+            left+=f.contact==1;
+            right+=f.contact==2;
+        }
+        std::cout << std::quoted(set.runtime->clip(r.clip).name) << ',' << r.count/set.db.sample_rate()
+                  << ',' << bool(r.tags&kTagTransition) << ',' << n << ',' << left << ',' << right
+                  << ',' << speed/std::max(1u,r.count) << ',' << glm::degrees(turn/set.db.sample_rate()) << '\n';
+    }
+}
+
+int main(int argc, char** argv) {
+    using namespace vibe::anim;
+    AnimationSet set;
+    std::string why;
+    const char* pack = nullptr;
+    for (int i=2; i<argc; ++i)
+        if (std::string_view(argv[i]).starts_with("--motion-pack=")) pack = argv[i]+14;
+    if (argc < 2 || !set.load(argv[1], &why, pack)) {
+        std::fprintf(stderr, "Expected a .qanim path. %s\n", why.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "%d clips, %zu jumps, strafe set %d, captured stance %d\n",
+                 set.runtime->num_clips(), set.db.jumps().size(), int(set.db.has_tag(kTagStrafe)),
+                 int(set.runtime->find_clip("lafan_aim_stand") >= 0));
+    std::string only,frames_path,skin_path;
+    gait::Options options;
+    for (int i=2;i<argc;++i) {
+        const std::string arg=argv[i];
+        if (arg.starts_with("--motion-pack=")) continue;
+        if (arg=="--inventory") { inventory(set); return 0; }
+        if (arg.starts_with("--skin=")) {
+            skin_path=arg.substr(7);
+            options.export_skin=true;
+        }
+        else if (arg.starts_with("--frames=")) frames_path=arg.substr(9);
+        else if (arg.starts_with("--tune=") && arg.find(':')!=std::string::npos) {
+            auto split=arg.find(':');
+            options.tune.emplace_back(arg.substr(7,split-7),std::atof(argv[i]+split+1));
+        }
+        else if (arg=="--raw-action") options.raw_action=true;
+        else if (arg=="--raw-contact") options.walk_contact=false;
+        else if (arg.starts_with("--only=")) only=arg.substr(7);
+        else if (arg.starts_with("--pivot=")) options.tune.emplace_back("turn_pivot_time",std::atof(argv[i]+8));
+        else if (arg.starts_with("--blend=")) options.inertial_halflife=std::atof(argv[i]+8);
+        else { std::fprintf(stderr,"Unknown option %s\n",argv[i]); return 1; }
+    }
+    if (options.export_skin && (skin_path.empty() || frames_path.empty() || skin_path==frames_path)) {
+        std::cerr << "Use --skin=FILE with --frames=CSV and --only=SCENARIO\n";
+        return 1;
+    }
+    std::puts("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip");
+    bool found=false;
+    std::vector<gait::Scenario> preview;
+    if (only.starts_with("kimodo_")) {
+        options.preview_action = set.runtime->find_clip(only.c_str());
+        if (options.preview_action < 0) { std::cerr << "Missing clip " << only << '\n'; return 1; }
+        preview.push_back({only, .5f, set.runtime->clip(options.preview_action).duration, 0.f,
+                           [](float){ gait::Keys k; k.aiming=true; return k; }});
+    }
+    for (const auto& sc : preview.empty() ? gait::scenarios() : preview) {
+        if (!sc.name.starts_with(only)) continue;
+        if (!frames_path.empty() && sc.name!=only) continue;
+        found=true;
+        std::vector<gait::Frame> frames;
+        const auto m = gait::run(set, sc, frames_path.empty() ? nullptr : &frames, options);
+        if (!frames_path.empty()) {
+            if (options.export_skin) {
+                const auto& sk=set.runtime->skeleton();
+                std::ofstream skin(skin_path,std::ios::binary);
+                skin << sk.size() << ' ' << std::setprecision(9) << sk.scale << '\n';
+                for (const auto& name : sk.names) skin << name << '\n';
+                // Column-major 3x4 affine transforms, final row implicit.
+                for (const auto& f : frames)
+                    for (const auto& m : f.skin)
+                        for (int c=0;c<4;++c)
+                            skin.write(reinterpret_cast<const char*>(&m[c][0]),3*sizeof(float));
+                if (!skin.flush()) { std::cerr << "Cannot write " << skin_path << '\n'; return 1; }
+            }
+            std::ofstream out(frames_path);
+            export_frames(out,set,frames);
+            if (!out.flush()) { std::cerr << "Cannot write " << frames_path << '\n'; return 1; }
+        }
+        std::printf("%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%s,%s,%s\n", sc.name.c_str(),
+                    m.slide,m.switches_ps,m.flips_ps,m.pop_cm,m.turn_pop,m.turn_pop_p99,
+                    m.flights,m.air_s,m.off_ground_s,m.drop_max,m.pop_joint.c_str(),m.turn_pop_joint.c_str(),m.top_clip.c_str());
+    }
+    if (!found) { std::cerr << "No matching scenario. --frames requires an exact --only name.\n"; return 1; }
+}

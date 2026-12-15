@@ -112,3 +112,6 @@ assets/people_mh/*.log
 assets/mbricks/
 # (2026-12-11) LaFAN1, CC BY-NC-ND 4.0: the unmodified zip (tools/anim/lafan_fetch.sh or the game itself); nothing cooked from it is ever committed
 assets/lafan/
+
+# Python animation tools
+__pycache__/

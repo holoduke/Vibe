@@ -22,6 +22,7 @@
 #include "engine/voxel/voxel_world.h"
 #include "game/tri_collision.h"
 #include "game/step_ease.h"
+#include "game/slope_contact.h"
 #include "game/weapon_select.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
@@ -462,6 +463,7 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
             }
             pin.mouse_dx = 0.0f;  // mouse already applied above
             pin.mouse_dy = 0.0f;
+            const glm::vec3 pre_step_position = player_.position;
             glm::vec3 pre_vel = player_.velocity;
             bool was_on_ground = player_.on_ground;
             const int pre_air_jumps = player_.air_jumps_left;
@@ -676,6 +678,12 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                     player_.position.y = h0 + kHalfHeight;
                     player_.velocity.y = 0.0f;
                     player_.on_ground = true;
+                } else if (!player_.on_ground && !player_swimming_ && !fly_mode_ && !player_.vault.active &&
+                           game::follows_slope(pre_step_position, player_.position, kHalfHeight, h0, n,
+                                               player_.velocity.y, ground_at)) {
+                    player_.position.y = h0 + kHalfHeight;
+                    player_.velocity.y = 0.f;
+                    player_.on_ground = walkable;
                 }
             }
             // Rock formations: their own surface (game/tri_collision.h), not boxes. The body is a

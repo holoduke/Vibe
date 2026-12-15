@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe · Player animation lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#11171c;color:#edf4f7;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;--mint:#75e4c3;--line:#303a41}
+main{display:grid;grid-template-columns:226px 1fr;height:100dvh}
+aside{padding:24px 14px;overflow:auto;border-right:1px solid var(--line)}
+h1{font-size:20px;letter-spacing:-.7px;margin:0 10px 24px}h1 i{color:var(--mint);margin-right:7px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:1.6px;color:#90a2af;margin:14px 10px 6px}
+button,select{cursor:pointer;background:#202931;color:inherit;padding:9px 13px;border:1px solid #35424b;border-radius:7px;font:inherit}
+aside button{display:block;width:100%;border:0;background:none;text-align:left;color:#c3cdd5;padding:7px 11px}
+aside button.active{background:#1d3836;color:var(--mint);font-weight:600}
+aside button:after{content:attr(data-count);float:right;font-size:11px;opacity:.65;padding-top:2px;font-variant-numeric:tabular-nums}
+aside button.active:after{opacity:1}
+#takes{display:flex;align-items:center;gap:8px}
+#takes[hidden]{display:none}
+#take{color:var(--mint);max-width:60vw;border-color:#48796d}
+button:hover{background:#364751}
+article{min-width:0;display:grid;grid-template-rows:auto minmax(220px,1fr) auto}
+header,footer{padding:15px 22px}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+strong{font-size:18px;letter-spacing:-.3px;margin-right:auto}
+#stage{position:relative;background:radial-gradient(ellipse at 50% 43%,#9ba9b3,#657885 60%,#475963);overflow:hidden;touch-action:none;cursor:grab}
+#stage:active{cursor:grabbing}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#tip,#readout{position:absolute;left:18px;bottom:15px;background:#11202ccc;padding:8px 11px;border-radius:6px;font-size:12px}
+#readout{top:15px;bottom:auto;font:12px monospace;line-height:1.7;white-space:pre}
+#play{background:var(--mint);color:#10231f;font-weight:600;min-width:85px}
+input{accent-color:var(--mint);cursor:pointer}
+#time{width:100%;margin:12px 0}
+output{margin-left:auto;font:13px monospace}
+label,small{color:#c3cdd5}
+#contacts{color:var(--mint);font-size:13px}
+#choose{display:none}
+@media(max-width:850px){main{grid-template-columns:1fr}aside,strong{display:none}#choose{display:block;margin-right:auto}header,footer{padding:10px}button,select{font-size:13px;padding:7px}.row,nav,header{gap:6px}#tip{display:none}}
+</style>
+<main><aside><h1><i>◈</i>Vibe Motion</h1><div id="list"></div></aside>
+<article><header><strong id="title"></strong><select id="choose" aria-label="Movement"></select>
+<label id="takes">Animation <select id="take" aria-label="Animation"></select></label>
+<label id="rawLabel"><input type="checkbox" id="raw"> Generated body only</label>
+<label id="compare"><input type="checkbox" id="before"> Before</label><button id="front">Front</button><button id="side">Side</button><button id="rear">Rear</button>
+<button id="reset">Reset view</button></header>
+<div id="stage"><canvas id="ground"></canvas><canvas id="mesh"></canvas><canvas id="overlay"></canvas>
+<div id="readout">Loading player…</div><div id="tip">Drag to orbit · Scroll to zoom · Double-click to reset</div></div>
+<footer><div class="row"><span id="contacts"></span><output id="stamp"></output></div>
+<input id="time" type="range" min="0" value="0" aria-label="Frame">
+<nav><button id="play">Pause</button><button id="prev" title="Previous frame">←</button><button id="next" title="Next frame">→</button>
+<select id="speed" aria-label="Playback speed"><option value=".1">0.1×</option><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select>
+<label><input id="bones" type="checkbox"> Skeleton</label>
+<label><input id="grid" type="checkbox" checked> Grid</label>
+<label><input id="prop" type="checkbox" checked> Prop</label>
+<label><input id="lock" type="checkbox"> Lock facing</label>
+<label><input id="loop" type="checkbox" checked> Loop</label>
+</nav></footer></article></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+window.onerror=msg=>{$('readout').textContent=msg};
+const data=/*PLAYER_DATA*/;
+const gl=$('mesh').getContext('webgl2',{alpha:true,antialias:true});
+if(!gl)throw Error('WebGL 2 is required. Enable hardware acceleration or try another browser.');
+const bytes=str=>Uint8Array.from(atob(str),ch=>ch.charCodeAt(0));
+const program=gl.createProgram(), boneCount=data.names.length;
+function shader(type,source){
+  const sh=gl.createShader(type);
+  gl.shaderSource(sh,source);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+  gl.attachShader(program,sh)
+}
+shader(gl.VERTEX_SHADER,`#version 300 es
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 joints;
+layout(location=4) in vec4 weights;
+uniform mat4 skin[${boneCount+1}];
+uniform float scale;
+uniform vec3 center;
+uniform float propScale;
+uniform bool accessory;
+uniform mat3 camera;
+uniform vec2 zoom;
+uniform float focus;
+out vec3 N;
+out vec2 tex;
+void main(){
+  vec3 p=position*scale, n=normal;
+  mat4 m;
+  if(accessory){
+    p=(position-center)*propScale;
+    p=vec3(-p.z,p.y,p.x)+vec3(.1617,-.2798,-.2809);
+    n=vec3(-n.z,n.y,n.x);
+    m=skin[${boneCount}];
+  }else{
+    ivec4 j=ivec4(joints);
+    m=(skin[j.x]*weights.x+skin[j.y]*weights.y+skin[j.z]*weights.z+skin[j.w]*weights.w)/max(.001,dot(weights,vec4(1)));
+  }
+  vec3 v=camera*((m*vec4(p,1)).xyz-vec3(0,focus,0));
+  gl_Position=vec4(v.xy*zoom,-v.z*.16,1);
+  N=camera*mat3(m)*n;
+  tex=uv;
+}`);
+shader(gl.FRAGMENT_SHADER,`#version 300 es
+precision highp float;
+in vec3 N;
+in vec2 tex;
+uniform bool accessory;
+uniform sampler2D atlas,coverage;
+uniform vec3 tint;
+out vec4 color;
+void main(){
+  vec3 n=normalize(N);
+  int region=int(floor(tex.x*.25));
+  if(!accessory && region==6 && texture(coverage,tex).r<.36)discard;
+  vec3 base=accessory?tint:pow(texture(atlas,tex).rgb,vec3(2.2));
+  if(!accessory){
+    if(region==1)base*=vec3(1.05,.59,.39);
+    if(region==6)base*=vec3(.09,.06,.04);
+    if(region==10)base=vec3(.15,.06,.04);
+  }
+  float key=max(0.,dot(n,normalize(vec3(-.6,.85,.7))));
+  float rim=max(0.,dot(n,normalize(vec3(.8,.4,-.5))));
+  vec3 light=vec3(.58,.65,.76)+key*vec3(1.02,.96,.85)+rim*vec3(.55,.65,.76);
+  color=vec4(pow(base*light,vec3(.4545)),1);
+}`);
+gl.linkProgram(program);
+if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const loc=name=>gl.getUniformLocation(program,name);
+const u=Object.fromEntries('skin camera focus zoom tint accessory'.split(' ').map(k=>[k,loc(k)]));
+gl.uniform1f(loc('scale'),data.scale);gl.uniform3fv(loc('center'),data.prop.center);
+gl.uniform1f(loc('propScale'),data.prop.scale);
+function buffer(target,raw){
+  gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,raw,gl.STATIC_DRAW)
+}
+function attr(id,size,type=gl.FLOAT,stride=0,offset=0,normalized=false){
+  gl.enableVertexAttribArray(id);gl.vertexAttribPointer(id,size,type,normalized,stride,offset)
+}
+const parts=[...data.meshes,...data.prop.parts].map(part=>{
+  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  if(part.data){
+    const raw=bytes(part.data),end=part.vertices*40;
+    buffer(gl.ARRAY_BUFFER,raw.subarray(0,end));
+    attr(0,3,gl.FLOAT,40);attr(1,3,gl.FLOAT,40,12);attr(2,2,gl.FLOAT,40,24);
+    attr(3,4,gl.UNSIGNED_BYTE,40,32);attr(4,4,gl.UNSIGNED_BYTE,40,36,true);
+    buffer(gl.ELEMENT_ARRAY_BUFFER,raw.subarray(end));
+    return {vao,count:part.indices,type:gl.UNSIGNED_INT}
+  }
+  buffer(gl.ARRAY_BUFFER,bytes(part.pos));attr(0,3);
+  buffer(gl.ARRAY_BUFFER,bytes(part.norm));attr(1,3);
+  const idx=bytes(part.idx);buffer(gl.ELEMENT_ARRAY_BUFFER,idx);
+  return {vao,count:idx.length/2,type:gl.UNSIGNED_SHORT,tint:part.color}
+});
+async function texture(id,name,url){
+  const image=new Image();
+  await new Promise((ok,fail)=>{image.onload=ok;image.onerror=()=>fail(Error('Texture unavailable'));image.src=url});
+  gl.activeTexture(gl.TEXTURE0+id);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  gl.generateMipmap(gl.TEXTURE_2D);gl.uniform1i(loc(name),id)
+}
+const floor=$('ground').getContext('2d'),overlay=$('overlay').getContext('2d');
+const palette=new Float32Array((boneCount+1)*16);
+let scene,poses,position=0,angle=2.4,pitch=.12,zoom=1,playing=true,ready=false,last=0;
+function line(c,a,b,color,width){
+  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke()
+}
+function draw(){
+  if(!ready)return;
+  const frame=Math.floor(position),row=scene.frames[frame];
+  let [clip,yaw,x,y,z,left,right,ll,lr,pop,change]=row;
+  const w=$('mesh').width,h=$('mesh').height,s=Math.min(h*.45,w*.39)*zoom;
+  const view=angle+($('lock').checked?yaw:0),focus=.87+Math.min(.48,(zoom-1)*.43);
+  const a=view-yaw,c=Math.cos(a),d=Math.sin(a),e=Math.cos(pitch),f=Math.sin(pitch);
+  const camera=[c,-d*f,d*e,0,e,f,-d,-c*f,c*e];
+  const project=(X,Y,Z)=>[w/2+s*(c*X-d*Z),h/2-s*((Y-focus)*e-(d*X+c*Z)*f)];
+  let cursor=frame*(boneCount+1)*12;
+  for(let i=0;i<palette.length;i+=4){
+    palette[i]=poses[cursor++];palette[i+1]=poses[cursor++];palette[i+2]=poses[cursor++];
+    palette[i+3]=i%16===12?1:0
+  }
+  // Action clips carry their path in the skeleton root. Follow it in XZ
+  // while keeping the vertical motion and sliding the floor under the feet.
+  if(scene.follow){
+    const dx=palette[12],dz=palette[14];
+    for(let i=12;i<palette.length;i+=16){palette[i]-=dx;palette[i+2]-=dz}
+    x+=dx;z+=dz
+  }
+  gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(u.skin,false,palette);gl.uniformMatrix3fv(u.camera,false,camera);
+  gl.uniform1f(u.focus,focus);gl.uniform2f(u.zoom,2*s/w,2*s/h);
+  for(const part of parts){
+    if(part.tint&&(!$('prop').checked||scene.unfitted))continue;
+    gl.bindVertexArray(part.vao);gl.uniform1i(u.accessory,part.tint?1:0);
+    if(part.tint)gl.uniform3fv(u.tint,part.tint);
+    gl.drawElements(gl.TRIANGLES,part.count,part.type,0)
+  }
+  floor.clearRect(0,0,w,h);overlay.clearRect(0,0,w,h);
+  const co=Math.cos(view),si=Math.sin(view);
+  const grade=scene.key==='slope'?Math.tan(8*Math.PI/180):scene.key==='downhill20'?-Math.tan(Math.PI/9):0;
+  const ground=(i,j)=>[w/2+s*(co*i-si*j),h/2+s*((focus+j*grade)*e+(si*i+co*j)*f)];
+  if($('grid').checked){
+    if(scene.key==='lab_stairs'){
+      // AnimLab stair lane in world coordinates, projected around the player.
+      const pt=(X,Y,Z)=>[w/2+s*(co*(X-x)-si*Z),h/2+s*((focus+y-Y)*e+(si*(X-x)+co*Z)*f)];
+      const lane=[[-15,0,0]];
+      for(let j=0;j<10;j++)lane.push([j*.3,(j+1)*.3,(j+1)*.17]);
+      lane.push([3,6,1.7]);
+      for(let j=0;j<9;j++)lane.push([6+j*.3,6+(j+1)*.3,(9-j)*.17]);
+      lane.push([8.7,30,0]);
+      for(const [a,b,t] of lane){
+        if(b<x-5||a>x+5)continue;
+        for(let j=-5;j<=5;j++)line(floor,pt(a,t,j/2),pt(b,t,j/2),'#e1f3ff66',1.5);
+        line(floor,pt(a,t,-2.5),pt(a,t,2.5),'#d0e6f3a0',2)
+      }
+    }else for(let i=-14;i<=14;i++){
+      const dx=i*.5-x%0.5,dz=i*.5-z%0.5;
+      line(floor,ground(dx,-7),ground(dx,7),'#d0e6f337',1.2);
+      line(floor,ground(-7,dz),ground(7,dz),'#d0e6f337',1.2)
+    }
+  }
+  floor.save();floor.translate(...ground(0,0));floor.scale(s*.57,s*.12);
+  const shadow=floor.createRadialGradient(0,0,0,0,0,1);
+  shadow.addColorStop(0,'#10192293');shadow.addColorStop(1,'#10192200');
+  floor.fillStyle=shadow;floor.fillRect(-1,-1,2,2);floor.restore();
+  if($('bones').checked){
+    const points=[];
+    data.meshes[0].bones.forEach(([parent,bx,by,bz],j)=>{
+      const p=[0,1,2].map(k=>{
+        const i=j*16+k;
+        return palette[i]*bx+palette[i+4]*by+palette[i+8]*bz+palette[i+12]
+      });
+      points.push(project(...p));
+      if(parent>=0)line(overlay,points[parent],points[j],'#76ffdb',2.4)
+    })
+  }
+  $('time').value=frame;
+  $('readout').textContent=clip+(change?'   • switch':'')+'\n'+pop.toFixed(1)+'° / frame²';
+  $('stamp').textContent=(frame/60).toFixed(2)+' s   ·   '+(frame+1)+' / '+scene.frames.length;
+  const status=(contact,locked)=>locked?'locked':contact?'contact':'swing';
+  $('contacts').textContent=scene.raw||scene.follow?'Kimodo  ·  '+(scene.unfitted?'Retargeted motion':'Game pose layers'):scene.bodyOnly?'Unarmed animation':'Left  '+status(left,ll)+'     ·     Right  '+status(right,lr)
+}
+function play(value){
+  playing=value;last=performance.now();$('play').textContent=value?'Pause':'Play'
+}
+const selection=new Map();
+const storageKey=item=>'vibe.animation.'+item.key;
+function remember(item,id){
+  selection.set(item.key,id);
+  try{
+    localStorage.setItem('vibe.scene',item.key);
+    localStorage.setItem(storageKey(item),id)
+  }catch{}
+  // A fragment also works on local files when browser storage is disabled.
+  const state=new URLSearchParams({scene:item.key,animation:id});
+  try{history.replaceState(null,'','#'+state)}catch{}
+}
+function options(item){
+  const first=item.capture?'LaFAN1 · Capture 3':item.raw?'Kimodo · '+item.title:'Game · Default';
+  const choices={'':first,...item.choices};
+  if(item.raw)for(const other of data.scenes){
+    if(other.raw && other!==item)choices[other.key]='Kimodo · '+other.title
+  }
+  return choices
+}
+function track(){
+  const item=data.scenes[+$('choose').value],id=$('take').value;
+  const active=data.tracks[id]||data.scenes.find(s=>s.key===id)||item;
+  $('compare').hidden=!active.before;
+  const before=!!active.before && $('before').checked;
+  const chosen=before?active.before:active;
+  const unfitted=!!chosen.bodyOnly || (!!chosen.raw && $('raw').checked);
+  const oldLength=scene?.frames.length||1;
+  scene={...chosen,...(chosen.raw && unfitted?chosen.raw:{}),key:item.key,unfitted};
+  $('take').disabled=before;
+  $('rawLabel').hidden=!chosen.raw;
+  $('prop').disabled=unfitted;
+  poses=new Float32Array(bytes(scene.skin).buffer);
+  $('time').max=scene.frames.length-1;
+  if(oldLength!==scene.frames.length)position=position/oldLength*scene.frames.length;
+  position=Math.min(position,scene.frames.length-1);
+  last=performance.now();draw()
+}
+$('raw').onchange=$('before').onchange=track;
+$('take').onchange=()=>{
+  const item=data.scenes[+$('choose').value],id=$('take').value;
+  remember(item,id);
+  $('raw').checked=false;
+  track()
+};
+function select(index,requested=null){
+  const item=data.scenes[index],choices=options(item);
+  $('choose').value=index;
+  $('title').textContent=item.title;
+  $('take').replaceChildren(...Object.entries(choices).map(([id,label])=>new Option(label,id)));
+  let id=requested??selection.get(item.key);
+  try{id??=localStorage.getItem(storageKey(item))}catch{}
+  $('take').value=Object.hasOwn(choices,id)?id:'';
+  remember(item,$('take').value);
+  $('takes').hidden=$('take').length<2;
+  $('before').checked=$('raw').checked=false;
+  document.querySelectorAll('aside button').forEach((btn,i)=>btn.classList.toggle('active',i===index));
+  position=0;track();play(true)
+}
+data.scenes.forEach((item,i)=>{
+  const group={kimodo_settle:'Kimodo · Local',walk:'Locomotion',pose_level:'Upper body',rotate360:'Direction',slope:'Terrain'}[item.key];
+  if(group){
+    const heading=document.createElement('h2');heading.textContent=group;$('list').append(heading)
+  }
+  const button=document.createElement('button');button.textContent=item.title;
+  const count=Object.keys(options(item)).length;
+  button.dataset.count=count>1?count:'';
+  button.title=item.title+' · '+count+' animations';
+  button.onclick=()=>select(i);$('list').append(button);$('choose').add(new Option(item.title,i))
+});
+$('choose').onchange=()=>select(+$('choose').value);
+function seek(i){play(false);position=Math.max(0,Math.min(scene.frames.length-1,i));draw()}
+$('time').oninput=()=>seek(+$('time').value);
+$('prev').onclick=()=>seek(Math.floor(position)-1);
+$('next').onclick=()=>seek(Math.floor(position)+1);
+$('play').onclick=()=>{if(!playing&&position>=scene.frames.length-1)position=0;play(!playing)};
+function reset(){angle=2.4;pitch=.12;zoom=1;draw()}
+$('reset').onclick=$('stage').ondblclick=reset;
+for(const [id,value] of [['front',Math.PI],['side',Math.PI/2],['rear',0]]){
+  $(id).onclick=()=>{angle=value+($('lock').checked?0:scene.frames[Math.floor(position)][1]);pitch=.05;draw()}
+}
+for(const id of ['bones','prop','grid','lock'])$(id).onchange=draw;
+let drag;
+$('stage').onpointerdown=e=>{drag=[e.clientX,e.clientY,angle,pitch];$('stage').setPointerCapture(e.pointerId)};
+$('stage').onlostpointercapture=()=>drag=null;
+$('stage').onpointermove=e=>{
+  if(!drag)return;
+  angle=drag[2]+(e.clientX-drag[0])*.009;
+  pitch=Math.max(-.55,Math.min(1.35,drag[3]+(e.clientY-drag[1])*.006));draw()
+};
+$('stage').onwheel=e=>{e.preventDefault();zoom=Math.max(.65,Math.min(3,zoom*Math.exp(-e.deltaY*.002)));draw()};
+document.onkeydown=e=>{
+  if(e.target.tagName==='SELECT')return;
+  if(e.key.toLowerCase()==='b' && !$('compare').hidden){$('before').click();return}
+  const action={' ':'play',ArrowLeft:'prev',ArrowRight:'next'}[e.key];
+  if(action){e.preventDefault();$(action).click()}
+};
+new ResizeObserver(()=>{
+  const rect=$('stage').getBoundingClientRect(),ratio=Math.min(2,devicePixelRatio);
+  for(const canvas of document.querySelectorAll('canvas')){
+    canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio)
+  }
+  draw()
+}).observe($('stage'));
+function tick(now){
+  if(playing){
+    const old=Math.floor(position);
+    position+=Math.max(0,Math.min(120,now-last))*.06*Number($('speed').value);
+    if(position>=scene.frames.length){
+      if($('loop').checked)position%=scene.frames.length;
+      else seek(scene.frames.length-1)
+    }
+    if(old!==Math.floor(position))draw()
+  }
+  last=now;requestAnimationFrame(tick)
+}
+const query=new URLSearchParams(location.search);
+const saved=new URLSearchParams(location.hash.slice(1));
+const initial=saved.has('scene')?saved:query;
+let key=initial.get('scene');
+try{key??=localStorage.getItem('vibe.scene')}catch{}
+const index=data.scenes.findIndex(s=>s.key===key);
+select(index>=0?index:Math.max(0,data.scenes.findIndex(s=>s.key==='walk')),initial.get('animation'));
+if(initial.has('frame'))seek(Number(initial.get('frame'))||0);
+Promise.all([texture(0,'atlas','data:image/jpeg;base64,'+data.atlas),
+  texture(1,'coverage','data:image/png;base64,'+data.alpha)]).then(()=>{
+    ready=true;draw();last=performance.now();requestAnimationFrame(tick)
+  }).catch(err=>$('readout').textContent=String(err))
+</script></html>

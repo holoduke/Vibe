@@ -23,8 +23,8 @@ struct PlayerInput {
         return glm::vec2(float(right) - float(left), float(fwd) - float(back));
     }
     bool jump = false;
-    bool sprint = false;    // Shift held — wishspeed × 1.5 on the ground
-    bool aiming = false;    // sights up: a careful walk (x 0.55), no sprint
+    bool sprint = false;    // Shift held — sprint, or run while aiming
+    bool aiming = false;    // walk by default, Shift for a normal run
     bool crawl  = false;    // Ctrl held — wishspeed × 0.4 on the ground
     float mouse_dx = 0.0f;  // pixels of horizontal motion since last update
     float mouse_dy = 0.0f;
@@ -148,14 +148,13 @@ inline constexpr physics::MoveParams kPlayerMove{
 
 // The share of kPlayerMove.max_walk_speed a key combination asks for (the controller, the
 // animation's request, the network's reconstruction of it - one rule). Sprint wins over crawl;
-// aiming caps it at a careful walk.
+// aiming caps a sprint at the normal run speed.
 inline constexpr float kSprintMult = 1.7f;     // 6.8 m/s
 inline constexpr float kCrawlMult  = 0.4f;     // 1.6 m/s, crouched
 inline constexpr float kAimMult    = 0.45f;    // 1.8 m/s, sights up
 inline constexpr float pace_mult(bool sprint, bool crawl, bool aiming) {
-    float m = sprint ? kSprintMult : crawl ? kCrawlMult : 1.0f;
-    if (aiming) m = (m < 1.0f ? m : 1.0f) * kAimMult;
-    return m;
+    if (sprint) return aiming ? 1.f : kSprintMult;
+    return (crawl ? kCrawlMult : 1.f) * (aiming ? kAimMult : 1.f);
 }
 
 // `static_count` is the number of leading entries in world_aabbs that are

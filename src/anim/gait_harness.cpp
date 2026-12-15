@@ -1,8 +1,10 @@
 #include "anim/gait_harness.h"
+#include "anim/walk_contact.h"
 
 #include "anim/mbricks_policy.h"
 #include "game/animlab_script.h"
 #include "game/player.h"
+#include "game/slope_contact.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +37,7 @@ void spring_angle(float& x, float& v, float target, float halflife, float dt) {
 float ramp(float t, float a, float b) { return std::clamp((t - a) / std::max(b - a, 1e-4f), 0.0f, 1.0f); }
 
 // ---- the scenarios ----
-// (paces: the stick at 0.45 is the 1.8 m/s walk the test scripts use; a key is the 4 m/s run; sprint 6.8; aiming caps at 1.8)
+// (paces: the stick at 0.45 is the 1.8 m/s walk the test scripts use; a key is the 4 m/s run; sprint 6.8; aiming walks at 1.8 or runs at 4 with Shift)
 Keys k_walk(float) { Keys k; k.ay = 0.45f; return k; }
 Keys k_run(float) { Keys k; k.ay = 1.0f; return k; }
 Keys k_sprint(float) { Keys k; k.ay = 1.0f; k.sprint = true; return k; }
@@ -66,6 +68,35 @@ std::vector<Scenario> make_scenarios() {
         { "downhill20",     2.0f, 6.0f, -20.0f, k_slope },
         { "downhill25",     2.0f, 6.0f, -25.0f, k_run },
     };
+    s.push_back({"idle", 2.f, 6.f, 0.f, [](float){ return Keys{}; }});
+    s.push_back({"moving_aim", 1.f, 8.f, 0.f, [](float t){
+        Keys k;
+        k.ay = t < 7.f ? 1.f : 0.f;
+        k.aiming = t >= .5f && t < 7.5f;
+        k.sprint = t >= 2.f && t < 5.f;
+        return k;
+    }});
+    s.push_back({"pose_level", 1.f, 6.f, 0.f, [](float t){
+        Keys k;
+        k.aiming = t>=1.f && t<4.5f;
+        return k;
+    }});
+    s.push_back({"rotate360", 1.f, 7.f, 0.f, [](float t){
+        Keys k;
+        k.aiming = true;
+        const float u = ramp(t,.5f,5.5f);
+        k.view_yaw = 2.f*kPi*u*u*(3.f-2.f*u);
+        return k;
+    }});
+    for (bool moving : {false,true}) {
+        s.push_back({moving ? "pose_walk" : "pose_stand", 1.f, 5.f, 0.f, [moving](float t){
+            Keys k;
+            k.ay = moving ? .45f : 0.f;
+            k.aiming = (t>=.5f && t<2.f) || (t>=2.6f && t<2.8f) || (t>=2.9f && t<4.f);
+            k.view_pitch = -.35f;
+            return k;
+        }});
+    }
     // (2026-12-14, "hills") a rippled hillside under the game's terrain rule: up, down and diagonally across, running and sprinting
     for (int deg : { 20, 30, 35, 40, 50, 60 })      // (50, 60: past the controller's 56-degree walkable limit in places - no sticky snap there)
         for (const auto& [dir, yaw] : { std::pair{ "up", 0.0f }, std::pair{ "down", kPi }, std::pair{ "across", 0.75f * kPi } })
@@ -124,7 +155,7 @@ std::vector<Scenario> make_scenarios() {
         const game::animlab::Scenario* lp = &ls;
         Scenario sc{ "lab_" + std::string(ls.name), game::animlab::kSettle, game::animlab::duration(ls), 0.0f, [lp](float t) {
             const game::animlab::Cmd c = game::animlab::sample(*lp, t);
-            Keys k; k.ax = c.ax; k.ay = c.ay; k.sprint = c.sprint; k.aiming = c.aim; k.view_yaw = c.yaw; k.stick = true;
+            Keys k; k.ax = c.ax; k.ay = c.ay; k.sprint = c.sprint; k.aiming = c.aim; k.view_yaw = c.yaw; k.view_pitch = c.pitch; k.stick = true;
             return k;
         } };
         sc.lab_floor = true;
@@ -169,6 +200,9 @@ void apply_tune(AnimTuning& tu, const std::string& k, float v) {      // (a few 
     if (k == "idle_look") tu.idle_look = v;      // (2026-12-13, "leanback")
     else if (k == "max_lean_back") tu.max_lean_back = v;
     else if (k == "trunk_back_max") tu.trunk_back_max = v;
+    else if (k == "moving_aim") tu.moving_aim = v;
+    else if (k == "aim_performer") tu.aim_performer = int(std::clamp(v, 1.f, 4.f));
+    else if (k == "balance_walk") tu.balance_walk = v != 0.f;
     else if (k == "foot_lock") tu.foot_lock = v != 0.0f;
     else if (k == "foot_ik") tu.foot_ik = v != 0.0f;
     else if (k == "stride_warp") tu.stride_warp = v != 0.0f;
@@ -243,6 +277,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     game::Player p;
     p.position = glm::vec3(sc.start.x, game::Player::kHalfExtents.y + sc.ledge, sc.start.y);
     if (sc.hill) p.position.y = ground_fn(&gr, sc.start.x, sc.start.y) + game::Player::kHalfExtents.y;
+    WalkContact contact;
     float off_s = 0.0f, off_run = 0.0f, off_longest = 0.0f, drop_max = 0.0f;      // ("hills": the capsule off the ground)
     p.on_ground = true;
     CharacterAnimator an(set);
@@ -260,6 +295,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
     // after its travel (face_travel: the default since 2026-12-12)
     float aim_yaw = sc.yaw0, aim_v = 0.0f, body_yaw = sc.yaw0, body_v = 0.0f;
     bool turning = false;
+    float pitch = 0.f, pitch_v = 0.f;
     float aim_w = opt.face_travel ? 0.0f : 1.0f, aim_w_v = 0.0f, view_rate = 0.0f, last_view = 0.0f;
     PaceSync pace;
     mbricks::PolicyGate gate;
@@ -280,6 +316,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         pin.ax = k.ax; pin.ay = k.ay; pin.sprint = k.sprint; pin.aiming = k.aiming;
         p.yaw = k.view_yaw;
         for (int step = 0; step < 2; ++step) {      // (the game's 120 Hz physics)
+            const auto previous = p.position;
             const bool was_on_ground = p.on_ground;
             game::update_player(p, pin, world, dt * 0.5f);
             if (sc.lab_floor) {      // (a sloping pad is a floor: game_loop.cpp - snapped up onto it, held down on it)
@@ -301,10 +338,17 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
                 if (feet_now < h0) { p.position.y = h0 + kHalf; if (p.velocity.y < 0.0f) p.velocity.y = 0.0f; if (walkable) p.on_ground = true; }
                 else if (walkable && was_on_ground && !p.on_ground && p.velocity.y <= 0.5f && feet_now - h0 < kStepDown) {
                     p.position.y = h0 + kHalf; p.velocity.y = 0.0f; p.on_ground = true;
+                } else if (opt.walk_contact && !p.on_ground &&
+                           game::follows_slope(previous,p.position,kHalf,h0,nrm,p.velocity.y,
+                               [&](float x,float z){ return ground_fn(&gr,x,z); })) {
+                    p.position.y=h0+kHalf;
+                    p.velocity.y=0.f;
+                    p.on_ground=walkable;
                 }
             }
         }
         // the body frame
+        spring(pitch,pitch_v,k.view_pitch,.035f,dt);
         spring_angle(aim_yaw, aim_v, k.view_yaw, 0.035f, dt);
         const glm::vec2 hv(p.velocity.x, p.velocity.z);
         const bool keys = std::abs(k.ax) > 0.0f || std::abs(k.ay) > 0.0f;      // (tps.cpp: the keys or the stick - the lab sets both, a controller the keys over 35 %)
@@ -361,6 +405,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         if (ctrl_floor) in.velocity.y = p.velocity.y;
         in.desired_velocity = desired;
         in.facing_yaw = body_yaw;
+        in.aim_pitch = pitch * aim_w;
         in.aim_yaw = std::clamp(wrap_pi(aim_yaw - body_yaw), -1.55f, 1.55f) * aim_w;
         in.grounded = p.on_ground;
         if (i >= 0) {      // ("hills")
@@ -368,6 +413,11 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             if (has_ground) drop_max = std::max(drop_max, p.position.y - game::Player::kHalfExtents.y - ground_fn(&gr, p.position.x, p.position.z));
         }
         if (sc.flicker > 0 && t >= 1.0f && (int(std::lround(t / dt)) % 30) < sc.flicker) in.grounded = false;      // (the flag drops out)
+        if (opt.walk_contact && (ctrl_floor || sc.flicker)) {
+            in.grounded = contact.grounded(in.grounded, pin.jump, p.velocity.y, dt,
+                p.position.y-game::Player::kHalfExtents.y, game::Player::kHalfExtents.x*.9f,
+                [&](float x,float z){ return ground_fn(&gr,p.position.x+x,p.position.z+z); });
+        }
         in.crouch = 0.0f;
         const float S = game::Player::kBodyScale;
         in.eye_local = glm::vec3(0.0f, game::Player::kHalfExtents.y + p.eye_offset_y(), -0.11f) / S;
@@ -377,7 +427,7 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         in.aiming = k.aiming;
         in.held = HeldItem::Rifle;
         in.has_aim_point = true;
-        in.aim_point = in.eye_local + glm::vec3(std::sin(in.aim_yaw) * 30.0f, 0.0f, -std::cos(in.aim_yaw) * 30.0f);
+        in.aim_point = in.eye_local + 30.f * glm::vec3(std::sin(in.aim_yaw)*std::cos(in.aim_pitch), std::sin(in.aim_pitch), -std::cos(in.aim_yaw)*std::cos(in.aim_pitch));
         if (has_ground) { in.ground_height = ground_fn; in.ground_user = &gr; }
         if (sc.scene_speed > 0.0f) {      // ("scenewalk": a story scene's `act t walk` - put along a line, facing it; player_body.cpp)
             const glm::vec3 f0(std::sin(sc.yaw0), 0.0f, -std::cos(sc.yaw0));
@@ -458,6 +508,13 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
             }
         }
         player_walk_band(an.tuning, k.aiming, opt.walk_band);      // (player_body.cpp: anim/player_tuning.h)
+        if (opt.preview_action >= 0) {
+            in.action_clip = opt.preview_action;
+            in.action_time = std::max(0.f, t);
+            in.arms_over_clip = !opt.raw_action;
+            in.smooth_action_arms = !opt.raw_action;
+            if (opt.raw_action) in.held = HeldItem::None;
+        }
         an.update(in);
 
         // the MotionBricks policy (selective), as mbricks_player.cpp classifies the player
@@ -504,12 +561,29 @@ Metrics run(const AnimationSet& set, const Scenario& sc, std::vector<Frame>* fra
         }
         if (frames && i >= 0) {
             Frame f;
+            if (opt.export_skin) {
+                f.skin.resize(model.size());
+                rt.skinning_matrices(model, f.skin);
+                f.skin.push_back(an.weapon_frame());
+            }
             f.model.resize(model.size());
             for (size_t j = 0; j < model.size(); ++j) f.model[j] = glm::vec3(model[j][3]);
             f.feet = feet;
             f.yaw = body_yaw;
+            f.pivot = g.pivot;
+            f.angular_pop = meter.last_pop();
+            for (int side=0;side<2;++side) {
+                f.contact[side]=g.contact[side];
+                f.locked[side]=g.locked[side];
+                const int joint=rig[side ? Role::RightFoot : Role::LeftFoot];
+                if (joint<0) continue;
+                const glm::vec3 foot=f.model[size_t(joint)];
+                const glm::vec3 world=feet+right*foot.x-fwd*foot.z;
+                f.ground[side]=has_ground ? ground_fn(&gr,world.x,world.z)-feet.y : 0.f;
+            }
             f.mirrored = g.mirrored;
             f.switched = sw;
+            for (int a=0; a<2; ++a) f.moving_aim[a] = g.moving_aim[a];
             f.clip = g.clip; f.clip_time = g.clip_time;      // (2026-12-13, "leanback": which capture frame)
             frames->push_back(std::move(f));
         }

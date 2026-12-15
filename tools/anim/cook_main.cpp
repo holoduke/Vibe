@@ -97,7 +97,51 @@ static int strafe_main(int argc, char** argv) {
     return 0;
 }
 
+// Append local SOMA takes converted by soma_to_smplh.pl to a separate test asset.
+// The locomotion database is copied unchanged. Clips are only played by name.
+static int kimodo_main(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    if (argc != 5 || fs::absolute(argv[3]) == fs::absolute(argv[4])) {
+        std::fprintf(stderr, "usage: vibe_animcook --kimodo <bvh_dir> <base.qanim> <test.qanim>\n");
+        return 2;
+    }
+    anim::AnimAsset asset;
+    std::string why;
+    if (!asset.load(argv[3], &why)) { std::fprintf(stderr,"%s\n",why.c_str()); return 1; }
+    const bool pack = !std::strcmp(argv[1], "--kimodo-pack");
+    if (pack) {
+        asset.clips.clear();
+        asset.clip_blobs.clear();
+        asset.motion_blob.clear();
+    }
+    std::vector<anim::offline::TakeSource> sources;
+    std::error_code ec;
+    for (const auto& file : fs::directory_iterator(argv[2], ec)) {
+        if (file.path().extension() != ".bvh" || !file.is_regular_file()) continue;
+        auto src = action_source(file.path());
+        if (!src.name.starts_with("kimodo_")) continue;
+        for (const auto& clip : asset.clips) if (clip.name == src.name) {
+            std::fprintf(stderr,"Duplicate clip %s\n",src.name.c_str());
+            return 1;
+        }
+        src.close_loop = false;
+        sources.push_back(src);
+    }
+    if (sources.empty() || ec) { std::fprintf(stderr,"Expected kimodo_*.bvh files\n"); return 1; }
+    std::sort(sources.begin(), sources.end(), [](const auto& a, const auto& b){ return a.name < b.name; });
+    anim::offline::CookedClips cooked;
+    const auto log = [](const std::string& msg){ std::puts(msg.c_str()); };
+    if (!anim::offline::cook_takes(argv[2], sources, asset.skeleton, anim::offline::smplh_params(), {},
+            "NVIDIA Kimodo SOMA, generated locally", pack ? "Local player motion" : "Local animation test", asset, cooked, log, &why)
+        || cooked.raw.size()!=sources.size() || !asset.save(argv[4], &why)) {
+        std::fprintf(stderr,"Kimodo import failed: %s\n",why.c_str());
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && (!std::strcmp(argv[1], "--kimodo") || !std::strcmp(argv[1], "--kimodo-pack"))) return kimodo_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--lafan")) return lafan_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--backbone")) return backbone_main(argc, argv);
     if (argc > 1 && !std::strcmp(argv[1], "--strafe")) return strafe_main(argc, argv);

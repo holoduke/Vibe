@@ -108,9 +108,10 @@ uint32_t lafan_range_tags(uint32_t tags);
 // A quick 64-bit fingerprint of a file's bytes (the cache key: the zip and the base asset). 0 = unreadable.
 uint64_t file_fingerprint(const std::string& path);
 // Bumped whenever the cook's result would change: part of the cache file's name.
-constexpr int kLafanCookVersion = 5;      // (2: walk3 / walk4 out, walk2 s1 in, bent-over and hunched frames out - lafan_upright, 2026-12-12;
+constexpr int kLafanCookVersion = 6;      // (2: walk3 / walk4 out, walk2 s1 in, bent-over and hunched frames out - lafan_upright, 2026-12-12;
                                           //  3: LaFAN as filler - the clean backbone kept, LaFAN's locomotion tagged kTagFiller, 2026-12-12;
                                           //  4: steady pieces' path goes on beyond their end - motion_build.h extend_end_futures, 2026-12-12 "gait4";
+                                          //  6: separate stationary pose clips from multiple performers.
                                           //  5: frames with the face over kLafanFaceUpMax up out - lafan_upright, 2026-12-13 "leanback")
 
 }  // namespace vibe::anim::offline

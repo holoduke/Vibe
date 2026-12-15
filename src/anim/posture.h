@@ -19,6 +19,16 @@
 
 namespace vibe::anim {
 
+// Blend each joint in model space from the original locomotion pose.
+// Convert back against the already blended parent so the parent's turn
+// isn't applied again at every level of the spine.
+inline glm::quat blend_model_joint(glm::quat original, glm::quat target,
+                                   glm::quat parent, float weight) {
+    if (glm::dot(original,target)<0.f) target=-target;
+    const auto model=glm::slerp(original,target,std::clamp(weight,0.f,1.f));
+    return glm::normalize(glm::inverse(parent)*model);
+}
+
 struct TrunkLean {
     // radians of forward lean of the trunk (base of the spine -> neck) at these speeds, moving forward
     float walk = 0.07f, run = 0.15f, sprint = 0.23f;        // about 4, 8.6 and 13 degrees

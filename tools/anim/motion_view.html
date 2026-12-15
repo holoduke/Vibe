@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe · Motion review</title>
+<style>
+body{margin:3vh auto;padding:0 3vw;max-width:1080px;background:#0b1017;color:#e5edf8;font:15px system-ui}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:23px;margin:0 auto 0 0;letter-spacing:-.6px}
+button,select{background:#1b2736;border:1px solid #364457;border-radius:8px;color:inherit;padding:8px;font:inherit;cursor:pointer}
+canvas{width:100%;display:block;background:#111a26;border-radius:12px;margin:14px 0}
+input{accent-color:#69e4cd;vertical-align:middle}
+#time{width:100%;margin:0 0 12px}
+small,label{color:#acbccf;font-size:14px}
+output{font:14px monospace;margin-left:auto}
+</style>
+<header><h1>Motion review</h1><select id="scene" aria-label="Scenario"></select>
+<label>Orbit <input id="orbit" type="range" min="-180" max="180" value="35"></label>
+<label><input type="checkbox" id="world" checked> Follow turns</label></header>
+<canvas id="view" width="1080" height="550"></canvas>
+<input id="time" type="range" min="0" value="0" aria-label="Frame">
+<nav><button id="play">Play</button><button id="back">←</button><button id="next">→</button>
+<select id="rate" aria-label="Speed"><option value=".25">¼ speed</option><option value=".5" selected>½ speed</option><option value="1">Full speed</option></select>
+<button id="peak">Largest change · after</button><output id="stamp"></output></nav>
+<canvas id="chart" width="1080" height="124"></canvas>
+<small>Each track shows left and right foot contacts. Bright bars indicate locked feet. White ticks mark clip changes.
+The curves show peak joint angular change in degrees per frame² at 60 Hz. Use arrow keys to step.</small>
+<script>
+const cases=/*TRACES*/;
+const el=id=>document.getElementById(id), ctx=el('view').getContext('2d'), chart=el('chart').getContext('2d');
+const colors=['#ffaf79','#65e8d0'], slider=el('time');
+const chains=['Hips Spine Spine1 Spine2 Neck Head'];
+for(const s of ['Left','Right']){
+  chains.push('Spine2 '+['Shoulder','Arm','ForeArm','Hand'].map(n=>s+n).join(' '));
+  chains.push('Hips '+['UpLeg','Leg','Foot','ToeBase'].map(n=>s+n).join(' '));
+}
+let tracks,keys,count,playing=false,position=0,last=0;
+function line(c,a,b,color,width=1){
+  c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke()
+}
+function draw(){
+  const i=+slider.value;
+  el('stamp').textContent='Frame '+i+' / '+(count-1)+'  ·  '+(i/60).toFixed(2)+' s';
+  ctx.clearRect(0,0,1080,550);ctx.lineCap='round';ctx.font='16px system-ui';
+  line(ctx,[540,20],[540,530],'#344051');
+  tracks.forEach((rows,k)=>{
+    const row=rows[i],get=n=>row[keys[n]],color=colors[k],x=270+540*k;
+    const angle=+el('orbit').value*Math.PI/180+(el('world').checked?get('yaw'):0);
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const point=(u,v,w)=>[x+202*(u*c+w*s),445-202*v+38*(w*c-u*s)];
+    const joint=n=>point(get(n+'_x'),get(n+'_y'),get(n+'_z'));
+    ctx.fillStyle=color;
+    ctx.fillText((k?'AFTER':'BEFORE')+'    '+get('clip')+(get('mirror')?'   ↔':''),x-240,32);
+    ctx.fillText(get('pop').toFixed(1)+'°/frame²'+(get('pivot')?'    Pivot':''),x-240,58);
+    for(let n=-4;n<=4;n++){
+      line(ctx,point(-.85,0,n/5),point(.85,0,n/5),'#283547');
+      line(ctx,point(n/5,0,-.85),point(n/5,0,.85),'#283547')
+    }
+    for(const chain of chains){
+      let prev;
+      for(const name of chain.split(' ')){
+        if(!(name+'_x' in keys))continue;
+        const p=joint(name);
+        if(prev)line(ctx,prev,p,color,5);
+        ctx.beginPath();ctx.arc(...p,name==='Head'?19:5,0,2*Math.PI);ctx.fillStyle='#ebf5ff';ctx.fill();prev=p
+      }
+    }
+    for(const side of ['l','r']){
+      const n=side==='l'?'LeftFoot':'RightFoot';
+      if(!(n+'_x' in keys))continue;
+      const [u,v]=point(get(n+'_x'),get('floor_'+side),get(n+'_z'));
+      line(ctx,[u-19,v],[u+19,v],get('contact_'+side)?color:'#53627a',5);
+      ctx.fillStyle=get('lock_'+side)?color:'#acbccf';
+      ctx.fillText(side.toUpperCase()+'   '+(get('lock_'+side)?'Locked':get('contact_'+side)?'Contact':'Swing'),x+(side==='l'?-154:45),526)
+    }
+  });
+  chart.clearRect(0,0,1080,124);
+  const step=1080/count;
+  tracks.forEach((rows,k)=>rows.forEach((r,j)=>{
+    const x=j*step,y=k*62+4;
+    for(const [a,side] of ['l','r'].entries()){
+      chart.fillStyle=colors[k]+(r[keys['lock_'+side]]?'ff':'55');
+      if(r[keys['contact_'+side]] || r[keys['lock_'+side]])chart.fillRect(x,y+9*a,step+.2,7)
+    }
+    if(r[keys.switch])line(chart,[x,y],[x,y+18],'white');
+    const height=f=>y+53-Math.min(33,f[keys.pop]*.65);
+    if(j)line(chart,[x-step,height(rows[j-1])],[x,height(r)],colors[k],1.6)
+  }));
+  line(chart,[i*step,0],[i*step,124],'white',2)
+}
+function play(on){playing=on;last=performance.now();el('play').textContent=on?'Pause':'Play'}
+function seek(i){play(false);position=(i+count)%count;slider.value=position;draw()}
+cases.forEach((item,i)=>el('scene').add(new Option(item.name,i)));
+el('scene').onchange=()=>{
+  const item=cases[+el('scene').value];tracks=item.tracks;
+  keys=Object.fromEntries(item.header.map((name,i)=>[name,i]));
+  count=tracks[0].length;slider.max=count-1;seek(0)
+};
+el('play').onclick=()=>play(!playing);
+el('next').onclick=()=>seek(+slider.value+1);
+el('back').onclick=()=>seek(+slider.value-1);
+el('peak').onclick=()=>seek(tracks[1].reduce((best,r,i)=>r[keys.pop]>tracks[1][best][keys.pop]?i:best,0));
+slider.oninput=()=>seek(+slider.value);
+el('orbit').oninput=el('world').onchange=draw;
+el('chart').onclick=e=>seek(Math.floor(count*e.offsetX/el('chart').clientWidth));
+document.onkeydown=e=>{
+  if(['SELECT','INPUT'].includes(e.target.tagName))return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();seek(+slider.value+(e.key==='ArrowRight'?1:-1))}
+};
+function tick(now){
+  if(playing){
+    position=(position+Math.max(0,now-last)*.06*Number(el('rate').value))%count;
+    last=now;slider.value=Math.floor(position);draw()
+  }
+  requestAnimationFrame(tick)
+}
+el('scene').onchange();requestAnimationFrame(tick)
+</script>

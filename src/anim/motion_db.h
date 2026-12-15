@@ -93,6 +93,15 @@ public:
     uint32_t frames() const { return frames_; }
     float    sample_rate() const { return rate_; }
     float    horizon(int i) const { return horizons_[i]; }
+    // Older cooked assets group explosive starts with normal locomotion.
+    void classify_sprints(const std::vector<ClipInfo>& clips) {
+        for (auto& range : ranges_) {
+            if (clips.at(range.clip).name.starts_with("hy_sprint")) {
+                range.tags |= kTagSprint;
+                tags_ |= kTagSprint;
+            }
+        }
+    }
     const std::vector<MotionRange>& ranges() const { return ranges_; }
     const std::vector<MotionJump>&  jumps() const { return jumps_; }
     const MotionFrameInfo& info(uint32_t frame) const { return info_[frame]; }

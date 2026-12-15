@@ -5,7 +5,7 @@
 // samples it every frame into the player's input; the unit tests check names, lengths and the sampling.
 //
 // Paces (game/player.h): the stick fully pushed or a key = a run, 4.0 m/s; `walk` pushes it 45 % (1.8 m/s); sprint
-// 6.8 m/s; aiming caps every pace at 1.8 m/s.
+// 6.8 m/s; aiming walks at 1.8 m/s or runs at 4 m/s with Shift.
 #include "game/animlab_layout.h"
 
 #include <glm/glm.hpp>

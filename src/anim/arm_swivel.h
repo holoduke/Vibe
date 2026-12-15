@@ -116,7 +116,8 @@ constexpr float kTwistEase = 10.0f;      // (degrees inside those ranges where a
 // twist inside a person's ranges, the elbow at or under `elbow_top`, and of equals the one nearest `pole`. The whole
 // circle is tried (48 places, then refined): a cost that is smooth in everything, so the choice moves smoothly.
 inline glm::vec3 arm_pole(glm::vec3 shoulder, glm::vec3 wrist, float l1, float l2, glm::vec3 hand_a, glm::vec3 hand_n, float side,
-                          const glm::mat3& chest, glm::vec3 a0, glm::vec3 pole, float elbow_top, int N = 48, bool refine = true) {
+                          const glm::mat3& chest, glm::vec3 a0, glm::vec3 pole, float elbow_top, int N = 48, bool refine = true,
+                          float clearance_weight = 0.0f) {
     glm::vec3 d = wrist - shoulder;
     float dist = glm::length(d);
     if (dist < 1e-4f || l1 < 1e-5f || l2 < 1e-5f) return pole;
@@ -137,7 +138,13 @@ inline glm::vec3 arm_pole(glm::vec3 shoulder, glm::vec3 wrist, float l1, float l
         const ArmTwist t = arm_twist(shoulder, e, w_at, hand_n, side, chest, a0);
         const float pe = std::max({ 0.0f, t.pron - (kPronMax - kTwistEase), (kPronMin + kTwistEase) - t.pron }), ue = std::max(0.0f, std::abs(t.upper) - (kUpperTwistMax - kTwistEase));
         const float over = std::max(0.0f, e.y - elbow_top) * 100.0f;      // (cm over the top)
-        return bend * bend + 6.0f * pe * pe + 6.0f * ue * ue + 30.0f * over * over + 0.004f * glm::degrees(ang) * glm::degrees(ang);
+        // Keep the elbow clear of the ribs as the chest rotates. Score candidates
+        // on the existing swivel circle so the wrist and bone lengths stay fixed.
+        const float inside = clearance_weight > 0.0f
+            ? 100.0f * std::max(0.0f, (side > 0.f ? 0.32f : 0.0f) * l1 - side * glm::dot(e - shoulder, chest[0]))
+            : 0.0f;
+        return bend * bend + 6.0f * pe * pe + 6.0f * ue * ue + 30.0f * over * over + 30.0f * clearance_weight * inside * inside
+             + 0.004f * glm::degrees(ang) * glm::degrees(ang);
     };
     // (2026-12-13, agent "aimdown": the cost has two valleys when the arm reaches steeply down - the elbow out and up, or in
     //  and down - and the deeper one changes with the aim. The plain best of the circle jumped from one to the other: the

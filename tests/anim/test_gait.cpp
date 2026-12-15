@@ -164,7 +164,7 @@ TEST_CASE("gait: every scenario - no MotionBricks on plain ground, no pose that 
         //  18 cm/s of planted slide - the lab's 10-degree ramp on this fallback set; 3 on the LaFAN1 cook: open)
         CHECK(m.turn_pop < 75.0f);
         CHECK(m.pop_cm < 45.0f);
-        if (!(sc.hill && sc.slope_deg > 45.0f)) CHECK(m.slide < 22.0f);      // ("hills": down and across a 50 / 60-degree face the capsule flies and skids - the controller's, open)
+        CHECK(m.slide < 22.0f);
     }
 }
 
@@ -316,7 +316,6 @@ TEST_CASE("gait: running up, down and across steep hills is no fall", "[anim][ga
     for (int deg : { 20, 30, 35, 40, 50, 60 })
         for (const char* dir : { "up", "down", "across" })
             for (const char* pace : { "run", "sprint" }) {
-                if (deg >= 50 && std::string(dir) != "up") continue;      // (down a 50 / 60-degree face the capsule really flies: drops of 1 - 3 m)
                 const std::string name = "hill" + std::to_string(deg) + "_" + dir + "_" + pace;
                 INFO(name);
                 const gait::Scenario* sc = gait::find_scenario(name);
@@ -459,6 +458,30 @@ void lean_worst(const AnimationSet& set, float& trunk, float& face, std::string&
 }
 }  // namespace
 
+TEST_CASE("ordinary starts keep the head up through the first stride", "[anim][gait][lean]") {
+    for (const AnimationSet* set : {shipped(), lafan()}) {
+        if (!set) continue;
+        const Rig& rig = set->runtime->rig();
+        for (bool run : {false, true}) {
+            const auto* sc = gait::find_scenario(run ? "run_start_stop" : "start_stop");
+            REQUIRE(sc);
+            std::vector<gait::Frame> frames;
+            gait::run(*set, *sc, &frames);
+            REQUIRE(frames.size() >= 120);
+            const float idle = frames.front().model[rig[Role::Head]].y;
+            float pitch = 0, drop = 0;
+            for (size_t i = 60; i < 120; ++i) {
+                const auto& pose = frames[i].model;
+                pitch = std::max(pitch, -lean_raw(pose, rig, -1, -1).trunk_back);
+                drop = std::max(drop, idle - pose[rig[Role::Head]].y);
+            }
+            CAPTURE(run, pitch, drop);
+            CHECK(pitch < (run ? 24.0f : 15.0f));
+            CHECK(drop < (run ? 0.26f : 0.21f));
+        }
+    }
+}
+
 TEST_CASE("lean back: standing, walking, stopping and turning about, the trunk leans back at most 5 degrees and the face is up at most 12", "[anim][gait][lean]") {
     // (before: the LaFAN1 cook's stand after a stop was walk2 s1's idle id02 - the performer looking up, the face 36 - 41
     //  degrees up on a trunk 5 back - and the stop's braking lean added up to 12.6 degrees back: 10 back, the face 58 up.
@@ -520,4 +543,174 @@ TEST_CASE("gait: a scene's turn in place and its step aside with a turn - feet t
     CHECK(slow.slide < fast.slide);
     CHECK(slow.pop_cm < 8.0f);
     CHECK(slow.turn_pop < 15.0f);
+}
+
+TEST_CASE("gait: interrupted pose blends and walking turns on the shipped set", "[anim][gait]") {
+    const auto* set = shipped();
+    if (!set) { WARN("no shipped animation set"); return; }
+    for (const char* name : {"pose_walk","pose_stand"}) {
+        INFO(name);
+        const auto* sc = gait::find_scenario(name);
+        REQUIRE(sc);
+        const auto m = gait::run(*set, *sc);
+        CHECK(m.pop_cm < 8.5f);
+        CHECK(m.turn_pop_p99 < 14.f);
+    }
+    const auto turn = gait::run(*set,*gait::find_scenario("turn180"));
+    CHECK(turn.slide < 3.f);
+    const auto cut = gait::run(*set,*gait::find_scenario("strafe_run"));
+    CHECK(cut.pop_cm < 23.f);
+    CHECK(cut.slide < .5f);
+    CHECK(gait::find_scenario("lab_aim_down")->keys(4.f).view_pitch < -1.5f);
+}
+
+TEST_CASE("gait: anticipate steps, load the outside leg and settle after braking", "[anim][gait]") {
+    const auto hill=ground_profile(.3f,-.3f);
+    CHECK(hill.grade==.5f);
+    CHECK(hill.step==0.f);
+    CHECK(ground_profile(-.3f,.3f).grade==-.5f);
+    CHECK(ground_profile(.7f,0.f).step==0.f);
+    CHECK(ground_profile(-2.f,0.f).grade==0.f);
+    const auto step=ground_profile(.2f,0.f);
+    CHECK(step.step>.19f);
+    LocomotionBalance b;
+    for (int i=0;i<60;++i)
+        b.update({0,-1.7f},{0,0},{0,18},step,1,1,1.f/60);
+    CHECK(b.load.x>.02f);
+    CHECK(b.load.z>0.f);
+    CHECK(b.clearance>.06f);
+    CHECK(b.clearance<=.09f);
+    for (int i=0;i<90;++i)
+        b.update({0,0},{0,0},{0,0},{},0,1,1.f/60);
+    CHECK(glm::length(b.load)<.001f);
+    CHECK(std::abs(b.clearance)<.001f);
+}
+
+TEST_CASE("gait: a sustained standing pose has no repeating capture seam", "[anim][gait]") {
+    const auto* sc = gait::find_scenario("pose_level");
+    REQUIRE(sc);
+    for (const auto* set : {shipped(), lafan()}) {
+        if (!set) continue;
+        INFO("Captured stance " << (set->runtime->find_clip("lafan_aim_stand") >= 0));
+        std::vector<gait::Frame> frames;
+        const auto m = gait::run(*set, *sc, &frames);
+        REQUIRE(frames.size() >= 270);
+        CHECK(m.pop_cm < 6.5f);
+        CHECK(m.slide < .1f);
+        // From 2 to 4.5 seconds the pose is held. The original loop jumped
+        // by over ten degrees near frame 168 on the local capture.
+        float peak = 0.f;
+        for (size_t i = 120; i < 270; ++i)
+            peak = std::max(peak, frames[i].angular_pop);
+        CHECK(peak < 1.f);
+    }
+}
+
+TEST_CASE("gait: selectable local pose performances are distinct and continuous", "[anim][gait]") {
+    const auto* set = lafan();
+    if (!set || set->runtime->find_clip("lafan_aim_stand_s3") < 0) {
+        WARN("No local v6 performer set");
+        return;
+    }
+    const auto* sc = gait::find_scenario("pose_level");
+    REQUIRE(sc);
+    const int shoulder = set->runtime->rig()[Role::RightArm];
+    REQUIRE(shoulder >= 0);
+    std::vector<glm::vec3> poses;
+    for (int id=1; id<=4; ++id) {
+        INFO("Performance " << id);
+        gait::Options opt;
+        opt.tune.emplace_back("aim_performer", float(id));
+        std::vector<gait::Frame> frames;
+        gait::run(*set, *sc, &frames, opt);
+        REQUIRE(frames.size() >= 270);
+        for (size_t i=120; i<270; ++i) CHECK(frames[i].angular_pop < 1.f);
+        const auto p = frames[150].model[shoulder];
+        for (const auto& other : poses) CHECK(glm::length(other-p)>.001f);
+        poses.push_back(p);
+        const auto* moving = gait::find_scenario("pose_walk");
+        REQUIRE(moving);
+        const int elbow = set->runtime->rig()[Role::RightForeArm];
+        const int chest = set->runtime->rig()[Role::Spine2];
+        REQUIRE(elbow >= 0);
+        REQUIRE(chest >= 0);
+        opt.export_skin = true;
+        frames.clear();
+        gait::run(*set, *moving, &frames, opt);
+        REQUIRE(frames.size() >= 235);
+        // Check both sustained holds in the chest's own lateral direction.
+        for (int i = 65; i < 235; ++i) {
+            if (i >= 115 && i < 205) continue;
+            const auto& f = frames[i];
+            const glm::vec3 right(f.skin.at(chest)[0]);
+            CHECK(glm::dot(f.model[elbow] - f.model[shoulder], right) > .02f);
+            // This walk faces forward. Keep the left elbow on its own side
+            // and leave visible space between the shoulders and neck.
+            const auto& rig = set->runtime->rig();
+            // The final head transform includes both the grid and neck fit.
+            // Keep the side tilt below 15 degrees for a forward walk.
+            CHECK(std::abs(f.skin.at(rig[Role::Head])[0].y) < .259f);
+            const auto neck = f.model.at(rig[Role::Neck]);
+            const auto left = f.model.at(rig[Role::LeftArm]);
+            CHECK(f.model.at(rig[Role::LeftForeArm]).x < neck.x);
+            CHECK(neck.y - left.y > .05f);
+            CHECK(neck.y - f.model[shoulder].y > .05f);
+            CHECK(std::abs(left.y - f.model[shoulder].y) < .06f);
+        }
+    }
+}
+
+TEST_CASE("gait: player motion pack follows the controller without replacing foot contacts", "[anim][gait]") {
+    const std::string dir = std::string(VIBE_SOURCE_DIR) + "/assets/character/";
+    const auto base = dir+"soldier.qanim", pack = dir+"player_motion.qanim";
+    AnimationSet set;
+    std::string why;
+    REQUIRE(set.load(base.c_str(), &why, "missing-motion-pack.qanim"));
+    const int count = set.runtime->num_clips();
+    REQUIRE(set.moving_aim[0] < 0);
+    REQUIRE(set.moving_aim[1] < 0);
+    REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
+    REQUIRE(set.runtime->num_clips() == count+2);
+    for (auto id : set.moving_aim) REQUIRE(id >= count);
+    const auto* sc = gait::find_scenario("moving_aim");
+    REQUIRE(sc);
+    std::vector<gait::Frame> active, baseline;
+    gait::Options off;
+    off.tune.emplace_back("moving_aim",0.f);
+    gait::run(set,*sc,&baseline,off);
+    gait::run(set,*sc,&active);
+    REQUIRE(active.size() == baseline.size());
+    REQUIRE(active.size() == 480);
+    for (int i=110; i<330; ++i) {
+        const auto& weights = active[i].moving_aim;
+        CHECK(std::abs(weights[0]+weights[1]-1.f) < .005f);
+        CHECK(std::abs(weights[1]-active[i-1].moving_aim[1]) < .16f);
+    }
+    CHECK(active[90].moving_aim[0] > .95f);
+    CHECK(active[180].moving_aim[1] > .95f);
+    CHECK(active[360].moving_aim[0] > .95f);
+    CHECK(active.back().moving_aim[0] < .01f);
+    CHECK(active.back().moving_aim[1] < .01f);
+    CHECK(std::abs(glm::distance(active[80].feet,active[110].feet)-.9f) < .02f);
+    CHECK(std::abs(glm::distance(active[180].feet,active[240].feet)-4.f) < .02f);
+    const auto& rig = set.runtime->rig();
+    for (size_t i=0; i<active.size(); ++i) {
+        const auto& f = active[i];
+        for (auto role : {Role::LeftFoot, Role::RightFoot})
+            CHECK(glm::distance(f.model.at(rig[role]),baseline[i].model.at(rig[role])) < .0001f);
+        if (i<65 || i>=415) continue;
+        for (auto role : {Role::LeftArm, Role::RightArm}) {
+            const auto p = f.model.at(rig[role]);
+            CHECK(f.model.at(rig[Role::Neck]).y - p.y > .05f);
+            CHECK(glm::distance(p,active[i-1].model.at(rig[role])) < .05f);
+        }
+    }
+    for (int i : {90,180})
+        CHECK(glm::distance(active[i].model.at(rig[Role::Spine2]),baseline[i].model.at(rig[Role::Spine2])) > .001f);
+    const auto* reverse = gait::find_scenario("aim_walk");
+    REQUIRE(reverse);
+    active.clear();
+    gait::run(set,*reverse,&active);
+    CHECK(active.back().moving_aim[0] < .01f);
+    CHECK(active.back().moving_aim[1] < .01f);
 }

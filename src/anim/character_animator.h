@@ -31,6 +31,7 @@
 #include "anim/motion_matcher.h"
 #include "anim/person_style.h"
 #include "anim/posture.h"
+#include "anim/locomotion_balance.h"
 #include "anim/runtime.h"
 #include "anim/seat_extras.h"
 #include "game/physics.h"
@@ -67,7 +68,8 @@ struct AnimationSet {
     std::vector<float> mask[int(LayerMask::Count)];
     size_t asset_bytes = 0;
 
-    bool load(const char* path, std::string* why = nullptr);
+    bool load(const char* path, std::string* why = nullptr, const char* motion_pack = nullptr);
+    ClipId moving_aim[2] = {-1, -1}; // optional player walk and run
     bool init(const AnimAsset& asset, std::string* why = nullptr);
     void build_masks();
     bool ok() const { return runtime != nullptr && db.ok(); }
@@ -287,6 +289,8 @@ struct AnimTuning {
     float layer_halflife = 0.16f;        // seconds: a clip over part of the body comes and goes this fast
     float lod_halflife = 0.12f;          // seconds: a change of the level of detail (feet, fingers, life layers on or off) is carried over this fast
     float head_to_sights = 1.0f;         // seen from outside: the head leans to the stock (0 = stays upright)
+    int aim_performer = 1;              // LaFAN1 stationary upper body, selected before playback
+    float moving_aim = 0.f; // player-only moving torso layer
     float aim_data = 1.0f;               // (2026-12-11) how much of the captured aim's upper body is taken when aiming a long gun (0 = the built pose only; needs lafan_aim_stand)
     float aim_blade = 0.3f;              // (2026-12-11) share of the captured aim's blade (the chest turned against the gun) that is kept
     // (2026-12-12, agent "aimgrid") THE AIM POSE GRID (anim/aim_grid.h; docs/animation/aim_grid.md): how much of the authored
@@ -301,6 +305,7 @@ struct AnimTuning {
     //   moving); with a rifle in both hands the chest's twist from the facing is damped (carry_twist_damp) and
     //   the rifle hanging at the ready or carried low takes the chest's swing (rifle_follow; aimed or fired: none).
     bool  posture_tp = true;
+    bool  balance_walk = false;
     TrunkLean trunk_lean{};
     float head_steady = 0.65f, head_steady_tau = 0.25f;
     float counter_rotation = 0.4f;       // at a run (from 1.5 m/s, fully at 3) the chest turns against the hips' swing by this share of it (0 = off; a take that already counters is left)
@@ -656,6 +661,7 @@ struct CharacterAnimationInput {
     // arms_over_clip (and something held) the chain runs on top of the clip: the legs, the hips and the trunk are the clip's,
     // the aim (when aiming) bends the upper body, the hands hold the gun. Off: as before (the player's own action clips).
     bool      arms_over_clip = false;
+    bool      smooth_action_arms = false;  // test generated clips with noisy arm rotations
     // IN THE HOLSTER (a weapon with WeaponDef::holster): true - the gun is put away (the animator plays the holstering and
     // then holds it at the hip, the hands free); false - it is drawn (from the holster when `held` has just become the gun or
     // this was true before). The caller keeps `held` the gun until draw_weight() is 0, then may set it to None.
@@ -693,6 +699,7 @@ struct CharacterAnimationInput {
 };
 
 struct AnimDebug {
+    float moving_aim[2]{};
     const char* mode = "ground";
     int   clip = -1;  float clip_time = 0.0f;  bool mirrored = false;
     MotionMatch match;  float current_cost = 0.0f;  bool fallback = false;
@@ -790,6 +797,9 @@ private:
     // (2026-12-11) The upper body of a real aim (LaFAN1's lafan_aim_stand, cooked on this machine) under the aim, before the
     // grips are reached for: spine and collarbones. Nothing when the set has no such clip (the shipped database).
     void aim_data_layer(const CharacterAnimationInput& in);
+    void moving_aim_layer(const CharacterAnimationInput& in, glm::vec2 local, float speed);
+    float motion_time_[2]{}, motion_weight_[2]{}, moving_blend_ = 0.f;
+    float thigh_lead_ = 0.f;
     ClipId aim_clip_ = -2;                     // (-2: not looked up yet)
     float  aim_clip_t_ = 0.0f;
     std::vector<Transform> aim_src_;
@@ -837,9 +847,13 @@ public:
     // How far each arm's elbow is to be put where the forearm lines up with the held hand (0: not; a rifle's hands), and how
     // high over the shoulder joint it may go (m): the drawn body does it again on its own arm (engine/build_fit.h inline_elbow).
     float arm_inline(int side) const { return inline_w_[side & 1]; }
+    float right_clav_lift() const { return right_clav_lift_; }
+    float elbow_clearance_weight() const { return elbow_weight_; }
     float arm_inline_top(int side) const { return inline_top_[side & 1]; }
 private:
     float grip_pin_[2] = { 0.0f, 0.0f };      // (the hand on the held weapon / torch / tablet: character_animator.cpp)
+    float right_clav_lift_ = -1.f;
+    float elbow_weight_ = 0.0f; // fades both elbow constraints with the pose
     float inline_w_[2] = { 0.0f, 0.0f }, inline_top_[2] = { 0.0f, 0.0f };
     float stow_w_ = 0.0f, stow_v_ = 0.0f;     // (the weapon stowed, eased: in.stow)
     float l_roll_s_ = 0.0f, l_roll_v_ = 0.0f; bool l_roll_init_ = false; int l_roll_pick_ = -1;      // (the support hand's place round the fore-end, eased: arms())
@@ -909,6 +923,7 @@ private:
     float  pelvis_yaw_lp_ = 0.0f;       // (counter_rotation: the hips' slow yaw)
     float  chest_yaw_lp_ = 0.0f, swing_hh_ = 0.0f, swing_ch_ = 0.0f;   // (counter_rotation: chest slow yaw, running hips-hips / chest-hips swing moments)
     float  warp_rate_ = 0.0f;           // radians a second the legs are being turned by the orientation warp (a held foot lets go while they swing)
+    float  aim_velocity_ = 0.f;
     float  aim_w_ = 1.0f;                // 1 = aiming, 0 = at the ready
     float  grid_w_ = 0.0f;               // the aim pose grid's weight this frame (upper_body)
     float  sight_w_ = 0.0f, sight_w_v_ = 0.0f;   // third person, aimed at a known point: 1 = the eye behind the sight (spring)
@@ -933,6 +948,8 @@ private:
     float  carry_w_ = 0.0f;              // the low carry, as it is now (eased)
     float  snap_axis_ = 0.0f;            // the captured direction (a multiple of 90 degrees) a diagonal request is turned onto
     bool   snap_on_ = false, strafe_run_ = false;
+    LocomotionBalance balance_;
+    GroundProfile terrain_{};
     float  lean_roll_ = 0.0f, lean_roll_v_ = 0.0f, lean_pitch_ = 0.0f, lean_pitch_v_ = 0.0f;
     float  dip_ = 0.0f, dip_v_ = 0.0f, pelvis_ik_ = 0.0f, pelvis_ik_v_ = 0.0f;
     float  air_blend_ = 0.0f, time_ = 0.0f, stand_hips_ = 0.0f;

@@ -25,6 +25,7 @@ struct Keys {                        // what the player does at a moment
     float ax = 0.0f, ay = 0.0f;      // the stick (x right, y forward; keys = 1)
     bool  sprint = false, aiming = false;
     float view_yaw = 0.0f;           // radians (the mouse)
+    float view_pitch = 0.f;
     bool  stick = false;             // pushed on a controller's stick (the lab's scripts), not with the keys
 };
 
@@ -69,10 +70,18 @@ struct Frame {                                           // one drawn moment (st
     glm::vec3 feet{0.0f};                                // world
     float yaw = 0.0f;
     bool  mirrored = false, switched = false;
+    bool contact[2]{}, locked[2]{}, pivot = false;
+    std::vector<glm::mat4> skin; // optional palette, followed by the held prop
+    float ground[2]{}, angular_pop = 0.f;
+    float moving_aim[2]{};
     int   clip = -1; float clip_time = 0.0f;              // (AnimDebug: the clip playing and its time)
 };
 
 struct Options {
+    ClipId preview_action = kNoClip;
+    bool raw_action = false;
+    bool export_skin = false;
+    bool walk_contact = true;
     MatcherParams* matcher = nullptr;                    // (a tuning to try in place of the animator's own)
     float inertial_halflife = -1.0f;
     bool  face_travel = true;                            // tps.cpp: the body turns to its travel unless aiming (false: third_person_strafe)

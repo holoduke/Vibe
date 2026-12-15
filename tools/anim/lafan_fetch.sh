@@ -24,7 +24,7 @@ if have; then echo "assets/lafan/lafan1.zip is there and checks out"
 else
   echo "downloading LaFAN1 (144 MB) ..."
   curl -fL --retry 3 -o "$OUT/lafan1.zip.part" "$ZIP_URL"
-  got=$(stat -c %s "$OUT/lafan1.zip.part")
+  got=$(wc -c < "$OUT/lafan1.zip.part" | tr -d " ")
   [ "$got" = "$SIZE" ] || { echo "wrong size: $got bytes (want $SIZE)"; rm -f "$OUT/lafan1.zip.part"; exit 1; }
   [ "$(sha256sum "$OUT/lafan1.zip.part" | cut -c1-64)" = "$SHA" ] || { echo "SHA-256 does not match"; rm -f "$OUT/lafan1.zip.part"; exit 1; }
   mv -f "$OUT/lafan1.zip.part" "$OUT/lafan1.zip"
