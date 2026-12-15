@@ -100,13 +100,14 @@ struct OtherBody {
     // (round 8: da - the cage's own crush not yet put into its nodes; y_lo, y_hi - its body's bottom and top over the ground under its centre;
     //  overlap - the most any point went past the crushed surfaces in the last substep, after the hard contact: tests and logs)
     float da = 0.0f, y_lo = 0.25f, y_hi = 1.35f, overlap = 0.0f;
+    glm::vec3 fp0{0.0f}, fp1{0.0f};      // (round 9: the footprint - where across the face the two overlap - its two ends, world)
     crumple::Zone za, zb; crumple::Pair pc; bool zoned = false, tripped = false; int cnt = 0, act = 0; float zone_m = 0.0f;
     float roll_contact = 0.0f, roll_trip = 0.0f, roll_kerb = 0.0f, trip_dir = 0.0f;      // (round 7: trip_dir - the way it slid into the kerb, +-1 along its right;: the roll rate, rad/s, its contact, its tyres' scrub and a kerb have given it - what rolled it, logged)
     glm::vec3 axis_of(glm::vec3 a) const { const float c = std::cos(yaw), s = std::sin(yaw); return glm::vec3(c * a.x + s * a.z, 0.0f, -s * a.x + c * a.z); }
 };
 // What a body was given since the last take: the change of its speed and turning (and where it is now).
 struct OtherPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f; glm::vec3 com{0.0f}; float yaw = 0.0f; float peak = 0.0f; int contacts = 0; float crushed = 0.0f; bool unload = false; car_tilt::State tilt;      // (contacts: on it in the last step; crushed, unload: its state - logs)
-                   float crush_a = 0.0f, crush_b = 0.0f; glm::vec3 at{0.0f}, n_in{0.0f}; float roll_contact = 0.0f, roll_trip = 0.0f, roll_kerb = 0.0f; float overlap = 0.0f; };      // (round 6: the striker's and its own crush, m; where the contact on it is and its way into it - world: the game draws its dent so)
+                   float crush_a = 0.0f, crush_b = 0.0f; glm::vec3 at{0.0f}, n_in{0.0f}; float roll_contact = 0.0f, roll_trip = 0.0f, roll_kerb = 0.0f; float overlap = 0.0f; glm::vec3 fp0{0.0f}, fp1{0.0f}; };      // (round 6: the striker's and its own crush, m; where the contact on it is and its way into it - world: the game draws its dent so)
 
 // Something the body touches (World::collide): `p` the point on the car, `q` the point on what it
 // touches, `n` the way out of that toward the car, `friction`, `other` (a car's key + 1, else 0).

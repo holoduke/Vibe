@@ -216,6 +216,9 @@ void align_from_bend(State& s, const glm::vec3 wheel[4]);
 // beyond a plane `depth` in from where that face was built are flattened on to it (never pulled back out), the beams take the new
 // lengths. True when it moved anything. (The physics holds the other car out of exactly that crushed face - cage_car.cpp crush_and_hold.)
 bool crush_plane(Cage& c, glm::vec3 n_out, glm::vec3 at, float depth, float reach);
+// ROUND 9: the crush follows the contact - only over [u0, u1] along `t` (the car's frame, across the face; the footprint where the other
+// car is), tapering to nothing over `taper` beyond it; the rest of the face stays as built. Counted from the face as built.
+bool crush_footprint(Cage& c, glm::vec3 n_out, glm::vec3 t, float u0, float u1, float taper, float depth);
 // How far two drawn cages lie in each other (m): each one's points against the other's outline - its stations' four corners, a section
 // between two stations interpolated - both ways, the deepest. `A`, `B`: their poses (world). The round-8 check of the drawn shapes.
 float cage_overlap(const Cage& a, const glm::mat4& A, const Cage& b, const glm::mat4& B);

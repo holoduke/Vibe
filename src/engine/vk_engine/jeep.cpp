@@ -6060,7 +6060,14 @@ void VulkanEngine::cars_collide(float dt) {
                         if (auto* C = cdmg_->car(SJ, true); C && glm::dot(p.n_in, p.n_in) > 0.5f) {
                             const glm::mat4 inv = glm::inverse(SJ.st.body);
                             const glm::vec3 nl = glm::normalize(glm::vec3(inv * glm::vec4(-p.n_in, 0.0f))), al(inv * glm::vec4(p.at, 1.0f));
-                            if (car_damage::crush_plane(C->st.cage, nl, al, p.crush_b, 3.0f)) { ++C->st.gen; ++C->changes; }
+                            // (ROUND 9: only where the driven car is - the footprint across its face, tapering 0.3 m beyond - as the physics holds it)
+                            const glm::vec3 fw = p.fp1 - p.fp0;
+                            if (glm::length(glm::vec2(fw.x, fw.z)) > 0.02f) {
+                                const glm::vec3 tl = glm::normalize(glm::vec3(inv * glm::vec4(glm::normalize(glm::vec3(fw.x, 0.0f, fw.z)), 0.0f)));
+                                const float ua = glm::dot(glm::vec3(inv * glm::vec4(p.fp0, 1.0f)), tl), ub = glm::dot(glm::vec3(inv * glm::vec4(p.fp1, 1.0f)), tl);
+                                if (car_damage::crush_footprint(C->st.cage, nl, tl, std::min(ua, ub), std::max(ua, ub), 0.3f, p.crush_b)) { ++C->st.gen; ++C->changes; }
+                            }
+                            (void)al;
                             if (auto* M = cdmg_->car(me, false); M && !M->morph_pending) {      // (ROUND 8: the driven car's bend read NOW - its damage tick read it before this frame's step: a frame behind, 0.2 - 0.4 m of drawn overlap at 124 km/h)
                                 std::vector<glm::vec3> loc; std::vector<float> rst;
                                 if (physics_->vehicle_take_cage_bent(loc, rst) && loc.size() == M->st.cage.pos.size() && rst.size() == M->st.cage.beams.size()) {

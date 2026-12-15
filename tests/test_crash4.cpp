@@ -97,6 +97,7 @@ struct Run {
     float ca = 0.0f, cb = 0.0f;   // (round 6: the striker's and the struck car's crush - engine/crumple.h)
     float rc = 0.0f, rt = 0.0f, rk = 0.0f;   // (round 7: the roll rate its contact, its tyres and a kerb gave the struck car, rad/s)
     float pov = 0.0f;   // (round 8: the most any cage point went past the other's crushed surfaces, after the hard contact - OtherBody::overlap)
+    float in_disp = 0.0f, far_disp = 0.0f, crush_u0 = 0.0f, crush_u1 = 0.0f, fp_u0 = 0.0f, fp_u1 = 0.0f;   // (round 9: the striker's nose crushed most within the footprint, most beyond it + 0.35 m; where across its nose it is crushed over 5 cm; the footprint)
 };
 // The striker at `speed` (m/s) along -z into the other car standing `gap` m ahead; `offset`: the other's middle that far
 // to the side; `dynamic` false: the other is a wall (as before round 4); `low`: the other's box only to 0.75 m (a low car).
@@ -165,6 +166,17 @@ Run crash(float speed, float offset = 0.0f, bool dynamic = true, float other_mas
             lo = std::min(lo, l.z); hi = std::max(hi, l.z);
         }
         r.crush = (hi0 - lo0) - (hi - lo);
+        r.fp_u0 = std::max(-0.9f, offset - w.hx); r.fp_u1 = std::min(0.9f, offset + w.hx);
+        r.crush_u0 = 1e9f; r.crush_u1 = -1e9f;
+        for (size_t i = 0; i < now.size() && i < p.nodes.size(); ++i) {
+            if (p.nodes[i].z > -1.4f) continue;      // (the nose: ahead of the front wheels)
+            const glm::vec3 l(inv * glm::vec4(now[i], 1.0f));
+            const float d = l.z - p.nodes[i].z;
+            const float x = p.nodes[i].x;
+            if (x >= r.fp_u0 - 0.01f && x <= r.fp_u1 + 0.01f) r.in_disp = std::max(r.in_disp, d);
+            if (x < r.fp_u0 - 0.35f || x > r.fp_u1 + 0.35f) r.far_disp = std::max(r.far_disp, std::abs(d));
+            if (d > 0.2f) { r.crush_u0 = std::min(r.crush_u0, x); r.crush_u1 = std::max(r.crush_u1, x); }
+        }
     }
     return r;
 }
@@ -310,4 +322,21 @@ TEST_CASE("crash8: no cage point ever past the other's crushed surfaces - every 
         // (and by the centres: the two outlines never closer than as built less the two crushes - head-on and offset only)
         (void)r.min_gap;      // (round 8: the centres are no measure - glancing, the two end side by side; pov is)
     }
+}
+
+// ---- crashes round 9: the crush follows the contact ----
+TEST_CASE("crash9: an offset hit crushes where the other car is, the far side stays straight, the car yaws", "[crash9]") {
+    for (float off : { 1.1f, 1.4f }) {
+        const Run r = crash(25.0f, off);
+        std::printf("[crash9] offset %.1f m at 90 km/h: footprint across the nose %.2f .. %.2f m, crushed (over 5 cm) %.2f .. %.2f m; most in it %.2f m, beyond it + 0.35 m %.3f m; yaw %.1f deg, physical overlap %.3f m\n",
+                    double(off), double(r.fp_u0), double(r.fp_u1), double(r.crush_u0), double(r.crush_u1), double(r.in_disp), double(r.far_disp), double(r.yaw), double(r.pov));
+        CHECK(r.in_disp > 0.2f);
+        CHECK(r.far_disp < 0.15f);                       // (the untouched side: only pulled a little by the beams across the nose - the cage has corners only)
+        CHECK(r.crush_u0 > r.fp_u0 - 0.35f);             // (the crush no wider than the footprint and its taper)
+        CHECK(r.pov < 0.03f);
+        CHECK(r.yaw > 5.0f);                             // (the hit side stops, the other carries on)
+    }
+    const Run h = crash(25.0f);
+    std::printf("[crash9] head-on (no offset): crushed %.2f .. %.2f m across, most %.2f m\n", double(h.crush_u0), double(h.crush_u1), double(h.in_disp));
+    CHECK(h.crush_u1 - h.crush_u0 > 1.5f);               // (a full overlap still crushes the whole face)
 }

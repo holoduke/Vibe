@@ -111,3 +111,25 @@ TEST_CASE("crash8: the drawn dent is the physical crush - two crushed cages meet
         CHECK(after < 0.03f);
     }
 }
+
+TEST_CASE("crash9: an offset footprint - crushed where the other is, tapering, the rest as built; the two meet", "[crash9]") {
+    std::vector<glm::vec3> pts;
+    for (int i = 0; i <= 10; ++i) for (int k = 0; k <= 22; ++k) { pts.push_back({ -0.9f + 0.18f * float(i), 0.2f, -2.2f + 0.2f * float(k) }); pts.push_back({ -0.9f + 0.18f * float(i), 1.4f, -2.2f + 0.2f * float(k) }); }
+    const car_damage::Cage built = car_damage::build_cage(pts.data(), pts.size(), { -0.9f, 0.2f, -2.2f }, { 0.9f, 1.4f, 2.2f });
+    // (a at the origin nose -z; b ahead, facing it, 1.1 m to a's right: the footprint across a's nose is x 0.2 .. 0.9)
+    const float off = 1.1f, d = 0.8f;
+    car_damage::Cage a = built, b = built;
+    const glm::mat4 A(1.0f);
+    const glm::mat4 B = glm::translate(glm::mat4(1.0f), glm::vec3(off, 0.0f, -(4.4f - d))) * glm::rotate(glm::mat4(1.0f), 3.14159265f, glm::vec3(0.0f, 1.0f, 0.0f));
+    const float before = car_damage::cage_overlap(a, A, b, B);
+    car_damage::crush_footprint(a, { 0.0f, 0.0f, -1.0f }, { 1.0f, 0.0f, 0.0f }, off - 0.9f, 0.9f, 0.3f, d);      // (each by the overlap at its own corner in the footprint: a face is straight between two corners, the two slanted faces then clear each other)
+    // (b's frame is turned half round about its own middle: world x 0.2 .. 0.9 is its x 0.9 .. 0.2 - the same span)
+    car_damage::crush_footprint(b, { 0.0f, 0.0f, -1.0f }, { 1.0f, 0.0f, 0.0f }, off - 0.9f, 0.9f, 0.3f, d);
+    const float after = car_damage::cage_overlap(a, A, b, B);
+    float far = 0.0f;
+    for (size_t i = 0; i < a.pos.size(); ++i) if (a.rest[i].x < off - 0.9f - 0.3f) far = std::max(far, glm::distance(a.pos[i], a.rest[i]));
+    std::printf("[crash9] offset cages %.1f m in: overlap %.3f m, crushed on the footprint: %.3f m; the far side moved %.3f m\n", double(d), double(before), double(after), double(far));
+    CHECK(before > 0.2f);
+    CHECK(after < 0.03f);
+    CHECK(far == 0.0f);
+}

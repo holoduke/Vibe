@@ -369,6 +369,26 @@ float toe(const Cage& c, glm::vec3 wheel) {
     return std::clamp(0.3f * a, -0.035f, 0.035f);
 }
 
+bool crush_footprint(Cage& c, glm::vec3 n_out, glm::vec3 t, float u0, float u1, float taper, float depth) {
+    if (!c.valid() || !(depth > 0.0f) || !(u1 > u0) || glm::dot(n_out, n_out) < 0.5f || glm::dot(t, t) < 0.5f) return false;
+    const glm::vec3 n = glm::normalize(n_out), tt = glm::normalize(t);
+    float face = -1e9f;
+    for (const glm::vec3& r : c.rest) face = std::max(face, glm::dot(r, n));
+    bool moved = false;
+    for (size_t i = 0; i < c.pos.size(); ++i) {
+        const float u = glm::dot(c.rest[i], tt);
+        const float d = u < u0 ? u0 - u : (u > u1 ? u - u1 : 0.0f);
+        const float f = std::clamp(1.0f - (d - 0.15f) / std::max(taper, 1e-3f), 0.0f, 1.0f);      // (whole 0.15 m beyond the footprint, as the physics - cage_car.cpp kFlat)
+        if (f <= 0.0f) continue;
+        const float lim = face - depth * f, pr = glm::dot(c.pos[i], n);
+        if (pr <= lim) continue;
+        c.pos[i] -= n * (pr - lim); moved = true;
+    }
+    if (moved)
+        for (Beam& b : c.beams) b.rest = std::clamp(glm::distance(c.pos[b.a], c.pos[b.b]), 0.5f * b.rest0, 1.5f * b.rest0);
+    return moved;
+}
+
 bool crush_plane(Cage& c, glm::vec3 n_out, glm::vec3 at, float depth, float reach) {
     if (!c.valid() || !(depth > 0.0f) || glm::dot(n_out, n_out) < 0.5f) return false;
     const glm::vec3 n = glm::normalize(n_out);

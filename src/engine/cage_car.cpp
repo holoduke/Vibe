@@ -647,7 +647,7 @@ void Car::step(float dt, World& world) {
         P->contacts = 0; for (const CContact& k : cc_) if (k.dyn == int(o)) ++P->contacts;
         P->crushed = B.crushed; P->unload = B.unload;
         P->tilt = B.tilt;
-        P->crush_a = B.pc.a; P->crush_b = B.pc.b; P->overlap = std::max(P->overlap, B.overlap); P->roll_contact = B.roll_contact; P->roll_trip = B.roll_trip; P->roll_kerb = B.roll_kerb;
+        P->crush_a = B.pc.a; P->crush_b = B.pc.b; P->overlap = std::max(P->overlap, B.overlap); P->fp0 = B.fp0; P->fp1 = B.fp1; P->roll_contact = B.roll_contact; P->roll_trip = B.roll_trip; P->roll_kerb = B.roll_kerb;
         {   // (round 6: where the contact on it is, and its way into it)
             glm::vec3 a(0.0f), n(0.0f); int c = 0;
             for (const CContact& k : cc_) if (k.dyn == int(o)) { a += other_q(k); n -= k.n; ++c; }
@@ -707,7 +707,10 @@ glm::vec3 Car::other_q(const CContact& c) const {
 //    lifts the cage alone). No cap: what the zones could not take goes into the two bodies' motion - never into overlap.
 // (the whole face that met the other car: the hard contact allows its crush on the other's WHOLE face, so the drawn crush must be as wide -
 //  1.1 m across of the touch left the low roadster's corners whole and the drawn cars 0.4 m in each other while the physics had none)
-static constexpr float kCrushReach = 3.0f;
+static constexpr float kCrushReach = 3.0f;      // (round 8; round 9: the footprint instead - kTaper)
+static constexpr float kTaper = 0.3f;           // (round 9: beyond the footprint the crush runs out over this, m)
+static constexpr float kFlat = 0.15f;            // (round 9: the footprint's crush is whole this far beyond its edge)
+static constexpr bool kFaceSamples = false;      // (round 9: points across the front face between its corners, held too - tried: they pushed the corner nodes 1.2 m in and lost momentum (a 30 km/h head-on 25 %); off)
 void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
     (void)h;
     if (others_.empty()) return;
@@ -720,19 +723,28 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
         // (where the two touch: the contacts on it)
         glm::vec3 cent(0.0f); int nc = 0;
         for (const CContact& k : cc_) if (k.dyn == int(o)) { cent += other_q(k); ++nc; }
-        // -- the cage's own crush into its nodes
-        if (!off && B.da > 1e-5f && nc > 0) {
-            cent /= float(nc);
-            const glm::vec3 n = glm::normalize(glm::vec3(B.axis.x, 0.0f, B.axis.z));
-            float fmax = -1e9f;
-            auto across = [&](glm::vec3 p) { const glm::vec3 d = p - cent; return glm::length(d - n * glm::dot(d, n)); };
-            for (size_t i = 0; i < ns_; ++i) if (across(x_[i]) < kCrushReach) fmax = std::max(fmax, glm::dot(x_[i], n));
-            const float plane = fmax - B.da;
+        // -- ROUND 9: THE CRUSH FOLLOWS THE CONTACT. Across the face (t, level, square to the crash's way) the two cars overlap only over
+        //    [u0, u1] - the footprint: there each car is crushed by its whole share, beyond it the crush tapers to nothing over kTaper (the
+        //    metal pulled along, the bumper beam bending between its mounts), and the far side stays as built. Round 8 crushed the whole
+        //    face, also where nothing struck it.
+        const glm::vec3 n = glm::normalize(glm::vec3(B.axis.x, 0.0f, B.axis.z)), t(-n.z, 0.0f, n.x);
+        float cmin = 1e9f, cmax = -1e9f;
+        for (size_t i = 0; i < ns_; ++i) { const float u = glm::dot(x_[i], t); cmin = std::min(cmin, u); cmax = std::max(cmax, u); }
+        const float pu = glm::dot(oc_[o], t), ph = std::abs(B.half_w * glm::dot(ax, t)) + std::abs(B.half_l * glm::dot(az, t));
+        const float u0 = std::max(cmin, pu - ph), u1 = std::min(cmax, pu + ph);
+        auto fu = [&](float u) { if (u1 <= u0) return 0.0f; const float d = u < u0 ? u0 - u : (u > u1 ? u - u1 : 0.0f); return std::clamp(1.0f - (d - kFlat) / kTaper, 0.0f, 1.0f); };      // (whole over the footprint and kFlat beyond it - a corner that sticks out a hand's width past the other car is crushed with it: the cage has corners only, the face is straight between them), then tapering
+        if (u1 > u0) { B.fp0 = oc_[o] + t * (u0 - pu) + org_; B.fp1 = oc_[o] + t * (u1 - pu) + org_; }
+        if (!off && B.da > 1e-6f && B.pc.a > 1e-4f && nc > 0 && u1 > u0) {      // (only while it is crushed further - where it is struck NOW: turning after the blow, the footprint swept the whole face)
+            // (the cage as built, where it stands now: its face along n - the crush is counted from it, per point by its place across)
+            // (as round 8: from the front as it is now, by this substep's share - counted from the face as built, the fitted frame moved with the crush and the zone came out half as deep and twice as hard)
+            float face = -1e9f;
+            for (size_t i = 0; i < ns_; ++i) face = std::max(face, glm::dot(x_[i], n));
             bool moved = false;
             for (size_t i = 0; i < ns_; ++i) {
+                const float lim = face - B.da * fu(glm::dot(x_[i], t));
                 const float pr = glm::dot(x_[i], n);
-                if (pr <= plane || across(x_[i]) >= kCrushReach) continue;
-                const glm::vec3 d = n * (pr - plane);
+                if (pr <= lim) continue;
+                const glm::vec3 d = n * (pr - lim);
                 x_[i] -= d; xp[i] -= d; moved = true;
                 over_[i] += glm::length(d);
             }
@@ -756,16 +768,42 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
         for (int it = 0; it < 4; ++it) {      // (three passes that push out, a fourth that only measures what is left)
             const bool apply = !off && it < 3;      // (VIBE_CRASH_SOFT: measured, not held)
             worst = 0.0f;
-            for (size_t i = 0; i < ns_; ++i) {
-                const glm::vec3 r = x_[i] - oc_[o];
-                const float ly = x_[i].y - ground;
+            // (the points held: every shell node, and - round 9 - points ACROSS its front face between its front corners: the face between
+            //  two corners is a straight line in the drawn car too, and in an offset hit the other's corner met it there, between the nodes)
+            struct Pt { size_t a, b; float s; };
+            static thread_local std::vector<Pt> pts;
+            pts.clear();
+            for (size_t i = 0; i < ns_; ++i) pts.push_back({ i, i, 0.0f });
+            if (kFaceSamples) {
+                // (its front corners: on each side across, the two points furthest along the crash's way - low and high)
+                size_t fl[2] = { 0, 0 }, fr[2] = { 0, 0 }; float bl[2] = { -1e9f, -1e9f }, br[2] = { -1e9f, -1e9f };
+                const float um = 0.5f * (cmin + cmax);
+                for (size_t i = 0; i < ns_; ++i) {
+                    const float pr = glm::dot(x_[i], n);
+                    size_t* idx = glm::dot(x_[i], t) < um ? fl : fr; float* bb = glm::dot(x_[i], t) < um ? bl : br;
+                    if (pr > bb[0]) { bb[1] = bb[0]; idx[1] = idx[0]; bb[0] = pr; idx[0] = i; } else if (pr > bb[1]) { bb[1] = pr; idx[1] = i; }
+                }
+                for (int k = 0; k < 2; ++k) {
+                    const size_t L = x_[fl[0]].y < x_[fl[1]].y ? (k == 0 ? fl[0] : fl[1]) : (k == 0 ? fl[1] : fl[0]);
+                    const size_t R = x_[fr[0]].y < x_[fr[1]].y ? (k == 0 ? fr[0] : fr[1]) : (k == 0 ? fr[1] : fr[0]);
+                    for (float sv : { 0.2f, 0.4f, 0.6f, 0.8f }) pts.push_back({ L, R, sv });
+                }
+            }
+            // (its crushed face in along its width as the drawn one is: straight between its two corners, each crushed by the footprint)
+            const float uL = pu - ph, uR = pu + ph, dL = allow * fu(uL), dR = allow * fu(uR);
+            auto allow_at = [&](float u) { return uR > uL ? glm::mix(dL, dR, std::clamp((u - uL) / (uR - uL), 0.0f, 1.0f)) : allow; };
+            for (const Pt& P : pts) {
+                const glm::vec3 xpnt = glm::mix(x_[P.a], x_[P.b], P.s);
+                const glm::vec3 r = xpnt - oc_[o];
+                const float ly = xpnt.y - ground;
+                const float allow_i = allow_at(glm::dot(xpnt, t));      // (round 9: its crushed face is in only over the footprint, tapering)
                 if (ly < B.y_lo || ly > B.y_hi) continue;
                 float dmin = 1e9f; int fmin = -1;
                 bool inside = true;
                 for (int f = 0; f < 5; ++f) {
                     const float d = f < 4 ? fh[f] - glm::dot(r, fn[f]) : B.y_hi - ly;
                     if (d <= 0.0f) { inside = false; break; }
-                    const float e = d - (f == crushed_face ? allow : 0.0f);
+                    const float e = d - (f == crushed_face ? allow_i : 0.0f);
                     if (e <= 0.0f) { inside = false; break; }      // (in the slab its crush took away: free)
                     if (f == 4 && ly < B.tcar.com_h + kStructOver) continue;      // (out over its top only above its front structure: below it the structure holds - pushed up there, a nose rode right over a car of its height)
                     if (e < dmin) { dmin = e; fmin = f; }
@@ -775,14 +813,16 @@ void Car::crush_and_hold(float h, std::vector<glm::vec3>& xp) {
                 if (!apply) continue;
                 B.touch = true;      // (held by the hard contact is touching: the crush goes on - else an offset corner met a wall at 168 g)
                 const glm::vec3 nf = fn[fmin];
-                const float wn = 1.0f / tied_m(i);
-                float wp = 0.0f; float s = 0.0f;
-                if (fmin < 4) { s = r.z * nf.x - r.x * nf.z; wp = 1.0f / B.mass + s * s / B.inertia; }
+                const float wa = 1.0f - P.s, wb = P.s;
+                const float wn = P.a == P.b ? 1.0f / tied_m(P.a) : wa * wa / tied_m(P.a) + wb * wb / tied_m(P.b);
+                float wp = 0.0f; float sm = 0.0f;
+                if (fmin < 4) { sm = r.z * nf.x - r.x * nf.z; wp = 1.0f / B.mass + sm * sm / B.inertia; }
                 const float lam = dmin / (wn + wp);
-                tie_add(i, nf * (lam * wn), x_);
+                if (P.a == P.b) tie_add(P.a, nf * (lam / tied_m(P.a)), x_);
+                else { tie_add(P.a, nf * (lam * wa / tied_m(P.a)), x_); tie_add(P.b, nf * (lam * wb / tied_m(P.b)), x_); }
                 if (fmin < 4) {
                     const glm::vec3 dc = -nf * (lam / B.mass);
-                    const float dyaw = -lam * s / B.inertia;
+                    const float dyaw = -lam * sm / B.inertia;
                     oc_[o] += dc; B.yaw += dyaw; B.v += dc / std::max(h, 1e-5f); B.w += dyaw / std::max(h, 1e-5f);
                 }
             }

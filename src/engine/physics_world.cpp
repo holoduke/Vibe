@@ -3003,7 +3003,7 @@ void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
         if (q.key == 0) continue;
         CarPush c; c.key = q.key - 1u; c.dv = q.dv; c.dw = q.dw; c.peak = q.peak; c.contacts = q.contacts; c.crushed = q.crushed; c.unload = q.unload;
         c.pitch = q.tilt.pitch; c.roll = q.tilt.roll; c.wp = q.tilt.wp; c.wr = q.tilt.wr; c.lying = q.tilt.lying;
-        c.crush_a = q.crush_a; c.crush_b = q.crush_b; c.at = q.at; c.n_in = q.n_in; c.overlap = q.overlap; c.roll_contact = q.roll_contact; c.roll_trip = q.roll_trip; c.roll_kerb = q.roll_kerb;
+        c.crush_a = q.crush_a; c.crush_b = q.crush_b; c.at = q.at; c.n_in = q.n_in; c.overlap = q.overlap; c.fp0 = q.fp0; c.fp1 = q.fp1; c.roll_contact = q.roll_contact; c.roll_trip = q.roll_trip; c.roll_kerb = q.roll_kerb;
         const auto it = vehicle_->dyn.find(c.key);
         if (it != vehicle_->dyn.end()) c.zone = it->second.b.crush_end_m;
         if (it != vehicle_->dyn.end()) c.body = glm::translate(glm::mat4(1.0f), q.com) * glm::rotate(glm::mat4(1.0f), q.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -it->second.com0) * it->second.B0;
