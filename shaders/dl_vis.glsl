@@ -70,7 +70,7 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 world_pos, vec3 N, int 
     // looked like surface texture to it, so the 1-2 sample shadows
     // came out as a blocky speckle (spiky penumbra edges) that never
     // converged. Per-pixel, per-frame seed there.
-    if ((scene.rt_flags.x & 2) != 0)
+    if ((scene.rt_flags.x & 2) != 0 && (pfx || foliage || cam_dist < 24.0))
         seed_stable = uvec3(uint(fragc.x), uint(fragc.y), uint(scene.rt_flags.w));
     else {
         // World-anchored noise seed for shadow / AO jitter. A screen-pixel

@@ -6,7 +6,7 @@
 
 namespace vibe::vegrt {
 
-// Keep a wider disc than the ray scene. Any 650 m pick within 96 m of
+// Keep a wider disc than the ray scene. Any 940 m pick within 96 m of
 // the centre is a subset, with a metre of slack for float roundoff.
 // Retain source order so distance ties and the capped selection are stable.
 class Candidates {
@@ -17,7 +17,7 @@ class Candidates {
     bool valid_ = false;
     std::vector<Point> nearby_;
 public:
-    static constexpr float radius = 650.f;
+    static constexpr float radius = 940.f;
     bool covers(float x, float z) const {
         constexpr float outer = radius + travel + 1.f;
         const float dx = x - x_, dz = z - z_;

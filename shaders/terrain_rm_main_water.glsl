@@ -623,6 +623,25 @@
                     foam_B *= 1.0 - 0.75 * st_k;        // (a steep chute: its white is the strands, below)
                     wt_dbg3 = RMDBG(67108864) ? vec3(fract(q0.x * 0.08), fract(q0.y * 0.45), T) : vec3(foam_B, wt_in_stream ? 0.15 : 0.0, foam_s);
                     wt_riv_foam = riv_k * max(foam_s, foam_B) * (1.0 - wt_sw_dev);
+
+                    // Cross-current facets. Both phases travel with the flow map, so
+                    // the ripples follow bends and advect through the phase wrap.
+                    float rippleVis = riv_k * (1.0 - smoothstep(0.035, 0.145, t_water * 2.0 * scene.viewport.w))
+                                      * smoothstep(0.015, 0.22, wt_depth) * (1.0 - wt_glass);
+                    if (rippleVis > 0.005) {
+                        float run = smoothstep(0.25, 2.6, wt_riv_speed);
+                        float roll = max(run, smoothstep(0.05, 0.65, wt_sl) * wt_sk);
+                        vec2 phase = vec2(q0.x, q1.x) * 11.3 + vec2(q0.y, q1.y) * 3.8 + vec2(s0,s1) * 6.5;
+                        vec2 crossPhase = vec2(q0.x,q1.x) * 5.7 - vec2(q0.y,q1.y) * 8.6 + vec2(s0,s1) * 4.1;
+                        vec2 facets = cos(phase) + 0.52 * cos(crossPhase);
+                        float lip = dot(facets, vec2(w0,w1));
+                        float energy = rippleVis * mix(0.009, 0.072, roll) * (1.0 - 0.75 * wt_calm);
+                        vec2 bend = energy * (ax * lip + ay * dot(sin(crossPhase),vec2(w0,w1)) * 0.53);
+                        wnor = normalize(wnor + vec3(bend.x, 0.0, bend.y));
+                        // Air entrainment only at broken crests, never a uniform film.
+                        float crest = smoothstep(0.56, 1.40, lip) * smoothstep(0.38, 0.76, T);
+                        wt_riv_foam = max(wt_riv_foam, crest * rippleVis * min(1.0, wt_riv_B * 2.6) * (1.0-wt_sw_dev));
+                    }
                     // FLOW LINES (2026-11-28, the owner: "more streaks in fast pacing water so the movement
                     // becomes nicer", as the reference game): fast water draws out the bubbles and the
                     // froth on it into long thin threads along the current, and its surface is grooved
@@ -649,7 +668,7 @@
                             // laid on the normal along the course's across direction
                             float d0 = 7.0 * pow(l0, 6.0) * (-sign(2.0 * r0.x - 1.0) * 2.0) * r0.z * 3.4;
                             float d1 = 7.0 * pow(l1, 6.0) * (-sign(2.0 * r1.x - 1.0) * 2.0) * r1.z * 3.4;
-                            float dh = (d0 * w0 + d1 * w1) * 0.025 * fsp * lgrv * mix(0.5, 1.0, brk);
+                            float dh = clamp(d0 * w0 + d1 * w1, -8.0, 8.0) * 0.017 * fsp * lgrv * mix(0.5, 1.0, brk);
                             vec2  g = ay * dh;
                             wnor = normalize(vec3(wnor.x - g.x, wnor.y, wnor.z - g.y));
                         }
@@ -1802,7 +1821,8 @@
         // (fast water - the stream's too - is churned: cloudier, paler, less to see through, and the drifting
         //  cloud inside it shows the current under the surface; slow water stays clear)
         float wt_fast = smoothstep(0.5, 2.2, wt_riv_speed) * wt_riv_k;
-        wt_sig *= 1.0 + 1.4 * wt_fast;
+        // Velocity alone is not turbidity. Keep the bed visible in clear, fast shallows.
+                wt_sig *= 1.0 + wt_fast * mix(0.30, 1.35, smoothstep(0.035,0.36,wt_riv_B)) - 0.18 * wt_riv_k * (1.0 - wt_fast);
         wt_alb = mix(wt_alb, min(wt_alb * 1.5 + vec3(0.015, 0.025, 0.02), vec3(0.9)), 0.4 * wt_fast);
         // (the drifting cloud inside: paler where there is silt and bubbles, and the bed hidden behind it in
         //  streaks - in clear water the albedo alone showed too little of it, 2026-11-29)
@@ -1968,7 +1988,7 @@
             // at a 2 m depth, ~95 % by 6 m.
             float absorp = 0.5;
             absorp = mix(absorp, wt_murk.w, wt_riv_k) * (1.0 + 2.0 * wt_riv_B);      // (running water: its murk, thicker where it runs white)
-            absorp *= 1.0 + 2.2 * smoothstep(0.5, 2.2, wt_riv_speed) * wt_riv_k;      // (fast water: churned, cloudier)
+            absorp *= 1.0 + mix(0.38,1.9,smoothstep(0.035,0.36,wt_riv_B)) * smoothstep(0.5, 2.2, wt_riv_speed) * wt_riv_k;      // (fast water: churned, cloudier)
 #else /* VIBE_WATER */
             // Two decoupled controls:
             //   trans_amt (Transparency slider) = master see-through

@@ -882,6 +882,17 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
     // 650 m, or the furthest tree kept when there are more than `cap`. Over the last 18 % toward it
     // a tree's shape in the ray scene shrinks to nothing (rt.cpp reads the 6 bits): its shadow
     // dwindles as the camera leaves instead of going at once.
+    // Keep the ray budget fixed. Past the near field reserve it for trees
+    // whose crowns can resolve from the air. Fade short plants before culling.
+    constexpr float bush_limit = 430.f;
+    auto short_plant = [&](uint32_t i) {
+        const auto& v = veg_inst_cpu_[i];
+        const size_t a = size_t(v.rot_arch_phase.y + .5f);
+        return a < veg_arch_.size() && veg_arch_[a].height * v.pos_scale.w < 3.5f;
+    };
+    cand.erase(std::remove_if(cand.begin(), cand.end(), [&](const auto& c) {
+        return c.first > bush_limit*bush_limit && short_plant(c.second);
+    }), cand.end());
     float rim2 = R * R;
     if (cand.size() > cap) {
         std::nth_element(cand.begin(), cand.begin() + cap, cand.end());
@@ -925,7 +936,8 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
             if (veglod::hook_force_lod() >= 0) lvl = uint32_t(std::min(veglod::hook_force_lod(), 3));
         }
         // (bits 24 .. 29: how far the shape has shrunk toward the rim, 0 whole .. 63 gone)
-        const uint32_t shrink = veglod::hook_no_fade() ? 0u : uint32_t(std::clamp(veglod::smoothstep(0.82f * rim, rim, std::sqrt(c.first)) * 63.0f, 0.0f, 63.0f));
+        const float limit = short_plant(c.second) ? std::min(bush_limit,rim) : rim;
+        const uint32_t shrink = veglod::hook_no_fade() ? 0u : uint32_t(std::clamp(veglod::smoothstep(0.81f * limit, limit, std::sqrt(c.first)) * 63.0f, 0.0f, 63.0f));
         if (shrink >= 62u) continue;
         out.push_back(c.second | (shrink << 24) | (lvl << 30));
     }

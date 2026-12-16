@@ -139,7 +139,7 @@
     // the whole slope, darker sky fill on one side. Near (under 3 - 10 m) it counts in full whichever
     // way the ground faces; ground facing the sun keeps it to 10 - 40 m. Blocker distance unknown
     // (low-resolution pass, cached far ground): as before.
-    float rm_canopy = dyn_shadow;
+    float rm_canopy = dyn_shadow * (1.0-smoothstep(0.70,0.98,self_shadow));
     if (!lo_ok && g_rm_block_t >= 0.0) {
         float f_sun = smoothstep(-0.05, 0.15, dif_macro);
         rm_canopy *= 1.0 - smoothstep(mix(3.0, 10.0, f_sun), mix(10.0, 40.0, f_sun), g_rm_block_t);
@@ -176,7 +176,7 @@
         float cs_len = max(mix(0.2, 1.2, abs(nor.y)), min(t * 0.03, 8.0));
         vec2  cs_uv;
         float cs_occ = contact_shadow(u_prepass_depth, pos + nor * clamp(t * 0.002, 0.005, 0.5), sunDir, cs_len,
-                                      rmRand(uvec3(gl_FragCoord.xy, uint(scene.rt_flags.w) & 63u) + uvec3(0u, 211u, 7u)), cs_uv);
+                                      0.35 + 0.30 * rmRand(uvec3(ivec3(floor(pos*20.0))) + uvec3(0u, 211u, 7u)), cs_uv);
         shadow = 1.0 - (1.0 - shadow) * (1.0 - cs_occ * 0.85 * clamp(scene.rt_params.w, 0.0, 1.0));
         dbg_sh_cs = cs_occ;
     }

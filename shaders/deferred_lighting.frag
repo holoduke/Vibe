@@ -2138,7 +2138,7 @@ void dl_main(ivec2 frag, float z_buf) {
         scene.rt_params.w > 1e-3) {
         float cs_len = max(mix(0.2, 1.2, abs(Ng.y)), min(cam_dist * 0.03, 8.0));
         vec3  cs_p = wp_safe + Ng * clamp(cam_dist * 0.002, 0.005, 0.5);
-        float cs_j = ign(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 5.588238));
+        float cs_j = 0.35 + 0.30 * ign(floor(world_pos.xz * 20.0) + floor(world_pos.y * 20.0));
         vec2  cs_uv;
         float cs_occ;
         if (person_px > 4.0 && cam_dist < 16.0) {

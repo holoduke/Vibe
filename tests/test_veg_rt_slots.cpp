@@ -106,7 +106,7 @@ TEST_CASE("A recycled tree only inherits its own level", "[tlas]") {
 
 TEST_CASE("Buffered vegetation picks match an ordered full scan", "[tlas]") {
     struct Point { float x, z, w; };
-    std::vector<Point> trees{{650,0,1},{649.99f,0,1},{745.99f,0,1},{746,0,1},{0,0,0},{-750,0,1}};
+    std::vector<Point> trees{{940,0,1},{939.99f,0,1},{1035.99f,0,1},{1036,0,1},{0,0,0},{-1040,0,1},{800,0,1}};
     for (int i = 0; i < 30000; ++i)
         trees.push_back({float((i * 37) % 2301 - 1150), float((i * 53) % 2047 - 1023), float(i % 3)});
     Candidates cache;
@@ -116,7 +116,7 @@ TEST_CASE("Buffered vegetation picks match an ordered full scan", "[tlas]") {
         for (uint32_t i = 0; i < trees.size(); ++i) {
             const auto& p = trees[i];
             float dx = p.x - x, dz = p.z - z, d = dx * dx + dz * dz;
-            if (p.w > 0 && d < 650.f * 650.f) expected.emplace_back(d, i);
+            if (p.w > 0 && d < 940.f * 940.f) expected.emplace_back(d, i);
         }
         const bool rebuilt = cache.collect(x, z, uint32_t(trees.size()), dirty,
             [&](uint32_t i) { return trees[i]; }, picked);

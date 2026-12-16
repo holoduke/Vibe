@@ -41,11 +41,13 @@ float wx_streams(vec3 wp, vec3 N, float t, float px, out vec3 tilt) {
     float x = u / sp + wob;
     float id = floor(x);
     float h1 = wx_h12(vec2(id, 3.1)), h2 = wx_h12(vec2(id, 7.7)), h3 = wx_h12(vec2(id, 11.3));
-    float on = step(h1, 0.25 + 0.55 * R);
+    float on = 1.0 - smoothstep(0.18 + 0.55 * R, 0.32 + 0.55 * R, h1);
     float f = fract(x) - 0.5 - (h2 - 0.5) * 0.5;
     float w = (0.035 + 0.05 * h3) * (0.7 + 0.6 * R) / sp;   // half width, in cells
     float seg = smoothstep(0.15, 0.45, 0.5 + 0.5 * sin(v * (0.25 + 0.2 * h2) + id * 2.3));
-    float pulse = 0.65 + 0.35 * smoothstep(0.55, 1.0, fract(v * 0.8 - t * (1.2 + 0.8 * h3) + h1 * 5.0));
+    // Film velocity grows with gravity along the surface and rainfall.
+    float speed = sqrt(9.81 * s * (0.04 + 0.14 * R)) * (0.72 + 0.54 * h3);
+    float pulse = 0.64 + 0.36 * smoothstep(-0.4, 0.94, sin((v - t * speed) * 4.8 + h1 * 5.0));
     float pxc = px / sp;                                      // a pixel, in cells
     float far_k = smoothstep(0.5 * w, 2.0 * w, pxc);          // 1: the stream is under a pixel
     float prof = 1.0 - smoothstep(w * 0.45 + 0.5 * pxc, w + 0.5 * pxc, abs(f));

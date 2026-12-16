@@ -244,7 +244,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         // ...except under DLSS Ray Reconstruction (rt_flags.x bit 1): a
         // temporal denoiser needs noise that changes every frame; the
         // frozen grain read as texture and stayed as a blocky speckle.
-        if ((scene.rt_flags.x & 2) != 0) seed_base = uvec3(gl_FragCoord.xy, scene.rt_flags.w);
+        if ((scene.rt_flags.x & 2) != 0 && cam_dist_pos < 38.0) seed_base = uvec3(gl_FragCoord.xy, scene.rt_flags.w);
 #else /* VIBE_WATER */
         uvec3 seed_base = uvec3(gl_FragCoord.xy, scene.rt_flags.w);
 #endif /* VIBE_WATER */
@@ -340,7 +340,8 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         float far_sh;
         if (far_v >= 0.0) far_sh = (1.0 - far_v) * scene.rt_params.w * far_w;
         else {
-        vec3  fo = pos + nor * (0.15 + cam_dist_pos * 0.002) + sunDir * (0.3 + cam_dist_pos * 0.002);
+        // Grain on a material must not jitter the ray origin across the silhouette.
+            vec3  fo = pos + vec3(0.0, min(0.48, 0.09 + cam_dist_pos * 0.0009), 0.0) + sunDir * (0.18 + cam_dist_pos * 0.001);
         int leafMode=(scene.rt_flags.x >> 2) & 3;
         g_rq_leaf_solid = adaptive_leaves() && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
         // (the nearest hit, not the first found: its distance tells a canopy from a far crag - g_rm_block_t)
@@ -361,7 +362,9 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
             vec2 v = subgroupQuadSwapVertical(sample_here);
             vec2 w = 1.0 - smoothstep(vec2(0.005), vec2(0.03),
                                      abs(vec2(h.y, v.y) / cam_dist_pos - 1.0));
-            far_sh = (2.0 * far_sh + dot(w, vec2(h.x, v.x))) / (2.0 + w.x + w.y);
+            vec2 diag = subgroupQuadSwapDiagonal(sample_here);
+                float dw = 0.7 * (1.0 - smoothstep(0.005,0.03,abs(diag.y/cam_dist_pos-1.0)));
+                far_sh = (1.4 * far_sh + dot(w, vec2(h.x, v.x)) + dw*diag.x) / (1.4 + w.x + w.y + dw);
         }
 #endif
         dyn_shadow = mix(far_sh, dyn_shadow, rt_lod_t);

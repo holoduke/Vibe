@@ -291,6 +291,26 @@ void main() {
         world.xz += wd * (s * 0.06 * scale * plant_sway * plant_sway);
         world.y  -= abs(s) * 0.015 * scale * plant_sway;
     }
+    // Broadleaf herbs and flowers use the same persistent, height-gated
+    // footprint field as blades. Keep roots anchored and shorten as they bend.
+    if (!tuft && !debris && !sea && !carpet && pc.grass_params.y > 0.5 &&
+        pc.emissive.w > 0.5 && dist < 48.0 && int(inUv.x+0.5) != 9) {
+        vec2 uv = (base.xz - pc.emissive.xy)*pc.emissive.z;
+        if (all(greaterThan(uv,vec2(0))) && all(lessThan(uv,vec2(1)))) {
+            vec4 trail = textureLod(u_trail,uv,0.0);
+            if (trail.w > 0.002) {
+                vec2 span = textureLod(u_trail_h,uv,0.0).xy;
+                if (base.y > span.x-1.0 && base.y < span.y+0.2) {
+                    vec2 dir = trail.xy / max(length(trail.xy),0.001);
+                    float h = max(0.0, world.y-base.y);
+                    float angle = clamp(trail.w,0.0,1.0)*1.23 * smoothstep(0.0,0.16,h);
+                    world.xz += dir*(h*sin(angle));
+                    world.y -= h*(1.0-cos(angle));
+                    wnormal = normalize(wnormal + vec3(dir.x,0.0,dir.y)*sin(angle)*0.45);
+                }
+            }
+        }
+    }
     vUv = carpet ? vec2(40.0, sc_h) : inUv;
 
     gl_Position = pc.mvp * vec4(world, 1.0);

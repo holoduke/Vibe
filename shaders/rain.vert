@@ -95,10 +95,10 @@ void main() {
         else       a = (1.0 - smoothstep(7.5, 10.0, dist)) * smoothstep(0.6, 1.2, dist);
         if (a <= 0.0) { degenerate(); return; }
         // the streak: as long as the drop falls in the exposure; at least a pixel wide (fainter when thinner)
-        float len = length(fall) * spd * pc.tex_params.y;
-        float wd0 = snow ? 0.013 : far_l ? 0.0085 : 0.007;
-        float wd = max(wd0, dist * px * 1.05);
-        a *= clamp((snow ? 0.007 : wd0) / wd, far_l ? 0.45 : 0.30, 1.0) * (snow ? 1.0 : far_l ? 0.9 : 0.45);
+        float len = length(fall) * spd * pc.tex_params.y * (snow ? 1.0 : mix(0.50,0.83,b.y));
+        float wd0 = snow ? 0.013 : mix(0.0011,0.0031,b.x) * (far_l ? 1.4 : 1.0);
+        float wd = max(wd0, dist * px * (snow ? 1.05 : 0.70));
+        a *= clamp((snow ? 0.007 : wd0) / wd, snow ? (far_l ? 0.45 : 0.30) : (far_l ? 0.19 : 0.16), 1.0) * (snow ? 1.0 : far_l ? 0.9 : 0.45);
         vec3 side = normalize(cross(fdir, eye - p)) * wd;
         vec3 p0 = p - fdir * len;
         bool tail = (c4 == 0 || c4 == 1);

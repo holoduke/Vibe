@@ -744,7 +744,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         float f = 1.0 - clamp(max(d2 - P_FADE2.x * range, 0.0) / max((P_FADE2.y - P_FADE2.x) * range, 0.01), 0.0, 1.0);
         size *= inversesqrt(max(P_FADE.z + (1.0 - P_FADE.z) * f * f, 0.05));
     }
-    float pop_fade = tri >= P_FADE.z ? smoothstep(0.2, 0.4, fade) : 1.0;
+    float pop_fade = tri >= P_FADE.z ? smoothstep(0.04, 0.68, fade) : 1.0;
     float hgt = kFlHeight[slot];
     // the projected-size cut (main's FADE, NOT POP)
     if (P_PIX.y > 0.0) {
@@ -769,8 +769,8 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
         if (omode == 1 && occluded(c, r)) return;
         if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
-    float band = P_SHAPE.w * range;
-    float fout = band > 0.0 ? 1.0 - clamp((d3 - (range - band)) / band, 0.0, 1.0) : 1.0;
+    float band = max(0.22, P_SHAPE.w) * range;
+    float fout = band > 0.0 ? 1.0 - smoothstep(range-band,range,d3) : 1.0;
     float fbyte = floor(255.0 * fout * nf_edge * pop_fade + 0.5);
     if (fbyte < 1.0) return;
     // ---- the record ----
@@ -1239,7 +1239,7 @@ void main() {
     // own PCG hash (h_sqrt(f) was the same in every cell). The same for the thinning's last fifth below.
     const bool soft = P_PICK.w > 0.5 && P_CAP.w < 2.5;      // (not the debris: it has no dissolve)
     float pop_fade = 1.0;
-    if (soft && P_FADE.z > 0.0 && tri >= P_FADE.z) pop_fade = smoothstep(0.2, 0.4, fade);
+    if (soft && P_FADE.z > 0.0 && tri >= P_FADE.z) pop_fade = smoothstep(0.04, 0.68, fade);
     // (the far ring: the limit rises from the near kind's at its fade-in to P_FAR.w times it by 2.5 times that distance -
     //  fewer, larger clumps further out, each instance being what costs there; the same cover: veg_lod.h far_turf_limit)
     float pixel_share = 1.0;
@@ -1280,8 +1280,8 @@ void main() {
     if (dkind == 5 && sand_ground(xz) > 0.3) return;                  // (no litter out in the white sandstone country)
     // The dissolve over the last stretch of the range (those that kept their size to the end).
     // (the game's placed grass has none: its fade byte is always 255, it shrinks away - step 2)
-    float band  = P_SHAPE.w * range;
-    float fout  = band > 0.0 ? 1.0 - clamp((d3 - (range - band)) / band, 0.0, 1.0) : 1.0;
+    float band  = (soft ? max(0.22, P_SHAPE.w) : P_SHAPE.w) * range;
+    float fout  = band > 0.0 ? 1.0 - smoothstep(range-band,range,d3) : 1.0;
     // (a far ring dissolves IN over the band where the near kind dissolves out: the two add up to the same cover)
     if (far_ring) fout *= clamp((d3 - P_FAR.y) / (P_FAR.z - P_FAR.y), 0.0, 1.0);
     fout *= nf_edge;
