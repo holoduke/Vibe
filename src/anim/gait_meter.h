@@ -20,6 +20,10 @@ namespace vibe::anim::gait {
 struct Metrics {
     int   frames = 0;
     float speed = 0.0f;                                  // mean ground speed, m/s
+    int slide_pairs = 0, conflicts = 0, claims = 0, peak_side = -1, peak_clip = -1;
+    float peak_time = 0, peak_clip_time = 0, peak_ground_delta = 0;
+    float heel_speed = 0, toe_speed = 0;
+    int heel_pairs = 0, toe_pairs = 0;
     float slide = 0.0f, slide_worst = 0.0f, planted = 0.0f;   // cm/s, cm/s, % of foot-frames (gait_metrics.h FootSlide)
     float hip_rms = 0.0f, hip_p2p = 0.0f;                // cm (Wobble)
     float switches_ps = 0.0f, flips_ps = 0.0f;           // (Rate)
@@ -59,6 +63,7 @@ public:
         neck_ = sk.find("Neck");
         head_ = sk.find("Head");
         arm_[0] = sk.find("LeftArm"); arm_[1] = sk.find("RightArm");
+        toe_[0] = sk.find("LeftToeBase"); toe_[1] = sk.find("RightToeBase");
         foot_[0] = sk.find("LeftFoot"); foot_[1] = sk.find("RightFoot");
         up_[0] = sk.find("LeftUpLeg"); up_[1] = sk.find("RightUpLeg");
         lo_[0] = sk.find("LeftLeg"); lo_[1] = sk.find("RightLeg");
@@ -114,7 +119,32 @@ public:
             if (foot_[k] < 0) continue;
             const glm::vec3 p = to_world(glm::vec3(model[size_t(foot_[k])][3]));
             const double before = R_.slide.sum;
-            R_.slide.add(k, p, ground ? ground(gu, p.x, p.z) : feet.y, g.contact[k], dt);
+            auto floor = [&](glm::vec3 q) { return ground ? ground(gu,q.x,q.z) : feet.y; };
+            const float y = floor(p), previous_ground = R_.slide.g_plant[k];
+            const float peak = R_.slide.worst;
+            R_.slide.add(k,p,y,g.contact[k],dt);
+            auto& stats = contact_stats_;
+            if (R_.slide.worst > peak) {
+                stats.peak_side=k;
+                stats.peak_clip=g.clip;
+                stats.peak_time=t;
+                stats.peak_clip_time=g.clip_time;
+                stats.peak_ground_delta=y-previous_ground;
+            }
+            if (g.contact[k] && measured_[k] && dt_ok(dt)) {
+                ++stats.claims;
+                if (std::abs(p.y-previous_y_[k]) > .65f*dt ||
+                    p.y-y > R_.slide.low[k]+kPlantBand || p.y-y < -kPlantBand) ++stats.conflicts;
+            }
+            measured_[k]=true;
+            previous_y_[k]=p.y;
+            if (toe_[k]>=0) {
+                const auto toe=to_world(glm::vec3(model[size_t(toe_[k])][3]));
+                // Approximate the back of the sole along the ankle-to-toe axis.
+                const auto heel=p+.32f*(p-toe);
+                heel_.add(k,heel,floor(heel),g.contact[k],dt);
+                toe_slide_.add(k,toe,floor(toe),g.contact[k],dt);
+            }
             last_slide_[k] = float(R_.slide.sum - before);      // (cm/s this frame, 0 unless planted both frames)
         }
         if (hips_ >= 0) R_.hips.add(model[size_t(hips_)][3].x);
@@ -171,9 +201,12 @@ public:
     const Report& report() const { return R_; }
 
     Metrics result() const {
-        Metrics m;
+        Metrics m=contact_stats_;
+        m.heel_speed=heel_.mean_cm_s(); m.toe_speed=toe_slide_.mean_cm_s();
+        m.heel_pairs=heel_.n; m.toe_pairs=toe_slide_.n;
         m.frames = R_.frames;
         m.speed = R_.mean_speed();
+        m.slide_pairs = R_.slide.n;
         m.slide = R_.slide.mean_cm_s(); m.slide_worst = R_.slide.worst; m.planted = R_.slide.planted_pct();
         m.hip_rms = R_.hips.rms_cm(); m.hip_p2p = R_.hips.p2p_cm();
         m.switches_ps = R_.switches.per_s(); m.flips_ps = R_.flips.per_s();
@@ -230,6 +263,11 @@ private:
     double stilt_s_ = 0.0, stilt_max_ = 0.0;
     int    arm_[2] = { -1, -1 };
     int    head_ = -1;
+    int toe_[2]{-1,-1};
+    FootSlide heel_, toe_slide_;
+    Metrics contact_stats_;
+    float previous_y_[2]{};
+    bool measured_[2]{};
     float last_slide_[2] = { 0.0f, 0.0f };
     std::vector<float> pops_;
     std::map<int, int> clips_;

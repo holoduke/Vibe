@@ -55,6 +55,7 @@ struct MatcherInput {
     uint32_t   require_tags = kTagLocomotion;
     uint32_t   exclude_tags = 0;
     float      rate = 1.0f;             // playback rate
+    int        start_support = -1; // loaded leg when stepping out of rest
     bool       force_search = false;    // e.g. after landing
 };
 

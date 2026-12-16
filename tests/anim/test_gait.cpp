@@ -912,3 +912,27 @@ TEST_CASE("An object approach brakes the motion query and preserves an earlier s
     approach_anchor(f,h,.9f,-1.f);
     CHECK(f.stop_in==Catch::Approx(.3f));
 }
+
+TEST_CASE("Gait keeps the support during a reversing start without a bigger swing pop","[anim][gait]") {
+    const auto* set=shipped();
+    if (!set) { WARN("no shipped set"); return; }
+    for (const char* name : {"lab_ramp10","lab_stairs","lab_turn180"}) {
+        const auto* route=gait::find_scenario(name);
+        REQUIRE(route);
+        const auto m=gait::run(*set,*route);
+        INFO(name);
+        CHECK(m.slide_pairs>75);
+        CHECK(m.peak_side>=0);
+        CHECK(m.peak_clip>=0);
+        CHECK(m.claims>=m.conflicts);
+        CHECK(m.heel_pairs>0);
+        CHECK(m.toe_pairs>0);
+        if (std::string(name)=="lab_turn180") {
+            CHECK(m.slide<.6f);
+            CHECK(m.pop_cm<24.f);
+        } else {
+            CHECK(m.slide<(std::string(name)=="lab_ramp10" ? 7.f : 4.f));
+            CHECK(m.pop_cm<18.f);
+        }
+    }
+}

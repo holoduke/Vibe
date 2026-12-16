@@ -122,6 +122,18 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
         if (keepable && (q.exclude_tags & kTagTransition) && (db.range_of(uint32_t(st.frame)).tags & kTagTransition)) cur_cost = 1e30f;   // (leave it)
         st.last_current_cost = keepable ? cur_cost : 0.0f;
         if (best.frame >= 0) {
+            const auto support = [&](int frame, bool mirror) {
+                const int mask=db.info(uint32_t(frame)).contact & 3;
+                return mask==1 ? int(mirror) : mask==2 ? int(!mirror) : -1;
+            };
+            // At rest either mirror is usable for straight starts. Keep the loaded leg.
+            if (in.start_support>=0 && std::abs(request.x)<.12f && request.y<-.3f) {
+                const int leg=support(best.frame,best.mirrored);
+                if (leg>=0 && leg!=in.start_support) {
+                    const auto alternative=db.cost(q,uint32_t(best.frame),!best.mirrored);
+                    if (alternative.cost<=best.cost*1.15f+.03f) best=alternative;
+                }
+            }
             const bool same_place = st.frame >= 0 && best.mirrored == st.mirrored &&
                                     &db.range_of(uint32_t(best.frame)) == &db.range_of(uint32_t(st.frame)) &&
                                     std::abs(best.frame - st.frame) < p.min_hop_frames;
@@ -136,6 +148,13 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
             float keep = p.keep_ratio;
             if (steady_band) keep = std::min(keep, p.steady_keep_ratio);
             if (cruising) keep = std::min(keep, p.run_keep_ratio);
+            // At running speed the plant is short and a late change of
+            // direction is costlier than a mirror switch.
+            if (keepable && !changed && !in.force_search && st.mirrored!=best.mirrored &&
+                ref<2.6f && !(in.require_tags & kTagStrafe)) {
+                const int leg=support(st.frame,st.mirrored);
+                if (leg>=0 && support(best.frame,best.mirrored)!=leg) keep*=.72f;
+            }
             const bool better = !idling && best.cost < cur_cost * keep - p.keep_margin;
             const bool allowed = st.since_switch >= p.min_switch_interval;
             if (!keepable || (better && !same_place && allowed)) {

@@ -161,7 +161,8 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
             // Quicker inhale, longer release. A slow modulation varies the
             // breath length without consuming gesture RNG or drifting in time.
             const float b = std::sin(phase + rest*(.21f*std::sin(phase)+.16f*std::sin(.23f*phase)));
-            const float depth = glm::mix(1.0f, style_.breath_depth, own) * (sitting ? 1.3f : 1.0f);
+            const float depth = glm::mix(1.0f, style_.breath_depth, own) * (sitting ? 1.3f : 1.0f)
+                              * (1.f+.65f*effort_);
             rotate_in_model(rig[Role::Spine2], rot_x(0.012f * w * depth * b));
             const float expansion=own+.45f*rest;
             if (expansion > 0.0f && in.held == HeldItem::None) {
@@ -497,6 +498,16 @@ void CharacterAnimator::look_layer(const CharacterAnimationInput& in, float dt, 
     float ty = 0.0f, tp = 0.0f;
     if (gaze_mode_ == 2) { ty = at_yaw; tp = at_pitch; }
     else if (gaze_mode_ == 1 || gaze_mode_ == 3) { ty = gaze_yaw_t_; tp = gaze_pitch_t_; }
+    // Look through persistent bends. Explicit targets and gestures keep priority.
+    const auto dir=in.future.dir[0];
+    const float bend=in.has_future && moving && !busy && !sitting && !in.has_look_at &&
+        glm::length(dir)>.5f ? std::atan2(dir.x,-dir.y) : 0.f;
+    route_time_=std::abs(bend)>.14f && bend*previous_turn_>0.f && std::abs(bend-previous_turn_)<.4f ?
+        std::min(.3f,route_time_+dt) : 0.f;
+    previous_turn_=bend;
+    const float target=route_time_>.09f ? std::clamp(.48f*bend,-.53f,.53f) : 0.f;
+    route_look_+=(target-route_look_)*(1.f-std::exp(-dt*12.f));
+    if (!busy && !in.has_look_at && moving) ty+=route_look_;
     // (never quite still: a degree or two of drift)
     const float ph = float(in.variation & 15u);
     ty += 0.022f * std::sin(time_ * 0.31f + ph) + 0.012f * std::sin(time_ * 0.73f + 2.0f * ph);

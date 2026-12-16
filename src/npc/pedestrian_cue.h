@@ -19,5 +19,6 @@ struct Cue {
     int16_t peer=-1;
     float shoulder=0.f; // signed proximity, local right positive
     float score=0.f;
+    float bump=0.f, queue=0.f;
 };
 }

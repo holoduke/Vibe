@@ -116,3 +116,13 @@ TEST_CASE("Climb grips stay on supported terrain within reach", "[movement][clim
         CHECK_FALSE(vibe::anim::climb_grip(p,shoulder,.73f,[](glm::vec3){return -2.f;}));
     }
 }
+
+TEST_CASE("A missing surface retains a reliable support sample for one tick only","[movement]") {
+    WalkContact c;
+    auto absent=[](float,float){ return std::numeric_limits<float>::quiet_NaN(); };
+    REQUIRE(c.grounded(true,false,0,.016f,0,.27f,absent));
+    CHECK(c.grounded(false,false,-.1f,.016f,0,.27f,absent));
+    CHECK_FALSE(c.grounded(false,false,-.1f,.016f,0,.27f,absent));
+    CHECK(c.grounded(true,false,0,.016f,0,.27f,absent));
+    CHECK_FALSE(c.grounded(false,true,3,.016f,0,.27f,absent));
+}

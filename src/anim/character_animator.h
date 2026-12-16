@@ -33,6 +33,7 @@
 #include "anim/posture.h"
 #include "anim/locomotion_balance.h"
 #include "anim/runtime.h"
+#include "anim/distant_pose.h"
 #include "anim/seat_extras.h"
 #include "game/physics.h"
 #include "game/traversal.h"
@@ -48,6 +49,7 @@ namespace vibe::anim {
 struct AnimationSet {
     std::unique_ptr<IAnimationRuntime> runtime;
     MotionDatabase                     db;
+    std::unique_ptr<DistantPoseCache> distant = std::make_unique<DistantPoseCache>();
     struct Hand {
         int       finger[4][3], thumb[3];     // index, middle, ring, pinky; -1 if absent
         glm::vec3 a0{0.0f}, n0{0.0f}, b0{0.0f};  // at rest: wrist -> knuckles, out of the palm, a0 x n0
@@ -432,6 +434,9 @@ struct BaseOverride;                     // (anim/mbricks_hook.h)
 struct CharacterAnimationInput {
     game::TraversalPose traversal{};
     float listen_nod=0.f, weather_tuck=0.f;
+    float bump=0.f, queue=0.f, wall[2]{};
+    float stop_in=-1.f;
+    bool share_sample=false;
     float pass_side=0.f, give_way=0.f; // local side of a close pedestrian, braking intent
     float     dt = 0.0f;
     // A BASE POSE FROM ELSEWHERE (2026-12-10, MotionBricks for the player: anim/mbricks_hook.h). On foot only: it takes
@@ -710,6 +715,7 @@ struct CharacterAnimationInput {
 struct AnimDebug {
     float moving_aim[2]{};
     const char* mode = "ground";
+    bool shared_sample=false;
     int   clip = -1;  float clip_time = 0.0f;  bool mirrored = false;
     MotionMatch match;  float current_cost = 0.0f;  bool fallback = false;
     uint32_t searches = 0, switches = 0, flights = 0, invalid_poses = 0;
@@ -973,7 +979,18 @@ private:
     float  dip_ = 0.0f, dip_v_ = 0.0f, pelvis_ik_ = 0.0f, pelvis_ik_v_ = 0.0f;
     float  air_blend_ = 0.0f, time_ = 0.0f, stand_hips_ = 0.0f;
     // (step >= 0: the foot is stepping to its place, 0 .. 1 of the step; step_from: its offset when it began)
+    int support_pivot_=-1;
+    float recovery_time_=0.f, effort_=0.f;
+    float route_look_=0.f, route_time_=0.f, previous_turn_=0.f;
+    float wall_[2]{}, bump_=0.f, bump_v_=0.f, queue_=0.f;
+    int recovery_side_=0;
+    bool lost_support_=false;
     struct Lock { bool on = false, broken = false; glm::vec3 world{0.0f}, off{0.0f}, off_v{0.0f}; float ground = 0.0f, ground_v = 0.0f;
+        glm::vec3 previous_target{}, previous_delta{};
+        float interrupted=0.f;
+        bool from_rest=false;
+        float surface_y=0.f, last_lift=0.f, landing_lift=0.f;
+        bool surface_valid=false;
         float tread = 0.f, tread_v = 0.f;
                   float step = -1.0f; glm::vec3 step_from{0.0f}; bool quick = false;     // (quick: a recovery step while moving)
                   float pitch = 0.0f, pitch_v = 0.0f, roll = 0.0f, roll_v = 0.0f;
@@ -1056,8 +1073,11 @@ private:
     float     sit_w_ = -1.0f;                          // how much the weight's shift is a seated one (eased; -1: not yet)
     uint32_t  hit_seq_ = 0;
     uint32_t  impact_seq_ = 0;
-    std::vector<glm::vec3> imp_th_, imp_w_;     // per bone: the turn a bullet gave it (model space, axis x angle) and its rate
-    bool      imp_on_ = false;
+    struct JointResponse {
+        int joint;
+        glm::vec3 angle{0.f}, velocity{0.f};
+    };
+    std::vector<JointResponse> responses_;
     float     flinch_pitch_ = 0.0f, flinch_pitch_v_ = 0.0f, flinch_roll_ = 0.0f, flinch_roll_v_ = 0.0f;
     AnimDebug dbg_;
 };

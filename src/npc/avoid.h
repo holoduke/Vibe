@@ -18,7 +18,7 @@ constexpr int kAvoidNb = 10;                     // neighbours looked at (the ne
 constexpr float kAvoidRange = 4.0f;              // m: who is nearer than this is a neighbour
 
 struct AvoidNb { glm::vec2 p{0.0f}, v{0.0f}; float r = 0.34f; int id = -1; };
-struct AvoidParams { float horizon = 2.2f, w_des = 2.0f, w_cur = 0.6f, w_side = 0.6f, w_toi = 2.5f; int blocked_side = 0; };
+struct AvoidParams { float horizon = 2.2f, w_des = 2.0f, w_cur = 0.6f, w_side = 0.6f, w_toi = 2.5f; int blocked_side = 0, preferred_side = 0; };
 
 // The first time (>= 0) at which a point at `rel` moving at `v` comes within R of the origin; 1e9 never. Inside already: 0.
 inline float avoid_sweep(glm::vec2 rel, glm::vec2 v, float R) {
@@ -77,6 +77,7 @@ inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, f
             tmin = std::min(tmin, t);
         }
         // Ties between clear paths used to depend on floating point noise.
+        if (P.preferred_side && glm::dot(vc,right)*float(P.preferred_side)<-.05f) pen+=.22f;
         if (lc > 1e-3f) pen += P.w_side * .25f * (1.f - glm::dot(vc / lc, right));
         pen += P.w_toi * (1.0f / (0.1f + tmin / P.horizon));
         if (pen < best_pen) { best_pen = pen; best = vc; }

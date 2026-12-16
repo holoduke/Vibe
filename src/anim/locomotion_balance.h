@@ -38,7 +38,7 @@ struct LocomotionBalance {
     glm::vec3 load{}, velocity{}; // knee compression, forward pitch, lateral transfer
     float clearance=0.f, clearance_v=0.f;
     void update(glm::vec2 speed, glm::vec2 wish, glm::vec2 acceleration, GroundProfile ground,
-                float support, float weight, float dt) {
+                float support, float weight, float dt, float bank=0.f) {
         const float pace=glm::length(speed);
         const float moving=std::clamp((pace-.15f)/1.1f,0.f,1.f);
         const glm::vec2 direction=speed/std::max(.3f,pace);
@@ -68,7 +68,7 @@ struct LocomotionBalance {
         const float adapt=1.f-std::clamp((pace-2.f)/2.f,0.f,1.f);
         const float load_y=.022f*std::max(brake,.65f*stop)+.030f*impact+.012f*push+adapt*(.032f*down+.012f*up);
         const float pitch=.045f*drive+.09f*impact+.105f*up-.022f*down;
-        const float lateral=support*moving*(.012f+.026f*push);
+        const float lateral=support*moving*(.012f+.026f*push)-.18f*bank*moving;
         spring_to(load,velocity,weight*glm::vec3(load_y,pitch,lateral),.065f,dt);
         const float lift=std::min(.09f,.35f*ground.step+.035f*up);
         spring_to(clearance,clearance_v,weight*moving*adapt*lift,.05f,dt);

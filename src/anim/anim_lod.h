@@ -9,8 +9,33 @@
 // Levels are chosen by how tall the character is on screen, not by a fixed distance, with a
 // margin against flicker at a boundary. Someone the local player is fighting stays at 0.
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 
 namespace vibe::anim {
+
+// Do not defer a near body or a visible reaction. The two quotas
+// bound the number of new full skeletons after a camera cut.
+struct ActivationBudget {
+    int visible=6, background=2;
+    bool admit(float distance,bool on_screen) {
+        if (distance<13.f) return true;
+        int& remaining=on_screen ? visible : background;
+        if (!remaining) return false;
+        --remaining;
+        return true;
+    }
+};
+
+inline float loop_phase(double now,float offset,float duration,float rate) {
+    return float(std::fmod(now*rate+double(offset)*duration,double(duration)));
+}
+
+// Bound the projected travel of an extremity between distant poses.
+inline bool defer_pose(float px,float speed,float yaw_rate,float dt,uint32_t id,uint64_t frame,float limb_speed=0.f) {
+    const float motion=(std::max(limb_speed,.35f+1.25f*std::abs(speed))+.7f*std::abs(yaw_rate))*dt*px/1.8f;
+    return dt>0.f && dt<=.04f && motion<1.6f && ((frame+id)&1u);
+}
 
 struct LodParams {
     float full_px = 110.0f;      // at least this tall on screen: level 0

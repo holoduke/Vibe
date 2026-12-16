@@ -2483,3 +2483,171 @@ TEST_CASE("real asset: repeated upper-body contacts settle without rotating plan
         CHECK(remaining<.01f);
     }
 }
+
+TEST_CASE("contact: same elapsed time gives the same joint recovery","[anim][animator][contact]") {
+    fx::SetFixture f;
+    const auto head=size_t(f.set.runtime->rig()[Role::Head]);
+    glm::vec3 reference[10]{};
+    for (int fps:{120,60,30,10}) {
+        CharacterAnimator a(f.set), control(f.set);
+        CharacterAnimationInput in;
+        in.action_clip=0;
+        in.dt=1.f/fps;
+        a.update(in);
+        control.update(in);
+        in.impact_dir={1,0,0};
+        in.impact_point={0,1.35f,0};
+        in.impact_power=.35f;
+        float error=0;
+        for (int i=1;i<=fps;++i) {
+            control.update(in);
+            auto struck=in;
+            struck.impact_seq=1;
+            a.update(struck);
+            if (i%(fps/10)) continue;
+            const auto displacement=glm::vec3(a.model()[head][3]-control.model()[head][3]);
+            int sample=i/(fps/10)-1;
+            if (fps==120) reference[sample]=displacement;
+            error=std::max(error,glm::length(reference[sample]-displacement));
+        }
+        std::printf("[recovery] %d fps displacement %.6f error %.6f\n",fps,glm::length(reference[0]),error);
+        CHECK(glm::length(reference[0])>.005f);
+        CHECK(error<.0005f);
+    }
+}
+
+TEST_CASE("contact: recycled and hidden bodies do not replay old reactions","[anim][animator][contact]") {
+    fx::SetFixture f;
+    const auto head=size_t(f.set.runtime->rig()[Role::Head]);
+    for (int mode:{0,1,2}) {
+        CharacterAnimator a(f.set), control(f.set);
+        CharacterAnimationInput in;
+        in.action_clip=0;
+        in.dt=1.f/60;
+        in.impact_dir={1,0,0};
+        in.impact_point={0,1.35f,0};
+        in.impact_power=.45f;
+        for (int i=0;i<100;++i) {
+            in.teleported=mode==0 && i==5;
+            in.lod=mode!=0 && i>=5 && i<90 ? 3 : 0;
+            control.update(in);
+            auto struck=in;
+            if (i>=2 && mode!=2) struck.impact_seq=struck.hit_seq=1;
+            if (i>=5 && mode!=1) struck.impact_seq=struck.hit_seq=2;
+            a.update(struck);
+            if (i==(mode==0?5:90)) {
+                INFO("mode " << mode);
+                CHECK(glm::length(glm::vec3(a.model()[head][3]-control.model()[head][3]))<.001f);
+            }
+        }
+    }
+}
+
+TEST_CASE("Crowd activation reserves visible slots and limits projected limb drift","[anim][crowd]") {
+    ActivationBudget budget;
+    for (int i=0;i<2;++i) REQUIRE(budget.admit(30,false));
+    CHECK_FALSE(budget.admit(30,false));
+    for (int i=0;i<6;++i) REQUIRE(budget.admit(30,true));
+    CHECK_FALSE(budget.admit(30,true));
+    CHECK(budget.admit(4,true));
+    CHECK(defer_pose(22,1,0,.016f,1,2));
+    CHECK_FALSE(defer_pose(22,1,0,.016f,2,2));
+    CHECK_FALSE(defer_pose(42,1,0,.016f,1,2,6.f));
+    CHECK_FALSE(defer_pose(42,6,0,.016f,1,2));
+    for (float seconds : {5.f,60.f,300.f}) {
+        const auto phase=loop_phase(seconds,.375f,2.5f,.91f);
+        CHECK(phase>=0);
+        CHECK(phase<2.5f);
+        CHECK(std::abs(std::remainder(phase-loop_phase(seconds-1,.375f,2.5f,.91f)-.91f,2.5f))<.0001f);
+    }
+}
+
+TEST_CASE("Distant samples are shared without carrying over local edits","[anim][crowd]") {
+    fx::SetFixture f;
+    auto& rt=*f.set.runtime;
+    auto context=rt.create_context(3);
+    std::vector<Transform> first(rt.skeleton().size()), second(first.size());
+    CHECK_FALSE(f.set.distant->sample(rt,*context,0,.2f,first));
+    const auto t=first[1].t;
+    first[1].t.y+=10.f;
+    REQUIRE(f.set.distant->sample(rt,*context,0,.201f,second));
+    CHECK(glm::distance(t,second[1].t)<1e-6f);
+    CHECK_FALSE(f.set.distant->sample(rt,*context,0,.3f,second));
+}
+
+TEST_CASE("Real crowd loops remain finite during switches and brief occlusions","[anim][crowd]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    CharacterAnimator a(set),b(set);
+    CharacterAnimationInput in;
+    in.dt=1.f/60;
+    in.held=HeldItem::None;
+    in.aiming=false;
+    in.ground_height=flat_ground;
+    in.velocity=in.desired_velocity={0,0,-1.45f};
+    in.action_in_place=true;
+    in.share_sample=true;
+    a.tuning.balance_walk=b.tuning.balance_walk=true;
+    int hits=0;
+    for (int i=0;i<240;++i) {
+        in.action_clip=i<120 ? 0 : -1;
+        in.action_time=i*in.dt;
+        in.lod=i<90 ? 2 : i<105 ? 3 : 0;
+        in.queue=i>150 ? .8f : 0.f;
+        in.pass_side=i>125 && i<160 ? -.9f : 0.f;
+        in.bump=i==140 ? -.7f : 0.f;
+        in.wall[1]=i>170 ? .85f : 0.f;
+        in.has_future=true;
+        in.future.dir[0]={.6f,-.8f};
+        in.future.vel_end={0,1.3f};
+        in.stop_in=(240-i)*in.dt;
+        in.position+=in.velocity*in.dt;
+        a.update(in);
+        b.update(in);
+        if (b.debug().shared_sample) ++hits;
+        if (in.lod!=2) REQUIRE_FALSE(b.debug().shared_sample);
+        REQUIRE(pose_is_valid(a.model()));
+        REQUIRE(a.debug().invalid_poses==0);
+    }
+    CHECK(hits==90);
+}
+
+TEST_CASE("Distant walkers retain individual phases and subpixel average limb error","[anim][crowd]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    auto& rt=*set.runtime;
+    const auto clip=first_clip(set,{"walk_relaxed","loco_walk_normal_014"});
+    if (clip<0) { WARN("no walking clip"); return; }
+    const auto& rig=rt.rig();
+    const float duration=rt.clip(clip).duration;
+    const auto n=size_t(rt.skeleton().size());
+    std::vector<Transform> exact(n),cached(n);
+    std::vector<glm::mat4> a(n),b(n);
+    auto context=rt.create_context(3);
+    int hits=0,points=0;
+    float peak=0.f;
+    double sum=0;
+    for (int i=0;i<90;++i) {
+        for (int id=1;id<=20;++id) {
+            const float phase=person_style(id*7919u).phase;
+            const float t=loop_phase(300.+i/30.,phase,duration,1.f);
+            if (set.distant->sample(rt,*context,clip,t,cached)) ++hits;
+            rt.sample(*context,1,clip,t,exact);
+            cached[0]=exact[0]=Transform{};
+            rt.local_to_model(*context,cached,a);
+            rt.local_to_model(*context,exact,b);
+            for (auto role : {Role::LeftHand,Role::RightHand,Role::LeftFoot,Role::RightFoot}) {
+                const auto j=size_t(rig[role]);
+                const float error=glm::length(glm::vec3(a[j][3]-b[j][3]))*32.f/1.8f;
+                peak=std::max(peak,error);
+                sum+=error;
+                ++points;
+            }
+        }
+    }
+    std::printf("[distant] hits %d/1800, mean %.3f px peak %.3f px, sample storage <= %zu bytes\n",
+                hits,sum/points,peak,n*64*sizeof(Transform));
+    CHECK(hits>0);
+    CHECK(sum/points<.5);
+    CHECK(peak<2.f);
+}

@@ -118,6 +118,7 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
 
 bool AnimationSet::init(const AnimAsset& asset, std::string* why) {
     runtime.reset();
+    distant=std::make_unique<DistantPoseCache>();
     db = MotionDatabase{};
     std::unique_ptr<IAnimationRuntime> rt = create_runtime(asset, why);
     if (!rt) return false;
@@ -204,7 +205,7 @@ void CharacterAnimator::reset() {
     started_ = have_good_ = false;
     gun_init_ = l_roll_init_ = false; pole_prev_ok_[0] = pole_prev_ok_[1] = false; stow_w_ = stow_v_ = 0.0f;      // (the weapon holds' eased choices: arms())
     gun_mov_s_ = gun_mov_v_ = gun_rot_s_ = gun_rot_v_ = glm::vec3(0.0f); l_roll_s_ = l_roll_v_ = 0.0f;
-    imp_on_ = false; imp_th_.clear(); imp_w_.clear();
+    responses_.clear();
     yaw_rate_ = prev_yaw_ = time_ = reload_u_ = 0.0f;
     prev_vel_ = glm::vec3(0.0f);
     shot_seq_ = reload_seq_ = 0;
@@ -433,8 +434,14 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
             }
         }
         // Alternate support during the climb. On impact both palms brace.
-        const float load = climb ? smooth01(.45f + .8f*std::cos(phase*2.f*kPi + side*kPi))
+        float load = climb ? smooth01(.45f + .8f*std::cos(phase*2.f*kPi + side*kPi))
                                  : brace_load;
+        // Keep the last reachable palm until the next contact takes load.
+        if (climb && planted_[side] && !sole_planted_[0] && !sole_planted_[1] &&
+            (!planted_[1-side] || palm_reach_[1-side]<.65f)) {
+            const auto offset=world_to_model_vec(hand_plant_[side]-in.position,in.facing_yaw);
+            if (-offset.z>.38f && std::abs(offset.x)<.55f) load=std::max(load,.42f);
+        }
         if (load*w < .001f) { planted_[side] = false; continue; }
         const int arm = rig[side ? Role::RightArm : Role::LeftArm];
         const int elbow = rig[side ? Role::RightForeArm : Role::LeftForeArm];
@@ -483,9 +490,11 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
     time_ += dt;
     dbg_.lod = in.lod;
+    dbg_.shared_sample=false;
     if (in.teleported || in.seated || in.swimming || in.action_clip >= 0 || in.dying > 0.f || in.first_person) {
         palm_reach_[0] = palm_reach_[1] = 0.f;
-    travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
+        travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
+        sole_planted_[0] = sole_planted_[1] = false;
     }
     moving_blend_ = 0.f;
     dbg_.moving_aim[0] = dbg_.moving_aim[1] = 0.f;
@@ -512,6 +521,16 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
 
     // ---- how the controller moves ----
     if (!started_ || in.teleported) {
+        route_look_=route_time_=previous_turn_=0.f;
+        wall_[0]=wall_[1]=bump_=bump_v_=queue_=0.f;
+        support_pivot_=-1;
+        recovery_time_=effort_=0.f;
+        lost_support_=false;
+        responses_.clear();
+        hit_seq_ = in.hit_seq;
+        impact_seq_ = in.impact_seq;
+        flinch_pitch_ = flinch_pitch_v_ = flinch_roll_ = flinch_roll_v_ = 0.f;
+        dip_ = dip_v_ = 0.f;
         prev_yaw_ = in.facing_yaw;
         prev_vel_ = in.velocity;
         yaw_rate_ = 0.0f;
@@ -525,7 +544,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         //  kept the blend still running from the one before: the new person's arms swung from the old
         //  one's pose at 4 - 9 m/s for a tenth of a second. A new place is a new start.)
         if (started_ && in.teleported) { inert_.reset(set_.runtime->skeleton().size()); post_.reset(set_.runtime->skeleton().size()); post_lod_ = -1; warp_had_ = false; warp_carry_ = glm::vec3(0.0f); calm_blend_ = 0.0f; for (int s = 0; s < 2; ++s) { rest_blend_[s].on = false; for (auto& b : hold_blend_[s]) b.on = false; } }
-        if (!started_) { shot_seq_ = in.shot_seq; reload_seq_ = in.reload_seq; hit_seq_ = in.hit_seq; impact_seq_ = in.impact_seq; held_ = in.held; gesture_seq_ = in.gesture_seq; look_id_ = in.look_id; }
+        if (!started_) { shot_seq_ = in.shot_seq; reload_seq_ = in.reload_seq; held_ = in.held; gesture_seq_ = in.gesture_seq; look_id_ = in.look_id; }
     }
     dyaw_ = wrap_angle(in.facing_yaw - prev_yaw_);
     if (dt > 1e-4f) {
@@ -593,7 +612,32 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     if (in.held != held_) { held_ = in.held; equip_t_ = 0.0f; }
     equip_t_ = std::min(equip_t_ + dt / 0.22f, 1.0f);
 
+    const float climb=in.traversal.move==game::Traverse::Climb ? in.traversal.weight : 0.f;
+    const float exertion=std::clamp(std::max(climb,(speed-3.f)*.2f),0.f,1.f);
+    effort_+=(exertion-effort_)*(1.f-std::exp(-dt*(exertion>effort_ ? .55f : .19f)));
+    const bool authored = in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips());
+    // These modes bypass pelvis_and_warp. Do not save an old dip for the next step.
+    if ((authored || in.lod >= 3) && (dip_ != 0.f || dip_v_ != 0.f))
+        decay_spring(dip_, dip_v_, kDipHalflife, dt);
     if (in.lod >= 3) {
+        // Consume unseen events and let visible reactions settle without evaluating a pose.
+        hit_seq_ = in.hit_seq;
+        impact_seq_ = in.impact_seq;
+        if (!responses_.empty()) impact_layer(in, dt);
+        if (flinch_pitch_ || flinch_pitch_v_) decay_spring(flinch_pitch_, flinch_pitch_v_, .09f, dt);
+        if (flinch_roll_ || flinch_roll_v_) decay_spring(flinch_roll_, flinch_roll_v_, .09f, dt);
+        if (post_lod_ != 3) {
+            for (Lock& l : lock_) l = Lock{};
+            planted_[0] = planted_[1] = sole_planted_[0] = sole_planted_[1] = false;
+            pelvis_ik_ = pelvis_ik_v_ = pelvis_ik_target_ = 0.f;
+            travel_ = {};
+            travel_blend_ = 0.f;
+            lost_support_=false;
+            recovery_time_=0.f;
+            route_time_=route_look_=previous_turn_=0.f;
+            wall_[0]=wall_[1]=bump_=bump_v_=queue_=0.f;
+            if (post_.active()) post_.reset(rt.skeleton().size());
+        }
         // Not seen: no pose. The playback position keeps moving so the pose is coherent when it is needed again.
         if (match_.frame >= 0 && set_.db.ok()) {
             const MotionRange& r = set_.db.range_of(uint32_t(match_.frame));
@@ -612,14 +656,14 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         return;
     }
 
-    if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) { legs_yaw_ = 0.0f; legs_turning_ = false; posture_init_ = false; }
-    if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips())) base_w_ = 0.0f;
+    if (authored) { legs_yaw_ = base_w_ = 0.f; legs_turning_ = posture_init_ = false; }
+
     // (2026-12-13, agent "lean") THE FOOT LOCKS LIVE ONLY WHILE feet() RUNS. Seated, in a clip, at a far level of detail or with
     // the foot layer off, nothing keeps a lock's world place (no ground velocity, no let-go): kept, it came back stale when the
     // body walked again. Root cause of the story's plaza lean: the locks from before he sat in the bus pointed back down the road
     // the bus drove - let go into a recovery step as long as that way (|step_from| / recover_step_speed: tens of seconds), the
     // reach clamp held each foot 0.55 m to the side of his hips all the walk, the figure 18 - 25 degrees over.
-    if (in.seated || (in.action_clip >= 0 && in.action_clip < rt.num_clips()) || !tuning.foot_ik || in.lod > 1)
+    if (authored || !tuning.foot_ik || in.lod > 1)
         for (Lock& l : lock_) l = Lock{};
     if (in.seated) seated(in);
     else if (in.action_clip >= 0 && in.action_clip < rt.num_clips()) {
@@ -652,6 +696,12 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     float ground_dist = 1e9f;
     if (!in.grounded && in.ground_height) ground_dist = std::max(0.0f, -ground_at(in, glm::vec3(0.0f)));
 
+    if (!in.grounded && !in.swimming && in.ground_height && !in.wants_jump &&
+        air_.phase==AirPhase::Ground && in.velocity.y<-.2f && in.velocity.y> -2.f &&
+        ground_dist>.035f && ground_dist<.28f && !lost_support_) {
+        lost_support_=true;
+        recovery_side_=cur_.contact[0] ? 1 : 0;
+    }
     lower_body(in, v_local, speed, yaw_rate_, ground_dist);
     base_w_ = 0.0f;
     if (in.base_override) apply_base_override(*in.base_override);      // (MotionBricks: anim/mbricks_hook.cpp)
@@ -682,7 +732,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     }
     // Seated and authored poses bypass upper_body(). Keep the same spring
     // running across mode changes, without replaying a hit on returning to gait.
-    if ((in.seated || (in.action_clip>=0 && in.action_clip<rt.num_clips())) && flinch_layer(in))
+    if (authored && flinch_layer(in))
         rt.local_to_model(*ctx_,pose_,model_);
     rest_layer(in);                       // (forearms on a counter in front: hold_layer.cpp)
     hold_layer(in, dt);                   // (hands on what is carried: hold_layer.cpp)
@@ -977,10 +1027,11 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
     const float t = std::clamp(in.action_time, lead, last);
     const int hips = rig[Role::Hips];
     auto sample_at = [&](int slot, float tt, std::vector<Transform>& p) {
-        rt.sample(*ctx_, slot, in.action_clip, tt, p);
-        p[0] = rt.root_motion(*ctx_, in.action_clip, lead, tt);          // (the clip's travel since its first frame - its first played one)
+        if (in.share_sample && in.lod==2 && slot==0 && in.action_in_place && set_.distant)
+            dbg_.shared_sample=set_.distant->sample(rt,*ctx_,in.action_clip,tt,p);
+        else rt.sample(*ctx_, slot, in.action_clip, tt, p);
+        p[0] = in.action_in_place ? Transform{} : rt.root_motion(*ctx_, in.action_clip, lead, tt);          // (the clip's travel since its first frame - its first played one)
         if (in.action_mirror) mirror_pose(rig, p, scratch_);             // (left for right, its travel too)
-        if (in.action_in_place) p[0] = Transform{};
     };
     sample_at(0, t, src_);
     const float u = ci.duration > 0.05f ? t / ci.duration : 1.0f;
@@ -1218,6 +1269,8 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         MatcherInput mi;
         mi.traj = in.has_future ? in.future : predict_trajectory(ti, tuning.move, hz);      // (the caller's way ahead: anim/future_path.h)
         mi.velocity = v_local;
+        if (speed<.35f && std::abs(shift_)>.01f && in.grounded)
+            mi.start_support=shift_>0.f ? 1 : 0;
         // Diagonals: the capture has forward, sideways and backward takes and nothing in between.
         // A request in between is turned onto the nearest of those for the search; the orientation
         // warp then turns the legs back to the way the character really goes. The direction in use
@@ -1399,8 +1452,11 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
         // stay at standing height and keep half of the dip of the push-off and the landing.
         if (jump_clip) p[size_t(hips)].t.y = set_.stand_hips + 0.5f * std::min(p[size_t(hips)].t.y - stand_hips_, 0.0f);
     };
-    rt.sample(*ctx_, 0, cur_.clip, cur_.time, src_);
+    if (in.share_sample && in.lod==2 && !jump_clip && !switched && set_.distant)
+        dbg_.shared_sample=set_.distant->sample(rt,*ctx_,cur_.clip,cur_.time,src_);
+    else rt.sample(*ctx_, 0, cur_.clip, cur_.time, src_);
     prepare(src_);
+    const bool interrupted=last_mode_==1 || last_mode_==2;
     const bool from_warp = last_mode_ == 2 && warp_had_;
     if (frame_jump_) switched = true;
     if (last_mode_ != 0) { switched = true; if (last_mode_ == 2 && in.life_on_clip) calm_blend_ = 1.5f; last_mode_ = 0; action_clip_ = kNoClip; }      // (back from a seat or an action; somebody who stays: slowly - action())
@@ -1411,6 +1467,11 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
             rt.sample(*ctx_, 1, cur_.clip, cur_.time + h, next_);
             prepare(next_);
             inert_.transition(src_, next_, h / std::max(rate_, 0.1f));
+        }
+        if (interrupted && !in.teleported && in.held==HeldItem::None) {
+            const auto& rig=rt.rig();
+            inert_.release_arm(rig[Role::LeftArm],rig[Role::LeftForeArm],rig[Role::LeftHand]);
+            inert_.release_arm(rig[Role::RightArm],rig[Role::RightForeArm],rig[Role::RightHand]);
         }
         // (the hips' warp of the action before was over the pose that was shown: carried too)
         if (from_warp && hips >= 0) inert_.add_offset(size_t(hips), glm::inverse(src_[0].r) * warp_last_);
@@ -1432,6 +1493,14 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     float rate_t = 1.0f, stride_t = 1.0f, warp_t = 0.0f;
     if (!ao.active && speed > 0.3f && as > 0.3f) {
         rate_t = std::clamp(speed / as, tuning.min_rate, tuning.max_rate);
+        // Divide the remaining approach between two shorter steps. Preserve
+        // horizontal speed by changing cadence and stride together.
+        if (in.has_future && speed>.45f && speed<3.f && in.grounded) {
+            const float stop=in.stop_in<0.f ? 0.f : smooth01((.8f-in.stop_in)/.55f);
+            const float bend=glm::dot(v_local,in.future.vel_end)/std::max(.1f,speed*glm::length(in.future.vel_end));
+            const float cut=smooth01((-bend-.3f)/.5f);
+            rate_t=std::min(tuning.max_rate,rate_t*(1.f+.16f*stop+.20f*cut));
+        }
         stride_t = std::clamp(speed / (as * rate_t), tuning.min_stride, tuning.max_stride);
         warp_t = std::clamp(wrap_angle(std::atan2(v_local.x, v_local.y) - std::atan2(cur_.root_vel.x, cur_.root_vel.y)),
                             -tuning.max_orient_warp, tuning.max_orient_warp);
@@ -1460,7 +1529,11 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
 void CharacterAnimator::pedestrian_layer(const CharacterAnimationInput& in, float dt) {
     balance_.pedestrian(in.pass_side,in.give_way,dt);
     const float squeeze=balance_.squeeze;
-    if (std::abs(squeeze)+balance_.settle<=1e-4f) return;
+    spring_to(bump_,bump_v_,std::clamp(in.bump,-1.f,1.f),.044f,dt);
+    queue_+=(in.queue-queue_)*(1.f-std::exp(-dt*8.f));
+    for (int side=0;side<2;++side)
+        wall_[side]+=(in.wall[side]-wall_[side])*(1.f-std::exp(-dt*13.f));
+    if (std::abs(squeeze)+balance_.settle+std::abs(bump_)+queue_+wall_[0]+wall_[1]<=1e-4f) return;
     const Rig& rig=set_.runtime->rig();
     auto turn=[&](Role role,glm::quat q) {
         if (rig[role]>=0) rotate_in_model(rig[role],q);
@@ -1470,6 +1543,24 @@ void CharacterAnimator::pedestrian_layer(const CharacterAnimationInput& in, floa
     turn(Role::Spine1,quat_yaw(-.065f*squeeze)*rot_x(-.030f*balance_.settle));
     turn(Role::Spine2,quat_yaw(-.085f*squeeze));
     turn(Role::Neck,quat_yaw(.095f*squeeze));
+    const float weight=queue_*std::sin(time_*2.2f+float(in.variation%13));
+    turn(Role::Spine,glm::angleAxis(.025f*weight,glm::vec3(0,0,1)));
+    for (int side=0;side<2;++side) {
+        const float sign=side ? 1.f : -1.f;
+        const float close=std::max(0.f,sign*squeeze);
+        const float hit=std::max(0.f,sign*bump_);
+        turn(side ? Role::RightShoulder : Role::LeftShoulder,
+             quat_yaw(-sign*(.14f*close+.22f*hit))*rot_x(-.08f*hit));
+        if (in.hold_hands & (1<<side)) continue;
+        const float narrow=std::max(wall_[side],.45f*close);
+        if (narrow<=.001f) continue;
+        const auto arm=side ? Role::RightArm : Role::LeftArm;
+        const auto hand=side ? Role::RightHand : Role::LeftHand;
+        if (rig[hand]<0 || rig[arm]<0) continue;
+        const glm::vec3 d=glm::vec3(model_[rig[hand]][3]-model_[rig[arm]][3]);
+        if (d.y<-.12f) turn(arm,rot_x(.55f*narrow*std::atan2(d.z,-d.y)) *
+            glm::angleAxis(-sign*.09f*narrow,glm::vec3(0,0,1)));
+    }
 }
 
 void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float, glm::vec2 a_local) {
@@ -1485,7 +1576,8 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
     if (balance) {
         const auto wish=world_to_facing(glm::vec2(in.desired_velocity.x,in.desired_velocity.z),in.facing_yaw);
         const float support=float(cur_.contact[1])-float(cur_.contact[0]);
-        balance_.update(v_local,wish,a_local,terrain_,support,(1.f-smooth01(in.crouch*2.f))*(1.f-aim_w_),dt);
+        const float bank=std::clamp(lock_[1].ground-lock_[0].ground,-.18f,.18f);
+        balance_.update(v_local,wish,a_local,terrain_,support,(1.f-smooth01(in.crouch*2.f))*(1.f-aim_w_),dt,bank);
     }
 
     // Crouch depth beyond what the capture has, and the dip of a landing.
@@ -1667,6 +1759,19 @@ void CharacterAnimator::turn_in_place(const CharacterAnimationInput& in, float s
         legs_yaw_ = wrap_angle(legs_yaw_ - dyaw_);
         const float a = std::abs(legs_yaw_);
         if (a > (in.turn_start >= 0.0f ? in.turn_start : tuning.turn_start) || (a > 0.15f && still_t_ > 0.5f)) legs_turning_ = true;
+        if (legs_turning_ && support_pivot_<0) {
+            // Prefer a locked leg with room for the knee to bend.
+            auto reserve=[&](int side) {
+                const int knee=rig[side ? Role::RightLeg : Role::LeftLeg];
+                const int thigh=rig[side ? Role::RightUpLeg : Role::LeftUpLeg];
+                const int foot=rig[side ? Role::RightFoot : Role::LeftFoot];
+                auto pos=[&](int j){ return glm::vec3(model_[size_t(j)][3]); };
+                const auto k=pos(knee), h=pos(thigh), f=pos(foot);
+                return (lock_[side].on ? .3f : 0.f)+glm::distance(k,h)+glm::distance(k,f)
+                    -glm::distance(h,f)-glm::length(lock_[side].off);
+            };
+            support_pivot_=reserve(1)>reserve(0) ? 1 : 0;
+        }
         if (legs_turning_) {
             const float s = std::min(a, tuning.turn_rate * dt * std::clamp(a / 0.25f, 0.35f, 1.0f));
             legs_yaw_ -= std::copysign(s, legs_yaw_);
@@ -1674,6 +1779,7 @@ void CharacterAnimator::turn_in_place(const CharacterAnimationInput& in, float s
         }
         legs_yaw_ = std::clamp(legs_yaw_, -tuning.turn_max, tuning.turn_max);
     }
+    if (!legs_turning_) support_pivot_=-1;
     if (std::abs(legs_yaw_) < 1e-4f) return;
     const int hips = rig[Role::Hips];
     const glm::quat q = quat_yaw(-legs_yaw_);
@@ -2104,8 +2210,6 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
     const IAnimationRuntime& rt = *set_.runtime;
     const SkeletonDef& sk = rt.skeleton();
     const size_t nb = size_t(sk.size());
-    if (!imp_on_ && in.impact_seq==impact_seq_) return;
-    if (imp_th_.size() != nb) { imp_th_.assign(nb, glm::vec3(0.0f)); imp_w_.assign(nb, glm::vec3(0.0f)); imp_on_ = false; }
     if (in.impact_seq != impact_seq_) {
         impact_seq_ = in.impact_seq;
         const float dl = glm::length(in.impact_dir);
@@ -2121,7 +2225,8 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
                 const float l2 = glm::dot(ab, ab);
                 if (l2 < 0.03f * 0.03f) continue;                       // (fingers, the face's small bones)
                 const float t = std::clamp(glm::dot(P - a, ab) / l2, 0.0f, 1.0f);
-                const float dd = glm::length(P - (a + ab * t));
+                const glm::vec3 delta = P - (a + ab * t);
+                const float dd = glm::dot(delta, delta);
                 if (dd < bd) { bd = dd; best = p; }
             }
             if (best >= 0) {
@@ -2134,41 +2239,47 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
                     // the pelvis after foot IK would drag both feet sideways.
                     if (!in.impact_limp && j==rt.rig()[Role::Hips]) break;
                     const glm::vec3 r = P - glm::vec3(model_[size_t(j)][3]);
-                    imp_w_[size_t(j)] += share * glm::cross(r, J) / (glm::dot(r, r) + 0.02f);
+                    auto it = std::find_if(responses_.begin(), responses_.end(),
+                        [j](const JointResponse& response) { return response.joint == j; });
+                    auto& response = it == responses_.end() ? responses_.emplace_back(JointResponse{j}) : *it;
+                    response.velocity += share * glm::cross(r, J) / (glm::dot(r, r) + 0.02f);
                     share *= 0.45f;
                 }
-                imp_on_ = true;
             }
         }
     }
-    if (!imp_on_) return;
-    // the hold: 2.2 Hz a little under critical damping (one small swing back); dying, 1.4 Hz and
-    // damped (no hold, but the clip and then the ragdoll carry it - a looser spring bent the trunk
-    // double and a tight shirt let the skin through)
-    const float f = in.impact_limp ? 1.4f : 2.2f, zeta = in.impact_limp ? 0.9f : 0.55f;
-    const float w0 = 2.0f * kPi * f, K = w0 * w0, C = 2.0f * zeta * w0;
-    const float h = dt * 0.25f;
-    float energy = 0.0f;
-    for (size_t j = 0; j < nb; ++j) {
-        glm::vec3& th = imp_th_[j];
-        glm::vec3& w = imp_w_[j];
-        if (glm::dot(th, th) + glm::dot(w, w) < 1e-10f) continue;
-        for (int s = 0; s < 4; ++s) { w += (-K * th - C * w) * h; th += w * h; }
-        const float a = glm::length(th);
-        if (a > 0.6f) { th *= 0.6f / a; const glm::vec3 u = th / 0.6f; w -= u * glm::dot(w, u); }      // (35 degrees at a joint at most)
-        energy += a + 0.05f * glm::length(w);
+    if (responses_.empty()) return;
+    // Exact underdamped spring step. All affected joints share the same coefficients.
+    const float w0 = 2.f * kPi * (in.impact_limp ? 1.4f : 2.2f);
+    const float damping = w0 * (in.impact_limp ? .9f : .55f);
+    const float wd = std::sqrt(w0*w0 - damping*damping);
+    const float decay = std::exp(-damping*dt);
+    const float c = decay * std::cos(wd*dt), s = decay * std::sin(wd*dt) / wd;
+    const float xx = c + damping*s, vv = c - damping*s, vx = -w0*w0*s;
+    bool changed = false;
+    size_t kept = 0;
+    for (auto& response : responses_) {
+        auto& x = response.angle;
+        auto& v = response.velocity;
+        const auto initial = x;
+        x = xx * initial + s * v;
+        v = vx * initial + vv * v;
+        float angle = glm::length(x);
+        if (angle > .6f) {
+            const auto axis = x / angle;
+            angle = .6f;
+            x = angle * axis;
+            v -= axis * std::max(0.f, glm::dot(v, axis));
+        }
+        if (angle < 1e-5f && glm::dot(v,v) < 1e-8f) continue;
+        if (angle > 1e-5f && in.lod < 3) {
+            rotate_in_model(response.joint, glm::angleAxis(angle, x / angle));
+            changed = true;
+        }
+        responses_[kept++] = response;
     }
-    if (energy < 1e-4f) {
-        std::fill(imp_th_.begin(), imp_th_.end(), glm::vec3(0.0f));
-        std::fill(imp_w_.begin(), imp_w_.end(), glm::vec3(0.0f));
-        imp_on_ = false;
-        return;
-    }
-    for (size_t j = 0; j < nb; ++j) {
-        const float a = glm::length(imp_th_[j]);
-        if (a > 1e-5f) rotate_in_model(int(j), glm::angleAxis(a, imp_th_[j] / a));
-    }
-    rt.local_to_model(*ctx_, pose_, model_);
+    responses_.resize(kept);
+    if (changed) rt.local_to_model(*ctx_, pose_, model_);
 }
 
 // The face: blinks, eyes that get where the head is going before it does and dart about a little
@@ -2249,7 +2360,17 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     const float w = std::clamp(tuning.foot_ik_weight, 0.0f, 1.0f);
     glm::vec3 target[2];
     float slope[2] = { 0.0f, 0.0f }, roll[2] = { 0.0f, 0.0f };
-    float lowest = 0.0f;
+    float lowest = 0.0f, pre_drop=0.f;
+    recovery_time_=std::max(0.f,recovery_time_-dt);
+    if (!on_ground && (in.wants_jump || in.swimming || air_.phase!=AirPhase::Ground || in.velocity.y< -2.f)) {
+        lost_support_=false;
+        recovery_time_=0.f;
+    }
+    if (on_ground && lost_support_) {
+        if (air_.phase==AirPhase::Ground && speed>.35f && speed<3.f && !in.teleported)
+            recovery_time_=.23f;
+        lost_support_=false;
+    }
     bool  any_planted = false;
     for (int side = 0; side < 2; ++side) {
         const int ft = rig[side == 0 ? Role::LeftFoot : Role::RightFoot];
@@ -2284,6 +2405,14 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             if (!cur_.contact[side]) wide_off_[side] = glm::vec2(0.0f);      // (off from the next swing; a planted foot keeps its place)
             rel += wide_off_[side];
         }
+        if (full && in.has_future && on_ground && !cur_.contact[side] && speed>.45f && speed<3.f) {
+            const float reversing=smooth01((-glm::dot(v_local,in.future.vel_end)/std::max(.1f,speed*glm::length(in.future.vel_end))-.3f)/.5f);
+            const float swing=smooth01((base.y-.08f)/.10f);
+            const glm::vec2 right(-mdir.y,mdir.x);
+            const float sign=side ? 1.f : -1.f;
+            const float inward=std::clamp(.065f-sign*glm::dot(rel,right),0.f,.10f);
+            rel+=swing*(right*(sign*inward*reversing)-mdir*(glm::dot(rel,mdir)*std::min(.2f,std::max(0.f,1.f-stride_))));
+        }
         if (stride_ > 1.0f) {
             const int up = rig[side == 0 ? Role::LeftUpLeg : Role::RightUpLeg], lo = rig[side == 0 ? Role::LeftLeg : Role::RightLeg];
             const glm::vec3 pu = glm::vec3(model_[size_t(up)][3]) + glm::vec3(0.0f, pelvis_ik_, 0.0f);
@@ -2304,6 +2433,11 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             const float own = std::min(glm::length(base - glm::vec3(model_[size_t(up)][3])), reach);
             const float allow = std::max(tuning.stride_leg * reach, own);
             t.y = std::max(t.y, pu.y - std::sqrt(std::max(allow * allow - dl * dl, 0.0f)));
+        }
+        if (full && on_ground && side==recovery_side_ && recovery_time_>0.f && !cur_.contact[side]) {
+            const float arc=std::sin(kPi*recovery_time_/.23f);
+            rel+=mdir*(.045f*arc);
+            t.y+=.035f*arc;
         }
         t.x = hipP.x + rel.x;
         t.z = hipP.z + rel.y;
@@ -2340,6 +2474,20 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // time. The lift comes first and the foot travels while it is up.
         const bool standing = full && on_ground && tuning.foot_lock && speed < 1.0f && air_.phase == AirPhase::Ground && in.dying <= 0.0f;
         float lift = 0.0f;
+        // A start may interrupt a standing adjustment. Replant at the last
+        // displayed position before the root begins its rapid change of yaw.
+        if (lk.step>=0.f && lk.from_rest && !lk.quick && want && lk.have_drawn && speed>.25f &&
+            glm::length(in.desired_velocity)>2.f && in.face_travel) {
+            glm::vec3 correction=lk.drawn-tw;
+            correction.y=0.f;
+            if (glm::length(correction)<.24f) {
+                lk.step=-1.f;
+                lk.off=correction;
+                lk.landing_lift=lk.last_lift;
+                lk.interrupted=.40f;
+                lk.broken=false;
+            }
+        }
         if (lk.step >= 0.0f) {
             lk.step += dt / std::max(lk.quick ? std::max(tuning.recover_step_time, glm::length(lk.step_from) / std::max(tuning.recover_step_speed, 0.1f)) : tuning.step_time, 0.05f);   // (a long way back takes longer: round 3)
             const float s = std::min(lk.step, 1.0f);
@@ -2375,7 +2523,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             lk.off = lk.world - tw;
             lk.off.y = 0.0f;
             // (standing, a foot steps long before it would be let go: the far limit is for a push)
-            const float brk0 = standing && tuning.turn_in_place ? std::max(tuning.foot_lock_break, 0.40f)
+            const float brk0 = standing && tuning.turn_in_place ? std::max(tuning.foot_lock_break, .40f)
                              : glm::mix(tuning.foot_lock_break, tuning.foot_lock_break_fast, std::clamp((speed - 2.5f) / 3.0f, 0.0f, 1.0f));
             // (2026-12-02) THE PLANT OF A CHANGE OF DIRECTION: while the body is turned round hard (a strafe flip,
             // a reversal, a cut at a run) the foot on the ground is the one it pushes off from - held up to
@@ -2406,8 +2554,11 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
             }
         }
         if (lk.on && standing && tuning.turn_in_place && lock_[side ^ 1].step < 0.0f) {
-            const float trig = legs_turning_ ? 0.045f : still_t_ > 0.6f ? 0.06f : tuning.step_trigger;
-            if (glm::length(lk.off) > trig) { lk.on = false; lk.broken = false; lk.step = 0.0f; lk.step_from = lk.off; }
+            const float trig = legs_turning_ ? (support_pivot_==side ? .052f : .045f) : still_t_ > 0.6f ? 0.06f : tuning.step_trigger;
+            if (glm::length(lk.off) > trig) {
+                lk.on=false; lk.broken=false; lk.step=0.f; lk.step_from=lk.off;
+                lk.from_rest=glm::length(in.desired_velocity)<.25f;
+            }
         }
         if (!lk.on && lk.step < 0.0f) decay_spring(lk.off, lk.off_v, tuning.foot_release_halflife, dt);
         }
@@ -2433,14 +2584,27 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         dbg_.lock_lag[side] = glm::length(lk.off);
         lk.have_drawn = true;
         t += world_to_model_vec(lk.off, in.facing_yaw) * w;
-        t.y += lift * w;
+        if (!on_ground || lk.step>=0.f) lk.landing_lift=0.f;
+        lk.landing_lift=std::max(0.f,lk.landing_lift-1.6f*dt);
+        lk.last_lift=std::max(lift,lk.landing_lift);
+        t.y += lk.last_lift * w;
         // The ground under the foot: up a step or a slope, down into a dip, within reach.
+        if (!lk.on || !on_ground || !full || !in.ground_height) lk.surface_valid=false;
         float tread=0.f;
         float g = 0.0f;
         if (full && on_ground && in.ground_height) {
             // (ground further away than a leg can follow is a drop or a wall beside the foot, not
             // something to stand on: the foot stays level with the body)
             g = ground_at(in, t);
+            if (lk.on && lk.surface_valid) {
+                lk.surface_y+=in.ground_velocity.y*dt;
+                const float anchor=lk.surface_y-in.position.y;
+                const float delta=std::abs(anchor-g);
+                if (delta>.065f && delta<.32f && std::abs(anchor)<tuning.foot_ground_range)
+                    g=anchor;
+                else lk.surface_y=in.position.y+g;
+            } else lk.surface_y=in.position.y+g;
+            lk.surface_valid=lk.on;
             const float reach = std::max(tuning.foot_ground_range,0.f);
             const auto follow = [reach](float h) {
                 return 1.f-smooth01((std::abs(h)-.75f*reach)/std::max(.25f*reach,1e-5f));
@@ -2465,9 +2629,16 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
                 !lk.on && !cur_.contact[side] && speed>.35f && speed<4.f && influence>.95f) {
                 const glm::vec3 step=glm::vec3(mdir.x,0,mdir.y)*std::clamp(.14f*speed,.18f,.42f);
                 const float rise=ground_at(in,t+step)-g;
+                if (rise<-.07f && rise>-.36f && cur_.contact[1-side] &&
+                    std::abs(ground_at(in,t+.5f*step)-g)<.04f)
+                    pre_drop=std::min(.032f,-rise*.13f);
                 if (rise>.055f && rise<=.45f) {
                     const glm::vec3 width=glm::vec3(-mdir.y,0,mdir.x)*(side ? .065f : -.065f);
-                    tread=tread_clearance(rise,ground_at(in,t+.5f*step)-g,ground_at(in,t+step+width)-g);
+                    const float middle=ground_at(in,t+.5f*step)-g;
+                    const float beside=ground_at(in,t+step+width)-g;
+                    tread=tread_clearance(rise,middle,beside);
+                    if (tread>0.f && std::abs(ground_at(in,t+.75f*step)-g-rise)<.035f)
+                        tread=std::min(.10f,tread*1.16f);
                 }
             }
             g *= influence;
@@ -2487,6 +2658,20 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // (the hips follow the lower of the feet that STAND - a swinging foot over a slope is no reason to
         //  drop them: running up a 20 degree ramp the hips went down and up 20 cm a step, 48 rad/s at the knee)
         if (cur_.contact[side] || speed < 1.0f) { lowest = std::min(lowest, lk.ground * w); any_planted = true; }
+        // The free leg may switch clips again while the recovery offset
+        // unwinds. Round only the sharpest changes in swing velocity.
+        lk.interrupted=std::max(0.f,lk.interrupted-dt);
+        const bool tight_turn=full && speed>1.f && std::abs(yaw_rate_)>2.f;
+        if ((lk.interrupted>0.f || tight_turn) && !cur_.contact[side] && on_ground &&
+            dt>0.f && glm::dot(lk.previous_target,lk.previous_target)>1e-6f) {
+            const auto dv=t-lk.previous_target-lk.previous_delta;
+            const float length=glm::length(dv);
+            const float limit=std::max(.08f,7.f*dt);
+            if (length>limit) t-=dv*(std::min(.095f,.7f*(length-limit))/length);
+        }
+        lk.previous_delta=glm::dot(lk.previous_target,lk.previous_target)>1e-6f ?
+            t-lk.previous_target : glm::vec3(0.f);
+        lk.previous_target=t;
         target[side] = t;
         dbg_.locked[side] = lk.on;
         dbg_.foot_target[side] = t;
@@ -2497,6 +2682,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
     // stride only. In real flight the spring returns the hips to neutral.
     if (!on_ground || !full || !in.ground_height) lowest = 0.f;
     else if (!any_planted) lowest = pelvis_ik_target_;
+    if (any_planted) lowest-=pre_drop;
     pelvis_ik_target_ = lowest;
     if (on_ground) lowest -= std::clamp((stride_ - 1.0f) * tuning.stride_drop, 0.0f, tuning.max_stride_drop);
     spring_to(pelvis_ik_, pelvis_ik_v_, lowest, 0.08f, dt);

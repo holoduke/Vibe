@@ -14,6 +14,8 @@ namespace vibe::anim {
 class Inertializer {
 public:
     void reset(int joints);
+    // Restrict a fast release to the arm chains of an interrupted action.
+    void release_arm(int upper,int lower,int wrist);
     // Playback is about to continue from `dst` instead of what apply() last produced.
     // `dst_next` is the new motion `dst_dt` seconds later (its rate of change).
     void transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt);
@@ -43,6 +45,7 @@ private:
     Transform shown(const std::vector<Transform>& p, size_t j, const Transform& root) const;      // p[j] as seen from `root`
     float last_dt_ = 0.0f;
     int   have_ = 0;                                   // how many outputs exist (0, 1, 2+)
+    std::vector<unsigned char> release_;
     float energy_ = 0.0f;
 };
 

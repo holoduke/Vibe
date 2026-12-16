@@ -22,6 +22,8 @@ struct Mind {
     float activity_at[6]={-1e4f,-1e4f,-1e4f,-1e4f,-1e4f,-1e4f};
     Cue cue;
     float updated=-10.f;
+    int pass_peer=-1, pass_side=0;
+    float pass_until=-1.f, bump_until=-1.f;
     float remember(int id,glm::vec2 pos,float now) {
         auto* slot=&recent[0];
         for (auto& e:recent) {
@@ -78,6 +80,18 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
         const float closeness=std::clamp((1.45f-glm::length(d))/.65f,0.f,1.f);
         if (std::abs(side)>.18f && closeness>std::abs(next.shoulder))
             next.shoulder=std::copysign(closeness,side);
+        // Relative approach prevents walkers going side by side from flinching.
+        const float closing=glm::dot(wanted-o.v,d)/std::max(.05f,glm::length(d));
+        if (now>=mind.bump_until && glm::dot(d,d)<.76f*.76f && closing>.55f &&
+            std::abs(side)>.08f && closing>std::abs(next.bump)*2.5f)
+            next.bump=std::copysign(std::min(1.f,closing/2.5f),side);
+        if (forward>0.f && forward<1.6f && std::abs(side)<.43f && glm::length(o.v)<.28f &&
+            speed<2.1f && speed>.05f && conflicts<=1 && known<1.6f) {
+            const float gap=forward-.88f;
+            next.queue=std::clamp(1.f-gap/.72f,0.f,1.f);
+            offer(gap<.08f ? Intent::Wait : Intent::Follow,1.3f,
+                  gap<.08f ? 0.f : std::max(0.f,along)+1.2f*gap);
+        }
         const bool aligned=along>.4f && std::abs(across)<.32f;
         // Walk abreast only after observing compatible travel for a while.
         if (aligned && known>.9f && std::abs(forward)<.65f && std::abs(side)>.76f &&
@@ -95,6 +109,9 @@ inline float decide(Mind& mind,Traits style,float now,glm::vec2 p,glm::vec2 want
                 offer(Intent::Yield,.72f+.29f*urgency,speed*(.84f-.32f*urgency));
         }
     }
+    if (next.bump!=0.f) mind.bump_until=now+.65f;
+    if (now>mind.pass_until || next.peer!=mind.pass_peer || next.intent!=Intent::Pass)
+        mind.pass_side=0;
     mind.cue=next;
     mind.updated=now;
     return conflicts>1 ? speed : pace;

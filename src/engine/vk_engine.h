@@ -1669,6 +1669,9 @@ private:
         int           ride = 0;                        // riding beside the driver of car (ride - 1); 0 = not
         float         lean_last = 0.0f;                // (how far out they leaned last frame: going out or coming back - car_entry.cpp ride_lean_layer)
         bool          corpse = false;                  // drawn as a body on the ground: head, no weapon
+        float         wall_pressure[2]{}, previous_heading=0.f, limb_speed=0.f;
+        glm::vec3     limb_previous[4]{};
+        bool          limb_valid=false;
         float         npc_phase = 0.0f;                // seconds into the loop it plays (npc_world.cpp)
         bool          unarmed = false;                 // nothing in the hands (the station's people: npc_world.cpp)
         bool          pistol = false;                  // armed with the service pistol, not the rifle (an officer on foot: npc_world.cpp)

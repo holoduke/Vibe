@@ -2014,7 +2014,9 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
         }
         v_des*=pace/std::max(.01f,glm::length(v_des));
     }
-    glm::vec2 v = avoid_velocity(p, v_cur, v_des, kBody, v_max, nb, n);
+    AvoidParams preference;
+    if (casual) preference.preferred_side=a.mind.pass_side;
+    glm::vec2 v = avoid_velocity(p, v_cur, v_des, kBody, v_max, nb, n, preference);
     // A clear gap between people can still lead into a wall. Retry once
     // on the other side, then yield. No mesh checks for unobstructed paths.
     if (nav && a.wp_on && glm::distance(v,v_des)>.1f) {
@@ -2023,6 +2025,7 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
                 a.pos+glm::vec3(d.x,0.f,d.y)*std::min(.55f,.85f/glm::length(d)));
         };
         if (!open(v)) {
+            a.mind.pass_side=0;
             AvoidParams retry;
             retry.blocked_side=glm::dot(v,glm::vec2(-v_des.y,v_des.x))>0.f ? 1 : -1;
             v=avoid_velocity(p,v_cur,v_des,kBody,v_max,nb,n,retry);
@@ -2030,6 +2033,14 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
         }
     }
     if (casual) {
+        if (a.mind.cue.intent==social::Intent::Pass) {
+            const float lateral=glm::dot(v,glm::vec2(-v_des.y,v_des.x));
+            if (std::abs(lateral)>.08f) {
+                a.mind.pass_side=lateral>0.f ? 1 : -1;
+                a.mind.pass_peer=a.mind.cue.peer;
+                a.mind.pass_until=clock+.55f;
+            }
+        }
         if (glm::length(v)<.05f && n) a.mind.cue.intent=social::Intent::Wait;
         else if (a.mind.cue.intent==social::Intent::Travel && glm::distance(v,v_des)>.1f)
             a.mind.cue.intent=social::Intent::Pass;

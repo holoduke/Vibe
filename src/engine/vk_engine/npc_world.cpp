@@ -2124,8 +2124,14 @@ void VulkanEngine::npc_pose(float dt) {
         for (size_t b = 0; b < npc_bodies_.size(); ++b) if (npc_bodies_[b].id == id) { body_of[k] = int(b); npc_bodies_[b].present = true; break; }
     }
     for (MpAvatar& a : npc_bodies_) if (!a.present) a.id = 0;
+    anim::ActivationBudget activations;
     for (size_t k = 0; k < near_.size(); ++k) {
         if (body_of[k] >= 0) continue;
+        const auto& candidate=npc_views_[size_t(near_[k].view)];
+        const auto screen=current_frame_view_.vp*glm::vec4(candidate.pos+glm::vec3(0,.8f,0),1.f);
+        const bool visible=screen.w>0 && std::abs(screen.x)<screen.w+1.f && std::abs(screen.y)<screen.w+1.f;
+        if (candidate.act==npc::Act::None && !npc::is_police(candidate.look) &&
+            !activations.admit(near_[k].d,visible)) continue;
         for (size_t b = 0; b < npc_bodies_.size(); ++b) {
             MpAvatar& a = npc_bodies_[b];
             if (a.id) continue;
@@ -2919,6 +2925,7 @@ void VulkanEngine::npc_pose(float dt) {
             //  follow after turn_start, each foot steps round - instead of a body turning on the spot above still legs)
             in.has_future = true;
             in.future = fut.traj;
+            in.stop_in = fut.stop_in;
             in.turn_start = 0.30f;
             glm::vec2 w = fut.wish;
             if (std::abs(v.speed) < 0.3f && glm::length(w) > 0.05f && std::abs(std::remainder(std::atan2(w.x, -w.y) - v.yaw, 6.2831853f)) > 0.5f) w = glm::vec2(0.0f);
@@ -3083,8 +3090,11 @@ void VulkanEngine::npc_pose(float dt) {
             //  and, where the clip has no side that matters, left for right)
             if (!loop_walk) rate *= who.rate;
             if (bc_group && bc_role[k].doing == barcrowd::Doing::Talk && !talkcalm::off()) rate *= talkcalm::kTalkRate;      // (calm talk: the talking loop slower)
-            if (a.fresh_pose) a.npc_phase = who.phase * dur;
-            a.npc_phase = std::fmod(a.npc_phase + dt * rate, dur);
+            // Ambient loops advance on the world clock even without a body.
+            // Locomotion integrates the changing speed only while visible.
+            if (!loop_walk || a.fresh_pose)
+                a.npc_phase=anim::loop_phase(life_now,who.phase,dur,rate);
+            else a.npc_phase=std::fmod(a.npc_phase+dt*rate,dur);
             if (bc_time >= 0.0f) a.npc_phase = std::min(bc_time, dur - 0.02f);      // (THE BAR'S CROWD: on the beat, or a laugh from its start)
             in.action_clip = clip;
             in.action_time = a.npc_phase;
@@ -3229,6 +3239,11 @@ void VulkanEngine::npc_pose(float dt) {
                     in.has_look_at = true; in.look_at = place; in.look_weight = 4.0f; in.look_id = 9;
                 }
                 in.hold_hands = h.hands;
+                if (!act_item && (h.hands==1 || h.hands==2)) {
+                    const float weight=item==uint8_t(npc::Item::Toolbox) ? .054f :
+                                       item==uint8_t(npc::Item::Bag) ? .035f : 0.f;
+                    in.hold_lean=h.hands==2 ? weight : -weight;
+                }
                 for (int s = 0; s < 2; ++s) { in.hold_grip[s] = h.grip[s]; in.hold_fingers[s] = h.fingers[s]; in.hold_palm[s] = h.palm[s]; in.hold_curl[s] = h.curl[s]; }
                 in.fidget_arms &= uint8_t(~h.hands);
                 if (h.read && !act_item) { in.has_look_at = true; in.look_at = glm::vec3(h.M[3]); in.look_weight = 3.0f; in.look_id = 8; }
@@ -3709,6 +3724,21 @@ void VulkanEngine::npc_pose(float dt) {
         if (a.animator->tuning.balance_walk) {
             const auto& cue=v.pedestrian;
             in.pass_side=cue.shoulder;
+            in.bump=cue.bump;
+            in.queue=cue.queue;
+            if (a.fresh_pose) a.wall_pressure[0]=a.wall_pressure[1]=0.f;
+            if (physics_ && std::abs(v.speed)>.3f && near_[k].d<10.f) {
+                // One staggered pair of static probes per walker every six frames.
+                const glm::vec3 right(std::cos(v.yaw),0.f,std::sin(v.yaw));
+                for (int side=0;side<2;++side) {
+                    if ((frame_number_+a.id)%6u==unsigned(side*3)) {
+                        const auto hit=physics_->raycast(v.pos+glm::vec3(0,1.1f,0),side ? right : -right,.62f);
+                        a.wall_pressure[side]=hit.hit && !hit.dynamic && std::abs(hit.normal.y)<.45f ?
+                            std::clamp((.62f-hit.distance)/.3f,0.f,1.f) : 0.f;
+                    }
+                    in.wall[side]=a.wall_pressure[side];
+                }
+            } else a.wall_pressure[0]=a.wall_pressure[1]=0.f;
             in.give_way=cue.intent==npc::social::Intent::Wait ? 1.f :
                 cue.intent==npc::social::Intent::Yield ? .6f : 0.f;
             if (v.civic.resident && !tp && !jeep_driving() && !seat_busy()) {
@@ -3721,6 +3751,8 @@ void VulkanEngine::npc_pose(float dt) {
                     in.pass_side=glm::mix(in.pass_side,side>0 ? -1.f : 1.f,pressure);
                 }
             }
+            if (v.civic.reaction==npc::town::Reaction::Bump && v.civic.phase<.2f)
+                in.bump=in.pass_side*(1.f-v.civic.phase/.2f);
             if (v.civic.reaction==npc::town::Reaction::Bump)
                 in.give_way=std::max(in.give_way,1.f-v.civic.phase/1.6f);
         }
@@ -3757,7 +3789,15 @@ void VulkanEngine::npc_pose(float dt) {
                 a.face_pack = face_pack_of(a.face[0], std::clamp(a.face[1] + tp->wide, -1.0f, 1.0f), a.face[2], a.face[3], a.face[4]);
             }
         } else a.face_pack = 0.0f;
-        const bool skip = a.lod == 2 && !reacting && !a.fresh_pose && !a.die && a.skipped == 0 && (frame_number_ & 1u) && !a.pose_rows.empty();
+        const float projected=anim::projected_height_px(li);
+        const bool ambient_pose=a.unarmed && !reacting && !a.die && !in.seated &&
+            !in.hold_hands && !in.action_warp && !tp && v.act==npc::Act::None;
+        in.share_sample=a.lod==2 && ambient_pose && projected<32.f && !a.fresh_pose;
+        const float turn_rate=dt>0.f ? std::remainder(v.yaw-a.previous_heading,6.2831853f)/dt : 0.f;
+        a.previous_heading=v.yaw;
+        const bool skip=a.lod==2 && !reacting && !a.fresh_pose && !a.die && a.skipped==0 &&
+            !a.pose_rows.empty() && (!li.in_view || chr_occl_hidden(a.id) ?
+                ((frame_number_+a.id)&1u) : anim::defer_pose(projected,v.speed,turn_rate,dt,a.id,frame_number_,a.limb_speed));
         if (skip) { a.skipped = 1; a.skip_dt = dt; }
         else { in.dt = dt + a.skip_dt; a.skipped = 0; a.skip_dt = 0.0f; if (a.lod >= 3) a.pose_rows.clear(); }
         // THE FRAME MOVED (2026-12-02; anim CharacterAnimationInput::frame_shift). The model is placed by what the
@@ -3879,6 +3919,20 @@ void VulkanEngine::npc_pose(float dt) {
     CPU_SCOPE("+np-finish");      // (the poses made into palettes: the fit, the limb guard, sway, faces - to the end of the function)
     for (Posed& r : posed) {
         MpAvatar& a = *r.a;
+        if (a.lod!=2 || a.fresh_pose) { a.limb_valid=false; a.limb_speed=0.f; }
+        if (!r.skip && a.lod==2 && r.in.dt>.001f) {
+            const auto& rig=art.rig();
+            const auto pose=a.animator->model();
+            int j=0;
+            float peak=0.f;
+            for (auto role : {anim::Role::LeftHand,anim::Role::RightHand,anim::Role::LeftFoot,anim::Role::RightFoot}) {
+                const auto point=glm::vec3(pose[size_t(rig[role])][3]);
+                if (a.limb_valid) peak=std::max(peak,glm::distance(point,a.limb_previous[j])/r.in.dt);
+                a.limb_previous[j++]=point;
+            }
+            a.limb_speed=std::max(peak,a.limb_speed*.78f);
+            a.limb_valid=true;
+        }
         if (r.skip) a.palette = body_push_rows(a.pose_rows);
         else { vibe::fn_part([&] {
             // (SWAY - people/sway_people.cpp: whose pose this is, so that loose cloth and long hair swing on the people near the eye)

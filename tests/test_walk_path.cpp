@@ -305,3 +305,37 @@ TEST_CASE("Social walking remembers companions and releases a stale encounter", 
     CHECK(social::activity_score(m,friendly,2,105,.5f,1,0)<fresh);
     CHECK(social::activity_score(m,friendly,2,300,.5f,1,0)==fresh);
 }
+
+TEST_CASE("An encounter holds a passing side, yields in line and clears a blocked queue","[npc][walkpath]") {
+    social::Mind m;
+    const social::Traits traits{.5f,.5f,.5f};
+    const glm::vec2 p(0), wish(1.25f,0);
+    AvoidNb peer{{.92f,0},{0,0},.34f,7};
+    CHECK(social::decide(m,traits,0,p,wish,&peer,1)==0.f);
+    CHECK(m.cue.queue>.8f);
+    peer.p.x=1.2f;
+    const float step=social::decide(m,traits,.5f,p,wish,&peer,1);
+    CHECK(step>0.f);
+    CHECK(step<.65f);
+    CHECK(social::decide(m,traits,2.f,p,wish,&peer,1)>.8f);
+    peer.v={-1,0};
+    m.pass_peer=7; m.pass_side=-1; m.pass_until=3.f;
+    social::decide(m,traits,2.1f,p,wish,&peer,1);
+    CHECK(m.pass_side==-1);
+    social::decide(m,traits,2.2f,p,wish,nullptr,0);
+    CHECK(m.pass_side==0);
+}
+
+TEST_CASE("Shoulder contact needs relative approach and has a refractory interval","[npc][walkpath]") {
+    social::Mind m;
+    const social::Traits traits{.5f,.5f,.5f};
+    const glm::vec2 p(0), wish(1.25f,0);
+    AvoidNb peer{{.42f,-.5f},wish,.34f,7};
+    social::decide(m,traits,0,p,wish,&peer,1);
+    CHECK(m.cue.bump==0.f);
+    peer.v=-wish;
+    social::decide(m,traits,.1f,p,wish,&peer,1);
+    CHECK(m.cue.bump<0.f);
+    social::decide(m,traits,.2f,p,wish,&peer,1);
+    CHECK(m.cue.bump==0.f);
+}

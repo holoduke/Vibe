@@ -36,6 +36,7 @@ void Inertializer::reset(int joints) {
     last_.assign(n, Transform{}); prev_.assign(n, Transform{});
     have_ = 0;
     last_dt_ = 0.0f;
+    release_.assign(n,0);
     energy_ = 0.0f;
 }
 
@@ -64,7 +65,18 @@ void Inertializer::rebase(const Transform& s) {
     }
 }
 
+void Inertializer::release_arm(int upper,int lower,int wrist) {
+    for (int j : {upper,lower,wrist}) if (j>0 && size_t(j)<release_.size()) {
+        // Large velocity mismatches at a cut can throw the hand through furniture.
+        if (glm::length(rv_[j])>5.f) {
+            release_[j]=1;
+            rv_[j]=clamp_len(rv_[j],8.f);
+        }
+    }
+}
+
 void Inertializer::transition(std::span<const Transform> dst, std::span<const Transform> dst_next, float dst_dt) {
+    std::fill(release_.begin(),release_.end(),0);
     if (have_ == 0) return;                               // nothing was shown yet: start on the new motion as it is
     const size_t n = std::min(rx_.size(), dst.size());
     const bool vel_ok = have_ >= 2 && last_dt_ > 1e-4f;
@@ -91,6 +103,7 @@ void Inertializer::transition(std::span<const Transform> dst, std::span<const Tr
 }
 
 void Inertializer::transition_still(std::span<const Transform> dst) {
+    std::fill(release_.begin(),release_.end(),0);
     if (have_ == 0) return;
     const size_t n = std::min(rx_.size(), dst.size());
     for (size_t j = 1; j < n; ++j) {
@@ -107,7 +120,8 @@ void Inertializer::apply(std::span<const Transform> src, float dt, float halflif
     float e = 0.0f;
     for (size_t j = 0; j < n; ++j) {
         if (j == 0) { out[0] = src[0]; continue; }
-        decay_spring(rx_[j], rv_[j], halflife, dt);
+        const float angular_half=release_[j] ? std::min(.095f,halflife) : halflife;
+        decay_spring(rx_[j], rv_[j], angular_half, dt);
         decay_spring(tx_[j], tv_[j], halflife, dt);
         out[j].r = glm::normalize(quat_from_scaled_axis(rx_[j]) * src[j].r);
         out[j].t = src[j].t + tx_[j];

@@ -1,3 +1,4 @@
+#include <chrono>
 #include "anim/gait_harness.h"
 #include <cstdio>
 #include <cstdlib>
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
                  set.runtime->num_clips(), set.db.jumps().size(), int(set.db.has_tag(kTagStrafe)),
                  int(set.runtime->find_clip("lafan_aim_stand") >= 0));
     std::string only,frames_path,skin_path;
+    bool details = false;
     gait::Options options;
     for (int i=2;i<argc;++i) {
         const std::string arg=argv[i];
@@ -84,6 +86,7 @@ int main(int argc, char** argv) {
             options.tune.emplace_back(arg.substr(7,split-7),std::atof(argv[i]+split+1));
         }
         else if (arg=="--raw-action") options.raw_action=true;
+        else if (arg=="--details") details=true;
         else if (arg=="--raw-contact") options.walk_contact=false;
         else if (arg.starts_with("--only=")) only=arg.substr(7);
         else if (arg.starts_with("--pivot=")) options.tune.emplace_back("turn_pivot_time",std::atof(argv[i]+8));
@@ -94,7 +97,8 @@ int main(int argc, char** argv) {
         std::cerr << "Use --skin=FILE with --frames=CSV and --only=SCENARIO\n";
         return 1;
     }
-    std::puts("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip");
+    std::printf("scenario,slide_cm_s,switches_s,flips_s,pop_cm,turn_peak_deg,turn_p99_deg,flights,air_s,off_ground_s,max_drop_m,pop_joint,turn_joint,top_clip%s\n",
+        details ? ",slide_pairs,planted_pct,slide_peak_cm_s,turn_peak_s,hip_rms_cm,step_width_cm,cross_pct,landings,longest_off_ground_s,peak_s,peak_side,peak_clip,peak_clip_s,ground_delta_m,contact_conflicts,contact_claims,heel_pairs,heel_cm_s,toe_pairs,toe_cm_s,cpu_ms" : "");
     bool found=false;
     std::vector<gait::Scenario> preview;
     if (only.starts_with("kimodo_")) {
@@ -108,7 +112,9 @@ int main(int argc, char** argv) {
         if (!frames_path.empty() && sc.name!=only) continue;
         found=true;
         std::vector<gait::Frame> frames;
+        const auto start = std::chrono::steady_clock::now();
         const auto m = gait::run(set, sc, frames_path.empty() ? nullptr : &frames, options);
+        const double ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         if (!frames_path.empty()) {
             if (options.export_skin) {
                 const auto& sk=set.runtime->skeleton();
@@ -126,9 +132,17 @@ int main(int argc, char** argv) {
             export_frames(out,set,frames);
             if (!out.flush()) { std::cerr << "Cannot write " << frames_path << '\n'; return 1; }
         }
-        std::printf("%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%s,%s,%s\n", sc.name.c_str(),
+        std::printf("%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%s,%s,%s", sc.name.c_str(),
                     m.slide,m.switches_ps,m.flips_ps,m.pop_cm,m.turn_pop,m.turn_pop_p99,
                     m.flights,m.air_s,m.off_ground_s,m.drop_max,m.pop_joint.c_str(),m.turn_pop_joint.c_str(),m.top_clip.c_str());
+        if (details)
+            std::printf(",%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f", m.slide_pairs, m.planted,
+                        m.slide_worst, m.turn_pop_time, m.hip_rms, m.step_width, m.cross_pct, m.landings, m.off_ground_longest);
+        if (details)
+            std::printf(",%.4f,%d,%d,%.4f,%.4f,%d,%d,%d,%.3f,%d,%.3f,%.3f",
+                        m.peak_time,m.peak_side,m.peak_clip,m.peak_clip_time,m.peak_ground_delta,
+                        m.conflicts,m.claims,m.heel_pairs,m.heel_speed,m.toe_pairs,m.toe_speed,ms);
+        std::putchar('\n');
     }
     if (!found) { std::cerr << "No matching scenario. --frames requires an exact --only name.\n"; return 1; }
 }
