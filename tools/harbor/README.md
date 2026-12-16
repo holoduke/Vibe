@@ -14,4 +14,4 @@ build/vibe_roadbake.exe
 build/vibe_roadbake.exe --check
 ```
 
-The ship, trailer, sailboats and crane are static scenery. Parking uses the game's parked car system. The counter fronts face the pedestrian plaza. The buildings have no enterable rooms.
+The gantry shuttles one red container between the ship and the quay on a 60-second loop. The main mesh groups trolley, hoist and freight are animated in package_stream.cpp. Keep their anchor heights and stack positions in sync with src/engine/harbor_crane.h. Only the stationary stacks have collision. The ship, trailer and sailboats are moored or parked. Parking uses the game's parked car system. The counter fronts face the pedestrian plaza. The buildings have no enterable rooms.

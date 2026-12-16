@@ -80,9 +80,9 @@ for y in range(1,95,5):
     box('rubber',(40,y-.38,-3.4),(40.43,y+.38,-.16))
     box('yellow',(39.67,y,.005),(40,y+2.55,.015))
 
-def container(x,y,z,m):
+def container(x,y,z,m,moving=False):
     with at(x,y,z):
-        solid(m,(-1.22,-6,0),(1.22,6,2.58))
+        (box if moving else solid)(m,(-1.22,-6,0),(1.22,6,2.58))
         for s in (-1,1):
             for j in range(24):
                 a=-5.87+j*.5
@@ -146,12 +146,28 @@ for y in (42,48):
     for x in (13,50,62):
         tube('iron',(34,y,32),(x,y,22),.085)
     tube('signalred',(34,y,32),(34,y,32.4),.21)
-box('iron',(45,41,18),(51,49,19))
-box('window',(36,38,15.2),(39,42,18.75))
-box('yellow',(35.8,37.8,15),(39.2,42.2,15.5))
-for x in (46,50):
-    for y in (42,48): tube('iron',(x,y,18),(x,y,11.5),.056)
-box('yellow',(45.8,41.7,11),(50.2,48.3,11.5))
+# Separate rigid groups keep the trolley, four winch cables and load aligned.
+# The transfer clears the two support frames and lands on the third container.
+for j in range(3):
+    container(27,43,j*2.59,paint[j])
+box('window',(36,34,15.2),(39,37,18.75))
+box('yellow',(35.8,33.8,15),(39.2,37.2,15.5))
+beam('steel',(37,36,18.6),(37,42,19),.7,.7)
+with zone('trolley'):
+    box('iron',(44.95,37.5,18),(48.95,48.6,18.7))
+    for x in (45.55,48.35):
+        for y in (42,48):
+            tube('yellow',(x-.4,y,18.52),(x+.4,y,18.52),.52,seg=20)
+with zone('hoist'):
+    for x in (46,47.9):
+        for y in (38,48): tube('iron',(x,y,18),(x,y,10.48),.056)
+with zone('freight'):
+    container(46.95,43,7.38,'red',moving=True)
+    for x in (46,47.9):
+        box('yellow',(x-.15,37,9.96),(x+.15,49,10.48))
+    for y in (37.2,43,48.8):
+        box('yellow',(45.7,y-.18,9.96),(48.2,y+.18,10.48))
+        for x in (46,47.9): tube('steel',(x-.18,y,10.29),(x+.18,y,10.29),.23,seg=16)
 # Freight shed and three recessed truck doors.
 solid('blue',(-34,13,0),(-22,85,8.6))
 box('ivory',(-34.5,12.5,8.6),(-21.5,85.5,9))

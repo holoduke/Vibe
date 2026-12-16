@@ -2387,6 +2387,7 @@ private:
         glm::vec3 tint{1.0f}, fallback{0.6f};
         glm::vec3 bmin{0.0f}, bmax{0.0f};
         bool triplanar = false, sway = false;
+        bool articulated = false;    // keep moving machinery out of static shadows even while stopped
         float uv_scale = 1.0f;
         float relief = 1.0f;
         float uv_per_m = 0.0f;        // texture repeats per metre of its surface, from its own uvs (make_mesh_part; 0 = not measured): texture streaming's need

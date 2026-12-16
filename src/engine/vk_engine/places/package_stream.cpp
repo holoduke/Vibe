@@ -33,6 +33,7 @@
 #include "engine/resource.h"
 #include "engine/jobs.h"
 #include "engine/frame_budget.h"
+#include "engine/harbor_crane.h"
 #include "engine/blast_solids.h"
 #include "engine/ground_cover.h"
 #include "engine/garden.h"
@@ -385,7 +386,7 @@ struct SideData {
 struct VulkanEngine::PackageStreamState {
     enum Stage { Out, Reading, Building, In };
     // mask: bit i = drawn at level i; bit 8 + j = drawn with detail j; bit 16 = the plots' one far model (a level's `merged`)
-    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; };
+    struct Part { CastleMeshGpu g; uint32_t mask; int car; bool paint; int glow; glm::vec3 own, night_v; int design = -1, mirror = 0, role = -1; std::string mat; int zone = -1; glm::vec3 lmin{0.0f}, lmax{0.0f}; harbor_crane::Part rig = harbor_crane::Part::Fixed; };
     // A ZONE of the sidecar: the groups of that set are drawn only within `show` of its box (out 15 % beyond).
     struct Zone { std::string set; glm::vec3 lo{0.0f}, hi{0.0f}; float show = 60.0f; bool on = false; };
     // DESIGNS ON PLOTS. A plot's copy of a part of its design: the design's buffers, its own matrix, colours and
@@ -1192,6 +1193,13 @@ void VulkanEngine::pkg_stream_poll() {
                     if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass) });
                     if (it.car < 0 && near_file(si)) light_static_from_mesh(it.mesh, it.mat, glm::vec3(0.0f), P.slot);      // (a lit window's, a sign's, a glazing's light at night, kept in the model's own terms and carried by the package's frame: render/lights.cpp)
                     T.building.push_back({ one[0], mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(one[0].emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
+                    if (pk.id == "harbor" && M.name == "main") {
+                        auto& rig = T.building.back().rig;
+                        if (it.set == "trolley") rig = harbor_crane::Part::Trolley;
+                        if (it.set == "hoist") rig = harbor_crane::Part::Hoist;
+                        if (it.set == "freight") rig = harbor_crane::Part::Freight;
+                        T.building.back().g.articulated = rig != harbor_crane::Part::Fixed;
+                    }
                     if (it.design >= 0) { auto& B = T.building.back(); B.design = it.design; B.mirror = it.mirror; B.role = it.role; B.mat = it.mat; }
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
@@ -1227,6 +1235,21 @@ void VulkanEngine::pkg_stream_poll() {
             if (M.below > 0.0f && home) dist = pkg_levels::read_distance(dist, pe.y - (P.base.y + pk.boxes[size_t(M.box)].top), M.below, M.read);      // (not read from the air: `below`)
             if (M.after >= 0 && (P.streams[size_t(M.after)].stage != Stage::In || P.no_detail || P.force > 0)) dist = 1e9f;
             const bool ch = step(si, dist);
+            if (pk.id == "harbor" && M.name == "main" && P.streams[si].stage == Stage::In) {
+                using Rig = harbor_crane::Part;
+                const auto pose = harbor_crane::pose(anim_time_);
+                for (auto& part : P.streams[si].parts) {
+                    if (part.rig == Rig::Fixed) continue;
+                    // Scale only the wire, about its anchor at the trolley.
+                    const float scale = part.rig == Rig::Hoist ? harbor_crane::cable_scale(pose) : 1.f;
+                    const float up = part.rig == Rig::Freight ? pose.lift : 18.f * (1.f - scale);
+                    auto xf = glm::translate(P.X, glm::vec3(pose.travel, up, 0.f));
+                    xf[1] *= scale;
+                    const auto prev = part.g.xf;
+                    PackageStreamState::place_part(part.g, xf, xf, part.lmin, part.lmax);
+                    if (!ch) part.g.xf_prev = prev;
+                }
+            }
             changed |= ch;
             if (ch && M.kind != place_package::Stream::kFile) {
                 // THE PLOTS' COPIES of their design's parts, made when the designs (or their rooms) came in or went:

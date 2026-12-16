@@ -473,7 +473,7 @@ const std::vector<VulkanEngine::MeshPartGroup>& VulkanEngine::mesh_part_groups()
 
 // A part that moves or may move (of the last mesh_parts_now): not cached in the sun's shadows.
 bool VulkanEngine::mesh_part_moves(const CastleMeshGpu* gp) const {
-    return gp->sway || gp->xf != gp->xf_prev || std::binary_search(mesh_parts_moving_.begin(), mesh_parts_moving_.end(), gp);
+    return gp->sway || gp->articulated || gp->xf != gp->xf_prev || std::binary_search(mesh_parts_moving_.begin(), mesh_parts_moving_.end(), gp);
 }
 
 void VulkanEngine::destroy_castle_meshes() {

@@ -2,6 +2,7 @@
 // manifest, the seal (sizes and checksums), the URIs, the newest copy of an id, the fetcher's hook - and the proof:
 // the demo pavilion, a package that lies OUTSIDE assets/ (tests/data/place_pkg), loads, checks and joins home's level.
 #include "engine/place_package.h"
+#include "engine/harbor_crane.h"
 #include "engine/resource.h"
 #include "engine/world_places.h"
 #include "game/level.h"
@@ -286,4 +287,18 @@ TEST_CASE("packages: the chapel is a place package on the home tile's stored hei
     int boxes = 0;
     for (size_t a = 0; a < col.text().size();) { if (col.text().compare(a, 4, "box ") == 0) ++boxes; const size_t e = col.text().find('\n', a); if (e == std::string_view::npos) break; a = e + 1; }
     CHECK(boxes == 14);
+}
+
+TEST_CASE("Harbor transfer clears the stacks and keeps the spreader attached", "[place][harbor]") {
+    using namespace harbor_crane;
+    CHECK(pose(0).lift == 0.f);
+    CHECK(std::abs(pose(30).lift - .39f) < .001f);
+    CHECK(std::abs(pose(30).travel + 19.95f) < .001f);
+    CHECK(pose(60).travel == 0.f);
+    for (int i = 0; i <= 600; ++i) {
+        const auto p = pose(i * .1f);
+        if (p.travel < 0 && p.travel > -19.95f) CHECK(p.lift > 3.19f);
+        const float bottom = 18.f - (18.f - 10.48f) * cable_scale(p);
+        CHECK(std::abs(bottom - 10.48f - p.lift) < .001f);
+    }
 }
