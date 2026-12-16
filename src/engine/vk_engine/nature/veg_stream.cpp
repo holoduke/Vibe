@@ -607,7 +607,7 @@ void VulkanEngine::wv_nf_poll() {
         TextureSlot old = normal_textures_[kTexVegShade];
         normal_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
         S.nf_image = t.image;
-        VkDescriptorImageInfo ii{ texture_sampler_, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo ii{ material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w.dstSet = scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;

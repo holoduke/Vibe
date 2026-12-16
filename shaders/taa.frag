@@ -59,7 +59,7 @@ vec3 atrous_filter(ivec2 ip) {
     float wsum = 0.0;
     for (int j = -2; j <= 2; ++j) {
         for (int i = -2; i <= 2; ++i) {
-            ivec2 p = ip + ivec2(i, j);
+            ivec2 p = clamp(ip + ivec2(i, j), ivec2(0), ivec2(taa.viewport.xy)-1);
             vec3 c = finite_clamp(texelFetch(current_color, p, 0).rgb, 16.0);      // (finite.glsl: a NaN tap would make the whole sum NaN)
             float d = dz_std(texelFetch(current_depth, p, 0).r);
             float l = lum(c);
@@ -81,17 +81,16 @@ vec3 atrous_filter(ivec2 ip) {
     return sum / max(wsum, 1e-4);
 }
 
-// Variance-based history clipping. Returns center color and the clamping
+// Variance-based history clipping. Reuses the center color to compute the clamping
 // box (mean ± gamma·stddev) of the 5x5 current-frame neighborhood.
 //
 // 5x5 (vs 3x3) gives a much more stable stddev estimate — fewer false
 // rejections of valid history values that fall just outside the tight 3x3
 // box but well inside the broader spatial luminance distribution. Cost is
-// 25 texelFetches, which is nothing at 1080p on modern HW.
-vec3 variance_clip(ivec2 ip, out vec3 mn_out, out vec3 mx_out) {
+// 24 additional texelFetches when history is used.
+void variance_clip(ivec2 ip, vec3 center, out vec3 mn_out, out vec3 mx_out) {
     vec3 mean = vec3(0.0);
     vec3 mean_sq = vec3(0.0);
-    vec3 center = vec3(0.0);
     const int N = 25;
     // Per-tap NaN/inf guard. A single rogue inf in current_color (e.g.
     // a path-traced GI bounce that landed on a sun-disk halo and
@@ -104,11 +103,11 @@ vec3 variance_clip(ivec2 ip, out vec3 mn_out, out vec3 mx_out) {
     const vec3 kHdrCap = vec3(16.0);
     for (int j = -2; j <= 2; ++j) {
         for (int i = -2; i <= 2; ++i) {
-            vec3 c = texelFetch(current_color, ip + ivec2(i, j), 0).rgb;
+            ivec2 q = clamp(ip + ivec2(i, j), ivec2(0), ivec2(taa.viewport.xy)-1);
+            vec3 c = (i == 0 && j == 0) ? center : texelFetch(current_color, q, 0).rgb;
             c = finite_clamp(c, kHdrCap.x);       // (by its bits: clamp() alone lets a NaN through on some drivers - finite.glsl)
             mean += c;
             mean_sq += c * c;
-            if (i == 0 && j == 0) center = c;
         }
     }
     mean /= float(N);
@@ -120,7 +119,6 @@ vec3 variance_clip(ivec2 ip, out vec3 mn_out, out vec3 mx_out) {
     const float gamma = 1.25;
     mn_out = mean - stddev * gamma;
     mx_out = mean + stddev * gamma;
-    return center;
 }
 
 void main() {
@@ -128,17 +126,39 @@ void main() {
     vec2 uv = gl_FragCoord.xy * taa.viewport.zw;
 
     vec3 mn, mx;
-    vec3 cur_raw = variance_clip(ip, mn, mx);
+    vec4 current = texelFetch(current_color, ip, 0);
+    vec3 cur_raw = finite_clamp(current.rgb, 16.0);
     // Alpha = sky transmittance left by the FX pass (1 = untouched sky);
     // passed through unfiltered so compose can blend the sky under smoke.
-    float cur_a = texelFetch(current_color, ip, 0).a;
+    float cur_a = current.a;
+
+    float curr_d = dz_std(texelFetch(current_depth, ip, 0).r);
+    bool center_sky = curr_d >= 0.9999999;
+    float a_mn = cur_a, a_mx = cur_a;
+    if (center_sky) {
+        // Only sky uses transmission. Keep silhouettes out of clean sky
+        // before any spatial filtering, including fast pans and resets.
+        ivec2 last = textureSize(current_depth, 0) - 1;
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                ivec2 q = clamp(ip + ivec2(dx, dy), ivec2(0), last);
+                if (dz_std(texelFetch(current_depth, q, 0).r) < 0.9999999) continue;
+                float a = texelFetch(current_color, q, 0).a;
+                a_mn = min(a_mn, a);
+                a_mx = max(a_mx, a);
+            }
+        if (a_mn > 0.999 && taa.eye.w < 1.5) {
+            outColor = vec4(cur_raw, cur_a);
+            return;
+        }
+    }
 
     // Read motion early so spatial strength can be modulated by it.
     vec2 motion = texelFetch(motion_color, ip, 0).rg;
     // Sky has no fragment that writes motion (cleared to 0): reproject it
     // as a direction at infinity so FX over the sky (smoke, contrails)
     // doesn't smear while the camera turns.
-    if (dz_std(texelFetch(current_depth, ip, 0).r) >= 0.9999999 && taa.params.z > 0.5) {
+    if (center_sky && taa.params.z > 0.5) {
         vec4 wf  = taa.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(1.0), 1.0);
         vec3 dir = wf.xyz / wf.w - taa.eye.xyz;
         vec4 pc  = taa.prev_vp * vec4(dir, 0.0);
@@ -171,7 +191,7 @@ void main() {
         ? mix(cur_raw, atrous_filter(ip), strength)
         : cur_raw;
 
-    if (taa.params.z < 0.5) {
+    if (taa.params.z < 0.5 || ((motion_factor >= 1.0 || taa.params.x <= 0.0) && taa.eye.w < 1.5)) {
         outColor = vec4(cur, cur_a);
         return;
     }
@@ -182,7 +202,9 @@ void main() {
         return;
     }
 
-    vec3 hist = texture(history_color, prev_uv).rgb;
+    variance_clip(ip, cur_raw, mn, mx);
+    vec4 history = textureLod(history_color, prev_uv, 0.0);
+    vec3 hist = history.rgb;
     // Match the variance_clip input cap so a corrupt history value can
     // never re-poison the next frame (variance_clip already caps the
     // current frame; if hist is also bounded the loop is safe).
@@ -232,14 +254,15 @@ void main() {
     // relative gap is robust to the depth convention + normal camera
     // motion (same-surface reprojection gives ~0 gap -> untouched, so
     // static and smooth-tracked pixels are unaffected).
-    float curr_d   = dz_std(texelFetch(current_depth, ip, 0).r);
+    // Standard depth clusters near 1. Compare inverse-depth proxies
+    // so a nearby occluder is distinguishable from a distant surface.
     float reproj_d = dz_std(texture(current_depth, prev_uv).r);
-    float dgap     = abs(curr_d - reproj_d) / (max(curr_d, reproj_d) + 1e-4);
+    float dgap     = abs(curr_d - reproj_d) / max(1.0 - min(curr_d, reproj_d), 1e-5);
     // Threshold high (0.55): only a LARGE relative depth gap counts as a
     // disocclusion. The gun(near)-vs-background(far) gap is ~0.95; fine
     // foreground detail (grass blade to blade) stays well under it, so it
     // keeps its temporal denoise and doesn't shimmer in motion.
-    float reject_t = max(taa.params.y, 0.55);   // depth_reject_threshold
+    float reject_t = clamp(taa.params.y, 0.55, 0.91);   // depth_reject_threshold
     float disoccl  = smoothstep(reject_t, 0.92, dgap);
     alpha *= (1.0 - disoccl);
     // Water: the fresh-sample term (above, at the G-buffer bindings). mod(taa.eye.w, 2) < 0.5: off (VIBE_NO_WATER_TAA).
@@ -253,36 +276,17 @@ void main() {
         }
     }
 
-    float a_mn = 1.0, a_mx = 0.0;
-    bool any_sky = false;
-    for (int dy = -1; dy <= 1; ++dy)
-        for (int dx = -1; dx <= 1; ++dx) {
-            ivec2 q = clamp(ip + ivec2(dx, dy), ivec2(0), ivec2(taa.viewport.xy) - 1);
-            if (dz_std(texelFetch(current_depth, q, 0).r) < 0.9999999) continue;
-            float a = texelFetch(current_color, q, 0).a;
-            a_mn = min(a_mn, a); a_mx = max(a_mx, a);
-            any_sky = true;
-        }
-    // Clean sky (no FX anywhere in the 3x3) is painted analytically by
-    // compose - it needs no history, and history there can only be a
-    // silhouette that just moved away (dark trailing rim).
-    const bool center_sky = dz_std(texelFetch(current_depth, ip, 0).r) >= 0.9999999;
-    const bool clean_sky = center_sky && any_sky && a_mn > 0.999;
-    if (clean_sky) alpha = 0.0;
-
-    // (raw centre for clean sky: the spatial filter would pull the
-    // neighbouring silhouette colour into it)
-    vec3 blended = clean_sky ? cur_raw : mix(cur, hist_clamped, alpha);
+    vec3 blended = mix(cur, hist_clamped, alpha);
 
     // Sky transmittance follows the same temporal blend as the colour so
     // compose's sky reconstruction stays consistent at smoke edges.
-    float hist_a = texture(history_color, prev_uv).a;
+    float hist_a = history.a;
     // Clamp history alpha to the current SKY neighbourhood. Geometry
     // pixels carry a different alpha, so a sky pixel just revealed behind
     // a moving silhouette used to inherit the object's alpha from
     // history -> compose added (almost) no sky there and a dark rim
     // trailed every object edge against the sky while moving.
-    if (any_sky) hist_a = clamp(hist_a, a_mn, a_mx);
+    if (center_sky) hist_a = clamp(hist_a, a_mn, a_mx);
     // Last-line NaN/Inf guard: one bad sample (via the spatial filter or
     // the raw centre) would otherwise live forever in history + bloom.
     // (by its bits: isnan() may be folded away by a compiler that assumes finite maths - finite.glsl)

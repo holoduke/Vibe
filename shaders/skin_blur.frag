@@ -40,6 +40,11 @@ vec4 finish(vec3 diff, float spec_l, vec3 alb) {
 }
 
 // (see CLOTH'S SHADOW at the top)
+// Preserve high-contrast seams while allowing diffusion within a material.
+float surface_weight(vec3 delta) {
+    return 1.0 - smoothstep(0.025, 0.24, dot(delta, delta));
+}
+
 vec4 cloth_pass(ivec2 px, vec4 g0, vec4 src0) {
     vec3  alb = max(g0.rgb, vec3(0.02));
     float z0 = abs(metres(dz_std(texelFetch(u_depth, px, 0).r)));
@@ -57,9 +62,10 @@ vec4 cloth_pass(ivec2 px, vec4 g0, vec4 src0) {
             g *= smoothstep(0.5, 0.8, spx);
             for (int s = -1; s <= 1; s += 2) {
                 ivec2 q = clamp(px + ivec2(round(pc.dir.xy * off * float(s))), ivec2(0), lim);
-                if (int(texelFetch(u_g0, q, 0).a * 255.0 + 0.5) != 11) continue;
+                vec4 gq = texelFetch(u_g0, q, 0);
+                if (int(gq.a * 255.0 + 0.5) != 11) continue;
                 float dz = abs(metres(dz_std(texelFetch(u_depth, q, 0).r))) - z0;
-                float k = g * exp(-(dz * dz) / (0.02 * 0.02));
+                float k = g * surface_weight(gq.rgb - g0.rgb) * exp(-(dz * dz) / (0.02 * 0.02));
                 sum += texelFetch(u_src, q, 0).a * k;
                 wsum += k;
             }
@@ -100,7 +106,7 @@ void main() {
             float k = 1.0;
             if (int(gq.a * 255.0 + 0.5) == 4) {
                 float dz = abs(metres(dz_std(texelFetch(u_depth, q, 0).r))) - z0;
-                k = exp(-(dz * dz) / (0.012 * 0.012));      // (held to the surface: a step of a centimetre or more counts little)
+                k = surface_weight(gq.rgb - g0.rgb) * exp(-(dz * dz) / (0.012 * 0.012));      // (held to the surface: a step of a centimetre or more counts little)
                 irr = mix(irr0, texelFetch(u_src, q, 0).rgb / max(gq.rgb, vec3(0.02)), k);
             }
             sum += irr * g;

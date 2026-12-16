@@ -36,8 +36,9 @@ void main() {
     float lv = length(V);
     if (lv < 0.5) { imageStore(o_dst, ip, c0); return; }
     vec2 dir = V / lv;
-    float z0 = pfx_lin_depth(pfx.d, dz_std(textureLod(u_depth, uv, 0.0).r));
-    float v0 = length(pfx_blur_vec(pfx.d, pfx_velocity(pfx.d, uv, textureLod(u_motion, uv, 0.0).rg, dz_std(textureLod(u_depth, uv, 0.0).r), pc.p.xy)));
+    float center_depth = dz_std(textureLod(u_depth, uv, 0.0).r);
+    float z0 = pfx_lin_depth(pfx.d, center_depth);
+    float v0 = length(pfx_blur_vec(pfx.d, pfx_velocity(pfx.d, uv, textureLod(u_motion, uv, 0.0).rg, center_depth, pc.p.xy)));
     float noise = fract(52.9829189 * fract(dot(vec2(ip), vec2(0.06711056, 0.00583715))));
     float w0 = 1.0 / max(v0, 1.0);
     g_foe_r0 = max(length((uv - pfx.d.mb_foe.xy) * pc.p.xy), 1.0);
@@ -63,5 +64,5 @@ void main() {
             ws += w;
         }
     }
-    imageStore(o_dst, ip, vec4(acc / max(ws, 1e-4), c0.a));
+    imageStore(o_dst, ip, vec4(mix(c0.rgb, acc / max(ws, 1e-4), mix(0.4, 1.0, smoothstep(0.0, 2.0, v0))), c0.a));
 }

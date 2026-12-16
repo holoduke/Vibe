@@ -509,7 +509,7 @@ void render(ivec2 px) {
     // Every visible ray gets a fresh sample. History damps fine variations
     // but loses influence smoothly at moving silhouettes and lighting changes.
     if (old.a > .001 && c.a > .001) {
-        float opacity = 1. - smoothstep(.025, .16, abs(c.a-old.a));
+        float opacity = 1. - smoothstep(.02, .115, abs(c.a-old.a));
         float change = length(c.rgb-old.rgb) / max(.05, length(c.rgb)+length(old.rgb));
         float light = 1. - smoothstep(.08, .35, change);
         c = mix(c, old, .72 * opacity * light);

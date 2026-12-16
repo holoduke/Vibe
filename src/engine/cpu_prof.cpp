@@ -43,6 +43,9 @@ void ignore_frame_time() { g_ignore_frame.store(true); }
 
 void report_frame_times() {
     if (!frame_times_on()) return;
+    vibe::log::infof("[frame-percentiles] count %llu, p50 %.2f ms, p99 %.2f ms",
+                     static_cast<unsigned long long>(g_stats.counted),
+                     g_stats.slowest(0.50), g_stats.slowest(0.01));
     std::string w;
     char b[64];
     for (int i = 0; i < framestats::Stats::kWorst && g_stats.worst_ms[i] > 0.0; ++i) {

@@ -135,7 +135,7 @@ vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
     // Keep the close bias (-0.7), resolve a little more structure on
     // mid-sized sprays, then back off for subpixel twigs to limit shimmer.
     float mid = smoothstep(0.018, 0.06, width) * (1.0 - smoothstep(0.14, 0.32, width));
-    float scale = 0.61557 - 0.105 * mid;
+    float scale = 0.61557 - 0.13 * mid;
     // Keep even the coarsest trilinear footprint inside the current
     // species. Bound gradients for grazing and collapsing triangles.
     scale = min(scale, 0.125 / max(width, 1e-6));
@@ -232,7 +232,7 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     // (keeps the taps inside the tile. Past mip 2 half a texel of the coarser mip in use is enough -
     //  a tile is 96 = 3 x 32 texels, so the mips up to 5 never mix two tiles - and a wider margin
     //  cut the top and the foot off a small far tree and smeared its edge: a pillar.)
-    float m   = (lod <= 2.0 ? 0.5 + exp2(lod) : 0.5 * exp2(ceil(lod))) / kImpTile;
+    float m   = (lod <= 2.0 ? 0.5 + exp2(lod) : mix(4.5, 8.0, smoothstep(2.75, 3.0, lod))) / kImpTile;
     float al = 0.0, lf = 0.0;
     vec3  off = vec3(0.0), nn = vec3(0.0);
     for (int k = 0; k < 3; ++k) {

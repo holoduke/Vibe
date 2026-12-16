@@ -402,6 +402,9 @@ private:
     // Idempotent — bias resolves to 0 when fsr2 is off or render scale
     // == 1.0, producing the same sampler as init_textures.
     void update_texture_sampler_for_fsr2();
+    void refresh_material_sampler();
+    VkSampler material_sampler_ = VK_NULL_HANDLE;
+    VkSampler material_sampler() const { return material_sampler_ ? material_sampler_ : texture_sampler_; }
     void init_grass_mask_texture();
     // Terrain aux bake (AAA Phases 4/5): RG8 1024² — R = curvature
     // (0.5 flat), G = sky visibility (horizon AO). Binding 26.
@@ -3534,6 +3537,7 @@ private:
     void init_grass_raymarch_pipeline();
     void destroy_grass_raymarch_pipeline();
     void render_grass_raymarch(VkCommandBuffer cmd);
+    float grass_previous_time_ = -1.0f;
     // The world's slow fields (land / sea, ranges) round the camera as a texture, for the
     // terrain shader (vk_engine/wm_cache.cpp).
     VkImage          wm_cache_image_[2] = {};       // [0] near (4 m a texel), [1] far (160 m)

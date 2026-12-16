@@ -1602,7 +1602,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // frame native upscaled. Outputs new native upscaled. Compose then
     // samples taau_->view instead of history_view_ (set by
     // rewrite_compose_image_bindings via the toggle handler).
-    if (rt_.taau_enabled && taau_->pipeline != VK_NULL_HANDLE) {
+    if (compose_->uses_taau && taau_->pipeline != VK_NULL_HANDLE) {
 
         vkinit::transition_image(frame.command_buffer,
                                   taau_->image[history_write_slot_],
@@ -1835,9 +1835,10 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         pc_data.inv_view_proj = (std::abs(pc_data.brush_indicator.w) > 0.5f && current_frame_view_.eye_pos.y <= 2000.0f)
             ? last_inv_view_proj_
             : glm::mat4(glm::inverse(out_proj * glm::dmat4(glm::dmat3(current_frame_view_.view))));
-        // tone.x: tonemap mode, +8 = colour is DLSS output whose alpha
+        // tone.x: tonemap mode, +32 = TAAU weighted transmittance, +8 = colour is DLSS output whose alpha
         // carries exact sky coverage (deferred writes geometry alpha 0).
         pc_data.tone = glm::vec4(float(rt_.tonemap_mode) +
+                                     (compose_->uses_taau ? 32.0f : 0.0f) +
                                      ((compose_->uses_dlss && deferred_lighting_active_) ? 8.0f : 0.0f) +
                                      // +16 = FSR 3 output with the sky already in it (no coverage in its alpha)
                                      (((compose_->uses_fsr3 || compose_->uses_fsr2) && sky_filled_this_frame_ && !compose_->uses_dlss) ? 16.0f : 0.0f),      // (FSR 2 too)
@@ -1961,7 +1962,7 @@ void VulkanEngine::write_pass_ubos() {
         vmaGetAllocationInfo(allocator_, taa_->ubo_alloc, &ai);
         upload(taa_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);
     }
-    if (rt_.taau_enabled && taau_->pipeline != VK_NULL_HANDLE) {
+    if (compose_->uses_taau && taau_->pipeline != VK_NULL_HANDLE) {
         // Update UBO each frame — LR + native viewport sizes, params.
         struct TaauUBO { glm::vec4 lr_vp; glm::vec4 full_vp; glm::vec4 params; };
         TaauUBO u{};

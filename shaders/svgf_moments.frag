@@ -81,7 +81,8 @@ void main() {
             float prev_var  = max(0.0, prev_m.y - prev_mean * prev_mean);
             float prev_sd   = sqrt(prev_var);
             float delta     = abs(cur_l - prev_mean);
-            float reject    = step(prev_sd * 4.0 + 0.05, delta);
+            float gate = prev_sd * 4.0 + 0.05;
+            float reject = smoothstep(0.75 * gate, gate, delta);
             alpha = mix(mom.params.x, mom.params.y, reject);
         }
     }

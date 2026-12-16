@@ -80,7 +80,7 @@ void main() {
         if (q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y) {
             h = odd ? imageLoad(u_ld_h0, q) : imageLoad(u_ld_h1, q);
             h.z = mod(h.z, 16.0); // low four bits are the filter length
-            if (h.z < 0.5 || abs(h.w - pclip.w) > 0.03 * pclip.w + 0.02) h = vec4(0.0);
+            if (h.z < 0.5 || abs(h.w - pclip.w) > 0.015 * pclip.w + 0.02) h = vec4(0.0);
         }
     }
 

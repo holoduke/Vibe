@@ -83,6 +83,9 @@ void VulkanEngine::post_fx_settings_env() {
     envf("VIBE_PFX_EXPOSURE_INDOOR", rt_.exposure_indoor);
     envf("VIBE_PFX_EXPOSURE_SPEED_UP", rt_.exposure_speed_up);
     envf("VIBE_PFX_EXPOSURE_SPEED_DOWN", rt_.exposure_speed_down);
+    envf("VIBE_PFX_GRAIN", rt_.film_grain);
+    envf("VIBE_PFX_BLOOM", rt_.bloom_strength);
+    envb("VIBE_PFX_FLARE", rt_.lens_flare_enabled);
     envf("VIBE_PFX_AUTO_EXPOSURE", rt_.auto_exposure_strength);
     envi("VIBE_PFX_TONEMAP", rt_.tonemap_mode);
     envf("VIBE_PFX_LTM_STRENGTH", rt_.ltm_strength);

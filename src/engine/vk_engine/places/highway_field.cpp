@@ -143,7 +143,7 @@ void VulkanEngine::hw_poll() {
             TextureSlot old = normal_textures_[kTexRoadField + k];
             normal_textures_[kTexRoadField + k] = { img, mem, view };      // (freed with the other slots at shutdown)
             F.image[k] = img;
-            VkDescriptorImageInfo ii{ texture_sampler_, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+            VkDescriptorImageInfo ii{ material_sampler(), view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
             VkWriteDescriptorSet w{};
             w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w.dstSet = scene_desc_set_; w.dstBinding = 4; w.dstArrayElement = uint32_t(kTexRoadField + k); w.descriptorCount = 1;

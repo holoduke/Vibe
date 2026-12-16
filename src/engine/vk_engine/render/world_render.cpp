@@ -498,6 +498,11 @@ void VulkanEngine::render_grass_raymarch(VkCommandBuffer cmd) {
                  (rt_.terrain_raymarch_lod_far_m * rm_air_lod_k_)),
         static_cast<float>(std::clamp(rt_.terrain_raymarch_lod_min_octaves, 2, 8)));
     pc.tex_params = glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
+    static const bool wind_motion = std::getenv("VIBE_GRASS_WIND_MOTION") != nullptr;
+    float elapsed = anim_time_ - grass_previous_time_;
+    if (wind_motion && grass_previous_time_ >= 0 && elapsed > 0 && elapsed <= 0.1f)
+        pc.tex_params.w = elapsed;
+    grass_previous_time_ = anim_time_;
     // .w = blade height scale. The SDF blade is ~1.7 units tall
     // intrinsically; grass_raymarch.frag multiplies by .w * 0.21 so the
     // default slider (в‰€1.0) gives ~0.25-0.37 m blades — matching the

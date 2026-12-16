@@ -54,7 +54,7 @@ void neighborhood_box(ivec2 lr_ip, out vec3 mn, out vec3 mx, out vec3 center) {
     const vec3 kHdrCap = vec3(16.0);
     for (int j = -1; j <= 1; ++j) {
         for (int i = -1; i <= 1; ++i) {
-            vec3 c = texelFetch(cur_lr, lr_ip + ivec2(i, j), 0).rgb;
+            vec3 c = texelFetch(cur_lr, clamp(lr_ip + ivec2(i, j), ivec2(0), ivec2(taau.lr_viewport.xy)-1), 0).rgb;
             c = clamp(c, vec3(0.0), kHdrCap);
             mean += c;
             mean_sq += c * c;
@@ -83,26 +83,21 @@ void main() {
     // castle/mountain pixel into a sky pixel via a too-loose variance
     // clip at the silhouette is what produces the "ghost castle in
     // the sky right of it" artifact at non-100% render scale.
-    float d_lr = dz_std(texelFetch(depth_lr, lr_ip, 0).r);
-    if (d_lr >= 0.9999999) {
-        outColor = vec4(texture(cur_lr, lr_uv).rgb, 1.0);
+    vec4 depths = dz_std(textureGather(depth_lr, lr_uv, 0));
+    vec4 sky = vec4(greaterThanEqual(depths, vec4(0.9999999)));
+    vec3 cur = textureLod(cur_lr, lr_uv, 0.0).rgb;
+    if (any(greaterThan(sky, vec4(0.0)))) {
+        vec2 f = fract(lr_uv * taau.lr_viewport.xy - 0.5);
+        vec4 w = vec4((1.0-f.x)*f.y, f.x*f.y, f.x*(1.0-f.y), (1.0-f.x)*(1.0-f.y));
+        // Current colour and FX transmission must use the same coverage.
+        float T = dot(w * sky, textureGather(cur_lr, lr_uv, 3));
+        outColor = vec4(cur, clamp(T, 0.0, 1.0));
         return;
     }
-
-    // Bilinear current — this is the spatial upscale component. cur_lr
-    // was already temporally-supersampled by the upstream TAA pass.
-    vec3 cur = texture(cur_lr, lr_uv).rgb;
     cur = clamp(cur, vec3(0.0), vec3(16.0));
-
-    // Build the variance-clip box from the LR neighborhood. We sample
-    // texelFetch (not bilinear) here so the stddev reflects actual
-    // signal variance, not interpolated values.
-    vec3 mn, mx, nb_center;
-    neighborhood_box(lr_ip, mn, mx, nb_center);
-
     if (taau.params.y < 0.5) {
         // History invalid (first frame, resize) → output current only.
-        outColor = vec4(cur, 1.0);
+        outColor = vec4(cur, 0.0);
         return;
     }
 
@@ -113,16 +108,22 @@ void main() {
     vec2 prev_uv = full_uv - motion;
     if (prev_uv.x < 0.0 || prev_uv.x > 1.0 ||
         prev_uv.y < 0.0 || prev_uv.y > 1.0) {
-        outColor = vec4(cur, 1.0);
+        outColor = vec4(cur, 0.0);
         return;
     }
 
-    vec3 prev = texture(prev_full, prev_uv).rgb;
+    float motion_pix = length(motion * taau.lr_viewport.xy);
+    if (motion_pix >= 8.0 || taau.params.x <= 0.0) {
+        outColor = vec4(cur, 0.0);
+        return;
+    }
+    vec3 mn, mx, nb_center;
+    neighborhood_box(lr_ip, mn, mx, nb_center);
+    vec3 prev = textureLod(prev_full, prev_uv, 0.0).rgb;
     prev = clamp(prev, vec3(0.0), vec3(16.0));
     vec3 prev_clamped = clamp(prev, mn, mx);
 
     // Velocity-adaptive blend, same shape as taa.frag.
-    float motion_pix = length(motion * taau.lr_viewport.xy);
     float base_alpha = clamp(taau.params.x, 0.0, 0.98);
     float alpha = mix(base_alpha, 0.0, smoothstep(0.5, 8.0, motion_pix));
     if (taau.params.z > 0.5) {
@@ -130,5 +131,5 @@ void main() {
         if (int(wg0.a * 255.0 + 0.5) == 8 && abs(wg1.b - 0.66) < 0.015) alpha *= 0.45;
     }
 
-    outColor = vec4(mix(cur, prev_clamped, alpha), 1.0);
+    outColor = vec4(mix(cur, prev_clamped, alpha), 0.0);
 }

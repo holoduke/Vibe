@@ -34,20 +34,47 @@ def summary(log, season):
             for k in sorted(set().union(*rows))}
 
 
-def run(exe, out, name, season, frames):
-    stem = out / f"{name}_{season}"
+def percentiles(log):
+    reports = re.findall(r'\[frame-percentiles\] count (\d+), p50 ([\d.]+) ms, p99 ([\d.]+) ms', log)
+    if not reports or int(reports[-1][0]) < 500:
+        raise ValueError("Need at least 500 measured frames with frame-percentiles logging")
+    _, p50, p99 = reports[-1]
+    return dict(frame_p50=float(p50), frame_p99=float(p99))
+
+
+def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, backend="default"):
+    label = "hill" if motion == "drive" else name
+    stem = out / f"{label}_{season}"
     cfg, log, shot = (stem.with_suffix(ext) for ext in (".cfg", ".log", ".png"))
     keys = "player_pos_x player_pos_y player_pos_z player_yaw player_pitch".split()
     settings = dict(zip(keys, VIEWS[name]))
-    settings.update(render_scale=1, weather_enabled=1, weather_preset=0,
+    settings.update(render_scale=scale, weather_enabled=1, weather_preset=0,
                     day_night_enabled=1, time_of_day=14, day_length_minutes=0,
                     season=3 if season == "winter" else 1)
+    if backend != "default":
+        settings.update(taau_enabled=int(backend == "taau"),
+                        fsr2_enabled=int(backend in ("fsr2", "fsr3", "dlss")),
+                        fsr_backend={"fsr2": 0, "fsr3": 1, "dlss": 2}.get(backend, 0),
+                        fg_enabled=0)
     cfg.write_text("".join(f"{k} = {v}\n" for k, v in settings.items()))
     env = dict(os.environ, VIBE_CFG=str(cfg), VIBE_NO_NET="1", VIBE_NO_NPC="1",
                VIBE_PROF_ALWAYS="1", VIBE_TEST_SIZE="1280x720", VIBE_TEST_HOLD="1",
                VIBE_SHOT_NO_HUD="1", VIBE_SHOT_WAIT_FULL="1")
+    if timings:
+        env["VIBE_LOG_FRAME_TIMES"] = "600"
+    for key in ("VIBE_TEST_WALK", "VIBE_TEST_DRIVE", "VIBE_TEST_JEEP", "VIBE_NPC_CAM", "VIBE_FACE_CAM"):
+        env.pop(key, None)
+    if motion == "face":
+        env.pop("VIBE_NO_NPC")
+        env.update(VIBE_NPC_CAM="walk,1,0,1.6,1.6", VIBE_FACE_CAM="0.55")
+    elif motion != "hold":
+        env.pop("VIBE_TEST_HOLD")
+        if motion == "drive":
+            env.update(VIBE_TEST_DRIVE="hill", VIBE_TEST_JEEP="0.3,9", VIBE_TEST_JEEP_VIEW="0")
+        else:
+            env["VIBE_TEST_WALK"] = motion
     env.pop("VIBE_TEST_GROUND", None)
-    if name == "forest":
+    if name == "forest" and motion != "drive":
         env["VIBE_TEST_GROUND"] = "1"
     print(f"Running {stem.name}", flush=True)
     subprocess.run([str(exe), "--frames", str(frames), "--screenshot", str(shot),
@@ -55,7 +82,11 @@ def run(exe, out, name, season, frames):
                    env=env, cwd=ROOT, check=True)
     if not shot.is_file():
         raise ValueError(f"Missing screenshot {shot}")
-    return summary(log.read_text(errors="replace"), season)
+    text = log.read_text(errors="replace")
+    results = summary(text, season)
+    if timings:
+        results.update(percentiles(text))
+    return results
 
 
 def main():
@@ -64,23 +95,42 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="New results directory")
     parser.add_argument("--frames", type=int, default=1500)
     parser.add_argument("--views", nargs="+", choices=VIEWS, default=list(VIEWS))
+    parser.add_argument("--timings", action="store_true", help="Include frame p50/p99 in ms")
+    parser.add_argument("--backend", choices=("default", "taa", "taau", "fsr2", "fsr3", "dlss"),
+                        default="default", help="Requested backend. Check the game log for fallback.")
+    parser.add_argument("--motion", choices=("hold", "walk", "sprint", "drive", "face"), default="hold")
+    parser.add_argument("--scale", type=float, default=1.0, help="Requested render scale")
     args = parser.parse_args()
+    if not 0.4 <= args.scale <= 2.5:
+        parser.error("Render scale must be between 0.4 and 2.5")
+    if args.motion == "drive" and args.views != ["gate"]:
+        parser.error("The hill drive overrides the spawn. Use --views gate to run it once.")
     if args.frames < 1200 or not args.exe.is_file():
         parser.error("Provide a built game executable and at least 1200 frames")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     results = {}
+    (out / "run.json").write_text(json.dumps(dict(
+        exe=str(args.exe.resolve()), frames=args.frames, motion=args.motion,
+        scale=args.scale, backend=args.backend, timings=args.timings, views=args.views,
+        overrides={k: v for k, v in os.environ.items()
+                   if k.startswith("VIBE_PFX_") or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE")}
+    ), indent=2))
     for name in args.views:
-        summer, winter = (run(args.exe.resolve(), out, name, season, args.frames)
+        summer, winter = (run(args.exe.resolve(), out, name, season, args.frames,
+                              args.motion, args.timings, args.scale, args.backend)
                           for season in ("summer", "winter"))
         delta = {k: round(winter.get(k, 0) - summer.get(k, 0), 3)
                  for k in sorted(summer.keys() | winter.keys())}
-        results[name] = dict(summer=summer, winter=winter, delta_ms=delta)
+        label = "hill" if args.motion == "drive" else name
+        results[label] = dict(summer=summer, winter=winter, delta_ms=delta)
         (out / "results.json").write_text(json.dumps(results, indent=2))
-        print(f"{name} GPU {summer['sum']:.2f} -> {winter['sum']:.2f} ms "
+        print(f"{label} GPU {summer['sum']:.2f} -> {winter['sum']:.2f} ms "
               f"({delta['sum']:+.2f} ms)")
         for key in sorted(delta, key=delta.get, reverse=True):
-            if key != "sum" and delta[key] >= 0.1:
+            if key.startswith("frame_"):
+                print(f"  {key} {summer[key]:.2f} -> {winter[key]:.2f} ms")
+            elif key != "sum" and delta[key] >= 0.1:
                 print(f"  {key} +{delta[key]:.2f} ms")
 
 

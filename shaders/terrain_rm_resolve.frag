@@ -157,7 +157,11 @@ void main() {
         // of this frame rather than sharp and old. On a sample: most of the sample - not all of it:
         // the terrain's light is traced with a few rays a pixel and each sample carries that
         // frame's noise; a pixel is the mean of its last few.
-        c = mix(hc, c, max(max(0.006, cut), rush));
+        // Retire stale, coherent luminance edges even inside the clip box.
+        float delta = abs(dot(hc - c, vec3(0.25, 0.5, 0.25)));
+        float span = dot(wid, vec3(0.25, 0.5, 0.25));
+        float refresh = mix(0.006, 0.075, smoothstep(0.25 * span, 0.75 * span, delta));
+        c = mix(hc, c, max(max(refresh, cut), rush));
         c = mix(c, smp, w * 0.6 * (1.0 - rush));
     }
     outResolved = vec4(c, zc);

@@ -781,7 +781,15 @@ void main() {
     // reconstruction that's much sharper than bilinear or Catmull-Rom
     // at non-100 % render scale, with no ringing halos.
     vec2 src_size = vec2(textureSize(history_color, 0));
-    vec3 hdr   = fsr1_easu(history_color, sample_uv, src_size);
+    // viewport.xy carries packed grading controls. Only reconstruct when
+    // scaling or refracting. The sky-filled FSR path always uses a direct read.
+    bool taau = pc.tone.x >= 32.0;
+    bool filled = !taau && pc.tone.x > 15.5;
+    bool native_size = all(lessThan(abs(src_size * pc.viewport.zw - 1.0), vec2(1e-5)));
+    bool direct = filled || (native_size && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5);
+    vec4 source = direct ? textureLod(history_color, sample_uv, 0.0) : vec4(0.0);
+    vec3 hdr = direct ? source.rgb
+                      : fsr1_easu(history_color, sample_uv, src_size);
     // Chromatic aberration REMOVED. Tried it as cinematic polish but
     // produced three real artifacts the user immediately noticed:
     // (a) purple haze on object silhouettes against the sun,
@@ -815,40 +823,41 @@ void main() {
     float edge_w = (depth >= 0.9999999) ? 1.0 : 0.0;
     vec3  edge_sky = vec3(0.0);
     float obj_depth = depth;
+    vec4 center_depth = dz_std(textureGather(history_depth, sample_uv, 0));
     {
         vec2 dsz = vec2(textureSize(history_depth, 0));
         vec2 pp  = sample_uv * dsz - 0.5;
         vec2 f   = fract(pp);
-        vec4 dg  = dz_std(textureGather(history_depth, sample_uv, 0));   // (i0,j1)(i1,j1)(i1,j0)(i0,j0)
-        vec4 ag  = textureGather(history_color, sample_uv, 3);
+        vec4 dg  = center_depth;   // (i0,j1)(i1,j1)(i1,j0)(i0,j0)
+
         vec4 bw  = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
         vec4 sky_m = vec4(greaterThanEqual(dg, vec4(0.9999999)));
         float sky_w = dot(bw, sky_m);
-        if (pc.tone.x > 15.5) {
+        if (filled) {
             // FSR 3 output with the sky already in it (sky-fill pass before the upscaler).
             // FSR carries no coverage in alpha, and the depth taps are the jittered low-
             // resolution ones - so nothing is rebuilt or split here: the colour stands as
             // it is. A pixel is sky only where all four taps are; any other is treated as
             // the object in it (haze and fog at that object's depth).
-            hdr = texture(history_color, sample_uv).rgb;
             edge_w = (sky_w >= 0.999) ? 1.0 : 0.0;
             if (edge_w < 1.0) {
                 float ow = dot(bw, 1.0 - sky_m);
                 obj_depth = (ow > 1e-4) ? dot(bw * (1.0 - sky_m), dg) / ow : 0.9999;
             }
-        } else if (pc.tone.x > 7.5) {
+        } else if (!taau && pc.tone.x > 7.5) {
             // DLSS output: alpha is the upscaled sky COVERAGE x FX
             // transmittance (deferred writes geometry alpha 0), aligned
             // with the colour by construction. The depth taps come from
             // the JITTERED render-res depth - classifying silhouettes with
             // them put sky on roof pixels (dark rim) and missed it on sky
             // pixels (light rim), shifting every frame.
-            float a = clamp(texture(history_color, sample_uv).a, 0.0, 1.0);
+            if (!direct) source = textureLod(history_color, sample_uv, 0.0);
+            float a = clamp(source.a, 0.0, 1.0);
             if (a > 0.002) {
                 vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
                 vec3 dir = view_ray(uv);
                 vec3 kClear = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);   // what deferred left in sky pixels
-                vec3 base = texture(history_color, sample_uv).rgb;
+                vec3 base = source.rgb;
                 vec3 sky_rad = (pc.atmo.x > 0.5) ? atmo_sky(dir) : sample_sky(dir);
                 if (pc.atmo.x > 0.5) {
                     vec4 cl = textureLod(u_clouds, sample_uv, 0.0);
@@ -871,12 +880,16 @@ void main() {
         } else if (sky_w > 0.0) {
             vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
             vec3 dir = view_ray(uv);
-            float T = dot(bw * sky_m, ag);
+            // TAAU already weighted the four low-res transmittances at
+            // reconstruction. Its output grid differs from history_depth.
+            if (!direct) source = textureLod(history_color, sample_uv, 0.0);
+            float T = taau ? min(sky_w, source.a)
+                           : dot(bw * sky_m, textureGather(history_color, sample_uv, 3));
             vec3 kClear = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);   // what deferred left in sky pixels
             // Bilinear colour whenever a sky tap is involved: T uses the
             // bilinear weights, so only a bilinear base cancels the clear
             // colour exactly (EASU weights left light / dark edge dots).
-            vec3 base = texture(history_color, sample_uv).rgb;
+            vec3 base = source.rgb;
             vec3 sky_rad = (pc.atmo.x > 0.5) ? atmo_sky(dir) : sample_sky(dir);
             if (pc.atmo.x > 0.5) {   // clouds over the physical sky
                 vec4 cl = textureLod(u_clouds, sample_uv, 0.0);
@@ -910,7 +923,7 @@ void main() {
         // - the dark contour against the sky, worst while moving.
         vec4 g4 = max(max(dz_std(textureGather(history_depth, uN, 0)), dz_std(textureGather(history_depth, uS, 0))),
                       max(dz_std(textureGather(history_depth, uE, 0)), dz_std(textureGather(history_depth, uW, 0))));
-        g4 = max(g4, dz_std(textureGather(history_depth, sample_uv, 0)));
+        g4 = max(g4, center_depth);
         float dmax = max(max(g4.x, g4.y), max(g4.z, g4.w));
         if (dmax < 0.9999999) {
             vec3 sN = texture(history_color, uN).rgb;
@@ -1438,7 +1451,7 @@ void main() {
             float e = pow(Yg, 0.4545);                                   // perceptual brightness
             float shape = 4.0 * e * (1.0 - e) * 0.85 + 0.15 * smoothstep(0.0, 0.12, e) * (1.0 - smoothstep(0.9, 1.0, e));
             float slope = 2.2 * pow(max(Yg, 1e-5), 0.5455);              // d(linear) / d(perceptual)
-            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * shape * slope * visible, vec3(0.0));
+            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * (1.0 - 0.30 * shape) * shape * slope * visible, vec3(0.0));
         }
     }
     if (pc.tone.z > 0.0) {

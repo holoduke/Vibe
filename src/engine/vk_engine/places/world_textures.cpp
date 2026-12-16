@@ -753,7 +753,7 @@ void VulkanEngine::rebake_veg_shade() {
     texture_upload_batch_sync(device_, allocator_, graphics_queue_);
     TextureSlot old = albedo_textures_[kTexVegShade];
     albedo_textures_[kTexVegShade] = { t.image, t.alloc, t.view };
-    VkDescriptorImageInfo ii{ texture_sampler_, t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkDescriptorImageInfo ii{ material_sampler(), t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     w.dstSet = scene_desc_set_; w.dstBinding = 3; w.dstArrayElement = uint32_t(kTexVegShade); w.descriptorCount = 1;
@@ -2017,6 +2017,8 @@ void VulkanEngine::destroy_textures() {
         kill(spom_height_textures_[i]);
     }
     nheight::destroy(device_, allocator_);
+    if (material_sampler_) vkDestroySampler(device_, material_sampler_, nullptr);
+    material_sampler_ = VK_NULL_HANDLE;
     if (texture_sampler_) {
         vkDestroySampler(device_, texture_sampler_, nullptr);
         texture_sampler_ = VK_NULL_HANDLE;
@@ -2030,20 +2032,47 @@ void VulkanEngine::destroy_textures() {
 //
 // Called from init() between apply_render_scale() and the scene
 // descriptor write so the new sampler is captured by the descriptor.
-// Live toggling rt_.fsr2_enabled mid-game does NOT update the bias
-// (would require waiting on the device + rewriting every descriptor
-// set that captures the sampler — a follow-up).
 extern VkSamplerCreateInfo g_texture_sampler_ci;
+static float material_bias(bool enabled, uint32_t render, uint32_t display) {
+    if (!enabled || !render || render >= display) return 0.0f;
+    return std::log2(float(render) / float(display)) - 1.0f;
+}
+
+// Compose rebinding already waited for frames in flight. Keep the startup sampler
+// alive for auxiliary descriptors that aren't material arrays.
+void VulkanEngine::refresh_material_sampler() {
+    if (!scene_desc_set_ || !texture_sampler_ || !g_texture_sampler_ci.sType) return;
+    auto si = g_texture_sampler_ci;
+    si.mipLodBias = material_bias(rt_.fsr2_enabled, render_extent_.width, swapchain_extent_.width);
+    if (si.mipLodBias == g_texture_sampler_ci.mipLodBias) return;
+    VkSampler next{};
+    vk_check(vkCreateSampler(device_, &si, nullptr, &next), "resize material sampler");
+    auto bind = [&](uint32_t binding, const TextureSlot* slots, uint32_t count) {
+        std::vector<VkDescriptorImageInfo> infos(count);
+        for (uint32_t i = 0; i < count; ++i)
+            infos[i] = {next, slots[i].view ? slots[i].view : albedo_textures_[1].view,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{};
+        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w.dstSet = scene_desc_set_;
+        w.dstBinding = binding;
+        w.descriptorCount = count;
+        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w.pImageInfo = infos.data();
+        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+    };
+    bind(3, albedo_textures_, kTextureCount);
+    bind(4, normal_textures_, kTextureCount);
+    bind(12, spom_height_textures_, kSpomMaterialCount);
+    nheight::write(device_, scene_desc_set_, next, kTextureCount);
+    if (material_sampler_) vkDestroySampler(device_, material_sampler_, nullptr);
+    material_sampler_ = next;
+    g_texture_sampler_ci = si;
+}
+
 void VulkanEngine::update_texture_sampler_for_fsr2() {
     if (!device_) return;
-    float bias = 0.0f;
-    if (rt_.fsr2_enabled && swapchain_extent_.width > 0 &&
-        render_extent_.width > 0 &&
-        swapchain_extent_.width != render_extent_.width) {
-        float ratio = static_cast<float>(render_extent_.width) /
-                      static_cast<float>(swapchain_extent_.width);
-        bias = std::log2(ratio) - 1.0f;
-    }
+    const float bias = material_bias(rt_.fsr2_enabled, render_extent_.width, swapchain_extent_.width);
     if (texture_sampler_) {
         vkDestroySampler(device_, texture_sampler_, nullptr);
         texture_sampler_ = VK_NULL_HANDLE;

@@ -168,6 +168,8 @@ void VulkanEngine::init_compose() {
 void VulkanEngine::rewrite_compose_image_bindings() {
     wait_gpu_frames_idle();   // compose set may be in use by the in-flight frame
     if (!compose_->desc_sets[0]) return;
+    // Resize and live upscaler switches both pass through this idle point.
+    refresh_material_sampler();
     // Four sources for compose's history binding, in priority order:
     //   FSR3  — HR upscaled output via ffx-api (FidelityFX SDK 1.1.4)
     //   FSR2  — HR upscaled output via legacy FSR2 static lib
@@ -185,6 +187,7 @@ void VulkanEngine::rewrite_compose_image_bindings() {
                           taau_->image[0] != VK_NULL_HANDLE;
     compose_->uses_fsr3 = use_fsr3;
     compose_->uses_fsr2 = use_fsr2;
+    if (compose_->uses_taau != use_taau) taau_->history_valid = false;
     compose_->uses_taau = use_taau;
     compose_->uses_dlss = use_dlss;
     for (int s = 0; s < kHistorySlots; ++s) {

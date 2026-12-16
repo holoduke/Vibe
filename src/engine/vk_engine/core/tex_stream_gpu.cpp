@@ -100,6 +100,7 @@ struct TsState {
     std::vector<Retired> retired;
     VkSampler fade[kFadeN] = {};
     VkSampler fade_for = VK_NULL_HANDLE;
+    float fade_bias = 0;
     float minq[4][64];
     uint64_t loads = 0, drops = 0, bytes_loaded = 0;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), last = t0;
@@ -231,7 +232,7 @@ void VulkanEngine::tex_stream_tick() {
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
     };
     // the fade's samplers: the texture sampler with its lowest level clamped, kFadeSteps a level
-    if (S.fade_for != texture_sampler_ && g_texture_sampler_ci.sType == VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO) {
+    if ((S.fade_for != material_sampler() || S.fade_bias != g_texture_sampler_ci.mipLodBias) && g_texture_sampler_ci.sType == VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO) {
         if (S.fade_for) wait_gpu_frames_idle();          // (a setting changed the texture sampler: frames in flight may hold the old ones)
         for (VkSampler& s : S.fade) if (s) { vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }      // (not bound: a fade under way is ended below)
         for (int i = 1; i < kFadeN; ++i) {
@@ -239,8 +240,9 @@ void VulkanEngine::tex_stream_tick() {
             si.minLod = float(i) / float(kFadeSteps);
             if (vkCreateSampler(device_, &si, nullptr, &S.fade[i]) != VK_SUCCESS) S.fade[i] = VK_NULL_HANDLE;
         }
-        for (Tex& T : S.tex) if (T.fade > 0.0f) { T.fade = 0.0f; T.fade_idx = 0; write_desc(T, texture_sampler_); }
-        S.fade_for = texture_sampler_;
+        for (Tex& T : S.tex) if (T.fade > 0.0f) { T.fade = 0.0f; T.fade_idx = 0; write_desc(T, material_sampler()); }
+        S.fade_for = material_sampler();
+        S.fade_bias = g_texture_sampler_ci.mipLodBias;
     }
     // images let go a few frames ago
     for (size_t i = 0; i < S.retired.size();) {
@@ -261,11 +263,11 @@ void VulkanEngine::tex_stream_tick() {
         slot_set(T, { image, alloc, view });
         T.cur_image = image;
         it.resident = top; it.target = -1;
-        const float held = (fade && !no_fade && S.fade_for == texture_sampler_ && top < old_top)
+        const float held = (fade && !no_fade && S.fade_for == material_sampler() && top < old_top)
                            ? float(std::min(old_top - top, kFadeLevels)) : 0.0f;
         T.fade = held;
         T.fade_idx = int(std::lround(held * float(kFadeSteps)));
-        write_desc(T, T.fade_idx > 0 && S.fade[T.fade_idx] ? S.fade[T.fade_idx] : texture_sampler_);
+        write_desc(T, T.fade_idx > 0 && S.fade[T.fade_idx] ? S.fade[T.fade_idx] : material_sampler());
         if (old.image && old.image != T.tail_image) S.retired.push_back({ old.image, old.alloc, old.view, frame_number_ });
     };
 
@@ -445,7 +447,7 @@ void VulkanEngine::tex_stream_tick() {
         const int idx = int(std::ceil(T.fade * float(kFadeSteps)));
         if (idx != T.fade_idx) {
             T.fade_idx = idx;
-            write_desc(T, idx > 0 && S.fade[idx] ? S.fade[idx] : texture_sampler_);
+            write_desc(T, idx > 0 && S.fade[idx] ? S.fade[idx] : material_sampler());
         }
     }
 
@@ -455,6 +457,10 @@ void VulkanEngine::tex_stream_tick() {
         log::infof("[tex-stream] slow tick %.1f ms: free %.1f, need %.1f, loads %.1f, plan %.1f, fades %.1f", tick_ms, lap_ms[0], lap_ms[1], lap_ms[2], lap_ms[3], lap_ms[4]);
     if (S.settled) S.worst_tick_ms = std::max(S.worst_tick_ms, tick_ms);
     if (stream_log() && frame_number_ % 240 == 0) {
+        int behind = 0;
+        for (const auto& it : S.items)
+            if (it.want != texstream::kNobody && it.resident > it.want) ++behind;
+        log::infof("[tex-stream] mip bias %.2f, %d textures below requested detail", g_texture_sampler_ci.mipLodBias, behind);
         uint64_t whole = 0;
         for (const texstream::Item& it : S.items) whole += texstream::bytes_from(it, 0);
         log::infof("[tex-stream] %.0f MB resident of %.0f MB whole, budget %.0f MB, pressure %d; %llu loads (%.0f MB read), %llu let go; %d under way; worst tick %.2f ms",

@@ -361,6 +361,11 @@ int   g_blade_kind = 0;          // 0 blade, 1 seed head, 2 flower
 vec2 g_rel_xz = vec2(0.0);
 // How far the last map() sample stood above the tops of the blades (m); -1 when it was among them.
 float g_above_top = -1.0;
+const float kPi2 = 6.28318530718;
+vec2 grass_wave(vec2 xz, float time) {
+    return sin(time * 1.6 + xz * TILE_W(0.30) - cos(time * 0.45 - xz * TILE_W(0.13)));
+}
+
 float map(vec3 p, float ray_t, MapCtx ctx, out bool out_blade_hit) {
     out_blade_hit = false;
     g_above_top = -1.0;
@@ -439,7 +444,7 @@ float map(vec3 p, float ray_t, MapCtx ctx, out bool out_blade_hit) {
     // roll across the meadow. (Each blade's own small sway is added below.)
     {
         float gt = pc.color.z;
-        vec2  gw = sin(gt * 1.6 + p.xz * TILE_W(0.30) - cos(gt * 0.45 - p.xz * TILE_W(0.13)));
+        vec2  gw = grass_wave(p.xz, gt);
         float gh = clamp(lp.y / (1.75 * clamp(pc.grass_params.w, 0.05, 3.0) * 0.36), 0.0, 1.0);
         gust_sh = (gw * 0.65 + vec2(0.35, 0.20)) * (pc.color.y * 0.22 * gh * gh);
     }
@@ -471,7 +476,7 @@ float map(vec3 p, float ray_t, MapCtx ctx, out bool out_blade_hit) {
         abs(p.z) < kPlateauExtent + 0.5) return distToTerrain;
 
     float d = distToTerrain;
-    const float kPi2 = 6.28318530718;
+
     // Density at this pixel's distance — interp between the two
     // pre-baked endpoints. Loop-`t` is the distance from camera (ro
     // is camera_pos and rd is normalised), so length(p - cam) was
@@ -1175,16 +1180,21 @@ void main() {
     vec4 clip = pc.mvp * vec4(p, 1.0);
     gl_FragDepth = clamp(clip.z / max(clip.w, 1e-4), 0.0001, 0.9998);
 
-    // Real screen-space motion vector for TAA reprojection. Grass is
-    // world-static (per-blade wind sway is sub-pixel), so prev_uv
-    // comes from prev_view_proj applied to the SAME world hit point.
-    // Was hardcoded to vec2(0) — that meant TAA sampled the previous
-    // frame at the SAME screen position, so when the camera strafed
-    // grass blended in stale terrain colour from where it HAD been,
-    // appearing to lag the rest of the scene by ~history-blend frames.
-    // Using clip-space directly (not gl_FragCoord/viewport.zw) makes
-    // it resolution-independent.
-    vec4 prev_clip = pc.prev_mvp * vec4(p, 1.0);
+    // Optional near-field reprojection. Invert the lattice offset and
+    // local bend at the winning blade only, outside the march loop.
+    vec3 previous = p;
+    float dt = pc.tex_params.w;
+    if (dt > 0.0 && pc.color.y > 0.0 && t < 24.0) {
+        float now = pc.color.z;
+        float gh = clamp(h_above / (1.75 * clamp(pc.grass_params.w, 0.05, 3.0) * 0.36), 0.0, 1.0);
+        vec2 shift = (grass_wave(p.xz, now - dt) - grass_wave(p.xz, now)) * (0.65 * 0.22 * gh * gh);
+        float size = gs_blade_s(g_blade_r.z);
+        float phase = now + g_blade_r.z * kPi2;
+        float bend = (sin(phase * 1.4) - sin((phase - dt) * 1.4)) * 0.025 * (0.4 + 0.6 * size);
+        shift += vec2(cos(g_blade_rot), sin(g_blade_rot)) * bend * smoothstep(0.0, 1.5 * size, h_t * 1.7);
+        previous.xz += shift * pc.color.y * (1.0 - smoothstep(12.0, 24.0, t));
+    }
+    vec4 prev_clip = pc.prev_mvp * vec4(previous, 1.0);
     if (clip.w > 0.0001 && prev_clip.w > 0.0001) {
         vec2 cur_uv  = clip.xy      / clip.w      * 0.5 + 0.5;
         vec2 prev_uv = prev_clip.xy / prev_clip.w * 0.5 + 0.5;
