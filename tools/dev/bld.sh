@@ -123,15 +123,21 @@ for i in 1 2 3 4 5 6; do
       echo "(only the categories $tags - the full run is for the shared build and a release)"
     fi
     for t in $runs; do
-      if [ "$t" = vibe_tests ] && [ -n "$flt" ]; then
-        r=$("$dir/tests/$t.exe" "$flt" 2>&1 | tail -3 | tr '\n' ' ')
-      elif [ "$t" = vibe_tests ] && [ -n "$quick" ]; then
-        r=$("$dir/tests/$t.exe" "$quick" 2>&1 | tail -3 | tr '\n' ' ')
-      else
-        r=$("$dir/tests/$t.exe" 2>&1 | tail -3 | tr '\n' ' ')
+      args=()
+      if [ "$t" = vibe_tests ]; then
+        if [ -n "$flt" ]; then args+=("$flt")
+        elif [ -n "$quick" ]; then args+=("$quick")
+        fi
       fi
-      echo "$t: $r"
-      echo "$r" | grep -q "All tests passed" || rc=1
+      report="$dir/tests/$t.last.log"
+      if "$dir/tests/$t.exe" "${args[@]}" >"$report" 2>&1 && grep -q "All tests passed" "$report"; then
+        echo "$t: $(tail -3 "$report" | tr '\n' ' ')"
+      else
+        rc=1
+        echo "$t failed. Full output in $report"
+        grep -m 5 -B 4 -A 9 'FAILED:\|fatal error\|unexpected exception' "$report" || true
+        tail -5 "$report"
+      fi
     done
     [ $rc = 0 ] && echo "TESTS PASSED" || { echo "TESTS FAILED (run $dir/tests/vibe_tests.exe for the list)"; exit 1; }
   fi
