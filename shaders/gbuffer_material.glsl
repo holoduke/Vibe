@@ -4,7 +4,19 @@
 // A pixel the deferred pass lights with rays (the others are sky, self-lit, or lit already by their own pass).
 // Materials: 1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin; 9 hair, 10 an eye, 11 cloth,
 // 12 / 13 car paint, 14 a road sign's face, 15 brushed metal, 16 asphalt on a mesh.
-bool lv_lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 18); }      // (17: the mouth's inside, 18: a head's plain parts - people_gbuf.glsl)
+// 17 is the mouth interior and 18 covers plain head parts.
+const int kSolidFirst = 1, kSolidLast = 4;
+const int kDetailFirst = 9, kDetailLast = 18;
+bool lv_lit_material(int m) {
+    return (m >= kSolidFirst && m <= kSolidLast) || (m >= kDetailFirst && m <= kDetailLast);
+}
+#ifndef __cplusplus
+// Unsigned subtraction sends values below a range past its upper bound.
+bool lv_any_lit_material(uvec4 m) {
+    return any(lessThanEqual(m - uint(kSolidFirst), uvec4(kSolidLast - kSolidFirst))) ||
+           any(lessThanEqual(m - uint(kDetailFirst), uvec4(kDetailLast - kDetailFirst)));
+}
+#endif
 
 // Brushed steel stores a class in the top two bits and a tangent angle
 // in the low eight. Reconstruction needs the same effective roughness

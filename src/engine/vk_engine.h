@@ -4,6 +4,7 @@
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
 #include "engine/veg_groups.h"
+#include "engine/render_upload.h"
 #include "anim/walk_contact.h"
 
 #include <vulkan/vulkan.h>
@@ -442,8 +443,8 @@ private:
     // Two frames overlap on the GPU: while frame N-1 still executes, the CPU
     // records frame N. Anything the CPU writes per frame must therefore not
     // be memory the in-flight frame reads:
-    //   * small per-frame buffers (scene / TAA / TAAU / voxel UBOs,
-    //     TLAS materials + prev transforms) go through upload_ring_: the
+    //   * scene / TAA / TAAU / voxel UBOs, TLAS materials, previous
+    //     transforms and changed vegetation go through upload_ring_: the
     //     CPU writes a per-slot host staging copy, and flush_frame_uploads()
     //     copies everything into the real buffers at the start of the
     //     graphics command buffer (queue order + one barrier each side
@@ -452,23 +453,22 @@ private:
     //   * the TLAS itself is rebuilt on the compute queue only after the
     //     previous frame's graphics work finished (gfx_timeline_).
     struct UploadRing {
-        VkBuffer      buf[kFrameOverlap]{};
-        VmaAllocation alloc[kFrameOverlap]{};
-        uint8_t*      map[kFrameOverlap]{};
-        VkDeviceSize  capacity = 0;
-        VkDeviceSize  used = 0;
-        bool          open = false;     // between begin_frame_uploads and flush
-        bool          in_frame = false; // begin_frame_uploads .. graphics submit
-        struct Copy { VkBuffer dst; VkBufferCopy region; };
+        struct Page {
+            VkBuffer buf{};
+            VmaAllocation alloc{};
+            uint8_t* map{};
+        };
+        std::vector<Page> pages[kFrameOverlap];
+        VkDeviceSize used = 0;
+        bool open = false;
+        bool in_frame = false;
+        struct Copy { VkBuffer src, dst; VkBufferCopy region; };
         std::vector<Copy> copies;
     } upload_ring_;
     void init_upload_ring();
+    void add_upload_page(uint32_t slot);
     void destroy_upload_ring();
     void begin_frame_uploads();
-    // Returns where to write `bytes` destined for dst[dst_offset..]. While
-    // the ring is open that is staging memory (copied at flush); otherwise
-    // (init, GPU idle) it is `dst_mapped + dst_offset` directly.
-    void* upload_alloc(VkBuffer dst, VkDeviceSize dst_offset, VkDeviceSize bytes, void* dst_mapped);
     void  upload(VkBuffer dst, VkDeviceSize dst_offset, const void* src, VkDeviceSize bytes,
                  void* dst_mapped);
     void flush_frame_uploads(VkCommandBuffer cmd);
@@ -2102,7 +2102,6 @@ private:
     bool blast_dirt(glm::vec3 pos, float size, bool on_road);              // (spawn_explosion) false: not done (too small, or off)
     void blast_dirt_tick(float dt);                                        // (tick_fx)
     void record_terrain_blas_refit(VkCommandBuffer cb, VkBuffer* scratch, VmaAllocation* scratch_alloc);
-    void* veg_inst_mapped_ = nullptr;
     size_t veg_col_count_ = 0;
     void init_spacejet();
     void destroy_spacejet();
@@ -2672,6 +2671,11 @@ private:
     // GPU-driven vegetation + rocks (vk_engine/vegetation.cpp).
     std::vector<VegArchetype> veg_arch_;
     std::vector<VegInstance>  veg_inst_cpu_;
+    render::InstanceChanges veg_changes_;
+    void touch_veg_instance(uint32_t index) {
+        veg_changes_.mark(index);
+        veg_boxes_.touch(index);
+    }
     // World vegetation (vk_engine/veg_stream.cpp): trees and bushes beyond the home tile, in
     // streamed 128 m cells. Their instances live in a pool of kWvPool slots inside the
     // instance buffer, at [veg_world_first_, +kWvPool) - after the home tile's ordinary
@@ -3500,6 +3504,7 @@ private:
         VkBuffer buffer{};
         VmaAllocation alloc{};
         VkDeviceAddress address{};
+        render::InstanceChanges changes;
     } veg_group_slot_[kFrameOverlap]{};
     VkPipeline veg_groups_pipeline_ = VK_NULL_HANDLE;
     bool veg_groups_async_ = false, veg_groups_ready_ = false;

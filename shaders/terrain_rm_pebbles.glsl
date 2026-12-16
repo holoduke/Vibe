@@ -273,15 +273,9 @@ void foot_bounds_init() {
 #ifndef VIBE_SUMMER
     g_snow = scene_snow();
 #endif
-    g_foot_r2 = -1.0;
-    vec2 c = vec2(0.0); float n = 0.0;
-    for (int i = 0; i < 32; ++i) if (scene.footprints[i].w > 0.0) { c += scene.footprints[i].xy; n += 1.0; }
-    if (n < 0.5) return;
-    c /= n;
-    float r2 = 0.0;
-    for (int i = 0; i < 32; ++i) if (scene.footprints[i].w > 0.0) { vec2 q = scene.footprints[i].xy - c; r2 = max(r2, dot(q, q)); }
-    g_foot_c = c;
-    g_foot_r2 = (sqrt(r2) + 0.35) * (sqrt(r2) + 0.35);
+    // Built once per frame, shared by patch vertices and terrain pixels.
+    g_foot_c = scene.footprint_bounds.xy;
+    g_foot_r2 = scene.footprint_bounds.z;
 }
 // Tracks in snow and sand (post_fx.cpp post_fx_tracks; track_stamp.comp, track_rim.comp): the
 // depth pressed in by wheels and walkers and the raised rim beside it, in a 64 m window round
@@ -350,29 +344,33 @@ float foot_prints(vec2 p);
 // Depth (m) pressed into snow / sand at `p`: the deepest print or track, less half the rim
 // beside a track (negative there: the snow pushed out of a rut stands up - the reference's
 // displacement -depth + 0.5 rim).
-float foot_depth(vec2 p) {
-    vec2 tr = track_dr(p);
+float foot_depth(vec2 p, vec2 tr) {
     return max(foot_prints(p), tr.x) - 0.5 * tr.y;
 }
+float foot_depth(vec2 p) { return foot_depth(p, track_dr(p)); }
 float foot_prints(vec2 p) {
     float d = 0.0;
     if (g_foot_r2 < 0.0 || dot(p - g_foot_c, p - g_foot_c) > g_foot_r2) return 0.0;
-    for (int i = 0; i < 32; ++i) {
-        vec4 f = scene.footprints[i];
-        if (f.w <= 0.0) continue;
-        vec2 q = p - f.xy;
-        if (dot(q, q) > 0.06) continue;
-        float c = cos(f.z), s = sin(f.z);
-        float lx = c * q.x + s * q.y;              // across the foot
-        float lz = s * q.x - c * q.y;              // along it (toes forward)
-        float ball = (length(vec2(lx / 0.058, (lz - 0.055) / 0.105)) - 1.0) * 0.058;
-        float heel = length(vec2(lx, lz + 0.105)) - 0.047;
-        // Preserve the waist and heel gap. Shallow diagonal lugs break up the toe pad.
-        float sole = max(1.0 - smoothstep(-0.013, 0.009, ball),
-                         1.0 - smoothstep(-0.012, 0.007, heel));
-        float lug = abs(fract((lz + 0.44 * abs(lx)) * 24.0) - 0.5);
-        float tread = 0.74 + 0.26 * smoothstep(0.045, 0.21, lug);
-        d = max(d, f.w * 0.09 * sole * tread);
+    int count = int(scene.footprint_bounds.w);
+    for (int first = 0; first < count; first += 8) {
+        vec4 box = scene.footprint_boxes[first / 8];
+        if (any(lessThan(p, box.xy)) || any(greaterThan(p, box.zw))) continue;
+        for (int i = first; i < min(first + 8, count); ++i) {
+            vec4 f = scene.footprints[i];
+            vec2 q = p - f.xy;
+            if (dot(q, q) > 0.06) continue;
+            float c = cos(f.z), s = sin(f.z);
+            float lx = c * q.x + s * q.y;              // across the foot
+            float lz = s * q.x - c * q.y;              // along it (toes forward)
+            float ball = (length(vec2(lx / 0.058, (lz - 0.055) / 0.105)) - 1.0) * 0.058;
+            float heel = length(vec2(lx, lz + 0.105)) - 0.047;
+            // Preserve the waist and heel gap. Shallow diagonal lugs break up the toe pad.
+            float sole = max(1.0 - smoothstep(-0.013, 0.009, ball),
+                             1.0 - smoothstep(-0.012, 0.007, heel));
+            float lug = abs(fract((lz + 0.44 * abs(lx)) * 24.0) - 0.5);
+            float tread = 0.74 + 0.26 * smoothstep(0.045, 0.21, lug);
+            d = max(d, f.w * 0.09 * sole * tread);
+        }
     }
     return d;
 }

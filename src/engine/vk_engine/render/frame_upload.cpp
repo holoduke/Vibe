@@ -15,31 +15,23 @@
 
 namespace vibe {
 
-namespace {
-// Scene UBO (~6 KB) + pass UBOs + TLAS materials / prev transforms for up
-// to (brushes + 1 + 8192) slots (~0.9 MB). Overflow falls back to a direct
-// write with a one-time warning rather than corrupting anything.
-constexpr VkDeviceSize kUploadRingBytes = 2u * 1024u * 1024u;
-constexpr VkDeviceSize kUploadAlign = 16;
+void VulkanEngine::add_upload_page(uint32_t slot) {
+    VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+    bci.size = render::upload_page_bytes;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VmaAllocationCreateInfo aci{};
+    aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo ai{};
+    auto& page = upload_ring_.pages[slot].emplace_back();
+    vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &page.buf, &page.alloc, &ai), "upload page");
+    page.map = static_cast<uint8_t*>(ai.pMappedData);
 }
 
 void VulkanEngine::init_upload_ring() {
-    upload_ring_.capacity = kUploadRingBytes;
-    for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        VkBufferCreateInfo bci{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
-        bci.size = kUploadRingBytes;
-        bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                    VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        VmaAllocationInfo ai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &aci, &upload_ring_.buf[s],
-                                 &upload_ring_.alloc[s], &ai),
-                 "upload ring");
-        upload_ring_.map[s] = static_cast<uint8_t*>(ai.pMappedData);
-    }
+    for (uint32_t slot = 0; slot < kFrameOverlap; ++slot) add_upload_page(slot);
 
     // Timeline semaphore: every graphics frame submit signals ++value; the
     // next frame's compute (TLAS rebuild) waits for it.
@@ -53,10 +45,9 @@ void VulkanEngine::init_upload_ring() {
 }
 
 void VulkanEngine::destroy_upload_ring() {
-    for (uint32_t s = 0; s < kFrameOverlap; ++s) {
-        if (upload_ring_.buf[s]) vmaDestroyBuffer(allocator_, upload_ring_.buf[s], upload_ring_.alloc[s]);
-        upload_ring_.buf[s] = VK_NULL_HANDLE;
-        upload_ring_.map[s] = nullptr;
+    for (auto& pages : upload_ring_.pages) {
+        for (auto& page : pages) vmaDestroyBuffer(allocator_, page.buf, page.alloc);
+        pages.clear();
     }
     if (gfx_timeline_) vkDestroySemaphore(device_, gfx_timeline_, nullptr);
     gfx_timeline_ = VK_NULL_HANDLE;
@@ -65,44 +56,46 @@ void VulkanEngine::destroy_upload_ring() {
 void VulkanEngine::begin_frame_uploads() {
     upload_ring_.used = 0;
     upload_ring_.copies.clear();
-    upload_ring_.open = upload_ring_.buf[0] != VK_NULL_HANDLE;
+    upload_ring_.open = !upload_ring_.pages[0].empty();
     upload_ring_.in_frame = upload_ring_.open;
-}
-
-void* VulkanEngine::upload_alloc(VkBuffer dst, VkDeviceSize dst_offset, VkDeviceSize bytes,
-                                 void* dst_mapped) {
-    if (bytes == 0) return nullptr;
-    UploadRing& r = upload_ring_;
-    const VkDeviceSize at = (r.used + kUploadAlign - 1) & ~(kUploadAlign - 1);
-    if (!r.open && r.in_frame) {
-        // A write after the batch was flushed would land under the
-        // previous, still-running frame: every per-frame upload must be
-        // staged before flush_frame_uploads().
-        static bool warned = false;
-        if (!warned) { warned = true; log::warnf("[upload] write after flush (dst %p, %llu B) - direct, unsynchronised", (void*)dst, (unsigned long long)bytes); }
-    }
-    if (!r.open || at + bytes > r.capacity) {
-        if (r.open) {
-            static bool warned = false;
-            if (!warned) { warned = true; log::warnf("[upload] ring full (%llu B) - direct write", (unsigned long long)r.capacity); }
-        }
-        return dst_mapped ? static_cast<uint8_t*>(dst_mapped) + dst_offset : nullptr;
-    }
-    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
-    r.used = at + bytes;
-    r.copies.push_back({ dst, VkBufferCopy{ at, dst_offset, bytes } });
-    return r.map[slot] + at;
 }
 
 void VulkanEngine::upload(VkBuffer dst, VkDeviceSize dst_offset, const void* src, VkDeviceSize bytes,
                           void* dst_mapped) {
-    if (void* p = upload_alloc(dst, dst_offset, bytes, dst_mapped)) std::memcpy(p, src, size_t(bytes));
+    if (!bytes) return;
+    auto& r = upload_ring_;
+    if (!r.open) {
+        // Initialisation writes directly. Any late caller must wait for
+        // earlier graphics submissions before touching a shared mapping.
+        if (r.in_frame) {
+            log::warnf("[upload] late upload after flush, waiting for graphics");
+            wait_gpu_frames_idle();
+        }
+        if (dst_mapped) std::memcpy(static_cast<uint8_t*>(dst_mapped) + dst_offset, src, size_t(bytes));
+        return;
+    }
+    const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
+    auto& pages = r.pages[slot];
+    render::stage_chunks(r.used, bytes, [&](size_t index, VkDeviceSize at, VkDeviceSize done, VkDeviceSize n) {
+        if (index == pages.size()) add_upload_page(slot);
+        const auto& page = pages[index];
+        std::memcpy(page.map + at, static_cast<const uint8_t*>(src) + done, size_t(n));
+        r.copies.push_back({ page.buf, dst, VkBufferCopy{ at, dst_offset + done, n } });
+    });
 }
 
 void VulkanEngine::flush_frame_uploads(VkCommandBuffer cmd) {
     UploadRing& r = upload_ring_;
-    r.open = false;
     const uint32_t slot = uint32_t(frame_number_ % kFrameOverlap);
+    // TLAS and group bounds use the CPU snapshot. The raster culler
+    // sees that same snapshot after the previous frame has finished reading.
+    if (r.open && veg_inst_buf_) {
+        veg_changes_.drain(veg_count_, [&](uint32_t first, uint32_t count) {
+            upload(veg_inst_buf_, first * sizeof(VegInstance), veg_inst_cpu_.data() + first,
+                   count * sizeof(VegInstance), nullptr);
+        });
+    }
+    r.open = false;
 
     // Frame-start barrier, ALWAYS emitted (not only when there are copies):
     // besides ordering the upload copies after the previous frame's reads
@@ -124,16 +117,22 @@ void VulkanEngine::flush_frame_uploads(VkCommandBuffer cmd) {
     collect_retired_buffers(false);
     flush_pending_craters(cmd);
     if (r.copies.empty()) return;
-    vmaFlushAllocation(allocator_, r.alloc[slot], 0, r.used);
+    VkDeviceSize remaining = r.used;
+    for (const auto& page : r.pages[slot]) {
+        if (!remaining) break;
+        const auto bytes = std::min(remaining, render::upload_page_bytes);
+        vmaFlushAllocation(allocator_, page.alloc, 0, bytes);
+        remaining -= bytes;
+    }
 
-    // One vkCmdCopyBuffer per destination (regions are in staging order).
+    // One copy command per consecutive source page and destination pair.
     static std::vector<VkBufferCopy> regions;   // reused (render thread only)
     for (size_t i = 0; i < r.copies.size();) {
-        const VkBuffer dst = r.copies[i].dst;
+        const VkBuffer src = r.copies[i].src, dst = r.copies[i].dst;
         regions.clear();
         size_t j = i;
-        for (; j < r.copies.size() && r.copies[j].dst == dst; ++j) regions.push_back(r.copies[j].region);
-        vkCmdCopyBuffer(cmd, r.buf[slot], dst, uint32_t(regions.size()), regions.data());
+        for (; j < r.copies.size() && r.copies[j].src == src && r.copies[j].dst == dst; ++j) regions.push_back(r.copies[j].region);
+        vkCmdCopyBuffer(cmd, src, dst, uint32_t(regions.size()), regions.data());
         i = j;
     }
 

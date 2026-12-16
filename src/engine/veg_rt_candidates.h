@@ -56,13 +56,11 @@ public:
     }
 };
 
-// A stream tick may change a level without touching any instance bytes.
+// Accumulate both ends of a move, even when the same slot is reused.
+// The upload batch separately tracks which records to copy.
 struct StreamWrites {
-    uint32_t first = UINT32_MAX, end = 0;
     bool affects_pick = false;
-    void record(uint32_t slot, const Candidates& cache, float x, float z) {
-        first = std::min(first, slot);
-        end = std::max(end, slot + 1);
+    void record(const Candidates& cache, float x, float z) {
         affects_pick = affects_pick || cache.covers(x, z);
     }
 };

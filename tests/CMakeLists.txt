@@ -14,6 +14,7 @@ add_executable(vibe_tests
     test_site_store.cpp
     test_light_vis_rule.cpp
     test_renderer_budget.cpp
+    test_render_streaming.cpp
     test_globe.cpp
     test_sector.cpp
     test_region_tile.cpp

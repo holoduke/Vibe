@@ -141,7 +141,9 @@ def main():
         overrides={k: v for k, v in os.environ.items()
                    if k.startswith(("VIBE_PFX_", "VIBE_RM_", "VIBE_LV_", "VIBE_LP_", "VIBE_GI_"))
                    or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
-                            "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_NO_SHELTER_MAP")}
+                            "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_NO_SHELTER_MAP",
+                            "VIBE_TEST_FOOTPRINTS", "VIBE_TEST_TRACKS", "VIBE_TEST_TRACKS_AHEAD",
+                            "VIBE_VEG_ASYNC", "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES")}
     ), indent=2))
     for name in args.views:
         summer, winter = (run(args.exe.resolve(), out, name, season, args.frames,

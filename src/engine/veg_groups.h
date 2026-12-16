@@ -26,23 +26,31 @@ static_assert(sizeof(Box) == 32);
 struct Cache {
     std::vector<Box> boxes;
     std::vector<uint8_t> dirty;
-    void reset() { boxes.clear(); dirty.clear(); }
+    uint32_t previous_count = 0;
+    void reset() { boxes.clear(); dirty.clear(); previous_count = 0; }
     void touch(uint32_t slot) {
         if (slot / width < dirty.size()) dirty[slot / width] = 1;
     }
-    template<class Add> void refresh(uint32_t count, Add add) {
+    template<class Add, class Changed> void refresh(uint32_t count, Add add, Changed changed) {
         const uint32_t n = (count + width - 1) / width;
         if (n != boxes.size()) {
             boxes.resize(n);
             dirty.assign(n, 1);
+        } else if (count != previous_count && n) {
+            dirty.back() = 1;
         }
+        previous_count = count;
         for (uint32_t g = 0; g < n; ++g) {
             if (!dirty[g]) continue;
             Box b{};
             for (uint32_t i = g * width; i < std::min(count, (g + 1) * width); ++i) add(b, i);
             boxes[g] = b;
             dirty[g] = 0;
+            changed(g);
         }
+    }
+    template<class Add> void refresh(uint32_t count, Add add) {
+        refresh(count, add, [](uint32_t) {});
     }
 };
 }

@@ -235,8 +235,7 @@ void VulkanEngine::wv_rechart(const globe::Chart& from, const globe::Chart& to, 
         }
     }
     // The live ones: the same slots, the new places.
-    if (veg_world_first_ == UINT32_MAX || !veg_inst_mapped_) { wv_reset(); return; }
-    VegInstance* gpu = static_cast<VegInstance*>(veg_inst_mapped_);
+    if (veg_world_first_ == UINT32_MAX || !veg_inst_buf_) { wv_reset(); return; }
     wv_cols_.clear();
     for (auto& kv : S.cells) {
         const WvState::Cell& c = kv.second;
@@ -245,12 +244,12 @@ void VulkanEngine::wv_rechart(const globe::Chart& from, const globe::Chart& to, 
         for (size_t i = 0; i < c.slots.size() && i < D.items.size(); ++i) {
             const uint32_t s = c.slots[i];
             if (s == UINT32_MAX) continue;
-            gpu[veg_world_first_ + s].pos_scale = D.items[i].pos_scale;
+            touch_veg_instance(veg_world_first_ + s);
             veg_inst_cpu_[veg_world_first_ + s] = D.items[i];
             if (c.cols_live && i < D.trees && i < D.cols.size()) wv_cols_.push_back(D.cols[i]);
         }
     }
-    vmaFlushAllocation(allocator_, veg_inst_alloc_, sizeof(VegInstance) * veg_world_first_, sizeof(VegInstance) * kWvPool);
+
     veg_boxes_.reset();
     veg_rt_valid_ = false;                  // the ray-traced tree set is re-picked
     S.scan_eye = glm::vec3(1e9f);           // (the next scan looks at everything from the new place)
@@ -770,7 +769,7 @@ void VulkanEngine::wv_nf_poll() {
 }
 
 void VulkanEngine::wv_update(glm::vec3 eye) {
-    if (veg_world_first_ == UINT32_MAX || !veg_inst_mapped_ || veg_arch_.empty()) return;
+    if (veg_world_first_ == UINT32_MAX || !veg_inst_buf_ || veg_arch_.empty()) return;
     static const bool off = std::getenv("VIBE_NO_WORLD_VEG") != nullptr;
     if (off) return;
     if (!wv_) {
@@ -820,7 +819,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         log::infof("[wveg] world vegetation: %u slots, %u generator threads", unsigned(kWvPool), nt);
     }
     WvState& S = *wv_;
-    VegInstance* gpu = static_cast<VegInstance*>(veg_inst_mapped_);
 
     // Take what the generators finished.
     {
@@ -883,7 +881,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                     for (size_t i = 0; i < c.slots.size(); ++i) {
                         const uint32_t sl = c.slots[i];
                         if (sl == UINT32_MAX) continue;
-                        gpu[veg_world_first_ + sl].pos_scale.w = 0.0f;
+                        touch_veg_instance(veg_world_first_ + sl);
                         veg_inst_cpu_[veg_world_first_ + sl].pos_scale.w = 0.0f;
                         any = true;
                     }
@@ -895,7 +893,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             S.arch_used.assign(veg_arch_.size(), 0);
             if (!wv_cols_.empty()) { wv_cols_.clear(); near_static_src_[0] = SIZE_MAX; }
             if (any) {
-                vmaFlushAllocation(allocator_, veg_inst_alloc_, sizeof(VegInstance) * veg_world_first_, sizeof(VegInstance) * kWvPool);
                 veg_boxes_.reset();
                 veg_rt_valid_ = false;
             }
@@ -937,9 +934,8 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             const size_t a = size_t(D.items[c.slots.size()].rot_arch_phase.y + 0.5f);
             if (in_sight(D.items[c.slots.size()])) ++veglod::g_pops;
             const auto& old = veg_inst_cpu_[veg_world_first_ + s].pos_scale;
-            veg_boxes_.touch(veg_world_first_ + s);
-            writes.record(s, veg_rt_candidates_, old.x, old.z);
-            gpu[veg_world_first_ + s].pos_scale.w = 0.0f;
+            touch_veg_instance(veg_world_first_ + s);
+            writes.record(veg_rt_candidates_, old.x, old.z);
             veg_inst_cpu_[veg_world_first_ + s].pos_scale.w = 0.0f;
             if (a < S.arch_used.size() && S.arch_used[a]) --S.arch_used[a];
             S.free_slots.push_back(s);
@@ -952,12 +948,8 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                 s = S.free_slots.back();
                 S.free_slots.pop_back();
                 ++S.arch_used[a];
-                // (the scale last: a slot the GPU reads half-written is still an empty one)
-                VegInstance& g = gpu[veg_world_first_ + s];
-                g.rot_arch_phase = vi.rot_arch_phase;
-                g.pos_scale = vi.pos_scale;
-                veg_boxes_.touch(veg_world_first_ + s);
-                writes.record(s, veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
+                touch_veg_instance(veg_world_first_ + s);
+                writes.record(veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
                 veg_inst_cpu_[veg_world_first_ + s] = vi;
                 if (in_sight(vi)) ++veglod::g_pops;
             }
@@ -1062,11 +1054,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         if ((d > far_m + 6.0f * kCell && it->second.data) || (d > far_m && !it->second.data)) it = S.cells.erase(it);
         else ++it;
     }
-    if (writes.end) {
-        vmaFlushAllocation(allocator_, veg_inst_alloc_, sizeof(VegInstance) * (veg_world_first_ + writes.first),
-                           sizeof(VegInstance) * (writes.end - writes.first));
-        if (writes.affects_pick) veg_rt_valid_ = false;
-    }
+    if (writes.affects_pick) veg_rt_valid_ = false;
     if (cols_changed) {
         wv_cols_.clear();
         for (const auto& kv : S.cells) {

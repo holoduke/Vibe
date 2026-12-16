@@ -16,6 +16,7 @@
 #include "npc/npc.h"
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/veg_lod.h"
+#include "engine/footprint_bounds.h"
 #include "engine/heath.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/voxel.h"
@@ -1395,7 +1396,7 @@ void VulkanEngine::update_scene_ubo() {
     for (size_t i = 0; i < 16; ++i)
         data.ripples[i] = i < water_ripples_.size()
             ? glm::vec4(water_ripples_[i].xz, water_ripples_[i].age, water_ripples_[i].amp) : glm::vec4(0.0f);
-    for (int i = 0; i < 32; ++i) data.footprints[i] = footprints_[i];
+    data.footprint_bounds = render::pack_footprints(footprints_, data.footprints, data.footprint_boxes);
     data.season = glm::vec4(season_w_[0], season_w_[1], season_w_[2], season_w_[3]);
     {
         const globe::Chart& gc = globe::current();

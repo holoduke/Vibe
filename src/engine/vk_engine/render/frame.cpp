@@ -139,7 +139,10 @@ void VulkanEngine::draw(uint32_t img_index) {
     { CPU_SCOPE("poses"); pose_characters_for_frame(); }
 
     // Both queues must see the same streamed tree set this frame.
-    if (veg_cull_pipeline_ && veg_count_) wv_update(current_frame_view_.eye_pos);
+    if (veg_cull_pipeline_ && veg_count_) {
+        CPU_SCOPE("veg-stream");
+        wv_update(current_frame_view_.eye_pos);
+    }
 
     // ---------- Compute queue: per-frame TLAS rebuild ----------
     { CPU_SCOPE("tlas"); submit_tlas_build(frame); }
@@ -419,7 +422,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         scatter_set_raymarch_surface(scatter_, rt_.terrain_raymarch_enabled);
     }
     { CPU_SCOPE("+scene-ubo"); update_scene_ubo(); write_pass_ubos(); }
-    flush_frame_uploads(frame.command_buffer);
+    { CPU_SCOPE("+frame-uploads"); flush_frame_uploads(frame.command_buffer); }
     record_sun_horizon_upload(frame.command_buffer, gpu_query_slot);
     record_nf_upload(frame.command_buffer, gpu_query_slot);
     record_hw_upload(frame.command_buffer, gpu_query_slot);

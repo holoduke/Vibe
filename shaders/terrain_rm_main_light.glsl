@@ -947,8 +947,7 @@
                 // Footprints: the print itself is in the marched surface; here
                 // the pressed snow of its floor (denser, bluer) and the shade
                 // the low sun leaves inside it.
-                float dC = 0.0;
-                if (t < 30.0) dC = foot_depth(pos.xz);
+                float dC = t < 30.0 ? snow_depth : 0.0;
                 if (dC > 0.002) {
                     float shade = 0.0;
                     vec3 sd3 = scene.sun_direction.xyz;
@@ -1014,11 +1013,15 @@
     // raise the ground, so the floor of a rut lies at the old ground and the pressed-out earth stands beside it.
     float trk_soft_dbg = -1.0;     // (VIBE_TEST_TRACKS=3: how soft the ground was taken to be, below)
     // ([marks2 2026-12-05] out to 600 m: the coarse window keeps the marks of a whole lap - seen from a hill or from the air)
-    if (pfx_trk.d.trk_on > 0.5 && t < 600.0 && !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.02)) {
+    // Snow, pavement and steep rock can reject soil ruts before the
+    // fine texture, coarse tile table and four relief taps are read.
+    float soil_weight = (1.0 - hw_pave) * smoothstep(0.50, 0.70, nor.y) * (1.0 - smoothstep(0.08, 0.45, g_snow));
+    if (pfx_trk.d.trk_on > 0.5 && t < 600.0 && (soil_weight > 0.01 || pfx_trk.d.trk_on > 2.5) &&
+        !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 0.02)) {
         vec2 ts = track_soil(pos.xz);      // (the wear, the height the ruts give the ground: m)
         if (ts.x > 0.002 || abs(ts.y) > 0.0005) {
             // ([ruts] a mask now, 1 on any soil: steep only past 45 degrees - the race track's banks and kickers keep their ruts)
-            float soft = (1.0 - hw_pave) * smoothstep(0.50, 0.70, nor.y) * (1.0 - smoothstep(0.08, 0.45, g_snow));
+            float soft = soil_weight;
             if (soft > 0.01) {
                 vec2 ruv, rdir;
                 vec2 rw = roadWeights(pos.xz, ruv, rdir);

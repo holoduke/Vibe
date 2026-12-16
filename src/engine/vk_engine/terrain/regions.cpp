@@ -715,7 +715,6 @@ void VulkanEngine::regions_refresh_home() {
     // Home's fixed trees: lifted by what the tiles add where each stands (in the box only, when there is one).
     const uint32_t n = uint32_t(std::min<size_t>(veg_world_first_ == UINT32_MAX ? veg_inst_cpu_.size() : size_t(veg_world_first_), veg_inst_cpu_.size()));
     S.veg_lift.resize(n, { -1e30f, 0.0f });
-    VegInstance* gpu = static_cast<VegInstance*>(veg_inst_mapped_);
     uint32_t moved = 0;
     for (uint32_t i = 0; i < n; ++i) {
         VegInstance& vi = veg_inst_cpu_[i];
@@ -726,12 +725,10 @@ void VulkanEngine::regions_refresh_home() {
         if (lift == before) continue;
         vi.pos_scale.y += lift - before;
         S.veg_lift[i] = { vi.pos_scale.y, lift };
-        if (gpu) gpu[i].pos_scale = vi.pos_scale;
+        touch_veg_instance(i);
         ++moved;
     }
     if (moved) {
-        if (gpu) vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, sizeof(VegInstance) * n);
-        veg_boxes_.reset();
         veg_rt_valid_ = false;
     }
     if (local)

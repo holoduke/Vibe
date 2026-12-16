@@ -902,6 +902,7 @@
     }
     float snow_h = 0.0;                // the snow's own surface, as height above the same base
     float snow_cov = 0.0;
+    float snow_depth = 0.0;
     {
         // (no snow lies in the wet band: snow x (1 - w'), the reference's rule - g_snow itself, so
         //  the material's snow colour, getMaterial, follows)
@@ -941,6 +942,13 @@
                     n_s = normalize(mix(plain, nor, smoothstep(reach - 12.0, reach, t)));
                 }
                 snow_cov *= smoothstep(0.35, 0.7, n_s.y);
+                // The displacement, normal and colour use the same hit.
+                vec2 snow_track = vec2(0.0);
+                if (gnd_h_on || t < 40.0) {
+                    snow_track = track_dr(pos.xz);
+                    if (gnd_h_on || t < 30.0)
+                        snow_depth = foot_depth(pos.xz, snow_track);
+                }
                 // Close by the snow lies in the low places of what is under it first - the joints
                 // of the paving, between stones and clods - and covers the tops last as the cover
                 // grows (the reference game's rule): its surface is a level that rises with the
@@ -953,7 +961,7 @@
                     // (a full sheet needs no level of its own - only its lumps and a floor for the
                     //  prints to be pressed into: lifting every pixel of a white field by a hand's
                     //  width bought nothing and smeared at the screen's edge)
-                    snow_h = max(mix(lvl, 0.05 + lump, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * foot_depth(pos.xz), 0.0);
+                    snow_h = max(mix(lvl, 0.05 + lump, smoothstep(0.6, 1.0, snow_cov)) - 0.8 * snow_depth, 0.0);
                     snow_cov = mix(in_low, snow_cov, smoothstep(14.0, 24.0, t));
                 }
                 // Fine grain of the snow surface (it is never a mirror-smooth sheet).
@@ -962,8 +970,7 @@
                 // displacement alone barely showed on a white sheet (its normal came from the
                 // landscape's height, which knows nothing of them).
                 if (t < 40.0 && pfx_trk.d.trk_on > 0.5) {
-                    vec2 tr0 = track_dr(pos.xz);
-                    if (tr0.x + tr0.y > 1e-4) {
+                    if (snow_track.x + snow_track.y > 1e-4) {
                         const float te = 0.05;
                         float fx0 = foot_depth(pos.xz - vec2(te, 0.0)), fx1 = foot_depth(pos.xz + vec2(te, 0.0));
                         float fz0 = foot_depth(pos.xz - vec2(0.0, te)), fz1 = foot_depth(pos.xz + vec2(0.0, te));

@@ -279,6 +279,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4 render_budget;
     vec4 tower_info;
     uvec4 tower_rooms[17];
+    vec4 footprint_bounds;   // centre xz, radius squared, active count
+    vec4 footprint_boxes[4]; // min/max xz per eight active prints
     vec4   layout_end;
 } scene;
 

@@ -312,6 +312,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         bci.size = size;
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (host) bci.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -329,7 +330,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
     void* mp = nullptr;
     veg_inst_buf_ = make(sizeof(VegInstance) * std::max<size_t>(veg_count_, 1), true, veg_inst_alloc_, &mp);
     if (mp && veg_count_) std::memcpy(mp, veg_inst_cpu_.data(), sizeof(VegInstance) * veg_count_);
-    veg_inst_mapped_ = mp;
+    veg_changes_.reset();
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make(sizeof(uint32_t) * veg_vis_capacity_, false, veg_vis_alloc_, nullptr);
     veg_fade_buf_ = make(sizeof(float) * veg_vis_capacity_, false, veg_fade_alloc_, nullptr);

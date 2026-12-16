@@ -260,10 +260,11 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
 
     const VkBufferUsageFlags ssbo = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     void* mp = nullptr;
-    veg_inst_buf_ = make_buffer(allocator_, sizeof(VegInstance) * std::max<size_t>(veg_count_, 1), ssbo,
+    veg_inst_buf_ = make_buffer(allocator_, sizeof(VegInstance) * std::max<size_t>(veg_count_, 1),
+                                ssbo | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                 true, veg_inst_alloc_, &mp);
     if (mp && veg_count_) std::memcpy(mp, veg_inst_cpu_.data(), sizeof(VegInstance) * veg_count_);
-    veg_inst_mapped_ = mp;   // blast_vegetation() zeroes destroyed instances here
+    veg_changes_.reset();
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make_buffer(allocator_, sizeof(uint32_t) * veg_vis_capacity_, ssbo, false,
                                veg_vis_alloc_, nullptr);
@@ -475,11 +476,21 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
         if (v.pos_scale.w <= 0.f) return;
         const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y + .5f)];
         box.add(v.pos_scale, arch.height, arch.radius, v.rot_arch_phase.w);
+    }, [&](uint32_t group) {
+        // Each in-flight slot keeps its own copy. A skipped slot must
+        // still receive everything changed since the last time it ran.
+        for (auto& target : veg_group_slot_) target.changes.mark(group);
     });
-    const VkDeviceSize box_bytes = n * sizeof(veggroups::Box);
-    const auto* data = reinterpret_cast<const uint8_t*>(veg_boxes_.boxes.data());
-    for (VkDeviceSize offset = 0; offset < box_bytes; offset += 65536)
-        vkCmdUpdateBuffer(cmd, slot.buffer, offset, std::min<VkDeviceSize>(65536, box_bytes - offset), data + offset);
+    slot.changes.drain(n, [&](uint32_t first, uint32_t groups) {
+        constexpr uint32_t max_boxes = 65536 / sizeof(veggroups::Box);
+        while (groups) {
+            const uint32_t batch = std::min(groups, max_boxes);
+            vkCmdUpdateBuffer(cmd, slot.buffer, first * sizeof(veggroups::Box), batch * sizeof(veggroups::Box),
+                              veg_boxes_.boxes.data() + first);
+            first += batch;
+            groups -= batch;
+        }
+    });
     const VkDispatchIndirectCommand empty{0,1,1};
     vkCmdUpdateBuffer(cmd, slot.buffer, kVegDispatchOffset, sizeof(empty), &empty);
     VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
@@ -849,7 +860,7 @@ void VulkanEngine::destroy_vegetation() {
     veg_groups_ready_ = veg_groups_async_ = false;
     veg_boxes_.reset();
     kill(veg_inst_buf_, veg_inst_alloc_);
-    veg_inst_mapped_ = nullptr;
+    veg_changes_.reset();
     kill(veg_vis_buf_, veg_vis_alloc_);
     kill(veg_ind_buf_, veg_ind_alloc_);
     kill(veg_arch_buf_, veg_arch_alloc_);
@@ -1251,8 +1262,7 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
         if (d2 > r_eff * r_eff || std::abs(p.y - pos.y) > 25.0f) continue;
 
         v.pos_scale.w = 0.0f;
-        if (veg_inst_mapped_)
-            static_cast<VegInstance*>(veg_inst_mapped_)[i].pos_scale.w = 0.0f;
+        touch_veg_instance(uint32_t(i));
         trunks.push_back(glm::vec2(p.x, p.z));
         ++n_trees;
 
@@ -1290,7 +1300,6 @@ void VulkanEngine::blast_vegetation(glm::vec3 pos, float radius) {
     if (jet_debris_.size() > 400) jet_debris_.erase(jet_debris_.begin(), jet_debris_.begin() + (jet_debris_.size() - 400));
     size_t cols = !physics_ ? 0 : physics_->remove_compound_boxes_at(trunks.data(), trunks.size(), 0.8f) +
                                   physics_->static_remove_at(PhysicsWorld::kStaticVegetation, trunks.data(), trunks.size(), 0.8f);      // (the static world by cell: physics_world.h)
-    veg_boxes_.reset();
     veg_rt_valid_ = false;          // re-pick the RT tree set (destroyed ones drop out)
     log::infof("[veg] blast at (%.0f, %.0f, %.0f) r %.0f m: %d trees/bushes destroyed, %zu colliders removed",
                pos.x, pos.y, pos.z, radius, n_trees, cols);
