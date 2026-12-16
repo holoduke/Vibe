@@ -261,7 +261,7 @@ float rm_pebbles_march(vec2 wp, float t) {
 }
 
 // Depth (m) of the deepest footprint at world xz `p` (scene.footprints):
-// a sole - the ball of the foot and a heel - pressed up to 12 cm into the snow.
+// a sole - the ball of the foot and a heel - pressed up to 9 cm into the snow.
 #ifdef VIBE_SUMMER
 #define g_snow 0.0
 #else
@@ -367,9 +367,12 @@ float foot_prints(vec2 p) {
         float lz = s * q.x - c * q.y;              // along it (toes forward)
         float ball = (length(vec2(lx / 0.058, (lz - 0.055) / 0.105)) - 1.0) * 0.058;
         float heel = length(vec2(lx, lz + 0.105)) - 0.047;
-        float k = 0.03, h = clamp(0.5 + 0.5 * (heel - ball) / k, 0.0, 1.0);
-        float sdf = mix(heel, ball, h) - k * h * (1.0 - h);          // smooth union
-        d = max(d, f.w * 0.12 * smoothstep(0.014, -0.020, sdf));
+        // Preserve the waist and heel gap. Shallow diagonal lugs break up the toe pad.
+        float sole = max(1.0 - smoothstep(-0.013, 0.009, ball),
+                         1.0 - smoothstep(-0.012, 0.007, heel));
+        float lug = abs(fract((lz + 0.44 * abs(lx)) * 24.0) - 0.5);
+        float tread = 0.74 + 0.26 * smoothstep(0.045, 0.21, lug);
+        d = max(d, f.w * 0.09 * sole * tread);
     }
     return d;
 }

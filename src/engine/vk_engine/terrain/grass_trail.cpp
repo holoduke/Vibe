@@ -195,7 +195,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
     grass_trail_org_ = glm::floor((glm::vec2(eye.x, eye.z) - glm::vec2(half)) / kTrailTexel) * kTrailTexel;
 
     // ---- The pushers: xz, velocity xz; underside, top; radius. The nearest twelve. ----
-    struct Pusher { glm::vec4 p; glm::vec2 h; float r; float d2; bool player_car = false; bool air = false; };
+    struct Pusher { glm::vec4 p; glm::vec2 h; float r; float d2; bool player_car = false; bool air = false; int walker = -1; };
     std::vector<Pusher> all;
     auto add = [&](glm::vec3 p, glm::vec2 vel, float r, float bottom, float top) {
         const float dx = p.x - eye.x, dz = p.z - eye.z;
@@ -211,6 +211,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
             // (VIBE_TEST_TRAIL_R=<m>: a wider disc, to see the plants round a standing camera go down)
             static const float test_r = std::getenv("VIBE_TEST_TRAIL_R") ? float(std::atof(std::getenv("VIBE_TEST_TRAIL_R"))) : 0.0f;
             add(eye, glm::vec2(player_.velocity.x, player_.velocity.z), test_r > 0.0f ? test_r : kPerson, eye.y - 1.7f, eye.y + 0.1f);
+            all.back().walker = npc::kMaxViews;
             // [2026-12-06] in the air (a jump, a fall, free flight) the player leaves no footprints: free flight goes at
             // kilometres a second high up, and a frame's "footprint" was a line of hundreds of metres pressed into the soil
             // field - frames of seconds on the way to space (soil_field.h stamp_one)
@@ -236,7 +237,9 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
             if (v.hidden) continue;
             const glm::vec2 fw(std::sin(v.yaw), -std::cos(v.yaw));
             const bool car = v.kind == npc::Kind::Car;
+            const size_t before = all.size();
             add(v.pos, fw * v.speed, car ? kCar : kPerson, v.pos.y - 0.2f, v.pos.y + (car ? 1.6f : 1.8f));
+            if (!car && all.size() > before && v.id < npc::kMaxViews) all.back().walker = v.id;
         }
     }
     std::sort(all.begin(), all.end(), [](const Pusher& a, const Pusher& b) { return a.d2 < b.d2; });
@@ -314,7 +317,7 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
 
     // ---- Tracks in snow and sand (post_fx.cpp post_fx_tracks): from EVERY body in the window
     // (not only the twelve the plants see), nearest first: a car's four wheels (from its heading,
-    // while it moves), a person's two feet (a line each, a hip's width apart, across its heading)
+    // while it moves), a walker only when a foot lands
     // and the parts of a body that fell (ragdoll.cpp), where they lie on the ground. Each a short
     // capsule back along this frame's move, so a fast car leaves an unbroken rut. ----
     {
@@ -435,11 +438,27 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
                 for (int k = 0; k < 4; ++k)
                     stamp(pos + fw * ((k < 2) ? 1.3f : -1.3f) + rt * ((k & 1) ? 0.78f : -0.78f), back, 0.15f, 0.10f, pr.press, pr.cap);   // (a tyre's width, 10 cm deep in snow)
             } else {
-                // Two feet 9 cm either side of the line walked, each a 7 cm wide print 6 cm deep (standing still: two hollows)
-                const glm::vec2 fw = sp > 0.2f ? vel / sp : glm::vec2(0.0f, -1.0f), rt(-fw.y, fw.x);
-                const float fcap = soil_tracks::wear_for_depth(0.02f);      // ([ruts] a path trodden in: 2 cm at most)
-                stamp(pos + rt * 0.09f, back, 0.075f, 0.06f, soil_tracks::kFootPress, fcap);
-                stamp(pos - rt * 0.09f, back, 0.075f, 0.06f, soil_tracks::kFootPress, fcap);
+                // Plant one sole per stride. Never sweep both feet from frame to frame.
+                if (B.walker < 0) continue;
+                struct Gait { glm::vec2 last{}; uint64_t frame = 0; bool left = false; };
+                static Gait gait[npc::kMaxViews + 1]{};
+                auto& g = gait[B.walker];
+                const glm::vec2 delta = pos - g.last;
+                const float d2 = glm::dot(delta, delta);
+                const bool reset = g.frame + 1 != frame_number_ || !g.frame || d2 > 25.f;
+                g.frame = frame_number_;
+                if (reset) { g.last = pos; continue; }
+                const float stride = glm::clamp(.45f + .09f * sp, .55f, 1.25f);
+                if (d2 < stride * stride) continue;
+                const auto forward = glm::normalize(delta);
+                const glm::vec2 right(-forward.y, forward.x);
+                const auto sole = pos + right * (g.left ? -.11f : .11f);
+                g.left = !g.left;
+                g.last = pos;
+                // The player has detailed heel and toe relief in the terrain shader.
+                const float depth = B.walker == npc::kMaxViews ? 0.f : .045f;
+                stamp(sole + forward * .085f, forward * .17f, .055f, depth,
+                      soil_tracks::kFootPress, soil_tracks::wear_for_depth(.02f));
             }
         }
         if (static const bool lg = std::getenv("VIBE_LOG_TRACKS") != nullptr; lg && frame_number_ % 120 == 0) {      // VIBE_LOG_TRACKS=1: every 120 frames the tracks' stamps - bodies, wheel stamps, the nearest car's speed (soil marks)

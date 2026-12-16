@@ -714,13 +714,15 @@ void VulkanEngine::update_footprints(float dt) {
         return snowy || (!castle_road_.empty() && castle_road_.distance(p.x, p.z) < castle_road_.half_width + 0.9f) || beach_at(p);
     };
     // VIBE_TEST_FOOTPRINTS=1: a trail of prints straight ahead of the player (captures).
-    if (static bool done = false; !done && std::getenv("VIBE_TEST_FOOTPRINTS")) {
-        done = true;
+    // Wait until the test view is in place and reseed after a change of season.
+    if (static int seeded = -1; frame_number_ >= 4 && seeded != int(snow_now) &&
+        std::getenv("VIBE_TEST_FOOTPRINTS")) {
+        seeded = int(snow_now);
         const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
         for (int i = 0; i < 12; ++i) add_footprint(player_.position + f * (1.2f + 0.7f * float(i)), player_.yaw, (i & 1) != 0);
     }
     auto step = [&](glm::vec3 pos, glm::vec3 vel, float yaw, bool grounded, glm::vec3& last, bool& left) {
-        if (!grounded) return;
+        if (!grounded) { last = glm::vec3(1e9f); return; }
         if (!prints_at(pos)) { last = pos; return; }
         const glm::vec2 d(pos.x - last.x, pos.z - last.z);
         const float speed = glm::length(glm::vec2(vel.x, vel.z));
@@ -735,7 +737,7 @@ void VulkanEngine::update_footprints(float dt) {
         left = !left;
         last = pos;
     };
-    step(player_.position, player_.velocity, player_.yaw, player_.on_ground && !player_swimming_, foot_last_, foot_left_);
+    step(player_.position, player_.velocity, player_.yaw, player_.on_ground && !player_swimming_ && !fly_mode_ && !body_seated_, foot_last_, foot_left_);
     for (auto& a : mp_->avatars) {
         if (!a.id) continue;
         step(glm::vec3(a.st.px, a.st.py, a.st.pz), glm::vec3(a.st.vx, a.st.vy, a.st.vz), a.st.yaw,
