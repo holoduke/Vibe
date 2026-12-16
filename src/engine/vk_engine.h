@@ -1370,7 +1370,7 @@ private:
     void collect_retired_buffers(bool all);
     std::vector<glm::vec4> craters_;
     // ---- Weapons: 0 = laser gun, 1 = airstrike tablet, 2 = rifle (keys 1 / 2 / 3) ----
-    int  weapon_ = 0;
+    int  weapon_ = 2;
     // Empty hands (2026-12-05; key 0, the mouse wheel's ring, D-pad right held - game/weapon_select.h): weapon_ is the one
     // that comes back; nothing is drawn in the hands, nothing fires; replicated as weapon 3.
     bool holstered_ = false;

@@ -230,7 +230,7 @@ void VulkanEngine::game_restart() {
     player_.crouch_factor = 0.0f;
     player_.step_smooth_offset = 0.0f; player_.step_smooth_vel = 0.0f; player_.step_smooth_prev = 0.0f;
     body_reload_left_ = 0.0f;
-    weapon_ = 0;
+    weapon_ = 2;
     holstered_ = false;
     if (mp_) { mp_->health = 100.0f; mp_->hurt = 0.0f; }
     wanted_died(net_ ? net_->id() : 0u);      // (WANTED: a restart clears the stars)
@@ -460,6 +460,8 @@ void VulkanEngine::build_menu_ui() {
                 G.toast_t = 3.5f;
             } else if (menu_travel_to(int(station - G.spots.begin()))) {
                 first_run::story_pending = false;
+                weapon_ = 2;
+                holstered_ = false;
                 if (story_) {
                     story_->arrival = {};
                     story_->empty_inventory = false;
