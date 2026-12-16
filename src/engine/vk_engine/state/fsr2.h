@@ -15,8 +15,7 @@ struct VulkanEngine::Fsr2State {
     // the rest of the engine doesn't drag the FSR2 headers in.
     // Phase 4 — per-frame dispatch. Output image is HR (swapchain-sized)
     // R16G16B16A16_SFLOAT, written by FSR2's compute shaders, sampled
-    // by compose when fsr2_enabled. compose_uses_fsr2_ tracks the
-    // currently-bound source so we only re-write desc sets on toggle.
+    // by compose when ComposeState::source selects FSR 2.
     void* scratch = nullptr;
     size_t scratch_size = 0;
     void* context = nullptr;   // FfxFsr2Context* (heap-allocated)

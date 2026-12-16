@@ -89,10 +89,6 @@ void VulkanEngine::recreate_bloom_targets() {
             bloom_->mip_views[i] = VK_NULL_HANDLE;
         }
     }
-    if (bloom_->full_view) {
-        vkDestroyImageView(device_, bloom_->full_view, nullptr);
-        bloom_->full_view = VK_NULL_HANDLE;
-    }
     if (bloom_->image) {
         vmaDestroyImage(allocator_, bloom_->image, bloom_->alloc);
         bloom_->image = VK_NULL_HANDLE;
@@ -115,6 +111,7 @@ void VulkanEngine::recreate_bloom_targets() {
                                   std::max(1u, h0 >> i) };
     }
 
+    bloom_->readable = false;
     VkImageCreateInfo ici{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr, .flags = 0,
@@ -149,27 +146,6 @@ void VulkanEngine::recreate_bloom_targets() {
         };
         vk_check(vkCreateImageView(device_, &vci, nullptr, &bloom_->mip_views[i]),
                  "bloom mip view");
-    }
-    // All-mips view for compose. Lets compose.frag textureLod into the
-    // smallest mip (kBloomMips-1) as a coarse scene-average proxy for
-    // auto-exposure.
-    if (bloom_->full_view) {
-        vkDestroyImageView(device_, bloom_->full_view, nullptr);
-        bloom_->full_view = VK_NULL_HANDLE;
-    }
-    {
-        VkImageViewCreateInfo vci{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .image = bloom_->image,
-            .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = scene_color_format_,
-            .components = {},
-            .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT,
-                                  0, static_cast<uint32_t>(kBloomMips), 0, 1 },
-        };
-        vk_check(vkCreateImageView(device_, &vci, nullptr, &bloom_->full_view),
-                 "bloom full view");
     }
 
     {
@@ -241,7 +217,6 @@ void VulkanEngine::destroy_bloom() {
     for (int i = 0; i < kBloomMips; ++i) {
         if (bloom_->mip_views[i]) vkDestroyImageView(device_, bloom_->mip_views[i], nullptr);
     }
-    if (bloom_->full_view) vkDestroyImageView(device_, bloom_->full_view, nullptr);
     if (bloom_->image) vmaDestroyImage(allocator_, bloom_->image, bloom_->alloc);
     bloom_->down_pipeline = bloom_->up_pipeline = VK_NULL_HANDLE;
     bloom_->pipeline_layout = VK_NULL_HANDLE;
@@ -249,35 +224,25 @@ void VulkanEngine::destroy_bloom() {
     bloom_->desc_set_layout = VK_NULL_HANDLE;
     bloom_->desc_pool = VK_NULL_HANDLE;
     bloom_->image = VK_NULL_HANDLE; bloom_->alloc = nullptr;
-    bloom_->full_view = VK_NULL_HANDLE;
     for (auto& v : bloom_->mip_views) v = VK_NULL_HANDLE;
+}
+
+bool VulkanEngine::bloom_active() const {
+    return bloom_->image && rt_.bloom_enabled && rt_.bloom_strength > 0.0f;
 }
 
 void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
     if (!bloom_->image) return;
-
-    // Bloom-disabled fast path. compose's binding 3 still needs a valid
-    // image layout, but it doesn't need actual bloom contents — compose's
-    // bloom_params.x (strength) is gated separately, and a zero-clear
-    // means even if the user toggles strength back on without bloom we
-    // contribute zero color. Skips the whole downsample + upsample chain
-    // (~kBloomMips × 2 fullscreen draws + ~kBloomMips barriers) when the
-    // user has bloom off in the UI.
-    if (!rt_.bloom_enabled) {
-        vkinit::transition_image_mip(cmd, bloom_->image,
-                                     VK_IMAGE_LAYOUT_UNDEFINED,
-                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                     0, kBloomMips);
-        VkClearColorValue clear_c{};                       // zero
-        VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT,
-                                        0, kBloomMips, 0, 1 };
-        vkCmdClearColorImage(cmd, bloom_->image,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              &clear_c, 1, &range);
-        vkinit::transition_image_mip(cmd, bloom_->image,
-                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                     0, kBloomMips);
+    const auto previous = bloom_->readable ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                           : VK_IMAGE_LAYOUT_UNDEFINED;
+    if (!bloom_active()) {
+        // Compose skips the sample. Its descriptor still needs a valid
+        // layout, but the image has no TRANSFER_DST usage and needs no clear.
+        if (!bloom_->readable) {
+            vkinit::transition_image_mip(cmd, bloom_->image, previous,
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, kBloomMips);
+            bloom_->readable = true;
+        }
         return;
     }
 
@@ -337,9 +302,9 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
         vkCmdEndRendering(cmd);
     };
 
-    // All mips start UNDEFINED → COLOR_ATTACHMENT (single barrier).
+    // Order against the previous frame sampling mip zero.
     vkinit::transition_image_mip(cmd, bloom_->image,
-                                 VK_IMAGE_LAYOUT_UNDEFINED,
+                                 previous,
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  0, kBloomMips);
 
@@ -365,9 +330,9 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
 
     // 2. Upsample chain (additive). Source = mip m+1, dest = mip m.
     // Each iteration needs the previous draw's COLOR_ATTACHMENT write
-    // visible to this draw's FRAGMENT_SHADER read. BY_REGION_BIT lets
-    // tile-based GPUs do the dependency per-tile instead of full-frame
-    // — desktop drivers ignore the flag, so it's free downside.
+    // visible to this draw across framebuffer regions. Each destination
+    // pixel samples a neighbourhood on a different resolution grid.
+    const float radius = rt_.bloom_radius / float(1u << kBloomMips);
     for (int m = kBloomMips - 2; m >= 0; --m) {
         VkImageMemoryBarrier2 barriers[2]{};
         uint32_t bn = 0;
@@ -414,7 +379,7 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
         VkDependencyInfo dep{
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
             .pNext = nullptr,
-            .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
+            .dependencyFlags = 0,
             .memoryBarrierCount = 0, .pMemoryBarriers = nullptr,
             .bufferMemoryBarrierCount = 0, .pBufferMemoryBarriers = nullptr,
             .imageMemoryBarrierCount = bn, .pImageMemoryBarriers = barriers,
@@ -426,7 +391,7 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
                         bloom_->mip_views[m],
                         bloom_->mip_extents[m],
                         bloom_->mip_extents[m + 1],
-                        /*filter_radius=*/1.0f,
+                        /*filter_radius=*/radius,
                         /*param_y=*/0.0f,
                         /*additive=*/true);
     }
@@ -436,6 +401,7 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  0, 1);
+    bloom_->readable = true;
 }
 
 } // namespace vibe

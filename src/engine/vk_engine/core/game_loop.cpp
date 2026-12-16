@@ -1035,18 +1035,9 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     if (rt_.grass_enabled && !rt_.grass_raymarch_enabled) {
         ensure_grass_raster_built();
     }
-    // TAAU toggle: re-point compose's history sampler at taau_->view or
-    // history_view_. Cheap when state matches.
-    { CPU_SCOPE("+uk-taau"); rewrite_compose_for_taau(); }
-    // FSR2 toggle: takes priority over TAAU/TAA in compose's history
-    // binding when the context is valid. wait_idle is paid only on the
-    // actual switch.
-    { CPU_SCOPE("+uk-fsr2"); rewrite_compose_for_fsr2(); }
-    // FSR3 toggle: only meaningful when fsr2_enabled is on AND the
-    // backend is 1 (FSR3). Same wait-idle-only-on-actual-switch semantics.
-    { CPU_SCOPE("+uk-fsr3"); rewrite_compose_for_fsr3(); }
-    // DLSS: output (re)creation + compose rebind, never mid-recording.
+    // Prepare output views before choosing the source for this entire frame.
     { CPU_SCOPE("+uk-dlss"); ensure_dlss_bindings(); }
+    { CPU_SCOPE("+uk-upscale"); rewrite_compose_image_bindings(true); }
     { CPU_SCOPE("+uk-cloud"); ensure_cloud_target(); }
     // Day / night clock + weather drive the sun, sky, clouds, fog and wind.
     { CPU_SCOPE("env"); apply_environment(state_ == State::Playing ? frame_dt : 0.0f); }

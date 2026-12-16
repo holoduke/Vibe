@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "engine/upscale_inputs.h"
+#include "engine/upscale_plan.h"
 #include <algorithm>
 
 using namespace vibe;
@@ -54,4 +55,22 @@ TEST_CASE("upscale inputs: a camera cut starts the history again", "[upscale]") 
             CHECK_FALSE(camera_cut(true, 0.7f * v * fdt, 0.7f * v * fdt, 0.0f, fdt, h));
         }
     CHECK(camera_cut(true, 20000.0f, 0.0f, 0.0f, dt, 37000.0f));       // travel from up there to another place
+}
+
+TEST_CASE("compose reads only the selected ready output, including first-frame fallback", "[upscale]") {
+    using namespace upscale_plan;
+    for (int mask = 0; mask < 16; ++mask) {
+        const bool dlss = mask & 1, fsr3 = mask & 2, fsr2 = mask & 4, taau = mask & 8;
+        const Source local = taau ? Source::Taau : Source::Taa;
+        const Source fallback = fsr2 ? Source::Fsr2 : local;
+        for (int backend = 0; backend < 3; ++backend) {
+            CAPTURE(mask, backend);
+            CHECK(frame_source(false, backend, dlss, fsr3, fsr2, taau) == local);
+            auto src = frame_source(true, backend, dlss, fsr3, fsr2, taau);
+            CHECK(external(src) == (fsr2 || (dlss && backend == 2) || (fsr3 && backend == 1)));
+            if (backend == 0) CHECK(src == fallback);
+            if (backend == 1) CHECK(src == (fsr3 ? Source::Fsr3 : fallback));
+            if (backend == 2) CHECK(src == (dlss ? Source::Dlss : fallback));
+        }
+    }
 }

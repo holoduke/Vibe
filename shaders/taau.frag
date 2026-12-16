@@ -85,13 +85,12 @@ void main() {
     // the sky right of it" artifact at non-100% render scale.
     vec4 depths = dz_std(textureGather(depth_lr, lr_uv, 0));
     vec4 sky = vec4(greaterThanEqual(depths, vec4(0.9999999)));
-    vec3 cur = textureLod(cur_lr, lr_uv, 0.0).rgb;
+    vec4 sample_lr = textureLod(cur_lr, lr_uv, 0.0);
+    vec3 cur = sample_lr.rgb;
     if (any(greaterThan(sky, vec4(0.0)))) {
-        vec2 f = fract(lr_uv * taau.lr_viewport.xy - 0.5);
-        vec4 w = vec4((1.0-f.x)*f.y, f.x*f.y, f.x*(1.0-f.y), (1.0-f.x)*(1.0-f.y));
-        // Current colour and FX transmission must use the same coverage.
-        float T = dot(w * sky, textureGather(cur_lr, lr_uv, 3));
-        outColor = vec4(cur, clamp(T, 0.0, 1.0));
+        // TAA writes zero alpha on geometry, so hardware interpolation
+        // applies identical coverage to colour and sky transmission.
+        outColor = vec4(cur, clamp(sample_lr.a, 0.0, 1.0));
         return;
     }
     cur = clamp(cur, vec3(0.0), vec3(16.0));

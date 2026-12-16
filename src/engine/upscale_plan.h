@@ -18,6 +18,21 @@ namespace vibe::upscale_plan {
 // rt_.fsr_backend: 0 = FSR 2 (static library), 1 = FSR 3 (DLLs), 2 = DLSS. kNone: nothing can resolve the frame.
 constexpr int kNone = -1;
 
+// Per-frame choice after contexts and output images have been prepared.
+// Only a ready producer may supply the compose descriptor.
+enum class Source { Taa, Taau, Fsr2, Fsr3, Dlss };
+constexpr Source frame_source(bool enabled, int backend, bool dlss, bool fsr3, bool fsr2, bool taau) {
+    if (enabled) {
+        if (backend == 2 && dlss) return Source::Dlss;
+        if (backend == 1 && fsr3) return Source::Fsr3;
+        if (fsr2) return Source::Fsr2;
+    }
+    return taau ? Source::Taau : Source::Taa;
+}
+constexpr bool external(Source s) {
+    return s == Source::Fsr2 || s == Source::Fsr3 || s == Source::Dlss;
+}
+
 // The backend that will run for the one asked for. `fsr3_ok` / `fsr2_ok`: this exe can run it.
 // (DLSS that cannot run is not decided here: frame.cpp falls to FSR 2 for it, as before - `dlss_ok` only says
 //  whether that fall has somewhere to land.)

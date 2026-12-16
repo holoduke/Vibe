@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = """taa.frag taau.frag compose.frag terrain_rm_resolve.frag
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
-lamp_shadow_dn.comp svgf_moments.frag mblur.comp clouds.comp""".split()
+lamp_shadow_dn.comp svgf_moments.frag mblur.comp clouds.comp bloom_down.frag bloom_up.frag""".split()
 
 
 def variants():
@@ -32,8 +32,30 @@ def check_atlas():
         prev = margin
 
 
+def check_bloom():
+    # A separable tent must match the original three bilinear samples
+    # per axis for every basis vector, including a clamped boundary.
+    for width in (1, 2, 5, 16):
+        for dst in (2 * width, 2 * width + 1):
+            for i in range(dst):
+                x = (i + .5) * width / dst - .5
+                f = x % 1
+                for r in (1/32, .125, .375, .5, .75, .875, 1):
+                    a, d = .25 * max(r-f, 0), .25 * max(r+f-1, 0)
+                    right = f + a - d
+                    lo = math.floor(x) - a / max(1-right, 1e-6)
+                    hi = math.floor(x) + 1 + d / max(right, 1e-6)
+                    for pixel in range(width):
+                        def linear(pos):
+                            return max(0, 1 - abs(min(max(pos, 0), width-1) - pixel))
+                        old = (linear(x-r) + 2*linear(x) + linear(x+r)) * .25
+                        new = (1-right)*linear(lo) + right*linear(hi)
+                        assert abs(old-new) < 1e-10, (width, dst, i, r, pixel)
+
+
 def main():
     check_atlas()
+    check_bloom()
     count = 0
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / 'shader.spv'

@@ -336,6 +336,7 @@ void VulkanEngine::recreate_taa_targets() {
     }
 
     prev_view_proj_valid_ = false;
+    taa_->history_valid = false;
 
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
@@ -627,7 +628,6 @@ void VulkanEngine::recreate_taau_targets() {
         }
     });
     taau_->history_valid = false;
-    compose_->uses_taau = false;
 }
 
 void VulkanEngine::destroy_taau() {
@@ -650,23 +650,6 @@ void VulkanEngine::destroy_taau() {
     taau_->desc_pool = VK_NULL_HANDLE;
     taau_->ubo_buffer = VK_NULL_HANDLE;
     taau_->ubo_alloc = nullptr;
-}
-
-// Called from the per-frame settings tick when rt_.taau_enabled flips, or
-// when TAAU targets get recreated (swapchain resize). Rebinds compose's
-// history sampler to either history_view_ (TAAU off) or taau_->view (on).
-// Idempotent — does nothing when bound state already matches.
-void VulkanEngine::rewrite_compose_for_taau() {
-    // Same predicate as rewrite_compose_image_bindings(): with FSR on, TAAU
-    // never becomes the compose source, so comparing against the raw
-    // toggle used to trigger vkDeviceWaitIdle + a rebind EVERY frame.
-    const bool fsr3 = rt_.fsr2_enabled && rt_.fsr_backend == 1 && fsr3_->output_view != VK_NULL_HANDLE;
-    const bool fsr2 = !fsr3 && rt_.fsr2_enabled && fsr2_->output_view != VK_NULL_HANDLE;
-    const bool want_taau = !dlss_active() && !fsr3 && !fsr2 && rt_.taau_enabled && taau_->image[0] != VK_NULL_HANDLE;
-    if (want_taau == compose_->uses_taau) return;
-    vkDeviceWaitIdle(device_);   // safest — compose desc may be in flight
-    rewrite_compose_image_bindings();
-    log::infof("compose source switched to %s", want_taau ? "TAAU" : "TAA");
 }
 
 } // namespace vibe

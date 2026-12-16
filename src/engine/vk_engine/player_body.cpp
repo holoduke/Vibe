@@ -1754,12 +1754,8 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
                 pc.prev_mvp = rv.prev_vp * pm;
             }
         }
-    } else if (rt_.fsr2_enabled) {
-        glm::mat4 J(1.0f);
-        const glm::vec2 dj = current_frame_view_.jitter - prev_jitter_;
-        J[3][0] = dj.x;
-        J[3][1] = dj.y;
-        pc.prev_mvp = J * pc.mvp;
+    } else {
+        pc.prev_mvp = current_frame_view_.camera_fixed_previous(pc.mvp);
     }
     pc.color = glm::vec4(1.0f);
     pc.emissive = glm::vec4(0.0f);

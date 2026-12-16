@@ -11,14 +11,10 @@ namespace vibe {
 
 struct VulkanEngine::BloomState {
     VkImage      image = VK_NULL_HANDLE;
+    bool readable = false;  // all mips in SHADER_READ_ONLY after first use
     VmaAllocation alloc = nullptr;
     VkImageView  mip_views[kBloomMips]{};
     VkExtent2D   mip_extents[kBloomMips]{};
-    // All-mips view of image used by compose so cube.frag can
-    // textureLod() to the smallest mip for an auto-exposure scene-avg
-    // proxy. Per-mip views above are still needed by the down/up passes
-    // which must rasterise into each mip individually.
-    VkImageView  full_view = VK_NULL_HANDLE;
     VkDescriptorPool       desc_pool = VK_NULL_HANDLE;
     VkDescriptorSetLayout  desc_set_layout = VK_NULL_HANDLE;
     // 2 sets per slot per mip: one to read history (for first downsample),

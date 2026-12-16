@@ -26,9 +26,11 @@
 #include <cstdlib>
 #include <algorithm>
 #include <cstring>
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 #ifdef VIBE_HAVE_STREAMLINE
 #include <sl.h>
@@ -323,12 +325,6 @@ void VulkanEngine::ensure_dlss_bindings() {
         rewrite_compose_image_bindings();
     }
 #endif
-    if (dlss_active() != compose_->uses_dlss) {
-        vkDeviceWaitIdle(device_);
-        rewrite_compose_image_bindings();
-        dlss_->reset = true;
-        log::infof("compose source switched to %s", compose_->uses_dlss ? "DLSS" : "TAA/FSR");
-    }
     if (dlss_rr_active()) {
         const bool stale = !rr_->pipeline || rr_->extent.width != render_extent_.width ||
                            rr_->extent.height != render_extent_.height ||
@@ -706,6 +702,7 @@ void VulkanEngine::dlssg_capture_hudless(VkCommandBuffer cmd, uint32_t img_index
 } // namespace vibe
 
 namespace vibe {
+#ifdef _WIN32
 // VIBE_TEST_FOCUS_AT=<frame> (frame.cpp): the window is brought to the front at that frame -
 // the frame-generation ratio with and without focus in one test run. Windows lets a background
 // process take the foreground only through the foreground thread's input queue.
@@ -739,4 +736,8 @@ const char* fg_window_state(void* hwnd_v) {
     if (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) return "topmost, not in the foreground";
     return "NOT in front (another window is)";
 }
+#else
+void fg_test_bring_to_front(void*) {}
+const char* fg_window_state(void*) { return "unknown"; }
+#endif
 }  // namespace vibe

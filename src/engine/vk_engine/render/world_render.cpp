@@ -7,6 +7,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // casings and magazines (2026-12-14)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/cpu_prof.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
@@ -164,7 +165,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     fv.proj = glm::perspective(glm::radians(view_fov_deg_), aspect, 0.05f, view_far_);
 #endif
     fv.proj[1][1] *= -1.0f;
-    if (rt_.taa_jitter_enabled || rt_.fsr2_enabled) {
+    if (rt_.taa_jitter_enabled || compose_->external()) {
         auto halton = [](int b, int i) {
             float f = 1.0f, r = 0.0f;
             while (i > 0) { f /= float(b); r += f * float(i % b); i /= b; }
@@ -177,7 +178,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
         // TAA path: keeps the original 16-sample loop.
         int phase_count;
         float strength;
-        if (rt_.fsr2_enabled) {
+        if (compose_->external()) {
             float ratio = static_cast<float>(swapchain_extent_.width) /
                           static_cast<float>(std::max(1u, render_extent_.width));
             phase_count = static_cast<int>(std::ceil(8.0f * ratio * ratio));
@@ -206,6 +207,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
     // render passes used to each call extract_frustum on the same vp).
     fv.inv_view = glm::inverse(fv.view);
     fv.frustum = extract_frustum(fv.vp);
+    if (compose_->external()) fv.motion_jitter = fv.jitter - prev_jitter_;
     return fv;
 }
 

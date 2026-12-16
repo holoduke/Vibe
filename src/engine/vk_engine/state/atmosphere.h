@@ -18,7 +18,6 @@ struct VulkanEngine::AtmosphereState {
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
     bool                   luts_ready = false;
-    bool                   dispatched_this_frame = false;
 };
 
 } // namespace vibe

@@ -324,7 +324,7 @@ private:
     // bloom) so they point at the current views. Needed after a swapchain
     // resize destroys and recreates depth + history + bloom — without this,
     // compose samples freed image views.
-    void rewrite_compose_image_bindings();
+    void rewrite_compose_image_bindings(bool only_if_changed = false);
     void init_exposure();      // called from init_compose()
     void destroy_exposure();
     void dispatch_exposure(VkCommandBuffer cmd);
@@ -379,6 +379,7 @@ private:
     bool dlss_active() const;
     void ensure_dlss_bindings();
     uint64_t deferred_desc_sig_ = 0;   // deferred-lighting descriptor handles last written
+    bool bloom_active() const;
     void run_bloom_chain(VkCommandBuffer cmd);
     void init_skybox();
     void destroy_skybox_resources();
@@ -427,6 +428,7 @@ private:
     void begin_frame_commands(FrameData& frame, uint32_t gpu_query_slot);
     void record_shadow_passes(FrameData& frame);
     void record_terrain_and_world(FrameData& frame);
+    float compose_sky_mode() const;
     void record_lighting_and_upscale(FrameData& frame);
     void record_compose_and_ui(FrameData& frame, uint32_t img_index);
     void render_world(VkCommandBuffer cmd);
@@ -3908,6 +3910,16 @@ private:
         // (in NDC units). FSR2's Phase 3 accumulator needs this to
         // cancel jitter when reprojecting the previous frame.
         glm::vec2 jitter{0.0f};
+        // Projection offset removed by the selected external upscaler's
+        // motion convention. Internal TAA keeps jitter in motion vectors.
+        glm::vec2 motion_jitter{0.0f};
+        glm::mat4 camera_fixed_previous(glm::mat4 clip) const {
+            for (int i = 0; i < 4; ++i) {
+                clip[i].x += motion_jitter.x * clip[i].w;
+                clip[i].y += motion_jitter.y * clip[i].w;
+            }
+            return clip;
+        }
         // Smoothed eye position (render_pos + eye_offset) — must mirror
         // the lerp used for the view matrix, otherwise raymarched passes
         // (terrain, grass) whose ray origin reads scene.camera_pos drift
@@ -4144,7 +4156,6 @@ private:
     void init_taau();
     void destroy_taau();
     void recreate_taau_targets();
-    void rewrite_compose_for_taau();
 
     // (the state of this is private to its own files: vk_engine/state/fsr2.h)
     struct Fsr2State;
@@ -4153,7 +4164,6 @@ private:
     void destroy_fsr2();
     void recreate_fsr2_context();
     void dispatch_fsr2(VkCommandBuffer cmd);
-    void rewrite_compose_for_fsr2();
 
     // (the state of this is private to its own files: vk_engine/state/fsr3.h)
     struct Fsr3State;
@@ -4162,7 +4172,6 @@ private:
     void destroy_fsr3();
     void recreate_fsr3_context();
     void dispatch_fsr3(VkCommandBuffer cmd);
-    void rewrite_compose_for_fsr3();
 
     void init_fsr3_fg();
     void destroy_fsr3_fg();

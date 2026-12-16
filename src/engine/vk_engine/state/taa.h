@@ -10,6 +10,7 @@
 namespace vibe {
 
 struct VulkanEngine::TaaState {
+    bool history_valid = false;
     VkDescriptorPool       desc_pool = VK_NULL_HANDLE;
     VkDescriptorSetLayout  desc_set_layout = VK_NULL_HANDLE;
     VkDescriptorSet        desc_sets[kHistorySlots]{ VK_NULL_HANDLE, VK_NULL_HANDLE };

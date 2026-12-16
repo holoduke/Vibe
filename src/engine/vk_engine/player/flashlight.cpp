@@ -201,14 +201,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
         const glm::mat4 model = base * local;
         pc.mvp = vp * model;
         pc.model = model;
-        pc.prev_mvp = pc.mvp;                    // hand-held: no motion vectors
-        if (rt_.fsr2_enabled) {
-            glm::mat4 J(1.0f);
-            const glm::vec2 dj = current_frame_view_.jitter - prev_jitter_;
-            J[3][0] = dj.x;
-            J[3][1] = dj.y;
-            pc.prev_mvp = J * pc.mvp;
-        }
+        pc.prev_mvp = current_frame_view_.camera_fixed_previous(pc.mvp);
         pc.color = color;
         pc.emissive = glm::vec4(emissive, full ? 1.0f : 0.0f);
         pc.tex_params = glm::vec4(material, -1.0f, 1.0f, 0.0f);

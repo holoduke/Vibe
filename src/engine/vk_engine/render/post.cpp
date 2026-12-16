@@ -165,36 +165,42 @@ void VulkanEngine::init_compose() {
     log::info("Compose pass initialized (ACES Fitted tonemap + sRGB encode)");
 }
 
-void VulkanEngine::rewrite_compose_image_bindings() {
-    wait_gpu_frames_idle();   // compose set may be in use by the in-flight frame
+void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
     if (!compose_->desc_sets[0]) return;
-    // Resize and live upscaler switches both pass through this idle point.
+    // The settings tick runs before command recording. Preparing FSR3 in
+    // the dispatch itself left compose bound to a different image for a frame.
+#ifdef VIBE_HAVE_FSR3
+    if (only_if_changed && rt_.fsr2_enabled && rt_.fsr_backend == 1 &&
+        !fsr3_->context_valid && !fsr3_->fatal) {
+        init_fsr3();
+        if (fsr3_->fatal && fsr2_->context_valid) rt_.fsr_backend = 0;
+    }
+#endif
+    using Source = upscale_plan::Source;
+    const auto next = upscale_plan::frame_source(rt_.fsr2_enabled, rt_.fsr_backend, dlss_active(),
+        fsr3_->context_valid && fsr3_->output_view && !fsr3_->fatal,
+        fsr2_->context_valid && fsr2_->output_view,
+        rt_.taau_enabled && taau_->pipeline && taau_->view[0] && taau_->view[1]);
+    const bool changed = next != compose_->source;
+    if (only_if_changed && !changed) return;
+    wait_gpu_frames_idle();
+    if (changed) {
+        taa_->history_valid = false;
+        taau_->history_valid = false;
+        fsr2_->reset_history = true;
+        fsr3_->reset_history = true;
+        dlss_->reset = true;
+        compose_->source = next;
+        log::infof("compose source switched to %s", next == Source::Dlss ? "DLSS" :
+                   next == Source::Fsr3 ? "FSR3" : next == Source::Fsr2 ? "FSR2" :
+                   next == Source::Taau ? "TAAU" : "TAA");
+    }
     refresh_material_sampler();
-    // Four sources for compose's history binding, in priority order:
-    //   FSR3  — HR upscaled output via ffx-api (FidelityFX SDK 1.1.4)
-    //   FSR2  — HR upscaled output via legacy FSR2 static lib
-    //   TAAU  — HR temporal upsample
-    //   TAA   — LR temporal AA history (default)
-    // FSR3 only wins when fsr2_enabled is on AND fsr_backend == 1; the
-    // FSR2/FSR3 selection is mutually exclusive (one upscale per frame).
-    const bool use_dlss = dlss_active();   // backend 2 (Streamline)
-    const bool use_fsr3 = rt_.fsr2_enabled && rt_.fsr_backend == 1 &&
-                          fsr3_->output_view != VK_NULL_HANDLE;
-    const bool use_fsr2 = !use_fsr3 && rt_.fsr2_enabled &&
-                          !use_dlss &&
-                          fsr2_->output_view != VK_NULL_HANDLE;
-    const bool use_taau = !use_fsr3 && !use_fsr2 && !use_dlss && rt_.taau_enabled &&
-                          taau_->image[0] != VK_NULL_HANDLE;
-    compose_->uses_fsr3 = use_fsr3;
-    compose_->uses_fsr2 = use_fsr2;
-    if (compose_->uses_taau != use_taau) taau_->history_valid = false;
-    compose_->uses_taau = use_taau;
-    compose_->uses_dlss = use_dlss;
     for (int s = 0; s < kHistorySlots; ++s) {
-        VkImageView hist_src = use_dlss ? dlss_->output_view
-                              : use_fsr3 ? fsr3_->output_view
-                              : use_fsr2 ? fsr2_->output_view
-                              : use_taau ? taau_->view[s]
+        VkImageView hist_src = next == Source::Dlss ? dlss_->output_view
+                              : next == Source::Fsr3 ? fsr3_->output_view
+                              : next == Source::Fsr2 ? fsr2_->output_view
+                              : next == Source::Taau ? taau_->view[s]
                               : history_view_[s];
         VkDescriptorImageInfo i_hist{ linear_sampler_, hist_src,
                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -203,8 +209,7 @@ void VulkanEngine::rewrite_compose_image_bindings() {
         VkDescriptorImageInfo i_sky { skybox_.sampler, skybox_.view,
                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo i_bloom{ linear_sampler_,
-                                        bloom_->full_view ? bloom_->full_view
-                                                          : bloom_->mip_views[0],
+                                        bloom_->mip_views[0],
                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w[4]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;

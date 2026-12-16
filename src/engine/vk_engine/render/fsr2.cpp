@@ -169,12 +169,9 @@ void VulkanEngine::recreate_fsr2_context() {
 #ifdef VIBE_HAVE_FSR2
     // FSR2 bakes maxRenderSize/displaySize and the output image dims
     // into its allocations, so any swapchain change requires a full
-    // recreate. compose_->uses_fsr2 stays true if the toggle is on; the
-    // post-pass rewires bindings on the next frame via rewrite_compose_for_fsr2.
+    // recreate. The swapchain rebinds compose after rebuilding the views.
     destroy_fsr2();
     init_fsr2();
-    // Force a compose rebind on the new view next frame.
-    compose_->uses_fsr2 = false;
 #endif
 }
 
@@ -263,25 +260,6 @@ void VulkanEngine::dispatch_fsr2(VkCommandBuffer cmd) {
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 #else
     (void)cmd;
-#endif
-}
-
-// Compose-source toggle: when fsr2 turns on/off (or after the context
-// is recreated by a swapchain resize), point compose's history sampler
-// at fsr2_->output_view vs the TAA history. wait_idle is only paid on
-// the actual switch, not every frame.
-void VulkanEngine::rewrite_compose_for_fsr2() {
-#ifdef VIBE_HAVE_FSR2
-    // Must equal rewrite_compose_image_bindings()' use_fsr2 exactly, or the
-    // two disagree and this rebinds (with a device wait) every frame.
-    const bool use_fsr3  = rt_.fsr2_enabled && rt_.fsr_backend == 1 &&
-                           fsr3_->output_view != VK_NULL_HANDLE;
-    const bool want_fsr2 = !use_fsr3 && rt_.fsr2_enabled && !dlss_active() &&
-                           fsr2_->output_view != VK_NULL_HANDLE;   // also the DLSS-unavailable fallback
-    if (want_fsr2 == compose_->uses_fsr2) return;
-    if (device_) vkDeviceWaitIdle(device_);
-    rewrite_compose_image_bindings();
-    log::infof("compose source switched to %s", want_fsr2 ? "FSR2" : "TAA/TAAU");
 #endif
 }
 

@@ -364,7 +364,6 @@ void VulkanEngine::recreate_fsr3_context() {
     const bool was_valid = fsr3_->context_valid;
     destroy_fsr3();
     if (was_valid) init_fsr3();
-    compose_->uses_fsr3 = false;
 #endif
 }
 
@@ -780,7 +779,7 @@ void VulkanEngine::update_fsr3_fg_per_frame_config() {
     // built from non-FSR-upscaled inputs and the pacer's history goes
     // wrong → world geometry never reaches the screen, only the sky-
     // clear color survives.
-    const bool fg_should_run = rt_.fsr2_enabled && rt_.fg_enabled &&
+    const bool fg_should_run = compose_->source == ComposeState::Source::Fsr3 && rt_.fg_enabled &&
                                !fg_runtime_disabled_ && !fsr3_->fg_fatal;
     ffxConfigureDescFrameGeneration cfg{};
     fill_fg_config(cfg, swapchain_, fg_should_run, &fsr3_->fg_context,
@@ -1070,7 +1069,8 @@ void VulkanEngine::fsr3_fg_ratio_tick() {
     const uint64_t gen = g_fg_generated.load();
     const uint64_t frames = frame_number_ - fsr3_->ratio_frames0;
     if (frames > 0 && fsr3_->ratio_presents0 > 0) {
-        const bool on = rt_.fg_enabled && !fg_runtime_disabled_ && fsr3_->fg_context_valid;
+        const bool on = compose_->source == ComposeState::Source::Fsr3 && rt_.fg_enabled &&
+                        !fg_runtime_disabled_ && fsr3_->fg_context_valid && !fsr3_->fg_fatal;
         fg_present_ratio_ = float(double(presents - fsr3_->ratio_presents0) / double(frames));
         log::infof("[fg] FSR 3: %.2f frames presented per rendered frame (%llu rendered, %llu generated, %.0f fps shown) - generation %s, window %s",
                    double(fg_present_ratio_), (unsigned long long)frames,
@@ -1083,24 +1083,6 @@ void VulkanEngine::fsr3_fg_ratio_tick() {
     fsr3_->ratio_generated0 = gen;
     fsr3_->ratio_frames0 = frame_number_;
     fsr3_->ratio_t0 = now;
-#endif
-}
-
-void VulkanEngine::rewrite_compose_for_fsr3() {
-#ifdef VIBE_HAVE_FSR3
-    // CRITICAL: must also check rt_.fsr2_enabled — that's the master
-    // toggle for ANY FSR upscale. Without it, when the user turns FSR
-    // off the compose desc set stays bound to the (stale) FSR3 output
-    // image, so the screen freezes on the last FSR-upscaled frame
-    // while the sky (recomputed inside compose.frag from sun_dir)
-    // keeps animating. Same predicate the actual binding write uses.
-    const bool want_fsr3 = rt_.fsr2_enabled &&
-                           (rt_.fsr_backend == 1) &&
-                           (fsr3_->output_view != VK_NULL_HANDLE);
-    if (want_fsr3 == compose_->uses_fsr3) return;
-    if (device_) vkDeviceWaitIdle(device_);
-    rewrite_compose_image_bindings();
-    log::infof("compose source switched to %s", want_fsr3 ? "FSR3" : "fallback");
 #endif
 }
 

@@ -9,6 +9,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/highway.h"
 #include "engine/vk_engine/state/join_shots.h"
@@ -1040,7 +1041,7 @@ void VulkanEngine::update_scene_ubo() {
     // DLSS Super Resolution without Ray Reconstruction accumulates the same way (2026-12-06:
     // densest wood, RTX 4080, 1280 x 720: lighting 6.6 -> 3.1 ms, frame 19.9 -> 15.9; setting dlss_low_rays, ON).
     const bool dlss_sr_low = rt_.fsr_backend == 2 && dlss_active() && !dlss_rr_active() && rt_.dlss_low_rays;
-    const bool fsr_low = !rr_low && rt_.fsr2_enabled && (rt_.fsr_backend == 1 || dlss_sr_low) && rt_.dlss_rr_low_samples;
+    const bool fsr_low = !rr_low && (compose_->source == ComposeState::Source::Fsr3 || dlss_sr_low) && rt_.dlss_rr_low_samples;
     const int shadow_samples_eff = rr_low ? std::min(rt_.shadow_samples, 2)
                                  : fsr_low ? std::min(rt_.shadow_samples, 6) : rt_.shadow_samples;
     // (the ground's occlusion rays take a seed that changes every frame, so the upscaler averages them like the
@@ -1090,14 +1091,8 @@ void VulkanEngine::update_scene_ubo() {
     //      cancellation in cube.frag and terrain_raymarch.frag.
     //      Only non-zero when FSR is on (TAA expects jittered motion
     //      vec, would freeze if subtracted unconditionally).
-    glm::vec2 jdelta_uv(0.0f, 0.0f);
-    if (rt_.fsr2_enabled) {
-        // proj[2][xy] += j shifts clip.xy by -j*w (GLM w = -z_view), i.e. the
-        // image moves by -j in NDC: the jitter part of raw motion is
-        // -(cur - prev) * 0.5 in uv. (Was +: static scenes got 2x the jitter
-        // delta as motion and DLSS shimmered while standing still.)
-        jdelta_uv = -(current_frame_view_.jitter - prev_jitter_) * 0.5f;
-    }
+    // A projection offset j moves clip.xy by -j*w, hence -j/2 in UV.
+    const glm::vec2 jdelta_uv = -0.5f * current_frame_view_.motion_jitter;
     // .x re-enabled in ReSTIR session 5. It is consumed ONLY by the two
     // temporal/spatial reservoir gates in cube.frag (verified — no other
     // shader reads restir_params.x), so driving it from the user toggle

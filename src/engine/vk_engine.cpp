@@ -836,7 +836,11 @@ void VulkanEngine::run(const RunOptions& opts) {
             std::filesystem::create_directories("screenshots", ec);
             const std::time_t tt = std::time(nullptr);
             std::tm tmv{};
+#ifdef _WIN32
             localtime_s(&tmv, &tt);
+#else
+            localtime_r(&tt, &tmv);
+#endif
             std::snprintf(buf, sizeof(buf), "screenshots/vibe_%04d-%02d-%02d_%02d-%02d-%02d_%02d.png",
                           tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec,
                           ingame_screenshot_counter_++ % 100);

@@ -948,9 +948,9 @@ VkImage VulkanEngine::glass_lens_hr_target(VkImageView* view) const {
     const GlassState& G = *glass_;
     if (G.hr_off || !G.hr_pipeline || !G.hr_set || !compose_) return VK_NULL_HANDLE;
     VkImage img = VK_NULL_HANDLE; VkImageView v = VK_NULL_HANDLE;
-    if (compose_->uses_dlss && dlss_ && dlss_->output_view) { img = dlss_->output_image; v = dlss_->output_view; }
-    else if (compose_->uses_fsr3 && fsr3_ && fsr3_->output_view) { img = fsr3_->output_image; v = fsr3_->output_view; }
-    else if (compose_->uses_fsr2 && fsr2_ && fsr2_->output_view) { img = fsr2_->output_image; v = fsr2_->output_view; }
+    if (compose_->source == ComposeState::Source::Dlss && dlss_ && dlss_->output_view) { img = dlss_->output_image; v = dlss_->output_view; }
+    else if (compose_->source == ComposeState::Source::Fsr3 && fsr3_ && fsr3_->output_view) { img = fsr3_->output_image; v = fsr3_->output_view; }
+    else if (compose_->source == ComposeState::Source::Fsr2 && fsr2_ && fsr2_->output_view) { img = fsr2_->output_image; v = fsr2_->output_view; }
     if (view) *view = v;
     return img;
 }

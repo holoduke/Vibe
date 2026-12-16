@@ -513,7 +513,7 @@ void VulkanEngine::post_fx_bind_compose(int slot, VkImageView hist_src) {
 VkDescriptorSet VulkanEngine::post_fx_compose_set(int slot) const {
     // (the lens blurred the picture: compose takes the depth blurred with it for its fog and haze - only where the sky is
     //  already in the colour (DLSS, FSR): the plain path puts the sky in by the depth itself)
-    const bool sky_in = (compose_->uses_dlss && deferred_lighting_active_) || ((compose_->uses_fsr3 || compose_->uses_fsr2) && sky_filled_this_frame_);
+    const bool sky_in = sky_filled_this_frame_;
     if (pfx_ && pfx_->post_used && pfx_->dof_ran && sky_in && pfx_->compose_sets_dof[slot]) return pfx_->compose_sets_dof[slot];
     if (pfx_ && pfx_->post_used && pfx_->compose_sets[slot]) return pfx_->compose_sets[slot];
     return compose_->desc_sets[slot];
@@ -621,7 +621,7 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
         float sky_lum = 0.2126f * sky.r + 0.7152f * sky.g + 0.0722f * sky.b;
         if (skybox_.hdr && skybox_.avg_lum > 0.0f) sky_lum = skybox_.avg_lum;
         sky_lum = std::max(0.05f, sky_lum);
-        const bool sky_in = (compose_->uses_dlss && deferred_lighting_active_) || ((compose_->uses_fsr3 || compose_->uses_fsr2) && sky_filled_this_frame_);
+        const bool sky_in = sky_filled_this_frame_;
         const double now = glfwGetTime();
         static double prev = now;
         const float fdt = std::clamp(float(now - prev), 0.0f, 0.25f);
@@ -973,7 +973,7 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
         pfx_dispatch(cmd, P.p_dof_gather, P.s_dof_gather, glm::vec4(float(he.width), float(he.height), std::max(R, 1.0f), 0), he.width, he.height);
         pfx_barrier(cmd);
         static const float dof_dbg = std::getenv("VIBE_DOF_DEBUG") ? 1.0f : 0.0f;      // VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp)
-        const bool sky_in = (compose_->uses_dlss && deferred_lighting_active_) || ((compose_->uses_fsr3 || compose_->uses_fsr2) && sky_filled_this_frame_);      // (as post_fx_compose_set)
+        const bool sky_in = sky_filled_this_frame_;      // (as post_fx_compose_set)
         pfx_dispatch(cmd, P.p_dof_comb, P.s_dof_comb[slot][mb_on ? 1 : 0], glm::vec4(float(oe.width), float(oe.height), dof_dbg, sky_in ? 1.0f : 0.0f), oe.width, oe.height);
         pfx_barrier(cmd);
         prof_mark(cmd, "post_dof");

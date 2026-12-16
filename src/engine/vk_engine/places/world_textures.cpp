@@ -6,6 +6,7 @@
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/gltf_loader.h"
 #include "engine/grass.h"
@@ -2043,7 +2044,7 @@ static float material_bias(bool enabled, uint32_t render, uint32_t display) {
 void VulkanEngine::refresh_material_sampler() {
     if (!scene_desc_set_ || !texture_sampler_ || !g_texture_sampler_ci.sType) return;
     auto si = g_texture_sampler_ci;
-    si.mipLodBias = material_bias(rt_.fsr2_enabled, render_extent_.width, swapchain_extent_.width);
+    si.mipLodBias = material_bias(compose_->external(), render_extent_.width, swapchain_extent_.width);
     if (si.mipLodBias == g_texture_sampler_ci.mipLodBias) return;
     VkSampler next{};
     vk_check(vkCreateSampler(device_, &si, nullptr, &next), "resize material sampler");

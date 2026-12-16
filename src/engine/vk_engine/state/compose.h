@@ -6,23 +6,21 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/upscale_plan.h"
 #include <future>
 
 namespace vibe {
 
 struct VulkanEngine::ComposeState {
-    // Compose desc set is rewired when this flag toggles — tracks the
-    // currently-bound source so we only re-write on actual change.
-    bool                  uses_taau = false;
-    bool          uses_fsr2 = false;
-    bool          uses_fsr3 = false;
+    using Source = upscale_plan::Source;
+    Source source = Source::Taa;
+    bool external() const { return upscale_plan::external(source); }
     // --- Compose / tonemap pass ---
     VkDescriptorPool       desc_pool = VK_NULL_HANDLE;
     VkDescriptorSetLayout  desc_set_layout = VK_NULL_HANDLE;
     VkDescriptorSet        desc_sets[kHistorySlots]{ VK_NULL_HANDLE, VK_NULL_HANDLE };
     VkPipelineLayout       pipeline_layout = VK_NULL_HANDLE;
     VkPipeline             pipeline = VK_NULL_HANDLE;
-    bool                   uses_dlss = false;
     std::future<VkPipeline> shafts, clouds;
     VkShaderModule         frag_module = VK_NULL_HANDLE;
 };

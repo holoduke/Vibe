@@ -49,69 +49,38 @@ const float kAtrousKernel[5] = float[](0.0625, 0.25, 0.375, 0.25, 0.0625);
 
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-// Edge-aware 5x5 spatial filter on the current frame.
-vec3 atrous_filter(ivec2 ip) {
-    vec3 center = finite_clamp(texelFetch(current_color, ip, 0).rgb, 16.0);
-    float center_d = dz_std(texelFetch(current_depth, ip, 0).r);
+// The edge-aware filter and variance clip use the same 5x5 neighbourhood.
+// Accumulate both from one fetch per neighbour. Seed the centre explicitly
+// so it contributes exactly once even along a clamped image boundary.
+vec3 neighbourhood(ivec2 ip, vec3 center, float center_d, bool spatial, bool temporal,
+                   out vec3 mn_out, out vec3 mx_out) {
+    vec3 mean = center, mean_sq = center * center;
     float center_l = lum(center);
-
-    vec3 sum = vec3(0.0);
-    float wsum = 0.0;
+    float wsum = kAtrousKernel[2] * kAtrousKernel[2];
+    vec3 sum = center * wsum;
+    ivec2 last = ivec2(taa.viewport.xy) - 1;
     for (int j = -2; j <= 2; ++j) {
         for (int i = -2; i <= 2; ++i) {
-            ivec2 p = clamp(ip + ivec2(i, j), ivec2(0), ivec2(taa.viewport.xy)-1);
-            vec3 c = finite_clamp(texelFetch(current_color, p, 0).rgb, 16.0);      // (finite.glsl: a NaN tap would make the whole sum NaN)
-            float d = dz_std(texelFetch(current_depth, p, 0).r);
-            float l = lum(c);
-
-            float wk = kAtrousKernel[i + 2] * kAtrousKernel[j + 2];
-            // Rational falloff replaces exp(-x): 1/(1+x²) is monotonically
-            // decreasing, ≈1 at x=0, falls to ~0 as x grows; equivalent
-            // edge-stopping behaviour without the per-tap transcendentals.
-            // 50 exp() calls/pixel become ~12 mul/pixel.
-            float xd = (d - center_d) * 200.0;
-            float xl = (l - center_l) * 3.5;
-            float wd = 1.0 / (1.0 + xd * xd);
-            float wl = 1.0 / (1.0 + xl * xl);
-            float w = wk * wd * wl;
-            sum += c * w;
-            wsum += w;
+            if (i == 0 && j == 0) continue;
+            ivec2 q = clamp(ip + ivec2(i, j), ivec2(0), last);
+            vec3 c = finite_clamp(texelFetch(current_color, q, 0).rgb, 16.0);
+            if (temporal) {
+                mean += c;
+                mean_sq += c * c;
+            }
+            if (spatial) {
+                float d = dz_std(texelFetch(current_depth, q, 0).r);
+                float xd = (d - center_d) * 200.0;
+                float xl = (lum(c) - center_l) * 3.5;
+                float wk = kAtrousKernel[i + 2] * kAtrousKernel[j + 2];
+                float w = wk / ((1.0 + xd * xd) * (1.0 + xl * xl));
+                sum += c * w;
+                wsum += w;
+            }
         }
     }
-    return sum / max(wsum, 1e-4);
-}
-
-// Variance-based history clipping. Reuses the center color to compute the clamping
-// box (mean ± gamma·stddev) of the 5x5 current-frame neighborhood.
-//
-// 5x5 (vs 3x3) gives a much more stable stddev estimate — fewer false
-// rejections of valid history values that fall just outside the tight 3x3
-// box but well inside the broader spatial luminance distribution. Cost is
-// 24 additional texelFetches when history is used.
-void variance_clip(ivec2 ip, vec3 center, out vec3 mn_out, out vec3 mx_out) {
-    vec3 mean = vec3(0.0);
-    vec3 mean_sq = vec3(0.0);
-    const int N = 25;
-    // Per-tap NaN/inf guard. A single rogue inf in current_color (e.g.
-    // a path-traced GI bounce that landed on a sun-disk halo and
-    // compounded) would otherwise sail through mean/mean_sq, blow the
-    // stddev to NaN, leave mn/mx undefined, and the variance clamp
-    // would do nothing — so the inf/NaN locks into history. When the
-    // camera stops moving, the corrupt history reprojects to itself
-    // and the screen reads as a flat silhouette. Clamping each tap
-    // before accumulating bounds the entire TAA pipeline.
-    const vec3 kHdrCap = vec3(16.0);
-    for (int j = -2; j <= 2; ++j) {
-        for (int i = -2; i <= 2; ++i) {
-            ivec2 q = clamp(ip + ivec2(i, j), ivec2(0), ivec2(taa.viewport.xy)-1);
-            vec3 c = (i == 0 && j == 0) ? center : texelFetch(current_color, q, 0).rgb;
-            c = finite_clamp(c, kHdrCap.x);       // (by its bits: clamp() alone lets a NaN through on some drivers - finite.glsl)
-            mean += c;
-            mean_sq += c * c;
-        }
-    }
-    mean /= float(N);
-    mean_sq /= float(N);
+    mean *= 1.0 / 25.0;
+    mean_sq *= 1.0 / 25.0;
     vec3 stddev = sqrt(max(vec3(0.0), mean_sq - mean * mean));
     // Tighter gamma (1.25 vs the 1.5σ Salvi/Karis default) — works because
     // the 5x5 window already gives a wider, more representative
@@ -119,6 +88,7 @@ void variance_clip(ivec2 ip, vec3 center, out vec3 mn_out, out vec3 mx_out) {
     const float gamma = 1.25;
     mn_out = mean - stddev * gamma;
     mx_out = mean + stddev * gamma;
+    return sum / wsum;
 }
 
 void main() {
@@ -130,10 +100,12 @@ void main() {
     vec3 cur_raw = finite_clamp(current.rgb, 16.0);
     // Alpha = sky transmittance left by the FX pass (1 = untouched sky);
     // passed through unfiltered so compose can blend the sky under smoke.
-    float cur_a = current.a;
 
     float curr_d = dz_std(texelFetch(current_depth, ip, 0).r);
     bool center_sky = curr_d >= 0.9999999;
+    // Zero geometry before interpolation, including post-processing at
+    // display resolution. Alpha then carries coverage times transmission.
+    float cur_a = center_sky ? current.a : 0.0;
     float a_mn = cur_a, a_mx = cur_a;
     if (center_sky) {
         // Only sky uses transmission. Keep silhouettes out of clean sky
@@ -169,7 +141,7 @@ void main() {
     // Spatial à-trous adds a constant low-pass blur to the input. When
     // still, that blur is masked by TAA's super-sampling accumulation;
     // when moving, the spatial filter is the largest remaining blur
-    // contributor. Fade it out for moving pixels — at 8+ px/frame
+    // contributor. Fade it out for moving pixels — at 3.5+ px/frame
     // (a typical mouse turn) we drop spatial to ~25% of slider strength.
     // Same smoothstep is used for the alpha blend below — compute once.
     // Drop history FAST under motion: full history below 0.5 px/frame
@@ -181,32 +153,24 @@ void main() {
     float motion_factor = smoothstep(0.5, 3.5, motion_pix);
     float spatial_falloff = mix(1.0, 0.25, motion_factor);
     float strength = clamp(taa.params.w, 0.0, 1.0) * spatial_falloff;
-    // Below 0.02 the atrous result contributes <2% to the mix — visually
-    // indistinguishable from cur_raw — but the filter still costs 50
-    // texelFetches per pixel (25 color + 25 depth). At full HD that's
-    // ~108 M texture reads per frame. Skip below the visibility threshold;
-    // branch is uniform across the warp (taa.params.w is uniform and
-    // motion_pix only varies smoothly), so divergence cost is negligible.
-    vec3 cur = (strength > 0.02)
-        ? mix(cur_raw, atrous_filter(ip), strength)
-        : cur_raw;
-
-    if (taa.params.z < 0.5 || ((motion_factor >= 1.0 || taa.params.x <= 0.0) && taa.eye.w < 1.5)) {
-        outColor = vec4(cur, cur_a);
-        return;
-    }
+    bool spatial = strength > 0.02;
     vec2 prev_uv = uv - motion;
-    if (prev_uv.x < 0.0 || prev_uv.x > 1.0 ||
-        prev_uv.y < 0.0 || prev_uv.y > 1.0) {
+    bool temporal = taa.params.z >= 0.5 && ((motion_factor < 1.0 && taa.params.x > 0.0) || taa.eye.w > 1.5)
+                    && all(greaterThanEqual(prev_uv, vec2(0.0))) && all(lessThanEqual(prev_uv, vec2(1.0)));
+    vec3 cur = cur_raw;
+    if (spatial || temporal) {
+        vec3 filtered = neighbourhood(ip, cur_raw, curr_d, spatial, temporal, mn, mx);
+        if (spatial) cur = mix(cur_raw, filtered, strength);
+    }
+    if (!temporal) {
         outColor = vec4(cur, cur_a);
         return;
     }
 
-    variance_clip(ip, cur_raw, mn, mx);
     vec4 history = textureLod(history_color, prev_uv, 0.0);
     vec3 hist = history.rgb;
-    // Match the variance_clip input cap so a corrupt history value can
-    // never re-poison the next frame (variance_clip already caps the
+    // Match the neighbourhood input cap so a corrupt history value can
+    // never re-poison the next frame (the filter already caps the
     // current frame; if hist is also bounded the loop is safe).
     hist = finite_clamp(hist, 16.0);
     vec3 hist_clamped = clamp(hist, mn, mx);
@@ -280,7 +244,7 @@ void main() {
 
     // Sky transmittance follows the same temporal blend as the colour so
     // compose's sky reconstruction stays consistent at smoke edges.
-    float hist_a = history.a;
+    float hist_a = center_sky ? history.a : 0.0;
     // Clamp history alpha to the current SKY neighbourhood. Geometry
     // pixels carry a different alpha, so a sky pixel just revealed behind
     // a moving silhouette used to inherit the object's alpha from

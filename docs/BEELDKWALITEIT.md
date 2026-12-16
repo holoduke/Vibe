@@ -2,7 +2,22 @@
 
 Review van 16 december 2026 op de lokale renderer van `7329bb91`. De twee nieuwere commits op `origin/main` veranderen de onderzochte shaders niet. De animatiewijzigingen staan apart klaar. De oorspronkelijke bevindingen en proeven hieronder beschrijven de situatie vóór de wijzigingen.
 
-## Uitgevoerd en nog te meten
+## Tweede controle na 91a305d8
+
+De keuze tussen TAA, TAAU, FSR 2, FSR 3 en DLSS loopt nu via `upscale_plan::frame_source`. De engine bereidt de uitvoer voor aan het begin van het frame. Dezelfde keuze stuurt de bewegingsvectoren, de texturefiltering en de bron voor compose. Bij een bronwissel vervalt de oude historie. TAAU verwerpt ook historie bij camerawissels.
+
+| Bevinding | Wijziging | Controle op de doel-GPU |
+| --- | --- | --- |
+| Bij TAA en TAAU kwam de wolkenlaag boven land te laat. Bij uitschakelen kon de vorige wolkentextuur nog zichtbaar zijn. | Bereken de atmosfeer vóór het eerste gebruik. Teken wolken vóór de actieve reconstructiestap en lees alleen de huidige wolkenlaag. | Vlieg langs een berg in en boven de wolken. Schakel wolken uit en weer aan. Controleer ook sterren en lensflare. |
+| Zonnestralen verzwakten op korte afstand alleen in de late pass. | Eén functie berekent de lichtbijdrage voor beide paden. | Kijk door bomen tegen de zon met en zonder `VIBE_SHAFTS_LATE=1`. |
+| Bij gelijktijdige ruimtelijke en temporele filtering las TAA dezelfde kleuren twee keer. | Eén 5×5 lus leest 24 kleuren naast het centrum. Bij de standaardinstelling staat het ruimtelijke filter al uit. | Vergelijk stilstand, draaien en stoppen met beide filters aan. Controleer gras en haar tegen de lucht. |
+| De resolutie van het beeld na postprocessing kon verschillen van de dieptetextuur. | TAA zet transmissie op geometrie op nul vóór interpolatie. Kleur en dekking delen de bemonstering. | Vergelijk rook langs daken met TAA en TAAU op 67% en 100%, met en zonder bewegingsonscherpte. |
+| Het bloomfilter negeerde de straal. Uitgeschakelde bloom gebruikte een Vulkan-clear zonder de vereiste transferbestemming. | De grootste tapafstand volgt de instelling in renderpixels. Tot en met 32 pixels combineert het filter negen bilineaire lezingen tot vier. Daarboven blijft het brede filter actief. De uitgeschakelde pass verzorgt alleen de eerste layouttransitie. | Test 0 en normale sterkte, wissel tussen 16, 32 en 64 pixels en controleer met Vulkan-synchronisatievalidatie tijdens vensterwijzigingen. |
+| Bij externe reconstructie zonder bloom las geen enkele pass het TAA-resultaat. | Sla de TAA-pass en bijbehorende parameterupload dan over. | Controleer GPU-tijden en het eerste beeld na opnieuw inschakelen van bloom. |
+
+`tools/perf/check_clarity.py` controleert nu 50 shadermodules en vergelijkt de gewichten van het compacte bloomfilter met het oorspronkelijke filter op even en oneven afmetingen. Afronding in de hardware kan afwijken. De tests in `tests/test_upscale_inputs.cpp` dekken onder andere 96 combinaties van bronkeuze en beschikbaarheid. De Windows-SDK's en de frametijden zijn op deze Mac niet getest.
+
+## Eerste ronde
 
 - **1–7**. Compose leest een passend bronbeeld direct. Bij breking blijft reconstructie beschikbaar. De verscherping begrenst uitschieters per kleurkanaal. TAA en TAAU begrenzen randcoördinaten, slaan onbruikbare historie over en behouden de transmissie bij lucht en rook. De dieptetest vergelijkt nu het verschil ten opzichte van de afstand tot de verre dieptewaarde. De oude deler lag voor bijna alle oppervlakken dicht bij één. De renderer voert TAAU alleen uit als compose de uitvoer gebruikt.
 - **3 en 9**. Bij het opnieuw koppelen van de uitvoer volgt de materiaalsampler de nieuwe schaal. Het oorspronkelijke samplerobject blijft geldig voor andere gebruikers. De filterlimiet blijft 4×. Met `VIBE_LOG_TEX_STREAM=1` meldt de log ook hoeveel texturen achterlopen op het gevraagde detailniveau.
@@ -10,7 +25,7 @@ Review van 16 december 2026 op de lokale renderer van `7329bb91`. De twee nieuwe
 - **12 en 13**. `VIBE_GRASS_WIND_MOTION=1` activeert een proef met de vorige windstand tot 24 meter. Laat de variabele weg voor de referentie. De correctie benadert de buiging aan het raakpunt en modelleert geen indrukking door voertuigen. Voor gebladerte berekent de vertexshader al een vorige positie met de vorige windtijd. De kleurtransmissie boven de lucht is geen algemeen FSR-masker voor veranderlijke dekking. Er is geen geschikt bestaand masker gevonden. Extra FSR-maskers blijven uit tot opnames van bewegende bladeren en rook een probleem aantonen.
 - **14–18**. De verstrooiing op huid en kleding weegt kleurgrenzen mee. Lokale schaduwen verwerpen grotere sprongen in diepte en de SVGF-filter reageert geleidelijker op helderheidsveranderingen. De standaardsterkte voor bewegingsonscherpte is 0,25. Opgeslagen waarden blijven geldig. Wolken reageren sneller op dekkingsverschillen. Filmkorrel neemt in middentonen tot 30% af. Dithering en de dichtheid van wolkenschaduwen blijven gelijk.
 
-De lokale controle met `python3 tools/perf/check_clarity.py` compileert en valideert 46 SPIR-V-modules en controleert de tegelmarge op 4.001 niveaus. Een afzonderlijke CPU-proef met de RCAS-functie en GLM gaf 4,556 voor de hieronder beschreven HDR-piek. De 25 combinaties van beweging en backend zijn met gesimuleerde logregels gecontroleerd. Beeldvergelijkingen en frametijden op de doel-GPU staan nog open.
+De lokale controle met `python3 tools/perf/check_clarity.py` compileerde en valideerde in de eerste ronde 46 SPIR-V-modules en controleerde de tegelmarge op 4.001 niveaus. Een afzonderlijke CPU-proef met de RCAS-functie en GLM gaf 4,556 voor de hieronder beschreven HDR-piek. De 25 combinaties van beweging en backend zijn met gesimuleerde logregels gecontroleerd. Beeldvergelijkingen en frametijden op de doel-GPU staan nog open.
 
 ## Advies
 

@@ -1138,13 +1138,15 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     prof_mark(frame.command_buffer, "world_tail");
 }
 
+// Do not sample an old cloud image when the pass was disabled or unavailable.
+float VulkanEngine::compose_sky_mode() const {
+    if (rt_.sky_mode != 1 || !atmo_->pipeline) return 0.0f;
+    if (!rt_.clouds_enabled || !cloud_->pipeline || cloud_->last_frame != frame_number_) return 1.0f;
+    return 2.0f + 0.4f * glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f);
+}
+
 void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
-    // ---------- Pass 2: TAA into history_image_[history_write_slot_] ----------
-    // Flip scene_color + depth into shader-read for TAA in one batched
-    // barrier (was 2 calls + a dead motion_vec one). The motion_vec
-    // image isn't sampled by anyone right now — dropping its transition
-    // saves a real cross-pass cache flush on the 16 MB RG16F surface.
-    // Perf P1+P2.
+    // Publish the world attachments to lighting, post effects and TAA.
     {
         const vkinit::ImageTransition kPostWorld[] = {
             { scene_color_image_, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1244,51 +1246,109 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     prof_mark(frame.command_buffer, "fx");
     { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer, static_cast<uint32_t>(frame_number_)); }
     prof_mark(frame.command_buffer, "svgf");
-    // Both history slots end the previous frame in SHADER_READ_ONLY (write slot
-    // exited at frame end; read slot wasn't touched). Read slot needs no
-    // transition; write slot moves into COLOR_ATTACHMENT.
-    vkinit::transition_image(frame.command_buffer, history_image_[history_write_slot_],
-                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    // TAA consumes scene colour here. SDK upscalers consume it after sky fill.
+    // Draw the current cloud layer once, before the selected consumer.
+    const bool external = compose_->external();
+    if (rt_.sky_mode == 1) dispatch_atmosphere(frame.command_buffer);
+    const glm::mat4 sky_inverse = glm::mat4(glm::inverse(glm::dmat4(current_frame_view_.proj) *
+                                                         glm::dmat4(glm::dmat3(current_frame_view_.view))));
+    auto draw_cloud_layer = [&] {
+        // ---- The cloud layer in front of the land ----
+        // From inside or above the layer the clouds lie between the eye and the ground
+        // (clouds.comp renders them over far geometry then). They go into the scene colour
+        // here, before the upscaler - exactly as the sky's clouds do in the sky fill - so
+        // they are the same clouds, as sharp and as steady. (Pasted in after the upscaler
+        // they were the raw low-resolution buffer: blocks, or a blur to hide the blocks.)
+        // (From below the layer as well: a mountain that stands above the cloud base has cloud in
+        //  front of it. The pass discards every pixel clouds.comp left empty.)
+        if (clouds_over_pipeline_ != VK_NULL_HANDLE && compose_sky_mode() > 1.5f &&
+            rt_.cloud_coverage > 0.001f) {
+            VkCommandBuffer cmd = frame.command_buffer;
+            vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            auto att = vkinit::color_attachment_info(scene_color_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VkRenderingInfo ri{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .pNext = nullptr, .flags = 0,
+                .renderArea = { {0, 0}, render_extent_ },
+                .layerCount = 1, .viewMask = 0,
+                .colorAttachmentCount = 1, .pColorAttachments = &att,
+                .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
+            };
+            vkCmdBeginRendering(cmd, &ri);
+            VkViewport vp{ 0.0f, 0.0f, float(render_extent_.width), float(render_extent_.height), 0.0f, 1.0f };
+            vkCmdSetViewport(cmd, 0, 1, &vp);
+            VkRect2D sc{ {0, 0}, render_extent_ };
+            vkCmdSetScissor(cmd, 0, 1, &sc);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, clouds_over_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compose_->pipeline_layout,
+                                    0, 1, &compose_->desc_sets[history_write_slot_], 0, nullptr);
+            ComposePC op{};
+            const float rw = float(render_extent_.width), rh = float(render_extent_.height);
+            op.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
+            op.atmo = glm::vec4(1.0f, std::max(0.0f, rt_.atmosphere_intensity),
+                                6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f, std::max(0.5f, rt_.aerial_max_km));
+            // (the pixel's height above the ground: the pass leaves land under the cloud base alone)
+            op.inv_view_proj = sky_inverse;
+            vkCmdPushConstants(cmd, compose_->pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(op), &op);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        prof_mark(frame.command_buffer, "clouds_over");
+    };
+    if (!external) draw_cloud_layer();
 
-    // (TAA UBO: staged in write_pass_ubos() before the frame upload flush.)
+    // External upscalers read scene colour directly. Without bloom there
+    // is no consumer of TAA, and a later restart needs fresh history.
+    taa_->history_valid = !external || bloom_active();
+    if (taa_->history_valid) {
+        // Both history slots end the previous frame in SHADER_READ_ONLY (write slot
+        // exited at frame end; read slot wasn't touched). Read slot needs no
+        // transition; write slot moves into COLOR_ATTACHMENT.
+        vkinit::transition_image(frame.command_buffer, history_image_[history_write_slot_],
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-    // Render TAA pass to the chosen history slot.
-    {
-        auto taa_color = vkinit::color_attachment_info(
-            history_view_[history_write_slot_], nullptr,
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VkRenderingInfo ri{
-            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .pNext = nullptr, .flags = 0,
-            // History images live at render_extent_, so TAA renders at that.
-            .renderArea = { {0, 0}, render_extent_ },
-            .layerCount = 1, .viewMask = 0,
-            .colorAttachmentCount = 1, .pColorAttachments = &taa_color,
-            .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
-        };
-        vkCmdBeginRendering(frame.command_buffer, &ri);
+        // (TAA UBO: staged in write_pass_ubos() before the frame upload flush.)
 
-        VkViewport vp{};
-        vp.width = static_cast<float>(render_extent_.width);
-        vp.height = static_cast<float>(render_extent_.height);
-        vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
-        vkCmdSetViewport(frame.command_buffer, 0, 1, &vp);
-        VkRect2D sc{ {0,0}, render_extent_ };
-        vkCmdSetScissor(frame.command_buffer, 0, 1, &sc);
+        // Render TAA pass to the chosen history slot.
+        {
+            auto taa_color = vkinit::color_attachment_info(
+                history_view_[history_write_slot_], nullptr,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VkRenderingInfo ri{
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .pNext = nullptr, .flags = 0,
+                // History images live at render_extent_, so TAA renders at that.
+                .renderArea = { {0, 0}, render_extent_ },
+                .layerCount = 1, .viewMask = 0,
+                .colorAttachmentCount = 1, .pColorAttachments = &taa_color,
+                .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
+            };
+            vkCmdBeginRendering(frame.command_buffer, &ri);
 
-        vkCmdBindPipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, taa_->pipeline);
-        vkCmdBindDescriptorSets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                taa_->pipeline_layout, 0, 1,
-                                &taa_->desc_sets[history_write_slot_], 0, nullptr);
-        vkCmdDraw(frame.command_buffer, 3, 1, 0, 0);
-        vkCmdEndRendering(frame.command_buffer);
+            VkViewport vp{};
+            vp.width = static_cast<float>(render_extent_.width);
+            vp.height = static_cast<float>(render_extent_.height);
+            vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
+            vkCmdSetViewport(frame.command_buffer, 0, 1, &vp);
+            VkRect2D sc{ {0,0}, render_extent_ };
+            vkCmdSetScissor(frame.command_buffer, 0, 1, &sc);
+
+            vkCmdBindPipeline(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, taa_->pipeline);
+            vkCmdBindDescriptorSets(frame.command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    taa_->pipeline_layout, 0, 1,
+                                    &taa_->desc_sets[history_write_slot_], 0, nullptr);
+            vkCmdDraw(frame.command_buffer, 3, 1, 0, 0);
+            vkCmdEndRendering(frame.command_buffer);
+        }
+
+        vkinit::transition_image(frame.command_buffer, history_image_[history_write_slot_],
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
-
-    vkinit::transition_image(frame.command_buffer, history_image_[history_write_slot_],
-                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
     prof_mark(frame.command_buffer, "taa");
 
     // ---------- Pass 2.15: sky fill (DLSS and FSR 3 paths) ----------
@@ -1303,20 +1363,10 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // against the sky kept a rim of the placeholder colour - bright bleeding, worst at night.)
     // (first: the block the sky fill and compose read - the moon, rain on the lens, heat shimmer)
     dispatch_lens_fx(frame.command_buffer);
-    atmo_->dispatched_this_frame = false;
     sky_filled_this_frame_ = false;
-    // (FSR 2 as well, 2026-12-06 - the path FSR 3 falls to when its DLL does not load, and DLSS when it cannot run:
-    //  it was the one upscaler left with the sky rebuilt after it. The picture compose reads is FSR 2's exactly
-    //  when compose_->uses_fsr2 says so: set before the frame is recorded.)
-    if (rt_.fsr2_enabled && ((rt_.fsr_backend == 2 && dlss_active()) || (rt_.fsr_backend == 1 && fsr3_->context_valid) ||
-                             (compose_->uses_fsr2 && fsr2_->context_valid)) &&
-        deferred_lighting_active_ && sky_fill_pipeline_ != VK_NULL_HANDLE) {
+    if (external && deferred_lighting_active_ && sky_fill_pipeline_ != VK_NULL_HANDLE) {
         sky_filled_this_frame_ = true;
         VkCommandBuffer cmd = frame.command_buffer;
-        if (rt_.sky_mode == 1) {
-            dispatch_atmosphere(cmd);
-            atmo_->dispatched_this_frame = true;
-        }
         vkinit::transition_image(cmd, scene_color_image_,
                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -1361,7 +1411,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
         // the inverse of the projection times the rotation only. Below 2 km: as always.
         // (Always: the loss is there at any height, only smaller - from a few hundred metres up
         // the sky already showed horizontal bands. This pass only needs directions.)
-        sp.inv_view_proj = glm::mat4(glm::inverse(glm::dmat4(current_frame_view_.proj) * glm::dmat4(glm::dmat3(current_frame_view_.view))));
+        sp.inv_view_proj = sky_inverse;
         // Sky motion: last frame's view-projection (columns 0..2: a direction has w = 0),
         // with the jitter difference folded in like every other motion vector.
         // Carried in three fields the sky-fill shader does not use otherwise.
@@ -1369,15 +1419,13 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             glm::mat4 P(0.0f);
             if (prev_view_proj_valid_) {
                 glm::mat4 T(1.0f);
-                if (rt_.fsr2_enabled) {
-                    const glm::vec2 jd = -(current_frame_view_.jitter - prev_jitter_) * 0.5f;
-                    T[3][0] = 2.0f * jd.x; T[3][1] = 2.0f * jd.y;
-                }
+                T[3][0] = -current_frame_view_.motion_jitter.x;
+                T[3][1] = -current_frame_view_.motion_jitter.y;
                 P = T * prev_view_proj_;
             }
             sp.bloom_params = P[0]; sp.sharpen_params = P[1]; sp.brush_indicator = P[2];
         }
-        sp.atmo = glm::vec4((rt_.sky_mode == 1 && atmo_->pipeline) ? 1.0f : 0.0f,
+        sp.atmo = glm::vec4(compose_sky_mode(),
                             std::max(0.0f, rt_.atmosphere_intensity),
                             6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f,
                             std::max(0.5f, rt_.aerial_max_km));
@@ -1395,52 +1443,9 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     }
     // Sun shafts into the render-resolution scene colour, before the upscaler
     // (any temporal upscaler: DLSS or FSR). See compose.frag SUN_SHAFTS.
-    // ---- The cloud layer in front of the land ----
-    // From inside or above the layer the clouds lie between the eye and the ground
-    // (clouds.comp renders them over far geometry then). They go into the scene colour
-    // here, before the upscaler - exactly as the sky's clouds do in the sky fill - so
-    // they are the same clouds, as sharp and as steady. (Pasted in after the upscaler
-    // they were the raw low-resolution buffer: blocks, or a blur to hide the blocks.)
-    // (From below the layer as well: a mountain that stands above the cloud base has cloud in
-    //  front of it. The pass discards every pixel clouds.comp left empty.)
-    if (clouds_over_pipeline_ != VK_NULL_HANDLE && rt_.clouds_enabled && rt_.sky_mode == 1 && atmo_->pipeline &&
-        rt_.cloud_coverage > 0.001f) {
-        VkCommandBuffer cmd = frame.command_buffer;
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        auto att = vkinit::color_attachment_info(scene_color_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VkRenderingInfo ri{
-            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .pNext = nullptr, .flags = 0,
-            .renderArea = { {0, 0}, render_extent_ },
-            .layerCount = 1, .viewMask = 0,
-            .colorAttachmentCount = 1, .pColorAttachments = &att,
-            .pDepthAttachment = nullptr, .pStencilAttachment = nullptr,
-        };
-        vkCmdBeginRendering(cmd, &ri);
-        VkViewport vp{ 0.0f, 0.0f, float(render_extent_.width), float(render_extent_.height), 0.0f, 1.0f };
-        vkCmdSetViewport(cmd, 0, 1, &vp);
-        VkRect2D sc{ {0, 0}, render_extent_ };
-        vkCmdSetScissor(cmd, 0, 1, &sc);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, clouds_over_pipeline_);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, compose_->pipeline_layout,
-                                0, 1, &compose_->desc_sets[history_write_slot_], 0, nullptr);
-        ComposePC op{};
-        const float rw = float(render_extent_.width), rh = float(render_extent_.height);
-        op.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
-        op.atmo = glm::vec4(1.0f, std::max(0.0f, rt_.atmosphere_intensity),
-                            6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f, std::max(0.5f, rt_.aerial_max_km));
-        // (the pixel's height above the ground: the pass leaves land under the cloud base alone)
-        op.inv_view_proj = glm::mat4(glm::inverse(glm::dmat4(current_frame_view_.proj) * glm::dmat4(glm::dmat3(current_frame_view_.view))));
-        vkCmdPushConstants(cmd, compose_->pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(op), &op);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
-        vkCmdEndRendering(cmd);
-        vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
+    if (external) draw_cloud_layer();
     sun_->shafts_prepass_ran = false;
-    prof_mark(frame.command_buffer, "clouds_over");
-    if (rt_.fsr2_enabled && sun_->shafts_pipeline != VK_NULL_HANDLE && rt_.sun_shaft_intensity > 0.001f &&
+    if (external && sun_->shafts_pipeline != VK_NULL_HANDLE && rt_.sun_shaft_intensity > 0.001f &&
         !std::getenv("VIBE_SHAFTS_LATE")) {
         const float pitch = glm::radians(rt_.sun_pitch_deg), yaw = glm::radians(rt_.sun_yaw_deg);
         const glm::vec3 sun = glm::normalize(glm::vec3(std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)));
@@ -1469,6 +1474,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
             ComposePC hp{};
             const float rw = float(render_extent_.width), rh = float(render_extent_.height);
             hp.viewport = glm::vec4(rw, rh, 1.0f / rw, 1.0f / rh);
+            hp.inv_view_proj = sky_inverse;
             hp.sun_dir = glm::vec4(sun, rt_.sun_shaft_intensity * sun_horizon_visibility(current_frame_view_.eye_pos));
             hp.sun_color = glm::vec4(rt_.sun_color, rt_.sun_intensity * rt_.sun_glare_strength);
             hp.sun_screen = glm::vec4(sun_clip.x / sun_clip.w * 0.5f + 0.5f, sun_clip.y / sun_clip.w * 0.5f + 0.5f, 1.0f, 0.0f);
@@ -1484,111 +1490,95 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
 
     prof_mark(frame.command_buffer, "sun_shafts");
     // ---------- Pass 2.2: FSR2 dispatch (optional, replaces TAAU) ----------
-    // When FSR2 is on, the SDK does its own temporal accumulation +
-    // upscale from raw scene_color/depth/motion (NOT from the TAA history,
-    // which is already temporally blended). TAA still runs each frame
-    // because compose falls back to it when fsr2 toggles off; the per-
-    // frame cost is negligible vs the world pass and avoids a one-frame
-    // black flash on toggle.
-    if (rt_.fsr2_enabled) {
-        if (rt_.fsr_backend == 2 && dlss_active()) {   // else: FSR2 fallback below
-            dispatch_dlss(frame.command_buffer);   // NVIDIA DLSS (Streamline)
-        } else
-        if (rt_.fsr_backend == 1 && !fsr3_->fatal) {
-            // Lazy init on first frame the FSR3 backend is selected.
-            // SEH-guarded: if init AVs in the SDK, fsr3_->fatal flips
-            // and the next branch falls back to FSR2.
-            if (!fsr3_->context_valid) init_fsr3();
-            if (fsr3_->context_valid) {
-                dispatch_fsr3(frame.command_buffer);
-                // (frame generation through the swapchain proxy: its prepare pass, every frame - fsr3.cpp
-                //  dispatch_fsr3_fg_prepare; VIBE_FSR3_NO_PREPARE=1 leaves it out, as it was)
-                static const bool no_prep = std::getenv("VIBE_FSR3_NO_PREPARE") != nullptr;
-                if (!no_prep && fsr3_->swapchain_active && fsr3_->fg_context_valid) dispatch_fsr3_fg_prepare(frame.command_buffer);
-                // THE LOW-FRAME-RATE SWITCH. What it is for: a frame generated between two rendered
-                // frames far apart in time shows its errors (smeared edges, judder) and the input
-                // waits a rendered frame longer - below about 35 rendered frames a second AMD's
-                // generation does more harm than good. So: off when the scene's own cost stays over
-                // 28.6 ms (35 fps) for 5 s, on again when it stays under 22 ms (45 fps) for 5 s.
-                // Measured on the GPU's frame time (gpu_timers_.scene_ms), NOT the loop's dt: with
-                // generation on, the loop is held to half the display's rate (the pacer and the
-                // proxy's present), so at 60 Hz it reads 33 ms whatever the scene costs.
-                // Before 2026-12-10 it used the loop's dt at 50 / 60 fps with 1 - 2 s windows and
-                // 3 s between switches; on the AMD machine it went off 10 - 20 s into every start
-                // (45 - 52 fps there), and each switch makes the SDK wait for every present and
-                // stop or start its presenter thread. Nothing is decided in the first 20 s after
-                // the first frame or until 10 s after the background shader builds end (that low
-                // rate is the loading), and no two switches come within 30 s.
-                // Switching changes ONLY the FG configure call (update_fsr3_fg_per_frame_config:
-                // frameGenerationEnabled); the proxy swapchain stays, as the SDK intends.
-                fg_dt_avg_ms_ = fg_dt_avg_ms_ * 0.95f + gpu_timers_.scene_ms * 0.05f;
-                const float  kDisableMs   = 1000.0f / 35.0f;
-                const float  kEnableMs    = 1000.0f / 45.0f;
-                const double kSustainS    = 5.0;
-                const double kMinFlipS    = 30.0;
-                const double kStartHoldS  = 20.0;
-                const double kAfterBuildS = 10.0;
-                const double now_s = glfwGetTime();
-                // VIBE_TEST_FG_AUTO_OFF="<off_frame>[:<on_frame>]": forced off at
-                // off_frame and on at on_frame (the automatic rule is skipped).
-                static const char* t_auto = std::getenv("VIBE_TEST_FG_AUTO_OFF");
-                if (t_auto) {
-                    int f_off = -1, f_on = -1;
-                    std::sscanf(t_auto, "%d:%d", &f_off, &f_on);
-                    if (f_off >= 0 && uint64_t(f_off) == uint64_t(frame_number_) && !fg_runtime_disabled_) {
-                        fg_runtime_disabled_ = true;
-                        log::infof("[fsr3 fg] auto-disabled (test, frame %d) — proxy kept, generation off", f_off);
-                    }
-                    if (f_on >= 0 && uint64_t(f_on) == uint64_t(frame_number_) && fg_runtime_disabled_) {
-                        fg_runtime_disabled_ = false;
-                        log::infof("[fsr3 fg] auto-re-enabled (test, frame %d)", f_on);
-                    }
-                } else {
-                    if (fsr3_->fg_auto_hold_until_s == 0.0) fsr3_->fg_auto_hold_until_s = now_s + kStartHoldS;
-                    if (vkpipe::compile_status().active)
-                        fsr3_->fg_auto_hold_until_s = std::max(fsr3_->fg_auto_hold_until_s, now_s + kAfterBuildS);
-                    const bool held = now_s < fsr3_->fg_auto_hold_until_s ||
-                                      now_s - fsr3_->fg_auto_last_flip_s < kMinFlipS;
-                    // (the condition for a switch, and since when it has held without a break)
-                    const bool want_flip = fg_runtime_disabled_ ? fg_dt_avg_ms_ < kEnableMs : fg_dt_avg_ms_ > kDisableMs;
-                    if (held || !want_flip) {
-                        fsr3_->fg_auto_cond_since_s = 0.0;
-                    } else if (fsr3_->fg_auto_cond_since_s == 0.0) {
-                        fsr3_->fg_auto_cond_since_s = now_s;
-                    } else if (now_s - fsr3_->fg_auto_cond_since_s >= kSustainS) {
-                        fg_runtime_disabled_ = !fg_runtime_disabled_;
-                        fsr3_->fg_auto_cond_since_s = 0.0;
-                        fsr3_->fg_auto_last_flip_s = now_s;
-                        log::infof(fg_runtime_disabled_
-                                   ? "[fsr3 fg] generation off - the scene costs %.1f ms on the GPU (< 35 fps rendered) for %.0f s; the proxy stays"
-                                   : "[fsr3 fg] generation on again - the scene costs %.1f ms on the GPU (> 45 fps rendered) for %.0f s",
-                                   double(fg_dt_avg_ms_), kSustainS);
-                    }
-                }
-                // FG is on iff user opted in AND we're not auto-disabled.
-                const bool fg_active = rt_.fg_enabled && !fsr3_->fg_fatal &&
-                                       !fg_runtime_disabled_;
-                if (fg_active) {
-                    if (!fsr3_->fg_context_valid) init_fsr3_fg();
-                    if (fsr3_->fg_context_valid) {
-                        // Lazy-init the SwapChain proxy so generated frames
-                        // actually reach the display via the SDK's pacer.
-                        // NOT here: replacing the swapchain mid-draw left this
-                        // frame recording into / presenting an image of the old
-                        // one. run() does it before the next acquire.
-                        if (!fsr3_->swapchain_active && !fsr3_->swapchain_fatal) {
-                            fsr3_->swapchain_init_pending = true;
-                        }
-                    }
-                }
-                // (FG-off teardown handled by the universal gate above.)
-            } else if (fsr3_->fatal && fsr2_->context_valid) {
-                rt_.fsr_backend = 0;     // permanently revert UI to FSR2
-                dispatch_fsr2(frame.command_buffer);
+    // The same source drives dispatch, jitter and the compose descriptor.
+    // TAA still supplies bloom on the external paths.
+    if (compose_->source == ComposeState::Source::Dlss) {
+        dispatch_dlss(frame.command_buffer);
+    } else if (compose_->source == ComposeState::Source::Fsr3) {
+        dispatch_fsr3(frame.command_buffer);
+        // (frame generation through the swapchain proxy: its prepare pass, every frame - fsr3.cpp
+        //  dispatch_fsr3_fg_prepare; VIBE_FSR3_NO_PREPARE=1 leaves it out, as it was)
+        static const bool no_prep = std::getenv("VIBE_FSR3_NO_PREPARE") != nullptr;
+        if (!no_prep && fsr3_->swapchain_active && fsr3_->fg_context_valid) dispatch_fsr3_fg_prepare(frame.command_buffer);
+        // THE LOW-FRAME-RATE SWITCH. What it is for: a frame generated between two rendered
+        // frames far apart in time shows its errors (smeared edges, judder) and the input
+        // waits a rendered frame longer - below about 35 rendered frames a second AMD's
+        // generation does more harm than good. So: off when the scene's own cost stays over
+        // 28.6 ms (35 fps) for 5 s, on again when it stays under 22 ms (45 fps) for 5 s.
+        // Measured on the GPU's frame time (gpu_timers_.scene_ms), NOT the loop's dt: with
+        // generation on, the loop is held to half the display's rate (the pacer and the
+        // proxy's present), so at 60 Hz it reads 33 ms whatever the scene costs.
+        // Before 2026-12-10 it used the loop's dt at 50 / 60 fps with 1 - 2 s windows and
+        // 3 s between switches; on the AMD machine it went off 10 - 20 s into every start
+        // (45 - 52 fps there), and each switch makes the SDK wait for every present and
+        // stop or start its presenter thread. Nothing is decided in the first 20 s after
+        // the first frame or until 10 s after the background shader builds end (that low
+        // rate is the loading), and no two switches come within 30 s.
+        // Switching changes ONLY the FG configure call (update_fsr3_fg_per_frame_config:
+        // frameGenerationEnabled); the proxy swapchain stays, as the SDK intends.
+        fg_dt_avg_ms_ = fg_dt_avg_ms_ * 0.95f + gpu_timers_.scene_ms * 0.05f;
+        const float  kDisableMs   = 1000.0f / 35.0f;
+        const float  kEnableMs    = 1000.0f / 45.0f;
+        const double kSustainS    = 5.0;
+        const double kMinFlipS    = 30.0;
+        const double kStartHoldS  = 20.0;
+        const double kAfterBuildS = 10.0;
+        const double now_s = glfwGetTime();
+        // VIBE_TEST_FG_AUTO_OFF="<off_frame>[:<on_frame>]": forced off at
+        // off_frame and on at on_frame (the automatic rule is skipped).
+        static const char* t_auto = std::getenv("VIBE_TEST_FG_AUTO_OFF");
+        if (t_auto) {
+            int f_off = -1, f_on = -1;
+            std::sscanf(t_auto, "%d:%d", &f_off, &f_on);
+            if (f_off >= 0 && uint64_t(f_off) == uint64_t(frame_number_) && !fg_runtime_disabled_) {
+                fg_runtime_disabled_ = true;
+                log::infof("[fsr3 fg] auto-disabled (test, frame %d) — proxy kept, generation off", f_off);
             }
-        } else if (fsr2_->context_valid) {
-            dispatch_fsr2(frame.command_buffer);
+            if (f_on >= 0 && uint64_t(f_on) == uint64_t(frame_number_) && fg_runtime_disabled_) {
+                fg_runtime_disabled_ = false;
+                log::infof("[fsr3 fg] auto-re-enabled (test, frame %d)", f_on);
+            }
+        } else {
+            if (fsr3_->fg_auto_hold_until_s == 0.0) fsr3_->fg_auto_hold_until_s = now_s + kStartHoldS;
+            if (vkpipe::compile_status().active)
+                fsr3_->fg_auto_hold_until_s = std::max(fsr3_->fg_auto_hold_until_s, now_s + kAfterBuildS);
+            const bool held = now_s < fsr3_->fg_auto_hold_until_s ||
+                              now_s - fsr3_->fg_auto_last_flip_s < kMinFlipS;
+            // (the condition for a switch, and since when it has held without a break)
+            const bool want_flip = fg_runtime_disabled_ ? fg_dt_avg_ms_ < kEnableMs : fg_dt_avg_ms_ > kDisableMs;
+            if (held || !want_flip) {
+                fsr3_->fg_auto_cond_since_s = 0.0;
+            } else if (fsr3_->fg_auto_cond_since_s == 0.0) {
+                fsr3_->fg_auto_cond_since_s = now_s;
+            } else if (now_s - fsr3_->fg_auto_cond_since_s >= kSustainS) {
+                fg_runtime_disabled_ = !fg_runtime_disabled_;
+                fsr3_->fg_auto_cond_since_s = 0.0;
+                fsr3_->fg_auto_last_flip_s = now_s;
+                log::infof(fg_runtime_disabled_
+                           ? "[fsr3 fg] generation off - the scene costs %.1f ms on the GPU (< 35 fps rendered) for %.0f s; the proxy stays"
+                           : "[fsr3 fg] generation on again - the scene costs %.1f ms on the GPU (> 45 fps rendered) for %.0f s",
+                           double(fg_dt_avg_ms_), kSustainS);
+            }
         }
+        // FG is on iff user opted in AND we're not auto-disabled.
+        const bool fg_active = rt_.fg_enabled && !fsr3_->fg_fatal &&
+                               !fg_runtime_disabled_;
+        if (fg_active) {
+            if (!fsr3_->fg_context_valid) init_fsr3_fg();
+            if (fsr3_->fg_context_valid) {
+                // Lazy-init the SwapChain proxy so generated frames
+                // actually reach the display via the SDK's pacer.
+                // NOT here: replacing the swapchain mid-draw left this
+                // frame recording into / presenting an image of the old
+                // one. run() does it before the next acquire.
+                if (!fsr3_->swapchain_active && !fsr3_->swapchain_fatal) {
+                    fsr3_->swapchain_init_pending = true;
+                }
+            }
+        }
+        // (FG-off teardown handled by the universal gate above.)
+    } else if (compose_->source == ComposeState::Source::Fsr2) {
+        dispatch_fsr2(frame.command_buffer);
     }
 
     // The sights' lenses, into the upscaler's output at its resolution (glass.cpp; nothing when
@@ -1602,7 +1592,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // frame native upscaled. Outputs new native upscaled. Compose then
     // samples taau_->view instead of history_view_ (set by
     // rewrite_compose_image_bindings via the toggle handler).
-    if (compose_->uses_taau && taau_->pipeline != VK_NULL_HANDLE) {
+    if (compose_->source == ComposeState::Source::Taau && taau_->pipeline != VK_NULL_HANDLE) {
 
         vkinit::transition_image(frame.command_buffer,
                                   taau_->image[history_write_slot_],
@@ -1657,10 +1647,6 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
     // Bloom mip chain reads the now-SHADER_READ history image (mip 0 input)
     // and writes mips 0..N down then back up additively. Final state leaves
     // mip 0 in SHADER_READ_ONLY which is what compose's binding 3 expects.
-    // Skipped internally if rt_.bloom_enabled is false, but compose still
-    // samples the texture — the previous frame's bloom mip 0 stays bound,
-    // which is fine because compose multiplies by bloom_params.x and the
-    // strength slider is the user-facing toggle.
     { CPU_SCOPE("+cmp-post");       // (bloom, sky, fog, exposure, the post effects: recorded)
     run_bloom_chain(frame.command_buffer);
     prof_mark(frame.command_buffer, "bloom");
@@ -1671,10 +1657,6 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
     // the swapchain image isn't ordered before this write —
     // sync-validation flagged it as a WRITE_AFTER_READ hazard and it
     // is a real intermittent device-lost risk under load.
-    // Auto-exposure: reduce the final HDR image to an adapted log-luminance
-    // (compose binding 4) before the compose pass reads it.
-    // Physical sky LUTs + aerial perspective for compose (sky_mode 1).
-    if (rt_.sky_mode == 1 && !atmo_->dispatched_this_frame) dispatch_atmosphere(frame.command_buffer);
     if (rt_.fog_volumetric && fog_->pipeline) dispatch_fog(frame.command_buffer);
     prof_mark(frame.command_buffer, "sky_clouds");
     post_fx_upload(frame.command_buffer);    // the post-effects parameter block exposure.comp writes into
@@ -1728,7 +1710,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         pc_data.bloom_params = glm::vec4(rt_.bloom_strength,
                                          rt_.bloom_threshold,
                                          rt_.bloom_radius,
-                                         rt_.bloom_enabled ? 1.0f : 0.0f);
+                                         bloom_active() ? 1.0f : 0.0f);
         float pitch = glm::radians(rt_.sun_pitch_deg);
         float yaw   = glm::radians(rt_.sun_yaw_deg);
         glm::vec3 sun(std::cos(pitch) * std::sin(yaw),
@@ -1838,16 +1820,12 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
         // tone.x: tonemap mode, +32 = TAAU weighted transmittance, +8 = colour is DLSS output whose alpha
         // carries exact sky coverage (deferred writes geometry alpha 0).
         pc_data.tone = glm::vec4(float(rt_.tonemap_mode) +
-                                     (compose_->uses_taau ? 32.0f : 0.0f) +
-                                     ((compose_->uses_dlss && deferred_lighting_active_) ? 8.0f : 0.0f) +
-                                     // +16 = FSR 3 output with the sky already in it (no coverage in its alpha)
-                                     (((compose_->uses_fsr3 || compose_->uses_fsr2) && sky_filled_this_frame_ && !compose_->uses_dlss) ? 16.0f : 0.0f),      // (FSR 2 too)
+                                     (compose_->source == ComposeState::Source::Taau ? 32.0f : 0.0f) +
+                                     (sky_filled_this_frame_ ? (compose_->source == ComposeState::Source::Dlss ? 8.0f : 16.0f) : 0.0f),
                                  (rt_.fog_volumetric && fog_->pipeline) ? std::max(20.0f, rt_.fog_max_dist) : 0.0f,
                                  hdr_active_ ? std::max(80.0f, rt_.hdr_paper_nits) : 0.0f,
                                  std::max(rt_.hdr_peak_nits, rt_.hdr_paper_nits));
-        // .x: 1 = physical sky, + 0.4 x cloud cover (stars thin out under cloud)
-        pc_data.atmo = glm::vec4(((rt_.sky_mode == 1 && atmo_->pipeline) ? 1.0f : 0.0f) +
-                                     0.4f * (rt_.clouds_enabled ? glm::clamp(rt_.cloud_coverage, 0.0f, 1.0f) : 0.0f),
+        pc_data.atmo = glm::vec4(compose_sky_mode(),
                                  std::max(0.0f, rt_.atmosphere_intensity),
                                  6360.0f + std::max(current_frame_view_.eye_pos.y, 1.0f) * 0.001f,
                                  std::max(0.5f, rt_.aerial_max_km));
@@ -1924,10 +1902,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
 // Per-pass UBOs (TAA, TAAU, SVGF, voxel camera): their inputs are all known
 // at frame start, so they are staged here, before flush_frame_uploads().
 void VulkanEngine::write_pass_ubos() {
-    // Update TAA UBO. inv_vp/prev_vp dropped after svgf-tao-rewrite —
-    // the motion-vec image (binding 4) provides the reprojection now,
-    // so TAA only needs viewport metrics + the history-blend params.
-    {
+    if (!compose_->external() || bloom_active()) {
         struct TaaUBO {
             glm::vec4 viewport;
             glm::vec4 params;
@@ -1956,13 +1931,13 @@ void VulkanEngine::write_pass_ubos() {
                                                : rt_.taa_spatial_strength;
         u.params = glm::vec4(rt_.taa_history_blend,
                              0.05f,
-                             prev_view_proj_valid_ ? 1.0f : 0.0f,
+                             (prev_view_proj_valid_ && taa_->history_valid) ? 1.0f : 0.0f,
                              spatial);
         VmaAllocationInfo ai{};
         vmaGetAllocationInfo(allocator_, taa_->ubo_alloc, &ai);
         upload(taa_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);
     }
-    if (compose_->uses_taau && taau_->pipeline != VK_NULL_HANDLE) {
+    if (compose_->source == ComposeState::Source::Taau && taau_->pipeline != VK_NULL_HANDLE) {
         // Update UBO each frame — LR + native viewport sizes, params.
         struct TaauUBO { glm::vec4 lr_vp; glm::vec4 full_vp; glm::vec4 params; };
         TaauUBO u{};
@@ -1975,7 +1950,7 @@ void VulkanEngine::write_pass_ubos() {
                               1.0f / swapchain_extent_.width,
                               1.0f / swapchain_extent_.height);
         u.params = glm::vec4(rt_.taa_history_blend,
-                             taau_->history_valid ? 1.0f : 0.0f,
+                             (prev_view_proj_valid_ && taau_->history_valid) ? 1.0f : 0.0f,
                              std::getenv("VIBE_NO_WATER_TAA") ? 0.0f : 1.0f, 0.0f);      // (z: water keeps less history, taau.frag)
         VmaAllocationInfo ai{};
         vmaGetAllocationInfo(allocator_, taau_->ubo_alloc, &ai);

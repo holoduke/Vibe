@@ -68,7 +68,7 @@ layout(push_constant) uniform ComposePC {
     // ring band so the radius shows on whatever surface the brush hit.
     vec4 brush_indicator;
     mat4 inv_view_proj;  // for view-ray reconstruction
-    vec4 atmo;           // x sky_mode (1 = physical), y intensity, z camera radius (km), w AP max km
+    vec4 atmo;           // x sky mode (1 physical, 2 + 0.4*cover with clouds), y intensity, z camera radius (km), w AP max km
     vec4 tone;           // x tonemap mode: 0 ACES fitted, 1 AgX, 2 Khronos PBR Neutral
 } pc;
 
@@ -394,7 +394,7 @@ float sun_visibility() {
     vis += float(dz_std(texture(history_depth, clamp(c + vec2(0,  r), vec2(0.0), vec2(1.0))).r) >= kFar);
     vis += float(dz_std(texture(history_depth, clamp(c + vec2(0, -r), vec2(0.0), vec2(1.0))).r) >= kFar);
     // A cloud in front of the sun takes the glare, shafts and flare with it.
-    float cl = textureLod(u_clouds, c, 0.0).a;
+    float cl = pc.atmo.x > 1.5 ? textureLod(u_clouds, c, 0.0).a : 0.0;
     return vis * 0.2 * (1.0 - 0.85 * smoothstep(0.15, 0.85, cl));  // 0/5 .. 5/5
 }
 
@@ -641,6 +641,36 @@ float uw_caustic(vec2 uv, float t) {
     return clamp(pow(abs(c), 8.0), 0.0, 1.5);
 }
 
+vec3 scene_sky(vec3 dir, vec2 uv) {
+    if (pc.atmo.x < 0.5) return sample_sky(dir);
+    vec3 sky = atmo_sky(dir);
+    if (pc.atmo.x > 1.5) {
+        vec4 cl = textureLod(u_clouds, uv, 0.0);
+        sky = sky * (1.0 - cl.a) + cl.rgb;
+    }
+    return sky;
+}
+
+// Share the distance fade across the pre-upscale and late passes. Nearby
+// silhouettes should not receive the full column of scattered sunlight.
+vec3 sun_shafts(vec2 uv, float depth, float phase) {
+    vec2 delta = uv - pc.sun_screen.xy;
+    const int taps = 24;
+    const float decay = 0.94;
+    vec2 step_uv = delta / float(taps);
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803399 * phase);
+    vec2 q = uv - step_uv * jitter;
+    float w = 1.0, occ = 0.0;
+    for (int i = 0; i < taps; ++i) {
+        q -= step_uv;
+        if (dz_std(textureLod(history_depth, q, 0.0).r) >= 0.9999999) occ += w;
+        w *= decay;
+    }
+    const float norm = (1.0 - pow(decay, float(taps))) / (1.0 - decay);
+    float fade = exp(-length(delta) * 1.8) * (1.0 - exp(-eye_dist(uv, depth) / 140.0));
+    return pc.sun_color.rgb * pc.sun_color.a * (occ / norm) * fade * pc.sun_dir.w;
+}
+
 #ifdef SKY_FILL
 // Sky fill (render resolution, before DLSS). Blend state: colour +=
 // src * dst.alpha (dst.alpha = this pixel's sky coverage x FX transmittance,
@@ -661,11 +691,7 @@ void main() {
         vec4 pclip = pc.bloom_params * dir.x + pc.sharpen_params * dir.y + pc.brush_indicator * dir.z;
         outSkyMotion = pclip.w > 1e-6 ? uv - (pclip.xy / pclip.w * 0.5 + 0.5) : vec2(0.0);
     }
-    vec3 sky_rad = (pc.atmo.x > 0.5) ? atmo_sky(dir) : sample_sky(dir);
-    if (pc.atmo.x > 0.5) {
-        vec4 cl = textureLod(u_clouds, uv, 0.0);
-        sky_rad = sky_rad * (1.0 - cl.a) + cl.rgb;
-    }
+    vec3 sky_rad = scene_sky(dir, uv);
     vec3 X = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);
     outColor = vec4(sky_rad - X, 0.0);
 }
@@ -714,22 +740,7 @@ void main() {
 void main() {
     float depth = dz_std(texelFetch(history_depth, ivec2(gl_FragCoord.xy), 0).r);
     if (depth >= 0.9999999 || pc.sun_dir.w <= 0.001 || pc.sun_screen.z < 0.5) discard;
-    vec2  uv_here = gl_FragCoord.xy * pc.viewport.zw;
-    vec2  d_total = uv_here - pc.sun_screen.xy;
-    const int   kN     = 24;
-    const float kDecay = 0.94;
-    vec2 d_step = d_total / float(kN);
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61803399 * pc.flare_params.x);
-    vec2 uv_t = uv_here - d_step * jitter;
-    float w = 1.0, occ = 0.0;
-    for (int i = 0; i < kN; ++i) {
-        uv_t -= d_step;
-        if (dz_std(texture(history_depth, uv_t).r) >= 0.9999999) occ += w;
-        w *= kDecay;
-    }
-    const float kNorm = (1.0 - 0.2272278) / (1.0 - kDecay);
-    float radial_fade = exp(-length(d_total) * 1.8);
-    outColor = vec4(pc.sun_color.rgb * pc.sun_color.a * (occ / kNorm) * radial_fade * pc.sun_dir.w, 0.0);
+    outColor = vec4(sun_shafts(gl_FragCoord.xy * pc.viewport.zw, depth, pc.flare_params.x), 0.0);
 }
 #else
 void main() {
@@ -823,6 +834,7 @@ void main() {
     float edge_w = (depth >= 0.9999999) ? 1.0 : 0.0;
     vec3  edge_sky = vec3(0.0);
     float obj_depth = depth;
+    float sky_w;
     vec4 center_depth = dz_std(textureGather(history_depth, sample_uv, 0));
     {
         vec2 dsz = vec2(textureSize(history_depth, 0));
@@ -832,7 +844,7 @@ void main() {
 
         vec4 bw  = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
         vec4 sky_m = vec4(greaterThanEqual(dg, vec4(0.9999999)));
-        float sky_w = dot(bw, sky_m);
+        sky_w = dot(bw, sky_m);
         if (filled) {
             // FSR 3 output with the sky already in it (sky-fill pass before the upscaler).
             // FSR carries no coverage in alpha, and the depth taps are the jittered low-
@@ -854,19 +866,12 @@ void main() {
             if (!direct) source = textureLod(history_color, sample_uv, 0.0);
             float a = clamp(source.a, 0.0, 1.0);
             if (a > 0.002) {
-                vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
-                vec3 dir = view_ray(uv);
-                vec3 kClear = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);   // what deferred left in sky pixels
-                vec3 base = source.rgb;
-                vec3 sky_rad = (pc.atmo.x > 0.5) ? atmo_sky(dir) : sample_sky(dir);
-                if (pc.atmo.x > 0.5) {
-                    vec4 cl = textureLod(u_clouds, sample_uv, 0.0);
-                    sky_rad = sky_rad * (1.0 - cl.a) + cl.rgb;
-                }
-                // The sky is already in the colour (sky-fill pass before
-                // DLSS); alpha only splits sky / object for haze + fog.
-                hdr = base;
+                hdr = source.rgb;
+                // DLSS already contains the sky. Only a mixed edge needs
+                // its radiance again to separate fog from the background.
                 if (sky_w < 0.999) {
+                    vec3 dir = view_ray(gl_FragCoord.xy * pc.viewport.zw);
+                    vec3 sky_rad = scene_sky(dir, sample_uv);
                     edge_w = a;
                     edge_sky = sky_rad * a;
                 }
@@ -880,21 +885,16 @@ void main() {
         } else if (sky_w > 0.0) {
             vec2 uv = gl_FragCoord.xy * pc.viewport.zw;
             vec3 dir = view_ray(uv);
-            // TAAU already weighted the four low-res transmittances at
-            // reconstruction. Its output grid differs from history_depth.
+            // Both TAA and TAAU store zero transmission on geometry.
+            // Post effects can change the colour grid relative to depth.
             if (!direct) source = textureLod(history_color, sample_uv, 0.0);
-            float T = taau ? min(sky_w, source.a)
-                           : dot(bw * sky_m, textureGather(history_color, sample_uv, 3));
+            float T = clamp(source.a, 0.0, sky_w);
             vec3 kClear = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);   // what deferred left in sky pixels
             // Bilinear colour whenever a sky tap is involved: T uses the
             // bilinear weights, so only a bilinear base cancels the clear
             // colour exactly (EASU weights left light / dark edge dots).
             vec3 base = source.rgb;
-            vec3 sky_rad = (pc.atmo.x > 0.5) ? atmo_sky(dir) : sample_sky(dir);
-            if (pc.atmo.x > 0.5) {   // clouds over the physical sky
-                vec4 cl = textureLod(u_clouds, sample_uv, 0.0);
-                sky_rad = sky_rad * (1.0 - cl.a) + cl.rgb;
-            }
+            vec3 sky_rad = scene_sky(dir, sample_uv);
             hdr = base + (sky_rad - kClear) * T;
             if (sky_w < 0.999) {
                 edge_w = sky_w;
@@ -1027,9 +1027,9 @@ void main() {
             float sky_l = dot(atmo_sky(sdir), vec3(0.2126, 0.7152, 0.0722));
             float night_k = 1.0 - smoothstep(0.004, 0.05, sky_l);
             if (night_k > 0.0) {
-                float cla = textureLod(u_clouds, sample_uv, 0.0).a;
+                float cla = pc.atmo.x > 1.5 ? textureLod(u_clouds, sample_uv, 0.0).a : 0.0;
                 float px = length(view_ray(uvp + vec2(pc.viewport.z, 0.0)) - sdir);
-                float cover = clamp((pc.atmo.x - 1.0) / 0.4, 0.0, 1.0);
+                float cover = clamp((pc.atmo.x - 2.0) / 0.4, 0.0, 1.0);
                 float tclock = fract(pc.sky_color.w) / 0.49 * 64.0;
                 vec3 st = star_field(sdir, star_sky_dir(sdir), px, tclock, cover);
                 hdr_sky += st * (0.11 * star_k * night_k * edge_w * (1.0 - cla) * (1.0 - cla));
@@ -1176,55 +1176,9 @@ void main() {
     // Shafts are a "light streaks through silhouettes onto geometry"
     // effect; the sky already has its own sun disc + bloom + halo.
     if (pc.sun_dir.w > 0.001 && pc.sun_screen.z > 0.5 && depth < 0.9999999) {
-        vec2  uv_here = gl_FragCoord.xy * pc.viewport.zw;
-        vec2  uv_sun  = pc.sun_screen.xy;
-        vec2  d_total = uv_here - uv_sun;
-        const int   kN     = 24;
-        const float kStep  = 1.0 / float(kN);
-        const float kDecay = 0.94;
-        vec2 d_step = d_total * kStep;
-        // Per-pixel sub-step jitter. Without it the 24 fixed tap
-        // positions visibly band into squares/stripes whenever the line
-        // crosses small sky openings (castle windows): every pixel's
-        // taps land in the same relative slots so the discretisation
-        // shows. The hash offsets the starting position by ∈ [0, kStep),
-        // turning the band pattern into per-pixel noise that TAA's
-        // history blend integrates into smooth continuous rays.
-        // (compose runs AFTER TAA, so nothing averages this: interleaved-
-        // gradient noise instead of a sin-hash - structured, far less
-        // visible as static grain.)
-        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        vec2 uv_t   = uv_here - d_step * jitter;
-        float w = 1.0;
-        float occ = 0.0;
-        for (int i = 0; i < kN; ++i) {
-            uv_t -= d_step;
-            float dz = dz_std(texture(history_depth, uv_t).r);
-            if (dz >= 0.9999999) occ += w;
-            w *= kDecay;
-        }
-        // Σ w_i = (1 − decay^N) / (1 − decay); divide so shaft ∈ [0,1].
-        const float kNorm  = (1.0 - 0.2272278) / (1.0 - kDecay); // pow(0.94,24)≈0.227
-        float shaft        = occ / kNorm;
-        // Radial falloff away from the sun. Without it shafts wash the
-        // whole frame uniformly whenever the sun is visible at all.
-        float r            = length(d_total);
-        float radial_fade  = exp(-r * 1.8);
-        vec3 shaft_col     = pc.sun_color.rgb * pc.sun_color.a *
-                             shaft * radial_fade * pc.sun_dir.w;
-        // Silhouette pixels (filtered depth < far but partly sky) only get
-        // their geometry fraction - no bright rim against the sun.
-        // (weighted like a bilinear fetch: the depth is at render resolution,
-        // and an unweighted 2x2 count showed as stair steps one render pixel
-        // high along every outline against the sky)
-        vec4 sg = dz_std(textureGather(history_depth, sample_uv, 0));   // (i0,j1)(i1,j1)(i1,j0)(i0,j0)
-        vec2 sf = fract(sample_uv * vec2(textureSize(history_depth, 0)) - 0.5);
-        vec4 sw = vec4((1.0 - sf.x) * sf.y, sf.x * sf.y, sf.x * (1.0 - sf.y), (1.0 - sf.x) * (1.0 - sf.y));
-        shaft_col *= smoothstep(0.15, 0.85, dot(vec4(lessThan(sg, vec4(0.9999999))), sw));
-        // A shaft is sunlight scattered by the AIR between the eye and the surface: none of it
-        // lies in front of a leaf ten metres away. (2026-11-29: without this every crown seen
-        // toward the sun wore a pale veil - "leaves greyish in front of blue sky".)
-        shaft_col *= 1.0 - exp(-eye_dist(uv_here, depth) / 140.0);
+        vec3 shaft_col = sun_shafts(gl_FragCoord.xy * pc.viewport.zw, depth, 0.0);
+        // Only the geometry fraction receives shafts at sky silhouettes.
+        shaft_col *= smoothstep(0.15, 0.85, 1.0 - sky_w);
         hdr += shaft_col;
     }
 
@@ -1311,7 +1265,8 @@ void main() {
         ivec2 i0 = ivec2(floor(st)) - 1; vec2 fr = st - vec2(i0);
         // (the pixel's brightness as the tone mapping's texels saw it - the history, exposed, in stops (ltm_base.comp) - not the
         //  colour here, which compose has hazed, bloomed and flared since: by that the texels were matched wrongly, in blocks)
-        vec3 lsrc = textureLod(history_color, gl_FragCoord.xy * pc.viewport.zw, 0.0).rgb;
+        vec3 lsrc = (direct && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5)
+                  ? source.rgb : textureLod(history_color, gl_FragCoord.xy * pc.viewport.zw, 0.0).rgb;
         if (pfx.d.expo3.z < 0.5 && depth >= 0.9999999) lsrc = vec3(pfx.d.expo3.y);      // (ltm_lum.comp: the sky not in the history)
         float lp = log2(max(dot(clamp(lsrc, vec3(0.0), vec3(64.0)), vec3(0.2126, 0.7152, 0.0722)) * pfx_exposure(pfx.d), 1e-5)), gs = 0.0, ws = 0.0;
         for (int k = 0; k < 16; ++k) {

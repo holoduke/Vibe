@@ -506,10 +506,8 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
         glm::dmat4 prev = vp_rel;
         if (prev_view_proj_valid_) {
             glm::dmat4 T(1.0);
-            if (rt_.fsr2_enabled) {
-                const glm::vec2 jd = -(fv.jitter - prev_jitter_) * 0.5f;
-                T[3][0] = 2.0 * jd.x; T[3][1] = 2.0 * jd.y;
-            }
+            T[3][0] = -fv.motion_jitter.x;
+            T[3][1] = -fv.motion_jitter.y;
             prev = T * glm::dmat4(prev_view_proj_) * to_world;
         }
         pc.prev_vp = glm::mat4(prev);
