@@ -18,15 +18,6 @@ uint32_t Population::timetable(int id) const {
     return (key(id)&~255u)|(homeKey&255u);
 }
 
-Day Population::plan(int id,float hour,float fair,float weatherCold) const {
-    auto d=schedule(timetable(id),hour,fair,weatherCold,employed(id,minute/1440));
-    // Early returners host their neighbours. A shared front door has a
-    // stable evening schedule, including when a district wakes late.
-    if (!homes.empty() && unit(id)<0 && hour>=19.f+float(hash(address(id))%200)/60.f)
-        d.routine=Routine::Home;
-    return d;
-}
-
 Day Population::day(int id,float hour,float fair) const {
     auto d=plan(id,hour,fair,cold);
     const auto& l=history[id].life;
@@ -38,17 +29,43 @@ Day Population::day(int id,float hour,float fair) const {
     return d;
 }
 
+namespace {
+enum Deadline : int {
+    Breakfast=450, StartWork=480, Lunch=775, FinishWork=1005,
+    Groceries=1035, Dinner=1125, Gather=1215, Night=1350
+};
+constexpr auto nextDeadline=[] {
+    std::array<int16_t,1441> table{};
+    int start=0;
+    for (int t:{Breakfast,StartWork,Lunch,FinishWork,Groceries,Dinner,Gather,Night})
+        while (start<=t) table[start++]=int16_t(t);
+    while (start<=1440) table[start++]=1440+Breakfast;
+    return table;
+}();
+}
+
 void Population::settle(int id,int until) {
     auto& h=history[id];
     auto& l=h.life;
     if (until<=l.through) return;
 
+    const int offset=int((timetable(id)&255)%91)-45;
+    const int first=(l.through+1)/1440;
+    // The usual ten-minute update crosses no deadline. Look up the next
+    // one in household time before computing workplaces or destinations.
+    // Longer absences still replay every crossed day in chronological order.
+    if (first==until/1440) {
+        const int base=first*1440+offset;
+        const int start=std::clamp(l.through+1-base,0,1440);
+        if (base+nextDeadline[start]>until) {
+            l.through=until;
+            dirty=true;
+            return;
+        }
+    }
     const int home=district(id);
-    // Evaluate crossed deadlines, never per-minute ticks. All deadlines
-    // including the offset are within their calendar day.
-    for (int date=(l.through+1)/1440;date<=until/1440;++date) {
+    for (int date=first;date<=until/1440;++date) {
         const bool employed=this->employed(id,date);
-        const int offset=int((timetable(id)&255)%91)-45;
         const int base=date*1440+offset;
         auto crossed=[&](int t) { return base+t>l.through && base+t<=until; };
         auto meal=[&](int t,int place) {
@@ -62,8 +79,8 @@ void Population::settle(int id,int until) {
                 l.stress=std::min(10,l.stress+2);
             }
         };
-        meal(450,home);
-        if (employed && crossed(480) && l.paidDay<date) {
+        meal(Breakfast,home);
+        if (employed && crossed(StartWork) && l.paidDay<date) {
             if (!h.worked) {
                 h.cash=std::min(150,h.cash+wage(id));
                 ++l.shifts; ++stats.shifts;
@@ -71,17 +88,17 @@ void Population::settle(int id,int until) {
             h.worked=true; l.paidDay=date;
             l.stress=std::min(10,l.stress+2);
         }
-        meal(775,employed ? destination(id,Routine::Work) : home);
-        if (crossed(775) && employed && colleagues[id]>=0)
+        meal(Lunch,employed ? destination(id,Routine::Work) : home);
+        if (crossed(Lunch) && employed && colleagues[id]>=0)
             l.companion=colleagues[id]+1;
-        if (crossed(1005)) h.worked=false;
+        if (crossed(FinishWork)) h.worked=false;
         // Household groceries come from the background economy. Visible
         // checkout purchases refill the same pantry and can skip this order.
-        if (crossed(1035) && l.pantry<=1 && h.cash>=4) {
+        if (crossed(Groceries) && l.pantry<=1 && h.cash>=4) {
             h.cash-=4; l.pantry+=6; ++l.groceries; ++stats.groceries;
         }
-        meal(1125,home);
-        if (crossed(1215)) {
+        meal(Dinner,home);
+        if (crossed(Gather)) {
             const auto group=parties[id%kMaxAgents];
             int guest=h.friend_id ? int(h.friend_id)-1 : colleagues[id];
             if (group.leader>=0 && group.last>group.leader) {
@@ -91,13 +108,13 @@ void Population::settle(int id,int until) {
             if (guest>=0 && guest<stats.population && guest!=id &&
                 (hash(key(std::min(id,guest))+uint32_t(date))%3)!=0) {
                 if (l.companion==guest+1) h.affinity=std::min(4,h.affinity+1);
-                l.companion=guest+1; l.lastGathering=base+1215;
+                l.companion=guest+1; l.lastGathering=base+Gather;
                 l.stress=std::max(0,l.stress-2);
                 if (!homes.empty()) { l.visit=homes[guest]; l.lastPlace=district(guest); }
                 ++stats.gatherings;
             }
         }
-        if (crossed(1350)) {
+        if (crossed(Night)) {
             l.stress=std::max(0,l.stress-3);
             h.feeling+=(h.feeling<0)-(h.feeling>0);
             h.news+=(h.news<0)-(h.news>0);

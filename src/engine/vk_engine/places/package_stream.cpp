@@ -417,6 +417,9 @@ struct VulkanEngine::PackageStreamState {
         std::vector<PItem> items;
         size_t next = 0;
         std::vector<Part> parts, building;
+        // Only directly drawn parts have a mask. Plot and vehicle templates
+        // are drawn through their instances and can outnumber these by thousands.
+        std::vector<uint32_t> direct;
         size_t tris = 0;
         bool warned = false, blast = false;         // (blast: it put triangles into the bombs' solids - taken out with it)
         bool here = true;                           // (its file is on this machine; a remote package's near files come when they are wanted: place_fetch.h step 2)
@@ -1173,7 +1176,9 @@ void VulkanEngine::pkg_stream_poll() {
                 return false;
             case Stage::Building: {
                 if (dist > M.free_m) {
-                    std::vector<CastleMeshGpu> g; for (auto& p : T.building) g.push_back(p.g);
+                    std::vector<CastleMeshGpu> g;
+                    g.reserve(T.building.size());
+                    for (auto& part : T.building) g.push_back(std::move(part.g));
                     destroy_mesh_parts(g); T.building.clear(); T.items.clear(); T.glass_wait.clear(); T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
                     return false;
@@ -1253,6 +1258,9 @@ void VulkanEngine::pkg_stream_poll() {
                 upload_ms-=fb.used_ms();
                 if (T.next < T.items.size()) return false;
                 T.parts = std::move(T.building); T.building.clear(); T.items.clear(); T.items.shrink_to_fit();
+                T.direct.clear();
+                for (size_t j=0;j<T.parts.size();++j)
+                    if (T.parts[j].mask) T.direct.push_back(uint32_t(j));
                 for (auto& gw : T.glass_wait) if (gw.first < T.parts.size() && glass_adopt_package(&T.parts[gw.first].g, gw.second.get(), P.base) >= 0) T.glass.push_back(&T.parts[gw.first].g);
                 T.glass_wait.clear();
                 T.stage = Stage::In;
@@ -1262,8 +1270,10 @@ void VulkanEngine::pkg_stream_poll() {
                 if (dist > M.free_m) {
                     for (const CastleMeshGpu* gp : T.glass) glass_forget_package(gp);      // (its breakable glass goes with it: render/glass.cpp)
                     T.glass.clear();
-                    std::vector<CastleMeshGpu> g; for (auto& p : T.parts) g.push_back(p.g);
-                    T.parts.clear();
+                    std::vector<CastleMeshGpu> g;
+                    g.reserve(T.parts.size());
+                    for (auto& part : T.parts) g.push_back(std::move(part.g));
+                    T.parts.clear(); T.direct.clear();
                     if (!g.empty()) S.retired.emplace_back(12, std::move(g));
                     T.stage = Stage::Out;
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
@@ -1351,15 +1361,22 @@ void VulkanEngine::pkg_stream_poll() {
                 // the parked cars: each a copy of its kind's parts with its own matrix and paint
                 const bool in = P.streams[si].stage == Stage::In;
                 P.car_insts.clear();
+                std::vector<std::vector<const PackageStreamState::Part*>> by_kind;
+                if (in) {
+                    by_kind.resize(resi_car_kinds());
+                    for (const auto& part:P.streams[si].parts)
+                        if (part.car>=0) by_kind[part.car].push_back(&part);
+                    size_t copies=0;
+                    for (const auto& c:P.cars) copies+=by_kind[c.kind].size();
+                    P.car_insts.reserve(copies);
+                }
                 for (auto& c : P.cars) {
                     c.first = uint32_t(P.car_insts.size()); c.on = false; c.count = 0;
                     if (!in) continue;
-                    for (const auto& pr : P.streams[si].parts) {
-                        if (pr.car != c.kind) continue;
-                        CastleMeshGpu g = pr.g;
+                    for (const auto* part : by_kind[c.kind]) {
+                        auto& g=P.car_insts.emplace_back(part->g);
                         PackageStreamState::place_car(g, P, c);
-                        if (pr.paint) g.tint = g.fallback = c.paint;
-                        P.car_insts.push_back(g);
+                        if (part->paint) g.tint = g.fallback = c.paint;
                     }
                     c.count = uint32_t(P.car_insts.size()) - c.first;
                 }
@@ -1448,8 +1465,9 @@ void VulkanEngine::pkg_stream_poll() {
         const bool cars_on = drawn >= 0 && pk.levels[size_t(drawn)].cars;
         for (auto& c : P.cars) {
             // (`within`: each car by its own distance)
-            const bool near_enough = pk.parked.out <= 0.0f || (P.force >= 0 ? P.force == 0 : home && pkg_levels::shown(c.on, plots::box_distance(pe, c.lo, c.hi), pk.parked.in, pk.parked.out));
-            const bool on = cars_on && c.count > 0 && near_enough && !c.cleared;       // (every car while its level is drawn: measured at the shopping centre, the 31 beyond 60 m cost 0.07 ms - their index levels and the batcher see to it)
+            const bool eligible = cars_on && c.count > 0 && !c.cleared;
+            const bool near_enough = eligible && (pk.parked.out <= 0.0f || (P.force >= 0 ? P.force == 0 : home && pkg_levels::shown(c.on, plots::box_distance(pe, c.lo, c.hi), pk.parked.in, pk.parked.out)));
+            const bool on = near_enough;       // (every car while its level is drawn: measured at the shopping centre, the 31 beyond 60 m cost 0.07 ms - their index levels and the batcher see to it)
             if (on != c.on) { c.on = on; changed = true; }
         }
         if (changed) {
@@ -1458,7 +1476,10 @@ void VulkanEngine::pkg_stream_poll() {
             if (drawn >= 0) {
                 const uint32_t want = (1u << drawn) | (det << 8) | (pk.levels[size_t(drawn)].merged ? 1u << 16 : 0u);
                 for (const auto& T : P.streams)
-                    if (T.stage == Stage::In) for (const auto& p : T.parts) if ((p.mask & want) && (p.zone < 0 || P.zones[size_t(p.zone)].on)) P.now.push_back(&p.g);
+                    if (T.stage == Stage::In) for (const uint32_t j : T.direct) {
+                        const auto& p=T.parts[j];
+                        if ((p.mask & want) && (p.zone < 0 || P.zones[size_t(p.zone)].on)) P.now.push_back(&p.g);
+                    }
                 for (const auto& c : P.cars)
                     if (c.on) for (uint32_t i = 0; i < c.count && c.first + i < P.car_insts.size(); ++i) P.now.push_back(&P.car_insts[c.first + i]);
                 if (plots_on) {

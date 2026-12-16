@@ -49,15 +49,22 @@ void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t
     enabled=true;
 }
 
-Day schedule(uint32_t key,float hour,float fair,float cold,int employed) {
+// Background sweeps only consume the routine. Keep all activity thresholds
+// shared with the detailed simulation, including household overrides.
+template<bool full>
+static Day schedule_for(uint32_t key,float hour,float fair,float cold,int employed) {
     Day d;
-    const float h=std::fmod(hour+24.f+float(45-int((key&255)%91))/60.f,24.f);
+    const float shifted=hour+24.f+float(45-int((key&255)%91))/60.f;
+    const float h=shifted>=24.f && shifted<48.f ? shifted-24.f : std::fmod(shifted,24.f);
     const auto peak=[&](float at,float width){return std::max(0.f,1.f-std::abs(h-at)/width);};
-    d.hunger=std::max({peak(7.5f,1.2f),peak(12.7f,1.8f),peak(18.5f,1.7f)});
-    d.fatigue=h<6 ? .85f : std::clamp((h-14.f)/9.f,0.f,1.f);
+    if constexpr (full) {
+        d.hunger=std::max({peak(7.5f,1.2f),peak(12.7f,1.8f),peak(18.5f,1.7f)});
+        d.fatigue=h<6 ? .85f : std::clamp((h-14.f)/9.f,0.f,1.f);
+    }
     d.company=std::clamp(.65f*peak(19,5)+float((key>>8)&255)/510.f,0.f,1.f);
     d.comfort=std::clamp(fair-.45f*cold,0.f,1.f);
-    d.mood=std::clamp(.5f*d.comfort+.25f*d.company-.45f*d.hunger-.35f*d.fatigue,-1.f,1.f);
+    if constexpr (full)
+        d.mood=std::clamp(.5f*d.comfort+.25f*d.company-.45f*d.hunger-.35f*d.fatigue,-1.f,1.f);
     if (h<6.8f || h>22.4f) return d;
     if ((h>=7.f && h<7.5f) || (h>=12.25f && h<12.9166667f) || (h>=18.f && h<18.75f))
         d.routine=Routine::Lunch;
@@ -66,6 +73,25 @@ Day schedule(uint32_t key,float hour,float fair,float cold,int employed) {
     else d.routine=d.comfort>float((key>>24)&255)/300.f ? Routine::Outdoors : Routine::Indoors;
     return d;
 }
+
+Day schedule(uint32_t key,float hour,float fair,float cold,int employed) {
+    return schedule_for<true>(key,hour,fair,cold,employed);
+}
+
+template<bool full>
+static Day plan_for(const Population& pop,int id,float hour,float fair,float weatherCold) {
+    auto d=schedule_for<full>(pop.timetable(id),hour,fair,weatherCold,pop.employed(id,pop.minute/1440));
+    // Early returners host their neighbours. A shared front door has a
+    // stable evening schedule, including when a district wakes late.
+    if (!pop.homes.empty() && pop.unit(id)<0 && hour>=19.f+float(hash(pop.address(id))%200)/60.f)
+        d.routine=Routine::Home;
+    return d;
+}
+
+Day Population::plan(int id,float hour,float fair,float weatherCold) const {
+    return plan_for<true>(*this,id,hour,fair,weatherCold);
+}
+
 void Population::init(uint32_t world,int count,int zones) {
     community={}; housing={}; homes.clear(); inside={};
     seed=world;
@@ -152,7 +178,7 @@ void Population::advance(float hour,float fair) {
     stats.background=n;
     std::array<Routine,1024> scratch;
     auto work=[&](int lo,int hi){
-        for (int i=lo;i<hi;++i) scratch[i]=plan(cursor+i,sampleMinute/60.f,sampleFair/10.f,sampleCold/10.f).routine;
+        for (int i=lo;i<hi;++i) scratch[i]=plan_for<false>(*this,cursor+i,sampleMinute/60.f,sampleFair/10.f,sampleCold/10.f).routine;
     };
     if (parallel && n>=512) parallel(n,256,work); else work(0,n);
     for(int i=0;i<n;++i) {

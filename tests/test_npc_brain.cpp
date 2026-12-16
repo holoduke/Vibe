@@ -1065,3 +1065,29 @@ TEST_CASE("town: cached tower lighting follows time jumps, travel and occupancy"
         REQUIRE(cached.mean==reference.mean);
     }
 }
+
+TEST_CASE("town: minute updates match catch-up across midnight and all household offsets","[town][life]") {
+    using namespace npc::town;
+    Population live,away;
+    live.init(29,1024,10);
+    away.init(29,1024,10);
+    live.minute=away.minute=2*1440+13;
+    for (int i=0;i<live.stats.population;++i) {
+        for (int minute=0;minute<=live.minute;++minute) live.settle(i,minute);
+        away.settle(i,away.minute);
+    }
+    REQUIRE(live.encode()==away.encode());
+}
+
+TEST_CASE("town: background activities agree with detailed plans throughout the day","[town][life]") {
+    using namespace npc::town;
+    Population p;
+    p.init(29,1024,10);
+    for (int tick=0;tick<144;++tick) {
+        const float hour=(tick*10+1)/60.f;
+        p.advance(hour,.8f);
+        REQUIRE(p.stats.background==1024);
+        for (int i=0;i<p.stats.population;++i)
+            REQUIRE(p.routine[i]==p.plan(i,p.sampleMinute/60.f,.8f,p.sampleCold/10.f).routine);
+    }
+}

@@ -26,6 +26,20 @@ int main(){
         end=Clock::now();
         printf("%d: %.3f ms restore\n",count,std::chrono::duration<double,std::milli>(end-start).count()/n);
         if(restored.encode()!=data) abort();
+
+        // Simulate ten-minute background updates over a day, including
+        // changes to routines and settlement of crossed deadlines.
+        start=Clock::now();
+        for(int tick=0;tick<144;++tick) {
+            const float hour=tick/6.f;
+            do { p.advance(hour,.8f); } while(p.cursor);
+        }
+        end=Clock::now();
+        uint32_t checksum=0;
+        for(auto r:p.routine) checksum=checksum*31+unsigned(r);
+        for(unsigned char c:p.encode()) checksum=checksum*31+c;
+        printf("%d: %.3f ms/sweep, checksum %u\n",count,
+            std::chrono::duration<double,std::milli>(end-start).count()/144,checksum);
     }
     Windows w; std::array<bool,kFlats> o{}; o.fill(true);
     auto start=Clock::now();
