@@ -401,6 +401,7 @@ float rm_field_noise(vec2 p) {
 }
 // (the limit of the meadow's cut by size on the screen rides in F.w's fraction - scene_ubo.glsl)
 float g_meadow_lim = 0.0;
+#include "flower_drift.glsl"
 float rm_flower_field(vec2 xz) {
     float w = 0.0;
     for (int i = 0; i < 4; ++i) {
@@ -409,8 +410,8 @@ float rm_flower_field(vec2 xz) {
         g_meadow_lim = fract(F.w * 2.0) * 0.5;
         F.w = floor(F.w * 2.0) * 0.5;
         float d = distance(xz, F.xy);
-        if (d > F.z + F.w) continue;
-        w = max(w, 1.0 - smoothstep(F.z - F.w, F.z, d + rm_field_noise(xz * 0.07) * F.w));
+        if (d >= F.z) continue;
+        w = max(w, flower_drift(xz - F.xy, F.z, F.w, rm_field_noise(xz * 0.07)));
     }
     return w;
 }

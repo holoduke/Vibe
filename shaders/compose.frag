@@ -1417,7 +1417,12 @@ void main() {
         ds = ds * 747796405u + 2891336453u; ds = ((ds >> ((ds >> 28u) + 4u)) ^ ds) * 277803737u; b.y = float((ds >> 22u) ^ ds) / 4294967295.0;
         ds = ds * 747796405u + 2891336453u; ds = ((ds >> ((ds >> 28u) + 4u)) ^ ds) * 277803737u; a.z = float((ds >> 22u) ^ ds) / 4294967295.0;
         ds = ds * 747796405u + 2891336453u; ds = ((ds >> ((ds >> 28u) + 4u)) ^ ds) * 277803737u; b.z = float((ds >> 22u) ^ ds) / 4294967295.0;
-        dith = a + b - 1.0;                       // -1 .. 1, triangular
+        // Avoid coloured speckles in deep shadow. Keep a little correlated
+        // dither above black to break up bands without lifting black pixels.
+        float shadowY = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+        float visible = smoothstep(0.002, 0.038, shadowY);
+        vec3 triNoise = a + b - 1.0;
+        dith = mix(vec3(triNoise.r * 0.36), triNoise, visible) * smoothstep(0.0, 0.0015, shadowY);                       // -1 .. 1, triangular
         // Film grain: one more triangular random (same for the three channels).
         // Its size is set in PERCEPTUAL terms and converted to linear with the
         // slope of the display curve at this brightness: strongest in the
@@ -1433,7 +1438,7 @@ void main() {
             float e = pow(Yg, 0.4545);                                   // perceptual brightness
             float shape = 4.0 * e * (1.0 - e) * 0.85 + 0.15 * smoothstep(0.0, 0.12, e) * (1.0 - smoothstep(0.9, 1.0, e));
             float slope = 2.2 * pow(max(Yg, 1e-5), 0.5455);              // d(linear) / d(perceptual)
-            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * shape * slope, vec3(0.0));
+            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * shape * slope * visible, vec3(0.0));
         }
     }
     if (pc.tone.z > 0.0) {

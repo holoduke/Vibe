@@ -396,9 +396,12 @@ void VulkanEngine::place_launch_site() {
     place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: places/race_track.cpp)
 
     launch_pad_ = pad;
-    // A field of yellow flowers round the site: on the level terrace, from the apron out.
-    flower_fields_.clear();
-    flower_fields_.push_back(glm::vec4(pad.x, pad.z, 205.0f, 30.0f));
+    // The fourth entry carries the heath toggle. Keep the apron green.
+    flower_fields_ = {
+        {pad.x - 287.f, pad.z - 103.f, 196.f, 95.f},
+        {1280.f, -2560.f, 314.f, 147.f},
+        {1400.f, -3450.f, 278.f, 138.f}
+    };
     launch_house_ = hp;
     launch_button_ = hp + button;
     launch_site_placed_ = true;

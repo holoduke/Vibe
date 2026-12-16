@@ -214,14 +214,15 @@ bool on_hard(uint PB, vec2 xz, float r) {
 
 // How much of a field this place is in (kinds that grow in fields only): 1 inside, 0 outside,
 // the edge frayed by the clustering noise.
+#include "flower_drift.glsl"
 float field_w(uint PB, vec2 xz) {
     float w = 0.0;
     for (int i = 0; i < 4; ++i) {
         vec4 F = P_FIELD(i);
         if (F.z <= 0.0) continue;
         float d = distance(xz, F.xy);
-        if (d > F.z + F.w) continue;
-        w = max(w, 1.0 - smoothstep(F.z - F.w, F.z, d + crowd_noise(xz * 0.07) * F.w));
+        if (d >= F.z) continue;
+        w = max(w, flower_drift(xz - F.xy, F.z, F.w, crowd_noise(xz * 0.07)));
     }
     return w;
 }

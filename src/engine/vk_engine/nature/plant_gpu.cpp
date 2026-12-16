@@ -861,7 +861,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             } else
             if (K.lawn == 2) {          // (a kind of the fields: not dispatched at all away from them)
                 bool near_field = false;
-                for (const glm::vec4& F : flower_fields_) near_field |= glm::distance(glm::vec2(fv.eye_pos.x, fv.eye_pos.z), glm::vec2(F.x, F.y)) < F.z + F.w + K.range;
+                for (const glm::vec4& F : flower_fields_) near_field |= glm::distance(glm::vec2(fv.eye_pos.x, fv.eye_pos.z), glm::vec2(F.x, F.y)) < F.z + K.range;
                 if (!near_field) continue;
             }
             const float cs = std::max(K.range / 3.0f, 4.0f);                     // half the side of a cell: the range is three of them
