@@ -33,6 +33,25 @@ inline float avoid_sweep(glm::vec2 rel, glm::vec2 v, float R) {
 
 // p: where he is; v_cur: his velocity now; v_des: the one he wants (its length his pace); r: his radius; v_max: his
 // fastest. nb: the people round him (their places and velocities). The velocity to walk at.
+// Cap the actual stride while hips are still turning toward the chosen
+// avoidance direction. Only brake for a closing neighbour in front.
+inline float stride_limit(glm::vec2 p, glm::vec2 facing, float speed, float radius,
+                          const AvoidNb* nb, int n) {
+    float limit = speed;
+    for (int i = 0; i < n; ++i) {
+        const glm::vec2 delta = nb[i].p - p;
+        const float ahead = glm::dot(delta, facing);
+        if (ahead <= 0.f) continue;
+        const float clearance = radius + nb[i].r;
+        const float lateral = delta.x * facing.y - delta.y * facing.x;
+        if (std::abs(lateral) >= clearance) continue;
+        const float gap = ahead - std::sqrt(clearance*clearance - lateral*lateral);
+        const float follow = std::max(0.f, glm::dot(nb[i].v, facing));
+        limit = std::min(limit, follow + std::max(0.f, gap) / .32f);
+    }
+    return limit;
+}
+
 inline glm::vec2 avoid_velocity(glm::vec2 p, glm::vec2 v_cur, glm::vec2 v_des, float r, float v_max, const AvoidNb* nb, int n, const AvoidParams& P = {}) {
     if (n <= 0 || v_max < 1e-3f) return v_des;
     const float ld = glm::length(v_des);

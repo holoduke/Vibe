@@ -293,7 +293,7 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     TpsState& S = *tps_;
     S.body_ok = false;
     S.on = tps_active();
-    if (!S.on) { S.dist = -1.0f; S.f.body_yaw_set = false; S.have_prev = false; S.depth_set = false; S.f.aim_set = false; return false; }
+    if (!S.on) { S.dist = S.shoulder_room = S.corner_room = -1.0f; S.f.body_yaw_set = false; S.have_prev = false; S.depth_set = false; S.f.aim_set = false; return false; }
     const float dt = glm::clamp(last_frame_dt_, 0.0f, 0.1f);
     const glm::vec3 eye = player_.eye_position();          // (the caller has the interpolated position in place)
     const glm::vec3 fwd = player_.forward();
@@ -315,6 +315,15 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
         const glm::vec3 sd = right * (side > 0.0f ? 1.0f : -1.0f);
         side_len = std::max(0.0f, tps_free_len(this, ph, tick_aabbs_, ns, pivot, sd, side_len + kMargin, ground) - kMargin);
     }
+    // Obstructions retract the rig immediately. Release lateral and diagonal
+    // limits gradually so crossing a door jamb cannot kick the view sideways.
+    const bool cut = S.dist < 0.f || glm::distance(eye, S.eye) > 3.f;
+    auto recover = [&](float& room, float limit, float half_life) {
+        if (cut || room < 0.f || limit < room) room = limit;
+        else room += (limit - room) * ease(dt, half_life);
+        return room;
+    };
+    side_len = recover(S.shoulder_room, side_len, .10f);
     const glm::vec3 shoulder = pivot + right * (side > 0.0f ? side_len : -side_len);
     // ... then back along the view: the nearest of five rays (the middle and four round it), so
     // the camera's own few centimetres do not reach into a wall
@@ -324,16 +333,16 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     for (const glm::vec3& o : offs) free_back = std::min(free_back, tps_free_len(this, ph, tick_aabbs_, ns, shoulder + o, -fwd, back + kMargin, ground));
     const float want = std::max(0.0f, std::min(back, free_back - kMargin));
     // in at once (never through a wall), out gently
-    if (S.dist < 0.0f || want < S.dist) S.dist = want;
-    else S.dist += (want - S.dist) * ease(dt, 0.3f);
+    recover(S.dist, want, .30f);
     glm::vec3 cam = shoulder - fwd * S.dist;
     // A diagonal can intersect the corner between the three legs of the rig.
     const float reach = glm::distance(eye, cam);
     if (reach > 0.001f) {
         const auto axis = (cam - eye) / reach;
         const float safe = tps_free_len(this, ph, tick_aabbs_, ns, eye, axis, reach + kMargin, ground);
-        cam = eye + axis * glm::clamp(safe - kMargin, 0.f, reach);
-    }
+        const float fraction = glm::clamp((safe - kMargin) / reach, 0.f, 1.f);
+        cam = eye + axis * reach * recover(S.corner_room, fraction, .14f);
+    } else S.corner_room = 1.f;
     S.cam = cam;
     S.eye = eye;
     S.aim_point = tps_aim_point(this, ph, cam, fwd, eye, ground);
@@ -798,7 +807,7 @@ bool VulkanEngine::tps_draw_body(VkCommandBuffer cmd, const glm::mat4& vp) {
     TpsState& S = *tps_;
     // (the camera pulled in to the head by a wall: nothing drawn - it would be inside it)
     // (in a talk the film camera is the one that counts: people/talk.cpp - S.cam is its eye)
-    const float cam_d = talk_active() ? glm::distance(S.cam, S.eye) : S.dist;
+    const float cam_d = glm::distance(S.cam, S.eye);
     // (2026-12-10, agent "guns2": in a talk only a camera IN his head leaves the body out - engine/fp_body.h; at the bar a shot
     //  from close behind his shoulder, under 45 cm from his eye, drew no hero at all. And the HUD's "no viewmodel" setting is
     //  about the player's own view: a talk shows him from outside whatever it says.)

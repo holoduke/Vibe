@@ -19,6 +19,7 @@
 //                near them is one).
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 
 namespace vibe::game::wanted {
 
@@ -57,6 +58,23 @@ inline float dispatch_cost(float distance, float along, float speed, bool assign
 }
 
 inline int units_for(int stars) { return std::clamp(stars, 0, kMaxStars); }
+
+// Ground-plane offsets from the last confirmed report, in metres.
+struct SearchOffset { float x, z; };
+inline SearchOffset search_offset(float lost, int slot, int count) {
+    if (lost < kSearchAfter || count < 1) return {};
+    // Hold each destination long enough to reach it. Stagger the change so
+    // someone is still checking the inner ring while others move outward.
+    const int leg = int((lost - kSearchAfter + 0.65f * slot) / 8.f);
+    const float angle = 6.2831853f * float(slot) / float(count) + float(leg) * 1.04719755f;
+    const float radius = 8.f + 7.f * float((leg + slot) % 3);
+    return {radius * std::cos(angle), radius * std::sin(angle)};
+}
+
+inline float pursuit_lead(float range, float speed, bool visible) {
+    if (!visible || speed < 1.f || range <= 16.f) return 0.f;
+    return std::min({(range - 16.f) * .025f, 1.25f, 24.f / speed});
+}
 
 struct State {
     int   stars = 0;

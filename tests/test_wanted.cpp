@@ -790,3 +790,24 @@ TEST_CASE("Impact audio varies each material independently and filters distant h
     CHECK(farHit.cutoff < nearHit.cutoff);
     CHECK(b.pick(Water, 200, 1).sample == -1);
 }
+
+TEST_CASE("Patrols separate their search and stop leading when sight is lost", "[wanted]") {
+    namespace wt = vibe::game::wanted;
+    CHECK(wt::pursuit_lead(100, 25, false) == 0.f);
+    CHECK(wt::pursuit_lead(12, 25, true) == 0.f);
+    CHECK(wt::pursuit_lead(100, 40, true) * 40.f <= 24.01f);
+    CHECK(wt::pursuit_lead(55, 10, true) > 0.f);
+    CHECK(wt::search_offset(0, 0, 2).x == 0.f);
+    for (int n=1; n<=wt::kMaxStars; ++n) {
+        for (float t=wt::kSearchAfter; t<80.f; t+=.25f) {
+            for (int i=0; i<n; ++i) {
+                const auto a=wt::search_offset(t,i,n);
+                CHECK(std::hypot(a.x,a.z) <= 22.01f);
+                for (int j=0; j<i; ++j) {
+                    const auto b=wt::search_offset(t,j,n);
+                    CHECK(std::hypot(a.x-b.x,a.z-b.z)>5.f);
+                }
+            }
+        }
+    }
+}

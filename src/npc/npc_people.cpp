@@ -959,8 +959,11 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         a.walk_v=std::min(a.walk_v,std::max(0.f,progress/dt));
     }
     a.speed = a.walk_v;
-    a.pose = run>0.f && a.speed>2.f ? Pose::Run : Pose::Walk;
-    if (a.crowd && a.speed<.04f) a.pose=Pose::Stand;
+    // Hysteresis keeps a short yield from alternating stand/walk each tick.
+    const float stand = a.pose == Pose::Stand ? .095f : .035f;
+    const float jog = a.pose == Pose::Run ? 1.85f : 2.05f;
+    a.pose = run > 0.f && a.speed > jog ? Pose::Run : Pose::Walk;
+    if (a.crowd && a.speed < (a.civic.resident ? stand : .04f)) a.pose = Pose::Stand;
 }
 
 bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
@@ -2017,6 +2020,15 @@ glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     AvoidParams preference;
     if (casual) preference.preferred_side=a.mind.pass_side;
     glm::vec2 v = avoid_velocity(p, v_cur, v_des, kBody, v_max, nb, n, preference);
+    // The chosen path may be clear while the body still faces a person.
+    // Slow the target pace during the turn, keeping enough motion to pass.
+    if (casual && a.mind.cue.intent == social::Intent::Pass && a.civic.resident &&
+        a.walk_v > .4f && glm::dot(v_cur, v) < .9f*a.walk_v*glm::length(v)) {
+        const float safe = stride_limit(p, v_cur/a.walk_v, a.walk_v, kBody, nb, n);
+        const float speed = glm::length(v);
+        if (safe < a.walk_v && speed > .35f)
+            v *= std::min(1.f, std::max(.35f, safe)/speed);
+    }
     // A clear gap between people can still lead into a wall. Retry once
     // on the other side, then yield. No mesh checks for unobstructed paths.
     if (nav && a.wp_on && glm::distance(v,v_des)>.1f) {

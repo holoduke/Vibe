@@ -813,7 +813,9 @@ void VulkanEngine::wanted_tick(float dt) {
             std::vector<std::pair<float, int>> cand;
             for (const auto& u : pu) {
                 if (std::find(taken.begin(), taken.end(), u.id) != taken.end()) continue;
-                const bool ours = wanted_owns_unit(u.id);
+                const bool ours = std::any_of(W.units.begin(), W.units.end(), [&](const Unit& previous) {
+                    return previous.id == u.id && previous.who == t.id;
+                });
                 if (u.dead) continue;                           // (its driver or its officer shot: it hunts nobody - its place is another unit's, and it is let go below)
                 if (!ours && !u.able) continue;
                 const glm::vec3 delta = report - u.pos;
@@ -856,10 +858,22 @@ void VulkanEngine::wanted_tick(float dt) {
             const float lost = W.players[t->id].unseen;
             // Search different sectors on foot around the last report. Reacquisition
             // overrides these waypoints on the next dispatch update.
-            if (u->state == 2 && lost >= wt::kSearchAfter) {
-                const float sector = float(un.id) * 2.4f + std::floor(lost / 6.0f) * 1.57f;
-                const float radius = std::min(24.0f, 4.0f + lost);
-                feet += glm::vec3(std::cos(sector), 0.0f, std::sin(sector)) * radius;
+            const bool searching = lost >= wt::kSearchAfter;
+            if (u->state == 2 && searching) {
+                int slot = 0, count = 0;
+                for (const Unit& other : W.units) {
+                    if (other.who != un.who) continue;
+                    for (const auto& peer : pu) if (peer.id == other.id && peer.state == 2) {
+                        ++count;
+                        if (other.id < un.id) ++slot;
+                        break;
+                    }
+                }
+                const auto offset = wt::search_offset(lost, slot, count);
+                feet += glm::vec3(offset.x, 0.f, offset.z);
+            } else if (u->state < 2 && W.seen.count(t->id)) {
+                const glm::vec3 motion(t->vel.x, 0.f, t->vel.z);
+                feet += motion * wt::pursuit_lead(glm::distance(u->pos, feet), glm::length(motion), true);
             }
             switch (u->state) {
             case 0:
@@ -878,13 +892,14 @@ void VulkanEngine::wanted_tick(float dt) {
                 break;
             }
             case 2:
-                if (glm::distance(u->pos, feet) > std::max(kRecall, un.reach)) { npc_->police_release(un.id); un.sent = glm::vec3(1e9f); un.reach = kRecall; }
+                if (glm::distance(u->pos, W.report.at(t->id)) > std::max(kRecall, un.reach)) { npc_->police_release(un.id); un.sent = glm::vec3(1e9f); un.reach = kRecall; }
                 else {
                     // (below the level officers fire from he comes to arrest him: to npc/officer_duty.h kStopM, the last metres at a walk with the pistol on him)
                     bool walk = false;
                     for (size_t k = 0; k < npc_views_.size() && k < W.armed.size(); ++k)
                         if (npc_->officer_car(int(k)) == un.id) { walk = W.armed[k].duty.st == npc::duty::Do::Warn || W.armed[k].duty.st == npc::duty::Do::Arrest; break; }
-                    npc_->police_chase(un.id, feet, stars_of(un.who) >= wt::kOfficerFireStars ? 7.0f : npc::duty::kStopM, walk);
+                    const float stop = searching ? 1.5f : (stars_of(un.who) >= wt::kOfficerFireStars ? 7.0f : npc::duty::kStopM);
+                    npc_->police_chase(un.id, feet, stop, searching ? glm::distance(u->pos, feet) < 5.f : walk);
                 }
                 break;
             default: break;

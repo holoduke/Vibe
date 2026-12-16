@@ -413,3 +413,17 @@ TEST_CASE("nav: answers nobody picks up are dropped oldest first - the newest is
     REQUIRE(p.size() == 2);
     REQUIRE_FALSE(w.path_ready(ids.front(), p));                   // the oldest are gone
 }
+
+TEST_CASE("Crowd strides brake before contact without stopping a passing neighbour", "[avoid]") {
+    using namespace vibe::npc;
+    const glm::vec2 p(0), facing(1,0);
+    AvoidNb peer{{.7f,0.f},{0.f,0.f},.34f};
+    CHECK(stride_limit(p,facing,1.4f,.34f,&peer,1) < .1f);
+    peer.v = facing * 1.4f;
+    CHECK(stride_limit(p,facing,1.4f,.34f,&peer,1) == 1.4f);
+    peer.v = glm::vec2(0);
+    peer.p = glm::vec2(-.5f,0);
+    CHECK(stride_limit(p,facing,1.4f,.34f,&peer,1) == 1.4f);
+    peer.p = glm::vec2(.5f,.7f);
+    CHECK(stride_limit(p,facing,1.4f,.34f,&peer,1) == 1.4f);
+}

@@ -15,6 +15,7 @@ struct VulkanEngine::TpsState {
     glm::vec3 cam{0.0f};                  // where the camera is
     glm::vec3 eye{0.0f};                  // the player's own eye it was placed from
     float     dist = -1.0f;               // the camera's distance behind the shoulder, eased (-1: not yet placed)
+    float     shoulder_room = -1.f, corner_room = -1.f;
     float     side = 1.0f;                // +1 over the right shoulder, -1 over the left, eased between
     float     ads = 0.0f;                 // aiming down the sights, 0..1 eased: the camera comes in closer
     // where the crosshair is: the first thing the ray from the camera meets beyond the body
