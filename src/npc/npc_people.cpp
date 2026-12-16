@@ -1413,7 +1413,16 @@ void World::Impl::step_person(Agent& a, float dt) {
             return;
         }
         if (a.pose == Pose::Walk) { a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f; }
-        if (a.aside > 0.0f) return;
+        if (a.aside > 0.0f) {
+            // A spectator can look back while waiting clear of a passing car.
+            if (a.mood==Mood::Gather) {
+                if (const auto* b=body_of(a.body)) {
+                    const glm::vec2 to(b->pos.x-a.pos.x,b->pos.z-a.pos.z);
+                    if (glm::dot(to,to)>.01f) turn_to(a,yaw_of(to),dt);
+                }
+            }
+            return;
+        }
     }
     if (a.role == Officer) { step_officer(a, dt); return; }      // (THE POLICE ON A CALL)
     if (crowd_step(a, dt)) return;         // (THE CROWD has it: running, hiding, looking, standing round a body)

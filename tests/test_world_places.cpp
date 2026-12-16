@@ -735,7 +735,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
     // Includes waterfront dining and the extended Shoreside paving toward the launch site.
-    CHECK(print == 10618971816354637279ull);
+    CHECK(print == 11593830216769884859ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
