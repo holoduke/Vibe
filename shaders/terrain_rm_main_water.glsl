@@ -2636,10 +2636,13 @@
                     float lace = wt_sea_lace(wpos.xz - dr * 0.3, pxl);
                     float A    = clamp(f4 * (0.6 + 0.8 * tex) * 1.6 * mix(0.55, 1.0, smoothstep(5.0, 10.0, wt_W)), 0.0, 1.0);      // (a breeze breaks few crests)
                     // (a froth of small bubbles at the rim - a few pixels - so a cap's edge is frayed, not cut out)
-                    float fizz = noise2((wpos.xz - dr * 0.3) / max(pxl * 3.0, 0.05) + 3.7) - 0.5;
+                    // Keep bubbles attached to the drifting surface. Scaling world coordinates
+                    // by camera distance made the foam race across a crest as the player moved.
+                    float fizz = (noise2((wpos.xz - dr * 0.3) * 20.0 + 3.7) - 0.5)
+                               * (1.0 - smoothstep(0.012, 0.04, pxl));
                     fold_foam  = smoothstep(0.70 - 0.55 * A, 1.02 - 0.50 * A, lace + 0.22 * fizz) * smoothstep(0.08, 0.32, A) * 0.92;
                     far_foam   = cov > 1e-4 ? smoothstep(thr, thr + 0.08, tex) * smoothstep(0.35, 0.65, lace) * 0.7 : 0.0;
-                    fold_foam  = max(fold_foam * (1.0 - far_k), far_foam * far_k);
+                    fold_foam  = mix(fold_foam, far_foam, far_k);
                     vec2  wa = kWaterAxis, wc = vec2(-wa.y, wa.x);      // (2026-12-08: fixed axis - scene_ubo.glsl kWaterAxis)
                     vec2  q = vec2(dot(wpos.xz, wa), dot(wpos.xz, wc)) - vec2(dot(dr, wa), dot(dr, wc)) * 0.3;
                     // (the pixel across the wind: the mean of its size and its grazing stretch - the full stretch

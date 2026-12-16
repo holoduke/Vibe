@@ -854,7 +854,10 @@ float wt_sea_lace(vec2 p, float px) {
     float l = log2(max(px * 14.0, 0.35) / 0.35);
     float l0 = floor(l), f = l - l0;
     float s0 = 0.35 * exp2(l0);
-    return mix(wt_sea_lace_at(p / s0), wt_sea_lace_at(p / (2.0 * s0) + 31.7), f);
+    // A given octave must keep its phase when it changes from coarse to fine.
+    vec2 phase = vec2(31.7, 17.3);
+    return mix(wt_sea_lace_at(p / s0 + l0 * phase),
+               wt_sea_lace_at(p / (2.0 * s0) + (l0 + 1.0) * phase), f*f*(3.0-2.0*f));
 }
 // wt_windrows: the foam the wind draws out into long thin lines down the wind (windrows: what breaking
 // crests leave behind is gathered into lanes by the wind's rolls, stretches and dissolves). q = (metres

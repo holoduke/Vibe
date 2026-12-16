@@ -113,11 +113,15 @@ float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
                 vec2  g  = vec2(terrainM_lod(p.xz + vec2(1.0, 0.0), tl) - b0, terrainM_lod(p.xz + vec2(0.0, 1.0), tl) - b0);
                 SuAt  S  = su_at(p.y - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);
                 sk *= wt_surf_k(p.xz);      // (no surf, so no swash, on the river mouth's banks)
-                float dry = wl + 0.4 * su_h0(Ws) * sk;
+                // Sand retains water in pockets between waves. Keep the actual sheet edge
+                // tied to the simulation and break up only the damp mark left by retreat.
+                float pockets = tile_noise2(p.xz, 0.57, vec2(2.1, 5.3)) - 0.5;
+                float dry = wl + (0.4 + 0.12 * pockets) * su_h0(Ws) * sk;
                 line = max(line, max(wl + sk * max(S.edge, S.peak), dry));
                 float z = p.y - wl;
                 swash_edge = sk * max((1.0 - smoothstep(0.0, 0.03, abs(z - S.edge - 0.01))) * step(0.02, S.edge),
-                                      0.5 * S.film * (1.0 - smoothstep(0.0, 0.025, abs(z - S.peak))));
+                                      S.film * smoothstep(-0.26, 0.30, pockets) *
+                                      (1.0 - smoothstep(0.0, 0.032, abs(z - S.peak + pockets * 0.035))));
                 return sw_band(p.y, line, W, p.xz);
             }
             float R =0.12 + 0.48 * clamp(max(scene.water_wind.z, scene.water_sun.z) / 20.0, 0.0, 1.0);      // (the open sea's wind: environment.cpp sea_wind)
