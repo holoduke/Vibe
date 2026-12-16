@@ -31,11 +31,13 @@ stdout.txt
 # the original download archives, no reason to ship them in a repo)
 assets/**/*.zip
 
-# unused asset variants — engine only samples Color + NormalGL (see
-# texture loader). The other maps + DCC source files come bundled with
+# Extra maps and DCC source files come bundled with
 # the AmbientCG / Poly Haven download packs.
 assets/**/*_AmbientOcclusion*
 assets/**/*_Displacement*
+# World parallax textures read directly by the engine and release packer.
+!assets/tex/PaintedBricks001/PaintedBricks001_8K-JPG_Displacement.jpg
+!assets/tex/Tiles074/Tiles074_8K-JPG_Displacement.jpg
 assets/**/*_NormalDX*
 assets/**/*_Roughness*
 assets/**/*_TONEMAPPED*
