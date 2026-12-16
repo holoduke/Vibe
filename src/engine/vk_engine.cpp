@@ -24,6 +24,7 @@
 //   engine/mesh.cpp        — cube/cylinder/glTF mesh data → vertex/index VkBuffer
 //
 #include "engine/vk_engine.h"
+#include "game/showcase_camera.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/lafan_prep.h"
@@ -191,10 +192,10 @@ void VulkanEngine::init() {
     };
     log::info("VulkanEngine::init()");
     const bool player_boot = Window::player_launch || std::getenv("VIBE_TEST_FIRST_RUN");
-    first_run::fresh = player_boot && first_run::missing(kSettingsPath);
+    first_run::fresh = !showcase::active && player_boot && first_run::missing(kSettingsPath);
     first_run::story_pending = first_run::fresh && !std::getenv("VIBE_STORY");
 #ifdef _WIN32
-    first_run::title = player_boot && !std::getenv("VIBE_LOADER_VULKAN") &&
+    first_run::title = !showcase::active && player_boot && !std::getenv("VIBE_LOADER_VULKAN") &&
         !first_run::missing("assets/loader/haasnoot.bin");
 #endif
     if (first_run::fresh) log::info("[startup] fresh profile, using Gillis Haasnoot defaults");
@@ -351,6 +352,16 @@ void VulkanEngine::init() {
     mem_mark("textures");
     loader::note("Reading your settings");
     load_settings(); tm("load_settings");
+    if (showcase::active) {
+        rt_.tex_stream_budget_mb = std::min(rt_.tex_stream_budget_mb, 512);
+        // Stream the opening location before the autopilot takes over.
+        if (showcase::active == showcase::Drive) {
+            player_.position = {1575,43,680};
+            player_.yaw = 2.2f;
+            player_.pitch = -.29f;
+        }
+        log::infof("[demo] reel %d, %.0f seconds", int(showcase::active), double(showcase::runtime()));
+    }
     apply_vendor_upscaler_defaults();
     // Vendor defaults or migration can change the early choices.
     if (target_settings() != initial_targets ||
@@ -670,6 +681,13 @@ void VulkanEngine::run(const RunOptions& opts) {
         try {
         { CPU_SCOPE("poll-events"); window_->poll_events(); }
         in_frame_ = false;
+        if (showcase::child_running()) {
+            glfwWaitEventsTimeout(0.05);
+            last = std::chrono::steady_clock::now();
+            continue;
+        }
+        if (showcase::active && (glfwGetKey(window_->handle(), GLFW_KEY_ESCAPE) == GLFW_PRESS ||
+                                 showcase::elapsed >= showcase::runtime())) break;
         // (a window dragged to another size: not every driver reports the swapchain out of date - then the picture was
         //  stretched to the window. The window's own size is the truth; a minimised one - 0 x 0 - waits for a present to say so.)
         {
@@ -690,7 +708,8 @@ void VulkanEngine::run(const RunOptions& opts) {
             int fg_mult = dlss_fg_active() ? dlssg_frames_sent_ + 1 : 1;
             if (fsr3_->swapchain_active && fsr3_->fg_context_valid && rt_.fg_enabled && !fg_runtime_disabled_)
                 fg_mult = 2;   // FSR 3 frame generation: one generated frame per rendered one
-            pacer.set_period(frame_target * fg_mult);
+            // These timelines reuse frame cues authored at 60 Hz. Do not fast-forward on 144 Hz displays.
+            pacer.set_period(showcase::frame_cues() ? std::chrono::nanoseconds(16666667) : frame_target * fg_mult);
         }
         if (!headless) { CPU_SCOPE("pacer"); pacer.wait(); }
         { CPU_SCOPE("reflex"); sl_frame_begin(); }   // Streamline frame token, Reflex sleep, simulation-start marker
@@ -754,7 +773,7 @@ void VulkanEngine::run(const RunOptions& opts) {
         // (VIBE_TEST_REALTIME=1: the clock's time all the same - tests of what must be even in real
         //  time: the cars' motion, the network)
         static const bool kRealTime = std::getenv("VIBE_TEST_REALTIME") != nullptr;
-        if ((opts_.max_frames > 0 || !opts_.screenshot_path.empty()) && !kRealTime) {
+        if ((opts_.max_frames > 0 || !opts_.screenshot_path.empty() || showcase::frame_cues()) && !kRealTime) {
             frame_dt = 1.0f / 60.0f;
             // VIBE_SHOT_CLOCK=1: the clock that water, wind, clouds, lamps and effects read (glfwGetTime) goes by the fixed 60 Hz step as well -
             // a video capture, whose frames take long to write, then shows all of them at the game's own speed (tools/video/capture.sh)
@@ -827,6 +846,25 @@ void VulkanEngine::run(const RunOptions& opts) {
             video_rec::update(f6 && !f6_prev, f7 && !f7_prev, real_dt, rt_.video_fps, frame_number_, rt_.video_audio);
             f6_prev = f6; f7_prev = f7;
         }
+        if (showcase::active) {
+            in = InputFrame{};
+            if (frame_number_ == 0) {
+                rt_.time_of_day = showcase::active == showcase::Launch ? 18.9f : 16.3f;
+                game_.third_person = false;
+                fly_mode_ = false;
+                if (showcase::active == showcase::Action) {
+                    game_.weapons_enabled = true;
+                    player_.position = {1346,78,2335};
+                    player_.yaw = 3.14159f;
+                    player_.pitch = 0;
+                }
+            }
+            if (showcase::active == showcase::Flight) {
+                constexpr int views[] = {2,2,1,3,0,4,1,5,2};
+                pilot_cam_ = views[std::min(8,int(showcase::elapsed/6))];
+            }
+            if (showcase::active != showcase::Drive || frame_number_ > 90) showcase::elapsed += frame_dt;
+        }
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }
         talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
         { CPU_SCOPE("up-seat"); seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
@@ -854,6 +892,18 @@ void VulkanEngine::run(const RunOptions& opts) {
         { CPU_SCOPE("up-pilot-net"); pilot_net_send(frame_dt); }          // (... and the aircraft flown here: pilot.cpp)
 
         { CPU_SCOPE("up-story"); story_tick(frame_dt); }            // (story/story.cpp: the scene's clock, actors, cues and camera - before the upkeep: the ear and the streaming follow its camera)
+        if (showcase::active == showcase::Island || showcase::active == showcase::Rooms ||
+            showcase::active == showcase::Launch || showcase::active == showcase::Descent) {
+            auto view = showcase::camera(showcase::elapsed);
+            if (showcase::active == showcase::Launch && rocket_.stage == 2)
+                view.look = glm::vec3(rocket_.pos) + glm::vec3(0,12,0);
+            const auto aim = view.look - view.eye;
+            fly_mode_ = true;
+            player_.velocity = {};
+            player_.position = view.eye - (player_.eye_position() - player_.position);
+            player_.yaw = std::atan2(aim.x,-aim.z);
+            player_.pitch = std::atan2(aim.y,std::hypot(aim.x,aim.z));
+        }
         { CPU_SCOPE("up-upkeep"); loop_upkeep(in, frame_dt); }
         { CPU_SCOPE("up-talk"); talk_tick(frame_dt); }              // (people/talk.cpp: the dialogue, the film camera, the person talked to)
         hz_ms[0] = hz_mark(hz_t);

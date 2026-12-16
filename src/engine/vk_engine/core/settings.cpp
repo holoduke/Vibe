@@ -3,6 +3,7 @@
 // from RtSettings / GameSettings apply). Format is one `key = value` per
 // line; vec3 fields use space-separated triples.
 
+#include "game/showcase.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
@@ -276,6 +277,7 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     constexpr float kDebounceSec = 0.5f;
     // (the driver's compiled shaders go to disk as soon as a batch of background builds is done)
     if (vkpipe::take_batch_done()) pipeline_cache_checkpoint();
+    if (showcase::active) return;
     if (story_active()) return;        // (a story scene's light and look are not the player's settings: story/story.cpp gives his back at its end)
     // SETTINGS HOT RELOAD: the settings file edited while the game runs (by hand, by a script: a test
     // run's `sed` on its cfg) is read again - no restart for a tuning value. Looked at twice a second;
@@ -793,6 +795,7 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
 
 
 void VulkanEngine::save_settings() const {
+    if (showcase::active) return;
     // Test / capture runs (--frames, --screenshot, --autodemo, --scene,
     // VIBE_TEST_* hooks) pin or move the camera and tweak modes - never let
     // them overwrite the player's saved cfg (pose, toggles).

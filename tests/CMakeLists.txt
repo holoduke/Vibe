@@ -35,6 +35,7 @@ add_executable(vibe_tests
     test_pad_map.cpp
     test_aim_assist.cpp
     test_menu_nav.cpp
+    test_showcase.cpp
     test_dialog.cpp
     test_story.cpp
     test_scene_clear.cpp

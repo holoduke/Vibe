@@ -8,6 +8,7 @@
 //     for 48 bodies in all (kSkinCharacters), shared with the players and the fallen.
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
+#include "game/showcase.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/race_seat.h"
 #include "engine/vk_engine/state/airfield.h"
@@ -1203,7 +1204,7 @@ void VulkanEngine::npc_tick(float dt) {
         static const bool no_npc = std::getenv("VIBE_NO_NPC") != nullptr;
         if (!highway::ready() || station_pos_ == glm::vec3(0.0f) || no_npc) return;
         npc_ = std::make_unique<npc::World>();
-        npc_->configure_town(std::string(kSettingsPath)+".town",jobs::parallel_for,0);
+        npc_->configure_town(showcase::active ? std::string{} : std::string(kSettingsPath)+".town",jobs::parallel_for,0);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
         // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
         // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.

@@ -10,6 +10,96 @@
 #include <exception>
 #include <string>
 #include <typeinfo>
+#include "game/showcase.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace vibe::showcase {
+#ifdef _WIN32
+static HANDLE child = nullptr;
+#endif
+bool child_running() {
+#ifdef _WIN32
+    if (child) {
+        if (WaitForSingleObject(child, 0) == WAIT_TIMEOUT) return true;
+        DWORD code = 1;
+        GetExitCodeProcess(child, &code);
+        launch_failed = code != 0;
+        CloseHandle(child);
+        child = nullptr;
+    }
+#endif
+    return false;
+}
+bool play(const Choice& choice) {
+#ifdef _WIN32
+    if (child_running() || active != Off) return false;
+    wchar_t exe[32768];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, 32768);
+    if (!n || n >= 32768) return false;
+    std::wstring cmd = L"vibe.exe --demo ";
+    for (const char* p = choice.key; *p; ++p) cmd += wchar_t(*p);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return false;
+    CloseHandle(process.hThread);
+    child = process.hProcess;
+    return true;
+#else
+    (void)choice;
+    return false;
+#endif
+}
+
+// Only the new process receives capture controls. No script is run in the player's world.
+static void configure() {
+    auto set = [](const char* k, const char* v) {
+#ifdef _WIN32
+        _putenv_s(k,v);
+#else
+        setenv(k,v,1);
+#endif
+    };
+    set("VIBE_NO_NET","1");
+    set("VIBE_NO_REGIONS","1");
+    set("VIBE_SHOT_NO_HUD","1");
+    set("VIBE_TEST_MENU","");
+    set("VIBE_TEST_TPS","0");
+    if (active != Action) set("VIBE_SHOT_NO_BODY","1");
+    switch (active) {
+    case Drive:
+        set("VIBE_TEST_JEEP","0.7,9");
+        set("VIBE_TEST_DRIVE",drives[0].route);
+        set("VIBE_TEST_JEEP_VIEW","0");
+        set("VIBE_NO_NPC","1");
+        break;
+    case Impact:
+        set("VIBE_TEST_JEEP","0,0");
+        set("VIBE_TEST_JEEP_AT","250,-330,-1.5708");
+        set("VIBE_TEST_JEEP_VIEW","0");
+        set("VIBE_TEST_CAR_SLAM","340,36,4,0.28");
+        set("VIBE_TEST_CAR_DROP","740,6");
+        set("VIBE_TEST_JEEP_DRONE","0:2.4,-.17,10,1.3;320:1.55,-.13,11,1;500:1.1,-.38,15,1.5;740:2,-.44,15,1.4;1100:3.3,-.17,8,1");
+        break;
+    case Action:
+        set("VIBE_TEST_WEAPON","0");
+        set("VIBE_TEST_PLAY","160:F,-2;260:-;320:RF,3;410:-;485:T;510:W;590:RF,-3;710:-;760:F,3;870:-");
+        break;
+    case Flight:
+        set("VIBE_TEST_PILOT","150,1");
+        set("VIBE_TEST_PILOT_CAM","2");
+        set("VIBE_TEST_PILOT_ROLL","2230,0.45,70");
+        break;
+    case Launch:
+        set("VIBE_TEST_ROCKET","1");
+        set("VIBE_TEST_TOD_JUMP","1:18.9");
+        break;
+    default: break;
+    }
+}
+} // namespace vibe::showcase
 
 namespace {
 
@@ -28,7 +118,11 @@ bool parse_args(int argc, char** argv, Args& out) {
             }
             return argv[++i];
         };
-        if (a == "--frames") {
+        if (a == "--demo") {
+            const char* v = next("--demo");
+            if (!v || !(vibe::showcase::active = vibe::showcase::find(v))) return false;
+            out.log_path = "vibe-demo.log";
+        } else if (a == "--frames") {
             const char* v = next("--frames"); if (!v) return false;
             out.opts.max_frames = std::atoi(v);
         } else if (a == "--screenshot") {
@@ -79,6 +173,7 @@ bool parse_args(int argc, char** argv, Args& out) {
 int main(int argc, char** argv) {
     Args args{};
     if (!parse_args(argc, argv, args)) return 2;
+    if (vibe::showcase::active) vibe::showcase::configure();
     if (std::getenv("VIBE_ANIMLAB")) vibe::animlab_preset_env();      // VIBE_ANIMLAB=1 | all | <scenario>,...: start in the animation lab (as --animlab; docs/animation/animlab.md), with names running those scenarios
 
     vibe::log::open(args.log_path);

@@ -21,6 +21,7 @@
 //
 // Drawn through the static-mesh path (CastleMeshGpu with a transform), so it is lit, shadowed
 // and ray traced like everything else. Home's chart only (the course lies within it).
+#include "game/showcase.h"
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
 #include "game/mesh_pack.h"
@@ -1970,6 +1971,18 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         log::infof("[jeep] test: use -> %d; driving %d, %zu cars; spawned %d, the eye (%.1f, %.1f, %.1f), the car at (%.1f, %.1f, %.1f)", int(used), int(jeep_->driving), jeep_all_.size(), int(jeep_->spawned),
                    double(player_.eye_position().x), double(player_.eye_position().y), double(player_.eye_position().z), double(jeep_->st.body[3].x), double(jeep_->st.body[3].y), double(jeep_->st.body[3].z));
     }
+    // Film cuts change the simulated vehicle using the same handoff as entering a parked car.
+    if (showcase::active == showcase::Drive && jeep_->posed) {
+        const auto index = size_t(showcase::drives[showcase::leg()].car);
+        if (index < jeep_all_.size() && jeep_ != jeep_all_[index]) {
+            if (jeep_->patch_busy && jeep_->patch_job.valid()) jeep_->patch_job.wait();
+            jeep_->patch_busy = jeep_->driving = false;
+            physics_->vehicle_remove();
+            jeep_->spawned = false;
+            jeep_ = jeep_all_[index];
+            jeep_->cam_init = false;
+        }
+    }
     JeepState& J = *jeep_;
     if (!J.posed) {
         // Parked outside the pavilion: on the concrete in front of its terrace, in a row.
@@ -2143,6 +2156,15 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             static float worst_off = 0.0f, dy_min = 1e9f, dy_max = -1e9f;
             static float jolt = 0.0f, vy_prev = 0.0f; static glm::vec3 jolt_at(0.0f);      // (the worst change of the body's vertical speed from one frame to the next: a bump)
             static const bool lines_only = drv_all && std::string(drv_all).rfind("line:", 0) == 0 && std::string(drv_all).find("+R") == std::string::npos && std::string(drv_all).find("+h") == std::string::npos;
+            static int film_leg = -1;
+            if (showcase::active == showcase::Drive && film_leg != showcase::leg()) {
+                film_leg = showcase::leg();
+                drv_list = showcase::drives[film_leg].route;
+                route.clear();
+                placed = done = false;
+                J.cam_init = false;
+                log::infof("[demo] leg %d, %s, %s", film_leg, J.dir.c_str(), drv_list.c_str());
+            }
             if (drv_all && (npc_ || lines_only) && route.empty() && !done) {
                 if (drv_list.empty()) done = true;
                 else {
@@ -3172,6 +3194,13 @@ void VulkanEngine::jeep_after_sim(float dt) {
             if (*drone == 'w') orbit_fixed = 1;
         }
     }
+    if (showcase::active == showcase::Drive) {
+        const auto view = showcase::angle();
+        J.orbit_yaw = view.yaw;
+        J.orbit_pitch = view.pitch - kPitch;
+        J.cam_dist = view.radius;
+        drone_h = view.pivot;
+    }
     player_.yaw = (orbit_fixed ? 0.0f : J.cam_yaw) + J.orbit_yaw;
     player_.pitch = kPitch + J.orbit_pitch;
     last_yaw = player_.yaw; last_pitch = player_.pitch;
@@ -3187,7 +3216,7 @@ void VulkanEngine::jeep_after_sim(float dt) {
     for (const auto& b : J.boxes) { half_len = std::max(half_len, std::abs(b.center.z) + b.half_extents.z); top = std::max(top, b.center.y + b.half_extents.y); }
     const float big = glm::clamp(1.0f + std::max(0.0f, half_len - 2.4f) * 0.9f, 1.0f, 3.0f);      // (cars to 2.4 m half length as before; the truck, 3.3 m, 1.8 x: 8.3 m back)
     const float lift = std::max(0.0f, top - 1.9f) * 0.9f;
-    if (!std::getenv("VIBE_TEST_JEEP_ORBIT") && !drone) J.cam_dist += (kDist[vm] * big + 0.7f * J.boost_k - J.cam_dist) * std::min(1.0f, dt * 6.0f);      // (the boost: the view falls back 0.7 m as it comes in - 2026-12-03)
+    if (!std::getenv("VIBE_TEST_JEEP_ORBIT") && !drone && showcase::active != showcase::Drive) J.cam_dist += (kDist[vm] * big + 0.7f * J.boost_k - J.cam_dist) * std::min(1.0f, dt * 6.0f);      // (the boost: the view falls back 0.7 m as it comes in - 2026-12-03)
     J.cam_h += (kHigh[vm] + lift - J.cam_h) * std::min(1.0f, dt * 6.0f);
     if (drone_h >= 0.0f) J.cam_h = drone_h;
     const float dist = J.cam_dist + std::min(speed * 0.03f, 1.2f) + 0.9f * J.cam_tumble;      // (it drops back a little at speed, and while it tumbles)
