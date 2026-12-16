@@ -19,6 +19,7 @@
 // silhouettes around their edges).
 
 #include "engine/vk_engine.h"
+#include <span>
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/airfield.h"
@@ -678,8 +679,13 @@ struct RibbonBuilder {
     glm::vec3 eye{0.0f};
     // Camera-facing strip through `p` with per-point half-width, alpha
     // and tint. uv = (alpha, -1..+1 across).
-    void strip(const std::vector<glm::vec3>& p, const std::vector<float>& w,
-               const std::vector<float>& a, const glm::vec3& tint) {
+    // Inline keyframes stay on the stack, including the many two-point trails.
+    template<size_t N>
+    void strip(const glm::vec3 (&p)[N], const float (&w)[N], const float (&a)[N], const glm::vec3& tint) {
+        strip(std::span<const glm::vec3>(p),std::span<const float>(w),std::span<const float>(a),tint);
+    }
+    void strip(std::span<const glm::vec3> p, std::span<const float> w,
+               std::span<const float> a, const glm::vec3& tint) {
         const size_t n = p.size();
         if (n < 2) return;
         static thread_local std::vector<glm::vec3> side;   // reused scratch (no per-strip alloc)
@@ -972,17 +978,21 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 const float flown_t = glm::dot(head - barrel, dir);
                 const float tl = std::min(slen, flown_t - 1.0f);
                 if (tl < 0.05f) continue;
-                const glm::vec3 t0 = head - dir * tl, t1 = head - dir * (tl * 0.3f);
-                auto thin = [&](glm::vec3 p, float w_m, float px) {      // (world width, at least `px` pixels for visibility, never over 2.5)
-                    const float pxw = glm::distance(p, eye) * px_ang;
-                    return std::min(std::max(w_m, pxw * px), pxw * 2.5f);
-                };
-                auto fade_near = [&](glm::vec3 p) { return glm::smoothstep(2.0f, 4.0f, glm::distance(p, barrel)); };
-                const glm::vec3 kTr(1.0f, 0.42f, 0.14f);      // (orange-red burning compound)
-                const float dfar = glm::distance(head, eye);
-                const float dist_k = 1.0f / (1.0f + dfar / 250.0f);      // (fainter far off)
-                glow.strip({ t0, t1, head }, { thin(t0, 0.003f, 0.5f), thin(t1, 0.006f, 0.8f), thin(head, 0.008f, 0.9f) },
-                           { 0.0f, 0.55f * fade_near(t1) * pr.tracer_k * dist_k, 1.1f * fade_near(head) * pr.tracer_k * dist_k }, kTr);
+                // A velocity-aligned ribbon. Fade both ends, peaking just behind
+                // the tip. End-on views get a small glint instead of a broad dash.
+                const glm::vec3 tail=head-dir*tl, mid=head-dir*(tl*.42f), tip=head-dir*(tl*.085f);
+                const float distance=std::max(glm::distance(head,eye),.01f);
+                const float px=std::max(distance*px_ang,1e-6f);
+                const float projected=glm::length(glm::cross(dir,eye-head))*tl/(distance*px);
+                const float side=glm::smoothstep(.6f,4.f,projected);
+                const float k=pr.tracer_k*glm::smoothstep(2.f,4.f,flown_t)/(1.f+distance/250.f);
+                const float width=glm::clamp(.005f,px*.62f,px*1.1f);
+                const glm::vec3 tint(1.f,.63f,.28f);
+                if (side>0.f)
+                    glow.strip({tail,mid,tip,head},{.15f*width,.68f*width,width,.25f*width},
+                               {0.f,.31f*k*side,1.08f*k*side,0.f},tint);
+                if (side<1.f)
+                    flash.billboard(head,px*1.28f,cam_right,cam_up,tint*(.48f*k*(1.f-side)));
                 continue;
             }
             const float want = glm::clamp(vl * 0.011f, 1.2f, 26.0f) * (pr.half_length / kProjectileHalf);

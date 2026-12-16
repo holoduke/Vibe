@@ -807,6 +807,8 @@ private:
     void traversal_layer(const CharacterAnimationInput& in, float dt);
     glm::vec3 hand_plant_[2]{};
     bool planted_[2]{};
+    glm::vec3 climb_sole_[2]{};
+    bool sole_planted_[2]{};
     game::TraversalPose travel_{};
     float travel_blend_ = 0.f;
     float motion_time_[2]{}, motion_weight_[2]{}, moving_blend_ = 0.f;

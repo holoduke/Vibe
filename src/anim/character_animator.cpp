@@ -3,6 +3,7 @@
 #include "anim/arm_swivel.h"
 #include "anim/pace_sync.h"
 #include "anim/sole_contact.h"
+#include "anim/climb_contact.h"
 #include "anim/shoulder_girdle.h"
 
 #include "game/player.h"
@@ -228,6 +229,7 @@ void CharacterAnimator::reset() {
     fp_sprint_ = fp_sprint_v_ = fp_air_ = fp_air_v_ = 0.0f; fp_land_ = fp_land_v_ = 0.0f; fp_init_ = false; cam_bob_ = cam_bob_v_ = glm::vec4(0.0f); cam_contact_[0] = cam_contact_[1] = false;
     recoil_t_ = 0.0f; reload_t_ = -1.0f; reload_w_ = 0.0f; equip_t_ = 1.0f;
     travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
+    sole_planted_[0] = sole_planted_[1] = false;
     aim_clip_t_ = 0.f;
     for (int i=0; i<2; ++i) motion_time_[i] = motion_weight_[i] = 0.f;
     aim_velocity_ = 0.f; aim_w_ = 1.0f; since_shot_ = 1e9f; carry_w_ = 0.0f;
@@ -338,8 +340,10 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
     const auto& rt = *set_.runtime;
     const auto& rig = rt.rig();
     const bool active = request.move != Traverse::None && set_.traversal[int(request.move)] >= 0;
-    if (request.move != Traverse::Climb || in.teleported || in.lod != 0 || !in.ground_height)
+    if (request.move != Traverse::Climb || in.teleported || in.lod != 0 || !in.ground_height) {
         planted_[0] = planted_[1] = false;
+        sole_planted_[0] = sole_planted_[1] = false;
+    }
     if (active) {
         if (travel_.move != request.move && !(travel_.move == Traverse::Fall && request.move == Traverse::Recover))
             travel_blend_ = 0.f;
@@ -400,7 +404,21 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
             const float lateral = side ? 1.f : -1.f;
             const glm::vec3 pole(.15f*lateral,0,-1);
             glm::vec3 ankle(.14f*lateral,0,-.29f + game::Traversal::stride_length*(stride-smooth01(swing)));
-            ankle.y = std::clamp(ground_at(in,ankle),-.35f,.48f) + .13f + .09f*std::sin(kPi*swing);
+            // The cycle is rate limited. Hold a stance foot at touchdown even if
+            // the body accelerates or turns, then release into the swing.
+            const float floor = ground_at(in,ankle);
+            ankle.y = std::clamp(floor,-.35f,.48f) + .13f + .09f*std::sin(kPi*swing);
+            if (stride < .4f && !sole_planted_[side] && floor>=-.35f && floor<=.48f) {
+                climb_sole_[side] = in.position + model_to_world_vec(ankle,in.facing_yaw);
+                sole_planted_[side] = true;
+            }
+            if (sole_planted_[side]) {
+                const auto held = world_to_model_vec(climb_sole_[side]-in.position,in.facing_yaw);
+                const float drift = glm::length(held-ankle);
+                const float hold = (1.f-smooth01(swing/.22f))*(1.f-smooth01((drift-.10f)/.16f));
+                if (hold<=0.f) sole_planted_[side]=false;
+                else ankle=glm::mix(ankle,held,hold);
+            }
             const auto up = pose_[thigh].r, lo = pose_[knee].r, ft = pose_[foot].r;
             fit_limb(thigh,knee,foot,ankle,&pole,false,.08f);
             pose_[thigh].r = glm::slerp(up,pose_[thigh].r,w);
@@ -408,7 +426,7 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
             pose_[foot].r = glm::slerp(ft,pose_[foot].r,w);
             if (w > .5f) {
                 dbg_.contact[side] = stride < .4f;
-                dbg_.locked[side] = false;
+                dbg_.locked[side] = sole_planted_[side] && stride < .4f;
                 dbg_.foot_target[side] = ankle;
             }
         }
@@ -422,13 +440,13 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
         const float sign = side ? 1.f : -1.f;
         glm::vec3 target(sign*.26f, 0, climb ? -.94f : -.44f);
         if (!climb || !planted_[side]) {
-            target.y = ground_at(in, target) + .065f;
-            if (climb && target.y > 1.38f) {
-                target.z *= std::max(.55f,1.30f/target.y);
-                target.y = ground_at(in,target) + .065f;
-            }
-            if (target.y < -.15f || target.y > 1.55f || (climb && target.y < .28f)) continue;
-            if (climb) {
+            if (!climb) {
+                target.y = ground_at(in,target)+.065f;
+                if (target.y<-.15f || target.y>1.55f) continue;
+            } else {
+                const glm::vec3 shoulder(model_[arm][3]), joint(model_[elbow][3]), palm(model_[hand][3]);
+                const float reach=glm::length(joint-shoulder)+glm::length(palm-joint);
+                if (!climb_grip(target,shoulder,reach,[&](glm::vec3 p){ return ground_at(in,p); })) continue;
                 hand_plant_[side] = in.position + model_to_world_vec(target, in.facing_yaw);
                 planted_[side] = true;
             }

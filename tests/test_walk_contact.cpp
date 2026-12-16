@@ -1,4 +1,5 @@
 #include "anim/sole_contact.h"
+#include "anim/climb_contact.h"
 #include "game/slope_contact.h"
 #include "anim/walk_contact.h"
 #include "anim/posture.h"
@@ -94,4 +95,24 @@ TEST_CASE("ankles follow continuous ramps but stay level over a stair edge", "[m
     int samples = 0;
     CHECK(sole_tilt(.01f, .02f, .16f, .5f, [&]{ ++samples; return 0.f; }) > 0.f);
     CHECK(samples == 0);
+}
+
+TEST_CASE("Climb grips stay on supported terrain within reach", "[movement][climb]") {
+    for (float side : {-1.f,1.f}) {
+        glm::vec3 shoulder(.2f*side,1.12f,-.5f);
+        glm::vec3 p(.26f*side,0,-.94f);
+        int reads=0;
+        REQUIRE(vibe::anim::climb_grip(p,shoulder,.73f,[&](glm::vec3 v){++reads; return -v.z;}));
+        CHECK(reads==3);
+        CHECK(std::abs(p.y-1.005f)<.001f);
+        // A spike directly under the palm, but no support across its width.
+        auto ledge=[](glm::vec3 v) {
+            return v.z<-.91f && std::abs(std::abs(v.x)-.26f)<.02f ? 1.15f : .91f;
+        };
+        REQUIRE(vibe::anim::climb_grip(p,shoulder,.73f,ledge));
+        CHECK(p.z>-.91f);
+        CHECK(std::abs(p.y-.975f)<.001f);
+        CHECK_FALSE(vibe::anim::climb_grip(p,shoulder,.73f,[](glm::vec3){return 3.f;}));
+        CHECK_FALSE(vibe::anim::climb_grip(p,shoulder,.73f,[](glm::vec3){return -2.f;}));
+    }
 }
