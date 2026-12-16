@@ -48,3 +48,22 @@ TEST_CASE("AR ranks centred candidates and bounds visibility queries", "[hud][ar
     scan.consider({0,0,.8f},1,-1,0);
     CHECK(scan.targets[0].person==1);
 }
+
+#include "engine/harbor_crane.h"
+TEST_CASE("Port shuttles keep their loads attached and reset without jumping", "[place][harbor]") {
+    using namespace harbor_crane;
+    for (int n=0;n<3600;++n) {
+        const float t=float(n);
+        const auto lift=shuttle(Part::LiftA,t), cargo=shuttle(Part::PalletA,t);
+        REQUIRE(lift.south==cargo.south);
+        REQUIRE(cargo.south>=-50.f);
+        REQUIRE(cargo.south<=0.f);
+        if (cargo.south<0.f && cargo.south>-50.f) REQUIRE(cargo.up==.54f);
+        const auto ship=shuttle(Part::Feeder,t);
+        REQUIRE(ship.east>=0.f);
+        REQUIRE(ship.east<=420.f);
+        REQUIRE(std::abs(ship.east-shuttle(Part::Feeder,t+1).east)<5.5f);
+    }
+    REQUIRE(shuttle(Part::Feeder,150).east==0.f);
+    REQUIRE(shuttle(Part::LiftB,0).south==0.f);
+}

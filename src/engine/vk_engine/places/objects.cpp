@@ -406,11 +406,13 @@ void VulkanEngine::objects_poll() {
                             const size_t a = size_t(mz*kGrassMaskDim + mx)*2;
                             if (a >= mask->size() || (*mask)[a] < 60) return;
                         }
+                        // Same two dry-clay octaves as grc_dry in ground_relief_cells.glsl.
+                        if (gcell::noise(px,pz,.09f,13,13)*.7f + gcell::noise(px,pz,.31f,5,5)*.3f > .73f) return;
                         const float gy = ground(px,pz);
                         low = std::min(low,gy); high = std::max(high,gy);
-                        if (high - low > .30f) return;
+                        if (high - low > .22f) return;
                     }
-                    const float y = std::min(h - .025f, low + .365f - bed.top * scale);
+                    const float y = std::min(h - .046f, low + .365f - bed.top * scale);
                     if (y + bed.top * scale < high + .035f) return;
                     out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
                     if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);

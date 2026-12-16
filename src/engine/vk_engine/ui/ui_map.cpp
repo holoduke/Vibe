@@ -653,6 +653,11 @@ void draw_lines(ImDrawList* dl, const std::vector<glm::vec2>& pts, glm::vec4 box
 // ---------------------------------------------------------------------------------------------------------------
 // OPEN / CLOSE, the keys
 // ---------------------------------------------------------------------------------------------------------------
+bool ar_destination(glm::vec2& point) {
+    point=g_map.wp;
+    return g_map.wp_on;
+}
+
 bool VulkanEngine::map_is_open() const { return g_map.open; }
 
 void VulkanEngine::map_set_open(bool on) {

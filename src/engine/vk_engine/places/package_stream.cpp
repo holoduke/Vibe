@@ -1197,6 +1197,12 @@ void VulkanEngine::pkg_stream_poll() {
                     T.building.push_back({ one[0], mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(one[0].emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
                     if (pk.id == "harbor" && M.name == "main") {
                         auto& rig = T.building.back().rig;
+                        using Rig = harbor_crane::Part;
+                        if (it.set == "lift0") rig=Rig::LiftA;
+                        if (it.set == "lift1") rig=Rig::LiftB;
+                        if (it.set == "pallet0") rig=Rig::PalletA;
+                        if (it.set == "pallet1") rig=Rig::PalletB;
+                        if (it.set == "feeder") rig=Rig::Feeder;
                         if (it.set == "trolley") rig = harbor_crane::Part::Trolley;
                         if (it.set == "hoist") rig = harbor_crane::Part::Hoist;
                         if (it.set == "freight") rig = harbor_crane::Part::Freight;
@@ -1246,6 +1252,10 @@ void VulkanEngine::pkg_stream_poll() {
                     const float scale = part.rig == Rig::Hoist ? harbor_crane::cable_scale(pose) : 1.f;
                     const float up = part.rig == Rig::Freight ? pose.lift : 18.f * (1.f - scale);
                     auto xf = glm::translate(P.X, glm::vec3(pose.travel, up, 0.f));
+                    if (part.rig >= Rig::LiftA) {
+                        const auto d=harbor_crane::shuttle(part.rig,anim_time_);
+                        xf=glm::translate(P.X,glm::vec3(d.east,d.up,d.south));
+                    }
                     xf[1] *= scale;
                     const auto prev = part.g.xf;
                     PackageStreamState::place_part(part.g, xf, xf, part.lmin, part.lmax);

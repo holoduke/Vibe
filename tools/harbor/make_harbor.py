@@ -330,6 +330,60 @@ for y,m in ((-55,'red'),(-34,'blue')):
         for x in (-5.85,6.12): tube('iron',(x,0,1.13),(1,0,12.5),.027)
         for x in (-5,4): rope('deck',sag((x,-1.4,1.22),(x,-3.52,2.85),.26),.036)
 
+# Electric pallet shuttles in two dedicated lanes. The split between
+# chassis and carriage lets the pallet settle before each reversal.
+for lane,x in enumerate((2,15)):
+    for s in (-1,1):
+        a=x+1.65*s
+        box('yellow',(a-.06,16,.012),(a+.06,76,.02))
+        for y in range(16,77,5):
+            solid('yellow',(a-.09,y-.09,0),(a+.09,y+.09,1))
+            box('iron',(a-.1,y-.1,.72),(a+.1,y+.1,.87))
+        solid('steel',(a-.06,16,.51),(a+.06,76,.64))
+    with at(x,20):
+        with zone('lift'+str(lane)):
+            box('yellow',(-.81,-1.34,.34),(.81,1.08,1.05))
+            box('iron',(-.74,-1.4,.53),(.74,-1.31,.86))
+            box('window',(-.62,-.91,1),(.62,.55,2.25))
+            for s in (-1,1):
+                for y in (-.88,.51):
+                    box('iron',(s*.64-.045,y-.045,.92),(s*.64+.045,y+.045,2.34))
+                for y in (-.83,.77):
+                    tube('rubber',(s*.61,y,.37),(s*.93,y,.37),.37,seg=22)
+                    tube('steel',(s*.93,y,.37),(s*.95,y,.37),.21,seg=18)
+                box('steel',(s*.54-.054,1,.12),(s*.54+.054,1.14,2.89))
+                box('light',(s*.61,.54,1.91),(s*.78,.62,2.08))
+            box('yellow',(-.76,-1,2.26),(.76,.7,2.39))
+            tube('signalred',(0,-.8,2.39),(0,-.8,2.58),.097)
+        with zone('pallet'+str(lane)):
+            for s in (-1,1):
+                box('iron',(s*.39-.08,1.07,.08),(s*.39+.08,2.65,.17))
+                box('iron',(s*.39-.08,1.08,.12),(s*.39+.08,1.17,.92))
+            for j in range(6):
+                box('deck',(-.73,1.22+j*.24,.17),(.73,1.43+j*.24,.27))
+            box('ivory',(-.68,1.25,.27),(.68,2.6,1.35))
+            for s in (-1,1):
+                box('blue',(s*.48-.04,1.24,.26),(s*.48+.04,2.61,1.36))
+
+# Shallow-draft feeder runs bow first through the breakwater opening.
+with zone('feeder'), at(84,10,0,90):
+    hull=[(-5,-19),(5,-19),(5,13),(3,17),(0,20),(-3,17),(-5,13)]
+    for i,(x,y) in enumerate(hull):
+        a,b=hull[i-1]
+        quad('hull',(a,b,-6),(x,y,-6),(x,y,.9),(a,b,.9))
+        tri('deckplate',(0,0,.9),(a,b,.9),(x,y,.9))
+        tube('ivory',(a,b,.93),(x,y,.93),.13)
+    for x in (-2.62,0,2.62):
+        for j,y in enumerate((-4,8)): container(x,y,.91,paint[(int(x)+j)%4],moving=True)
+    box('ivory',(-4,-18,.9),(4,-11,5.1))
+    box('window',(-4.2,-18.22,5.1),(4.2,-10.78,6.6))
+    box('ivory',(-4.5,-18.5,6.6),(4.5,-10.5,6.94))
+    tube('iron',(0,-14,6.9),(0,-14,11),.14)
+    tube('light',(0,-14,11),(0,-14,11.31),.22)
+    for s in (-1,1):
+        tube('iron',(s*2.7,-17,6.9),(s*2.7,-17,8.3),.55)
+        tube('signalgreen' if s>0 else 'signalred',(s*4,-11,6.95),(s*4,-11,7.3),.19)
+    letters('COVE',0,-18.04,3.54,1.05)
 # Explicit walkable deck and collision sidecar in game coordinates.
 print(write_mesh(str(out/'harbor.mesh')),'triangles')
 with (out/'harbor.col').open('w',newline='\n') as f:

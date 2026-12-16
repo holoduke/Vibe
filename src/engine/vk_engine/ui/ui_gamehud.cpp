@@ -33,6 +33,7 @@
 
 namespace vibe {
 
+bool ar_destination(glm::vec2& point);
 long long& player_cash();      // (race_game.cpp: the one wallet)
 void wanted_local(int& stars, bool& searching, uint32_t self, bool authority);      // (wanted_world.cpp)
 struct CustodyHud { float black = 0.0f, dim = 0.0f; std::string title, clock, prompt, line; };
@@ -135,7 +136,7 @@ void VulkanEngine::draw_game_hud() {
                     scan.consider(v.pos+glm::vec3(0,v.pose==npc::Pose::Sit ? .63f : 1.15f,0),-1,int(i),v.speed);
                 else if (v.kind==npc::Kind::Car)
                     scan.consider(v.pos+glm::vec3(0,.84f,0),(v.style & npc::kCarBus) ? int(npc::kBus) : (v.style & npc::kCarPolice) ? npc::kPoliceCar : npc::car_show_kind(v.look),
-                                  -1,v.speed,(v.style & npc::kCarPolice)!=0);
+                                  -1,v.speed,(v.style & npc::kCarPolice)!=0,-1,int(v.id));
             }
             for (const auto* c:jeep_all_) {
                 if (!c || !c->posed || (c==jeep_ && jeep_driving())) continue;
@@ -148,7 +149,7 @@ void VulkanEngine::draw_game_hud() {
                 const bool low=model==npc::kRoadster || model==npc::kSportsCar;
                 const auto point=scan.car_point(c->st.body,{0,c->wheel_pos[0].y+(low ? .38f : .65f),(z0+z1)*.5f},
                                                 {hx*.8f,low ? .31f : .68f,(z1-z0)*.39f});
-                scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar);
+                scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar,-1,c->net_mine ? -2 : c->net_owner ? -3 : -1);
             }
             ar_parked(scan);
             for (size_t i=0;i<std::size(arhud::sites);++i)
@@ -163,12 +164,24 @@ void VulkanEngine::draw_game_hud() {
                 else if (t.place>=0) {
                     const auto& site=arhud::sites[t.place];
                     data={"PLACE",site.name,site.category,site.detail,"Island directory"};
-                } else data=arhud::vehicle(t);
+                } else {
+                    data=arhud::vehicle(t);
+                    if (t.vehicle_id>=0 && !t.patrol && t.model!=npc::kBus) {
+                        for (const auto& rider:npc_views_) {
+                            if (rider.kind!=npc::Kind::Person || !rider.hidden || rider.car!=t.vehicle_id || rider.seat!=0) continue;
+                            data.third="Driver   "+arhud::resident(rider).title;
+                            break;
+                        }
+                    }
+                }
                 const auto q=last_view_proj_*glm::vec4(t.point,1);
                 anchor={(q.x/q.w*.5f+.5f)*W,(q.y/q.w*.5f+.5f)*H};
                 distance=t.distance;
                 break;
             }
+            glm::vec2 destination;
+            if (ar_destination(destination))
+                arhud::waypoint(dl,fs,W,H,scan,destination);
             arhud::draw(dl,fs,fb,W,H,distance>0 ? &data : nullptr,anchor,distance,now);
         }
     }

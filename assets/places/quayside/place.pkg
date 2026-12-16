@@ -8,6 +8,7 @@ stream main quayside.mesh read 1260 free 1400
 level near in 1120 out 1200 draw main:*
 level far draw far:*
 col quayside.col
+roomlights 38 62
 nav quayside.nav
 material art 61 1 1 1 glow 0.26 0.21 0.14 night lamp 0 1
 material stock 62 1 1 1 glow 0.19 0.15 0.1 night lamp 0 1

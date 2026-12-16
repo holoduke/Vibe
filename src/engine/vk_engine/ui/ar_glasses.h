@@ -42,9 +42,19 @@ inline Card resident(const npc::View& v) {
     const char* activity = v.pose == npc::Pose::Walk ? "Walking" : v.pose == npc::Pose::Run ? "Running" :
         v.pose == npc::Pose::Sit ? "Seated" : v.pose == npc::Pose::Work ? "Working" :
         v.style==13 ? "Dancing" : v.style==14 ? "DJ set" : "Standing";
+    using Reaction=npc::town::Reaction;
+    if (c.reaction==Reaction::Talk || c.reaction==Reaction::Listen) activity="In conversation";
+    else if (c.reaction==Reaction::Greet) activity="Greeting";
+    else if (c.reaction==Reaction::Queue) activity="In line";
+    else if (c.reaction==Reaction::Bump) activity="Startled";
+    std::string social=activity;
+    using Group=npc::town::Group;
+    if (c.group==Group::Family) social+="  /  With family";
+    if (c.group==Group::Friends) social+="  /  With friends";
+    if (c.group==Group::Couple) social+="  /  With partner";
     return {c.resident ? "RESIDENT" : "VISITOR",
         std::string(names[key%32])+" "+families[family%32],
-        std::to_string(age)+" yrs    /    "+job, "Home    "+home,activity};
+        std::to_string(age)+" yrs    /    "+job, "Home    "+home,social};
 }
 inline Card vehicle(const Target& t) {
     struct Car { const char *name, *body; };
@@ -59,8 +69,11 @@ inline Card vehicle(const Target& t) {
     static_assert(std::size(types)==npc::kPoliceCar+2);
     const auto& car=types[t.model>=0 && t.model<=npc::kPoliceCar ? t.model : npc::kPoliceCar+1];
     const float speed = std::abs(t.speed);
+    const char* owner=t.patrol ? "Island Police" : t.model==npc::kBus ? "Island Transit" :
+        t.model==npc::kAmbulance ? "Medical Services" : t.vehicle_id==-2 ? "Your vehicle" :
+        t.vehicle_id==-3 ? "Other player" : "Private registration";
     return {"VEHICLE",car.name,t.patrol ? "Police patrol" : car.body,
-        std::to_string(int(speed*3.6f+.5f))+" km/h",speed>.35f ? "In motion" : "Stationary"};
+        std::to_string(int(speed*3.6f+.5f))+" km/h   /   "+(speed>.35f ? "Moving" : "Stationary"),owner};
 }
 struct Site { glm::vec3 point; const char *name,*category,*detail; };
 inline constexpr Site sites[] = {
@@ -70,6 +83,21 @@ inline constexpr Site sites[] = {
     {{1849,70.8f,4182},"Port Market","Fresh produce","Hotel terrace"},
     {{2251,31,4451},"Marea","Container vessel","Berth 02"},
     {{2234,43,4425},"Port Shoreside","Gantry crane","Freight terminal"}};
+inline void waypoint(ImDrawList* dl, ImFont* font,float w,float h,const Scan& scan,glm::vec2 dest) {
+    const glm::vec2 delta=dest-glm::vec2(scan.eye.x,scan.eye.z);
+    const auto clip=scan.vp*glm::vec4(delta.x,0,delta.y,0);
+    const float s=hud::scale(h);
+    const float x=clip.w>.01f ? std::clamp(clip.x/clip.w,-.82f,.82f) : (clip.x<0 ? -.82f : .82f);
+    const ImVec2 c((1+x)*w*.5f,h*.205f);
+    const ImU32 pink=IM_COL32(255,170,214,254);
+    const float a=std::atan2(clip.x*scan.aspect,clip.w);
+    auto point=[&](float theta,float r){return ImVec2(c.x+std::sin(theta)*r*s,c.y-std::cos(theta)*r*s);};
+    dl->AddCircleFilled(c,18*s,IM_COL32(12,21,30,190),24);
+    dl->AddTriangleFilled(point(a,12),point(a+2.55f,10),point(a-2.55f,10),pink);
+    char metres[32];
+    std::snprintf(metres,sizeof(metres),"%.0f m",double(glm::length(delta)));
+    hud::text(dl,font,18*s,{c.x-font->CalcTextSizeA(18*s,1e6f,0,metres).x*.5f,c.y+19*s},pink,metres);
+}
 inline void draw(ImDrawList* dl, ImFont* font, ImFont* bold, float w, float h,
                  const Card* card, ImVec2 anchor, float distance, float now) {
     const float s=std::min({hud::scale(h),h/400.f,w/550.f});
@@ -81,6 +109,9 @@ inline void draw(ImDrawList* dl, ImFont* font, ImFont* bold, float w, float h,
         dl->PathArcTo(mid,r,a+.46f,a+1.11f,10);
         dl->PathStroke(card?accent:white,0,1.65f*s);
     }
+    const float a=std::fmod(now*2.7f,6.2831853f);
+    dl->PathArcTo(mid,r+5*s,a,a+.78f,12);
+    dl->PathStroke(accent,0,2*s);
     const float x=w*.5f-54*s,y=h*.086f;
     dl->AddRectFilled({x,y},{x+108*s,y+29*s},IM_COL32(9,18,23,176),14*s);
     dl->AddCircleFilled({x+15*s,y+14*s},(3.2f+.45f*std::sin(now*3))*s,accent,12);

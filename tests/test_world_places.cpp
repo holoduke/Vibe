@@ -105,6 +105,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    if (x > 1768 && x < 1876 && z > 4150 && z < 4209) return true; // hotel restaurants and rock clearance
     // Reclaimed port and its clearance margins, added after the legacy terrain rules.
     if (x > 480 && x < 584 && z > 1868 && z < 1968) return true; // gallery terrace and blend
     if (x > 2136 && x < 2264 && z > 4346 && z < 4574) return true;
@@ -733,8 +734,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    // Includes the waterfront deck and the inland gallery terrace.
-    CHECK(print == 3316344632102457382ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
+    // Includes the waterfront deck, inland gallery and hotel dining terrace.
+    CHECK(print == 1153437991591397289ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

@@ -691,19 +691,24 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                     }
                 }
             }
-            std::sort(caps.begin(), caps.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             const int nc = std::min(int(caps.size()), kHardCaps);
+            std::partial_sort(caps.begin(),caps.begin()+nc,caps.end(),[](const auto& a,const auto& b){return a.first<b.first;});
             for (int i = 0; i < nc; ++i) {
                 spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
                 spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
             }
             // Use spare rectangle slots for low stone. No road-verge padding on a slab.
-            int stones = 0;
-            if (at_home) for (const auto& b : obj_cols_) {
-                if (nr + stones >= kHardRects || stones >= 12) break;
-                if (b.max.y - b.min.y > .70f) continue;
-                spec[H0 + 1 + nr + stones++] = glm::vec4(b.min.x,b.min.z,b.max.x,b.max.z);
+            // Streaming order is unrelated to distance. Reuse the rectangle scratch space.
+            rects.clear();
+            if (at_home && nr<kHardRects) for (const auto& b : obj_cols_) {
+                if (b.max.y-b.min.y>.70f || b.min.x>e2.x+55 || b.max.x<e2.x-55 ||
+                    b.min.z>e2.y+55 || b.max.z<e2.y-55) continue;
+                rect(b.min.x,b.min.z,b.max.x,b.max.z,.045f);
             }
+            const int stones=std::min({int(rects.size()),kHardRects-nr,12});
+            std::partial_sort(rects.begin(),rects.begin()+stones,rects.end(),
+                [](const auto& a,const auto& b){return a.first<b.first;});
+            for (int j=0;j<stones;++j) spec[H0+1+nr+j]=rects[j].second;
             spec[H0] = glm::vec4(float(nr), float(nc), float(stones), 0.0f);
         });
         const float tide = water_tide();

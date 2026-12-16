@@ -1,11 +1,56 @@
 dress worker
-node entry -34 0 0
-node plaza 12 0 0
-node quay 29 0 0
-node yard 12 0 60
-node docks 29 0 60
-link entry plaza
-link plaza quay
-link plaza yard
-link yard docks
-link docks quay
+node wharf0_0 6 0 -9
+node wharf0_1 6 0 -22
+link wharf0_0 wharf0_1
+spot tech 6 0 -22 1.57 7 1 -22
+node wharf0_2 6 0 -35
+link wharf0_1 wharf0_2
+spot tech 6 0 -35 1.57 7 1 -35
+node wharf0_3 6 0 -57
+link wharf0_2 wharf0_3
+spot tech 6 0 -57 1.57 7 1 -57
+node wharf0_4 6 0 -71
+link wharf0_3 wharf0_4
+spot tech 6 0 -71 1.57 7 1 -71
+node wharf0_5 6 0 -82
+link wharf0_4 wharf0_5
+node wharf1_0 24 0 -9
+link wharf0_0 wharf1_0
+node wharf1_1 24 0 -22
+link wharf1_0 wharf1_1
+spot tech 24 0 -22 1.57 25 1 -22
+node wharf1_2 24 0 -35
+link wharf1_1 wharf1_2
+spot tech 24 0 -35 1.57 25 1 -35
+node wharf1_3 24 0 -57
+link wharf1_2 wharf1_3
+spot tech 24 0 -57 1.57 25 1 -57
+node wharf1_4 24 0 -71
+link wharf1_3 wharf1_4
+spot tech 24 0 -71 1.57 25 1 -71
+node wharf1_5 24 0 -82
+link wharf1_4 wharf1_5
+link wharf0_5 wharf1_5
+node wharf2_0 31 0 -9
+link wharf1_0 wharf2_0
+node wharf2_1 31 0 -22
+link wharf2_0 wharf2_1
+spot tech 31 0 -22 1.57 32 1 -22
+node wharf2_2 31 0 -35
+link wharf2_1 wharf2_2
+spot tech 31 0 -35 1.57 32 1 -35
+node wharf2_3 31 0 -57
+link wharf2_2 wharf2_3
+spot tech 31 0 -57 1.57 32 1 -57
+node wharf2_4 31 0 -71
+link wharf2_3 wharf2_4
+spot tech 31 0 -71 1.57 32 1 -71
+node wharf2_5 31 0 -82
+link wharf2_4 wharf2_5
+link wharf1_5 wharf2_5
+spot sweep 6 0 -12 0
+spot sweep 24 0 -12 0
+spot sweep 31 0 -12 0
+spot group 24 0 -14 1.57
+spot group 25.5 0 -14 -1.57
+spot group 24.75 0 -15 3.14

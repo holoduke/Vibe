@@ -36,7 +36,41 @@ def panel(mat,i,x,y,z,w,h,top,bottom):
     tri(mat,A,C,D,uv=[(a,v),(u,b),(a,b)])
 for i,m in enumerate(('blue','red','iron','green')):
     with at(-27+18*i,-16,0,180):
-        solid('stucco',(-8.98,0,0),(8.98,9.7,6.6))
+        solid('stucco',(-8.98,9.36,0),(8.98,9.7,6.6))
+        solid('stucco',(-8.98,0,3.8),(8.98,9.36,6.6))
+        box('tile',(-8.84,0,.005),(8.84,9.36,.018))
+        for side in (-1,1):
+            a=side*8.83
+            solid('stucco',(a-.15,0,0),(a+.15,9.36,3.8))
+            box('walnut',(a-.19,0,0),(a+.19,9.36,1.19))
+            for y in (1,3.6,6.2,8.8):
+                box('brass',(a-.22,y-.056,0),(a+.22,y+.056,3.8))
+        for j in range(7):
+            x=-8.1+j*2.7
+            box('walnut',(x-.09,0,3.61),(x+.09,9.35,3.8))
+            box('brass',(x-.047,0,3.58),(x+.047,9.35,3.61))
+        for y in (1.3,4.7,8.1):
+            box('walnut',(-8.7,y-.09,3.49),(8.7,y+.09,3.61))
+            for x in (-5.45,0,5.45):
+                tube('brass',(x,y,2.79),(x,y,3.51),.027)
+                tube(m,(x,y,2.68),(x,y,2.97),.52,.12,seg=28)
+                ball('bulb',(x,y,2.65),.15,seg=16)
+                if y==4.7: LIGHT((x,y,2.55))
+        for x in (-5.45,0,5.45):
+            tube('brass',(x,4.7,.02),(x,4.7,.8),.095,seg=16)
+            tube('deck',(x,4.7,.76),(x,4.7,.84),.87,seg=32)
+            BOX((x-.65,4.05,0),(x+.65,5.35,.84))
+            tube('green',(x,4.7,.84),(x,4.7,1.14),.069,.032,seg=14)
+            for s in (-1,1):
+                a=x+1.24*s
+                tube('ivory',(x+.55*s,4.7,.84),(x+.55*s,4.7,.871),.22,seg=24)
+                tube('brass',(x+.44*s,5,.84),(x+.44*s,5,.99),.064,seg=12)
+                cbox(m,(a-.32,4.37,.38),(a+.32,5.03,.49))
+                cbox(m,(a+.28*s-.06,4.37,.45),(a+.28*s+.06,5.03,1.03))
+                BOX((a-.26,4.42,0),(a+.26,4.98,.83))
+                for u in (-.24,.24):
+                    for v in (-.24,.24): tube('walnut',(a+u,4.7+v,0),(a+u,4.7+v,.4),.038)
+
         for z,w in ((6.37,.32),(6.62,.65),(6.92,.47)):
             box('ivory',(-9,-w,z),(9,10,z+.17))
         box('brass',(-7.74,-.27,3.94),(7.74,0,6.21))
@@ -49,12 +83,12 @@ for i,m in enumerate(('blue','red','iron','green')):
                 for z in (.1,.28,3.7,6.24):
                     tube('brass',(x,-.32,z),(x,-.32,z+.107),.32,seg=16)
             for j in range(2):
-                panel('stock',i,side*(1.73+3.45*j),-.035,.4,3.45,3.38,.014,.986)
+                panel('stock',i,side*(1.73+3.45*j),9.32,.4,3.45,3.38,.014,.986)
         for j in range(9):
             x=-6.93+j*1.73
-            box('walnut',(x-.043,-.19,.28),(x+.043,0,3.84))
+            box('walnut',(x-.043,9.17,.28),(x+.043,9.35,3.79))
         for z in (.34,1.46,2.53,3.73):
-            box('walnut',(-7,-.216,z),(7,0,z+.079))
+            box('walnut',(-7,9.13,z),(7,9.34,z+.079))
         for j in range(3):
             x=-3.3+j*3.3
             tube('brass',(x,-1.46,2.55),(x,-1.46,3.75),.03)
@@ -100,5 +134,31 @@ with (out/'quayside.col').open('w',newline='\n') as f:
     for x,y,z,a,b,c in BOXES:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n'%(x,z,-b,a,c,-y))
     for x,y,z,_ in LIGHTS:
-        f.write('light %.3f %.3f %.3f\n'%(x,z,-y))
+        if y < -16: f.write('lightin %.3f %.3f %.3f 0.47\n'%(x,z,-y))
+        elif z>4.5: f.write('lightin %.3f %.3f %.3f 0.68 night\n'%(x,z,-y))
+        else: f.write('light %.3f %.3f %.3f\n'%(x,z,-y))
 
+
+# Keep the till and customer focused on the same handover point.
+with (out/'quayside.nav').open('w',newline='\n') as f:
+    def emit(*args): print(*args,file=f)
+    emit('shoppers',16)
+    for i,x in enumerate((-27,-9,9,27)):
+        emit('node',f'walk{i}',x,0,2)
+        if i: emit('link',f'walk{i-1}',f'walk{i}')
+        emit('spot','clerk',x,0,14.7,0,x,1.17,13.55)
+        emit('spot','queue',x,0,12.41,3.14159,x,1.17,13.55)
+        emit('spot','waiter',x+3,0,15,0)
+        for s in (-1,1):
+            a=x+5.8*s
+            for j,z in enumerate((2,12,17.8,23.1)):
+                name=f'aisle{i}_{s}_{j}'
+                emit('node',name,a,0,z)
+                emit('link',f'aisle{i}_{s}_{j-1}' if j else f'walk{i}',name)
+            for z in (12.27,23.9): emit('spot','browse',x+s*3,0,z,3.14159,x+s*3,1,z+1)
+            emit('spot','window',a,0,15.2,3.14159)
+            emit('spot','group',x+.81*s,0,7.3,-1.571*s)
+        for z,spacing in ((5.3,4.2),(9.4,4.2),(20.7,5.45)):
+            for a in (x-spacing,x,x+spacing):
+                for s in (-1,1): emit('seat','chair',round(a+s*1.25,3),.49,z,-1.571*s)
+                emit('spot','serve',a,0,z+1.32,0,a,.87,z)
