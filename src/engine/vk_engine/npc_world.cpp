@@ -880,7 +880,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { float cup_lift=0; float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
 // TOOLS (2026-11-29): a broom, a rake - a shaft through both hands down to the ground, its
 // origin the ground end, +y up the shaft - and a marshaller's wand, its origin in the fist.
@@ -3137,7 +3137,7 @@ void VulkanEngine::npc_pose(float dt) {
         { vibe::fn_part([&] {
             carry::Shown& sh = g_carry_shown[size_t(body_of[k])];
             if (sh.id != a.id || a.fresh_pose) { sh = carry::Shown{}; sh.id = a.id; }
-            sh.item = 0; sh.drumming=false;
+            sh.item = 0; sh.drumming=false; sh.cup_lift=0;
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
                 const std::string ln = loop_nm ? loop_nm : "";
                 const uint8_t tool = (near_[k].car >= 0 || v.act != npc::Act::None) ? uint8_t(0)
@@ -3635,7 +3635,7 @@ void VulkanEngine::npc_pose(float dt) {
                 in.hold_curl[1]=.17f+.73f*q.grasp;
                 in.hold_fingers[1]=h.fingers[1]; in.hold_palm[1]=h.palm[1];
                 in.look_at=glm::mix(local(v.pos+fwd*1.6f+glm::vec3(0,.7f,0)),local(v.aim),q.reach*(1-q.lift));
-                prop.item=uint8_t(npc::Item::Cup); prop.M=h.M;
+                prop.item=uint8_t(npc::Item::Cup); prop.M=h.M; prop.cup_lift=glm::smoothstep(0.f,.14f,q.lift);
             } else {
                 const float beat=float(std::fmod(solstice::room.beat,64.0));
                 in.hold_hands=3; in.hold_halflife=.012f;
@@ -3987,6 +3987,15 @@ void VulkanEngine::npc_pose(float dt) {
             }
             {   // (where the chest is: what is carried is held from it next frame)
                 carry::Shown& sh = g_carry_shown[size_t(&a - npc_bodies_.data())];
+                // Resolve the glass after the seat fit and arm limits, from the drawn hand.
+                if (sh.cup_lift > 0 && a.lod < 3 && a.palette >= 0 && sh.id == a.id) {
+                    const int wrist=body_bone("RightHand"), knuckle=body_bone("RightHandMiddle1");
+                    if (wrist >= 0 && knuckle >= 0 && size_t(std::max(wrist,knuckle)) < body_Pb_.size()) {
+                        const glm::vec3 palm=glm::mix(body_Pb_[size_t(wrist)],body_Pb_[size_t(knuckle)],.8f);
+                        const glm::vec3 target=palm+r.in.hold_palm[1]*.028f;
+                        sh.M[3] += glm::vec4((target-r.in.hold_grip[1])*sh.cup_lift,0);
+                    }
+                }
                 const int sp2 = anim_set_.runtime->rig()[anim::Role::Spine2];
                 if (sp2 >= 0 && a.lod < 3 && size_t(sp2) < a.animator->model().size()) { sh.chest = glm::vec3(a.animator->model()[size_t(sp2)][3]); sh.chest_ok = true; }
                 // (and where the tool is: from the hands as the clip has just put them)

@@ -10,7 +10,7 @@ namespace vibe::arhud {
 struct Card {
     std::string type, title, first, second, third;
 };
-inline Card resident(const npc::View& v) {
+inline Card resident(const npc::View& v, int face = -1) {
     // Names and age are presentation only. The persistent record owns the
     // household, workplace and flat. Unregistered visitors use their view ID.
     constexpr const char* names[] = {"Alex","Avery","Ari","Cameron","Drew","Eden","Ellis","Frankie",
@@ -35,7 +35,13 @@ inline Card resident(const npc::View& v) {
     else if (dress==npc::Dress::Technician) job="Technician";
     else if (dress==npc::Dress::Garrison || dress==npc::Dress::Soldier) job="Military personnel";
     else if (dress==npc::Dress::Beach && (v.look&128)) job=(v.look&8) ? "Bartender" : "Lifeguard";
-    const auto age = 21u + ((key>>8)%44u);
+    // Apparent age by cast.txt tile identity. Duty and leisure pairs share an age.
+    static constexpr unsigned years[] = {
+        35,31,34,32,28,30,27,42,55,39,25,48,32,61,55,39,46,43,52,31,36,29,33,
+        35,35,43,43,37,37,33,33,32,32,27,27,38,26,29,32,27,25,47,38,30,51,43,36,41,27,33,44,39,26,31
+    };
+    const unsigned age = face >= 0 && unsigned(face) < sizeof(years)/sizeof(*years)
+        ? years[face] - 2u + (key>>8)%5u : 26u + ((key>>8)%18u);
     constexpr const char* districts[] = {"North Quay","Shoreside","East Bay","Old Town","Harbor Heights","Cedar Hills"};
     std::string home = c.apartment ? "Tower  /  Apt "+std::to_string(c.apartment)
         : c.home ? std::to_string(1+((c.home-1)/8)%240)+" "+streets[(c.home-1)%8] : std::string(districts[(key>>16)%6]);

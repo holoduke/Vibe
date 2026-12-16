@@ -606,6 +606,7 @@ void VulkanEngine::tps_after_pose(glm::vec3 eye, float yaw, float pitch) {
     a.view_inv = body_drive::held_view(eye, yaw, pitch);
     a.eye = eye;
     a.weapon_offset = body_weapon_offset_;
+    a.pistol = weapon_ == 3;  // Local avatar uses the same cosmetic mesh selection as the viewmodel.
     a.fire_offset = body_fire_offset_;
     a.mesh_lod = 0;
     a.person = 0;

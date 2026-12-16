@@ -48,6 +48,8 @@
 #include "engine/log.h"
 #include "engine/net/net.h"
 #include "game/wanted.h"
+#include "engine/airfield.h"
+#include "engine/police_station.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
 #include "npc/officer_motion.h"
@@ -512,6 +514,24 @@ void VulkanEngine::wanted_tick(float dt) {
     npc::NavQuery& Q = nav_query() ? *nav_query() : static_cast<npc::NavQuery&>(W.nav);
     std::unordered_map<uint32_t, bool>& seen_now = W.seen_now;
     seen_now.clear();
+    // Public car parks, the visitor approach, and flights above the strip stay legal.
+    if (globe::current().home) for (const Target& t : targets) {
+        if (t.local && (fly_mode_ || pilot_flying())) continue;
+        const auto p = t.eye - police_station::kAt;
+        const bool yard = std::abs(p.x) < 47.f && p.z > 17.f && p.z < 75.f &&
+            p.y > -.5f && p.y < 6.f && !(p.x > -4.f && p.x < 13.f && p.z < 25.f);
+        const bool runway = t.eye.x > airfield::kRwyX0 && t.eye.x < airfield::kRwyX1 &&
+            std::abs(t.eye.z-airfield::kRwyZ) < airfield::kRwyHalfW &&
+            std::abs(t.eye.y-airfield::level(t.eye.x)) < 4.f;
+        if (!yard && !runway) continue;
+        auto& state = W.players[t.id];
+        if (state.stars < 2) {
+            state.stars = 2;
+            state.unseen = state.decay = 0.f;
+            W.report[t.id] = t.eye - glm::vec3(0.f,1.6f,0.f);
+        }
+        seen_now[t.id] = true;
+    }
     W.routes.begin();
     vibe::fn_part([&] {
     for (size_t i = 0; i < npc_views_.size() && i < W.armed.size(); ++i) {

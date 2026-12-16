@@ -224,25 +224,28 @@ struct Medic::Impl {
         //  was grass. The stop must keep the van's middle 1 m inside the asphalt's edge: else less far on, less far
         //  over, else where the route ends. A further place for a second ambulance likewise.)
         auto fits = [&](glm::vec3 p) { return roads.empty() || roads.off_road_at(p) < -1.0f; };
+        // Reserve bays before arrival. Search back down the approach too, so a
+        // dead end cannot leave two vehicles trying to occupy the same bay.
         glm::vec3 stop = e;
-        for (const glm::vec2 fo : { glm::vec2(6.0f, 1.6f), glm::vec2(6.0f, 0.8f), glm::vec2(0.0f, 1.6f), glm::vec2(0.0f, 0.8f) }) {
-            const glm::vec3 c = e + glm::vec3(f.x * fo.x + rt.x * fo.y, 0.0f, f.y * fo.x + rt.y * fo.y);
-            if (fits(c)) { stop = c; break; }
-        }
-        // (another ambulance stands there already, or is on its way there: one length further on)
-        for (int tries = 0; tries < 6; ++tries) {
-            bool clash = false;
-            for (const Amb& B : amb) {
-                if (&B == &A || B.drv.p.empty()) continue;
-                const bool there = B.phase == Phase::Out || B.phase == Phase::CrewOut || B.phase == Phase::Work || B.phase == Phase::CrewBack || B.phase == Phase::Stow;
-                if (there && glm::distance(xz(B.drv.p.back()), xz(stop)) < 7.0f) clash = true;
+        float best = 1e9f;
+        const glm::vec3 along(f.x, 0.f, f.y), curb(rt.x, 0.f, rt.y);
+        for (float d : {4.f, 0.f, 8.f, -4.f, 12.f, -8.f, 16.f, -12.f, 20.f, -16.f, 24.f, -20.f, -24.f}) {
+            for (float shift : {2.4f, 1.8f, 1.2f, .6f, 0.f}) {
+                const glm::vec3 c = e + along*d + curb*shift;
+                const float score = glm::distance(xz(target), xz(c)) + (2.4f-shift)*2.8f + (d < 0.f ? 1.f : 0.f);
+                if (score >= best || !fits(c) || !fits(c + along*2.f) || !fits(c - along*2.f)) continue;
+                bool clash = false;
+                for (const Amb& B : amb) {
+                    if (&B == &A || B.drv.p.empty()) continue;
+                    const bool there = B.phase == Phase::Out || B.phase == Phase::CrewOut || B.phase == Phase::Work || B.phase == Phase::CrewBack || B.phase == Phase::Stow;
+                    if (there && glm::distance(xz(B.drv.p.back()), xz(c)) < 7.5f) { clash = true; break; }
+                }
+                if (!clash) { best = score; stop = c; }
             }
-            if (!clash) break;
-            const glm::vec3 next = stop + glm::vec3(f.x, 0.0f, f.y) * 8.0f;
-            if (!fits(next)) break;                       // (the road ends: it stands behind the other)
-            w.push_back(stop);
-            stop = next;
         }
+        if (best == 1e9f) return false;
+        while (w.size() > 2 && glm::dot(stop - w.back(), along) < 5.f &&
+               glm::distance(xz(w.back()), xz(e)) < 32.f) w.pop_back();
         w.push_back(stop);
         A.drv = make_drive(w, kSirenV, false, site.plot);
         A.next.clear();

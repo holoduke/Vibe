@@ -1375,6 +1375,7 @@ void VulkanEngine::car_glass_burst(const JeepState& J, int w) {
         sh.pos = ow + uw * q.x + vw * q.y;
         sh.ex = uw; sh.ey = vw;
         sh.pane_o = ow; sh.pane_n = nw;
+        sh.vehicle = true;
         sh.floor_y[0] = sh.floor_y[1] = floor_y;
         const float side = frand_range(rng, 0.0f, 1.0f) < (dice ? 0.45f : 0.6f) ? -1.0f : 1.0f;      // (most fall in; a crumbling toughened pane spills out as much)
         sh.vel = J.st.velocity * 0.9f + nw * (side * frand_range(rng, 0.2f, 1.8f)) + glm::vec3(0.0f, frand_range(rng, -0.3f, 1.0f), 0.0f);

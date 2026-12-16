@@ -44,11 +44,11 @@ wear bar sofia sundress 2
 wear bar elin sundress 2
 wear bar nina sundress 2
 wear bar kaia sundress 1
-wear bar woman own 1
+wear bar ilse shirt 1 top 0.35 0.09 0.12 bottom 0.055 0.034 0.04
 wear bar jelena own 1
-wear bar sanne own 0.7
+wear bar marta shirt 0.7 top 0.45 0.34 0.19 bottom 0.035 0.025 0.05
 wear bar zuri shirt 0.7
-wear bar lena own 0.6
+wear bar ava sundress 0.6 top 0.12 0.29 0.32
 wear bar mateo shirt 2.5
 wear bar man own 1.5
 wear bar oscar own 1
@@ -69,12 +69,12 @@ wear bar henrik shirt_rolled 1
 wear bar ruben own 0.7
 
 # ---- the street, the shopping centre, the service station, Shoreside: everyday clothes - no vests over shorts and flip-flops
-wear street woman own 2
+wear street mila sundress 2
 wear street jelena own 2
 wear street grace own 1.5
 wear street vivian own 1.5
-wear street etta own 1.5
-wear street sanne own 1.5
+wear street ilse shirt 1.5 top 0.18 0.26 0.35 bottom 0.025 0.03 0.06
+wear street freya sundress 1.5
 wear street zuri shirt 1
 wear street man own 2
 wear street oscar own 2
@@ -103,7 +103,7 @@ wear street yara own 1.5
 wear office vivian own 2
 wear office grace own 2
 wear office jelena own 1
-wear office woman own 1
+wear office marta shirt 1 top 0.55 0.53 0.50 bottom 0.05 0.04 0.04
 wear office dominic own 2
 wear office walter shirt_rolled 2
 wear office walter own 1

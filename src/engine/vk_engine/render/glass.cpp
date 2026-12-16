@@ -680,7 +680,13 @@ void VulkanEngine::glass_tick(float dt) {
         float fy = sh.floor_y[glm::dot(sh.pos - sh.pane_o, sh.pane_n) > 0.0f ? 1 : 0];
         {
             const glm::vec2 xz(sh.pos.x, sh.pos.z);
-            if (glm::distance(xz, sh.fy_at) > 0.25f) {
+            if (sh.vehicle) {
+                // A moving door or car roof is never a persistent floor.
+                if (glm::distance(xz, sh.fy_at) > .12f || sh.pos.y <= sh.fy + .06f) {
+                    sh.fy = car_ground(xz.x,xz.y);
+                    sh.fy_at = xz;
+                }
+            } else if (glm::distance(xz, sh.fy_at) > 0.25f) {
                 float f = sample_terrain_height(sh.pos.x, sh.pos.z);
                 if (physics_) {
                     // (from just above the piece: what it is falling onto, not a roof over it)
@@ -701,7 +707,7 @@ void VulkanEngine::glass_tick(float dt) {
                 sh.spin *= 0.6f;
             } else {
                 sh.rest = true;
-                sh.pos.y = fy + 0.022f + 0.006f * (sh.lie / 6.28f);       // (clear of the floor's finish: boards, a rug)
+                sh.pos.y = fy + (sh.vehicle ? .004f : .022f) + .006f * (sh.lie / 6.28f);       // (clear of the floor's finish: boards, a rug)
                 static int rest_logs = 0;
                 if (G.log && rest_logs < 12) {
                     ++rest_logs;

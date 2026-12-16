@@ -15,6 +15,7 @@
 #include "engine/net/net.h"
 #include "npc/npc.h"
 #include "engine/vk_engine/ui/ar_glasses.h"
+#include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine/state/jeep.h"
 #include <cstdlib>
 #include "engine/vk_engine/ui/pedestrian_debug.h"
@@ -160,7 +161,11 @@ void VulkanEngine::draw_game_hud() {
             for (int i=0;i<scan.count;++i) {
                 const auto& t=scan.targets[i];
                 if (!sight_clear(eye,t.point,t.person>=0 ? .12f : t.place>=0 ? 1.1f : 1.4f)) continue;
-                if (t.person>=0) data=arhud::resident(npc_views_[size_t(t.person)]);
+                if (t.person>=0) {
+                    const auto& v = npc_views_[size_t(t.person)];
+                    const auto look = people_look(((uint32_t(v.id)<<8) | uint32_t(v.look))+1u, uint8_t(npc::dress_of(v.look)));
+                    data=arhud::resident(v, look.mh);
+                }
                 else if (t.place>=0) {
                     const auto& site=arhud::sites[t.place];
                     data={"PLACE",site.name,site.category,site.detail,"Island directory"};

@@ -1679,10 +1679,13 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
         const bool own_view = head == nullptr;      // (the player's own eyes: no head, no hair)
         head = own_view ? nullptr : level(people_->mh_head[mh]);
         extra[0] = own_view ? nullptr : level(people_->mh_hair[mh]);
+        // Thin back cards lose scalp coverage before the face can drop a level.
+        if (!own_view && look.female && lod > 0 && people_->mh_hair[mh][lod-1].index_count)
+            extra[0] = &people_->mh_hair[mh][lod-1];
         // (an outfit with a hat: the hair that is left under it - none where the hat covers it all)
         if (const int oi = look.mh == mh ? mh_outfit_of_slot(look.outfit) : 0; !own_view && oi >= 1 && size_t(oi - 1) < people_->mh_rig[mh].outfits.more.size() &&
                                                                                  people_->mh_rig[mh].outfits.more[size_t(oi - 1)].hat)
-            extra[0] = level(people_->mh_hat_hair[mh][oi - 1]);
+            if (const auto* covered = level(people_->mh_hat_hair[mh][oi - 1])) extra[0] = covered;
         // (his own eyes, his first outfit: the body whose sleeves end short of the wrists. VIBE_NO_FP_BODY=1: the body everybody sees)
         static const bool kNoFpBody = std::getenv("VIBE_NO_FP_BODY") != nullptr;      // VIBE_NO_FP_BODY=1: the player's own view draws the body everybody sees, not the one with the sleeves' ends pulled back (mh_<who>_body_fp_lod0)
         if (fpbody::use_own_eyes_body(own_view, mp_->draw != nullptr, people_->mh_body_fp[mh].index_count != 0, look.mh == mh && look.outfit != kOutfitTee, kNoFpBody)) body = &people_->mh_body_fp[mh];      // (engine/fp_body.h: one rule, tested)

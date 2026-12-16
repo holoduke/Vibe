@@ -129,7 +129,12 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     for (Corpse& k : corpses_) if (!k.rag) { c = &k; break; }
     if (!c) {
         c = &corpses_[0];
-        for (Corpse& k : corpses_) if (k.age > c->age) c = &k;
+        const auto priority = [&](const Corpse& k) {
+            const float distance = glm::distance(current_frame_view_.eye_pos, k.av.eye);
+            return std::min(distance, 500.f) + std::min(k.age, 120.f)
+                - (distance < 45.f ? 800.f : 0.f) - (medic_keeps_corpse(k) ? 1200.f : 0.f);
+        };
+        for (Corpse& k : corpses_) if (priority(k) > priority(*c)) c = &k;
         physics_->remove_ragdoll(c->rag);
         c->rag = 0;
     }
@@ -719,7 +724,7 @@ void VulkanEngine::corpse_obstacles(float dt) {
         if (!c.rag || c.pin_tried) continue;
         c.pin_tried = true;
         if (!inside_of[ci]) continue;
-        c.car_pin = (!no_pin && physics_->ragdoll_pin_to_corpse_car(c.rag, 0, inside_of[ci], 0.12f)) ? inside_of[ci] : 0u;
+        c.car_pin = (!no_pin && physics_->ragdoll_pin_to_corpse_car(c.rag, 0, inside_of[ci], 0.055f)) ? inside_of[ci] : 0u;
         log::infof("[ragdoll] a body died in a car (key %u): it stays in the cabin%s", inside_of[ci] & 0xFFFFu, c.car_pin ? ", its pelvis held to the seat" : " (not held)");
     }
 }
@@ -727,7 +732,7 @@ void VulkanEngine::corpse_obstacles(float dt) {
 void VulkanEngine::corpses_update(float dt) {
     if (!physics_) return;
     corpse_obstacles(dt);
-    static const float kLife = 25.0f;
+    static const float kLife = 120.0f;
     const size_t nb = body_bones_.size();
     // A BODY LIES ON THE LAND AS DRAWN (LieState, above). The land as the eye sees it at a point - what people
     // stand on where that is not open land (a pad, a deck) or the point is beyond the close land's reach:
@@ -768,7 +773,7 @@ void VulkanEngine::corpses_update(float dt) {
         if (c.age > 0.0f) c.av.prev_model = c.av.model;
         c.av.palette = -1;
         c.age += dt;
-        if (c.age > kLife && !medic_keeps_corpse(c)) {          // (an ambulance on its way: it stays - medic_world.cpp)
+        if (c.age > kLife && glm::distance(lie_eye, c.av.eye) > 95.f && !medic_keeps_corpse(c)) {          // (an ambulance on its way: it stays - medic_world.cpp)
             physics_->remove_ragdoll(c.rag);
             c.rag = 0;
             c.av.drawn = false;
@@ -1080,6 +1085,15 @@ void VulkanEngine::corpses_update(float dt) {
                 const glm::mat3 D = glm::mat3_cast(dq[k]);
                 body_R_[i] = D * c.R0[i];
                 body_P_[i] = (pp[k] - c.origin) + D * (c.P0[i] - (c.p0[k] - c.origin));
+                // Remove solver drift without changing the pose's joint angles.
+                // Keep the pelvis as the root, including its seat constraint.
+                if (k > 0 && par >= 0 && size_t(par) < i) {
+                    const size_t j = size_t(par);
+                    const glm::vec3 at = body_P_[j] + body_R_[j] * glm::transpose(c.R0[j]) * (c.P0[i] - c.P0[j]);
+                    const glm::vec3 drift = body_P_[i] - at;
+                    const float gap = glm::length(drift);
+                    if (gap > .006f) body_P_[i] = at + drift * (.006f/gap);
+                }
             } else if (par >= 0) {
                 // carried by its parent, as it was held at the moment of death
                 const glm::mat3 rel = body_R_[size_t(par)] * glm::transpose(c.R0[size_t(par)]);
@@ -1094,6 +1108,7 @@ void VulkanEngine::corpses_update(float dt) {
         SwayCtx sway_c;
         if (sway_ctx(0, c.av.build, c.av.person, c.av.dress, c.av.model, 0.0f, false, sway_c)) sway_pending_ = &sway_c;
         c.av.palette = body_push_pose(&c.av.pose_rows, c.av.build, c.on_build);
+        if (c.age <= dt || c.av.palette_prev < 0) c.av.palette_prev = c.av.palette;
         sway_pending_ = nullptr;
         // the head (drawn as a part of its own, like the other players')
         const glm::mat3 Dh = glm::mat3_cast(dq[2]);
