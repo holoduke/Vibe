@@ -228,6 +228,7 @@ void CharacterAnimator::reset() {
     fp_sway_ = fp_sway_v_ = glm::vec2(0.0f); fp_lag_ = fp_lag_v_ = fp_hips_mean_ = glm::vec3(0.0f);
     fp_sprint_ = fp_sprint_v_ = fp_air_ = fp_air_v_ = 0.0f; fp_land_ = fp_land_v_ = 0.0f; fp_init_ = false; cam_bob_ = cam_bob_v_ = glm::vec4(0.0f); cam_contact_[0] = cam_contact_[1] = false;
     recoil_t_ = 0.0f; reload_t_ = -1.0f; reload_w_ = 0.0f; equip_t_ = 1.0f;
+    palm_reach_[0] = palm_reach_[1] = 0.f;
     travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
     sole_planted_[0] = sole_planted_[1] = false;
     aim_clip_t_ = 0.f;
@@ -237,6 +238,7 @@ void CharacterAnimator::reset() {
     gaze_mode_ = 0; gaze_left_ = 0.0f; gaze_yaw_t_ = gaze_pitch_t_ = 0.0f;
     gaze_half_ = 0.45f; gaze_sweep_ = gaze_sweep_to_ = 0.0f;
     gaze_yaw_ = gaze_yaw_v_ = gaze_pitch_ = gaze_pitch_v_ = gaze_w_ = 0.0f;
+    nod_=nod_v_=tuck_=tuck_v_=0;
     shift_left_ = 3.0f; shift_t_ = shift_ = shift_v_ = 0.0f;
     blink_left_ = 2.0f; blink_t_ = -1.0f; lid_ = 0.0f; blinks_ = 0;
     eye_yaw_ = eye_pitch_ = dart_yaw_ = dart_pitch_ = 0.0f; dart_left_ = 1.0f;
@@ -448,6 +450,9 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
                 const float reach=glm::length(joint-shoulder)+glm::length(palm-joint);
                 if (!climb_grip(target,shoulder,reach,[&](glm::vec3 p){ return ground_at(in,p); })) continue;
                 hand_plant_[side] = in.position + model_to_world_vec(target, in.facing_yaw);
+                // On uneven ground the first usable hold may arrive halfway
+                // through the load phase. Ease into it from the sampled pose.
+                palm_reach_[side] = 0.f;
                 planted_[side] = true;
             }
         } else {
@@ -461,7 +466,8 @@ void CharacterAnimator::traversal_layer(const CharacterAnimationInput& in, float
             const glm::vec3 pole(sign, -.45f, .45f);
             const auto upper = pose_[arm].r, lower = pose_[elbow].r, wrist = pose_[hand].r;
             fit_limb(arm, elbow, hand, target, &pole, false, .09f);
-            const float blend = w*load*contact;
+            palm_reach_[side] = std::min(1.f,palm_reach_[side] + dt/.105f);
+            const float blend = w*load*contact*smooth01(palm_reach_[side]);
             pose_[arm].r = glm::slerp(upper, pose_[arm].r, blend);
             pose_[elbow].r = glm::slerp(lower, pose_[elbow].r, blend);
             pose_[hand].r = glm::slerp(wrist, pose_[hand].r, blend);
@@ -478,7 +484,8 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     time_ += dt;
     dbg_.lod = in.lod;
     if (in.teleported || in.seated || in.swimming || in.action_clip >= 0 || in.dying > 0.f || in.first_person) {
-        travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
+        palm_reach_[0] = palm_reach_[1] = 0.f;
+    travel_ = {}; travel_blend_ = 0.f; planted_[0] = planted_[1] = false;
     }
     moving_blend_ = 0.f;
     dbg_.moving_aim[0] = dbg_.moving_aim[1] = 0.f;
@@ -658,9 +665,18 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     upper_body(in);
     if (tuning.debug_head) dbg_.head_stage[2] = head_pitch_on_chest();      // (+ the grid, the procedural spread, the life layers)
     rt.local_to_model(*ctx_, pose_, model_);
+    // A step changes the swing trajectory. Fit the supporting foot last
+    // so the step clip cannot drag a planted sole off its world anchor.
+    const bool can_traverse = !in.first_person && !in.seated && !in.swimming && in.action_clip < 0 && in.dying <= 0.f;
+    const bool stepping = in.traversal.move == game::Traverse::Step ||
+        (in.traversal.move == game::Traverse::None && travel_.move == game::Traverse::Step && travel_blend_ > 0);
+    if (can_traverse && stepping) {
+        traversal_layer(in,dt);
+        rt.local_to_model(*ctx_, pose_, model_);
+    }
     if (tuning.foot_ik && in.lod <= 1) feet(in, v_local, speed, glm::length(a_local));
     arms(in);
-    if (!in.first_person && !in.seated && !in.swimming && in.action_clip < 0 && in.dying <= 0.f) traversal_layer(in, dt);
+    if (can_traverse && !stepping) traversal_layer(in, dt);
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.debug_head) dbg_.head_stage[3] = head_pitch_on_chest();      // (+ the shouldered pose)
     }
@@ -1028,6 +1044,10 @@ void CharacterAnimator::action(const CharacterAnimationInput& in) {
         }
     }
     // The life layers (life_layers.cpp): posture always; the rest for somebody who stays.
+    if (in.action_in_place && tuning.balance_walk && in.lod==0 && !in.first_person) {
+        if (in.teleported) balance_={};
+        pedestrian_layer(in,dt);
+    } else balance_={};
     life_layers(in, 2);
     if (in.life_on_clip || hlook_w_ > 1e-3f) face_layer(in);      // (a held look moves the eyes too: hold_look)
     rt.local_to_model(*ctx_, pose_, model_);
@@ -1432,6 +1452,22 @@ const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float yaw_rat
     dbg_.anim_speed = as;
 }
 
+// Shared by motion matching and the dedicated pedestrian walk loops.
+void CharacterAnimator::pedestrian_layer(const CharacterAnimationInput& in, float dt) {
+    balance_.pedestrian(in.pass_side,in.give_way,dt);
+    const float squeeze=balance_.squeeze;
+    if (std::abs(squeeze)+balance_.settle<=1e-4f) return;
+    const Rig& rig=set_.runtime->rig();
+    auto turn=[&](Role role,glm::quat q) {
+        if (rig[role]>=0) rotate_in_model(rig[role],q);
+    };
+    // Draw the near shoulder back while the head keeps its bearing.
+    turn(Role::Spine,glm::angleAxis(.038f*squeeze,glm::vec3(0,0,1)));
+    turn(Role::Spine1,quat_yaw(-.065f*squeeze)*rot_x(-.030f*balance_.settle));
+    turn(Role::Spine2,quat_yaw(-.085f*squeeze));
+    turn(Role::Neck,quat_yaw(.095f*squeeze));
+}
+
 void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::vec2 v_local, float speed, float, glm::vec2 a_local) {
     const Rig& rig = set_.runtime->rig();
     const float dt = std::clamp(in.dt, 0.0f, 0.1f);
@@ -1484,6 +1520,19 @@ void CharacterAnimator::pelvis_and_warp(const CharacterAnimationInput& in, glm::
         rotate_in_model(hips, w);
         const glm::quat back = quat_yaw(-hips_warp_ / 3.0f);
         for (Role r : { Role::Spine, Role::Spine1, Role::Spine2 }) rotate_in_model(rig[r], back);
+    }
+
+    // Shift toward the supporting leg before the foot constraints run.
+    // Split the lead across the spine so the shoulder line follows the cut.
+    if (balance && !in.aiming && in.traversal.move==game::Traverse::None) {
+        pedestrian_layer(in,dt);
+        const float side=balance_.load.z-.035f*balance_.squeeze;
+        // A widened running stance already offsets the feet. Adding a hip
+        // shift as the runner slows into a pivot can break the plant.
+        pose_[size_t(hips)].t.x+=tuning.support_shift*side*(1.f-smooth01((speed-1.6f)/.9f));
+        rotate_in_model(rig[Role::Spine1],quat_yaw(.6f*balance_.turn));
+        rotate_in_model(rig[Role::Spine2],quat_yaw(.4f*balance_.turn) *
+                        glm::angleAxis(.42f*side,glm::vec3(0,0,1)));
     }
 
     // Lean: into acceleration (turning at speed included) and a little into the direction of
@@ -2242,6 +2291,15 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // (on what it stands on, if that moves); let go, the difference eases away. Never in
         // the air, at speed, or through a hard start or stop: that would pull like rubber.
         Lock& lk = lock_[side];
+        // The extra height from stride warp can change discontinuously on
+        // a cut. Limit that correction only, never the captured swing or floor.
+        float extra = t.y-base.y;
+        if (lk.have_drawn && !in.teleported && on_ground) {
+            // Leave room for fast toe clearance but settle back at 2.4 m/s.
+            extra = std::clamp(extra, lk.stride_lift-2.4f*dt, lk.stride_lift+7.5f*dt);
+            t.y = base.y+extra;
+        }
+        lk.stride_lift = extra;
         // (a pivot: the body accelerating hard - see pivot_break below)
         // (2026-12-12, "gait4") THE PLANT PIVOT OF A TURN ABOUT: the body spinning (its yaw rate over pivot_yaw_rate, fully at
         // twice half of it) is a pivot too - the planted foot is held through it whatever the legs' warp does (the body turns over
@@ -2357,6 +2415,7 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         t += world_to_model_vec(lk.off, in.facing_yaw) * w;
         t.y += lift * w;
         // The ground under the foot: up a step or a slope, down into a dip, within reach.
+        float tread=0.f;
         float g = 0.0f;
         if (full && on_ground && in.ground_height) {
             // (ground further away than a leg can follow is a drop or a wall beside the foot, not
@@ -2380,6 +2439,17 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
                     return ground_at(in, t + glm::vec3(.05f, 0.f, 0.f));
                 });
             }
+            // Look ahead from each free ankle on uneven ground. Probe
+            // width and midpoint only when the projected landing is higher.
+            if (tuning.balance_walk && !level_ && !in.first_person && !in.base_override &&
+                !lk.on && !cur_.contact[side] && speed>.35f && speed<4.f && influence>.95f) {
+                const glm::vec3 step=glm::vec3(mdir.x,0,mdir.y)*std::clamp(.14f*speed,.18f,.42f);
+                const float rise=ground_at(in,t+step)-g;
+                if (rise>.055f && rise<=.45f) {
+                    const glm::vec3 width=glm::vec3(-mdir.y,0,mdir.x)*(side ? .065f : -.065f);
+                    tread=tread_clearance(rise,ground_at(in,t+.5f*step)-g,ground_at(in,t+step+width)-g);
+                }
+            }
             g *= influence;
         }
         spring_to(lk.ground, lk.ground_v, g, 0.05f, dt);
@@ -2392,7 +2462,8 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         // Lift through the middle of the swing only. Use the captured
         // ankle height as a phase signal so touchdown stays in place.
         const float swing = lk.on ? 0.f : smooth01((base.y-.10f)/.13f);
-        t.y += (lk.ground + balance_.clearance*swing) * w;
+        spring_to(lk.tread,lk.tread_v,tread,.035f,dt);
+        t.y += (lk.ground + std::max(balance_.clearance,lk.tread)*swing) * w;
         // (the hips follow the lower of the feet that STAND - a swinging foot over a slope is no reason to
         //  drop them: running up a 20 degree ramp the hips went down and up 20 cm a step, 48 rad/s at the knee)
         if (cur_.contact[side] || speed < 1.0f) { lowest = std::min(lowest, lk.ground * w); any_planted = true; }
@@ -2431,7 +2502,12 @@ void CharacterAnimator::feet(const CharacterAnimationInput& in, glm::vec2 v_loca
         const float own_len = glm::length(own);
         own = own_len > 1e-4f ? own / own_len : fwd;
         const glm::vec3 knee = glm::mix(own, fwd, straight);
-        fit_limb(up, lo, ft, target[side], &knee, false, tuning.leg_soft);
+        // Sprint strides reach full extension much faster. Round off the
+        // final part of that reach without changing walking or running.
+        const float sprint = smooth01((speed-4.5f)/2.f);
+        const float step = in.traversal.move==game::Traverse::Step ? smooth01(in.traversal.weight) : 0.f;
+        const float soft = tuning.leg_soft + std::max(sprint,step)*std::min(.035f,1.75f*tuning.leg_soft);
+        fit_limb(up, lo, ft, target[side], &knee, false, soft);
         if (std::abs(slope[side]) + std::abs(roll[side]) > 1e-3f) {      // the sole follows the slope
             rotate_in_model(ft, rot_x(slope[side] * w) * glm::angleAxis(roll[side] * w, glm::vec3(0.0f, 0.0f, 1.0f)));
             rt.local_to_model(*ctx_, pose_, model_, ft);

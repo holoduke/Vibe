@@ -25,6 +25,8 @@ struct MatcherParams {
     // (vibe_animbench posture), each hop a small restart of the gait.
     float steady_time = 0.35f;
     float steady_keep_ratio = 0.65f;
+    float run_hold_time = 2.25f;       // let short runs into cuts finish before biasing longer strides
+    float run_keep_ratio = 1.f;        // opt in per movement set
     float steady_max_speed = 2.5f;      // game m/s: only the walking band (a run or sprint switching on is the start of a cut or a stop)
     // SHORT PIECES (2026-12-12, "gait3"): a jump lands only where at least this many seconds of the piece are left before its tail
     // (MotionQuery::min_left). 0 (off): 0.35 ended the aimed back-walk's mirror loop (flips 1.0 -> 0 a s) but a quarter turn at

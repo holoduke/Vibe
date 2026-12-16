@@ -94,6 +94,17 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     clip_layer(in, dt);                                           // b
     if (in.lod > 1) return;
 
+    // Conversation and weather are independent of clip phase. Keep the
+    // feet and the root untouched when an exchange is interrupted.
+    if (in.teleported) nod_=nod_v_=tuck_=tuck_v_=0;
+    spring_to(nod_,nod_v_,in.listen_nod,.045f,dt);
+    spring_to(tuck_,tuck_v_,in.weather_tuck,.18f,dt);
+    if (!sitting && !in.aiming && (nod_>.001f || tuck_>.001f)) {
+        if (rig[Role::Neck]>=0) rotate_in_model(rig[Role::Neck],rot_x(-.105f*nod_-.05f*tuck_));
+        if (rig[Role::Spine2]>=0) rotate_in_model(rig[Role::Spine2],rot_x(-.038f*tuck_));
+        if (rig[Role::LeftShoulder]>=0) rotate_in_model(rig[Role::LeftShoulder],rot_z(-.054f*tuck_));
+        if (rig[Role::RightShoulder]>=0) rotate_in_model(rig[Role::RightShoulder],rot_z(.054f*tuck_));
+    }
     if (!rng_seeded_) {
         rng_seeded_ = true;
         rng_ = 0x9E3779B9u ^ (in.variation * 0x85EBCA6Bu + 0x1234567u);
@@ -116,7 +127,11 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
     // ---- c: breathing, and the weight from one side to the other now and then ----
     const float still = gaze_w_ * (moving ? 0.0f : 1.0f) * tuning.idle_sway;
     const float own = std::clamp(in.individuality, 0.0f, 1.0f);
-    spring_to(shift_, shift_v_, shift_t_ * still, 0.40f, dt);
+    // Vary the depth of a relaxed weight shift and recenter for a turn.
+    const float rest = base==0 && tuning.balance_walk ? 1.f-own : 0.f;
+    const float settle = 1.f-std::clamp(std::abs(in.view_yaw_rate),0.f,1.f);
+    const float shift_scale = glm::mix(1.f,settle*(.82f+.18f*std::sin(.63f*time_)),rest);
+    spring_to(shift_, shift_v_, shift_t_ * still * shift_scale, 0.40f, dt);
     // (seated or standing, eased over a quarter of a second: the standing shift moves the hips 2 cm to a
     //  side, and switched on in one frame at the change from the seat's clip to getting up it was a step;
     //  2026-12-02)
@@ -142,14 +157,18 @@ void CharacterAnimator::life_layers(const CharacterAnimationInput& in, int base)
         const float w = gaze_w_ * tuning.idle_sway * (moving ? 0.5f * own : 1.0f);
         if (w > 1e-3f) {
             // (nobody in particular breathes as everybody did: the traits count as far as `individuality` says)
-            const float b = std::sin((time_ + style_.clock * own) * glm::mix(1.7f, style_.breath_rate, own) + float(in.variation & 7u));
+            const float phase = (time_ + style_.clock * own) * glm::mix(1.7f, style_.breath_rate, own) + float(in.variation & 7u);
+            // Quicker inhale, longer release. A slow modulation varies the
+            // breath length without consuming gesture RNG or drifting in time.
+            const float b = std::sin(phase + rest*(.21f*std::sin(phase)+.16f*std::sin(.23f*phase)));
             const float depth = glm::mix(1.0f, style_.breath_depth, own) * (sitting ? 1.3f : 1.0f);
             rotate_in_model(rig[Role::Spine2], rot_x(0.012f * w * depth * b));
-            if (own > 0.0f && in.held == HeldItem::None) {
+            const float expansion=own+.45f*rest;
+            if (expansion > 0.0f && in.held == HeldItem::None) {
                 // the chest fills: the shoulders rise with it and come down again
-                rotate_in_model(rig[Role::Spine1], rot_x(0.007f * w * depth * own * b));
-                rotate_in_model(rig[Role::LeftShoulder], rot_z(-0.014f * w * depth * own * b));
-                rotate_in_model(rig[Role::RightShoulder], rot_z(0.014f * w * depth * own * b));
+                rotate_in_model(rig[Role::Spine1], rot_x(0.007f * w * depth * expansion * b));
+                rotate_in_model(rig[Role::LeftShoulder], rot_z(-0.014f * w * depth * expansion * b));
+                rotate_in_model(rig[Role::RightShoulder], rot_z(0.014f * w * depth * expansion * b));
             }
         }
     }

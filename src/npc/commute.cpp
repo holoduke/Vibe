@@ -187,6 +187,9 @@ struct Car {
     float far_hold = 0.0f;               // ... seconds it is not carried along FAR (something was on its way)
     bool stepped = false;                // ... it was stepped in this step of the world (what is shown of it: World "SHOWN OVER ITS OWN INTERVAL")
     int home = 0, bay = -1;
+    // The existing round trip works in both directions. For these drivers
+    // Inside is their tower apartment, Home is the far end of their shift.
+    bool tenant=false;
     int work = 0;                        // where it goes: 0 the tower, 1 the shopping centre (CommuteSetup::Bay::work)
     int bay2 = -1;                       // the bay it drives to after backing out of this one (reserved: the tower's, or its home's own)
     int park_bay = -1;                   // THE JAM LADDER's park rung in a car park: the free bay it was given (held until it is gone; ask_park)
@@ -1230,6 +1233,7 @@ struct Commute::Impl {
                 float wr = rng.uni() * tot;
                 for (size_t w = 0; w < setup.work_share.size() && w < 4; ++w) { if (w > 0 && work_bays[w] <= 0) continue; wr -= setup.work_share[w]; if (wr <= 0.0f) { c.work = int(w); break; } }
             }
+            c.tenant=setup.residential_tower && c.work==0 && k%4!=3;
             int kind = car_kind_pick(rng.uni());
             if (kind == kTruck) kind = kSaloon;                   // (not into a bay)
             c.look = car_look(kind, uint8_t(rng.pick(256)));
@@ -3232,6 +3236,7 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
+                if (c.tenant && !ignore_tod && town::shift(k,hours)) { c.timer=15.f; break; }
                 if (c.present && home_bay(c.bay)) {              // (still there: he comes out of his door to it)
                     if (pick_bay(c.look, -1, false, c.work) < 0) { c.timer = 30.0f; break; }
                     c.phase = WalkOut; begin_walk(c, false); publish_person(c);
@@ -3325,6 +3330,7 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
+                if (c.tenant && !ignore_tod && !town::shift(k,hours)) { c.timer=15.f; break; }
                 // A returning employee waits indoors if the destination is full.
                 if (has_own_park(c.home) && pick_bay(c.look, c.home) < 0) {
                     c.timer = rng.range(10.f, 24.f);
@@ -3449,6 +3455,14 @@ void Commute::views(std::vector<View>& out, int base) const {
         p.pose = (c.phase == WalkIn || c.phase == WalkOut || c.abandoned) ? (c.scared > 0.0f ? Pose::Run : Pose::Walk) : Pose::Stand;
         p.speed = p.pose != Pose::Stand ? c.p_v : 0.0f;
         if (p.pose == Pose::Run) p.mood = mood_byte(Mood::Flee, 0);
+        if (c.tenant) {
+            p.civic.resident=kMaxAgents+uint32_t(k)+1;
+            p.civic.apartment=town::flat(int(k));
+            p.civic.home=uint32_t(p.civic.apartment);
+            p.civic.job=uint32_t(c.home+1);
+            p.civic.atHome=c.phase==Inside && !c.pdead;
+            p.civic.energy=c.phase==Inside ? 1.f : .8f;
+        }
         p.act = c.act; p.act_t = c.act_t;
         if (c.act != Act::None) p.aim = c.pos;
         out.push_back(p);

@@ -91,12 +91,17 @@ void Server::step_doors(float dt, const std::vector<glm::vec3>* feet) {
     door_scan_ -= dt;
     if (door_scan_ <= 0.0f) {
         door_scan_ = 0.2f;
-        std::vector<glm::vec3> folk, players;
+        struct Pedestrian { glm::vec3 pos, velocity; };
+        std::vector<Pedestrian> folk;
+        std::vector<glm::vec3> players;
         if (feet) players = *feet;
         else for (const PlayerIn& p : players_) if (p.on_foot) players.push_back(p.feet);
         if (npc_)
             for (const npc::View& v : npc_->state())
-                if (v.kind == npc::Kind::Person && !v.hidden) folk.push_back(v.pos);
+                if (v.kind == npc::Kind::Person && !v.hidden) {
+                    const float speed=v.pose==npc::Pose::Walk || v.pose==npc::Pose::Run ? v.speed : 0.f;
+                    folk.push_back({v.pos,{std::sin(v.yaw)*speed,0.f,-std::cos(v.yaw)*speed}});
+                }
         for (DoorEnt& d : w_.doors) {
             d.at_it = false; d.blocked = false;
             if (d.def.flags & door::kLocked) continue;
@@ -108,7 +113,10 @@ void Server::step_doors(float dt, const std::vector<glm::vec3>* feet) {
                 const float dx = p.x - d.mid.x, dz = p.z - d.mid.z;
                 return dx * dx + dz * dz < r * r && p.y > d.mid.y - 1.2f && p.y < d.mid.y + 1.6f;
             };
-            for (const glm::vec3& p : folk) {
+            for (const auto& person : folk) {
+                const auto& p=person.pos;
+                if (!d.at_it && (autom || npc_opens) && at(p,4.f+d.def.width*.5f) &&
+                    door::approaching(d.def,p,person.velocity)) d.at_it=true;
                 if (!at(p, std::max(r_npc, d.def.width + 0.6f))) continue;
                 if ((autom || npc_opens) && at(p, r_npc)) d.at_it = true;
                 if (door::in_way(d.def, d.st.open, p, 0.3f)) d.blocked = true;

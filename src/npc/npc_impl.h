@@ -8,6 +8,8 @@
 // A function of one line stays here; a new long one: declare it here, write it in the file of its subject.
 #pragma once
 #include "npc/npc.h"
+#include "npc/people_grid.h"
+#include "npc/social_walk.h"
 #include "npc/beach_cars.h"
 #include "npc/beach_day.h"
 #include "npc/brain.h"
@@ -31,6 +33,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <memory>
 #include <queue>
@@ -68,7 +71,7 @@ struct Node { std::string name; glm::vec3 p; std::vector<int> adj; uint8_t zone 
 // A seat, a spot, a bay or a stop. `aim`: what the hands or the eyes go to there (a desk's
 // keyboard, the screen pointed at, the rocket) - for the renderer (View::aim). `zone`: which
 // site it belongs to (0 the first one loaded, 1.. those added with add_site).
-struct Place { std::string kind; glm::vec3 p; float yaw = 0.0f; int user = -1; int node = -1; glm::vec3 aim{0.0f}; bool has_aim = false; uint8_t zone = 0; };
+struct Place { std::string kind; glm::vec3 p; float yaw = 0.0f; int user = -1; int node = -1; glm::vec3 aim{0.0f}; bool has_aim = false; uint8_t zone = 0; int counter=-1; };
 
 enum Role : uint8_t { Cashier, Cook, Server, Local, Traveller, Runner,
                       // the people of an added site (THE ADDED SITES, below)
@@ -256,6 +259,17 @@ struct Agent {
     // CROWD AVOIDANCE (World::Impl::crowd_pick; npc/avoid.h): one of the nearest kCrowdAgents walkers to a player - he picks
     // his velocity among the people round him (sampled velocities) instead of only being pushed off them.
     bool crowd = false;
+    social::Mind mind;
+    town::Cue civic{};
+    int resident=-1;
+    float street_caution=0;
+    float service=-1;
+    int server_id=-1;
+    float bump_at=-100.f;
+    int bump_peer=-1;
+    float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
+    int queue_rank=0;
+    float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody
     glm::vec3 threat{0.0f};                            // where that was
     glm::vec3 safe{0.0f}; bool free_run = false;       // fleeing: where to (along `route` first, or straight over the land)
     uint32_t body = 0; int ring = -1; float stay = 0.0f;      // gathering: round which body, at which place of its ring, how long yet
@@ -549,7 +563,30 @@ struct World::Impl {
     // CROWD AVOIDANCE (npc_people.cpp; npc/avoid.h): who are the nearest kCrowdAgents people to a player (every few steps),
     // and the velocity one of them walks at among the people round him. What it costs: crowd_ns over crowd_steps.
     void crowd_pick();
-    glm::vec2 crowd_avoid(const Agent& a, glm::vec2 v_des, float v_max);
+    glm::vec2 crowd_avoid(Agent& a, glm::vec2 v_des, float v_max);
+    float puddles=0;
+    std::vector<glm::vec3> work_sites;
+    bool residential_tower=false;
+    town::Population population;
+    int residents=10000;
+    std::string town_file;
+    std::future<bool> town_write;
+    float save_after=0;
+    uint64_t event_cursor=0;
+    bool reunion_pending=false;
+    void town_begin(uint32_t seed);
+    void town_save(bool wait);
+    void town_tick();
+    void town_bind(Agent& a);
+    int serving_clerk(const Place& queue) const;
+    PeopleGrid people_grid;
+    bool grid_ready=false;
+    PeopleGrid::Nearby nearby(glm::vec3 p) const {
+        if (grid_ready) return people_grid.nearby(p);
+        PeopleGrid::Nearby all;
+        for (size_t i=0;i<agents.size();++i) all.mask[i/64]|=uint64_t(1)<<(i%64);
+        return all;
+    }
     int crowd_n = 0; double crowd_ns = 0.0; int crowd_steps = 0, crowd_calls = 0;
     // After a step: outside every car, clear of everybody.
     void keep_apart(Agent& a);
@@ -928,7 +965,7 @@ struct World::Impl {
     // movement (hidden, an act begun, sat down, put somewhere) is shown at once.
     // (2026-12-13: this is how PEOPLE are shown. A car is shown at its own place when it was stepped and carried on along
     //  its measured way between its steps - show_car, npc/car_show.h: no lag, no cut at the coarse levels.)
-    void show(View& v, size_t i, bool stepped, int every);
+    void show(View& v, size_t i, bool stepped, int every, bool tick);
     // (a car: npc/car_show.h. `tick`: a step of the world has passed since the views were last made)
     void show_car(View& v, size_t i, bool stepped, int every, bool tick);
     void snapshot(std::vector<View>& out);

@@ -137,6 +137,18 @@ bool World::Impl::parse(std::istream& in, uint8_t zone) {
     for (Place& p : spots) {
         if (p.zone != zone) continue;
         glm::vec2 to(0.0f);
+        // Compile the checkout edges once. The staff and customer
+        // anchors may be offset on opposite sides of the same counter.
+        if (p.kind=="queue" && p.has_aim) {
+            float best=1.01f;
+            for (size_t j=0;j<spots.size();++j) {
+                const auto& desk=spots[j];
+                if (desk.zone!=zone || desk.kind!="clerk" || !desk.has_aim ||
+                    glm::distance(p.p,desk.p)>2.85f) continue;
+                const float d=glm::distance(p.aim,desk.aim);
+                if (d<best) { best=d; p.counter=int(j); }
+            }
+        }
         if (p.kind == "group") {
             glm::vec2 c(0.0f); int n = 0;
             for (const Place& o : spots) if (o.zone == zone && o.kind == "group" && glm::distance(o.p, p.p) < 2.5f) { c += glm::vec2(o.p.x, o.p.z); ++n; }
@@ -197,8 +209,11 @@ void World::Impl::release(Agent& a) {
 }
 
 
-World::World() : d_(new Impl) {}
-World::~World() { delete d_; }
+World::World() : d_(new Impl) {
+    d_->brain.config().share_budget = true;
+    d_->brain.config().full_background = 96;
+}
+World::~World() { d_->town_save(true); delete d_; }
 
 bool World::load_site(const std::string& nav_file, glm::vec3 origin) {
     std::ifstream f(nav_file);
@@ -249,6 +264,7 @@ const Road& World::road() const { return d_->road; }
 
 void World::populate(uint32_t seed, int traffic) {
     Impl& w = *d_;
+    w.town_begin(seed);
     w.rng.s = seed ? seed : 1u;
     w.shuttle=-1;
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
@@ -589,6 +605,20 @@ void World::populate(uint32_t seed, int traffic) {
             w.agents.push_back(a);
         }
     }
+    // Stable cohorts of adjacent slots with the same site and activity set.
+    for (int i=0;i<int(w.agents.size());) {
+        const auto& a=w.agents[i];
+        if (!a.zone || (a.role!=Shopper && a.role!=Visitor && a.role!=Floater)) { ++i; continue; }
+        const int type=int(w.population.key(i)%4);
+        const int count=type==1 ? 3 : type ? 2 : 1;
+        int end=i+1;
+        while (end<i+count && end<int(w.agents.size()) && w.agents[end].zone==a.zone &&
+               w.agents[end].role==a.role) ++end;
+        if (end-i==count && count>1)
+            for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
+        i=end;
+    }
+    for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
     w.snapshot(w.cur); w.prev = w.cur;
@@ -596,7 +626,7 @@ void World::populate(uint32_t seed, int traffic) {
 
 bool World::set_commute(const CommuteSetup& setup, int commuters) {
     Impl& w = *d_;
-    w.commute.reset(); w.n_commuters = 0;
+    w.commute.reset(); w.n_commuters = 0; w.residential_tower=false;
     if (commuters <= 0 || !w.road.at) return false;
     // (a lane with no points named "site:a+b": the site's own ways of those names, one after the other)
     CommuteSetup s = setup;
@@ -643,6 +673,7 @@ bool World::set_commute(const CommuteSetup& setup, int commuters) {
     w.commute = std::move(c);                 // (kept even when not usable: its log says why)
     w.commute->set_land(w.land);
     if (w.solid) w.commute->set_solid(w.solid);
+    w.residential_tower=ok && setup.residential_tower;
     w.n_commuters = ok ? std::min(commuters, kMaxCommuters) : 0;
     return ok;
 }

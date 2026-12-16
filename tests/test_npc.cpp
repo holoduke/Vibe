@@ -1247,24 +1247,43 @@ TEST_CASE("npc: commuters drive to work, park, go in, come out and drive home", 
         S.bays.push_back({ p, std::atan2(left.x, -left.y), 2 });
     }
     for (int k = 0; k < 6; ++k) S.walk.push_back(lane_pt(600.0f, 1.9f - 25.0f - 4.0f * float(k), d));
-    REQUIRE(w.set_commute(S, 24));
-    { std::vector<glm::vec4> rt; REQUIRE(w.commute_route("site-turn:inpark", rt)); }      // (the left turn in from the far lane is joined at both ends)
-    INFO(w.commute_log());
-    w.populate(3);
-    REQUIRE(w.commute_count().total == 24);
-    run(w, 2400.0f);
-    const npc::World::CommuteCount n = w.commute_count();
-    INFO(w.commute_census());
-    INFO(w.commute_log());
-    REQUIRE(w.sane());
-    REQUIRE(n.trips >= 4);                              // (cars came home: they got there, parked, and back)
-    REQUIRE(n.stuck <= 5);                             // (5, was 4 until 2026-12-02: the count moves with when the station's people do what - one more with the seated people's one committed stay; the station's own cars share its aisle and do not see a commuter that waits behind them: now and then one drives through after 40 s)
-    // the wire carries them: a replica has every view, the commuters' cars among them
-    std::vector<uint8_t> m; w.serialize(m);
-    npc::World copy;
-    REQUIRE(copy.apply(m.data(), m.size()));
-    REQUIRE(copy.agent_count() == w.agent_count());
-    REQUIRE(w.agent_count() == npc::kMaxAgents + 2 * 24);
+    SECTION("the residential tower uses the same road, bays and driver slots") {
+        S.residential_tower=true;
+        REQUIRE(w.set_commute(S,24));
+        w.populate(3);
+        w.set_time_of_day(2);
+        run(w,3.f);
+        int housed=0;
+        for (const auto& v:w.state()) if (v.civic.apartment) {
+            REQUIRE(v.kind==npc::Kind::Person);
+            REQUIRE(v.civic.apartment/100!=33);
+            ++housed;
+        }
+        CHECK(housed==18);
+        CHECK(w.town_stats().tenants==npc::town::kFlats+18);
+        CHECK(w.town_stats().indoors>=npc::town::kFlats);
+        CHECK(w.sane());
+    }
+    SECTION("the original office run") {
+        REQUIRE(w.set_commute(S, 24));
+        { std::vector<glm::vec4> rt; REQUIRE(w.commute_route("site-turn:inpark", rt)); }      // (the left turn in from the far lane is joined at both ends)
+        INFO(w.commute_log());
+        w.populate(3);
+        REQUIRE(w.commute_count().total == 24);
+        run(w, 2400.0f);
+        const npc::World::CommuteCount n = w.commute_count();
+        INFO(w.commute_census());
+        INFO(w.commute_log());
+        REQUIRE(w.sane());
+        REQUIRE(n.trips >= 4);                              // (cars came home: they got there, parked, and back)
+        REQUIRE(n.stuck <= 5);                             // (5, was 4 until 2026-12-02: the count moves with when the station's people do what - one more with the seated people's one committed stay; the station's own cars share its aisle and do not see a commuter that waits behind them: now and then one drives through after 40 s)
+        // the wire carries them: a replica has every view, the commuters' cars among them
+        std::vector<uint8_t> m; w.serialize(m);
+        npc::World copy;
+        REQUIRE(copy.apply(m.data(), m.size()));
+        REQUIRE(copy.agent_count() == w.agent_count());
+        REQUIRE(w.agent_count() == npc::kMaxAgents + 2 * 24);
+    }
 }
 
 // A HOME'S OWN CAR PARK (2026-12-07, the airfield's staff car park: npc.h CommuteSetup::Bay::home). The same world, the
@@ -2484,4 +2503,95 @@ TEST_CASE("npc: fifty minutes at a side road's mouth without lights - nobody sta
     CHECK(worst < 90.0f);
     CHECK(overlaps == 0);
     CHECK(trips >= 20);
+}
+
+#include <chrono>
+#include "engine/tower.h"
+TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][town]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite, glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    w.populate(7);
+    w.set_eyes({at+glm::vec3(0,1.7f,-30)});
+    bool event=false, queue=false, question=false, reply=false;
+    int groups=0, stories=0, approaches=0, shared=0;
+    std::vector<double> timings;
+    for (int s=0;s<240;++s) {
+        const auto start=std::chrono::steady_clock::now();
+        run(w,1.f);
+        timings.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+        const auto stats=w.town_stats();
+        REQUIRE(stats.checks<=24);
+        groups=std::max(groups,stats.groups);
+        stories+=stats.stories;
+        event|=stats.phase==npc::town::Phase::Active;
+        queue|=stats.queues>0;
+        for (const auto& v:w.state()) {
+            const auto& c=v.civic;
+            approaches+=c.arrival>=0;
+            if (c.leader>=0 && c.leader!=v.id) {
+                REQUIRE(size_t(c.leader)<w.state().size());
+                const auto& leader=w.state()[c.leader];
+                if (leader.civic.home==c.home && glm::distance(leader.pos,v.pos)<3.f) ++shared;
+            }
+            if (!c.line || c.reaction!=npc::town::Reaction::Talk) continue;
+            REQUIRE(c.partner>=0);
+            REQUIRE(size_t(c.partner)<w.state().size());
+            const auto& other=w.state()[c.partner].civic;
+            REQUIRE(other.reaction==npc::town::Reaction::Listen);
+            REQUIRE(other.line==0);
+            const bool first=c.line>=20 ? c.line%2==0 : c.line%2==1;
+            question|=first;
+            reply|=!first;
+        }
+    }
+    CHECK(event);
+    CHECK(queue);
+    CHECK(question);
+    CHECK(reply);
+    std::sort(timings.begin(),timings.end());
+    std::printf("[town] groups %d shared %d stories %d approaches %d, ms per simulated second median %.3f p95 %.3f\n",
+                groups,shared,stories,approaches,timings[120],timings[228]);
+    CHECK(groups>0);
+    CHECK(shared>0);
+    CHECK(stories>0);
+    CHECK(approaches>0);
+    CHECK(w.town_stats().sales>0);
+}
+
+TEST_CASE("town: the lobby walk reaches lift B on solid ground past reception", "[town][tower]") {
+    std::ifstream input(VIBE_SOURCE_DIR "/assets/places/tower/tower.col");
+    REQUIRE(input.good());
+    struct Bounds { glm::vec3 lo,hi; };
+    std::vector<Bounds> boxes;
+    glm::vec3 destination(0);
+    for (std::string line;std::getline(input,line);) {
+        glm::vec3 a{},b{};
+        if (std::sscanf(line.c_str(),"box %f %f %f %f %f %f",&a.x,&a.y,&a.z,&b.x,&b.y,&b.z)==6)
+            boxes.push_back({glm::min(a,b),glm::max(a,b)});
+        float x0,z0,x1,z1,y0,y1;
+        if (std::sscanf(line.c_str(),"pad %f %f %f %f %f %f",&x0,&z0,&x1,&z1,&y0,&y1)==6 && y0==y1)
+            boxes.push_back({{x0,y0,z0},{x1,y1,z1}});
+        if (std::sscanf(line.c_str(),"anchor lobby_lift_b %f %f %f",&a.x,&a.y,&a.z)==3) destination=a;
+    }
+    REQUIRE(glm::distance(tower::kResidentWalk.back(),destination)<.01f);
+    glm::vec3 previous(-32.f,.22f,0.f);
+    for (auto point:tower::kResidentWalk) {
+        const int steps=int(glm::distance(point,previous)*10)+1;
+        for (int j=0;j<=steps;++j) {
+            const auto p=glm::mix(previous,point,float(j)/steps);
+            bool ground=false, blocked=false;
+            for (const auto& b:boxes) {
+                if (p.x>b.lo.x && p.x<b.hi.x && p.z>b.lo.z && p.z<b.hi.z && std::abs(b.hi.y-p.y)<.06f)
+                    ground=true;
+                if (p.x>b.lo.x-.36f && p.x<b.hi.x+.36f && p.z>b.lo.z-.36f && p.z<b.hi.z+.36f &&
+                    b.hi.y>p.y+.08f && b.lo.y<p.y+1.85f) blocked=true;
+            }
+            REQUIRE(ground);
+            REQUIRE_FALSE(blocked);
+        }
+        previous=point;
+    }
 }

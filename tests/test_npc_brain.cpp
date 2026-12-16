@@ -583,3 +583,254 @@ TEST_CASE("brain world: commuters far from every player still drive to work and 
     REQUIRE(full.overlaps == 0);
     REQUIRE(far.sane);
 }
+
+TEST_CASE("Sleeping residents spend no budget or simulation time until wake", "[npc][brain]") {
+    Brain b;
+    eye(b);
+    for (int i=0;i<300;++i)
+        b.place(b.add(Brain::Kind::Person),{400,0,0},Lod::Far,Lod::Full,0,true);
+    for (int i=0;i<100;++i) b.begin_step();
+    CHECK(b.counts().dormant==300);
+    CHECK(b.counts().due[2]==0);
+    CHECK(b.counts().deferred==0);
+    b.place(0,{1,0,0});
+    b.begin_step();
+    REQUIRE(b.due(0));
+    CHECK(b.level(0)==Lod::Full);
+    CHECK(b.dt(0)==Catch::Approx(.1f));
+}
+
+TEST_CASE("Shared scheduler lends only unused capacity and preserves urgency", "[npc][brain]") {
+    Brain b;
+    eye(b);
+    b.config().share_budget=true;
+    for (int i=0;i<812;++i) b.place(b.add(Brain::Kind::Person),{500,0,0});
+    b.begin_step();
+    CHECK(b.counts().borrowed==96);
+    CHECK(b.counts().due[2]==120);
+    b.place(811,{0,0,0},Lod::Full);
+    b.begin_step();
+    CHECK(b.due(811));
+    for (int t=0;t<200;++t) {
+        b.begin_step();
+        CHECK(b.counts().due[1]+b.counts().due[2]<=120);
+        if (t>50) CHECK(b.counts().deferred==0);
+    }
+    b.set_eyes({},{});
+    b.begin_step();
+    CHECK(b.counts().due[0]==812);
+}
+
+TEST_CASE("A busy plaza keeps immediate interactions at full rate", "[npc][brain]") {
+    Brain b;
+    eye(b);
+    b.config().full_background=4;
+    for (int i=0;i<30;++i) b.place(b.add(Brain::Kind::Person),{float(40+i),0,0});
+    b.place(b.add(Brain::Kind::Person),{5,0,0});
+    b.place(b.add(Brain::Kind::Person),{1000,0,0},Lod::Full);
+    b.place(b.add(Brain::Kind::Car),{70,0,0});
+    for (int t=0;t<40;++t) {
+        b.begin_step();
+        CHECK(b.counts().due[0]==7);
+        for (int i:{0,1,2,3,30,31,32}) CHECK(b.level(i)==Lod::Full);
+        CHECK(b.level(29)==Lod::Medium);
+    }
+}
+
+#include "npc/town.h"
+#include <numeric>
+#include <thread>
+
+TEST_CASE("town: staggered jobs produce the same district totals and routines", "[npc][town]") {
+    using namespace npc::town;
+    Population serial, jobs;
+    serial.init(42,50000,23);
+    jobs.init(42,50000,23);
+    int calls=0;
+    jobs.parallel=[&](int n,int,const auto& work) {
+        ++calls;
+        std::thread worker([&]{work(0,n/2);});
+        work(n/2,n);
+        worker.join();
+    };
+    for (int i=0;i<49;++i) {
+        serial.advance(14,1);
+        jobs.advance(i?2:14,i?0:1);
+    }
+    REQUIRE(calls==49);
+    REQUIRE(jobs.cursor==0);
+    REQUIRE(jobs.routine==serial.routine);
+    REQUIRE(jobs.demand==serial.demand);
+    REQUIRE(jobs.stats.routines==serial.stats.routines);
+    REQUIRE(std::accumulate(jobs.demand.begin(),jobs.demand.end(),0)==50000);
+    jobs.advance(14,1);
+    REQUIRE(calls==49);
+    for (int i=0;i<49;++i) jobs.advance(2,0);
+    REQUIRE(jobs.stats.routines[0]==50000);
+    REQUIRE(std::accumulate(jobs.demand.begin(),jobs.demand.end(),0)==0);
+}
+
+TEST_CASE("town: friendship and reputation survive reload and bad saves are atomic", "[npc][town]") {
+    using namespace npc::town;
+    Population p,q;
+    p.init(17,10000,4);
+    q.init(17,10000,4);
+    p.meet(0,9999,1);
+    p.meet(9999,0,2);
+    p.reputation(0,-10,3);
+    REQUIRE(p.bus.log[1].what==Change::Reunion);
+    const auto data=p.encode();
+    REQUIRE(q.restore(data));
+    REQUIRE(q.history[0].standing==-5);
+    REQUIRE(q.history[9999].friend_id==1);
+    REQUIRE(q.history[0].meetings==2);
+    REQUIRE_FALSE(q.restore(data.substr(0,data.size()-4)));
+    REQUIRE_FALSE(q.restore("town1 17 10000\n0 1 1 0 0\nend\n"));
+    REQUIRE_FALSE(q.restore("town1 18 10000\nend\n"));
+    REQUIRE(q.encode()==data);
+}
+
+TEST_CASE("town: bounded signals and event lifecycle", "[npc][town]") {
+    using namespace npc::town;
+    Bus bus;
+    for (unsigned i=0;i<300;++i) bus.send({Change::Welcome,i});
+    uint64_t cursor=0;
+    unsigned next=172;
+    bus.read(cursor,[&](Signal s){ REQUIRE(s.who==next++); });
+    REQUIRE(next==300);
+    Director d;
+    auto tick=[&](float t){ d.tick(t,18,0,0,3,false,false,bus); };
+    tick(8);
+    REQUIRE(d.event==Event::Shelter);
+    REQUIRE(d.invites(3));
+    REQUIRE_FALSE(d.invites(4));
+    tick(22);
+    REQUIRE(d.phase==Phase::Active);
+    tick(70);
+    REQUIRE_FALSE(d.invites(3));
+    tick(79);
+    REQUIRE(d.phase==Phase::Quiet);
+    d.tick(107,14,1,0,4,false,true,bus);
+    REQUIRE(d.event==Event::Reunion);
+}
+
+TEST_CASE("town: households, work and unfinished encounters survive loading", "[npc][town]") {
+    using namespace npc::town;
+    Population p;
+    p.init(13,10000,8);
+    p.parties[8]=p.parties[9]={8,9,Group::Couple};
+    CHECK(p.address(8)==p.address(9));
+    CHECK(p.address(8)!=p.address(8+npc::kMaxAgents));
+    CHECK(p.destination(8,Routine::Work)==int((p.job(8)-1)/16));
+    CHECK(p.encounter(8,11,true,1)==Story::Dispute);
+    Population q;
+    q.init(13,10000,8);
+    REQUIRE(q.restore(p.encode()));
+    CHECK(q.job(8)==p.job(8));
+    CHECK(q.encounter(11,8,false,34)==Story::Apology);
+    CHECK(q.history[8].resolved==1);
+    CHECK(q.history[11].contact==0);
+    CHECK(q.restore("town1 13 10000\n8 12 3 1 4\nend\n"));
+    CHECK(q.history[8].meetings==3);
+    CHECK_FALSE(q.restore("town2 13 10000\n8 0 0 0 0 1 12 0\nend\n"));
+}
+
+TEST_CASE("town: director varies repeated gatherings and rests longer in busy areas", "[npc][town]") {
+    using namespace npc::town;
+    Director d;
+    Bus b;
+    d.tick(8,12,1,0,1,true,false,b);
+    REQUIRE(d.event==Event::Market);
+    d.tick(22,12,1,0,1,true,false,b);
+    d.tick(70,12,1,0,1,true,false,b);
+    d.pressure=1;
+    d.tick(79,12,1,0,1,true,false,b);
+    REQUIRE(d.until==129);
+    d.tick(129,12,1,0,1,true,false,b);
+    REQUIRE(d.event!=Event::Market);
+}
+
+TEST_CASE("town: a shoulder bump requires a close opposing pair on one floor", "[npc][town]") {
+    using npc::town::shoulder_contact;
+    CHECK(shoulder_contact(.6f,.1f,-1,2));
+    CHECK_FALSE(shoulder_contact(.8f,.1f,-1,2));
+    CHECK_FALSE(shoulder_contact(.6f,.4f,-1,2));
+    CHECK_FALSE(shoulder_contact(.6f,.1f,1,2));
+    CHECK_FALSE(shoulder_contact(.6f,.1f,-1,.1f));
+}
+
+TEST_CASE("town: the residential floors exclude the podium and story apartment", "[npc][town][tower]") {
+    using namespace npc::town;
+    Population p;
+    p.init(8,10000,4);
+    p.tower=true;
+    int previous=0;
+    for (int i=0;i<kFlats;++i) {
+        const int room=p.apartment(1024+i);
+        REQUIRE(room>previous);
+        CHECK(room/100>=3);
+        CHECK(room/100!=33);
+        CHECK(room/100<=71);
+        CHECK(room%100<=8);
+        previous=room;
+    }
+    CHECK(p.apartment(512)==p.apartment(1024));
+    CHECK(p.apartment(1024+kFlats)==0);
+    CHECK(shift(0,8));
+    CHECK_FALSE(shift(0,22));
+    CHECK_FALSE(shift(1,8));
+}
+
+TEST_CASE("town: a checkout balances inventory, payment and word of mouth", "[npc][town]") {
+    using namespace npc::town;
+    Population p;
+    p.init(1234,10000,4);
+    p.hourChange(23);
+    p.shops[2].stock=1;
+    CHECK(p.buy(7,2,2));
+    CHECK(p.history[7].cash==27);
+    CHECK_FALSE(p.buy(8,2,3));
+    CHECK(p.history[8].cash==35);
+    CHECK(p.shops[2].stock==0);
+    CHECK(p.shops[2].sales==1);
+    CHECK(p.shops[2].missed==1);
+    p.spread(7,9,4);
+    p.spread(9,10,5);
+    p.spread(10,11,6);
+    CHECK(p.history[9].news==2);
+    CHECK(p.history[10].news==1);
+    CHECK(p.history[11].news==0);
+    p.history[11].affinity=-2;
+    p.spread(7,11,7);
+    CHECK(p.history[11].news==0);
+    Population q;
+    q.init(1234,10000,4);
+    REQUIRE(q.restore(p.encode()));
+    REQUIRE(q.encode()==p.encode());
+    q.hourChange(0);
+    CHECK(q.shops[2].stock==4);
+    q.hourChange(0);
+    CHECK(q.shops[2].stock==4);
+    const auto data=q.encode();
+    CHECK_FALSE(q.restore("town3 1234 10000\n1 12\n-1 0 0\nend\n"));
+    CHECK(q.encode()==data);
+}
+
+TEST_CASE("town: workers earn once per shift across saves", "[npc][town]") {
+    using namespace npc::town;
+    Population p;
+    p.init(8,1024,3);
+    p.advance(10,1);
+    const auto it=std::find(p.routine.begin(),p.routine.end(),Routine::Work);
+    REQUIRE(it!=p.routine.end());
+    const int id=int(it-p.routine.begin());
+    REQUIRE(p.history[id].cash==47);
+    Population q;
+    q.init(8,1024,3);
+    REQUIRE(q.restore(p.encode()));
+    q.advance(10,1);
+    REQUIRE(q.history[id].cash==47);
+    q.advance(2,1);
+    q.advance(10,1);
+    CHECK(q.history[id].cash==59);
+}

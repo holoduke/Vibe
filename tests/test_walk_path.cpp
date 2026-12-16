@@ -2,6 +2,9 @@
 // slower into a bend, a heading that turns at a bounded rate, and the samples ahead the animation reads (2026-12-11, the
 // owner: "when they make a turn it looks very robotic").
 #include "npc/walk_path.h"
+#include "npc/avoid.h"
+#include "npc/people_grid.h"
+#include "npc/social_walk.h"
 #include "npc/walk_ahead.h"
 #include "npc/npc.h"
 
@@ -182,15 +185,20 @@ TEST_CASE("walk ahead: six samples, later and later, on the way; the stop and it
 
 TEST_CASE("walk ahead: the slot is read whole while it is written", "[npc][walkpath]") {
     WalkAheadSlot slot;
-    std::atomic<bool> stop{ false };
+    std::atomic<bool> stop{ false }, ready{ false };
     std::thread writer([&] {
         for (uint32_t k = 1; !stop.load(); ++k) {
             WalkAhead a{}; a.n = 6;
             for (int i = 0; i < 6; ++i) { a.t[i] = float(k); a.pos[i] = glm::vec2(float(k)); a.dir[i] = glm::vec2(float(k)); a.speed[i] = float(k); }
             WalkStop s; s.step = k; s.in = float(k);
             slot.write(a, s);
+            if (k==1) ready=true;
+            // Leave read windows even on machines where a tight writer
+            // can exhaust all retries for almost every read.
+            if (k%32==0) std::this_thread::yield();
         }
     });
+    while (!ready.load()) std::this_thread::yield();
     int reads = 0, torn = 0;
     for (int i = 0; i < 20000; ++i) {
         WalkAhead a; WalkStop s;
@@ -205,4 +213,95 @@ TEST_CASE("walk ahead: the slot is read whole while it is written", "[npc][walkp
     writer.join();
     CHECK(reads > 1000);
     CHECK(torn == 0);
+}
+
+TEST_CASE("Passing pedestrians choose a free side and leave parallel walkers alone", "[npc][walkpath]") {
+    const glm::vec2 p(0), v(1.4f,0);
+    AvoidNb person{{2.4f,0},{0,0},.34f};
+    const auto pass=avoid_velocity(p,v,v,.34f,1.61f,&person,1);
+    CHECK(pass.x>0.f);
+    CHECK(pass.y>0.f);
+    CHECK(avoid_sweep(p-person.p,pass,.68f)>2.2f);
+    AvoidParams wall;
+    wall.blocked_side=1;
+    const auto other=avoid_velocity(p,v,v,.34f,1.61f,&person,1,wall);
+    CHECK(other.y<0.f);
+    CHECK(avoid_sweep(p-person.p,other,.68f)>2.2f);
+    person={{0,.78f},v,.34f};
+    CHECK(avoid_velocity(p,v,v,.34f,1.61f,&person,1)==v);
+    CHECK(avoid_velocity(p,p,p,.34f,1.61f,&person,1)==p);
+}
+
+TEST_CASE("A detour extends straight paths and moves the near animation samples", "[npc][walkpath]") {
+    wp::Plan path;
+    wp::Params prm; prm.v_start=1.2f;
+    wp::build(path,{{0,0,0},{8,0,0}},prm,{});
+    REQUIRE(path.valid());
+    CHECK(wp::passing_target(path,0,1,8,1)>3.f);
+    CHECK(wp::passing_target(path,0,1,2,1)<=2.f);
+    CHECK(wp::passing_target(path,0,1,8,0)==1.f);
+    WalkAhead ahead{};
+    WalkStop stop{};
+    wp::ahead(path,0,1.2f,{1,0},ahead,stop);
+    REQUIRE(ahead.n==6);
+    const auto original=ahead;
+    wp::passing_ahead(ahead,stop,{0,0},{.8f,.6f},.8f,1.f);
+    CHECK(ahead.pos[0].y>.07f);
+    CHECK(ahead.dir[0].y>.4f);
+    CHECK(ahead.speed[0]<original.speed[0]);
+    CHECK(ahead.pos[5]==original.pos[5]);
+    stop.stop=true;
+    stop.in=.6f;
+    ahead=original;
+    wp::passing_ahead(ahead,stop,{0,0},{0,1},1.f,1.f);
+    CHECK(ahead.pos[0]==original.pos[0]);
+    wp::build(path,l_path(),prm,walk_L);
+    REQUIRE(path.valid());
+    CHECK(wp::passing_target(path,path.corner_s[1]-1.f,path.corner_s[1],path.len,1.f)==path.corner_s[1]);
+}
+
+TEST_CASE("Pedestrian grid preserves neighbours across negative cells, moves and resets", "[npc][walkpath]") {
+    PeopleGrid grid;
+    for (int i=0;i<kMaxAgents;++i) grid.move(i,{float(i-256),0,-6.1f});
+    for (int x=-255;x<256;x+=5) {
+        int prev=-1, count=0;
+        for (int i:grid.nearby({float(x),0,-.61f})) {
+            REQUIRE(i>prev);
+            prev=i;
+            if (std::abs(i-256-x)<=5) ++count;
+        }
+        CHECK(count==std::min(x+5,255)-std::max(x-5,-256)+1);
+    }
+    grid.reset();
+    grid.move(0,{0,0,0});
+    grid.move(0,{70,0,80});
+    int count=0;
+    for (int id:grid.nearby({70,0,80})) { CHECK(id==0); ++count; }
+    CHECK(count==1);
+    for (int id:grid.nearby({0,0,0})) FAIL("stale id " << id);
+}
+
+TEST_CASE("Social walking remembers companions and releases a stale encounter", "[npc][walkpath]") {
+    social::Mind m;
+    const social::Traits friendly{1,1,.5f};
+    const glm::vec2 p(0), wish(1.35f,0);
+    AvoidNb peer{{0,1},{1.2f,0},.34f,7};
+    social::decide(m,friendly,0,p,wish,&peer,1);
+    CHECK(m.cue.intent==social::Intent::Travel);
+    CHECK(social::decide(m,friendly,1,p,wish,&peer,1)<1.35f);
+    CHECK(m.cue.intent==social::Intent::Together);
+    social::decide(m,friendly,4,p,wish,&peer,1);
+    CHECK(m.cue.intent==social::Intent::Travel);
+    peer={{1.3f,0},{1.f,0},.34f,8};
+    CHECK(social::decide(m,friendly,5,p,wish,&peer,1)<1.35f);
+    CHECK(m.cue.intent==social::Intent::Follow);
+    peer={{1,1},{0,-1.35f},.34f,9};
+    CHECK(social::decide(m,friendly,6,p,wish,&peer,1)<1.35f);
+    CHECK(m.cue.intent==social::Intent::Yield);
+    CHECK(social::decide(m,friendly,7,p,wish,nullptr,0)==1.35f);
+    CHECK(m.cue.peer==-1);
+    const float fresh=social::activity_score(m,friendly,2,100,.5f,1,0);
+    m.activity_at[2]=100;
+    CHECK(social::activity_score(m,friendly,2,105,.5f,1,0)<fresh);
+    CHECK(social::activity_score(m,friendly,2,300,.5f,1,0)==fresh);
 }

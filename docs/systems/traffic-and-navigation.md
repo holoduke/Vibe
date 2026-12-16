@@ -699,3 +699,50 @@ west junction stands 14 m past its stop line); heath.h keeps the heath off the a
   begins" (and which OTHER lanes say it - each was a 35 m curve before), no car stuck at (1305, 1756), no "on a bay,
   held by the guard" at the airfield, `airfield:car_park_aisle`'s longest car wait. Eyes: Shoreside's mouth from
   (1716, 88, 2550) yaw 2.356 pitch -0.55; the west ramps were NOT in view from (1050, 76, 1585) yaw 1.571.
+
+## Pedestrian decisions and simulation budgets
+
+In a local or host game, press **Ctrl+Shift+I** or launch with `VIBE_AI_DEBUG=1` to show the pedestrian radar. It covers 15 metres around the player, with forward up and rings every five metres. Lines trace up to 1.4 seconds of planned motion. Amber marks an interaction, mint a pedestrian with neighbours and grey the remaining people. The panel selects a nearby interaction first. Its white line connects the selected pedestrian to the person influencing the decision. Scores express relative preference, not probabilities. Only the host has the local decision data. The network packet layout is unchanged.
+
+* `Brain` skips sleeping residents. The site controls waking and the first update does not include time spent asleep. The world can lend unused medium and far capacity across the two levels within 120 updates per tick. The default 96 background full-rate pedestrian slots exclude people within 30 m, state-required updates and vehicles. Distance, direction of view and prior level determine priority. Timing measurements never decide simulation order. `Brain::counts()` reports dormant, borrowed, downgraded and deferred counts.
+* `PeopleGrid` collects nearby agent IDs in stable order. The six-metre grid includes parked cars and seated people. The steering and contact checks still test actual distances and floor heights. The detailed set holds up to 64 moving or departing pedestrians, chosen every third simulation step from observer positions even while driving.
+* `social::Mind` keeps eight recent encounters and the last selection time of six leisure activities. Patience, sociability and preferred space depend on identity and appearance. Visitors and floaters score available activities when planning. Other roles retain their job and schedule rules. For ordinary walking, yielding, following a slower walker, passing and keeping pace are short-term choices. Multiple converging paths defer speed control to reciprocal avoidance. On a blocked detour, the walker tries the other side and can wait.
+* `social::Cue` reaches the local animation through the displayed view. Both motion matching and in-place pedestrian loops apply the shoulder response. Scripted actions and seated poses keep their own animation. The grid and decision history live in simulation state, never in the render thread.
+
+For regression checks run the `[brain]`, `[walkpath]`, `[nav]` and `[anim][gait][pedestrian]` Catch2 cases. Check two people passing a stationary third person, opposing streams, a right-angle crossing, a small group converging and a driver observing a crowd. At the edge of a busy site check that seated guests do not occupy detailed walking slots and that a second snapshot in one tick leaves the displayed position unchanged.
+
+### Resident schedules and local encounters
+
+The host calls `World::configure_town` before `populate`. The default population is 10,000 logical residents. The configurable range is 512 to 50,000. The 512 agent slots still include vehicles and special roles. An inactive resident has no skeleton, path or physics body. Each eligible visitor slot draws from its own disjoint pool on site wake. A site cannot swap an identity while it stays awake.
+
+A sweep processes up to 1,024 schedules per simulation step. Time and weather are sampled once per sweep and unchanged samples skip the next sweep. The synchronous job callback partitions independent writes. The host applies demand changes in resident order. Nearby people evaluate current needs directly. The director uses district demand and player distance to choose one local event, with invitation, gathering and dispersal periods. Activity weights depend on available authored spots. A reunion can seed a later event through the 128-entry signal history.
+
+The local host saves a favourite activity, one friendship and a shared attitude toward players per resident in `<settings path>.town`. A dirty snapshot is written asynchronously at most once a minute and flushed on shutdown. Invalid or incompatible files disable saving for that session. There is no per-player reputation database. Replicas receive normal movement through the existing protocol. The extra conversation cues, debug information and greetings are host-local.
+
+Use Ctrl+Shift+I or VIBE_AI_DEBUG=1 to see active people, deferred updates, conversations, queues and the current event. The NPC cost meter includes a town category. The Catch2 tag `[town]` covers parallel sweeps, persistence validation, event phases, shopping centre interactions and upper-body motion on the shipped rig.
+
+Local dialogue uses one spatial channel. Supply `assets/voice/town/<line number>.ogg` matching the line table in `src/engine/town_voice.cpp` to override a line. The first exchange falls back to existing recordings. MSVC Windows builds can synthesise missing recordings with installed SAPI voices. Subtitles work without speech synthesis.
+
+### Groups, stories and object approaches
+
+Visitor, shopper and floater slots at one site can form families of three, couples or pairs of friends. Families and couples share a logical address. Friends retain separate addresses. These are simulation IDs derived from slot layout and seed. Workplaces are logical destinations within districts. The system does not generate new buildings or reserve a rendered body for each resident.
+
+Followers try to reserve a separate neighbouring anchor of the same type, subject to availability and shop hours. The motion query anticipates the final orientation of the seat or counter when walking towards it. A fast walker on a crossing course can trigger an eligible door early. Existing door permissions and occupancy checks still apply.
+
+The director considers recent activity, the previous site and the previous event. Each simulation step permits 24 conversation partner searches with a rotating starting point. The radar reports searches and deferrals. A disagreement or request for directions can lead to a follow-up when the pair meets again. Save format town2 reads town1 files and validates reciprocal story records before accepting an update.
+
+Ambient facial poses use the existing emotion table. Mouth shapes follow the dialogue text scaled to the audio stream clock, or the simulation phase if inaudible. A very close encounter with opposing traffic can produce a brief shoulder reaction with a 25-second cooldown.
+
+Run the Catch2 [town] cases to exercise schedule changes, save migration, dialogue, object approach and doors. The shopping centre case samples 240 one-second intervals and prints median and p95 CPU wall time for simulation only. The groups value is a peak. Shared, stories and approaches are sampled observations, so a sustained interaction may contribute multiple times.
+
+### Tower residents, commerce and replay
+
+The home-world commute setup enables residential use of the tower. Its 72 slabs include three podium levels. The 68 residential floors skip story floor 33. Eight logical units on each floor give 544 addresses. The residential census uses 544 scheduled residents plus drivers assigned to live there. With the default population the second 512-slot cohort is reserved for the commuter fleet. Drivers travelling to the shopping centre are excluded. Three of every four candidate driver slots at the tower use the reversed workday, with departure times from 06:30 to 10:15. Drivers retain their cars, assigned route and parking logic. A counter based on the last completed snapshot counts drivers inside. Other occupancy uses staggered schedule estimates.
+
+The real walk runs from the parking aisle through the entrance and around reception to lobby lift B. The indoor stay beyond this landing is abstract. The player lifts and story apartment are unchanged. The tower test samples the route against the packaged collision boxes and floor pads at 10 cm intervals.
+
+The loader links queue and clerk positions by matching their counter surfaces. Shoppers reserve a staffed position and check again on arrival. A shared 2.5-second service clock coordinates the two hands where free. Leaving early cancels payment. Each district shares one inventory. A successful sale costs 4, 6 or 8 simulation credits depending on stock. Four units arrive per game hour up to 40. Workers earn 12 on entering work after a home period. News of a sale or rejection loses strength at each conversation. Disputes and apologies change mood and willingness to listen.
+
+Save format town3 reads town1 and town2. The additional records store cash, shift status, mood, social influence and district inventories. Only an authoritative local world writes this file. The street observation pass staggers traffic, roadwork and surface checks over five ticks for nearby eligible outdoor agents. It uses the weather system's puddle level and up to 16 active work sites.
+
+Ctrl+Shift+I opens the radar. While open it samples up to 96 nearby people twice per second for 30 seconds. Ctrl+Left and Ctrl+Right step through the buffer. Ctrl+End returns to live observation. Replay freezes recording while the simulation continues. Alerts count current prolonged movement stalls, long queues and invalid positions. The radar replays local decisions and positions only.

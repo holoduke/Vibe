@@ -56,6 +56,9 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
 #include "npc/npc.h"
+#include "engine/town_voice.h"
+#include "engine/tower.h"
+#include "engine/vk_engine/state/works.h"
 #include "npc/armed.h"
 #include "npc/cost.h"
 #include "npc/brain.h"
@@ -218,6 +221,7 @@ constexpr float kNpcCarBodyReach = 90.0f; // ... for those who sit in a car
 // and its mouth, the service station's ways (the site's own paths). The course is the NPC world's road.
 npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
     npc::CommuteSetup S;
+    S.residential_tower=true;
     auto add = [&](const char* name, std::vector<glm::vec3> pts, float v, bool minor, bool attach, int rank = 0) {
         npc::CommuteLane L; L.name = name; L.pts = std::move(pts); L.v_max = v; L.minor = minor; L.attach = attach; L.rank = rank;
         S.lanes.push_back(std::move(L)); return int(S.lanes.size()) - 1;
@@ -303,7 +307,8 @@ npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
         // the walk: along the walkway (Y 0) to the lobby's door (X -29) and in
         for (float X = 100.0f; X > -29.0f; X -= 4.0f) S.walk.push_back(G(X, 0.0f) + glm::vec3(0.0f, X < 4.0f ? 0.14f : 0.0f, 0.0f));
         S.walk.push_back(G(-29.0f, 0.0f) + glm::vec3(0.0f, 0.16f, 0.0f));
-        S.walk.push_back(G(-37.0f, 0.0f) + glm::vec3(0.0f, 0.16f, 0.0f));
+        for (const auto& point:tower::kResidentWalk)
+            S.walk.push_back(glm::vec3(kTowerX,kTowerH,kTowerZ)+point);
     }
     // THE AIRFIELD: its road from the base (x 1312) to the coast road (x 1534 at z -430), a lane each way, and
     // the mouth: out on a right turn (south), in on a left turn across the southbound lane (it gives way)
@@ -1192,6 +1197,7 @@ void VulkanEngine::npc_tick(float dt) {
         static const bool no_npc = std::getenv("VIBE_NO_NPC") != nullptr;
         if (!highway::ready() || station_pos_ == glm::vec3(0.0f) || no_npc) return;
         npc_ = std::make_unique<npc::World>();
+        npc_->configure_town(std::string(kSettingsPath)+".town",jobs::parallel_for);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
         // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
         // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.
@@ -1453,6 +1459,13 @@ void VulkanEngine::npc_tick(float dt) {
         if (n >= 1) npc_hours = std::fmod(h + ran, 24.0f);
         if (n >= 2) npc_fair = fw;
     }
+    {
+        std::vector<glm::vec3> sites;
+        if (works_ && globe::current().home) for (const auto& unit:works_->units)
+            if (unit.job && unit.cones) sites.push_back(unit.hole);
+        npc_->set_street_conditions(env_->ws.puddle,sites);
+    }
+    npc_->set_cold(std::clamp((8.f-env_->temp_c)/12.f,0.f,1.f));
     npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
     if (airfield_) npc_->set_regional(airfield_->regional);
     npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
@@ -2294,6 +2307,8 @@ void VulkanEngine::npc_pose(float dt) {
                     has_fut = npcfuture::from_walk(wa, ws, lag, age, mn, hz, fut);
                 }
                 if (!has_fut && v.pose != npc::Pose::Stand) { fut = anim::future_from_motion(mn, hz); has_fut = true; }
+                if (has_fut && v.civic.arrival>=0 && v.pose==npc::Pose::Walk)
+                    anim::approach_anchor(fut,hz,v.civic.arrival,v.civic.heading-v.yaw);
                 g_turn_cost.ns += double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
                 ++g_turn_cost.n; if (has_fut && fut.planned) ++g_turn_cost.planned;
             }
@@ -2650,10 +2665,14 @@ void VulkanEngine::npc_pose(float dt) {
         // knees dip, the shoulders twist against the hips, the hands and the head go with it (below, through the
         // animator's own inputs). Each person has a way, a size and a lag of his own. Without a beat they stand.
         beachparty::Dance dnc; bool dances = false;
-        if (v.pose == npc::Pose::Stand && (v.style == 13 || v.style == 14) && v.act == npc::Act::None && near_[k].car < 0 && !run) {
+        if (v.pose == npc::Pose::Stand && (v.style == 13 || v.style == 14 || v.civic.performing) && v.act == npc::Act::None && near_[k].car < 0 && !run) {
             const BeachPartyNow& P = beach_party_now();
             static const bool kNoDance = std::getenv("VIBE_NO_BEACH_DANCE") != nullptr;      // the beach bar's dancers and its DJ stand still
-            if (v.style == 14) { dnc = beachparty::dj_pose(P.beat.beats, P.slot > beachparty::Day ? P.energy : 0.0f); dances = !kNoDance; }
+            if (v.civic.performing && !kNoDance) {
+                dnc=beachparty::dance_pose(float(life_now)*1.75f,uint32_t(v.id),.58f);
+                dances=true;
+            }
+            else if (v.style == 14) { dnc = beachparty::dj_pose(P.beat.beats, P.slot > beachparty::Day ? P.energy : 0.0f); dances = !kNoDance; }
             else if (P.slot > beachparty::Day && P.beat.on && !kNoDance && bc_dance[k].clip < 0) { dnc = beachparty::dance_pose(P.beat.beats, uint32_t(v.id), P.energy); dances = true; }
             if (dances) {
                 s.px += std::cos(v.yaw) * dnc.sway; s.pz += std::sin(v.yaw) * dnc.sway;
@@ -3322,6 +3341,32 @@ void VulkanEngine::npc_pose(float dt) {
             // (the soldiers on their run, and with VIBE_NPC_NO_LIFE everybody: somebody near looks at the player)
             in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(cam, 1.0f));
         }
+        if (!kNoLife && !tp && !dances && !a.seated && !run && a.unarmed &&
+            v.act==npc::Act::None && v.civic.resident && !in_car) {
+            const auto& cue=v.civic;
+            using Reaction=npc::town::Reaction;
+            const bool exchange=cue.reaction==Reaction::Listen || cue.reaction==Reaction::Talk;
+            if (cue.reaction==Reaction::Greet || ((exchange || cue.reaction==Reaction::Pair) &&
+                cue.partner>=0 && size_t(cue.partner)<npc_views_.size())) {
+                const auto target=cue.reaction==Reaction::Greet ? cam :
+                    npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0);
+                if (cue.reaction!=Reaction::Pair || std::sin(life_now*1.1+v.id)>.65) {
+                    in.has_look_at=true;
+                    in.look_at=glm::vec3(glm::inverse(rf.model)*glm::vec4(target,1.f));
+                    in.look_weight=2.f; in.look_id=74;
+                }
+            }
+            if (cue.reaction==Reaction::Listen || cue.reaction==Reaction::Greet) {
+                const float t=std::fmod(cue.phase,3.5f);
+                in.listen_nod=std::max(0.f,1.f-std::abs(t-.85f)*3.5f);
+            }
+            if (cue.reaction==Reaction::Queue && !v.item) {
+                in.gesture=anim::Gesture::CheckWrist;
+                in.gesture_seq=32000u+uint32_t(life_now/20.0);
+            }
+            in.weather_tuck=cue.event==npc::town::Event::Winter ? 1.f :
+                cue.event==npc::town::Event::Shelter ? .65f : 0.f;
+        }
         // A cut to the reverse angle must not whip the guards' heads around.
         if (a.dress & kDressEscort) in.has_look_at = false;
         // VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures)
@@ -3518,14 +3563,62 @@ void VulkanEngine::npc_pose(float dt) {
 
         in.teleported = a.fresh_pose && !a.seated;
         in.lod = a.lod;
+        // Nearby pedestrians put weight on the support leg and lead a
+        // change of course with the torso. Leave scripted poses alone.
+        // Shared checkout clock. The customer's hand reaches first,
+        // followed by the clerk. Leave any occupied arm alone.
+        if (v.civic.payment>0 && !tp && !in_car && a.unarmed && !in.hold_hands &&
+            v.pose==npc::Pose::Stand && v.act==npc::Act::None && !v.item && near_[k].d<18.f) {
+            const bool clerk=v.style==12;
+            const float beat=v.civic.payment-(clerk?.36f:.05f);
+            const auto local=glm::vec3(glm::inverse(rf.model)*glm::vec4(v.aim,1.f));
+            if (beat>0 && beat<.56f && local.z<-.12f && local.z> -1.3f && local.y>.65f && local.y<1.4f) {
+                const float reach=std::sin(beat*5.61f);
+                in.hold_hands=2; in.hold_halflife=.065f;
+                const glm::vec3 target(std::clamp(local.x,.08f,.32f),local.y+.07f,std::max(local.z,-.55f));
+                in.hold_grip[1]=glm::mix(glm::vec3(.29f,.95f,-.21f),target,reach);
+                in.hold_fingers[1]={0,-.18f,-1}; in.hold_palm[1]={0,-1,0};
+                in.hold_curl[1]=.25f;
+            }
+        }
+        a.animator->tuning.balance_walk = a.unarmed && !in.seated && (in.action_clip<0 || in.action_in_place) &&
+            !in_car && !a.die && in.lod==0;
+        if (a.animator->tuning.balance_walk) {
+            const auto& cue=v.pedestrian;
+            in.pass_side=cue.shoulder;
+            in.give_way=cue.intent==npc::social::Intent::Wait ? 1.f :
+                cue.intent==npc::social::Intent::Yield ? .6f : 0.f;
+            if (v.civic.reaction==npc::town::Reaction::Bump)
+                in.give_way=std::max(in.give_way,1.f-v.civic.phase/1.6f);
+        }
         // the face's expression (kEmotions above): near enough to be seen (40 m), else none
         if (near_[k].d < 40.0f) {
-            const int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, near_[k].d < 6.0f);
+            int emo = tp ? std::clamp(tp->emotion, 0, kEmotionN - 1) : npc_emotion(v, a.id, double(frame_number_) / 60.0, near_[k].d < 6.0f);
+            const auto& socialCue=v.civic;
+            const bool ambient=!tp && !a.die && socialCue.resident && v.act==npc::Act::None;
+            if (ambient) {
+                using Story=npc::town::Story;
+                if (socialCue.reaction==npc::town::Reaction::Bump) emo=9;
+                else if (socialCue.story==Story::Dispute) emo=7;
+                else if (socialCue.story==Story::Apology) emo=5;
+                else if (socialCue.story==Story::Thanks) emo=2;
+                else if (socialCue.reaction==npc::town::Reaction::Greet) emo=socialCue.reputation<0?12:2;
+                else if (socialCue.reaction==npc::town::Reaction::Listen) emo=15;
+                else if (socialCue.reaction==npc::town::Reaction::Talk) emo=1;
+                else if (socialCue.energy<.63f) emo=14;
+                else if (socialCue.feeling<-.2f) emo=13;
+                else if (socialCue.feeling>.2f || socialCue.performing) emo=2;
+            }
             face_toward(a, kEmotions[emo], std::max(dt, 1e-3f));
             in.face_jaw = std::max(a.face[5], 0.0f); in.face_brow = a.face[6]; in.face_lid = a.face[7];
             // (a face among the nearest full-detail ones: jaw, brows and lids are its face shapes - people/face_morph.cpp;
             //  a spoken line's jaw and brows stay on the bones)
             if (face_morph_drives(a.id)) { in.face_jaw = 0.0f; in.face_brow = 0.0f; in.face_lid = 0.0f; }
+            if (ambient && socialCue.line && near_[k].d<12.f) {
+                const auto lips=town_voice::mouth(socialCue.line,socialCue.resident,socialCue.phase);
+                in.face_jaw+=.18f*lips.x;
+                a.face_pack=face_pack_of(a.face[0],std::clamp(a.face[1]+.28f*lips.y,-1.f,1.f),a.face[2],a.face[3],a.face[4]);
+            }
             if (tp) {      // (speaking: the jaw and the lips' width follow the line's letters - game/dialog.h mouth_at; the brows lift on it)
                 in.face_jaw += tp->jaw; in.face_brow += tp->brow;
                 a.face_pack = face_pack_of(a.face[0], std::clamp(a.face[1] + tp->wide, -1.0f, 1.0f), a.face[2], a.face[3], a.face[4]);

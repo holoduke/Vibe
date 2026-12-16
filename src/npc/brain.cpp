@@ -9,6 +9,7 @@ namespace vibe::npc {
 Brain::Brain() = default;
 
 void Brain::clear() {
+    steps_ = 0; sleeping_.clear();
     kind_.clear(); level_.clear(); floor_.clear(); ceil_.clear(); due_.clear();
     wait_.clear(); since_.clear(); dt_steps_.clear(); every_.clear();
     x_.clear(); z_.clear(); radius_.clear(); dist_.clear(); want_.clear();
@@ -16,6 +17,7 @@ void Brain::clear() {
 }
 
 int Brain::add(Kind k) {
+    sleeping_.push_back(0);
     kind_.push_back(uint8_t(k));
     level_.push_back(uint8_t(k == Kind::Site ? Lod::Asleep : Lod::Full));
     floor_.push_back(uint8_t(Lod::Far)); ceil_.push_back(uint8_t(Lod::Full)); due_.push_back(0);
@@ -62,8 +64,9 @@ float Brain::distance(glm::vec3 p) const {
     return best;
 }
 
-void Brain::place(int slot, glm::vec3 pos, Lod floor, Lod ceil, float radius) {
+void Brain::place(int slot, glm::vec3 pos, Lod floor, Lod ceil, float radius, bool asleep) {
     const size_t i = size_t(slot);
+    sleeping_[i] = asleep;
     x_[i] = pos.x; z_[i] = pos.z; radius_[i] = radius;
     floor_[i] = uint8_t(floor); ceil_[i] = uint8_t(std::min(int(ceil), int(floor)));      // (a state that demands more than it is worth: the demand counts)
 }
@@ -87,7 +90,7 @@ void Brain::begin_step() {
     counts_ = Counts{};
     const size_t n = kind_.size();
     const bool players = !eyes_.empty();
-    cand_[0].clear(); cand_[1].clear();
+    cand_[0].clear(); cand_[1].clear(); background_.clear();
     for (size_t i = 0; i < n; ++i) {
         due_[i] = 0;
         const Kind k = Kind(kind_[i]);
@@ -102,6 +105,16 @@ void Brain::begin_step() {
             const bool now = d < (was ? R.sleep_in : R.sleep_out);
             level_[i] = uint8_t(now ? Lod::Full : Lod::Asleep);
             if (!now) ++counts_.level[3];
+            continue;
+        }
+        // An inactive site owns the wake-up. Its residents have no
+        // ticking timers and must not build up elapsed simulation time.
+        if (sleeping_[i]) {
+            level_[i] = uint8_t(Lod::Asleep);
+            wait_[i] = every_[i] = 1;
+            since_[i] = 0;
+            dist_[i] = 1e9f;
+            ++counts_.dormant;
             continue;
         }
         const float d = players ? distance(glm::vec3(x_[i], 0.0f, z_[i])) : 1e9f;
@@ -121,13 +134,47 @@ void Brain::begin_step() {
         --wait_[i];
         // (at once: its state demands more detail than it has, or a player is suddenly well inside where it would be FULL)
         const bool urgent = want < cur && (int(floor_[i]) < cur || (want == 0 && d < 0.6f * R.full_in));
-        if (wait_[i] > 0 && !urgent) { ++counts_.level[cur]; continue; }
-        if (want == 0) serve(i, 0, by_dist);
+        if (wait_[i] > 0 && !urgent && players && on_) { ++counts_.level[cur]; continue; }
+        if (want==0 && cfg_.full_background>0 && k==Kind::Person && players && on_
+            && floor_[i]!=uint8_t(Lod::Full) && d>cfg_.beside)
+            background_.push_back(uint32_t(i));
+        else if (want == 0) serve(i, 0, by_dist);
         else cand_[want - 1].push_back(uint32_t(i));
+    }
+    // A dense plaza must not take all the full-rate work. Protect vehicles,
+    // close interactions and state-required updates. A small retention bonus
+    // prevents alternating between neighbours at the cutoff.
+    if (!background_.empty()) {
+        auto& bg=background_;
+        const size_t limit=std::min(bg.size(),size_t(cfg_.full_background));
+        if (limit<bg.size()) {
+            std::nth_element(bg.begin(),bg.begin()+limit,bg.end(),[&](uint32_t a,uint32_t b){
+                const float da=dist_[a]-(level_[a]==0 ? 4.f : 0.f);
+                const float db=dist_[b]-(level_[b]==0 ? 4.f : 0.f);
+                return da!=db ? da<db : a<b;
+            });
+        }
+        for (size_t j=0;j<limit;++j) serve(bg[j],0,0);
+        for (size_t j=limit;j<bg.size();++j) {
+            want_[bg[j]]=1;
+            cand_[0].push_back(bg[j]);
+            ++counts_.downgraded;
+        }
     }
     // THE BUDGET: of those due at MEDIUM and at FAR, so many a step - who has waited longest first (the same
     // order on every machine: the slot decides between equals). The rest are due next step.
-    const int budget[2] = { std::max(cfg_.medium_budget, 1), std::max(cfg_.far_budget, 1) };
+    int budget[2] = { std::max(cfg_.medium_budget, 1), std::max(cfg_.far_budget, 1) };
+    // Stable across machines. Transfer only spare capacity and do not
+    // change the combined ceiling or steal another level's next tick.
+    if (cfg_.share_budget) {
+        for (int l=0;l<2;++l) {
+            const int spare=budget[1-l]-int(cand_[1-l].size());
+            const int loan=std::max(0,std::min(spare,int(cand_[l].size())-budget[l]));
+            budget[l]+=loan;
+            budget[1-l]-=loan;
+            counts_.borrowed+=loan;
+        }
+    }
     for (int l = 0; l < 2; ++l) {
         std::vector<uint32_t>& c = cand_[l];
         if (int(c.size()) > budget[l]) {

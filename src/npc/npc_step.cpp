@@ -51,7 +51,7 @@ void World::Impl::brain_place() {
         Lod floor = Lod::Far, ceil = Lod::Full;
         glm::vec3 at = a.pos;
         if (a.kind == Kind::Car) car_need(a, floor, ceil); else person_need(a, floor, ceil, at);
-        brain.place(aslot[i], at, floor, ceil);
+        brain.place(aslot[i], at, floor, ceil, 0.f, a.asleep && a.kind==Kind::Person);
     }
     if (commute) commute->brain_place();
 }
@@ -544,13 +544,13 @@ void World::Impl::show_car(View& v, size_t i, bool stepped, int every, bool tick
     v.pos = s.at; v.yaw = s.yaw_at; v.speed = s.spd;
 }
 
-void World::Impl::show(View& v, size_t i, bool stepped, int every) {
+void World::Impl::show(View& v, size_t i, bool stepped, int every, bool tick) {
     if (shown.size() <= i) shown.resize(i + 1);
     Shown& s = shown[i];
     const bool sit = v.pose == Pose::Sit;
-    ++s.since;
+    if (tick && s.since<30000) ++s.since;
     const bool moved = v.pos != s.to || v.yaw != s.yaw_to;
-    if (stepped || moved || !s.have) {
+    if ((tick && stepped) || moved || !s.have || v.hidden!=s.hidden || sit!=s.sit || uint8_t(v.act)!=s.act || v.kind!=s.kind || (i<agents.size() && agents[i].show_snap)) {
         const float f0 = std::min(1.0f, float(s.k) / float(std::max<int>(s.n, 1)));
         const glm::vec3 now = glm::mix(s.from, s.to, f0);
         const float yaw_now = wrap_pi(s.yaw_from + wrap_pi(s.yaw_to - s.yaw_from) * f0);
@@ -580,7 +580,7 @@ void World::Impl::show(View& v, size_t i, bool stepped, int every) {
         }
         if (stepped || !s.have) s.since = 0;
         s.have = true;
-    } else if (s.k < s.n) ++s.k;
+    } else if (tick && s.k < s.n) ++s.k;
     s.hidden = v.hidden; s.kind = v.kind; s.act = uint8_t(v.act); s.sit = sit;
     if (s.n > 1) {
         const float f = std::min(1.0f, float(s.k) / float(s.n));
@@ -616,6 +616,9 @@ void World::Impl::snapshot(std::vector<View>& out) {
         v.car = (a.kind == Kind::Person && a.car >= 0) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
+        v.civic=a.civic;
+        v.pedestrian = a.crowd && !a.hidden && a.mood==Mood::Calm && clock-a.mind.updated<.35f
+            ? a.mind.cue : social::Cue{};
         v.mood = a.kind == Kind::Person ? mood_byte(a.mood, a.manner) : 0;
         if (a.kind == Kind::Car) v.style = uint8_t((a.cls == Police ? kCarPolice : 0) | (a.siren ? kCarSiren : 0) | (a.ov ? kCarOvertaking : 0) | (a.bus ? kCarBus : 0) | (a.bus && a.bus_wait > 0.0f ? kCarBusDoors : 0) | (a.lights ? kCarLights : 0));
     }
@@ -634,11 +637,11 @@ void World::Impl::snapshot(std::vector<View>& out) {
         const bool car = out[i].kind == Kind::Car && !car_show_old;
         if (i < agents.size()) {
             const bool st = i < aslot.size() && brain.due(aslot[i]); const int every = i < aslot.size() ? brain.every(aslot[i]) : 1;
-            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every);
+            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every, tick);
         }
         else if (i >= size_t(kMaxAgents) && commute) {
             int every = 1; const bool st = commute->shown(int(i - size_t(kMaxAgents)) / 2, every);
-            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every);
+            if (car) show_car(out[i], i, st, every, tick); else show(out[i], i, st, every, tick);
         }
     }
 }
@@ -681,19 +684,29 @@ void World::Impl::step() {
     if (space) { vs_prev.resize(agents.size()); for (size_t i = 0; i < agents.size(); ++i) vs_prev[i] = agents[i].pos; }      // (where everybody stood before this step: keep_out_of_vehicles)
     { cost::Scope cs_(cost::Crowd); crowd_threats(); crowd_tick(kStep); crowd_gather(); }      // (THE CROWD)
     cost::Scope cs_(cost::People);
+    people_grid.reset();
+    for (size_t i=0;i<agents.size();++i) people_grid.move(int(i),agents[i].pos);
+    grid_ready=true;
+    { cost::Scope measure(cost::Town); town_tick(); }
     crowd_pick(); ++crowd_steps;                              // (CROWD AVOIDANCE: who is in the crowd - npc_people.cpp)
     cars_now.clear();                                         // (the cars a walker on his planned way keeps an eye on: follow_plan)
     for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Car && !agents[i].hidden && agents[i].gone <= 0.0f) cars_now.push_back(uint32_t(i));
-    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (!a.regional && a.kind == Kind::Person && brain.due(aslot[i])) step_person_at(a, brain.dt(aslot[i])); }
+    for (size_t i=0;i<agents.size();++i) {
+        Agent& a=agents[i];
+        if (a.regional || a.kind!=Kind::Person || !brain.due(aslot[i])) continue;
+        step_person_at(a,brain.dt(aslot[i]));
+        people_grid.move(int(i),a.pos);
+    }
     // (and once more when everybody has moved: somebody who got up from a seat, or out of a
     //  car, stands where a walker was passing - the walker steps clear)
     for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Person && brain.due(aslot[i]) && !a.hidden && a.gone <= 0.0f && a.pose == Pose::Walk && !(a.role == Commuter && (a.cm_state == 6 || a.cm_state == 7))) keep_apart(a); }      // (not those inside a bus: they would be put out of its outline)
+    grid_ready=false;
     if (space) {                               // (the other systems' vehicles too, and then where everybody stands: npc/vehicle_space.h)
         for (size_t i = 0; i < agents.size(); ++i) if (Agent& a = agents[i]; brain.due(aslot[i]))
             if (a.kind == Kind::Person && !a.hidden && a.gone <= 0.0f && !a.asleep && a.pose != Pose::Sit && (a.act == 0 || a.act == uint8_t(Act::PutDown) || a.act == uint8_t(Act::PickUp)) && !(a.role == Commuter && (a.cm_state == 6 || a.cm_state == 7))) keep_out_of_vehicles(a);
         for (const Agent& a : agents) vs_publish_person(a);
     }
-    for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Person && brain.due(aslot[i])) publish_ahead(i);      // (WALK AHEAD: npc/walk_ahead.h - where everybody stands now)
+    for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Person && (brain.due(aslot[i]) || (agents[i].asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (WALK AHEAD: npc/walk_ahead.h - where everybody stands now)
     ++steps;
 }
 

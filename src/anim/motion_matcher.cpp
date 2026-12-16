@@ -128,7 +128,14 @@ MatcherOutput update_matcher(const MotionDatabase& db, MatcherState& st, const M
             // Standing still stays in the idle it is in: turning the view on the spot is not a reason to
             // restart it somewhere else.
             const bool idling = keepable && (in.require_tags & kTagIdle) && (db.range_of(uint32_t(st.frame)).tags & kTagIdle);
-            const float keep = steady_band ? std::min(p.keep_ratio, p.steady_keep_ratio) : p.keep_ratio;
+            // A settled run can have nearly identical mirrored matches. Preserve the
+            // stride until there is a clear gain, but release immediately on a new path.
+            const bool cruising = !in.force_search && st.steady >= p.run_hold_time &&
+                speed >= p.steady_max_speed && speed < p.fast_speed && in.velocity.y < -.9f*speed &&
+                glm::length(in.velocity - in.traj.vel_end) < .35f;
+            float keep = p.keep_ratio;
+            if (steady_band) keep = std::min(keep, p.steady_keep_ratio);
+            if (cruising) keep = std::min(keep, p.run_keep_ratio);
             const bool better = !idling && best.cost < cur_cost * keep - p.keep_margin;
             const bool allowed = st.since_switch >= p.min_switch_interval;
             if (!keepable || (better && !same_place && allowed)) {

@@ -31,6 +31,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -49,6 +50,13 @@ inline constexpr float kRideSeconds = 6.0f;                         // doors shu
 inline constexpr float kShutWait = 0.6f;                            // the doors must have stood shut this long before the car "leaves"
 inline constexpr float kOpenWait = 0.8f;                            // arrived: a press at the doors after this long shut (and again)
 inline constexpr float kDoorReach = 1.6f;                           // a leaf belongs to a car when its doorway's middle is this near the car's front
+
+// Ground-floor continuation of the car park footpath. Stay to the
+// east of reception until clear of its south corner, then approach B.
+inline constexpr std::array<glm::vec3,5> kResidentWalk{{
+    {-37.f,kFloorOver,0.f}, {-52.5f,kFloorOver,0.f}, {-53.5f,kFloorOver,1.f},
+    {-53.5f,kFloorOver,8.f}, {-58.4f,kFloorOver,9.2f}
+}};
 
 struct Anchor {
     std::string name;

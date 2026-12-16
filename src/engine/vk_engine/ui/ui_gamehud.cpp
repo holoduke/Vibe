@@ -14,7 +14,9 @@
 #include "game/wanted.h"
 #include "engine/net/net.h"
 #include "npc/npc.h"
+#include "engine/vk_engine/ui/pedestrian_debug.h"
 #include "game/island_dialogue.h"
+#include "engine/town_voice.h"
 
 #include <imgui.h>
 #include <GLFW/glfw3.h>
@@ -59,6 +61,7 @@ void hud_notice(const char* text, float seconds) {
 }
 
 void VulkanEngine::draw_game_hud() {
+    pedestrian_debug(npc_.get(),npc_views_,player_.position,player_.yaw);
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
@@ -74,7 +77,8 @@ void VulkanEngine::draw_game_hud() {
     // Letter-spaced small caps label (the frame rate's block).
     auto label = [&](ImVec2 p, ImU32 col, const char* t) { hud::spaced(dl, fs, 17.0f * s, p, col, t); };
 
-    const HudSet hs = hud_set();   // which panels this view shows (hud_mode.h)
+    const HudSet hs = hud_set();
+    if (!hs.cash) town_voice::update(world_sound_.get(),0,{});   // which panels this view shows (hud_mode.h)
 
     // ---------------- busted (people/custody_world.cpp): the picture dimmed to grey with the caption, then black under
     //                  everything else; the booking officer's words at the bottom ----------------
@@ -179,10 +183,33 @@ void VulkanEngine::draw_game_hud() {
         int stars = 0; bool searching = false;
         wanted_local(stars, searching, net_ ? net_->id() : 0u, !npc_ || !npc_->replica());
         // Short ambient subtitles. Scan only when a line can actually start.
-        static float next_line = 0, end_line = 0;
+        static float next_line = 0, end_line = 0, check_town=0, next_town=0;
+        static int utterance=0, reply=-1;
+        static unsigned speaker=0;
+        static glm::vec3 mouth{};
         static int previous = -1, index = 0, cursor[2] = {0, 0};
         if (!stars && !story_active() && !talk_active() && !jeep_driving() && !fly_mode_ && now > notice().until) {
-            if (now >= next_line) {
+            if (now>=end_line) utterance=0;
+            if (now>=end_line && now>=check_town && (now>=next_town || reply>=0)) {
+                check_town=now+.2f;
+                const auto eye=player_.eye_position();
+                for (const auto& v:npc_views_) {
+                    if (v.hidden || !v.civic.line || (reply>=0 && v.id!=reply)) continue;
+                    const auto head=v.pos+glm::vec3(0,1.55f,0);
+                    if (glm::distance(head,eye)>5.f || !sight_clear(eye,head,.15f)) continue;
+                    mouth=head;
+                    utterance=v.civic.line;
+                    speaker=v.civic.resident;
+                    reply=(utterance<=16 && utterance%2) || (utterance>=20 && utterance<=26 && !(utterance%2)) ? v.civic.partner : -1;
+                    end_line=now+(utterance==28 ? 1.55f : 3.15f);
+                    check_town=now+3.2f;
+                    next_town=now+12.f;
+                    next_line=now+14.f;
+                    break;
+                }
+                if (now>=next_town) reply=-1;
+            }
+            if (now >= next_line && !utterance && reply<0) {
                 next_line = now + .45f;
                 const auto eye = player_.eye_position();
                 for (const auto& v : npc_views_) {
@@ -201,7 +228,7 @@ void VulkanEngine::draw_game_hud() {
                 }
             }
             if (now < end_line) {
-                const auto* line = game::island_lines[index];
+                const auto* line = utterance ? town_voice::text(utterance) : game::island_lines[index];
                 const float a = glm::clamp((end_line - now)*3.f, 0.f, 1.f);
                 const float px = 21.f*s;
                 const ImVec2 extent = size_of(fs, px, line);
@@ -210,7 +237,8 @@ void VulkanEngine::draw_game_hud() {
                                   hud::fade(IM_COL32(8,10,14,180),a), 5*s);
                 text(fs, px, p, hud::fade(hud::kText,a), line);
             }
-        } else end_line = 0;
+        } else { end_line=0; utterance=0; reply=-1; }
+        town_voice::update(world_sound_.get(),utterance,mouth,speaker);
         static int shown = 0; static float up_t = -100.0f;
         if (stars > shown) up_t = now;
         shown = stars;

@@ -467,6 +467,8 @@ add_library(vibe_core STATIC
     src/engine/race_track.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
+    src/npc/town.cpp
+    src/npc/npc_town.cpp
     src/npc/npc_people.cpp
     src/npc/npc_beach.cpp
     src/npc/npc_traffic.cpp
@@ -907,6 +909,7 @@ add_library(vibe_engine STATIC
     src/engine/crash_handler.cpp
     src/engine/big_alloc_log.cpp
     src/engine/audio.cpp
+    src/engine/town_voice.cpp
     src/engine/world_sound.cpp
     src/engine/jingle.cpp
     src/engine/terrain.cpp

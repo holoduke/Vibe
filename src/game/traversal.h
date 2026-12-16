@@ -18,7 +18,7 @@ struct Traversal {
     static constexpr float stride_length = 1.04f;
     static constexpr float slide_time = .94f, recovery_time = 1.55f;
     float slide = 0, recovery = 0, step = 0, drop = 0, falling = 0;
-    float climb = 0, cycle = 0, steep_time = 0;
+    float climb = 0, cycle = 0, steep_time = 0, grade = 0;
     bool crouch_held = false, right = false;
 
     float uphill_speed() const { return 1.f - .67f * climb; }
@@ -52,8 +52,18 @@ struct Traversal {
             }
         }
         // Sustained uphill movement only. Isolated risers never start a scramble.
-        const bool uphill = distance > .25f*dt && dy > .82f*distance && dy < .18f &&
+        // A single steep patch on a runnable hill must not pull the body
+        // down onto its hands. Measure the grade over roughly one stride,
+        // by distance so running and sprinting read the same terrain.
+        const bool rising = distance > .25f*dt && dy > 0 && dy < .18f &&
                             vy <= .5f && vy > -1.f && !slide && !recovery;
+        if (rising) {
+            const float sample = std::min(dy/distance, 2.f);
+            // Seed below both thresholds to keep a real steep ascent responsive.
+            if (grade == 0.f) grade = std::min(sample, .62f);
+            grade += (sample-grade) * (distance/(stride_length+distance));
+        } else grade = 0.f;
+        const bool uphill = rising && grade > (steep_time > .075f ? .69f : .82f);
         steep_time = std::clamp(steep_time + (uphill ? dt : -2.f*dt), 0.f, .14f);
         const bool scrambling = steep_time > .075f && !falling && vy <= .5f;
         climb = std::clamp(climb + (scrambling ? 5.f : -7.f)*dt, 0.f, 1.f);

@@ -66,6 +66,10 @@ public:
         };
         int   medium_every = 2, far_every = 10;      // steps of the NPC world (0.1 s) between an agent's own steps
         int   medium_budget = 96, far_budget = 24;   // agents of that level stepped in one step at most
+        // The world may lend unused slots across levels. Fixed budgets
+        // remain available to callers with independent hard limits.
+        bool share_budget = false;
+        int full_background = 0; // soft limit on non-urgent pedestrians beyond beside, zero disables
         float behind = 1.6f;                         // a player who looks away counts as this many times further off ...
         float beside = 30.0f;                        // ... unless he is this near
     };
@@ -96,7 +100,7 @@ public:
     // ---- each step
     // Where the agent is and what its state allows now: `floor` the least detail, `ceil` the most (see above).
     // `radius`: a site's (the distance is taken from its edge).
-    void place(int slot, glm::vec3 pos, Lod floor = Lod::Far, Lod ceil = Lod::Full, float radius = 0.0f);
+    void place(int slot, glm::vec3 pos, Lod floor = Lod::Far, Lod ceil = Lod::Full, float radius = 0.0f, bool asleep = false);
     void begin_step();
 
     bool  due(int slot) const { return due_[size_t(slot)] != 0; }
@@ -109,6 +113,7 @@ public:
     struct Counts {
         int level[4] = { 0, 0, 0, 0 };     // people and cars per level (sites: [3] counts those asleep)
         int due[3] = { 0, 0, 0 };          // stepped in this step, per level
+        int borrowed = 0, dormant = 0, downgraded = 0;
         int deferred = 0;                  // due but over the budget: next step
         int full_unseen = 0;               // FULL only because their state demands it, beyond where a player would make them FULL
     };
@@ -122,7 +127,8 @@ private:
     std::vector<glm::vec3> eyes_;
     std::vector<glm::vec2> dirs_;
     void serve(size_t i, int want, int by_dist);
-    std::vector<uint8_t>  kind_, level_, floor_, ceil_, due_, want_;
+    std::vector<uint8_t>  kind_, level_, floor_, ceil_, due_, want_, sleeping_;
+    std::vector<uint32_t> background_;
     std::vector<uint32_t> cand_[2];                  // (those due at MEDIUM, at FAR, in this step: kept between steps - nothing is allocated)
     std::vector<int16_t>  wait_, since_, dt_steps_, every_;
     std::vector<float>    x_, z_, radius_, dist_;

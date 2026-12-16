@@ -10,6 +10,7 @@
 #include <chrono>
 
 #include <cstdlib>
+#include <string_view>
 
 namespace vibe::npc {
 
@@ -75,7 +76,19 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
 
 bool World::Impl::zone_stand(Agent& a, std::vector<Task>& plan, const char* kind, float t0, float t1) {
     int i = -1;
-    if (std::string(kind) == "point") {
+    if (a.role==Shopper && std::string_view(kind)=="queue") {
+        // Only offer the front of a staffed counter. Adjacent tills can
+        // share a room, so match their authored work surface as well.
+        float best=1e9f;
+        for (size_t j=0;j<spots.size();++j) {
+            const auto& q=spots[j];
+            if (q.zone!=a.zone || q.user>=0 || serving_clerk(q)<0 ||
+                (!shop::open(hours) && shop::inside(q.p))) continue;
+            const float cost=glm::distance(q.p,a.pos)+.6f*glm::distance(q.p,spots[q.counter].p);
+            if (cost<best) { best=cost; i=int(j); }
+        }
+        if (i<0) return false;
+    } else if (std::string(kind) == "point") {
         // (only beside a colleague who sits at that desk)
         std::vector<int> c;
         for (size_t k = 0; k < spots.size(); ++k) {
@@ -110,6 +123,38 @@ bool World::Impl::zone_sit(Agent& a, std::vector<Task>& plan, int seat, float t0
 
 void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
     const float r = zrng.uni();
+    const int id=a.resident>=0 ? a.resident : int(&a-agents.data());
+    // A follower reserves a separate usable anchor next to the leader.
+    const auto& party=population.parties[&a-agents.data()];
+    if (party.leader>=0 && &agents[party.leader]!=&a && r<.78f) {
+        const auto& lead=agents[party.leader];
+        auto adjacent=[&](const auto& places,int index) {
+            if (index<0 || size_t(index)>=places.size()) return -1;
+            const auto& anchor=places[index];
+            if (anchor.user!=party.leader || anchor.kind=="queue" || anchor.kind=="point") return -1;
+            int pick=-1;
+            float best=2.8f;
+            for (size_t i=0;i<places.size();++i) {
+                const auto& p=places[i];
+                if (p.zone!=a.zone || p.user>=0 || p.kind!=anchor.kind || std::abs(p.p.y-anchor.p.y)>.4f ||
+                    (!shop::open(hours) && shop::inside(p.p))) continue;
+                const float d=glm::distance(p.p,anchor.p);
+                if (d<best && d>.45f) { pick=int(i); best=d; }
+            }
+            return pick;
+        };
+        if (!lead.asleep && !lead.hidden && lead.mood==Mood::Calm && lead.zone==a.zone) {
+            if (zone_sit(a,plan,adjacent(seats,lead.seat),25.f,55.f)) return;
+            if (int i=adjacent(spots,lead.spot);i>=0) {
+                spots[i].user=int(&a-agents.data()); a.spot=i;
+                plan_stay(a,plan,false,i,zrng.range(22.f,46.f),Pose::Stand);
+                spot_manner(spots[i],plan.back(),zrng);
+                return;
+            }
+        }
+    }
+    const auto needs=town::schedule(population.key(id),hours,fair,population.cold);
+    const auto event=population.director.invites(a.zone) ? population.director.event : town::Event::None;
     switch (a.role) {
     case Desk: case Pilot: {
         const bool meeting = a.home_seat >= 0 && (seats[size_t(a.home_seat)].kind == "meet" || seats[size_t(a.home_seat)].kind == "brief");
@@ -121,16 +166,49 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         if (zone_sit(a, plan, free_in_zone(seats, "sofa", a.zone), 40.0f, 120.0f)) break;
         zone_sit(a, plan, a.home_seat, 50.0f, 190.0f);
         break; }
-    case Floater: {
-        static const char* kinds[6] = { "rail", "window", "coffee", "wall", "terrace", "point" };
-        for (int tries = 0; tries < 4 && plan.empty(); ++tries) zone_stand(a, plan, kinds[zrng.pick(6)], 7.0f, 20.0f);
+    case Floater:
+    case Visitor: {
+        struct Choice { const char* kind; float social,quiet,lo,hi; };
+        static constexpr Choice visitor[]={
+            {"group",1,0,50,160},{"watch",.3f,.45f,30,100},{"edge",0,1,30,90}};
+        static constexpr Choice floater[]={
+            {"rail",0,.8f,7,20},{"window",0,1,7,20},{"coffee",1,0,7,20},
+            {"wall",0,.6f,7,20},{"terrace",.45f,.45f,7,20},{"point",1,0,7,20}};
+        const Choice* choices=a.role==Visitor ? visitor : floater;
+        const int n=a.role==Visitor ? 3 : 6;
+        const auto traits=social::traits(uint32_t(a.resident>=0?a.resident:int(&a-agents.data())),a.look);
+        float scores[6];
+        for (int i=0;i<n;++i) {
+            const float variety=std::fmod(r+.618034f*float(i),1.f);
+            scores[i]=social::activity_score(a.mind,traits,i,clock,variety,choices[i].social,choices[i].quiet);
+            const std::string_view kind=choices[i].kind;
+            const bool inside=kind=="window" || kind=="wall" || kind=="coffee";
+            const bool rest=kind=="watch" || kind=="window";
+            const bool food=kind=="coffee";
+            scores[i]+=.3f*needs.company*choices[i].social+.32f*needs.fatigue*rest+
+                .45f*needs.hunger*food+.5f*(1.f-needs.comfort)*inside;
+            scores[i]+=.04f*population.history[id].feeling*(choices[i].social-choices[i].quiet);
+            if (population.history[id].favourite==i+1) scores[i]+=.09f;
+            if (event==town::Event::Coffee && (food || kind=="group")) scores[i]+=.65f;
+            if ((event==town::Event::Shelter || event==town::Event::Winter) && inside) scores[i]+=.8f;
+            if (event==town::Event::Sunset && (rest || kind=="terrace")) scores[i]+=.6f;
+            if (event==town::Event::Reunion && choices[i].social>.8f) scores[i]+=.7f;
+            if (event==town::Event::Walk && (kind=="rail" || kind=="edge")) scores[i]+=.6f;
+        }
+        for (int attempt=0;attempt<n;++attempt) {
+            const int i=int(std::max_element(scores,scores+n)-scores);
+            const auto& c=choices[i];
+            if (zone_stand(a,plan,c.kind,c.lo,c.hi)) {
+                a.mind.activity_at[i]=clock;
+                if (!population.history[id].favourite) {
+                    population.history[id].favourite=uint8_t(i+1);
+                    population.dirty=true;
+                }
+                break;
+            }
+            scores[i]=-1.f;
+        }
         break; }
-    case Visitor:
-        if (r < 0.50f && zone_stand(a, plan, "group", 50.0f, 160.0f)) break;
-        if (r < 0.82f && zone_stand(a, plan, "watch", 30.0f, 100.0f)) break;
-        if (zone_stand(a, plan, "edge", 30.0f, 90.0f)) break;
-        zone_stand(a, plan, "group", 50.0f, 160.0f);
-        break;
     case Crew:
         if (r < 0.14f && zone_stand(a, plan, "group", 20.0f, 50.0f)) break;
         // (a site with brooms, rakes and a marshaller's place: somebody is at each most of the time)
@@ -168,6 +246,11 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         if (zone_stand(a, plan, "browse", 15.0f, 40.0f)) { plan.back().style = 6; break; }      // (tidying a shelf, a word with a shopper)
         break;
     case Shopper:        // (the shopping centre: from shop to shop - goods to look at, a shop window, a queue at a till, a seat in the food court or on a bench)
+        if ((population.history[id].news<0 || !population.shops[a.zone].stock) && r<.6f &&
+            zone_stand(a,plan,"browse",10.f,24.f)) break;
+        if (population.history[id].news>0 && r<.42f && zone_stand(a,plan,"queue",8.f,16.f)) break;
+        if (event==town::Event::Market && r<.52f && zone_stand(a,plan,"queue",8.f,16.f)) break;
+        if (needs.hunger>.6f && r<.38f && zone_sit(a,plan,free_in_zone(seats,"chair",a.zone),24.f,65.f)) break;
         if (r < 0.46f && zone_stand(a, plan, "browse", 12.0f, 45.0f)) break;
         if (r < 0.58f && zone_stand(a, plan, "window", 8.0f, 25.0f)) break;
         if (r < 0.70f && zone_stand(a, plan, "queue", 20.0f, 60.0f)) break;
@@ -455,8 +538,8 @@ void World::Impl::wake_zones() {
         zn.awake = near_;
         for (Agent& a : agents) {
             if (a.kind != Kind::Person || int(a.zone) != int(z) + 1) continue;
-            if (near_) zone_start(a);
-            else { release(a); a.tasks.clear(); a.route.clear(); a.act = 0; a.hidden = true; a.asleep = true; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; }
+            if (near_) { town_bind(a); zone_start(a); }
+            else { drop_plan(a); a.mind={}; a.ped=false; release(a); a.tasks.clear(); a.route.clear(); a.act = 0; a.hidden = true; a.asleep = true; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; }
         }
         beach_cars_wake(uint8_t(z + 1), near_);      // (THE BEACH GUESTS' CARS: in their bays while their people are there - npc_beach.cpp)
     }
@@ -637,11 +720,11 @@ glm::vec2 World::Impl::steer_clear(const Agent& a, glm::vec2 want, bool people) 
     const int me = int(&a - agents.data());
     const glm::vec2 p(a.pos.x, a.pos.z), mine_right(-want.y, want.x);
     glm::vec2 push(0.0f);
-    for (size_t i = 0; i < agents.size(); ++i) {
+    for (int i : nearby(a.pos)) {
         const Agent& o = agents[i];
         if (int(i) == me) continue;
         if (o.kind == Kind::Person) {
-            if (o.hidden || !people) continue;      // (one of the crowd's: avoid_velocity has the people)
+            if (o.hidden || !people || o.gone>0.f || std::abs(o.pos.y-a.pos.y)>1.5f) continue;      // (one of the crowd's: avoid_velocity has the people)
             const glm::vec2 d(p.x - o.pos.x, p.y - o.pos.z);
             const float dist = glm::length(d), R = 1.25f;
             if (dist >= R || dist < 1e-3f) continue;
@@ -671,15 +754,20 @@ void World::Impl::keep_apart(Agent& a) {
     const int me = int(&a - agents.data());
     const bool near_player=brain.watched(a.pos,125.f);
     // (several rounds: stepping clear of one body can be a step into the next - three in a doorway)
-    for (int pass = 0; pass < 6; ++pass)
-        for (size_t i = 0; i < agents.size(); ++i) {
+    for (int pass = 0; pass < 6; ++pass) {
+        bool moved=false;
+        for (int i : nearby(a.pos)) {
             const Agent& o = agents[i];
             if (int(i) == me || o.gone > 0.0f || std::abs(o.pos.y-a.pos.y)>1.6f) continue;
             glm::vec2 p(a.pos.x, a.pos.z);
             if (o.kind == Kind::Person) {
                 if (o.hidden) continue;
                 const glm::vec2 d(p.x - o.pos.x, p.y - o.pos.z);
-                const float dist = glm::length(d), R = o.pose == Pose::Sit ? (near_player?.43f:.36f) : 2.0f * kBody - (near_player?.06f:.14f);
+                const float dist = glm::length(d);
+                // The detailed solver plans around full body radii. Keep
+                // them even on slow ticks where the turn finishes late.
+                const float standing = 2.f*kBody - (a.crowd ? 0.f : near_player ? .06f : .14f);
+                const float R = o.pose == Pose::Sit ? (near_player ? .43f : .36f) : standing;
                 if (dist >= R) continue;
                 const glm::vec2 n = dist > 1e-3f ? d / dist : glm::vec2(std::cos(float(me)), std::sin(float(me)));
                 p += n * (R - dist);                               // (whoever moves steps back out, the whole way)
@@ -691,8 +779,12 @@ void World::Impl::keep_apart(Agent& a) {
                 if (gap >= kBody) continue;
                 p += n * (kBody - gap);
             }
+            moved=true;
             a.pos.x = p.x; a.pos.z = p.y;
         }
+        if (!moved) break;
+        if (grid_ready) people_grid.move(me,a.pos);
+    }
 }
 
 void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrived, float near_, float run, float v_plan) {
@@ -708,13 +800,16 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if (along) { a.stall_t = 0.0f; a.stall_d = 1e9f; }
     else if (dist < a.stall_d - 0.03f) { a.stall_d = dist; a.stall_t = 0.0f; }
     else if ((a.stall_t += dt) > 4.0f) { arrived = true; a.stall_t = 0.0f; a.stall_d = 1e9f; a.walk_v = 0.0f; a.speed = 0.0f; return; }
+    a.pass_time = a.crowd ? std::max(0.f,a.pass_time-dt) : 0.f;
     glm::vec2 want = steer_clear(a, d / dist, !a.crowd);
     float v_cap = 1e9f;
-    const float pace = std::min(run > 0.0f ? run : kWalk * kPace[a.look % 8], v_plan);
+    const float gait=a.civic.resident ? (.88f+.12f*a.civic.energy)*(1.f-.09f*population.cold)*(1.f-.11f*a.street_caution) : 1.f;
+    const float pace = std::min(run > 0.0f ? run : kWalk * kPace[a.look % 8]*gait, v_plan);
     if (a.crowd && dist > 0.45f) {                         // (one of the crowd: his velocity among the people round him - npc/avoid.h)
         const float vp = std::max(pace, 0.2f);
         const glm::vec2 v = crowd_avoid(a, want * vp, vp * 1.15f);
         const float lv = glm::length(v);
+        if (glm::distance(v,want*vp)>.1f) a.pass_time=1.15f;
         if (lv > 0.05f) want = v / lv;
         v_cap = lv;
     }
@@ -728,7 +823,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     //  it says: slower into a bend, down to a stop)
     float v = pace * std::clamp(1.0f - (std::abs(err) - 0.25f) / 1.1f, 0.10f, 1.0f);
     if (stop_there) v = std::min(v, 0.22f + dist * 1.7f);
-    v = std::min(v, v_cap + 0.05f);
+    v = std::min(v, v_cap);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
     // (the last steps: straight to the place - it need not circle it)
     const glm::vec2 dir = (!along && dist < 0.45f) ? d / dist : glm::vec2(std::sin(a.yaw), -std::cos(a.yaw));
@@ -739,10 +834,19 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         if (!cross_ok(a, a.pos + glm::vec3(dir.x, 0.0f, dir.y) * look)) { a.walk_v = 0.0f; a.speed = 0.0f; a.pose = Pose::Stand; a.stall_t = 0.0f; return; }
         if (crossings->on_road(a.pos)) { a.walk_v = std::max(a.walk_v, std::min(kCxWalk, dist / std::max(dt, 1e-3f))); stepd = std::min(a.walk_v * dt, dist); }
     }
+    const glm::vec2 before(a.pos.x,a.pos.z);
     a.pos.x += dir.x * stepd; a.pos.z += dir.y * stepd;
     a.pos.y += (target.y - a.pos.y) * std::min(1.0f, stepd / std::max(dist, 1e-3f));
     keep_apart(a);
-    a.speed = a.walk_v; a.pose = run > 0.0f && a.walk_v > 2.0f ? Pose::Run : Pose::Walk;
+    // If contact cancelled the step, do not report a full stride to the
+    // renderer or to the next walker predicting our velocity.
+    if (a.crowd && dt>1e-4f) {
+        const float progress=glm::dot(glm::vec2(a.pos.x,a.pos.z)-before,dir);
+        a.walk_v=std::min(a.walk_v,std::max(0.f,progress/dt));
+    }
+    a.speed = a.walk_v;
+    a.pose = run>0.f && a.speed>2.f ? Pose::Run : Pose::Walk;
+    if (a.crowd && a.speed<.04f) a.pose=Pose::Stand;
 }
 
 bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
@@ -1416,8 +1520,22 @@ void World::Impl::step_person(Agent& a, float dt) {
         }
         a.pose = t.pose; a.style = t.style;
         if (t.has_aim) a.aim = t.aim;      // (what is pointed or looked at from here)
-        turn_to(a, t.yaw, dt);
+        float facing=t.yaw;
+        const auto reaction=a.civic.reaction;
+        if ((reaction==town::Reaction::Talk || reaction==town::Reaction::Listen) &&
+            a.civic.partner>=0 && size_t(a.civic.partner)<agents.size()) {
+            const auto& peer=agents[a.civic.partner];
+            a.style=reaction==town::Reaction::Talk ? 6 : 0;
+            a.aim=peer.pos+glm::vec3(0,1.55f,0);
+            facing=yaw_of({peer.pos.x-a.pos.x,peer.pos.z-a.pos.z});
+        } else if (reaction==town::Reaction::Watch && a.civic.event==town::Event::Winter)
+            a.style=1;
+        turn_to(a,facing,dt);
         a.walk_v = 0.0f; a.speed = 0.0f;
+        // The oldest reservation at this counter receives service first.
+        if (a.civic.payment>0 && a.service>=0) break;
+        if (a.service==-2) t.time=std::min(t.time,1.3f);
+        if (reaction==town::Reaction::Queue && a.queue_rank>0 && clock-a.queue_since<45.f) break;
         t.time -= dt;
         if (t.time <= 0.0f) {
             if (a.placed && t.pose == Pose::Work) { a.act = uint8_t(Act::PickUp); a.act_t = 0.0f; a.aim = item_place(a.pos, t.yaw, 0); a.pose = Pose::Stand; break; }
@@ -1541,6 +1659,7 @@ void World::Impl::plan_walk(Agent& a, const std::vector<glm::vec3>& first, uint8
 }
 
 void World::Impl::drop_plan(Agent& a) {
+    a.pass_time=0.f;
     a.wp_on = false; a.wp.pts.clear(); a.wp.len = 0.0f; a.wp_marks.clear(); a.wp_mi = 0; a.wp_s = 0.0f; a.wp_still = 0.0f; a.wp_best = 0.0f;
 }
 
@@ -1599,9 +1718,16 @@ bool World::Impl::follow_plan(Agent& a, float dt) {
     //  way, as before 2026-12-11: steer_clear then takes him round the car's side toward where his way goes on; a point a
     //  metre ahead beside the car pulled him back into its push and he edged round it at a crawl while it waited for him)
     float s_aim = a.wp_s + L;
+    if (a.crowd && a.pass_time>0.f && s_aim<a.wp.len) {
+        const float mark=a.wp_mi<a.wp_marks.size() ? a.wp_marks[a.wp_mi].s : a.wp.len;
+        const float reach=walkpath::passing_target(a.wp,a.wp_s,s_aim,mark,a.pass_time);
+        if (reach>s_aim && (!nav || nav->raycast_walkable(a.pos,walkpath::at(a.wp,reach))))
+            s_aim=reach;
+    }
     if (car_on(a, glm::vec2(a.pos.x, a.pos.z)) && a.wp_mi < a.wp_marks.size()) s_aim = std::max(s_aim, a.wp_marks[a.wp_mi].s);
-    const bool end = a.wp.len - a.wp_s <= L || s_aim >= a.wp.len;
-    const glm::vec3 target = end ? a.wp.pts.back().p : walkpath::at(a.wp, s_aim);
+    // A longer steering target alone must not trigger early arrival.
+    const bool end = a.wp.len-a.wp_s<=L || (s_aim>=a.wp.len && !(a.crowd && a.pass_time>0.f));
+    const glm::vec3 target = s_aim>=a.wp.len ? a.wp.pts.back().p : walkpath::at(a.wp, s_aim);
     bool arrived = false;
     walk_toward(a, target, dt, arrived, end ? a.wp_near : -1.0f, 0.0f, end ? 1e9f : v_plan);
     // (held up - somebody stands on his way, a car parked over it: four seconds without getting on along it)
@@ -1636,6 +1762,8 @@ void World::Impl::publish_ahead(size_t i) {
     WalkAhead wa; WalkStop st;
     const glm::vec2 here(a.pos.x, a.pos.z);
     walkpath::ahead(a.wp, walkpath::project(a.wp, here, a.wp_s), a.walk_v, a.wp_face, wa, st, &here);
+    if (a.crowd && a.pass_time>0.f)
+        walkpath::passing_ahead(wa,st,here,{std::sin(a.yaw),-std::cos(a.yaw)},a.walk_v,a.pass_time);
     st.step = uint32_t(steps);
     ahead_slots[i].write(wa, st);
     ahead_set[i] = 1;
@@ -1647,35 +1775,45 @@ namespace vibe::npc {
 // CROWD AVOIDANCE (2026-12-10, navigation round 2; npc/avoid.h). THE BUDGET: the kCrowdAgents people nearest to a player
 // (on foot, not sitting, not in a car) pick their velocity among the people round them; everybody else keeps the simple
 // push of steer_clear. Picked again every kCrowdEvery steps; nobody when no player is given (the tests' worlds).
-namespace { constexpr size_t kCrowdAgents = 64; constexpr int kCrowdEvery = 8; constexpr float kCrowdReach = 120.0f; }
+namespace { constexpr size_t kCrowdAgents = 64; constexpr int kCrowdEvery = 3; constexpr float kCrowdReach = 120.0f; }
 
 void World::Impl::crowd_pick() {
     if (steps % kCrowdEvery != 0) return;
-    std::vector<std::pair<float, uint32_t>> near;
-    for (size_t i = 0; i < agents.size(); ++i) {
-        Agent& a = agents[i];
-        a.crowd = false;
-        if (a.kind != Kind::Person || a.hidden || a.gone > 0.0f || walkers.empty()) continue;
-        float d = 1e30f;
-        for (const glm::vec3& w : walkers) d = std::min(d, glm::length(glm::vec2(w.x - a.pos.x, w.z - a.pos.z)));
-        if (d < kCrowdReach) near.push_back({ d, uint32_t(i) });
+    std::array<std::pair<float,int>,kMaxAgents> candidates;
+    int count=0;
+    for (size_t i=0;i<agents.size();++i) {
+        Agent& a=agents[i];
+        const bool retained=a.crowd;
+        a.crowd=false;
+        if (a.kind!=Kind::Person || a.hidden || a.gone>0.f || a.asleep || a.regional ||
+            a.pose==Pose::Sit || a.act!=0) continue;
+        const bool moving=a.wp_on || a.walk_v>.01f || a.pose==Pose::Walk || a.pose==Pose::Run ||
+            !a.route.empty() || (!a.tasks.empty() && (a.tasks.back().type==GoPoint || a.tasks.back().type==GoNode));
+        if (!moving) continue;
+        // The observers include drivers and passengers. Rank by view and
+        // distance, with hysteresis at the edge of the detailed set.
+        float d=brain.distance(a.pos);
+        if (eyes.empty()) for (glm::vec3 e:walkers)
+            d=std::min(d,glm::distance(glm::vec2(e.x,e.z),glm::vec2(a.pos.x,a.pos.z)));
+        if (d<kCrowdReach) candidates[count++]={d-(retained?3.f:0.f),int(i)};
     }
-    if (near.size() > kCrowdAgents) { std::nth_element(near.begin(), near.begin() + long(kCrowdAgents), near.end()); near.resize(kCrowdAgents); }
-    for (const auto& n : near) agents[n.second].crowd = true;
-    crowd_n = int(near.size());
+    crowd_n=std::min(count,int(kCrowdAgents));
+    if (count>crowd_n) std::nth_element(candidates.begin(),candidates.begin()+crowd_n,candidates.begin()+count);
+    for (int k=0;k<crowd_n;++k) agents[candidates[k].second].crowd=true;
 }
 
-glm::vec2 World::Impl::crowd_avoid(const Agent& a, glm::vec2 v_des, float v_max) {
+glm::vec2 World::Impl::crowd_avoid(Agent& a, glm::vec2 v_des, float v_max) {
     const auto t0 = std::chrono::steady_clock::now();
     AvoidNb nb[kAvoidNb]; float nd[kAvoidNb]; int n = 0;
     const glm::vec2 p(a.pos.x, a.pos.z);
-    for (const Agent& o : agents) {
+    for (int id : nearby(a.pos)) {
+        const Agent& o=agents[id];
         if (&o == &a || o.kind != Kind::Person || o.hidden || o.gone > 0.0f) continue;
         const glm::vec2 q(o.pos.x, o.pos.z);
         const float d = glm::length(q - p);
         if (d > kAvoidRange || std::abs(o.pos.y - a.pos.y) > 1.5f) continue;
         AvoidNb b;
-        b.p = q; b.r = o.pose == Pose::Sit ? 0.30f : kBody;
+        b.id=id; b.p = q; b.r = o.pose == Pose::Sit ? 0.30f : kBody;
         if (o.pose == Pose::Walk || o.pose == Pose::Run) b.v = glm::vec2(std::sin(o.yaw), -std::cos(o.yaw)) * o.speed;
         int k = n < kAvoidNb ? n++ : (nd[kAvoidNb - 1] > d ? kAvoidNb - 1 : -1);     // (the nearest kAvoidNb, kept in order)
         if (k < 0) continue;
@@ -1683,7 +1821,47 @@ glm::vec2 World::Impl::crowd_avoid(const Agent& a, glm::vec2 v_des, float v_max)
         nb[k] = b; nd[k] = d;
     }
     const glm::vec2 v_cur = glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * a.walk_v;
-    const glm::vec2 v = avoid_velocity(p, v_cur, v_des, kBody, v_max, nb, n);
+    const bool casual=a.mood==Mood::Calm && !a.taken && a.act==0 && v_max<2.6f;
+    if (casual) {
+        const auto style=social::traits(uint32_t(a.resident>=0?a.resident:int(&a-agents.data())),a.look);
+        float pace=social::decide(a.mind,style,clock,p,v_des,nb,n);
+        // Keep compatible parties together in open space. At a bottleneck
+        // the avoidance solver takes priority and the group can split.
+        if (a.civic.leader>=0 && n<=4 && pace>.35f && glm::length(v_des)>.35f) {
+            const auto dir=glm::normalize(v_des);
+            for (int j=0;j<n;++j) {
+                const auto& o=nb[j];
+                if (o.id<0 || size_t(o.id)>=agents.size() || agents[o.id].civic.leader!=a.civic.leader ||
+                    glm::dot(dir,o.v)<.45f || std::abs(glm::dot(glm::vec2(-dir.y,dir.x),o.v))>.38f) continue;
+                const float gap=glm::dot(dir,o.p-p);
+                if (gap<-.7f && gap> -3.f) pace*=.86f;
+                else if (gap>.7f && gap<3.f && std::abs(glm::dot(glm::vec2(-dir.y,dir.x),o.p-p))>.8f)
+                    pace=std::min(v_max,pace*1.08f);
+                break;
+            }
+        }
+        v_des*=pace/std::max(.01f,glm::length(v_des));
+    }
+    glm::vec2 v = avoid_velocity(p, v_cur, v_des, kBody, v_max, nb, n);
+    // A clear gap between people can still lead into a wall. Retry once
+    // on the other side, then yield. No mesh checks for unobstructed paths.
+    if (nav && a.wp_on && glm::distance(v,v_des)>.1f) {
+        const auto open = [&](glm::vec2 d) {
+            return glm::length(d)<.05f || nav->raycast_walkable(a.pos,
+                a.pos+glm::vec3(d.x,0.f,d.y)*std::min(.55f,.85f/glm::length(d)));
+        };
+        if (!open(v)) {
+            AvoidParams retry;
+            retry.blocked_side=glm::dot(v,glm::vec2(-v_des.y,v_des.x))>0.f ? 1 : -1;
+            v=avoid_velocity(p,v_cur,v_des,kBody,v_max,nb,n,retry);
+            if (!open(v)) v=glm::vec2(0.f);
+        }
+    }
+    if (casual) {
+        if (glm::length(v)<.05f && n) a.mind.cue.intent=social::Intent::Wait;
+        else if (a.mind.cue.intent==social::Intent::Travel && glm::distance(v,v_des)>.1f)
+            a.mind.cue.intent=social::Intent::Pass;
+    }
     crowd_ns += double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
     ++crowd_calls;
     return v;

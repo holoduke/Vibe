@@ -27,7 +27,7 @@ int64_t now_ns() {
 
 const char* name(Sys s) {
     static const char* k[kCount] = { "people", "crowd", "traffic", "commuters", "planner", "space", "hits", "security", "taxi",
-                                     "sharks", "works", "doors", "lights", "medic", "quarry", "replication", "brain" };
+                                     "sharks", "works", "doors", "lights", "medic", "quarry", "replication", "brain", "town" };
     return (s >= 0 && s < kCount) ? k[s] : "?";
 }
 

@@ -60,6 +60,24 @@ struct Future {
     bool       planned = false;                   // from a plan (else from the motion)
 };
 
+// Only change the motion query, never steer the capsule. Preserve planned
+// bends and earlier stops. A seat or counter has an authored final heading.
+inline void approach_anchor(Future& f,const float* horizons,float eta,float turn) {
+    if (eta<0 || eta>1.3f || (f.stop_in>=0 && f.stop_in+.15f<eta)) return;
+    f.stop_in=eta;
+    f.stop_turn=std::remainder(turn,6.2831853f);
+    const float yaw=std::clamp(f.stop_turn,-1.4f,1.4f);
+    for (int i=0;i<MotionSchema::kHorizons;++i) {
+        const float h=horizons[i];
+        if (h<eta-.25f) continue;
+        const float t=std::clamp((h-eta+.25f)/.65f,0.f,1.f);
+        f.traj.dir[i]={std::sin(yaw*t),-std::cos(yaw*t)};
+        if (!f.planned && h>eta && h>0) f.traj.pos[i]*=eta/h;
+    }
+    if (eta<=horizons[MotionSchema::kHorizons-1]) f.traj.vel_end={};
+    f.wish*=std::clamp(eta/.55f,0.f,1.f);
+}
+
 // The samples at time tq of their clock: place, facing, speed (the drawn body as a sample at t = -shift; beyond the last
 // sample straight on at its speed, or at the stop).
 void path_at(const PathAhead& p, float shift, const MotionNow& now, float tq, glm::vec2& pos, glm::vec2& dir, float& speed);

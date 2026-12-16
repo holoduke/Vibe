@@ -33,6 +33,7 @@ enum Sys : int {
     Quarry,         // the lorries
     Replication,    // the world as entities, each client's packets
     Brain,          // the scheduler itself (npc/brain.h)
+    Town,           // abstract residents, social events and the director
     kCount
 };
 const char* name(Sys s);

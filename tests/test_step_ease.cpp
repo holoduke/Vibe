@@ -254,3 +254,28 @@ TEST_CASE("Running slide carries momentum, respects walls and requires a fresh p
         CHECK(p.traversal.slide == 0);
     }
 }
+
+TEST_CASE("A running stride filters ripples before committing to a scramble", "[traversal]") {
+    for (int hz : {60,120,240}) {
+        const float dt = 1.f/hz;
+        const float dx = 4.f*dt;
+        for (int degrees : {35,40}) {
+            game::Traversal t;
+            int entries=0;
+            bool climbing=false;
+            for (int i=0;i<5*hz;++i) {
+                const float slope = std::tan(degrees*.017453293f) + .18f*std::sin(i*dx*1.6f);
+                t.begin(false,true,4,false,dt);
+                t.finish(true,dx*slope,dx,0.f,dt);
+                const bool now = t.pose().move==game::Traverse::Climb;
+                if (now && !climbing) ++entries;
+                climbing=now;
+            }
+            CAPTURE(hz,degrees);
+            CHECK(entries==(degrees==40 ? 1 : 0));
+            CHECK(climbing==(degrees==40));
+            for (int i=0;i<hz/3;++i) t.finish(true,0.f,dx,0.f,dt);
+            CHECK(t.pose().move==game::Traverse::None);
+        }
+    }
+}

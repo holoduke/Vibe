@@ -29,6 +29,8 @@
 #include <glm/glm.hpp>
 
 #include "npc/crowd.h"
+#include "npc/pedestrian_cue.h"
+#include "npc/town.h"
 #include "npc/limits.h"
 #include "npc/road_graph.h"
 #include "npc/walk_ahead.h"
@@ -115,6 +117,8 @@ struct View {
     float     yaw = 0.0f;        // radians; 0 looks toward -z, as the player's
     float     speed = 0.0f;      // m/s (negative: a car reversing)
     uint8_t   item = 0;          // a person: what it carries (low four bits) and has set down (high four): Item
+    town::Cue civic{};
+    social::Cue pedestrian{};     // local animation and diagnostics, not on the wire
     uint8_t   mood = 0;          // a person: THE CROWD (npc/crowd.h) - Mood in the low three bits, its manner in the next three (mood_of, manner_of)
 };
 
@@ -236,6 +240,7 @@ struct CommuteSetup {
     // aisle and along it to that walk (the tower's way), not straight to its nearest point (a footpath behind the rows).
     struct Bay { glm::vec3 p{0.0f}; float yaw = 0.0f; int aisle = -1; int home = -1; int walk = -1; int aisle_out = -1; int work = 0; bool via_aisle = false; };
     std::vector<float>     work_share;
+    bool residential_tower=false;
     std::vector<Bay>       bays;
     std::vector<glm::vec3> walk;
     std::vector<std::vector<glm::vec3>> walks;
@@ -322,6 +327,10 @@ public:
     // roads do not make a network that reaches the car park from every home and back.
     bool set_commute(const CommuteSetup& setup, int commuters);
     // The hour of the day (0..24): when the commuters go to work and come home.
+    void configure_town(std::string path, town::Parallel parallel={}, int residents=10000);
+    void set_cold(float cold);
+    void set_street_conditions(float puddles,const std::vector<glm::vec3>& works);
+    town::Stats town_stats() const;
     void set_time_of_day(float hours);
     void set_regional(const Regional& service);
     // THE BEACH (engine/beach.h): how fine the day is, 1 = fine .. 0 = rain or a storm - on a bad day few come.

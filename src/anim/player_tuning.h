@@ -37,11 +37,15 @@ inline bool lafan_set(const MotionDatabase& db) {
 // Once, after the animator is made (and after VIBE_ANIM_TUNE, which may change it again).
 inline void apply_player_tuning(AnimTuning& t, const MotionDatabase& db) {
     t.balance_walk = true;
+    // The alternate capture set already holds long runs through its pivot.
+    const bool captured = lafan_set(db);
+    t.matcher.run_keep_ratio = captured ? 1.f : .78f;
+    t.support_shift = captured ? 0.f : .20f;
     t.moving_aim = 1.f;
     t.aim_performer = 3;  // v6 local capture, with legacy and procedural fallbacks
     t.lock_max_warp_rate = kPlayerLockMaxWarpRate;
-    t.turn_pivot_time = lafan_set(db) ? kPlayerTurnPivotTime : 0.0f;
-    t.step_half_min = lafan_set(db) ? kPlayerStepHalfMin : 0.0f;      // (the shipped set alone: its 10-degree ramp's stop slid 18 -> 32 cm/s)
+    t.turn_pivot_time = captured ? kPlayerTurnPivotTime : 0.0f;
+    t.step_half_min = captured ? kPlayerStepHalfMin : 0.0f;      // (the shipped set alone: its 10-degree ramp's stop slid 18 -> 32 cm/s)
 }
 
 // Every frame: the walk band on or off with the aim.

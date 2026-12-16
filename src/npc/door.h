@@ -78,6 +78,17 @@ inline State initial(const Def& d) { State s; if ((d.flags & kStartsOpen) && !(d
 inline glm::vec3 doorway(const Def& d) { return d.hinge + dir(d) * (0.5f * d.width); }
 
 // The leaf's matrix (its own frame -> the world) at an opening.
+// Start the leaf early for a fast pedestrian actually crossing the opening.
+inline bool approaching(const Def& d,glm::vec3 feet,glm::vec3 velocity) {
+    if ((d.flags&kLocked) || !(d.flags&(kAuto|kNpcOpens))) return false;
+    const auto offset=feet-doorway(d);
+    if (std::abs(offset.y)>1.1f) return false;
+    const float speed=glm::dot(face(d),velocity);
+    if (std::abs(speed)<.45f) return false;
+    const float crossing=-glm::dot(offset,face(d))/speed;
+    return crossing>0 && crossing<std::clamp(d.time+.25f,.5f,1.6f) &&
+        std::abs(glm::dot(offset+velocity*crossing,dir(d)))<d.width*.5f;
+}
 inline glm::mat4 leaf_matrix(const Def& d, float open) {
     const float e = ease(open);
     const glm::mat4 I(1.0f);

@@ -272,4 +272,29 @@ inline void ahead(const Plan& P, float s, float v_now, glm::vec2 stop_dir, WalkA
     }
 }
 
+// Do not steer back across the person being passed. Only extend along
+// an almost straight piece, and never steer past the next route mark.
+inline float passing_target(const Plan& plan, float s, float normal, float mark, float remaining) {
+    if (remaining<=0.f || normal>=mark) return normal;
+    const float far=std::min({plan.len,mark,normal+2.4f*std::min(1.f,remaining/.65f)});
+    if (far<=normal) return normal;
+    const glm::vec2 chord=xz(at(plan,far))-xz(at(plan,s));
+    return glm::length(chord) >= .996f*(far-s) ? far : normal;
+}
+
+// The animation sees the current detour in the near samples. Keep the
+// route's endpoint and facing, and fade back to the plan over one second.
+inline void passing_ahead(WalkAhead& out, const WalkStop& stop, glm::vec2 here,
+                          glm::vec2 heading, float speed, float remaining) {
+    if (remaining<=0.f || (stop.stop && stop.in>=0.f && stop.in<1.2f)) return;
+    for (int i=0;i<out.n;++i) {
+        const float w=std::clamp(remaining/.55f,0.f,1.f)*std::clamp(1.1f-out.t[i],0.f,1.f);
+        if (w<=0.f || out.speed[i]<=0.f) break;
+        out.pos[i]=glm::mix(out.pos[i],here+heading*(speed*out.t[i]),w);
+        const glm::vec2 d=glm::mix(out.dir[i],heading,w);
+        if (glm::dot(d,d)>.01f) out.dir[i]=glm::normalize(d);
+        out.speed[i]=glm::mix(out.speed[i],speed,w);
+    }
+}
+
 }  // namespace vibe::npc::walkpath

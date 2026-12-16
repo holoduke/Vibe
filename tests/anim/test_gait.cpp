@@ -12,6 +12,7 @@
 #include "game/player.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -556,11 +557,28 @@ TEST_CASE("gait: interrupted pose blends and walking turns on the shipped set", 
         CHECK(m.pop_cm < 8.5f);
         CHECK(m.turn_pop_p99 < 14.f);
     }
+    const auto run = gait::run(*set,*gait::find_scenario("run"));
+    CHECK(run.flips_ps < 1.f);
+    CHECK(run.switches_ps <= 2.f);
+    CHECK(run.slide < .5f);
+    if (const auto* alt=lafan()) {
+        const auto pivot = gait::run(*alt,*gait::find_scenario("strafe_run"));
+        CHECK(pivot.slide < 3.f);
+    }
     const auto turn = gait::run(*set,*gait::find_scenario("turn180"));
     CHECK(turn.slide < 3.f);
     const auto cut = gait::run(*set,*gait::find_scenario("strafe_run"));
     CHECK(cut.pop_cm < 23.f);
     CHECK(cut.slide < .5f);
+    CHECK(cut.turn_pop < 26.f);
+    for (const char* name : {"lab_turn90","lab_turn180"}) {
+        INFO(name);
+        const auto* scenario = gait::find_scenario(name);
+        REQUIRE(scenario);
+        const auto m = gait::run(*set,*scenario);
+        CHECK(m.turn_pop < 36.f);
+        CHECK(m.slide < 3.f);
+    }
     CHECK(gait::find_scenario("lab_aim_down")->keys(4.f).view_pitch < -1.5f);
 }
 
@@ -727,7 +745,7 @@ TEST_CASE("Traversal clips brace, rise and scramble on the shipped rig", "[anim]
     std::string why;
     REQUIRE(set.load((dir+"soldier.qanim").c_str(), &why, (dir+"player_motion.qanim").c_str()));
     const auto hips = set.runtime->rig()[Role::Hips];
-    for (std::string name : {"high_drop", "running_slide", "step_up", "hill50_up_run", "hill60_up_sprint"}) {
+    for (std::string name : {"high_drop", "running_slide", "step_up", "hill40_up_run", "hill40_up_sprint", "hill50_up_run", "hill50_up_sprint", "hill60_up_sprint"}) {
         INFO(name);
         const auto* sc = gait::find_scenario(name.c_str());
         REQUIRE(sc);
@@ -736,8 +754,16 @@ TEST_CASE("Traversal clips brace, rise and scramble on the shipped rig", "[anim]
         REQUIRE_FALSE(frames.empty());
         CHECK(metrics.flights == (name == "high_drop" ? 1 : 0));
         CHECK(metrics.turn_pop < (sc->hill ? 35.f : 50.f));
-        if (sc->hill) CHECK(metrics.slide < 10.f);
-        if (name == "step_up") CHECK(std::abs(frames.back().feet.y-.32f) < .01f);
+        if (sc->hill) {
+            CHECK(metrics.slide < 3.f);
+            CHECK(metrics.turn_pop < 22.f);
+            CHECK(metrics.pop_cm < 12.f);
+        }
+        if (name == "step_up") {
+            CHECK(std::abs(frames.back().feet.y-.32f) < .01f);
+            CHECK(metrics.slide < 2.f);
+            CHECK(metrics.turn_pop < 22.f);
+        }
         if (name == "high_drop") {
             const auto& rig = set.runtime->rig();
             float wrists = 2.f;
@@ -753,4 +779,136 @@ TEST_CASE("Traversal clips brace, rise and scramble on the shipped rig", "[anim]
             CHECK(frames.back().model[hips].y > low+.28f);
         }
     }
+}
+
+TEST_CASE("Gait anticipates cuts and separates braking from a blocked stride", "[anim][gait]") {
+    for (int hz : {30,60,120}) {
+        const float dt=1.f/hz;
+        const glm::vec2 forward(0,-4), idle(0);
+        LocomotionBalance run;
+        run.update(forward,forward,idle,{},0,1,dt);
+        auto left=run, right=run, stop=run;
+        for (int i=0;i<hz/5;++i) {
+            left.update(forward,{-4,0},idle,{},0,1,dt);
+            right.update(forward,{4,0},idle,{},0,1,dt);
+            stop.update(forward,idle,idle,{},0,1,dt);
+        }
+        CHECK(left.turn>.03f);
+        CHECK(std::abs(left.turn+right.turn)<1e-5f);
+        CHECK(stop.load.x>.01f);
+        stop.update(idle,idle,{0,30},{},0,1,dt);
+        CHECK(stop.impact==0.f);
+        run.update(idle,forward,{0,30},{},0,1,dt);
+        CHECK(run.impact>.5f);
+        for (int i=0;i<hz;++i) {
+            run.update(idle,forward,idle,{},0,1,dt);
+            left.update(idle,idle,idle,{},0,1,dt);
+        }
+        CHECK(run.impact<.001f);
+        CHECK(std::abs(left.turn)<.001f);
+    }
+}
+
+TEST_CASE("Only a reachable raised tread adds swing clearance", "[anim][gait]") {
+    CHECK(tread_clearance(.2f,0,.2f)>.06f);
+    CHECK(tread_clearance(.2f,.2f,.2f)>.06f);
+    CHECK(tread_clearance(.2f,.1f,.2f)==0.f);
+    CHECK(tread_clearance(.2f,0,0)==0.f);
+    CHECK(tread_clearance(.6f,0,.6f)==0.f);
+    CHECK(tread_clearance(-.2f,0,-.2f)==0.f);
+}
+
+TEST_CASE("Pedestrian shoulder and waiting cues ease in and release at different frame rates", "[anim][gait]") {
+    for (int hz : {30,60,120}) {
+        LocomotionBalance b;
+        const float h=1.f/hz;
+        b.pedestrian(1,1,h);
+        CHECK(b.squeeze>0.f);
+        CHECK(b.squeeze<.3f);
+        for (int j=0;j<hz;++j) b.pedestrian(-1,1,h);
+        CHECK(b.squeeze<-.95f);
+        CHECK(b.settle>.95f);
+        for (int j=0;j<hz;++j) b.pedestrian(0,0,h);
+        CHECK(std::abs(b.squeeze)<.001f);
+        CHECK(std::abs(b.settle)<.001f);
+    }
+}
+
+TEST_CASE("A close pass turns the shoulder without displacing either foot", "[anim][gait][pedestrian]") {
+    const auto* set=shipped();
+    if (!set) { WARN("no shipped animation set"); return; }
+    const auto& rig=set->runtime->rig();
+    const auto walk=set->runtime->find_clip("walk_relaxed");
+    REQUIRE(walk>=0);
+    for (bool loop:{false,true}) {
+        INFO("Captured walk loop " << loop);
+        CharacterAnimator plain(*set), passing(*set);
+        plain.tuning.balance_walk=passing.tuning.balance_walk=true;
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.grounded=true;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.velocity=in.desired_velocity={0,0,-1.3f};
+        if (loop) { in.action_clip=walk; in.action_in_place=true; }
+        float shoulder=0.f, feet=0.f;
+        for (int i=0;i<60;++i) {
+            in.action_time=i*in.dt;
+            in.position+=in.velocity*in.dt;
+            in.pass_side=0;
+            plain.update(in);
+            in.pass_side=i<10 ? 0.f : 1.f;
+            passing.update(in);
+            auto delta=[&](Role role) {
+                return glm::length(glm::vec3(plain.model()[rig[role]][3]-passing.model()[rig[role]][3]));
+            };
+            shoulder=std::max(shoulder,delta(Role::RightArm));
+            feet=std::max({feet,delta(Role::LeftFoot),delta(Role::RightFoot)});
+        }
+        CHECK(shoulder>.01f);
+        CHECK(shoulder<.09f);
+        CHECK(feet<.001f);
+    }
+}
+
+TEST_CASE("Listening and cold weather move the upper body without sliding feet", "[anim][gait][town]") {
+    const auto* set=shipped();
+    if (!set) { WARN("no shipped animation set"); return; }
+    const auto& rig=set->runtime->rig();
+    for (bool cold:{false,true}) {
+        CharacterAnimator plain(*set), reacting(*set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f;
+        in.grounded=true;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        for (int i=0;i<180;++i) {
+            in.listen_nod=in.weather_tuck=0;
+            plain.update(in);
+            if (i<60) (cold?in.weather_tuck:in.listen_nod)=1.f;
+            reacting.update(in);
+            auto delta=[&](Role role,int column) {
+                return glm::length(glm::vec3(plain.model()[rig[role]][column]-reacting.model()[rig[role]][column]));
+            };
+            CHECK(delta(Role::LeftFoot,3)<.001f);
+            CHECK(delta(Role::RightFoot,3)<.001f);
+            if (i==59) CHECK(delta(Role::Head,1)+delta(Role::Head,2)>.02f);
+            if (i==179) CHECK(delta(Role::Head,1)+delta(Role::Head,2)<.005f);
+        }
+    }
+}
+
+#include "anim/future_path.h"
+TEST_CASE("An object approach brakes the motion query and preserves an earlier stop", "[anim][town]") {
+    Future f;
+    f.wish={0,-1};
+    const float h[]={.2f,.5f,1.f};
+    static_assert(MotionSchema::kHorizons==3);
+    for (auto& p:f.traj.pos) p={0,-1};
+    approach_anchor(f,h,.3f,1.f);
+    CHECK(f.traj.pos[2].y==Catch::Approx(-.3f));
+    CHECK(f.traj.dir[2].x>.8f);
+    CHECK(glm::length(f.wish)<.6f);
+    approach_anchor(f,h,.9f,-1.f);
+    CHECK(f.stop_in==Catch::Approx(.3f));
 }

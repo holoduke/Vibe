@@ -311,6 +311,7 @@ struct AnimTuning {
     //   the rifle hanging at the ready or carried low takes the chest's swing (rifle_follow; aimed or fired: none).
     bool  posture_tp = true;
     bool  balance_walk = false;
+    float support_shift = 0.f;          // metres per radian of lateral load
     TrunkLean trunk_lean{};
     float head_steady = 0.65f, head_steady_tau = 0.25f;
     float counter_rotation = 0.4f;       // at a run (from 1.5 m/s, fully at 3) the chest turns against the hips' swing by this share of it (0 = off; a take that already counters is left)
@@ -430,6 +431,8 @@ struct BaseOverride;                     // (anim/mbricks_hook.h)
 
 struct CharacterAnimationInput {
     game::TraversalPose traversal{};
+    float listen_nod=0.f, weather_tuck=0.f;
+    float pass_side=0.f, give_way=0.f; // local side of a close pedestrian, braking intent
     float     dt = 0.0f;
     // A BASE POSE FROM ELSEWHERE (2026-12-10, MotionBricks for the player: anim/mbricks_hook.h). On foot only: it takes
     // the place of the motion matcher's pose by its weight, before every layer (lean, aim, feet, arms, hands, face).
@@ -807,6 +810,7 @@ private:
     void traversal_layer(const CharacterAnimationInput& in, float dt);
     glm::vec3 hand_plant_[2]{};
     bool planted_[2]{};
+    float palm_reach_[2]{};
     glm::vec3 climb_sole_[2]{};
     bool sole_planted_[2]{};
     game::TraversalPose travel_{};
@@ -823,6 +827,7 @@ private:
     void seated(const CharacterAnimationInput& in);
     void action(const CharacterAnimationInput& in);
     // The life layers: `base` 0 locomotion, 1 the seat pose, 2 an action clip.
+    void pedestrian_layer(const CharacterAnimationInput& in, float dt);
     void life_layers(const CharacterAnimationInput& in, int base);
     void posture_layer(const CharacterAnimationInput& in, bool sitting);
     void clip_layer(const CharacterAnimationInput& in, float dt);
@@ -968,8 +973,10 @@ private:
     float  air_blend_ = 0.0f, time_ = 0.0f, stand_hips_ = 0.0f;
     // (step >= 0: the foot is stepping to its place, 0 .. 1 of the step; step_from: its offset when it began)
     struct Lock { bool on = false, broken = false; glm::vec3 world{0.0f}, off{0.0f}, off_v{0.0f}; float ground = 0.0f, ground_v = 0.0f;
+        float tread = 0.f, tread_v = 0.f;
                   float step = -1.0f; glm::vec3 step_from{0.0f}; bool quick = false;     // (quick: a recovery step while moving)
                   float pitch = 0.0f, pitch_v = 0.0f, roll = 0.0f, roll_v = 0.0f;
+                  float stride_lift = 0.f;
                   glm::vec3 drawn{0.0f}; bool have_drawn = false; } lock_[2];     // (where the foot was drawn last frame: touchdown)     // (the sole's tilt to the ground, eased)
     // turn in place: the legs' yaw from the facing (+ right), whether they are turning, seconds the body has been still
     float  legs_yaw_ = 0.0f, dyaw_ = 0.0f, still_t_ = 0.0f;
@@ -1009,6 +1016,7 @@ private:
     float     gaze_sweep_ = 0.0f;                      // a sweep: radians a second, toward gaze_sweep_to_
     float     gaze_sweep_to_ = 0.0f;
     float     gaze_yaw_ = 0.0f, gaze_yaw_v_ = 0.0f, gaze_pitch_ = 0.0f, gaze_pitch_v_ = 0.0f, gaze_w_ = 0.0f;
+    float     nod_=0, nod_v_=0, tuck_=0, tuck_v_=0;
     float     shift_left_ = 3.0f, shift_t_ = 0.0f, shift_ = 0.0f, shift_v_ = 0.0f;
     float     rnd();                                   // 0 .. 1, this animator's own sequence
     // the face

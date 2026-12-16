@@ -282,3 +282,16 @@ TEST_CASE("BigBarn closes at ten with egress from inside", "[door][mall]") {
     CHECK_FALSE(shop::leaving({1316,71,1699}));
     CHECK_FALSE(shop::leaving({1313,79,1699}));
 }
+
+TEST_CASE("A pedestrian crossing the doorway gets a head start, a passer-by does not", "[door][town]") {
+    Def d;
+    d.flags=kNpcOpens;
+    const auto at=doorway(d)+glm::vec3(0,0,2.4f);
+    CHECK(approaching(d,at,{0,0,-2.5f}));
+    CHECK_FALSE(approaching(d,at,{0,0,2.5f}));
+    CHECK_FALSE(approaching(d,at,{2,0,0}));
+    CHECK_FALSE(approaching(d,at+glm::vec3(0,3,0),{0,0,-2.5f}));
+    CHECK_FALSE(approaching(d,at+glm::vec3(2,0,0),{0,0,-2.5f}));
+    d.flags|=kLocked;
+    CHECK_FALSE(approaching(d,at,{0,0,-2.5f}));
+}
