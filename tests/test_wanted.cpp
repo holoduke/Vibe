@@ -708,3 +708,47 @@ TEST_CASE("officers: movement preserves the game action only while the player is
     CHECK_FALSE(o.move);
     CHECK_FALSE(o.fight);
 }
+
+TEST_CASE("fight: a blocked officer tries a different spot only once", "[fight]") {
+    cb::Brain b;
+    npc::CoverPoint c;
+    c.pos = glm::vec3(3, 0, 0);
+    auto s = sense(glm::vec3(0), glm::vec3(0, 0, -20), true);
+    REQUIRE(b.tick(s, 0.1f).want_cover);
+    b.cover(&c);
+    b.blocked(true);
+    REQUIRE(b.tick(s, 0.1f).want_cover);
+    REQUIRE(b.avoid());
+    CHECK(glm::distance(*b.avoid(), c.pos) < 0.01f);
+    c.pos.x = -3;
+    b.cover(&c);
+    b.blocked(true);
+    CHECK_FALSE(b.tick(s, 0.1f).want_cover);
+    CHECK_FALSE(b.has_cover);
+}
+
+TEST_CASE("fight: step out from a corner and return to the resting point", "[fight]") {
+    cb::Brain b;
+    npc::CoverPoint c;
+    c.low = false;
+    c.step = glm::vec3(0.85f, 0, 0);
+    const glm::vec3 foe(0, 0, -20);
+    REQUIRE(b.tick(sense(c.pos, foe, true), 0.1f).want_cover);
+    b.cover(&c);
+    auto pos = c.pos;
+    bool out = false, returned = false, visible = false;
+    for (int i = 0; i < 50 && !returned; ++i) {
+        const auto o = b.tick(sense(pos, foe, pos.x > 0.5f), 0.1f);
+        if (o.move) {
+            REQUIRE(o.sidestep);
+            REQUIRE_FALSE(o.may_fire);
+            if (o.go.x > 0.5f) out = true;
+            else returned = out;
+            pos = o.go;
+        }
+        if (o.may_fire) { CHECK(pos.x > 0.5f); visible = true; }
+    }
+    CHECK(out);
+    CHECK(visible);
+    CHECK(returned);
+}

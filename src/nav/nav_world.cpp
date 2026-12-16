@@ -233,7 +233,9 @@ void NavWorld::cover_candidates(glm::vec3 c, float radius, std::vector<npc::Cove
             npc::CoverPoint p;
             p.pos = glm::vec3(o.pos.x, o.pos.y - o.half.y, o.pos.z) + axis[k] * (half[k] + 0.7f);
             p.normal = -axis[k];
-            p.low = o.half.y * 2.0f < kCoverLow1 + 0.3f;
+            p.vehicle = o.vehicle;
+            p.low = o.vehicle >= 0 || o.half.y * 2.0f < kCoverLow1 + 0.3f;
+            if (o.vehicle >= 0) p.pos.y = o.pos.y - 0.7f;
             out.push_back(p);
         }
     }

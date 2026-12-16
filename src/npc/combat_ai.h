@@ -70,6 +70,7 @@ struct Order {
     glm::vec3 go{0.0f};
     float     speed = 0.0f;
     bool      crouch = false;
+    bool      sidestep = false;
     glm::vec3 face{0.0f};           // standing: turned to this
     bool      may_fire = false;     // the trigger (armed::Gun) may fire now
     float     aim_k = 1.0f;         // times armed::hit_chance (suppressed: worse)
@@ -161,8 +162,11 @@ struct Brain {
     // BARRED ON HIS WAY (2026-12-13, the engine: he has not moved for a second while told to - seen in the game: an officer
     // ran on the spot against his own car for 12 s, the cover on its other side, fired for 3 s, and ran at it again):
     // to a cover - he fights where he stands and does not try for cover again for a while; after the target - he searches from here.
-    void blocked() {
-        if (st == State::TakeCover || st == State::Reposition) { enter(State::Fire); has_cover = false; up = true; open_s = 15.0f; }
+    void blocked(bool retry_cover = false) {
+        // One alternate for a blocked first approach. Reposition remembers
+        // the failed goal and cannot enter this retry a second time.
+        if (retry_cover && st == State::TakeCover && has_cover) { reposition(); return; }
+        if (st == State::TakeCover || st == State::Reposition || (st == State::Fire && has_cover)) { enter(State::Fire); has_cover = false; up = true; open_s = 15.0f; }
         else if (st == State::Chase) { enter(State::Search); search_to = last; }
     }
     // The engine's answer to want_cover: the cover picked (null: none).
@@ -205,7 +209,7 @@ struct Brain {
                 enter(State::Fire);                                // (nothing to hide behind: he fights where he stands)
                 return tick_again(s, o);
             }
-            if (flat(s.me, cover_at.pos) < kAtGoal || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
+            if (flat(s.me, cover_at.pos) < (glm::dot(cover_at.step, cover_at.step) > 0.0f ? 0.30f : kAtGoal) || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
             o.move = true; o.go = cover_at.pos; o.speed = kRunV;
             o.may_fire=s.mobile_officer && s.sees;
             break;
@@ -228,6 +232,14 @@ struct Brain {
                 }
                 if (up && suppress > kSuppressDown) { up = false; phase = rnd(kHideMin, kHideMax); }      // (pinned down)
             } else up = true;
+            if (covered_here && !cover_at.low && glm::dot(cover_at.step, cover_at.step) > 0.0f) {
+                o.go = up ? cover_at.pos + cover_at.step : cover_at.pos;
+                if (flat(s.me, o.go) > 0.30f) {
+                    o.sidestep = o.move = true;
+                    o.speed = 1.8f;
+                    break;
+                }
+            }
             o.crouch = covered_here && cover_at.low && !up;
             o.may_fire = up && s.sees;
             break;

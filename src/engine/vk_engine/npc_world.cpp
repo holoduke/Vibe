@@ -1356,7 +1356,7 @@ void VulkanEngine::npc_tick(float dt) {
         }
         npc_bodies_ = std::vector<MpAvatar>(size_t(kNpcBodies));
         const npc::World::Census c = npc_->census();
-        log::infof("[npc] %d agents: %d people (%d in cars), %d cars; road %.0f m", npc_->agent_count(), c.people, c.hidden, c.cars, double(highway::course_length()));
+        log::infof("[npc] %d agents: %d people (%d in cars), %d cars; road %.0f m, %d police cars in road traffic", npc_->agent_count(), c.people, c.hidden, c.cars, double(highway::course_length()), npc_->traffic().police);
     }
     // Not in another part of the planet (the site and the road are home's).
     if (!globe::current().home) { npc_views_.clear(); npc_cars_place(npc_views_, dt); for (MpAvatar& a : npc_bodies_) a.drawn = false; return; }
@@ -2685,7 +2685,7 @@ void VulkanEngine::npc_pose(float dt) {
                 if (v.style == 12) fidgets = 0.0f;      // (the bartender's hands are at work - 2026-12-07: a head scratch / neck rub over the shaker put the forearm through her head)
                 if (v.style == npc::kStyleGuard) { fidgets = 0.0f; free_hands = 0; layer_nm = nullptr; }      // (a guard: both hands on the rifle, no clip over the arms - ARMED GUARDS)
                 if (npc::mood_of(v.mood) != npc::Mood::Calm) { fidgets = 0.0f; layer_nm = nullptr; }
-                if (npc::mood_of(v.mood) == npc::Mood::Hide) { layer_nm = "st_scared"; layer_mask = anim::LayerMask::UpperBody; free_hands = 0; }
+                if (npc::mood_of(v.mood) == npc::Mood::Hide && !npc::armed::armed_now(v)) { layer_nm = "st_scared"; layer_mask = anim::LayerMask::UpperBody; free_hands = 0; }
             } else if (v.pose == npc::Pose::Walk && std::abs(v.speed) > 0.3f) {
                 // (walking, the head is the walk's own, and glances about by the look layer. Until
                 //  2026-11-26 a third of the time the head of "look_around" was laid over the walk: a
@@ -2841,11 +2841,23 @@ void VulkanEngine::npc_pose(float dt) {
             else if (!armed && put_away[b] > 0.0f && cop_pistol && near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit) { put_away[b] -= dt; armed = holstering = true; }
             else put_away[b] = 0.0f;
         }
-        if (npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None) in.crouch = 1.0f;
+        const bool hiding = npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None;
+        if (armed) {
+            // Blend down and rise without leaking the previous occupant's pose
+            // when a visible body slot is reassigned.
+            static float duck[kNpcBodies]{};
+            static int owner[kNpcBodies]{};
+            const size_t slot = size_t(body_of[k]);
+            const float target = hiding ? 1.0f : 0.0f;
+            if (a.fresh_pose || owner[slot] != int(a.id)) duck[slot] = target;
+            owner[slot] = int(a.id);
+            duck[slot] += std::clamp(target - duck[slot], -4.5f * dt, 6.0f * dt);
+            in.crouch = duck[slot];
+        } else if (hiding) in.crouch = 1.0f;
         a.unarmed = !armed;
         g_holster[size_t(body_of[k])] = (npc::is_police(v.look) && !pistol_gltf_[0].empty()) ? ((armed && npc::Item(v.item & 15) != npc::Item::Rifle) ? uint8_t(2) : uint8_t(1)) : uint8_t(0);
         if (!armed) in.held = anim::HeldItem::None;     // (nothing in the hands)
-        in.aiming = aims;
+        in.aiming = aims && !hiding;
         in.arms_over_clip = armed && v.act == npc::Act::None;      // (the gun's arms over his walk / idle clip: character_animator.h)
         in.holstered = holstering;
         // THE WEAPON HOLD (2026-12-10, agent "cops"; the owner: "their gun posture is really bad"). An armed person holds THE gun

@@ -46,7 +46,7 @@ constexpr int kObstacleQueue = 48;             // obstacle requests between two 
 constexpr int kObstacleOps = 24;               // obstacle adds / removes a round of the thread (TileCache takes 64)
 
 // Something in the way: an upright box, `pos` its middle (half.y up and down from it), yaw the game's.
-struct Obstacle { uint32_t id = 0; glm::vec3 pos{0.0f}; float yaw = 0.0f; glm::vec3 half{1.0f}; bool moving = false; };
+struct Obstacle { uint32_t id = 0; glm::vec3 pos{0.0f}; float yaw = 0.0f; glm::vec3 half{1.0f}; bool moving = false; int vehicle = -1; };
 
 struct Stats {
     int world_tiles = 0, package_meshes = 0, package_tiles = 0, obstacles = 0, wanted = 0;

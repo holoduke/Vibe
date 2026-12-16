@@ -359,9 +359,12 @@ void World::populate(uint32_t seed, int traffic) {
             Agent c; c.kind = Kind::Car; c.cs = Cruise; c.pose = Pose::Drive; c.look = uint8_t(w.rng.pick(256));
             c.dir = i % 2 ? -1 : 1;
             c.s = w.road.length * (float(i) + w.rng.range(0.1f, 0.9f)) / float(n);
-            // (who drives it: two of them are the police, one is always somebody far too fast,
-            //  the rest as it falls - make_driver)
-            w.make_driver(c, i == 5 || i == 12 ? int(Police) : i == 8 ? int(Speeder) : -1); c.speed = c.v_want;
+            // The island fills every agent slot before the end of populate.
+            // Assign patrols in the existing traffic, one per sector with
+            // the same seeded position jitter as civilian cars.
+            const bool island = w.stn_on && n >= 24 && w.road.length >= 8000.0f;
+            const bool patrol = island ? (i + 1) * 8 / n != i * 8 / n : (i == 5 || i == 12);
+            w.make_driver(c, patrol ? int(Police) : i == 8 ? int(Speeder) : -1); c.speed = c.v_want;
             w.agents.push_back(c);
             const int ci = int(w.agents.size()) - 1;
             if (c.dir > 0 && w.site && c.cls != Police) {
@@ -377,11 +380,13 @@ void World::populate(uint32_t seed, int traffic) {
     }
     // ---- the soldiers on the run: two squads of six, two abreast, apart on the way
     if (w.run_len > 60.0f) {
-        for (int q = 0; q < 2; ++q)
-            for (int i = 0; i < 6; ++i) {
+        // Spread the same twelve runners along the island route in pairs.
+        const bool pairs = w.stn_on && w.run_len > 600.0f;
+        for (int q = 0; q < (pairs ? 6 : 2); ++q)
+            for (int i = 0; i < (pairs ? 2 : 6); ++i) {
                 Agent* a = person(Runner); if (!a) break;
-                a->run_dir = q ? -1 : 1;
-                a->run_s = std::clamp(w.run_len * (q ? 0.72f : 0.18f) - float(a->run_dir) * float(i / 2) * 1.9f, 3.0f, w.run_len - 3.0f);
+                a->run_dir = (q & 1) ? -1 : 1;
+                a->run_s = std::clamp(w.run_len * (pairs ? (float(q) + 0.5f) / 6.0f : (q ? 0.72f : 0.18f)) - float(a->run_dir) * float(i / 2) * 1.9f, 3.0f, w.run_len - 3.0f);
                 a->run_side = (i % 2) ? 1.25f : 0.35f;
                 a->pose = Pose::Run;
                 w.step_runner(*a, 0.0f);

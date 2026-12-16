@@ -259,7 +259,7 @@ void VulkanEngine::nav_tick(float dt) {
         for (const npc::View& v : npc_views_) {
             if (v.kind != npc::Kind::Car || v.hidden) continue;
             const float hl = (v.style & npc::kCarBus) ? 6.0f : 2.35f;
-            obs.push_back({ 1000u + uint32_t(v.id), v.pos + glm::vec3(0.0f, 0.7f, 0.0f), v.yaw, glm::vec3(1.02f, 1.0f, hl), std::abs(v.speed) > 0.5f });
+            obs.push_back({ 1000u + uint32_t(v.id), v.pos + glm::vec3(0.0f, 0.7f, 0.0f), v.yaw, glm::vec3(1.02f, 1.0f, hl), std::abs(v.speed) > 0.5f, int(v.id) });
         }
         std::vector<npc::Obstacle> o2;
         for (size_t i = 0; i < jeep_all_.size(); ++i) {

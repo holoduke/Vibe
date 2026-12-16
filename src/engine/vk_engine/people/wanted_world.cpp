@@ -609,7 +609,15 @@ void VulkanEngine::wanted_tick(float dt) {
         se.heard = A.heard; se.heard_at = A.heard_at; A.heard = false;
         if (tg && A.brain.has_cover && A.brain.in_cover(v.pos) && (A.cov_t -= dt) <= 0.0f) {      // (is his cover still between them?)
             A.cov_t = 0.25f;
-            A.covered = !Q.line_clear(tg->eye, v.pos + glm::vec3(0.0f, A.brain.cover_at.low ? 0.6f : 1.4f, 0.0f));
+            // Check the resting spot even while stepping out. Cars are dynamic
+            // and absent from the static sight query.
+            const auto& c = A.brain.cover_at;
+            if (c.vehicle >= 0) {
+                const size_t id = size_t(c.vehicle);
+                A.covered = id < npc_views_.size() && !npc_views_[id].hidden &&
+                    std::abs(npc_views_[id].speed) < 0.5f && glm::distance(npc_views_[id].pos, c.pos) < 3.8f &&
+                    glm::dot(tg->eye - c.pos, c.normal) > 0.35f * glm::distance(tg->eye, c.pos);
+            } else A.covered = !Q.line_clear(tg->eye, c.pos + glm::vec3(0.0f, c.low ? 0.6f : 1.4f, 0.0f));
         }
         se.covered = A.covered;
         npc::combat::Order od = A.brain.tick(se, dt);
@@ -621,8 +629,25 @@ void VulkanEngine::wanted_tick(float dt) {
             if (cop) std::erase_if(W.covers,[&](const npc::CoverPoint& c) {
                 return !W.routes.available(c.pos);
             });
+            glm::vec3 step(0.0f);
             const int k = npc::combat::pick_cover_seen(W.covers, v.pos, se.target, sp.range, A.brain.flank, A.brain.avoid(),
-                [&](const npc::CoverPoint& c) { return clear_line(c.pos + glm::vec3(0.0f, 1.55f, 0.0f), seen_at); });
+                [&](const npc::CoverPoint& c) {
+                    const glm::vec3 eye = c.pos + glm::vec3(0.0f, 1.55f, 0.0f);
+                    if (c.low) return clear_line(eye, seen_at);
+                    // A doorway or a corner needs two distinct poses, with a
+                    // clear, short walk between them. Never peek through a wall.
+                    if (clear_line(eye, seen_at)) return false;
+                    const glm::vec3 side(-c.normal.z, 0.0f, c.normal.x);
+                    for (float d : {0.85f, -0.85f}) {
+                        const glm::vec3 offset = d * side;
+                        if (clear_line(eye + offset, seen_at) && Q.raycast_walkable(c.pos, c.pos + offset)) {
+                            step = offset;
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+            if (k >= 0) W.covers[size_t(k)].step = step;
             A.brain.cover(k >= 0 ? &W.covers[size_t(k)] : nullptr);
             A.covered = true; A.cov_t = 0.0f;
             if (lg()) log::infof("[wanted] %s %zu: %zu cover place(s) round him, %s%s", soldier ? "soldier" : "officer", i, W.covers.size(), k >= 0 ? "takes one" : "none: fights where he stands", A.brain.flank ? " (a flank)" : "");
@@ -640,14 +665,14 @@ void VulkanEngine::wanted_tick(float dt) {
             if (od.move) {
                 // (the way: asked of the nav query when the goal moved, followed point by point; straight on meanwhile)
                 // Short open-area legs were already checked for walkability.
-                if (A.motion.moving) {
+                if (A.motion.moving || od.sidestep) {
                     A.path_goal=glm::vec3(1e9f);
                     A.path.clear();
                     A.path_req=0;
                 } else if (glm::distance(od.go, A.path_goal) > 1.5f) { A.path_req = Q.request_path(v.pos, od.go, 0.35f); A.path_goal = od.go; A.path.clear(); A.path_i = 0; }
                 if (A.path_req && Q.path_ready(A.path_req, A.path)) { A.path_req = 0; A.path_i = A.path.size() > 1 ? 1 : 0; }
                 while (A.path_i + 1 < A.path.size() && glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(A.path[A.path_i].x, A.path[A.path_i].z)) < 0.8f) ++A.path_i;
-                to = A.path_i < A.path.size() ? A.path[A.path_i] : od.go;
+                to = !od.sidestep && A.path_i < A.path.size() ? A.path[A.path_i] : od.go;
                 // (AN OFFICER'S OWN CAR IN THE WAY - npc/officer_duty.h way_round_box: round its nearer end, not on the spot against it)
                 if (cop) {
                     const int car = npc_->officer_car(int(i));
@@ -655,14 +680,23 @@ void VulkanEngine::wanted_tick(float dt) {
                         const npc::View& cv = npc_views_[size_t(car)];
                         const auto& ck = npc::kCarKind[npc::car_kind(cv.look)];
                         glm::vec3 via;
-                        if (glm::distance(cv.pos, v.pos) < 12.0f && npc::duty::way_round_box(v.pos, od.go, cv.pos, cv.yaw, ck.half_l, ck.half_w, via)) to = via;
+                        if (glm::distance(cv.pos, v.pos) < 12.0f) {
+                            // Stay on the same local route until reaching the car.
+                            // Resuming an older nav path at the bumper can turn
+                            // the officer back towards the door he just left.
+                            if (A.brain.has_cover && A.brain.cover_at.vehicle == car) to = od.go;
+                            if (npc::duty::way_round_box(v.pos, od.go, cv.pos, cv.yaw, ck.half_l, ck.half_w, via)) to = via;
+                            if (lg() && A.stuck_t > 1.15f)
+                                log::infof("[wanted] path officer %zu: car %.1f %.1f yaw %.2f via %.1f %.1f goal %.1f %.1f",
+                                    i, cv.pos.x, cv.pos.z, cv.yaw, to.x, to.z, od.go.x, od.go.z);
+                        }
                     }
                 }
                 // (BARRED: told to move and a second on the spot - combat_ai.h Brain::blocked: he fights from here)
                 if (glm::distance(v.pos, A.stuck_at) > 0.4f) { A.stuck_at = v.pos; A.stuck_t = 0.0f; }
                 else if ((A.stuck_t += dt) > 1.2f) {
-                    A.stuck_t = 0.0f; A.brain.blocked(); A.motion.blocked();
-                    if (lg()) log::infof("[wanted] %s %zu is barred on his way at (%.1f, %.1f): he fights from where he stands", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
+                    A.stuck_t = 0.0f; A.brain.blocked(cop); A.motion.blocked();
+                    if (lg()) log::infof("[wanted] %s %zu is barred on his way at (%.1f, %.1f)", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
                 }
             } else { A.path_goal = glm::vec3(1e9f); A.path.clear(); A.path_req = 0; A.stuck_at = glm::vec3(1e9f); A.stuck_t = 0.0f; }
             if (npc_->fight(int(i), true, to, od.move ? od.speed : 0.0f, od.crouch, od.face) && !A.fighting) {
@@ -751,6 +785,7 @@ void VulkanEngine::wanted_tick(float dt) {
     const float hdt = std::clamp(W.hunt_acc, 0.01f, 1.0f);
     if (hunt_now) {
         W.hunt_t = 0.2f; W.hunt_acc = 0.0f;
+        W.add_t -= hdt;  // once per dispatch tick, shared by all players
         npc_->police_units(pu);
         // (seen by a police car: near, with a clear line - it is the officers' eyes too while they sit in it)
         for (const Target& t : targets)
@@ -789,13 +824,12 @@ void VulkanEngine::wanted_tick(float dt) {
                 for (const Unit& o : W.units) if (o.id == un.id && o.who == t.id) un = o;
                 keep.push_back(un); taken.push_back(un.id);
             }
-            // (fewer than wanted from three stars, or the nearest more than 1.2 km off: one more joins the traffic out of
-            //  sight - a new car, or in a full world a far one brought near - every 10 s at most)
-            W.add_t -= hdt;
-            const bool far_off = cand.empty() || cand.front().first > 1200.0f;
+            // (fewer than wanted from three stars, or the nearest more than 600 m off: one more joins the traffic out of
+            //  sight - a new car, or in a full world a far one brought near - every 6 s at most)
+            const bool far_off = cand.empty() || cand.front().first > 600.0f;
             if (((int(cand.size()) < want && st >= 3) || far_off) && W.added < kMaxAdded && W.add_t <= 0.0f) {
-                W.add_t = 10.0f;
-                const int id = npc_->add_police(report, 450.0f);
+                W.add_t = 6.0f;
+                const int id = npc_->add_police(report, 275.0f);
                 if (id >= 0) { ++W.added; log::infof("[wanted] a police car more joins the hunt: unit %d (%d added)", id, W.added); }
                 else log::infof("[wanted] no police car could be added (no free road out of sight, or the world is full)");
             }

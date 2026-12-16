@@ -20,6 +20,8 @@ struct CoverPoint {
     glm::vec3 pos{0.0f};
     glm::vec3 normal{0.0f, 0.0f, -1.0f};
     bool      low = true;
+    glm::vec3 step{0.0f};  // lateral offset to a visible, walkable point next to tall cover
+    int vehicle = -1;      // view ID for cover that can drive away
 };
 
 class NavQuery {

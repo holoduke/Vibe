@@ -1447,7 +1447,10 @@ void World::Impl::step_person(Agent& a, float dt) {
                 a.pos=next;
                 a.speed=a.walk_v=a.fight && a.role==Officer && dt>0.f ? st/dt : v;
                 a.pose=a.speed>2.2f ? Pose::Run : Pose::Walk;
-                a.yaw=yaw_of(u);
+                const glm::vec2 face(a.fight_face.x - next.x, a.fight_face.z - next.z);
+                if (a.fight && a.pose == Pose::Walk && glm::dot(face, face) > 0.01f)
+                    a.yaw += std::clamp(std::remainder(yaw_of(face) - a.yaw, 6.2831853f), -5.0f * dt, 5.0f * dt);
+                else a.yaw = yaw_of(u);
             }
             else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; if (!a.fight) { a.fight_back = false; a.style = a.fight_home_style; } }      // (on his way back and barred: his day goes on from here)
         } else {

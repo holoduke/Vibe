@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "npc/station_fleet.h"
 #include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
 #include "npc/vehicle_space.h"
@@ -3001,4 +3002,29 @@ TEST_CASE("npc police: an officer accelerates, runs across the scene and settles
     CHECK(glm::distance(w.state()[id].pos,destination)<.3f);
     CHECK(w.fight(id,false));
     CHECK(w.sane());
+}
+
+TEST_CASE("island traffic reserves eight dispersed patrols before other sites fill the world", "[npc][patrol]") {
+    npc::World w;
+    npc::Road road;
+    road.length = 12000.0f;
+    road.at = [](float s, glm::vec3& p, glm::vec2& d) {
+        p = glm::vec3(s, 0, 0); d = glm::vec2(1, 0); return true;
+    };
+    w.set_road(road);
+    npc::station::Setup station;
+    station.cars = 0;
+    station.plan.ok = true;
+    station.plan.bays.resize(1);
+    w.set_police_station(station);
+    w.populate(42, 26);
+    std::vector<npc::World::PoliceUnit> units;
+    w.police_units(units);
+    REQUIRE(units.size() == 8);
+    for (int i = 0; i < 8; ++i) {
+        CHECK(units[i].able);
+        const float gap = i ? units[i].pos.x - units[i-1].pos.x : units.front().pos.x + road.length - units.back().pos.x;
+        CHECK(gap > 900.0f);
+        CHECK(gap < 2250.0f);
+    }
 }

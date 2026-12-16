@@ -101,6 +101,7 @@ public:
                     p.pos.y = ground ? ground(p.pos.x, p.pos.z) : v.pos.y;
                     p.normal = -axis[k];
                     p.low = true;
+                    p.vehicle = int(v.id);
                     out.push_back(p);
                 }
             }
