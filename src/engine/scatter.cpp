@@ -121,6 +121,7 @@ int scree_place(const ScatterParams& params, const std::function<float(float, fl
                 const int kind = (std::min)(int(r4 * float(kScreeMeshes)), kScreeMeshes - 1);
                 const ScreeExtent ext = scree_mesh_extent(kind);
                 const float R = 0.8f * ext.radius * sc * 1.25f;
+                if (params.road && params.road->touches_paving(wx, wz, R)) continue;
                 // (off every road by its whole outline, not only the castle lane's box: road_clear.h)
                 if (road_clear::on_road(wx, wz, R, h - sc, h + sc)) { road_clear::count(road_clear::kScree); if (!road_clear::keep()) continue; }
                 float gmin = h;
@@ -284,6 +285,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
         }
         si.rot_tint = glm::vec4(u01(rng) * glm::two_pi<float>(),
                                 tc.x, tc.y, tc.z);
+        if (params.road && params.road->touches_paving(wx, wz, 1.4f * sc)) continue;
         inst.push_back(si);
     }
 
@@ -307,6 +309,7 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
             si.pos_scale = glm::vec4(p.x, g - r * 0.35f, p.y, r);
             const float tint = 0.55f + 0.3f * bu();
             si.rot_tint = glm::vec4(bu() * glm::two_pi<float>(), tint * 0.95f, tint * 0.97f, tint);
+            if (params.road && params.road->touches_paving(p.x, p.y, 1.4f * r)) return;
             inst.push_back(si);
             river_pier_add(p, r * 0.9f);
             water_boulder_add(p, g, r);

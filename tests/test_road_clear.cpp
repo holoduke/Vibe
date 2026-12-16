@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/road_clear.h"
+#include "engine/road.h"
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
 #include "engine/resource.h"
@@ -14,6 +15,19 @@
 #include <vector>
 
 using namespace vibe;
+
+TEST_CASE("road_clear: stones respect the rendered cobble chord and its edges", "[roads][rocks]") {
+    Road road;
+    road.pts = {{0,0,0}, {8,0,10}, {0,0,20}};
+    road.paved_bb_min = {-5,-5};
+    road.paved_bb_max = {13,25};
+    road.paving = road_gpu_points(road, 2);
+    REQUIRE(road.distance(0,10) > road.half_width + road.shoulder);
+    CHECK(road.touches_paving(0,10,0));
+    CHECK(road.touches_paving(3.4f,10,0.6f));
+    CHECK_FALSE(road.touches_paving(4,10,0.6f));
+    CHECK_FALSE(road.touches_paving(0,28,1));
+}
 
 TEST_CASE("road_clear: the rule in numbers - the verge by the road's own width, the margin and the footprint in metres", "[rocks][roads]") {
     // a highway (width class 1): its verge ends 8 m out, the margin 1 m beyond

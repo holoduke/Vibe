@@ -534,7 +534,8 @@ std::vector<VegInstance> place_vegetation(const Heightmap& hm, const Road* road,
             }
             // (2026-12-11: and off EVERY road - the clusters' middles asked the castle lane and the highways only inside
             //  its box, and a member stood up to 12 m from its middle; the whole footprint now, every road: road_clear.h)
-            if (road_d(x, z) < road_clear + fr + 0.9f || road_clear::on_road(x, z, fr, y0, y0 + s * ysq)) {
+            if (road_d(x, z) < road_clear + fr + 0.9f || (road && road->touches_paving(x,z,fr)) ||
+                road_clear::on_road(x, z, fr, y0, y0 + s * ysq)) {
                 road_clear::count(road_clear::kHomeRocks);
                 if (road_clear::removed(road_clear::kHomeRocks) <= 24) log::infof("[rocks] on a road: a home boulder at (%.1f, %.1f, %.1f), footprint %.1f m%s", double(x), double(gy), double(z), double(fr), road_clear::keep() ? " (kept: VIBE_ROCKS_ON_ROADS)" : "");
                 if (!road_clear::keep()) return;

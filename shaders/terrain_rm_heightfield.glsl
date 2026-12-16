@@ -1209,7 +1209,9 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
         // stretch the march covers, so the scan's coordinates go with the point - plus the rows'
         // wander (rm_road_warp), exactly as the colour reads them.
         vec2 ruv0 = vec2(0.0), rdir = vec2(0.0, 1.0);
-        vec2 rw = t < 12.0 ? roadWeights(p.xz, ruv0, rdir) : vec2(0.0);
+        // The loose-stone march runs to 20 m. Classify paving over that
+        // entire range, including the strip where stone and mortar blend.
+        vec2 rw = roadWeights(p.xz, ruv0, rdir);
         if (slope < -0.03 && rw.x > 0.5) {
             float hmax = 0.065 * nk;
             float back = min(hmax / -slope, min(0.8, t - 0.06));
@@ -1237,8 +1239,8 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
                 t = t1;
             }
         } else
-        if (slope < -0.03) {
-            float pw = 1.0 - plateauWeight(p.xz);
+        if (slope < -0.03 && rw.x <= 0.001 && rw.y < 0.98) {
+            float pw = (1.0 - plateauWeight(p.xz)) * (1.0 - smoothstep(0.3, 0.98, rw.y));
 
             float hmax = 0.17 * nk * pw;
             float back = min(hmax / -slope, min(1.2, t - 0.06));

@@ -213,7 +213,8 @@ void VulkanEngine::rockf_poll() {
             const places::Registry& PL = places::home();
             static const int rocks_layer = PL.layer("rocks");
             if (PL.blocked(rocks_layer, x, z, r)) return true;
-            if (!road->empty() && road->distance(x, z) < road->half_width + road->shoulder + 1.0f + r) return true;
+            if (!road->empty() && (road->distance(x, z) < road->half_width + road->shoulder + 1.0f + r ||
+                                   road->touches_paving(x,z,r))) return true;
             if (world_track_works(x, z, r + 1.0f)) return true;                // (nor on a cut track's earthwork: highway.h in_track_works)
             const float gy = ground(x, z);
             for (const collision::AABB& a : boxes) {                                                           // buildings, bridges, towers

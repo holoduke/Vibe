@@ -62,6 +62,21 @@ float Road::distance(float x, float z, float* out_h) const {
     return best;
 }
 
+bool Road::touches_paving(float x, float z, float radius) const {
+    // roadWeights: at most 0.525 m of edge noise and 0.12 m of feather.
+    const float reach = half_width + 0.7f + radius;
+    if (x < paved_bb_min.x - reach || x > paved_bb_max.x + reach ||
+        z < paved_bb_min.y - reach || z > paved_bb_max.y + reach) return false;
+    for (size_t i = 1; i < paving.size(); ++i) {
+        const glm::vec2 a(paving[i-1].x, paving[i-1].z);
+        const glm::vec2 ab = glm::vec2(paving[i].x, paving[i].z) - a;
+        const glm::vec2 dr = glm::vec2(x,z) - a;
+        const glm::vec2 d = dr - ab * std::clamp(glm::dot(dr,ab) / std::max(glm::dot(ab,ab), 1e-6f), 0.f, 1.f);
+        if (glm::dot(d,d) <= reach * reach) return true;
+    }
+    return false;
+}
+
 Road make_castle_road(const Heightmap& hm, float water_level, float gate_h, const glm::vec2* spur_to) {
     Road r;
     // Hand-placed through the terrain: out of the north gate (+Z), west
@@ -177,6 +192,9 @@ Road make_castle_road(const Heightmap& hm, float water_level, float gate_h, cons
     const float margin = r.half_width + r.shoulder + 27.0f;   // max carve blend
     r.bb_min = lo - glm::vec2(margin);
     r.bb_max = hi + glm::vec2(margin);
+    r.paving = road_gpu_points(r, 64);
+    r.paved_bb_min = r.bb_min;
+    r.paved_bb_max = r.bb_max;
     return r;
 }
 

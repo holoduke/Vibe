@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+- 2026-12-16 — Spruce and pine shoots inherit the earliest detail threshold
+  needed by their needles in `eztree.cpp`. The current and previous wind poses
+  share the spray pivot. The motion blur pass reads material 2 from G-buffer 0
+  to limit foliage streaks to three pixels. Check `test_tree_roots.cpp` for
+  crown coverage at each mesh level.
+- 2026-12-16 — Castle paving uses a shorter polyline than the carved road.
+  `Road::touches_paving` checks the rendered chords as well as the existing
+  terrain checks for rock placement. The near terrain pass classifies paving
+  out to the full 20 m loose-stone limit.
+
 - 2026-12-16 — Yellow meadow patches follow the ridge from (1646, 1742) toward Shoreside.
   `shaders/shoreside_meadow.glsl` shares a rotated footprint with the CPU dispatch in
   `plant_gpu.cpp`. The placement pass and distant ground sample the same three scales

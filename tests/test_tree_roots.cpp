@@ -94,6 +94,23 @@ TEST_CASE("forest root bucket keeps every full crown triangle and uses only medi
     }
 }
 
+TEST_CASE("conifers keep supporting wood behind the outer sprays at every mesh level", "[roots][veglod]") {
+    for (int kind : {3,4}) for (float detail : kVegDetail) {
+        CAPTURE(kind, detail);
+        auto o = tree(kind, 581u, 0.6f, 0.0f);
+        o.forest_lod = true;
+        game::LevelMesh mesh;
+        build_ez_tree(mesh, o, detail, height_of(kind));
+        float wood = 0.f, sprays = 0.f;
+        for (const auto& v : mesh.verts) {
+            if (v.v == 8.f) wood = std::max(wood, glm::length(glm::vec2(v.p.x, v.p.z)));
+            if (v.v >= 9.f) sprays = std::max(sprays, glm::length(glm::vec2(v.p.x-v.n.x, v.p.z-v.n.z)));
+        }
+        REQUIRE(sprays > 0.5f);
+        CHECK(wood + 0.15f >= sprays);
+    }
+}
+
 TEST_CASE("forest LOD keeps near meshes and leaf attachments while reducing distant wood", "[roots][veglod]") {
     for (int kind = 0; kind <= 4; ++kind) {
         auto original = kind == 0 ? ez_preset_bush() : tree(kind, 581u, 0.6f, 1.0f);

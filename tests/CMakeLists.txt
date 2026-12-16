@@ -213,6 +213,7 @@ add_executable(vibe_tests
     ${CMAKE_SOURCE_DIR}/src/engine/road_paint.cpp         # (the interchange's paint the bake writes: test_road_bake.cpp)
     ${CMAKE_SOURCE_DIR}/src/engine/junction_check.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/terrain.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/road.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/mesh.cpp
     ${CMAKE_SOURCE_DIR}/src/engine/vma_impl.cpp
 )

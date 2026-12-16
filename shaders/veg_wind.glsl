@@ -39,7 +39,7 @@ vec4  vw_qmul(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.
 // wind weight 0 (trunk) .. 1 (the crown's outside). leaf: a leaf card, growing from `pivot`
 // (world). phase: the plant's own. t: time. trail: the trail window (xy corner, z 1 / side,
 // w on). n: the normal, turned with the leaf.
-vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, float phase, float t, vec4 trail,
+vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, vec3 pivot, float phase, float t, vec4 trail,
               inout vec3 n) {
     float dist = distance(base, scene.camera_pos.xyz);
     // Beyond the wind cutoff the trail is also out of range (48 m).
@@ -73,7 +73,7 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, flo
         // (ours: the lean under a gust, as for the grass)
         off += vec3(Wd.x, -0.15, Wd.z) * (kVegBranchW * H * w01 * w01 * 0.6 * S);
         // 4. its branch
-        float bph = phase + dot(rel, vec3(0.9, 0.6, 1.3)) * 0.35;
+        float bph = phase + dot(needles ? pivot - base : rel, vec3(0.9, 0.6, 1.3)) * 0.35;
         float T   = t * 0.5 + base.x + bph;
         float A   = vw_sm(vw_tri(T + 0.5)), B = vw_sm(vw_tri(T * 0.5 + 0.5));
         float o   = 4.0 * A * B, sg = o < 0.0 ? -1.0 : 1.0, ab = abs(o);
@@ -81,7 +81,9 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, flo
         off += bd * (kVegBranchW * H * w01 * w01 * 0.2) * ((mix(mix(o, sg, ab), sg, ab) + 2.0 * A) * S);
         if (leaf) {
             // 5. the leaf: the ripple of its face, and the tumble about where it grows from
-            off += n * (S * 0.03 * vw_sm(vw_tri(dot(rel, vec3(10.0)) + t + 0.5)));
+            // Stiff sprays bend about their stem. Independent corner flutter
+            // pulls the base off the twig and smears the needles in motion.
+            if (!needles) off += n * (S * 0.03 * vw_sm(vw_tri(dot(rel, vec3(10.0)) + t + 0.5)));
             vec3  P   = pivot - base;
             float ph  = dot(P, vec3(10.0)) + base.x;
             vec3  hx  = fract(sin(vec3(dot(P, vec3(12.9898, 78.233, 37.719)), dot(P, vec3(39.346, 11.135, 83.155)),
@@ -94,6 +96,7 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, vec3 pivot, flo
             float fl = vw_s2(vw_tri(ph + 0.5 + (ph + t) * 0.87));
             fl = clamp((fl * fl * vw_s2(vw_tri(ph * ph + 0.5 + ph + t)) + 1.0) * 0.5, 0.0, 1.0);
             float a2 = kVegLeafW * 0.1 * (fl + (vw_acos(dw) - A2 * A2 + B2) * S) * S;
+            if (needles) { a1 *= 0.22; a2 *= 0.22; }
             vec4  q  = vw_qmul(vec4(ax2 * sin(a2), cos(a2)), vec4(axl * sin(a1), cos(a1)));
             vec3  d  = rel - P;
             vec3  r  = vw_qrot(d, q);

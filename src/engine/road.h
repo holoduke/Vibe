@@ -26,6 +26,9 @@ struct Heightmap;
 struct Road {
     // Densified centreline, y = levelled road surface height.
     std::vector<glm::vec3> pts;
+    // The rendered line can cut inside a bend of the denser carved line.
+    std::vector<glm::vec4> paving;
+    bool touches_paving(float x, float z, float radius) const;
     float half_width = 2.3f;     // paved half-width (m)
     float shoulder   = 1.8f;     // dirt verge past the paving (m)
     float blend      = 5.0f;     // terrain cut/fill falloff past the verge (m)

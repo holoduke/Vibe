@@ -463,6 +463,14 @@ struct Gen {
     }
 
     // ---- Spruce (3) ----
+    // Needle cards thin independently. Keep the entire supporting path until
+    // its last spray disappears, including the parent of each side shoot.
+    void support_needles(size_t branch, size_t first_leaf) {
+        float& priority = branches[branch].prio;
+        for (size_t i = first_leaf; i < leaves.size(); ++i)
+            priority = std::min(priority, leaves[i].prio * 0.8f);
+    }
+
     void grow_spruce(float H) {
         const TreeHabit& h = o.habit;
         const glm::vec3 Y(0.0f, 1.0f, 0.0f);
@@ -498,6 +506,7 @@ struct Gen {
                 Axis a = mk(p, bd, len, std::max(0.006f, std::min(r * 0.34f, 0.010f + 0.022f * len)), 1, len > 0.12f * H ? 5 : 3, 4,
                             pr(0.0f, 0.02f, 0.85f));
                 a.sag = glm::mix(0.45f, 0.0f, t) * (0.5f + age); a.lift = glm::mix(0.55f, 0.15f, t); a.wander = 0.04f; a.tip = 0.12f;
+                const size_t bough = branches.size(), first = this->leaves.size();
                 const auto bs = grow_axis(a);
                 mark(glm::mix(2.2f, 0.10f, glm::smoothstep(0.0f, 0.35f, t)));     // the lowest boughs, in the tree's own shade
                 // Side shoots to the left and right of the bough, hanging a little: a flat spray.
@@ -514,9 +523,12 @@ struct Gen {
                     Axis sa = mk(p2, sd, l2, std::min(0.004f + 0.0004f * H, r2 * 0.7f), 2, l2 > 0.06f * H ? 2 : 1, 3, pr(a.prio, 0.05f, 0.60f));
                     sa.sag = 0.25f; sa.wander = 0.08f; sa.tip = 0.3f;
                     const auto ss = grow_axis(sa);
+                    const size_t side_first = this->leaves.size();
                     bear_leaves(ss, 0.12f, leaves, 0.5f, 0.12f + 0.2f * age);
+                    support_needles(branches.size()-1, side_first);
                 }
                 bear_leaves(bs, 0.35f, std::min(leaves, 3), 0.5f, 0.1f);
+                support_needles(bough, first);
             }
         }
         mark(0.0f);
@@ -547,6 +559,7 @@ struct Gen {
         auto limb = [&](glm::vec3 lp, glm::vec3 ld, float len, float rad, float collar, float sag, float prio) {
             Axis a = mk(lp, ld, len, rad, 1, len > 0.14f * H ? 6 : 4, 5, prio);
             a.sag = sag; a.lift = rr(0.5f, 0.8f); a.wander = 0.10f; a.tip = 0.14f; a.collar = collar;
+            const size_t limb_index = branches.size(), first = leaves.size();
             const auto ls = grow_axis(a);
             const int n2 = std::clamp(int(len / (0.050f * H) * dens + 0.5f), 2, 6);
             const int nsh = age > 0.5f ? 3 : 2;
@@ -563,7 +576,9 @@ struct Gen {
                                 3, 1, 3, pr(base, 0.18f, 0.50f));
                     t.lift = 0.5f; t.tip = 0.4f;
                     const auto ts = grow_axis(t);
+                    const size_t shoot_first = leaves.size();
                     tuft(ts.back().origin, glm::normalize(ts.back().origin - ts.front().origin), cards);
+                    support_needles(branches.size()-1, shoot_first);
                 }
                 glm::vec3 pe, de; float re;
                 point_at(s, 1.0f, pe, de, re);
@@ -580,9 +595,12 @@ struct Gen {
                 Axis sa = mk(p2, side_dir(d2, az, rr(0.6f, 0.9f)), l2, std::max(0.004f, r2 * rr(0.45f, 0.6f)), 2, 3, 3, pr(prio, 0.10f, 0.50f));
                 sa.lift = 0.5f; sa.wander = 0.10f; sa.tip = 0.25f;
                 const auto ss = grow_axis(sa);
+                const size_t side_index = branches.size()-1, side_first = leaves.size();
                 shoots(ss, sa.prio, nsh, 0.40f);
+                support_needles(side_index, side_first);
             }
             shoots(ls, prio, 2, 0.72f);
+            support_needles(limb_index, first);
         };
 
         const int nwh = std::clamp(int((lt - bare) / glm::mix(0.070f, 0.050f, age) * dens), 3, young ? 7 : 9);
@@ -891,7 +909,9 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         const float qp = qprio(sp(b.prio));
         for (const Section& s : ring) {
             const glm::vec3 c = s.origin * sc;
-            const float r = glm::clamp(std::max(s.radius, 0.004f) * sc, 0.002f, 0.98f);
+            const bool conifer = o.habit.kind == 3 || o.habit.kind == 4;
+            const float wood = conifer && b.level > 0 ? std::max(0.008f, s.radius * 1.22f) : s.radius;
+            const float r = glm::clamp(std::max(wood, 0.004f) * sc, 0.002f, 0.98f);
             for (int j = 0; j < segs; ++j) {
                 const float a = 2.0f * kPi * float(j) / float(segs);
                 const glm::vec3 n = glm::normalize(s.q * glm::vec3(std::cos(a), 0.0f, std::sin(a)));

@@ -133,7 +133,9 @@ void main() {
         // A twig thinner than a pixel is not drawn: it came out as single dark pixels scattered
         // round the crown against the sky - the grey fringe of every tree from a distance.
         float pxm = distance(scene.camera_pos.xyz, I.pos_scale.xyz) * 2.0 * scene.viewport.w;      // ~metres a pixel
-        g *= smoothstep(0.45, 1.0, 2.0 * r * I.pos_scale.w / max(pxm, 1e-5));
+        float diameter = 2.0 * r * I.pos_scale.w / max(pxm, 1e-5);
+        bool pine = arch[uint(I.rot_arch_phase.y + 0.5)].w < 0.5;
+        g *= pine ? smoothstep(0.12, 0.55, diameter) : smoothstep(0.45, 1.0, diameter);
         Pl = inPosition - inNormal * (r * (1.0 - g));
         mat0 = 0;
     }
@@ -146,11 +148,13 @@ void main() {
         vec4 air = arch[uint(I.rot_arch_phase.y + 0.5)];
         if (air.z < -0.5) rock_tag = air.z;
     }
+    bool needleCard = matRaw >= 9 && (matRaw & 1) != 0;
     if (matRaw >= 7) {                           // wind weight from the position in the tree
 
         float Hl = max(arch[uint(I.rot_arch_phase.y + 0.5)].y * 2.0, 0.5);
-        float hh = clamp(Pl.y / Hl, 0.0, 1.0);
-        windW = clamp(0.85 * hh * hh + 0.25 * clamp(length(Pl.xz) / (0.35 * Hl), 0.0, 1.0), 0.0, 1.0);
+        vec3 anchor = needleCard ? card_org : Pl;
+        float hh = clamp(anchor.y / Hl, 0.0, 1.0);
+        windW = clamp(0.85 * hh * hh + 0.25 * clamp(length(anchor.xz) / (0.35 * Hl), 0.0, 1.0), 0.0, 1.0);
     }
     float s   = I.pos_scale.w;
     float ysq = I.rot_arch_phase.w > 0.0 ? I.rot_arch_phase.w : 1.0;
@@ -245,8 +249,8 @@ void main() {
         vec3  ol = card_org * vec3(s, s * ysq, s);
         vec3  pv = vec3(c * ol.x - sn * ol.z, ol.y, sn * ol.x + c * ol.z) + I.pos_scale.xyz;
         vec3  rest = wp, n0 = N, n1 = N;
-        wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
-        wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
+        wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
+        wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
     }
 
     int mat = mat0;
