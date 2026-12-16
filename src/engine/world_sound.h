@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/impact_audio.h"
 // WORLD SOUND (2026-11-30): every sound that has a place in the world, in one list.
 //
 // The game starts, moves and stops its sounds here - an engine, a siren, the river, a shot, an
@@ -125,6 +126,7 @@ public:
     void     play_at(ClipID clip, glm::vec3 pos, float volume = 1.0f, float pitch_jitter = 0.05f, float volume_jitter = 0.05f);
     // obstacles: a hill or a building between it and the listener makes it quieter and duller
     // (false: the caller has looked at that itself).
+    void     impact(impact_audio::Surface surface, glm::vec3 at, float incidence = 1.f);
     void     play_effect(ClipID clip, glm::vec3 pos, float volume, float pitch, float delay_s, float lpf_hz, int lpf_order = 2, float start_s = 0.0f, bool obstacles = true);
 
     // The live engines: how many are made, and what the one that sounds costs (a core's share).
@@ -132,6 +134,7 @@ public:
     LiveCost live_cost() const;
 
 private:
+    impact_audio::Bank impact_bank_;
     struct Entry;
     struct Live;
     Entry*   entry(uint32_t id);

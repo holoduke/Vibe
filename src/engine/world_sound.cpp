@@ -127,6 +127,7 @@ void WorldSound::set_listener(glm::vec3 pos, glm::vec3 forward) {
     static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     dt_ = std::clamp(std::chrono::duration<float>(now - last).count(), 0.001f, 0.1f);
+    impact_bank_.tick(dt_);
     last = now;
 
     // Time passes: a shot ends, a voice that ran out is gone, what stays is placed again (the
@@ -482,6 +483,16 @@ void WorldSound::play_at(ClipID clip, glm::vec3 pos, float volume, float pitch_j
     e.s.left_s = audio_.clip_seconds(clip);
     e.s.blocked = occ.blocked; e.s.between = occ.what; e.block_wait = kBlockEveryS;
     place(e, pos, glm::vec3(0.0f), volume * og);
+}
+
+void WorldSound::impact(impact_audio::Surface surface, glm::vec3 at, float incidence) {
+    const auto voice = impact_bank_.pick(surface, glm::distance(at, audio_.ear()), incidence);
+    if (voice.sample < 0) return;
+    const auto clip = ClipID(int(ClipID::ImpactFirst) + voice.sample);
+    if (audio_.clip_seconds(clip) <= 0.f) { play_at(ClipID::Impact, at, .65f); return; }
+    play_effect(clip, at, voice.gain, voice.pitch, voice.delay, voice.cutoff);
+    static const bool trace = std::getenv("VIBE_LOG_GUNSFX") != nullptr;
+    if (trace) log::infof("[impact] %s sample %d", impact_audio::names[surface], voice.sample);
 }
 
 void WorldSound::play_effect(ClipID clip, glm::vec3 pos, float volume, float pitch, float delay_s, float lpf_hz, int lpf_order, float start_s, bool obstacles) {

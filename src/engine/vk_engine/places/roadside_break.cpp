@@ -1196,9 +1196,9 @@ void VulkanEngine::rbreak_tick(float dt) {
 // What a bolt meets, for its sparks (impact_sparks.h): the plastic posts chip, the bales are straw, a lamp's head is
 // glass; signs, boards and lamp poles are steel.
 static impact_sparks::Mat struck_material(Kind k, int part) {
-    if (k == Kind::MarkerPost || k == Kind::ReflectorPost) return impact_sparks::Mat::Wood;
+    if (k == Kind::MarkerPost || k == Kind::ReflectorPost || k == Kind::Cone) return impact_sparks::Mat::Plastic;
     if (k == Kind::Bale || k == Kind::StrawBale) return impact_sparks::Mat::Earth;
-    if (k == Kind::Cone || k == Kind::Crate || k == Kind::Pallet || k == Kind::Hoarding || k == Kind::FencePanel || k == Kind::FlagPole) return impact_sparks::Mat::Wood;
+    if (k == Kind::Crate || k == Kind::Pallet || k == Kind::Hoarding || k == Kind::FencePanel || k == Kind::FlagPole) return impact_sparks::Mat::Wood;
     if (k == Kind::LightPole) return part == 0 ? impact_sparks::Mat::Wood : impact_sparks::Mat::Metal;
     if (k == Kind::LampPost && part == 2) return impact_sparks::Mat::Glass;
     return impact_sparks::Mat::Metal;

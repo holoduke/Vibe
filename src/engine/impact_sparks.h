@@ -18,7 +18,7 @@
 
 namespace vibe::impact_sparks {
 
-enum class Mat : uint8_t { Earth = 0, Stone = 1, Metal = 2, Wood = 3, Glass = 4 };
+enum class Mat : uint8_t { Earth = 0, Stone = 1, Metal = 2, Wood = 3, Glass = 4, Plastic = 5 };
 
 struct Spec {
     int   count = 0;        // ordinary flecks
@@ -33,7 +33,7 @@ struct Spec {
 // further along, fewer of them); `scale`: the setting spark_scale (more or fewer flecks - not faster, not bigger).
 inline Spec of(Mat m, float hit_speed, float head_on, float scale = 1.0f) {
     Spec s;
-    if (m == Mat::Earth || m == Mat::Wood || m == Mat::Glass) return s;      // (no sparks: dust, splinters, shards)
+    if (m == Mat::Earth || m == Mat::Wood || m == Mat::Glass || m == Mat::Plastic) return s;      // (no sparks: dust, splinters, shards)
     const float e = std::clamp(hit_speed / 900.0f, 0.6f, 1.25f);          // (the blow's share of a rifle round's)
     const float h = std::clamp(head_on, 0.0f, 1.0f);
     const float sc = std::clamp(scale, 0.05f, 3.0f);

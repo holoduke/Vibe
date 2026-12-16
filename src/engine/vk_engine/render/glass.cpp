@@ -459,7 +459,7 @@ void VulkanEngine::glass_hit(int part, int pane, glm::vec2 uv, glm::vec3 at, glm
     if (G.log) log::infof("[glass] hit: part %d pane %d at uv (%.2f, %.2f) of %.2f x %.2f m, %d impacts, strength left %.1f%s",
                           part, pane, uv.x, uv.y, p.hi.x - p.lo.x, p.hi.y - p.lo.y, p.n_hits, double(p.health), p.toughened ? " (toughened)" : "");
     if (p.health <= 0.0f) { glass_burst(part, pane, at, dir); return; }
-    glass_sound(0, at);
+    if (world_sound_) world_sound_->impact(impact_audio::Glass, at);
     // Pieces thrown from a point of the pane: `n` of them, `lo` .. `hi` metres across, from
     // within `spread` metres of it.
     const float through = glm::dot(dir, S.n) >= 0.0f ? 1.0f : -1.0f;

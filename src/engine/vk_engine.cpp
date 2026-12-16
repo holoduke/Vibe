@@ -244,6 +244,10 @@ void VulkanEngine::init() {
         audio_->load_clip(ClipID(int(ClipID::NpcPoliceFirst) + i),
                           "assets/sounds/npc_reports/" + std::to_string(i) + ".wav");
     audio_->load_clip(ClipID::Impact, "assets/sounds/impact.ogg");
+    static_assert(int(ClipID::Count) - int(ClipID::ImpactFirst) == impact_audio::files);
+    for (int i = 0; i < impact_audio::files; ++i)
+        audio_->load_clip(ClipID(int(ClipID::ImpactFirst) + i),
+                          "assets/sounds/impact_reports/" + std::to_string(i) + ".wav");
     audio_->load_clip(ClipID::Jump,   "assets/sounds/jump.ogg");
     static_assert(int(ClipID::StepLast)-int(ClipID::StepFirst)+1 == footsteps::Count * footsteps::variants);
     if (!std::getenv("VIBE_NO_STEPS")) {

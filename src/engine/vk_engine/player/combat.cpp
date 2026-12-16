@@ -531,10 +531,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         last_target_plane_hp_     = f.hp;
                         last_target_plane_hp_max_ = 3;
                         last_target_hud_ttl_      = 3.0f;
-                        if (audio_) {
-                            world_sound_->play_at(ClipID::Impact, bp,
-                                             0.85f, 0.10f, 0.06f);
-                        }
+                        hit_mat = impact_sparks::Mat::Metal;
                         if (f.hp <= 0) {
                             // BIG explosion: 6-cone sphere coverage (was
                             // 4) for a denser spray, plus a fullscreen
@@ -740,7 +737,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     for (const auto& c : wv_cols_) {
                         if (std::abs(0.5f * (c.min.x + c.max.x) - bp.x) > reach || std::abs(0.5f * (c.min.z + c.max.z) - bp.z) > reach) continue;
                         const float t = seg_box(b_prev, seg, c.min, c.max);
-                        if (t < t_best) { t_best = t; what = "a tree beyond the home tile"; }
+                        if (t < t_best) { t_best = t; what = "a tree beyond the home tile"; hit_mat = impact_sparks::Mat::Wood; }
                     }
                     static std::vector<PhysicsWorld::OrientedBox> road;
                     road.clear();
@@ -751,7 +748,7 @@ void VulkanEngine::update_projectiles(float dt) {
                         const float cs = std::cos(o.yaw), sn = std::sin(o.yaw);
                         auto loc = [&](glm::vec3 w) { return glm::vec3(w.x * cs - w.z * sn, w.y, w.x * sn + w.z * cs); };
                         const float t = seg_box(loc(b_prev - o.center), loc(seg), -o.half_extents, o.half_extents);
-                        if (t < t_best) { t_best = t; what = "the road's rail or a lamp post"; }
+                        if (t < t_best) { t_best = t; what = "the road's rail or a lamp post"; hit_mat = impact_sparks::Mat::Metal; }
                     }
                     // (a sign, a post, a lamp - standing or broken loose - takes the shot: holes, swings, falls; roadside_break.cpp.
                     //  Its hole is its mark: no decal in the world behind it)
@@ -989,8 +986,10 @@ void VulkanEngine::update_projectiles(float dt) {
                 // hit the freshly-spawned spark spheres either.
                 if (saved_body) physics_->remove_body(saved_body);
                 if (was_water_hit) {
+                    if (world_sound_) world_sound_->impact(impact_audio::Water, hit_pos);
                     spawn_water_splash(hit_pos, 1.0f);
                 } else if (was_car_hit) {
+                    if (world_sound_) world_sound_->impact(impact_audio::Metal, hit_pos);
                     // (car_shot_apply: the car's own scorch, sparks and knock - no decal in the world behind it)
                 } else {
                 if (!was_voxel_hit) {
@@ -998,7 +997,7 @@ void VulkanEngine::update_projectiles(float dt) {
                 }
                 // (GPU particles: a hit in the earth throws up chips and a puff of dust, no sparks;
                 //  anything harder sparks - engine/gpu_particles.h)
-                const float gy = gpup::on() ? world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9) : -1e9f;
+                const float gy = (gpup::on() || world_sound_) ? world_ground_height(hit_pos.x, hit_pos.z, rt_.water_level, 9) : -1e9f;
                 // WHAT WAS STRUCK (2026-12-14, gun_fx): the natural ground is soil / grass / sand - but not the road (the highway's
                 // deck, its shoulders): asphalt is struck like stone (dust, chips, a flash). Anything above the ground keeps hit_mat.
                 const bool on_road = highway::distance(hit_pos.x, hit_pos.z) < 5.7f;
@@ -1041,8 +1040,24 @@ void VulkanEngine::update_projectiles(float dt) {
                                    int(hit_mat), double(it->initial_speed), double(head_on), sp.count, sp.fast, double(sp.speed), double(sp.radius * 1000.0f), double(sp.life),
                                    double(impact_sparks::streak_length(sp.speed, sp.radius) * 1000.0f));
                 } else spawn_hit_particles(hit_pos, reflect, saved_dir);
-                if (audio_) {
-                    world_sound_->play_at(ClipID::Impact, hit_pos, 0.8f, 0.10f, 0.08f);
+                if (world_sound_) {
+                    using M = impact_sparks::Mat;
+                    auto surface = impact_audio::Stone;
+                    // Explicit prop materials win even at ground level.
+                    if (hit_mat == M::Metal) surface = impact_audio::Metal;
+                    else if (hit_mat == M::Plastic) surface = impact_audio::Plastic;
+                    else if (hit_mat == M::Wood) surface = impact_audio::Wood;
+                    else if (hit_mat == M::Glass) surface = impact_audio::Glass;
+                    else if (hit_mat == M::Earth) surface = impact_audio::Dirt;
+                    else if (was_voxel_hit) surface = impact_audio::Concrete;
+                    else if (ground_hit || std::abs(hit_pos.y - gy) < 0.35f) {
+                        if (on_road) surface = impact_audio::Asphalt;
+                        else if (gy - rt_.water_level < 1.8f) surface = impact_audio::Sand;
+                        else surface = impact_audio::Dirt;
+                    }
+                    const float incidence = ground_hit ? std::abs(glm::dot(ground_n, saved_dir))
+                        : std::sqrt(glm::clamp(.5f - .5f * glm::dot(saved_dir, reflect), 0.f, 1.f));
+                    world_sound_->impact(surface, hit_pos, incidence);
                 }
                 }
             } else if (it->body_id) {

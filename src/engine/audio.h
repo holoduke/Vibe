@@ -63,7 +63,8 @@ enum class ClipID : uint8_t {
     CasingTink,                                                       // a spent casing landing (casing_tink.wav, synthesised)
     NpcPoliceFirst,
     NpcSoldierFirst = NpcPoliceFirst + 25,
-    Count = NpcSoldierFirst + 25
+    ImpactFirst = NpcSoldierFirst + 25,
+    Count = ImpactFirst + 50
 };
 
 // Thin wrapper around miniaudio's high-level engine. Hides the C-style

@@ -759,3 +759,34 @@ TEST_CASE("dispatch prefers an approaching patrol over one driving away", "[want
     CHECK(wt::dispatch_cost(50, -49, 8, false) == 50);
     CHECK(wt::dispatch_cost(140, -139, 0, false) == 140);
 }
+
+#include "engine/impact_audio.h"
+TEST_CASE("Impact audio varies each material independently and filters distant hits", "[impact_audio]") {
+    using namespace vibe::impact_audio;
+    Bank b;
+    for (int m = 0; m < Count; ++m) {
+        const auto surface = Surface(m);
+        unsigned mask = 0;
+        int previous = -1;
+        for (int n = 0; n < 15; ++n) {
+            const Voice v = b.pick(surface, 12.f, .75f);
+            REQUIRE(v.sample >= 0);
+            REQUIRE(v.sample / variants == m);
+            REQUIRE(v.sample != previous);
+            CHECK(b.pick(surface, 12.f, .75f).sample == -1);
+            previous = v.sample;
+            mask |= 1u << (v.sample % variants);
+            if (n % variants == variants - 1) { CHECK(mask == 31u); mask = 0; }
+            b.tick(.03f);
+        }
+    }
+    const auto nearHit = b.pick(Metal, 1, 1);
+    const auto other = b.pick(Wood, 1, 1);
+    CHECK(other.sample >= 0);
+    b.tick(.1f);
+    const auto farHit = b.pick(Metal, 110, 1);
+    CHECK(farHit.delay > nearHit.delay);
+    CHECK(farHit.gain < nearHit.gain);
+    CHECK(farHit.cutoff < nearHit.cutoff);
+    CHECK(b.pick(Water, 200, 1).sample == -1);
+}
