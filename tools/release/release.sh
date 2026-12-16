@@ -43,15 +43,30 @@ out=$(cd "$out" && pwd)
     capture_stage() {
         VIBE_RELEASE_COOK=1 VIBE_NO_LAFAN=1 VIBE_CFG="../$1.cfg" VIBE_NO_NET=1 VIBE_TEST_HIDE=1 VIBE_TEST_SIZE=1280x720 \
             VIBE_NO_VTEX_WRITE=1 VIBE_TEST_ANIM_TIME=10 VIBE_TEST_HOLD=1 VIBE_SHOT_NO_HUD=1 VIBE_NO_NPC=1 \
-            ./build/vibe.exe --screenshot "../$1.png" --screenshot-after 450 --frames 520 --log "../$1.log"
+            ./build/vibe.exe --screenshot "../$1.png" --screenshot-after 1100 --frames 1200 --log "../$1.log"
         test -s "../$1.png"
     }
     # Keep baseline caches outside the distributable and clear only our scratch directory.
     baseline=$(mktemp -d ../baseline.XXXXXX)
-    VIBE_CACHE_DIR="$baseline" capture_stage before
+    check_stage() {
+        # Cold runs generate caches while the station may still be streaming.
+        # Compare only fully loaded scenes, and keep the cold logs for diagnosis.
+        capture_stage "$1-cold"
+        capture_stage "$1"
+        awk '
+            /\[place service_station\] main is in:/ { shell_ready=1 }
+            /\[place service_station\] detail is in:/ { detail_ready=1 }
+            /\[screenshot\] saved/ { captured=shell_ready && detail_ready }
+            END { exit !captured }
+        ' "../$1.log" || {
+            echo "Missing station detail in $1" >&2
+            exit 1
+        }
+    }
+    VIBE_CACHE_DIR="$baseline" check_stage before
     python -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$baseline"
     python "$packer" "$out/Vibe" --verifier "$verifier"
-    capture_stage smoke
+    check_stage smoke
     "$verifier" --compare-shots ../before.png ../smoke.png | tee ../visual-check.txt
 )
 previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$rev" 2>/dev/null || true)
