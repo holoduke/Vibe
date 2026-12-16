@@ -834,3 +834,208 @@ TEST_CASE("town: workers earn once per shift across saves", "[npc][town]") {
     q.advance(10,1);
     CHECK(q.history[id].cash==59);
 }
+
+TEST_CASE("town: tower windows wait for the lift, dim for sleep and never bleed into neighbours", "[town][tower]") {
+    using namespace npc::town;
+    Windows w;
+    std::array<bool,kFlats> at{};
+    w.update(20,at,15);
+    REQUIRE(w.enabled);
+    CHECK(w.count==0);
+    for (int i:{0,7,8,239,240,543}) at[i]=true;
+    for (int t=0;t<59;++t) w.update(20,at,15);
+    REQUIRE(w.count==0);
+    for (int t=0;t<55;++t) w.update(20,at,15);
+    REQUIRE(w.count==6);
+    for (int i=0;i<kFlats;++i) {
+        REQUIRE((w.level(i)>0)==at[i]);
+        const int address=flat(i);
+        const int row=address/100-3-(address/100>33);
+        const int room=(address%100-1)*4;
+        CHECK(int((w.light[row]>>(room&28))&15)==w.level(i));
+    }
+    const int level=w.level(7);
+    at[7]=false;
+    w.update(20,at,15);
+    REQUIRE(w.level(7)==level-1);
+    for (int t=0;t<20;++t) w.update(3,at,15);
+    CHECK(w.count==0);
+    CHECK(w.mean==0);
+}
+
+TEST_CASE("town: frame pressure backs off gradually and catches up without starving districts", "[town][brain]") {
+    using namespace npc::town;
+    Population p;
+    p.init(12,50000,20);
+    p.budget.sample(.2f,200);
+    CHECK(p.budget.tier==0);
+    for (int i=0;i<100;++i) p.budget.sample(.04f,200);
+    REQUIRE(p.budget.tier==2);
+    CHECK(p.budget.searches()==12);
+    p.advance(10,1);
+    CHECK(p.cursor==512);
+    for (int i=1;i<98;++i) p.advance(10,1);
+    REQUIRE(p.cursor==0);
+    REQUIRE(std::accumulate(p.demand.begin(),p.demand.end(),0)==50000);
+    for (int i=0;i<700;++i) p.budget.sample(.012f,20);
+    CHECK(p.budget.tier==0);
+    CHECK(p.budget.searches()==24);
+}
+
+TEST_CASE("town: delivery reopens checkout, market prompts a different site to host an event", "[town]") {
+    using namespace npc::town;
+    Population p;
+    p.init(2,2048,5);
+    p.shops[3].stock=0;
+    REQUIRE_FALSE(p.buy(4,3,6));
+    p.supply(3,7);
+    REQUIRE(p.shops[3].stock==16);
+    CHECK(p.buy(4,3,8));
+    auto& d=p.director;
+    uint64_t cursor=0;
+    auto read=[&]{p.bus.read(cursor,[&](Signal s){d.hear(s);});};
+    read();
+    REQUIRE(d.market==3);
+    for (float t:{8.f,22.f,70.f,79.f}) {
+        d.tick(t,14,1,0,3,false,false,p.bus);
+        if (t==8) CHECK(d.event==Event::Market);
+        read();
+    }
+    d.route(4,100);
+    d.tick(100,14,1,0,4,false,false,p.bus);
+    CHECK(d.festival);
+    CHECK(d.zone==4);
+    CHECK(d.nextSite==-1);
+    d.hear({Change::Supply,3,2,101});
+    d.route(2,290);
+    CHECK(d.market==-1);
+}
+
+TEST_CASE("town: pose audit filters single frame misses and resets after a long gap", "[town]") {
+    npc::town::Audit a;
+    a.sample(5,0,.4f,0,0);
+    a.sample(10,.5f,.4f,0,0);
+    CHECK_FALSE(a.jump);
+    CHECK(a.floating<3);
+    a.sample(15,1,.4f,0,0);
+    CHECK(a.floating==3);
+    a.sample(20,7,0,0,0);
+    CHECK(a.jump);
+    CHECK(a.floating==0);
+    a.sample(100,19,0,0,0);
+    CHECK_FALSE(a.jump);
+}
+
+#include "game/resident_dialog.h"
+#include <sstream>
+TEST_CASE("town: authored profiles reload atomically and choices resolve through the game runner","[town]") {
+    using namespace npc::town;
+    Community social;
+    std::istringstream input("1 31 1 \"Robin Lee\" Baker \"live music\"\n");
+    REQUIRE(social.configure(input));
+    std::istringstream duplicate("1 32 0 Sam Teacher hiking\n1 40 0 Sky Cook football");
+    CHECK_FALSE(social.configure(duplicate));
+    const auto c=social.describe(1,17,1,2);
+    CHECK(c.person.name=="Robin Lee");
+    CHECK(c.person.hobby=="live music");
+    const auto dialog=game::dialog::resident_dialog(c);
+    for (auto& node:dialog.nodes) {
+        REQUIRE(node.choices.size()<=game::dialog::kMaxChoices);
+        for (auto& choice:node.choices) REQUIRE(dialog.find(choice.next)>=0);
+    }
+    game::dialog::Runner r;
+    long long cash=100;
+    r.start(dialog,cash);
+    for (int pick:{2,0}) {
+        r.line_done(cash);
+        REQUIRE(r.choose(pick));
+        r.answer_done(cash);
+    }
+    CHECK(game::dialog::resident_action(r.at().id)==Interaction::Help);
+    CHECK(cash==100);
+}
+TEST_CASE("town: a favour survives saving, counts distinct neighbours and rewards once","[town]") {
+    using namespace npc::town;
+    Population p;
+    p.init(5,50000,8);
+    auto& s=p.community;
+    auto talk=[&](int id,Interaction interaction) {
+        return s.interact(id,1,3,interaction,s.describe(id,17,1,2));
+    };
+    REQUIRE_FALSE(talk(1,Interaction::Invite));
+    REQUIRE(talk(1,Interaction::Help));
+    REQUIRE(talk(1,Interaction::Hello));
+    REQUIRE(talk(2,Interaction::Chat));
+    REQUIRE(talk(2,Interaction::Hello));
+    REQUIRE(s.first==2);
+    const auto data=p.encode();
+    REQUIRE(p.restore(data));
+    REQUIRE(p.encode()==data);
+    REQUIRE_FALSE(p.restore("town4 5 50000\n1 12\n1 0 0\n1 2 2 0 0\nend\n"));
+    CHECK(p.encode()==data);
+    REQUIRE(talk(3,Interaction::Hello));
+    CHECK(s.issuer==0);
+    CHECK(s.bonds.at(1).helped==1);
+    CHECK(s.reputation.at(1)==2);
+    CHECK(s.reputation.at(3)==1);
+    REQUIRE_FALSE(talk(1,Interaction::Help));
+    REQUIRE(talk(1,Interaction::Invite));
+    REQUIRE(talk(4,Interaction::Reject));
+    CHECK(s.bonds.at(4).trust<0);
+    REQUIRE(p.restore("town3 5 50000\n1 12\n1 0 0\nend\n"));
+    REQUIRE(s.bonds.empty());
+}
+
+TEST_CASE("town: a distant resident lives through 3000 hours without paths or frames", "[town][life]") {
+    using namespace npc::town;
+    Population near,far;
+    near.init(194,1024,10);
+    far.init(194,1024,10);
+    for (int hour=0;hour<3000;++hour) near.advance(float(hour%24),.9f);
+    far.minute=near.minute;
+    for (int i=0;i<far.stats.population;++i) {
+        far.settle(i,far.minute);
+        far.settle(i,far.minute);
+        const auto& l=far.history[i].life;
+        REQUIRE(l.meals+l.missed==375);
+        REQUIRE(l.missed==0);
+        REQUIRE(l.groceries>0);
+        REQUIRE(l.lastMeal>far.minute-480);
+        REQUIRE(far.history[i].cash>=0);
+        REQUIRE(l.stress<=10);
+    }
+    far.lastHour=near.lastHour;
+    REQUIRE(near.encode()==far.encode());
+    CHECK(near.stats.meals==384000);
+    CHECK(near.stats.shifts>0);
+    CHECK(near.stats.gatherings>0);
+}
+TEST_CASE("town: a 100k sweep yields to the frame budget and wakeup bypasses its queue","[town][life]") {
+    using namespace npc::town;
+    Population p,q;
+    p.init(408,100000,15);
+    p.budget.tier=2;
+    p.advance(6.f,1);
+    REQUIRE(p.stats.background==512);
+    p.observe(14.f);
+    p.settle(49999,p.minute);
+    REQUIRE(p.history[49999].life.meals==2);
+    REQUIRE(p.history[99999].life.through==-1);
+    const auto mid=p.encode();
+    q.init(408,100000,15);
+    REQUIRE(q.restore(mid));
+    REQUIRE(q.encode()==mid);
+    for (int i=0;i<196;++i) {
+        p.advance(14.f,1);
+        CHECK(p.stats.background<=512);
+        q.advance(14.f,1);
+        CHECK(q.stats.background<=1024);
+    }
+    while (p.cursor) p.advance(14.f,1);
+    REQUIRE(p.encode()==q.encode());
+    CHECK(p.history[99999].life.meals==2);
+    CHECK(p.stats.meals==200000);
+    p.advance(14.03f,1);
+    CHECK(p.stats.background==0);
+    CHECK(p.stats.meals==200000);
+}

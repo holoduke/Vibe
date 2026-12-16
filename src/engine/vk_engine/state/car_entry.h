@@ -16,6 +16,9 @@ struct VulkanEngine::CarEntryState {
         JeepState* car = nullptr;
         int        car_index = -1;
         car_entry::Plan plan;
+        int guest=-1;
+        car_entry::Plan passenger;
+        car_entry::Frame passengerFrame;
         float      t = 0.0f;              // seconds into it
         float      rate = 1.0f;           // 1; quicker when the key is pressed again or a shot strikes
         glm::vec3  last_feet{0.0f};       // (the feet's speed)

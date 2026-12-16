@@ -40,6 +40,7 @@
 #include "anim/shoulder_girdle.h"
 #include "anim/speak_body.h"
 #include "engine/talk_calm.h"
+#include "engine/vk_engine/state/talk.h"
 #include "engine/people_caps.h"
 #include "anim/airborne.h"
 #include "engine/vk_engine/player/mbricks_player.h"
@@ -886,6 +887,14 @@ void VulkanEngine::update_player_body(float dt) {
         }
         if (lw.weight > 0.0f) seat_body::guard(seat_r, pseat, body_model_, lw);      // (lying on a sunbed or a towel: the bed under him)
         in.body_rest = people_ ? people_->rest_of(player_build_) : std::span<const glm::vec3>();      // (the gun is held by THIS body's arms: character_animator.cpp arms)
+        if (talk_active() && talk_->handshake && !in.hold_hands) {
+            in.hold_hands=2;
+            in.hold_grip[1]=glm::vec3(glm::inverse(body_model_)*glm::vec4(talk_->person.reach_at,1.f));
+            in.hold_fingers[1]=glm::vec3(0,0,-1);
+            in.hold_palm[1]=glm::vec3(-1,0,0);
+            in.hold_curl[1]=.5f;
+            in.hold_halflife=.16f;
+        }
         in.stow = weapon_lowered_ || talk_active();      // (the weapon down at the side: vk_engine.h set_weapon_lowered; in a talk by itself)
         // THE AIRBORNE LOG (2026-12-13, "falls": "sometimes when we walk our character makes a fall movement"): one line when
         // the body takes a flight (anim/airborne.h is_flight: a jump's or a fall's pose) and one when it is down again - the

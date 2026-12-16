@@ -262,6 +262,7 @@ struct Agent {
     social::Mind mind;
     town::Cue civic{};
     int resident=-1;
+    town::Audit audit;
     float street_caution=0;
     float service=-1;
     int server_id=-1;
@@ -568,13 +569,25 @@ struct World::Impl {
     std::vector<glm::vec3> work_sites;
     bool residential_tower=false;
     town::Population population;
-    int residents=10000;
+    struct Companion {
+        int id=0;
+        float until=0, next=0;
+        glm::vec3 target{0};
+        bool started=false, activity=false, riding=false;
+        int slot=-1;
+    } companion;
+    glm::vec3 local_feet{0};
+    bool local_seated=false, local_driving=false;
+    float profile_check=0;
+    std::string profile_text;
+    bool accompany(Agent& a,float dt);
+    int residents=10000, shoreZone=-1;
     std::string town_file;
     std::future<bool> town_write;
     float save_after=0;
     uint64_t event_cursor=0;
     bool reunion_pending=false;
-    void town_begin(uint32_t seed);
+    void town_begin(uint32_t seed, const std::string& shoreNav);
     void town_save(bool wait);
     void town_tick();
     void town_bind(Agent& a);

@@ -326,11 +326,19 @@ public:
     // the tower's car park, and how many (0: none; at most kMaxCommuters). False (and none) when the
     // roads do not make a network that reaches the car park from every home and back.
     bool set_commute(const CommuteSetup& setup, int commuters);
-    // The hour of the day (0..24): when the commuters go to work and come home.
+    // A resident count of zero uses the home map housing inventory. Explicit counts support simulations.
     void configure_town(std::string path, town::Parallel parallel={}, int residents=10000);
     void set_cold(float cold);
     void set_street_conditions(float puddles,const std::vector<glm::vec3>& works);
+    void local_player(glm::vec3 feet,bool seated,bool driving);
+    // Local driver only. A null seat ends the ride.
+    int companion_slot(bool riding) const;
+    void companion_ride(const glm::mat4* seat,std::vector<View>& shown);
+    town::Contact contact(int slot,int resident) const;
+    bool interact(int slot,int resident,town::Interaction action);
     town::Stats town_stats() const;
+    const town::Windows& windows() const;
+    void sample_frame(float dt);
     void set_time_of_day(float hours);
     void set_regional(const Regional& service);
     // THE BEACH (engine/beach.h): how fine the day is, 1 = fine .. 0 = rain or a storm - on a bad day few come.

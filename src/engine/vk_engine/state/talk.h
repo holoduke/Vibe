@@ -37,6 +37,9 @@ struct VulkanEngine::TalkState {
     std::vector<game::dialog::Dialog> dialogs;
     // the talk now
     game::dialog::Runner run;
+    game::dialog::Dialog resident_dialog;
+    int resident=0;
+    bool handshake=false;
     int        dlg = -1;
     uint16_t   who = 0xFFFF;           // the person's view id
     std::string name, role;

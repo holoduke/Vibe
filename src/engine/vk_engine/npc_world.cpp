@@ -21,6 +21,8 @@
 #include "engine/highway.h"
 #include "engine/lying_pose.h"
 #include "engine/platform_carry.h"
+#include "engine/vk_engine/state/car_entry.h"
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
 #include "engine/works_depot.h"
@@ -1197,7 +1199,7 @@ void VulkanEngine::npc_tick(float dt) {
         static const bool no_npc = std::getenv("VIBE_NO_NPC") != nullptr;
         if (!highway::ready() || station_pos_ == glm::vec3(0.0f) || no_npc) return;
         npc_ = std::make_unique<npc::World>();
-        npc_->configure_town(std::string(kSettingsPath)+".town",jobs::parallel_for);
+        npc_->configure_town(std::string(kSettingsPath)+".town",jobs::parallel_for,0);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
         // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
         // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.
@@ -1474,6 +1476,9 @@ void VulkanEngine::npc_tick(float dt) {
             if (unit.job && unit.cones) sites.push_back(unit.hole);
         npc_->set_street_conditions(env_->ws.puddle,sites);
     }
+    const auto* entry=car_entry_busy() && centry_->local.guest>=0 ? &centry_->local : nullptr;
+    npc_->local_player(player_.position-glm::vec3(0,game::Player::kHalfExtents.y,0),seat_busy(),entry || jeep_driving() || jeep_ride_>=0);
+    npc_->sample_frame(last_frame_dt_);
     npc_->set_cold(std::clamp((8.f-env_->temp_c)/12.f,0.f,1.f));
     npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
     if (airfield_) npc_->set_regional(airfield_->regional);
@@ -1535,6 +1540,43 @@ void VulkanEngine::npc_tick(float dt) {
     }
     cost_step += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_step).count();
     npc_->views(npc_views_);
+    // No remote passengers or scripted occupants in a free-roam solo car.
+    glm::mat4 passenger(1);
+    bool seatAvailable=false;
+    if (entry) {
+        glm::vec3 entryLeft,entryRight; float entryLegs;
+        seatAvailable=jeep_passenger_seat(entry->car_index,passenger,entryLeft,entryRight,entryLegs);
+    } else if (jeep_driving() && jeep_ride_<0 && !story_active() && (!net_ || net_->role()==net::Role::Off)) {
+        const auto car=std::find(jeep_all_.begin(),jeep_all_.end(),jeep_);
+        glm::vec3 left,right;
+        float legs;
+        seatAvailable=car!=jeep_all_.end() && jeep_passenger_seat(int(car-jeep_all_.begin()),passenger,left,right,legs)
+            && glm::distance(glm::vec3(passenger[3]),player_.position)>.55f;
+    }
+    npc_->companion_ride(seatAvailable ? &passenger : nullptr,npc_views_);
+    if (entry && entry->guest==npc_->companion_slot(true) && size_t(entry->guest)<npc_views_.size()) {
+        auto& v=npc_views_[entry->guest];
+        const auto& f=entry->passengerFrame;
+        if (!f.seated) {
+            v.pos=glm::vec3(entry->car->st.body*glm::vec4(f.feet,1));
+            v.yaw+=f.yaw;
+            v.speed=f.speed;
+            v.pose=f.speed>.05f ? npc::Pose::Walk : npc::Pose::Stand;
+            if (f.clip) {
+                v.act=f.clip==1 ? npc::Act::CarEnter : npc::Act::CarExit;
+                v.act_t=f.clip_k*npc::kActTime[int(v.act)];
+            }
+        }
+    }
+    {
+        const npc::View* performer=nullptr;
+        static const bool muted=std::getenv("VIBE_NO_STREET_MUSIC") || std::getenv("VIBE_NO_BEACH_DANCE");
+        if (!muted && !story_active() && !talk_active())
+            for (const auto& guest:npc_views_) if (guest.civic.performing && !guest.hidden &&
+                glm::distance(guest.pos,player_.position)<25.f) { performer=&guest; break; }
+        town_voice::performance(world_sound_.get(),performer ? performer->pos+glm::vec3(0,1.55f,0) :
+            glm::vec3(0),performer ? performer->civic.phase : -1.f);
+    }
     // The arcade is a performance only. It never creates combat events.
     const double previous=gallery_time;
     gallery_time += std::max(0.f,dt);
@@ -2098,6 +2140,15 @@ void VulkanEngine::npc_pose(float dt) {
     const anim::IAnimationRuntime& art = *anim_set_.runtime;
     const int hj = art.rig()[anim::Role::Hips];
     const glm::vec3 rest = hj >= 0 ? art.skeleton().rest_pos[size_t(hj)] : glm::vec3(0.0f, 0.95f, 0.0f);
+    // A small local list shared by the pose jobs. Do not iterate over
+    // every building's doors per body, or touch live door state in a job.
+    std::array<glm::vec3,16> latch{};
+    int nLatch=0;
+    for (const auto& entry:srv_world().doors) {
+        if (nLatch==int(latch.size())) break;
+        if (entry.st.by_npc && glm::distance(entry.mid,cam)<16.f &&
+            door::handle_target(entry.def,entry.st,latch[nLatch])) ++nLatch;
+    }
     static double life_now = 0.0;                  // (this machine's own clock for what is only looks)
     life_now += double(dt);
     // THE BAR'S CROWD (2026-12-07; engine/bar_crowd.h, docs/animation/actions.md "Dancing" and "Groups at the bar"):
@@ -2678,7 +2729,14 @@ void VulkanEngine::npc_pose(float dt) {
             const BeachPartyNow& P = beach_party_now();
             static const bool kNoDance = std::getenv("VIBE_NO_BEACH_DANCE") != nullptr;      // the beach bar's dancers and its DJ stand still
             if (v.civic.performing && !kNoDance) {
-                dnc=beachparty::dance_pose(float(life_now)*1.75f,uint32_t(v.id),.58f);
+                const float beat=v.civic.phase*1.75f;
+                dnc=beachparty::dance_pose(beat,uint32_t(v.id),.58f);
+                const float spread=.045f+.145f*(1.f+std::cos(3.14159265f*beat));
+                for (int h=0;h<2;++h) {
+                    dnc.hand[h][0]=h?spread:-spread;
+                    dnc.hand[h][1]=1.31f+.03f*std::sin(beat*3.14159265f);
+                    dnc.hand[h][2]=-.42f;
+                }
                 dances=true;
             }
             else if (v.style == 14) { dnc = beachparty::dj_pose(P.beat.beats, P.slot > beachparty::Day ? P.energy : 0.0f); dances = !kNoDance; }
@@ -2978,6 +3036,9 @@ void VulkanEngine::npc_pose(float dt) {
                     glm::mat4 hip; glm::vec3 hl, hr; float legs = 0.0f;
                     have = v.car != npc::kNoCar && npc_car_seat(int(v.car), int(v.seat), hip, hl, hr, legs);
                     if (have) hips_at = glm::vec3(hip[3]);
+                    else if (v.style==npc::kStyleRider && v.car==npc::kNoCar) {
+                        have=true; hips_at=v.aim; in.action_mirror=true;
+                    }
                 }
                 in.action_warp = have;
                 in.action_hips = glm::vec3(glm::inverse(rf.model) * glm::vec4(hips_at, 1.0f));
@@ -3355,7 +3416,7 @@ void VulkanEngine::npc_pose(float dt) {
             const auto& cue=v.civic;
             using Reaction=npc::town::Reaction;
             const bool exchange=cue.reaction==Reaction::Listen || cue.reaction==Reaction::Talk;
-            if (cue.reaction==Reaction::Greet || ((exchange || cue.reaction==Reaction::Pair) &&
+            if (cue.reaction==Reaction::Greet || ((exchange || cue.watching || cue.reaction==Reaction::Pair) &&
                 cue.partner>=0 && size_t(cue.partner)<npc_views_.size())) {
                 const auto target=cue.reaction==Reaction::Greet ? cam :
                     npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0);
@@ -3373,6 +3434,8 @@ void VulkanEngine::npc_pose(float dt) {
                 in.gesture=anim::Gesture::CheckWrist;
                 in.gesture_seq=32000u+uint32_t(life_now/20.0);
             }
+            if (v.pose==npc::Pose::Walk && cue.stair>.08f)
+                in.crouch=std::max(in.crouch,.18f*cue.stair);
             in.weather_tuck=cue.event==npc::town::Event::Winter ? 1.f :
                 cue.event==npc::town::Event::Shelter ? .65f : 0.f;
         }
@@ -3571,9 +3634,32 @@ void VulkanEngine::npc_pose(float dt) {
         }
 
         in.teleported = a.fresh_pose && !a.seated;
+        if (car_entry_busy() && centry_->local.guest==v.id && v.style==npc::kStyleRider) {
+            const auto& rider=centry_->local;
+            const auto& f=rider.passengerFrame;
+            const glm::mat4 local=glm::inverse(rf.model)*rider.car->st.body;
+            for (int hand=0;hand<2;++hand) if (f.hold[hand]) {
+                in.hold_hands|=uint8_t(1<<hand);
+                in.hold_grip[hand]=glm::vec3(local*glm::vec4(f.grip[hand],1.f));
+                in.hold_curl[hand]=.6f; in.hold_halflife=.05f;
+            }
+        }
         in.lod = a.lod;
         // Nearby pedestrians put weight on the support leg and lead a
         // change of course with the torso. Leave scripted poses alone.
+        if (nLatch && !tp && a.unarmed && !in_car && !in.hold_hands && !v.item &&
+            v.pose==npc::Pose::Walk && v.act==npc::Act::None && near_[k].d<14.f) {
+            for (int j=0;j<nLatch;++j) {
+                if (glm::distance(latch[j],v.pos+glm::vec3(0,1.f,0))>.73f) continue;
+                const auto point=glm::vec3(glm::inverse(rf.model)*glm::vec4(latch[j],1.f));
+                if (point.z>-.08f || std::abs(point.x)>.58f || point.y<.75f || point.y>1.3f) continue;
+                const int hand=point.x>0?1:0;
+                in.hold_hands=uint8_t(1<<hand); in.hold_halflife=.048f;
+                in.hold_grip[hand]=point; in.hold_curl[hand]=.65f;
+                in.hold_fingers[hand]={0,-.2f,-1}; in.hold_palm[hand]={0,-1,0};
+                break;
+            }
+        }
         // Shared checkout clock. The customer's hand reaches first,
         // followed by the clerk. Leave any occupied arm alone.
         if (v.civic.payment>0 && !tp && !in_car && a.unarmed && !in.hold_hands &&
@@ -3597,6 +3683,16 @@ void VulkanEngine::npc_pose(float dt) {
             in.pass_side=cue.shoulder;
             in.give_way=cue.intent==npc::social::Intent::Wait ? 1.f :
                 cue.intent==npc::social::Intent::Yield ? .6f : 0.f;
+            if (v.civic.resident && !tp && !jeep_driving() && !seat_busy()) {
+                const auto relative=player_.position-v.pos-glm::vec3(0,game::Player::kHalfExtents.y,0);
+                const float space=v.civic.reputation<0 ? 1.35f : .95f;
+                const float pressure=std::clamp((space-glm::length(relative))/.42f,0.f,1.f);
+                if (pressure>0) {
+                    const float side=relative.x*std::cos(v.yaw)+relative.z*std::sin(v.yaw);
+                    in.give_way=std::max(in.give_way,pressure);
+                    in.pass_side=glm::mix(in.pass_side,side>0 ? -1.f : 1.f,pressure);
+                }
+            }
             if (v.civic.reaction==npc::town::Reaction::Bump)
                 in.give_way=std::max(in.give_way,1.f-v.civic.phase/1.6f);
         }

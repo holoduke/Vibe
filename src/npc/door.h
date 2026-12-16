@@ -118,6 +118,15 @@ inline void leaf_line(const Def& d, float open, glm::vec3& a, glm::vec3& b) {
     } else { a = d.hinge; b = d.hinge + dir(d) * d.width; }
 }
 // How high over the floor the leaf's lower edge is (a curtain rolling up).
+// Only hand-operated swinging leaves have a latch at the free edge.
+inline bool handle_target(const Def& d,const State& state,glm::vec3& point) {
+    if (d.kind!=Kind::Swing || !(d.flags&kNpcOpens) || (d.flags&(kAuto|kLocked)) ||
+        !state.by_npc || !state.want || state.open>.85f || d.width<.45f) return false;
+    glm::vec3 a,b;
+    leaf_line(d,state.open,a,b);
+    point=glm::mix(b,a,.1f/d.width)+glm::vec3(0,1.02f,0);
+    return true;
+}
 inline float leaf_bottom(const Def& d, float open) { return d.kind == Kind::Roll ? d.height * std::clamp(d.travel, 0.0f, 1.0f) * ease(open) : 0.0f; }
 
 // What stops a walker: the leaf as upright boxes along its line. Returns how many (<= kMaxBoxes, <= max).

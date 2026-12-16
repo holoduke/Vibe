@@ -252,21 +252,32 @@ void VulkanEngine::draw_game_hud() {
         static float next_line = 0, end_line = 0, check_town=0, next_town=0;
         static int utterance=0, reply=-1;
         static unsigned speaker=0;
+        static int expected=0, first=-1;
         static glm::vec3 mouth{};
         static int previous = -1, index = 0, cursor[2] = {0, 0};
         if (!stars && !story_active() && !talk_active() && !jeep_driving() && !fly_mode_ && now > notice().until) {
+            if (utterance && first>=0 && (size_t(first)>=npc_views_.size() ||
+                npc_views_[first].hidden || npc_views_[first].civic.resident!=speaker ||
+                glm::distance(npc_views_[first].pos,player_.position)>7.f ||
+                (reply>=0 && npc_views_[first].civic.partner!=reply))) {
+                utterance=0; reply=-1; end_line=0;
+            }
             if (now>=end_line) utterance=0;
             if (now>=end_line && now>=check_town && (now>=next_town || reply>=0)) {
                 check_town=now+.2f;
                 const auto eye=player_.eye_position();
                 for (const auto& v:npc_views_) {
-                    if (v.hidden || !v.civic.line || (reply>=0 && v.id!=reply)) continue;
+                    if (v.hidden || !v.civic.line || (reply>=0 && (v.id!=reply || v.civic.line!=expected || v.civic.partner!=first))) continue;
                     const auto head=v.pos+glm::vec3(0,1.55f,0);
                     if (glm::distance(head,eye)>5.f || !sight_clear(eye,head,.15f)) continue;
                     mouth=head;
                     utterance=v.civic.line;
                     speaker=v.civic.resident;
-                    reply=(utterance<=16 && utterance%2) || (utterance>=20 && utterance<=26 && !(utterance%2)) ? v.civic.partner : -1;
+                    first=v.id;
+                    expected=utterance+1;
+                    const bool question=((utterance<=16 || utterance>=29) && utterance%2) ||
+                                        (utterance>=20 && utterance<=26 && !(utterance%2));
+                    reply=question ? v.civic.partner : -1;
                     end_line=now+(utterance==28 ? 1.55f : 3.15f);
                     check_town=now+3.2f;
                     next_town=now+12.f;

@@ -77,6 +77,7 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
 bool World::Impl::zone_stand(Agent& a, std::vector<Task>& plan, const char* kind, float t0, float t1) {
     int i = -1;
     if (a.role==Shopper && std::string_view(kind)=="queue") {
+        if (!population.shops[a.zone].stock) return false;
         // Only offer the front of a staffed counter. Adjacent tills can
         // share a room, so match their authored work surface as well.
         float best=1e9f;
@@ -153,7 +154,13 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             }
         }
     }
-    const auto needs=town::schedule(population.key(id),hours,fair,population.cold);
+    const auto needs=population.day(id,hours,fair);
+    const int table=population.history[id].life.table;
+    const bool freshMeal=table<0 || population.minute-table>120;
+    if (a.role==Shopper && freshMeal && needs.routine==town::Routine::Lunch && r<.7f &&
+        zone_sit(a,plan,free_in_zone(seats,"chair",a.zone),35.f,70.f)) return;
+    if (a.role==Shopper && population.history[id].life.stress>=6 && r<.65f &&
+        zone_sit(a,plan,free_in_zone(seats,"bench",a.zone),20.f,45.f)) return;
     const auto event=population.director.invites(a.zone) ? population.director.event : town::Event::None;
     switch (a.role) {
     case Desk: case Pilot: {
@@ -192,6 +199,7 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             if (event==town::Event::Coffee && (food || kind=="group")) scores[i]+=.65f;
             if ((event==town::Event::Shelter || event==town::Event::Winter) && inside) scores[i]+=.8f;
             if (event==town::Event::Sunset && (rest || kind=="terrace")) scores[i]+=.6f;
+            if (event==town::Event::Sunset && kind=="group") scores[i]+=1.f;
             if (event==town::Event::Reunion && choices[i].social>.8f) scores[i]+=.7f;
             if (event==town::Event::Walk && (kind=="rail" || kind=="edge")) scores[i]+=.6f;
         }
@@ -275,7 +283,7 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             zone_stand(a,plan,"browse",10.f,24.f)) break;
         if (population.history[id].news>0 && r<.42f && zone_stand(a,plan,"queue",8.f,16.f)) break;
         if (event==town::Event::Market && r<.52f && zone_stand(a,plan,"queue",8.f,16.f)) break;
-        if (needs.hunger>.6f && r<.38f && zone_sit(a,plan,free_in_zone(seats,"chair",a.zone),24.f,65.f)) break;
+        if (freshMeal && needs.hunger>.6f && r<.38f && zone_sit(a,plan,free_in_zone(seats,"chair",a.zone),24.f,65.f)) break;
         if (r < 0.46f && zone_stand(a, plan, "browse", 12.0f, 45.0f)) break;
         if (r < 0.58f && zone_stand(a, plan, "window", 8.0f, 25.0f)) break;
         if (r < 0.70f && zone_stand(a, plan, "queue", 20.0f, 60.0f)) break;
@@ -352,6 +360,23 @@ void World::Impl::zone_start(Agent& a) {
                : uint8_t(Item::None);
     }
     a.b_away = a.b_leave = false;
+    // A site that wakes midway through lunch starts at the table. Reserve
+    // a real chair and avoid replaying the meal on subsequent visits.
+    if (a.role==Shopper && a.resident>=0 && shop::open(hours) &&
+        (population.history[a.resident].life.table<0 ||
+         population.minute-population.history[a.resident].life.table>120) &&
+        population.day(a.resident,hours,fair).routine==town::Routine::Lunch) {
+        const int seat=free_in_zone(seats,"chair",a.zone);
+        if (seat>=0) {
+            auto& place=seats[seat];
+            place.user=me; a.seat=seat; a.pos=place.p; a.yaw=place.yaw;
+            a.pose=Pose::Sit; a.at_node=place.node; a.style=2;
+            if (a.item) { a.placed=a.item; a.item=0; }
+            Task meal{Sit,seat,place.p,place.yaw,zrng.range(18.f,52.f),Pose::Sit};
+            a.tasks.push_back(meal);
+            return;
+        }
+    }
     if (a.role == Bather && !beach_here(a)) { beach_away(a); return; }      // (THE BEACH: not his hours - he is at home)
     // (THE BEACH'S EVENING: its guests and the DJ are where they would be by now - on the floor, at the counter, at the
     //  rail - not each on a stool or at a node somewhere on the sand; half of the guests with a glass)
@@ -563,6 +588,7 @@ void World::Impl::wake_zones() {
         zn.awake = near_;
         for (Agent& a : agents) {
             if (a.kind != Kind::Person || int(a.zone) != int(z) + 1) continue;
+            if (companion.riding && companion.id==a.resident+1) continue;
             if (near_) { town_bind(a); zone_start(a); }
             else { drop_plan(a); a.mind={}; a.ped=false; release(a); a.tasks.clear(); a.route.clear(); a.act = 0; a.hidden = true; a.asleep = true; a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; }
         }
@@ -828,7 +854,11 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     a.pass_time = a.crowd ? std::max(0.f,a.pass_time-dt) : 0.f;
     glm::vec2 want = steer_clear(a, d / dist, !a.crowd);
     float v_cap = 1e9f;
-    const float gait=a.civic.resident ? (.88f+.12f*a.civic.energy)*(1.f-.09f*population.cold)*(1.f-.11f*a.street_caution) : 1.f;
+    if (a.civic.resident && run<=0) {
+        const float grade=std::clamp((target.y-a.pos.y)/std::max(.45f,dist),-.65f,.65f);
+        a.civic.stair+=std::min(dt*5.f,1.f)*(grade-a.civic.stair);
+    }
+    const float gait=a.civic.resident ? (.88f+.12f*a.civic.energy)*(1.f-.09f*population.cold)*(1.f-.11f*a.street_caution)*(1.f-.28f*std::abs(a.civic.stair)) : 1.f;
     const float pace = std::min(run > 0.0f ? run : kWalk * kPace[a.look % 8]*gait, v_plan);
     if (a.crowd && dist > 0.45f) {                         // (one of the crowd: his velocity among the people round him - npc/avoid.h)
         const float vp = std::max(pace, 0.2f);
@@ -848,6 +878,10 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     //  it says: slower into a bend, down to a stop)
     float v = pace * std::clamp(1.0f - (std::abs(err) - 0.25f) / 1.1f, 0.10f, 1.0f);
     if (stop_there) v = std::min(v, 0.22f + dist * 1.7f);
+    // Give standing civilians time to turn their hips before the first
+    // stride, without weakening collision avoidance or urgent movement.
+    if (a.civic.resident && run<=0 && a.walk_v<.18f && std::abs(err)>1.55f && dist>.6f)
+        v=0.f;
     v = std::min(v, v_cap);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
     // (the last steps: straight to the place - it need not circle it)
@@ -876,6 +910,11 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
 
 bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
     const float err = wrap_pi(yaw - a.yaw);
+    if (a.civic.resident) {
+        a.yaw=walkpath::steer_yaw(a.yaw,a.yaw_rate,yaw,dt,2.4f,8.f);
+        if (std::abs(wrap_pi(yaw-a.yaw))<.055f) { a.yaw_rate=0; return true; }
+        return false;
+    }
     a.yaw_rate = std::clamp(err * 3.5f, -2.4f, 2.4f);      // (turning: the brain keeps him stepped until he is round - npc_step.cpp person_need)
     a.yaw = wrap_pi(a.yaw + a.yaw_rate * dt);
     if (std::abs(err) < 0.12f) a.yaw_rate = 0.0f;
@@ -1400,6 +1439,7 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (a.role == Runner) { step_runner(a, dt); return; }
     if (a.role == Bather && !a.asleep && beach_step(a)) return;      // (THE BEACH: at home until his hour comes)
     if (a.hidden) { if (a.car >= 0) { a.pos = agents[size_t(a.car)].pos; a.yaw = agents[size_t(a.car)].yaw; } return; }
+    if (companion.id && a.resident+1==companion.id && accompany(a,dt)) return;
     if (a.tasks.empty()) think(a);
     if (a.tasks.empty()) return;
     Task& t = a.tasks.back();
@@ -1464,6 +1504,7 @@ void World::Impl::step_person(Agent& a, float dt) {
         if (a.pose == Pose::Sit && t.a >= 0) {
             const std::string& k = seats[size_t(t.a)].kind;
             a.style = k == "sunbed" ? 5 : k == "towel" ? 6 : k == "stool" ? 1 :(k == "booth" || k == "chair" || k == "picnic") ? uint8_t(2 + ((a.look >> 3) & 1)) : k == "desk" ? 4 : k == "meet" ? 3 : 0;
+            if (a.civic.dining && (k=="chair" || k=="booth" || k=="picnic")) a.style=2;
             // (at a desk: where its keyboard is - the renderer puts the hands there)
             if (a.act == 0 && seats[size_t(t.a)].has_aim) a.aim = seats[size_t(t.a)].aim;
         }

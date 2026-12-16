@@ -480,6 +480,12 @@ void World::Impl::step_commute() {
     commute->set_space(space);
     commute->set_planner(&planner);
     commute->step(kStep, c_others, walkers, hours);
+    for (int left=commute->take_deliveries();left>0 && !zone_shoppers.empty();--left) {
+        const auto dest=std::min_element(zone_shoppers.begin(),zone_shoppers.end(),[&](auto& a,auto& b){
+            return population.shops[a.first].stock<population.shops[b.first].stock;
+        });
+        population.supply(dest->first,clock);
+    }
 }
 
 // WHERE A CAR IS SHOWN (npc/car_show.h, 2026-12-13). Until now a car went through show() below like everybody: from

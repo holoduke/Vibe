@@ -1,6 +1,8 @@
 #pragma once
 #include "npc/limits.h"
+#include "npc/community.h"
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -12,7 +14,7 @@ enum class Routine : uint8_t { Home, Work, Lunch, Outdoors, Indoors, Meet, Count
 enum class Event : uint8_t { None, Coffee, Walk, Sunset, Shelter, Winter, Market, Reunion };
 enum class Phase : uint8_t { Quiet, Invite, Active, Disperse };
 enum class Reaction : uint8_t { None, Talk, Listen, Greet, Queue, Watch, Pair, Bump };
-enum class Change : uint8_t { Invite, Start, Finish, Encounter, Reunion, Welcome, Crowded, Queue, Bump, Sale, SoldOut, News, Performance };
+enum class Change : uint8_t { Invite, Start, Finish, Encounter, Reunion, Welcome, Crowded, Queue, Bump, Sale, SoldOut, News, Performance, Supply };
 enum class Group : uint8_t { Solo, Family, Couple, Friends };
 enum class Story : uint8_t { None, Dispute, Apology, Directions, Thanks };
 inline bool shoulder_contact(float separation,float height,float facing,float speed) {
@@ -43,6 +45,10 @@ inline bool shift(int worker,float hour) {
 struct Cue {
     int apartment=0;
     float feeling=0, payment=0;
+    bool watching=false;
+    uint8_t topic=0;
+    float stair=0;
+    bool dining=false;
     bool atHome=false, performing=false, gossip=false;
     Group group=Group::Solo;
     Story story=Story::None;
@@ -62,6 +68,13 @@ struct Day {
     Routine routine=Routine::Home;
     float hunger=0, fatigue=0, company=0, comfort=1, mood=0;
 };
+// Absolute game minutes. Each resident owns a watermark, including during
+// partially completed worker batches. No transforms, paths or animation state.
+struct Life {
+    int through=-1, lastMeal=-1, meals=0, missed=0, shifts=0, groceries=0;
+    int pantry=6, stress=0, lastPlace=-1, lastGathering=-1, companion=0;
+    int paidDay=-1, table=-1;
+};
 struct History {
     uint32_t friend_id=0;
     uint16_t meetings=0;
@@ -73,6 +86,7 @@ struct History {
     int cash=35;
     int feeling=0, news=0, affinity=0;
     bool worked=false;
+    Life life;
 };
 struct Signal { Change what{}; uint32_t who=0, other=0; float time=0; };
 struct Bus {
@@ -86,9 +100,44 @@ struct Bus {
         while (cursor<end) f(log[cursor++%log.size()]);
     }
 };
+struct Windows {
+    // A word per floor. The 8 nibbles represent 4 window rooms each.
+    std::array<uint32_t,kFlats/8> light{};
+    std::array<uint8_t,kFlats> travel{};
+    std::array<bool,kFlats> previous{};
+    bool enabled=false;
+    int count=0;
+    float mean=0;
+    int level(int i) const { return (light[i/8]>>(4*(i%8)))&15u; }
+    void update(float hour,const std::array<bool,kFlats>& occupied,uint32_t seed);
+};
+struct Audit {
+    unsigned previousStep=0;
+    float x=0,y=0,z=0;
+    int floating=0;
+    bool jump=false;
+    void sample(unsigned step,float px,float py,float pz,float floor) {
+        const float dx=px-x, dz=pz-z;
+        const float limit=.65f+.45f*float(step-previousStep);
+        jump=previousStep && step>previousStep && step-previousStep<=10 &&
+            (dx*dx+dz*dz>limit*limit || std::abs(py-y)>1.3f);
+        const float above=py-floor;
+        floating=above>.28f && above<1.6f ? std::min(floating+1,3) : 0;
+        previousStep=step; x=px; y=py; z=pz;
+    }
+};
+struct FrameBudget {
+    float average=.016f, stress=0;
+    int tier=0;
+    void sample(float dt,int active);
+    int searches() const { return 24-6*tier; }
+};
 struct Stats {
     int population=0, active=0, friends=0, chats=0, pairs=0, queues=0;
     int residentsHome=0, tenants=0, indoors=0, commuters=0, sales=0, misses=0, stock=0, anomalies=0;
+    bool festival=false;
+    int deliveries=0, closed=0, audience=0;
+    int lit=0, budget=24, overlaps=0, jumps=0, hovering=0;
     int groups=0, stories=0, checks=0, skipped=0;
     int full=0, medium=0, distant=0, dormant=0, borrowed=0, deferred=0;
     std::array<int,int(Routine::Count)> routines{};
@@ -98,6 +147,8 @@ struct Stats {
     float remaining=0;
     uint64_t signals=0;
     bool save_error=false;
+    int background=0, dwellings=0, capacity=0, archived=0;
+    uint64_t meals=0, missedMeals=0, shifts=0, groceries=0, gatherings=0;
 };
 using Parallel=std::function<void(int,int,const std::function<void(int,int)>&)>;
 inline uint32_t hash(uint32_t x) {
@@ -124,6 +175,11 @@ struct Director {
     uint32_t sequence=0;
     Event previous=Event::None;
     int lastZone=-1;
+    int market=-1, nextSite=-1;
+    float expires=0;
+    bool festival=false;
+    void hear(const Signal& s);
+    void route(int alternative,float now);
     float pressure=0;
     bool invites(int z) const { return z==zone && (phase==Phase::Invite || phase==Phase::Active); }
     void tick(float now,float hour,float fair,float cold,int site,bool shopping,bool reunion,Bus& bus);
@@ -132,15 +188,39 @@ struct Shop {
     int stock=40, sales=0, missed=0;
     int price() const { return stock<6 ? 8 : stock<16 ? 6 : 4; }
 };
+struct House { int number=0, beds=0; };
+struct Housing {
+    std::vector<House> houses;
+    int shoreZone=-1;
+    int beds() const {
+        int n=0;
+        for (auto h:houses) n+=h.beds;
+        return n;
+    }
+    int target() const { return 2*kFlats+beds(); }
+};
+Housing read_housing(const std::string& directory);
 struct Population {
+    Housing housing;
+    std::vector<int> homes; // tower unit index, then Shoreside plot index
+    std::array<int,kFlats> inside{};
+    void assign_homes(const std::vector<int>& locals);
+    int unit(int id) const {
+        if (homes.empty()) return towerUnit(int(address(id))-1);
+        return homes[id]<kFlats ? homes[id] : -1;
+    }
+    Community community;
+    Windows windows;
+    FrameBudget budget;
     bool tower=false;
     int lastHour=-1;
     std::vector<Shop> shops;
     void hourChange(float hour);
+    void supply(int zone,float now);
     bool buy(int id,int zone,float now);
     void spread(int from,int to,float now);
     int apartment(int id) const {
-        return tower ? flat(towerUnit(int(address(id))-1)) : 0;
+        return tower ? flat(unit(id)) : 0;
     }
     uint32_t seed=0;
     float cold=0;
@@ -153,22 +233,38 @@ struct Population {
     std::vector<Routine> routine;
     std::vector<int> demand;
     int cursor=0, districts=1;
+    int minute=-1, sweep=-1;
+    std::vector<int> colleagues;
+    void observe(float hour);
+    void settle(int id,int until);
+    Day day(int id,float hour,float fair) const;
+    uint32_t timetable(int id) const;
     int sampleMinute=-1, sampleFair=0, sampleCold=0;
     bool dirty=false;
     void init(uint32_t world,int count,int zones);
     void advance(float hour,float fair);
     uint32_t key(int id) const { return hash(seed+uint32_t(id)*2654435761u); }
     int household(int id) const {
+        if (!homes.empty() && id>=kMaxAgents && id<2*kMaxAgents) return id;
         const auto& group=parties[id%kMaxAgents];
         return group.kind==Group::Solo ? id : id-id%kMaxAgents+group.leader;
     }
-    int district(int id) const { return int(key(household(id))%uint32_t(districts)); }
+    int district(int id) const {
+        if (!homes.empty()) return homes[id]>=kFlats ? housing.shoreZone : 0;
+        return int(key(household(id))%uint32_t(districts));
+    }
     uint32_t address(int id) const {
+        if (!homes.empty()) {
+            const int home=homes[id];
+            return home<kFlats ? uint32_t(flat(home)) : uint32_t(100000+housing.houses[home-kFlats].number);
+        }
         return 1+uint32_t(parties[id%kMaxAgents].kind==Group::Friends ? id : household(id));
     }
     uint32_t job(int id) const { return 1+hash(key(id)^0x4017u)%uint32_t(districts*16); }
     int destination(int id,Routine r) const {
-        return r==Routine::Work ? int((job(id)-1)/16) : district(id);
+        if (r==Routine::Work) return int((job(id)-1)/16);
+        if (!homes.empty() && r!=Routine::Home) return int(hash(key(household(id))^uint32_t(r))%districts);
+        return district(id);
     }
     Story encounter(int a,int b,bool crowded,float now);
     void meet(int a,int b,float now);

@@ -1,0 +1,33 @@
+# house_f: its doors (tools/residential/make_shoreside.py put_door; the format: src/engine/vk_engine/doors.cpp).
+# door <design> <s swing|l slide|r roll> <flags> <hinge x y z, the model's own frame, z up> <yaw deg> <width> <height> <travel> <seconds> <shuts itself after s> <paint> <frame 0|1>
+door front_g s 8 -0.630 6.483 0.330 0.00 1.260 2.230 96.000 0.90 0 door 0
+door room s 12 -1.657 7.380 0.330 90.00 1.140 2.130 -96.000 0.90 0 door_in 0
+door room s 12 -2.370 14.023 0.330 180.00 1.160 2.080 -96.000 0.90 0 door_in 0
+door room s 12 -6.170 14.023 0.330 180.00 1.060 2.080 -96.000 0.90 0 door_in 0
+door room s 12 1.657 7.380 0.330 90.00 1.140 2.130 96.000 0.90 0 door_in 0
+door room s 12 2.370 14.023 0.330 0.00 1.160 2.080 96.000 0.90 0 door_in 0
+door room s 12 6.170 14.023 0.330 0.00 1.060 2.080 96.000 0.90 0 door_in 0
+door room s 12 -1.657 7.380 3.230 90.00 1.140 2.130 -96.000 0.90 0 door_in 0
+door room s 12 -2.370 14.023 3.230 180.00 1.160 2.080 -96.000 0.90 0 door_in 0
+door room s 12 -6.170 14.023 3.230 180.00 1.060 2.080 -96.000 0.90 0 door_in 0
+door room s 12 1.657 7.380 3.230 90.00 1.140 2.130 96.000 0.90 0 door_in 0
+door room s 12 2.370 14.023 3.230 0.00 1.160 2.080 96.000 0.90 0 door_in 0
+door room s 12 6.170 14.023 3.230 0.00 1.060 2.080 96.000 0.90 0 door_in 0
+door room s 12 -1.657 7.380 6.130 90.00 1.140 2.130 -96.000 0.90 0 door_in 0
+door room s 12 -2.370 14.023 6.130 180.00 1.160 2.080 -96.000 0.90 0 door_in 0
+door room s 12 -6.170 14.023 6.130 180.00 1.060 2.080 -96.000 0.90 0 door_in 0
+door room s 12 1.657 7.380 6.130 90.00 1.140 2.130 96.000 0.90 0 door_in 0
+door room s 12 2.370 14.023 6.130 0.00 1.160 2.080 96.000 0.90 0 door_in 0
+door room s 12 6.170 14.023 6.130 0.00 1.060 2.080 96.000 0.90 0 door_in 0
+door room s 12 -1.657 7.380 9.030 90.00 1.140 2.130 -96.000 0.90 0 door_in 0
+door room s 12 -2.370 14.023 9.030 180.00 1.160 2.080 -96.000 0.90 0 door_in 0
+door room s 12 -6.170 14.023 9.030 180.00 1.060 2.080 -96.000 0.90 0 door_in 0
+door room s 12 1.657 7.380 9.030 90.00 1.140 2.130 96.000 0.90 0 door_in 0
+door room s 12 2.370 14.023 9.030 0.00 1.160 2.080 96.000 0.90 0 door_in 0
+door room s 12 6.170 14.023 9.030 0.00 1.060 2.080 96.000 0.90 0 door_in 0
+door room s 12 -1.657 7.380 11.930 90.00 1.140 2.130 -96.000 0.90 0 door_in 0
+door room s 12 -2.370 14.023 11.930 180.00 1.160 2.080 -96.000 0.90 0 door_in 0
+door room s 12 -6.170 14.023 11.930 180.00 1.060 2.080 -96.000 0.90 0 door_in 0
+door room s 12 1.657 7.380 11.930 90.00 1.140 2.130 96.000 0.90 0 door_in 0
+door room s 12 2.370 14.023 11.930 0.00 1.160 2.080 96.000 0.90 0 door_in 0
+door room s 12 6.170 14.023 11.930 0.00 1.060 2.080 96.000 0.90 0 door_in 0

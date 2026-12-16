@@ -27,6 +27,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/state/car_entry.h"
+#include "npc/npc.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -170,6 +171,23 @@ bool VulkanEngine::car_entry_begin(JeepState& J, bool enter) {
     const glm::vec3 feet = player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f);
     const float yaw_rel = std::remainder(player_.yaw - car_yaw(B), 6.2831853f);
     r.plan = enter ? car_entry::plan_enter(g, to_car(B, feet), yaw_rel) : car_entry::plan_exit(g);
+    // Only the opposite door is available to a guest. Reuse the same
+    // clearance checks, handle positions and authored entry clips.
+    if (npc_ && side<0 && !story_active() && (!net_ || net_->role()==net::Role::Off)) {
+        const int guest=npc_->companion_slot(!enter);
+        if (guest>=0 && size_t(guest)<npc_views_.size() && !blocked(1.f)) {
+            const auto& v=npc_views_[guest];
+            auto right=entry_geom(J,1.f,lost(2),false);
+            const auto from=to_car(B,v.pos);
+            if (!enter || (!v.hidden && from.x>.45f && glm::distance(from,right.hip)<3.6f)) {
+                entry_turns(*anim_set_.runtime,right);
+                r.guest=guest;
+                r.passenger=enter ? car_entry::plan_enter(right,from,std::remainder(v.yaw-car_yaw(B),6.2831853f))
+                                  : car_entry::plan_exit(right);
+                r.passengerFrame=car_entry::at(r.passenger,0);
+            }
+        }
+    }
     centry_->start_eye = centry_->eye = player_.eye_position();
     centry_->yaw = player_.yaw; centry_->pitch = player_.pitch;
     centry_->head_ok = false;
@@ -232,6 +250,11 @@ void VulkanEngine::car_entry_tick(float dt) {
         const int sd = r.plan.g.side < 0.0f ? 0 : 1;
         r.car->door_drive[sd] = f.door;
         r.car->door_drive[1 - sd] = -1.0f;
+        if (r.guest>=0) {
+            const float progress=std::clamp(r.t/std::max(.01f,r.plan.total),0.f,1.f);
+            r.passengerFrame=car_entry::at(r.passenger,progress*r.passenger.total);
+            r.car->door_drive[1]=r.passengerFrame.door;
+        }
     };
     // ---- the others' runs
     for (auto it = X.remote.begin(); it != X.remote.end();) {

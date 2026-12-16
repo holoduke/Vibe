@@ -189,7 +189,7 @@ struct Car {
     int home = 0, bay = -1;
     // The existing round trip works in both directions. For these drivers
     // Inside is their tower apartment, Home is the far end of their shift.
-    bool tenant=false;
+    bool tenant=false, courier=false;
     int work = 0;                        // where it goes: 0 the tower, 1 the shopping centre (CommuteSetup::Bay::work)
     int bay2 = -1;                       // the bay it drives to after backing out of this one (reserved: the tower's, or its home's own)
     int park_bay = -1;                   // THE JAM LADDER's park rung in a car park: the free bay it was given (held until it is gone; ask_park)
@@ -284,6 +284,8 @@ struct Commute::Impl {
     std::vector<std::vector<std::pair<int, float>>> adj; // node -> (node, seconds)
     std::vector<Car> cars;
     std::vector<int> bay_user;
+    std::vector<std::vector<int>> adjacent_bays, clearance_bays;
+    int delivered=0;
     int work_bays[4] = { 0, 0, 0, 0 };      // (per place to go: its usable bays)
     struct BayGeo { float u_in, u_out; glm::vec3 door; std::vector<glm::vec3> walk; int out = -1; };      // (out: the lane it backs out onto and leaves by - its aisle, or Bay::aisle_out)
     int out_lane(int b) const { return bay_geo[size_t(b)].out; }
@@ -559,6 +561,17 @@ struct Commute::Impl {
         // ---- the car park's bays: where on its aisle a car turns in and backs out to, where its driver walks
         bay_geo.assign(setup.bays.size(), {});
         bay_user.assign(setup.bays.size(), -1);
+        clearance_bays.assign(setup.bays.size(),{});
+        adjacent_bays.assign(setup.bays.size(),{});
+        for (size_t b=0;b<setup.bays.size();++b) for (size_t j=0;j<b;++j) {
+            const float distance=glm::distance(xz(setup.bays[b].p),xz(setup.bays[j].p));
+            if (distance>9.f) continue;
+            clearance_bays[b].push_back(int(j));
+            clearance_bays[j].push_back(int(b));
+            if (distance>=3.2f) continue;
+            adjacent_bays[b].push_back(int(j));
+            adjacent_bays[j].push_back(int(b));
+        }
         int good_bays = 0, bend_bays = 0; std::string bend_list;
         constexpr float kBayBend = 0.97f;      // (cos 14 deg)
         for (size_t b = 0; b < setup.bays.size(); ++b) {
@@ -969,10 +982,9 @@ struct Commute::Impl {
     bool bay_fits(int b, uint8_t look) const {
         const CommuteSetup::Bay& B = setup.bays[size_t(b)];
         const VBox me = vs_box(0, B.p, B.yaw, kCarKind[car_kind(look)].half_l * kVsBodyL, kCarKind[car_kind(look)].half_w * kVsBodyW);
-        for (size_t o = 0; o < bay_user.size(); ++o) {
-            if (int(o) == b || bay_user[o] < 0 || size_t(bay_user[o]) >= cars.size()) continue;
-            const CommuteSetup::Bay& O = setup.bays[o];
-            if (glm::distance(xz(O.p), xz(B.p)) > 9.0f) continue;
+        for (const int o:clearance_bays[b]) {
+            if (bay_user[o]<0 || size_t(bay_user[o])>=cars.size()) continue;
+            const CommuteSetup::Bay& O=setup.bays[o];
             const uint8_t ol = cars[size_t(bay_user[o])].look;
             if (vs_gap(me, vs_box(1, O.p, O.yaw, kCarKind[car_kind(ol)].half_l * kVsBodyL, kCarKind[car_kind(ol)].half_w * kVsBodyW)) < 0.05f) return false;
         }
@@ -1008,8 +1020,7 @@ struct Commute::Impl {
             std::vector<int> roomy;
             for (int b : free_b) {
                 bool alone = true;
-                for (size_t o = 0; o < bay_user.size() && alone; ++o)
-                    if (int(o) != b && bay_user[o] >= 0 && glm::distance(xz(setup.bays[o].p), xz(setup.bays[size_t(b)].p)) < 3.2f) alone = false;
+                for (int o:adjacent_bays[b]) if (bay_user[o]>=0) { alone=false; break; }
                 if (alone) roomy.push_back(b);
             }
             // (2026-12-12: ONLY such a bay in a HOME'S OWN car park. The airfield's staff car park has 46 bays for some 150 people:
@@ -1216,7 +1227,7 @@ struct Commute::Impl {
     }
     void populate(uint32_t seed, int count) {
         rng.s = seed ? seed : 1u;
-        cars.clear(); settled = false;
+        delivered=0; cars.clear(); settled = false;
         for (int& u : bay_user) if (u >= 0) u = -1;
         if (!ok) return;
         count = std::clamp(count, 0, kMaxCommuters);
@@ -1236,6 +1247,8 @@ struct Commute::Impl {
             c.tenant=setup.residential_tower && c.work==0 && k%4!=3;
             int kind = car_kind_pick(rng.uni());
             if (kind == kTruck) kind = kSaloon;                   // (not into a bay)
+            c.courier=setup.residential_tower && c.work==1 && k%5==0;
+            if (c.courier) kind=kVan;
             c.look = car_look(kind, uint8_t(rng.pick(256)));
             const uint8_t dress = rng.uni() < 0.6f ? 4 : 2;      // (npc.h Dress: Office, Civilian)
             c.plook = uint8_t((rng.pick(256) & 0x8F) | (dress << 4));
@@ -2162,7 +2175,10 @@ struct Commute::Impl {
     }
 
     float follow(const Car& c, float gap, float vl) const {
-        const float room = gap - (vl < 1.0f ? 3.0f : 2.0f);
+        // Ease off earlier on a fast approach to a stationary queue.
+        // Leave the low-speed manoeuvre and standstill gap unchanged.
+        const float closing=std::max(0.f,c.v-std::max(vl,0.f)-3.f);
+        const float room = gap - (vl < 1.0f ? 3.0f : 2.0f)-std::min(4.f,.35f*closing);
         float v1 = room > 0.0f ? std::sqrt(vl * vl + 2.0f * 2.4f * room) : 0.0f;
         if (gap < 12.0f + 2.5f * c.v) v1 = std::min(v1, std::max(0.0f, vl + (room - c.gap_t * std::max(vl, 0.0f)) * 0.5f));
         return v1;
@@ -2184,7 +2200,8 @@ struct Commute::Impl {
             if (why) { why->d = d; why->v = v; }
             if (d < 4.0f) return false;                     // (on the place itself, or just past it)
             const float t = d / std::max(v, 0.1f);
-            if (t < t_me + kGapT) return false;
+            const float reserve=std::clamp((v-c.v-4.f)*.035f,0.f,.45f);
+            if (t < t_me + kGapT + reserve) return false;
             return true;
         };
         for (const auto& [u, v] : occ[size_t(e.lane)]) {
@@ -3315,7 +3332,9 @@ struct Commute::Impl {
                 if (c.pdead) { c.phase = Inside; c.timer = 1e9f; break; }
                 if (walk_on_clear(c, dt)) {
                     if (home_bay(c.bay)) { c.phase = Home; c.timer = home_stay(); ++n_trips; }      // (in at his own door: home - the car stays in its bay while seen; a trip done)
-                    else { c.phase = Inside; c.timer = work_stay() * (c.work > 0 ? 0.4f : 1.0f); }      // (a visit to the shops is shorter than a day's work)
+                    else {
+                        if (c.courier) ++delivered;
+                        c.phase = Inside; c.timer = work_stay() * (c.work > 0 ? 0.4f : 1.0f); }      // (a visit to the shops is shorter than a day's work)
                     c.p_hidden = true;
                 }
                 publish_person(c);             // (at once: a car stepped after him in this step sees where he is)
@@ -3424,6 +3443,11 @@ void Commute::set_space(VehicleSpace* space) {
     if (d_->space && d_->space != space) d_->space->drop_system(VSys::Commute);
     d_->space = space;
 }
+int Commute::take_deliveries() {
+    const int count=d_->delivered;
+    d_->delivered=0;
+    return count;
+}
 void Commute::step(float dt, const std::vector<Other>& others, const std::vector<glm::vec3>& walkers, float hours) {
     if (!d_->ok) return;
     const auto t0 = std::chrono::steady_clock::now();
@@ -3455,6 +3479,8 @@ void Commute::views(std::vector<View>& out, int base) const {
         p.pose = (c.phase == WalkIn || c.phase == WalkOut || c.abandoned) ? (c.scared > 0.0f ? Pose::Run : Pose::Walk) : Pose::Stand;
         p.speed = p.pose != Pose::Stand ? c.p_v : 0.0f;
         if (p.pose == Pose::Run) p.mood = mood_byte(Mood::Flee, 0);
+        if (c.courier && c.phase==WalkIn && !d_->home_bay(c.bay) && !p.hidden &&
+            !c.abandoned && c.scared<=0) p.item=uint8_t(Item::Box);
         if (c.tenant) {
             p.civic.resident=kMaxAgents+uint32_t(k)+1;
             p.civic.apartment=town::flat(int(k));

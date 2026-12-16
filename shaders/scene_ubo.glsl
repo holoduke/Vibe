@@ -275,6 +275,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     // x adaptive, y height ranges, z lighting passes (1 canopy, 2 GI, 4 history,
     // 8 static lamps), w unchanged lamp slots (24 bits exactly representable).
     vec4 render_budget;
+    vec4 tower_info;
+    uvec4 tower_rooms[17];
     vec4   layout_end;
 } scene;
 

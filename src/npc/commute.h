@@ -79,6 +79,7 @@ public:
     void set_planner(class Manoeuvre* planner);
     void set_land(const struct PlanLand& land);
     int  roads_closed() const;
+    int take_deliveries();
     void step(float dt, const std::vector<Other>& others, const std::vector<glm::vec3>& walkers, float hours);
 
     // Its cars and people as views (2 a commuter, numbers base + 2k and base + 2k + 1).

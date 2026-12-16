@@ -23,6 +23,8 @@
 #include "engine/globe.h"
 #include "engine/log.h"
 #include "engine/residential.h"
+#include "npc/npc.h"
+#include "engine/tower.h"
 #include "game/level.h"
 
 #include <algorithm>
@@ -517,6 +519,15 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
 }
 
 void VulkanEngine::light_list_fill(SceneUBO& d) {
+    d.tower_info=glm::vec4(0,0,0,-1);
+    for (auto& row:d.tower_rooms) row=glm::uvec4(0);
+    if (npc_ && !npc_->replica() && globe::current().home && npc_->windows().enabled) {
+        const auto& w=npc_->windows();
+        const auto base=places::home().origin("tower",tower::kAt);
+        d.tower_info=glm::vec4(base.x-52.f,base.z,float(std::fmod(frame_clock_s_,3600.)),w.mean);
+        static_assert(sizeof(w.light)==sizeof(d.tower_rooms));
+        std::memcpy(d.tower_rooms,w.light.data(),sizeof(w.light));
+    }
     const bool on = (d.lp_flags.x & 16) != 0;
     const auto t0 = std::chrono::steady_clock::now();
     if (!on || !light_list_buffer(allocator_) || !g_map) {
@@ -568,6 +579,14 @@ void VulkanEngine::light_list_fill(SceneUBO& d) {
                 L.pos = glm::vec3(FX * glm::vec4(L.pos, 1.0f)); L.dir = glm::mat3(FX) * L.dir; L.col *= night;
                 all.push_back(L);
             }
+    }
+    // A section covers several windows. Scale the existing pooled lights,
+    // preserving the light count and the spatial hierarchy.
+    if (d.tower_info.w>=0) for (size_t i=n_static0;i<all.size();++i) {
+        auto& L=all[i];
+        if (L.falloff!=-6.f || L.reach!=40.f ||
+            glm::distance(glm::vec2(L.pos.x,L.pos.z),glm::vec2(d.tower_info))>39.f) continue;
+        L.col*=std::min(1.35f,d.tower_info.w*2.7f);
     }
     const size_t n_static = all.size() - n_static0;
 

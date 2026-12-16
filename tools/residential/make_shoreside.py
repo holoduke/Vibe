@@ -10,7 +10,7 @@
 # Output: THE PLACE PACKAGE assets/places/shoreside/ (engine/place_package.h; docs/ARCHITECTURE.md "Places as data").
 # place.pkg, the manifest, is written here too: its materials, colour sets and distances are the table PKG below, and
 # every plot is a `plot` line of it. After a run nothing else is needed (the far model is made when the designs are read).
-#   house_a .. house_e .mesh   one PLOT each (18 x 22 m: the house, its drive, path, patio, bins,
+#   house_a .. house_f .mesh   one PLOT each (18 x 22 m: the house, its drive, path, patio, bins,
 #                              mailbox) in the plot's own frame. Groups are "<set>.<material>":
 #                                s   the shell: walls (both skins), roof, windows, doors, slabs
 #                                p   props: bins, mailbox, patio furniture, gutters' downpipes
@@ -1114,7 +1114,7 @@ def house_a():
     """A bungalow under one long gable, a gabled porch, a garage at its side."""
     global FR
     FR = 'frame'
-    B = (-7.6, 6.0, 4.0, 14.6); ze = F0 + 2.72; G = (4.0, 6.7, 7.9, 13.0)
+    B = (-7.6, 6.0, 4.0, 17.4); ze = F0 + 2.72; G = (4.0, 6.7, 7.9, 13.0)
     plinth(B); plinth(G, ZP)
     hx0, hx1 = -1.5, 0.4
     lt = dict(lintel=True)
@@ -1142,7 +1142,7 @@ def house_a():
     with detail(1): gable((pr[0], pr[1], pr[2], pr[3] + 0.6), F0 + 2.4, 30, 'y', 0.2, 0.25, 'roof', 'clad', False, False)
     wall_lamp(0.25, 6.0, F0 + 1.95); number_plate(-1.35, 6.0, F0 + 1.6)
     drive(4.3, 7.6, 6.7); path(-1.3, 0, 0.2, 4.16); path(0.2, 2.6, 4.3, 3.8)
-    mailbox(-1.8); bins(8.0, 9.0); patio(-5.6, 14.6, -1.2, 18.0); shed(4.8, 18.6)
+    mailbox(-1.8); bins(8.0, 9.0); patio(-5.6, 17.4, -1.2, 20.8); shed(4.8, 18.6)
     gplant('tree', -5.6, 3.0, 5.5); gplant('tree', 6.8, 17.0, 6.5)
     hedge(-7.4, 5.05, -2.2, 5.75)
 
@@ -1308,7 +1308,7 @@ def house_d():
     """One storey, modern: a flat roof with deep eaves, render and timber, large panes, a carport."""
     global FR
     FR = 'frame_d'
-    B = (-7.8, 6.0, 4.0, 14.6); ze = F0 + 2.75
+    B = (-7.8, 6.0, 4.0, 17.4); ze = F0 + 2.75
     plinth(B)
     hx0, hx1 = -1.4, 0.5
     W('f', B, F0, ze, [(-7.0, -3.0, 0.3, 2.3, 'win'), (-0.95, 0.05, 0, 2.15, 'door', dict(ang=100, glazed=True)), (1.5, 3.3, 0.5, 2.3, 'win', dict(bar=True))], 'render')
@@ -1333,7 +1333,7 @@ def house_d():
     with detail(1): box('wood', (4.2, 11.5, ZP), (7.8, 11.62, 2.45))          # the carport's back screen
     addcol((4.2, 11.5, 0), (7.8, 11.62, 2.45))
     drive(4.4, 7.6, 11.5, 'conc_p'); path(-1.3, 0, 0.3, 4.56, ZP - 0.06, 'conc_p')
-    mailbox(-1.8); bins(8.0, 12.0); patio(-5.8, 14.6, -0.8, 18.4);
+    mailbox(-1.8); bins(8.0, 12.0); patio(-5.8, 17.4, -0.8, 21.2);
     gplant('tree', -6.2, 2.8, 5.0); gplant('boxball', 2.4, 3.0, 1.0); gplant('tree', 6.0, 18.0, 6.5)
 
 
@@ -1385,7 +1385,90 @@ def house_e():
     hedge(-7.6, 5.1, -3.0, 5.8)
 
 
-DESIGNS = {'a': house_a, 'b': house_b, 'c': house_c, 'd': house_d, 'e': house_e}
+def house_f():
+    """Five floors, two through apartments per landing. The flights alternate
+    so the route up never runs into the underside of the next staircase."""
+    global FR
+    FR = 'frame_d'
+    B = (-8, 6.4, 8, 19.8)
+    plinth(B)
+    drive(4.5, 7.6, 6.3)
+    path(-1.65, 0, 1.65, 6.4, ZP)
+    steps(-1.4, 1.4, 6.4, 1)
+    number_plate(1.0, 6.38, F0 + 1.5)
+    mailbox(-2.1); bins(-8, 3.8)
+    hedge(-7.3, 1.1, -3.2, 1.85)
+    gplant('tree', -4.8, 3.4, 5.3)
+    tour([(0, .6, -1), (0, 5.6, ZP), (0, 7.95, F0)])
+    for level in range(5):
+        z = F0 + 2.9 * level
+        top = z + 2.6
+        skin = 'brick' if level in (0, 1, 4) else 'render'
+        front = [(-6.9, -2.7, .45, 2.25, 'win'), (2.7, 6.9, .45, 2.25, 'win')]
+        front.append((-.65, .65, 0, 2.25, 'door', dict(glazed=True)) if not level else
+                     (-.95, .95, .75, 2.3, 'win'))
+        W('f', B, z, z + 2.9, front, skin)
+        W('b', B, z, z + 2.9, [(-5.1,-2.7,.85,2.2,'win'),(-.85,.85,.7,2.3,'win'),(2.7,5.1,.85,2.2,'win')], skin)
+        for side in ('l','r'):
+            W(side, B, z, z + 2.9, [(9,11.3,.8,2.2,'win'),(16.6,18.3,1.55,2.25,'win')], skin)
+        # Recessed entrance and shadow bands stay in the middle distance.
+        with detail(1):
+            box('fascia_d', (-8.1,6.17,z+2.63), (8.1,6.42,z+2.84))
+            for x in (-1.68,1.68):
+                box('wood', (x-.34,6.22,z), (x+.34,6.4,z+2.9))
+            if level:
+                for x in (-4.8,4.8):
+                    box('conc', (x-2.27,5.42,z-.16), (x+2.27,6.4,z))
+                    box('metal_d', (x-2.27,5.4,z+.95), (x+2.27,5.48,z+1.02))
+                    with detail(0):
+                        for i in range(20):
+                            u=x-2.24+i*.235
+                            box('metal_d',(u,5.42,z),(u+.035,5.46,z+.95))
+        inner=(-7.76,6.64,7.76,19.56)
+        if level:
+            x = 1.12 if level%2 else -1.12
+            slab_with_hole(inner,z,(x-.49,10,x+.49,13.5))
+            balustrade(x-.49,10,x+.49,10,z)
+            balustrade(x*.55,10,x*.55,13.5,z)
+        else:
+            floor(inner,z+.004)
+        if level<4:
+            x = 1.12 if level%2==0 else -1.12
+            stairs(x-.49,x+.49,10,z,z+2.9,x*.55)
+        else:
+            ceiling(inner,top)
+
+        for side in (-1,1):
+            with xf(sx=side):
+                PY(1.68,6.64,19.56,z,top,[(7.36,8.54,0,2.15,'door')])
+                PX(14,1.73,7.76,z,top,[(2.35,3.55,0,2.1,'door'),(6.15,7.25,0,2.1,'door')])
+                PY(5.58,14,19.56,z,top)
+                with part('i'):
+                    if not LOD: M.TXT.append('#unit %d' % (10*(level+1)+(1 if side<0 else 2)))
+                    with at(3.75,19.42): bed(z,1.6,cover='fab_b' if level%2 else 'fab_a')
+                    with at(6.6,19.45): toilet(z)
+                    with at(7.7,16.3,3): basin(z)
+                    with at(1.8,11.4,1): kitchen_run(z,2.25,hob=True)
+                    with at(6.2,11.6): dining(z,2,1.1,.75)
+                    with at(5,6.77,2): sofa(z,2,'fab_a')
+                    ceiling_lamp(4.3,10,top,.45)
+                    ceiling_lamp(3.6,16,top,.35)
+                tour([(2.95,7.95,z),(2.95,12.9,z),(2.95,15.2,z),(2.95,13.2,z),
+                      (6.7,13.2,z),(6.7,15.2,z),(6.7,13.2,z),(2.95,13.2,z),(2.95,7.95,z),(0,7.95,z)])
+        if level<4:
+            x=1.12 if level%2==0 else -1.12
+            tour([(x,9.25,z),(x,14.3,z+2.9),(0,14.3,z+2.9)])
+            tour([(0,7.95,z+2.9)])
+    for level in reversed(range(4)):
+        z=F0+level*2.9
+        x=1.12 if level%2==0 else -1.12
+        tour([(0,14.4,z+2.9),(x,14.4,z+2.9),(x,9.3,z),(0,9.3,z)])
+    tour([(0,7.95,F0),(0,5.6,ZP),(0,.6,-1)])
+    flat_roof(B,F0+14.5,.4)
+    wall_lamp(1.35,6.13,F0+2.1)
+
+
+DESIGNS = {'a': house_a, 'b': house_b, 'c': house_c, 'd': house_d, 'e': house_e, 'f': house_f}
 
 
 # ============================================================================== the quarter
@@ -1404,13 +1487,17 @@ def _plots():
     for y in (19, 1, -17, -35): put(32, y, 3)            # the east row, facing west
     for x in (-18, 0, 18): put(x, -38, 2)                # the south row, facing north (three: the rows' end plots reach round the corners - tests/test_residential.cpp)
     for x in (-11, 11): put(x, 28, 2)                    # the two on the green, facing north
+    # The northern extension follows the parking aisle toward the launch site.
+    seq = seq[:k]+['f','d','f','a','f','a','d','d','a']
+    for x in (-45,-27,-9,9,27): put(x,103,0)
+    for x in (-45,-27,-9,9): put(x,93,2)
 _plots()
 
 # THE CAR PARK (2026-12-07, the owner: "make the parking lot above bigger"): its aisle runs on north out of the terrace to
-# PARK_END (a terrace of its own: home.places `shoreside_park`), bays both sides all the way - 32 where there were 15.
+# PARK_END. The aisle continues beyond the last bay to the new northern street.
 # engine/residential.h kParkLength is PARK_END - 36 (keep in step).
 PARK_END = 85.0
-STREETS = [(-54, 30, 30, 36), (-30, -36, -24, 36), (24, -36, 30, 36), (-30, -36, 30, -30), (24, 36, 30, PARK_END)]      # north (and the way in from the west), west, east, south, the car park's aisle
+STREETS = [(-54, 30, 30, 36), (-30, -36, -24, 36), (24, -36, 30, 36), (-30, -36, 30, -30), (24, 36, 30, 101), (-54, 95, 36, 101)]      # north (and the way in from the west), west, east, south, the car park's aisle
 BAYS = [(30, 38, 35.2, PARK_END - 0.2), (18.8, 40.4, 24, PARK_END - 0.4)]
 GREEN = (-22, -28, 22, 4)
 
@@ -1494,7 +1581,7 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streetscape.
 def site():
     if not LOD: welcome_board()
     # ---- streets and pavements: cells between every edge of the paved rectangles
-    PAVE = [(max(r[0] - 2, -50 if r[0] < -50 else -99), r[1] - 2, r[2] + 2, r[3] + 2) for r in STREETS[:4]] + [(22, 36, 24, 40.4)]
+    PAVE = [(max(r[0] - 2, -50 if r[0] < -50 else -99), r[1] - 2, r[2] + 2, r[3] + 2) for r in STREETS[:4]] + [(22, 36, 24, 40.4), (-54,93,36,103), (22,85,32,95), (37,36,39,103), (30,36,39,38), (36,93,37,103)]
     A = STREETS + BAYS
     xs = sorted(set([v for r in A + PAVE for v in (r[0], r[2])])); ys = sorted(set([v for r in A + PAVE for v in (r[1], r[3])]))
     cls = {}
@@ -1545,10 +1632,10 @@ def site():
         if not LOD: PLOT_LINES.append((d, 1 if mir else 0, col, r, px, 0.0, -py, 2 * (PLOTS.index((px, py, r, d, mir, col)) + 1) + (1 if r in (0, 1) else 0)))
     with part('p'):
         # the rows' open ends
-        fence(-54, 28, -38.5, 28); fence(38.5, -44, 54, -44); fence(18, 44.5, 18, 60); fence(18, 60, 18, PARK_END); fence(18, PARK_END + 0.6, 37.2, PARK_END + 0.6); fence(-27, -60, -27, -44.5); fence(-20, 6, -20, 21.5)
+        fence(-54, 28, -38.5, 28); fence(38.5, -44, 54, -44); fence(18, 44.5, 18, 60); fence(18, 60, 18, PARK_END); fence(-27, -60, -27, -44.5); fence(-20, 6, -20, 21.5)
     # ---- lamps
     for (x, y, r) in ((-31, 10, 3), (-31, -26, 3), (31, 10, 1), (31, -26, 1), (-14, 37, 0), (10, 37, 0), (-40, 37, 0), (-9, -37, 2), (9, -37, 2),
-                      (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3)):
+                      (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3), (-36,102,0), (0,102,0), (18,94,2), (36,94,2)):
         with part('p'): street_lamp(x, y, r)
     # ---- the green: a playground, benches, a path across, bins
     with part('p'):
@@ -1570,6 +1657,12 @@ def site():
         if h > 0 and not LOD: M.TXT.append('plant tree %.3f 0 %.3f %.1f out' % (x, -y, h))
     for (a0, b0, a1, b1) in ((-21.6, 4.2, 21.6, 5.0), (-21.9, -27.6, -21.2, -4), (36.2, 38.3, 37.0, 46.4), (36.2, 49.6, 37.0, PARK_END), ):
         if not LOD: M.TXT.append('planter %.3f %.3f %.3f %.3f 0 out hedge' % (a0, -b1, a1, -b0))
+    # North pavement, connected on the outside of the parking bays.
+    for i,(x,y) in enumerate([(38,37),(38,70),(38,94),(38,102),(27,102),(9,102),(-9,102),(-27,102),(-45,102),(-45,94),(-27,94),(-9,94),(9,94)]):
+        NAV.append('node n%d %.3f %.3f %.3f' % (i,x,ZP,-y))
+        NAV.append('link %s n%d' % ('e0' if not i else 'n%d' % (i-1),i))
+        if i in (4,6,8,10,12):
+            NAV.append('spot terrace %.3f %.3f %.3f 0' % (x+1,ZP,-y))
     # ---- the residents' ways (src/npc: World::add_site): round the pavements, across the green
     ring = [(-23, 29), (0, 29), (23, 29), (23, 0), (23, -29), (0, -29), (-23, -29), (-23, 0)]
     for k, (x, y) in enumerate(ring): NAV.append('node r%d %.3f %.3f %.3f' % (k, x, ZP, -y))
@@ -1617,7 +1710,7 @@ def write_col(m, head):
         for (a0, b0, a1, b1) in m.MOW: f.write('mown %.3f %.3f %.3f %.3f\n' % (a0, -b1, a1, -b0))
         for (a0, b0, a1, b1, h0, h1) in m.PAD: f.write('pad %.3f %.3f %.3f %.3f %.3f %.3f\n' % (a0, -b1, a1, -b0, h0, h1))
         for t in m.TXT:
-            if t and not t.startswith('number '): f.write(t + '\n')      # (the numbers' figures are in the street's model: below)
+            if t and not t.startswith('number '): f.write(t.rstrip() + '\n')      # (the numbers' figures are in the street's model: below)
 
 
 def tris_of(m, pre): return sum(len(v) for g, v in m.G.items() if g.startswith(pre + '.')) // 3
@@ -1735,7 +1828,7 @@ nav shoreside.nav
 # designs; its paving is fitted at the road join by the gate.
 stream main street.mesh read 3200 free 3800 joins
 
-# FIVE DESIGNS, each one plot of 18 x 22 m in its own frame: the model (sets s shell, p props, l1 plain walls, l2 a
+# SIX DESIGNS, each one plot of 18 x 22 m in its own frame: the model (sets s shell, p props, l1 plain walls, l2 a
 # box under its roof), its rooms (set i, a file of their own), its sidecar, its doors.
 %(designs)s
 # What is drawn of ONE house, by the distance to its plot: the shell within 75 m, its bins / mailbox / patio within

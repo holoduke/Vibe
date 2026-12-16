@@ -57,7 +57,7 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
         return ImVec2(centre.x+scale*glm::dot(d,r),centre.y-scale*glm::dot(d,f));
     };
     constexpr ImU32 white=IM_COL32(234,241,247,255), mint=IM_COL32(81,225,182,255);
-    dl->AddRectFilled(origin,at(size,size+235),IM_COL32(12,21,30,234),9.f);
+    dl->AddRectFilled(origin,at(size,size+275),IM_COL32(12,21,30,234),9.f);
     dl->AddText(at(12,10),white,"PEDESTRIANS    15 m    Ctrl+Shift+I");
     if (world->replica()) {
         dl->AddText(at(12,38),white,"Decisions available on the host");
@@ -119,11 +119,11 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
     std::snprintf(row,sizeof(row),"Chats %d   queuing %d   friends %d",stats.chats,stats.queues,stats.friends);
     dl->AddText(at(12,size+94),mint,row);
     constexpr const char* phases[]={"idle","inviting","active","leaving"};
-    std::snprintf(row,sizeof(row),"%s   %s   %.0f s",npc::town::event_name(stats.event),
+    std::snprintf(row,sizeof(row),"%s   %s   %.0f s",stats.festival?"Street festival":npc::town::event_name(stats.event),
                   phases[int(stats.phase)],double(stats.remaining));
     dl->AddText(at(12,size+112),white,row);
-    std::snprintf(row,sizeof(row),"Groups %d   stories %d   scans %d/24   late %d",
-                  stats.groups,stats.stories,stats.checks,stats.skipped);
+    std::snprintf(row,sizeof(row),"Groups %d   stories %d   scans %d/%d   late %d",
+                  stats.groups,stats.stories,stats.checks,stats.budget,stats.skipped);
     dl->AddText(at(12,size+149),white,row);
     std::snprintf(row,sizeof(row),"Tower %d home / %d tenants   unit %d",
                   stats.indoors,stats.tenants,focus?focus->civic.apartment:0);
@@ -133,6 +133,10 @@ inline void pedestrian_debug(const npc::World* world, const std::vector<npc::Vie
     std::snprintf(row,sizeof(row),"%s  %.1fs   Ctrl + arrows / End",back?"Replay":"Live",
                   back?(history.back().step-frame.step)*npc::kStep:0.);
     dl->AddText(at(12,size+206),mint,row);
+    std::snprintf(row,sizeof(row),"Lit %d   deliveries %d   closed %d   crowd %d",stats.lit,stats.deliveries,stats.closed,stats.audience);
+    dl->AddText(at(12,size+225),white,row);
+    std::snprintf(row,sizeof(row),"Overlap %d   jumps %d   hovering %d",stats.overlaps,stats.jumps,stats.hovering);
+    dl->AddText(at(12,size+244),mint,row);
     if (stats.save_error) dl->AddText(at(12,size+130),IM_COL32(255,154,90,255),"Check town save file");
     else if (focus && focus->civic.resident) {
         std::snprintf(row,sizeof(row),"Resident %u   reputation %+d   energy %.0f%%",

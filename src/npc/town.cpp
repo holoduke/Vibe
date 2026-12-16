@@ -2,9 +2,42 @@
 #include <cmath>
 #include <sstream>
 namespace vibe::npc::town {
+void FrameBudget::sample(float dt,int active) {
+    if (!(dt>0 && dt<.25f)) return;
+    average+=(dt-average)*std::min(dt*3.f,1.f);
+    const float limit=active>160?.020f:.023f;
+    if (average>limit) stress+=dt;
+    else if (average<.018f) stress-=dt*.5f;
+    else stress*=1.f-dt;
+    stress=std::clamp(stress,-1.f,1.f);
+    if (stress>=1.f && tier<2) { ++tier; stress=0; }
+    if (stress<=-1.f && tier>0) { --tier; stress=0; }
+}
+void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t seed) {
+    count=0; unsigned sum=0;
+    const float clock=hour<4.f ? hour+24.f : hour;
+    for (int i=0;i<kFlats;++i) {
+        const auto key=hash(seed+uint32_t(i)*2654435761u);
+        if (!occupied[i]) travel[i]=0;
+        else if (enabled && !previous[i]) travel[i]=uint8_t(60+key%30);
+        else if (travel[i]) --travel[i];
+        previous[i]=occupied[i];
+        const float bed=21.5f+float(key%290)/60.f;
+        const float wake=5.1f+float((key>>12)%160)/60.f;
+        const bool awake=clock>=wake && clock<bed;
+        const int target=occupied[i] && !travel[i] && awake ? 10+int((key>>20)%6) : 0;
+        const int v=enabled ? std::clamp(target,level(i)-1,level(i)+1) : target;
+        const unsigned shift=4*(i%8);
+        light[i/8]=(light[i/8]&~(15u<<shift))|(unsigned(v)<<shift);
+        count+=v>0; sum+=v;
+    }
+    mean=float(sum)/(15.f*kFlats);
+    enabled=true;
+}
+
 Day schedule(uint32_t key,float hour,float fair,float cold) {
     Day d;
-    const float h=std::fmod(hour+24.f+(float(key&255)/255.f-.5f)*2.8f,24.f);
+    const float h=std::fmod(hour+24.f+float(45-int((key&255)%91))/60.f,24.f);
     const auto peak=[&](float at,float width){return std::max(0.f,1.f-std::abs(h-at)/width);};
     d.hunger=std::max({peak(7.5f,1.2f),peak(12.7f,1.8f),peak(18.5f,1.7f)});
     d.fatigue=h<6 ? .85f : std::clamp((h-14.f)/9.f,0.f,1.f);
@@ -12,18 +45,29 @@ Day schedule(uint32_t key,float hour,float fair,float cold) {
     d.comfort=std::clamp(fair-.45f*cold,0.f,1.f);
     d.mood=std::clamp(.5f*d.comfort+.25f*d.company-.45f*d.hunger-.35f*d.fatigue,-1.f,1.f);
     if (h<6.8f || h>22.4f) return d;
-    if (d.hunger>.62f) d.routine=Routine::Lunch;
-    else if (h>8 && h<16.7f && (key>>16)%5<3) d.routine=Routine::Work;
+    if ((h>=7.f && h<7.5f) || (h>=12.25f && h<12.9166667f) || (h>=18.f && h<18.75f))
+        d.routine=Routine::Lunch;
+    else if (h>=8 && h<16.7f && (key>>16)%5<3) d.routine=Routine::Work;
     else if (d.company>.74f) d.routine=Routine::Meet;
     else d.routine=d.comfort>float((key>>24)&255)/300.f ? Routine::Outdoors : Routine::Indoors;
     return d;
 }
 void Population::init(uint32_t world,int count,int zones) {
+    community={}; housing={}; homes.clear(); inside={};
     seed=world;
     districts=std::max(zones,1);
     cursor=0; sampleMinute=-1; bus={}; director={}; stats={}; dirty=false;
-    stats.population=std::clamp(count,kMaxAgents,50000);
-    tower=false; parties={}; shops.assign(districts,{}); lastHour=-1;
+    minute=sweep=-1;
+    stats.population=std::clamp(count,kMaxAgents,100000);
+    colleagues.assign(stats.population,-1);
+    std::vector<int> office(districts*16,-1);
+    for (int id=0;id<stats.population;++id) {
+        if ((key(id)>>16)%5>=3) continue;
+        int& peer=office[job(id)-1];
+        if (peer<0) peer=id;
+        else { colleagues[id]=peer; colleagues[peer]=id; peer=-1; }
+    }
+    windows={}; budget={}; tower=false; parties={}; shops.assign(districts,{}); lastHour=-1;
     history.assign(stats.population,{});
     routine.assign(stats.population,Routine::Home);
     demand.assign(districts,0);
@@ -39,6 +83,14 @@ void Population::hourChange(float hour) {
     }
     lastHour=h;
 }
+void Population::supply(int zone,float now) {
+    auto& store=shops[zone];
+    const int units=std::min(40-store.stock,16);
+    if (!units) return;
+    store.stock+=units; dirty=true;
+    ++stats.deliveries;
+    bus.send({Change::Supply,uint32_t(zone),uint32_t(units),now});
+}
 bool Population::buy(int id,int zone,float now) {
     auto& store=shops[zone];
     auto& h=history[id];
@@ -47,6 +99,9 @@ bool Population::buy(int id,int zone,float now) {
     if (success) {
         --store.stock; store.sales=std::min(1000000000,store.sales+1); h.cash-=price;
         h.feeling=std::min(8,h.feeling+2);
+        h.life.pantry=std::min(12,h.life.pantry+3);
+        h.life.lastPlace=zone;
+        h.life.stress=std::max(0,h.life.stress-1);
     } else {
         store.missed=std::min(1000000000,store.missed+1); h.feeling=std::max(-8,h.feeling-2);
     }
@@ -64,37 +119,37 @@ void Population::spread(int from,int to,float now) {
     dirty=true;
 }
 void Population::advance(float hour,float fair) {
-    hourChange(hour);
+    stats.background=0;
+    if (!std::isfinite(hour) || !std::isfinite(fair)) return;
+    if (!cursor) observe(hour);
+    hourChange(float((minute/60)%24));
     // Stratified ids avoid downtown/outer district bias. Workers only
     // write separate scratch entries. Commit in identity order on the host.
-    const int n=std::min(1024,stats.population-cursor);
+    const int n=std::min(1024-256*budget.tier,stats.population-cursor);
     if (!n) return;
     // Use one stable time and weather sample per sweep, even across frames.
     if (!cursor) {
-        const int minute=int(hour*60), sky=int(fair*50), temperature=int(cold*50);
-        if (minute==sampleMinute && sky==sampleFair && temperature==sampleCold) return;
-        sampleMinute=minute; sampleFair=sky; sampleCold=temperature;
+        const int minuteOfDay=std::clamp(int(hour*60),0,1439), sky=int(fair*10), temperature=int(cold*10);
+        if (minuteOfDay/10==sampleMinute/10 && sweep>=0 && minute-sweep<1440 &&
+            sky==sampleFair && temperature==sampleCold) return;
+        sweep=minute; sampleMinute=minuteOfDay; sampleFair=sky; sampleCold=temperature;
     }
+    stats.background=n;
     std::array<Routine,1024> scratch;
     auto work=[&](int lo,int hi){
-        for (int i=lo;i<hi;++i) scratch[i]=schedule(key(cursor+i),sampleMinute/60.f,sampleFair/50.f,sampleCold/50.f).routine;
+        for (int i=lo;i<hi;++i) scratch[i]=schedule(timetable(cursor+i),sampleMinute/60.f,sampleFair/10.f,sampleCold/10.f).routine;
     };
     if (parallel && n>=512) parallel(n,256,work); else work(0,n);
     for(int i=0;i<n;++i) {
         const int id=cursor+i;
+        settle(id,sweep);
         auto& old=routine[id];
+        if (tower && unit(id)>=0 &&
+            sampleMinute>=17*60+int(key(id)%300)) scratch[i]=Routine::Home;
         if (old==scratch[i]) continue;
-        auto& h=history[id];
-        if (scratch[i]==Routine::Work && !h.worked) {
-            h.worked=true; h.cash=std::min(150,h.cash+12); dirty=true;
-        }
-        if (scratch[i]==Routine::Home && h.worked) { h.worked=false; dirty=true; }
-        if (h.feeling || h.news) {
-            h.feeling+=(h.feeling<0)-(h.feeling>0);
-            h.news+=(h.news<0)-(h.news>0);
-            dirty=true;
-        }
-        if (tower && id>=1024 && id<1024+kFlats)
+        if (tower && !homes.empty() && unit(id)>=0)
+            inside[unit(id)]+=int(scratch[i]==Routine::Home)-int(old==Routine::Home);
+        else if (tower && homes.empty() && id>=1024 && id<1024+kFlats)
             stats.residentsHome+=int(scratch[i]==Routine::Home)-int(old==Routine::Home);
         --stats.routines[int(old)];
         ++stats.routines[int(scratch[i])];
@@ -154,6 +209,18 @@ void Population::reputation(int id,int change,float now) {
     dirty=true;
     bus.send({change>0?Change::Welcome:Change::Crowded,uint32_t(id),0,now});
 }
+void Director::hear(const Signal& s) {
+    if (s.what==Change::Supply) { market=int(s.who); expires=s.time+180.f; }
+    if (s.what==Change::Finish && event==Event::Market) {
+        nextSite=zone;
+        expires=s.time+120.f;
+    }
+}
+void Director::route(int alternative,float now) {
+    if (now>expires) { market=nextSite=-1; }
+    if (phase==Phase::Quiet && now>=until && nextSite>=0 && alternative>=0 &&
+        alternative!=nextSite) nextSite=alternative;
+}
 void Director::tick(float now,float hour,float fair,float cold,int site,bool shopping,bool reunion,Bus& bus) {
     if (now<until) return;
     if (phase==Phase::Quiet) {
@@ -162,7 +229,16 @@ void Director::tick(float now,float hour,float fair,float cold,int site,bool sho
         event=fair<.4f ? Event::Shelter : cold>.6f ? Event::Winter :
               reunion ? Event::Reunion : hour>=17 && hour<21 ? Event::Sunset :
               shopping ? Event::Market : sequence%2 ? Event::Coffee : Event::Walk;
-        if (event==previous && event!=Event::Shelter && event!=Event::Winter)
+        festival=false;
+        const bool supplied=market==site && now<=expires;
+        if (fair>=.4f && cold<=.6f && now<=expires) {
+            if (market==site) { event=Event::Market; market=-1; }
+            else if (nextSite==site && site!=lastZone) {
+                festival=true; event=Event::Sunset; nextSite=-1;
+                bus.send({Change::Performance,uint32_t(zone),sequence,now});
+            }
+        }
+        if (!supplied && !festival && event==previous && event!=Event::Shelter && event!=Event::Winter)
             event=event==Event::Walk ? Event::Coffee : Event::Walk;
         previous=event; lastZone=zone;
         phase=Phase::Invite; until=now+14.f;
@@ -173,19 +249,25 @@ void Director::tick(float now,float hour,float fair,float cold,int site,bool sho
     } else if (phase==Phase::Active) {
         phase=Phase::Disperse; until=now+9.f;
         bus.send({Change::Finish,uint32_t(zone),sequence,now});
-    } else { phase=Phase::Quiet; event=Event::None; zone=-1; until=now+18.f+32.f*std::clamp(pressure,0.f,1.f); }
+    } else { phase=Phase::Quiet; festival=false; event=Event::None; zone=-1; until=now+18.f+32.f*std::clamp(pressure,0.f,1.f); }
 }
 // Sparse records, world seed and count checked before replacing live state.
 std::string Population::encode() const {
     std::ostringstream s;
-    s<<"town3 "<<seed<<' '<<history.size()<<'\n';
+    s<<"town5 "<<seed<<' '<<history.size()<<'\n';
     s<<shops.size()<<' '<<lastHour<<'\n';
     for (const auto& shop:shops) s<<shop.stock<<' '<<shop.sales<<' '<<shop.missed<<'\n';
+    community.write(s);
+    s<<minute<<'\n';
     for (size_t i=0;i<history.size();++i) {
         const auto& h=history[i];
-        if (h.meetings || h.standing || h.favourite || h.contact || h.resolved || h.cash!=35 || h.feeling || h.news || h.affinity || h.worked)
+        if (h.meetings || h.standing || h.favourite || h.contact || h.resolved || h.cash!=35 || h.feeling || h.news || h.affinity || h.worked || h.life.through>=0 || h.life.pantry!=6 || h.life.stress || h.life.lastPlace>=0) {
             s<<i<<' '<<h.friend_id<<' '<<h.meetings<<' '<<int(h.standing)<<' '<<int(h.favourite)<<' '<<int(h.pending)<<' '<<h.contact<<' '<<h.resolved
-             <<' '<<h.cash<<' '<<h.feeling<<' '<<h.news<<' '<<h.affinity<<' '<<h.worked<<'\n';
+             <<' '<<h.cash<<' '<<h.feeling<<' '<<h.news<<' '<<h.affinity<<' '<<h.worked;
+            const auto& l=h.life;
+            s<<' '<<l.through<<' '<<l.lastMeal<<' '<<l.meals<<' '<<l.missed<<' '<<l.shifts<<' '<<l.groceries
+             <<' '<<l.pantry<<' '<<l.stress<<' '<<l.lastPlace<<' '<<l.lastGathering<<' '<<l.companion<<' '<<l.paidDay<<' '<<l.table<<'\n';
+        }
     }
     s<<"end\n";
     return s.str();
@@ -194,8 +276,8 @@ bool Population::restore(const std::string& data) {
     std::istringstream s(data);
     std::string tag;
     uint32_t world; int n;
-    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3") || world!=seed || n!=stats.population) return false;
-    const bool economy=tag=="town3", extended=economy || tag=="town2";
+    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
+    const bool daily=tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
     int hour=-1;
     std::vector<Shop> stores(districts);
     if (economy) {
@@ -208,6 +290,10 @@ bool Population::restore(const std::string& data) {
             if (i<districts) stores[i]=store;
         }
     }
+    Community saved;
+    if (social && !saved.read(s,n)) return false;
+    int savedMinute=-1;
+    if (daily && (!(s>>savedMinute) || savedMinute< -1 || savedMinute>1000000000)) return false;
     std::vector<History> next(n);
     int last=-1;
     for (;;) {
@@ -230,12 +316,26 @@ bool Population::restore(const std::string& data) {
                 h.cash<0 || h.cash>150 || h.feeling< -8 || h.feeling>8 ||
                 h.news< -3 || h.news>3 || h.affinity< -4 || h.affinity>4) return false;
         }
+        if (daily) {
+            auto& l=next[id].life;
+            if (!(s>>l.through>>l.lastMeal>>l.meals>>l.missed>>l.shifts>>l.groceries>>l.pantry>>l.stress
+                  >>l.lastPlace>>l.lastGathering>>l.companion>>l.paidDay>>l.table) || l.table< -1 || l.table>l.through ||
+                l.through< -1 || l.through>savedMinute || l.lastMeal< -1 || l.lastMeal>l.through ||
+                l.meals<0 || l.meals>3*(l.through/1440+1) || l.missed<0 || l.missed>3*(l.through/1440+1) ||
+                l.shifts<0 || l.shifts>l.through/1440+1 || l.groceries<0 || l.groceries>l.through/1440+1 ||
+                l.pantry<0 || l.pantry>12 || l.stress<0 || l.stress>10 || l.lastPlace< -1 || l.lastPlace>255 ||
+                l.lastGathering< -1 || l.lastGathering>l.through || l.companion<0 || l.companion>n ||
+                l.companion==id+1 || l.paidDay< -1 || l.paidDay>l.through/1440) return false;
+        }
         last=id;
     }
     if (!(s>>tag) || tag!="end" || !(s>>std::ws).eof()) return false;
     for (int i=0;i<n;++i) if (const auto other=next[i].contact)
         if (next[other-1].contact!=uint32_t(i+1) || next[other-1].pending!=next[i].pending) return false;
+    saved.custom.swap(community.custom);
+    community=std::move(saved);
     shops.swap(stores); lastHour=hour;
+    minute=savedMinute; cursor=0; sampleMinute=sweep=-1;
     history.swap(next); dirty=false; return true;
 }
 }

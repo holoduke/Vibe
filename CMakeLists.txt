@@ -467,7 +467,10 @@ add_library(vibe_core STATIC
     src/engine/race_track.cpp
     src/engine/track_dress.cpp
     src/npc/npc.cpp
+    src/npc/community.cpp
     src/npc/town.cpp
+    src/npc/daily_life.cpp
+    src/npc/housing.cpp
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
     src/npc/npc_beach.cpp

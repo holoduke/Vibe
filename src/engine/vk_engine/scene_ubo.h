@@ -386,6 +386,8 @@ struct SceneUBO {
     glm::vec4 height_origin; // xy = lower corner, z = patch reach, w = water grid enabled
     glm::vec4 height_ranges[171];
     glm::vec4 render_budget;
+    glm::vec4 tower_info; // centre xz, animation seconds, mean brightness (-1 disabled)
+    glm::uvec4 tower_rooms[17];
     glm::vec4  layout_end;       // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 

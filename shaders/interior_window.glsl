@@ -96,6 +96,22 @@ bool  iw_in(vec2 q, vec2 lo, vec2 hi) { return all(greaterThanEqual(q, lo)) && a
 
 // P: the pixel's place on the pane (world). Ng: the pane's outward normal. uv: as above.
 // night: 0 day .. 1 night. Returns the light that comes off the pane toward the eye (HDR).
+bool iw_tower(vec3 p) {
+    vec2 delta=p.xz-scene.tower_info.xy;
+    return scene.tower_info.w>=0.0 && dot(delta,delta)<39.0*39.0;
+}
+vec3 iw_far_room(float night, vec3 n, vec3 p) {
+    float gain=iw_tower(p)?mix(1.0,min(1.35,scene.tower_info.w*2.7),night):1.0;
+    return interior_window_room_mean(night,n)*gain;
+}
+// Distance between a view ray and a limb in room metres.
+float iw_limb(vec3 p,vec3 ray,vec3 a,vec3 b,float radius) {
+    vec3 v=b-a, w=p-a;
+    vec3 across=v-ray*dot(ray,v);
+    float h=clamp(dot(w,across)/max(1e-5,dot(across,across)),0.0,1.0);
+    vec3 d=w-v*h;
+    return length(d-ray*dot(d,ray))-radius;
+}
 vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     const vec3 kRoom = vec3(5.4, 4.0, 6.0);                  // width, height, depth, metres
     vec2  id = floor(uv);
@@ -117,7 +133,14 @@ vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     float h0 = iw_hash(id), h1 = iw_hash(id + 17.3), h2 = iw_hash(id + 41.9), h3 = iw_hash(id * 1.7 + 5.1);
     float h4 = iw_hash(id + vec2(3.7, 91.1)), h5 = iw_hash(id * 2.3 + 11.7);
     // what the room is: offices on floors 3..14 (and one floor in five above), flats over them
-    bool  is_flat = id.y >= 15.0 && iw_hash(vec2(id.y, 7.7)) > 0.2;
+    bool tenant=iw_tower(P) && id.y>=3.0 && id.y<72.0 && id.y!=33.0;
+    float power=0.0;
+    if (tenant) {
+        int row=int(id.y)-3-int(id.y>33.0);
+        uint mask=scene.tower_rooms[row/4][row%4];
+        power=float((mask>>uint(int(id.x)&28))&15u)/15.0;
+    }
+    bool is_flat=tenant || (id.y>=15.0 && iw_hash(vec2(id.y,7.7))>0.2);
     int   kind = is_flat ? (h4 < 0.45 ? 0 : (h4 < 0.75 ? 1 : 2)) : 3;          // 0 living, 1 bedroom, 2 kitchen-diner, 3 office
     vec3  wall_c = is_flat ? mix(vec3(0.80, 0.77, 0.71), mix(vec3(0.60, 0.65, 0.68), vec3(0.78, 0.64, 0.50), h1), 0.55 * h0)
                         : mix(vec3(0.66, 0.66, 0.64), vec3(0.56, 0.60, 0.64), h1);
@@ -247,6 +270,7 @@ vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
 
     // HOW THE ROOM IS LIT
     float lit_night = step(h0, is_flat ? 0.34 : 0.22);                                         // a third of the flats, a fifth of the offices
+    if (tenant) lit_night=power*(h0<.53?1.0:.085);
     vec3  tone = kind == 3 ? mix(vec3(0.95, 0.95, 0.92), vec3(0.80, 0.90, 1.0), step(0.5, h1)) : mix(vec3(1.0, 0.82, 0.60), vec3(1.0, 0.90, 0.76), h2);
     float level = mix(0.45, 1.0, h2);                                                       // dimmed .. bright
     vec3  day_light = iw_day_light(Ng);                                                    // (the sun's share by the face: above)
@@ -256,9 +280,37 @@ vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     float pool = kind == 3 ? 0.75 : 0.16 + 1.1 / (1.0 + 0.30 * dot(dl, dl));               // (a flat's lamp lights a pool; an office's panels evenly)
     vec3  room_night = lit_night * (col * tone * level * 0.55 * pool + lamp * tone * level * 1.9);
     // (a dark living room where the TV is on: its blue light on what faces it)
-    if (kind == 0 && lit_night < 0.5 && h1 < 0.18) room_night += col * vec3(0.18, 0.26, 0.48) * 0.35 / (1.0 + 0.25 * dot((sp - vec3(0.5, 0.29, 1.0)) * kRoom, (sp - vec3(0.5, 0.29, 1.0)) * kRoom))
+    if (!tenant && kind == 0 && lit_night < 0.5 && h1 < 0.18) room_night += col * vec3(0.18, 0.26, 0.48) * 0.35 / (1.0 + 0.25 * dot((sp - vec3(0.5, 0.29, 1.0)) * kRoom, (sp - vec3(0.5, 0.29, 1.0)) * kRoom))
                                                               + (t == tz && tbest == t && iw_in(hit.xy, vec2(0.36, 0.20), vec2(0.64, 0.38)) ? vec3(0.25, 0.35, 0.60) * 0.8 : vec3(0.0));
     vec3  room = mix(room_day, room_night, night);
+
+    // A single walking figure per apartment at most. Reject distant
+    // panes and rays blocked by furniture before evaluating the limbs.
+    float eyeDist=distance(P,scene.camera_pos.xyz);
+    if (tenant && power>.1 && eyeDist<150.0 && int(id.x)%4==int(id.y)%4) {
+        float cycle=fract(scene.tower_info.z/28.0+h1);
+        float walk=smoothstep(.0,.25,cycle)-smoothstep(.48,.73,cycle);
+        vec3 hip=vec3(.85+3.75*walk,.93,1.65+.6*h2);
+        float reach=hip.z/6.0/rd.z;
+        vec3 sampleP=(ro+rd*reach)*kRoom;
+        if (reach<tbest && distance(sampleP,hip)<1.1) {
+            vec3 ray=normalize(rd*kRoom);
+            float stride=sin(8.0*scene.tower_info.z+h1*6.28)*4.0*walk*(1.0-walk);
+            hip.y+=.04*abs(stride);
+            vec3 neck=hip+vec3(.025,.56,0);
+            float body=min(iw_limb(sampleP,ray,hip,neck,.178),
+                           iw_limb(sampleP,ray,neck+vec3(0,.15,0),neck+vec3(0,.21,0),.118));
+            for (int j=-1;j<=1;j+=2) {
+                float s=float(j);
+                body=min(body,iw_limb(sampleP,ray,hip+vec3(0,0,s*.09),
+                         hip+vec3(s*stride*.35,-.90,s*.10),.083));
+                body=min(body,iw_limb(sampleP,ray,neck+vec3(0,-.05,s*.19),
+                         hip+vec3(-s*stride*.26,-.13,s*.23),.064));
+            }
+            float aa=max(.012,eyeDist*.00085);
+            room*=1.0-.89*(1.0-smoothstep(-aa,aa,body))*smoothstep(.1,.45,power)*(1.0-smoothstep(85.,150.,eyeDist));
+        }
+    }
 
     // CURTAINS, SHEERS, BLINDS: in front, in the pane's own terms
     vec3  lit_by = mix(day_light * 0.30, lit_night * tone * level * 0.8, night);           // (what lights a curtain: the day from outside, the room's lamp from behind)
@@ -278,7 +330,7 @@ vec3 interior_window(vec3 P, vec3 Ng, vec2 uv, float night) {
     // transparent"). There the room fades to its average (interior_window_room_mean), as a texture's
     // smaller mips would. (The far card of the tower, part_imp.frag, shows the same average.)
     float far_k = smoothstep(0.12, 0.5, max(fwidth(uv.x) * 0.5, fwidth(uv.y)));      // (all of it once a storey is two pixels or less)
-    room = mix(room, interior_window_room_mean(night, Ng), far_k);
+    room = mix(room, iw_far_room(night, Ng, P), far_k);
 
     // the glass over it: tinted, a mirror of the surroundings by the angle, the sun's glint where it
     // mirrors the sun (from afar a glint is one pane in a pixel: a sparkle, not a reflection - gone

@@ -295,3 +295,22 @@ TEST_CASE("A pedestrian crossing the doorway gets a head start, a passer-by does
     d.flags|=kLocked;
     CHECK_FALSE(approaching(d,at,{0,0,-2.5f}));
 }
+
+TEST_CASE("Manual door grip follows a moving swing leaf and releases before full travel", "[door][town]") {
+    Def d;
+    d.flags=kNpcOpens;
+    State s;
+    s.want=1;
+    s.by_npc=1;
+    glm::vec3 first, next;
+    REQUIRE(handle_target(d,s,first));
+    s.open=.5f;
+    REQUIRE(handle_target(d,s,next));
+    CHECK(glm::distance(first,next)>.25f);
+    CHECK(next.y==Approx(1.02f));
+    s.open=.9f;
+    CHECK_FALSE(handle_target(d,s,next));
+    s.open=.1f;
+    d.flags|=kAuto;
+    CHECK_FALSE(handle_target(d,s,next));
+}

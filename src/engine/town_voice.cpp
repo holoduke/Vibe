@@ -2,6 +2,7 @@
 #include "engine/world_sound.h"
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include "game/dialog.h"
 #include <array>
 #include <chrono>
@@ -33,7 +34,11 @@ static constexpr const char* lines[]{
     "I was waiting here.", "Sorry, I thought this was the other line.",
     "About earlier, I overreacted.", "It's all right. We both had a long day.",
     "Do you know the way to the castle?", "Follow the river upstream.",
-    "I found it. Thanks for your help!", "I'm glad you made it.", "Oops, sorry!"
+    "I found it. Thanks for your help!", "I'm glad you made it.", "Oops, sorry!",
+    "They ran out before I got there.", "Try again after the delivery.",
+    "They had some left at the counter.", "I'll check before I head home.",
+    "Can you hear the music?", "Let's go see who's playing.",
+    "Back at our usual spot!", "I saved you a place."
 };
 const char* text(int id) { return id>0 && id<int(std::size(lines)) ? lines[id] : ""; }
 
@@ -107,6 +112,51 @@ struct Channel {
     }
 };
 }
+// A whistled eight-bar phrase and a handclap on the off beats. The
+// audio thread owns the cursor until stream_stop completes.
+struct StreetMusic {
+    uint32_t cursor=0,handle=0;
+    static constexpr int eighth=6300; // 105 bpm at 22050 Hz
+    static size_t read(void* data,float* out,size_t count) {
+        auto& self=*static_cast<StreetMusic*>(data);
+        constexpr float notes[]={523.25f,659.26f,783.99f,880.f,987.77f,1046.50f};
+        constexpr int melody[]={0,1,2,-1,1,3,2,-1,1,0,-1,1,2,-1,1,-1,
+                                2,3,4,3,2,-1,1,0,1,2,-1,3,2,1,0,-1};
+        for (size_t i=0;i<count;++i) {
+            uint32_t index=self.cursor++;
+            const unsigned note=index/eighth%64;
+            const int key=melody[note%32];
+            const float t=float(index%eighth)/eighth;
+            float v=0;
+            if (key>=0) {
+                const float freq=notes[key]*(note>=32 ? .890899f : 1.f);
+                const float phase=6.283185f*freq*t*(2.f/7.f)+.17f*std::sin(10.f*t);
+                v=.22f*std::sin(phase)*std::min(1.f,t*14.f)*std::min(1.f,(1.f-t)*6.f);
+            }
+            if (note%4==2 && t<.24f) {
+                uint32_t h=index*747796405u+2891336453u;
+                h=(h^(h>>16))*277803737u;
+                v+=.48f*(float(h>>24)/127.5f-1.f)*std::exp(-20.f*t);
+            }
+            out[i]=v;
+        }
+        return count;
+    }
+};
+void performance(WorldSound* sound,glm::vec3 source,float seconds) {
+    static StreetMusic music;
+    if (!sound) { music.handle=0; return; }
+    if (seconds<0) {
+        if (music.handle) sound->stream_stop(music.handle);
+        music.handle=0; return;
+    }
+    if (!music.handle) {
+        music.cursor=uint32_t(seconds*rate);
+        music.handle=sound->stream_start("street music",StreetMusic::read,&music,rate,{3.f,12000.f,24.f});
+    }
+    if (music.handle) sound->stream_update(music.handle,source,glm::vec3(0),.55f);
+}
+
 static Channel channel;
 glm::vec2 mouth(int line,unsigned resident,float phase) {
     if (line<=0 || line>=int(std::size(lines))) return {};

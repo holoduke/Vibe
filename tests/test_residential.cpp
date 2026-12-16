@@ -137,7 +137,7 @@ TEST_CASE("resi: the quarter's plots as the model has them - on the terrace, apa
     INFO(err);
     REQUIRE(place_package::parse(text, pk, &err));
     REQUIRE(pk.id == "shoreside");
-    REQUIRE(pk.designs.size() == 5);
+    REQUIRE(pk.designs.size() == 6);
     REQUIRE(pk.colour_sets == 4);
     std::vector<resi::Plot> plots;
     for (const place_package::Plot& q : pk.plots) {
@@ -155,18 +155,18 @@ TEST_CASE("resi: the quarter's plots as the model has them - on the terrace, apa
         if (std::sscanf(line.c_str(), "pad %f %f %f %f %f %f", &r.x0, &r.z0, &r.x1, &r.z1, &h0, &h1) == 6 && h0 < 0.1f) pads.push_back(r);      // (the asphalt: the pavements are 0.2 up)
     }
     REQUIRE(plots.size() >= 14);
-    REQUIRE(plots.size() <= 24);
+    REQUIRE(plots.size() == 26);
     REQUIRE_FALSE(pads.empty());
     // a plot: 18 m along the street, 22 m deep behind its front edge (make_shoreside.py), in the quarter's frame
     auto box = [](const resi::Plot& p, glm::vec3& lo, glm::vec3& hi) {
         resi::Plot q = p; q.mirror = false;
         resi::box_to_site(q, glm::vec3(-9.0f, 0.0f, -22.0f), glm::vec3(9.0f, 0.0f, 0.0f), lo, hi);
     };
-    bool designs[5] = {};
+    bool designs[6] = {};
     for (size_t i = 0; i < plots.size(); ++i) {
         glm::vec3 lo, hi;
         box(plots[i], lo, hi);
-        REQUIRE(plots[i].design >= 'a'); REQUIRE(plots[i].design <= 'e');
+        REQUIRE(plots[i].design >= 'a'); REQUIRE(plots[i].design <= 'f');
         designs[plots[i].design - 'a'] = true;
         // inside the terrace's rectangle
         REQUIRE(resi::kOriginX + lo.x >= resi::kBox[0] - 0.01f); REQUIRE(resi::kOriginX + hi.x <= resi::kBox[2] + 0.01f);
@@ -237,7 +237,7 @@ ResiTour resi_tour(char design, bool mirror) {
 }  // namespace
 
 TEST_CASE("resi: a player walks every design - in at the front door, every room, up the stairs, down and out", "[resi][walk]") {
-    for (char d = 'a'; d <= 'e'; ++d)
+    for (char d = 'a'; d <= 'f'; ++d)
         for (int mirror = 0; mirror < 2; ++mirror) {
             const ResiTour T = resi_tour(d, mirror != 0);
             INFO("house_" << d << (mirror ? " mirrored" : ""));
@@ -245,7 +245,15 @@ TEST_CASE("resi: a player walks every design - in at the front door, every room,
             REQUIRE(T.cols.size() > 40);
             bool upstairs = false;
             for (const glm::vec4& p : T.pts) upstairs = upstairs || p.y > 2.5f;
-            REQUIRE(upstairs == (d == 'b' || d == 'c' || d == 'e'));       // (the two-storey designs' tours go up)
+            REQUIRE(upstairs == (d == 'b' || d == 'c' || d == 'e' || d == 'f'));
+            if (d=='f') for (int level=0;level<5;++level) {
+                for (float side:{-1.f,1.f}) {
+                    bool visited=false;
+                    for (auto point:T.pts) if (point.x*side>2.f && std::abs(point.y-(.32f+2.9f*level))<.05f)
+                        visited=true;
+                    REQUIRE(visited);
+                }
+            }
             game::Player P;
             const float half = game::Player::kHalfExtents.y, dt = 1.0f / 60.0f;
             P.position = glm::vec3(T.pts[0]) + glm::vec3(0.0f, half + 0.3f, 0.0f);

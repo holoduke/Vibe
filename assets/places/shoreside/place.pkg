@@ -14,13 +14,14 @@ nav shoreside.nav
 # designs; its paving is fitted at the road join by the gate.
 stream main street.mesh read 3200 free 3800 joins
 
-# FIVE DESIGNS, each one plot of 18 x 22 m in its own frame: the model (sets s shell, p props, l1 plain walls, l2 a
+# SIX DESIGNS, each one plot of 18 x 22 m in its own frame: the model (sets s shell, p props, l1 plain walls, l2 a
 # box under its roof), its rooms (set i, a file of their own), its sidecar, its doors.
 design a model house_a.mesh col house_a.col rooms house_a_in.mesh doors house_a.doors
 design b model house_b.mesh col house_b.col rooms house_b_in.mesh doors house_b.doors
 design c model house_c.mesh col house_c.col rooms house_c_in.mesh doors house_c.doors
 design d model house_d.mesh col house_d.col rooms house_d_in.mesh doors house_d.doors
 design e model house_e.mesh col house_e.col rooms house_e_in.mesh doors house_e.doors
+design f model house_f.mesh col house_f.col rooms house_f_in.mesh doors house_f.doors
 
 # What is drawn of ONE house, by the distance to its plot: the shell within 75 m, its bins / mailbox / patio within
 # 110 m, its rooms within 28 m of its roofs (their files read within 170 m of the quarter); plain walls with window
@@ -56,6 +57,15 @@ plot b 0 2 2 0.000 0.000 38.000 28
 plot d 1 1 2 18.000 0.000 38.000 30
 plot a 0 0 2 -11.000 0.000 -28.000 32
 plot c 1 0 2 11.000 0.000 -28.000 34
+plot f 0 3 0 -45.000 0.000 -103.000 37
+plot d 0 2 0 -27.000 0.000 -103.000 39
+plot f 1 1 0 -9.000 0.000 -103.000 41
+plot a 0 1 0 9.000 0.000 -103.000 43
+plot f 1 0 0 27.000 0.000 -103.000 45
+plot a 0 3 2 -45.000 0.000 -93.000 46
+plot d 0 2 2 -27.000 0.000 -93.000 48
+plot d 1 2 2 -9.000 0.000 -93.000 50
+plot a 0 1 2 9.000 0.000 -93.000 52
 
 # THE FOUR COLOUR SETS: what a house's own colour is of each material that differs (the roofs: clay tiles - slot 13 -
 # or slate: the concrete's grain, dark blue-grey).

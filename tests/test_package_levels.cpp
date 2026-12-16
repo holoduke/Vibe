@@ -514,14 +514,14 @@ TEST_CASE("plots: the manifest's designs, plots, colour sets, and what is refuse
     CHECK_FALSE(parses("stream main street.mesh read 900 free 1100\nlevel near draw main:s\nparked take 0.2 0.5 with main within 80 70\n"));
 }
 
-TEST_CASE("plots: Shoreside's package - five designs on seventeen plots, each design's files there, a bay on every drive", "[package][plots]") {
+TEST_CASE("plots: Shoreside's package - six designs on twenty-six plots, each design's files there, a bay on every drive", "[package][plots]") {
     const std::string dir = VIBE_SOURCE_DIR "/assets/places/shoreside";
     place_package::Package p;
     std::string err;
     INFO(err);
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
-    REQUIRE(p.designs.size() == 5);
-    REQUIRE(p.plots.size() == 17);
+    REQUIRE(p.designs.size() == 6);
+    REQUIRE(p.plots.size() == 26);
     REQUIRE(p.plot_rules.on);
     REQUIRE(p.parked.on);
     bool mirrored = false;

@@ -1264,6 +1264,26 @@ TEST_CASE("npc: commuters drive to work, park, go in, come out and drive home", 
         CHECK(w.town_stats().indoors>=npc::town::kFlats);
         CHECK(w.sane());
     }
+    SECTION("delivery drivers reach the shops and hand over stock") {
+        const glm::vec3 at(900,0,0);
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+        S.residential_tower=true;
+        S.work_share={0.f,1.f};
+        for (size_t i=2;i<S.bays.size();++i) S.bays[i].work=1;
+        REQUIRE(w.set_commute(S,18));
+        w.populate(3);
+        w.set_eyes({at+glm::vec3(0,1.7f,-30)});
+        bool package=false;
+        for (int i=0;i<1800 && !w.town_stats().deliveries;++i) {
+            run(w,1.f);
+            for (const auto& v:w.state()) if (v.id>=npc::kMaxAgents && !v.hidden &&
+                v.kind==npc::Kind::Person && v.item==uint8_t(npc::Item::Box)) package=true;
+        }
+        CHECK(package);
+        CHECK(w.town_stats().sales>0);
+        CHECK(w.town_stats().deliveries>0);
+        CHECK(w.sane());
+    }
     SECTION("the original office run") {
         REQUIRE(w.set_commute(S, 24));
         { std::vector<glm::vec4> rt; REQUIRE(w.commute_route("site-turn:inpark", rt)); }      // (the left turn in from the far lane is joined at both ends)
@@ -2523,7 +2543,8 @@ TEST_CASE("town: shoppers meet, take turns speaking and join queues", "[npc][tow
         run(w,1.f);
         timings.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
         const auto stats=w.town_stats();
-        REQUIRE(stats.checks<=24);
+        REQUIRE(stats.checks<=stats.budget);
+        REQUIRE(stats.budget<=24);
         groups=std::max(groups,stats.groups);
         stories+=stats.stories;
         event|=stats.phase==npc::town::Phase::Active;
@@ -2594,4 +2615,150 @@ TEST_CASE("town: the lobby walk reaches lift B on solid ground past reception", 
         }
         previous=point;
     }
+}
+
+#include "npc/nav_query.h"
+#include <map>
+#include <filesystem>
+TEST_CASE("town: a conversation binds the resident, never just the recycled slot","[town]") {
+    struct OpenFloor : npc::NavQuery {
+        uint32_t request_path(glm::vec3,glm::vec3,float) override { return 1; }
+        bool path_ready(uint32_t,std::vector<glm::vec3>& out) override { out.clear(); return true; }
+        bool raycast_walkable(glm::vec3,glm::vec3) override { return true; }
+        bool line_clear(glm::vec3,glm::vec3) override { return true; }
+        void cover_candidates(glm::vec3,float,std::vector<npc::CoverPoint>&) override {}
+    } nav;
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",at));
+    w.populate(7);
+    w.set_eyes({at+glm::vec3(0,1.7f,-30)});
+    run(w,1.f);
+    using I=npc::town::Interaction;
+    for (const auto v:w.state()) {
+        const int id=int(v.civic.resident);
+        if (!id || w.contact(v.id,id).person.name.empty() || v.pose==npc::Pose::Sit) continue;
+        w.local_player(v.pos+glm::vec3(0,0,1),false,false);
+        REQUIRE(w.hold(v.id,true,v.pos+glm::vec3(0,1,1)));
+        REQUIRE_FALSE(w.interact(v.id,id+1,I::Hello));
+        REQUIRE(w.interact(v.id,id,I::Hello));
+        REQUIRE(w.interact(v.id,id,I::Chat));
+        REQUIRE(w.interact(v.id,id,I::Invite));
+        REQUIRE(w.hold(v.id,false));
+        run(w,2.f);
+        CHECK(w.contact(v.id,id).following);
+        CHECK(w.contact(v.id,id).bond.meetings==3);
+        w.set_nav(&nav);
+        REQUIRE(w.nav_site(VIBE_SOURCE_DIR "/assets/places/mall/mall.nav",true));
+        const auto destination=v.pos+glm::vec3(5,0,0);
+        w.local_player(destination,false,false);
+        run(w,5.f);
+        const auto arrived=w.state()[v.id].pos;
+        CHECK(glm::distance(arrived,destination)<3.f);
+        CHECK(glm::distance(arrived,destination)>.6f);
+        std::vector<npc::View> shown;
+        w.views(shown);
+        glm::mat4 hip(1);
+        hip[3]=glm::vec4(arrived+glm::vec3(1,.75f,0),1);
+        w.companion_ride(&hip,shown);
+        CHECK(shown[v.id].style!=npc::kStyleRider);
+        w.local_player(arrived,true,true);
+        w.companion_ride(&hip,shown);
+        REQUIRE(shown[v.id].style==npc::kStyleRider);
+        run(w,.5f);
+        w.views(shown);
+        hip[3].x+=2;
+        w.companion_ride(&hip,shown);
+        CHECK_FALSE(shown[v.id].hidden);
+        CHECK(shown[v.id].pos==glm::vec3(hip[3]));
+        w.local_player(arrived,false,false);
+        w.companion_ride(nullptr,shown);
+        REQUIRE(w.interact(v.id,id,I::Leave));
+        CHECK_FALSE(w.contact(v.id,id).following);
+        return;
+    }
+    FAIL("No residents available");
+}
+
+TEST_CASE("town: each resident fits a real home and the three blocks have thirty separate addresses","[town][housing]") {
+    using namespace npc::town;
+    auto h=read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    REQUIRE(h.houses.size()==53);
+    REQUIRE(h.beds()==137);
+    Population p;
+    p.init(17,h.target(),4);
+    h.shoreZone=2;
+    p.housing=h;
+    p.tower=true;
+    for (int i=0;i<90;i+=3)
+        for (int j=0;j<3;++j) p.parties[i+j]={i,i+2,Group::Family};
+    p.assign_homes({107,108,109});
+    std::map<int,int> occupancy;
+    for (int i=0;i<p.stats.population;++i) {
+        REQUIRE(p.homes[i]>=0);
+        ++occupancy[p.address(i)];
+        if (p.apartment(i)) CHECK(occupancy[p.address(i)]<=3);
+        if (i<90) CHECK(p.address(i)==p.address(i-i%3));
+    }
+    CHECK(occupancy.size()==597);
+    for (auto home:h.houses) CHECK(occupancy.at(100000+home.number)<=home.beds);
+    CHECK(p.stats.population==1225);
+    CHECK(p.stats.tenants==1088);
+    CHECK(p.stats.capacity==1769);
+    CHECK(p.district(107)==2);
+    npc::World w;
+    w.configure_town("",{},0);
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    w.populate(7);
+    REQUIRE(w.town_stats().population==1225);
+    w.set_time_of_day(6.f);
+    w.set_eyes({at+glm::vec3(0,1.7f,-98)});
+    run(w,1.f);
+    w.set_eyes({glm::vec3(0,1,0)});
+    w.set_time_of_day(14.f);
+    run(w,1.f);
+    CHECK(w.town_stats().meals==2450);
+    CHECK(w.town_stats().tenants==1088);
+    w.set_eyes({at+glm::vec3(0,1.7f,-98)});
+    run(w,1.f);
+    CHECK(w.town_stats().meals==2450);
+}
+
+TEST_CASE("town: excess legacy identities stay archived without losing their savings","[town][housing]") {
+    namespace fs=std::filesystem;
+    const auto path=fs::temp_directory_path()/("vibe-town-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".town");
+    struct Cleanup {
+        fs::path file;
+        ~Cleanup(){ std::error_code ec; fs::remove(file,ec); }
+    } cleanup{path};
+    {
+        std::ofstream out(path);
+        REQUIRE(out.good());
+        out<<"town3 7 10000\n1 12\n10 3 0\n9999 0 0 1 0 0 0 0 111 2 0 0 0\nend\n";
+    }
+    {
+        npc::World w;
+        w.configure_town(path.string(),{},0);
+        REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+        w.set_road(ring_road());
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
+        w.populate(7);
+        w.set_time_of_day(15);
+        run(w,1.f);
+        REQUIRE_FALSE(w.town_stats().save_error);
+        CHECK(w.town_stats().archived==8775);
+        CHECK(w.town_stats().meals==2450);
+    }
+    npc::town::Population saved;
+    saved.init(7,10000,2);
+    std::ifstream input(path);
+    REQUIRE(saved.restore(std::string(std::istreambuf_iterator<char>(input),{})));
+    CHECK(saved.history[9999].cash==111);
+    CHECK(saved.history[9999].life.through==-1);
+    CHECK(saved.history[1224].life.meals==2);
 }

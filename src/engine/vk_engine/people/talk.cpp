@@ -58,6 +58,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/talk.h"
 #include "engine/talk_calm.h"
+#include "game/resident_dialog.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine/state/lights.h"
@@ -400,7 +401,7 @@ static bool talk_head_of(const Bodies& bodies, const People* people, const Bones
 namespace {
 // The talkable person nearest in front of the player (need_look: within the view's cone too). -1: none.
 int talk_find(const std::vector<npc::View>& views, const std::vector<dlg::Dialog>& dialogs, glm::vec3 feet, glm::vec3 eye, glm::vec3 fwd,
-              float reach, bool need_look, int& dialog_out) {
+              float reach, bool need_look, int& dialog_out, bool residents=false) {
     int best = -1; float bd = 1e9f;
     for (size_t i = 0; i < views.size(); ++i) {
         const npc::View& v = views[i];
@@ -409,7 +410,10 @@ int talk_find(const std::vector<npc::View>& views, const std::vector<dlg::Dialog
         if (d > reach || std::abs(v.pos.y - feet.y) > 1.6f) continue;
         int di = -1;
         for (size_t k = 0; k < dialogs.size() && di < 0; ++k) if (is_who(dialogs[k].who, v)) di = int(k);
-        if (di < 0) continue;
+        if (di < 0) {
+            if (!residents || !v.civic.resident || v.id>=npc::kMaxAgents) continue;
+            di=-2;
+        }
         const glm::vec3 head = v.pos + glm::vec3(0.0f, 1.55f, 0.0f);
         const float c = glm::dot(glm::normalize(head - eye), fwd);
         if (need_look && c < kLookCos) continue;
@@ -424,13 +428,19 @@ bool VulkanEngine::talk_use() {
     if (!talk_) talk_ = new TalkState();
     TalkState& T = *talk_;
     if (!T.loaded) talk_load(T);
-    if (talk_active() || T.dialogs.empty() || state_ != State::Playing) return false;
+    if (talk_active() || state_ != State::Playing) return false;
     if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;      // (on a seat: E gets him up - player/seat.cpp)
     int di = -1;
     const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(),
-                             T.test_force ? 8.0f : kReach, !T.test_force, di);      // (the test hook: within 8 m, wherever he looks)
+                             T.test_force ? 8.0f : kReach, !T.test_force, di, !T.test_force && npc_ && !npc_->replica());      // (the test hook: within 8 m, wherever he looks)
     if (vi < 0) return false;
     const npc::View& v = npc_views_[size_t(vi)];
+    T.resident=di==-2 ? int(v.civic.resident) : 0;
+    if (T.resident) {
+        const auto c=npc_->contact(v.id,T.resident);
+        if (c.person.name.empty()) return false;
+        T.resident_dialog=dlg::resident_dialog(c);
+    }
     T.dlg = di; T.who = v.id;
     // ROOM AT THE COUNTER: somebody else standing or sitting within kElbow of the player (a guest on the next stool)
     // would stand in him in the film's shots - he steps aside from them by what is missing, if the way is free.
@@ -454,7 +464,7 @@ bool VulkanEngine::talk_use() {
             break;
         }
     }
-    const dlg::Dialog& D = T.dialogs[size_t(di)];
+    const dlg::Dialog& D = T.resident ? T.resident_dialog : T.dialogs[size_t(di)];
     T.name = D.name; T.role = D.role;
     T.run = dlg::Runner{};
     T.run.start(D, player_cash());
@@ -700,6 +710,7 @@ void VulkanEngine::talk_tick(float dt) {
     const float duck_want = T.run.active() ? 0.62f : 1.0f;
     g_duck += (duck_want - g_duck) * (1.0f - std::exp(-dt / 0.45f));
     g_light.on = false;
+    T.handshake=false;
     T.person = TalkPerson{};
     V().face_on = false;
     V().own_on = false;
@@ -742,6 +753,10 @@ void VulkanEngine::talk_tick(float dt) {
     const glm::vec3 feet_n = v ? v->pos : N - glm::vec3(0.0f, 1.58f, 0.0f);
     // ---- a new line, choice or answer: its shot, its timers
     if (T.run.active() && (T.run.entered != T.seen_entered || T.run.phase != T.seen_phase)) {
+        if (T.resident && npc_ && T.run.entered!=T.seen_entered && T.run.phase==dlg::Phase::Line) {
+            if (const auto action=dlg::resident_action(T.run.at().id))
+                npc_->interact(T.who,T.resident,*action);
+        }
         T.seen_entered = T.run.entered; T.seen_phase = T.run.phase; T.line_t = 0.0f;
         dlg::Shot want = T.shot;
         const dlg::Node& n = T.run.at();
@@ -1104,6 +1119,16 @@ void VulkanEngine::talk_tick(float dt) {
             break; }
         default: break;
         }
+        if (T.resident && v && !v->item && T.run.phase==dlg::Phase::Line &&
+            T.run.at().id=="hello" && lt>.12f && lt<1.12f) {
+            const glm::vec3 feet=player_.position-glm::vec3(0,game::Player::kHalfExtents.y,0);
+            const float distance=glm::distance(feet,v->pos);
+            if (distance>.76f && distance<1.28f && std::abs(feet.y-v->pos.y)<.2f) {
+                T.handshake=tp.reach=true;
+                tp.gesture=0;
+                tp.reach_at=(feet+v->pos)*.5f+glm::vec3(0,1.08f+.032f*std::sin(lt*12.f),0);
+            }
+        }
         if (npc_ && !npc_->replica()) npc_->hold(int(T.who), true, face_to);
     }
     // ---- the player's own face (talk_face_own; face_morph.cpp gives his head a slot while this is on): his line's
@@ -1190,14 +1215,14 @@ void VulkanEngine::talk_hud() {
     ImFont* fb = font_hud_big_ ? font_hud_big_ : fs;
     if (!talk_active()) {
         // ---- the prompt (the doors' and the jukebox's look): within reach and looked at
-        if (T.dialogs.empty() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return;
+        if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return;
         int di = -1;
-        const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di);
+        const int vi = talk_find(npc_views_, T.dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica());
         if (vi < 0) return;
-        voice_prefetch(T.dialogs[size_t(di)], player_build_ >= kBuildMh && people_ && people_->mh_rig[player_build_ - kBuildMh].female);      // (the recordings decoded now, on workers: the first line has them)
+        if (di>=0) voice_prefetch(T.dialogs[size_t(di)], player_build_ >= kBuildMh && people_ && people_->mh_rig[player_build_ - kBuildMh].female);      // (the recordings decoded now, on workers: the first line has them)
         const float y = H * 0.62f;
         const float h = hud::key_prompt(dl, fs, s, W * 0.5f, y, bind_label(Action::Use).c_str(), "TALK");
-        const std::string who = upper(T.dialogs[size_t(di)].name);
+        const std::string who = di<0 ? "RESIDENT" : upper(T.dialogs[size_t(di)].name);
         if (!who.empty()) {
             const float px = 15.0f * s, w = hud::spaced_w(fs, px, who.c_str());
             hud::spaced(dl, fs, px, ImVec2(W * 0.5f - 0.5f * w, y + h + 8.0f * s), hud::kMute, who.c_str());
@@ -1349,9 +1374,9 @@ bool talk_face_own(float* w) { return vibe::talk_face_own_(w); }
 namespace vibe {
 // The [E] TALK prompt shows now (talk_hud's test): player/seat.cpp offers no seat then - a talk takes the key first.
 bool VulkanEngine::talk_offered() const {
-    if (!talk_ || talk_->dialogs.empty() || talk_active() || state_ != State::Playing) return false;
+    if (!talk_ || talk_active() || state_ != State::Playing) return false;
     if (jeep_driving() || jeep_ride_ >= 0 || pilot_flying() || car_entry_busy() || sleep_busy() || seat_busy() || fly_mode_) return false;
     int di = -1;
-    return talk_find(npc_views_, talk_->dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di) >= 0;
+    return talk_find(npc_views_, talk_->dialogs, player_.position - glm::vec3(0.0f, game::Player::kHalfExtents.y, 0.0f), player_.eye_position(), player_.forward(), kReach, true, di, npc_ && !npc_->replica()) >= 0;
 }
 }  // namespace vibe

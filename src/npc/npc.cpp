@@ -264,7 +264,10 @@ const Road& World::road() const { return d_->road; }
 
 void World::populate(uint32_t seed, int traffic) {
     Impl& w = *d_;
-    w.town_begin(seed);
+    w.shoreZone=-1;
+    for (size_t z=0;z<source_.sites.size();++z)
+        if (source_.sites[z].first.ends_with("shoreside/shoreside.nav")) w.shoreZone=int(z);
+    w.town_begin(seed, w.shoreZone >= 0 ? source_.sites[w.shoreZone].first : std::string{});
     w.rng.s = seed ? seed : 1u;
     w.shuttle=-1;
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
@@ -624,6 +627,12 @@ void World::populate(uint32_t seed, int traffic) {
             for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
         i=end;
     }
+    if (!w.residents) {
+        std::vector<int> locals;
+        for (size_t i=0;i<w.agents.size();++i)
+            if (w.agents[i].zone==w.shoreZone && w.agents[i].role==Local) locals.push_back(int(i));
+        w.population.assign_homes(locals);
+    }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
@@ -709,7 +718,11 @@ void World::set_regional(const Regional& f) {
     }
 }
 
-void World::set_time_of_day(float hours) { d_->hours = hours; }
+void World::set_time_of_day(float hours) {
+    if (!std::isfinite(hours)) return;
+    d_->hours=std::clamp(hours,0.f,23.99999f);
+    d_->population.observe(d_->hours);
+}
 void World::set_fair_weather(float fair) { d_->fair = fair; }
 void World::set_beach_cars(const BeachCarSetup& setup) { d_->bcars = setup; }
 World::BeachCount World::beach_count() const {
@@ -1291,6 +1304,14 @@ void World::views(std::vector<View>& out) const {
         b.pos = glm::mix(a.pos, b.pos, t);
         b.yaw = wrap_pi(a.yaw + wrap_pi(b.yaw - a.yaw) * t);
         b.speed = a.speed + (b.speed - a.speed) * t;
+        if (a.civic.resident==b.civic.resident && a.civic.reaction==b.civic.reaction) {
+            if (a.civic.performing==b.civic.performing && b.civic.phase>=a.civic.phase &&
+                b.civic.phase-a.civic.phase<.25f)
+                b.civic.phase=glm::mix(a.civic.phase,b.civic.phase,t);
+            if (a.civic.payment>0 && b.civic.payment>0)
+                b.civic.payment=glm::mix(a.civic.payment,b.civic.payment,t);
+            b.civic.stair=glm::mix(a.civic.stair,b.civic.stair,t);
+        }
         if (a.act == b.act && b.act != Act::None) b.act_t = a.act_t + (b.act_t - a.act_t) * t;
     }
     // A STORY SCENE'S CLEAR BOXES (set_scene_clear): who stands or drives in one is not shown - hidden as somebody who is
