@@ -13,7 +13,8 @@ struct Regional {
     Phase phase = Away;
     float t = 0, wait = 20, v = 0, yaw = 0, pitch = 0;
     glm::vec3 p{0};
-    unsigned journey = 0;
+    unsigned journey = 0, arrivals = 0;
+    static constexpr int seats = 4, passengers = seats * 2;
     static constexpr float pi = 3.14159265f, ground = 66.04f;
     static constexpr float visit = 204;
     bool held() const { return (phase >= Approach && phase <= Apron) || phase == Push ||
@@ -31,34 +32,71 @@ struct Regional {
         return {1331-13*std::cos(a),ground,-509+13*std::sin(a)};
     }
     bool doors() const { return phase==Stand && (t<33 || (t>54 && t<142) || (t>163 && t<200)); }
-    bool riding(int i) const {
-        const float gap=2.1f*i;
-        return phase==Stand && ((t>=3+gap+20/1.35f && t<=55+gap) ||
-                               (t>=141-gap && t<=199-gap-20/1.35f));
+    // Two groups alternate. Count actual arrivals so an aborted approach
+    // cannot exchange the manifest or teleport people waiting landside.
+    bool outbound(int id) const { return unsigned(id / seats) == (arrivals & 1u); }
+    bool riding(int id) const {
+        if (phase != Stand) return false;
+        const float gap = 2.1f * (id % seats);
+        return outbound(id) ? t >= 141-gap && t <= 199-gap-20/1.35f
+                            : t >= 3+gap+20/1.35f && t <= 55+gap;
     }
     struct Rider { glm::vec3 pos; float yaw, speed; bool visible; };
-    Rider rider(int i) const {
-        if (phase!=Stand) return {{0,0,0},0,0,false};
-        const bool terminal=t>=53 && t<143;
-        const bool returning=terminal ? t>=100 : t>142;
-        const float clock=terminal ? (returning ? 141-t : t-55) : (returning ? 199-t : t-3);
-        float s=clock-2.1f*i;
-        const float len=terminal ? 4.5f : 20.f;
-        const float d=std::clamp(s*1.35f,0.f,len);
-        glm::vec3 a,b;
-        if (terminal) {
-            a={1345.5f,ground,-511.65f}; b={1348.3f,ground,-511.f+1.4f*i};
-        } else {
-            a={1301.05f,ground+1.45f,-519}; b={1316.5f,ground,-506.35f};
-        }
-        glm::vec3 c(1303.8f,ground,-519);
-        const bool onSteps=!terminal && d<2.75f;
-        const glm::vec3 from=terminal||onSteps ? a : c, to=onSteps ? c : b;
-        const float u=terminal ? d/len : onSteps ? d/2.75f : (d-2.75f)/(len-2.75f);
-        const float facing=std::atan2(to.x-from.x,from.z-to.z);
-        return {glm::mix(from,to,u),facing+(returning ? pi : 0),d<len?1.35f:0.f,s>0 && (terminal || d<len)};
+    static glm::vec3 pickup(int i) {
+        return {1397.6f - 1.15f*i, ground, -470.85f};
     }
-    void start(Phase s) { phase=s; t=0; }
+    static Rider terminal(int i, bool leaving, float seconds) {
+        // Operations west doors, central corridor, main entrance and covered
+        // footpath. The two directions pass on opposite sides of the hall.
+        const float side = leaving ? -.46f : .46f;
+        const float hall = -501.5f + side, front = 1390-side;
+        constexpr float floor = 66.2f;
+        const glm::vec3 path[] = {
+            {1345.5f,ground,-511.65f}, {1347.f+side,ground,hall-1.f},
+            {1348.f,ground,hall}, {1349.7f,floor,hall}, {front-1,floor,hall},
+            {front,floor,hall+1}, {front,floor,-491}, {front,66.19f,-484},
+            {front,ground,-483}, {1389.1f-side,ground,-472},
+            {1390.2f,ground,-470.85f}, pickup(i)
+        };
+        constexpr float speed = 1.42f;
+        float d = seconds * speed;
+        for (int k = 1; k < int(sizeof(path)/sizeof(path[0])); ++k) {
+            glm::vec3 delta = path[k] - path[k-1];
+            float len = glm::length(delta);
+            if (d < len) {
+                const float yaw = std::atan2(delta.x, -delta.z);
+                return {path[k-1]+delta*(d/len),yaw+(leaving ? pi : 0),speed,true};
+            }
+            d -= len;
+        }
+        return {pickup(i),pi,0,true};
+    }
+    Rider rider(int id) const {
+        const int i = id % seats;
+        const Rider absent{{0,0,0},0,0,false};
+        if (phase != Stand) return outbound(id) ? absent : Rider{pickup(i),pi,0,true};
+        const bool leaving = outbound(id);
+        const float gap = 2.1f*i;
+        const float walk = leaving ? 141-t-gap : t-55-gap;
+        if (walk >= 0) return terminal(i,leaving,walk);
+        if (riding(id)) return absent; // seat placement belongs to the bus
+        const float s = (leaving ? 199-t : t-3) - gap;
+        if (s <= 0) return absent;
+        const glm::vec3 door(1301.05f,ground+1.45f,-519), foot(1303.8f,ground,-519);
+        const glm::vec3 stop(1316.5f,ground,-506.35f);
+        const float rise = glm::distance(door,foot), level = glm::distance(foot,stop);
+        const float speed = (rise + level) * (1.35f/20.f);
+        const float d = std::min(s*speed,rise+level);
+        const bool stairs = d < rise;
+        const glm::vec3 from = stairs ? door : foot, to = stairs ? foot : stop;
+        const float u = stairs ? d/rise : (d-rise)/level;
+        const float facing = std::atan2(to.x-from.x,from.z-to.z);
+        return {glm::mix(from,to,u),facing+(leaving ? pi : 0),speed,true};
+    }
+    void start(Phase s) {
+        if (s == Stand && phase != Stand) ++arrivals;
+        phase=s; t=0;
+    }
     static float ease(float x) { x=std::clamp(x,0.f,1.f); return x*x*(3-2*x); }
     void step(float dt, float hour, bool occupied, bool apronBlocked) {
         while (dt > 0) {

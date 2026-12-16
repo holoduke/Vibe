@@ -576,11 +576,11 @@ void World::populate(uint32_t seed, int traffic) {
         }
     }
     // Allocate permanent identities at the field, before the first snapshot.
-    if (w.shuttle==-2 && w.agents.size()+5<=kMaxAgents) {
+    if (w.shuttle==-2 && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
         w.shuttle=int(w.agents.size());
-        for (int i=0;i<5;++i) {
+        for (int i=0;i<=Regional::passengers;++i) {
             Agent a; a.regional=true; a.hidden=true; a.pos={1318,66.04f,-509};
-            a.look=uint8_t(i*7+1);
+            a.look=dressed(uint8_t(i*31+1), Commuter);
             if (!i) { a.kind=Kind::Car; a.pose=Pose::Drive; a.bus=true; a.look=car_look(kTruck,0); a.cs=Parked; }
             w.agents.push_back(a);
         }
@@ -644,7 +644,7 @@ bool World::set_commute(const CommuteSetup& setup, int commuters) {
 }
 void World::set_regional(const Regional& f) {
     Impl& w=*d_;
-    if (w.is_replica || w.shuttle<0 || size_t(w.shuttle+4)>=w.agents.size()) return;
+    if (w.is_replica || w.shuttle<0 || size_t(w.shuttle+Regional::passengers)>=w.agents.size()) return;
     Agent& bus=w.agents[size_t(w.shuttle)];
     if (bus.gone<=0) {
         bus.hidden=false; bus.pos=f.shuttle(); bus.yaw=Regional::pi-f.shuttle_angle();
@@ -652,14 +652,14 @@ void World::set_regional(const Regional& f) {
         const float u=std::clamp((f.t-(f.t<100 ? 34 : 143))/19,0.f,1.f);
         bus.speed=f.phase==Regional::Stand ? 13*Regional::pi*6*u*(1-u)/19 : 0;
     }
-    for (int i=0;i<4;i++) {
+    for (int i=0;i<Regional::passengers;i++) {
         Agent& a=w.agents[size_t(w.shuttle+1+i)];
         if (a.gone>0) continue;
         const auto r=f.rider(i);
         a.style=0;
         a.hidden=!r.visible;
         if (f.riding(i) && !bus.hidden && bus.gone<=0) {
-            a.pos=w.bus_seat(bus,4+i); a.yaw=bus.yaw; a.speed=0;
+            a.pos=w.bus_seat(bus,4+i%Regional::seats); a.yaw=bus.yaw; a.speed=0;
             a.pose=Pose::Sit; a.style=kStyleRider; a.hidden=false;
         } else if (!a.hidden) {
             a.pos=r.pos; a.yaw=r.yaw; a.speed=r.speed;

@@ -385,11 +385,11 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
             for (int i=0;i<4;i++) {
                 REQUIRE(r.rider(i).visible);
                 REQUIRE(r.rider(i).pos.x>1348);
-                REQUIRE(r.rider(i).speed==0);
+                REQUIRE(r.rider(i).speed>0);
             }
             atDoor=true;
         }
-        if (r.phase==R::Stand && r.t>201) boarded=!r.rider(0).visible;
+        if (r.phase==R::Stand && r.t>201) boarded=r.rider(0).visible && !r.rider(R::seats).visible;
         if (r.phase==R::Climb && r.p.y>200) climbed=true;
     }
     REQUIRE(jump<14);
@@ -404,4 +404,50 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
     const auto alt=r.p.y;
     r.step(10,15,false,false);
     REQUIRE(r.p.y>alt);
+}
+
+TEST_CASE("Regional passengers use both terminal doors and return on a later service", "[taxi][airfield]") {
+    using R = npc::Regional;
+    R f;
+    for (int visit = 0; visit < 3; ++visit) {
+        const int in = (visit%2)*R::seats, out = R::seats-in;
+        f.start(R::Missed);
+        REQUIRE(f.rider(out).visible);
+        REQUIRE_FALSE(f.rider(in).visible);
+        f.start(R::Stand);
+        REQUIRE(f.rider(out).pos == R::pickup(0));
+        bool west=false, lobby=false, shelter=false;
+        float closest=100, jump=0;
+        for (int step=0; step<2040; ++step) {
+            f.t = .1f*step;
+            int seated=0;
+            for (int i=0; i<R::passengers; ++i) {
+                if (f.riding(i)) ++seated;
+                const auto a=f.rider(i);
+                if (!a.visible) continue;
+                if (i==in) {
+                    west |= std::abs(a.pos.x-1350)<.1f && std::abs(a.pos.z+501.5f)<1;
+                    lobby |= std::abs(a.pos.z+491)<.1f && std::abs(a.pos.x-1390)<1;
+                    shelter |= a.pos==R::pickup(0);
+                }
+                for (int j=0;j<i;++j) {
+                    const auto b=f.rider(j);
+                    if (b.visible) closest=std::min(closest,glm::distance(a.pos,b.pos));
+                }
+                R next=f;
+                next.t+=.1f;
+                const auto b=next.rider(i);
+                if (b.visible) jump=std::max(jump,glm::distance(a.pos,b.pos));
+            }
+            if (seated>R::seats) FAIL("shuttle seat assigned twice");
+        }
+        REQUIRE(west);
+        REQUIRE(lobby);
+        REQUIRE(shelter);
+        REQUIRE(jump<.15f);
+        REQUIRE(closest>.65f);
+        f.start(R::Push);
+        REQUIRE(f.rider(in).visible);
+        REQUIRE_FALSE(f.rider(out).visible);
+    }
 }

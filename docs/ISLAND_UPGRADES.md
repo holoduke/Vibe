@@ -26,7 +26,7 @@ Numbers follow the request. A first pass needs a playthrough before sign-off. Us
 
 | Items | Implemented | Further checks |
 | --- | --- | --- |
-| 38 | Regional jet, R1 stand, four persistent NPC passengers, seat assignments and a shuttle loop to Operations. New arrivals start between 06:00 and 21:00. | Test on a multiplayer client. The current service reuses a single aircraft and its passengers each trip. Passengers wait near Operations during turnaround. They do not yet travel beyond the airport. |
+| 38 | Regional jet, R1 stand, two groups of four persistent NPC passengers, seat assignments and a shuttle loop to Operations. New arrivals start between 06:00 and 21:00. | Test on a multiplayer client. The two groups exchange at each successful landing. Arrivals walk through Operations to the covered pickup path and return on a later flight. The aircraft is reused and further island travel remains open. |
 | 39 | Taxi and base aircraft share runway obstructions. Arrivals queue through final. A late incursion sends the aircraft around again. | Test simultaneous piloted approaches and multiplayer. The taxi test covers an obstruction during descent, a continuous climb, landing, parking and runway release. |
 | 40 | Blender exports 171 emitter locations. Runway, approach and taxiway lights have separate lenses and distance-faded glows. | Compare temporal stability in a moving approach at native and upscaled resolutions. |
 | 41 | Commuters wait for a usable space before setting off. A covered footpath connects parking with the crossing to Operations. | Check saturation and queues during shift changes in live play. |
