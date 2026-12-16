@@ -185,7 +185,7 @@ void VulkanEngine::custody_input(InputFrame& in, float /*dt*/) {
     if (!C.own.active() && C.disarm <= 0.0f) return;
     // (empty hands: no weapon picked, nothing fired)
     holstered_ = true;
-    in.weapon1 = in.weapon2 = in.weapon3 = in.holster = in.weapon_next = in.weapon_prev = false; in.wheel = 0;
+    in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = in.holster = in.weapon_next = in.weapon_prev = false; in.wheel = 0;
     in.fire = in.fire_held = in.alt_fire_held = in.reload = false;
     if (C.own.held()) {
         in.fwd = in.back = in.left = in.right = in.jump = in.sprint = in.crawl = false;

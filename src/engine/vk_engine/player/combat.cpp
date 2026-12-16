@@ -257,7 +257,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // Shot is "local" — happens at the camera, mostly bypasses 3D
         // attenuation. Light pitch jitter so rapid fire doesn't sound
         // mechanical.
-        if (rifle) play_rifle_shot(origin, true);            // (the close layer, dry: player/gun_audio.cpp)
+        if (rifle) play_rifle_shot(origin, true, weapon_ == 3);            // (the close layer, dry: player/gun_audio.cpp)
         else       audio_->play_local(ClipID::Laser, 0.7f, 0.05f, 0.06f);
     }
 
@@ -301,7 +301,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         glm::vec3 up = glm::cross(right, dir);
         // ... of the weapon as it is held: at the ready it is lower than when aimed, and somebody
         // else's is in their shoulder. (Same frame the weapon is drawn in: view x offset.)
-        glm::vec3 m = held_muzzle(rifle);                // (the top barrel's tip: props.cpp)
+        glm::vec3 m = !mp_->remote_shot && weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle);                // (the top barrel's tip: props.cpp)
         const glm::mat4* wo = shot_weapon_offset_ ? shot_weapon_offset_
                             : (!mp_->remote_shot && body_animator_ && game_.player_body ? &body_fire_offset_ : nullptr);
         if (wo) m = glm::vec3(*wo * glm::vec4(m, 1.0f));
@@ -312,7 +312,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // body's hands (tps.cpp: the avatar's view x its fire offset). The basis above was built from the shot's direction
         // round the EYE: in third person that is the head, not the hands, and the gun's sway was not in it.
         if (!mp_->remote_shot && !shot_weapon_offset_) {
-            const glm::vec4 mv(held_muzzle(rifle), 1.0f);
+            const glm::vec4 mv(weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle), 1.0f);
             if (tps_ && tps_->on && tps_->body_ok) barrel = glm::vec3(tps_->av.view_inv * tps_->av.fire_offset * mv);
             // (first person: the camera as last drawn - player_.view_matrix() is the eye of the physics step, not the camera
             //  with its smoothing and bob: the beam started half a metre below the gun on the screen)
@@ -335,6 +335,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // drawn muzzle - an armed NPC's flash is made by wanted_world.cpp at his own gun's tip (a pistol is not the rifle)
         gunfx::Gun g; uint32_t key = 0;
         gunfx_take_next(rifle, g, key);
+        if (!mp_->remote_shot && weapon_ == 3) g = gunfx::Gun::Pistol;
         p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
         if (!wanted_npc_firing()) {
             const bool fp = !mp_->remote_shot && !shot_weapon_offset_ && !(tps_ && tps_->on && tps_->body_ok);

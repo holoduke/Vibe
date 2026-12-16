@@ -95,6 +95,7 @@ constexpr int kFootPad[] = {
     pad::R3, -1,                          // third person, shoulder
     -1,                                   // vehicle function (the car's own table has it)
     -1, pad::DRight, -1,                  // away, next (tap; hold = away), previous
+    -1,                                   // pistol (also on wheel)
     -1,                                   // the map (M; on the controller: the pause menu's MAP)
 };
 constexpr int kFootPadCount = int(sizeof(kFootPad) / sizeof(kFootPad[0]));

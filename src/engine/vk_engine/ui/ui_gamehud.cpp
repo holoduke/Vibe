@@ -251,8 +251,8 @@ void VulkanEngine::draw_game_hud() {
         if (ba > 0.0f) {
             struct Slot { const char* key; const char* name; bool on; int cell; };   // cell: the icon's column in the atlas
             const bool held = !flashlight_on_ && !holstered_;
-            const Slot slots[5] = { { "1", "LASER", held && weapon_ == 0, 0 }, { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
-                                    { "3", "RIFLE", held && weapon_ == 2, 2 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
+            const Slot slots[6] = { { "1", "LASER", held && weapon_ == 0, 0 }, { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
+                                    { "3", "RIFLE", held && weapon_ == 2, 2 }, { "4", "PISTOL", held && weapon_ == 3, -1 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
                                     { "F", "LIGHT", flashlight_on_, 3 } };
             const float tile = 56.0f * s, big = 64.0f * s, gap = 8.0f * s;
             float total = -gap;
@@ -260,14 +260,19 @@ void VulkanEngine::draw_game_hud() {
             float x = (W - total) * 0.5f;
             const float bottom = H - 30.0f * s;
             const ImTextureID tex = static_cast<ImTextureID>(hud_icons_id_);
-            for (int i = 0; i < 5; ++i) {
-                const Slot& sl = slots[i];
+            for (const Slot& sl : slots) {
                 const float sz = sl.on ? big : tile;
                 const ImVec2 p0(x, bottom - sz), p1(x + sz, bottom);
                 dl->AddRectFilled(p0, p1, hud::fade(sl.on ? IM_COL32(12, 14, 18, 175) : IM_COL32(12, 14, 18, 120), ba), 6.0f * s);
                 dl->AddRect(p0, p1, hud::fade(sl.on ? IM_COL32(255, 255, 255, 210) : hud::kLine, ba), 6.0f * s, 0, (sl.on ? 1.5f : 1.0f) * s);
                 const float pad = sz * 0.17f, drop = sz * 0.06f;      // (the icon a little low: the key stands in the corner above it)
-                if (hud_icons_id_) {
+                if (sl.cell < 0) {
+                    const auto ink = hud::fade(sl.on ? hud::kText : IM_COL32(210,216,225,130),ba);
+                    auto pt = [&](float x0,float y0) { return ImVec2(p0.x+sz*x0,p0.y+sz*y0); };
+                    dl->AddRectFilled(pt(.19f,.32f),pt(.83f,.47f),ink,1.8f*s);
+                    dl->AddQuadFilled(pt(.26f,.46f),pt(.46f,.46f),pt(.38f,.76f),pt(.20f,.76f),ink);
+                    dl->AddRect(pt(.4f,.44f),pt(.59f,.59f),ink,2*s,0,1.5f*s);
+                } else if (hud_icons_id_) {
                     const float cells = 5.0f;   // (the atlas: one 256 px cell per slot, tools/hud/make_hands_icon.ps1)
                     const ImVec2 uv0(float(sl.cell) / cells, 0.0f), uv1(float(sl.cell + 1) / cells, 1.0f);
                     dl->AddImage(tex, ImVec2(p0.x + pad + 1.5f * s, p0.y + pad + drop + 1.5f * s), ImVec2(p1.x - pad + 1.5f * s, p1.y - pad + drop + 1.5f * s),
@@ -298,7 +303,7 @@ void VulkanEngine::draw_game_hud() {
 
     // ---------------- the magazine (bottom right; gunfire's look 2026-12-13, player/gun_fx.cpp): rounds left / its size ----------------
     if (hs.weapon && gun_in_hand() && gunfx_on()) {
-        const gunfx::Ammo& am = gunfx_player_ammo(weapon_ == 2 ? gunfx::Gun::Rifle : gunfx::Gun::Laser);
+        const gunfx::Ammo& am = gunfx_player_ammo(gunfx::player_slot(weapon_));
         if (am.counted()) {
             const float x1 = W - hud::kHealthLeft * s, y1 = H - hud::kHealthBottom * s, y0 = y1 - hud::kHealthH * s, x0 = x1 - 190.0f * s;
             hud::panel(dl, ImVec2(x0, y0), ImVec2(x1, y1), s);

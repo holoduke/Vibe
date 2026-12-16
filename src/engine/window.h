@@ -34,6 +34,7 @@ enum class Action : int {
     ThirdPerson, Shoulder,
     Vehicle,
     Holster, WeaponNext, WeaponPrev,     // (2026-12-05: empty hands; the next / previous in the ring laser - tablet - rifle - empty hands: game/weapon_select.h)
+    Weapon4,
     Map,                                 // (2026-12-07: the full map, M - ui/ui_map.cpp)
     Count
 };
@@ -96,7 +97,7 @@ struct InputFrame {
     bool cam_key = false;         // C; engine edge-detects: the rocket camera
     bool map_key = false;         // M; engine edge-detects: the full map (ui/ui_map.cpp)
     bool fly_key = false;         // V; engine edge-detects to toggle fly mode
-    bool weapon1 = false, weapon2 = false, weapon3 = false;   // 1 / 2 / 3: laser gun / airstrike tablet / rifle
+    bool weapon1 = false, weapon2 = false, weapon3 = false, weapon4 = false;   // 1 / 2 / 3: laser gun / airstrike tablet / rifle
     bool holster = false;         // 0: the weapon away (empty hands) or back in the hand; level, the engine edge-detects
     bool weapon_next = false, weapon_prev = false;   // level; on the controller the next one is tap / hold (game/weapon_select.h PadTapHold)
     int  wheel = 0;               // the mouse wheel's notches since the last frame: + up (the previous weapon), - down (the next)

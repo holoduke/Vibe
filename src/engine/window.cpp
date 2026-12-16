@@ -293,6 +293,7 @@ const ActionInfo kActionInfo[kActionCount] = {
     { "Weapon away (empty hands)", "holster", GLFW_KEY_0 },
     { "Next weapon (controller: hold = away)", "weapon_next", -1 },
     { "Previous weapon",          "weapon_prev", -1 },
+    { "Weapon 4: pistol",         "weapon4",    GLFW_KEY_4 },
     { "Map",                      "map",        GLFW_KEY_M },
 };
 
@@ -527,6 +528,7 @@ InputFrame Window::consume_input(const InputBindings& b, game::PadMode mode) {
         kb_used |= k; pad_used |= p;
         f.weapon3 = k || p;
     }
+    f.weapon4         = act(Action::Weapon4);
     f.holster         = act(Action::Holster);
     f.weapon_next     = act(Action::WeaponNext);
     f.weapon_prev     = act(Action::WeaponPrev);

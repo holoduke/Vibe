@@ -22,16 +22,18 @@ TEST_CASE("weapons: a number takes that weapon, 0 puts it away and brings the sa
     REQUIRE(c.weapon == 1);
 }
 
-TEST_CASE("weapons: the wheel's ring is laser, tablet, rifle, empty hands - both ways round", "[weapon][holster]") {
+TEST_CASE("weapons: the wheel's ring is laser, tablet, rifle, pistol, empty hands - both ways round", "[weapon][holster]") {
     WeaponChoice c;                                     // the laser
     c = weapon_cycle(c, 1); REQUIRE(c.weapon == 1); REQUIRE_FALSE(c.away);
     c = weapon_cycle(c, 1); REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
+    c = weapon_cycle(c, 1); REQUIRE(c.weapon == 3); REQUIRE_FALSE(c.away);
     c = weapon_cycle(c, 1); REQUIRE(c.away);
     c = weapon_cycle(c, 1); REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);
     c = weapon_cycle(c, -1); REQUIRE(c.away);           // back from the laser: the empty hands
+    c = weapon_cycle(c, -1); REQUIRE(c.weapon == 3); REQUIRE_FALSE(c.away);
     c = weapon_cycle(c, -1); REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, -6); REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // (fast: -6 = -2 round a ring of 4 - from the rifle past the tablet to the laser)
-    c = weapon_cycle(c, 4);  REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // once round
+    c = weapon_cycle(c, -7); REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // (fast: -7 = -2 round a ring of 5 - from the rifle past the tablet to the laser)
+    c = weapon_cycle(c, 5);  REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // once round
 }
 
 TEST_CASE("weapons: the controller's button - a tap is the next, a hold puts away once", "[weapon][holster]") {

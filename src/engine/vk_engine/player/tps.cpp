@@ -648,7 +648,7 @@ void VulkanEngine::grip_log() {
     const bool third = tps_ && tps_->on && tps_->body_ok;
     const glm::mat4 Vd = third ? tps_->av.view_inv : current_frame_view_.inv_view;
     const glm::mat4 Wd = Vd * (third ? tps_->av.weapon_offset : body_weapon_offset_);
-    const glm::vec3 mz_local = held_muzzle(weapon_ == 2);
+    const glm::vec3 mz_local = weapon_ == 3 ? pistol_muzzle_ : held_muzzle(weapon_ == 2);
     const glm::vec3 md(Wd * glm::vec4(mz_local, 1.0f));
     const glm::vec3 bd = glm::normalize(glm::mat3(Wd) * glm::vec3(0.0f, 0.0f, -1.0f));
     const glm::vec3 ma(body_model_ * glm::vec4(body_animator_->muzzle_position(), 1.0f));

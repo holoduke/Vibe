@@ -107,29 +107,31 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
             if (in.weapon1 && !prev_weapon_key_[0]) c = game::weapon_pick(c, 0);
             if (in.weapon2 && !prev_weapon_key_[1]) c = game::weapon_pick(c, 1);
             if (in.weapon3 && !prev_weapon_key_[2]) c = game::weapon_pick(c, 2);
+            if (in.weapon4 && !prev_weapon_key_[3]) c = game::weapon_pick(c, 3);
             if (in.holster && !prev_away) c = game::weapon_toggle_away(c);
             if (in.wheel != 0 && window_->cursor_captured()) c = game::weapon_cycle(c, -in.wheel);      // (down: the next)
             if (pad == 1 || (in.weapon_next && !in.using_pad && !prev_next)) c = game::weapon_cycle(c, 1);
             if (pad == 2) c = game::weapon_toggle_away(c);
             if (in.weapon_prev && !prev_prev) c = game::weapon_cycle(c, -1);
-            const bool picked = (in.weapon1 && !prev_weapon_key_[0]) || (in.weapon2 && !prev_weapon_key_[1]) || (in.weapon3 && !prev_weapon_key_[2]);
+            const bool picked = (in.weapon1 && !prev_weapon_key_[0]) || (in.weapon2 && !prev_weapon_key_[1]) || (in.weapon3 && !prev_weapon_key_[2]) || (in.weapon4 && !prev_weapon_key_[3]);
             if (!(c == was) || picked || (in.holster && !prev_away)) {
                 flashlight_on_ = false;                 // (a weapon or empty hands: the torch goes away as well)
-                if (!(c == was)) log::infof("[weapon] %s", c.away ? "empty hands" : c.weapon == 0 ? "laser" : c.weapon == 1 ? "tablet" : "rifle");
+                if (!(c == was)) log::infof("[weapon] %s", c.away ? "empty hands" : c.weapon == 0 ? "laser" : c.weapon == 1 ? "tablet" : c.weapon == 3 ? "pistol" : "rifle");
             }
             weapon_ = c.weapon; holstered_ = c.away;
         }
         prev_away = in.holster; prev_next = in.weapon_next; prev_prev = in.weapon_prev;
     }
-    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 3); holstered_ = weapon_ == 3; if (holstered_) weapon_ = 0; }   // (tests: which weapon is in the hand; 3 = empty hands)
-    prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3;
+    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 4); holstered_ = weapon_ == 3; if (holstered_) weapon_ = 0; else if (weapon_ == 4) weapon_ = 3; }   // (tests: which weapon is in the hand; 3 = empty hands)
+    prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3; prev_weapon_key_[3] = in.weapon4;
+    const auto selected_gun = gunfx::player_slot(weapon_);
     // R: reload. Cosmetic (no ammunition is counted): it is shown and replicated, and firing ends it.
     if (state_ == State::Playing && !terrain_edit_mode_ && in.brush_mode_next && !prev_reload_key_ && gun_in_hand() &&
         body_reload_left_ <= 0.0f && (body_animator_ || gunfx_on()) &&
-        !(gunfx_on() && gunfx_player_ammo(weapon_ == 2 ? gunfx::Gun::Rifle : gunfx::Gun::Laser).full())) {      // (a full magazine: nothing to reload - player/gun_fx.cpp)
+        !(gunfx_on() && gunfx_player_ammo(selected_gun).full())) {      // (a full magazine: nothing to reload - player/gun_fx.cpp)
         ++body_reload_seq_;
         body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;      // (the animator's reload_seq starts its motion; its reload_time times our steps)
-        if (weapon_ == 2) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
+        if (weapon_ == 2 || weapon_ == 3) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
     // Right mouse: aim. (Test hook: VIBE_TEST_AIM=1 holds it.)
@@ -361,18 +363,19 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             fire_cooldown_ = 0.0f;
         } else {
             // The laser fires at the game's rate (0: one bolt per click); the rifle is automatic.
-            const bool rifle = weapon_ == 2;
-            float rps = rifle ? kRifleRps : std::max(0.0f, game_.fire_rate_rps);
+            const auto selected_gun = gunfx::player_slot(weapon_);
+            const bool rifle = weapon_ == 2 || weapon_ == 3;
+            float rps = weapon_ == 3 ? 0.f : rifle ? kRifleRps : std::max(0.0f, game_.fire_rate_rps);
             // RELOADING (2026-12-13, player/gun_fx.cpp): the rifle's magazine is counted - no shot while a reload runs, an
             // empty magazine starts one at the trigger (the animator's reload_seq; the old way a shot ended a reload at once)
-            gunfx::Ammo& ammo = gunfx_player_ammo(rifle ? gunfx::Gun::Rifle : gunfx::Gun::Laser);
+            gunfx::Ammo& ammo = gunfx_player_ammo(selected_gun);
             const bool counted = gunfx_on() && ammo.counted();
             if (counted && body_reload_left_ > 0.0f) { in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f; }
             else if (counted && ammo.empty() && (in.fire || in.fire_held)) {
                 in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f;
                 ++body_reload_seq_;
                 body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;
-                gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, gunfx::Gun::Rifle, player_.position.y - 0.9f, true);
+                gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
             }
             if (rps <= 0.0f) {
                 if (in.fire) {

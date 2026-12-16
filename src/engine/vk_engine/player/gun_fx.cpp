@@ -27,7 +27,7 @@ struct GunFxState {
     gunfx::Gun next_gun = gunfx::Gun::Rifle;
     uint32_t next_key = 0;
     int shots = 0, impacts = 0;
-    gunfx::Ammo rifle{ gunfx::mag_size(gunfx::Gun::Rifle) }, none{ 0 };
+    gunfx::Ammo rifle{ gunfx::mag_size(gunfx::Gun::Rifle) }, pistol{ gunfx::mag_size(gunfx::Gun::Pistol) }, none{ 0 };
     struct Reload { uint32_t who = 0; glm::vec3 well{0.0f}, vel{0.0f}; float total = 1.5f, t = 0.0f, floor_y = -1.0e9f; gunfx::Gun gun = gunfx::Gun::Rifle; bool local = false; };
     gunfx::Ring<Reload, 24> reloads;
     struct BitSlot { gunfx::Bit b; glm::mat4 model{1.0f}, prev{1.0f}; bool fresh = true; bool pistol = false; };
@@ -259,7 +259,7 @@ void gunfx_draw(const glm::mat4& inv_view,
     });
 }
 
-gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g) { GunFxState& S = gs(); return g == gunfx::Gun::Rifle ? S.rifle : S.none; }
+gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g) { GunFxState& S = gs(); return g == gunfx::Gun::Rifle ? S.rifle : g == gunfx::Gun::Pistol ? S.pistol : S.none; }
 
 void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total, gunfx::Gun g, float floor_y, bool local) {
     if (!gunfx_on()) return;
@@ -277,7 +277,7 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
         if (r.who == 0) {
             // (the body's reload ended: full if it got past the bolt - its clock and ours end within a frame of each other -,
             //  else it was broken off - a weapon change, the holster - and the magazine stays as it was)
-            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt, r.gun == gunfx::Gun::Pistol)) S.rifle.refill(); r.t = 1.0e9f; return; }
+            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt, r.gun == gunfx::Gun::Pistol)) gunfx_player_ammo(r.gun).refill(); r.t = 1.0e9f; return; }
             r.well = player_well;
         }
         // (the steps at the animator's phase ends, as fractions of its reload_time - gun_fx.h reload_step_at)
@@ -293,7 +293,7 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
             s.pistol = r.gun == gunfx::Gun::Pistol;
             S.bits.push(s);
         }
-        if ((m & 16u) && r.who == 0) S.rifle.refill();
+        if ((m & 16u) && r.who == 0) gunfx_player_ammo(r.gun).refill();
     });
     S.reloads.reap([](const GunFxState::Reload& r) { return r.t >= r.total; });
     // the casings and magazines: a step each, a tinkle at a casing's first touches within 18 m, the model for the draw

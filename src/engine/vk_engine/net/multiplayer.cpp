@@ -108,7 +108,7 @@ void VulkanEngine::mp_update(float dt) {
     ls.health = uint8_t(glm::clamp(mp_->health, 0.0f, 100.0f));
     // (the two low bits: what is held. Above them: the car this player rides in beside its
     //  driver, + 1 - so the others seat them there. No room of its own in the packed state.)
-    ls.weapon = uint8_t((holstered_ ? 3 : (weapon_ & 3)) | ((jeep_ride_ >= 0 ? jeep_ride_ + 1 : 0) << 2));
+    ls.weapon = uint8_t((holstered_ ? 3 : std::min(weapon_,2)) | ((jeep_ride_ >= 0 ? jeep_ride_ + 1 : 0) << 2));
     ls.ride_key = jeep_ride_ >= 0 && size_t(jeep_ride_) < jeep_all_.size() ? jeep_all_[size_t(jeep_ride_)]->net_key : 0;      // (protocol 37: which car, by its key - the number above is only a hint)
     // The movement keys: what this player wants, so others can predict starts, stops and turns as the controller will make them.
     ls.move = net::move_bits(last_pin_);

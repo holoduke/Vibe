@@ -516,7 +516,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // (ViewmodelMesh::magazine - the MR-7, the LR-9) draws that part there and hides it on the gun while it is out
     // (magazine_on_gun(): from the end of MagOut to the end of MagIn); the pistol draws a dark box in the hand.
     const anim::CharacterAnimator* reload_an = mp_->draw ? mp_->draw->animator.get() : (game_.player_body ? body_animator_.get() : nullptr);
-    const bool pistol_drawn = mp_->draw && mp_->draw->pistol && !pistol_gltf_[0].empty();
+    const bool pistol_drawn = (mp_->draw ? mp_->draw->pistol : weapon_ == 3) && !pistol_gltf_[0].empty();
     const auto& gun_meshes = weapon_ == 2 && !rifle_gltf_.empty() ? rifle_gltf_ : viewmodel_gltf_;
     const bool mag_part = !pistol_drawn && std::any_of(gun_meshes.begin(), gun_meshes.end(), [](const ViewmodelMesh& m) { return m.magazine; });
     {
@@ -528,8 +528,8 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
                       glm::vec4(0.09f, 0.10f, 0.11f, 1.0f), glm::vec3(0.0f), false);
     }
     // An officer's service pistol (MpAvatar::pistol - npc_world.cpp): the coarse model from the middle level of detail on.
-    if (mp_->draw && mp_->draw->pistol && !pistol_gltf_[0].empty()) {
-        const int l = mp_->draw->mesh_lod >= 1 && !pistol_gltf_[1].empty() ? 1 : 0;
+    if (pistol_drawn) {
+        const int l = mp_->draw && mp_->draw->mesh_lod >= 1 && !pistol_gltf_[1].empty() ? 1 : 0;
         const glm::mat4 root = view_inv_recoil * pistol_root_offset_[l];
         for (const auto& vm : pistol_gltf_[l]) draw_part(vm.mesh, root, vm.base_color, vm.emissive, false);
         return;

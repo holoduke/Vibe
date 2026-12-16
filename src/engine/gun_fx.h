@@ -150,6 +150,9 @@ inline bool ricochets(float graze, float u) {
 // animator's reload_time (WeaponDef::reload_time), at the ENDS OF ITS PHASES (anim ReloadPhase, docs/animation/reload.md,
 // 2026-12-13): the magazine drops at the end of MagOut, the pouch at the grab, the click at the end of MagIn, the bolt at
 // the end of Chamber - the same fractions the animator uses, so the sounds and the drop land on its motion.
+constexpr Gun player_slot(int slot) {
+    return slot==3 ? Gun::Pistol : slot==2 ? Gun::Rifle : Gun::Laser;
+}
 inline int mag_size(Gun g) { return g == Gun::Rifle || g == Gun::Soldier ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
 struct Ammo {
     int size = 0, left = 0;

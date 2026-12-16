@@ -1374,7 +1374,7 @@ private:
     // Empty hands (2026-12-05; key 0, the mouse wheel's ring, D-pad right held - game/weapon_select.h): weapon_ is the one
     // that comes back; nothing is drawn in the hands, nothing fires; replicated as weapon 3.
     bool holstered_ = false;
-    bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2) && !flashlight_on_ && !holstered_; }
+    bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3) && !flashlight_on_ && !holstered_; }
     bool tablet_in_hand() const { return weapon_ == 1 && !flashlight_on_ && !holstered_; }
     // SLEEP in a bed (2026-12-05; vk_engine/player/sleep.cpp, the rules: game/sleep.h): E at a bed of a house.
     struct SleepState;
@@ -1836,7 +1836,7 @@ private:
     bool tps_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);      // (world_render) the body + what it holds; false: first person
     glm::vec3 shot_aim(glm::vec3& origin);             // where a shot leaves and its direction: the eye along the view, or (third person) toward what the crosshair is on
 
-    bool prev_weapon_key_[3]{};
+    bool prev_weapon_key_[4]{};
     bool airstrike_click_ = false;
     struct Airstrike {
         int       phase = 0;        // 0 ready, 1 aircraft inbound, 2 bomb falling, 3 cooldown

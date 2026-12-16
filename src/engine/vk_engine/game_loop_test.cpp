@@ -180,6 +180,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     case '1': in.weapon1 = first; break;
                     case '2': in.weapon2 = first; break;
                     case '3': in.weapon3 = first; break;
+                    case '4': in.weapon4 = first; break;
                     case '0': in.holster = first; break;
                     case 'E': in.edit_key = first; break;
                     case 'T': in.tps_key = first; break;

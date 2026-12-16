@@ -804,7 +804,16 @@ void VulkanEngine::update_player_body(float dt) {
     // (VIBE_ADS="x,y,z": where the aimed weapon goes in the player's own view, metres from its usual place)
     // The support hand goes under THIS gun's fore-end, the bore and the sight are this gun's (measured from the model:
     // props.cpp); third person: the low ready, hip fire and recoil seen from outside - one place for every body (tps.cpp held_weapon_def).
-    held_weapon_def(body_animator_->weapon, weapon_ == 2, tps);
+    auto& held = body_animator_->weapon;
+    if (weapon_ == 3) {
+        held_pistol_def(held);
+        held.ready_shift_fp = glm::vec3(-.05f,.112f,-.23f);
+        held.ads_shift_fp = glm::vec3(-held.sight.x,-held.sight.y,-.32f);
+    } else {
+        // Switching away restores all hand pose and presentation overrides.
+        held = anim::default_rifle();
+        held_weapon_def(held, weapon_ == 2, tps);
+    }
     if (static const char* e = std::getenv("VIBE_ADS"); e) {
         glm::vec3 v = body_animator_->weapon.ads_shift_fp;
         if (std::sscanf(e, "%f,%f,%f", &v.x, &v.y, &v.z) == 3) body_animator_->weapon.ads_shift_fp = v;
