@@ -1759,7 +1759,14 @@ void Car::substep(float h) {
             //  Round 6: a jeep's nose climbed every low car it met head-on, 0.2 - 0.4 m up, and lay 1 - 1.3 m into it.)
             const float hq = other_q(c).y - oc_[size_t(c.dyn)].y + B.tcar.com_h;
             const bool structure = hq < B.tcar.com_h + kStructOver;
-            if (structure && !B.unload && glm::dot(B.axis, B.axis) > 0.5f && (c.n.y >= 0.5f || std::abs(c.n.y) < 0.5f)) c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, kStructRide, 0.0f));
+            if (structure && !B.unload && glm::dot(B.axis, B.axis) > 0.5f && (c.n.y >= 0.5f || std::abs(c.n.y) < 0.5f)) {
+                // A lighter car gives way before its frame can lift the heavier nose.
+                // Taper the artificial ramp quadratically so a hard, centred hit
+                // doesn't unload one front corner and spin the striker sideways.
+                const float support = std::min(1.0f, (B.mass * B.mass) / (M_ * M_));
+                const float ride = kStructRide * support;
+                c.nd = glm::normalize(-B.axis + glm::vec3(0.0f, ride, 0.0f));
+            }
             else if (std::abs(c.n.y) < 0.5f && B.pc.b > 0.05f && B.pc.b < c.budget) c.nd = glm::normalize(c.n + glm::vec3(0.0f, kRamp * std::min(1.0f, (B.pc.b - 0.05f) / 0.35f), 0.0f));      // (round 6: by ITS crush - the metal that is crushed is its)
             // (a contact facing UP on it while the two load - a high nose over a low boot or bonnet, where the least overlap of the two
             //  shapes is upward: the striker stood on it and slid in over it, 2026-12-14 run crash4_dbg - is the crushed metal it climbs:

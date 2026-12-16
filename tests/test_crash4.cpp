@@ -410,6 +410,9 @@ TEST_CASE("crash6: a car struck in its side into a kerb rolls over; on flat grou
 TEST_CASE("crash7: a high nose meets a low car's front structure - it crumples into it, rides up only a little", "[crash7]") {
     const Run l = crash(25.0f, 0.0f, true, 1100.0f, false, true);
     tell("round 7: 90 km/h head-on into a low car", l);
+    // A centred impact should stay close to the original line of travel.
+    CHECK(l.yaw < 5.0f);
+    CHECK(l.roll < 5.0f);
     CHECK(l.pitch < 5.0f);                                  // (round 6: the nose climbed over the bonnet)
     CHECK(4.4f - l.min_gap < l.ca + l.cb + 0.25f);          // (the outlines meet at the crushed fronts)
 }
