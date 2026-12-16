@@ -1,0 +1,8 @@
+place quayside
+  order 147
+  shape rect 1784 4166.3 1860 4193
+  at 1822 66.2 4166.3
+  clear rocks 4
+  clear props 3
+  clear trees 5
+  ground flat 65.55 blend 9

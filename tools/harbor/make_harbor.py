@@ -82,31 +82,78 @@ for y in range(1,95,5):
 
 def container(x,y,z,m,moving=False):
     with at(x,y,z):
-        (box if moving else solid)(m,(-1.22,-6,0),(1.22,6,2.58))
+        # Profiled steel folded continuously through the printed artwork.
+        band={'red':0,'blue':1,'ivory':2,'green':3}[m]
+        (box if moving else solid)(m,(-1.165,-6,0),(1.165,6,2.58))
         for s in (-1,1):
+            def point(u,z,r):
+                return (s*r,s*(u-.5)*11.88,z)
+            def uv(u,v):
+                return (.01+.98*u,(band+.024+.95*v)/4)
             for j in range(24):
-                a=-5.87+j*.5
-                box(m,(s*1.22-.044,a,.13),(s*1.22+.044,a+.16,2.45))
+                profile=((0,1.18),(.22,1.18),(.35,1.224),(.86,1.224),(1,1.18))
+                for (u,r),(v,t) in zip(profile,profile[1:]):
+                    a,b=(j+u)/24,(j+v)/24
+                    A,B,C,D=point(a,.09,r),point(b,.09,t),point(b,2.49,t),point(a,2.49,r)
+                    tri('cargo',A,B,C,uv=[uv(a,1),uv(b,1),uv(b,0)])
+                    tri('cargo',A,C,D,uv=[uv(a,1),uv(b,0),uv(a,0)])
             for u in (-.97,-.24,.24,.97):
-                tube('steel',(u,6*s,.08),(u,6*s,2.5),.05,seg=6)
+                tube('steel',(u,6.055*s,.09),(u,6.055*s,2.49),.034,seg=8)
+                for z in (.3,1.9,2.3):
+                    box('iron',(u-.065,s*6.045-.052,z),(u+.065,s*6.045+.052,z+.066))
+                box('steel',(u-.145,s*6.09-.024,.88),(u+.145,s*6.09+.024,.93))
+            for u in (-.56,.56):
+                box(m,(u-.545,6*s-.018,.07),(u+.545,6*s+.018,2.51))
+                box('ivory',(u-.195,6.027*s-.01,1.53),(u+.195,6.027*s+.01,1.71))
             for h in (.06,2.52):
-                box('iron',(s*1.22-.06,-6,h-.06),(s*1.22+.06,6,h+.06))
-paint=['red','green','blue','yellow','ivory']
+                box('iron',(s*1.185-.052,-6,h-.06),(s*1.185+.052,6,h+.06))
+            for y0 in (-5.95,5.95):
+                box(m,(s*1.175-.06,y0-.066,.01),(s*1.175+.06,y0+.066,2.57))
+                for z in (0,2.46):
+                    box('steel',(s*1.16-.089,y0-.085,z),(s*1.16+.089,y0+.085,z+.12))
+paint=['red','green','blue','ivory']
 for row in range(3):
     for i in range(5):
         for j in range(1+(row+i)%3):
-            container(-9+2.7*row,20+i*13,2.59*j,paint[(3*row+i+j)%5])
+            container(-9+2.7*row,20+i*13,2.59*j,paint[(3*row+i+j)%4])
 # Berth 02. Coaster with a flared bow, painted waterline, wheelhouse, radar and lifelines.
 with at(51,46):
     profile=[(-7,-36),(7,-36),(7.7,-30),(7.7,27),(6,34),(3,39),(0,42),(-3,39),(-6,34),(-7.7,27),(-7.7,-30)]
-    for h,k,m,r,r1 in [(-6,-1.9,'red',.82,.96),(-1.9,1.9,'blue',.96,1),(1.9,2.2,'ivory',1,1)]:
+    for h,k,m,r,r1 in [(-6,-1.9,'red',.82,.96),(-1.9,1.9,'hull',.96,1),(1.9,2.2,'ivory',1,1)]:
         for i,(x,y) in enumerate(profile):
             a,b=profile[i-1]
             quad(m,(a*r,b*r,h),(x*r,y*r,h),(x*r1,y*r1,k),(a*r1,b*r1,k))
-            if k==2.2: tri('slate',(0,0,k),(a,b,k),(x,y,k))
+            if k==2.2: tri('deckplate',(0,0,k),(a,b,k),(x,y,k))
     BOX((-7.55,-36,-5),(7.55,28,2.2))
     for j in range(3):
         BOX((-6+2*j,28+j*4,-5),(6-2*j,32+j*4,2.2))
+    # Reinforced gunwales, draft scales, mooring lines and stern lettering.
+    letters('M A R E A',0,-36.055,1.05,1.12)
+    letters('SHORESIDE',0,-36.045,.04,.48)
+    for side in (-1,1):
+        with at(side*7.735,17,.94,90*side):
+            letters('M A R E A',0,-.01,0,1.19)
+        tube('iron',(side*7.68,-30,1.86),(side*7.68,27,1.86),.114,seg=10)
+        for j in range(15):
+            h=-1.52+j*.211
+            x=side*7.7*(.96+.04*(h+1.9)/3.8)
+            box('ivory',(x-.048,-27,h),(x+.048,-26.44-(j%2)*.24,h+.05))
+        for y in range(-28,27,4):
+            box('iron',(side*7.65-.09,y,1.57),(side*7.65+.09,y+.19,2.18))
+        # Two long survival craft in cradles either side of the wheelhouse.
+        x=side*5.96
+        for y in (-30,-26):
+            beam('steel',(side*5,y,6.83),(side*6.92,y,6.84),.16,.19)
+            tube('iron',(x,y,5.31),(x,y,6.76),.041)
+        blob('rescue',(x,-28,4.93),.88,3.55,.76,42,seg=32,rings=14,rough=.016,bottom=-1)
+        blob('ivory',(x,-28,5.51),.64,1.71,.42,17,seg=24,rings=10,rough=.01,bottom=-1)
+        for y in (-28.72,-28,-27.28):
+            box('window',(x+side*.54-.06,y-.22,5.49),(x+side*.54+.06,y+.22,5.71))
+        for y in (-22,-10,5,21):
+            tube('steel',(side*6.96,y,2.2),(side*6.96,y,2.62),.146,seg=16)
+            tube('iron',(side*6.96,y,2.59),(side*6.96,y,2.7),.226,seg=16)
+    for y in (-22,21):
+        rope('deck',sag((-6.96,y,2.64),(-11.8,y-6,.64),.8,20),.068)
     for x in (-7.35,7.35):
         for y in range(-30,28,3):
             tube('ivory',(x,y,2.2),(x,y,3.28),.046,seg=6)
@@ -123,10 +170,40 @@ with at(51,46):
     tube('ivory',(0,-27,10.85),(0,-27,17),.25,.1)
     for h in (13,15,16): tube('ivory',(-2,-27,h),(2,-27,h),.085)
     tube('signalred',(0,-27,17),(0,-27,17.4),.16)
+    # Bridge wings, exhaust uptake, twin stacks and working deck.
+    for side in (-1,1):
+        for h in (8.0,10.76):
+            box('deckplate',(side*6.7-.64,-32.8,h),(side*6.7+.64,-22.2,h+.13))
+            for y0 in range(-32,-21):
+                tube('ivory',(side*7.26,y0,h),(side*7.26,y0,h+1.16),.032)
+            for z in (.49,1.12): tube('ivory',(side*7.26,-32,h+z),(side*7.26,-22,h+z),.03)
+        for y0 in range(-31,-24):
+            for h in (4.1,6.4):
+                tube('steel',(side*4.99,y0,h),(side*5.09,y0,h),.33,seg=20)
+                tube('window',(side*5.09,y0,h),(side*5.11,y0,h),.256,seg=20)
+        for y0 in (-18,-3,14,25):
+            for j in range(18):
+                def ring(a): return (side*7.45,y0+.36*math.cos(a),3+.36*math.sin(a))
+                tube('ivory' if j%5==0 else 'rescue',ring(j*math.tau/18),ring((j+1)*math.tau/18),.092)
+        for x in (2.8,4.7):
+            tube('steel',(side*x,30,2.24),(side*x,30,3.21),.34,seg=20)
+            tube('iron',(side*x,30,3.12),(side*x,30,3.26),.45,seg=20)
+        rope('deck',sag((side*2.8,30,3.07),(side*4.7,30,3.07),.13),.082)
+        for z in (11,11.58,12.15):
+            tube('rescue',(side*3,-30,z),(side*3,-30,z+.55),.66,seg=24)
+        tube('iron',(side*3,-30,12.7),(side*3,-30,13.4),.71,seg=24)
+        for y0 in range(-20,28,2):
+            box('yellow',(side*6.4-.06,y0,2.208),(side*6.4+.06,y0+1.3,2.22))
+    for j in range(18):
+        tube('steel',(-.4,-27.32,11+j*.31),(.4,-27.32,11+j*.31),.027)
+    for x in (-.4,.4): tube('steel',(x,-27.32,10.81),(x,-27.32,16.42),.037)
+    for x in (-3.8,3.8):
+        ball('ivory',(x,-25,11.73),.71,seg=24,rings=12)
+        tube('steel',(x,-25,10.8),(x,-25,11.4),.36,seg=16)
     for i in range(4):
         for j in range(3):
             for k in range(1+(i+j)%2):
-                container(i*2.7-4.05,j*13-16,2.2+2.59*k,paint[(i+j*2+k)%5])
+                container(i*2.7-4.05,j*13-16,2.2+2.59*k,paint[(i+j*2+k)%4])
 # Rail-mounted gantry crane with an elevated cab and suspended spreader.
 for x in (20,34):
     box('steel',(x-.11,6,.01),(x+.11,90,.105))
@@ -182,45 +259,6 @@ for i,y in enumerate((24,47,70)):
         letters('BAY 0'+str(i+1),0,-.08,7.4,1.09)
         for s in (-1,1): box('yellow',(s*3,-11,.01),(s*3+.12,-2,.02))
 
-# Sea-facing arcade. Open counters and room to walk between the tables.
-for i,(title,m) in enumerate(zip(('PORT MARKET','CAFE MARE','TIDE BAR','CHANDLERY'),paint)):
-    with at(-9,-16-16*i,0,90):
-        solid('ivory',(-7.4,0,0),(7.4,10,6.6))
-        box('iron',(-7.6,-.45,6.6),(7.6,10.4,6.91))
-        box(m,(-7.35,-.2,3.8),(7.35,0,5.75))
-        letters(title,0,-.27,4.76,1.31)
-        for j in range(7):
-            x=-7+j*2
-            box('window',(x,-.15,.45),(x+1.91,.01,3.65))
-            box('deck',(x,-.24,.38),(x+.09,0,3.78))
-        for j in range(24):
-            x=-7.2+j*.6
-            cloth=m if j%2 else 'ivory'
-            quad2(cloth,(x,0,3.95),(x+.6,0,3.95),(x+.6,-3.3,3.18),(x,-3.3,3.18))
-            box(cloth,(x,-3.36,2.95),(x+.6,-3.28,3.2))
-        solid('deck',(-4.75,-2.8,0),(4.75,-1.98,1.08))
-        cbox('ivory',(-4.92,-2.93,1.08),(4.92,-1.9,1.17))
-        for j in range(17):
-            x=-4+j*.48
-            tube('green',(x,-2.23,1.17),(x,-2.23,1.42),.052)
-            tube('green',(x,-2.23,1.42),(x,-2.23,1.53),.025)
-        for x in (-6.6,6.6):
-            tube('iron',(x,-3.22,0),(x,-3.22,3.2),.08)
-            ball('bulb',(x,-2.8,2.74),.16,seg=14)
-            if x>0: LIGHT((0,-4,4.7))
-        for x in (-4.2,0,4.2):
-            for y in (-7,-12):
-                tube('iron',(x,y,0),(x,y,.78),.12)
-                tube('deck',(x,y,.77),(x,y,.86),.83,seg=20)
-                BOX((x-.59,y-.59,0),(x+.59,y+.59,.86))
-                for s in (-1,1):
-                    a=x+s*1.25
-                    cbox(m,(a-.26,y-.27,.43),(a+.26,y+.27,.49))
-                    BOX((a-.25,y-.25,0),(a+.25,y+.25,.79))
-                    for u in (-.22,.22):
-                        for v in (-.22,.22):
-                            tube('iron',(a+u,y+v,0),(a+u,y+v,.46),.029,seg=6)
-                    box(m,(a+s*.23-.04,y-.26,.49),(a+s*.23+.04,y+.26,.91))
 for i in range(20):
     y=-72+i*3
     box('ivory',(-36,y,.008),(-30,y+.1,.017))
@@ -249,18 +287,21 @@ with at(-19.87,47):
     for j in range(10): box('iron',(10.32,-.6,2.4+.14*j),(10.39,.6,2.47+.14*j))
     BOX((.45,-1.2,0),(3.8,1.2,.95))
 
-# Waterfront paving, wind screens and bollards.
-solid('tile',(-20,-79,.001),(39,-8,.075))
-for j in range(10):
-    y=-73+j*7
-    solid('slate',(14,y-.62,.1),(15.55,y+.62,.76))
-    for k in range(3):
-        blob('leaf',(14.28+.47*k,y,.92),.57,.57,.53,j+k,seg=13,rings=8)
-    for x in (8,21):
-        tube('iron',(x,y,.1),(x,y,3.8),.05)
-    rope('iron',sag((8,y,3.71),(21,y,3.71),.58,12))
-    for p in sag((8,y,3.71),(21,y,3.71),.58,12)[1:-1]:
-        ball('bulb',p,.062,seg=10,rings=5)
+# South yard. Keep the two marked walkways to the pontoon fingers open.
+for bank,centre in enumerate((-11, 3, 21)):
+    for row,y in enumerate((-27,-49,-69)):
+        for lane in range(3):
+            x=centre+(lane-1)*2.84
+            for k in range(1+(bank+lane+row*2)%3):
+                container(x,y,.01+2.59*k,paint[(3*bank+2*lane+row+k)%len(paint)])
+        for side in (-1,1):
+            box('yellow',(centre+side*4.6-.06,y-6.4,.009),(centre+side*4.6+.06,y+6.4,.017))
+for y in (-18,-39,-60):
+    for x in range(-19,39,2):
+        box('ivory',(x,y-1.1,.008),(x+.7,y+1.1,.014))
+for x in (-19,14,32):
+    for y in range(-75,-11,5):
+        box('yellow',(x,y,.011),(x+.12,y+2.7,.019))
 for y in (-7.7,-79.2):
     for x in range(-19,39,3):
         tube('iron',(x,y,0),(x,y,.76),.094)

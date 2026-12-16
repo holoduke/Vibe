@@ -1,0 +1,10 @@
+dress worker
+node west -33 0 2
+node cafe -18 0 2
+node bar 0 0 2
+node market 18 0 2
+node east 33 0 2
+link west cafe
+link cafe bar
+link bar market
+link market east

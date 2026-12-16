@@ -1214,6 +1214,15 @@ void VulkanEngine::load_foliage_textures() {
         if (px) stbi_image_free(px);
         if (hx) stbi_image_free(hx);
     }
+    const char* port_maps[] = {"harbor/cargo", "quayside/art", "quayside/shelves"};
+    for (int k = 0; k < 3; ++k) {
+        const auto p = resolve(std::string("../places/") + port_maps[k] + ".png");
+        int w = 0, h = 0, c = 0;
+        if (auto* px = p.empty() ? nullptr : early_img_load(p.c_str(), &w, &h, &c, 4)) {
+            put(albedo_textures_[kTexPort + k], px, w, h, VK_FORMAT_R8G8B8A8_SRGB, port_maps[k]);
+            stbi_image_free(px);
+        } else log::warnf("[port] missing artwork %s", port_maps[k]);
+    }
     if (std::string p = resolve("plant_atlas.png"); !p.empty()) {
         int w = 0, h = 0, c = 0;
         if (unsigned char* px = stbi_load(p.c_str(), &w, &h, &c, 4)) {
@@ -1934,6 +1943,9 @@ void VulkanEngine::bake_terrain_materials() {
         { TM_DIRT,  kTexMetaHuman + 1, "people_mh/placeholder" },
         { TM_ROCK,  kTexMall + 0, "mall/placeholder" },          // (the shopping centre's granite and atlas: load_foliage_textures)
         { TM_ROCK,  kTexMall + 1, "mall/placeholder" },
+        { TM_ROCK,  kTexPort,     "port/placeholder" },
+        { TM_ROCK,  kTexPort + 1, "port/placeholder" },
+        { TM_ROCK,  kTexPort + 2, "port/placeholder" },
         { TM_ROCK,  kTexMall + 2, "mall/placeholder" },          // (the brand atlas: 2026-12-10, agent "brand")
     };
     // CPU generation of all materials in parallel (pure functions of
