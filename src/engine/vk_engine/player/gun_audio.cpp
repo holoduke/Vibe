@@ -115,7 +115,18 @@ void VulkanEngine::play_rifle_shot(glm::vec3 at, bool local, bool pistol) {
     const sound_occl::Result oc = audio_->occlusion_at(at);
     const float level = gs::level(d) * kRemoteLevel * wl * gs::occ_gain(oc.gain), delay = gs::delay_s(d);
     const float air = (std::min)(gs::air_cutoff_hz(d), gs::occ_cutoff_hz(oc.cutoff_hz));
-    for (int L = 0; L < gs::kLayers; ++L) {
+    // One recorded attack for the entire near/mid crossfade. Independent
+    // rotations keep simultaneous actors from repeating the same clip.
+    const float direct = std::hypot(m.g[gs::Close], m.g[gs::Mid]);
+    if (direct > 0.03f) {
+        static unsigned sequence[2]{};
+        const unsigned take = (sequence[pistol ? 0 : 1]++ * 7u) % 25u;
+        const ClipID first = pistol ? ClipID::NpcPoliceFirst : ClipID::NpcSoldierFirst;
+        world_sound_->play_effect(ClipID(int(first) + int(take)), at, level * direct,
+                                  jit, delay, air, 2, 0.0f, false);
+        if (lg()) log::infof("[gunsfx] NPC %s sample %u", pistol ? "police" : "soldier", take);
+    }
+    for (int L = gs::FarOpen; L < gs::kLayers; ++L) {
         if (m.g[L] < 0.03f) continue;
         const bool far_layer = L >= gs::FarOpen;
         const float lp = far_layer ? (std::min)(air * 2.0f, 18000.0f) : air;            // (the far layers are dull already)

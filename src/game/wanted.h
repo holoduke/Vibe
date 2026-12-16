@@ -48,6 +48,14 @@ inline const char* crime_name(Crime c) {
 inline int floor_of(Crime c) {
     switch (c) { case Crime::ShotsFired: return 1; case Crime::Hurt: return 2; case Crime::Kill: return 3; case Crime::KillArmed: return 4; case Crime::ShotAtArmed: return 2; default: return 0; }
 }
+// Dispatch distances in metres. A patrol moving away on the ring may have
+// to travel far before a legal turn. Keep it available, but ask for a
+// nearer inbound car too. Ignore heading when stopped or already close.
+inline float dispatch_cost(float distance, float along, float speed, bool assigned) {
+    const bool outbound = distance > 90.f && speed > 2.f && along < -0.5f * distance;
+    return distance + (outbound ? 800.f : 0.f) - (assigned ? 150.f : 0.f);
+}
+
 inline int units_for(int stars) { return std::clamp(stars, 0, kMaxStars); }
 
 struct State {

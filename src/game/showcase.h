@@ -20,6 +20,7 @@ inline constexpr Choice menu[] = {
 inline Reel active = Off;
 bool play(const Choice& choice);
 bool child_running();
+void notify_parent();
 bool playing();
 inline bool launch_failed = false;
 inline constexpr int shotsPerLeg = 5;

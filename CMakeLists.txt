@@ -703,6 +703,7 @@ add_library(vibe_engine STATIC
     src/engine/window.cpp
     src/engine/vk_initializers.cpp
     src/engine/vk_engine.cpp
+    src/game/showcase_process.cpp
     src/engine/vk_engine/core/game_loop.cpp
     src/engine/vk_engine/game_loop_test.cpp
     src/engine/vk_engine/core/private_state.cpp

@@ -752,3 +752,10 @@ TEST_CASE("fight: step out from a corner and return to the resting point", "[fig
     CHECK(visible);
     CHECK(returned);
 }
+
+TEST_CASE("dispatch prefers an approaching patrol over one driving away", "[wanted]") {
+    CHECK(wt::dispatch_cost(141, -135, 8, true) > 600);
+    CHECK(wt::dispatch_cost(275, 266, 12, false) < 600);
+    CHECK(wt::dispatch_cost(50, -49, 8, false) == 50);
+    CHECK(wt::dispatch_cost(140, -139, 0, false) == 140);
+}

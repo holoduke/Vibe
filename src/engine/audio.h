@@ -61,7 +61,9 @@ enum class ClipID : uint8_t {
     PebblePing1, PebblePing2, PebblePing3,                            // a stone against the arch liner or a body (pebble_ping_<n>.wav)
     ReloadMagOut, ReloadMagIn, ReloadBolt, ReloadPouch,                            // a reload's steps: the magazine out, the new one in, the bolt (assets/sounds/reload_*.wav, synthesised with ffmpeg; player/gun_fx.cpp)
     CasingTink,                                                       // a spent casing landing (casing_tink.wav, synthesised)
-    Count
+    NpcPoliceFirst,
+    NpcSoldierFirst = NpcPoliceFirst + 25,
+    Count = NpcSoldierFirst + 25
 };
 
 // Thin wrapper around miniaudio's high-level engine. Hides the C-style

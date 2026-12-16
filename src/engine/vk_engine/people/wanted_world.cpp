@@ -357,7 +357,7 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         mp_->remote_shot = false;
         W.firing = false;
         { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(view), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, gun_kind, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
-        if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
+        if (audio_) play_rifle_shot(o, false, body ? body->pistol : (size_t(view) < npc_views_.size() && npc::is_police(npc_views_[size_t(view)].look)));      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
     }
 }
@@ -754,7 +754,7 @@ void VulkanEngine::wanted_tick(float dt) {
         mp_->remote_shot = false;
         W.firing = false;
         { glm::vec3 mp, md; if (!npc_muzzle(uint32_t(i), mp, md)) muzzle_of(body, held_muzzle(true), o, d, mp, md); add_flash(mp, md, gun_kind, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f)); }      // (the drawn gun's tip: npc_world.cpp npc_muzzle)
-        if (audio_) play_rifle_shot(o, false, body && body->pistol);      // (the layers by distance: player/gun_audio.cpp)
+        if (audio_) play_rifle_shot(o, false, cop);      // (the layers by distance: player/gun_audio.cpp)
         if (body) { body->muzzle_t = kMuzzleFlashDuration; body->recoil_t = kRecoilDuration; }
         if (net_) {
             net::Event e{}; e.kind = net::Event::NpcFire; e.from = self; e.to = uint32_t(i);
@@ -816,7 +816,14 @@ void VulkanEngine::wanted_tick(float dt) {
                 const bool ours = wanted_owns_unit(u.id);
                 if (u.dead) continue;                           // (its driver or its officer shot: it hunts nobody - its place is another unit's, and it is let go below)
                 if (!ours && !u.able) continue;
-                cand.push_back({ glm::distance(u.pos, report) - (ours ? 150.0f : 0.0f), u.id });      // (one already on it keeps it)
+                const glm::vec3 delta = report - u.pos;
+                float along = 0.f, speed = 0.f;
+                if (size_t(u.id) < npc_views_.size() && u.state <= 1) {
+                    const auto& car = npc_views_[size_t(u.id)];
+                    along = delta.x * std::sin(car.yaw) - delta.z * std::cos(car.yaw);
+                    speed = car.speed;
+                }
+                cand.push_back({wt::dispatch_cost(glm::length(delta), along, speed, ours), u.id});
             }
             std::sort(cand.begin(), cand.end());
             for (int k = 0; k < want && k < int(cand.size()); ++k) {
@@ -824,7 +831,7 @@ void VulkanEngine::wanted_tick(float dt) {
                 for (const Unit& o : W.units) if (o.id == un.id && o.who == t.id) un = o;
                 keep.push_back(un); taken.push_back(un.id);
             }
-            // (fewer than wanted from three stars, or the nearest more than 600 m off: one more joins the traffic out of
+            // (fewer than wanted from three stars, or no inbound unit within the dispatch budget: one more joins the traffic out of
             //  sight - a new car, or in a full world a far one brought near - every 6 s at most)
             const bool far_off = cand.empty() || cand.front().first > 600.0f;
             if (((int(cand.size()) < want && st >= 3) || far_off) && W.added < kMaxAdded && W.add_t <= 0.0f) {
