@@ -357,6 +357,79 @@ void VulkanEngine::objects_poll() {
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
+                // Weathered standing stones. Individual colliders keep the gaps
+                // walkable. All randomness is tied to the streaming cell.
+                std::vector<int> stones;
+                for (uint32_t variant=0; variant<5; ++variant) {
+                    game::LevelMesh mesh;
+                    mesh.tex_albedo=mesh.tex_normal=kTexBed+2;
+                    mesh.tint=glm::mix(glm::vec3(.52f,.56f,.51f),glm::vec3(.75f,.70f,.59f),float(variant)*.24f);
+                    mesh.fallback=mesh.tint*.42f;
+                    mesh.relief=.8f;
+                    uint32_t seed=0x9c5e74u+variant;
+                    using V=glm::vec3;
+                    constexpr int sides=16, levels=9;
+                    V ring[levels][sides];
+                    const float lean=(rnd(seed)-.5f)*.49f;
+                    for (int j=0;j<sides;++j) {
+                        const float a=6.2831853f*float(j)/sides;
+                        const float rx=std::cos(a), rz=std::sin(a);
+                        const float facet=.88f+.19f*rnd(seed);
+                        for (int k=0;k<levels;++k) {
+                            float u=float(k)/float(levels-1);
+                            float r=facet*(1.07f-.23f*u+.082f*rnd(seed))*(k==levels-1?.69f:1.f);
+                            ring[k][j]=V(.81f*rx*r+lean*u,-.64f+u*(3.92f+rx*.21f)+(rnd(seed)-.5f)*.19f,.54f*rz*r);
+                        }
+                    }
+                    auto triangle=[&](V a,V b,V c) {
+                        const V n=glm::normalize(glm::cross(b-a,c-a));
+                        for (V v : {a,b,c}) {
+                            mesh.idx.push_back(uint32_t(mesh.verts.size()));
+                            mesh.verts.push_back({v,n,(v.x+v.z)*.68f,(v.y+.24f*v.z)*.68f});
+                            mesh.bmin=glm::min(mesh.bmin,v); mesh.bmax=glm::max(mesh.bmax,v);
+                        }
+                    };
+                    for (int j=0;j<sides;++j) {
+                        int t=(j+1)%sides;
+                        for (int k=0;k+1<levels;++k) {
+                            triangle(ring[k][j],ring[k+1][j],ring[k+1][t]);
+                            triangle(ring[k][j],ring[k+1][t],ring[k][t]);
+                        }
+                        triangle(ring[levels-1][j],V(lean,3.34f,0),ring[levels-1][t]);
+                        triangle(ring[0][j],ring[0][t],V(0,-.65f,0));
+                    }
+                    std::vector<game::LevelMesh> parts;
+                    parts.push_back(std::move(mesh));
+                    const std::string name="standing_stone_"+std::to_string(variant);
+                    const int kind=objects_add_kind(name.c_str(),parts,true);
+                    if (kind>=0) stones.push_back(kind);
+                }
+                if (!stones.empty()) objects_add_layer(448.f,720.f,
+                    [stones,ground,wl,rocks_layer,built](glm::ivec2 cell,float size,std::vector<objf::Inst>& out) {
+                        uint32_t seed=hash2(cell.x,cell.y,0x217ac1u);
+                        if (rnd(seed)>.34f) return;
+                        const float x=(float(cell.x)+.16f+.68f*rnd(seed))*size;
+                        const float z=(float(cell.y)+.16f+.68f*rnd(seed))*size;
+                        if (road_clear::on_road(x,z,54.f) || built(x,z,60.f) || places::home().blocked(rocks_layer,x,z,28.f)) return;
+                        const float h=ground(x,z);
+                        if (h<wl+9.f || h>260.f) return;
+                        const int count=9+int(6.f*rnd(seed));
+                        const float radius=6.1f+3.7f*rnd(seed), offset=6.28f*rnd(seed);
+                        const size_t start=out.size();
+                        for (int i=0;i<count;++i) {
+                            if (i==1 || i==count-2) continue;
+                            const float a=offset+6.2831853f*float(i)/float(count);
+                            const float r=radius+.51f*rnd(seed);
+                            const float px=x+r*std::cos(a), pz=z+r*std::sin(a);
+                            const float y=ground(px,pz);
+                            if (std::abs(y-h)>1.65f || std::abs(y-ground(px+1,pz))>.35f ||
+                                std::abs(y-ground(px,pz+1))>.35f) { out.resize(start); return; }
+                            const float scale=i==0?1.32f:.48f+.64f*rnd(seed);
+                            const auto kind=stones[size_t(seed)%stones.size()];
+                            out.push_back({glm::vec3(px,y-.08f,pz),1.57f-a+.22f*rnd(seed),scale,uint32_t(kind)});
+                        }
+                        if (kLog) log::infof("[stones] circle %.1f %.1f %.1f",x,h,z);
+                    });
                 // Flat jointed stone in open grass. A separate layer leaves the established
                 // outcrop distribution unchanged. Placement and ground probes run on its worker.
                 struct Shelf { int kind; glm::vec3 extent; float top; };

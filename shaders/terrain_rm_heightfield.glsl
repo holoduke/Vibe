@@ -316,7 +316,9 @@ float terrainM_lod(vec2 p, float ray_t) {
     }
 #endif /* ! VIBE_WATER */
     int   oct    = int(ceil(oct_f));
-    float frac   = 1.0 - (float(oct) - oct_f);
+    // Match the derivative at each detail level, including the shadow pass.
+    float frac   = smoothstep(0.0,1.0,1.0 - (float(oct) - oct_f));
+    oct_f = float(oct - 1) + frac;
     float a = 0.0, b = 1.0;
     vec2 d = vec2(0.0);
     const int kMaxOct = 24;
@@ -371,7 +373,9 @@ float terrainB_lod_pw(vec2 p, float ray_t, float tpl) {
         oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.normal_px * fp)) + 1.0, float(oct_min)));
     }
     int   oct    = int(ceil(oct_f));
-    float frac   = 1.0 - (float(oct) - oct_f);
+    // Match the derivative at each detail level, including the shadow pass.
+    float frac   = smoothstep(0.0,1.0,1.0 - (float(oct) - oct_f));
+    oct_f = float(oct - 1) + frac;
     float a = 0.0, b = 1.0;
     vec2 d = vec2(0.0);
     const int kMaxOct = 32;
@@ -415,7 +419,9 @@ float terrainB_slope(vec2 wp, float ray_t, float tpl, float e, out float bR, out
         oct_f = min(oct_f, max(log2(333.333 / (scene.rm_perf.normal_px * fp)) + 1.0, float(oct_min)));
     }
     int   oct    = int(ceil(oct_f));
-    float frac   = 1.0 - (float(oct) - oct_f);
+    // Match the derivative at each detail level, including the shadow pass.
+    float frac   = smoothstep(0.0,1.0,1.0 - (float(oct) - oct_f));
+    oct_f = float(oct - 1) + frac;
     float a = 0.0, b = 1.0;
     vec2 d = vec2(0.0);
     // J: how the octave's position moves with the world position; dD: how d does; ga: how a does.
@@ -529,7 +535,9 @@ float terrainM_shadow(vec2 p, float ray_t) {
     float lod_f  = smoothstep(pc.emissive.y, pc.emissive.z, ray_t);
     float oct_f  = float(oct_full) - lod_f * float(oct_full - oct_min);
     int   oct    = int(ceil(oct_f));
-    float frac   = 1.0 - (float(oct) - oct_f);
+    // Match the derivative at each detail level, including the shadow pass.
+    float frac   = smoothstep(0.0,1.0,1.0 - (float(oct) - oct_f));
+    oct_f = float(oct - 1) + frac;
     float a = 0.0, b = 1.0;
     vec2 d = vec2(0.0);
     const int kMaxOct = 24;

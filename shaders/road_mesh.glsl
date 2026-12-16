@@ -101,6 +101,18 @@ vec3 road_mesh_surface(vec3 pos, vec3 ng, out vec3 n, out float gloss) {
     if (plot_w > 0.0) gl2 = mix(gl2, road_mesh_plot_gloss(wp, t, na.a), plot_w);
     g_road_plot = plot_w * (1.0 - near_w) > 0.05;
     gloss = mix(gl2, gl, near_w);
+    // Parking aprons: differently aged pours, sealed edges, and irregular
+    // stains sunk into aggregate. Stay in world space across mesh seams.
+    float yard = plot_w*(1.0-near_w)*(1.0-smoothstep(48.0,160.0,t));
+    if (yard>0.001) {
+        vec2 st = wp / vec2(5.8,11.6);
+        float pour = noise2(floor(st)+vec2(5.8,16.3));
+        vec2 seam = abs(fract(st+0.5)-0.5)*vec2(5.8,11.6);
+        float gap = (1.0-smoothstep(0.0,0.021+0.002*t,min(seam.x,seam.y))) * (1.0-smoothstep(12.0,38.0,t));
+        float stain = smoothstep(0.67,0.86,tile_noise2(wp,0.95,vec2(13.0))+0.18*(na.a-.5));
+        a *= 1.0+yard*((pour-0.5)*0.19-gap*0.29-stain*0.22);
+        gloss = clamp(gloss+yard*(0.105*stain-0.06*gap),0.0,1.0);
+    }
     vec3 rn = na.xyz * 2.0 - 1.0;
     n = normalize(ng + vec3(rn.x, 0.0, -rn.y));
     return a;

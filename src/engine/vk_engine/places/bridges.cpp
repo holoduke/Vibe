@@ -253,7 +253,19 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
                 band(kerb_m,.004f,.004f,.014f,0,1);
                 band(kerb_m,.014f,0,.165f,0,1);
                 band(shade_m,.165f,0,.172f,0,1);
-                quad(walk_m,at(0,.172f,0),at(1,.172f,0),B.top_out,A.top_out,up,1.8f);
+                // Cut the expansion joints into the paving instead of drawing a
+                // coplanar overlay. Follow the actual crossfall at both ends.
+                auto walk = [&](float t,float u) {
+                    return glm::mix(at(t,.172f,0),glm::mix(A.top_out,B.top_out,t),u);
+                };
+                const int slabs=std::clamp(int(width/1.35f+.5f),1,6);
+                const float seam=std::min(.025f,.012f/std::max(width,.01f));
+                for (int j=0;j<slabs;++j) {
+                    const float l=float(j)/slabs, r=float(j+1)/slabs, s=l+seam;
+                    quad(shade_m,walk(l,0),walk(s,0),walk(s,1),walk(l,1),up,1.f);
+                    quad(walk_m,walk(s,0),walk(r,0),walk(r,.91f),walk(s,.91f),up,1.8f);
+                    quad(kerb_m,walk(s,.91f),walk(r,.91f),walk(r,1),walk(s,1),up,1.8f);
+                }
                 quad(kerb_m, A.top_out, B.top_out, B.base_out, A.base_out, -inward, 1.0f);            // its back, down to the land
                 // SOLID (2026-12-11): the footway's top is a floor (road_walk::Floor) and, with the kerb's face, triangles of the
                 // static world (g_hw_deck_tris: a wheel climbs the kerb or is held by it, a bolt strikes it, an NPC's foot ray
@@ -588,15 +600,27 @@ void VulkanEngine::place_bridges() {
                 const float w0 = (std::abs(g.o0) + std::abs(g.y0)) / g.tile, w1 = w0 + glm::distance(a0, a1) / g.tile;
                 quad(m, a0, b0, b1, a1, A.r * g.out.x + up * g.out.y, glm::vec2(w0, A.s / g.tile), glm::vec2(w1, B.s / g.tile));
             }
-            // markings: the edge lines, and the centre line's dashes (4 m in every 12)
+            // markings: the edge lines, and the centre line's dashes (3 m in every 12)
             for (float sd : { -1.0f, 1.0f }) {
                 if (cut || (ramps_painted && highway::line_is_ramp(line))) break;
                 if (const float inner = inner_at(A); inner != 0.0f && sd == inner && (i % 3) != 0) continue;
                 const float o0 = sd * (lane ? kPave - 0.31f : 5.02f), o1 = sd * (lane ? kPave - 0.21f : 5.17f), y = -highway::cross_fall(5.1f) + 0.012f;
                 quad(paint, A.p + A.r * o0 + up * y, B.p + B.r * o0 + up * y, B.p + B.r * o1 + up * y, A.p + A.r * o1 + up * y, up, glm::vec2(0.0f), glm::vec2(1.0f));
             }
-            if (!lane && std::fmod(std::abs(A.s) + 6000.0f, 12.0f) < 4.0f)
-                quad(paint, A.p - A.r * 0.075f + up * 0.012f, B.p - B.r * 0.075f + up * 0.012f, B.p + B.r * 0.075f + up * 0.012f, A.p + A.r * 0.075f + up * 0.012f, up, glm::vec2(0.0f), glm::vec2(1.0f));
+            // Clip paint to the same three metres in twelve as the ground shader.
+            // A whole station at a time used to stretch dashes on curved spans.
+            if (!lane && !cut && std::abs(B.s-A.s)>.001f) {
+                const float lo=std::min(A.s,B.s),hi=std::max(A.s,B.s);
+                auto stripe=[&](float s,float side) {
+                    const float u=(s-A.s)/(B.s-A.s);
+                    return glm::mix(A.p,B.p,u)+glm::mix(A.r,B.r,u)*side+up*.012f;
+                };
+                for (float mark=12.f*std::floor(lo/12.f);mark<hi;mark+=12.f) {
+                    const float l=std::max(mark,lo), r=std::min(mark+3.f,hi);
+                    if (r-l<.002f) continue;
+                    quad(paint,stripe(l,-.075f),stripe(r,-.075f),stripe(r,.075f),stripe(l,.075f),up,glm::vec2(0.f),glm::vec2(1.f));
+                }
+            }
             // the railing: a post every 2 m, a hand rail and two below it
             for (float sd : { -1.0f, 1.0f }) {
                 if (slab) break;
@@ -607,6 +631,14 @@ void VulkanEngine::place_bridges() {
                 };
                 const glm::vec3 a = rail_foot(A), bb = rail_foot(B);
                 if (A.w > 0.05f) obox(steel, a + up * (0.55f * A.w), A.r * 0.035f, up * (0.55f * A.w), A.t * 0.035f, 1.0f);
+                if (A.w>.85f) {
+                    obox(steel,a+up*.026f,A.r*.096f,up*.026f,A.t*.113f,1.f);
+                    if (i%4==0) {
+                        const glm::vec3 bracket=a+up*(A.w*.925f);
+                        obox(steel,bracket,A.r*.086f,up*.102f,A.t*.048f,1.f);
+                        obox(paint,bracket-A.r*(sd*.087f),A.r*.005f,up*.076f,A.t*.038f,1.f);
+                    }
+                }
                 if (std::max(A.w, B.w) < 0.05f) continue;
                 for (const glm::vec2 rl : { glm::vec2(1.10f, 0.04f), glm::vec2(0.72f, 0.02f), glm::vec2(0.36f, 0.02f) }) {
                     const glm::vec3 ra = a + up * (rl.x * A.w), rb = bb + up * (rl.x * B.w);

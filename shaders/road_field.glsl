@@ -351,7 +351,7 @@ void rm_hw_jn_surface(vec2 wp, float t, inout float d, inout float s, inout floa
         // (the stop line: across the road, or - a two-lane road - across the half that drives up to the highway)
         float sidew = side == 0.0 ? 1.0 : clamp((uv.y * side - 0.15) / pw + 0.5, 0.0, 1.0);
         float bar  = clamp((0.225 - abs(xh - 5.025)) / pw + 0.5, 0.0, 1.0) * clamp((5.5 * k - 0.2 - av) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.45 / pw) * sidew;
-        float stub = kind == 1 ? clamp((0.05 - abs(av - 1.74)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.10 / pw) * step(5.25, xh) : 0.0;
+        float stub = kind == 1 ? clamp((0.05 - abs(av - 1.74)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.10 / pw) * smoothstep(5.25-pw,5.25+pw,xh) : 0.0;
         mk.y = max(mk.y, max(bar, stub));
         return;
     }
@@ -402,6 +402,19 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
     a *= 1.0 + 0.11 * track - 0.20 * oil * mid;
     gloss += 0.16 * track + 0.10 * oil;
     lvl = 1.0 - 0.30 * track;
+    // Aggregate tops and warm, oxidised binder in the shoulders. The scan's
+    // height controls the exposed stone on both ground and bridge decks.
+    float aged = smoothstep(0.24,0.78,tile_noise2(wp,0.039,vec2(17.0,41.0)));
+    float bleach = aged * (1.0-0.64*track);
+    a *= mix(vec3(0.92,0.95,1.0),vec3(1.19,1.12,1.03),bleach);
+    gloss *= 1.0 - 0.23*bleach;
+    if (near > 0.001) {
+        float grit = tile_noise2(wp,36.0,vec2(13.0,9.0));
+        float aggregate = smoothstep(0.48,0.81,0.66*hgt+0.34*grit);
+        float micro = near*(1.0-smoothstep(0.008,0.031,fw));
+        a *= 1.0 + micro * ((grit-0.5)*0.28 + (aggregate-0.3)*0.38);
+        gloss += micro * 0.072 * aggregate;
+    }
     {   // a patch: a rectangle of newer asphalt, in some 37 m stretches of a lane
         float cell = floor(s / 37.0), r = rm_hw_hash(cell * 1.7 + lane * 31.0);
         if (r > 0.70) {
@@ -484,9 +497,9 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         float jit = (tile_noise2(wp, 11.0, vec2(0.0)) - 0.5) * 0.014 * near;
         float e = one ? clamp((0.05 + jit - abs(ar - 1.74)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.10 / pw)
                       : clamp((0.075 + jit - abs(ad - 3.75)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw);
-        float dx = abs(fract(s / 12.0) * 12.0 - 1.5);
+        float dx = abs(fract((s-1.5) / 12.0 + 0.5) * 12.0 - 6.0);
         float c = clamp((0.075 + jit - ad) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw) * clamp((1.5 - dx) / (pw * 3.0) + 0.5, 0.0, 1.0);
-        float paint = mk.x < 0.0 ? 0.0 : max(one ? e * mk.x : max(e * mk.x, c), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
+        float paint = mk.x < 0.0 ? 0.0 : max(one ? e * mk.x : max(e * mk.x, c * (1.0 - smoothstep(0.03,0.24,mk.y))), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
         float wear = smoothstep(0.42, 0.82, tile_noise2(wp, 1.7, vec2(7.0)) * 0.55 + tile_noise2(wp, 23.0, vec2(0.0)) * 0.25 * near + hgt * 0.35 * near + 0.10);
         paint *= 1.0 - mix(0.22, 0.80 * wear, near);
         a = mix(a, vec3(0.50, 0.50, 0.47) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);
