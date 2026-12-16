@@ -78,7 +78,7 @@ constexpr int kCarRows = 16;
 // grass cuts (home_grass_cuts_: the packages' `nograss` lines and the code-made places'), its drive pads (`pad`: the car
 // parks' and forecourts' slabs that stand over the terrain - 30 cm more, so no stone's edge comes up through a slab's) and its
 // roofs (`shelter`: what is built), and every road's and track's centre line out to its verge's edge (highway.h lines,
-// road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, -, -); then kHardRects rects (x0, z0, x1,
+// road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, low stone count, -); then kHardRects rects (x0, z0, x1,
 // z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, -, -, -)) - the nearest within 70 m of the eye.
 // tuft_place.comp on_hard. The near-field bake's cut-outs (veg_stream.cpp) say the same beyond the home tile; this list is
 // what holds where that bake is not made (the home tile's middle: the castle's car park lay in no mask at all).
@@ -697,7 +697,14 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
                 spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
             }
-            spec[H0] = glm::vec4(float(nr), float(nc), 0.0f, 0.0f);
+            // Use spare rectangle slots for low stone. No road-verge padding on a slab.
+            int stones = 0;
+            if (at_home) for (const auto& b : obj_cols_) {
+                if (nr + stones >= kHardRects || stones >= 12) break;
+                if (b.max.y - b.min.y > .70f) continue;
+                spec[H0 + 1 + nr + stones++] = glm::vec4(b.min.x,b.min.z,b.max.x,b.max.z);
+            }
+            spec[H0] = glm::vec4(float(nr), float(nc), float(stones), 0.0f);
         });
         const float tide = water_tide();
         const glm::vec2 sea_org = glm::vec2(std::floor(fv.eye_pos.x / kSeaStep) - float(kSeaN / 2 - 1), std::floor(fv.eye_pos.z / kSeaStep) - float(kSeaN / 2 - 1)) * kSeaStep;

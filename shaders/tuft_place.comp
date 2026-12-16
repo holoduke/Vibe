@@ -1287,6 +1287,15 @@ void main() {
     fout *= nf_edge;
     float fbyte = floor(255.0 * fout * pop_fade + 0.5);
     if (fbyte < 1.0) return;
+    // Stone uses spare hard-ground rectangles without the verge radius.
+    if (d3 < 55.0) {
+        uint h0 = uint(P_PIX.z + 0.5) + 32u;
+        uint first = h0 + 1u + uint(par[h0].x + .5);
+        for (uint j = 0u; j < uint(par[h0].z + .5); ++j) {
+            vec4 r = par[first + j];
+            if (all(greaterThan(xz,r.xy)) && all(lessThan(xz,r.zw))) return;
+        }
+    }
     // Reject before incrementing instanceCount. Every reserved slot must be written.
     const bool dhard = dkind == 2 || dkind == 6 || dkind == 7;
     if (dhard && on_hard(PB, xz, 0.12)) return;                       // (round 3: no pebble, grit or stone on paved or built ground)

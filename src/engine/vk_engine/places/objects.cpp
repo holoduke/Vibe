@@ -43,6 +43,8 @@
 #include "engine/terrain.h"
 #include "engine/ground_cells.h"
 #include "engine/stone_carpet.h"
+#include "engine/vk_engine/rock_sandstone.h"
+#include "game/level.h"
 #include "engine/road_clear.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/rock_formations.h"
@@ -52,6 +54,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <future>
+#include <memory>
 #include <string>
 
 namespace vibe {
@@ -354,6 +357,64 @@ void VulkanEngine::objects_poll() {
                 auto ground = [this, wl](float x, float z) {
                     return (std::abs(x) < 1020.0f && std::abs(z) < 1020.0f) ? sample_terrain_height(x, z) : world_drawn_ground_height(x, z, wl, 9);
                 };
+                // Flat jointed stone in open grass. A separate layer leaves the established
+                // outcrop distribution unchanged. Placement and ground probes run on its worker.
+                struct Shelf { int kind; glm::vec3 extent; float top; };
+                std::vector<Shelf> beds;
+                for (auto& group : game::load_mesh_groups("assets/rocks/shelves.mesh")) {
+                    auto& m = group.mesh;
+                    if (m.idx.empty()) continue;
+                    m.tex_albedo = m.tex_normal = kTexBed + 2;
+                    m.tint = (beds.size() % 2) ? glm::vec3(.58f,.61f,.63f) : glm::vec3(.76f,.71f,.64f);
+                    m.fallback = m.tint * .42f;
+                    m.relief = 1.f;
+                    m.bmin = glm::vec3(1e9f); m.bmax = -m.bmin;
+                    for (auto& v : m.verts) {
+                        m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p);
+                        v.u *= .34f; v.v *= .34f;
+                    }
+                    const auto e = glm::max(glm::abs(m.bmin), glm::abs(m.bmax));
+                    const float top = m.bmax.y;
+                    std::vector<game::LevelMesh> parts;
+                    parts.push_back(std::move(m));
+                    const int kind = objects_add_kind(group.name.c_str(), parts, true);
+                    if (kind >= 0) beds.push_back({kind, e, top});
+                }
+                if (!beds.empty()) objects_add_layer(24.f, 155.f,
+                    [beds, ground, wl, rocks_layer, built, mask = std::make_shared<const std::vector<uint8_t>>(grass_mask_data_)](glm::ivec2 cell, float size, std::vector<objf::Inst>& out) {
+                    uint32_t seed = hash2(cell.x, cell.y, 0x540c1u);
+                    if (rnd(seed) > .71f) return;
+                    const float x = (float(cell.x) + .18f + .64f * rnd(seed)) * size;
+                    const float z = (float(cell.y) + .18f + .64f * rnd(seed)) * size;
+                    const auto& bed = beds[size_t(rnd(seed) * float(beds.size()))];
+                    const float yaw = rnd(seed) * 6.2831853f;
+                    const float scale = .8f + .34f * rnd(seed);
+                    const float radius = scale * glm::length(glm::vec2(bed.extent.x, bed.extent.z));
+                    if (road_clear::on_road(x,z,radius+2.f) || built(x,z,radius) ||
+                        places::home().blocked(rocks_layer,x,z,radius) || rockf::sand_ground(x,z) > 0.f) return;
+                    const float h = ground(x,z);
+                    if (h < wl + 6.f || h > 125.f || scarpet::weight(x,z,h,1.f,wl,0.f) > .32f) return;
+                    float low = h, high = h;
+                    const float cs = std::cos(yaw), sn = std::sin(yaw);
+                    for (int i = -4; i <= 4; ++i) for (int j = -2; j <= 2; ++j) {
+                        const float u = float(i) * .25f * bed.extent.x * scale;
+                        const float v = float(j) * .5f * bed.extent.z * scale;
+                        const float px = x + cs*u + sn*v, pz = z - sn*u + cs*v;
+                        if (!mask->empty() && std::abs(px) < 1024.f && std::abs(pz) < 1024.f) {
+                            const int mx = int((px / 2048.f + .5f)*kGrassMaskDim);
+                            const int mz = int((pz / 2048.f + .5f)*kGrassMaskDim);
+                            const size_t a = size_t(mz*kGrassMaskDim + mx)*2;
+                            if (a >= mask->size() || (*mask)[a] < 60) return;
+                        }
+                        const float gy = ground(px,pz);
+                        low = std::min(low,gy); high = std::max(high,gy);
+                        if (high - low > .30f) return;
+                    }
+                    const float y = std::min(h - .025f, low + .365f - bed.top * scale);
+                    if (y + bed.top * scale < high + .035f) return;
+                    out.push_back({glm::vec3(x,y,z),yaw,scale,uint32_t(bed.kind)});
+                    if (std::getenv("VIBE_LOG_SHELVES")) log::infof("[shelf] %.2f %.2f %.2f exposure %.3f", x,y,z,y+bed.top*scale-low);
+                });
                 objects_add_layer(32.0f, 200.0f, [fam0 = fam[0], fam1 = fam[1], fam2 = fam[2], ground, wl, rocks_layer, built](glm::ivec2 c, float cell_m, std::vector<objf::Inst>& out) {
                     const float kR = gcell::cell_size(5.0f);
                     const float x0 = float(c.x) * cell_m, z0 = float(c.y) * cell_m, x1 = x0 + cell_m, z1 = z0 + cell_m;
