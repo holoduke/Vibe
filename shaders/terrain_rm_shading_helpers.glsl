@@ -403,7 +403,7 @@ float rm_field_noise(vec2 p) {
 float g_meadow_lim = 0.0;
 #include "flower_drift.glsl"
 float rm_flower_field(vec2 xz) {
-    float w = 0.0;
+    float w = scene.flower_field[0].z > 0.0 ? coast_meadow(xz) : 0.0;
     for (int i = 0; i < 4; ++i) {
         vec4 F = scene.flower_field[i];
         if (F.z <= 0.0) continue;

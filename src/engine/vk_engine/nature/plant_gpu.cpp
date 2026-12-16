@@ -14,6 +14,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/veg_lod.h"
+#include "../../../../shaders/shoreside_meadow.glsl"
 #include "engine/vk_engine/state/plant_gpu.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -872,7 +873,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 if (heath::box_distance(fv.eye_pos.x, fv.eye_pos.z) > K.range) continue;
             } else
             if (K.lawn == 2) {          // (a kind of the fields: not dispatched at all away from them)
-                bool near_field = false;
+                bool near_field = !flower_fields_.empty() && shoreside_meadow::coast_near(
+                    shoreside_meadow::coast_local({fv.eye_pos.x, fv.eye_pos.z}), K.range);
                 for (const glm::vec4& F : flower_fields_) near_field |= glm::distance(glm::vec2(fv.eye_pos.x, fv.eye_pos.z), glm::vec2(F.x, F.y)) < F.z + K.range;
                 if (!near_field) continue;
             }

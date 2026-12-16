@@ -1,3 +1,4 @@
+#include "shoreside_meadow.glsl"
 // Shape shared by close-up instances and the terrain's distant colour.
 // The input radius remains a conservative bound for CPU and GPU culling.
 float flower_drift(vec2 delta, float radius, float fringe, float noise) {

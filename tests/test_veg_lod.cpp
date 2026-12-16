@@ -4,11 +4,35 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/veg_lod.h"
+#include "../shaders/shoreside_meadow.glsl"
 
 #include <vector>
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("veglod: Shoreside has substantial stands and green breaks along the full approach", "[veglod]") {
+    using namespace vibe::shoreside_meadow;
+    const glm::vec2 start(1646.46f, 1742.22f);
+    CHECK(coast_meadow(start) > 0.9f);
+    CHECK(coast_meadow({1500,830}) == 0.0f);
+    CHECK(coast_meadow({1916,2715}) == 0.0f);
+    for (int section = 0; section < 5; ++section) {
+        int dense = 0, green = 0, samples = 0;
+        for (int y = section*180; y < (section+1)*180; y += 3)
+            for (int x = -150; x <= 150; x += 3) {
+                const glm::vec2 at = start + glm::vec2(0.968246f*x + 0.25f*y, 0.968246f*y - 0.25f*x);
+                const float w = coast_meadow(at);
+                dense += w > 0.8f;
+                green += w < 0.1f;
+                ++samples;
+                if (w > 0) CHECK(coast_near(coast_local(at + glm::vec2(220,0)), 230.0f));
+            }
+        CAPTURE(section, dense, green, samples);
+        CHECK(dense > samples/6);
+        CHECK(green > samples/10);
+    }
+}
 
 TEST_CASE("veglod: the size on the screen follows resolution and field of view", "[veglod]") {
     // 80 degrees at 1440 rows: 858 pixels a radian; a 6 m crown 100 m off is 51 px of radius.

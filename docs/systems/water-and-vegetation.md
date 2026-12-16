@@ -2,6 +2,12 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+- 2026-12-16 — Yellow meadow patches follow the ridge from (1646, 1742) toward Shoreside.
+  `shaders/shoreside_meadow.glsl` shares a rotated footprint with the CPU dispatch in
+  `plant_gpu.cpp`. The placement pass and distant ground sample the same three scales
+  of noise. Existing grass eligibility and hard-ground cuts still apply. The
+  `[veglod]` tests sample five sections for both dense stands and green breaks.
+
 ## Water after the reference game: wind, swell, surf, caustics, the river's current (2026-11-26)
 
 Written from the survey of the reference game's water shaders (notes outside the repo, `dev/cd-shaders/survey/WATER_SKY.md`); its formulas and constants, our code.
