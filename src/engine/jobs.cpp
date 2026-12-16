@@ -47,7 +47,8 @@ bool       g_started = false;
 
 // The streaming slots (jobs::Background).
 std::mutex              g_bg_mutex;
-std::condition_variable g_bg_cv;
+std::condition_variable g_bg_cv[2];
+int                     g_bg_waiting[2]{};
 int                     g_bg_slots = 4;
 int                     g_bg_running = 0;
 int                     g_bg_peak = 0;
@@ -241,19 +242,26 @@ bool thread_is_low() {
 #endif
 }
 
-Background::Background() {
+int background_waiting(Background::Priority priority) {
+    std::lock_guard<std::mutex> lk(g_bg_mutex);
+    return g_bg_waiting[priority];
+}
+
+Background::Background(Priority priority) {
     std::unique_lock<std::mutex> lk(g_bg_mutex);
-    g_bg_cv.wait(lk, [] { return g_bg_running < g_bg_slots; });
+    ++g_bg_waiting[priority];
+    g_bg_cv[priority].wait(lk, [priority] {
+        return g_bg_running < g_bg_slots && (priority == Nearby || !g_bg_waiting[Nearby]);
+    });
+    --g_bg_waiting[priority];
     ++g_bg_running;
     g_bg_peak = std::max(g_bg_peak, g_bg_running);
 }
 
 Background::~Background() {
-    {
-        std::lock_guard<std::mutex> lk(g_bg_mutex);
-        --g_bg_running;
-    }
-    g_bg_cv.notify_one();
+    std::lock_guard<std::mutex> lk(g_bg_mutex);
+    --g_bg_running;
+    g_bg_cv[g_bg_waiting[Nearby] ? Nearby : Normal].notify_one();
 }
 
 }  // namespace jobs

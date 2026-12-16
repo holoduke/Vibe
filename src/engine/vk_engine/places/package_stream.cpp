@@ -1134,10 +1134,11 @@ void VulkanEngine::pkg_stream_poll() {
                     }
                     if (T.path.empty()) { log::warnf("[packages] %s: %s not there", pk.id.c_str(), M.file.c_str()); T.warned = true; return false; }
                     T.t_asked = now_s();
+                    const auto priority = dist < 60.0f ? jobs::Background::Nearby : jobs::Background::Normal;
                     if (M.kind != place_package::Stream::kFile)
-                        T.job = std::async(std::launch::async, [p = &pk, rooms = M.kind == place_package::Stream::kDesignRooms, base = P.base]() { jobs::Background bg; return p_read_designs(p, rooms, glm::vec3(0.0f)); });      // (the plots' far model: from the package's base, as everything it draws)
+                        T.job = std::async(std::launch::async, [priority, p = &pk, rooms = M.kind == place_package::Stream::kDesignRooms, base = P.base]() { jobs::Background bg(priority); return p_read_designs(p, rooms, glm::vec3(0.0f)); });      // (the plots' far model: from the package's base, as everything it draws)
                     else
-                    T.job = std::async(std::launch::async, [p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si)]() { jobs::Background bg; return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass); });
+                    T.job = std::async(std::launch::async, [priority, p = &pk, file = M.file, path = T.path, base = P.base, kinds, boxes = std::move(boxes), joins = M.joins, wl = rt_.water_level, oct = std::clamp(rt_.terrain_raymarch_octaves, 4, 24), glass = near_file(si)]() { jobs::Background bg(priority); return p_read(p, file, path, base, kinds, boxes, joins, wl, oct, glass); });
                     T.stage = Stage::Reading;
                     if (P.log) log::infof("[place %s] reading %s (%.0f m)", pk.id.c_str(), M.name.c_str(), double(dist));
                 }

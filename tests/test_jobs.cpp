@@ -95,3 +95,40 @@ TEST_CASE("jobs: streaming bodies run a few at a time", "[jobs]") {
     REQUIRE(jobs::background_running() == 0);
     REQUIRE(jobs::background_peak() <= slots);
 }
+
+TEST_CASE("jobs: nearby geometry gets the next streaming slot", "[jobs]") {
+    Pool pool;
+    using Job = jobs::Background;
+    std::vector<std::thread> holders;
+    std::atomic<bool> release{false};
+    std::atomic<int> first{0};
+    auto wait_until = [](auto predicate) {
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (!predicate() && std::chrono::steady_clock::now() < limit) std::this_thread::yield();
+        return predicate();
+    };
+    for (int i = 1; i < jobs::background_slots(); ++i)
+        holders.emplace_back([&] {
+            Job job;
+            while (!release) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        });
+    auto enter = [&](Job::Priority priority) {
+        Job job(priority);
+        int expected = 0;
+        first.compare_exchange_strong(expected, priority == Job::Nearby ? 1 : 2);
+    };
+    std::thread far, near_job;
+    {
+        Job last;
+        CHECK(wait_until([] { return jobs::background_running() == jobs::background_slots(); }));
+        far = std::thread(enter, Job::Normal);
+        CHECK(wait_until([] { return jobs::background_waiting(Job::Normal) == 1; }));
+        near_job = std::thread(enter, Job::Nearby);
+        CHECK(wait_until([] { return jobs::background_waiting(Job::Nearby) == 1; }));
+    }
+    near_job.join();
+    far.join();
+    release = true;
+    for (auto& t : holders) t.join();
+    CHECK(first.load() == 1);
+}

@@ -67,7 +67,9 @@ bool thread_is_low();
 // (the others wait their turn). Not to be nested: a body that waits for another body's
 // result could wait for ever.
 struct Background {
-    Background();
+    // Nearby geometry takes the next available slot before speculative reads.
+    enum Priority { Normal, Nearby };
+    explicit Background(Priority priority = Normal);
     ~Background();
     Background(const Background&) = delete;
     Background& operator=(const Background&) = delete;
@@ -78,5 +80,6 @@ private:
 // Counters for the tests and the log: bodies running now, the most at once so far.
 int background_running();
 int background_peak();
+int background_waiting(Background::Priority priority);
 
 }  // namespace jobs
