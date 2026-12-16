@@ -37,6 +37,48 @@ The focus test ran 12 cases at 43 × 19 with and without auxiliary fields. A fla
 - 62 focused Catch2 cases passed with 667,820 assertions. All 11 changed C++ translation units passed syntax checking in both depth modes. The full game still needs linking and running on its target platform.
 - See [shader checks](SHADERS.md#checking-motion-and-focus-on-macos) for the GPU harness.
 
+## Follow-up to `5338793f`
+
+After integrating upstream through `599c5102`, 104 focused tests passed with 4,806,147 assertions, including the tree, paving and clothing checks. All 172 shader variants passed Vulkan 1.3 validation in each depth convention and the clarity check passed 82 builds. The only numeric binding change since `5338793f` is the upstream foliage blur sampler at set 0, binding 6 of `mblur.comp`. Its descriptor and point sampler match `post_fx.cpp`.
+
+### Visibility in mixed and dense views
+
+The light tile pass still accepts the first qualifying pixel immediately. On a miss it examines four material IDs per gather. A block with a possible match still gets the full depth, albedo and material check. A cooperative scan was slower on densely occupied tiles, so the final shader keeps one thread per tile.
+
+The two shaders matched an independent CPU calculation in all 60 synthetic cases, including partial tiles, zero albedo, sky depth and a single qualifying pixel at the last valid position. These are median **tile selection** times in microseconds on the M3 Pro, with 5 warm-ups and 31 timed dispatches per shader in alternating order. They exclude the rays, lighting and vegetation draws.
+
+| Resolution and tile | Sky | Pre-lit terrain | Mixed | Dense | Last pixel | Random |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p, 8 × 8 | 273 → 120 | 557 → 93 | 206 → 72 | 30 → 28 | 557 → 120 | 33 → 36 |
+| 1080p, 16 × 16 | 189 → 85 | 434 → 77 | 126 → 45 | 7 → 7 | 432 → 86 | 14 → 13 |
+| 4K, 8 × 8 | 634 → 458 | 2959 → 439 | 882 → 316 | 129 → 128 | 2999 → 546 | 155 → 151 |
+| 4K, 16 × 16 | 923 → 450 | 3222 → 442 | 424 → 127 | 29 → 30 | 3259 → 482 | 42 → 41 |
+
+The largest savings apply to tiles with no qualifying pixels. Fully occupied tiles stayed within 2 µs of the original. The 1080p random case at full rate took 3 µs longer. A forest scene can contain both dense and empty tiles. Its total cost still needs a game capture.
+
+To reproduce, use the reversed-depth build at `5338793f` in `build/shader-baseline` and the current build in `build/shader-check/shaders`. The [shader checks](SHADERS.md) describe the build steps. The Swift harness expects the texture order emitted by MoltenVKShaderConverter for those versions.
+
+```sh
+swiftc -O tools/perf/check_visibility.swift -o build/check_visibility
+MoltenVKShaderConverter -si build/shader-baseline/light_vis_tiles.comp.spv -mo build/vis-before.metal
+MoltenVKShaderConverter -si build/shader-check/shaders/light_vis_tiles.comp.spv -mo build/vis-after.metal
+build/check_visibility build/vis-before.metal build/vis-after.metal
+```
+
+### Winter terrain
+
+The CPU now packs the active footprints and computes their enclosing circle once per scene update. Four bounding boxes let the shader skip up to eight prints at a time. Snow displacement, normals and colour reuse the centre track sample. Surfaces with no visible soil ruts skip the corresponding lookup, except in the track debug view. **Rebuild and deploy the shaders and executable together.** The scene uniform grew by 80 bytes to 35,280 bytes. Both depth variants match the CPU layout.
+
+An isolated GPU comparison of the footprint function covered 4,915,200 samples in five trails, including overlapping prints. Strict arithmetic matched exactly. With Metal fast math the coverage was identical and the largest depth difference was below 2 µm. This check covers the sole shape and depth. Check shading, track rims, slush and paving in the winter gate view using `VIBE_TEST_FOOTPRINTS=1` and `VIBE_TEST_TRACKS=1`, then clear the overrides for performance runs.
+
+### Streaming and overlapping frames
+
+Streamed trees now stage the final value of each changed slot before GPU culling. Each frame slot tracks its own pending group bounds. The upload ring grows in reusable 2 MiB pages instead of writing directly to an in-use buffer on overflow. A burst can increase retained staging memory until shutdown. The frame-start dependency remains in place because it also protects shared render targets.
+
+A standalone Vulkan transfer test exercised the upload code for 120 frames with two slots and 180,000 records, switching between no changes, sparse edits, repeated writes and dense replacements. All 691,200,000 bytes read back matched the CPU reference. Each slot reached three pages. This test isolated transfers and did not run the game's ray queries or synchronization validation.
+
+For slow frames, compare `veg-stream` and `+frame-uploads` in the CPU profiler with `uploads_tlas` in the GPU log. The CPU figures measure preparation and recording. The GPU interval also includes other uploads and TLAS publication. Compare the same route with `VIBE_SERIAL_FRAMES=1` in a separate run. The benchmark records these overrides in `run.json`.
+
 ## Target GPU checks and next work
 
 Run the same setup on both the baseline and the revised binary, each with matching shaders, warmed caches and frame generation off. Use the revised benchmark script on both. Change the output paths between runs. Confirm the selected backend and internal extent in the logs.
@@ -50,6 +92,6 @@ python tools/perf/castle_winter.py --out build/check-4k --size 3840x2160 --backe
 
 Compare like seasons across builds. The script's `delta_ms` is winter minus summer within one build. Inspect total GPU time and frame p50/p99 separately. Compare the old `deferred_blit` interval against `skin_blur`, which now covers the remaining work in that interval. Include `deferred_lighting`, `light_vis`, `post_ltm`, `post_dof` and `post_mblur` where active. Repeat measurements to estimate noise. Use a separate run for validation layers.
 
-1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). If visibility is expensive, profile `light_vis_tiles.comp` separately. It stops at the first qualifying pixel but can scan 256 pixels per lane for empty quarter-rate tiles. Compare a cooperative scan on empty, mixed and dense tiles. Retain the current early exit if dense tiles regress.
+1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). Profile `light_vis_tiles.comp` separately from the tracing and join passes to see how much of the measured tile saving carries over to the game.
 2. **Castle and high terrain.** Separate shelter, terrain intersection and ground shading. Compare `VIBE_NO_SHELTER_MAP=1` and `VIBE_RM_QUAD=0` independently at the same GI interval. Check winter against summer and include the roof view. See [lighting comparisons](LIGHTING_PERFORMANCE.md#winter-and-the-castle).
 3. **Slow frames.** If p99 spikes while pass times are stable, correlate terrain and vegetation streaming with graphics timeline waits. The upload ring still starts with an all-commands dependency protecting shared resources. Changing it needs a resource-by-resource synchronization test under overlapping frames.
