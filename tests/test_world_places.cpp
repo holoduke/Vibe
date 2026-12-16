@@ -734,8 +734,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    // Includes waterfront dining and the extended Shoreside paving toward the launch site.
-    CHECK(print == 5179955132045056171ull);
+    // The northern Shoreside blocks extend to z=2536. Check the terrace and its new sunken street separately.
+    CHECK(std::abs(R.ground(40.f, 1900.f, 2545.f) - 48.5f) < .001f);
+    CHECK(std::abs(R.ground(40.f, 1900.f, 2563.f) - 48.1f) < .001f);
+    CHECK(print == 17101325441434418563ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
