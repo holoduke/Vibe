@@ -703,11 +703,18 @@ void dl_main() {
         float canopy = 0.0;
         if (sc > 0.001 || (wet_here && wx_d < 150.0 && wx_car < 0.0)) {
             vec3 origin = world_pos + N * 0.05 + vec3(0.0, 0.05, 0.0);
+            // AMD 26.11.2 (RX 9070 XT) faults in vkCreateGraphicsPipelines
+            // when the mesh snow cache feeds this ray query. Use the existing
+            // full shelter trace on AMD, including for distant snowy meshes.
+#ifdef VIBE_TRACE_MESH_SNOW
+            canopy = wx_sky_cover(origin);
+#else
             float cached = -1.0;
             if (sc > 0.001 && wx_d > 5.0 && wx_car < 0.0 && !leafy && material_id != 4 && material_id != 9 && material_id != 10)
                 cached = wx_mesh_snow(origin);
             if (cached >= 0.0) canopy = cached;
             else canopy = wx_sky_cover(origin);
+#endif
             if (canopy >= 1.0) { sc = 0.0; wet_here = false; }
             sc *= 1.0 - canopy;
         }

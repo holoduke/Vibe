@@ -186,8 +186,13 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         std::string sd = VIBE_SHADER_DIR;
         deferred_lighting_vert_ = vkpipe::load_shader_module(
             device_, sd + "/deferred_lighting.vert.spv");
-        deferred_lighting_frag_ = vkpipe::load_shader_module(
-            device_, sd + (g_rt.pos_fetch ? "/deferred_lighting_pf.frag.spv" : "/deferred_lighting.frag.spv"));   // (_pf: reads hit triangles' corners - light_port.cpp)
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(physical_device_, &props);
+        const bool amd = props.vendorID == 0x1002;
+        const char* frag = amd
+            ? (g_rt.pos_fetch ? "/deferred_lighting_amd_pf.frag.spv" : "/deferred_lighting_amd.frag.spv")
+            : (g_rt.pos_fetch ? "/deferred_lighting_pf.frag.spv" : "/deferred_lighting.frag.spv");
+        deferred_lighting_frag_ = vkpipe::load_shader_module(device_, sd + frag);
 
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = deferred_lighting_vert_;
