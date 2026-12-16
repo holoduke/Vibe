@@ -1,0 +1,11 @@
+road access
+  from south
+  reach 70
+  width 7
+  leave 1970 4500
+  square 8 24
+  via 2035 4490
+  via 2100 4472
+  via 2138 4470
+  arrive 2160 24.08 4470
+  ease 3 10

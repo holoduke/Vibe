@@ -104,6 +104,8 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // Reclaimed port and its clearance margins, added after the legacy terrain rules.
+    if (x > 2136 && x < 2264 && z > 4346 && z < 4574) return true;
     if (x > 1545.0f - 45.0f && x < 1617.0f + 45.0f && z > 1999.0f - 45.0f && z < 2051.0f + 45.0f) return true;      // (and the road works depot, 2026-12-04: made after the code's lists too)
     if (x > 1356.0f - 45.0f && x < 1440.0f + 45.0f && z > 2215.0f - 45.0f && z < 2300.0f + 45.0f) return true;
     if (x > 1272.0f - 45.0f && x < 1428.0f + 45.0f && z > 1604.0f - 45.0f && z < 1766.0f + 45.0f) return true;      // (and the shopping centre by the interchange, place mall 2026-12-09: ground blend 30, woods 30, rocks 10 + 12)
@@ -407,6 +409,20 @@ TEST_CASE("places: a rough edge keeps the outline level and breaks the line of t
     REQUIRE(!B.parse("place a\n shape rect 0 0 1 1\n woods 1 2 rough 3\n", &err));
 }
 
+TEST_CASE("places: harbor raises the quay without filling the basin or entrance", "[places][harbor]") {
+    Registry R;
+    std::string err;
+    REQUIRE(R.parse(test::home_level_text(), &err));
+    for (float bed : {-15.f, 8.f, 19.f}) {
+        for (float z : {4372.f,4470.f,4548.f}) {
+            for (float x : {2162.f,2200.f,2238.f}) {
+                CHECK(std::abs(R.ground(bed,x,z)-23.08f)<.001f);
+            }
+        }
+        for (float x : {2250.f,2310.f,2397.f,2410.f}) CHECK(R.ground(bed,x,4460.f)==bed);
+    }
+}
+
 // The terraces as they were typed into terrain.cpp (wm::pad, wm::tower) against home's file.
 TEST_CASE("places: home's ground shapes are the launch site's and the tower's terraces as the code had them", "[places]") {
     std::stringstream ss(test::home_level_text());      // (home.places and the place packages' own blocks: tests/home_level.h)
@@ -700,8 +716,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    // The paved R1 stand extends the airfield terrace sink to Operations.
-    CHECK(print == 5756940481364007786ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
+    // Includes the reclaimed waterfront and the sink under its paved deck.
+    CHECK(print == 6216909157790082914ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

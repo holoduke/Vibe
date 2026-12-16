@@ -1,0 +1,15 @@
+place harbor
+  order 145
+  shape rect 2160 4370 2240 4550
+  at 2200 24.08 4470
+  clear rocks 12
+  clear props 6
+  clear trees 8
+  tag roadside
+  ground flat 23.48 blend 6 west 17
+
+place harbor_paving
+  order 146
+  shape rect 2160 4370 2240 4550
+  tag paving
+  ground sink 0.40 feather -0.8 -0.3
