@@ -41,6 +41,7 @@ road castle_lane    speed 40   mouth none   bends auto      # (its stop sign is 
 road quarry_road    speed 30   mouth stop   bends auto
 road tower_road     speed 30   mouth none   walk 2.0       # (traffic lights: signals.cpp; walk: a pavement each side - bridges.cpp place_road_walks)
 road hospital_road  speed 30   mouth giveway
+road harbor/access  speed 40   mouth giveway   walk 2.0
 
 dest airfield   place airfield          "Airfield"         turn 1534.8 -430   advance 400
 dest launch     place launch_site       "Launch Site"      turn 1685 734

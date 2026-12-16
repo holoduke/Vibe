@@ -148,7 +148,7 @@ void place_ramp_gores(game::LevelMesh& m, float wl) {
 // `walk <m>` gets a kerb and a footway either side, round its mouth's corners, dropped where the crossing is. At the
 // ground's heights: the kerb's foot on the road as drawn (highway::ground), the footway kKerbH over it, a skirt down
 // to the land behind. VIBE_NO_ROAD_WALKS=1: none.
-void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, float wl) {
+void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::LevelMesh& iron_m, game::LevelMesh& shade_m, float wl, const auto& obox) {
     if (std::getenv("VIBE_NO_ROAD_WALKS")) return;
     std::ifstream f("assets/world/home.signs", std::ios::binary);
     if (!f) return;
@@ -200,11 +200,60 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, float wl
                 const float yo = ground(out);
                 q.push_back({ glm::vec3(K.p[i].x, yf - 0.05f, K.p[i].y), glm::vec3(K.p[i].x, yt, K.p[i].y), glm::vec3(out.x, std::max(yt, yo + 0.02f), out.y), glm::vec3(out.x, std::min(yo, yt) - 0.1f, out.y) });
             }
+            // A handrail on the causeway only. Keep both return corners and
+            // the crossing at the highway clear for pedestrians.
+            const bool causeway = rr.name=="harbor/access";
+            bool rail_started=false;
             for (size_t i = 0; i + 1 < q.size(); ++i) {
                 const Q& A = q[i]; const Q& B = q[i + 1];
                 const glm::vec3 inward = glm::normalize(A.top_in - A.top_out);
-                quad(kerb_m, A.foot, B.foot, B.top_in, A.top_in, inward, 1.0f);                       // the kerb's face, to the road
-                quad(walk_m, A.top_in, B.top_in, B.top_out, A.top_out, up, 1.8f);                     // the footway
+                // The walking and wheel surfaces stay continuous across small details.
+                // Build each cross section from its own outward vector, including on curves.
+                const float width=glm::length(B.top_in-A.top_in);
+                const auto offset=[&](const Q& q, float depth, float down) {
+                    const glm::vec3 out(q.top_out.x-q.top_in.x,0,q.top_out.z-q.top_in.z);
+                    return q.top_in+out*(depth/std::max(.01f,rr.walk))-up*down;
+                };
+                const auto at=[&](float t,float depth,float down) {
+                    return glm::mix(offset(A,depth,down),offset(B,depth,down),t);
+                };
+                auto face=[&](float a,float b) {
+                    quad(kerb_m,glm::mix(A.foot,B.foot,a),glm::mix(A.foot,B.foot,b),
+                         at(b,0,.014f),at(a,0,.014f),inward,1.f);
+                };
+                // Every twelfth full-height stone has a cast iron inlet. The rear,
+                // sill, soffit and two returns are visible between the bars.
+                if (i%12==6 && width>.76f && K.drop[i]==0 && K.drop[i+1]==0) {
+                    const float l=.5f-.29f/width, r=1-l;
+                    face(0,l); face(r,1);
+                    const auto slab=[&](game::LevelMesh& m,float a,float b,float depth,float h0,float h1) {
+                        quad(m,at(a,depth,h0),at(a,depth,h1),at(b,depth,h1),at(b,depth,h0),inward,1.f);
+                    };
+                    slab(kerb_m,l,r,0,.014f,.034f);
+                    slab(kerb_m,l,r,0,.107f,.17f);
+                    slab(shade_m,l,r,.115f,.034f,.107f);
+                    for (float h : {.034f,.107f})
+                        quad(iron_m,at(l,0,h),at(r,0,h),at(r,.115f,h),at(l,.115f,h),h>.1f?up:-up,1.f);
+                    const auto along=glm::normalize(B.top_in-A.top_in);
+                    for (int j=0;j<=10;++j) {
+                        const float t=glm::mix(l,r,j*.1f), a=t-.006f/width, b=t+.006f/width;
+                        slab(iron_m,a,b,-.004f,.034f,.107f);
+                        for (float u : {a,b}) {
+                            const float back=(j==0 || j==10) ? .115f : .024f;
+                            quad(iron_m,at(u,-.004f,.034f),at(u,-.004f,.107f),at(u,back,.107f),
+                                 at(u,back,.034f),u==a?-along:along,1.f);
+                        }
+                    }
+                } else face(0,1);
+                // Quarter-round nose, stone cap, narrow isolation joint, paving.
+                auto band=[&](game::LevelMesh& m,float u,float h,float v,float k,int n) {
+                    quad(m,at(0,u,h),at(1,u,h),at(1,v,k),at(0,v,k),n?up:inward,1.f);
+                };
+                band(kerb_m,0,.014f,.004f,.004f,0);
+                band(kerb_m,.004f,.004f,.014f,0,1);
+                band(kerb_m,.014f,0,.165f,0,1);
+                band(shade_m,.165f,0,.172f,0,1);
+                quad(walk_m,at(0,.172f,0),at(1,.172f,0),B.top_out,A.top_out,up,1.8f);
                 quad(kerb_m, A.top_out, B.top_out, B.base_out, A.base_out, -inward, 1.0f);            // its back, down to the land
                 // SOLID (2026-12-11): the footway's top is a floor (road_walk::Floor) and, with the kerb's face, triangles of the
                 // static world (g_hw_deck_tris: a wheel climbs the kerb or is held by it, a bolt strikes it, an NPC's foot ray
@@ -214,6 +263,24 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, float wl
                     if (glm::dot(glm::cross(b - a, c - a), out) < 0.0f) std::swap(b, c);
                     g_hw_deck_tris.push_back(a); g_hw_deck_tris.push_back(b); g_hw_deck_tris.push_back(c);
                 };
+                if (causeway && i+3<q.size() && glm::distance(A.top_in,pts.front())>28.f) {
+                    const auto a=offset(A,rr.walk-.09f,0), b=offset(B,rr.walk-.09f,0);
+                    const auto axis=glm::normalize(glm::cross(up,b-a));
+                    const auto along=glm::cross(axis,up);
+                    auto post=[&](glm::vec3 foot) {
+                        obox(iron_m,foot+up*.54f,axis*.036f,up*.54f,along*.036f,1.f);
+                        obox(iron_m,foot+up*.035f,axis*.075f,up*.035f,along*.075f,1.f);
+                    };
+                    if (!rail_started) post(a);
+                    rail_started=true;
+                    if ((i%2)==0 || i+4==q.size()) post(b);
+                    for (float h : {.34f,.68f,1.08f}) {
+                        float r=h>1.f?.039f:.018f;
+                        obox(iron_m,(a+b)*.5f+up*h,axis*r,up*r,(b-a)*.5f,1.f);
+                    }
+                    solid(a,b,b+up*1.11f,inward);
+                    solid(a,b+up*1.11f,a+up*1.11f,inward);
+                }
                 solid(A.top_in, B.top_in, B.top_out, up); solid(A.top_in, B.top_out, A.top_out, up);
                 solid(A.foot, B.foot, B.top_in, inward); solid(A.foot, B.top_in, A.top_in, inward);
                 {
@@ -660,8 +727,9 @@ void VulkanEngine::place_bridges() {
     place_ramp_walls(concrete, world_.aabbs, rt_.water_level);
     place_ramp_gores(sheet_asphalt, rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
-    place_road_walks(concrete, paver, rt_.water_level);
-    for (game::LevelMesh* m : { &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &paver }) {
+    game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
+    place_road_walks(concrete, paver, steel, throat, rt_.water_level, obox);
+    for (game::LevelMesh* m : { &asphalt, &sheet_asphalt, &concrete, &paint, &steel, &lamp, &paver, &throat }) {
         if (m->idx.empty()) continue;
         m->bmin = glm::vec3(1e9f); m->bmax = glm::vec3(-1e9f);
         for (const auto& v : m->verts) { m->bmin = glm::min(m->bmin, v.p); m->bmax = glm::max(m->bmax, v.p); }
