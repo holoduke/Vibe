@@ -14,7 +14,7 @@ struct SwayCtx {
     glm::mat4 model{ 1.0f };        // the drawn model matrix (with the person's own height and width)
     float     wide = 1.0f;          // the person's width (people_look)
     float     dt = 0.0f;            // seconds since this person's last pose
-    bool      near_eye = false;     // simulated (animation level 0); else eased back onto the body
+    bool      near_eye = false;     // simulated within cloth range, else eased back onto the body
 };
 
 }  // namespace vibe

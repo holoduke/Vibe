@@ -31,6 +31,12 @@
 
 namespace vibe::sway {
 
+// A loose hem is still visible after the face and fingers drop to a cheaper pose.
+// The solver fades to the skinned targets over 0.35 s beyond this range.
+inline bool simulate_visible(int lod, float distance, bool visible, bool dying) {
+    return !dying && (lod == 0 || (lod < 3 && visible && distance < 26.0f));
+}
+
 constexpr int kFirstRow = 96;       // a garment's chain bones: palette rows 96 .. 127 (after the MetaHuman extras, 66 .. 92)
 constexpr int kHairRow = 128;       // the hair's: 128 .. 151
 constexpr int kRows = 152;          // rows a character with sway has (vk_engine.h kSkinBones)

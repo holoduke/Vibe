@@ -50,6 +50,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "anim/anim_lod.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/vk_engine/state/sway.h"
+#include "engine/sway.h"
 #include "engine/vk_engine/state/car_damage.h"     // (THE CROWD: a crash heard - CarDamageState::crash_seq)
 #include "engine/audio.h"
 #include "engine/world_sound.h"
@@ -2146,7 +2147,7 @@ void VulkanEngine::npc_pose(float dt) {
     }
 
     // ---- the animators' inputs
-    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; };
+    struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; int view = -1; bool person = false; anim::limb::World lw; bool cloth; };
     std::vector<Posed> posed;
     posed.reserve(near_.size());
     const anim::IAnimationRuntime& art = *anim_set_.runtime;
@@ -3907,7 +3908,8 @@ void VulkanEngine::npc_pose(float dt) {
             in.dt = 0.f;
             lw.weight = 0.f;
         }
-        posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw });
+        const bool cloth = sway::simulate_visible(a.lod, li.distance, li.in_view && !chr_occl_hidden(a.id), a.die);
+        posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw, cloth });
     }
     // ---- posed on the job threads, eight at a time (pose_update_all's probes are that many)
     for (size_t i0 = 0; i0 < posed.size(); i0 += 8) {
@@ -3937,7 +3939,7 @@ void VulkanEngine::npc_pose(float dt) {
         else { vibe::fn_part([&] {
             // (SWAY - people/sway_people.cpp: whose pose this is, so that loose cloth and long hair swing on the people near the eye)
             SwayCtx sway_c;
-            if (a.lod < 3 && sway_ctx(a.id, a.build, a.person, a.dress, r.rf.model, r.in.dt, a.lod == 0 && !a.die, sway_c)) sway_pending_ = &sway_c;
+            if (a.lod < 3 && sway_ctx(a.id, a.build, a.person, a.dress, r.rf.model, r.in.dt, r.cloth, sway_c)) sway_pending_ = &sway_c;
             {
                 // VIBE_LOG_LYING=1: who lies on a sunbed or a towel near the eye, every 300 frames - the body, and (body_push_pose) its elbows and wrists after each step
                 glm::mat4 bedm(1.0f);

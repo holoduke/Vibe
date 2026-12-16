@@ -2,6 +2,11 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+- 2026-12-16 — Visible pedestrians with spring bones keep cloth and hair simulation
+  through the two cheaper walking poses up to 26 m (`sway::simulate_visible`).
+  Full-detail poses keep their previous rule. The normal 0.35 s blend handles
+  the transition back to skinning. See `tests/test_sway.cpp`.
+
 ## People who look like people; what people carry (2026-11-27)
 
 **Everybody is somebody.** Until now every person the NPC engine showed was the one soldier.

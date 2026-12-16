@@ -53,6 +53,16 @@ struct Run {
 };
 }  // namespace
 
+TEST_CASE("sway: visible walking clothes keep moving across cheaper body poses", "[sway]") {
+    CHECK(sway::simulate_visible(0, 9.f, true, false));
+    CHECK(sway::simulate_visible(1, 15.f, true, false));
+    CHECK(sway::simulate_visible(2, 24.f, true, false));
+    CHECK_FALSE(sway::simulate_visible(2, 24.f, false, false));
+    CHECK_FALSE(sway::simulate_visible(1, 27.f, true, false));
+    CHECK_FALSE(sway::simulate_visible(3, 10.f, true, false));
+    CHECK_FALSE(sway::simulate_visible(0, 8.f, true, true));
+}
+
 TEST_CASE("sway: the cook's text is read, a bad one refused", "[sway]") {
     sway::Def d;
     REQUIRE(sway::parse(kText, 2.0f, d));
