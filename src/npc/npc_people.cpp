@@ -1518,6 +1518,14 @@ void World::Impl::step_person(Agent& a, float dt) {
             a.act = uint8_t(Act::PutDown); a.act_t = 0.0f; a.aim = item_place(a.pos, t.yaw, 0); t.step = 1;
             a.pose = Pose::Stand; break;
         }
+        // An obstructed path can skip the last approach point. Give up the
+        // dance reservation instead of starting the animation in an aisle.
+        if (t.style == 13 && glm::distance(glm::vec2(a.pos.x,a.pos.z), glm::vec2(t.p.x,t.p.z)) > .42f) {
+            a.style = 0;
+            a.tasks.pop_back();
+            if (a.tasks.empty()) release(a);
+            break;
+        }
         a.pose = t.pose; a.style = t.style;
         if (t.has_aim) a.aim = t.aim;      // (what is pointed or looked at from here)
         float facing=t.yaw;
