@@ -1,5 +1,7 @@
 # Vibe - a massive open-world Vulkan game engine written by AI
 
+![In-game screenshot of Ritler driving a jeep across the stone bridge on the castle road](docs/art/vibe-gameplay.jpg)
+
 **[Vibe official website](https://vibethegame.com/)** · [Watch the trailer](https://vibethegame.com/trailer/) · [Download for Windows](https://vibethegame.com/#play)
 
 Welcome to the future, where code is no longer visible. Where human editors no longer exist. The future where everything is accomplished through instructions to an AI.
