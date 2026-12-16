@@ -31,7 +31,7 @@ inline constexpr float kStep = 0.1f;          // (npc::kStep)
 inline constexpr float kMaxAhead = 2.0f;      // carried on this long past its last step at most (a FAR car: 1 s, 1.3 s when it waited for the budget)
 inline constexpr float kEase = 0.75f;         // what is left of a correction after a step (half of it gone in 0.25 s)
 inline constexpr float kEaseFar = 0.85f;      // ... of a car stepped once a second (its corrections are metres: slower, no surge)
-inline constexpr float kCatch = 7.0f;         // m/s a correction adds to (or takes from) the car's pace at most
+inline constexpr float kCatch = 6.25f;         // m/s a correction adds to (or takes from) the car's pace at most
 
 struct State {
     glm::vec3 p{0.0f};         // the car's place at its last own step (the anchor)

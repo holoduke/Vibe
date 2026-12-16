@@ -1270,6 +1270,15 @@ void VulkanEngine::npc_tick(float dt) {
                 const glm::vec3 at = places::home().origin("mall", glm::vec3(0.0f));
                 if (nav.empty() || at == glm::vec3(0.0f) || !npc_->add_site(nav, at)) log::warnf("[npc] the shopping centre's nav (pkg:mall/mall.nav) missing - nobody there");
             }
+            if (!std::getenv("VIBE_NO_PLACE_PACKAGES")) {
+                for (const char* site:{"harbor","quayside"}) {
+                    if (place_package::hook_names(std::getenv("VIBE_NO_PLACE"),site) || !place_package::record(site)) continue;
+                    const auto nav=res::resolve(std::string("pkg:")+site+"/"+site+".nav");
+                    const auto origin=places::home().origin(site,glm::vec3(0));
+                    if (nav.empty() || origin==glm::vec3(0) || !npc_->add_site(nav,origin))
+                        log::warnf("[npc] missing people navigation for %s",site);
+                }
+            }
             // THE HOSPITAL'S STAFF (2026-12-10, agent "castfix"; the owner's tour: "hospital walkers are civilians, no medic"): the
             // hospital had no people of its own - paramedics only with an ambulance on a call. assets/places/hospital/people.nav (written by
             // hand): two groups on the walkway under the emergency entrance's canopy, "dress medic". After the shopping centre:

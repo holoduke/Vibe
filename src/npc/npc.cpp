@@ -475,6 +475,12 @@ void World::populate(uint32_t seed, int traffic) {
         // food court's, the cafe's, the supermarket's checkouts), and the site's shoppers, each beginning at a place to
         // look at goods ("browse") of his own
         for (int sp : of_kind(w.spots, "clerk")) add(Clerk, -1, sp);
+        const auto servers=of_kind(w.spots,"waiter");
+        for (int sp : servers) add(Clerk,-1,sp);
+        if (!servers.empty()) {
+            const auto chairs=shuffled(of_kind(w.seats,"chair"));
+            for (size_t j=0;j<std::min<size_t>(8,chairs.size());++j) add(Shopper,chairs[j],-1);
+        }
         if (auto ns = w.zone_shoppers.find(zone); ns != w.zone_shoppers.end()) {
             const std::vector<int> browse = shuffled(of_kind(w.spots, "browse"));
             for (int i = 0; i < ns->second; ++i) add(Shopper, -1, browse.empty() ? -1 : browse[size_t(i) % browse.size()]);

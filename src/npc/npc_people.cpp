@@ -237,6 +237,31 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         zone_stand(a, plan, "spotter", 60.0f, 240.0f);
         break;
     case Clerk:          // (the shopping centre: at his till - the spot he was made on - most of the day; now and then a minute on the floor)
+        if (a.home_spot>=0 && spots[size_t(a.home_spot)].kind=="waiter") {
+            // Visit occupied tables in this dining room, then return to the pass.
+            const auto& pass=spots[size_t(a.home_spot)];
+            int choice=-1;
+            float best=1e6f;
+            for (size_t j=0;j<spots.size();++j) {
+                const auto& table=spots[j];
+                if (table.zone!=a.zone || table.kind!="serve" || table.user>=0 ||
+                    std::abs(table.p.x-pass.p.x)>8.7f || glm::distance(a.pos,table.p)<.9f) continue;
+                for (const auto& chair:seats) {
+                    if (chair.zone!=a.zone || chair.user<0 || size_t(chair.user)>=agents.size() ||
+                        glm::distance(chair.p,table.aim)>1.65f || agents[chair.user].pose!=Pose::Sit) continue;
+                    const float score=glm::distance(table.p,a.pos)+zrng.range(0.f,8.f);
+                    if (score<best) { best=score; choice=int(j); }
+                    break;
+                }
+            }
+            if (choice<0 || (r<.4f && glm::distance(a.pos,pass.p)>1.f)) choice=a.home_spot;
+            if (spots[choice].user<0) {
+                spots[choice].user=int(&a-agents.data()); a.spot=choice;
+                plan_stay(a,plan,false,choice,zrng.range(5.f,12.f),Pose::Stand);
+                plan.back().style=choice==a.home_spot ? 12 : 6;
+            }
+            break;
+        }
         if (r < 0.88f && a.home_spot >= 0 && size_t(a.home_spot) < spots.size() && spots[size_t(a.home_spot)].user < 0) {
             spots[size_t(a.home_spot)].user = int(&a - agents.data()); a.spot = a.home_spot;
             plan_stay(a, plan, false, a.home_spot, zrng.range(120.0f, 420.0f), Pose::Stand);

@@ -263,14 +263,14 @@ TEST_CASE("A detour extends straight paths and moves the near animation samples"
 TEST_CASE("Pedestrian grid preserves neighbours across negative cells, moves and resets", "[npc][walkpath]") {
     PeopleGrid grid;
     for (int i=0;i<kMaxAgents;++i) grid.move(i,{float(i-256),0,-6.1f});
-    for (int x=-255;x<256;x+=5) {
+    for (int x=-255;x<kMaxAgents-256;x+=5) {
         int prev=-1, count=0;
         for (int i:grid.nearby({float(x),0,-.61f})) {
             REQUIRE(i>prev);
             prev=i;
             if (std::abs(i-256-x)<=5) ++count;
         }
-        CHECK(count==std::min(x+5,255)-std::max(x-5,-256)+1);
+        CHECK(count==std::min(x+5,kMaxAgents-257)-std::max(x-5,-256)+1);
     }
     grid.reset();
     grid.move(0,{0,0,0});
