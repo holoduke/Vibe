@@ -44,6 +44,7 @@ struct LightVis {
     VmaAllocation list_alloc = nullptr, dummy_buf_alloc = nullptr;
     VkExtent2D ext{ 0, 0 };
     int        mode = -1;          // what the pictures were made for: 0 none, 1 full rate, 2 quarter rate
+    bool       frame_pick = false;
     int        frame_mode = 0;     // this frame's (light_vis_frame_bits)
     bool       ran = false;
 };
@@ -126,6 +127,13 @@ int light_vis_frame_bits(const RtSettings& rt, bool rt_ready, uint64_t frame) {
     if (g.frame_mode > 0) bits |= lv::kOn;
     if (g.frame_mode == 2) bits |= lv::kQuarter | ((frame & 1) ? lv::kSet1 : 0);
     return bits;
+}
+
+// The shader reads the selection only if the corresponding dispatch runs.
+int light_vis_pick_flags(int flags, int light_count) {
+    static const char* e = std::getenv("VIBE_LV_LAMPS");
+    g.frame_pick = lv::pick_lamps(flags, light_count, !(e && e[0] == '0'));
+    return g.frame_pick ? lv::kLampPick : 0;
 }
 
 bool light_vis_stale(VkExtent2D ext) {
@@ -240,12 +248,11 @@ bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescript
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, pc_size, pc);
 
-    static const char* e_lamps = std::getenv("VIBE_LV_LAMPS");
     enum : render::Mask { Tiles=1, Rays=2, Lamps=4, Resolved=8 };
     render::Graph<4> graph;
     graph.add({"visibility_tiles",0,Tiles,0});
     graph.add({"visibility_trace",Tiles,Rays,1});
-    if (quarter && !(e_lamps && e_lamps[0]=='0')) graph.add({"visibility_lamps",Tiles,Lamps,2});
+    if (quarter && g.frame_pick) graph.add({"visibility_lamps",Tiles,Lamps,2});
     if (quarter) graph.add({"visibility_join",Rays,Resolved,3});
     graph.record(0,[&](const render::Pass& pass) {
         switch (pass.mode) {

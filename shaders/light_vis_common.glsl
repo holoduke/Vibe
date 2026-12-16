@@ -14,10 +14,7 @@ const int kLvSet1    = 32768;      // this frame's pictures are the second pair 
 // Octahedral normal decode - matches cube.frag's encode (the G-buffer's normal).
 #include "octa_normal.glsl"
 
-// A pixel the deferred pass lights with rays (the others are sky, self-lit, or lit already by their own pass).
-// Materials: 1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin; 9 hair, 10 an eye, 11 cloth,
-// 12 / 13 car paint, 14 a road sign's face, 15 brushed metal, 16 asphalt on a mesh.
-bool lv_lit_material(int m) { return (m >= 1 && m <= 4) || (m >= 9 && m <= 18); }      // (17: the mouth's inside, 18: a head's plain parts - people_gbuf.glsl)
+#include "gbuffer_material.glsl"
 bool lv_lit_pixel(int m, vec3 albedo, float z_std) {
     return z_std < 0.9999999 && lv_lit_material(m) && dot(albedo, vec3(1.0)) >= 1e-4;
 }

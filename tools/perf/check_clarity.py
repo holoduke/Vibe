@@ -8,7 +8,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = """taa.frag taau.frag svgf_atrous.frag deferred_lighting.frag compose.frag terrain_rm_resolve.frag
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
-lamp_shadow_dn.comp svgf_moments.frag mblur.comp clouds.comp bloom_down.frag bloom_up.frag""".split()
+lamp_shadow_dn.comp svgf_moments.frag mblur.comp mblur_tile.comp clouds.comp bloom_down.frag bloom_up.frag
+dof_pre.comp dof_gather.comp dof_comb.comp light_vis.comp light_vis_join.comp light_vis_pick.comp
+rr_guides.comp ltm_lum.comp ssdm_ground.frag""".split()
 
 
 def variants():

@@ -1484,6 +1484,8 @@ void VulkanEngine::update_scene_ubo() {
             previous_lamps_[i] = lamp;
         }
     }
+    // Separate from the GI period in lp_flags.x, including when adaptive lighting is off.
+    budget |= light_port_terrain_flags(physical_device_, rt_.terrain_quad_share);
     data.render_budget = glm::vec4(rt_.adaptive_lighting ? 1.f : 0.f, 0.f, float(budget), float(stable));
     if (terrain_patches_active() && rt_.terrain_extended) {
         data.height_origin=glm::vec4(tp_->height_origin,tp_->range,data.height_origin.w);
@@ -1787,6 +1789,7 @@ void VulkanEngine::update_scene_ubo() {
     gunfx_lights(current_frame_view_.inv_view);      // (the muzzle flashes' lights: player/gun_fx.cpp)
 
     light_list_fill(data);              // (every local light in one list, after the slots and glow lights above: lights.cpp)
+    data.render_budget.z += float(light_vis_pick_flags(data.lp_flags.x, data.lp_flags.y));
     VmaAllocationInfo ai{};
     vmaGetAllocationInfo(allocator_, scene_ubo_alloc_, &ai);
     wm_cache_plan(data);

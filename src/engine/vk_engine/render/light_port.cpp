@@ -15,6 +15,7 @@
 #include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/lights.h"
 #include "engine/log.h"
+#include "engine/light_vis_rule.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,10 +42,10 @@ bool lp_switch(const char* env, bool setting) {
     return v[0] != '0';
 }
 
-// [forest 2026-12-05] The ground's sun-shadow rays shared across 2 x 2 quads (terrain_raymarch.frag
-// rm_sun_shadow_quad; lp_flags.x bit 33554432) - the setting, unless VIBE_RM_QUAD says otherwise, and only
-// where fragment shaders have ballot and quad subgroup operations (every GPU that traces rays has them).
-int quad_share_bit(VkPhysicalDevice pd, bool setting) {
+} // namespace
+
+// Quad operations require subgroup support, regardless of the cache period.
+int light_port_terrain_flags(VkPhysicalDevice pd, bool setting) {
     static const int ok = [pd] {
         VkPhysicalDeviceSubgroupProperties sg{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };
         VkPhysicalDeviceProperties2 p2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &sg };
@@ -54,12 +55,11 @@ int quad_share_bit(VkPhysicalDevice pd, bool setting) {
         vibe::log::infof("[ground] sun-shadow rays shared in 2 x 2 quads: %s (subgroup %u)", has ? "possible" : "not on this GPU", sg.subgroupSize);
         return has ? 1 : 0;
     }();
-    if (!ok) return 0;
-    const int share = lp_switch("VIBE_RM_QUAD", setting) ? 33554432 : 0;     // VIBE_RM_QUAD=0/1: the ground's shadow rays shared in 2 x 2 quads off / on (else the setting terrain_quad_share)
-    // (bit 67108864 alone: the demotion of pixels that are not the ground's - on every path; with 33554432: the lone quarter too)
-    return share | (lp_switch("VIBE_RM_QUAD_LONE", true) ? 67108864 : 0);      // VIBE_RM_QUAD_LONE=0/1: a ground pixel whose 2 x 2 quad is not whole traces the whole ray set as before (0) / its own quarter (1, the default)
+    return lv::terrain_shadow_flags(ok, lp_switch("VIBE_RM_QUAD", setting),
+                                    lp_switch("VIBE_RM_QUAD_LONE", true));
 }
 
+namespace {
 // The bounce-light cache's switches (2026-12-03; deferred_lighting.frag kGi*): bits 16.. of lp_flags.x.
 // VIBE_GI_OPT=<n>: bits 1 blocks, 2 one feeding ray, 4 coarse cells, 8 early use, 16 coarse leaf cells, 32 calm cells fed slowly, 64 to 1600 m -
 // in place of the seven settings (0: the pass as before the round). VIBE_GI_DEBUG=1: the picture of who traces (2: leaves only, 3: all but leaves).
@@ -70,11 +70,11 @@ int gi_cache_bits(const RtSettings& r) {
                                    (r.gi_cache_early ? 8 : 0) | (r.gi_cache_leaf_coarse ? 16 : 0) | (r.gi_cache_calm ? 32 : 0) | (r.gi_cache_far ? 64 : 0) | (r.gi_cache_ground ? 128 : 0);
     // (bits 24..30: the feeding period; VIBE_GI_FEED=<n>. Odd: no common factor with the 32 frames of the ray directions)
     static const int feed = [] { const char* e = std::getenv("VIBE_GI_FEED"); return e && *e ? std::atoi(e) : 0; }();
-    const int per = std::clamp(feed > 0 ? feed : r.gi_cache_feed_period, 5, 127) | 1;
+    const int period_bits = lv::gi_period_bits(feed > 0 ? feed : r.gi_cache_feed_period);
     // (bits 6-7: the block's side, 8 << n pixels; VIBE_GI_BLOCK=<0..3>)
     static const int blk = [] { const char* e = std::getenv("VIBE_GI_BLOCK"); return e && *e ? std::atoi(e) : -1; }();
     const int bs = std::clamp(blk >= 0 ? blk : r.gi_cache_block, 0, 3);
-    return ((o & 31) << 17) | ((o & 32) ? 8192 : 0) | ((o & 64) ? 256 : 0) | ((o & 128) ? 512 : 0) | (bs << 6) | (dbg > 0 ? 65536 : 0) | (dbg == 2 ? 4194304 : 0) | (dbg == 3 ? 8388608 : 0) | (per << 24);
+    return ((o & 31) << 17) | ((o & 32) ? 8192 : 0) | ((o & 64) ? 256 : 0) | ((o & 128) ? 512 : 0) | (bs << 6) | (dbg > 0 ? 65536 : 0) | (dbg == 2 ? 4194304 : 0) | (dbg == 3 ? 8388608 : 0) | period_bits;
 }
 
 } // namespace
@@ -87,25 +87,28 @@ namespace {
 VkImage       g_prev_img = VK_NULL_HANDLE;
 VmaAllocation g_prev_alloc = nullptr;
 VkImageView   g_prev_view = VK_NULL_HANDLE;
-VkExtent2D    g_prev_ext{ 0, 0 };
 VkDevice      g_prev_dev = VK_NULL_HANDLE;
 bool          g_prev_valid = false;
+uint64_t      g_prev_frame = 0;
 bool          g_march_want = false;    // the screen march is switched on (light_port_fill)
 void prev_free(VmaAllocator a) {
     if (g_prev_view) vkDestroyImageView(g_prev_dev, g_prev_view, nullptr);
     if (g_prev_img) vmaDestroyImage(a, g_prev_img, g_prev_alloc);
     g_prev_img = VK_NULL_HANDLE; g_prev_alloc = nullptr; g_prev_view = VK_NULL_HANDLE;
-    g_prev_ext = { 0, 0 }; g_prev_valid = false;
+    g_prev_valid = false;
 }
 } // namespace
 
 VkImageView light_port_prev_lit() { return g_prev_valid ? g_prev_view : VK_NULL_HANDLE; }
 
-void light_port_copy_lit(VkCommandBuffer cmd, VkDevice dev, VmaAllocator a, VkImage src, VkExtent2D ext, VkFormat fmt) {
-    if (!g_march_want) return;
-    if (g_prev_img && (g_prev_ext.width != ext.width || g_prev_ext.height != ext.height)) {
-        vkDeviceWaitIdle(dev);              // (a new render size: rare)
-        prev_free(a);
+void light_port_reset_lit(VmaAllocator a) { prev_free(a); }
+
+void light_port_finish_lit(VkCommandBuffer cmd, VkDevice dev, VmaAllocator a, VkImage src,
+                           VkImageLayout layout, VkExtent2D ext, VkFormat fmt, uint64_t frame) {
+    constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    if (!g_march_want) {
+        vkinit::transition_image(cmd, src, layout, read);
+        return;
     }
     if (!g_prev_img) {
         VkImageCreateInfo ici{};
@@ -119,14 +122,24 @@ void light_port_copy_lit(VkCommandBuffer cmd, VkDevice dev, VmaAllocator a, VkIm
         ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        if (vmaCreateImage(a, &ici, &aci, &g_prev_img, &g_prev_alloc, nullptr) != VK_SUCCESS) { g_prev_img = VK_NULL_HANDLE; return; }
+        if (vmaCreateImage(a, &ici, &aci, &g_prev_img, &g_prev_alloc, nullptr) != VK_SUCCESS) {
+            g_prev_img = VK_NULL_HANDLE;
+            vkinit::transition_image(cmd, src, layout, read);
+            return;
+        }
         VkImageViewCreateInfo vci{};
         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
         vci.image = g_prev_img; vci.viewType = VK_IMAGE_VIEW_TYPE_2D; vci.format = fmt;
         vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-        vkCreateImageView(dev, &vci, nullptr, &g_prev_view);
-        g_prev_ext = ext; g_prev_dev = dev; g_prev_valid = false;
+        g_prev_dev = dev;
+        if (vkCreateImageView(dev, &vci, nullptr, &g_prev_view) != VK_SUCCESS) {
+            g_prev_view = VK_NULL_HANDLE;
+            prev_free(a);
+            vkinit::transition_image(cmd, src, layout, read);
+            return;
+        }
     }
+    vkinit::transition_image(cmd, src, layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkinit::transition_image(cmd, g_prev_img, g_prev_valid ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy r{};
@@ -135,6 +148,8 @@ void light_port_copy_lit(VkCommandBuffer cmd, VkDevice dev, VmaAllocator a, VkIm
     r.extent = { ext.width, ext.height, 1 };
     vkCmdCopyImage(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_prev_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
     vkinit::transition_image(cmd, g_prev_img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vkinit::transition_image(cmd, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, read);
+    g_prev_frame = frame;
     g_prev_valid = true;
 }
 
@@ -170,6 +185,7 @@ void VulkanEngine::light_port_fill(SceneUBO& d) {
     const bool smarch  = lp_switch("VIBE_LP_SCREEN_MARCH", rt_.lp_screen_march);
     // (the screen march reads last frame's lit picture: on from the frame after one was kept)
     g_march_want = smarch;
+    const bool reuse_lit = smarch && g_prev_valid && prev_view_proj_valid_ && g_prev_frame + 1 == frame_number_;
     // VIBE_LEAF_SHADE_OLD=1: leaves / grass in ANY shadow lose 55 % of their sky light again (the
     // old rule; now only under a blocker within a few metres - deferred_lighting.frag 'canopy').
     static const bool leaf_shade_old = [] { const char* e = std::getenv("VIBE_LEAF_SHADE_OLD"); return e && e[0] == '1'; }();
@@ -177,9 +193,8 @@ void VulkanEngine::light_port_fill(SceneUBO& d) {
     // material - shaders/people.glsl people_eye)
     static const bool old_eyes = [] { const char* e = std::getenv("VIBE_OLD_EYES"); return e && e[0] == '1'; }();
     const int bits = (contact ? 1 : 0) | (far_ao ? 2 : 0) | (leaf ? 4 : 0) | (albedo ? 8 : 0) |
-                     (lamps ? 16 : 0) | ((smarch && light_port_prev_lit() != VK_NULL_HANDLE) ? 32 : 0) |
+                     (lamps ? 16 : 0) | (reuse_lit ? 32 : 0) |
                      (leaf_shade_old ? 1024 : 0) | (old_eyes ? 4096 : 0) | gi_cache_bits(rt_) |
-                     quad_share_bit(physical_device_, rt_.terrain_quad_share) |
                      light_vis_frame_bits(rt_, deferred_lighting_active_ && tlas_ != VK_NULL_HANDLE, frame_number_);      // (2048, 16384, 32768: the visibility pass - light_vis.cpp)
     // (the terrain's slot in the materials table: rt.cpp - after the brushes, when it is traced)
     d.lp_flags = glm::ivec4(bits, 0, tlas_includes_terrain_blas() ? int(world_.brushes.size()) : -1, 0);

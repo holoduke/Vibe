@@ -101,7 +101,8 @@ void main() {
     // Alpha = sky transmittance left by the FX pass (1 = untouched sky);
     // passed through unfiltered so compose can blend the sky under smoke.
 
-    float curr_d = dz_std(texelFetch(current_depth, ip, 0).r);
+    float z_buf = texelFetch(current_depth, ip, 0).r;
+    float curr_d = dz_std(z_buf);
     bool center_sky = curr_d >= 0.9999999;
     // Zero geometry before interpolation, including post-processing at
     // display resolution. Alpha then carries coverage times transmission.
@@ -113,6 +114,7 @@ void main() {
         ivec2 last = textureSize(current_depth, 0) - 1;
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0) continue;
                 ivec2 q = clamp(ip + ivec2(dx, dy), ivec2(0), last);
                 if (dz_std(texelFetch(current_depth, q, 0).r) < 0.9999999) continue;
                 float a = texelFetch(current_color, q, 0).a;
@@ -233,7 +235,7 @@ void main() {
     if (mod(taa.eye.w, 2.0) > 0.5) {
         vec4 wg0 = texelFetch(gbuf0, ip, 0), wg1 = texelFetch(gbuf1, ip, 0);
         if (int(wg0.a * 255.0 + 0.5) == 8 && abs(wg1.b - 0.66) < 0.015) {
-            vec4  wf = taa.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(curr_d), 1.0);
+            vec4  wf = taa.inv_vp * vec4(uv * 2.0 - 1.0, z_buf, 1.0);
             float d  = length(wf.xyz / wf.w - taa.eye.xyz);
             float fresh = 1.0 / (1.0 + 0.001 * d * d);
             alpha *= 1.0 - 0.85 * fresh;

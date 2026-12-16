@@ -25,7 +25,7 @@ struct DlSurf {
     vec2  fragc;          // the pixel's centre, in pixels
 };
 
-DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int material_id, bool foliage, bool leafy, bool bark, bool pfx) {
+DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 world_pos, vec3 N, int material_id, bool foliage, bool leafy, bool bark, bool pfx) {
     vec2  ndc = uv * 2.0 - 1.0;
     uvec3 seed_stable = uvec3(uint(fragc.x), uint(fragc.y), 0u);
     vec3 cam_pos = scene.camera_pos.xyz;
@@ -44,12 +44,19 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int mate
     vec3 Ng = N;
     g_rq_from_solid = material_id != 3 && !foliage;
     if (material_id != 3 && !foliage && cam_dist < 90.0) {
-        vec2 px = scene.viewport.zw;
-        float zl = dz_std(texture(u_depth, uv - vec2(px.x, 0.0)).r), zr = dz_std(texture(u_depth, uv + vec2(px.x, 0.0)).r);
-        float zd = dz_std(texture(u_depth, uv - vec2(0.0, px.y)).r), zu = dz_std(texture(u_depth, uv + vec2(0.0, px.y)).r);
-        bool  rx = abs(zr - z) < abs(zl - z), ry = abs(zu - z) < abs(zd - z);
-        vec2  ux = uv + vec2(rx ? px.x : -px.x, 0.0), uy = uv + vec2(0.0, ry ? px.y : -px.y);
-        vec4  ax = pc.inv_vp * vec4(ux * 2.0 - 1.0, dz_buf(rx ? zr : zl), 1.0), ay = pc.inv_vp * vec4(uy * 2.0 - 1.0, dz_buf(ry ? zu : zd), 1.0);
+        // Keep native depth through unprojection. Converting reversed Z
+        // through 1-z rounds away the slope of distant faces.
+        ivec2 ip = ivec2(fragc), last = textureSize(u_depth, 0) - 1;
+        ivec2 l = max(ip - ivec2(1,0), ivec2(0)), r = min(ip + ivec2(1,0), last);
+        ivec2 d = max(ip - ivec2(0,1), ivec2(0)), u = min(ip + ivec2(0,1), last);
+        float zl = texelFetch(u_depth, l, 0).r, zr = texelFetch(u_depth, r, 0).r;
+        float zd = texelFetch(u_depth, d, 0).r, zu = texelFetch(u_depth, u, 0).r;
+        bool rx = ip.x == 0 || (ip.x < last.x && abs(zr - z_buf) < abs(zl - z_buf));
+        bool ry = ip.y == 0 || (ip.y < last.y && abs(zu - z_buf) < abs(zd - z_buf));
+        vec2 ux = (vec2(rx ? r : l) + 0.5) * scene.viewport.zw;
+        vec2 uy = (vec2(ry ? u : d) + 0.5) * scene.viewport.zw;
+        vec4 ax = pc.inv_vp * vec4(ux * 2.0 - 1.0, rx ? zr : zl, 1.0);
+        vec4 ay = pc.inv_vp * vec4(uy * 2.0 - 1.0, ry ? zu : zd, 1.0);
         vec3  g = cross(ay.xyz / ay.w - world_pos, ax.xyz / ax.w - world_pos);
         if (dot(g, g) > 1e-14) {
             g = normalize(g);
@@ -71,7 +78,7 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z, vec3 world_pos, vec3 N, int mate
         // did, so the world slid through a fixed grain. Hash the world
         // position on a grid matched to the pixel footprint (power-of-two
         // cell, ~1-2 px) instead: the grain sticks to surfaces like texture.
-        vec4 w2 = pc.inv_vp * vec4(ndc + vec2(2.0 * scene.viewport.z, 0.0), dz_buf(z), 1.0);
+        vec4 w2 = pc.inv_vp * vec4(ndc + vec2(2.0 * scene.viewport.z, 0.0), z_buf, 1.0);
         float fp = max(distance(w2.xyz / w2.w, world_pos), 1e-4);
         float lvl = ceil(log2(fp));
         float cell = exp2(lvl);

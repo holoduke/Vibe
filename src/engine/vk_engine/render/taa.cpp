@@ -149,6 +149,9 @@ void VulkanEngine::init_taa() {
 }
 
 void VulkanEngine::recreate_taa_targets() {
+    // Rebuild the screen-march history while targets are idle. Never free
+    // a view after recording this frame's lighting commands against it.
+    light_port_reset_lit(allocator_);
     // Drop existing targets.
     if (scene_color_view_)  vkDestroyImageView(device_, scene_color_view_, nullptr);
     if (scene_color_image_) vmaDestroyImage(allocator_, scene_color_image_, scene_color_alloc_);
@@ -234,7 +237,7 @@ void VulkanEngine::recreate_taa_targets() {
     make_image(scene_color_format_,
                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                VK_IMAGE_USAGE_SAMPLED_BIT |
-               // transfer dst: kept for blit/clear-based debug paths.
+               VK_IMAGE_USAGE_STORAGE_BIT | // in-place lamp and reflection filters
                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                scene_color_image_, scene_color_alloc_, scene_color_view_);
     make_image(scene_color_format_, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -257,15 +260,10 @@ void VulkanEngine::recreate_taa_targets() {
                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                gbuffer1_image_, gbuffer1_alloc_, gbuffer1_view_);
-    // Staging colour for the deferred lighting pass (Phase 3).
-    // TRANSFER_SRC_BIT is required because vk_engine.cpp blits this image
-    // back into scene_color when the deferred toggle is on. Without it
-    // vkCmdBlitImage's read silently returns zeros — every "pass-through"
-    // pixel comes out as (0, low, low) instead of the forward HDR value.
+    // World pass-through pixels and skin scratch. SSDM copies both ways.
     make_image(scene_color_format_,
-               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |     // (storage: the lamps' shadow filter corrects it in place - lamp_denoise.cpp)
-               VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                staging_color_image_, staging_color_alloc_, staging_color_view_);
     for (int s = 0; s < kHistorySlots; ++s) {
         make_image(scene_color_format_,

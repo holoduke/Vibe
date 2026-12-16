@@ -5,6 +5,7 @@
 // Include after d_ggx and people_gbuf.glsl.
 #ifndef VIBE_METAL_FINISH_LIGHT_GLSL
 #define VIBE_METAL_FINISH_LIGHT_GLSL
+#include "gbuffer_material.glsl"
 
 vec3 g_bm_T = vec3(0.0);       // the brush's direction
 vec2 g_bm_a = vec2(0.0);       // GGX alpha along it, across it (x <= 0: not a brushed pixel)
@@ -15,9 +16,9 @@ float bm_setup(vec3 N, float g1b) {
     vec3 b1, b2; people_frame(N, b1, b2);
     float a = float(code & 255) * (3.14159265 / 256.0);
     g_bm_T = normalize(b1 * cos(a) + b2 * sin(a));
-    vec2 r = (code >> 8) == 0 ? vec2(0.12, 0.26) : vec2(0.12, 0.40);      // the vessel's jacket / a kitchen's steel
+    vec2 r = bm_widths(code);      // the vessel's jacket / a kitchen's steel
     g_bm_a = r * r;
-    return sqrt(r.x * r.y);
+    return bm_roughness(r);
 }
 // The distribution term: the plain one, or the brushed pixel's.
 float bm_d(vec3 N, vec3 H, float NoH, float a) {

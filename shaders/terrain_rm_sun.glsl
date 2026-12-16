@@ -42,8 +42,8 @@ float rm_sun_radius(float softness, float blocker) {
     return softness * clamp(scale, 0.25, mix(6.0, 1.5, smoothstep(12.0, 30.0, blocker)));
 }
 #ifdef RM_QUAD_SHARE
-// [forest 2026-12-05] THE SUN'S SHADOW RAYS SHARED IN 2 x 2 QUADS (the FSR / native path; scene.lp_flags bit
-// 33554432, setting `terrain_quad_share`, light_port.cpp). Without Ray Reconstruction the soft shadow below takes
+// [forest 2026-12-05] THE SUN'S SHADOW RAYS SHARED IN 2 x 2 QUADS (the FSR / native path; scene.render_budget.z bit
+// 32, setting `terrain_quad_share`, light_port.cpp). Without Ray Reconstruction the soft shadow below takes
 // 4 blocker rays and up to 8 shadow rays a pixel with a seed fixed to the ground (no temporal denoiser to average
 // fewer): through the leaf cards of a wood that was 9 of the ground pass's 11 ms (1280 x 720, the densest cell).
 // Here each pixel of a quad traces one quarter of that set - blocker ray q and shadow rays q, q+4, .. - and the
@@ -55,7 +55,7 @@ float rm_sun_radius(float softness, float blocker) {
 // Used only when the four lanes are all here (rm_quad_share_on's ballot) - else the pixel traces all, as before.
 bool rm_quad_lone();      // (below)
 bool rm_quad_share_on() {
-    if ((scene.rt_flags.x & 2) != 0 || (scene.lp_flags.x & 33554432) == 0) return false;
+    if ((scene.rt_flags.x & 2) != 0 || (int(scene.render_budget.z) & 32) == 0) return false;
     uvec4 b = subgroupBallot(true);
     uint id = gl_SubgroupInvocationID & ~3u;
     return ((b[id >> 5u] >> (id & 31u)) & 15u) == 15u;      // (the same answer in all four lanes of a quad)
@@ -149,10 +149,10 @@ float rm_sun_shadow_quad(bool want, vec3 origin, uvec3 seed_base, float base_sof
 // [forest3 2026-12-06] A pixel whose quad is NOT whole - the ground's edge against a trunk or a stone, the ground between
 // grass blades now that the small plants are drawn before it (state/plants_first.h) - used to trace the whole set alone:
 // four times a shared pixel's rays, on the pixels that show least of the ground. It traces its own quarter only, the
-// one its place in the 2 x 2 gives it (lp_flags.x bit 67108864; VIBE_RM_QUAD_LONE=0: the whole set as before). The
+// one its place in the 2 x 2 gives it (render_budget.z bit 64; VIBE_RM_QUAD_LONE=0: the whole set as before). The
 // seed's cell is 2 - 4 pixels wide, so neighbours trace different quarters of one set.
 bool rm_quad_lone() {
-    return (scene.rt_flags.x & 2) == 0 && (scene.lp_flags.x & (33554432 | 67108864)) == (33554432 | 67108864);
+    return (scene.rt_flags.x & 2) == 0 && (int(scene.render_budget.z) & (32 | 64)) == (32 | 64);
 }
 int rm_lone_q() { return (int(gl_FragCoord.x) & 1) | ((int(gl_FragCoord.y) & 1) << 1); }
 float rm_sun_shadow_lone(vec3 origin, uvec3 seed_base, float base_softness, vec3 tan_u, vec3 tan_v, vec3 sunDir, int N_s) {

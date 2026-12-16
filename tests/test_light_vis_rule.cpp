@@ -3,6 +3,8 @@
 
 #include "engine/light_vis_rule.h"
 
+#include <cmath>
+#include <glm/vec2.hpp>
 #include <set>
 #include <utility>
 #include <vector>
@@ -252,6 +254,41 @@ using uint = uint32_t;
 using std::min;
 using std::max;
 #include "../shaders/lighting_budget.glsl"
+using vec2 = glm::vec2;
+using std::sqrt;
+#include "../shaders/gbuffer_material.glsl"
+}
+
+TEST_CASE("Terrain quad flags and lamp selection leave the GI period intact", "[lightvis]") {
+    for (int period = 5; period <= 127; period += 2) {
+        const int flags = gi_period_bits(period) | kOn | kQuarter | 16 | 8192;
+        for (int switches = 0; switches < 8; ++switches) {
+            const bool share = switches & 1, lone = switches & 2, lamps = switches & 4;
+            int budget = 31 | terrain_shadow_flags(true, share, lone);
+            if (pick_lamps(flags, 1, lamps)) budget |= kLampPick;
+            CHECK((budget & 31) == 31);
+            CHECK(bool(budget & 32) == share);
+            CHECK(bool(budget & 64) == lone);
+            CHECK(bool(budget & 128) == lamps);
+            CHECK(lighting_policy::indirect_period(flags, 10, true, true) == unsigned(period));
+        }
+    }
+    CHECK(terrain_shadow_flags(false, true, true) == 0);
+    CHECK(gi_period_bits(0) == (5 << 24));
+    CHECK(gi_period_bits(64) == (65 << 24));
+    CHECK(gi_period_bits(128) == (127 << 24));
+    CHECK_FALSE(pick_lamps(kQuarter | 16, 0, true));
+    CHECK_FALSE(pick_lamps(kQuarter, 1, true));
+    CHECK_FALSE(pick_lamps(kOn | 16, 1, true));
+}
+
+TEST_CASE("Ray reconstruction and lighting agree on material IDs and brushed roughness", "[lightvis]") {
+    using namespace lighting_policy;
+    for (int id = 0; id < 256; ++id) CHECK(lv_lit_material(id) == lit_material(id));
+    for (int angle = 0; angle < 256; ++angle) {
+        CHECK(bm_roughness(bm_widths(angle)) == std::sqrt(0.12f * 0.26f));
+        CHECK(bm_roughness(bm_widths(256 + angle)) == std::sqrt(0.12f * 0.40f));
+    }
 }
 
 TEST_CASE("Canopy budgets preserve close detail and never raise requested sample counts", "[lightvis]") {

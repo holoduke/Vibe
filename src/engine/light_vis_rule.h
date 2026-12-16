@@ -10,10 +10,26 @@
 
 namespace vibe::lv {
 
+// lp_flags.x bits 24..30 belong exclusively to the cache period.
+// The independent terrain and lamp switches live in render_budget.z.
+constexpr int kTerrainShare = 32;
+constexpr int kTerrainLone = 64;
+constexpr int kLampPick = 128;
+constexpr int terrain_shadow_flags(bool capable, bool share, bool lone) {
+    return capable ? (share ? kTerrainShare : 0) | (lone ? kTerrainLone : 0) : 0;
+}
+constexpr int gi_period_bits(int period) {
+    return ((period < 5 ? 5 : period > 127 ? 127 : period) | 1) << 24;
+}
+
 // scene.lp_flags.x bits
 constexpr int kOn      = 2048;       // the lighting pass takes its sun shadow / occlusion from the pass's pictures
 constexpr int kQuarter = 16384;      // one pixel of each 2 x 2 is traced a frame
 constexpr int kSet1    = 32768;      // this frame's pictures are the second pair
+
+constexpr bool pick_lamps(int flags, int count, bool enabled) {
+    return enabled && (flags & kQuarter) != 0 && (flags & 16) != 0 && count > 0;
+}
 
 // A pixel the deferred pass lights with rays (1 solid, 2 wood / leaf cards, 3 the mesh ground, 4 skin,
 // 9 hair, 10 an eye, 11 cloth, 12 / 13 car paint, 14 a sign's face, 15 brushed metal, 16 asphalt on a mesh,

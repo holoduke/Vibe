@@ -15,7 +15,7 @@ layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D o_far;
 layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D o_near;
 layout(set = 0, binding = 3) uniform sampler2D u_aux;      // dof_pre.comp: the sky coverage, the raw depth
 layout(set = 0, binding = 4, rg32f) uniform writeonly image2D o_dz;        // the far field's and the near field's raw depth
-layout(push_constant) uniform PC { vec4 p; } pc;   // xy: half size, z: largest radius (half px)
+layout(push_constant) uniform PC { vec4 p; } pc;   // xy: half size, z: largest radius (half px), w: filter coverage/depth
 
 const int kTaps = 64;
 
@@ -26,11 +26,15 @@ void main() {
     vec2 uv = (vec2(ip) + 0.5) * inv;
     vec4 c0 = textureLod(u_half, uv, 0.0);
     float R = pc.p.z;
-    vec2 x0 = textureLod(u_aux, uv, 0.0).rg;
+    bool fields = pc.p.w > 0.5;
+    vec2 x0 = fields ? textureLod(u_aux, uv, 0.0).rg : vec2(0.0);
     vec3 far = c0.rgb; float fw = 1.0;
     vec2 far_x = x0;                                               // (the coverage and the depth go with the colour)
-    vec3 near = vec3(0.0); float nw = 0.0; float near_z = 0.0;
-    if (c0.a < 0.0) { near = c0.rgb; nw = 1.0; near_z = x0.y; }
+    // A radius of zero is in focus. Fade the near layer to zero there
+    // instead of treating in-focus samples as foreground occluders.
+    float nw = clamp(-c0.a, 0.0, 1.0);
+    vec3 near = c0.rgb * nw;
+    float near_z = x0.y * nw;
     // (the largest circle this pixel can receive: its own far circle, or any near one - the spiral is laid out to R)
     float turn = 6.2831853 * fract(52.9829189 * fract(dot(vec2(ip), vec2(0.06711056, 0.00583715))));
     for (int k = 0; k < kTaps; ++k) {
@@ -39,14 +43,15 @@ void main() {
         float rad = rk * R;
         vec2 o = vec2(cos(ang), sin(ang)) * rad;
         vec4 s = textureLod(u_half, uv + o * inv, 0.0);
-        vec2 sx = textureLod(u_aux, uv + o * inv, 0.0).rg;
         float wf = clamp(min(max(c0.a, 0.0), max(s.a, 0.0)) - rad + 1.0, 0.0, 1.0);
+        float wn = clamp(-s.a - max(rad - 1.0, 0.0), 0.0, 1.0);
+        if (wf + wn <= 0.0) continue;
+        vec2 sx = fields ? textureLod(u_aux, uv + o * inv, 0.0).rg : vec2(0.0);
         far += s.rgb * wf; far_x += sx * wf; fw += wf;
-        float wn = clamp(-s.a - rad + 1.0, 0.0, 1.0);
         near += s.rgb * wn; near_z += sx.y * wn; nw += wn;
     }
     imageStore(o_far, ip, vec4(far / fw, far_x.x / fw));          // (a: the sky coverage, blurred - the circle: u_half.a)
-    imageStore(o_dz, ip, vec4(far_x.y / fw, nw > 0.0 ? near_z / nw : x0.y, 0.0, 0.0));
+    if (fields) imageStore(o_dz, ip, vec4(far_x.y / fw, nw > 0.0 ? near_z / nw : x0.y, 0.0, 0.0));
     // (coverage: a near circle that covers a third of the taps hides what lies behind it - as the rings' 0.073 did)
     imageStore(o_near, ip, vec4(near / max(nw, 1e-4), clamp(nw * (3.2 / float(kTaps + 1)), 0.0, 1.0)));
 }

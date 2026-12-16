@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 from statistics import median
+import struct
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +43,26 @@ def percentiles(log):
     return dict(frame_p50=float(p50), frame_p99=float(p99))
 
 
-def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, backend="default"):
+def capture_size(value):
+    match = re.fullmatch(r"([0-9]+)x([0-9]+)", value)
+    if not match or int(match[1]) < 320 or int(match[2]) < 200:
+        raise argparse.ArgumentTypeError("Use WIDTHxHEIGHT, at least 320x200")
+    return f"{int(match[1])}x{int(match[2])}"
+
+
+def verify_size(shot, expected):
+    # Check the final framebuffer, which can differ from the requested window on scaled displays.
+    with shot.open("rb") as png:
+        header = png.read(24)
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"Missing PNG header in {shot}")
+    actual = "%dx%d" % struct.unpack(">II", header[16:24])
+    if actual != expected:
+        raise ValueError(f"{shot} is {actual}, requested {expected}. Check window size and display scaling.")
+
+
+def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, backend="default",
+        size="1280x720"):
     label = "hill" if motion == "drive" else name
     stem = out / f"{label}_{season}"
     cfg, log, shot = (stem.with_suffix(ext) for ext in (".cfg", ".log", ".png"))
@@ -58,7 +78,7 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
                         fg_enabled=0)
     cfg.write_text("".join(f"{k} = {v}\n" for k, v in settings.items()))
     env = dict(os.environ, VIBE_CFG=str(cfg), VIBE_NO_NET="1", VIBE_NO_NPC="1",
-               VIBE_PROF_ALWAYS="1", VIBE_TEST_SIZE="1280x720", VIBE_TEST_HOLD="1",
+               VIBE_PROF_ALWAYS="1", VIBE_TEST_SIZE=size, VIBE_TEST_HOLD="1",
                VIBE_SHOT_NO_HUD="1", VIBE_SHOT_WAIT_FULL="1")
     if timings:
         env["VIBE_LOG_FRAME_TIMES"] = "600"
@@ -82,7 +102,11 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
                    env=env, cwd=ROOT, check=True)
     if not shot.is_file():
         raise ValueError(f"Missing screenshot {shot}")
+    verify_size(shot, size)
     text = log.read_text(errors="replace")
+    extents = re.findall(r"render_extent: (\d+x\d+) \(swapchain (\d+x\d+)", text)
+    if extents:
+        print(f"  Rendered at {extents[-1][0]}, output {extents[-1][1]}")
     results = summary(text, season)
     if timings:
         results.update(percentiles(text))
@@ -100,6 +124,7 @@ def main():
                         default="default", help="Requested backend. Check the game log for fallback.")
     parser.add_argument("--motion", choices=("hold", "walk", "sprint", "drive", "face"), default="hold")
     parser.add_argument("--scale", type=float, default=1.0, help="Requested render scale")
+    parser.add_argument("--size", type=capture_size, default="1280x720", help="Output WIDTHxHEIGHT")
     args = parser.parse_args()
     if not 0.4 <= args.scale <= 2.5:
         parser.error("Render scale must be between 0.4 and 2.5")
@@ -112,13 +137,15 @@ def main():
     results = {}
     (out / "run.json").write_text(json.dumps(dict(
         exe=str(args.exe.resolve()), frames=args.frames, motion=args.motion,
-        scale=args.scale, backend=args.backend, timings=args.timings, views=args.views,
+        size=args.size, scale=args.scale, backend=args.backend, timings=args.timings, views=args.views,
         overrides={k: v for k, v in os.environ.items()
-                   if k.startswith("VIBE_PFX_") or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE")}
+                   if k.startswith(("VIBE_PFX_", "VIBE_RM_", "VIBE_LV_", "VIBE_LP_", "VIBE_GI_"))
+                   or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
+                            "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_NO_SHELTER_MAP")}
     ), indent=2))
     for name in args.views:
         summer, winter = (run(args.exe.resolve(), out, name, season, args.frames,
-                              args.motion, args.timings, args.scale, args.backend)
+                              args.motion, args.timings, args.scale, args.backend, args.size)
                           for season in ("summer", "winter"))
         delta = {k: round(winter.get(k, 0) - summer.get(k, 0), 3)
                  for k in sorted(summer.keys() | winter.keys())}

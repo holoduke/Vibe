@@ -34,11 +34,15 @@ float ground_contact_ao(vec3 P, vec3 N, vec2 uv) {
         float a = rot + float(i) * 2.3999632;
         vec2  suv = uv + vec2(cos(a), sin(a)) * (rpx * sqrt(t)) / scene.viewport.xy;
         if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) continue;
-        // (a solid mesh's pixel only: material 1, not foliage)
-        if (int(textureLod(u_gbuffer0, suv, 0.0).a * 255.0 + 0.5) != 1 || textureLod(u_gbuffer1, suv, 0.0).a > gca_leaf) continue;
-        float zs = dz_std(textureLod(u_depth, suv, 0.0).r);
-        if (zs >= 0.9999999) continue;
-        vec4  w4 = pc.inv_vp * vec4(suv * 2.0 - 1.0, dz_buf(zs), 1.0);
+        // Classify and reconstruct the same texel. Interpolating a
+        // material ID or the depth of a silhouette creates false contact.
+        ivec2 q = min(ivec2(suv * scene.viewport.xy), textureSize(u_depth, 0) - 1);
+        if (int(texelFetch(u_gbuffer0, q, 0).a * 255.0 + 0.5) != 1) continue;
+        if (texelFetch(u_gbuffer1, q, 0).a > gca_leaf) continue;
+        float z_buf = texelFetch(u_depth, q, 0).r;
+        if (dz_std(z_buf) >= 0.9999999) continue;
+        vec2 centre = (vec2(q) + 0.5) * scene.viewport.zw;
+        vec4 w4 = pc.inv_vp * vec4(centre * 2.0 - 1.0, z_buf, 1.0);
         vec3  v  = w4.xyz / w4.w - P;
         float l  = length(v);
         if (l < 1e-4) continue;

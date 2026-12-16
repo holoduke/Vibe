@@ -22,30 +22,35 @@ void main() {
     if (ip.x >= int(pc.p.x) || ip.y >= int(pc.p.y)) return;
     vec2 uv = (vec2(ip) + 0.5) / pc.p.xy;
     vec4 c = textureLod(u_src, uv, 0.0);
-    vec4 f = textureLod(u_far, uv, 0.0);
     float coc = textureLod(u_half, uv, 0.0).a;
-    // (a tent over the half picture where the blur is wide: what is left of the gather's noise is smoothed away -
-    //  four bilinear taps a full pixel off each way; never at a sharp edge, where the circle is small)
     vec2 e = 1.0 / pc.p.xy;
-    vec4 ft = (textureLod(u_far, uv + vec2(-e.x, -e.y), 0.0) + textureLod(u_far, uv + vec2(e.x, -e.y), 0.0) +
-               textureLod(u_far, uv + vec2(-e.x, e.y), 0.0) + textureLod(u_far, uv + vec2(e.x, e.y), 0.0)) * 0.25;
-    f = mix(f, ft, smoothstep(1.5, 4.0, coc));
+    float kf = clamp(coc * 2.0 - 0.5, 0.0, 1.0);
+    vec4 f = c;
+    if (kf > 0.0) {
+        f = textureLod(u_far, uv, 0.0);
+        // The extra tent only has weight for wide far-field blur.
+        if (coc > 1.5) {
+            vec4 ft = (textureLod(u_far, uv + vec2(-e.x, -e.y), 0.0) + textureLod(u_far, uv + vec2(e.x, -e.y), 0.0) +
+                       textureLod(u_far, uv + vec2(-e.x, e.y), 0.0) + textureLod(u_far, uv + vec2(e.x, e.y), 0.0)) * 0.25;
+            f = mix(f, ft, smoothstep(1.5, 4.0, coc));
+        }
+    }
     vec4 n = vec4(0.0);
     for (int k = 0; k < 4; ++k) {
         vec4 q = textureLod(u_near, uv + vec2((k & 1) == 0 ? -e.x : e.x, (k & 2) == 0 ? -e.y : e.y), 0.0);
         n += vec4(q.rgb * q.a, q.a);           // (premultiplied: a tap with no near field adds nothing)
     }
     n.rgb /= max(n.a, 1e-4); n.a *= 0.25;
-    float kf = clamp(coc * 2.0 - 0.5, 0.0, 1.0);    // (radius in half pixels)
     vec3 o = mix(c.rgb, f.rgb, kf);
     o = mix(o, n.rgb, n.a);
     // the depth and the sky coverage, as the colour
-    vec2 dz = textureLod(u_dz, uv, 0.0).rg;
-    float z = mix(texelFetch(u_depth, ivec2(uv * vec2(textureSize(u_depth, 0))), 0).r, dz.x, kf);
-    z = mix(z, dz.y, n.a);
-    imageStore(o_dz, ip, vec4(z, 0.0, 0.0, 0.0));
     float a = c.a;
-    if (pc.p.w > 0.5) a = mix(mix(c.a, f.a, kf), 0.0, n.a);      // (the near field is something in front: no sky)
+    if (pc.p.w > 0.5) {
+        vec2 dz = textureLod(u_dz, uv, 0.0).rg;
+        float z = mix(texelFetch(u_depth, ivec2(uv * vec2(textureSize(u_depth, 0))), 0).r, dz.x, kf);
+        imageStore(o_dz, ip, vec4(mix(z, dz.y, n.a), 0.0, 0.0, 0.0));
+        a = mix(mix(c.a, f.a, kf), 0.0, n.a);
+    }
     if (pc.p.z > 0.5) o = vec3(max(coc, 0.0), max(-coc, 0.0), n.a * 8.0) / 8.0;      // (VIBE_DOF_DEBUG=1: r the far circle, g the near one, b the near field's cover)
     imageStore(o_dst, ip, vec4(o, a));
 }

@@ -384,7 +384,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
             { linear_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { linear_sampler_, gbuffer0_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { linear_sampler_, gbuffer1_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-            { linear_sampler_, scene_color_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+            { linear_sampler_, world_color_view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
         VkWriteDescriptorSet w[4]{};
         for (uint32_t i = 0; i < 4; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = F.set; w[i].dstBinding = 4 + i;
@@ -455,13 +455,13 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
 
     // ---- write: the changed pixels into the scene colour and the G-buffer ----
     const vkinit::ImageTransition to_att[] = {
-        { scene_color_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+        { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
         { gbuffer0_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
     };
     vkinit::transition_images_batch(cmd, to_att, 3);
     VkRenderingAttachmentInfo at[3] = {
-        vkinit::color_attachment_info(scene_color_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+        vkinit::color_attachment_info(world_color_view(), nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
         vkinit::color_attachment_info(gbuffer0_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
         vkinit::color_attachment_info(gbuffer1_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) };
     VkRect2D sc{ { 0, 0 }, render_extent_ };
@@ -476,7 +476,7 @@ void VulkanEngine::gpu_decals_render(VkCommandBuffer cmd) {
     vkCmdDrawIndirect(cmd, S.ctl, 48, 1, sizeof(VkDrawIndirectCommand));
     vkCmdEndRendering(cmd);
     const vkinit::ImageTransition to_read[] = {
-        { scene_color_image_, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer0_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         { gbuffer1_image_,    VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
     };

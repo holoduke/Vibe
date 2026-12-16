@@ -343,11 +343,12 @@ bool lp_screen_march(vec3 ro, vec3 rd, float len, float jit, out vec3 rad) {
         vec2 uv = (c.xy / c.w) * 0.5 + 0.5;
         if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return false;
         if (distance(uv * sz, s0) < 3.0) continue;
-        float zs = dz_std(texelFetch(u_depth, ivec2(uv * sz), 0).r);
+        float hit_depth = texelFetch(u_depth, ivec2(uv * sz), 0).r;
+        float zs = dz_std(hit_depth);
         if (zs >= 0.9999999) continue;
         float dz = c.w - lp_view_depth(zs);
         if (dz > 0.0 && dz < thick) {
-            vec4 w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(zs), 1.0);
+            vec4 w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, hit_depth, 1.0);
             vec4 pp = pc.prev_vp * vec4(w4.xyz / w4.w, 1.0);
             if (pp.w < 1e-3) return false;
             vec2 puv = (pp.xy / pp.w) * 0.5 + 0.5;
@@ -432,6 +433,8 @@ layout(set = 0, binding = 36, rgba16f) uniform readonly image2D u_lv_b1;
 bool lv_fetch(ivec2 px, out vec4 a, out vec4 b) {
     a = vec4(-1.0); b = vec4(0.0);
     if ((scene.lp_flags.x & kLvOn) == 0) return false;
+    // Preparation can fall back to dummy views after the UBO was written.
+    if (imageSize(u_lv_a0) != ivec2(scene.viewport.xy + 0.5)) return false;
     if ((scene.lp_flags.x & kLvSet1) != 0) { a = imageLoad(u_lv_a1, px); b = imageLoad(u_lv_b1, px); }
     else                                   { a = imageLoad(u_lv_a0, px); b = imageLoad(u_lv_b0, px); }
     return a.y >= 0.0;
@@ -446,7 +449,8 @@ layout(set = 0, binding = 44, rgba16f) uniform readonly image2D u_lv_spr;       
 bool lv_sel_take(ivec2 px, vec3 world_pos, vec3 N, bool leafy, out int sh_i[4], out float sh_w[4], out int n, out vec3 spr, out int picked) {
     picked = -1;
     sh_i = int[4](-1, -1, -1, -1); sh_w = float[4](1.0, 1.0, 1.0, 1.0); n = 0; spr = vec3(0.0);
-    if ((scene.lp_flags.x & kLvQuarter) == 0) return false;
+    if ((int(scene.render_budget.z) & 128) == 0) return false;
+    if (imageSize(u_lv_sel) != (ivec2(scene.viewport.xy + 0.5) + 1) / 2) return false;
     int   frame = scene.rt_flags.w;
     ivec2 size = ivec2(scene.viewport.xy + 0.5);
     float key = (scene.lp_vp * vec4(world_pos, 1.0)).w;
@@ -558,8 +562,8 @@ float plant_cascades(vec3 lc, vec2 bias) {
     return mix(near_occ, far_occ, smoothstep(0.80, 0.97, r));
 }
 
-void dl_main() {
-    vec2 uv = vUv;
+void dl_main(ivec2 frag, float z_buf) {
+    vec2 uv = gl_FragCoord.xy * scene.viewport.zw;
     // seed_base — matches cube.frag exactly (FragCoord int + frame & 7
     // in z slot). All shadow + GI + AO ray jitters derive from this
     // seed via rand() so deferred lighting picks the same Vogel disk
@@ -573,7 +577,7 @@ void dl_main() {
     // needs them to converge.
     uvec3 seed_stable = uvec3(uint(gl_FragCoord.x),
                               uint(gl_FragCoord.y), 0u);
-    float z = dz_std(texture(u_depth, uv).r);
+    float z = dz_std(z_buf);
     // World-pos / view-direction reconstruction from depth + inverse-VP.
     vec2 ndc = uv * 2.0 - 1.0;
     // Sky / depth-cleared pixels — forward's compose pass samples an
@@ -586,11 +590,11 @@ void dl_main() {
         // sky): any DLSS colour-vs-alpha mismatch at silhouettes then
         // scales (sky - ~sky) instead of (sky - light-blue clear), which
         // left dotted dark pixels along every edge against the sky.
-        vec3 sc = texture(u_scene_color, uv).rgb;
+        vec3 sc = texelFetch(u_scene_color, frag, 0).rgb;
         if (all(lessThan(abs(sc - vec3(0.55, 0.72, 0.95)), vec3(0.004))))
             sc = scene.sky_color.rgb;
         {   // flashlight beam against the sky
-            vec4 wfar = pc.inv_vp * vec4(ndc, dz_buf(1.0), 1.0);
+            vec4 wfar = pc.inv_vp * vec4(vUv * 2.0 - 1.0, dz_buf(1.0), 1.0);
             vec3 rd_sky = normalize(wfar.xyz / wfar.w - scene.camera_pos.xyz);
             sc += flashlight_beam(scene.camera_pos.xyz, rd_sky, 1.0e6,
                                   hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
@@ -598,13 +602,12 @@ void dl_main() {
         outColor = vec4(sc, 1.0);
         return;
     }
-    vec4 clip = vec4(ndc, dz_buf(z), 1.0);
+    vec4 clip = vec4(ndc, z_buf, 1.0);
     vec4 world4 = pc.inv_vp * clip;
     vec3 world_pos = world4.xyz / world4.w;
 
     // G-buffer reads.
-    vec4 g0 = texture(u_gbuffer0, uv);
-    vec4 g1 = texture(u_gbuffer1, uv);
+    vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
     vec3 albedo = g0.rgb;
     int  material_id = int(g0.a * 255.0 + 0.5);
     // PEOPLE LOOKED FLAT (2026-12-01, the owner: "is lighting on the NPCs and our character nice? I find them
@@ -626,21 +629,56 @@ void dl_main() {
     // (ROUND TWO, 2026-12-07 evening - PEOPLE2-1 .. below: fine occlusion, a lamp's shade by the capsules, the finish
     //  of skin / cloth / leather / hair. VIBE_OLD_PEOPLE_LIGHT=1 - people_info.y 0.25 - as after round one, to compare)
     bool p2 = scene.people_info.y < 0.125;
-    vec3 N = octa_decode(g1.xy);
+    // VIBE_RM_SKIP bit 536870912: the G-buffer's material as a colour (r = bit 0, g = bit 1,
+    // b = bit 2 of the id, +0.15 grey for 8 and up; leaves add 0.4 blue) - what a pixel is.
+    if ((int(scene.globe_info.w) & 1610612736) == 536870912) {
+        bool leafy = texelFetch(u_gbuffer1, frag, 0).a > 0.83;
+        vec3 mc = vec3(float(material_id & 1), float((material_id >> 1) & 1), float((material_id >> 2) & 1)) * 0.6
+                + vec3(0.15 * float(material_id >> 3)) + (leafy ? vec3(0.0, 0.0, 0.4) : vec3(0.0));
+        outColor = vec4(mc, 1.0);
+        return;
+    }
+    // Forward-lit surfaces already include their weather. Skip the car
+    // search, snow shelter rays and wet material work before returning
+    // their HDR colour. The water overlay in main() still applies.
+    if (!lv_lit_material(material_id) || dot(g0.rgb, vec3(1.0)) < 1e-4) {
+        vec3 gd_tint = vec3(1.0);
+        if (material_id == 8 && gfx.dec.w > 0.5) {
+            vec3 a8 = vec3(0.2), n8 = vec3(0.0, 1.0, 0.0);
+            float relief = texelFetch(u_gbuffer1, frag, 0).b;
+            float r8 = 0.9, h8 = relief > 0.69 ? clamp((relief - 0.7) / 0.3, 0.0, 1.0) : 0.3;
+            if (gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), a8, n8, r8, h8) > 0.0) gd_tint = a8 / 0.2;
+        }
+        // alpha 0 = geometry: carries exact sky COVERAGE through DLSS
+        // (sky pixels keep 1, FX multiply it down to transmittance).
+        // (pre-lit terrain / emissive: only the flashlight beam in front of it is added)
+        vec3 pre_to = world_pos - scene.camera_pos.xyz;
+        float pre_d = length(pre_to);
+        vec3 pre_beam = flashlight_beam(scene.camera_pos.xyz, pre_to / max(pre_d, 1e-3), pre_d,
+                                        hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
+        vec3 pre_c = texelFetch(u_scene_color, frag, 0).rgb * gd_tint;
+        // A self-lit surface (5: the tower's window panes, lamps, a far card's windows) fades into the
+        // same air as everything lit here (ground_haze, below). It had none: from a kilometre the
+        // tower's panes kept their colour while its frames and the land round it were hazed - a
+        // speckle of the haze's colour on a dark facade (2026-12-01; possible since there is one
+        // haze: ground_haze.glsl ground_haze_ext).
+        if (material_id == 5 && dot(g0.rgb, vec3(1.0)) >= 1e-4)
+            pre_c = ((int(scene.globe_info.w) & 402653184) == 402653184)          // (VIBE_RM_SKIP=402653184: the haze's own colour - it must match the sky behind)
+                  ? ground_haze_colour(pre_to / max(pre_d, 1e-3), normalize(scene.sun_direction.xyz))
+                  : ground_haze(pre_c, pre_d, pre_to / max(pre_d, 1e-3), normalize(scene.sun_direction.xyz));
+        if ((scene.lp_flags.x & kGiDbg) != 0) pre_c = vec3(0.25 * dot(pre_c, vec3(0.2126, 0.7152, 0.0722)));
+        outColor = vec4(pre_c + pre_beam, 0.0);
+        return;
+    }
+
+    vec4 g1 = texelFetch(u_gbuffer1, frag, 0);
     // gbuffer1.b: terrain = POM relief sun visibility, else roughness.
     // gbuffer1.a (2 bits): 1 = foliage, 2/3 = metal, 0 = dielectric.
     float relief_vis = (material_id == 3) ? g1.b : 1.0;
     bool  leafy     = g1.a > 0.83;                          // leaves / needles
     bool  foliage   = leafy || (g1.a > 0.17 && g1.a < 0.5);  // + bark / rocks of the vegetation
     bool  bark      = foliage && !leafy;                    // trunks, branches, rocks: solid
-    // VIBE_RM_SKIP bit 536870912: the G-buffer's material as a colour (r = bit 0, g = bit 1,
-    // b = bit 2 of the id, +0.15 grey for 8 and up; leaves add 0.4 blue) - what a pixel is.
-    if ((int(scene.globe_info.w) & 1610612736) == 536870912) {
-        vec3 mc = vec3(float(material_id & 1), float((material_id >> 1) & 1), float((material_id >> 2) & 1)) * 0.6
-                + vec3(0.15 * float(material_id >> 3)) + (leafy ? vec3(0.0, 0.0, 0.4) : vec3(0.0));
-        outColor = vec4(mc, 1.0);
-        return;
-    }
+    vec3 N = octa_decode(g1.xy);
     float metallic  = (g1.a > 0.5 && g1.a < 0.83) ? 1.0 : 0.0;
     float roughness = (material_id == 3)
         // terrain: snow / wet-ish rock smoother than soil and grass
@@ -678,14 +716,9 @@ void dl_main() {
     }
     // DECALS (ground_decals.glsl): moss, damp, dirt, oil, litter, cracks, mud, the gun's marks -
     // projected onto what the G-buffer holds, the surface's high points poking through. On the
-    // raymarched ground (material 8, lit already) they tint the lit colour instead (gd_tint).
-    vec3 gd_tint = vec3(1.0);
+    // raymarched ground the earlier pass-through branch already applied the tint.
     if (gfx.dec.w > 0.5) {
-        if (material_id == 8) {
-            vec3 a8 = vec3(0.2), n8 = vec3(0.0, 1.0, 0.0);
-            float r8 = 0.9, h8 = g1.b > 0.69 ? clamp((g1.b - 0.7) / 0.3, 0.0, 1.0) : 0.3;
-            if (gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), a8, n8, r8, h8) > 0.0) gd_tint = a8 / 0.2;
-        } else if (cpaint) {      // (car paint: mud or dust on it dulls the coat as much as it roughens the paint)
+        if (cpaint) {      // (car paint: mud or dust on it dulls the coat as much as it roughens the paint)
             float r0 = roughness;
             gfx_decals_apply(world_pos, ivec2(gl_FragCoord.xy), albedo, N, roughness, 0.4);
             cc_r = max(cc_r, cc_r + (roughness - r0) * 1.5);
@@ -763,50 +796,6 @@ void dl_main() {
         if (wx_sc > 0.001) { albedo = mix(albedo, vec3(0.86, 0.89, 0.93), wx_sc * (leafy ? 0.75 : 1.0)); roughness = mix(roughness, 0.8, wx_sc); cc_r = mix(cc_r, 0.8, wx_sc); } }
     if (wx_on || wx_sc > 0.001) WX_LOOK(wx_on ? (wx_car >= 0.0 ? wx_car : wx_wet(wx_rt, 0.5)) * wx_scale : 0.0)
 
-    // Pre-shaded materials (5..8 = brush / voxel / water / raymarched
-    // terrain) write LIT colour directly into scene_color in the
-    // forward pass. G-buffer0 is R8G8B8A8_UNORM so its alpha=material_id
-    // round-trips, but HDR colour clamps to [0,1] — sampling it here
-    // would dim every bright pixel and break tonemap parity. Sample
-    // scene_color instead so HDR is preserved bit-perfect.
-    //
-    // material_id 0 fall-through also reaches u_scene_color: that's
-    // particles / decals / grass / viewmodel — anything drawn AFTER
-    // cube.frag without G-buffer outputs. Those pixels need the forward
-    // colour, not a re-shade of the geometry behind them.
-    //
-    // Albedo dot-product guard: alpha-discarded grass / cube.frag's
-    // emissive early-return / depth-prepass rejected fragments all leave
-    // gbuffer0 at the (0,0,0,0) clear. Without the dot() guard those
-    // pixels classify as material_id 1 (cleared bytes round to mat 0
-    // when alpha=0; but R8G8B8A8 quantisation can also produce
-    // alpha=1/255 for some interpolated cases), and the lighting block
-    // multiplies by zero albedo and emits true black. Treat near-zero
-    // albedo as "no real gbuffer write here" and pass scene_color.
-    if (!lv_lit_material(material_id) ||          // (9 hair, 10 an eye, 11 cloth, 17 the mouth's inside, 18 brows / lashes / teeth: lit here - people.glsl; 12, 13 car paint; 14 a road sign's face)
-        dot(g0.rgb, vec3(1.0)) < 1e-4) {
-        // alpha 0 = geometry: carries exact sky COVERAGE through DLSS
-        // (sky pixels keep 1, FX multiply it down to transmittance).
-        // (pre-lit terrain / emissive: only the flashlight beam in front of it is added)
-        vec3 pre_to = world_pos - scene.camera_pos.xyz;
-        float pre_d = length(pre_to);
-        vec3 pre_beam = flashlight_beam(scene.camera_pos.xyz, pre_to / max(pre_d, 1e-3), pre_d,
-                                        hash12(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 7.31, 3.7)));
-        vec3 pre_c = texture(u_scene_color, uv).rgb * gd_tint;
-        // A self-lit surface (5: the tower's window panes, lamps, a far card's windows) fades into the
-        // same air as everything lit here (ground_haze, below). It had none: from a kilometre the
-        // tower's panes kept their colour while its frames and the land round it were hazed - a
-        // speckle of the haze's colour on a dark facade (2026-12-01; possible since there is one
-        // haze: ground_haze.glsl ground_haze_ext).
-        if (material_id == 5 && dot(g0.rgb, vec3(1.0)) >= 1e-4)
-            pre_c = ((int(scene.globe_info.w) & 402653184) == 402653184)          // (VIBE_RM_SKIP=402653184: the haze's own colour - it must match the sky behind)
-                  ? ground_haze_colour(pre_to / max(pre_d, 1e-3), normalize(scene.sun_direction.xyz))
-                  : ground_haze(pre_c, pre_d, pre_to / max(pre_d, 1e-3), normalize(scene.sun_direction.xyz));
-        if ((scene.lp_flags.x & kGiDbg) != 0) pre_c = vec3(0.25 * dot(pre_c, vec3(0.2126, 0.7152, 0.0722)));
-        outColor = vec4(pre_c + pre_beam, 0.0);
-        return;
-    }
-
     // "Simplest shading": the colour, and nothing else. (alpha 0 = geometry, as above)
     if (FLAT_OBJECTS) { outColor = vec4(albedo * flat_light(), 0.0); return; }
 
@@ -820,7 +809,7 @@ void dl_main() {
     // origins back toward the camera by the expected error.
     // (the ray origin pulled back toward the eye, the surface's own normal from the depth picture and the
     //  grain of the shadow / occlusion jitter: dl_vis.glsl dl_surface - one text with the visibility pass)
-    DlSurf dls = dl_surface(uv, gl_FragCoord.xy, z, world_pos, N, material_id, foliage, leafy, bark, pfx);
+    DlSurf dls = dl_surface(uv, gl_FragCoord.xy, z_buf, world_pos, N, material_id, foliage, leafy, bark, pfx);
     vec4 lv_a, lv_b;      // (the visibility pass's record of this pixel, if it has one)
     bool lv_got = lv_fetch(ivec2(gl_FragCoord.xy), lv_a, lv_b);
     vec3 wp_safe = dls.wp_safe;
@@ -1233,8 +1222,8 @@ void dl_main() {
         // Such a pixel traces its own ray (as a person's) and finds its history where the motion vector says it was.
         bool obj_moves = false;
         vec2 obj_puv = vec2(0.0);
+        vec2 mvec0 = texelFetch(u_motion, frag, 0).rg;
         {
-            vec2 mvec0 = texelFetch(u_motion, ivec2(gl_FragCoord.xy), 0).rg;
             if (mvec0 != vec2(0.0)) {
                 vec2 muv = gl_FragCoord.xy / scene.viewport.xy - mvec0 - scene.restir_params.zw;
                 vec4 wclip = pc.prev_vp * vec4(world_pos, 1.0);
@@ -1502,42 +1491,29 @@ void dl_main() {
                 if (all(greaterThan(puv, vec2(0.0))) &&
                     all(lessThan(puv, vec2(1.0)))) {
                     vec2 cuv = (vec2(pix) + 0.5) / scene.viewport.xy;
-                    float motion_px =
-                        length((puv - cuv) * scene.viewport.xy);
+                    vec2 shift_px = (puv - cuv) * scene.viewport.xy;
                     // Dilated object motion: 5 taps of the motion-vector
                     // buffer (centre + 8 px cross). Pixels ON a moving
                     // object AND the trail it just vacated go strict, so
                     // crates / doors / debris stop dragging stale GI
                     // ("ghosting with moving objects"). Camera-only
                     // reprojection sees none of this.
-                    vec2 inv_vp2 = 1.0 / scene.viewport.xy;
-                    float obj_px = 0.0;
-                    const vec2 kMD[5] = vec2[5](
-                        vec2(0.0), vec2(8.0, 0.0), vec2(-8.0, 0.0),
-                        vec2(0.0, 8.0), vec2(0.0, -8.0));
-                    // (a pixel that moves on its own: its own motion only - beside a bus's window the land outside races by,
-                    //  and the seat's edge is not "the trail it just vacated")
-                    for (int mi = 0; mi < (obj_moves ? 1 : 5); ++mi) {
-                        vec2 mvec = texture(u_motion,
-                                            cuv + kMD[mi] * inv_vp2).rg;
-                        obj_px = max(obj_px,
-                                     length(mvec * scene.viewport.xy));
+                    // The centre was already fetched for object motion. Once
+                    // motion saturates the response, wider taps cannot change it.
+                    ivec2 vmax = ivec2(scene.viewport.xy) - 1;
+                    vec2 mv0 = mvec0 * scene.viewport.xy;
+                    float max_sq = max(dot(shift_px, shift_px), dot(mv0, mv0));
+                    if (!obj_moves && max_sq < 4.75 * 4.75) {
+                        const ivec2 cross_px[4] = ivec2[4](ivec2(8,0), ivec2(-8,0), ivec2(0,8), ivec2(0,-8));
+                        for (int mi = 0; mi < 4; ++mi) {
+                            ivec2 q = clamp(pix + cross_px[mi], ivec2(0), vmax);
+                            vec2 m = texelFetch(u_motion, q, 0).rg * scene.viewport.xy;
+                            max_sq = max(max_sq, dot(m, m));
+                        }
                     }
-                    motion_px = max(motion_px, obj_px);
+                    float motion_px = sqrt(max_sq);
                     mv = clamp((motion_px - 0.75) / 4.0, 0.0, 1.0);
-                    ivec2 ppx = clamp(ivec2(puv * scene.viewport.xy),
-                                      ivec2(0),
-                                      ivec2(scene.viewport.xy) - ivec2(1));
-                    // ---- Edge-aware spatial gather on the history ----
-                    // 5 taps (centre + plus-pattern at stride 2),
-                    // weighted by depth + normal similarity from the
-                    // CURRENT gbuffer. Because the gathered result is
-                    // EMA-d back into history every frame, the effective
-                    // kernel grows over time (progressive a-trous
-                    // diffusion) while the edge weights keep light from
-                    // crossing geometry - the spatial half of an
-                    // SVGF-class denoiser without extra passes.
-                    ivec2 vmax = ivec2(scene.viewport.xy) - ivec2(1);
+                    ivec2 ppx = clamp(ivec2(puv * scene.viewport.xy), ivec2(0), vmax);
                     // ---- Variance-guided spatial denoise (SVGF core) ----
                     // Diffuse GI is low-frequency, so a WIDE edge-aware
                     // gather can crush its per-frame noise without losing
@@ -1550,9 +1526,9 @@ void dl_main() {
                     // denoises instead of shimmering. Measured: the old
                     // fixed ~2px gather left the dynamic GI noisy, so
                     // shortening temporal just traded lag for that noise.
-                    float m_ctr = parity0 ? imageLoad(u_gi_hist1, ppx).a
-                                          : imageLoad(u_gi_hist0, ppx).a;
-                    m_ctr = floor(floor(m_ctr + 0.5) / 32.0);   // unpack M
+                    vec4 center_hist = parity0 ? imageLoad(u_gi_hist1, ppx) : imageLoad(u_gi_hist0, ppx);
+                    float m_ctr = (center_hist.a >= 0.0 && center_hist.a <= 1600.0)
+                        ? floor(floor(center_hist.a + 0.5) / 32.0) : 0.0;
                     float blur_stride = mix(9.0, 1.0,
                                             clamp(m_ctr / 20.0, 0.0, 1.0));
                     const vec2 kTapF[13] = vec2[13](
@@ -1569,21 +1545,21 @@ void dl_main() {
                     for (int ti = 0; ti < 13; ++ti) {
                         ivec2 off = ivec2(round(kTapF[ti] * blur_stride));
                         ivec2 tp = clamp(ppx + off, ivec2(0), vmax);
-                        vec4 hv = parity0 ? imageLoad(u_gi_hist1, tp)
-                                          : imageLoad(u_gi_hist0, tp);
+                        vec4 hv = ti == 0 ? center_hist :
+                            (parity0 ? imageLoad(u_gi_hist1, tp) : imageLoad(u_gi_hist0, tp));
                         // Sanitise: NaN/Inf or out-of-range history must
                         // not enter the EMA (NaN survives comparisons).
                         if (any(isnan(hv.rgb)) || any(isinf(hv.rgb)) ||
                             !(hv.a >= 0.0 && hv.a <= 1600.0) ||
                             any(greaterThan(hv.rgb, vec3(64.0)))) continue;
                         vec2 tuv = (vec2(tp) + 0.5) / scene.viewport.xy;
-                        float tz = dz_std(texture(u_depth, tuv).r);
-                        vec3  tn = octa_decode(texture(u_gbuffer1, tuv).rg);
+                        float tap_depth = texelFetch(u_depth, tp, 0).r;
+                        vec3 tn = octa_decode(texelFetch(u_gbuffer1, tp, 0).rg);
                         // Edge stops: depth + normal similarity prevent the
                         // wide kernel from bleeding GI across geometry.
                         // Relative LINEAR-distance stop (raw D32 depth is so
                         // compressed past a few metres that 800*|dz| ~ 0).
-                        vec4  tw4 = pc.inv_vp * vec4(tuv * 2.0 - 1.0, dz_buf(tz), 1.0);
+                        vec4  tw4 = pc.inv_vp * vec4(tuv * 2.0 - 1.0, tap_depth, 1.0);
                         float tdist = distance(tw4.xyz / tw4.w, scene.camera_pos.xyz);
                         float wz = exp(-abs(tdist - cam_dist) / (0.02 * cam_dist + 0.05));
                         float wn = pow(max(dot(tn, N), 0.0), 16.0);
@@ -3042,8 +3018,9 @@ void dl_main() {
 // is seen through it - a blend, not the old per-pixel random cut-out the upscalers could not average.
 layout(set = 0, binding = 32, rgba32f) uniform readonly image2D u_terrain_hit;
 void main() {
-    dl_main();
     ivec2 px = ivec2(gl_FragCoord.xy);
+    float z_buf = texelFetch(u_depth, px, 0).r;
+    dl_main(px, z_buf);
     ivec2 hs = imageSize(u_terrain_hit);
     if (px.x >= hs.x || px.y >= hs.y) return;
     vec4 h = imageLoad(u_terrain_hit, px);
@@ -3053,8 +3030,7 @@ void main() {
     float T = float((n >> 4) & 255u) / 255.0;
     float t_w = float(n >> 12) * 0.1;
     // (only what lies behind the water's surface: the gun or anything drawn in front of it keeps its own colour)
-    float zd = dz_std(texture(u_depth, vUv).r);
-    vec4  wp = pc.inv_vp * vec4(vUv * 2.0 - 1.0, dz_buf(zd), 1.0);
+    vec4 wp = pc.inv_vp * vec4(gl_FragCoord.xy * scene.viewport.zw * 2.0 - 1.0, z_buf, 1.0);
     if (distance(wp.xyz / wp.w, scene.camera_pos.xyz) < t_w - 0.3) return;
     outColor.rgb = outColor.rgb * T + h.xzw;
     if (scene.water_fft.y > 2.5) outColor.rgb = mix(outColor.rgb, vec3(1.0, 0.0, 1.0), 0.6);      // (VIBE_DEBUG_WATER_OVER=1)

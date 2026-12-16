@@ -107,14 +107,15 @@ void main() {
     // The lighting pass's own start (deferred_lighting.frag dl_main - KEEP IN STEP): the pixel's centre.
     vec2  fragc = vec2(px) + 0.5;
     vec2  uv = fragc * scene.viewport.zw;
-    float z = dz_std(texture(u_depth, uv).r);
-    vec4  g0 = texture(u_gbuffer0, uv);
+    float z_buf = texelFetch(u_depth, px, 0).r;
+    float z = dz_std(z_buf);
+    vec4  g0 = texelFetch(u_gbuffer0, px, 0);
     int   material_id = int(g0.a * 255.0 + 0.5);
     const vec4 kNone = vec4(-1.0, -1.0, 1.0, 1.0);
     if (!lv_lit_pixel(material_id, g0.rgb, z) || FLAT_OBJECTS) { lv_store(quarter, px, kNone, vec4(0.0), vec4(-1.0, float(scene.rt_flags.w & 63), 0.0, 0.0)); return; }
-    vec4  g1 = texture(u_gbuffer1, uv);
+    vec4  g1 = texelFetch(u_gbuffer1, px, 0);
     vec2  ndc = uv * 2.0 - 1.0;
-    vec4  world4 = pc.inv_vp * vec4(ndc, dz_buf(z), 1.0);
+    vec4  world4 = pc.inv_vp * vec4(ndc, z_buf, 1.0);
     vec3  world_pos = world4.xyz / world4.w;
     vec3  N = octa_decode(g1.xy);
     bool  person = material_id == 4 || material_id == 9 || material_id == 10 || material_id == 11 || material_id == 18;
@@ -122,7 +123,7 @@ void main() {
     bool  leafy = g1.a > 0.83;
     bool  foliage = leafy || (g1.a > 0.17 && g1.a < 0.5);
     bool  bark = foliage && !leafy;
-    DlSurf S = dl_surface(uv, fragc, z, world_pos, N, material_id, foliage, leafy, bark, pfx);
+    DlSurf S = dl_surface(uv, fragc, z_buf, world_pos, N, material_id, foliage, leafy, bark, pfx);
 
     vec4 lastA, lastB;
     bool stable = quarter && (int(scene.render_budget.z) & 4) != 0 &&

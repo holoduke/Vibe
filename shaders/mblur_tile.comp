@@ -9,17 +9,33 @@ layout(set = 0, binding = 1) uniform sampler2D u_depth;    // render resolution,
 layout(std430, set = 0, binding = 2) readonly buffer PostFxB { PostFxData d; } pfx;
 layout(set = 0, binding = 3, rg16f) uniform writeonly image2D o_tile;
 layout(push_constant) uniform PC { vec4 p; } pc;   // xy: tiles, zw: output size
+
+// Each workgroup covers 4x2 tiles. Each lane scans one row of one
+// tile. Keep the first sample on ties, including after velocity capping.
+shared vec2 row_max[64];
 void main() {
-    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
-    if (t.x >= int(pc.p.x) || t.y >= int(pc.p.y)) return;
+    int lane = int(gl_LocalInvocationIndex);
+    int tile = lane / 8;
+    int row = lane % 8;
+    ivec2 t = ivec2(gl_WorkGroupID.xy) * ivec2(4, 2) + ivec2(tile % 4, tile / 4);
+    bool valid = all(lessThan(t, ivec2(pc.p.xy)));
     vec2 best = vec2(0.0);
     float bl = 0.0;
-    for (int y = 0; y < 8; ++y)
+    if (valid) {
         for (int x = 0; x < 8; ++x) {
-            vec2 uv = (vec2(t * 16) + vec2(x, y) * 2.0 + 1.0) / pc.p.zw;
+            vec2 uv = (vec2(t * 16) + vec2(x, row) * 2.0 + 1.0) / pc.p.zw;
             vec2 v = pfx_velocity(pfx.d, uv, textureLod(u_motion, uv, 0.0).rg, dz_std(textureLod(u_depth, uv, 0.0).r), pc.p.zw);
             float l = dot(v, v);
             if (l > bl) { bl = l; best = v; }
         }
+    }
+    row_max[lane] = best;
+    barrier();
+    if (row != 0 || !valid) return;
+    for (int y = 1; y < 8; ++y) {
+        vec2 v = row_max[lane + y];
+        float l = dot(v, v);
+        if (l > bl) { bl = l; best = v; }
+    }
     imageStore(o_tile, t, vec4(best, 0.0, 0.0));
 }

@@ -632,7 +632,8 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
     g.ltm = glm::vec4(rt_.ltm_strength, std::exp2(1.5f), std::exp2(-1.5f), 25.0f);
     {   // (y: 1 = binding 11 holds the gain and the texel's luma - the edge-aware path, ltm_base.comp - not the guided fit)
         static const bool ltm_plain = std::getenv("VIBE_LTM_PLAIN") != nullptr;
-        g.ltm2 = glm::vec4(float(rt_.tonemap_mode), ltm_plain || !P.p_ltm_base.pipe ? 0.0f : 1.0f, 0.0f, 1e-3f);
+        P.ltm_base_active = !ltm_plain && P.p_ltm_base.pipe && P.s_ltm_base[0] && P.s_ltm_base[1];
+        g.ltm2 = glm::vec4(float(rt_.tonemap_mode), P.ltm_base_active ? 1.0f : 0.0f, 0.0f, 1e-3f);
     }
     {
         const float hk = float(swapchain_extent_.height) / 1080.0f;
@@ -651,7 +652,12 @@ void VulkanEngine::post_fx_upload(VkCommandBuffer cmd) {
         g.dof = glm::vec4(std::max(aim * rt_.dof_strength, talk_k), 3.5f * hk * (talk_k > aim * rt_.dof_strength ? 1.6f : 1.0f), talk_k > 0.0f ? talk_focus : 0.0f, 1.0f);
         // (a story scene's lens: a thin lens's blur, sharp at its focus - story/story.cpp story_dof)
         float sf = 0.0f, sa = 1.0f, sr = 0.0f;
-        if (story_dof(sf, sa, sr, float(swapchain_extent_.height)) > 0.0f) g.dof = glm::vec4(1.0f, sr, sf, sa);
+        const bool story = story_dof(sf, sa, sr, float(swapchain_extent_.height)) > 0.0f;
+        if (story) g.dof = glm::vec4(1.0f, sr, sf, sa);
+        // Keep the 64 taps inside the actual active lens, even if a different
+        // camera effect with a larger radius is fading out.
+        const bool lens_on = story || talk_k > 0.01f || (rt_.dof_strength > 0.0f && aim > 0.01f);
+        P.dof_radius = lens_on ? g.dof.x * g.dof.y : 0.0f;
         const glm::mat4& pj = current_frame_view_.proj;
         glm::mat4 pu = pj;
         pu[2][0] -= current_frame_view_.jitter.x;     // (the motion vectors are unjittered)
@@ -879,11 +885,12 @@ static void pfx_barrier(VkCommandBuffer cmd) {
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
-static void pfx_dispatch(VkCommandBuffer cmd, const PfxPass& p, VkDescriptorSet s, glm::vec4 pc, uint32_t w, uint32_t h) {
+static void pfx_dispatch(VkCommandBuffer cmd, const PfxPass& p, VkDescriptorSet s, glm::vec4 pc, uint32_t w, uint32_t h,
+                         uint32_t group_w = 8, uint32_t group_h = 8) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.layout, 0, 1, &s, 0, nullptr);
     vkCmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    vkCmdDispatch(cmd, (w + 7) / 8, (h + 7) / 8, 1);
+    vkCmdDispatch(cmd, (w + group_w - 1) / group_w, (h + group_h - 1) / group_h, 1);
 }
 
 void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
@@ -922,12 +929,11 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
     P.post_used = false; P.dof_ran = false;
     // ---- Local tone mapping ----
     if (rt_.ltm_strength > 0.0f && P.p_ltm_lum.pipe && P.s_ltm_lum[history_write_slot_]) {
-        static const bool ltm_plain = std::getenv("VIBE_LTM_PLAIN") != nullptr;      // VIBE_LTM_PLAIN=1: local tone mapping by the exposure fusion's pyramid as before 2026-12-07 (a light band round dark things against the sky) instead of the edge-aware base (ltm_base.comp)
         const int L = PostFxState::kLtmLevels;
         auto ext = [&](int l) { return VkExtent2D{ std::max(1u, P.ltm_a.ext.width >> l), std::max(1u, P.ltm_a.ext.height >> l) }; };
         const VkExtent2D e0 = ext(0);
         pfx_dispatch(cmd, P.p_ltm_lum, P.s_ltm_lum[history_write_slot_], glm::vec4(float(e0.width), float(e0.height), 0, 0), e0.width, e0.height);
-        if (ltm_plain || !P.p_ltm_base.pipe || !P.s_ltm_base[1]) {
+        if (!P.ltm_base_active) {
             for (int l = 0; l + 1 < L; ++l) {
                 pfx_barrier(cmd);
                 const VkExtent2D e = ext(l + 1);
@@ -945,7 +951,7 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
                 pfx_dispatch(cmd, P.p_ltm_base, P.s_ltm_base[k], glm::vec4(float(e0.width), float(e0.height), float(k), 0), e0.width, e0.height);
             }
         }
-        if (ltm_plain || !P.p_ltm_base.pipe || !P.s_ltm_base[1]) {      // (the edge-aware path writes the gain itself: no fit)
+        if (!P.ltm_base_active) {      // (the edge-aware path writes the gain itself: no fit)
             pfx_barrier(cmd);
             pfx_dispatch(cmd, P.p_ltm_guide, P.s_ltm_guide, glm::vec4(float(e0.width), float(e0.height), 1e-3f, 0), e0.width, e0.height);
         }
@@ -954,33 +960,38 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
     }
     // ---- The post colour: depth of field, motion blur, glare sprites ----
     const int slot = history_write_slot_;
-    float talk_focus = 0.0f;
-    const float talk_k = talk_dof(talk_focus);
-    float story_f = 0.0f, story_a = 1.0f, story_r = 0.0f;
-    const float story_k = story_dof(story_f, story_a, story_r, float(P.out_ext.height));      // (a story scene's lens: story/story.cpp)
-    const bool dof_on = ((rt_.dof_strength > 0.0f && pfx_aim() > 0.01f) || talk_k > 0.01f || story_k > 0.0f) && P.p_dof_pre.pipe && P.s_dof_pre[slot];
-    const bool mb_on = rt_.motion_blur > 0.0f && P.p_mb_gather.pipe && P.s_mb_gather[slot] && P.s_mb_gather[2];
+    const bool mb_on = rt_.motion_blur > 0.0f && P.p_mb_tile.pipe && P.s_mb_tile &&
+                       P.p_mb_neigh.pipe && P.s_mb_neigh && P.p_mb_gather.pipe && P.s_mb_gather[slot];
+    const bool dof_on = P.dof_radius > 0.0f && P.p_dof_pre.pipe && P.s_dof_pre[slot] &&
+                        P.p_dof_gather.pipe && P.s_dof_gather && P.p_dof_comb.pipe &&
+                        P.s_dof_comb[slot][mb_on ? 1 : 0] && (!mb_on || P.s_mb_gather[2]);
     const bool glare_on = rt_.glare_strength > 0.0f && P.glare_draw_pipe && P.s_glare_find[slot];
     P.dof_ran = dof_on;
     if (!(dof_on || mb_on || glare_on)) return;
     const VkExtent2D oe = P.out_ext;
-    const float hk = float(oe.height) / 1080.0f;
     if (dof_on) {
         const VkExtent2D he = P.dof_half.ext;
-        pfx_dispatch(cmd, P.p_dof_pre, P.s_dof_pre[slot], glm::vec4(float(he.width), float(he.height), 0, 0), he.width, he.height);
+        // Only the path with sky already composited reads blurred depth
+        // and coverage. Internal TAA uses the original scene depth.
+        const bool sky_in = sky_filled_this_frame_;
+        const float fields = sky_in ? 1.0f : 0.0f;
+        pfx_dispatch(cmd, P.p_dof_pre, P.s_dof_pre[slot],
+                     glm::vec4(float(he.width), float(he.height), 0, fields), he.width, he.height);
         pfx_barrier(cmd);
-        const float R = std::max(std::max(3.5f * hk * std::min(rt_.dof_strength, 2.0f) * pfx_aim(), 5.6f * hk * talk_k), story_k > 0.0f ? story_r : 0.0f);
-        pfx_dispatch(cmd, P.p_dof_gather, P.s_dof_gather, glm::vec4(float(he.width), float(he.height), std::max(R, 1.0f), 0), he.width, he.height);
+        pfx_dispatch(cmd, P.p_dof_gather, P.s_dof_gather,
+                     glm::vec4(float(he.width), float(he.height), std::max(P.dof_radius, 1.0f), fields), he.width, he.height);
         pfx_barrier(cmd);
         static const float dof_dbg = std::getenv("VIBE_DOF_DEBUG") ? 1.0f : 0.0f;      // VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp)
-        const bool sky_in = sky_filled_this_frame_;      // (as post_fx_compose_set)
-        pfx_dispatch(cmd, P.p_dof_comb, P.s_dof_comb[slot][mb_on ? 1 : 0], glm::vec4(float(oe.width), float(oe.height), dof_dbg, sky_in ? 1.0f : 0.0f), oe.width, oe.height);
+        pfx_dispatch(cmd, P.p_dof_comb, P.s_dof_comb[slot][mb_on ? 1 : 0], glm::vec4(float(oe.width), float(oe.height), dof_dbg, fields), oe.width, oe.height);
         pfx_barrier(cmd);
         prof_mark(cmd, "post_dof");
     }
     if (mb_on) {
         const VkExtent2D te = P.mb_tile.ext;
-        pfx_dispatch(cmd, P.p_mb_tile, P.s_mb_tile, glm::vec4(float(te.width), float(te.height), float(oe.width), float(oe.height)), te.width, te.height);
+        // mblur_tile.comp reduces eight rows per tile, eight tiles per workgroup.
+        pfx_dispatch(cmd, P.p_mb_tile, P.s_mb_tile,
+                     glm::vec4(float(te.width), float(te.height), float(oe.width), float(oe.height)),
+                     te.width, te.height, 4, 2);
         pfx_barrier(cmd);
         pfx_dispatch(cmd, P.p_mb_neigh, P.s_mb_neigh, glm::vec4(float(te.width), float(te.height), 0, 0), te.width, te.height);
         pfx_barrier(cmd);

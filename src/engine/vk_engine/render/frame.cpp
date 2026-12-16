@@ -530,7 +530,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     // forcing a driver cache flush. (Perf P1.)
     {
         const vkinit::ImageTransition kWorldStart[] = {
-            { scene_color_image_, VK_IMAGE_ASPECT_COLOR_BIT,
+            { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT,
               VK_IMAGE_LAYOUT_UNDEFINED,
               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
             { motion_vec_image_, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -653,7 +653,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
         VkCommandBuffer c = frame.command_buffer;
         VkClearValue zero{};
         VkRenderingAttachmentInfo pf_color[4] = {
-            vkinit::color_attachment_info(scene_color_view_, &clear_color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+            vkinit::color_attachment_info(world_color_view(), &clear_color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
             vkinit::color_attachment_info(motion_vec_view_, &zero, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
             vkinit::color_attachment_info(gbuffer0_view_, &zero, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
             vkinit::color_attachment_info(gbuffer1_view_, &zero, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
@@ -1016,7 +1016,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         render_terrain_hit(frame.command_buffer, false);
         prof_mark(frame.command_buffer, "terrain_hit");
     }
-    auto color_att = vkinit::color_attachment_info(scene_color_view_,
+    auto color_att = vkinit::color_attachment_info(world_color_view(),
                                                    plants_first::g_drawn ? nullptr : &clear_color,
                                                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     // Motion-vector attachment: cleared to (0, 0). cube.frag writes its
@@ -1081,7 +1081,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         .pDepthAttachment = &depth_att, .pStencilAttachment = nullptr,
     };
 
-    // ---------- Pass 1: scene → scene_color_image_ + motion_vec_image_ ----------
+    // ---------- Pass 1: scene → world_color_image() + motion_vec_image_ ----------
     vkCmdBeginRendering(frame.command_buffer, &rendering);
     // When LR upscaling is active, run the compose first so the
     // upscaled raymarch terrain populates scene_color/motion/depth
@@ -1148,7 +1148,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // Publish the world attachments to lighting, post effects and TAA.
     {
         const vkinit::ImageTransition kPostWorld[] = {
-            { scene_color_image_, VK_IMAGE_ASPECT_COLOR_BIT,
+            { world_color_image(), VK_IMAGE_ASPECT_COLOR_BIT,
               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { motion_vec_image_, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1187,35 +1187,13 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     { CPU_SCOPE("+rec-paint"); paint_render(frame.command_buffer); }
     prof_mark(frame.command_buffer, "paint");
 
-    // ---------- Pass 1d: Deferred lighting (Phase 3 of migration) ----------
-    // Reads gbuffer0/1 + depth + sun_shadow and writes lit colour to
-    // staging_color_image_. Skipped when deferred_lighting_active_ is
-    // false (default until Phase 4 promotes this to the canonical scene
-    // colour writer).
+    // Deferred reads the world colour and writes the final scene target.
     { CPU_SCOPE("+rec-deferred"); render_deferred_lighting(frame.command_buffer); }
     prof_mark(frame.command_buffer, "deferred_lighting");
     dispatch_radiance_cache(frame.command_buffer);
     prof_mark(frame.command_buffer, "rcache");
-    // Only copy a staging image produced by this frame's lighting pass.
-    if (deferred_lighting_active_ && deferred_lighting_pipeline_) {
-        vkinit::transition_image(frame.command_buffer, scene_color_image_,
-                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        // Both images have scene_color_format_ and render_extent_. Preserve
-        // all four components verbatim, without a filtered image operation.
-        VkImageCopy copy{};
-        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        copy.extent = {render_extent_.width, render_extent_.height, 1};
-        vkCmdCopyImage(frame.command_buffer,
-                       staging_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-        vkinit::transition_image(frame.command_buffer, scene_color_image_,
-                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        render_skin_blur(frame.command_buffer);
-    }
-
-    prof_mark(frame.command_buffer, "deferred_blit");
+    if (deferred_pass_ready()) render_skin_blur(frame.command_buffer);
+    prof_mark(frame.command_buffer, "skin_blur");
     // FX: explosions (volumetric), contrails, laser beams - blended into
     // the lit HDR scene before SVGF/TAA/bloom.
     // GPU particles: emitted, simulated against this frame's depth and sorted (gpu_particles_gpu.cpp); drawn in render_fx.

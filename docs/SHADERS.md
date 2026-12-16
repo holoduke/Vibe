@@ -35,6 +35,21 @@ build/check_hiz build/hiz.metal reversed
 
 For a standard-depth build, convert its SPIR-V and pass `standard` as the last argument.
 
+## Checking motion and focus on macOS
+
+Use the reversed-depth build at `8c8018af` as `build/shader-baseline` and the revised shaders in `build/shader-check/shaders`. Both tests use the converted entry point `main0` and the converter's texture order. Motion compares the original 8 × 8 tile dispatch to the new 4 × 2 tile dispatch. Both use 64 threads per group. Focus checks the near layer, sky coverage and auxiliary depth with flat depth inputs. See the [renderer review](RENDER_REVIEW.md) for measurements and target GPU checks.
+
+```sh
+swiftc -O tools/perf/check_post_fx.swift -o build/check_post_fx
+for pass in mblur_tile dof_gather
+do
+  MoltenVKShaderConverter -si "build/shader-baseline/$pass.comp.spv" -mo "build/$pass-old.metal"
+  MoltenVKShaderConverter -si "build/shader-check/shaders/$pass.comp.spv" -mo "build/$pass-new.metal"
+done
+build/check_post_fx motion build/mblur_tile-old.metal build/mblur_tile-new.metal
+build/check_post_fx focus build/dof_gather-old.metal build/dof_gather-new.metal
+```
+
 ## Measurement snapshot
 
 With shaderc 2026.2 in reversed depth, the 163 modules went from 52,235,212 to 47,665,876 bytes compared with commit 9320b652. The local tone-mapping module grew by 752 bytes to share samples. In isolated Metal runs on an M3 Pro using MoltenVKShaderConverter and synthetic 1280 × 720 RGBA32F textures, the median time per tone-mapping pass dropped by roughly 60–70%. Both tone-mapping passes matched the earlier output bit for bit at six test sizes. The corrected depth reduction matched 3,009,920 CPU reference values per depth configuration within a relative tolerance of 0.000001. These comparisons do not cover the whole game or its production texture formats.

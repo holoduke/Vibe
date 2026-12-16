@@ -9,9 +9,9 @@
         // (sky, an object or a plant in front, or water: not the ground's. A quad with no ground at all is dropped;
         //  in a quad that has some, the pixel without is DEMOTED - it stays for the derivatives of the others and
         //  traces nothing, g_rm_dead. On every upscaler path, Ray Reconstruction too: its one ray a pixel was
-        //  traced by the helpers as well. lp_flags.x bit 67108864, VIBE_RM_QUAD_LONE=0: the plain discard as before.)
+        //  traced by the helpers as well. render_budget.z bit 64, VIBE_RM_QUAD_LONE=0: the plain discard as before.)
         bool mine = wrec.y >= 2.5;
-        if ((scene.lp_flags.x & 67108864) != 0) {
+        if ((int(scene.render_budget.z) & 64) != 0) {
             bool any = subgroupQuadBroadcast(mine, 0u) || subgroupQuadBroadcast(mine, 1u) ||
                        subgroupQuadBroadcast(mine, 2u) || subgroupQuadBroadcast(mine, 3u);
             if (!any) discard;

@@ -37,9 +37,9 @@ layout(set = 0, binding = 4) uniform sampler2D u_g1;
 layout(location = 0) out vec4 outHeight;
 
 vec3 rel(ivec2 p, out float z) {
-    z = dz_std(texelFetch(u_depth, p, 0).r);
+    z = texelFetch(u_depth, p, 0).r; // absolute differences work in either convention
     vec2 ndc = (vec2(p) + 0.5) * pc.size.zw * 2.0 - 1.0;
-    vec4 q = pc.inv_vp * vec4(ndc, dz_buf(z), 1.0);
+    vec4 q = pc.inv_vp * vec4(ndc, z, 1.0);
     return q.xyz / q.w;
 }
 
@@ -54,8 +54,12 @@ void main() {
     vec3 Pl = rel(max(p - ivec2(1, 0), ivec2(0)), zl), Pr = rel(min(p + ivec2(1, 0), lim), zr);
     vec3 Pu = rel(max(p - ivec2(0, 1), ivec2(0)), zu), Pd = rel(min(p + ivec2(0, 1), lim), zd);
     // (toward the neighbour that lies on the same surface: the smaller step in depth)
-    vec3 dx = abs(zl - z0) < abs(zr - z0) ? P0 - Pl : Pr - P0;
-    vec3 dy = abs(zu - z0) < abs(zd - z0) ? P0 - Pu : Pd - P0;
+    // At a viewport edge the clamped neighbour is the centre itself.
+    // Use the inward difference there to keep the surface normal valid.
+    bool left = p.x == lim.x || (p.x > 0 && abs(zl - z0) < abs(zr - z0));
+    bool up = p.y == lim.y || (p.y > 0 && abs(zu - z0) < abs(zd - z0));
+    vec3 dx = left ? P0 - Pl : Pr - P0;
+    vec3 dy = up ? P0 - Pu : Pd - P0;
     vec3 n = cross(dx, dy);
     float nl = length(n);
     n = nl > 1e-12 ? n / nl : vec3(0.0, 1.0, 0.0);

@@ -134,6 +134,9 @@ void VulkanEngine::render_skin_blur(VkCommandBuffer cmd) {
     VkRect2D sc{ { 0, 0 }, render_extent_ };
     auto pass = [&](VkImageView target, VkDescriptorSet set, glm::vec2 dir) {
         auto at = vkinit::color_attachment_info(target, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        // The second pass reads scratch only at skin/cloth pixels written
+        // by the first. Its own output must preserve the rest of the scene.
+        if (target == staging_color_view_) at.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         VkRenderingInfo ri{ VK_STRUCTURE_TYPE_RENDERING_INFO };
         ri.renderArea = sc; ri.layerCount = 1; ri.colorAttachmentCount = 1; ri.pColorAttachments = &at;
         vkCmdBeginRendering(cmd, &ri);
@@ -147,15 +150,14 @@ void VulkanEngine::render_skin_blur(VkCommandBuffer cmd) {
         vkCmdEndRendering(cmd);
     };
     g_blur_ran = true;
-    // across: scene colour -> staging (which the blit left as a transfer source)
-    vkinit::transition_image(cmd, staging_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    // across: scene colour -> scratch (the world colour has been consumed)
+    vkinit::transition_image(cmd, staging_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     pass(staging_color_view_, fs[0], glm::vec2(1.0f, 0.0f));
     // down: staging -> scene colour
     vkinit::transition_image(cmd, staging_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     pass(scene_color_view_, fs[1], glm::vec2(0.0f, 1.0f));
     vkinit::transition_image(cmd, scene_color_image_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    vkinit::transition_image(cmd, staging_color_image_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 }
 
 void VulkanEngine::destroy_skin_blur() {

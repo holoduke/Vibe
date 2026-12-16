@@ -273,7 +273,9 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4 height_origin;
     vec4 height_ranges[171];
     // x adaptive, y height ranges, z lighting passes (1 canopy, 2 GI, 4 history,
-    // 8 static lamps), w unchanged lamp slots (24 bits exactly representable).
+    // 8 static lamps, 16 clear-patch reuse, 32 terrain quad sharing,
+    // 64 lone lanes, 128 tiled lamp selection). The GI refresh period
+    // stays in lp_flags.x bits 24..30. w is the stable lamp-slot mask.
     vec4 render_budget;
     vec4 tower_info;
     uvec4 tower_rooms[17];

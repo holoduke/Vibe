@@ -3986,8 +3986,8 @@ private:
     VkImageView  scene_color_view_ = VK_NULL_HANDLE;
     VkFormat     scene_color_format_ = VK_FORMAT_R16G16B16A16_SFLOAT;
 
-    // Per-pixel screen-space motion vector image: prev_uv - current_uv (in
-    // [-1, 1] NDC-half-space). Allocated at swapchain res, recreated on
+    // Per-pixel screen-space motion vector image: current_uv - prev_uv (in
+    // [-1, 1] NDC-half-space). Allocated at render resolution, recreated on
     // resize alongside scene_color. Sentinel value (0, 0) means "no motion
     // info available" — the TAA shader's existing depth-reconstruct path is
     // used as a fallback.
@@ -4011,12 +4011,12 @@ private:
     VmaAllocation gbuffer1_alloc_ = nullptr;
     VkImageView  gbuffer1_view_ = VK_NULL_HANDLE;
     VkFormat     gbuffer1_format_ = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-    // Staging colour buffer for the deferred lighting pass (Phase 3).
-    // Same RGBA16F format as scene_color so it can be sampled by TAA/
-    // SVGF/compose with no descriptor changes. The lighting pass reads
-    // gbuffer0+1 + depth + the existing scene-set bindings and writes
-    // this; compose picks scene_color vs staging_color via a runtime
-    // toggle (deferred_lighting_active_).
+    // Geometry writes pass-through colour here when deferred lighting will
+    // sample it. Lighting always writes to the final scene target. In
+    // forward mode the world writes the final target directly.
+    bool deferred_pass_ready() const { return deferred_lighting_active_ && deferred_lighting_pipeline_; }
+    VkImage world_color_image() const { return deferred_pass_ready() ? staging_color_image_ : scene_color_image_; }
+    VkImageView world_color_view() const { return deferred_pass_ready() ? staging_color_view_ : scene_color_view_; }
     VkImage      staging_color_image_ = VK_NULL_HANDLE;
     VmaAllocation staging_color_alloc_ = nullptr;
     VkImageView  staging_color_view_ = VK_NULL_HANDLE;

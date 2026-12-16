@@ -46,9 +46,9 @@ float people_fine_ao(vec3 P, vec3 N, vec2 uv, float strength, float rpx) {
         ivec2 q = min(ivec2(suv * scene.viewport.xy), textureSize(u_depth,0)-1);
         if (all(equal(q, ivec2(gl_FragCoord.xy)))) continue;
         suv = (vec2(q) + 0.5) * scene.viewport.zw;
-        float zs = dz_std(texelFetch(u_depth, q, 0).r);
-        if (zs >= 0.9999999) continue;
-        vec4  w4 = pc.inv_vp * vec4(suv * 2.0 - 1.0, dz_buf(zs), 1.0);
+        float z_buf = texelFetch(u_depth, q, 0).r;
+        if (dz_std(z_buf) >= 0.9999999) continue;
+        vec4  w4 = pc.inv_vp * vec4(suv * 2.0 - 1.0, z_buf, 1.0);
         vec3  v  = w4.xyz / w4.w - P;
         float l2 = dot(v, v);
         if (l2 < 1e-8 || l2 >= (kPaoRadius*1.3)*(kPaoRadius*1.3)) continue;

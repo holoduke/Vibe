@@ -752,9 +752,9 @@ void main() {
     float t_limit = kMaxDist;
     int   i_bias  = 0;
     {
-        float zpre = dz_std(texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r);
-        if (zpre < 0.9999999) {
-            vec4 sp = pc.model * vec4(ndc.xy, dz_buf(zpre), 1.0);
+        float z_buf = texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r;
+        if (dz_std(z_buf) < 0.9999999) {
+            vec4 sp = pc.model * vec4(ndc.xy, z_buf, 1.0);
             float t_surf = distance(sp.xyz / sp.w, ro);
             t_limit = min(t_limit, t_surf + 0.05);
             // Skip the empty air: when the prepass surface IS the terrain,

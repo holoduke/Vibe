@@ -11,7 +11,7 @@ layout(set = 0, binding = 1) uniform sampler2D u_depth;    // render resolution,
 layout(std430, set = 0, binding = 2) readonly buffer PostFxB { PostFxData d; } pfx;
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D o_half;
 layout(set = 0, binding = 4, rg32f) uniform writeonly image2D o_aux;       // the sky coverage (the colour's alpha), the raw depth
-layout(push_constant) uniform PC { vec4 p; } pc;   // xy: half size
+layout(push_constant) uniform PC { vec4 p; } pc;   // xy: half size, w: pass coverage and depth through the lens
 
 float dof_coc(float dz) {
     float z = pfx_lin_depth(pfx.d, dz);
@@ -44,5 +44,5 @@ void main() {
     // (the nearest of the four where it is in front: the near field spreads over edges)
     if (cmin < 0.0) coc = min(coc, cmin);
     imageStore(o_half, ip, vec4(c / ws, coc));
-    imageStore(o_aux, ip, vec4(cov, raw, 0.0, 0.0));
+    if (pc.p.w > 0.5) imageStore(o_aux, ip, vec4(cov, raw, 0.0, 0.0));
 }

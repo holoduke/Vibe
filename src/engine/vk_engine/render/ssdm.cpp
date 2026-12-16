@@ -477,7 +477,7 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
         r.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.extent = { W, H, 1 };
-        const VkImage src[4] = { scene_color_image_, gbuffer0_image_, gbuffer1_image_, motion_vec_image_ };
+        const VkImage src[4] = { world_color_image(), gbuffer0_image_, gbuffer1_image_, motion_vec_image_ };
         SsdmImage* dst[4] = { &ssdm_->color, &ssdm_->g0, &ssdm_->g1, &ssdm_->motion };
         for (int i = 0; i < 4; ++i) {
             vkinit::transition_image(cmd, src[i], CA, TS);
@@ -654,7 +654,7 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
         r.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
         r.extent = { W, H, 1 };
-        const VkImage dst[3] = { scene_color_image_, gbuffer0_image_, gbuffer1_image_ };
+        const VkImage dst[3] = { world_color_image(), gbuffer0_image_, gbuffer1_image_ };
         const SsdmImage* src[3] = { &ssdm_->o_color, &ssdm_->o_g0, &ssdm_->o_g1 };
         for (int i = 0; i < 3; ++i) {
             vkinit::transition_image(cmd, dst[i], CA, TD);
@@ -668,7 +668,7 @@ bool VulkanEngine::render_ssdm(VkCommandBuffer cmd) {
 
     // ---- The main pass again, loading what is there ----
     {
-        const VkRenderingAttachmentInfo cols[4] = { att(scene_color_view_, CA, false), att(motion_vec_view_, CA, false),
+        const VkRenderingAttachmentInfo cols[4] = { att(world_color_view(), CA, false), att(motion_vec_view_, CA, false),
                                                     att(gbuffer0_view_, CA, false), att(gbuffer1_view_, CA, false) };
         const VkRenderingAttachmentInfo dep = att(depth_view_, DA, false);
         begin(cols, 4, &dep);

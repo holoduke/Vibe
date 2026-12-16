@@ -98,6 +98,8 @@ struct VulkanEngine::PostFxState {
     // the depth compose takes for its fog and haze while the lens blurs; compose_sets_dof)
     PfxImage dof_haux, dof_dz, post_dz;
     VkDescriptorSet compose_sets_dof[2]{};
+    bool ltm_base_active = false;  // the luma pass, filter and compose must agree on the mode
+    float dof_radius = 0.0f;       // half-resolution pixels for the uploaded lens, zero when inactive
     bool dof_ran = false;                           // this frame the depth of field ran (compose reads post_dz)
     PfxPass p_dof_pre, p_dof_gather, p_dof_comb;
     VkDescriptorSet s_dof_pre[2]{}, s_dof_gather = VK_NULL_HANDLE;

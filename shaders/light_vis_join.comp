@@ -57,10 +57,24 @@ void main() {
     int   frame = scene.rt_flags.w;
     bool  set1 = (scene.lp_flags.x & kLvSet1) != 0;      // (this frame's pictures; the other pair is last frame's)
 
-    float z = dz_std(texelFetch(u_depth, px, 0).r);
-    vec4  g0 = texelFetch(u_gbuffer0, px, 0);
     const vec4 kNoneA = vec4(-1.0, -1.0, 1.0, 1.0);
-    if (!lv_lit_pixel(int(g0.a * 255.0 + 0.5), g0.rgb, z) || FLAT_OBJECTS) {
+    // The trace already stored depth, frame (age zero) and encoded normal
+    // for the selected lane. Reuse its key without rebuilding the surface.
+    if (lv_traced(px, frame)) {
+        ivec2 q = lv_sample_xy(px);
+        vec4 k = imageLoad(u_lv_raw_k, q);
+        if (k.x > 0.0) put(set1, px, imageLoad(u_lv_raw_a, q), imageLoad(u_lv_raw_b, q), k);
+        else put(set1, px, kNoneA, vec4(0.0), vec4(-1.0, lv_stamp(frame, 15.0), 0.0, 0.0));
+        return;
+    }
+
+    // Thin moving body parts get per-pixel lighting instead of joined
+    // values. Reject them before fetching normals and unprojecting.
+    vec4 g0 = texelFetch(u_gbuffer0, px, 0);
+    int mat = int(g0.a * 255.0 + 0.5);
+    bool person = mat == 4 || mat == 9 || mat == 10 || mat == 11 || mat == 18;
+    float z_buf = texelFetch(u_depth, px, 0).r;
+    if (person || !lv_lit_pixel(mat, g0.rgb, dz_std(z_buf)) || FLAT_OBJECTS) {
         put(set1, px, kNoneA, vec4(0.0), vec4(-1.0, lv_stamp(frame, 15.0), 0.0, 0.0));
         return;
     }
@@ -68,30 +82,10 @@ void main() {
     vec3  N = octa_decode(g1.xy);
     bool  leafy = g1.a > 0.83;
     vec2  uv = (vec2(px) + 0.5) * scene.viewport.zw;
-    vec4  w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(z), 1.0);
+    vec4  w4 = pc.inv_vp * vec4(uv * 2.0 - 1.0, z_buf, 1.0);
     vec3  world_pos = w4.xyz / w4.w;
     float key = (scene.lp_vp * vec4(world_pos, 1.0)).w;           // this pixel's view depth
     vec4  kn = vec4(key, 0.0, lv_oct(N));
-
-    // Traced this frame: its own sample.
-    if (lv_traced(px, frame)) {
-        kn.y = lv_stamp(frame, 0.0);
-        put(set1, px, imageLoad(u_lv_raw_a, lv_sample_xy(px)), imageLoad(u_lv_raw_b, lv_sample_xy(px)), kn);
-        return;
-    }
-
-    // PEOPLE (2026-12-06, "skin of npcs is sometimes flickering"): somebody's skin, hair, eyes and clothes are never
-    // carried or joined - no record, so the lighting pass traces each of those pixels itself, every frame (as before the
-    // quarter rate). A limb is a few pixels wide, bends and moves every frame: its carried values fail the depth and
-    // normal test, and the join of one sample in four drew a shadow's edge on a leg or a face in 2 x 2 blocks that took
-    // another place with every phase of the lattice. People are few pixels; what this costs is in docs/ARCHITECTURE.md.
-    {
-        int mat = int(g0.a * 255.0 + 0.5);
-        if (mat == 4 || mat == 9 || mat == 10 || mat == 11 || mat == 18) {
-            put(set1, px, kNoneA, vec4(0.0), vec4(-1.0, lv_stamp(frame, 15.0), 0.0, 0.0));
-            return;
-        }
-    }
 
     // This frame's samples round the pixel (a lattice of step 2): their join, and their least and most.
     ivec2 q0 = lv_base(px, frame);

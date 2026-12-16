@@ -1,15 +1,9 @@
-// Phase 3 of the deferred-render migration: a fullscreen lighting pass
-// that reads the G-buffer + depth + the existing scene UBO/TLAS and
-// writes lit colour to staging_color_image_. compose.frag picks
-// scene_color vs staging_color at composite-time via the
-// deferred_lighting_active_ runtime toggle — default OFF, so the
-// existing forward path is byte-identical until Phase 4 promotes the
-// deferred output to the canonical scene_color writer.
+// Fullscreen deferred lighting reads pass-through pixels from the world
+// target and shades directly into the scene target consumed by FX and TAA.
 
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
-#include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/clutter_shadow.h"
 #include "engine/vk_engine/state/clouds.h"
 #include "engine/vk_engine/state/sun_shadow.h"
@@ -193,7 +187,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         cfg.vert = deferred_lighting_vert_;
         cfg.frag = deferred_lighting_frag_;
         cfg.layout = deferred_lighting_pipeline_layout_;
-        cfg.color_formats = { scene_color_format_ };  // writes staging
+        cfg.color_formats = { scene_color_format_ };
         cfg.depth_format  = VK_FORMAT_UNDEFINED;
         cfg.depth_test    = false;
         cfg.depth_write   = false;
@@ -281,27 +275,24 @@ void VulkanEngine::destroy_deferred_lighting() {
 }
 
 void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
-    if (!deferred_lighting_pipeline_) return;
-    if (!deferred_lighting_active_) return;     // toggle off — skip pass entirely
+    if (!deferred_pass_ready()) return;
 
-    // The visibility pass's pictures for this frame's mode and render size (light_vis.cpp; made again only when
-    // one of the two changed).
-    if (light_vis_stale(render_extent_)) {
-        wait_gpu_frames_idle();
-        light_vis_prepare(device_, allocator_, cmd, pipeline_cache_,
-                          deferred_lighting_pipeline_layout_, render_extent_);
-    }
-    if (lamp_dn_stale(render_extent_)) {      // (the lamps' shadow filter's pictures: lamp_denoise.cpp)
-        wait_gpu_frames_idle();
+    // All three passes share one descriptor set and the same in-flight
+    // readers. Nothing is submitted between preparation and the update.
+    const bool prepare_vis = light_vis_stale(render_extent_);
+    const bool prepare_lamps = lamp_dn_stale(render_extent_);
+    const bool prepare_reflections = refl_dn_stale(render_extent_);
+    const bool rebuild = prepare_vis || prepare_lamps || prepare_reflections;
+    if (rebuild) wait_gpu_frames_idle();
+    if (prepare_vis)
+        light_vis_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
+    if (prepare_lamps)
         lamp_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
-    }
-    if (refl_dn_stale(render_extent_)) {      // (the glossy reflection filter's pictures: refl_denoise.cpp)
-        wait_gpu_frames_idle();
+    if (prepare_reflections)
         refl_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
-    }
-    // Refresh descriptor set every frame (cheap — 6 writes). Could be
-    // pinned at staging-target recreate; doing it every frame keeps
-    // resize / swap-chain paths trivially correct.
+
+    // A rebuild can reuse a numeric handle for a new view. Refresh even
+    // when the signature matches in that case.
     {
         VkDescriptorBufferInfo scene_bi{ scene_ubo_buffer_, 0, VK_WHOLE_SIZE };
         VkWriteDescriptorSetAccelerationStructureKHR tlas_w{
@@ -317,7 +308,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo ss_ii{ linear_sampler_, sun_->shadow_view,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkDescriptorImageInfo sc_ii{ linear_sampler_, scene_color_view_,
+        VkDescriptorImageInfo sc_ii{ linear_sampler_, world_color_view(),
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         // Terrain shadow bake — falls back to gbuffer1 view if unset
         // (e.g. on terrain-less scenes); the shader gates the sample on
@@ -341,7 +332,10 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         VkDescriptorImageInfo gif1_ii{ VK_NULL_HANDLE,
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
-        VkWriteDescriptorSet w[31]{};
+        // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
+        constexpr uint32_t base_writes = 31, visibility_writes = 12, filter_writes = 7;
+        constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
+        VkWriteDescriptorSet w[write_count]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[0].dstSet = deferred_lighting_desc_set_; w[0].dstBinding = 0;
         w[0].descriptorCount = 1;
@@ -466,28 +460,15 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             w[16 + i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             w[16 + i].pBufferInfo = &rc_bi[i];
         }
-        // Only when a bound handle changed (resize, TLAS rebuild, aux re-bake):
-        // 19 descriptor writes every frame were pure CPU overhead.
-        uint64_t sig = 1469598103934665603ull;
-        for (int i = 0; i < 31; ++i) {
-            uint64_t h = w[i].pImageInfo ? uint64_t(reinterpret_cast<uintptr_t>(w[i].pImageInfo->imageView)) ^
-                                           (uint64_t(reinterpret_cast<uintptr_t>(w[i].pImageInfo->sampler)) << 1)
-                       : w[i].pBufferInfo ? uint64_t(reinterpret_cast<uintptr_t>(w[i].pBufferInfo->buffer))
-                       : uint64_t(reinterpret_cast<uintptr_t>(tlas_));
-            sig = (sig ^ h) * 1099511628211ull;
-        }
-        for (int t = 0; t < kTextureCount; ++t)       // (the albedo textures are swapped at run time: seasons, the vegetation shade)
-            sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(alb_ii[t].imageView))) * 1099511628211ull;
         // (33..42: the visibility pass's pictures and tile list - light_vis.cpp)
         VkImageView lv_views[9]; VkBuffer lv_list = VK_NULL_HANDLE;
         light_vis_bindings(lv_views, lv_list);
         VkDescriptorImageInfo lv_ii[9];
         VkDescriptorBufferInfo lv_bi{ lv_list, 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet lw[12]{};
+        auto* lw = w + base_writes;
         for (int i = 0; i < 9; ++i) {
             lv_ii[i] = { VK_NULL_HANDLE, lv_views[i], VK_IMAGE_LAYOUT_GENERAL };
             lw[i] = w[9]; lw[i].dstBinding = uint32_t(i < 8 ? 33 + i : 42); lw[i].pImageInfo = &lv_ii[i];
-            sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(lv_views[i]))) * 1099511628211ull;
         }
         lw[9] = w[25]; lw[9].dstBinding = 41; lw[9].pBufferInfo = &lv_bi;
         VkImageView sel_views[2];      // (43, 44: the lamps' pick - render/light_vis_lamps.h)
@@ -496,29 +477,41 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         for (int i = 0; i < 2; ++i) {
             sel_ii[i] = { VK_NULL_HANDLE, sel_views[i], VK_IMAGE_LAYOUT_GENERAL };
             lw[10 + i] = w[9]; lw[10 + i].dstBinding = uint32_t(43 + i); lw[10 + i].pImageInfo = &sel_ii[i];
-            sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(sel_views[i]))) * 1099511628211ull;
         }
-        sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(lv_list))) * 1099511628211ull;
         // (45..48: the lamps' shadow filter - lamp_denoise.cpp; 48 the lit picture itself, as a storage image)
         VkImageView dn_views[7];
         lamp_dn_bindings(dn_views);
-        dn_views[3] = (lamp_dn_active() || refl_dn_active()) ? staging_color_view_ : dn_views[1];
+        dn_views[3] = (lamp_dn_active() || refl_dn_active()) ? scene_color_view_ : dn_views[1];
         // (49..51: the glossy reflection filter - refl_denoise.cpp)
         VkImageView rf_views[3];
         refl_dn_bindings(rf_views);
         VkDescriptorImageInfo dn_ii[7];
-        VkWriteDescriptorSet dw[7]{};
+        auto* dw = w + base_writes + visibility_writes;
         for (int i = 0; i < 7; ++i) {
             if (i >= 4) dn_views[i] = rf_views[i - 4];
             dn_ii[i] = { VK_NULL_HANDLE, dn_views[i], VK_IMAGE_LAYOUT_GENERAL };
             dw[i] = w[9]; dw[i].dstBinding = uint32_t(45 + i); dw[i].pImageInfo = &dn_ii[i];
-            sig = (sig ^ uint64_t(reinterpret_cast<uintptr_t>(dn_views[i]))) * 1099511628211ull;
         }
-        if (sig != deferred_desc_sig_) {
-            wait_gpu_frames_idle();   // the in-flight frame may still use the set
-            vkUpdateDescriptorSets(device_, 31, w, 0, nullptr);
-            vkUpdateDescriptorSets(device_, 12, lw, 0, nullptr);
-            vkUpdateDescriptorSets(device_, 7, dw, 0, nullptr);
+        // Hash every bound image (including the season-dependent albedo
+        // array) and buffer once. All buffer ranges here are fixed.
+        uint64_t sig = 1469598103934665603ull;
+        for (const auto& write : w) {
+            if (write.pImageInfo) {
+                for (uint32_t t = 0; t < write.descriptorCount; ++t) {
+                    const auto& image = write.pImageInfo[t];
+                    const uint64_t h = uint64_t(reinterpret_cast<uintptr_t>(image.imageView)) ^
+                                       (uint64_t(reinterpret_cast<uintptr_t>(image.sampler)) << 1);
+                    sig = (sig ^ h) * 1099511628211ull;
+                }
+            } else {
+                const auto h = write.pBufferInfo ? reinterpret_cast<uintptr_t>(write.pBufferInfo->buffer)
+                                                 : reinterpret_cast<uintptr_t>(tlas_);
+                sig = (sig ^ h) * 1099511628211ull;
+            }
+        }
+        if (rebuild || sig != deferred_desc_sig_) {
+            if (!rebuild) wait_gpu_frames_idle();
+            vkUpdateDescriptorSets(device_, write_count, w, 0, nullptr);
             deferred_desc_sig_ = sig;
         }
     }
@@ -543,24 +536,21 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     lamp_dn_begin(cmd);      // (the lamps' shadow filter: this frame's record cleared - lamp_denoise.cpp)
     const bool refl_rr = dlss_rr_active() && rt_.dlss_rr_low_samples;      // (Ray Reconstruction denoises the glossy ray itself: deferred_lighting.frag rr_q)
     refl_dn_begin(cmd, refl_rr);      // (the glossy reflection filter: this frame's record cleared - refl_denoise.cpp)
-    // Transition staging_color into COLOR_ATTACHMENT layout.
-    vkinit::transition_image(cmd, staging_color_image_,
+    // Lighting covers the full target, including sky and pass-through materials.
+    vkinit::transition_image(cmd, scene_color_image_,
                               VK_IMAGE_LAYOUT_UNDEFINED,
                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-    VkClearValue clear{};
-    clear.color = { { 0.0f, 0.0f, 0.0f, 0.0f } };
     VkRenderingAttachmentInfo color_att{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,
-        .imageView = staging_color_view_,
+        .imageView = scene_color_view_,
         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .resolveMode = VK_RESOLVE_MODE_NONE,
         .resolveImageView = VK_NULL_HANDLE,
         .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = clear,
     };
     VkRenderingInfo ri{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -634,27 +624,19 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
 
-    // Leave staging in TRANSFER_SRC so the caller can blit it back into
-    // scene_color (the canonical input to SVGF/TAA/compose). Earlier
-    // versions transitioned to SHADER_READ_ONLY which silently produced
-    // garbage in the downstream blit on NVIDIA — vkCmdBlitImage requires
-    // a TRANSFER_SRC_OPTIMAL (or GENERAL) source layout.
-    // THE LAMPS' SHADOW, FILTERED (lamp_denoise.cpp, lamp_shadow_dn.comp): the lit picture corrected in place first.
+    VkImageLayout lit_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     if (lamp_dn_active() || (refl_dn_active() && !refl_rr)) {
         prof_mark(cmd, "deferred_lighting_main");
-        vkinit::transition_image(cmd, staging_color_image_,
+        vkinit::transition_image(cmd, scene_color_image_,
                                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
         if (lamp_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_)) prof_mark(cmd, "lamp_dn");
         // THE GLOSSY REFLECTION, FILTERED (refl_denoise.cpp, refl_dn.comp): after the lamps' filter, on the path without RR.
         if (refl_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, refl_rr)) prof_mark(cmd, "refl_dn");
-        vkinit::transition_image(cmd, staging_color_image_,
-                                  VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    } else
-    vkinit::transition_image(cmd, staging_color_image_,
-                              VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    // (the screen march's copy of this frame's lit picture, for the next frame: light_port.cpp)
-    light_port_copy_lit(cmd, device_, allocator_, staging_color_image_, render_extent_, scene_color_format_);
+        lit_layout = VK_IMAGE_LAYOUT_GENERAL;
+    }
+    // Only the optional screen march needs a history copy.
+    light_port_finish_lit(cmd, device_, allocator_, scene_color_image_, lit_layout,
+                          render_extent_, scene_color_format_, frame_number_);
 }
 
 } // namespace vibe
