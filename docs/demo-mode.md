@@ -2,6 +2,8 @@
 
 Open **Settings ? Demo mode**, then choose a film. Esc ends playback and returns to the paused game. The film also ends automatically. The Windows menu starts the same executable in a separate offline process. The original window continues pumping events while its simulation and rendering wait. A demo reads the graphics settings on disk and does not save settings or terrain edits. Its log is `vibe-demo.log`.
 
+On a cold start the shader cache may still be saving when the film ends. You can resume playing immediately. The next film is available when the previous process has closed.
+
 The two processes keep separate graphics allocations. For a machine short of video memory, close the game and run a single film directly from the game directory. For example, run `./vibe.exe --demo drive`. In a developer checkout use `./build/vibe.exe --demo drive`.
 
 | Argument | Film | What plays |

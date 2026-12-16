@@ -681,7 +681,7 @@ void VulkanEngine::run(const RunOptions& opts) {
         try {
         { CPU_SCOPE("poll-events"); window_->poll_events(); }
         in_frame_ = false;
-        if (showcase::child_running()) {
+        if (showcase::playing()) {
             glfwWaitEventsTimeout(0.05);
             last = std::chrono::steady_clock::now();
             continue;
@@ -1243,6 +1243,7 @@ void VulkanEngine::run(const RunOptions& opts) {
             break;
         }
     }
+    if (showcase::active) glfwHideWindow(window_->handle());
     // Skip the wait if we already know the device is dead — otherwise we
     // hang in vkDeviceWaitIdle for several seconds before shutdown can run.
     // The way out is watched: test copies of the game hung after their screenshot (no log line

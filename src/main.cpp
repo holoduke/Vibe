@@ -18,6 +18,10 @@
 namespace vibe::showcase {
 #ifdef _WIN32
 static HANDLE child = nullptr;
+static HANDLE finished = nullptr;
+static std::wstring event_name(DWORD pid) {
+    return L"Local\\VibeFilmFinished-" + std::to_wstring(pid);
+}
 #endif
 bool child_running() {
 #ifdef _WIN32
@@ -26,11 +30,31 @@ bool child_running() {
         DWORD code = 1;
         GetExitCodeProcess(child, &code);
         launch_failed = code != 0;
+        if (finished) CloseHandle(finished);
+        finished = nullptr;
         CloseHandle(child);
         child = nullptr;
     }
 #endif
     return false;
+}
+// The last frame can precede process exit by a long shader cache write.
+// Return control immediately, but do not start a third renderer during teardown.
+bool playing() {
+    if (!child_running()) return false;
+#ifdef _WIN32
+    return !finished || WaitForSingleObject(finished,0) != WAIT_OBJECT_0;
+#else
+    return false;
+#endif
+}
+static void notify_parent() {
+#ifdef _WIN32
+    if (HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, event_name(GetCurrentProcessId()).c_str())) {
+        SetEvent(event);
+        CloseHandle(event);
+    }
+#endif
 }
 bool play(const Choice& choice) {
 #ifdef _WIN32
@@ -46,6 +70,7 @@ bool play(const Choice& choice) {
     if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return false;
     CloseHandle(process.hThread);
     child = process.hProcess;
+    finished = CreateEventW(nullptr, TRUE, FALSE, event_name(process.dwProcessId).c_str());
     return true;
 #else
     (void)choice;
@@ -192,6 +217,7 @@ int main(int argc, char** argv) {
         try { engine.init(); }
         catch (...) { engine.dump_device_fault_public(); throw; }      // which GPU fault killed the start?
         engine.run(args.opts);
+        if (vibe::showcase::active) vibe::showcase::notify_parent();
         engine.shutdown();
     } catch (const std::exception& e) {
         // Log type via typeid (safe — rdata) and DELIBERATELY do not touch
