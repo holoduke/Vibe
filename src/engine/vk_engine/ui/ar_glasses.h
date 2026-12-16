@@ -1,0 +1,112 @@
+#pragma once
+#include "engine/ar_focus.h"
+#include "engine/vk_engine/ui/hud_style.h"
+#include "npc/npc.h"
+#include "npc/car_kinds.h"
+#include <cstdio>
+#include <string>
+
+namespace vibe::arhud {
+struct Card {
+    std::string type, title, first, second, third;
+};
+inline Card resident(const npc::View& v) {
+    // Names and age are presentation only. The persistent record owns the
+    // household, workplace and flat. Unregistered visitors use their view ID.
+    constexpr const char* names[] = {"Alex","Avery","Ari","Cameron","Drew","Eden","Ellis","Frankie",
+        "Harper","Hollis","Jamie","Jules","Kai","Lee","Lou","Morgan","Nico","Noa","Quinn","Remy",
+        "Robin","Rowan","Sam","Sasha","Sidney","Sky","Taylor","Toni","Val","Charlie","Casey","Ash"};
+    constexpr const char* families[] = {"Mora","Vermeer","Cruz","Park","Leone","Shah","Novak","Dubois",
+        "Reyes","Silva","Martin","Klein","Koster","James","Walker","Moretti","Rowe","Haddad",
+        "Hart","Nunes","Bell","de Wit","Tan","Costa","Lind","Santos","Aalto","Nagy","Khan","Seo","Chen","Brooks"};
+    constexpr const char* jobs[] = {"Teacher","Accountant","Marine biologist","Architect","Chef","Surveyor","Baker","Hotel manager",
+        "Electrician","Photographer","Mechanic","Librarian","Designer","Harbor pilot","Nurse","Tour guide"};
+    constexpr const char* streets[] = {"Cedar Walk","Harbor Road","West Quay","Cove Lane","Market Square","Beacon Hill","Palm Court","Bay Street"};
+    const auto& c = v.civic;
+    const auto key = mix(c.resident ? c.resident : 0x80000000u + v.id);
+    const auto family = mix(c.home ? c.home : key);
+    const auto* job = jobs[mix(c.job ? c.job : key)%16];
+    const auto dress = npc::dress_of(v.look);
+    if (npc::is_police(v.look)) job="Police officer";
+    else if (npc::is_pilot(v.look)) job="Pilot";
+    else if (npc::is_shop_staff(v.look)) job="Shop assistant";
+    else if (dress==npc::Dress::Medic) job="Paramedic";
+    else if (dress==npc::Dress::Worker) job="Industrial worker";
+    else if (dress==npc::Dress::Technician) job="Technician";
+    else if (dress==npc::Dress::Garrison || dress==npc::Dress::Soldier) job="Military personnel";
+    else if (dress==npc::Dress::Beach && (v.look&128)) job=(v.look&8) ? "Bartender" : "Lifeguard";
+    const auto age = 21u + ((key>>8)%44u);
+    constexpr const char* districts[] = {"North Quay","Shoreside","East Bay","Old Town","Harbor Heights","Cedar Hills"};
+    std::string home = c.apartment ? "Tower  /  Apt "+std::to_string(c.apartment)
+        : c.home ? std::to_string(1+((c.home-1)/8)%240)+" "+streets[(c.home-1)%8] : std::string(districts[(key>>16)%6]);
+    const char* activity = v.pose == npc::Pose::Walk ? "Walking" : v.pose == npc::Pose::Run ? "Running" :
+        v.pose == npc::Pose::Sit ? "Seated" : v.pose == npc::Pose::Work ? "Working" :
+        v.style==13 ? "Dancing" : v.style==14 ? "DJ set" : "Standing";
+    return {c.resident ? "RESIDENT" : "VISITOR",
+        std::string(names[key%32])+" "+families[family%32],
+        std::to_string(age)+" yrs    /    "+job, "Home    "+home,activity};
+}
+inline Card vehicle(const Target& t) {
+    struct Car { const char *name, *body; };
+    static constexpr Car types[] = {
+        {"Veloce S9","Sports coupe"},{"Orlen Astra","Saloon"},{"Arden Ridge","Pickup"},
+        {"Miro Pico","Hatchback"},{"Orlen Via","Estate"},{"Arden Vista","SUV"},
+        {"Vale Cargo","Panel van"},{"Veloce Alba","Roadster"},{"Vale Atlas","Truck"},
+        {"Vale Responder","Ambulance"},{"Vale Quarry","Tipper"},{"Vale Metro","Shuttle bus"},
+        {"Canyon V8","Muscle car"},{"Arden Trail","Off-road vehicle"},
+        {"Vale Recovery","Tow truck"},{"Vale Compact","Road roller"},{"Orlen Interceptor","Police patrol"},
+        {"Utility vehicle","Fleet vehicle"}};
+    static_assert(std::size(types)==npc::kPoliceCar+2);
+    const auto& car=types[t.model>=0 && t.model<=npc::kPoliceCar ? t.model : npc::kPoliceCar+1];
+    const float speed = std::abs(t.speed);
+    return {"VEHICLE",car.name,t.patrol ? "Police patrol" : car.body,
+        std::to_string(int(speed*3.6f+.5f))+" km/h",speed>.35f ? "In motion" : "Stationary"};
+}
+struct Site { glm::vec3 point; const char *name,*category,*detail; };
+inline constexpr Site sites[] = {
+    {{1795,70.8f,4182},"Cafe Mare","Coffee & bakery","Hotel terrace"},
+    {{1813,70.8f,4182},"Tide Bar","Cocktail bar","Hotel terrace"},
+    {{1831,70.8f,4182},"Chandlery","Seafood bistro","Hotel terrace"},
+    {{1849,70.8f,4182},"Port Market","Fresh produce","Hotel terrace"},
+    {{2251,31,4451},"Marea","Container vessel","Berth 02"},
+    {{2234,43,4425},"Port Shoreside","Gantry crane","Freight terminal"}};
+inline void draw(ImDrawList* dl, ImFont* font, ImFont* bold, float w, float h,
+                 const Card* card, ImVec2 anchor, float distance, float now) {
+    const float s=std::min({hud::scale(h),h/400.f,w/550.f});
+    const ImU32 white=hud::kText, accent=IM_COL32(128,244,218,250);
+    const ImVec2 mid(w*.5f,h*.5f);
+    const float r=(card ? 25.f : 34.f)*s;
+    for (int i=0;i<4;++i) {
+        const float a=1.5707963f*i;
+        dl->PathArcTo(mid,r,a+.46f,a+1.11f,10);
+        dl->PathStroke(card?accent:white,0,1.65f*s);
+    }
+    const float x=w*.5f-54*s,y=h*.086f;
+    dl->AddRectFilled({x,y},{x+108*s,y+29*s},IM_COL32(9,18,23,176),14*s);
+    dl->AddCircleFilled({x+15*s,y+14*s},(3.2f+.45f*std::sin(now*3))*s,accent,12);
+    hud::text(dl,font,15*s,{x+27*s,y+6*s},white,"AR   /   LIVE");
+    if (!card) return;
+    const float width=std::min(w*.39f,340*s);
+    const float left=std::min(w-width-16*s,mid.x+std::max(80*s,w*.112f));
+    const float top=std::clamp(anchor.y-119*s,.18f*h,.72f*h-178*s);
+    dl->AddLine(anchor,{left-25*s,top+36*s},accent,1.2f*s);
+    dl->AddLine({left-25*s,top+36*s},{left,top+36*s},accent,1.2f*s);
+    dl->AddCircle(anchor,5*s,accent,16,1.8f*s);
+    dl->AddRectFilled({left,top},{left+width,top+178*s},IM_COL32(9,17,23,199),9*s);
+    dl->AddRect({left,top},{left+width,top+178*s},IM_COL32(192,240,240,90),9*s);
+    auto line=[&](ImFont* f,float y0,float px,ImU32 col,const std::string& str) {
+        const float measured=f->CalcTextSizeA(px*s,1e6f,0,str.c_str()).x;
+        const float size=px*s*std::min(1.f,(width-36*s)/std::max(1.f,measured));
+        hud::text(dl,f,size,{left+18*s,top+y0*s},col,str.c_str());
+    };
+    line(font,13,16,accent,card->type);
+    char range[32];
+    std::snprintf(range,sizeof(range),"%.1f m",double(distance));
+    hud::text(dl,font,16*s,{left+width-77*s,top+13*s},white,range);
+    line(bold,38,30,white,card->title);
+    line(font,76,19,white,card->first);
+    line(font,103,19,hud::kSoft,card->second);
+    dl->AddLine({left+18*s,top+135*s},{left+width-18*s,top+135*s},hud::kLine,1.f);
+    line(font,146,17,accent,card->third);
+}
+} // namespace vibe::arhud

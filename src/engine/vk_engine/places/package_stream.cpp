@@ -34,6 +34,8 @@
 #include "engine/jobs.h"
 #include "engine/frame_budget.h"
 #include "engine/harbor_crane.h"
+#include "engine/ar_focus.h"
+#include "npc/car_kinds.h"
 #include "engine/blast_solids.h"
 #include "engine/ground_cover.h"
 #include "engine/garden.h"
@@ -1465,6 +1467,20 @@ void VulkanEngine::pkg_stream_poll() {
             log::infof("[packages] cost: %.1f microseconds a frame on the frame thread, %.1f packages within reach of %zu in the level (the last %d frames)",
                        S.cost_ns / 1000.0 / S.cost_frames, double(S.cost_active) / S.cost_frames, S.pkgs.size(), S.cost_frames);
             S.cost_ns = 0.0; S.cost_frames = 0; S.cost_active = 0;
+        }
+    }
+}
+
+void VulkanEngine::ar_parked(arhud::Scan& scan) const {
+    if (!pkgs_) return;
+    // Same order as residential.cpp kCarDirs, muscle is a separate model.
+    static constexpr int models[] = {npc::kSaloon,npc::kHatchback,npc::kEstate,npc::kSuv,npc::kPickup,npc::kMuscle};
+    for (const auto slot : pkgs_->active) {
+        const auto& p = pkgs_->pkgs[slot];
+        if (p.drawn < 0 || p.cars.empty()) continue;
+        for (const auto& c : p.cars) {
+            if (!c.on || c.cleared || unsigned(c.kind) >= std::size(models)) continue;
+            scan.consider(p.to_chart(c.pos) + glm::vec3(0,.82f,0),models[c.kind],-1,0.f);
         }
     }
 }

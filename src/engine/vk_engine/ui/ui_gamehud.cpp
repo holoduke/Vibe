@@ -14,6 +14,9 @@
 #include "game/wanted.h"
 #include "engine/net/net.h"
 #include "npc/npc.h"
+#include "engine/vk_engine/ui/ar_glasses.h"
+#include "engine/vk_engine/state/jeep.h"
+#include <cstdlib>
 #include "engine/vk_engine/ui/pedestrian_debug.h"
 #include "game/island_dialogue.h"
 #include "engine/town_voice.h"
@@ -38,6 +41,7 @@ bool custody_hud(CustodyHud& h);                                                
 namespace {
 // What the HUD remembers between frames (one local player).
 struct GameHudMemo {
+    bool ar_on = std::getenv("VIBE_TEST_AR") != nullptr;
     float shown_hp = -1.0f;        // the health bar's trailing part: eases down to the health after a blow
     float hit_t = -100.0f;         // when health last dropped
     int sel = -1;                  // the weapon bar's choice last frame (weapon, holstered, light)
@@ -117,6 +121,55 @@ void VulkanEngine::draw_game_hud() {
         if (!ch.line.empty()) {
             const ImVec2 lw = size_of(fs, 22.0f * s, ch.line.c_str());
             text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
+        }
+    } else if (state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
+        if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
+            m.ar_on = !m.ar_on;
+        if (m.ar_on && W>0 && H>0) {
+            const glm::vec3 eye=current_frame_view_.eye_pos;
+            arhud::Scan scan{eye,last_view_proj_,W/H};
+            for (size_t i=0;i<npc_views_.size();++i) {
+                const auto& v=npc_views_[i];
+                if (v.hidden || v.under_sheet) continue;
+                if (v.kind==npc::Kind::Person)
+                    scan.consider(v.pos+glm::vec3(0,v.pose==npc::Pose::Sit ? .63f : 1.15f,0),-1,int(i),v.speed);
+                else if (v.kind==npc::Kind::Car)
+                    scan.consider(v.pos+glm::vec3(0,.84f,0),(v.style & npc::kCarBus) ? int(npc::kBus) : (v.style & npc::kCarPolice) ? npc::kPoliceCar : npc::car_show_kind(v.look),
+                                  -1,v.speed,(v.style & npc::kCarPolice)!=0);
+            }
+            for (const auto* c:jeep_all_) {
+                if (!c || !c->posed || (c==jeep_ && jeep_driving())) continue;
+                const glm::vec3 centre(c->st.body[3]);
+                if (glm::distance(centre,eye)>58.f) continue;
+                float hx,z0,z1;
+                c->body_box(hx,z0,z1);
+                const int model=car_wire_kind(*c);
+                // Open roadsters have no roof above the seats.
+                const bool low=model==npc::kRoadster || model==npc::kSportsCar;
+                const auto point=scan.car_point(c->st.body,{0,c->wheel_pos[0].y+(low ? .38f : .65f),(z0+z1)*.5f},
+                                                {hx*.8f,low ? .31f : .68f,(z1-z0)*.39f});
+                scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar);
+            }
+            ar_parked(scan);
+            for (size_t i=0;i<std::size(arhud::sites);++i)
+                scan.consider(arhud::sites[i].point,-1,-1,0,false,int(i));
+            arhud::Card data;
+            ImVec2 anchor(W*.5f,H*.5f);
+            float distance=0;
+            for (int i=0;i<scan.count;++i) {
+                const auto& t=scan.targets[i];
+                if (!sight_clear(eye,t.point,t.person>=0 ? .12f : t.place>=0 ? 1.1f : 1.4f)) continue;
+                if (t.person>=0) data=arhud::resident(npc_views_[size_t(t.person)]);
+                else if (t.place>=0) {
+                    const auto& site=arhud::sites[t.place];
+                    data={"PLACE",site.name,site.category,site.detail,"Island directory"};
+                } else data=arhud::vehicle(t);
+                const auto q=last_view_proj_*glm::vec4(t.point,1);
+                anchor={(q.x/q.w*.5f+.5f)*W,(q.y/q.w*.5f+.5f)*H};
+                distance=t.distance;
+                break;
+            }
+            arhud::draw(dl,fs,fb,W,H,distance>0 ? &data : nullptr,anchor,distance,now);
         }
     }
 

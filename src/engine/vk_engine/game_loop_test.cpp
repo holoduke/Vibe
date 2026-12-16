@@ -551,6 +551,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                 // VIBE_TEST_VIEWS_SHOT=<path.png>: a picture of each view, 20 frames before it ends (<path>_<n>.png)
                 if (static const char* vs = std::getenv("VIBE_TEST_VIEWS_SHOT"); vs && at >= 0 && at < int(list.size()) &&
                     int(vclock % uint64_t(stay)) == stay - 20 && pending_screenshot_path_.empty()) {
+                    pending_shot_ui_ = std::getenv("VIBE_TEST_VIEWS_UI") != nullptr;
                     const std::string p = vs;
                     const size_t dot = p.rfind('.');
                     pending_screenshot_path_ = p.substr(0, dot) + "_" + std::to_string(at) + (dot == std::string::npos ? std::string(".png") : p.substr(dot));

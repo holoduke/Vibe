@@ -45,6 +45,7 @@
 // (anim/character_animator.h is NOT included here since 2026-12-03: the animator's header changes daily, and 130
 //  files include this one. The few files that pose characters include it themselves - forward declarations below.)
 #include "engine/texture.h"   // for BackgroundDecodeHandle
+namespace vibe::arhud { struct Scan; }
 namespace vibe { struct RtSettings; struct GameSettings; }
 #include "game/level.h"
 #include "engine/cam_shake.h"
@@ -2745,6 +2746,7 @@ private:
     void      pkg_stream_init();
     void      pkg_stream_poll();
     void      scene_clear_set(const std::vector<game::story::Clear>& clears);      // (package_stream.cpp) a story scene's `clear` lines, while it plays (engine/scene_clear.h); empty: none
+    void      ar_parked(arhud::Scan& scan) const;
     void      pkg_stream_parts(std::vector<const CastleMeshGpu*>& out) const;
     std::future<std::vector<glm::vec3>> pkg_triangles_near(glm::vec3 lo, glm::vec3 hi) const;      // (package_stream.cpp: the streamed places' triangles that touch the box, read again from their files on a worker)
     void      pkg_stream_destroy();

@@ -186,6 +186,7 @@ Visual Studio 2022 and the Vulkan SDK 1.3. Other dependencies are fetched by CMa
 | Key | Action |
 |---|---|
 | W A S D, mouse | Move, look |
+| ~ (backtick key) | Toggle AR glasses. Look at a person, vehicle or marked landmark to see details. |
 | Space / Shift / Ctrl | Jump / sprint / crawl. In water: rise / swim fast / dive |
 | Left mouse | Fire, or mark the airstrike target |
 | Right mouse | Aim down the sights |
