@@ -20,6 +20,8 @@
 // Both give the same quality of request: the client's copy of a walker is not stiffer than the host's.
 // No engine headers: the NPC side (npc/walk_ahead.h) is turned into a PathAhead by the caller (npc_world.cpp).
 #include "anim/trajectory.h"
+#include <algorithm>
+#include <cmath>
 
 namespace vibe::anim {
 

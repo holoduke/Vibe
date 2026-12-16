@@ -148,7 +148,7 @@ void World::Impl::town_tick() {
         stats.stock+=shop.stock;
     }
     const auto& bc=brain.counts();
-    stats.full=bc.level[0]; stats.medium=bc.level[1]; stats.far=bc.level[2];
+    stats.full=bc.level[0]; stats.medium=bc.level[1]; stats.distant=bc.level[2];
     stats.dormant=bc.dormant; stats.borrowed=bc.borrowed; stats.deferred=bc.deferred;
     pop.bus.read(event_cursor,[&](const town::Signal& signal) {
         if (signal.what==town::Change::Reunion) reunion_pending=true;

@@ -90,7 +90,7 @@ struct Stats {
     int population=0, active=0, friends=0, chats=0, pairs=0, queues=0;
     int residentsHome=0, tenants=0, indoors=0, commuters=0, sales=0, misses=0, stock=0, anomalies=0;
     int groups=0, stories=0, checks=0, skipped=0;
-    int full=0, medium=0, far=0, dormant=0, borrowed=0, deferred=0;
+    int full=0, medium=0, distant=0, dormant=0, borrowed=0, deferred=0;
     std::array<int,int(Routine::Count)> routines{};
     Event event=Event::None;
     Phase phase=Phase::Quiet;
