@@ -687,6 +687,10 @@ TEST_CASE("town: friendship and reputation survive reload and bad saves are atom
     REQUIRE_FALSE(q.restore(data.substr(0,data.size()-4)));
     REQUIRE_FALSE(q.restore("town1 17 10000\n0 1 1 0 0\nend\n"));
     REQUIRE_FALSE(q.restore("town1 18 10000\nend\n"));
+    REQUIRE_FALSE(q.restore("town1 17 10000\n0 2 2147483648 0 0\nend\n"));
+    REQUIRE_FALSE(q.restore("town1 17 10000\n0 2 3-1 0\nend\n"));
+    REQUIRE_FALSE(q.restore("town1 17 10000\n0 2 3 1 0\nend\njunk"));
+    REQUIRE_FALSE(q.restore("town3 17 10000\n1 0\n1 0 0\n0 2 3 1 0 0 0 0 35 0 0 0 2\nend\n"));
     REQUIRE(q.encode()==data);
 }
 
@@ -1041,4 +1045,23 @@ TEST_CASE("town: a 100k sweep yields to the frame budget and wakeup bypasses its
     p.advance(14.03f,1);
     CHECK(p.stats.background==0);
     CHECK(p.stats.meals==200000);
+}
+
+TEST_CASE("town: cached tower lighting follows time jumps, travel and occupancy","[town][tower]") {
+    using namespace npc::town;
+    Windows cached, reference;
+    std::array<bool,kFlats> occupied{};
+    for (int tick=0;tick<2000;++tick) {
+        if (tick%90==0) occupied[tick%kFlats]=true;
+        if (tick==850) occupied.fill(false);
+        if (tick==910) occupied.fill(true);
+        const float h=float((tick*2)%1440)/60.f;
+        const auto seed=tick<1200 ? 14u : 22u;
+        reference.settled=false;
+        reference.update(h,occupied,seed);
+        cached.update(h,occupied,seed);
+        REQUIRE(cached.light==reference.light);
+        REQUIRE(cached.travel==reference.travel);
+        REQUIRE(cached.mean==reference.mean);
+    }
 }

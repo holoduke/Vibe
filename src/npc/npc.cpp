@@ -221,7 +221,10 @@ bool World::load_site(const std::string& nav_file, glm::vec3 origin) {
     d_->origin = origin;
     const bool ok = d_->parse(f);
     d_->link_road();
-    if (ok) { source_.sites.clear(); source_.sites.push_back({ nav_file, origin }); }
+    source_.sites.clear();
+    d_->site_files.assign(1,ok ? nav_file : std::string{});
+    d_->nav_zones=0;
+    if (ok) source_.sites.push_back({ nav_file, origin });
     return ok;
 }
 bool World::load_site_text(const std::string& text, glm::vec3 origin) {
@@ -229,6 +232,9 @@ bool World::load_site_text(const std::string& text, glm::vec3 origin) {
     d_->origin = origin;
     const bool ok = d_->parse(f);
     d_->link_road();
+    source_.sites.clear();
+    d_->site_files.assign(1,std::string{});
+    d_->nav_zones=0;
     return ok;
 }
 bool World::add_site(const std::string& nav_file, glm::vec3 origin) {
@@ -238,7 +244,11 @@ bool World::add_site(const std::string& nav_file, glm::vec3 origin) {
     d_->origin = origin;
     const bool ok = d_->parse(f, uint8_t(d_->zones.size() + 1));
     d_->origin = keep;
-    if (ok) source_.sites.push_back({ nav_file, origin });
+    if (ok) {
+        source_.sites.push_back({ nav_file, origin });
+        d_->site_files.resize(d_->zones.size()+1);
+        d_->site_files.back()=nav_file;
+    }
     return ok;
 }
 bool World::add_site_text(const std::string& text, glm::vec3 origin) {
@@ -265,9 +275,12 @@ const Road& World::road() const { return d_->road; }
 void World::populate(uint32_t seed, int traffic) {
     Impl& w = *d_;
     w.shoreZone=-1;
-    for (size_t z=0;z<source_.sites.size();++z)
-        if (source_.sites[z].first.ends_with("shoreside/shoreside.nav")) w.shoreZone=int(z);
-    w.town_begin(seed, w.shoreZone >= 0 ? source_.sites[w.shoreZone].first : std::string{});
+    for (size_t z=1;z<w.site_files.size();++z) {
+        const auto& file=w.site_files[z];
+        if (file.ends_with("shoreside/shoreside.nav") || file.ends_with("shoreside\\shoreside.nav"))
+            w.shoreZone=int(z);
+    }
+    w.town_begin(seed,w.shoreZone>=0 ? w.site_files[w.shoreZone] : std::string{});
     w.rng.s = seed ? seed : 1u;
     w.shuttle=-1;
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
@@ -614,19 +627,6 @@ void World::populate(uint32_t seed, int traffic) {
             w.agents.push_back(a);
         }
     }
-    // Stable cohorts of adjacent slots with the same site and activity set.
-    for (int i=0;i<int(w.agents.size());) {
-        const auto& a=w.agents[i];
-        if (!a.zone || (a.role!=Shopper && a.role!=Visitor && a.role!=Floater)) { ++i; continue; }
-        const int type=int(w.population.key(i)%4);
-        const int count=type==1 ? 3 : type ? 2 : 1;
-        int end=i+1;
-        while (end<i+count && end<int(w.agents.size()) && w.agents[end].zone==a.zone &&
-               w.agents[end].role==a.role) ++end;
-        if (end-i==count && count>1)
-            for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
-        i=end;
-    }
     if (!w.residents) {
         std::vector<int> locals;
         for (size_t i=0;i<w.agents.size();++i)
@@ -639,9 +639,10 @@ void World::populate(uint32_t seed, int traffic) {
             if (w.spots[j].kind=="grocer") counter=int(j);
         }
         if (entrances && w.population.housing.beds()) {
+            // Assign existing walkers before forming parties, even at the agent cap.
             for (size_t j=0;j<w.agents.size() && int(locals.size())<entrances;++j) {
                 auto& a=w.agents[j];
-                if (a.zone!=w.shoreZone || a.role!=Visitor || w.population.parties[j].leader>=0) continue;
+                if (a.zone!=w.shoreZone || a.role!=Visitor || a.kind!=Kind::Person) continue;
                 a.role=Local; a.home_spot=-1;
                 locals.push_back(int(j));
             }
@@ -665,6 +666,19 @@ void World::populate(uint32_t seed, int traffic) {
             }
             if (id==locals.front()) a.home_spot=counter;
         }
+    }
+    // Stable cohorts of adjacent slots with the same site and activity set.
+    for (int i=0;i<int(w.agents.size());) {
+        const auto& a=w.agents[i];
+        if (!a.zone || (a.role!=Shopper && a.role!=Visitor && a.role!=Floater)) { ++i; continue; }
+        const int type=int(w.population.key(i)%4);
+        const int count=type==1 ? 3 : type ? 2 : 1;
+        int end=i+1;
+        while (end<i+count && end<int(w.agents.size()) && w.agents[end].zone==a.zone &&
+               w.agents[end].role==a.role) ++end;
+        if (end-i==count && count>1)
+            for (int j=i;j<end;++j) w.population.parties[j]={i,end-1,town::Group(type)};
+        i=end;
     }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
@@ -912,8 +926,8 @@ void World::set_scene_clear(const std::vector<SceneClear>& boxes) { d_->scene_cl
 void World::set_nav(NavQuery* nav) { d_->nav = nav; }
 void World::set_floor(std::function<float(glm::vec3)> solid_top) { d_->floor_top = std::move(solid_top); }
 bool World::nav_site(const std::string& nav_file, bool on) {
-    for (size_t i = 0; i < source_.sites.size() && i < 64; ++i)
-        if (source_.sites[i].first == nav_file) { if (on) d_->nav_zones |= 1ull << i; else d_->nav_zones &= ~(1ull << i); return true; }
+    for (size_t i = 0; i < d_->site_files.size() && i < 64; ++i)
+        if (!nav_file.empty() && d_->site_files[i] == nav_file) { if (on) d_->nav_zones |= 1ull << i; else d_->nav_zones &= ~(1ull << i); return true; }
     return false;
 }
 std::string World::walk_state(int id) const {
@@ -1419,7 +1433,7 @@ bool World::apply(const uint8_t* data, size_t size) {
         v.aim = v.pos + glm::vec3(float(r.aim[0]), float(r.aim[1]), float(r.aim[2])) * 0.01f;
         if (!std::isfinite(v.pos.x) || !std::isfinite(v.pos.y) || !std::isfinite(v.pos.z) || uint8_t(v.pose) > uint8_t(Pose::Run)) return false;
     }
-    if (!w.is_replica) { w.is_replica = true; w.agents.clear(); w.prev = in; }
+    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.agents.clear(); w.prev = in; }
     else {
         std::vector<View> now; views(now);          // (carry on from where the blend stands)
         w.prev = now.size() == in.size() ? now : in;
@@ -1432,7 +1446,7 @@ bool World::apply(const uint8_t* data, size_t size) {
 
 void World::show(const std::vector<View>& now) {
     Impl& w = *d_;
-    if (!w.is_replica) { w.is_replica = true; w.agents.clear(); }
+    if (!w.is_replica) { w.town_save(true); w.is_replica = true; w.agents.clear(); }
     w.cur = now; w.prev = now; w.acc = 0.0f;
 }
 

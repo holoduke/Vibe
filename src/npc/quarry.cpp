@@ -870,7 +870,7 @@ std::string Quarry::describe() const {
     char b[256];
     for (size_t k = 0; k < d_->fleet.size(); ++k) {
         const Lorry& L = d_->fleet[k];
-        std::snprintf(b, sizeof(b), "lorry %zu: %s, at (%.1f, %.1f, %.1f) yaw %.2f, %.1f m/s, load %.2f, tip %.2f, %.0f of %.0f m of its drive left, drop %d\n", k, quarry_phase_name(L.phase),
+        std::snprintf(b, sizeof(b), "lorry %zu: %s, at (%.1f, %.1f, %.1f) yaw %.2f, %.1f m/s, load %.2f, tip %.2f, %.0f of %.0f m of its drive left, drop %d%s%s\n", k, quarry_phase_name(L.phase),
                       L.pos.x, L.pos.y, L.pos.z, L.yaw, L.speed, L.load, L.tip, L.drv.length() - L.drv.at, L.drv.length(), L.drop, L.waiting ? ", WAITING for one to pass" : "", L.drv.reverse ? ", backing" : "");
         s += b;
     }

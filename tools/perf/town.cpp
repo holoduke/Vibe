@@ -1,0 +1,34 @@
+// Run from the repository root. Supply the GLM include directory.
+// c++ -O2 -std=c++20 -DGLM_ENABLE_EXPERIMENTAL -Isrc -I"$GLM" tools/perf/town.cpp src/npc/{town,housing,daily_life,community}.cpp -o build/bench-town
+// Timings exclude file I/O. Check that each restored world encodes byte-for-byte.
+#include "npc/town.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+using namespace vibe::npc::town;
+using Clock=std::chrono::steady_clock;
+int main(){
+    for(int count:{1300,100000}) {
+        Population p;
+        p.init(42,count,16);
+        if(count==1300){p.housing=read_housing("assets/places/shoreside");p.housing.shoreZone=2;p.assign_homes({});}
+        p.minute=23*60;
+        for(int i=0;i<count;++i) p.settle(i,p.minute);
+        const int n=count==1300?100:4;
+        auto start=Clock::now();
+        std::string data;
+        for(int i=0;i<n;++i) data=p.encode();
+        auto end=Clock::now();
+        printf("%d: %.3f ms encode, %zu bytes, History %zu bytes\n",count,std::chrono::duration<double,std::milli>(end-start).count()/n,data.size(),sizeof(History));
+        Population restored; restored.init(42,count,16);
+        start=Clock::now();
+        for(int i=0;i<n;++i) if(!restored.restore(data)) abort();
+        end=Clock::now();
+        printf("%d: %.3f ms restore\n",count,std::chrono::duration<double,std::milli>(end-start).count()/n);
+        if(restored.encode()!=data) abort();
+    }
+    Windows w; std::array<bool,kFlats> o{}; o.fill(true);
+    auto start=Clock::now();
+    for(int i=0;i<100000;++i)w.update(20,o,42);
+    printf("lights: %.3f us/tick, %d flats\n",std::chrono::duration<double,std::micro>(Clock::now()-start).count()/100000,w.count);
+}

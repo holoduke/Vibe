@@ -117,8 +117,14 @@ void World::Impl::town_begin(uint32_t seed, const std::string& shoreNav) {
                 population.history.resize(n);
         }
         const bool restored=population.restore(data);
-        if (population.history.size()<size_t(population.stats.population))
-            population.history.resize(population.stats.population);
+        if (population.history.size()<size_t(population.stats.population)) {
+            // Newcomers arrive now. Do not charge decades of back rent,
+            // simulate retroactive meals or replay historical encounters.
+            town::History newcomer;
+            newcomer.life.through=population.minute;
+            population.history.resize(population.stats.population,newcomer);
+            population.dirty=restored;
+        }
         if (restored) {
             // An archived issuer cannot be visited. Release the single quest
             // slot and retain the bond, so another resident can ask for help.

@@ -584,6 +584,9 @@ struct World::Impl {
     float profile_check=0;
     std::string profile_text;
     bool accompany(Agent& a,float dt);
+    // Runtime indices include inline sites. Source::sites only lists files
+    // that can be exported to a standalone server.
+    std::vector<std::string> site_files;
     int residents=10000, shoreZone=-1;
     std::string town_file;
     std::future<bool> town_write;

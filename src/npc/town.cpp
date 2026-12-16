@@ -1,6 +1,9 @@
 #include "npc/town.h"
 #include <cmath>
 #include <sstream>
+#include <charconv>
+#include <string_view>
+#include <limits>
 namespace vibe::npc::town {
 void FrameBudget::sample(float dt,int active) {
     if (!(dt>0 && dt<.25f)) return;
@@ -14,8 +17,14 @@ void FrameBudget::sample(float dt,int active) {
     if (stress<=-1.f && tier>0) { --tier; stress=0; }
 }
 void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t seed) {
-    count=0; unsigned sum=0;
     const float clock=hour<4.f ? hour+24.f : hour;
+    if (enabled && settled && seed==lastSeed && clock>=validFrom && clock<validUntil &&
+        occupied==previous) return;
+    settled=true;
+    lastSeed=seed;
+    validFrom=clock;
+    validUntil=28.f;
+    count=0; unsigned sum=0;
     for (int i=0;i<kFlats;++i) {
         const auto key=hash(seed+uint32_t(i)*2654435761u);
         if (!occupied[i]) travel[i]=0;
@@ -24,9 +33,14 @@ void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t
         previous[i]=occupied[i];
         const float bed=21.5f+float(key%290)/60.f;
         const float wake=5.1f+float((key>>12)%160)/60.f;
+        if (occupied[i]) {
+            if (clock<wake) validUntil=std::min(validUntil,wake);
+            else if (clock<bed) validUntil=std::min(validUntil,bed);
+        }
         const bool awake=clock>=wake && clock<bed;
         const int target=occupied[i] && !travel[i] && awake ? 10+int((key>>20)%6) : 0;
         const int v=enabled ? std::clamp(target,level(i)-1,level(i)+1) : target;
+        if (travel[i] || v!=target) settled=false;
         const unsigned shift=4*(i%8);
         light[i/8]=(light[i/8]&~(15u<<shift))|(unsigned(v)<<shift);
         count+=v>0; sum+=v;
@@ -260,19 +274,32 @@ std::string Population::encode() const {
     for (const auto& shop:shops) s<<shop.stock<<' '<<shop.sales<<' '<<shop.missed<<'\n';
     community.write(s);
     s<<minute<<'\n';
+    std::string result=std::move(s).str();
+    // Only reserve for populated records. Imported profiles can be sparse.
+    result.reserve(result.size()+std::min<size_t>(history.size(),4096)*96);
     for (size_t i=0;i<history.size();++i) {
         const auto& h=history[i];
         if (h.meetings || h.standing || h.favourite || h.contact || h.resolved || h.cash!=35 || h.feeling || h.news || h.affinity || h.worked || h.life.through>=0 || h.life.pantry!=6 || h.life.stress || h.life.lastPlace>=0) {
-            s<<i<<' '<<h.friend_id<<' '<<h.meetings<<' '<<int(h.standing)<<' '<<int(h.favourite)<<' '<<int(h.pending)<<' '<<h.contact<<' '<<h.resolved
-             <<' '<<h.cash<<' '<<h.feeling<<' '<<h.news<<' '<<h.affinity<<' '<<h.worked;
+            // The on-disk fields are decimal integers. Format a whole row
+            // without a locale lookup or a stream sentry per field.
             const auto& l=h.life;
-            s<<' '<<l.through<<' '<<l.lastMeal<<' '<<l.meals<<' '<<l.missed<<' '<<l.shifts<<' '<<l.groceries
-             <<' '<<l.pantry<<' '<<l.stress<<' '<<l.lastPlace<<' '<<l.lastGathering<<' '<<l.companion<<' '<<l.paidDay<<' '<<l.table
-             <<' '<<l.rentPaid<<' '<<l.arrears<<' '<<l.lease<<' '<<l.moves<<' '<<l.nights<<' '<<l.visit<<'\n';
+            const int fields[]={int(i),int(h.friend_id),h.meetings,h.standing,h.favourite,
+                int(h.pending),int(h.contact),h.resolved,h.cash,h.feeling,h.news,h.affinity,
+                int(h.worked),l.through,l.lastMeal,l.meals,l.missed,l.shifts,l.groceries,
+                l.pantry,l.stress,l.lastPlace,l.lastGathering,l.companion,l.paidDay,l.table,
+                l.rentPaid,l.arrears,l.lease,l.moves,l.nights,l.visit};
+            char row[std::size(fields)*(std::numeric_limits<int>::digits10+3)];
+            char* next=row;
+            for (int value:fields) {
+                next=std::to_chars(next,row+sizeof(row),value).ptr;
+                *next++=' ';
+            }
+            next[-1]='\n';
+            result.append(row,size_t(next-row));
         }
     }
-    s<<"end\n";
-    return s.str();
+    result+="end\n";
+    return result;
 }
 bool Population::restore(const std::string& data) {
     std::istringstream s(data);
@@ -296,46 +323,71 @@ bool Population::restore(const std::string& data) {
     if (social && !saved.read(s,n)) return false;
     int savedMinute=-1;
     if (daily && (!(s>>savedMinute) || savedMinute< -1 || savedMinute>1000000000)) return false;
+    // The remaining records are whitespace-separated decimal integers in every
+    // save version. Keep parsing into temporary state until the end marker and
+    // reciprocal contacts have both been validated.
+    const auto offset=s.tellg();
+    if (offset<0) return false;
+    std::string_view rows(data);
+    rows.remove_prefix(size_t(offset));
+    auto skip=[&] {
+        while (!rows.empty() && (rows.front()==' ' || (rows.front()>='\t' && rows.front()<='\r')))
+            rows.remove_prefix(1);
+    };
+    auto integer=[&](int& value) {
+        skip();
+        if (rows.empty()) return false;
+        const char* end=rows.data()+rows.size();
+        const auto r=std::from_chars(rows.data(),end,value);
+        if (r.ec!=std::errc{} || (r.ptr!=end && *r.ptr!=' ' && (*r.ptr<'\t' || *r.ptr>'\r'))) return false;
+        rows.remove_prefix(size_t(r.ptr-rows.data()));
+        return true;
+    };
+    auto read=[&](auto&... values) { return (integer(values) && ...); };
     std::vector<History> next(n);
     int last=-1;
     for (;;) {
-        s>>std::ws;
-        if (s.peek()=='e') break;
+        skip();
+        if (rows.starts_with("end")) break;
         int id,f,m,r,v;
-        if (!(s>>id>>f>>m>>r>>v) || id<=last || id>=n || f<0 || f>n || f==id+1 ||
+        if (!read(id,f,m,r,v) || id<=last || id>=n || f<0 || f>n || f==id+1 ||
             m<0 || m>65535 || (f==0)!=(m==0) || r< -5 || r>5 || v<0 || v>6) return false;
         next[id]={uint32_t(f),uint16_t(m),int8_t(r),uint8_t(v)};
         if (extended) {
             int story,contact,resolved;
-            if (!(s>>story>>contact>>resolved) || (story!=0 && story!=1 && story!=3) ||
+            if (!read(story,contact,resolved) || (story!=0 && story!=1 && story!=3) ||
                 contact<0 || contact>n || contact==id+1 || (story==0)!=(contact==0) ||
                 resolved<0 || resolved>65535) return false;
             next[id].pending=Story(story); next[id].contact=contact; next[id].resolved=uint16_t(resolved);
         }
         if (economy) {
             auto& h=next[id];
-            if (!(s>>h.cash>>h.feeling>>h.news>>h.affinity>>h.worked) ||
+            int worked;
+            if (!read(h.cash,h.feeling,h.news,h.affinity,worked) || (worked!=0 && worked!=1) ||
                 h.cash<0 || h.cash>150 || h.feeling< -8 || h.feeling>8 ||
                 h.news< -3 || h.news>3 || h.affinity< -4 || h.affinity>4) return false;
+            h.worked=worked!=0;
         }
         if (daily) {
             auto& l=next[id].life;
-            if (!(s>>l.through>>l.lastMeal>>l.meals>>l.missed>>l.shifts>>l.groceries>>l.pantry>>l.stress
-                  >>l.lastPlace>>l.lastGathering>>l.companion>>l.paidDay>>l.table) || l.table< -1 || l.table>l.through ||
+            if (!read(l.through,l.lastMeal,l.meals,l.missed,l.shifts,l.groceries,l.pantry,l.stress
+                  ,l.lastPlace,l.lastGathering,l.companion,l.paidDay,l.table) || l.table< -1 || l.table>l.through ||
                 l.through< -1 || l.through>savedMinute || l.lastMeal< -1 || l.lastMeal>l.through ||
                 l.meals<0 || l.meals>3*(l.through/1440+1) || l.missed<0 || l.missed>3*(l.through/1440+1) ||
                 l.shifts<0 || l.shifts>l.through/1440+1 || l.groceries<0 || l.groceries>l.through/1440+1 ||
                 l.pantry<0 || l.pantry>12 || l.stress<0 || l.stress>10 || l.lastPlace< -1 || l.lastPlace>255 ||
                 l.lastGathering< -1 || l.lastGathering>l.through || l.companion<0 || l.companion>n ||
                 l.companion==id+1 || l.paidDay< -1 || l.paidDay>l.through/1440) return false;
-            if (leases && (!(s>>l.rentPaid>>l.arrears>>l.lease>>l.moves>>l.nights>>l.visit) ||
+            if (leases && (!read(l.rentPaid,l.arrears,l.lease,l.moves,l.nights,l.visit) ||
                 l.rentPaid<0 || l.rentPaid>150*(l.through/1440+1) || l.arrears<0 || l.arrears>84 ||
                 l.lease< -1 || l.lease>=kFlats || l.moves<0 || l.moves>l.through/1440+1 ||
                 l.nights<0 || l.nights>l.through/1440+1 || l.visit< -1 || l.visit>100000)) return false;
         }
         last=id;
     }
-    if (!(s>>tag) || tag!="end" || !(s>>std::ws).eof()) return false;
+    rows.remove_prefix(3);
+    skip();
+    if (!rows.empty()) return false;
     for (int i=0;i<n;++i) if (const auto other=next[i].contact)
         if (next[other-1].contact!=uint32_t(i+1) || next[other-1].pending!=next[i].pending) return false;
     saved.custom.swap(community.custom);

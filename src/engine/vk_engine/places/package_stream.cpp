@@ -514,6 +514,7 @@ struct VulkanEngine::PackageStreamState {
     // WHICH OF THEM ARE POLLED: the ones the index (engine/place_index.h: by sector) says are within reach of the
     // eye - asked again when the eye has moved kStride. Everything a frame costs goes over `active`, never `pkgs`.
     place_index::Index index;
+    size_t upload_start=0;
     std::vector<uint32_t> active, was_active;           // slots of pkgs
     glm::vec3 asked_at{1e9f};
     uint32_t asked_serial = ~0u;
@@ -1056,10 +1057,16 @@ void VulkanEngine::pkg_stream_poll() {
         for (const auto& T : P.streams) if (T.stage != Stage::Out) return false;
         return true; }), S.was_active.end());
     const size_t n_active = S.active.size();
+    // One upload budget for the entire frame. Start at the first package
+    // deferred last frame. Do not rotate the sorted visibility list itself.
+    const size_t first = n_active ? S.upload_start % n_active : 0;
+    double upload_ms=2.0;
+    bool deferred=false;
     std::vector<std::pair<float, uint32_t>> want_fetch;      // (remote packages within reach whose folder is not here: by distance)
     for (size_t ai = 0; ai < n_active + S.was_active.size(); ++ai) {
         const bool home = ai < n_active;      // (a slot that left the set: as far as can be)
-        const uint32_t slot = ai < n_active ? S.active[ai] : S.was_active[ai - n_active];
+        const size_t index = home ? (first+ai)%n_active : 0;
+        const uint32_t slot = home ? S.active[index] : S.was_active[ai - n_active];
         PackageStreamState::Pkg& P = S.pkgs[slot];
         if (P.serial != serial) PackageStreamState::frame(P);       // (the chart changed: placed again)
         const glm::vec3 pe = P.to_home(eye);                        // (the eye in the package's own terms: home coordinates near it)
@@ -1160,6 +1167,7 @@ void VulkanEngine::pkg_stream_poll() {
                     T.items = T.job.get();
                     if (T.items.empty()) { log::warnf("[packages] %s: %s holds no model", pk.id.c_str(), M.file.c_str()); T.warned = true; T.stage = Stage::Out; return false; }
                     T.next = 0; T.building.clear(); T.tris = 0;
+                    T.building.reserve(T.items.size());
                     T.stage = Stage::Building;
                 }
                 return false;
@@ -1170,12 +1178,22 @@ void VulkanEngine::pkg_stream_poll() {
                     if (T.blast) { blast_solids::remove(0x100 + P.slot * 16 + int(si)); T.blast = false; }
                     return false;
                 }
-                const FrameBudget fb(2.0);                 // (6 parts a frame, and no more than 2 ms of them - the first always: engine/frame_budget.h)
+                if (upload_ms<=0.) {
+                    if (!deferred && home) { S.upload_start=index; deferred=true; }
+                    return false;
+                }
+                const FrameBudget fb(upload_ms);
                 // (this frame's parts - each an upload and a ray-tracing build - in ONE submit, as the home places' and the roadside's: mesh.h GpuAsyncBatch)
                 static const bool no_batch = std::getenv("VIBE_PKG_NO_BATCH") != nullptr;      // VIBE_PKG_NO_BATCH=1: a streamed place package's parts one submit per upload and per build, as before 2026-12-10 (to compare)
                 std::optional<GpuAsyncBatch> upload_batch;
                 if (!no_batch) upload_batch.emplace(device_, graphics_queue_, graphics_queue_family_);
-                for (int k = 0; k < 6 && T.next < T.items.size() && (k == 0 || !fb.spent()); ++k, ++T.next) {
+                // Collect a bounded group so the BLAS builder can share a
+                // scratch allocation and record the builds in one call.
+                constexpr int batch_limit=6;
+                const size_t first_part=T.building.size();
+                std::vector<CastleMeshGpu> batch;
+                batch.reserve(batch_limit);
+                for (int k = 0; k < batch_limit && T.next < T.items.size() && (k == 0 || !fb.spent()); ++k, ++T.next) {
                     PItem& it = T.items[T.next];
                     if (it.mesh.idx.empty()) continue;
                     if (it.mt && it.mt->blast) {              // (a building's shell: what stops a falling bomb - engine/blast_solids.h)
@@ -1184,10 +1202,8 @@ void VulkanEngine::pkg_stream_poll() {
                         blast_solids::add(0x100 + P.slot * 16 + int(si), c.data(), c.size()); T.blast = true;
                     }
                     if (it.has_lods) stash_mesh_lods(reinterpret_cast<const Vertex*>(it.mesh.verts.data()), it.mesh.verts.size(), it.mesh.idx.data(), it.mesh.idx.size(), std::move(it.lods));
-                    std::vector<CastleMeshGpu> one;
-                    one.push_back(make_mesh_part(it.mesh));
-                    if (it.design < 0 && it.car < 0) PackageStreamState::place_part(one[0], P.X, P.X, it.mesh.bmin, it.mesh.bmax);      // (a design's and a car kind's parts are templates: their copies are placed)
-                    build_mesh_part_blas(one);
+                    auto& gpu=batch.emplace_back(make_mesh_part(it.mesh));
+                    if (it.design < 0 && it.car < 0) PackageStreamState::place_part(gpu, P.X, P.X, it.mesh.bmin, it.mesh.bmax);      // (a design's and a car kind's parts are templates: their copies are placed)
                     uint32_t mask = 0;
                     if (it.merged) mask = 1u << 16;
                     else if (it.design >= 0) mask = 0;                // (a design's part is drawn through its plots' copies only)
@@ -1203,7 +1219,7 @@ void VulkanEngine::pkg_stream_poll() {
                     }
                     if (it.glass) T.glass_wait.push_back({ T.building.size(), std::move(it.glass) });
                     if (it.car < 0 && near_file(si)) light_static_from_mesh(it.mesh, it.mat, glm::vec3(0.0f), P.slot);      // (a lit window's, a sign's, a glazing's light at night, kept in the model's own terms and carried by the package's frame: render/lights.cpp)
-                    T.building.push_back({ one[0], mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(one[0].emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
+                    T.building.push_back({ {}, mask, it.car, it.mat == "s_paint", it.night >= 0 ? it.night : it.mt ? it.mt->night : 0, glm::vec3(gpu.emissive), it.night >= 0 ? it.night_v : it.mt ? it.mt->night_v : glm::vec3(0.0f) });
                     if (pk.id == "harbor" && M.name == "main") {
                         auto& rig = T.building.back().rig;
                         using Rig = harbor_crane::Part;
@@ -1215,19 +1231,26 @@ void VulkanEngine::pkg_stream_poll() {
                         if (it.set == "trolley") rig = harbor_crane::Part::Trolley;
                         if (it.set == "hoist") rig = harbor_crane::Part::Hoist;
                         if (it.set == "freight") rig = harbor_crane::Part::Freight;
-                        T.building.back().g.articulated = rig != harbor_crane::Part::Fixed;
+                        gpu.articulated = rig != harbor_crane::Part::Fixed;
                     }
                     if (it.design >= 0) { auto& B = T.building.back(); B.design = it.design; B.mirror = it.mirror; B.role = it.role; B.mat = it.mat;
-                        B.g.residential_shell = it.role==kShell || it.role==kPlain;
+                        gpu.residential_shell = it.role==kShell || it.role==kPlain;
                         if (it.role==kRooms && it.set.starts_with("unit")) {
                             const int u=std::atoi(it.set.c_str()+4);
-                            if (u>=1 && u<=10) B.g.apartment_bit=1u<<(u-1);
+                            if (u>=1 && u<=10) gpu.apartment_bit=1u<<(u-1);
                         }
                     }
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
                 }
+                if (!batch.empty()) {
+                    build_mesh_part_blas(batch);
+                    for (size_t j=0;j<batch.size();++j)
+                        T.building[first_part+j].g=std::move(batch[j]);
+                }
+                upload_batch.reset();
+                upload_ms-=fb.used_ms();
                 if (T.next < T.items.size()) return false;
                 T.parts = std::move(T.building); T.building.clear(); T.items.clear(); T.items.shrink_to_fit();
                 for (auto& gw : T.glass_wait) if (gw.first < T.parts.size() && glass_adopt_package(&T.parts[gw.first].g, gw.second.get(), P.base) >= 0) T.glass.push_back(&T.parts[gw.first].g);
@@ -1278,12 +1301,27 @@ void VulkanEngine::pkg_stream_poll() {
                 }
             }
             changed |= ch;
+            if (ch) P.night=-1.f; // Only a new stream introduces unlit parts.
             if (ch && M.kind != place_package::Stream::kFile) {
                 // THE PLOTS' COPIES of their design's parts, made when the designs (or their rooms) came in or went:
                 // per plot a run per role, each copy with the plot's matrix, its colour set, its lit windows.
                 const bool rooms = M.kind == place_package::Stream::kDesignRooms, in = P.streams[si].stage == Stage::In;
                 std::vector<PackageStreamState::Inst>& to = rooms ? P.room_insts : P.insts;
                 to.clear();
+                // Bucket templates once by design, orientation and role. A
+                // walk-up has hundreds of material groups per orientation.
+                using Parts=std::vector<const PackageStreamState::Part*>;
+                std::vector<std::array<Parts,kRoles>> by_design(pk.designs.size()*2);
+                if (in) {
+                    for (const auto& pr:P.streams[si].parts) {
+                        if (pr.design<0 || pr.role<0) continue; // merged skyline
+                        by_design[2*pr.design+pr.mirror][pr.role].push_back(&pr);
+                    }
+                    size_t copies=0;
+                    for (const auto& q:pk.plots)
+                        for (const auto& group:by_design[2*q.design+int(q.mirror)]) copies+=group.size();
+                    to.reserve(copies);
+                }
                 for (size_t pi = 0; pi < P.plots.size(); ++pi) {
                     PackageStreamState::PlotSt& Q = P.plots[pi];
                     const place_package::Plot& q = pk.plots[pi];
@@ -1291,9 +1329,9 @@ void VulkanEngine::pkg_stream_poll() {
                     if (!rooms) { Q.level = Q.previous = -1; Q.props = false; }
                     for (int role = rooms ? kRooms : kShell; role <= (rooms ? kRooms : kBox); ++role) {
                         Q.first[role] = uint32_t(to.size());
-                        if (in) for (const auto& pr : P.streams[si].parts) {
-                            if (pr.role != role || pr.design != q.design || pr.mirror != (q.mirror ? 1 : 0)) continue;
-                            PackageStreamState::Inst I;
+                        if (in) for (const auto* part:by_design[2*q.design+int(q.mirror)][role]) {
+                            const auto& pr=*part;
+                            auto& I=to.emplace_back();
                             I.g = pr.g;
                             const glm::vec3 c0 = q.at + plots::turned(pr.g.bmin, q.turns), c1 = q.at + plots::turned(pr.g.bmax, q.turns);
                             I.lx = LX; I.lmin = glm::min(c0, c1); I.lmax = glm::max(c0, c1);
@@ -1304,7 +1342,6 @@ void VulkanEngine::pkg_stream_poll() {
                                 if (plots::window_lit(int(pi), group)) { I.night = Material::kWindow; I.night_v = plots::window_colour(plots::window_tone(int(pi), group)) * pr.night_v.y; }
                             }
                             else if (pr.glow == Material::kRoom) { I.night = Material::kRoom; I.own = pr.own; I.night_v = pr.night_v * (plots::home(int(pi)) ? 1.0f : plots::kAwayRoomLight); }
-                            to.push_back(I);
                         }
                         Q.count[role] = uint32_t(to.size()) - Q.first[role];
                     }
@@ -1417,7 +1454,6 @@ void VulkanEngine::pkg_stream_poll() {
         }
         if (changed) {
             ++hw_gen_;
-            P.night = -1.0f;
             P.now.clear();
             if (drawn >= 0) {
                 const uint32_t want = (1u << drawn) | (det << 8) | (pk.levels[size_t(drawn)].merged ? 1u << 16 : 0u);

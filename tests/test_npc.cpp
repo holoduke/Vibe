@@ -2639,7 +2639,9 @@ TEST_CASE("town: a conversation binds the resident, never just the recycled slot
     using I=npc::town::Interaction;
     for (const auto v:w.state()) {
         const int id=int(v.civic.resident);
-        if (!id || w.contact(v.id,id).person.name.empty() || v.pose==npc::Pose::Sit) continue;
+        // Only the mall has OpenFloor enabled. Station visitors near the
+        // origin use the sparse road graph and cannot walk this arbitrary path.
+        if (v.pos.x<800 || !id || w.contact(v.id,id).person.name.empty() || v.pose==npc::Pose::Sit) continue;
         w.local_player(v.pos+glm::vec3(0,0,1),false,false);
         REQUIRE(w.hold(v.id,true,v.pos+glm::vec3(0,1,1)));
         REQUIRE_FALSE(w.interact(v.id,id+1,I::Hello));
@@ -2832,4 +2834,102 @@ TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][hou
     }
     CHECK(walking);
     CHECK(dogs);
+}
+
+TEST_CASE("town: inline sites do not shift housing or site navigation indices","[town][housing]") {
+    npc::World w;
+    w.configure_town("",{},0);
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    w.populate(7);
+    REQUIRE(w.town_stats().dwellings==632);
+    REQUIRE(w.town_stats().population==1300);
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.populate(7);
+    CHECK(w.town_stats().dwellings==npc::town::kFlats);
+}
+
+TEST_CASE("town: joining another host flushes local progress once","[town][save]") {
+    namespace fs=std::filesystem;
+    const auto path=fs::temp_directory_path()/("vibe-handoff-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".town");
+    struct Cleanup {
+        fs::path file;
+        ~Cleanup(){ std::error_code ec; fs::remove(file,ec); }
+    } cleanup{path};
+    npc::World w;
+    w.configure_town(path.string(),{},1024);
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.populate(7);
+    w.set_time_of_day(14.f);
+    run(w,1.f);
+    REQUIRE(w.town_stats().meals==2048);
+    w.show({});
+    std::ifstream file(path);
+    REQUIRE(file.good());
+    npc::town::Population saved;
+    saved.init(7,1024,1);
+    REQUIRE(saved.restore(std::string(std::istreambuf_iterator<char>(file),{})));
+    CHECK(saved.history[200].life.meals==2);
+}
+
+TEST_CASE("town: a larger district does not backdate the rent of new arrivals","[town][save]") {
+    namespace fs=std::filesystem;
+    const auto path=fs::temp_directory_path()/("vibe-growth-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".town");
+    struct Cleanup {
+        fs::path file;
+        ~Cleanup(){ std::error_code ec; fs::remove(file,ec); }
+    } cleanup{path};
+    npc::town::Population old;
+    old.init(7,1225,2);
+    old.minute=120*1440+840;
+    for (int i=0;i<1225;++i) old.settle(i,old.minute);
+    std::ofstream(path)<<old.encode();
+    {
+        npc::World w;
+        w.configure_town(path.string(),{},0);
+        REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+        w.set_road(ring_road());
+        REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",glm::vec3(900,0,0)));
+        w.set_time_of_day(14);
+        w.populate(7);
+        run(w,1.f);
+        CHECK(w.town_stats().meals==0);
+    }
+    npc::town::Population after;
+    after.init(7,1300,2);
+    std::ifstream input(path);
+    REQUIRE(after.restore(std::string(std::istreambuf_iterator<char>(input),{})));
+    CHECK(after.history[1224].life.meals==old.history[1224].life.meals);
+    CHECK(after.history[1225].life.through==old.minute);
+    CHECK(after.history[1225].life.rentPaid==0);
+    CHECK(after.history[1225].cash==35);
+}
+
+TEST_CASE("town: Shoreside remains populated with all authored navigation sites","[town][housing]") {
+    npc::World w;
+    w.configure_town("",{},0);
+    const std::string root=VIBE_SOURCE_DIR "/assets/places/";
+    REQUIRE(w.load_site(root+"service_station/gasstation.nav",glm::vec3(0)));
+    w.set_road(ring_road());
+    int index=0;
+    for (auto file:{"office/office.nav","launch_site/site.nav","launch_gate/gate.nav","airfield/airfield.nav",
+                    "quarry/quarry.nav","works_depot/depot.nav","shoreside/shoreside.nav","beach/beach.nav",
+                    "power_station/station.nav","spotting/spotting.nav","mall/mall.nav","harbor/harbor.nav",
+                    "quayside/quayside.nav","hospital/people.nav","gallery/gallery.nav"}) {
+        INFO(file);
+        REQUIRE(w.add_site(root+file,glm::vec3(1000.f*++index,0,0)));
+    }
+    w.populate(20261124u);
+    w.set_eyes({glm::vec3(7000,2,-100)});
+    w.set_time_of_day(2);
+    run(w,2.f);
+    int asleep=0;
+    for (auto& v:w.state()) if (!v.hidden && std::abs(v.pos.x-7000)<100 && v.pose==npc::Pose::Sit && v.style==6) ++asleep;
+    INFO(w.agent_count());
+    REQUIRE(asleep>0);
+    CHECK(w.sane());
+    std::printf("[town] multi-site load: %d agents, %d sleeping residents\n",int(w.agent_count()),asleep);
 }

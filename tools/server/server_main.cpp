@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
         Level l; std::string why;
         if (!load_level(l, level_path)) { std::printf("%s is not a level of this version (write it again: VIBE_DUMP_LEVEL=%s with the game)\n", level_path, level_path); return 1; }
         if (!build_level(l, npcw, w, &why)) { std::printf("the level could not be built: %s (run from the game's folder)\n", why.c_str()); return 1; }
+        npcw.configure_town("",{},0); // Match the game census without writing a player save.
         npcw.populate(20261124u);          // (the game's own seed)
         course = level_road(l);
         for (const auto& s : l.sites) spots.push_back(s.second);

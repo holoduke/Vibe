@@ -106,7 +106,9 @@ struct Windows {
     std::array<uint32_t,kFlats/8> light{};
     std::array<uint8_t,kFlats> travel{};
     std::array<bool,kFlats> previous{};
-    bool enabled=false;
+    bool enabled=false, settled=false;
+    uint32_t lastSeed=0;
+    float validFrom=0, validUntil=0;
     int count=0;
     float mean=0;
     int level(int i) const { return (light[i/8]>>(4*(i%8)))&15u; }

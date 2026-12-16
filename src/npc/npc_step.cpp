@@ -211,6 +211,13 @@ void World::Impl::step_car(Agent& c, float dt) {
     c.visit = (c.cs == OnPath || c.cs == Waiting) ? c.visit + dt : 0.0f;
     // (A JAM: stood for long, nobody near to see it and nobody in it - off the road; the traffic gets another)
     if (c.cs == Cruise && !c.bus && (c.jam > kJamLeave || (space && space->blocked_for(vs_key_of(c)) > 60.0f)) && !watched(c.pos, 250.0f) && c.riders[0] < 0 && c.riders[1] < 0 && c.riders[2] < 0) { car_leaves(c, 40.0f); return; }
+    // Two departing visitors can lock nose to tail while reversing in a narrow aisle.
+    // Yield timers cannot override physical contact. Recycle only an unseen, finished visit.
+    if (c.cs == OnPath && c.leaving && c.bay >= 0 && !c.b_car && !c.bus && c.out == 0 &&
+        c.stuck > 60.0f && !watched(c.pos, 250.0f)) {
+        car_leaves(c, 40.0f);
+        return;
+    }
     switch (c.cs) {
     case Parked: c.speed = 0.0f; c.pose = Pose::Park; break;
     case Cruise: case Approach: {
@@ -453,6 +460,18 @@ void World::Impl::step_car(Agent& c, float dt) {
             if (c.stop >= 0 && stops[size_t(c.stop)].kind.back() == 'a') {
                 std::string far = stops[size_t(c.stop)].kind; far.back() = 'b';
                 for (const Place& s : stops) if (s.kind == far && s.user >= 0 && s.user != me && agents[size_t(s.user)].cs == Waiting) blocked = true;
+            }
+            // Neighbouring bays share the run-up. Let the first car clear it
+            // before backing a second car towards the first one.
+            if (c.bay >= 0 && !c.b_car && !c.legs_rev.empty() && c.legs_rev.back()) {
+                for (const Place& bay : bays) {
+                    if (bay.user < 0 || bay.user == me) continue;
+                    const Agent& other = agents[size_t(bay.user)];
+                    if (other.cs == OnPath && other.leaving && glm::distance(other.pos, c.pos) < 12.0f) {
+                        blocked = true;
+                        break;
+                    }
+                }
             }
             if (!blocked && !c.legs.empty()) { c.leaving = true; begin_leg(c); }
             else if (c.legs.empty()) { c.cs = Parked; }
