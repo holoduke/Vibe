@@ -100,14 +100,6 @@ layout(location = 3) out vec4 outGBuffer1;
 // half-res texels is the "bilateral" part of this minimum-viable upsample.
 layout(set = 0, binding = 18) uniform sampler2D u_shadow_lr;
 
-// SVGF GI denoiser raw-irradiance write target (Session 1 of
-// docs/svgf_plan.md). cube.frag stores the post-temporal/spatial
-// reservoir reuse irradiance HERE before it gets multiplied by
-// albedo, so the future denoiser passes (sessions 2-4) operate on the
-// clean lighting signal. Format MUST match the C++ image
-// (VK_FORMAT_R16G16B16A16_SFLOAT). No reader in session 1.
-layout(set = 0, binding = 19, rgba16f) uniform image2D u_svgf_gi;
-
 // SVGF temporal accumulator history (Session 2). Ping-pong pair: on
 // frame F, cube.frag reads from binding (20 + ((F+1) & 1)) and writes
 // to binding (20 + (F & 1)). Race-free under kFrameOverlap == 2 — F's

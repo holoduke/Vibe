@@ -71,14 +71,6 @@ layout(set = 0, binding = 6) uniform sampler2D u_scene_color;
 // of the shadow factor sampled at vWorldPos.xz / 2048 + 0.5. Only
 // sampled when material_id == 3 (terrain receiver).
 layout(set = 0, binding = 7) uniform sampler2D u_terrain_shadow;
-// Raw GI image cube.frag writes (material-aware multi-bounce path-trace
-// via the materials buffer + voxel marcher). Sampling it lets the
-// deferred shader use a HIGHER-QUALITY GI than its own 4-ray loop can
-// produce. The image is in VK_IMAGE_LAYOUT_GENERAL (storage layout)
-// when cube.frag runs imageStore; sampler2D reads from GENERAL are
-// permitted by the spec for STORAGE+SAMPLED images.
-layout(set = 0, binding = 8) uniform sampler2D u_svgf_gi;
-
 // GI temporal-denoise history ping-pong (AAA GI denoiser). .rgb =
 // accumulated raw GI irradiance (pre-gi_strength), .a = sample count M.
 // Frame parity picks read/write slots; the 2-frame fence overlap makes
@@ -1185,11 +1177,6 @@ void dl_main() {
     // interior gets ~50% brighter than forward. Run a short visibility
     // probe whenever N_gi > 0; gi_strength still gates the indirect-
     // light accumulation.
-    //
-    // The screen-space u_svgf_gi override is gone (it leaked other
-    // surfaces' light into walls — see below), so the inner bounce
-    // lighting now accumulates for EVERY material.
-    bool skip_gi_inner = false;
     if (N_gi > 0) {
         // Distance-LOD scaling — match cube.frag. Close pixels get the
         // full slider, far pixels collapse toward 1. Cap at 16 in the
@@ -1323,7 +1310,7 @@ void dl_main() {
             // keep their direct sun shadow + AO (those rays use bit 0).
             // (scene.lp_flags bit 32: a short screen march first - a hit takes last frame's light there)
             vec3 sm_rad;
-            if ((scene.lp_flags.x & 32) != 0 && !skip_gi_inner &&
+            if ((scene.lp_flags.x & 32) != 0 &&
                 lp_screen_march(ro, dir, clamp(cam_dist * 0.25, 1.0, 8.0),
                                 hash12(gl_FragCoord.xy + fseed + vec2(i * 13.0, 211.0)), sm_rad)) {
                 gi_indirect += sm_rad;
@@ -1336,12 +1323,12 @@ void dl_main() {
                 vec3 hit_n   = lp_hit_normal(dir);
                 vec3 lp_alb  = lp_hit_albedo(vec3(-1.0));
                 vec3 rc_rad;
-                if (!skip_gi_inner && rc_lookup(hit_pos, hit_n, rc_rad)) {
+                if (rc_lookup(hit_pos, hit_n, rc_rad)) {
                     // Radiance cache hit: real surface colour + all
                     // bounces, no shadow / second-bounce rays needed.
                     gi_indirect += rc_rad;
                     lit_hits += clamp(dot(rc_rad, vec3(0.2126, 0.7152, 0.0722)) / lit_thr, 0.0, 1.0);
-                } else if (!skip_gi_inner) {
+                } else {
                     // Sun-shadow at the hit point: one any-hit ray; if
                     // clear, hit gets sun + ambient; otherwise just
                     // ambient.
@@ -1467,12 +1454,9 @@ void dl_main() {
                 }
             } else {
                 // Miss → sky. Use sky_color tinted by direction.up so
-                // overhead rays brighten more than horizon ones. Skip
-                // the accumulation when svgf_gi will overwrite below.
-                if (!skip_gi_inner) {
-                    float up_w = clamp(dir.y, 0.0, 1.0);
-                    gi_indirect += scene.sky_color.rgb * (0.4 + 0.6 * up_w);
-                }
+                // overhead rays brighten more than horizon ones.
+                float up_w = clamp(dir.y, 0.0, 1.0);
+                gi_indirect += scene.sky_color.rgb * (0.4 + 0.6 * up_w);
                 ++sky_hits;
             }
         }
@@ -1485,18 +1469,6 @@ void dl_main() {
         // (under Ray Reconstruction the cell's value goes out as it is - it is settled already,
         //  and the denoiser blends the cells; without it the history below does that)
         bool ic_direct = ic_hit && (scene.rt_flags.x & 2) != 0;
-        // The u_svgf_gi screen-space override that used to replace the
-        // ray-loop result for non-terrain pixels is REMOVED. That image
-        // is written by cube.frag with imageStore from fragments running
-        // LATE-Z (the wall pipeline writes gl_FragDepth, so occluded
-        // fragments still execute their stores), and the deferred read
-        // happened at a plain screen UV — geometry behind a wall could
-        // stamp its irradiance into the wall's pixel and the wall then
-        // shaded with the OTHER surface's light. Users bisected this as
-        // "all walls have some degree of transparency, appears when
-        // gi_samples >= 1". The in-shader ray loop is per-pixel,
-        // image-free, and immune to write-order races.
-        //
         // ---- Temporal GI denoiser ----
         // Accumulate the raw irradiance across frames (EMA up to M=28,
         // ≈ effective 28× the per-frame ray count) with in-shader

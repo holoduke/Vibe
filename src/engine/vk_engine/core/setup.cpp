@@ -833,9 +833,7 @@ void VulkanEngine::recreate_swapchain() {
         destroy_shadow_lr();
         init_shadow_lr();
     }
-    if (svgf_->gi_image) {
-        // recreate_svgf_targets also rewrites scene_desc binding 19
-        // so it points at the new view.
+    if (svgf_->history_image[0]) {
         recreate_svgf_targets();
     }
     if (tr_->lr_color_image) {

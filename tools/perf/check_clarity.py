@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = """taa.frag taau.frag compose.frag terrain_rm_resolve.frag
+SOURCES = """taa.frag taau.frag svgf_atrous.frag deferred_lighting.frag compose.frag terrain_rm_resolve.frag
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
 lamp_shadow_dn.comp svgf_moments.frag mblur.comp clouds.comp bloom_down.frag bloom_up.frag""".split()
 
@@ -53,6 +53,27 @@ def check_bloom():
                         assert abs(old-new) < 1e-10, (width, dst, i, r, pixel)
 
 
+def check_bindings(src, output):
+    if src not in ('svgf_moments.frag', 'svgf_atrous.frag', 'cube.frag', 'deferred_lighting.frag'):
+        return
+    asm = subprocess.check_output(['spirv-dis', output], text=True)
+    sets = dict(re.findall(r'OpDecorate (\S+) DescriptorSet (\d+)', asm))
+    bindings = [int(n) for var, n in re.findall(r'OpDecorate (\S+) Binding (\d+)', asm)
+                if sets.get(var) == '0']
+    if src.startswith('svgf_'):
+        assert sorted(bindings) == [0, 1, 2, 3], (src, bindings)
+        assert 'PushConstant' in asm
+        if src == 'svgf_moments.frag':
+            assert asm.count('OpImageWrite') == 1
+            assert not re.search(r'OpDecorate \S+ Location', asm)
+        else:
+            assert 'OpImageWrite' not in asm and 'OpImageFetch' in asm
+    elif src == 'cube.frag':
+        assert not {19, 22, 23}.intersection(bindings), bindings
+    else:
+        assert 8 not in bindings, bindings
+
+
 def main():
     check_atlas()
     check_bloom()
@@ -65,6 +86,7 @@ def main():
                                 *flags, *depth, 'shaders/' + src, '-o', output],
                                cwd=ROOT, check=True)
                 subprocess.run(['spirv-val', '--target-env', 'vulkan1.3', output], check=True)
+                check_bindings(src, output)
                 count += 1
             print(name, 'OK', flush=True)
     print(f'{count} validated modules')

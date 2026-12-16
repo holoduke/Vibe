@@ -1231,13 +1231,7 @@ void VulkanEngine::recreate_shadow_lr() {
                                 shadow_lr_view_, linear_sampler_);
 }
 
-// SVGF GI denoiser — Session 1 plumbing (docs/svgf_plan.md). Allocates
-// the R16G16B16A16F storage image cube.frag writes raw per-pixel GI
-// irradiance into via imageStore. STORAGE + SAMPLED usage so later
-// sessions can also read it from the denoiser passes. Layout starts
-// UNDEFINED; vk_engine.cpp transitions to GENERAL before the main
-// color pass and leaves it there (storage images can both write and
-// sample-read in GENERAL).
+// Forward GI accumulation. Deferred lighting has its own history pair.
 void VulkanEngine::init_svgf_targets() {
     deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
     uint32_t w = std::max<uint32_t>(1u, render_extent_.width);
@@ -1260,12 +1254,9 @@ void VulkanEngine::init_svgf_targets() {
     };
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    vk_check(vmaCreateImage(allocator_, &ici, &aci,
-                            &svgf_->gi_image, &svgf_->gi_alloc, nullptr),
-             "svgf gi image");
     VkImageViewCreateInfo vci{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .pNext = nullptr, .flags = 0, .image = svgf_->gi_image,
+        .pNext = nullptr, .flags = 0, .image = VK_NULL_HANDLE,
         .viewType = VK_IMAGE_VIEW_TYPE_2D,
         .format = VK_FORMAT_R16G16B16A16_SFLOAT,
         .components = {},
@@ -1275,14 +1266,6 @@ void VulkanEngine::init_svgf_targets() {
             .baseArrayLayer = 0, .layerCount = 1,
         },
     };
-    vk_check(vkCreateImageView(device_, &vci, nullptr, &svgf_->gi_view),
-             "svgf gi view");
-
-    // History ping-pong pair (Session 2). Same format/size. Same one-
-    // time UNDEFINED→GENERAL transition. cube.frag indexes by
-    // (frame & 1) — even frames read slot 0 / write slot 1, odd frames
-    // swap. Race-free under kFrameOverlap=2 because frame F's write
-    // target was last touched by F-2 (already retired by F-1's fence).
     for (int s = 0; s < 2; ++s) {
         vk_check(vmaCreateImage(allocator_, &ici, &aci,
                                 &svgf_->history_image[s],
@@ -1295,102 +1278,14 @@ void VulkanEngine::init_svgf_targets() {
                  "svgf history view");
     }
 
-    // Variance-moments ping-pong pair (4a-deep). R32G32 SFLOAT keeps
-    // luminance + luminance^2 EMA estimates without precision loss on
-    // HDR pixels (R16F would clip the squared term well below 1, killing
-    // the variance estimate). Same render_extent + GENERAL layout +
-    // zero-clear behaviour as the irradiance history slots so the very
-    // first frame reads a sane prevMoments = (0, 0) and the EMA fully
-    // takes the fresh sample (alpha=1 path inside svgf_moments.frag).
-    // Also gets STORAGE+SAMPLED so svgf_atrous.frag can sample with
-    // texelFetch later if we ever switch to a sampler-based bind.
-    VkImageCreateInfo mici = ici;
-    mici.format = VK_FORMAT_R32G32_SFLOAT;
-    VkImageViewCreateInfo mvci = vci;
-    mvci.format = VK_FORMAT_R32G32_SFLOAT;
-    for (int s = 0; s < 2; ++s) {
-        vk_check(vmaCreateImage(allocator_, &mici, &aci,
-                                &svgf_->moments_image[s],
-                                &svgf_->moments_alloc[s], nullptr),
-                 "svgf moments image");
-        mvci.image = svgf_->moments_image[s];
-        vk_check(vkCreateImageView(device_, &mvci, nullptr,
-                                   &svgf_->moments_view[s]),
-                 "svgf moments view");
-    }
-
-    // A-trous ping-pong pair (4a-deep). Stays as a colour-attachment +
-    // sampled-image pair (no STORAGE) because svgf_atrous.frag is a
-    // standard fragment-output pipeline; descriptor uses sampler2D.
-    // Format matches svgf_->gi_image/scene_color so the 3-pass chain
-    // (scene_color -> atrous[0] -> atrous[1] -> scene_color) doesn't
-    // bottleneck on a precision drop.
-    VkImageCreateInfo atici{
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .pNext = nullptr, .flags = 0,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = scene_color_format_,
-        .extent = { w, h, 1 },
-        .mipLevels = 1, .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                 VK_IMAGE_USAGE_SAMPLED_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    VkImageViewCreateInfo atvci{
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .pNext = nullptr, .flags = 0, .image = VK_NULL_HANDLE,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = scene_color_format_,
-        .components = {},
-        .subresourceRange = {
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-            .baseMipLevel = 0, .levelCount = 1,
-            .baseArrayLayer = 0, .layerCount = 1,
-        },
-    };
-    for (int s = 0; s < 2; ++s) {
-        vk_check(vmaCreateImage(allocator_, &atici, &aci,
-                                &svgf_->atrous_image[s],
-                                &svgf_->atrous_alloc[s], nullptr),
-                 "svgf atrous image");
-        atvci.image = svgf_->atrous_image[s];
-        vk_check(vkCreateImageView(device_, &atvci, nullptr,
-                                   &svgf_->atrous_view[s]),
-                 "svgf atrous view");
-    }
-
-    // One-time transitions + ZERO CLEAR. R16G16B16A16_SFLOAT and
-    // R32G32_SFLOAT allocations can hold NaN/Inf garbage; cube.frag's
-    // first-frame imageLoad on history (or svgf_moments.frag on the
-    // prev moments slot) would pull those into mix(rgb, NaN, NaN) ->
-    // black/firefly pixels everywhere SVGF is enabled. Clear all of
-    // gi + history(2) + moments(2) to (0,0,0,0) so M-count=0 ->
-    // temporal blend takes the fresh sample only.
-    //
-    // svgf_->atrous_image entries do not need clearing; they're written
-    // before being read in the same frame (always fully overwritten by
-    // the previous a-trous pass). They do need to land in
-    // SHADER_READ_ONLY so the first atrous pass sampling its OTHER
-    // ping-pong slot doesn't read UNDEFINED.
+    // Only the forward GI history is shared by the scene descriptors.
+    // The full-screen filter allocates its own images on first use.
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, svgf_->gi_image,
-                                 VK_IMAGE_LAYOUT_UNDEFINED,
-                                 VK_IMAGE_LAYOUT_GENERAL);
         for (int s = 0; s < 2; ++s) {
             vkinit::transition_image(cb, svgf_->history_image[s],
                                      VK_IMAGE_LAYOUT_UNDEFINED,
                                      VK_IMAGE_LAYOUT_GENERAL);
-            vkinit::transition_image(cb, svgf_->moments_image[s],
-                                     VK_IMAGE_LAYOUT_UNDEFINED,
-                                     VK_IMAGE_LAYOUT_GENERAL);
-            vkinit::transition_image(cb, svgf_->atrous_image[s],
-                                     VK_IMAGE_LAYOUT_UNDEFINED,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         // Full barrier around the clears: the generic GENERAL transition
         // does not order against TRANSFER writes (sync-validation WAW).
@@ -1408,51 +1303,34 @@ void VulkanEngine::init_svgf_targets() {
             VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1
         };
         full_barrier();
-        vkCmdClearColorImage(cb, svgf_->gi_image,
-                             VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &sub);
         for (int s = 0; s < 2; ++s) {
             vkCmdClearColorImage(cb, svgf_->history_image[s],
-                                 VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &sub);
-            vkCmdClearColorImage(cb, svgf_->moments_image[s],
                                  VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &sub);
         }
         full_barrier();
     });
 
-    // Initial descriptor writes at bindings 19 / 20 / 21 / 22 / 23.
     if (scene_desc_set_) {
-        VkDescriptorImageInfo infos[5] = {
-            { VK_NULL_HANDLE, svgf_->gi_view,         VK_IMAGE_LAYOUT_GENERAL },
+        VkDescriptorImageInfo infos[] = {
             { VK_NULL_HANDLE, svgf_->history_view[0], VK_IMAGE_LAYOUT_GENERAL },
             { VK_NULL_HANDLE, svgf_->history_view[1], VK_IMAGE_LAYOUT_GENERAL },
-            { VK_NULL_HANDLE, svgf_->moments_view[0], VK_IMAGE_LAYOUT_GENERAL },
-            { VK_NULL_HANDLE, svgf_->moments_view[1], VK_IMAGE_LAYOUT_GENERAL },
         };
-        VkWriteDescriptorSet wr[5]{};
-        for (int i = 0; i < 5; ++i) {
+        VkWriteDescriptorSet wr[2]{};
+        for (uint32_t i = 0; i < 2; ++i) {
             wr[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             wr[i].dstSet = scene_desc_set_;
-            wr[i].dstBinding = static_cast<uint32_t>(19 + i);
+            wr[i].dstBinding = 20 + i;
             wr[i].descriptorCount = 1;
             wr[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             wr[i].pImageInfo = &infos[i];
         }
-        vkUpdateDescriptorSets(device_, 5, wr, 0, nullptr);
+        vkUpdateDescriptorSets(device_, 2, wr, 0, nullptr);
     }
-    log::infof("[svgf] gi + history(x2) + moments(x2) + atrous(x2) at %ux%u",
-               w, h);
 }
 
 void VulkanEngine::destroy_svgf_targets() {
-    if (svgf_->gi_view) {
-        vkDestroyImageView(device_, svgf_->gi_view, nullptr);
-        svgf_->gi_view = VK_NULL_HANDLE;
-    }
-    if (svgf_->gi_image) {
-        vmaDestroyImage(allocator_, svgf_->gi_image, svgf_->gi_alloc);
-        svgf_->gi_image = VK_NULL_HANDLE;
-        svgf_->gi_alloc = nullptr;
-    }
+    svgf_->history_valid = false;
+    svgf_->initialized = false;
     for (int s = 0; s < 2; ++s) {
         if (svgf_->history_view[s]) {
             vkDestroyImageView(device_, svgf_->history_view[s], nullptr);
@@ -1487,48 +1365,10 @@ void VulkanEngine::destroy_svgf_targets() {
     }
 }
 
-// Rewrite scene_desc bindings 19..23 to point at the (possibly newly
-// allocated) SVGF storage views. Used both by initial wire-up (via
-// init_svgf_targets's own write block) and the post-swapchain-recreate
-// path here. Belt-and-braces: init_svgf_targets already wrote these
-// once at allocation, this confirms after a destroy+realloc.
-static void rewrite_svgf_storage_bindings(VkDevice device,
-                                          VkDescriptorSet set,
-                                          VkImageView gi_view,
-                                          const VkImageView (&hist)[2],
-                                          const VkImageView (&moments)[2]) {
-    if (!set || !gi_view) return;
-    VkDescriptorImageInfo infos[5] = {
-        { VK_NULL_HANDLE, gi_view,     VK_IMAGE_LAYOUT_GENERAL },
-        { VK_NULL_HANDLE, hist[0],     VK_IMAGE_LAYOUT_GENERAL },
-        { VK_NULL_HANDLE, hist[1],     VK_IMAGE_LAYOUT_GENERAL },
-        { VK_NULL_HANDLE, moments[0],  VK_IMAGE_LAYOUT_GENERAL },
-        { VK_NULL_HANDLE, moments[1],  VK_IMAGE_LAYOUT_GENERAL },
-    };
-    VkWriteDescriptorSet w[5]{};
-    for (int i = 0; i < 5; ++i) {
-        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[i].dstSet = set;
-        w[i].dstBinding = static_cast<uint32_t>(19 + i);
-        w[i].descriptorCount = 1;
-        w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-        w[i].pImageInfo = &infos[i];
-    }
-    vkUpdateDescriptorSets(device, 5, w, 0, nullptr);
-}
-
 void VulkanEngine::recreate_svgf_targets() {
-    vkDeviceWaitIdle(device_);
+    // Swapchain recreation already waited for the device.
     destroy_svgf_targets();
     init_svgf_targets();
-    rewrite_svgf_storage_bindings(device_, scene_desc_set_,
-                                  svgf_->gi_view,
-                                  svgf_->history_view,
-                                  svgf_->moments_view);
-    // The a-trous fragment pipeline samples scene_color / depth /
-    // moments / atrous_view via its own desc sets; rewrite those too
-    // so the chained 3-pass filter follows the new image handles.
-    recreate_svgf_pass_targets();
 }
 
 void VulkanEngine::init_terrain_raymarch_compose_pipeline() {

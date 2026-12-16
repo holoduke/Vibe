@@ -124,10 +124,8 @@ void VulkanEngine::init_descriptors() {
         // + 2 voxel SSBOs (brick atlas + shape directory, bindings 24/25).
         { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 },     // (+1: the level's ground shapes, 78 - ground_shapes.cpp)     // (+1: the face shapes' output, 77 - face_morph.cpp)     // (+1: the soil's tracks' tile table, 73 - post_fx.cpp)     // (+3: the bounce-light cache's buffers for the ground pass, 69..71 - radiance_cache.cpp)
         //     // + the bone palette (33), the post-effects block (59), the ground effects block (60), the light list (65)
-        // SVGF GI denoiser storage images: 1 raw gi (binding 19) +
-        // 2 history ping-pong (bindings 20, 21) +
-        // 2 variance-moments ping-pong (bindings 22, 23 — 4a-deep).
-        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 6 },      // (+1: the water's hit from the ground pass, binding 64 - terrain_water_pass.cpp)
+        // Two forward history slots and the water hit buffer.
+        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 },
         // +1 for the heightmap shadow texture at binding 6.
         // +1 for the sun shadow map at binding 7 (sampler2DShadow).
         // +1 for the raw heightmap texture at binding 8 (R32_SFLOAT) —
@@ -314,15 +312,6 @@ void VulkanEngine::init_descriptors() {
     bindings[18].descriptorCount = 1;
     bindings[18].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    // Binding 19: SVGF GI denoiser storage image. cube.frag writes raw
-    // per-pixel GI irradiance via imageStore; sessions 2+ (in
-    // docs/svgf_plan.md) add the temporal-accumulation and à-trous
-    // passes that read it. R16G16B16A16F at render_extent_.
-    bindings[19].binding = 19;
-    bindings[19].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    bindings[19].descriptorCount = 1;
-    bindings[19].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-
     // Bindings 20 / 21: SVGF history ping-pong pair (Session 2). cube.frag
     // selects read vs write by frame parity (scene.rt_flags.w & 1) —
     // same race-free model as the ReSTIR ring buffer.
@@ -335,21 +324,7 @@ void VulkanEngine::init_descriptors() {
     bindings[21].descriptorCount = 1;
     bindings[21].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    // Bindings 22 / 23: SVGF variance-moments ping-pong pair (4a-deep).
-    // R32G32 SFLOAT per pixel: .r = EMA mean of scene luminance,
-    // .g = EMA mean of luminance^2. svgf_moments.frag reads the prev-
-    // frame slot via motion-vector reprojection and writes the new slot
-    // each frame; svgf_atrous.frag reads the freshly-written slot to
-    // compute per-pixel variance for its luminance edge-stop weight.
-    bindings[22].binding = 22;
-    bindings[22].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    bindings[22].descriptorCount = 1;
-    bindings[22].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    bindings[23].binding = 23;
-    bindings[23].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    bindings[23].descriptorCount = 1;
-    bindings[23].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-
+    // 22 and 23 retired. The optional filter owns its own descriptors.
     // Bindings 24 / 25: voxel building brick atlas + shape directory
     // (Session B). cube.frag's inline-RT shadow + GI rays DDA-march the
     // brickmap to occlude / colour-bleed. Written from init_voxel() after
@@ -469,7 +444,9 @@ void VulkanEngine::init_descriptors() {
     // rim; terrain_rm_pebbles.glsl foot_depth); 56..58 smoke and dust lit and fogged from the
     // froxel fog volume (shaders/fx_fog.glsl): the integrated volume, the two injected ones;
     // 59 the post-effects block.
-    std::vector<VkDescriptorSetLayoutBinding> all_bindings(bindings, bindings + std::size(bindings));
+    std::vector<VkDescriptorSetLayoutBinding> all_bindings;
+    for (const auto& binding : bindings)
+        if (binding.descriptorCount) all_bindings.push_back(binding);
     for (uint32_t b = 55; b <= 59; ++b) {
         VkDescriptorSetLayoutBinding x{};
         x.binding = b;

@@ -442,7 +442,7 @@ private:
     // Two frames overlap on the GPU: while frame N-1 still executes, the CPU
     // records frame N. Anything the CPU writes per frame must therefore not
     // be memory the in-flight frame reads:
-    //   * small per-frame buffers (scene / TAA / TAAU / SVGF / voxel UBOs,
+    //   * small per-frame buffers (scene / TAA / TAAU / voxel UBOs,
     //     TLAS materials + prev transforms) go through upload_ring_: the
     //     CPU writes a per-slot host staging copy, and flush_frame_uploads()
     //     copies everything into the real buffers at the start of the
@@ -475,7 +475,6 @@ private:
     // Per-pass UBOs whose contents are known at frame start (written before
     // the flush so no copy lands mid-frame).
     void write_pass_ubos();
-    void write_svgf_ubos();
     void wait_gpu_frames_idle();   // all submitted graphics frames finished
     VkSemaphore gfx_timeline_ = VK_NULL_HANDLE;   // signaled by every graphics frame submit
     uint64_t    gfx_timeline_value_ = 0;          // last value signaled
@@ -762,8 +761,8 @@ private:
 
     void init_svgf_passes();
     void destroy_svgf_passes();
-    void recreate_svgf_pass_targets();
-    void render_svgf(VkCommandBuffer cmd, uint32_t frame_parity);
+    void prepare_svgf_filter();
+    void render_svgf(VkCommandBuffer cmd);
 
 
     void init_terrain_raymarch_lowres();
@@ -3991,8 +3990,7 @@ private:
     // [-1, 1] NDC-half-space). Allocated at swapchain res, recreated on
     // resize alongside scene_color. Sentinel value (0, 0) means "no motion
     // info available" — the TAA shader's existing depth-reconstruct path is
-    // used as a fallback. Currently allocated but not yet written by
-    // cube.frag — see 4a-svgf-finalize task for the remaining shader work.
+    // used as a fallback.
     VkImage      motion_vec_image_ = VK_NULL_HANDLE;
     VmaAllocation motion_vec_alloc_ = nullptr;
     VkImageView  motion_vec_view_ = VK_NULL_HANDLE;

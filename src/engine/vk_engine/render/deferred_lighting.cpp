@@ -52,13 +52,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
     // depth + sun_shadow. Six bindings, all fragment-stage. Reuses the
     // same binding numbers the shader declares.
     {
-        // Bindings 0..8. Binding 8 is u_svgf_gi — cube.frag's raw GI
-        // output (pre-denoise). Sampling it lets the deferred shader
-        // reuse cube.frag's material-aware multi-bounce GI instead of
-        // its own 4-ray approximation, closing most of the remaining
-        // SAD gap on indoor / shadow-side surfaces. Image is in GENERAL
-        // layout when cube.frag writes via imageStore — sampler2D reads
-        // are allowed from GENERAL.
+        // Binding 8 retired. The deferred shader computes its own GI.
         VkDescriptorSetLayoutBinding b[52]{};
         b[0].binding = 0;
         b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -68,7 +62,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         b[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         b[1].descriptorCount = 1;
         b[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        for (int i = 2; i < 9; ++i) {
+        for (int i = 2; i < 8; ++i) {
             b[i].binding = i;
             b[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             b[i].descriptorCount = 1;
@@ -150,10 +144,11 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         // 49..51: the glossy reflection filter (refl_denoise.cpp): the lighting pass's record, the two histories
         for (int i = 49; i < 52; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
         for (auto& e : b) e.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
+        b[8] = b[51]; // pack the last entry into the unused slot, preserving shader binding numbers
         VkDescriptorSetLayoutCreateInfo dlci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 52, .pBindings = b,
+            .bindingCount = 51, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
                                               &deferred_lighting_desc_layout_),
@@ -332,15 +327,6 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                                    : gbuffer1_view_;
         VkDescriptorImageInfo ts_ii{ linear_sampler_, terr_v,
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        // SVGF GI image — cube.frag writes raw GI via imageStore in
-        // VK_IMAGE_LAYOUT_GENERAL. Sampling a GENERAL-layout image as
-        // sampler2D is permitted by the spec when the image was created
-        // with both STORAGE and SAMPLED usage bits, which init_svgf_targets
-        // does (setup.cpp ~1498). Falls back to gbuffer1 view if missing
-        // so the descriptor stays valid for early-init crashes.
-        VkImageView svgf_v = svgf_->gi_view ? svgf_->gi_view : gbuffer1_view_;
-        VkDescriptorImageInfo svgf_ii{ linear_sampler_, svgf_v,
-                                       VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo gih0_ii{ VK_NULL_HANDLE,
                                        deferred_gi_hist_view_[0],
                                        VK_IMAGE_LAYOUT_GENERAL };
@@ -355,7 +341,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         VkDescriptorImageInfo gif1_ii{ VK_NULL_HANDLE,
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
-        VkWriteDescriptorSet w[32]{};
+        VkWriteDescriptorSet w[31]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         w[0].dstSet = deferred_lighting_desc_set_; w[0].dstBinding = 0;
         w[0].descriptorCount = 1;
@@ -366,7 +352,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         w[1].dstSet = deferred_lighting_desc_set_; w[1].dstBinding = 1;
         w[1].descriptorCount = 1;
         w[1].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-        for (int i = 2; i < 9; ++i) {
+        for (int i = 2; i < 8; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[i].dstSet = deferred_lighting_desc_set_; w[i].dstBinding = i;
             w[i].descriptorCount = 1;
@@ -378,7 +364,6 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         w[5].pImageInfo = &ss_ii;
         w[6].pImageInfo = &sc_ii;
         w[7].pImageInfo = &ts_ii;
-        w[8].pImageInfo = &svgf_ii;
         for (int i = 9; i < 11; ++i) {
             w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             w[i].dstSet = deferred_lighting_desc_set_; w[i].dstBinding = i;
@@ -470,7 +455,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         //  storage image until the terrain passes exist: the shader checks a frame stamp before using it)
         VkImageView hitv = terrain_hit_view();
         VkDescriptorImageInfo hit_ii{ VK_NULL_HANDLE, hitv ? hitv : deferred_gi_hist_view_[0], VK_IMAGE_LAYOUT_GENERAL };
-        w[31] = w[9]; w[31].dstBinding = 32; w[31].pImageInfo = &hit_ii;
+        w[8] = w[9]; w[8].dstBinding = 32; w[8].pImageInfo = &hit_ii;
         VkDescriptorBufferInfo rc_bi[3];
         for (int i = 0; i < 3; ++i) {
             rc_bi[i] = { rc_buf_[i], 0, VK_WHOLE_SIZE };
@@ -484,7 +469,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         // Only when a bound handle changed (resize, TLAS rebuild, aux re-bake):
         // 19 descriptor writes every frame were pure CPU overhead.
         uint64_t sig = 1469598103934665603ull;
-        for (int i = 0; i < 32; ++i) {
+        for (int i = 0; i < 31; ++i) {
             uint64_t h = w[i].pImageInfo ? uint64_t(reinterpret_cast<uintptr_t>(w[i].pImageInfo->imageView)) ^
                                            (uint64_t(reinterpret_cast<uintptr_t>(w[i].pImageInfo->sampler)) << 1)
                        : w[i].pBufferInfo ? uint64_t(reinterpret_cast<uintptr_t>(w[i].pBufferInfo->buffer))
@@ -531,7 +516,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         }
         if (sig != deferred_desc_sig_) {
             wait_gpu_frames_idle();   // the in-flight frame may still use the set
-            vkUpdateDescriptorSets(device_, 32, w, 0, nullptr);
+            vkUpdateDescriptorSets(device_, 31, w, 0, nullptr);
             vkUpdateDescriptorSets(device_, 12, lw, 0, nullptr);
             vkUpdateDescriptorSets(device_, 7, dw, 0, nullptr);
             deferred_desc_sig_ = sig;

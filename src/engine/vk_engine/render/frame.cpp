@@ -130,6 +130,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     { CPU_SCOPE("frame-prep");
     begin_frame_uploads();
     post_fx_prepare();   // (post_fx.cpp: resize, enclosure rays - before anything binds its sets)
+    prepare_svgf_filter();
     terrain_water_pass_prepare();   // (terrain_water_pass.cpp: the water hit picture's size)
     water_grid_prepare(); }   // (water_grid.cpp: the sea grid's depth picture size, this frame's on / off - before anything binds the scene set)
     hitch_draw_[0] = dz_mark();
@@ -1081,8 +1082,6 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     };
 
     // ---------- Pass 1: scene → scene_color_image_ + motion_vec_image_ ----------
-    // (svgf_->gi_image is in GENERAL — transitioned once at init via
-    // one_time_submit in init_svgf_targets, survives recreate cleanly.)
     vkCmdBeginRendering(frame.command_buffer, &rendering);
     // When LR upscaling is active, run the compose first so the
     // upscaled raymarch terrain populates scene_color/motion/depth
@@ -1166,8 +1165,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         };
         vkinit::transition_images_batch(frame.command_buffer, kPostWorld, 5);
-        // cube.frag imageStore()s the raw GI (svgf_->gi_image, GENERAL) that
-        // deferred_lighting samples next: make those writes visible.
+        // Publish world-pass storage writes to subsequent lighting passes.
         {
             VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,
                                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
@@ -1198,43 +1196,25 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     prof_mark(frame.command_buffer, "deferred_lighting");
     dispatch_radiance_cache(frame.command_buffer);
     prof_mark(frame.command_buffer, "rcache");
-    // When the toggle is on, blit the deferred output back into
-    // scene_color so the downstream chain (SVGF, TAA, FSR3, compose)
-    // sees the deferred result without descriptor surgery. scene_color
-    // is currently in SHADER_READ_ONLY (post-world transition); the
-    // blit needs it in TRANSFER_DST, then back to SHADER_READ_ONLY.
-    if (deferred_lighting_active_) {
+    // Only copy a staging image produced by this frame's lighting pass.
+    if (deferred_lighting_active_ && deferred_lighting_pipeline_) {
         vkinit::transition_image(frame.command_buffer, scene_color_image_,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkImageBlit blit{};
-        blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        blit.srcOffsets[1] = { (int32_t)render_extent_.width,
-                                (int32_t)render_extent_.height, 1 };
-        blit.dstOffsets[1] = { (int32_t)render_extent_.width,
-                                (int32_t)render_extent_.height, 1 };
-        vkCmdBlitImage(frame.command_buffer,
-                        staging_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                        scene_color_image_,   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        1, &blit, VK_FILTER_NEAREST);
+        // Both images have scene_color_format_ and render_extent_. Preserve
+        // all four components verbatim, without a filtered image operation.
+        VkImageCopy copy{};
+        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.extent = {render_extent_.width, render_extent_.height, 1};
+        vkCmdCopyImage(frame.command_buffer,
+                       staging_color_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       scene_color_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
         vkinit::transition_image(frame.command_buffer, scene_color_image_,
                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        render_skin_blur(frame.command_buffer);
     }
-    // Light under the skin of whoever is near (skin_blur.cpp): two passes over the skin's pixels.
-    if (deferred_lighting_active_) render_skin_blur(frame.command_buffer);
 
-    // ---------- Pass 1.5: SVGF deep denoise (4a-deep) ----------
-    // Updates the per-pixel luminance moments (binding 22/23) by
-    // reprojecting last frame's moments through motion_vec, then runs
-    // a 3-pass a-trous filter with edge-stop weights derived from the
-    // resulting per-pixel variance plus depth + normal-from-depth. The
-    // final pass writes its filtered colour BACK into scene_color,
-    // so TAA (below) sees a denoised input and its own single-pass
-    // a-trous compounds rather than competes. No-op when
-    // rt_.svgf_enabled is false (per-frame branch -- pipelines stand
-    // up unconditionally so the toggle is allocation-free).
     prof_mark(frame.command_buffer, "deferred_blit");
     // FX: explosions (volumetric), contrails, laser beams - blended into
     // the lit HDR scene before SVGF/TAA/bloom.
@@ -1244,7 +1224,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     { CPU_SCOPE("+render-fx"); render_fx(frame.command_buffer); }
     smoke_volume_motion(frame.command_buffer);      // (the smoke volume's own motion vectors where it covers the picture: smoke_volume.cpp)
     prof_mark(frame.command_buffer, "fx");
-    { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer, static_cast<uint32_t>(frame_number_)); }
+    { CPU_SCOPE("+rec-svgf"); render_svgf(frame.command_buffer); }
     prof_mark(frame.command_buffer, "svgf");
     // TAA consumes scene colour here. SDK upscalers consume it after sky fill.
     // Draw the current cloud layer once, before the selected consumer.
@@ -1899,7 +1879,7 @@ void VulkanEngine::record_compose_and_ui(FrameData& frame, uint32_t img_index) {
 }
 
 
-// Per-pass UBOs (TAA, TAAU, SVGF, voxel camera): their inputs are all known
+// Per-pass UBOs (TAA, TAAU, voxel camera): their inputs are all known
 // at frame start, so they are staged here, before flush_frame_uploads().
 void VulkanEngine::write_pass_ubos() {
     if (!compose_->external() || bloom_active()) {
@@ -1927,7 +1907,7 @@ void VulkanEngine::write_pass_ubos() {
         // only (history blend + variance clip). When SVGF is off,
         // taa_spatial_strength keeps its slider value -- the existing
         // single-pass a-trous covers the spatial reconstruction.
-        const float spatial = rt_.svgf_enabled ? 0.0f
+        const float spatial = (rt_.svgf_enabled && svgf_->initialized) ? 0.0f
                                                : rt_.taa_spatial_strength;
         u.params = glm::vec4(rt_.taa_history_blend,
                              0.05f,
@@ -1956,7 +1936,6 @@ void VulkanEngine::write_pass_ubos() {
         vmaGetAllocationInfo(allocator_, taau_->ubo_alloc, &ai);
         upload(taau_->ubo_buffer, 0, &u, sizeof(u), ai.pMappedData);
     }
-    write_svgf_ubos();
     update_voxel_camera_ubo();
 }
 } // namespace vibe

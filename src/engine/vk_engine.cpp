@@ -156,7 +156,7 @@ VulkanEngine::VulkanEngine()
 
 bool VulkanEngine::deferred_owns_lighting() const {
         return deferred_lighting_active_ && deferred_lighting_pipeline_ &&
-               !rt_.svgf_enabled && !rt_.gi_restir_enabled;
+               !rt_.gi_restir_enabled; // SVGF filters the final colour, independent of lighting ownership.
     }
 
 float VulkanEngine::plant_max_d(int species) const {
@@ -460,9 +460,7 @@ void VulkanEngine::init() {
     init_terrain_raymarch_compose_pipeline(); tm("init_terrain_raymarch_compose_pipeline");
     init_terrain_raymarch_lowres(); tm("init_terrain_raymarch_lowres");
     init_shadow_lr(); tm("init_shadow_lr");
-    // SVGF GI denoiser storage image (Session 1 — see docs/svgf_plan.md).
-    // cube.frag writes raw irradiance to it via imageStore. No
-    // consumer in session 1 — just allocates + binds.
+    // Forward irradiance history (scene bindings 20 and 21).
     init_svgf_targets(); tm("init_svgf_targets");
     // VRS attachment is sized in LR-tile units, so it must come after
     // init_terrain_raymarch_lowres() has set tr_->lr_extent.
@@ -499,11 +497,7 @@ void VulkanEngine::init() {
     init_taau(); tm("init_taau");
     init_bloom(); tm("init_bloom");
     init_compose(); tm("init_compose");
-    // SVGF moments + 3-pass a-trous pipelines (4a-deep). Must run
-    // AFTER init_taa() (reuses linear_sampler_ + taa_->vert_module) and
-    // AFTER init_svgf_targets() (binds the moments + atrous storage
-    // image views). Toggled per-frame via rt_.svgf_enabled; pipelines
-    // stand up regardless so the toggle is a per-frame branch.
+    // Reuses the TAA vertex module. Optional images are allocated on first use.
     init_svgf_passes(); tm("init_svgf_passes");
     // Must run AFTER init_taa() — needs linear_sampler_ for the binding-18
     // descriptor write that lets cube.frag sample the half-res shadow.

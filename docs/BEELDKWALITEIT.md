@@ -90,3 +90,11 @@ python3 tools/perf/castle_winter.py --out build/beeld-gezicht --timings --views 
 ```
 
 Herhaal de rit met `VIBE_TEST_ENGINE_SMOKE=0.3`. Isoleer effecten door telkens één van `VIBE_PFX_GRAIN`, `VIBE_PFX_BLOOM`, `VIBE_PFX_FLARE` en `VIBE_PFX_AUTO_EXPOSURE` op nul te zetten. Vergelijk ook `VIBE_PFX_MOTION_BLUR` op 0, 0.25 en 0.5. Controleer bij de gezichtsproef of de camera een lopende NPC heeft gevonden. Voeg langzaam pannen en een stop toe. Vergelijk opeenvolgende beelden op ware grootte. Houd bij elke proef de bestaande [bosmetingen](FOREST_PERFORMANCE.md) en [lichtmetingen](LIGHTING_PERFORMANCE.md) als referentie. De lokale Mac kan de volledige Vulkan-route met ray queries niet meten.
+
+## Indirect licht en SVGF
+
+De forward- en deferred-paden bewaren elk hun eigen indirecte licht. De optionele SVGF-filter werkt daarna op de scènekleur. De filter behoudt de oorspronkelijke alpha voor lucht en effecten. Bij een onderbreking of resolutiewissel begint de filter met nieuwe helderheidsstatistieken.
+
+De verwijderde RGBA16F-texture scheelt 8 bytes per renderpixel. De twee RG32F- en twee RGBA16F-textures van de filter worden pas bij eerste gebruik aangemaakt. Tot die tijd is de totale besparing 40 bytes per renderpixel, circa 79 MiB op 1920×1080 en 316 MiB op 3840×2160. Dit betreft de interne renderresolutie en sluit uitlijning door de driver uit. Na uitschakelen blijven de vier textures beschikbaar tot de renderdoelen opnieuw worden aangemaakt.
+
+Controleer met `python3 tools/perf/check_clarity.py` de shadervarianten en hun bindings. Hiervoor zijn glslc, spirv-val en spirv-dis nodig. Vergelijk op de doel-GPU met dezelfde camera en resolutie de tijden van deferred_lighting, deferred_blit en svgf. Test bij een bewegende camera ook boomkruinen tegen de lucht, rook, felle lampen, aan- en uitzetten en een resolutiewissel.

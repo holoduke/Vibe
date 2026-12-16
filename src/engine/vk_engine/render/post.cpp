@@ -12,6 +12,7 @@
 #include "engine/vk_engine/state/taau.h"
 #include "engine/vk_engine/state/clouds.h"
 #include "engine/vk_engine/state/compose.h"
+#include "engine/vk_engine/state/svgf.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/state/sun_shadow.h"
@@ -185,6 +186,7 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
     if (only_if_changed && !changed) return;
     wait_gpu_frames_idle();
     if (changed) {
+        svgf_->history_valid = false;
         taa_->history_valid = false;
         taau_->history_valid = false;
         fsr2_->reset_history = true;

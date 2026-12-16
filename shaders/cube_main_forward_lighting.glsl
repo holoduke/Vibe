@@ -888,12 +888,6 @@
         // not an inline per-fragment gather.
         vec3 shade_radiance = blended;
 
-        // SVGF GI denoiser feed (Session 1). Store the unmodulated
-        // irradiance signal (pre-albedo, post-temporal-reservoir-blend)
-        // for future spatial-filter passes to denoise.
-        imageStore(u_svgf_gi, ivec2(gl_FragCoord.xy),
-                   vec4(shade_radiance, 1.0));
-
         // SVGF temporal accumulator (Session 2). When the toggle is on
         // (terrain_local_info.w), EMA-blend with the previous frame's
         // accumulated irradiance at the motion-reprojected pixel. .a
