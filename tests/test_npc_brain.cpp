@@ -1057,11 +1057,12 @@ TEST_CASE("town: cached tower lighting follows time jumps, travel and occupancy"
         if (tick==910) occupied.fill(true);
         const float h=float((tick*2)%1440)/60.f;
         const auto seed=tick<1200 ? 14u : 22u;
-        reference.settled=false;
+        reference.validUntil=0; // force every apartment through the full scan
         reference.update(h,occupied,seed);
         cached.update(h,occupied,seed);
         REQUIRE(cached.light==reference.light);
         REQUIRE(cached.travel==reference.travel);
+        REQUIRE(cached.count==reference.count);
         REQUIRE(cached.mean==reference.mean);
     }
 }
@@ -1090,4 +1091,25 @@ TEST_CASE("town: background activities agree with detailed plans throughout the 
         for (int i=0;i<p.stats.population;++i)
             REQUIRE(p.routine[i]==p.plan(i,p.sampleMinute/60.f,.8f,p.sampleCold/10.f).routine);
     }
+}
+
+TEST_CASE("town: staggered arrivals and departures finish all window fades","[town][tower]") {
+    using namespace npc::town;
+    Windows incremental, full;
+    std::array<bool,kFlats> occupied{};
+    for (int tick=0;tick<800;++tick) {
+        if (tick==1) occupied.fill(true);
+        if (tick==70) for (int i=0;i<kFlats;i+=2) occupied[i]=false;
+        if (tick==160) occupied.fill(false);
+        if (tick>200 && tick<550 && tick%7==0) occupied[tick%kFlats]=true;
+        full.validUntil=0;
+        full.update(20.f,occupied,77);
+        incremental.update(20.f,occupied,77);
+        REQUIRE(incremental.light==full.light);
+        REQUIRE(incremental.travel==full.travel);
+        REQUIRE(incremental.count==full.count);
+        REQUIRE(incremental.mean==full.mean);
+    }
+    REQUIRE(incremental.pendingCount==0);
+    REQUIRE(incremental.count==std::count(occupied.begin(),occupied.end(),true));
 }

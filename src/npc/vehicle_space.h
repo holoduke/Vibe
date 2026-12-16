@@ -181,8 +181,14 @@ public:
     void around(glm::vec2 p, float r, std::vector<const VBox*>& out) const;
 
 private:
+    // Visit in grid order. Return false to stop at the first blocker.
+    template<class Visit> bool visit_near(glm::vec2 p,float r,Visit visit) const;
     static int64_t cell(glm::vec2 p);
+    void set_siren(int slot,bool on);
+    std::vector<int> sirens_; // slots, never pointers into the growing box array
+    std::vector<size_t> cell_index_;
     void unlink(int slot);
+    void remove_slot(int slot);
     void link(int slot);
     std::vector<VBox> box_;
     std::vector<int64_t> cell_;

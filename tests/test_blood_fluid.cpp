@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 #include "engine/blood_fluid.h"
+#include "engine/blood_particles.h"
 
 using namespace vibe;
 using namespace vibe::blood_fluid;
@@ -195,4 +196,55 @@ TEST_CASE("blood fluid: a calm grid costs an eighth of the steps; a pool that st
     CHECK(stepped == 10);
     // ... and the time is not lost: it ages and dries on
     CHECK(st.grids[0].age == Approx(31.33f).margin(0.2f));
+}
+
+TEST_CASE("spray couples nearby drops without adding net momentum","[bloodfluid]") {
+    using namespace blood_particles;
+    glm::vec3 a(0,1,0),b(0,-1,0),far(3,0,1);
+    const auto va=volume(.02f,0), vb=volume(.01f,3);
+    const glm::vec3 momentum=va*a+vb*b;
+    Spray spray;
+    spray.add({0,0,0},a,va);
+    spray.add({.01f,0,0},b,vb);
+    spray.add({1,0,0},far,vb);
+    spray.solve(1.f/60);
+    CHECK(a.x>0);
+    CHECK(b.x<0);
+    CHECK(a.y<1);
+    CHECK(b.y>-1);
+    CHECK(glm::length(va*a+vb*b-momentum)<1.e-11f);
+    CHECK(far==glm::vec3(3,0,1));
+}
+
+TEST_CASE("compressed spray expands symmetrically and bounds dense bursts","[bloodfluid]") {
+    using namespace blood_particles;
+    Spray spray;
+    std::array<glm::vec3,300> velocities;
+    velocities.fill(glm::vec3(0));
+    for (size_t i=0;i<velocities.size();++i)
+        spray.add({i%2 ? .003f : -.003f,0,0},velocities[i],volume(.01f,4));
+    REQUIRE(spray.full());
+    spray.solve(.1f);
+    CHECK(velocities.front().x<0);
+    CHECK(velocities[1].x>0);
+    CHECK(velocities.back()==glm::vec3(0));
+    glm::vec3 sum(0);
+    for (auto v:velocities) {
+        REQUIRE(glm::length(v)<5.f);
+        sum+=v;
+    }
+    REQUIRE(glm::length(sum)<.001f);
+}
+
+TEST_CASE("particle flight agrees at different frame rates and hands its volume to the floor","[bloodfluid]") {
+    for (bool mist:{false,true}) {
+        glm::vec3 a(1,2,-3),b=a,x(0),y(0);
+        for (int i=0;i<30;++i) x+=blood_particles::advance(a,.012f,mist,1.f/30);
+        for (int i=0;i<120;++i) y+=blood_particles::advance(b,.012f,mist,1.f/120);
+        CHECK(glm::distance(x,y)<.0001f);
+        CHECK(glm::distance(a,b)<.0001f);
+    }
+    Grid g=make([](float,float) {return 5.f;});
+    for (unsigned ml:{0u,3u,12u}) g.add(10.f,20.f,blood_particles::volume(.02f,ml),.03f);
+    CHECK(books(g)==Approx(17.e-6).epsilon(1.e-5));
 }

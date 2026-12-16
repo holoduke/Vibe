@@ -191,3 +191,53 @@ TEST_CASE("the guard: what a caller may overlap is skipped, and whatever else is
     REQUIRE(!S.may_move(car(VSys::Works, 0, 3.0f), &who, skip_cones));
     REQUIRE(who == npc::vs_key(VSys::Traffic, 7));
 }
+
+TEST_CASE("sirens follow switches, cell moves, recycled slots and resets", "[vehicle_space]") {
+    VehicleSpace s;
+    const auto me=car(VSys::Traffic,1,100.f);
+    auto a=car(VSys::Medic,1,20.f,0.f,12.f,npc::kVsSiren);
+    auto b=car(VSys::Medic,2,70.f,0.f,18.f,npc::kVsSiren);
+    s.put(a);
+    s.put(a);
+    CHECK_FALSE(s.siren_near(a.c,120.f,a.key));
+    CHECK(s.siren_for(me)==80.f);
+    s.put(b);
+    CHECK(s.siren_for(me)==30.f);
+    b.flags=0;
+    s.put(b);
+    CHECK(s.siren_for(me)==80.f);
+    a.c.x=-500.f;
+    s.put(a);
+    CHECK_FALSE(s.siren_near(me.c,120.f));
+    s.drop(a.key);
+    s.put(car(VSys::Traffic,7,90.f));
+    CHECK_FALSE(s.siren_near(me.c,120.f));
+    b.flags=npc::kVsSiren;
+    s.put(b);
+    s.drop_system(VSys::Medic);
+    CHECK(s.siren_for(me)<0);
+    s.put(b);
+    s.clear();
+    CHECK_FALSE(s.siren_near(me.c,120.f));
+    CHECK(s.siren_for(me)<0);
+}
+
+TEST_CASE("dense vehicle cells match exhaustive queries after moves and removals", "[vehicle_space]") {
+    VehicleSpace s;
+    for (int i=0;i<200;++i) s.put(car(VSys::Traffic,i,1.f));
+    for (int i=0;i<200;i+=3) s.drop(npc::vs_key(VSys::Traffic,i));
+    for (int i=0;i<200;i+=5) s.put(car(VSys::Traffic,i,-40.f));
+    std::vector<const VBox*> found;
+    for (float r:{0.f,41.f,10000000.f}) {
+        const glm::vec2 p(1,0);
+        s.around(p,r,found);
+        std::vector<uint32_t> expected,actual;
+        for (int i=0;i<200;++i) {
+            const auto key=npc::vs_key(VSys::Traffic,i);
+            if (i%5==0 ? r>=41.f : i%3!=0) expected.push_back(key);
+        }
+        for (auto v:found) actual.push_back(v->key);
+        std::sort(actual.begin(),actual.end());
+        REQUIRE(actual==expected);
+    }
+}

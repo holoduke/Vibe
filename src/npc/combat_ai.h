@@ -7,8 +7,8 @@
 //
 //   IDLE        at his post / on his way: the world's own day. Sees a hostile target: TAKE COVER. Knows where he was (seen
 //               before, gunfire heard) but does not see him: CHASE.
-//   TAKE COVER  asks the engine for cover (want_cover; pick_cover scores what the nav query found) and runs there - no
-//               shot on the run. None: he fights from where he stands (FIRE in the open), and asks again after a while.
+//   TAKE COVER  asks the engine for cover and runs there. Mobile officers retain their action while moving.
+//               Without a destination, officer_motion.h supplies short validated runs during FIRE.
 //   FIRE        in cover: down (crouched behind a low cover, back behind a high one) for a while, then up - peeking - and
 //               firing in bursts, by turns. Under fire (suppress: the target's shots passing near him) he stays down
 //               longer and aims worse. Flanked (his cover no longer between them), or kCoverStay seconds in one place:
@@ -59,6 +59,7 @@ struct Sense {
     bool      covered = true;       // his cover still stands between him (crouched) and the target
     bool      heard = false;        // gunfire of the target's heard this frame ...
     glm::vec3 heard_at{0.0f};       // ... from there
+    bool mobile_officer=false;
 };
 
 // What he does this frame.
@@ -206,6 +207,7 @@ struct Brain {
             }
             if (flat(s.me, cover_at.pos) < kAtGoal || t > kMoveGiveUp) { enter(State::Fire); up = false; phase = rnd(0.3f, 0.8f); return tick_again(s, o); }
             o.move = true; o.go = cover_at.pos; o.speed = kRunV;
+            o.may_fire=s.mobile_officer && s.sees;
             break;
         case State::Fire: {
             const bool covered_here = in_cover(s.me);
@@ -214,7 +216,9 @@ struct Brain {
             if (!s.sees && unseen > kLostS && t > kLostS) { enter(State::Chase); return tick_again(s, o); }
             if (s.sees && dist > s.range * 0.95f) { enter(State::Chase); return tick_again(s, o); }
             if (covered_here && !s.covered && t > kFlankedS && since_flank > kFlankAgainS) { since_flank = 0.0f; reposition(); return tick_again(s, o); }      // (flanked - and not the moment he gets there: an officer moved every 0.4 s, 2026-12-10)
-            if (covered_here && t > kCoverStay + 4.0f * (float(rng & 255u) / 255.0f)) { reposition(); return tick_again(s, o); }
+            const float stay=s.mobile_officer ? 3.4f+float(rng&255u)/128.f :
+                               kCoverStay+4.f*(float(rng&255u)/255.f);
+            if (covered_here && t > stay) { reposition(); return tick_again(s, o); }
             if (!covered_here && t > open_s) { open_s = 5.0f; take_cover(); return tick_again(s, o); }      // (in the open: look for cover again)
             if (covered_here) {
                 phase -= dt;
@@ -231,7 +235,8 @@ struct Brain {
         case State::Chase:
             if (s.sees && dist < s.range * 0.8f) { take_cover(); return tick_again(s, o); }
             if ((!s.sees && flat(s.me, last) < 2.0f) || t > 30.0f) { enter(State::Search); search_to = s.me; return tick_again(s, o); }
-            o.move = true; o.go = last; o.speed = kRunV;      // (no shots on the run)
+            o.move = true; o.go = last; o.speed = kRunV;
+            o.may_fire=s.mobile_officer && s.sees;
             break;
         case State::Search:
             if (s.sees) { take_cover(); return tick_again(s, o); }

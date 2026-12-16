@@ -710,28 +710,54 @@ void World::Impl::step() {
     { cost::Scope cs_(cost::Crowd); crowd_threats(); crowd_tick(kStep); crowd_gather(); }      // (THE CROWD)
     cost::Scope cs_(cost::People);
     people_grid.reset();
-    for (size_t i=0;i<agents.size();++i) people_grid.move(int(i),agents[i].pos);
+    // The scheduler is fixed for this tick. Reuse its due set across the
+    // movement and separation passes, in the original slot order.
+    std::array<uint16_t,kMaxAgents> due;
+    size_t count=0;
+    for (size_t i=0;i<agents.size();++i) {
+        const Agent& a=agents[i];
+        if (a.kind==Kind::Person && brain.due(aslot[i])) due[count++]=uint16_t(i);
+        // Dormant districts have no bodies in the steering grid. A newly
+        // awake zone has already been materialised by wake_zones().
+        if (a.kind==Kind::Person && a.hidden && a.asleep) continue;
+        people_grid.move(int(i),a.pos);
+    }
     grid_ready=true;
     { cost::Scope measure(cost::Town); town_tick(); }
     crowd_pick(); ++crowd_steps;                              // (CROWD AVOIDANCE: who is in the crowd - npc_people.cpp)
     cars_now.clear();                                         // (the cars a walker on his planned way keeps an eye on: follow_plan)
     for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Car && !agents[i].hidden && agents[i].gone <= 0.0f) cars_now.push_back(uint32_t(i));
-    for (size_t i=0;i<agents.size();++i) {
+    for (size_t j=0;j<count;++j) {
+        const size_t i=due[j];
         Agent& a=agents[i];
-        if (a.regional || a.kind!=Kind::Person || !brain.due(aslot[i])) continue;
+        if (a.regional) continue;
         step_person_at(a,brain.dt(aslot[i]));
         people_grid.move(int(i),a.pos);
     }
-    // (and once more when everybody has moved: somebody who got up from a seat, or out of a
-    //  car, stands where a walker was passing - the walker steps clear)
-    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Person && brain.due(aslot[i]) && !a.hidden && a.gone <= 0.0f && a.pose == Pose::Walk && !(a.role == Commuter && (a.cm_state == 6 || a.cm_state == 7))) keep_apart(a); }      // (not those inside a bus: they would be put out of its outline)
-    grid_ready=false;
-    if (space) {                               // (the other systems' vehicles too, and then where everybody stands: npc/vehicle_space.h)
-        for (size_t i = 0; i < agents.size(); ++i) if (Agent& a = agents[i]; brain.due(aslot[i]))
-            if (a.kind == Kind::Person && !a.hidden && a.gone <= 0.0f && !a.asleep && a.pose != Pose::Sit && (a.act == 0 || a.act == uint8_t(Act::PutDown) || a.act == uint8_t(Act::PickUp)) && !(a.role == Commuter && (a.cm_state == 6 || a.cm_state == 7))) keep_out_of_vehicles(a);
-        for (const Agent& a : agents) vs_publish_person(a);
+    // A walker can meet somebody who stood up later in the same step.
+    auto aboard=[](const Agent& a) {
+        return a.role==Commuter && (a.cm_state==6 || a.cm_state==7);
+    };
+    for (size_t j=0;j<count;++j) {
+        Agent& a=agents[due[j]];
+        if (!a.hidden && a.gone<=0.f && a.pose==Pose::Walk && !aboard(a)) keep_apart(a);
     }
-    for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Person && (brain.due(aslot[i]) || (agents[i].asleep && i<ahead_set.size() && ahead_set[i]))) publish_ahead(i);      // (WALK AHEAD: npc/walk_ahead.h - where everybody stands now)
+    grid_ready=false;
+    if (space) {
+        for (size_t j=0;j<count;++j) {
+            Agent& a=agents[due[j]];
+            if (!a.hidden && a.gone<=0.f && !a.asleep && a.pose!=Pose::Sit && !aboard(a) &&
+                (!a.act || a.act==uint8_t(Act::PutDown) || a.act==uint8_t(Act::PickUp)))
+                keep_out_of_vehicles(a);
+        }
+    }
+    // Include sleeping people here to remove stale vehicle and path entries.
+    for (size_t i=0;i<agents.size();++i) {
+        const Agent& a=agents[i];
+        if (a.kind!=Kind::Person) continue;
+        if (space) vs_publish_person(a);
+        if (brain.due(aslot[i]) || (a.asleep && i<ahead_set.size() && ahead_set[i])) publish_ahead(i);
+    }
     ++steps;
 }
 

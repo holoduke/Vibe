@@ -680,6 +680,10 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     rt.local_to_model(*ctx_, pose_, model_);
     if (tuning.debug_head) dbg_.head_stage[3] = head_pitch_on_chest();      // (+ the shouldered pose)
     }
+    // Seated and authored poses bypass upper_body(). Keep the same spring
+    // running across mode changes, without replaying a hit on returning to gait.
+    if ((in.seated || (in.action_clip>=0 && in.action_clip<rt.num_clips())) && flinch_layer(in))
+        rt.local_to_model(*ctx_,pose_,model_);
     rest_layer(in);                       // (forearms on a counter in front: hold_layer.cpp)
     hold_layer(in, dt);                   // (hands on what is carried: hold_layer.cpp)
     impact_layer(in, dt);                 // (a bullet's push: below)
@@ -2047,12 +2051,19 @@ void CharacterAnimator::upper_body_rest(const CharacterAnimationInput& in) {
         rotate_in_model(rig[Role::Neck], rot_x(-0.25f * d));
         rotate_in_model(rig[Role::Head], rot_x(-0.35f * d) * glm::angleAxis(0.20f * hd.x * d, glm::vec3(0.0f, 0.0f, 1.0f)));
     }
+    flinch_layer(in);
+    face_layer(in);
+}
+
+bool CharacterAnimator::flinch_layer(const CharacterAnimationInput& in) {
+    const Rig& rig=set_.runtime->rig();
     // A hit: the torso gives the way the shot went and comes back (a look only: the controller
     // is not moved, the aim is not thrown).
     {
         const float dt = std::clamp(in.dt, 0.0f, 0.1f);
-        if (in.hit_seq != hit_seq_) {
-            hit_seq_ = in.hit_seq;
+        const bool changed=in.hit_seq!=hit_seq_;
+        hit_seq_=in.hit_seq;
+        if (changed && in.hit_power>0.f) {
             const float kHalf = 0.09f;
             const float peak = tuning.flinch * std::clamp(in.hit_power, 0.2f, 2.0f);
             const float kickv = peak * (4.0f * 0.69314718f / kHalf * 0.5f) * 2.7182818f;
@@ -2066,13 +2077,18 @@ void CharacterAnimator::upper_body_rest(const CharacterAnimationInput& in) {
         decay_spring(flinch_pitch_, flinch_pitch_v_, 0.09f, dt);
         decay_spring(flinch_roll_, flinch_roll_v_, 0.09f, dt);
         if (std::abs(flinch_pitch_) + std::abs(flinch_roll_) > 1e-4f) {
-            const float share = in.first_person ? 0.35f : 1.0f;          // (from the player's own eyes: a nudge of the arms, not a lurch)
+            // A second impulse may arrive before the first has settled.
+            // Soften the combined angle past the ordinary single-hit peak.
+            const float angle=std::sqrt(flinch_pitch_*flinch_pitch_+flinch_roll_*flinch_roll_);
+            const float limit=angle>.22f ? (.22f+.09f*std::tanh((angle-.22f)/.09f))/angle : 1.f;
+            const float share=(in.first_person ? .35f : 1.f)*limit;
             const glm::quat q = glm::angleAxis(-flinch_roll_ * share, glm::vec3(0.0f, 0.0f, 1.0f)) * rot_x(flinch_pitch_ * share);
             rotate_in_model(rig[Role::Spine1], q);
             if (!in.first_person) rotate_in_model(rig[Role::Head], glm::slerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), q, 0.6f));
+            return true;
         }
     }
-    face_layer(in);
+    return false;
 }
 
 // A BULLET'S IMPACT (2026-11-30, the owner: "more bullet effect when hitting someone, like real
@@ -2088,6 +2104,7 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
     const IAnimationRuntime& rt = *set_.runtime;
     const SkeletonDef& sk = rt.skeleton();
     const size_t nb = size_t(sk.size());
+    if (!imp_on_ && in.impact_seq==impact_seq_) return;
     if (imp_th_.size() != nb) { imp_th_.assign(nb, glm::vec3(0.0f)); imp_w_.assign(nb, glm::vec3(0.0f)); imp_on_ = false; }
     if (in.impact_seq != impact_seq_) {
         impact_seq_ = in.impact_seq;
@@ -2113,6 +2130,9 @@ void CharacterAnimator::impact_layer(const CharacterAnimationInput& in, float dt
                 const glm::vec3 J = d * (3.0f * std::min(in.impact_power, 3.0f));
                 float share = 1.0f;
                 for (int j = best, depth = 0; j >= 0 && depth < 6; j = sk.parents[size_t(j)], ++depth) {
+                    // Preserve the stance of a living character. Rotating
+                    // the pelvis after foot IK would drag both feet sideways.
+                    if (!in.impact_limp && j==rt.rig()[Role::Hips]) break;
                     const glm::vec3 r = P - glm::vec3(model_[size_t(j)][3]);
                     imp_w_[size_t(j)] += share * glm::cross(r, J) / (glm::dot(r, r) + 0.02f);
                     share *= 0.45f;

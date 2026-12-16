@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
 #include "npc/vehicle_space.h"
 #include <sstream>
@@ -2908,8 +2909,7 @@ TEST_CASE("town: a larger district does not backdate the rent of new arrivals","
     CHECK(after.history[1225].cash==35);
 }
 
-TEST_CASE("town: Shoreside remains populated with all authored navigation sites","[town][housing]") {
-    npc::World w;
+static void populate_all_sites(npc::World& w) {
     w.configure_town("",{},0);
     const std::string root=VIBE_SOURCE_DIR "/assets/places/";
     REQUIRE(w.load_site(root+"service_station/gasstation.nav",glm::vec3(0)));
@@ -2923,6 +2923,11 @@ TEST_CASE("town: Shoreside remains populated with all authored navigation sites"
         REQUIRE(w.add_site(root+file,glm::vec3(1000.f*++index,0,0)));
     }
     w.populate(20261124u);
+}
+
+TEST_CASE("town: Shoreside remains populated with all authored navigation sites","[town][housing]") {
+    npc::World w;
+    populate_all_sites(w);
     w.set_eyes({glm::vec3(7000,2,-100)});
     w.set_time_of_day(2);
     run(w,2.f);
@@ -2932,4 +2937,68 @@ TEST_CASE("town: Shoreside remains populated with all authored navigation sites"
     REQUIRE(asleep>0);
     CHECK(w.sane());
     std::printf("[town] multi-site load: %d agents, %d sleeping residents\n",int(w.agent_count()),asleep);
+}
+
+TEST_CASE("town: profile multi-site simulation ticks","[.tickbench]") {
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    populate_all_sites(w);
+    struct RestoreMeter {
+        bool enabled=npc::cost::on();
+        ~RestoreMeter() { npc::cost::enable(enabled); }
+    } meter;
+    npc::cost::enable(true);
+    for (int site:{7,11,0}) {
+        w.set_eyes({glm::vec3(site*1000.f,2,0)});
+        w.set_time_of_day(site==7 ? 8.f : site==11 ? 13.f : 19.f);
+        std::string line;
+        std::vector<uint8_t> wire;
+        uint32_t checksum=0;
+        std::vector<double> samples;
+        for (int tick=0;tick<2000;++tick) {
+            const auto start=std::chrono::steady_clock::now();
+            w.update(.1f);
+            samples.push_back(std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count());
+            npc::cost::end_frame(line,2000);
+            if (tick%10==9) {
+                w.serialize(wire);
+                for (uint8_t b:wire) checksum=31*checksum+b;
+            }
+        }
+        std::sort(samples.begin(),samples.end());
+        std::printf("site %d, %d agents, us/tick median %.1f p95 %.1f checksum %u %s\n",
+                    site,int(w.agent_count()),samples[1000],samples[1900],checksum,line.c_str());
+        REQUIRE(w.sane());
+    }
+}
+
+TEST_CASE("npc police: an officer accelerates, runs across the scene and settles at the assigned point","[npc][police][motion]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car=police_at_scene(w);
+    const int id=police_officer_out(w,car);
+    REQUIRE(id>=0);
+    const auto start=w.state()[id].pos;
+    w.set_eyes({start+glm::vec3(0,2,2)});
+    const auto destination=start+glm::vec3(5,0,0);
+    REQUIRE(w.fight(id,true,start,0.f,false,start+glm::vec3(0,0,-12)));
+    run(w,.5f);
+    REQUIRE(w.fight(id,true,destination,3.6f,false,start+glm::vec3(0,0,-12)));
+    bool running=false, slowing=false;
+    for (int i=0;i<32;++i) {
+        w.update(npc::kStep);
+        const auto& v=w.state()[id];
+        REQUIRE_FALSE(v.hidden);
+        REQUIRE(v.speed<=3.61f);
+        if (v.pose==npc::Pose::Run) running=true;
+        if (running && v.pose==npc::Pose::Walk) slowing=true;
+    }
+    CHECK(running);
+    CHECK(slowing);
+    CHECK(w.state()[id].pose==npc::Pose::Stand);
+    CHECK(glm::distance(w.state()[id].pos,destination)<.3f);
+    CHECK(w.fight(id,false));
+    CHECK(w.sane());
 }

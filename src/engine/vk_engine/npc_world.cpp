@@ -2131,6 +2131,7 @@ void VulkanEngine::npc_pose(float dt) {
             if (a.id) continue;
             a.id = near_[k].id;
             a.present = true; a.fresh_pose = true; a.unarmed = true;
+            a.hit_seq=0; a.hit_age=1e9f; a.hit_power=0.f;
             a.palette = a.palette_prev = -1; a.pose_rows.clear(); a.wounds = {}; a.wound_next = 0; a.lod = 0; a.skipped = 0; a.skip_dt = 0.0f;
             if (a.animator) a.animator->reset();
             body_of[k] = int(b);
@@ -2798,6 +2799,9 @@ void VulkanEngine::npc_pose(float dt) {
         if (beat.raised) aim_at=v.pos+glm::vec3(0,1.7f,20);
         const bool aims = aims_w || beat.raised;
         if (aims) {
+            // Keep the real velocity above for lateral and backward strides.
+            // Only turn the character frame towards the current focus.
+            s.flags|=net::kFlagAim;
             const glm::vec3 d = aim_at - (v.pos + glm::vec3(0.0f, 1.5f, 0.0f));
             const float hd = glm::length(glm::vec2(d.x, d.z));
             if (hd > 0.3f) { s.yaw = std::atan2(d.x, -d.z); s.pitch = std::atan2(d.y, hd); }
@@ -3235,7 +3239,20 @@ void VulkanEngine::npc_pose(float dt) {
             const float m = 1.25f * c.w + 1.5f;
             li.in_view = c.w > -1.5f && std::abs(c.x) < m && std::abs(c.y) < m;
         }
-        li.combat = false;
+        // Independent of ambient gestures, running and scripted clips.
+        // Transform through the drawn body, including a seated or turned pose.
+        const bool reacting=!a.die && a.hit_seq && a.hit_age<.6f;
+        in.hit_seq=in.impact_seq=a.hit_seq;
+        in.hit_power=0.f;
+        if (reacting) {
+            const glm::mat4 inv=glm::inverse(rf.model);
+            in.hit_dir=in.impact_dir=glm::mat3(inv)*a.hit_dir;
+            in.impact_point=glm::vec3(inv*glm::vec4(a.hit_pos,1.f));
+            in.hit_power=a.hit_power*(near_[k].car>=0 ? .45f : 1.f);
+            in.impact_power=in.hit_power*.65f;
+            a.hit_age+=dt;
+        }
+        li.combat = reacting;
         li.previous = a.lod;
         a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
         // (behind a wall or a hill for the last two occlusion results - chr_occl.cpp: posed twice a
@@ -3276,17 +3293,6 @@ void VulkanEngine::npc_pose(float dt) {
         if (!kNoLife && !run) {
             in.individuality = 1.0f;
             in.life_on_clip = stays;
-        // (2026-12-03, car_hits.cpp npc_bumped: touched by a car that creeps - a flinch, and the push where it touched)
-        a.hit_age += dt;
-        {
-            const float sy = std::sin(v.yaw), cy = std::cos(v.yaw);
-            auto to_model = [&](glm::vec3 w) { return glm::vec3(w.x * cy + w.z * sy, w.y, -(w.x * sy - w.z * cy)); };
-            in.hit_seq = a.hit_seq; in.impact_seq = a.hit_seq;
-            if (a.hit_seq && a.hit_age < 0.6f) {
-                in.hit_power = a.hit_power; in.hit_dir = to_model(a.hit_dir);
-                in.impact_point = to_model(a.hit_pos - v.pos); in.impact_dir = in.hit_dir; in.impact_power = a.hit_power;
-            }
-        }
             in.fidgets = (stays && !in_car) ? fidgets : 0.0f;
             in.fidget_arms = in.action_mirror ? uint8_t(((free_hands & 1) << 1) | ((free_hands & 2) >> 1)) : free_hands;
             if (layer_nm && stays && !in_car) {
@@ -3739,7 +3745,7 @@ void VulkanEngine::npc_pose(float dt) {
                 a.face_pack = face_pack_of(a.face[0], std::clamp(a.face[1] + tp->wide, -1.0f, 1.0f), a.face[2], a.face[3], a.face[4]);
             }
         } else a.face_pack = 0.0f;
-        const bool skip = a.lod == 2 && !a.fresh_pose && !a.die && a.skipped == 0 && (frame_number_ & 1u) && !a.pose_rows.empty();
+        const bool skip = a.lod == 2 && !reacting && !a.fresh_pose && !a.die && a.skipped == 0 && (frame_number_ & 1u) && !a.pose_rows.empty();
         if (skip) { a.skipped = 1; a.skip_dt = dt; }
         else { in.dt = dt + a.skip_dt; a.skipped = 0; a.skip_dt = 0.0f; if (a.lod >= 3) a.pose_rows.clear(); }
         // THE FRAME MOVED (2026-12-02; anim CharacterAnimationInput::frame_shift). The model is placed by what the

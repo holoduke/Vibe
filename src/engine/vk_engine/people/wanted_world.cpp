@@ -50,6 +50,7 @@
 #include "game/wanted.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
+#include "npc/officer_motion.h"
 #include "engine/vk_engine/people/police_voice.h"
 #include "npc/officer_duty.h"
 #include "engine/vk_engine/people/nav_simple.h"
@@ -95,6 +96,7 @@ struct ArmedOne {
     ar::Wake wake; bool called = false;                // (a busy officer: called to the fight, dropping his task - armed.h busy_officer)
     // THE FIGHT (npc/combat_ai.h): his brain, whether the fight has him (npc::World::fight), the way he follows
     npc::combat::Brain brain; bool fighting = false;
+    npc::combat::OfficerMotion motion;
     uint32_t path_req = 0; std::vector<glm::vec3> path; size_t path_i = 0; glm::vec3 path_goal{1e9f};
     bool heard = false; glm::vec3 heard_at{0.0f};      // (gunfire of a player's heard since the last frame: wanted_shot)
     float cov_t = 0.0f; bool covered = true;          // (his cover still between him and the target, looked at 4 times a second)
@@ -131,6 +133,7 @@ struct WantedState {
     double clock = 0.0;
     int shots = 0, hits = 0;
     NavSimple nav;                                        // (npc/nav_query.h for the fight: today's simple one - nav_simple.h)
+    npc::combat::OfficerRoutes routes;
     std::vector<npc::CoverPoint> covers;                  // (scratch)
     int test_stop = -1;                                   // (VIBE_TEST_GO_POLICE with stars: that unit stops at once when it is sent)
 };
@@ -509,6 +512,7 @@ void VulkanEngine::wanted_tick(float dt) {
     npc::NavQuery& Q = nav_query() ? *nav_query() : static_cast<npc::NavQuery&>(W.nav);
     std::unordered_map<uint32_t, bool>& seen_now = W.seen_now;
     seen_now.clear();
+    W.routes.begin();
     vibe::fn_part([&] {
     for (size_t i = 0; i < npc_views_.size() && i < W.armed.size(); ++i) {
         const npc::View& v = npc_views_[i];
@@ -599,6 +603,7 @@ void VulkanEngine::wanted_tick(float dt) {
         // ---- THE FIGHT (npc/combat_ai.h): where he goes, whether he may fire now
         npc::combat::Sense se;
         se.hostile = able && hostile;
+        se.mobile_officer=cop;
         se.sees = sees; se.me = v.pos; se.range = sp.range;
         if (tg) se.target = tg->eye - glm::vec3(0.0f, 1.6f, 0.0f);
         se.heard = A.heard; se.heard_at = A.heard_at; A.heard = false;
@@ -613,6 +618,9 @@ void VulkanEngine::wanted_tick(float dt) {
             Q.cover_candidates(v.pos, npc::combat::kCoverRadius, W.covers);
             // (only a cover he can see the player from when he is up: combat_ai.h pick_cover_seen - the eye over it, through a fence)
             const glm::vec3 seen_at = tg ? tg->chest : se.target + glm::vec3(0.0f, 1.2f, 0.0f);
+            if (cop) std::erase_if(W.covers,[&](const npc::CoverPoint& c) {
+                return !W.routes.available(c.pos);
+            });
             const int k = npc::combat::pick_cover_seen(W.covers, v.pos, se.target, sp.range, A.brain.flank, A.brain.avoid(),
                 [&](const npc::CoverPoint& c) { return clear_line(c.pos + glm::vec3(0.0f, 1.55f, 0.0f), seen_at); });
             A.brain.cover(k >= 0 ? &W.covers[size_t(k)] : nullptr);
@@ -620,13 +628,23 @@ void VulkanEngine::wanted_tick(float dt) {
             if (lg()) log::infof("[wanted] %s %zu: %zu cover place(s) round him, %s%s", soldier ? "soldier" : "officer", i, W.covers.size(), k >= 0 ? "takes one" : "none: fights where he stands", A.brain.flank ? " (a flank)" : "");
             od = A.brain.tick(se, 0.0f);
         }
+        if (cop) {
+            if (A.brain.has_cover) W.routes.goals.push_back(A.brain.cover_at.pos);
+            A.motion.update(od,se,A.brain.in_cover(v.pos),uint32_t(i),dt,W.routes,
+                [&](glm::vec3 from,glm::vec3 to) { return Q.raycast_walkable(from,to); },tg ? tg->id : 0u);
+        } else A.motion={};
         vibe::fn_part([&] {
         if (od.fight) {
             if (A.holding) { npc_->hold(int(i), false); A.holding = false; }
             glm::vec3 to = v.pos;
             if (od.move) {
                 // (the way: asked of the nav query when the goal moved, followed point by point; straight on meanwhile)
-                if (glm::distance(od.go, A.path_goal) > 1.5f) { A.path_req = Q.request_path(v.pos, od.go, 0.35f); A.path_goal = od.go; A.path.clear(); A.path_i = 0; }
+                // Short open-area legs were already checked for walkability.
+                if (A.motion.moving) {
+                    A.path_goal=glm::vec3(1e9f);
+                    A.path.clear();
+                    A.path_req=0;
+                } else if (glm::distance(od.go, A.path_goal) > 1.5f) { A.path_req = Q.request_path(v.pos, od.go, 0.35f); A.path_goal = od.go; A.path.clear(); A.path_i = 0; }
                 if (A.path_req && Q.path_ready(A.path_req, A.path)) { A.path_req = 0; A.path_i = A.path.size() > 1 ? 1 : 0; }
                 while (A.path_i + 1 < A.path.size() && glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(A.path[A.path_i].x, A.path[A.path_i].z)) < 0.8f) ++A.path_i;
                 to = A.path_i < A.path.size() ? A.path[A.path_i] : od.go;
@@ -643,7 +661,7 @@ void VulkanEngine::wanted_tick(float dt) {
                 // (BARRED: told to move and a second on the spot - combat_ai.h Brain::blocked: he fights from here)
                 if (glm::distance(v.pos, A.stuck_at) > 0.4f) { A.stuck_at = v.pos; A.stuck_t = 0.0f; }
                 else if ((A.stuck_t += dt) > 1.2f) {
-                    A.stuck_t = 0.0f; A.brain.blocked();
+                    A.stuck_t = 0.0f; A.brain.blocked(); A.motion.blocked();
                     if (lg()) log::infof("[wanted] %s %zu is barred on his way at (%.1f, %.1f): he fights from where he stands", soldier ? "soldier" : "officer", i, double(v.pos.x), double(v.pos.z));
                 }
             } else { A.path_goal = glm::vec3(1e9f); A.path.clear(); A.path_req = 0; A.stuck_at = glm::vec3(1e9f); A.stuck_t = 0.0f; }
@@ -670,7 +688,7 @@ void VulkanEngine::wanted_tick(float dt) {
         if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
-            if (!(A.fighting && od.move)) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }      // (running to cover: not aiming)
+            if (cop || !A.fighting || !od.move) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }
             else W.aim_until[i] = -1.0f;
             A.held = kHoldFor;
             // (out of the fight - it has nobody now -: a soldier stands and turns to him; an officer on the hunt is turned by his own step: police_chase)

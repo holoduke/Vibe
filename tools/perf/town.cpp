@@ -45,4 +45,13 @@ int main(){
     auto start=Clock::now();
     for(int i=0;i<100000;++i)w.update(20,o,42);
     printf("lights: %.3f us/tick, %d flats\n",std::chrono::duration<double,std::micro>(Clock::now()-start).count()/100000,w.count);
+    start=Clock::now();
+    uint32_t checksum=0;
+    for(int tick=0;tick<100000;++tick) {
+        if(tick%20==0) o[(tick/20)%kFlats]=!o[(tick/20)%kFlats];
+        w.update(20.f+tick/60000.f,o,42);
+        checksum=checksum*31+w.count;
+    }
+    printf("changing occupancy: %.3f us/tick, checksum %u\n",
+        std::chrono::duration<double,std::micro>(Clock::now()-start).count()/100000,checksum);
 }

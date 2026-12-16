@@ -801,6 +801,7 @@ private:
     // The aim's part of the upper body: the aim pose grid of the weapon's class and the procedural spread over spine, neck and
     // head. on_clip: over an action clip (arms_over_clip) - only as far as the aim is up, no crouch fold (the clip has its own).
     void aim_spread(const CharacterAnimationInput& in, bool on_clip);
+    bool flinch_layer(const CharacterAnimationInput& in);
     void upper_body_rest(const CharacterAnimationInput& in);      // (dying, the hit flinch, the face)
     float head_pitch_on_chest() const;      // (degrees, + up; AnimDebug::head_stage)
     // (2026-12-11) The upper body of a real aim (LaFAN1's lafan_aim_stand, cooked on this machine) under the aim, before the

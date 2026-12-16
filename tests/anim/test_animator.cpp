@@ -2412,3 +2412,74 @@ TEST_CASE("real asset: on a bar stool higher than the clip's the feet go up with
     CHECK(td1 < 22.0f);          // (the thigh near level on the seat)
     CHECK(td1 < td0 - 8.0f);
 }
+
+TEST_CASE("animator: a living contact follows the impact and settles during an action", "[anim][animator][contact]") {
+    fx::SetFixture f;
+    const auto head=size_t(f.set.runtime->rig()[Role::Head]);
+    for (int clip:{-1,0,2}) for (float side:{-1.f,1.f}) {
+        CharacterAnimator a(f.set), control(f.set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60;
+        in.action_clip=clip;
+        in.held=HeldItem::None;
+        in.ground_height=flat_ground;
+        float peak=0.f;
+        for (int i=0;i<145;++i) {
+            in.action_time=i*in.dt;
+            control.update(in);
+            auto struck=in;
+            if (i>=30) {
+                struck.hit_seq=struck.impact_seq=1;
+                struck.hit_dir=struck.impact_dir={side,0,0};
+                struck.impact_point={0,1.35f,0};
+                struck.impact_power=.65f;
+            }
+            if (i>=66) struck.hit_power=struck.impact_power=0.f;
+            a.update(struck);
+            REQUIRE(pose_is_valid(a.model()));
+            const auto displacement=glm::vec3(a.model()[head][3]-control.model()[head][3]);
+            if (i>=30 && i<48) peak=std::max(peak,side*displacement.x);
+            REQUIRE(glm::length(displacement)<.42f);
+            if (i==144) CHECK(glm::length(displacement)<.01f);
+        }
+        INFO("clip " << clip << " side " << side);
+        CHECK(peak>.035f);
+    }
+}
+
+TEST_CASE("real asset: repeated upper-body contacts settle without rotating planted feet","[anim][animator][contact]") {
+    AnimationSet set;
+    if (!load_real(set)) return;
+    const auto& rig=set.runtime->rig();
+    for (int fps:{30,60,120}) {
+        CharacterAnimator a(set),control(set);
+        CharacterAnimationInput in;
+        in.dt=1.f/fps;
+        in.held=HeldItem::None;
+        in.aiming=false;
+        in.ground_height=flat_ground;
+        float peak=0.f, feet=0.f, remaining=0.f;
+        for (int i=0;i<fps*3;++i) {
+            control.update(in);
+            auto struck=in;
+            struck.hit_seq=struck.impact_seq=unsigned(i>=fps)+unsigned(i>=fps+fps/10);
+            struck.hit_dir=struck.impact_dir={0,0,1};
+            struck.impact_point=glm::vec3(control.model()[size_t(rig[Role::Spine2])][3]);
+            struck.impact_power=.65f;
+            a.update(struck);
+            REQUIRE(pose_is_valid(a.model()));
+            auto distance=[&](Role r) {
+                const auto j=size_t(rig[r]);
+                return glm::length(glm::vec3(a.model()[j][3]-control.model()[j][3]));
+            };
+            remaining=distance(Role::Head);
+            peak=std::max(peak,remaining);
+            feet=std::max({feet,distance(Role::LeftFoot),distance(Role::RightFoot)});
+        }
+        std::printf("[contact] %d fps peak %.4f foot %.4f residual %.4f\n",fps,peak,feet,remaining);
+        CHECK(peak>.04f);
+        CHECK(peak<.35f);
+        CHECK(feet<.015f);
+        CHECK(remaining<.01f);
+    }
+}

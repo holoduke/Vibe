@@ -11,6 +11,7 @@
 #include "engine/terrain.h"
 #include "engine/highway.h"
 #include "engine/log.h"
+#include "engine/blood_particles.h"
 #include "game/collision.h"
 #include "npc/npc.h"
 #include "npc/hit_physics.h"
@@ -96,7 +97,17 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     if (gradual && !injury.fatal((id << 8) | v.look, uniformed)) {
         spawn_blood(hit, dir, false);
         for (MpAvatar& av : npc_bodies_)
-            if (av.id == id && av.present) { avatar_wound(av, hit, dir); break; }
+            if (av.id == id && av.present && !av.die) {
+                avatar_wound(av, hit, dir);
+                // One event drives both the directional flinch and the
+                // local joint response. Repeated contacts restart neither clip nor gait.
+                av.hit_pos=hit;
+                av.hit_dir=dir;
+                av.hit_power=1.f;
+                av.hit_age=0.f;
+                ++av.hit_seq;
+                break;
+            }
         npc_->threat(npc::Threat{hit, npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot});
         return;
     }
@@ -298,6 +309,18 @@ void VulkanEngine::blood_update(float dt) {
     }
     bleeders_.erase(std::remove_if(bleeders_.begin(), bleeders_.end(), [](const Bleeder& w) { return w.t > w.life; }), bleeders_.end());
 
+    // Couple only fresh liquid. Mist and dry decals never take part.
+    // Newest first keeps the work bounded even when several bursts overlap.
+    const bool fluid=blood_fluid_on();
+    if (fluid && !blood_.empty()) {
+        blood_particles::Spray spray;
+        for (auto it=blood_.rbegin();it!=blood_.rend() && !spray.full();++it) {
+            if (it->stain || it->size>.09f || it->t>.18f || it->life<=it->t) continue;
+            spray.add(it->pos,it->vel,blood_particles::volume(it->size,it->from_wound));
+        }
+        spray.solve(dt);
+    }
+
     // A splat lands: on a wall the larger ones run down; a wound's drip feeds the pool it falls in, or starts one.
     auto land = [&](Blood& d, glm::vec3 at, glm::vec3 nrm) {
         const float speed = glm::length(d.vel);
@@ -305,13 +328,16 @@ void VulkanEngine::blood_update(float dt) {
         d.in_dir = speed > 1e-3f ? d.vel / speed : glm::vec3(0.0f, -1.0f, 0.0f);
         d.vel = nrm; d.stain = true; d.t = 0.0f;
         d.life = 120.0f;
-        // BLOOD AS A FLUID (2026-12-03; blood_fluid_gpu.cpp, engine/blood_fluid.h): on a floor the larger drops of a
-        // spurt and every drip of a wound are liquid in the pool's height field there - it flows, pools and
-        // dries - instead of a stain of their own. The fine spatter stays as splats; walls as they were.
-        if (nrm.y > 0.6f && blood_fluid_on() && (d.from_wound || d.size >= 0.012f)) {
-            // (a pool is started by a wound's drip or a drop of 3 ml and more; a smaller one joins a pool that is there, else it is a splat)
-            const float ml = d.from_wound ? float(d.from_wound) : 250000.0f * d.size * d.size * d.size;
-            if (blood_fluid_add(at, ml * 1.0e-6f, std::max(d.size * 1.2f, 0.02f), d.from_wound || ml >= 3.0f)) { d.life = -1.0f; return; }
+        if (nrm.y > .6f && fluid) {
+            // Small parcels can join an existing film without creating a grid.
+            // Normal speed changes the footprint, never the incoming volume.
+            const float m3=blood_particles::volume(d.size,d.from_wound);
+            const float normalSpeed=std::max(0.f,-glm::dot(d.in_dir,nrm)*speed);
+            const float radius=std::max(.02f,d.size*(1.2f+.1f*std::min(normalSpeed,8.f)));
+            if (blood_fluid_add(at,m3,radius,d.from_wound || m3>=3.e-6f)) {
+                d.life=-1.f;
+                return;
+            }
         }
         if (d.from_wound && nrm.y > 0.6f) {
             // (into a pool within reach: it grows - its area by this drop's - and the drop is gone)
@@ -373,10 +399,7 @@ void VulkanEngine::blood_update(float dt) {
         ++flying;
         const bool mist = d.size > 0.09f;
         // gravity, and the air's drag: a force by the area, a mass by the volume - the fine droplets slow fast
-        d.vel.y -= (mist ? 2.0f : 9.8f) * dt;
-        const float drag = mist ? 5.0f : std::min(0.004f / std::max(d.size, 0.002f), 3.0f);
-        d.vel *= std::max(0.0f, 1.0f - drag * dt);
-        const glm::vec3 step = d.vel * dt;
+        const glm::vec3 step=blood_particles::advance(d.vel,d.size,mist,dt);
         const float len = glm::length(step);
         if (mist) { d.pos += step; continue; }
         if (len < 1e-6f) { ++frozen; d.pos += step; continue; }

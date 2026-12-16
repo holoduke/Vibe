@@ -8,6 +8,7 @@
 #include "game/wanted.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
+#include "npc/officer_motion.h"
 
 using namespace vibe;
 namespace wt = vibe::game::wanted;
@@ -621,4 +622,89 @@ TEST_CASE("fight: barred on the way to a cover he fights where he stands, and do
     CHECK(asked == 0);
     for (int i = 0; i < 80 && !o.want_cover; ++i) o = b.tick(sense(me, foe, true), 0.1f);      // ... later he looks again
     CHECK(o.want_cover);
+}
+
+TEST_CASE("officers: open-space runs change sides and follow the player's new position", "[fight][motion]") {
+    cb::Brain brain;
+    cb::OfficerRoutes routes;
+    cb::OfficerMotion motion;
+    glm::vec3 me(0), target(0,0,-18);
+    int left=0,right=0,advances=0,guards=0,checks=0;
+    for (int tick=0;tick<200;++tick) {
+        routes.begin();
+        if (tick==100) target=me+glm::vec3(18,0,0);
+        auto s=sense(me,target,true);
+        s.mobile_officer=true;
+        auto order=brain.tick(s,.1f);
+        if (order.want_cover) { brain.cover(nullptr); order=brain.tick(s,0.f); }
+        motion.update(order,s,false,3,.1f,routes,[&](auto,auto) { ++checks; return true; });
+        if (!order.move) continue;
+        REQUIRE(order.may_fire);
+        REQUIRE_FALSE(order.crouch);
+        REQUIRE(order.speed==cb::kRunV);
+        const auto d=glm::normalize(order.go-me);
+        me+=d*(.1f*order.speed);
+        if (tick<100) { left+=d.x<-.2f; right+=d.x>.2f; }
+        advances+=motion.mode==cb::OfficerMotion::Mode::Advance;
+        guards+=motion.mode==cb::OfficerMotion::Mode::Guard;
+    }
+    CHECK(left>5);
+    CHECK(right>5);
+    CHECK(advances>10);
+    CHECK(guards>10);
+    CHECK(checks<30);
+    auto s=sense(me,target,false);
+    auto order=brain.tick(s,.1f);
+    motion.update(order,s,false,3,.1f,routes,[](auto,auto){return true;});
+    CHECK_FALSE(motion.moving);
+    CHECK_FALSE(order.may_fire);
+}
+
+TEST_CASE("officers: respect blocked legs, reserved goals and the shared navigation budget","[fight][motion]") {
+    cb::OfficerRoutes routes;
+    routes.begin();
+    auto s=sense(glm::vec3(0),{0,0,-18},true);
+    cb::Order base;
+    base.fight=true;
+    base.st=cb::State::Fire;
+    for (unsigned i:{0u,10u}) {
+        cb::OfficerMotion m;
+        auto o=base;
+        m.update(o,s,false,i,.1f,routes,[](auto,auto){return true;});
+        REQUIRE(o.move);
+        REQUIRE_FALSE(routes.available(o.go));
+        CHECK(m.mode==(i==0 ? cb::OfficerMotion::Mode::Advance : cb::OfficerMotion::Mode::Guard));
+    }
+    REQUIRE(routes.goals.size()==2);
+    REQUIRE(glm::distance(routes.goals[0],routes.goals[1])>=1.5f);
+    int probes=0;
+    for (unsigned id=0;id<100;++id) {
+        cb::OfficerMotion m;
+        auto o=base;
+        m.update(o,s,false,id,.1f,routes,[&](auto,auto){++probes;return false;});
+        REQUIRE_FALSE(o.move);
+    }
+    CHECK(probes>0);
+    CHECK(probes<=12);
+    CHECK(routes.probes==0);
+}
+
+TEST_CASE("officers: movement preserves the game action only while the player is visible","[fight][motion]") {
+    cb::Brain b;
+    auto s=sense(glm::vec3(0),{0,0,-18},true);
+    s.mobile_officer=true;
+    REQUIRE(b.tick(s,.1f).want_cover);
+    npc::CoverPoint c;
+    c.pos={5,0,0};
+    b.cover(&c);
+    auto o=b.tick(s,.1f);
+    CHECK(o.move);
+    CHECK(o.may_fire);
+    s.sees=false;
+    o=b.tick(s,.1f);
+    CHECK_FALSE(o.may_fire);
+    s.hostile=false;
+    o=b.tick(s,.1f);
+    CHECK_FALSE(o.move);
+    CHECK_FALSE(o.fight);
 }

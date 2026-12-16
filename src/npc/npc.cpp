@@ -34,23 +34,40 @@ void World::Impl::vs_publish_person(const Agent& a) {
 
 void World::Impl::keep_out_of_vehicles(Agent& a) {
     if (!space) return;
-    std::vector<const VBox*> nb;
+    // This query runs after the traffic pass, so reuse its scratch storage.
+    auto& nb=far_nb;
     space->around(glm::vec2(a.pos.x, a.pos.z), 10.0f, nb);
+    const auto car=vs_key(VSys::Traffic, uint32_t(a.car < 0 ? 0xFFFFFF : a.car));
+    const auto bus=vs_key(VSys::Traffic, uint32_t(a.cm_bus));
+    // Both the push and fallback checks ignore people and our own vehicle.
+    // Keep traffic here: walkers still need the final overlap check.
+    std::erase_if(nb,[&](const VBox* o) {
+        return (o->flags & kVsPerson) || o->key==car || (a.cm_bus>=0 && o->key==bus);
+    });
+    if (nb.empty()) return;
     // (out of one can be into the next: two cars a metre apart, or nose to tail with a hand's breadth between - out of
     //  one by its end is into the other: after three rounds he is put out by their SIDES, past the row)
-    for (int pass = 0; pass < 6; ++pass)
-    for (const VBox* o : nb) {
-        if ((o->flags & kVsPerson) || (vs_sys(o->key) == VSys::Traffic && a.pose == Pose::Walk) || (o->key == vs_key(VSys::Traffic, uint32_t(a.car < 0 ? 0xFFFFFF : a.car))) || (a.cm_bus >= 0 && o->key == vs_key(VSys::Traffic, uint32_t(a.cm_bus))) || std::abs(o->y - a.pos.y) > kVsHeight) continue;      // (this world's cars: keep_apart does that for walkers - not for runners; his own car and the bus he boards excepted)
-        const glm::vec2 f = o->fwd(), r = o->right(), d = glm::vec2(a.pos.x, a.pos.z) - o->c;
-        const float lx = glm::dot(d, r), lz = glm::dot(d, f), hw = o->hw + 0.30f, hl = o->hl + 0.30f;      // (his half width 0.22 and a little: between two cars parked 2.8 m apart there is room for him)
-        if (std::abs(lx) >= hw || std::abs(lz) >= hl) continue;
-        const glm::vec2 out = (pass >= 3 || hw - std::abs(lx) < hl - std::abs(lz)) ? r * ((lx < 0.0f ? -1.0f : 1.0f) * (hw - std::abs(lx)))
-                                                                     : f * ((lz < 0.0f ? -1.0f : 1.0f) * (hl - std::abs(lz)));
-        a.pos.x += out.x; a.pos.z += out.y;
+    for (int pass = 0; pass < 6; ++pass) {
+        bool moved=false;
+        for (const VBox* o : nb) {
+            if ((vs_sys(o->key)==VSys::Traffic && a.pose==Pose::Walk) || std::abs(o->y-a.pos.y)>kVsHeight) continue;
+            const glm::vec2 f = o->fwd(), r = o->right(), d = glm::vec2(a.pos.x, a.pos.z) - o->c;
+            const float lx = glm::dot(d, r), lz = glm::dot(d, f), hw = o->hw + 0.30f, hl = o->hl + 0.30f;      // (his half width 0.22 and a little: between two cars parked 2.8 m apart there is room for him)
+            if (std::abs(lx) >= hw || std::abs(lz) >= hl) continue;
+            const glm::vec2 out = (pass >= 3 || hw - std::abs(lx) < hl - std::abs(lz)) ? r * ((lx < 0.0f ? -1.0f : 1.0f) * (hw - std::abs(lx)))
+                                                                         : f * ((lz < 0.0f ? -1.0f : 1.0f) * (hl - std::abs(lz)));
+            a.pos.x += out.x; a.pos.z += out.y;
+            moved=true;
+        }
+        if (!moved) break;
     }
     // (no room there - a gap between cars too narrow for him: he does not go in, he stays where he was before this step;
     //  his own ways round - the stall rule - take him on another way)
-    auto in_any = [&](glm::vec3 p) { for (const VBox* o : nb) if (!(o->flags & kVsPerson) && o->key != vs_key(VSys::Traffic, uint32_t(a.car < 0 ? 0xFFFFFF : a.car)) && !(a.cm_bus >= 0 && o->key == vs_key(VSys::Traffic, uint32_t(a.cm_bus))) && vs_gap(vs_box(0, p, a.yaw, 0.22f, 0.22f), *o) < -0.04f) return true; return false; };
+    auto in_any = [&](glm::vec3 p) {
+        const auto body=vs_box(0,p,a.yaw,0.22f,0.22f);
+        for (const VBox* o:nb) if (vs_gap(body,*o)<-0.04f) return true;
+        return false;
+    };
     const size_t i = size_t(&a - agents.data());
     if (in_any(a.pos) && i < vs_prev.size() && !in_any(vs_prev[i])) { a.pos.x = vs_prev[i].x; a.pos.z = vs_prev[i].z; a.speed = 0.0f; a.walk_v = 0.0f; }
 }
@@ -1326,8 +1343,10 @@ void World::update(float frame_dt) {
     if (w.is_replica) return;
     while (w.acc >= kStep) {
         w.acc -= kStep;
-        w.prev = w.cur;
+        // The simulation reads cur (e.g. commuter occupancy). Only rotate
+        // buffers once the step is complete, before interpolation anchors.
         w.step();
+        w.prev.swap(w.cur);
         { cost::Scope cs_(cost::Space); w.snapshot(w.cur); }
     }
 }

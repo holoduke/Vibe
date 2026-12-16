@@ -1427,7 +1427,14 @@ void World::Impl::step_person(Agent& a, float dt) {
         a.act = 0;
         if (v > 0.0f && dist > 0.25f) {
             const glm::vec2 u = d / dist;
-            const float st = std::min(v * dt, dist);
+            // Blend into an officer's run and slow down on the last strides.
+            // Report the distance actually travelled to the gait matcher.
+            float pace=v;
+            if (a.fight && a.role==Officer) {
+                const float brake=std::sqrt(2.f*9.f*std::max(0.f,dist-.18f));
+                pace=std::min({v,std::max(a.walk_v,0.f)+13.f*dt,brake});
+            }
+            const float st = std::min(pace*dt,dist);
             glm::vec3 next = a.pos + glm::vec3(u.x, 0.0f, u.y) * st;
             // (on the open land: its height, no climbing more than a step; on a floor - away from the land's height - level)
             bool ok = true;
@@ -1436,7 +1443,12 @@ void World::Impl::step_person(Agent& a, float dt) {
                 if (std::abs(g0 - a.pos.y) < 0.5f) { next.y = g1; ok = std::abs(g1 - a.pos.y) <= 1.0f + 0.4f * st; }      // (a step: as an officer's, npc/officer_scene.h kOfficerStep)
             }
             if (ok && solid && solid(next, 0.35f)) ok = false;
-            if (ok) { a.pos = next; a.pose = v > 2.2f ? Pose::Run : Pose::Walk; a.speed = a.walk_v = v; a.yaw = yaw_of(u); }
+            if (ok) {
+                a.pos=next;
+                a.speed=a.walk_v=a.fight && a.role==Officer && dt>0.f ? st/dt : v;
+                a.pose=a.speed>2.2f ? Pose::Run : Pose::Walk;
+                a.yaw=yaw_of(u);
+            }
             else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; if (!a.fight) { a.fight_back = false; a.style = a.fight_home_style; } }      // (on his way back and barred: his day goes on from here)
         } else {
             a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f;

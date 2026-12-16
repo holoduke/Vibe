@@ -106,7 +106,10 @@ struct Windows {
     std::array<uint32_t,kFlats/8> light{};
     std::array<uint8_t,kFlats> travel{};
     std::array<bool,kFlats> previous{};
-    bool enabled=false, settled=false;
+    // Pending arrivals and fades, compacted in place after each tick.
+    std::array<uint16_t,kFlats> pending{};
+    int pendingCount=0, brightness=0;
+    bool enabled=false;
     uint32_t lastSeed=0;
     float validFrom=0, validUntil=0;
     int count=0;

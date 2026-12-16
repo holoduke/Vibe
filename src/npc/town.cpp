@@ -18,14 +18,20 @@ void FrameBudget::sample(float dt,int active) {
 }
 void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t seed) {
     const float clock=hour<4.f ? hour+24.f : hour;
-    if (enabled && settled && seed==lastSeed && clock>=validFrom && clock<validUntil &&
-        occupied==previous) return;
-    settled=true;
-    lastSeed=seed;
-    validFrom=clock;
-    validUntil=28.f;
-    count=0; unsigned sum=0;
-    for (int i=0;i<kFlats;++i) {
+    const bool reuse=enabled && seed==lastSeed && clock>=validFrom &&
+                     clock<validUntil && occupied==previous;
+    if (reuse && !pendingCount) return;
+    const int n=reuse ? pendingCount : kFlats;
+    pendingCount=0;
+    if (!reuse) {
+        lastSeed=seed;
+        validFrom=clock;
+        validUntil=28.f;
+        count=brightness=0;
+    }
+    for (int j=0;j<n;++j) {
+        // At most one index is written per iteration, always at or behind j.
+        const int i=reuse ? int(pending[j]) : j;
         const auto key=hash(seed+uint32_t(i)*2654435761u);
         if (!occupied[i]) travel[i]=0;
         else if (enabled && !previous[i]) travel[i]=uint8_t(60+key%30);
@@ -39,13 +45,19 @@ void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t
         }
         const bool awake=clock>=wake && clock<bed;
         const int target=occupied[i] && !travel[i] && awake ? 10+int((key>>20)%6) : 0;
-        const int v=enabled ? std::clamp(target,level(i)-1,level(i)+1) : target;
-        if (travel[i] || v!=target) settled=false;
+        const int old=level(i);
+        const int v=enabled ? std::clamp(target,old-1,old+1) : target;
+        if (travel[i] || v!=target) pending[pendingCount++]=uint16_t(i);
+        if (reuse) {
+            if (v==old) continue;
+            count-=old>0;
+            brightness-=old;
+        }
         const unsigned shift=4*(i%8);
         light[i/8]=(light[i/8]&~(15u<<shift))|(unsigned(v)<<shift);
-        count+=v>0; sum+=v;
+        count+=v>0; brightness+=v;
     }
-    mean=float(sum)/(15.f*kFlats);
+    mean=float(brightness)/(15.f*kFlats);
     enabled=true;
 }
 
