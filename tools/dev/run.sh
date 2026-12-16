@@ -17,7 +17,7 @@ dir=build; BL=build/trshot/.buildlock; exe=""
 for a in "$@"; do case "$a" in EXE=*) exe=${a#EXE=} ;; BUILD=*) b=${a#BUILD=}; [ -n "$b" ] && { dir="build_$b"; BL="build/trshot/.buildlock_$b"; } ;; esac; done
 [ -n "$exe" ] || exe=$dir/vibe.exe
 [ -x "$exe" ] || { echo "NO EXE: $exe (bld.sh ${dir#build_} first)"; exit 1; }
-R=build/trshot/.runlock
+R=$(bash tools/dev/run_lock_path.sh) || exit 1
 until mkdir "$R" 2>/dev/null; do
   if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
   ping -n 6 127.0.0.1 > /dev/null

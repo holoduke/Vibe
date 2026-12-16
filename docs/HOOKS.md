@@ -168,6 +168,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_GRASS_POP` | `engine/veg_lod.h` | VIBE_GRASS_POP=1: GPU grass pops at the size cut / thinning as before 2026-12-05 (no fade) | Levels of detail and shader builds |
 | `VIBE_GRASS_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` | VIBE_NO_GRASS_SHADOW=1: none; VIBE_GRASS_SHADOW=1: the long tufts only, 2: the near map only. | Levels of detail and shader builds |
 | `VIBE_GRASS_SPRITES` | `engine/vk_engine/render/world_render.cpp` |  |  |
+| `VIBE_GRASS_WIND_MOTION` | `engine/vk_engine/render/world_render.cpp` | Include wind in grass motion vectors when set. |  |
 | `VIBE_GROUND_SUN_CACHE` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_GROUND_SUN_DEG` | `engine/vk_engine/render/ground_sun.cpp` |  | The sun's shadows: where the rays' time is (2026-11-24) |
 | `VIBE_GROUND_VT_RAW` | `engine/vk_engine/terrain/terrain_bake.cpp` |  | Levels of detail and shader builds |
@@ -846,13 +847,16 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_PEOPLE_SCALP` | `engine/vk_engine/player_body.cpp` | VIBE_PEOPLE_SCALP=<0..1>: every man's scalp hair that much (0 shaved), no hair cards (captures of a shaved head) | People's light, round two: hair, fine shade, materials, lamp shade, tee (2026-12-07, agent "plight2") |
 | `VIBE_PFX_AGX_LOOK` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_AUTO_EXPOSURE` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
+| `VIBE_PFX_BLOOM` | `engine/vk_engine/render/post_fx.cpp` | Override bloom strength. |  |
 | `VIBE_PFX_COLORBLIND_MODE` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_DOF_STRENGTH` | `engine/vk_engine/render/post_fx.cpp` |  | Post effects after the reference game (2026-11-26) |
 | `VIBE_PFX_EXPOSURE_COMP_EV` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_EXPOSURE_INDOOR` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_EXPOSURE_SPEED_DOWN` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_EXPOSURE_SPEED_UP` | `engine/vk_engine/render/post_fx.cpp` |  |  |
+| `VIBE_PFX_FLARE` | `engine/vk_engine/render/post_fx.cpp` | Set lens flare to 0 (off) or 1 (on). |  |
 | `VIBE_PFX_GLARE_STRENGTH` | `engine/vk_engine/render/post_fx.cpp` |  |  |
+| `VIBE_PFX_GRAIN` | `engine/vk_engine/render/post_fx.cpp` | Override film grain strength. |  |
 | `VIBE_PFX_LTM_STRENGTH` | `engine/vk_engine/render/post_fx.cpp` |  | Atmosphere, fog and camera weather after the reference game (2026-11-26) |
 | `VIBE_PFX_MOTION_BLUR` | `engine/vk_engine/render/post_fx.cpp` |  |  |
 | `VIBE_PFX_MOTION_BLUR_CAMERA` | `engine/vk_engine/render/post_fx.cpp` |  |  |

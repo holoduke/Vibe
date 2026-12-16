@@ -66,7 +66,7 @@ gate     1472  69  -416  -1.212 -0.045  2400 1 VIBE_TEST_TOD_JUMP=600:18.6
 night    1660  46   600  -0.675 -0.043  2400 1 VIBE_TEST_TOD_JUMP=600:21.5
 "
 want="$*"
-R=build/trshot/.runlock
+R=$(bash tools/dev/run_lock_path.sh) || exit 1
 B=${SPLASH_BUILD:+build_$SPLASH_BUILD}; B=${B:-build}
 BL=build/trshot/.buildlock${SPLASH_BUILD:+_$SPLASH_BUILD}
 echo "$POSES" | while read n x y z yaw pitch after hold more; do

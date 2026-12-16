@@ -17,7 +17,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 export PATH="$PATH:$LOCALAPPDATA/Microsoft/WinGet/Links"
 want="$*"
-R=${VIDEO_LOCKS:-build/trshot}/.runlock
+if [[ -n ${VIDEO_LOCKS:-} ]]; then R=$VIDEO_LOCKS/.runlock; else R=$(bash tools/dev/run_lock_path.sh) || exit 1; fi
 B=${VIDEO_BUILD:+build_$VIDEO_BUILD}; B=${B:-build}; EXE=${VIDEO_EXE:-$B/vibe.exe}      # (VIDEO_EXE: an exe of another worktree, run from here)
 BL=build/trshot/.buildlock${VIDEO_BUILD:+_$VIDEO_BUILD}
 W=build/trshot/video

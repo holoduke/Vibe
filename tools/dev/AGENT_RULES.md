@@ -28,7 +28,8 @@ The `VIBE_*` hooks are listed in `docs/HOOKS.md` (`perl tools/dev/hooks.pl` writ
 - Start the game ONLY through `bash tools/dev/run.sh` (it queues on `build/trshot/.runlock`: one test
   copy at a time for all agents together). Never start `vibe.exe` yourself, never in the background,
   never two at once. An own script that must start the exe (e.g. a host+client pair) has to hold the
-  same lock itself: `mkdir build/trshot/.runlock` to take it (wait and retry while it exists),
+  same lock itself: from the project root use `R=$(bash tools/dev/run_lock_path.sh)` and then
+  `mkdir "$R"` to take it (all linked worktrees queue in the main checkout, retry while it exists),
   `rmdir` when done, and wait while `build/trshot/.buildlock` exists.
 - Build ONLY through `bash tools/dev/bld.sh` (the shared `build\` queues on `.buildlock`; your own
   folder, `bld.sh <name>`, has its own lock and no queue). Still ONE game copy at a time: run.sh's lock.

@@ -27,7 +27,7 @@ for a in "$@"; do
   esac
 done
 ccfg=build/trshot/$n.cfg; [ -f build/trshot/${n}_c.cfg ] && ccfg=build/trshot/${n}_c.cfg
-R=build/trshot/.runlock
+R=$(bash tools/dev/run_lock_path.sh) || exit 1
 until mkdir "$R" 2>/dev/null; do
   if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
   ping -n 2 127.0.0.1 > /dev/null       # (two copies wait longest: it asks more often)

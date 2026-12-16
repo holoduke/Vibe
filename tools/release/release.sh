@@ -34,8 +34,8 @@ VIBE_DEFER_COMPACT=1 VIBE_BUILD_DIR=build_ship bash tools/release/stage.sh "$ver
 out=$(cd "$out" && pwd)
 # Keep smoke output outside the install and serialize with dev runs.
 (
-    until mkdir build/trshot/.runlock 2>/dev/null; do sleep 3; done
-    lock="$PWD/build/trshot/.runlock"
+    lock=$(bash tools/dev/run_lock_path.sh)
+    until mkdir "$lock" 2>/dev/null; do sleep 3; done
     trap 'rmdir "$lock"' EXIT
     verifier="$PWD/build_ship/vibe_texpack.exe"
     packer="$PWD/tools/release/compact.py"

@@ -37,7 +37,7 @@ echo "[2/3] recording three scenes"
 O=$B/pgo; mkdir -p $O
 # One test copy of the game on the machine: the same lock build/trshot/run.sh queues on (when that
 # folder exists), and no game while somebody builds the shared folder.
-R=build/trshot/.runlock
+R=$(bash tools/dev/run_lock_path.sh) || exit 1
 if [ -d build/trshot ]; then
     until mkdir "$R" 2>/dev/null; do
         if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi

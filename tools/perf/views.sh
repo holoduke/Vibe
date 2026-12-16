@@ -39,7 +39,7 @@ pose() { case $1 in
   burn)    echo "1689.5 40 845 3.14159 -0.1 8" ;;
 esac; }
 take_lock() {
-    R=build/trshot/.runlock
+    R=$(bash tools/dev/run_lock_path.sh) || exit 1
     until mkdir "$R" 2>/dev/null; do
       if [ -n "$(find "$R" -maxdepth 0 -mmin +12 2>/dev/null)" ]; then rmdir "$R" 2>/dev/null; continue; fi
       ping -n 6 127.0.0.1 > /dev/null
