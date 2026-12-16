@@ -393,6 +393,16 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/external/FidelityFX-FSR2/src/ffx-fsr2-api/CMakeLi
     endif()
 
     add_subdirectory(external/FidelityFX-FSR2/src/ffx-fsr2-api EXCLUDE_FROM_ALL)
+    # The upstream project directs Release and Debug libraries into the source
+    # tree. Keep concurrent builds independent and a shipping checkout clean.
+    foreach(_fsr_target IN ITEMS ffx_fsr2_api_x64 ffx_fsr2_api_vk_x64)
+        if(TARGET ${_fsr_target})
+            set_target_properties(${_fsr_target} PROPERTIES
+                ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/lib/Release"
+                ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/lib/Debug")
+        endif()
+    endforeach()
+    unset(_fsr_target)
 
     # Restore — the FSR2 CMake only reads CMAKE_EXE_LINKER_FLAGS at
     # configure-time inside its top-level if() block.
