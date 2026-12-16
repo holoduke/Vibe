@@ -5,6 +5,9 @@
 #include <catch2/catch_approx.hpp>
 
 #include <cmath>
+#include <fstream>
+#include <sstream>
+#include <set>
 
 #include "engine/prop_break.h"
 
@@ -237,4 +240,24 @@ TEST_CASE("the session: what a car is about to snap is out of the cars' boxes un
     CHECK(S.solid_for_cars(sign));
     S.fall(lamp);
     CHECK_FALSE(S.solid_for_cars(lamp));
+}
+
+TEST_CASE("Shoreside garden walls are separate removable panels", "[break][residential]") {
+    std::ifstream in("assets/places/shoreside/street.col");
+    REQUIRE(in.good());
+    std::set<std::string> seen;
+    for (std::string line; std::getline(in,line);) {
+        if (line.find(" timber_panel")==std::string::npos) continue;
+        REQUIRE(seen.insert(line).second);
+        std::istringstream ss(line);
+        float x,y,z,a,b,c;
+        std::string kind;
+        REQUIRE(bool(ss>>kind>>x>>y>>z>>a>>b>>c));
+        REQUIRE(kind=="box");
+        CHECK(std::min(a-x,c-z)==Catch::Approx(.128f).margin(.001));
+        CHECK(std::max(a-x,c-z)<3.0f);
+        CHECK(b-y==Catch::Approx(1.68f));
+    }
+    REQUIRE(seen.size()>=280);
+    CHECK(prop_break::car_strike(Kind::FencePanel,1450,12).breaks);
 }

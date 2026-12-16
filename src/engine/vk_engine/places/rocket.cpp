@@ -18,6 +18,7 @@
 // Time runs faster while the rocket is out of sight (a real orbit takes an hour and a half).
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -395,6 +396,7 @@ void VulkanEngine::place_launch_site() {
     works_init();                        // (the road works depot by the interchange: the teams' bays and gate from the package `works_depot` - works_depot.cpp)
     place_race_track();                  // (the dirt race track: its walls, boards, gantry, paddock - streamed as the level's meshes - and its ground's finer shape: places/race_track.cpp)
 
+    roadside::garden_panels(world_);    // register after the track to keep its existing IDs
     launch_pad_ = pad;
     // The fourth entry carries the heath toggle. Keep the apron green.
     flower_fields_ = {

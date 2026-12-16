@@ -584,6 +584,7 @@ SideData p_side_read(const std::string& id, glm::vec3 b, bool remote = false) {
             const char* line = ln.c_str();
             glm::vec3 p, q; float h0 = 0.0f, h1 = 0.0f, yaw = 0.0f, toward = 0.0f, clear = 0.0f; char zn[48] = {};
             if (std::sscanf(line, "zone %47s %f %f %f %f %f %f %f", zn, &p.x, &p.y, &p.z, &q.x, &q.y, &q.z, &h0) == 8) D.zones.push_back({ zn, b + glm::min(p, q), b + glm::max(p, q), h0 });
+            else if (std::strstr(line, " timber_panel")) { /* garden_panels owns the live collider */ }
             else if (std::sscanf(line, "box %f %f %f %f %f %f", &p.x, &p.y, &p.z, &q.x, &q.y, &q.z) == 6) { if (std::strstr(line, " see")) D.see.push_back(uint32_t(D.cols.size())); D.cols.push_back({ b + glm::min(p, q), b + glm::max(p, q) }); ++D.boxes; }
             else if (place_package::RoomLamp rl; !std::strncmp(line, "lightin ", 8) && place_package::parse_lightin(line, rl)) { D.room_lights.push_back(glm::vec4(b + rl.pos, rl.strength)); D.room_light_plot.push_back(-1); D.room_spots.push_back(glm::vec4(rl.dir, rl.cos_outer)); D.room_cones.push_back(glm::vec4(rl.cos_inner, rl.wash ? 3.0f : rl.sky ? 2.0f : rl.night_only ? 1.0f : 0.0f, 0.0f, 0.0f)); }
             else if (std::sscanf(line, "mown %f %f %f %f", &p.x, &p.z, &q.x, &q.z) == 4) D.mown.push_back(glm::vec4(b.x + p.x, b.z + p.z, b.x + q.x, b.z + q.z));      // (short grass: a lawn, a green - veg_stream.cpp)

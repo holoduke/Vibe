@@ -56,7 +56,8 @@ int  road_chunk_of(uint32_t id);
 // THE RACE TRACK'S (roadside_break.cpp; race_track.cpp hands them over at start-up): a kit piece's meshes in its
 // own frame (x along `ax`, z along `az`, y up from `base`), its kind; the pieces that stand whole are drawn by
 // 128 m cell (roadside chunks kTrackId + cell).
-void track_add(prop_break::Source src, prop_break::Kind kind, const std::string& piece_name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col = -1, float lift = 0.0f);      // (walk_col: its box in the level's colliders, -1 none; lift: what of base.y is over the ground - one that lies on another)
+void garden_panels(game::Level& world);
+void track_add(prop_break::Source src, prop_break::Kind kind, const std::string& piece_name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col = -1, float lift = 0.0f, bool fixed_base = false);      // (walk_col: its box in the level's colliders, -1 none; lift: what of base.y is over the ground - one that lies on another)
 int  track_walk_col(uint32_t id);      // (that box, to be taken out when it falls; -1 none)
 void track_items_near(glm::vec3 at, float reach, std::vector<Item>& out);
 bool track_item(uint32_t id, Item& out);

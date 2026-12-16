@@ -1429,15 +1429,20 @@ def street_lamp(x, y, r):
         light_out(0, -1.5, 5.1)
 
 
+# Sidecar boxes still feed the navmesh. The runtime owns one removable collision
+# box per section instead of keeping a second, permanent garden wall.
+FENCES = set()
 def fence(x0, y0, x1, y1, h=1.6):
-    L = math.hypot(x1 - x0, y1 - y0); n = max(1, int(round(L / 2.4)))
-    with detail(0):
-        for k in range(n + 1):
-            px, py = x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n
-            box('wood_d', (px - 0.05, py - 0.05, -0.1), (px + 0.05, py + 0.05, h + 0.08))
-        box('wood', (min(x0, x1) - 0.012, min(y0, y1) - 0.012, 0.08), (max(x0, x1) + 0.012, max(y0, y1) + 0.012, h))
-        box('wood_d', (min(x0, x1) - 0.03, min(y0, y1) - 0.03, h), (max(x0, x1) + 0.03, max(y0, y1) + 0.03, h + 0.04))
-    addcol((min(x0, x1) - 0.04, min(y0, y1) - 0.04, 0), (max(x0, x1) + 0.04, max(y0, y1) + 0.04, h))
+    if LOD or SKIP: return
+    a,b = sorted((tuple(xp((x0,y0,0))),tuple(xp((x1,y1,0)))))
+    if (a,b) in FENCES: return
+    FENCES.add((a,b))
+    a,b = Vector(a),Vector(b)
+    n = max(1,round((b-a).length/2.4))
+    margin = Vector((.064,0,0) if a.x==b.x else (0,.064,0))
+    for i in range(n):
+        lo,hi = a.lerp(b,i/n)-margin, a.lerp(b,(i+1)/n)+margin
+        M.TXT.append('box %.4f 0 %.4f %.4f %.3f %.4f timber_panel' % (lo.x,-hi.y,hi.x,h+.08,-lo.y))
 
 
 def bench(x, y, r):
@@ -1639,6 +1644,19 @@ for d, fn in DESIGNS.items():
     report.append('house_%s: shell %d, rooms %d, props %d, simplified %d, far %d triangles; %d colliders, %d room lamps' % (d, tris_of(M, 's'), tris_of(M, 'i'), tris_of(M, 'p'), tris_of(M, 'l1'), tris_of(M, 'l2'), len(M.COL), len(M.LIN)))
     MODELS.append(M)
 
+# One reusable panel. Both end posts are half width where panels meet.
+M = Model('panel')
+LOD = 0
+with part('p'):
+    for x in (-1.17,1.17):
+        box('wood_d',(x-.029,-.064,-.09),(x+.029,.064,1.68))
+    for h in (.28,1.32):
+        box('wood_d',(-1.14,.021,h),(1.14,.056,h+.098))
+    for k in range(15):
+        x=-1.14+k*.152
+        box('wood',(x,-.021,.055),(x+.149,.021,1.60))
+    box('wood_d',(-1.14,-.045,1.6),(1.14,.045,1.64))
+write_mesh(os.path.join(OUT,'panel.mesh'),M.G.items())
 M = Model('street')
 for LOD in (2, 0):
     NAV = []

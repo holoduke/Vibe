@@ -47,6 +47,9 @@
 #include "engine/impact_sparks.h"
 #include "engine/globe.h"
 #include "engine/log.h"
+#include "engine/resource.h"
+#include "engine/world_places.h"
+#include <sstream>
 #include "engine/net/net.h"
 #include "engine/net/net_state.h"
 #include "engine/net/join_state.h"
@@ -172,7 +175,7 @@ void hole_meshes(const roadside::Item& it, const prop_break::State* st, std::vec
 }
 
 // ---------------------------------------------------------------- THE RACE TRACK'S PIECES
-struct TrackThing { uint32_t id; Kind kind; int kit; glm::vec3 base, ax, az; int cell; int col; float lift; };      // (col: its walkers' box in Level::aabbs, -1 none; lift: what of base.y is over the ground)
+struct TrackThing { uint32_t id; Kind kind; int kit; glm::vec3 base, ax, az; int cell; int col; float lift; bool fixed_base; };      // (col: its walkers' box in Level::aabbs, -1 none; lift: what of base.y is over the ground)
 struct TrackCell { int cx, cz; std::vector<int> things; };
 std::vector<TrackThing> g_tt;
 std::vector<TrackCell> g_tcells;
@@ -190,8 +193,8 @@ bool g_tseated = false; const void* g_tseat_regions = nullptr;
 
 namespace roadside {
 
-void track_add(Source src, Kind kind, const std::string& name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col, float lift) {
-    if (std::getenv("VIBE_NO_BREAK")) return;
+void track_add(Source src, Kind kind, const std::string& name, const std::vector<game::LevelMesh>& meshes, glm::vec3 base, glm::vec3 ax, glm::vec3 az, int walk_col, float lift, bool fixed_base) {
+    if (!fixed_base && std::getenv("VIBE_NO_BREAK")) return;
     int k;
     if (auto f = g_tkit_by_name.find(name); f != g_tkit_by_name.end()) k = f->second;
     else {
@@ -201,12 +204,54 @@ void track_add(Source src, Kind kind, const std::string& name, const std::vector
         g_tkit_lo.push_back(lo); g_tkit_hi.push_back(hi);
     }
     const int si = std::clamp(int(src) - int(Source::TrackPost), 0, 2);
-    TrackThing t{ prop_break::make_id(src, g_tcount[si]++), kind, k, base, ax, az, -1, walk_col, lift };
+    TrackThing t{ prop_break::make_id(src, g_tcount[si]++), kind, k, base, ax, az, -1, walk_col, lift, fixed_base };
     const int cx = int(std::floor(base.x / kTrackCell)), cz = int(std::floor(base.z / kTrackCell));
     for (size_t c = 0; c < g_tcells.size(); ++c) if (g_tcells[c].cx == cx && g_tcells[c].cz == cz) { t.cell = int(c); break; }
     if (t.cell < 0) { t.cell = int(g_tcells.size()); g_tcells.push_back({ cx, cz, {} }); }
     g_tcells[size_t(t.cell)].things.push_back(int(g_tt.size()));
     g_tt.push_back(t);
+}
+
+// The package still bakes the standing boxes into navigation. Only this registry
+// owns the live colliders, so a fallen panel cannot leave an invisible wall.
+void garden_panels(game::Level& world) {
+    const auto* plot = places::home().find("shoreside");
+    if (!plot || !plot->has_at || std::getenv("VIBE_NO_SHORESIDE")) return;
+    const auto side = res::read("pkg:shoreside/street.col");
+    if (!side.ok) return;
+    const auto prototype = game::load_mesh_groups(res::resolve("pkg:shoreside/panel.mesh").c_str());
+    if (prototype.empty()) { log::warnf("[break] missing Shoreside timber panels"); return; }
+    std::map<int,std::vector<game::LevelMesh>> kits;
+    std::istringstream input{std::string(side.text())};
+    int count = 0;
+    for (std::string line; std::getline(input,line);) {
+        glm::vec3 a,b;
+        if (line.find(" timber_panel")==std::string::npos ||
+            std::sscanf(line.c_str(),"box %f %f %f %f %f %f",&a.x,&a.y,&a.z,&b.x,&b.y,&b.z)!=6) continue;
+        const bool east = b.x-a.x > b.z-a.z;
+        const float span = east ? b.x-a.x : b.z-a.z;
+        if (!(span>0 && span<=4 && b.y>a.y)) continue;
+        const int mm = int(std::round(span*1000));
+        auto& kit = kits[mm];
+        if (kit.empty()) for (const auto& group : prototype) {
+            auto& m = kit.emplace_back(group.mesh);
+            m.tex_albedo = m.tex_normal = 26;
+            m.tint = m.fallback = group.name=="p.wood_d" ? glm::vec3(.50f,.38f,.27f) : glm::vec3(.92f,.82f,.66f);
+            m.bmin = glm::vec3(1e9f); m.bmax = -m.bmin;
+            for (auto& v : m.verts) {
+                v.p.x *= span/2.4f;
+                m.bmin = glm::min(m.bmin,v.p); m.bmax = glm::max(m.bmax,v.p);
+            }
+        }
+        const auto center = plot->at + glm::vec3((a.x+b.x)*.5f,a.y,(a.z+b.z)*.5f);
+        const auto axis = east ? glm::vec3(1,0,0) : glm::vec3(0,0,1);
+        const int col = int(world.aabbs.size());
+        world.aabbs.push_back({plot->at+a,plot->at+b});
+        track_add(Source::TrackBoard,Kind::FencePanel,"garden_"+std::to_string(mm),kit,
+                  center,axis,glm::vec3(-axis.z,0,axis.x),col,0,true);
+        ++count;
+    }
+    log::infof("[break] %d garden panels in %zu sizes",count,kits.size());
 }
 
 static const TrackThing* track_thing(uint32_t id) {
@@ -235,8 +280,14 @@ int track_walk_col(uint32_t id) { const TrackThing* t = track_thing(id); return 
 
 void track_items_near(glm::vec3 at, float reach, std::vector<Item>& out) {
     if (!globe::current().home) return;
-    for (const TrackThing& t : g_tt)
-        if (std::abs(t.base.x - at.x) < reach && std::abs(t.base.z - at.z) < reach) out.push_back(track_item_of(t));
+    for (const TrackCell& cell : g_tcells) {
+        if (std::abs((cell.cx+.5f)*kTrackCell-at.x)>reach+.5f*kTrackCell ||
+            std::abs((cell.cz+.5f)*kTrackCell-at.z)>reach+.5f*kTrackCell) continue;
+        for (int i : cell.things) {
+            const TrackThing& t = g_tt[size_t(i)];
+            if (std::abs(t.base.x-at.x)<reach && std::abs(t.base.z-at.z)<reach) out.push_back(track_item_of(t));
+        }
+    }
 }
 bool track_item(uint32_t id, Item& out) {
     const TrackThing* t = track_thing(id);
@@ -460,10 +511,11 @@ void VulkanEngine::RoadBreakState::track_seat(VulkanEngine& E) {
     if (g_tt.empty() || !E.rbreak_) return;
     if (const void* reg = region::active().get(); (!g_tseated || reg != g_tseat_regions) && !g_tseat_job.valid()) {
         g_tseated = true; g_tseat_regions = reg;
-        struct Ask { glm::vec2 q[6]; };
+        struct Ask { glm::vec2 q[6]{}; bool fixed = false; };
         std::vector<Ask> ask(g_tt.size());
         for (size_t i = 0; i < g_tt.size(); ++i) {
             const TrackThing& t = g_tt[i];
+            if (t.fixed_base) { ask[i].fixed = true; continue; }
             const glm::vec3 lo = g_tkit_lo[size_t(t.kit)], hi = g_tkit_hi[size_t(t.kit)];
             int k = 0;
             for (float gx : { lo.x, 0.5f * (lo.x + hi.x), hi.x }) for (float gz : { lo.z, hi.z }) ask[i].q[k++] = glm::vec2(t.base.x + t.ax.x * gx + t.az.x * gz, t.base.z + t.ax.z * gx + t.az.z * gz);
@@ -471,7 +523,7 @@ void VulkanEngine::RoadBreakState::track_seat(VulkanEngine& E) {
         g_tseat_job = std::async(std::launch::async, [&E, ask = std::move(ask)]() {
             jobs::Background bg;
             TrackSeat r; r.y.resize(ask.size());
-            for (size_t i = 0; i < ask.size(); ++i) { float y = 1e9f; for (const glm::vec2& q : ask[i].q) y = std::min(y, E.sample_terrain_height(q.x, q.y)); r.y[i] = y; }
+            for (size_t i = 0; i < ask.size(); ++i) { if (ask[i].fixed) continue; float y = 1e9f; for (const glm::vec2& q : ask[i].q) y = std::min(y, E.sample_terrain_height(q.x, q.y)); r.y[i] = y; }
             return r;
         });
     }
@@ -484,6 +536,7 @@ void VulkanEngine::RoadBreakState::track_seat(VulkanEngine& E) {
     int moved = 0; float worst = 0.0f;
     for (size_t i = 0; i < g_tt.size(); ++i) {
         TrackThing& t = g_tt[i];
+        if (t.fixed_base) continue;
         const float y = r.y[i] - 0.05f + t.lift, dy = y - t.base.y;
         if (std::abs(dy) < 0.01f) continue;
         t.base.y = y;
@@ -653,13 +706,20 @@ void VulkanEngine::rbreak_tick(float dt) {
                 }
                 if (!rail) {
                 R.scratch.clear();
-                roadside::items_near(eye, want.empty() ? 80.0f : 2500.0f, R.scratch);
+                // "garden" targets the north parking aisle, independent of the test car's spawn.
+                glm::vec3 origin = eye;
+                if (want=="garden") {
+                    if (const auto* p=places::home().find("shoreside"))
+                        origin=p->at+glm::vec3(26.4f,0,-85.6f);
+                    want="fence";
+                }
+                roadside::items_near(origin, want.empty() ? 80.0f : 2500.0f, R.scratch);
                 float bd = 1e9f; roadside::Item best;
                 for (const roadside::Item& it : R.scratch) {
                     if (prop_break::session().phase(it.id) != Phase::Intact) continue;
                     if (!want.empty()) {        // (a kind asked for: the nearest of it, anywhere around)
                         if (std::strncmp(prop_break::spec(it.kind).name, want.c_str(), want.size()) != 0) continue;
-                        const float dd = glm::length(glm::vec2(it.o.x - eye.x, it.o.z - eye.z));
+                        const float dd = glm::length(glm::vec2(it.o.x - origin.x, it.o.z - origin.z));
                         if (dd < bd) { bd = dd; best = it; }
                         continue;
                     }
