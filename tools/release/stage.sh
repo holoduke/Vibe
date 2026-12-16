@@ -144,8 +144,17 @@ while IFS= read -r f; do
   n_copy=$((n_copy + 1))
 done < "$KEEP"
 xargs -0 -r cp -p --parents -t "$DEST" -- < "$COPY"
-if [[ -n "$VIBE_ATLAS_PYTHON" && -d "$DEST/assets/people_mh" ]]; then
-  "$VIBE_ATLAS_PYTHON" tools/release/pack_atlas.py assets/people_mh "$DEST/assets/people_mh"
+if [[ -d "$DEST/assets/people_mh" ]]; then
+  # Use the release interpreter when possible. An explicit empty override skips filtering.
+  atlas_python=${VIBE_ATLAS_PYTHON-}
+  if [[ ! -v VIBE_ATLAS_PYTHON ]] && python -c 'import numpy' 2>/dev/null; then
+    atlas_python=python
+  fi
+  if [[ -n "$atlas_python" ]]; then
+    "$atlas_python" tools/release/pack_atlas.py assets/people_mh "$DEST/assets/people_mh"
+  else
+    echo "Keeping original character PNGs (atlas filtering disabled or NumPy unavailable)"
+  fi
 fi
 n_tex=0
 for f in $PACK_TEX; do
