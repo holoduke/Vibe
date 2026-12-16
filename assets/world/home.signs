@@ -49,6 +49,7 @@ dest castle     place castle_car_park   "Castle"           name
 dest mine       place quarry            "Mine"             name
 dest tower      place tower             "Tower"
 dest hospital   place hospital          "Hospital"
+dest gallery    place gallery           "Gull's Eye"
 dest harbor     place harbor            "Port Shoreside"  name
 dest shoreside  place shoreside         "Shoreside"        name       # (the houses between the road and the coast; left out while there is no such place)
 # (2026-12-12, agent "exits": EVERY road that leaves a through road leads to a destination - vibe_roadbake --junctions

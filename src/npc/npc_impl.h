@@ -87,7 +87,7 @@ enum Role : uint8_t { Cashier, Cook, Server, Local, Traveller, Runner,
                       Clerk, Shopper,
                       // the police station and the prison (2026-12-13, npc/station_fleet.h site_text): an officer on foot - at the desk, on a
                       // post, on his rounds - in the police uniform (npc.h is_police); an inmate
-                      Copper, Inmate };
+                      Copper, Inmate, GalleryGuest };
 // What a person of a role wears (npc.h Dress, in bits 4..6 of `look`; the rest of `look` as drawn).
 inline uint8_t dressed(uint8_t look, Role role) {
     const uint32_t h = (uint32_t(look) * 2654435761u) >> 24;          // (0 .. 255, of the person's own byte)
@@ -322,7 +322,7 @@ struct World::Impl {
     int home_nodes = 0;                      // how many of `nodes` are the first site's (the rest: added sites')
     // THE ADDED SITES (add_site): the pavilion by the launch pad, the pad itself. Their people
     // are only there while a player is near (set_eyes): see wake_zones.
-    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false; };
+    struct Zone { glm::vec3 centre{0.0f}; float radius = 0.0f; bool awake = false, daytime_gallery = false; };
     std::vector<Zone> zones;
     std::vector<uint8_t> worker_zones;       // (added sites whose people all wear Dress::Worker: "dress worker")
     std::vector<uint8_t> medic_zones;        // (added sites whose people all wear Dress::Medic: "dress medic" - the hospital's staff, 2026-12-10)

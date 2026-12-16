@@ -1,4 +1,5 @@
 #include "engine/world_places.h"
+#include "npc/gallery.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
 #include "engine/terrain.h"
@@ -105,6 +106,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // woods 30).
 static bool in_shoreside(float x, float z) {
     // Reclaimed port and its clearance margins, added after the legacy terrain rules.
+    if (x > 480 && x < 584 && z > 1868 && z < 1968) return true; // gallery terrace and blend
     if (x > 2136 && x < 2264 && z > 4346 && z < 4574) return true;
     if (x > 1545.0f - 45.0f && x < 1617.0f + 45.0f && z > 1999.0f - 45.0f && z < 2051.0f + 45.0f) return true;      // (and the road works depot, 2026-12-04: made after the code's lists too)
     if (x > 1356.0f - 45.0f && x < 1440.0f + 45.0f && z > 2215.0f - 45.0f && z < 2300.0f + 45.0f) return true;
@@ -409,6 +411,21 @@ TEST_CASE("places: a rough edge keeps the outline level and breaks the line of t
     REQUIRE(!B.parse("place a\n shape rect 0 0 1 1\n woods 1 2 rough 3\n", &err));
 }
 
+TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates", "[places][gallery]") {
+    using namespace vibe::npc::gallery;
+    CHECK_FALSE(open(8.99f));
+    CHECK(open(9.f));
+    CHECK(open(17.99f));
+    CHECK_FALSE(open(18.f));
+    for (int fps : {24,60,144}) {
+        int count=0;
+        for (int i=1;i<=fps*60;++i) {
+            const auto prior=beat(double(i-1)/fps,7), current=beat(double(i)/fps,7);
+            if (prior.sequence!=current.sequence) { CHECK(current.raised); ++count; }
+        }
+        CHECK(count==int(beat(60,7).sequence-beat(0,7).sequence));
+    }
+}
 TEST_CASE("places: harbor raises the quay without filling the basin or entrance", "[places][harbor]") {
     Registry R;
     std::string err;
@@ -716,8 +733,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    // Includes the reclaimed waterfront and the sink under its paved deck.
-    CHECK(print == 6216909157790082914ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
+    // Includes the waterfront deck and the inland gallery terrace.
+    CHECK(print == 3316344632102457382ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

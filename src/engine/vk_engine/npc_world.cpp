@@ -31,6 +31,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/place_package.h"
 #include "engine/resource.h"
 #include "engine/spotting.h"
+#include "npc/gallery.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
 #include "engine/residential.h"
@@ -89,6 +90,7 @@ namespace vibe {
 
 void police_station_setup(npc::World& w);      // (people/custody_world.cpp)
 
+static double gallery_time=0;
 static float g_npc_hours = 12.0f;                     // (the hour the NPC world was told last: npc_tick)
 // (DRESSED FOR THE WAY HOME, npc_pose: each beach day guest's state by view number, and the look byte it is for - -1 none)
 static beachdress::State g_bd_state[npc::kMaxViews];
@@ -1274,6 +1276,11 @@ void VulkanEngine::npc_tick(float dt) {
             // assets/police/station_people.nav, made of the package's anchors) and its police cars' home (npc_station.cpp). After
             // the hospital: everybody before keeps his number. VIBE_NO_STATION_PLAY=1 / VIBE_NO_PLACE=police_station: none.
             police_station_setup(*npc_);
+            if (place_package::record("gallery")) {
+                const auto* site = places::home().find("gallery");
+                if (site && site->has_at && !npc_->add_site(res::resolve("pkg:gallery/gallery.nav"),site->at))
+                    log::warnf("[npc] missing gallery visitors");
+            }
         }
         });
         // The soldiers' run: from the launch pad along the coast road (on its edge, the side the
@@ -1506,6 +1513,17 @@ void VulkanEngine::npc_tick(float dt) {
     }
     cost_step += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_step).count();
     npc_->views(npc_views_);
+    // The arcade is a performance only. It never creates combat events.
+    const double previous=gallery_time;
+    gallery_time += std::max(0.f,dt);
+    if (npc::gallery::open(npc_hours) && dt>0.f && dt<.25f) {
+        for (const auto& guest : npc_views_) {
+            if (guest.hidden || guest.kind!=npc::Kind::Person || guest.style!=npc::gallery::style ||
+                guest.pose!=npc::Pose::Stand || guest.act!=npc::Act::None) continue;
+            if (npc::gallery::beat(previous,guest.id).sequence!=npc::gallery::beat(gallery_time,guest.id).sequence)
+                play_rifle_shot(guest.pos+glm::vec3(0,1.4f,0),false);
+        }
+    }
     // VIBE_LOG_CAR_SHOW=1: how evenly the cars are shown (npc/car_show.h) - every 5 s, per band of distance from the eye (to 300 m, to 900 m, beyond): the cars seen, the frames in which one went further than its pace allows (a LEAP: over 1.5 times its pace and half a metre), the largest
     if (static const bool lg = std::getenv("VIBE_LOG_CAR_SHOW") != nullptr; lg && dt > 0.0f) {
         static std::vector<glm::vec3> was; static std::vector<float> was_v; static std::vector<uint8_t> had;
@@ -2683,7 +2701,11 @@ void VulkanEngine::npc_pose(float dt) {
             aim_at = v.pos + glm::vec3(std::sin(v.yaw) * 20.0f, 1.35f, -std::cos(v.yaw) * 20.0f);
             aims_w = true;
         }
-        const bool aims = aims_w;
+        const bool performing = v.style==npc::gallery::style && v.pose==npc::Pose::Stand &&
+                                v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
+        const auto beat = performing ? npc::gallery::beat(gallery_time,v.id) : npc::gallery::Beat{};
+        if (beat.raised) aim_at=v.pos+glm::vec3(0,1.7f,20);
+        const bool aims = aims_w || beat.raised;
         if (aims) {
             const glm::vec3 d = aim_at - (v.pos + glm::vec3(0.0f, 1.5f, 0.0f));
             const float hd = glm::length(glm::vec2(d.x, d.z));
@@ -2709,7 +2731,7 @@ void VulkanEngine::npc_pose(float dt) {
         // (2026-12-10, agent "cops": and whoever has a gun item in his hands - npc.h Item::Rifle / Item::Pistol: the MR-7 is drawn for both,
         //  there is no handgun model yet; the item itself is not drawn as a carried thing)
         const bool gun_item = npc::armed::gun_in_hands(v.item) && near_[k].car < 0 && v.pose != npc::Pose::Sit;
-        bool armed = armed_soldier || aims || armed_cop || gun_item;
+        bool armed = performing || armed_soldier || aims || armed_cop || gun_item;
         // PUT AWAY (2026-12-13, agent "pistol"): an officer whose pistol has just left his hands is "armed" for 0.75 s more with
         // in.holstered - the animator takes the gun down to the holster on his hip and lets the hands go (WeaponDef::holster;
         // drawing it needs nothing here: a gun that becomes what is held comes out of the holster).
@@ -2780,7 +2802,7 @@ void VulkanEngine::npc_pose(float dt) {
             const size_t b = size_t(body_of[k]);
             if (a.recoil_t > last_recoil[b] + 1e-4f) ++shots[b];
             last_recoil[b] = a.recoil_t;
-            in.shot_seq = shots[b];
+            in.shot_seq = performing ? beat.sequence : shots[b];
         }
         in.desired_velocity = in.velocity;              // (a stroll, not a soldier's pace)
         if (has_fut) {

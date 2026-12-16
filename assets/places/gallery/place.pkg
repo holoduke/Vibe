@@ -1,0 +1,23 @@
+vibe-place 2
+id gallery
+version 1
+slab
+places gallery.places
+roads gallery.roads
+stream main gallery.mesh read 900 free 1250
+level near draw main:* cars
+parked take 0.4 0.68 with main within 180 230
+col gallery.col
+nav gallery.nav
+material pavement 38 0.75 0.77 0.78 tile 3
+material stone 24 0.83 0.84 0.87 tile 2
+material wood 26 0.91 0.77 0.64 tile 1.4
+material glass -2 0.08 0.16 0.20
+material iron -2 0.16 0.18 0.2
+material teal -1 0.04 0.33 0.37
+material ivory -1 0.98 0.95 0.85
+material red -1 0.77 0.10 0.06
+material yellow -1 1 0.66 0.05
+material light -1 1 0.83 0.54 glow 1.6 1.2 0.7 night lamp 0.45 4
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh gallery.navtiles

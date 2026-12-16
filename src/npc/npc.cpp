@@ -445,6 +445,10 @@ void World::populate(uint32_t seed, int traffic) {
         }
         // THE SPOTTERS' VIEWPOINT (2026-12-07, assets/places/spotting): the caravan's vendor, a spotter on three places in four
         // at the fence and on every ladder and the step
+        for (int sp : of_kind(w.spots, "gallery")) {
+            w.zones[zi].daytime_gallery = true;
+            add(GalleryGuest,-1,sp);
+        }
         for (int sp : of_kind(w.spots, "vendor")) add(Vendor, -1, sp);
         {
             const std::vector<int> fence = shuffled(of_kind(w.spots, "spotter")), high = of_kind(w.spots, "spotter_hi");

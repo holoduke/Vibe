@@ -1,5 +1,6 @@
 // npc_people.cpp - The NPC engine's people: plans and errands, the added sites' life, walking, the bus riders, the hikers.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
+#include "npc/gallery.h"
 #include "npc/shop_hours.h"
 #include "npc/npc_impl.h"
 #include "npc/avoid.h"
@@ -48,6 +49,7 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     else if (pl.kind == "group" || pl.kind == "coffee") st.style = 6;
     else if (pl.kind == "sweep") st.style = 9;                                  // (a broom: the renderer's clip and the tool in the hands)
     else if (pl.kind == "rake") st.style = 10;
+    else if (pl.kind == "gallery") st.style = gallery::style;
     else if (pl.kind == "marshal") st.style = 11;                               // (hand signals with two wands, at an aircraft's stand)
     else if (pl.kind == "drill") st.style = 8;                                  // (physical training: the renderer's exercise clips)
     else if (pl.kind == "barman") st.style = 12;                               // (THE BEACH: mixing, slicing, at the till - the renderer's clips)
@@ -136,6 +138,17 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
         if (r < 0.44f && zone_stand(a, plan, "rake", 40.0f, 110.0f)) break;
         if (r < 0.56f && zone_stand(a, plan, "marshal", 30.0f, 70.0f)) break;
         zone_stand(a, plan, "tech", 12.0f, 34.0f);
+        break;
+    case GalleryGuest:
+        if (a.home_spot>=0 && size_t(a.home_spot)<spots.size()) {
+            auto& p=spots[size_t(a.home_spot)];
+            if (p.user<0) {
+                p.user=int(&a-agents.data());
+                a.spot=a.home_spot;
+                plan_stay(a,plan,false,a.spot,zrng.range(90.f,180.f),Pose::Stand);
+                spot_manner(p,plan.back(),zrng);
+            }
+        }
         break;
     case Spotter:        // (the spotters' viewpoint: at the fence or up a ladder most of the time; a coffee at the caravan, a seat, a word)
         if (r < 0.38f && zone_stand(a, plan, "spotter_hi", 90.0f, 300.0f)) break;
@@ -436,7 +449,8 @@ void World::Impl::wake_zones() {
 
     for (size_t z = 0; z < zones.size(); ++z) {
         Zone& zn = zones[z];
-        const bool near_ = z < zone_slot.size() && brain.awake(zone_slot[z]);
+        const bool near_ = z < zone_slot.size() && brain.awake(zone_slot[z]) &&
+                           (!zn.daytime_gallery || gallery::open(hours));
         if (near_ == zn.awake) continue;
         zn.awake = near_;
         for (Agent& a : agents) {
