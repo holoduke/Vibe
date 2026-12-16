@@ -69,12 +69,12 @@ wear bar henrik shirt_rolled 1
 wear bar ruben own 0.7
 
 # ---- the street, the shopping centre, the service station, Shoreside: everyday clothes - no vests over shorts and flip-flops
-wear street mila sundress 2
+wear street ava own 2 top 0.06 0.19 0.11 bottom 0.075 0.065 0.05
 wear street jelena own 2
 wear street grace own 1.5
 wear street vivian own 1.5
 wear street ilse shirt 1.5 top 0.18 0.26 0.35 bottom 0.025 0.03 0.06
-wear street freya sundress 1.5
+wear street marta shirt 1.5 top 0.24 0.085 0.055 bottom 0.038 0.040 0.055
 wear street zuri shirt 1
 wear street man own 2
 wear street oscar own 2

@@ -1,6 +1,6 @@
 vibe-place 2
 id gallery
-version 1
+version 2
 slab
 places gallery.places
 roads gallery.roads
@@ -11,6 +11,7 @@ col gallery.col
 nav gallery.nav
 material pavement 38 0.75 0.77 0.78 tile 3
 material stone 24 0.83 0.84 0.87 tile 2
+material leaf 26 0.18 0.35 0.16 tile 0.4
 material wood 26 0.91 0.77 0.64 tile 1.4
 material glass -2 0.08 0.16 0.20
 material iron -2 0.16 0.18 0.2

@@ -295,6 +295,35 @@ def window(F, o, t):
     if not o.get('patio'):
         fbox(F, 'sill', u0 - 0.06, u1 + 0.06, t / 2 - 0.03, t / 2 + 0.07, v0 - 0.05, v0)        # the sill outside
         fbox(F, 'trim', u0 - 0.03, u1 + 0.03, -t / 2 - 0.05, -t / 2, v0 - 0.035, v0)            # the board inside
+    # A small kit of coastal window surrounds. Keep projecting pieces
+    # above head height, and leave all doors and the ground path clear.
+    if not o.get('bare') and not o.get('patio') and w>=1.15 and h>.86:
+        d=t/2
+        finish=('slat_sage','slat_oak','slat_blue','slat_oak')[WINN[0]%4]
+        fbox(F,'sill',u0-.074,u1+.074,d,d+.061,v1+.025,v1+.083)
+        fbox(F,'metal_d',u0-.079,u1+.079,d+.052,d+.073,v1+.009,v1+.044)
+        if v1>2.42 and WINN[0]%3==1:
+            for j in range(5):
+                off=d+.038+.066*j
+                fbox(F,finish,u0-.076,u1+.076,off,off+.049,v1+.083-.014*j,v1+.113-.014*j)
+            for x in (u0+.06,u1-.06):
+                fbox(F,'metal_d',x-.016,x+.016,d,d+.358,v1-.022,v1+.006)
+                fbox(F,'metal_d',x-.031,x+.031,d,d+.031,v1-.175,v1+.03)
+        if v0>2.4 and WINN[0]%2==0:
+            l,r=u0+.09,u1-.09
+            fbox(F,finish,l,r,d+.05,d+.278,v0-.198,v0-.007)
+            fbox(F,'soil',l+.022,r-.022,d+.069,d+.257,v0-.008,v0+.001)
+            for x in (l+.14,r-.14):
+                fbox(F,'metal_d',x-.021,x+.021,d,d+.286,v0-.217,v0-.198)
+                fbox(F,'metal_d',x-.021,x+.021,d+.276,d+.288,v0-.211,v0-.052)
+            for j in range(11):
+                x=l+(r-l)*(j+.5)/11
+                z=v0+.125+.085*math.sin(4.3*j)
+                for q in (-1,1):
+                    quad2('plant',F.P(x-.038,d+.15,v0),F.P(x+.038,d+.15,v0),
+                          F.P(x+.07*q+.009,d+.27,z),F.P(x+.07*q-.009,d+.27,z))
+                if j%3!=0:
+                    fbox(F,'blooms',x-.027,x+.027,d+.23,d+.286,z-.035,z+.018)
     if o.get('surround'):                  # boards round the opening, on a clad wall
         b = 0.09
         fbox(F, 'trim', u0 - b, u0, t / 2, t / 2 + 0.025, v0, v1 + b); fbox(F, 'trim', u1, u1 + b, t / 2, t / 2 + 0.025, v0, v1 + b)
@@ -1941,6 +1970,10 @@ material fascia     -1 0.86 0.86 0.83
 material fascia_d   -1 0.10 0.105 0.11
 material soffit     -1 0.80 0.80 0.77
 material gutter     -1 0.12 0.125 0.13
+material slat_sage  26 0.41 0.58 0.44 tile 0.65
+material slat_oak   26 0.96 0.73 0.49 tile 0.85
+material slat_blue  26 0.20 0.41 0.51 tile 0.65
+material blooms     -1 0.82 0.11 0.09
 material sill       24 1.05 1.04 1.00 tile 1.5
 material trim       -1 0.88 0.88 0.85
 material frame      -1 0.90 0.90 0.87

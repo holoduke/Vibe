@@ -107,7 +107,7 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 static bool in_shoreside(float x, float z) {
     if (x > 1768 && x < 1876 && z > 4150 && z < 4209) return true; // hotel restaurants and rock clearance
     // Reclaimed port and its clearance margins, added after the legacy terrain rules.
-    if (x > 480 && x < 584 && z > 1868 && z < 1968) return true; // gallery terrace and blend
+    if (x > 480 && x < 584 && z > 1868 && z < 2016) return true; // gallery terrace and blend
     if (x > 2136 && x < 2264 && z > 4346 && z < 4574) return true;
     if (x > 1545.0f - 45.0f && x < 1617.0f + 45.0f && z > 1999.0f - 45.0f && z < 2051.0f + 45.0f) return true;      // (and the road works depot, 2026-12-04: made after the code's lists too)
     if (x > 1356.0f - 45.0f && x < 1440.0f + 45.0f && z > 2215.0f - 45.0f && z < 2300.0f + 45.0f) return true;
@@ -422,7 +422,8 @@ TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates"
         int count=0;
         for (int i=1;i<=fps*60;++i) {
             const auto prior=beat(double(i-1)/fps,7), current=beat(double(i)/fps,7);
-            if (prior.sequence!=current.sequence) { CHECK(current.raised); ++count; }
+            CHECK(std::abs(prior.lift-current.lift) <= 1.5f/float(fps));
+            if (prior.sequence!=current.sequence) { CHECK(current.raised); CHECK(current.lift==1.f); ++count; }
         }
         CHECK(count==int(beat(60,7).sequence-beat(0,7).sequence));
     }
@@ -737,7 +738,11 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // The northern Shoreside blocks extend to z=2536. Check the terrace and its new sunken street separately.
     CHECK(std::abs(R.ground(40.f, 1900.f, 2545.f) - 48.5f) < .001f);
     CHECK(std::abs(R.ground(40.f, 1900.f, 2563.f) - 48.1f) < .001f);
-    CHECK(print == 17101325441434418563ull);
+    // The gallery terrace now extends to z=1992. Its approach stayed at z=1892.
+    CHECK(std::abs(R.ground(40.f, 532.f, 1988.f) - 60.48f) < .001f);
+    CHECK(R.blocked(R.layer("rocks"),532.f,1996.f,0.f));
+    CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2004.f,0.f));
+    CHECK(print == 3262774898720340803ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

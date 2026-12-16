@@ -342,11 +342,19 @@ def restaurant():
                 u = y+.21+.268*k
                 g = (glass,'g_t_leather','g_a_art1',ink)[(i+j*2+k)%4]
                 h = .217+.022*((i+j+k)%4)
-                drum(g,.62,u,z+.06,.067,h,n=10)
-                drum(g,.62,u,z+.06+h,.067,.042,.026,10)
-                drum(g,.62,u,z+.102+h,.025,.103,n=10)
-                drum(brass,.62,u,z+.191+h,.026,.025,n=8)
-                drum(ivory,.62,u,z+.123,.069,.083,n=10)
+                # Turned decanters with a punt, bevelled shoulder, collar and foil.
+                r=.054+.005*((i+k*2+j)%4)
+                drum(g,.62,u,z+.06,r*.84,.012,r,20)
+                drum(g,.62,u,z+.072,r,h-.012,n=20)
+                drum(g,.62,u,z+.06+h,r,.018,r*.86,20)
+                drum(g,.62,u,z+.078+h,r*.86,.024,.026,20)
+                drum(g,.62,u,z+.102+h,.025,.103,n=16)
+                drum(brass,.62,u,z+.174+h,.026,.009,n=16)
+                drum(brass,.62,u,z+.193+h,.029,.023,n=16)
+                drum((ivory,onyx,velvet)[(i+j+k)%3],.62,u,z+.123,r+.001,.083,n=20)
+                for band in (.126,.199):
+                    drum(brass,.62,u,z+band,r+.002,.004,n=20)
+                rod(brass,(.62+r,u,z+.165),(.625+r,u,z+.165),.019,16)
     b(ink,.3,2.24,3.7,.98,13.48,4.78)
     label(onyx,'T H E    L O N G    B A R',.64,1.0,7.87,4.02,'E')
     b(oak,2.57,2.21,.02,3.36,13.49,1.12,True)
@@ -355,6 +363,15 @@ def restaurant():
     for i in range(93):
         y = 2.24+i*.121
         b('g_t_leather',3.36,y,.16,3.391,y+.045,1.04)
+    # Waterfall edge, polished brass lip, panel caps and paired corbels.
+    b(brass,3.567,2.12,1.138,3.578,13.58,1.156)
+    for y in (2.12,13.51):
+        b(marble,2.46,y,.025,3.555,y+.065,1.126)
+    for j in range(10):
+        y=2.31+j*1.225
+        b(brass,3.39,y,.13,3.409,y+.013,1.032)
+        rod(brass,(3.41,y,.82),(3.528,y,1.113),.012,12)
+        rod(brass,(3.41,y,1.095),(3.528,y,1.095),.012,12)
     rod(brass,(3.56,2.4,.221),(3.56,13.31,.221),.032,16)
     for i in range(9):
         y = 2.89+i*1.24
@@ -363,7 +380,12 @@ def restaurant():
         drum(ink,4.02,y,.057,.044,.69)
         trim(4.02,y,.298,.186,.018,.024,n=20)
         cushion(4.02,y,.73,.265,.123,velvet)
-        arcwall(4.02,y,.82,.285,.054,.31,-1.23,1.23,velvet)
+        arcwall(4.02,y,.82,.285,.054,.31,-1.23,1.23,velvet,32)
+        arcwall(4.02,y,1.13,.286,.055,.012,-1.23,1.23,brass,32)
+        trim(4.02,y,.744,.266,.009,.012,n=32)
+        for t in range(-4,5):
+            a=t*.25
+            drum(brass,4.02+.285*math.cos(a),y+.285*math.sin(a),.91,.006,.136,n=8)
         hull(3.79,y-.217,0,4.25,y+.217,1.03)
         if i%2==0:
             drum(brass,3.13,y,3.12,.011,3.045,n=8)
@@ -392,21 +414,38 @@ def restaurant():
                     a,c = sign*.17*dx-v*.17*dy,sign*.17*dy+v*.17*dx
                     rod(brass,(cx+a*1.16,cy+c*1.16,.02),(cx+a,cy+c,.465),.014,7,.021)
             cushion(cx,cy,.437,.264,.102,velvet)
-            arcwall(cx,cy,.49,.282,.064,.43,t-1.21,t+1.21,velvet,14)
-            arcwall(cx,cy,.92,.283,.063,.013,t-1.21,t+1.21,brass,14)
+            arcwall(cx,cy,.49,.282,.064,.43,t-1.21,t+1.21,velvet,28)
+            arcwall(cx,cy,.92,.283,.063,.013,t-1.21,t+1.21,brass,28)
+            trim(cx,cy,.456,.265,.008,.009,n=32)
+            for d in (-.9,-.45,0,.45,.9):
+                a=t+d
+                rod(brass,(cx+.282*math.cos(a),cy+.282*math.sin(a),.77),
+                    (cx+.29*math.cos(a),cy+.29*math.sin(a),.77),.009,10)
             hull(cx-.228,cy-.228,.02,cx+.228,cy+.228,.93)
             px,py = x+.507*dx,y+.507*dy
             drum(ivory,px,py,.851,.122,.018,.158,22)
-            drum('g_a_pot',px,py,.869,.117,.002,n=18)
+            drum('g_a_pot',px,py,.869,.117,.002,n=32)
+            trim(px,py,.868,.155,.004,.003,n=36)
+            trim(px,py,.870,.112,.003,.002,n=28)
+            # Folded linen and ring set across the china.
+            rod(ivory,(px-.086*dx,py-.086*dy,.89),(px+.086*dx,py+.086*dy,.89),.019,16,.028)
+            rod(brass,(px-.012*dx,py-.012*dy,.89),(px+.012*dx,py+.012*dy,.89),.026,20)
             for s in (-1,1):
                 rod(brass,(px+.11*dx+s*.19*dy,py+.11*dy-s*.19*dx,.858),
                     (px-.11*dx+s*.19*dy,py-.11*dy-s*.19*dx,.858),.007,6)
             u,v = px-.22*dx+.15*dy,py-.22*dy-.15*dx
             drum(brass,u,v,.852,.009,.087,n=6)
-            drum(glass,u,v,.939,.024,.076,.044,10)
+            drum(glass,u,v,.853,.045,.007,.039,24)
+            drum(glass,u,v,.939,.014,.028,.043,24)
+            drum(glass,u,v,.967,.043,.048,.036,24)
+            trim(u,v,1.015,.036,.002,.003,n=24)
         drum(brass,x,y,.851,.079,.023)
         drum(brass,x,y,.874,.012,.235,n=10)
-        drum(warm,x,y,1.08,.117,.126,.069,20)
+        drum(warm,x,y,1.08,.117,.126,.069,36)
+        trim(x,y,1.078,.119,.006,.007,n=32)
+        for a in range(12):
+            dx,dy=math.cos(a*TAU/12),math.sin(a*TAU/12)
+            rod(brass,(x+.117*dx,y+.117*dy,1.08),(x+.069*dx,y+.069*dy,1.206),.0025,6)
         drum(brass,x,y,1.206,.071,.008,n=20)
         lamp(x,y,3.8,.64,43)
     # Piano stage, walkable via two broad steps. A deep pleated velvet
