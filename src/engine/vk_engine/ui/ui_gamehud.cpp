@@ -346,7 +346,7 @@ void VulkanEngine::draw_game_hud() {
     // ---------------- weapon bar (bottom centre) ----------------
     // Five small tiles with the weapon's icon and its key; the one in the hand is lit white with its
     // name over it. Shown for a few seconds after a change, then it fades away; a switch brings it back.
-    // Order = the wheel's ring (laser - tablet - rifle - empty hands, game/weapon_select.h), then the light.
+    // Order = the wheel's ring (tablet - rifle - pistol - empty hands, game/weapon_select.h), then the light.
     // (Every weapon has unlimited charge today: no count. A limited one would show its count on its tile.)
     if (hs.weapon) {
         const int sel = (flashlight_on_ ? 100 : 0) + (holstered_ ? 10 : 0) + weapon_;
@@ -356,7 +356,7 @@ void VulkanEngine::draw_game_hud() {
         if (ba > 0.0f) {
             struct Slot { const char* key; const char* name; bool on; int cell; };   // cell: the icon's column in the atlas
             const bool held = !flashlight_on_ && !holstered_;
-            const Slot slots[6] = { { "1", "LASER", held && weapon_ == 0, 0 }, { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
+            const Slot slots[] = { { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
                                     { "3", "RIFLE", held && weapon_ == 2, 2 }, { "4", "PISTOL", held && weapon_ == 3, -1 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
                                     { "F", "LIGHT", flashlight_on_, 3 } };
             const float tile = 56.0f * s, big = 64.0f * s, gap = 8.0f * s;

@@ -121,7 +121,7 @@ void VulkanEngine::tps_keys(InputFrame& in) {
             set_weapon_lowered(lower);
             if (aim && gun_in_hand()) body_aim_ = true;
             if (g.size() >= 2) {
-                weapon_ = std::clamp(g[0] - '0', 0, 3); holstered_ = weapon_ == 3; if (holstered_) weapon_ = 0;
+                weapon_ = std::clamp(g[0] - '0', 0, 3); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2;
                 game_.third_person = g[1] == 't';
                 S.test_orbit = g.size() > 2 ? g.substr(2) : std::string();
             }

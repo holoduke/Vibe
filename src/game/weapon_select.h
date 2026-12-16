@@ -2,10 +2,10 @@
 // WHAT IS IN THE PLAYER'S HANDS (2026-12-05; the owner: "make possible that we don't have weapon in hand. activated
 // with '0' also rotate with mouse scroll. and on controller something that other games have").
 //
-// The weapons are a RING: laser (0) - airstrike tablet (1) - rifle (2) - pistol (3) - EMPTY HANDS - laser again. The engine keeps
+// The weapons are a RING: tablet (1) - rifle (2) - pistol (3) - EMPTY HANDS. ID 0 stays reserved. The engine keeps
 // `weapon` (the last one taken in the hand: what 0 brings back, what the code that draws a weapon looks at) and
 // `away` (empty hands: nothing is drawn in them, nothing fires, the body's arms hang - anim::HeldItem::None).
-//   1 / 2 / 3 / 4             that weapon in the hand
+//   2 / 3 / 4                 that weapon in the hand
 //   0                         away, or the last one back in the hand
 //   mouse wheel down / up     the next / the previous in the ring
 //   controller, D-pad right   a TAP the next in the ring; HELD (kPadHold) away, or the last one back - the usual way of
@@ -13,28 +13,28 @@
 // No engine types: tests/test_weapon_select.cpp.
 namespace vibe::game {
 
-constexpr int kRingWeapons = 4;               // laser, tablet, rifle, pistol, then empty hands
+constexpr int kRingWeapons = 3;               // tablet, rifle, pistol, then empty hands
 constexpr float kPadHold = 0.4f;              // s: a press this long is a hold
 
 struct WeaponChoice {
-    int  weapon = 0;                          // 0 laser, 1 tablet, 2 rifle: the last one in the hand
+    int  weapon = 2;                          // default rifle
     bool away = false;                        // empty hands
     bool operator==(const WeaponChoice& o) const { return weapon == o.weapon && away == o.away; }
 };
 
 // A weapon by its number: in the hand.
 inline WeaponChoice weapon_pick(WeaponChoice c, int w) {
-    if (w >= 0 && w < kRingWeapons) { c.weapon = w; c.away = false; }
+    if (w >= 1 && w <= kRingWeapons) { c.weapon = w; c.away = false; }
     return c;
 }
 // Away, or the last one back.
 inline WeaponChoice weapon_toggle_away(WeaponChoice c) { c.away = !c.away; return c; }
-// `steps` places round the ring (+ the next, - the previous); the empty hands are the place after the rifle.
+// `steps` places round the ring (+ the next, - the previous); the empty hands are the place after the pistol.
 inline WeaponChoice weapon_cycle(WeaponChoice c, int steps) {
     constexpr int n = kRingWeapons + 1;
-    int at = c.away ? kRingWeapons : c.weapon;
+    int at = c.away ? 0 : c.weapon;
     at = ((at + steps) % n + n) % n;
-    if (at == kRingWeapons) c.away = true;
+    if (at == 0) c.away = true;
     else { c.weapon = at; c.away = false; }
     return c;
 }

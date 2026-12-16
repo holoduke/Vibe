@@ -276,7 +276,7 @@ const ActionInfo kActionInfo[kActionCount] = {
     { "Use",          "use",        GLFW_KEY_E },
     { "Reload",      "reload",     GLFW_KEY_R },
     { "Flashlight",               "flashlight", GLFW_KEY_F },
-    { "Weapon 1: laser",          "weapon1",    GLFW_KEY_1 },
+    { "Dialogue option 1",          "weapon1",    GLFW_KEY_1 },
     { "Weapon 2: airstrike",      "weapon2",    GLFW_KEY_2 },
     { "Weapon 3: rifle",          "weapon3",    GLFW_KEY_3 },      // (the controller's D-pad right is the next weapon since 2026-12-05)
     { "Fly mode",                 "fly",        GLFW_KEY_V },

@@ -116,7 +116,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::Checkbox("Visible body", &game_.player_body);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("You see your own body: arms holding what you carry, chest and legs when you look down.");
         ImGui::Checkbox("Player weapons", &game_.weapons_enabled);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Left mouse fires the laser rifle / marks airstrikes. Off: no shooting.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Left mouse fires the selected weapon / marks airstrikes. Off: no shooting.");
         if (ImGui::Button("Peaceful (all off)")) game_.aircraft_enabled = game_.aircraft_bombs = game_.aa_enabled = game_.weapons_enabled = false;
         ImGui::SameLine();
         if (ImGui::Button("War (all on)")) game_.aircraft_enabled = game_.aircraft_bombs = game_.aa_enabled = game_.weapons_enabled = true;

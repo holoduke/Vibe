@@ -1,4 +1,4 @@
-// What is in the player's hands (src/game/weapon_select.h): 1 / 2 / 3, empty hands with 0, the ring of the mouse
+// What is in the player's hands (src/game/weapon_select.h): 2 / 3 / 4, empty hands with 0, the ring of the mouse
 // wheel, the controller's tap and hold.
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,7 +8,8 @@ using namespace vibe::game;
 
 TEST_CASE("weapons: a number takes that weapon, 0 puts it away and brings the same one back", "[weapon][holster]") {
     WeaponChoice c;
-    REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);
+    REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
+    REQUIRE(weapon_pick(c, 0) == c);
     c = weapon_pick(c, 2);
     REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
     c = weapon_toggle_away(c);
@@ -22,18 +23,18 @@ TEST_CASE("weapons: a number takes that weapon, 0 puts it away and brings the sa
     REQUIRE(c.weapon == 1);
 }
 
-TEST_CASE("weapons: the wheel's ring is laser, tablet, rifle, pistol, empty hands - both ways round", "[weapon][holster]") {
-    WeaponChoice c;                                     // the laser
-    c = weapon_cycle(c, 1); REQUIRE(c.weapon == 1); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, 1); REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, 1); REQUIRE(c.weapon == 3); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, 1); REQUIRE(c.away);
-    c = weapon_cycle(c, 1); REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, -1); REQUIRE(c.away);           // back from the laser: the empty hands
-    c = weapon_cycle(c, -1); REQUIRE(c.weapon == 3); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, -1); REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);
-    c = weapon_cycle(c, -7); REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // (fast: -7 = -2 round a ring of 5 - from the rifle past the tablet to the laser)
-    c = weapon_cycle(c, 5);  REQUIRE(c.weapon == 0); REQUIRE_FALSE(c.away);     // once round
+TEST_CASE("weapons: wheel and pad skip the disabled laser in both directions", "[weapon][holster]") {
+    WeaponChoice c;
+    for (int step : {1, -1, 5, -5}) {
+        c = WeaponChoice{};
+        const int expected[] = {3, 0, 1, 2};
+        for (int i = 0; i < 4; ++i) {
+            c = weapon_cycle(c, step);
+            REQUIRE(c.weapon != 0);
+            REQUIRE((c.away ? 0 : c.weapon) == expected[step > 0 ? i : (6 - i) % 4]);
+            REQUIRE(weapon_pick(c, 0) == c);
+        }
+    }
 }
 
 TEST_CASE("weapons: the controller's button - a tap is the next, a hold puts away once", "[weapon][holster]") {

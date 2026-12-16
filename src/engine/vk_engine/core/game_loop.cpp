@@ -93,7 +93,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // as the E key above. Only fires while playing so a 9 in the
     // pause menu / chat input wouldn't flip it.
     // (fly mode stays as it was through the pause menu)
-    // Weapon select: 1 = laser gun, 2 = airstrike tablet, 3 = rifle.
+    // Weapon select: 2 = airstrike tablet, 3 = rifle, 4 = pistol.
     // 0 = empty hands, the mouse wheel and the controller's D-pad right go round the ring (game/weapon_select.h).
     {
         static game::PadTapHold pad_next;            // (the controller's tap / hold; one player per machine)
@@ -104,7 +104,6 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy()) {      // (edit mode: the number keys pick what to draw; in a bed or on a seat: empty hands)
             game::WeaponChoice c{ weapon_, holstered_ };
             const game::WeaponChoice was = c;
-            if (in.weapon1 && !prev_weapon_key_[0]) c = game::weapon_pick(c, 0);
             if (in.weapon2 && !prev_weapon_key_[1]) c = game::weapon_pick(c, 1);
             if (in.weapon3 && !prev_weapon_key_[2]) c = game::weapon_pick(c, 2);
             if (in.weapon4 && !prev_weapon_key_[3]) c = game::weapon_pick(c, 3);
@@ -113,16 +112,16 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
             if (pad == 1 || (in.weapon_next && !in.using_pad && !prev_next)) c = game::weapon_cycle(c, 1);
             if (pad == 2) c = game::weapon_toggle_away(c);
             if (in.weapon_prev && !prev_prev) c = game::weapon_cycle(c, -1);
-            const bool picked = (in.weapon1 && !prev_weapon_key_[0]) || (in.weapon2 && !prev_weapon_key_[1]) || (in.weapon3 && !prev_weapon_key_[2]) || (in.weapon4 && !prev_weapon_key_[3]);
+            const bool picked = (in.weapon2 && !prev_weapon_key_[1]) || (in.weapon3 && !prev_weapon_key_[2]) || (in.weapon4 && !prev_weapon_key_[3]);
             if (!(c == was) || picked || (in.holster && !prev_away)) {
                 flashlight_on_ = false;                 // (a weapon or empty hands: the torch goes away as well)
-                if (!(c == was)) log::infof("[weapon] %s", c.away ? "empty hands" : c.weapon == 0 ? "laser" : c.weapon == 1 ? "tablet" : c.weapon == 3 ? "pistol" : "rifle");
+                if (!(c == was)) log::infof("[weapon] %s", c.away ? "empty hands" : c.weapon == 1 ? "tablet" : c.weapon == 3 ? "pistol" : "rifle");
             }
             weapon_ = c.weapon; holstered_ = c.away;
         }
         prev_away = in.holster; prev_next = in.weapon_next; prev_prev = in.weapon_prev;
     }
-    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 4); holstered_ = weapon_ == 3; if (holstered_) weapon_ = 0; else if (weapon_ == 4) weapon_ = 3; }   // (tests: which weapon is in the hand; 3 = empty hands)
+    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 4); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ == 4) weapon_ = 3; }   // (tests: which weapon is in the hand; 3 = empty hands)
     prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3; prev_weapon_key_[3] = in.weapon4;
     const auto selected_gun = gunfx::player_slot(weapon_);
     // R: reload. Cosmetic (no ammunition is counted): it is shown and replicated, and firing ends it.
