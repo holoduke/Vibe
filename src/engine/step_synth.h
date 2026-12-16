@@ -1,17 +1,6 @@
 #pragma once
-// A footstep, made here: no recordings (as engine/glass_synth.h, whose pieces it uses). Three
-// grounds, three of each so that no two steps in a row are the same:
-//
-//   hard(v)    asphalt, paving, a floor: the heel (a short dull knock at 90 - 140 Hz and a click of
-//              a few milliseconds), then the sole coming down 60 - 90 ms later, softer, with a
-//              little grit under it.
-//   soft(v)    grass and earth: no knock to speak of - a low thump and a swish of the blades,
-//              noise under 2.5 kHz that swells and dies in a tenth of a second.
-//   crunch(v)  sand, snow, scree: the grains giving way - some dozens of tiny snaps packed into
-//              0.12 s over a low thump.
-//
-// Each is 0.3 s, quiet by itself (a step is not a blow). game_loop.cpp writes them to
-// assets/sounds/step_*.wav the first time the player walks and they are not there.
+// Offline mono Foley generator. The player loads the resulting samples at startup.
+#include "engine/footsteps.h"
 #include "engine/glass_synth.h"
 
 namespace vibe::step_synth {
@@ -33,40 +22,46 @@ inline void swish(std::vector<float>& out, Rng& r, float t0, float rise, float t
     }
 }
 
-inline std::vector<int16_t> hard(int v) {
-    std::vector<float> f(size_t(kRate * 0.3f), 0.0f);
-    Rng r{ 0x4D2A91B7u + uint32_t(v) * 0x9E3779B9u };
-    // the heel
-    glass_synth::ring(f, 0.0f, r.range(90.0f, 140.0f), 0.018f, 0.9f);
-    glass_synth::burst(f, r, 0.0f, 0.0025f, 0.45f, 0.35f);
-    glass_synth::ring(f, 0.0f, r.range(700.0f, 1100.0f), 0.004f, 0.18f, 1.0f);
-    // the sole
-    const float t = r.range(0.06f, 0.09f);
-    glass_synth::ring(f, t, r.range(110.0f, 170.0f), 0.012f, 0.35f);
-    swish(f, r, t, 0.004f, 0.018f, 0.5f, 3500.0f);            // (grit)
-    return glass_synth::to_pcm(f, 0.6f);
-}
-
-inline std::vector<int16_t> soft(int v) {
-    std::vector<float> f(size_t(kRate * 0.3f), 0.0f);
-    Rng r{ 0x7C15E3A9u + uint32_t(v) * 0x85EBCA6Bu };
-    glass_synth::ring(f, 0.0f, r.range(60.0f, 90.0f), 0.022f, 0.7f);
-    swish(f, r, 0.0f, r.range(0.012f, 0.025f), r.range(0.03f, 0.05f), 1.0f, r.range(1800.0f, 2600.0f));
-    swish(f, r, r.range(0.05f, 0.09f), 0.015f, 0.03f, 0.45f, 3200.0f);       // (the blades springing back)
-    return glass_synth::to_pcm(f, 0.5f);
-}
-
-inline std::vector<int16_t> crunch(int v) {
-    std::vector<float> f(size_t(kRate * 0.3f), 0.0f);
-    Rng r{ 0x2B99F4C3u + uint32_t(v) * 0xC2B2AE35u };
-    glass_synth::ring(f, 0.0f, r.range(70.0f, 100.0f), 0.020f, 0.6f);
-    for (int k = 0; k < 46; ++k) {
-        const float u = r.next();
-        const float t = 0.12f * u * (0.4f + 0.6f * u);
-        glass_synth::burst(f, r, t, r.range(0.0008f, 0.0025f), (0.5f - 2.5f * t) * r.range(0.3f, 1.0f), r.range(0.5f, 1.0f));
+inline std::vector<int16_t> render(footsteps::Surface surface, int v) {
+    struct Layer {
+        float heel, toe, rustle, cutoff, grain, decay, level;
+        int particles;
+    };
+    constexpr Layer profile[] = {
+        {.66f,.39f,.35f,4100,.15f,.022f,.52f,15}, // paving
+        {.19f,.17f,.96f,2250,.08f,.049f,.43f,27}, // grass
+        {.33f,.21f,.54f,3350,.29f,.038f,.49f,60}, // gravel
+        {.18f,.12f,.78f,1670,.08f,.057f,.41f,86}, // sand
+        {.13f,.11f,.88f,3240,.14f,.042f,.44f,105}, // snow
+        {.70f,.47f,.24f,4600,.04f,.022f,.50f,5} // floors
+    };
+    const Layer p = profile[surface];
+    std::vector<float> f(kRate*42/100,0.f);
+    Rng r{0x5C893087u + uint32_t(v+surface*4)*0x9E3779B9u};
+    const float h = r.range(.012f,.026f), toe = h+r.range(.051f,.086f);
+    const float tuning = r.range(.89f,1.10f);
+    // Cloth, heel contact, sole compression, toe and release.
+    swish(f,r,0,.015f,.034f,.17f,1180.f);
+    for (int i=0;i<2;++i) {
+        float time = i ? toe : h, level = i ? p.toe : p.heel;
+        swish(f,r,time,.0015f,.014f,level*2.7f,820.f);
+        swish(f,r,time,.0006f,.004f,level*.48f,p.cutoff*1.35f);
+        glass_synth::ring(f,time,(i?143:99)*tuning,.014f,level*.37f);
+        glass_synth::ring(f,time+.002f,(i?247:185)*tuning,.011f,level*.16f);
+        swish(f,r,time+.003f,.014f,p.decay,p.rustle*(i?.79f:1.f),p.cutoff);
     }
-    swish(f, r, 0.0f, 0.01f, 0.04f, 0.5f, 4500.0f);
-    return glass_synth::to_pcm(f, 0.55f);
+    for (int i=0;i<p.particles;++i) {
+        float t = h + .148f*r.next();
+        float envelope = .4f + .6f*std::exp(-std::abs(t-toe)*28.f);
+        swish(f,r,t,.0006f,r.range(.001f,.005f),p.grain*envelope,r.range(.44f,1.42f)*p.cutoff);
+    }
+    if (surface==footsteps::Grass || surface==footsteps::Sand)
+        swish(f,r,toe+.032f,.018f,.034f,p.rustle*.52f,p.cutoff*.85f);
+    if (surface==footsteps::Floor) {
+        // Short room returns, kept well below the direct contact.
+        for (int lag : {755,1308,2093})
+            for (int i=int(f.size())-1; i>=lag; --i) f[i]+=f[i-lag]*(103.f/lag);
+    }
+    return glass_synth::to_pcm(f,p.level);
 }
-
-}  // namespace vibe::step_synth
+} // namespace vibe::step_synth

@@ -59,6 +59,7 @@
 #include "engine/voxel/voxel_world.h"
 
 #include "engine/audio.h"
+#include "engine/footsteps.h"
 #include "engine/world_sound.h"
 #include "engine/jingle.h"
 
@@ -239,6 +240,15 @@ void VulkanEngine::init() {
     audio_->load_clip(ClipID::Shot,   "assets/sounds/shot.ogg");
     audio_->load_clip(ClipID::Impact, "assets/sounds/impact.ogg");
     audio_->load_clip(ClipID::Jump,   "assets/sounds/jump.ogg");
+    static_assert(int(ClipID::StepLast)-int(ClipID::StepFirst)+1 == footsteps::Count * footsteps::variants);
+    if (!std::getenv("VIBE_NO_STEPS")) {
+        for (int k=0; k<footsteps::Count*footsteps::variants; ++k) {
+            char path[80];
+            std::snprintf(path,sizeof(path),"assets/sounds/step_%s_%d.wav",
+                          footsteps::names[k/footsteps::variants],k%footsteps::variants+1);
+            audio_->load_clip(ClipID(int(ClipID::StepFirst)+k),path);
+        }
+    }
     audio_->load_clip(ClipID::Land,   "assets/sounds/land.ogg");
     // Single shot cut from laser_gun_#4 (0.045-0.225 s, 100 ms fade, -3.5 dB
     // to sit at the old shot level).
