@@ -772,11 +772,11 @@ void VulkanEngine::build_menu_ui() {
             { ImGuiCol_Button, ImVec4(0.17f, 0.19f, 0.235f, 1.0f) }, { ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.38f, 0.12f, 1.0f) }, { ImGuiCol_ButtonActive, ImVec4(0.90f, 0.53f, 0.14f, 1.0f) },
             { ImGuiCol_Header, ImVec4(0.21f, 0.19f, 0.15f, 1.0f) }, { ImGuiCol_HeaderHovered, ImVec4(0.50f, 0.32f, 0.12f, 1.0f) }, { ImGuiCol_HeaderActive, ImVec4(0.80f, 0.48f, 0.13f, 1.0f) },
             { ImGuiCol_Separator, ImVec4(1.0f, 1.0f, 1.0f, 0.14f) }, { ImGuiCol_SeparatorHovered, amber }, { ImGuiCol_SeparatorActive, amber },
-            { ImGuiCol_Tab, ImVec4(0.11f, 0.12f, 0.15f, 1.0f) }, { ImGuiCol_TabHovered, ImVec4(0.62f, 0.38f, 0.12f, 1.0f) }, { ImGuiCol_TabActive, ImVec4(0.80f, 0.47f, 0.13f, 1.0f) },
-            { ImGuiCol_TabUnfocused, ImVec4(0.11f, 0.12f, 0.15f, 1.0f) }, { ImGuiCol_TabUnfocusedActive, ImVec4(0.80f, 0.47f, 0.13f, 1.0f) },
+            { ImGuiCol_Tab, ImVec4(0.11f, 0.12f, 0.15f, 1.0f) }, { ImGuiCol_TabHovered, ImVec4(0.62f, 0.38f, 0.12f, 1.0f) }, { ImGuiCol_TabSelected, ImVec4(0.80f, 0.47f, 0.13f, 1.0f) },
+            { ImGuiCol_TabDimmed, ImVec4(0.11f, 0.12f, 0.15f, 1.0f) }, { ImGuiCol_TabDimmedSelected, ImVec4(0.80f, 0.47f, 0.13f, 1.0f) },
             { ImGuiCol_TableHeaderBg, ImVec4(0.12f, 0.13f, 0.165f, 1.0f) }, { ImGuiCol_TableRowBgAlt, ImVec4(1.0f, 1.0f, 1.0f, 0.03f) },
             { ImGuiCol_TableBorderLight, ImVec4(1.0f, 1.0f, 1.0f, 0.07f) }, { ImGuiCol_TableBorderStrong, ImVec4(1.0f, 1.0f, 1.0f, 0.12f) },
-            { ImGuiCol_PlotLines, amber }, { ImGuiCol_PlotHistogram, amber }, { ImGuiCol_NavHighlight, amber }, { ImGuiCol_DragDropTarget, amber },
+            { ImGuiCol_PlotLines, amber }, { ImGuiCol_PlotHistogram, amber }, { ImGuiCol_NavCursor, amber }, { ImGuiCol_DragDropTarget, amber },
             { ImGuiCol_ResizeGrip, ImVec4(0.0f, 0.0f, 0.0f, 0.0f) },
         };
         for (const C& c : cols) ImGui::PushStyleColor(c.idx, c.v);

@@ -202,7 +202,7 @@ vibe_dep(glm
 
 vibe_dep(vk_bootstrap
     GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git
-    GIT_TAG v1.4.363
+    GIT_TAG v1.4.371
     GIT_SHALLOW TRUE)
 
 vibe_dep(vma
@@ -251,36 +251,20 @@ vibe_dep(JoltPhysics
 
 vibe_dep(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.93.0
+    GIT_TAG v1.93.1
     GIT_SHALLOW TRUE)
 
-# (2.9.x on purpose: 3.x is a rewrite with a C API - tiny_gltf.h and the bundled stb_image.h
-# moved to its attic/ - and would mean rewriting gltf_loader.cpp.)
-# tinygltf — header-only glTF 2.0 loader. Used to load the optional viewmodel
-# asset (drop a .glb at assets/gun.glb to activate). Opted out of its loader
-# for stb_image_write / json header generation; we only need the parser.
-set(TINYGLTF_HEADER_ONLY ON CACHE BOOL "" FORCE)
-set(TINYGLTF_INSTALL OFF CACHE BOOL "" FORCE)
-set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
-set(TINYGLTF_BUILD_GL_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(TINYGLTF_BUILD_VALIDATOR_EXAMPLE OFF CACHE BOOL "" FORCE)
-set(TINYGLTF_BUILD_BUILDER_EXAMPLE OFF CACHE BOOL "" FORCE)
+# C11 loaders. TinyGLTF 3 no longer bundles the stb image headers.
+vibe_dep(stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7
+    SOURCE_SUBDIR do-not-add)
 vibe_dep(tinygltf
     GIT_REPOSITORY https://github.com/syoyo/tinygltf.git
-    GIT_TAG v2.9.7
-    GIT_SHALLOW TRUE)
-
-# tinyexr — OpenEXR loader. Used to load the HDR equirect skybox (.exr) so
-# the sun pixel keeps its real radiance and blooms naturally instead of
-# being a clamped LDR disc + procedural overlay. tinyexr ships its own CMake
-# target that bundles miniz — we link it directly rather than re-instantiate
-# TINYEXR_IMPLEMENTATION ourselves (which would also need miniz on our include
-# path).
-set(TINYEXR_BUILD_SAMPLE OFF CACHE BOOL "" FORCE)
+    GIT_TAG v3.1.0 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-add)
 vibe_dep(tinyexr
     GIT_REPOSITORY https://github.com/syoyo/tinyexr.git
-    GIT_TAG v3.4.0
-    GIT_SHALLOW TRUE)
+    GIT_TAG v3.5.0 GIT_SHALLOW TRUE SOURCE_SUBDIR do-not-add)
 
 # miniaudio — single-header audio engine (MIT-0). Built-in 3D spatial
 # sources with WAV/MP3/FLAC decoding; Vorbis comes via the bundled
@@ -341,7 +325,22 @@ vibe_dep(recastnavigation
     GIT_TAG v1.6.0
     GIT_SHALLOW TRUE)
 
-FetchContent_MakeAvailable(glfw glm vk_bootstrap vma Catch2 JoltPhysics imgui tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
+FetchContent_MakeAvailable(glfw glm vk_bootstrap vma Catch2 JoltPhysics imgui stb tinygltf tinyexr miniaudio fastnoiselite enet meshoptimizer ozz recastnavigation)
+enable_language(C)
+add_library(miniz STATIC ${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c)
+target_include_directories(miniz PUBLIC ${tinyexr_SOURCE_DIR}/deps/miniz)
+add_library(vibe_gltf STATIC ${tinygltf_SOURCE_DIR}/tiny_gltf_v3.c)
+target_compile_definitions(vibe_gltf PRIVATE TINYGLTF3_ENABLE_FS)
+target_include_directories(vibe_gltf PUBLIC ${tinygltf_SOURCE_DIR})
+file(GLOB _exr_sources "${tinyexr_SOURCE_DIR}/src/*.c")
+add_library(tinyexr STATIC ${_exr_sources} ${tinyexr_SOURCE_DIR}/deps/zstd/tinyexr_zstd.c)
+target_include_directories(tinyexr PUBLIC ${tinyexr_SOURCE_DIR}/include
+    PRIVATE ${tinyexr_SOURCE_DIR}/src ${tinyexr_SOURCE_DIR}/deps/math ${tinyexr_SOURCE_DIR}/deps/zstd)
+set_target_properties(tinyexr vibe_gltf PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(tinyexr PRIVATE /experimental:c11atomics "/FI${CMAKE_CURRENT_SOURCE_DIR}/tools/cmake/exr_msvc.h")
+endif()
+
 if(MSVC)
     foreach(_t Recast Detour DetourTileCache DetourCrowd DebugUtils)
         if(TARGET ${_t})
@@ -580,13 +579,13 @@ target_link_libraries(vibe_anim PUBLIC vibe_core PRIVATE ozz_animation ozz_base)
 
 # MotionBricks (docs/animation/motionbricks.md): NVIDIA's released in-between motion model, run through
 # motion-bricks.cpp (github.com/localai-org/motion-bricks.cpp, Apache-2.0; licence in third_party/motionbricks_cpp/)
-# on the CPU. Pinned: the port at 5d84b64e (2026-11-23) and GGML at 076861cd - the port's own GGML pin (0a249dd)
-# is gone from upstream; 076861cd is the last commit before `ggml_mul_mat_set_prec`, which the port uses, was pruned.
+# GGML 1.3 exposes accumulator precision through ggml_prec_set_acc.
 # Our one source fix (a missing #include <span> in its src/soma.hpp) is a forced include below, not a patched file.
 # CPU only: no second Vulkan device next to the renderer (the test round measured 1 s spikes there).
 vibe_dep(mb_ggml
     GIT_REPOSITORY https://github.com/ggml-org/ggml.git
-    GIT_TAG 076861cdfcc5b37ffbbcaa392513786bce9d5b70
+    GIT_TAG v1.3.0
+    GIT_SHALLOW TRUE
     SOURCE_SUBDIR do-not-add)          # (only its sources: motion-bricks.cpp adds it itself)
 FetchContent_MakeAvailable(mb_ggml)
 set(MOTIONBRICKS_GGML_SOURCE_DIR "${mb_ggml_SOURCE_DIR}" CACHE PATH "" FORCE)
@@ -605,6 +604,7 @@ vibe_dep(motionbricks_cpp
     GIT_SUBMODULES ""                  # (its ggml submodule points at the vanished commit: mb_ggml above instead)
     EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(motionbricks_cpp)
+target_compile_definitions(motionbricks_static PRIVATE ggml_mul_mat_set_prec=ggml_prec_set_acc)
 if(MSVC)
     target_compile_options(motionbricks_static PRIVATE /FIspan /W0)
     foreach(_t ggml ggml-base ggml-cpu)
@@ -640,26 +640,26 @@ target_link_libraries(vibe_animcook PRIVATE vibe_anim_offline)
 # What animation costs for 1 .. 1000 characters on this machine (docs/animation/performance.md).
 add_executable(vibe_animbench tools/anim/bench_main.cpp)
 target_link_libraries(vibe_animbench PRIVATE vibe_anim)
-target_include_directories(vibe_animbench PRIVATE ${tinygltf_SOURCE_DIR})   # (stb_image_write: the contact sheet)
+target_include_directories(vibe_animbench PRIVATE ${stb_SOURCE_DIR})   # (stb_image_write: the contact sheet)
 # Is the gait upright? The capture against its retarget and the controller's posture, in numbers and stick figures
 # (tools/anim/gait_main.cpp; docs/animation/lafan.md "Posture").
 add_executable(vibe_animgait tools/anim/gait_main.cpp)
 target_link_libraries(vibe_animgait PRIVATE vibe_anim_offline)
-target_include_directories(vibe_animgait PRIVATE ${tinygltf_SOURCE_DIR})
+target_include_directories(vibe_animgait PRIVATE ${stb_SOURCE_DIR})
 # The aim pose grid without the game: the skeleton for the Blender script, numbers and stick figures of the nine aims
 # (tools/anim/aimgrid_main.cpp; docs/animation/aim_grid.md).
 add_executable(vibe_animaimgrid tools/anim/aimgrid_main.cpp)
 target_link_libraries(vibe_animaimgrid PRIVATE vibe_anim)
-target_include_directories(vibe_animaimgrid PRIVATE ${tinygltf_SOURCE_DIR})
+target_include_directories(vibe_animaimgrid PRIVATE ${stb_SOURCE_DIR})
 # Are the bones where the body is? Every body against its own skeleton (tools/anim/skel_audit_main.cpp).
 add_executable(vibe_skelaudit tools/anim/skel_audit_main.cpp)
 target_link_libraries(vibe_skelaudit PRIVATE vibe_anim)
-target_include_directories(vibe_skelaudit PRIVATE ${tinygltf_SOURCE_DIR})
+target_include_directories(vibe_skelaudit PRIVATE ${stb_SOURCE_DIR})
 
 # Release packing (tools/release/stage.sh): textures to BC7 .vtex (src/engine/tex_pack.h, the
 # encoder is tools/third_party/bc7enc, MIT), .mesh text to .pmesh (src/game/mesh_pack.h).
 add_executable(vibe_texpack tools/texpack/texpack_main.cpp)   # (bc7enc comes with vibe_core)
-target_include_directories(vibe_texpack PRIVATE tools/third_party/bc7enc ${tinygltf_SOURCE_DIR})
+target_include_directories(vibe_texpack PRIVATE tools/third_party/bc7enc ${stb_SOURCE_DIR})
 target_link_libraries(vibe_texpack PRIVATE vibe_core)
 add_executable(vibe_meshpack tools/texpack/meshpack_main.cpp)
 target_link_libraries(vibe_meshpack PRIVATE vibe_core)
@@ -935,8 +935,7 @@ add_library(vibe_engine STATIC
 )
 target_include_directories(vibe_engine PUBLIC src)
 target_include_directories(vibe_engine PRIVATE
-    ${tinygltf_SOURCE_DIR}
-    ${tinyexr_SOURCE_DIR}
+    ${stb_SOURCE_DIR}
     ${miniaudio_SOURCE_DIR}
     ${fastnoiselite_SOURCE_DIR}/Cpp)
 target_link_libraries(vibe_engine PUBLIC
@@ -954,6 +953,7 @@ target_link_libraries(vibe_engine PUBLIC
     Jolt
     imgui
     tinyexr
+    vibe_gltf
     enet
     meshoptimizer
     ws2_32
@@ -1025,7 +1025,7 @@ add_executable(vibe src/main.cpp src/cpu_check.cpp)
 # engine for the game's own builder and the land under it - the same objects the game runs, so its search is the game's.
 add_executable(vibe_roadbake tools/roads/roadbake_main.cpp)
 target_link_libraries(vibe_roadbake PRIVATE vibe_engine)
-target_include_directories(vibe_roadbake PRIVATE ${tinygltf_SOURCE_DIR})      # (stb_image_write: --picture)
+target_include_directories(vibe_roadbake PRIVATE ${stb_SOURCE_DIR})      # (stb_image_write: --picture)
 add_executable(vibe_forest_lod EXCLUDE_FROM_ALL tools/perf/forest_lod.cpp)
 target_link_libraries(vibe_forest_lod PRIVATE vibe_engine)
 # The places that were built in code at start-up, written once as place packages (tools/place_pkg/author_main.cpp;

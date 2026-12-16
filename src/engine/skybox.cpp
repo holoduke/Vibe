@@ -3,17 +3,13 @@
 #include "engine/log.h"
 #include "engine/vk_initializers.h"
 
-// stb_image is vendored inside tinygltf-src; reuse it instead of pulling in a
-// separate FetchContent. tinygltf was configured to not own stb_image, so we
-// own the implementation in this TU.
+// One stb_image implementation shared by the renderer.
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_HDR  // we ship the LDR JPG path; .hdr/.exr would need tinyexr
 #include <stb_image.h>
 
-// tinyexr — HDR equirect loader (.exr). Implementation lives in the upstream
-// tinyexr CMake target (which also pulls in miniz); we just include the
-// header here and call into the linked symbols.
-#include <tinyexr.h>
+#include <exr.h>
+#include <memory>
 #include "engine/safe_call.h"
 #include <cstdlib>
 
@@ -170,56 +166,73 @@ struct HdrLoadResult {
 // the header is read first and the decode is not started unless the memory it needs (its channel planes + the
 // RGBA result) can be had; and the decode itself runs through safe_call, so a fault inside it is a failed load.
 // A failed load falls back as a missing file does (load_skybox: the tone-mapped JPG, then a plain sky).
-namespace { struct ExrCall { float** rgba; int* w; int* h; const char* path; const char** err; int code; }; }
-static void exr_call(void* p) {
-    ExrCall& c = *static_cast<ExrCall*>(p);
-    c.code = LoadEXR(c.rgba, c.w, c.h, c.path, c.err);
+namespace {
+struct ExrCall {
+    exr_reader* reader;
+    exr_part part{};
+    bool ok = false;
+};
+
+void exr_call(void* p) {
+    auto& c = *static_cast<ExrCall*>(p);
+    c.ok = exr_reader_read_part(c.reader, 0, &c.part) == EXR_SUCCESS;
 }
-static bool exr_size(const char* path, int& w, int& h) {
-    EXRVersion ver;
-    if (ParseEXRVersionFromFile(&ver, path) != TINYEXR_SUCCESS) return false;
-    EXRHeader hd; InitEXRHeader(&hd);
-    const char* err = nullptr;
-    if (ParseEXRHeaderFromFile(&hd, &ver, path, &err) != TINYEXR_SUCCESS) { if (err) FreeEXRErrorMessage(err); return false; }
-    w = hd.data_window.max_x - hd.data_window.min_x + 1;
-    h = hd.data_window.max_y - hd.data_window.min_y + 1;
-    FreeEXRHeader(&hd);
-    return w > 0 && h > 0 && w <= 32768 && h <= 32768;
+
+struct ReleasePart {
+    void operator()(exr_part* part) const { exr_part_free(nullptr, part); }
+};
 }
 
 static HdrLoadResult load_exr(const std::string& path) {
-    HdrLoadResult r{};
-    const char* err = nullptr;
-    int hw = 0, hh = 0;
-    if (!exr_size(path.c_str(), hw, hh)) {
-        log::errorf("[skybox] EXR header of %s cannot be read - falling back", path.c_str());
-        return r;
+    std::unique_ptr<exr_reader, decltype(&exr_reader_close)> reader(
+        exr_reader_open_file(path.c_str(), nullptr, nullptr), exr_reader_close);
+    if (!reader || exr_reader_parse_header(reader.get()) != EXR_SUCCESS) {
+        log::errorf("[skybox] EXR header of %s cannot be read", path.c_str());
+        return {};
     }
-    const unsigned long long need = 2ull * 16ull * static_cast<unsigned long long>(hw) * static_cast<unsigned long long>(hh);
-    if (!memory_to_spare(need)) {
-        log::errorf("[skybox] no memory for the EXR sky %s (%dx%d, %llu MB) - falling back to a plain sky",
-                    path.c_str(), hw, hh, need >> 20);
-        return r;
-    }
-    ExrCall call{ &r.rgba, &r.w, &r.h, path.c_str(), &err, -1 };
-    if (!safe_call(exr_call, &call)) {
-        log::errorf("[skybox] the EXR decode of %s faulted (out of memory inside the decoder) - falling back to a plain sky",
-                    path.c_str());
-        r = HdrLoadResult{};
-        return r;
-    }
-    const int code = call.code;
-    if (code != TINYEXR_SUCCESS || !r.rgba || r.w <= 0 || r.h <= 0) {
-        if (err) {
-            log::errorf("[skybox] EXR load failed for %s: %s", path.c_str(), err);
-            FreeEXRErrorMessage(err);
+    const auto* header = exr_reader_part_header(reader.get(), 0);
+    if (!header || header->num_channels < 1 || header->num_channels > 64) return {};
+    const auto& box = header->data_window;
+    const int64_t w = int64_t(box.max_x) - box.min_x + 1;
+    const int64_t h = int64_t(box.max_y) - box.min_y + 1;
+    if (w <= 0 || h <= 0 || w > 32768 || h > 32768) return {};
+    const size_t count = size_t(w) * size_t(h);
+    if (!memory_to_spare(count * (20ull + 4ull * header->num_channels))) return {};
+    ExrCall call{reader.get()};
+    if (!safe_call(exr_call, &call)) return {};
+    std::unique_ptr<exr_part, ReleasePart> part(&call.part);
+    if (!call.ok || !part->images || part->width != w || part->height != h) return {};
+
+    // v3 returns planar samples in file channel order, often B,G,R.
+    // The renderer expects interleaved RGBA32F with opaque default alpha.
+    std::unique_ptr<float, decltype(&std::free)> pixels(
+        static_cast<float*>(std::malloc(count * 4 * sizeof(float))), std::free);
+    if (!pixels) return {};
+    for (size_t i = 0; i < count; ++i) pixels.get()[4*i+3] = 1.f;
+    unsigned mask = 0;
+    for (int c = 0; c < part->header.num_channels; ++c) {
+        const auto& ch = part->header.channels[c];
+        if (!ch.name[0] || ch.name[1] || !part->images[c]) continue;
+        const char* names = "RGBA";
+        const char* name = std::strchr(names, ch.name[0]);
+        if (!name || ch.x_sampling != 1 || ch.y_sampling != 1) continue;
+        const int channel = int(name - names);
+        const void* src = part->images[c];
+        for (size_t i = 0; i < count; ++i) {
+            float value;
+            switch (ch.pixel_type) {
+            case EXR_PIXEL_HALF: value = glm::unpackHalf1x16(static_cast<const uint16_t*>(src)[i]); break;
+            case EXR_PIXEL_FLOAT: value = static_cast<const float*>(src)[i]; break;
+            case EXR_PIXEL_UINT: value = float(static_cast<const uint32_t*>(src)[i]); break;
+            default: return {};
+            }
+            pixels.get()[4*i+channel] = value;
         }
-        r.rgba = nullptr;
-        return r;
+        mask |= 1u << channel;
     }
-    r.ok = true;
-    log::infof("[skybox] EXR loaded %s: %dx%d (RGBA32F)", path.c_str(), r.w, r.h);
-    return r;
+    if ((mask & 7u) != 7u) return {};
+    log::infof("[skybox] EXR loaded %s: %dx%d (RGBA32F)", path.c_str(), int(w), int(h));
+    return {int(w), int(h), pixels.release(), true};
 }
 
 // Background EXR decode (~0.4 s for the 4K sky): started early in init so

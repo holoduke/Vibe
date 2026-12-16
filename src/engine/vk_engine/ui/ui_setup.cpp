@@ -138,15 +138,15 @@ void VulkanEngine::init_imgui() {
         c[ImGuiCol_ResizeGripActive]     = cyan;
         c[ImGuiCol_Tab]                  = ImVec4(0.18f, 0.08f, 0.30f, 1.0f);
         c[ImGuiCol_TabHovered]           = magenta;
-        c[ImGuiCol_TabActive]            = ImVec4(0.55f, 0.12f, 0.55f, 1.0f);
-        c[ImGuiCol_TabUnfocused]         = ImVec4(0.10f, 0.05f, 0.18f, 1.0f);
-        c[ImGuiCol_TabUnfocusedActive]   = magentaSoft;
+        c[ImGuiCol_TabSelected]            = ImVec4(0.55f, 0.12f, 0.55f, 1.0f);
+        c[ImGuiCol_TabDimmed]         = ImVec4(0.10f, 0.05f, 0.18f, 1.0f);
+        c[ImGuiCol_TabDimmedSelected]   = magentaSoft;
         c[ImGuiCol_PlotLines]            = cyan;
         c[ImGuiCol_PlotLinesHovered]     = magenta;
         c[ImGuiCol_PlotHistogram]        = magenta;
         c[ImGuiCol_PlotHistogramHovered] = cyan;
         c[ImGuiCol_DragDropTarget]       = cyan;
-        c[ImGuiCol_NavHighlight]         = cyan;
+        c[ImGuiCol_NavCursor]         = cyan;
     }
     // ===================================================================
 

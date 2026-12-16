@@ -2,17 +2,8 @@
 
 #include "engine/log.h"
 
-// tinygltf is header-only. We instantiate the parser implementation here and
-// suppress its image-decoder paths since we don't render textures yet — that
-// drops the entire stb_image / stb_image_write include surface.
-#define TINYGLTF_IMPLEMENTATION
-#define TINYGLTF_NO_EXTERNAL_IMAGE
-#define TINYGLTF_NO_INCLUDE_STB_IMAGE
-#define TINYGLTF_NO_STB_IMAGE
-#define TINYGLTF_NO_INCLUDE_STB_IMAGE_WRITE
-#define TINYGLTF_NO_STB_IMAGE_WRITE
-
-#include <tiny_gltf.h>
+#include <tiny_gltf_v3.h>
+#include <string_view>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -27,228 +18,157 @@ namespace vibe {
 
 namespace {
 
-glm::mat4 node_transform(const tinygltf::Node& n) {
-    if (n.matrix.size() == 16) {
-        glm::mat4 m(1.0f);
-        for (int i = 0; i < 16; ++i) {
-            glm::value_ptr(m)[i] = static_cast<float>(n.matrix[i]);
-        }
-        return m;
-    }
-    glm::vec3 t(0.0f), s(1.0f);
-    glm::quat r(1, 0, 0, 0);
-    if (n.translation.size() == 3) {
-        t = glm::vec3(static_cast<float>(n.translation[0]),
-                      static_cast<float>(n.translation[1]),
-                      static_cast<float>(n.translation[2]));
-    }
-    if (n.scale.size() == 3) {
-        s = glm::vec3(static_cast<float>(n.scale[0]),
-                      static_cast<float>(n.scale[1]),
-                      static_cast<float>(n.scale[2]));
-    }
-    if (n.rotation.size() == 4) {
-        r = glm::quat(static_cast<float>(n.rotation[3]),
-                      static_cast<float>(n.rotation[0]),
-                      static_cast<float>(n.rotation[1]),
-                      static_cast<float>(n.rotation[2]));
-    }
-    return glm::translate(glm::mat4(1.0f), t) * glm::mat4_cast(r) *
-           glm::scale(glm::mat4(1.0f), s);
+std::string_view text(tg3_str str) {
+    return str.data ? std::string_view(str.data, str.len) : std::string_view{};
 }
 
-const float* accessor_floats(const tinygltf::Model& m, int idx,
-                             size_t& count, size_t& stride_floats) {
-    const auto& acc = m.accessors[idx];
-    const auto& view = m.bufferViews[acc.bufferView];
-    const auto& buf = m.buffers[view.buffer];
-    int comps = tinygltf::GetNumComponentsInType(acc.type);
-    count = acc.count;
-    size_t element_size = comps * sizeof(float);
-    size_t stride_bytes = view.byteStride ? view.byteStride : element_size;
-    stride_floats = stride_bytes / sizeof(float);
-    return reinterpret_cast<const float*>(
-        buf.data.data() + view.byteOffset + acc.byteOffset);
+glm::mat4 node_transform(const tg3_node& n) {
+    if (n.has_matrix) return glm::mat4(glm::make_mat4(n.matrix));
+    const auto t = glm::vec3(glm::make_vec3(n.translation));
+    const auto r = glm::quat(glm::make_quat(n.rotation));
+    const auto scale = glm::vec3(glm::make_vec3(n.scale));
+    return glm::translate(glm::mat4(1.f), t) * glm::mat4_cast(r) * glm::scale(glm::mat4(1.f), scale);
 }
 
-void process_primitive(const tinygltf::Model& model,
-                       const tinygltf::Primitive& prim,
-                       const glm::mat4& xform,
-                       GltfPrimitive& out) {
-    auto pos_it = prim.attributes.find("POSITION");
-    if (pos_it == prim.attributes.end()) return;
-    int pos_acc = pos_it->second;
+struct Stream {
+    const uint8_t* bytes = nullptr;
+    size_t count = 0, stride = 0, width = 0;
 
-    size_t pos_count = 0, pos_stride = 0;
-    const float* pos_data = accessor_floats(model, pos_acc, pos_count, pos_stride);
-
-    const float* nrm_data = nullptr;
-    size_t nrm_stride = 0, nrm_count = 0;
-    auto nrm_it = prim.attributes.find("NORMAL");
-    if (nrm_it != prim.attributes.end()) {
-        nrm_data = accessor_floats(model, nrm_it->second, nrm_count, nrm_stride);
+    template<class T> T read(size_t i) const {
+        T result{};
+        std::memcpy(&result, bytes + i*stride, width);
+        return result;
     }
-    const float* uv_data = nullptr;
-    size_t uv_stride = 0, uv_count = 0;
-    auto uv_it = prim.attributes.find("TEXCOORD_0");
-    if (uv_it != prim.attributes.end()) {
-        uv_data = accessor_floats(model, uv_it->second, uv_count, uv_stride);
-    }
+};
 
-    const glm::mat3 normal_mat = glm::mat3(glm::transpose(glm::inverse(xform)));
-
-    out.vertices.reserve(out.vertices.size() + pos_count);
-    uint32_t base = static_cast<uint32_t>(out.vertices.size());
-    for (size_t i = 0; i < pos_count; ++i) {
-        glm::vec4 p(pos_data[i * pos_stride + 0],
-                    pos_data[i * pos_stride + 1],
-                    pos_data[i * pos_stride + 2], 1.0f);
-        glm::vec3 wp(xform * p);
-        glm::vec3 n(0.0f, 1.0f, 0.0f);
-        if (nrm_data && i < nrm_count) {
-            n = glm::vec3(nrm_data[i * nrm_stride + 0],
-                          nrm_data[i * nrm_stride + 1],
-                          nrm_data[i * nrm_stride + 2]);
-            n = glm::normalize(normal_mat * n);
+Stream stream(const tg3_model& m, int idx, int type) {
+    if (idx < 0 || uint32_t(idx) >= m.accessors_count) return {};
+    const auto& a = m.accessors[idx];
+    if (a.type != type || !a.count || a.count > UINT32_MAX ||
+        a.buffer_view < 0 || uint32_t(a.buffer_view) >= m.buffer_views_count) return {};
+    const auto& view = m.buffer_views[a.buffer_view];
+    if (view.buffer < 0 || uint32_t(view.buffer) >= m.buffers_count) return {};
+    const auto data = m.buffers[view.buffer].data;
+    if (!data.data || view.byte_offset > data.count || view.byte_length > data.count - view.byte_offset ||
+        a.byte_offset > view.byte_length) return {};
+    size_t width = 0;
+    if (type == TG3_TYPE_SCALAR) {
+        switch (a.component_type) {
+        case TG3_COMPONENT_TYPE_UNSIGNED_BYTE: width = 1; break;
+        case TG3_COMPONENT_TYPE_UNSIGNED_SHORT: width = 2; break;
+        case TG3_COMPONENT_TYPE_UNSIGNED_INT: width = 4; break;
+        default: return {};
         }
-        glm::vec2 uv(0.0f);
-        if (uv_data && i < uv_count) {
-            uv = glm::vec2(uv_data[i * uv_stride + 0],
-                           uv_data[i * uv_stride + 1]);
-        }
-        out.vertices.push_back({ wp, n, uv });
+    } else {
+        if (a.component_type != TG3_COMPONENT_TYPE_FLOAT) return {};
+        width = size_t(type) * sizeof(float);
     }
+    const size_t stride = view.byte_stride ? view.byte_stride : width;
+    const auto available = view.byte_length - a.byte_offset;
+    if (stride < width || available < width || (a.count-1) > (available-width)/stride) return {};
+    return {data.data + view.byte_offset + a.byte_offset, size_t(a.count), stride, width};
+}
 
-    // Indices: convert whatever component type to uint32_t.
-    if (prim.indices < 0) {
-        // Non-indexed: synthesize a sequential index list.
-        for (size_t i = 0; i < pos_count; ++i) {
-            out.indices.push_back(base + static_cast<uint32_t>(i));
+const tg3_value* property(const tg3_material& mat, std::string_view ext, std::string_view key) {
+    for (uint32_t i = 0; i < mat.ext.extensions_count; ++i) {
+        const auto& entry = mat.ext.extensions[i];
+        if (text(entry.name) != ext) continue;
+        for (uint32_t j = 0; j < entry.value.object_count; ++j) {
+            const auto& field = entry.value.object_data[j];
+            if (text(field.key) == key) return &field.value;
         }
-        return;
     }
-    const auto& acc = model.accessors[prim.indices];
-    const auto& view = model.bufferViews[acc.bufferView];
-    const auto& buf = model.buffers[view.buffer];
-    const unsigned char* base_ptr = buf.data.data() + view.byteOffset + acc.byteOffset;
-    out.indices.reserve(out.indices.size() + acc.count);
-    for (size_t i = 0; i < acc.count; ++i) {
-        uint32_t idx = 0;
-        switch (acc.componentType) {
-            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-                idx = base_ptr[i];
-                break;
-            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
-                uint16_t v;
-                std::memcpy(&v, base_ptr + i * sizeof(uint16_t), sizeof(uint16_t));
-                idx = v;
-                break;
+    return nullptr;
+}
+
+float number(const tg3_value& v, float fallback) {
+    return v.type == TG3_VALUE_REAL ? float(v.real_val) :
+           v.type == TG3_VALUE_INT ? float(v.int_val) : fallback;
+}
+
+void material(const tg3_material& mat, GltfPrimitive& p) {
+    p.material = text(mat.name);
+    p.base_color = glm::vec4(glm::make_vec4(mat.pbr_metallic_roughness.base_color_factor));
+    const auto* diffuse = property(mat, "KHR_materials_pbrSpecularGlossiness", "diffuseFactor");
+    if (diffuse && diffuse->array_count == 4)
+        for (int c = 0; c < 4; ++c) p.base_color[c] = number(diffuse->array_data[c], p.base_color[c]);
+    const auto* strength = property(mat, "KHR_materials_emissive_strength", "emissiveStrength");
+    p.emissive = glm::vec3(glm::make_vec3(mat.emissive_factor)) *
+                 (strength ? std::clamp(number(*strength, 1.f), 0.f, 3.f) : 1.f);
+}
+
+void walk_node(const tg3_model& m, int idx, const glm::mat4& parent,
+               std::vector<uint8_t>& visited, std::vector<GltfPrimitive>& out, int depth = 0) {
+    if (idx < 0 || uint32_t(idx) >= m.nodes_count || depth > 256 || visited[idx]) return;
+    visited[idx] = 1;
+    const auto& node = m.nodes[idx];
+    const auto transform = parent * node_transform(node);
+    if (node.mesh >= 0 && uint32_t(node.mesh) < m.meshes_count) {
+        const auto& mesh = m.meshes[node.mesh];
+        const glm::mat3 normal_matrix = glm::transpose(glm::inverse(glm::mat3(transform)));
+        for (uint32_t i = 0; i < mesh.primitives_count; ++i) {
+            const auto& prim = mesh.primitives[i];
+            if (prim.mode != TG3_MODE_TRIANGLES) continue;
+            Stream pos, normal, uv;
+            for (uint32_t j = 0; j < prim.attributes_count; ++j) {
+                const auto& a = prim.attributes[j];
+                if (text(a.key) == "POSITION") pos = stream(m, a.value, TG3_TYPE_VEC3);
+                if (text(a.key) == "NORMAL") normal = stream(m, a.value, TG3_TYPE_VEC3);
+                if (text(a.key) == "TEXCOORD_0") uv = stream(m, a.value, TG3_TYPE_VEC2);
             }
-            case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: {
-                uint32_t v;
-                std::memcpy(&v, base_ptr + i * sizeof(uint32_t), sizeof(uint32_t));
-                idx = v;
-                break;
-            }
-            default:
-                idx = 0;
-                break;
-        }
-        out.indices.push_back(base + idx);
-    }
-}
-
-void walk_node(const tinygltf::Model& model, int node_idx,
-               const glm::mat4& parent, std::vector<GltfPrimitive>& out) {
-    const auto& node = model.nodes[node_idx];
-    glm::mat4 xform = parent * node_transform(node);
-    if (node.mesh >= 0) {
-        const auto& mesh = model.meshes[node.mesh];
-        for (const auto& prim : mesh.primitives) {
+            if (!pos.count) continue;
+            const auto indices = stream(m, prim.indices, TG3_TYPE_SCALAR);
+            const size_t count = prim.indices < 0 ? pos.count : indices.count;
+            if (!count || count % 3) continue;
             GltfPrimitive p{};
-            // Material base color factor, if any.
-            if (prim.material >= 0 &&
-                static_cast<size_t>(prim.material) < model.materials.size()) {
-                const auto& mat = model.materials[prim.material];
-                p.material = mat.name;
-                if (mat.pbrMetallicRoughness.baseColorFactor.size() == 4) {
-                    p.base_color = glm::vec4(
-                        static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[0]),
-                        static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[1]),
-                        static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[2]),
-                        static_cast<float>(mat.pbrMetallicRoughness.baseColorFactor[3]));
-                }
-                // Spec-gloss assets (e.g. the gun) carry their colour in
-                // KHR_materials_pbrSpecularGlossiness.diffuseFactor and
-                // leave baseColorFactor at tinygltf's default white —
-                // which rendered every gun part pure white.
-                auto ext = mat.extensions.find("KHR_materials_pbrSpecularGlossiness");
-                if (ext != mat.extensions.end() && ext->second.Has("diffuseFactor")) {
-                    const auto& df = ext->second.Get("diffuseFactor");
-                    if (df.IsArray() && df.ArrayLen() == 4) {
-                        for (int c = 0; c < 4; ++c)
-                            p.base_color[c] = static_cast<float>(
-                                df.Get(c).GetNumberAsDouble());
-                    }
-                }
-                // Glowing parts (a laser's coils, a sight's dot). The strength is capped so
-                // they bloom like the muzzle flash rather than white out.
-                if (mat.emissiveFactor.size() == 3) {
-                    float strength = 1.0f;
-                    auto es = mat.extensions.find("KHR_materials_emissive_strength");
-                    if (es != mat.extensions.end() && es->second.Has("emissiveStrength"))
-                        strength = static_cast<float>(es->second.Get("emissiveStrength").GetNumberAsDouble());
-                    strength = std::min(strength, 3.0f);
-                    for (int c = 0; c < 3; ++c)
-                        p.emissive[c] = static_cast<float>(mat.emissiveFactor[c]) * strength;
-                }
+            if (prim.material >= 0 && uint32_t(prim.material) < m.materials_count)
+                material(m.materials[prim.material], p);
+            p.indices.reserve(count);
+            for (size_t j = 0; j < count; ++j) {
+                const uint32_t index = prim.indices < 0 ? uint32_t(j) : indices.read<uint32_t>(j);
+                if (index >= pos.count) break;
+                p.indices.push_back(index);
             }
-            process_primitive(model, prim, xform, p);
-            if (!p.vertices.empty() && !p.indices.empty()) {
-                out.push_back(std::move(p));
+            if (p.indices.size() != count) continue;
+            p.vertices.reserve(pos.count);
+            for (size_t j = 0; j < pos.count; ++j) {
+                const glm::vec3 point = transform * glm::vec4(pos.read<glm::vec3>(j), 1.f);
+                glm::vec3 n(0,1,0);
+                if (j < normal.count) {
+                    const auto v = normal_matrix * normal.read<glm::vec3>(j);
+                    if (glm::dot(v,v) > 1e-12f) n = glm::normalize(v);
+                }
+                p.vertices.push_back({point, n, j < uv.count ? uv.read<glm::vec2>(j) : glm::vec2(0)});
             }
+            out.push_back(std::move(p));
         }
     }
-    for (int child : node.children) walk_node(model, child, xform, out);
+    for (uint32_t i = 0; i < node.children_count; ++i)
+        walk_node(m, node.children[i], transform, visited, out, depth+1);
 }
 
 } // namespace
 
 GltfModel load_gltf(const std::string& path) {
     GltfModel out{};
-    if (!std::filesystem::exists(path)) {
-        log::infof("[gltf] no asset at %s — using procedural viewmodel", path.c_str());
+    if (!std::filesystem::exists(path)) return out;
+    tinygltf3::Model model;
+    tinygltf3::ErrorStack errors;
+    tg3_parse_options options;
+    tg3_parse_options_init(&options);
+    options.images_as_is = 1;
+    options.validate_indices = 1;
+    if (tinygltf3::parse_file(model, errors, path.c_str(), &options) != TG3_OK) {
+        log::errorf("[gltf] failed to load %s", path.c_str());
         return out;
     }
-
-    tinygltf::Model model;
-    tinygltf::TinyGLTF loader;
-    std::string err, warn;
-
-    bool ok = false;
-    bool is_glb = path.size() >= 4 &&
-                  (path.compare(path.size() - 4, 4, ".glb") == 0 ||
-                   path.compare(path.size() - 4, 4, ".GLB") == 0);
-    if (is_glb) {
-        ok = loader.LoadBinaryFromFile(&model, &err, &warn, path);
-    } else {
-        ok = loader.LoadASCIIFromFile(&model, &err, &warn, path);
-    }
-    if (!warn.empty()) log::infof("[gltf] %s: %s", path.c_str(), warn.c_str());
-    if (!ok) {
-        log::errorf("[gltf] failed to load %s: %s", path.c_str(), err.c_str());
-        return out;
-    }
-
-    int scene_idx = model.defaultScene >= 0 ? model.defaultScene : 0;
-    if (model.scenes.empty()) {
-        log::errorf("[gltf] %s has no scenes", path.c_str());
-        return out;
-    }
-    const auto& scene = model.scenes[scene_idx];
-    for (int root : scene.nodes) {
-        walk_node(model, root, glm::mat4(1.0f), out.primitives);
-    }
+    const uint32_t scene_idx = model->default_scene < 0 ? 0u : uint32_t(model->default_scene);
+    if (scene_idx >= model->scenes_count) return out;
+    const auto& scene = model->scenes[scene_idx];
+    std::vector<uint8_t> visited(model->nodes_count);
+    for (uint32_t i = 0; i < scene.nodes_count; ++i)
+        walk_node(*model.get(), scene.nodes[i], glm::mat4(1.f), visited, out.primitives);
+    if (out.primitives.empty()) return out;
 
     // AABB across all primitives — lets the caller normalize/scale to fit.
     glm::vec3 mn(std::numeric_limits<float>::max());

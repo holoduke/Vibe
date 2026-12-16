@@ -17,7 +17,7 @@ option(VIBE_GAIT_COOK "Build the offline animation importer alongside the report
 if(VIBE_GAIT_COOK)
     enable_language(C)
     FetchContent_Declare(tinyexr GIT_REPOSITORY https://github.com/syoyo/tinyexr.git
-        GIT_TAG v3.4.0 GIT_SHALLOW TRUE SOURCE_SUBDIR deps/miniz)
+        GIT_TAG v3.5.0 GIT_SHALLOW TRUE SOURCE_SUBDIR deps/miniz)
     FetchContent_MakeAvailable(tinyexr)
     add_executable(vibe_animcook tools/anim/cook_main.cpp
         src/anim/asset.cpp src/anim/types.cpp src/anim/skeleton_def.cpp src/anim/ozz_runtime.cpp
