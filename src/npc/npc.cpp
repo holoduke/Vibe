@@ -631,7 +631,40 @@ void World::populate(uint32_t seed, int traffic) {
         std::vector<int> locals;
         for (size_t i=0;i<w.agents.size();++i)
             if (w.agents[i].zone==w.shoreZone && w.agents[i].role==Local) locals.push_back(int(i));
+        // Preserve the established slots of other sites and traffic. Reuse
+        // Shoreside visitors first, then fill up to one walker per entrance.
+        int entrances=0, counter=-1;
+        for (size_t j=0;j<w.spots.size();++j) if (w.spots[j].zone==w.shoreZone) {
+            entrances+=w.spots[j].kind.starts_with("porch");
+            if (w.spots[j].kind=="grocer") counter=int(j);
+        }
+        if (entrances && w.population.housing.beds()) {
+            for (size_t j=0;j<w.agents.size() && int(locals.size())<entrances;++j) {
+                auto& a=w.agents[j];
+                if (a.zone!=w.shoreZone || a.role!=Visitor || w.population.parties[j].leader>=0) continue;
+                a.role=Local; a.home_spot=-1;
+                locals.push_back(int(j));
+            }
+            while (int(locals.size())<entrances && w.agents.size()<kMaxAgents) {
+                Agent a; a.kind=Kind::Person; a.role=Local; a.zone=uint8_t(w.shoreZone);
+                a.look=dressed(uint8_t(w.population.key(int(w.agents.size()))),Visitor);
+                a.hidden=a.asleep=true; a.pos=w.zones[a.zone-1].centre;
+                locals.push_back(int(w.agents.size())); w.agents.push_back(a);
+            }
+        }
         w.population.assign_homes(locals);
+        for (int id:locals) {
+            auto& a=w.agents[id];
+            const auto address=w.population.address(id);
+            if (address<100000) continue;
+            const auto number=std::to_string((address-100000)/100);
+            const auto porch="porch"+number, bed="mattress"+number;
+            for (size_t j=0;j<w.spots.size();++j) if (w.spots[j].zone==a.zone) {
+                if (w.spots[j].kind==porch) a.porch=int(j);
+                if (w.spots[j].kind==bed) a.mattress=int(j);
+            }
+            if (id==locals.front()) a.home_spot=counter;
+        }
     }
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.

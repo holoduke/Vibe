@@ -236,13 +236,13 @@ void p_car_boxes(const std::vector<CarBox>& cars, std::vector<PItem>& out) {
 // (made here: x turned over, and the triangles' winding with it) - as parts in the design's own frame; with the
 // models (not the rooms) the ONE FAR MODEL of all plots: each design's box where each of its plots stands, in the
 // plot's colours, merged by material, colour and lit window tone.
-std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base) {
+std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base, bool skyline=false) {
     std::vector<PItem> out;
     const place_package::PlotRules& R = pk->plot_rules;
     std::map<std::string, PItem> far_model;
     for (size_t di = 0; di < pk->designs.size(); ++di) {
         const place_package::Design& D = pk->designs[di];
-        const std::string& file = rooms ? D.rooms : D.model;
+        const std::string& file = skyline ? D.skyline : rooms ? D.rooms : D.model;
         bool use[2] = { false, false };
         for (const auto& q : pk->plots) if (q.design == int(di)) use[q.mirror ? 1 : 0] = true;
         if ((!use[0] && !use[1]) || file.empty()) continue;
@@ -260,7 +260,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base)
                 p_dress(*pk, it, g.name, glm::vec3(0.0f));
                 it.design = int(di); it.mirror = mi;
                 it.role = rooms ? kRooms : it.set == R.props ? kProps : it.set == R.plain ? kPlain : it.set == R.box ? kBox : kShell;
-                if (it.role == kBox)
+                if (it.role == kBox && (skyline || D.skyline.empty()))
                     for (size_t pi = 0; pi < pk->plots.size(); ++pi) {
                         const place_package::Plot& q = pk->plots[pi];
                         if (q.design != int(di) || (q.mirror ? 1 : 0) != mi) continue;
@@ -283,7 +283,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base)
                         for (auto v : it.mesh.verts) { v.p = base + q.at + plots::turned(v.p, q.turns); v.n = plots::turned(v.n, q.turns); F.mesh.verts.push_back(v); }
                         for (uint32_t ix : it.mesh.idx) F.mesh.idx.push_back(i0 + ix);
                     }
-                out.push_back(std::move(it));
+                if (!skyline) out.push_back(std::move(it));
             }
         }
     }
@@ -293,7 +293,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base)
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
         out.push_back(std::move(kv.second));
     }
-    p_make_lods(out);
+    if (!skyline) p_make_lods(out);
     return out;
 }
 // One file, read and dressed (a worker); `car_kinds`: the car kinds read with it (bits), `boxes`: the parked cars
@@ -318,6 +318,13 @@ std::vector<PItem> p_read(const Package* pk, std::string file, std::string path,
         p_cut_tiles(std::move(it), out);
     }
     if (out.empty()) return out;
+    // Keep the batched distant model resident while the full designs stream independently.
+    if (!pk->designs.empty() && !pk->designs.front().skyline.empty())
+        for (const auto& level:pk->levels) {
+            if (!level.merged || level.draw.empty() || pk->streams[level.draw.front().stream].file!=file) continue;
+            for (auto& group:p_read_designs(pk,false,glm::vec3(0),true)) out.push_back(std::move(group));
+            break;
+        }
     for (int k = 0; k < resi_car_kinds(); ++k) {
         if (!(car_kinds & (1u << k))) continue;
         std::vector<std::pair<std::string, game::LevelMesh>> parts;
@@ -398,7 +405,9 @@ struct VulkanEngine::PackageStreamState {
     struct PlotSt {
         plots::Placement pl;
         glm::vec3 lo{0.0f}, hi{0.0f}, rlo{0.0f}, rhi{0.0f};      // its box in the world (its level goes by the distance to it), and its building's under its roofs (its rooms)
-        int level = -1; bool props = false, rooms = false;
+        int level = -1; bool props = false, rooms = false; unsigned units = 0;
+        int previous = -1;
+        uint64_t transition = 0;
         uint32_t first[kRoles] = {}, count[kRoles] = {};          // per role: its run in insts (kRooms: in room_insts)
     };
     struct Stream {
@@ -1208,7 +1217,13 @@ void VulkanEngine::pkg_stream_poll() {
                         if (it.set == "freight") rig = harbor_crane::Part::Freight;
                         T.building.back().g.articulated = rig != harbor_crane::Part::Fixed;
                     }
-                    if (it.design >= 0) { auto& B = T.building.back(); B.design = it.design; B.mirror = it.mirror; B.role = it.role; B.mat = it.mat; }
+                    if (it.design >= 0) { auto& B = T.building.back(); B.design = it.design; B.mirror = it.mirror; B.role = it.role; B.mat = it.mat;
+                        B.g.residential_shell = it.role==kShell || it.role==kPlain;
+                        if (it.role==kRooms && it.set.starts_with("unit")) {
+                            const int u=std::atoi(it.set.c_str()+4);
+                            if (u>=1 && u<=10) B.g.apartment_bit=1u<<(u-1);
+                        }
+                    }
                     for (size_t z = 0; z < P.zones.size(); ++z) if (P.zones[z].set == it.set) T.building.back().zone = int(z);
                     T.building.back().lmin = it.mesh.bmin; T.building.back().lmax = it.mesh.bmax;
                     if (it.car < 0) T.tris += it.mesh.idx.size() / 3;
@@ -1273,7 +1288,7 @@ void VulkanEngine::pkg_stream_poll() {
                     PackageStreamState::PlotSt& Q = P.plots[pi];
                     const place_package::Plot& q = pk.plots[pi];
                     const glm::mat4 LX = plots::matrix(Q.pl, glm::vec3(0.0f));
-                    if (!rooms) { Q.level = -1; Q.props = false; }
+                    if (!rooms) { Q.level = Q.previous = -1; Q.props = false; }
                     for (int role = rooms ? kRooms : kShell; role <= (rooms ? kRooms : kBox); ++role) {
                         Q.first[role] = uint32_t(to.size());
                         if (in) for (const auto& pr : P.streams[si].parts) {
@@ -1340,6 +1355,7 @@ void VulkanEngine::pkg_stream_poll() {
         auto level_in = [&](int l) {
             const auto& L = pk.levels[size_t(l)];
             if (L.draw.empty()) return false;
+            if (L.plots && (P.plots_stream<0 || P.streams[P.plots_stream].stage!=Stage::In)) return false;
             for (const auto& r : L.draw) if (P.streams[size_t(r.stream)].stage != Stage::In) return false;
             return true;
         };
@@ -1362,10 +1378,26 @@ void VulkanEngine::pkg_stream_poll() {
             for (auto& Q : P.plots) {
                 int lv = -1; bool pr = false, rm = false;
                 if (plots_on) {
-                    const float pd = home ? plots::box_distance(pe, Q.lo, Q.hi) : 1e9f;
+                    // Stagger nearby plots instead of changing a whole row at once.
+                    const float bias = float(plots::window_hash(int(&Q-P.plots.data()))%601)*.01f;
+                    const float pd = home ? std::max(0.f,plots::box_distance(pe,Q.lo,Q.hi)-bias) : 1e9f;
                     lv = P.plot_force >= 0 ? std::min(P.plot_force, 2) : pkg_levels::pick_level(Q.level, pd, pin, pout, 3);
                     pr = P.plot_force >= 0 ? P.plot_force == 0 : R.props_in > 0.0f && pkg_levels::shown(Q.props, pd, R.props_in, R.props_out);
                     rm = lv == 0 && R.rooms_in > 0.0f && home && pkg_levels::shown(Q.rooms, plots::box_distance(pe, Q.rlo, Q.rhi), R.rooms_in, R.rooms_out);
+                }
+                if (rm) {
+                    auto local=plots::turned(pe-P.base-Q.pl.at, (4-Q.pl.turns)&3);
+                    if (Q.pl.mirror) local.x=-local.x;
+                    const unsigned mask=plots::apartment_mask(local);
+                    if (mask!=Q.units) { Q.units=mask; changed=true; }
+                }
+                if (Q.previous>=0 && (frame_number_-Q.transition>=CastleMeshGpu::kPlotFrames || !plot_fades_ready_)) {
+                    Q.previous=-1; changed=true;
+                }
+                if (lv!=Q.level) {
+                    Q.previous=plot_fades_ready_ && lv>=0 && Q.level>=0 &&
+                        std::abs(lv-Q.level)==1 && P.plot_force<0 ? Q.level : -1;
+                    Q.transition=frame_number_;
                 }
                 if (lv != Q.level || pr != Q.props || rm != Q.rooms) { Q.level = lv; Q.props = pr; Q.rooms = rm; changed = true; }
             }
@@ -1396,8 +1428,16 @@ void VulkanEngine::pkg_stream_poll() {
                 if (plots_on) {
                     const bool rooms_in = P.rooms_stream >= 0 && P.streams[size_t(P.rooms_stream)].stage == Stage::In;
                     for (const auto& Q : P.plots) {
-                        auto run = [&](const std::vector<PackageStreamState::Inst>& v, int role) { for (uint32_t i = 0; i < Q.count[role] && Q.first[role] + i < v.size(); ++i) P.now.push_back(&v[Q.first[role] + i].g); };
-                        run(P.insts, Q.level == 0 ? kShell : Q.level == 1 ? kPlain : kBox);
+                        auto run = [&](std::vector<PackageStreamState::Inst>& v, int role, int direction=0) {
+                          for (uint32_t i = 0; i < Q.count[role] && Q.first[role] + i < v.size(); ++i) {
+                            auto& g=v[Q.first[role]+i].g;
+                            if (direction<0 && g.tex_albedo==-3) continue;
+                            g.plot_start=Q.transition; g.plot_direction=direction;
+                            if (!g.apartment_bit || (Q.units & g.apartment_bit)) P.now.push_back(&g);
+                        } };
+                        auto shell = [](int l){ return l==0 ? kShell : l==1 ? kPlain : kBox; };
+                        run(P.insts,shell(Q.level),Q.previous>=0 ? 1 : 0);
+                        if (Q.previous>=0) run(P.insts,shell(Q.previous),-1);
                         if (Q.props) run(P.insts, kProps);
                         if (Q.rooms && rooms_in) run(P.room_insts, kRooms);
                     }

@@ -47,7 +47,7 @@ std::vector<std::string> Package::named_files() const {
     if (!places.empty()) v.push_back(places);
     v.insert(v.end(), models.begin(), models.end());
     for (const Stream& s : streams) if (!s.file.empty()) v.push_back(s.file);
-    for (const Design& d : designs) for (const std::string* f : { &d.model, &d.col, &d.rooms, &d.doors }) if (!f->empty()) v.push_back(*f);
+    for (const Design& d : designs) for (const std::string* f : { &d.model, &d.col, &d.rooms, &d.doors, &d.skyline }) if (!f->empty()) v.push_back(*f);
     v.insert(v.end(), cols.begin(), cols.end());
     for (const auto& o : other) v.push_back(o.second);
     return v;
@@ -159,8 +159,8 @@ bool parse(std::string_view text, Package& out, std::string* error) {
                 if (!(ls >> d.name) || !word_ok(d.name)) return fail("design <name> model <file> col <file> [rooms <file>] [doors <file>]");
                 if (p.design_at(d.name) >= 0) return fail("design " + d.name + " given twice");
                 while (ls >> w) {
-                    std::string* f = w == "model" ? &d.model : w == "col" ? &d.col : w == "rooms" ? &d.rooms : w == "doors" ? &d.doors : nullptr;
-                    if (!f || !(ls >> *f) || !path_ok(*f)) return fail("design: model | col | rooms | doors <file inside the package>");
+                    std::string* f = w == "model" ? &d.model : w == "col" ? &d.col : w == "rooms" ? &d.rooms : w == "doors" ? &d.doors : w == "far" ? &d.skyline : nullptr;
+                    if (!f || !(ls >> *f) || !path_ok(*f)) return fail("design: model | col | rooms | doors | far <file inside the package>");
                 }
                 if (d.model.empty()) return fail("design " + d.name + ": no model");
                 p.designs.push_back(std::move(d));
@@ -297,6 +297,9 @@ bool parse(std::string_view text, Package& out, std::string* error) {
             drawn = drawn || p.levels[i].plots;
             if (p.levels[i].plots && i + 1 < p.levels.size() && p.plot_rules.read <= p.levels[i].in) return fail("level " + p.levels[i].name + ": the designs must be read from beyond the level's `in` (plots read <m>)");
         }
+        for (const auto& design:p.designs)
+            if (design.skyline.empty()!=p.designs.front().skyline.empty())
+                return fail("provide far models for every design or none");
         if (!drawn) return fail("designs, but no level says `plots`");
         for (const Design& d : p.designs) rooms = rooms || !d.rooms.empty();
         if (p.streams.size() + 2 > 16) return fail("at most 16 streams (the designs take two)");
@@ -572,6 +575,7 @@ void record_of(const Package& p, Record& r) {
     if (!p.places.empty()) { const res::Blob b = res::read("file:" + p.root + "/" + p.places); if (b.ok) { r.places_text = std::string(b.text()); r.places_file = p.places; } }
     if (const std::string f = p.file_of("roads"); !f.empty()) { const res::Blob b = res::read("file:" + p.root + "/" + f); if (b.ok) { r.roads_text = std::string(b.text()); r.roads_file = f; } }
     r.far_files.clear();
+    for (const auto& d:p.designs) if (!d.skyline.empty()) r.far_files.push_back(d.skyline);
     if (!p.levels.empty() && !p.implicit)
         for (const DrawRef& d : p.levels.back().draw)
             if (d.stream >= 0 && !p.streams[size_t(d.stream)].file.empty() && std::find(r.far_files.begin(), r.far_files.end(), p.streams[size_t(d.stream)].file) == r.far_files.end())

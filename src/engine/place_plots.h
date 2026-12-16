@@ -54,6 +54,21 @@ inline int turns_to_site(const Placement& p, int t) { return (p.turns + (p.mirro
 
 inline float box_distance(glm::vec3 eye, glm::vec3 lo, glm::vec3 hi) { return glm::distance(eye, glm::clamp(eye, lo, hi)); }
 
+// Five-storey walk-up. Bits run left to right in unmirrored design space.
+// The centre stairwell has open landings. Outside, leave window sightlines
+// to the renderer's depth pyramid, including oblique views from above.
+inline unsigned apartment_mask(glm::vec3 eye) {
+    if (eye.z > -6.68f || eye.z < -19.5f || eye.x < -7.7f || eye.x > 7.7f ||
+        eye.y < .32f || eye.y >= 14.82f) return 1023;
+    const int level = int((eye.y-.32f)/2.9f);
+    const unsigned floor = 3u << (2*level);
+    if (eye.x > -1.75f && eye.x < 1.75f)
+        return (floor | (floor<<2) | (floor>>2)) & 1023;
+    // Open apartment doors face each other across the landing.
+    if (eye.z > -13.95f) return floor;
+    return (eye.x<0 ? 1u : 2u) << (2*level);
+}
+
 // THE WINDOWS AT NIGHT. Every window of a design is in one of four groups (a material each: `night windows <group>`
 // in the manifest - the same window in the same group at every level). A plot lights two or three of its groups,
 // which ones differs from plot to plot, and one plot in six is dark but for one group (somebody is still up) - a

@@ -13,11 +13,22 @@ void Population::observe(float hour) {
 
 uint32_t Population::timetable(int id) const {
     // Shared mealtimes and outings, independent work and personality.
-    return (key(id)&~255u)|(key(household(id))&255u);
+    // A tower move must not shift a deadline across today's watermark.
+    const auto homeKey=homes.empty() || unit(id)>=0 ? key(household(id)) : hash(seed+address(id));
+    return (key(id)&~255u)|(homeKey&255u);
+}
+
+Day Population::plan(int id,float hour,float fair,float weatherCold) const {
+    auto d=schedule(timetable(id),hour,fair,weatherCold,employed(id,minute/1440));
+    // Early returners host their neighbours. A shared front door has a
+    // stable evening schedule, including when a district wakes late.
+    if (!homes.empty() && unit(id)<0 && hour>=19.f+float(hash(address(id))%200)/60.f)
+        d.routine=Routine::Home;
+    return d;
 }
 
 Day Population::day(int id,float hour,float fair) const {
-    auto d=schedule(timetable(id),hour,fair,cold);
+    auto d=plan(id,hour,fair,cold);
     const auto& l=history[id].life;
     if (l.lastMeal>=0 && minute-l.lastMeal<150)
         d.hunger*=std::clamp(float(minute-l.lastMeal)/150.f,0.f,1.f);
@@ -31,12 +42,13 @@ void Population::settle(int id,int until) {
     auto& h=history[id];
     auto& l=h.life;
     if (until<=l.through) return;
-    const int offset=int((timetable(id)&255)%91)-45;
-    const bool employed=(key(id)>>16)%5<3;
+
     const int home=district(id);
     // Evaluate crossed deadlines, never per-minute ticks. All deadlines
     // including the offset are within their calendar day.
     for (int date=(l.through+1)/1440;date<=until/1440;++date) {
+        const bool employed=this->employed(id,date);
+        const int offset=int((timetable(id)&255)%91)-45;
         const int base=date*1440+offset;
         auto crossed=[&](int t) { return base+t>l.through && base+t<=until; };
         auto meal=[&](int t,int place) {
@@ -53,7 +65,7 @@ void Population::settle(int id,int until) {
         meal(450,home);
         if (employed && crossed(480) && l.paidDay<date) {
             if (!h.worked) {
-                h.cash=std::min(150,h.cash+12);
+                h.cash=std::min(150,h.cash+wage(id));
                 ++l.shifts; ++stats.shifts;
             }
             h.worked=true; l.paidDay=date;
@@ -81,6 +93,7 @@ void Population::settle(int id,int until) {
                 if (l.companion==guest+1) h.affinity=std::min(4,h.affinity+1);
                 l.companion=guest+1; l.lastGathering=base+1215;
                 l.stress=std::max(0,l.stress-2);
+                if (!homes.empty()) { l.visit=homes[guest]; l.lastPlace=district(guest); }
                 ++stats.gatherings;
             }
         }
@@ -90,6 +103,8 @@ void Population::settle(int id,int until) {
             h.news+=(h.news<0)-(h.news>0);
             // Income support keeps residents without shifts able to eat.
             if (!employed && h.cash<8) h.cash+=4;
+            ++l.nights; l.lastPlace=home;
+            if (!homes.empty() && date%7==6) renew(id,date);
         }
     }
     l.through=until;

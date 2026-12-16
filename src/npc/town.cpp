@@ -35,7 +35,7 @@ void Windows::update(float hour,const std::array<bool,kFlats>& occupied,uint32_t
     enabled=true;
 }
 
-Day schedule(uint32_t key,float hour,float fair,float cold) {
+Day schedule(uint32_t key,float hour,float fair,float cold,int employed) {
     Day d;
     const float h=std::fmod(hour+24.f+float(45-int((key&255)%91))/60.f,24.f);
     const auto peak=[&](float at,float width){return std::max(0.f,1.f-std::abs(h-at)/width);};
@@ -47,7 +47,7 @@ Day schedule(uint32_t key,float hour,float fair,float cold) {
     if (h<6.8f || h>22.4f) return d;
     if ((h>=7.f && h<7.5f) || (h>=12.25f && h<12.9166667f) || (h>=18.f && h<18.75f))
         d.routine=Routine::Lunch;
-    else if (h>=8 && h<16.7f && (key>>16)%5<3) d.routine=Routine::Work;
+    else if (h>=8 && h<16.7f && (employed<0 ? (key>>16)%5<3 : employed!=0)) d.routine=Routine::Work;
     else if (d.company>.74f) d.routine=Routine::Meet;
     else d.routine=d.comfort>float((key>>24)&255)/300.f ? Routine::Outdoors : Routine::Indoors;
     return d;
@@ -55,6 +55,7 @@ Day schedule(uint32_t key,float hour,float fair,float cold) {
 void Population::init(uint32_t world,int count,int zones) {
     community={}; housing={}; homes.clear(); inside={};
     seed=world;
+    tenants={};
     districts=std::max(zones,1);
     cursor=0; sampleMinute=-1; bus={}; director={}; stats={}; dirty=false;
     minute=sweep=-1;
@@ -137,7 +138,7 @@ void Population::advance(float hour,float fair) {
     stats.background=n;
     std::array<Routine,1024> scratch;
     auto work=[&](int lo,int hi){
-        for (int i=lo;i<hi;++i) scratch[i]=schedule(timetable(cursor+i),sampleMinute/60.f,sampleFair/10.f,sampleCold/10.f).routine;
+        for (int i=lo;i<hi;++i) scratch[i]=plan(cursor+i,sampleMinute/60.f,sampleFair/10.f,sampleCold/10.f).routine;
     };
     if (parallel && n>=512) parallel(n,256,work); else work(0,n);
     for(int i=0;i<n;++i) {
@@ -254,7 +255,7 @@ void Director::tick(float now,float hour,float fair,float cold,int site,bool sho
 // Sparse records, world seed and count checked before replacing live state.
 std::string Population::encode() const {
     std::ostringstream s;
-    s<<"town5 "<<seed<<' '<<history.size()<<'\n';
+    s<<"town6 "<<seed<<' '<<history.size()<<'\n';
     s<<shops.size()<<' '<<lastHour<<'\n';
     for (const auto& shop:shops) s<<shop.stock<<' '<<shop.sales<<' '<<shop.missed<<'\n';
     community.write(s);
@@ -266,7 +267,8 @@ std::string Population::encode() const {
              <<' '<<h.cash<<' '<<h.feeling<<' '<<h.news<<' '<<h.affinity<<' '<<h.worked;
             const auto& l=h.life;
             s<<' '<<l.through<<' '<<l.lastMeal<<' '<<l.meals<<' '<<l.missed<<' '<<l.shifts<<' '<<l.groceries
-             <<' '<<l.pantry<<' '<<l.stress<<' '<<l.lastPlace<<' '<<l.lastGathering<<' '<<l.companion<<' '<<l.paidDay<<' '<<l.table<<'\n';
+             <<' '<<l.pantry<<' '<<l.stress<<' '<<l.lastPlace<<' '<<l.lastGathering<<' '<<l.companion<<' '<<l.paidDay<<' '<<l.table
+             <<' '<<l.rentPaid<<' '<<l.arrears<<' '<<l.lease<<' '<<l.moves<<' '<<l.nights<<' '<<l.visit<<'\n';
         }
     }
     s<<"end\n";
@@ -276,8 +278,8 @@ bool Population::restore(const std::string& data) {
     std::istringstream s(data);
     std::string tag;
     uint32_t world; int n;
-    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
-    const bool daily=tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
+    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5" && tag!="town6") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
+    const bool leases=tag=="town6", daily=leases || tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
     int hour=-1;
     std::vector<Shop> stores(districts);
     if (economy) {
@@ -326,6 +328,10 @@ bool Population::restore(const std::string& data) {
                 l.pantry<0 || l.pantry>12 || l.stress<0 || l.stress>10 || l.lastPlace< -1 || l.lastPlace>255 ||
                 l.lastGathering< -1 || l.lastGathering>l.through || l.companion<0 || l.companion>n ||
                 l.companion==id+1 || l.paidDay< -1 || l.paidDay>l.through/1440) return false;
+            if (leases && (!(s>>l.rentPaid>>l.arrears>>l.lease>>l.moves>>l.nights>>l.visit) ||
+                l.rentPaid<0 || l.rentPaid>150*(l.through/1440+1) || l.arrears<0 || l.arrears>84 ||
+                l.lease< -1 || l.lease>=kFlats || l.moves<0 || l.moves>l.through/1440+1 ||
+                l.nights<0 || l.nights>l.through/1440+1 || l.visit< -1 || l.visit>100000)) return false;
         }
         last=id;
     }

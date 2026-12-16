@@ -401,6 +401,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     static const bool no_fade = std::getenv("VIBE_NO_LOD_FADE") != nullptr;
     static const bool no_part_lod = std::getenv("VIBE_NO_PART_LOD") != nullptr;
     const bool fade_on = !no_fade && !no_part_lod && S.bfrag_depth != VK_NULL_HANDLE;
+    plot_fades_ready_=fade_on && batch_on;
     const auto& parts = mesh_parts_now();
     const auto& groups = mesh_part_groups();
     // (group by group - castle_mesh.cpp mesh_part_groups: a group out of view, or all of it too small to draw, is
@@ -538,7 +539,12 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
                 mesh_part_consts(gp, k);
                 I.color = k[0]; I.emissive = k[1]; I.tex_params = k[2]; I.grass_params = k[3];
                 I.lod_fade = glm::vec4(0.0f);
-                if (fade_on && lod_fade > 0.0f && n + nb + nfade + 2 < PartCullState::kCap) {
+                if (fade_on && g.plot_direction && frame_number_-g.plot_start<CastleMeshGpu::kPlotFrames) {
+                    // Authored levels have different buffers. They share the
+                    // same dither in the prepass and colour pass.
+                    I.lod_fade.x=float(g.plot_direction)*float(frame_number_-g.plot_start+1)/
+                        float(CastleMeshGpu::kPlotFrames+1);
+                } else if (fade_on && lod_fade > 0.0f && n + nb + nfade + 2 < PartCullState::kCap) {
                     const int old = g.lod_from < part_lod_levels(g) ? g.lod_from : -1;     // (the mesh may have been swapped since)
                     P.b.x = old >= 0 ? g.lod_first[old] : 0u;
                     P.b.y = old >= 0 ? g.lod_count[old] : g.mesh.index_count;
@@ -624,7 +630,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
             P.lo = glm::vec4(g.bmin, 0.0f);
             P.hi = glm::vec4(g.bmax, 0.0f);
             // (by the camera's eye, at a looser tolerance than the camera's passes: part_lod.h shadow_scale)
-            const int slod = part_lod_pick(g, fv.eye_pos, lod_scale, half_h, part_lod_shadow_tol());
+            const int slod = part_lod_pick(g, fv.eye_pos, lod_scale, half_h, part_lod_shadow_tol(g, fv.eye_pos));
             uint32_t sf = slod >= 0 ? g.lod_first[slod] : 0u, sc = slod >= 0 ? g.lod_count[slod] : g.mesh.index_count;
             const uint32_t scap = mesh_index_capacity(g.mesh);
             if (sf >= scap || sc > scap - sf) { sf = 0u; sc = std::min(g.mesh.index_count, scap); }      // (as above)

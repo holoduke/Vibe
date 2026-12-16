@@ -9,7 +9,7 @@
 # west, where its road comes down the slope, the natural ground is back in 16 m.
 place shoreside
   order 70
-  shape rect 1862 2590 1970 2775
+  shape rect 1862 2536 1970 2775
   clear rocks 10
   clear props 4
   clear trees 6
@@ -43,5 +43,8 @@ place shoreside_paving
   shape rect 1862 2612 1952 2622      # the northern extension
   shape rect 1938 2618 1948 2631      # from the end of the parking bays
   shape rect 1953 2612 1955 2679      # eastern footpath
+  shape rect 1952 2612 1964 2622
+  shape rect 1954 2558 1964 2612
+  shape rect 1862 2558 1954 2568
   tag paving
   ground sink 0.40 feather -0.8 -0.3

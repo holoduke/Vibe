@@ -2682,11 +2682,11 @@ TEST_CASE("town: a conversation binds the resident, never just the recycled slot
     FAIL("No residents available");
 }
 
-TEST_CASE("town: each resident fits a real home and the three blocks have thirty separate addresses","[town][housing]") {
+TEST_CASE("town: each resident fits a real home and the six blocks have sixty separate addresses","[town][housing]") {
     using namespace npc::town;
     auto h=read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
-    REQUIRE(h.houses.size()==53);
-    REQUIRE(h.beds()==137);
+    REQUIRE(h.houses.size()==88);
+    REQUIRE(h.beds()==212);
     Population p;
     p.init(17,h.target(),4);
     h.shoreZone=2;
@@ -2702,11 +2702,11 @@ TEST_CASE("town: each resident fits a real home and the three blocks have thirty
         if (p.apartment(i)) CHECK(occupancy[p.address(i)]<=3);
         if (i<90) CHECK(p.address(i)==p.address(i-i%3));
     }
-    CHECK(occupancy.size()==597);
+    CHECK(occupancy.size()==632);
     for (auto home:h.houses) CHECK(occupancy.at(100000+home.number)<=home.beds);
-    CHECK(p.stats.population==1225);
+    CHECK(p.stats.population==1300);
     CHECK(p.stats.tenants==1088);
-    CHECK(p.stats.capacity==1769);
+    CHECK(p.stats.capacity==1844);
     CHECK(p.district(107)==2);
     npc::World w;
     w.configure_town("",{},0);
@@ -2715,18 +2715,18 @@ TEST_CASE("town: each resident fits a real home and the three blocks have thirty
     const glm::vec3 at(900,0,0);
     REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
     w.populate(7);
-    REQUIRE(w.town_stats().population==1225);
+    REQUIRE(w.town_stats().population==1300);
     w.set_time_of_day(6.f);
     w.set_eyes({at+glm::vec3(0,1.7f,-98)});
     run(w,1.f);
     w.set_eyes({glm::vec3(0,1,0)});
     w.set_time_of_day(14.f);
     run(w,1.f);
-    CHECK(w.town_stats().meals==2450);
+    CHECK(w.town_stats().meals==2600);
     CHECK(w.town_stats().tenants==1088);
     w.set_eyes({at+glm::vec3(0,1.7f,-98)});
     run(w,1.f);
-    CHECK(w.town_stats().meals==2450);
+    CHECK(w.town_stats().meals==2600);
 }
 
 TEST_CASE("town: excess legacy identities stay archived without losing their savings","[town][housing]") {
@@ -2751,8 +2751,8 @@ TEST_CASE("town: excess legacy identities stay archived without losing their sav
         w.set_time_of_day(15);
         run(w,1.f);
         REQUIRE_FALSE(w.town_stats().save_error);
-        CHECK(w.town_stats().archived==8775);
-        CHECK(w.town_stats().meals==2450);
+        CHECK(w.town_stats().archived==8700);
+        CHECK(w.town_stats().meals==2600);
     }
     npc::town::Population saved;
     saved.init(7,10000,2);
@@ -2761,4 +2761,75 @@ TEST_CASE("town: excess legacy identities stay archived without losing their sav
     CHECK(saved.history[9999].cash==111);
     CHECK(saved.history[9999].life.through==-1);
     CHECK(saved.history[1224].life.meals==2);
+}
+
+TEST_CASE("town: rent, vacancies, changing contracts and saved leases","[town][housing]") {
+    using namespace npc::town;
+    auto housing=read_housing(VIBE_SOURCE_DIR "/assets/places/shoreside");
+    housing.shoreZone=1;
+    Population p;
+    p.init(92,housing.target(),2); p.housing=housing; p.tower=true;
+    p.assign_homes({});
+    int changes=0, moves=0;
+    for (int i=0;i<p.stats.population;++i) {
+        changes+=p.employed(i,0)!=p.employed(i,14);
+        if (p.unit(i)>320 && i<npc::kMaxAgents) p.history[i].cash=0;
+    }
+    REQUIRE(changes>0);
+    p.minute=42*1440;
+    for (int i=0;i<p.stats.population;++i) {
+        p.settle(i,p.minute);
+        auto& h=p.history[i];
+        REQUIRE(h.life.nights==42);
+        REQUIRE(h.life.rentPaid>0);
+        REQUIRE(h.cash>=0);
+        moves+=h.life.moves;
+    }
+    REQUIRE(moves>0);
+    Population q;
+    q.init(92,housing.target(),2); q.housing=housing; q.tower=true;
+    REQUIRE(q.restore(p.encode()));
+    q.assign_homes({});
+    CHECK(q.homes==p.homes);
+    for (int u=0;u<kFlats;++u) {
+        REQUIRE(p.tenants[u]<=3);
+        REQUIRE(p.tenants[u]==p.inside[u]);
+        REQUIRE(p.tenants[u]==q.tenants[u]);
+    }
+}
+
+TEST_CASE("town: Shoreside residents wake and walk from their homes","[town][housing]") {
+    npc::World w;
+    w.configure_town("",{},0);
+    REQUIRE(w.load_site(VIBE_SOURCE_DIR "/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+    w.set_road(ring_road());
+    const glm::vec3 at(900,0,0);
+    REQUIRE(w.add_site(VIBE_SOURCE_DIR "/assets/places/shoreside/shoreside.nav",at));
+    w.populate(7);
+    w.set_eyes({at+glm::vec3(0,1.7f,-98)});
+    auto outside=[&] {
+        int n=0;
+        for (auto& v:w.state()) if (!v.hidden && v.kind==npc::Kind::Person &&
+            v.pos.x>800 && v.civic.home>=100000) ++n;
+        return n;
+    };
+    w.set_time_of_day(2);
+    run(w,2.f);
+    int night=outside();
+    int sleepers=0;
+    for (auto& v:w.state()) if (!v.hidden && v.pos.x>800 && v.pose==npc::Pose::Sit && v.style==6) {
+        ++sleepers;
+        REQUIRE(v.pos.y>.7f);
+    }
+    REQUIRE(sleepers==34);
+    w.set_time_of_day(9);
+    run(w,5.f);
+    REQUIRE(outside()>night+15);
+    bool walking=false, dogs=false;
+    for (auto& v:w.state()) if (!v.hidden && v.pos.x>800 && v.civic.home>=100000) {
+        walking|=v.pose==npc::Pose::Walk;
+        dogs|=v.item==uint8_t(npc::Item::Leash);
+    }
+    CHECK(walking);
+    CHECK(dogs);
 }

@@ -74,7 +74,7 @@
 //                                parked cars on the sidecar's `bay x y z yaw toward` lines: the share of bays
 //                                taken where `toward` is 0 and where it is 1; their models are read with <stream>
 //                                `plots`: the designs on their plots, each by its own distance; `merged`: the plots' one far model
-//   design <name> model <file> col <file> [rooms <file>] [doors <file>]
+//   design <name> model <file> col <file> [rooms <file>] [doors <file>] [far <file>]
 //                                DESIGNS ON PLOTS (engine/place_plots.h): a model with the sets shell / props / plain / box,
 //                                its sidecar in the design's own frame, its rooms (a file of their own), its doors
 //   plot <design> <mirror 0|1> <colours> <turns> <x> <y> <z> [<number>]
@@ -86,7 +86,8 @@
 //                                goes by the distance to its own box, with slack: the shell within its `in`, the props on top
 //                                within theirs, the rooms within theirs of its roofs (their files read within <read>), the
 //                                plain model to its `out`, the box beyond. A level that says `merged` draws the boxes of
-//                                all plots as one model merged by colour (made when the designs are read)
+//                                all plots as one model merged by colour. Optional far files load with the first
+//                                stream of the merged level, otherwise boxes load with the designs.
 //   colour <set> <material> <slot> <r> <g> <b>
 //                                colour set <set>: a plot in it has that material so (a tint per instance)
 //   material .. night windows <group> <strength>
@@ -171,7 +172,7 @@ struct Detail { std::string name; float in = 0, out = 0; int box = 0, with = 0; 
 struct Parked { bool on = false; float take_far = 0, take_near = 0; int stream = -1; float in = 0, out = 0; };      // (in / out: `within` - each car by its own distance; 0: every car while its level is drawn)
 // DESIGNS ON PLOTS (engine/place_plots.h): a design is a model, a sidecar in its own frame and perhaps rooms and doors;
 // a plot places one by quarter turns; the rules say what is drawn of a plot at which distance.
-struct Design { std::string name, model, col, rooms, doors; };
+struct Design { std::string name, model, col, rooms, doors, skyline; };
 struct Plot { int design = 0; bool mirror = false; int colours = 0, turns = 0; glm::vec3 at{0.0f}; int number = 0; };
 struct PlotRules {
     bool on = false;
@@ -213,7 +214,7 @@ struct Package {
     bool streamed() const { return !streams.empty(); }
     bool is_model(std::string_view file) const {
         for (const Stream& s : streams) if (s.file == file) return true;
-        for (const Design& d : designs) if (d.model == file || d.rooms == file) return true;
+        for (const Design& d : designs) if (d.model == file || d.rooms == file || d.skyline == file) return true;
         return false;
     }
     int box_at(std::string_view name) const;

@@ -121,7 +121,7 @@ static bool in_shoreside(float x, float z) {
     if (x > 2018.0f - 45.0f && x < 2165.0f + 45.0f && z > 2617.0f - 45.0f && z < 2803.0f + 45.0f) return true;
     if (x > 1951.2f - 2.0f && x < 1990.0f + 2.0f && z > 2664.45f - 2.0f && z < 2669.55f + 2.0f) return true;      // (and the ground under the beach's way down, place beach_stairway 2026-12-08: a sink, no claims)
     if (x > 1802.0f - 45.0f && x < 1912.0f + 45.0f && z > 2275.0f - 45.0f && z < 2435.0f + 45.0f) return true;      // (and the police station and the prison, place police_station 2026-12-13: ground blend 30, woods 30, rocks 12 + 12)
-    return x > 1862.0f - 45.0f && x < 1970.0f + 45.0f && z > 2590.0f - 45.0f && z < 2775.0f + 45.0f;
+    return x > 1862.0f - 45.0f && x < 1970.0f + 45.0f && z > 2536.0f - 45.0f && z < 2775.0f + 45.0f;
 }
 
 // Home's own file against the rules as they were typed into the code before it (rock_formations_gpu.cpp
@@ -735,7 +735,7 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
     // Includes waterfront dining and the extended Shoreside paving toward the launch site.
-    CHECK(print == 11593830216769884859ull);
+    CHECK(print == 5179955132045056171ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

@@ -822,6 +822,10 @@ inline Hold carried(uint8_t item, glm::vec3 C, float drink, float look) {
         h.M = frame(glm::mix(low, mouth, d), 0.95f * d);
         grip(h, 1, { 0.046f, -0.005f, 0.0f }, { -0.25f, 0.0f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 0.9f);
         break; }
+    case npc::Item::Leash:
+        h.M = frame(C + glm::vec3(.29f,-.37f,-.23f),0);
+        grip(h,1,{0,0,0},{0,-1,0},{-1,0,0},.86f);
+        break;
     case npc::Item::Bag:
         h.M = frame(C + glm::vec3(0.235f, -0.78f, 0.03f), 0.0f);
         grip(h, 1, { 0.0f, 0.255f, 0.0f }, { -0.35f, -0.25f, -1.0f }, { -1.0f, 0.0f, 0.0f }, 1.0f);
@@ -874,7 +878,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { float stride=0, pace=0, wag=0; bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
 // TOOLS (2026-11-29): a broom, a rake - a shaft through both hands down to the ground, its
 // origin the ground end, +y up the shaft - and a marshaller's wand, its origin in the fist.
@@ -3212,6 +3216,11 @@ void VulkanEngine::npc_pose(float dt) {
                 in.fidget_arms &= uint8_t(~h.hands);
                 if (h.read && !act_item) { in.has_look_at = true; in.look_at = glm::vec3(h.M[3]); in.look_weight = 3.0f; in.look_id = 8; }
                 sh.item = item; sh.M = h.M;
+                if (item==uint8_t(npc::Item::Leash)) {
+                    sh.pace=glm::clamp(std::abs(v.speed)/1.25f,0.f,1.f);
+                    sh.stride=std::fmod(sh.stride+dt*std::abs(v.speed)*8.5f,6.2831853f);
+                    sh.wag=tl*5.f;
+                }
             }
             });
         });
@@ -4228,8 +4237,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     // WHAT THEY CARRY (carry::): in the hands of the shown bodies, and what lies where somebody set
     // it down - a cup on a table, a toolbox beside a tank. The world pipeline, plain colours.
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, world_pipeline());
-    auto draw_thing = [&](uint8_t item, const glm::mat4& W) {
-        const carry::Thing t = carry::thing(item);
+    auto draw_parts = [&](carry::Thing t, const glm::mat4& W) {
         for (int i = 0; i < t.n; ++i) {
             const carry::Piece& p = t.p[i];
             const Mesh& m = p.mesh == 0 ? cube_mesh_ : cylinder_mesh_;
@@ -4249,6 +4257,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
     };
+    auto draw_thing = [&](uint8_t item, const glm::mat4& W) { draw_parts(carry::thing(item),W); };
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];
         const carry::Shown& sh = g_carry_shown[b];
@@ -4258,7 +4267,45 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             const PersonLook L = people_look(a.person, a.dress);
             build = glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width));
         }
-        draw_thing(sh.item, a.model * build * sh.M);
+        if (sh.item!=uint8_t(npc::Item::Leash)) {
+            draw_thing(sh.item,a.model * build * sh.M);
+            continue;
+        }
+        // Short-lead companion in the owner's frame. The two walking anchors
+        // bound the number of visible companions. No extra network agent.
+        using V=glm::vec3;
+        const V coat(.36f,.18f,.074f), dark(.055f,.034f,.022f), collar(.08f,.32f,.39f);
+        const V origin(.51f,0,-.47f);
+        auto segment=[&](V from,V to,float r,V color) {
+            const V delta=to-from;
+            const carry::Piece piece{1,V(0),{r,.5f*glm::length(delta),r},color,0};
+            const auto pose=glm::translate(a.model,origin+(from+to)*.5f)
+                *glm::mat4_cast(glm::quat(V(0,1,0),glm::normalize(delta)));
+            draw_parts({&piece,1},pose);
+        };
+        const float h=.36f+.014f*std::sin(sh.stride*2)*sh.pace;
+        const V neck(0,h+.1f,-.23f);
+        segment({0,h,.23f},{0,h,-.21f},.12f,coat);
+        segment({0,h,-.16f},{0,h+.19f,-.29f},.095f,coat);
+        segment(neck,neck+V(0,.035f,-.012f),.11f,collar);
+        segment({0,h+.19f,-.25f},{0,h+.19f,-.40f},.105f,coat);
+        segment({0,h+.16f,-.39f},{0,h+.16f,-.49f},.055f,dark);
+        segment({0,h,.2f},{.08f*std::sin(sh.wag),h+.15f,.46f},.026f,coat);
+        for (float side:{-1.f,1.f}) {
+            segment({side*.087f,h+.24f,-.29f},{side*.12f,h+.12f,-.26f},.038f,dark);
+            for (float end:{-1.f,1.f}) {
+                const float swing=side*end*sh.pace;
+                const V hip(.072f*side,h-.035f,.165f*end);
+                const V paw(hip.x,.028f+.065f*std::max(0.f,swing*std::sin(sh.stride)),
+                            hip.z+.13f*swing*std::cos(sh.stride));
+                const V knee=glm::mix(hip,paw,.5f)+V(0,0,-end*.038f);
+                segment(hip,knee,.043f,coat);
+                segment(knee,paw,.029f,dark);
+            }
+        }
+        const V grip=V((build*sh.M)[3])-origin;
+        const V mid=(grip+neck)*.5f-V(0,.07f,0);
+        segment(grip,mid,.007f,collar); segment(mid,neck,.007f,collar);
     }
     // THE HOLSTERS (g_holster): a black holster on the right hip of every officer, the pistol's grip and slide standing out
     // of it while it is not in his hands. Carried by the pelvis (the Hips joint's pose rows), so it sits on the belt whatever

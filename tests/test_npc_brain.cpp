@@ -933,6 +933,9 @@ TEST_CASE("town: authored profiles reload atomically and choices resolve through
     Community social;
     std::istringstream input("1 31 1 \"Robin Lee\" Baker \"live music\"\n");
     REQUIRE(social.configure(input));
+    std::istringstream underage("2 17 1 Lee Cook hiking");
+    CHECK_FALSE(social.configure(underage));
+    for (int id=1;id<=10000;++id) REQUIRE(social.describe(id,hash(id),1,2).person.age>=18);
     std::istringstream duplicate("1 32 0 Sam Teacher hiking\n1 40 0 Sky Cook football");
     CHECK_FALSE(social.configure(duplicate));
     const auto c=social.describe(1,17,1,2);

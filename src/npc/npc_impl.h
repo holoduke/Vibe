@@ -139,6 +139,8 @@ struct Agent {
     // ---- a person
     bool regional = false;
     Role role = Local;
+    bool indoors=false;
+    int porch=-1, mattress=-1, visiting=-1, visitEnd=-1;
     std::vector<Task> tasks;             // the next is at the back
     std::vector<int> route;              // nodes still to pass, the next at the back
     int at_node = -1;
@@ -496,6 +498,7 @@ struct World::Impl {
     void think_zone(Agent& a, std::vector<Task>& plan);
     // Somebody of an added site at the place it begins on (when its site wakes, and when
     // somebody new takes the place of one who was shot).
+    void rest_at_home(Agent& a);
     void zone_start(Agent& a);
     // A site's people are there while a player is within reach of it (430 m from its edge; they
     // go when the last player is 560 m away - bodies are drawn to 150 m, so nobody sees either).

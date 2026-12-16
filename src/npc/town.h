@@ -74,6 +74,7 @@ struct Life {
     int through=-1, lastMeal=-1, meals=0, missed=0, shifts=0, groceries=0;
     int pantry=6, stress=0, lastPlace=-1, lastGathering=-1, companion=0;
     int paidDay=-1, table=-1;
+    int rentPaid=0, arrears=0, lease=-1, moves=0, nights=0, visit=-1;
 };
 struct History {
     uint32_t friend_id=0;
@@ -166,7 +167,7 @@ inline const char* event_name(Event e) {
         default: return "Quiet";
     }
 }
-Day schedule(uint32_t key,float hour,float fair,float cold);
+Day schedule(uint32_t key,float hour,float fair,float cold,int employed=-1);
 struct Director {
     Event event=Event::None;
     Phase phase=Phase::Quiet;
@@ -204,6 +205,11 @@ struct Population {
     Housing housing;
     std::vector<int> homes; // tower unit index, then Shoreside plot index
     std::array<int,kFlats> inside{};
+    std::array<int,kFlats> tenants{};
+    bool employed(int id,int date) const;
+    int wage(int id) const;
+    int rent(int id,int date) const;
+    void renew(int id,int date);
     void assign_homes(const std::vector<int>& locals);
     int unit(int id) const {
         if (homes.empty()) return towerUnit(int(address(id))-1);
@@ -237,6 +243,7 @@ struct Population {
     std::vector<int> colleagues;
     void observe(float hour);
     void settle(int id,int until);
+    Day plan(int id,float hour,float fair,float weatherCold) const;
     Day day(int id,float hour,float fair) const;
     uint32_t timetable(int id) const;
     int sampleMinute=-1, sampleFair=0, sampleCold=0;

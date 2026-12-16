@@ -48,7 +48,7 @@ bool leisure(const Agent& a) {
            a.role==Local || a.role==GalleryGuest || a.role==Spotter;
 }
 bool available(const Agent& a) {
-    return a.kind==Kind::Person && !a.hidden && !a.regional && !a.asleep && a.gone<=0 &&
+    return a.kind==Kind::Person && !a.indoors && !a.hidden && !a.regional && !a.asleep && a.gone<=0 &&
         !a.act && a.mood==Mood::Calm && !a.taken && !a.fight && !a.fight_back &&
         !a.aside && leisure(a) && a.resident>=0;
 }
@@ -282,6 +282,15 @@ void World::Impl::town_tick() {
     };
     for (auto& a:agents) {
         if (a.kind!=Kind::Person || a.resident<0) continue;
+        if (a.indoors && !a.asleep && a.porch>=0 && a.gone<=0 && a.mood==Mood::Calm && !a.fight && !a.taken) {
+            if (a.visiting>=0) {
+                if (pop.minute>=a.visitEnd) {
+                    a.hidden=a.indoors=false; a.visiting=-1; a.yaw+=3.14159265f;
+                }
+            } else if (pop.plan(a.resident,hours,fair,pop.cold).routine!=town::Routine::Home)
+                zone_start(a);
+            else if (a.hidden && (hours<7 || hours>=22)) rest_at_home(a);
+        }
         if (!a.hidden && !a.asleep && a.gone<=0) {
             ++stats.active;
             const size_t slot=size_t(&a-agents.data());
@@ -560,6 +569,12 @@ town::Contact World::contact(int slot,int resident) const {
     auto& p=d_->population;
     if (!available(a) || resident!=a.resident+1 || size_t(a.resident)>=p.history.size()) return {};
     auto c=p.community.describe(resident,p.key(a.resident),a.zone,p.job(a.resident));
+    const auto& life=p.history[a.resident].life;
+    if (!p.homes.empty() && !p.employed(a.resident,p.minute/1440) && !p.community.custom.count(resident))
+        c.person.job="Looking for work";
+    if (a.porch>=0 && a.home_spot>=0) c.person.job="Greengrocer";
+    if (life.arrears) c.topic="Rent is due again. I'm trying to keep enough aside for food.";
+    else if (life.moves) c.topic="I found a more affordable apartment in the tower.";
     c.following=d_->companion.id==resident && d_->clock<d_->companion.until;
     if (p.director.zone==a.zone && p.director.phase==town::Phase::Active) {
         switch (p.director.event) {

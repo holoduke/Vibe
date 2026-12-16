@@ -28,7 +28,7 @@ namespace vibe::resi {
 
 // Where it stands (assets/world/home.places `shoreside`: keep in step - a test holds them together).
 constexpr float kOriginX = 1916.0f, kOriginY = 48.5f, kOriginZ = 2715.0f;
-constexpr float kBox[4] = { 1862.0f, 2590.0f, 1970.0f, 2775.0f };       // min x, min z, max x, max z
+constexpr float kBox[4] = { 1862.0f, 2536.0f, 1970.0f, 2775.0f };       // min x, min z, max x, max z
 // Its road from the south highway (engine/highway.cpp build_south_highway): the highway's point
 // nearest kRoadFrom, then down the slope through these points to the gate - the west end of the
 // quarter's north street - which it enters heading east.

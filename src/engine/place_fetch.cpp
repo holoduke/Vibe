@@ -258,6 +258,7 @@ bool ensure_standin(const std::string& name, const std::string& root, int versio
     std::vector<std::string> far_list = far_files;
     if (far_list.empty() && !p.levels.empty())
         for (const auto& r : p.levels.back().draw) if (r.stream >= 0 && !p.streams[size_t(r.stream)].file.empty()) far_list.push_back(p.streams[size_t(r.stream)].file);
+    for (const auto& d:p.designs) if (!d.skyline.empty()) far_list.push_back(d.skyline);
     for (const std::string& f : far_list) { if (!p.is_model(f)) continue; want.insert(f); add_parts(p, f, want); }      // (only what the manifest itself names: an index line is not trusted with paths)
     for (const std::string& f : want) {
         if (g_cancel.load()) { fail(err, why, kCancelled, "stopped"); return drop(); }
@@ -358,7 +359,12 @@ size_t evict(uint64_t* freed) {
                 CacheEntry c;
                 c.name = name; c.bytes = folder_bytes(it->path().generic_string());
                 const auto used = fs::last_write_time(it->path() / ".used", ec);
-                c.used = ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(std::chrono::clock_cast<std::chrono::system_clock>(used).time_since_epoch()).count();
+#if defined(_LIBCPP_VERSION)
+                const auto stamp = fs::file_time_type::clock::to_sys(used);
+#else
+                const auto stamp = std::chrono::clock_cast<std::chrono::system_clock>(used);
+#endif
+                c.used = ec ? 0 : std::chrono::duration_cast<std::chrono::seconds>(stamp.time_since_epoch()).count();
                 ec.clear();
                 if (const auto old = T.e.find(name); old != T.e.end()) c.used = (std::max)(c.used, old->second.used);
                 T.e[name] = c;

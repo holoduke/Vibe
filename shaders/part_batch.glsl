@@ -26,8 +26,9 @@ const uint kPartOldLevelBit = 0x40000u;
 const uint kPartSlotMask = 0x3FFFFu;
 float g_part_lod_fade = 0.0;
 bool part_lod_dither_drop(uint inst, vec2 frag) {
-    if (g_part_lod_fade <= 0.0) return false;
+    if (g_part_lod_fade == 0.0) return false;
     const float n = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));     // interleaved gradient noise
+    if (g_part_lod_fade < 0.0) return n < -g_part_lod_fade;
     return (inst & kPartOldLevelBit) != 0u ? n < g_part_lod_fade : n >= g_part_lod_fade;
 }
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PartInstBuf { PartInst d[]; };

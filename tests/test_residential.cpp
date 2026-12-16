@@ -155,7 +155,7 @@ TEST_CASE("resi: the quarter's plots as the model has them - on the terrace, apa
         if (std::sscanf(line.c_str(), "pad %f %f %f %f %f %f", &r.x0, &r.z0, &r.x1, &r.z1, &h0, &h1) == 6 && h0 < 0.1f) pads.push_back(r);      // (the asphalt: the pavements are 0.2 up)
     }
     REQUIRE(plots.size() >= 14);
-    REQUIRE(plots.size() == 26);
+    REQUIRE(plots.size() == 34);
     REQUIRE_FALSE(pads.empty());
     // a plot: 18 m along the street, 22 m deep behind its front edge (make_shoreside.py), in the quarter's frame
     auto box = [](const resi::Plot& p, glm::vec3& lo, glm::vec3& hi) {

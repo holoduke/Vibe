@@ -58,6 +58,16 @@ inline float part_lod_shadow_tol() {
     const PartLodParams& P = part_lod_params();
     return (std::max)(1.0f, (std::min)(P.shadow_scale, kShadowLodMaxPx / (std::max)(P.lod_px, 0.1f)));
 }
+template<class Part>
+inline float part_lod_shadow_tol(const Part& g, const glm::vec3& eye) {
+    const float base=part_lod_shadow_tol();
+    if (!g.apartment_bit && !g.residential_shell) return base;
+    const float distance=glm::length(eye-glm::clamp(eye,g.bmin,g.bmax));
+    const float cap=kShadowLodMaxPx/(std::max)(part_lod_params().lod_px,.1f);
+    return (std::min)((std::max)(base,cap),base*(1.f+(g.apartment_bit ? glm::smoothstep(8.f,26.f,distance)
+                                      : .6f*glm::smoothstep(35.f,150.f,distance))));
+}
+
 // The setting (once a frame, by the engine: cull_mesh_parts); a value from the environment stays.
 inline void part_lod_set_px(float px) {
     PartLodParams& P = part_lod_params_mut();

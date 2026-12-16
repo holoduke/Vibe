@@ -18,6 +18,7 @@
 #include "engine/net/net.h"
 #include "engine/window.h"
 #include "game/sleep.h"
+#include "npc/npc.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -122,6 +123,11 @@ void VulkanEngine::sleep_tick(float dt) {
             const glm::vec3 to = q - eye;
             const float d = glm::length(to);
             if (d > 2.3f) continue;
+            bool occupied=false;
+            for (const auto& v:npc_views_)
+                if (!v.hidden && v.pose==npc::Pose::Sit && v.style==6 &&
+                    glm::distance(v.pos,b.mid)<.75f) { occupied=true; break; }
+            if (occupied) continue;
             const float facing = glm::dot(fwd, to / std::max(d, 1e-3f));
             if (facing > best) { best = facing; S.look = int(i); }
         }

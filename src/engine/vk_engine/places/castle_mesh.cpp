@@ -631,7 +631,7 @@ void VulkanEngine::draw_castle_meshes(VkCommandBuffer cmd, const glm::mat4& vp,
             const float px_m = lod_scale / d;
             if (g.emissive.a <= 0.0f && 0.5f * glm::length(g.bmax - g.bmin) * px_m < 1.5f * lod_px) { ++lod_parts[kMeshLods + 1]; continue; }
             if (part_far_cut(g, lod_eye)) { ++lod_parts[kMeshLods + 1]; continue; }
-            lod = part_lod_pick(g, lod_eye, lod_scale, 0.5f * float(render_extent_.height), shadow_layout ? part_lod_shadow_tol() : 1.0f);      // (part_lod.h: the one rule)
+            lod = part_lod_pick(g, lod_eye, lod_scale, 0.5f * float(render_extent_.height), shadow_layout ? part_lod_shadow_tol(g, lod_eye) : 1.0f);      // (part_lod.h: the one rule)
         }
         // Glass (material -3): not in the depth pre-pass nor in any shadow pass - it is drawn
         // see-through (cube.frag), and what is behind it must be there to see.

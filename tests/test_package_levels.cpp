@@ -383,7 +383,7 @@ TEST_CASE("package levels: every shipped package is whole - files there, a mater
         for (const std::string& f : p.named_files()) { INFO(f); REQUIRE(std::ifstream(dir + "/" + f).good()); }
         std::vector<std::string> models;      // (the streams' files and, of designs on plots, every design's model and rooms)
         for (const place_package::Stream& s : p.streams) if (!s.file.empty()) models.push_back(s.file);
-        for (const place_package::Design& d : p.designs) { models.push_back(d.model); if (!d.rooms.empty()) models.push_back(d.rooms); }
+        for (const place_package::Design& d : p.designs) { models.push_back(d.model); if (!d.rooms.empty()) models.push_back(d.rooms); if (!d.skyline.empty()) models.push_back(d.skyline); }
         for (const std::string& file : models) {
             // (a model in parts, "x.mesh" + "x.2.mesh" ..: all of them - the beach's second part was deleted as
             //  "unused" on 2026-12-09 and nothing said so. tests/test_asset_pack.cpp checks that no part is missing.)
@@ -514,14 +514,20 @@ TEST_CASE("plots: the manifest's designs, plots, colour sets, and what is refuse
     CHECK_FALSE(parses("stream main street.mesh read 900 free 1100\nlevel near draw main:s\nparked take 0.2 0.5 with main within 80 70\n"));
 }
 
-TEST_CASE("plots: Shoreside's package - six designs on twenty-six plots, each design's files there, a bay on every drive", "[package][plots]") {
+TEST_CASE("plots: Shoreside's package - six designs on thirty-four plots, each design's files there, a bay on every drive", "[package][plots]") {
     const std::string dir = VIBE_SOURCE_DIR "/assets/places/shoreside";
     place_package::Package p;
     std::string err;
     INFO(err);
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
     REQUIRE(p.designs.size() == 6);
-    REQUIRE(p.plots.size() == 26);
+    REQUIRE(p.plots.size() == 34);
+    REQUIRE(p.stream_at("skyline")>=0);
+    CHECK(p.streams[p.stream_at("skyline")].read>p.plot_rules.free_m);
+    CHECK(plots::apartment_mask({3,1,-17})==2);
+    CHECK(plots::apartment_mask({-3,13,-17})==256);
+    CHECK(plots::apartment_mask({0,7,-10})==252);
+    CHECK(plots::apartment_mask({9,7,-10})==1023);
     REQUIRE(p.plot_rules.on);
     REQUIRE(p.parked.on);
     bool mirrored = false;
@@ -536,6 +542,9 @@ TEST_CASE("plots: Shoreside's package - six designs on twenty-six plots, each de
         CHECK(col.find("\nnumber ") == std::string::npos);       // (the numbers' figures are the street model's)
         CHECK_FALSE(slurp(dir + "/" + d.doors).empty());
         // its model has the four sets the rules name
+        const std::string distant=slurp(dir+"/"+d.skyline);
+        CHECK(distant.starts_with("mesh l2."));
+        CHECK(distant.find("mesh s.")==std::string::npos);
         const std::string mesh = slurp(dir + "/" + d.model);
         for (const std::string* set : { &p.plot_rules.shell, &p.plot_rules.props, &p.plot_rules.plain, &p.plot_rules.box }) { INFO(*set); CHECK(mesh.find("mesh " + *set + ".") != std::string::npos); }
     }

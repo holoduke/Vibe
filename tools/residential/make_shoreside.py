@@ -1443,7 +1443,7 @@ def house_f():
                 PY(1.68,6.64,19.56,z,top,[(7.36,8.54,0,2.15,'door')])
                 PX(14,1.73,7.76,z,top,[(2.35,3.55,0,2.1,'door'),(6.15,7.25,0,2.1,'door')])
                 PY(5.58,14,19.56,z,top)
-                with part('i'):
+                with part('unit%d' % (2*level+(1 if side<0 else 2))):
                     if not LOD: M.TXT.append('#unit %d' % (10*(level+1)+(1 if side<0 else 2)))
                     with at(3.75,19.42): bed(z,1.6,cover='fab_b' if level%2 else 'fab_a')
                     with at(6.6,19.45): toilet(z)
@@ -1491,13 +1491,16 @@ def _plots():
     seq = seq[:k]+['f','d','f','a','f','a','d','d','a']
     for x in (-45,-27,-9,9,27): put(x,103,0)
     for x in (-45,-27,-9,9): put(x,93,2)
+    seq += ['d','f','a','f','a','d','f','a']
+    for x in (-45,-27,-9,9): put(x,157,0)
+    for x in (-45,-27,-9,9): put(x,147,2)
 _plots()
 
 # THE CAR PARK (2026-12-07, the owner: "make the parking lot above bigger"): its aisle runs on north out of the terrace to
 # PARK_END. The aisle continues beyond the last bay to the new northern street.
 # engine/residential.h kParkLength is PARK_END - 36 (keep in step).
 PARK_END = 85.0
-STREETS = [(-54, 30, 30, 36), (-30, -36, -24, 36), (24, -36, 30, 36), (-30, -36, 30, -30), (24, 36, 30, 101), (-54, 95, 36, 101)]      # north (and the way in from the west), west, east, south, the car park's aisle
+STREETS = [(-54, 30, 30, 36), (-30, -36, -24, 36), (24, -36, 30, 36), (-30, -36, 30, -30), (24, 36, 30, 101), (-54, 95, 46, 101), (40,101,46,155), (-54,149,40,155)]      # north (and the way in from the west), west, east, south, the car park's aisle
 BAYS = [(30, 38, 35.2, PARK_END - 0.2), (18.8, 40.4, 24, PARK_END - 0.4)]
 GREEN = (-22, -28, 22, 4)
 
@@ -1581,7 +1584,7 @@ exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streetscape.
 def site():
     if not LOD: welcome_board()
     # ---- streets and pavements: cells between every edge of the paved rectangles
-    PAVE = [(max(r[0] - 2, -50 if r[0] < -50 else -99), r[1] - 2, r[2] + 2, r[3] + 2) for r in STREETS[:4]] + [(22, 36, 24, 40.4), (-54,93,36,103), (22,85,32,95), (37,36,39,103), (30,36,39,38), (36,93,37,103)]
+    PAVE = [(max(r[0] - 2, -50 if r[0] < -50 else -99), r[1] - 2, r[2] + 2, r[3] + 2) for r in STREETS[:4]] + [(22, 36, 24, 40.4), (-54,93,36,103), (22,85,32,95), (37,36,39,103), (30,36,39,38), (36,93,48,103), (38,103,48,157), (-54,147,38,157)]
     A = STREETS + BAYS
     xs = sorted(set([v for r in A + PAVE for v in (r[0], r[2])])); ys = sorted(set([v for r in A + PAVE for v in (r[1], r[3])]))
     cls = {}
@@ -1635,8 +1638,24 @@ def site():
         fence(-54, 28, -38.5, 28); fence(38.5, -44, 54, -44); fence(18, 44.5, 18, 60); fence(18, 60, 18, PARK_END); fence(-27, -60, -27, -44.5); fence(-20, 6, -20, 21.5)
     # ---- lamps
     for (x, y, r) in ((-31, 10, 3), (-31, -26, 3), (31, 10, 1), (31, -26, 1), (-14, 37, 0), (10, 37, 0), (-40, 37, 0), (-9, -37, 2), (9, -37, 2),
-                      (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3), (-36,102,0), (0,102,0), (18,94,2), (36,94,2)):
+                      (-23, -8, 1), (23, -8, 3), (0, 29, 0), (23, 50, 3), (36, 44, 1), (17.2, 66, 1), (36, 61, 3), (17.2, 82, 1), (36, 77, 3), (-36,102,0), (0,102,0), (18,94,2), (36,94,2), (39,117,3), (47,138,1), (-36,156,0), (0,156,0), (19,148,2), (-18,148,2)):
         with part('p'): street_lamp(x, y, r)
+    # Covered produce counter and meeting benches on the north square.
+    path(19,136,38,147)
+    with part('p'):
+        bench(21,141,1); bench(35,141,3)
+        for x in (25,31):
+            for y in (137,141):
+                box('wood_d',(x-.08,y-.08,0),(x+.08,y+.08,2.7))
+                addcol((x-.08,y-.08,0),(x+.08,y+.08,2.7))
+        box('roof',(24.4,136.4,2.65),(31.6,141.6,2.9))
+        box('wood',(25,140,0),(31,141,1))
+        addcol((25,140,0),(31,141,1))
+        for i in range(6):
+            box('wood_d',(25.1+i,140,1),(25.95+i,140.9,1.14))
+            with detail(0):
+                for j in range(4):
+                    cyl(('bin_g','book_b','linen')[i%3],(25.24+i+.18*j,140.4,1.14),(25.24+i+.18*j,140.4,1.32),.085,6)
     # ---- the green: a playground, benches, a path across, bins
     with part('p'):
         rect_rec(M.MOW, GREEN[0], GREEN[1], GREEN[2], GREEN[3])          # the green is mown too
@@ -1663,6 +1682,13 @@ def site():
         NAV.append('link %s n%d' % ('e0' if not i else 'n%d' % (i-1),i))
         if i in (4,6,8,10,12):
             NAV.append('spot terrace %.3f %.3f %.3f 0' % (x+1,ZP,-y))
+    for i,(x,y) in enumerate([(39,102),(39,127),(39,148),(39,156),(9,156),(-45,156),(-45,148),(9,148),(28,148),(28,143)]):
+        NAV.append('node sq%d %.3f %.3f %.3f' % (i,x,ZP,-y))
+        NAV.append('link %s sq%d' % ('n3' if not i else 'sq%d' % (i-1),i))
+    NAV.append('link sq8 sq2')
+    for x in (26,28,30): NAV.append('spot produce %d 0.06 -142 0' % x)
+    NAV.append('spot grocer 28 0.06 -139 3.14159')
+    for x in (23,33): NAV.append('spot dogwalk %d 0.06 -144 0' % x)
     # ---- the residents' ways (src/npc: World::add_site): round the pavements, across the green
     ring = [(-23, 29), (0, 29), (23, 29), (23, 0), (23, -29), (0, -29), (-23, -29), (-23, 0)]
     for k, (x, y) in enumerate(ring): NAV.append('node r%d %.3f %.3f %.3f' % (k, x, ZP, -y))
@@ -1713,7 +1739,7 @@ def write_col(m, head):
             if t and not t.startswith('number '): f.write(t.rstrip() + '\n')      # (the numbers' figures are in the street's model: below)
 
 
-def tris_of(m, pre): return sum(len(v) for g, v in m.G.items() if g.startswith(pre + '.')) // 3
+def tris_of(m, pre): return sum(len(v) for g, v in m.G.items() if g.startswith(pre + '.') or (pre == 'i' and g.startswith('unit'))) // 3
 
 
 MODELS = []
@@ -1727,8 +1753,9 @@ for d, fn in DESIGNS.items():
     LOD = 0
     DRIVES[d] = [(float(t.split()[1]), float(t.split()[4])) for t in M.TXT if t and t.startswith('drive ')]
     M.TXT = [t for t in M.TXT if t and not t.startswith('drive ')]
-    write_mesh(os.path.join(OUT, M.name + '.mesh'), [(g, v) for g, v in M.G.items() if not g.startswith('i.')])
-    write_mesh(os.path.join(OUT, M.name + '_in.mesh'), [(g, v) for g, v in M.G.items() if g.startswith('i.')])
+    write_mesh(os.path.join(OUT, M.name + '_far.mesh'), [(g,v) for g,v in M.G.items() if g.startswith('l2.')])
+    write_mesh(os.path.join(OUT, M.name + '.mesh'), [(g, v) for g, v in M.G.items() if not g.startswith(('i.', 'unit'))])
+    write_mesh(os.path.join(OUT, M.name + '_in.mesh'), [(g, v) for g, v in M.G.items() if g.startswith(('i.', 'unit'))])
     with open(os.path.join(OUT, M.name + '.doors'), 'w', newline='\n') as f:
         f.write('# house_%s: its doors (tools/residential/make_shoreside.py put_door; the format: src/engine/vk_engine/doors.cpp).\n' % d)
         f.write('# door <design> <s swing|l slide|r roll> <flags> <hinge x y z, the model\'s own frame, z up> <yaw deg> <width> <height> <travel> <seconds> <shuts itself after s> <paint> <frame 0|1>\n')
@@ -1802,11 +1829,26 @@ for g, v in M.G.items():
 street_groups += cells(NUMBER, 'p.number@38')
 with open(os.path.join(OUT, 'street.mesh'), 'w', newline='\n') as f:
     for g, v in street_groups:
+        if g.startswith('l2.'): continue
         f.write('mesh %s %d\n' % (g, len(v) // 3))
         for p, n, uv in v: f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]))
+with open(os.path.join(OUT, 'skyline.mesh'), 'w', newline='\n') as f:
+    for g,v in street_groups:
+        if g.startswith(('lamp.','l2.')):
+            f.write('mesh %s %d\n' % (g,len(v)//3))
+            for p,n,uv in v: f.write('%.4f %.4f %.4f %.3f %.3f %.3f %.4f %.4f\n' % (*p,*n,*uv))
 write_col(M, 'street: the quarter in its own frame (x east, y up, z south; origin at its middle on the terrace) - colliders, lamps, grass-free rectangles, mown lawns, pads, planting, the car park\'s bays (bay x y z yaw toward)')
 with open(os.path.join(OUT, 'shoreside.nav'), 'w', newline='\n') as f:
     f.write('# shoreside: where its residents stand, sit and walk - game space (x east, y up, z south), from the quarter\'s origin\n')
+    for pl in PLOT_LINES:
+        model=next(m for m in MODELS if m.name=='house_'+pl[0])
+        approach=[tuple(map(float,t.split()[1:])) for t in model.TXT if t.startswith('walk ')]
+        x,_,z=to_site(pl,approach[1])
+        bed=next(tuple(map(float,t.split()[1:])) for t in model.TXT if t.startswith('bed '))
+        bx,by,bz=to_site(pl,bed[:3])
+        hx,_,hz=to_site(pl,bed[3:6])
+        NAV.append('spot mattress%d %.3f %.3f %.3f %.5f' % (pl[-1],bx,by,bz,math.atan2(bx-hx,hz-bz)))
+        NAV.append('spot porch%d %.3f 0.20 %.3f %.4f' % (pl[-1],x,z,math.pi-pl[3]*math.pi/2))
     for t in NAV: f.write(t + '\n')
 report.append('street: %d, props %d in %d cells, far %d triangles; %d colliders, %d lamps, %d plots, %d triangles of house numbers' % (tris_of(M, 's'), tris_of(M, 'p'), sum(1 for g, v in street_groups if g.startswith('p.')), tris_of(M, 'l2'), len(M.COL), len(M.L), len(PLOTS), len(NUMBER) // 3))
 MODELS.append(M)
@@ -1818,15 +1860,16 @@ PKG = '''# SHORESIDE, THE RESIDENTIAL QUARTER between the south highway and the 
 # from the south highway is the road network's (engine/highway.cpp). Nothing in the loader names it.
 vibe-place 2
 id shoreside
-version 1
+version 2
 places shoreside.places
 roads shoreside.roads
 col street.col
 nav shoreside.nav
 
 # THE STREET: streets, pavements, the car park, fences, the playground, the house numbers - read from 3.2 km with the
-# designs; its paving is fitted at the road join by the gate.
-stream main street.mesh read 3200 free 3800 joins
+# skyline; its paving is fitted at the road join by the gate.
+stream skyline skyline.mesh read 3200 free 3800 joins
+stream main street.mesh read 720 free 900 joins
 
 # SIX DESIGNS, each one plot of 18 x 22 m in its own frame: the model (sets s shell, p props, l1 plain walls, l2 a
 # box under its roof), its rooms (set i, a file of their own), its sidecar, its doors.
@@ -1834,12 +1877,12 @@ stream main street.mesh read 3200 free 3800 joins
 # What is drawn of ONE house, by the distance to its plot: the shell within 75 m, its bins / mailbox / patio within
 # 110 m, its rooms within 28 m of its roofs (their files read within 170 m of the quarter); plain walls with window
 # quads to 380 m; the box beyond.
-plots read 3200 free 3800 shell s 75 88 props p 110 128 plain l1 380 430 box l2 rooms 28 36 170 260
+plots read 720 free 900 shell s 75 88 props p 110 128 plain l1 380 430 box l2 rooms 28 36 170 260
 
 # Within 470 m of the quarter: the street, what stands along it, the houses each at its own level, the parked cars.
 # Beyond 520 m all of it is ONE far model: the houses' boxes merged by colour and the streets' two sheets.
 level near in 470 out 520 draw main:s,p,lamp plots cars
-level far                 draw main:l2,lamp merged
+level far                 draw skyline:l2,lamp merged
 
 # Parked cars: in half the car park's bays (toward 0) and on three drives in four (a design's `park`: toward 1), each
 # drawn within 70 m. (The bays the beach's guests use stay free: behaviour, places/residential.cpp.)
@@ -1964,7 +2007,7 @@ navmesh shoreside.navtiles
 '''
 with open(os.path.join(OUT, 'place.pkg'), 'w', newline='\n') as f:
     f.write(PKG % {
-        'designs': ''.join('design %s model house_%s.mesh col house_%s.col rooms house_%s_in.mesh doors house_%s.doors\n' % (d, d, d, d, d) for d in DESIGNS),
+        'designs': ''.join('design %s model house_%s.mesh col house_%s.col rooms house_%s_in.mesh doors house_%s.doors far house_%s_far.mesh\n' % (d, d, d, d, d, d) for d in DESIGNS),
         'plots': ''.join('plot %s %d %d %d %.3f %.3f %.3f %d\n' % pl for pl in PLOT_LINES)})
 
 # the .blend, to look at: every model beside the next, the quarter with its plots as boxes

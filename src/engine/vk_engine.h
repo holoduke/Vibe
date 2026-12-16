@@ -2389,6 +2389,11 @@ private:
         glm::vec3 tint{1.0f}, fallback{0.6f};
         glm::vec3 bmin{0.0f}, bmax{0.0f};
         bool triplanar = false, sway = false;
+        unsigned apartment_bit = 0; // separately culled furnishings, zero for shared geometry
+        bool residential_shell = false;
+        uint64_t plot_start = 0;
+        int plot_direction = 0;
+        static constexpr uint64_t kPlotFrames = 12;
         bool articulated = false;    // keep moving machinery out of static shadows even while stopped
         float uv_scale = 1.0f;
         float relief = 1.0f;
@@ -3341,6 +3346,7 @@ private:
     // GPU visibility of the mesh parts (mesh_part_cull.cpp; state: vk_engine/state/mesh_part_cull.h).
     struct PartCullState;
     PartCullState* pcull_ = nullptr;
+    bool plot_fades_ready_ = false;
     // Object fields (vk_engine/objects.cpp, engine/object_field.h): many objects of a few shared kinds, streamed by map cell.
     struct ObjectsState;
     ObjectsState* objects_ = nullptr;
