@@ -1406,7 +1406,7 @@ void main() {
             float e = pow(Yg, 0.4545);                                   // perceptual brightness
             float shape = 4.0 * e * (1.0 - e) * 0.85 + 0.15 * smoothstep(0.0, 0.12, e) * (1.0 - smoothstep(0.9, 1.0, e));
             float slope = 2.2 * pow(max(Yg, 1e-5), 0.5455);              // d(linear) / d(perceptual)
-            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * (1.0 - 0.30 * shape) * shape * slope * visible, vec3(0.0));
+            mapped = max(mapped + (ga + gb - 1.0) * g_grain * 0.035 * (1.0 - 0.30 * shape) * shape * slope * smoothstep(0.012, 0.075, shadowY), vec3(0.0));
         }
     }
     if (pc.tone.z > 0.0) {

@@ -74,7 +74,27 @@ def check_bindings(src, output):
         assert 8 not in bindings, bindings
 
 
+def check_shadow_filter():
+    # A texel boundary moves the kernel one sample. Both the value and
+    # slope should be continuous even for a single thin occluder.
+    def sample(x, blocker):
+        base = math.floor(x)
+        f = x - base
+        left = .5 * (1-f)**2
+        right = .5 * f*f
+        weights = (left, 1-left-right, right)
+        return sum(w for i, w in enumerate(weights) if i+base-1 == blocker)
+
+    for i in range(-400, 401):
+        x = i / 100
+        assert abs(sum(sample(x,b) for b in range(-6,7))-1) < 1e-10
+    for b in range(-2,3):
+        eps = 1e-5
+        assert abs(sample(eps,b) - 2*sample(0,b) + sample(-eps,b)) < 3*eps**2
+
+
 def main():
+    check_shadow_filter()
     check_atlas()
     check_bloom()
     count = 0

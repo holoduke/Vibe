@@ -84,6 +84,9 @@ void main() {
         }
     }
 
+    // Keep a bright lamp pool from dominating a dim neighbour on the same
+    // plane. Compare unshadowed irradiance so genuine penumbrae still filter.
+    float centre = dot(u0, kY);
     // the alike pixels round it
     int   stp = h.z < 3.5 ? 2 : 1;
     float tol = 0.01 + 0.004 * vd * float(stp);
@@ -102,6 +105,9 @@ void main() {
             if (w < 0.02) continue;
         }
         float el = dot(e, kY), ul = dot(u, kY);
+        float ratio = min(ul, centre) / max(ul, centre);
+        w *= smoothstep(0.08, 0.55, ratio);
+        if (w < 0.01) continue;
         es += w * el; us += w * ul; ws += w;
         float f = clamp(el / ul, 0.0, 1.0);
         fmin = min(fmin, f); fmax = max(fmax, f);
@@ -109,7 +115,8 @@ void main() {
     es /= ws; us /= ws;
 
     // over time
-    float n = min(h.z, kMaxFrames - 1.0);
+    float history_match = min(h.y, us) / max(h.y, us);
+    float n = round(min(h.z, kMaxFrames - 1.0) * smoothstep(0.18, 0.65, history_match));
     float a = 1.0 / (n + 1.0);
     float E = mix(h.x, es, a), U = mix(h.y, us, a);
     float f = U > 1e-6 ? clamp(E / U, 0.0, 1.0) : 0.0;

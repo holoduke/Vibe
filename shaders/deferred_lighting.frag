@@ -530,6 +530,34 @@ bool ld_blocked_last_frame(vec3 world, int slot) {
 // Only on the path without Ray Reconstruction (that one denoises the ray itself); a dummy 8 x 8 picture otherwise.
 layout(set = 0, binding = 49, rgba32ui) uniform writeonly uimage2D u_rf_aux;
 
+// Quadratic B-spline PCF, centred on texels. Weights on the outer row
+// reach zero before the footprint shifts by a texel as the camera moves.
+float plant_pcf(vec2 uv, int layer, float receiver) {
+    vec2 p = uv * vec2(textureSize(u_clutter_shadow, 0).xy);
+    ivec2 base = ivec2(floor(p));
+    vec2 f = fract(p);
+    vec2 a = 0.5 * (1.0 - f) * (1.0 - f);
+    vec2 c = 0.5 * f * f;
+    vec2 b = 1.0 - a - c;
+    vec3 wx = vec3(a.x, b.x, c.x), wy = vec3(a.y, b.y, c.y);
+    float sum = 0.0;
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x) {
+            float z = texelFetch(u_clutter_shadow, ivec3(base + ivec2(x-1,y-1),layer), 0).r;
+            sum += z < receiver ? wx[x] * wy[y] : 0.0;
+        }
+    return sum;
+}
+
+float plant_cascades(vec3 lc, vec2 bias) {
+    vec2 n = lc.xy * 4.0;
+    float r = max(abs(n.x),abs(n.y));
+    float near_occ = 0.0, far_occ = 0.0;
+    if (r < 0.97) near_occ = plant_pcf(n * 0.5 + 0.5, 1, lc.z - bias.x);
+    if (r > 0.80) far_occ = plant_pcf(lc.xy * 0.5 + 0.5, 0, lc.z - bias.y);
+    return mix(near_occ, far_occ, smoothstep(0.80, 0.97, r));
+}
+
 void dl_main() {
     vec2 uv = vUv;
     // seed_base — matches cube.frag exactly (FragCoord int + frame & 7
@@ -921,29 +949,7 @@ void dl_main() {
             vec2 luv = lc.xy * 0.5 + 0.5;
             if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
                 lc.z > 0.0 && lc.z < 1.0) {
-                vec2 ts = 1.0 / vec2(textureSize(u_clutter_shadow, 0).xy);
-                float occ = 0.0;
-                for (int y = -1; y <= 1; ++y)
-                    for (int x = -1; x <= 1; ++x) {
-                        float zc = textureLod(u_clutter_shadow, vec3(luv + vec2(x, y) * ts, 0.0), 0.0).r;
-                        occ += (zc < lc.z - 0.0004) ? 1.0 : 0.0;
-                    }
-                occ /= 9.0;
-                // Near cascade (layer 1): same centre / depth, 4x finer
-                // (0.8 cm texels over 16 m) so thin stems and petals cast
-                // crisp shadows close by; blends to the far map at its edge.
-                vec2 nndc = lc.xy * 4.0;
-                float nr = max(abs(nndc.x), abs(nndc.y));
-                if (nr < 0.97) {
-                    vec2 nuv = nndc * 0.5 + 0.5;
-                    float occ_n = 0.0;
-                    for (int y = -1; y <= 1; ++y)
-                        for (int x = -1; x <= 1; ++x) {
-                            float zc = textureLod(u_clutter_shadow, vec3(nuv + vec2(x, y) * ts, 1.0), 0.0).r;
-                            occ_n += (zc < lc.z - 0.00025) ? 1.0 : 0.0;
-                        }
-                    occ = mix(occ_n / 9.0, occ, smoothstep(0.80, 0.97, nr));
-                }
+                float occ = plant_cascades(lc.xyz, vec2(0.00025, 0.0004));
                 // Fade out toward the map edge.
                 float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
                 occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0);
@@ -969,18 +975,7 @@ void dl_main() {
             vec2 luv = lc.xy * 0.5 + 0.5;
             if (all(greaterThan(luv, vec2(0.002))) && all(lessThan(luv, vec2(0.998))) &&
                 lc.z > 0.0 && lc.z < 1.0) {
-                vec2 ts = 1.0 / vec2(textureSize(u_clutter_shadow, 0).xy);
-                vec2 nndc = lc.xy * 4.0;
-                float nr = max(abs(nndc.x), abs(nndc.y));
-                bool near_c = nr < 0.97;
-                vec2 suv = near_c ? nndc * 0.5 + 0.5 : luv;
-                float layer = near_c ? 1.0 : 0.0;
-                float bias = near_c ? 0.0005 : 0.0010;
-                float occ = 0.0;
-                for (int y = -1; y <= 1; ++y)
-                    for (int x = -1; x <= 1; ++x)
-                        occ += (textureLod(u_clutter_shadow, vec3(suv + vec2(x, y) * ts, layer), 0.0).r < lc.z - bias) ? 1.0 : 0.0;
-                occ /= 9.0;
+                float occ = plant_cascades(lc.xyz, vec2(0.0005, 0.0010));
                 float edge = min(min(luv.x, luv.y), min(1.0 - luv.x, 1.0 - luv.y));
                 occ *= smoothstep(0.0, 0.08, edge) * clamp(scene.rt_params.w, 0.0, 1.0) * smoothstep(0.045, 0.075, L.y);      // (the low sun: above)
                 shadow = max(shadow, occ * 0.85);
