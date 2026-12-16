@@ -1207,11 +1207,31 @@ void main() {
             if (!gl_FrontFacing) ng = -ng;
             if (ng.y > 0.7) { road_mesh = true; albedo = road_mesh_surface(vWorldPos, ng, N, road_gloss); }
         }
+        // Hotel car park. The two triangles of the slab carry local metre
+        // coordinates offset by 512 asphalt tiles (tools/tower/parking.py).
+        // Differentiate before wrapping, so each bay uses the same mip.
+        if (is_mesh_draw && albedo_idx_raw == 38 && vUv.x >= 512.0 && vUv.x < 548.0) {
+            vec2 p = (vUv - vec2(512.0, 0.0)) * 3.0;
+            vec2 dx = dFdx(p) / 16.0, dy = dFdy(p) / 16.0;
+            bool gate = p.x >= 96.1 && abs(p.y) < 5.2;
+            vec2 uv = gate ? p - vec2(90.0, -9.0)
+                           : mod(p - vec2(13.5, 64.0) + vec2(7.75, 1.25), vec2(15.5, 2.5)) + vec2(.25, .75);
+            float paint = 1.0 - textureGrad(u_albedo[38], uv / 16.0, dx, dy).a;
+            if (!gate && (abs(p.y) > 64.06 || p.x < 8.4 || p.x > 96.1)) paint = 0.0;
+            // Keep the aggregate, surface normals and wet road response.
+            albedo = mix(albedo, vec3(.68, .68, .64) + .38 * albedo, paint);
+        }
         // (brushed steel, a vessel's jacket and paint - texture index -21 .. -25: metal_finish.glsl)
         if (is_mesh_draw && mf_any(albedo_idx_raw) && g_people_mat <= 0) mf_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);
         if (is_mesh_draw && kit_any(albedo_idx_raw) && g_people_mat <= 0) kit_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);     // (gse_kit.glsl)
         if (is_mesh_draw && th_any(albedo_idx_raw) && g_people_mat <= 0) th_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);       // (thatch_finish.glsl)
         if (is_mesh_draw && sk_any(albedo_idx_raw) && g_people_mat <= 0) sk_surface(albedo_idx_raw, vWorldPos, vUv, N, albedo);       // (skin_finish.glsl)
+        // The story sheet uses the wind channel with five extra phase cycles.
+        bool sheet_fabric = is_mesh_draw && DRAW_GRASS.y > 0.5 && albedo_idx_raw == -1 && vUv.y > 20.0;
+        if (sheet_fabric) {
+            float yarn = sin(620.0*vWorldPos.x + 113.0*vWorldPos.z) * sin(592.0*vWorldPos.z);
+            albedo *= 0.94 + 0.06*yarn*(1.0-smoothstep(1.0,3.8,length(vWorldPos-scene.camera_pos.xyz)));
+        }
         float rain_pool = 0.0, rain_wet = 0.0;
         if (!is_terrain_pre && !is_mesh_draw && albedo_idx_raw == 5 && N.y > 0.85 && max(scene_wet(), scene.weather.z) > 0.02) {
             rain_wet = scene_wet();
@@ -1295,6 +1315,7 @@ void main() {
         rmf.x = mix(rmf.x, 0.92, g_gp_share);          // (the ground pasted on: soil's roughness)
         rmf.x = mix(sw_wet_rough(rmf.x, sw_v, sw_m), 0.6, sw_g);     // (the wet band: a mirror at the waterline; the weed matt)
         if (sw_tk > 0.0) rmf.x = mix(rmf.x, sw_tr, sw_tk);          // (the tidal zone: wet wrack glossy, barnacles matt, a rock pool a mirror)
+        if (sheet_fabric) rmf = vec2(0.96, 0.0);
         if (cd_leaf) rmf.x = veg_imp ? 0.902 : min(length(vWorldPos - scene.camera_pos.xyz) * 0.005 + 0.45, 0.99);
         if (g_people_mat > 0) {             // (a person: skin 4, hair 9 - people.glsl; lit by deferred_lighting.frag their own way)
             outGBuffer0.a = float(g_people_mat) / 255.0;

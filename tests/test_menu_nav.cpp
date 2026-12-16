@@ -307,6 +307,16 @@ TEST_CASE("menu: MAP closes the menu and asks for the full map", "[menu]") {
     CHECK_FALSE(s.open());
 }
 
+TEST_CASE("menu: Free Roam follows Story Mode and closes the menu", "[menu]") {
+    menu::State s;
+    go_to(s, menu::Item::Story);
+    menu::step(s, key_down(), kCfg);
+    REQUIRE(s.sel == int(menu::Item::FreeRoam));
+    CHECK(std::string(menu::item_label(menu::Item::FreeRoam)) == "FREE ROAM");
+    CHECK(menu::step(s, accept(), kCfg) == menu::Cmd::FreeRoam);
+    CHECK_FALSE(s.open());
+}
+
 TEST_CASE("menu: STORY MODE starts the story at once", "[menu]") {
     menu::State s; menu::open(s);
     menu::step(s, key_down(), kCfg);

@@ -1,5 +1,6 @@
 #version 460
 #include "depth_conv.glsl"
+#include "soil_relief.glsl"
 // Grass, placed on the GPU every frame - the reference game's automatic placement (its
 // placement shader placement pass, read from the compiled shader; this is
 // our own code for it). vk_engine/plant_gpu.cpp runs it right after plant_cull.comp, once for
@@ -152,7 +153,7 @@ float ground_relief(vec2 wp, float h) {
     vec2  qo = vec2(wn, 1.0 - wn) * 1.7;
     float g1 = 1.0 - smoothstep(0.0, 0.22, abs(tile_noise2(wp, 0.55, qo) * 2.0 - 1.0));
     float g2 = 1.0 - smoothstep(0.0, 0.25, abs(tile_noise2(wp, 1.485, qo * 2.7 + 3.1) * 2.0 - 1.0));
-    float d = 0.11 * (1.0 - g1) + 0.045 * (1.0 - g2) + 0.045;
+    float d = soil_relief(g1, g2, 0.5);
     float sand = 1.0 - smoothstep(pc.misc.z + 0.4, pc.misc.z + 2.5, h);
     d += sand * 0.03 * (0.5 + 0.5 * sin(wp.x * tile_w(9.0) + wp.y * tile_w(3.5) + 6.0 * wn));
     return d;
@@ -284,7 +285,7 @@ vec2 sea_at(uint PB, vec2 xz) {           // x the sea's weight 0..1, y the wate
 // the weed's from the kind's numbers; the animals' tint is three hashes (their own variety).
 void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
     int kind = int(P_CAP.w + 0.5);
-    if (P_SEA.z < 0.5 && kind != 6) return;                        // (no sea in the grid: only fish, in any deep water)
+    if (P_SEA.z < 0.5 && kind != 6 && kind != 7) return;           // fish in deep water and gulls inland too
     if (h_sqrt(seed + f + 31.0) > P_OBJ.x) return;                // the share of candidates kept (the sparse kinds)
     const bool home = on_tile(xz);
     nf_setup();
@@ -339,10 +340,19 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
         pos = vec3(xz.x, min(h + clamp(0.45 * dep, 0.6, 4.0), sea_y - 0.6), xz.y);
     } else if (kind == 7) {
         // A GULL: circling 7 - 21 m over the beach and the shallows
-        if (sk < 0.3) return;
         float z = h - sea_y;
-        if (z < -10.0 || z > 3.0) return;
-        pos = vec3(xz.x, sea_y + 7.0 + 14.0 * h_sqrt(seed + f + 41.0), xz.y);
+        float lift = h_sqrt(seed + f + 41.0);
+        if (sk >= 0.3 && z >= -10.0 && z <= 3.0) {
+            pos = vec3(xz.x, sea_y + 7.0 + 14.0 * lift, xz.y);
+        } else {
+            // Smaller groups over inland fields. The widest orbit is 26 m.
+            if (h < pc.misc.z + 4.0 || slope > 0.5 || h_sqrt(seed + f + 77.0) > 0.38) return;
+            vec2 e = vec2(26.0, 0.0);
+            float top = max(max(ground_h(xz + e), ground_h(xz - e)),
+                            max(ground_h(xz + e.yx), ground_h(xz - e.yx)));
+            pos = vec3(xz.x, max(h, top) + 35.0 + 20.0 * lift, xz.y);
+            size *= 0.88;
+        }
     } else {
         // A KELP RAFT: afloat beyond the surf (over 7 m of water)
         if (sk < 0.6 || dep < 7.0) return;
@@ -700,7 +710,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
     if (carpet > 0.03 && cl_hash01(cell_id, 0x5D000000u + cand, kind_k) < carpet) return;
     if (fl_sb > 0.01 && cl_hash01(cell_id, 0x5F000000u + cand, kind_k) < fl_sb * 1.3) return;      // (THE STONY STREAM BANKS: the wet plants stand at the band's top, not on the gravel)
     if (pc.misc.y > 2.5) {
-        float gb = grc_bare(xz, Nn.y);
+        float gb = grc_bare(xz, Nn.y, grc_dry(xz, Nn.y));
         if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + cand, kind_k) < gb) return;
     }
     // the snow line (as main's) and winter's snow cover: few stand out of it
@@ -889,6 +899,7 @@ void main() {
     float grows = 0.0, dryness = 0.0;
     float mown = 0.0;                  // 1 = a mown lawn (a garden, a green: the near-field bake's alpha 222 - veg_stream.cpp home_grass_mown_)
     float nf_edge = 1.0;               // beyond the home tile: the near ground window's edge (dissolved, step 7)
+    bool timber = false;
     int   dkind = -1;                  // the debris' kind (P_CAP.w 3): 0 twig .. 7 stones (scatter_debris_meshes.inl)
     float surf_y = -1e9;               // litter on a raised slab: the slab's top (P_FIELD(2))
     bool  flat_under = false;          // debris on cleared ground (road, paving, forecourt): the drawn ground has no close relief there
@@ -991,7 +1002,13 @@ void main() {
         else if (trees > 0.2) {
             float t = smoothstep(0.2, 0.6, trees);
             // (a conifer stand: a carpet of needles, cones and twigs that reads from standing height)
-            if (conifer) dkind = r < 0.58 * t ? 3 : (r < 0.72 * t ? 4 : (r < 0.84 * t ? 0 : -1));
+            // Reuse the forked wood batch. Choose stable, gently sloping
+            // ground where a long trunk can touch down at both ends.
+            if (trees > 0.62 && r < 0.005 && kink < 0.13 && dot(gr,gr)<0.035 && near_clear>0.95 && litter<=0.0) {
+                dkind=10;
+                timber=true;
+            }
+            else if (conifer) dkind = r < 0.58 * t ? 3 : (r < 0.72 * t ? 4 : (r < 0.84 * t ? 0 : -1));
             else         dkind = r < (0.10 + 0.45 * autumn) * t ? 1 : (r < (0.25 + 0.45 * autumn) * t ? 0 : -1);
         } else {
             // OPEN GROUND (2026-11-28, the owner: "a system for small rocks and other material on the
@@ -1130,8 +1147,13 @@ void main() {
     }
     if (hkind > 0) {
         if (heath_k <= 0.01 || cl_hash01(cell_id, 0x70000000u + idx % (N * 5u), kind_k) > heath_want(hkind, heath_k)) return;
-    } else if (heath_k > 0.0 && P_CAP.w > 0.5 &&
-               cl_hash01(cell_id, 0x58000000u + idx % (N * 5u), kind_k) < (far_ring ? heath_ground(heath_k) : heath_turf_drop(heath_k))) return;
+    } else if (heath_k > 0.0 && P_CAP.w > 0.5) {
+        // Reuse the far turf's low-detail mesh and instance pool. Keep sparse
+        // flowering tips past the last individual heather cushions.
+        float cut = far_ring ? heath_ground(heath_k) * (1.0 - 0.12 * smoothstep(90.0, 145.0, d2))
+                             : heath_turf_drop(heath_k);
+        if (cl_hash01(cell_id, 0x58000000u + idx % (N * 5u), kind_k) < cut) return;
+    }
     vec3  pos = vec3(xz.x, h - 0.02, xz.y);
     if (dkind == 5 && surf_y > -1e8) pos.y = surf_y + 0.005;      // (litter on the car park's slab, not under it)
     float d3 = distance(pos, pc.cam.xyz);
@@ -1145,8 +1167,10 @@ void main() {
     // way on dried mud, mole hills, burrows, outcrops and two thirds of it on worn earth, which the terrain draws there
     // (terrain_rm_ground_relief.glsl) - out to the terrain's colour reach (80 m), the cut fading from 55 m. Not on the
     // heath (its own ground); only with the raymarched ground and its relief on (pc.misc.y bit 2: VIBE_NO_GROUND_RELIEF).
-    if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.y > 2.5 && d3 < 80.0) {
-        float gb = grc_bare(xz, Nn.y) * (1.0 - smoothstep(55.0, 80.0, d3));
+    if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.y > 2.5 && d3 < kClayReach) {
+        float dry = grc_dry(xz, Nn.y);
+        float gb = dry * grc_clay_fade(d3);
+        if (d3 < 80.0) gb = mix(grc_bare(xz, Nn.y, dry), dry, smoothstep(60.0, 80.0, d3));
         if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + idx % (N * 5u), kind_k) < gb) return;
     }
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
@@ -1191,6 +1215,7 @@ void main() {
     if (hkind > 0) size *= heath_size(heath_k);      // (smaller plants where a drift frays out)
     size *= mix(1.0, 0.30 + 0.06 * h_sqrt(f + 5.0), mown);       // (a mown lawn: the same clumps a third as high, all much alike)
     if (far_ring) size *= P_FAR.x;                                 // (the far ring: the near kind's kept share, grown as it is there)
+    if (timber) size *= 2.85;
     if (dkind == 3) size *= 1.9;                                   // (the needle mats: larger, they carpet the floor)
     else if (dkind == 4) size *= 1.3;
     if (P_FADE.z > 0.0) {
@@ -1300,6 +1325,10 @@ void main() {
     } else if (heath_k > 0.35 && dkind < 0) {
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
         vec3  russet = mix(vec3(1.75, 0.95, 0.30), vec3(1.55, 1.25, 0.55), c0) * lum;
+        if (far_ring) {
+            vec3 blossom = heath_clump_colour(1, c0, h_sin(f + 8.0), c1);
+            russet = mix(russet, blossom, smoothstep(80.0, 135.0, d3));
+        }
         col = mix(col, russet, 0.85 * smoothstep(0.35, 0.85, heath_k));
         col.b += 2.0;
     }
@@ -1335,6 +1364,7 @@ void main() {
         else if (dkind == 5) col = c0 < 0.33 ? vec3(0.55, 0.06, 0.05) : (c0 < 0.66 ? vec3(0.08, 0.20, 0.50) : vec3(0.62, 0.62, 0.60));
         else if (dkind == 8) col = mix(vec3(0.075, 0.060, 0.030), vec3(0.11, 0.085, 0.035), c0) * (0.8 + 0.4 * c1);      // wrack: dark olive-brown, near black
         else if (dkind == 9) col = mix(vec3(0.78, 0.74, 0.66), vec3(0.80, 0.66, 0.60), c0) * (0.85 + 0.2 * c1);          // shells: chalk white, a pinkish one
+        else if (timber) col = mix(vec3(0.10,0.055,0.029),vec3(0.235,0.156,0.084),c0);
         else if (dkind == 10) col = mix(vec3(0.52, 0.49, 0.44), vec3(0.62, 0.60, 0.56), c0) * (0.9 + 0.2 * c1);          // driftwood: bleached silver-grey
         else                 col = vec3(0.36, 0.34, 0.31) * (0.75 + 0.45 * c0) * (dkind == 6 ? 1.08 : 1.0);
         // (the white sandstone country - sandstone_region.glsl: its pebbles, gravel and stones are

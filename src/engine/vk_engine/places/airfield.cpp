@@ -49,6 +49,7 @@
 #include <vector>
 
 namespace vibe {
+void dress_group(game::LevelMesh&, const std::string&);
 
 // VIBE_AIRFIELD_SEARCH=1 (world.cpp, with the home tile's heights at hand): where an east-west
 // runway of 1.3 - 1.5 km fits west of the coast road north of the river - every candidate's
@@ -222,6 +223,21 @@ void VulkanEngine::airfield_init() {
             const std::string ln(t.substr(a, e - a));
             a = e + 1;
             glm::vec3 p; float yaw = 0.0f;
+            char colour = 0;
+            if (std::sscanf(ln.c_str(), "rwy_light %f %f %f %c", &p.x, &p.y, &p.z, &colour) == 4) {
+                const auto tint = colour == 'r' ? glm::vec3(3.2f,.12f,.045f)
+                                : colour == 'g' ? glm::vec3(.09f,2.7f,.63f)
+                                : colour == 'b' ? glm::vec3(.1f,.58f,3.8f)
+                                                : glm::vec3(2.6f,2.36f,1.98f);
+                const auto centre = b + p;
+                // The green threshold and red stop rows face opposite directions.
+                const float end = centre.x > .5f * (airfield::kRwyX0 + airfield::kRwyX1) ? 1.f : -1.f;
+                const float facing = colour == 'g' ? end : colour == 'r' ? -end : 0.f;
+                const bool inset = centre.y - airfield::level(centre.x) < .20f;
+                const float intensity = inset ? .19f : colour == 'b' ? .38f : .52f;
+                A.runway_lights.push_back({centre, tint * intensity, colour == 'b' ? 115.f : 310.f, facing});
+                continue;
+            }
             if (std::sscanf(ln.c_str(), "jet %f %f %f %f", &p.x, &p.y, &p.z, &yaw) == 4) A.stands.push_back(glm::vec4(b + p, yaw));
             else if (std::sscanf(ln.c_str(), "jetlift %f", &yaw) == 1) A.jet_lift = yaw;
         }
@@ -407,6 +423,9 @@ void VulkanEngine::airfield_destroy() {
     for (auto& p : airfield_->gear) { std::vector<CastleMeshGpu> one{ p.part }; destroy_mesh_parts(one); }
     airfield_->gear.clear();
     airfield_->jet_inst.clear();
+    destroy_mesh_parts(airfield_->regional_body);
+    destroy_mesh_parts(airfield_->regional_gear);
+    destroy_mesh_parts(airfield_->regional_steps);
     destroy_mesh_parts(airfield_->jet_body);
     destroy_mesh_parts(airfield_->mouth_parts);
     for (auto& r : airfield_->retired) destroy_mesh_parts(r.second);
@@ -511,11 +530,16 @@ void VulkanEngine::airfield_jets_tick(float dt) {
             }
         }
     }
-    int based = 0; bool runway_busy = false;
+    int based = 0; bool runway_busy = A.runway_obstructed, inbound = false;
     for (const SpacejetFlight& f : spacejet_->flights) {
         if (f.dead || !f.home_base) continue;
         if (!f.destroying && f.taxi < 0) ++based;      // (the aircraft that taxi are not the patrol's)
-        if (f.mode == JetMode::Base && f.base_phase != 2 && f.base_phase != 3) runway_busy = true;
+        if (f.mode == JetMode::Base) {
+            // Keep the fix reserved through final in case this flight has to go around.
+            if (f.base_phase == 3 || f.base_phase == 4 || f.base_phase == 8) inbound = true;
+            if (f.base_phase == 3) continue;
+            if (f.base_phase != 2 || f.pos.y < runway_top(f.pos.x) + 60.f) runway_busy = true;
+        }
     }
     A.based = based;
     // THE AIR TRAFFIC's movements of this field (2026-12-08, game/air_traffic.h; spacejets.cpp puts them in
@@ -528,6 +552,10 @@ void VulkanEngine::airfield_jets_tick(float dt) {
     for (size_t i = 0; i < Z.field_moves.size();) {
         const auto& m = Z.field_moves[i];
         if (m.s.kind == game::air::Kind::Arrive) {
+            // Queue at the boundary instead of stacking several aircraft on the same fix.
+            if (inbound || based >= 3) { ++i; continue; }
+            inbound = true;
+            ++based;
             SpacejetFlight f{};
             f.home_base = true; f.mode = JetMode::Base; f.base_phase = 3; f.base_s = 0.0f; f.scale = kJetScale;
             const glm::vec2 p = game::air::arrival_spawn(Z.coast, m.s.seed);
@@ -552,7 +580,8 @@ void VulkanEngine::airfield_jets_tick(float dt) {
         }
         ++i;
     }
-    if (Z.field_moves.empty() || based >= 3 || runway_busy || taxi_runway_held()) return;
+    if (Z.field_moves.empty() || based >= 3 || runway_busy || taxi_runway_held() ||
+        Z.field_moves.front().s.kind != game::air::Kind::Depart) return;
     const game::air::Sortie dep = Z.field_moves.front().s;
     Z.field_moves.erase(Z.field_moves.begin());
     SpacejetFlight f{};
@@ -619,9 +648,10 @@ void VulkanEngine::airfield_fly(SpacejetFlight& f, float dt) {
     // THE RUNWAY IS ONE AIRCRAFT'S AT A TIME: lined up, rolling, on final, rolling out, taxiing back
     // or turning round - `others(phases)`: is another of the field's aircraft in one of those?
     auto others = [&](std::initializer_list<int> ph) {
-        if (taxi_runway_held()) return true;      // (one of the aircraft that taxi has it: npc/taxi.h's token)
+        if ((airfield_ && airfield_->runway_obstructed) || taxi_runway_held()) return true;      // (one of the aircraft that taxi has it: npc/taxi.h's token)
         for (const SpacejetFlight& o : spacejet_->flights) {
             if (&o == &f || o.dead || o.destroying || !o.home_base || o.mode != JetMode::Base) continue;
+            if (o.base_phase == 8 || (o.base_phase == 2 && o.pos.y < runway_top(o.pos.x) + 60.f)) return true;
             for (int p : ph) if (o.base_phase == p) return true;
         }
         return false;
@@ -640,7 +670,7 @@ void VulkanEngine::airfield_fly(SpacejetFlight& f, float dt) {
         f.speed = 0.0f; f.pos.y = ground_y(f.pos.x);
         f.base_s -= dt;
         { static const bool runup = std::getenv("VIBE_AIRFIELD_RUNUP") != nullptr; if (runup) f.base_s = std::max(f.base_s, 1.0f); }
-        if (f.base_s <= 0.0f && !others({ 4, 5 })) f.base_phase = 1;          // (not while one is on final or rolling out toward it)
+        if (f.base_s <= 0.0f && !others({ 1, 4, 5, 6, 7 })) f.base_phase = 1;          // (not while one is on final or rolling out toward it)
         gear_to(0.0f, 1.0f);
         break;
     case 1: {   // the roll; the nose up at kRotate; off the ground a few seconds later
@@ -699,10 +729,32 @@ void VulkanEngine::airfield_fly(SpacejetFlight& f, float dt) {
             if (!others({ 0, 1, 4, 5, 6, 7 })) f.base_phase = 4;
             else if (f.pos.x < airfield::kRwyX1 + 4000.0f) { f.base_s = 0.0f; if (af_log()) log::infof("[airfield] aircraft %u: the runway is not free - extends its approach", f.id); }
         }
-        if (f.mode_t > 240.0f && others({ 0, 1, 4, 5, 6, 7 })) f.mode_t = 0.0f;
-        if (f.mode_t > 240.0f) { f.pos = glm::vec3(airfield::kRwyX1 + 5000.0f, fix.y, rz); f.fwd = glm::vec3(-1.0f, 0.0f, 0.0f); f.base_phase = 4; }      // (it could not find its way: put on final)
+        // Retry the turn without teleporting the aircraft onto final.
+        if (f.base_phase == 3 && (f.mode_t > 240.f || (f.base_s > .5f && f.pos.x <= airfield::kRwyX1 + 2500.f))) {
+            f.base_s = 0.f;
+            f.mode_t = 0.f;
+        }
         break; }
+    case 8: {   // missed approach, holding the runway until clear
+        f.speed = std::min(f.speed + dt * 5.f, 115.f);
+        f.fwd = turn_toward(f.fwd, glm::normalize(glm::vec3(-1.f, .2f, 0.f)), .35f * dt);
+        f.up = glm::normalize(glm::vec3(0,1,0) - f.fwd * f.fwd.y);
+        f.pos += f.fwd * f.speed * dt;
+        f.pos.y = std::max(f.pos.y, ground_y(f.pos.x));
+        if (f.pos.y > ground_y(f.pos.x) + 15.f) gear_to(1.f, 4.f);
+        if (f.pos.y > ground_y(f.pos.x) + 160.f) {
+            f.base_phase = 3; f.base_s = 0.f; f.mode_t = 0.f;
+        }
+        break;
+    }
     case 4: {   // final: the 3 degree glide to runway 27's aiming point (300 m in), the flare
+        if (others({ 0, 1, 4, 5, 6, 7 })) {
+            // Fly straight through the missed approach and climb before turning.
+            f.base_phase = 8;
+            f.mode_t = 0.f;
+            if (af_log()) log::infof("[airfield] aircraft %u: runway occupied, going around", f.id);
+            break;
+        }
         const float aim_x = airfield::kRwyX1 - 300.0f;
         const float dist = f.pos.x - aim_x;
         const float gs_y = runway_top(aim_x) + hh + lift + std::max(dist, 0.0f) * kGlide;
@@ -762,6 +814,19 @@ void VulkanEngine::airfield_jet_parts_make() {
     AirfieldState& A = *airfield_;
     if (A.gear_tried) return;
     A.gear_tried = true;
+    for (auto& g : game::load_mesh_groups(res::where("asset:airfield/regional.mesh").c_str())) {
+        if (g.mesh.idx.empty()) continue;
+        auto& dst=g.name.starts_with("leg_") ? A.regional_gear :
+                  g.name.starts_with("air_") ? A.regional_steps : A.regional_body;
+        dress_group(g.mesh,g.name.substr(4));
+        g.mesh.bmin=glm::vec3(1e9f); g.mesh.bmax=glm::vec3(-1e9f);
+        for (auto& v:g.mesh.verts) {
+            g.mesh.bmin=glm::min(g.mesh.bmin,v.p); g.mesh.bmax=glm::max(g.mesh.bmax,v.p);
+        }
+        dst.push_back(make_mesh_part(g.mesh));
+    }
+    for (auto* parts:{&A.regional_body,&A.regional_gear,&A.regional_steps})
+        if (!parts->empty()) build_mesh_part_blas(*parts);
     for (auto& g : game::load_mesh_groups(res::where("asset:airfield/jetgear.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
         AirfieldState::GearPart p;
@@ -871,6 +936,7 @@ void VulkanEngine::airfield_jet_state(SpacejetFlight& f, float dt) {
         case 0: { static const bool runup = std::getenv("VIBE_AIRFIELD_RUNUP") != nullptr; thr_t = runup ? 1.0f : 0.12f; ab_t = runup ? 1.0f : 0.0f; break; }      // (VIBE_AIRFIELD_RUNUP=1: an engine run-up on the brakes, held)
         case 1: thr_t = 1.0f; ab_t = 1.0f; break;
         case 2: thr_t = 0.9f; ab_t = f.pos.y - runway_top(f.pos.x) < 150.0f ? 1.0f : 0.0f; break;
+        case 8: thr_t = .95f; break;
         case 3: thr_t = 0.55f; break;
         case 4: thr_t = 0.32f; break;
         case 5: thr_t = 0.05f; break;
@@ -893,7 +959,7 @@ void VulkanEngine::airfield_jet_state(SpacejetFlight& f, float dt) {
     const AirfieldState& A = *airfield_;
     const float S = (spacejet_ ? spacejet_->base_scale : 0.4f) * f.scale;
     const bool ground = f.mode == JetMode::Taxi ? f.taxi_ground : f.flyable ? f.fm.on_ground
-                                  : f.mode == JetMode::Base && (f.base_phase == 0 || f.base_phase >= 5 || (f.base_phase == 1 && f.speed < kRotate + 4.0f));
+                                  : f.mode == JetMode::Base && (f.base_phase == 0 || (f.base_phase >= 5 && f.base_phase <= 7) || (f.base_phase == 1 && f.speed < kRotate + 4.0f));
     const float decel = (f.prev_speed - f.speed) / dt;
     f.prev_speed = f.speed;
     for (int leg = 0; leg < 3; ++leg) {
@@ -935,6 +1001,24 @@ void VulkanEngine::airfield_jet_instances() {
     if (A.inst_frame == frame_number_) return;
     A.inst_frame = frame_number_;
     A.jet_inst.clear();
+    const auto& r=A.regional;
+    if (r.phase!=npc::Regional::Away) {
+        glm::mat4 m=glm::translate(glm::mat4(1),r.p);
+        m=glm::rotate(m,-r.yaw,glm::vec3(0,1,0));
+        m=glm::rotate(m,r.pitch,glm::vec3(1,0,0));
+        auto add=[&](const auto& parts) {
+            for (auto g:parts) {
+                g.xf=m;
+                g.xf_prev=glm::distance(glm::vec3(A.regional_prev[3]),r.p)<50 ? A.regional_prev : m;
+                g.bmin=r.p-glm::vec3(12); g.bmax=r.p+glm::vec3(12);
+                A.jet_inst.push_back(g);
+            }
+        };
+        add(A.regional_body);
+        if (r.wheels()) add(A.regional_gear);
+        if (r.stairs()) add(A.regional_steps);
+        A.regional_prev=m;
+    }
     if (!spacejet_ || A.jet_body.empty()) { if (spacejet_) for (auto& f : spacejet_->flights) f.as_parts = false; return; }
     static const bool off = std::getenv("VIBE_NO_JET_SHADOWS") != nullptr;
     const glm::vec3 eye = player_.eye_position();
@@ -1134,7 +1218,7 @@ void VulkanEngine::airfield_heat_sources(std::vector<glm::vec4>& out, glm::vec3 
 uint64_t VulkanEngine::airfield_jet_signature() const {
     if (!airfield_ || !spacejet_ || airfield_->jet_body.empty() || !globe::current().home) return 0;
     const glm::vec3 eye = player_.eye_position();
-    uint64_t n = 0;
+    uint64_t n = airfield_->regional.phase!=npc::Regional::Away ? 1 : 0;
     for (const auto& f : spacejet_->flights)
         if (!f.dead && !f.destroying && glm::distance(f.pos, eye) < kJetPartsReach) ++n;
     return n ? (frame_number_ * 8u + n) : 0;

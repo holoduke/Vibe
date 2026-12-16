@@ -34,7 +34,9 @@ MARK = {s: (_marks[k][0], _marks[k][1], 512, 512) for k, s in enumerate(ORDER)}
 # The centre's own panels as drawn (gold frame on charcoal), and two shop banners made here in their likeness.
 PYLON = (0, 2048, 512, 1536)
 BANNER = {'kestrel_court': (512, 2048, 512, 1280), 'saltline': (1024, 2048, 512, 1280), 'dapple': (1536, 2048, 512, 1280)}
-# (free: 512 .. 2048 x 3328 .. 3584)
+# Shoreside's entrance board occupies the unused end of the last row.
+SHORESIDE = (2688, 3600, 1120, 480)
+assert all(x+w <= SHORESIDE[0] or y+h <= SHORESIDE[1] for x,y,w,h in MARK.values())
 
 
 def uv(rect, u, v, inset=2.0):

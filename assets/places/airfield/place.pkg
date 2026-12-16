@@ -16,10 +16,14 @@ box plot -1100 -175 315 200
 stream far   airfield_far.mesh read 9000 free 10000
 stream main  airfield.mesh     read 2600 free 3300
 stream veh   vehicles.mesh     read 2600 free 3300
-level near in 2500 out 2900 draw main:* veh:*
+stream carts apron_carts.mesh read 2600 free 3300
+stream pool motor_pool.mesh read 2600 free 3300
+level near in 2500 out 2900 draw main:* veh:* pool:* carts:*
 level far                   draw far:*
 col airfield.col
 col vehicles.col
+col motor_pool.col
+col apron_carts.col
 nav airfield.nav
 doors airfield.doors      # (2026-12-13: named here - places/doors.cpp hangs every package's `doors` at the place's `at`)
 roomlights 110 150
@@ -99,6 +103,11 @@ material a_sign_b       -1 0.035 0.10 0.32
 material a_flag_g       -1 0.10 0.30 0.10 near 260
 material a_flag_b       -1 0.08 0.15 0.45 near 260
 material a_flag_w       -1 0.85 0.85 0.85 near 260
+# Small lenses. Stable projected halos are drawn from airfield.col rwy_light records.
+material a_lens_w       -1 0.85 0.85 0.80 glow 1.1 1.05 0.95 night lamp 1 1
+material a_lens_r       -1 0.8 0.08 0.04 glow 1.3 0.08 0.04 night lamp 1 1
+material a_lens_g       -1 0.12 0.8 0.25 glow 0.12 1.2 0.26 night lamp 1 1
+material a_lens_b       -1 0.10 0.28 0.8 glow 0.10 0.30 1.4 night lamp 1 1
 material a_lamp_w       -1 1.0 0.97 0.90 glow 3.4 3.3 3.0 night lamp 4 4
 material a_lamp_g       -1 0.2 1.0 0.35 glow 0.5 6.5 1.2 night lamp 4 4
 material a_lamp_r       -1 1.0 0.10 0.06 glow 3.4 0.30 0.20 night lamp 4 4
@@ -155,3 +164,18 @@ navmesh airfield.navtiles
 # the apron's, the road in, the staff lane and car park (section `field`, make_airfield.py) and the taxi lanes' (section
 # `taxi`, make_taxi.py - before, the stream taxi_marks.mesh). Each item is drawn to its own range (engine/paint.h draw_range).
 paint airfield.paint
+# West apron scenery from tools/airfield/make_motor_pool.py
+material mp_green -7 0.155 0.185 0.092
+material mp_sage -7 0.235 0.248 0.16
+material mp_shade -1 0.072 0.086 0.049
+material mp_edge -1 0.26 0.26 0.18
+material mp_steel -1 0.105 0.092 0.078
+material mp_rubber -1 0.019 0.022 0.021
+material mp_hub -1 0.055 0.058 0.046
+material mp_lens -2 0.053 0.133 0.16
+material mp_white -1 0.78 0.74 0.56
+material mp_black -1 0.009 0.013 0.012
+material mp_canvas -1 0.29 0.215 0.116
+material mp_red -1 0.46 0.036 0.014
+material mp_yellow -1 0.85 0.51 0.039
+material mp_track -1 0.082 0.069 0.061

@@ -11,7 +11,8 @@ bool LiveEngine::available() { return false; }
 std::unique_ptr<LiveEngine> LiveEngine::create(const std::string&) { return nullptr; }
 bool LiveEngine::ready() const { return false; }
 bool LiveEngine::failed() const { return true; }
-void LiveEngine::drive(float, float) {}
+void LiveEngine::drive(float, float, float, float) {}
+size_t LiveEngine::read_part(float*, size_t, int) { return 0; }
 void LiveEngine::control(const Control&) {}
 void LiveEngine::set_priority(bool) {}
 void LiveEngine::fresh() {}
@@ -24,7 +25,7 @@ const std::string& LiveEngine::info() const { static const std::string s; return
 
 #else
 
-#include "engine/car_voice.h"
+#include "engine/car_powertrain_sound.h"
 
 #include "scripting/include/compiler.h"
 #include "include/simulator.h"
@@ -201,6 +202,18 @@ struct LiveEngine::Impl {
     std::atomic<unsigned> underruns{ 0 };
     std::atomic<bool> prio{ false };            // the player's own car (set_priority)
     std::atomic<size_t> ahead{ kAhead };
+    // Auxiliary readers may stop or Doppler-shift independently. Never hold
+    // up the exhaust clock for them. Atomic samples allow a lapped reader.
+    struct Part {
+        std::atomic<float> data[kRing]{};
+        size_t cursor = 0;
+    } part[2];
+    std::atomic<float> engagement{-1}, shaft_load{0};
+    std::atomic<float> wheel{0}, axle{1}, damage{0}, leak{0}, spool{0}, gate{0};
+    std::atomic<int> gear{0};
+    const car_voice::Motor* model = nullptr;
+    car_voice::Mechanics mechanics;
+    void diesel_work();
     float ring[kRing] = {};
     std::atomic<size_t> wr{ 0 }, rd{ 0 };       // (counted on and on; the place is & (kRing - 1))
     float last = 0.0f;                          // (the audio thread's: the last sample it gave, to fade from when the ring is empty)
@@ -218,12 +231,16 @@ LiveEngine::~LiveEngine() {
 bool LiveEngine::available() { return true; }
 
 std::unique_ptr<LiveEngine> LiveEngine::create(const std::string& script) {
-    {
-        std::ifstream f(script);
+    const auto* model = car_voice::motor(script);
+    const auto source = model && model->kind=="police" ? std::string("assets/engine_sim/saloon.mr") : script;
+    if (!model || !model->diesel()) {
+        std::ifstream f(source);
         if (!f) return nullptr;
     }
     std::unique_ptr<LiveEngine> e(new LiveEngine());
-    e->impl_->script = script;
+    e->impl_->script = source;
+    e->impl_->model = model;
+    e->impl_->mechanics.prepare(model ? model->pipe_hz : 105);
     Impl* p = e->impl_.get();
     e->impl_->thread = std::thread([p] { p->work(); });
     return e;
@@ -245,17 +262,32 @@ void LiveEngine::fresh() {
     Impl& m = *impl_;
     const size_t w = m.wr.load(std::memory_order_acquire), r = m.rd.load(std::memory_order_relaxed);
     if (w - r > kFreshKeep) m.rd.store(w - kFreshKeep, std::memory_order_release);
+    for (auto& p : m.part) p.cursor = m.rd.load();
 }
 
-void LiveEngine::drive(float rpm, float throttle) {
+size_t LiveEngine::read_part(float* out, size_t frames, int part) {
+    auto& p = impl_->part[part];
+    const size_t w = impl_->wr.load(std::memory_order_acquire);
+    if (w-p.cursor > kRing/2) p.cursor = w-impl_->ahead.load();
+    const auto n = (std::min)(frames,w-p.cursor);
+    for (size_t i=0;i<n;++i) out[i] = p.data[(p.cursor+i)&(kRing-1)].load(std::memory_order_relaxed);
+    p.cursor += n;
+    std::fill(out+n,out+frames,0.f);
+    return frames;
+}
+
+void LiveEngine::drive(float rpm, float throttle, float damage, float leak) {
     Control c;
-    c.rpm = rpm; c.throttle = throttle;
+    c.rpm = rpm; c.throttle = throttle; c.damage = damage; c.leak = leak;
     c.blowoff = impl_->want_blowoff.load(std::memory_order_relaxed);
     control(c);
 }
 
 void LiveEngine::control(const Control& c) {
     Impl& m = *impl_;
+    m.engagement = c.clutch; m.shaft_load = c.shaft_load;
+    m.wheel = c.wheel_hz; m.axle = c.final_drive; m.gear = c.gear;
+    m.damage = c.damage; m.leak = c.leak; m.spool = c.spool; m.gate = c.gate;
     m.want_rpm.store(c.rpm, std::memory_order_relaxed);
     m.want_throttle.store(c.throttle, std::memory_order_relaxed);
     m.want_spark.store(c.spark, std::memory_order_relaxed);
@@ -282,8 +314,76 @@ size_t LiveEngine::read(float* out, size_t frames) {
     return frames;
 }
 
+// A diesel makes the three signals directly at the mix rate. Same producer
+// clock, budget, controls and idle sleep as the scripted petrol engines.
+void LiveEngine::Impl::diesel_work() {
+    car_voice::Diesel diesel(*model);
+    car_voice::CabinShaper cab; cab.prepare(kRate);
+    car_voice::Extras extra; extra.prepare(kRate);
+    car_voice::Turbo traffic;
+    char description[180];
+    std::snprintf(description,sizeof(description),"%d cylinders, %.1f l diesel, order %s, %.0f rpm, %d Hz",
+                  diesel.count,double(model->litres),model->order,double(model->rated),kRate);
+    info = description;
+    constexpr size_t n = 128;
+    constexpr float dt = float(n)/kRate;
+    float speed = 0, fuel = 0, elapsed = 0;
+    double busy = 0;
+    int priority = -1;
+    uint32_t vent = 0;
+    while (run.load(std::memory_order_relaxed)) {
+        const size_t w = wr.load(std::memory_order_relaxed);
+        if (w-rd.load(std::memory_order_acquire)+n > ahead.load()) {
+            ready.store(true,std::memory_order_release);
+            nap_us(1000);
+            continue;
+        }
+        const bool own = prio.load();
+        if (priority != int(own)) {
+            priority = int(own);
+#ifdef _WIN32
+            thread_priority(GetCurrentThread(),own);
+#endif
+        }
+        const float target = std::clamp(want_rpm.load(),0.f,model->rated*1.04f);
+        const float load = want_throttle.load(), start = want_starter.load(), cabin = want_cabin.load();
+        const float wear = damage.load(), hole = leak.load(), wheel_hz = wheel.load(), fd = axle.load();
+        const float dr = (target-speed)/n, df = (load-fuel)/n;
+        const bool fire = want_spark.load() && wear <= .92f;
+        const bool turbo = model->kind != "roller" && model->kind != "tug";
+        if (!own && turbo) traffic.step(dt,target/model->rated,load,true);
+        const float boost = own ? want_boost.load() : traffic.pressure;
+        const float rotor = own ? spool.load() : traffic.rotor, bypass = own ? gate.load() : traffic.gate;
+        if (auto v=want_blowoff.load(); v!=vent) { vent=v; extra.blowoff(.25f*boost); }
+        mechanics.update(gear.load(),load,wheel_hz,engagement.load(),shaft_load.load());
+        for (size_t j=0;j<n;++j) {
+            speed+=dr; fuel+=df;
+            auto a=diesel.sample(speed,fuel,boost,fire,wear,hole);
+            const size_t i=(w+j)&(kRing-1);
+            const float pipe=cab.run(mechanics.exhaust(a.pipe,hole),0,cabin,1.f/(.3f*kRate));
+            const float bay=a.bay+mechanics.sample(speed,wheel_hz,fd,fuel,wear,bypass)
+                           +extra.run(start,speed,diesel.count,rotor);
+            part[0].data[i].store(bay*(1-.38f*cab.c),std::memory_order_relaxed);
+            part[1].data[i].store(a.intake*(.32f+.35f*cab.c),std::memory_order_relaxed);
+            ring[i]=std::clamp(pipe,-1.f,1.f);
+        }
+        wr.store(w+n,std::memory_order_release);
+        rpm.store(speed);
+        elapsed+=dt;
+        if (elapsed>.5f) {
+#ifdef _WIN32
+            const double cur = thread_cpu_s(GetCurrentThread());
+            if (busy>0) cost.store(float((cur-busy)/elapsed));
+            busy=cur;
+#endif
+            elapsed=0;
+        }
+    }
+}
+
 // THE ENGINE'S THREAD.
 void LiveEngine::Impl::work() {
+    if (model && model->diesel()) { diesel_work(); return; }
     Engine* engine = nullptr;
     Vehicle* vehicle = nullptr;
     Transmission* transmission = nullptr;
@@ -402,6 +502,9 @@ void LiveEngine::Impl::work() {
     float intake_prev = 0.0f;
     std::vector<float> in_tmp, ex_tmp, pre(conv.size());
     car_voice::CabinShaper cab; cab.prepare(sr);
+    car_voice::Biquad intake_filter; intake_filter.low(2500,.707f,sr);
+    double next_fire = 0;
+    bool skip = false;
     car_voice::Extras extra; extra.prepare(sr);
     car_voice::Biquad airbox; airbox.band(420.0f, 1.5f, sr);
     float in_dc = 0.0f, in_gain = 0.0f, lift_ms = 1.0e-3f, lift_g = 1.0f;
@@ -449,7 +552,9 @@ void LiveEngine::Impl::work() {
         const float airNoise = P.airNoise, mix = P.dF_F_mix, convAmount = P.convolution;
         // the pops placed in this frame (each a few ms of pressure into the exhaust, through its response)
         const float pops = std::clamp(want_pops.load(std::memory_order_relaxed), 0.0f, 1.0f);
-        pop_left += pops * kPopsPerS * float(n) / sr;
+        // Don't save a fractional pop from one lift for the next burst of power.
+        if (pops <= 0.f) pop_left = 0;
+        else pop_left += pops * kPopsPerS * float(n) / sr;
         const float starter = want_starter.load(std::memory_order_relaxed), boost = want_boost.load(std::memory_order_relaxed);
         const float cabin = std::clamp(want_cabin.load(std::memory_order_relaxed), 0.0f, 1.0f);
         if (const uint32_t b = want_blowoff.load(std::memory_order_relaxed); b != blowoff_seen) { blowoff_seen = b; extra.blowoff(std::clamp(boost * 1.4f, 0.4f, 1.0f)); }
@@ -506,11 +611,23 @@ void LiveEngine::Impl::work() {
         if (in_gain <= 0.0f) in_gain = g_want;
         float* out = in_tmp.data();
         const float g_step = (g_want - in_gain) / float(n);
+        const float wheel_hz = wheel.load(), fd = axle.load(), load = want_throttle.load();
+        const float rotor = spool.load(), bypass = gate.load();
+        const float wear = damage.load(), hole = leak.load();
+        mechanics.update(gear.load(),load,wheel_hz,engagement.load(),shaft_load.load());
+        const size_t cursor = wr.load(std::memory_order_relaxed);
         for (size_t s = 0; s < n; ++s) {
             in_gain += g_step;
-            float v = cab.run(ex_tmp[s], in_tmp[s] * in_gain, cabin, cab_k);
-            v += extra.run(starter, rpm_now, cylinders, boost) * (1.0f - 0.4f * cab.c);
-            out[s] = v;
+            const float intake = in_tmp[s]*in_gain;
+            out[s] = cab.run(mechanics.exhaust(ex_tmp[s],hole), 0, cabin, cab_k);
+            const float bay = extra.run(starter,rpm_now,cylinders,rotor)
+                            + mechanics.sample(rpm_now,wheel_hz,fd,load,wear,bypass);
+            if (keep) {
+                const size_t i = (cursor+s)&(kRing-1);
+                part[0].data[i].store(bay*(1-.4f*cab.c), std::memory_order_relaxed);
+                const float air = .20f*intake*(1-cab.c) + .60f*cab.c*intake_filter.run(intake);
+                part[1].data[i].store(std::clamp(air*lift_g,-1.f,1.f),std::memory_order_relaxed);
+            }
         }
         {   // the quiet end lifted (kLiftFromDb): a gain followed per frame, eased through it a sample at a time
             double e = 0.0;
@@ -565,11 +682,19 @@ void LiveEngine::Impl::work() {
             const double f = double(k + 1) / double(steps);
             double r = rpm_last + (rpm_to - rpm_last) * (std::min)(f, 1.0);
             bool fire = spark;
+            // Keep a dropped spark out for one firing interval.
+            next_fire -= step_s * r * cylinders / 120.0;
+            if (next_fire <= 0) {
+                next_fire += 1;
+                const float wear = damage.load(std::memory_order_relaxed);
+                skip = wear > .15f && noise() < wear*wear*1.25f-1;
+            }
+            fire = fire && !skip;
             if (limiter && spark) {
                 const double period = kLimitCutS + kLimitFireS;
                 const double ph = std::fmod(lim_t, period);
                 const bool cut = ph < kLimitCutS;
-                fire = !cut;
+                fire = fire && !cut;
                 // (through the cut the crank falls back; while it fires it climbs to the top again)
                 const double drop = cut ? ph / kLimitCutS : 1.0 - (ph - kLimitCutS) / kLimitFireS;
                 r *= 1.0 - kLimitDrop * drop;

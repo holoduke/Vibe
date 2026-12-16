@@ -18,6 +18,7 @@
                     ("outfit <name> <weight>" + its "tint" lines; "own <weight>": the identity's first outfit). The head, the
                     hair, the rig, the skin tile and the cast list are not touched. game.json "weight" / "own_weight": how
                     often it is worn (engine/mh_people.h pick_outfit).
+    --portrait      use Unreal's finest matched head, body and clothing meshes at near range
     --body-only     only the body files of the first outfit (and its .sway): a cook change that touches bodies alone
                     (tools/character/recook_bodies.sh; 2026-12-10, agent clip)
     --leg-fit=<k>   THE THIGH GAP (leg_fit.py; 2026-12-14, agent legs): every body file's inner thighs drawn in k of their way
@@ -2995,7 +2996,10 @@ def worn(o):
 
 
 # game level: (body, face, garment, hair cards, brows) - the hair one level finer than stage 1 (cards LOD1: more layers)
-for game_lod, (bl, fl, ol, hl, brl) in enumerate([(1, 1, 1, 1, 1), (2, 2, 2, 3, 4), (3, 3, 3, None, None)]):
+# Preserve the hotel cast's portrait meshes on a full cast or body-only rebuild.
+portrait = "--portrait" in FLAGS or (not OUTFIT and WHO in {"dominic", "cole", "brandt"})
+near_lods = (0, 0, 0, 0, 0) if portrait else (1, 1, 1, 1, 1)
+for game_lod, (bl, fl, ol, hl, brl) in enumerate([near_lods, (2, 2, 2, 3, 4), (3, 3, 3, None, None)]):
     if FP_CUFF > 0.0 and game_lod > 0:         # (the own view's body: the nearest level only)
         break
     sfx = f"_lod{game_lod}"

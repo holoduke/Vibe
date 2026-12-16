@@ -71,5 +71,16 @@ inline float sand(float x, float z) {
     return 1.0f - t * t * (3.0f - 2.0f * t);
 }
 
+// The local level includes the open sea drop and the current tide.
+// The shader clips the broad bay mask to its ragged edge and to gentle slopes.
+inline bool takes_footprint(float x, float z, float ground, float local_water) {
+    const float up = ground - local_water;
+    return up > -0.05f && (up < 1.2f || (up < 9.0f && sand(x, z) > .12f));
+}
+
+inline float wash_footprint(float strength, float ground, float local_water, float dt) {
+    return ground < local_water + .25f ? std::max(0.0f, strength - dt / 20.0f) : strength;
+}
+
 }  // namespace beach
 

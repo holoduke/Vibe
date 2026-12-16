@@ -828,21 +828,23 @@ def gatehouse():
         box('k_lamp_in', (x - 0.6, 4.3, 4.36), (x + 0.6, 4.7, 4.4), False, True, False)
         LIGHTS_IN.append((x, 4.5, 4.0, 1.0))
     for y in (y0 + 0.02, y1 - 0.14): box('k_yellow', (GHX0, y, AS), (GHX1, y + 0.12, AS + 0.12), False, False, True, 200)
-    # the two sliding gates, OPEN: each stands along the gatehouse's face beside its portal, on a rail
+    # both steel gates span the lock, including the collision slab
     for (x, out) in ((GHX0 - 0.25, -1), (GHX1 + 0.25, 1)):
-        ya, yb = (y0 - 5.6, y0 - 0.3) if out < 0 else (y1 + 0.3, y1 + 5.6)
+        ya, yb = y0 - 0.15, y1 + 0.15
         box('k_steel', (x - 0.04, ya, TOP + 0.15), (x + 0.04, yb, TOP + 0.3), False, True); box('k_steel', (x - 0.04, ya, TOP + 3.9), (x + 0.04, yb, TOP + 4.05), False, True)
         box('k_steel', (x - 0.04, ya, TOP + 2.0), (x + 0.04, yb, TOP + 2.1), False, True, True, 200)
         for k in range(int((yb - ya) / 0.16) + 1): box('k_steel', (x - 0.02, ya + k * 0.16, TOP + 0.3), (x + 0.02, ya + k * 0.16 + 0.04, TOP + 3.9), False, False, False, 200)
         box('k_galv', (x - 0.03, min(ya, y0) - 0.1, TOP + 0.03), (x + 0.03, max(yb, y1) + 0.1, TOP + 0.06), False, False, True, 200)
         collide((x - 0.06, ya, TOP), (x + 0.06, yb, TOP + 4.05), True)
         for y in (y0 - 0.3, y1 + 0.3): box('k_yellow', (x - 0.12 + out * 0.0, y - 0.1, TOP), (x + 0.12, y + 0.1, TOP + 4.2), False, False, True, 200)
-    # the barrier before the lock, raised; a signal head; cameras
+    sign_board('y', GHX0 - 0.34, -1, 2.85, 6.15, 2.1, 2.76, 'STAFF ONLY', 'k_sign_m', 'k_white', 0.34)
+    # stop bar at the visitor boundary
+    rect('k_yellow', 6.2, 1.8, 6.45, 7.2, AS + 0.012)
     cbox('k_yellow', (6.7, 0.1, TOP), (7.3, 0.7, TOP + 1.05), 0.05, 0, True)
-    boom((7.0, 0.4, TOP + 0.95), (7.0, 1.1, TOP + 5.2))
+    boom((7.0, 0.4, TOP + 0.95), (7.0, 6.95, TOP + 0.95))
     cyl('k_galv', (9.4, 0.5, TOP), (9.4, 0.5, TOP + 2.6), 0.045, 8, False, None, 200)
     cbox('k_black', (9.25, 0.38, TOP + 2.6), (9.55, 0.62, TOP + 3.3), 0.04, 200)
-    ball('k_lamp_g', (9.4, 0.36, TOP + 2.8), 0.07, 8, 5, 1.0, 200); ball('k_red', (9.4, 0.36, TOP + 3.1), 0.07, 8, 5, 1.0, 200)
+    ball('k_black', (9.4, 0.36, TOP + 2.8), 0.07, 8, 5, 1.0, 200); ball('k_red', (9.4, 0.36, TOP + 3.1), 0.07, 8, 5, 1.0, 200)
     for (x, y) in ((GHX0 - 0.1, GHY0 + 0.4), (GHX0 - 0.1, GHY1 - 0.4), (GHX1 + 0.1, y0 - 0.6)):
         box('k_white', (x - 0.07, y - 0.16, 4.9), (x + 0.07, y + 0.16, 5.04), False, True, True, 200)
         cyl('k_galv', (x, y, 5.04), (x, y, 5.2), 0.02, 6, False, None, 80)
@@ -1031,6 +1033,43 @@ def prison_yard():
     for x in (22.0, 23.6):      # a pull-up frame
         cyl('k_steel', (x, -11.6, TOP), (x, -11.6, 2.45), 0.04, 8, False, None, 200)
     cyl('k_steel', (22.0, -11.6, 2.4), (23.6, -11.6, 2.4), 0.03, 8, False, None, 200)
+    # Outdoor gym beside the east sideline. The free exercise pads are
+    # at x=33.95, clear of the racks and the gate at y=-28.4.
+    for y in (-18,-22):
+        rect('k_roof',33.15,y-.91,34.76,y+.91,AS+.008)
+        for side in (-1,1):
+            rect('k_white',33.21,y+side*.82,34.7,y+side*.82+.04,AS+.01)
+        x=36.45
+        rect('k_roof',35.38,y-1.6,37.64,y+1.6,AS+.009)
+        # Captive bar bench with adjustable stops, plates and a padded back.
+        for yy in (y-.58,y+.58):
+            box('k_steel',(x-.55,yy-.06,AS),(x+.54,yy+.06,AS+.085),False,True,True,120)
+            cyl('k_steel',(x,yy,AS),(x,yy,.48),.053,12,True,None,100)
+        box('k_black',(x-.19,y-.85,.46),(x+.19,y+.82,.575),True,True,True,160)
+        box('k_red',(x-.18,y+.56,.575),(x+.18,y+.81,.63),False,True,True,80)
+        yy=y+.46
+        for sign in (-1,1):
+            xx=x+sign*.57
+            cyl('k_galv',(xx,yy,.12),(xx,yy,1.56),.043,14,True,None,150)
+            cyl('k_black',(xx,yy,1.54),(xx,yy,1.61),.051,12,True,None,90)
+            for k in range(5):
+                cyl('k_steel',(xx,yy,.91+k*.1),(xx,yy-.135,.91+k*.1),.018,8,True,None,60)
+            for j in range(3):
+                px=x+sign*(.70+.075*j)
+                r=.22-.036*j
+                cyl('k_black',(px-.034,yy-.08,1.348),(px+.034,yy-.08,1.348),r,24,True,None,120)
+            collide((xx-.09,yy-.08,AS),(xx+.09,yy+.08,1.58))
+        cyl('k_galv',(x-1,yy-.08,1.348),(x+1,yy-.08,1.348),.021,12,True,None,120)
+    # A shaded rest area behind the western sideline.
+    for y in (-36,-27,-18):
+        for end in (-1.35,1.35):
+            cyl('k_steel',(17.65,y+end,AS),(17.65,y+end,2.78),.065,12,True,None,180)
+            beam('k_galv',(17.65,y+end,1.94),(18.71,y+end,2.65),.058,None,100)
+        for k in range(11):
+            x=17.43+k*.166
+            z=2.78-.07*k/10
+            box('k_wood',(x,y-1.56,z),(x+.13,y+1.56,z+.075),False,True,True,180)
+        for end in (-1.35,1.35): beam('k_steel',(17.47,y+end,2.72),(19.20,y+end,2.65),.088,None,140)
     anchor('prison_yard', mx, my, 0.0, 1.0, AS)
     anchor('prison_yard_gate', 39.2, -28.4, -1.0, 0.0)
     zone('pmasts')

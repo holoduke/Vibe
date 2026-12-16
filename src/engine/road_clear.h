@@ -41,7 +41,12 @@ inline bool in_height(float y_lo, float y_hi, float road_y) { return y_hi > road
 inline bool on_road(float x, float z, float r, float y_lo = -1e9f, float y_hi = 1e9f, float margin = kMargin) {
     if (!highway::ready()) return false;
     float d, h, s; int ln = 0;
-    if (highway::nearest(x, z, 64.0f, d, h, s, ln) && reaches(std::abs(d), highway::line_width(ln), r, margin) && in_height(y_lo, y_hi, h)) return true;
+    if (highway::nearest(x, z, 64.0f, d, h, s, ln) && in_height(y_lo, y_hi, h)) {
+        const float k = highway::line_width(ln);
+        if (reaches(std::abs(d), k, r, margin)) return true;
+        if (k < 0.40f && reaches(std::abs(d), k, r, margin + 2.0f) &&
+            highway::road_id(ln) == "castle_lane") return true;
+    }
     float dk;
     if ((highway::deck(x, z, dk) || highway::ramp_at(x, z, 14.0f + r, dk)) && y_hi > dk - 2.5f && y_lo < dk + 6.0f) return true;
     if (airfield::in_box(x, z) && airfield::paved_sd(x, z) < margin + r) return true;

@@ -33,6 +33,11 @@
 #include "engine/net/net.h"
 #include "engine/resource.h"
 #include "engine/tower.h"
+#include "engine/jobs.h"
+#include "engine/solstice.h"
+#include "engine/vk_engine/settings_types.h"
+#include "engine/station_music.h"
+#include <future>
 #include "engine/world_places.h"
 #include "npc/door.h"
 
@@ -50,7 +55,73 @@ namespace vibe {
 void hud_notice(const char* text, float seconds);      // (ui/ui_gamehud.cpp)
 
 namespace {
+// Decode only the current set, and only while close to the hotel. The mixer
+// reads immutable PCM until stream_stop has returned.
+struct SolsticeMusic {
+    using Set = std::vector<station_music::Record>;
+    std::future<Set> pending;
+    Set records;
+    station_music::RecordPlayer player;
+    int loading=-1, loaded=-1;
+    uint32_t sound=0;
+    float level=0;
+    void stop(WorldSound& audio) {
+        if (sound) audio.stream_stop(sound);
+        sound=0; loaded=-1; level=0; records.clear();
+    }
+    void tick(WorldSound& audio,glm::vec3 eye,bool quiet,float dt) {
+        auto& hall=solstice::room;
+        const glm::vec3 p=eye-hall.origin;
+        const auto d=glm::length(p-glm::clamp(p,glm::vec3(.3f,0,-16.7f),glm::vec3(24.6f,6,-.36f)));
+        const int want=d<32.f ? int(hall.evening) : -1;
+        if (loaded!=want && loaded>=0) stop(audio);
+        if (pending.valid() && pending.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            Set result=pending.get();
+            if (loading==want) {
+                records=std::move(result); loaded=loading;
+                log::infof("[solstice] %zu %s tracks",records.size(),loaded?"live":"lounge");
+                if (!records.empty()) {
+                    int rate=records.front().rate;
+                    player.set(&records,size_t(.35f*rate),size_t(.26f*rate));
+                }
+            }
+        }
+        if (want<0) return;
+        if (loaded!=want && !pending.valid()) {
+            loading=want;
+            pending=std::async(std::launch::async,[want] {
+                jobs::Background bg;
+                Set set;
+                for (int i=1;i<=5;++i) {
+                    station_music::Record r;
+                    r.file=std::string("assets/music/solstice_")+(want?"live":"lounge")+std::to_string(i)+".ogg";
+                    int channels=0;
+                    std::vector<int16_t> pcm;
+                    if (!AudioEngine::decode_file(r.file.c_str(),r.rate,channels,pcm) || pcm.empty() ||
+                        (!set.empty() && set.front().rate!=r.rate)) continue;
+                    r.pcm=station_music::mono_loop(pcm,channels,0,0);
+                    if (!r.pcm.empty()) set.push_back(std::move(r));
+                }
+                return set;
+            });
+        }
+        if (records.empty()) return;
+        if (!sound) sound=audio.stream_start("Solstice",[](void* data,float* out,size_t n) {
+            return static_cast<station_music::RecordPlayer*>(data)->read(out,n);
+        },&player,records.front().rate,sound_space::Shape{10.f,15500.f,45.f});
+        const float target=quiet?0.f:(want?.68f:.49f)*(1.f-glm::smoothstep(0.f,6.f,d));
+        level+=(target-level)*(1.f-std::exp(-5.f*dt));
+        if (sound) audio.stream_update(sound,hall.at(12,want?14.f:8.f,2.4f),glm::vec3(0),level);
+        if (want && sound) {
+            constexpr float bpm[]={96,104,88,112,100};
+            hall.beat=player.seconds()*bpm[std::clamp(player.now(),0,4)]/60.;
+        }
+    }
+};
+
+
 struct TowerState {
+    SolsticeMusic music;
     bool read = false, there = false;
     glm::vec3 at{0.0f};
     std::vector<tower::Anchor> anchors;
@@ -306,6 +377,12 @@ void VulkanEngine::tower_tick(float dt) {
         if (h && std::string(h) == "tower") tower_home();
     }
     if (!T.there) return;
+    auto& hall=solstice::room;
+    hall.origin=T.at+glm::vec3(-54,.22f,-5.8f);
+    hall.nearby=glm::distance(player_.position,hall.at(12,8,1))<48.f;
+    hall.evening=solstice::live(rt_.time_of_day);
+    hall.beat+=dt*1.6;
+    if (world_sound_) T.music.tick(*world_sound_,player_.eye_position(),story_active() || hall.alarm >= 0,dt);
     // (far from the tower nothing is asked: 400 m from its axis)
     const glm::vec3 axis = T.at + glm::vec3(-52.0f, 0.0f, 0.0f);
     if (glm::length(glm::vec2(player_.position.x - axis.x, player_.position.z - axis.z)) > 400.0f && T.ride.phase == tower::Ride::Out) return;
@@ -594,6 +671,8 @@ void VulkanEngine::tower_parts(std::vector<const CastleMeshGpu*>& out) const {
 
 void VulkanEngine::tower_destroy() {
     TowerState& T = g_tw;
+    if (world_sound_) T.music.stop(*world_sound_);
+    solstice::room={};
     if (T.hum && world_sound_) world_sound_->stream_stop(T.hum);
     T.hum = 0;
     if (T.parts) {

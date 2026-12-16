@@ -1,5 +1,6 @@
 // npc/door.h: one door for the whole world (2026-12-04, "all doors in the game should be open or closed. and
 // with 'e' we can open doors"): its state machine, what stops a walker, who may use it, the wire.
+#include "npc/shop_hours.h"
 #include "npc/door.h"
 
 #include <catch2/catch_approx.hpp>
@@ -269,4 +270,15 @@ TEST_CASE("a pair of sliding leaves parts in the middle", "[door]") {
     CHECK(s.open == Approx(1.0f));
     for (int f = 0; f < 300; ++f) step(r, s, 1.0f / 60.0f, false, false);
     CHECK(s.open == Approx(0.0f));
+}
+
+TEST_CASE("BigBarn closes at ten with egress from inside", "[door][mall]") {
+    namespace shop = vibe::npc::shop;
+    CHECK_FALSE(shop::open(6.99f));
+    CHECK(shop::open(7));
+    CHECK(shop::open(21.99f));
+    CHECK_FALSE(shop::open(22));
+    CHECK(shop::leaving({1313,71,1699}));
+    CHECK_FALSE(shop::leaving({1316,71,1699}));
+    CHECK_FALSE(shop::leaving({1313,79,1699}));
 }

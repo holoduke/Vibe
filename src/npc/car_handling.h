@@ -47,6 +47,12 @@ inline constexpr CarHandling kCarHandling[] = {
     { "truck",       true,  4.0e6f,   25.0f,       1.15f, 0.42f,  0.55f, 0.20f, true,  5000.0f, 1.05f, 0.55f, 0.00f, 0.60f, 2.0f, true,  true  },
     { "tipper",      true,  4.0e6f,   25.0f,       1.10f, 0.42f,  0.55f, 0.20f, true,  6500.0f, 1.15f, 0.50f, 0.00f, 0.60f, 2.0f, true,  true  },      // (2026-12-01: the quarry's lorry when a player drives it - the truck's ladder frame, heavier and higher)
     { "bus",         true,  2.0e7f,   40.0f,       1.20f, 0.50f, 0.35f, 0.30f, false, 9000.0f, 1.00f, 0.50f, 0.08f, 0.40f, 1.0f, false, false },      // (2026-12-01: the shuttle bus when a player drives it - a stiff low-floor shell, 12.5 t)
+    // Recovery chassis, short-travel machinery and loaded airfield vehicles.
+    { "towtruck",    true,  5.0e6f,   29.0f,       1.15f, 0.46f, 0.50f, 0.22f, true,  6500.0f, 1.05f, 0.50f, 0.00f, 0.55f, 1.6f, true,  true  },
+    { "roller",      true,  5.0e7f,   70.0f,       3.20f, 0.75f, 0.05f, 0.05f, false,40000.0f, 0.75f, 0.52f, 0.00f, 0.00f, 1.0f, false, true  },
+    { "tug",         true,  3.5e7f,   55.0f,       2.40f, 0.65f, 0.14f, 0.14f, false,30000.0f, 0.55f, 0.50f, 0.02f, 0.10f, 1.0f, false, true  },
+    { "refueller",   true,  1.4e7f,   42.0f,       1.10f, 0.55f, 0.35f, 0.25f, false,14000.0f, 1.15f, 0.40f, 0.04f, 0.40f, 1.1f, false, true  },
+    { "crashtender", true,  1.8e7f,   45.0f,       1.25f, 0.56f, 0.40f, 0.28f, false,16500.0f, 1.25f, 0.42f, 0.04f, 0.40f, 1.1f, false, true  },
     { "banger",      true,  4.0e7f,   45.0f,       1.40f, 0.46f, 0.50f, 0.32f, false, 3000.0f, 0.55f, 0.53f, 0.10f, 0.25f, 1.0f, false, false },      // (2026-12-04: the banger - a caged shell, raised on soft long-travel springs for dirt, a limited-slip rear axle (welded: a 31 deg lift-off slide on the tyre bench): engine/banger.h)
 };
 

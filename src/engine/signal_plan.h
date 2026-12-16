@@ -21,7 +21,7 @@ namespace vibe::signal_plan {
 constexpr float kMainBack = 18.0f;      // the main road's stop lines, metres before J
 constexpr float kSideBack = 11.0f;      // the side road's, without a crossing
 constexpr float kLineGap = 1.2f;        // a stop line this far before a zebra's edge
-constexpr float kMainLane = 1.9f, kMainVerge = 3.1f;      // the main road's lane from its middle; the pole from the lane's middle
+constexpr float kMainLane = 1.9f, kMainVerge = 4.65f;      // the main road's lane from its middle; the pole from the lane's middle
 constexpr float kZebraW = road_walk::kDropLen;           // the zebra's width along the road: the dropped kerb's
 
 struct Approach {
@@ -60,7 +60,7 @@ inline T plan(const highway::Junction& M, float side_lane, float walk) {
     P.main_half = highway::kPaved * M.km;
     const float r = M.flare > 0.0f ? M.flare : highway::kJnFlare;
     const float u_corner = P.main_half + r;
-    float u_stop = kSideBack, side_verge = side_lane + 1.2f;
+    float u_stop = kSideBack, side_verge = P.side_half + 0.9f - side_lane;
     if (walk > 0.0f) {
         Zebra& Z = P.zebra;
         Z.on = true;
@@ -85,7 +85,7 @@ inline T plan(const highway::Junction& M, float side_lane, float walk) {
         const glm::vec2 r2 = right_of(in[a].f);
         A.f = in[a].f; A.lane = in[a].lane;
         A.stop = in[a].at + r2 * in[a].lane;
-        A.foot = A.stop + r2 * in[a].verge + in[a].f * 1.0f;
+        A.foot = A.stop + r2 * in[a].verge + in[a].f * 0.45f;
     }
     return P;
 }

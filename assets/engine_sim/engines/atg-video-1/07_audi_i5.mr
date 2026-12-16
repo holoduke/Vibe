@@ -134,7 +134,7 @@ public node audi_i5_2_2L {
     engine engine(
         name: "Audi 2.3 inline 5",
         starter_torque: 200 * units.lb_ft,
-        redline: 6000 * units.rpm,
+        redline: 6600 * units.rpm,
         fuel: fuel(
             max_turbulence_effect: 2.5,
             max_burning_efficiency: 0.75),
@@ -335,7 +335,7 @@ public node audi_i5_2_2L {
         wb_ignition(
             wires: wires,
             timing_curve: timing_curve,
-            rev_limit: 6500 * units.rpm
+            rev_limit: 6800 * units.rpm
         )
     )
 }

@@ -4,7 +4,7 @@
 
 ## Business hotel arrival
 
-The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts assets/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. The sequence restores the lobby position on exit. Its temporary voice track is general_voice.ogg. Run the story and tower tests after changing the ride or handover.
+The intro hands control back in the apartment. Leaving either lift after a descent from floor 33 starts assets/story/general.seq once. The gate in src/game/hotel_arrival.h reads the actual lift state. Finishing or skipping the scene places Ritler outside on the hotel entrance runner, facing the forecourt. Ritler?s Gideon narration is in general_voice.ogg. Run the story and tower tests after changing the ride or handover.
 
 ## Story and cutscenes (2026-12-10, agent "intro")
 

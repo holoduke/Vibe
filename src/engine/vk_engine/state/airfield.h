@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "game/level.h"
+#include "npc/regional.h"
 #include "game/collision.h"
 
 #include <glm/glm.hpp>
@@ -24,6 +25,9 @@ struct VulkanEngine::AirfieldState {
     std::vector<glm::vec4> stands;              // where aircraft stand: x, y (floor), z, yaw
     glm::vec3 base{0.0f};                       // the model's origin in the world
     // The aircraft based here (airfield_jets_tick): how many are out and when the next one goes.
+    struct RunwayLight { glm::vec3 centre, tint; float reach, facing; };
+    std::vector<RunwayLight> runway_lights;
+    bool runway_obstructed = false;           // player, car or user-flown aircraft, independent of AI ownership
     float  jet_lift = 0.0f;                     // the parked aircraft stand this high on their landing gear (vehicles.col "jetlift")
     // The flying aircraft's landing gear (assets/airfield/jetgear.mesh): in the model's own frame,
     // drawn with its matrix; made on first use. legs: how far it goes up into the body when raised.
@@ -39,6 +43,9 @@ struct VulkanEngine::AirfieldState {
     // THE AIRCRAFT AS PARTS (near the eye: drawn, shadowed and traced like any mesh part): the model's
     // primitives in its own frame, with ray-tracing structures; and this frame's copies of them and of
     // the gear, placed (CastleMeshGpu::xf), for the aircraft within kJetPartsReach (four at most).
+    npc::Regional regional;
+    glm::mat4 regional_prev{1.f};
+    std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps;
     std::vector<CastleMeshGpu> jet_body;
     std::vector<CastleMeshGpu> jet_inst;
     uint64_t inst_frame = ~0ull;

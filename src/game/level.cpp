@@ -363,8 +363,29 @@ Level make_arena(float r, float wh) {
         auto wall = [&](glm::vec3 c, glm::vec3 s) {
             add(lv, c, s, castle_tint, kBrick, kBrick, wall_uv, castle_proto);
         };
+        std::vector<collision::AABB> mesh_cols;
+        LevelMesh battlements;
+        battlements.tex_albedo = battlements.tex_normal = kBrick;
+        battlements.tint = castle_tint;
+        battlements.fallback = crenel_proto;
+        LevelMesh trim = battlements;
+        auto masonry = [&](LevelMesh& m, glm::vec3 c, glm::vec3 size) {
+            for (int axis = 0; axis < 3; ++axis) for (float side : {-1.f, 1.f}) {
+                glm::vec3 n(0.f), u(0.f), v(0.f);
+                n[axis] = side;
+                u[axis == 0 ? 2 : 0] = 1.f;
+                v[axis == 1 ? 2 : 1] = -1.f;
+                auto corner = [&](float x, float y) {
+                    const auto p = c + .5f * size * (n + u*x + v*y);
+                    return LevelVertex{p, n, glm::dot(p,u)*cren_uv, glm::dot(p,v)*cren_uv};
+                };
+                mesh_quad(m, corner(-1,-1), corner(1,-1), corner(1,1), corner(-1,1));
+            }
+        };
         auto merlon = [&](glm::vec3 c, glm::vec3 s) {
-            add(lv, c, s, castle_tint, kBrick, kBrick, cren_uv, crenel_proto);
+            mesh_cols.push_back({c - .5f*s, c + .5f*s});
+            masonry(battlements, c, s);
+            masonry(trim, c + glm::vec3(0,.5f*s.y+.04f,0), {s.x+.09f,.12f,s.z+.09f});
         };
 
         // Tower layout (needed to trim walls / merlons).
@@ -445,14 +466,27 @@ Level make_arena(float r, float wh) {
         stone.tint = castle_tint; stone.fallback = castle_proto;
         LevelMesh roof;   roof.tex_albedo = kRoof; roof.tex_normal = kRoof;
         roof.tint = T(0.92f, 0.86f, 0.82f); roof.fallback = T(0.55f, 0.25f, 0.18f);
-        std::vector<collision::AABB> mesh_cols;
         const float roof_tile = 1.7f;
 
+        // Keep small masonry in its own near-only place stream. The original
+        // tower profiles still carry the distant silhouette and collision.
+        trim.show_m = 260.0f;
+        trim.tint *= 1.07f;
+        auto mouldings = [&](glm::vec3 c, float r, float y, int count) {
+            lathe(trim, c, {
+                {r - .04f, y}, {r + .08f, y + .06f}, {r + .09f, y + .12f},
+                {r + .18f, y + .18f}, {r + .18f, y + .26f},
+                {r + .06f, y + .32f}, {r - .04f, y + .34f}
+            }, 96, stone_tile);
+            corbel_ring(trim, c, r - .035f, r + .15f, y - .27f, y + .15f, count, stone_tile);
+        };
         // Corner towers.
         const glm::vec3 corners[4] = {
             { cr, 0.0f,  cr}, {-cr, 0.0f,  cr}, { cr, 0.0f, -cr}, {-cr, 0.0f, -cr} };
         for (const glm::vec3& c : corners) {
             const float r = tw_r, top = 12.0f;
+            mouldings(c, r, 3.05f, 32);
+            mouldings(c, r, 10.1f, 40);
             lathe(stone, c, {
                 { r + 0.55f, -4.0f }, { r + 0.55f, 0.0f },           // buried footing
                 { r, 2.6f },                                          // battered base
@@ -472,6 +506,10 @@ Level make_arena(float r, float wh) {
         for (float sx : { -1.0f, 1.0f }) {
             const glm::vec3 c(sx * gt_x, 0.0f, gt_z);
             const float r = gt_r, top = 10.4f;
+            mouldings(c, r, 2.85f, 24);
+            mouldings(c, r, 7.9f, 28);
+            lathe(trim, c, {{0.0f, top + 5.68f}, {.21f, top + 5.72f}, {.12f, top + 6.05f},
+                {.19f, top + 6.19f}, {.10f, top + 6.33f}, {0.0f, top + 7.08f}}, 24, stone_tile);
             lathe(stone, c, {
                 { r + 0.45f, -3.0f }, { r + 0.45f, 0.0f }, { r, 2.2f },
                 { r, top - 0.7f }, { r + 0.35f, top - 0.2f }, { r + 0.35f, top },
@@ -559,8 +597,13 @@ Level make_arena(float r, float wh) {
         lv.lamp_spots.push_back({ glm::vec3( door_w * 0.5f + 0.8f, 0.05f, kp_cz + kp_s * 0.5f + 0.8f), glm::vec3(-1.0f, 0.0f, 0.0f) });
         lv.lamp_spots.push_back({ glm::vec3(-door_w * 0.5f - 0.8f, 0.05f, kp_cz + kp_s * 0.5f + 0.8f), glm::vec3( 1.0f, 0.0f, 0.0f) });
 
+        // The battlements share the towers' stream and distant silhouette.
+        const auto first = uint32_t(stone.verts.size());
+        for (const auto& v : battlements.verts) mesh_push(stone, v);
+        for (auto i : battlements.idx) stone.idx.push_back(first+i);
         lv.meshes.push_back(std::move(stone));
         lv.meshes.push_back(std::move(roof));
+        lv.meshes.push_back(std::move(trim));
         // Mesh colliders go AFTER every brush AABB (see Level::meshes).
         for (const auto& a : mesh_cols) lv.aabbs.push_back(a);
     }

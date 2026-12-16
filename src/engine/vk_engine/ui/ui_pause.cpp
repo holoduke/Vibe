@@ -20,6 +20,8 @@
 //
 // Hook: VIBE_TEST_MENU=<page>[:<entry>] (menu_keys below).
 #include "engine/vk_engine.h"
+#include "engine/first_run.h"
+#include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/net/net.h"
@@ -190,6 +192,7 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
         if (!std::strncmp(test, "restart", 7)) { G.st.sel = G.st.main_sel = int(menu::Item::Restart); G.st.page = menu::Page::Confirm; G.st.sel = std::max(entry, 0); }
         else if (!std::strncmp(test, "location", 8)) { G.st.main_sel = int(menu::Item::Location); G.st.page = menu::Page::Location; G.st.sel = std::clamp(entry, 0, std::max(0, int(G.spots.size()) - 1)); }
         else if (!std::strncmp(test, "settings", 8) || test[0] == 'c' || test[0] == 'w') { G.st.main_sel = int(menu::Item::Settings); G.st.page = menu::Page::Settings; }
+        else if (!std::strcmp(test, "doquit")) G.st.sel = int(menu::Item::Quit);
         else if (entry >= 0) G.st.sel = std::min(entry, int(menu::Item::Count) - 1);
         G.page_t = 1.0f; G.fade = 1.0f;
         state_ = State::Paused;
@@ -389,7 +392,7 @@ void VulkanEngine::build_menu_ui() {
 
     // ---- the layout (all of it a share of the height) ----
     const float x0 = 120.0f * s;                              // the left margin
-    const float main_y0 = 400.0f * s, main_pitch = 76.0f * s, main_w = 430.0f * s;
+    const float main_y0 = 400.0f * s, main_pitch = 67.0f * s, main_w = 430.0f * s;
     const float list_y0 = 250.0f * s, row_h = 60.0f * s, list_w = 600.0f * s;
     const int   rows_vis = std::clamp(int((H - list_y0 - 120.0f * s) / row_h), 3, 12);
     const float dlg_w = 720.0f * s, dlg_h = 330.0f * s;
@@ -427,6 +430,14 @@ void VulkanEngine::build_menu_ui() {
         in.pointer_moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
         in.click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && G.st.page != menu::Page::Settings;
         const menu::Page before = G.st.page;
+        if (frame_number_ == 60 && before == menu::Page::Main) {
+            const char* test = std::getenv("VIBE_TEST_MENU");
+            if (test && (!std::strcmp(test, "freeroam") || !std::strcmp(test, "doquit"))) {
+                G.st.sel = int(!std::strcmp(test, "doquit") ? menu::Item::Quit : menu::Item::FreeRoam);
+                in = menu::Input{};
+                in.accept = true;
+            }
+        }
         const menu::Cmd cmd = menu::step(G.st, in, cfg);
         if (G.st.page != before && G.st.open()) G.page_t = 0.0f;
         const auto not_flying = [&](const char* what) {
@@ -440,6 +451,22 @@ void VulkanEngine::build_menu_ui() {
         case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
         case menu::Cmd::Quit: window_->request_close(); break;
         case menu::Cmd::Map: menu_close(); map_set_open(true); break;
+        case menu::Cmd::FreeRoam: {
+            menu_close();
+            const auto station = std::find_if(G.spots.begin(), G.spots.end(),
+                [](const auto& spot) { return spot.id == "station"; });
+            if (station == G.spots.end()) {
+                G.toast = "FREE ROAM: SERVICE STATION UNAVAILABLE";
+                G.toast_t = 3.5f;
+            } else if (menu_travel_to(int(station - G.spots.begin()))) {
+                first_run::story_pending = false;
+                if (story_) {
+                    story_->arrival = {};
+                    story_->empty_inventory = false;
+                }
+            }
+            break;
+        }
         case menu::Cmd::Story:
             menu_close();
             if (const char* why = story_refusal()) { G.toast = std::string("STORY MODE: ") + why; G.toast_t = 3.5f; }

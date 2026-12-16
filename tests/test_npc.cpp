@@ -753,11 +753,7 @@ TEST_CASE("npc traffic: a police car taken and come back still has its officer a
     };
     to_scene();
     REQUIRE(w.state()[size_t(car)].pose == npc::Pose::Park);          // nobody at the wheel: he is out
-    // (2026-12-09: POLICE CARS ARE LOCKED - it stands empty at the scene and still cannot be taken)
-    REQUIRE(std::abs(w.state()[size_t(car)].speed) <= npc::kTakeSpeed);
-    REQUIRE(npc::car_locked(w.state()[size_t(car)].style));
-    REQUIRE_FALSE(w.can_take_car(car));
-    REQUIRE_FALSE(w.take_car(car));
+    REQUIRE(w.can_take_car(car));
     bool back = false;
     for (float t = 0.0f; t < 120.0f && !back; t += 1.0f) { run(w, 1.0f); back = unit_state() == 0; }
     REQUIRE(back);
@@ -888,20 +884,21 @@ TEST_CASE("npc traffic: a police car at its scene, or stopped on its way, stands
     }
 }
 
-// POLICE CARS ARE LOCKED (2026-12-09): a police car that stands is not taken; a plain car beside it is.
-TEST_CASE("npc traffic: a police car can never be taken, a plain one can", "[npc][traffic][police]") {
+TEST_CASE("npc traffic: stopped patrol cars can be taken once", "[npc][traffic][police]") {
     npc::World w;
     w.set_road(oval_road());
     w.populate(3, 0);
     const int police = w.add_car(300.0f, 1, 0.0f, npc::kCarPolice);
     const int plain = w.add_car(500.0f, 1, 0.0f);
-    run(w, 3.0f);
-    REQUIRE(npc::car_locked(w.state()[size_t(police)].style));
-    REQUIRE_FALSE(npc::car_locked(w.state()[size_t(plain)].style));
-    REQUIRE_FALSE(npc::car_locked(npc::kCarSiren | npc::kCarBus));
-    REQUIRE_FALSE(w.can_take_car(police));
+    const int moving = w.add_car(700.0f, 1, 10.0f, npc::kCarPolice);
+    REQUIRE_FALSE(w.can_take_car(moving));
+    REQUIRE(w.can_take_car(plain));
+    REQUIRE(w.can_take_car(police));
+    REQUIRE(w.take_car(police));
+    REQUIRE(w.state()[size_t(police)].hidden);
     REQUIRE_FALSE(w.take_car(police));
-    REQUIRE_FALSE(w.state()[size_t(police)].hidden);
+    run(w, 3.0f);
+    REQUIRE(w.state()[size_t(police)].hidden);
 }
 
 TEST_CASE("npc traffic: a car that is struck is pushed, and drives on", "[npc][traffic]") {

@@ -15,6 +15,7 @@
 #include "npc/npc.h"
 #include "npc/hit_physics.h"
 #include "npc/armed.h"
+#include "npc/crowd.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -64,7 +65,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
         const bool armed = npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look);
         wanted_crime(net_ ? net_->id() : 0u, armed ? 3 : 2, hit);
     }
-    npc_hit(best, hit, dir);
+    npc_hit(best, hit, dir, true);
     if (net_) {
         net::Event e{};
         e.kind = net::Event::NpcHit; e.from = net_->id(); e.to = uint32_t(best);
@@ -80,7 +81,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
 // to the physics, each machine its own fall from the same pose); and the person leaves the NPC
 // world: the authority's kill(), which the copies follow. Until a copy has followed, the person
 // is kept from being drawn again beside their own body (npc_gone_).
-void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir) {
+void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual) {
     if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return;
     const npc::View& v = npc_views_[size_t(agent)];
     // Who: somebody on foot or on a seat; somebody in a car (hidden, with a car); or - `agent`
@@ -88,8 +89,19 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir) {
     const bool phantom = v.kind == npc::Kind::Car;
     const npc::View* car = phantom ? &v : (v.hidden && size_t(v.car) < npc_views_.size()) ? &npc_views_[v.car] : nullptr;
     if (phantom ? (v.hidden || v.pose != npc::Pose::Drive || npc_nodriver_[agent] > 0.0f) : (v.hidden && !car)) return;       // (gone already: two players shot the same one)
-    spawn_blood(hit, dir, true);      // (one shot kills: a pool under the body)
     const uint32_t id = phantom ? 1000u + uint32_t(v.id) : uint32_t(v.id) + 1u;
+    auto& injury = npc_injury_[agent];
+    const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
+    // Scripted deaths and destroyed vehicles bypass accumulated injury.
+    if (gradual && !injury.fatal((id << 8) | v.look, uniformed)) {
+        spawn_blood(hit, dir, false);
+        for (MpAvatar& av : npc_bodies_)
+            if (av.id == id && av.present) { avatar_wound(av, hit, dir); break; }
+        npc_->threat(npc::Threat{hit, npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot});
+        return;
+    }
+    injury = {};
+    spawn_blood(hit, dir, true);
     bool body = false;
     for (MpAvatar& av : npc_bodies_)
         if (av.id == id && av.present) {
@@ -162,7 +174,7 @@ void VulkanEngine::npc_event(const net::Event& e) {
         else {
             // (WANTED: a client shot somebody - the host counts it; game/wanted.h Crime Kill / KillArmed)
             if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
-            npc_hit(int(e.to), hit, dir);
+            npc_hit(int(e.to), hit, dir, true);
         }
         if (e.v >= 1.0f && e.to < npc_views_.size()) wanted_crime(e.from, ::vibe::hit::car_kills(glm::clamp(hit.x, 0.0f, 80.0f), uint32_t(npc_views_[e.to].id)) ? 2 : 1, hit);      // (a client's car struck somebody)
     } else if (e.kind == net::Event::NpcCarTake) {

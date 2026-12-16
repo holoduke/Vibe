@@ -1594,14 +1594,13 @@ box 72.000 16.054 327.000 73.000 16.876 328.000
 box 73.000 16.450 327.000 74.000 16.863 328.000
 box 74.000 16.818 327.000 75.000 16.855 328.000
 box 72.000 16.482 328.000 73.000 16.864 329.000
-# marks (the loader skips them; places/world.cpp castle_grounds_marks and vehicles/aa.cpp read them), from `at`:
+# marks (the loader skips them; places/world.cpp castle_grounds_marks read them), from `at`:
 #   stone_bridge <ax> <ay> <az> <bx> <by> <bz> <width>: the deck's ends and its width
 #   lamp_post <x> <y> <z> <arm x> <arm z> <seed> <snap>: a timber lamp post with its lantern (game/level.cpp append_lamp_post);
 #                 snap 1: its foot on the ground as it is there (y: what it stood on at the bake)
 #   grave <model> <x> <z> <yaw> <lean> <lean dir> <sink> <scale> <u> <v>: a gravestone of assets/church/graves.mesh on
 #                 the ground as it is (game/level.cpp append_graves)
 #   (lamp posts and gravestones are built by the game in this order - each a Level::Loose a crater collapses)
-#   aa <kind> <x> <y> <z> <body yaw> <turret yaw> <gun pitch> <cooldown> <radar>: an anti-aircraft vehicle (1: a launcher)
 stone_bridge 21.8617 16.7009 276.5631 74.3703 17.3050 327.2765 4.6000
 lamp_post 2.80000019 0.0499992371 9 -1 0 13260574 0
 lamp_post -2.80000019 0.0499992371 9 1 0 13260771 0
@@ -1642,8 +1641,3 @@ grave fallen 46.0603905 132.354218 -1.7840606 -0.0241007414 0.548484385 0.029999
 grave stump 48.8754616 132.46373 -1.71876121 0.0264534373 0.33596167 0.058648061 1.25059092 1.35657585 0.677818894
 grave fallen 47.9023972 132.413528 -1.69034612 -0.00345886219 2.28255081 0.0299999993 1.25059092 0.426161349 1.74024892
 lamp_post 36.2999992 4.55876541 122 0 -1 12888545 1
-aa 0 -27.7875 -0.0106 22.7071 -1.198838 -2.861867 0.3000 0.0000 1.5549
-aa 0 84.8270 1.7847 14.6606 4.987504 -2.171365 0.3000 0.0000 3.3688
-aa 0 -77.2035 0.6558 47.6565 0.641673 -0.957101 0.3000 0.0000 0.4863
-aa 1 -129.7513 1.3689 17.6026 2.104988 2.134080 0.1200 5.2775 2.7632
-aa 1 143.7067 36.8761 -82.2308 0.251779 0.598909 0.1200 8.1718 5.1001

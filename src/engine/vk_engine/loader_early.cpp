@@ -31,6 +31,7 @@
 //
 // Kept apart from loader_screen.cpp because of <windows.h>.
 #include "engine/loader.h"
+#include "engine/first_run.h"
 #include "engine/load_progress.h"
 #include "engine/log.h"
 
@@ -66,6 +67,7 @@
 #endif
 #include <windows.h>
 #include <dwmapi.h>
+#include <mmsystem.h>
 #pragma comment(lib, "dwmapi.lib")
 #endif
 
@@ -698,6 +700,82 @@ struct Canvas {
     }
 };
 
+// The studio card plays on the loading thread, so Vulkan pipeline creation
+// cannot stall the sound or Space handling. The normal loader follows it.
+void studio_card(HWND hwnd) {
+    if (!first_run::title || !hwnd) return;
+    std::ifstream file("assets/loader/haasnoot.bin", std::ios::binary);
+    char magic[4];
+    uint32_t rate=0, count=0, bytes=0;
+    auto word = [&](uint32_t& v) { return bool(file.read(reinterpret_cast<char*>(&v),4)); };
+    if (!file.read(magic,4) || std::memcmp(magic,"GHS1",4) ||
+        !word(rate) || rate!=24 || !word(count) || count!=132 ||
+        !word(bytes) || bytes<44 || bytes>2000000) return;
+    std::vector<char> score(bytes);
+    if (!file.read(score.data(),bytes) || std::memcmp(score.data(),"RIFF",4)) return;
+    std::vector<std::streampos> offsets(count);
+    std::vector<uint32_t> lengths(count);
+    for (uint32_t i=0;i<count;++i) {
+        if (!word(lengths[i]) || !lengths[i] || lengths[i]>4000000) return;
+        offsets[i]=file.tellg();
+        if (!file.seekg(lengths[i],std::ios::cur)) return;
+    }
+    const char* skip_at = std::getenv("VIBE_TEST_CARD_SKIP");
+    std::vector<unsigned char> data;
+    const bool sound = !std::getenv("VIBE_NO_JINGLE") && !std::getenv("VIBE_TEST_HIDE") &&
+        PlaySoundA(score.data(),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT);
+    const double start=seconds_now();
+    uint32_t last=count;
+    int shown=0;
+    bool skipped=false;
+    while (!g_early.stop.load(std::memory_order_acquire)) {
+        const double elapsed=seconds_now()-start;
+        if ((GetForegroundWindow()==hwnd && (GetAsyncKeyState(VK_SPACE)&0x8000)) ||
+            (skip_at && elapsed>=std::atof(skip_at))) { skipped=true; break; }
+        const auto frame=uint32_t(elapsed*rate);
+        if (frame>=count) break;
+        if (frame==last) { Sleep(4); continue; }
+        last=frame;
+        data.resize(lengths[frame]);
+        if (!file.seekg(offsets[frame]) || !file.read(reinterpret_cast<char*>(data.data()),lengths[frame])) break;
+        int w=0,h=0,n=0;
+        if (!stbi_info_from_memory(data.data(),int(data.size()),&w,&h,&n) || w!=1536 || h!=640) break;
+        auto* px=stbi_load_from_memory(data.data(),int(data.size()),&w,&h,&n,4);
+        if (!px) break;
+        for (int j=0;j<w*h*4;j+=4) std::swap(px[j],px[j+2]);
+        RECT rc{};
+        if (GetClientRect(hwnd,&rc) && rc.right>0 && rc.bottom>0) {
+            if (HDC dc=GetDC(hwnd)) {
+                const int W=rc.right,H=rc.bottom;
+                const int dw=std::min(W,H*w/h),dh=std::min(H,W*h/w);
+                const int x=(W-dw)/2,y=(H-dh)/2;
+                BITMAPINFO bi{};
+                bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+                bi.bmiHeader.biWidth=w; bi.bmiHeader.biHeight=-h;
+                bi.bmiHeader.biPlanes=1; bi.bmiHeader.biBitCount=32;
+                if (y>0) { PatBlt(dc,0,0,W,y,BLACKNESS); PatBlt(dc,0,y+dh,W,H-y-dh,BLACKNESS); }
+                if (x>0) { PatBlt(dc,0,0,x,H,BLACKNESS); PatBlt(dc,x+dw,0,W-x-dw,H,BLACKNESS); }
+                SetStretchBltMode(dc,HALFTONE);
+                SetBrushOrgEx(dc,0,0,nullptr);
+                StretchDIBits(dc,x,y,dw,dh,0,0,w,h,px,&bi,DIB_RGB_COLORS,SRCCOPY);
+                if (elapsed>.6 && elapsed<4.96) {
+                    const char hint[]="SPACE   /   SKIP";
+                    SetTextColor(dc,RGB(156,159,165)); SetBkMode(dc,TRANSPARENT);
+                    auto old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+                    SetTextAlign(dc,TA_RIGHT|TA_BOTTOM);
+                    TextOutA(dc,W-24,H-18,hint,int(sizeof(hint)-1));
+                    SelectObject(dc,old);
+                }
+                ReleaseDC(hwnd,dc);
+                ++shown;
+            }
+        }
+        stbi_image_free(px);
+    }
+    if (sound) PlaySoundA(nullptr,nullptr,0);
+    log::infof("[studio] Gillis Haasnoot %s at %.2f s, %d frames shown",skipped?"skipped":"ended",seconds_now()-start,shown);
+}
+
 void paint_loop() {
     HWND hwnd = static_cast<HWND>(g_early.hwnd);
     Screen S;
@@ -885,6 +963,7 @@ void thread_body() {
                 g_early.decoder = std::thread(decoder_loop);
             g_early.read_done.store(true, std::memory_order_release);
         });
+        studio_card(static_cast<HWND>(g_early.hwnd));
         paint_loop();
         reader.join();
         if (g_early.decoder.joinable()) g_early.decoder.join();

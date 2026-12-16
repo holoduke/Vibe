@@ -1178,7 +1178,8 @@ float raymarch_ground_relief(float x, float z, float h, float water_level) {
     const float g1 = 1.0f - sstep(0.0f, 0.22f, std::abs(tile_noise2(wp, 0.55f, qo) * 2.0f - 1.0f));
     const float g2 = 1.0f - sstep(0.0f, 0.25f, std::abs(tile_noise2(wp, 1.485f, qo * 2.7f + glm::vec2(3.1f)) * 2.0f - 1.0f));
 
-    float d = 0.11f * (1.0f - g1) + 0.045f * (1.0f - g2) + 0.09f * 0.5f;
+    // shaders/soil_relief.glsl with mean texture detail.
+    float d = 0.036f * (1.0f - g1) + 0.014f * (1.0f - g2) + 0.020f * 0.5f;
     const float sand = 1.0f - sstep(water_level + 0.4f, water_level + 2.5f, h);
     d += sand * 0.03f * (0.5f + 0.5f * std::sin(wp.x * tile_w(9.0f) + wp.y * tile_w(3.5f) + 6.0f * wn));
     return d * hw_keep;

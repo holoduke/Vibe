@@ -16,7 +16,7 @@ namespace vibe::highway::roadnet {
 namespace {
 
 constexpr float kEdgeIn = ramp_taper::kEdgeIn;      // an edge line's middle this far inside the asphalt's edge (bridges.cpp: kPave - 0.31 .. - 0.21)
-constexpr float kEdgeW = 0.10f;
+constexpr float kEdgeW = 0.14f;
 constexpr float kBeside = 0.3f;         // a ramp lies on its road's paving while the ground between them is under this
 constexpr float kGoreOpen = 3.0f;       // a gore ends where this much ground lies between the two asphalts ...
 constexpr float kGoreLong = 45.0f;      // ... or this far from where they part
@@ -138,7 +138,7 @@ std::string paint_text(PaintStats* stats) {
             int style = 0;                   // 0 solid, 1 a lane's line (4 m on, 2 off), 2 across a mouth (1 m of every 2)
             auto flush = [&]() {
                 if (run.size() >= 2) {
-                    o += style == 1 ? "polyline 0.100 white dash 4.0 2.0" : style == 2 ? "polyline 0.100 white dash 1.0 1.0" : "polyline 0.100 white";
+                    o += style == 1 ? "polyline 0.140 white dash 4.0 2.0" : style == 2 ? "polyline 0.140 white dash 1.0 1.0" : "polyline 0.140 white";
                     put_pts(o, run);
                     ++st.edge_lines;
                     if (style == 2) ++st.mouths;
@@ -151,7 +151,8 @@ std::string paint_text(PaintStats* stats) {
                     const float f = float(k) / float(sub);
                     const glm::vec3 p = k == 0 ? P[i] : glm::mix(P[i], P[i + 1], f);
                     const glm::vec2 c(p.x, p.z);
-                    const glm::vec2 q = c + A[i].nrm * (sd * taper.line_at(c, sd));
+                    const glm::vec2 normal = k == 0 ? A[i].nrm : glm::normalize(glm::mix(A[i].nrm, A[i+1].nrm, f));
+                    const glm::vec2 q = c + normal * (sd * taper.line_at(c, sd));
                     const bool lane = A[i].road >= 0 && A[i].gap < kBeside && A[i].side == sd;
                     const int s = lane ? 1 : in_mouth(q) ? 2 : 0;
                     if (!run.empty() && s != style) { const glm::vec3 last = run.back(); flush(); run.push_back(last); }

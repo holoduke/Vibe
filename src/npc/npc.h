@@ -34,6 +34,7 @@
 #include "npc/walk_ahead.h"
 
 namespace vibe::npc {
+struct Regional;
 // (crashes round 5) slide pieces of cars held by a crash, and how many the vehicle space refused - since start (VIBE_LOG_CRASH4 trace)
 void crash_slide_counts(int& pieces, int& stops);
 
@@ -41,10 +42,6 @@ void crash_slide_counts(int& pieces, int& stops);
 constexpr uint16_t kNoCar = 0xFFFF;            // View::car: none
 constexpr float kStep = 0.1f;                  // seconds a step
 constexpr float kTakeSpeed = 1.5f;             // m/s: a car no faster than this can be taken (take_car)
-// POLICE CARS ARE LOCKED (2026-12-09, the owner: "police cars can't be taken by the player"): a car with this style is
-// never taken - World::can_take_car says no, the engine shows "Police vehicle - locked" (jeep.cpp npc_take_car) and
-// the host refuses a client's ask (npc_host_take asks can_take_car). One rule for every machine: the view's style.
-
 enum class Kind : uint8_t { Person = 0, Car = 1 };
 enum class Pose : uint8_t {
     Stand = 0,        // a person standing idle
@@ -83,7 +80,7 @@ inline glm::vec3 item_place(glm::vec3 pos, float yaw, int kind, glm::vec3 desk_k
 // What a renderer needs of one agent, blended to the present moment.
 // View::style of a CAR: what kind it is and what it is doing (bits).
 constexpr uint8_t kCarPolice = 1, kCarSiren = 2, kCarOvertaking = 4, kCarBus = 8, kCarBusDoors = 16;      // (kCarBus: the shuttle bus - drawn as one, bus.cpp)
-constexpr bool car_locked(uint8_t style) { return (style & kCarPolice) != 0; }      // (POLICE CARS ARE LOCKED, above kTakeSpeed's note)
+
 constexpr uint8_t kCarLights = 64;             // a police car at a scene: its light bar flashes, the siren is silent (npc.cpp THE POLICE ON A CALL)
 constexpr uint8_t kCarAmbulance = 32;          // an ambulance of npc/medic.h (its light bar flashes blue while kCarSiren is set: vk_engine/medic_world.cpp)
 constexpr uint8_t kCarCarried = 128;           // (2026-12-05) a wreck on a recovery truck's winch or bed (npc/works.h Tow): drawn where `pos` says
@@ -110,6 +107,8 @@ struct View {
     uint8_t   seat = 0;          // ... and on which seat: 0 the driver's, 1 beside, 2 behind
     glm::vec3 pos{0.0f};
     Act       act = Act::None;   // a person: what it is in the middle of doing (it stands at `pos` meanwhile) ...
+    bool      under_sheet = false;
+    float     escort_time = -1.f; // Seconds into the hotel escort scene for its two guards.
     float     act_t = 0.0f;      // ... for how long already (seconds; kActTime says how long it takes)
     uint8_t   style = 0;         // a person: which way of sitting / standing / working (below): the renderer's clip. A car: kCarPolice, kCarSiren, kCarOvertaking
     glm::vec3 aim{0.0f};         // ... and the seat it is sitting down on or getting up from (a car's seat: `car`, `seat`)
@@ -324,6 +323,7 @@ public:
     bool set_commute(const CommuteSetup& setup, int commuters);
     // The hour of the day (0..24): when the commuters go to work and come home.
     void set_time_of_day(float hours);
+    void set_regional(const Regional& service);
     // THE BEACH (engine/beach.h): how fine the day is, 1 = fine .. 0 = rain or a storm - on a bad day few come.
     void set_fair_weather(float fair);
     // ... and the cars some of its guests come in (npc/beach_cars.h; before populate): the way in from the highway to the

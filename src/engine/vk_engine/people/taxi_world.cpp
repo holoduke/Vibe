@@ -159,7 +159,7 @@ void VulkanEngine::taxi_tick(float dt) {
         // on its approach, a player or a player's car on it. And the other aircraft that stand or roll: in the space.
         const float x0 = T.net.rwy_x0, x1 = T.net.rwy_x1, rz = T.net.rwy_z, hw = T.net.rwy_hw;
         auto on_runway = [&](glm::vec3 p, float margin) { return p.x > x0 - margin && p.x < x1 + margin && std::abs(p.z - rz) < hw + 6.0f; };
-        bool busy = false;
+        bool busy = false, reserved = false;
         if (S) for (uint32_t i = 0; i < uint32_t(kOthers); ++i) S->drop(npc::vs_key(npc::VSys::Aircraft, kOtherKey0 + i));
         uint32_t oi = 0;
         for (const auto& f : spacejet_->flights) {
@@ -169,14 +169,15 @@ void VulkanEngine::taxi_tick(float dt) {
             bool grounded = false;
             if (f.flyable) {
                 grounded = f.pilot == 0 || f.fm.on_ground || agl < 0.5f;
+                if (grounded && on_runway(f.pos, 15.f) && std::abs(agl) < 4.f) busy = true;
                 if (f.pilot != 0) {
                     if (on_runway(f.pos, 80.0f) && agl < 40.0f) busy = true;
                     // (low near the runway's line within 3 km of it: he may be landing)
                     if (agl < 220.0f && std::abs(f.pos.z - rz) < 260.0f && f.pos.x > x0 - 3000.0f && f.pos.x < x1 + 3000.0f) busy = true;
                 }
             } else if (f.mode == JetMode::Base && !f.destroying) {
-                if (f.base_phase != 2 && f.base_phase != 3) busy = true;
-                grounded = f.base_phase == 0 || f.base_phase >= 5;
+                if (f.base_phase != 3 && (f.base_phase != 2 || agl < 60.f)) reserved = true;
+                grounded = f.base_phase == 0 || (f.base_phase >= 5 && f.base_phase <= 7);
             }
             if (S && grounded && !f.destroying && oi < uint32_t(kOthers) && std::abs(agl) < 3.0f) {
                 npc::VBox b = npc::vs_box(npc::vs_key(npc::VSys::Aircraft, kOtherKey0 + oi++), glm::vec3(f.pos.x, top, f.pos.z), std::atan2(f.fwd.x, -f.fwd.z),
@@ -193,6 +194,39 @@ void VulkanEngine::taxi_tick(float dt) {
                 if (on_runway(p, 10.0f) && std::abs(p.y - (airfield::level(p.x) + airfield::kPaveTop)) < 4.0f) busy = true;
             }
         }
+        bool blocked=false;
+        auto at_connector=[](glm::vec3 p) {
+            return std::abs(p.x-1300.f)<14 && p.z>-531 && p.z<-367 && std::abs(p.y-66)<5;
+        };
+        if (home) {
+            blocked=at_connector(player_.position);
+            for (const JeepState* c : jeep_all_)
+                if (c && c->loaded && c->posed && at_connector(glm::vec3(c->st.body[3]))) blocked=true;
+        }
+        for (const auto& plane : M.planes())
+            if (plane.agl<5 && std::abs(plane.pos.x-1300)<16 && plane.pos.z<-367 && plane.pos.z>-531) blocked=true;
+        auto& flight=A.regional;
+        if (home) {
+            static const int preview=env_int("VIBE_TEST_REGIONAL",0);
+            if (preview && !flight.journey) {
+                flight.journey=1; flight.p={1300,66.04f,-514};
+                flight.start(npc::Regional::Stand); flight.t=float(preview);
+            }
+            const bool clear=!busy && !reserved && !M.runway_held();
+            const bool requesting=clear && !blocked &&
+                ((flight.phase==npc::Regional::Away && flight.wait<=0 && rt_.time_of_day>=6 && rt_.time_of_day<21) ||
+                 (flight.phase==npc::Regional::Stand && flight.t>=npc::Regional::visit));
+            const bool crossing=flight.phase>=npc::Regional::Approach && flight.phase<=npc::Regional::LineUp &&
+                                flight.phase!=npc::Regional::Stand && flight.phase!=npc::Regional::Missed;
+            const bool available=M.reserve_connector(requesting || crossing);
+            // Do not advance across the clearance threshold in the same step
+            // that the retry timer expires unless the connector is ours.
+            flight.step(std::clamp(dt,0.f,.5f),rt_.time_of_day,!clear,
+                        blocked || !available || (!requesting && !crossing));
+        }
+        busy = busy || flight.held();
+        A.runway_obstructed = busy;
+        busy = busy || reserved;
         if (busy != T.busy && lg) log::infof("[taxi] the runway is %s", busy ? "somebody else's: nobody of ours enters it" : "free again");
         T.busy = busy;
         M.set_runway_busy(busy);

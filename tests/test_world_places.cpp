@@ -700,7 +700,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     size_t n = 0;
     const uint64_t print = ground_print(R, &n);
     INFO("the ground's print over " << n << " points: " << print << "ull");
-    CHECK(print == 15933329580997001682ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
+    // The paved R1 stand extends the airfield terrace sink to Operations.
+    CHECK(print == 5756940481364007786ull);      // (2026-12-10: the tow yard moved clear of the road's bank, the airfield's slabs overlap at their joints - on purpose; 2026-12-11: the shopping centre 50 m further south - on purpose; 2026-12-13: the police station's terrace and paving, a new place)
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

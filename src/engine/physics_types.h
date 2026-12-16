@@ -27,6 +27,8 @@ struct PhysVehicleState {
     float     wheel_spin[4]{}, wheel_slip[4]{}, suspension[4]{};
     glm::vec3 velocity{0.0f}, angular_velocity{0.0f};
     float     steer = 0.0f, rpm = 0.0f;
+    float     clutch = -1.0f;    // 0 open .. 1 engaged, negative without a drivetrain sample
+    float     shaft_load = 0.0f; // crank torque transmitted / peak torque, negative on engine braking
     int       gear = 0;
     bool      shifting = false;          // a change of gear under way (the cage car; engine/traction.h)
     bool      active = false;

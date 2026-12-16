@@ -695,23 +695,20 @@ void VulkanEngine::update_footprints(float dt) {
     if (env_->snowfall > 0.05f)
         for (auto& f : footprints_) f.w = std::max(0.0f, f.w - dt * env_->snowfall / 240.0f);
     const bool snowy = env_->snow >= 0.3f;
-    // THE BEACH (2026-12-02, the owner: "footprints at the beachside near the ocean, a bit different than in
-    // the other sand"): the shader's beach is the band up to 1.2 m over the sea's level
-    // (terrain_rm_main_ground.glsl beach_w - keep in step); a print is left there too. Wet sand takes a
-    // sharper, darker print (the shaders), and the sea takes it back: within 25 cm of the water's level a
-    // print is gone in 20 s, higher up the beach it stays.
+    // Match the shader's local water level, including the sea drop and tide.
+    // The dry bay extends above the ordinary shoreline to the foot of the bluff.
     const bool sea = rt_.water_enabled && globe::current().home;
     auto beach_at = [&](const glm::vec3& p) {
-        if (!sea || p.y > rt_.water_level + 6.5f) return false;        // (the eye is never more than 2 m over the feet)
+        if (!sea || p.y > rt_.water_level + 11.0f) return false;
         const float g = sample_terrain_height(p.x, p.z);
-        if (g > rt_.water_level - 1.05f && beach::sand(p.x, p.z) > 0.5f) return true;      // (the bay below Shoreside is sand to the bluff's foot: engine/beach.h; its sea stands 1 m under the datum)
-        return g < rt_.water_level + 1.2f && g > rt_.water_level - 0.05f;
+        return beach::takes_footprint(p.x, p.z, g, rt_.water_level + water_level_off(p.x, p.z));
     };
     if (sea)
         for (auto& f : footprints_) {
             if (f.w <= 0.0f) continue;
             const float g = sample_terrain_height(f.x, f.y);
-            if (g < rt_.water_level + 0.25f) f.w = std::max(0.0f, f.w - dt / 20.0f);
+            if (g < rt_.water_level + .25f)
+                f.w = beach::wash_footprint(f.w, g, rt_.water_level + water_level_off(f.x, f.y), dt);
         }
     auto prints_at = [&](const glm::vec3& p) {
         return snowy || (!castle_road_.empty() && castle_road_.distance(p.x, p.z) < castle_road_.half_width + 0.9f) || beach_at(p);

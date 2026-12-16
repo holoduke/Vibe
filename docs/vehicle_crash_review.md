@@ -1,18 +1,38 @@
-# Two-car crash review · 15 December 2026
+# Vehicle crash review · 15 December 2026
 
 ## Current solo collision path
 
-An approaching impact at any angle can activate one additional chassis with its own tyres, suspension and deformable structure. The game checks swept car outlines two frames ahead and gives the earliest eligible hit priority. Closing speed and car ID break ties. The partner must be eligible parked or traffic stock with a usable cage. Other traffic stays lightweight. Additional partners and multiplayer retain the previous collision path. Set `VIBE_SOFT_PAIR=0` for comparison.
+An approaching impact at any angle can activate up to three additional chassis with their own tyres, suspension and deformable structures. The game checks swept car outlines two frames ahead and gives the earliest eligible hit priority. Closing speed and car ID break ties. The partner must be eligible parked or traffic stock with a usable cage. Other traffic stays lightweight. Vehicles beyond the four-car limit and multiplayer retain the previous collision path. Set `VIBE_SOFT_PAIR=0` for comparison.
 
-The solver samples the lower cross member and, for opposing noses, the upper rail. It follows the next cross member when a folding bumper exposes it. Without that check the off-roader could penetrate the truck floor by 21 cm. Contact corrections move the loaded nodes and their tied mass together. Returning to the original traffic proxy requires the original envelopes to separate with 12 cm clearance for 0.65 s and low vertical and angular speed. A stationary pair pressed together can keep the extra chassis active.
+The solver samples the lower cross member and, for opposing noses, the upper rail. It follows the next cross member when a folding bumper exposes it. Without that check the off-roader could penetrate the truck floor by 21 cm. Contact corrections move the loaded nodes and their tied mass together. Returning to the original traffic proxy requires the original envelopes to separate with 12 cm clearance for 0.65 s and low vertical and angular speed. An overlapping group can stay active while the player is nearby. A stopped car more than 20 m from the driver can return to traffic after the same settling interval if it clears the player's envelope.
 
 Binding begins at activation. The renderer subdivides large panel triangles near the ends, uses measured beam shortening to form folds, and requests the full yielded shape on each write. A temporary longitudinal fit moves the attached skin toward the new end positions until the worker and GPU finish. This can briefly shorten the cabin too. Wheel poses and loose debris remain independent.
+
+## Four-car pileups
+
+Direct approaches use the existing time-of-impact check. The game also checks each live vehicle's solved position and velocity against nearby candidates. A moving car can promote the next one in a queue. Cars already touching can join before a shove reaches them. During an imminent impact above 8 m/s, aligned vehicles in the path can also join within the incoming two-frame sweep plus 15 cm, capped at a 50 cm gap. The cap is four chassis including the driver, giving at most six contact pairs per substep.
+
+All members share the shortest timestep. The solver advances suspension and beams once per chassis, then exchanges impulses on every contacting pair before advancing again. The world excludes all live proxies. Traffic-to-traffic contacts place material marks on the two vehicles involved. The previous plate impulse is skipped between live members.
+
+The `[pileup]` fixture sends an SUV at 28 m/s into a saloon, a sports car and a final stationary vehicle. Bumper gaps are 35 cm. A separate control compares a passing vehicle with one advanced alone. Tests cover ordering, velocity, translational energy, orientation, resets and contact between nonadjacent cars. Energy here excludes rotation, elastic storage and vertical potential.
+
+| Striker | Final vehicle | Impulse at last contact pair (kN·s) | Peak contact depth (mm) | Peak forward speed of final vehicle over 2 s (m/s) |
+| --- | --- | ---: | ---: | ---: |
+| SUV at 28 m/s | Saloon | 18.42 | 40 | 9.49 |
+| SUV at 28 m/s | Truck | 35.35 | 58 | 6.23 |
+| SUV at 28 m/s | Bus | 48.16 | 43 | 3.70 |
+| Truck at 22 m/s | Bus | 72.39 | 52 | 5.50 |
+| Bus at 18 m/s | Truck | 63.24 | 43 | 11.46 |
+
+The truck-led queue previously reached 421 mm of sampled penetration. Aligned rear impacts involving a vehicle heavier than 4 tonnes now track both rows of the end frame and follow the adjacent cross member when it becomes exposed. The peak ratio of translational energy to initial energy was at most 0.9993 across these five runs. All vehicles stayed upright. The solver skips the group once all members meet the existing rest criteria for 1.5 seconds together. Driver input, an impulse or a newly activated car wakes the group.
+
+Use `VIBE_TEST_CAR_SLAM=1668,30,2,0`, `VIBE_TEST_PILEUP=1`, `VIBE_NO_NPC=1` and `VIBE_LOG_CRASH4=1` for the staged queue. Replace `1` with `truck` or `tipper` to request an available parked model. The bus template is outside the normal parked roster. Use the physics fixture for the bus. Confirm both staged vehicles in the log. The original rendered queue used a smoke exclusion box based on wheel positions. With a truck that produced 191 mm of initial overlap at activation, before the driver made contact. The test now uses the rest cage ends for spacing and the solo approach sweep uses the same longitudinal bounds. A repeat with the truck, saloon, sports car and off-roader at 30 m/s on road 500 activated all four together. Peak sampled depth fell to 38.6 mm. Across 78 contact ticks with four chassis, the physics step averaged 0.64 ms on this machine. Each group record sums the impulses over unique pairs. The time covers the physics tick and excludes the mesh work and rendering.
 
 ## Head-on verification
 
 - On the test road at position 500, use `VIBE_TEST_CAR_SLAM=1668,40,4,0` and `VIBE_NO_NPC=1`. The off-roader reached the parked sports car at 38.1 m/s. Switching only the collision mode changed minimum distance between body origins from 1.67 to 3.08 m and peak frame deceleration from 91.1 to 40.4 g. The previous path sent the other car over 87 m away within 1.5 s. The two-chassis run reached 4.66 m separation at 1.5 s. Peak sampled contact depth was 45 mm and accumulated position correction was 77 mm. Frame peaks depend on timing.
 - With traffic and `VIBE_TEST_CRASH=1668,7,90`, two off-roaders met at 34.6 m/s. Peak sampled depth was 39 mm. The second chassis activated and released. The pair step averaged 0.39 ms over 14 contact ticks on this machine, excluding rendering and activation.
-- The flat-road fixture runs an off-roader against each of 16 tuned bodies at 25, 40 and 55 m/s closing speed. The first target stands still and the other two approach. All 48 runs stayed upright without resets. Maximum sampled depth was 62 mm against the van. Peak separating speed along the road was 3.0 m/s across the set. Total correction reached 187 mm in one run. These are simplified vehicle parameters and sampled contacts. Visible overlap, integrated drift and contact depth are separate measurements.
+- The flat-road fixture runs an off-roader against each of 21 tuned bodies at 25, 40 and 55 m/s closing speed. The first target stands still and the other two approach. All 63 runs stayed upright without resets. Maximum sampled depth was 97 mm against the roller at 55 m/s. The additional front outline samples reduced peak penetration on the refueller from 638 to 73 mm and on the crash tender from 620 to 73 mm. Total correction reached 187 mm in one run. These are simplified vehicle parameters and sampled contacts. Visible overlap, integrated drift and contact depth are separate measurements.
 - The first shared build test run passed 96 cases. The further offset pass below was verified in the softbody build.
 
 ## Offset and repeat impacts
@@ -38,11 +58,13 @@ In `vk_engine/jeep.cpp`, the approach check nominates a car. In `physics_world.c
 
 ## Crossing traffic
 
-The off-roader approaches at 22 m/s. A stationary vehicle stands across the road at 90 degrees. In two further runs it moves at 9 m/s at 60 and 120 degrees. The 16 tuned models give 48 cases. Before this pass the experimental solver exceeded 10 cm of sampled penetration in 34 runs, reaching 62.9 cm. The updated solver stayed within 5.8 cm in all 48. Accumulated position correction still reached 21.3 cm. These are flat-road fixture results.
+The off-roader approaches at 22 m/s. A stationary vehicle stands across the road at 90 degrees. In two further runs it moves at 9 m/s at 60 and 120 degrees. The 21 tuned models give 63 cases. Maximum sampled penetration reached 6.5 cm. Accumulated position correction still reached 21.3 cm. These are flat-road fixture results.
 
 The new side contacts sample seven transverse locations along each of the sill and waist rails. Each sample uses the same transverse coordinate on both vehicles. At a flat supporting edge, adjacent exposed points share the load to reduce alternating torque. The solver refines the separation direction near the flank. The supporting points remain a simplified representation of a real door and pillar assembly.
 
-For a side load, beams between the axles that reach the struck side yield more readily within 1.35 m of the contact. At the center of the strike the yield threshold is 12% of the usual value. Normal thresholds return after the step. In the 90-degree test the largest inward displacement of a struck-side node rose from 2.6 cm to 6.1 cm for the sports car and from 0.6 cm to 5.4 cm for the saloon. The bus still showed under 1 mm. These values reflect model tuning, with no calibration against physical crash data.
+For a side load, beams between the axles that reach the struck side yield more readily within 1.35 m of the contact. At the center of the strike the yield threshold is 12% of the usual value, with the contribution from payload capped at 3 tonnes. Wider pillar spacing allows an additional local fold in the side skin. Normal thresholds return after the step. In the 90-degree test the largest inward displacement of a struck-side node rose from 2.6 cm to 6.1 cm for the sports car and from 0.6 cm to 5.4 cm for the saloon. The truck reached 36.8 mm, the tipper 40.3 mm and the bus 2.2 mm. The bus structure remains very stiff. The renderer also subdivides lower side panels on long bodies to let the skin fold between pillars. These values reflect model tuning, with no calibration against physical crash data.
+
+A second check uses a 22 m/s perpendicular strike and deforms the subdivided body mesh using the contact marks and final cage. Within 2 m of the center, the largest inward movements were 42 mm on the truck, 61 mm on the bus and 54 mm on the tipper. The corresponding peak absolute movements across the vehicle were 22, 2 and 31 mm. These include the cosmetic skin fold, so they do not measure structural intrusion.
 
 ## Earlier contact pass
 
@@ -84,15 +106,20 @@ The first two columns of measurements give the deepest sampled shell overlap **b
 | police | 3.37 | 3.45 | 37.7 |
 | estate | 3.65 | 3.57 | 40.7 |
 | ambulance | 2.79 | 2.9 | 37.5 |
-| tipper | 4.75 | 5.58 | 60.3 |
+| tipper | 2.84 | 3.59 | 47.5 |
+| towtruck | 2.90 | 3.61 | 41.3 |
+| roller | 4.09 | 4.18 | 39.5 |
+| tug | 2.21 | 3.20 | 6.4 |
+| refueller | 2.89 | 3.96 | 28.8 |
+| crashtender | 3.79 | 4.10 | 19.4 |
 
-Tow truck, roller, tug, refueller and crash tender passed geometry checks only. They lack enabled handling profiles. The banger paint variants share the body geometry. Set `HIT_FLEET_OUTPUT` to an output path to export the sampled body projections during the test. They exclude wheels, glass effects, detached pieces and the full render pipeline. Rendered runs covered the off-roader against a sports car and another off-roader.
+All 21 body folders have enabled handling profiles. The tow truck, roller, tug, refueller and crash tender now participate in both structural and skin tests. Damage marks sample the nearest point along each compressed beam, so a fold between pillars still receives the measured shortening. The banger paint variants share the body geometry. Set `HIT_FLEET_OUTPUT` to an output path to export the sampled body projections during the test. They exclude wheels, glass effects, detached pieces and the full render pipeline. Rendered runs covered the off-roader against a sports car and another off-roader.
 
 ## Part assignments in the game
 
 The loader reported the following assignments across all 21 bodies. A missing group can be intentional for a particular body style. Confirm the geometry and attachment points before adding breakable pieces.
 
-- The bus, roller, tug, refueller and crash tender reported zero assignments for all listed detachable exterior groups. A bus impact therefore has very little local visual response even when the structure takes a load.
+- The bus, roller, tug, refueller and crash tender reported zero assignments for all listed detachable exterior groups. The bus can show a local dent but lacks independent detachable panel responses.
 - The van, SUV, ambulance, truck, tipper and tow truck have bumper and door groups but no separate bonnet group. The open jeep lacks door, mirror and boot groups. The banger and roadster lack mirror groups.
 - The sports car, saloon, muscle car, hatchback, pickup, police car and estate have assignments in every logged exterior category. Counts alone cannot verify hinge placement or break thresholds.
 

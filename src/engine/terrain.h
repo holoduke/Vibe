@@ -75,7 +75,7 @@ float raymarch_fine_correction(const Heightmap& hm, const HeightmapParams& p,
 // The close-range ground relief terrain_raymarch.frag's rm_ground_detail()
 // raises the surface by (rills, side cracks, sand ripples; the dirt
 // texture's displacement taken at its mean), BEFORE the distance fade and
-// the road mask. Always >= 0: up to ~0.25 m. Small plants are lifted by it
+// the road mask. Always >= 0: up to 6 cm inland or 9 cm on sand. Small plants are lifted by it
 // so the relief doesn't swallow them near the camera.
 float raymarch_ground_relief(float x, float z, float h, float water_level);
 

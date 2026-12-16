@@ -134,6 +134,7 @@ struct Agent {
     float gone = 0.0f;                   // > 0: out of the world (shot, or a car taken) for so many seconds more
     float run_s = 0.0f; int run_dir = 1; float run_side = 0.0f, run_lat = 0.0f;      // a runner: metres along the run, which way, and how far beside its line
     // ---- a person
+    bool regional = false;
     Role role = Local;
     std::vector<Task> tasks;             // the next is at the back
     std::vector<int> route;              // nodes still to pass, the next at the back
@@ -305,6 +306,7 @@ static_assert(kMaxViews < 0xFFFF, "a view's id and car are two bytes on the wire
 }  // namespace world_impl
 
 struct World::Impl {
+    int shuttle = -1;
     // NAVMESH PATHS (World::set_nav): who asks, for the people of which sites (bit = zone), and what came of it.
     class NavQuery* nav = nullptr; uint64_t nav_zones = 0;
     World::NavCount nav_n;

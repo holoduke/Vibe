@@ -33,7 +33,7 @@ float grc_dry(vec2 xz, float ny) {
 // WORN EARTH: where the sward is broken and the soil shows, 0..1 (ragged at its edge: grc_worn_fray)
 float grc_worn(vec2 xz) {
     float wn = grc_noise(xz, 0.17, vec2(29.0)) * 0.65 + grc_noise(xz, 0.83, vec2(31.0)) * 0.35;
-    return smoothstep(0.62, 0.74, wn);
+    return smoothstep(0.585, 0.725, wn);
 }
 float grc_worn_fray(vec2 xz) { return grc_noise(xz, 1.4, vec2(13.0)) * 0.7 + grc_noise(xz, 4.3, vec2(17.0)) * 0.3; }
 
@@ -105,8 +105,10 @@ float grc_ground_h(vec2 p, float ny, float fpx) {
 // HOW MUCH THE GRASS GIVES WAY at xz (0 = grows as before, 1 = none): on dried mud, on a mole hill, round a burrow,
 // on and close round an outcrop; worn earth keeps a third of its clumps, raggedly. The placement drops that share of
 // its candidates (a hashed share: tuft_place.comp); the terrain draws the bare features there.
-float grc_bare(vec2 xz, float ny) {
-    float b = grc_dry(xz, ny);
+// Only the clay silhouette survives past the near relief.
+const float kClayReach = 205.0;
+float grc_clay_fade(float d) { return 1.0 - smoothstep(145.0, kClayReach, d); }
+float grc_bare(vec2 xz, float ny, float b) {
     float w = grc_worn(xz);
     if (w > 0.0) { float wv = grc_worn_at(xz, w); b = max(b, max(0.67 * wv, 0.95 * wv * grc_rut(xz))); }      // (and none down a rut)
     vec2 c; float R, H;

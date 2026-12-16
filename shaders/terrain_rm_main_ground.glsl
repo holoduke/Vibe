@@ -617,11 +617,7 @@
                 n_s = normalize(n_s + vec3(sand_rip - rx, 0.0, sand_rip - rz) * (0.0022 / re) * rip_f);      // (gentle: at 0.0045 the ripples were hard stripes)
                 sand_rip = mix(0.5, sand_rip, rip_f);
             }
-            // grains: three sizes, each gone before it is finer than a pixel
-            vec2 gq = pos.xz * 70.0;
-            n_s = normalize(n_s + vec3(tile_noise2(pos.xz, 70.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(pos.xz, 70.0, vec2(17.0)) - 0.5) * 0.20 * (1.0 - smoothstep(3.0, 14.0, t))
-                                + vec3(tile_noise2(pos.xz, 70.0 * 3.7, vec2(5.0)) - 0.5, 0.0, tile_noise2(pos.xz, 70.0 * 3.7, vec2(29.0)) - 0.5) * 0.22 * (1.0 - smoothstep(1.2, 6.0, t))
-                                + vec3(tile_noise2(pos.xz, 70.0 * 11.0, vec2(9.0)) - 0.5, 0.0, tile_noise2(pos.xz, 70.0 * 11.0, vec2(41.0)) - 0.5) * 0.18 * (1.0 - smoothstep(0.5, 2.5, t)));
+            n_s = normalize(n_s + sand_grain_normal(pos.xz, t));
             nor = normalize(mix(nor, n_s, sand_cov));
         }
     }
@@ -776,12 +772,17 @@
     float beach_w = 0.0, beach_rip = 0.5;
     // (2026-12-01: and the white sandstone country's sand - sandstone_region.glsl - has the same ripples)
     float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), beach_sand(pos.xz)) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
-    // (2026-12-02: THE SHORE. The rule was "below 2.5 m" from when the sea lay at 0 - at the sea's real level no
-    //  shore was a beach: no ripples, no prints. Now: the band up to 1.2 m over the sea's level, where the
-    //  palette's sand lies. environment.cpp update_footprints has the same band - keep in step.)
-    float beach_up = scene.water_params.x > 0.5 ? pos.y - scene.water_params.y : 1e3;
+    // The water's level here (water_level.glsl: the open sea 1 m under the datum, the river falling
+    // to it down its course) - only near the datum, where it can matter.
+    float rm_wl_here = scene.water_params.y;
+#ifdef VIBE_WATER_LEVEL_GLSL
+    if (SW_ON(8192) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 2.5) rm_wl_here = wl_at(pos.xz);
+#endif
+    // Use the local tide for both the material and the depth of a step.
+    float beach_up = scene.water_params.x > 0.5 ? pos.y - rm_wl_here : 1e3;
+    float dry_beach = smoothstep(.30, .95, beach_up);
     if (t < 24.0 && !water_only && nor.y > 0.5 && (pos.y < 2.5 || beach_up < 1.2 || rm_sandw > 0.05) && g_snow < 0.3) {
-        beach_w = max(max(smoothstep(2.5, 1.0, pos.y), smoothstep(1.2, 0.7, beach_up)), smoothstep(0.25, 0.65, rm_sandw)) * smoothstep(0.5, 0.9, nor.y) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
+        beach_w = max(max(1.0 - smoothstep(1.0, 2.5, pos.y), 1.0 - smoothstep(0.7, 1.2, beach_up)), smoothstep(0.25, 0.65, rm_sandw)) * smoothstep(0.5, 0.9, nor.y) * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0));
         float rip_f = (1.0 - smoothstep(6.0, 18.0, t)) * beach_w * smoothstep(0.30, 0.55, tile_noise2(pos.xz, 0.9, vec2(31.0)));
         if (rip_f > 0.01) {
             float wn = tile_noise2(pos.xz, 0.6, vec2(3.0));
@@ -791,24 +792,33 @@
             nor = normalize(nor + vec3(r0 - rx, 0.0, r0 - rz) * (0.0022 / re) * rip_f);
             beach_rip = mix(0.5, r0, rip_f);
         }
+        if (beach_w > .01 && dry_beach > .0 && t < 14.0 && scene.water_params.x > .5 && rm_home_dist(pos.xz) > 1350.0)
+            nor = normalize(nor + sand_grain_normal(pos.xz, t) * (beach_w * dry_beach));
     }
     // ---- THE OPEN GROUND CLOSE UP (2026-12-12, agent "ground"; terrain_rm_ground_relief.glsl) ----
     // Hummocks, worn earth, dried mud with its cracks, mole hills, burrows and outcrops by formula: the height joins
     // the displacement's below, the slope turns the normal at the end of the colour part (terrain_rm_main_light.glsl,
     // so getMaterial's slope rules see the landscape, not the bumps), the colour follows getMaterial there.
 #if !defined(VIBE_WATER) && !defined(VIBE_LITE)
-    float gr_w = 0.0, gr_wc = 0.0;       // (the height's and the normal's share; the colour's - the bare spots read further off)
+    float gr_w = 0.0, gr_wc = 0.0, gr_clay = 0.0;       // (the height's and the normal's share; the colour's - the bare spots read further off)
     vec2  gr_g = vec2(0.0);
     GrSite gr_S; GrPt gr_P;
-    if (GND_RELIEF && t < kGrColReach && !water_only && nor.y > 0.5) {
-        gr_wc = (1.0 - smoothstep(0.75 * kGrColReach, kGrColReach, t)) * smoothstep(0.5, 0.65, nor.y)
+    if (GND_RELIEF && t < kClayReach && !water_only && nor.y > 0.5) {
+        float detail = 1.0 - smoothstep(0.75 * kGrColReach, kGrColReach, t);
+        gr_wc = smoothstep(0.5, 0.65, nor.y)
              * (1.0 - clamp(rm_road.x + rm_road.y, 0.0, 1.0)) * (1.0 - clamp(max(max(hw_pave, hw_verge), hw_dbody), 0.0, 1.0))
              * (1.0 - clamp(max(beach_w, max(rm_sandw, sand_cov)), 0.0, 1.0));
+        if (detail < 1.0 && gr_wc > 0.01) {
+            gr_clay = grc_dry(pos.xz, g_nb_ok ? inversesqrt(1.0 + dot(g_nb, g_nb)) : nor.y) * grc_clay_fade(t);
+            if (detail <= 0.0 && gr_clay < 0.01) gr_wc = 0.0;
+        }
         if (gr_wc > 0.01) gr_wc *= (1.0 - smoothstep(0.05, 0.35, sand_ground(pos.xz))) * (1.0 - smoothstep(0.05, 0.4, heath_open(pos.xz)))
                               * (1.0 - clamp(qr_haul(pos.xz), 0.0, 1.0)) * (1.0 - scene_cleared(pos))
                               * (scene.water_params.x > 0.5 ? smoothstep(0.25, 0.6, pos.y - scene.water_params.y) : 1.0);
         // (a tree's foot is forest floor: no hummocks, no turf - the B of the cover picture, world_textures.cpp; roots round 2)
         if (gr_wc > 0.01) gr_wc *= 1.0 - rm_tree_foot(pos.xz);
+        gr_clay *= gr_wc * (1.0 - detail);
+        gr_wc *= detail;
         gr_w = gr_wc * (1.0 - smoothstep(26.0, kGrReach, t));
         if (gr_wc > 0.01) {
             gr_S = gr_site(pos, g_nb_ok ? normalize(vec3(g_nb.x, 1.0, g_nb.y)) : nor, t);     // (the landscape's slope, as the placement reads it - not the scans' relief)
@@ -877,7 +887,7 @@
             float fd = foot_depth(pos.xz);
             if (sand_cov > 0.001) h = mix(h, max(0.034 + 0.006 * (sand_rip - 0.5) + lump - 0.45 * fd, 0.0), sand_cov);
             // (the beach: wet sand near the water takes a deeper, cleaner print than the dry drifts - 0.45 .. 0.8 of the foot's depth)
-            if (beach_w > 0.01)   h = mix(h, max(0.030 + 0.006 * (beach_rip - 0.5) + lump - mix(0.45, 0.8, smoothstep(1.0, 0.15, pos.y - scene.water_params.y)) * fd, 0.0), rm_height_blend(clamp(h / 0.08, 0.0, 1.0), 0.40, beach_w));
+            if (beach_w > 0.01)   h = mix(h, max(mix(.030, .034, dry_beach) + .006 * (beach_rip - .5) + lump - mix(.8, .45, dry_beach) * fd, 0.0), rm_height_blend(clamp(h / 0.08, 0.0, 1.0), 0.40, beach_w));
         }
         // [road 2026-12-03] the shoulder's pressed strip lies under the asphalt's top, its stones stand out of it;
         // a dirt road: loose stony shoulders and crown 5 - 8 cm, the ruts pressed 4 cm into them, hollows to the bottom

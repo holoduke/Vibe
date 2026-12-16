@@ -75,7 +75,7 @@ void kind_numbers(const std::string& k, PhysicsWorld::VehicleDesc& t) {
         t.shift_up_full = 0.90f; t.shift_up_easy = 0.50f; t.shift_down_easy = 0.26f; t.shift_down_full = 0.42f; t.shift_time = 0.35f;
     } else if (k == "sportscar") {
         t.mass = 1480.0f; t.com_height = 0.40f; t.front_weight = 0.42f; t.front_drive = 0.0f;
-        t.gears = { 3.08f, 2.19f, 1.63f, 1.29f, 1.03f, 0.84f };
+        t.gears = { 3.08f, 2.19f, 1.63f, 1.29f, 1.03f, 0.78f };
         t.engine_torque = 610.0f; t.engine_max_rpm = 9000.0f; t.final_drive = 4.2f; t.engine_idle_rpm = 1000.0f; t.engine_inertia = 0.20f; t.torque_peak = 0.68f;
         t.shift_up_full = 0.955f; t.shift_up_easy = 0.40f; t.shift_down_easy = 0.20f; t.shift_down_full = 0.45f; t.shift_time = 0.11f;
         t.suspension_rest = 0.20f; t.suspension_travel_up = 0.07f; t.suspension_travel_down = 0.08f; t.suspension_hz = 2.3f; t.suspension_damping = 0.62f; t.antiroll = 9000.0f;
@@ -96,7 +96,7 @@ void kind_numbers(const std::string& k, PhysicsWorld::VehicleDesc& t) {
         t.max_steer = 0.56f; t.brake_torque = 3600.0f; t.handbrake_torque = 6200.0f; t.wheel_mass = 28.0f; t.grip = 0.97f; t.drag = 0.80f;
     } else if (k == "hatchback") {
         t.mass = 1250.0f; t.com_height = 0.50f; t.front_weight = 0.61f; t.front_drive = 1.0f;
-        t.gears = { 3.60f, 2.10f, 1.45f, 1.10f, 0.89f, 0.75f };
+        t.gears = { 3.60f, 2.10f, 1.45f, 1.10f, 0.89f, 0.69f };
         t.engine_torque = 330.0f; t.engine_max_rpm = 6600.0f; t.final_drive = 4.0f; t.engine_idle_rpm = 850.0f; t.engine_inertia = 0.22f; t.torque_peak = 0.55f;
         t.shift_up_full = 0.94f; t.shift_up_easy = 0.40f; t.shift_down_easy = 0.20f; t.shift_down_full = 0.45f; t.shift_time = 0.22f;
         t.suspension_rest = 0.22f; t.suspension_travel_up = 0.08f; t.suspension_travel_down = 0.09f; t.suspension_hz = 1.9f; t.suspension_damping = 0.60f; t.antiroll = 6500.0f;
@@ -124,11 +124,11 @@ void kind_numbers(const std::string& k, PhysicsWorld::VehicleDesc& t) {
         t.max_steer = 0.58f; t.brake_torque = 3600.0f; t.handbrake_torque = 5500.0f; t.wheel_mass = 24.0f; t.grip = 0.92f; t.drag = 0.95f;
     } else if (k == "roadster") {
         t.mass = 1050.0f; t.com_height = 0.45f; t.front_weight = 0.50f; t.front_drive = 0.0f;
-        t.gears = { 3.30f, 2.00f, 1.35f, 1.00f };
+        t.gears = { 3.30f, 2.00f, 1.35f, 0.90f };
         t.engine_torque = 290.0f; t.engine_max_rpm = 6800.0f; t.final_drive = 3.9f; t.engine_idle_rpm = 800.0f; t.engine_inertia = 0.25f; t.torque_peak = 0.60f;
         t.shift_up_full = 0.94f; t.shift_up_easy = 0.45f; t.shift_down_easy = 0.22f; t.shift_down_full = 0.45f; t.shift_time = 0.35f;
         t.suspension_rest = 0.22f; t.suspension_travel_up = 0.09f; t.suspension_travel_down = 0.10f; t.suspension_hz = 1.5f; t.suspension_damping = 0.45f; t.antiroll = 3000.0f;
-        t.max_steer = 0.55f; t.brake_torque = 2600.0f; t.handbrake_torque = 4200.0f; t.grip = 0.95f; t.wheel_mass = 16.0f; t.downforce = 0.0f; t.drag = 0.50f;
+        t.max_steer = 0.55f; t.brake_torque = 2600.0f; t.handbrake_torque = 4200.0f; t.grip = 0.95f; t.wheel_mass = 16.0f; t.downforce = 0.0f; t.drag = 0.62f;
     } else if (k == "truck" || k == "tipper") {
         t.mass = 5200.0f; t.com_height = 1.05f; t.front_weight = 0.55f; t.front_drive = 0.50f;
         t.gears = { 6.00f, 3.50f, 2.10f, 1.40f, 1.00f };
@@ -246,7 +246,7 @@ struct Run {
 };
 
 // ---- the top speed: full throttle on the flat until it gains nothing for 6 s; 0-100 on the way
-struct Top { float t100 = -1.0f, top = 0.0f; };
+struct Top { float t100 = -1.0f, top = 0.0f, rev = 0.0f; int gear = 0; };
 Top top_speed(const std::string& k) {
     Run S; S.init(k);
     Top r;
@@ -259,9 +259,34 @@ Top top_speed(const std::string& k) {
         if (S.t - gain_t > 6.0f) break;
     }
     r.top = best;
+    r.rev = S.car.rpm() / S.B.p.d.engine_max_rpm;
+    r.gear = S.car.gear();
     return r;
 }
 }  // namespace
+
+TEST_CASE("the driven flywheel coasts with the clutch open and reports signed torque", "[carsnd]") {
+    Run S; S.init("hatchback");
+    bool drove=false, opened=false, bit=false, coupled=false;
+    for (int i=0;i<int(10.f/kDt);++i) {
+        const float before=S.car.rpm();
+        S.straight(1.f);
+        if (S.car.rpm()>S.B.p.d.engine_max_rpm+.01f) FAIL("wheel spin drove the crank past redline");
+        if (S.car.shaft_load()>.2f) drove=true;
+        if (S.car.clutch()==0) {
+            REQUIRE(S.car.shaft_load()==0);
+            CHECK(S.car.rpm()<=before+.1f);
+            opened=true;
+        } else if (opened && S.car.clutch()<1) bit=true;
+        else if (bit) { coupled=true; break; }
+    }
+    REQUIRE(drove);
+    REQUIRE(opened);
+    REQUIRE(bit);
+    REQUIRE(coupled);
+    S.straight(0);
+    CHECK(S.car.shaft_load()<0);
+}
 
 TEST_CASE("every kind's top speed and 0-100 on a flat road", "[car_limits][car_top]") {
     // (the top speeds and the pull the owner asked for, 2026-12-05. The top speed comes from the gearing, the air's drag
@@ -271,10 +296,10 @@ TEST_CASE("every kind's top speed and 0-100 on a flat road", "[car_limits][car_t
     //  the first try cut the torque instead and the cars were slow off the line - the saloon 11.5 s, the lorry 56.)
     struct Want { const char* kind; float lo, hi, t_lo, t_hi; };
     const Want kinds[] = { { "saloon", 190, 210, 7.6f, 9.0f }, { "jeep", 115, 135, 11.5f, 14.5f }, { "banger", 165, 185, 6.8f, 8.0f },
-                           { "muscle", 235, 265, 4.8f, 6.2f }, { "sportscar", 0, 999, 0, 99 }, { "hatchback", 0, 999, 0, 99 },
+                           { "muscle", 235, 265, 4.8f, 6.2f }, { "sportscar", 320, 335, 3.0f, 3.4f }, { "hatchback", 250, 265, 5.3f, 6.0f },
                            { "estate", 0, 999, 0, 99 }, { "suv", 0, 999, 0, 99 }, { "pickup", 0, 999, 0, 99 }, { "van", 0, 999, 0, 99 },
-                           { "roadster", 0, 999, 0, 99 }, { "truck", 90, 115, 24.0f, 36.0f }, { "tipper", 90, 115, 24.0f, 36.0f } };
-    std::printf("\n[car_limits] kind        0-100 s   top km/h   engine kW (peak)   drag (rho/2 CdA)\n");
+                           { "roadster", 205, 220, 5.3f, 6.0f }, { "truck", 90, 115, 24.0f, 36.0f }, { "tipper", 90, 115, 24.0f, 36.0f } };
+    std::printf("\n[car_limits] kind        0-100 s   top km/h   engine kW (peak)   drag (rho/2 CdA)  gear   redline\n");
     for (const Want& w : kinds) {
         const Top r = top_speed(w.kind);
         PhysicsWorld::VehicleDesc t; kind_numbers(w.kind, t);
@@ -286,7 +311,14 @@ TEST_CASE("every kind's top speed and 0-100 on a flat road", "[car_limits][car_t
             for (int j = 0; j < 3; ++j) if (x <= xs[j + 1]) { y = ys[j] + (ys[j + 1] - ys[j]) * (x - xs[j]) / std::max(xs[j + 1] - xs[j], 1e-4f); break; }
             kw = std::max(kw, y * t.engine_torque * x * t.engine_max_rpm * 6.2831853f / 60.0f / 1000.0f);
         }
-        std::printf("[car_limits] %-10s  %6.2f   %6.1f     %6.0f             %5.2f\n", w.kind, double(r.t100), double(r.top), double(kw), double(t.drag));
+        std::printf("[car_limits] %-10s  %6.2f   %6.1f     %6.0f             %5.2f           %d    %5.1f%%\n", w.kind, double(r.t100), double(r.top), double(kw), double(t.drag), r.gear, double(r.rev * 100));
+        const std::string kind(w.kind);
+        if (kind == "sportscar" || kind == "hatchback" || kind == "roadster") {
+            INFO(kind << " at " << r.top << " km/h");
+            CHECK(r.gear == int(t.gears.size()));
+            CHECK(r.rev >= 0.86f);
+            CHECK(r.rev < 0.97f);
+        }
         CHECK(r.top >= w.lo);
         CHECK(r.top <= w.hi);
         CHECK(r.t100 >= w.t_lo);

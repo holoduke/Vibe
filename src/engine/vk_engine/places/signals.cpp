@@ -352,7 +352,7 @@ void VulkanEngine::signals_setup() {
             const glm::vec2 r = right_of(in[a].f);
             out[size_t(a)].f = in[a].f; out[size_t(a)].lane = in[a].lane;
             out[size_t(a)].stop = in[a].at + r * in[a].lane;
-            out[size_t(a)].foot = out[size_t(a)].stop + r * in[a].verge + in[a].f * 1.0f;
+            out[size_t(a)].foot = out[size_t(a)].stop + r * in[a].verge + in[a].f * 0.45f;
         }
         return out;
     };
@@ -617,7 +617,7 @@ void VulkanEngine::signals_setup() {
                 const glm::vec2 r = right_of(p.f);
                 Sig s;
                 s.junction = ji; s.approach = a; s.half_w = geo[a].half_w;
-                const glm::vec2 foot = p.pole ? glm::vec2(p.pole->p.x, p.pole->p.z) : geo[a].lane_c + r * 3.1f + p.f * 1.0f;
+                const glm::vec2 foot = p.pole ? glm::vec2(p.pole->p.x, p.pole->p.z) : geo[a].lane_c + r * signal_plan::kMainVerge + p.f * 0.45f;
                 s.foot = glm::vec3(foot.x, people_ground(foot.x, foot.y), foot.y);
                 s.bar = glm::vec3(geo[a].bar.x, people_ground(geo[a].bar.x, geo[a].bar.y), geo[a].bar.y);
                 s.yaw = std::atan2(p.f.x, -p.f.y);

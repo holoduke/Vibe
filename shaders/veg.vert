@@ -232,7 +232,7 @@ void main() {
         N = normalize(mix(N, dc, mat0 == 7 ? 0.8 : (mat0 == 1 ? 0.45 : (mat0 == 6 ? 0.4 : 0.6))));
     }
     // Wind: trunk base still, crown sways; per-instance phase. The previous
-    // frame's pose (time - 0.016, the CPU step) feeds the motion vector so
+    // frame's pose (previous wind clock in pc.model[0].w) feeds the motion vector so
     // swaying crowns reproject correctly in TAA.
     float w = windW;
     vec3 wp_prev = wp;
@@ -246,7 +246,7 @@ void main() {
         vec3  pv = vec3(c * ol.x - sn * ol.z, ol.y, sn * ol.x + c * ol.z) + I.pos_scale.xyz;
         vec3  rest = wp, n0 = N, n1 = N;
         wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
-        wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, pv, I.rot_arch_phase.z, scene.grass_rm_params.z - 0.016, pc.emissive, n1);
+        wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
     }
 
     int mat = mat0;

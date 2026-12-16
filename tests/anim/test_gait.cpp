@@ -670,7 +670,12 @@ TEST_CASE("gait: player motion pack follows the controller without replacing foo
     REQUIRE(set.moving_aim[0] < 0);
     REQUIRE(set.moving_aim[1] < 0);
     REQUIRE(set.load(base.c_str(), &why, pack.c_str()));
-    REQUIRE(set.runtime->num_clips() == count+7);
+    REQUIRE(set.runtime->num_clips() == count+9);
+    for (const char* name : {"kimodo_guard_left", "kimodo_guard_right"}) {
+        const auto id = set.runtime->find_clip(name);
+        REQUIRE(id >= count+7);
+        CHECK(set.runtime->clip(id).duration > 2.95f);
+    }
     for (int i=1; i<6; ++i) REQUIRE(set.traversal[i] >= count);
     for (auto id : set.moving_aim) REQUIRE(id >= count);
     const auto* sc = gait::find_scenario("moving_aim");

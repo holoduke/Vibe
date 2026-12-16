@@ -105,6 +105,8 @@ def main():
         nw = w - 80
         nh = max(1, int(round(nw * nm.shape[0] / nm.shape[1])))
         over(C, x + 40, y + 240 + (w - 128) + 90, resize(nm, nw, nh))
+    x,y,w,h = B.SHORESIDE
+    over(C, x, y, resize(load('shoreside.png'), w, h))
     img = bpy.data.images.new('brand', B.A, B.A, alpha=True)
     px = np.ones((B.A, B.A, 4), np.float32)
     px[..., :3] = np.clip(C, 0, 1)

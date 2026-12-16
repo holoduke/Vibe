@@ -97,7 +97,8 @@ public:
     // the start, the stop, the shifts, the limiter, the pops, the cabin); also when the listener does not
     // ride it (the run-down after getting out). Its rpm and load are then own->rpm / own->throttle.
     AudioEngine::Heard engine_update(uint32_t id, glm::vec3 pos, glm::vec3 vel, float rpm, float load, float level,
-                                     float ridden_hz = 0.0f, bool simple = false, bool live = false, const LiveEngine::Control* own = nullptr);
+                                     float ridden_hz = 0.0f, bool simple = false, bool live = false, const LiveEngine::Control* own = nullptr,
+                                     glm::vec3 tail = {}, glm::vec3 intake = {}, float damage = 0, float leak = 0);
     void     engine_stop(uint32_t id);
 
     // A SYNTHESISED engine (audio.h "A STREAM"): its samples are made as it sounds, by `read`

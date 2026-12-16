@@ -1959,7 +1959,11 @@ struct PhysicsWorld::VehicleImpl {
         CarPush pending;
         bool ready = false;
     };
-    std::unique_ptr<Pair> pair;
+    std::vector<std::unique_ptr<Pair>> partners;
+    Pair* partner(uint32_t key) const {
+        for (const auto& live : partners) if (live->key==key) return live.get();
+        return nullptr;
+    }
     WheelGround wheel_ground;
     std::vector<float> patch_samples;  // (Jolt keeps a pointer for the shape's life only: kept anyway)
     // (a test's record: the cage's side contacts - normal under 45 degrees from level - of the last steps, with what they
@@ -2033,12 +2037,18 @@ struct PhysicsWorld::VehicleImpl {
         struct NotSelf : JPH::BodyFilter {
             // Both live chassis already meet through their deformed skin.
             // Skip the intact shapes before testing and sorting box contacts.
-            JPH::BodyID self, partner;
-            bool ShouldCollide(const JPH::BodyID& id) const override { return id != self && id != partner; }
+            JPH::BodyID self;
+            const VehicleImpl* owner=nullptr;
+            bool ShouldCollide(const JPH::BodyID& id) const override {
+                if (id==self) return false;
+                for (const auto& live : owner->partners) if (live->proxy==id) return false;
+                return true;
+            }
             bool ShouldCollideLocked(const JPH::Body& b) const override { return ShouldCollide(b.GetID()); }
         };
         void collide(const cage_car::Car& car, std::vector<cage_car::Contact>& out) override {
-            const auto& shape = v->pair && &car == &v->pair->car ? v->pair->shape : v->cage_shape;
+            auto shape=v->cage_shape;
+            for (const auto& live : v->partners) if (&car==&live->car) shape=live->shape;
             const glm::mat4 P = car.pose();
             const glm::quat gq = glm::normalize(glm::quat_cast(glm::mat3(P)));
             const JPH::RMat44 com = JPH::RMat44::sRotationTranslation(JPH::Quat(gq.x, gq.y, gq.z, gq.w), JPH::RVec3(P[3].x, P[3].y, P[3].z))
@@ -2053,7 +2063,7 @@ struct PhysicsWorld::VehicleImpl {
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> col;
             Layers2 lf;
             NotSelf bf; bf.self = v->body;
-            if (v->pair) bf.partner = v->pair->proxy;
+            bf.owner=v;
             impl->system.GetNarrowPhaseQuery().CollideShape(shape, JPH::Vec3::sReplicate(1.0f), com, s, JPH::RVec3::sZero(), col,
                                                             JPH::BroadPhaseLayerFilter(), lf, bf);
             // (the deepest few)
@@ -2596,6 +2606,7 @@ bool PhysicsWorld::vehicle_state(VehicleState& s) const {
             s.wheel[i] = W.xf; s.wheel_contact[i] = W.contact; s.wheel_spin[i] = W.spin; s.wheel_slip[i] = W.slip; s.suspension[i] = W.len;
         }
         s.steer = C.steer(); s.rpm = C.rpm(); s.gear = C.gear(); s.shifting = C.shifting(); s.active = !C.asleep();
+        s.clutch = C.clutch(); s.shaft_load = C.shaft_load();
         s.flex = C.flex();
         return true;
     }
@@ -2626,13 +2637,19 @@ bool PhysicsWorld::vehicle_state(VehicleState& s) const {
     const auto* c = static_cast<const JPH::WheeledVehicleController*>(vehicle_->constraint->GetController());
     s.rpm = c->GetEngine().GetCurrentRPM();
     s.gear = c->GetTransmission().GetCurrentGear();
+    s.clutch = c->GetTransmission().GetClutchFriction();
+    s.shifting = s.clutch < 1.f;
+    const auto& engine = c->GetEngine();
+    const float drag = engine.mAngularDamping * engine.mInertia * engine.GetAngularVelocity();
+    s.shaft_load = s.clutch * (engine.GetTorque(std::abs(c->GetForwardInput())) - drag)
+                 / std::max(engine.mMaxTorque,1.f);
     s.active = bi.IsActive(vehicle_->body);
     return true;
 }
 
 void PhysicsWorld::vehicle_teleport(glm::vec3 position, float yaw, float roll) {
     if (!vehicle_exists()) return;
-    vehicle_->pair.reset();
+    vehicle_->partners.clear();
     vehicle_->prev_valid = false;
     const JPH::Quat jq = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), roll);
     if (vehicle_->cage) {
@@ -2649,7 +2666,7 @@ void PhysicsWorld::vehicle_shift(glm::vec3 delta) {
     if (!vehicle_exists()) return;
     vehicle_->prev_valid = false;
     if (vehicle_->cage) vehicle_->cage->shift(delta);
-    if (vehicle_->pair) vehicle_->pair->car.shift(delta);
+    for (auto& live : vehicle_->partners) live->car.shift(delta);
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     const JPH::RVec3 p = bi.GetPosition(vehicle_->body);
     bi.SetPosition(vehicle_->body, p + JPH::RVec3(delta.x, delta.y, delta.z), JPH::EActivation::DontActivate);
@@ -2826,11 +2843,10 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     VehicleImpl& V = *vehicle_;
     for (auto& kv : V.cars) kv.second.seen = false;
-    if (V.pair) {
-        bool listed = false;
-        for (size_t i = 0; i < count; ++i) if (cars[i].key == V.pair->key && cars[i].n_boxes) listed = true;
-        if (!listed) V.pair.reset();
-    }
+    V.partners.erase(std::remove_if(V.partners.begin(),V.partners.end(),[&](const auto& live) {
+        for (size_t i=0;i<count;++i) if (cars[i].key==live->key && cars[i].n_boxes) return false;
+        return true;
+    }),V.partners.end());
     bool changed = false;
     // (crashes round 4: a car in a crash is where the cage has pushed it, for its window; then its owner's again)
     if (!V.dyn.empty() && V.cage) {
@@ -2849,7 +2865,7 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
     }
     for (size_t i = 0; i < count; ++i) {
         CarBody c = cars[i];
-        if (V.pair && V.pair->key == c.key) c.body = V.pair->car.pose();
+        if (auto* live=V.partner(c.key)) c.body=live->car.pose();
         if (const auto dk = V.dyn.find(c.key); dk != V.dyn.end() && V.cage) {
             for (const cage_car::OtherBody& ob : V.cage->others()) if (ob.key == c.key + 1u)
                 c.body = glm::translate(glm::mat4(1.0f), ob.com) * glm::rotate(glm::mat4(1.0f), ob.yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -dk->second.com0) * dk->second.B0;
@@ -2970,58 +2986,108 @@ void PhysicsWorld::cage_step(float dt) {
     if (!vehicle_ || !vehicle_->cage || vehicle_->body.IsInvalid()) return;
     const auto t0 = std::chrono::steady_clock::now();
     VehicleImpl::CageWorld w; w.impl = impl_.get(); w.v = vehicle_.get(); w.dt = dt;
-    if (auto* pair = vehicle_->pair.get()) {
-        auto& car = pair->car;
-        const auto v0 = car.velocity();
-        const float w0 = car.angular_velocity().y;
-        const auto s = vehicle_->cage->step_pair(dt,w,car,w);
-        auto& p = pair->pending;
-        p.key = pair->key;
-        p.dv += car.velocity()-v0;
-        p.dw += car.angular_velocity().y-w0;
-        p.peak = std::max(p.peak,glm::length(car.velocity()-v0));
-        p.contacts += s.contacts;
-        p.overlap = std::max(p.overlap,s.penetration);
-        if (!p.soft) p.soft = std::make_shared<CarPush::SoftState>();
-        if (s.strongest > p.soft->strongest) {
-            p.n_in = s.normal; p.at = s.point;
-            p.soft->strongest = s.strongest;
-            p.soft->skin_a = s.skin_a; p.soft->skin_b = s.skin_b;
-            p.soft->slip = s.slip;
+    if (!vehicle_->partners.empty()) {
+        using Car=cage_car::Car;
+        const size_t count=1+vehicle_->partners.size();
+        Car* group[Car::kMaxGroup]{vehicle_->cage.get()};
+        cage_car::World* worlds[Car::kMaxGroup]{&w};
+        glm::vec3 previous[Car::kMaxGroup]{};
+        float yaw[Car::kMaxGroup]{};
+        for (size_t i=1;i<count;++i) {
+            group[i]=&vehicle_->partners[i-1]->car;
+            worlds[i]=&w;
+            previous[i]=group[i]->velocity();
+            yaw[i]=group[i]->angular_velocity().y;
         }
-        pair->ready = true;
-        // The ordinary traffic proxy has the original nose. Restoring it
-        // inside a crushed car would generate a second, spurious impact.
-        auto clear_of_proxy = [&] {
-            const auto& a = *vehicle_->cage;
-            const auto A = a.pose(), B = car.pose();
-            for (glm::vec3 axis : {glm::vec3(A[0]), glm::vec3(A[2]), glm::vec3(B[0]), glm::vec3(B[2]), glm::vec3(0,1,0)}) {
-                auto bounds = [&](const cage_car::Car& c, const glm::mat4& m) {
-                    const auto local = glm::transpose(glm::mat3(m))*axis;
-                    glm::vec2 range(1e9f,-1e9f);
-                    for (auto point : c.params().nodes) {
-                        const float z = glm::dot(local,point);
-                        range.x = std::min(range.x,z);
-                        range.y = std::max(range.y,z);
-                    }
-                    return range;
-                };
-                const auto x = bounds(a,A);
-                const auto y = bounds(car,B)+glm::vec2(glm::dot(glm::vec3(B[3]-A[3]),axis));
-                if (y.x>x.y+0.12f || x.x>y.y+0.12f) return true;
+        const auto result=Car::step_group(dt,group,worlds,count);
+        for (size_t i=1;i<count;++i) {
+            auto& pair=vehicle_->partners[i-1];
+            auto& car=pair->car;
+            const auto v0=previous[i];
+            const float w0=yaw[i];
+            auto s=result.edge[0][i];
+            auto& p = pair->pending;
+            p.key = pair->key;
+            p.dv += car.velocity()-v0;
+            p.dw += car.angular_velocity().y-w0;
+            p.peak = std::max(p.peak,glm::length(car.velocity()-v0));
+            p.contacts += s.contacts;
+            p.overlap = std::max(p.overlap,s.penetration);
+            if (!p.soft) p.soft = std::make_shared<CarPush::SoftState>();
+            if (s.strongest > p.soft->strongest) {
+                p.n_in = s.normal; p.at = s.point;
+                p.soft->strongest = s.strongest;
+                p.soft->skin_a = s.skin_a; p.soft->skin_b = s.skin_b;
+                p.soft->slip = s.slip;
             }
-            return false;
-        };
-        if (s.contacts || s.penetration > 0.0f || !clear_of_proxy()) pair->separated = 0.0f;
-        else pair->separated += dt;
-        car.hits().clear();
-        if (s.correction>0 && std::getenv("VIBE_LOG_CRASH4"))
-            log::infof("[pair drift] correction %.6f m",s.correction);
-        if (s.contacts && std::getenv("VIBE_LOG_CRASH4"))
-            log::infof("[softpair] car %u, %d contacts, impulse %.1f Ns, depth %.4f m, speeds %.2f / %.2f m/s, up %.3f / %.3f, %.3f ms, dt %.6f s, energy %.1f J",
-                pair->key,s.contacts,s.impulse,s.penetration,glm::length(vehicle_->cage->velocity()),glm::length(car.velocity()),
-                vehicle_->cage->rotation()[1].y,car.rotation()[1].y,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),
-                dt,vehicle_->cage->energy()+car.energy());
+            // Traffic-to-traffic contact has its own material coordinates.
+            // Never paint a downstream hit on the player's car.
+            for (size_t j=1;j<count;++j) if (j!=i) {
+                const auto& hit=result.edge[std::min(i,j)][std::max(i,j)];
+                s.contacts+=hit.contacts;
+                s.impulse+=hit.impulse;
+                s.penetration=std::max(s.penetration,hit.penetration);
+                if (i<j) s.correction+=hit.correction;
+                p.contacts+=hit.contacts;
+                p.overlap=std::max(p.overlap,hit.penetration);
+                if (hit.strongest<=3.0f) continue;
+                const auto key=vehicle_->partners[j-1]->key;
+                auto& marks=p.soft->impacts;
+                auto found=std::find_if(marks.begin(),marks.end(),[&](const auto& m){return m.other==key;});
+                CarPush::SoftState::Impact mark{key,i<j ? hit.skin_a:hit.skin_b,
+                    i<j ? -hit.normal:hit.normal,hit.strongest,hit.slip};
+                if (found==marks.end()) marks.push_back(mark);
+                else if (mark.strength>found->strength) *found=mark;
+            }
+            pair->ready = true;
+            // The ordinary traffic proxy has the original nose. Restoring it
+            // inside a crushed car would generate a second, spurious impact.
+            auto clear_of_proxy = [&](const Car& a) {
+                const auto A = a.pose(), B = car.pose();
+                for (glm::vec3 axis : {glm::vec3(A[0]), glm::vec3(A[2]), glm::vec3(B[0]), glm::vec3(B[2]), glm::vec3(0,1,0)}) {
+                    auto bounds = [&](const cage_car::Car& c, const glm::mat4& m) {
+                        const auto local = glm::transpose(glm::mat3(m))*axis;
+                        glm::vec2 range(1e9f,-1e9f);
+                        for (auto point : c.params().nodes) {
+                            const float z = glm::dot(local,point);
+                            range.x = std::min(range.x,z);
+                            range.y = std::max(range.y,z);
+                        }
+                        return range;
+                    };
+                    const auto x = bounds(a,A);
+                    const auto y = bounds(car,B)+glm::vec2(glm::dot(glm::vec3(B[3]-A[3]),axis));
+                    if (y.x>x.y+0.12f || x.x>y.y+0.12f) return true;
+                }
+                return false;
+            };
+            bool clear=clear_of_proxy(*group[0]);
+            for (size_t j=1;j<count && clear;++j) if (j!=i) clear=clear_of_proxy(*group[j]);
+            // A stopped wreck left behind may still touch another parked wreck.
+            // Retire that cluster once the driver is well clear of it.
+            const bool distant=glm::distance(group[0]->com(),car.com())>20.0f &&
+                glm::length(car.velocity())<0.5f && clear_of_proxy(*group[0]);
+            if (!distant && (s.contacts || s.penetration > 0.0f || !clear)) pair->separated = 0.0f;
+            else pair->separated += dt;
+            car.hits().clear();
+            if (s.correction>0 && std::getenv("VIBE_LOG_CRASH4"))
+                log::infof("[pair drift] correction %.6f m",s.correction);
+            if (s.contacts && std::getenv("VIBE_LOG_CRASH4"))
+                log::infof("[softpair] car %u, %d contacts, impulse %.1f Ns, depth %.4f m, speeds %.2f / %.2f m/s, up %.3f / %.3f, %.3f ms, dt %.6f s, energy %.1f J",
+                    pair->key,s.contacts,s.impulse,s.penetration,glm::length(vehicle_->cage->velocity()),glm::length(car.velocity()),
+                    vehicle_->cage->rotation()[1].y,car.rotation()[1].y,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count(),
+                    dt,vehicle_->cage->energy()+car.energy());
+        }
+        if (count>2 && std::getenv("VIBE_LOG_CRASH4")) {
+            float impulse=0, depth=0;
+            for (size_t i=0;i<count;++i) for (size_t j=i+1;j<count;++j) {
+                const auto& edge=result.edge[i][j];
+                impulse+=edge.impulse;
+                depth=std::max(depth,edge.penetration);
+            }
+            if (impulse>0) log::infof("[pileup] %zu chassis, %.1f Ns, %.4f m, %.3f ms",
+                count,impulse,depth,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
+        }
     } else vehicle_->cage->step(dt, w);
     const glm::mat4 P = vehicle_->cage->pose();
     const glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(P)));
@@ -3033,7 +3099,7 @@ void PhysicsWorld::cage_step(float dt) {
         static int n = 0;
         if (++n % 120 == 0) {
             const auto& C = *vehicle_->cage;
-            log::infof("[softpair] nearby proxies %zu, active partner cages %d",vehicle_->cars.size(),int(bool(vehicle_->pair)));
+            log::infof("[softpair] nearby proxies %zu, active partner cages %d",vehicle_->cars.size(),int(vehicle_->partners.size()));
             log::infof("[cage] v (%.2f %.2f %.2f) body contacts %zu loads %.0f %.0f %.0f %.0f spins %.1f %.1f %.1f %.1f asleep %d com (%.2f %.2f %.2f) in fwd %.2f brake %.2f hand %.2f drive %.0f burnout %d resets %d",
                        C.velocity().x, C.velocity().y, C.velocity().z, C.body_contacts(), C.wheel(0).load, C.wheel(1).load, C.wheel(2).load, C.wheel(3).load,
                        C.wheel(0).spin, C.wheel(1).spin, C.wheel(2).spin, C.wheel(3).spin, int(C.asleep()), C.com().x, C.com().y, C.com().z, C.debug_input().x, C.debug_input().y, C.debug_input().z, C.debug_input().w, int(vehicle_->burnout), C.resets());
@@ -3051,16 +3117,29 @@ bool PhysicsWorld::vehicle_take_cage_bent(std::vector<glm::vec3>& local, std::ve
 }
 
 bool PhysicsWorld::vehicle_in_pair(uint32_t key) const {
-    return vehicle_ && vehicle_->pair && vehicle_->pair->key == key;
+    return vehicle_ && vehicle_->partner(key);
 }
 
 bool PhysicsWorld::vehicle_has_pair() const {
-    return vehicle_ && vehicle_->pair;
+    return vehicle_ && !vehicle_->partners.empty();
+}
+
+bool PhysicsWorld::vehicle_pair_full() const {
+    return vehicle_ && vehicle_->partners.size()+1>=cage_car::Car::kMaxGroup;
+}
+
+bool PhysicsWorld::vehicle_partner_motion(uint32_t key,glm::mat4& body,glm::vec2& velocity) const {
+    auto* live=vehicle_ ? vehicle_->partner(key):nullptr;
+    if (!live) return false;
+    body=live->car.pose();
+    const auto v=live->car.velocity();
+    velocity={v.x,v.z};
+    return true;
 }
 
 void PhysicsWorld::vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4]) {
     if (!vehicle_in_pair(key)) return;
-    auto& car=vehicle_->pair->car;
+    auto& car=vehicle_->partner(key)->car;
     for (int w=0;w<4;++w) {
         const bool off=(missing&(1u<<w))!=0;
         if (off!=car.wheel_is_off(w)) car.wheel_off(w,off);
@@ -3071,7 +3150,7 @@ void PhysicsWorld::vehicle_pair_wheels(uint32_t key, unsigned missing, const flo
 
 bool PhysicsWorld::vehicle_start_pair(uint32_t key, const VehicleDesc& tune, const glm::mat4& body,
                                       glm::vec3 velocity, float yaw_rate, const std::vector<glm::vec3>* damage) {
-    if (!vehicle_ || !vehicle_->cage || vehicle_->pair || vehicle_->dyn.count(key)) return vehicle_in_pair(key);
+    if (!vehicle_ || !vehicle_->cage || vehicle_in_pair(key) || vehicle_pair_full() || vehicle_->dyn.count(key)) return vehicle_in_pair(key);
     const auto it = vehicle_->cars.find(key);
     if (it == vehicle_->cars.end() || tune.cage_nodes.size()<8 || tune.cage_nodes.size()%4 || tune.cage_beams.empty()) return false;
     auto pair = std::make_unique<VehicleImpl::Pair>();
@@ -3086,7 +3165,7 @@ bool PhysicsWorld::vehicle_start_pair(uint32_t key, const VehicleDesc& tune, con
     if (damage && damage->size() == p.nodes.size()) pair->car.set_shape(std::vector<float>(p.beams.size()),*damage);
     pair->car.start_motion(velocity,yaw_rate);
     if (std::getenv("VIBE_LOG_CRASH4")) log::infof("[softpair] activated car %u with %zu nodes and %zu beams",key,p.nodes.size(),p.beams.size());
-    vehicle_->pair = std::move(pair);
+    vehicle_->partners.push_back(std::move(pair));
     return true;
 }
 
@@ -3113,7 +3192,7 @@ bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, gl
 void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
     out.clear();
     if (!vehicle_ || !vehicle_->cage) return;
-    if (auto* pair = vehicle_->pair.get(); pair && pair->ready) {
+    for (auto& pair : vehicle_->partners) if (pair->ready) {
         auto& p = pair->pending;
         auto& motion = p.soft->motion;
         p.body = motion.body = pair->car.pose();
@@ -3135,8 +3214,10 @@ void PhysicsWorld::vehicle_take_car_pushes(std::vector<CarPush>& out) {
         p = CarPush{};
         pair->ready = false;
         if (pair->separated > 0.65f && std::abs(motion.velocity.y) < 0.5f && glm::length(motion.angular_velocity) < 0.75f)
-            vehicle_->pair.reset();
+            pair.reset();
     }
+    auto& partners=vehicle_->partners;
+    partners.erase(std::remove(partners.begin(),partners.end(),nullptr),partners.end());
     std::vector<cage_car::OtherPush> p;
     vehicle_->cage->take_pushes(p);
     for (const cage_car::OtherPush& q : p) {

@@ -450,6 +450,8 @@ public:
     struct CarBody { uint32_t key = 0; glm::mat4 body{1.0f}; const StaticBox* boxes = nullptr; size_t n_boxes = 0; };
     void     vehicle_set_cars(const CarBody* cars, size_t count, float dt);
     bool vehicle_has_pair() const;
+    bool vehicle_pair_full() const;
+    bool vehicle_partner_motion(uint32_t key, glm::mat4& body, glm::vec2& velocity) const;
     void vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4]);
     bool vehicle_start_pair(uint32_t key, const VehicleDesc& tune, const glm::mat4& body, glm::vec3 velocity,
                             float yaw_rate, const std::vector<glm::vec3>* damage);
@@ -462,6 +464,8 @@ public:
     // What those cars were given since the last call: the change of speed and turning, and where they are now (their pose).
     struct CarPush { uint32_t key = 0; glm::vec3 dv{0.0f}; float dw = 0.0f, peak = 0.0f; glm::mat4 body{1.0f}; int contacts = 0; float crushed = 0.0f, zone = 0.0f; bool unload = false;
                       struct SoftState {
+                          struct Impact { uint32_t other; glm::vec3 point, inward; float strength, slip; };
+                          std::vector<Impact> impacts;
                           VehicleState motion{};
                           std::vector<glm::vec3> nodes;
                           std::vector<float> rest, point_load, beam_load;

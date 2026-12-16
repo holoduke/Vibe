@@ -240,13 +240,27 @@ void VulkanEngine::grass_trail_update(VkCommandBuffer cmd) {
         }
     }
     std::sort(all.begin(), all.end(), [](const Pusher& a, const Pusher& b) { return a.d2 < b.d2; });
-    const int n = int(std::min<size_t>(all.size(), kTrailPushers));
-    // (pushers 8..11 are people in the shaders: the cars go first)
-    std::stable_sort(all.begin(), all.begin() + n, [](const Pusher& a, const Pusher& b) { return a.r > b.r; });
+    // Keep the distance order for tyre tracks below. In the grass window
+    // reserve the first eight variable-radius slots for nearby vehicles,
+    // preferring moving objects over parked cars and seated crowds.
+    const Pusher* selected[kTrailPushers] = {};
+    int n = 0, vehicles = 0;
+    for (bool active : {true, false}) {
+        for (const Pusher& p : all) {
+            if (n == kTrailPushers || p.d2 > 48.f * 48.f) break;
+            if (p.air) continue;
+            const bool moving = p.d2 < 9.f || p.p.z*p.p.z + p.p.w*p.p.w > .04f;
+            if (moving != active) continue;
+            if (p.r > 1.f && vehicles == 8) continue;
+            if (p.r > 1.f) ++vehicles;
+            selected[n++] = &p;
+        }
+    }
+    std::partition(selected, selected + n, [](const Pusher* p) { return p->r > 1.f; });
     glm::vec4 push[kTrailPushers] = {}, push_h[kTrailPushers] = {};
     float     radius[8] = {};
     for (int i = 0; i < n; ++i) {
-        const Pusher& P = all[size_t(i)];
+        const Pusher& P = *selected[i];
         push[i] = P.p;
         push_h[i] = glm::vec4(P.p.x, P.p.y, P.h.x, P.h.y);
         if (i < 8) radius[i] = P.r;

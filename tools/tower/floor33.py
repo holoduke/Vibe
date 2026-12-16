@@ -33,19 +33,34 @@ def parquet(A, P, width, north0, north1):
 def furnish(A, P, fb, soft, desk, door, width):
     brass, oak, ink = 'g_t_brass', 'g_a_wood', 'g_a_dark'
     cream, teal, clay = 'g_a_pot', 'g_glaze', 'g_a_art1'
-    def rod(g, a, b, r, end=None, n=10):
+    def rod(g, a, b, r, end=None, n=18):
         cyl(A+g, P(*a), P(*b), r, n, r1=end)
-    def disc(g, x,y,z, r,h, end=None, n=16):
+    def disc(g, x,y,z, r,h, end=None, n=32):
         rod(g, (x,y,z), (x,y,z+h), r,end,n)
     def arc(g, x,y,z, rx,ry, start,end,r, steps=10):
         def at(t): return (x+rx*math.cos(t), y+ry*math.sin(t), z)
-        for i in range(steps):
-            rod(g, at(start+(end-start)*i/steps), at(start+(end-start)*(i+1)/steps), r, n=6)
+        # Swept bentwood rails and stool footrests with continuous joins.
+        for i in range(steps*3):
+            u,v = (start+(end-start)*k/(steps*3) for k in (i,i+1))
+            def section(t,j):
+                a = TAU*j/10
+                nx,ny = math.cos(a)*math.cos(t),math.cos(a)*math.sin(t)
+                return P(x+rx*math.cos(t)+r*nx,y+ry*math.sin(t)+math.copysign(r,ry)*ny,z+r*math.sin(a))
+            for j in range(10):
+                pts = (section(u,j),section(v,j),section(v,j+1),section(u,j+1))
+                quad(A+g,*(pts if ry>0 else pts[::-1]))
+        if end-start < TAU:
+            for t in (start,end):
+                ball(A+g,P(*at(t)),r,seg=12,rings=6)
     def cup(x,y,z,g):
         disc(g,x,y,z,.035,.085,.044)
         disc('g_t_leather',x,y,z+.085,.038,.001)
-        for a,b in [((.04,.07),(.068,.064)), ((.068,.064),(.064,.028)), ((.064,.028),(.037,.02))]:
-            rod(g,(x+a[0],y,z+a[1]),(x+b[0],y,z+b[1]),.006,n=6)
+        arc(g,x,y,z+.086,.042,.042,0,TAU,.0025,10)
+        for i in range(14):
+            def handle(j):
+                t = j*math.pi/14
+                return (x+.038+.03*math.sin(t),y,z+.045+.026*math.cos(t))
+            rod(g,handle(i),handle(i+1),.005,n=10)
 
     # Recessed plinths, framed drawer banks, ribbed island and a lit tile wall.
     fb(ink,(.12,.12,.003),(3.43,.58,.1))
@@ -116,8 +131,18 @@ def furnish(A, P, fb, soft, desk, door, width):
         disc(cream,x,v,.754,.123,.022,.154,24)
         disc(teal,x,v,.776,.117,.002,n=24)
         fb('g_a_linen',(x-.052,v-.098,.778),(x+.052,v+.098,.788))
-        for s in (-1,1):
-            fb(brass,(x+s*.183-.008,v-.104,.754),(x+s*.183+.008,v+.104,.76))
+        # A four-tine fork, knife, and napkin band on each place setting.
+        fb(brass,(x-.054,v-.013,.788),(x+.054,v+.013,.791))
+        for sign in (-1,1):
+            u = x+sign*d*.183
+            rod(brass,(u,v+d*.105,.76),(u,v-d*.024,.76),.006,.004,n=12)
+            if sign>0:
+                rod(brass,(u,v-d*.024,.76),(u,v-d*.056,.76),.004,.012,n=12)
+                for k in range(4):
+                    tx = u+(k-1.5)*.006
+                    rod(brass,(tx,v-d*.055,.761),(tx,v-d*.102,.764),.002,.0008,n=8)
+            else:
+                rod('g_metal',(u,v-d*.024,.76),(u,v-d*.105,.76),.009,.004,n=12)
         cup(x+.235,v-d*.13,.754,teal)
     disc(teal,6.75,4.35,.75,.064,.172,.095)
     disc(teal,6.75,4.35,.922,.095,.071,.036)
@@ -125,7 +150,18 @@ def furnish(A, P, fb, soft, desk, door, width):
         a = i*2.4
         tip = (6.75+.124*math.cos(a),4.35+.123*math.sin(a),1.21+.066*math.sin(3*a))
         rod('g_plant_d',(6.75,4.35,.986),tip,.003,n=5)
-        ball(A+('g_a_art3' if i%2 else clay),P(*tip),.034,seg=8,rings=5)
+        ball(A+brass,P(*tip),.014,seg=12,rings=6)
+        for j in range(8):
+            t = a+j*TAU/8
+            def petal(u,v):
+                r = .009+.043*u
+                w = .016*math.sin(math.pi*u)*v
+                return P(tip[0]+r*math.cos(t)-w*math.sin(t),tip[1]+r*math.sin(t)+w*math.cos(t),
+                         tip[2]+.021*u*u+.005*v*v+.006*u*math.cos(t*3))
+            for k in range(5):
+                for v in (-1,0):
+                    quad2(A+('g_a_art3' if i%2 else clay),petal(k/5,v),petal((k+1)/5,v),
+                          petal((k+1)/5,v+1),petal(k/5,v+1))
 
     # Floating brass dining chandelier with opal globes.
     for x in (6.3,7.2):
@@ -135,7 +171,7 @@ def furnish(A, P, fb, soft, desk, door, width):
     for i in range(5):
         x,y = 6.15+i*.3,4.35+(-1)**i*.14
         rod(brass,(x,4.35,2.19),(x,y,2.19),.014)
-        ball(A+'g_a_lampw',P(x,y,2.19),.102,seg=12,rings=7)
+        ball(A+'g_a_lampw',P(x,y,2.19),.102,seg=24,rings=14)
     LAMPS_IN.append(P(6.75,4.35,2.03)+(.69,'spot 0 -1 0 32 67'))
 
     # A walnut media wall and matching headboard surround. Leave the art
@@ -175,11 +211,6 @@ def furnish(A, P, fb, soft, desk, door, width):
         rod(ink,(x-.025,y,.041),(x+.025,y,.041),.038)
     soft('g_t_leather',(5.18,cy-.232,.44),(5.67,cy+.232,.514))
     soft('g_t_leather',(5.19,cy-.26,.49),(5.66,cy-.166,.965),lean=(0,-.045))
-    for i in range(5):
-        for j in range(12):
-            x,y = 5.22+j*.03, desk+.353+i*.031
-            fb(ink,(x,y,.775),(x+.026,y+.024,.778))
-    fb(ink,(5.335,desk+.262,.775),(5.465,desk+.342,.776))
     cup(5.83,desk+.186,.76,clay)
     for i,g in enumerate((teal,ink,clay)):
         z = .76+i*.038

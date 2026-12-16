@@ -83,20 +83,27 @@ bool AnimationSet::load(const char* path, std::string* why, const char* motion_p
     // Append only, preserving every motion database index. A missing, stale
     // or incompatible player pack must never prevent the base rig loading.
     const size_t base = asset.clips.size();
-    if (motion_pack) {
+    auto append_pack = [&](const char* file, const char* first, const char* second, bool player_pack) {
         AnimAsset pack;
-        if (pack.load(motion_pack) && pack.skeleton.rig_id() == asset.skeleton.rig_id() &&
+        if (pack.load(file) && pack.skeleton.rig_id() == asset.skeleton.rig_id() &&
             pack.runtime_format == asset.runtime_format && pack.motion_blob.empty()) {
             for (size_t i = 0; i < pack.clips.size(); ++i) {
                 const auto& c = pack.clips[i];
-                bool allowed = c.name == "kimodo_aim_walk" || c.name == "kimodo_aim_run";
-                for (const char* name : traversal_names) if (*name && c.name == name) allowed = true;
+                bool allowed = c.name == first || c.name == second;
+                if (player_pack)
+                    for (const char* name : traversal_names) if (*name && c.name == name) allowed = true;
                 if (!allowed ||
                     !(c.duration > .5f && c.duration < 10.f) || asset.find_clip(c.name) >= 0) continue;
                 asset.clips.push_back(c);
                 asset.clip_blobs.push_back(std::move(pack.clip_blobs[i]));
             }
         }
+    };
+    if (motion_pack) {
+        append_pack(motion_pack, "kimodo_aim_walk", "kimodo_aim_run", true);
+        std::string folder(motion_pack);
+        folder.resize(folder.find_last_of("/\\") + 1);
+        append_pack((folder + "escort.qanim").c_str(), "kimodo_guard_left", "kimodo_guard_right", false);
     }
     if (asset.clips.size() == base || !init(asset, nullptr)) {
         asset.clips.resize(base);

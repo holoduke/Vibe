@@ -216,7 +216,7 @@ The owner wanted more points across the front and rear faces so a corner cannot 
 
 ### Rear impacts and progressive tail crush (2026-12-15)
 
-The [two-car review](../vehicle_crash_review.md) covers the current solo collision path. One eligible parked or traffic vehicle gets a second cage before impact. Its original proxy stays excluded through contact and until the original envelopes separate. Additional partners and multiplayer use the older path. See the [vehicle soft-body plan](../vehicle_soft_body_plan.md) for further work.
+The [two-car review](../vehicle_crash_review.md) covers the current solo collision path. Up to three eligible parked or traffic vehicles join the driver's simulation before direct or secondary impacts. Its original proxy stays excluded through contact and until the original envelopes separate. Vehicles beyond this limit and multiplayer use the older path. See the [vehicle soft-body plan](../vehicle_soft_body_plan.md) for further work.
 
 - `jeep.cpp cars_collide` checks the separating axis of the two car outlines before contact. Both handovers to the cage use `crumple::kDynamicClosing` (1.1 m/s). Small increases in drawn crush accumulate until they exceed 1 mm.
 - `cage_car.cpp` uses each car's own axes to distinguish the nose, tail and side. The rear rails have 76% of the nose stiffness, a gameplay tuning shared with `car_crash.h`. A nose meeting a tail at similar heights loads the rails horizontally during compression. The contact height and lateral offset still produce pitch and yaw. During these rear impacts the hard contact separates the full overlap but only applies an impulse for inward relative motion. Applying this last change to every impact shortened the 90 km/h head-on pulse to 75 ms, so it is limited to rear impacts.
@@ -280,6 +280,11 @@ The owner: "make signs destructible. with car or shooting. some for little poles
   its record when it was reported (`tow_yard_note`) and stands it in a free bay of the yard once nobody is within
   120 m of the yard to see it appear (`tow_yard_forget`, `Yard::unseen`, one a second in `tow_yard_scan`).
   Not changed: a car that is only STUCK (not yet a wreck) and unseen is still taken off the road after 40 s.
+- **Blocked NPC trucks have a five-minute fallback** (`npc/truck_recovery.h`, tests `[tow]`).
+  A stopped traffic truck that becomes a wreck in its lane gets credit for time already spent stuck.
+  Quarry tippers can return through the guarded yard entrance while a player watches. Roadworks tippers
+  and tow trucks retry their depot bay if occupied. Two metres of progress resets their trip clock.
+  Loading, active repairs, ordinary service stops and player-controlled trucks are outside this rule.
 - **The truck brings the wreck to the yard** (`npc/works.h TowPhase::Yard, Set`; `Works::set_tow_yard`,
   `set_tow_bays`; `places/tow_yard.cpp tow_yard_feed`, `tow_yard_set`; tests `[works][tow]`). With the wreck on its
   bed it drives by road to the yard's drive and 12 m past it, BACKS down the drive through the gate and stands inside,

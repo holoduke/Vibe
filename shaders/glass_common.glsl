@@ -141,25 +141,19 @@ vec3 glass_ssr(vec3 P, vec3 R, mat4 vp) {
     return vec3(0.0);
 }
 
-// A room seen in its own window (the eye indoors): what is behind the eye is not on the screen,
-// but a room is much the same all round - its own picture turned about the middle of the screen,
-// softened. Dark outside, this is what the glass shows (as in life, a window at night is a
-// mirror of the room); by day the bright view through it outshines it.
-vec3 glass_room(vec2 uv) {
-    vec2 m = vec2(1.0 - uv.x, uv.y);
-    vec3 a = vec3(0.0);
-    a += textureLod(u_scene_copy, clamp(m, vec2(0.001), vec2(0.999)), 0.0).rgb * 0.36;
-    a += textureLod(u_scene_copy, clamp(m + vec2( 0.035, 0.0), vec2(0.001), vec2(0.999)), 0.0).rgb * 0.16;
-    a += textureLod(u_scene_copy, clamp(m + vec2(-0.035, 0.0), vec2(0.001), vec2(0.999)), 0.0).rgb * 0.16;
-    a += textureLod(u_scene_copy, clamp(m + vec2(0.0,  0.05), vec2(0.001), vec2(0.999)), 0.0).rgb * 0.16;
-    a += textureLod(u_scene_copy, clamp(m + vec2(0.0, -0.05), vec2(0.001), vec2(0.999)), 0.0).rgb * 0.16;
-    return a * 0.9;
+// Outside the screen there is no image of the room behind the viewer.
+// Use diffuse room light by reflection direction. Mirroring the framebuffer
+// about its centre made highlights travel twice as fast as the camera.
+vec3 glass_room(vec3 R) {
+    float ceiling = smoothstep(-0.4, 0.8, R.y);
+    vec3 fill = mix(vec3(0.048, 0.039, 0.032), vec3(0.18, 0.155, 0.125), ceiling);
+    return fill + scene.ambient.rgb * (0.32 + 0.28 * ceiling);
 }
 
 // What the pane mirrors: the scene on the screen where the mirrored ray finds it, else the
 // room (eye indoors: `indoor` 1) or the sky and the ground (outdoors), and - outdoors - the sun.
 // (scene.lp_params: this frame's projection, filled every frame by light_port.cpp.)
-vec3 glass_reflection(vec3 P, vec3 R, mat4 vp, vec2 uv, float indoor) {
+vec3 glass_reflection(vec3 P, vec3 R, mat4 vp, float indoor) {
     vec3 hit = glass_ssr(P, R, vp);
     // A PICTURE ENLARGED IS NO MIRROR IMAGE (2026-12-10, the mall's vault: blocky patches in every pane). A pane
     // overhead mirrors the floor far down the hall, which the screen holds at a grazing angle - a row or two of
@@ -168,8 +162,13 @@ vec3 glass_reflection(vec3 P, vec3 R, mat4 vp, vec2 uv, float indoor) {
     // blocks of the fallback. Where a pane's pixel takes less than about half a pixel's step on the screen the
     // screen has not got what the pane would show: the fallback (the room, the sky) takes over, evenly.
     vec2 hpx = hit.xy * vec2(textureSize(u_scene_copy, 0));
-    float hstep = min(length(dFdx(hpx)), length(dFdy(hpx)));
-    vec4 ssr = vec4(textureLod(u_scene_copy, hit.xy, 0.0).rgb, hit.z * smoothstep(0.2, 0.6, hstep));
-    vec3 fall = mix(glass_mirror(R) + glass_glint(R, 900.0, 60.0, 24.0, 0.12), glass_room(uv), clamp(indoor, 0.0, 1.0));
+    // The short axis may be diagonal. The area divided by the longer
+    // column also catches two parallel gradients along a depth edge.
+    vec2 dx = dFdx(hpx), dy = dFdy(hpx);
+    float span = max(length(dx), length(dy));
+    float hstep = abs(dx.x * dy.y - dy.x * dx.y) / max(span, 1e-5);
+    float confidence = smoothstep(0.32, 0.78, hstep) * (1.0 - smoothstep(3.0, 9.0, span));
+    vec4 ssr = vec4(textureLod(u_scene_copy, hit.xy, 0.0).rgb, hit.z * confidence);
+    vec3 fall = mix(glass_mirror(R) + glass_glint(R, 900.0, 60.0, 24.0, 0.12), glass_room(R), clamp(indoor, 0.0, 1.0));
     return mix(fall, ssr.rgb, ssr.a);
 }

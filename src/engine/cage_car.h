@@ -206,6 +206,10 @@ public:
     };
     // Both cars advance exactly once. The worlds must exclude the partner's rigid proxy.
     PairStats step_pair(float dt, World& world, Car& partner, World& partner_world);
+    // Each chassis advances once per substep, even with multiple contacts.
+    static constexpr size_t kMaxGroup = 4;
+    struct GroupStats { PairStats edge[kMaxGroup][kMaxGroup]{}; }; // i < j, normal from i to j
+    static GroupStats step_group(float dt, Car* const* cars, World* const* worlds, size_t count);
     void start_motion(glm::vec3 velocity, float yaw_rate);
 
     // the rigid frame (the body's origin: on the ground under mid-wheelbase, as built)
@@ -224,6 +228,8 @@ public:
     float stability_now() const { return stab_now_; }
     float steer() const { return steer_; }
     float rpm() const { return rpm_; }
+    float clutch() const { return clutch_; }
+    float shaft_load() const { return shaft_load_; }
     int   gear() const { return gear_; }
     bool  shifting() const { return shift_t_ >= 0.0f; }      // a change of gear under way (the clutch out or coming in: engine/traction.h)
     bool  asleep() const { return asleep_; }
@@ -355,6 +361,7 @@ private:
     float hold_[4] = { 1, 1, 1, 1 }, stab_now_ = 0.0f;
     float abs_[4] = { 1, 1, 1, 1 };                         // ABS: the share of each wheel's brake let through
     float hand_max_ = 1e9f;                                 // the most torque the handbrake puts on a rear wheel (init: from what locks it)
+    float clutch_ = 1, shaft_load_ = 0;
     bool  declutched_ = false;                              // the handbrake has the clutch out (substep)
     std::vector<OutlinePoint> outline_;                     // the round outline (outline(P_.nodes); empty: VIBE_OLD_OUTLINE)
     // the driver and the drivetrain

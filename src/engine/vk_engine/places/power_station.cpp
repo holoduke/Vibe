@@ -221,8 +221,12 @@ void VulkanEngine::power_fx(glm::vec3 eye, float night, float now, float px_ang,
             // further from the next than half its own radius (it rises slowly at the mouth, where it is small, and
             // faster as it widens) -, each is soft to its rim (fx_volume.frag kind 3) and they thin out toward the top.
             const float rise = 440.0f * (0.45f * u + 0.55f * u * u);      // (a column 440 m high on a calm day: it stands over the hills between it and the airfield)
-            const float r = T.r * (1.3f + 2.7f * u) * (0.94f + 0.12f * glm::fract(float(k) * 0.618f + float(ti) * 0.31f));
-            const glm::vec3 c = T.foot + glm::vec3(0.0f, T.h - 14.0f + rise, 0.0f) + wind * (200.0f * u * u + 20.0f * u);
+            // Confine the base of the column to the mouth. The plume can
+            // widen and drift only once its lower edge clears the rim.
+            const float free = glm::smoothstep(0.35f * T.r, 2.4f * T.r, rise);
+            const float width = glm::mix(0.72f, 1.3f + 2.7f * u, free);
+            const float r = T.r * width * (0.94f + 0.12f * glm::fract(float(k) * 0.618f + float(ti) * 0.31f));
+            const glm::vec3 c = T.foot + glm::vec3(0.0f, T.h + rise, 0.0f) + wind * (free * (200.0f * u * u + 20.0f * u));
             const float fade = glm::smoothstep(0.0f, 0.03f, u) * (1.0f - glm::smoothstep(0.6f, 1.0f, u));
             const float seed = 11.0f + 7.3f * float(ti) + 3.1f * float((int(std::floor(now / kLife + float(k) / float(kPuffs) + 0.37f * float(ti))) * 7 + k * 13) % 97);
             (void)age;

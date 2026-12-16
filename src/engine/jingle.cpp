@@ -1,6 +1,7 @@
 // The signature tune's playing side (rules and what it is: jingle.h). Each jingle is a stream of AudioEngine::music_*
 // - read and decoded on the sound engine's own threads, so a loading hitch on the main thread does not cut it.
 #include "engine/jingle.h"
+#include "engine/first_run.h"
 
 #include "engine/audio.h"
 #include "engine/log.h"
@@ -42,7 +43,7 @@ void begin(AudioEngine& audio, bool player_launch) {
         return;
     }
     log::infof("[jingle] set %d of %d for this session", g_s.set + 1, sets);
-    if (g_s.start()) play(audio, Kind::Start);
+    if (g_s.start() && !first_run::title) play(audio, Kind::Start);
 }
 
 void busted(float back_after_s) { if (g_s.busted(back_after_s)) g_want_busted = true; }

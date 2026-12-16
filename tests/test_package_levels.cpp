@@ -664,7 +664,7 @@ TEST_CASE("package side files: every place has the doors, people, shelves and li
         REQUIRE(place_package::make_record(dir, rec, &err));
         REQUIRE(rec.doors);
     }
-    REQUIRE(with_doors == 11);      // (2026-12-13, later: the control house is a package of its own - eleven)
+    REQUIRE(with_doors == 12);      // Includes the BigBarn shutter at Kestrel Court.
     // ... and no constant stands in for the level: a place it does not have is (0, 0, 0), "not there".
     REQUIRE(R.origin("nowhere") == glm::vec3(0.0f));
     REQUIRE(R.origin("service_station") == R.find("service_station")->at);
@@ -854,19 +854,19 @@ TEST_CASE("places from code: the race track's package holds what the code made; 
 
 // THE CASTLE'S SURROUNDINGS (2026-12-13, batch 4, agent "pkg4"; docs/ARCHITECTURE.md "Step R"): the stone bridge is the
 // package castle_grounds, the seven outpost towers castle_outpost_1 .. 7 - written by vibe_placeauthor from the game's home
-// ground. The lamp posts, the gravestones and the anti-aircraft vehicles stay behaviour, fed from the package's marks in
+// ground. The lamp posts, the gravestones stay behaviour, fed from the package's marks in
 // the order the code made them (a crater collapses a post or a stone: Level::Loose). Counted in the code on the day of
 // the move (and seen in a game of that day: VIBE_DUMP_SOLIDS, before against after): 13 lamp posts (the castle's 4, the
 // bridge's 2, the road's 6, the chapel's), 26 gravestones, 1593 bridge colliders, 5 vehicles (3 guns, 2 launchers); 8
 // colliders a tower.
-TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, graveyard, towers, the anti-aircraft marks", "[package][pkgcode][castle]") {
+TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, graveyard, towers and a wreck", "[package][pkgcode][castle]") {
     const std::string dir = VIBE_SOURCE_DIR "/assets/places/castle_grounds";
     place_package::Package p;
     std::string err;
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
     REQUIRE(!p.lamps_code);      // (no `light` lines: the game builds the lamp posts, their lanterns with them)
     struct Row { const char* word; int n; };
-    for (const Row& r : { Row{ "box", 1593 }, Row{ "light", 0 }, Row{ "lamp_post", 13 }, Row{ "grave", 26 }, Row{ "stone_bridge", 1 }, Row{ "aa", 5 } }) {
+    for (const Row& r : { Row{ "box", 1593 }, Row{ "light", 0 }, Row{ "lamp_post", 13 }, Row{ "grave", 26 }, Row{ "stone_bridge", 1 }, Row{ "aa", 0 } }) {
         INFO(r.word);
         REQUIRE(lines_of(dir + "/grounds.col", r.word) == r.n);
     }
@@ -876,19 +876,14 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
     REQUIRE(pl->at == glm::vec3(0.0f, 22.0f, 0.0f));      // (the castle's middle on the plateau: hp.plateau_height)
     std::ifstream in(dir + "/grounds.col");
     std::string line;
-    int guns = 0, launchers = 0, lamps = 0;
+    int lamps = 0;
     while (std::getline(in, line)) {
-        glm::vec3 a(0.0f), b(0.0f); float w = 0.0f, by = 0.0f, ty = 0.0f, gp = 0.0f, cd = 0.0f, rs = 0.0f; int kind = -1;
+        glm::vec3 a(0.0f), b(0.0f); float w = 0.0f; int kind = -1;
         if (std::sscanf(line.c_str(), "stone_bridge %f %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z, &w) == 7) {
             // the deck from the castle road's end across the river, 73 m on the line the player gave (world.cpp, as it was)
             REQUIRE(std::abs(glm::distance(glm::vec2(a.x, a.z), glm::vec2(b.x, b.z)) - 73.0f) < 0.01f);
             REQUIRE(w == 4.6f);      // (twice the castle road's half width: road.h)
             REQUIRE(pl->at.y + a.y > 30.0f); REQUIRE(pl->at.y + b.y > 30.0f);      // (high over the river: water 20.9 m)
-        } else if (std::sscanf(line.c_str(), "aa %d %f %f %f %f %f %f %f %f", &kind, &a.x, &a.y, &a.z, &by, &ty, &gp, &cd, &rs) == 9) {
-            REQUIRE((kind == 0 || kind == 1));
-            (kind == 1 ? launchers : guns) += 1;
-            REQUIRE(std::hypot(a.x, a.z) < 220.0f);      // (round the castle: the meadow ring, the verge, the launchers' 110 .. 210 m)
-            REQUIRE(gp == (kind == 1 ? 0.12f : 0.3f));
         } else if (unsigned seed = 0; std::sscanf(line.c_str(), "lamp_post %f %f %f %f %f %u %d", &a.x, &a.y, &a.z, &b.x, &b.z, &seed, &kind) == 7) {
             REQUIRE(std::abs(std::hypot(b.x, b.z) - 1.0f) < 1e-3f);      // (the arm: a unit direction)
             REQUIRE((kind == 0 || kind == 1));                            // (snap)
@@ -896,7 +891,12 @@ TEST_CASE("places from code: the castle's surroundings - lanterns, bridge, grave
             REQUIRE(std::hypot(a.x, a.z) < 400.0f);
         }
     }
-    REQUIRE(guns == 3); REQUIRE(launchers == 2); REQUIRE(lamps == 13);
+    REQUIRE(lamps == 13);
+    REQUIRE(lines_of(dir + "/rusted_coupe.col", "box") == 2);
+    REQUIRE(lines_of(dir + "/rusted_coupe.mesh", "mesh") == 8);
+    const std::string apron = VIBE_SOURCE_DIR "/assets/places/airfield";
+    REQUIRE(lines_of(apron + "/motor_pool.col", "box") == 10);
+    REQUIRE(lines_of(apron + "/motor_pool.mesh", "mesh") == 14);
     // the towers: seven, each its own package, on the foothills 210 .. 560 m out and at least 150 m apart (the placement's rules)
     std::vector<glm::vec3> towers;
     for (int k = 1; k <= 7; ++k) {

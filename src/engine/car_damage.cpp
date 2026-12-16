@@ -321,9 +321,17 @@ Bind bind_vertex(const Cage& c, const std::vector<Frame>& rf, glm::vec3 p) {
 bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip) {
     if (impulse <= 3.0f || glm::dot(inward,inward)<1e-6f) return false;
     const float load = std::clamp((impulse-3.0f)/85.0f,0.0f,1.0f);
-    const float radius = 0.18f+0.32f*std::sqrt(load);
+    // The cage carries structural crush. On long bodies the skin between
+    // widely spaced uprights can still buckle even when the rails hold.
+    float panel=0;
+    const auto& cage=state.cage;
+    if (cage.valid() && cage.stations>=2 && std::abs(glm::normalize(inward).x)>0.8f) {
+        const float span=std::abs(cage.rest.back().z-cage.rest.front().z)/float(cage.stations-1);
+        panel=glm::smoothstep(0.8f,1.65f,span);
+    }
+    const float radius = 0.18f+(0.32f+0.26f*panel)*std::sqrt(load);
     const float paint = std::clamp(0.8f*load+0.07f*slip,0.0f,1.0f);
-    const float fold = 0.028f*load*load;
+    const float fold = (0.028f+0.052f*panel)*load*load;
     Mark* mark = nullptr;
     for (auto& m : state.marks)
         if (glm::distance(m.p,point)<0.65f*std::max(radius,m.r)) { mark=&m; break; }
@@ -590,7 +598,11 @@ void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
         for (const auto& beam:c.beams) {
             if (beam.rest>=beam.rest0 || beam.rest0<0.01f) continue;
             const auto a=c.rest[beam.a], b=c.rest[beam.b];
-            const float distance=std::min(glm::distance(m.p,a),glm::distance(m.p,b));
+            // A strike between pillars loads the span even when neither
+            // endpoint is inside the dent. Use rest coordinates throughout.
+            const auto span=b-a;
+            const float t=std::clamp(glm::dot(m.p-a,span)/std::max(glm::dot(span,span),1e-8f),0.0f,1.0f);
+            const float distance=glm::distance(m.p,a+span*t);
             const float reach=std::max(0.65f,m.r+0.35f);
             if (distance>=reach) continue;
             const float along=std::abs(glm::dot(b-a,m.dir))/beam.rest0;

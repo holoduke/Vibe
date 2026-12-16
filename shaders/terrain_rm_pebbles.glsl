@@ -374,6 +374,14 @@ float foot_prints(vec2 p) {
     return d;
 }
 
+// Quartz grain at three scales. Each band fades before it becomes subpixel.
+vec3 sand_grain_normal(vec2 wp, float t) {
+    if (t >= 14.0) return vec3(0.0);
+    return vec3(tile_noise2(wp, 70.0, vec2(0.0)) - 0.5, 0.0, tile_noise2(wp, 70.0, vec2(17.0)) - 0.5) * 0.20 * (1.0 - smoothstep(3.0, 14.0, t))
+         + vec3(tile_noise2(wp, 70.0 * 3.7, vec2(5.0)) - 0.5, 0.0, tile_noise2(wp, 70.0 * 3.7, vec2(29.0)) - 0.5) * 0.22 * (1.0 - smoothstep(1.2, 6.0, t))
+         + vec3(tile_noise2(wp, 70.0 * 11.0, vec2(9.0)) - 0.5, 0.0, tile_noise2(wp, 70.0 * 11.0, vec2(41.0)) - 0.5) * 0.18 * (1.0 - smoothstep(0.5, 2.5, t));
+}
+
 // Blown sand on the road: it lies here and there in drifts a few cm thick on the paving - a
 // layer of its own in the marched height (like the snow), so it has an outline, buries the
 // cobbles and takes footprints. 0..1 where it lies; none under snow.

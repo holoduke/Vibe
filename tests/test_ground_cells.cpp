@@ -1,5 +1,6 @@
 // The open ground's outcrops on the CPU (engine/ground_cells.h, the twin of shaders/ground_relief_cells.glsl).
 #include "engine/ground_cells.h"
+#include "engine/terrain.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -66,4 +67,20 @@ TEST_CASE("ground cells: a point finds its cell's outcrop", "[ground_cells]") {
             REQUIRE(P.r == Catch::Approx(O.r));
             REQUIRE(P.cx == Catch::Approx(O.cx));
         }
+}
+
+TEST_CASE("near soil lift stays within the scatter placement budget", "[ground_cells][terrain]") {
+    float peak = 0.0f;
+    for (int i = 0; i < 2048; ++i) {
+        const float x = 172.0f + i * 0.117f;
+        const float z = 673.0f + i * 0.231f;
+        const float dry = vibe::raymarch_ground_relief(x, z, 42.f, 20.f);
+        const float sand = vibe::raymarch_ground_relief(x, z, 20.2f, 20.f);
+        REQUIRE(dry >= 0.f);
+        REQUIRE(dry <= 0.06001f);
+        REQUIRE(sand >= dry);
+        REQUIRE(sand <= dry + 0.03001f);
+        peak = std::max(peak, dry);
+    }
+    REQUIRE(peak > 0.05f);
 }

@@ -2076,7 +2076,7 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
     //  MetaHuman when the cast has somebody for them - mode 1 no longer half the civilians, office people and technicians; the
     //  paramedics, the workers and the police in UNIFORMS of the cast (engine/mh_people.h pick_uniform). The MakeHuman body stays
     //  the fallback: people_mh 0, no files, or nobody in the cast for a job.)
-    if (const int mode = g_mh_mode; mode > 0 && !general) {
+    if (const int mode = g_mh_mode; mode > 0) {
         const uint32_t lk = (person - 1u) & 0xFFu;
         const bool staff = d == npc::Dress::Beach && (lk & 0x80u) != 0, talker = staff && (lk & 0x08u) != 0;
         const uint32_t place = d == npc::Dress::Beach ? (staff ? mhp::kBeachStaff : mhp::kBeach)
@@ -2150,6 +2150,20 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
                 else { L.outfit = L.female ? kOutfitKit : kOutfitFatigues; L.gear = 0; }
             }
         }
+        // Cast by export name so reordered cast manifests keep the same faces.
+        const bool escort = (dress & kDressEscort) != 0;
+        if (general || escort) {
+            const char* role = general ? "dominic" : lk == 1 ? "cole" : "brandt";
+            if (general) k = -1; // Keep the tailored fallback if the export is absent.
+            for (int i = 0; i < kMhIds; ++i) {
+                if (!g_mh_live[i] || g_mh_names[i] != role) continue;
+                k = i;
+                L.female = g_mh_cast[i].female;
+                wear = -1;
+                job_outfit = -1;
+                break;
+            }
+        }
         // VIBE_MH_ID=<identity>: every MetaHuman person is that one of the cast (the cast sheet's pictures)
         static const int kOnly = std::getenv("VIBE_MH_ID") ? std::atoi(std::getenv("VIBE_MH_ID")) : -1;
         if (k >= 0 && kOnly >= 0 && kOnly < kMhIds && g_mh_live[kOnly]) { k = kOnly; L.female = g_mh_cast[k].female; if (wear >= 0 && g_mh_wear.rows[size_t(wear)].id != k) wear = -1; }
@@ -2167,6 +2181,7 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
             int oi = mhp::pick_outfit(fits, ((person * 0x85EBCA6Bu) ^ (uint32_t(k) * 0xC2B2AE35u)) >> 9, scene);
             if (wear >= 0) oi = g_mh_wear.rows[size_t(wear)].outfit;      // (THE DRESS RULES: the row's)
             if (job_outfit > 0) oi = job_outfit;
+            if (general || escort) oi = 0;
             if (kFit >= 0 && kFit <= int(fits.more.size()) && (kFit == 0 || fits.more[size_t(kFit) - 1].weight > 0.0f)) oi = kFit;
             if (wear >= 0 && oi != g_mh_wear.rows[size_t(wear)].outfit) wear = -1;      // (VIBE_MH_OUTFIT took another)
             L.outfit = mh_outfit_slot(oi);
@@ -2204,6 +2219,11 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
                 const mhp::Wear& wr = g_mh_wear.rows[size_t(wear)];
                 for (int s = 0; s < 3; ++s) if (wr.has_tint[s]) { glm::vec4& row = L.row[s == 0 ? 3 : s == 1 ? 4 : 2]; row = glm::vec4(wr.tint[s] * v.range(0.95f, 1.05f), row.w); }
                 if (wr.bands) L.row[3].w = wr.bands == 1 ? -1.0f : -2.0f;
+            }
+            if (general) {
+                L.row[2] = glm::vec4(.036f, .053f, .085f, 0.f);
+                L.row[3] = glm::vec4(.85f, .82f, .75f, 0.f);
+                L.row[4] = glm::vec4(glm::vec3(L.row[2]), -5.f); // General, including fixed-colour cloth
             }
         }
     }

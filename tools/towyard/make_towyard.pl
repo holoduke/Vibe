@@ -110,7 +110,8 @@ for my $i (0 .. 3) {
     my $z = -9.6 + 3.2 * $i;
     push @paint, sprintf("line %.2f %.3f %.2f  %.2f %.3f %.2f  0.12 white", -13.5, $FY, $z, -8.2, $FY, $z);
 }
-my @truck = (-2.5, $FY, -9.4, 1.5708);      # (facing east, toward the gate)
+# Leave room for the flatbed behind the chassis origin and keep the cab west of the gate.
+my @truck = (-0.5, $FY, -9.4, 1.5708);      # (facing east, toward the gate)
 # painted bay lines along the south fence, each bay its number at its open end (read by who drives in, facing south)
 my @bays;
 for my $i (0 .. 7) {
@@ -123,9 +124,11 @@ for my $i (0 .. 8) {
 }
 for my $i (0 .. 7) { push @paint, sprintf("text %.2f %.3f %.2f  3.14159 1.1 white \"%d\"", -11.2 + 3.2 * $i, $FY, 5.4, $i + 1); }
 # the recovery truck's place: a yellow box with TOW in it; the gate's way in kept clear (yellow hatching) and an arrow in
-my ($TX, $TZ) = (-2.5, -9.4);
-push @paint, sprintf("polyline 0.12 yellow n 5  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f", $TX - 3.6, $FY, $TZ - 1.6, $TX + 3.6, $FY, $TZ - 1.6, $TX + 3.6, $FY, $TZ + 1.6, $TX - 3.6, $FY, $TZ + 1.6, $TX - 3.6, $FY, $TZ - 1.6);
-push @paint, sprintf("text %.2f %.3f %.2f  1.5708 1.2 yellow \"TOW\"", $TX - 2.6, $FY, $TZ);
+my ($TX, $TZ) = @truck[0,2];
+my $rear = $TX - 6.4;
+die 'Tow bay overlaps parked cars or gate' if $rear < -7.7 || $TX + 3.6 >= $GATE0;
+push @paint, sprintf("polyline 0.12 yellow n 5  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f", $rear, $FY, $TZ - 1.6, $TX + 3.6, $FY, $TZ - 1.6, $TX + 3.6, $FY, $TZ + 1.6, $rear, $FY, $TZ + 1.6, $rear, $FY, $TZ - 1.6);
+push @paint, sprintf("text %.2f %.3f %.2f  1.5708 1.2 yellow \"TOW\"", $rear + 1.0, $FY, $TZ);
 push @paint, sprintf("hatch 0.25 0.9 45 yellow wear 0.3 n 4  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f  %.2f %.3f %.2f", $GATE0 + 0.5, $FY, -$HZ + 0.4, $GATE1 - 0.5, $FY, -$HZ + 0.4, $GATE1 - 0.5, $FY, -$HZ + 2.6, $GATE0 + 0.5, $FY, -$HZ + 2.6);
 push @paint, sprintf("arrow %.2f %.3f %.2f  3.14159 ahead 3.0 white", 0.5 * ($GATE0 + $GATE1), $FY, -$HZ + 5.0);
 

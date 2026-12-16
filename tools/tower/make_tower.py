@@ -187,12 +187,12 @@ def podium():
         p0, n0 = A[i]; p1, n1 = B[i]; q0 = A[j][0]; q1 = B[j][0]
         side, k = i // 16, i % 16
         corner = k >= 12
-        door = (side == 0 and k in (5, 6))                 # the two middle bays of the east side
+        door = (side == 0 and k in (5, 6)) or (side == 3 and k in (6, 7, 8))                 # the two middle bays of the east side
         west = side == 2
         # a bronze fin on every post, 60 cm proud, full height
         t0 = Vector((-n0.y, n0.x, 0.0))
         for (da, wa, db, wb) in ((0.0, -0.09, 0.50, -0.09), (0.50, -0.09, 0.60, -0.03), (0.60, -0.03, 0.60, 0.03), (0.60, 0.03, 0.50, 0.09), (0.50, 0.09, 0.0, 0.09)):
-            f0 = p0 + Vector((0, 0, 3.6)) if (side == 0 and k == 6) else p0       # (the post in the middle of the doorway: its fin starts over the portal - it stood in the way in)
+            f0 = p0 + Vector((0, 0, 3.6)) if (side == 0 and k == 6) or (side == 3 and k in (7,8)) else p0       # (the post in the middle of the doorway: its fin starts over the portal - it stood in the way in)
             quad('g_t_frame', f0 + n0 * db + t0 * wb, f0 + n0 * da + t0 * wa, p1 + n0 * da + t0 * wa, p1 + n0 * db + t0 * wb)
         # the stone band under the first floor of glass
         quad('g_t_stone', band0[i][0], band0[j][0], band1[j][0], band1[i][0])
@@ -275,11 +275,13 @@ def podium():
         box('g_lcd', (dx + 0.245, y - 0.26, 1.20), (dx + 0.25, y + 0.26, 1.50))
     # four columns: stone on a brass foot, a brass collar under the ceiling
     for (cx, cy) in ((TX + 6.0, -11.0), (TX + 6.0, 11.0), (TX + 16.0, -11.0), (TX + 16.0, 11.0)):
-        box('g_t_stone', (cx - 0.7, cy - 0.7, FL + 0.3), (cx + 0.7, cy + 0.7, CEIL - 0.3), col=True)
+        # The north piers bear on the dining gallery's transfer beams.
+        top = FL + 5.94 if cy > 0 else CEIL
+        box('g_t_stone', (cx - 0.7, cy - 0.7, FL + 0.3), (cx + 0.7, cy + 0.7, top - 0.3), col=True)
         box('g_t_brass', (cx - 0.76, cy - 0.76, FL), (cx + 0.76, cy + 0.76, FL + 0.3))
-        box('g_t_brass', (cx - 0.76, cy - 0.76, CEIL - 0.3), (cx + 0.76, cy + 0.76, CEIL))
+        box('g_t_brass', (cx - 0.76, cy - 0.76, top - 0.3), (cx + 0.76, cy + 0.76, top))
     # three ring chandeliers: brass hoops with a lit inner face, on rods
-    for (cx, cy, r, z) in ((TX + 11.0, 0.0, 3.2, 6.6), (TX + 11.0, -13.5, 2.2, 7.4), (TX + 11.0, 13.5, 2.2, 7.4)):
+    for (cx, cy, r, z) in ((TX + 11.0, 0.0, 3.2, 6.6), (TX + 11.0, -13.5, 2.2, 7.4)):
         n = 40
         for k in range(n):
             a0, a1 = TAU * k / n, TAU * (k + 1) / n
@@ -292,8 +294,8 @@ def podium():
             a = TAU * (k + 0.5) / 4
             cyl('g_t_brass', (cx + r * math.cos(a), cy + r * math.sin(a), z + 0.22), (cx + 0.3 * math.cos(a), cy + 0.3 * math.sin(a), CEIL), 0.015, 6)
         LIGHTS.append((cx, cy, z - 0.4))
-    # two lounges: a rug, two sofas face to face, armchairs, a low stone table, planters
-    for sy in (-1.0, 1.0):
+    # The north lounge is inside the restaurant. Retain the south seating.
+    for sy in (-1.0,):
         cy = sy * 13.5; cx = TX + 13.0
         box('g_t_rug', (cx - 4.2, cy - 3.2, FL), (cx + 4.2, cy + 3.2, FL + 0.012))
         for sx in (-1.0, 1.0):
@@ -355,31 +357,27 @@ def site():
     PADS.append((CPX0, CPY0, CPX1, CPY1, ASPH, ASPH))
     for (a, b) in (((CPX0, CPY0 - 0.3), (CPX1, CPY0)), ((CPX0, CPY1), (CPX1, CPY1 + 0.3)), ((CPX1, CPY0), (CPX1 + 0.3, -5.0)), ((CPX1, 5.0), (CPX1 + 0.3, CPY1))):
         box('g_kerb', (a[0], a[1], DEEP), (b[0], b[1], ASPH + 0.14), col=True)
-    bays = 0
+    parking_uv(G['g_asphalt'])
+    paint_atlas(os.path.join(OUT,'parking.png'))
+    bays = 6 * 2 * int((CPY1-CPY0-12.0)/2.5)
     for r in range(6):
-        xr = CPX0 + 9.5 + 15.5 * r                           # the row's spine
-        box('g_line', (xr - 0.06, CPY0 + 6.0, ASPH), (xr + 0.06, CPY1 - 6.0, ASPH + 0.05))
-        y = CPY0 + 6.0
-        while y <= CPY1 - 6.0 + 1e-3:
-            if abs(y) > 4.6 or True:
-                box('g_line', (xr - 5.0, y - 0.06, ASPH), (xr + 5.0, y + 0.06, ASPH + 0.05))
-            y += 2.5
-        bays += 2 * int((CPY1 - CPY0 - 12.0) / 2.5)
-        for y in (CPY0 + 12.0, 0.0, CPY1 - 12.0):
-            mast(xr, y)
-    # (the gate: the kerb is open for 10 m at the east edge; an arrow each way, a stop line)
-    box('g_line', (CPX1 - 1.2, -5.0, ASPH), (CPX1 - 0.9, 0.0, ASPH + 0.05))
-    text('g_line', 'IN', 1.6, (CPX1 - 6.0, 2.6, ASPH + 0.05), 'U', depth=0.004)
-    text('g_line', 'OUT', 1.6, (CPX1 - 6.0, -2.6, ASPH + 0.05), 'U', depth=0.004)
+        xr = CPX0 + 9.5 + 15.5*r
+        for y in (CPY0+12.,0.,CPY1-12.):
+            mast(xr,y)
     hotel()
     NOGRASS.append((PX0, PY0, PX1, PY1))
     print('TOWER car park:', bays, 'bays')
 
 
 exec(open(os.path.join(HERE, 'tower_inside.py'), encoding='utf-8').read())      # (the lifts, the apartment floor, the anchors)
+exec(open(os.path.join(HERE, 'parking.py'), encoding='utf-8').read())
 exec(open(os.path.join(HERE, 'hotel.py'), encoding='utf-8').read())
+exec(open(os.path.join(HERE, 'restaurant.py'), encoding='utf-8').read())
+exec(open(os.path.join(HERE, 'atrium.py'), encoding='utf-8').read())
 shaft()
 podium()
+atrium()
+restaurant()
 site()
 apartment_floor()
 tower_anchors()

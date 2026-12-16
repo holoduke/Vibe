@@ -65,6 +65,7 @@
 #include "engine/frustum.h"
 #include "engine/gltf_loader.h"
 #include "engine/loader.h"
+#include "engine/first_run.h"
 #include "engine/cpu_prof.h"
 #include "engine/thread_prio.h"
 #include "engine/log.h"
@@ -188,6 +189,14 @@ void VulkanEngine::init() {
         loader::pump();          // (the loading screen keeps moving between the steps)
     };
     log::info("VulkanEngine::init()");
+    const bool player_boot = Window::player_launch || std::getenv("VIBE_TEST_FIRST_RUN");
+    first_run::fresh = player_boot && first_run::missing(kSettingsPath);
+    first_run::story_pending = first_run::fresh && !std::getenv("VIBE_STORY");
+#ifdef _WIN32
+    first_run::title = player_boot && !std::getenv("VIBE_LOADER_VULKAN") &&
+        !first_run::missing("assets/loader/haasnoot.bin");
+#endif
+    if (first_run::fresh) log::info("[startup] fresh profile, using Gillis Haasnoot defaults");
     boot::mark("main");                   // (engine/boot_log.h: the start's timeline, seconds since the process was created)
     install_big_alloc_log();
     // VIBE_LOG_MEM=1: the process's memory after each start-up step ("[mem] init ...").
@@ -812,6 +821,13 @@ void VulkanEngine::run(const RunOptions& opts) {
         talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)
         { CPU_SCOPE("up-seat"); seat_input(in, frame_dt); }              // (player/seat.cpp: on a seat - the keys that get him up, the phases; the seat offered; the seats held for the players)
         custody_input(in, frame_dt);                                  // (people/custody_world.cpp: arrested - the keys are taken, the hands empty)
+        if (first_run::story_pending && state_ == State::Playing && !story_active()) {
+            first_run::story_pending = false;
+            if (!story_refusal()) {
+                save_settings(); // persist the ordinary starting state before the cinematic changes it
+                story_start("intro");
+            }
+        }
         story_input(in, frame_dt);                                    // (story/story.cpp: a story scene takes the keys - Esc / pad B skip it)
         { CPU_SCOPE("up-phys-stream"); phys_stream_tick(); }                // (world.cpp: the static world's cells where they are needed, before anything asks the physics)
         { CPU_SCOPE("up-jeep"); jeep_tick(in, frame_dt); }           // (jeep.cpp: the driver's controls, before the physics)

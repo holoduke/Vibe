@@ -25,6 +25,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/race_seat.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/ui/hud_style.h"
@@ -125,6 +126,7 @@ struct RaceCar {
 struct Pickup { int phase = 0; std::vector<glm::vec2> path; size_t seg = 0; glm::vec3 pos{0.0f}; float yaw = 0.0f, speed = 0.0f; int crew = -1, car = -1; float wait = 0.0f; glm::vec2 home{0.0f}; float home_yaw = 0.0f; };
 
 struct RaceGame {
+    bool start_requested = false;
     bool loaded = false, usable = false;
     std::vector<mg::Def> defs;
     mg::Def def;
@@ -384,7 +386,17 @@ bool VulkanEngine::race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 a
 
 // ---------------------------------------------------------------------------------------------------------------
 // AFTER THE PHYSICS: the game
+bool VulkanEngine::minigame_use() {
+    if (!g.usable || !jeep_ || jeep_->driving || jeep_ride_ >= 0 ||
+        g.M.phase != mg::Phase::Idle || g.M.must_leave ||
+        (net_ && !net_->players().empty()) || glm::distance(xz(player_.position), g.circle) >= g.def.radius) return false;
+    g.start_requested = true;
+    return true;
+}
+
 void VulkanEngine::minigame_tick(float dt) {
+    const bool request = g.start_requested;
+    g.start_requested = false;
     load_defs();
     if (!g.usable || !jeep_ || dt <= 0.0f || state_ != State::Playing) return;
     auto JS = [](const RaceCar& c) -> JeepState& { return *static_cast<JeepState*>(c.J); };
@@ -457,6 +469,7 @@ void VulkanEngine::minigame_tick(float dt) {
 
     // ---- the phases
     mg::In in;
+    in.start_pressed = request || test_mode() != nullptr;
     in.in_circle = on_foot && away < g.def.radius;
     in.nearby = away < 45.0f;
     in.ready = ready;
@@ -759,6 +772,11 @@ void VulkanEngine::minigame_tick(float dt) {
         // shoved cars do (jeep.cpp cars_collide); none across a jump (made, put back on the track).
         J.body_prev = c.jumped ? J.st.body : prev.body;
         jeep_place(J, c.jumped ? J.st : prev, dt);
+        // The player car goes through jeep_tick. Opponents have separate
+        // physics, so feed their actual wheel contacts to the same effects.
+        J.throttle_in=o.throttle;
+        if (!c.jumped && glm::distance(player_.position,glm::vec3(J.st.body[3]))<220.f)
+            jeep_marks(J,dt);
         if (log_on() && g.M.phase == mg::Phase::Running && g.race_t < 8.0f && frame_number_ % 30 == 0)
             say("  %s's car drawn moving %.2f m this frame at %.1f m/s (its step: %.2f m)", who_name(i), double(glm::distance(glm::vec3(J.st.body[3]), glm::vec3(J.body_prev[3]))), double(glm::length(J.st.velocity)), double(glm::length(J.st.velocity) * dt));
         c.jumped = false;
@@ -976,6 +994,11 @@ void VulkanEngine::minigame_views(std::vector<npc::View>& views) {
             const JeepState& J = JS(g.car[size_t(P.car)]);
             const glm::vec3 f = -glm::vec3(J.st.body[2]);
             v.hidden = false; v.pose = npc::Pose::Sit; v.speed = 0.0f;
+            const auto slot=std::find(jeep_all_.begin(),jeep_all_.end(),&J);
+            if (slot!=jeep_all_.end() && slot-jeep_all_.begin()<256) {
+                v.seat=uint8_t(slot-jeep_all_.begin());
+                v.style=race_seat::style;
+            }
             v.pos = glm::vec3(J.st.body * glm::vec4(J.hip + glm::vec3(0.0f, -0.08f, 0.0f), 1.0f)); v.yaw = yaw_of(glm::vec2(f.x, f.z));
         }
         views.push_back(v);
@@ -1023,7 +1046,8 @@ void VulkanEngine::minigame_hud() {
             const ImVec2 sp((cl.x / cl.w * 0.5f + 0.5f) * disp.x, (cl.y / cl.w * 0.5f + 0.5f) * disp.y);
             if (sp.x > 0.0f && sp.y > 0.0f && sp.x < disp.x && sp.y < disp.y) {
                 const float k = s;
-                const char* sub = !solo ? "Single player only" : ph == mg::Phase::Resetting ? "Crew is resetting the cars" : ph == mg::Phase::Armed ? "Get in a car" : g.M.must_leave ? "Step out and in again to race" : "Step into the circle";
+                const std::string action = "Press " + bind_label(Action::Use) + " to enter race";
+                const char* sub = !solo ? "Single player only" : ph == mg::Phase::Resetting ? "Crew is resetting the cars" : ph == mg::Phase::Armed ? "Get in a car" : g.M.must_leave ? "Step out and in again to race" : away < g.def.radius ? action.c_str() : "Step into the circle";
                 std::snprintf(b, sizeof(b), away > 30.0f ? "%s  %.0f m" : "%s", g.def.name.c_str(), double(away));
                 const ImVec2 t1 = size_of(f0, 24.0f * k, b), t2 = size_of(f0, 18.0f * k, sub);
                 const float w = std::max(t1.x, t2.x) + 48.0f * k, h = t1.y + t2.y + 18.0f * k;

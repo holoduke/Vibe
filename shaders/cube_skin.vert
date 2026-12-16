@@ -73,7 +73,7 @@ void main() {
         if (uint(gl_VertexIndex) >= first) {
             const uint e = tb + 1u + uint(gl_VertexIndex) - first;
             fh = floatBitsToUint(face_morph[e >> 2u][e & 3u]);
-            if (fh != 0xFFFFFFFFu) fm = 65536 + int(v & 15u) * (12288 * 3);
+            if (fh != 0xFFFFFFFFu) fm = 65536 + int(v & 15u) * (24576 * 3);
         }
     }
     if (fm >= 0 && fh != 0xFFFFFFFFu) {

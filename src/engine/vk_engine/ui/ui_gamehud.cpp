@@ -14,6 +14,7 @@
 #include "game/wanted.h"
 #include "engine/net/net.h"
 #include "npc/npc.h"
+#include "game/island_dialogue.h"
 
 #include <imgui.h>
 #include <GLFW/glfw3.h>
@@ -83,9 +84,22 @@ void VulkanEngine::draw_game_hud() {
         const float a = 1.0f - glm::clamp(ch.black, 0.0f, 1.0f);
         float y = 0.40f * H;
         if (!ch.title.empty()) {
-            const float tw = hud::spaced_w(fb, 64.0f * s, ch.title.c_str());
-            hud::spaced(dl, fb, 64.0f * s, ImVec2(0.5f * (W - tw), y), hud::fade(hud::kBad, a), ch.title.c_str());
-            y += 76.0f * s;
+            const float size = 84.0f * s;
+            const float tw = hud::spaced_w(fb, size, ch.title.c_str());
+            const float x = 0.5f * (W - tw), mid = y + size * 0.53f;
+            const float edge = std::min(W * 0.49f, tw * 0.5f + 134.0f * s);
+            const ImU32 shade = hud::fade(IM_COL32(13, 16, 23, 218), a);
+            for (float side : {-1.0f, 1.0f}) {
+                const float end = W * 0.5f + side * edge;
+                const float inner = W * 0.5f + side * (tw * 0.5f + 18.0f * s);
+                dl->AddRectFilledMultiColor(ImVec2(std::min(end, W * 0.5f), y - 10*s),
+                    ImVec2(std::max(end, W * 0.5f), y + size + 16*s),
+                    side < 0 ? 0 : shade, side < 0 ? shade : 0, side < 0 ? shade : 0, side < 0 ? 0 : shade);
+                dl->AddLine(ImVec2(inner, mid), ImVec2(end, mid), hud::fade(hud::kBad, a), 3*s);
+            }
+            hud::spaced(dl, fb, size, ImVec2(x, y + 4*s), hud::fade(IM_COL32(38, 6, 12, 255), a), ch.title.c_str());
+            hud::spaced(dl, fb, size, ImVec2(x, y), hud::fade(IM_COL32(255, 91, 77, 255), a), ch.title.c_str());
+            y += 118.0f * s;
         }
         if (!ch.clock.empty()) {
             const ImVec2 cw = size_of(fb, 56.0f * s, ch.clock.c_str());
@@ -164,6 +178,39 @@ void VulkanEngine::draw_game_hud() {
     if (hs.cash) {
         int stars = 0; bool searching = false;
         wanted_local(stars, searching, net_ ? net_->id() : 0u, !npc_ || !npc_->replica());
+        // Short ambient subtitles. Scan only when a line can actually start.
+        static float next_line = 0, end_line = 0;
+        static int previous = -1, index = 0, cursor[2] = {0, 0};
+        if (!stars && !story_active() && !talk_active() && !jeep_driving() && !fly_mode_ && now > notice().until) {
+            if (now >= next_line) {
+                next_line = now + .45f;
+                const auto eye = player_.eye_position();
+                for (const auto& v : npc_views_) {
+                    if (v.kind != npc::Kind::Person || v.hidden || v.id == previous || v.id >= npc::kMaxViews ||
+                        npc::is_police(v.look) || v.act != npc::Act::None) continue;
+                    const bool chat = v.pose == npc::Pose::Stand && v.style == 6;
+                    if (!chat && v.pose != npc::Pose::Walk) continue;
+                    const auto head = v.pos + glm::vec3(0, 1.55f, 0);
+                    if (glm::distance(head, eye) > 3.6f || !sight_clear(eye, head, .15f)) continue;
+                    previous = v.id;
+                    index = (chat ? 25 : 0) + cursor[chat];
+                    cursor[chat] = (cursor[chat] + 7) % 25;
+                    end_line = now + 3.5f;
+                    next_line = now + 14.f;
+                    break;
+                }
+            }
+            if (now < end_line) {
+                const auto* line = game::island_lines[index];
+                const float a = glm::clamp((end_line - now)*3.f, 0.f, 1.f);
+                const float px = 21.f*s;
+                const ImVec2 extent = size_of(fs, px, line);
+                const ImVec2 p((W - extent.x)*.5f, H*.78f);
+                dl->AddRectFilled(ImVec2(p.x-12*s,p.y-5*s), ImVec2(p.x+extent.x+12*s,p.y+extent.y+5*s),
+                                  hud::fade(IM_COL32(8,10,14,180),a), 5*s);
+                text(fs, px, p, hud::fade(hud::kText,a), line);
+            }
+        } else end_line = 0;
         static int shown = 0; static float up_t = -100.0f;
         if (stars > shown) up_t = now;
         shown = stars;

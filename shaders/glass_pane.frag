@@ -293,7 +293,7 @@ void main() {
     float fres = glass_fresnel(ndv);
     vec3 R = reflect(-V, N);
     vec3 sky = scene.sky_color.rgb;
-    vec3 env = glass_reflection(vWorld, R, pc.vp, uv, pc.misc.w);      // (misc.w: the eye indoors)
+    vec3 env = glass_reflection(vWorld, R, pc.vp, pc.misc.w);      // (misc.w: the eye indoors)
     col = mix(col, env, fres);
     float dust = fract(sin(dot(floor(vUv * 37.0), vec2(12.9898, 78.233))) * 43758.5453);
     col += sky * 0.012 * dust * (0.4 + 0.6 * (1.0 - ndv));

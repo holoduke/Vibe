@@ -5,12 +5,28 @@
 #include "game/story_lizard.h"
 #include "game/story_seq.h"
 #include "game/hotel_arrival.h"
+#include "engine/vk_engine/story/sheet.h"
 
 #include <fstream>
 #include <sstream>
 
 using namespace vibe::game::story;
 using Catch::Matchers::WithinAbs;
+
+TEST_CASE("intro sheet settles above ground and leaves its hems free", "[story]") {
+    vibe::game::LevelMesh mesh;
+    drape_sheet(mesh);
+    REQUIRE_FALSE(mesh.verts.empty());
+    bool hem = false, shoulder = false;
+    for (const auto& v : mesh.verts) {
+        REQUIRE(v.p.y >= 0.f);
+        REQUIRE(std::abs(glm::length(v.n)-1.f) < .001f);
+        hem |= v.u > .1f && v.p.y < .06f;
+        shoulder |= v.u == 0.f && v.p.y > .31f;
+    }
+    CHECK(hem);
+    CHECK(shoulder);
+}
 
 namespace {
 std::string read(const char* p) {
@@ -653,7 +669,17 @@ TEST_CASE("story: `walk .. moving` starts at his pace (a cut on the move); the i
     const Seq I = parse(read("assets/story/intro.seq"));
     REQUIRE(I.errors.empty());
     const Actor& IR = I.actors[size_t(I.actor("ritler"))];
-    for (float cut : { 66.6f, 71.6f, 77.0f, 91.6f, 95.2f }) {      // (80.6: he is stepping into the car then - step_out)
+    const auto buttons = place_cues(I, 79.0f, 81.1f);
+    REQUIRE(buttons.size() == 2);
+    CHECK((buttons[0].press && buttons[0].door == "lobby_call"));
+    CHECK((buttons[1].press && buttons[1].door == "car_button_33"));
+    int cuts = 0;
+    for (const Shot& shot : I.shots)
+        if (shot.t > buttons[0].t && shot.t <= buttons[1].t) ++cuts;
+    CHECK(cuts == 1);
+    CHECK(stance_at(IR, 80.21f).at != stance_at(IR, 80.19f).at);
+    CHECK(stance_at(IR, 80.21f).speed == 0.0f);
+    for (float cut : { 66.6f, 71.6f, 77.0f, 88.4f, 92.0f }) {
         INFO("cut " << cut);
         CHECK(stance_at(IR, cut + 0.001f).speed > 1.0f);
         CHECK(stance_at(IR, cut - 0.02f).speed > 1.0f);                // ... and was in the shot before
@@ -700,9 +726,41 @@ TEST_CASE("story: a descent after the intro plays the General on leaving the lif
     CHECK_FALSE(a.exit(1, true));
     CHECK_FALSE(a.exit(0, false));
     CHECK_FALSE(a.exit(-1, false));
+    for (const auto* path : {"assets/story/general.seq", "assets/story/intro.seq"})
+        CHECK(read(path).find("assets/story/steps_") == std::string::npos);
     const Seq seq = parse(read("assets/story/general.seq"));
     REQUIRE(seq.errors.empty());
+    const auto voice = std::find_if(seq.cues.begin(), seq.cues.end(), [](const Cue& c) {
+        return c.file == "assets/story/general_voice.ogg";
+    });
+    REQUIRE(voice != seq.cues.end());
+    CHECK(voice->t >= 4.65f);
+    CHECK(voice->t < 6.4f);
     CHECK(seq.shots.size() == 7);
     CHECK_FALSE(seq.boxes.empty());
-    CHECK_FALSE(seq.has_handover);
+    REQUIRE(seq.has_handover);
+    REQUIRE(seq.actor("hotel") >= 0);
+    CHECK(seq.handover.actor == seq.actor("hotel"));
+    // On the runner outside the glass doors, facing the forecourt.
+    CHECK(seq.handover.p == glm::vec3(-25.5f, 0.22f, 0.0f));
+    CHECK(seq.handover_yaw == 90.0f);
+    // Sample the shoulders through the entire hotel door track and fixed sidelights.
+    for (const char* name : {"detail1", "detail2"}) {
+        REQUIRE(seq.actor(name) >= 0);
+        const auto& guard = seq.actors[seq.actor(name)];
+        bool crossed = false;
+        for (int tick = 80; tick <= 160; ++tick) {
+            const auto stance = stance_at(guard, tick * .1f);
+            REQUIRE(stance.at);
+            auto p = stance.at->at.p;
+            for (const auto& leg : stance.legs) {
+                p.x += std::sin(glm::radians(leg.yaw_deg)) * leg.walked;
+                p.z += std::cos(glm::radians(leg.yaw_deg)) * leg.walked;
+            }
+            if (std::abs(p.x + 29.1f) > .5f) continue;
+            crossed = true;
+            CHECK(std::abs(p.z) + .4f < 1.36f);
+        }
+        CHECK(crossed);
+    }
 }

@@ -1,4 +1,4 @@
-# THE CASTLE'S SURROUNDINGS: the stone bridge; its lamp posts, the castle road's, the graveyard and the anti-aircraft vehicles as marks. `at`: the castle's middle on the plateau.
+# THE CASTLE'S SURROUNDINGS: the stone bridge; its lamp posts, the castle road's, the graveyard as marks. `at`: the castle's middle on the plateau.
 # Written by vibe_placeauthor (tools/place_pkg/author_main.cpp): home coordinates.
 place castle_grounds
   shape rect -136.00 -89.00 150.00 332.00

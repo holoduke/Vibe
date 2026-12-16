@@ -299,6 +299,7 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     hand_max_ = 0.8f * mu_ * load0_[2] * d.wheel_radius;
     declutched_ = false;
     wI_ = 0.5f * std::max(d.wheel_mass, 5.0f) * d.wheel_radius * d.wheel_radius;
+    clutch_ = 1; shaft_load_ = 0;
     gear_ = 1; rpm_ = d.engine_idle_rpm; shift_t_ = -1.0f; over_t_ = 0.0f;
     q_ = glm::quat_cast(glm::mat3(pose));
     frame();
@@ -378,18 +379,42 @@ void Car::start_motion(glm::vec3 velocity, float yaw_rate) {
 }
 
 Car::PairStats Car::step_pair(float dt, World& world, Car& b, World& bw) {
-    PairStats stats;
-    if (&b == this || dt <= 0.0f || x_.empty() || b.x_.empty()) return stats;
-    wake(); b.wake();
-    StepStart sa, sb;
-    prepare_step(dt, world, sa);
-    b.prepare_step(dt, bw, sb);
-    const float limit = std::max(1e-4f, std::min(P_.substep, b.P_.substep));
-    const int steps = std::clamp(int(std::ceil(dt / limit)), 1, 96);
-    const float h = dt / float(steps);
-    // Keep the constraint order independent of which seat the player occupies.
-    const glm::vec3 d = b.com() - com();
-    const bool reverse = (std::abs(d.z) >= std::abs(d.x) ? d.z : d.x) < 0.0f;
+    Car* cars[]{this,&b};
+    World* worlds[]{&world,&bw};
+    return step_group(dt,cars,worlds,2).edge[0][1];
+}
+
+Car::GroupStats Car::step_group(float dt, Car* const* cars, World* const* worlds, size_t count) {
+    GroupStats result;
+    if (count<2 || count>kMaxGroup || !cars || !worlds || !(dt>0)) return result;
+    float limit=dt;
+    for (size_t i=0;i<count;++i) {
+        if (!cars[i] || !worlds[i] || cars[i]->x_.empty()) return result;
+        for (size_t j=0;j<i;++j) if (cars[j]==cars[i]) return result;
+        limit=std::min(limit,cars[i]->P_.substep);
+    }
+    // A settled queue sleeps as one unit. Driver input, an impulse or a
+    // newly promoted approaching vehicle wakes the entire contact group.
+    bool sleeping=true;
+    float quiet=1.5f;
+    for (size_t i=0;i<count;++i) {
+        sleeping &= cars[i]->asleep_;
+        quiet=std::min(quiet,cars[i]->still_t_);
+    }
+    if (sleeping) return result;
+    const int steps=std::clamp(int(std::ceil(dt/std::max(limit,1e-4f))),1,96);
+    const float h=dt/float(steps);
+    StepStart start[kMaxGroup];
+    bool reverse[kMaxGroup][kMaxGroup]{};
+    for (size_t i=0;i<count;++i) {
+        cars[i]->asleep_=false;
+        cars[i]->still_t_=quiet;
+        cars[i]->prepare_step(dt,*worlds[i],start[i]);
+        for (size_t j=0;j<i;++j) {
+            const auto d=cars[i]->com()-cars[j]->com();
+            reverse[j][i]=(std::abs(d.z)>=std::abs(d.x) ? d.z:d.x)<0;
+        }
+    }
     // Prepare the end crumple zones only on contact.
     auto load_profile = [](Car& c) {
         c.crash_yield_ = c.yield_;
@@ -409,7 +434,7 @@ Car::PairStats Car::step_pair(float dt, World& world, Car& b, World& bw) {
     };
     // The struck side gives locally at the door and sill. Keep the
     // far-side rails and both axles at their usual strength.
-    auto load_side = [&](Car& c,glm::vec3 hit) {
+    auto load_side = [](Car& c,glm::vec3 hit,const PairStats& stats) {
         if (std::abs(glm::dot(stats.normal,c.R_[0]))<0.85f || std::abs(hit.x)<0.2f) return;
         const auto& w=c.P_.d.wheel_pos;
         for (size_t i=0;i<c.P_.beams.size();++i) {
@@ -417,31 +442,43 @@ Car::PairStats Car::step_pair(float dt, World& world, Car& b, World& bw) {
             const auto a=c.x0_[a0], end=c.x0_[b0];
             const float z=0.5f*(a.z+end.z);
             if (z<w[0].z || z>w[2].z || std::max(a.x*hit.x,end.x*hit.x)<=0) continue;
-            const float local=1.0f-glm::smoothstep(0.55f,1.35f,std::abs(z-hit.z));
-            c.yield_[i]*=1.0f-0.88f*local;
+            // A long chassis has wider bays between pillars. Measure the
+            // distance to the loaded span so its braces share the crush.
+            const float bay=std::max(0.0f,std::abs(end.z-a.z)-0.85f);
+            const float local=1.0f-glm::smoothstep(0.55f,1.35f,std::abs(z-hit.z)-0.5f*bay);
+            // Payload adds inertia, but does not proportionally stiffen
+            // the sheet and braces spanning a single side panel.
+            const float panel=0.12f*std::min(1.0f,3000.0f/c.M_);
+            c.yield_[i]*=glm::mix(1.0f,panel,local);
         }
     };
-    bool loaded = false;
-    for (int i = 0; i < steps; ++i) {
-        substep(h);
-        b.substep(h);
-        if (reverse) b.solve_pair(*this, h, stats);
-        else solve_pair(b, h, stats);
-        if (!loaded && stats.impulse > 0.0f) {
-            load_profile(*this); load_profile(b);
-            load_side(*this,reverse ? stats.skin_b : stats.skin_a);
-            load_side(b,reverse ? stats.skin_a : stats.skin_b);
-            loaded = true;
+    bool loaded[kMaxGroup]{};
+    for (int step=0;step<steps;++step) {
+        for (size_t i=0;i<count;++i) cars[i]->substep(h);
+        for (size_t i=0;i<count;++i) for (size_t j=i+1;j<count;++j) {
+            auto& stats=result.edge[i][j];
+            const bool flip=reverse[i][j];
+            const size_t first=flip ? j:i, second=flip ? i:j;
+            cars[first]->solve_pair(*cars[second],h,stats);
+            if (stats.impulse<=0) continue;
+            for (size_t k : {first,second}) if (!loaded[k]) {
+                load_profile(*cars[k]);
+                load_side(*cars[k],k==first ? stats.skin_a:stats.skin_b,stats);
+                loaded[k]=true;
+            }
         }
     }
-    if (loaded) { yield_.swap(crash_yield_); b.yield_.swap(b.crash_yield_); }
-    if (reverse) {
-        stats.normal = -stats.normal;
-        std::swap(stats.skin_a,stats.skin_b);
+    for (size_t i=0;i<count;++i) {
+        auto& car=*cars[i];
+        if (loaded[i]) car.yield_.swap(car.crash_yield_);
+        car.finish_step(dt,start[i]);
+        for (size_t j=i+1;j<count;++j) if (reverse[i][j]) {
+            auto& stats=result.edge[i][j];
+            stats.normal=-stats.normal;
+            std::swap(stats.skin_a,stats.skin_b);
+        }
     }
-    finish_step(dt, sa);
-    b.finish_step(dt, sb);
-    return stats;
+    return result;
 }
 
 // Intersect the live shell triangles along the least-overlap axis. Each contact
@@ -568,7 +605,10 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
     if (level && std::abs(glm::dot(n,R_[2]))>0.85f && std::abs(glm::dot(n,b.R_[2]))>0.85f) {
         // In a head-on impact both bonnet rails can fold past the bumper.
         const bool frontal = glm::dot(n,R_[2])<0 && glm::dot(n,b.R_[2])>0;
-        for (int row=0; row<=(frontal ? 2 : 0); row+=2)
+        // A heavy shunt can fold either bumper past its own cross member.
+        // Keep both rows engaged as the lower bumper tucks underneath.
+        const bool heavyRear=std::max(M_,b.M_)>4000.0f && glm::dot(R_[2],b.R_[2])>0.85f;
+        for (int row=0; row<=((frontal || heavyRear) ? 2 : 0); row+=2)
         for (float f : {0.015f,0.25f,0.50f,0.75f,0.985f}) {
             const float across=glm::mix(su.x,su.y,f);
             auto rail=[&](const Car& c,glm::vec3 shift,float sign,Face& face) {
@@ -576,7 +616,10 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
                 // As the nose folds, the next cross member can become the
                 // leading edge. Track it before it pierces the opposite floor.
                 auto leading=[&](size_t k) {
-                    if (frontal && c.ns_>=8 && sign*glm::dot(c.x_[k+4]-c.x_[k],n)>0) return k+4;
+                    if (frontal || heavyRear) {
+                        const size_t inner=end<4 ? k+4 : k-4;
+                        if (sign*glm::dot(c.x_[inner]-c.x_[k],n)>0) return inner;
+                    }
                     return k;
                 };
                 const size_t i=leading(end), j=leading(end+1);
@@ -651,7 +694,12 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
     // Side strikes need a local contact on the sill or waist rail.
     // Intersect both outlines at the same transverse coordinate so the
     // impulse cannot jump to the opposite end of a long vehicle.
-    if (level && (flank() || std::abs(glm::dot(R_[2],b.R_[2]))<=0.8f)) {
+    // A tall cab and a low bonnet can overlap between the bumper and
+    // windscreen. Track both outlines while their end frames overlap
+    // vertically, even if the upper cross members differ in height.
+    const bool tallFront=std::max(M_,b.M_)>=10000.0f && glm::dot(n,R_[2])< -0.85f &&
+                         glm::dot(n,b.R_[2])>0.85f;
+    if (level && (tallFront || flank() || std::abs(glm::dot(R_[2],b.R_[2]))<=0.8f)) {
         for (size_t row : {size_t(0),size_t(2)}) {
             for (float f : {0.005f,0.12f,0.30f,0.5f,0.70f,0.88f,0.995f}) {
                 const float across=glm::mix(su.x,su.y,f);
@@ -1077,7 +1125,22 @@ static constexpr float kStructOver = 0.30f, kStructRide = 0.12f;
 //  low; its upper panels and glass carry little. A contact high on its door or bonnet tipped it as if the whole load went in there: a
 //  60 km/h side hit rolled a car on flat ground at 9 rad/s from the contact alone (the [crash7] roll log), a head-on pitched it 25
 //  degrees. The arm's height is held between its sill (0.3 m over the ground) and 0.15 m over its centre of mass.)
-static glm::vec3 load_arm(glm::vec3 r, const OtherBody& B) { r.y = std::clamp(r.y, 0.3f - B.tcar.com_h, 0.15f); return r; }
+static glm::vec3 load_arm(glm::vec3 r, const OtherBody& B) {
+    const float sill=0.3f-B.tcar.com_h;
+    r.y=std::clamp(r.y,sill,0.15f);
+    // Deep frontal crush transfers the load from the upper panels into
+    // the lower rails. The same impulse now gives more nose-down pitch.
+    if (!B.unload && B.crushed>.55f) {
+        const auto back=B.axis_of(B.back0);
+        const float frontal=glm::dot(B.axis,back);
+        if (frontal>.83f && glm::dot(r,back)<-.4f*B.half_l) {
+            const float transfer=glm::smoothstep(.55f,1.05f,B.crushed) *
+                                 glm::smoothstep(.83f,.98f,frontal);
+            r.y=glm::mix(r.y,sill,transfer);
+        }
+    }
+    return r;
+}
 
 glm::vec3 Car::other_q(const CContact& c) const {
     const OtherBody& B = others_[size_t(c.dyn)];
@@ -1316,6 +1379,11 @@ void Car::substep(float h) {
     if (rpm_e < top && thr > 0.0f) te = torque_curve(d.torque_peak, rpm_e / top) * d.engine_torque * thr * clutch;
     float t_axle = te * ratio * d.final_drive;
     if (thr < 0.05f && wheel_rpm > idle) t_axle -= (avg_w >= 0.0f ? 1.0f : -1.0f) * 0.15f * d.engine_torque * std::min(1.0f, wheel_rpm / top) * std::abs(ratio) * d.final_drive * clutch;      // (the engine holds back)
+    // Sample the torque actually sent through the box, before the axle split.
+    // Divide out the signed gearing so reverse under power is positive too.
+    clutch_ = clutch;
+    const float axle_peak = d.engine_torque * ratio * d.final_drive;
+    shaft_load_ = std::abs(axle_peak) > .01f ? t_axle / axle_peak : 0.f;
     // THE DIFFERENTIALS, limited-slip as the rigid vehicle's (Jolt's): when one side turns faster than
     // the other by more than the ratio, the torque goes over to the slower side - between the axles
     // (lsd_center) and across each axle (lsd_ratio).
@@ -1336,7 +1404,15 @@ void Car::substep(float h) {
         if (off_[l]) drive_[l] = 0.0f;
         if (off_[r]) drive_[r] = 0.0f;
     }
-    rpm_ += (rpm_e - rpm_) * std::min(1.0f, h * 20.0f);
+    // Wheel speed cannot drag a disconnected crank through a gear change.
+    // Let the flywheel coast against engine drag until the clutch bites.
+    // A held handbrake still allows free revving. Transient wheel overspeed
+    // slips at the limiter instead of sending the tach and audio past redline.
+    const float drag = .15f*d.engine_torque*std::clamp(rpm_/top,0.f,1.f);
+    const float coast = std::max(idle, rpm_ - h*drag*60.f/(kTwoPi*std::max(.05f,d.engine_inertia)));
+    const float coupling = declutch ? 1.f : clutch;
+    rpm_ = glm::mix(coast, rpm_, coupling);
+    rpm_ += (std::min(rpm_e,top)-rpm_)*std::min(1.f,h*20.f)*coupling;
     // ---- the wheels: springs, anti-roll bars, tyres
     float F[4] = { 0, 0, 0, 0 }, len[4], comp[4] = { 0, 0, 0, 0 };
     const bool use_brush = brush();

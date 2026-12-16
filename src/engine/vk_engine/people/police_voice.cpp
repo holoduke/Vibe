@@ -167,9 +167,8 @@ void want_voice(int v) {
         }
 }
 // A recording if it is read (nullptr: not yet, or unreadable - *failed says which).
-std::shared_ptr<PClip> clip_of(int voice, nv::Line l, int clip, bool* failed = nullptr) {
+std::shared_ptr<PClip> cached_clip(const std::string& key, bool* failed) {
     State& s = S();
-    const std::string key = s.bank.path(voice, l, clip);
     if (auto it = s.clips.find(key); it != s.clips.end()) { if (failed) *failed = !it->second; return it->second; }
     if (auto lt = s.loading.find(key); lt != s.loading.end() && lt->second.valid() && lt->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto c = lt->second.get(); s.loading.erase(lt); s.clips[key] = c;
@@ -239,7 +238,7 @@ bool say(uint32_t view, const npc::View& v, npc::voice::Line l, npc::voice::Say*
     const bool fem = female_of(v);
     float secs = 2.0f;
     if (!s.chooser.ask(s.bank, view, fem, l, s.now + double(after_s), s.rnd >> 8, sy, secs)) return false;
-    if (auto c = clip_of(sy.voice, l, sy.clip)) s.chooser.lasts(view, s.now + double(after_s), c->seconds);
+    if (auto c = cached_clip(s.bank.path(sy.voice, l, sy.clip), nullptr)) s.chooser.lasts(view, s.now + double(after_s), c->seconds);
     queue(view, sy.voice, l, sy.clip, after_s);
     if (said) *said = sy;
     return true;
@@ -282,6 +281,36 @@ int nearest(std::span<const npc::View> views, glm::vec3 p, float r, bool any_pol
     return best;
 }
 }  // namespace
+
+void gate_warning(glm::vec3 gate, glm::vec3 feet) {
+    if (off()) return;
+    State& s = S();
+    static bool warned = false;
+    static double next = 0;
+    static int line = 1;
+    const glm::vec3 offset = feet - gate;
+    const float d = glm::length(offset);
+    if (d > 11.0f) warned = false;
+    if (d > 28.0f || warned || s.now < next || offset.z > 1.8f) return;
+    const std::string key = "prison/gate" + std::to_string(line);
+    if (!s.clips.count(key) && !s.loading.count(key))
+        s.loading[key] = std::async(std::launch::async, load_clip, "assets/voice/" + key + ".ogg");
+    bool failed = false;
+    auto c = cached_clip(key, &failed);
+    if (failed) { line = line % 6 + 1; next = s.now + 1.0; return; }
+    if (!c || d > 6.5f || s.now < s.spk[0].until || s.now < s.spk[1].until) return;
+    // Use the officer at the post. A deserted gate stays silent.
+    for (size_t i = 0; i < s.views.size(); ++i) {
+        const auto& v = s.views[i];
+        if (!on_foot(v) || glm::distance(v.pos, gate) > 4.0f) continue;
+        start(s.spk[0], c, int(i), v.pos, kHeadM, kShoutLevel, 0.0f);
+        if (lg()) log::infof("[polvoice] prison gate warning %d, officer %zu", line, i);
+        warned = true;
+        next = s.now + 12.0;
+        line = line % 6 + 1;
+        break;
+    }
+}
 
 void note(Note what, glm::vec3 at, uint32_t view) {
     if (off()) return;
@@ -402,7 +431,7 @@ void tick(WorldSound* ws, std::span<const npc::View> views, glm::vec3 ear, glm::
         const Wait w = s.waits[k];
         if (s.now < w.at) { ++k; continue; }
         bool failed = false;
-        std::shared_ptr<PClip> c = clip_of(w.voice, w.line, w.clip, &failed);
+        std::shared_ptr<PClip> c = cached_clip(s.bank.path(w.voice, w.line, w.clip), &failed);
         if (c) { if (!w.fixed) s.chooser.lasts(w.view, s.now, c->seconds); begin(w, c); }
         else if (!failed && s.now < w.give_up) { ++k; continue; }
         else if (lg()) log::infof("[polvoice] officer %u: %s not said (its recording %s)", w.view, nv::line_name(w.line), failed ? "could not be read" : "was not read in time");

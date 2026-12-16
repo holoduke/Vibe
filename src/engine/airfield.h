@@ -52,7 +52,7 @@ constexpr float kTerrace[3][4] = {
 // (2026-12-10; assets/places/airfield/airfield.places has the same numbers): the sink fades out inside each
 // rectangle's own edge, and two that only touched left a band of unsunk ground through the paving at the joint.
 // The area they cover together is what it was.
-constexpr int kPavedN = 11;
+constexpr int kPavedN = 12;
 constexpr float kPaved[kPavedN][4] = {
     { 120.0f, -352.5f, 1440.0f, -307.5f },     // the runway and its blast pads
     { 1290.0f, -460.0f, 1310.0f, -350.0f },    // taxiway A (east connector)
@@ -66,6 +66,7 @@ constexpr float kPaved[kPavedN][4] = {
     { 1139.0f, -616.0f, 1217.0f, -568.0f },    // the hangar
     { 1349.6f, -513.4f, 1430.4f, -488.6f },    // the operations building
     { 1433.0f, -421.0f, 1448.0f, -410.0f },    // the guard house
+    { 1298.f, -534.f, 1349.6f, -488.6f },       // regional stand and shuttle loop
     { 1438.0f, -442.5f, 1485.0f, -434.0f },    // the staff lane outside the forecourt (2026-12-07; its taper to x 1500 lies on the ground unsunk)
 };
 // THE STAFF CAR PARK on the forecourt (2026-12-07; tools/airfield/make_airfield.py staff_car_park - KEEP IN STEP).

@@ -72,7 +72,7 @@ inline float traced_reach(float R0) { return 1.7f * R0 + 0.10f; }
 
 // THE DRAWN GROUND'S RISE round a tree's foot (roots round 2): the shader lays the roots on the height map (or the
 // near-field bake), but the ground drawn close by differs - the close-range relief the raymarcher adds
-// (terrain.h raymarch_ground_relief: always >= 0, up to ~0.25 m) and, on the home tile, its finer octaves
+// (terrain.h raymarch_ground_relief: always >= 0, up to 6 cm inland or 9 cm on sand) and, on the home tile, its finer octaves
 // (raymarch_fine_correction, either way; round 3). The tree's placement measures its mean over the
 // bare ring and stores it in the instance's spare vertical-scale slot: rot_arch_phase.w = -(1 + cm) (every reader
 // of that slot takes a value <= 0 as "no squash"). veg.vert raises the roots by it - else they were buried.

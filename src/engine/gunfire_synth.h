@@ -321,6 +321,25 @@ inline std::vector<int16_t> finish(Buf f, float target_rms = 0.20f) {
 }
 inline Buf trim_dc(Buf f) { highpass(f, 25.0f, 1); return f; }
 
+// Short, inharmonic metallic contact. The simulation supplies the bounces,
+// so this sample contains a single hit and a very short rim rattle.
+inline std::vector<int16_t> casing_contact() {
+    Rng r{0xBB107Bu};
+    Buf f(idx(0.19f), 0.f);
+    noise(f, r, .0003f, .00016f, .0029f, .51f, 600.f, 7400.f);
+    noise(f, r, .008f, .0004f, .005f, .16f, 850.f, 4600.f);
+    struct Mode { float hz, gain, decay; };
+    for (Mode m : {Mode{1043.f,.16f,.009f}, Mode{2382.f,.31f,.021f},
+                   Mode{3677.f,.22f,.014f}, Mode{5851.f,.14f,.011f}, Mode{7860.f,.06f,.007f}}) {
+        for (size_t i = 0; i < f.size(); ++i) {
+            const float t = float(i) / float(kRate);
+            f[i] += m.gain * std::sin(kTwoPi*m.hz*t) * std::exp(-t/m.decay)
+                    * (std::min)(1.f,t/.00042f);
+        }
+    }
+    return finish(trim_dc(f), .092f);
+}
+
 // ---- the layers ----
 inline std::vector<int16_t> rifle_close(int v) {
     Rng r{ 0xC105E000u + uint32_t(v) * 0x9E3779B9u };
@@ -330,7 +349,10 @@ inline std::vector<int16_t> rifle_close(int v) {
 inline std::vector<int16_t> rifle_mid(int v) {
     Rng r{ 0x0A1D0000u + uint32_t(v) * 0x9E3779B9u };
     Buf d = rifle_dry(r, false);
-    lowpass(d, 4200.0f, 2);                                             // (the crack's edge gone at this distance)
+    // Give distant bursts a lower body and a short, diffuse return.
+    thump(d, .004f, r.range(158.f,190.f), 68.f, .041f, .45f);
+    noise(d, r, r.range(.022f,.038f), .003f, .035f, .18f, 160.f, 1850.f);
+    lowpass(d, 4700.0f, 2);                                             // (the crack's edge gone at this distance)
     return finish(trim_dc(convolve(d, ir_mid(r), idx(1.6f))), 0.20f);
 }
 inline std::vector<int16_t> far_open(int v) {
@@ -362,14 +384,17 @@ inline std::vector<int16_t> passby(int v) {
     Rng r{ 0xBA55B700u + uint32_t(v) * 0x9E3779B9u };
     Buf f(idx(0.35f), 0.0f);
     const bool crack = v < 2;
-    const float t0 = 0.002f;
+    const float t0 = crack ? .009f : .024f;
+    // A soft rush before the peak and a lower, wider tail after it.
+    noise(f, r, 0.f, t0*.93f, .021f, crack ? .14f : .29f, 470.f, 3400.f);
+    noise(f, r, t0+.002f, .004f, .033f, crack ? .22f : .36f, 155.f, 1180.f);
     nwave(f, t0, crack ? r.range(0.00030f, 0.00042f) : 0.00050f, crack ? 1.0f : 0.35f);
     nwave(f, t0 + r.range(0.0012f, 0.0026f), crack ? 0.00045f : 0.0006f, crack ? 0.45f : 0.15f);     // (off the ground)
     // the whiz: band-passed noise sweeping down (the bullet's Doppler), with a flutter
     {
         const int n = int(idx(0.20f));
-        const float f0 = r.range(3600.0f, 4600.0f), f1 = r.range(1300.0f, 1800.0f);
-        const float tau = crack ? 0.022f : 0.045f, amp = crack ? 0.30f : 0.75f;
+        const float f0 = r.range(3600.0f, 4600.0f), f1 = r.range(760.0f, 1250.0f);
+        const float tau = crack ? 0.031f : 0.058f, amp = crack ? 0.30f : 0.75f;
         const float flutter = r.range(70.0f, 120.0f);
         Biquad bp;
         for (int i = 0; i < n; ++i) {

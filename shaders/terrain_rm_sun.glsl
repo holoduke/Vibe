@@ -33,6 +33,14 @@ float rm_self_shadow_base(vec3 pos, vec3 nor, vec3 sunDir) {
     }
     return self_shadow;
 }
+// Match the receiver in dl_vis.glsl. A fixed angular radius already makes
+// the penumbra wider with distance. A 6x cone scattered lattice shadows
+// across metres of ground, especially with just one sample under RR.
+float rm_sun_radius(float softness, float blocker) {
+    float power = mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0));
+    float scale = 0.6 * pow(max(blocker * 0.1, 0.0), power);
+    return softness * clamp(scale, 0.25, mix(6.0, 1.5, smoothstep(12.0, 30.0, blocker)));
+}
 #ifdef RM_QUAD_SHARE
 // [forest 2026-12-05] THE SUN'S SHADOW RAYS SHARED IN 2 x 2 QUADS (the FSR / native path; scene.lp_flags bit
 // 33554432, setting `terrain_quad_share`, light_port.cpp). Without Ray Reconstruction the soft shadow below takes
@@ -56,7 +64,7 @@ bool rm_quad_share_on() {
 float rm_blocker_ray(vec3 origin, uvec3 seed_base, int i, float base_softness, vec3 tan_u, vec3 tan_v, vec3 sunDir) {
     float br1 = rmRand(seed_base + uvec3(i, 91u, 13u));
     float br2 = rmRand(seed_base + uvec3(i, 19u, 71u));
-    float r   = sqrt(br1) * base_softness * 4.0;
+    float r   = sqrt(br1) * base_softness * 1.5;
     float ph  = 6.28318530718 * br2;
     vec3 d    = normalize(sunDir + (cos(ph) * tan_u + sin(ph) * tan_v) * r);
     float t_b;
@@ -112,8 +120,7 @@ float rm_sun_shadow_quad(bool want, vec3 origin, uvec3 seed_base, float base_sof
     float penumbra = 0.0;
     if (on) {
         g_rm_block_t = sum_t / float(hits);
-        float scale = pow(max(sum_t / float(hits) * 0.1, 0.0), mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0)));
-        penumbra = clamp(base_softness * scale * 0.6, base_softness * 0.25, base_softness * 6.0);
+        penumbra = rm_sun_radius(base_softness, g_rm_block_t);
     }
     vec4 mine = on ? rm_shadow_quarter(origin, seed_base, q, N_s, penumbra, tan_u, tan_v, sunDir) : vec4(0.0);
     float od = on ? cam_d : -1.0;
@@ -153,8 +160,7 @@ float rm_sun_shadow_lone(vec3 origin, uvec3 seed_base, float base_softness, vec3
     float bt = rm_blocker_ray(origin, seed_base, q, base_softness, tan_u, tan_v, sunDir);
     if (bt < 0.0) return 0.0;
     g_rm_block_t = bt;
-    float scale = pow(max(bt * 0.1, 0.0), mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0)));
-    float penumbra = clamp(base_softness * scale * 0.6, base_softness * 0.25, base_softness * 6.0);
+    float penumbra = rm_sun_radius(base_softness, bt);
     int q_s = q % clamp(N_s, 1, 4);
     vec4 a = rm_shadow_quarter(origin, seed_base, q_s, N_s, penumbra, tan_u, tan_v, sunDir);
     float cnt = float((N_s - q_s + 3) / 4);
@@ -264,7 +270,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         for (int i = 0; i < kBlocker; ++i) {
             float br1 = rmRand(seed_base + uvec3(i, 91u, 13u));
             float br2 = rmRand(seed_base + uvec3(i, 19u, 71u));
-            float r   = sqrt(br1) * base_softness * 4.0;
+            float r   = sqrt(br1) * base_softness * 1.5;
             float ph  = 6.28318530718 * br2;
             vec3 j    = (cos(ph) * tan_u + sin(ph) * tan_v) * r;
             vec3 d    = normalize(sunDir + j);
@@ -280,13 +286,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
             // 2. Penumbra estimate (cube.frag formulation).
             float avg_t = sum_t / float(hits);
             g_rm_block_t = avg_t;
-            float t_norm = avg_t * 0.1;
-            float curve_exp = mix(1.0, 3.0,
-                                   clamp(scene.rt_params2.w, 0.0, 1.0));
-            float scale = pow(max(t_norm, 0.0), curve_exp);
-            float penumbra = clamp(base_softness * scale * 0.6,
-                                    base_softness * 0.25,
-                                    base_softness * 6.0);
+            float penumbra = rm_sun_radius(base_softness, avg_t);
 
             // 3. Stratified shadow rays.
             int strata = int(ceil(sqrt(float(N_s))));
@@ -349,6 +349,21 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         if (far_sh > 0.0 && g_rm_block_t < 0.0) g_rm_block_t = far_t;
         g_rq_leaf_solid = false;
         }
+#ifdef RM_QUAD_SHARE
+        // At long range one hard ray flickers between gaps in a pylon.
+        // Reuse horizontal and vertical neighbours only in complete quads.
+        // Reject depth breaks and taper the filter in with the far ray.
+        uvec4 live = subgroupBallot(true);
+        uint first = gl_SubgroupInvocationID & ~3u;
+        if (((live[first >> 5u] >> (first & 31u)) & 15u) == 15u) {
+            vec2 sample_here = vec2(far_sh, cam_dist_pos);
+            vec2 h = subgroupQuadSwapHorizontal(sample_here);
+            vec2 v = subgroupQuadSwapVertical(sample_here);
+            vec2 w = 1.0 - smoothstep(vec2(0.005), vec2(0.03),
+                                     abs(vec2(h.y, v.y) / cam_dist_pos - 1.0));
+            far_sh = (2.0 * far_sh + dot(w, vec2(h.x, v.x))) / (2.0 + w.x + w.y);
+        }
+#endif
         dyn_shadow = mix(far_sh, dyn_shadow, rt_lod_t);
     }
     return dyn_shadow;

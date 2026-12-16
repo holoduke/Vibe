@@ -26,6 +26,7 @@
 // the suffix is LevelMesh::show_m (fine detail, drawn only that near).
 // Hooks (each takes ids with commas, or `all`): VIBE_NO_PLACE (engine/place_package.cpp: the package is not there at
 // all), VIBE_LOG_PLACE, VIBE_PLACE_LOD=<id>:<n>, VIBE_PLACE_NO_DETAIL, VIBE_PLACE_NO_CARS.
+#include "npc/shop_hours.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
@@ -1572,6 +1573,7 @@ bool VulkanEngine::pkg_stream_room_lights(glm::vec3 eye_c, std::vector<glm::vec4
             if (kind == 1 && P.night < 0.5f) continue;
             if (!P.room_light_shown(li)) continue;      // (in a `zone`: only while it is drawn)
             float w = l.w * (1.0f - glm::smoothstep(pk.room_fade0, pk.room_fade1, dd));
+            if (!npc::shop::open(rt_.time_of_day) && npc::shop::inside(glm::vec3(l))) w*=.12f;
             // (`lightin .. sky`, "towerlight" 2026-12-14: A WINDOW'S SKY LIGHT - a soft spot just inside the glass, aimed into
             //  the room, of the sky's colour, as strong as the day is: the sky seen through a big window lights a room far more
             //  than the few bounce rays that find it - a sky portal. Off at night. place_package.h RoomLamp)

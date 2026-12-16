@@ -213,7 +213,7 @@ inline std::string site_text(const std::vector<Anchor>& A, int player_cells = 2)
     static const char* kLinks[][2] = { { "station_release", "station_door" }, { "station_door", "station_lobby" }, { "station_lobby", "booking_desk" },
         { "station_lobby", "station_cells_door" }, { "station_release", "visitor_strip" }, { "station_release", "spine_station" }, { "visitor_strip", "spine_station" },
         { "spine_station", "spine_prison" }, { "spine_prison", "spine_yard" }, { "spine_yard", "yard_gate_in" }, { "yard_gate_in", "yard_lane_in" },
-        { "spine_prison", "prison_gate" }, { "spine_prison", "release" }, { "release", "prison_visitors_door" }, { "prison_gate", "prison_sally" },
+        { "spine_prison", "prison_gate" }, { "spine_prison", "release" }, { "release", "prison_visitors_door" },
         { "prison_sally", "prison_gate_inner" }, { "prison_gate_inner", "prison_block_door" }, { "prison_block_door", "prison_block_lobby" },
         { "prison_gate_inner", "prison_yard_gate" }, { "prison_yard_gate", "prison_yard" } };
     for (const auto& l : kLinks) link(l[0], l[1]);
@@ -226,13 +226,15 @@ inline std::string site_text(const std::vector<Anchor>& A, int player_cells = 2)
     if (const Anchor* a = get("yard_lane_in")) { spot("cop_walk", ahead(*a, 2.0f, 5.0f), a->yaw + 1.5708f); spot("cop_walk", ahead(*a, 10.0f, 4.0f), a->yaw - 1.5708f); }
     if (const Anchor* a = get("station_release")) spot("cop_walk", ahead(*a, 1.5f, 2.5f), a->yaw);
     // ---- the prison: a guard before the vehicle lock, one at the block's door, one by the yard's gate
-    if (const Anchor* a = get("prison_gate")) spot("cop_post", ahead(*a, -1.0f, 2.6f), a->yaw + 3.1416f);
+    if (const Anchor* a = get("prison_gate")) spot("cop_post", ahead(*a, -2.35f, 2.6f), a->yaw + 3.1416f);
     if (const Anchor* a = get("prison_block_door")) spot("cop_post", ahead(*a, -1.5f, 1.8f), a->yaw + 3.1416f);
     if (const Anchor* a = get("prison_yard_gate")) spot("cop_post", ahead(*a, -2.0f, 1.5f), a->yaw);
     // ---- the inmates: in the yard (round the court's middle), and in the block's cells that are not the players'
     if (const Anchor* a = get("prison_yard")) {
         static const float kYard[6][3] = { { 0.0f, 0.0f, 0.0f }, { 3.5f, 2.0f, 2.2f }, { -3.0f, 3.0f, -1.0f }, { 5.0f, -3.0f, 3.6f }, { -5.5f, -2.5f, 0.6f }, { 1.0f, -5.0f, -2.4f } };
         for (const auto& o : kYard) spot("inmate", ahead(*a, o[0], o[1]), a->yaw + o[2]);
+        // Free exercise pads just inside the east side of the court.
+        for (float m : {9.f,5.f}) spot("inmate_gym", ahead(*a,m,6.45f),a->yaw+1.5708f);
     }
     for (int i = player_cells; i < 64; ++i) {
         const Anchor* a = get(police_station::numbered("prison_cell", i));

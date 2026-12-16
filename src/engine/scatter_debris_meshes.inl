@@ -16,15 +16,16 @@
 
 namespace {
 void debris_box(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 a, glm::vec3 b, float r, float part) {
-    // a thin square tube from a to b (a stick), 4 sides
+    // Use a round, capped section for deadwood and a light square one for twigs.
     glm::vec3 d = b - a;
     float L = glm::length(d);
     if (L < 1e-5f) return;
     d /= L;
     glm::vec3 s = glm::normalize(glm::cross(d, std::abs(d.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
     glm::vec3 u = glm::cross(s, d);
-    for (int k = 0; k < 4; ++k) {
-        float a0 = float(k) * 1.5707963f, a1 = a0 + 1.5707963f;
+    const int sides=part==30.f ? 12 : 4;
+    for (int k = 0; k < sides; ++k) {
+        float a0 = float(k) * 6.2831853f/sides, a1 = a0 + 6.2831853f/sides;
         glm::vec3 o0 = (s * std::cos(a0) + u * std::sin(a0)) * r, o1 = (s * std::cos(a1) + u * std::sin(a1)) * r;
         glm::vec3 n = glm::normalize(o0 + o1);
         uint32_t base = uint32_t(v.size());
@@ -33,6 +34,16 @@ void debris_box(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 a, 
         v.push_back({ b + o1 * 0.7f, n, { part, 1.0f } });
         v.push_back({ a + o1, n, { part, 0.0f } });
         ix.insert(ix.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+        if (part==30.f) {
+            for (int end=0;end<2;++end) {
+                glm::vec3 centre=end ? b : a, normal=end ? d : -d;
+                uint32_t first=uint32_t(v.size());
+                v.push_back({centre,normal,{part,0.f}});
+                v.push_back({centre+(end ? o1*.7f : o0),normal,{part,0.f}});
+                v.push_back({centre+(end ? o0*.7f : o1),normal,{part,0.f}});
+                ix.insert(ix.end(),{first,first+1,first+2});
+            }
+        }
     }
 }
 void debris_blob(std::vector<Vertex>& v, std::vector<uint32_t>& ix, glm::vec3 c, glm::vec3 r, float part, uint32_t seed) {

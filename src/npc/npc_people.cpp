@@ -1,5 +1,6 @@
 // npc_people.cpp - The NPC engine's people: plans and errands, the added sites' life, walking, the bus riders, the hikers.
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
+#include "npc/shop_hours.h"
 #include "npc/npc_impl.h"
 #include "npc/avoid.h"
 #include "npc/foot_height.h"
@@ -35,7 +36,8 @@ glm::vec3 World::Impl::seat_stand_point(int idx) const {
 
 int World::Impl::free_in_zone(std::vector<Place>& v, const char* kind, uint8_t zone) {
     std::vector<int> c;
-    for (size_t i = 0; i < v.size(); ++i) if (v[i].user < 0 && v[i].zone == zone && v[i].kind == kind) c.push_back(int(i));
+    for (size_t i = 0; i < v.size(); ++i) if (v[i].user < 0 && v[i].zone == zone && v[i].kind == kind &&
+        (shop::open(hours) || !shop::inside(v[i].p))) c.push_back(int(i));
     return c.empty() ? -1 : c[size_t(zrng.pick(int(c.size())))];
 }
 
@@ -62,6 +64,7 @@ void World::Impl::spot_manner(const Place& pl, Task& st, Rng& r) {
     else if (pl.kind == "clerk") st.style = 12;                                // (the shopping centre: at the till, serving - the vendor's clips)
     else if (pl.kind == "cop_desk" || pl.kind == "cop_walk" || pl.kind == "inmate_cell") st.style = 0;      // (the police station: plainly)
     else if (pl.kind == "cop_post") st.style = r.chance(0.5f) ? 1 : 2;      // (a prison guard: arms crossed, or hands on the hips)
+    else if (pl.kind == "inmate_gym") st.style = 8;
     else if (pl.kind == "inmate") { const float q = r.uni(); st.style = q < 0.35f ? 6 : q < 0.6f ? 8 : q < 0.8f ? 1 : 0; }      // (in the yard: a word, exercise, standing about)
     else if (pl.kind == "browse") st.style = 7;                                // (... looking at the goods: its aim)
     else st.style = 7;                                   // (window, terrace, rail, watch, edge: looks at what is there)
@@ -190,6 +193,9 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
             break;
         }
         if (!day && zone_stand(a, plan, "inmate_cell", 200.0f, 500.0f)) break;
+        if (day && a.home_spot>=0 && size_t(a.home_spot)<spots.size() &&
+            spots[size_t(a.home_spot)].kind=="inmate_gym" &&
+            zone_stand(a,plan,"inmate_gym",45.f,100.f)) break;
         zone_stand(a, plan, "inmate", 25.0f, 90.0f);
         break; }
     case Guard:          // (a checkpoint: AT HIS POST - npc.h ARMED GUARDS, 2026-12-09. Each guard has his own spot (the one he was made
@@ -649,16 +655,17 @@ glm::vec2 World::Impl::steer_clear(const Agent& a, glm::vec2 want, bool people) 
 
 void World::Impl::keep_apart(Agent& a) {
     const int me = int(&a - agents.data());
+    const bool near_player=brain.watched(a.pos,125.f);
     // (several rounds: stepping clear of one body can be a step into the next - three in a doorway)
     for (int pass = 0; pass < 6; ++pass)
         for (size_t i = 0; i < agents.size(); ++i) {
             const Agent& o = agents[i];
-            if (int(i) == me || o.gone > 0.0f) continue;
+            if (int(i) == me || o.gone > 0.0f || std::abs(o.pos.y-a.pos.y)>1.6f) continue;
             glm::vec2 p(a.pos.x, a.pos.z);
             if (o.kind == Kind::Person) {
                 if (o.hidden) continue;
                 const glm::vec2 d(p.x - o.pos.x, p.y - o.pos.z);
-                const float dist = glm::length(d), R = o.pose == Pose::Sit ? 0.36f : 2.0f * kBody - 0.14f;
+                const float dist = glm::length(d), R = o.pose == Pose::Sit ? (near_player?.43f:.36f) : 2.0f * kBody - (near_player?.06f:.14f);
                 if (dist >= R) continue;
                 const glm::vec2 n = dist > 1e-3f ? d / dist : glm::vec2(std::cos(float(me)), std::sin(float(me)));
                 p += n * (R - dist);                               // (whoever moves steps back out, the whole way)

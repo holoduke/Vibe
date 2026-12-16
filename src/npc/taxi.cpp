@@ -229,6 +229,7 @@ struct TaxiSim::Impl {
         TaxiPath path;
         float s = 0.0f, s_lo = 0.0f, s_td = 0.0f, s_dec = 0.0f;
         bool  from_air = false, decided = false;
+        float climb_from = -1.f, climb_speed = 0.f;
         glm::vec2 p3{0.0f}, p4{0.0f};          // the downwind's end and the turn onto final (a go-around flies them again)
         float sx = -1.0f;                       // the runway's direction in use (x)
         int   rounds = 0;
@@ -257,12 +258,15 @@ struct TaxiSim::Impl {
     std::vector<TaxiPlane> view, target;
     std::vector<P> pl;
     std::vector<int> node_owner, edge_owner, book;
+    int connector=-1, hold_line=-1;
+    bool external=false;
     int rwy_owner = -1;
     uint32_t rng = 0x7A5Fu;
     long done = 0;
     std::string log;
 
     explicit Impl(const TaxiNet& n, TaxiParams p) : net(n), prm(p) {
+        connector=net.find("PA"); hold_line=net.find("HA"); external=false;
         node_owner.assign(net.nodes().size(), -1); edge_owner.assign(net.edges().size(), -1); book.assign(net.nodes().size(), -1);
     }
 
@@ -401,6 +405,10 @@ struct TaxiSim::Impl {
             }
             int who = -1; bool ok = true;
             for (const auto& r : res) {
+                if (external && !r.first && (r.second==connector || r.second==hold_line)) {
+                    ok=false;
+                    break;
+                }
                 const int o = (r.first ? edge_owner : node_owner)[size_t(r.second)];
                 if (o >= 0 && o != k) { ok = false; who = o; break; }
             }
@@ -539,17 +547,19 @@ struct TaxiSim::Impl {
     // ---- a flight
     float fl_speed(const Flight& f, float s) const {
         if (s > f.s_td) return std::sqrt(std::max(prm.v_touch * prm.v_touch - 2.0f * prm.roll_decel * (s - f.s_td), prm.v_vacate * prm.v_vacate));
-        const float v_to = f.from_air ? prm.v_circuit : std::sqrt(2.0f * prm.to_accel * std::max(s, 0.25f));
+        const float v_to = f.climb_from >= 0 ? std::sqrt(f.climb_speed * f.climb_speed + 2.f * prm.to_accel * s)
+                         : f.from_air ? prm.v_circuit : std::sqrt(2.0f * prm.to_accel * std::max(s, 0.25f));
         return std::min({ v_to, prm.v_circuit, prm.v_touch + 0.008f * (f.s_td - s) });
     }
     float fl_height(const Flight& f, float s) const {
         float up = prm.circuit_h;
         if (!f.from_air) { const float d = s - f.s_lo; up = d <= 0.0f ? 0.0f : d < 150.0f ? prm.climb * d * d / 300.0f : prm.climb * (d - 75.0f); }
+        if (f.climb_from >= 0) up = f.climb_from + prm.climb * std::max(s, 0.f);
         const float d = f.s_td - s;
         const float down = d <= 0.0f ? 0.0f : d < 60.0f ? prm.glide * d * d / 120.0f : prm.glide * (d - 30.0f);
         return std::min({ up, prm.circuit_h, down });
     }
-    void circuit(int k, bool go_round) {
+    void circuit(int k, bool go_round, bool missed = false) {
         P& a = pl[size_t(k)]; Flight& f = a.fl;
         const float R = prm.circuit_r, rz = net.rwy_z;
         std::vector<TaxiPath::Pt> pts;
@@ -565,7 +575,11 @@ struct TaxiSim::Impl {
         const float xe = aim - sx * (prm.final_m + R);
         f.p3 = glm::vec2(xe, rz + side * 2.0f * R); f.p4 = glm::vec2(xe, rz);
         pts.push_back({ a.r, R });
-        if (go_round) { pts.push_back({ f.p3, R }); pts.push_back({ f.p4, R }); }
+        // On short final continue straight ahead to climb out. At the
+        // downwind decision point the aircraft still has two turns ahead.
+        f.climb_from = missed ? view[size_t(k)].agl : -1.f;
+        f.climb_speed = a.v;
+        if (go_round && !missed) { pts.push_back({ f.p3, R }); pts.push_back({ f.p4, R }); }
         pts.push_back({ p1, R }); pts.push_back({ p2, R }); pts.push_back({ f.p3, R }); pts.push_back({ f.p4, R });
         pts.push_back({ glm::vec2(aim + sx * roll, rz), R });
         f.path.build(pts);
@@ -616,6 +630,12 @@ struct TaxiSim::Impl {
                 circuit(k, true);
                 return;
             }
+        }
+        if (w.phase == TaxiPlane::Flight && f.decided && busy && d_td < prm.final_m - 50.f) {
+            ++f.rounds;
+            say("aircraft %d: obstruction on final, missed approach (%d)", k, f.rounds);
+            circuit(k, true, true);
+            return;
         }
         if (w.phase == TaxiPlane::Flight && f.s >= f.s_td) {
             w.phase = TaxiPlane::Rollout; w.agl = 0.0f;
@@ -750,6 +770,16 @@ TaxiSim::TaxiSim(const TaxiNet& net, TaxiParams p) : d_(new Impl(net, p)) {}
 TaxiSim::~TaxiSim() { delete d_; }
 void TaxiSim::set_space(VehicleSpace* space) { d_->space = space; }
 void TaxiSim::set_ground(std::function<float(float, float)> height) { d_->ground = std::move(height); }
+bool TaxiSim::reserve_connector(bool request) {
+    auto& w=*d_;
+    if (!request) { w.external=false; return true; }
+    if (w.connector<0 || w.hold_line<0) return false;
+    const int link=w.net.edge(w.connector,w.hold_line);
+    if (w.node_owner[size_t(w.connector)]>=0 || w.node_owner[size_t(w.hold_line)]>=0 ||
+        (link>=0 && w.edge_owner[size_t(link)]>=0)) return false;
+    w.external=true;
+    return true;
+}
 void TaxiSim::set_runway_busy(bool busy) { d_->busy = busy; }
 void TaxiSim::set_night(bool night) { d_->night = night; }
 void TaxiSim::set_fast(bool fast) { d_->fast = fast; }

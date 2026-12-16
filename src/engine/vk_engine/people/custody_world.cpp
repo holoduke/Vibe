@@ -129,7 +129,7 @@ void police_station_setup(npc::World& w) {
     if (!w.add_site(kPeopleNav, C.at)) log::warnf("[station] %s missing - nobody at the police station", kPeopleNav);
     npc::station::Setup S;
     S.plan = npc::station::plan(C.anchors);
-    S.cars = 4;
+    S.cars = 10;
     if (!S.plan.ok) { log::warnf("[station] the ways' anchors are missing (entry_*, spine_*, yard_gate_*, yard_lane_*, police_bay_*): no police car lives at the station"); return; }
     w.set_police_station(S);
     log::infof("[station] the police cars' home: %zu bays, %d cars standing in them, the road's end at (%.0f, %.0f)", S.plan.bays.size(), S.cars, double(S.plan.road_end.x), double(S.plan.road_end.z));
@@ -214,6 +214,9 @@ void VulkanEngine::custody_tick(float dt) {
     const bool authority = !npc_->replica();
     const uint32_t self = net_ ? net_->id() : 0u;
     if (C.line_left > 0.0f) C.line_left -= dt;
+    if (C.ok && state_ == State::Playing)
+        if (const auto* gate = ps::find(C.anchors, "prison_gate"))
+            police_voice::gate_warning(gate->p, player_.eye_position());
     if (static const char* ta = std::getenv("VIBE_TEST_ARREST"); ta && authority) {      // VIBE_TEST_ARREST=<frame>[,<stars>]: the local player is arrested at that frame with that many stars (1; from 4: he wakes up outside the prison)
         static bool done = false;
         int at = 600, st = 1; std::sscanf(ta, "%d,%d", &at, &st);

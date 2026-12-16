@@ -246,6 +246,10 @@ void VulkanEngine::build_hud_ui() {
     const float g = std::max(4.0f, std::tan(glm::radians(spread_->model.shown_deg)) /
                                    std::tan(glm::radians(view_fov_deg_) * 0.5f) * io.DisplaySize.y * 0.5f);
     const float e = g + 5.0f;
+    // ImDrawList::AddLine adds half a pixel to each coordinate. The dot
+    // and the screen-space overlay already use continuous pixel coordinates.
+    cen.x -= .5f;
+    cen.y -= .5f;
     dl->AddLine(ImVec2(cen.x - e, cen.y), ImVec2(cen.x - g, cen.y), col, 1.5f);
     dl->AddLine(ImVec2(cen.x + g, cen.y), ImVec2(cen.x + e, cen.y), col, 1.5f);
     dl->AddLine(ImVec2(cen.x, cen.y - e), ImVec2(cen.x, cen.y - g), col, 1.5f);

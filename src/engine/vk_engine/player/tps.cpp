@@ -305,7 +305,11 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     const PhysicsWorld* ph = physics_.get();
     const size_t ns = tick_static_count_;
     // the head, then out to the shoulder (a wall beside the head keeps the camera nearer the middle) ...
-    const glm::vec3 pivot = eye + glm::vec3(0.0f, up, 0.0f);
+    // The shoulder rays must start below a low ceiling. Lifting the pivot
+    // unconditionally could start all five rays on the other side of a slab.
+    const glm::vec3 vertical(0, 1, 0);
+    const float headroom = tps_free_len(this, ph, tick_aabbs_, ns, eye, vertical, up + kMargin, ground);
+    const glm::vec3 pivot = eye + vertical * glm::clamp(headroom - kMargin, 0.f, up);
     float side_len = std::abs(side);
     if (side_len > 1e-3f) {
         const glm::vec3 sd = right * (side > 0.0f ? 1.0f : -1.0f);
@@ -322,7 +326,14 @@ bool VulkanEngine::tps_camera(glm::mat4& view) {
     // in at once (never through a wall), out gently
     if (S.dist < 0.0f || want < S.dist) S.dist = want;
     else S.dist += (want - S.dist) * ease(dt, 0.3f);
-    const glm::vec3 cam = shoulder - fwd * S.dist;
+    glm::vec3 cam = shoulder - fwd * S.dist;
+    // A diagonal can intersect the corner between the three legs of the rig.
+    const float reach = glm::distance(eye, cam);
+    if (reach > 0.001f) {
+        const auto axis = (cam - eye) / reach;
+        const float safe = tps_free_len(this, ph, tick_aabbs_, ns, eye, axis, reach + kMargin, ground);
+        cam = eye + axis * glm::clamp(safe - kMargin, 0.f, reach);
+    }
     S.cam = cam;
     S.eye = eye;
     S.aim_point = tps_aim_point(this, ph, cam, fwd, eye, ground);

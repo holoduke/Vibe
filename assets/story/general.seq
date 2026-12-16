@@ -1,64 +1,62 @@
-# Lobby exit, after the player has walked out of either car. No handover
-# directive here, so both skipping and finishing restore the lobby position.
+# Leaving the lift triggers the arrival. Resume outside on the entrance runner.
 scene general
-length 21
+length 26.2
 anchor 1768 4096 0
 letterbox 0 2.39
 clear box 1740 67 4096 16 6 6 people
 look motion_blur 0.8 grain 0.13 vignette 0.25 exposure -0.32 fill 0.65
 fade 0 0.45 black in
-fade 20.25 0.75 black out
+fade 25.45 0.75 black out
 
 actor hotel mark at 0 0 0 level 66
+handover @hotel -25.5 0.22 0 yaw 90
 # Southbound. Six metres per second for two seconds, then brake over six metres.
 actor motor jeep path @hotel -20 0.215 18 @hotel -20 0.215 -16 speed 6 start 0
   act 2 speed 0 2
 actor driver passenger at @motor -0.4 0.73 -0.50 look 4
 actor general passenger at @motor 0.4 0.73 -0.50 look 71
   act 4.65 stand @hotel -20.79 0.49 0.50 yaw -90
-  act 4.65 step_out @hotel -22.28 0.215 0.50 yaw -90 1.1
-  act 6.4 walk 15.2 12.6
+  act 4.65 step_out @hotel -22.28 0.215 0.08 yaw -90 1.1
+  act 6.4 walk 17.8 14.75
 actor detail1 passenger at @hotel -23.6 0.22 -0.74 look 1
   act 0 stand @hotel -23.6 0.22 -0.74 yaw 90
-  act 5.2 turn -90 0.95
-  act 6.25 walk 14.8 12.3
-actor detail2 passenger at @hotel -21.85 0.22 -1.06 look 6
-  act 0 stand @hotel -21.85 0.22 -1.06 yaw 10
-  act 5.65 turn -90 0.85
-  act 6.95 walk 14.8 12.6
+  act 5.0 turn -90 1.25
+  act 6.25 walk 17.92 14.85
+actor detail2 passenger at @hotel -21.85 0.22 1.21 look 6
+  act 0 stand @hotel -21.85 0.22 1.21 yaw 160
+  # Close in diagonally behind the General, clear of the fixed glass at 1.4 m.
+  act 5.8 turn -92.6 1.05
+  act 7.25 walk 17.05 14.1
 
 shot 0
-  key 0 pos @hotel -26 2.35 -6 look @motor 0 1 0 mm 36
-  key 4 pos @hotel -25.4 1.45 -5 look @motor 0 1 0 mm 36
+  key 0 pos @hotel -21.45 1.65 -6.5 look @motor 0 1 0 mm 44
+  key 4 pos @hotel -22.1 1.45 -4.5 look @motor 0 1 0 mm 44
 shot 4 fill 2.8 key 1.8
   key 4 pos @hotel -23.7 1.52 0.1 look @motor 0.4 1.28 -0.45 mm 40
   key 4.65 pos @hotel -23.85 1.52 0.12 look @motor 0.4 1.28 -0.45 mm 40
 shot 4.65
-  key 4.65 pos @hotel -24.9 0.37 2.45 look @general 0 0.54 0 mm 36
-  key 5.8 pos @hotel -25.4 0.57 2.45 look @general 0 0.91 0 mm 36
-shot 5.8 fill 2.8 key 2.0
-  key 5.8 pos @hotel -25.6 1.64 1.3 look @general 0 1.46 0 mm 54
+  key 4.65 pos @hotel -24.9 0.42 0.85 look @general 0 0.54 0 mm 36
+  key 5.8 pos @hotel -25.4 0.69 0.95 look @general 0 0.98 0 mm 36
+shot 5.8 fill 3.2 key 2.4
+  key 5.8 pos @hotel -25.6 1.64 1.3 look @general 0 1.54 0 mm 68
   key 8.6 pos @hotel -28 1.6 1.2 look @general 0 1.42 0 mm 48
 shot 8.6
-  key 8.6 pos @hotel -21.75 2.35 2.3 look @general 0 1.32 0 mm 30
-  key 12.7 pos @hotel -24 2.12 1.8 look @general 0 1.32 0 mm 28
+  key 8.6 pos @hotel -21.75 2.35 0.38 look @general 0 1.32 0 mm 30
+  key 12.7 pos @hotel -24 2.12 0.2 look @general 0 1.32 0 mm 28
 shot 12.7
-  key 12.7 pos @hotel -36.8 1.36 -1.6 look @general 0 1.32 0 mm 38
-  key 17 pos @hotel -40.5 1.48 -1.25 look @general 0 1.4 0 mm 38
+  key 12.7 pos @hotel -36.8 1.36 0.14 look @general 0 1.32 0 mm 38
+  key 17 pos @hotel -40.5 1.48 0.42 look @general 0 1.4 0 mm 38
 shot 17
   key 17 pos @hotel -41 1.68 1.74 look @general 0 1.56 0 mm 55
-  key 21 pos @hotel -41.7 1.68 1.5 look @general 0 1.56 0 mm 55
+  key 26.2 pos @hotel -41.7 1.68 1.5 look @general 0 1.56 0 mm 55
 
-card 0.8 3.8 0.25 RITLER    That's the General.
-card 4 7.9 0.25 Most folks here think of him as a businessman.
-card 8.1 12.2 0.25 Our old barracks stood right here. He signed the demolition order himself.
-card 12.4 16.7 0.25 Then he put up this big-ass hotel in their place.
-card 17 20.3 0.25 No wonder he's the most popular man on the island.
-# Temporary synthetic read. Replace with Ritler's recorded take when available.
-sound 0 assets/story/general_voice.ogg vol 1.65
+card 6 8.6 0.25 RITLER    That's the General.
+card 8.8 12.15 0.25 Most folks here think of him as a businessman.
+card 12.34 17.62 0.25 Our old barracks stood right here. He signed the demolition order himself.
+card 17.8 21.9 0.25 Then he put up this big-ass hotel in their place.
+card 22.15 25.5 0.25 No wonder he's the most popular man on the island.
+# Ritler, Higgsfield Gideon. Five takes aligned to the cards.
+sound 5.2 assets/story/general_voice.ogg vol 1.0
 sound 0 tyre_roll follow @motor vol 0.7 loop until 4
-sound 4.65 assets/story/steps_hard.ogg follow @general vol 1.2 loop until 5.75
-sound 6.4 assets/story/steps_hard.ogg follow @general vol 1.2 loop until 19
-sound 6.95 assets/story/steps_hard.ogg follow @detail2 vol 0.65 loop until 19.55
 music 0 assets/story/intro_score.ogg vol 0.32 fade 1
-music_stop 19 fade 2
+music_stop 24.2 fade 2

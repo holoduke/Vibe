@@ -670,6 +670,12 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     pc.model = glm::mat4(1.0f);
     pc.prev_mvp = prev_view_proj_valid_ ? prev_view_proj_ : fv.vp;
     pc.color = glm::vec4(1.0f);
+    // Instance vertices are already in world space. Pass the previous wind
+    // sample in the unused homogeneous row of the vegetation model matrix.
+    // The depth prepass and colour pass must read the same clock pair.
+    static float previous_wind = anim_time_;
+    pc.model[0].w = prev_view_proj_valid_ ? previous_wind : anim_time_;
+    if (!depth_only) previous_wind = anim_time_;
     pc.emissive = grass_trail_window();                    // (veg.vert: low plants lean away from who walks through them)
     pc.tex_params = glm::vec4(-1.0f, -1.0f, 1.0f, 0.0f);
     pc.grass_params = glm::vec4(1.0f, 1.0f, 1.0f, -1.0f);   // veg draw, mesh mode, triplanar

@@ -126,3 +126,14 @@ TEST_CASE("air: a departure leaves over the sea; an arrival appears over the sea
     land.d.assign(24, -1.0f);
     CHECK(patrol_route(land, 5u, false).wps.size() >= 10);
 }
+
+TEST_CASE("Ambient flights thin at dusk and resume at dawn", "[air]") {
+    int day = 0, night = 0;
+    for (int k = 0; k < 24; ++k) {
+        day += vibe::game::air::ambient_slot(k, 6.f);
+        night += vibe::game::air::ambient_slot(k, 21.f);
+    }
+    CHECK(day == 24);
+    CHECK(night == 6);
+    CHECK_FALSE(vibe::game::air::ambient_slot(1, 0.f));
+}

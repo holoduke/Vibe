@@ -37,10 +37,10 @@ namespace vibe {
 void VulkanEngine::init_spacejet() {
     GltfModel gltf = load_gltf("assets/spacejet/scene.gltf");
     if (gltf.primitives.empty()) {
-        log::info("spacejet: no asset at assets/spacejet/scene.gltf — skipping");
+        log::info("spacejet: no asset at assets/spacejet/scene.gltf вЂ” skipping");
         return;
     }
-    // Normalise to a sensible visual size — scale so the asset's
+    // Normalise to a sensible visual size вЂ” scale so the asset's
     // longest dimension is ~6 m. Per-flight scale jitter multiplies
     // this base value.
     glm::vec3 center = (gltf.aabb_min + gltf.aabb_max) * 0.5f;
@@ -62,7 +62,7 @@ void VulkanEngine::init_spacejet() {
         sm.base_color = prim.base_color;
         spacejet_->meshes.push_back(std::move(sm));
     }
-    log::infof("spacejet: loaded %zu primitives, base_scale=%.3f — flyover system armed",
+    log::infof("spacejet: loaded %zu primitives, base_scale=%.3f вЂ” flyover system armed",
                spacejet_->meshes.size(), spacejet_->base_scale);
 
     // Break-up chunks: classify every triangle by its centroid in raw model
@@ -316,7 +316,7 @@ void VulkanEngine::tick_spacejet(float dt) {
             }
             if (rt->next < rt->wps.size()) {
                 const game::air::Wp& w = rt->wps[rt->next++];
-                if (w.bomb && game_.aircraft_bombs) {          // (a pass over the castle with bombs: the old bomb run)
+                if (w.bomb && (game_.aircraft_enabled && game_.aircraft_bombs)) {          // (a pass over the castle with bombs: the old bomb run)
                     f.mode = JetMode::BombRun;
                     f.bomb_dropped = false;
                     const float a = frand(R) * 6.2831853f, d = frand_range(R, 60.0f, 500.0f);
@@ -379,11 +379,6 @@ void VulkanEngine::tick_spacejet(float dt) {
     // ---- Spawn waves ----
     int alive = 0;
     for (const auto& f : spacejet_->flights) if (!f.dead && !f.destroying && !f.flyable && f.taxi < 0) ++alive;
-    // Game setting 'Aircraft' off: no new waves, and the ones in the air are
-    // withdrawn (the player's own airstrike aircraft is exempt).
-    if (!game_.aircraft_enabled)
-        for (auto& f : spacejet_->flights)
-            if (!f.strike && !f.flyable && f.taxi < 0 && !f.dead && !f.destroying && f.id != test_pass_id) { f.dead = true; f.trail.clear(); }
     // THE AIR TRAFFIC'S SCHEDULE (2026-12-08, game/air_traffic.h; until then a wave of 2 - 4 every 3.5 - 8 s, up to
     // 14 in the air - the owner: "way too many planes"). Its clock: the session's in multiplayer (so every machine flies
     // the same sorties at the same moments from the same seed), else the game's own time (it stands while paused).
@@ -400,7 +395,7 @@ void VulkanEngine::tick_spacejet(float dt) {
     }
     if (!game_.aircraft_enabled) Z.field_moves.clear();
     auto launch_patrol = [&](const game::air::Sortie& s) {
-        const game::air::Route rt = game::air::patrol_route(Z.coast, s.seed, game_.aircraft_bombs);
+        const game::air::Route rt = game::air::patrol_route(Z.coast, s.seed, (game_.aircraft_enabled && game_.aircraft_bombs));
         if (rt.wps.empty()) return;
         SpacejetFlight lead{};
         lead.cruise_alt = rt.agl;
@@ -446,9 +441,9 @@ void VulkanEngine::tick_spacejet(float dt) {
             log::infof("[jets]   its route:%s", w.c_str());
         }
     };
-    if (game_.aircraft_enabled && Z.coast_ready) {
+    if (Z.coast_ready) {
         std::vector<game::air::Sortie> due;
-        game::air::due(Z.air_seed, std::clamp(game_.air_traffic, 1, 3), Z.air_t, Z.air_clock, due);
+        game::air::due(Z.air_seed, game_.aircraft_enabled ? std::clamp(game_.air_traffic, 1, 3) : 1, Z.air_t, Z.air_clock, due);
         // VIBE_AIR_SOON=<n>: a patrol of n aircraft (1..4) at once, 5 s in (a test of the routes and the formation)
         static int soon = [] { const char* e = std::getenv("VIBE_AIR_SOON"); return e ? std::clamp(std::atoi(e), 1, 4) : 0; }();
         if (soon > 0 && Z.air_t > 5.0) {
@@ -458,7 +453,12 @@ void VulkanEngine::tick_spacejet(float dt) {
             soon = 0;
         }
         for (const game::air::Sortie& s : due) {
-            if (s.kind == game::air::Kind::Patrol) launch_patrol(s);
+            if (!game_.aircraft_enabled) {
+                if (s.kind != game::air::Kind::Patrol || !game::air::ambient_slot(s.k, rt_.time_of_day)) continue;
+                auto ambient = s;
+                ambient.group = 1;
+                launch_patrol(ambient);
+            } else if (s.kind == game::air::Kind::Patrol) launch_patrol(s);
             else if (airfield_) {
                 Z.field_moves.push_back({ s, Z.air_t });           // (the airfield takes it when its runway is free: airfield.cpp)
                 log::infof("[jets] t=%.0f airfield sortie %d: %s is due", Z.air_t, s.k, s.kind == game::air::Kind::Arrive ? "an arrival" : "a departure");
@@ -663,7 +663,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                     b.prev_pos = b.pos;
                     b.chute = ((lead->id * 7u + uint32_t(lead->sorties)) % 5u) < 3u;
                     b.phase = float(f.id) * 1.7f;
-                    if (game_.aircraft_bombs) bombs_.push_back(b);
+                    if ((game_.aircraft_enabled && game_.aircraft_bombs)) bombs_.push_back(b);
                 }
                 if (!lead->bomb_dropped) f.bomb_dropped = false;
             } else {
@@ -754,7 +754,7 @@ void VulkanEngine::tick_spacejet(float dt) {
                             b.size = 1.6f;
                             if (!f.strike_remote) { airstrike_.phase = 2; airstrike_.t = 0.0f; }
                         }
-                        if (game_.aircraft_bombs || f.strike) bombs_.push_back(b);
+                        if ((game_.aircraft_enabled && game_.aircraft_bombs) || f.strike) bombs_.push_back(b);
                         log::infof("[jets] bomb away -> (%.0f, %.0f)%s from (%.0f, %.0f, %.0f) h %.0f along %.1f speed %.0f t %.1f", f.target.x, f.target.z, f.strike ? " (airstrike)" : "", f.pos.x, f.pos.y, f.pos.z, h, along, f.speed, f.t);
                         // Pull up and reverse.
                         f.mode = JetMode::Turn;

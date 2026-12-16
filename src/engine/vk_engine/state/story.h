@@ -20,6 +20,7 @@ struct VulkanEngine::StoryState {
     std::string name;
     bool active = false;
     game::story::HotelArrival arrival;
+    bool empty_inventory = false;  // persists across scenes until Free Roam
     float t = 0.0f;                     // the scene's clock (seconds)
     float preroll = 0.0f;               // black at t = 0 while the place streams in, before the clock runs
     bool ending = false; float end_k = 0.0f;

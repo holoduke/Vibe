@@ -32,6 +32,7 @@ enum class Note : uint8_t { Shot, Arrested, OfficerDown, Reload, Quiet, Call, Ar
 // Shot: a player fired at `at`. Arrested: a player was arrested at `at`. OfficerDown: an officer was killed at `at`.
 // Reload: officer `view` reloads. Quiet: player `view` died or left - nothing is said about his stars going.
 // Call: officer `view` challenges the suspect (at.x > 0.5: who sits in a car). ArrestCall: officer `view` begins the arrest.
+void gate_warning(glm::vec3 gate, glm::vec3 feet);
 void note(Note what, glm::vec3 at, uint32_t view = 0);
 // tell: every line that began (the host sends them to the clients).
 void watch(std::span<const npc::View> views, std::span<const Suspect> suspects, float dt, std::vector<Told>& tell);

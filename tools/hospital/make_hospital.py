@@ -267,13 +267,65 @@ def seats_row(x, y, n, face):
         box('g_metal', (x + 0.6 * k - 0.03 - (0.0 if k == 0 else 0.03), y - 0.22, INF), (x + 0.6 * k + 0.03 - (0.0 if k == 0 else 0.03), y + 0.22, INF + 0.34))
     for k in range(n):
         x0 = x + 0.6 * k + 0.04
-        box('g_seat', (x0, y - 0.24, INF + 0.40), (x0 + 0.52, y + 0.24, INF + 0.46))
+        rbox('g_seat', (x0, y - 0.24, INF + 0.40), (x0 + 0.52, y + 0.24, INF + 0.475), 0.033)
+        a = x0 - .04
+        for d in (-.16,.16):
+            cyl('g_metal',(a,y+d,INF+.38),(a,y+d,INF+.66),.016,10)
+        rbox('g_steel',(a-.027,y-.21,INF+.64),(a+.027,y+.21,INF+.69),.021)
         ya, yb = sorted((y - face * 0.24, y - face * 0.30))
-        box('g_seat', (x0, ya, INF + 0.46), (x0 + 0.52, yb, INF + 0.92))
+        rbox('g_seat', (x0, ya, INF + 0.46), (x0 + 0.52, yb, INF + 0.92), .026)
     collide((x, y - 0.3, 0.0), (x + 0.6 * n, y + 0.3, INF + 0.9))
 
 
 # ------------------------------------------------------------------ the ward block
+def admission(x, y, centre):
+    # All fittings stay in the desk footprint, against the wall or overhead.
+    z = INF + 1.10
+    for i in range(63):
+        a = x - 2.51 + .08*i
+        box('g_wood',(a,y-2.639,INF+.12),(a+.056,y-2.599,z-.09))
+    box('g_light',(x-2.56,y-2.66,z-.086),(x+2.56,y-2.62,z-.064))
+    for k in (-1,1):
+        a = x + 1.2*k
+        rbox('g_steel',(a-.16,y-2.42,z),(a+.16,y-2.18,z+.028),.012)
+        for i in range(6):
+            box('g_steel',(a-.12,y-2.356,z+.21+i*.016),(a+.12,y-2.35,z+.218+i*.016))
+        box('g_neon_g',(a+.225,y-2.359,z+.025),(a+.242,y-2.35,z+.031))
+        # Desk terminal, card slot, keypad and a stack of coloured forms.
+        a += .61*k
+        rbox('g_steel',(a-.091,y-2.653,z),(a+.091,y-2.43,z+.064),.016)
+        box('g_p_blue',(a-.065,y-2.52,z+.064),(a+.065,y-2.45,z+.067))
+        for i in range(3):
+            for j in range(4):
+                b,c = a-.055+.04*i, y-2.63+.026*j
+                box('g_white' if j else 'g_red',(b,c,z+.064),(b+.028,c+.017,z+.068))
+        for i in range(4):
+            b = x + .355*k + .006*i
+            box(('g_p_blue','g_white','g_p_orange','g_white')[i],(b-.115,y-2.51,z+.009*i),(b+.115,y-2.20,z+.009*(i+1)))
+    # A softly illuminated hospital emblem above the check-in counter.
+    d = INF+2.04
+    for w,h in ((.33,.102),(.102,.33)):
+        box('g_red',(x-w,y-.083,d-h),(x+w,y-.05,d+h))
+    for k in (-1,1):
+        for i in range(7):
+            a = x+k*(.56+.264*i)
+            h = (.04,.12,.06,.24,.14,.08,.04)[i]
+            box('g_p_blue',(a-.078,y-.071,d-h),(a+.078,y-.05,d+h))
+    # Slatted acoustic ceiling above the desk, with inset linear lighting.
+    for i in range(39):
+        a = x-3.1+i*.16
+        box('g_wood',(a,y-3.24,ROOM_H-.13),(a+.078,y-.015,ROOM_H-.01))
+    for i in (0,1):
+        a = y-3.05+i*1.77
+        box('g_light',(x-2.94,a,ROOM_H-.147),(x+2.94,a+.058,ROOM_H-.13))
+    # Suspended wayfinding above the passage to the wards.
+    a,b = centre+2.55, WY0+4.1
+    for k in (-1,1):
+        cyl('g_metal',(a+k*1.27,b,ROOM_H-.57),(a+k*1.27,b,ROOM_H),.014,10)
+    rbox('g_p_blue',(a-1.6,b-.058,ROOM_H-.94),(a+1.6,b+.058,ROOM_H-.52),.027)
+    text('g_light','<   Reception       Wards   >',.199,(a,b-.067,ROOM_H-.735),'S',depth=.008)
+
+
 def ward():
     # the faces: south (with the entrance), east (the wing against floors 0 and 1), north, west
     entrance = lambda i: 'door' if i in (10, 11) else ('glass' if 8 <= i <= 13 else None)
@@ -308,10 +360,11 @@ def ward():
     box('g_white', (rx - 2.6, LY1 - 2.6, INF), (rx + 2.6, LY1 - 2.0, INF + 1.05), col=True)
     box('g_t_stone', (rx - 2.7, LY1 - 2.7, INF + 1.05), (rx + 2.7, LY1 - 1.9, INF + 1.10))
     box('g_light', (rx - 2.5, LY1 - 2.62, INF + 0.02), (rx + 2.5, LY1 - 2.60, INF + 0.10))
-    box('g_light', (rx - 2.4, LY1 - 0.04, INF + 1.5), (rx + 2.4, LY1, INF + 2.6))
+    box('g_checkin', (rx - 2.4, LY1 - 0.04, INF + 1.5), (rx + 2.4, LY1, INF + 2.6))
     text('g_t_frame', 'RECEPTION', 0.26, (rx, LY1 - 0.06, INF + 2.85), 'S', depth=0.02)
     for k in range(2):
         box('g_black', (rx - 1.5 + 2.4 * k, LY1 - 2.35, INF + 1.10), (rx - 0.9 + 2.4 * k, LY1 - 2.30, INF + 1.48))      # (screens on the desk)
+    admission(rx, LY1, cxe)
     # the seats: three rows west, a row east; planters; lights in the ceiling
     for k in range(3): seats_row(L0 + 1.0, WY0 + 2.2 + 1.5 * k, 6, 1.0)
     seats_row(L1 - 4.6, WY0 + 2.2, 6, 1.0)
@@ -801,7 +854,9 @@ with open(os.path.join(os.path.dirname(OUT), 'places', 'hospital', 'hospital.col
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
     for p in LIGHTS:
         f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))
-    for p in LIGHTS_IN: f.write('lightin %.3f %.3f %.3f 1.6\n' % (p[0], p[2], -p[1]))
+    for p in LIGHTS_IN:
+        beam = '0.85 spot 0 -1 0 42 68' if p[2] >= 2.8 else '1.6'
+        f.write('lightin %.3f %.3f %.3f %s\n' % (p[0], p[2], -p[1], beam))
     for (x0, y0, x1, y1, top) in SHELTERS:
         f.write('shelter %.3f %.3f %.3f %.3f %.3f 6\n' % (x0, -y1, x1, -y0, top))
     for (x0, y0, x1, y1) in NOGRASS:

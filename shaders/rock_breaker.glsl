@@ -130,7 +130,13 @@ RkBake rk_bake(vec2 uv, float piece, mat3 m, vec3 Nv) {
         vec2 a = hk ? textureGrad(u_rock_bake_h, vec3(uv, l), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l), dx, dy).rg;
         vec2 d = hk ? textureGrad(u_rock_bake_h, vec3(uv, l + 1.0), dx, dy).rg : textureGrad(u_rock_bake, vec3(uv, l + 1.0), dx, dy).rg;
         vec3 no = vec3(a.x, d.x, a.y) * 2.0 - 1.0;
-        b.n = normalize(mix(Nv, normalize(m * no), b.k));
+        // A filtered texel across a cavity can combine opposite walls.
+        // Fade those ambiguous directions back to the geometric surface.
+        vec3 wn = m * no;
+        wn *= inversesqrt(max(dot(wn, wn), 1e-12));
+        float confidence = smoothstep(0.10, 0.42, dot(no, no)) *
+                           smoothstep(-0.15, 0.18, dot(wn, Nv));
+        b.n = normalize(mix(Nv, wn, b.k * confidence));
         b.h = mix(0.5, d.y, b.k);
     }
     return b;

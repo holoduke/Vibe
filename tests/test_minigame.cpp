@@ -82,6 +82,9 @@ TEST_CASE("minigame: circle - join - five lights - run - result paid once - rese
     CHECK(m.step(in, def, cfg, dt).entered == false);
     CHECK(m.phase == minigame::Phase::Idle);
     in.in_circle = true;
+    for (int i = 0; i < 120; ++i) m.step(in, def, cfg, dt);
+    CHECK(m.phase == minigame::Phase::Idle);
+    in.start_pressed = true;
     CHECK(m.step(in, def, cfg, dt).entered);
     CHECK(m.phase == minigame::Phase::Armed);
     // out of the circle to a car: still about -> armed holds
@@ -113,7 +116,7 @@ TEST_CASE("minigame: circle - join - five lights - run - result paid once - rese
     CHECK(m.phase == minigame::Phase::Finished);
     for (int i = 0; i < 400 && m.phase == minigame::Phase::Finished; ++i) m.step(in, def, cfg, dt);
     CHECK(m.phase == minigame::Phase::Resetting);
-    in = minigame::In{}; in.ready = false; in.in_circle = true;
+    in = minigame::In{}; in.ready = false; in.in_circle = true; in.start_pressed = true;
     for (int i = 0; i < 600; ++i) m.step(in, def, cfg, dt);
     CHECK(m.phase == minigame::Phase::Resetting);                // (the crew is not done)
     in.reset_done = true; in.ready = true;
@@ -123,7 +126,7 @@ TEST_CASE("minigame: circle - join - five lights - run - result paid once - rese
     for (int i = 0; i < 60; ++i) m.step(in, def, cfg, dt);
     CHECK(m.phase == minigame::Phase::Idle);
     in.in_circle = false; m.step(in, def, cfg, dt);
-    in.in_circle = true; m.step(in, def, cfg, dt);
+    in.in_circle = true; in.start_pressed = true; m.step(in, def, cfg, dt);
     CHECK(m.phase == minigame::Phase::Armed);
     CHECK(m.games == 1);
 }
@@ -133,19 +136,19 @@ TEST_CASE("minigame: walking away disarms; giving up aborts without a reward; th
     const minigame::Config cfg;
     const float dt = 1.0f / 60.0f;
     {
-        minigame::Machine m; minigame::In in; in.in_circle = true;
+        minigame::Machine m; minigame::In in; in.in_circle = true; in.start_pressed = true;
         m.step(in, def, cfg, dt);
         in.in_circle = false; in.nearby = false;
         m.step(in, def, cfg, dt);
         CHECK(m.phase == minigame::Phase::Idle);
     }
     {
-        minigame::Machine m; minigame::In in; in.in_circle = true; in.ready = false;
+        minigame::Machine m; minigame::In in; in.in_circle = true; in.start_pressed = true; in.ready = false;
         for (int i = 0; i < 10; ++i) m.step(in, def, cfg, dt);
         CHECK(m.phase == minigame::Phase::Idle);
     }
     for (int when : { 0, 1 }) {
-        minigame::Machine m; minigame::In in; in.in_circle = true;
+        minigame::Machine m; minigame::In in; in.in_circle = true; in.start_pressed = true;
         m.step(in, def, cfg, dt);
         in.joined = true; in.nearby = true;
         for (int i = 0; i < (when ? 400 : 30); ++i) m.step(in, def, cfg, dt);
@@ -170,7 +173,7 @@ TEST_CASE("minigame: leaving the area warns for `grace` seconds, coming back cle
     const minigame::Config cfg;
     const float dt = 0.1f;
     for (bool in_count : { true, false }) {
-        minigame::Machine m; minigame::In in; in.in_circle = true;
+        minigame::Machine m; minigame::In in; in.in_circle = true; in.start_pressed = true;
         m.step(in, def, cfg, dt);
         in.joined = true; in.nearby = true;
         m.step(in, def, cfg, dt);
@@ -203,7 +206,7 @@ TEST_CASE("minigame: leaving the area warns for `grace` seconds, coming back cle
         // the next game starts unfailed
         in = minigame::In{}; in.reset_done = true;
         for (int i = 0; i < 30; ++i) m.step(in, def, cfg, dt);
-        in.in_circle = true; m.step(in, def, cfg, dt);
+        in.in_circle = true; in.start_pressed = true; m.step(in, def, cfg, dt);
         in.joined = true; m.step(in, def, cfg, dt);
         CHECK(m.phase == minigame::Phase::Countdown);
         CHECK_FALSE(m.failed);

@@ -408,6 +408,23 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
         g_people_mat = part == 11 ? 1 : 11;
         g_people_rough = clamp(nm.b, 0.3, 0.95);
         N = people_tangent_normal(nm.rg, N, pgu, pgv, 1.0);
+        // The General's jacket and jeans have baked colours (part 10).
+        // Keep their folds, with the shirt and lapels in rest coordinates.
+        if (L4.a == -5.0 && part != 11) {
+            float fold = clamp(0.52 + dot(c.rgb, vec3(1.6, 2.8, 0.6)), 0.35, 1.65);
+            vec3 cloth = L2.rgb;
+            if (g_people_rest.z < 0.015 && g_people_rest.y > 1.14) {
+                float x = abs(g_people_rest.x);
+                float y = g_people_rest.y - 1.14;
+                float edge = x - y * 0.23;
+                float aa = 0.004;
+                float lapel = smoothstep(0.0, 0.08, y) * (1.0 - smoothstep(0.04, 0.05, edge));
+                cloth *= 1.0 + lapel * 0.55;
+                vec3 shirt = mix(vec3(0.18, 0.025, 0.036), L3.rgb, smoothstep(0.018, 0.024, x));
+                cloth = mix(shirt, cloth, smoothstep(-aa, aa, edge));
+            }
+            return cloth * fold;
+        }
         // (2026-12-11, agent "uniform": A FIELD UNIFORM'S WEB BELT - L3.a -4, an outfit's "belt 1" (player_body.cpp
         //  people_mh_player_look): olive webbing round the waist at the police belt's height, on whatever is worn there (the
         //  made jacket is an own-coloured garment, part 10), a dull metal buckle at the front - the model faces -Z)

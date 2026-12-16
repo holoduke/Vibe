@@ -9,6 +9,7 @@
 // toggle, so jitter, mip bias, unjittered motion vectors and the compose
 // source routing are shared with the FSR paths.
 
+#include "engine/first_run.h"
 #include "engine/vk_pipelines.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -124,7 +125,7 @@ void VulkanEngine::sl_init_early() {
     // load_settings() runs after the device exists, so peek the one key.
     int want_fg = 0, backend = 0, upscale = 0;
     {
-        std::ifstream cf(kSettingsPath);
+        std::ifstream cf(first_run::input(kSettingsPath));
         std::string line;
         while (std::getline(cf, line)) {
             const auto eq = line.find('=');

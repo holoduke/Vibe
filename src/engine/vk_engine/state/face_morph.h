@@ -19,7 +19,7 @@ namespace vibe {
 
 struct VulkanEngine::FaceMorphState {
     static constexpr uint32_t kSlots = 4;          // faces shaped a frame (the nearest)
-    static constexpr uint32_t kMaxVerts = 12288;   // a full-detail head has ~6.5k vertices, a MetaHuman's level 0 (with its brows) up to 8.8k
+    static constexpr uint32_t kMaxVerts = 24576;   // Unreal portrait heads including brows reach 23.4k vertices
     static constexpr uint32_t kBinding = 77;       // in the scene set (descriptors.cpp)
     struct Head { uint32_t vbase = 0, vcount = 0; bool ok = false; };
     // heads 0 .. kPeopleHeads - 1: the old heads' level 0; then per MetaHuman identity its levels 0 and 1 (mh_<who>_head_lod<n>.qfm):

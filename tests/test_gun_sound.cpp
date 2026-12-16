@@ -138,6 +138,7 @@ TEST_CASE("the layers as made: lengths, ceiling, a close crack, far tails", "[gu
 // Not run with the others: writes the layers again under assets/sounds/weapons/ (run from the project root:
 // build/tests/vibe_tests.exe "[.gunsfx_make]") and prints each one's peak, loudness and tail.
 TEST_CASE("make the gunshot files again", "[.gunsfx_make]") {
+    REQUIRE(syn::write_wav("assets/sounds/casing_tink.wav", syn::casing_contact()));
     REQUIRE(syn::make_missing(true) == 21);
     size_t n = 0; const syn::File* f = syn::files(n);
     for (size_t i = 0; i < n; ++i) {

@@ -22,7 +22,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - [Water and vegetation](systems/water-and-vegetation.md)
 - [Places](systems/places.md)
 - [Roads](systems/roads.md)
-- [Vehicles](systems/vehicles.md)
+- [Vehicles](systems/vehicles.md) including [live powertrain audio](systems/vehicles.md#live-powertrain-audio-2026-12-16)
 - [Crashes](systems/crashes.md)
 - [Racing and flight](systems/racing-and-flight.md)
 - [Traffic and navigation](systems/traffic-and-navigation.md)

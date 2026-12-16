@@ -5,6 +5,7 @@
 #include "engine/place_package.h"
 #include "engine/lift_synth.h"
 #include "engine/tower.h"
+#include "engine/solstice.h"
 #include "nav/nav_file.h"
 #include "nav/nav_world.h"
 
@@ -18,6 +19,28 @@
 #include <vector>
 
 using namespace vibe;
+
+TEST_CASE("Solstice plays through midnight, with the tumbler stationary at both contacts", "[tower]") {
+    CHECK_FALSE(solstice::live(18.999f));
+    CHECK(solstice::live(19));
+    CHECK(solstice::live(0));
+    CHECK(solstice::live(.999f));
+    CHECK_FALSE(solstice::live(1));
+    for (int i=0;i<640;++i) {
+        const auto p=solstice::drink(i*.01f);
+        if (p.lift>0) CHECK(p.grasp==1.f);
+        if (p.sip>0) CHECK(p.lift==1.f);
+    }
+    solstice::Room room;
+    room.nearby=true;
+    std::vector<npc::View> views;
+    room.guests(views);
+    CHECK(views.size()==npc::kMaxViews+13);
+    views.clear();
+    room.evening=true;
+    room.guests(views);
+    CHECK(views.size()==npc::kMaxViews+16);
+}
 
 namespace {
 struct Box { glm::vec3 lo, hi; };
@@ -79,7 +102,8 @@ bool on_floor(const std::vector<Box>& bx, const std::vector<Pad>& pd, glm::vec3 
 }
 const char* kNames[] = { "lobby_door", "lobby_inside", "lobby_desk", "lobby_mail", "lobby_lift", "lobby_lift_b", "lift_car", "lift_car_b", "floor_car", "floor_car_b",
                          "floor_lift", "floor_lift_b", "corridor_1", "corridor_2", "corridor_3", "apartment_door", "apartment_inside", "apartment_spawn",
-                         "apartment_window", "apartment_bed", "apartment_desk", "apartment_sofa" };
+                         "apartment_window", "apartment_bed", "apartment_desk", "apartment_sofa",
+                         "dining_entry", "dining_bar", "dining_stage", "dining_lounge" };
 }  // namespace
 
 TEST_CASE("tower: the anchors exist, each on a floor and clear of every collider", "[tower][package]") {
@@ -287,6 +311,35 @@ TEST_CASE("tower: the lift's hum - a low hum standing, more and the air in the s
     for (float s : buf) { CHECK(std::isfinite(s)); if (!std::isfinite(s)) break; }
 }
 
+TEST_CASE("Solstice guests rise and follow the baked aisles into the lobby", "[tower][solstice]") {
+    place_package::Package p;
+    std::string err;
+    REQUIRE(load_pkg(p, err));
+    nav::NavWorld w;
+    w.start();
+    w.add_package("tower", p.root + "/tower.navtiles", glm::dmat4(1.0));
+    REQUIRE(w.wait_idle());
+    solstice::Room room;
+    room.origin = {-54, .22f, -5.8f};
+    room.nearby = room.evening = true;
+    room.frighten(room.at(10, 5, 65));
+    CHECK(room.alarm < 0);
+    room.frighten(room.at(10, 5, 1));
+    std::vector<npc::View> views;
+    for (int step = 0; step < 200; ++step) {
+        views.clear();
+        room.guests(views, &w, .1f);
+        if (step == 0) CHECK(views[npc::kMaxViews].act == npc::Act::StandUp);
+        if (step <= 22) REQUIRE(w.wait_idle());
+    }
+    for (size_t i = 0; i < room.exits.size(); ++i) {
+        INFO("guest " << i);
+        const auto& guest = views[npc::kMaxViews + i];
+        CHECK(guest.pos.z > -2.f);
+        CHECK(guest.pose == npc::Pose::Stand);
+    }
+}
+
 TEST_CASE("tower: on the baked navmesh one walks from the entrance into the lift, and from the lift into the apartment", "[tower][nav]") {
     place_package::Package p;
     std::string err;
@@ -315,6 +368,10 @@ TEST_CASE("tower: on the baked navmesh one walks from the entrance into the lift
     };
     walk("lobby_door", "lobby_inside", 8.0f);
     walk("lobby_inside", "lobby_desk", 30.0f);
+    walk("lobby_inside", "dining_entry", 12.0f);
+    walk("dining_entry", "dining_lounge", 16.0f);
+    walk("dining_entry", "dining_bar", 27.0f);
+    walk("dining_entry", "dining_stage", 23.0f);
     walk("lobby_inside", "lobby_lift", 45.0f);
     walk("lobby_lift", "lift_car", 5.0f);                        // (through the lift's doorway)
     // ... the hop: floor_car is lift_car kRise higher ...

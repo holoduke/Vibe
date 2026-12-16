@@ -228,14 +228,18 @@ TEST_CASE("station play: the people's site is made of the anchors - and the ship
         nodes += line.rfind("node ", 0) == 0; links += line.rfind("link ", 0) == 0;
     }
     REQUIRE(desk == 1); REQUIRE(post == 3); REQUIRE(walk >= 5); REQUIRE(yard == 6); REQUIRE(cell == ps::kPrisonCells - 2); REQUIRE(watch == 3);
-    REQUIRE(nodes == 20); REQUIRE(links == 20);
-    // the site loads beside a first one, and populate makes its fourteen people
+    REQUIRE(nodes == 20); REQUIRE(links == 19);
+    CHECK(text.find("link prison_gate prison_sally") == std::string::npos);
+    CHECK(text.find("link prison_sally prison_gate\n") == std::string::npos);
+    CHECK(text.find("link prison_gate_inner prison_yard_gate") != std::string::npos);
+    // the site loads beside a first one, including two people at the exercise pads
     npc::World w;
     REQUIRE(w.load_site_text("node a 0 0 0\nnode b 4 0 0\nlink a b\n", glm::vec3(0.0f)));
     REQUIRE(w.add_site_text(text, glm::vec3(1857.0f, 55.0f, 2355.0f)));
     const int before = [] { npc::World o; o.load_site_text("node a 0 0 0\nnode b 4 0 0\nlink a b\n", glm::vec3(0.0f)); o.populate(5, 0); return o.agent_count(); }();
     w.populate(5, 0);
-    REQUIRE(w.agent_count() - before == 14);
+    REQUIRE(text.find("spot inmate_gym ")!=std::string::npos);
+    REQUIRE(w.agent_count() - before == 16);
     // the shipped file (what the game and the headless server read): the same text. VIBE_WRITE_STATION_NAV=1 writes it again.
     const std::string path = root_of("assets/police/station_people.nav");
     if (std::getenv("VIBE_WRITE_STATION_NAV")) { std::ofstream f(path, std::ios::binary); f << text; }      // VIBE_WRITE_STATION_NAV=1: the unit test writes assets/police/station_people.nav again from the place's anchors
@@ -349,4 +353,17 @@ TEST_CASE("station play: a car in its bay answers a call - out through the gate 
     INFO("home after " << t << " s: depot " << int(sc[0].depot));
     REQUIRE(home);
     REQUIRE(w.sane());
+}
+
+#include "game/npc_injury.h"
+TEST_CASE("Injuries allow recovery and do not transfer to replacements", "[station_play][npc]") {
+    vibe::game::NpcInjury injury;
+    CHECK_FALSE(injury.fatal(1, false));
+    CHECK_FALSE(injury.fatal(1, false));
+    CHECK(injury.fatal(1, false));
+    CHECK_FALSE(injury.fatal(2, true));
+    CHECK_FALSE(injury.fatal(2, true));
+    injury.tick(19.0f);
+    for (int i = 0; i < 3; ++i) CHECK_FALSE(injury.fatal(2, true));
+    CHECK(injury.fatal(2, true));
 }

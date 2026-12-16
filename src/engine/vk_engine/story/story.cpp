@@ -22,6 +22,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/story.h"
+#include "engine/vk_engine/story/sheet.h"
 #include "engine/vk_engine/story/story_atlas.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/lights.h"
@@ -314,6 +315,7 @@ void VulkanEngine::story_stop(bool skipped) {
     S.active = false;
     if (S.name == "intro" && S.hand) {
         S.arrival.phase = st::HotelArrival::FreeWalk;
+        S.empty_inventory = true;
     }
     scene_clear_set({});               // (what the scene's `clear` lines kept out is back)
     g_fill.on = false; g_key.on = false; g_back.on = false; g_strike.on = false; g_sun_disc = 0.0f; g_story_duck = 1.0f;
@@ -356,7 +358,7 @@ void VulkanEngine::story_stop(bool skipped) {
             }
         log::infof("[story] the player plays on at (%.1f, %.1f, %.1f)", double(player_.position.x), double(player_.position.y), double(player_.position.z));
     }
-    fly_mode_ = S.saved_fly; holstered_ = S.saved_holster;
+    fly_mode_ = S.saved_fly; holstered_ = S.empty_inventory || S.saved_holster;
     prev_view_proj_valid_ = false;         // (a cut back to the game: no history across it)
     prev_menu_key_ = true;                 // (the Esc that skipped does not open the menu as well)
     for (auto& P : S.props) P.drawn = false;
@@ -553,7 +555,7 @@ void VulkanEngine::story_tick(float dt) {
     story_actors(sdt);
     story_weather();
     // ---- cues
-    while (S.next_cue < S.seq.cues.size() && S.seq.cues[S.next_cue].t <= S.t) {
+    while (S.preroll <= 0.0f && S.next_cue < S.seq.cues.size() && S.seq.cues[S.next_cue].t <= S.t) {
         const st::Cue& Q = S.seq.cues[S.next_cue++];
         if (!audio_) continue;
         if (Q.kind == 0) {
@@ -911,22 +913,29 @@ void VulkanEngine::story_bus_views(std::vector<npc::View>& views) const {
 void VulkanEngine::story_people_views(std::vector<npc::View>& views) const {
     if (!story_active()) return;
     bool any = false;
-    for (const StoryState::Live& L : story_->live) any = any || L.kind == 5;
+    for (const StoryState::Live& L : story_->live) any = any || L.kind == 5 || L.kind == 8;
     if (!any) return;
     npc::View none;
     none.kind = npc::Kind::Person; none.hidden = true; none.car = npc::kNoCar; none.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
     while (views.size() < size_t(npc::kMaxViews)) { none.id = uint16_t(views.size()); views.push_back(none); }
     for (const StoryState::Live& L : story_->live) {
-        if (L.kind != 5) continue;
+        if (L.kind != 5 && L.kind != 8) continue;
         npc::View v;
         v.id = uint16_t(views.size());
         v.kind = npc::Kind::Person; v.pose = npc::Pose::Sit; v.style = std::getenv("VIBE_OLD_PASSENGERS") ? uint8_t(0) : npc::kStyleRider;      // ("passenger": riding - hands on the lap; VIBE_OLD_PASSENGERS=1 as before 2026-12-14)
         v.look = uint8_t(L.look); v.car = npc::kNoCar;
         v.pos = L.pos; v.aim = L.pos; v.yaw = L.yaw; v.speed = 0.0f;
-        if (L.standing) {
+        if (L.kind == 8) {
+            v.under_sheet = true;
+            v.pose = npc::Pose::Stand;
+            v.style = 0;
+            v.look = uint8_t(npc::Dress::Civilian) << 4;
+        } else if (L.standing) {
             v.speed = L.speed;
             v.pose = L.speed > .02f ? npc::Pose::Walk : npc::Pose::Stand;
             v.style = 0;
+            if (story_->name == "general" && (L.look == 1 || L.look == 6))
+                v.escort_time = story_->t;
         }
         views.push_back(v);
     }
@@ -1222,48 +1231,14 @@ void VulkanEngine::story_props_setup() {
         }
         // ... and A COVERED SHAPE ON THE GROUND: a pale sheet over somebody lying on her side - nothing of her is modelled,
         // the sheet's form says it (the head, a shoulder, the hip, the knees drawn up a little, the feet), its edge on the ground.
-        // Its own frame: lying along z, the head toward -z; 1.9 m x 0.9 m.
+        // Rest shape from a cloth solve over the lying actor's collision volumes.
         {
             game::LevelMesh m;
-            m.tex_albedo = m.tex_normal = -1; m.tint = m.fallback = glm::vec3(0.50f, 0.51f, 0.53f); m.relief = 0.0f;
-            const int nx = 28, nz = 56; const float hw = 0.45f, hl = 0.95f;
-            auto bump = [](float x, float c, float w) { const float d = (x - c) / w; return std::exp(-d * d); };
-            auto H = [&](float x, float z) {
-                const float v = (z + hl) / (2.0f * hl);                 // 0 the head's end .. 1 the feet's
-                // (the body's line under the sheet, from the head's end to the feet's: how high the sheet lies and how wide
-                //  the body is there - the head, the dip of the neck, the shoulder (the highest: she lies on her side), the
-                //  waist, the hip, the thighs falling to the knees, the shins, the feet's small rise. One smooth line through
-                //  these, so the side view is a person's and not a row of mounds.)
-                static const float kV[] = { 0.00f, 0.08f, 0.16f, 0.27f, 0.40f, 0.52f, 0.66f, 0.78f, 0.90f, 0.95f, 1.00f };
-                static const float kTop[] = { 0.10f, 0.21f, 0.14f, 0.31f, 0.24f, 0.29f, 0.21f, 0.17f, 0.11f, 0.14f, 0.08f };
-                static const float kWide[] = { 0.10f, 0.12f, 0.11f, 0.25f, 0.21f, 0.24f, 0.20f, 0.17f, 0.13f, 0.12f, 0.10f };
-                int k = 0;
-                while (k + 2 < int(std::size(kV)) && v > kV[k + 1]) ++k;
-                const float u = std::clamp((v - kV[k]) / (kV[k + 1] - kV[k]), 0.0f, 1.0f);
-                const int k0 = std::max(k - 1, 0), k3 = std::min(k + 2, int(std::size(kV)) - 1);
-                const float top = std::max(0.05f, st::cr(kTop[k0], kTop[k], kTop[k + 1], kTop[k3], u));
-                const float wide = std::max(0.08f, st::cr(kWide[k0], kWide[k], kWide[k + 1], kWide[k3], u));
-                const float mid = 0.04f * std::sin(v * 5.2f) - 0.05f * bump(v, 0.70f, 0.14f);      // (the knees drawn up a little to one side)
-                const float d = (x - mid) / wide;
-                const float body = top / (1.0f + d * d * d * d);        // (a flat-topped ridge with soft shoulders: cloth lying on it)
-                const float folds = 0.008f * std::sin(x * 31.0f + v * 9.0f) * std::sin(v * 23.0f + x * 7.0f);
-                const float ex = std::min(1.0f, (hw - std::abs(x)) / 0.10f), ez = std::min(1.0f, (hl - std::abs(z)) / 0.10f);
-                const float edge = std::clamp(std::min(ex, ez), 0.0f, 1.0f);
-                return (body + 0.012f + folds) * edge * edge * (3.0f - 2.0f * edge);
-            };
-            for (int j = 0; j <= nz; ++j) for (int i = 0; i <= nx; ++i) {
-                const float x = -hw + 2.0f * hw * float(i) / float(nx), z = -hl + 2.0f * hl * float(j) / float(nz), e = 0.01f;
-                game::LevelVertex v;
-                v.p = glm::vec3(x, H(x, z), z);
-                v.n = glm::normalize(glm::vec3(H(x - e, z) - H(x + e, z), 2.0f * e, H(x, z - e) - H(x, z + e)));
-                v.u = x; v.v = z;
-                m.verts.push_back(v);
-            }
-            for (int j = 0; j < nz; ++j) for (int i = 0; i < nx; ++i) {
-                const uint32_t a = uint32_t(j * (nx + 1) + i), b = a + 1, d = a + uint32_t(nx + 1), e2 = d + 1;
-                m.idx.insert(m.idx.end(), { a, d, b, b, d, e2 });       // (front faces up: as the close ground's)
-            }
-            m.bmin = glm::vec3(-hw, 0.0f, -hl); m.bmax = glm::vec3(hw, 0.35f, hl);
+            m.tex_albedo = m.tex_normal = -1;
+            m.tint = m.fallback = glm::vec3(.39f, .43f, .46f);
+            m.relief = 0.f;
+            m.sway = true;
+            st::drape_sheet(m);
             std::vector<CastleMeshGpu> one{ make_mesh_part(m) };
             build_mesh_part_blas(one);
             one[0].lod_levels = 0;

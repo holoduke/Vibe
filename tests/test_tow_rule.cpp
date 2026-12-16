@@ -4,8 +4,22 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "npc/tow_rule.h"
+#include "npc/truck_recovery.h"
 
 using namespace vibe;
+
+TEST_CASE("Five-minute truck recovery counts failed manoeuvres and releases only stalled trips", "[tow]") {
+    npc::TruckRecovery r;
+    for (int i=0;i<299;++i) CHECK_FALSE(r.due({100.0f+float(i%2),50},1,true));
+    CHECK(r.due({100,50},1,true));
+    CHECK_FALSE(r.due({103,50},1,true));
+    CHECK_FALSE(r.due({103,50},400,false));
+    CHECK_FALSE(r.due({103,50},299,true));
+    CHECK_FALSE(npc::truck_wreck_due(240,59));
+    CHECK(npc::truck_wreck_due(240,60));
+    CHECK(npc::truck_wreck_due(0,300));
+    CHECK_FALSE(npc::truck_wreck_due(500,0));
+}
 
 TEST_CASE("tow: a stuck NPC car is towed only as the head of what stands, after four minutes", "[tow]") {
     npc::TowSeen s;

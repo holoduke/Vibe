@@ -23,6 +23,8 @@
 // HOOKS: VIBE_LOG_DOORS=1 lists every door (number, place, design); VIBE_TEST_DOOR=<n>[,<n>...] or `near` (all
 // within 30 m of the eye) presses the key at those doors (`look`: the player's own key, at the door he looks at) two seconds after the start (VIBE_TEST_DOOR_AT=<seconds>: then; VIBE_TEST_DOOR_AGAIN=<seconds>: once more then); VIBE_TEST_DOOR_HOLD=1
 // no door shuts itself (a picture of a door with a closer, open); VIBE_NO_DOORS=1 none.
+#include "npc/shop_hours.h"
+#include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine.h"
 #include "npc/npc.h"
 #include "engine/vk_engine/internal.h"
@@ -212,6 +214,15 @@ void VulkanEngine::wdoor_tick(float dt) {
                 D.mid = door::doorway(D.def) + glm::vec3(0.0f, 1.0f, 0.0f);
                 D.name = who + " #" + std::to_string(n);
                 server::DoorEnt E; E.def = D.def; E.st = door::initial(D.def); E.mid = D.mid;
+                // put_pair writes opposing slides together. Give both sensors the same
+                // centre at the seam, keeping each leaf's collision and draw position.
+                if (n > 0 && E.def.kind == door::Kind::Slide && (E.def.flags & door::kAuto)) {
+                    auto& other = SW.doors.back();
+                    if (other.def.kind == door::Kind::Slide && (other.def.flags & door::kAuto) &&
+                        other.def.hinge == E.def.hinge && other.def.width == E.def.width &&
+                        glm::dot(door::dir(other.def), door::dir(E.def)) < -.999f)
+                        other.mid = E.mid = E.def.hinge + glm::vec3(0, 1, 0);
+                }
                 SW.doors.push_back(E);
                 W.doors.push_back(std::move(D));
                 ++n;
@@ -319,6 +330,13 @@ void VulkanEngine::wdoor_tick(float dt) {
                     feet.push_back(v.pos + glm::vec3(0,.9f,0));
             }
         }
+        for (auto& d : SW.doors) if (d.def.flags & npc::shop::shutter) {
+            bool raised=npc::shop::open(rt_.time_of_day);
+            for (const auto& p:feet) raised |= npc::shop::leaving(p);
+            if (!raised && npc_) for (const auto& v:npc_->state())
+                if (v.kind==npc::Kind::Person && !v.hidden && npc::shop::leaving(v.pos)) { raised=true; break; }
+            d.st.want=raised ? 1 : 0;
+        }
         srv().step_doors(dt, &feet);
     }
     // the leaves near the eye: where they stand now, what they sound like
@@ -420,6 +438,7 @@ bool VulkanEngine::wdoor_use() {
     WorldDoors& W = *wdoors_;
     const size_t k = size_t(W.look);
     const bool locked = (W.doors[k].def.flags & door::kLocked) != 0;
+    if (W.doors[k].def.flags & npc::shop::shutter) return true;
     if (net_ && net_->role() == net::Role::Client) {
         net::Event e{}; e.kind = net::Event::Door; e.from = net_->id(); e.to = k < srv_world().doors.size() ? srv_world().doors[k].key : 0xFFFFu;      // (by its key: world.h)
         if (e.to != 0xFFFFu) net_->send_event(e);      // (a door hung late has no key on the wire: the host is not asked - wdoor_tick)
@@ -439,6 +458,7 @@ void VulkanEngine::wdoor_hud() {
     if (k >= SW.doors.size()) return;
     const bool locked = (W.doors[k].def.flags & door::kLocked) != 0;
     const char* t = locked ? (W.t - W.said_t < 1.5 ? "LOCKED" : "TRY THE DOOR") : SW.doors[k].st.want ? "CLOSE" : "OPEN";
+    if (W.doors[k].def.flags & npc::shop::shutter) t="BIGBARN   07:00 - 22:00";
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float Wd = io.DisplaySize.x, H = io.DisplaySize.y;

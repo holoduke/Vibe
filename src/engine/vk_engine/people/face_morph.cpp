@@ -144,7 +144,7 @@ void VulkanEngine::destroy_face_morph() {
 
 void VulkanEngine::init_face_morph() {
     // (cube_skin.vert reads the facial hair's table and the heads' regions by these numbers: keep in step)
-    static_assert(FaceMorphState::kBindVec4 == 65536 && FaceMorphState::kMaxVerts == 12288 && FaceMorphState::kSlots * kFrameOverlap <= 16);
+    static_assert(FaceMorphState::kBindVec4 == 65536 && FaceMorphState::kMaxVerts == 24576 && FaceMorphState::kSlots * kFrameOverlap <= 16);
     static const bool kOff = std::getenv("VIBE_NO_FACE_SHAPES") != nullptr;      // VIBE_NO_FACE_SHAPES=1: no face shapes (the bones and the shader's pushes, as before 2026-12-07)
     destroy_face_morph();
     if (kOff || !people_ || !people_->ok || !face_morph_ || !face_morph_->out_buf) return;

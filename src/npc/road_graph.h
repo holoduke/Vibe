@@ -10,7 +10,7 @@
 //           line's open end that TOUCHES another road (its end point within the two asphalt half
 //           widths + 1.5 m of the other's centre line, and within 3.5 m in height: a flyover is not
 //           met) a TURN for each way along the other road that is not a U-turn: a curve sampled every
-//           ~3 m from the end along a quadratic Bezier whose corner is the foot of the end on the
+//           ~1.5 m from the end along a cubic Bezier whose tangents meet at the foot of the end on the
 //           other's centre line, to a point on it 10 m (a square T) .. 30 m (a merge) from the foot -
 //           the drawn junction's own shape, so a route never leaves the asphalt (2026-12-01: before,
 //           an end was joined to the nearest NODE of any line within 25 m, else 160 m - the side roads'

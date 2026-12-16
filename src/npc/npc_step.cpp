@@ -2,6 +2,7 @@
 // (World::Impl's functions of this subject; the struct, its state and the map of the files: npc/npc_impl.h.)
 #include "npc/npc_impl.h"
 #include "npc/tow_rule.h"
+#include "npc/truck_recovery.h"
 
 namespace vibe::npc { int g_crash_pieces = 0, g_crash_stops = 0; void crash_slide_counts(int& pieces, int& stops) { pieces = g_crash_pieces; stops = g_crash_stops; } }
 
@@ -199,7 +200,12 @@ void World::Impl::step_car(Agent& c, float dt) {
         if (c.abandoned <= 0.0f) put_out(c);
         c.abandoned += dt;
         // (2026-12-10, npc/tow_rule.h tow_may_clear: with a player within 400 m it waits for the recovery truck - npc/works.h - at most 15 minutes; far from everybody it goes, and is told: it can stand in the tow yard)
-        if (tow_may_clear(c.abandoned, 120.0f, watched(c.pos, kTowNear))) { if (cleared_wrecks.size() < 32) cleared_wrecks.push_back(int(&c - agents.data())); car_leaves(c, 20.0f); }
+        // Count the traffic planner's unsuccessful attempts before the
+        // driver left. A moving wreck must finish its slide first.
+        const bool truck_due = car_kind(c.look) == kTruck && c.cs == Cruise &&
+            c.crash_hold <= 0.0f && glm::length(c.knock) < 0.1f &&
+            truck_wreck_due(glm::distance(c.still_p,c.pos) <= 2.0f ? c.still_t : 0.0f, c.abandoned);
+        if (truck_due || tow_may_clear(c.abandoned, 120.0f, watched(c.pos, kTowNear))) { if (cleared_wrecks.size() < 32) cleared_wrecks.push_back(int(&c - agents.data())); car_leaves(c, 20.0f); }
         return;
     }
     c.visit = (c.cs == OnPath || c.cs == Waiting) ? c.visit + dt : 0.0f;
@@ -650,6 +656,7 @@ void World::Impl::step() {
     peds.clear();                                             // (those on foot near the road, as each said at his own last step - THE BRAIN: not everybody is stepped in every step)
     for (const Agent& a : agents) if (a.kind == Kind::Person && a.ped) peds.push_back(a.ped_at);
     all_w = walkers; all_w.insert(all_w.end(), peds.begin(), peds.end());
+    for (auto& a : agents) if (a.regional && a.gone>0) a.gone=std::max(0.f,a.gone-kStep);
     for (const Agent& a : agents) vs_publish(a);              // (where each car stands now: npc/vehicle_space.h)
     if (space) {                                              // (somebody the guard kept a vehicle - any system's - from touching steps off its way)
         std::vector<std::pair<uint32_t, uint32_t>> as;
@@ -667,7 +674,7 @@ void World::Impl::step() {
     }
     { cost::Scope cs_(cost::Traffic);
     station_tick(kStep);      // (THE POLICE STATION, npc_station.cpp: whose patrol is over)
-    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Car && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
+    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (!a.regional && a.kind == Kind::Car && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
     }
     { cost::Scope cs_(cost::Commuters); step_commute(); }
     wake_zones();
@@ -677,7 +684,7 @@ void World::Impl::step() {
     crowd_pick(); ++crowd_steps;                              // (CROWD AVOIDANCE: who is in the crowd - npc_people.cpp)
     cars_now.clear();                                         // (the cars a walker on his planned way keeps an eye on: follow_plan)
     for (size_t i = 0; i < agents.size(); ++i) if (agents[i].kind == Kind::Car && !agents[i].hidden && agents[i].gone <= 0.0f) cars_now.push_back(uint32_t(i));
-    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Person && brain.due(aslot[i])) step_person_at(a, brain.dt(aslot[i])); }
+    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (!a.regional && a.kind == Kind::Person && brain.due(aslot[i])) step_person_at(a, brain.dt(aslot[i])); }
     // (and once more when everybody has moved: somebody who got up from a seat, or out of a
     //  car, stands where a walker was passing - the walker steps clear)
     for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Person && brain.due(aslot[i]) && !a.hidden && a.gone <= 0.0f && a.pose == Pose::Walk && !(a.role == Commuter && (a.cm_state == 6 || a.cm_state == 7))) keep_apart(a); }      // (not those inside a bus: they would be put out of its outline)

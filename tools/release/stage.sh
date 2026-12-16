@@ -103,7 +103,8 @@ fi
 LIST=$(mktemp)
 # (assets/people_mh: the MetaHuman people, git-ignored - the licence keeps them out of the public repo - cooked here by
 #  tools/character/make_mh_people.py; a release ships them when this tree has them, with the notice below)
-{ git ls-files assets docs/screenshots LICENSE README.md THIRD_PARTY.md
+{ git ls-files assets docs/screenshots LICENSE README.md THIRD_PARTY.md vibe_settings.cfg.default
+  if [ -f assets/loader/haasnoot.bin ]; then echo assets/loader/haasnoot.bin; fi
   (cd "$PREV" && find assets -type f)
   if [ -d assets/people_mh ]; then find assets/people_mh -type f ! -name "*.log"; fi
   # (assets/mbricks: NVIDIA's MotionBricks weights, 0.72 GB, git-ignored - fetched and converted by tools/anim/mbricks_weights.sh;

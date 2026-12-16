@@ -80,6 +80,7 @@ struct VulkanEngine::CarDamageState {
         bool      morph_pending = false;          // its cage was dented by a blow: the simulated cage is to take that shape
         std::vector<glm::vec3> draw_pos, upload_pos; // cage snapshots for visible and in-flight meshes
         float     engine = 1.0f;                  // the engine's health 0..1 (car_engine_health: from the cage's crush; cached for engine_gen)
+        float     exhaust_leak = 0;
         uint32_t  engine_gen = 0xFFFFFFFFu;
         float     smoke_acc = 0.0f;               // the bonnet's smoke still owed (puffs)
         // LASER SHOTS (car_shot.cpp): the blast shown, the flames and sparks owed, the wreck's paint (kept to put back

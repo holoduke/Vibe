@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #include "depth_conv.glsl"
+#include "soil_relief.glsl"
 
 // Raymarched grass — fullscreen pass that walks an SDF blade field.
 // Adapted from MonterMan / iq's "grass field with blades" shadertoy
@@ -265,7 +266,7 @@ float grass_ground_relief(vec2 wp, float t, float h) {
     vec2  qo = vec2(wn, 1.0 - wn) * 1.7;
     float g1 = 1.0 - smoothstep(0.0, 0.22, abs(tile_noise2(wp, 0.55, qo) * 2.0 - 1.0));
     float g2 = 1.0 - smoothstep(0.0, 0.25, abs(tile_noise2(wp, 1.485, qo * 2.7 + 3.1) * 2.0 - 1.0));
-    float d = 0.11 * (1.0 - g1) + 0.045 * (1.0 - g2) + 0.045;
+    float d = soil_relief(g1, g2, 0.5);
     float sand = 1.0 - smoothstep(scene.water_params.y + 0.4, scene.water_params.y + 2.5, h);
     d += sand * 0.03 * (0.5 + 0.5 * sin(wp.x * TILE_W(9.0) + wp.y * TILE_W(3.5) + 6.0 * wn));
     return d * w;

@@ -26,6 +26,7 @@
 // volume does not reach - outside its field (about 100 m round the smoke it holds) or with the volume off - and within kDustReach.
 // VIBE_DUST_SPRITES=1: the old way, every wheel's dust as particles (to compare).
 #include "engine/vk_engine/internal.h"
+#include "engine/banger.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/environment.h"
@@ -209,7 +210,13 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     if (!hard) {
         const int sk = J.surf_kind[w] != 0 ? J.surf_kind[w] : 4;      // (not hard but not told: a remote player's car - its ground is not simulated here)
         const car_smoke::GroundDust gd = car_smoke::ground_dust(sk, highway::on_dirt(g.x, g.z), J.water_depth);
-        const car_smoke::DustOut du = car_smoke::dust_step(in, in.wet, gd.loose);
+        auto du = car_smoke::dust_step(in, in.wet, gd.loose);
+        // Keep the following driver's view readable when all four cars
+        // throw dust together. Sliding wheels still throw the heavier plume.
+        if (&J!=jeep_ && du.mass>0 && banger::is_banger_dir(J.dir)) {
+            const float share=.40f+.16f*du.slide;
+            du.mass*=share; du.rate*=share;
+        }
         if (du.mass > 0.01f) {
             glm::vec3 dpos, dvel;
             // A powered wheel can turn against a rollback on a slope.

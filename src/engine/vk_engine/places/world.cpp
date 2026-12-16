@@ -6,6 +6,7 @@
 //   - props.cpp              (viewmodel, spacejet, doors, box spawning)
 //   - world_render.cpp       (compute_frame_view + the raster render passes)
 
+#include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/physics_world.h"
@@ -72,7 +73,7 @@ void VulkanEngine::init_world() {
     // with the defaults (water 2 m vs the saved 20.9 m) trees were placed
     // in the lake.
     {
-        std::ifstream sf(kSettingsPath);
+        std::ifstream sf(first_run::input(kSettingsPath));
         std::string line;
         while (std::getline(sf, line)) {
             auto eq = line.find(" = ");

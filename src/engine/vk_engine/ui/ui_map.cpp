@@ -41,6 +41,7 @@
 #include "engine/jobs.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
+#include "npc/npc.h"
 #include "engine/terrain.h"
 #include "engine/texture.h"
 #include "engine/water_course.h"
@@ -64,6 +65,15 @@
 #include <vector>
 
 namespace vibe {
+void wanted_local(int& stars, bool& searching, uint32_t self, bool authority);
+namespace {
+bool pursuit_visible(uint32_t self, bool authority) {
+    int stars = 0;
+    bool searching = false;
+    wanted_local(stars, searching, self, authority);
+    return stars > 0 && !searching;
+}
+}
 
 const std::vector<game::travel::Resolved>& pause_spots();                          // ui_pause.cpp
 bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now);           // places/race_game.cpp
@@ -803,6 +813,10 @@ void VulkanEngine::draw_minimap() {
         dl->AddCircleFilled(q, 5.5f * s, IM_COL32(10, 12, 16, 230), 16);
         dl->AddCircleFilled(q, 4.0f * s, IM_COL32(90, 220, 140, 255), 16);
     }
+    if (pursuit_visible(net_ ? net_->id() : 0u, !npc_ || !npc_->replica())) {
+        dl->AddCircleFilled(o, R * 0.52f, IM_COL32(226, 43, 52, 48), 64);
+        dl->AddCircle(o, R * 0.52f, IM_COL32(255, 67, 74, 226), 64, 2.0f*s);
+    }
     // the player: an arrow up the middle
     {
         const float u = 9.0f * s;
@@ -1010,7 +1024,10 @@ void VulkanEngine::build_map_ui() {
         const float u = 12.0f * s;
         auto P = [&](float a, float b) { return ImVec2(q.x + fw.x * u * a + rr.x * u * b, q.y + fw.y * u * a + rr.y * u * b); };
         const float pulse = 0.5f + 0.5f * std::sin(M.open_t * 3.0f);
-        dl->AddCircle(q, u * (1.6f + 0.5f * pulse), col_a(IM_COL32(120, 210, 255, 255), A * (0.7f - 0.5f * pulse)), 32, 2.0f * s);
+        if (pursuit_visible(net_ ? net_->id() : 0u, !npc_ || !npc_->replica())) {
+            dl->AddCircleFilled(q, u * 3.2f, col_a(IM_COL32(226, 43, 52, 48), A), 64);
+            dl->AddCircle(q, u * 3.2f, col_a(IM_COL32(255, 67, 74, 226), A), 64, 2.0f*s);
+        } else dl->AddCircle(q, u * (1.6f + 0.5f * pulse), col_a(IM_COL32(120, 210, 255, 255), A * (0.7f - 0.5f * pulse)), 32, 2.0f * s);
         dl->AddQuadFilled(P(1.35f, 0), P(-0.9f, 0.95f), P(-0.45f, 0), P(-0.9f, -0.95f), col_a(IM_COL32(10, 12, 16, 240), A));
         dl->AddQuadFilled(P(1.1f, 0), P(-0.7f, 0.75f), P(-0.3f, 0), P(-0.7f, -0.75f), col_a(IM_COL32(120, 210, 255, 255), A));
     }

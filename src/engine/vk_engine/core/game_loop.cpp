@@ -5,6 +5,7 @@
 // The input that does not come from the player (autodemo, VIBE_TEST_* hooks): game_loop_test.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
@@ -81,7 +82,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // (the editor is a developer's since 2026-12-07: E only uses things unless editor_allowed - settings_types.h)
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
-    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (sleep_use() || pilot_use() || talk_use() || seat_use() || spot_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
+    if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || talk_use() || seat_use() || spot_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",
                    terrain_edit_mode_ ? "ON" : "OFF");
@@ -98,7 +99,9 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         static game::PadTapHold pad_next;            // (the controller's tap / hold; one player per machine)
         static bool prev_away = false, prev_next = false, prev_prev = false;
         const int pad = pad_next.step(in.weapon_next && in.using_pad, frame_dt);
-        if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy()) {      // (edit mode: the number keys pick what to draw; in a bed or on a seat: empty hands)
+        if (story_ && story_->empty_inventory) {
+            holstered_ = true;
+        } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy()) {      // (edit mode: the number keys pick what to draw; in a bed or on a seat: empty hands)
             game::WeaponChoice c{ weapon_, holstered_ };
             const game::WeaponChoice was = c;
             if (in.weapon1 && !prev_weapon_key_[0]) c = game::weapon_pick(c, 0);
@@ -660,6 +663,13 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                              -(hpz - hnz) / (2.0f * kSampleDelta));
                 n = glm::normalize(n);
                 bool walkable = n.y > kMinGroundN;
+                // Support the sole on the uphill side of the capsule. The centre
+                // height alone buries the leading foot on steep grades.
+                if (!on_deck && n.y < 0.94f && !player_swimming_ && !fly_mode_ && !player_.vault.active) {
+                    const glm::vec2 uphill = -glm::normalize(glm::vec2(n.x, n.z));
+                    const float toe = sample_terrain_height(gx + 0.23f * uphill.x, gz + 0.23f * uphill.y);
+                    h0 += std::clamp(toe - h0, 0.0f, 0.28f) * std::clamp((0.94f - n.y) / 0.15f, 0.0f, 1.0f);
+                }
 
                 float feet = player_.position.y - kHalfHeight;
                 if (feet < h0) {

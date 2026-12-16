@@ -1,5 +1,6 @@
 // The road works (npc/works.h): the job queue, the teams' story, their drives.
 #include "npc/works.h"
+#include "npc/truck_recovery.h"
 #include "npc/lane_shift.h"
 #include "npc/manoeuvre.h"
 #include "npc/vehicle_space.h"
@@ -186,6 +187,7 @@ struct Veh {
     Drive drv;
     std::vector<Drive> next;
     glm::vec2 axle{0.0f}; bool axle_ok = false;
+    TruckRecovery recovery;
     float held = 0.0f, pause = 0.0f;
     float ppl_held = 0.0f, ppl_look = 0.0f, ppl_cap = 1e9f;
     float load = 0.0f, tip = 0.0f, bend = 0.0f;
@@ -727,6 +729,17 @@ struct Works::Impl {
                 if (v == Tipper && V.parked) V.load = std::min(1.0f, V.load + kDt / 20.0f);
                 if (V.wait > 0.0f && (V.parked || T.phase == Phase::Out)) { V.speed = 0.0f; continue; }
             }
+            // A failed return used to wait forever while the player watched.
+            // Keep the timer across attempts to reach a distant job.
+            if (v == Tipper && V.recovery.due(xz(V.pos), kDt, !V.parked &&
+                (V.homing || (T.phase == Phase::Out && !V.arrived)))) {
+                park_in_bay(t, v, V);
+                if (V.parked) {
+                    V.recovery = {};
+                    say("team %d: blocked tipper recovered to its bay", t);
+                    continue;
+                }
+            }
             step_car(t, v, V);
             if (V.homing && V.idle() && !V.parked && !V.drv.p.empty()) park_in_bay(t, v, V);
             if (!V.homing && !V.parked && V.idle() && T.phase == Phase::Out && !V.arrived) {
@@ -1094,6 +1107,24 @@ struct Works::Impl {
                 say("recovery truck %d: a new one stands in its bay", i);
             }
             return;
+        }
+        // A stranded tow truck must release its assignment. A carried
+        // wreck follows the normal Home completion and yard event below.
+        const bool travelling = !V.parked && (T.phase == Works::TowPhase::Out ||
+            T.phase == Works::TowPhase::Home || T.phase == Works::TowPhase::Yard);
+        if (V.recovery.due(xz(V.pos), kDt, travelling)) {
+            park_in_bay(i, kTowV, V);
+            if (V.parked) {
+                V.recovery = {};
+                if (!T.carrying) {
+                    if (auto* job=tjob(T.job); job && job->state==TowJob::Assigned && job->truck==i) {
+                        job->state=TowJob::Waiting; job->truck=-1; job->hold=60.0f;
+                    }
+                    T.job=0; T.wreck=0;
+                }
+                tow_set(T, Works::TowPhase::Home);
+                say("recovery truck %d: blocked for five minutes, returned to bay", i);
+            }
         }
         if (!V.parked) step_car(i, kTowV, V);
         else V.speed = 0.0f;

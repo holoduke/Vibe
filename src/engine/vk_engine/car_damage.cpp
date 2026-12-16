@@ -1179,12 +1179,14 @@ float VulkanEngine::car_engine_health(const JeepState& J) const {
     float z0 = 1e9f, z1 = -1e9f;
     for (const glm::vec3& p : B->pos) { z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); }
     const float zf = z0 + 0.33f * (z1 - z0);
-    float bay = 0.0f, any = 0.0f;
+    float bay = 0.0f, any = 0.0f, rear = 0.0f;
     for (size_t i = 0; i < B->pos.size(); ++i) {
         const float d = glm::distance(B->pos[i], C.st.cage.pos[i]);
         any = std::max(any, d);
         if (B->pos[i].z < zf) bay = std::max(bay, d);
+        if (B->pos[i].z > z1-.22f*(z1-z0) && B->pos[i].y < 1.f) rear = std::max(rear,d);
     }
+    C.exhaust_leak = glm::smoothstep(.10f, .52f, rear);
     float h = car_engine::health(bay, any);      // (2026-12-05: a 30 km/h hit leaves it running - engine/car_engine.h, its table)
     h = std::min(h, C.st.exploded ? 0.0f : 1.0f - 0.95f * C.st.burn);      // (laser shots heat the bay or the tank: car_shot.cpp)
     // (never better again: the simulated cage springs back a little after a blow - an engine does not mend)

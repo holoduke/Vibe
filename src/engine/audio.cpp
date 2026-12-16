@@ -401,6 +401,8 @@ AudioEngine::Heard AudioEngine::Impl::spatial_update(Spatial& s, glm::vec3 pos, 
     ss::Ears e;
     if (ridden_hz > 0.0f) {
         g = level; hz = ridden_hz;
+        if (s.shape.near_field_pan)
+            e = ss::ears(.45f*glm::dot(-n, ear_right), glm::dot(-n, ear_front), d);
         send = level * (kRiddenSend + ss::kRiddenClose * space_now.close) * space_now.amount;       // (2026-12-12: more of it close to walls, under a deck - sound_space.h kRiddenClose)
         s.occ = s.occ_target = 0.0f;
         s.occ_gain = s.occ_gain_t = 1.0f; s.occ_lhz = s.occ_lhz_t = 9.903f; s.between = 0;

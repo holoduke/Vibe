@@ -72,6 +72,12 @@ struct Sortie {
     uint32_t seed = 0;         // what its route is made from
 };
 
+// Ambient flights share the deterministic schedule. Thin existing slots at
+// night so crossing dawn does not restart the clock or create catch-up flights.
+inline bool ambient_slot(int k, float hour) {
+    return (hour >= 6.0f && hour < 21.0f) || k % 4 == 0;
+}
+
 inline double slot_start(uint32_t seed, int stream, int k, float mean) {
     return double(mean) * (double(k) + 0.2 + 0.6 * double(unit(hash(seed, uint32_t(stream) + 11u, uint32_t(k)))));
 }

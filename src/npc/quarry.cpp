@@ -1,5 +1,6 @@
 // The quarry's lorries (npc/quarry.h): their loop, their drives, the queue at the loader.
 #include "npc/quarry.h"
+#include "npc/truck_recovery.h"
 #include "npc/vehicle_space.h"
 #include "npc/hazard.h"
 #include "npc/lane_shift.h"
@@ -123,6 +124,7 @@ struct Lorry {
     float     lat_slope = 0.0f;                  // d lat / d s: it moves over by steering (npc/lane_shift.h), the tangent of its angle to its way
     float     back_m = 0.0f;                     // metres it still backs, straightening, to get room to pull out round a hole (drive_step)
     glm::vec2 axle{0.0f}; bool axle_ok = false;  // its rear axle on the ground plan: dragged after its middle - its heading follows (npc/lane_shift.h drag_rear)
+    TruckRecovery recovery;
     float     held = 0.0f;                       // seconds it has stood where it would drive
     // (round 5) PEOPLE FIRST while it drives (npc/manoeuvre.h people_cap); A LANE CLOSED FURTHER ON ITS DRIVE
     // (VehicleSpace::closures - what the commuters and the traffic found closed): it stops in good time and turns
@@ -542,10 +544,23 @@ struct Quarry::Impl {
     }
     void step(Lorry& L) {
         if (L.taken > 0.0f) {           // (a players' tipper now: away, until a new one comes in by the yard)
+            L.recovery = {};
             L.taken -= kDt; L.speed = 0.0f; L.pos = glm::vec3(9.0e5f, -20000.0f, 9.0e5f);
             if (L.taken <= 0.0f && space && !space->free(vs_box(key_of(L), site.in.front(), yaw_of(glm::normalize(xz(site.in[1]) - xz(site.in[0]) + glm::vec2(1e-6f, 0.0f))), kHalfL, kHalfW), 0.5f))
                 L.taken = 2.0f;                 // (the yard's way in is not free: a little later - never on top of anything)
             if (L.taken <= 0.0f) { L.load = 0.0f; L.tip = 0.0f; L.pos = site.in.front(); L.yaw = yaw_of(glm::normalize(xz(site.in[1]) - xz(site.in[0]) + glm::vec2(1e-6f, 0.0f))); plan_in(L, false); set_phase(L, Phase::In); }
+            return;
+        }
+        const bool road_trip = (L.phase == Phase::In || L.phase == Phase::Haul) &&
+            !in_yard(L.pos) && !L.waiting && (!L.drv.done() || L.stranded || !L.next.empty());
+        if (L.recovery.due(xz(L.pos), kDt, road_trip)) {
+            // Reuse the guarded yard entrance, even if a player can see the jam.
+            L.recovery = {};
+            L.speed = L.held = L.back_m = L.hole_t = 0.0f;
+            L.stranded = L.turn_now = L.axle_ok = false;
+            L.next.clear();
+            L.taken = 1.0f;
+            publish(L);
             return;
         }
         L.t += kDt;

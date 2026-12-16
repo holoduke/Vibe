@@ -287,7 +287,7 @@ void build_stretch(size_t c, const Ground&, std::vector<game::LevelMesh>& out) {
             // -- now and then a boulder as high as both courses, standing in the wall --
             {
                 Rng r(hash_u(key, 3u, 0u));
-                if (r() < (low ? 0.9f : 0.24f)) {
+                if (r() < (low ? 0.9f : 0.24f) && highway::road_id(s.line) != "castle_lane") {
                     const float f0 = r.in(0.05f, 0.50f), w = r.in(0.75f, 1.10f) * (low ? 0.8f : 1.0f);      // (w: its length, m)
                     lay(f0, f0 + w / len, -0.16f, low ? r.in(0.55f, 0.70f) : r.in(0.92f, 1.08f), r.in(0.29f, 0.37f), r.in(-0.03f, 0.05f), hash_u(key, 13u, 0u));
                 }

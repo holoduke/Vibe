@@ -274,6 +274,13 @@ def pad(x0, y0, x1, y1):
 RWY_FAR = 2500.0        # m: the draw range of the runway's edge and centre lines (engine/paint.h `range`)
 
 
+# Keep the luminous centre and low-glare lens in the same authored position.
+RUNWAY_LAMPS = {}
+def runway_lens(g, x, y, z):
+    code = g[-1]
+    RUNWAY_LAMPS[(x,y,z)] = code
+    return 'a_lens_' + code
+
 def runway():
     y0, y1 = RWY_Y - RWY_HW, RWY_Y + RWY_HW
     paving(CONC, RWY_X0 - BLAST, y0, RWY_X1 + BLAST, y1, step=15.0)
@@ -348,20 +355,21 @@ def runway():
     X = RWY_X0
     while X <= RWY_X1 + 0.1:
         for ye in (y0 + 0.3, y1 - 0.3):           # (on the paving: in the grass beside it they were lost)
-            edge_light('a_lamp_w' if abs(X - RWY_X1) > 600 or True else 'a_lamp_y', X, ye)
+            edge_light('a_lamp_w', X, ye)
         X += 60.0
 
 
 def inset_light(g, x, y):
     z = lv(x) + PAVE
     cyl(GALV, (x, y, z), (x, y, z + 0.02), 0.16, 10)
-    box(g, (x - 0.05, y - 0.12, z + 0.02), (x + 0.05, y + 0.12, z + 0.045))
+    box(runway_lens(g,x,y,z+.055), (x - 0.05, y - 0.12, z + 0.02), (x + 0.05, y + 0.12, z + 0.045))
 
 
 def edge_light(g, x, y):
     z = lv(x) + PAVE
     cyl(GALV, (x, y, z), (x, y, z + 0.05), 0.12, 8)
     cyl('a_yellow', (x, y, z + 0.05), (x, y, z + 0.28), 0.025, 6, caps=False)
+    g = runway_lens(g,x,y,z+.41)
     cyl(g, (x, y, z + 0.28), (x, y, z + 0.40), 0.085, 8)
     ball(g, (x, y, z + 0.40), 0.085, sz=0.7, seg=8, rings=3)
 
@@ -1957,6 +1965,30 @@ def street_lamp(x, y, ax, ay):
     collide((x - 0.12, y - 0.12, z), (x + 0.12, y + 0.12, z + 8.0))
 
 
+def staff_arcade():
+    # Keep both the walking line at 20.85 and the crossing at 189.1 clear.
+    for left, spans in ((132, 9), (193, 1)):
+        right = left + 6 * spans
+        box(METAL, (left, 19.92, 3.25), (right, 22.56, 3.36), col=True)
+        SHELTERS.append((left, 19.92, right, 22.56, 3.36))
+        box(STEEL, (left, 19.84, 3.08), (right, 19.92, 3.39))
+        box(PAINT_Y, (left, 19.82, 3.12), (right, 19.84, 3.18))
+        for x in range(left, right + 1):
+            box(GALV, (x-.028, 19.92, 3.36), (x+.028, 22.56, 3.41))
+            if (x-left) % 6: continue
+            box(CONC, (x-.21, 22, PAVE), (x+.21, 22.42, .34), col=True)
+            box(STEEL, (x-.09, 22.12, .34), (x+.09, 22.3, 3.07), col=True)
+            box(GALV, (x-.1, 19.92, 3.07), (x+.1, 22.56, 3.25))
+            cyl(STEEL, (x, 22.2, 2.26), (x, 20.62, 3.13), .065)
+            if x == right: continue
+            box(BLACK, (x+1, 20.43, 3.16), (x+5, 20.59, 3.25))
+            box('a_lamp_w', (x+1.1, 20.45, 3.13), (x+4.9, 20.57, 3.16))
+            if (x-left) % 12 == 0: LIGHTS.append((x+3, 20.51, 2.98))
+    for x, label in ((135, 'HANGAR'), (159, 'P1   STAFF'), (183, 'OPERATIONS'), (196, 'P1')):
+        box('a_sign_b', (x-2.25, 19.88, 2.48), (x+2.25, 20, 3.08))
+        text(WHITE, label, .39, (x, 19.85, 2.64), 'S', depth=.01)
+
+
 def staff_car_park():
     """THE STAFF CAR PARK on the forecourt (2026-12-07, the owner: "on the airfield cars are driving to the airplanes.
     add a car park where cars park and people walk to their offices or hangars"). One way round: in from the road at
@@ -2012,6 +2044,7 @@ def staff_car_park():
     text(WHITE, 'PARKING', 0.26, (sx, sy - 0.08, PAVE + 1.72), 'S', depth=0.01)
     box(WHITE, (sx - 0.95, sy - 0.08, PAVE + 2.02), (sx - 0.55, sy - 0.075, PAVE + 2.42))
     text('a_sign_b', 'P', 0.34, (sx - 0.75, sy - 0.09, PAVE + 2.08), 'S', depth=0.005)
+    staff_arcade()
     # lamps over the rows
     for x in (150.0, 182.0):
         street_lamp(x, 2.4, 0.0, 1.0)
@@ -2024,6 +2057,18 @@ def apron_things():
         cone(x - 5.0, 52.0); cone(x + 5.0, 52.0); cone(x, 46.0)
         SPOTS.append(('tech', x + 3.0, 60.0, PAVE, -1.0, 0.0)); SPOTS.append(('tech', x - 2.5, 64.0, PAVE, 1.0, -0.5))
         SPOTS.append(('tech', x, 55.0, PAVE, 0.0, 1.0))
+    # Stand R1 and the shuttle loop to the west door of Operations.
+    paving(CONC, 100, 40.6, 149.6, 84, step=12)
+    pad(100, 40.6, 149.6, 84)
+    NOGRASS.append((99, 40, 150, 85))
+    mark(PAINT_Y, 99.91, 13, 100.09, 72)
+    mark(PAINT_Y, 98, 69.39, 102, 69.57)
+    text(WHITE, 'R1', 2.4, (100, 74, PAVE+.012), 'U', depth=0)
+    for x in (88,112):
+        for y in range(50,76,4): mark(WHITE,x-.07,y,x+.07,y+2)
+    for x in (118,144):
+        for dx in (-1.75,1.75): mark(PAINT_Y,x+dx-.06,52,x+dx+.06,66)
+        text(WHITE,'BUS',.84,(x,67,PAVE+.012),'U',depth=0)
     # the vehicles (the refuellers and the tow tractor in the apron's west corner, the crash tender by
     # the tower, the parked aircraft's gear) are tools/airfield/make_vehicles.py's; the two cargo trucks
     # on the forecourt (X 220, Y 5 and 20, noses east) are the game's truck model, placed by the engine.
@@ -2039,7 +2084,7 @@ def apron_things():
     for (cx, cy) in ((-20.0, 95.0), (60.0, 30.0), (150.0, 28.0)):
         SPOTS.append(('group', cx - 0.75, cy, PAVE, 1.0, 0.0)); SPOTS.append(('group', cx + 0.6, cy - 0.6, PAVE, -0.7, 0.7)); SPOTS.append(('group', cx + 0.55, cy + 0.75, PAVE, -0.6, -0.8))
     # the floodlight masts round the apron, street lamps along the road and the car park
-    for (x, y, fx, fy) in ((-134.0, 62.0, 1.0, 0.0), (104.0, 62.0, -1.0, 0.0), (-134.0, 116.0, 1.0, -0.5), (104.0, 116.0, -1.0, -0.5), (-15.0, 6.0, 0.0, 1.0)):
+    for (x, y, fx, fy) in ((-134.0, 62.0, 1.0, 0.0), (146.0, 84.0, -1.0, 0.0), (-134.0, 116.0, 1.0, -0.5), (104.0, 116.0, -1.0, -0.5), (-15.0, 6.0, 0.0, 1.0)):
         floodmast(x, y, fx, fy)
     for x in (115.0, 160.0, 205.0, 250.0 - 10.0):
         street_lamp(x, -28.0, 0.0, 1.0)
@@ -2120,6 +2165,8 @@ with open(os.path.join(OUT, 'airfield.col'), 'w') as f:
     f.write('# airfield.mesh: colliders, lights, shelters, no-grass rectangles, pads, aircraft stands - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)\n')
     for lo, hi in COL:
         f.write('box %.3f %.3f %.3f %.3f %.3f %.3f\n' % (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1]))
+    for (x,y,z), code in RUNWAY_LAMPS.items():
+        f.write('rwy_light %.3f %.3f %.3f %s\n' % (x,z,-y,code))
     for p in LIGHTS: f.write('light %.3f %.3f %.3f\n' % (p[0], p[2], -p[1]))
     for p in LIGHTS_IN: f.write('lightin %.3f %.3f %.3f %.2f\n' % (p[0], p[2], -p[1], p[3] if len(p) > 3 else 1.0))
     for (x0, y0, x1, y1, top) in SHELTERS: f.write('shelter %.3f %.3f %.3f %.3f %.3f 10.000\n' % (x0, -y1, x1, -y0, top))      # (the sixth: metres of paving round it kept clear of snow)

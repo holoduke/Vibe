@@ -97,7 +97,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         gfx_quality_ui();
         ImGui::SeparatorText("Action");
         ImGui::Checkbox("Aircraft", &game_.aircraft_enabled);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Enemy jets fly sorties over the map. Off: the sky is empty. Your own airstrike aircraft still comes when called.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("When disabled, only occasional flyovers remain. Flights are rarer at night.");
         if (!game_.aircraft_enabled) ImGui::BeginDisabled();
         ImGui::Checkbox("Aircraft drop bombs", &game_.aircraft_bombs);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Off: the jets only fly over.");

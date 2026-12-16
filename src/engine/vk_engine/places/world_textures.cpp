@@ -883,6 +883,20 @@ OTex office_tex_make(int k) {
             unsigned char* px = ::stbi_load(p.c_str(), &w, &h, &c, 4);
             if (!px) return r;
             r.px = px; r.w = w; r.h = h;
+            // Slot 38 shares its asphalt RGB with the service station. Only
+            // the hotel slab samples the linear paint mask in its spare alpha.
+            if (k == 9) {
+                const auto mask = foliage_path("../places/tower/parking.png");
+                int mw = 0, mh = 0;
+                auto* paint = mask.empty() ? nullptr : ::stbi_load(mask.c_str(), &mw, &mh, nullptr, 1);
+                if (paint && mw == w && mh == h) {
+                    for (size_t i = 0; i < size_t(w) * h; ++i)
+                        px[4*i+3] = static_cast<unsigned char>(255 - paint[i]);
+                } else {
+                    log::warnf("[tower] parking.png missing or does not match asphalt %dx%d", w, h);
+                }
+                ::stbi_image_free(paint);
+            }
             std::vector<float> lum(size_t(w) * size_t(h));
             for (size_t i = 0; i < lum.size(); ++i)
                 lum[i] = (0.30f * float(px[i * 4]) + 0.59f * float(px[i * 4 + 1]) + 0.11f * float(px[i * 4 + 2])) / 255.0f;

@@ -51,7 +51,7 @@
                     // (the baked landscape's normal: enough to tell which way the ground faces
                     // and to lift the shadow rays off it; the point itself a little above the
                     // relief-free hit, where the drawn ground is)
-                    vec3 ph = ro + rd * th + vec3(0.0, 0.12 * (1.0 - smoothstep(10.0, 26.0, th)), 0.0);
+                    vec3 ph = ro + rd * th + vec3(0.0, 0.055 * (1.0 - smoothstep(10.0, 26.0, th)), 0.0);
                     vec3 nh = all(lessThan(abs(ph.xz), vec2(kHeightmapSide * 0.5 - 2.0))) ? meshNormal(ph.xz) : vec3(0.0, 1.0, 0.0);
                     // (well turned from the sun: left to the pixels themselves - none of them
                     // that is lit after all may inherit a block's "no light")

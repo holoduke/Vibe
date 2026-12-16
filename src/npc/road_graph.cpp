@@ -210,13 +210,22 @@ void RoadGraph::build(const std::vector<LineIn>& lines, float step) {
         if (T.straight) { link(en, an, T.out, T.in); continue; }
         const glm::vec3 P0 = nodes_[size_t(en)].p, P1 = T.F, P2 = nodes_[size_t(an)].p;
         const float approx = glm::distance(P0, P1) + glm::distance(P1, P2);
-        const int n = std::max(2, int(std::ceil(approx / 3.0f)));
+        const int n = std::max(3, int(std::ceil(approx / 1.5f)));
         const int line_id = NL + turns_;
         int prev = en;
         for (int k = 1; k < n; ++k) {
             const float u = float(k) / float(n);
-            const glm::vec3 q = (1.0f - u) * (1.0f - u) * P0 + 2.0f * u * (1.0f - u) * P1 + u * u * P2;
-            nodes_.push_back({ q, line_id, T.lane_self + (T.lane_other - T.lane_self) * u });
+            // Hold the approach tangent longer on square corners so the
+            // vehicle clears the signal before turning. Preserve straight merges.
+            const glm::vec3 a = P1-P0, b = P2-P1;
+            const float bend = std::abs(a.x*b.z-a.z*b.x) / std::max(.001f, glm::length(a)*glm::length(b));
+            const float v = 1.f-u;
+            const glm::vec3 q = v*v*P0 + 2.f*u*v*P1 + u*u*P2 +
+                                .22f*bend*u*v*(v*a-u*b);
+            // Reserve inside wheel clearance on bends, blending back into
+            // the normal lane offset at both ends.
+            const float lane = T.lane_self + (T.lane_other - T.lane_self) * u;
+            nodes_.push_back({ q, line_id, lane * (1.f - .48f * bend * u * v) });
             adj_.emplace_back();
             const int cur = int(nodes_.size()) - 1;
             link(prev, cur, T.out, T.in);

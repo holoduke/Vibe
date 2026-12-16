@@ -3,12 +3,28 @@
 #include <array>
 #include <algorithm>
 #include "engine/render_budget.h"
+#include "engine/overlay_center.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
 #include "engine/terrain_acceleration.h"
 #include "engine/terrain_patch_nodes.h"
 #include <vector>
 
 using namespace vibe;
+TEST_CASE("First-person overlay stays on the HUD centre at any aspect and pitch", "[renderer]") {
+    for (const glm::vec2 size : {glm::vec2(1280,720),glm::vec2(1600,900),glm::vec2(3440,1440),glm::vec2(1919,1079)}) {
+        const auto proj=glm::perspective(glm::radians(59.f),size.x/size.y,.01f,50.f);
+        for (float pitch : {-1.3f,0.f,.25f,1.3f}) {
+            const auto cam=glm::mat3(glm::rotate(glm::rotate(glm::mat4(1),-1.57f,glm::vec3(0,1,0)),pitch,glm::vec3(1,0,0)));
+            const glm::vec3 anchor=cam*glm::vec3(-.007f,.006f,-.35f);
+            CHECK(render::overlay_shift(cam,anchor,0.f)==glm::vec3(0));
+            const auto p=glm::transpose(cam)*(anchor-render::overlay_shift(cam,anchor,1.f));
+            const auto clip=proj*glm::vec4(p,1);
+            CHECK(glm::length(glm::vec2(clip)*size*.5f/clip.w)<.01f);
+            CHECK(std::abs(p.z+.35f)<1e-5f);
+        }
+    }
+}
 TEST_CASE("Render dependencies order producers first and reject ambiguous work", "[renderer]") {
     render::Graph<4> g;
     g.add({"world",3,4,2});

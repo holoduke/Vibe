@@ -161,6 +161,9 @@ class TaxiSim {
 
     void set_space(VehicleSpace* space);                          // (null: none)
     void set_ground(std::function<float(float, float)> height);   // the paving's top at x, z
+    // Reserve the eastern connector for an external flight only once
+    // existing traffic has vacated both the junction and the hold line.
+    bool reserve_connector(bool request);
     void set_runway_busy(bool busy);                              // the game's: somebody else has the runway
     void set_night(bool night);
     void set_fast(bool fast);                                     // movements within seconds of each other (pictures, tests)

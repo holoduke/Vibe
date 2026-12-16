@@ -4,7 +4,7 @@
 // the flyovers - and their markings were triangles of those meshes (vk_engine/places/bridges.cpp). They are paint now,
 // in the world's paint file assets/world/home.paint (home coordinates; read by vk_engine/render/paint.cpp), written by
 // vibe_roadbake from the road records next to home.roadnet, so the paint is always the bake's network:
-//   - an EDGE LINE along each side of every ramp, 10 cm wide, 26 cm inside the asphalt's edge (where the mesh had it);
+//   - an EDGE LINE along each side of every ramp, 14 cm wide, 26 cm inside the asphalt's edge (where the mesh had it);
 //     on the side toward the road it runs beside, while it lies on that road's own paving, broken (4 m on, 2 m off);
 //     at a slip lane's end the outer line runs out from the road's own edge line over the taper (engine/ramp_taper.h);
 //   - a HATCHED GORE (chevrons: two mirrored halves, their point toward the traffic) where a ramp parts from or joins the course or the south highway: the wedge between the road's

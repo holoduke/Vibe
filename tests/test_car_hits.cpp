@@ -118,7 +118,6 @@ Built build(const char* dir, int tyre_model = 0, const Kind* model = nullptr, st
     B.p.nodes = cage.rest;
     for (const auto& b : cage.beams) B.p.beams.push_back({ b.a, b.b });
     const npc::CarHandling* hd = npc::car_handling(B.real ? dir : "saloon");
-    if (model && !hd) return B; // Special machinery has a rigid handling profile. Check geometry only.
     REQUIRE(hd != nullptr);
     B.p.chassis_k = hd->chassis_k; B.p.chassis_damp = hd->chassis_damp;
     d.chassis_k = hd->chassis_k; d.chassis_damp = hd->chassis_damp;
@@ -305,6 +304,25 @@ TEST_CASE("A flat hood gains shared vertices for buckling without holes or flipp
         area+=0.5f*twice;
     }
     CHECK(std::abs(area-1.0f)<1e-5f);
+}
+
+TEST_CASE("A buckled beam creases the skin between pillars only near the load", "[softpair]") {
+    using namespace car_damage;
+    const auto model=build("bus");
+    State state;
+    Cage c;
+    c.stations=2;
+    for (float z:{-1.5f,1.5f}) for (float y:{0.0f,1.0f}) for (float x:{-1.0f,1.0f})
+        c.rest.push_back({x,y,z});
+    c.pos=c.rest;
+    c.beams.push_back({0,4,3.0f,3.0f});
+    state.reset(c);
+    state.cage.beams.front().rest=2.9f;
+    REQUIRE(contact_mark(state,{-1,0,0},{0,0,1},75,0));
+    REQUIRE(contact_mark(state,{1,0,0},{0,0,1},75,0));
+    shell_damage(state,model.p.d.wheel_pos,0);
+    CHECK(state.marks[0].shortening>0.09f);
+    CHECK(state.marks[1].shortening==0);
 }
 
 TEST_CASE("Suspension responds to local mount shear and preserves prior damage", "[softpair]") {
@@ -534,8 +552,177 @@ TEST_CASE("Offset frontal impacts and a second hit on the same damaged nose", "[
 static std::vector<Kind> tuned_fleet() {
     std::vector<Kind> fleet(std::begin(kKinds),std::end(kKinds));
     fleet.insert(fleet.end(), {{"police","car.json",1750},{"estate","car.json",1700},
-                              {"ambulance","car.json",2400},{"tipper","car.json",7500}});
+                              {"ambulance","car.json",2400},{"tipper","car.json",7500},{"towtruck","car.json",6200},{"roller","car.json",10000},
+                              {"tug","car.json",8000},{"refueller","car.json",16000},{"crashtender","car.json",18000}});
     return fleet;
+}
+
+TEST_CASE("Heavy vehicle side panels buckle locally under a hard side strike", "[softpair][heavycrash]") {
+    const auto striker=build("jeep");
+    for (const auto& model:tuned_fleet()) {
+        if (model.mass<4000) continue;
+        CAPTURE(model.dir);
+        std::vector<glm::vec3> body;
+        const auto m=build(model.dir,0,&model,&body);
+        REQUIRE(m.real);
+        car_damage::State state;
+        state.reset(car_damage::build_cage(body.data(),body.size(),m.lo,m.hi));
+        Scene scene;
+        cage_car::Car a,b;
+        a.init(striker.p,glm::mat4(1));
+        b.init(m.p,glm::rotate(glm::translate(glm::mat4(1),{0,0,-6.16f}),glm::radians(90.0f),glm::vec3(0,1,0)));
+        for (int i=0;i<60;++i) { a.step(kDt,scene); b.step(kDt,scene); }
+        a.start_motion({0,0,-22},0);
+        b.start_motion({0,0,0},0);
+        for (int i=0;i<180;++i) {
+            const auto s=a.step_pair(kDt,scene,b,scene);
+            if (s.contacts) car_damage::contact_mark(state,s.skin_b,glm::transpose(b.rotation())*s.normal,s.strongest,s.slip);
+        }
+        REQUIRE_FALSE(state.marks.empty());
+        std::vector<glm::vec3> local;
+        std::vector<float> rest;
+        if (b.take_bent(local,rest)) {
+            REQUIRE(local.size()==state.cage.pos.size());
+            state.cage.pos=local;
+            REQUIRE(rest.size()==state.cage.beams.size());
+            for (size_t j=0;j<rest.size();++j) state.cage.beams[j].rest=rest[j];
+            car_damage::shell_damage(state,m.p.d.wheel_pos,m.p.d.wheel_radius);
+        }
+        std::vector<car_damage::Frame> rf,nf;
+        car_damage::frames(state.cage,true,rf); car_damage::frames(state.cage,false,nf);
+        struct Vertex { glm::vec3 position,normal; glm::vec2 uv; };
+        std::vector<Vertex> vertices;
+        std::vector<uint32_t> indices;
+        REQUIRE(body.size()%3==0);
+        for (auto v:body) {
+            indices.push_back(uint32_t(vertices.size()));
+            vertices.push_back({v,{-1,0,0},{0,0}});
+        }
+        car_damage::refine_panels(vertices,indices,m.lo.z,m.hi.z);
+        float nearSide=0, farSide=0;
+        for (const auto& vertex:vertices) {
+            const auto v=vertex.position;
+            if (std::abs(v.z)>2.0f || std::abs(v.x)<0.8f) continue;
+            const auto bind=car_damage::bind_vertex(state.cage,rf,v);
+            glm::vec3 pos,normal; float scratch;
+            car_damage::deform(state,rf,nf,bind,v,{-1,0,0},pos,normal,scratch);
+            REQUIRE(std::isfinite(pos.x+pos.y+pos.z));
+            if (v.x<0) nearSide=std::max(nearSide,pos.x-v.x);
+            else farSide=std::max(farSide,std::abs(pos.x-v.x));
+        }
+        std::printf("[heavy] %s mesh inward %.3f opposite %.3f marks %zu\n",model.dir,nearSide,farSide,state.marks.size());
+        CHECK(nearSide>0.025f);
+        CHECK(nearSide>farSide);
+        CHECK(nearSide<0.35f);
+    }
+}
+
+TEST_CASE("Settled wrecks sleep together and an incoming car or driver wakes the group", "[softpair][pileup]") {
+    using Car=cage_car::Car;
+    Scene scene;
+    const auto model=build("jeep");
+    Car cars[4];
+    Car* group[]{&cars[0],&cars[1],&cars[2],&cars[3]};
+    cage_car::World* worlds[]{&scene,&scene,&scene,&scene};
+    const float length=model.hi.z-model.lo.z+0.03f;
+    for (int i=0;i<4;++i)
+        cars[i].init(model.p,glm::translate(glm::mat4(1),{0,0,(1-i)*length}));
+    for (int i=0;i<420;++i) Car::step_group(kDt,group+1,worlds,3);
+    for (int i=1;i<4;++i) REQUIRE(cars[i].asleep());
+    const auto atRest=cars[2].com();
+    for (int i=0;i<30;++i) Car::step_group(kDt,group+1,worlds,3);
+    CHECK(glm::distance(cars[2].com(),atRest)==0.0f);
+    cars[2].input(0.7f,0,0,0,0.7f);
+    Car::step_group(kDt,group+1,worlds,3);
+    for (int i=1;i<4;++i) CHECK_FALSE(cars[i].asleep());
+    cars[2].input(0,0,1,0,0);
+    for (int i=0;i<480;++i) Car::step_group(kDt,group+1,worlds,3);
+    for (int i=1;i<4;++i) REQUIRE(cars[i].asleep());
+    cars[0].start_motion({0,0,-12},0);
+    float transferred=0;
+    for (int i=0;i<45;++i) transferred+=Car::step_group(kDt,group,worlds,4).edge[2][3].impulse;
+    CHECK(transferred>100);
+    CHECK_FALSE(cars[3].asleep());
+}
+
+TEST_CASE("Four car pileups transfer force down the queue once per step", "[softpair][pileup]") {
+    using Car=cage_car::Car;
+    struct Queue { const char* first; const char* last; float speed; };
+    const Queue cases[]={{"suv","saloon",28},{"suv","truck",28},{"suv","bus",28},
+                         {"truck","bus",22},{"bus","truck",18}};
+    for (const auto& test:cases) {
+        CAPTURE(test.first,test.last,test.speed);
+        Scene scene;
+        const Built model[]={build(test.first),build("saloon"),build("sportscar"),build(test.last)};
+        Car cars[4];
+        Car* group[]{&cars[0],&cars[1],&cars[2],&cars[3]};
+        cage_car::World* worlds[]{&scene,&scene,&scene,&scene};
+        float z=0;
+        for (int i=0;i<4;++i) {
+            REQUIRE(model[i].real);
+            if (i) z+=model[i-1].lo.z-model[i].hi.z-0.35f;
+            cars[i].init(model[i].p,glm::translate(glm::mat4(1),{0,0,z}));
+            for (int t=0;t<60;++t) cars[i].step(kDt,scene);
+        }
+        cars[0].start_motion({0,0,-test.speed},0);
+        const float initial=0.5f*model[0].p.d.mass*test.speed*test.speed;
+        float impulse[3]{}, peak=0, depth=0, up=1, lastSpeed=0;
+        for (int tick=0;tick<240;++tick) {
+            const auto contacts=Car::step_group(kDt,group,worlds,4);
+            float kinetic=0;
+            for (int i=0;i<4;++i) {
+                REQUIRE(cars[i].finite());
+                const auto velocity=cars[i].velocity();
+                kinetic+=0.5f*model[i].p.d.mass*glm::dot(velocity,velocity);
+                up=std::min(up,cars[i].rotation()[1].y);
+                if (i==3) continue;
+                REQUIRE(cars[i].com().z>cars[i+1].com().z);
+                impulse[i]+=contacts.edge[i][i+1].impulse;
+                if (contacts.edge[i][i+1].penetration>std::max(0.09f,depth))
+                    std::printf("[depth] tick %d %d->%d %.4f m\n",tick,i,i+1,contacts.edge[i][i+1].penetration);
+                depth=std::max(depth,contacts.edge[i][i+1].penetration);
+                for (int j=i+2;j<4;++j) REQUIRE(contacts.edge[i][j].contacts==0);
+            }
+            peak=std::max(peak,kinetic/initial);
+            lastSpeed=std::max(lastSpeed,-cars[3].velocity().z);
+        }
+        std::printf("[pileup] %s -> %s impulse %.0f %.0f %.0f depth %.3f energy %.4f up %.3f last %.2f\n",
+                    test.first,test.last,impulse[0],impulse[1],impulse[2],depth,peak,up,lastSpeed);
+        for (const auto& car:cars) CHECK(car.resets()==0);
+        for (float j:impulse) CHECK(j>1000);
+        CHECK(peak<1.03f);
+        CHECK(lastSpeed>0.25f);
+        CHECK(depth<0.10f);
+        CHECK(up>0.80f);
+    }
+}
+
+TEST_CASE("Group stepping keeps uninvolved cars independent and rejects duplicate participants", "[softpair][pileup]") {
+    using Car=cage_car::Car;
+    const auto model=build("jeep");
+    Car a,b,c,control;
+    Scene scene;
+    a.init(model.p,glm::mat4(1));
+    b.init(model.p,glm::translate(glm::mat4(1),{0,0,-5}));
+    const auto pose=glm::translate(glm::mat4(1),{4,0,0});
+    c.init(model.p,pose); control.init(model.p,pose);
+    a.start_motion({0,0,-20},0);
+    c.start_motion({0,0,-10},0); control.start_motion({0,0,-10},0);
+    Car* group[]{&a,&b,&c};
+    cage_car::World* worlds[]{&scene,&scene,&scene};
+    float impulse=0;
+    for (int t=0;t<80;++t) {
+        const auto result=Car::step_group(kDt,group,worlds,3);
+        control.step(kDt,scene);
+        impulse+=result.edge[0][1].impulse;
+        CHECK(result.edge[0][2].contacts+result.edge[1][2].contacts==0);
+        CHECK(glm::distance(control.com(),c.com())<0.001f);
+    }
+    CHECK(impulse>1000);
+    group[2]=&a;
+    const auto before=a.com();
+    Car::step_group(kDt,group,worlds,3);
+    CHECK(glm::distance(before,a.com())==0.0f);
 }
 
 TEST_CASE("Crossing traffic absorbs a side or oblique impact on both chassis", "[softpair]") {
@@ -641,13 +828,8 @@ TEST_CASE("Full frontal impacts keep the cabins apart and dissipate closing spee
     }
 }
 
-TEST_CASE("Fleet crash audit uses real body meshes and flags vehicles without a cage tune", "[softfleet]") {
-    std::vector<Kind> fleet(std::begin(kKinds),std::end(kKinds));
-    fleet.insert(fleet.end(), {
-        {"police","car.json",1750}, {"estate","car.json",1700}, {"ambulance","car.json",2400},
-        {"tipper","car.json",7500}, {"towtruck","car.json",6200}, {"roller","car.json",10000},
-        {"tug","car.json",8000}, {"refueller","car.json",16000}, {"crashtender","car.json",18000}
-    });
+TEST_CASE("Every fleet body has working structural and visible damage", "[softfleet]") {
+    const auto fleet=tuned_fleet();
     const Built striker = build("saloon");
     REQUIRE(striker.real);
     std::ofstream plot;
@@ -664,7 +846,9 @@ TEST_CASE("Fleet crash audit uses real body meshes and flags vehicles without a 
         car_damage::State state;
         state.reset(car_damage::build_cage(body.data(),body.size(),m.lo,m.hi));
         const auto* hd = npc::car_handling(model.dir);
-        if (hd && hd->on) {
+        REQUIRE(hd != nullptr);
+        REQUIRE(hd->on);
+        {
             for (float offset : {0.0f,0.65f}) {
                 Scene scene;
                 cage_car::Car a,b;
@@ -706,7 +890,7 @@ TEST_CASE("Fleet crash audit uses real body meshes and flags vehicles without a 
                 CHECK(a.resets()+b.resets()==0);
                 CHECK(min_up>0.8f);
             }
-        } else std::printf("[fleet] %s %.0f geometry-only %zu vertices\n",model.dir,model.mass,body.size());
+        }
         std::vector<car_damage::Frame> rf,nf;
         car_damage::frames(state.cage,true,rf); car_damage::frames(state.cage,false,nf);
         REQUIRE_FALSE(rf.empty());
@@ -723,7 +907,8 @@ TEST_CASE("Fleet crash audit uses real body meshes and flags vehicles without a 
             if (plot.is_open()) plot << model.dir << ' ' << v.z << ' ' << v.y << ' ' << pos.z << ' ' << pos.y << ' ' << glm::distance(pos,v) << '\n';
         }
         std::printf("[skin] %s vertices %zu max_shift %.3f m scratch %.3f\n",model.dir,body.size(),max_shift,max_scratch);
-        if (hd && hd->on) CHECK(max_scratch>0.0f);
+        CHECK(max_scratch>0.0f);
+        CHECK(max_shift>0.01f);
     }
 }
 

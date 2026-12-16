@@ -32,6 +32,7 @@
 #include "engine/fn_part.h"
 #include "engine/car_tilt_net.h"
 #include "engine/vk_engine/state/car_traffic.h"
+#include "engine/world_places.h"
 
 #include <algorithm>
 #include <chrono>
@@ -47,13 +48,16 @@ constexpr float kHitDamage = 20.0f;
 }  // namespace
 
 void VulkanEngine::mp_init() {
+    // Shared by local deaths and network respawns. Keep the start point on
+    // maps without a hospital. This is the walk outside the main ward doors.
+    const auto ward = places::home().origin("hospital", glm::vec3(0.0f));
+    mp_->spawn = glm::dot(ward, ward) > 1.0f ? ward + glm::vec3(-44.3f, game::Player::kHalfExtents.y + 0.22f, -4.0f) : player_.position;
     // Off for automated runs (--frames / screenshots) unless VIBE_NET=1, and with VIBE_NO_NET.
     const bool automated = opts_.max_frames > 0 || !opts_.screenshot_path.empty();
     if (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET"))) return;
     const char* cn = std::getenv("COMPUTERNAME");
     net_ = new net::Session();
     if (!net_->start(cn && *cn ? cn : "player")) { delete net_; net_ = nullptr; return; }
-    mp_->spawn = player_.position;
     mp_->health = 100.0f;
 }
 

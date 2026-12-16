@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "npc/taxi.h"
+#include "npc/regional.h"
 #include "npc/vehicle_space.h"
 
 using namespace vibe;
@@ -325,4 +326,82 @@ TEST_CASE("another machine follows what the authority sends", "[taxi]") {
     CHECK_FALSE(B.apply(m.data(), m.size() - 1));
     m[0] = 9;
     CHECK_FALSE(B.apply(m.data(), m.size()));
+}
+
+TEST_CASE("A runway incursion after clearance triggers a continuous climb and a second landing", "[taxi][air]") {
+    const TaxiNet N = the_net();
+    TaxiSim sim(N);
+    sim.populate(11u, 1);
+    sim.set_idle(0, 1e9f);
+    REQUIRE(sim.send(0, TaxiSim::Fly));
+    bool blocked = false, climbed = false, landed = false;
+    for (int step = 0; step < 48000; ++step) {
+        const auto before = sim.planes()[0];
+        sim.step(.05f);
+        const auto& w = sim.planes()[0];
+        if (!blocked && w.phase == TaxiPlane::Flight && sim.runway_held() &&
+            w.agl < 70.f && w.agl > 45.f && w.agl < before.agl) {
+            blocked = true;
+            sim.set_runway_busy(true);
+        }
+        if (blocked && !climbed) {
+            REQUIRE(w.phase == TaxiPlane::Flight);
+            REQUIRE(std::abs(w.agl - before.agl) < 2.f);
+            REQUIRE(glm::distance(w.pos, before.pos) < 10.f);
+            if (w.agl > 130.f) {
+                climbed = true;
+                sim.set_runway_busy(false);
+            }
+        }
+        if (w.phase == TaxiPlane::Rollout) landed = true;
+        if (landed && w.phase == TaxiPlane::Parked) break;
+    }
+    REQUIRE(blocked);
+    REQUIRE(climbed);
+    REQUIRE(landed);
+    REQUIRE(sim.planes()[0].phase == TaxiPlane::Parked);
+    CHECK_FALSE(sim.runway_held());
+}
+
+TEST_CASE("Regional service waits at night, shares the runway and returns after a full transfer", "[taxi][airfield]") {
+    using R = npc::Regional;
+    R r;
+    r.step(90, 2, false, false);
+    REQUIRE(r.phase == R::Away);
+    r.step(90, 13, true, false);
+    REQUIRE(r.phase == R::Away);
+    r.step(.05f, 13, false, false);
+    REQUIRE(r.p.x >= 21379);
+    REQUIRE(r.held());
+    bool atDoor=false, boarded=false, climbed=false;
+    float jump=0;
+    for (int k=0;k<20000 && r.phase!=R::Away;k++) {
+        const auto p=r.p;
+        r.step(.1f, 14, false, false);
+        jump=std::max(jump,glm::distance(p,r.p));
+        if (r.phase==R::Stand && r.t>90 && r.t<91) {
+            REQUIRE_FALSE(r.held());
+            REQUIRE(r.doors());
+            for (int i=0;i<4;i++) {
+                REQUIRE(r.rider(i).visible);
+                REQUIRE(r.rider(i).pos.x>1348);
+                REQUIRE(r.rider(i).speed==0);
+            }
+            atDoor=true;
+        }
+        if (r.phase==R::Stand && r.t>201) boarded=!r.rider(0).visible;
+        if (r.phase==R::Climb && r.p.y>200) climbed=true;
+    }
+    REQUIRE(jump<14);
+    REQUIRE(atDoor);
+    REQUIRE(boarded);
+    REQUIRE(climbed);
+    REQUIRE(r.phase==R::Away);
+    r.step(160,15,false,false);
+    REQUIRE(r.journey==2);
+    r.step(.1f,15,true,false);
+    REQUIRE(r.phase==R::Missed);
+    const auto alt=r.p.y;
+    r.step(10,15,false,false);
+    REQUIRE(r.p.y>alt);
 }

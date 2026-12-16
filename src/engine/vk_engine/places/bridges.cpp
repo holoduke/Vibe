@@ -322,7 +322,20 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl) {
                 //  the other road goes on under the deck: the wall follows it there, its top at that ground's level, not the deck's)
                 float y = p.y + 0.05f - cf_edge;
                 if (deck) y = std::min(y, std::max({ g[0], g[1], g[2] }));
-                const ramp_wall::Wall w = ramp_wall::find(g, o0, y, face_at);
+                auto w = ramp_wall::find(g, o0, y, face_at);
+                // Continue the parapet across gentle banks too. Keep merge tapers and
+                // neighbouring carriageways clear, including the other slip lanes.
+                if (!w.on && !deck && s > s_lo + 51.0f && s < s_hi - 51.0f) {
+                    const glm::vec3 q = p + rr * (edge + 1.15f);
+                    float h;
+                    bool clear = !highway::other_paving(li, q.x, q.z, h) || std::abs(y - h) > 2.5f;
+                    for (int j = 0; clear && j < 4; ++j) {
+                        const int other = highway::ramp_line(j);
+                        if (other < 0 || other == li) continue;
+                        if (highway::deck_of(other, q.x, q.z, h) && std::abs(y - h) < 2.5f) clear = false;
+                    }
+                    if (clear) w = { true, edge + 0.86f, y - 0.02f, std::min(y, g[1]) - 0.45f };
+                }
                 if (!w.on) { flush(); continue; }
                 run.push_back({ p, rr, t, w });
             }
@@ -426,9 +439,20 @@ void VulkanEngine::place_bridges() {
         //  road in the ground fades out over the last metres before the span, and the
         //  two never met - a gap of grass and a dark line across the lanes.)
         const float kOn = slab ? 0.5f : 6.0f;
-        for (float s = s0 - kOn; s <= s1 + kOn + 0.01f; s += 2.0f) {
+        // Include both ends exactly. A fixed stride could leave the last two
+        // metres of a slip lane short of the adjoining sheet and its paint.
+        const int steps = std::max(1, int(std::ceil((s1 - s0 + 2*kOn) / (slab ? 1.f : 2.f))));
+        for (int step = 0; step <= steps; ++step) {
+            const float s = glm::mix(s0-kOn, s1+kOn, float(step)/float(steps));
             glm::vec3 p; glm::vec2 d;
             if (!point_along(s, p, d)) continue;
+            if (slab) {
+                glm::vec3 a,b; glm::vec2 unused;
+                if (point_along(s-1.6f,a,unused) && point_along(s+1.6f,b,unused)) {
+                    const glm::vec2 tangent(b.x-a.x,b.z-a.z);
+                    if (glm::dot(tangent,tangent) > .01f) d = glm::normalize(tangent);
+                }
+            }
             // (a sheet lies 5 cm over the ground's road - and where it ENDS on a road that was a lip across the lanes, a dark
             //  line with a shadow under it (the south highway's first metres, 2026-12-11): over its last 8 m it comes down to
             //  1 cm, as a deck's overrun does. VIBE_SHEET_LIP=1: the lip as before)

@@ -406,12 +406,7 @@
         vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
         mate = mix(mate, canopy, woods * (1.0 - cover));
     }
-    // The water's level here (water_level.glsl: the open sea 1 m under the datum, the river falling
-    // to it down its course) - only near the datum, where it can matter.
-    float rm_wl_here = scene.water_params.y;
-#ifdef VIBE_WATER_LEVEL_GLSL
-    if (SW_ON(8192) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 2.5) rm_wl_here = wl_at(pos.xz);
-#endif
+    float shoreline_sand = 0.0;
     // The sea's shore (beyond home's lakes): a beach of sand from just under the high-water
     // line up to a metre or so above it, with a ragged upper edge, and sand on the bed
     // below - the height layers put grass at the water level, which ran straight into the sea.
@@ -439,13 +434,8 @@
                 float n1 = tile_noise2(pos.xz, 0.12, vec2(7.0));
                 sandc *= mix(1.0, 1.22, bay_k * smoothstep(0.7, 1.6, up + 0.3 * n1));
                 sandc *= mix(1.0, 0.80, bay_k * (1.0 - smoothstep(0.22, 0.62, up + 0.2 * n1)));
-                // (wind ripples on the dry sand: crests some 11 cm apart, bent and broken by the drifts; within 14 m)
-                if (t < 14.0 && up > 0.9) {
-                    vec2 rp = pos.xz + 0.35 * vec2(tile_noise2(pos.xz, 0.9, vec2(3.0)), tile_noise2(pos.xz, 0.7, vec2(9.0)));
-                    float rip = sin(dot(rp, vec2(52.0, 21.0)));
-                    sandc *= 1.0 + 0.075 * rip * smoothstep(0.35, 0.6, n1) * (1.0 - smoothstep(8.0, 14.0, t)) * bay_k;
-                }
             }
+            shoreline_sand = sand * beach_w;
             mate = mix(mate, sandc, sand);
         }
     }
@@ -566,8 +556,10 @@
     //  changes only on the bare features, where no clump stands (grc_bare), so the blades' colour at their foot -
     //  grass_ground.glsl - stays the ground's under them.)
     //  Not on the shore, the banks and the beach above: from where the turf grows, 1.2 - 2.6 m over the water here.)
-    if (gr_wc > 0.01) { float gr_shore = smoothstep(rm_wl_here + 1.2, rm_wl_here + 2.6, pos.y); gr_wc *= gr_shore; gr_w *= gr_shore; }
+    if (gr_wc + gr_clay > 0.01) { float gr_shore = smoothstep(rm_wl_here + 1.2, rm_wl_here + 2.6, pos.y); gr_wc *= gr_shore; gr_w *= gr_shore; gr_clay *= gr_shore; }
+    vec3 gr_base = mate;
     if (gr_wc > 0.01) mate = mix(mate, gr_colour(mate, pos, gr_S, gr_P), gr_wc);
+    mate += (vec3(0.242, 0.201, 0.152) - gr_base) * (0.92 * gr_clay);
 #endif
     // A flower field from far off: the ground carries the colour of what stands on it (the
     // reference game paints a top-down picture of its placed plants onto the far terrain, as
@@ -819,65 +811,57 @@
             cob = mix(cob, joint, rm_cob_fill);
         }
         mate = mix(mate, cob, rm_road_wx);       // (by height at the paving's edge: terrain_rm_main_ground.glsl)
-        // Sand lying on it: pale and fine-grained, darker and damper where it is thin; a print's
-        // floor is packed (darker) and the sun leaves part of it in shade.
-        if (sand_cov > 0.001) {
-            float sv = tile_noise2(pos.xz, 3.1, vec2(40.0)) * 0.6 + tile_noise2(pos.xz, 23.0, vec2(0.0)) * 0.4;
-            vec3 sand = vec3(0.265, 0.215, 0.145) * mix(0.84, 1.12, sv) * mix(0.80, 1.0, sand_cov);
-            // The grains themselves: pale quartz and dark mineral specks, coarser and darker in
-            // the ripples' troughs (where the heavy grains collect), finer and paler on the crests.
-            {
-                float gk1 = 1.0 - smoothstep(1.5, 7.0, t), gk2 = 1.0 - smoothstep(0.6, 3.0, t);
-                float g1 = tile_noise2(pos.xz, 190.0, vec2(3.0)), g2 = tile_noise2(pos.xz, 610.0, vec2(11.0));
-                sand *= 1.0 + (g1 - 0.5) * 0.30 * gk1 + (g2 - 0.5) * 0.34 * gk2;
-                float dark = smoothstep(0.74, 0.80, tile_noise2(pos.xz, 260.0, vec2(71.0))) * gk1 * mix(1.0, 0.65, sand_rip);
-                sand = mix(sand, sand * vec3(0.42, 0.40, 0.40), dark * 0.75);
-                float pale = smoothstep(0.80, 0.86, tile_noise2(pos.xz, 330.0, vec2(19.0))) * gk1;
-                sand = mix(sand, sand * 1.35 + 0.02, pale * 0.6);
-                sand *= mix(0.95, 1.03, sand_rip);       // (was 0.86 .. 1.07: with the normal's share, corduroy)
-            }
-            float dC = t < 30.0 ? foot_depth(pos.xz) : 0.0;
-            if (dC > 0.002) {
-                float shade = 0.0;
-                vec3 sd3 = scene.sun_direction.xyz;
-                if (sd3.y > 0.02) {
-                    vec2 sdir = normalize(sd3.xz + vec2(1e-5));
-                    float rise = sd3.y / max(length(sd3.xz), 1e-3);
-                    for (int k = 1; k <= 4; ++k) {
-                        float x = 0.02 * float(k);
-                        shade = max(shade, smoothstep(0.0, 0.008, (dC - foot_depth(pos.xz + sdir * x)) * 0.45 - x * rise));
-                    }
-                }
-                sand *= mix(1.0, 0.80, smoothstep(0.0, 0.05, dC)) * mix(1.0, 0.55, shade);
-            }
-            mate = mix(mate, sand, sand_cov);
+    }
+    // Share the road's loose sand with the dry beach. Fade into the broad
+    // beach palette before the near-field ripple and footprint pass ends.
+    float coast = shoreline_sand * (1.0 - smoothstep(15.0, 24.0, t));
+    float drift = max(sand_cov, coast * dry_beach);
+    if (drift > .001) {
+        float ripple = sand_cov >= coast * dry_beach ? sand_rip : beach_rip;
+        float sv = tile_noise2(pos.xz, 3.1, vec2(40.0)) * 0.6 + tile_noise2(pos.xz, 23.0, vec2(0.0)) * 0.4;
+        vec3 sand = vec3(0.265, 0.215, 0.145) * mix(0.84, 1.12, sv) * mix(0.80, 1.0, drift);
+        // The grains themselves: pale quartz and dark mineral specks, coarser and darker in
+        // the ripples' troughs (where the heavy grains collect), finer and paler on the crests.
+        {
+            float gk1 = 1.0 - smoothstep(1.5, 7.0, t), gk2 = 1.0 - smoothstep(0.6, 3.0, t);
+            float g1 = tile_noise2(pos.xz, 190.0, vec2(3.0)), g2 = tile_noise2(pos.xz, 610.0, vec2(11.0));
+            sand *= 1.0 + (g1 - 0.5) * 0.30 * gk1 + (g2 - 0.5) * 0.34 * gk2;
+            float dark = smoothstep(0.74, 0.80, tile_noise2(pos.xz, 260.0, vec2(71.0))) * gk1 * mix(1.0, 0.65, ripple);
+            sand = mix(sand, sand * vec3(0.42, 0.40, 0.40), dark * 0.75);
+            float pale = smoothstep(0.80, 0.86, tile_noise2(pos.xz, 330.0, vec2(19.0))) * gk1;
+            sand = mix(sand, sand * 1.35 + 0.02, pale * 0.6);
+            sand *= mix(0.95, 1.03, ripple);       // (was 0.86 .. 1.07: with the normal's share, corduroy)
         }
-        // PRINTS ON THE BEACH (2026-12-02): pressed sand is wet sand - water is squeezed up into the print, so
-        // its floor is darker and cooler than the beach round it, the more the nearer the sea; a pale rim of
-        // dry crumbs stands round it higher up the beach; and the low sun shades its far wall.
-        if (beach_w > 0.01 && t < 30.0) {
-            float dB = foot_depth(pos.xz);
-            if (dB > 0.002) {
-                float wetk = smoothstep(1.0, 0.15, pos.y - scene.water_params.y);
-                float inside = smoothstep(0.0, 0.035, dB) * beach_w;
-                float shade = 0.0;
-                vec3 sd3 = scene.sun_direction.xyz;
-                if (sd3.y > 0.02) {
-                    vec2 sdir = normalize(sd3.xz + vec2(1e-5));
-                    float rise = sd3.y / max(length(sd3.xz), 1e-3);
-                    for (int k = 1; k <= 4; ++k) {
-                        float x = 0.02 * float(k);
-                        shade = max(shade, smoothstep(0.0, 0.008, (dB - foot_depth(pos.xz + sdir * x)) * 0.6 - x * rise));
-                    }
+        mate = mix(mate, sand, drift);
+    }
+    // A step can fall on either surface. Wet sand packs darker; the same
+    // heel and toe depressions cast a short shadow on both kinds of sand.
+    float print_w = max(sand_cov, coast);
+    if (print_w > .001 && t < 30.0) {
+        float depth = foot_depth(pos.xz);
+        if (depth > .002) {
+            float wet = coast * (1.0 - dry_beach);
+            vec3 packed = mix(vec3(.80), vec3(.46, .47, .50), wet);
+            float shade = 0.0;
+            vec3 sun = scene.sun_direction.xyz;
+            if (sun.y > .02) {
+                vec2 dir = normalize(sun.xz + vec2(1e-5));
+                float rise = sun.y / max(length(sun.xz), 1e-3);
+                for (int k = 1; k <= 4; ++k) {
+                    float x = .02 * float(k);
+                    float wall = (depth - foot_depth(pos.xz + dir*x)) * mix(.45, .8, wet);
+                    shade = max(shade, smoothstep(0.0, .008, wall - x*rise));
                 }
-                mate = mix(mate, mate * mix(vec3(0.74, 0.72, 0.68), vec3(0.46, 0.47, 0.50), wetk), inside);
-                mate *= mix(1.0, 0.6, shade * beach_w);
-            } else {
-                // (the rim: just outside a print, dry beach only)
-                float near = max(max(foot_depth(pos.xz + vec2(0.035, 0.0)), foot_depth(pos.xz - vec2(0.035, 0.0))), max(foot_depth(pos.xz + vec2(0.0, 0.035)), foot_depth(pos.xz - vec2(0.0, 0.035))));
-                float dry = 1.0 - smoothstep(1.0, 0.15, pos.y - scene.water_params.y);
-                mate = mix(mate, mate * 1.18 + 0.015, smoothstep(0.0, 0.03, near) * dry * beach_w * 0.7);
             }
+            mate *= mix(vec3(1), packed, smoothstep(0.0, .05, depth) * print_w);
+            mate *= 1.0 - .45 * shade * print_w;
+        } else if (coast > .01 && dry_beach > .01 && t < 9.0 &&
+                   dot(pos.xz-g_foot_c,pos.xz-g_foot_c) <= g_foot_r2) {
+            // Crumbs on the rim, only within the active trail's bounds.
+            vec2 e = vec2(.035, 0);
+            float rim = max(max(foot_prints(pos.xz + e), foot_prints(pos.xz - e)),
+                            max(foot_prints(pos.xz + e.yx), foot_prints(pos.xz - e.yx)));
+            mate *= 1.0 + .18 * smoothstep(.0, .03, rim) * dry_beach * coast * (1.0 - smoothstep(5.,9.,t));
         }
     }
 

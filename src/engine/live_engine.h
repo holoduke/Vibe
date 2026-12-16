@@ -57,6 +57,9 @@ public:
         float pops = 0.0f;          // over-run: how likely an afterfire pop is now 0..1
         float boost = 0.0f;         // a turbo's boost 0..1 (its whistle)
         uint32_t blowoff = 0;       // counted up for each blow-off
+        float clutch = -1, shaft_load = 0;
+        float spool = 0, gate = 0, wheel_hz = 0, final_drive = 1, damage = 0, leak = 0;
+        int gear = 0;
         float cabin = 0.0f;         // 0 heard from outside (the exhaust forward) .. 1 from the driver's seat (car_voice.h CabinShaper)
     };
 
@@ -68,7 +71,7 @@ public:
 
     bool  ready() const;
     bool  failed() const;
-    void  drive(float rpm, float throttle);     // game thread, every frame it sounds (the rest of Control as by default)
+    void  drive(float rpm, float throttle, float damage = 0, float leak = 0);     // game thread, every frame it sounds (the rest of Control as by default)
     void  control(const Control& c);            // game thread: all of it (the player's own car)
     // The player's own car: its thread above the others and the game's workers, and 100 ms made
     // ahead instead of 50 (it never starves; world_sound.cpp's budget takes live engines from the
@@ -81,6 +84,7 @@ public:
     size_t read(float* out, size_t frames);     // audio thread
     // What it costs: the share of one core its simulation AND its sound take while it sounds, the
     // speed the simulated crank turns at, and how often the audio thread found the ring empty.
+    size_t read_part(float* out, size_t frames, int part); // 0 engine bay, 1 intake
     float cost() const;
     float rpm() const;
     unsigned underruns() const;

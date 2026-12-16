@@ -25,7 +25,7 @@
 //   race_pit         assets/places/race_pit: the mini game's ring on the ground and the pit (assets/track/pit.mesh and
 //                    pit.col of tools/track/make_pit.py, turned along the pit lane), its spots as marks
 //   castle_grounds   assets/places/castle_grounds: the castle's and the castle road's lamp posts, the stone bridge, the
-//                    graveyard, the chapel's lantern; the bridge and the anti-aircraft vehicles as marks
+//                    graveyard, the chapel's lantern and bridge marks. The rusted coupe is authored separately.
 //   castle_outposts  assets/places/castle_outpost_1 .. 7: the outpost towers
 //                    (both: placed on the game's home ground, a file the game writes - `--ground`, VIBE_DUMP_HOME_GROUND;
 //                    not in the default list, as they need that file)
@@ -1131,7 +1131,7 @@ void race_pit() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// THE CASTLE'S SURROUNDINGS (batch 4, 2026-12-13, agent "pkg4"; vk_engine/places/world.cpp and vehicles/aa.cpp, as
+// THE CASTLE'S SURROUNDINGS (batch 4, 2026-12-13, agent "pkg4"; vk_engine/places/world.cpp, as
 // they were). They were placed at every start on the home tile's stored heights and along the castle road - neither
 // of which this tool can make (they are the game's start-up: a saved sculpt, the river and stream cuts, the shelves,
 // the chapel's pad), so the game writes them once (VIBE_DUMP_HOME_GROUND=<file>, engine/home_ground_dump.h) and the
@@ -1144,8 +1144,6 @@ void race_pit() {
 //                                    <sink> <scale> <u> <v>: the castle's, the bridge's, the road's and the chapel's lamp
 //                                    posts and the gravestones, in the old order - the game builds them (a crater
 //                                    collapses them: Level::Loose)
-//                      aa <kind> <x> <y> <z> <body yaw> <turret yaw> <gun pitch> <cooldown> <radar>
-//                                    an anti-aircraft vehicle (behaviour: vehicles/aa.cpp), in the old order
 //   castle_outposts  assets/places/castle_outpost_1 .. 7: one tower each (game/level.cpp append_outpost_tower), `at`
 //                    its base point - which the game reads for the woods' keep-out
 // The models' code stays in game/level.cpp (append_lamp_post, append_outpost_tower, append_stone_bridge,
@@ -1305,113 +1303,27 @@ void castle_grounds() {
         const float x = G->church.x - 6.4f, z = G->church.z + 3.2f;
         lamp(glm::vec3(x, hm.sample_world(x, z), z), glm::vec3(0.0f, 0.0f, -1.0f), 0xC4A9E1u, 1);
     }
-    // -- the anti-aircraft vehicles (vehicles/aa.cpp place_aa_vehicles, as it was): marks, they are behaviour --
-    struct Aa { int kind; glm::vec3 pos; float body, turret, pitch, cool, radar; };
-    std::vector<Aa> aa;
-    {
-        uint32_t rng = 0xA11A7u;
-        auto h_at = [&](float x, float z) { return hm.sample_world(x, z); };
-        auto add_vehicle = [&](float x, float z, float y, float yaw, int kind = 0) {
-            Aa v{};
-            v.kind = kind; v.pos = glm::vec3(x, y, z); v.body = yaw;
-            v.turret = frand_range(rng, -3.0f, 3.0f);
-            v.pitch = kind == 1 ? 0.12f : 0.3f;
-            v.cool = kind == 1 ? frand_range(rng, 3.0f, 9.0f) : 0.0f;
-            v.radar = frand_range(rng, 0.0f, 6.28f);
-            aa.push_back(v);
-            ground_diff(kind ? "aa launcher" : "aa gun", x, z, h_at(x, z));
-        };
-        auto footprint = [&](float x, float z, float& hmin, float& hmax) {
-            hmin = hmax = h_at(x, z);
-            for (int k = 0; k < 8; ++k) {
-                const float a = float(k) * 0.785f;
-                const float hh = h_at(x + std::cos(a) * 3.6f, z + std::sin(a) * 3.6f);
-                hmin = std::min(hmin, hh); hmax = std::max(hmax, hh);
-            }
-        };
-        auto by_chapel = [&](float x, float z) { return G->church_placed && glm::distance(glm::vec2(x, z), glm::vec2(G->church.x, G->church.z)) < 45.0f; };
-        if (!road.empty()) {
-            const auto& P = road.pts;
-            float best = 1e9f; glm::vec3 bp(0.0f); float byaw = 0.0f, arc = 0.0f;
-            for (size_t i = 1; i + 1 < P.size(); ++i) {
-                arc += glm::distance(P[i], P[i - 1]);
-                if (arc < 16.0f) continue;
-                if (arc > 75.0f) break;
-                const glm::vec2 t = glm::normalize(glm::vec2(P[i + 1].x - P[i - 1].x, P[i + 1].z - P[i - 1].z)), n(-t.y, t.x);
-                for (float side : { -1.0f, 1.0f })
-                    for (float off : { 8.0f, 9.5f, 11.0f }) {
-                        const float x = P[i].x + n.x * side * off, z = P[i].z + n.y * side * off;
-                        if (std::max(std::abs(x), std::abs(z)) < 22.0f) continue;
-                        if (by_chapel(x, z)) continue;
-                        float hmin, hmax; footprint(x, z, hmin, hmax);
-                        if (hmin < water + 0.8f) continue;
-                        const float score = (hmax - hmin) + std::abs(hmax - P[i].y) * 0.5f + off * 0.02f;
-                        if (score < best) { best = score; bp = glm::vec3(x, (hmin + hmax) * 0.5f, z); byaw = std::atan2(t.x, t.y); }
-                    }
-            }
-            if (best < 1.6f) add_vehicle(bp.x, bp.z, bp.y, byaw);
-        }
-        const float want[6] = { 0.6f, 1.7f, 2.8f, 3.9f, 5.0f, 5.9f };
-        for (float ang0 : want)
-            for (int tries = 0; tries < 400; ++tries) {
-                const float a = ang0 + frand_range(rng, -0.45f, 0.45f), d = frand_range(rng, 48.0f, 105.0f);
-                const float x = std::cos(a) * d, z = std::sin(a) * d, h = h_at(x, z);
-                if (h < water + 1.2f) continue;
-                if (by_chapel(x, z)) continue;
-                if (!road.empty() && road.distance(x, z) < 9.0f) continue;
-                float hmin = h, hmax = h;
-                for (int k = 0; k < 8; ++k) {
-                    const float q = float(k) * 0.785f;
-                    const float hh = h_at(x + std::cos(q) * 3.6f, z + std::sin(q) * 3.6f);
-                    hmin = std::min(hmin, hh); hmax = std::max(hmax, hh);
-                }
-                if (hmax - hmin > 0.9f) continue;
-                bool clash = false;
-                for (const Aa& o : aa) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) clash = true;
-                if (clash) continue;
-                add_vehicle(x, z, (hmin + h) * 0.5f, frand_range(rng, 0.0f, 6.2831853f));
-                break;
-            }
-        const float sam_ang[3] = { 1.15f, 3.25f, 5.35f };
-        for (float ang0 : sam_ang)
-            for (int tries = 0; tries < 600; ++tries) {
-                const float a = ang0 + frand_range(rng, -0.6f, 0.6f), d = frand_range(rng, 110.0f, 210.0f);
-                const float x = std::cos(a) * d, z = std::sin(a) * d;
-                float hmin, hmax; footprint(x, z, hmin, hmax);
-                if (hmin < water + 1.2f || hmax - hmin > 0.9f) continue;
-                if (by_chapel(x, z)) continue;
-                if (!road.empty() && road.distance(x, z) < 9.0f) continue;
-                bool clash = false;
-                for (const Aa& o : aa) if (glm::distance(glm::vec2(o.pos.x, o.pos.z), glm::vec2(x, z)) < 40.0f) clash = true;
-                if (clash) continue;
-                add_vehicle(x, z, (hmin + hmax) * 0.5f, frand_range(rng, 0.0f, 6.2831853f), 1);
-                break;
-            }
-    }
     // -- written from the castle's middle on the plateau --
     Pack P; P.id = "castle_grounds";
     P.at = glm::vec3(0.0f, G->plateau, 0.0f);
     glm::vec2 lo(1e9f), hi(-1e9f);
     level_bounds(lv, 0, 0, lo, hi);
-    for (const Aa& v : aa) { lo = glm::min(lo, glm::vec2(v.pos.x, v.pos.z) - glm::vec2(4.0f)); hi = glm::max(hi, glm::vec2(v.pos.x, v.pos.z) + glm::vec2(4.0f)); }
     level_bounds(scratch, 0, 0, lo, hi);      // (the lamp posts too: the outline is what the place covers)
     lo = glm::floor(lo - glm::vec2(2.0f)); hi = glm::ceil(hi + glm::vec2(2.0f));
     P.col.push_back("# the bridge's colliders: its parapet and pier columns (its deck is a floor: the game makes it from `stone_bridge`)");
     for (const collision::AABB& a : lv.aabbs) P.box(a.min, a.max);
-    P.col.push_back("# marks (the loader skips them; places/world.cpp castle_grounds_marks and vehicles/aa.cpp read them), from `at`:");
+    P.col.push_back("# marks (the loader skips them; places/world.cpp castle_grounds_marks read them), from `at`:");
     P.col.push_back("#   stone_bridge <ax> <ay> <az> <bx> <by> <bz> <width>: the deck's ends and its width");
     P.col.push_back("#   lamp_post <x> <y> <z> <arm x> <arm z> <seed> <snap>: a timber lamp post with its lantern (game/level.cpp append_lamp_post);");
     P.col.push_back("#                 snap 1: its foot on the ground as it is there (y: what it stood on at the bake)");
     P.col.push_back("#   grave <model> <x> <z> <yaw> <lean> <lean dir> <sink> <scale> <u> <v>: a gravestone of assets/church/graves.mesh on");
     P.col.push_back("#                 the ground as it is (game/level.cpp append_graves)");
     P.col.push_back("#   (lamp posts and gravestones are built by the game in this order - each a Level::Loose a crater collapses)");
-    P.col.push_back("#   aa <kind> <x> <y> <z> <body yaw> <turret yaw> <gun pitch> <cooldown> <radar>: an anti-aircraft vehicle (1: a launcher)");
     if (bridge) {
         const glm::vec3 a = ba - P.at, c = bb - P.at;
         P.line(P.col, "stone_bridge %.4f %.4f %.4f %.4f %.4f %.4f %.4f", a.x, a.y, a.z, c.x, c.y, c.z, 2.0f * road.half_width);
     }
     for (const std::string& s : order) P.col.push_back(s);
-    for (const Aa& v : aa) { const glm::vec3 p = v.pos - P.at; P.line(P.col, "aa %d %.4f %.4f %.4f %.6f %.6f %.4f %.4f %.4f", v.kind, p.x, p.y, p.z, v.body, v.turret, v.pitch, v.cool, v.radar); }
     Merged M;
     for (const game::LevelMesh& m : lv.meshes)      // (the bridge's masonry, its dressed stone, its cobbles)
         merge_into(M, m, m.tex_albedo == 14 ? "cobbles" : m.relief < 0.4f ? "dressed" : "stone");
@@ -1421,21 +1333,22 @@ void castle_grounds() {
     for (Grp& g : M.groups) { gp.push_back(&g); mats.push_back(level_material(g.name, g.m)); tris += g.m.idx.size() / 3; }
     put_mesh(P.dir() + "/bridge.mesh", gp, P.at);
     put_lines(P.dir() + "/grounds.col", kColHead, P.col);
-    put_file(P.dir() + "/" + P.id + ".places", places_block(P.id, "THE CASTLE'S SURROUNDINGS: the stone bridge; its lamp posts, the castle road's, the graveyard and the anti-aircraft vehicles as marks. `at`: the castle's middle on the plateau.", glm::vec4(lo, hi), P.at));
+    put_file(P.dir() + "/" + P.id + ".places", places_block(P.id, "THE CASTLE'S SURROUNDINGS: the stone bridge; its lamp posts, the castle road's, the graveyard as marks. `at`: the castle's middle on the plateau.", glm::vec4(lo, hi), P.at));
     put_file(P.dir() + "/place.pkg", manifest(P.id,
-        "# THE CASTLE'S SURROUNDINGS - a place package (engine/place_package.h; a working copy: no checksums). Until 2026-12-13 they were\n"
-        "# built in code at every start (vk_engine/places/world.cpp; game/level.cpp has their models' code). Every file but the far\n"
-        "# stand-in is written by `vibe_placeauthor castle_grounds` (tools/place_pkg/author_main.cpp) from the game's home ground\n"
-        "# (VIBE_DUMP_HOME_GROUND); castle_grounds_far.mesh: `vibe_placepack assets/places/castle_grounds --far 800`.\n"
-        "# The model is the stone bridge. Behaviour, hooked by the id in code, from grounds.col's marks (places/world.cpp\n"
-        "# castle_grounds_marks): the bridge's deck, piers and keep-out (`stone_bridge`); the lamp posts and the gravestones, built\n"
-        "# by the game in the old order so that a crater still collapses them (`lamp_post`, `grave`); the anti-aircraft\n"
-        "# vehicles (`aa`: vehicles/aa.cpp).\n",
-        { "stream main bridge.mesh read 900 free 1100" }, "main:*", "grounds.col", mats, ""));
-    std::printf("castle_grounds at (%.1f, %.2f, %.1f): %zu triangles in %zu groups, %zu colliders, %zu lanterns, %d gravestones, bridge %s (%.1f, %.2f, %.1f) -> (%.1f, %.2f, %.1f), %zu anti-aircraft vehicles; outline %.0f %.0f %.0f %.0f\n",
-                P.at.x, P.at.y, P.at.z, tris, M.groups.size(), lv.aabbs.size(), lamps.size(), graves, bridge ? "at" : "NOT placed", ba.x, ba.y, ba.z, bb.x, bb.y, bb.z, aa.size(), lo.x, lo.y, hi.x, hi.y);
+        "# Stone bridge and grounds by vibe_placeauthor. Wreck by tools/airfield/make_motor_pool.py.\n",
+        { "stream main bridge.mesh read 900 free 1100", "stream wreck rusted_coupe.mesh read 900 free 1100" },
+        "main:* wreck:*", "grounds.col", mats, "col rusted_coupe.col\n"
+        "material ox_dark -1 0.082 0.031 0.013\n"
+        "material ox_mid -1 0.254 0.072 0.022\n"
+        "material ox_hot -1 0.41 0.148 0.037\n"
+        "material ox_green -1 0.089 0.206 0.184\n"
+        "material ox_dust -1 0.29 0.32 0.245\n"
+        "material ox_soot -1 0.025 0.018 0.014\n"
+        "material ox_steel -1 0.116 0.083 0.061\n"
+        "material ox_red -1 0.17 0.019 0.012\n"));
+    std::printf("castle_grounds at (%.1f, %.2f, %.1f): %zu triangles in %zu groups, %zu colliders, %zu lanterns, %d gravestones, bridge %s (%.1f, %.2f, %.1f) -> (%.1f, %.2f, %.1f); outline %.0f %.0f %.0f %.0f\n",
+                P.at.x, P.at.y, P.at.z, tris, M.groups.size(), lv.aabbs.size(), lamps.size(), graves, bridge ? "at" : "NOT placed", ba.x, ba.y, ba.z, bb.x, bb.y, bb.z, lo.x, lo.y, hi.x, hi.y);
     for (const glm::vec3& l : lamps) std::printf("  lantern (%.3f, %.3f, %.3f)\n", l.x, l.y, l.z);
-    for (const Aa& v : aa) std::printf("  %s at (%.0f, %.1f, %.0f)\n", v.kind == 1 ? "missile launcher" : "gun vehicle", v.pos.x, v.pos.y, v.pos.z);
 }
 
 void castle_outposts() {

@@ -33,7 +33,6 @@ link yard_gate_in yard_lane_in
 link spine_prison prison_gate
 link spine_prison release
 link release prison_visitors_door
-link prison_gate prison_sally
 link prison_sally prison_gate_inner
 link prison_gate_inner prison_block_door
 link prison_block_door prison_block_lobby
@@ -47,7 +46,7 @@ spot cop_walk -10.700 0.075 -37.800 3.1416
 spot cop_walk 35.600 0.090 -26.000 1.5708
 spot cop_walk 34.600 0.090 -34.000 -1.5708
 spot cop_walk -19.000 0.060 -46.500 -1.5708
-spot cop_post 0.650 0.090 7.000 6.2832
+spot cop_post 0.650 0.090 5.650 6.2832
 spot cop_post 34.200 0.060 35.500 6.2832
 spot cop_post -26.900 0.060 41.200 0.0000
 spot inmate -27.000 0.090 27.500 1.5708
@@ -56,6 +55,8 @@ spot inmate -30.000 0.090 30.500 0.5708
 spot inmate -22.000 0.090 24.500 5.1708
 spot inmate -32.500 0.090 25.000 2.1708
 spot inmate -26.000 0.090 22.500 -0.8292
+spot inmate_gym -18.000 0.090 33.950 3.1416
+spot inmate_gym -22.000 0.090 33.950 3.1416
 spot inmate_cell 32.650 0.075 50.225 1.5708
 spot inmate_cell 32.650 0.075 54.475 1.5708
 spot inmate_cell 39.350 0.075 41.725 -1.5708

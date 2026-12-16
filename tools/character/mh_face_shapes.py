@@ -531,6 +531,10 @@ def cook(raw, who, out=None, work=None, game=None, tiles=None):
         q = read_qchar(qpath)
         if q["tail"]:
             log(f"{qpath}: {q['tail']} bytes after the indices - left as it is"); continue
+        # A portrait head (FBX 0, DNA 1) exceeds the standard head budget.
+        # Inspect the cooked mesh so standalone --all also handles mixed casts.
+        if lvl == 0 and q["nv"] > 12288:
+            lod = 1
         dna = run_bake(dna_path, lod, poses, work)
         keys, D, DN, (s, R, t), worst, found = bake_level(q, dna, poses, tune)
         c = mouth_depth(q, dna, s, R, t)

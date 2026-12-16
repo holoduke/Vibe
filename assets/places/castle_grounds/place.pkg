@@ -1,20 +1,29 @@
 # THE CASTLE'S SURROUNDINGS - a place package (engine/place_package.h; a working copy: no checksums). Until 2026-12-13 they were
-# built in code at every start (vk_engine/places/world.cpp; game/level.cpp has their models' code). Every file but the far
-# stand-in is written by `vibe_placeauthor castle_grounds` (tools/place_pkg/author_main.cpp) from the game's home ground
+# built in code at every start (vk_engine/places/world.cpp; game/level.cpp has their models' code). The bridge and grounds are authored below. The wreck comes from tools/airfield/make_motor_pool.py. The far
+# stand-in uses placepack. The bridge is written by `vibe_placeauthor castle_grounds` (tools/place_pkg/author_main.cpp) from the game's home ground
 # (VIBE_DUMP_HOME_GROUND); castle_grounds_far.mesh: `vibe_placepack assets/places/castle_grounds --far 800`.
 # The model is the stone bridge. Behaviour, hooked by the id in code, from grounds.col's marks (places/world.cpp
 # castle_grounds_marks): the bridge's deck, piers and keep-out (`stone_bridge`); the lamp posts and the gravestones, built
-# by the game in the old order so that a crater still collapses them (`lamp_post`, `grave`); the anti-aircraft
-# vehicles (`aa`: vehicles/aa.cpp).
+# by the game in the old order so that a crater still collapses them (`lamp_post`, `grave`).
 vibe-place 2
 id castle_grounds
 version 1
 places castle_grounds.places
 stream far  castle_grounds_far.mesh read 6000 free 7000
 stream main bridge.mesh read 900 free 1100
-level near in 700 out 800 draw main:*
+stream wreck rusted_coupe.mesh read 900 free 1100
+level near in 700 out 800 draw main:* wreck:*
 level far draw far:*
 col grounds.col
+col rusted_coupe.col
+material ox_dark -1 0.082 0.031 0.013
+material ox_mid -1 0.254 0.072 0.022
+material ox_hot -1 0.41 0.148 0.037
+material ox_green -1 0.089 0.206 0.184
+material ox_dust -1 0.29 0.32 0.245
+material ox_soot -1 0.025 0.018 0.014
+material ox_steel -1 0.116 0.083 0.061
+material ox_red -1 0.17 0.019 0.012
 material stone 1 0.8 0.78 0.72 relief 0.5
 material dressed 1 0.84 0.82 0.76 relief 0.35
 material cobbles 14 0.5 0.5 0.5 relief 0.5 ssdm 0.065

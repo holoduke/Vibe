@@ -58,6 +58,33 @@ Seen run(npc::Quarry& q, glm::vec3 hole, float seconds, bool stop_at_turn) {
 }
 }  // namespace
 
+TEST_CASE("A blocked tipper clears the road after five minutes even with a player watching", "[quarry][tow]") {
+    npc::VehicleSpace space;
+    npc::Quarry q;
+    hole_site(q,space);
+    space.set_eyes({{100,0,500}},{{0,0}});
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Player,7),{100,0,500},0,5,20,0,npc::kVsPhysical));
+    std::vector<npc::Quarry::Unit> units;
+    int stopped=0;
+    bool cleared=false, returned=false;
+    for (int tick=0;tick<5500;++tick) {
+        q.update(0.1f);
+        q.units(units);
+        if (units.empty() || units.front().pos.y < -1000) {
+            REQUIRE(stopped>=2950);
+            cleared=true;
+            continue;
+        }
+        const auto& u=units.front();
+        if (cleared && u.pos.z<70) { returned=true; break; }
+        if (u.pos.z>400 && u.pos.z<500 && std::abs(u.speed)<0.2f) ++stopped;
+    }
+    CAPTURE(stopped);
+    CHECK(stopped<=3020);
+    CHECK(cleared);
+    CHECK(returned);
+}
+
 TEST_CASE("a lorry goes round a hole in the road and delivers its load", "[quarry][hole]") {
     npc::VehicleSpace space;
     npc::Quarry q;

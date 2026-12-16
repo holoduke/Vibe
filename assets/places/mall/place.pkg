@@ -16,6 +16,7 @@ places mall.places
 col mall.col
 roads mall.roads
 nav mall.nav
+doors mall.doors
 shelf mall.shelf      # (where the shops' goods stand: places/shop_goods.cpp; make_mall.py)
 # The markings - bay lines, blue bays, arrows, zebras, stop lines, the hatched walkway and dock - are PAINT (engine/paint.h;
 # written by make_mall.py with the model), in no mesh.
@@ -31,6 +32,7 @@ stream main   mall.mesh     read 900  free 1150
 # (`below 90`, 2026-12-11: the inside - 276 parts, 405 000 triangles - is NOT READ FROM THE AIR: only while the eye is no
 #  more than 90 m over the building's top, the `out` of the `shops` detail that shows it - through the doors, the shop
 #  windows, the vault's and the lantern's glass. An aircraft passing higher over the roof read it: a 20 - 25 ms frame.)
+stream frontage bigbarn.mesh read 180 free 260 below 90 from building after main
 stream inside mall_in.mesh  read 180  free 260 below 90 from building after main
 
 # WHAT IS DRAWN, by the distance to the plot. Three models of the whole place, each made by the script (the same
@@ -42,7 +44,7 @@ stream inside mall_in.mesh  read 180  free 260 below 90 from building after main
 level near in 170 out 195 draw main:s,p cars
 level mid  in 650 out 720 draw main:l1 carboxes
 level far                 draw far:*
-detail shops in 75 out 90 from building with near draw inside:*
+detail shops in 75 out 90 from building with near draw inside:* frontage:*
 
 # Parked cars in about two bays in five: 18 % of the rows farthest from the doors, 60 % of the row by them.
 parked take 0.18 0.60 with main
@@ -102,6 +104,9 @@ material panel_c     -1 0.04 0.26 0.22
 material panel_d     -1 0.60 0.26 0.03
 material panel_e     -1 0.22 0.10 0.30
 material panel_f     -1 0.10 0.34 0.52
+material fruit0 -1 0.62 0.04 0.025
+material fruit1 -1 0.88 0.32 0.018
+material fruit2 -1 0.35 0.56 0.04
 material panel_k     -1 0.035 0.037 0.042
 # inside (walls, ceilings and floors carry a little light of their own, more at night: the lamps are on)
 material floor       39 0.92 0.91 0.88 tile 2.4 own 0.07 0.07 0.065

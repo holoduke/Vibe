@@ -4,7 +4,11 @@
 
 ## Tower and hotel
 
-tools/tower/make_tower.py builds the tower with the furnished floor in floor33.py and the drive and canopy in hotel.py. Keep the through lane, passenger door, porter stations and entrance free when placing props. Regenerate the collision, mesh and package together and run `vibe_navbake.exe assets/places/tower` after layout changes.
+The ground floor north wing contains Solstice, built by `tools/tower/restaurant.py`. Its entrance is to the right of arriving guests. The `dining` zone includes the lobby seating. The navigation tests cover the entrance, bar, lounge and stage stairs.
+
+The main hotel parking slab carries the painted bay grid and gate labels in `parking.png`. Both tower meshes offset its top UVs by 512 tiles. The texture loader packs inverse paint coverage into the alpha of the asphalt in slot 38. Keep the three-metre material repeat in sync with `tools/tower/parking.py` and `shaders/cube.frag`. Taxi markings on the separate forecourt remain independent.
+
+tools/tower/make_tower.py builds the tower with the furnished floor in floor33.py and the close-up furniture, laptop and art in suite.py and the drive and canopy in hotel.py. Keep the through lane, passenger door, porter stations and entrance free when placing props. Regenerate the collision, mesh and package together and run `vibe_navbake.exe assets/places/tower` after layout changes.
 
 ## Doors, asphalt on a mesh, feet on the drawn land (2026-12-04)
 

@@ -3,6 +3,7 @@
 // from RtSettings / GameSettings apply). Format is one `key = value` per
 // line; vec3 fields use space-separated triples.
 
+#include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -31,7 +32,7 @@ namespace vibe {
 // Only settings needed for initial target allocation and world generation.
 // Full settings restore, including the player pose, follows world creation.
 void VulkanEngine::preload_boot_settings() {
-    std::ifstream f(kSettingsPath);
+    std::ifstream f(first_run::input(kSettingsPath));
     if (!f.is_open()) return;
     std::string line;
     while (std::getline(f, line)) {
@@ -879,7 +880,7 @@ void VulkanEngine::load_settings() {
             log::infof("[settings] the defaults written to %s", dd);
         }
     }
-    std::ifstream f(kSettingsPath);
+    std::ifstream f(first_run::input(kSettingsPath));
     if (!f) return;  // first run; defaults are fine
     std::unordered_map<std::string, std::string> kv;
     std::string line;
@@ -1037,7 +1038,7 @@ void VulkanEngine::load_settings() {
     clampf(game_.spark_scale,    0.05f, 3.0f);
 
     log::infof("settings loaded from %s (%d keys)  textures=%d  shadows=%d/%d  gi=%d",
-               kSettingsPath, loaded,
+               first_run::input(kSettingsPath), loaded,
                rt_.textures_enabled ? 1 : 0,
                rt_.shadow_enabled ? 1 : 0, rt_.shadow_samples,
                rt_.gi_samples);

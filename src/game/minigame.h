@@ -201,6 +201,7 @@ inline std::string cash_text(long long cash) {
 
 // What the game sees this frame.
 struct In {
+    bool start_pressed = false;
     bool in_circle = false;      // the player stands in the start circle (on foot)
     bool nearby = false;           // ... or is still about (within the game's own reach): Armed holds
     bool joined = false;         // the player did what begins the game (the race: sits at the wheel of a race car)
@@ -260,7 +261,7 @@ struct Machine {
         switch (phase) {
         case Phase::Idle:
             if (!in.in_circle) must_leave = false;
-            if (in.in_circle && !must_leave && in.ready) enter(Phase::Armed, o);
+            if (in.in_circle && in.start_pressed && !must_leave && in.ready) enter(Phase::Armed, o);
             break;
         case Phase::Armed:
             if (!in.ready) { enter(Phase::Resetting, o); break; }           // (a car was driven off or wrecked meanwhile)

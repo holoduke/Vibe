@@ -718,21 +718,22 @@ def beach():
     return master(S, {'drums': -17.0, 'perc': -20.0, 'bass': -10.5, 'gtr': -11.0, 'keys': -14.0, 'vibes': -10.5},
                   {'drums': 0.1, 'perc': 0.2, 'bass': 0.05, 'gtr': 0.3, 'keys': 0.4, 'vibes': 0.5}, room_ir(0.8, 300.0, 6000.0, seed=24), wet=0.16, bar=True)
 
-only = [a for a in sys.argv[sys.argv.index('--') + 1:]] if '--' in sys.argv else []
-songs = [('jukebox', rock), ('jukebox', country), ('jukebox', ballad), ('jukebox', surf), ('radio', bossa), ('beachbar', beach)]
-lines = []
-for kind, fn in songs:
-    if only and fn.__name__ not in only: continue
-    info = fn()
-    name = info.split(':')[0]
-    title = {'drive_in_boogie': 'Drive-In Boogie', 'two_lane_sweetheart': 'Two-Lane Sweetheart', 'blue_plate_moon': 'Blue Plate Moon',
-             'coast_highway_twist': 'Coast Highway Twist', 'aisle_five_bossa': 'Aisle Five Bossa', 'low_tide_bossa': 'Low Tide Bossa'}[name]
-    lines.append((kind, name, title, info))
-if not only:
-    with open(os.path.join(OUT, 'playlist.txt'), 'w') as f:
-        f.write('# The service station\'s music (tools/music/make_music.py made every note: nothing recorded, nothing copied).\n')
-        f.write('# <where> <file> <title>   - the jukebox plays its lines in turn; the radio loops its one; beachbar: the bar on Shoreside\'s beach loops its one\n')
-        for kind, name, title, info in lines: f.write('%s %s.wav %s\n' % (kind, name, title))
-        f.write('#\n# What each is, measured:\n')
-        for kind, name, title, info in lines: f.write('#   %s\n' % info)
-print('MUSIC DONE')
+if __name__ == "__main__":
+    only = [a for a in sys.argv[sys.argv.index('--') + 1:]] if '--' in sys.argv else []
+    songs = [('jukebox', rock), ('jukebox', country), ('jukebox', ballad), ('jukebox', surf), ('radio', bossa), ('beachbar', beach)]
+    lines = []
+    for kind, fn in songs:
+        if only and fn.__name__ not in only: continue
+        info = fn()
+        name = info.split(':')[0]
+        title = {'drive_in_boogie': 'Drive-In Boogie', 'two_lane_sweetheart': 'Two-Lane Sweetheart', 'blue_plate_moon': 'Blue Plate Moon',
+                 'coast_highway_twist': 'Coast Highway Twist', 'aisle_five_bossa': 'Aisle Five Bossa', 'low_tide_bossa': 'Low Tide Bossa'}[name]
+        lines.append((kind, name, title, info))
+    if not only:
+        with open(os.path.join(OUT, 'playlist.txt'), 'w') as f:
+            f.write('# The service station\'s music (tools/music/make_music.py made every note: nothing recorded, nothing copied).\n')
+            f.write('# <where> <file> <title>   - the jukebox plays its lines in turn; the radio loops its one; beachbar: the bar on Shoreside\'s beach loops its one\n')
+            for kind, name, title, info in lines: f.write('%s %s.wav %s\n' % (kind, name, title))
+            f.write('#\n# What each is, measured:\n')
+            for kind, name, title, info in lines: f.write('#   %s\n' % info)
+    print('MUSIC DONE')

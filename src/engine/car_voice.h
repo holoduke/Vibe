@@ -14,8 +14,8 @@
 //   SHIFTS     the gear the car's box REALLY has (VehicleState::gear: the physics' own change). Up: the
 //              throttle comes off for the change and back on (and with the pedal down the spark is cut for
 //              the first third: the crisp cut of a fast change); down: a blip of the throttle.
-//   LIMITER    pedal down at the engine's top speed: `limiter` - the engine thread cuts the spark in bursts
-//              and lets the crank fall back a little each time (the bounce).
+//   LIMITER    governed engines ease off the fuel near rated speed. Road cars soften
+//              before a sustained cut. Sports cars keep the fast ignition cut.
 //   OVERRUN    the pedal lifted at high revs: for a second and a half afterfire pops are likely (how likely
 //              by the kind of car: `Kind::pops`); the engine thread places them, through the exhaust.
 //   TURBO      only for a kind whose engine has one (`Kind::turbo`): the boost builds with revs and load
@@ -42,11 +42,14 @@ constexpr float kOverrunS    = 1.6f;       // pops are likely this long after a 
 constexpr float kOverrunRpm  = 0.50f;      // ... from at least this share of the top speed
 constexpr float kBlipS       = 0.18f;      // a change down's blip
 
+enum class RevStyle { Sport, Road, Commercial, Heavy };
+
 struct Kind {
     float idle_rpm = 800.0f, max_rpm = 6000.0f;
     float shift_time = 0.3f;
     float pops = 0.3f;             // 0 none (a diesel) .. 1 a lot (a muscle car's open pipes)
     bool  turbo = false;
+    RevStyle rev = RevStyle::Sport;
 };
 
 // What the engine's thread is told (LiveEngine::Control is the same numbers).
@@ -56,6 +59,7 @@ struct Out {
     bool  limiter = false;
     float starter = 0.0f;          // the starter's whine 0..1
     float pops = 0.0f;             // afterfire likelihood 0..1
+    float spool = 0, gate = 0;
     float boost = 0.0f;            // turbo boost 0..1
     uint32_t blowoff = 0;          // counts one up for each blow-off
     bool  audible = false;         // the engine makes a sound at all (not Off)
@@ -63,10 +67,29 @@ struct Out {
 
 struct In {
     float dt = 0.016f;
+    float clutch = -1, shaft_load = 0;
+    bool shifting = false;
+    bool  boosting = false;   // the game boost button also spools the compressor
     bool  on = false;              // the player sits at the wheel (the engine is wanted)
     float rpm = 0.0f;              // the physics' engine speed
     float pedal = 0.0f;            // the driver's throttle 0..1
     int   gear = 0;                // the physics' gear (index; forward gears 0 ..)
+};
+
+// Exhaust drives a rotor with inertia. The plenum fills downstream of
+// the compressor, with a bypass opening progressively at rated pressure.
+struct Turbo {
+    float rotor = 0, pressure = 0, gate = 0;
+    void step(float dt, float speed, float fuel, bool heavy) {
+        const float drive = fuel * std::clamp((speed-.16f)/.56f,0.f,1.f);
+        const float target = 1.18f*std::sqrt(drive)*(1-.18f*gate);
+        const float tau = target > rotor ? (heavy?.48f:.28f) : .33f;
+        rotor += (target-rotor)*(1-std::exp(-dt/tau));
+        const float p = rotor*rotor*(.22f+.78f*fuel);
+        pressure += (p-pressure)*(1-std::exp(-dt/.105f));
+        pressure = std::clamp(pressure,0.f,1.f);
+        gate += (std::clamp((pressure-.82f)*6.f,0.f,1.f)-gate)*(1-std::exp(-dt/.08f));
+    }
 };
 
 class OwnEngine {
@@ -87,7 +110,7 @@ public:
         else if (!in.on && (phase_ == Cranking || phase_ == Catching || phase_ == Running)) { phase_ = Stopping; t_ = 0.0f; stop_from_ = (std::max)(rpm_out_, kCrankRpm); }
         t_ += dt;
         const float idle = (std::max)(k.idle_rpm, 300.0f);
-        const float phys = (std::max)(std::abs(in.rpm), idle * 0.9f);
+        const float phys = std::clamp(std::abs(in.rpm), idle*.9f, (std::max)(k.max_rpm, idle));
         switch (phase_) {
         case Off:
             o.rpm = 0.0f; o.audible = false; o.spark = false;
@@ -108,6 +131,7 @@ public:
             else o.rpm = flare + (phys - flare) * smooth((t_ - 0.25f) / (kCatchS - 0.25f));
             o.spark = true;
             o.throttle = t_ < 0.25f ? 0.30f : (std::max)(in.pedal, 0.30f * (1.0f - smooth((t_ - 0.25f) / 0.3f)));
+            if (in.shifting && in.clutch >= 0) o.throttle *= std::clamp(in.clutch,0.f,1.f);
             o.starter = std::clamp(1.0f - t_ / 0.12f, 0.0f, 1.0f);
             o.audible = true;
             if (t_ >= kCatchS) { phase_ = Running; t_ = 0.0f; last_gear_ = in.gear; }
@@ -124,6 +148,8 @@ public:
         }
         case Running: {
             o.audible = true; o.spark = true;
+            const bool heavy = k.rev == RevStyle::Heavy;
+            const bool governed = heavy || k.rev == RevStyle::Commercial;
             float rpm = phys;
             float thr = std::clamp(in.pedal, 0.0f, 1.0f);
             // THE IDLE wanders a little
@@ -141,20 +167,49 @@ public:
             }
             if (shift_t_ >= 0.0f) {
                 const float f = shift_t_ / shift_dur_;
-                thr *= smooth((f - 0.55f) / 0.45f);
-                if (shift_hard_ && f < 0.35f) { o.spark = false; o.pops = 0.6f * k.pops; }
+                if (in.clutch < 0) thr *= smooth((f - 0.55f) / 0.45f);
+                if (!governed && shift_hard_ && f < 0.35f && in.clutch <= 0.f) { o.spark = false; o.pops = 0.6f * k.pops; }
                 shift_t_ += dt;
                 if (shift_t_ > shift_dur_) shift_t_ = -1.0f;
             }
+            // The physical box may still be open when the nominal shift
+            // duration ends. Hold off power until its actual bite point.
+            if (in.clutch >= 0 && in.shifting) thr *= std::clamp(in.clutch,0.f,1.f);
             if (blip_t_ >= 0.0f) {
-                thr = (std::max)(thr, 0.75f * (1.0f - blip_t_ / kBlipS));
+                thr = (std::max)(thr, (governed ? 0.32f : 0.75f) * (1.0f - blip_t_ / kBlipS));
                 blip_t_ += dt;
                 if (blip_t_ > kBlipS) blip_t_ = -1.0f;
             }
             // THE LIMITER
             const float top = (std::max)(k.max_rpm, idle * 2.0f);
-            if (thr > 0.6f && rpm >= kLimitOn * top) limiting_ = true;
-            else if (thr < 0.4f || rpm < kLimitOff * top) limiting_ = false;
+            const float ratio = rpm / top;
+            if (governed) {
+                // Ease into rated speed with a continuous slope. Let the load
+                // fall while the crank holds speed, with no repeating cuts.
+                const float knee = heavy ? 0.91f : 0.945f;
+                const float range = 1.0f - knee;
+                const float excess = (std::max)(ratio - knee, 0.0f) / range;
+                if (excess > 0.0f) rpm = top * (knee + range * std::tanh(excess));
+                const float trim = smooth(excess) * (heavy ? 0.58f : 0.42f);
+                const float target = thr * (1.0f - trim);
+                // Smooth unloading on shifts and returning to power. The
+                // driver's lift still takes effect immediately.
+                const float tau = heavy ? 0.105f : 0.065f;
+                if (fuel_ < 0.0f) fuel_ = target;
+                fuel_ += (target - fuel_) * (1.0f - std::exp(-dt / tau));
+                thr = fuel_ = (std::min)(fuel_, (std::max)(in.pedal, thr));
+                limiting_ = false;
+            } else {
+                // Don't chatter on the brief RPM peak just before an
+                // automatic upshift. Only a held redline triggers a road cut.
+                const bool road = k.rev == RevStyle::Road;
+                if (thr < 0.4f || ratio < kLimitOff) limiting_ = false;
+                if (thr > 0.6f && ratio >= (road ? 0.99f : kLimitOn)) {
+                    at_limit_ += dt;
+                    if (!road || at_limit_ >= 0.14f) limiting_ = true;
+                } else at_limit_ = 0.0f;
+                if (road) thr *= 1.0f - 0.22f * smooth((ratio - 0.95f) / 0.05f);
+            }
             o.limiter = limiting_;
             // OVERRUN: a lift from the pedal at high revs
             if (pedal_prev_ > 0.45f && in.pedal < 0.15f && rpm > kOverrunRpm * top) overrun_ = 1.0f;
@@ -162,17 +217,31 @@ public:
             overrun_ = (std::max)(0.0f, overrun_ - dt / kOverrunS);
             const float high = std::clamp((rpm / top - 0.35f) / 0.4f, 0.0f, 1.0f);
             o.pops = (std::max)(o.pops, k.pops * overrun_ * high);
+            // On a trailing throttle the wheels drive the crank. Keep the
+            // first lift transient, then cut fuel. Restore before idle, and
+            // immediately on reapplying power, declutching or blipping.
+            const bool driven = in.clutch > .85f && in.shaft_load < -.012f
+                             && thr < .035f && in.pedal < .035f && !in.shifting;
+            const float resume = idle * 1.32f;
+            if (!driven || rpm < resume) coast_s_ = 0;
+            else if (coast_s_ > 0 || rpm > idle * 1.7f) coast_s_ += dt;
+            if (coast_s_ >= .12f) { o.spark = false; thr = 0; }
             // THE TURBO
-            if (k.turbo) {
-                const float want = std::clamp(in.pedal, 0.0f, 1.0f) * std::clamp((rpm / top - 0.25f) / 0.45f, 0.0f, 1.0f);
-                boost_ += (want - boost_) * (1.0f - std::exp(-dt / (want > boost_ ? 0.6f : 0.25f)));
-                if (pedal_prev_ - in.pedal > 0.5f && boost_ > 0.45f) ++blowoff_;
-                o.boost = boost_;
+            if (k.turbo || in.boosting || turbo_.rotor > .001f) {
+                if (pedal_prev_ - in.pedal > 0.5f && turbo_.pressure > 0.45f) ++blowoff_;
+                const float fuel = in.clutch < 0 ? thr : .6f*thr+.4f*std::clamp(in.shaft_load,0.f,1.f);
+                turbo_.step(dt, rpm/top + (in.boosting ? .35f : 0.f),
+                            in.boosting ? (std::max)(thr,.9f) : k.turbo ? fuel : 0.f, heavy);
+                o.boost = turbo_.pressure; o.spool = turbo_.rotor; o.gate = turbo_.gate;
             }
             o.rpm = rpm; o.throttle = thr;
             o.blowoff = blowoff_;
             break;
         }
+        }
+        if (phase_ != Running) {
+            coast_s_ = 0; turbo_ = {}; fuel_ = -1.0f; at_limit_ = 0.0f; limiting_ = false;
+            shift_t_ = blip_t_ = -1.0f;
         }
         pedal_prev_ = in.pedal;
         rpm_out_ = o.rpm;
@@ -188,7 +257,9 @@ private:
     int   last_gear_ = -100;
     float shift_t_ = -1.0f, shift_dur_ = 0.3f, blip_t_ = -1.0f;
     bool  shift_hard_ = false, limiting_ = false;
-    float overrun_ = 0.0f, boost_ = 0.0f;
+    Turbo turbo_;
+    float coast_s_ = 0, overrun_ = 0.0f;
+    float fuel_ = -1.0f, at_limit_ = 0.0f;
     uint32_t blowoff_ = 0;
     uint32_t rng_ = 0x9E3779B9u;
 };
@@ -199,10 +270,14 @@ private:
 inline Kind kind_of(const char* dir, float idle_rpm, float max_rpm, float shift_time) {
     Kind k; k.idle_rpm = idle_rpm; k.max_rpm = max_rpm; k.shift_time = shift_time;
     auto is = [&](const char* s) { const char* a = dir; const char* b = s; while (*a && *b && *a == *b) { ++a; ++b; } return !*a && !*b; };
-    if (is("bus") || is("truck") || is("tipper") || is("van") || is("ambulance") || is("towtruck")) { k.pops = 0.0f; k.turbo = true; }
-    else if (is("muscle") || is("banger") || is("sportscar")) k.pops = 0.9f;
-    else if (is("hatchback") || is("roadster") || is("jeep")) k.pops = 0.5f;
-    else k.pops = 0.25f;       // (the saloon, the estate, the pickup, the suv: a burble, a rare pop)
+    if (is("bus") || is("truck") || is("tipper") || is("towtruck") || is("refueller") ||
+        is("crashtender") || is("roller") || is("tug")) {
+        k.rev = RevStyle::Heavy; k.pops = 0.0f; k.turbo = !is("roller") && !is("tug");
+    } else if (is("van") || is("ambulance")) {
+        k.rev = RevStyle::Commercial; k.pops = 0.0f; k.turbo = true;
+    } else if (is("muscle") || is("banger") || is("sportscar")) k.pops = 0.9f;
+    else if (is("roadster")) k.pops = 0.5f;
+    else { k.rev = RevStyle::Road; k.pops = is("hatchback") || is("jeep") ? 0.5f : 0.25f; }       // (the saloon, the estate, the pickup, the suv: a burble, a rare pop)
     return k;
 }
 

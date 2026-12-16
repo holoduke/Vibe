@@ -2,6 +2,8 @@
 // that tell its live engine what to do - start, stop, idle, shifts, limiter, over-run, turbo - and
 // what the cabin and the ground do to the sound. Tag [carsnd].
 #include "engine/car_voice.h"
+#include "engine/car_powertrain_sound.h"
+#include <filesystem>
 #include "engine/road_synth.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +17,124 @@ namespace {
 cv::Kind sporty() { cv::Kind k; k.idle_rpm = 900.0f; k.max_rpm = 7000.0f; k.shift_time = 0.25f; k.pops = 0.9f; return k; }
 cv::In at(float rpm, float pedal, int gear, bool on = true) { cv::In i; i.dt = 1.0f / 60.0f; i.on = on; i.rpm = rpm; i.pedal = pedal; i.gear = gear; return i; }
 float rms(const std::vector<float>& v, size_t from = 0) { double s = 0.0; for (size_t i = from; i < v.size(); ++i) s += double(v[i]) * v[i]; return float(std::sqrt(s / double(v.size() - from))); }
+}
+
+TEST_CASE("every engine sound set has live synthesis and the diesel order covers every cylinder", "[carsnd]") {
+    namespace fs = std::filesystem;
+    const auto assets = fs::path(VIBE_SOURCE_DIR)/"assets";
+    int count = 0;
+    for (const auto& file : fs::directory_iterator(assets/"sounds/engines")) {
+        if (file.path().extension() != ".txt") continue;
+        ++count;
+        const auto* m = cv::motor(file.path().string());
+        REQUIRE(m);
+        INFO(m->kind);
+        if (!m->diesel()) {
+            REQUIRE(fs::exists(assets/"engine_sim"/(m->kind=="police" ? "saloon.mr" : std::string(m->kind)+".mr")));
+            continue;
+        }
+        cv::Diesel d(*m);
+        for (int i=1;i<=d.count;++i) REQUIRE(std::string_view(m->order).find(char('0'+i)) != std::string_view::npos);
+        double energy = 0, broken = 0;
+        cv::Diesel damaged(*m);
+        for (int j=0;j<22050;++j) {
+            const auto a=d.sample(m->rated,.85f,.6f,true,0,0);
+            const auto b=damaged.sample(m->rated,.85f,.6f,true,.85f,1);
+            energy += a.pipe*a.pipe;
+            broken += (a.pipe-b.pipe)*(a.pipe-b.pipe);
+        }
+        REQUIRE(energy>1);
+        REQUIRE(energy<22050*.4);
+        REQUIRE(broken>1);
+        // Unfuelled cylinders still pump air during run-down. Once
+        // stationary only resonator decay should remain.
+        double pumping=0;
+        for (int j=0;j<22050;++j) {
+            const float p=d.sample(600,0,0,false,0,0).pipe;
+            if (j>=11025) pumping+=p*p;
+        }
+        REQUIRE(pumping>.0001);
+        REQUIRE(pumping<energy*.12);
+        for (int j=0;j<22050;++j) d.sample(0,0,0,false,0,0);
+        REQUIRE(std::abs(d.sample(0,0,0,false,0,0).pipe)<.001f);
+    }
+    REQUIRE(count==21);
+}
+
+TEST_CASE("turbo carries speed through a lift and vents under sustained load", "[carsnd]") {
+    cv::Turbo t;
+    for (int i=0;i<180;++i) t.step(1.f/60,1,1,true);
+    REQUIRE(t.gate>.2f);
+    const float spin=t.rotor, boost=t.pressure;
+    t.step(.05f,1,0,true);
+    REQUIRE(t.rotor/spin>t.pressure/boost);
+    for (int i=0;i<180;++i) t.step(1.f/60,.22f,0,true);
+    REQUIRE(t.pressure<.001f);
+    cv::OwnEngine e; e.run_now();
+    auto input=at(4800,.8f,3);
+    const auto k=sporty();
+    input.boosting=true;
+    for (int i=0;i<80;++i) e.step(k,input);
+    REQUIRE(e.step(k,input).boost>.7f);
+    input.boosting=false;
+    for (int i=0;i<180;++i) e.step(k,input);
+    REQUIRE(e.step(k,input).boost<.01f);
+}
+
+TEST_CASE("drivetrain responds to shaft speed, lash, clutch and damage", "[carsnd]") {
+    cv::Mechanics m; m.prepare(80);
+    m.update(1,1,0);
+    REQUIRE(m.sample(0,0,4,0,0,0)==0);
+    m.update(1,0,6);
+    REQUIRE(m.shock>0);
+    m.update(2,.6f,6);
+    REQUIRE(m.slip>0);
+    float wear=0, motion=0;
+    for (int i=0;i<44100;++i) {
+        const float v=m.sample(1800,6,4,.6f,0,0);
+        motion+=v*v;
+    }
+    REQUIRE(motion>0);
+    REQUIRE(m.slip<.001f);
+    for (int i=0;i<44100;++i) {
+        const float v=m.sample(1800,6,4,.6f,.9f,0);
+        wear+=v*v;
+    }
+    REQUIRE(wear>motion);
+    REQUIRE(m.exhaust(.1f,1)>.15f);
+}
+
+TEST_CASE("sound follows clutch bite, negative torque and fuel restoration", "[carsnd]") {
+    cv::OwnEngine e; e.run_now();
+    const auto k=sporty();
+    auto in=at(5500,1,1);
+    in.clutch=1; in.shaft_load=.85f;
+    e.step(k,in);
+    in.gear=2; in.shifting=true; in.clutch=0; in.shaft_load=0;
+    for (int i=0;i<24;++i) CHECK(e.step(k,in).throttle==0);
+    in.clutch=.5f;
+    CHECK(e.step(k,in).throttle==.5f);
+    in.clutch=1; in.shifting=false; in.pedal=0; in.shaft_load=-.1f;
+    CHECK(e.step(k,in).spark);
+    for (int i=0;i<12;++i) e.step(k,in);
+    CHECK_FALSE(e.step(k,in).spark);
+    in.rpm=1350;
+    CHECK_FALSE(e.step(k,in).spark);
+    in.rpm=1100;
+    CHECK(e.step(k,in).spark);
+    in.rpm=5000;
+    for (int i=0;i<12;++i) e.step(k,in);
+    in.pedal=.2f;
+    CHECK(e.step(k,in).spark);
+    in.rpm=11000;
+    CHECK(e.step(k,in).rpm<=k.max_rpm);
+    cv::Mechanics m; m.prepare(100);
+    m.update(2,.8f,10,1,.6f);
+    m.update(2,0,10,0,0);
+    CHECK(m.shock==0);
+    m.update(2,0,10,1,-.12f);
+    CHECK(m.shock==1);
+    CHECK(m.braking>.6f);
 }
 
 TEST_CASE("the engine is started by its starter, catches and settles to its idle", "[carsnd]") {
@@ -100,6 +220,52 @@ TEST_CASE("the limiter bounces only with the pedal down at the top", "[carsnd]")
     REQUIRE(e.step(k, at(6900.0f, 1.0f, 1)).limiter);
     REQUIRE(e.step(k, at(6800.0f, 1.0f, 1)).limiter);          // (hysteresis)
     REQUIRE_FALSE(e.step(k, at(6900.0f, 0.2f, 1)).limiter);
+}
+
+TEST_CASE("Heavy and commercial engines hold rated speed without ignition cuts", "[carsnd]") {
+    for (auto name : {"truck","tipper","towtruck","bus","refueller","crashtender","roller","tug","van","ambulance"}) {
+        CAPTURE(name);
+        const auto k = cv::kind_of(name,600,3000,0.65f);
+        cv::OwnEngine e; e.run_now();
+        cv::Out o;
+        for (int i=0;i<180;++i) {
+            o=e.step(k,at(i<30 ? 2600.0f : 3100.0f,1,1));
+            CHECK(o.spark);
+            CHECK_FALSE(o.limiter);
+            CHECK(o.pops==0);
+            CHECK(o.rpm<=3000);
+            if (i==29) CHECK(o.throttle==1);
+            if (i==30) CHECK(o.throttle>0.88f);
+        }
+        CHECK(o.rpm>2900);
+        CHECK(o.throttle>0.35f);
+        CHECK(o.throttle<0.65f);
+        const auto shift=e.step(k,at(2100,1,2));
+        CHECK(shift.spark);
+        CHECK(shift.throttle>0);
+        CHECK(shift.throttle<o.throttle);
+        for (int i=0;i<90;++i) o=e.step(k,at(2200,1,2));
+        CHECK(o.throttle>0.99f);
+        CHECK(e.step(k,at(2200,0,2)).throttle==0);
+    }
+}
+
+TEST_CASE("Road limiter ignores short peaks and resets on lift while sports cars cut immediately", "[carsnd]") {
+    for (int hz : {30,60,120}) {
+        cv::OwnEngine e; e.run_now();
+        const auto k=cv::kind_of("saloon",750,6000,0.3f);
+        auto input=at(6000,1,2);
+        input.dt=1.0f/hz;
+        for (int i=0;i<hz/10;++i) CHECK_FALSE(e.step(k,input).limiter);
+        for (int i=0;i<hz/10;++i) e.step(k,input);
+        CHECK(e.step(k,input).limiter);
+        input.pedal=0;
+        CHECK_FALSE(e.step(k,input).limiter);
+        input.pedal=1;
+        CHECK_FALSE(e.step(k,input).limiter);
+        cv::OwnEngine sports; sports.run_now();
+        CHECK(sports.step(cv::kind_of("sportscar",750,6000,0.3f),input).limiter);
+    }
 }
 
 TEST_CASE("pops follow a lift at high revs, never at low revs, and not from a diesel", "[carsnd]") {

@@ -1483,7 +1483,11 @@ def playground(cx, cy):
 NAV = []
 
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'streetscape.py'), encoding='utf8').read())
+
+
 def site():
+    if not LOD: welcome_board()
     # ---- streets and pavements: cells between every edge of the paved rectangles
     PAVE = [(max(r[0] - 2, -50 if r[0] < -50 else -99), r[1] - 2, r[2] + 2, r[3] + 2) for r in STREETS[:4]] + [(22, 36, 24, 40.4)]
     A = STREETS + BAYS
@@ -1497,16 +1501,15 @@ def site():
     for (i, j), c in cls.items():
         if not c: continue
         x0, x1, y0, y1 = xs[i], xs[i + 1], ys[j], ys[j + 1]
-        with detail(2): opoly(MAT[c], [(x0, y0, Z[c]), (x1, y0, Z[c]), (x1, y1, Z[c]), (x0, y1, Z[c])], (0, 0, 1))
+        if c == 'A': street_asphalt(x0,y0,x1,y1)
+        else: opoly(MAT[c], [(x0, y0, Z[c]), (x1, y0, Z[c]), (x1, y1, Z[c]), (x0, y1, Z[c])], (0, 0, 1))
         rect_rec(M.PAD, x0, y0, x1, y1, Z[c], Z[c]); rect_rec(M.NG, x0 - 0.15, y0 - 0.15, x1 + 0.15, y1 + 0.15)
         for (di, dj, p, q, nn) in ((-1, 0, (x0, y0), (x0, y1), (-1, 0, 0)), (1, 0, (x1, y0), (x1, y1), (1, 0, 0)), (0, -1, (x0, y0), (x1, y0), (0, -1, 0)), (0, 1, (x0, y1), (x1, y1), (0, 1, 0))):
             o = cls.get((i + di, j + dj))
             if o == c: continue
             with detail(0):
                 if c == 'P' and o == 'A':          # the kerb: a stone 15 cm wide along the pavement's edge
-                    kx0, kx1 = (x0, x0 + 0.15) if di < 0 else (x1 - 0.15, x1) if di > 0 else (x0, x1)
-                    ky0, ky1 = (y0, y0 + 0.15) if dj < 0 else (y1 - 0.15, y1) if dj > 0 else (y0, y1)
-                    box('kerb', (kx0, ky0, ZA - 0.2), (kx1, ky1, ZP + 0.006))
+                    if not SKIP: coping(p,q,nn)
                 elif o is None:
                     opoly('kerb', [(p[0], p[1], -0.5), (q[0], q[1], -0.5), (q[0], q[1], Z[c]), (p[0], p[1], Z[c])], nn)
     # the car park's bay lines, the give-way dashes at the way in
@@ -1705,6 +1708,8 @@ PKG = '''# SHORESIDE, THE RESIDENTIAL QUARTER between the south highway and the 
 vibe-place 2
 id shoreside
 version 1
+places shoreside.places
+roads shoreside.roads
 col street.col
 nav shoreside.nav
 
@@ -1840,7 +1845,11 @@ material porcelain  -1 0.90 0.90 0.89 own 0.04 0.04 0.04
 material bathwater  -1 0.30 0.50 0.58
 material pic_a      -1 0.60 0.42 0.22 own 0.05 0.035 0.02
 material pic_b      -1 0.22 0.42 0.52 own 0.02 0.035 0.045
+material seaside    59 1.24 1.24 1.24 glow 0.0 0.0 0.0 day
+material bronze     -2 0.67 0.39 0.12
 material number     -1 0.92 0.92 0.90 own 0.10 0.10 0.09
+# The navmesh people walk on (vibe_navbake, src/nav/nav_file.h): baked from the colliders above, in the place's frame.
+navmesh shoreside.navtiles
 '''
 with open(os.path.join(OUT, 'place.pkg'), 'w', newline='\n') as f:
     f.write(PKG % {

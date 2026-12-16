@@ -1,4 +1,5 @@
 #pragma once
+#include "game/npc_injury.h"
 
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
@@ -2797,6 +2798,7 @@ private:
     // MINI GAMES (2026-12-06; places/race_game.cpp, game/minigame.h, game/race.h): the dirt track's race - its start circle, its pit, the AI cars, the crew
     void      minigame_place();                                    // (place_race_track) the circle's ring and the pit, into the level's meshes
     void      minigame_drive(float dt);                            // after jeep_tick: a race car held through the count, or driven by the crew
+    bool      minigame_use();
     void      minigame_tick(float dt);                             // after the physics: the phases, the AI cars, the laps, the crew
     void      minigame_views(std::vector<npc::View>& views);       // (npc_tick) the drivers, the mechanics, their pickup - after the works' views
     void      minigame_hud();
@@ -3105,6 +3107,7 @@ private:
     bool      npc_take_car(float reach);          // (jeep.cpp) the standing NPC car within reach becomes one of the player's
     // Multiplayer (docs/ARCHITECTURE.md "NPCs and every player"): a shot at somebody and a car that is
     // taken are events; the host's NPC world decides, every machine shows it.
+    game::NpcInjury npc_injury_[npc::kMaxViews] = {};
     float     npc_gone_[npc::kMaxViews] = {};
     void      npc_set_ground();                   // (npc_world.cpp: the open land, for the hikers)
     void      npc_crowd_show(float dt);           // (npc_world.cpp THE CROWD: screams, VIBE_LOG_CROWD, VIBE_CROWD_CAM, VIBE_TEST_CROWD_KILL)
@@ -3118,7 +3121,7 @@ private:
     void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
-    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir);      // (npc_world.cpp) somebody was shot, by whoever
+    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false);      // (npc_world.cpp) somebody was shot, by whoever
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
     bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell);   // somebody of the NPC world struck by a car: down, hurt or dead

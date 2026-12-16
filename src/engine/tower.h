@@ -14,6 +14,7 @@
 //   corridor_1 .. 3   the way from the landing to the apartment's door
 //   apartment_door    in the corridor before Ritler's door, facing it   apartment_inside   a step inside
 //   apartment_spawn   where the player stands when this is home         apartment_window   at the glass, looking out
+//   dining_entry, dining_lounge, dining_bar, dining_stage (foot of the steps) in the north wing
 //   apartment_bed     beside the bed    apartment_desk   at the desk's chair    apartment_sofa   before the sofa
 //
 // THE LIFT. Each working shaft has TWO CARS that never move: one at the lobby, one at floor 33, the same plan

@@ -1614,7 +1614,7 @@
             //  lobe into a glossy sheen instead of single-pixel sparkle; the screen-space term below then only
             //  carries what is not the cascades', so it is cut by the share the cascades explain)
             if (wt_sea_new) var_px = max(var_px - wt_sea_var, 0.0);
-            float a2 = 1.6e-7 + 2.0 * var_px + 0.15 * (0.003 + 0.00512 * wt_W) + 2.0 * wt_fine_var + wt_sea_var;
+            float a2 = 1.6e-7 + 0.045 * clamp(wt_aer, 0.0, 1.0) + 2.0 * var_px + 0.15 * (0.003 + 0.00512 * wt_W) + 2.0 * wt_fine_var + wt_sea_var;
             // (2026-12-01, the owner's "flashing where the waves hit the beach, like an LED strip": the swash's sheet
             //  over the sand is a film of centimetres, nearly level - drawn as a perfect mirror (alpha 4e-4) the
             //  whole sheet caught the sun at once whenever its slope passed the mirror angle and went dark again,
@@ -1630,7 +1630,7 @@
             // (x 2.5: the sun's irradiance in the units the water's light uses - the ground's
             //  Lambert takes sun x 0.8 for E / pi; / 0.8: the glint line below multiplies by it)
             spec = min(NL * D * Vis * Fh * (2.5 / 0.8), 6000.0) * step(0.0, sunDirW.y) * wt_edge;
-            spec *= scene.water_sun.x;      // (the glint is the sun's DISC: hidden by a closed overcast, whose light is diffuse)      // (no glints over the last centimetres)
+            spec *= scene.water_sun.x * (0.94 - 0.68 * clamp(wt_aer, 0.0, 1.0));      // (the glint is the sun's DISC: hidden by a closed overcast, whose light is diffuse)      // (no glints over the last centimetres)
         }
 
         // Sun shadow on the water surface — bound-checked sample of
@@ -2287,6 +2287,8 @@
             reflCol = mix(reflCol, dot(reflCol, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.78, 0.96, 1.12), 0.7 * klow * (1.0 - kaz * kaz));
         }
 #endif
+        // Break up coherent reflections on aerated chutes, preserving the sky on calm pools.
+        reflCol = mix(reflCol, baseTint, 0.58 * smoothstep(0.03, 0.78, wt_aer));
         reflCol = mix(reflCol, mix(baseTint, reflCol * 0.8, 1.0 - wt_riv_k), wt_rdown);
         // Damp Fresnel toward zero in shallow shore water so the
         // very-grazing-angle band where water meets land doesn't read

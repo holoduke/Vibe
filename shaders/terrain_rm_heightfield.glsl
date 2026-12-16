@@ -1,6 +1,8 @@
 // terrain_rm_heightfield.glsl - part of terrain_raymarch.frag (included there, in place; not a standalone shader).
 // Terrain height (FBM + ground relief) and the ray march against it
 
+#include "soil_relief.glsl"
+
 // Winter: the snow is a layer of its own on top of the ground, as in a
 // ray-marched snow scene - a bumpy sheet smoothly joined (smooth maximum) with
 // wind-blown drifts. It is part of the marched height, so it has a real
@@ -160,14 +162,14 @@ float rm_ground_detail_raw(vec2 wp, float t, float h) {
     // instead of three plus a texture fetch on every near-ground step. The
     // hit point lands within ~5 cm of the full surface; the normal and the
     // shading (called without the flag) still use the full relief.
-    if (g_rm_ray_y > -1e8) sn_d = (0.11 * (1.0 - g1) + 0.045 * 0.86 + 0.045 +
+    if (g_rm_ray_y > -1e8) sn_d = (soil_relief(g1, 0.14, 0.5) +
                                    (RMDBG(32768) ? 0.0 : rm_pebbles_march(wp, t))) * road_keep + rsand;
-    else if (g_rm_relief_lite) sn_d = (0.11 * (1.0 - g1) + 0.045 * 0.86 + 0.045) * road_keep + rsand;
+    else if (g_rm_relief_lite) sn_d = (soil_relief(g1, 0.14, 0.5)) * road_keep + rsand;
     else {
     float lod = log2(max(t * 2.0 * scene.viewport.w * 0.45 * 2048.0, 1.0));
     float disp = textureLod(u_normal[9], wp * TILE_FREQ(0.45), lod).a;
     float g2 = 1.0 - smoothstep(0.0, 0.25, abs(tile_noise2(wp, 1.485, qo * 2.7 + 3.1) * 2.0 - 1.0));  // side cracks
-    float d = 0.11 * (1.0 - g1) + 0.045 * (1.0 - g2) + 0.09 * disp;
+    float d = soil_relief(g1, g2, disp);
     float sand = 1.0 - smoothstep(scene.water_params.y + 0.4, scene.water_params.y + 2.5, h);
     d += sand * 0.03 * (0.5 + 0.5 * sin(wp.x * TILE_W(9.0) + wp.y * TILE_W(3.5) + 6.0 * wn));
     // (No stones here: this full variant is also what every terrain-shadow
@@ -1256,7 +1258,7 @@ float rm_patch_hit(vec3 ro, inout vec3 rd, float t_max) {
             //  over the long window came out as blocks and streaks; 24 over it cost +0.3 - 0.4 ms in terrain_hit at 640 x 360.
             //  A stone taller than 9 cm on rock is cut flat at that height.)
             if (rmarch) back = min(0.09 * nk * pw / -slope, min(1.2, t - 0.06));
-            int kS = rmarch ? 14 : 12;
+            int kS = gmarch && gsite.y > 0.01 ? 22 : (rmarch ? 14 : 12);
             float ta = t - back, dt = back / float(kS);
             float t0 = ta, t1 = -1.0;
             for (int i = 0; i <= kS; ++i) {

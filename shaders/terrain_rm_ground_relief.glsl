@@ -127,7 +127,7 @@ float gr_height_k(vec2 p, GrSite S, out GrPt P, bool full) {
     // one; cracks of every width (wider where they meet, hairlines on the small plates); each plate tilted its own way
     // and its edges curled up. Further off the patch's pale tone only.
     P.plate = S.dry;
-    if (full && S.dry > 0.01 && f < 0.03) {
+    if (S.dry > 0.01 && f < 0.03) {
         vec2 pw = p + (vec2(grc_noise(p, 2.6, vec2(1.0)), grc_noise(p, 2.6, vec2(8.0))) - 0.5) * 0.12;     // (the cracks wander)
         float e1, id1; vec2 o1;
         gr_vor(pw, 0.42, 1.0, e1, o1, id1);
@@ -140,11 +140,11 @@ float gr_height_k(vec2 p, GrSite S, out GrPt P, bool full) {
             off = o2; id = id2;
         }
         float cw = mix(0.010 + 0.016 * smoothstep(0.35, 0.85, grc_noise(p, 1.1, vec2(9.0))), 0.003 + 0.004 * id, sub);
-        float cr = 1.0 - smoothstep(cw * 0.5, cw + f, e);
+        float cr = 1.0 - smoothstep(cw * 0.55, cw + 0.65 * f, e);
         float fade = S.dry * (1.0 - smoothstep(0.012, 0.03, f));
         float ta = 6.2832 * id;
-        float plate = 0.016 + 0.008 * id + 0.03 * dot(-off, vec2(cos(ta), sin(ta))) * id            // (each its own tilt)
-                    + 0.020 * pow(1.0 - smoothstep(0.0, mix(0.06, 0.03, sub), e), 2.0);              // (its edge curled up)
+        float plate = 0.028 + 0.010 * id + 0.03 * dot(-off, vec2(cos(ta), sin(ta))) * id            // (each its own tilt)
+                    + 0.016 * pow(1.0 - smoothstep(0.0, mix(0.06, 0.03, sub), e), 2.0);              // (its edge curled up)
         h = mix(h, mix(max(plate, 0.004), 0.001, cr), fade);
         P.crack = cr * fade; P.rk_id = id;
         P.hum *= 1.0 - fade;
@@ -207,23 +207,25 @@ bool gr_march_begin(vec3 p, vec3 q0, float ny, float t, out vec4 site) {      //
     vec2 c; float R, H;
     // (only where a mole hill or a burrow is in reach: worn earth lies everywhere in a patch, and marched it cost +0.3 ms in
     //  terrain_hit at 640 x 360 across a patch - its clods and ruts keep the displacement and the normal)
-    if (grc_heap(p.xz, 1.0, c, R, H) == 0 && grc_heap(q0.xz, 1.0, c, R, H) == 0) return false;
+    // Use the spare site channel for near clay. March the same plate edges as the colour pass.
+    float clay = t < 5.0 ? grc_dry(p.xz, ny) * (1.0 - smoothstep(3.0, 5.0, t)) : 0.0;
+    if (clay <= 0.01 && grc_heap(p.xz, 1.0, c, R, H) == 0 && grc_heap(q0.xz, 1.0, c, R, H) == 0) return false;
     S.worn = 0.0;
     if (scene.water_params.x > 0.5 && p.y < scene.water_params.y + 2.6) return false;
     if (sand_ground(p.xz) > 0.05 || heath_open(p.xz) > 0.05) return false;
     if (rm_hw_in(p.xz) && rm_hw_ad(p.xz, rm_hw_dh(p.xz).x) < 10.0) return false;
-    site = vec4(S.ny, S.worn, S.fpx, S.mk);
+    site = vec4(S.ny, clay, S.fpx, S.mk);
     return true;
 }
 float gr_march_step(vec2 q, vec4 site) {
-    GrSite S; S.ny = site.x; S.worn = site.y; S.fpx = site.z; S.mk = site.w; S.dry = 0.0;
+    GrSite S; S.ny = site.x; S.worn = 0.0; S.fpx = site.z; S.mk = site.w; S.dry = site.y;
     GrPt P;
     return gr_height_k(q, S, P, false) * S.mk;
 }
 
 // The relief's slope (dh/dx, dh/dz) at the pixel, and its height and parts there.
 vec2 gr_slope(vec3 pos, GrSite S, out GrPt P) {
-    float e = clamp(S.fpx * 0.75, 0.003, 0.05);
+    float e = clamp(S.fpx * 0.65, 0.0015, 0.05);
     GrPt Q, R;
     float h0 = gr_height(pos.xz, S, P);
     float hx = gr_height(pos.xz + vec2(e, 0.0), S, Q);
@@ -261,6 +263,7 @@ vec3 gr_colour(vec3 col, vec3 pos, GrSite S, GrPt P) {
     vec3 loam = mix(vec3(0.128, 0.090, 0.058), dry * vec3(0.80, 0.66, 0.52), 0.25);      // (round 2: darker - it read pale)
     vec4 nE; vec3 aE;
     float lodE = log2(max(S.fpx * kGrEarthK * float(textureSize(u_albedo[kGrEarth], 0).x), 1.0));
+    lodE = max(0.0, lodE - 0.65 * P.plate);
     rm_det_sample(kGrEarth, pos.xz * kGrEarthK + vec2(0.31, 0.77), lodE, nE, aE);
     vec3 grain = clamp(aE / max(textureLod(u_albedo[kGrEarth], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.35), vec3(2.2));
     grain = mix(vec3(dot(grain, vec3(0.299, 0.587, 0.114))), grain, 0.45);          // (its hue only a little: the scan is olive)

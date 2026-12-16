@@ -139,7 +139,7 @@ void main() {
 
     // ---- Hi-Z occlusion (conservative) ----
     int omode = int(pc.params.w + 0.5);
-    if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
+    if (omode >= 2 && d > r + 4.0 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     if (omode == 1 && d > r + 30.0) {          // (the old test: VIBE_HIZ_OLD=1)
         vec4 cc = pc.prev_vp * vec4(c, 1.0);
         if (cc.w > r) {
@@ -231,7 +231,7 @@ void main() {
     const float th[4] = float[4](85.0, 40.0, 16.0, 7.0);
     int nl = has_imp ? 5 : 4;
     int lod = nl - 1;
-    for (int k = 0; k < nl - 1; ++k) if (px > th[k]) { lod = k; break; }
+    for (int k = 0; k < nl - 1; ++k) if (d < r + 3.0 || px > th[k]) { lod = k; break; }
     // Fade band: within +-15% of the threshold above this LOD, blend with
     // the finer LOD k-1. f = 0 -> pure `lod`, 1 -> pure `lod-1`.
     if (lod > 0) {

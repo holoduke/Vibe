@@ -9,6 +9,8 @@
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
 #include "engine/vk_engine/internal.h"
+#include "engine/race_seat.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
@@ -78,6 +80,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include <string>
 
 #include "engine/vk_engine/state/beach_party.h"      // (the beach bar's evening: the beat its dancers follow)
+#include "engine/solstice.h"
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
@@ -334,7 +337,7 @@ npc::CommuteSetup commute_setup(float wl, bool with_station, bool with_shore) {
             // make_airfield.py staff_car_park). Those who live at the airfield drove to the end of the road in - by the
             // taxiway, at the apron's corner - and stood there until nobody saw them. Now they turn off it into the car
             // park, park, and walk to the operations building, the tower or the hangar; their cars stand in the bays
-            // while seen (npc/commute.cpp "HOME'S OWN CAR PARK"). The road's end is the garage only when no bay is free.
+            // while seen (npc/commute.cpp "HOME'S OWN CAR PARK"). When full, arrivals wait at their origin.
             // VIBE_NO_STAFF_PARK=1: as before.
             if (!std::getenv("VIBE_NO_STAFF_PARK")) {
                 const float yv = airfield::kLevel + airfield::kPaveTop + 0.02f;
@@ -862,7 +865,7 @@ inline glm::mat4 set_down(uint8_t item, glm::vec3 place) {
 
 // What each shown body carries this frame (draw_npc_bodies draws it): the item and its frame in
 // the body's model space; and each body's chest last frame.
-struct Shown { uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
+struct Shown { bool drumming=false; glm::mat4 sticks[2]{glm::mat4(1),glm::mat4(1)}; uint8_t item = 0; glm::mat4 M{1.0f}; uint32_t id = 0; glm::vec3 chest{0.0f}; bool chest_ok = false;
                uint8_t tool = 0; bool tool_ok = false; glm::mat4 T[2]{ glm::mat4(1.0f), glm::mat4(1.0f) }; };      // tool: 1 broom, 2 rake, 3 the marshaller's wands (T: where, model space, from the posed hands)
 // TOOLS (2026-11-29): a broom, a rake - a shaft through both hands down to the ground, its
 // origin the ground end, +y up the shaft - and a marshaller's wand, its origin in the fist.
@@ -1444,6 +1447,7 @@ void VulkanEngine::npc_tick(float dt) {
         if (n >= 2) npc_fair = fw;
     }
     npc_->set_fair_weather(npc_fair);            // (few come to the beach in the rain)
+    if (airfield_) npc_->set_regional(airfield_->regional);
     npc_->set_time_of_day(npc_hours);            // (the commuters' day: npc/commute.h; the beach's: npc/beach_day.h)
     g_npc_hours = npc_hours;                     // (and what the beach's guests wear on the way home: npc_pose, engine/beach_dress.h)
     if (static const bool lg_beach = std::getenv("VIBE_LOG_BEACH") != nullptr; lg_beach && frame_number_ % 120 == 0) {
@@ -1538,6 +1542,7 @@ void VulkanEngine::npc_tick(float dt) {
 
     // (shot or taken a moment ago, and this copy of the host's world has not heard yet)
     for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
+        npc_injury_[i].tick(dt);
         if (npc_gone_[i] <= 0.0f) continue;
         npc_gone_[i] -= dt;
         npc::View& v = npc_views_[i];
@@ -1578,6 +1583,29 @@ void VulkanEngine::npc_tick(float dt) {
         staff(-24.6f,  4.1f, 3.14159f, 73, true);
     }
     story_people_views(npc_views_);       // (a story scene's seated passengers: story/story.cpp)
+    solstice::room.guests(npc_views_, solstice::room.alarm >= 0 ? nav_query() : nullptr, dt);
+    // Keep the lift approaches and the central path to the Garden clear.
+    // Append after the story and lounge casts so their animation IDs stay stable.
+    if (!story_active() && glm::distance(player_.position,hotel)<110.f) {
+        auto guest=[&](float x,float z,float yaw,uint8_t look,bool seated=false) {
+            npc::View v{};
+            v.id=uint16_t(npc_views_.size());
+            v.kind=npc::Kind::Person;
+            v.car=npc::kNoCar;
+            v.pos=v.aim=hotel+glm::vec3(x,seated?.78f:.22f,z);
+            v.pose=seated ? npc::Pose::Sit : npc::Pose::Stand;
+            v.style=seated ? 0 : uint8_t(look%3);
+            v.look=look; v.yaw=yaw;
+            npc_views_.push_back(v);
+        };
+        guest(-57.52f,-3,1.57f,67); guest(-57.52f,3,1.57f,69);
+        guest(-55.08f,-3,-1.57f,34);
+        guest(-58.62f,29.3f,1.57f,70); guest(-58.62f,34.7f,1.57f,73);
+        guest(-56.15f,29.3f,-1.57f,38); guest(-56.12f,34.75f,-1.57f,66);
+        guest(-51.5f,37.7f,1.36f,37); guest(-50.25f,37.4f,-1.79f,75);
+        guest(-44.15f,28.1f,1.57f,65,true); guest(-39.65f,28.1f,-1.57f,42,true);
+        guest(-39.65f,37.21f,-1.57f,71,true);
+    }
     quarry_place_loads();
     works_place();
     road_fit_log(npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
@@ -1982,6 +2010,10 @@ void VulkanEngine::npc_pose(float dt) {
         if (v.kind != npc::Kind::Person) continue;
         if (v.car < npc_views_.size() && v.seat == 0) has_driver[v.car] = 1;
         const float d = glm::distance(v.pos, cam);
+        if (!v.hidden && v.pose==npc::Pose::Sit && v.style==race_seat::style && v.car==npc::kNoCar) {
+            if (d<kNpcBodyReach) near_.push_back({d,int(i),race_seat::fleet_base+v.seat,0,uint32_t(v.id)+1u});
+            continue;
+        }
         if (!v.hidden) { if (d < kNpcBodyReach) near_.push_back({ d, int(i), -1, 0, uint32_t(v.id) + 1u }); }
         else if (v.car < npc_views_.size() && v.seat < 2 && d < kNpcCarBodyReach) near_.push_back({ d, int(i), int(v.car), int(v.seat), uint32_t(v.id) + 1u });
     }
@@ -2176,7 +2208,14 @@ void VulkanEngine::npc_pose(float dt) {
                 a.dress = v.kind == npc::Kind::Person ? uint8_t(npc::dress_of(v.look)) : uint8_t((v.style & npc::kCarPolice) ? npc::Dress::Garrison : npc::Dress::Civilian);
                 if (scene_active && v.kind == npc::Kind::Person && v.id >= npc::kMaxViews && v.look == 71)
                     a.dress |= kDressGeneral;
+                if (scene_active && v.id >= npc::kMaxViews && v.escort_time >= 0.f)
+                    a.dress |= kDressEscort;
                 if (v.kind == npc::Kind::Person && v.id < npc::kMaxViews && bd_look[v.id] >= 0 && bd_state[v.id].street) a.dress |= kDressStreet;      // (DRESSED FOR THE WAY HOME, above)
+                if (v.under_sheet) {
+                    for (uint32_t j = 0; j < 64; ++j) {
+                        if (people_look(a.person + j, a.dress).female) { a.person += j; break; }
+                    }
+                }
                 a.build = uint8_t(people_body_build(a.person, a.dress));
             }
         });
@@ -2316,7 +2355,8 @@ void VulkanEngine::npc_pose(float dt) {
                 const bool want = (walk_own[hb] ? walk_low[hb] < 0.8f : sp > 0.5f * pace) && (walk_own[hb] ? !bend : walk_straight[hb] >= kStraightOwn);
                 if (want != (walk_own[hb] != 0) && walk_dwell[hb] > 0.6f) { walk_own[hb] = want ? 1 : 0; walk_dwell[hb] = 0.0f; }
             }
-            walk_clip_on = walk_own[hb] != 0;
+            // Keep the escort on continuous velocity-driven locomotion through the turn and walk.
+            walk_clip_on = walk_own[hb] != 0 && !(a.dress & kDressEscort);
         }
         });
         anim::LayerMask layer_mask = anim::LayerMask::UpperBody;
@@ -2867,7 +2907,8 @@ void VulkanEngine::npc_pose(float dt) {
         } else if (v.pose == npc::Pose::Sit && !loop_seat) {
             // (a hand above the cushion's top; the hands on the knees)
             const glm::vec3 right(std::cos(v.yaw), 0.0f, std::sin(v.yaw));
-            const glm::mat4 hip(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(v.pos + glm::vec3(0.0f, 0.10f, 0.0f), 1.0f));
+            const float edge=solstice::ours(v) ? (v.style==solstice::Keys?.12f:.055f) : 0.f;
+            const glm::mat4 hip(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(v.pos + fwd*edge + glm::vec3(0.0f, 0.10f, 0.0f), 1.0f));
             // (on the thighs, a hand's length short of the knee - they were held 36 cm out, over the knees, fingers up)
             sit(hip, glm::vec3(hip * glm::vec4(-0.14f, 0.10f, -0.27f, 1.0f)), glm::vec3(hip * glm::vec4(0.14f, 0.10f, -0.27f, 1.0f)), 0.0f);
         }
@@ -2953,7 +2994,7 @@ void VulkanEngine::npc_pose(float dt) {
         { vibe::fn_part([&] {
             carry::Shown& sh = g_carry_shown[size_t(body_of[k])];
             if (sh.id != a.id || a.fresh_pose) { sh = carry::Shown{}; sh.id = a.id; }
-            sh.item = 0;
+            sh.item = 0; sh.drumming=false;
             {   // (a tool goes with the clip: the broom with the sweeping, the wands with the signals)
                 const std::string ln = loop_nm ? loop_nm : "";
                 const uint8_t tool = (near_[k].car >= 0 || v.act != npc::Act::None) ? uint8_t(0)
@@ -3078,7 +3119,8 @@ void VulkanEngine::npc_pose(float dt) {
         a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
         // (behind a wall or a hill for the last two occlusion results - chr_occl.cpp: posed twice a
         //  second only; still posed, so its shadows stay, and its draw is this frame's GPU test)
-        if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
+        if ((a.dress & (kDressGeneral | kDressEscort)) && near_[k].d < 26.f) a.lod = 0;
+        else if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
         in.dt = dt;
         in.variation = a.id * 7919u;
         // (VIBE_LOG_NPC: what each body that is shown plays - a clip by its name, or which of the animator's own poses)
@@ -3146,6 +3188,15 @@ void VulkanEngine::npc_pose(float dt) {
                     in.layer_time = kWrap ? float(std::fmod(x, double(ld))) : float(looptime::back_and_forth(x, double(ld)));      // (engine/loop_time.h)
                 }
             }
+        }
+        if (a.dress & kDressEscort) {
+            in.fidgets = 0.f;
+            const bool lead = v.look == 1;
+            const float scan = v.escort_time - (lead ? .35f : 1.6f);
+            in.layer_clip = scan >= 0.f && scan < 3.f
+                ? rtm0.find_clip(lead ? "kimodo_guard_left" : "kimodo_guard_right") : anim::kNoClip;
+            in.layer_mask = anim::LayerMask::UpperBody;
+            in.layer_time = scan;
         }
         if (!kNoLife && stays && !run) { vibe::fn_part([&] {
             const bool sits = v.pose == npc::Pose::Sit || in_car;
@@ -3249,6 +3300,8 @@ void VulkanEngine::npc_pose(float dt) {
             // (the soldiers on their run, and with VIBE_NPC_NO_LIFE everybody: somebody near looks at the player)
             in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(cam, 1.0f));
         }
+        // A cut to the reverse angle must not whip the guards' heads around.
+        if (a.dress & kDressEscort) in.has_look_at = false;
         // VIBE_TEST_LOOK_CAM=1: everybody near keeps looking at the camera (eye and face captures)
         if (static const bool kLookCam = std::getenv("VIBE_TEST_LOOK_CAM") != nullptr; kLookCam && near_[k].d < 12.0f) {
             in.has_look_at = true; in.look_at = glm::vec3(glm::inverse(rf.model) * glm::vec4(cam, 1.0f));
@@ -3371,6 +3424,76 @@ void VulkanEngine::npc_pose(float dt) {
             }
         });
         }
+        if (solstice::ours(v)) {
+            auto& prop = g_carry_shown[size_t(body_of[k])];
+            const auto look = people_look(a.person, a.dress);
+            const auto body = glm::scale(rf.model, glm::vec3(look.width,look.height,look.width));
+            const auto inv = glm::inverse(body);
+            auto local = [&](glm::vec3 p) { return glm::vec3(inv*glm::vec4(p,1)); };
+            in.fidgets=0; in.layer_clip=anim::kNoClip; in.hold_halflife=.045f;
+            in.seat_back=0.f;
+            in.has_look_at=true; in.look_weight=2.f; in.look_id=63;
+            if (v.style==solstice::Bar || v.style==solstice::Table) {
+                // Reach empty-handed. Close around the stationary tumbler before
+                // lifting it, then reverse that order as it lands on the marble.
+                const float t=float(std::fmod(life_now+v.id*3.71,13.7+(v.id%5)*1.3));
+                const auto q=solstice::drink(t);
+                const auto restCup=carry::set_down(uint8_t(npc::Item::Cup),local(v.aim));
+                const auto mouth=local(v.pos+glm::vec3(0,.719f,0)+fwd*.145f);
+                const auto handRest=local(v.pos+glm::vec3(0,.23f,0)+fwd*.22f+
+                    glm::vec3(std::cos(v.yaw),0,std::sin(v.yaw))*.174f);
+                auto center=glm::mix(glm::vec3(restCup[3]),mouth,q.lift);
+                center.y+=.084f*std::sin(q.lift*3.14159265f);
+                carry::Hold h;
+                h.M=carry::frame(center,.86f*q.sip);
+                carry::grip(h,1,{.046f,-.005f,0},{-.25f,0,-1},{-1,0,0},.9f);
+                in.hold_hands=2; in.hold_grip[1]=glm::mix(handRest,h.grip[1],q.reach);
+                in.hold_grip[1].y+=.12f*std::sin(q.reach*3.14159265f);
+                in.hold_curl[1]=.17f+.73f*q.grasp;
+                in.hold_fingers[1]=h.fingers[1]; in.hold_palm[1]=h.palm[1];
+                in.look_at=glm::mix(local(v.pos+fwd*1.6f+glm::vec3(0,.7f,0)),local(v.aim),q.reach*(1-q.lift));
+                prop.item=uint8_t(npc::Item::Cup); prop.M=h.M;
+            } else {
+                const float beat=float(std::fmod(solstice::room.beat,64.0));
+                in.hold_hands=3; in.hold_halflife=.012f;
+                in.look_at=local(v.aim+glm::vec3(.18f*std::sin(beat),.22f,0));
+                for (int s=0;s<2;++s) {
+                    const float side=s ? 1.f : -1.f;
+                    const float pulse=.5f+.5f*std::cos(6.2831853f*(beat*(s?2.f:1.f)+s*.23f));
+                    glm::vec3 at=v.aim;
+                    in.hold_palm[s]={0,-1,0}; in.hold_fingers[s]={0,-.18f,-1};
+                    in.hold_curl[s]=.36f;
+                    if (v.style==solstice::Keys) {
+                        // The seated keyboard solver takes wrist positions and animates the fingers.
+                        at+=glm::vec3(side*.195f+.079f*std::sin(beat+side),.041f+.038f*pulse,.114f);
+                        in.seat_desk=true;
+                        in.seat_typing=1.f;
+                        in.hold_hands=0;
+                        (s ? in.seat_hand_r : in.seat_hand_l)=glm::vec3(glm::inverse(rf.model)*glm::vec4(at,1));
+                    } else if (v.style==solstice::Guitar) {
+                        const float fret=.33f+.096f*std::sin(beat*1.61f);
+                        at+=s ? glm::vec3(-.097f,.058f*(2*pulse-1),.072f)
+                              : glm::vec3(fret,.26f*fret-.036f,.039f);
+                        in.hold_fingers[s]=s ? glm::normalize(glm::vec3(-.7f,-.68f,-.22f)) : glm::normalize(glm::vec3(.15f,.95f,-.28f));
+                        in.hold_palm[s]=s ? glm::vec3(0,0,1) : glm::vec3(0,0,-1);
+                        in.hold_curl[s]=s?.61f:.85f;
+                    } else {
+                        const glm::vec3 target=v.aim+glm::vec3(s?-.376f:.114f,s?.182f:0.f,s?-.006f:.05f);
+                        const float rise=.5f-.5f*std::cos(6.2831853f*beat*(s?2.f:1.f));
+                        at=target+glm::vec3(s?.075f:.104f,.072f+.109f*rise,-.251f);
+                        const glm::vec3 tip=target+glm::vec3(0,.014f+.261f*rise,0);
+                        const auto axis=glm::normalize(tip-at);
+                        const auto right=glm::normalize(glm::cross(axis,glm::vec3(0,1,0)));
+                        prop.sticks[s]=glm::mat4(glm::vec4(right,0),glm::vec4(axis,0),
+                            glm::vec4(glm::cross(right,axis),0),glm::vec4(at,1));
+                        in.hold_curl[s]=.92f;
+                    }
+                    in.hold_grip[s]=local(at);
+                }
+                prop.drumming=v.style==solstice::Drums;
+            }
+        }
+
         in.teleported = a.fresh_pose && !a.seated;
         in.lod = a.lod;
         // the face's expression (kEmotions above): near enough to be seen (40 m), else none
@@ -3485,6 +3608,16 @@ void VulkanEngine::npc_pose(float dt) {
             }
             });
         });
+        }
+        if (v.under_sheet) {
+            const glm::vec3 right(std::cos(v.yaw), 0.f, std::sin(v.yaw));
+            const glm::vec3 head(std::sin(v.yaw), 0.f, -std::cos(v.yaw));
+            const glm::vec3 feet = v.pos - head * .87f + glm::vec3(0.f, .105f, 0.f);
+            rf.model = glm::translate(glm::mat4(1.f), feet) *
+                       glm::rotate(glm::mat4(1.f), -1.57079633f, right) *
+                       glm::translate(glm::mat4(1.f), -glm::vec3(rf.model[3])) * rf.model;
+            in.dt = 0.f;
+            lw.weight = 0.f;
         }
         posed.push_back({ &a, in, rf, skip, near_[k].view, near_[k].car < 0, lw });
     }
@@ -3687,7 +3820,8 @@ void VulkanEngine::npc_pose(float dt) {
             // VIBE_LOG_BAR_HANDS=<n>: every n frames, the beach bar's bartender (style 12): where the feet, the hips and the
             // wrists are in the world, the hips' and wrists' reach in front of the feet, what plays (her hands against the counter)
             if (static const int lbh = std::getenv("VIBE_LOG_BAR_HANDS") ? std::max(1, std::atoi(std::getenv("VIBE_LOG_BAR_HANDS"))) : 0;
-                lbh > 0 && frame_number_ % uint64_t(lbh) == 0 && r.view >= 0 && size_t(r.view) < npc_views_.size() && npc_views_[size_t(r.view)].style == 12) {
+                lbh > 0 && frame_number_ % uint64_t(lbh) == 0 && r.view >= 0 && size_t(r.view) < npc_views_.size() &&
+                (npc_views_[size_t(r.view)].style == 12 || solstice::ours(npc_views_[size_t(r.view)]))) {
                 const auto& rig = a.animator->set().runtime->rig();
                 const auto M = a.animator->model();
                 const int j[5] = { rig[anim::Role::Hips], rig[anim::Role::LeftHand], rig[anim::Role::RightHand], rig[anim::Role::LeftFoot], rig[anim::Role::RightFoot] };
@@ -3709,6 +3843,12 @@ void VulkanEngine::npc_pose(float dt) {
                         const PersonLook L = people_look(a.person, a.dress);
                         const glm::mat4 D = r.rf.model * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width));
                         auto Wd = [&](int s) { return glm::vec3(D * glm::vec4(body_Pb_[size_t(kH[s])], 1.0f)); };
+                        const auto& guest=npc_views_[size_t(r.view)];
+                        if (solstice::ours(guest)) {
+                            const auto grip=glm::vec3(D*glm::vec4(r.in.hold_grip[1],1));
+                            log::infof("[solstice] style %d grip %.3f %.3f %.3f wrist %.3f %.3f %.3f",
+                                int(guest.style),grip.x,grip.y,grip.z,Wd(1).x,Wd(1).y,Wd(1).z);
+                        }
                         const npc::View* vv = r.view >= 0 && size_t(r.view) < npc_views_.size() ? &npc_views_[size_t(r.view)] : nullptr;
                         float top = -1.0f;
                         for (int i = 0; i < r.lw.n; ++i) if (r.lw.touch[i] & anim::limb::kTop) top = vv ? vv->aim.y - o.y : -1.0f;
@@ -3978,6 +4118,13 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];
         const carry::Shown& sh = g_carry_shown[b];
+        if (a.id && a.drawn && sh.drumming && sh.id==a.id) {
+            constexpr carry::Piece stick[] = {
+                {1,{0,.088f,0},{.006f,.186f,.006f},{.79f,.49f,.24f},0},
+                {1,{0,.276f,0},{.008f,.009f,.008f},{.91f,.74f,.51f},0}
+            };
+            for (const auto& m : sh.sticks) draw_pieces(stick,2,m);
+        }
         if (!a.id || !a.drawn || !sh.tool || !sh.tool_ok || sh.id != a.id) continue;
         glm::mat4 build(1.0f);
         if (a.person && people_ && people_->ok) {

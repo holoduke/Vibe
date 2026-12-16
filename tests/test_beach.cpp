@@ -96,6 +96,18 @@ TEST_CASE("the beach's numbers are the level file's", "[beach]") {
     CHECK(beach::sand(1990.0f, 2700.0f) == 0.0f);
 }
 
+TEST_CASE("dry beach prints persist above the local tide and wet prints wash away", "[beach]") {
+    constexpr float sea = 19.9f;
+    CHECK(beach::takes_footprint(2050, 2700, sea + 3.f, sea));
+    CHECK_FALSE(beach::takes_footprint(1990, 2700, sea + 3.f, sea));
+    CHECK_FALSE(beach::takes_footprint(2050, 2700, sea - .2f, sea));
+    CHECK(beach::takes_footprint(2050, 2700, sea + .1f, sea));
+    // A metre below the lake datum, even sand 60 cm above the sea used to wash out.
+    CHECK(beach::wash_footprint(1.f, sea + .6f, sea, 60.f) == 1.f);
+    CHECK(beach::wash_footprint(1.f, sea + .6f, sea + .45f, 10.f) == .5f);
+    CHECK(beach::wash_footprint(.5f, sea + .1f, sea, 12.f) == 0.f);
+}
+
 TEST_CASE("the beach's bed curves away into the deep: no platform, no wall, never below the natural bed", "[beach]") {
     // what lies under the feature along the bay's middle: the slope on its outline (to kRect's x), blending over 12 m
     // into a natural bed like home's here (-1 m at x 2075, falling 1 in 4 out to sea)

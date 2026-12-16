@@ -21,6 +21,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/airfield.h"
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "npc/npc.h"
@@ -757,6 +758,25 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         if (fall < 0.004f) return;
         flash.billboard(p, std::max(r_world, d * px_ang * kGlowMinPx), cam_right, cam_up, tint * fall);
     };
+
+    // Subpixel runway lenses need a stable screen footprint. Use the same
+    // positions exported by Blender and let the existing depth test hide them.
+    if (airfield_ && globe::current().home && glm::distance(eye, airfield_->base) < 5100.f) {
+        const float dusk = env_->night >= 0.f ? env_->night : 1.f - glm::smoothstep(-2.f, 14.f, rt_.sun_pitch_deg);
+        for (const auto& lens : airfield_->runway_lights) {
+            const auto v = lens.centre - eye;
+            if (glm::dot(v, cam_fwd) <= 0.f || eye.y < lens.centre.y - .6f) continue;
+            const float distance = glm::length(v);
+            const float fade = 1.f - glm::smoothstep(2300.f, 3500.f, distance);
+            if (fade <= 0.f) continue;
+            // Keep each close lens distinct across the two threshold rows.
+            const float direction = lens.facing == 0.f ? 1.f :
+                glm::smoothstep(-.05f, .22f, -v.x * lens.facing / std::max(distance, .1f));
+            const float strength = fade * (.06f + .94f * dusk) * direction;
+            if (strength < .001f) continue;
+            point_glow(lens.centre, .098f, 3.f, lens.reach, lens.tint * strength);
+        }
+    }
 
     // Contrails + afterburner glow.
     fn_part([&] {

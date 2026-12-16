@@ -1,6 +1,7 @@
 // The NPC engine: see npc.h. This file: World's public functions, and the site's file, its places and the vehicle
 // space of World::Impl (npc/npc_impl.h has the struct and says which file holds the rest).
 #include "npc/npc_impl.h"
+#include "npc/regional.h"
 #include "npc/officer_scene.h"       // (kOfficerDown: THE DRIVER IS THE OFFICER)
 
 namespace vibe::npc {
@@ -249,6 +250,7 @@ const Road& World::road() const { return d_->road; }
 void World::populate(uint32_t seed, int traffic) {
     Impl& w = *d_;
     w.rng.s = seed ? seed : 1u;
+    w.shuttle=-1;
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
@@ -415,6 +417,7 @@ void World::populate(uint32_t seed, int traffic) {
         // (an airbase - a site with guards - has no visitors: its groups are ground crew who talk)
         const std::vector<int> guard = of_kind(w.spots, "guard");
         const bool base = !guard.empty();
+        if (!of_kind(w.spots,"marshal").empty()) w.shuttle=-2;
         const bool beach = !of_kind(w.seats, "sunbed").empty();      // (THE BEACH, below: its people keep hours - no visitors who are always there)
         for (size_t i = 0; i < group.size() && !beach; ++i) if (i / 3 != 2) add(base ? Crew : Visitor, -1, group[i]);
         for (size_t i = 0; i < watch.size() && !beach && i < (watch.size() * 2 + 2) / 3; ++i) add(Visitor, -1, watch[i]);
@@ -437,6 +440,7 @@ void World::populate(uint32_t seed, int traffic) {
         {
             const std::vector<int> yard = of_kind(w.spots, "inmate"), cells = of_kind(w.spots, "inmate_cell");
             for (size_t i = 0; i < yard.size() && i < 4; ++i) add(Inmate, -1, yard[i]);
+            for (int sp : of_kind(w.spots,"inmate_gym")) add(Inmate,-1,sp);
             for (size_t i = 0; i < cells.size() && i < 2; ++i) add(Inmate, -1, cells[i]);
         }
         // THE SPOTTERS' VIEWPOINT (2026-12-07, assets/places/spotting): the caravan's vendor, a spotter on three places in four
@@ -571,6 +575,16 @@ void World::populate(uint32_t seed, int traffic) {
             w.agents.push_back(a);
         }
     }
+    // Allocate permanent identities at the field, before the first snapshot.
+    if (w.shuttle==-2 && w.agents.size()+5<=kMaxAgents) {
+        w.shuttle=int(w.agents.size());
+        for (int i=0;i<5;++i) {
+            Agent a; a.regional=true; a.hidden=true; a.pos={1318,66.04f,-509};
+            a.look=uint8_t(i*7+1);
+            if (!i) { a.kind=Kind::Car; a.pose=Pose::Drive; a.bus=true; a.look=car_look(kTruck,0); a.cs=Parked; }
+            w.agents.push_back(a);
+        }
+    }
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
     w.snapshot(w.cur); w.prev = w.cur;
@@ -628,6 +642,32 @@ bool World::set_commute(const CommuteSetup& setup, int commuters) {
     w.n_commuters = ok ? std::min(commuters, kMaxCommuters) : 0;
     return ok;
 }
+void World::set_regional(const Regional& f) {
+    Impl& w=*d_;
+    if (w.is_replica || w.shuttle<0 || size_t(w.shuttle+4)>=w.agents.size()) return;
+    Agent& bus=w.agents[size_t(w.shuttle)];
+    if (bus.gone<=0) {
+        bus.hidden=false; bus.pos=f.shuttle(); bus.yaw=Regional::pi-f.shuttle_angle();
+        bus.bus_wait=f.doors()?1.f:0.f;
+        const float u=std::clamp((f.t-(f.t<100 ? 34 : 143))/19,0.f,1.f);
+        bus.speed=f.phase==Regional::Stand ? 13*Regional::pi*6*u*(1-u)/19 : 0;
+    }
+    for (int i=0;i<4;i++) {
+        Agent& a=w.agents[size_t(w.shuttle+1+i)];
+        if (a.gone>0) continue;
+        const auto r=f.rider(i);
+        a.style=0;
+        a.hidden=!r.visible;
+        if (f.riding(i) && !bus.hidden && bus.gone<=0) {
+            a.pos=w.bus_seat(bus,4+i); a.yaw=bus.yaw; a.speed=0;
+            a.pose=Pose::Sit; a.style=kStyleRider; a.hidden=false;
+        } else if (!a.hidden) {
+            a.pos=r.pos; a.yaw=r.yaw; a.speed=r.speed;
+            a.pose=a.speed>0 ? Pose::Walk : Pose::Stand;
+        }
+    }
+}
+
 void World::set_time_of_day(float hours) { d_->hours = hours; }
 void World::set_fair_weather(float fair) { d_->fair = fair; }
 void World::set_beach_cars(const BeachCarSetup& setup) { d_->bcars = setup; }
@@ -776,7 +816,7 @@ bool World::can_take_car(int id) const {
     if (w.is_replica || id < 0 || size_t(id) >= w.agents.size()) return false;
     const Agent& c = w.agents[size_t(id)];
     // (whatever it is doing and whoever sits in it: a car that stands, or barely rolls - the shuttle bus too: bus_taken)
-    return c.kind == Kind::Car && c.gone <= 0.0f && std::abs(c.speed) <= kTakeSpeed && c.cls != Police;      // (a police car: never - car_locked)
+    return c.kind == Kind::Car && c.gone <= 0.0f && std::abs(c.speed) <= kTakeSpeed;
 }
 
 void World::set_walkers(const std::vector<glm::vec3>& feet) { d_->walkers = feet; }
@@ -1336,11 +1376,12 @@ World::Census World::census() const {
 
 std::string World::describe_site() const {
     std::ostringstream o;
-    const char* names[5] = { "cruise", "approach", "on-path", "waiting", "parked" };
+    constexpr const char* names[] = { "cruise", "approach", "on-path", "waiting", "parked", "on-route" };
+    static_assert(std::size(names) == OnRoute + 1);
     for (size_t i = 0; i < d_->agents.size(); ++i) {
         const Agent& a = d_->agents[i];
         if (a.kind != Kind::Car || a.cs == Cruise) continue;
-        o << "car " << i << " " << names[a.cs] << " at (" << a.pos.x << ", " << a.pos.z << ") v " << a.speed << " along " << a.along << "/" << a.path_len
+        o << "car " << i << " " << (a.cs < std::size(names) ? names[a.cs] : "unknown") << " at (" << a.pos.x << ", " << a.pos.z << ") v " << a.speed << " along " << a.along << "/" << a.path_len
           << " legs " << a.legs.size() << " out " << a.out << " stop " << a.stop << " bay " << a.bay << " stuck " << a.stuck << (a.leaving ? " leaving" : "") << (a.reverse ? " reverse" : "") << '\n';
     }
     return o.str();

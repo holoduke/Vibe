@@ -112,6 +112,8 @@ struct WantedState {
     std::unordered_map<uint32_t, int> told;               // (the level last told to each client, x2 + searching)
     float tell_t = 0.0f;
     wt::State own;                                        // (a client: its own level as told)
+    // Dispatch knows the reported incident and subsequent sightings only.
+    std::unordered_map<uint32_t, glm::vec3> report;
     std::vector<Unit> units;                              // police cars on the hunt
     int added = 0; float add_t = 0.0f;
     float hunt_t = 0.0f, seen_t = 0.0f, log_t = 0.0f;
@@ -203,6 +205,7 @@ void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at) {
     wt::State& s = ws().players[who];
     const int was = s.stars;
     s.crime(wt::Crime(crime));
+    ws().report[who] = at;
     if (wt::Crime(crime) == wt::Crime::KillArmed) police_voice::note(police_voice::Note::OfficerDown, at);      // (POLICE VOICES: "officer down")
     log::infof("[wanted] player %u: %s at (%.0f, %.0f) - %d star(s)%s", who, wt::crime_name(wt::Crime(crime)), double(at.x), double(at.z), s.stars, s.stars > was ? " (up)" : "");
 }
@@ -215,7 +218,7 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
     // (game/wanted.h State::shot, npc/armed.h shot_passes). Every armed person within armed::kHearM looks all round.
     WantedState& W = ws();
     const glm::vec3 d = glm::normalize(dir + glm::vec3(1e-6f, 0.0f, 0.0f));
-    auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return glm::distance(a, b) < 1.0f || sight_clear(a, b); };
+    auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.12f); };
     bool heard = false, at_armed = false;
     for (size_t i = 0; i < npc_views_.size(); ++i) {
         const npc::View& v = npc_views_[i];
@@ -247,6 +250,7 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
         if (ar::shot_passes(origin, d, c, ar::kShotNearM) || (ar::in_view(sp, eye, v.yaw, origin, alert) && clear_line(eye, origin))) at_armed = true;
     }
     if (!heard && !at_armed) return;
+    W.report[who] = origin - glm::vec3(0, 1.6f, 0);
     police_voice::note(police_voice::Note::Shot, origin);      // (POLICE VOICES: "shots fired")
     wt::State& s = W.players[who];
     const int was = s.stars;
@@ -260,6 +264,7 @@ void VulkanEngine::wanted_died(uint32_t who) {
         auto it = W.players.find(who);
         if (it != W.players.end() && it->second.stars > 0) log::infof("[wanted] player %u died: %d star(s) cleared", who, it->second.stars);
         W.players[who].clear();
+        W.report.erase(who);
         police_voice::note(police_voice::Note::Quiet, glm::vec3(0.0f), who);      // (POLICE VOICES: nothing said about a dead man's stars)
     } else if (!net_ || who == net_->id()) W.own.clear();
     if (who == (net_ ? net_->id() : 0u)) jingle::again(1.0f);      // (this machine's player died or restarted: the tune's "back again" - engine/jingle.h)
@@ -493,7 +498,7 @@ void VulkanEngine::wanted_tick(float dt) {
             targets.push_back(t);
         }
     auto stars_of = [&](uint32_t id) { auto it = W.players.find(id); return it == W.players.end() ? 0 : it->second.stars; };
-    auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return glm::distance(a, b) < 1.0f || sight_clear(a, b); };
+    auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.12f); };
 
     // ---- THE ARMED PEOPLE: who sees whom, who fires
     W.nav.phys = physics_.get(); W.nav.views = &npc_views_;
@@ -537,7 +542,7 @@ void VulkanEngine::wanted_tick(float dt) {
             if (!A.wake.tick(called, dt, A.rng)) continue;
             if (!was) {
                 A.gun.alert = ar::kAlertS;                     // (he looks round for him now)
-                if (tg) { A.heard = true; A.heard_at = tg->eye - glm::vec3(0.0f, 1.6f, 0.0f); }      // (and knows where he is: on the radio)
+                if (tg && W.report.count(tg->id)) { A.heard = true; A.heard_at = W.report.at(tg->id); }
                 if (lg()) log::infof("[wanted] officer %zu drops his task at the scene and joins the fight", i);
             }
             if (!called && !(tg && stars_of(tg->id) >= from)) { A.wake.reset(); A.heard = false; continue; }      // (nobody to fight after all: his task goes on)
@@ -732,8 +737,13 @@ void VulkanEngine::wanted_tick(float dt) {
         // (seen by a police car: near, with a clear line - it is the officers' eyes too while they sit in it)
         for (const Target& t : targets)
             for (const auto& u : pu)
-                if (glm::distance(u.pos, t.eye) < kCarSees && clear_line(u.pos + glm::vec3(0.0f, 1.3f, 0.0f), t.eye)) { seen_now[t.id] = true; break; }
+                if (!u.dead && u.state != 2 && glm::distance(u.pos, t.eye) < kCarSees && sight_clear(u.pos + glm::vec3(0.0f, 1.3f, 0.0f), t.eye, 0.12f)) { seen_now[t.id] = true; break; }
         W.seen = seen_now;
+        for (const Target& t : targets) {
+            if (stars_of(t.id) <= 0) { W.report.erase(t.id); continue; }
+            if (W.seen.count(t.id) || !W.report.count(t.id))
+                W.report[t.id] = t.eye - glm::vec3(0.0f, 1.6f, 0.0f);
+        }
     }
     for (auto& [id, s] : W.players) s.tick(dt, W.seen.count(id) > 0);
     if (std::none_of(W.players.begin(), W.players.end(), [](const auto& p) { return p.second.stars > 0; })) W.added = 0;      // (a new hunt, new reinforcements)
@@ -745,6 +755,7 @@ void VulkanEngine::wanted_tick(float dt) {
         for (const Target& t : targets) {
             const int st = stars_of(t.id);
             if (st <= 0) continue;
+            const glm::vec3 report = W.report.at(t.id);
             const int want = wt::units_for(st);
             std::vector<std::pair<float, int>> cand;
             for (const auto& u : pu) {
@@ -752,7 +763,7 @@ void VulkanEngine::wanted_tick(float dt) {
                 const bool ours = wanted_owns_unit(u.id);
                 if (u.dead) continue;                           // (its driver or its officer shot: it hunts nobody - its place is another unit's, and it is let go below)
                 if (!ours && !u.able) continue;
-                cand.push_back({ glm::distance(u.pos, t.eye) - (ours ? 150.0f : 0.0f), u.id });      // (one already on it keeps it)
+                cand.push_back({ glm::distance(u.pos, report) - (ours ? 150.0f : 0.0f), u.id });      // (one already on it keeps it)
             }
             std::sort(cand.begin(), cand.end());
             for (int k = 0; k < want && k < int(cand.size()); ++k) {
@@ -766,7 +777,7 @@ void VulkanEngine::wanted_tick(float dt) {
             const bool far_off = cand.empty() || cand.front().first > 1200.0f;
             if (((int(cand.size()) < want && st >= 3) || far_off) && W.added < kMaxAdded && W.add_t <= 0.0f) {
                 W.add_t = 10.0f;
-                const int id = npc_->add_police(t.eye, 450.0f);
+                const int id = npc_->add_police(report, 450.0f);
                 if (id >= 0) { ++W.added; log::infof("[wanted] a police car more joins the hunt: unit %d (%d added)", id, W.added); }
                 else log::infof("[wanted] no police car could be added (no free road out of sight, or the world is full)");
             }
@@ -782,7 +793,15 @@ void VulkanEngine::wanted_tick(float dt) {
             const npc::World::PoliceUnit* u = nullptr;
             for (const auto& x : pu) if (x.id == un.id) u = &x;
             if (!t || !u) continue;
-            const glm::vec3 feet = t->eye - glm::vec3(0.0f, 1.6f, 0.0f);
+            glm::vec3 feet = W.report.at(t->id);
+            const float lost = W.players[t->id].unseen;
+            // Search different sectors on foot around the last report. Reacquisition
+            // overrides these waypoints on the next dispatch update.
+            if (u->state == 2 && lost >= wt::kSearchAfter) {
+                const float sector = float(un.id) * 2.4f + std::floor(lost / 6.0f) * 1.57f;
+                const float radius = std::min(24.0f, 4.0f + lost);
+                feet += glm::vec3(std::cos(sector), 0.0f, std::sin(sector)) * radius;
+            }
             switch (u->state) {
             case 0:
                 if (npc_->police_send(un.id, feet, 900.0f, 10.0f)) { un.sent = feet; log::infof("[wanted] unit %d sent after player %u, %.0f m away", un.id, un.who, double(glm::distance(u->pos, feet))); }
@@ -819,7 +838,11 @@ void VulkanEngine::wanted_tick(float dt) {
             float od = 1e9f;
             if (st > 0)
                 for (const npc::View& v : npc_views_)
-                    if (armed_view(v) && !is_soldier(v)) od = std::min(od, glm::distance(glm::vec2(v.pos.x, v.pos.z), glm::vec2(t.eye.x, t.eye.z)));
+                    if (armed_view(v) && !is_soldier(v)) {
+                        const auto eye = v.pos + glm::vec3(0, 1.55f, 0);
+                        const float distance = glm::distance(eye, t.eye);
+                        if (distance < 8.f && distance < od && sight_clear(eye, t.eye, .1f)) od = distance;
+                    }
             // (in a car that stands - this machine's player: arrested through the door, 1.5 m of car between them, and taken out of it)
             const float tv = glm::length(glm::vec2(t.vel.x, t.vel.z));
             const bool in_stood_car = t.in_car && t.local && tv < npc::duty::kStillV;
