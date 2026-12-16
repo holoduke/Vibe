@@ -4,10 +4,10 @@ def welcome_board():
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mall'))
     import mall_brand as art
-    x,y = -52.9, 40.94
+    x,y = -55.6, 40.94
     for side in (-1,1):
         a=y+side*2.52
-        box('conc',(x-.29,a-.29,-.42),(x+.29,a+.29,.48),True)
+        box('conc',(x-.29,a-.29,-1.2),(x+.29,a+.29,.48),True)
         box('wood_d',(x-.17,a-.17,.48),(x+.17,a+.17,3.98),True)
         for z in (.49,.84,3.69,3.94):
             box('bronze',(x-.19,a-.19,z),(x+.19,a+.19,z+.055))
