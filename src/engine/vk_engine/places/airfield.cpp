@@ -431,7 +431,7 @@ void VulkanEngine::airfield_destroy() {
     destroy_mesh_parts(airfield_->regional_gear);
     destroy_mesh_parts(airfield_->regional_steps);
     auto& t = airfield_->trainer;
-    for (auto* p : {&t.body, &t.prop, &t.stripe, &t.far_body, &t.pilot, &t.needle}) destroy_mesh_parts(*p);
+    for (auto* p : t.groups()) destroy_mesh_parts(*p);
     destroy_mesh_parts(airfield_->jet_body);
     destroy_mesh_parts(airfield_->mouth_parts);
     for (auto& r : airfield_->retired) destroy_mesh_parts(r.second);
@@ -466,7 +466,18 @@ void VulkanEngine::airfield_jets_tick(float dt) {
     if (!spacejet_ || spacejet_->meshes.empty()) return;
     // Player aircraft still fly with ambient air traffic turned off.
     if (airfield_) for (auto& f : spacejet_->flights) if (!f.dead && aircraft::trainer(f.plane)) {
-        auto& spin = airfield_->trainer.shafts[f.plane - aircraft::kJets];
+        const int id = f.plane - aircraft::kJets;
+        auto& spin = airfield_->trainer.shafts[id];
+        float yaw = f.pilot == 1 ? f.fc.yaw : 0.f;
+        float pitch = f.pilot == 1 ? f.fc.pitch : 0.f;
+        // Remote aircraft send their pose. Infer the visible deflection
+        // from the change in heading in their own frame.
+        if (f.pilot == 2 && dt > 1e-5f) {
+            const auto turn = (f.fwd - f.prev_fwd) / dt;
+            yaw = glm::dot(turn, glm::cross(f.fwd, f.up)) / .42f;
+            pitch = glm::dot(turn, f.up) / .83f;
+        }
+        airfield_->trainer.tails[id].step(dt, yaw, pitch);
         const float rpm = f.pilot ? 610.0f + 1580.0f * f.fc.throttle : 0.0f;
         spin.rpm += (rpm - spin.rpm) * (1.0f - std::exp(-dt * (f.pilot ? 3.5f : 1.8f)));
         spin.prev = spin.angle;
@@ -831,9 +842,12 @@ void VulkanEngine::airfield_jet_parts_make() {
     auto& t = A.trainer;
     for (auto& g : game::load_mesh_groups(res::where("asset:aircraft/trainer.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
-        auto& dst = g.name.starts_with("prop_") ? t.prop : g.name.starts_with("far_") ? t.far_body :
+        auto& skin = g.name.starts_with("far_") ? t.far_body :
+                     g.name.starts_with("rudder_") ? t.rudder :
+                     g.name.starts_with("elevator_") ? t.elevator : t.body;
+        auto& dst = g.name.starts_with("prop_") ? t.prop :
                     g.name.starts_with("crew_") ? t.pilot : g.name.starts_with("dial_") ? t.needle :
-                    g.name == "stripe" ? t.stripe : t.body;
+                    g.name.ends_with("stripe") ? skin.paint : skin.plain;
         // The last six digits are the material's sRGB enamel, linen or wood colour.
         const auto rgb = std::strtoul(g.name.c_str() + (g.name.find_last_of('_') + 1), nullptr, 16);
         auto& m = g.mesh;
@@ -843,7 +857,7 @@ void VulkanEngine::airfield_jet_parts_make() {
         for (const auto& v : m.verts) { m.bmin = glm::min(m.bmin, v.p); m.bmax = glm::max(m.bmax, v.p); }
         dst.push_back(make_mesh_part(m));
     }
-    for (auto* parts : {&t.body, &t.prop, &t.stripe, &t.far_body, &t.pilot, &t.needle})
+    for (auto* parts : t.groups())
         if (!parts->empty()) build_mesh_part_blas(*parts);
     for (auto& g : game::load_mesh_groups(res::where("asset:airfield/regional.mesh").c_str())) {
         if (g.mesh.idx.empty()) continue;
@@ -1064,11 +1078,10 @@ void VulkanEngine::airfield_jet_instances() {
             const auto& spin = t.shafts[id];
             const glm::mat4 m = jet_model(f.pos, f.fwd, f.up, 1, glm::vec3(0));
             const glm::mat4 prev = jet_model(f.prev_pos, f.prev_fwd, f.prev_up, 1, glm::vec3(0));
-            auto append = [&](const auto& parts, bool prop = false, bool paint = false) {
+            auto append = [&](const auto& parts, const glm::mat4& now, const glm::mat4& last, bool paint = false) {
                 for (auto g : parts) {
-                    const glm::vec3 axis(0, 0, 1);
-                    g.xf = prop ? glm::rotate(m, spin.angle, axis) : m;
-                    g.xf_prev = prop ? glm::rotate(prev, spin.prev, axis) : prev;
+                    g.xf = now;
+                    g.xf_prev = last;
                     if (paint) {
                         static const glm::vec3 colors[] = {{0.68f,0.038f,0.014f}, {0.016f,0.17f,0.39f}, {0.035f,0.24f,0.13f}};
                         g.tint = g.fallback = colors[id];
@@ -1078,10 +1091,20 @@ void VulkanEngine::airfield_jet_instances() {
                     A.jet_inst.push_back(g);
                 }
             };
-            if (distance > 285.0f) append(t.far_body);
+            auto skin = [&](const auto& parts, const glm::mat4& now, const glm::mat4& last) {
+                append(parts.plain, now, last);
+                append(parts.paint, now, last, true);
+            };
+            if (distance > 285.0f) skin(t.far_body, m, prev);
             else {
-                append(t.body); append(t.stripe, false, true); append(t.prop, true);
-                if (f.pilot && !(pilot_id_ == f.id && pilot_cam_ == 0)) append(t.pilot);
+                skin(t.body, m, prev);
+                const auto& tail = t.tails[id];
+                for (bool rudder : {true, false})
+                    skin(rudder ? t.rudder : t.elevator, m * tail.pose(tail.angles, rudder),
+                         prev * tail.pose(tail.previous, rudder));
+                const glm::vec3 shaft(0,0,1);
+                append(t.prop, glm::rotate(m, spin.angle, shaft), glm::rotate(prev, spin.prev, shaft));
+                if (f.pilot && !(pilot_id_ == f.id && pilot_cam_ == 0)) append(t.pilot, m, prev);
                 if (distance < 12.0f) {
                     // Left to right, 0..240 km/h, 0..2400 rpm, 0..3000 m.
                     const float readings[] = {f.speed * 3.6f / 240.0f, spin.rpm / 2400.0f, f.pos.y / 3000.0f};

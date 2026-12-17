@@ -3,6 +3,7 @@
 #include "engine/flight_model.h"
 #include "engine/trainer_sound.h"
 #include "engine/trainer_climb.h"
+#include "engine/trainer_tail.h"
 #include "engine/net/net_state.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -187,6 +188,28 @@ TEST_CASE("the nose wheel steers on the ground", "[flight]") {
     REQUIRE_FALSE(s.crashed);
     REQUIRE(std::abs(s.fwd.z) > 0.3f);
     REQUIRE(std::abs(bank_angle(s)) < 0.05f);
+}
+
+TEST_CASE("trainer tail controls turn about their hinge pins and centre again", "[flight][trainer]") {
+    using vibe::aircraft::TrainerTail;
+    TrainerTail tail;
+    tail.step(1.f/60.f, 1.f, 1.f);
+    CHECK(tail.previous == glm::vec2(0));
+    const auto first = tail.angles;
+    tail.step(.4f, 1.f, 1.f);
+    CHECK(tail.previous == first);
+    for (bool rudder : {true, false}) {
+        const auto m = tail.pose(tail.angles, rudder);
+        const auto pin = rudder ? glm::vec4(0,1,tail.rudder_z,1)
+                                : glm::vec4(1,tail.elevator_y,tail.elevator_z,1);
+        CHECK(glm::length(m * pin - pin) < 1e-5f);
+        const auto tip = pin + glm::vec4(0,0,.5f,0);
+        const auto deflection = m * tip - pin;
+        CHECK(deflection[rudder ? 0 : 1] > .18f);
+        CHECK(std::abs(glm::length(deflection) - .5f) < 1e-5f);
+    }
+    tail.step(1.f, 0.f, 0.f);
+    CHECK(glm::length(tail.angles) < .001f);
 }
 
 TEST_CASE("trainer rotates on a short strip and climbs under piston power", "[flight][trainer]") {

@@ -8,6 +8,8 @@
 #include "engine/vk_engine.h"
 #include "game/level.h"
 #include "npc/regional.h"
+#include "engine/trainer_tail.h"
+#include <array>
 #include "game/collision.h"
 
 #include <glm/glm.hpp>
@@ -47,7 +49,15 @@ struct VulkanEngine::AirfieldState {
     glm::mat4 regional_prev{1.f};
     std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps;
     struct Trainer {
-        std::vector<CastleMeshGpu> body, prop, stripe, far_body, pilot, needle;
+        using Parts = std::vector<CastleMeshGpu>;
+        struct Skin { Parts plain, paint; } body, far_body, rudder, elevator;
+        Parts prop, pilot, needle;
+        auto groups() {
+            return std::array{&body.plain, &body.paint, &far_body.plain, &far_body.paint,
+                              &rudder.plain, &rudder.paint, &elevator.plain, &elevator.paint,
+                              &prop, &pilot, &needle};
+        }
+        aircraft::TrainerTail tails[aircraft::kTrainers];
         struct Shaft { float angle = 0, prev = 0, rpm = 0; } shafts[aircraft::kTrainers];
     } trainer;
     std::vector<CastleMeshGpu> jet_body;
