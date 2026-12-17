@@ -40,6 +40,7 @@
 #include "engine/log.h"
 #include "engine/net/net.h"
 #include "npc/taxi.h"
+#include "npc/airfield_service.h"
 #include "npc/vehicle_space.h"
 
 #include <GLFW/glfw3.h>
@@ -131,8 +132,8 @@ void VulkanEngine::taxi_tick(float dt) {
     }
     if (!T.sim) return;
     npc::TaxiSim& M = *T.sim;
-    // (circuits only with the game's "Aircraft" on - off by default since 2026-12-07: the owner wants no AI aircraft flying)
-    { static const bool fly_env = env_int("VIBE_TAXI_FLY", 1) != 0; M.set_flights(fly_env && game_.aircraft_enabled); }
+    // Routine departures continue in peaceful mode. The test override
+    // is applied once at creation, independently of combat patrols.
     const bool home = globe::current().home;
 
     const net::Role role = net_ ? net_->role() : net::Role::Off;
@@ -212,19 +213,16 @@ void VulkanEngine::taxi_tick(float dt) {
                 flight.journey=1; flight.p={1300,66.04f,-514};
                 flight.start(npc::Regional::Stand); flight.t=float(preview);
             }
-            const bool clear=!busy && !reserved && !M.runway_held();
-            const bool requesting=clear && !blocked &&
-                ((flight.phase==npc::Regional::Away && flight.wait<=0 && rt_.time_of_day>=6 && rt_.time_of_day<21) ||
-                 (flight.phase==npc::Regional::Stand && flight.t>=npc::Regional::visit));
-            const bool crossing=flight.phase>=npc::Regional::Approach && flight.phase<=npc::Regional::LineUp &&
-                                flight.phase!=npc::Regional::Stand && flight.phase!=npc::Regional::Missed;
-            const bool available=M.reserve_connector(requesting || crossing);
-            // Do not advance across the clearance threshold in the same step
-            // that the retry timer expires unless the connector is ours.
-            flight.step(std::clamp(dt,0.f,.5f),rt_.time_of_day,!clear,
-                        blocked || !available || (!requesting && !crossing));
+            const auto before=flight.phase;
+            const bool active=npc::step_regional(flight,M,dt,rt_.time_of_day,busy || reserved,blocked);
+            busy = busy || active;
+            if (before!=flight.phase) {
+                static constexpr const char* phases[]={"away","approach","go-around","touchdown","turn",
+                    "backtrack","exit","apron","passenger transfer","pushback","line up","take-off","climb"};
+                log::infof("[airfield] regional %u: %s at (%.0f, %.0f, %.0f)", flight.journey,
+                           phases[flight.phase],flight.p.x,flight.p.y,flight.p.z);
+            }
         }
-        busy = busy || flight.held();
         A.runway_obstructed = busy;
         busy = busy || reserved;
         if (busy != T.busy && lg) log::infof("[taxi] the runway is %s", busy ? "somebody else's: nobody of ours enters it" : "free again");

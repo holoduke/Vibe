@@ -9,7 +9,8 @@
 #include <vector>
 
 #include "npc/taxi.h"
-#include "npc/regional.h"
+#include "npc/airfield_service.h"
+#include "npc/npc.h"
 #include "npc/vehicle_space.h"
 
 using namespace vibe;
@@ -361,6 +362,61 @@ TEST_CASE("A runway incursion after clearance triggers a continuous climb and a 
     REQUIRE(landed);
     REQUIRE(sim.planes()[0].phase == TaxiPlane::Parked);
     CHECK_FALSE(sim.runway_held());
+}
+
+TEST_CASE("Daytime traffic launches from the stands and shares the strip with returning passengers", "[taxi][airfield]") {
+    const auto net=the_net();
+    TaxiSim sim(net);
+    sim.populate(0x7A21u,3);
+    npc::Regional f;
+    bool departure=false, climb=false, arrival=false, overlap=false;
+    for (int i=0;i<2000*20;++i) {
+        bool blocked=false;
+        for (const auto& a:sim.planes()) {
+            blocked |= a.agl<5 && std::abs(a.pos.x-1300)<16 && a.pos.z<-367 && a.pos.z>-531;
+            departure |= a.agl>50 && a.phase==TaxiPlane::Flight;
+        }
+        const bool held=npc::step_regional(f,sim,.05f,14.f,false,blocked);
+        if (!i) REQUIRE(f.phase==npc::Regional::Stand);
+        sim.set_runway_busy(held);
+        sim.step(.05f);
+        overlap |= held && sim.runway_held();
+        climb |= f.phase==npc::Regional::Climb && f.p.y>npc::Regional::ground+100;
+        arrival |= f.phase==npc::Regional::Approach && f.p.x>21000;
+    }
+    CHECK(departure);
+    CHECK(climb);
+    CHECK(arrival);
+    CHECK_FALSE(overlap);
+    CHECK(f.arrivals>=2);
+}
+
+TEST_CASE("The shuttle and passengers have actual world slots even at maximum traffic", "[taxi][airfield]") {
+    npc::World world;
+    REQUIRE(world.load_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/service_station/gasstation.nav",glm::vec3(0)));
+    REQUIRE(world.add_site(std::string(VIBE_SOURCE_DIR)+"/assets/places/airfield/airfield.nav",glm::vec3(1300,66,-500)));
+    npc::Road road;
+    road.length=18000;
+    road.at=[](float s,glm::vec3& p,glm::vec2& d) {
+        p={40,0,s}; d={0,1}; return true;
+    };
+    world.set_road(road);
+    world.populate(9,npc::kMaxAgents);
+    REQUIRE(world.agent_count()==npc::kMaxAgents);
+    npc::Regional f;
+    f.start(npc::Regional::Stand);
+    f.t=190.f;
+    world.set_eyes({f.shuttle()});
+    world.set_regional(f);
+    world.update(npc::kStep);
+    int walkers=0, buses=0;
+    for (const auto& a:world.state()) {
+        if (a.hidden || glm::distance(a.pos,f.shuttle())>24.f) continue;
+        if (a.kind==npc::Kind::Person && a.pose==npc::Pose::Walk) ++walkers;
+        if (a.kind==npc::Kind::Car && (a.style&npc::kCarBus)) ++buses;
+    }
+    CHECK(walkers==npc::Regional::seats);
+    CHECK(buses==1);
 }
 
 TEST_CASE("Regional service waits at night, shares the runway and returns after a full transfer", "[taxi][airfield]") {

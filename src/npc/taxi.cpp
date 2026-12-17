@@ -260,6 +260,7 @@ struct TaxiSim::Impl {
     std::vector<int> node_owner, edge_owner, book;
     int connector=-1, hold_line=-1;
     bool external=false;
+    float since_departure = 3600.f;
     int rwy_owner = -1;
     uint32_t rng = 0x7A5Fu;
     long done = 0;
@@ -709,11 +710,13 @@ struct TaxiSim::Impl {
             a.idle -= dt;
             if (a.idle > 0.0f) break;
             if (movers() >= (fast ? 3 : 2)) { a.idle = 5.0f; break; }
-            // what it does: by chance, whatever is possible now
-            static const uint8_t kPick[] = { Service, Service, RunwayLoop, RunwayLoop, Full, Full, Fly, Fly, Fly, Move };
-            bool ok = false;
-            for (int tries = 0; tries < 6 && !ok; ++tries) ok = plan(k, kPick[xs(rng) % (sizeof(kPick))]);
-            if (!ok) a.idle = 10.0f;
+            // Only taxi to the runway for a departure. Ground servicing
+            // still uses the hangar and fuel point. Runway loops remain
+            // available to explicit training and test requests.
+            const float interval = fast ? 0.f : (night ? 720.f : 125.f);
+            if (flights && !busy && !external && since_departure >= interval &&
+                plan(k, Fly)) break;
+            if (!plan(k, Service) && !plan(k, Move)) a.idle = 10.0f;
             break; }
         case TaxiPlane::Startup: {
             // the beacon; the crew clear (chocks, a walk round); the engines; brakes off
@@ -736,6 +739,7 @@ struct TaxiSim::Impl {
             if (a.t < a.dwell) break;
             if (kind == TaxiKind::LineUp) {
                 circuit(k, false);
+                since_departure = 0.f;
                 if (book[size_t(w.at)] == k) book[size_t(w.at)] = -1;
                 w.phase = TaxiPlane::Takeoff; w.at = -1; w.goal = w.dest;
                 say("aircraft %d lined up at x %.0f: take-off", k, double(a.r.x));
@@ -804,6 +808,7 @@ void TaxiSim::populate(uint32_t seed, int n) {
     D.view.assign(size_t(n), TaxiPlane()); D.pl.assign(size_t(n), Impl::P());
     std::fill(D.node_owner.begin(), D.node_owner.end(), -1); std::fill(D.edge_owner.begin(), D.edge_owner.end(), -1); std::fill(D.book.begin(), D.book.end(), -1);
     D.rwy_owner = -1;
+    D.since_departure = 3600.f;
     for (int k = 0; k < n; ++k) {
         if (!D.stand_on(k, stands[size_t(k)])) { D.view[size_t(k)].phase = TaxiPlane::Gone; D.pl[size_t(k)].respawn = 5.0f; continue; }
         D.pl[size_t(k)].idle = D.fast ? 2.0f + 7.0f * float(k) : 20.0f + 55.0f * float(k) + frand(D.rng, 0.0f, 25.0f);
@@ -830,6 +835,7 @@ void TaxiSim::step(float dt) {
         }
         return;
     }
+    D.since_departure += dt;
     const int n = std::max(1, int(std::ceil(dt / 0.05f)));
     for (int i = 0; i < n; ++i)
         for (int k = 0; k < int(D.pl.size()); ++k) D.step_one(k, dt / float(n));

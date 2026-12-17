@@ -300,12 +300,16 @@ void World::populate(uint32_t seed, int traffic) {
     w.town_begin(seed,w.shoreZone>=0 ? w.site_files[w.shoreZone] : std::string{});
     w.rng.s = seed ? seed : 1u;
     w.shuttle=-1;
+    // Keep the shuttle and both manifests together even on a full island.
+    // Allocate them in the usual order to preserve existing agent IDs.
+    const bool airport=std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="marshal";});
+    const int crowdLimit=kMaxAgents-(airport ? 1+Regional::passengers : 0);
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
     for (auto* v : { &w.seats, &w.spots, &w.bays, &w.stops }) for (Place& p : *v) p.user = -1;
     auto person = [&](Role role) -> Agent* {
-        if (int(w.agents.size()) >= kMaxAgents) return nullptr;
+        if (int(w.agents.size()) >= crowdLimit) return nullptr;
         Agent a; a.kind = Kind::Person; a.role = role; a.look = dressed(uint8_t(w.rng.pick(256)), role);
         w.agents.push_back(a); return &w.agents.back();
     };
@@ -342,7 +346,7 @@ void World::populate(uint32_t seed, int traffic) {
                                   w.bays[i].p.z > std::min(aisle->second.front().z, aisle->second.back().z) + kBayRunUp &&
                                   w.bays[i].p.z < std::max(aisle->second.front().z, aisle->second.back().z) - 1.0f;
             if (visitors || i % 2 == 0) continue;          // (the bays visitors can turn into are left to them)
-            if (int(w.agents.size()) >= kMaxAgents) break;
+            if (int(w.agents.size()) >= crowdLimit) break;
             Agent c; c.kind = Kind::Car; c.cs = Parked; c.pose = Pose::Park; c.look = uint8_t(w.rng.pick(256));
             { int k = car_kind_pick(float((uint32_t(c.look) * 2654435761u) >> 24 & 255u) / 256.0f); if (!kCarKind[k].station) k = kPickup; c.look = car_look(k, c.look); }      // (the traffic's mix; nothing too long for a bay)
             c.pos = w.bays[i].p; c.yaw = w.bays[i].yaw; c.bay = int(i);
@@ -355,7 +359,7 @@ void World::populate(uint32_t seed, int traffic) {
     //      their right carry people who may get out there
     if (w.road.at && w.road.length > 100.0f) {
         const int n = std::max(traffic, 0);
-        for (int i = 0; i < n && int(w.agents.size()) < kMaxAgents; ++i) {
+        for (int i = 0; i < n && int(w.agents.size()) < crowdLimit; ++i) {
             Agent c; c.kind = Kind::Car; c.cs = Cruise; c.pose = Pose::Drive; c.look = uint8_t(w.rng.pick(256));
             c.dir = i % 2 ? -1 : 1;
             c.s = w.road.length * (float(i) + w.rng.range(0.1f, 0.9f)) / float(n);
@@ -397,7 +401,7 @@ void World::populate(uint32_t seed, int traffic) {
     // ---- the police cars' officers (THE POLICE ON A CALL): hidden in their cars. Made BEFORE the added sites'
     //      people (they were made after them, 2026-12-03: an added site then gave every officer another number,
     //      which is what "npc: an added site's people ..." in tests/test_npc.cpp caught).
-    for (size_t i = 0, n0 = w.agents.size(); i < n0 && int(w.agents.size()) < kMaxAgents; ++i) {
+    for (size_t i = 0, n0 = w.agents.size(); i < n0 && int(w.agents.size()) < crowdLimit; ++i) {
         if (w.agents[i].kind != Kind::Car || w.agents[i].cls != Police) continue;
         Agent a; a.kind = Kind::Person; a.role = Officer; a.hidden = true; a.cm_place = int(i); a.cm_state = 0;
         a.look = uint8_t(((uint32_t(i) * 2654435761u >> 24) & 0x8Fu) | (uint32_t(Dress::Garrison) << 4) | kLookPolice);      // (kLookPolice: drawn in a police uniform - npc.h is_police, 2026-12-09)
@@ -412,7 +416,7 @@ void World::populate(uint32_t seed, int traffic) {
         const std::vector<station::Bay>& sb = w.stn.plan.bays;
         w.stn_bays.resize(sb.size());
         int open = 0; for (const station::Bay& b : sb) open += b.garage ? 0 : 1;
-        for (int k = 0; k < w.stn.cars && int(w.agents.size()) + 2 <= kMaxAgents; ++k) {
+        for (int k = 0; k < w.stn.cars && int(w.agents.size()) + 2 <= crowdLimit; ++k) {
             const int me = int(w.agents.size());
             int bay = -1;
             if (k % 3 == 2) bay = w.stn_bays.take(me, sb, true);
@@ -452,7 +456,7 @@ void World::populate(uint32_t seed, int traffic) {
             return c;
         };
         auto add = [&](Role role, int seat, int spot) {
-            if (int(w.agents.size()) >= kMaxAgents) return;
+            if (int(w.agents.size()) >= crowdLimit) return;
             Agent a; a.kind = Kind::Person; a.role = role; a.look = dressed(uint8_t(w.zrng.pick(256)), role);
             if (std::find(w.worker_zones.begin(), w.worker_zones.end(), zone) != w.worker_zones.end()) a.look = uint8_t((a.look & 0x8F) | (uint8_t(Dress::Worker) << 4));
             if (std::find(w.medic_zones.begin(), w.medic_zones.end(), zone) != w.medic_zones.end()) a.look = uint8_t((a.look & 0x8F) | (uint8_t(Dress::Medic) << 4));
@@ -471,7 +475,6 @@ void World::populate(uint32_t seed, int traffic) {
         // (an airbase - a site with guards - has no visitors: its groups are ground crew who talk)
         const std::vector<int> guard = of_kind(w.spots, "guard");
         const bool base = !guard.empty();
-        if (!of_kind(w.spots,"marshal").empty()) w.shuttle=-2;
         const bool beach = !of_kind(w.seats, "sunbed").empty();      // (THE BEACH, below: its people keep hours - no visitors who are always there)
         for (size_t i = 0; i < group.size() && !beach; ++i) if (i / 3 != 2) add(base ? Crew : Visitor, -1, group[i]);
         for (size_t i = 0; i < watch.size() && !beach && i < (watch.size() * 2 + 2) / 3; ++i) add(Visitor, -1, watch[i]);
@@ -556,7 +559,7 @@ void World::populate(uint32_t seed, int traffic) {
             for (int i = 0; i < beachday::kEveningGuests; ++i) bather(beachday::Evening, i < int(stools.size()) ? stools[size_t(i)] : -1, -1, beachday::car_of(beachday::Evening, i, n_cars));
             // (THE EVENING's DJ, after the guests: their numbers - and with them their hours - stay what they were)
             if (const std::vector<int> dj = of_kind(w.spots, "dj"); !dj.empty()) bather(beachday::Dj, -1, dj[0]);
-            for (int k = 0; k < n_cars && int(w.agents.size()) < kMaxAgents; ++k) {
+            for (int k = 0; k < n_cars && int(w.agents.size()) < crowdLimit; ++k) {
                 if (riders[size_t(k)].empty()) continue;
                 Agent c; c.kind = Kind::Car; c.cs = Parked; c.pose = Pose::Park; c.hidden = true; c.zone = zone;
                 c.b_car = true; c.b_who = uint8_t(beachday::car_who(k)); c.b_num = uint16_t(beachday::kCarKey + uint32_t(k));
@@ -612,7 +615,7 @@ void World::populate(uint32_t seed, int traffic) {
                 w.bus_stops.push_back(st);
             }
         }
-        for (int i = 0; i < 2 * w.bus_n && int(w.agents.size()) < kMaxAgents; ++i) {
+        for (int i = 0; i < 2 * w.bus_n && int(w.agents.size()) < crowdLimit; ++i) {
             Agent c; c.kind = Kind::Car; c.cs = Cruise; c.pose = Pose::Drive; c.dir = i % 2 ? -1 : 1; c.bus = true;
             c.look = car_look(kTruck, uint8_t(w.hrng.pick(256)));
             c.cls = Slow; c.v_want = 15.0f; c.accel = 1.1f; c.side = 2.0f; c.gap_t = 1.9f; c.patience = 1e9f;
@@ -622,7 +625,7 @@ void World::populate(uint32_t seed, int traffic) {
             w.car_on_road(c);
             w.agents.push_back(c);
         }
-        for (int i = 0; i < 7 * int(w.bus_hint.size()) && int(w.agents.size()) < kMaxAgents; ++i) {
+        for (int i = 0; i < 7 * int(w.bus_hint.size()) && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Commuter; a.look = dressed(uint8_t(w.hrng.pick(256)), Commuter);
             a.cm_place = i % int(w.bus_hint.size());
             w.commuter_plan(a);
@@ -633,14 +636,14 @@ void World::populate(uint32_t seed, int traffic) {
     // The hikers (step_hiker): made LAST, with their own chances; not there until a player is.
     if (w.ground_h) {
         w.hrng.s = (seed ? seed : 1u) * 747796405u + 2891336453u;
-        for (int i = 0; i < 14 && int(w.agents.size()) < kMaxAgents; ++i) {
+        for (int i = 0; i < 14 && int(w.agents.size()) < crowdLimit; ++i) {
             Agent a; a.kind = Kind::Person; a.role = Hiker; a.look = dressed(uint8_t(w.hrng.pick(256)), Hiker);
             a.hidden = true; a.hk_wait = 0.7f * float(i); a.pos = glm::vec3(0.0f, -20000.0f, 0.0f);
             w.agents.push_back(a);
         }
     }
     // Allocate permanent identities at the field, before the first snapshot.
-    if (w.shuttle==-2 && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
+    if (airport && w.agents.size()+1+Regional::passengers<=kMaxAgents) {
         w.shuttle=int(w.agents.size());
         for (int i=0;i<=Regional::passengers;++i) {
             Agent a; a.regional=true; a.hidden=true; a.pos={1318,66.04f,-509};
