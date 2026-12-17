@@ -141,6 +141,25 @@ void main() {
         float d_scene = 0.05 / max(1.0 - zs, 1e-7), d_here = 0.05 / max(1.0 - dz_std(gl_FragCoord.z), 1e-7);
         float soft = smoothstep(0.0, 0.6, d_scene - d_here) * smoothstep(0.3, 1.6, d_here);
         outColor = vec4(min(vTint * (body * haze * soft * vUv.x * inten), vec3(1.6)), 0.0);
+    } else if (kind == 14 && vTint.z < 1.5) {
+        // A rolling cushion of air and water at the foot of the fall.
+        // Broad boils drift out and break into smaller flecks toward the tail.
+        float down = vUv.y, across = vTint.y;
+        vec2 st = vec2(vTint.x * 2.8, across * 2.3);
+        float a0 = vnoise(vec3(st - vec2(time * 2.1, 0), time*.63));
+        float a1 = vnoise(vec3(st*2.9 - vec2(time * 5.4, a0*1.6), time*1.25));
+        float grain = vnoise(vec3(st*9.2 - vec2(time*11.0, a1*2.0), time*2.4));
+        float foam = a0*.50 + a1*.32 + grain*.18;
+        float coverage = smoothstep(.08,.33,foam + .48 - down*.93);
+        coverage *= smoothstep(.0,.13,down) * (1.-smoothstep(.72,1.,down));
+        coverage *= smoothstep(.0,.09,min(vUv.x,1.-vUv.x));
+        vec3 V = normalize(scene.camera_pos.xyz-vWorld);
+        float vis; vec3 local;
+        fxf_light(vWorld,-V,vis,local);
+        vec3 lit = scene.sun_color.rgb * scene.sun_color.a * vis * .31 + scene.sky_color.rgb*.49 + local*.21;
+        lit *= mix(vec3(.44,.62,.65),vec3(.99,1.,1.),smoothstep(.22,.77,foam));
+        float a = clamp(coverage * inten * (.77 + .21 * grain),0.,1.);
+        outColor = vec4(fxf_fog(lit*a,a,distance(vWorld,scene.camera_pos.xyz)),a);
     } else if (kind == 14 && vTint.z > 1.5 && vTint.z < 2.5) {
         // A splash at a fall's foot (water_spray.cpp, after the reference's splash sheets): a crown of white
         // water thrown up where the curtain plunges. vTint = (age 0..1, seed, 2), uv = (-1..1 across, 0..1

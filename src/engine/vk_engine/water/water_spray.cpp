@@ -15,6 +15,7 @@
 
 #include <unordered_map>
 #include "engine/water_course.h"
+#include "engine/fall_sheet.h"
 #include "engine/river_channel.h"
 #include "engine/water_solver_cpu.h"
 #include <algorithm>
@@ -355,8 +356,8 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
     if (made_wl != rt_.water_level) {
         made_wl = rt_.water_level;
         cur.clear();
-        constexpr int NC = 28, NR = 20, NO = 8;      // columns across, rows down the fall, rows of the roll-over
-        constexpr float v0 = 2.0f, g = 9.81f;
+        constexpr int NC = 40, NR = 16, NO = 8;      // columns across, rows down the fall, rows of the roll-over
+        constexpr float v0 = wc::sheet::launch_speed, g = wc::sheet::gravity;
         for (size_t k = 1; k + 1 < st.pts.size(); ++k) {
             if (!wc::joined(st, int(k) - 1)) continue;
             const glm::vec4 A = st.pts[k - 1], B = st.pts[k];
@@ -402,6 +403,28 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                 slip[size_t(ci)] = glm::mix(slip[size_t(l)], slip[size_t(r)], f);
                 col[size_t(ci)].ok = true; col[size_t(ci)].interp = true;
             }
+            // The course blends neighboring reaches. The first 5 cm dip
+            // can be several metres before the actual drop. Sweep forward
+            // from it, then protect the triangles between adjacent columns.
+            const float dx = hw * 2.f / float(NC - 1);
+            for (int i = 0; i < NC; ++i) {
+                if (!col[i].ok) continue;
+                const float lat = lat_of(i);
+                slip[i] = wc::sheet::launch(slip[i], L + 1.25f, A.z + .08f, B.z, [&](float x) {
+                    return wc::stream_surface(a + dir*x + side*lat, rt_.water_level);
+                });
+            }
+            const auto launch = slip;
+            for (int i = 0; i < NC; ++i) {
+                if (!col[i].ok) continue;
+                // Limit the lateral slope without bringing the launch back
+                // behind the ledge. Retain the natural bend of the crest.
+                for (int j = 0; j < NC; ++j)
+                    slip[i] = std::max(slip[i], launch[j] - 1.05f * dx * float(std::abs(i-j)));
+                slip[i] = .5f * slip[i] + .5f * std::max({slip[i], launch[std::max(i-1,0)], launch[std::min(i+1,NC-1)]});
+                const auto p = a + dir*slip[i] + side*lat_of(i);
+                col[i].lip = {p.x, A.z, p.y};
+            }
             // 3. the points: the roll-over on the water, then the throw
             for (int ci = 0; ci < NC; ++ci) {
                 Col& c = col[size_t(ci)];
@@ -415,7 +438,8 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                     const float back = backs[r];
                     // (straight back from the lip where it was interpolated over a stone - the surface there is the stone's gap -
                     //  and never more than 10 cm over the lip: a long roll-over drew a stretched glassy band)
-                    glm::vec3 q = c.interp ? glm::vec3(-1e9f) : at_l(s_lip - back, lat_of(ci));                    const bool off_water = !c.interp && q.y < -1e8f;      // (the stream narrower up there: over the bank, faded out)
+                    glm::vec3 q = c.interp ? glm::vec3(-1e9f) : at_l(s_lip - back, lat_of(ci));
+                    const bool off_water = !c.interp && q.y < -1e8f;      // (the stream narrower up there: over the bank, faded out)
                     if (q.y < -1e8f) { q = lip - glm::vec3(dir.x, 0.0f, dir.y) * back; }
                     q.y = glm::clamp(q.y, lip.y, lip.y + 0.1f + 0.05f * back) + 0.08f;      // (8 cm over the water: at 2.5 cm the stream's relief rose over it in patches and the clear water - seen steeply from above - showed the rock under the lip, 2026-11-29)
                     // (v = -0.1 per metre back: the shader fades it in from 3 m to 0.6 m before the lip)
@@ -428,7 +452,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                     c.p.push_back(glm::vec3(h.x, lip.y + 0.08f - 0.5f * g * t * t, h.y)); c.t.push_back(t); c.v.push_back(f);
                 }
                 // (where it meets the pool: the splash crowns' line)
-                const float tf = std::sqrt(2.0f * std::max(lip.y - B.z, 0.05f) / g);
+                const float tf = wc::sheet::flight_time(lip.y + .08f - B.z);
                 const glm::vec2 fh = glm::vec2(lip.x, lip.z) + dir * (v0 * tf + 0.04f);
                 C.foot.push_back(glm::vec3(fh.x, B.z, fh.y));
             }
@@ -446,6 +470,36 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
                     };
                     const Vertex q0 = V(c0, r, l0, u0), q1 = V(c1, r, l1, u1), q2 = V(c1, r + 1, l1, u1), q3 = V(c0, r + 1, l0, u0);
                     C.v.insert(C.v.end(), { q0, q1, q2, q0, q2, q3 });
+                }
+            }
+            // The turbulent pool extends along the curved line where water
+            // lands. Cache its mesh with the sheet. No ground queries in draw.
+            if (C.foot.size() >= 2) {
+                constexpr int bands = 10;
+                const int width = int(C.foot.size());
+                const float reach = std::clamp(1.16f + .90f * drop, 1.65f, 4.65f);
+                std::vector<Vertex> strip(size_t(width) * (bands+1));
+                for (int i=0; i<width; ++i) {
+                    const auto foot = C.foot[i];
+                    const float u = float(i) / float(width-1);
+                    for (int r=0; r<=bands; ++r) {
+                        const float v = float(r) / float(bands);
+                        const float d = v * reach - .26f;
+                        const glm::vec2 p = glm::vec2(foot.x,foot.z) + d*dir;
+                        const float swell = std::exp(-10.f*(v-.37f)*(v-.37f));
+                        // Pool waves from the GPU solver can crest above the
+                        // still-water level. Leave clearance across the boil,
+                        // then settle back onto the local pool at the tail.
+                        const float y = std::clamp(water_surface_y(p.x,p.y),B.z-.08f,B.z+.48f);
+                        strip[r*width+i] = Vertex{ {p.x,y+.045f+.365f*swell,p.y}, {d,u*hw*2.f,1.f}, {u,v} };
+                    }
+                }
+                for (int r=0; r<bands; ++r) {
+                    C.rows.push_back(C.v.size());
+                    for (int i=0; i<width-1; ++i) {
+                        const auto* v = strip.data()+r*width+i;
+                        C.v.insert(C.v.end(), {v[0],v[1],v[width+1],v[0],v[width+1],v[width]});
+                    }
                 }
             }
             {
@@ -484,7 +538,7 @@ void VulkanEngine::water_fall_curtains(std::vector<Vertex>& out, glm::vec3 eye) 
         if (C.foot.size() < 2 || glm::distance(C.mid, glm::vec2(eye.x, eye.z)) > 70.0f) continue;
         const size_t crowns_at = out.size();
         const float hgt = 0.55f * std::sqrt(std::min(C.drop, 4.0f));
-        const int ns = int(C.foot.size() - 1) * 3;
+        const int ns = std::min(int(C.foot.size() - 1) * 3, 84);
         for (int s = 0; s < ns; ++s) {
             const uint32_t key = uint32_t(ci) * 7919u + uint32_t(s) * 104729u;
             const float per = 0.65f + 0.45f * hsh(key);

@@ -1,6 +1,7 @@
 // The stream's channel and current (engine/water_course.h): the carve keeps the water inside its
 // banks, the current is finite and as the shader draws it.
 #include "engine/water_course.h"
+#include "engine/fall_sheet.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <glm/glm.hpp>
@@ -38,6 +39,20 @@ wc::Course make_course() {
     return c;
 }
 }  // namespace
+
+TEST_CASE("An early dip before a waterfall does not hide the sheet under the river", "[water]") {
+    const auto surface = [](float x) {
+        if (x < 2.f) return 10.f - .1f * std::sin(x*1.5f);
+        return std::max(7.5f, 10.f - 1.9f*(x-2.f));
+    };
+    const float start = wc::sheet::launch(.4f, 5.f, 10.08f, 7.5f, surface);
+    CHECK(start > 1.85f);
+    CHECK(start < 2.2f);
+    for (float x=start; surface(x)>7.72f; x+=.01f) {
+        const float t = (x-start) / wc::sheet::launch_speed;
+        CHECK(10.08f - .5f * wc::sheet::gravity * t*t > surface(x));
+    }
+}
 
 TEST_CASE("Waterfall cells respect the drawn surface without eroding the banks", "[water]") {
     const auto c = make_course();
