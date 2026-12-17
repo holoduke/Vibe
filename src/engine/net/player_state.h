@@ -14,7 +14,7 @@ struct PlayerState {
     float crouch = 0;                          // 0 standing .. 1 crawling
     uint8_t flags = 0;                         // kFlag*
     uint8_t health = 100;                      // 0..100
-    uint8_t weapon = 0;                        // 0 laser gun, 1 airstrike tablet, 2 rifle
+    uint8_t weapon = 0;                        // low bits: 0 Rook, 1 airstrike tablet, 2 rifle, 3 empty hands
     uint8_t move = 0;                          // kMove*: the movement keys held (what the player wants, for prediction)
     uint16_t shot_seq = 0;                     // shots fired so far (wraps): recoil survives a lost event
     uint8_t lean = 0;                          // a passenger leaning out of the window: 0 in .. 255 out (car_entry.cpp / the passenger's gun)

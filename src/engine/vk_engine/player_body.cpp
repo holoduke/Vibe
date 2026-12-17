@@ -18,6 +18,7 @@
 #include "engine/road_walk.h"
 #include "engine/vk_engine/ground_close.h"
 #include "anim/character_animator.h"
+#include "anim/rook_hold.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
 #include "engine/fp_body.h"
@@ -825,7 +826,8 @@ void VulkanEngine::update_player_body(float dt) {
     } else {
         // Switching away restores all hand pose and presentation overrides.
         held = anim::default_rifle();
-        held_weapon_def(held, weapon_ == 2, tps);
+        held_weapon_def(held, weapon_ == 2 || weapon_ == 4, tps);
+        if (weapon_ == 4) anim::fit_rook(held);
     }
     if (static const char* e = std::getenv("VIBE_ADS"); e) {
         glm::vec3 v = body_animator_->weapon.ads_shift_fp;

@@ -277,6 +277,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     // Single shot cut from laser_gun_#4 (0.045-0.225 s, 100 ms fade, -3.5 dB
     // to sit at the old shot level).
     audio_->load_clip(ClipID::Laser,  "assets/sounds/laser_shot.wav");
+    audio_->load_clip(ClipID::RookBlast, "assets/sounds/rook_blast.wav");
     static_assert(int(ClipID::CasingFirst) - int(ClipID::ReloadFirst) == int(gunfx::reload_clips.size()));
     for (int i = 0; i < int(gunfx::reload_clips.size()); ++i)
         audio_->load_clip(ClipID(int(ClipID::ReloadFirst) + i),

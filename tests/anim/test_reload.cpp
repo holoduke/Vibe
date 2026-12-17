@@ -6,6 +6,7 @@
 
 #include "anim/character_animator.h"
 #include "anim/pistol_hold.h"
+#include "anim/rook_hold.h"
 #include "fixtures.h"
 #include "game/player.h"
 
@@ -145,6 +146,55 @@ TEST_CASE("real asset: the reload takes the support hand to the magazine, the po
             CHECK(step < 0.10f);
             CHECK(an.reload_phase() == ReloadPhase::None);
         }
+    }
+}
+
+TEST_CASE("Rook: the support hand carries both shells into the open barrels", "[anim][reload][rook][asset]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
+        WARN("soldier.qanim unavailable (" << why << ")");
+        return;
+    }
+    const int hand = set.runtime->rig()[Role::LeftHand];
+    REQUIRE(hand >= 0);
+    for (bool fp : {true,false}) {
+        INFO("first person " << fp);
+        CharacterAnimator an(set);
+        an.weapon = rifle();
+        fit_rook(an.weapon);
+        auto in = standing(fp);
+        for (int i=0; i<60; ++i) an.update(in);
+        glm::vec3 prev(an.model()[size_t(hand)][3]);
+        float step = 0.f, reach = 0.f, gap = 1.f;
+        int carried = 0;
+        in.reload_seq = 1;
+        in.reloading = true;
+        for (int i=0; i<126; ++i) {
+            an.update(in);
+            const float u = an.reload_progress();
+            const glm::vec3 wrist(an.model()[size_t(hand)][3]);
+            step = std::max(step,glm::distance(prev,wrist));
+            prev = wrist;
+            CHECK(an.magazine_in_hand() == (u >= rook::grab && u < rook::seat));
+            if (!an.magazine_in_hand()) continue;
+            ++carried;
+            const glm::vec3 at(an.weapon_frame()*glm::vec4(an.magazine_position(),1));
+            reach = std::max(reach,glm::distance(at,wrist));
+            CHECK(glm::distance(at,an.debug().grip_point[0]) < .003f);
+            const glm::vec3 palm = an.magazine_position() - rook::origin;
+            for (int side : {-1,1}) {
+                const auto base = rook::shell_base(u,side,palm);
+                CHECK(glm::distance(base,palm) < .05f);
+                gap = std::min(gap,glm::distance(base,rook::socket(u,side)));
+            }
+        }
+        INFO("largest wrist step " << step << ", reach " << reach << ", rim to breech " << gap);
+        CHECK(carried >= 26);
+        CHECK(step < .10f);
+        CHECK(reach < .16f);
+        CHECK(gap < .002f);
+        CHECK_FALSE(an.reloading_now());
     }
 }
 

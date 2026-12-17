@@ -40,7 +40,30 @@
 
 namespace vibe {
 
+namespace {
+struct RookPart {
+    Mesh mesh;
+    glm::vec4 colour;
+    char joint;
+    float finish;
+};
+std::vector<RookPart> rook_parts;
+}
+
 void VulkanEngine::init_viewmodel() {
+    // The Blender export is already in metres about the palm. Never centre
+    // individual primitives, as their hinge and socket locations must agree.
+    for (const auto& p : load_gltf("assets/rook.glb").primitives) {
+        if (p.material.empty() || p.vertices.empty() || p.indices.empty()) continue;
+        const auto surface = p.material.substr(2);
+        const float finish = surface == "walnut" ? 1.f : surface == "blue" ? 2.f :
+            surface == "gold" || surface == "brass" ? 3.f : surface == "oxblood" ? 4.f :
+            surface == "steel" || surface == "primer" ? 5.f : 6.f;
+        Mesh m = create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+                   p.vertices.data(),uint32_t(p.vertices.size()),p.indices.data(),uint32_t(p.indices.size()));
+        rook_parts.push_back({m, p.base_color, p.material.front(), finish});
+    }
+    log::infof("viewmodel: Rook double barrel, %zu parts",rook_parts.size());
     init_flashlight_meshes();
     init_player_body();
     // Procedural placeholder gun: a barrel (cylinder) + body (box) + grip
@@ -338,6 +361,8 @@ void VulkanEngine::init_viewmodel() {
 }
 
 void VulkanEngine::destroy_viewmodel() {
+    for (auto& p : rook_parts) destroy_mesh(allocator_,p.mesh);
+    rook_parts.clear();
     destroy_flashlight_meshes();
     corpses_destroy();
     destroy_player_body();
@@ -393,7 +418,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     glm::mat4 held_motion(1.0f);
     auto draw_part = [&](const Mesh& m, const glm::mat4& model,
                          const glm::vec4& color, const glm::vec3& emissive,
-                         bool full_emissive) {
+                         bool full_emissive, float finish = 0.f) {
         VkDeviceSize off = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &m.vertex_buffer, &off);
         vkCmdBindIndexBuffer(cmd, m.index_buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -409,7 +434,7 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
         pc.emissive = glm::vec4(emissive, full_emissive ? 1.0f : 0.0f);
         // No texture: albedo/normal index -1 (was left at 0, so the gun
         // was triplanar-tinted with the ground texture), uv scale 1.
-        pc.tex_params = glm::vec4(-1.0f, -1.0f, 1.0f, -1.0f);      // (w -1: kept clean of the ground paste, cube.frag)
+        pc.tex_params = finish > 0.f ? glm::vec4(-67.f,-1.f,finish,-1.f) : glm::vec4(-1.0f, -1.0f, 1.0f, -1.0f);      // (w -1: kept clean of the ground paste, cube.frag)
         vkCmdPushConstants(cmd, pipeline_layout_,
                            kPushConstantStages,
                            0, sizeof(PushConstants), &pc);
@@ -444,6 +469,18 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // rocket camera, which stands far from where the player is).
     if (!mp_->draw && !hud_set().viewmodel) return;
     draw_player_body(cmd, vp, cam);        // (vp is camera-relative here: the body's world matrix has to be too)
+    if (!mp_->draw || mp_->draw->own) {
+        // Draw spent hulls from the same GLB as the two chambered rounds.
+        const bool moving = held_moves;
+        held_moves = false;
+        gunfx_hulls([&](const glm::mat4& m) {
+            glm::mat4 rel_m = m;
+            rel_m[3] -= glm::vec4(cam,0);
+            for (const auto& p : rook_parts) if (p.joint == 'S')
+                draw_part(p.mesh,rel_m,p.colour,{},false,p.finish);
+        });
+        held_moves = moving;
+    }
     if (at_wheel) return;
     if (mp_->draw) {
         // The head is part of the skinned soldier (draw_player_body). Without its file: a box.
@@ -504,6 +541,32 @@ void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world
     // (ViewmodelMesh::magazine - the MR-7, the LR-9) draws that part there and hides it on the gun while it is out
     // (magazine_on_gun(): from the end of MagOut to the end of MagIn); the pistol draws a dark box in the hand.
     const anim::CharacterAnimator* reload_an = mp_->draw ? mp_->draw->animator.get() : (game_.player_body ? body_animator_.get() : nullptr);
+    if (weapon_ == 4 && !rook_parts.empty()) {
+        const auto* an = mp_->draw && !mp_->draw->own ? reload_an : body_animator_.get();
+        const float u = an && an->weapon.break_action && an->reloading_now() ? an->reload_progress() :
+            body_reload_left_ > 0.f && (!mp_->draw || mp_->draw->own) ? glm::clamp(1.f-body_reload_left_/rook::seconds,0.f,1.f) : 0.f;
+        const glm::mat4 root = glm::translate(view_inv_recoil,rook::origin);
+        const glm::mat4 barrels = rook::barrels(u);
+        const glm::mat4 key = rook::key(u);
+        const bool carried = u >= rook::grab && u < rook::seat;
+        glm::vec3 palm(0);
+        if (carried) palm = an && an->magazine_in_hand() ? an->magazine_position()-rook::origin :
+            rook::hand(u,{0,.031f,-.328f},{-.38f,-.36f,.04f});
+        for (const auto& p : rook_parts) {
+            if (p.joint == 'S') {
+                if (u < .055f || u > .91f || (u >= rook::eject && u < rook::grab)) continue;
+                for (int side : {-1,1}) {
+                    glm::mat4 round = barrels;
+                    round[3] = glm::vec4(rook::shell_base(u,side,palm),1);
+                    draw_part(p.mesh,root*round,p.colour,{},false,p.finish);
+                }
+            } else {
+                const auto model = p.joint == 'B' ? root*barrels : p.joint == 'L' ? root*key : root;
+                draw_part(p.mesh,model,p.colour,{},false,p.finish);
+            }
+        }
+        return;
+    }
     const bool pistol_drawn = (mp_->draw ? mp_->draw->pistol : weapon_ == 3) && !pistol_gltf_[0].empty();
     const auto& gun_meshes = weapon_ == 2 && !rifle_gltf_.empty() ? rifle_gltf_ : viewmodel_gltf_;
     const bool mag_part = !pistol_drawn && std::any_of(gun_meshes.begin(), gun_meshes.end(), [](const ViewmodelMesh& m) { return m.magazine; });

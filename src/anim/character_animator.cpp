@@ -1,4 +1,5 @@
 #include "anim/character_animator.h"
+#include "game/break_action.h"
 #include "anim/aim_grid.h"
 #include "anim/arm_swivel.h"
 #include "anim/pace_sync.h"
@@ -2992,6 +2993,16 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         glm::mat4 o(1.0f);
         o[3] = glm::vec4(0.0f, -0.22f * lowered - 0.03f * tilt, k * weapon.recoil_stroke, 1.0f);
         const glm::quat rq = rot_x(k * weapon.recoil_pitch - 0.5f * lowered + 0.22f * tilt) * glm::angleAxis(0.45f * tilt, glm::vec3(0.0f, 0.0f, 1.0f));
+        if (weapon.break_action && tilt > 0.f) {
+            // Present the breech to the support hand, with a wrist snap on closing.
+            const float swing = rook::opened(reload_u_);
+            const float snap = rook::ease(.78f,.866f,reload_u_)-rook::ease(.866f,.963f,reload_u_);
+            o[3] += glm::vec4(-.064f, .061f + .026f*swing, -.084f, 0.f)*tilt;
+            const auto pose = glm::angleAxis(-.16f*tilt,glm::vec3(0,1,0)) *
+                rot_x(k*weapon.recoil_pitch + tilt*(.04f+.13f*swing+.105f*snap)) *
+                glm::angleAxis(.19f*tilt,glm::vec3(0,0,1));
+            return o * glm::translate(glm::mat4(1),pivot) * glm::mat4_cast(pose) * glm::translate(glm::mat4(1),-pivot);
+        }
         return o * glm::translate(glm::mat4(1.0f), pivot) * glm::mat4_cast(rq) * glm::translate(glm::mat4(1.0f), -pivot);
     };
     glm::mat4 off = offset_for(kick);
@@ -3590,6 +3601,7 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
         bool free_arm = false, grip_thumb = false, flat_hand = false;
         glm::quat hand_q(1.0f, 0.0f, 0.0f, 0.0f);
         glm::vec3 hand_p(0.0f);
+        HandPose loading;
         const HandPose* hp = nullptr;                          // (the fingers one by one, where what is held has a pose for them)
         if (held_ == HeldItem::Torch && side == 1) {
             // Fist round the torch body, thumb forward along it.
@@ -3631,7 +3643,10 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
                     const float u = reload_u_, reach = 0.55f * T.mag_out, dwell = 0.04f;
                     auto seg = [](float u0, float u1, float x) { return u1 > u0 ? smooth01(std::clamp((x - u0) / (u1 - u0), 0.0f, 1.0f)) : 1.0f; };
                     glm::vec3 path;
-                    if (u < reach) path = glm::mix(a, well, seg(0.0f, reach, u));
+                    if (weapon.break_action) {
+                        const glm::vec3 pouch = glm::vec3(glm::inverse(W)*glm::vec4(belt,1.f));
+                        path = wpt(weapon.grip_r + rook::hand(u, on_gun-weapon.grip_r, pouch-weapon.grip_r));
+                    } else if (u < reach) path = glm::mix(a, well, seg(0.0f, reach, u));
                     else if (u < T.mag_out) path = glm::mix(well, under, seg(reach, T.mag_out, u));
                     else if (u < T.grab - dwell) path = glm::mix(under, belt, seg(T.mag_out, T.grab - dwell, u));
                     else if (u < T.grab + dwell) path = belt;
@@ -3655,6 +3670,30 @@ void CharacterAnimator::arms(const CharacterAnimationInput& in) {
             curl[0] = 1.05f; curl[1] = 1.30f; curl[2] = 0.85f;
             grip_thumb = true;
             hp = &weapon.pose_l;
+            if (weapon.break_action && reload_w_ > .001f) {
+                // Follow the moving fore-end. Roll over to cradle both shells,
+                // opening the fingers on the way to the belt and after seating.
+                const float u = reload_u_;
+                const float carry = (rook::ease(.21f,.375f,u)-rook::ease(.68f,.805f,u))*reload_w_;
+                const float pinch = (rook::ease(.355f,rook::grab,u)-rook::ease(.64f,.69f,u))*reload_w_;
+                const float open = (rook::ease(.16f,.26f,u)-rook::ease(.74f,.813f,u))*reload_w_;
+                const glm::mat3 moving = Wr * glm::mat3(rook::barrels(u));
+                const glm::vec3 along = moving * glm::vec3(.84f,-.19f,-.50f);
+                const glm::vec3 inward = moving * glm::vec3(.27f,.96f,0.f);
+                a1 = glm::normalize(glm::mix(a1,along,reload_w_));
+                n1 = glm::normalize(glm::mix(n1,inward,reload_w_));
+                a1 = glm::normalize(glm::mix(a1,moving*glm::vec3(.34f,.78f,-.54f),carry));
+                n1 = glm::normalize(glm::mix(n1,moving*glm::vec3(.93f,-.32f,.11f),carry));
+                loading = weapon.pose_l;
+                for (int finger=0; finger<4; ++finger) {
+                    const float close = pinch * (1.f+.045f*finger);
+                    for (int j=0; j<3; ++j)
+                        loading.curl[finger][j] *= 1.f-.73f*open+.63f*close;
+                }
+                loading.thumb[0] += .43f*pinch;
+                loading.thumb[2] += .24f*pinch;
+                hp = &loading;
+            }
         } else if (held_ == HeldItem::Tablet && side == 1) {
             // The tablet lies on the right hand.
             // (2026-12-10, guns2: the fingers lie flat under it - curled 14 - 17 degrees their tips came up through the screen: "loose

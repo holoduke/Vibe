@@ -295,6 +295,7 @@ const ActionInfo kActionInfo[kActionCount] = {
     { "Previous weapon",          "weapon_prev", -1 },
     { "Weapon 4: pistol",         "weapon4",    GLFW_KEY_4 },
     { "Map",                      "map",        GLFW_KEY_M },
+    { "Weapon 5: double barrel",  "weapon5",    GLFW_KEY_5 },
 };
 
 // Dead zone on the whole stick, then the response curve (game/pad_map.h).
@@ -529,6 +530,7 @@ InputFrame Window::consume_input(const InputBindings& b, game::PadMode mode) {
         f.weapon3 = k || p;
     }
     f.weapon4         = act(Action::Weapon4);
+    f.weapon5         = act(Action::Weapon5);
     f.holster         = act(Action::Holster);
     f.weapon_next     = act(Action::WeaponNext);
     f.weapon_prev     = act(Action::WeaponPrev);

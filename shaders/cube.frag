@@ -312,6 +312,14 @@ float g_rf_rough = 1.0;          // a rock formation's detail roughness close by
 #else
 #define DRAW_GRASS pc.grass_params
 #endif
+vec2 rook_finish(float id) {
+    if (id == 1.0) return vec2(.37,0);
+    if (id == 2.0) return vec2(.30,.73);
+    if (id == 3.0) return vec2(.26,.82);
+    if (id == 5.0) return vec2(.29,.77);
+    return vec2(.48,0);
+}
+
 void main() {
     float imp_px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
     // Capture derivatives before any lanes drop out of the LOD blend.
@@ -872,6 +880,27 @@ void main() {
     float terrain_spec_w  = 0.0;
     if (is_terrain) {
 #include "cube_main_terrain.glsl"   // main(): mesh-terrain surface (splat layers, road, terrain parallax + self-shadow)
+    } else if (albedo_idx_raw == -67) {
+        // Rook: use part-local coordinates so the finish follows the hinge.
+        vec3 p = vObjectPos;
+        int finish = int(vTexParams.z);
+        float px = max(length(fwidth(p)), 0.00001);
+        float fine = 1.0 - smoothstep(.00045,.0022,px);
+        if (finish == 1) {
+            float t = length(vec2(p.x*1.14, p.y+.073*p.z-.031+.003*sin(p.z*28.0)));
+            float ring = 1740.0*t+2.6*sin(203.0*t+p.z*10.0)+.8*sin(43.0*p.z);
+            albedo *= 1.0+(.19*sin(ring)+.11*sin(ring*2.7)+.05*sin(ring*7.3))*fine;
+            albedo *= 1.0+.12*sin(210.0*t+p.z*8.0);
+            if ((p.z<-.21 && p.z>-.401) || (p.z>-.015 && p.z<.041)) {
+                vec2 crosscut = sin(vec2(p.y+p.z,p.y-p.z)*2300.0);
+                albedo *= .82+.13*fine*min(crosscut.x,crosscut.y);
+            }
+        } else if (finish == 2) {
+            float band = sin(1480.*p.z+sin(680.*p.x+95.*p.z)+sin(1900.*p.y));
+            albedo *= 1.+fine*(.08*band+.035*sin(band*4.+p.z*400.));
+        } else if (finish == 4) {
+            albedo *= 1.0+.095*fine*sin(72.0*atan(p.x,p.y));
+        }
     } else if (albedo_idx_raw == -66) {
         albedo = vObjectNormal;
         if (vUv.x > 0.7) {
@@ -1369,6 +1398,7 @@ void main() {
         vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
         if (tree_bark) rmf.x = bark_roughness;
         if (albedo_idx_raw == -66) rmf = vec2(vUv.x, 0.0);
+        if (albedo_idx_raw == -67) rmf = rook_finish(vTexParams.z);
         if (g_kit_rm.x >= 0.0) rmf = g_kit_rm;              // (the equipment kit's own roughness and metal: gse_kit.glsl)
         rmf = mix(rmf, vec2(0.55, 0.0), car_scr);           // (a scratch is matt)
         rmf.x = mix(mix(rmf.x, rmf.x * 0.55, rain_wet), 0.04, rain_pool);
@@ -1437,6 +1467,7 @@ void main() {
     vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
     if (tree_bark) rmf.x = bark_roughness;
     if (albedo_idx_raw == -66) rmf = vec2(vUv.x, 0.0);
+    if (albedo_idx_raw == -67) rmf = rook_finish(vTexParams.z);
     if (cd_leaf2) rmf.x = veg_imp ? 0.902 : min(length(vWorldPos - scene.camera_pos.xyz) * 0.005 + 0.45, 0.99);
     if (g_people_mat > 0) rmf = vec2(clamp(g_people_rough, 0.04, 1.0), 0.0);
     outGBuffer1 = vec4(octa_encode(N), is_terrain_pre ? terrain_pom_vis : rmf.x, gbuf_flags(is_foliage_px, rmf.y));

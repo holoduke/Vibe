@@ -245,6 +245,17 @@ void VulkanEngine::build_hud_ui() {
     // cone, as far from the middle as it is on the screen. Closed (4 px) when aiming at rest.
     const float g = std::max(4.0f, std::tan(glm::radians(spread_->model.shown_deg)) /
                                    std::tan(glm::radians(view_fov_deg_) * 0.5f) * io.DisplaySize.y * 0.5f);
+    if (weapon_ == 4 && gun_in_hand() && g > 6.f) {
+        // Each short arc sits on the projected outer edge of the pellet pattern.
+        for (int i=0; i<4; ++i) {
+            const float a = 1.57079633f*i;
+            for (int outline : {1,0}) {
+                dl->PathArcTo(cen,g,a-.255f,a+.255f,9);
+                dl->PathStroke(outline ? col_shadow : col,ImDrawFlags_None,outline ? 3.f : 1.5f);
+            }
+        }
+        return;
+    }
     const float e = g + 5.0f;
     // ImDrawList::AddLine adds half a pixel to each coordinate. The dot
     // and the screen-space overlay already use continuous pixel coordinates.

@@ -27,7 +27,9 @@ struct GunFxState {
     gunfx::Gun next_gun = gunfx::Gun::Rifle;
     uint32_t next_key = 0;
     int shots = 0, impacts = 0;
-    gunfx::Ammo rifle{ gunfx::mag_size(gunfx::Gun::Rifle) }, pistol{ gunfx::mag_size(gunfx::Gun::Pistol) }, none{ 0 };
+    gunfx::Ammo rifle{ gunfx::mag_size(gunfx::Gun::Rifle) }, pistol{ gunfx::mag_size(gunfx::Gun::Pistol) },
+        rook_ammo{2}, none{ 0 };
+    gunfx::Ring<gunfx::Bit, 8> hulls;
     struct Reload { uint32_t who = 0; glm::vec3 well{0.0f}, vel{0.0f}; float total = 1.5f, t = 0.0f, floor_y = -1.0e9f; gunfx::Gun gun = gunfx::Gun::Rifle; bool local = false; };
     gunfx::Ring<Reload, 24> reloads;
     struct BitSlot { gunfx::Bit b; glm::mat4 model{1.0f}, prev{1.0f}; bool fresh = true; bool pistol = false; };
@@ -259,7 +261,7 @@ void gunfx_draw(const glm::mat4& inv_view,
     });
 }
 
-gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g) { GunFxState& S = gs(); return g == gunfx::Gun::Rifle ? S.rifle : g == gunfx::Gun::Pistol ? S.pistol : S.none; }
+gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g) { GunFxState& S = gs(); return g == gunfx::Gun::Rifle ? S.rifle : g == gunfx::Gun::Pistol ? S.pistol : g == gunfx::Gun::Shotgun ? S.rook_ammo : S.none; }
 
 void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total, gunfx::Gun g, float floor_y, bool local) {
     if (!gunfx_on()) return;
@@ -270,19 +272,32 @@ void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total
     if (lg()) log::infof("[gunfx] reload %u begins: %.2f s", who, double(r.total));
 }
 
-void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
+void gunfx_hulls(const std::function<void(const glm::mat4&)>& draw) {
+    auto& S = gs();
+    S.hulls.each([&](const gunfx::Bit& b) {
+        if (glm::distance(b.pos,S.eye)>10.f) return;
+        const glm::vec3 z = glm::normalize(b.axis);
+        const glm::vec3 x = glm::normalize(glm::cross(std::abs(z.y)<.98f ? glm::vec3(0,1,0) : glm::vec3(1,0,0),z));
+        const glm::mat4 basis(glm::vec4(x,0),glm::vec4(glm::cross(z,x),0),glm::vec4(z,0),glm::vec4(0,0,0,1));
+        const auto m = glm::rotate(glm::translate(glm::mat4(1),b.pos),b.angle,b.spin_axis)*basis;
+        draw(glm::translate(m,glm::vec3(0,0,.032f)));
+    });
+}
+
+void gunfx_reload_tick(float dt, bool player_reloading, const glm::mat4& gun_world, glm::vec3 player_well,
                        const GunFxSound& sound, const CasingSound& casing) {
     GunFxState& S = gs();
     dt = std::max(0.0f, dt);
     S.reloads.each([&](GunFxState::Reload& r) {
+        const bool pair = r.gun == gunfx::Gun::Shotgun;
         if (r.who == 0) {
             // (the body's reload ended: full if it got past the bolt - its clock and ours end within a frame of each other -,
             //  else it was broken off - a weapon change, the holster - and the magazine stays as it was)
-            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt, r.gun == gunfx::Gun::Pistol)) gunfx_player_ammo(r.gun).refill(); r.t = 1.0e9f; return; }
+            if (!player_reloading) { if (r.t >= r.total * gunfx::reload_step_at(gunfx::ReloadStep::Bolt, r.gun == gunfx::Gun::Pistol, pair)) gunfx_player_ammo(r.gun).refill(); r.t = 1.0e9f; return; }
             r.well = player_well;
         }
         // (the steps at the animator's phase ends, as fractions of its reload_time - gun_fx.h reload_step_at)
-        const uint32_t m = gunfx::reload_steps(r.t, r.t + dt, r.total, r.gun == gunfx::Gun::Pistol);
+        const uint32_t m = gunfx::reload_steps(r.t, r.t + dt, r.total, r.gun == gunfx::Gun::Pistol, pair);
         r.t += dt;
         const bool heard = r.local || glm::distance(r.well, S.eye) < 40.0f;
         if (heard && sound) {
@@ -293,7 +308,21 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
                 if (lg()) log::infof("[gunfx] reload %u %s at %.3f s", r.who, gunfx::reload_clips[clip], double(r.t));
             }
         }
-        if ((m & 1u) && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while (a small dark box, gun_fx.h Bit)
+        if (pair && (m & 2u)) {
+            const glm::mat3 frame = glm::mat3(gun_world)*glm::mat3(rook::barrels(rook::eject));
+            for (int side : {-1,1}) {
+                gunfx::Bit b;
+                b.axis = glm::normalize(frame[2]);
+                b.pos = glm::vec3(gun_world*glm::vec4(rook::origin+rook::socket(rook::eject,side,.016f),1)) - b.axis*.032f;
+                b.vel = r.vel + b.axis*(1.85f+.12f*side) + glm::normalize(frame[0])*(side*1.14f);
+                b.spin_axis = glm::normalize(frame[0]+frame[1]*(.2f*side));
+                b.spin = 12.f+side*2.f;
+                b.floor_y = r.floor_y+.006f;
+                b.life = 7.f;
+                S.hulls.push(b);
+            }
+        }
+        if (!pair && (m & 1u) && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while (a small dark box, gun_fx.h Bit)
             GunFxState::BitSlot s;
             s.b.pos = r.well; s.b.vel = r.vel + glm::vec3(0.0f, -0.5f, 0.0f);
             s.b.axis = glm::vec3(0.0f, 1.0f, 0.0f); s.b.spin_axis = glm::vec3(1.0f, 0.0f, 0.0f); s.b.spin = 1.5f;
@@ -304,6 +333,14 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
         if ((m & 16u) && r.who == 0) gunfx_player_ammo(r.gun).refill();
     });
     S.reloads.reap([](const GunFxState::Reload& r) { return r.t >= r.total; });
+    S.hulls.each([&](gunfx::Bit& b) {
+        if (gunfx::bit_step(b,dt) && casing) casing(b.pos,false,b.bounces>1);
+        if (b.resting && b.axis.y != 0.f) {
+            b.axis = glm::normalize(glm::vec3(b.axis.x+.08f,0,b.axis.z+.01f));
+            b.angle = 0.f;
+        }
+    });
+    S.hulls.reap([](const gunfx::Bit& b){ return b.age>=b.life; });
     // Use the physical contact time and position for both the landing and the quieter rebound.
     S.bits.each([&](GunFxState::BitSlot& s) {
         const bool heard = gunfx::bit_step(s.b, dt);

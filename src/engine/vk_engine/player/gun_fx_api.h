@@ -47,8 +47,9 @@ using CasingSound = std::function<void(glm::vec3 pos, bool pistol, bool rebound)
 // Once a frame: the reloads' steps (a sound each; the old magazine dropped at MagOut; the player's magazine full at
 // Done). `player_reloading` false ends the player's reload unfinished (a weapon change, the holster); `player_well`
 // moves its drop point with the gun.
-void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
+void gunfx_reload_tick(float dt, bool player_reloading, const glm::mat4& gun_world, glm::vec3 player_well,
                        const GunFxSound& sound, const CasingSound& casing);
+void gunfx_hulls(const std::function<void(const glm::mat4&)>& draw);
 // The casings and dropped magazines lying or falling (small boxes): model, last frame's model, colour - drawn with the
 // moving things in the depth pre-pass and the world pass (world_render.cpp).
 void gunfx_bits(const std::function<void(const glm::mat4&, const glm::mat4&, glm::vec4)>& f);

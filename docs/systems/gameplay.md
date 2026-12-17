@@ -1025,6 +1025,19 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Impacts** (`gunfx_impact`, from the hard-surface branch): a short flash (stone, metal x 1.3), stone chips + a small
   dust puff (lit by the scene, ~0.25 m - the GPU dust grows 0.4 m/s at birth), wood splinters, a wisp off metal. Earth,
   water, glass, cars, people keep their own effects. Decals: the existing capped ring (unchanged).
+- **Rook double barrel**. Press `5` or cycle past the pistol. One click fires both barrels,
+  with one recoil impulse and twelve independent trajectories. The arcs around the dot project
+  the spread cone. After 215 ms the gun breaks open for a 1.76 s reload. Switching weapons
+  interrupts it. Both shells must be seated and the action locked before the gun is loaded.
+  - `tools/weapons/make_rook.py` exports `assets/rook.glb`. The trigger hand is the origin.
+    Material prefixes F, B, L and S identify the frame, barrels, lever and shell.
+  - `src/game/break_action.h` drives the moving chambers, ejectors, support hand and sights.
+    `src/anim/rook_hold.h` sets up the grips. The two empty hulls leave the open breech
+    together and bounce independently. The four mechanical sounds follow the reload phases.
+  - The internal slot is 4. In multiplayer, the low two weapon bits are zero for the Rook
+    and Fire has value 2. A single event produces the pattern on each peer.
+  - Use `VIBE_TEST_WEAPON=5` and `VIBE_TEST_PLAY=112:F;113:-` with `VIBE_TEST_RELOAD_SHOTS`
+    to capture the motion. The `[rook]` tests exercise the rig in both views and the gun effects.
 - **Casings**. Each nearby rifle or pistol shot ejects a brass mesh. `gunfx::bit_step` drives its flight,
   landing and bounce. Inside 18 m, `WorldSound::casing` plays a spatial contact at the impact point.
   The six mono files `assets/sounds/casing_1.wav` through `casing_6.wav` are edited Higgsfield Mirelo

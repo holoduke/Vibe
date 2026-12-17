@@ -178,6 +178,7 @@ struct WeaponDef {
     //   Done    reload_chamber .. 1          the hand back on the gun; firing may resume
     // magazine_in_hand(): reload_grab .. reload_mag_in only. In order: 0 < mag_out < grab < fetch < mag_in < chamber < 1.
     float     reload_mag_out = 0.18f, reload_grab = 0.42f, reload_fetch = 0.58f, reload_mag_in = 0.68f, reload_chamber = 0.84f;
+    bool      break_action = false;
     bool      reload_slap = true;                       // a long gun: the bolt release slapped from the left after the magazine
     glm::vec3 reload_bolt{0.140f, -0.215f, -0.215f};    // (weapon frame) the palm on the bolt release, the receiver's left side
     // A HANDGUN WITH A HIP HOLSTER (2026-12-13, agent "pistol"; anim/pistol_hold.h makes one; docs/animation/aim_grid.md "The

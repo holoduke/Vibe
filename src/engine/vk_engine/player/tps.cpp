@@ -29,6 +29,7 @@
 #include "engine/vk_engine/internal.h"
 #include "anim/character_animator.h"
 #include "anim/pistol_hold.h"
+#include "game/break_action.h"
 #include "anim/arm_swivel.h"
 #include "engine/fp_body.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -122,7 +123,7 @@ void VulkanEngine::tps_keys(InputFrame& in) {
             set_weapon_lowered(lower);
             if (aim && gun_in_hand()) body_aim_ = true;
             if (g.size() >= 2) {
-                weapon_ = std::clamp(g[0] - '0', 0, 3); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2;
+                weapon_ = std::clamp(g[0] - '0', 0, 5); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ >= 4) --weapon_;
                 game_.third_person = g[1] == 't';
                 S.test_orbit = g.size() > 2 ? g.substr(2) : std::string();
             }
@@ -660,7 +661,7 @@ void VulkanEngine::grip_log() {
     const bool third = tps_ && tps_->on && tps_->body_ok;
     const glm::mat4 Vd = third ? tps_->av.view_inv : current_frame_view_.inv_view;
     const glm::mat4 Wd = Vd * (third ? tps_->av.weapon_offset : body_weapon_offset_);
-    const glm::vec3 mz_local = weapon_ == 3 ? pistol_muzzle_ : held_muzzle(weapon_ == 2);
+    const glm::vec3 mz_local = weapon_ == 4 ? rook::muzzle : weapon_ == 3 ? pistol_muzzle_ : held_muzzle(weapon_ == 2);
     const glm::vec3 md(Wd * glm::vec4(mz_local, 1.0f));
     const glm::vec3 bd = glm::normalize(glm::mat3(Wd) * glm::vec3(0.0f, 0.0f, -1.0f));
     const glm::vec3 ma(body_model_ * glm::vec4(body_animator_->muzzle_position(), 1.0f));

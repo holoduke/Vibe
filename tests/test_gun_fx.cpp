@@ -3,6 +3,7 @@
 
 #include "engine/gun_fx.h"
 #include "anim/pistol_hold.h"
+#include "anim/rook_hold.h"
 #include <algorithm>
 #include <string_view>
 
@@ -117,6 +118,51 @@ TEST_CASE("gunfx: a reload's steps come once each, in order, whatever the frame 
     }
     REQUIRE(reload_step_at(ReloadStep::MagOut) == 0.18f);   // (the animator's rifle phase ends: docs/animation/reload.md)
     REQUIRE(reload_step_at(ReloadStep::MagIn, true) == 0.88f);
+}
+
+TEST_CASE("Rook opens before ejection, seats two shells, then locks", "[gunfx][rook]") {
+    namespace r = vibe::rook;
+    vibe::anim::WeaponDef w;
+    vibe::anim::fit_rook(w);
+    REQUIRE(w.break_action);
+    REQUIRE(player_slot(4) == Gun::Shotgun);
+    Ammo a(mag_size(Gun::Shotgun));
+    REQUIRE(a.left == 2);
+    a.shot(); a.shot();
+    REQUIRE(a.empty());
+    const glm::vec3 fore = w.grip_l - w.grip_r;
+    REQUIRE(glm::distance(r::hand(0,fore,{}),fore) < .0001f);
+    REQUIRE(glm::distance(r::hand(1,fore,{}),fore) < .0001f);
+    REQUIRE(r::opened(r::eject) > .99f);
+    REQUIRE(r::opened(r::lock) < .01f);
+    REQUIRE(r::socket(r::eject,0).y > r::mouth.y);
+    for (int side : {-1,1}) {
+        const auto press = r::hand(r::seat,fore,{});
+        REQUIRE(glm::distance(r::shell_base(r::seat,side,press),r::socket(r::seat,side)) < .0001f);
+        REQUIRE(glm::distance(r::socket(0,side),r::socket(1,side)) < .0001f);
+    }
+    for (float dt : {.004f,.016f,.076f,.26f}) {
+        uint32_t seen=0;
+        for (float t=0;t<w.reload_time;t+=dt) {
+            uint32_t m=reload_steps(t,t+dt,w.reload_time,false,true);
+            REQUIRE((m & seen)==0);
+            seen |= m;
+        }
+        REQUIRE(seen==31u);
+    }
+    for (int i=0;i<4;++i) {
+        const int c=reload_clip(Gun::Shotgun,ReloadStep(i));
+        REQUIRE(c==8+i);
+        CHECK(std::string_view(reload_clips[c]).starts_with("rook_"));
+    }
+    for (glm::vec3 d : {glm::vec3(0,0,-1),glm::vec3(0,1,0)}) {
+        for (int i=1;i<r::pellets;++i) {
+            glm::vec3 p=r::direction(d,i,.64f);
+            CHECK(std::abs(glm::length(p)-1.f)<.00001f);
+            CHECK(glm::dot(d,p)>.997f);
+            CHECK(glm::dot(d,p)<1.f);
+        }
+    }
 }
 
 TEST_CASE("gunfx: a casing lands in under a second from shoulder height", "[gunfx]") {

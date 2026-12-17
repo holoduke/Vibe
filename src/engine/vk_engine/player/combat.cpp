@@ -142,7 +142,7 @@ void VulkanEngine::spread_tick(float dt) {
     in.move = glm::length(glm::vec2(player_.velocity.x, player_.velocity.z)) / game::kPlayerMove.max_walk_speed;
     in.airborne = !player_.on_ground && !fly_mode_ && !player_swimming_ && jeep_ride_ < 0;
     in.crouch = player_.crouch_factor;
-    spread_->now_deg = spread_->model.angle_deg(d, in);
+    spread_->now_deg = weapon_ == 4 ? glm::degrees(std::atan(rook::cone)) : spread_->model.angle_deg(d, in);
     // No gun in the hand (the tablet, the lamp, the editor): the crosshair is closed.
     const bool gun = state_ == State::Playing && gun_in_hand() && !terrain_edit_mode_ && game_.weapons_enabled;
     spread_->model.tick(d, std::clamp(dt, 0.0f, 0.1f), gun ? spread_->now_deg : 0.0f);
@@ -197,7 +197,7 @@ glm::vec3 VulkanEngine::spread_shot_dir(glm::vec3 forward, bool rifle) {
 // tower, water, trees, the road's rails, the ground beyond the physics - nearest first within a step).
 static constexpr float kLaserRange = 600.0f, kHitscanStep = 20.0f;
 
-void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle) {
+void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle, bool shotgun) {
     if (!physics_) return;
     glm::vec3 dir = glm::normalize(direction);
 
@@ -231,13 +231,18 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     static const bool old_bolt = std::getenv("VIBE_LASER_BOLT") != nullptr;
     const bool hitscan = !rifle && !old_bolt;
     uint32_t id = 0;
+    // The rifle body doubles as a long tracer. The pellets are compact,
+    // especially near a wall where a long body can start on the far side.
+    const float radius = shotgun ? .009f : kProjectileRad;
+    const float half_length = shotgun ? .014f : kProjectileHalf;
+    const float mass = std::max(0.1f,game_.bullet_mass) * (shotgun ? .18f : 1.f);
     if (!hitscan) {
         id = physics_->add_dynamic_cylinder_ccd(
-            spawn, kProjectileRad, kProjectileHalf, orient,
+            spawn, radius, half_length, orient,
             // + the shooter's own velocity, as any projectile has: fired while
             // strafing, successive bolts then stay on one line of sight instead
             // of forming a row of parallel beams.
-            dir * speed + player_.velocity, std::max(0.1f, game_.bullet_mass));
+            dir * speed + player_.velocity, mass);
         if (id == 0) return;
     }
     // THE CROWD (npc/crowd.h): a shot is heard by the people round - the host's world decides (a replica ignores it)
@@ -249,6 +254,15 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     mp_on_local_fire(origin, direction, rifle);   // multiplayer: tell the others (no-op for a replayed remote shot)
     if (!mp_->remote_shot) {                // (a remote shot: their avatar kicks, the sound comes from there)
         ++body_shot_seq_;                  // the body's recoil; replicated, so others see it too
+        if (shotgun) {
+            // One impulse for both barrels. Recover with the long-gun spring.
+            auto kick = game::kRifleRecoil;
+            kick.pitch_per_shot = 2.35f;
+            kick.first_scale = 1.f;
+            kick.yaw_per_shot = .36f;
+            spread_->recoil_rifle = true;
+            spread_->recoil.on_shot(kick,frand(spawn_rng_state_),glm::smoothstep(0.f,1.f,aim_zoom_),player_.crouch_factor);
+        }
         body_reload_left_ = 0.0f;          // firing ends a reload at once: it never holds a shot back
         muzzle_flash_timer_ = kMuzzleFlashDuration;
         recoil_timer_       = kRecoilDuration;
@@ -257,19 +271,20 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // Shot is "local" — happens at the camera, mostly bypasses 3D
         // attenuation. Light pitch jitter so rapid fire doesn't sound
         // mechanical.
-        if (rifle) play_rifle_shot(origin, true, weapon_ == 3);            // (the close layer, dry: player/gun_audio.cpp)
+        if (shotgun) audio_->play_local(ClipID::RookBlast,.91f,.025f,.022f);
+        else if (rifle) play_rifle_shot(origin, true, weapon_ == 3);            // (the close layer, dry: player/gun_audio.cpp)
         else       audio_->play_local(ClipID::Laser, 0.7f, 0.05f, 0.06f);
     }
 
     Projectile p{};
     p.body_id = id;
     p.jolt_handle = id ? physics_->handle_of(id) : 0;
-    p.radius = kProjectileRad;
+    p.radius = radius;
     // The faster the gun fires, the shorter each bolt: at a high rate long
     // bolts ran together into one continuous beam. Full length up to 6
     // shots a second, down to a quarter at 24 and above (the look only -
     // the physics body keeps its size).
-    p.half_length = rifle ? kProjectileHalf * 0.22f
+    p.half_length = shotgun ? half_length : rifle ? kProjectileHalf * 0.22f
                           : kProjectileHalf * std::clamp(6.0f / std::max(game_.fire_rate_rps, 0.1f), 0.25f, 1.0f);
     p.ttl = kProjectileTtl;
     p.initial_speed = speed;
@@ -301,7 +316,8 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         glm::vec3 up = glm::cross(right, dir);
         // ... of the weapon as it is held: at the ready it is lower than when aimed, and somebody
         // else's is in their shoulder. (Same frame the weapon is drawn in: view x offset.)
-        glm::vec3 m = !mp_->remote_shot && weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle);                // (the top barrel's tip: props.cpp)
+        const glm::vec3 tip = shotgun ? rook::muzzle : !mp_->remote_shot && weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle);
+        glm::vec3 m = tip;                // (the top barrel's tip: props.cpp)
         const glm::mat4* wo = shot_weapon_offset_ ? shot_weapon_offset_
                             : (!mp_->remote_shot && body_animator_ && game_.player_body ? &body_fire_offset_ : nullptr);
         if (wo) m = glm::vec3(*wo * glm::vec4(m, 1.0f));
@@ -312,7 +328,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // body's hands (tps.cpp: the avatar's view x its fire offset). The basis above was built from the shot's direction
         // round the EYE: in third person that is the head, not the hands, and the gun's sway was not in it.
         if (!mp_->remote_shot && !shot_weapon_offset_) {
-            const glm::vec4 mv(weapon_ == 3 ? pistol_muzzle_ : held_muzzle(rifle), 1.0f);
+            const glm::vec4 mv(tip, 1.0f);
             if (tps_ && tps_->on && tps_->body_ok) barrel = glm::vec3(tps_->av.view_inv * tps_->av.fire_offset * mv);
             // (first person: the camera as last drawn - player_.view_matrix() is the eye of the physics step, not the camera
             //  with its smoothing and bob: the beam started half a metre below the gun on the screen)
@@ -335,18 +351,23 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
         // drawn muzzle - an armed NPC's flash is made by wanted_world.cpp at his own gun's tip (a pistol is not the rifle)
         gunfx::Gun g; uint32_t key = 0;
         gunfx_take_next(rifle, g, key);
-        if (!mp_->remote_shot && weapon_ == 3) g = gunfx::Gun::Pistol;
+        if (shotgun) g = gunfx::Gun::Shotgun;
+        else if (!mp_->remote_shot && weapon_ == 3) g = gunfx::Gun::Pistol;
         p.tracer_k = rifle ? gunfx_tracer(g, key) : 1.0f;
         if (!wanted_npc_firing()) {
             const bool fp = !mp_->remote_shot && !shot_weapon_offset_ && !(tps_ && tps_->on && tps_->body_ok);
             const float fy = std::max(sample_terrain_height(barrel.x, barrel.z), barrel.y - 1.8f);
-            gunfx_shot(barrel, dir, g, fp, current_frame_view_.view, mp_->remote_shot ? glm::vec3(0.0f) : player_.velocity, fy);
-            if (!mp_->remote_shot && gunfx_on()) view_shake_add(rifle ? 0.07f : 0.04f, -dir, "a shot");      // (a small kick of the view, by the camera_shake setting)
+            for (float dx : {-.015f,.015f}) {
+                gunfx_shot(shotgun ? barrel+dx*right : barrel, dir, g, fp, current_frame_view_.view,
+                           mp_->remote_shot ? glm::vec3(0.0f) : player_.velocity, fy);
+                if (!shotgun) break;
+            }
+            if (!mp_->remote_shot && gunfx_on()) view_shake_add(shotgun ? .185f : rifle ? 0.07f : 0.04f, -dir, "a shot");      // (a small kick of the view, by the camera_shake setting)
         }
     }
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
-    p.heavy_bullet = rifle && weapon_ != 3;
+    p.heavy_bullet = rifle && !shotgun && weapon_ != 3;
     if (hitscan) {
         // where its way ends: the first thing a bolt would stop on (the physics: level, terrain, buildings, crates),
         // or a car's body (car_shot.cpp - the players' and the NPC world's), or the range
@@ -361,6 +382,21 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
             p.hs_end = glm::distance(ch, spawn); p.hs_stop = 2; p.hs_car = car;
         }
         p.ttl = 1.0f;
+    }
+    if (shotgun) {
+        // One trigger and one network event. Each pellet enters the ordinary
+        // collision, glass and hit pipeline with its own continuous body.
+        p.ttl = std::min(p.ttl, 72.f / speed);
+        const float phase = dir.x*137.f + dir.y*87.f;
+        for (int i=1; i<rook::pellets; ++i) {
+            Projectile pellet = p;
+            pellet.initial_dir = rook::direction(dir,i,phase);
+            pellet.body_id = physics_->add_dynamic_cylinder_ccd(spawn,kProjectileRad,kProjectileHalf,
+                align_local_y_to_quat(pellet.initial_dir),pellet.initial_dir*speed + player_.velocity,mass);
+            if (!pellet.body_id) continue;
+            pellet.jolt_handle = physics_->handle_of(pellet.body_id);
+            projectiles_.push_back(pellet);
+        }
     }
     projectiles_.push_back(p);
 }
@@ -927,7 +963,7 @@ void VulkanEngine::update_projectiles(float dt) {
                     float conv = std::max(0.0f, 1.0f - dflown / 12.0f);
                     glm::vec3 vis = bp + it->trail_offset * conv;
                     glm::vec3 ta = it->trail_prev;
-                    if (glm::distance(ta, vis) > 0.05f && dflown < 300.0f) {
+                    if (it->tracer_k > 0.f && glm::distance(ta, vis) > 0.05f && dflown < 300.0f) {
                         if (tracer_segs_.size() >= kTracerMax) {
                             // Pool full: drop the oldest (front — pushed
                             // chronologically, aged uniformly), never the
@@ -962,7 +998,7 @@ void VulkanEngine::update_projectiles(float dt) {
             if (was_impact) {
                 // Final tracer segment up to the impact point so the
                 // trail visually reaches the surface it hit.
-                if (!it->hitscan && glm::distance(it->trail_prev, hit_pos) < 30.0f &&
+                if (!it->hitscan && it->tracer_k > 0.f && glm::distance(it->trail_prev, hit_pos) < 30.0f &&
                     glm::distance(it->trail_prev, hit_pos) > 0.05f) {
                     if (tracer_segs_.size() >= kTracerMax) {
                         tracer_segs_.erase(tracer_segs_.begin());

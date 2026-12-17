@@ -19,6 +19,7 @@
 #include "engine/net/net_anim.h"
 #include "engine/net/join_state.h"
 #include "anim/anim_lod.h"
+#include "anim/rook_hold.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
 #include "engine/cpu_prof.h"
@@ -109,7 +110,10 @@ void VulkanEngine::mp_update(float dt) {
     ls.health = uint8_t(glm::clamp(mp_->health, 0.0f, 100.0f));
     // (the two low bits: what is held. Above them: the car this player rides in beside its
     //  driver, + 1 - so the others seat them there. No room of its own in the packed state.)
-    ls.weapon = uint8_t((holstered_ ? 3 : std::min(weapon_,2)) | ((jeep_ride_ >= 0 ? jeep_ride_ + 1 : 0) << 2));
+    // Laser selection was retired. Use its low-bit slot for the Rook and
+    // preserve all six passenger hint bits, including cars 32 to 63.
+    const int held_slot = holstered_ ? 3 : weapon_ == 4 ? 0 : std::min(weapon_,2);
+    ls.weapon = uint8_t(held_slot | ((jeep_ride_ >= 0 ? jeep_ride_ + 1 : 0) << 2));
     ls.ride_key = jeep_ride_ >= 0 && size_t(jeep_ride_) < jeep_all_.size() ? jeep_all_[size_t(jeep_ride_)]->net_key : 0;      // (protocol 37: which car, by its key - the number above is only a hint)
     // The movement keys: what this player wants, so others can predict starts, stops and turns as the controller will make them.
     ls.move = net::move_bits(last_pin_);
@@ -171,11 +175,13 @@ void VulkanEngine::mp_update(float dt) {
             const glm::vec3 o(e.a[0], e.a[1], e.a[2]), d(e.b[0], e.b[1], e.b[2]);
             mp_->remote_shot = true;
             for (const auto& a : mp_->avatars) if (a.id == e.from && a.animator) shot_weapon_offset_ = &a.fire_offset;
-            const bool rifle = e.v > 0.5f;                  // (Fire: v = 1 for the rifle, 0 for the laser)
-            fire_projectile(o, d, rifle);
+            const bool rifle = e.v > 0.5f;                  // (Fire: v = 2 for the Rook, 1 for the rifle, 0 for the legacy laser)
+            const bool shotgun = e.v == 2.f;
+            fire_projectile(o, d, rifle, shotgun);
             shot_weapon_offset_ = nullptr;
             mp_->remote_shot = false;
-            if (audio_) { if (rifle) play_rifle_shot(o, false); else world_sound_->play_at(ClipID::Laser, o, 0.8f); }      // (the rifle: a machine gun, combat.cpp)
+            if (audio_ && world_sound_ && shotgun) world_sound_->play_at(ClipID::RookBlast,o,1.f);
+            else if (audio_) { if (rifle) play_rifle_shot(o, false); else world_sound_->play_at(ClipID::Laser, o, 0.8f); }      // (the rifle: a machine gun, combat.cpp)
             for (auto& a : mp_->avatars) if (a.id == e.from) { a.recoil_t = kRecoilDuration; a.muzzle_t = kMuzzleFlashDuration; a.combat_t = 0.0f; }
             wanted_shot(e.from, o, d);                      // (WANTED: the host counts a client's shot near people - wanted_world.cpp)
         } else if (e.kind == net::Event::NpcFire || e.kind == net::Event::Wanted) {
@@ -312,6 +318,7 @@ void VulkanEngine::mp_update(float dt) {
             log::infof("[cartruth] SH %.3f 900 %.3f %.3f %.3f %.2f 0 0", wall, double(av->st.px), double(av->st.py), double(av->st.pz), double(std::hypot(av->st.vx, av->st.vz)));
         }
         av->st.weapon &= 3;
+        if (av->st.weapon == 0) av->st.weapon = 4;
         av->teleported = av->teleported || p.teleported;
     }
 
@@ -376,8 +383,10 @@ void VulkanEngine::mp_pose_avatars(float dt) {
         body_drive::tune_frame(*a.animator, in.aiming);
         in.body_rest = people_ ? people_->rest_of(player_mh_build(s.body)) : std::span<const glm::vec3>();      // (the gun is held by that body's own arms: character_animator.cpp arms)
         if (a.animator) {                   // (... and the same low ready, hip fire, recoil, sight and muzzle as the own third-person body: tps.cpp)
-            const bool rifle_held = (s.weapon & 3) == 2;
-            held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
+            const bool rifle_held = (s.weapon & 3) == 2 || s.weapon == 4;
+            if (s.weapon == 4 || a.animator->weapon.break_action) a.animator->weapon = anim::default_rifle();
+            if (s.weapon == 4) anim::fit_rook(a.animator->weapon);
+            else held_weapon_def(a.animator->weapon, rifle_held, true);      // (2026-12-10: also the fore-end of the gun they hold - tps.cpp)
         }
         if (dying) in.dying = glm::clamp(a.dying_t / std::max(kDying, 1e-3f), 0.0f, 1.0f);
         // At the wheel of a car: in its seat, hands on the wheel, as the local driver is posed
@@ -618,7 +627,7 @@ void VulkanEngine::draw_remote_players(VkCommandBuffer cmd, const glm::mat4& vp)
                 if (f.flyable && !f.dead && f.pilot == 2 && f.owner == a.id) flying = true;
         if (flying) continue;
         // What they hold, as replicated: the laser gun, the tablet or the rifle (a torch is not drawn for others).
-        recoil_timer_ = a.recoil_t; muzzle_flash_timer_ = a.muzzle_t; weapon_ = a.st.weapon <= 2 ? a.st.weapon : 0; flashlight_on_ = false;
+        recoil_timer_ = a.recoil_t; muzzle_flash_timer_ = a.muzzle_t; weapon_ = a.st.weapon == 4 || a.st.weapon <= 2 ? a.st.weapon : 0; flashlight_on_ = false;
         a.unarmed = (a.st.weapon & 3) == 3;      // (weapon 3: empty hands - game/weapon_select.h)
         mp_->draw = &a;
         draw_viewmodel(cmd, vp, a.view_inv);
@@ -734,7 +743,7 @@ void VulkanEngine::mp_on_local_fire(glm::vec3 origin, glm::vec3 dir, bool rifle)
     e.kind = net::Event::Fire; e.from = net_->id();
     e.a[0] = origin.x; e.a[1] = origin.y; e.a[2] = origin.z;
     e.b[0] = dir.x; e.b[1] = dir.y; e.b[2] = dir.z;
-    e.v = rifle ? 1.0f : 0.0f;                     // which gun: the others draw and hear it
+    e.v = weapon_ == 4 ? 2.0f : rifle ? 1.0f : 0.0f;                     // which gun: the others draw and hear it
     net_->send_event(e);
 }
 

@@ -362,7 +362,7 @@ void VulkanEngine::draw_game_hud() {
             struct Slot { const char* key; const char* name; bool on; int cell; };   // cell: the icon's column in the atlas
             const bool held = !flashlight_on_ && !holstered_;
             const Slot slots[] = { { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
-                                    { "3", "RIFLE", held && weapon_ == 2, 2 }, { "4", "PISTOL", held && weapon_ == 3, -1 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
+                                    { "3", "RIFLE", held && weapon_ == 2, 2 }, { "4", "PISTOL", held && weapon_ == 3, -1 }, { "5", "ROOK", held && weapon_ == 4, -2 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
                                     { "F", "LIGHT", flashlight_on_, 3 } };
             const float tile = 56.0f * s, big = 64.0f * s, gap = 8.0f * s;
             float total = -gap;
@@ -379,9 +379,16 @@ void VulkanEngine::draw_game_hud() {
                 if (sl.cell < 0) {
                     const auto ink = hud::fade(sl.on ? hud::kText : IM_COL32(210,216,225,130),ba);
                     auto pt = [&](float x0,float y0) { return ImVec2(p0.x+sz*x0,p0.y+sz*y0); };
+                    if (sl.cell == -2) {
+                        dl->AddQuadFilled(pt(.09f,.53f),pt(.38f,.37f),pt(.48f,.47f),pt(.12f,.72f),ink);
+                        dl->AddRectFilled(pt(.31f,.365f),pt(.65f,.52f),ink,2*s);
+                        for (float y : {.37f,.434f}) dl->AddLine(pt(.42f,y),pt(.92f,y),ink,2.4f*s);
+                        dl->AddCircle(pt(.45f,.534f),sz*.061f,ink,12,1.6f*s);
+                    } else {
                     dl->AddRectFilled(pt(.19f,.32f),pt(.83f,.47f),ink,1.8f*s);
                     dl->AddQuadFilled(pt(.26f,.46f),pt(.46f,.46f),pt(.38f,.76f),pt(.20f,.76f),ink);
                     dl->AddRect(pt(.4f,.44f),pt(.59f,.59f),ink,2*s,0,1.5f*s);
+                    }
                 } else if (hud_icons_id_) {
                     const float cells = 5.0f;   // (the atlas: one 256 px cell per slot, tools/hud/make_hands_icon.ps1)
                     const ImVec2 uv0(float(sl.cell) / cells, 0.0f), uv1(float(sl.cell + 1) / cells, 1.0f);

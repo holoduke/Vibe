@@ -25,13 +25,13 @@ TEST_CASE("weapons: a number takes that weapon, 0 puts it away and brings the sa
 
 TEST_CASE("weapons: wheel and pad skip the disabled laser in both directions", "[weapon][holster]") {
     WeaponChoice c;
-    for (int step : {1, -1, 5, -5}) {
+    for (int step : {1, -1, 6, -6}) {
         c = WeaponChoice{};
-        const int expected[] = {3, 0, 1, 2};
-        for (int i = 0; i < 4; ++i) {
+        const int expected[] = {3, 4, 0, 1, 2};
+        for (int i = 0; i < 5; ++i) {
             c = weapon_cycle(c, step);
             REQUIRE(c.weapon != 0);
-            REQUIRE((c.away ? 0 : c.weapon) == expected[step > 0 ? i : (6 - i) % 4]);
+            REQUIRE((c.away ? 0 : c.weapon) == expected[step > 0 ? i : (8 - i) % 5]);
             REQUIRE(weapon_pick(c, 0) == c);
         }
     }

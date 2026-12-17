@@ -556,8 +556,8 @@ void VulkanEngine::talk_input(InputFrame& in, float /*dt*/) {
     };
     if (!talk_active()) {
         if (T.swallow) {      // (what ended the talk is still held: not the game's yet)
-            if (in.edit_key || in.menu_key || in.fire_held || in.nav.accept || in.nav.back || in.weapon1 || in.weapon2 || in.weapon3 || in.weapon4) {
-                in.edit_key = in.menu_key = in.fire = in.fire_held = in.jump = in.crawl = in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = false;
+            if (in.edit_key || in.menu_key || in.fire_held || in.nav.accept || in.nav.back || in.weapon1 || in.weapon2 || in.weapon3 || in.weapon4 || in.weapon5) {
+                in.edit_key = in.menu_key = in.fire = in.fire_held = in.jump = in.crawl = in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = in.weapon5 = false;
             } else T.swallow = false;
         }
         return;

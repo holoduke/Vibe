@@ -15,6 +15,7 @@
 // Casings: brass flicked out to the right and a little back (casing_launch), drawn as GPU debris particles that fall,
 // bounce and rest (gpu_particles.comp); casing_rest_distance says where one comes down on flat ground (tests).
 #include <glm/glm.hpp>
+#include "game/break_action.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -151,9 +152,9 @@ inline bool ricochets(float graze, float u) {
 // 2026-12-13): the magazine drops at the end of MagOut, the pouch at the grab, the click at the end of MagIn, the bolt at
 // the end of Chamber - the same fractions the animator uses, so the sounds and the drop land on its motion.
 constexpr Gun player_slot(int slot) {
-    return slot==3 ? Gun::Pistol : slot==2 ? Gun::Rifle : Gun::Laser;
+    return slot==4 ? Gun::Shotgun : slot==3 ? Gun::Pistol : slot==2 ? Gun::Rifle : Gun::Laser;
 }
-inline int mag_size(Gun g) { return g == Gun::Rifle || g == Gun::Soldier ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 8 : 0; }
+inline int mag_size(Gun g) { return g == Gun::Rifle || g == Gun::Soldier ? 30 : g == Gun::Pistol ? 15 : g == Gun::Shotgun ? 2 : 0; }
 struct Ammo {
     int size = 0, left = 0;
     explicit Ammo(int n = 0) : size(n), left(n) {}
@@ -168,15 +169,21 @@ enum class ReloadStep : uint8_t { MagOut = 0, Grab = 1, MagIn = 2, Bolt = 3, Don
 // Each weapon has four contacts in animation order. Done only refills the magazine.
 inline constexpr std::array reload_clips{
     "reload_mag_out", "reload_pouch", "reload_mag_in", "reload_bolt",
-    "reload_pistol_mag_out", "reload_pistol_pouch", "reload_pistol_mag_in", "reload_pistol_bolt"
+    "reload_pistol_mag_out", "reload_pistol_pouch", "reload_pistol_mag_in", "reload_pistol_bolt",
+    "rook_open", "rook_eject", "rook_pair", "rook_lock"
 };
-static_assert(reload_clips.size() == 2 * int(ReloadStep::Done));
+static_assert(reload_clips.size() == 3 * int(ReloadStep::Done));
 constexpr int reload_clip(Gun gun, ReloadStep step) {
     if (step == ReloadStep::Done) return -1;
-    return (gun == Gun::Pistol ? int(ReloadStep::Done) : 0) + int(step);
+    const int bank = gun == Gun::Shotgun ? 2 : gun == Gun::Pistol ? 1 : 0;
+    return bank * int(ReloadStep::Done) + int(step);
 }
 // When each step happens, as a fraction of the reload's time (rifle / pistol: the animator's WeaponDef phase ends).
-inline float reload_step_at(ReloadStep s, bool pistol = false) {
+inline float reload_step_at(ReloadStep s, bool pistol = false, bool shotgun = false) {
+    if (shotgun) {
+        constexpr float at[] = {rook::unlock, rook::eject, rook::seat, rook::lock, 1.f};
+        return at[int(s)];
+    }
     switch (s) {
         case ReloadStep::MagOut: return pistol ? 0.20f : 0.18f;
         case ReloadStep::Grab:   return pistol ? 0.50f : 0.42f;
@@ -186,11 +193,11 @@ inline float reload_step_at(ReloadStep s, bool pistol = false) {
     }
 }
 // The steps passed going from elapsed `a` to `b` seconds of a reload `total` seconds long: bit i = ReloadStep(i).
-inline uint32_t reload_steps(float a, float b, float total, bool pistol = false) {
+inline uint32_t reload_steps(float a, float b, float total, bool pistol = false, bool shotgun = false) {
     uint32_t m = 0;
     if (!(total > 0.0f)) return m;
     for (int i = 0; i <= int(ReloadStep::Done); ++i) {
-        const float t = reload_step_at(ReloadStep(i), pistol) * total;
+        const float t = reload_step_at(ReloadStep(i), pistol, shotgun) * total;
         if (a < t && b >= t) m |= 1u << i;
     }
     return m;

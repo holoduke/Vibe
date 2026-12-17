@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Rook double barrel](systems/gameplay.md) shares its hinge, shell positions and reload timing between the player, remote avatars and sound effects. Select it with `5`.
 - 2026-12-17. [Reload sounds](systems/gameplay.md) use four Higgsfield cues per weapon. The animation phase selects the cue, and the original shooter determines the position and weapon. Use `L` in `VIBE_TEST_PLAY` to test a reload.
 
 - 2026-12-17. [Spent brass](systems/gameplay.md) uses six short Higgsfield contacts. The casing simulation triggers the landing and a softer rebound. [The audio bank](../src/engine/casing_audio.h) limits overlapping hits during bursts.

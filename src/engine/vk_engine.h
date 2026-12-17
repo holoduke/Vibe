@@ -1045,7 +1045,7 @@ private:
         glm::vec3 last_vel{0.0f};  // its velocity at the last update (an impact = a turn since then, not since the muzzle: gun_fx 2026-12-13)
     };
     std::vector<Projectile> projectiles_;
-    void fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle = false);   // rifle: a bullet, not a laser bolt
+    void fire_projectile(glm::vec3 origin, glm::vec3 direction, bool rifle = false, bool shotgun = false);   // rifle: a bullet, not a laser bolt
     void update_projectiles(float dt);
     // Bullet tracer afterimage. Every frame a projectile lives, the
     // segment it travelled is pushed here and fades over kTracerFade
@@ -1387,7 +1387,7 @@ private:
     // Empty hands (2026-12-05; key 0, the mouse wheel's ring, D-pad right held - game/weapon_select.h): weapon_ is the one
     // that comes back; nothing is drawn in the hands, nothing fires; replicated as weapon 3.
     bool holstered_ = false;
-    bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3) && !flashlight_on_ && !holstered_; }
+    bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3 || weapon_ == 4) && !flashlight_on_ && !holstered_; }
     bool tablet_in_hand() const { return weapon_ == 1 && !flashlight_on_ && !holstered_; }
     // SLEEP in a bed (2026-12-05; vk_engine/player/sleep.cpp, the rules: game/sleep.h): E at a bed of a house.
     struct SleepState;
@@ -1856,7 +1856,7 @@ private:
     bool tps_draw_body(VkCommandBuffer cmd, const glm::mat4& vp);      // (world_render) the body + what it holds; false: first person
     glm::vec3 shot_aim(glm::vec3& origin);             // where a shot leaves and its direction: the eye along the view, or (third person) toward what the crosshair is on
 
-    bool prev_weapon_key_[4]{};
+    bool prev_weapon_key_[5]{};
     bool airstrike_click_ = false;
     struct Airstrike {
         int       phase = 0;        // 0 ready, 1 aircraft inbound, 2 bomb falling, 3 cooldown
