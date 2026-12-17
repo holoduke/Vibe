@@ -310,6 +310,7 @@
         float wt_obs_hole = 0.0;        // ... and the dark hole in the lee of each
         float wt_riv_B = 0.0;           // fast / narrow water: whiter foam and milky water (the reference game's B term)
         float wt_aer = 0.0;             // air churned into the body (tumbling water at a rapid / steep sheet): whiter, opaque
+        float wt_sheet_core = 0.0;
         float wt_fall_k = 0.0;          // a waterfall's body and the boil at its foot: SOLID froth (no lace holes, no mirror)
         vec3  wt_dbg_rel = vec3(0.0);   // (VIBE_RM_SKIP=142606336: the stream relief - r its height x 2 + 0.5, gb its slope x 0.5 + 0.5)
         float wt_glass = 0.0;           // water speeding over a hump: glassy, a lighter blue-green (THE GLASSY TONGUE)
@@ -747,15 +748,16 @@
                             // (the strands: wt_flow_streaks, shared with the steep chutes below)
                             float st3 = wt_flow_streaks(wt_st.lat, c * 2.6, 0.0);
                             float s2 = noise2(vec2(wt_st.lat * 13.0, c * 6.5) + 2.0);
-                            float torn = smoothstep(0.32, 0.6, st3);
+                            float torn = smoothstep(0.35, 0.66, mix(st3, s2, 0.27));
+                            wt_sheet_core = wfall * (1.0 - torn) * (1.0 - 0.42 * s2);
                             // (a body of white: dark glassy strands between only near the lip, where the water has not
                             //  yet broken up; lower it is torn to air nearly everywhere)
                             float broken = smoothstep(0.15, 1.2, dfall);
-                            wt_riv_foam = max(wt_riv_foam, wfall * mix(mix(0.30, 0.75, broken), 1.0, torn));
+                            wt_riv_foam = max(wt_riv_foam, wfall * mix(mix(0.21, 0.57, broken), 1.0, torn));
                             wt_aer = max(wt_aer, wfall * mix(0.4, 0.9, broken));           // (the air in it: opaque, pale - no looking through)
                             // (2026-11-28: the body was still laced - bubble walls with holes - and mixed at 75-95 %,
                             //  so the trees behind the eye showed in it as a mirror. The reference's body is opaque.)
-                            wt_fall_k = max(wt_fall_k, wfall * mix(mix(0.55, 0.92, broken), 1.0, torn));
+                            wt_fall_k = max(wt_fall_k, wfall * mix(mix(0.36, 0.72, broken), 1.0, torn));
                             wnor = normalize(wnor + vec3(rv.y, 0.0, -rv.x) * ((s2 - 0.5) * 0.6 * wfall));      // (the strands ripple the sheet across)
                         }
                         float wland = wt_st.foot * smoothstep(1.0, 1.8, scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1) - 1].z - scene.stream_pts[max(int(wt_st.seg), wt_st.rng.x + 1)].z);
@@ -1235,6 +1237,10 @@
 #endif
         fres *= 1.0 - 0.85 * clamp(wt_fall_k, 0.0, 1.0);      // (froth is rough: a fall's body mirrors nothing)
 
+        // Subpixel facets scatter the sky across a rapid. Keep slow pools and the sea unchanged.
+        float wt_rapid_scatter = wt_sk * wt_riv_k * clamp(max(smoothstep(0.06, 0.50, wt_sl),
+                0.68 * smoothstep(0.65, 2.4, wt_riv_speed)) + 0.35 * wt_aer, 0.0, 1.0);
+        fres *= 1.0 - 0.50 * wt_rapid_scatter;
         vec3 refl = reflect(rd, wnor);
 #ifndef VIBE_WATER
         if (wt_sig2 > 0.0) refl = normalize(refl + vec3(0.0, 2.0 * wt_sig2 / (clamp(-rd.y, 0.0, 1.0) + 0.8 * sqrt(wt_sig2)), 0.0));      // (THE ROUGH SEA'S MIRROR, above)
@@ -2308,6 +2314,8 @@
         }
 #endif
         // Break up coherent reflections on aerated chutes, preserving the sky on calm pools.
+        vec3 wt_diffuse_sky = vec3(dot(reflCol, vec3(0.2126, 0.7152, 0.0722)));
+        reflCol = mix(reflCol, mix(baseTint, wt_diffuse_sky, 0.55), 0.48 * wt_rapid_scatter);
         reflCol = mix(reflCol, baseTint, 0.58 * smoothstep(0.03, 0.78, wt_aer));
         reflCol = mix(reflCol, mix(baseTint, reflCol * 0.8, 1.0 - wt_riv_k), wt_rdown);
         // Damp Fresnel toward zero in shallow shore water so the
@@ -2750,6 +2758,7 @@
             vec3 froth = mix(vec3(0.70, 0.75, 0.78), vec3(0.92, 0.94, 0.96), fthick) *
                          (scene.sun_color.rgb * scene.sun_color.a * (fNL * 0.85 + 0.10 * max(sunDirW.y, 0.0)) * (0.25 + 0.75 * water_lit) * 0.62 +
                           scene.sky_color.rgb * 0.45 * (0.65 + 0.35 * clamp(fn.y, 0.0, 1.0)));
+            froth *= mix(vec3(1.0), vec3(0.69, 0.87, 0.9), wt_sheet_core);
             froth *= mix(1.0, mix(0.78, 1.06, wt_sw_T), clamp(wt_sw_white * 2.0, 0.0, 1.0));      // (bubble walls lighter, the gaps a little grey: a thick sheet keeps its texture)
             col_w = mix(col_w, froth, white * mix(mix(0.75, 0.95, fthick), 1.0, clamp(wt_fall_k, 0.0, 1.0)));
         }
