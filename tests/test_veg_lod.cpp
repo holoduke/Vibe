@@ -6,12 +6,79 @@
 #include "engine/veg_lod.h"
 #include "engine/tree_shadow.h"
 #include "engine/forest_canopy.h"
+#include "engine/forest_depth.h"
+#include "engine/veg_groups.h"
 #include "../shaders/shoreside_meadow.glsl"
 
 #include <vector>
 
 using namespace vibe;
 using Catch::Approx;
+
+TEST_CASE("forest detail follows nearby cover and leaves openings, close trees and overhead views alone", "[veglod]") {
+    forest::Shelter s;
+    for (int i=0; i<12; ++i) {
+        s.add({12.f,-1.7f,float(i)-5.5f},16.f);
+        s.add({22.f,-1.7f,float(i)-5.5f},16.f);
+    }
+    REQUIRE(s.local >= 10.f);
+    const auto cover = s.pack(-1.2f);
+    const auto scale = [&](glm::vec3 d) { return forest::forest_lod_scale(cover,d,glm::length(d),8.f); };
+    CHECK(scale({180.f,0,0}) == Approx(.61f));
+    CHECK(scale({-180.f,0,0}) == 1.f);
+    CHECK(scale({0,0,180.f}) == 1.f);
+    CHECK(scale({64.f,0,0}) == 1.f);
+    CHECK(scale({180.f,90.f,0}) == 1.f);
+    CHECK(scale({180.f,0,-.01f}) == Approx(scale({180.f,0,.01f})).margin(.001));
+    CHECK(s.pack(2.5f) == glm::uvec4(0));
+    float last = 1.f;
+    for (int d=1; d<240; ++d) {
+        const float k = scale({float(d),0,0});
+        REQUIRE(k <= last+.00001f);
+        REQUIRE(last-k < .008f);
+        last=k;
+    }
+    forest::Shelter open;
+    for (int i=0; i<40; ++i) {
+        open.add({12,-22,2},14);    // camera above the crowns
+        open.add({14,1,1},2);       // bushes
+        open.add({35,-1,0},18);     // a distant row across a clearing
+    }
+    CHECK(open.pack(1.f) == glm::uvec4(0));
+}
+
+TEST_CASE("forest cover follows edits, streamed slots and partial groups", "[veglod][renderer]") {
+    veggroups::Cache groups;
+    bool removed = false;
+    auto add = [&](veggroups::Box& b, uint32_t i) {
+        if (i == 31 || (i == 64 && !removed) || i == 127 || i == 128 || i == 260) {
+            groups.mark_tree(i);
+            b.add(glm::vec4(i==260 ? 300.f : 4.f,0,8,1),12,7,1);
+        }
+    };
+    int probes = 0;
+    auto found = [&](float x=0.f) {
+        return forest::nearby(groups,glm::vec3(x,0,0),[&](uint32_t i) {
+            ++probes;
+            return glm::vec3(i==260 ? 300.f : 4.f,0,8);
+        });
+    };
+    groups.refresh(261,add);
+    CHECK(found() == std::vector<uint32_t>{31,64,127,128});
+    const int first = probes;
+    CHECK(found(23) == std::vector<uint32_t>{31,64,127,128});
+    CHECK(probes == first);
+    CHECK(found(295) == std::vector<uint32_t>{260});
+    CHECK(found() == std::vector<uint32_t>{31,64,127,128});
+    removed = true;
+    groups.touch(64);
+    groups.refresh(261,add);
+    CHECK(found() == std::vector<uint32_t>{31,127,128});
+    groups.refresh(127,add);
+    CHECK(found() == std::vector<uint32_t>{31});
+    groups.reset();
+    CHECK(found().empty());
+}
 
 namespace atlas_test {
 using glm::vec2;

@@ -8,6 +8,7 @@
 #endif
 #include "depth_conv.glsl"
 #include "veg_tree_lod.glsl"
+#include "forest_depth.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
 // One thread per instance:
 //   1. bounding-sphere frustum test;
@@ -51,6 +52,7 @@ layout(push_constant) uniform PC {
     uvec2 groups;
     float tree_pixels; // output projection for the last visible pixel of a tree
     uint flat_first;   // lod2.z bit 6: base of the optional flat card commands
+    uvec4 forest_cover; // 16 directions, in world space, eight bits apiece
 } pc;
 
 // How many draw commands an archetype has: 9 index ranges of the mesh (veg_lod.h kDrawBuckets: the
@@ -186,6 +188,10 @@ void main() {
     bool has_imp = ai.z > 0.5;
     float dither = fract(I.rot_arch_phase.z * 2.7182818) * 0.25 + 0.88;
     px *= dither;
+    // Apply after frustum, Hi-Z, reach and pixel presence. This can only
+    // simplify a tree, never reject it or change its size on screen.
+    if (tree && I.rot_arch_phase.z >= -0.5 && any(notEqual(pc.forest_cover,uvec4(0u))))
+        px *= forest_lod_scale(pc.forest_cover,c-pc.cam.xyz,d,r);
     if (ai.w < 2.5) {
         // Trees and bushes: CONTINUOUS detail. `detail` (0..1) is the fraction of the
         // tree's branches / leaves that is drawn; the vertex shader fades

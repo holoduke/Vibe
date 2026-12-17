@@ -30,6 +30,7 @@
 #include "engine/vk_engine/prim_stats.h"
 #include "engine/veg_lod.h"
 #include "engine/veg_root_lod.h"
+#include "engine/forest_depth.h"
 
 #include <algorithm>
 #include <chrono>
@@ -442,7 +443,7 @@ void VulkanEngine::init_vegetation_pipelines() {
     cplci.setLayoutCount = 2;
     cplci.pSetLayouts = sets;
     cplci.pushConstantRangeCount = 1;
-    VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 240 };
+    VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 256 };
     cplci.pPushConstantRanges = &cpc;
     vk_check(vkCreatePipelineLayout(device_, &cplci, nullptr, &veg_cull_layout_), "veg cull layout");
     VkComputePipelineCreateInfo cci{};
@@ -501,6 +502,7 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
         if (v.pos_scale.w <= 0.f) return;
         const auto& arch = veg_arch_[size_t(v.rot_arch_phase.y + .5f)];
         box.add(v.pos_scale, arch.height, arch.radius, v.rot_arch_phase.w);
+        if (arch.species < 2 && v.rot_arch_phase.z >= -.5f) veg_boxes_.mark_tree(i);
     }, [&](uint32_t group) {
         // Each in-flight slot keeps its own copy. A skipped slot must
         // still receive everything changed since the last time it ran.
@@ -588,9 +590,9 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
-    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; uint32_t flat_first; } pc{};
+    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; uint32_t flat_first; glm::uvec4 forest_cover; } pc{};
     static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 &&
-                  offsetof(decltype(pc), flat_first) == 236 && sizeof(pc) == 240);
+                  offsetof(decltype(pc), flat_first) == 236 && offsetof(decltype(pc), forest_cover) == 240 && sizeof(pc) == 256);
     const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
     if (veg_groups_ready_) pc.groups = group_slot.address + kVegDispatchOffset;
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
@@ -612,6 +614,19 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
         pc.flat_first = uint32_t(veg_arch_.size()) * kVegDrawLods;
     }
     pc.prev_vp = veg_cull_prev_vp_;
+    static const bool forest_lod = !std::getenv("VIBE_VEG_NO_FOREST_LOD"); // Use projected size alone even behind dense rows of trees.
+    const auto t_cover = veglod::hook_log() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    forest::Shelter shelter;
+    pc.forest_cover = glm::uvec4(0);
+    if (forest_lod && veg_groups_ready_ && !veglod::hook_no_fade() && veglod::hook_force_lod() < 0) {
+        const auto& local = forest::nearby(veg_boxes_,fv.eye_pos,[&](uint32_t i) { return veg_inst_cpu_[i].pos_scale; });
+        for (uint32_t i : local) {
+            const auto& v = veg_inst_cpu_[i];
+            const float height = veg_arch_[size_t(v.rot_arch_phase.y+.5f)].height * v.pos_scale.w;
+            shelter.add(glm::vec3(v.pos_scale)-fv.eye_pos,height * (v.rot_arch_phase.w>0.f ? v.rot_arch_phase.w : 1.f));
+        }
+        pc.forest_cover = shelter.pack(fv.proj[1][1]);
+    }
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // VIBE_LOG_VEGLOD=1: once a second, what the cull shader decides - counted here with the same
     // numbers (engine/veg_lod.h; the frustum, not the occlusion test): trees and bushes per level,
@@ -623,6 +638,10 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
         const auto t_now = std::chrono::steady_clock::now();
         if (std::chrono::duration<float>(t_now - t_last).count() > 1.0f) {
             t_last = t_now;
+            float mean = 0.f;
+            for (unsigned j=0; j<16; ++j) mean += forest::forest_bin(pc.forest_cover,j)/16.f;
+            log::infof("[woods] local %.1f, mean cover %.3f, CPU %.1f us", double(shelter.local), double(mean),
+                       std::chrono::duration<double,std::micro>(t_now-t_cover).count());
             if (was.size() != veg_count_) was.assign(veg_count_, 0xFF);
             uint32_t n_lvl[5]{}, n_blend = 0, n_fade = 0, n_change = 0;
             double tris = 0.0, tris_sp[3] = {};
@@ -653,7 +672,9 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                         pres = std::min(pres, veglod::presence_reach(veglod::decode_reach(v.rot_arch_phase.y), std::max(d, pc.lod2.w)));
                         if (veglod::hook_no_fade()) pres = (px0 < 0.9f + 0.7f * keep || keep < veglod::smoothstep(0.8f * far_m, far_m, d)) ? 0.0f : 1.0f;
                         if (veglod::hide_steps(pres) < 32) {
-                            const float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
+                            float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
+                            if (tree && v.rot_arch_phase.z >= -.5f)
+                                px *= forest::forest_lod_scale(pc.forest_cover,c-fv.eye_pos,d,r);
                             const float full = float(veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
                             const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);
                             const int lvl = veglod::detail_bucket(detail);

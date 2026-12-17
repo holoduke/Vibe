@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Detail inside forests](systems/water-and-vegetation.md#detail-inside-forests) uses nearby tree positions to simplify distant crowns in sheltered directions. The original visibility and shadow ranges stay in effect.
+
 - 2026-12-18. [Police station weapons](systems/places.md#police-station-weapons) can be collected individually behind reception. The [inventory](../src/game/inventory.h) tracks the guns and their stands across saves.
 
 - 2026-12-18. [Crash damage](systems/racing-and-flight.md#crash-damage) gives the roof, pillars, sills and rear quarters separate [panel meshes](../src/engine/panel_mesh.h). Repeated impacts deepen the original dent, adjacent faces retain separate creases and [scraped paint](../shaders/cube.frag) exposes primer and metal.

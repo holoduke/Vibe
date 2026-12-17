@@ -35,16 +35,34 @@ struct AsyncView {
 
 struct Cache {
     std::vector<Box> boxes;
+    // CPU only. Excludes rocks, bushes and garden plants.
+    using TreeMask = std::array<uint32_t,width/32>;
+    std::vector<TreeMask> trees;
+    // Keep tree ids in a wider radius than the shelter calculation. A streamed
+    // replacement can change either the old or the new end of a tree's move.
+    struct Nearby {
+        std::vector<uint32_t> ids;
+        glm::vec2 centre{0};
+        float radius = 0.f;
+        void invalidate(const Box& box, const TreeMask& mask) {
+            if (radius > 0.f && mask != TreeMask{} &&
+                centre.x >= box.lo.x-radius && centre.x <= box.hi.x+radius &&
+                centre.y >= box.lo.z-radius && centre.y <= box.hi.z+radius) radius = 0.f;
+        }
+    } nearby;
     std::vector<uint8_t> dirty;
     uint32_t previous_count = 0;
-    void reset() { boxes.clear(); dirty.clear(); previous_count = 0; }
+    void reset() { boxes.clear(); trees.clear(); dirty.clear(); nearby.radius = 0.f; previous_count = 0; }
+    void mark_tree(uint32_t i) { trees[i/width][(i%width)/32] |= 1u << (i%32); }
     void touch(uint32_t slot) {
         if (slot / width < dirty.size()) dirty[slot / width] = 1;
     }
     template<class Add, class Changed> void refresh(uint32_t count, Add add, Changed changed) {
         const uint32_t n = (count + width - 1) / width;
         if (n != boxes.size()) {
+            nearby.radius = 0.f;
             boxes.resize(n);
+            trees.resize(n);
             dirty.assign(n, 1);
         } else if (count != previous_count && n) {
             dirty.back() = 1;
@@ -53,8 +71,11 @@ struct Cache {
         for (uint32_t g = 0; g < n; ++g) {
             if (!dirty[g]) continue;
             Box b{};
+            nearby.invalidate(boxes[g],trees[g]);
+            trees[g] = {};
             for (uint32_t i = g * width; i < std::min(count, (g + 1) * width); ++i) add(b, i);
             boxes[g] = b;
+            nearby.invalidate(b,trees[g]);
             dirty[g] = 0;
             changed(g);
         }

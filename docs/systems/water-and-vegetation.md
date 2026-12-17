@@ -2,6 +2,35 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Detail inside forests
+
+The [vegetation groups](../../src/engine/veg_groups.h) keep one CPU bit per outdoor tree slot.
+[Forest cover](../../src/engine/forest_depth.h) collects tree IDs within 79 metres, reusing the list for
+up to 24 metres of camera motion. Group edits invalidate it at both the old and new bounds.
+For each frame, trees within 54 metres contribute to 16 world directions. The weights fall off above
+the crowns, at the edge of the search and close to the camera. Open ground and zoomed views retain
+the usual detail.
+
+The [shared calculation](../../shaders/forest_depth.glsl) interpolates adjacent directions. Starting
+56 metres beyond the tree's bounding radius, the projected radius used to choose mesh detail and the
+transition to the baked tree shrinks by up to 39% at 142 metres. Actual dimensions, presence, distance
+limits, occlusion tests and ray geometry are unchanged. Only trees with a baked image qualify.
+
+Use `VIBE_VEG_NO_FOREST_LOD=1` for the reference run. `VIBE_LOG_VEGLOD=1` reports local density,
+mean directional cover and CPU sampling time. Compare `c_veg` with `VIBE_LOG_PRIMS=1` and sum the
+`d_veg` and `w_veg` GPU timestamps. The fallback without group data uses the original projection.
+
+On 2026-12-18, two runs of the same executable on an RTX 4080 at 1280 × 720 used 470 frames per
+view, ground height, yaw 0 and pitch −0.05. Medians of the last four samples in each view were as follows.
+
+| Camera X, Z | Vegetation triangles before → after | Vegetation GPU time before → after |
+|---|---|---|
+| −120, −95 | 4.882 M → 4.513 M | 1.595 ms → 1.515 ms |
+| 139.4, −3.2 | 3.971 M → 3.441 M | 1.510 ms → 1.385 ms |
+
+The two control views at the forest edge and in open country reported zero cover. Their median
+vegetation triangle counts stayed unchanged.
+
 ## Tree transitions and distant forests
 
 [veg_cull.comp](../../shaders/veg_cull.comp) starts the mesh at the same projected size as before. If the triangle budget leaves very few branches, it keeps the baked tree underneath for up to another 52% of the crossover radius. The shader uses only current terrain for occlusion near the transition and closer. [veg_leaf.glsl](../../shaders/veg_leaf.glsl) compensates for the coverage lost when neighbouring baked views disagree. Both passes use the same cut.
