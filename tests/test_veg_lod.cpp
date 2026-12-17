@@ -5,6 +5,7 @@
 
 #include "engine/veg_lod.h"
 #include "engine/tree_shadow.h"
+#include "engine/forest_canopy.h"
 #include "../shaders/shoreside_meadow.glsl"
 
 #include <vector>
@@ -160,6 +161,75 @@ TEST_CASE("veglod: mesh and card share the pixels over a band", "[veglod]") {
     // No card: always the mesh.
     b = veglod::card_blend(2.0f, imp, false);
     CHECK(b.mesh); CHECK_FALSE(b.card);
+}
+
+TEST_CASE("veglod: a streamed garden can change without reallocating its trees", "[veglod]") {
+    struct Entry { int pos_scale, rot_arch_phase; };
+    const std::vector<Entry> before{{1,4},{2,3},{3,2}};
+    auto next = before;
+    next.push_back({4,1});
+    CHECK(veglod::retained_prefix(3,before,next) == 3);
+    CHECK(veglod::retained_prefix(1,before,next) == 1);
+    CHECK(veglod::retained_prefix(4,next,before) == 3);
+    next[2].rot_arch_phase = 8;
+    CHECK(veglod::retained_prefix(3,before,next) == 2);
+    next[0].pos_scale = 7;
+    CHECK(veglod::retained_prefix(3,before,next) == 0);
+}
+
+TEST_CASE("veglod: forest groups wrap through the mip gutter without overwriting tree views", "[veglod]") {
+    CHECK(canopy::rows(33,6) == 6);
+    CHECK(canopy::rows(35,6) == 6);
+    CHECK(canopy::rows(36,6) == 7);
+    constexpr int n = canopy::block;
+    constexpr int w = n*2;
+    std::vector<unsigned char> colour(size_t(w)*n*4), aux(colour.size());
+    for (int z=0;z<n;++z) for (int x=0;x<n;++x) {
+        const size_t p = 4*(z*w+x);
+        colour[p] = 77;
+        colour[p+3] = 200;
+        aux[p+2] = 210;
+    }
+    const auto source = colour;
+    canopy::bake(w,n,colour,aux,{{0,15.f,true}});
+    int filled = 0;
+    for (int z=0;z<n;++z) {
+        const auto first = colour.begin()+4*z*w;
+        REQUIRE(std::equal(first,first+4*n,source.begin()+4*z*w));
+        for (int x=0;x<n;++x) {
+            const size_t p = 4*(z*w+n+x);
+            if (colour[p+3]) ++filled;
+            const int a = canopy::border + canopy::wrap(x-canopy::border);
+            const int b = canopy::border + canopy::wrap(z-canopy::border);
+            if (a == x && b == z) continue;
+            const size_t q = 4*(b*w+n+a);
+            REQUIRE(std::equal(colour.begin()+p,colour.begin()+p+4,colour.begin()+q));
+            REQUIRE(std::equal(aux.begin()+p,aux.begin()+p+4,aux.begin()+q));
+        }
+    }
+    CHECK(filled > n*n/2);
+}
+
+TEST_CASE("veglod: a budget-thinned mesh gains coverage before losing the baked crown", "[veglod]") {
+    for (float full : {5000.f, 30000.f, 120000.f}) {
+        for (float bias : {.45f, .8f, 1.f, 1.5f}) {
+            float prev = 0.f;
+            for (int i=0; i<=800; ++i) {
+                const float px = i * .1f * bias;
+                const float imp = 36.f * bias;
+                const float detail = veglod::tree_detail(px, false, 1.f, full);
+                const auto pair = veglod::card_blend(px,imp,true,true,detail);
+                const float fine = pair.card ? pair.f : 1.f;
+                REQUIRE(fine >= prev);
+                REQUIRE(fine - prev < .025f);
+                REQUIRE((pair.mesh || pair.card));
+                if (px < imp * veglod::kCardBandLo) REQUIRE_FALSE(pair.mesh);
+                if (detail <= .035f && px <= imp) REQUIRE(fine < .45f);
+                prev = fine;
+            }
+            CHECK(prev == 1.f);
+        }
+    }
 }
 
 TEST_CASE("veglod: both sides of the mesh transition keep a continuous silhouette", "[veglod]") {
@@ -346,7 +416,7 @@ TEST_CASE("veglod: pool holes refill without moving or duplicating surviving tre
 TEST_CASE("veglod: the wood thins evenly - no ring where a share of the trees goes at once", "[veglod]") {
     // A big cell: the share of trees present at a distance follows wood_share within a few
     // per cent, and one metre never takes more than 0.6 % of the wood (it was 50 % at a border).
-    const uint32_t n = 2000, nf[3] = { 280, 180, 120 };
+    const uint32_t n = 2000, nf[3] = { 280, 230, 190 };
     auto share = [&](float d) {
         double s = 0.0;
         for (uint32_t i = 0; i < n; ++i) s += veglod::presence_reach(veglod::tree_reach(i, n, nf), d);
@@ -362,7 +432,7 @@ TEST_CASE("veglod: the wood thins evenly - no ring where a share of the trees go
     }
     for (float d : { 700.0f, 1000.0f, 1500.0f, 2000.0f, 2800.0f })
         CHECK(share(d) == Approx(veglod::wood_share(d * 1.07f)).margin(0.05f));      // (the fade band: a tree is half gone 7 % before its reach)
-    CHECK(share(3500.0f) == Approx(0.06f).margin(0.002f));
+    CHECK(share(3500.0f) == Approx(0.095f).margin(0.002f));
 }
 
 TEST_CASE("veglod: the home tile's trees thin as the streamed woods do", "[veglod]") {
@@ -383,8 +453,8 @@ TEST_CASE("veglod: the home tile's trees thin as the streamed woods do", "[veglo
     }
     for (float d : { 700.0f, 1000.0f, 1500.0f, 2000.0f, 2800.0f })
         CHECK(share(d) == Approx(veglod::wood_share(d * 1.07f)).margin(0.05f));
-    CHECK(share(3500.0f) == Approx(0.06f).margin(0.002f));
-    CHECK(veglod::home_reach(0.01f) == 0.0f);                       // six per hundred stand to the draw distance
+    CHECK(share(3500.0f) == Approx(0.095f).margin(0.002f));
+    CHECK(veglod::home_reach(0.01f) == 0.0f);                       // the leading trees stand to the draw distance
     CHECK(veglod::home_reach(0.999f) == Approx(veglod::kFullTo).margin(2.0f));
 }
 

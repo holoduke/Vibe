@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Tree transitions and distant forests](systems/water-and-vegetation.md#tree-transitions-and-distant-forests) covers crown coverage during mesh changes and the terrain layer beyond individual tree cards.
+
 - 2026-12-17. [Vehicle and ground fires](systems/vehicles.md#vehicle-and-ground-fires) share the smoke grids. The page covers source selection, hot soot and the multi-fire test scene.
 
 - 2026-12-17. Wounded pedestrians keep a gait in `game/npc_injury.h` for the existing 18 seconds of recovery. The first hit favours the injured side. A second brings them down to crawl until they rise into a limp. `game/injury_motion.h` sets the speed and stride for the simulation and `anim/injury_layer.cpp` uses distance travelled to place the hands, knees and feet. To inspect the transitions, run with `VIBE_NPC_CAM=walk,2.52,76,1.06,0.77 VIBE_TEST_NPC_INJURY=166,286,0.54`.

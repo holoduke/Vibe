@@ -243,7 +243,12 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     // The cut follows the mip, as in the reference game: a small mip's coverage is an average
     // over leaves and the gaps between them, and cut at 0.5 a far crown shrinks and a far wood
     // thins out. 0.5 up to mip 2, 0.3 from mip 4 on.
+    // Silhouettes disagree between adjacent views. At a three-way
+    // blend a branch present in only one view can otherwise fail the
+    // alpha test in every view as the eye moves past it.
+    float split = 1.0 - dot(w, w);
     float cut = 0.5 - 0.1 * clamp(lod_raw - 2.0, 0.0, 2.0);
+    cut *= 1.0 - 0.44 * split;
     // (keeps the taps inside the tile. Past mip 2 half a texel of the coarser mip in use is enough -
     //  a tile is 96 = 3 x 32 texels, so the mips up to 5 never mix two tiles - and a wider margin
     //  cut the top and the foot off a small far tree and smeared its edge: a pillar.)

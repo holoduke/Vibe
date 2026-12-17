@@ -2,6 +2,16 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Tree transitions and distant forests
+
+[veg_cull.comp](../../shaders/veg_cull.comp) starts the mesh at the same projected size as before. If the triangle budget leaves very few branches, it keeps the baked tree underneath for up to another 52% of the crossover radius. The shader uses only current terrain for occlusion near the transition and closer. [veg_leaf.glsl](../../shaders/veg_leaf.glsl) compensates for the coverage lost when neighbouring baked views disagree. Both passes use the same cut.
+
+The outer two streaming levels retain the first 11.5% and 9.5% of the ranked trees. The lightweight cells already carry the first 14%. Individual cards end at the configured distance, up to 3.8 km. A late lightweight cell cannot replace a complete cell during a terrain refresh. The unchanged leading trees retain their instance slots and the cell retains its distance hysteresis.
+
+[forest_canopy.h](../../src/engine/forest_canopy.h) builds a repeating 352 m stand of mixed groves from overhead views of the local tree models, stored at the bottom right of the two existing atlases. The 32 texel border wraps through mip 5. [terrain_canopy.glsl](../../shaders/terrain_canopy.glsl) uses that stand for the missing cover in the terrain forest mask. On high settings the groups fade in from 980 m to 2.65 km and fade back to the average forest colour between 11 and 17.86 km. They follow the surface and have no separate geometry, collision or ray tracing instances. The range scales with the tree setting. The lowest setting retains the average colour alone.
+
+To check the transition, use `VIBE_LOG_VEGLOD=1 VIBE_LOG_WVEG=1` with a held camera. Start at (1845,115,1150), yaw -1.57 and pitch -0.135, with `VIBE_TEST_FLIGHT=115,92,490,0,0.82,460`. Ignore the initial cell load when counting changes. For the distant forest use (2700,2300,1600), yaw -1.69 and pitch -0.74, with `VIBE_TEST_FLIGHT=2300,2300,450`. Run the `veglod` tests after changing the thresholds or atlas layout.
+
 - 2026-12-16 — Spruce and pine shoots inherit the earliest detail threshold
   needed by their needles in `eztree.cpp`. The current and previous wind poses
   share the spray pivot. The motion blur pass reads material 2 from G-buffer 0

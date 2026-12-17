@@ -787,6 +787,7 @@ float wt_foam_lift(vec2 p, float foot) {
 #include "terrain_rm_bake.glsl"   // The baked ground texture: its pictures and the read of them
 #include "ground_sun_cache.glsl"  // the ground's cached sun visibility: still objects' shadows on far ground (ground_sun.cpp)
 #include "ground_fx.glsl"         // the ground effects' block (ground_fx.cpp)
+#include "terrain_canopy.glsl"
 #include "ground_lsd.glsl"        // the far ground's colour of placed objects (terrain_rm_main_light.glsl)
 #include "rock_breaker.glsl"      // the breaker pattern and the colour strip of steep rock, shared with the rock formations (terrain_rm_main_ground.glsl)
 #include "terrain_rm_sun.glsl"

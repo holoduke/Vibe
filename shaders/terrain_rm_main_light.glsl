@@ -379,17 +379,9 @@
                 mate = mix(mate, litter, smoothstep(0.0, 0.7, foot) * 0.85);
         }
     }
-    // From the air: trees are drawn to 1.5 km. Beyond that (only seen from
-    // above 1 km) the woods are a canopy colour on the ground - where they
-    // really stand inside the landscape (the baked cover), and in the same
-    // height band, in patches, outside it.
-    // (2026-11-27, the owner: "the terrain should have the same colour as the forest from large
-    //  distance when trees disappear".) The hand-over is a SUM: the drawn trees thin out with
-    //  distance (veg_lod.h), and the ground under them takes the
-    //  woods' colour by exactly the share of cover the trees no longer give (rm_tree_cover below:
-    //  the trees' cover by distance, measured against those rules), so trees + ground keep the
-    //  forest's tone and the forest does not end in a line. The colour is the far cards' own mean
-    //  (veg_impostor.cpp logs "[veg] far card mean colour"), times their crown shading.
+    // The streamed woods thin tree by tree. Fill the missing cover with
+    // the local species' average and, farther out, groups of baked crowns.
+    // The terrain forest mask continues beyond the last individual card.
     const vec3 kRmWoodsFar = vec3(0.046, 0.073, 0.019);      // (logged 2026-11-27: conifers 0.036 0.057 0.025, leaf trees 0.064 0.102 0.007 - 60 / 40)
     float woods_far = max(uintBitsToFloat(scene.tree_shadow_map.z), 1.0);
     if (t > min(585.0, 0.86 * woods_far) && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
@@ -406,11 +398,14 @@
         float cover = 1.0 - 0.38 * smoothstep(585.0, 805.0, t)
                           - 0.20 * smoothstep(805.0, 1250.0, t)
                           - 0.17 * smoothstep(1250.0, 1690.0, t)
-                          - 0.07 * smoothstep(1690.0, 2330.0, t)
-                          - 0.05 * smoothstep(2330.0, 2990.0, t);
+                          - 0.045 * smoothstep(1690.0, 2330.0, t)
+                          - 0.035 * smoothstep(2330.0, 2990.0, t);
         cover *= 1.0 - smoothstep(0.86 * woods_far, woods_far, t);
         vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
-        mate = mix(mate, canopy, woods * (1.0 - cover));
+        #if !defined(VIBE_BAKE) && !defined(VIBE_WATER)
+        canopy = distant_canopy(canopy,mate,pos,rd,t,woods,woods_far);
+#endif
+        mate = mix(mate, canopy, woods * (1.0 - cover) * (1.0 - rm_road.x));
     }
     float shoreline_sand = 0.0;
     // The sea's shore (beyond home's lakes): a beach of sand from just under the high-water

@@ -620,13 +620,14 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                         if (veglod::hide_steps(pres) < 32) {
                             const float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
                             const float full = float(veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
-                            const int lvl = veglod::detail_bucket(veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full));
-                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0, tree);
+                            const float detail = veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full);
+                            const int lvl = veglod::detail_bucket(detail);
+                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0, tree, detail);
                             code = uint8_t(b.card && !b.mesh ? veglod::kCardLevel : lvl);
                             ++n_lvl[code];
                             if (b.card && b.mesh) ++n_blend;
                             if (pres < 1.0f) ++n_fade;
-                            int db = veglod::hook_old_buckets() ? veglod::bucket_of_level(lvl) : veglod::draw_bucket(veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full));
+                            int db = veglod::hook_old_buckets() ? veglod::bucket_of_level(lvl) : veglod::draw_bucket(detail);
                             if (veglod::root_lod_enabled() && !veglod::hook_old_buckets() && veg_arch_[a].species < 2 && v.rot_arch_phase.z >= -0.5f)
                                 db = veglod::root_bucket(db, d, r, v.pos_scale.w, ppr, veglod::inst_dither(v.rot_arch_phase.z));
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);

@@ -835,10 +835,18 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             auto it = S.cells.find(d.first);
             // (made on the ground as it was before a height tile came or went: asked for again by the scan)
             if (d.second->ground_serial != S.ground_serial.load()) { S.dirty = true; continue; }
-            if (it != S.cells.end() && it->second.stale) { it->second.fresh = std::move(d.second); S.dirty = true; continue; }
+            if (it == S.cells.end()) continue;
+            // A distant request can finish after promotion, including
+            // while a terrain refresh is pending. Never downgrade a
+            // complete cell or its pending replacement in that case.
+            auto& cell = it->second;
+            if (d.second->lite && ((cell.data && !cell.data->lite) ||
+                                   (cell.fresh && !cell.fresh->lite))) continue;
+            if (cell.stale) { cell.fresh = std::move(d.second); S.dirty = true; continue; }
             // (a lite cell never replaces a whole one; a whole one takes over a lite one's live
             //  slots as they are - the lite trees are the head of its list)
-            if (it != S.cells.end() && !(it->second.data && !it->second.data->lite && d.second->lite)) { it->second.data = std::move(d.second); S.dirty = true; }
+            cell.data = std::move(d.second);
+            S.dirty = true;
         }
         S.done.clear();
     }
@@ -990,12 +998,13 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                 if (x0 >= -kHomeHalf && x0 + kCell <= kHomeHalf && z0 >= -kHomeHalf && z0 + kCell <= kHomeHalf) continue;
             }
             WvState::Cell& c = S.cells[k];
-            if (c.fresh) {                      // the cell made again on changed ground: the old trees out, the new in
-                if (c.data && !c.slots.empty()) trim_live(c, 0);
+            if (c.fresh) {
+                if (c.data && !c.slots.empty())
+                    trim_live(c, veglod::retained_prefix(c.slots.size(), c.data->items, c.fresh->items));
                 c.data = std::move(c.fresh);
                 c.fresh.reset();
                 c.stale = false;
-                c.level = kLevels;
+                // Keep the distance hysteresis across a refresh.
                 if (c.cols_live) { c.cols_live = false; cols_changed = true; }
             }
             const float d = std::sqrt(d_h * d_h + eye_h * eye_h);        // (the order cells are generated in)

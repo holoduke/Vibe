@@ -23,6 +23,7 @@
 // veg_leaf.glsl as kImpViews / kImpTile / kImpMargin.
 
 #include "engine/startup_cache.h"
+#include "engine/forest_canopy.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/world_props.h"
 
@@ -127,7 +128,8 @@ VegImpostorAtlas bake_veg_impostors
         if (archs[a].species <= 1 && !archs[a].lods[0].verts.empty()) out.row[a] = out.rows++;
     if (out.rows == 0) return out;
     out.w = kCols * kN * kTile;
-    out.h = ((out.rows + kCols - 1) / kCols) * kN * kTile;
+    static_assert(kN == 8 && kTile == 96 && kN*kTile == canopy::block);
+    out.h = canopy::rows(out.rows,kCols) * canopy::block;
     out.color.assign(size_t(out.w) * out.h * 4, 0);
     out.normal.assign(size_t(out.w) * out.h * 4, 0);
 
@@ -139,7 +141,13 @@ VegImpostorAtlas bake_veg_impostors
         key.add(archs[a].species); key.add(archs[a].height);
         key.add(archs[a].lods[0].verts); key.add(archs[a].lods[0].idx);
     }
-    const startup::Entry atlas("trees-v1",key);
+    std::vector<canopy::Crown> stand;
+    for (size_t a=0; a<archs.size(); ++a) {
+        if (out.row[a]<0 || archs[a].garden>=0 || archs[a].dead) continue;
+        stand.push_back({out.row[a],archs[a].height,archs[a].species == 1});
+        key.add(out.row[a]);
+    }
+    const startup::Entry atlas("trees-v3",key);
     if (atlas.load({out.color,out.normal})) return out;
     // Restore the transparent background if a damaged entry partially filled it.
     std::fill(out.color.begin(),out.color.end(),0);
@@ -381,6 +389,7 @@ VegImpostorAtlas bake_veg_impostors
             log::infof("[veg] far card mean colour (linear), %s: %.4f %.4f %.4f", s == 0 ? "conifers" : "leaf trees",
                        double(sp[s].x / sp[s].w), double(sp[s].y / sp[s].w), double(sp[s].z / sp[s].w));
     }
+    canopy::bake(out.w,out.h,out.color,out.normal,stand);
     atlas.save({out.color,out.normal});
     return out;
 }

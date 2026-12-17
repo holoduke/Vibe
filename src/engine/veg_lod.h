@@ -119,11 +119,18 @@ inline int detail_bucket_hyst(float detail, int prev, float h = 0.15f) {
 constexpr float kCardBandLo = 0.6f;
 struct CardBlend { bool mesh = true; bool card = false; float f = 0.0f; };
 inline float card_overlap(float f) { return 0.4f * f * (1.0f - f); }
-inline CardBlend card_blend(float px, float imp_px, bool has_card, bool tree = true) {
+// A high triangle count can leave only 3% of the sprays in a mesh at
+// the requested crossover. Extend only the card until the crown fills
+// in, retaining the exact mesh start and triangle budget (veg_cull.comp).
+inline float card_end(float imp_px, float detail) {
+    return imp_px * (1.f + .52f * (1.f - smoothstep(.035f, .22f, detail)));
+}
+inline CardBlend card_blend(float px, float imp_px, bool has_card, bool tree = true, float detail = 1.f) {
     CardBlend b;
-    if (!has_card || px >= imp_px) return b;
+    const float end = tree ? card_end(imp_px, detail) : imp_px;
+    if (!has_card || px >= end) return b;
     b.card = true;
-    b.f = saturate((px - imp_px * kCardBandLo) / (imp_px * (1.0f - kCardBandLo)));
+    b.f = saturate((px - imp_px * kCardBandLo) / (end - imp_px * kCardBandLo));
     if (tree) b.f = smoothstep(0.0f, 1.0f, b.f);
     b.mesh = b.f > 0.0f;
     return b;
@@ -173,7 +180,9 @@ constexpr int   kCellLevels = 7;
 constexpr float kCellReach[kCellLevels] = { 380.0f, 975.0f, 1450.0f, 1920.0f, 2600.0f, 3300.0f, 1e9f };
 constexpr float kCellMargin = 120.0f;                    // half the diagonal of a 128 m cell + the 24 m the camera moves between two scans of the cells
 constexpr float kFullTo = 680.0f;
-constexpr float kFarRank[] = { 0.14f, 0.09f, 0.06f };
+// The last two levels keep more of the cards already made for a
+// lightweight cell. No extra placement queries or wider streaming ring.
+constexpr float kFarRank[] = { 0.14f, 0.115f, 0.095f };
 constexpr float kBushLo = 200.0f;                        // bushes thin out from here to kCellReach[0] - kCellMargin
 inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
 // The reach (m) of tree `i` of `n` in a cell; n_far[k]: how many leading trees the three far
@@ -203,6 +212,17 @@ inline uint32_t live_trees(int level, uint32_t n, const uint32_t n_far[3]) {
     if (level < kCellLevels) return n_far[level - 4];
     return 0;
 }
+// Fresh terrain or a streamed garden may only change the plants at
+// the end of the list. Keep the existing GPU slots of the ranked trees.
+template<class Plant>
+inline size_t retained_prefix(size_t live, const std::vector<Plant>& before, const std::vector<Plant>& after) {
+    const size_t n = std::min({live, before.size(), after.size()});
+    size_t i = 0;
+    while (i < n && before[i].pos_scale == after[i].pos_scale &&
+           before[i].rot_arch_phase == after[i].rot_arch_phase) ++i;
+    return i;
+}
+
 // Only visit the tail starting at the first missing slot. A full species
 // quota may leave a hole before several successful allocations. Retrying
 // that hole must preserve all existing instance identities.

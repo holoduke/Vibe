@@ -143,6 +143,10 @@ void main() {
 
     // ---- Hi-Z occlusion (conservative) ----
     int omode = int(pc.params.w + 0.5);
+    // Previous-frame foliage can hide a tree just as a gap opens up
+    // between its neighbours. Close to the mesh handover trust only the
+    // current terrain pyramid. Keep both tests for the distant forest.
+    if (tree && omode >= 2 && px >= 0.52 * pc.hiz.w) omode &= ~HIZ_PREV;
     if (omode >= 2 && d > r + 4.0 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     if (omode == 1 && d > r + 30.0) {          // (the old test: VIBE_HIZ_OLD=1)
         vec4 cc = pc.prev_vp * vec4(c, 1.0);
@@ -215,16 +219,21 @@ void main() {
         // (was a fixed 7 px: the card was a painted outline then. Baked from the tree itself -
         // veg_impostor.cpp - it can take over much sooner: settings, tree_impostor_px.)
         float kImp = pc.hiz.w > 0.5 ? pc.hiz.w : 7.0;
-        if (has_imp && px < kImp) {
+        // When the mesh budget strips the crown, keep the full baked
+        // silhouette under it for longer. Only the end of the fade
+        // changes, so no additional trees need mesh draws.
+        bool blendTree = tree && (uint(pc.lod2.z) & 2u) == 0u;
+        float endPx = blendTree ? kImp * (1.0 + 0.52 * (1.0 - smoothstep(0.035, 0.22, detail))) : kImp;
+        if (has_imp && px < endPx) {
             // (the band was the top 30 % of the size; now 40 % - veg_lod.h kCardBandLo. Measured at the
             //  spawn view: 45 % cost 15 % more tree triangles than 30 %, both mesh and card being drawn.)
             float band_lo = (uint(pc.lod2.z) & 2u) != 0u ? 0.7 : 0.6;      // (VIBE_VEG_NO_FADE: the old band)
-            float f = clamp((px - kImp * band_lo) / (kImp * (1.0 - band_lo)), 0.0, 1.0);
+            float f = clamp((px - kImp * band_lo) / (endPx - kImp * band_lo), 0.0, 1.0);
             // A card and its mesh disagree along the edges. At mid-blend
             // keep up to ten extra percent of each silhouette. Depth picks
             // the front surface on shared pixels. Neither draw lasts longer.
             float overlap = 0.0;
-            if (tree && (uint(pc.lod2.z) & 2u) == 0u) {
+            if (blendTree) {
                 f = smoothstep(0.0, 1.0, f);
                 overlap = 0.4 * f * (1.0 - f);
             }
