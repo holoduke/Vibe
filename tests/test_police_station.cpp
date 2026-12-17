@@ -114,6 +114,33 @@ TEST_CASE("police station: the package is there, on the plot the header names", 
     CHECK(col.find("\nzone pr_in ") != std::string::npos);
 }
 
+TEST_CASE("police station: the gun stands fit the cabinets and can only be reached from behind the desk", "[police_station][weapon]") {
+    place_package::Package pkg;
+    std::string err;
+    REQUIRE(load_pkg(pkg,err));
+    const auto solids = boxes(slurp(pkg.root + "/police.col"), glm::vec3(0));
+    float last = -100.f;
+    for (const auto& stand : ps::stands) {
+        CAPTURE(stand.slot);
+        const auto c = stand.centre();
+        CHECK(c.z - stand.width*.5f > last);
+        last = c.z + stand.width*.5f;
+        bool supported = false;
+        for (const auto& b : solids) {
+            if (std::abs(b.hi.y-ps::kCabinetTop)<.001f && b.lo.x < c.x-.15f && b.hi.x > c.x+.2f &&
+                b.lo.z < c.z - stand.width*.5f && b.hi.z > last) supported = true;
+        }
+        REQUIRE(supported);
+        const glm::vec3 eye(-5.65f,1.71f,c.z);
+        CHECK(ps::aimed_weapon(eye,glm::normalize(c-eye)) == stand.slot);
+        CHECK(ps::aimed_weapon(eye,glm::normalize(eye-c)) == 0);
+        for (float x : {-7.8f,-3.9f}) {
+            const glm::vec3 outside(x,1.71f,c.z);
+            CHECK(ps::aimed_weapon(outside,glm::normalize(c-outside)) == 0);
+        }
+    }
+}
+
 TEST_CASE("police station: every promised anchor exists, on the paving, inside the plot, clear of every collider", "[police_station][package]") {
     place_package::Package p;
     std::string err;

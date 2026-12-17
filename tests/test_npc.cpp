@@ -2868,20 +2868,30 @@ TEST_CASE("town: player checkpoint is precise, optional and safe to ignore when 
     CHECK(q.driving);
     CHECK(q.health==r.health);
     CHECK(q.cash==r.cash);
-    CHECK_FALSE(q.inventory_empty);
-    r.inventory_empty=true;
+    CHECK_FALSE(q.inventory.empty());
+    r.inventory.starter=false;
     std::stringstream confiscated;
     r.write(confiscated);
     const auto empty=game::Resume::read(confiscated);
-    CHECK(empty.inventory_empty);
+    CHECK(empty.inventory.empty());
     CHECK(empty.cash==r.cash);
     CHECK(empty.health==r.health);
     CHECK(empty.model==r.model);
+    REQUIRE(r.inventory.take(3));
+    std::stringstream station;
+    r.write(station);
+    const auto restored=game::Resume::read(station);
+    CHECK(restored.inventory.has(3));
+    CHECK_FALSE(restored.inventory.available(3));
+    CHECK_FALSE(restored.inventory.has(2));
+    CHECK_FALSE(restored.inventory.starter);
+    std::istringstream lost("resume_v1 = 71 -1 0 0 0 0 0 0 50 1");
+    CHECK(game::Resume::read(lost).inventory.empty());
     for (auto line:{"resume_v1 = 71 -1 0 0 0 0 0 0","resume_v1 = 71 -1 0 0 0 0 0 0 50"}) {
         std::istringstream legacy(line);
         auto saved=game::Resume::read(legacy);
         CHECK(saved.health==71);
-        CHECK_FALSE(saved.inventory_empty);
+        CHECK_FALSE(saved.inventory.empty());
     }
     for (auto line:{"","resume_v1 = 90 2","resume_v1 = 101 1 723 0 0 0 0 0",
                    "resume_v1 = 1 20 123 nan 0 0 0 0","resume_v1 = 80 -1 0 0 0 0 0 1"}) {

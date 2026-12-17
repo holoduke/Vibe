@@ -4273,11 +4273,22 @@ behind. Everything is made of the package's ANCHORS (`engine/police_station.h`);
   Continue keep it empty. Restart and a fresh Free Roam give the player starter equipment.
 - **Hooks**: `VIBE_TEST_ARREST=<frame>[,<stars>]`, `VIBE_STATION_TOUR=1` (one run, eight pictures), `VIBE_LOG_STATION=1`,
   `VIBE_NO_STATION_PLAY=1`, `VIBE_WRITE_STATION_NAV=1` (unit tests).
-- **Open**: (1) no slow motion and no true desaturation at the caption (the engine has no time scale; a grey veil is
-  drawn); (2) weapons come back by the clock; (3) the booking officer's line is text, not a recording; (4) the headless
-  server (`src/server` level file) gets the people (a site file) but not the cars' home - `set_police_station` is called
-  by the game only; (5) gates and barriers do not move; (6) inmates have no uniform; (7) a client's car is not hurried
-  to the tow yard; (8) the other players see an arrested player jump to the station (his state as ever, no fade).
+- **Open issues** include the caption's grey veil, the text-only booking dialogue, the headless server's missing
+  fleet origin, static gates and barriers, inmate uniforms, delayed towing for clients and abrupt transfers
+  to the station as seen by other players.
+
+### Police station weapons
+
+The MR-7, service pistol and Rook sit on the filing cabinets behind reception. Walk around the end of the
+counter, look at a stand and press Use (E by default). Each gun comes with a full magazine. The stand empties
+for this player. The weapon bar and wheel show only owned items. The story starts without the standard kit.
+Death or arrest clears the inventory and restocks the stands. Continue restores the collected guns and the
+corresponding empty stands from the solo checkpoint.
+
+`engine/police_station.h` defines the stands and the reach test in station coordinates. `places/props.cpp`
+draws the existing gun meshes on the stands within 18 metres. `people/custody_world.cpp` uses the same
+target for the prompt and the interaction. `game/inventory.h` records a player's starter kit and station
+pickups. The optional fields in `game/resume.h` accept older saves.
 
 ## The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station")
 

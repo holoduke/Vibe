@@ -894,7 +894,7 @@ bool VulkanEngine::save_settings() const {
         if (visiting) resume=game::Resume::load(kSettingsPath);
         else {
             resume.cash=player_cash();
-            resume.inventory_empty=inventory_empty_;
+            resume.inventory=inventory_;
             if (mp_ && mp_->health>0 && mp_->health<=100) resume.health=mp_->health;
             if (jeep_ && jeep_->posed && jeep_->net_mine && !jeep_->net_owner &&
                 globe::current().home && jeep_->st.body[1].y>.78f && (!mp_ || mp_->health>0)) {

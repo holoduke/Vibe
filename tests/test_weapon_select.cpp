@@ -6,6 +6,32 @@
 
 using namespace vibe::game;
 
+TEST_CASE("station: picking up a gun unlocks just its slot, including on the wheel", "[weapon][police_station]") {
+    Inventory inv{false};
+    REQUIRE(inv.empty());
+    CHECK_FALSE(inv.take(1));
+    CHECK_FALSE(inv.take(5));
+    REQUIRE(inv.take(3));
+    CHECK_FALSE(inv.take(3));
+    CHECK_FALSE(inv.starter);
+    WeaponChoice pistol{3,false};
+    CHECK(weapon_pick(pistol,1,inv) == pistol);
+    CHECK(weapon_pick(pistol,2,inv) == pistol);
+    CHECK(weapon_pick(pistol,4,inv) == pistol);
+    CHECK(weapon_cycle(pistol,1,inv).away);
+    CHECK(weapon_cycle(pistol,-1,inv).away);
+    CHECK(weapon_cycle(pistol,2,inv) == pistol);
+    REQUIRE(inv.take(4));
+    CHECK(weapon_cycle(pistol,1,inv).weapon == 4);
+    CHECK(weapon_cycle(pistol,-2,inv).weapon == 4);
+    REQUIRE(inv.take(2));
+    CHECK_FALSE(inv.has(1));
+    CHECK(weapon_cycle(pistol,-1,inv).weapon == 2);
+    inv = Inventory{false};
+    CHECK(inv.empty());
+    CHECK(inv.available(3));
+}
+
 TEST_CASE("weapons: a number takes that weapon, 0 puts it away and brings the same one back", "[weapon][holster]") {
     WeaponChoice c;
     REQUIRE(c.weapon == 2); REQUIRE_FALSE(c.away);

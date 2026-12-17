@@ -263,13 +263,13 @@ void gunfx_draw(const glm::mat4& inv_view,
 
 gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g) { GunFxState& S = gs(); return g == gunfx::Gun::Rifle ? S.rifle : g == gunfx::Gun::Pistol ? S.pistol : g == gunfx::Gun::Shotgun ? S.rook_ammo : S.none; }
 
-void gunfx_reset_player_ammo(bool empty) {
+void gunfx_reset_player_ammo(game::Inventory inventory) {
     // Cancel even a reload past its bolt event. Its next tick would
     // otherwise refill the confiscated magazine. Leave NPC reloads alone.
     gs().reloads.reap([](const GunFxState::Reload& r) { return r.who==0; });
-    for (auto gun : {gunfx::Gun::Rifle,gunfx::Gun::Pistol,gunfx::Gun::Shotgun}) {
-        auto& ammo = gunfx_player_ammo(gun);
-        ammo.left = empty ? 0 : ammo.size;
+    for (int slot = 2; slot <= 4; ++slot) {
+        auto& ammo = gunfx_player_ammo(gunfx::player_slot(slot));
+        ammo.left = inventory.has(slot) ? ammo.size : 0;
     }
 }
 

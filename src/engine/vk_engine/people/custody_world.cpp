@@ -33,6 +33,7 @@
 #include "engine/resource.h"
 #include "engine/world_places.h"
 #include "engine/vk_engine/people/police_voice.h"
+#include "engine/vk_engine/player/gun_fx_api.h"
 #include "game/custody.h"
 #include "game/wanted.h"
 #include "npc/npc.h"
@@ -136,12 +137,40 @@ const char* police_station_nav() { return kPeopleNav; }      // (nav_glue.cpp: i
 // ------------------------------------------------------------------------------------------------
 // The arrest (the authority's; wanted_world.cpp, the hook)
 // ------------------------------------------------------------------------------------------------
+bool VulkanEngine::station_weapon_origin(glm::vec3& origin) const {
+    if (!load()) return false;
+    origin = cs().at;
+    return true;
+}
+
+int VulkanEngine::station_weapon_focus() const {
+    glm::vec3 origin;
+    if (state_ != State::Playing || terrain_edit_mode_ || fly_mode_ ||
+        !station_weapon_origin(origin) || cs().own.active()) return 0;
+    const int w = ps::aimed_weapon(player_.eye_position() - origin, player_.forward());
+    if (!inventory_.available(w) || story_active() || talk_active() || seat_busy() ||
+        sleep_busy() || jeep_driving() || jeep_ride_ >= 0 || pilot_flying()) return 0;
+    return w;
+}
+
+bool VulkanEngine::station_weapon_use() {
+    const int w = station_weapon_focus();
+    if (!inventory_.take(w)) return false;
+    weapon_ = w;
+    holstered_ = flashlight_on_ = airstrike_click_ = false;
+    body_reload_left_ = fire_cooldown_ = recoil_timer_ = muzzle_flash_timer_ = 0.f;
+    auto& ammo = gunfx_player_ammo(gunfx::player_slot(w));
+    ammo.left = ammo.size;
+    log::infof("[station] picked up slot %d, %d rounds, inventory %u", w, int(ammo.left), inventory_.slots());
+    return true;
+}
+
 void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
     const uint32_t self = net_ ? net_->id() : 0u;
     const bool local = who == self;
     if (!load()) {      // (no station in this world: a fine on the spot, as it was)
         const long long fine = (long long)(game::wanted::kFinePerStar) * stars;
-        if (local) { set_inventory_empty(true); player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
+        if (local) { reset_inventory({false}); player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
         else if (net_) { net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = who; e.v = 0.0f; e.b[1] = float(fine); net_->send_event(e); }
         return;
     }
@@ -158,7 +187,7 @@ void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
 
 // This machine's player: the sequence begins (the host's own player, or a client told by the host).
 void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
-    set_inventory_empty(true);
+    reset_inventory({false});
     Custody& C = cs();
     if (!load()) return;
     if (jeep_driving() || jeep_ride_ >= 0 || car_entry_busy()) jeep_use(true);

@@ -42,6 +42,36 @@ inline constexpr float kHalfX = 55.0f, kHalfZ = 80.0f;             // the plot: 
 inline constexpr float kPad = 0.06f;                               // the paving's top over the ground (asphalt: 3 cm more)
 inline constexpr int kBays = 10, kGarageBays = 3, kStationCells = 3, kPrisonCells = 8;
 
+// The four cabinets against the wall behind Reception (station() in the
+// package generator). The same centres drive the sloping stands and Use.
+inline constexpr float kCabinetTop = 1.375f;
+struct WeaponStand {
+    int slot;
+    float z, width;
+    const char* name;
+    glm::vec2 hooks[2];   // lateral and vertical offsets on the sloping pad, in metres
+    glm::vec3 centre() const { return {-4.29f, kCabinetTop + .188f, z}; }
+};
+inline constexpr WeaponStand stands[] = {
+    {2, -49.13f, 1.10f, "MR-7 RIFLE",         {{-.22f, .039f},{.310f, .012f}}},
+    {3, -47.83f,  .68f, "SERVICE PISTOL",     {{-.06f, .015f},{.077f,-.084f}}},
+    {4, -46.54f, 1.16f, "ROOK DOUBLE BARREL", {{-.21f,-.004f},{.314f,-.052f}}},
+};
+
+// Station-local eye. Only the aisle behind the counter has access. Test the
+// sight line at the stand rather than picking the nearest gun through a wall.
+inline int aimed_weapon(glm::vec3 eye, glm::vec3 look) {
+    if (eye.x < -6.24f || eye.x > -4.5f || eye.z < -49.99f || eye.z > -45.f ||
+        eye.y < 1.f || eye.y > 2.2f || look.x < .25f) return 0;
+    for (const auto& stand : stands) {
+        const auto d = stand.centre() - eye;
+        const float reach = d.x / look.x;
+        if (reach <= 1.95f && std::abs(d.z - look.z * reach) <= stand.width * .5f &&
+            std::abs(d.y - look.y * reach) <= .34f) return stand.slot;
+    }
+    return 0;
+}
+
 struct Anchor {
     std::string name;
     glm::vec3 p{0.0f};

@@ -18,6 +18,7 @@
 #include "engine/audio.h"
 #include "engine/world_sound.h"
 #include "engine/gltf_loader.h"
+#include "engine/police_station.h"
 #include "engine/grass.h"
 #include "engine/skybox.h"
 #include "engine/terrain.h"
@@ -48,13 +49,26 @@ struct RookPart {
     float finish;
 };
 std::vector<RookPart> rook_parts;
+// In the stand's frame +X points into the backing. Centre the gun in Y/Z
+// and rest its right side on the pad, independent of the first-person grip.
+glm::mat4 stand_root[5];
+glm::mat4 on_pad(glm::vec3 lo, glm::vec3 hi) {
+    glm::vec3 c = (lo + hi) * .5f;
+    c.x = hi.x;
+    return glm::translate(glm::mat4(1.f), -c);
+}
 }
 
 void VulkanEngine::init_viewmodel() {
     // The Blender export is already in metres about the palm. Never centre
     // individual primitives, as their hinge and socket locations must agree.
+    glm::vec3 rook_lo(1e9f), rook_hi(-1e9f);
     for (const auto& p : load_gltf("assets/rook.glb").primitives) {
         if (p.material.empty() || p.vertices.empty() || p.indices.empty()) continue;
+        if (p.material.front() != 'S') for (const auto& v : p.vertices) {
+            rook_lo = glm::min(rook_lo, v.position);
+            rook_hi = glm::max(rook_hi, v.position);
+        }
         const auto surface = p.material.substr(2);
         const float finish = surface == "walnut" ? 1.f : surface == "blue" ? 2.f :
             surface == "gold" || surface == "brass" ? 3.f : surface == "oxblood" ? 4.f :
@@ -63,6 +77,7 @@ void VulkanEngine::init_viewmodel() {
                    p.vertices.data(),uint32_t(p.vertices.size()),p.indices.data(),uint32_t(p.indices.size()));
         rook_parts.push_back({m, p.base_color, p.material.front(), finish});
     }
+    if (!rook_parts.empty()) stand_root[4] = on_pad(rook_lo,rook_hi);
     log::infof("viewmodel: Rook double barrel, %zu parts",rook_parts.size());
     init_flashlight_meshes();
     init_player_body();
@@ -139,6 +154,11 @@ void VulkanEngine::init_viewmodel() {
                glm::scale(glm::mat4(1.0f), glm::vec3(scale)) *
                rot_yaw *
                glm::translate(glm::mat4(1.0f), -center);
+        if (&meshes == &rifle_gltf_ || &meshes == &pistol_gltf_[0]) {
+            const auto a = glm::vec3(root * glm::vec4(gltf.aabb_min,1.f));
+            const auto b = glm::vec3(root * glm::vec4(gltf.aabb_max,1.f));
+            stand_root[&meshes == &rifle_gltf_ ? 2 : 3] = on_pad(glm::min(a,b),glm::max(a,b)) * root;
+        }
 
         {   // The muzzle: the model's foremost point (most negative z in view space); where the
             // gun has more than one barrel, the top one - of what lies within 2 cm of the front,
@@ -379,6 +399,58 @@ void VulkanEngine::destroy_viewmodel() {
     for (auto& vm : rifle_gltf_) destroy_mesh(allocator_, vm.mesh);
     rifle_gltf_.clear();
     viewmodel_proc_parts_.clear();
+}
+
+void VulkanEngine::draw_station_weapons(VkCommandBuffer cmd, const glm::mat4& vp) {
+    glm::vec3 origin;
+    if (!station_weapon_origin(origin)) return;
+    const glm::vec3 centre = origin + police_station::stands[1].centre();
+    const auto& view = current_frame_view_;
+    const glm::vec3 d = view.eye_pos - centre;
+    const glm::vec3 extent(.35f,.3f,2.f);
+    if (glm::dot(d,d) > 18.f*18.f || !aabb_visible(view.frustum, centre-extent, centre+extent)) return;
+    auto draw = [&](const Mesh& mesh, glm::mat4 model, glm::vec4 colour, float finish = 0.f) {
+        VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &mesh.vertex_buffer, &offset);
+        vkCmdBindIndexBuffer(cmd, mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+        PushConstants pc{};
+        pc.model = model;
+        pc.mvp = vp * model;
+        pc.prev_mvp = prev_view_proj_ * model;
+        pc.color = colour;
+        pc.tex_params = finish > 0.f ? glm::vec4(-67.f,-1.f,finish,-1.f) : glm::vec4(-1.f,-1.f,1.f,-1.f);
+        vkCmdPushConstants(cmd,pipeline_layout_,kPushConstantStages,0,sizeof(pc),&pc);
+        vkCmdDrawIndexed(cmd,mesh.index_count,1,0,0,0);
+    };
+    const glm::vec4 metal(.062f,.085f,.115f,1.f), pad(.30f,.35f,.38f,1.f), brass(.70f,.45f,.14f,1.f);
+    for (const auto& stand : police_station::stands) {
+        const auto base = glm::translate(glm::mat4(1.f), origin + stand.centre());
+        const auto frame = glm::rotate(base,-.65f,glm::vec3(0,0,1));
+        const float width = stand.width;
+        auto box = [&](glm::mat4 m, glm::vec3 pos, glm::vec3 size, glm::vec4 colour) {
+            draw(cube_mesh_,glm::scale(glm::translate(m,pos),size),colour);
+        };
+        box(base,{.026f,-.169f,0},{.344f,.038f,width},metal);
+        for (float side : {-1.f,1.f})
+            box(base,{.108f,-.034f,side*(width*.5f-.06f)},{.032f,.24f,.025f},metal);
+        box(frame,{.021f,0,0},{.032f,.39f,width},metal);
+        box(frame,{.003f,0,0},{.006f,.361f,width-.034f},pad);
+        box(frame,{-.022f,-.175f,0},{.06f,.016f,width-.034f},metal);
+        box(frame,{-.053f,-.175f,0},{.003f,.009f,.115f},brass);
+        const float reach = stand.slot == 3 ? .046f : .096f;
+        for (auto hook : stand.hooks) {
+            box(frame,{-reach*.5f,hook.y,hook.x},{reach,.012f,.018f},metal);
+            box(frame,{-reach,hook.y+.012f,hook.x},{.010f,.034f,.018f},metal);
+        }
+        if (!inventory_.available(stand.slot)) continue;
+        if (stand.slot == 4) {
+            for (const auto& p : rook_parts)
+                if (p.joint != 'S') draw(p.mesh,frame*stand_root[4],p.colour,p.finish);
+        } else {
+            const auto& parts = stand.slot == 2 ? rifle_gltf_ : pistol_gltf_[0];
+            for (const auto& p : parts) if (!p.sight_dot) draw(p.mesh,frame*stand_root[stand.slot],p.base_color);
+        }
+    }
 }
 
 void VulkanEngine::draw_viewmodel(VkCommandBuffer cmd, const glm::mat4& vp_world,

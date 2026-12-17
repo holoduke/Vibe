@@ -297,7 +297,7 @@ void VulkanEngine::draw_flashlight_model(VkCommandBuffer cmd, const glm::mat4& v
 void VulkanEngine::tick_flashlight(float dt) {
     // F toggles (edge), not while typing in a text field or in the menu.
     const bool down = in_flashlight_;      // (F, or the controller's button: menu, Controls)
-    if (inventory_empty_) { flashlight_on_ = false; flash_key_prev_ = down; return; }
+    if (!inventory_.starter) { flashlight_on_ = false; flash_key_prev_ = down; return; }
     const bool typing = imgui_initialized_ && ImGui::GetIO().WantTextInput;
     static const bool kTestOn = std::getenv("VIBE_TEST_FLASHLIGHT") != nullptr;
     if (kTestOn && frame_number_ == 5) flashlight_on_ = true;

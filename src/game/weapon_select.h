@@ -1,4 +1,5 @@
 #pragma once
+#include "game/inventory.h"
 // WHAT IS IN THE PLAYER'S HANDS (2026-12-05; the owner: "make possible that we don't have weapon in hand. activated
 // with '0' also rotate with mouse scroll. and on controller something that other games have").
 //
@@ -23,19 +24,24 @@ struct WeaponChoice {
 };
 
 // A weapon by its number: in the hand.
-inline WeaponChoice weapon_pick(WeaponChoice c, int w) {
-    if (w >= 1 && w <= kRingWeapons) { c.weapon = w; c.away = false; }
+inline WeaponChoice weapon_pick(WeaponChoice c, int w, Inventory inv = {}) {
+    if (inv.has(w)) { c.weapon = w; c.away = false; }
     return c;
 }
 // Away, or the last one back.
 inline WeaponChoice weapon_toggle_away(WeaponChoice c) { c.away = !c.away; return c; }
 // `steps` places round the ring (+ the next, - the previous); the empty hands are the place after the shotgun.
-inline WeaponChoice weapon_cycle(WeaponChoice c, int steps) {
-    constexpr int n = kRingWeapons + 1;
-    int at = c.away ? 0 : c.weapon;
+inline WeaponChoice weapon_cycle(WeaponChoice c, int steps, Inventory inv = {}) {
+    int ring[kRingWeapons + 1]{};
+    int n = 1, at = 0;
+    for (int w = 1; w <= kRingWeapons; ++w) {
+        if (!inv.has(w)) continue;
+        if (!c.away && w == c.weapon) at = n;
+        ring[n++] = w;
+    }
     at = ((at + steps) % n + n) % n;
     if (at == 0) c.away = true;
-    else { c.weapon = at; c.away = false; }
+    else { c.weapon = ring[at]; c.away = false; }
     return c;
 }
 

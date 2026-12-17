@@ -63,7 +63,7 @@ void VulkanEngine::mp_init() {
         const auto resume=game::Resume::load(kSettingsPath);
         mp_->health=resume.health;
         // The action demo uses its own scripted loadout, independent of Continue.
-        if (resume.inventory_empty && !showcase::active) set_inventory_empty(true);
+        if (!showcase::active && (!resume.inventory.starter || resume.inventory.taken)) reset_inventory(resume.inventory);
         if (resume.cash>=0) player_cash()=resume.cash;
     }
     if (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET"))) return;

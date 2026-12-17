@@ -312,7 +312,7 @@ void VulkanEngine::wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir) {
 
 void VulkanEngine::wanted_died(uint32_t who) {
     // A LAN death is also announced to bystanders. Only its owner loses items.
-    if (who == (net_ ? net_->id() : 0u)) set_inventory_empty(true);
+    if (who == (net_ ? net_->id() : 0u)) reset_inventory({false});
     wanted_clear(who);
 }
 
@@ -378,7 +378,7 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         W.own.stars = std::clamp(int(e.v), 0, wt::kMaxStars);
         W.own.unseen = e.b[0] > 0.5f ? 1.0f : 0.0f;
         if (e.b[1] > 0.5f) {      // (arrested: the fine)
-            set_inventory_empty(true);
+            reset_inventory({false});
             player_cash() = std::max(0LL, player_cash() - (long long)(e.b[1]));
             hud_notice("BUSTED", 3.0f);
             jingle::busted(3.2f);      // (engine/jingle.h: the tune's "busted", and "back again" once the caption is gone)

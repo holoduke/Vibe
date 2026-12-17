@@ -1438,6 +1438,7 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     }
     gunfx_bits([&](const glm::mat4& m, const glm::mat4& pm, glm::vec4 c) { draw_brush(m, pm, c, glm::vec3(0.0f), false, -1, -1, 1.0f, false); });      // (spent casings, dropped magazines: player/gun_fx.cpp)
 
+    draw_station_weapons(cmd, vp);
     prof_mark(cmd, "w_brushes_dyn");
     CPU_LAP(rw_lap, "+rw-ssdm-veg-dyn");
     // Hit sparks (raster path).

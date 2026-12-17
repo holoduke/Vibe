@@ -9,6 +9,7 @@
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/vk_engine/hud_mode.h"
+#include "engine/police_station.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "game/minigame.h"
 #include "game/wanted.h"
@@ -126,7 +127,7 @@ void VulkanEngine::draw_game_hud() {
             text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
         }
     } else if (state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
-        if (inventory_empty_) m.ar_on = false;
+        if (!inventory_.starter) m.ar_on = false;
         else if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
             m.ar_on = !m.ar_on;
         if (m.ar_on && W>0 && H>0) {
@@ -376,28 +377,38 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- weapon bar (bottom centre) ----------------
-    // Five small tiles with the weapon's icon and its key; the one in the hand is lit white with its
-    // name over it. Shown for a few seconds after a change, then it fades away; a switch brings it back.
-    // Order = the wheel's ring (tablet - rifle - pistol - empty hands, game/weapon_select.h), then the light.
-    // (Every weapon has unlimited charge today: no count. A limited one would show its count on its tile.)
-    if (hs.weapon && !inventory_empty_) {
-        const int sel = (flashlight_on_ ? 100 : 0) + (holstered_ ? 10 : 0) + weapon_;
+    if (hs.weapon) {
+        if (const int w = station_weapon_focus()) {
+            for (const auto& stand : police_station::stands) if (stand.slot == w) {
+                char prompt[80];
+                std::snprintf(prompt, sizeof(prompt), "PICK UP %s", stand.name);
+                hud::key_prompt(dl,fs,s,W*.5f,H*.67f,bind_label(Action::Use).c_str(),prompt);
+            }
+        }
+    }
+    // Only the player's own slots, in wheel order, then the light.
+    if (hs.weapon && !inventory_.empty()) {
+        const int sel = (flashlight_on_ ? 100 : 0) + (holstered_ ? 10 : 0) + weapon_ + 128*int(inventory_.slots());
         if (sel != m.sel) { m.sel = sel; m.sel_t = now; }
         static const bool keep = std::getenv("VIBE_TEST_HUD_BAR") != nullptr;      // VIBE_TEST_HUD_BAR=1: the weapon bar never fades (pictures)
         const float ba = keep ? 1.0f : glm::clamp(1.0f - (now - m.sel_t - kBarShow) / kBarFade, 0.0f, 1.0f);
         if (ba > 0.0f) {
-            struct Slot { const char* key; const char* name; bool on; int cell; };   // cell: the icon's column in the atlas
+            struct Slot { const char* key; const char* name; bool on; int cell; bool owned; };
             const bool held = !flashlight_on_ && !holstered_;
-            const Slot slots[] = { { "2", "AIRSTRIKE", held && weapon_ == 1, 1 },
-                                    { "3", "RIFLE", held && weapon_ == 2, 2 }, { "4", "PISTOL", held && weapon_ == 3, -1 }, { "5", "ROOK", held && weapon_ == 4, -2 }, { "0", "HANDS", !flashlight_on_ && holstered_, 4 },
-                                    { "F", "LIGHT", flashlight_on_, 3 } };
+            const Slot slots[] = { { "2", "AIRSTRIKE", held && weapon_ == 1, 1, inventory_.has(1) },
+                                   { "3", "RIFLE", held && weapon_ == 2, 2, inventory_.has(2) },
+                                   { "4", "PISTOL", held && weapon_ == 3, -1, inventory_.has(3) },
+                                   { "5", "ROOK", held && weapon_ == 4, -2, inventory_.has(4) },
+                                   { "0", "HANDS", !flashlight_on_ && holstered_, 4, true },
+                                   { "F", "LIGHT", flashlight_on_, 3, inventory_.starter } };
             const float tile = 56.0f * s, big = 64.0f * s, gap = 8.0f * s;
             float total = -gap;
-            for (const Slot& sl : slots) total += (sl.on ? big : tile) + gap;
+            for (const Slot& sl : slots) if (sl.owned) total += (sl.on ? big : tile) + gap;
             float x = (W - total) * 0.5f;
             const float bottom = H - 30.0f * s;
             const ImTextureID tex = static_cast<ImTextureID>(hud_icons_id_);
             for (const Slot& sl : slots) {
+                if (!sl.owned) continue;
                 const float sz = sl.on ? big : tile;
                 const ImVec2 p0(x, bottom - sz), p1(x + sz, bottom);
                 dl->AddRectFilled(p0, p1, hud::fade(sl.on ? IM_COL32(12, 14, 18, 175) : IM_COL32(12, 14, 18, 120), ba), 6.0f * s);
@@ -446,7 +457,7 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- the magazine (bottom right; gunfire's look 2026-12-13, player/gun_fx.cpp): rounds left / its size ----------------
-    if (hs.weapon && !inventory_empty_ && gun_in_hand() && gunfx_on()) {
+    if (hs.weapon && inventory_.has(weapon_) && gun_in_hand() && gunfx_on()) {
         const gunfx::Ammo& am = gunfx_player_ammo(gunfx::player_slot(weapon_));
         if (am.counted()) {
             const float x1 = W - hud::kHealthLeft * s, y1 = H - hud::kHealthBottom * s, y0 = y1 - hud::kHealthH * s, x0 = x1 - 190.0f * s;
@@ -465,7 +476,7 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- the air strike's state, under the crosshair ----------------
-    if (hs.weapon && !inventory_empty_ && !flashlight_on_) {
+    if (hs.weapon && inventory_.has(1) && !flashlight_on_) {
         const char* sub = nullptr; ImU32 sub_col = hud::kSoft;
         if (tablet_in_hand()) {
             switch (airstrike_.phase) {
