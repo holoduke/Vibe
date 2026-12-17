@@ -86,6 +86,8 @@ while i < len(argv):
     i += 1
 if SET == "cliffs" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "cliffs", "cliffs.rockf")
 if SET == "cliffs" and BAKE == 0: BAKE = 512
+if SET == "headlands" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "cliffs", "headlands.rockf")
+if SET == "headlands" and BAKE == 0: BAKE = 512
 if SET == "river" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "river.rockf")
 if SET == "river" and BAKE == 0: BAKE = 512
 if SET == "worn" and "--out" not in argv: OUT = os.path.join(ROOT, "assets", "rocks", "worn.rockf")      # (the water-worn kit: WORN)
@@ -673,6 +675,8 @@ CLIFF_GEO = {
     #          much") near-level beds stacked up the face, a little tilted and wavering, each standing
     #          out a little by its hardness with a shadowed groove under it; wider than tall, low relief.
     #          rock_cliffs.cpp lays it on the low faces (banks) and where the beds run along the face.
+    # Sea-cut greywacke. Inclined resistant beds and wide cross joints.
+    "coast": dict(bed=1.65, joint=5.8, amp=.93, missing=.075, warp=.83, rake=16.0, round=4, soft=3),
     "layer": dict(bed=0.8, joint=6.5, amp=0.55, missing=0.03, warp=0.5, rake=5.0),
 }
 
@@ -720,6 +724,13 @@ def cliff_pillow(P, seed):
             sh = 0.35 + 0.75 * np.sqrt(np.clip(1.0 - np.abs(2.0 * b - 1.0), 0.0, 1.0))
         else:
             sh = 0.35 + 0.9 * fbm(np.stack([x / (0.32 * W), z / (0.32 * H), zero], 1), seed + 31, 3)
+        if P["geo"] == "coast":
+            # Broad flutes split along the dip. Restrict displacement to the face
+            # so the skirts meet the underlying coastal height field.
+            d = (x + .185*z + .65*np.sin(.39*z + seed)) / (.24*W)
+            joint = np.abs(np.sin(d*math.pi + seed))
+            sh = .68*sh + .94*joint**.37 - .46*np.exp(-joint*joint*27)
+            sh *= 1.0 - .38*np.exp(-((z/H-.14)/.082)**2)
         co += np.outer(fw * cliff_window(co, P) * r * P.get("bosses", 1.0) * sh, CLIFF_NF)
     return fn
 
@@ -972,6 +983,25 @@ CLIFF_SHAPES = {   # per kind: (size + n, W, H, features)
         ("s1", 9.0, 4.5, [f_strata(3.0, 3, 0.5)]),
     ],
 }
+# Separate kit so an iteration on the shore leaves the mountain assets alone.
+HEADLANDS = [
+    ("cliff_coast_l1", 8431, cliff_blockout("coast", 38, 32, [
+        f_boss(-.23,.56,.42,.64,1.4), f_rib(.14,.29,1.36), f_gully(-.015,.077),
+        f_overhang(.74,.18,.30,1.4), f_fracture(-.31,76,.43), f_notch(.2,.21)])),
+    ("cliff_coast_l2", 8453, cliff_blockout("coast", 42, 27, [
+        f_strata(17,4,.86,.46), f_boss(.2,.34,.46,.54,1.68), f_ledge(.61,.46,1.64,-.14),
+        f_fracture(-.16,68,.51), f_gully(.24,.065)])),
+    ("cliff_coast_m1", 8461, cliff_blockout("coast", 21, 17, [
+        f_rib(-.22,.25,1.7), f_boss(.155,.46,.41,.69,1.47),
+        f_fracture(.07,73,.39), f_notch(-.13,.25)])),
+    ("cliff_coast_m2", 8473, cliff_blockout("coast", 18, 19, [
+        f_boss(-.19,.55,.49,.68,1.36), f_overhang(.66,.09,.38,1.8),
+        f_gully(.26,.061), f_ledge(.25,.57,1.35,-.1)])),
+    ("cliff_coast_s1", 8483, cliff_blockout("coast", 10, 7, [
+        f_strata(13,3,.8,.42), f_fracture(-.13,67,.24), f_notch(.17,.18)])),
+    ("cliff_coast_s2", 8501, cliff_blockout("coast", 8, 8, [
+        f_boss(.08,.47,.68,.67,1.82), f_rib(-.24,.19,1.55), f_fracture(.18,79,.32)])),
+]
 CLIFFS = []
 for gi, geo in enumerate(("vert", "col", "dipl", "dipr", "mass", "layer")):
     for si, (tag, W, H, feats) in enumerate(CLIFF_SHAPES[geo]):
@@ -2108,7 +2138,7 @@ def make(name, seed, blockout):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if PREVIEW: os.makedirs(PREVIEW, exist_ok=True)
-    kit = [k for k in (CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
+    kit = [k for k in (HEADLANDS if SET == "headlands" else CLIFFS if SET == "cliffs" else RIVER_ROCKS if SET == "river" else WORN if SET == "worn" else SAND if SET == "sand" else SEA if SET == "sea" else KIT + BOULDERS) if ONLY is None or k[0] in ONLY]
     blob = bytearray()
     blob += b"RKF2" + struct.pack("<I", len(kit))
     bake = []; ranges = []

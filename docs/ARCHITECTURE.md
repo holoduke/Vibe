@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. Sea cliffs use six displaced headland walls. Run Blender with `-b --python tools/rocks/make_formations.py -- --set headlands` to rebuild the paired meshes and BC5 texture layers. `rock_cliffs.cpp` fits them to the streamed coastal height field. `rock_bake.cpp` inserts their layers directly after the mountain cliffs. `sea_cliffs.glsl` carries the mineral colours and wet zone across both terrain and rock meshes.
+
 - 2026-12-17. `aircraft_types.h` maps the original four jet stands and three new trainer bays to persistent aircraft IDs. `tools/aircraft/make_trainer.py` exports the biplane, cockpit and propeller. `flight_model.cpp` uses static thrust and the propeller power limit. The aircraft audio stream renders the radial engine in `trainer_sound.h`.
 
 - 2026-12-17. `water_overlay.glsl` shares the exact frame and distance decoder with renderer tests. `rocket_vent.h` feeds the under-nose bleed ports into the idle smoke volume after vehicle effects. Distant shots and busy grids use wind-driven GPU puffs.

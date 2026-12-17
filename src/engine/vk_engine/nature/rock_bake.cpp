@@ -16,7 +16,7 @@
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/state/rock_bake.h"
 #include "engine/log.h"
-#include "engine/seg_pack.h"
+#include "engine/headland_assets.h"
 #include "engine/vk_initializers.h"
 
 #include <cstdio>
@@ -93,10 +93,21 @@ void VulkanEngine::init_rock_bake() {
     // THE WHITE SANDSTONE's bake (make_formations.py --set sand -> assets/rocks/sand_bake.bin, 1024) after the
     // water-worn rocks': the sixth kit (rock_formations_gpu.cpp loads it only right after the worn kit). Its
     // third layer's second channel is the albedo's key, not the tops' weight (rock_form.glsl rf_sand_colour).
-    for (int kk = 0; kk < 6; ++kk) {      // (5: the sea's rocks, make_formations.py --set sea -> assets/rocks/sea_bake.bin, after the sandstone's - the seventh kit)
-    const char* bake_path = kk == 5 ? "assets/rocks/sea_bake.bin" : kk == 4 ? "assets/rocks/sand_bake.bin" : kk == 3 ? "assets/rocks/worn_bake.bin" : kk == 2 ? "assets/rocks/river_bake.bin" : kk ? "assets/cliffs/cliffs_bake.bin" : "assets/shore/shore_bake.bin";
-    const bool wanted = !std::getenv(kk == 5 ? "VIBE_NO_SEA_ROCKS" : kk == 4 ? "VIBE_NO_SANDSTONE" : kk == 3 ? "VIBE_NO_WORN_ROCKS" : kk == 2 ? "VIBE_NO_RIVER_BIG_ROCKS" : kk ? "VIBE_NO_CLIFF_WALLS" : "VIBE_NO_SHORE_KIT") &&
-                        (kk < 3 || !std::getenv("VIBE_NO_RIVER_BIG_ROCKS")) && (kk < 4 || !std::getenv("VIBE_NO_WORN_ROCKS")) && (kk != 5 || !std::getenv("VIBE_NO_SANDSTONE"));
+    const bool cliffs = !std::getenv("VIBE_NO_CLIFF_WALLS");
+    const bool river = !std::getenv("VIBE_NO_RIVER_BIG_ROCKS");
+    const bool worn = river && !std::getenv("VIBE_NO_WORN_ROCKS");
+    const bool sand = worn && !std::getenv("VIBE_NO_SANDSTONE");
+    struct LayerKit { const char* path; const char* name; bool enabled; };
+    const LayerKit kits[] = {
+        {"assets/shore/shore_bake.bin", "shore", !std::getenv("VIBE_NO_SHORE_KIT")},
+        {"assets/cliffs/cliffs_bake.bin", "cliff", cliffs},
+        {rockf::kHeadlandBake, "headland", cliffs && rockf::headlands_available()},
+        {"assets/rocks/river_bake.bin", "river rock", river},
+        {"assets/rocks/worn_bake.bin", "water-worn", worn},
+        {"assets/rocks/sand_bake.bin", "sandstone", sand},
+        {"assets/rocks/sea_bake.bin", "sea rock", sand && !std::getenv("VIBE_NO_SEA_ROCKS")},
+    };
+    for (const auto& [bake_path, label, wanted] : kits) {
     bool merged = false;
     if (ok && wanted && prev_ok) {
         if (BakeReader fs; segpack::read_file_or_packed(bake_path, fs.bytes)) {
@@ -129,7 +140,7 @@ void VulkanEngine::init_rock_bake() {
                     half_pieces += hs[3];
                     B.range.insert(B.range.end(), srange.begin(), srange.end());
                     hdr[3] += hs[3];
-                    log::infof("[rocks] the %s kit's bake: %u pieces (512, in the half-size array)", kk == 2 ? "river rock" : kk ? "cliff" : "shore", hs[3]);
+                    log::infof("[rocks] the %s kit's bake: %u pieces (512, in the half-size array)", label, hs[3]);
                     merged = true;
                 } else {
                 std::vector<uint8_t> out;
@@ -172,7 +183,7 @@ void VulkanEngine::init_rock_bake() {
                 B.range.insert(B.range.end(), srange.begin(), srange.end());
                 hdr[3] += hs[3];
                 hdr[1] += hs[3] * 3;
-                log::infof("[rocks] the %s kit's bake: %u pieces%s", kk == 5 ? "sea rock" : kk == 4 ? "sandstone" : kk == 3 ? "water-worn" : kk == 2 ? "river rock" : kk ? "cliff" : "shore", hs[3], half ? " (512, doubled to the rock kit's size)" : "");
+                log::infof("[rocks] the %s kit's bake: %u pieces%s", label, hs[3], half ? " (512, doubled to the rock kit's size)" : "");
                 merged = true;
                 }
             } else {

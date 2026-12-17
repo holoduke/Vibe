@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -130,4 +131,56 @@ TEST_CASE("sea cliffs: the colour zone covers the face and the water before it",
     for (float x : { 1600.0f, 1640.0f, 1660.0f, 1700.0f, 1900.0f }) CHECK(sc::zone(x, -1975.0f) > 0.99f);
     CHECK(sc::zone(1300.0f, -1975.0f) == 0.0f);
     CHECK(sc::zone(1650.0f, -2600.0f) == 0.0f);
+}
+
+TEST_CASE("coastal rock meshes, collision grids and displacement layers ship together", "[seacliff][rock]") {
+    std::ifstream mesh(VIBE_SOURCE_DIR "/assets/cliffs/headlands.rockf", std::ios::binary);
+    std::ifstream bake(VIBE_SOURCE_DIR "/assets/cliffs/headlands_bake.bin", std::ios::binary);
+    auto word = [](std::istream& f) {
+        uint32_t v = 0;
+        f.read(reinterpret_cast<char*>(&v), sizeof(v));
+        return v;
+    };
+    char magic[4];
+    REQUIRE(mesh.read(magic, 4).good());
+    REQUIRE(std::string(magic, 4) == "RKF2");
+    const auto count = word(mesh);
+    REQUIRE(count == 6);
+    int tiers[3]{};
+    for (unsigned i = 0; i < count; ++i) {
+        char label[25]{};
+        REQUIRE(mesh.read(label, 24).good());
+        const std::string name(label);
+        REQUIRE(name.starts_with("cliff_coast_"));
+        const size_t tier = std::string("lms").find(name[12]);
+        REQUIRE(tier < 3);
+        ++tiers[tier];
+        REQUIRE(word(mesh) == 3);
+        uint32_t prev = 1000000;
+        for (int l = 0; l < 3; ++l) {
+            const auto nv = word(mesh), ni = word(mesh);
+            REQUIRE(nv > 0);
+            REQUIRE(ni > 0);
+            REQUIRE(ni < prev);
+            REQUIRE(ni % 3 == 0);
+            prev = ni;
+            mesh.seekg(24 + 32LL*nv + 4LL*ni, std::ios::cur);
+        }
+        mesh.seekg(16, std::ios::cur);
+        const auto nx = word(mesh), ny = word(mesh), nz = word(mesh);
+        REQUIRE(nx * ny * nz > 0);
+        mesh.seekg(int64_t(nx)*ny*nz, std::ios::cur);
+    }
+    REQUIRE(mesh.tellg() == std::streampos(std::filesystem::file_size(VIBE_SOURCE_DIR "/assets/cliffs/headlands.rockf")));
+    for (int n : tiers) REQUIRE(n == 2);
+    REQUIRE(bake.read(magic, 4).good());
+    REQUIRE(std::string(magic, 4) == "RKB1");
+    const auto dim = word(bake), layers = word(bake), mips = word(bake);
+    REQUIRE(word(bake) == count);
+    REQUIRE(dim == 512);
+    REQUIRE(layers == count * 3 + 2);
+    REQUIRE(mips <= 8);
+    uint64_t bytes = 20 + 4*count;
+    for (uint32_t m = 0; m < mips; ++m) bytes += layers*(dim >> m)*(dim >> m);
+    REQUIRE(std::filesystem::file_size(VIBE_SOURCE_DIR "/assets/cliffs/headlands_bake.bin") == bytes);
 }

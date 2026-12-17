@@ -1,6 +1,6 @@
 // sea_cliffs.glsl - THE SEA CLIFFS (2026-12-13): the land itself is the cliff along the coast south-east of home - its
 // ground ships as height tiles (assets/regions, written by `vibe_placeauthor sea_cliffs` from src/engine/sea_cliffs.h) -
-// and here are where they are (scl_zone) and their sandstone colour (scl_colour: the terrain's steep face there, the cliff walls and stacks in the sea cliff's look).
+// and here are where they are (scl_zone) and their greywacke colour (scl_colour: the terrain's steep face there, the cliff walls and stacks in the sea cliff's look).
 // CPU twin: src/engine/sea_cliffs.h - KEEP IN STEP (the line, the height, the zone).
 #ifndef SEA_CLIFFS_GLSL
 #define SEA_CLIFFS_GLSL
@@ -43,45 +43,23 @@ float scl_zone(vec2 p) {
     return smoothstep(0.0, 0.3, scl_along_w(p.y)) * (1.0 - smoothstep(250.0, 330.0, u)) * smoothstep(-420.0, -300.0, u);
 }
 // (GPU only from here)
-float scl_h11(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
-// The palette: warm buff, ochre, rust-red, pale pink-buff (no grey-white: round 2), picked by t 0..1.
-vec3 scl_pal(float t) {
-    return t < 0.30 ? vec3(0.80, 0.61, 0.40) : t < 0.55 ? vec3(0.79, 0.52, 0.28) : t < 0.76 ? vec3(0.68, 0.38, 0.23) : vec3(0.84, 0.66, 0.46);
-}
-// THE SANDSTONE'S COLOUR at world point wp (albedo, the scale of sand_key_colour). Round 2 (2026-12-13, "less even and
-// stripy"): the beds are of uneven thickness (0.6 - 2.5 m) and dip gently along the coast, they swell and pinch out
-// (each bed's base line wanders by its own noise), each bed's colour drifts along it between two tones, cross-bedding
-// inside a bed (laminae at 15 - 25 degrees, each bed leaning its own way, cut off at the bed's top), an iron band at
-// the foot of some beds; broad red and pale packages of ~8 m; dark streaks from the rim; the foot dark and wet, an
-// algae band at the tide line. `face`: 0..1 how much the surface stands up (streaks and wet foot only there).
+// The same veins carry from the rock meshes into the ground exposed between
+// them. Continuous coordinates keep the waterline and joints steady in motion.
 vec3 scl_colour(vec3 wp, float face) {
-    float along = wp.x * 0.6 + wp.z * 0.8;
-    float hgt = wp.y - kSclWater;
-    // the bedding coordinate: a dip along the coast, slow undulation, and thickness varying with height
-    float bl = hgt + 0.012 * along + 1.1 * sin(along * 0.013) + 0.45 * sin(along * 0.031 + 1.7);
-    float bc = bl / 1.35 + 0.32 * sin(bl * 0.61 + 0.8) + 0.18 * sin(bl * 1.37 + 2.1);
-    float bi0 = floor(bc);
-    // pinch and swell: the boundary below each bed moves up and down along it by its own noise
-    float pin = 0.35 * sin(along * (0.021 + 0.013 * scl_h11(bi0 + 3.0)) + 6.2832 * scl_h11(bi0 + 5.0));
-    bc += pin * smoothstep(0.0, 0.5, fract(bc)) * (1.0 - smoothstep(0.5, 1.0, fract(bc)));
-    float bi = floor(bc), bf = bc - bi;
-    // the bed's colour, drifting along it between two tones
-    float drift = 0.5 + 0.5 * sin(along * (0.017 + 0.02 * scl_h11(bi + 11.0)) + 6.2832 * scl_h11(bi + 13.0));
-    vec3 c = mix(scl_pal(scl_h11(bi)), scl_pal(scl_h11(bi + 71.0)), smoothstep(0.25, 0.75, drift) * 0.7);
-    // broad packages
-    float broad = 0.5 + 0.5 * sin(bl * 0.75 + 0.6 * sin(along * 0.013));
-    c = mix(c, c * vec3(0.95, 0.82, 0.74), 0.35 * broad);
-    // cross-bedding: laminae inclined within the bed, each bed leaning its own way, cut at its top
-    float lean = (scl_h11(bi + 23.0) < 0.5 ? -1.0 : 1.0) * mix(0.27, 0.47, scl_h11(bi + 29.0));
-    float lam = fract(bf * 7.0 + along * lean * 0.9 / 1.35);
-    c *= mix(0.88, 1.06, smoothstep(0.1, 0.5, lam) * (1.0 - smoothstep(0.6, 0.95, lam)));
-    c *= mix(1.0, 0.93, 1.0 - smoothstep(0.0, 0.05, 1.0 - bf));                    // (a parting under each bed's top)
-    c = mix(c, vec3(0.44, 0.23, 0.12), step(0.66, scl_h11(bi + 37.0)) * (1.0 - smoothstep(0.0, 0.06, bf)) * 0.75);
-    float st = 0.5 + 0.5 * sin(along * 0.37 + 2.0 * sin(along * 0.11)) * sin(along * 0.093 + 1.7);
-    c *= mix(1.0, 0.74, face * smoothstep(0.62, 0.9, st) * smoothstep(-2.0, 10.0, hgt));
-    c *= mix(1.0, mix(0.52, 1.0, smoothstep(0.5, 3.5, hgt)), face);
-    float alg = (1.0 - smoothstep(0.8, 2.2, hgt + 0.6 * sin(along * 0.9))) * smoothstep(-1.5, -0.3, hgt);
-    c = mix(c, vec3(0.10, 0.12, 0.06), alg * 0.75 * face);
-    return c * 0.66;
+    float x = dot(wp.xz, vec2(0.54, 0.84));
+    float h = wp.y - kSclWater;
+    float fold = sin(.063*x + .37*sin(.19*h)) + .36*sin(.135*x + .17*h);
+    float bed = .29*h + .044*x + .51*fold + .09*sin(1.13*h + .29*x);
+    float fissure = sin(1.86*bed + .72*sin(3.47*bed));
+    float seep = sin(.57*x + .18*h + 1.7*fold) * sin(.22*x - .042*h);
+    float band = .5 + .31*sin(.91*bed + .27*seep) + .19*fissure;
+    vec3 stone = mix(vec3(.175,.191,.200), vec3(.38,.354,.30), band);
+    // Buff quartz seams along the dip and cool, wet recesses.
+    stone = mix(stone, vec3(.51,.48,.41), .39*smoothstep(.86,1.0,fissure)*smoothstep(-.8,.65,fold));
+    stone *= 1.0 - .29*face*smoothstep(.23,.89,seep);
+    float splash = h - .64*fold - .34*seep;
+    stone *= mix(.45,1.0,smoothstep(.2,4.7,splash));
+    float wrack = smoothstep(-1.3,-.24,splash)*(1.0-smoothstep(.35,2.1,splash));
+    return mix(stone,vec3(.047,.063,.029),.71*wrack);
 }
 #endif

@@ -38,6 +38,7 @@
 #include "engine/jobs.h"
 #include "engine/vk_engine/rock_sandstone.h"
 #include "engine/sea_cliffs.h"
+#include "engine/headland_assets.h"
 #include "engine/log.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -56,6 +57,7 @@ namespace {
 
 constexpr float kCell = 64.0f, kGrid = 2.0f;
 constexpr float kLoad = 420.0f, kFree = 560.0f;
+constexpr float kHeadlandLoad = 635.0f, kHeadlandFree = 755.0f;
 constexpr float kLeanTan = 0.46630766f;                 // tan 25 degrees: the pieces' plane leans back this much (make_formations.py CLIFF_TL)
 constexpr float kNominal = 1.1344640f;                   // 65 degrees: the slope a piece is made for
 constexpr float kMaxTilt = 0.2617994f;                   // 15 degrees
@@ -67,7 +69,8 @@ constexpr int kMinFace = 16;                             // a face of fewer stee
 int g_base = -1;
 std::vector<int> g_scree[2];                              // the rock kit's large and medium boulders: scree at the foot of a tall face
 struct Shape { int piece = -1; float W = 1.0f, H = 1.0f, D = 1.0f, rel = 1.0f; };   // D: the block behind the plane
-std::vector<Shape> g_shapes[6][3];                       // kind of wall (Kind) x size
+enum Kind { kVert = 0, kCol = 1, kDipL = 2, kDipR = 3, kMass = 4, kLayer = 5, kCoast, kKinds };
+std::vector<Shape> g_shapes[kKinds][3];                       // kind of wall (Kind) x size
 std::vector<Inst> g_slots;
 std::vector<uint32_t> g_gen;
 std::vector<uint32_t> g_free;
@@ -110,7 +113,6 @@ float rs_vn(glm::vec2 p) {
 // massive); 20 - 62 degrees -> tilted strata running down to the left (dipl) or right (dipr);
 // beds near level on the face (it runs along the strike) -> massive rounded rock with fracture
 // lines (mass) - never shelves of level slabs.
-enum Kind { kVert = 0, kCol = 1, kDipL = 2, kDipR = 3, kMass = 4, kLayer = 5, kKinds = 6 };
 int kind_at(glm::vec3 p, glm::vec2 down, float angle) {
     const glm::vec3 F = structure_at(p.x, p.z);
     const glm::vec3 nb(std::sin(F.y) * std::cos(F.x), std::cos(F.y), std::sin(F.y) * std::sin(F.x));
@@ -152,8 +154,8 @@ int kind_for_face(int geo, float drop, uint32_t h) {
 // The white sandstone country (rock_sandstone.h sand_ground): its faces get the layered kind of wall
 // and the sandstone's look (2026-12-01).
 bool in_sandstone(glm::vec3 p) { return sand_ground(p.x, p.z) > 0.45f; }
-// The sea cliffs (engine/sea_cliffs.h, 2026-12-13): their faces get the layered kind too, in the sea cliff's look
-// (look 1 -> normal index -10: rock_form.glsl rf_chalk_colour, the red and ochre sandstone of sea_cliffs.glsl).
+// The sea cliffs (engine/sea_cliffs.h, 2026-12-13): their own sea-cut walls in the coastal look
+// (look 1 -> normal index -10: rock_form.glsl rf_chalk_colour, the greywacke of sea_cliffs.glsl).
 bool in_sea_cliffs(glm::vec3 p) { return sea_cliffs::zone(p.x, p.z) > 0.5f; }
 
 uint64_t cell_key(int cx, int cz) { return (uint64_t(uint32_t(cx)) << 32) | uint64_t(uint32_t(cz)); }
@@ -363,6 +365,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     out.steep = smp.size();
     std::sort(smp.begin(), smp.end(), [](const Smp& a, const Smp& b) { return a.key < b.key; });
     const auto shapes = [](int geo, int tier) -> const std::vector<Shape>& {
+        if (geo == kCoast && g_shapes[kCoast][tier].empty()) geo = kLayer;
         return !g_shapes[geo][tier].empty() ? g_shapes[geo][tier] : g_shapes[0][tier];
     };
     const auto cover = [&](const Inst& in) {
@@ -383,7 +386,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
         s.tried = true;
         const Face f = measure_face(env, s.p, s.down, st);
         if (f.drop < 3.0f) continue;                     // (a step, not a face: left to the gap pass if it has neighbours)
-        const int geo = (in_sandstone(s.p) || in_sea_cliffs(s.p)) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu));
+        const int geo = in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), f.drop, hash_u(s.key, 13u, 0x4Bu));
         Inst in; bool ok = false;
         // (on a face taller than any piece the rows must not line up into columns: a third of the
         //  anchors start a size down, each piece's size varies, and it is shifted along the contour
@@ -452,7 +455,7 @@ CellOut make_cell(const Env& env, int cx, int cz) {
     //    is a draw of its own - 1400 small ones on the cone at (660, 650) cost ~3 ms), else small ones
     for (Smp& s : smp) {
         if (s.covered || made >= kPerCell) continue;
-        const int geo = (in_sandstone(s.p) || in_sea_cliffs(s.p)) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u);
+        const int geo = in_sea_cliffs(s.p) ? kCoast : in_sandstone(s.p) ? kLayer : kind_for_face(kind_at(s.p, s.down, s.angle), -1.0f, 0u);
         const std::vector<Shape>& L = shapes(geo, 2);
         const std::vector<Shape>& Lm = shapes(geo, 1);
         if (L.empty()) break;
@@ -499,6 +502,15 @@ uint32_t take_slot(const Inst& in) {
     return s;
 }
 
+// The shore is a narrow line of cells. Fetch it early on the approach
+// across empty water, leaving the mountain streaming radius unchanged.
+bool coastal_cell(int cx, int cz) {
+    const float z = (float(cz) + .5f) * kCell;
+    if (z < -2440.0f || z > -1360.0f) return false;
+    return std::abs((float(cx) + .5f) * kCell - sea_cliffs::line_x(z)) < 100.0f;
+}
+float release_range(int cx, int cz) { return coastal_cell(cx, cz) ? kHeadlandFree : kFree; }
+
 float cell_dist(int cx, int cz, glm::vec3 eye) {
     return glm::distance(glm::vec2((float(cx) + 0.5f) * kCell, (float(cz) + 0.5f) * kCell), glm::vec2(eye.x, eye.z));
 }
@@ -517,7 +529,10 @@ glm::vec3 structure_at(float x, float z) {
 
 bool load_cliff_kit(const char* path) {
     if (!load_kit(path, true, &g_base) || g_base < 0) { g_base = -1; return false; }
-    static const char* geos[kKinds] = { "vert", "col", "dipl", "dipr", "mass", "layer" };      // (Kind)
+    if (headlands_available() && !load_kit(kHeadlandKit, true)) {
+        log::warnf("[cliffs] invalid coastal mesh kit, falling back to layered walls");
+    }
+    static const char* geos[kKinds] = { "vert", "col", "dipl", "dipr", "mass", "layer", "coast" };      // (Kind)
     int n = 0;
     for (size_t p = size_t(g_base); p < kit().size(); ++p) {
         const Piece& P = kit()[p];
@@ -533,7 +548,8 @@ bool load_cliff_kit(const char* path) {
             S.W = std::max(P.bmax.x - P.bmin.x, 1.0f);
             S.H = std::max(P.bmax.y, 1.0f);
             S.D = std::max(-P.bmin.z - S.H * kLeanTan, 0.5f);
-            S.rel = 0.1f * std::min(S.W, S.H) + 0.6f;                      // (make_formations.py cliff_blockout: what stands out of the plane)
+            // The eroded ribs on the headlands rise farther off the plane.
+            S.rel = (g == kCoast ? 0.145f : 0.10f) * std::min(S.W, S.H) + 0.6f;                      // (make_formations.py cliff_blockout: what stands out of the plane)
             g_shapes[g][tier].push_back(S);
             ++n;
         }
@@ -576,7 +592,7 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     // given back: cells beyond kFree
     for (auto it = g_cells.begin(); it != g_cells.end();) {
         const int cx = int(int32_t(uint32_t(it->first >> 32))), cz = int(int32_t(uint32_t(it->first & 0xFFFFFFFFu)));
-        if (cell_dist(cx, cz, eye) <= kFree) { ++it; continue; }
+        if (cell_dist(cx, cz, eye) <= release_range(cx, cz)) { ++it; continue; }
         for (uint32_t s : it->second) { g_slots[s].piece = -1; ++g_gen[s]; g_free.push_back(s); --g_live; }
         changed = changed || !it->second.empty();
         it = g_cells.erase(it);
@@ -587,7 +603,7 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
         g_job.live = false;
         CellOut res = g_job.fut.get();
         const bool stale = g_job.stale; g_job.stale = false;
-        if (!stale && cell_dist(g_job.cx, g_job.cz, eye) <= kFree && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
+        if (!stale && cell_dist(g_job.cx, g_job.cz, eye) <= release_range(g_job.cx, g_job.cz) && !g_cells.count(cell_key(g_job.cx, g_job.cz))) {
             const auto t0 = std::chrono::steady_clock::now();
             // (slots full: the cells farther from the eye than this one give theirs up first - else a
             //  near cliff stayed bare, or half made and never made again, while far ones held the slots;
@@ -626,14 +642,18 @@ bool cliff_stream(const CliffEnvFor& env_for, glm::vec3 eye) {
     }
     // the next: the nearest cell within kLoad that is not there yet
     const int ex = int(std::floor(eye.x / kCell)), ez = int(std::floor(eye.z / kCell));
-    const int R = int(std::ceil(kLoad / kCell)) + 1;
+    const bool near_coast = eye.x > 800 && eye.x < 2400 && eye.z > -3120 && eye.z < -680;
+    const int R = int(std::ceil((near_coast ? kHeadlandLoad : kLoad) / kCell)) + 1;
     float best = 1e30f; int bx = 0, bz = 0;
     for (int dz = -R; dz <= R; ++dz)
         for (int dx = -R; dx <= R; ++dx) {
             const int cx = ex + dx, cz = ez + dz;
             const float d = cell_dist(cx, cz, eye);
-            if (d > kLoad || d >= best || g_cells.count(cell_key(cx, cz))) continue;
-            best = d; bx = cx; bz = cz;
+            const bool coast = near_coast && coastal_cell(cx, cz);
+            if (d > (coast ? kHeadlandLoad : kLoad)) continue;
+            const float priority = coast ? d * .62f : d;
+            if (priority >= best || g_cells.count(cell_key(cx, cz))) continue;
+            best = priority; bx = cx; bz = cz;
         }
     if (best > 1e29f) return changed;
     // (the area the cell's pieces can reach: the cell, its margin and a large piece's half width)

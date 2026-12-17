@@ -355,7 +355,9 @@ void VulkanEngine::rockf_poll() {
         const float size = std::max(in.hi.y - in.lo.y, 0.5f * std::max(in.hi.x - in.lo.x, in.hi.z - in.lo.z));
         // (a cliff wall - hundreds on one face, over rock-coloured ground - is drawn to 40 x its size:
         //  a 7 m one to ~300 m, a 30 m one to ~1.2 km; rock_cliffs.cpp)
-        const float far2 = std::min(std::min(std::min(std::max(kIn[2] * in.reach, size * 130.0f), in.why == 11 ? size * 40.0f : 1e9f), object_far_ - 150.0f), far_cap);
+        // Keep the small gap fillers with the rest of a sea wall at low detail.
+        const float wall_range = in.look == 1 ? std::max(470.0f, size * 48.0f) : size * 40.0f;
+        const float far2 = std::min(std::min(std::min(std::max(kIn[2] * in.reach, size * 130.0f), in.why == 11 ? wall_range : 1e9f), object_far_ - 150.0f), far_cap);
         const int cur = R.level[i], a = level_for(d, kIn, in.reach, far2), b = level_for(d, kOut, in.reach, far2 * 1.08f);
         int want = (cur == a || cur == b) ? cur : a;
         if (want >= 0) {

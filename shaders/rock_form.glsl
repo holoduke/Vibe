@@ -175,19 +175,14 @@ vec3 rf_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv) {
 }
 #endif
 
-// ---- CHALK: the second look (a sea cliff; normal index -10) --------------------------------
-// The same meshes, the same scan for the grain - but the face's own fine structure is worked
-// out here, because it is what makes chalk chalk and no scan in the game has it: level beds
-// about half a metre thick with a parting between them, cut into blocks by short upright
-// joints that do not line up from bed to bed. rf_chalk_h is that as a height 0..1 (1 = a
-// block's face, 0 = in a parting or a joint): the screen-space displacement lifts the blocks
-// by it (ssdm_height.frag), cube.frag bends the light by its slope and darkens its lines.
-// `flint`: 1 on a flint band - every few beds a parting carries a broken line of dark nodules.
+// Sea cliffs (normal index -10). Both the screen-space displacement and the
+// lighting use this relief. Avoid switching projection axis across a curved
+// face. Fractures follow the dip and wander sideways through the beds.
 float rf_chalk_h(vec3 wp, vec3 N, out float flint) {
-    float u   = abs(N.x) > abs(N.z) ? wp.z : wp.x;                    // along the face
-    float bed = wp.y / 1.2 + 0.6 * rf_vn(vec2(u * 0.05, wp.y * 0.3));
+    float u = dot(wp.xz, vec2(0.54, 0.84));
+    float bed = .57 * wp.y + .091 * u + .69 * rf_vn(vec2(.12*u,.19*wp.y));
     float bi  = floor(bed), bf = bed - bi;
-    float uj  = u / 2.6 + rf_h21(vec2(bi, 3.0)) * 7.0 + 0.15 * rf_vn(vec2(u * 0.7, wp.y * 0.9));
+    float uj  = (u - 0.22 * wp.y) / 3.8 + rf_h21(vec2(bi, 3.0)) * 7.0 + 0.23 * rf_vn(vec2(u * 0.5, wp.y * 0.75));
     float ji  = floor(uj), jf = uj - ji;
     float part  = smoothstep(0.0, 0.09, min(bf, 1.0 - bf));
     float joint = smoothstep(0.0, 0.045, min(jf, 1.0 - jf));
@@ -202,12 +197,11 @@ float rf_chalk_h(vec3 wp, vec3 N, out float flint) {
 vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, float hgt, float lines, float flint) {
     vec3  mR  = max(textureLod(u_albedo[kRfRock], vec2(0.5), 12.0).rgb, vec3(0.02));
     float lum = clamp(dot(m.alb / mR, vec3(0.333)), 0.55, 1.5);
-    float u   = abs(Ng.x) > abs(Ng.z) ? wp.z : wp.x;
+    float u   = dot(wp.xz, vec2(0.54, 0.84));
     float face = smoothstep(0.25, 0.6, 1.0 - abs(Ng.y));
     float n1 = rf_vn(wp.xz * 0.09 + wp.y * 0.05), n2 = rf_vn(vec2(u * 0.31, wp.y * 0.27) + 7.0), n3 = rf_vn(wp.xz * 1.3 + wp.y * 0.7);
-    // (2026-12-13: the sea cliff is red and ochre SANDSTONE now, no longer white chalk - sea_cliffs.glsl scl_colour,
-    //  the same beds as the terrain's face behind it; the scan's grain at a third of its contrast)
-    vec3 c = scl_colour(wp, face) * mix(1.0, lum, 0.35) * mix(0.94, 1.06, n2);
+    // World-space bedding aligns the rock scan with the terrain behind it.
+    vec3 c = scl_colour(wp, face) * mix(1.0, lum, 0.68) * mix(0.89, 1.11, n2);
     c *= mix(0.80, 1.04, smoothstep(0.15, 0.85, m.h));
     // streaks under seeps: rust and grey, long and upright
     float s1 = rf_vn(vec2(u * 0.9, wp.y * 0.055)), s2 = rf_vn(vec2(u * 0.55 + 40.0, wp.y * 0.04 + 3.0));
@@ -215,13 +209,17 @@ vec3 rf_chalk_colour(vec3 wp, vec3 Ng, vec3 Nd, RfMat m, float ao, float curv, f
     c = mix(c, c * vec3(0.66, 0.55, 0.46), face * 0.45 * smoothstep(0.58, 0.84, s2));
     // the blocks' joints and partings, and the flint
     c *= mix(0.80, 1.0, lines);      // (round 2: the partings fainter - the face read as even stripes)
-    c = mix(c, vec3(0.30, 0.17, 0.10), flint * 0.5);      // (iron nodules, not flint, in the sandstone)
+    c = mix(c, vec3(0.37, 0.33, 0.27), flint * 0.38);
+    // Pale lichen clings to projecting, well-drained edges above the spray.
+    float lichen = smoothstep(0.61, 0.82, n3 * 0.68 + n1 * 0.32) *
+                   smoothstep(3.7, 8.6, hgt) * smoothstep(0.35, 0.71, curv);
+    c = mix(c, vec3(0.40, 0.40, 0.24), 0.49 * lichen);
     // algae from the splash zone up, the foot dark and wet
     // (the foot's wet band and the algae: scl_colour, by the sea's level)
     float occ = 1.0 - clamp(ao, 0.0, 1.0);
     c *= mix(1.0, 0.48, smoothstep(0.12, 0.85, occ));
     c  = mix(c, c * vec3(0.86, 0.80, 0.72), smoothstep(0.35, 0.9, occ));      // (round 2: warm in the clefts, not green-grey)
-    c *= 1.0 - 0.2 * smoothstep(0.42, 0.20, curv);
+    c *= mix(0.80, 1.0, smoothstep(0.20, 0.42, curv));
     // turf: on the top and on every ledge that holds earth (not on the fallen blocks at the foot)
     float turf = smoothstep(0.62, 0.86, Nd.y) * smoothstep(3.5, 6.0, hgt) * (1.0 - smoothstep(0.3, 0.7, occ));
     vec3  green = mix(vec3(0.060, 0.105, 0.030), vec3(0.105, 0.135, 0.045), n3) * mix(0.8, 1.2, n1);
