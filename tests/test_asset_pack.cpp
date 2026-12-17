@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include "test_tmp.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -400,4 +401,54 @@ TEST_CASE("Paged textures skip higher mips and check each requested page", "[pac
         if (bad!=1) CHECK(img.data==pixels);
     }
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Indexed cast meshes check each payload independently from the rig index", "[asset_pack]") {
+    // Compressed VPK1 containing a one-bone QCH1 and one triangle in
+    // three raw segments. This fixture is independent of meshoptimizer.
+    const std::vector<uint8_t> data{
+        120,156,11,11,240,54,188,192,0,1,204,80,218,7,137,14,116,246,48,
+        100,132,202,193,228,41,1,21,104,244,64,1,30,52,26,228,71,38,32,
+        6,0,57,73,4,173};
+    std::vector<uint8_t> rig(76);
+    const uint8_t prefix[]{'Q','C','H','1',1,0,0,0,3,0,0,0,3,0,0,0};
+    std::copy(std::begin(prefix),std::end(prefix),rig.begin());
+    const std::string name="mh_test_head_lod0.qchar";
+    auto write=[](auto& out,auto value) {
+        const auto* p=reinterpret_cast<const uint8_t*>(&value);
+        out.insert(out.end(),p,p+sizeof(value));
+    };
+    for (int fault=0;fault<3;++fault) {
+        const auto folder=vibe::test::tmp_path("cast-"+std::to_string(fault));
+        std::filesystem::create_directories(folder);
+        std::vector<uint8_t> rows;
+        write(rows,uint16_t(name.size()));
+        write(rows,uint16_t(rig.size()));
+        write(rows,uint64_t(20));
+        write(rows,uint32_t(data.size()));
+        write(rows,uint32_t(272));
+        write(rows,484015760u);
+        rows.insert(rows.end(),name.begin(),name.end());
+        rows.insert(rows.end(),rig.begin(),rig.end());
+        std::vector<uint8_t> file{'V','S','I','1'};
+        write(file,uint32_t(1));
+        write(file,uint64_t(20+data.size()));
+        write(file,vibe::release_data::checksum(rows.data(),rows.size()));
+        file.insert(file.end(),data.begin(),data.end());
+        file.insert(file.end(),rows.begin(),rows.end());
+        if (fault==1) file[20]^=1;
+        if (fault==2) file.back()^=1;
+        std::ofstream(folder/"cast.vsi",std::ios::binary).write(reinterpret_cast<const char*>(file.data()),file.size());
+        const auto path=(folder/name).string();
+        std::vector<uint8_t> bytes;
+        CHECK(vibe::segpack::file_or_packed_exists(path)==(fault!=2));
+        CHECK(vibe::segpack::skin_prefix(path,bytes)==(fault!=2));
+        if (fault!=2) CHECK(bytes==rig);
+        CHECK(vibe::segpack::read_file_or_packed(path,bytes)==(fault==0));
+        if (!fault) {
+            REQUIRE(bytes.size()==208);
+            CHECK(bytes[200]==1);
+            CHECK(bytes[204]==2);
+        }
+    }
 }

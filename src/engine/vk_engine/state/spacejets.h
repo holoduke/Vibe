@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "game/air_traffic.h"
+#include "engine/gltf_loader.h"
 
 namespace vibe {
 
@@ -16,6 +17,8 @@ struct VulkanEngine::SpacejetState {
     glm::vec3 centre_offset{0.0f};      // gltf bbox-centre, applied per draw
     float     base_scale      = 1.0f;   // gltf-bbox-derived scale
     float     half_h          = 0.6f;   // half the model's height at scale 1 (an aircraft on the ground: airfield.cpp)
+    GltfModel breakup_source;
+    Mesh breakup_indices;
     std::vector<JetChunk> chunks;
     float     spawn_timer     = 1.0f;   // first wave after 2s
     uint32_t  rng_state       = 0xC0DEFEEDu;

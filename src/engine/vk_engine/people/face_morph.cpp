@@ -432,10 +432,14 @@ bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
     // (id kOwnFaceId: its avatar has none), whoever else is near.
     float own_w[kWeights] = {};
     const bool own = tps_ && tps_->on && tps_->av.drawn && tps_->av.palette >= 0 && ::talk_face_own(own_w);
+    auto head_key = [&](int mh,int requested) {
+        const int level=startup::resident_level(people_->mh_head[mh],FaceMorphState::kMhLevels,requested);
+        return level<0 ? -1 : FaceMorphState::mh_head_key(mh,level);
+    };
     if (own) {
         const MpAvatar& a = tps_->av;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh] && a.mesh_lod >= 0 && a.mesh_lod < FaceMorphState::kMhLevels)
-            if (const int h = FaceMorphState::mh_head_key(mh, a.mesh_lod); F.heads[h].ok) facemorph::consider(cand, nc, Cand{ -1.0f, &a, h, kOwnFaceId });
+            if (const int h = head_key(mh,a.mesh_lod); h>=0 && F.heads[h].ok) facemorph::consider(cand, nc, Cand{ -1.0f, &a, h, kOwnFaceId });
     }
     for (const MpAvatar& a : npc_bodies_) {
         if (!a.id || !a.drawn || !a.person || a.palette < 0) continue;
@@ -445,7 +449,8 @@ bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
         int h = -1;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh]) {      // (a MetaHuman: its own head, levels 0 and 1)
             if (a.mesh_lod < 0 || a.mesh_lod >= FaceMorphState::kMhLevels) continue;
-            h = FaceMorphState::mh_head_key(mh, a.mesh_lod);
+            h = head_key(mh,a.mesh_lod);
+            if (h<0) continue;
         } else {
             if (a.mesh_lod != 0) continue;
             h = people_look(a.person, a.dress).head;

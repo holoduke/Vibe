@@ -91,7 +91,7 @@ TextureCpuPixels decode_texture_pixels(const std::string& path);
 // queues are externally synchronised). Frees the input pixel buffer on
 // successful upload OR on failure — the caller need not free it.
 // Open / close an upload batch (see texture.cpp): uploads inside a batch
-// do not stall on the GPU one by one; flush waits once and frees staging.
+// are grouped. Sync or flush before using their images or freeing them.
 void texture_upload_batch_begin();
 void texture_upload_batch_flush(VkDevice device, VmaAllocator alloc, VkQueue queue);
 // Wait for pending batched uploads (batch stays open) - call before

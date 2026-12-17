@@ -42,12 +42,15 @@ namespace {
 struct ModuleInfo { std::string name; size_t bytes = 0; };
 std::mutex g_mod_mutex;
 std::unordered_map<VkShaderModule, ModuleInfo> g_modules;
-void note_module(VkShaderModule m, const std::string& path, size_t bytes) {
+std::string shader_name(const std::string& path) {
     std::string n = path;
     if (const size_t s = n.find_last_of("/\\"); s != std::string::npos) n = n.substr(s + 1);
     if (n.size() > 4 && n.compare(n.size() - 4, 4, ".spv") == 0) n.resize(n.size() - 4);
+    return n;
+}
+void note_module(VkShaderModule m, const std::string& path, size_t bytes) {
     std::lock_guard<std::mutex> lk(g_mod_mutex);
-    g_modules[m] = { n, bytes };
+    g_modules[m] = { shader_name(path), bytes };
 }
 ModuleInfo module_info(VkShaderModule m) {
     std::lock_guard<std::mutex> lk(g_mod_mutex);
@@ -510,6 +513,11 @@ CompileStatus compile_status() {
     return st;
 }
 
+int active_compilers() {
+    std::lock_guard lock(g_q_mutex);
+    return g_q_running;
+}
+
 void cancel_queued_builds() {
     { std::lock_guard<std::mutex> lk(g_q_mutex); g_q_cancel = true; }
     g_q_cv.notify_all();
@@ -525,11 +533,14 @@ void hold_queued_builds(bool hold) {
     g_q_cv.notify_all();
 }
 
-std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg, int priority) {
+std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg,
+                                                     int priority, FragmentFile fragment) {
     BuildOrder key{};
     {
         // What it is (the fragment shader's file, else the vertex shader's) and how long it took last time.
-        const ModuleInfo fm = module_info(cfg.frag), vm = module_info(cfg.vert);
+        const ModuleInfo fm = fragment.path.empty() ? module_info(cfg.frag)
+            : ModuleInfo{shader_name(fragment.path),fragment.estimated_bytes};
+        const ModuleInfo vm = module_info(cfg.vert);
         const ModuleInfo& m = fm.name.empty() ? vm : fm;
         const size_t outs = cfg.color_formats.empty() ? size_t(cfg.color_attachment_count) : cfg.color_formats.size();
         BuildEntry e;
@@ -551,7 +562,7 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
         g_q_waiting.insert(key);
         g_batch[key.ticket] = e;
     }
-    return std::async(std::launch::async, [device, cfg, key]() {
+    return std::async(std::launch::async, [device, cfg, key, file=std::move(fragment.path)]() {
         {
             std::unique_lock<std::mutex> lk(g_q_mutex);
             // (memory: a build waiting for room looks again every half second - the running ones' memory
@@ -588,7 +599,14 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
             }
         } done{key.ticket};
         const auto t0 = Clock::now();
-        VkPipeline p = build_graphics_pipeline(device, cfg);
+        struct TemporaryModule {
+            VkDevice device;
+            VkShaderModule handle = VK_NULL_HANDLE;
+            ~TemporaryModule() { if (handle) vkDestroyShaderModule(device,handle,nullptr); }
+        } module{device};
+        auto recipe = cfg;
+        if (!file.empty()) recipe.frag = module.handle = load_shader_module(device,file);
+        VkPipeline p = build_graphics_pipeline(device, recipe);
         const double took = std::chrono::duration<double>(Clock::now() - t0).count();
         {
             std::lock_guard<std::mutex> lk(g_q_mutex);

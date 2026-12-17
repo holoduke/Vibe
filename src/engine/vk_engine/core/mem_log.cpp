@@ -25,6 +25,16 @@
 
 namespace vibe {
 
+unsigned free_memory_mib() {
+#ifdef _WIN32
+    MEMORYSTATUSEX m{};
+    m.dwLength=sizeof(m);
+    if (GlobalMemoryStatusEx(&m))
+        return unsigned(std::max<ULONGLONG>(1, std::min(m.ullAvailPhys,m.ullAvailPageFile) >> 20));
+#endif
+    return 0;
+}
+
 // Megabytes: what is in RAM now (working set) and what is committed to the process (private).
 void process_memory_mb(double& working, double& committed) {
     working = committed = 0.0;

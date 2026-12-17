@@ -115,6 +115,7 @@ extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
 extern "C" __declspec(dllimport) int __stdcall TerminateProcess(void*, unsigned int);
 
 namespace vibe {
+unsigned free_memory_mib();
 void process_memory_mb(double& working, double& committed);      // (mem_log.cpp)
 void vram_report(VmaAllocator allocator, const char* where);       // (mem_log.cpp)
 void gpu_map_frame(uint64_t frame);                                  // (mem_log.cpp: the map of GPU addresses)
@@ -309,8 +310,19 @@ void VulkanEngine::init(const RunOptions& opts) {
     jobs::init();        // worker pool (world build, frame jobs; and what is begun here)
     preload_boot_settings(); tm("boot settings");
     const unsigned cores = std::thread::hardware_concurrency();
-    startup::preparation = std::make_unique<startup::Queue>(std::clamp(cores/2,2u,8u));
+    // Re-evaluate the spare CPU and RAM at job boundaries. The callback
+    // runs under the preparation queue lock, never inside a compiler job.
+    startup::preparation = std::make_unique<startup::Queue>(startup::capacity(cores,0,0).workers,512,
+        [cores, next=std::chrono::steady_clock::time_point{}, free=0u]() mutable {
+            const auto now=std::chrono::steady_clock::now();
+            if (now>=next) {
+                free=free_memory_mib();
+                next=now+std::chrono::milliseconds(125);
+            }
+            return startup::capacity(cores,unsigned(vkpipe::active_compilers()+jobs::background_running()),free);
+        });
     struct DrainPreparation { ~DrainPreparation() { startup::preparation.reset(); } } drain;
+    prepare_body_animation();
     prepare_vehicle_meshes();
     early_texture_prep();                 // (world_textures.cpp: disk + processor work, while the device comes up)
     tm("start CPU preparation");
@@ -537,6 +549,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     mem_mark("veg + ui (init done)");
     // (The terrain shaders go on compiling in the background; the game starts on the lite build:
     // finish_terrain_raymarch_pipeline(0) in the frame takes them over when they are ready.)
+    if (terrain_march_wanted()) request_terrain_march(true);
     // Publish the graphics handles required for the first frame.
     tm("remaining resources");
     { loader::note("Preparing shaders"); vkpipe::startup_builds_finish(); }
@@ -747,6 +760,13 @@ void VulkanEngine::run() {
         auto hz_t = now;
         float hz_ms[6] = {};
         const float hz_frame_ms = frame_dt * 1000.0f;
+        startup::FrameBudget publication;
+        publication.begin(hz_frame_ms, frame_number_);
+        // Alternate first choice so slow frames cannot starve either queue.
+        const bool cars_first = (frame_number_ & 1u) != 0;
+        bool fleet_busy = cars_first && stream_vehicle_parts(publication);
+        const bool cast_busy = stream_people(publication);
+        if (!cars_first) fleet_busy = stream_vehicle_parts(publication);
         if (static FILE* fms = std::getenv("VIBE_LOG_FRAME_MS") ? std::fopen(std::getenv("VIBE_LOG_FRAME_MS"), "w") : nullptr; fms)      // VIBE_LOG_FRAME_MS=<file>: every frame's number, wall time (ms) and the eye's height, a line each (a frame-time trace; use it with VIBE_TEST_REALTIME)
             std::fprintf(fms, "%llu %.3f %.1f\n", static_cast<unsigned long long>(frame_number_), double(hz_frame_ms), double(current_frame_view_.eye_pos.y)), std::fflush(fms);
         // (a hitch is a frame much longer than the ones around it - not every frame of a scene
@@ -1163,7 +1183,7 @@ void VulkanEngine::run() {
                 if (first_logged) {
                     // ("everything loaded": no streaming body running and no shader build waiting, for two seconds)
                     const vkpipe::CompileStatus cs = vkpipe::compile_status();
-                    boot::settled(jobs::background_running() > 0 || cs.running > 0 || cs.done < cs.total);
+                    boot::settled(fleet_busy || cast_busy || jobs::background_running() > 0 || cs.running > 0 || cs.done < cs.total);
                 }
                 if (!first_logged) {
                     first_logged = true;

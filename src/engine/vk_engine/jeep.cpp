@@ -466,6 +466,117 @@ void VulkanEngine::prepare_vehicle_meshes() {
     }
 }
 
+// Traffic-only models can stay on the CPU until they are needed. Keep
+// transforms, collision shapes, materials and network slots valid from
+// registration. Only jeep_owned_ ever owns the resulting GPU resources.
+struct VulkanEngine::VehicleUpload {
+    game::LevelMesh source;
+    std::future<MeshLods> lods;
+    size_t owner = 0;
+    int kind = -1;
+};
+
+VulkanEngine::CastleMeshGpu VulkanEngine::stage_vehicle_part(game::LevelMesh&& lm, int kind) {
+    auto task=std::make_shared<VehicleUpload>();
+    CastleMeshGpu g;
+    g.bmin=g.bmax=glm::vec3(0.f,-20000.f,0.f); // hidden until jeep_place
+    g.tex_albedo=lm.tex_albedo; g.tex_normal=lm.tex_normal;
+    g.tint=lm.tint; g.fallback=lm.fallback;
+    g.emissive=glm::vec4(lm.emissive,lm.full_emissive ? (lm.lit_by_day ? 2.f : 1.f) : 0.f);
+    task->source=std::move(lm);
+    task->owner=jeep_owned_.size();
+    vehicle_uploads_.push_back(task);
+    g.vehicle_slot=uint32_t(vehicle_uploads_.size());
+    jeep_owned_.emplace_back();
+    task->kind=kind;
+    if (kind>=0) {
+        vehicle_warm_.push_back(g.vehicle_slot);
+        const auto& m=task->source;
+        if (startup::preparation && !m.sway && m.tex_albedo!=-3 && !m.full_emissive &&
+            !std::getenv("VIBE_NO_MESH_LOD") && !std::getenv("VIBE_NO_BOOT_PREFETCH")) {
+            task->lods=startup::preparation->submit(3,24,[weak=std::weak_ptr(task)] {
+                const auto keep=weak.lock();
+                if (!keep) return MeshLods{};
+                const auto& s=keep->source;
+                return build_mesh_lods_cached(reinterpret_cast<const Vertex*>(s.verts.data()),s.verts.size(),s.idx.data(),s.idx.size());
+            });
+        }
+    }
+    return g;
+}
+
+void VulkanEngine::upload_vehicle_parts(const std::vector<uint32_t>& ids) {
+    if (ids.empty()) return;
+    std::vector<CastleMeshGpu> made;
+    std::vector<size_t> owners;
+    GpuAsyncBatch batch(device_,graphics_queue_,graphics_queue_family_);
+    for (auto id : ids) {
+        auto& task=*vehicle_uploads_[id-1];
+        auto& m=task.source;
+        if (m.idx.empty()) continue; // already uploaded via another instance
+        if (task.lods.valid())
+            stash_mesh_lods(reinterpret_cast<const Vertex*>(m.verts.data()),m.verts.size(),m.idx.data(),m.idx.size(),task.lods.get());
+        made.push_back(make_mesh_part(m));
+        owners.push_back(task.owner);
+        m={};
+    }
+    build_mesh_part_blas(made);
+    for (size_t i=0; i<made.size(); ++i) jeep_owned_[owners[i]]=made[i];
+}
+
+void VulkanEngine::resolve_vehicle_part(CastleMeshGpu& g) {
+    const auto id=g.vehicle_slot;
+    if (!id) return;
+    const auto& task=*vehicle_uploads_[id-1];
+    // An unexpected spawn, teleport or wreck must be complete on its
+    // first draw, even when the speculative budget was exhausted.
+    if (!task.source.idx.empty()) upload_vehicle_parts({id});
+    const auto& src=jeep_owned_[task.owner];
+    g.mesh=src.mesh;
+    g.blas=src.blas; g.blas_buf=src.blas_buf; g.blas_alloc=src.blas_alloc; g.blas_addr=src.blas_addr;
+    g.relief=src.relief; g.uv_scale=src.uv_scale; g.uv_per_m=src.uv_per_m;
+    g.triplanar=src.triplanar; g.sway=src.sway; g.clean=src.clean; g.ssdm=src.ssdm;
+    g.show_m=src.show_m; g.point_lamp=src.point_lamp;
+    g.lod_levels=src.lod_levels;
+    for (int i=0;i<g.lod_levels;++i) {
+        g.lod_first[i]=src.lod_first[i]; g.lod_count[i]=src.lod_count[i]; g.lod_error[i]=src.lod_error[i];
+    }
+    g.vehicle_slot=0;
+}
+
+bool VulkanEngine::stream_vehicle_parts(startup::FrameBudget& budget) {
+    if (vehicle_warm_.empty()) return false;
+    auto& q=vehicle_warm_;
+    // The simulation can already see vehicles outside the 700 m model
+    // pool. Prefer the type approaching the camera, then warm the rest.
+    if (!budget.limit) return true;
+    if (frame_number_%8==0 || frame_number_==1) {
+        std::array<float,256> nearest;
+        nearest.fill(1e30f);
+        const auto eye=player_.eye_position();
+        for (const auto& v:npc_views_) {
+            if (v.kind!=npc::Kind::Car || v.hidden) continue;
+            const int k=(v.style & npc::kCarBus) ? npc::kBus :
+                        (v.style & npc::kCarPolice) ? npc::kPoliceCar : npc::car_show_kind(v.look);
+            if (unsigned(k)>=nearest.size()) continue;
+            const auto delta=v.pos-eye;
+            nearest[k]=std::min(nearest[k],glm::dot(delta,delta));
+        }
+        auto distance=[&](uint32_t id){ return nearest.at(vehicle_uploads_[id-1]->kind); };
+        std::stable_sort(q.begin(),q.end(),[&](uint32_t a,uint32_t b){return distance(a)<distance(b);});
+    }
+    std::vector<uint32_t> ids;
+    for (auto id:q) {
+        auto& t=*vehicle_uploads_[id-1];
+        if (t.source.idx.empty()) continue;
+        if (!budget.take(t.source.verts.size()*sizeof(Vertex)+t.source.idx.size()*sizeof(uint32_t))) break;
+        ids.push_back(id);
+    }
+    upload_vehicle_parts(ids);
+    std::erase_if(q,[&](uint32_t id){ return vehicle_uploads_[id-1]->source.idx.empty(); });
+    return !q.empty();
+}
+
 void VulkanEngine::init_jeep() {
     g_mesh_file_cache_on = true;
     if (JeepState* c = jeep_load("assets/jeep", "jeep.json")) {
@@ -1072,6 +1183,8 @@ void VulkanEngine::init_jeep() {
     const int pick = std::getenv("VIBE_TEST_CAR") ? std::atoi(std::getenv("VIBE_TEST_CAR")) : 0;      // (tests: which one is simulated first)
     jeep_ = jeep_all_[size_t(std::clamp(pick, 0, int(jeep_all_.size()) - 1))];
     npc_cars_init();
+    log::infof("[boot] fleet staging: %zu traffic parts, %zu hidden damage parts",
+               vehicle_warm_.size(),vehicle_uploads_.size()-vehicle_warm_.size());
 }
 
 VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint, const std::function<void(JeepState&)>& configure) {
@@ -1292,6 +1405,11 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
         }
     } JTM();
     const int race_number = [&] { const auto v = json_nums(js, "race_number"); return v.empty() ? 0 : int(v[0]); }();      // (the banger's livery: engine/banger.h)
+    // These are templates parked underground until traffic needs a copy.
+    // VIBE_FULL_FLEET=1: upload all traffic and hidden damage meshes before play.
+    const bool full = std::getenv("VIBE_RELEASE_COOK") || std::getenv("VIBE_FULL_FLEET");
+    const int kind = dir_kind(dir);
+    const bool pool_only = !full && (kind==npc::kBus || kind==npc::kTow || kind==npc::kPoliceCar || kind==npc::kRoller);
     auto add_groups = [&](std::vector<game::MeshGroup> groups, int copies, int part, bool keep) -> size_t {
         size_t n = 0;
         std::vector<CastleMeshGpu> made;
@@ -1329,7 +1447,7 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             //  are made one by one: engine/mesh_lod.h "many meshes at once"; a first-ever start made them here in turn, 2.5 s for the cars)
             std::vector<MeshLodAsk> asks;
             for (auto& g : groups)
-                if (!g.mesh.idx.empty() && !g.mesh.sway && g.mesh.tex_albedo != -3 && !known(size_t(&g - groups.data())))
+                if (!pool_only && !g.mesh.idx.empty() && !g.mesh.sway && g.mesh.tex_albedo != -3 && !known(size_t(&g - groups.data())))
                     asks.push_back({ reinterpret_cast<const Vertex*>(g.mesh.verts.data()), g.mesh.verts.size(), g.mesh.idx.data(), g.mesh.idx.size() });
             prepare_mesh_lods_many(asks);
         }
@@ -1345,6 +1463,9 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 s.tex_albedo = lm.tex_albedo; s.tex_normal = lm.tex_normal; s.tint = lm.tint; s.fallback = lm.fallback;
                 s.emissive = glm::vec4(lm.emissive, lm.full_emissive ? (lm.lit_by_day ? 2.0f : 1.0f) : 0.0f);
                 made.push_back(s); fresh_made.push_back(0);
+            } else if (pool_only) {
+                made.emplace_back();
+                fresh_made.push_back(0);
             } else { made.push_back(make_mesh_part(lm)); fresh_made.push_back(1); }
             kinds.push_back(uint8_t(car_lamps::section_of(g.name)));      // (which lamp section, if any: engine/car_lamps.h)
             bounds.push_back({ lm.bmin, lm.bmax });
@@ -1359,11 +1480,15 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
                 P.idx = lm.idx;
                 dmodel->parts.push_back(std::move(P));
             }
+            if (pool_only && !known(gi)) {
+                made.back()=stage_vehicle_part(std::move(lm),kind);
+                if (!keys[gi].empty()) g_car_part_cache[keys[gi]]=made.back();
+            }
             ++n;
         }
         drop_prepared_mesh_lods();
-        build_mesh_part_blas(made);
-        {
+        if (!pool_only) build_mesh_part_blas(made);
+        if (!pool_only) {
             size_t k = 0;
             for (auto& g : groups) {
                 if (g.mesh.idx.empty()) continue;
@@ -1536,10 +1661,13 @@ VulkanEngine::JeepState* VulkanEngine::jeep_load(const std::string& dir, const s
             P.idx = lm.idx;
             dmodel->parts.push_back(std::move(P));
         }
-        std::vector<CastleMeshGpu> made{ make_mesh_part(lm) };
-        build_mesh_part_blas(made);
-        jeep_owned_.push_back(made[0]);
-        jeep_draw_.push_back(made[0]); J.local.push_back({ a, b }); J.kind.push_back(0); J.painted.push_back(0);
+        if (full) {
+            std::vector<CastleMeshGpu> made{ make_mesh_part(lm) };
+            build_mesh_part_blas(made);
+            jeep_owned_.push_back(made[0]);
+            jeep_draw_.push_back(made[0]);
+        } else jeep_draw_.push_back(stage_vehicle_part(std::move(lm),-1));
+        J.local.push_back({ a, b }); J.kind.push_back(0); J.painted.push_back(0);
         ++J.n_cap[p];
     } JTM();
     // the windows' parts (after the caps), each with its bounds and the piece that holds it
@@ -1587,6 +1715,7 @@ void VulkanEngine::destroy_jeep() {
     car_damage_destroy();                   // (the damaged cars' own meshes, the fallen pieces: car_damage.cpp)
     for (JeepState* c : jeep_all_) if (c->patch_busy && c->patch_job.valid()) c->patch_job.wait();
     if (physics_ && jeep_) physics_->vehicle_remove();
+    vehicle_warm_.clear(); vehicle_uploads_.clear();
     jeep_draw_.clear();
     destroy_mesh_parts(jeep_owned_);
     ++g_car_part_gen;      // (the shared car parts' cache: their buffers were jeep_owned_'s)

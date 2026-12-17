@@ -295,12 +295,9 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     const bool early = vkpipe::early_pass();
     if (!terrain_raymarch_vert_module_) terrain_raymarch_vert_module_ = vkpipe::load_shader_module(
         device_, sd + "/terrain_raymarch.vert.spv");
-    if (!early) terrain_raymarch_frag_module_ = vkpipe::load_shader_module(
-        device_, sd + "/terrain_raymarch.frag.spv");
 
     vkpipe::GraphicsPipelineConfig cfg{};
     cfg.vert = terrain_raymarch_vert_module_;
-    cfg.frag = terrain_raymarch_frag_module_;
     cfg.layout = pipeline_layout_;          // shares the cube push-constant layout
     cfg.color_formats = { scene_color_format_, motion_vec_format_,
                           gbuffer0_format_,    gbuffer1_format_ };
@@ -336,17 +333,19 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
             tr_->lite_lr_queued = true;
         }
     }
-    // The distance and shadow prepass also uses only the main layout.
-    if (!tr_->march_module) {
-        tr_->march_module = vkpipe::load_shader_module(device_, sd + "/terrain_march_lo.frag.spv");
-        vkpipe::GraphicsPipelineConfig mo = cfg;
-        mo.frag = tr_->march_module;
-        mo.color_formats = { VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };   // the march's distance, the shadow terms
+    // With terrain patches and turf there is no distance prepass. Recheck
+    // the actual pipelines before the first frame and after settings changes.
+    if (!tr_->march_cfg.vert) {
+        auto& mo = tr_->march_cfg;
+        mo = cfg;
+        mo.color_formats = { VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };
         mo.depth_format = VK_FORMAT_UNDEFINED;
-        mo.depth_test = false;
-        mo.depth_write = false;
-        mo.enable_vrs = false;
-        vkpipe::build_graphics_pipeline_startup(device_, mo, &tr_->march_pipeline);
+        mo.depth_test = mo.depth_write = mo.enable_vrs = false;
+        const char* override_patches = std::getenv("VIBE_TERRAIN_PATCHES");
+        const bool patches = override_patches ? std::atoi(override_patches) != 0 : rt_.terrain_patches;
+        if (startup_shaders_.eager || render::needs_march(rt_.terrain_raymarch_enabled,rt_.terrain_rm_prepass,
+                patches,rt_.terrain_rm_shade_lo,rt_.grass_enabled && rt_.grass_raymarch_enabled && std::getenv("VIBE_NO_TUFTS")))
+            request_terrain_march(true);
     }
     if (early) return;
     // The ground's shading rate (terrain_vrs.frag): one R8 number per tile, from the current hit image.
@@ -361,40 +360,21 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
         vr.enable_vrs = false;
         tr_->vrs_pipeline = vkpipe::build_graphics_pipeline(device_, vr);
     }
-    // Three builds in the background, in the queue of the large builds (vk_pipelines.h: one
-    // at a time by default - side by side the driver's compiler took many GB for each):
-    // collected by finish_terrain_raymarch_pipeline(). Order: the ground's bake (terrain_bake.cpp),
-    // the full shader, its low-resolution build, then the summer build (only 0.2 - 0.4 ms faster
-    // than the full one, which is drawn till then) and the mesh terrain's water.
-    init_terrain_water_pass();      // (terrain_water_pass.cpp: queued before the ground builds, which need it)
-    const VkDevice dev = device_;
-    auto build = [dev](const vkpipe::GraphicsPipelineConfig& c, int prio = 0) { return vkpipe::build_graphics_pipeline_async(dev, c, prio); };
-    terrain_rm_build_[0] = build(cfg);
-    g_rm_variant_ok[1] = false;
-    {
-        // No snow, no winter code: a build of the same shader without it (0.2 - 0.4 ms).
-        terrain_raymarch_summer_module_ = vkpipe::load_shader_module(device_, sd + "/terrain_raymarch_summer.frag.spv");
-        if (terrain_raymarch_summer_module_) {
-            g_rm_variant_cfg[1] = cfg;
-            g_rm_variant_cfg[1].frag = terrain_raymarch_summer_module_;
-            g_rm_variant_ok[1] = true;
-        }
-    }
-    {
-        // Never bind a shader which samples the grid while rendering into it.
-        tr_->reduced_module = vkpipe::load_shader_module(device_, sd + "/terrain_reduced.frag.spv");
-        auto reduced = cfg;
-        reduced.frag = tr_->reduced_module;
-        reduced.color_formats = { scene_color_format_, motion_vec_format_ };
-        reduced.enable_vrs = false;
-        g_rm_variant_cfg[2] = reduced;
-        g_rm_variant_ok[2] = reduced.frag != VK_NULL_HANDLE;
-        reduced.depth_format = VK_FORMAT_UNDEFINED;
-        reduced.depth_test = reduced.depth_write = false;
-        reduced.enable_vrs = vrs_supported_;
-        g_rm_variant_cfg[3] = reduced;
-        g_rm_variant_ok[3] = reduced.frag != VK_NULL_HANDLE;
-    }
+    // No fragment modules for unused variants. The large builds own their
+    // SPIR-V and module only while they are actually compiling.
+    init_terrain_water_pass();
+    terrain_rm_build_[0] = vkpipe::build_graphics_pipeline_async(device_, cfg, 0,
+        {sd + "/terrain_raymarch.frag.spv", 4382760});
+    g_rm_variant_cfg[1] = cfg;
+    auto reduced = cfg;
+    reduced.color_formats = { scene_color_format_, motion_vec_format_ };
+    reduced.enable_vrs = false;
+    g_rm_variant_cfg[2] = reduced;
+    reduced.depth_format = VK_FORMAT_UNDEFINED;
+    reduced.depth_test = reduced.depth_write = false;
+    reduced.enable_vrs = vrs_supported_;
+    g_rm_variant_cfg[3] = reduced;
+    g_rm_variant_ok[1] = g_rm_variant_ok[2] = g_rm_variant_ok[3] = true;
     // (the summer and the low-resolution builds are not compiled at start: only when a frame asks
     //  for them - terrain_rm_request_variant - so a first start compiles what the settings use)
 }
@@ -406,10 +386,43 @@ void VulkanEngine::terrain_rm_request_variant(int i) {
     if ((i == 1 && terrain_raymarch_summer_pipeline_) || (i == 2 && terrain_raymarch_lr_pipeline_) ||
         (i == 3 && tr_->grid_pipeline)) return;
     g_rm_variant_ok[i] = false;
-    terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], i == 1 ? 1 : 0);
+    const std::string sd = VIBE_SHADER_DIR;
+    terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], i == 1 ? 1 : 0,
+        i == 1 ? vkpipe::FragmentFile{sd + "/terrain_raymarch_summer.frag.spv",3589148}
+               : vkpipe::FragmentFile{sd + "/terrain_reduced.frag.spv",4380400});
+}
+
+// The small variant writes exactly the same distance and zero shade
+// attachment whenever both hit refinement and block shadows are off.
+// Keep a loaded full variant across menu changes, it can also do both.
+VkPipeline VulkanEngine::terrain_march_pipeline() const {
+    if (tr_->refined.pipeline) return tr_->refined.pipeline;
+    return rt_.terrain_rm_shade_lo || rt_.terrain_rm_start_at_hit ? VK_NULL_HANDLE : tr_->distance.pipeline;
+}
+
+void VulkanEngine::request_terrain_march(bool startup) {
+    const bool full = startup_shaders_.eager || rt_.terrain_rm_shade_lo || rt_.terrain_rm_start_at_hit;
+    auto& pass = full ? tr_->refined : tr_->distance;
+    if (tr_->refined.module || tr_->refined.build.valid() || tr_->refined.pipeline ||
+        pass.module || pass.pipeline || pass.build.valid()) return;
+    const auto path = std::string(VIBE_SHADER_DIR) +
+        (full ? "/terrain_march_lo.frag.spv" : "/terrain_march_distance.frag.spv");
+    if (startup) {
+        auto cfg = tr_->march_cfg;
+        cfg.frag = pass.module = vkpipe::load_shader_module(device_,path);
+        vkpipe::build_graphics_pipeline_startup(device_,cfg,&pass.pipeline);
+    } else {
+        pass.build = vkpipe::build_graphics_pipeline_async(device_,tr_->march_cfg,0,
+                                                           {path,full ? 1489072u : 512000u});
+    }
 }
 
 void VulkanEngine::finish_terrain_raymarch_pipeline(int mode) {
+    if (mode == 0 && terrain_march_wanted()) request_terrain_march(false);
+    for (auto* pass : {&tr_->distance,&tr_->refined})
+        if (pass->build.valid() && (mode == 2 ||
+            pass->build.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
+            pass->pipeline = pass->build.get();
     // These optional pipelines never block the render loop. The ordinary
     // mesh and the full-size terrain pass remain valid in the meantime.
     if (mode == 0 && !rt_.terrain_raymarch_enabled && rt_.terrain_wireframe &&
@@ -480,10 +493,12 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     if (terrain_raymarch_lite_pipeline_)    vkDestroyPipeline(device_, terrain_raymarch_lite_pipeline_, nullptr);
     if (terrain_raymarch_lite_lr_pipeline_) vkDestroyPipeline(device_, terrain_raymarch_lite_lr_pipeline_, nullptr);
     if (terrain_raymarch_lite_module_)      vkDestroyShaderModule(device_, terrain_raymarch_lite_module_, nullptr);
-    if (tr_->march_pipeline) vkDestroyPipeline(device_, tr_->march_pipeline, nullptr);
-    if (tr_->march_module)   vkDestroyShaderModule(device_, tr_->march_module, nullptr);
-    tr_->march_pipeline = VK_NULL_HANDLE;
-    tr_->march_module = VK_NULL_HANDLE;
+    for (auto* pass : {&tr_->distance,&tr_->refined}) {
+        if (pass->pipeline) vkDestroyPipeline(device_,pass->pipeline,nullptr);
+        if (pass->module) vkDestroyShaderModule(device_,pass->module,nullptr);
+        *pass = {};
+    }
+    tr_->march_cfg = {};
     if (tr_->vrs_pipeline) vkDestroyPipeline(device_, tr_->vrs_pipeline, nullptr);
     if (tr_->vrs_module)   vkDestroyShaderModule(device_, tr_->vrs_module, nullptr);
     tr_->vrs_pipeline = VK_NULL_HANDLE;
@@ -492,9 +507,7 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     tr_->lite_lr_queued = false;
     terrain_raymarch_lite_module_ = VK_NULL_HANDLE;
     if (tr_->grid_pipeline) vkDestroyPipeline(device_, tr_->grid_pipeline, nullptr);
-    if (tr_->reduced_module) vkDestroyShaderModule(device_, tr_->reduced_module, nullptr);
     tr_->grid_pipeline = VK_NULL_HANDLE;
-    tr_->reduced_module = VK_NULL_HANDLE;
     if (terrain_raymarch_lr_pipeline_) {
         vkDestroyPipeline(device_, terrain_raymarch_lr_pipeline_, nullptr);
         terrain_raymarch_lr_pipeline_ = VK_NULL_HANDLE;
@@ -507,17 +520,9 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
         vkDestroyPipeline(device_, terrain_raymarch_summer_pipeline_, nullptr);
         terrain_raymarch_summer_pipeline_ = VK_NULL_HANDLE;
     }
-    if (terrain_raymarch_summer_module_) {
-        vkDestroyShaderModule(device_, terrain_raymarch_summer_module_, nullptr);
-        terrain_raymarch_summer_module_ = VK_NULL_HANDLE;
-    }
     if (terrain_raymarch_vert_module_) {
         vkDestroyShaderModule(device_, terrain_raymarch_vert_module_, nullptr);
         terrain_raymarch_vert_module_ = VK_NULL_HANDLE;
-    }
-    if (terrain_raymarch_frag_module_) {
-        vkDestroyShaderModule(device_, terrain_raymarch_frag_module_, nullptr);
-        terrain_raymarch_frag_module_ = VK_NULL_HANDLE;
     }
 }
 
@@ -666,15 +671,13 @@ bool VulkanEngine::tr_use_lowres() const {
 // low-resolution terrain too (frame.cpp): without it a ray skimming the ground was taken for a
 // hit far too early (terrain_raymarch.frag, "starts there too"). What else hangs on the march -
 // the shadow terms, the start at the hit, the shading rate - is for the full-resolution pass only.
+bool VulkanEngine::terrain_march_wanted() const {
+    return render::needs_march(rt_.terrain_raymarch_enabled,rt_.terrain_rm_prepass,terrain_patches_on(),
+                               rt_.terrain_rm_shade_lo,rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on());
+}
+
 bool VulkanEngine::tr_march_prepass_on() const {
-    // With the patch terrain nothing is marched within the march's reach, so the terrain pass
-    // has no use for it. It still runs for the two others that read it: the raymarched lawn
-    // (its start distance) and 'sun shadows at low resolution' (which go by the hit's distance,
-    // however it was found).
-    const bool patch_skip = terrain_patches_on() && !rt_.terrain_rm_shade_lo &&
-                            !(rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on());
-    return rt_.terrain_rm_prepass && rt_.terrain_raymarch_enabled && !patch_skip &&
-           tr_->march_pipeline != VK_NULL_HANDLE && tr_->march_view != VK_NULL_HANDLE;
+    return terrain_march_pipeline() && tr_->march_view && terrain_march_wanted();
 }
 
 void VulkanEngine::init_terrain_raymarch_lowres() {

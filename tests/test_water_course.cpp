@@ -1,6 +1,8 @@
 // The stream's channel and current (engine/water_course.h): the carve keeps the water inside its
 // banks, the current is finite and as the shader draws it.
 #include "engine/water_course.h"
+#include "engine/terrain_tiles.h"
+#include "test_tmp.h"
 #include "engine/fall_sheet.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -295,4 +297,34 @@ TEST_CASE("a stream point: two courses laid over a valley, each its own channel 
     // and between the two valleys, on the ridge 150 m from both: nothing
     CHECK(!wc::at(c, glm::vec2(200.0f, 150.0f)).on);
     CHECK(wc::carve(c, ground(200.0f, 150.0f), glm::vec2(200.0f, 150.0f)) == ground(200.0f, 150.0f));
+}
+
+TEST_CASE("Tiled channel cache matches one carve per cell across seams and a waterfall", "[water][startup]") {
+    const auto c=make_course();
+    const int stride=139, rows=41;
+    auto carve=[&](int x,int z,float h) {
+        return wc::carve(c,h,{float(x)-10.f,float(z)-20.f});
+    };
+    std::vector<float> original(stride*rows), baseline(stride*rows);
+    auto expected=original, reference=baseline;
+    for (int z=0;z<rows;++z) for (int x=0;x<stride;++x) {
+        const int i=z*stride+x;
+        baseline[i]=51.f-float(x)*.04f;
+        original[i]=baseline[i]+(x%11==0 ? 1.75f : 0.f);
+        expected[i]=carve(x,z,original[i]);
+        reference[i]=carve(x,z,baseline[i]);
+    }
+    startup::Key key;
+    key.add(c.pts); key.add(c.box);
+    for (int pass=0;pass<2;++pass) {
+        auto actual=original, base=baseline;
+        for (int x=0;x<stride;x+=53) {
+            startup::HeightTile tile{x,0,std::min(53,stride-x),rows};
+            const auto path=test::tmp_path("channel-seam-"+std::to_string(x)+".bin");
+            if (!pass) std::filesystem::remove(path);
+            CHECK(tile.apply(key,path.string(),stride,actual,&base,carve)==bool(pass));
+        }
+        CHECK(actual==expected);
+        CHECK(base==reference);
+    }
 }

@@ -32,6 +32,8 @@ bool read_whole(const std::string& path, std::vector<uint8_t>& out);
 bool read_file_or_packed(const std::string& path, std::vector<uint8_t>& out);
 // The file or its packed copy is there.
 bool file_or_packed_exists(const std::string& path);
+// QCH1 header and bones alone. False for older packed files without an index.
+bool skin_prefix(const std::string& path, std::vector<uint8_t>& out);
 
 // The segments of the game's formats (false: not that format / damaged):
 bool split_qchar(const std::vector<uint8_t>& raw, std::vector<Segment>& segs);   // QCH1

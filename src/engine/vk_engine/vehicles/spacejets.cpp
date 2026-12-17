@@ -1,4 +1,4 @@
-// The patrol aircraft (the "spacejets"): the model and its break-up chunks (init_spacejet), the
+// The patrol aircraft (the "spacejets"): the model and its break-up chunks (prepare_jet_breakup), the
 // jet AI and flight core (tick_spacejet), the mid-air break-up and its falling debris, and the
 // predictive fly-by audio. Since 2026-12-08 WHAT flies WHEN is the air traffic's schedule (game/air_traffic.h:
 // the airfield's movements, patrols from the sea along the coast and round the area, alone or in groups), each
@@ -50,6 +50,7 @@ void VulkanEngine::init_spacejet() {
     spacejet_->base_scale    = 6.0f / max_side;
     spacejet_->half_h        = 0.5f * extent.y * spacejet_->base_scale;
 
+    GpuAsyncBatch uploads(device_,graphics_queue_,graphics_queue_family_);
     spacejet_->meshes.reserve(gltf.primitives.size());
     for (const auto& prim : gltf.primitives) {
         SpacejetMesh sm{};
@@ -65,10 +66,16 @@ void VulkanEngine::init_spacejet() {
     log::infof("spacejet: loaded %zu primitives, base_scale=%.3f вЂ” flyover system armed",
                spacejet_->meshes.size(), spacejet_->base_scale);
 
-    // Break-up chunks: classify every triangle by its centroid in raw model
-    // space (nose points -Z): outer |x| = left / right wing, else nose /
-    // fuselage / tail along z. Each chunk gets its own index buffer per
-    // primitive (shared vertex data), so pieces keep their materials.
+    spacejet_->breakup_source=std::move(gltf);
+}
+
+void VulkanEngine::prepare_jet_breakup() {
+    auto& gltf=spacejet_->breakup_source;
+    if (gltf.primitives.empty()) return;
+    const glm::vec3 center=-spacejet_->centre_offset;
+    // Keep the intact jet's materials and vertex streams. A single
+    // extra index buffer serves all pieces of every subsequent wreck.
+    std::vector<uint32_t> indices;
     {
         const glm::vec3 lo = gltf.aabb_min, hi = gltf.aabb_max, ext = hi - lo;
         auto classify = [&](const glm::vec3& c) {
@@ -82,7 +89,8 @@ void VulkanEngine::init_spacejet() {
         const float vts[5] = { 70.0f, 70.0f, 160.0f, 110.0f, 190.0f };   // flat wings flutter
         spacejet_->chunks.assign(5, JetChunk{});
         glm::dvec3 csum[5]{}; double ccnt[5]{};
-        for (const auto& prim : gltf.primitives) {
+        for (size_t i=0;i<gltf.primitives.size();++i) {
+            const auto& prim=gltf.primitives[i];
             std::vector<uint32_t> idx[5];
             for (size_t t = 0; t + 2 < prim.indices.size(); t += 3) {
                 const glm::vec3 a = prim.vertices[prim.indices[t]].position;
@@ -95,25 +103,25 @@ void VulkanEngine::init_spacejet() {
             }
             for (int k = 0; k < 5; ++k) {
                 if (idx[k].empty()) continue;
-                SpacejetMesh sm{};
-                sm.mesh = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
-                                                prim.vertices.data(), static_cast<uint32_t>(prim.vertices.size()),
-                                                idx[k].data(), static_cast<uint32_t>(idx[k].size()));
-                sm.base_color = prim.base_color;
-                spacejet_->chunks[size_t(k)].parts.push_back(std::move(sm));
+                spacejet_->chunks[size_t(k)].parts.push_back({i,uint32_t(indices.size()),uint32_t(idx[k].size())});
+                indices.insert(indices.end(),idx[k].begin(),idx[k].end());
             }
         }
         for (int k = 0; k < 5; ++k) {
             spacejet_->chunks[size_t(k)].centroid_raw = ccnt[k] > 0.0 ? glm::vec3(csum[k] / ccnt[k]) : center;
             spacejet_->chunks[size_t(k)].drag_vt = vts[k];
         }
+        spacejet_->breakup_indices=create_mesh_indices(device_,allocator_,graphics_queue_,graphics_queue_family_,
+                                                      indices.data(),uint32_t(indices.size()));
+        gltf={};
         log::infof("spacejet: %d break-up chunks", int(spacejet_->chunks.size()));
     }
 }
 
 void VulkanEngine::destroy_spacejet() {
     for (auto& sm : spacejet_->meshes) destroy_mesh(allocator_, sm.mesh);
-    for (auto& ch : spacejet_->chunks) for (auto& sm : ch.parts) destroy_mesh(allocator_, sm.mesh);
+    destroy_mesh(allocator_, spacejet_->breakup_indices);
+    spacejet_->breakup_source={};
     spacejet_->chunks.clear();
     jet_debris_.clear();
     spacejet_->meshes.clear();
@@ -969,6 +977,7 @@ void VulkanEngine::tick_spacejet(float dt) {
 // with the jet's velocity plus an outward blast kick and a random tumble;
 // plus a spray of small burning fragments.
 void VulkanEngine::spawn_jet_breakup(const SpacejetFlight& f) {
+    prepare_jet_breakup();
     auto& R = spacejet_->rng_state;
     const glm::vec3 z = -glm::normalize(f.fwd);
     const glm::vec3 x = glm::normalize(glm::cross(f.up, z));

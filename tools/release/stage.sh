@@ -10,7 +10,8 @@
 #     (<source>.vtex - engine/tex_pack.h, made by build/vibe_texpack.exe), no source, no .qtc;
 #   - every .mesh as its packed copy only (.pmesh - game/mesh_pack.h, build/vibe_meshpack.exe,
 #     which reads it back and compares it with the text before it is kept); every .qchar and
-#     .rockf as its losslessly packed .vpk only (engine/seg_pack.h, checked byte for byte);
+#     .rockf as a losslessly packed .vpk (engine/seg_pack.h, checked byte for byte).
+#     The two cast.vsi archives index the NPC rigs and hold these VPKs as independent compressed records.
 #   - the place packages' packed index, assets/places/places.index, written here from the STAGED packages
 #     (build/vibe_placepack.exe --index; engine/place_package.h "THE PACKED INDEX"): the game reads that one file at
 #     start-up instead of every package's manifest. One lying in the tree is never copied (it may be out of date;
@@ -144,11 +145,14 @@ while IFS= read -r f; do
   n_copy=$((n_copy + 1))
 done < "$KEEP"
 xargs -0 -r cp -p --parents -t "$DEST" -- < "$COPY"
+release_python=python
+if ! command -v "$release_python" >/dev/null 2>&1; then release_python=python3; fi
+"$release_python" tools/release/cast_pack.py "$DEST"
 if [[ -d "$DEST/assets/people_mh" ]]; then
   # Use the release interpreter when possible. An explicit empty override skips filtering.
   atlas_python=${VIBE_ATLAS_PYTHON-}
-  if [[ ! -v VIBE_ATLAS_PYTHON ]] && python -c 'import numpy' 2>/dev/null; then
-    atlas_python=python
+  if [[ -z "${VIBE_ATLAS_PYTHON+x}" ]] && "$release_python" -c 'import numpy' 2>/dev/null; then
+    atlas_python="$release_python"
   fi
   if [[ -n "$atlas_python" ]]; then
     "$atlas_python" tools/release/pack_atlas.py assets/people_mh "$DEST/assets/people_mh"
@@ -212,7 +216,7 @@ United States of America and elsewhere. The MetaHuman files in assets/people_mh 
 NOTICE
 fi
 if [ "${VIBE_DEFER_COMPACT:-0}" != 1 ]; then
-  python tools/release/compact.py "$DEST" --verifier "$TEXPACK"
+  "$release_python" tools/release/compact.py "$DEST" --verifier "$TEXPACK"
 fi
 echo "copied $n_copy, packed $n_mesh models / characters / rock kits and $n_tex textures, left out $n_drop"
 du -sh "$DEST" | sed 's/^/install size: /'

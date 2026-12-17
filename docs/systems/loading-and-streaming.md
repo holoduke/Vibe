@@ -2,7 +2,7 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
-## Startup and measurement (2026-12-15)
+## Startup and measurement (2026-12-17)
 
 From the Windows game directory run `python tools/perf/boot.py --exe build/vibe.exe`.
 It runs 600 frames twice, first with an empty game cache and then with the same cache.
@@ -10,6 +10,9 @@ Settings are copied from `vibe_settings.cfg` or `--cfg PATH` for each run. Both 
 cache and region directories, with networking and LaFAN downloads disabled. The driver may already
 have shaders cached. Add `--cold-driver` for a third run forcing fresh shader IDs with warm CPU assets.
 Compare the same saved location, driver, resolution and graphics settings across builds.
+Use `--compare-streaming` for two additional warm runs with eager and phased uploads. Use
+`--compare-shaders` to force driver recompilation with all startup variants and then with only
+the requested ones. A run that ends before background work settles reports that explicitly.
 
 - `[boot]` measures the first submitted Playing frame and background settling separately.
   `[boot-step]` sorts main-thread stages by elapsed time, including waits. `[boot-cache]` counts
@@ -17,9 +20,28 @@ Compare the same saved location, driver, resolution and graphics settings across
 - Read display settings and saved location before building targets. Compile required shaders alongside
   world preparation. The final compose pass waits for HDR selection. Sun shafts and the foreground
   cloud pass may appear later. Pending LaFAN work uses the shipped animation database for this session.
-- The startup CPU queue allows 2–8 workers with 512 MiB estimated concurrent scratch space.
-  Returned assets, shader compilers and other worker pools use additional memory. Vehicles prefetch
-  shared bodies, reuse cut meshes and batch uploads. Registration stays synchronous for stable IDs.
+- CPU preparation runs on 1–8 workers. At job boundaries the queue accounts for active shader
+  compilers, background workers and available memory. It limits estimated scratch to 128–512 MiB.
+  Retained assets and other pools use additional memory. A smaller job can pass a blocked request
+  up to four times. The animation set starts before device creation and is joined before use.
+- The player keeps full detail. Other characters start with their own adjacent levels and request
+  high detail in the draw selector. Faces use the resident head level too. Release staging puts
+  rigs and independently compressed mesh records in `cast.vsi` in each character folder.
+  Development trees can still use loose files. Ray-traced bodies reuse decoded CPU geometry.
+- Car registration, physics and network IDs stay synchronous. Traffic templates warm according
+  to distance. An unexpected spawn can force the remaining uploads immediately. Hidden vehicle
+  interiors get GPU resources on damage. Aircraft wreckage reuses intact vertex buffers and
+  prepares a single index buffer at first breakup. Character and traffic uploads share a frame
+  budget. `VIBE_FULL_CAST=1` and `VIBE_FULL_FLEET=1` restore eager uploads for comparison.
+- World textures use groups of up to eight transfers, closed at 32 MiB. Retire completed groups
+  by fence, waiting for the oldest when staging exceeds 768 MiB. Call `texture_upload_batch_sync`
+  before sampling or destroying images during a batch. Launcher and rocket ray-tracing structures
+  are built with world uploads while the rest of the vehicles load.
+- The terrain distance prepass runs for its active consumers. Its small shader omits refinement
+  and block shadows when both are disabled. The full variant handles either option. Compiler
+  workers own single-use fragment modules during their builds, including decompression.
+- Channel edits cache disjoint 128 by 128 sample rectangles. Each key covers the course, grid
+  coordinates, sculpt and reference heights. Bump `channel-v1` when the carve algorithm changes.
 - Prepare nearby places in full within 150 m. Elsewhere, show distant representations while streaming
   details nearest first, with reduced upload budgets for the first 90 frames. Fine detail may appear
   during play. `VIBE_FULL_PLACE_PRIME=1` restores the full entry radius. Collision remains a prerequisite.

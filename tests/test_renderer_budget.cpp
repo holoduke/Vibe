@@ -601,3 +601,13 @@ TEST_CASE("Longest required shader first, equal costs and background jobs stay F
         ++i;
     }
 }
+
+TEST_CASE("Terrain march is required only by active consumers", "[render]") {
+    using vibe::render::needs_march;
+    CHECK_FALSE(needs_march(false,true,false,true,true));
+    CHECK_FALSE(needs_march(true,false,false,true,true));
+    CHECK_FALSE(needs_march(true,true,true,false,false));
+    CHECK(needs_march(true,true,false,false,false));
+    CHECK(needs_march(true,true,true,true,false));
+    CHECK(needs_march(true,true,true,false,true));
+}

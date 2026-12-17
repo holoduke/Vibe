@@ -48,7 +48,6 @@ struct VulkanEngine::TerrainBakeState {
     VkDescriptorSet  bc_set[kLevels]{};
     VkPipelineLayout bc_layout = VK_NULL_HANDLE;
     VkPipeline       bc_pipeline = VK_NULL_HANDLE;
-    VkShaderModule frag = VK_NULL_HANDLE;
     VkPipeline     pipeline = VK_NULL_HANDLE;
     std::future<VkPipeline> build;              // the bake shader is as large as the terrain's: built on a thread
 

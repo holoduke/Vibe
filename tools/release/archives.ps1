@@ -9,7 +9,7 @@ $files=@(Get-ChildItem -LiteralPath "$directory/Vibe" -File -Recurse -Force |
         # Allow only reproducible CPU products of this release's smoke run.
         # Driver caches, local animations, settings and transient files stay out.
         $rel -notmatch '^Vibe\\(cache\\|vibe.*\.(cache|stamp|log|ini|txt|cfg)$)' -or
-            $rel -match '^Vibe\\cache\\((lod|cluster)_[0-9a-f]{16}\.bin|mesh\\[0-9a-f]{16}\.vmk|startup\\((height|shadow|trees|forest|leaves|material|collision|placement)-v\d+-\d+\.bin|car-v\d+-\d+\.vmk))$'
+            $rel -match '^Vibe\\cache\\((lod|cluster)_[0-9a-f]{16}\.bin|mesh\\[0-9a-f]{16}\.vmk|startup\\((height|shadow|trees|forest|leaves|material|collision|channel|placement)-v\d+-\d+\.bin|car-v\d+-\d+\.vmk))$'
     } |
     Sort-Object @{Expression='Length';Descending=$true},FullName)
 if ($files.Count -lt 3) { throw 'Incomplete staging folder' }

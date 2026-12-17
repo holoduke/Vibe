@@ -49,3 +49,30 @@ class BootTests(unittest.TestCase):
             self.assertEqual(env["VIBE_TEST_COLD_COMPILE"], "1")
             self.assertEqual(env["VIBE_NO_PIPELINE_CACHE"], "1")
         self.assertEqual([i for i, (env, _) in enumerate(trials) if "VIBE_STARTUP_ALL_PIPELINES" in env], [2])
+
+    def test_compare_streaming(self):
+        trials = []
+
+        def fake_game(argv, *, env, **kwargs):
+            trials.append(env)
+            Path(argv[-1]).write_text("[boot] first submitted Playing frame 3.25 s\n"
+                                      "[boot]   6.00 s  everything loaded (+2.75 s)\n"
+                                      "[boot] fleet staging: 10 traffic parts, 5 hidden damage parts")
+            Path(env["VIBE_LOG_FRAME_MS"]).write_text("0 1000\n1 8\n2 55\n")
+
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d) / "game.exe"
+            exe.touch()
+            out = io.StringIO()
+            with (patch("sys.argv", ["boot.py", "--exe", str(exe), "--compare-streaming"]),
+                  patch("boot.subprocess.run", side_effect=fake_game),
+                  patch.dict(os.environ, {"VIBE_FULL_CAST": "1", "VIBE_MESH_LOD": "0"}),
+                  redirect_stdout(out)):
+                boot.main()
+            self.assertIn("Longest interval 55.00 ms, background idle at 6.00 s", out.getvalue())
+            self.assertIn("10 traffic parts", out.getvalue())
+        self.assertEqual(len(trials), 4)
+        for i, env in enumerate(trials):
+            self.assertEqual("VIBE_FULL_CAST" in env, i == 2)
+            self.assertEqual("VIBE_FULL_FLEET" in env, i == 2)
+            self.assertNotIn("VIBE_MESH_LOD", env)

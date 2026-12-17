@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1332 hooks.
+1335 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -153,7 +153,9 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_FRAME_NORMAL_PRIORITY` | `engine/vk_engine.cpp` | VIBE_FRAME_NORMAL_PRIORITY=1: the frame thread at normal priority, as before 2026-12-10 (to compare) | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_FSR3_NO_PREPARE` | `engine/vk_engine/render/frame.cpp` | dispatch_fsr3_fg_prepare; VIBE_FSR3_NO_PREPARE=1 leaves it out, as it was) |  |
 | `VIBE_FSR_OLD_MOTION` | `engine/vk_engine/render/fsr3.cpp` | VIBE_FSR_OLD_MOTION=1: the scale as it was before 2026-12-06 (positive: the history looked up on the wrong side), to compare. | Frame time: how to measure it, and the speed settings (state: 2026-11-21) |
-| `VIBE_FULL_PLACE_PRIME` | `engine/vk_engine/places/castle_mesh.cpp` |  | Startup and measurement (2026-12-15) |
+| `VIBE_FULL_CAST` | `engine/vk_engine/player_body.cpp` | VIBE_FULL_CAST=1: upload every character detail during startup for comparison. | Startup and measurement (2026-12-17) |
+| `VIBE_FULL_FLEET` | `engine/vk_engine/jeep.cpp` | VIBE_FULL_FLEET=1: upload all traffic and hidden damage meshes before play. | Startup and measurement (2026-12-17) |
+| `VIBE_FULL_PLACE_PRIME` | `engine/vk_engine/places/castle_mesh.cpp` |  | Startup and measurement (2026-12-17) |
 | `VIBE_FULL_SHUTDOWN` | `engine/vk_engine.cpp` | leave now. (VIBE_FULL_SHUTDOWN=1 runs the complete teardown, for leak checks.) |  |
 | `VIBE_GAIT_TRACE` | `anim/gait_harness.cpp` | VIBE_GAIT_TRACE=<scenario/*>: every frame of the harness's run on stdout | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_GI_BLOCK` | `engine/vk_engine/render/light_port.cpp` | bits 6-7: the block's side, 8 << n pixels; VIBE_GI_BLOCK=<0..3> | The bounce-light cache: who traces, and why (2026-12-03, third look) |
@@ -490,7 +492,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_BODY_RT` | `engine/vk_engine/render/body_rt.cpp` |  | People: the plate at the neck, flickering skin, lying down (2026-12-06, night) |
 | `VIBE_NO_BODY_SHADOW` | `engine/vk_engine/render/clutter_shadow.cpp` |  | MetaHuman people, stage 3c: the close-up flaws of the cast (2026-12-08, agent "mh6c") |
 | `VIBE_NO_BODY_STOP` | `engine/vk_engine/car_hits.cpp` |  | Hit physics: bullets, cars, blasts (2026-12-03) |
-| `VIBE_NO_BOOT_PREFETCH` | `engine/vk_engine/jeep.cpp` |  |  |
+| `VIBE_NO_BOOT_PREFETCH` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_NO_BREAK` | `engine/vk_engine/places/roadside_break.cpp` | VIBE_NO_BREAK=1: nothing breaks (as before) | What breaks beside the road: signs, lamps, posts, the track's boards and bales (2026-12-04) |
 | `VIBE_NO_BRIDGES` | `engine/highway.cpp` |  | Round of 2026-11-25, late: actions from text, the lane's end, the bridge-end strip, cliffs |
 | `VIBE_NO_BUS_BAY` | `engine/highway.cpp` |  | Highways: roads from a line (2026-11-22) |
@@ -612,7 +614,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_MEADOW` | `engine/vk_engine/core/descriptors.cpp`, `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_MEDIC` | `engine/vk_engine/people/medic_world.cpp` |  | The hospital and the ambulances (2026-12-01) |
 | `VIBE_NO_MESH_CACHE` | `game/level.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
-| `VIBE_NO_MESH_LOD` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` +4 | VIBE_NO_MESH_LOD=1: none; VIBE_LOG_MESH_LOD=1: every 2 s, the parts and triangles by level. | Video memory and RAM, and loading stalls (2026-12-05) |
+| `VIBE_NO_MESH_LOD` | `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/places/highway_furniture.cpp`, `engine/vk_engine/render/mesh_part_cull.cpp` +5 | VIBE_NO_MESH_LOD=1: none; VIBE_LOG_MESH_LOD=1: every 2 s, the parts and triangles by level. | Video memory and RAM, and loading stalls (2026-12-05) |
 | `VIBE_NO_MINE_STOP` | `engine/highway.cpp` |  | Highways: roads from a line (2026-11-22) |
 | `VIBE_NO_MINIGAMES` | `engine/vk_engine/places/race_game.cpp`, `engine/vk_engine/player/animlab.cpp` | VIBE_NO_MINIGAMES=1: no start circle, no pit, no race (the track as before 2026-12-06) | Mini games: the start circle, and the dirt track's race with its pit and crew (2026-12-06) |
 | `VIBE_NO_MORE_JEEPS` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/player/animlab.cpp` | VIBE_NO_MORE_JEEPS=1: no third players' jeep (the SUVs shown as jeeps stay) | Wrecks, recovery trucks, works vehicles that pass, engines that last (2026-12-05) |
@@ -732,7 +734,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_SSDM` | `engine/vk_engine/render/ssdm.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_STAFF_LANE` | `engine/vk_engine/places/gates.cpp` | VIBE_NO_STAFF_LANE=1: the airbase without its staff lane's boom and its commuters' lane (the model stays): the gate as before. | The airfield's mouth, third round: the staff lane, a quicker way out (2026-12-07, agent "gate") |
 | `VIBE_NO_STAFF_PARK` | `engine/vk_engine/npc_world.cpp` | VIBE_NO_STAFF_PARK=1: as before. | The staff car park (item 25) |
-| `VIBE_NO_STARTUP_CACHE` | `engine/startup_cache.h` |  | Startup and measurement (2026-12-15) |
+| `VIBE_NO_STARTUP_CACHE` | `engine/startup_cache.h` |  | Startup and measurement (2026-12-17) |
 | `VIBE_NO_STATIC_CLUSTERS` | `engine/vk_engine/render/cluster_draw.cpp` |  | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_NO_STATION_GAP` | `engine/highway.cpp` |  | Road joins, third look (2026-12-04) |
 | `VIBE_NO_STATION_MUSIC` | `engine/vk_engine/places/station_detail.cpp` |  | Fine detail and music (2026-12-03) |
@@ -757,7 +759,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_NO_TIDE` | `engine/vk_engine/water/water_solver.cpp` |  |  |
 | `VIBE_NO_TRACK` | `engine/highway.cpp`, `engine/race_track.cpp` | VIBE_NO_TRACK=1: the home level without its dirt race track | Step Q: the dirt race track - what stands is a package, what breaks is a list, its ground ships as tiles (2026-12-13, agent "pkg2") |
 | `VIBE_NO_TREE_SHADOW` | `engine/vk_engine/nature/tree_shadows.cpp` | Disable the cached distant crown shadows on terrain. |  |
-| `VIBE_NO_TUFTS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/scatter.cpp` |  | Levels of detail and shader builds |
+| `VIBE_NO_TUFTS` | `engine/vk_engine/nature/plant_gpu.cpp`, `engine/scatter.cpp`, `engine/vk_engine/core/pipelines_setup.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUFTS_GPU` | `engine/vk_engine/nature/plant_gpu.cpp` |  | Levels of detail and shader builds |
 | `VIBE_NO_TUMBLE` | `engine/vk_engine/water/water_spray.cpp`, `engine/vk_engine/water/water_wet.cpp` |  | The airfield: a military airbase in the green valley north of the river (2026-11-27) |
 | `VIBE_NO_TYRE_SQUEAL` | `engine/vk_engine/jeep.cpp` |  | Cars, 2026-11-27: burnout, speed in the view, the seat view, the chase view in a roll, handling, NPC cars on the ground, snow, head lights by day |
@@ -913,7 +915,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_REGION_DIR` | `engine/vk_engine/terrain/regions.cpp` |  | Start-up: the timeline and what was done about it (2026-12-04) |
 | `VIBE_REGION_NEW` | `engine/vk_engine/terrain/regions.cpp` |  | 5. Authoring |
 | `VIBE_REGION_TEST` | `engine/vk_engine/terrain/regions.cpp` |  | World sound and live engines (2026-11-30) |
-| `VIBE_RELEASE_COOK` | `engine/vk_engine/places/castle_mesh.cpp` |  |  |
+| `VIBE_RELEASE_COOK` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/places/castle_mesh.cpp`, `engine/vk_engine/player_body.cpp` |  |  |
 | `VIBE_RENDER_AB` | `engine/vk_engine/core/settings.cpp` |  |  |
 | `VIBE_RM_QUAD` | `engine/vk_engine/render/light_port.cpp` |  | Woods and fast travel (2026-12-05, "forest"): measured on the owner's path, then fixed where the time was |
 | `VIBE_RM_QUAD_LONE` | `engine/vk_engine/render/light_port.cpp` |  | Woods, third round (2026-12-06, "forest3"): the frame at render scale 0.5; the small plants go first; pixels that are not the ground's |
@@ -1203,7 +1205,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_TEST_REALTIME` | `engine/vk_engine.cpp`, `engine/vk_engine/player/mbricks_player.cpp` |  | `src/engine/vk_engine/` by topic |
 | `VIBE_TEST_REC` | `engine/video_rec.cpp` | VIBE_TEST_REC="<frame>:f6,<seconds>s:f7,...": the movie recorder's keys at those frames / seconds after the first frame (F6 record / continue, F7 pause / save) | Movie recorder (F6 / F7, 2026-12-14, agent "rec") |
 | `VIBE_TEST_REGIONAL` | `engine/vk_engine/people/taxi_world.cpp` |  |  |
-| `VIBE_TEST_RELOAD_SHOTS` | `engine/vk_engine/player_body.cpp` |  |  |
+| `VIBE_TEST_RELOAD_SHOTS` | `engine/vk_engine/player_body.cpp` |  | Gunfire's look and reloading (2026-12-13, agent "gunfx") |
 | `VIBE_TEST_RESIT` | `npc/npc_people.cpp` | VIBE_TEST_RESIT=<s>: people on seats get up after <s> seconds and sit straight down again on the same seat (captures) | The clip audit and the cook's clean-ups (2026-12-08, agent "animpol") |
 | `VIBE_TEST_RESI_WALK` | `engine/vk_engine/places/residential.cpp` |  | World sound and live engines (2026-11-30) |
 | `VIBE_TEST_REVERSE` | `engine/vk_engine/jeep.cpp` |  |  |

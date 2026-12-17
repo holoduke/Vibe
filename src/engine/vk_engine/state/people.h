@@ -10,6 +10,9 @@
 
 #include "engine/vk_engine.h"
 #include "engine/mh_people.h"
+#include "engine/skin_data.h"
+#include "engine/startup_jobs.h"
+#include <unordered_map>
 
 #include <glm/glm.hpp>
 #include <cstdint>
@@ -76,6 +79,17 @@ constexpr uint32_t kLookRow = 62 * 3;    // the look block's first row in a char
 constexpr uint32_t kWoundRow = 64 * 3;   // then its wounds: two rows each (shaders/people.glsl people_wounds)
 
 struct VulkanEngine::PeopleState {
+    struct Detail {
+        SkinMesh* target;
+        std::string path;
+        std::vector<uint8_t> prefix;
+        std::future<startup::SkinData> ready;
+        int demand = 0;
+    };
+    std::vector<Detail> detail;
+    std::unordered_map<std::string,startup::SkinData> rt_sources;
+    std::unique_ptr<startup::Queue> workers;
+    bool streaming = false;
     SkinMesh bodies[kPeopleBuilds][kPeopleOutfits][kBodyLods];      // [0][0] unused: the soldier is body_lod_; a build has only some outfits
     std::vector<glm::vec3> build_joints[kPeopleBuilds];             // each build's joints in the rest pose (its files' bone table; [0] empty: the soldier's)
     // (a build's joints at rest for an animator - CharacterAnimationInput::body_rest; empty: the soldier's own, the canonical skeleton)

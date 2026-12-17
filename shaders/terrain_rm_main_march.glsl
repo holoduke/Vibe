@@ -35,6 +35,7 @@
         // unless something stands in front of it there, work out the two shadow terms once
         // for the whole block.
         outShadeLo = vec4(0.0);
+#ifndef VIBE_MARCH_DISTANCE_ONLY
         // (Not where an object stands in front of the ground - trees, rocks, the castle: the
         // full pass does not shade the ground there either. The depth pre-pass tells, before
         // any marching is done.)
@@ -63,6 +64,7 @@
                 }
             }
         }
+#endif
         return;
     }
 #endif

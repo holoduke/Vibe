@@ -1243,7 +1243,19 @@ void VulkanEngine::car_damage_tick(float dt) {
             const std::vector<std::vector<Vertex>> verts = C.bending.get();
             const int w = C.cur == 0 ? 1 : 0;
             const bool create = C.own[w].empty();
-            if (C.orig.empty()) { C.orig.resize(M.parts.size()); for (size_t i = 0; i < M.parts.size(); ++i) C.orig[i] = jeep_draw_[J.draw_first + M.parts[i].offset]; }
+            if (C.orig.empty()) {
+                std::vector<uint32_t> ids;
+                for (const auto& part:M.parts) {
+                    const auto id=jeep_draw_[J.draw_first+part.offset].vehicle_slot;
+                    if (id) ids.push_back(id);
+                }
+                upload_vehicle_parts(ids);
+                for (const auto& part:M.parts) {
+                    auto& g=jeep_draw_[J.draw_first+part.offset];
+                    resolve_vehicle_part(g);
+                    C.orig.push_back(g);
+                }
+            }
             if (create) C.own[w] = C.orig;
             std::vector<const std::vector<uint32_t>*> idx(M.parts.size());
             for (size_t i = 0; i < M.parts.size(); ++i) idx[i] = &M.parts[i].idx;

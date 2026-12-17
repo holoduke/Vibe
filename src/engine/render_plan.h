@@ -37,6 +37,10 @@ constexpr StartupShaders startup_shaders(bool deferred, bool eager) {
     return {!deferred || eager, deferred || eager, eager};
 }
 
+constexpr bool needs_march(bool procedural, bool prepass, bool patches, bool shade_lo, bool grass_march) {
+    return procedural && prepass && (!patches || shade_lo || grass_march);
+}
+
 constexpr TerrainPath terrain_path(bool terrain, bool patches, float scale) {
     if (!terrain) return TerrainPath::Full;
     if (patches) return scale < 0.999f ? TerrainPath::PatchGrid : TerrainPath::Patch;

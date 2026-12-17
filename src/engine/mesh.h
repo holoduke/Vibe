@@ -55,6 +55,11 @@ Mesh create_mesh_from_data(VkDevice device, VmaAllocator alloc, VkQueue queue,
                            const Vertex* vertices, uint32_t vertex_count,
                            const uint32_t* indices, uint32_t index_count);
 
+// Alternative index ranges over already resident vertex buffers. The
+// returned mesh owns only its index buffer, released with destroy_mesh.
+Mesh create_mesh_indices(VkDevice device,VmaAllocator alloc,VkQueue queue,uint32_t family,
+                         const uint32_t* indices,uint32_t count);
+
 // ASYNCHRONOUS UPLOADS (streaming without stalls). create_mesh_from_data and the mesh-part
 // BLAS builds used to end each copy in vkQueueWaitIdle: every streamed part drained the
 // graphics queue (10-16 ms of frames in flight), which made the 35-65 ms bursts while the

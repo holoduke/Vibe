@@ -176,9 +176,9 @@ void VulkanEngine::init_rt() {
     bake_merged_static_blas();
     build_castle_mesh_blas();
     build_veg_blas();
-    build_mesh_part_blas(aa_parts_);
-    build_mesh_part_blas(sam_missile_parts_);
-    build_mesh_part_blas(rocket_parts_);
+    // The launcher, missiles and rocket went out with their world uploads.
+    // Reap completed staging and BLAS scratch before allocating TLAS storage.
+    gpu_async_reap(device_,false);
 
     // --- Allocate TLAS storage + scratch + instance buffer (rebuilt each frame) ---
     // Sized for the FIFO box cap (200) + ~32 static brushes/lanterns +

@@ -383,7 +383,7 @@ void VulkanEngine::render_terrain_march_prepass(VkCommandBuffer cmd) {
     vkCmdSetViewport(cmd, 0, 1, &vps);
     VkRect2D scissor{ {0, 0}, tr_->march_extent };
     vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tr_->march_pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, terrain_march_pipeline());
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
     PushConstants pc{};
     pc.mvp      = fv.vp;
@@ -1250,14 +1250,15 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
             pc.emissive = glm::vec4(1.4f * burn, 0.35f * burn, 0.05f * burn, 0.0f);
             if (d.chunk >= 0 && size_t(d.chunk) < spacejet_->chunks.size()) {
                 const glm::mat4 m = chunk_model(d.pos, d.rot), pm = chunk_model(d.prev_pos, d.prev_rot);
-                for (const auto& sm : spacejet_->chunks[size_t(d.chunk)].parts) {
+                for (const auto& part : spacejet_->chunks[size_t(d.chunk)].parts) {
+                    const auto& sm=spacejet_->meshes[part.primitive];
                     VkDeviceSize off = 0;
                     vkCmdBindVertexBuffers(cmd, 0, 1, &sm.mesh.vertex_buffer, &off);
-                    vkCmdBindIndexBuffer(cmd, sm.mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+                    vkCmdBindIndexBuffer(cmd, spacejet_->breakup_indices.index_buffer, 0, VK_INDEX_TYPE_UINT32);
                     pc.mvp = vp * m; pc.model = m; pc.prev_mvp = prev_vp * pm;
                     pc.color = sm.base_color * glm::vec4(0.45f, 0.42f, 0.40f, 1.0f);   // scorched
                     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
-                    vkCmdDrawIndexed(cmd, sm.mesh.index_count, 1, 0, 0, 0);
+                    vkCmdDrawIndexed(cmd, part.count, 1, part.first, 0, 0);
                 }
             } else {
                 vkCmdBindVertexBuffers(cmd, 0, 1, &cube_mesh_.vertex_buffer, &offset);

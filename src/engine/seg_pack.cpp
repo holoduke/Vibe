@@ -6,6 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <unordered_map>
+#include <memory>
+#include <mutex>
 
 namespace vibe::segpack {
 
@@ -111,7 +115,104 @@ bool read_whole(const std::string& path, std::vector<uint8_t>& out) {
     return ok;
 }
 
+namespace {
+struct SkinRecord {
+    uint64_t offset{};
+    uint32_t size{}, raw{}, crc{};
+    std::vector<uint8_t> rig;
+};
+struct CastIndex {
+    std::string path;
+    std::unordered_map<std::string, SkinRecord> records;
+    explicit CastIndex(std::string file) : path(std::move(file)) {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        if (!in) return;
+        const auto length = in.tellg();
+        if (length < 20) return;
+        in.seekg(0);
+        char magic[4];
+        uint32_t count, crc;
+        uint64_t offset;
+        if (!in.read(magic,4) || std::memcmp(magic,"VSI1",4) ||
+            !in.read(reinterpret_cast<char*>(&count),4) || !in.read(reinterpret_cast<char*>(&offset),8) ||
+            !in.read(reinterpret_cast<char*>(&crc),4) || count > 8192 || offset < 20 ||
+            offset >= uint64_t(length) || uint64_t(length)-offset > (32u<<20)) return;
+        std::vector<uint8_t> rows(uint64_t(length)-offset);
+        in.seekg(offset);
+        if (!in.read(reinterpret_cast<char*>(rows.data()),rows.size()) ||
+            release_data::checksum(rows.data(), rows.size()) != crc) return;
+        decltype(records) checked;
+        size_t pos = 0;
+        uint64_t next = 20;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (rows.size()-pos < 24) return;
+            uint16_t name, head;
+            SkinRecord r;
+            auto take = [&](auto& value) {
+                std::memcpy(&value, rows.data()+pos, sizeof(value));
+                pos += sizeof(value);
+            };
+            take(name); take(head); take(r.offset); take(r.size); take(r.raw); take(r.crc);
+            if (!name || name > 255 || head < 16 || head > 15316 || rows.size()-pos < size_t(name)+head ||
+                r.offset != next || r.size > offset-next || r.size > (128u<<20) || !r.size || r.raw > (128u<<20) || r.raw < 48) return;
+            next += r.size;
+            std::string key(reinterpret_cast<const char*>(rows.data()+pos),name);
+            pos += name;
+            r.rig.assign(rows.begin()+pos, rows.begin()+pos+head);
+            pos += head;
+            if (std::memcmp(r.rig.data(),"QCH1",4) || rd32(r.rig,4) > 255 ||
+                16+60*rd32(r.rig,4) != head || !checked.emplace(key,std::move(r)).second) return;
+        }
+        if (pos == rows.size() && next == offset) records.swap(checked);
+    }
+};
+const SkinRecord* lookup(const std::string& path, const CastIndex** owner = nullptr) {
+    if (!path.ends_with(".qchar")) return nullptr;
+    auto split = path.find_last_of("/\\");
+    const auto name = path.substr(split+1);
+    if (!name.starts_with("mh_") && !name.starts_with("people_")) return nullptr;
+    const auto file = path.substr(0,split+1)+"cast.vsi";
+    static std::mutex lock;
+    static std::unordered_map<std::string,std::unique_ptr<CastIndex>> indices;
+    std::lock_guard guard(lock);
+    auto& idx = indices[file];
+    if (!idx) idx = std::make_unique<CastIndex>(file);
+    if (owner) *owner = idx.get();
+    auto it = idx->records.find(name);
+    return it == idx->records.end() ? nullptr : &it->second;
+}
+} // namespace
+
+bool skin_prefix(const std::string& path, std::vector<uint8_t>& out) {
+    if (const auto* record = lookup(path)) { out = record->rig; return true; }
+    std::ifstream in(path,std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    const auto length = in.tellg();
+    in.seekg(0);
+    out.resize(16);
+    if (!in.read(reinterpret_cast<char*>(out.data()),16) || std::memcmp(out.data(),"QCH1",4)) return false;
+    const auto n = rd32(out,4);
+    if (!n || n > 255 || length < 16) return false;
+    out.resize(16+60*n);
+    if (out.size()+40ull*rd32(out,8)+4ull*rd32(out,12) > uint64_t(length)) return false;
+    return bool(in.read(reinterpret_cast<char*>(out.data()+16),out.size()-16));
+}
+
 bool read_file_or_packed(const std::string& path, std::vector<uint8_t>& out) {
+    const CastIndex* owner = nullptr;
+    if (const auto* record = lookup(path,&owner)) {
+        // Each worker seeks independently. Retain two handles across reads.
+        static thread_local std::unordered_map<std::string,std::ifstream> handles;
+        auto& f = handles[owner->path];
+        if (!f.is_open()) f.open(owner->path, std::ios::binary);
+        f.clear(); f.seekg(record->offset);
+        std::vector<uint8_t> data(record->size), pk(record->raw);
+        return f.read(reinterpret_cast<char*>(data.data()), data.size()) &&
+               release_data::inflate(data.data(), data.size(), pk.data(), pk.size()) &&
+               release_data::checksum(pk.data(), pk.size()) == record->crc &&
+               unpack(pk.data(), pk.size(), out) && out.size() >= record->rig.size() &&
+               std::memcmp(out.data(), record->rig.data(), record->rig.size()) == 0;
+    }
     if (read_whole(path, out)) {
         if (release_data::expand(path, out)) return true;
         out.clear();
@@ -123,7 +224,7 @@ bool read_file_or_packed(const std::string& path, std::vector<uint8_t>& out) {
 
 bool file_or_packed_exists(const std::string& path) {
     std::error_code ec;
-    return std::filesystem::exists(path, ec) || std::filesystem::exists(packed_path(path), ec);
+    return lookup(path) || std::filesystem::exists(path, ec) || std::filesystem::exists(packed_path(path), ec);
 }
 
 bool split_qchar(const std::vector<uint8_t>& raw, std::vector<Segment>& segs) {

@@ -26,7 +26,6 @@ struct VulkanEngine::TerrainRaymarchState {
     bool grid_ready = false;
     bool lowres_targets = false;
     VkPipeline grid_pipeline = VK_NULL_HANDLE;
-    VkShaderModule reduced_module = VK_NULL_HANDLE;
     VkImage         lr_color_image  = VK_NULL_HANDLE;
     VmaAllocation   lr_color_alloc  = nullptr;
     VkImageView     lr_color_view   = VK_NULL_HANDLE;
@@ -77,8 +76,12 @@ struct VulkanEngine::TerrainRaymarchState {
     VkImageView     shade_view  = VK_NULL_HANDLE;
     VkExtent2D      march_extent{};
     int             march_div   = 2;
-    VkShaderModule  march_module   = VK_NULL_HANDLE;
-    VkPipeline      march_pipeline = VK_NULL_HANDLE;
+    vkpipe::GraphicsPipelineConfig march_cfg;
+    struct March {
+        std::future<VkPipeline> build;
+        VkShaderModule module = VK_NULL_HANDLE;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+    } distance, refined;
     // The ground's shading rate from that march's distances (terrain_vrs.frag): drawn into the
     // rate image every frame, after the march (frame.cpp).
     VkShaderModule  vrs_module   = VK_NULL_HANDLE;

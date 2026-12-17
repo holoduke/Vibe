@@ -77,6 +77,7 @@ namespace vibe::pebbles { struct Wheel; }                                      /
 #include "engine/object_field.h"
 #include <functional>
 namespace vibe {
+namespace startup { struct FrameBudget; struct SkinData; }
 namespace garden { struct Spot; }      // (engine/garden.h)
 namespace tricol { struct Mesh; }   // (game/tri_collision.h)
 namespace join_state { struct Extra; }   // (engine/net/join_state.h)
@@ -618,7 +619,6 @@ private:
     // Toggled by rt_.terrain_raymarch_enabled.
     VkPipeline      terrain_raymarch_pipeline_   = VK_NULL_HANDLE;
     VkPipeline      terrain_raymarch_summer_pipeline_ = VK_NULL_HANDLE;   // the same without winter code: bound while there is no snow
-    VkShaderModule  terrain_raymarch_summer_module_ = VK_NULL_HANDLE;
     // The small "first start" build of the terrain shader (VIBE_LITE): drawn until the driver
     // has compiled the full one.
     VkShaderModule  terrain_raymarch_lite_module_ = VK_NULL_HANDLE;
@@ -630,7 +630,6 @@ private:
     // attachments), no VRS (the VRS image is laid out for full res).
     VkPipeline      terrain_raymarch_lr_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule  terrain_raymarch_vert_module_ = VK_NULL_HANDLE;
-    VkShaderModule  terrain_raymarch_frag_module_ = VK_NULL_HANDLE;
     void init_terrain_raymarch_pipeline();
     // The terrain shaders are by far the largest: on a first start the graphics driver takes
     // a minute or more to compile each (after that they come from the pipeline cache). They
@@ -728,6 +727,9 @@ private:
     float terrain_bake_t0() const;                          // ... and the distance their first level is made for
     float terrain_bake_read_t0() const;                     // ... as the terrain pass reads it (+4: no far levels)
 
+    void request_terrain_march(bool startup);
+    VkPipeline terrain_march_pipeline() const;
+    bool terrain_march_wanted() const;
     bool tr_march_prepass_on() const;
     void render_terrain_march_prepass(VkCommandBuffer cmd);
     void render_terrain_vrs_rate(VkCommandBuffer cmd);      // the ground's shading rate from the native hits
@@ -1479,6 +1481,9 @@ private:
     // Animation (src/anim): one shared set (skeleton, clips, motion database) and one animator per
     // character. The animator turns controller state - or, for another player, the interpolated
     // network state - into joint matrices; pose_character sends them to the GPU, which skins (cube_skin.vert). See docs/animation.
+    void prepare_body_animation();
+    std::future<std::pair<bool, std::string>> animation_load_;
+    std::string animation_source_;
     anim::AnimationSet& anim_set_;                                 // (made in the constructor: its type is not known here)
     std::unique_ptr<anim::CharacterAnimator> body_animator_;      // the local player's
     void pose_character(anim::CharacterAnimator& a, anim::CharacterAnimationInput& in, int* palette, std::vector<glm::vec4>* keep = nullptr, float scale = 1.0f);
@@ -1548,10 +1553,13 @@ private:
     // out of it); the head, with helmet and eyes, is a mesh of its own, drawn on other players
     // and the fallen. Both at three levels of detail (tools/character/export_fp.py); a level
     // whose file is missing is the level before it.
-    struct SkinMesh { Mesh rest{}, skin{}; uint32_t index_count = 0, vertex_count = 0; };
+    struct SkinMesh {
+        Mesh rest{}, skin{};
+        uint32_t index_count = 0, vertex_count = 0, detail_slot = 0;
+    };
     static constexpr int kBodyLods = 3;
     SkinMesh      body_lod_[kBodyLods], head_lod_[kBodyLods];
-    bool load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part = false, std::vector<glm::vec3>* joints = nullptr);   // joints: the file's own (a build's), at the soldier's scale
+    bool load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part = false, std::vector<glm::vec3>* joints = nullptr, bool defer = false, bool rt_only = false);   // joints: the file's own (a build's), at the soldier's scale
     // The other people (player_body.cpp "PEOPLE", state/people.h): outfits, faces, hair, headgear and
     // what they carry; chosen per person from its number (people_look).
     struct PeopleState;
@@ -1565,6 +1573,10 @@ private:
     bool sway_ctx(uint32_t key, int build, uint32_t person, uint8_t dress, const glm::mat4& model, float dt, bool near_eye, struct SwayCtx& out) const;
     void sway_rows(int build, std::vector<glm::vec4>& rows);
     void init_people();
+    void upload_skin(SkinMesh& out, const startup::SkinData& data);
+    void append_rt_skin(const startup::SkinData& data);
+    bool stream_people(startup::FrameBudget& budget);
+    bool stream_vehicle_parts(startup::FrameBudget& budget);
     void destroy_people();
     // Face shapes (people/face_morph.cpp, state/face_morph.h; 2026-12-07): the nearest full-detail heads reshaped by
     // 52 face units on the GPU before they are skinned. Binding 77 of the scene set exists from the start.
@@ -2042,7 +2054,8 @@ private:
     // wings / nose / fuselage / tail (each keeps its per-material parts).
     // centroid_raw is in raw glTF space (before centre offset / scale).
     struct JetChunk {
-        std::vector<SpacejetMesh> parts;
+        struct Part { size_t primitive; uint32_t first, count; };
+        std::vector<Part> parts;
         glm::vec3 centroid_raw{0.0f};
         float     drag_vt = 120.0f;    // terminal velocity of this piece (m/s)
     };
@@ -2066,6 +2079,7 @@ private:
         bool      dead = false;
     };
     std::vector<JetDebris> jet_debris_;
+    void prepare_jet_breakup();
     void spawn_jet_breakup(const SpacejetFlight& f);
     void tick_jet_debris(float dt);
     // Trees / bushes inside a ground blast are destroyed: hidden (scale 0
@@ -2402,6 +2416,7 @@ private:
     // no box-only paths); one BLAS each, added to the TLAS every rebuild.
     struct CastleMeshGpu {
         Mesh mesh{};
+        uint32_t vehicle_slot = 0; // 1-based id, also valid across copies into the traffic pool
         int tex_albedo = -1, tex_normal = -1;
         glm::vec3 tint{1.0f}, fallback{0.6f};
         glm::vec3 bmin{0.0f}, bmax{0.0f};
@@ -3089,6 +3104,12 @@ private:
     void      jeep_place(JeepState& J, const PhysVehicleState& prev, float dt);
     void      jeep_fx(std::vector<Vertex>& marks, std::vector<Vertex>& puffs, std::vector<Vertex>& glow, glm::vec3 eye, glm::vec3 cam_right, glm::vec3 cam_up);
     bool      jeep_headlights(glm::vec4& pos, glm::vec4& dir, glm::vec4& col) const;     // a car's beam, as the torch's uniforms (descriptors.cpp)   // tyre marks and smoke (fx.cpp)
+    struct VehicleUpload;
+    std::vector<std::shared_ptr<VehicleUpload>> vehicle_uploads_;
+    std::vector<uint32_t> vehicle_warm_;
+    CastleMeshGpu stage_vehicle_part(game::LevelMesh&& lm, int kind);
+    void upload_vehicle_parts(const std::vector<uint32_t>& ids);
+    void resolve_vehicle_part(CastleMeshGpu& g);
     std::vector<CastleMeshGpu> jeep_owned_;      // its meshes (body, one wheel, steering wheel)
     std::vector<CastleMeshGpu> jeep_draw_;       // what is drawn: the same, the wheel four times, each with its place
     void      prepare_vehicle_meshes();

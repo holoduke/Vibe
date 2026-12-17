@@ -234,11 +234,9 @@ void VulkanEngine::init_terrain_bake() {
         vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.bc_pipeline), "terrain bake bc pipeline");
     }
 
-    S.frag =vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv");
-    if (S.frag && terrain_raymarch_vert_module_) {
+    if (terrain_raymarch_vert_module_) {
         vkpipe::GraphicsPipelineConfig cfg{};
         cfg.vert = terrain_raymarch_vert_module_;       // the full-screen triangle
-        cfg.frag = S.frag;
         cfg.layout = pipeline_layout_;
         cfg.color_formats = S.bc ? std::vector<VkFormat>{ S.stage_format[0], S.stage_format[1], S.stage_format[2] }
                                  : std::vector<VkFormat>{ S.format[0], S.format[1], S.format[2] };
@@ -248,7 +246,8 @@ void VulkanEngine::init_terrain_bake() {
         cfg.depth_write = false;
         // (in the queue of the large builds, vk_pipelines.h: first - the smallest, and the ground's
         // look waits for it)
-        S.build = vkpipe::build_graphics_pipeline_async(device_, cfg, -1);
+        S.build = vkpipe::build_graphics_pipeline_async(device_, cfg, -1,
+            {std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv",4210388});
     }
     const double mtex = double(TerrainBakeState::kSize) * TerrainBakeState::kSize / (1024.0 * 1024.0);
     log::infof("[terrain] baked ground texture: %d levels of %d x %d texels (3 pictures, %.0f MB%s), level 0 at %.2f cm a texel",
@@ -263,7 +262,6 @@ void VulkanEngine::destroy_terrain_bake() {
     TerrainBakeState& S = *tb_;
     if (S.build.valid()) S.pipeline = S.build.get();
     if (S.pipeline) vkDestroyPipeline(device_, S.pipeline, nullptr);
-    if (S.frag) vkDestroyShaderModule(device_, S.frag, nullptr);
     if (S.sampler) vkDestroySampler(device_, S.sampler, nullptr);
     if (S.bc_pipeline) vkDestroyPipeline(device_, S.bc_pipeline, nullptr);
     if (S.bc_layout) vkDestroyPipelineLayout(device_, S.bc_layout, nullptr);

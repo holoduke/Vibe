@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -151,29 +152,89 @@ uint32_t mip_levels_for(int w, int h) {
 // produces a sampled device-local texture with a full GPU-blitted mip
 // chain. Used by both the file loader and the procedural-bake path so
 // the proven staging/barrier/mip sequence lives in exactly one place.
-// Batched uploads: while a batch is open, each texture is submitted
-// without vkQueueWaitIdle and its staging buffer + command pool are kept
-// until texture_upload_batch_flush(). The GPU then copies + builds mips
-// for the whole set back to back while the CPU prepares the next one,
-// instead of a full CPU<->GPU round trip per texture. Safe without
-// semaphores: every texture ends with a barrier into FRAGMENT_SHADER
-// reads, and later submissions on the same queue are ordered after it.
+// All uploads use the graphics queue in submission order. Release staging
+// by fence, without draining unrelated work queued by the loading screen.
 namespace {
-struct PendingUpload { VkCommandPool pool; VkBuffer buf; VmaAllocation alloc; };
+struct UploadGroup {
+    static constexpr uint32_t capacity=8;
+    struct Staging { VkCommandPool pool; VkBuffer buffer; VmaAllocation allocation; };
+    VkCommandBuffer commands[capacity]{};
+    Staging staging[capacity]{};
+    VkFence fence{};
+    VkDeviceSize bytes=0;
+    uint32_t count=0;
+};
 bool g_upload_batch = false;
-// Set by upload_texture_from_pixels_async: the upload is not waited for; this turns true when the GPU is done (2026-12-08).
 std::shared_ptr<std::atomic<bool>> g_upload_async_done;
-std::vector<PendingUpload> g_pending_uploads;
+UploadGroup g_recorded;
+std::deque<UploadGroup> g_pending_uploads;
 VkDeviceSize g_pending_bytes = 0;
-void flush_pending(VkDevice device, VmaAllocator alloc, VkQueue queue) {
-    if (g_pending_uploads.empty()) return;
-    vk_check(vkQueueWaitIdle(queue), "tex batch wait");
-    for (auto& p : g_pending_uploads) {
-        vkDestroyCommandPool(device, p.pool, nullptr);
-        vmaDestroyBuffer(alloc, p.buf, p.alloc);
+size_t g_texture_submits = 0, g_texture_uploads = 0;
+double g_upload_wait_ms = 0;
+
+VkFence submit_texture(VkDevice device, VkQueue queue, const VkCommandBuffer* commands, uint32_t count) {
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount=count;
+    si.pCommandBuffers=commands;
+    VkFence fence{};
+    VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    vk_check(vkCreateFence(device,&ci,nullptr,&fence),"texture fence");
+    const auto rc=vkQueueSubmit(queue,1,&si,fence);
+    if (rc!=VK_SUCCESS) {
+        vkDestroyFence(device,fence,nullptr);
+        vk_check(rc,"texture submit");
     }
-    g_pending_uploads.clear();
-    g_pending_bytes = 0;
+    return fence;
+}
+
+// The same queue records all scene textures. A loader image or early
+// replacement calls batch_sync before sampling or destroying the image.
+void submit_group(VkDevice device,VkQueue queue) {
+    if (!g_recorded.count) return;
+    g_recorded.fence=submit_texture(device,queue,g_recorded.commands,g_recorded.count);
+    g_pending_uploads.push_back(g_recorded);
+    ++g_texture_submits;
+    g_recorded={};
+}
+constexpr VkDeviceSize staging_limit=VkDeviceSize(768)<<20;
+void collect_groups(VkDevice device,VmaAllocator alloc,bool flush) {
+    while (!g_pending_uploads.empty()) {
+        const auto& group=g_pending_uploads.front();
+        auto status=vkGetFenceStatus(device,group.fence);
+        if (status==VK_NOT_READY) {
+            if (!flush && g_pending_bytes<=staging_limit) break;
+            const auto start=std::chrono::steady_clock::now();
+            status=vkWaitForFences(device,1,&group.fence,VK_TRUE,UINT64_MAX);
+            g_upload_wait_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        }
+        vk_check(status,"texture upload completion");
+        vkDestroyFence(device,group.fence,nullptr);
+        for (uint32_t i=0;i<group.count;++i) {
+            const auto& s=group.staging[i];
+            vkDestroyCommandPool(device,s.pool,nullptr);
+            vmaDestroyBuffer(alloc,s.buffer,s.allocation);
+        }
+        g_pending_bytes-=group.bytes;
+        g_pending_uploads.pop_front();
+    }
+}
+void keep_upload(VkDevice device, VmaAllocator alloc, VkQueue queue, VkCommandBuffer cmd,
+                 VkCommandPool pool,VkBuffer buffer,VmaAllocation allocation,VkDeviceSize bytes) {
+    ++g_texture_uploads;
+    const auto index=g_recorded.count++;
+    g_recorded.commands[index]=cmd;
+    g_recorded.staging[index]={pool,buffer,allocation};
+    g_recorded.bytes+=bytes;
+    g_pending_bytes+=bytes;
+    if (!g_upload_batch || g_recorded.count==UploadGroup::capacity ||
+        g_recorded.bytes>=(VkDeviceSize(32)<<20) || g_pending_bytes>staging_limit) {
+        submit_group(device,queue);
+        collect_groups(device,alloc,!g_upload_batch);
+    }
+}
+void flush_pending(VkDevice device,VmaAllocator alloc,VkQueue queue) {
+    submit_group(device,queue);
+    collect_groups(device,alloc,true);
 }
 } // namespace
 
@@ -385,17 +446,19 @@ Texture2D texture_stream_upload(VkDevice device, VmaAllocator alloc, VkQueue que
     return r;
 }
 
-void texture_upload_batch_begin() { g_upload_batch = true; }
+void texture_upload_batch_begin() {
+    g_upload_batch=true;
+    g_texture_submits=g_texture_uploads=0;
+    g_upload_wait_ms=0;
+}
 void texture_upload_batch_sync(VkDevice device, VmaAllocator alloc, VkQueue queue) {
     flush_pending(device, alloc, queue);   // batch stays open
 }
 void texture_upload_batch_flush(VkDevice device, VmaAllocator alloc, VkQueue queue) {
-    const auto t0 = std::chrono::steady_clock::now();
-    const size_t n = g_pending_uploads.size();
     flush_pending(device, alloc, queue);
     g_upload_batch = false;
-    log::infof("[texture] batch flush: %zu uploads, %.1f ms GPU wait", n,
-               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    log::infof("[texture] batch flush: %zu uploads in %zu submissions, %.1f ms GPU wait",
+               g_texture_uploads,g_texture_submits,g_upload_wait_ms);
     static const bool log_mem = std::getenv("VIBE_LOG_TEX_MEM") != nullptr;
     if (log_mem)
         log::infof("[texture] textures so far: %.1f MB of video memory (%.1f MB of it block-compressed): BC7 %.1f, BC1 %.1f, BC4 %.1f, BC5 %.1f, RGBA8 levels %.1f, RGBA8 as uploaded %.1f MB, grey R8/RG8 %.1f MB",
@@ -529,6 +592,7 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
                 if (channels==2) *dst++=pixels[i*4+3];
             }
         } else std::memcpy(info.pMappedData, pixels, static_cast<size_t>(bytes));
+        vk_check(vmaFlushAllocation(alloc,stage_alloc,0,bytes),"tex staging flush");
     }
     // (caller owns `pixels` and frees it after we return)
 
@@ -684,34 +748,18 @@ static Texture2D upload_rgba8_core(VkDevice device, VmaAllocator alloc,
                       mip_count - 1, 1);
 
     vk_check(vkEndCommandBuffer(cb), "tex end");
-    VkSubmitInfo si{ .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = nullptr,
-                     .waitSemaphoreCount = 0, .pWaitSemaphores = nullptr,
-                     .pWaitDstStageMask = nullptr,
-                     .commandBufferCount = 1, .pCommandBuffers = &cb,
-                     .signalSemaphoreCount = 0, .pSignalSemaphores = nullptr };
-    VkFence async_fence = VK_NULL_HANDLE;
-    if (g_upload_async_done) {
-        const VkFenceCreateInfo fci{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0 };
-        vk_check(vkCreateFence(device, &fci, nullptr, &async_fence), "tex async fence");
-    }
-    vk_check(vkQueueSubmit(queue, 1, &si, async_fence), "tex submit");
     const auto t_sub = std::chrono::steady_clock::now();
-    if (async_fence) {
+    if (g_upload_async_done) {
+        const auto async_fence=submit_texture(device,queue,&cb,1);
         // (not waited for: mesh.h gpu_async_adopt frees the pool and the staging once the fence signals, and says so)
         auto done = g_upload_async_done;
         gpu_async_adopt(device, async_fence, pool, [alloc, stage_buf, stage_alloc, done]() { vmaDestroyBuffer(alloc, stage_buf, stage_alloc); done->store(true); });
-    } else if (g_upload_batch) {
-        g_pending_uploads.push_back({ pool, stage_buf, stage_alloc });
-        g_pending_bytes += bytes;
-        if (g_pending_bytes > (VkDeviceSize(768) << 20)) flush_pending(device, alloc, queue);   // cap staging RAM
     } else {
-        vk_check(vkQueueWaitIdle(queue), "tex wait");
-        vkDestroyCommandPool(device, pool, nullptr);
-        vmaDestroyBuffer(alloc, stage_buf, stage_alloc);
+        keep_upload(device,alloc,queue,cb,pool,stage_buf,stage_alloc,bytes);
     }
 
     const auto t_end = std::chrono::steady_clock::now();
-    log::infof("[texture] uploaded %s: %dx%d (%.1f ms cpu, %.1f ms gpu wait)", label, w, h,
+    log::infof("[texture] uploaded %s: %dx%d (%.1f ms cpu, %.1f ms submit and wait)", label, w, h,
                std::chrono::duration<double, std::milli>(t_sub - t_start).count(),
                std::chrono::duration<double, std::milli>(t_end - t_sub).count());
     loader::pump();          // (start-up only, main thread only: the loading screen keeps moving)
@@ -754,6 +802,7 @@ static Texture2D upload_packed_core(VkDevice device, VmaAllocator alloc, VkQueue
         VmaAllocationInfo info{};
         vmaGetAllocationInfo(alloc, stage_alloc, &info);
         std::memcpy(info.pMappedData, data.data(), data.size());
+        vk_check(vmaFlushAllocation(alloc,stage_alloc,0,data.size()),"packed tex staging flush");
     }
     {
         VkImageCreateInfo ici{};
@@ -816,19 +865,7 @@ static Texture2D upload_packed_core(VkDevice device, VmaAllocator alloc, VkQueue
                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT, 0, uint32_t(mips));
     vk_check(vkEndCommandBuffer(cb), "tex end (packed)");
-    VkSubmitInfo si{};
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1; si.pCommandBuffers = &cb;
-    vk_check(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE), "tex submit (packed)");
-    if (g_upload_batch) {
-        g_pending_uploads.push_back({ pool, stage_buf, stage_alloc });
-        g_pending_bytes += bytes;
-        if (g_pending_bytes > (VkDeviceSize(768) << 20)) flush_pending(device, alloc, queue);
-    } else {
-        vk_check(vkQueueWaitIdle(queue), "tex wait (packed)");
-        vkDestroyCommandPool(device, pool, nullptr);
-        vmaDestroyBuffer(alloc, stage_buf, stage_alloc);
-    }
+    keep_upload(device,alloc,queue,cb,pool,stage_buf,stage_alloc,bytes);
     log::infof("[texture] uploaded %s: %dx%d packed %s, %d mips (%.1f ms)", label, w, h, texfmt::format_name(pformat), mips,
                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count());
     loader::pump();

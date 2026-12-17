@@ -9,6 +9,7 @@
 // and draws it with the ordinary mesh shader. The animator never touches the controller.
 
 #include "engine/vk_engine.h"
+#include "engine/startup_jobs.h"
 #include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -60,6 +61,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -124,7 +126,15 @@ int VulkanEngine::body_bone(const char* name) const {
 
 // Reads one .qchar. with_bones: this is the file the skeleton is taken from (and the scale that
 // puts the model's eyes at the player's eye height); every other file must be on that skeleton.
-bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part, std::vector<glm::vec3>* joints) {
+bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bones, bool rt_part, std::vector<glm::vec3>* joints,
+                                  bool defer, bool rt_only) {
+    if (rt_only && people_) {
+        auto it = people_->rt_sources.find(file);
+        if (it != people_->rt_sources.end()) {
+            append_rt_skin(it->second);
+            return true;
+        }
+    }
     std::string path;
     // (a MetaHuman's files, mh_*: assets/people_mh - git-ignored, tools/character/make_mh_people.py)
     const bool mh = std::strncmp(file, "mh_", 3) == 0;
@@ -135,9 +145,13 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
     if (path.empty()) return false;
     // (the file, or in a release its packed copy unpacked to the same bytes - engine/seg_pack.h)
     std::vector<uint8_t> bytes;
-    if (!segpack::read_file_or_packed(path, bytes)) { log::warnf("[body] %s: cannot be read", file); return false; }
-    std::istringstream f(std::string(bytes.begin(), bytes.end()), std::ios::binary);
-    bytes = {};
+    defer = defer && !with_bones && !rt_part && !rt_only && people_ && segpack::skin_prefix(path,bytes);
+    if (!defer && !segpack::read_file_or_packed(path, bytes)) {
+        log::warnf("[body] %s: cannot be read", file);
+        return false;
+    }
+    // Only the rig goes through the name/parent parser.
+    std::istringstream f(std::string(bytes.begin(),bytes.begin()+std::min<size_t>(bytes.size(),15316)), std::ios::binary);
     char magic[4]{};
     uint32_t nb = 0, nv = 0, ni = 0;
     f.read(magic, 4);
@@ -161,33 +175,23 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
         if (const size_t c = b.name.find(':'); c != std::string::npos) b.name = b.name.substr(c + 1);
         b.parent = parent;
     }
-    struct FileVert { float p[3], n[3], uv[2]; uint8_t b[4], w[4]; };
-    static_assert(sizeof(FileVert) == 40, "qchar vertex layout");
-    std::vector<FileVert> fv(nv);
-    f.read(reinterpret_cast<char*>(fv.data()), std::streamsize(nv) * sizeof(FileVert));
-    std::vector<uint32_t> idx(ni);
-    f.read(reinterpret_cast<char*>(idx.data()), std::streamsize(ni) * 4);
-    if (!f.good()) {
-        log::warnf("[body] %s: truncated", file);
-        return false;
-    }
-    // (whole triangles, and every index on a vertex that exists: a bad file had the GPU and the
-    //  BLAS build read past the vertex buffer; no triangles at all and the skin stream below read
-    //  3 indices from an empty list)
-    if (ni < 3 || ni % 3 != 0 || std::any_of(idx.begin(), idx.end(), [nv](uint32_t i) { return i >= nv; })) {
-        log::warnf("[body] %s: bad triangles", file);
+    if (!f.good() || ni<3 || ni%3) return false;
+    startup::SkinData data;
+    if (!defer && !data.decode(bytes, with_bones ? 1.f : body_scale_, nv, ni)) {
+        log::warnf("[body] %s: bad character geometry", file);
         return false;
     }
     if (with_bones) {
         body_bones_ = std::move(bones);
         // Scale so the model's eyes are at the player's standing eye height.
         float top = 0.0f;
-        for (const FileVert& v : fv) top = std::max(top, v.p[1]);
+        for (const auto& v : data.rest) top = std::max(top, v.position.y);
         const int head = body_bone("Head");
         // (the head is not in this mesh: its height is the neck joint plus a head)
         const float model_eye = head >= 0 ? body_bones_[head].head.y + 0.035f : top + 0.13f;
         const float stand_eye = game::Player::kBodyEyeHeight;
         body_scale_ = stand_eye / std::max(model_eye, 0.5f);
+        for (auto& vertex : data.rest) vertex.position *= body_scale_;
         for (BodyBone& b : body_bones_) { b.head *= body_scale_; b.tail *= body_scale_; }
         log::infof("[body] soldier: %u bones, scale %.3f (model eye %.3f m)", nb, body_scale_, model_eye);
     } else {
@@ -203,27 +207,110 @@ bool VulkanEngine::load_skin_mesh(const char* file, SkinMesh& out, bool with_bon
             for (size_t i = 0; i < bones.size(); ++i) (*joints)[i] = bones[i].head * body_scale_;
         }
     }
-    // Two static vertex streams: the rest pose, and each vertex's bones and weights. The GPU
-    // skins (cube_skin.vert) with the bone palette of the character being drawn.
-    std::vector<Vertex> stream(nv);
-    for (uint32_t i = 0; i < nv; ++i)
-        stream[i] = { glm::vec3(fv[i].p[0], fv[i].p[1], fv[i].p[2]) * body_scale_, glm::vec3(fv[i].n[0], fv[i].n[1], fv[i].n[2]), glm::vec2(fv[i].uv[0], fv[i].uv[1]) };
-    out.rest = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, stream.data(), nv, idx.data(), ni);
-    const uint32_t rt_base = uint32_t(body_rt_rest_.size());
-    if (rt_part) {                      // part of the mesh the ray tracer gets (body_rt.cpp)
-        body_rt_rest_.insert(body_rt_rest_.end(), stream.begin(), stream.end());
-        for (uint32_t i : idx) body_rt_idx_.push_back(rt_base + i);
-    }
-    for (uint32_t i = 0; i < nv; ++i) {
-        float b[4], w[4];
-        for (int k = 0; k < 4; ++k) { b[k] = float(std::min<uint8_t>(fv[i].b[k], uint8_t(nb - 1))); w[k] = fv[i].w[k] / 255.0f; }
-        stream[i] = { glm::vec3(b[0], b[1], b[2]), glm::vec3(b[3], w[0], w[1]), glm::vec2(w[2], w[3]) };
-    }
-    out.skin = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_, stream.data(), nv, idx.data(), 3);
-    if (rt_part) body_rt_skin_.insert(body_rt_skin_.end(), stream.begin(), stream.end());
+    if (rt_part) append_rt_skin(data);
+    if (rt_only) return true;
     out.index_count = ni;
     out.vertex_count = nv;
+    if (defer) {
+        people_->detail.push_back({&out, std::move(path), std::move(bytes)});
+        out.detail_slot = uint32_t(people_->detail.size());
+    } else {
+        upload_skin(out,data);
+        // Keep only the CPU copies needed for the ray-traced bodies. The
+        // same head can be referenced by multiple outfits.
+        const std::string_view name(file);
+        if (people_ && name.ends_with("_lod2.qchar") && name.find("hair")==name.npos)
+            people_->rt_sources.emplace(file,std::move(data));
+    }
     return true;
+}
+
+void VulkanEngine::append_rt_skin(const startup::SkinData& data) {
+    const uint32_t first = uint32_t(body_rt_rest_.size());
+    body_rt_rest_.insert(body_rt_rest_.end(),data.rest.begin(),data.rest.end());
+    body_rt_skin_.insert(body_rt_skin_.end(),data.skin.begin(),data.skin.end());
+    for (auto i : data.indices) body_rt_idx_.push_back(first+i);
+}
+
+void VulkanEngine::upload_skin(SkinMesh& out,const startup::SkinData& data) {
+    out.rest = create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+                                    data.rest.data(),out.vertex_count,data.indices.data(),out.index_count);
+    out.skin = create_mesh_from_data(device_,allocator_,graphics_queue_,graphics_queue_family_,
+                                    data.skin.data(),out.vertex_count,data.indices.data(),3);
+}
+
+// A request is made by the mesh selector, never by distance to an unrelated
+// NPC. First publish the nearest detail, then prefetch for the next LOD.
+bool VulkanEngine::stream_people(startup::FrameBudget& budget) {
+    if (!people_ || !people_->workers || !people_->streaming) return false;
+    auto& p=*people_;
+    unsigned active=0;
+    for (const auto& d:p.detail) active += d.ready.valid();
+    bool waiting=false;
+    std::optional<GpuAsyncBatch> uploads;
+    for (int urgency : {2,1}) for (auto& d:p.detail) {
+        if (d.demand!=urgency) continue;
+        auto& m=*d.target;
+        if (!d.ready.valid() && active<8) {
+            ++active;
+            d.ready=p.workers->submit(-urgency,16,
+                [path=d.path, prefix=d.prefix, scale=body_scale_, nv=m.vertex_count, ni=m.index_count] {
+                    startup::SkinData mesh;
+                    std::vector<uint8_t> raw;
+                    if (!segpack::read_file_or_packed(path,raw) || raw.size()<prefix.size() ||
+                        !std::equal(prefix.begin(),prefix.end(),raw.begin()) || !mesh.decode(raw,scale,nv,ni))
+                        return startup::SkinData{};
+                    return mesh;
+                });
+        }
+        if (!d.ready.valid() || d.ready.wait_for(std::chrono::seconds(0))!=std::future_status::ready ||
+            !budget.take(size_t(m.vertex_count)*sizeof(Vertex)*2+m.index_count*4)) {
+            waiting=true;
+            continue;
+        }
+        auto mesh=d.ready.get();
+        --active;
+        if (!mesh.indices.empty()) {
+            if (!uploads) uploads.emplace(device_,graphics_queue_,graphics_queue_family_);
+            upload_skin(m,mesh);
+        }
+        else log::warnf("[people] keeping adjacent LOD for %s",d.path.c_str());
+        d.demand=0;
+        d.prefix.clear();
+        m.detail_slot=0;
+    }
+    p.streaming=waiting;
+    return waiting;
+}
+
+static bool load_body_animation(anim::AnimationSet& set, const std::string& lafan, std::string& why) {
+    bool loaded = false;
+    // VIBE_ANIM_ASSET=<path.qanim>: this cooked set instead of soldier.qanim (a test cook with extra clips beside the game's own)
+    static const char* kAsset = std::getenv("VIBE_ANIM_ASSET");
+    // (2026-12-11) LaFAN1 cooked on this machine (player/lafan_prep.h: the first start fetches and cooks it, the loading
+    // screen says "Preparing animations"); "" = the shipped database. A cooked file that does not load: the shipped one.
+    for (const char* p : { kAsset ? kAsset : lafan.empty() ? "assets/character/soldier.qanim" : lafan.c_str(), "assets/character/soldier.qanim", "../assets/character/soldier.qanim" }) {
+        std::ifstream t(p, std::ios::binary);
+        if (!t.good()) continue;
+        const char* pack = std::ifstream("assets/character/player_motion.qanim").good()
+            ? "assets/character/player_motion.qanim" : "../assets/character/player_motion.qanim";
+        loaded = set.load(p, &why, kAsset ? nullptr : pack);
+        if (loaded) { if (p == lafan.c_str()) log::infof("[body] animation: LaFAN1 cooked on this machine (%s)", p); break; }
+        log::warnf("[body] %s: %s", p, why.c_str());
+    }
+    return loaded;
+}
+
+void VulkanEngine::prepare_body_animation() {
+    // The animation set has a single writer until init_player_body; the
+    // startup queue is drained even if Vulkan initialization fails.
+    if (!startup::preparation || std::getenv("VIBE_NO_BOOT_PREFETCH")) return;
+    animation_source_ = std::getenv("VIBE_ANIM_ASSET") ? std::string{} : lafan_prep::asset_for_start();
+    animation_load_ = startup::preparation->submit(1, 128, [this] {
+        std::string why;
+        bool ok = load_body_animation(anim_set_, animation_source_, why);
+        return std::make_pair(ok, std::move(why));
+    });
 }
 
 void VulkanEngine::init_player_body() {
@@ -256,20 +343,15 @@ void VulkanEngine::init_player_body() {
     body_animator_.reset();
     std::string why;
     bool loaded = false;
-    // VIBE_ANIM_ASSET=<path.qanim>: this cooked set instead of soldier.qanim (a test cook with extra clips beside the game's own)
-    static const char* kAsset = std::getenv("VIBE_ANIM_ASSET");
-    // (2026-12-11) LaFAN1 cooked on this machine (player/lafan_prep.h: the first start fetches and cooks it, the loading
-    // screen says "Preparing animations"); "" = the shipped database. A cooked file that does not load: the shipped one.
-    const std::string lafan = kAsset ? std::string() : lafan_prep::asset_for_start();
-    for (const char* p : { kAsset ? kAsset : lafan.empty() ? "assets/character/soldier.qanim" : lafan.c_str(), "assets/character/soldier.qanim", "../assets/character/soldier.qanim" }) {
-        std::ifstream t(p, std::ios::binary);
-        if (!t.good()) continue;
-        const char* pack = std::ifstream("assets/character/player_motion.qanim").good()
-            ? "assets/character/player_motion.qanim" : "../assets/character/player_motion.qanim";
-        loaded = anim_set_.load(p, &why, kAsset ? nullptr : pack);
-        if (loaded) { if (p == lafan.c_str()) log::infof("[body] animation: LaFAN1 cooked on this machine (%s)", p); break; }
-        log::warnf("[body] %s: %s", p, why.c_str());
+    const auto selected = std::getenv("VIBE_ANIM_ASSET") ? std::string{} : lafan_prep::asset_for_start();
+    if (animation_load_.valid()) {
+        auto result = animation_load_.get();
+        loaded = result.first;
+        why = std::move(result.second);
     }
+    // A local cook may have completed while preparing the world.
+    if (!loaded || selected != animation_source_)
+        loaded = load_body_animation(anim_set_, selected, why);
     if (loaded) {
         const anim::SkeletonDef& s = anim_set_.runtime->skeleton();
         bool same = size_t(s.size()) == body_bones_.size();
@@ -1670,8 +1752,13 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     int lod = kForceMesh >= 0 ? kForceMesh : (mp_->draw ? mp_->draw->mesh_lod : 0);
     lod = glm::clamp(lod, 0, kBodyLods - 1);
     auto level = [&](const SkinMesh* set) -> const SkinMesh* {
-        for (int i = lod; i >= 0; --i) if (set[i].index_count) return &set[i];
-        return nullptr;
+        if (set->detail_slot && lod<=1) {
+            auto& d=people_->detail[set->detail_slot-1];
+            people_->streaming=true;
+            d.demand=std::max(d.demand,2-lod);
+        }
+        const int chosen=startup::resident_level(set,kBodyLods,lod);
+        return chosen<0 ? nullptr : set+chosen;
     };
     const SkinMesh* body = level(body_lod_);
     // The head: on everybody but the player himself (who looks out of it).
@@ -1687,14 +1774,16 @@ VkCommandBuffer cmd, const glm::mat4& vp, const glm::vec3& cam) {
     const int mh = people_ ? mh_of_build(pbuild) : -1;
     if (mh >= 0 && people_->mh_ok[mh]) {
         if (!person) look = people_mh_player_look(mh, mp_->draw ? int(mp_->draw->outfit) : player_outfit_now());      // (a player: drawn at the soldier's size - the eyes at the camera; in the outfit he chose)
-        if (const SkinMesh* b = level(people_->bodies[pbuild][kOutfitTee])) body = b;
-        if (look.mh == mh && look.outfit != kOutfitTee)      // (another of its outfits: people_look, mh_outfit_slot)
-            if (const SkinMesh* b = level(people_->bodies[pbuild][look.outfit])) body = b;
+        // Request only the worn outfit. Its default body is a fallback.
+        const int outfit=look.mh==mh ? look.outfit : kOutfitTee;
+        const SkinMesh* worn=level(people_->bodies[pbuild][outfit]);
+        if (!worn && outfit!=kOutfitTee) worn=level(people_->bodies[pbuild][kOutfitTee]);
+        if (worn) body=worn;
         const bool own_view = head == nullptr;      // (the player's own eyes: no head, no hair)
         head = own_view ? nullptr : level(people_->mh_head[mh]);
         extra[0] = own_view ? nullptr : level(people_->mh_hair[mh]);
         // Thin back cards lose scalp coverage before the face can drop a level.
-        if (!own_view && look.female && lod > 0 && people_->mh_hair[mh][lod-1].index_count)
+        if (!own_view && look.female && lod > 0 && people_->mh_hair[mh][lod-1].rest.vertex_buffer)
             extra[0] = &people_->mh_hair[mh][lod-1];
         // (an outfit with a hat: the hair that is left under it - none where the hat covers it all)
         if (const int oi = look.mh == mh ? mh_outfit_of_slot(look.outfit) : 0; !own_view && oi >= 1 && size_t(oi - 1) < people_->mh_rig[mh].outfits.more.size() &&
@@ -2435,14 +2524,27 @@ void VulkanEngine::init_people() {
     static const char* kLod[kBodyLods] = { "", "_lod1", "_lod2" };
     int files = 0;
     size_t bytes = 0;
+    // VIBE_FULL_CAST=1: upload every character detail during startup for comparison.
+    const bool stream = !std::getenv("VIBE_FULL_CAST") && !std::getenv("VIBE_RELEASE_COOK") &&
+                        !std::getenv("VIBE_MESH_LOD");
+    std::optional<GpuAsyncBatch> batch;
+    size_t group_bytes=0;
     auto load = [&](const std::string& name, SkinMesh& m, std::vector<glm::vec3>* joints = nullptr) {
-        if (!load_skin_mesh((name + ".qchar").c_str(), m, false, false, joints)) return false;
-        ++files; bytes += size_t(m.vertex_count) * 2 * sizeof(Vertex) + size_t(m.index_count) * 4;
+        if (!batch) batch.emplace(device_,graphics_queue_,graphics_queue_family_);
+        const bool fine = name.ends_with("_lod0") && name.find("_fp_")==name.npos;
+        const bool basic = name.starts_with("people_body_") && name.find("_lod")==name.npos;
+        if (!load_skin_mesh((name + ".qchar").c_str(), m, false, false, joints, stream && (fine || basic))) return false;
+        if (m.detail_slot) return true;
+        ++files;
+        const size_t size=size_t(m.vertex_count)*2*sizeof(Vertex)+size_t(m.index_count)*4;
+        bytes+=size;
+        group_bytes+=size;
+        if (group_bytes >= (16u<<20)) { batch.reset(); gpu_async_reap(device_,false); group_bytes=0; }
         return true;
     };
     // the soldier's body: people_body_<outfit> (the kit is the player's own, body_lod_); a build's:
     // people_body_<outfit>_b<build>, only the outfits it has. Its joints come with its files.
-    for (int b = 0; b < kPeopleBuilds; ++b)
+    for (int b = 0; b < kBuildMh; ++b)
         for (int o = b == 0 ? 1 : 0; o < kPeopleOutfits; ++o)
             for (int l = 0; l < kBodyLods; ++l) {
                 const std::string name = std::string("people_body_") + kOutfit[o] + (b ? "_b" + std::to_string(b) : std::string()) + kLod[l];
@@ -2582,7 +2684,7 @@ void VulkanEngine::init_people() {
         }
     }
     // THE RAY-TRACED COPIES, one kind for each build (state/body_rt_kinds.h; body_rt.cpp): the build at its barest - what
-    // every outfit of it lies on or outside of - and a head, level of detail 2. Read once more into the ray tracer's lists.
+    // every outfit of it lies on or outside of - and a head, level of detail 2. Reuse the decoded CPU streams.
     {
         std::vector<RtBodyKind>& kinds = rt_body_kinds();
         kinds.resize(1);
@@ -2597,10 +2699,8 @@ void VulkanEngine::init_people() {
             if (mh >= 0 && !P.mh_ok[mh]) { kinds.push_back(RtBodyKind{}); continue; }      // (an identity the cast has not got: an empty kind, the build count stays)
             RtBodyKind k{ uint32_t(body_rt_rest_.size()), 0u, uint32_t(body_rt_idx_.size()), 0u };
             SkinMesh tmp{};
-            auto kill = [&](SkinMesh& m) { destroy_mesh(allocator_, m.rest); destroy_mesh(allocator_, m.skin); m = SkinMesh{}; };
-            if (load_skin_mesh(body.c_str(), tmp, false, true)) {
-                kill(tmp);
-                if (load_skin_mesh(head.c_str(), tmp, false, true)) kill(tmp);
+            if (load_skin_mesh(body.c_str(), tmp, false, true, nullptr, false, true)) {
+                load_skin_mesh(head.c_str(), tmp, false, true, nullptr, false, true);
                 k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
                 k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
                 for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;      // (from the kind's first vertex)
@@ -2614,12 +2714,10 @@ void VulkanEngine::init_people() {
                 for (int o = 1; o <= mhp::kMaxOutfits; ++o) {
                     RtBodyKind k{ uint32_t(body_rt_rest_.size()), 0u, uint32_t(body_rt_idx_.size()), 0u };
                     SkinMesh tmp{};
-                    auto kill = [&](SkinMesh& x) { destroy_mesh(allocator_, x.rest); destroy_mesh(allocator_, x.skin); x = SkinMesh{}; };
                     const std::vector<mhp::Outfit>& more = P.mh_rig[m].outfits.more;
                     if (P.mh_ok[m] && size_t(o) <= more.size() && more[size_t(o) - 1].weight > 0.0f &&
-                        load_skin_mesh(("mh_" + P.mh_name[m] + "_body_" + more[size_t(o) - 1].name + "_lod2.qchar").c_str(), tmp, false, true)) {
-                        kill(tmp);
-                        if (load_skin_mesh(("mh_" + P.mh_name[m] + "_head_lod2.qchar").c_str(), tmp, false, true)) kill(tmp);
+                        load_skin_mesh(("mh_" + P.mh_name[m] + "_body_" + more[size_t(o) - 1].name + "_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true)) {
+                        load_skin_mesh(("mh_" + P.mh_name[m] + "_head_lod2.qchar").c_str(), tmp, false, true, nullptr, false, true);
                         k.vcount = uint32_t(body_rt_rest_.size()) - k.vfirst;
                         k.icount = uint32_t(body_rt_idx_.size()) - k.ifirst;
                         for (uint32_t i = k.ifirst; i < k.ifirst + k.icount; ++i) body_rt_idx_[i] -= k.vfirst;
@@ -2631,6 +2729,34 @@ void VulkanEngine::init_people() {
     if (body_bones_.size() > size_t(kLookRow / 3)) { log::warnf("[people] %zu bones: no room for the look block - everybody is the soldier", body_bones_.size()); P.ok = false; }
     log::infof("[people] %d meshes (%.1f MB on the GPU)%s", files, double(bytes) / 1048576.0,
                P.ok ? "" : " - not all there: everybody is the soldier (blender -b soldier.blend --python tools/character/make_people.py)");
+    batch.reset();
+    P.rt_sources.clear();
+    // Always retain a drawable mesh. The player gets every detail at boot
+    // and a missing lower level falls back to its original full geometry.
+    const char* forced = std::getenv("VIBE_PLAYER_MH");
+    const int choice = forced ? std::atoi(forced) : -1;
+    const int own = mh_of_build(player_mh_build(choice>=0 ? choice : game_.player_mh));
+    const auto own_prefix = own>=0 ? "mh_"+P.mh_name[own]+"_" : std::string{};
+    unsigned pending=0;
+    size_t deferred_bytes=0;
+    {
+        GpuAsyncBatch prime(device_,graphics_queue_,graphics_queue_family_);
+        for (auto& d:P.detail) {
+            auto& m=*d.target;
+            const auto leaf=d.path.substr(d.path.find_last_of("/")+1);
+            if ((!own_prefix.empty() && leaf.starts_with(own_prefix)) || !d.target[1].rest.vertex_buffer) {
+                m={};
+                if (!load_skin_mesh(leaf.c_str(),m,false)) log::warnf("[people] missing %s",leaf.c_str());
+                d.prefix.clear();
+            } else {
+                ++pending;
+                deferred_bytes+=size_t(m.vertex_count)*2*sizeof(Vertex)+size_t(m.index_count)*4;
+            }
+        }
+    }
+    if (pending) P.workers=std::make_unique<startup::Queue>(std::thread::hardware_concurrency()>=8 ? 2 : 1,48);
+    log::infof("[boot] character detail on demand: %u meshes, %.1f MiB deferred uploads",
+               pending,double(deferred_bytes)/(1u<<20));
     init_face_morph();          // (the full-detail heads' face shapes: people/face_morph.cpp)
     init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }
@@ -2642,6 +2768,7 @@ void VulkanEngine::destroy_people() {
     destroy_limb_guard();
     if (!people_) return;
     PeopleState& P = *people_;
+    P.workers.reset();
     auto kill = [&](SkinMesh& m) { destroy_mesh(allocator_, m.rest); destroy_mesh(allocator_, m.skin); m = SkinMesh{}; };
     for (auto& b : P.bodies) for (auto& o : b) for (SkinMesh& m : o) kill(m);
     for (auto& o : P.heads) for (SkinMesh& m : o) kill(m);

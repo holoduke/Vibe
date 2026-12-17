@@ -52,7 +52,9 @@ void copy_to_host_buffer(VmaAllocator alloc, VmaAllocation a,
     void* mapped = nullptr;
     vk_check(vmaMapMemory(alloc, a, &mapped), "vmaMapMemory");
     std::memcpy(mapped, data, bytes);
+    const auto result=vmaFlushAllocation(alloc,a,0,bytes);
     vmaUnmapMemory(alloc, a);
+    vk_check(result,"flush mesh staging");
 }
 
 } // namespace
@@ -296,6 +298,25 @@ Mesh create_mesh_from_data(VkDevice device, VmaAllocator alloc, VkQueue queue,
     m.index_count = idx_count;
     m.index_capacity = idx_count;
     return m;
+}
+
+Mesh create_mesh_indices(VkDevice device,VmaAllocator alloc,VkQueue queue,uint32_t family,
+                         const uint32_t* indices,uint32_t count) {
+    Mesh result{};
+    if (!count) return result;
+    const VkDeviceSize bytes=sizeof(uint32_t)*VkDeviceSize(count);
+    const Buffer stage=make_buffer(alloc,bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VMA_MEMORY_USAGE_CPU_ONLY);
+    copy_to_host_buffer(alloc,stage.alloc,indices,size_t(bytes));
+    const Buffer gpu=make_buffer(alloc,bytes,VK_BUFFER_USAGE_INDEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                 VMA_MEMORY_USAGE_GPU_ONLY);
+    gpu_async_submit(device,queue,family,[&](VkCommandBuffer cmd) {
+        const VkBufferCopy region{0,0,bytes};
+        vkCmdCopyBuffer(cmd,stage.handle,gpu.handle,1,&region);
+    },[alloc,stage]{vmaDestroyBuffer(alloc,stage.handle,stage.alloc);},0,{uint64_t(gpu.handle)});
+    result.index_buffer=gpu.handle;
+    result.index_alloc=gpu.alloc;
+    result.index_capacity=result.index_count=count;
+    return result;
 }
 
 void (*g_destroy_mesh_hook)(const Mesh& mesh) = nullptr;

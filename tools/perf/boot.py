@@ -25,7 +25,13 @@ def report(log, trace):
     if join:
         pending = f", {join[3]} still pending" if join[3] else ""
         print(f"  Startup queue {join[1]} pipelines{pending}, final shader wait {join[2]} s")
-    for marker, count in (("[boot-step]", 5), ("[boot-cache]", 1)):
+    settled = re.search(r"\[boot\]\s+([\d.]+) s\s+everything loaded", log)
+    peak = max(times)
+    print(f"  Longest interval {peak:.2f} ms, "
+          + (f"background idle at {settled[1]} s" if settled else "background idle not observed"))
+    for marker, count in (("[boot-step]", 5), ("[boot-cache]", 1), ("[boot] vehicles", 1),
+                          ("[boot] fleet staging", 1), ("[boot] character detail", 1),
+                          ("[texture] batch flush", 1), ("[stream] channel tiles", 1)):
         for line in [line for line in log.splitlines() if marker in line][:count]:
             print("  " + line[line.index(marker):])
 
@@ -38,6 +44,8 @@ def main():
     parser.add_argument("--cold-driver", action="store_true")
     parser.add_argument("--compare-shaders", action="store_true",
                         help="After warming assets, force two shader rebuilds with all and selected startup variants")
+    parser.add_argument("--compare-streaming", action="store_true",
+                        help="After warming the game cache, compare eager and phased character and vehicle uploads")
     args = parser.parse_args()
     if args.frames < 2 or not args.exe.is_file():
         parser.error("Provide the game executable and at least two frames")
@@ -45,6 +53,8 @@ def main():
         cache = Path(tmp).resolve() / "cache"
         cache.mkdir()
         runs = ["empty game cache", "warm game cache"]
+        if args.compare_streaming:
+            runs += ["eager character and vehicle uploads", "phased character and vehicle uploads"]
         if args.compare_shaders:
             runs += ["forced all startup variants", "forced selected startup variants"]
         elif args.cold_driver:
@@ -61,6 +71,11 @@ def main():
                        VIBE_LOG_INIT="1", VIBE_NO_LAFAN_FETCH="1", VIBE_TEST_HIDE="1",
                        VIBE_TEST_REALTIME="1", VIBE_LOG_FRAME_MS=str(trace))
             env.pop("VIBE_TEST_COLD_COMPILE", None)
+            if args.compare_streaming:
+                for key in ("VIBE_FULL_CAST", "VIBE_FULL_FLEET", "VIBE_RELEASE_COOK", "VIBE_MESH_LOD"):
+                    env.pop(key, None)
+                if name.startswith("eager"):
+                    env.update(VIBE_FULL_CAST="1", VIBE_FULL_FLEET="1")
             if name.startswith("forced"):
                 env["VIBE_TEST_COLD_COMPILE"] = "1"
             if args.compare_shaders:

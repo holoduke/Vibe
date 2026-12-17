@@ -128,8 +128,16 @@ VkPipeline build_graphics_pipeline(VkDevice device, const GraphicsPipelineConfig
 // driver's compiler 3-5 GB of memory, and all five side by side took the game to 15 GB in use,
 // 21 GB committed. VIBE_PIPELINE_COMPILE_JOBS=<n> sets the number (default 3 since the passes split; a second or third
 // starts only while the working set + 1.5 GB stays under VIBE_PIPELINE_COMPILE_BUDGET_GB, default 6).
-std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg, int priority = 0);
+// Supply a file for a single-use fragment. The compiler worker reads,
+// decompresses and destroys its shader module within the same memory slot.
+struct FragmentFile {
+    std::string path;
+    size_t estimated_bytes = 0; // initial progress estimate, overridden by measured timings
+};
+std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg,
+                                                     int priority = 0, FragmentFile fragment = {});
 int compile_jobs();
+int active_compilers();
 
 // THE START'S OWN BUILDS, SIDE BY SIDE (2026-12-04). The pipelines the first frame needs were built where
 // they are asked for, one after the other on the main thread: with a filled cache that is milliseconds

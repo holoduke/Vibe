@@ -15,6 +15,7 @@
 #include "engine/loader.h"
 #include "engine/startup_jobs.h"
 #include "engine/startup_cache.h"
+#include "engine/terrain_tiles.h"
 #include "engine/world_props.h"
 #include "engine/grass.h"
 #include "engine/terrain.h"
@@ -328,17 +329,37 @@ void VulkanEngine::init_world() {
                 for (const glm::vec4& B : st.box) U = glm::vec4(std::min(U.x, B.x), std::min(U.y, B.y), std::max(U.z, B.z), std::max(U.w, B.w));
                 const int bx0 = std::clamp(int((U.x - hm.origin_x) / hm.cell), 0, DW - 1), bx1 = std::clamp(int((U.z - hm.origin_x) / hm.cell) + 1, 0, DW - 1);
                 const int bz0 = std::clamp(int((U.y - hm.origin_z) / hm.cell), 0, DW - 1), bz1 = std::clamp(int((U.w - hm.origin_z) / hm.cell) + 1, 0, DW - 1);
-                for (int z = bz0; z <= bz1; ++z)
-                    for (int x = bx0; x <= bx1; ++x) {
-                        const glm::vec2 p(hm.origin_x + float(x) * hm.cell, hm.origin_z + float(z) * hm.cell);
-                        bool in = false;
-                        for (const glm::vec4& B : st.box)
-                            if (p.x >= B.x - hm.cell && p.x <= B.z + hm.cell && p.y >= B.y - hm.cell && p.y <= B.w + hm.cell) { in = true; break; }
-                        if (!in) continue;
-                        const size_t i = size_t(z) * DW + x;
-                        hm.heights[i] = wc::carve(st, hm.heights[i], p);
-                        if (base_ok) terrain_baseline_heights_[i] = wc::carve(st, terrain_baseline_heights_[i], p);
+                startup::Key key;
+                key.add(st.pts); key.add(st.box); key.add(st.runs);
+                key.add(st.depth0); key.add(st.depth1); key.add(st.ok);
+                key.add(hm.origin_x); key.add(hm.origin_z); key.add(hm.cell);
+                constexpr int span = 128;
+                std::vector<startup::HeightTile> tiles;
+                auto point = [&](int x,int z) {
+                    return glm::vec2(hm.origin_x+float(x)*hm.cell,hm.origin_z+float(z)*hm.cell);
+                };
+                auto overlaps = [&](glm::vec2 lo,glm::vec2 hi) {
+                    for (const glm::vec4& b : st.box)
+                        if (hi.x>=b.x-hm.cell && lo.x<=b.z+hm.cell &&
+                            hi.y>=b.y-hm.cell && lo.y<=b.w+hm.cell) return true;
+                    return false;
+                };
+                for (int z=bz0; z<=bz1; z+=span) for (int x=bx0; x<=bx1; x+=span) {
+                    const int w=std::min(span,bx1-x+1), h=std::min(span,bz1-z+1);
+                    if (overlaps(point(x,z),point(x+w-1,z+h-1))) tiles.push_back({x,z,w,h});
+                }
+                std::atomic<int> reused{};
+                jobs::parallel_for(int(tiles.size()),1,[&](int first,int end) {
+                    for (int t=first; t<end; ++t) {
+                        auto path = cache_path("startup/channel-v1-")+std::to_string(t)+".bin";
+                        reused += tiles[t].apply(key,path,DW,hm.heights,base_ok ? &terrain_baseline_heights_ : nullptr,
+                            [&](int x,int z,float h) {
+                                const auto p=point(x,z);
+                                return overlaps(p,p) ? wc::carve(st,h,p) : h;
+                            });
                     }
+                });
+                log::infof("[stream] channel tiles %d/%zu reused",reused.load(),tiles.size());
             }
             wc::clear_fall_beds(st, hm.heights, DW, {hm.origin_x, hm.origin_z}, hm.cell);
             if (const char* lc = std::getenv("VIBE_LOG_CUT")) {
@@ -886,11 +907,20 @@ void VulkanEngine::init_world() {
 
         // over the whole map (vegetation.cpp). Adds trunk / rock colliders.
         place_aa_vehicles();   WTM();           // before vegetation (keep-out)
-        init_aa_meshes(); WTM();
-        init_rocket_meshes(); WTM();
+        // These ray-tracing inputs are final now. Upload and build them
+        // together while the CPU registers vehicles and prepares forests.
+        {
+            GpuAsyncBatch batch(device_,graphics_queue_,graphics_queue_family_);
+            init_aa_meshes(); WTM();
+            build_mesh_part_blas(aa_parts_);
+            build_mesh_part_blas(sam_missile_parts_);
+            init_rocket_meshes(); WTM();
+            build_mesh_part_blas(rocket_parts_);
+        }
         loader::note("Loading vehicles");
         const auto fleet_start = std::chrono::steady_clock::now();
         init_jeep(); WTM();
+        gpu_async_reap(device_,false);
         log::infof("[world-step] fleet %.1f ms",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-fleet_start).count());                     // (jeep.cpp)
         loader::stage(loader::kForests);
         {
