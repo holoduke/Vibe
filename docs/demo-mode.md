@@ -4,7 +4,7 @@ Press **Esc** and choose **DEMO** under **FREE ROAM**. The gallery shows all eig
 
 Press **Esc** during a film to return to the same selection. You also return there when the film ends. Choose **BACK** or press Esc or B in the gallery to return to the main menu.
 
-Road movie runs ten 20-second drives. Each drive starts at speed with the doors shut. The camera moves within a shot and cuts directly to the next angle every four seconds. The driver plans a braking speed for each bend and uses short handbrake taps on the dirt circuit. The sports car has a longer stretch of highway.
+Road movie runs ten 20-second drives. Each drive starts at speed with the doors shut. The camera moves within a shot and cuts directly to the next angle every four seconds. Cars follow the road at a speed planned for each bend, with countersteered slides on the dirt circuit. Road movie uses the road geometry directly so each shot starts on the surface even while nearby physics is loading. Impact and regular gameplay still use live vehicle physics. The sports car has a longer stretch of highway.
 
 On Windows the selected film runs in a separate offline process. The original window continues pumping events while its simulation and rendering wait. A demo reads the graphics settings on disk and does not save settings or terrain edits. Its log is `vibe-demo.log`.
 

@@ -33,9 +33,6 @@ static void configure() {
     if (active != Action) set("VIBE_SHOT_NO_BODY","1");
     switch (active) {
     case Drive:
-        set("VIBE_TEST_JEEP","0.7,9");
-        set("VIBE_TEST_DRIVE",drives[0].route);
-        set("VIBE_TEST_JEEP_VIEW","0");
         set("VIBE_NO_NPC","1");
         break;
     case Impact:
