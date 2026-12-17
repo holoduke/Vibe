@@ -343,6 +343,18 @@ inline Cascade place_cascade(glm::vec3 want, glm::vec3 want_outer, glm::vec3 wan
 }
 // A place where the field holds and shows smoke (its share is over a half): smoke made there needs no particles.
 inline bool in_field(glm::vec3 p, glm::vec4 corner) { return corner.w > 0.5f && field_weight((p - glm::vec3(corner)) / extent_field()) > 0.5f; }
+
+// The field can still be over an earlier skid. A new source on the driven
+// car is what moves it, so testing that wheel against last frame's field
+// would lock it out until the old cloud expires.
+inline bool wheel_uses_volume(bool enabled, bool driven, glm::vec3 patch, glm::vec4 field) {
+    return enabled && (driven || field.w < 0.5f || in_field(patch, field));
+}
+
+inline bool driven_wheel(const void* driver, const void* owner, const Source& s) {
+    return driver && driver == owner && s.smoke > 0.0f && (s.kind == KTyre || s.kind == KDust);
+}
+
 // WHICH GRIDS STEP in a step of the finest clock: the cloud every second one, the field every fourth (their cells
 // are 4 and 16 times as wide, their air as much slower). `n`: the count of steps so far.
 inline bool level_steps(int level, unsigned n) { return level <= 0 ? true : level == 1 ? (n & 1u) == 1u : (n & 3u) == 3u; }

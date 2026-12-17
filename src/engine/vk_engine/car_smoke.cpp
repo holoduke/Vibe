@@ -243,7 +243,7 @@ float VulkanEngine::car_tyre_smoke(JeepState& J, int w, glm::vec3 g, glm::vec3 a
     // 150 m from the first): those are not hidden (`apart`).
     const bool vol = smoke_volume_wanted();
     const glm::vec4 field = smokevol::field_corner();
-    const bool held = vol && (field.w < 0.5f || smokevol::in_field(pos, field));      // (a full budget is no reason: add_src)
+    const bool held = smokevol::wheel_uses_volume(vol, &J == g_driven, pos, field);
     if (const uint32_t n = held ? 0u : gpup::take_rate(F.tyre[w].acc, o.rate, dt)) {
         gpup::Burst b; b.kind = gpup::TyreSmoke; b.count = n; b.apart = vol;
         b.pos = pos; b.pos_jit = glm::vec3(0.10f, 0.04f, 0.10f) + glm::abs(axle) * (0.4f * J.wheel_width);
@@ -387,7 +387,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 car_smoke::tyre_throw(fwd, up, axle * (c->wheel_pos[w].x < 0.0f ? -1.0f : 1.0f), vel, in.wheel_speed, c->wheel_radius, g, pos, pv);
                 // (into the volume, as any car's - above; particles where the grids do not reach)
                 const glm::vec4 field = smokevol::field_corner();
-                const bool held = vol_on && (field.w < 0.5f || smokevol::in_field(pos, field));
+                const bool held = smokevol::wheel_uses_volume(vol_on, false, pos, field);
                 if (held && o.mass > 0.01f) {
                     smokevol::Source q;
                     q.centre = g + up * c->wheel_radius; q.radius = c->wheel_radius;
@@ -737,6 +737,16 @@ void VulkanEngine::car_smoke_tick(float dt) {
         // the car the finest grid serves: kept while it smokes; when it has not for a second and a half and another
         // car does, the driven car if it is one of those, else the one nearest the eye
         g_prim_t += dt;
+        // Give the driven tyres the fine grid immediately, even while
+        // another vehicle is still smoking. Keep the outer grids' history
+        // so place_cascade preserves as much of the old trail as fits.
+        if (sv.volume && g_driven && g_air_car != g_driven &&
+            std::any_of(g_srcs.begin(), g_srcs.end(), [](const Src& q) {
+                return smokevol::driven_wheel(g_driven, q.car, q.q);
+            })) {
+            g_air_car = g_driven;
+            g_air_have_want = g_air_have_p0 = false;
+        }
         // Keep the fine grid close to the active source. A little hysteresis
         // avoids swapping it between two neighbours when the camera moves.
         static gpup::FirePatch patch;
@@ -772,7 +782,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
         for (const Src& q : g_srcs) if (q.car == g_air_car) g_prim_t = 0.0f;
         if (!g_srcs.empty() && (!g_air_car || g_prim_t > 1.5f)) {
             const void* best = nullptr; float bd = 1.0e9f;
-            for (const Src& q : g_srcs) { const float d = q.car == jeep_ ? -1.0f : glm::distance(q.q.patch, eye); if (d < bd) { bd = d; best = q.car; } }
+            for (const Src& q : g_srcs) { const float d = q.car == g_driven ? -1.0f : glm::distance(q.q.patch, eye); if (d < bd) { bd = d; best = q.car; } }
             if (best != g_air_car) { g_air_car = best; g_air_have_want = false; g_air_have_p0 = false; }
             g_prim_t = 0.0f;
         }
@@ -920,7 +930,7 @@ bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axl
     if (!g_feed_ok || dust_sprites_only()) return false;
     if (mass <= 0.01f) return true;      // (nothing to show: no sprites either)
     const glm::vec4 field = field_corner();
-    if (field.w > 0.5f && !in_field(patch, field)) return false;      // (the field is live elsewhere: beyond its reach)
+    if (!wheel_uses_volume(g_feed_ok, key == g_driven && key != nullptr, patch, field)) return false;
     g_smoke_t = 0.0f;
     Source q;
     q.kind = KDust;

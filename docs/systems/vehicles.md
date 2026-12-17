@@ -2,6 +2,23 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Tyre smoke after a second skid
+
+The outer smoke grid stays with the old cloud while a car drives away. A second skid can
+start beyond that grid before the cloud dissipates. Rejecting that source based on the old
+grid prevented the simulation from moving to the car. Large particle puffs filled the gap.
+
+With the volume enabled, `wheel_uses_volume` accepts the driven car's tyre smoke and dust
+even outside the current field. In `vk_engine/car_smoke.cpp`, those sources take priority
+over the usual 1.5 s delay when switching vehicles. `place_cascade` keeps the part of the old
+trail that fits. Other cars outside the field still use particles.
+
+To reproduce on the runway, use `VIBE_TEST_JEEP=0,0`, `VIBE_TEST_JEEP_AT=330,-331,1.5708`,
+`VIBE_TEST_KEYS=0.1:WH;2.5:WB;8.4:HD;9.5:H;10:WH;14:W` and `VIBE_LOG_SMOKE=1`.
+At 11.2 s the second slide kept the same 0.95 smoke intensity. The volume received mass
+2.20 instead of zero and the car's particle count (including exhaust) fell from 351 to 1
+in the one-second sample. The grid coverage checks are in `tests/test_car_smoke.cpp`.
+
 ## Vehicle access through AR
 
 Toggle the glasses with the grave accent key. The vehicle card shows a green open lock for immediate entry, an amber lock and progress bar for a hackable car, or a red lock with the reason entry is blocked. A remote driver can offer a passenger seat. The displayed action follows the player's Use binding.

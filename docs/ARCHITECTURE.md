@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Tyre smoke after a second skid](systems/vehicles.md#tyre-smoke-after-a-second-skid) follows the driven wheels even when the previous cloud is still visible far behind the car.
+
 - 2026-12-18. [Wild heath](systems/water-and-vegetation.md#wild-heath) brings the dirt track's purple plume grass to scattered meadows. Plant placement, dispatch and distant terrain colour use the same world coordinates.
 
 - 2026-12-18. [Detail inside forests](systems/water-and-vegetation.md#detail-inside-forests) uses nearby tree positions to simplify distant crowns in sheltered directions. The original visibility and shadow ranges stay in effect.

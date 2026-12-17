@@ -643,6 +643,43 @@ TEST_CASE("the three smoke grids: each cell four of the one inside, each grid ho
             }
 }
 
+TEST_CASE("a second skid beyond a lingering cloud immediately brings the volume to the driven wheels", "[smoke]") {
+    using namespace vibe::smokevol;
+    const glm::vec3 first(270.0f, 72.0f, -331.0f);
+    const glm::vec4 old(origin_world_field(origin_cell_field(first, first.y)), 1.0f);
+    const glm::vec3 car(139.0f, 70.0f, -326.0f);
+    const glm::vec3 patch = car + glm::vec3(1.3f, 0.1f, 0.8f);
+    REQUIRE_FALSE(in_field(patch, old));
+    CHECK(wheel_uses_volume(true, true, patch, old));
+    CHECK_FALSE(wheel_uses_volume(false, true, patch, old));
+    CHECK_FALSE(wheel_uses_volume(true, false, patch, old));
+    CHECK(wheel_uses_volume(true, false, first, old));
+    CHECK(wheel_uses_volume(true, false, patch, glm::vec4(0.0f)));
+
+    int player = 0, traffic = 0;
+    Source source;
+    source.smoke = 0.8f;
+    for (int kind : { KTyre, KDust, KEngine, KFlame }) {
+        source.kind = kind;
+        CHECK(driven_wheel(&player, &player, source) == (kind == KTyre || kind == KDust));
+        CHECK_FALSE(driven_wheel(&player, &traffic, source));
+        CHECK_FALSE(driven_wheel(nullptr, nullptr, source));
+    }
+    source.kind = KTyre;
+    source.smoke = 0.0f;
+    CHECK_FALSE(driven_wheel(&player, &player, source));
+
+    // Even when all three smoothed targets lag behind the car, the first
+    // anchored step has to cover the patch at every resolution.
+    const Cascade cs = place_cascade(first, first, first, car, 2.5f, true);
+    const auto fine = origin_world(origin_cell(cs.focus[0], car.y));
+    const auto cloud = origin_world_outer(origin_cell_outer(cs.focus[1], car.y));
+    const auto field = origin_world_field(origin_cell_field(cs.focus[2], car.y));
+    CHECK(inside_weight((patch - fine) / extent(), extent(), kFadeSide, kFadeTop) == 1.0f);
+    CHECK(outer_weight((patch - cloud) / extent_outer()) == 1.0f);
+    CHECK(in_field(patch, glm::vec4(field, 1.0f)));
+}
+
 TEST_CASE("the smoke field stands still while a smoking car lays a trail through it, and follows only when the car nears its side", "[smoke]") {
     using namespace vibe::smokevol;
     // a car smokes as it drives 400 m along +x at 25 m/s; the grids are placed every frame from where they were
