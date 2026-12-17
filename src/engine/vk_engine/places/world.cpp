@@ -340,6 +340,7 @@ void VulkanEngine::init_world() {
                         if (base_ok) terrain_baseline_heights_[i] = wc::carve(st, terrain_baseline_heights_[i], p);
                     }
             }
+            wc::clear_fall_beds(st, hm.heights, DW, {hm.origin_x, hm.origin_z}, hm.cell);
             if (const char* lc = std::getenv("VIBE_LOG_CUT")) {
                 float x0 = 530.0f, z0 = 40.0f, x1 = 530.0f, z1 = 160.0f;
                 std::sscanf(lc, "%f,%f,%f,%f", &x0, &z0, &x1, &z1);

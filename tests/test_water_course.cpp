@@ -39,6 +39,29 @@ wc::Course make_course() {
 }
 }  // namespace
 
+TEST_CASE("Waterfall cells respect the drawn surface without eroding the banks", "[water]") {
+    const auto c = make_course();
+    constexpr int n = 25;
+    const glm::vec2 origin(42.f, -12.f);
+    std::vector<float> grid(n*n, 60.f);
+    for (int z=0; z<n; ++z) for (int x=0; x<n; ++x) {
+        const auto p = origin + glm::vec2(x,z);
+        const auto water = wc::at(c,p);
+        grid[z*n+x] = wc::carve(c,60.f,p);
+        // Reproduce interpolation through the falling sheet on a shallow bed.
+        if (water.dist < 1.f && std::abs(water.seg-9.f)<.8f) grid[z*n+x] = water.surf-.01f;
+    }
+    const auto before = grid;
+    REQUIRE(wc::clear_fall_beds(c, grid, n, origin, 1.f) > 0);
+    for (int z=0; z<n; ++z) for (int x=0; x<n; ++x) {
+        const auto water = wc::at(c,origin+glm::vec2(x,z));
+        const int i = z*n+x;
+        CHECK(grid[i] <= before[i]);
+        CHECK(grid[i] >= before[i] - .8f);
+        if (!water.on || water.dist > water.half_w) CHECK(grid[i] == before[i]);
+    }
+}
+
 TEST_CASE("the carved stream stays inside its banks", "[water]") {
     const wc::Course c = make_course();
     int checked = 0;

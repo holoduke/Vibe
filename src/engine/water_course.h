@@ -104,6 +104,8 @@ float flow_speed(const At& A);
 
 // The ground height h at wp with the course's channel cut into it (h itself away from it).
 float carve(const Course& c, float h, glm::vec2 wp);
+// Clear the sampled bed below steep drops after carving. Returns the number of adjustments.
+int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, glm::vec2 origin, float cell);
 // The same for the stream, safe to call from inside the ground formula (returns h while the
 // stream itself is being laid out from that formula).
 float carve_stream(float h, glm::vec2 wp, float water_level);

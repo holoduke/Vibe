@@ -305,6 +305,53 @@ float carve(const Course& c, float h, glm::vec2 wp) {
     return glm::mix((std::max)(r, bank_lift(c, A, cap)), h, reach_fade(A.dist));
 }
 
+int clear_fall_beds(const Course& st, std::vector<float>& heights, int stride, glm::vec2 origin, float cell) {
+    if (stride < 2 || heights.size() < size_t(stride) * stride || !(cell > 0.f)) return 0;
+    int adjusted = 0;
+    // The one-metre cells can bridge a nearly vertical drop. Test the
+    // reconstructed bed inside the channel at quarter-cell intervals.
+    // Record only the largest clearance deficit at each corner and
+    // leave the reference heights intact so rendering sees the cut too.
+    for (int k = 1; k < int(st.pts.size()); ++k) {
+        const glm::vec4 f = st.pts[size_t(k)];
+        if (f.w >= 0.f || st.pts[size_t(k-1)].z - f.z < 1.f || !joined(st, k-1)) continue;
+        const int radius = int(std::ceil((std::abs(f.w) + 5.f) / cell));
+        const int x0 = std::max(0, int((f.x - origin.x) / cell) - radius);
+        const int z0 = std::max(0, int((f.y - origin.y) / cell) - radius);
+        const int x1 = std::min(stride-1, x0 + radius*2 + 1);
+        const int z1 = std::min(stride-1, z0 + radius*2 + 1);
+        if (x1 <= x0 || z1 <= z0) continue;
+        const int side = x1-x0+1;
+        std::vector<float> cut(size_t(side) * size_t(z1-z0+1), 0.f);
+        for (int z=z0; z<z1; ++z) for (int x=x0; x<x1; ++x) {
+            const size_t i = size_t(z)*stride+x;
+            float deficit = 0.f;
+            for (int b=1; b<=3; ++b) for (int a=1; a<=3; ++a) {
+                const float u = .25f*a, v = .25f*b;
+                const glm::vec2 p(origin.x+(float(x)+u)*cell, origin.y+(float(z)+v)*cell);
+                const auto water = at(st,p);
+                if (!water.on || water.dist > water.half_w || std::abs(water.seg-float(k)) > 1.05f) continue;
+                const float y = glm::mix(glm::mix(heights[i], heights[i+1], u),
+                                         glm::mix(heights[i+stride], heights[i+stride+1], u), v);
+                deficit = std::max(deficit, y-water.surf+.16f);
+            }
+            if (deficit <= .001f) continue;
+            const size_t c = size_t(z-z0)*side+(x-x0);
+            for (int offset : {0, 1, side, side+1}) cut[c+offset] = std::max(cut[c+offset], deficit);
+        }
+        for (int z=z0; z<=z1; ++z) for (int x=x0; x<=x1; ++x) {
+            const float dy = cut[size_t(z-z0)*side+(x-x0)];
+            if (dy <= 0.f) continue;
+            const glm::vec2 p(origin.x+float(x)*cell, origin.y+float(z)*cell);
+            const auto water = at(st,p);
+            if (!water.on || water.dist > water.half_w) continue;
+            heights[size_t(z)*stride+x] -= std::min(.8f,dy);
+            ++adjusted;
+        }
+    }
+    return adjusted;
+}
+
 // ---- The streams -----------------------------------------------------------------------------
 // Their guide lines are the level's data: assets/world/home.streams (the first, from the hillside east
 // of the castle, and the small rivers that came after it - the file says where and why). Each is laid
