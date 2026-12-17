@@ -964,14 +964,16 @@
         // Reservoir writeback for next frame's temporal combine. Stores
         // the pre-spatial-merge radiance so the spatial blur stays a
         // per-frame display effect, not a temporally-compounding one.
-        Reservoir cur;
-        cur.sample_dir = N;
-        cur.radiance   = blended;
-        cur.W          = 1.0;
-        cur.w_sum      = float(M_new);
-        cur.M          = M_new;
-        cur.pad        = floatBitsToUint(cam_dist);  // depth disoccl. key
-        u_reservoir_cur.r[resCur + idx] = cur;
+        if (scene.restir_params.x > 0.5) {
+            Reservoir cur;
+            cur.sample_dir = N;
+            cur.radiance   = blended;
+            cur.W          = 1.0;
+            cur.w_sum      = float(M_new);
+            cur.M          = M_new;
+            cur.pad        = floatBitsToUint(cam_dist);
+            u_reservoir_cur.r[resCur + idx] = cur;
+        }
     }
 
     // --- AO --- (also stratified to spread samples cleanly)

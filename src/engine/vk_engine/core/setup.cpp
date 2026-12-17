@@ -287,11 +287,21 @@ void VulkanEngine::init_vulkan() {
             // pipeline/primitive paths the engine doesn't drive.
             vrs_feat.pipelineFragmentShadingRate  = VK_FALSE;
             vrs_feat.primitiveFragmentShadingRate = VK_FALSE;
-            vkb_phys.enable_extension_if_present(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
-            vrs_supported_ = true;
-            log::infof("VRS with shader depth writes: %s (the raymarched terrain writes its depth)", vrs_props.fragmentShadingRateWithShaderDepthStencilWrites ? "yes" : "no - forced to 1x1 there");
-            log::infof("VRS supported — tile %ux%u",
-                       vrs_texel_size_.width, vrs_texel_size_.height);
+            // The ground shaders export depth. A device forcing them to
+            // 1x1 would pay for the rate pass without reducing any shading.
+            VkFormatProperties format{};
+            vkGetPhysicalDeviceFormatProperties(physical_device_, VK_FORMAT_R8_UINT, &format);
+            constexpr VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+                VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR;
+            vrs_supported_ = vrs_props.fragmentShadingRateWithShaderDepthStencilWrites &&
+                             (format.optimalTilingFeatures & needed) == needed;
+            if (vrs_supported_) {
+                vkb_phys.enable_extension_if_present(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+                log::infof("VRS supported with depth writes, tile %ux%u",
+                           vrs_texel_size_.width, vrs_texel_size_.height);
+            } else {
+                log::info("Terrain VRS disabled, missing depth-write or R8 rate attachment support");
+            }
         } else {
             log::info("VRS extension present but attachmentFragmentShadingRate "
                       "feature not exposed — disabling");
@@ -740,7 +750,9 @@ void VulkanEngine::destroy_depth_image() {
     depth_copy_view_ = VK_NULL_HANDLE;
     depth_copy_image_ = VK_NULL_HANDLE;
     depth_copy_alloc_ = nullptr;
-    depth_copy_layout_valid_ = false;
+    depth_copy_layout_valid_ = world_depth_readable_ = false;
+    veg_hiz_src_view_ = VK_NULL_HANDLE;
+    veg_hiz_t_src_ = VK_NULL_HANDLE;
     plants_first::StopDepth& sd = plants_first::stop_depth();
     if (sd.view) vkDestroyImageView(device_, sd.view, nullptr);
     if (sd.image) vmaDestroyImage(allocator_, sd.image, static_cast<VmaAllocation>(sd.alloc));
@@ -829,10 +841,7 @@ void VulkanEngine::recreate_swapchain() {
     if (bloom_->image) recreate_bloom_targets();
     // LR raymarch targets are sized at render_extent_ × scale; rebuild
     // them too so the upscale compose continues to read valid storage.
-    if (shadow_lr_image_) {
-        destroy_shadow_lr();
-        init_shadow_lr();
-    }
+    if (shadow_lr_image_) recreate_shadow_lr();  // also refresh sampled view 18
     if (svgf_->history_image[0]) {
         recreate_svgf_targets();
     }
@@ -840,7 +849,7 @@ void VulkanEngine::recreate_swapchain() {
         destroy_terrain_raymarch_lowres();
         init_terrain_raymarch_lowres();
     }
-    // VRS attachment is sized in LR-tile units — depends on tr_->lr_extent.
+    // The rate image covers the whole native render extent.
     if (vrs_supported_) recreate_vrs_attachment();
     // FSR2 bakes maxRenderSize/displaySize into its internal allocations,
     // so any swapchain change requires a context recreate. No-op when the
@@ -939,16 +948,58 @@ void VulkanEngine::init_gpu_query_pool() {
     // gpu_query_recorded_mask_ blocks any read before the first
     // write, so no host reset is needed at all.
     gpu_query_recorded_mask_ = 0;
+    const char* verbose = std::getenv("VIBE_PROF_DETAIL");
+    prof_detail_ = verbose && std::atoi(verbose) != 0;
+    if (prof_detail_) {
+        uint32_t n = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &n, nullptr);
+        std::vector<VkQueueFamilyProperties> families(n);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical_device_, &n, families.data());
+        compute_timestamp_bits_ = families.at(compute_queue_family_).timestampValidBits;
+        qpci.queryCount = kComputeMarkCount * kFrameOverlap;
+        if (!compute_timestamp_bits_ || vkCreateQueryPool(device_, &qpci, nullptr, &compute_prof_pool_) != VK_SUCCESS) {
+            compute_prof_pool_ = VK_NULL_HANDLE;
+            log::warn("[gpu-compute] queue timestamps unavailable");
+        }
+    }
     log::infof("[gpu-watchdog] query pool created (%u queries, %.1f ns/tick)",
                kQueriesPerFrame * kFrameOverlap, gpu_timestamp_period_ns_);
 }
 
+void VulkanEngine::compute_mark(VkCommandBuffer cmd, ComputeMark phase) {
+    if (!compute_prof_pool_) return;
+    const uint32_t slot = frame_number_ % kFrameOverlap;
+    auto& p = compute_prof_[slot];
+    if (phase == kComputeStart) {
+        p = {};
+        vkCmdResetQueryPool(cmd, compute_prof_pool_, slot * kComputeMarkCount, kComputeMarkCount);
+    }
+    if (p.count >= kComputeMarkCount) return;
+    p.marks[p.count] = phase;
+    vkCmdWriteTimestamp(cmd, phase == kComputeStart ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT : VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                        compute_prof_pool_, slot * kComputeMarkCount + p.count++);
+}
+
+void VulkanEngine::compute_read_slot(uint32_t slot) {
+    if (!compute_prof_pool_) return;
+    auto& p = compute_prof_[slot];
+    if (!p.valid) return;
+    p.valid = false; // an acquire retry must not feed the same frame twice
+    uint64_t ts[kComputeMarkCount]{};
+    if (p.count && vkGetQueryPoolResults(device_, compute_prof_pool_, slot * kComputeMarkCount, p.count,
+            sizeof(ts), ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    float ms[kComputeMarkCount]{};
+    for (uint32_t i = 1; i < p.count; ++i) {
+        const auto ticks = render::timestamp_delta(ts[i-1], ts[i], compute_timestamp_bits_);
+        ms[p.marks[i]] = float(double(ticks) * double(gpu_timestamp_period_ns_) * 1e-6);
+        ms[kComputeStart] += ms[p.marks[i]];
+    }
+    for (uint32_t i = 0; i < kComputeMarkCount; ++i)
+        compute_ms_[i] = compute_profile_ready_ ? 0.9f * compute_ms_[i] + 0.1f * ms[i] : ms[i];
+    compute_profile_ready_ = true;
+}
+
 void VulkanEngine::prof_begin_frame(VkCommandBuffer cmd, uint32_t slot) {
-    // Additional bottom-of-pipe timestamps can affect overlap. Keep the
-    // normal pass boundaries intact outside instrumented captures.
-    static const char* verbose = std::getenv("VIBE_PROF_DETAIL");  // VIBE_PROF_DETAIL=1 splits the GPU timings for uploads, sun, visibility and vegetation
-    static const bool detail = verbose && std::atoi(verbose) != 0;
-    prof_detail_ = detail;
     if (!prof_pool_) {
         VkQueryPoolCreateInfo qpci{
             .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -982,6 +1033,7 @@ void VulkanEngine::prof_mark(VkCommandBuffer cmd, const char* name) {
 
 void VulkanEngine::prof_read_slot(uint32_t slot) {
     slot &= 1u;
+    compute_read_slot(slot);
     prims::read(device_, slot);
     if (!prof_pool_ || !prof_valid_[slot] || prof_count_[slot] < 2) return;
     uint64_t ts[kProfMaxMarks] = {};
@@ -1049,11 +1101,18 @@ void VulkanEngine::prof_log() {
     std::snprintf(buf, sizeof(buf), " | sum=%.2f", total);
     s += buf;
     log::info(s.c_str());
+    if (compute_profile_ready_)
+        log::infof("gpu-compute queue=%s face=%.4f groups=%.4f skin=%.4f blas=%.4f tlas=%.4f span=%.4f",
+                   compute_queue_distinct_ ? "async" : "shared", compute_ms_[kComputeFace], compute_ms_[kComputeGroups],
+                   compute_ms_[kComputeSkin], compute_ms_[kComputeBodies], compute_ms_[kComputeScene], compute_ms_[kComputeStart]);
     prims::log_line();
 }
 
 void VulkanEngine::destroy_gpu_query_pool() {
     prims::destroy(device_);
+    if (compute_prof_pool_) vkDestroyQueryPool(device_, compute_prof_pool_, nullptr);
+    compute_prof_pool_ = VK_NULL_HANDLE;
+    compute_profile_ready_ = false;
     if (prof_pool_) {
         vkDestroyQueryPool(device_, prof_pool_, nullptr);
         prof_pool_ = VK_NULL_HANDLE;

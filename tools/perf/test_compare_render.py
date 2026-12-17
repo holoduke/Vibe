@@ -31,6 +31,15 @@ class CompareRenderTests(unittest.TestCase):
                 + f"gpu-passes veg=2.00 | sum={gpu}\n" * 10
                 + f"[frame-percentiles] count 600, p50 13.00 ms, p99 {p99} ms\nmax_frames reached\n")
 
+    def test_compute_span_is_independent_of_graphics(self):
+        text = self.log("summer")
+        text += "gpu-compute queue=async face=0.1 groups=0.2 skin=0.4 blas=0.8 tlas=0.3 span=1.8\n" * 10
+        text += "[screenshot] saved x\ngpu-compute queue=async span=100\n" * 10
+        times = capture.summary(text, "summer")
+        self.assertEqual(times["sum"], 10)
+        self.assertEqual(times["compute_span"], 1.8)
+        self.assertEqual(times["compute_blas"], .8)
+
     def make_run(self, folder, motion="hold", timings=True, **kwargs):
         config = dict(exe=str(folder / "game"), frames=1500, motion=motion, size="320x200", scale=1,
                       backend="taau", timings=timings, views=["gate"], overrides={})
@@ -201,6 +210,12 @@ class CompareRenderTests(unittest.TestCase):
         for count, stride in [(1, 2), (0, 1), (65, 1), (3, 0), (3, 600), (2.5, 1)]:
             with self.assertRaises(ValueError):
                 capture.validate_sequence(1500, count, stride)
+
+    def test_filter_and_sync_overrides_are_saved(self):
+        flags = {"VIBE_SYNC_STRICT": "1", "VIBE_LAMP_DN": "0", "VIBE_REFL_DN": "0",
+                 "VIBE_LITE_TERRAIN": "1"}
+        with patch.dict(capture.os.environ, flags, clear=True):
+            self.assertTrue(flags.items() <= capture.overrides().items())
 
     def test_animation_clock_and_culling_overrides(self):
         with patch.dict(capture.os.environ, {"VIBE_LOG_PART_CULL": "1"}, clear=True):

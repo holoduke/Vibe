@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = """taa.frag taau.frag svgf_atrous.frag deferred_lighting.frag compose.frag terrain_rm_resolve.frag
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
-lamp_shadow_dn.comp svgf_moments.frag mblur.comp mblur_tile.comp clouds.comp bloom_down.frag bloom_up.frag
+lamp_shadow_dn.comp refl_dn.comp svgf_moments.frag mblur.comp mblur_tile.comp clouds.comp bloom_down.frag bloom_up.frag
 dof_pre.comp dof_gather.comp dof_comb.comp light_vis_tiles.comp light_vis.comp light_vis_join.comp light_vis_pick.comp
 rr_guides.comp ltm_lum.comp ssdm_ground.frag mesh_part_cull.comp weather_shelter.comp veg.vert veg_cull.comp tree_shadow.comp cube_skin.vert face_morph.comp""".split()
 
@@ -56,7 +56,8 @@ def check_bloom():
 
 
 def check_bindings(src, output):
-    if src not in ('svgf_moments.frag', 'svgf_atrous.frag', 'cube.frag', 'deferred_lighting.frag'):
+    if src not in ('svgf_moments.frag', 'svgf_atrous.frag', 'cube.frag', 'deferred_lighting.frag',
+                   'lamp_shadow_dn.comp', 'refl_dn.comp'):
         return
     asm = subprocess.check_output(['spirv-dis', output], text=True)
     sets = dict(re.findall(r'OpDecorate (\S+) DescriptorSet (\d+)', asm))
@@ -73,8 +74,15 @@ def check_bindings(src, output):
     elif src == 'cube.frag':
         assert not {19, 22, 23}.intersection(bindings), bindings
     else:
-        assert 8 not in bindings, bindings
-        assert {39, 40}.issubset(bindings), bindings  # saved visibility keys used by moving-camera GI
+        # The lighting draw and its indirect filters must agree on the
+        # storage buffer for tile lists (8) and the motion texture (11).
+        assert bindings.count(8) == 1 and bindings.count(11) == 1, (src, bindings)
+        var = next(var for var, n in re.findall(r'OpDecorate (\S+) Binding (\d+)', asm)
+                   if sets.get(var) == '0' and n == '8')
+        assert re.search(re.escape(var) + r' = OpVariable \S+ StorageBuffer', asm), src
+        if src == 'deferred_lighting.frag':
+            assert {39, 40}.issubset(bindings), bindings  # saved visibility keys for moving-camera GI
+            assert 'OpAtomicOr' in asm and 'OpAtomicIAdd' in asm, src
 
 
 def check_shadow_filter():

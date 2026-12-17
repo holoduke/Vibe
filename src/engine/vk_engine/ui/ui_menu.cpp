@@ -737,12 +737,10 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             ImGui::SetTooltip("Re-bakes the precomputed ground shadow and ambient-occlusion maps\n"
                               "and the terrain ray-tracing geometry. Live shadows update every frame anyway.");
         ImGui::Checkbox("enabled", &rt_.shadow_enabled);
-        ImGui::Checkbox("half-rate shadow pass (perf)",
-                        &rt_.half_rate_shadows);
-        ImGui::TextDisabled(
-            "Trace the PCSS sun shadow at half res + bilateral\n"
-            "upsample instead of per-pixel. Big perf win; OFF =\n"
-            "the proven inline path.");
+        ImGui::BeginDisabled(deferred_pass_ready());
+        ImGui::Checkbox("Half-resolution sun shadows (forward rendering)", &rt_.half_rate_shadows);
+        ImGui::EndDisabled();
+        if (deferred_pass_ready()) ImGui::TextDisabled("Deferred lighting traces its own shadows.");
         ImGui::SliderInt("samples", &rt_.shadow_samples, 1, 128);
         ImGui::SliderFloat("near samples multiplier", &rt_.shadow_near_mult, 1.0f, 8.0f, "%.2fx");
         ImGui::SliderFloat("softness", &rt_.shadow_softness, 0.0f, 0.15f);
@@ -872,11 +870,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
 
         ImGui::SeparatorText("Path-traced GI (multi-bounce)");
         ImGui::SliderInt("GI samples (0=off)", &rt_.gi_samples, 0, 128);
-        // ReSTIR-lite (session 1 of multi-session plan — see
-        // docs/restir_plan.md). Toggle quarters gi_samples at runtime;
-        // the existing TAA + spatial filter smooths the noise. Sessions
-        // 2+ replace the / 4 hack with proper reservoir reuse.
-        ImGui::Checkbox("ReSTIR-lite (samples / 4, lean on TAA)",
+        ImGui::Checkbox("Temporal GI (quarter samples, forward ReSTIR-lite)",
                           &rt_.gi_restir_enabled);
         ImGui::SliderInt("GI bounces", &rt_.gi_bounces, 1, 5);
         ImGui::SliderInt("GI shadow bounces (sun shadow on bounce hits)",
@@ -1119,13 +1113,13 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
             if (std::abs(rt_.terrain_raymarch_scale - tr_scale_values[i]) < 0.02f) {
                 tr_scale_idx = i; break;
             }
-        if (ImGui::Combo("Raymarch render scale", &tr_scale_idx,
+        if (ImGui::Combo(terrain_patches_on() ? "Ground shading scale" : "Raymarch render scale", &tr_scale_idx,
                           tr_scale_labels, 5)) {
             rt_.terrain_raymarch_scale = tr_scale_values[tr_scale_idx];
             recreate_terrain_raymarch_lowres();
         }
-        ImGui::SliderFloat("Raymarch sharpen", &rt_.terrain_raymarch_sharpen,
-                           0.0f, 1.0f, "%.2f");
+        if (!terrain_patches_on())
+            ImGui::SliderFloat("Raymarch sharpen", &rt_.terrain_raymarch_sharpen, 0.0f, 1.0f, "%.2f");
         ImGui::Checkbox("Relaxation cone-stepping (Phase 6)",
                          &rt_.terrain_raymarch_relaxation);
         ImGui::SeparatorText("Speed (same picture, less work)");
@@ -1146,15 +1140,21 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::SeparatorText("Strategies to try");
         ImGui::Checkbox("Start each pixel at the low-resolution hit (needs the march first)", &rt_.terrain_rm_start_at_hit);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The low-resolution march goes on to the ground itself; where its blocks agree,\na pixel starts just short of that and has only the last steps to do.\nSame picture; the low-resolution pass costs more, the main pass less.");
-        ImGui::Checkbox("Let the upscaler rebuild the low-resolution ground (Raymarch scale below 100 %)", &rt_.terrain_rm_lr_full_jitter);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The low-resolution ground is sampled at a different place in each of its pixels every frame,\nso DLSS / FSR / TAA average its blocks away instead of seeing the same ones each frame.\nNot used together with the temporal reconstruction below.");
-        if (ImGui::Checkbox("Temporal reconstruction (with Raymarch scale below 100 %)", &rt_.terrain_rm_temporal))
-            recreate_terrain_raymarch_lowres();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The low-resolution terrain is moved inside its own pixel from frame to frame\nand the frames are put together in a picture of the ground that is kept:\nnear the detail of full resolution when the view is still or moves slowly\n(16 frames at 50 %%), the plain enlargement where the light changes quickly.");
-        ImGui::TextDisabled("Full resolution: scale 100 %%.  Low resolution, sharpened: scale below 100 %%.");
+        if (terrain_patches_on()) {
+            ImGui::Checkbox("Vary ground samples with DLSS or FSR", &rt_.terrain_rm_temporal);
+            ImGui::TextDisabled("Ground shading can use fewer samples. Depth and water stay at render resolution.");
+        } else {
+            ImGui::Checkbox("Vary raymarch samples for the upscaler", &rt_.terrain_rm_lr_full_jitter);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Applies below 100 %% scale when temporal reconstruction is off.");
+            if (ImGui::Checkbox("Temporal reconstruction below 100 % scale", &rt_.terrain_rm_temporal))
+                recreate_terrain_raymarch_lowres();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Combine ground detail across frames and reject history when lighting changes.");
+        }
         {
             const char* vrs_labels[] = { "Every pixel", "Near ground 2x2 while moving fast", "Near ground 2x2: 8 m always, further at speed" };
-            if (ImGui::Combo("Ground shading rate", &rt_.terrain_vrs, vrs_labels, 3)) recreate_vrs_attachment();
+            ImGui::BeginDisabled(!vrs_supported_);
+            ImGui::Combo("Ground shading rate", &rt_.terrain_vrs, vrs_labels, 3);
+            ImGui::EndDisabled();
         }
         ImGui::Checkbox("Texture streaming (levels by distance)", &rt_.tex_stream);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Textures keep only the mip levels the nearest thing drawn with them needs;\nsharper levels are read in the background as you come closer.\nOff: every texture whole, all the time.");

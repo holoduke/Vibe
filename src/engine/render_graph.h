@@ -20,15 +20,33 @@ struct Graph {
         outputs |= p.writes;
         passes[count++] = p;
     }
-    template<class Emit>
-    void record(Mask available, Emit emit) const {
+    // Walk backward from requested output resources before emitting work.
+    // Unused branches (and their transitive producers) never record commands.
+    // A logical version is published once at its first reader. The callback
+    // must cover all destination stages for that version. A subsequent write
+    // to the same physical storage must produce a new logical version.
+    template<class Publish, class Emit>
+    void record_for(Mask available, Mask requested, Publish publish, Emit emit) const {
         if (available & outputs) throw std::logic_error("render output also imported");
-        Mask pending = outputs;
+        Mask needed = requested;
         for (size_t n = 0; n < count; ++n) {
+            Mask prev = needed;
+            for (size_t i = 0; i < count; ++i)
+                if (passes[i].writes & needed) needed |= passes[i].reads;
+            if (needed == prev) break;
+        }
+        if (needed & ~(outputs | available)) throw std::logic_error("missing render input");
+        Mask pending = outputs & needed;
+        Mask published = available;
+        while (pending) {
             bool found = false;
             for (size_t i = 0; i < count; ++i) {
                 const Pass& p = passes[i];
                 if (!(pending & p.writes) || (p.reads & ~available)) continue;
+                if (const Mask first_reads = p.reads & ~published) {
+                    publish(first_reads);
+                    published |= first_reads;
+                }
                 emit(p);
                 available |= p.writes;
                 pending &= ~p.writes;
@@ -37,6 +55,14 @@ struct Graph {
             }
             if (!found) throw std::logic_error("missing render input or dependency cycle");
         }
+    }
+    template<class Emit>
+    void record_for(Mask available, Mask requested, Emit emit) const {
+        record_for(available, requested, [](Mask){}, emit);
+    }
+    template<class Emit>
+    void record(Mask available, Emit emit) const {
+        record_for(available, outputs, emit);
     }
 };
 }

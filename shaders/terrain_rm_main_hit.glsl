@@ -2,7 +2,7 @@
     // THE GROUND PASS AND THE WATER PASS (vk_engine/terrain_water_pass.cpp): the hit pass before them
     // (VIBE_HIT) found this pixel's surface and left it at binding 64. Everything the shading takes
     // from the search is rebuilt from it here, with the same expressions the search used.
-    vec4  wrec = imageLoad(u_water_hit, ivec2(gl_FragCoord.xy));
+    vec4  wrec = imageLoad(u_water_hit, hit_pixel);
 #ifdef VIBE_GROUND
 #ifdef RM_QUAD_SHARE
     {
@@ -100,7 +100,8 @@
         // [forest3 2026-12-06] A small plant in front (the stop depth is nearer than the pre-pass): the ground is
         // looked for no further than the plant - 0.3 % and 4 cm past it, not the objects' 2 % and 30 cm (ground
         // is always that near behind a blade of grass; a plant has no base the relief could rise through).
-        float zstop = texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r;
+        float zstop = (int(pc.grass_params.w) & 4) != 0
+                    ? texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r : zpre;
         if (dz_std(zstop) < dz_std(zpre)) {
             float t_plant = length(rm_relative_from_depth(zstop)) * 1.003 + 0.04;
             if ((t_water_plane < 0.0 || t_plant < t_water_plane) && (!obj_stop || t_plant < t_stop)) { t_stop = t_plant; obj_stop = true; }

@@ -61,38 +61,28 @@ void free_pictures(VmaAllocator al) {
     free_image(al, g.aux); free_image(al, g.hist[0]); free_image(al, g.hist[1]);
     g.ext = { 0, 0 };
 }
-void clear(VkCommandBuffer cb, const Img& im, bool first) {
-    VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    if (first) vkinit::transition_image(cb, im.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-    VkClearColorValue z{};
-    vkCmdClearColorImage(cb, im.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &r);
+void initialize(VkCommandBuffer cb, const Img& im) {
+    vkinit::transition_image(cb, im.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
 }
-void barrier(VkCommandBuffer cmd, VkPipelineStageFlags src, VkAccessFlags sa, VkPipelineStageFlags dst, VkAccessFlags da) {
-    VkMemoryBarrier mb{};
-    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    mb.srcAccessMask = sa; mb.dstAccessMask = da;
-    vkCmdPipelineBarrier(cmd, src, dst, 0, 1, &mb, 0, nullptr, 0, nullptr);
-}
-
 } // namespace
 
 bool refl_dn_active() { return want() && g.pipe && g.aux.view && g.hist[1].view; }
 
-bool refl_dn_stale(VkExtent2D ext) {
+bool refl_dn_stale(VkExtent2D ext, bool enabled) {
     if (!g.dummy.view) return true;
-    if (!want()) return false;
+    if (!enabled || !want()) return g.aux.image != VK_NULL_HANDLE;
     return !g.pipe || g.ext.width != ext.width || g.ext.height != ext.height;
 }
 
 void refl_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipelineCache cache,
-                     VkPipelineLayout layout, VkExtent2D ext) {
+                     VkPipelineLayout layout, VkExtent2D ext, bool enabled) {
     g.dev = dev;
     if (!g.dummy.view) {
         make_image(al, { 8, 8 }, g.dummy_u, VK_FORMAT_R32G32B32A32_UINT);
         make_image(al, { 8, 8 }, g.dummy, VK_FORMAT_R32G32B32A32_UINT);
-        clear(cb, g.dummy_u, true); clear(cb, g.dummy, true);
+        initialize(cb, g.dummy_u); initialize(cb, g.dummy);
     }
-    if (!want()) return;
+    if (!enabled || !want()) { free_pictures(al); return; }
     if (!g.pipe) {
         VkShaderModule m = vkpipe::load_shader_module(dev, std::string(VIBE_SHADER_DIR) + "/refl_dn.comp.spv");
         if (m) {
@@ -118,7 +108,7 @@ void refl_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipeli
         log::info("[refl-dn] no memory for the glossy reflection filter: none");
         return;
     }
-    clear(cb, g.aux, true); clear(cb, g.hist[0], true); clear(cb, g.hist[1], true);
+    initialize(cb, g.aux); initialize(cb, g.hist[0]); initialize(cb, g.hist[1]);
     g.ext = ext;
     log::infof("[refl-dn] the glossy reflection filter, %ux%u", ext.width, ext.height);
 }
@@ -130,22 +120,11 @@ void refl_dn_bindings(VkImageView views[3]) {
     views[2] = on ? g.hist[1].view : g.dummy.view;
 }
 
-void refl_dn_begin(VkCommandBuffer cmd, bool rr) {
-    if (!refl_dn_active() || rr) return;
-    // (last frame's filter read the record: done before it is cleared; the clear done before the lighting pass writes)
-    barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, 0);
-    clear(cmd, g.aux, false);
-    barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
-}
-
-bool refl_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, VkExtent2D ext, bool rr) {
-    if (!refl_dn_active() || rr || g.ext.width != ext.width || g.ext.height != ext.height) return false;
-    barrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+bool refl_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, VkExtent2D ext, VkBuffer tiles) {
+    if (!refl_dn_active() || g.ext.width != ext.width || g.ext.height != ext.height) return false;
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipe);
-    vkCmdDispatch(cmd, (ext.width + 7) / 8, (ext.height + 7) / 8, 1);
+    vkCmdDispatchIndirect(cmd, tiles, 16);
     return true;
 }
 

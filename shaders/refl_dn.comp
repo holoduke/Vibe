@@ -20,6 +20,7 @@
 #include "depth_conv.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 #include "scene_ubo.glsl"
+#include "filter_tiles.glsl"
 layout(set = 0, binding = 3) uniform sampler2D u_gbuffer1;
 layout(set = 0, binding = 4) uniform sampler2D u_depth;
 layout(push_constant) uniform PC {
@@ -37,7 +38,7 @@ const vec3 kY = vec3(0.2126, 0.7152, 0.0722);
 
 #include "octa_normal.glsl"
 
-// A pixel's record of this frame (cleared to 0 before the lighting pass: k = 0 is "none").
+// The current pixel mask excludes stale records without a full-image clear.
 bool rf_load(ivec2 p, out vec3 raw, out float r, out vec3 k) {
     uvec4 q = imageLoad(u_rf_aux, p);
     vec2 a = unpackHalf2x16(q.x), b = unpackHalf2x16(q.y), c = unpackHalf2x16(q.z), d = unpackHalf2x16(q.w);
@@ -55,12 +56,17 @@ uvec4 rf_hist_load(ivec2 p, bool odd) { return odd ? imageLoad(u_rf_h0, p) : ima
 void  rf_hist_store(ivec2 p, bool odd, uvec4 h) { if (odd) imageStore(u_rf_h1, p, h); else imageStore(u_rf_h0, p, h); }
 
 void main() {
-    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 px = ft_pixel(1u);
     ivec2 size = ivec2(scene.viewport.xy + 0.5);
     if (px.x >= size.x || px.y >= size.y) return;
     bool odd = (scene.rt_flags.w & 1) != 0;
     vec3 raw0, k0; float r0;
-    if (!rf_load(px, raw0, r0, k0)) { rf_hist_store(px, odd, uvec4(0u)); return; }
+    if (!ft_valid(px, 1u, false)) return;
+    if (!rf_load(px, raw0, r0, k0)) {
+        // Half packing can round a marked contribution below the cutoff.
+        rf_hist_store(px, odd, uvec4(0));
+        return;
+    }
     vec3  P = rf_world(px);
     vec3  N = octa_decode(texelFetch(u_gbuffer1, px, 0).xy);
     float vd = (scene.lp_vp * vec4(P, 1.0)).w;
@@ -68,17 +74,21 @@ void main() {
     // last frame's at this point (bilinear over the taps that saw the same surface)
     vec4 h = vec4(0.0);
     vec4 pclip = pc.prev_vp * vec4(P, 1.0);
-    if (pclip.w > 1e-3) {
-        vec2 sp = ((pclip.xy / pclip.w) * 0.5 + 0.5) * scene.viewport.xy - 0.5;
+    float expected;
+    bool moving;
+    vec2 previous = ft_previous(px, pclip, vd, expected, moving);
+    if (ft.history != 0u && expected > 1e-3 && all(greaterThanEqual(previous, vec2(0))) && all(lessThan(previous, vec2(1)))) {
+        vec2 sp = previous * scene.viewport.xy - 0.5;
         ivec2 b = ivec2(floor(sp)); vec2 f = sp - vec2(b);
         float hw = 0.0;
         for (int i = 0; i < 4; ++i) {
             ivec2 q = b + ivec2(i & 1, i >> 1);
             if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+            if (!ft_valid(q, 1u, true)) continue;
             uvec4 t = rf_hist_load(q, odd);
             vec2 t0 = unpackHalf2x16(t.x), t1 = unpackHalf2x16(t.y);
             float tvd = uintBitsToFloat(t.z);
-            if (t1.y < 0.5 || abs(tvd - pclip.w) > 0.03 * pclip.w + 0.02) continue;
+            if (t1.y < 0.5 || abs(tvd - expected) > 0.03 * expected + 0.02) continue;
             float w = ((i & 1) != 0 ? f.x : 1.0 - f.x) * ((i >> 1) != 0 ? f.y : 1.0 - f.y) + 1e-4;
             h += vec4(t0, t1) * w; hw += w;
         }
@@ -95,7 +105,7 @@ void main() {
         ivec2 q = px + ivec2(dx, dy) * stp;
         if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
         vec3 raw, k; float r;
-        if (!rf_load(q, raw, r, k)) continue;
+        if (!ft_valid(q, 1u, false) || !rf_load(q, raw, r, k)) continue;
         float w = (dx == 0 ? 1.0 : 0.5) * (dy == 0 ? 1.0 : 0.5);
         if (dx != 0 || dy != 0) {
             if (abs(dot(N, rf_world(q) - P)) > tol) continue;
@@ -113,7 +123,7 @@ void main() {
 
     // over time: more frames the rougher (a near mirror changes with every step of the eye)
     float nmax = mix(2.0, 15.0, smoothstep(0.08, 0.35, r0));
-    float n = min(h.w, nmax);
+    float n = min(h.w, moving ? min(3.0, nmax) : nmax);
     vec3  hc = clamp(h.rgb, max(m1 - 1.25 * sig, vec3(0.0)), m1 + 1.25 * sig);
     if (n > 0.0 && dot(abs(hc - h.rgb), kY) > 0.25 * dot(sig, kY) + 1e-4) n = min(n, 3.0);      // (the history went past the neighbourhood: a short one)
     vec3  outc = mix(hc, sp_mean, 1.0 / (n + 1.0));

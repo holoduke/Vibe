@@ -37,10 +37,14 @@ const std::vector<VulkanEngine::GfxRow>& VulkanEngine::gfx_rows() {
         // ---- resolution ----
         { "resolution", "Render resolution", "The share of the screen's pixels that is really drawn; the upscaler makes the rest.\nEverything costs by the pixel: Ultra is about a fifth slower than High, Insane about half.\nLow to High are the same: the least the upscaler takes (half the screen each way).",
           [](E& e, int l) { e.rt_.render_scale = pick(l, 0.50f, 0.50f, 0.50f, 0.59f, 0.72f); e.gfx_scale_changed_ = true; } },
-        { "terrain_resolution", "Terrain resolution", "The ground is the costliest thing in the picture. It can be drawn with fewer pixels than the rest and enlarged:\nlow and medium at half size each way, high at three quarters, ultra and insane at full size.",
+        { "terrain_resolution", "Terrain resolution", "Controls ground shading. With patches, depth, water and uncovered edges stay at full resolution. Low and medium use half size, high three quarters, ultra and insane full size.",
           [](E& e, int l) { const float s = pick(l, 0.5f, 0.5f, 0.75f, 1.0f, 1.0f);
-                            if (std::abs(e.rt_.terrain_raymarch_scale - s) > 1e-3f) { e.rt_.terrain_raymarch_scale = s; e.gfx_terrain_scale_changed_ = true; }
-                            e.rt_.terrain_rm_temporal = l == 1 || l == 2; } },
+                            const bool temporal = l == 1 || l == 2;
+                            if (std::abs(e.rt_.terrain_raymarch_scale - s) > 1e-3f ||
+                                (!e.terrain_patches_on() && e.rt_.terrain_rm_temporal != temporal))
+                                e.gfx_terrain_scale_changed_ = true;
+                            e.rt_.terrain_raymarch_scale = s;
+                            e.rt_.terrain_rm_temporal = temporal; } },
         // ---- the ground ----
         { "terrain_steps", "Terrain precision", "How finely the ground's shape is traced (steps along each ray, and their length).\nLower: faster, with small errors on ridges and far slopes.",
           [](E& e, int l) { e.rt_.terrain_raymarch_max_steps = pick(l, 110, 150, 200, 260, 320); e.rt_.terrain_raymarch_step_factor = pick(l, 0.75f, 0.65f, 0.55f, 0.45f, 0.38f); } },
@@ -559,7 +563,8 @@ void VulkanEngine::prof_sweep_tick() {
     R next = base;
     ex[cur].set(next);
     const bool rs = std::abs(next.render_scale - rt_.render_scale) > 1e-3f;
-    const bool ts = std::abs(next.terrain_raymarch_scale - rt_.terrain_raymarch_scale) > 1e-3f;
+    const bool ts = std::abs(next.terrain_raymarch_scale - rt_.terrain_raymarch_scale) > 1e-3f ||
+                    (!terrain_patches_on() && next.terrain_rm_temporal != rt_.terrain_rm_temporal);
     rt_ = next;
     prof_rm_skip_ = ex[cur].skip;
     if (rs) apply_render_scale();

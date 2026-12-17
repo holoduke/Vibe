@@ -2,8 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
 
-// The ground's shading rate, worked out from the picture itself (frame.cpp, after the terrain's
-// low-resolution march): one texel of the rate image per tile of pixels (8 x 8 or 16 x 16, the
+// The ground's shading rate, worked out after the native hit pass in frame.cpp.
+// One texel of the rate image per tile of pixels (8 x 8 or 16 x 16, the
 // device's choice), written every frame.
 //
 // A tile is shaded once per 2 x 2 pixels where ALL the ground in it is near the camera, and at
@@ -16,9 +16,8 @@
 // The distance "near" ends at grows with the camera's speed (pc.color.z): ground that crosses
 // the screen quickly is not seen sharply.
 //
-// The distances come from the march's picture (binding 34: one distance per block of pixels).
-// It used to be a fixed pattern - coarse toward the screen's edges whatever was there, which
-// put the steps on far mountains at the sides of the view.
+// Read native hits directly. Patch terrain does not need a march prepass
+// just for shading rate. Sky, water and occluders keep the whole tile fine.
 
 layout(location = 0) out uint outRate;
 
@@ -34,28 +33,26 @@ layout(push_constant) uniform PC {
     vec4 grass_params;
 } pc;
 
-layout(set = 0, binding = 34) uniform sampler2D u_march_lo;
-
+layout(set = 0, binding = 64, rgba32f) uniform readonly image2D u_hits;
 void main() {
-    vec2  tile = pc.color.xy;
-    float dv   = max(scene.rm_perf.march_div, 1.0);                 // the march's block size in pixels
-    ivec2 msz  = textureSize(u_march_lo, 0);
-    vec2  p0   = floor(gl_FragCoord.xy) * tile / dv;        // this tile's corner, in the march's texels
-    // (with a border of one block: a tile beside an outline stays at full rate too)
-    ivec2 a = max(ivec2(floor(p0)) - 1, ivec2(0));
-    ivec2 b = min(ivec2(ceil(p0 + tile / dv)), msz - 1);
+    vec2 stepPx = pc.color.xy * scene.viewport.xy / pc.emissive.xy;
+    vec2 start = floor(gl_FragCoord.xy) * stepPx;
+    ivec2 a = max(ivec2(floor(start)) - 1, ivec2(0));
+    ivec2 b = min(ivec2(ceil(start + stepPx)), ivec2(scene.viewport.xy) - 1);
+    if (any(greaterThan(a, b))) { outRate = 0u; return; }
     float tmin = 1e9, tmax = 0.0;
-    bool  unknown = false;
     for (int y = a.y; y <= b.y; ++y)
         for (int x = a.x; x <= b.x; ++x) {
-            float r = texelFetch(u_march_lo, ivec2(x, y), 0).r;
-            if (r <= 0.0) unknown = true;                   // (nothing known there: no march was made)
-            tmin = min(tmin, r);
-            tmax = max(tmax, r);
+            vec2 hit = imageLoad(u_hits, ivec2(x, y)).xy;
+            if (hit.y < 2.5 || !(hit.x > 0.0 && hit.x < pc.color.z)) {
+                outRate = 0u;
+                return;
+            }
+            tmin = min(tmin, hit.x);
+            tmax = max(tmax, hit.x);
+            if (tmax >= tmin * 1.35 + 0.4) { outRate = 0u; return; }
         }
     // 2 x 2 (VkFragmentShadingRate texel: log2 width << 2 | log2 height) where everything in the
     // tile is near and of one piece - the far end no more than a third beyond the near end.
-    uint rate = 0u;
-    if (!unknown && tmax < pc.color.z && tmax < tmin * 1.35 + 0.4) rate = 5u;
-    outRate = rate;
+    outRate = 5u;
 }

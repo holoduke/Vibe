@@ -310,6 +310,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         vkCmdPushConstants(cmd, body_rt_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (kind[k].vcount + 63u) / 64u, 1, 1);
     }
+    compute_mark(cmd, kComputeSkin);
     {   // the positions are written before the builds read them
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -352,6 +353,7 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
         body_rt_list_.push_back({ cand[k].model, cand[k].prev, body_rt_[slot][k].addr });
     }
     g_rt.cmd_build_as(cmd, n, bgi, ranges);
+    compute_mark(cmd, kComputeBodies);
     // (rebuild_tlas follows with the barrier between these builds and the TLAS build)
 }
 

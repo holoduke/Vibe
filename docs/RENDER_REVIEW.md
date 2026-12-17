@@ -77,11 +77,11 @@ An isolated GPU comparison of the footprint function covered 4,915,200 samples i
 
 ### Streaming and overlapping frames
 
-Streamed trees now stage the final value of each changed slot before GPU culling. Each frame slot tracks its own pending group bounds. The upload ring grows in reusable 2 MiB pages instead of writing directly to an in-use buffer on overflow. A burst can increase retained staging memory until shutdown. The frame-start dependency remains in place because it also protects shared render targets.
+Streamed trees now stage the final value of each changed slot before GPU culling. Each frame slot tracks its own pending group bounds. The upload ring grows in reusable 2 MiB pages instead of writing directly to an in-use buffer on overflow. A burst can increase retained staging memory until shutdown. Staged buffer copies wait for their previous readers. A separate dependency after the copies protects shared render targets.
 
-A standalone Vulkan transfer test exercised the upload code for 120 frames with two slots and 180,000 records, switching between no changes, sparse edits, repeated writes and dense replacements. All 691,200,000 bytes read back matched the CPU reference. Each slot reached three pages. This test isolated transfers and did not run the game's ray queries or synchronization validation.
+A standalone Vulkan transfer test exercised the upload code for 120 frames with two slots and 180,000 records, switching between no changes, sparse edits, repeated writes and dense replacements. With indirect resets included, all 703,680,000 bytes read back matched the CPU reference. Each slot reached three pages. This test isolated transfers and did not run the game's ray queries or synchronization validation.
 
-For slow frames, compare `veg-stream` and `+frame-uploads` in the CPU profiler with `uploads_tlas` in the GPU log. The CPU figures measure preparation and recording. The GPU interval also includes other uploads and TLAS publication. Compare the same route with `VIBE_SERIAL_FRAMES=1` in a separate run. The benchmark records these overrides in `run.json`.
+For slow frames, compare `veg-stream` and `+frame-uploads` in the CPU profiler with `frame_uploads` in the detailed GPU log. The CPU figures measure preparation and recording. The GPU interval `uploads_tlas` now measures publication after culling. Compare the same route with `VIBE_SERIAL_FRAMES=1` and `VIBE_SYNC_STRICT=1` in separate runs. The benchmark records these overrides in `run.json`.
 
 ## 17 December follow-up
 
@@ -171,6 +171,25 @@ The report takes the maximum of each image metric across the sequence. It also c
 
 Use separate single-shot runs for performance. PNG readbacks wait on a fence, so GPU pass medians use the last ten reports before the first saved screenshot. `--detail` enables `VIBE_PROF_DETAIL=1`. It splits frame uploads, vegetation mesh and card draws, sun-map work and the visibility tiles, trace, optional lamp and join stages. The enclosing pass label then measures only the remaining work. Extra timestamps can affect overlap. Compare total times again without them.
 
+## Frame scheduling and lighting
+
+Ship the game binary with its matching shader manifest. The deferred layout now uses storage buffer 8. The ground pass also has a separate `terrain_reduced.frag` build.
+
+| Area | How it works | What to check on a ray-query GPU |
+|---|---|---|
+| Lighting ownership | The deferred pass owns lighting even with temporal GI selected. It retains its existing quarter sample budget and motion-compensated history. Forward shading uses the reservoir ring when enabled and supported. The half-size sun shadow producer and its consumer share one decision. | Switch between the two paths, toggle GI and shadows, then resize. Check the sun shadow binding and inline fallback. |
+| GPU memory | Inactive reservoirs use a 48-byte descriptor target. Reflection history is released when shadows or reflections are off or the low-sample Ray Reconstruction path handles the ray. Unused terrain colour and motion targets shrink to one texel. | Compare allocations after warming each backend and after repeated switches. |
+| Ground shading | Patches keep the hit, depth, water and motion at internal resolution. Low and medium shade ground at 50% per axis, high at 75%, ultra and insane at 100%. The depth-aware resolve sends poorly covered quads to native shading. FSR and DLSS can accumulate a four-phase pattern. The full pass remains available during pipeline compilation. | Compare paving, grass, cliff edges and shorelines at rest and in motion. Include odd sizes and 100% as a reference. Time `terrain_grid` together with `world_tail` and `terrain_hit`. |
+| Variable rate shading | The native hit image selects near ground for 2×2 shading. Water, silhouettes and discontinuities keep full rate. The rate attachment covers the native target and only the shading pass uses it. Devices forcing 1×1 with depth writes skip the pass. | Inspect tile boundaries at speed. Compare `terrain_rate` and total ground cost with the same scale. |
+| Lamp shadows and reflections | Lighting produces compact lists, indirect dispatch counts and per-pixel validity masks. Each filter visits occupied tiles. Previous masks reject stale records. The histories use object motion where it differs from camera reprojection, with shorter accumulation on moving surfaces. | Check moving faces, polished metal, a lamp going dark and an abrupt camera cut. Run separate comparisons with `VIBE_LAMP_DN=0` or `VIBE_REFL_DN=0`. |
+| Depth and culling | Vegetation reads the previous final depth directly before the next prepass. A cut invalidates previous visibility. The prepass and plant snapshots only copy when consumed. | Check foliage behind low walls, approaching ridges and vegetation after teleporting. Compare `VIBE_NO_HIZ=1` and `VIBE_PLANTS_FIRST=0` separately. |
+| Scheduling | The graph walks dependencies from the requested output. The filters reuse one HDR target, with a dependency on each version at its first reader. Camera culls precede TLAS publication. Empty compute submissions are skipped. Shared resources outside the filter graph retain explicit synchronization. | Compare frame p99 and synchronization validation during changes to geometry, vegetation and characters. |
+| Profiling | With `VIBE_PROF_DETAIL=1`, `gpu-compute` reports face morphs, group bounds, skinning, BLAS, TLAS and the queue span. The benchmark keeps the compute medians separate from the graphics sum because the queues can overlap. | Compare against a run without detailed queries. Check both shared and dedicated queues where available. |
+
+The reservoir ring uses 144 bytes per internal pixel, about 285 MiB at 1920 × 1080 and 1,139 MiB at 3840 × 2160. Removing one full D32 copy avoids reading and writing a combined 15.82 MiB per 1080p frame. With both filters active at that size, clearing flags and current masks writes 648,000 bytes instead of clearing two 33,177,600-byte images. These are allocation and logical traffic calculations. Actual timing depends on the device, scene, compression and cache behaviour.
+
+The two depth builds each passed validation for 174 modules. The shader report checks that the reduced writer never samples the two attachments it writes. An isolated Vulkan test on an Apple M3 Pro ran a compute producer using the shared tile helpers and two indirect consumers. The CPU reference matched all 187,382,202 pixel results and dispatch counts over six sizes from 1 × 1 to 5001 × 3403, including empty frames, single pixels, sparse and dense inputs and a history reset. This exercises the work lists separately from the game's fragment shader, ray tracing and lighting quality.
+
 ## Target GPU checks and next work
 
 Run the same setup on both the baseline and the revised binary, each with matching shaders, warmed caches and frame generation off. Use the revised benchmark script on both. Change the output paths between runs. Confirm the selected backend and internal extent in the logs.
@@ -186,4 +205,4 @@ Compare like seasons across builds. The script's `delta_ms` is winter minus summ
 
 1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). Use `--detail` to compare `visibility_tiles`, `visibility_trace`, `visibility_lamps` and `visibility_join` where active.
 2. **Castle and high terrain.** Separate shelter, terrain intersection and ground shading. Compare `VIBE_NO_SHELTER_MAP=1` and `VIBE_RM_QUAD=0` independently at the same GI interval. Check winter against summer and include the roof view. See [lighting comparisons](LIGHTING_PERFORMANCE.md#winter-and-the-castle).
-3. **Slow frames.** If p99 spikes while pass times are stable, correlate terrain and vegetation streaming with graphics timeline waits. The upload ring still starts with an all-commands dependency protecting shared resources. Changing it needs a resource-by-resource synchronization test under overlapping frames.
+3. **Slow frames.** If p99 spikes while pass times are stable, correlate terrain and vegetation streaming with graphics timeline waits. Compare the staged upload path with the conservative synchronization setting. Include rapid streaming, camera cuts and resizes under synchronization validation.

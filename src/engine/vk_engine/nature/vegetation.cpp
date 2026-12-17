@@ -962,17 +962,17 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
 
 // ---------------------------------------------------------------------
 // Hi-Z (max-depth pyramid) for vegetation occlusion culling. Built at the
-// start of each frame from the PREVIOUS frame's prepass depth copy
-// (binding-27 image); veg_cull.comp reprojects with that frame's vp.
+// start of each frame from the previous world depth while it is still
+// shader-readable. The first depth attachment transition retires this read.
 // ---------------------------------------------------------------------
 void VulkanEngine::create_veg_hiz() {
-    if (!depth_copy_image_ || !depth_copy_view_) return;
+    if (!depth_image_ || !depth_view_) return;
     veg_hiz_w_ = std::max(1u, (render_extent_.width + 1) / 2);
     veg_hiz_h_ = std::max(1u, (render_extent_.height + 1) / 2);
     veg_hiz_mips_ = 1;
     for (uint32_t m = std::max(veg_hiz_w_, veg_hiz_h_); m > 1; m >>= 1) ++veg_hiz_mips_;
     veg_hiz_mips_ = std::min(veg_hiz_mips_, uint32_t(kVegHizMaxMips));
-    veg_hiz_src_view_ = depth_copy_view_;
+    veg_hiz_src_view_ = depth_view_;
 
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -1065,7 +1065,7 @@ void VulkanEngine::create_veg_hiz() {
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &veg_hiz_set_layout_;
         vk_check(vkAllocateDescriptorSets(device_, &dai, &veg_hiz_sets_[m]), "hiz set");
-        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_copy_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
@@ -1086,7 +1086,7 @@ void VulkanEngine::create_veg_hiz() {
         dai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = veg_hiz_pool_; dai.descriptorSetCount = 1; dai.pSetLayouts = &veg_hiz_set_layout_;
         vk_check(vkAllocateDescriptorSets(device_, &dai, &veg_hiz_t_sets_[m]), "hiz terrain set");
-        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_copy_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo di0{ depth_copy_sampler_, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkDescriptorImageInfo di1{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m > 0 ? m - 1 : 0], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di2{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m], VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo di3{ VK_NULL_HANDLE, veg_hiz_t_mip_views_[m + 1 < veg_hiz_mips_ ? m + 1 : m], VK_IMAGE_LAYOUT_GENERAL };
@@ -1141,20 +1141,18 @@ void VulkanEngine::destroy_veg_hiz_pipeline() {
     veg_hiz_set_layout_ = VK_NULL_HANDLE; veg_hiz_sampler_ = VK_NULL_HANDLE;
 }
 
-void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd) {
-    if (!depth_copy_image_) return;
-    // Resize / depth-copy recreation -> rebuild the pyramid resources.
-    if (veg_hiz_src_view_ != depth_copy_view_ ||
+void VulkanEngine::build_veg_hiz(VkCommandBuffer cmd, bool previous) {
+    if (!depth_image_) return;
+    // Rebuild descriptors after resize even when numeric handles were recycled.
+    if (veg_hiz_src_view_ != depth_view_ ||
         veg_hiz_w_ != std::max(1u, (render_extent_.width + 1) / 2) ||
         veg_hiz_h_ != std::max(1u, (render_extent_.height + 1) / 2) || !veg_hiz_image_) {
         vkDeviceWaitIdle(device_);
         destroy_veg_hiz();
         create_veg_hiz();
         write_veg_hiz_binding();
-        veg_hiz_have_prev_ = false;
     }
-    if (!veg_hiz_pipeline_ || !depth_copy_layout_valid_ || !veg_hiz_have_prev_) {
-        veg_hiz_have_prev_ = depth_copy_layout_valid_;   // valid from next frame on
+    if (!previous || !veg_hiz_pipeline_ || !world_depth_readable_) {
         veg_hiz_ready_ = false;
         return;
     }
@@ -1198,10 +1196,11 @@ void VulkanEngine::occlusion_begin(VkCommandBuffer cmd) {
     static const bool off = std::getenv("VIBE_NO_HIZ") != nullptr;
     static const bool old = std::getenv("VIBE_HIZ_OLD") != nullptr;
     const FrameView& fv = current_frame_view_;
-    build_veg_hiz(cmd);
     const glm::vec3 fwd = -glm::vec3(fv.inv_view[2]);
-    const bool cut = glm::distance(fv.eye_pos, veg_prev_eye_) > 8.0f ||
+    const bool cut = !prev_view_proj_valid_ || glm::distance(fv.eye_pos, veg_prev_eye_) > 8.0f ||
                      glm::dot(fwd, veg_prev_fwd_) < (old ? 0.9f : 0.5f);
+    // A cut invalidates previous depth, but layer 1 still needs the resized pyramid.
+    build_veg_hiz(cmd, !off && !cut);
     veg_prev_eye_ = fv.eye_pos;
     veg_prev_fwd_ = fwd;
     veg_cull_prev_vp_ = veg_prev_vp_;          // the view the pyramid's layer 0 was made for

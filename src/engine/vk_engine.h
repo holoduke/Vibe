@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render_plan.h"
 #include "game/npc_injury.h"
 
 #include "engine/jobs.h"
@@ -133,6 +134,7 @@ struct FrameData {
     VkCommandPool compute_pool = VK_NULL_HANDLE;
     VkCommandBuffer compute_buffer = VK_NULL_HANDLE;
     VkSemaphore tlas_build_done = VK_NULL_HANDLE;
+    VkPipelineStageFlags2 compute_wait = 0;
     bool async_face_writes = false;  // this submit must signal morph output to vertex skinning
 };
 
@@ -382,6 +384,11 @@ private:
     void sl_shutdown();
     bool dlss_active() const;
     void ensure_dlss_bindings();
+    VkBuffer filter_tiles_ = VK_NULL_HANDLE;
+    VmaAllocation filter_tiles_alloc_ = nullptr;
+    uint32_t filter_tile_words_ = 0;
+    uint64_t filter_last_frame_ = ~uint64_t(0);
+    glm::vec3 filter_last_eye_{0.0f};
     uint64_t deferred_desc_sig_ = 0;   // deferred-lighting descriptor handles last written
     bool bloom_active() const;
     void run_bloom_chain(VkCommandBuffer cmd);
@@ -430,6 +437,8 @@ private:
     // draw() stages (frame.cpp), in frame order.
     void submit_tlas_build(FrameData& frame);
     void begin_frame_commands(FrameData& frame, uint32_t gpu_query_slot);
+    void record_camera_culls(FrameData& frame);
+    void record_ray_scene(FrameData& frame);
     void record_shadow_passes(FrameData& frame);
     void record_terrain_and_world(FrameData& frame);
     float compose_sky_mode() const;
@@ -540,7 +549,8 @@ private:
     // adjacent wall brushes stay closed while outer corners get real depth.
     std::vector<int> brush_face_mask_;
     void compute_brush_face_masks();
-    bool          depth_copy_layout_valid_ = false;   // false until first copy after (re)create
+    bool          world_depth_readable_ = false;
+    bool          depth_copy_layout_valid_ = false;   // false until first initialization or copy after (re)create
 
     std::array<FrameData, kFrameOverlap> frames_{};
     uint64_t frame_number_ = 0;
@@ -567,7 +577,8 @@ private:
     VkShaderModule frag_gbuf_terrain_module_ = VK_NULL_HANDLE;   // cube_gbuf_terrain (VIBE_TERRAIN_ONLY)
     VkPipeline pipeline_gbuf_ = VK_NULL_HANDLE;
     VkPipeline terrain_gbuf_pipeline_ = VK_NULL_HANDLE;
-    bool deferred_owns_lighting() const;
+    render::LightingPlan lighting_plan() const;
+    bool deferred_owns_lighting() const { return lighting_plan().deferred; }
     VkPipeline world_pipeline() const {
         return (pipeline_gbuf_ && deferred_owns_lighting()) ? pipeline_gbuf_ : pipeline_;
     }
@@ -622,7 +633,7 @@ private:
     // a minute or more to compile each (after that they come from the pipeline cache). They
     // are compiled side by side on their own threads while the rest of the start-up goes on;
     // finish_terrain_raymarch_pipeline() collects them, keeping the loading screen alive.
-    std::future<VkPipeline> terrain_rm_build_[3];
+    std::future<VkPipeline> terrain_rm_build_[4];
     // (mode 0: take what is ready, never wait - every frame, the game runs on the lite build
     // meanwhile; 1: wait for the main one; 2: wait for all - before they are destroyed.)
     void finish_terrain_raymarch_pipeline(int mode = 2);
@@ -638,7 +649,7 @@ private:
     bool terrain_water_pass_ready(bool lr);              // (hit and water pass built: the ground builds may be drawn)
     void render_terrain_hit(VkCommandBuffer cmd, bool lr);   // (a pass of its own, before the terrain's draw)
     void draw_terrain_water_pass(VkCommandBuffer cmd, bool lr);   // (inside the terrain's pass, after the ground)
-    void terrain_rm_push(VkCommandBuffer cmd, bool lr);  // (world_render.cpp: the terrain passes' push constants)
+    void terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid = false);  // (world_render.cpp: the terrain passes' push constants)
 
     // Rasterised water plane (mesh-terrain mode). A real plane mesh at
     // the water level drawn in the main pass with the verbatim ocean
@@ -715,20 +726,13 @@ private:
 
     bool tr_march_prepass_on() const;
     void render_terrain_march_prepass(VkCommandBuffer cmd);
-    void render_terrain_vrs_rate(VkCommandBuffer cmd);      // the ground's shading rate, from the march's distances
+    void render_terrain_vrs_rate(VkCommandBuffer cmd);      // the ground's shading rate from the native hits
     float tr_vrs_near_m() const;                            // how far out the ground is shaded 2 x 2 this frame (0: nowhere)
 
     // --- Attachment-based Variable Rate Shading (VK_KHR_fragment_shading_rate) ---
-    // Small R8_UINT image sized at (render_extent + tile - 1) / tile. Each
-    // texel encodes the shading rate for an N×N pixel block of the
-    // framebuffer via `(width_log2 << 2) | height_log2`: 0 = 1×1 (full),
-    // 5 = 2×2 (quarter cost), 10 = 4×4 (1/16 cost). Populated once with a
-    // center-fine / edge-coarse vignette so distant terrain (which is
-    // already LOD'd in the FBM) pays one shader invocation per 4 or 16
-    // pixels.
-    //
-    // Only applied to the LR raymarch render pass — the FBM-heavy
-    // fullscreen tri. Compose pass + main world pass stay at native rate.
+    // One R8_UINT texel per hardware tile. The current frame's native
+    // surface hits select 1x1 or 2x2 on smooth, near ground. Attach it
+    // only to the pass doing the shading, including the reduced grid.
     bool            vrs_supported_      = false;
     VkExtent2D      vrs_texel_size_{};   // device-reported tile size
     VkExtent2D      vrs_extent_{};       // attachment image extent
@@ -3498,7 +3502,7 @@ private:
     VkPipelineLayout veg_hiz_layout_ = VK_NULL_HANDLE;
     VkPipeline       veg_hiz_pipeline_ = VK_NULL_HANDLE;
     uint32_t veg_hiz_w_ = 0, veg_hiz_h_ = 0, veg_hiz_mips_ = 0;
-    bool     veg_hiz_ready_ = false, veg_hiz_have_prev_ = false;
+    bool     veg_hiz_ready_ = false;
     // The pyramid image has two layers (shaders/hiz_test.glsl): 0 = last frame's depth (the
     // views above), 1 = this frame's patch terrain (build_terrain_hiz). The culls read both
     // through the array view; veg_hiz_view_ stays layer 0 alone.
@@ -3516,7 +3520,7 @@ private:
     void destroy_veg_hiz();
     void destroy_veg_hiz_pipeline();
     void write_veg_hiz_binding();
-    void build_veg_hiz(VkCommandBuffer cmd);
+    void build_veg_hiz(VkCommandBuffer cmd, bool previous);
     void init_vegetation_data(const Heightmap& hm);
     void init_vegetation_pipelines();
     void build_veg_blas();
@@ -4227,17 +4231,13 @@ private:
     static constexpr uint64_t kAcquireTimeoutNs = 500ull * 1000ull * 1000ull;
     bool swapchain_busy(VkResult r, const char* where);
 
-    // --- ReSTIR GI session 2 — reservoir SSBO foundation ---
-    // Two ping-pong storage buffers sized at render_extent_.w * h *
-    // sizeof(Reservoir) (48 B per pixel std430). Bound on scene_desc at
-    // bindings 15 (read prev) and 16 (write cur). Slot index toggles
-    // each frame; on swapchain resize both buffers are recreated.
-    // cube.frag writes a 1-sample reservoir per fragment in session 2;
-    // session 3 adds the temporal read + WRS combine.
-    VkBuffer      reservoir_buf_[2]   { VK_NULL_HANDLE, VK_NULL_HANDLE };
-    VmaAllocation reservoir_alloc_[2] { nullptr, nullptr };
-    int           reservoir_write_slot_ = 0;
-    void init_restir();
+    // Forward GI only. The previous/current descriptors alias a three-frame ring.
+    VkBuffer reservoir_buf_ = VK_NULL_HANDLE;
+    VmaAllocation reservoir_alloc_ = nullptr;
+    bool reservoir_active_ = false;
+    bool reservoir_requested_ = false;
+    void prepare_restir();
+    void init_restir(bool initial = true);
     void destroy_restir();
     void recreate_restir_buffers();
 
@@ -4345,6 +4345,21 @@ private:
     // i-1 and mark i is attributed to "name". Results are EMA-smoothed
     // per name and logged once a second alongside the frame total.
     static constexpr uint32_t kProfMaxMarks = 128;   // (48, then 64 were all in use: a pass whose name came after the last free one went unmeasured)
+    // Separate timelines: the compute queue can overlap another graphics
+    // frame. Its duration must never be added to the graphics pass sum.
+    enum ComputeMark : uint32_t { kComputeStart, kComputeFace, kComputeGroups, kComputeSkin, kComputeBodies, kComputeScene, kComputeMarkCount };
+    struct ComputeProfile {
+        uint32_t count = 0;
+        ComputeMark marks[kComputeMarkCount]{};
+        bool valid = false;
+    };
+    VkQueryPool compute_prof_pool_ = VK_NULL_HANDLE;
+    ComputeProfile compute_prof_[kFrameOverlap]{};
+    uint32_t compute_timestamp_bits_ = 0;
+    float compute_ms_[kComputeMarkCount]{};
+    bool compute_profile_ready_ = false;
+    void compute_mark(VkCommandBuffer cmd, ComputeMark phase);
+    void compute_read_slot(uint32_t slot);
     VkQueryPool prof_pool_ = VK_NULL_HANDLE;
     const char* prof_names_[2][kProfMaxMarks] = {};
     uint32_t    prof_count_[2] = {0, 0};

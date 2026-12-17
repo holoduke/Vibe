@@ -195,6 +195,7 @@ vibe_shader(sky_fill.frag compose.frag STAGE frag DEFS -DSKY_FILL=1 NOTE "compos
 #   sun cache  the ground's cached sun visibility (vk_engine/render/ground_sun.cpp): one shadow ray a texel
 #   march lo the low-resolution march: "how far can a ray go before the ground comes near"
 #   water    the mesh terrain's water; water pass / hit: the passes of vk_engine/water/terrain_water_pass.cpp
+vibe_shader(terrain_reduced.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_GROUND=1 -DVIBE_REDUCED=1 NOTE "reduced shading without grid reads")
 vibe_shader(terrain_raymarch_summer.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_SUMMER=1 -DVIBE_GROUND=1 NOTE "no winter code")
 vibe_shader(terrain_raymarch_lite.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_LITE=1 -DVIBE_LITE_MASK=65023 NOTE "first-start variant")
 vibe_shader(terrain_bake.frag terrain_raymarch.frag STAGE frag DEFS -DVIBE_BAKE=1 NOTE "baked ground texture variant")

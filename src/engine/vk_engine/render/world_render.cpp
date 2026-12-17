@@ -213,7 +213,7 @@ VulkanEngine::FrameView VulkanEngine::compute_frame_view() {
 
 // The terrain passes' push constants (the hit pass, the ground pass and the water pass of one
 // resolution must cast exactly the same rays: one place sets them). lr = the low-resolution pass.
-void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr) {
+void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr, bool grid) {
     const FrameView& fv = current_frame_view_;
     const glm::mat4& vp = fv.vp;
     if (lr) {
@@ -322,6 +322,13 @@ void VulkanEngine::terrain_rm_push(VkCommandBuffer cmd, bool lr) {
         // With the patches the march's 'relaxation' flag is not read: its place carries the
         // baked ground texture - the distance its first level is made for, 0 = none this frame
         // (terrain_bake.cpp; shaders/terrain_rm_bake.glsl g_bake_t0).
+        // The reduced ground writer needs only its sampling scale. In the
+        // native passes bit 0 is water reflections, 1 is the grid and 2
+        // means binding 75 contains plant depths for this frame.
+        const bool temporal_grid = rt_.terrain_rm_temporal && compose_->external();
+        if (grid) pc.grass_params.w = (temporal_grid ? -1.f : 1.f) * std::clamp(rt_.terrain_raymarch_scale, .25f, 1.f);
+        else pc.grass_params.w += (tr_->grid_ready ? (temporal_grid ? 10.f : 2.f) : 0.f) +
+                                  (plants_first::g_drawn ? 4.f : 0.f);
         if (terrain_patches_active()) pc.grass_params.y = terrain_bake_ready() ? terrain_bake_read_t0() : 0.0f;
         else if (terrain_bake_ready()) pc.grass_params.y = -terrain_bake_read_t0();      // (from the air: terrain_bake.cpp; negative - the flag above is never)
         vkCmdPushConstants(cmd, pipeline_layout_,
@@ -426,8 +433,9 @@ float VulkanEngine::tr_vrs_near_m() const {
 // all the ground in a tile is nearer than tr_vrs_near_m(), every pixel elsewhere).
 void VulkanEngine::render_terrain_vrs_rate(VkCommandBuffer cmd) {
     VkViewport vps{};
-    vps.width  = static_cast<float>(vrs_extent_.width);
-    vps.height = static_cast<float>(vrs_extent_.height);
+    const VkExtent2D shade = tr_->grid_ready ? tr_->grid_extent : render_extent_;
+    vps.width  = float(render::tiles(shade.width, vrs_texel_size_.width));
+    vps.height = float(render::tiles(shade.height, vrs_texel_size_.height));
     vps.minDepth = 0.0f; vps.maxDepth = 1.0f;
     vkCmdSetViewport(cmd, 0, 1, &vps);
     VkRect2D scissor{ {0, 0}, vrs_extent_ };
@@ -436,6 +444,7 @@ void VulkanEngine::render_terrain_vrs_rate(VkCommandBuffer cmd) {
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
     const float near_m = tr_vrs_near_m();
     PushConstants pc{};
+    pc.emissive = glm::vec4(float(shade.width), float(shade.height), 0.f, 0.f);
     pc.color = glm::vec4(float(vrs_texel_size_.width), float(vrs_texel_size_.height), near_m, 0.0f);
     vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);
     vkCmdDraw(cmd, 3, 1, 0, 0);

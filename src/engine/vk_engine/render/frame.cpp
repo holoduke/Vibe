@@ -127,6 +127,8 @@ void VulkanEngine::draw(uint32_t img_index) {
     static const bool serial_frames = std::getenv("VIBE_SERIAL_FRAMES") != nullptr;
     if (serial_frames) wait_gpu_frames_idle();
     { CPU_SCOPE("frame-prep");
+    tr_->grid_ready = false;
+    prepare_restir();
     begin_frame_uploads();
     post_fx_prepare();   // (post_fx.cpp: resize, enclosure rays - before anything binds its sets)
     prepare_svgf_filter();
@@ -149,18 +151,21 @@ void VulkanEngine::draw(uint32_t img_index) {
 
     // ---------- Graphics command buffer ----------
     const uint32_t gpu_query_slot = frame_number_ % kFrameOverlap;
-    // First migration boundary: queue submission and presentation remain
-    // external. Each recording phase owns its image layout transitions.
-    enum : render::Mask { Camera=1, Depth=2, CloudShadow=4, Surface=8, Lit=16, BackBuffer=32 };
-    render::Graph<5> phases;
+    enum : render::Mask { Camera=1, Depth=2, CloudShadow=4, Surface=8, Lit=16, BackBuffer=32,
+                          CullLists=64, RayScene=128, PlantDepth=256, Wetness=512 };
+    render::Graph<7> phases;
     phases.add({"rec-begin",0,Camera,0});
-    phases.add({"rec-shadow",Camera,Depth|CloudShadow,1});
-    phases.add({"rec-world",Camera|Depth|CloudShadow,Surface,2});
-    phases.add({"rec-light",Surface|Depth|CloudShadow,Lit,3});
+    phases.add({"rec-cull",Camera,CullLists,5});
+    phases.add({"rec-rays",Camera|CullLists,RayScene|Wetness,6});
+    phases.add({"rec-shadow",Camera|CullLists|RayScene,Depth|CloudShadow|PlantDepth,1});
+    phases.add({"rec-world",Camera|Depth|PlantDepth|CloudShadow|Wetness|CullLists,Surface,2});
+    phases.add({"rec-light",Surface|Depth|CloudShadow|RayScene,Lit,3});
     phases.add({"rec-compose",Lit|Depth,BackBuffer,4});
-    phases.record(0,[&](const render::Pass& pass) {
+    phases.record_for(0,BackBuffer,[&](const render::Pass& pass) {
         switch (pass.mode) {
         case 0: { CPU_SCOPE("rec-begin"); begin_frame_commands(frame,gpu_query_slot); break; }
+        case 5: { CPU_SCOPE("rec-cull"); record_camera_culls(frame); break; }
+        case 6: { CPU_SCOPE("rec-rays"); record_ray_scene(frame); break; }
         case 1: { CPU_SCOPE("rec-shadow"); record_shadow_passes(frame); break; }
         case 2: { CPU_SCOPE("rec-world"); record_terrain_and_world(frame); break; }
         case 3: { CPU_SCOPE("rec-light"); record_lighting_and_upscale(frame); break; }
@@ -229,24 +234,12 @@ void VulkanEngine::draw(uint32_t img_index) {
     prev_jitter_ = current_frame_view_.jitter;
     history_write_slot_ = 1 - history_write_slot_;
 
-    // Two wait semaphores on the graphics submit:
-    //   1. swapchain image acquired (wait at COLOR_ATTACHMENT_OUTPUT — the
-    //      compose pass writes to the swapchain image).
-    //   2. The TLAS build and optional cull and face work have finished.
-    //      Include vertex skinning only for newly written morph regions.
+    // Only wait at the first consumers of submitted compute work. The
+    // clone publishes its result to all subsequent ray-query stages.
     VkSemaphoreSubmitInfo waits[2] = {
-        vkinit::semaphore_submit_info(
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchain_semaphore),
-        vkinit::semaphore_submit_info(
-            // + COMPUTE: the froxel fog pass ray-queries the TLAS from compute.
-            // + AS_BUILD: record_tlas_publish clones the stage TLAS at frame start.
-            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-            (frame.async_face_writes ? VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT : 0) |
-            (veg_groups_async_ ? VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT : 0), frame.tlas_build_done),
+        vkinit::semaphore_submit_info(VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchain_semaphore),
+        vkinit::semaphore_submit_info(frame.compute_wait, frame.tlas_build_done),
     };
-    // Signals: present semaphore + the frames-in-flight timeline (next
-    // frame's TLAS rebuild waits for this value).
     VkSemaphoreSubmitInfo signals[2] = {
         vkinit::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, render_semaphores_[img_index]),
@@ -263,7 +256,7 @@ void VulkanEngine::draw(uint32_t img_index) {
     VkSubmitInfo2 submit{
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
         .pNext = nullptr, .flags = 0,
-        .waitSemaphoreInfoCount = 2,
+        .waitSemaphoreInfoCount = frame.compute_wait ? 2u : 1u,
         .pWaitSemaphoreInfos = waits,
         .commandBufferInfoCount = 1,
         .pCommandBufferInfos = &cmd_info,
@@ -339,24 +332,35 @@ void VulkanEngine::pose_characters_for_frame() {
 }
 
 void VulkanEngine::submit_tlas_build(FrameData& frame) {
-    // Recorded onto a separate compute command buffer and submitted on the
-    // compute queue (or graphics queue if hardware lacks a dedicated compute
-    // family). Signals frame.tlas_build_done; the graphics submit below
-    // waits on it at fragment-shader stage so cube.frag's ray queries see
-    // a built TLAS. On NVIDIA with a separate compute family this overlaps
-    // with the previous frame's raster on the graphics queue.
+    // The slot owns its compute outputs until the graphics fence retires.
+    // Wait at the first consumers of whichever outputs were generated.
     {
         auto begin_c = vkinit::command_buffer_begin_info(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
         vk_check(vkBeginCommandBuffer(frame.compute_buffer, &begin_c),
                  "vkBeginCommandBuffer compute");
+        compute_mark(frame.compute_buffer, kComputeStart);
         // Shape only the current fenced slot. No shared scene UBO,
         // render target or TLAS access is needed for this dispatch.
         frame.async_face_writes = face_morph_async_ && face_morph_dispatch(frame.compute_buffer);
+        compute_mark(frame.compute_buffer, kComputeFace);
         if (veg_groups_async_) prepare_veg_groups(frame.compute_buffer);
+        compute_mark(frame.compute_buffer, kComputeGroups);
         rebuild_tlas(frame.compute_buffer);
+        compute_mark(frame.compute_buffer, kComputeScene);
         vk_check(vkEndCommandBuffer(frame.compute_buffer),
                  "vkEndCommandBuffer compute");
 
+        frame.compute_wait = tlas_publish_pending_ ? VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR : 0;
+        if (frame.async_face_writes) frame.compute_wait |= VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+        if (veg_groups_async_ && veg_groups_ready_)
+            frame.compute_wait |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        if (compute_prof_pool_) {
+            auto& profile = compute_prof_[frame_number_ % kFrameOverlap];
+            profile.valid = true;
+            if (!frame.compute_wait) profile.count = 0;
+        }
+        // No driver submission or binary semaphore round-trip for a static scene.
+        if (!frame.compute_wait) return;
         VkCommandBufferSubmitInfo cb_info{
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
             .pNext = nullptr,
@@ -368,10 +372,8 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
             .pNext = nullptr,
             .semaphore = frame.tlas_build_done,
             .value = 0,
-            // The indirect header includes transfer writes and compute atomics.
-            .stageMask = veg_groups_async_ ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT :
-                         (VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
-                          (frame.async_face_writes ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0)),
+            // Include the last optional bottom-of-pipe query in slot retirement.
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             .deviceIndex = 0,
         };
         VkSubmitInfo2 csubmit{
@@ -442,15 +444,10 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     record_region_uploads(frame.command_buffer, gpu_query_slot);     // (regions.cpp: a height tile -> its layer)
     record_ground_shapes_upload(frame.command_buffer, gpu_query_slot);     // (ground_shapes.cpp: the level's shapes by cell, when the camera left the windows' middle)
     if (prof_detail_) prof_mark(frame.command_buffer, "frame_uploads");
-    record_tlas_publish(frame.command_buffer);   // this frame's TLAS -> tlas_
-    prof_mark(frame.command_buffer, "uploads_tlas");
-    weather_shelter_dispatch(frame.command_buffer);   // what is over the ground round the player, for the rain (weather_shelter.cpp)
-    prof_mark(frame.command_buffer, "weather_shelter");
     if (!face_morph_async_) {
         face_morph_dispatch(frame.command_buffer);
         prof_mark(frame.command_buffer, "face_morph");
     }
-    // GPU vegetation: cull + LOD-select every instance, fill indirect draws.
     // Where the camera is on the planet's map, the water level and the snow: for the ground seen from high up (compose.frag planet_surface).
     if (exposure_buf_) {
         // (the nearest site: the one the view from high up can show - compose.frag planet_surface)
@@ -481,6 +478,9 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
             vkCmdUpdateBuffer(frame.command_buffer, exposure_buf_, 112, sizeof(gb), &gb);
         }
     }
+}
+
+void VulkanEngine::record_camera_culls(FrameData& frame) {
     // The depth pyramids the culls test against (shaders/hiz_test.glsl): last frame's depth, then
     // this frame's patch terrain - drawn here, before the culls (terrain_patches_early).
     { CPU_SCOPE("+occlusion"); occlusion_begin(frame.command_buffer);
@@ -497,6 +497,15 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
       { CPU_SCOPE("+vc-chars"); cull_characters(frame.command_buffer); } }
     { CPU_SCOPE("+tex-stream"); tex_stream_tick(); }        // (texture levels by need: tex_stream_gpu.cpp)
     prof_mark(frame.command_buffer, "cull");
+}
+
+// Camera culling has no TLAS dependency. Publish immediately before
+// the first users of ray queries, after the independent dispatches.
+void VulkanEngine::record_ray_scene(FrameData& frame) {
+    record_tlas_publish(frame.command_buffer);   // this frame's TLAS -> tlas_
+    prof_mark(frame.command_buffer, "uploads_tlas");
+    weather_shelter_dispatch(frame.command_buffer);   // what is over the ground round the player, for the rain (weather_shelter.cpp)
+    prof_mark(frame.command_buffer, "weather_shelter");
     record_tree_shadows(frame.command_buffer);
 
     // Quadtree CLOD terrain: select nodes + fill this frame's instance
@@ -506,6 +515,36 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     // colour and shadow all consume the same selection.
     { CPU_SCOPE("+clod"); update_terrain_clod_instances(); }
 
+}
+
+// Both snapshots follow the same state transitions. Idle consumers only
+// need the descriptor layout established once, never a copy of stale data.
+static void depth_snapshot(VkCommandBuffer cmd, VkImage depth, VkImage target, bool& readable,
+                           VkExtent2D extent, bool needed) {
+    const auto action = render::snapshot(needed, readable);
+    if (!target || action == render::Snapshot::Skip) return;
+    constexpr auto aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    constexpr auto read = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    if (action == render::Snapshot::Initialize) {
+        vkinit::transition_image_aspect(cmd, target, VK_IMAGE_LAYOUT_UNDEFINED, read, aspect);
+    } else {
+        const vkinit::ImageTransition before[] = {
+            {depth, aspect, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL},
+            {target, aspect, readable ? read : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL}
+        };
+        vkinit::transition_images_batch(cmd, before, 2);
+        VkImageCopy copy{};
+        copy.srcSubresource = copy.dstSubresource = {aspect, 0, 0, 1};
+        copy.extent = {extent.width, extent.height, 1};
+        vkCmdCopyImage(cmd, depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        const vkinit::ImageTransition after[] = {
+            {depth, aspect, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL},
+            {target, aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, read}
+        };
+        vkinit::transition_images_batch(cmd, after, 2);
+    }
+    readable = true;
 }
 
 void VulkanEngine::record_shadow_passes(FrameData& frame) {
@@ -563,7 +602,7 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
               VK_IMAGE_LAYOUT_UNDEFINED,
               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
             { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_UNDEFINED,
+              world_depth_readable_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
               VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
         };
         vkinit::transition_images_batch(frame.command_buffer,
@@ -609,42 +648,21 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     }
     prof_mark(frame.command_buffer, "depth_prepass");
 
-    // Snapshot the prepass depth into a sampled image (binding 27). The
-    // grass raymarcher draws INSIDE the colour pass, where the live depth
-    // attachment cannot be sampled; with this copy it stops marching at
-    // the nearest opaque surface instead of walking 96 steps through the
-    // blade field behind castle walls. ~5 MB copy, negligible.
-    if (depth_copy_image_) {
-        VkCommandBuffer c = frame.command_buffer;
-        const vkinit::ImageTransition pre[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
-            { depth_copy_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              depth_copy_layout_valid_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-                                       : VK_IMAGE_LAYOUT_UNDEFINED,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, pre, 2);
-        VkImageCopy region{};
-        region.srcSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.extent = { render_extent_.width, render_extent_.height, 1 };
-        vkCmdCopyImage(c, depth_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       depth_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                       1, &region);
-        const vkinit::ImageTransition post[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-              VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
-            { depth_copy_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, post, 2);
-        depth_copy_layout_valid_ = true;
-    }
+    // The post-world Hi-Z no longer consumes this image. Only the ground,
+    // water and blade marches need a separate sampled copy during rendering.
+    const bool uses_prepass = rt_.terrain_raymarch_enabled || rt_.water_enabled ||
+                              (rt_.grass_enabled && rt_.grass_raymarch_enabled && !turf_on());
+    depth_snapshot(frame.command_buffer, depth_image_, depth_copy_image_, depth_copy_layout_valid_,
+                   render_extent_, uses_prepass);
+    if (prof_detail_ && uses_prepass) prof_mark(frame.command_buffer, "prepass_copy");
 
+    // If neither a copy nor a cloud read transitions depth, publish the
+    // pre-pass stores before the next depth attachment load.
+    if (!uses_prepass) {
+        const vkinit::ImageTransition load{depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
+            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL};
+        vkinit::transition_images_batch(frame.command_buffer, &load, 1);
+    }
     // Publish this frame's shadow before the first vegetation or terrain draw.
     // The shared cloud pipeline has a sampled depth descriptor even in its
     // depth-independent modes. Keep the declared layout valid throughout.
@@ -704,41 +722,13 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
         plants_first::g_phase = plants_first::kAll;
         vkCmdEndRendering(c);
     }
-    // The stop depth (binding 75): the depth as it is now - with the plants when they went first, else the
-    // pre-pass alone (the hit pass then finds nothing nearer than the pre-pass and stops as it always did).
-    if (plants_first::stop_depth().image) {
-        VkCommandBuffer c = frame.command_buffer;
-        plants_first::StopDepth& sd = plants_first::stop_depth();
-        const vkinit::ImageTransition pre[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
-            { sd.image, VK_IMAGE_ASPECT_DEPTH_BIT, sd.layout_valid ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, pre, 2);
-        VkImageCopy region{};
-        region.srcSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.extent = { render_extent_.width, render_extent_.height, 1 };
-        vkCmdCopyImage(c, depth_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sd.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        const vkinit::ImageTransition post[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
-            { sd.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, post, 2);
-        sd.layout_valid = true;
-        prof_mark(c, "plants_first");
-    }
+    auto& sd = plants_first::stop_depth();
+    depth_snapshot(frame.command_buffer, depth_image_, sd.image, sd.layout_valid, render_extent_, plants_first_on);
+    if (plants_first_on) prof_mark(frame.command_buffer, "plants_first");
 
     // ---------- Pass 0.25: half-rate sun shadow producer ----------
-    // Roadmap item #4 Phase 2 — when rt_.half_rate_shadows is on, fire
-    // one RT shadow ray per half-res pixel into shadow_lr_image_ for
-    // brushes + dyn props. cube.frag's Phase-3 bilateral consumer will
-    // sample this instead of doing the inline 24/40-tap PCSS trace. The
-    // entire pass is skipped (zero cost) when the toggle is off or the
-    // shadow_strength slider is at 0.
-    // (not with deferred lighting: only the forward path reads its result - it was traced
-    // every frame for nothing)
-    if (rt_.half_rate_shadows && shadow_lr_pipeline_ && !deferred_lighting_active_ &&
-        rt_.shadow_strength > 0.0f) {
+    // Producer and consumer use the same per-frame decision.
+    if (lighting_plan().shadow_lr) {
         vkinit::transition_image(frame.command_buffer, shadow_lr_image_,
                                  VK_IMAGE_LAYOUT_UNDEFINED,
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -900,16 +890,6 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
             .clearValue = lr_clear_d,
         };
-        // Optional attachment-based VRS — chained via pNext. The texel
-        // size + shading-rate combiner are pipeline state; the attachment
-        // image just supplies the per-tile rate.
-        VkRenderingFragmentShadingRateAttachmentInfoKHR vrs_info{};
-        if (vrs_supported_ && vrs_view_) {
-            vrs_info.sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR;
-            vrs_info.imageView = vrs_view_;
-            vrs_info.imageLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
-            vrs_info.shadingRateAttachmentTexelSize = vrs_texel_size_;
-        }
         VkRenderingInfo lr_ri{
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
             // No VRS here: the rate image maps full-res pixels, so on the
@@ -1002,19 +982,34 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         prof_mark(c, "terrain_resolve");
     }
 
-    // ---------- Pass 0.65: the ground's shading rate, from that march ----------
-    // (terrain_vrs.frag: one number per tile of pixels - 2 x 2 where all the ground in the
-    //  tile is near, every pixel elsewhere. Without the march there are no distances to go
-    //  by, and the rate image is not used: every pixel.)
-    const bool world_vrs_on = rt_.terrain_vrs > 0 && tr_vrs_near_m() > 0.5f && vrs_supported_ && vrs_view_ && !tr_use_lowres() &&
-                              tr_march_prepass_on() && tr_->vrs_pipeline != VK_NULL_HANDLE &&
-                              vrs_extent_.width * vrs_texel_size_.width >= render_extent_.width &&
-                              vrs_extent_.height * vrs_texel_size_.height >= render_extent_.height;
-    if (world_vrs_on) {
+    // Publish the current native surface classification before deriving
+    // either a rate map or a reduced lighting grid. Until the asynchronous
+    // builds complete the ordinary native shader remains the fallback.
+    const bool native = rt_.terrain_raymarch_enabled && !tr_use_lowres();
+    const bool split = native && terrain_water_pass_ready(false);
+    if (native) {
+        render_terrain_hit(frame.command_buffer, false);
+        prof_mark(frame.command_buffer, "terrain_hit");
+    }
+    static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
+    if (split && terrain_patches_active() && tr_->grid_extent.width && !tr_lowres_recreate_pending_ &&
+        terrain_raymarch_pipeline_ &&
+        !simple_shading_ && !force_lite) {
+        terrain_rm_request_variant(3);
+        tr_->grid_ready = tr_->grid_pipeline != VK_NULL_HANDLE;
+    }
+    const bool rate = split && !force_lite && terrain_raymarch_pipeline_ && !simple_shading_ &&
+                      rt_.terrain_vrs > 0 && tr_vrs_near_m() > 0.5f &&
+                      vrs_supported_ && vrs_view_ && tr_->vrs_pipeline &&
+                      vrs_extent_.width * vrs_texel_size_.width >= render_extent_.width &&
+                      vrs_extent_.height * vrs_texel_size_.height >= render_extent_.height;
+    // Do not coarsen the resolve or the water when the grid is active.
+    const bool world_vrs_on = rate && !tr_->grid_ready;
+    if (rate) {
         VkCommandBuffer c = frame.command_buffer;
         vkinit::transition_image(c, vrs_image_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VkClearValue zc{};
-        VkRenderingAttachmentInfo r_att = vkinit::color_attachment_info(vrs_view_, &zc, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkRenderingAttachmentInfo r_att = vkinit::color_attachment_info(vrs_view_, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        r_att.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         VkRenderingInfo r_ri{
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
             .pNext = nullptr, .flags = 0,
@@ -1031,10 +1026,42 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         prof_mark(c, "terrain_rate");
     }
 
-    // ---------- Pass 0.7: the terrain's hit (terrain_water_pass.cpp; read by the ground and water draws in the world pass) ----------
-    if (rt_.terrain_raymarch_enabled && !tr_use_lowres()) {
-        render_terrain_hit(frame.command_buffer, false);
-        prof_mark(frame.command_buffer, "terrain_hit");
+    if (tr_->grid_ready) {
+        VkCommandBuffer c = frame.command_buffer;
+        auto transition = [&](VkImageLayout old_layout, VkImageLayout layout) {
+            const vkinit::ImageTransition targets[] = {
+                {tr_->lr_color_image, VK_IMAGE_ASPECT_COLOR_BIT, old_layout, layout},
+                {tr_->lr_motion_image, VK_IMAGE_ASPECT_COLOR_BIT, old_layout, layout},
+            };
+            vkinit::transition_images_batch(c, targets, 2);
+        };
+        transition(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkClearValue zero{};
+        VkRenderingAttachmentInfo grid_targets[] = {
+            vkinit::color_attachment_info(tr_->lr_color_view, &zero, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+            vkinit::color_attachment_info(tr_->lr_motion_view, &zero, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+        };
+        VkRenderingFragmentShadingRateAttachmentInfoKHR vrs{VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR};
+        vrs.imageView = vrs_view_;
+        vrs.imageLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
+        vrs.shadingRateAttachmentTexelSize = vrs_texel_size_;
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.pNext = rate ? &vrs : nullptr;
+        ri.renderArea.extent = tr_->grid_extent;
+        ri.layerCount = 1;
+        ri.colorAttachmentCount = 2;
+        ri.pColorAttachments = grid_targets;
+        vkCmdBeginRendering(c, &ri);
+        VkViewport vp{0.f, 0.f, float(tr_->grid_extent.width), float(tr_->grid_extent.height), 0.f, 1.f};
+        vkCmdSetViewport(c, 0, 1, &vp);
+        vkCmdSetScissor(c, 0, 1, &ri.renderArea);
+        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, tr_->grid_pipeline);
+        vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+        terrain_rm_push(c, false, true);
+        vkCmdDraw(c, 3, 1, 0, 0);
+        vkCmdEndRendering(c);
+        transition(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        prof_mark(c, "terrain_grid");
     }
     auto color_att = vkinit::color_attachment_info(world_color_view(),
                                                    plants_first::g_drawn ? nullptr : &clear_color,
@@ -1101,6 +1128,16 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
         .pDepthAttachment = &depth_att, .pStencilAttachment = nullptr,
     };
 
+    // The plant colour attachments are loaded here. A depth copy only
+    // publishes depth, not the four color attachment stores.
+    if (plants_first::g_drawn) {
+        vkinit::ImageTransition loads[4]{};
+        const VkImage colors[] = {world_color_image(), motion_vec_image_, gbuffer0_image_, gbuffer1_image_};
+        for (int i = 0; i < 4; ++i)
+            loads[i] = {colors[i], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        vkinit::transition_images_batch(frame.command_buffer, loads, 4);
+    }
     // ---------- Pass 1: scene → world_color_image() + motion_vec_image_ ----------
     vkCmdBeginRendering(frame.command_buffer, &rendering);
     // When LR upscaling is active, run the compose first so the
@@ -1121,39 +1158,7 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     { CPU_SCOPE("+rec-colour"); render_world(frame.command_buffer); }
     plants_first::g_phase = plants_first::kAll;
     vkCmdEndRendering(frame.command_buffer);
-    // The pre-pass depth copy has done its job for this frame (ground and
-    // grass marches). Overwrite it with the FINISHED depth - ground, castle
-    // walls and all: next frame's vegetation Hi-Z is built from it, so hills
-    // and walls hide trees. (The pre-pass alone holds neither the raymarched
-    // ground nor the relief walls, so almost nothing was ever occluded.)
-    if (depth_copy_image_ && depth_copy_layout_valid_) {
-        VkCommandBuffer c = frame.command_buffer;
-        const vkinit::ImageTransition pre[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL },
-            { depth_copy_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, pre, 2);
-        VkImageCopy region{};
-        region.srcSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.dstSubresource = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 };
-        region.extent = { render_extent_.width, render_extent_.height, 1 };
-        vkCmdCopyImage(c, depth_image_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                       depth_copy_image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                       1, &region);
-        const vkinit::ImageTransition post[] = {
-            { depth_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-              VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL },
-            { depth_copy_image_, VK_IMAGE_ASPECT_DEPTH_BIT,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        };
-        vkinit::transition_images_batch(c, post, 2);
-    }
+    // Hi-Z reads the final depth in place before next frame's depth clear.
     prof_mark(frame.command_buffer, "world_tail");
 }
 
@@ -1185,6 +1190,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         };
         vkinit::transition_images_batch(frame.command_buffer, kPostWorld, 5);
+        world_depth_readable_ = true;
         // Publish world-pass storage writes to subsequent lighting passes.
         {
             VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,

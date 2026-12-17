@@ -55,7 +55,6 @@ struct VulkanEngine::TerrainPatchState {
 
     // This frame: the patches are drawn and the terrain pass reads their depth picture.
     bool           active   = false;
-    bool           was_on   = false;               // last frame's terrain_patches_on(): a change resizes the depth picture
     float          cam_h    = 0.0f;                // the camera's height above the ground under it
     glm::mat4      rel_proj{1.0f};                 // the patches' projection x the view's rotation
 

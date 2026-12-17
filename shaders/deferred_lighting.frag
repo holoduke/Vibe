@@ -518,6 +518,8 @@ layout(set = 0, binding = 45, rgba32ui) uniform writeonly uimage2D u_ld_aux;
 layout(set = 0, binding = 46, rgba16f) uniform readonly image2D u_ld_h0;
 layout(set = 0, binding = 47, rgba16f) uniform readonly image2D u_ld_h1;
 
+#define FILTER_PRODUCER
+#include "filter_tiles.glsl"
 // The filter marks only fully occluded, settled neighbourhoods. A tag
 // identifies a fixed lamp slot and frame, never the light tree's sorted index.
 bool ld_blocked_last_frame(vec3 world, int slot) {
@@ -530,6 +532,7 @@ bool ld_blocked_last_frame(vec3 world, int slot) {
     vec2 mv = texelFetch(u_motion, px, 0).rg;
     if (mv != vec2(0) && length(gl_FragCoord.xy - (mv + scene.restir_params.zw) * scene.viewport.xy - prev) > 0.35) return false;
     int frame = scene.rt_flags.w;
+    if (!ft_valid(ivec2(prev), 0u, true)) return false;
     vec4 h = (frame & 1) != 0 ? imageLoad(u_ld_h0, ivec2(prev)) : imageLoad(u_ld_h1, ivec2(prev));
     int tag = lamp_tag(slot, frame - 1);
     return (int(h.z) >> 4) == tag && abs(h.w - clip.w) < 0.002 * clip.w + 0.005;
@@ -2007,7 +2010,7 @@ void dl_main(ivec2 frag, float z_buf) {
         float rt_w = rr_q
             ? (1.0 - smoothstep(0.55, 0.85, rr_r)) * (1.0 - smoothstep(110.0, 150.0, cam_dist))
             : (1.0 - smoothstep(0.35, 0.6, rr_r)) * (1.0 - smoothstep(40.0, 60.0, cam_dist));
-        if (rt_w > 0.01 && scene.rt_flags.x != 0 && !foliage && material_id != 9) {      // (hair: from the strands, below - no ray)
+        if (rt_w > 0.01 && (scene.rt_flags2.y & 1) != 0 && scene.rt_flags.x != 0 && !foliage && material_id != 9) {      // (hair: from the strands, below - no ray)
             vec2 fs = vec2(float(scene.rt_flags.w & 63)) * vec2(0.618, 0.382);
             float u1 = hash12(gl_FragCoord.xy + fs * 37.0);
             float u2 = hash12(gl_FragCoord.xy * 1.37 + fs * 91.0 + 5.0);
@@ -2475,7 +2478,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // (ld_u / ld_e: the shadowed lamps' light - diffuse x albedo + highlight - before the shadow rays, and what they took - THE LAMPS' SHADOW, FILTERED)
     vec3 ld_u = vec3(0.0), ld_e = vec3(0.0);
     int ld_tag = 0;
-    bool ld_on = !pfx && !road_mesh && imageSize(u_ld_aux).x >= int(scene.viewport.x + 0.5);
+    bool ld_on = !pfx && !road_mesh && (ft.enabled & 1u) != 0u;
     {
         vec2 lseed = vec2(float(scene.rt_flags.w & 31)) * vec2(17.13, 9.71);
         bool vl = vl_on();
@@ -3013,15 +3016,17 @@ void dl_main(ivec2 frag, float z_buf) {
     if (ld_on && dot(ld_u, vec3(0.2126, 0.7152, 0.0722)) > 1e-6) {
         vec3 ld_d = ground_haze_ext(cam_dist) * (1.0 - ld_fog);      // (ld_u / ld_e are radiance: the albedo and the highlight are in them)
         float ld_st = float(ld_tag) / 255.0;
+        ft_mark(ivec2(gl_FragCoord.xy), 0u);
         imageStore(u_ld_aux, ivec2(gl_FragCoord.xy),
                    uvec4(packHalf2x16(min(ld_e.rg, vec2(60000.0))), packHalf2x16(min(vec2(ld_e.b, ld_u.r), vec2(60000.0))),
                          packHalf2x16(min(ld_u.gb, vec2(60000.0))), packUnorm4x8(vec4(clamp(ld_d, 0.0, 1.0), ld_st))));
     }
     // THE GLOSSY REFLECTION, FILTERED (binding 49): this pixel's ray and its weight in the picture (the haze and fog since).
     // Mirrors (under 0.06) are left as they are: their ray is nearly the same every frame.
-    if (rf_r >= 0.06 && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && imageSize(u_rf_aux).x >= int(scene.viewport.x + 0.5)) {
+    if (rf_r >= 0.06 && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && (ft.enabled & 2u) != 0u) {
         vec3 rk = rf_k * ground_haze_ext(cam_dist) * (1.0 - ld_fog);
         vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
+        ft_mark(ivec2(gl_FragCoord.xy), 1u);
         imageStore(u_rf_aux, ivec2(gl_FragCoord.xy),
                    uvec4(packHalf2x16(rr.rg), packHalf2x16(vec2(rr.b, rf_r)), packHalf2x16(rk.rg), packHalf2x16(vec2(rk.b, 0.0))));
     }

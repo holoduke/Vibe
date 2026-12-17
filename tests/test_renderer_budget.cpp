@@ -7,6 +7,7 @@
 #include "engine/overlay_center.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
+#include "engine/render_plan.h"
 #include "engine/terrain_acceleration.h"
 #include "engine/terrain_patch_nodes.h"
 #include <vector>
@@ -237,4 +238,93 @@ TEST_CASE("Vegetation bounds include stretched crowns at every growth factor", "
     cache.reset();
     cache.refresh(129,add);
     REQUIRE(calls == 130);
+}
+
+TEST_CASE("Only the forward pass allocates reservoirs or reads half shadows", "[renderer]") {
+    for (unsigned flags = 0; flags < 32; ++flags) {
+        const bool deferred = flags & 1, reuse = flags & 2, gi = flags & 4;
+        const bool half = flags & 8, trace = flags & 16;
+        const auto plan = render::lighting(deferred, reuse, gi, half, trace);
+        CHECK(plan.deferred == deferred);
+        CHECK(plan.reservoirs == (!deferred && reuse && gi));
+        CHECK(plan.shadow_lr == (!deferred && half && trace));
+        CHECK(render::reservoir_bytes(3840, 2160, plan.reservoirs) ==
+              (plan.reservoirs ? 1194393600ull : 48ull));
+    }
+    CHECK(render::reservoir_bytes(8192, 8192, true) == 9663676416ull);
+}
+
+TEST_CASE("Terrain selects the correct shading targets at native and reduced scales", "[renderer]") {
+    using Path = render::TerrainPath;
+    for (bool patches : {false,true}) {
+        for (float scale : {.5f, .75f, 1.f}) {
+            CHECK(render::terrain_path(false, patches, scale) == Path::Full);
+            CHECK(render::terrain_path(true, patches, scale) ==
+                  (patches ? (scale < 1.f ? Path::PatchGrid : Path::Patch) :
+                             (scale < 1.f ? Path::Low : Path::Full)));
+        }
+    }
+    CHECK(render::scaled_extent(1919, .75f) == 1439);
+    CHECK(render::scaled_extent(1079, .5f) == 540);
+    CHECK(render::scaled_extent(1, .25f) == 1);
+    CHECK(render::scaled_extent(101, 2.f) == 101);
+    CHECK(render::tiles(1919, 16) == 120);
+    CHECK(render::tiles(1079, 16) == 68);
+}
+
+TEST_CASE("Filter graph removes unused jobs and publishes each HDR version once", "[renderer]") {
+    using namespace render::filters;
+    for (bool lamps : {false,true}) for (bool glossy : {false,true}) {
+        std::vector<int> events{0}, actual;
+        if (lamps || glossy) events.push_back(-int(Hdr | Jobs));
+        if (lamps) events.push_back(1);
+        if (lamps && glossy) events.push_back(-int(Lamp));
+        if (glossy) events.push_back(2);
+        record(lamps, glossy, [&](render::Mask m){ actual.push_back(-int(m)); },
+               [&](const render::Pass& pass){ actual.push_back(pass.mode); });
+        CHECK(actual == events);
+    }
+    render::Graph<4> graph;
+    graph.add({"resolve", 1, 2, 0});
+    graph.add({"unused", 16, 8, 1});
+    graph.add({"producer", 32, 1 | 4, 2});
+    std::vector<int> order;
+    graph.record_for(32, 2 | 4, [&](auto p){ order.push_back(p.mode); });
+    CHECK(order == std::vector<int>{2,0});
+    REQUIRE_THROWS(graph.record_for(32, 8, [](auto){}));
+    REQUIRE_THROWS(graph.record_for(32, 64, [](auto){}));
+    graph.record_for(32, 32, [](auto){ FAIL("imported output was already available"); });
+}
+
+TEST_CASE("Indirect filter lists fit dispatch limits and do not alias history", "[renderer]") {
+    for (auto size : {glm::uvec2(1,1), {9,5}, {1919,1079}, {2561,1441},
+                      {3840,2160}, {7680,4320}, {16384,16384}}) {
+        const auto [w,h] = std::array{size.x, size.y};
+        const auto g = render::filter_grid(w,h);
+        CHECK(g.count <= 65535u);
+        CHECK(g.groups() <= 65535u);
+        CHECK(g.groups() * 64 == g.side * g.side);
+        CHECK(g.words() == 12 + 3 * g.count + 4 * g.mask_words);
+        CHECK(((h-1) / 4) * render::tiles(w,8) + (w-1) / 8 == g.mask_words-1);
+        CHECK(((h-1) / g.side) * g.columns + (w-1) / g.side == g.count-1);
+        // Dispatch every tile, including the last partial row and column.
+        uint64_t covered = 0;
+        for (uint32_t t = 0; t < g.count; ++t) {
+            uint32_t x = t % g.columns * g.side, y = t / g.columns * g.side;
+            covered += std::min(w-x, g.side) * std::min(h-y, g.side);
+        }
+        CHECK(covered == uint64_t(w) * h);
+    }
+}
+
+TEST_CASE("Depth snapshots and compute timestamps tolerate cold starts and wrap", "[renderer]") {
+    using render::Snapshot;
+    CHECK(render::snapshot(false, false) == Snapshot::Initialize);
+    CHECK(render::snapshot(false, true) == Snapshot::Skip);
+    CHECK(render::snapshot(true, false) == Snapshot::Copy);
+    CHECK(render::snapshot(true, true) == Snapshot::Copy);
+    CHECK(render::timestamp_delta(0xfffffffeu, 3, 32) == 5);
+    CHECK(render::timestamp_delta((1ull << 36) - 7, 9, 36) == 16);
+    CHECK(render::timestamp_delta(UINT64_MAX, 0, 64) == 1);
+    CHECK(render::timestamp_delta(100, 400, 0) == 0);
 }

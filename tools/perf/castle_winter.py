@@ -31,6 +31,7 @@ def overrides(detail=False):
                       "VIBE_FACE_ASYNC", "VIBE_FACE_TEST", "VIBE_FACE_TALK",
                       "VIBE_PROF_DETAIL", "VIBE_LOG_SHADOW_CACHE", "VIBE_LOG_GROUND_SUN",
                       "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES", "VIBE_LOG_PART_CULL",
+                      "VIBE_SYNC_STRICT", "VIBE_LAMP_DN", "VIBE_REFL_DN", "VIBE_LITE_TERRAIN",
                       "VIBE_LOG_PRIMS", "VIBE_LOG_VEGLOD", "VIBE_TEST_ANIM_TIME",
                       "VIBE_TEST_ANIM_FROM", "VIBE_TEST_REALTIME", "VIBE_SHOT_CLOCK")}
     if "VIBE_TEST_REALTIME" not in flags:
@@ -49,9 +50,13 @@ def summary(log, season):
     if any(int(count) for count in re.findall(r"\bvk_err=(\d+)", log)):
         raise ValueError(f"Vulkan errors during {season} run")
     rows = []
+    compute = []
     # Sequence readbacks wait on a fence. Keep those frames out of the
     # pass medians and reserve the last ten pre-capture samples.
     for line in log.split("[screenshot] saved ", 1)[0].splitlines():
+        if "gpu-compute queue=" in line:
+            compute.append({"compute_" + k: float(v) for k, v in re.findall(
+                r'(face|groups|skin|blas|tlas|span)=([0-9.]+)', line)})
         if "gpu-passes " in line and " | sum=" in line:
             rows.append({k: float(v) for k, v in re.findall(
                 r'(\S+)=([0-9.]+)', line.split("gpu-passes ", 1)[1])})
@@ -60,8 +65,14 @@ def summary(log, season):
     # Normal logs omit passes below 0.05 ms. Detailed logs include them.
     rows = rows[-10:]
     digits = 4 if re.search(r"gpu-passes .*?=\d+\.\d{4}\b", log) else 3
-    return {k: round(median(row.get(k, 0) for row in rows), digits)
-            for k in sorted(set().union(*rows))}
+    result = {k: round(median(row.get(k, 0) for row in rows), digits)
+              for k in sorted(set().union(*rows))}
+    # Compute can overlap graphics. Never sum their spans.
+    if len(compute) >= 10:
+        recent = compute[-10:]
+        for k in sorted(set.intersection(*(set(row) for row in recent))):
+            result[k] = round(median(row[k] for row in recent), 4)
+    return result
 
 
 def percentiles(log):

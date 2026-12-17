@@ -154,10 +154,12 @@ VulkanEngine::VulkanEngine()
       simple_saved_rt_(settings_->simple_saved_rt_),
       rt_prev_frame_(settings_->rt_prev_frame_) { alloc_private_state(); }
 
-bool VulkanEngine::deferred_owns_lighting() const {
-        return deferred_lighting_active_ && deferred_lighting_pipeline_ &&
-               !rt_.gi_restir_enabled; // SVGF filters the final colour, independent of lighting ownership.
-    }
+render::LightingPlan VulkanEngine::lighting_plan() const {
+    return render::lighting(deferred_pass_ready(), rt_.gi_restir_enabled,
+                            rt_.gi_samples > 0 && rt_.gi_strength > 1e-4f,
+                            rt_.half_rate_shadows, shadow_lr_pipeline_ && rt_.shadow_enabled &&
+                            rt_.shadow_strength > 1e-3f);
+}
 
 float VulkanEngine::plant_max_d(int species) const {
         const float d = species == 16 ? 70.0f                                        // water lilies (a heavy mesh: 9000 rafts at 120 m cost 3 ms)
@@ -423,12 +425,9 @@ void VulkanEngine::init() {
                                      spom, kSpomMaterialCount,
                                      grass_mask_.view,
                                      fog_->wisp.view,
-                                     // Session 3 aliases both bindings to buf[0]
-                                     // (see restir.cpp::init_restir). When session
-                                     // 5 ships proper FIF descriptor sets, restore
-                                     // buf[1 - write_slot] / buf[write_slot] here.
-                                     reservoir_buf_[0],
-                                     reservoir_buf_[0]);
+                                     // Both bindings use one ring, indexed by frame.
+                                     reservoir_buf_,
+                                     reservoir_buf_);
         write_depth_copy_binding();   // binding 27 (prepass depth copy)
         nheight::ensure_white(device_, allocator_, graphics_queue_, graphics_queue_family_);
         nheight::write(device_, scene_desc_set_, texture_sampler_, kTextureCount);      // binding 74: the normal maps' heights (nheight.h)
@@ -462,8 +461,7 @@ void VulkanEngine::init() {
     init_shadow_lr(); tm("init_shadow_lr");
     // Forward irradiance history (scene bindings 20 and 21).
     init_svgf_targets(); tm("init_svgf_targets");
-    // VRS attachment is sized in LR-tile units, so it must come after
-    // init_terrain_raymarch_lowres() has set tr_->lr_extent.
+    // Size for the native target even when only the reduced grid uses VRS.
     init_vrs_attachment(); tm("init_vrs_attachment");
     init_sun_shadow_pipeline(); tm("init_sun_shadow_pipeline");
     init_grass_pipeline(); tm("init_grass_pipeline");

@@ -242,12 +242,12 @@ void VulkanEngine::update_terrain_patches() {
     S.count = 0;
     S.drawn = S.drawn_early = S.culled = false;
     const bool on = terrain_patches_on();
-    // The depth picture is the low-resolution terrain's depth target at full size: a change of
-    // the setting makes those targets again (pipelines_setup.cpp init_terrain_raymarch_lowres).
-    if (on != S.was_on) {
-        S.was_on = on;
-        if (rt_.terrain_raymarch_scale < 0.999f) tr_lowres_recreate_pending_ = true;
-    }
+    // A settings change can happen after this frame's allocation point.
+    // Fall back to the full pass until depth and colour both match.
+    const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, on, rt_.terrain_raymarch_scale);
+    if ((path == render::TerrainPath::Low) != tr_->lowres_targets ||
+        (path == render::TerrainPath::PatchGrid) != (tr_->grid_extent.width != 0))
+        tr_lowres_recreate_pending_ = true;
     if (!on) return;
     if (tr_->lr_extent.width != render_extent_.width || tr_->lr_extent.height != render_extent_.height ||
         tr_->lr_depth_view == VK_NULL_HANDLE) {

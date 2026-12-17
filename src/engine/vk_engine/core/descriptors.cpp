@@ -1038,12 +1038,11 @@ void VulkanEngine::update_scene_ubo() {
                                rt_.ao_radius,
                                rt_.ambient_strength,
                                rt_.shadow_strength);
-    // ReSTIR-lite: when on, hand the shader gi_samples / 4 (rounded down,
-    // floored at 1 if gi_samples > 0). The 4x reduction is the visible
-    // perf win for session 1; sessions 2+ replace this with the actual
-    // reservoir-resampled algorithm — see docs/restir_plan.md.
+    // The deferred path already reprojects GI and rejects disocclusions. Its
+    // reduced ray budget must never re-enable forward shading. If the forward
+    // ring cannot be allocated, keep the full budget instead.
     int gi_samples_eff = rt_.gi_samples;
-    if (rt_.gi_restir_enabled && gi_samples_eff > 0) {
+    if (rt_.gi_restir_enabled && (deferred_pass_ready() || reservoir_active_) && gi_samples_eff > 0) {
         gi_samples_eff = std::max(1, gi_samples_eff / 4);
     }
     if (rr_low) gi_samples_eff = std::min(gi_samples_eff, 2);
@@ -1052,38 +1051,9 @@ void VulkanEngine::update_scene_ubo() {
                                 (rt_.reflections_enabled ? 1 : 0) | shade_flat_bits_,      // (bits 1-3: the shading test - scene_ubo.glsl FLAT_*)
                                 rt_.gi_bounces,
                                 rt_.ao_mode);  // 0=off, 1=fast, 2=RTAO
-    // ReSTIR session 3+4 (temporal + spatial reservoir blend) was
-    // quarantined after shipping (visible wobble). Session 5 fixed both
-    // root causes and re-enables it (see the restir_params line below).
-    //
-    // The session-1 gi_samples / 4 reduction also stays in effect when
-    // rt_.gi_restir_enabled (see gi_samples_eff above): ReSTIR converges
-    // the quartered sample count back to full quality via temporal +
-    // spatial reservoir reuse.
-    //
-    // restir_params packing:
-    // .x: ReSTIR enabled (rt_.gi_restir_enabled). Consumed ONLY by the
-    //     two reservoir gates in cube.frag — verified no other shader
-    //     reads restir_params.x, so this is independent of FSR.
-    // .y: M_max (sample-count cap; bounds temporal variance/lag).
-    // .zw: jitter UV delta (cur−prev) for FSR3 motion-vec jitter
-    //      cancellation in cube.frag and terrain_raymarch.frag.
-    //      Only non-zero when FSR is on (TAA expects jittered motion
-    //      vec, would freeze if subtracted unconditionally).
-    // A projection offset j moves clip.xy by -j*w, hence -j/2 in UV.
+    // Only the forward path can access the ring. zw is also used by motion vectors.
     const glm::vec2 jdelta_uv = -0.5f * current_frame_view_.motion_jitter;
-    // .x re-enabled in ReSTIR session 5. It is consumed ONLY by the two
-    // temporal/spatial reservoir gates in cube.frag (verified — no other
-    // shader reads restir_params.x), so driving it from the user toggle
-    // is independent of FSR. The session 3+4 quarantine root causes are
-    // now fixed: (a) the single-buffer aliasing race is gone — the
-    // reservoir SSBO is a 3-region ring indexed by frame%3 (race-free
-    // under kFrameOverlap=2; see restir.cpp), and (b) disocclusion is
-    // depth-aware — cube.frag carries prev cam-distance in the reservoir
-    // pad slot and rejects reprojected/neighbour samples whose surface
-    // is too far in normal OR depth. .z is no longer the (jitter-
-    // polluted) normal threshold; cube.frag uses fixed constants.
-    float restir_on = rt_.gi_restir_enabled ? 1.0f : 0.0f;
+    float restir_on = reservoir_active_ ? 1.0f : 0.0f;
     data.restir_params = glm::vec4(restir_on, 32.0f, jdelta_uv.x, jdelta_uv.y);
     // .x = SPOM bump-depth. .yzw = procedural ground splat knobs
     // (free slots — no UBO layout change): y = material strength,
@@ -1111,7 +1081,7 @@ void VulkanEngine::update_scene_ubo() {
     data.terrain_local_info = glm::vec4(
         (!rt_.terrain_raymarch_enabled && rt_.water_enabled) ? 1.0f : 0.0f,
         terrain_height_max_ + 5.0f,   // .y = mesh max height (air early-out)
-        rt_.half_rate_shadows ? 1.0f : 0.0f,
+        lighting_plan().shadow_lr ? 1.0f : 0.0f,
         1.0f);
     // Copy the baked 32×32 hi-Z max-cell grid into the UBO (1024
     // floats → 256 vec4). The grid is static after level load (baked
@@ -1236,7 +1206,6 @@ void VulkanEngine::update_scene_ubo() {
         // .w = 1 when the deferred pass owns lighting for material 1/3
         // pixels: cube.frag then writes the G-buffer and skips its own
         // shadow/GI/AO/fog (deferred overwrites that colour anyway).
-        // Kept 0 when SVGF or ReSTIR need cube.frag's GI side outputs.
         deferred_owns_lighting() ? 1.0f : 0.0f);
     // Anti-tile blend params -- gates the rotated extra sample inside
     // cube.frag's terrain splat. .x is the master toggle; .y the blend

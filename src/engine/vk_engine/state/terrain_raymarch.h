@@ -16,6 +16,13 @@ struct VulkanEngine::TerrainRaymarchState {
     // bilinear-upscales them into the full-res scene_color/depth with
     // depth-aware blending so rasterised cubes/castle still occlude
     // correctly. Each LR* image is sized at render_extent_ × scale.
+    // With patches the hit and depth stay native. Only the ground colour,
+    // height and distance use the reduced grid. Water always shades at native.
+    VkExtent2D grid_extent{};
+    bool grid_ready = false;
+    bool lowres_targets = false;
+    VkPipeline grid_pipeline = VK_NULL_HANDLE;
+    VkShaderModule reduced_module = VK_NULL_HANDLE;
     VkImage         lr_color_image  = VK_NULL_HANDLE;
     VmaAllocation   lr_color_alloc  = nullptr;
     VkImageView     lr_color_view   = VK_NULL_HANDLE;

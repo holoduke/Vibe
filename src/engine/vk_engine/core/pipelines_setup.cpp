@@ -285,8 +285,8 @@ void VulkanEngine::destroy_terrain_pipelines() {
 }
 
 // The ground shader's variants built on demand (terrain_rm_request_variant): their pipeline set-up.
-static vkpipe::GraphicsPipelineConfig g_rm_variant_cfg[3];
-static bool g_rm_variant_ok[3] = { false, false, false };
+static vkpipe::GraphicsPipelineConfig g_rm_variant_cfg[4];
+static bool g_rm_variant_ok[4] = {};
 // The mesh terrain's water plane, also on demand (terrain_water_plane_request).
 static vkpipe::GraphicsPipelineConfig g_water_plane_cfg;
 static bool g_water_plane_ok = false;
@@ -362,7 +362,7 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
         mo.enable_vrs = false;
         vkpipe::build_graphics_pipeline_startup(device_, mo, &tr_->march_pipeline);
     }
-    // The ground's shading rate (terrain_vrs.frag): one R8 number per tile, from the march's picture.
+    // The ground's shading rate (terrain_vrs.frag): one R8 number per tile, from the current hit image.
     tr_->vrs_module = vrs_supported_ ? vkpipe::load_shader_module(device_, sd + "/terrain_vrs.frag.spv") : VK_NULL_HANDLE;
     if (tr_->vrs_module) {
         vkpipe::GraphicsPipelineConfig vr = cfg;
@@ -383,6 +383,7 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     const VkDevice dev = device_;
     auto build = [dev](const vkpipe::GraphicsPipelineConfig& c, int prio = 0) { return vkpipe::build_graphics_pipeline_async(dev, c, prio); };
     terrain_rm_build_[0] = build(cfg);
+    g_rm_variant_ok[1] = false;
     {
         // No snow, no winter code: a build of the same shader without it (0.2 - 0.4 ms).
         terrain_raymarch_summer_module_ = vkpipe::load_shader_module(device_, sd + "/terrain_raymarch_summer.frag.spv");
@@ -393,20 +394,30 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
         }
     }
     {
-        g_rm_variant_cfg[2] = cfg;
-        g_rm_variant_cfg[2].color_formats = { scene_color_format_, motion_vec_format_ };
-        g_rm_variant_cfg[2].enable_vrs = false;
-        g_rm_variant_ok[2] = true;
+        // Never bind a shader which samples the grid while rendering into it.
+        tr_->reduced_module = vkpipe::load_shader_module(device_, sd + "/terrain_reduced.frag.spv");
+        auto reduced = cfg;
+        reduced.frag = tr_->reduced_module;
+        reduced.color_formats = { scene_color_format_, motion_vec_format_ };
+        reduced.enable_vrs = false;
+        g_rm_variant_cfg[2] = reduced;
+        g_rm_variant_ok[2] = reduced.frag != VK_NULL_HANDLE;
+        reduced.depth_format = VK_FORMAT_UNDEFINED;
+        reduced.depth_test = reduced.depth_write = false;
+        reduced.enable_vrs = vrs_supported_;
+        g_rm_variant_cfg[3] = reduced;
+        g_rm_variant_ok[3] = reduced.frag != VK_NULL_HANDLE;
     }
     // (the summer and the low-resolution builds are not compiled at start: only when a frame asks
     //  for them - terrain_rm_request_variant - so a first start compiles what the settings use)
 }
 
-// A variant of the ground shader (1 summer, 2 low-resolution) is wanted by this frame: queued once,
+// A variant of the ground shader (1 summer, 2 low-resolution, 3 patch shading) is wanted by this frame: queued once,
 // collected by finish_terrain_raymarch_pipeline; the frame draws what it has meanwhile.
 void VulkanEngine::terrain_rm_request_variant(int i) {
-    if (i < 1 || i > 2 || !g_rm_variant_ok[i] || terrain_rm_build_[i].valid()) return;
-    if ((i == 1 && terrain_raymarch_summer_pipeline_) || (i == 2 && terrain_raymarch_lr_pipeline_)) return;
+    if (i < 1 || i > 3 || !g_rm_variant_ok[i] || terrain_rm_build_[i].valid()) return;
+    if ((i == 1 && terrain_raymarch_summer_pipeline_) || (i == 2 && terrain_raymarch_lr_pipeline_) ||
+        (i == 3 && tr_->grid_pipeline)) return;
     g_rm_variant_ok[i] = false;
     terrain_rm_build_[i] = vkpipe::build_graphics_pipeline_async(device_, g_rm_variant_cfg[i], i == 1 ? 1 : 0);
 }
@@ -415,13 +426,14 @@ void VulkanEngine::finish_terrain_raymarch_pipeline(int mode) {
     if (terrain_water_build_.valid() &&
         (mode == 2 || terrain_water_build_.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready))
         terrain_water_pipeline_ = terrain_water_build_.get();
-    if (!terrain_rm_build_[0].valid() && !terrain_rm_build_[1].valid() && !terrain_rm_build_[2].valid()) return;
+    if (!terrain_rm_build_[0].valid() && !terrain_rm_build_[1].valid() && !terrain_rm_build_[2].valid() && !terrain_rm_build_[3].valid()) return;
     const bool was = terrain_rm_build_[0].valid();
-    VkPipeline* dst[3] = { &terrain_raymarch_pipeline_, &terrain_raymarch_summer_pipeline_, &terrain_raymarch_lr_pipeline_ };
+    VkPipeline* dst[4] = { &terrain_raymarch_pipeline_, &terrain_raymarch_summer_pipeline_,
+                           &terrain_raymarch_lr_pipeline_, &tr_->grid_pipeline };
     const auto t0 = std::chrono::steady_clock::now();
     for (;;) {
         int left = 0;
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (!terrain_rm_build_[i].valid()) continue;
             if (terrain_rm_build_[i].wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) *dst[i] = terrain_rm_build_[i].get();
             else if (mode == 2 || i == 0) ++left;
@@ -472,6 +484,10 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     tr_->vrs_module = VK_NULL_HANDLE;
     terrain_raymarch_lite_pipeline_ = terrain_raymarch_lite_lr_pipeline_ = VK_NULL_HANDLE;
     terrain_raymarch_lite_module_ = VK_NULL_HANDLE;
+    if (tr_->grid_pipeline) vkDestroyPipeline(device_, tr_->grid_pipeline, nullptr);
+    if (tr_->reduced_module) vkDestroyShaderModule(device_, tr_->reduced_module, nullptr);
+    tr_->grid_pipeline = VK_NULL_HANDLE;
+    tr_->reduced_module = VK_NULL_HANDLE;
     if (terrain_raymarch_lr_pipeline_) {
         vkDestroyPipeline(device_, terrain_raymarch_lr_pipeline_, nullptr);
         terrain_raymarch_lr_pipeline_ = VK_NULL_HANDLE;
@@ -640,10 +656,8 @@ void VulkanEngine::destroy_terrain_water_pipeline() {
 // world pass with depth-test LESS_OR_EQUAL so the already-prepass-
 // populated cube/castle depths properly occlude the procedural surface.
 bool VulkanEngine::tr_use_lowres() const {
-    // (not with the patch terrain: its depth picture is at full size, and the terrain pass that
-    //  reads it is the full-resolution one - terrain_patches.cpp)
-    return rt_.terrain_raymarch_enabled &&
-           rt_.terrain_raymarch_scale < 0.999f && !terrain_patches_on();
+    return tr_->lowres_targets && render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+                                rt_.terrain_raymarch_scale) == render::TerrainPath::Low;
 }
 
 // The low-resolution march runs ahead of the terrain pass - the full-resolution one, and the
@@ -662,22 +676,21 @@ bool VulkanEngine::tr_march_prepass_on() const {
 }
 
 void VulkanEngine::init_terrain_raymarch_lowres() {
-    // Compute the scaled extent. Floor to int, min 1.
-    float s = std::clamp(rt_.terrain_raymarch_scale, 0.25f, 1.0f);
-    // Water-only mode (mesh terrain active + water on) skips the whole
-    // terrain march — it's cheap, so render it at FULL res. Half/quarter
-    // res water was the cause of the gap + stair-step line artifacts
-    // along terrain↔water silhouettes (the depth-aware upscale can't
-    // reconstruct a clean edge between full-res rasterised terrain and
-    // a low-res water buffer).
-    if (!rt_.terrain_raymarch_enabled) s = 1.0f;
-    // The patch terrain draws its depth picture into the depth target made here: full size.
-    if (terrain_patches_on()) s = 1.0f;
-    uint32_t lw = std::max<uint32_t>(1u, static_cast<uint32_t>(
-        std::round(static_cast<float>(render_extent_.width)  * s)));
-    uint32_t lh = std::max<uint32_t>(1u, static_cast<uint32_t>(
-        std::round(static_cast<float>(render_extent_.height) * s)));
-    tr_->lr_extent = { lw, lh };
+    const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+                                           rt_.terrain_raymarch_scale);
+    const bool low = path == render::TerrainPath::Low;
+    const bool grid = path == render::TerrainPath::PatchGrid;
+    const float s = low || grid ? rt_.terrain_raymarch_scale : 1.f;
+    const VkExtent2D shade{render::scaled_extent(render_extent_.width, s),
+                           render::scaled_extent(render_extent_.height, s)};
+    const VkExtent2D depth = low ? shade : render_extent_;
+    const uint32_t lw = depth.width, lh = depth.height;
+    tr_->lr_extent = depth;
+    tr_->lowres_targets = low;
+    tr_->grid_extent = grid ? shade : VkExtent2D{};
+    tr_->grid_ready = false;
+    // Unused descriptors still need a valid sampled view.
+    const VkExtent2D colour = low || grid ? shade : VkExtent2D{1,1};
 
     auto make_color = [&](VkFormat fmt, VkImage& img, VmaAllocation& alloc,
                            VkImageView& view, const char* tag) {
@@ -686,7 +699,7 @@ void VulkanEngine::init_terrain_raymarch_lowres() {
             .pNext = nullptr, .flags = 0,
             .imageType = VK_IMAGE_TYPE_2D,
             .format = fmt,
-            .extent = { lw, lh, 1 },
+            .extent = { colour.width, colour.height, 1 },
             .mipLevels = 1, .arrayLayers = 1,
             .samples = VK_SAMPLE_COUNT_1_BIT,
             .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -951,28 +964,19 @@ void VulkanEngine::init_terrain_raymarch_lowres() {
         bw[1].dstBinding = 37; bw[1].pImageInfo = &bd;
         vkUpdateDescriptorSets(device_, 2, bw, 0, nullptr);
     }
-    log::infof("terrain raymarch low-res targets: %ux%u (%.0f%%)",
-               lw, lh, s * 100.0f);
+    log::infof("[terrain] depth %ux%u shading %ux%u grid=%d", lw, lh,
+               shade.width, shade.height, int(grid));
 }
 
 void VulkanEngine::init_vrs_attachment() {
-    if (!vrs_supported_) return;
-    if (vrs_image_ != VK_NULL_HANDLE) return;
-    // Attachment is sized so each texel covers a (tile.w × tile.h) block
-    // of the LR raymarch render extent. NVIDIA + AMD currently report
-    // 8×8 or 16×16. Round up so the attachment covers every pixel even
-    // if (extent % tile) != 0; the trailing partial-tile texels just
-    // shade slightly extra area, which is harmless.
-    // (from the render size itself, as init_terrain_raymarch_lowres works it out: this runs on a
-    // render-scale change BEFORE those targets exist, and with their size still zero the rate
-    // image came out 1x1 - it never covered the picture)
-    const float lr_s = rt_.terrain_raymarch_enabled ? std::clamp(rt_.terrain_raymarch_scale, 0.25f, 1.0f) : 1.0f;
-    const uint32_t base_w = std::max<uint32_t>(1, uint32_t(std::round(float(render_extent_.width)  * lr_s)));
-    const uint32_t base_h = std::max<uint32_t>(1, uint32_t(std::round(float(render_extent_.height) * lr_s)));
+    if (!vrs_supported_ || vrs_image_ != VK_NULL_HANDLE) return;
+    // The full-size allocation covers both native and grid passes, including
+    // switching terrain presets independently of the swapchain.
+    const uint32_t base_w = render_extent_.width, base_h = render_extent_.height;
     const uint32_t tw = std::max<uint32_t>(1, vrs_texel_size_.width);
     const uint32_t th = std::max<uint32_t>(1, vrs_texel_size_.height);
-    vrs_extent_.width  = (base_w + tw - 1) / tw;
-    vrs_extent_.height = (base_h + th - 1) / th;
+    vrs_extent_.width  = render::tiles(base_w, tw);
+    vrs_extent_.height = render::tiles(base_h, th);
 
     VkImageCreateInfo ici{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -985,8 +989,7 @@ void VulkanEngine::init_vrs_attachment() {
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         // (COLOR_ATTACHMENT: the rate is drawn into it every frame - render_terrain_vrs_rate)
         .usage = VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR |
-                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                 VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0, .pQueueFamilyIndices = nullptr,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
@@ -1009,54 +1012,9 @@ void VulkanEngine::init_vrs_attachment() {
     };
     vk_check(vkCreateImageView(device_, &vci, nullptr, &vrs_view_), "vrs view");
 
-    // What it holds at first: full rate everywhere. The rate itself is drawn into it every
-    // frame from the terrain's low-resolution march (terrain_vrs.frag: coarse only where all
-    // the ground in a tile is near). It used to be a fixed pattern made here - coarse toward
-    // the screen's edges, whatever was there: far mountains at the sides came out in steps.
-    const size_t n = static_cast<size_t>(vrs_extent_.width) *
-                     static_cast<size_t>(vrs_extent_.height);
-    std::vector<uint8_t> rates(n, 0);
-
-    // Stage + copy + final transition to FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL.
-    VkBuffer staging = VK_NULL_HANDLE;
-    VmaAllocation staging_alloc = nullptr;
-    {
-        VkBufferCreateInfo bci{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .pNext = nullptr, .flags = 0,
-            .size = n,
-            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        };
-        VmaAllocationCreateInfo bac{};
-        bac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-        bac.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                    VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        VmaAllocationInfo bai{};
-        vk_check(vmaCreateBuffer(allocator_, &bci, &bac, &staging, &staging_alloc,
-                                 &bai), "vrs staging");
-        std::memcpy(bai.pMappedData, rates.data(), n);
-    }
-    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
-                            [&](VkCommandBuffer cb) {
-        vkinit::transition_image(cb, vrs_image_,
-                                  VK_IMAGE_LAYOUT_UNDEFINED,
-                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkBufferImageCopy region{};
-        region.bufferOffset = 0;
-        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        region.imageSubresource.mipLevel = 0;
-        region.imageSubresource.baseArrayLayer = 0;
-        region.imageSubresource.layerCount = 1;
-        region.imageExtent = { vrs_extent_.width, vrs_extent_.height, 1 };
-        vkCmdCopyBufferToImage(cb, staging, vrs_image_,
-                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        vkinit::transition_image(cb, vrs_image_,
-                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                  VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR);
-    });
-    vmaDestroyBuffer(allocator_, staging, staging_alloc);
-    log::infof("VRS attachment %ux%u uploaded (tile %ux%u)",
+    // A rate attachment is only consumed after the same frame's fullscreen
+    // producer. No staging copy or one-time queue submission is necessary.
+    log::infof("VRS attachment %ux%u (tile %ux%u)",
                vrs_extent_.width, vrs_extent_.height,
                vrs_texel_size_.width, vrs_texel_size_.height);
 }
@@ -1075,13 +1033,15 @@ void VulkanEngine::destroy_vrs_attachment() {
 }
 
 void VulkanEngine::recreate_vrs_attachment() {
+    // Swapchain recreation already retired all submissions.
     if (!vrs_supported_) return;
-    vkDeviceWaitIdle(device_);
     destroy_vrs_attachment();
     init_vrs_attachment();
 }
 
 void VulkanEngine::destroy_terrain_raymarch_lowres() {
+    // A new depth view may get the same numeric handle after a settings change.
+    veg_hiz_t_src_ = VK_NULL_HANDLE;
     if (tr_->shade_view) {
         vkDestroyImageView(device_, tr_->shade_view, nullptr);
         tr_->shade_view = VK_NULL_HANDLE;
@@ -1150,9 +1110,9 @@ void VulkanEngine::recreate_terrain_raymarch_lowres() {
 }
 
 // Half-rate sun-shadow occlusion buffer: R8_UNORM at render_extent_/2.
-// Rendered by a fullscreen PCSS pass (Phase 2), bilateral-upsampled in
+// Drawn at half resolution for brushes and props, sampled with linear filtering in
 // cube.frag (Phase 3). Allocated unconditionally (cheap, ~0.5 MB) so
-// the runtime toggle needs no resize; sampled via tr_->lr_sampler.
+// the runtime toggle needs no resize. Sampled via linear_sampler_.
 void VulkanEngine::init_shadow_lr() {
     uint32_t sw = std::max<uint32_t>(1u, render_extent_.width  / 2u);
     uint32_t sh = std::max<uint32_t>(1u, render_extent_.height / 2u);
@@ -1190,6 +1150,11 @@ void VulkanEngine::init_shadow_lr() {
     };
     vk_check(vkCreateImageView(device_, &vci, nullptr, &shadow_lr_view_),
              "shadow_lr view");
+    // A forward-capable shader can bind this descriptor on a frame
+    // without the shadow producer. Keep its declared layout valid.
+    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        vkinit::transition_image(cb, shadow_lr_image_, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    });
     log::infof("half-rate shadow buffer: %ux%u R8", sw, sh);
 }
 
@@ -1224,7 +1189,7 @@ static void rewrite_binding18_shadow_lr(VkDevice device,
 }
 
 void VulkanEngine::recreate_shadow_lr() {
-    vkDeviceWaitIdle(device_);
+    // Called after swapchain recreation has retired old submissions.
     destroy_shadow_lr();
     init_shadow_lr();
     rewrite_binding18_shadow_lr(device_, scene_desc_set_,
@@ -1664,23 +1629,7 @@ void VulkanEngine::init_shadow_lr_pipeline() {
     scfg.alpha_blend_color0_only = false;
     shadow_lr_pipeline_ = vkpipe::build_graphics_pipeline(device_, scfg);
 
-    // Wire the produced image as a sampled texture at scene_desc binding 18
-    // for cube.frag's bilateral-upsample consumer (Phase 3). linear_sampler_
-    // (CLAMP_TO_EDGE, LINEAR mag/min) gives the bilinear interpolation that
-    // is the "bilateral" in this minimum-viable upsample — Phase 3.5 may
-    // add depth/normal edge-stopping if silhouette bleed is visible.
-    if (scene_desc_set_ && shadow_lr_view_ && linear_sampler_) {
-        VkDescriptorImageInfo sh_bi{ linear_sampler_, shadow_lr_view_,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet w{};
-        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = scene_desc_set_;
-        w.dstBinding = 18;
-        w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w.pImageInfo = &sh_bi;
-        vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
-    }
+    rewrite_binding18_shadow_lr(device_, scene_desc_set_, shadow_lr_view_, linear_sampler_);
     log::info("shadow_lr pipeline built (half-rate sun shadow producer)");
 }
 

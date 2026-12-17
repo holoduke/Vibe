@@ -27,6 +27,9 @@
         }
     }
 #endif
+#if defined(VIBE_GROUND) && !defined(VIBE_REDUCED)
+    if ((int(pc.grass_params.w) & 2) != 0 && grid_resolve(t, pos)) return;
+#endif
 #ifdef VIBE_LITE
     {
         vec3 n_l = calcNormal(pos, t);

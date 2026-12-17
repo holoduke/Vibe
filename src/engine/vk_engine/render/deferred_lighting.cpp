@@ -13,6 +13,7 @@
 #include "engine/vk_engine/render/lamp_denoise.h"
 #include "engine/vk_engine/render/refl_denoise.h"
 #include "engine/vk_pipelines.h"
+#include "engine/upscale_inputs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,11 +43,9 @@ static_assert(sizeof(DeferredLightingPC) == 256,
 
 void VulkanEngine::prepare_deferred_lighting_pipelines() {
     if (deferred_lighting_pipeline_layout_) return;
-    // Descriptor set layout: scene UBO + TLAS + gbuffer0 + gbuffer1 +
-    // depth + sun_shadow. Six bindings, all fragment-stage. Reuses the
-    // same binding numbers the shader declares.
+    // Visibility, lighting and both indirect filters share this layout.
     {
-        // Binding 8 retired. The deferred shader computes its own GI.
+        // Binding 8 contains indirect dispatch commands, tile lists and pixel masks.
         VkDescriptorSetLayoutBinding b[52]{};
         b[0].binding = 0;
         b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -138,11 +137,11 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         // 49..51: the glossy reflection filter (refl_denoise.cpp): the lighting pass's record, the two histories
         for (int i = 49; i < 52; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
         for (auto& e : b) e.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
-        b[8] = b[51]; // pack the last entry into the unused slot, preserving shader binding numbers
+        b[8] = b[41]; b[8].binding = 8;
         VkDescriptorSetLayoutCreateInfo dlci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
-            .bindingCount = 51, .pBindings = b,
+            .bindingCount = 52, .pBindings = b,
         };
         vk_check(vkCreateDescriptorSetLayout(device_, &dlci, nullptr,
                                               &deferred_lighting_desc_layout_),
@@ -210,7 +209,7 @@ void VulkanEngine::init_deferred_lighting() {
             { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 },
             { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,     23 + uint32_t(kTextureCount) },
             { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,              24 },
-            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             8 },
+            { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,             9 },
         };
         VkDescriptorPoolCreateInfo pci{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -242,6 +241,10 @@ void VulkanEngine::destroy_deferred_lighting() {
     destroy_radiance_cache();
     light_port_destroy(allocator_);
     light_vis_destroy(device_, allocator_);
+    if (filter_tiles_) vmaDestroyBuffer(allocator_, filter_tiles_, filter_tiles_alloc_);
+    filter_tiles_ = VK_NULL_HANDLE;
+    filter_tiles_alloc_ = nullptr;
+    filter_tile_words_ = 0;
     lamp_dn_destroy(device_, allocator_);
     refl_dn_destroy(device_, allocator_);
     if (deferred_lighting_pipeline_) {
@@ -281,15 +284,35 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     // readers. Nothing is submitted between preparation and the update.
     const bool prepare_vis = light_vis_stale(render_extent_);
     const bool prepare_lamps = lamp_dn_stale(render_extent_);
-    const bool prepare_reflections = refl_dn_stale(render_extent_);
-    const bool rebuild = prepare_vis || prepare_lamps || prepare_reflections;
-    if (rebuild) wait_gpu_frames_idle();
+    const bool refl_enabled = rt_.shadow_enabled && rt_.reflections_enabled &&
+                              !(dlss_rr_active() && rt_.dlss_rr_low_samples);
+    const bool prepare_reflections = refl_dn_stale(render_extent_, refl_enabled);
+    const bool prepare = prepare_vis || prepare_lamps || prepare_reflections;
+    if (prepare) wait_gpu_frames_idle();
     if (prepare_vis)
         light_vis_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
     if (prepare_lamps)
         lamp_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
     if (prepare_reflections)
-        refl_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_);
+        refl_dn_prepare(device_, allocator_, cmd, pipeline_cache_, deferred_lighting_pipeline_layout_, render_extent_, refl_enabled);
+
+    const uint32_t filters = (lamp_dn_active() ? 1u : 0u) | (refl_dn_active() ? 2u : 0u);
+    const auto grid = render::filter_grid(render_extent_.width, render_extent_.height);
+    // Keep only the header and a valid data word when no filter can run.
+    const uint32_t words = filters ? grid.words() : 13u;
+    const bool rebuild = prepare || words != filter_tile_words_;
+    if (words != filter_tile_words_) {
+        if (!prepare) wait_gpu_frames_idle();
+        if (filter_tiles_) vmaDestroyBuffer(allocator_, filter_tiles_, filter_tiles_alloc_);
+        VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        b.size = words * sizeof(uint32_t);
+        b.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                  VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+        VmaAllocationCreateInfo a{};
+        a.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        vk_check(vmaCreateBuffer(allocator_, &b, &a, &filter_tiles_, &filter_tiles_alloc_, nullptr), "filter tiles");
+        filter_tile_words_ = words;
+    }
 
     // A rebuild can reuse a numeric handle for a new view. Refresh even
     // when the signature matches in that case.
@@ -333,7 +356,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
                                        deferred_gi_fast_view_[1],
                                        VK_IMAGE_LAYOUT_GENERAL };
         // Binding 30 is owned by ground_fx.cpp. The others are submitted together.
-        constexpr uint32_t base_writes = 31, visibility_writes = 12, filter_writes = 7;
+        constexpr uint32_t base_writes = 31, visibility_writes = 12, filter_writes = 8;
         constexpr uint32_t write_count = base_writes + visibility_writes + filter_writes;
         VkWriteDescriptorSet w[write_count]{};
         w[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -492,6 +515,8 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
             dn_ii[i] = { VK_NULL_HANDLE, dn_views[i], VK_IMAGE_LAYOUT_GENERAL };
             dw[i] = w[9]; dw[i].dstBinding = uint32_t(45 + i); dw[i].pImageInfo = &dn_ii[i];
         }
+        VkDescriptorBufferInfo tile_bi{filter_tiles_, 0, VK_WHOLE_SIZE};
+        dw[7] = w[25]; dw[7].dstBinding = 8; dw[7].pBufferInfo = &tile_bi;
         // Hash every bound image (including the season-dependent albedo
         // array) and buffer once. All buffer ranges here are fixed.
         uint64_t sig = 1469598103934665603ull;
@@ -533,9 +558,32 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         hb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &hb, 0, nullptr, 0, nullptr);
     }
-    lamp_dn_begin(cmd);      // (the lamps' shadow filter: this frame's record cleared - lamp_denoise.cpp)
-    const bool refl_rr = dlss_rr_active() && rt_.dlss_rr_low_samples;      // (Ray Reconstruction denoises the glossy ray itself: deferred_lighting.frag rr_q)
-    refl_dn_begin(cmd, refl_rr);      // (the glossy reflection filter: this frame's record cleared - refl_denoise.cpp)
+    // A bit per pixel replaces two full RGBA32UI clears. Previous bits
+    // validate history even when an entire tile disappeared last frame.
+    const glm::vec3 eye = current_frame_view_.eye_pos;
+    const glm::vec3 delta = eye - filter_last_eye_;
+    const bool history = !rebuild && filter_last_frame_ + 1 == frame_number_ &&
+        !upscale_inputs::camera_cut(prev_view_proj_valid_, delta.x, delta.y, delta.z, last_frame_dt_, eye.y);
+    filter_last_eye_ = eye;
+    filter_last_frame_ = frame_number_;
+    const uint32_t header[12] = {0, 1, grid.groups(), grid.side, 0, 1, grid.groups(), grid.columns,
+                                 grid.count, grid.mask_words, filters, history ? 1u : 0u};
+    vkCmdUpdateBuffer(cmd, filter_tiles_, 0, sizeof(header), header);
+    if (filters) {
+        const VkDeviceSize first = sizeof(header) + 4ull * grid.count * 3;
+        vkCmdFillBuffer(cmd, filter_tiles_, sizeof(header), grid.count * 4ull, 0);
+        vkCmdFillBuffer(cmd, filter_tiles_, first + (frame_number_ & 1u) * grid.mask_words * 8ull,
+                        grid.mask_words * 8ull, 0);
+    }
+    VkMemoryBarrier2 reset{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    reset.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    reset.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+    reset.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                         VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
+    reset.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+    VkDependencyInfo reset_di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    reset_di.memoryBarrierCount = 1; reset_di.pMemoryBarriers = &reset;
+    vkCmdPipelineBarrier2(cmd, &reset_di);
     // Lighting covers the full target, including sky and pass-through materials.
     vkinit::transition_image(cmd, scene_color_image_,
                               VK_IMAGE_LAYOUT_UNDEFINED,
@@ -621,19 +669,48 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
     vkCmdPushConstants(cmd, deferred_lighting_pipeline_layout_,
                        VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
                        0, sizeof(pcd), &pcd);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
-    vkCmdEndRendering(cmd);
-
     VkImageLayout lit_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    if (lamp_dn_active() || (refl_dn_active() && !refl_rr)) {
-        prof_mark(cmd, "deferred_lighting_main");
-        vkinit::transition_image(cmd, scene_color_image_,
-                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
-        if (lamp_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_)) prof_mark(cmd, "lamp_dn");
-        // THE GLOSSY REFLECTION, FILTERED (refl_denoise.cpp, refl_dn.comp): after the lamps' filter, on the path without RR.
-        if (refl_dn_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, refl_rr)) prof_mark(cmd, "refl_dn");
-        lit_layout = VK_IMAGE_LAYOUT_GENERAL;
-    }
+    render::filters::record((filters & 1u) != 0, (filters & 2u) != 0, [&](render::Mask first) {
+        // Publish HDR and the indirect commands in the same barrier.
+        // Each in-place filter consumes the preceding version of HDR.
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        VkMemoryBarrier2 jobs{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        if (first & render::filters::Jobs) {
+            jobs.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            jobs.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            jobs.dstStageMask = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            jobs.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+            dependency.memoryBarrierCount = 1;
+            dependency.pMemoryBarriers = &jobs;
+        }
+        VkImageMemoryBarrier2 hdr{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        if (first & (render::filters::Hdr | render::filters::Lamp)) {
+            const bool draw = (first & render::filters::Hdr) != 0;
+            if (draw) prof_mark(cmd, "deferred_lighting_main");
+            hdr.srcStageMask = draw ? VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            hdr.srcAccessMask = draw ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            hdr.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            hdr.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            hdr.oldLayout = lit_layout;
+            hdr.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            hdr.srcQueueFamilyIndex = hdr.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            hdr.image = scene_color_image_;
+            hdr.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            dependency.imageMemoryBarrierCount = 1;
+            dependency.pImageMemoryBarriers = &hdr;
+            lit_layout = hdr.newLayout;
+        }
+        vkCmdPipelineBarrier2(cmd, &dependency);
+    }, [&](const render::Pass& pass) {
+        if (pass.mode == 0) {
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            return;
+        }
+        const auto dispatch = pass.mode == 1 ? lamp_dn_dispatch : refl_dn_dispatch;
+        if (dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, render_extent_, filter_tiles_))
+            prof_mark(cmd, pass.name);
+    });
     // Only the optional screen march needs a history copy.
     light_port_finish_lit(cmd, device_, allocator_, scene_color_image_, lit_layout,
                           render_extent_, scene_color_format_, frame_number_);

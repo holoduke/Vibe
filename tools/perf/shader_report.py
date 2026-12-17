@@ -34,6 +34,19 @@ def slots(path):
     return sorted(sorted(d) for d in decorations.values())
 
 
+def check_terrain_slots(shaders):
+    if 'terrain_reduced.frag' not in shaders:
+        return  # Allow older manifests as baselines.
+    for name in ('terrain_reduced.frag', 'terrain_raymarch.frag',
+                 'terrain_raymarch_summer.frag', 'terrain_vrs.frag'):
+        bindings = {entry[1] for group in slots(shaders[name]) if (34, 0) in group
+                    for entry in group if entry[0] == 33}
+        reads_grid = name in ('terrain_raymarch.frag', 'terrain_raymarch_summer.frag')
+        # A writer sampling either of its colour attachments is a feedback loop.
+        if 64 not in bindings or bindings & {9, 10} != ({9, 10} if reads_grid else set()):
+            raise ValueError(f'Unexpected terrain hit or grid bindings in {name}: {sorted(bindings)}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path, help='Build output shaders directory')
@@ -41,6 +54,7 @@ def main():
     parser.add_argument('--validator', default='spirv-val')
     args = parser.parse_args()
     current = modules(args.folder)
+    check_terrain_slots(current)
     baseline = modules(args.baseline) if args.baseline else {}
     if baseline and current.keys() != baseline.keys():
         parser.error(f'Variant names changed: {sorted(current.keys() ^ baseline.keys())}')

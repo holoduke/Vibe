@@ -813,6 +813,9 @@ void lite_out(vec3 p, vec3 col) {
 }
 #endif
 
+#ifdef VIBE_GROUND
+#include "terrain_patch_grid.glsl"
+#endif
 void main() {
     g_far_chart = scene.globe_info.x > 0.5;
     nf_setup();
@@ -839,6 +842,15 @@ void main() {
     vec3 ro = scene.camera_pos.xyz;
 #ifndef VIBE_WATER
     vec3 rd = normalize(vWFar.xyz / vWFar.w - vWNear.xyz / vWNear.w);
+    ivec2 hit_pixel = ivec2(gl_FragCoord.xy);
+#ifdef VIBE_REDUCED
+    if (pc.emissive.x < 0.0) {
+        hit_pixel = grid_sample();
+        vec2 grid_ndc = (vec2(hit_pixel) + 0.5) * scene.viewport.zw * 2.0 - 1.0;
+        vec4 ray = pc.model * vec4(grid_ndc, dz_buf(0.0), 1.0);
+        rd = normalize(ray.xyz / ray.w);
+    }
+#endif
 #else /* VIBE_WATER */
     vec3 _to_surf = vWPos - ro;
     vec3 rd = normalize(_to_surf);
@@ -1026,6 +1038,13 @@ void main() {
     //  270592 the normal, + 4096 = 266496 asphalt share, sand cover, gloss)
     if (RMDBG(256) && RMDBG(262144))
         col = RMDBG(4096) ? g_dbg_mat : RMDBG(8192) ? g_dbg_nor * 0.5 + 0.5 : g_dbg_mate * 2.0;
+#endif
+#ifdef VIBE_REDUCED
+    if (pc.emissive.x < 0.0) {
+        outColor = vec4(col, clamp(g_gnd_ssdm_h / kGndSsdmMax, 0.0, 1.0));
+        outMotion = vec2(min(t, 65504.0), 0.0);
+        return;
+    }
 #endif
     outColor = vec4(col, 1.0);
 #ifndef VIBE_WATER

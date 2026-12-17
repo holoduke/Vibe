@@ -1349,7 +1349,7 @@
         // (the stream lies in a channel: its banks stand in the low reflections - march for them
         //  down to the horizon there; elsewhere a low ray goes on far over open water)
         bool do_rt_refl = scene.water_params.x > 0.5 &&
-                          pc.grass_params.w > 0.5 && refl.y > mix(0.02, 0.003, wt_sk) && !WSKIP(5);
+                          (int(pc.grass_params.w) & 1) != 0 && refl.y > mix(0.02, 0.003, wt_sk) && !WSKIP(5);
         if (do_rt_refl) {
             // Lift the origin slightly along refl so we don't
             // immediately self-intersect the wave bumps below the
@@ -1466,7 +1466,7 @@
         // on (pc.grass_params.w) so enabling reflections "just works"
         // there, in addition to the dedicated water-TLAS toggle.
         bool tlas_refl_on = scene.water_shore.z > 0.5 ||
-                            (water_only && pc.grass_params.w > 0.5);
+                            (water_only && (int(pc.grass_params.w) & 1) != 0);
         // WATER LOD (2026-11-29): the things in the mirror - trees, the castle, cars - fade out of
         // water 280 to 380 m from the eye, and past that their ray is not traced (a tree in a
         // pixel of water that far off is less than the pixel).

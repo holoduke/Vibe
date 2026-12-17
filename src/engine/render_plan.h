@@ -1,0 +1,68 @@
+#pragma once
+
+#include "engine/render_graph.h"
+#include <algorithm>
+#include <cstdint>
+
+namespace vibe::render {
+// Independent of Vulkan handles so the same policy can be tested for every backend.
+struct LightingPlan {
+    bool deferred;
+    bool reservoirs;
+    bool shadow_lr;
+};
+constexpr LightingPlan lighting(bool deferred_ready, bool reuse, bool gi, bool half_shadows,
+                                bool can_trace_shadow) {
+    return {deferred_ready, !deferred_ready && reuse && gi,
+            !deferred_ready && half_shadows && can_trace_shadow};
+}
+
+// The two scene bindings alias one ring. Even the disabled path needs a valid descriptor.
+constexpr uint64_t reservoir_bytes(uint32_t w, uint32_t h, bool enabled) {
+    return enabled ? uint64_t(w) * h * 48u * 3u : 48u;
+}
+
+enum class TerrainPath { Full, Low, Patch, PatchGrid };
+constexpr TerrainPath terrain_path(bool terrain, bool patches, float scale) {
+    if (!terrain) return TerrainPath::Full;
+    if (patches) return scale < 0.999f ? TerrainPath::PatchGrid : TerrainPath::Patch;
+    return scale < 0.999f ? TerrainPath::Low : TerrainPath::Full;
+}
+constexpr uint32_t scaled_extent(uint32_t n, float scale) {
+    return std::max(1u, uint32_t(float(n) * std::clamp(scale, .25f, 1.f) + .5f));
+}
+constexpr uint32_t tiles(uint32_t n, uint32_t tile) { return (n + tile - 1) / tile; }
+// A dispatch per filter. X indexes occupied tiles and Z the 8x8 groups in
+// one tile. Even at 8K neither dimension exceeds the Vulkan minimum 65535.
+struct FilterGrid {
+    uint32_t side, columns, count, mask_words;
+    constexpr uint32_t groups() const { return (side / 8) * (side / 8); }
+    constexpr uint32_t words() const { return 12 + count * 3 + mask_words * 4; }
+};
+constexpr FilterGrid filter_grid(uint32_t w, uint32_t h) {
+    uint32_t side = 8;
+    while (uint64_t(tiles(w, side)) * tiles(h, side) > 65535) side *= 2;
+    return {side, tiles(w, side), tiles(w, side) * tiles(h, side), tiles(w, 8) * tiles(h, 4)};
+}
+// All three versions share the same HDR target. Only filters needed to
+// produce the final version participate, and the second sees the first's writes.
+namespace filters {
+enum : Mask { Hdr = 1, Jobs = 2, Lamp = 4, Gloss = 8 };
+template<class Publish, class Emit>
+void record(bool lamps, bool glossy, Publish publish, Emit emit) {
+    Graph<3> graph;
+    graph.add({"deferred", 0, Hdr | Jobs, 0});
+    graph.add({"lamp_dn", Hdr | Jobs, Lamp, 1});
+    graph.add({"refl_dn", (lamps ? Lamp : Hdr) | Jobs, Gloss, 2});
+    graph.record_for(0, glossy ? Gloss : lamps ? Lamp : Hdr, publish, emit);
+}
+} // namespace filters
+
+enum class Snapshot { Skip, Initialize, Copy };
+constexpr Snapshot snapshot(bool needed, bool readable) {
+    return needed ? Snapshot::Copy : readable ? Snapshot::Skip : Snapshot::Initialize;
+}
+constexpr uint64_t timestamp_delta(uint64_t a, uint64_t b, uint32_t bits) {
+    return bits >= 64 ? b - a : (b - a) & ((uint64_t(1) << bits) - 1);
+}
+} // namespace vibe::render

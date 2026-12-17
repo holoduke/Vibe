@@ -62,19 +62,9 @@ void free_pictures(VmaAllocator al) {
     free_image(al, g.aux); free_image(al, g.hist[0]); free_image(al, g.hist[1]);
     g.ext = { 0, 0 };
 }
-void clear(VkCommandBuffer cb, const Img& im, bool first) {
-    VkImageSubresourceRange r{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-    if (first) vkinit::transition_image(cb, im.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
-    VkClearColorValue z{};
-    vkCmdClearColorImage(cb, im.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &r);
+void initialize(VkCommandBuffer cb, const Img& im) {
+    vkinit::transition_image(cb, im.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
 }
-void barrier(VkCommandBuffer cmd, VkPipelineStageFlags src, VkAccessFlags sa, VkPipelineStageFlags dst, VkAccessFlags da) {
-    VkMemoryBarrier mb{};
-    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    mb.srcAccessMask = sa; mb.dstAccessMask = da;
-    vkCmdPipelineBarrier(cmd, src, dst, 0, 1, &mb, 0, nullptr, 0, nullptr);
-}
-
 } // namespace
 
 bool lamp_dn_active() { return want() && g.pipe && g.aux.view && g.hist[1].view; }
@@ -91,7 +81,7 @@ void lamp_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipeli
     if (!g.dummy.view) {
         make_image(al, { 8, 8 }, g.dummy_u, VK_FORMAT_R32G32B32A32_UINT);
         make_image(al, { 8, 8 }, g.dummy, VK_FORMAT_R16G16B16A16_SFLOAT);
-        clear(cb, g.dummy_u, true); clear(cb, g.dummy, true);
+        initialize(cb, g.dummy_u); initialize(cb, g.dummy);
     }
     if (!want()) return;
     if (!g.pipe) {
@@ -119,7 +109,7 @@ void lamp_dn_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipeli
         log::info("[lamp-dn] no memory for the lamps' shadow filter: none");
         return;
     }
-    clear(cb, g.aux, true); clear(cb, g.hist[0], true); clear(cb, g.hist[1], true);
+    initialize(cb, g.aux); initialize(cb, g.hist[0]); initialize(cb, g.hist[1]);
     g.ext = ext;
     log::infof("[lamp-dn] the lamps' shadow filter, %ux%u", ext.width, ext.height);
 }
@@ -131,25 +121,11 @@ void lamp_dn_bindings(VkImageView views[3]) {
     views[2] = on ? g.hist[1].view : g.dummy.view;
 }
 
-void lamp_dn_begin(VkCommandBuffer cmd) {
-    if (!lamp_dn_active()) return;
-    // (last frame's filter read the record: done before it is cleared; the clear done before the lighting pass writes)
-    // Make the last filtered history visible to the optional fragment-stage
-    // shadow reuse as well as ordering the record clear after the old reads.
-    barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-    clear(cmd, g.aux, false);
-    barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
-}
-
-bool lamp_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, VkExtent2D ext) {
+bool lamp_dn_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, VkExtent2D ext, VkBuffer tiles) {
     if (!lamp_dn_active() || g.ext.width != ext.width || g.ext.height != ext.height) return false;
-    barrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipe);
-    vkCmdDispatch(cmd, (ext.width + 7) / 8, (ext.height + 7) / 8, 1);
+    vkCmdDispatchIndirect(cmd, tiles, 0);
     return true;
 }
 
