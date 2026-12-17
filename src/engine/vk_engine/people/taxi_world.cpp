@@ -196,13 +196,10 @@ void VulkanEngine::taxi_tick(float dt) {
             }
         }
         bool blocked=false;
-        auto at_connector=[](glm::vec3 p) {
-            return std::abs(p.x-1300.f)<14 && p.z>-531 && p.z<-367 && std::abs(p.y-66)<5;
-        };
         if (home) {
-            blocked=at_connector(player_.position);
+            blocked=npc::blocks_regional_connector(player_.position);
             for (const JeepState* c : jeep_all_)
-                if (c && c->loaded && c->posed && at_connector(glm::vec3(c->st.body[3]))) blocked=true;
+                if (c && c->loaded && c->posed && npc::blocks_regional_connector(glm::vec3(c->st.body[3]))) blocked=true;
         }
         for (const auto& plane : M.planes())
             if (plane.agl<5 && std::abs(plane.pos.x-1300)<16 && plane.pos.z<-367 && plane.pos.z>-531) blocked=true;

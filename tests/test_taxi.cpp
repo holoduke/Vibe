@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -362,6 +364,24 @@ TEST_CASE("A runway incursion after clearance triggers a continuous climb and a 
     REQUIRE(landed);
     REQUIRE(sim.planes()[0].phase == TaxiPlane::Parked);
     CHECK_FALSE(sim.runway_held());
+}
+
+TEST_CASE("Parked service vehicles leave the passenger stand and connector clear", "[airfield][taxi]") {
+    std::ifstream spots(std::string(VIBE_SOURCE_DIR)+"/assets/airfield/vehicles.spots");
+    REQUIRE(spots.good());
+    bool tender=false;
+    for (std::string line;std::getline(spots,line);) {
+        std::istringstream row(line);
+        std::string type,model;
+        float x,y;
+        if (!(row>>type) || type!="car") continue;
+        REQUIRE(bool(row>>model>>x>>y));
+        CAPTURE(model,x,y);
+        CHECK_FALSE(npc::blocks_regional_connector({kOrigin.x+x,66.f,kOrigin.y-y}));
+        tender |= model=="crashtender";
+    }
+    REQUIRE(tender);
+    CHECK(npc::blocks_regional_connector({1312,66,-448}));
 }
 
 TEST_CASE("Daytime traffic launches from the stands and shares the strip with returning passengers", "[taxi][airfield]") {

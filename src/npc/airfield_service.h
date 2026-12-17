@@ -4,6 +4,12 @@
 
 namespace vibe::npc {
 
+// The approach from the passenger stand to hold A needs the full wing
+// clearance, including when traffic has not yet started to move.
+inline bool blocks_regional_connector(glm::vec3 p) {
+    return std::abs(p.x-1300.f)<14 && p.z>-531 && p.z<-367 && std::abs(p.y-66)<5;
+}
+
 // The stand, taxiway and runway share one clock. A daylight session can
 // begin with an aircraft already at the gate. Subsequent visits always
 // enter from 20 km out. Never spawn the first visit on top of a vehicle.
