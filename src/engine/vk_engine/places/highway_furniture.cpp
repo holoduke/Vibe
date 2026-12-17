@@ -826,7 +826,19 @@ void road_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, s
     }
 }
 
-bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& remake) {
+bool apply_set(uint32_t update,std::vector<int>& remake) {
+    const size_t j=update&65535u;
+    const bool lamp=(update&0xff000000u)==prop_break::kLampSet;
+    if (!g_st_made || j>=g_st.size() || (lamp && (j>=g_lamp.size() || !g_lamp[j]))) return false;
+    if (!prop_break::session().apply_set(update)) return false;
+    if (!lamp) {
+        remake.push_back(int(j/kStretch));
+        if (j && j%kStretch==0) remake.push_back(int(j/kStretch)-1);
+    }
+    return true;
+}
+
+bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& remake,std::vector<uint32_t>& updates) {
     if (!g_st_made || joules<3500 || std::abs(normal.y)>.45f) return false;
     auto& session=prop_break::session();
     size_t nearest=g_st.size();
@@ -846,16 +858,16 @@ bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& r
         best=gap; nearest=i; along=t;
     }
     if (nearest==g_st.size()) return false;
-    const float stroke=std::min(.85f,std::sqrt((joules-3500.f)/165000.f));
     bool changed=false;
     for (int k=-1;k<=2;++k) {
         if ((k<0 && !nearest) || nearest+k>=g_st.size()) continue;
         const size_t j=nearest+k;
         if ((g_mouth[j]&2) || (k!=0 && glm::distance(g_st[j].p,g_st[nearest].p)>10.f)) continue;
-        const float amount=stroke*std::max(0.f,1.f-.70f*std::abs(float(k)-along));
-        if (!session.bend_rail(j,amount)) continue;
-        remake.push_back(int(j/kStretch));
-        if (j && j%kStretch==0) remake.push_back(int(j/kStretch)-1);
+        const float amount=prop_break::rail_stroke(session.rail(j),float(k)-along,joules);
+        if (amount<=session.rail(j)+.025f) continue;
+        const auto update=prop_break::set_id(prop_break::kRailSet,j,amount);
+        if (!apply_set(update,remake)) continue;
+        updates.push_back(update);
         changed=true;
     }
     return changed;

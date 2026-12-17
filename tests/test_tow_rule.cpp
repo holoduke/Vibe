@@ -8,6 +8,21 @@
 
 using namespace vibe;
 
+TEST_CASE("Repeated tow recoveries preserve the parked car clocks and start new clocks at zero", "[tow][drivex]") {
+    std::vector<float> clocks(42,95.f);
+    for (int pass=0;pass<250;++pass) {
+        for (size_t cars=43;cars<=64;++cars) {
+            const auto count=npc::prepare_tow_clocks(clocks,cars);
+            REQUIRE(count==cars);
+            REQUIRE(clocks.size()==count);
+            CHECK(clocks[41]==95.f);
+            CHECK(clocks[count-1]==0);
+            clocks[count-1]=120;
+        }
+        REQUIRE(npc::prepare_tow_clocks(clocks,42)==42);
+    }
+}
+
 TEST_CASE("Five-minute truck recovery counts failed manoeuvres and releases only stalled trips", "[tow]") {
     npc::TruckRecovery r;
     for (int i=0;i<299;++i) CHECK_FALSE(r.due({100.0f+float(i%2),50},1,true));

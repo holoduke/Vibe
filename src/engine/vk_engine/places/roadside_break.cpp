@@ -29,7 +29,8 @@
 //     are made again when something in them breaks (hw_chunk_remake).
 //   * NETWORK: a fall is told to the others (Event PropBreak: the id, the velocity and spin it left with, why);
 //     each machine lets its own copy fall from there. Shots are replayed as bolts on every machine (as glass), so
-//     holes and swings are each machine's own. A late joiner is not told what fell before (open).
+//     holes and swings are each machine's own. The join snapshot includes fallen pieces, bent rails
+//     and weakened lamp bases. The last two use absolute amounts so duplicate events are harmless.
 //
 // Hooks: VIBE_LOG_BREAK=1 (every break, the car's loss, the piece's way to rest); VIBE_NO_BREAK=1 (nothing breaks:
 // as before); VIBE_TEST_BREAK=<frame>[,<km/h>[,<kind>]] (the car is put 14 m before the nearest breakable thing in front of
@@ -51,6 +52,7 @@
 #include "engine/world_places.h"
 #include <sstream>
 #include "engine/net/net.h"
+#include "engine/net/debris_rest.h"
 #include "engine/net/net_state.h"
 #include "engine/net/join_state.h"
 #include "engine/physics_world.h"
@@ -935,15 +937,37 @@ void VulkanEngine::rbreak_tick(float dt) {
         // Use the normal closing speed recorded at impact, before the
         // barrier slows the chassis. One deformation per fresh contact patch.
         const bool localDamage=!net_ || net_->role()==net::Role::Solo || net_->role()==net::Role::Off;
-        if (localDamage && cdmg_) for (const auto& ct:cdmg_->contacts) {
+        std::vector<uint32_t> updates;
+        bool railBent=false;
+        if (cdmg_) for (const auto& ct:cdmg_->contacts) {
             if (!ct.fresh || ct.other_car || ct.closing<2.f) continue;
             // VehicleContact points into the barrier. Match its road-facing normal.
-            if (roadside::bend_rail(ct.point,-ct.normal,.5f*J.tune.mass*ct.closing*ct.closing,R.remake)) {
+            const float work=.5f*J.tune.mass*ct.closing*ct.closing;
+            if (!railBent && roadside::bend_rail(ct.point,-ct.normal,work,R.remake,updates)) {
                 J.obst_sig=~size_t(0);
-                changed=true;
+                changed=railBent=true;
                 if (log_on()) log::infof("[break] rail yielded at %.2f m/s",double(ct.closing));
+                continue;
+            }
+            // Count a blow against a standing lamp even when the
+            // chassis has already come to rest against the post.
+            if (std::abs(ct.normal.y)>.45f) continue;
+            R.scratch.clear();
+            roadside::items_near(ct.point,2.f,R.scratch);
+            for (const auto& it:R.scratch) {
+                if (it.kind!=Kind::LampPost || prop_break::session().phase(it.id)==Phase::Fallen) continue;
+                const auto diff=ct.point-it.o;
+                if (std::abs(diff.y)>3.5f || diff.x*diff.x+diff.z*diff.z>.36f) continue;
+                if (auto id=prop_break::session().strain_post(it.id,work)) updates.push_back(id);
                 break;
             }
+        }
+        if (!localDamage) for (auto id:updates) {
+            net::Event e{};
+            e.kind=net::Event::PropBreak;
+            e.from=net_->id();
+            e.to=id;
+            net_->send_event(e);
         }
         const glm::vec3 cv = J.st.velocity;
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
@@ -993,8 +1017,9 @@ void VulkanEngine::rbreak_tick(float dt) {
                     const glm::vec3 n = gap > -0.2f ? flat(right * (lx - qx) + fwd * (lz - qz), flat(cv, fwd)) : flat(cv, fwd);
                     const float closing = glm::dot(glm::vec3(cv.x, 0.0f, cv.z), n);
                     const bool panel=localDamage && it.kind==Kind::FencePanel;
+                    const bool lamp=it.kind==Kind::LampPost;
                     prop_break::Strike s = prop_break::car_strike(it.kind,M,closing,
-                        panel ? prop_break::session().panel_strength(it.id):1.f);
+                        (panel || lamp) ? prop_break::session().panel_strength(it.id):1.f);
                     // (the track's boards and bales also stand in the level's boxes for walkers, which the car is given too:
                     //  for them the blow is dealt as soon as they are within reach - both boxes go at once)
                     if (gap > touch && !(roadside::is_track(it.id) && roadside::track_walk_col(it.id) >= 0)) {
@@ -1130,8 +1155,17 @@ void VulkanEngine::rbreak_tick(float dt) {
                 physics_->remove_body(P.body); P.body = 0;
                 if (P.ground) { physics_->remove_body(P.ground); P.ground = 0; }
                 prop_break::session().rest(P.id, glm::vec3(P.xf[3]), glm::normalize(glm::quat_cast(glm::mat3(P.xf))));
+                if (net_ && net_->role()==net::Role::Host) {
+                    net::Event e{};
+                    e.kind=net::Event::PropBreak; e.from=net_->id(); e.to=P.id|net::kRestFlag;
+                    net::write_pose(e,st.rest_p,st.rest_q);
+                    net_->send_event(e);
+                }
                 if (log_on()) log::infof("[break] %s %u came to rest after %.1f s, %.1f m from where it stood", prop_break::spec(P.it.kind).name, P.id, double(P.t), double(glm::distance(glm::vec3(P.xf[3]), P.it.o)));
             }
+        } else if (P.fallen && st.rest_known) {
+            const auto pose=glm::translate(glm::mat4(1),st.rest_p)*glm::mat4_cast(st.rest_q);
+            if (pose!=P.xf) {P.xf=pose; P.xf_prev=pose; P.moved=true;}
         } else if (!P.fallen && st.phase == Phase::Loose) {
             // standing loose: the swing on the post (bend about its own x and z at the foot, the plate's turn about it)
             prop_break::swing_step(st.swing, P.it.kind, dt);
@@ -1357,7 +1391,28 @@ void VulkanEngine::rbreak_blast(glm::vec3 pos, float radius) {
 void VulkanEngine::rbreak_told(uint32_t to, const float* a, const float* b, float v, uint32_t from) {
     if (off()) return;
     if (net_ && from == net_->id()) return;
+    if (net::prop_rest(to)) {
+        const uint32_t id=to & ~net::kRestFlag;
+        glm::vec3 centre;
+        glm::quat rotation;
+        if (!net_ || net_->role()!=net::Role::Client || !net::read_pose(a,b,v,centre,rotation) ||
+            prop_break::session().phase(id)!=Phase::Fallen) return;
+        if (rbreak_ && physics_) for (auto& P:rbreak_->pieces) if (P.id==id) {
+            if (P.body) {physics_->remove_body(P.body); P.body=0;}
+            if (P.ground) {physics_->remove_body(P.ground); P.ground=0;}
+            break;
+        }
+        prop_break::session().rest(id,centre,rotation);
+        if (log_on()) log::infof("[break] host rest %u at %.2f %.2f %.2f",id,double(centre.x),double(centre.y),double(centre.z));
+        return;
+    }
     if (tyre_wall::is_tyre(to)) { RoadBreakState::tyres_told(*this, to, a, b, v, from); return; }      // (the tyre walls' word: tyre_walls.cpp)
+    if (prop_break::is_set(to)) {
+        if (!rbreak_) rbreak_ = new RoadBreakState();
+        if (roadside::apply_set(to,rbreak_->remake))
+            for (auto* c:jeep_all_) if (c) c->obst_sig=~size_t(0);
+        return;
+    }
     prop_break::Told t;
     if (!prop_break::unpack(to, a, b, v, t)) return;
     if (!rbreak_) rbreak_ = new RoadBreakState();
@@ -1389,6 +1444,9 @@ void VulkanEngine::rbreak_join_collect(join_state::Extra& x) const {
         p.rest_known = p.fallen && st.rest_known; p.p = st.rest_p; p.q = st.rest_q;
         x.props.push_back(p);
     });
+    prop_break::session().each_set([&](uint32_t id) {
+        if (id) x.props.push_back(join_state::Prop{id});
+    });
 }
 void VulkanEngine::rbreak_join_apply(const join_state::Extra& x) {
     if (off() || x.props.empty()) return;
@@ -1396,6 +1454,11 @@ void VulkanEngine::rbreak_join_apply(const join_state::Extra& x) {
     RoadBreakState& R = *rbreak_;
     size_t fell = 0, dark = 0;
     for (const join_state::Prop& p : x.props) {
+        if (prop_break::is_set(p.id)) {
+            if (roadside::apply_set(p.id,R.remake))
+                for (auto* c:jeep_all_) if (c) c->obst_sig=~size_t(0);
+            continue;
+        }
         const uint8_t s = uint8_t(prop_break::source_of(p.id));
         if (s < 1 || s > 7) continue;
         const int ch = roadside::road_chunk_of(p.id);

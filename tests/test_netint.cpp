@@ -1721,12 +1721,30 @@ TEST_CASE("Timing confidence falls under variable delay and recovers after a cle
 
 #include "engine/net/car_release.h"
 
+TEST_CASE("Release waits for the matching pose and velocity with a bounded fallback","[authority][drivex]") {
+    net::ReleasePose p;
+    CHECK_FALSE(p.ready(true,.025f));
+    REQUIRE(p.receive(net::release_pose(42,123,1,{0,0,0},{1,0,0,0})));
+    CHECK(p.ready(true,.005f));
+    CHECK_FALSE(p.ready(false,.025f));
+    CHECK(p.ready(false,.055f));
+    glm::vec3 at(0);
+    glm::quat q(1,0,0,0);
+    p.take(at,q);
+    CHECK_FALSE(p.ready(true,.001f));
+}
+
 TEST_CASE("Detached pieces use the sender's release pose exactly once","[netint][authority]") {
     const auto q=glm::angleAxis(1.7f,glm::normalize(glm::vec3(3,2,1)));
     for (int piece=0;piece<16;++piece) {
         auto e=net::release_pose(42,123,piece,{2,0,1},q);
         net::ReleasePose pose;
         const bool valid=piece!=0 && piece!=11;
+        const auto final=net::release_pose(42,123,piece,{3,0,1},q,true);
+        const auto info=crashfx::unpack_to(final.to);
+        REQUIRE(crashfx::event_ok(info)==valid);
+        CHECK(info.what==crashfx::kRestPose);
+        CHECK_FALSE(pose.receive(final));
         REQUIRE(pose.receive(e)==valid);
         if (!valid) continue;
         glm::vec3 p(0);
@@ -1734,6 +1752,9 @@ TEST_CASE("Detached pieces use the sender's release pose exactly once","[netint]
         pose.take(p,rotation);
         CHECK(glm::distance(p,glm::vec3(2,0,1))<.001f);
         CHECK(glm::dot(rotation,q)==Catch::Approx(1));
+        REQUIRE(net::read_pose(final.a,final.b,final.v,p,rotation));
+        CHECK(p==glm::vec3(3,0,1));
+        CHECK_FALSE(net::read_pose(final.a,final.b,3.f,p,rotation));
         p.x=5;
         pose.take(p,rotation);
         CHECK(p.x==5);

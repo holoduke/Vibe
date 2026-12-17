@@ -3077,7 +3077,8 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
             const float depth=glm::length(c.peer_offset);
             previous.contact_time-=dt;
             if (c.reset || !c.driver || previous.driver!=c.driver) previous.contact_time=0;
-            if (previous.contact_time>0 && V.cage && depth>.32f && dt>0) {
+            constexpr float slack=.23f;
+            if (previous.contact_time>0 && V.cage && depth>slack && dt>0) {
                 // Keep the restraint while the same surfaces stay in contact.
                 // Position can be corrected immediately. Wait for the first
                 // round trip before cancelling any residual relative speed.
@@ -3091,7 +3092,7 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
                 const float dv=std::clamp(closing,0.f,6.f)*share*rate;
                 if (dv>0 && previous.contact_time<=.4f) V.cage->impulse(-normal*(V.desc.mass*dv),V.cage->com());
                 if (V.partners.empty()) {
-                    const float step=std::min({(depth-.32f)*share*rate,dt*3.f,.065f});
+                    const float step=std::min({(depth-slack)*share*rate,dt*3.5f,.065f});
                     vehicle_shift(-normal*step);
                 }
             }
@@ -3361,8 +3362,10 @@ void PhysicsWorld::cage_step(float dt) {
             if (i==1) for (const auto& d:group[0]->skin().fresh)
                 car_skin::record(p.soft->driver_dents,d);
             for (const auto& d:car.skin().fresh) car_skin::record(p.soft->partner_dents,d);
+            p.soft->impressions=car.panels().record();
             for (int w=0;w<4;++w) {
                 p.soft->partner_hub[w]=car.corner(w).bend;
+                p.soft->history[w]=car.corner(w);
                 p.soft->partner_arms[w]=car.arm_damage(w);
             }
             if (s.strongest > p.soft->strongest) {
@@ -3469,6 +3472,17 @@ void PhysicsWorld::cage_step(float dt) {
 }  // namespace vibe
 
 namespace vibe {
+
+bool PhysicsWorld::vehicle_history(WheelHistory (&out)[4],car_lattice::Record& panels) const {
+    if (!vehicle_ || !vehicle_->cage) return false;
+    panels=vehicle_->cage->panels().record();
+    bool any=panels[0].mm!=0;
+    for (int w=0;w<4;++w) {
+        out[w]=vehicle_->cage->corner(w);
+        any |= out[w].changed();
+    }
+    return any;
+}
 
 bool PhysicsWorld::vehicle_hub_bends(glm::vec3 (&bends)[4],float (&arms)[4]) const {
     if (!vehicle_ || !vehicle_->cage) return false;

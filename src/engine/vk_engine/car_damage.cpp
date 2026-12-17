@@ -28,6 +28,7 @@
 #include "engine/car_damage.h"
 #include "engine/car_panel_motion.h"
 #include "engine/rolling_tyre.h"
+#include "engine/car_lattice.h"
 #include "engine/car_sheet.h"
 #include "engine/panel_mesh.h"
 #include "engine/car_crashfx.h"
@@ -391,6 +392,11 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
     car_damage::frames(st.cage, false, nf);
     car_damage::Sheet sheet;
     if (car_damage::max_displacement(st.cage)>.025f) sheet.solve(st.cage);
+    struct Fold { car_lattice::Site site; float depth; };
+    std::vector<Fold> folds;
+    if (st.cage.rest.size()==32)
+        for (auto r:st.impressions) if (r.mm)
+            folds.push_back({car_lattice::site(st.cage.rest,r.node),.001f*r.mm});
     for (size_t i = 0; i < M.parts.size(); ++i) {
         const auto& P = M.parts[i];
         out[i].resize(P.verts.size()); scr[i].resize(P.verts.size());
@@ -399,11 +405,34 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
             glm::vec3 op, on; float sc;
             car_damage::deform(st, M.rest_f, nf, M.bind[i][v], s.position, s.normal, op, on, sc);
             sheet.apply(st,s.position,P.inner,op,sc);
+            if (!P.inner && !folds.empty()) {
+                glm::vec3 push(0),gradient(0);
+                float peak=0;
+                for (const auto& fold:folds) {
+                    const auto& a=fold.site;
+                    const auto r=s.position-a.point;
+                    const float t=glm::dot(r,r)/(a.span*a.span);
+                    if (t>=1) continue;
+                    const float depth=fold.depth*(1-t)*(1-t);
+                    if (depth<=peak) continue;
+                    peak=depth;
+                    push=a.inward*depth;
+                    gradient=r*(4.f*fold.depth*(1-t)*glm::dot(a.inward,on)/(a.span*a.span));
+                }
+                op+=push;
+                if (peak>0) {
+                    on=glm::normalize(on+gradient-on*glm::dot(gradient,on));
+                    sc=std::max(sc,.82f*glm::smoothstep(.025f,.09f,peak));
+                }
+            }
             if (P.corner>=0) {
                 // A failed lower arm follows the hub. Its upper mount
                 // remains attached to the deformed body.
                 const float h=(s.position.y-P.pivot.y)/P.radius;
-                op+=st.hub_bend[P.corner]*(1.f-glm::smoothstep(-.2f,.9f,h));
+                const auto bend=st.hub_bend[P.corner];
+                auto travel=glm::vec3(bend.x,0,bend.z)*(.30f*P.radius);
+                travel.x+=st.history[P.corner].track_shift;
+                op+=travel*(1.f-glm::smoothstep(-.2f,.9f,h));
             } else if (P.power_unit) {
                 op+=car_damage::cradle_shift(st.cage,P.rear,s.position,P.pivot,P.extent);
             }
@@ -418,6 +447,13 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
                 for (const auto& hit:st.marks) {
                     const float fold=glm::smoothstep(.055f,.13f,hit.shortening);
                     tear=std::max(tear,fold*(1-glm::smoothstep(.1f,hit.r+.25f,glm::distance(hit.p,s.position))));
+                }
+                // A failed panel joint can also open a seam where a
+                // narrow obstacle pressed between two structural rails.
+                for (const auto& fold:folds) {
+                    const float cut=glm::smoothstep(.065f,.110f,fold.depth);
+                    const float d=glm::distance(fold.site.point,s.position);
+                    tear=std::max(tear,cut*(1.f-glm::smoothstep(.08f,fold.site.span,d)));
                 }
                 tear*=1-glm::smoothstep(.035f,.19f,std::abs(seam));
                 const auto across=side ? glm::vec3(0,0,1):glm::vec3(1,0,0);
@@ -665,6 +701,16 @@ void VulkanEngine::car_damage_tick(float dt) {
     // not fit together - the cause of cars that shook harder and harder after a crash and flew away.)
     X.self_bending = (jeep_ && jeep_->spawned && physics_->vehicle_is_cage()) ? static_cast<const void*>(jeep_) : nullptr;
     if (X.self_bending && !physics_->vehicle_pending_hit()) {
+        WheelHistory history[4];
+        car_lattice::Record panels{};
+        if (physics_->vehicle_history(history,panels))
+            if (auto* C=X.car(*jeep_,true)) {
+                if (C->st.panels(panels)) ++C->changes;
+                if (C->st.remember(history)) {
+                    C->net_sent=~0u;
+                    C->placed_dirty=true;
+                }
+            }
         // A wheel may have met another car or the edge of the road.
         // Consume its peak once, even when no other cars are simulated.
         glm::vec3 hubs[4];
@@ -913,6 +959,10 @@ void VulkanEngine::car_damage_tick(float dt) {
         CarDamageState::Car& C = *kv.second;
         const auto& M = *C.model;
         C.since_upload += dt;
+        // A parked vehicle has no active solver. Age the same thermal
+        // state it will give back when the next driver takes the wheel.
+        if (!J.spawned && !J.net_driven && !J.driving && dt>0 && C.st.has_history())
+            for (auto& h:C.st.history) h.parked(dt);
         if (C.lens_gen!=C.st.gen && C.st.cage.valid() && C.st.cage.stations>=3) {
             C.lens_gen=C.st.gen;
             const auto& shell=C.st.cage;
@@ -1077,9 +1127,15 @@ void VulkanEngine::car_damage_tick(float dt) {
             }
         }
         // pieces that came off since the last frame: a tumbling box with the piece on it
-        const uint16_t fresh = uint16_t(C.st.lost & ~C.lost_seen & ((1u << car_damage::kPieces) - 1u));      // (the wheels' bits: below)
+        const bool remote=net_ && J.net_owner && J.net_owner!=~0u &&
+                          !J.net_mine && !(&J==jeep_ && J.spawned);
+        uint16_t fresh = uint16_t(C.st.lost & ~C.lost_seen & ((1u << car_damage::kPieces) - 1u));
         for (int p = 1; p < car_damage::kPieces && fresh; ++p) {
             if (!(fresh & (1u << p)) || !M.pieces.has[p]) continue;
+            if (remote && !C.debris_pose[p].ready(C.release[p].received,dt)) {
+                fresh&=uint16_t(~(1u<<p));
+                continue;
+            }
             C.debris_xf[p] = kHidden;
             if (!close_by || glm::distance(at, eye) > 200.0f) continue;
             const glm::vec3 c = M.pieces.c[p];
@@ -1105,10 +1161,12 @@ void VulkanEngine::car_damage_tick(float dt) {
                 e.to=crashfx::pack_to(J.net_key,crashfx::kPanelOff,p,1);
                 for (int k=0;k<3;++k) { e.a[k]=motion.velocity[k]; e.b[k]=motion.spin[k]; }
                 net_->send_event(e);
-            } else if (C.release[p].received) {
+            } else {
                 C.debris_pose[p].take(wc,q);
-                motion.velocity=C.release[p].velocity;
-                motion.spin=C.release[p].spin;
+                if (C.release[p].received) {
+                    motion.velocity=C.release[p].velocity;
+                    motion.spin=C.release[p].spin;
+                }
                 C.release[p]={};
             }
             // An open panel already has clearance from the shell.
@@ -1194,6 +1252,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (!(C.st.lost & bit)) continue;
             if (&J == jeep_ && J.spawned && physics_->vehicle_is_cage()) physics_->vehicle_wheel_off(w, true);
             if (!(C.lost_seen & bit)) {
+                if (remote && !C.debris_pose[car_damage::kWheelBit+w].ready(C.wthrow_set[w],dt)) continue;
                 C.lost_seen |= bit;
                 C.placed_dirty = true; ++C.changes;
                 if (g_log()) log::infof("[car damage] %s: wheel %d came off", J.dir.c_str(), w);
@@ -1330,6 +1389,23 @@ void VulkanEngine::car_damage_tick(float dt) {
             JeepState& J = *jeep_all_[i];
             auto* C = X.car(J, false);
             if (!C || !(J.net_mine || (&J == jeep_ && J.spawned))) continue;
+            // Correct drift once a released body sleeps. If another
+            // collision wakes it, publish its next resting place too.
+            if (J.net_key && C->st.lost && physics_) {
+                auto settle=[&](int p,uint32_t body,float age,const glm::mat4& xf) {
+                    if (!(C->st.lost&(1u<<p)) || xf[3].y < -10000.f) return;
+                    auto& sent=C->debris_pose[p].rest_sent;
+                    if (body && physics_->is_body_active(body)) {sent=false; return;}
+                    if (sent ? !refresh : (!body || age<.5f)) return;
+                    const auto q=glm::normalize(glm::quat_cast(glm::mat3(xf)));
+                    net_->send_event(net::release_pose(net_->id(),J.net_key,p,glm::vec3(xf[3]),q,true));
+                    sent=true;
+                };
+                for (int p=1;p<car_damage::kPieces;++p)
+                    settle(p,C->debris[p],C->debris_t[p],C->debris_xf[p]);
+                for (int w=0;w<4;++w)
+                    settle(car_damage::kWheelBit+w,C->wdebris[w],C->wdebris_t[w],C->wdebris_xf[w]);
+            }
             C->net_t -= dt;
             C->burst_left=std::max(0.f,C->burst_left-dt);
             const bool broke=C->sent_lost!=C->st.lost || C->sent_windows!=C->st.windows;
@@ -1340,7 +1416,7 @@ void VulkanEngine::car_damage_tick(float dt) {
             if (joined || refresh || (C->changes != C->net_sent && C->net_t <= 0.0f) || C->net_t < -5.0f) {
                 const std::vector<uint8_t> w = car_damage::encode(C->st, uint8_t(i));
                 net_->send_car_damage(J.net_key, w.data(), w.size());
-                if (g_log() && w[0]==7) log_wheel_damage("sent",J.net_key,C->st);
+                if (g_log() && w[0]>=7) log_wheel_damage("sent",J.net_key,C->st);
                 C->sent_lost=C->st.lost; C->sent_windows=C->st.windows;
                 C->net_sent = C->changes; C->net_t = C->burst_left>0 ? .10f:.25f;
             }
@@ -1372,8 +1448,20 @@ void VulkanEngine::car_damage_receive(const uint8_t* d, size_t n, uint16_t key) 
     car_damage::State s = C->st;
     if (!car_damage::decode(d, n, c8, s)) return;
     const bool new_mesh=!C->st.same_body_mesh(s);
+    // A repair clears both ends of a previous flight. The next
+    // detachment of the same piece gets its own release window.
+    const uint16_t repaired=C->lost_seen & ~s.lost;
+    if (repaired) for (int p=1;p<16;++p) if (repaired&(1u<<p)) {
+        C->debris_pose[p]={};
+        if (p>=car_damage::kWheelBit) C->wthrow_set[p-car_damage::kWheelBit]=false;
+        else if (p<car_damage::kPieces) C->release[p]={};
+        else continue;
+        auto& body=p>=car_damage::kWheelBit ? C->wdebris[p-car_damage::kWheelBit]:C->debris[p];
+        if (body && physics_) {physics_->remove_body(body); body=0;}
+        C->lost_seen&=uint16_t(~(1u<<p));
+    }
     C->st = std::move(s);
-    if (g_log() && d[0]==7) log_wheel_damage("received",key,C->st);
+    if (g_log() && d[0]>=7) log_wheel_damage("received",key,C->st);
     // A parked car may go a full second between poses. Apply a late
     // puncture, bend or repair to the current pose immediately.
     if (J.posed && J.net_owner && J.net_owner != ~0u)

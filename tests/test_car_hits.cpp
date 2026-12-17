@@ -2876,6 +2876,7 @@ TEST_CASE("Deformed fleet body meshes after a severe frontal hit", "[softfleet][
         for (int w=0;w<4;++w) {
             arms[w]=car.arm_damage(w);
             hubs[w]=car.corner(w).bend;
+            state.history[w]=car.corner(w);
         }
         car_damage::hub_damage(state,hubs,m.p.d.wheel_pos,arms);
         // Compare both local horizontal coordinates at the same instant.
@@ -3938,3 +3939,5 @@ TEST_CASE("A corner can enter and leave between samples on a high speed sweep","
     b.c.y=-3.602f;
     CHECK(car_crash::time_of_impact(a,{0,0},b,{20,-.997f},1.f)<0);
 }
+
+#include "car_dynamics_cases.inl"

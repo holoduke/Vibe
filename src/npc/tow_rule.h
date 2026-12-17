@@ -11,6 +11,13 @@
 
 namespace vibe::npc {
 
+// Recoveries can grow the fleet before the same scan visits the new
+// cars. Size the timer storage and return the exact range it covers.
+inline size_t prepare_tow_clocks(std::vector<float>& timers,size_t fleet) {
+    timers.resize(fleet,0.f);
+    return timers.size();
+}
+
 // ---- an NPC car that is stuck in a lane with its people in it
 // It has stood kTowStuck seconds in a lane where it should drive, not by the rules (a red light, a boom, giving way,
 // somebody on foot), and it is the HEAD of what stands there: not behind a queue that stands (the head goes first;

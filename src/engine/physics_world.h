@@ -15,6 +15,8 @@
 
 #include "engine/physics_types.h"
 #include "engine/car_skin.h"
+#include "engine/wheel_history.h"
+#include "engine/car_impression.h"
 #include "engine/car_structure.h"
 #include <vector>
 
@@ -435,8 +437,13 @@ public:
         float transmission=1; // gearbox and prop shaft, before the axle differential
         glm::vec3 hub_bend{0};
         float arm_peak=0;
+        WheelHistory history{};
+        float water=0;
+        float gearbox=0;
+        car_lattice::Record impressions{}; // shared body, supplied on the first wheel only
     };
     void     vehicle_set_surface(const float grip[4], const float drag[4], const WheelFit* fit=nullptr);
+    bool     vehicle_history(WheelHistory (&out)[4], car_lattice::Record& panels) const;
     // WHAT THE BODY TOUCHED in the steps since the last call (car_damage.cpp): where (world), the way
     // out of the car toward what it touched, the speed the two met at along it and slid along it.
     // `fresh`: a contact that began; else one that went on. `other_car`: the other car's key + 1
@@ -506,6 +513,8 @@ public:
                           std::vector<car_skin::Dent> driver_dents, partner_dents;
                           // Peak permanent knuckle bends in each vehicle's local frame.
                           glm::vec3 partner_hub[4]{};
+                          WheelHistory history[4]{};
+                          car_lattice::Record impressions{};
                           float partner_arms[4]{};
                           VehicleState motion{};
                           std::vector<glm::vec3> nodes;

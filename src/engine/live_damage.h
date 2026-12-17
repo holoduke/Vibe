@@ -44,6 +44,22 @@ template<class IO,class Car> void car_fields(IO& io,Car& car) {
     auto& g=car.running_gear;
     io(car.engine,car.exhaust_leak,car.fire_decided,car.fire_check_t,car.since_blast,
        g.leak,g.coolant,g.heat,g.mounts,g.shaft,g.oil,g.oil_leak,g.gearbox);
+    // Each vehicle has its own length-delimited record. Old records
+    // stop after the gearbox and use the fresh wheel defaults.
+    if constexpr(IO::reading) if (io.input.empty()) {
+        for (auto& h:car.st.history) h={};
+        car.st.impressions={};
+        return;
+    }
+    uint8_t version=1;
+    io(version);
+    check(version==1);
+    for (auto& h:car.st.history) {
+        io(h.tread,h.wear,h.pressure,h.fluid,h.lower,h.upper,h.rod,h.strut,h.track_shift,h.failures);
+        check(h.valid());
+    }
+    for (auto& r:car.st.impressions) io(r.node,r.mm);
+    check(car_lattice::valid(car.st.impressions));
 }
 inline void age_fire(car_damage::State& s,double seconds) {
     if (s.fire==crashfx::kNoFire || seconds<=0) return;

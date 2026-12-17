@@ -714,7 +714,8 @@ bool hub_damage(State& s,const glm::vec3 bends[4],const glm::vec3 wheels[4],cons
 }
 
 glm::vec3 State::wheel_shift(int w,glm::vec3 centre,float radius) const {
-    const auto bend=cage_car::hub_shift(hub_bend[w],radius);
+    auto bend=cage_car::hub_shift(hub_bend[w],radius);
+    bend.x+=history[w].track_shift;
     if (!cage.valid() || cage.stations<2 || cage.rest.size()<size_t(4*cage.stations)) return bend;
     const auto rail=cage_car::pickup(cage.rest.data(),cage.stations,centre);
     auto displacement=[&](int level) {
@@ -731,7 +732,7 @@ glm::vec3 State::wheel_shift(int w,glm::vec3 centre,float radius) const {
 // Repeated network snapshots and wheel-only changes leave the vertices alone.
 // A panel crossing the tear threshold also changes its mesh.
 bool State::same_body_mesh(const State& other) const {
-    if (cage.pos!=other.cage.pos || marks!=other.marks) return false;
+    if (cage.pos!=other.cage.pos || marks!=other.marks || impressions!=other.impressions) return false;
     for (int p=1;p<kPieces;++p) {
         const float tear=.35f*piece_hp(p);
         if ((hp[p]<tear)!=(other.hp[p]<tear)) return false;
@@ -799,6 +800,8 @@ void State::reset(const Cage& built) {
     windows = 0;
     for (int w = 0; w < kWindows; ++w) win_hp[w] = window_hp(w);
     for (float& h : wheel_hp) h = kWheelHp;
+    for (auto& h:history) h={};
+    impressions={};
     for (auto& bend:hub_bend) bend=glm::vec3(0);
     for (auto& arm:arm_peak) arm=0;
     flat = 0; burn = 0.0f; exploded = false;
@@ -980,8 +983,10 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         if (s.wheel_hp[w] < kWheelHp || s.arm_peak[w] > 0) mask |= uint8_t(1u << w);
         if (s.hub_bend[w] != glm::vec3(0)) mask |= uint8_t(16u << w);
     }
-    o.reserve(8 + kPieces + 3 * s.cage.pos.size() + 11 * s.marks.size() + kGlassFireTail + (mask ? 33 : 0));
-    o.push_back(mask ? 7 : 6); o.push_back(car);
+    const bool history=s.has_history();
+    o.reserve(8 + kPieces + 3 * s.cage.pos.size() + 11 * s.marks.size() + kGlassFireTail +
+              (history ? 93:mask ? 33:0));
+    o.push_back(history ? 8 : mask ? 7 : 6); o.push_back(car);
     o.push_back(uint8_t(s.gen & 0xFF)); o.push_back(uint8_t(s.gen >> 8));
     o.push_back(uint8_t(s.lost & 0xFF)); o.push_back(uint8_t(s.lost >> 8));
     o.push_back(s.windows);
@@ -1010,7 +1015,7 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         const int q = std::clamp(int(std::lround((s.fire_age + 60.0f) * 4.0f)), 0, 65535);
         o.push_back(s.fire); o.push_back(uint8_t(q & 0xFF)); o.push_back(uint8_t(q >> 8)); o.push_back(s.fire_total ? 1 : 0);
     }
-    if (mask) {
+    if (mask || history) {
         o.push_back(mask);
         for (int w = 0; w < 4; ++w) {
             if (mask & (1u << w)) {
@@ -1023,11 +1028,27 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
             }
         }
     }
+    if (history) for (const auto& w:s.history) {
+        o.push_back(u8(w.tread-24));
+        o.push_back(u8(w.wear*255));
+        o.push_back(u8(w.pressure*200));
+        o.push_back(u8(w.fluid*255));
+        o.push_back(u8(w.lower*255));
+        o.push_back(u8(w.upper*255));
+        o.push_back(u8(w.rod*255));
+        o.push_back(u8(w.strut*255));
+        o.push_back(u8(128.f+500.f*w.track_shift));
+        o.push_back(w.failures);
+    }
+    if (history) for (auto r:s.impressions) {
+        o.push_back(r.node);
+        o.push_back(r.mm);
+    }
     return o;
 }
 
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
-    if (!d || n < 7 + size_t(kPieces) || (d[0] < 2 || d[0] > 7)) return false;      // (format 2: eleven pieces, two bytes of them lost; 3: and the windows, the wheels in `lost`; 4: and the shots')
+    if (!d || n < 7 + size_t(kPieces) || (d[0] < 2 || d[0] > 8)) return false;
     const size_t tail = d[0] >= 6 ? kGlassFireTail : d[0] >= 5 ? 11 : d[0] >= 4 ? 3 : 0;
     size_t at = 1;
     const uint8_t id = d[at++];
@@ -1048,7 +1069,8 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     glm::vec3 bends[4]{};
     float strength[4]{}, arms[4]{};
     if (d[0] == 7 && (end == n || !d[end])) return false;
-    const uint8_t mask = d[0] == 7 ? d[end++] : 0;
+    if (d[0]==8 && end==n) return false;
+    const uint8_t mask = d[0] >= 7 ? d[end++] : 0;
     for (int w = 0; w < 4; ++w) {
         if (lost & (1u << (kWheelBit + w))) {
             if (mask & (17u << w)) return false;
@@ -1070,7 +1092,29 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
             if (length > 1.f) bends[w] /= length;
         }
     }
+    WheelHistory history[4]{};
+    car_lattice::Record impressions{};
+    if (d[0]==8) {
+        if (n-end!=40+2*impressions.size()) return false;
+        for (auto& h:history) {
+            h.tread=24.f+d[end++];
+            h.wear=d[end++]/255.f;
+            h.pressure=d[end++]/200.f;
+            h.fluid=d[end++]/255.f;
+            h.lower=d[end++]/255.f;
+            h.upper=d[end++]/255.f;
+            h.rod=d[end++]/255.f;
+            h.strut=d[end++]/255.f;
+            h.track_shift=(int(d[end++])-128)/500.f;
+            h.failures=d[end++];
+            if (!h.valid()) return false;
+        }
+        for (auto& r:impressions) {r.node=d[end++]; r.mm=d[end++];}
+        if (!car_lattice::valid(impressions)) return false;
+    }
     if (end != n) return false;
+    s.impressions=impressions;
+    for (int w=0;w<4;++w) s.history[w]=history[w];
     car = id;
     s.marks.clear();
     for (size_t i = 0; i < nm; ++i, at += 11) {

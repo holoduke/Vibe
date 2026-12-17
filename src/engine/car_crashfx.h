@@ -183,7 +183,7 @@ inline float flicker(float t, uint32_t seed) {
 // ---------------------------------------------------------------------------------------------- THE WIRE (Event::CarFx)
 // One event per change, sent by the machine that speaks for the car (it simulates it), checked and passed on by the
 // host (net.cpp: not for a car somebody else drives). to = key << 16 | what << 12 | index << 8 | value.
-enum What : uint8_t { kWheelOff = 1, kPane = 2, kFire = 3, kPanelOff = 4, kReleasePose = 5 };
+enum What : uint8_t { kWheelOff = 1, kPane = 2, kFire = 3, kPanelOff = 4, kReleasePose = 5, kRestPose = 6 };
 inline uint32_t pack_to(uint16_t key, What what, int index, uint8_t value) { return (uint32_t(key) << 16) | (uint32_t(what & 15u) << 12) | (uint32_t(index & 15) << 8) | value; }
 struct Unpacked { uint16_t key = 0; What what = kWheelOff; int index = 0; uint8_t value = 0; };
 inline Unpacked unpack_to(uint32_t to) {
@@ -194,7 +194,7 @@ inline bool event_ok(const Unpacked& u) {
     if (u.key == 0) return false;
     if (u.what == kWheelOff) return u.index < 4;
     if (u.what == kPane) return u.index < 6;
-    if (u.what == kReleasePose) return u.index>0 && u.index!=11 && u.index<16 && u.value==1;
+    if (u.what == kReleasePose || u.what == kRestPose) return u.index>0 && u.index!=11 && u.index<16 && u.value==1;
     if (u.what == kPanelOff) return u.index>0 && u.index<=10 && u.value==1;
     if (u.what == kFire) return u.index == 0 && u.value <= kFireOut;
     return false;

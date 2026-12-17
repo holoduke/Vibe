@@ -241,6 +241,29 @@ constexpr uint32_t make_id(Source s, uint32_t index) { return (uint32_t(s) << 24
 constexpr Source source_of(uint32_t id) { return Source(id >> 24); }
 constexpr uint32_t index_of(uint32_t id) { return id & 0xFFFFFFu; }
 
+// PropBreak and the join snapshot both carry a 32 bit id. Sources
+// 9 and 10 describe the permanent rail deflection or lamp base damage.
+// The low 16 bits identify the station, the next byte is the absolute
+// amount in 5 mm or half percent increments. Repeats never add damage.
+constexpr uint32_t kRailSet=9u<<24, kLampSet=10u<<24;
+inline bool is_set(uint32_t id) {
+    return (id&0xff000000u)==kRailSet || (id&0xff000000u)==kLampSet;
+}
+inline uint32_t set_id(uint32_t kind,size_t station,float amount) {
+    if (station>0xffffu || !(amount>0 && amount<=1)) return 0;
+    return kind | (uint32_t(std::lround(200.f*amount))<<16) | uint32_t(station);
+}
+
+// A span shares impact work with both adjacent spans through the
+// continuous beam. Shortening a bent post costs less after base yield.
+// Integrate work against post resistance before limiting the travel.
+inline float rail_stroke(float old,float offset,float joules) {
+    const float weight=std::max(0.f,1.f-.70f*std::abs(offset));
+    const float work=std::max(0.f,joules-3500.f)*weight*weight;
+    const float stiffness=165000.f*(1.f-.38f*std::clamp((old-.25f)/.45f,0.f,1.f));
+    return std::min(.85f,std::sqrt(old*old+work/stiffness));
+}
+
 class Session {
 public:
     // (nullptr: never touched - intact)
@@ -276,6 +299,32 @@ public:
     float panel_strength(uint32_t id) const {
         auto it=panels_.find(id);
         return it==panels_.end()?1.f:it->second;
+    }
+    uint32_t strain_post(uint32_t id,float joules) {
+        const float ratio=joules/spec(Kind::LampPost).energy;
+        if (ratio<.08f || source_of(id)!=Source::Lamp) return 0;
+        const auto update=set_id(kLampSet,index_of(id),
+            std::min(.72f,1.f-panel_strength(id)+.55f*std::min(1.f,ratio)));
+        return apply_set(update) ? update:0;
+    }
+    bool apply_set(uint32_t update) {
+        const unsigned steps=(update>>16)&255u,index=update&65535u;
+        if (!steps || !is_set(update)) return false;
+        if ((update&0xff000000u)==kRailSet) {
+            if (steps>170 || rail(index)>=steps/200.f) return false;
+            rails_[index]=steps/200.f;
+        } else {
+            const auto id=make_id(Source::Lamp,index);
+            if (steps>144 || panel_strength(id)<=1.f-steps/200.f) return false;
+            panels_[id]=1.f-steps/200.f;
+        }
+        ++gen_;
+        return true;
+    }
+    template<class F> void each_set(F visit) const {
+        for (auto [index,amount]:rails_) visit(set_id(kRailSet,index,amount));
+        for (auto [id,strength]:panels_) if (source_of(id)==Source::Lamp && phase(id)!=Phase::Fallen)
+            visit(set_id(kLampSet,index_of(id),1.f-strength));
     }
     void strain_panel(uint32_t id,float joules) {
         const float strength=panel_strength(id);

@@ -2900,8 +2900,13 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             J.surf_drag[w] += (kDrag[kind] - J.surf_drag[w]) * k;
             grip[w] = J.surf_grip[w]; drag[w] = J.surf_drag[w];
             fit[w].flat=car_tyre_flat(J,w);
+            if (kind==0 && env_)
+                fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
             if (wheel_damage) {
                 const auto& st=wheel_damage->st;
+                fit[w].history=st.history[w];
+                fit[w].gearbox=wheel_damage->running_gear.gearbox;
+                if (!w) fit[w].impressions=st.impressions;
                 fit[w].transmission=wheel_damage->running_gear.transmission(w);
                 fit[w].toe=st.align[w].toe;
                 fit[w].camber=st.axle_camber(w,J.tune.wheel_pos[w].x);
@@ -6644,6 +6649,11 @@ void VulkanEngine::cars_collide(float dt) {
         for (int w=0;w<4;++w) {
             grip[w]=st.axle_grip(w);
             fit[w]={st.align[w].toe,st.axle_camber(w,w%2 ? 1.f:-1.f),bool(st.flat&(1u<<w)),damage.running_gear.transmission(w),st.hub_bend[w],st.arm_peak[w]};
+            fit[w].history=st.history[w];
+            fit[w].gearbox=damage.running_gear.gearbox;
+            if (!w) fit[w].impressions=st.impressions;
+            if (env_ && vehicle.surf_kind[w]==0)
+                fit[w].water=std::clamp(std::max(env_->wet,env_->rain*1.5f),0.f,1.f);
         }
         physics_->vehicle_pair_wheels(key,st.lost>>car_damage::kWheelBit,grip,fit);
     };
@@ -6940,8 +6950,15 @@ void VulkanEngine::cars_collide(float dt) {
                                 bool bent=false;
                                 for (int w=0;w<4;++w)
                                     bent |= p.soft->partner_hub[w]!=glm::vec3(0) || p.soft->partner_arms[w]>0;
-                                if (bent || !p.soft->partner_dents.empty()) {
+                                bool worn=false;
+                                for (const auto& h:p.soft->history) worn |= h.changed();
+                                if (bent || worn || p.soft->impressions[0].mm || !p.soft->partner_dents.empty()) {
                                     if (auto* damage=cdmg_->car(NJ,true)) {
+                                        if (damage->st.panels(p.soft->impressions)) ++damage->changes;
+                                        if (worn && damage->st.remember(p.soft->history)) {
+                                            damage->net_sent=~0u;
+                                            damage->placed_dirty=true;
+                                        }
                                         if (bent && car_damage::hub_damage(damage->st,p.soft->partner_hub,NJ.tune.wheel_pos,p.soft->partner_arms)) {
                                             damage->net_sent=0xFFFFFFFFu;
                                             damage->placed_dirty=true;

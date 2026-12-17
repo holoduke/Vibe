@@ -202,6 +202,8 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
     C.st.reset(C.model->cage);
     for (auto& s:C.flap) s={};
     for (auto& mount:C.mounted) mount={};
+    for (auto& pose:C.debris_pose) pose={};
+    for (auto& launch:C.release) launch={};
     C.flap_have=false;
     C.flap_acc=glm::vec3(0);
     J.broken_heads=0; C.lens_gen=~0u; C.drip_in=0;

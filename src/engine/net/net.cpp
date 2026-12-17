@@ -10,6 +10,7 @@
 
 #include "engine/net/net.h"
 #include "engine/net/car_interest.h"
+#include "engine/net/debris_rest.h"
 #include "engine/net/block_delta.h"
 #include "engine/net/version_notice.h"
 #include "engine/net/car_clock.h"
@@ -808,6 +809,7 @@ void Session::update(double now, const PlayerState& local) {
                         double* heavy = m.e.kind == Event::Rocket ? &src->rocket_t : m.e.kind == Event::Airstrike ? &src->strike_t : nullptr;
                         if (heavy) { if (now - *heavy < 0.4) ok = false; else *heavy = now; }
                         m.e.from = src->id;
+                        if (m.e.kind==Event::PropBreak && prop_rest(m.e.to)) ok=false;
                         if (m.e.kind == Event::NpcFire || m.e.kind == Event::Wanted || m.e.kind == Event::Custody) ok = false;      // (the host's own word - a client could give anybody stars and a fine)
                         if (m.e.kind == Event::CarFx && d_->car_taken_by_other(uint16_t(m.e.to >> 16), src->id, now)) ok = false;      // (a car's crash spectacle: told by the one who drives it)
                     }

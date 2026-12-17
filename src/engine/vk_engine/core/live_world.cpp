@@ -54,7 +54,7 @@ template<class IO> void part_fields(IO& io,PhysicsWorld::RagdollPart& p,PhysicsW
 }
 template<class Car> std::string damage_of(const Car& c) {
     if (!c.changes && !c.st.gen && !c.st.fire && !c.st.lost && !c.st.windows &&
-        !c.st.flat && !c.st.exploded && c.engine>=1.f && c.st.marks.empty()) return {};
+        !c.st.flat && !c.st.exploded && c.engine>=1.f && c.st.marks.empty() && !c.st.has_history()) return {};
     live::Writer out;
     live::car_fields(out,c);
     return std::move(out.bytes);
@@ -67,6 +67,7 @@ template<class Car> void apply_damage(Car& c,const std::string& data,double seco
     live::car_fields(in,restored);
     in.end();
     live::advance_heat(restored.st,c.model->pieces,restored.since_blast,seconds);
+    for (auto& h:restored.st.history) h.parked(float(std::max(0.,seconds)));
     c.st=std::move(restored.st);
     c.running_gear=restored.running_gear;
     c.engine=restored.engine;

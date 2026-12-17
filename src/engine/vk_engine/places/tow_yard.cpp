@@ -291,8 +291,7 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
     }
     // yard_make can append a recovered car to jeep_all_ during this scan.
     // Give it a fresh timer before visiting the fleet, keeping existing timers.
-    const size_t car_count = jeep_all_.size();
-    Y.left.resize(car_count, 0.0f);
+    const size_t car_count = npc::prepare_tow_clocks(Y.left,jeep_all_.size());
     int spot = 1;                          // (looked for once a scan, when a car is due: yard_spot)
     for (size_t i = 0; i < car_count; ++i) {
         const JeepState& J = *jeep_all_[i];

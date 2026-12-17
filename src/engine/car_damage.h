@@ -21,6 +21,8 @@
 #include <glm/vec3.hpp>
 
 #include "engine/car_skin.h"
+#include "engine/wheel_history.h"
+#include "engine/car_impression.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -143,6 +145,41 @@ struct State {
     uint8_t  windows = 0;              // bit w: window w is broken
     float    win_hp[kWindows]{};
     float    wheel_hp[4]{};
+    WheelHistory history[4]{};
+    car_lattice::Record impressions{};
+    bool panels(const car_lattice::Record& record) {
+        if (impressions==record || !car_lattice::valid(record)) return false;
+        impressions=record;
+        ++gen;
+        return true;
+    }
+    bool has_history() const {
+        if (impressions[0].mm) return true;
+        for (const auto& w:history) if (w.changed()) return true;
+        return false;
+    }
+    // Keep full precision locally. Publish material changes at a coarse
+    // cadence so warming tyres don't rebuild body meshes every frame.
+    bool remember(const WheelHistory (&from)[4]) {
+        bool dirty=false;
+        for (int i=0;i<4;++i) {
+            const auto& w=from[i];
+            auto& prev=history[i];
+            if (!w.valid()) continue;
+            dirty |= w.failures!=prev.failures || int(w.wear*50)!=int(prev.wear*50) ||
+                int(w.track_shift*100)!=int(prev.track_shift*100) || int(w.pressure*20)!=int(prev.pressure*20) ||
+                int(w.tread/10)!=int(prev.tread/10) || int(w.fluid*10)!=int(prev.fluid*10) ||
+                int(w.lower*10)!=int(prev.lower*10) || int(w.upper*10)!=int(prev.upper*10) ||
+                int(w.rod*10)!=int(prev.rod*10) || int(w.strut*10)!=int(prev.strut*10);
+            prev=w;
+            if ((w.failures & WheelHistory::burst) && !(flat&(1u<<i))) {
+                flat|=uint8_t(1u<<i);
+                dirty=true;
+            }
+        }
+        if (dirty) ++gen;
+        return dirty;
+    }
     glm::vec3 hub_bend[4]{}; // local knuckle travel retained across traffic simulation changes
     float arm_peak[4]{}; // greatest strain retained after the surrounding rails rebound
     glm::vec3 wheel_shift(int w,glm::vec3 centre,float radius) const;

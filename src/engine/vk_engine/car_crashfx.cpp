@@ -214,12 +214,32 @@ void VulkanEngine::car_crashfx_event(const net::Event& e) {
     auto* C = cdmg_->car(*J, true);
     if (!C) return;
     car_damage::State& s = C->st;
+    if (u.what==crashfx::kRestPose) {
+        const int p=u.index;
+        const uint16_t bit=uint16_t(1u<<p);
+        glm::vec3 centre;
+        glm::quat rotation;
+        if (!(s.lost&bit) || !physics_ || !net::read_pose(e.a,e.b,e.v,centre,rotation) ||
+            glm::distance(centre,cam_eye())>250.f) return;
+        const bool wheel=p>=car_damage::kWheelBit;
+        const int w=p-car_damage::kWheelBit;
+        auto& body=wheel ? C->wdebris[w]:C->debris[p];
+        auto& xf=wheel ? C->wdebris_xf[w]:C->debris_xf[p];
+        if (body) {physics_->remove_body(body); body=0;}
+        xf=glm::translate(glm::mat4(1),centre)*glm::mat4_cast(rotation);
+        C->lost_seen|=bit;
+        C->debris_pose[p]={};
+        C->debris_pose[p].rest_sent=true;
+        C->placed_dirty=true;
+        return;
+    }
     if (u.what==crashfx::kReleasePose) {
         if (!(C->lost_seen&(1u<<u.index))) C->debris_pose[u.index].receive(e);
         return;
     }
     if (u.what == crashfx::kWheelOff) {
         const uint16_t bit = uint16_t(1u << (car_damage::kWheelBit + u.index));
+        if (C->lost_seen & bit) return;
         const glm::vec3 v(e.a[0], e.a[1], e.a[2]), w(e.b[0], e.b[1], e.b[2]);
         if (glm::length(v) < 80.0f && glm::length(w) < 200.0f) { C->wthrow_v[u.index] = v; C->wthrow_w[u.index] = w; C->wthrow_set[u.index] = true; }
         if (!(s.lost & bit)) { s.lost |= bit; s.wheel_hp[u.index] = 0.0f; ++s.gen; ++C->changes; C->placed_dirty = true; }

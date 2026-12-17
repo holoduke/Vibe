@@ -20,6 +20,8 @@
 #include "engine/physics_world.h"
 #include "engine/tyre_brush.h"
 #include "engine/car_corner.h"
+#include "engine/car_suspension.h"
+#include "engine/car_lattice.h"
 #include "engine/car_tilt.h"
 #include "engine/crumple.h"
 
@@ -50,6 +52,7 @@ struct Params {
     // per station, inside the shell (engine, seats, people, fuel), so that the roll inertia is `core_roll` times
     // a solid box of the body's size; 0: all the mass on the shell, as before (also VIBE_CAR_CORE=0).
     float core_roll = 1.0f;
+    bool panel_dynamics=true;
     // The rear axle's share of the front's anti-roll bar and of its brake torque (per wheel). The cars were tuned with
     // 0.7 and 0.6; a car modelled on a real one gives its own (the reference car of tests/test_car_compare.cpp: no
     // rear bar, a quarter of the front's brake).
@@ -225,7 +228,9 @@ public:
     static constexpr size_t kMaxGroup = 8;
     size_t broken_braces() const;
     const car_skin::Skin& skin() const { return skin_; }
+    const car_lattice::Lattice& panels() const { return panels_; }
     const Corner& corner(int wheel) const { return corner_[wheel]; }
+    const Upright& upright(int wheel) const { return hub_[wheel]; }
     float arm_damage(int wheel) const { return arms_[wheel]; }
     float engine_slack() const { return engine_slack_; }
     float engine_travel() const;
@@ -331,6 +336,7 @@ private:
     void wake() { asleep_ = false; still_t_ = 0.0f; }
 
     car_skin::Skin skin_;
+    car_lattice::Lattice panels_;
     Params P_;
     // the points: the shell's ns_ (P_.nodes, what the damage, the contacts and the drawn flex see), then the hidden
     // core's, one per station, each held at a fixed mix of its station's four corners (core_w_) - it follows dents,
@@ -347,6 +353,7 @@ private:
     float arms_[4]{},bent_steer_[4]{};
     PhysicsWorld::WheelFit fit_[4]{};
     Corner corner_[4]{};
+    Upright hub_[4]{};
     float scale_[4]{1,1,1,1};
     enum class Member : unsigned char { Rail, Roof, Pillar, Sill, Brace };
     std::vector<Member> members_;
