@@ -1,6 +1,6 @@
 #include "engine/world_places.h"
 #include "npc/gallery.h"
-#include "engine/vk_engine/people/street_cats.h"
+#include "engine/vk_engine/people/cat_mesh.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
 #include "engine/terrain.h"
@@ -431,15 +431,93 @@ TEST_CASE("street cats walk independently and stop at a step", "[cats][places]")
     CHECK(cat.at.z<5099.25f);
     CHECK(cat.speed==0.f);
     int parts=0;
-    street_cats::pose(cat,[&](glm::vec3 p,glm::vec3 r,glm::vec3,glm::vec3 dir){
+    for (const auto& m : street_cats::pose(cat)) {
         ++parts;
-        CHECK(std::isfinite(glm::length(p)));
-        CHECK(std::abs(glm::length(dir)-1.f)<.001f);
-        CHECK(glm::all(glm::greaterThan(r,glm::vec3(0))));
-    });
-    CHECK(parts>20);
+        CHECK(std::isfinite(glm::determinant(m)));
+    }
+    CHECK(parts==31);
     colony.tick(.02f,glm::vec3(0),walkers,0.f,floor,clear);
     CHECK_FALSE(cat.active);
+}
+
+TEST_CASE("a resting cat rises before walking away", "[cats][places]") {
+    using namespace vibe;
+    street_cats::Colony colony;
+    auto& cat=colony.cats[0];
+    cat.active=true;
+    cat.at=cat.home=glm::vec3(5000,3,5100);
+    cat.goal=cat.at-glm::vec3(0,0,3);
+    cat.rest=3.f;
+    float peak=0.f;
+    for (int i=0;i<200;++i) {
+        colony.tick(.02f,cat.home,std::vector<npc::View>{},0.f,
+                    [](float,float){return 3.f;},[](glm::vec3,glm::vec3){return true;});
+        peak=std::max(peak,cat.sit);
+        if (cat.sit>0.f) REQUIRE(cat.speed==0.f);
+    }
+    CHECK(peak==1.f);
+    CHECK(cat.sit==0.f);
+    CHECK(cat.at.z<5099.6f);
+}
+
+TEST_CASE("cat contact, stride and tail continuity", "[cats][places]") {
+    using namespace vibe::street_cats;
+    Cat c{};
+    c.speed=.71f;
+    c.step=.21f;
+    const Vec foot(-.046f,.04f,-.162f);
+    const auto a=pose(c);
+    c.step+=.1f;
+    c.at.z-=.0432f;
+    const auto b=pose(c);
+    CHECK(glm::distance(point(a[9],foot),point(root_of(c)*b[9],foot))<.0001f);
+    c.step=.78f;
+    CHECK(point(pose(c)[9],foot).y>foot.y+.035f);
+    c.slope=glm::vec2(.24f,-.07f);
+    const Vec normal(-c.slope.x,1,-c.slope.y);
+    CHECK(std::abs(glm::dot(normal,point(root_of(c),Vec(.04f,0,-.17f))-c.at))<.0001f);
+    for (int j=0;j<=32;++j) {
+        c.sit=j/32.f;
+        c.clock=j*.12f;
+        c.speed=0;
+        const auto bones=pose(c);
+        for (int k=1;k<10;++k) {
+            Vec joint(0,.259f,.18f+.034f*k);
+            CHECK(glm::distance(point(bones[18+k],joint),point(bones[19+k],joint))<.0001f);
+        }
+    }
+}
+
+TEST_CASE("street cat skin is valid at each detail level", "[cats][places]") {
+    using namespace vibe::street_cats;
+    Model model;
+    REQUIRE(model.load());
+    REQUIRE(model.levels[0].indices.size() > model.levels[1].indices.size());
+    REQUIRE(model.levels[1].indices.size() > model.levels[2].indices.size());
+    CHECK(model.levels[2].indices.size() < 12000);
+    Cat c{};
+    for (auto& level:model.levels) {
+        REQUIRE(level.samples.size()>1000);
+        for (int i=0;i<10;++i) {
+            c.speed=i<8?.81f:0.f;
+            c.step=i/8.f;
+            c.sit=i==9?1.f:0.f;
+            c.clock=i*.57f;
+            const auto bones=pose(c);
+            float low=1.f,high=-1.f;
+            for (const Sample& v:level.samples) {
+                const auto p=deform(v,bones);
+                if (!std::isfinite(glm::length(p))) FAIL("nonfinite cat vertex");
+                low=std::min(low,p.y);
+                high=std::max(high,p.y);
+            }
+            CAPTURE(i,low,high);
+            CHECK(low>-.008f);
+            CHECK(low<.005f);
+            CHECK(high>.30f);
+            CHECK(high<.68f);
+        }
+    }
 }
 
 TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates", "[places][gallery]") {

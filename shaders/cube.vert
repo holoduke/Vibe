@@ -1,9 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#ifdef VIBE_PART_BATCH
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
-#endif
 #include "depth_conv.glsl"
 
 layout(location = 0) in vec3 inPosition;
@@ -86,8 +84,45 @@ layout(location = 10) flat out vec4 vVegInfo;
 // verts the corner vert can't simultaneously move +X and +Z.)
 const float kShellThickness = 0.04;
 
+#ifndef VIBE_PART_BATCH
+// The street cat shares the 32 byte static world vertex format. Its last
+// five words hold the packed normal, three coats and joint indices / weight.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer CatPose {
+    mat4 current[31];
+    mat4 previous[31];
+};
+void skin_cat() {
+    CatPose rig = CatPose(floatBitsToUint(pc.color.xy));
+    uint weights = floatBitsToUint(inUv.y);
+    uint a = weights & 255u, b = (weights >> 8u) & 255u;
+    float w = float((weights >> 16u) & 255u) / 255.0;
+    mat4 skin = rig.current[a] * (1.0-w) + rig.current[b] * w;
+    mat4 prior = rig.previous[a] * (1.0-w) + rig.previous[b] * w;
+    vec4 p = skin * vec4(inPosition,1.0);
+    uint colours[3] = uint[3](floatBitsToUint(inNormal.y),floatBitsToUint(inNormal.z),floatBitsToUint(inUv.x));
+    vec4 coat = unpackUnorm4x8(colours[int(pc.color.z)]);
+    gl_Position = pc.mvp * p;
+    vPrevClip = pc.prev_mvp * (prior * vec4(inPosition,1.0));
+    vWorldPos = (pc.model * p).xyz;
+    vShellBase = vWorldPos;
+    vNormal = mat3(pc.model) * mat3(skin) * unpackSnorm4x8(floatBitsToUint(inNormal.x)).xyz;
+    vObjectPos = inPosition;
+    vObjectNormal = coat.rgb * coat.rgb;
+    vColor = vec3(1.0);
+    vEmissive = vec4(0.0);
+    vUv = vec2(coat.w * 2.55,0.0);
+    vTexParams = pc.tex_params;
+    vVegInfo = vec4(0.0);
+}
+#endif
+
 void main() {
-#ifdef VIBE_PART_BATCH
+#ifndef VIBE_PART_BATCH
+    if (pc.tex_params.x == -66.0) {
+        skin_cat();
+        return;
+    }
+#else
     part_batch_load(uint(gl_InstanceIndex));
     vPartInst = uint(gl_InstanceIndex);
 #endif
