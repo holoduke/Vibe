@@ -12,6 +12,7 @@
 #include "npc/manoeuvre.h"
 #include "npc/road_graph.h"
 #include "npc/vehicle_space.h"
+#include "engine/tower_access.h"
 
 using namespace vibe;
 
@@ -449,6 +450,121 @@ TEST_CASE("live world resumes an ambulance on the same call", "[live][medic]") {
     REQUIRE(b.open_case(id));
     for (int i=0;i<4500 && b.open_case(id);++i) b.update(.1f);
     CHECK_FALSE(b.open_case(id));
+}
+
+TEST_CASE("ambulances follow the one-way hotel drive from the gate and back", "[medic][tower]") {
+    using M = npc::Medic;
+    const glm::vec3 origin(890,0,180);
+    auto hospital = site();
+    tower::add_ambulance_access(hospital,origin);
+    auto streets = roads();
+    auto& spur = streets[1].pts;
+    spur.clear();
+    for (int z=7; z<180; z+=5) spur.emplace_back(1200,0,z);
+    for (int x=1200; x>=1000; x-=5) spur.emplace_back(x,0,180);
+    npc::VehicleSpace space;
+    M m;
+    REQUIRE(m.set_site(hospital));
+    m.set_roads(streets);
+    m.set_ground([](float,float) { return .06f; });
+    m.set_space(&space);
+    m.populate();
+    std::vector<M::Unit> us;
+    const auto call = [&](float x,float z) {
+        return m.report(origin+glm::vec3(x,.2f,z),M::CaseKind::Wounded);
+    };
+    SECTION("the lobby uses the kerb by the entrance and returns via the south ramp") {
+        const auto id = call(-27,0);
+        bool north=false, south=false, parked=false;
+        float speed = 0.f;
+        for (int i=0; i<5000; ++i) {
+            m.update(.1f);
+            m.units(us);
+            for (const auto& u : us) {
+                const auto p = u.pos-origin;
+                if (p.x < -25.f || p.x > 109.f || std::abs(p.z)>74.f) continue;
+                speed = std::max(speed,std::abs(u.speed));
+                if (p.x>11.f && p.x<94.f) {
+                    if (u.phase == M::Phase::Out) { REQUIRE(p.z < -60.f); north=true; }
+                    if (u.phase == M::Phase::Home) { REQUIRE(p.z > 60.f); south=true; }
+                }
+                if (u.phase == M::Phase::Work && !parked) {
+                    REQUIRE(north);
+                    CHECK(glm::distance(p,glm::vec3(-27,.2f,0)) < 10.f);
+                    CHECK(std::abs(p.z) > 4.f);
+                    parked=true;
+                }
+            }
+            if (parked && m.ready()==3) break;
+        }
+        REQUIRE(parked);
+        CHECK(south);
+        CHECK(speed <= 8.1f);
+        CHECK_FALSE(m.open_case(id));
+        CHECK(m.ready()==3);
+    }
+    SECTION("two responders reserve distinct bays and a third call waits") {
+        call(-27,0); call(-33,0);
+        const auto third = call(-43,-3);
+        m.update(.2f);
+        CHECK(m.ready()==1);
+        CHECK(m.waiting()==1);
+        CHECK(m.open_case(third));
+        for (int i=0; i<7500 && (m.open_case(third) || m.ready()!=3); ++i) m.update(.1f);
+        CHECK(m.take_done().size()==3);
+        CHECK(m.ready()==3);
+    }
+    SECTION("a cancelled call still follows the perimeter out of the car park") {
+        const auto id = call(-40,10);
+        bool cancelled=false, left=false;
+        for (int i=0; i<5000; ++i) {
+            m.update(.1f);
+            m.units(us);
+            for (const auto& u:us) {
+                const auto p = u.pos-origin;
+                if (!cancelled && u.phase==M::Phase::Out && p.x>40 && p.x<60 && p.z<-60 && p.z>-70) {
+                    m.cancel(id);
+                    cancelled=true;
+                }
+                if (u.phase==M::Phase::Home && p.x>12 && p.x<92) {
+                    REQUIRE(std::abs(p.z)>60.f);
+                    if (p.z>60) left=true;
+                }
+            }
+            if (cancelled && m.ready()==3) break;
+        }
+        CHECK(cancelled);
+        CHECK(left);
+        CHECK(m.take_done().empty());
+        CHECK(m.ready()==3);
+    }
+    SECTION("a car park call uses its aisle and keeps the central walkway clear") {
+        call(49,2);
+        m.update(.2f);
+        REQUIRE_FALSE(m.last_way().empty());
+        const auto p=m.last_way().back()-origin;
+        CHECK(std::abs(p.x-52.25f)<2.f);
+        CHECK(p.z == 10.f);
+    }
+    SECTION("a queue before the gate does not send an ambulance into the exit lane") {
+        const auto queue = npc::vs_key(npc::VSys::Commute,2);
+        const auto red = npc::vs_key(npc::VSys::None,0xFFF002u);
+        space.put(npc::vs_box(queue,{1040,0,178.6f},-1.5708f,2.4f,1.f));
+        space.put(npc::vs_box(red,{1030,0,181.4f},1.5708f,.35f,1.3f,0.f,npc::kVsParked));
+        const auto id = call(-27,0);
+        int waiting=0;
+        for (int i=0; i<3500 && m.open_case(id); ++i) {
+            m.update(.1f);
+            m.units(us);
+            for (const auto& u:us) {
+                if (u.phase!=M::Phase::Out || u.pos.x<1005 || u.pos.x>1070 || u.pos.z<165) continue;
+                REQUIRE(u.pos.z<180.f);
+                if (u.pos.x<1050 && ++waiting==100) space.drop(queue);
+            }
+        }
+        CHECK(waiting>=100);
+        CHECK_FALSE(m.open_case(id));
+    }
 }
 
 TEST_CASE("only visible responders on foot map to the ambulance crew", "[medic]") {

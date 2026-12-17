@@ -58,7 +58,8 @@ struct Drive {
 // Points no further apart than `step`, the corners rounded (two passes of a running mean that leaves
 // the ends where they are), the speed each point allows (the bend's radius, the plot, the cap) and
 // a braking curve back from every slower point and from the end.
-Drive make_drive(const std::vector<glm::vec3>& raw, float cap, bool reverse, const glm::vec4& plot) {
+Drive make_drive(const std::vector<glm::vec3>& raw, float cap, bool reverse, const MedicSite& site) {
+    const auto& plot = site.plot;
     Drive d; d.reverse = reverse;
     if (raw.size() < 2) { d.p = raw; d.s.assign(raw.size(), 0.0f); d.vlim.assign(raw.size(), 0.0f); return d; }
     std::vector<glm::vec3> q;
@@ -97,6 +98,7 @@ Drive make_drive(const std::vector<glm::vec3>& raw, float cap, bool reverse, con
         }
         const glm::vec3 P = q[i];
         if (P.x > plot.x - 15.0f && P.x < plot.z + 15.0f && P.z > plot.y - 15.0f && P.z < plot.w + 15.0f) d.vlim[i] = std::min(d.vlim[i], kPlotV);
+        if (site.access_at(P)) d.vlim[i] = std::min(d.vlim[i], 8.f);
         if (reverse) d.vlim[i] = std::min(d.vlim[i], 2.2f);
         d.vlim[i] = std::max(d.vlim[i], 2.0f);
     }
@@ -213,13 +215,43 @@ struct Medic::Impl {
             w.push_back(A.pos + glm::vec3(f.x, 0.0f, f.y) * 6.0f);
         }
         bool partial = false;
-        const std::vector<glm::vec3> r = by_road(w.back(), target, &partial);
+        const auto* access = site.access_at(target);
+        const auto gate = access ? access->entry.front() : target;
+        const std::vector<glm::vec3> r = by_road(w.back(), gate, &partial);
         if (r.empty() || partial) return false;          // (no legal way there from here: the dispatcher hands the case on)
         // (the first road points behind where the out way ends are left out: no going back and forth)
         size_t k0 = 0;
         for (size_t i = 0; i + 1 < r.size() && i < 4; ++i)
             if (glm::distance(xz(r[i + 1]), xz(w.back())) < glm::distance(xz(r[i]), xz(w.back()))) k0 = i + 1;
         w.insert(w.end(), r.begin() + long(k0), r.end());
+        if (access) {
+            // Reserve before departure. A full drop-off keeps the call
+            // waiting rather than leaving a van at the parking lot gate.
+            const auto dir = glm::normalize(xz(access->exit.front()-access->entry.back()));
+            const glm::vec3* stop = nullptr;
+            float best = 1e9f;
+            for (const auto& p : access->stops) {
+                const float d = glm::distance(xz(target),xz(p));
+                if (d >= best) continue;
+                if (std::any_of(amb.begin(),amb.end(),[&](const Amb& b) {
+                    if (&b == &A || b.on_foot || b.drv.p.empty()) return false;
+                    return b.phase >= Phase::Out && b.phase <= Phase::Stow &&
+                           glm::distance(xz(b.drv.p.back()),xz(p)) < 7.5f;
+                })) continue;
+                if (space && !space->free(vs_box(key_of(A),p,yaw_of(dir),kHalfL,kHalfW),.2f)) continue;
+                stop = &p;
+                best = d;
+            }
+            if (!stop) { occupied = true; return false; }
+            w.insert(w.end(),access->entry.begin(),access->entry.end());
+            w.push_back(*stop);
+            A.curb_normal = {-dir.y,dir.x};
+            A.curb_edge = xz(*stop) + A.curb_normal*1.9f;
+            A.drv = make_drive(w,kSirenV,false,site);
+            A.next.clear();
+            last_way = A.drv.p;
+            return true;
+        }
         // pull over: on along the way 6 m and 1.6 m to the right
         const glm::vec3 e = w.back(), e0 = w.size() > 1 ? w[w.size() - 2] : w.back() - glm::vec3(0.0f, 0.0f, 1.0f);
         glm::vec2 f = xz(e) - xz(e0);
@@ -276,7 +308,7 @@ struct Medic::Impl {
         w.push_back(stop);
         A.curb_normal = rt;
         A.curb_edge = xz(stop) - rt*roads.off_road_at(stop);
-        A.drv = make_drive(w, kSirenV, false, site.plot);
+        A.drv = make_drive(w, kSirenV, false, site);
         A.next.clear();
         last_way = A.drv.p;
         return true;
@@ -285,8 +317,17 @@ struct Medic::Impl {
     bool plan_home(Amb& A) {
         std::vector<glm::vec3> w;
         w.push_back(A.pos);
-        const glm::vec2 f = fwd_of(A.yaw);
-        w.push_back(A.pos + glm::vec3(f.x, 0.0f, f.y) * 5.0f);
+        const auto* access = A.drv.p.empty() ? nullptr : site.access_at(A.drv.p.back());
+        if (access && site.access_at(A.pos)) {
+            // Even a cancelled call must follow the rest of the one-way
+            // drive to the exit. Never cut back across the parked cars.
+            const auto next = std::upper_bound(A.drv.s.begin(),A.drv.s.end(),A.drv.at);
+            w.insert(w.end(),A.drv.p.begin()+(next-A.drv.s.begin()),A.drv.p.end());
+            w.insert(w.end(),access->exit.begin(),access->exit.end());
+        } else {
+            const glm::vec2 f = fwd_of(A.yaw);
+            w.push_back(A.pos + glm::vec3(f.x, 0.0f, f.y) * 5.0f);
+        }
         bool partial = false;
         std::vector<glm::vec3> r = by_road(w.back(), site.in.front(), &partial);
         size_t k0 = 0;
@@ -295,14 +336,14 @@ struct Medic::Impl {
         if (!r.empty()) w.insert(w.end(), r.begin() + long(k0), r.end());
         A.stranded = partial;
         if (partial) {                                   // (no legal way home: it stops at the end of the road it can reach and waits - step_amb)
-            A.drv = make_drive(w, kHomeV, false, site.plot);
+            A.drv = make_drive(w, kHomeV, false, site);
             A.next.clear();
             last_way = A.drv.p;
             return true;
         }
         for (const glm::vec3& p : site.in) w.push_back(p);
         w.push_back(glm::vec3(site.stop));
-        A.drv = make_drive(w, A.loaded && A.kind == CaseKind::Wounded ? kSirenV : kHomeV, false, site.plot);      // (a patient on board: fast)
+        A.drv = make_drive(w, A.loaded && A.kind == CaseKind::Wounded ? kSirenV : kHomeV, false, site);      // (a patient on board: fast)
         A.next.clear();
         last_way = A.drv.p;
         return true;
@@ -325,11 +366,11 @@ struct Medic::Impl {
         }
         w.push_back(A0 + glm::vec3(rt.x, 0.0f, rt.y) * (4.0f * side));
         w.push_back(A0);
-        A.drv = make_drive(w, kPlotV, false, site.plot);
+        A.drv = make_drive(w, kPlotV, false, site);
         std::vector<glm::vec3> rv{ A0, B + glm::vec3(f.x, 0.0f, f.y) * 6.5f - glm::vec3(rt.x, 0.0f, rt.y) * (2.2f * side),
                                    B + glm::vec3(f.x, 0.0f, f.y) * 3.5f, B };
         A.next.clear();
-        A.next.push_back(make_drive(rv, 2.2f, true, site.plot));
+        A.next.push_back(make_drive(rv, 2.2f, true, site));
     }
 
     // ---------------------------------------------------------------- the paramedics
@@ -529,7 +570,7 @@ struct Medic::Impl {
                 // The old road cursor is frozen while the planner moves
                 // the car. A failed plan can still have covered metres.
                 const auto route = medic_route::resume(D.p, D.s, D.at, A.pos, fwd_of(A.yaw));
-                D = make_drive(route, unit_of(A).siren ? kSirenV : kHomeV, false, site.plot);
+                D = make_drive(route, unit_of(A).siren ? kSirenV : kHomeV, false, site);
                 A.axle = xz(A.rear); A.axle_ok = true;
                 A.lat = A.lat_to = A.lat_slope = A.back_m = A.shift_stall = 0.f;
                 A.jam_t = A.verge_t = 0.f; A.verge_end = false;
@@ -664,7 +705,14 @@ struct Medic::Impl {
                 const float vf = follow_speed(h.d, h.v_along, 0.9f, kBrake, 1.2f);
                 if (vf < vmax) { vmax = vf; follows = true; }
             }
-            const bool may_pass = !queued && unit_of(A).siren && !D.reverse && !in_plot(A.pos) && D.length() - D.at > 50.0f;
+            // Merge before the turn into a gated property. A pass through
+            // that turn leaves the van facing the exit's red light, where
+            // neither the signal nor the entrance boom sees it coming.
+            const bool turning_in = A.phase == Phase::Out && !site.access.empty() &&
+                site.access_at(D.point(D.at+105.f));
+            const bool control = h.hit && vs_sys(h.key) == VSys::None;
+            const bool on_road = !in_plot(A.pos) && !site.access_at(A.pos) && !turning_in && !control;
+            const bool may_pass = !queued && unit_of(A).siren && !D.reverse && on_road && D.length() - D.at > 50.0f;
             if (may_pass && A.lat_to == 0.0f && h.hit && h.d < 70.0f && h.v_along < 0.6f * std::max(D.limit(D.at), 8.0f)) {
                 const float pass_len = h.d + 2.0f * kHalfL + 25.0f;
                 const float secs = pass_len / std::max(v0 + 4.0f, 9.0f) + 2.0f;          // (what comes the other way, swept over the time passing takes)
@@ -682,7 +730,7 @@ struct Medic::Impl {
             // check still require a clear path for the merge.
             const float verge_length = h.d + 2.f*kHalfL + 25.f;
             const bool final_approach = D.length() - D.at <= 15.f;
-            const bool may_verge = !queued && unit_of(A).siren && !D.reverse && !in_plot(A.pos) && !final_approach;
+            const bool may_verge = !queued && unit_of(A).siren && !D.reverse && on_road && !final_approach;
             // (decided while it still rolls up to the queue - a second and a half of "it stands, and there is no
             //  room on the road" - so that it swings out with way on, not from a standstill a metre behind the last car)
             const bool jam = may_verge && A.lat_to == 0.0f && h.hit && h.d < 70.0f && std::abs(h.v_along) < 0.5f;
@@ -707,7 +755,7 @@ struct Medic::Impl {
                                                           10.0f + v0 * 1.2f, 1.0f, 0.0f, nullptr, -kHalfL);
                 if (shoulder_shift(A.lat_to)) {
                     // on the verge: out there while its lane is taken beside it, siren or not - and only where the verge goes on
-                    if (!hb.hit || final_approach) { A.lat_to = 0.0f; A.verge_end = false; }
+                    if (!hb.hit || final_approach || turning_in) { A.lat_to = 0.0f; A.verge_end = false; }
                     else if (A.verge_t <= 0.0f) { A.verge_t = 0.5f; A.verge_end = !verge_open(D, D.at + kHalfL, 14.0f + v0 * 1.5f, A.lat_to, false); }
                 } else if (!hb.hit || !may_pass) A.lat_to = 0.0f;
             }
@@ -947,7 +995,8 @@ struct Medic::Impl {
     }
 
     bool free_for_case(const Amb& A) const {
-        return A.taken <= 0.0f && (A.phase == Phase::Ready || (A.phase == Phase::Home && !A.loaded && A.case_id == 0));
+        return A.taken <= 0.0f && (A.phase == Phase::Ready ||
+            (A.phase == Phase::Home && !A.loaded && A.case_id == 0 && !site.access_at(A.pos)));
     }
 
     void dispatch() {
@@ -1111,6 +1160,13 @@ Medic::~Medic() { delete d_; }
 bool Medic::set_site(const MedicSite& s) {
     d_->site = s;
     d_->site_ok = !s.bays.empty() && !s.out.empty() && !s.in.empty();
+    for (const auto& a : s.access) {
+        if (a.entry.empty() || a.exit.empty() || a.stops.empty() ||
+            glm::distance(xz(a.entry.back()),xz(a.exit.front())) < .1f) {
+            d_->site_ok = false;
+            break;
+        }
+    }
     if (d_->site.bays.size() > size_t(kFleet)) d_->site.bays.resize(size_t(kFleet));
     return d_->site_ok;
 }

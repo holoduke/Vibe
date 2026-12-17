@@ -26,6 +26,7 @@
 #include "engine/vk_engine/state/medic.h"
 #include "engine/highway.h"
 #include "engine/terrain.h"
+#include "engine/tower_access.h"
 #include "engine/globe.h"
 #include "engine/log.h"
 #include "engine/net/net.h"
@@ -154,7 +155,7 @@ void VulkanEngine::medic_obstacles(std::vector<npc::Obstacle>& obs) const {
     if (!medic_) return;
     for (size_t k = 0; k < medic_->units.size(); ++k) {
         const npc::Medic::Unit& u = medic_->units[k];
-        if (highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
+        if (!medic_->site.access_at(u.pos) && highway::distance(u.pos.x, u.pos.z) > 20.0f) continue;
         npc::Obstacle o;
         o.id = 60000u + uint32_t(k); o.pos = u.pos; o.yaw = u.yaw;
         o.vel = glm::vec3(std::sin(u.yaw), 0.0f, -std::cos(u.yaw)) * u.speed;
@@ -173,11 +174,13 @@ void VulkanEngine::medic_tick(float dt, float fast) {
         S.tried = true;
         if (!S.placed) { log::warnf("[medic] no hospital (assets/hospital/hospital.col: blender -b --python tools/hospital/make_hospital.py) - no ambulances"); return; }
         auto sim = std::make_unique<npc::Medic>();
+        const int tower_road = highway::tower_road_line();
+        if (tower_road >= 0) tower::add_ambulance_access(S.site,{kTowerX,kTowerH,kTowerZ});
         if (!sim->set_site(S.site)) { log::warnf("[medic] the hospital's ways are incomplete (%zu bays, %zu out, %zu in) - no ambulances", S.site.bays.size(), S.site.out.size(), S.site.in.size()); return; }
         std::vector<npc::RoadGraph::LineIn> lines;
         for (int li = 0; li < highway::line_count(); ++li) {
             npc::RoadGraph::LineIn L;
-            L.pts = highway::line_points(li);
+            L.pts = li == tower_road ? highway::tower_road_to_gate() : highway::line_points(li);
             L.closed = li == 0;                                   // (the course)
             const float w = highway::line_width(li);
             // (a ramp and the one-lane castle lane are driven on their middle; the side roads' two

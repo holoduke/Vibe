@@ -44,6 +44,20 @@ struct MedicSite {
     glm::vec3 door{0.0f};              // the emergency department's doors
     glm::vec4 plot{0.0f};              // the plot's rectangle (x0, z0, x1, z1): slow inside
     std::optional<glm::vec3> triage;  // first responders at the south-facing main entrance
+    // Private one-way drives off a public road. The incoming and outgoing
+    // paths meet a straight row of reserved stops, ordered furthest first.
+    struct Access {
+        glm::vec4 area{}; // calls served by this row (x0,z0,x1,z1)
+        std::vector<glm::vec3> entry, stops, exit;
+    };
+    std::vector<Access> access;
+    const Access* access_at(glm::vec3 p) const {
+        for (const auto& a : access) {
+            const auto& b = a.area;
+            if (p.x >= b.x && p.x < b.z && p.z >= b.y && p.z < b.w) return &a;
+        }
+        return nullptr;
+    }
 };
 
 class Medic {
