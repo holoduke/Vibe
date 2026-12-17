@@ -249,10 +249,10 @@ void World::Impl::step_officer(Agent& a, float dt) {
         if (l < 0.15f) { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; return true; }
         // (far from it - he ran after somebody - he jogs back: the car waits for him, nobody else drives it)
         const bool jog = l > 12.0f && a.cm_state == 4;
-        const float wv = jog ? 3.0f : 1.4f;
+        const float wv = a.foot_speed(jog ? 3.0f : 1.4f);
         const float st = std::min(wv * dt, l);
         a.pos = on_ground(a.pos + glm::vec3(d.x, 0.0f, d.y) * (st / l));
-        a.yaw = yaw_of(d / l); a.pose = jog ? Pose::Run : Pose::Walk; a.speed = a.walk_v = wv;
+        a.yaw = yaw_of(d / l); a.pose = wv > 2.f ? Pose::Run : Pose::Walk; a.speed = a.walk_v = wv;
         return false;
     };
     switch (a.cm_state) {
@@ -297,13 +297,13 @@ void World::Impl::step_officer(Agent& a, float dt) {
             const glm::vec2 to(c.call_pos.x - a.pos.x, c.call_pos.z - a.pos.z);
             const float dist = glm::length(to);
             // (WARN - npc/officer_duty.h: the pistol on the player, he comes the last metres at a walk)
-            const float kChaseNear = c.chase_near; const float kChaseRun = c.chase_walk ? 1.5f : 3.4f;
+            const float kChaseNear = c.chase_near; const float kChaseRun = a.foot_speed(c.chase_walk ? 1.5f : 3.4f);
             if (dist > kChaseNear + 0.5f) {
                 const glm::vec2 u = to / dist;
                 const float st = std::min(kChaseRun * dt, dist - kChaseNear);
                 const glm::vec3 next = on_ground(a.pos + glm::vec3(u.x, 0.0f, u.y) * st);
                 const bool ok = std::abs(next.y - a.pos.y) <= kOfficerStep + 0.4f * st && !(solid && solid(next, 0.35f));
-                if (ok) { a.pos = next; a.pose = c.chase_walk ? Pose::Walk : Pose::Run; a.speed = a.walk_v = kChaseRun; }
+                if (ok) { a.pos = next; a.pose = kChaseRun <= 2.f ? Pose::Walk : Pose::Run; a.speed = a.walk_v = kChaseRun; }
                 else { a.pose = Pose::Stand; a.speed = a.walk_v = 0.0f; }
                 a.yaw = yaw_of(u);
             } else {

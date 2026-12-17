@@ -939,6 +939,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
         v=0.f;
     v = std::min(v, v_cap);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, (run > 0.0f ? 5.0f : 2.2f) * dt);
+    a.walk_v = a.foot_speed(a.walk_v);
     // (the last steps: straight to the place - it need not circle it)
     const glm::vec2 dir = (!along && dist < 0.45f) ? d / dist : glm::vec2(std::sin(a.yaw), -std::cos(a.yaw));
     float stepd = along ? a.walk_v * dt : std::min(a.walk_v * dt, dist);
@@ -946,7 +947,7 @@ void World::Impl::walk_toward(Agent& a, glm::vec3 target, float dt, bool& arrive
     if (crossings && run <= 0.0f) {
         const float look = std::min(std::max(stepd, 0.35f), dist);
         if (!cross_ok(a, a.pos + glm::vec3(dir.x, 0.0f, dir.y) * look)) { a.walk_v = 0.0f; a.speed = 0.0f; a.pose = Pose::Stand; a.stall_t = 0.0f; return; }
-        if (crossings->on_road(a.pos)) { a.walk_v = std::max(a.walk_v, std::min(kCxWalk, dist / std::max(dt, 1e-3f))); stepd = std::min(a.walk_v * dt, dist); }
+        if (crossings->on_road(a.pos) && !a.injury_limit) { a.walk_v = std::max(a.walk_v, std::min(kCxWalk, dist / std::max(dt, 1e-3f))); stepd = std::min(a.walk_v * dt, dist); }
     }
     const glm::vec2 before(a.pos.x,a.pos.z);
     a.pos.x += dir.x * stepd; a.pos.z += dir.y * stepd;
@@ -981,7 +982,7 @@ bool World::Impl::turn_to(Agent& a, float yaw, float dt) {
 
 void World::Impl::step_runner(Agent& a, float dt) {
     if (run_len <= 1.0f) return;
-    const float v = 3.4f;
+    const float v = a.foot_speed(3.4f);
     a.run_s += float(a.run_dir) * v * dt;
     if (a.run_s > run_len - 2.0f) { a.run_s = run_len - 2.0f; a.run_dir = -1; }
     if (a.run_s < 2.0f) { a.run_s = 2.0f; a.run_dir = 1; }
@@ -1000,7 +1001,7 @@ void World::Impl::step_runner(Agent& a, float dt) {
     a.pos = p + glm::vec3(-pd.y, 0.0f, pd.x) * a.run_lat;
     const float want = yaw_of(f);
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(want - a.yaw), -3.0f * dt, 3.0f * dt));
-    a.speed = v; a.pose = Pose::Run; a.style = 0;
+    a.speed = v; a.pose = v > 2.f ? Pose::Run : Pose::Walk; a.style = 0;
 }
 
 void World::Impl::respawn(Agent& a) {
@@ -1177,6 +1178,7 @@ bool World::Impl::walk_ground(Agent& a, glm::vec3 to, float dt, float v) {
         if (!cross_ok(a, a.pos + glm::vec3(f.x, 0.0f, f.y) * std::max(a.walk_v * dt, 0.35f))) { a.walk_v = 0.0f; a.speed = 0.0f; a.pose = Pose::Stand; return false; }
         if (crossings->on_road(a.pos)) a.walk_v = std::max(a.walk_v, std::min(kCxWalk, 0.4f + dl * 1.5f));
     }
+    a.walk_v = a.foot_speed(a.walk_v);
     p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
     a.pos = glm::vec3(p.x, stop_floor(p, ground_h ? ground_h(p.x, p.y) : to.y), p.y);
     a.speed = a.walk_v; a.pose = Pose::Walk; a.style = 0;
@@ -1200,10 +1202,10 @@ bool World::Impl::walk_in_bus(Agent& a, glm::vec3 to, float dt) {
     const glm::vec3 d = to - a.pos;
     const float dl = glm::length(d);
     if (dl < 0.08f) { a.pos = to; a.speed = 0.0f; return true; }
-    const float st = std::min(0.85f * dt, dl);
+    const float st = std::min(a.foot_speed(.85f) * dt, dl);
     a.pos += d / dl * st;
     if (glm::length(glm::vec2(d.x, d.z)) > 0.05f) a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(glm::vec2(d.x, d.z)) - a.yaw), -4.0f * dt, 4.0f * dt));
-    a.speed = 0.85f; a.pose = Pose::Walk; a.style = 0;
+    a.speed = a.foot_speed(.85f); a.pose = Pose::Walk; a.style = 0;
     return false;
 }
 
@@ -1413,10 +1415,20 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(d) - a.yaw), -2.5f * dt, 2.5f * dt));
     const float v = 1.25f * (0.9f + 0.2f * float(a.look & 7u) / 7.0f);
     a.walk_v += std::clamp(v - a.walk_v, -3.0f * dt, 2.2f * dt);
+    a.walk_v = a.foot_speed(a.walk_v);
     p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
     a.pos = glm::vec3(p.x, ground_h(p.x, p.y), p.y);
     a.speed = a.walk_v; a.pose = Pose::Walk; a.style = 0;
     if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 18.0f);
+}
+
+void World::injury_pace(int id, float speed) {
+    if (d_->is_replica || id < 0) return;
+    if (id >= kMaxAgents) {
+        if (d_->commute) d_->commute->injury_pace(id - kMaxAgents, speed);
+    } else if (size_t(id) < d_->agents.size() && d_->agents[size_t(id)].kind == Kind::Person) {
+        d_->agents[size_t(id)].injury_limit = speed;
+    }
 }
 
 void World::Impl::step_person(Agent& a, float dt) {
@@ -1424,7 +1436,7 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (a.asleep) return;                  // (of an added site nobody is near: not there)
     if (a.fight || a.fight_back) {         // (IN A FIGHT - World::fight: where the fight sends him; let go, back to where it took him from)
         const glm::vec3 to = a.fight ? a.fight_to : a.fight_home;
-        const float v = a.fight ? a.fight_v : 1.3f;
+        const float v = a.foot_speed(a.fight ? a.fight_v : 1.3f);
         const glm::vec2 d(to.x - a.pos.x, to.z - a.pos.z);
         const float dist = glm::length(d);
         a.act = 0;
@@ -1451,7 +1463,7 @@ void World::Impl::step_person(Agent& a, float dt) {
                 a.speed=a.walk_v=a.fight && a.role==Officer && dt>0.f ? st/dt : v;
                 a.pose=a.speed>2.2f ? Pose::Run : Pose::Walk;
                 const glm::vec2 face(a.fight_face.x - next.x, a.fight_face.z - next.z);
-                if (a.fight && a.pose == Pose::Walk && glm::dot(face, face) > 0.01f)
+                if (a.fight && a.pose == Pose::Walk && !(a.injury_limit > 0.f && a.injury_limit < .8f) && glm::dot(face, face) > 0.01f)
                     a.yaw += std::clamp(std::remainder(yaw_of(face) - a.yaw, 6.2831853f), -5.0f * dt, 5.0f * dt);
                 else a.yaw = yaw_of(u);
             }
@@ -1478,12 +1490,12 @@ void World::Impl::step_person(Agent& a, float dt) {
     if (a.aside > 0.0f) {                // (STEPPING ASIDE for a car that waits: off its way, a moment there, then on with what it did)
         a.aside -= dt;
         if (a.aside_go > 0.0f && a.act == 0 && a.pose != Pose::Sit) {
-            const float d = std::min(1.3f * dt, a.aside_go);
+            const float d = std::min(a.foot_speed(1.3f) * dt, a.aside_go);
             a.pos.x += a.aside_dir.x * d; a.pos.z += a.aside_dir.y * d; a.aside_go -= d;
             // (turned toward it at the walkers' rate - walkpath::steer_yaw - not swung round in one step; 2026-12-11)
             static const bool kOldAside = std::getenv("VIBE_OLD_TURNS") != nullptr;      // VIBE_OLD_TURNS=1: as before 2026-12-11 (to compare)
             if (kOldAside) a.yaw = yaw_of(a.aside_dir); else
-            a.yaw = walkpath::steer_yaw(a.yaw, a.yaw_rate, yaw_of(a.aside_dir), std::min(dt, 0.2f), kTurnRun, 10.0f); a.pose = Pose::Walk; a.speed = 1.3f; a.walk_v = 1.3f;
+            a.yaw = walkpath::steer_yaw(a.yaw, a.yaw_rate, yaw_of(a.aside_dir), std::min(dt, 0.2f), kTurnRun, 10.0f); a.pose = Pose::Walk; a.speed = a.walk_v = a.foot_speed(1.3f);
             return;
         }
         if (a.pose == Pose::Walk) { a.pose = Pose::Stand; a.speed = 0.0f; a.walk_v = 0.0f; }

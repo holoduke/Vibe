@@ -152,6 +152,8 @@ struct Agent {
     int car = -1;                        // a traveller's car (agent index)
     int car_seat = 0;                    // which seat of it: 0 the driver's, 1 beside, 2 behind
     float timer = 0.0f;
+    float injury_limit = 0.f;
+    float foot_speed(float speed) const { return injury_limit > 0.f ? std::min(speed, injury_limit) : speed; }
     float walk_v = 0.0f;                 // how fast it walks now
     glm::vec2 hk_goal{0.0f};             // a hiker: where it is walking to (x, z)
     float hk_wait = 0.0f;                // ... standing still for this long (a rest, a look round)

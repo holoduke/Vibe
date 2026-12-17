@@ -35,7 +35,7 @@ namespace vibe {
 bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg) log::infof("[npc] bolt (%.2f %.2f %.2f) -> (%.2f %.2f %.2f), %zu views", a.x, a.y, a.z, b.x, b.y, b.z, npc_views_.size());
     if (!npc_ || npc_views_.empty()) return false;
-    const glm::vec3 lo = glm::min(a, b) - glm::vec3(1.0f, 2.2f, 1.0f), hi = glm::max(a, b) + glm::vec3(1.0f, 1.2f, 1.0f);
+    const glm::vec3 lo = glm::min(a, b) - glm::vec3(1.3f, 2.2f, 1.3f), hi = glm::max(a, b) + glm::vec3(1.3f, 1.2f, 1.3f);
     int best = -1; float bt = 2.0f;
     for (size_t i = 0; i < npc_views_.size(); ++i) {
         const npc::View& v = npc_views_[i];
@@ -43,6 +43,23 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
         if (v.pos.x < lo.x || v.pos.x > hi.x || v.pos.z < lo.z || v.pos.z > hi.z || v.pos.y < lo.y || v.pos.y > hi.y) continue;
         // (standing: the feet to the head; on a seat: `pos` is the seat's top - the legs below it, the trunk above)
         const bool sits = v.pose == npc::Pose::Sit;
+        // Project into the crawling person's frame. A standing hit at head
+        // height must pass over them, while the trailing legs remain hittable.
+        if (!sits && i < npc::kMaxViews && npc_injury_[i].person(v.id,v.look) && npc_injury_[i].gait.low > 0.f) {
+            const auto& wound = npc_injury_[i];
+            const float low = wound.prone();
+            const glm::vec3 right(std::cos(v.yaw),0,std::sin(v.yaw)), back(-right.z,0,right.x);
+            auto local = [&](glm::vec3 p) {
+                p -= v.pos;
+                return glm::vec3(glm::dot(p,right),p.y,glm::dot(p,back));
+            };
+            const float top = glm::mix(1.82f,wound.gait.crawl().chest+.29f,low);
+            const glm::vec3 u = local(a), w = local(b);
+            float t = 0.f;
+            if (collision::segment_aabb(u,w,{-.31f,0.f,-.30f-.56f*low},{.31f,top,.30f},t) && t < bt) { bt=t; best=int(i); }
+            if (collision::segment_aabb(u,w,{-.33f,0.f,.30f},{.33f,top-.14f*low,.30f+.85f*low},t) && t < bt) { bt=t; best=int(i); }
+            continue;
+        }
         const glm::vec3 mn = v.pos + glm::vec3(-0.30f, sits ? -0.45f : 0.0f, -0.30f), mx = v.pos + glm::vec3(0.30f, sits ? 0.95f : 1.82f, 0.30f);
         float t = 0.0f;
         if (collision::segment_aabb(a, b, mn, mx, t) && t < bt) { bt = t; best = int(i); }
@@ -94,7 +111,9 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     auto& injury = npc_injury_[agent];
     const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
     // Scripted deaths and destroyed vehicles bypass accumulated injury.
-    if (gradual && !injury.fatal((id << 8) | v.look, uniformed)) {
+    const glm::vec3 offset = hit-v.pos;
+    const float lateral = offset.x*std::cos(v.yaw) + offset.z*std::sin(v.yaw);
+    if (gradual && !injury.fatal((id << 8) | v.look, uniformed, offset.y, lateral)) {
         spawn_blood(hit, dir, false);
         for (MpAvatar& av : npc_bodies_)
             if (av.id == id && av.present && !av.die) {
@@ -111,7 +130,10 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         npc_->threat(npc::Threat{hit, npc::crowd::kShotDb - 12.0f, npc::ThreatKind::Shot});
         return;
     }
-    injury = {};
+    // Retain a low pose until the ragdoll has taken its initial joint transforms.
+    const bool keep_pose = !car && injury.person(v.id,v.look) && injury.gait.low > .1f;
+    if (!keep_pose) injury = {};
+    if (!phantom) npc_->injury_pace(agent,0.f);
     spawn_blood(hit, dir, true);
     bool body = false;
     for (MpAvatar& av : npc_bodies_)
@@ -125,6 +147,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
             break;
         }
     if (!body) {
+        injury = {};
         if (npc_->replica()) (phantom ? npc_nodriver_ : npc_gone_)[agent] = 3.0f; else npc_->kill(agent);
     }
     log::infof("[npc] %s %d shot at (%.1f, %.1f, %.1f)%s%s", phantom ? "the driver of car" : "person", agent, hit.x, hit.y, hit.z, car && !phantom ? " in a car" : "", body ? "" : " (no body drawn: gone at once)");

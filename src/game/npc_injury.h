@@ -1,5 +1,7 @@
 #pragma once
 
+#include "game/injury_motion.h"
+
 namespace vibe::game {
 // Per world slot. Recovery runs on simulation time, including in vehicles.
 struct NpcInjury {
@@ -7,12 +9,54 @@ struct NpcInjury {
     int hits = 0;
     unsigned identity = 0;
 
-    void tick(float dt) {
-        if (hits && (quiet -= dt) <= 0) *this = {};
+    InjuryMotion gait{};
+    float last_x = 0.f, last_z = 0.f;
+    bool tracking = false;
+
+    bool matches(unsigned who) const { return hits && identity == who; }
+
+    bool person(unsigned slot, unsigned look) const { return matches(((slot+1u)<<8) | look); }
+    float prone() const { return gait.low*gait.low*(3.f-2.f*gait.low); }
+
+    void travel(float x, float z, float dt) {
+        if (tracking) {
+            const float dx = x-last_x, dz = z-last_z;
+            const float distance = std::sqrt(dx*dx + dz*dz);
+            if (distance < .25f + 6.f*dt) {
+                gait.phase += distance / gait.stride();
+                gait.phase -= std::floor(gait.phase);
+            }
+        }
+        tracking = true;
+        last_x = x;
+        last_z = z;
     }
 
-    bool fatal(unsigned who, bool uniformed) {
+    void tick(float dt) {
+        if (!hits) return;
+        if ((quiet -= dt) <= 0.f) { *this = {}; return; }
+        // Rise onto the good leg before returning to the normal walk.
+        const float target = quiet > 1.65f ? 1.f : 0.f;
+        gait.weight += std::clamp(target-gait.weight, -dt/1.65f, dt/.32f);
+        const float down = hits >= 2 && quiet > 4.1f ? 1.f : 0.f;
+        gait.low += std::clamp(down-gait.low, -dt/1.3f, dt/.86f);
+        gait.breath += dt*(4.4f/gait.build);
+    }
+
+    bool fatal(unsigned who, bool uniformed, float height = 1.f, float lateral = 0.f) {
         if (identity != who) *this = {};
+        if (!hits) {
+            // Stable across body-pool eviction, and shared by peers observing the same event.
+            unsigned seed = who * 0x9e3779b9u;
+            seed = (seed ^ (seed >> 16)) * 0x85ebca6bu;
+            seed ^= seed >> 13;
+            gait.style = static_cast<unsigned char>(seed & 7);
+            gait.side = std::abs(lateral) < .035f ? (seed & 8 ? 1.f : -1.f) : (lateral > 0.f ? 1.f : -1.f);
+            gait.site = height < .86f ? WoundSite::Leg : height < 1.32f ? WoundSite::Middle : WoundSite::Upper;
+            gait.build = .91f + .18f*float((seed >> 4) & 255)/255.f;
+            gait.phase = float((seed >> 12) & 255)/256.f;
+            gait.breath = gait.phase*6.2831853f;
+        }
         identity = who;
         quiet = 18.0f;
         return ++hits >= (uniformed ? 4 : 3);

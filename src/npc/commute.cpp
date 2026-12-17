@@ -259,6 +259,7 @@ struct Car {
     bool off_logged = false, wrong_logged = false; float wrong_t = 0.0f;
     // the driver on foot
     bool p_hidden = true, p_in_car = false;
+    float injury_limit = 0.f;
     glm::vec3 p_pos{0.0f}; float p_yaw = 0.0f, p_v = 0.0f;
     Act act = Act::None; float act_t = 0.0f;
     std::vector<glm::vec3> walk; float walk_s = 0.0f, walk_len = 0.0f;
@@ -1068,7 +1069,7 @@ struct Commute::Impl {
     // (A ZEBRA - npc/crossing.h: he asks before he steps off the kerb, waits there when it is not his, and crosses briskly)
     bool walk_on(Car& c, float dt) {
         const bool zebra = crossings && crossings->on_road(c.p_pos);
-        const float v = c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : 1.35f;      // (frightened: it runs the rest of the way)
+        const float v = std::min(c.injury_limit > 0.f ? c.injury_limit : 6.f, c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : 1.35f);      // (frightened: it runs the rest of the way)
         if (crossings && c.scared <= 0.0f && c.walk.size() >= 2) {
             float d = c.walk_s + std::max(v * dt, 0.35f); glm::vec3 np = c.walk.back();
             for (size_t i = 1; i < c.walk.size(); ++i) { const float l = glm::distance(c.walk[i - 1], c.walk[i]); if (d <= l) { np = glm::mix(c.walk[i - 1], c.walk[i], d / std::max(l, 1e-4f)); break; } d -= l; }
@@ -1731,6 +1732,7 @@ struct Commute::Impl {
         (void)k;
         c.v = 0.0f;
         if (!c.p_hidden && c.walk.size() >= 2) {
+            c.p_v = c.injury_limit > 0.f ? std::min(1.3f, c.injury_limit) : 1.3f;
             c.walk_s += c.p_v * dt;
             float s = c.walk_s; size_t i = 0;
             while (i + 1 < c.walk.size() && s > glm::distance(xz(c.walk[i]), xz(c.walk[i + 1]))) { s -= glm::distance(xz(c.walk[i]), xz(c.walk[i + 1])); ++i; }
@@ -3478,7 +3480,10 @@ void Commute::views(std::vector<View>& out, int base) const {
         p.yaw = c.p_hidden ? c.yaw : c.p_yaw;
         p.pose = (c.phase == WalkIn || c.phase == WalkOut || c.abandoned) ? (c.scared > 0.0f ? Pose::Run : Pose::Walk) : Pose::Stand;
         p.speed = p.pose != Pose::Stand ? c.p_v : 0.0f;
-        if (p.pose == Pose::Run) p.mood = mood_byte(Mood::Flee, 0);
+        if (p.pose == Pose::Run) {
+            p.mood = mood_byte(Mood::Flee, 0);
+            if (c.injury_limit > 0.f && c.p_v < 2.f) p.pose = Pose::Walk;
+        }
         if (c.courier && c.phase==WalkIn && !d_->home_bay(c.bay) && !p.hidden &&
             !c.abandoned && c.scared<=0) p.item=uint8_t(Item::Box);
         if (c.tenant) {
@@ -3526,6 +3531,11 @@ void Commute::beside_course(std::vector<Beside>& out) const {
 void Commute::cars_near(glm::vec3 p, float r, std::vector<glm::vec4>& out) const {
     for (const Car& c : d_->cars)
         if (c.present && glm::distance(xz(c.pos), xz(p)) < r) out.push_back(glm::vec4(c.pos.x, c.pos.z, c.yaw, kCarKind[car_kind(c.look)].half_l));
+}
+
+void Commute::injury_pace(int k, float speed) {
+    if (k >= 0 && (k & 1) && size_t(k / 2) < d_->cars.size())
+        d_->cars[size_t(k / 2)].injury_limit = speed;
 }
 
 bool Commute::kill(int k) {

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. Wounded pedestrians keep a gait in `game/npc_injury.h` for the existing 18 seconds of recovery. The first hit favours the injured side. A second brings them down to crawl until they rise into a limp. `game/injury_motion.h` sets the speed and stride for the simulation and `anim/injury_layer.cpp` uses distance travelled to place the hands, knees and feet. To inspect the transitions, run with `VIBE_NPC_CAM=walk,2.52,76,1.06,0.77 VIBE_TEST_NPC_INJURY=166,286,0.54`.
+
 - 2026-12-17. Sea cliffs use six displaced headland walls. Run Blender with `-b --python tools/rocks/make_formations.py -- --set headlands` to rebuild the paired meshes and BC5 texture layers. `rock_cliffs.cpp` fits them to the streamed coastal height field. `rock_bake.cpp` inserts their layers directly after the mountain cliffs. `sea_cliffs.glsl` carries the mineral colours and wet zone across both terrain and rock meshes.
 
 - 2026-12-17. `aircraft_types.h` maps the original four jet stands and three new trainer bays to persistent aircraft IDs. `tools/aircraft/make_trainer.py` exports the biplane, cockpit and propeller. `flight_model.cpp` uses static thrust and the propeller power limit. The aircraft audio stream renders the radial engine in `trainer_sound.h`.

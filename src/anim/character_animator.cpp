@@ -737,6 +737,8 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
     rest_layer(in);                       // (forearms on a counter in front: hold_layer.cpp)
     hold_layer(in, dt);                   // (hands on what is carried: hold_layer.cpp)
     impact_layer(in, dt);                 // (a bullet's push: below)
+    if (in.injury.weight > 0.f && !in.seated && !in.first_person && !in.swimming && in.dying <= 0.f)
+        injury_layer(in);
     // A CHANGE OF THE LEVEL OF DETAIL (post_): carried over, not popped. (From level 3 there is nothing
     // shown to carry over from.)
     if (started_ && post_lod_ >= 0 && post_lod_ < 3 && post_lod_ != in.lod && !in.teleported) post_.transition_still(pose_);

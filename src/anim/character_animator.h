@@ -37,6 +37,7 @@
 #include "anim/seat_extras.h"
 #include "game/physics.h"
 #include "game/traversal.h"
+#include "game/injury_motion.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -502,6 +503,7 @@ struct CharacterAnimationInput {
     // the torso goes the way the last shot went (hit_dir), the head drops, the weapon sinks.
     float     dying = 0.0f;
     glm::vec3 hit_dir{0.0f, 0.0f, 1.0f};  // model space: the way the shot travelled
+    game::InjuryMotion injury{};
     float     hit_power = 1.0f;          // 1 = an ordinary hit
     // A BULLET'S IMPACT (2026-11-30): where it struck (model space) and its push; a change of
     // impact_seq gives the struck bone and the ones above it a turn, r x J over each one's reach
@@ -809,6 +811,7 @@ private:
     // The aim's part of the upper body: the aim pose grid of the weapon's class and the procedural spread over spine, neck and
     // head. on_clip: over an action clip (arms_over_clip) - only as far as the aim is up, no crouch fold (the clip has its own).
     void aim_spread(const CharacterAnimationInput& in, bool on_clip);
+    void injury_layer(const CharacterAnimationInput& in);
     bool flinch_layer(const CharacterAnimationInput& in);
     void upper_body_rest(const CharacterAnimationInput& in);      // (dying, the hit flinch, the face)
     float head_pitch_on_chest() const;      // (degrees, + up; AnimDebug::head_stage)

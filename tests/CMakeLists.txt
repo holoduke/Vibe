@@ -264,6 +264,7 @@ add_executable(vibe_anim_tests
     anim/test_pistol.cpp
     anim/test_reload.cpp
     anim/test_floor_ground.cpp
+    anim/test_injury.cpp
     anim/test_pose_golden.cpp
     anim/test_gait.cpp
     anim/test_strafe.cpp

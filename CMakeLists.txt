@@ -26,6 +26,7 @@ set(VIBE_ANIM_SOURCES
     src/anim/character_animator.cpp
     src/anim/life_layers.cpp
     src/anim/hold_layer.cpp
+    src/anim/injury_layer.cpp
     src/anim/limb_guard.cpp
     src/anim/clip_audit.cpp
     src/anim/joint_limits.cpp

@@ -2974,6 +2974,30 @@ TEST_CASE("town: profile multi-site simulation ticks","[.tickbench]") {
     }
 }
 
+TEST_CASE("An injured officer slows in the simulation and can resume pursuit after recovery","[npc][police][injury]") {
+    npc::World w;
+    w.set_road(oval_road());
+    w.populate(11);
+    const int car=police_at_scene(w);
+    const int id=police_officer_out(w,car);
+    REQUIRE(id>=0);
+    const auto start=w.state()[id].pos;
+    w.set_eyes({start+glm::vec3(0,2,2)});
+    REQUIRE(w.fight(id,true,start+glm::vec3(9,0,0),3.6f));
+    w.injury_pace(id,.39f);
+    run(w,1.f);
+    const float distance=glm::distance(start,w.state()[id].pos);
+    CHECK(distance>.2f);
+    CHECK(distance<.5f);
+    CHECK(w.state()[id].speed<=.391f);
+    CHECK(w.state()[id].pose==npc::Pose::Walk);
+    w.injury_pace(id,0.f);
+    run(w,1.f);
+    CHECK(w.state()[id].pose==npc::Pose::Run);
+    CHECK(glm::distance(start,w.state()[id].pos)>2.f);
+    CHECK(w.sane());
+}
+
 TEST_CASE("npc police: an officer accelerates, runs across the scene and settles at the assigned point","[npc][police][motion]") {
     npc::World w;
     w.set_road(oval_road());

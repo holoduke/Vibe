@@ -1635,7 +1635,18 @@ void VulkanEngine::npc_tick(float dt) {
 
     // (shot or taken a moment ago, and this copy of the host's world has not heard yet)
     for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
-        npc_injury_[i].tick(dt);
+        auto& wound = npc_injury_[i];
+        if (wound.hits) {
+            const auto& person = npc_views_[i];
+            wound.tick(dt);
+            if (person.kind == npc::Kind::Person) {
+                if (!wound.person(person.id,person.look)) wound = {};
+                const bool on_foot = wound.hits && !person.hidden && person.pose != npc::Pose::Sit;
+                if (on_foot) wound.travel(person.pos.x,person.pos.z,dt);
+                else wound.tracking = false;
+                npc_->injury_pace(int(i),on_foot ? wound.gait.pace() : 0.f);
+            }
+        }
         if (npc_gone_[i] <= 0.0f) continue;
         npc_gone_[i] -= dt;
         npc::View& v = npc_views_[i];
@@ -1939,7 +1950,11 @@ void VulkanEngine::npc_tick(float dt) {
         const std::string w(woman || heavy ? who + 2 : who);
         static int held = -1;
         if (spec_changed) held = -1;
+        // VIBE_TEST_NPC_INJURY=first,second[,height] hits the NPC camera's subject on two frames and follows the changes of gait.
+        static const char* wound_test = std::getenv("VIBE_TEST_NPC_INJURY");
         auto fits = [&](const npc::View& v) {
+            if (wound_test && held >= 0 && held < npc::kMaxViews && v.id == held &&
+                !v.hidden && npc_injury_[held].person(v.id,v.look)) return true;
             if (woman && (v.kind != npc::Kind::Person || !people_look(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))).female)) return false;
             if (heavy && (v.kind != npc::Kind::Person || people_body_build(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))) != 2)) return false;
             if (v.kind == npc::Kind::Car && w == "bus") return (v.style & npc::kCarBus) != 0 && !v.hidden;     // (the shuttle bus, moving or at a stop)
@@ -2000,6 +2015,16 @@ void VulkanEngine::npc_tick(float dt) {
         if (held >= 0) {
             had_one = true;
             const npc::View& v = npc_views_[size_t(held)];
+            if (wound_test && held < npc::kMaxViews && v.kind == npc::Kind::Person) {
+                int first=-1, second=-1;
+                float height=.52f;
+                std::sscanf(wound_test,"%d,%d,%f",&first,&second,&height);
+                if (int(frame_number_) == first || int(frame_number_) == second) {
+                    const glm::vec3 hit = v.pos + glm::vec3(.12f*std::cos(v.yaw),height,.12f*std::sin(v.yaw));
+                    npc_hit(held,hit,glm::normalize(hit-current_frame_view_.eye_pos),true);
+                    log::infof("[npc] injury test %d: style %d, hit %d",held,int(npc_injury_[held].gait.style),npc_injury_[held].hits);
+                }
+            }
             const bool sits = v.kind == npc::Kind::Person && v.pose == npc::Pose::Sit;
             glm::vec3 feet = v.pos;
             if (sits) feet.y -= float(npc::kSeatHeightCm[v.style == 1 ? 1 : 0]) * 0.01f;
@@ -2812,7 +2837,11 @@ void VulkanEngine::npc_pose(float dt) {
             // Ease the whole upper body in and out of the performance.
             aim_at=v.pos+glm::vec3(2.4f*beat.glance,1.7f-7.f*(1.f-beat.lift),20.f);
         }
-        const bool aims = aims_w || beat.raised;
+        const size_t wound_slot = size_t(near_[k].view);
+        const auto* injury = wound_slot < npc::kMaxViews && near_[k].car < 0 && v.kind == npc::Kind::Person &&
+            v.pose != npc::Pose::Sit && !v.hidden && npc_injury_[wound_slot].person(v.id,v.look) ? &npc_injury_[wound_slot] : nullptr;
+        const bool crawling = injury && injury->gait.low > .1f;
+        const bool aims = !crawling && (aims_w || beat.raised);
         if (aims) {
             // Keep the real velocity above for lateral and backward strides.
             // Only turn the character frame towards the current focus.
@@ -2856,6 +2885,7 @@ void VulkanEngine::npc_pose(float dt) {
             else if (!armed && put_away[b] > 0.0f && cop_pistol && near_[k].car < 0 && v.act == npc::Act::None && v.pose != npc::Pose::Sit) { put_away[b] -= dt; armed = holstering = true; }
             else put_away[b] = 0.0f;
         }
+        if (crawling) armed = holstering = false;
         const bool hiding = npc::mood_of(v.mood) == npc::Mood::Hide && v.pose == npc::Pose::Stand && v.act == npc::Act::None;
         if (armed) {
             // Blend down and rise without leaking the previous occupant's pose
@@ -3288,11 +3318,14 @@ void VulkanEngine::npc_pose(float dt) {
             in.impact_power=in.hit_power*.65f;
             a.hit_age+=dt;
         }
-        li.combat = reacting;
+        if (injury && !in.seated && !in.swimming && !in.action_warp) in.injury = injury->gait;
+        const bool wounded = in.injury.weight > 0.f;
+        li.combat = reacting || wounded;
         li.previous = a.lod;
         a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
         // (behind a wall or a hill for the last two occlusion results - chr_occl.cpp: posed twice a
         //  second only; still posed, so its shadows stay, and its draw is this frame's GPU test)
+        if (wounded) a.lod = std::min(a.lod,2);
         if ((a.dress & (kDressGeneral | kDressEscort)) && near_[k].d < 26.f) a.lod = 0;
         else if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
         in.dt = dt;
@@ -3809,7 +3842,7 @@ void VulkanEngine::npc_pose(float dt) {
             }
         } else a.face_pack = 0.0f;
         const float projected=anim::projected_height_px(li);
-        const bool ambient_pose=a.unarmed && !reacting && !a.die && !in.seated &&
+        const bool ambient_pose=a.unarmed && !wounded && !reacting && !a.die && !in.seated &&
             !in.hold_hands && !in.action_warp && !tp && v.act==npc::Act::None;
         in.share_sample=a.lod==2 && ambient_pose && projected<32.f && !a.fresh_pose;
         const float turn_rate=dt>0.f ? std::remainder(v.yaw-a.previous_heading,6.2831853f)/dt : 0.f;
@@ -3844,7 +3877,7 @@ void VulkanEngine::npc_pose(float dt) {
         // THE LIMB GUARD (people/limb_guard.cpp, people/limb_world.h): no limb inside the body or inside what it sits at or
         // in - this place's stool, counter, table, desk, sunbed or car seat, as simple boxes where the place has them
         anim::limb::World lw;
-        lw.weight = a.lod < 3 ? limb_guard_weight(glm::vec3(rf.model[3]) + glm::vec3(0.0f, 0.9f, 0.0f)) : 0.0f;
+        lw.weight = a.lod < 3 && !crawling ? limb_guard_weight(glm::vec3(rf.model[3]) + glm::vec3(0.0f, 0.9f, 0.0f)) : 0.0f;
         if (a.lod < 3 && (a.seated || in.action_warp)) lw.drawn = people_look(a.person, a.dress).height;      // (on a seat: the drawn hips on it - build_fit.h seat_shift)
         if (lw.weight > 0.0f) { vibe::fn_part([&] {
             const PersonLook L = people_look(a.person, a.dress);
@@ -4211,6 +4244,10 @@ void VulkanEngine::npc_pose(float dt) {
             // the shot; the NPC engine has that person leave its world (the authority's; a copy
             // of it keeps the person out of sight until it has followed: npc_gone_).
             a.die = false;
+            if (r.view >= 0 && r.view < npc::kMaxViews && r.person) {
+                npc_injury_[r.view] = {};
+                if (npc_) npc_->injury_pace(r.view,0.f);
+            }
             if (a.lod >= 3) { r.in.lod = 2; r.in.dt = 0.0f; pose_character(*a.animator, r.in, nullptr); }
             const glm::mat4 vi(glm::vec4(std::cos(a.dying_st.yaw), 0.0f, std::sin(a.dying_st.yaw), 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
                                glm::vec4(-std::sin(a.dying_st.yaw), 0.0f, std::cos(a.dying_st.yaw), 0.0f), glm::vec4(r.rf.eye, 1.0f));
@@ -4230,7 +4267,7 @@ void VulkanEngine::npc_pose(float dt) {
             const ShotClip& sc = *pick.clip;
             static const bool no_death_clips = std::getenv("VIBE_NO_DEATH_CLIPS") != nullptr;
             // (struck by a car or thrown by a blast - car_hits.cpp: no reaction of its own, the physics' at once)
-            const int clip = (r.in.seated || r.in.action_warp || no_death_clips || a.hit_kind != 0 || !sc.play) ? -1 : anim_set_.runtime->find_clip(sc.name);
+            const int clip = (r.in.seated || r.in.injury.low > .1f || r.in.action_warp || no_death_clips || a.hit_kind != 0 || !sc.play) ? -1 : anim_set_.runtime->find_clip(sc.name);
             if (clip < 0) {
                 // (shot in a car that drives: the body goes on at the car's speed - npc_hit put it in dying_st)
                 // (not in one: what he moves at on his own - a warp's velocity is not the body's: npc/hit_physics.h shot_start_velocity)

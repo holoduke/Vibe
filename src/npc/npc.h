@@ -406,6 +406,7 @@ public:
     // crouched (Mood::Hide) or not, turned to `face` while he stands. on = false lets him go: he walks back to where the
     // fight took him from and his day goes on (a police officer: at once - his car's call has him). False: not a person
     // on foot of this world.
+    void injury_pace(int id, float metres_per_second);  // zero releases the limit
     bool fight(int id, bool on, glm::vec3 to = glm::vec3(0.0f), float speed = 0.0f, bool crouch = false, glm::vec3 face = glm::vec3(0.0f));
     // The players on foot (where their feet are; the authority's, given every frame): a car
     // does not drive into them - on the road it brakes in good time and waits while one stands

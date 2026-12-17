@@ -99,6 +99,7 @@ public:
 
     // Shot: k is a view number from base (even: a car - its driver; odd: the person).
     bool kill(int k);
+    void injury_pace(int k, float speed);
     // STRUCK (round 6; World::push_car for a commuter's car): a blow from the crash solver - `dv` the speed it gives
     // the car (m/s, world), `spin` rad/s. A car on the road slides and turns with it (never into anything: the
     // guard), its driver stands on the brake and stays a few seconds, then drives on - through the planner, back

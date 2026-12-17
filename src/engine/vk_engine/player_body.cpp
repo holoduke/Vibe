@@ -15,6 +15,7 @@
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/rel_view.h"
 #include "engine/road_walk.h"
+#include "engine/vk_engine/ground_close.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
@@ -108,7 +109,7 @@ double now_ms() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; float floor = -1e30f; float support = -1e30f; };      // (scale: PoseJob's - the animator asks in the model's units)
+struct GroundProbe { const VulkanEngine* engine; float feet_y; float scale; float floor = -1e30f; float support = -1e30f; bool close_ground = false; };      // (scale: PoseJob's - the animator asks in the model's units)
 inline float support_ground(float g, float support) { return ground::with_support(g, support); }      // ("outfit_floor": engine/ground_support.h)
 
 }  // namespace
@@ -421,6 +422,16 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
         const GroundProbe* p = static_cast<const GroundProbe*>(user);
         // (2026-12-13, "scenewalk": a story scene's body stands on the scene's floor - the paved way before the tower, 0.66 m over
         //  the ground the probe knows there: its floors are known only round the player's own capsule, which travels with the camera)
+        // A crawler's contacts can be a metre apart. Include the same
+        // close-range soil relief as npc_feet_on_ground_impl at each one.
+        if (p->close_ground) {
+            const auto& engine = *p->engine;
+            const float floor = engine.anim_ground_height(x,z,p->feet_y);
+            const float land = engine.sample_terrain_height(x,z);
+            const float close = ground_close(x,z,engine.people_ground(x,z),land,engine.rt_.water_level,
+                std::clamp(engine.rt_.terrain_raymarch_octaves,4,24),0.f);
+            return support_ground(std::max({floor,close,p->floor}),p->support);
+        }
         if (p->scale == 1.0f) return support_ground(std::max(p->engine->anim_ground_height(x, z, p->feet_y), p->floor), p->support);
         return support_ground(std::max(p->engine->anim_ground_height(x * p->scale, z * p->scale, p->feet_y), p->floor), p->support) / p->scale;
     };
@@ -429,7 +440,7 @@ void VulkanEngine::pose_update_all(PoseJob* jobs, int count) {
     for (int i = 0; i < count; ++i) {
         anim::CharacterAnimationInput& in = *jobs[i].in;
         const float s = jobs[i].scale > 0.0f ? jobs[i].scale : 1.0f;
-        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor, jobs[i].support };
+        probes[i] = GroundProbe{ this, in.position.y, s, jobs[i].floor, jobs[i].support, s == 1.f && in.injury.low > 0.f };
         // (level floors are known within the broadphase's reach of the local player; further out a
         // character's feet stay level rather than follow terrain that may lie under a floor)
         const glm::vec2 dc(in.position.x - near_static_center_.x, in.position.z - near_static_center_.y);

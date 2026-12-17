@@ -119,6 +119,7 @@ bool World::Impl::crowd_run_free(Agent& a, glm::vec3 to, float dt, float v) {
     if (!found) { a.speed = a.walk_v = 0.0f; a.pose = Pose::Stand; return true; }
     a.yaw = wrap_pi(a.yaw + std::clamp(wrap_pi(yaw_of(dir) - a.yaw), -4.0f * dt, 4.0f * dt));
     a.walk_v += std::clamp(std::min(v, 0.4f + dl * 1.5f) - a.walk_v, -4.0f * dt, 5.0f * dt);
+    a.walk_v = a.foot_speed(a.walk_v);
     p += glm::vec2(std::sin(a.yaw), -std::cos(a.yaw)) * (a.walk_v * dt);
     a.pos = glm::vec3(p.x, ground_h ? stop_floor(p, ground_h(p.x, p.y)) : a.pos.y, p.y);
     a.speed = a.walk_v; a.pose = a.walk_v > 2.0f ? Pose::Run : Pose::Walk; a.style = 0;
