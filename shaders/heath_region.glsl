@@ -10,8 +10,8 @@
 //                    out by 60 m), round its pull-out, the showpiece hillside inside and round
 //                    the track's loop below the valley's head, a sweep on the slope east of the
 //                    pull-out; and at the dirt race track: its infield and the land round it.
-//                    0 everywhere else (two boxes are tested first: nothing is worked out
-//                    away from them).
+//                    The airfield has its own slopes. Elsewhere wild_heath.glsl
+//                    selects occasional stands on suitable land.
 //   heath_cover(xz, h, n, water)
 //                    0..1: the heath itself - DRIFTS AND BANDS, not a carpet: a warped noise
 //                    in three sizes (bands some 40 m long and half as wide, lobes of 13 m,
@@ -22,6 +22,7 @@
 //                    thins it before that).
 #ifndef HEATH_REGION_GLSL
 #define HEATH_REGION_GLSL
+#include "wild_heath.glsl"
 float hr_h21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -148,6 +149,8 @@ float heath_open(vec2 p) {
         if (o > 0.004) o *= heath_race_clear(p);
     } else if (heath_in_air(p)) {
         o = heath_air_open(p);           // THE AIRFIELD'S HILLS
+    } else {
+        o = wild_heath_open(p);
     }
     return o;
 }

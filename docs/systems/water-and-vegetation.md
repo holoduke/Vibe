@@ -286,7 +286,7 @@ submerged bed and no algae above the line, no beach debris rule. The rules here 
   cushions of sprigs with bells, part 12; they cast into the near grass shadow map) and **rusty tussocks** (the long
   tuft's mesh, species 15, in rust and straw). No new assets: the meshes are built in `scatter_plant_meshes.inl`.
 - **Where: one rule, twice.** `shaders/heath_region.glsl` = `src/engine/heath.h` (KEEP IN STEP; tests `[heath]`,
-  `tests/test_heath.cpp`). `heath_open` names the places (boxes, nothing is worked out outside them; the airfield's hills: below): along the
+  `tests/test_heath.cpp`). `heath_open` first checks the authored regions along the
   hill track to 60 m from its line, the showpiece hillside inside and round the track's loop (centre 1052, 126),
   a sweep east of the pull-out, the pull-out; the race track's infield and surroundings. `heath_cover` cuts DRIFTS AND
   BANDS out of that with a warped noise (not a carpet), more on slopes and sunny faces, none near water, on steep
@@ -299,10 +299,21 @@ submerged bed and no algae above the line, no beach debris rule. The rules here 
   inside a drift and turns russet; the far turf drops all. `terrain_rm_main_light.glsl` gives the ground under a
   drift the heath's colour (dark soil close by, from 75 m the colour the planted heath has - "The heath from afar" below), so a purple hillside reads from
   any distance and nothing appears as the clumps (range 110 - 150 m, thinned as the meadow is) come in.
-- **Cost.** Density follows the grass quality's density setting; kinds are not dispatched beyond their range of the
-  boxes. Marks `c_place_heath`, `w_g_heath`; `VIBE_LOG_GRASS` counts plume / heather.
+- **Cost.** Density follows the grass quality setting. `dispatch_distance` limits placement to nearby authored
+  regions and wild stands. The GPU markers are `c_place_heath` and `w_g_heath`. `VIBE_LOG_GRASS` counts plumes and heather.
 - **Hooks.** `VIBE_NO_HEATH=1` (none of it; rides to the terrain shader as `flower_field[3].w = -1`),
   `VIBE_PLANT_SKIP` bit 256 (do not draw species 35 / 36).
+
+### Wild heath
+
+Outside the tracks and the airfield, [wild_heath.glsl](../../shaders/wild_heath.glsl) selects about one in
+six 384 m cells by hashing signed world coordinates. Each selected cell contains one offset, rotated oval.
+The offset plus the longest radius stays below half the cell width, so the shaders only evaluate the current
+cell. The CPU checks its eight neighbours too, once per placement pass, to include plants visible across edges.
+
+The centre uses the race infield's 0.78 weight. The existing drifts, slope, water, snow and grass masks
+determine which parts actually bloom. The `[heath][wild]` test checks the seed against the existing tracks,
+airfield, flower fields and coastal grass. Recheck those clearances if a field moves or the seed changes.
 
 ### The heath, second pass (2026-12-06): cards, a fringe, the race track kept clear
 

@@ -862,6 +862,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 ++n_cars;
             }
         }
+        const float heath_distance = place && heath_on ? heath::dispatch_distance(fv.eye_pos.x, fv.eye_pos.z) : 1e9f;
         for (int k = 0; k < kGrassKinds; ++k) {
             const Kind& K = kinds[k];
             if (!place || K.room <= 0.0f) continue;
@@ -869,8 +870,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             if (K.lawn == 3 && !rt_.ground_debris) continue;        // (the debris: ground_fx's switch)
             if (K.lawn == 9 && !rt_.ground_debris) continue;        // (the stone carpet: the ground detail's switch too)
             if (K.lawn >= 4 && K.lawn != 6 && K.lawn != 9 && K.lawn != 10 && !pg_->sea_near) continue;      // (the sea's: none away from the sea - the fish swim in any deep water)
-            if (K.heath) {              // (the heath's kinds: not dispatched away from its two boxes)
-                if (heath::box_distance(fv.eye_pos.x, fv.eye_pos.z) > K.range) continue;
+            if (K.heath) {
+                if (heath_distance > K.range) continue;
             } else
             if (K.lawn == 2) {          // (a kind of the fields: not dispatched at all away from them)
                 bool near_field = !flower_fields_.empty() && shoreside_meadow::coast_near(
@@ -952,7 +953,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // (.w: FADE, NOT POP - clumps dissolve at the size cut and the thinning's end; VIBE_GRASS_POP=1: as before)
             // (.y THE HEATH: which of its kinds this is; .z: it is drawn and the camera is within reach of it - the turf
             //  and the long tufts then give way to it and turn russet in it, tuft_place.comp)
-            const bool heath_near = heath_on && heath::box_distance(fv.eye_pos.x, fv.eye_pos.z) < 310.0f;
+            const bool heath_near = heath_distance < heath::kHeathTurfRange;
             P[15] = glm::vec4(veglod::hook_old_pick() ? 1.0f : 0.0f, float(K.heath), heath_near && !K.heath && K.lawn <= 2 ? 1.0f : 0.0f, veglod::hook_grass_pop() ? 0.0f : 1.0f);
             // (tuft_place.comp P_FAR: the far turf's growth and where it dissolves in - the near turf's own dissolve band)
             P[16] = k == kFarTurf ? glm::vec4(veglod::far_turf_growth(), veglod::far_turf_fade_in0(rt_.grass_raymarch_distance), veglod::far_turf_fade_in1(rt_.grass_raymarch_distance), veglod::kFarTurfLimit)

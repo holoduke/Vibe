@@ -1,9 +1,10 @@
-// The heath by the dirt tracks (engine/heath.h, the twin of shaders/heath_region.glsl): where the plume grass, the
+// The wild and authored heath (engine/heath.h, the twin of shaders/heath_region.glsl): where the plume grass, the
 // heather and the rusty tussocks grow, and the colours of their clumps.
 #include "engine/heath.h"
 #include "engine/airfield.h"
 #include "engine/race_track.h"
 #include "engine/track_dress.h"
+#include "../shaders/shoreside_meadow.glsl"
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -14,11 +15,59 @@
 
 namespace hh = vibe::heath;
 
-TEST_CASE("heath: only by the two dirt tracks, in drifts - not a carpet", "[heath]") {
-    // Nothing away from the two boxes (the launch site, the castle, the coast highway).
+TEST_CASE("heath: scattered stands are rare, have dense interiors and leave authored meadows alone", "[heath][wild]") {
+    namespace wh = vibe::wild_heath;
+    namespace coast = vibe::shoreside_meadow;
+    const float side = wh::kWildHeathCell;
+    int stands = 0, dense = 0, samples = 0;
+    float area = 0.0f;
+    for (int j = -10; j < 10; ++j) {
+        for (int i = -10; i < 10; ++i) {
+            const glm::vec2 cell(i, j);
+            const auto s = wh::heath_stand(cell);
+            if (s.reach == 0.0f) continue;
+            ++stands;
+            area += 3.14159265f * s.reach * s.width;
+            CAPTURE(i, j);
+            const glm::vec2 offset = glm::abs(s.centre - (cell + 0.5f) * side);
+            REQUIRE(std::max(offset.x, offset.y) + s.reach < 0.5f * side);
+            REQUIRE(hh::box_distance(s.centre.x, s.centre.y) > s.reach);
+            // The three flower fields in places/rocket.cpp and the golden coastal grass.
+            REQUIRE(glm::distance(s.centre, glm::vec2(1213, 727)) > 196.0f + s.reach);
+            REQUIRE(glm::distance(s.centre, glm::vec2(1280, -2560)) > 314.0f + s.reach);
+            REQUIRE(glm::distance(s.centre, glm::vec2(1400, -3450)) > 278.0f + s.reach);
+            REQUIRE_FALSE(coast::coast_near(coast::coast_local(s.centre), s.reach));
+            REQUIRE(hh::open(s.centre.x, s.centre.y) == 0.78f);
+            REQUIRE(hh::dispatch_distance(s.centre.x, s.centre.y) == 0.0f);
+            // A camera just across a cell boundary still finds the neighbouring stand.
+            const float edge = (i + 1) * side + 1.0f;
+            REQUIRE(hh::dispatch_distance(edge, s.centre.y) <= edge - s.centre.x - s.reach + 0.01f);
+            for (float z = -32; z <= 32; z += 4)
+                for (float x = -32; x <= 32; x += 4) {
+                    if (hh::cover(s.centre.x + x, s.centre.y + z, 55, 1, 0, 20) > 0.5f) ++dense;
+                    ++samples;
+                }
+            REQUIRE(hh::cover(s.centre.x, s.centre.y, 21, 1, 0, 20) == 0.0f);
+            REQUIRE(hh::cover(s.centre.x, s.centre.y, 55, 0.7f, 0, 20) == 0.0f);
+            REQUIRE(hh::cover(s.centre.x, s.centre.y, 90, 1, 0, 20) == 0.0f);
+        }
+    }
+    // The full ovals cover little land even before the terrain masks remove plants.
+    const float fraction = area / (400.0f * side * side);
+    CAPTURE(stands, fraction, dense, samples);
+    REQUIRE(stands > 40);
+    REQUIRE(stands < 90);
+    REQUIRE(fraction > 0.015f);
+    REQUIRE(fraction < 0.035f);
+    REQUIRE(dense > samples / 6);
+    REQUIRE(dense < samples * 2 / 3);
+}
+
+TEST_CASE("heath: the dirt tracks keep their drifts and the dispatch covers every stand", "[heath]") {
+    // No point with heath can be culled by the CPU dispatch.
     for (float z = -1000.0f; z < 3000.0f; z += 37.0f)
         for (float x = -1000.0f; x < 2000.0f; x += 37.0f)
-            if (hh::box_distance(x, z) > 0.0f) REQUIRE(hh::open(x, z) == 0.0f);
+            if (hh::dispatch_distance(x, z) > 0.0f) REQUIRE(hh::open(x, z) == 0.0f);
     REQUIRE(hh::open(1600.0f, 830.0f) == 0.0f);      // the flower field by the launch pad
     // Along the hill track: heath within 12 m of its line at every point of it somewhere near, none 150 m off it
     // on the side away from the showpiece.

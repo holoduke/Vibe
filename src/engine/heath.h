@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include "../../shaders/wild_heath.glsl"
 
 namespace vibe::heath {
 
@@ -45,17 +46,34 @@ constexpr float kTrack[kTrackN][2] = {
     { 948.0f, 369.0f }, { 912.0f, 321.0f }, { 926.0f, 270.0f }, { 984.0f, 269.0f }, { 1031.0f, 302.0f }, { 1087.0f, 305.0f },
     { 1134.0f, 272.0f }, { 1110.0f, 220.0f }, { 1068.0f, 179.0f }, { 1012.0f, 158.0f }, { 967.0f, 125.0f }, { 1000.0f, 81.0f },
     { 1059.0f, 81.0f }, { 1100.0f, 122.0f }, { 1137.0f, 165.0f }, { 1175.0f, 129.0f }, { 1149.0f, 78.0f } };
-// The boxes outside which there is no heath (x0, z0, x1, z1): the hill track, the race track, the airfield's hills.
+// Authored regions (x0, z0, x1, z1): the hill track, the race track, the airfield's hills.
 constexpr float kBoxHill[4] = { 840.0f, -10.0f, 1260.0f, 440.0f };
 constexpr float kBoxRace[4] = { 900.0f, 2060.0f, 1440.0f, 2600.0f };
 constexpr float kBoxAir[4] = { -80.0f, -800.0f, 1530.0f, -20.0f };
 // The showpiece hillside's middle (the loop below the valley's head) - where to go and look.
 constexpr float kShowX = 1052.0f, kShowZ = 126.0f;
 
-// How far (x, z) is from the nearest box (0 inside one): plant_gpu.cpp does not dispatch the kinds beyond their range.
+// Distance to the nearest authored region (0 inside one).
 inline float box_distance(float x, float z) {
     auto bd = [&](const float* b) { return std::hypot(std::fmax(std::fmax(b[0] - x, x - b[2]), 0.0f), std::fmax(std::fmax(b[1] - z, z - b[3]), 0.0f)); };
     return std::fmin(std::fmin(bd(kBoxHill), bd(kBoxRace)), bd(kBoxAir));
+}
+
+// Conservative distance for the grass dispatch. Even the far turf's 310 m
+// is less than one cell, so only adjacent cells can contribute.
+constexpr float kHeathTurfRange = 310.0f;
+inline float dispatch_distance(float x, float z) {
+    static_assert(kHeathTurfRange <= wild_heath::kWildHeathCell);
+    float nearest = box_distance(x, z);
+    if (nearest == 0.0f) return nearest;
+    const glm::vec2 p(x, z), cell = glm::floor(p / wild_heath::kWildHeathCell);
+    for (int j = -1; j <= 1; ++j)
+        for (int i = -1; i <= 1; ++i) {
+            const auto s = wild_heath::heath_stand(cell + glm::vec2(i, j));
+            if (s.reach > 0.0f)
+                nearest = std::min(nearest, std::max(0.0f, glm::length(p - s.centre) - s.reach));
+        }
+    return nearest;
 }
 
 // The race track's own ground (heath_region.glsl kHeathRace / heath_race_clear): 0 on the lap's line, its run-off,
@@ -142,6 +160,8 @@ inline float open(float x, float z) {
         if (o > 0.004f) o *= race_clear(x, z);
     } else if (in_air(x, z)) {
         o = air_open(x, z);
+    } else {
+        o = wild_heath::wild_heath_open(glm::vec2(x, z));
     }
     return o;
 }

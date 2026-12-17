@@ -908,7 +908,7 @@ void main() {
 
     // ---- 3. The ground ----
     float fieldw = 1.0;
-    // THE HEATH (2026-12-06; heath_region.glsl): its kinds grow only where it does - most candidates end here, at two box tests.
+    // THE HEATH (heath_region.glsl): reject candidates outside authored and wild stands before sampling terrain.
     const int hkind = int(P_PICK.y + 0.5);
     float hopen = 0.0;
     if (hkind > 0) { hopen = heath_open(xz); if (hopen <= 0.004) return; }

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Wild heath](systems/water-and-vegetation.md#wild-heath) brings the dirt track's purple plume grass to scattered meadows. Plant placement, dispatch and distant terrain colour use the same world coordinates.
+
 - 2026-12-18. [Detail inside forests](systems/water-and-vegetation.md#detail-inside-forests) uses nearby tree positions to simplify distant crowns in sheltered directions. The original visibility and shadow ranges stay in effect.
 
 - 2026-12-18. [Police station weapons](systems/places.md#police-station-weapons) can be collected individually behind reception. The [inventory](../src/game/inventory.h) tracks the guns and their stands across saves.
