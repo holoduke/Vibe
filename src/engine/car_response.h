@@ -17,24 +17,39 @@ inline float hold(float previous,float input,float dt) {
     return std::copysign(std::min(1.4f,t+std::max(dt,0.f)),input);
 }
 
-// Split a direction change at centre. Only the return portion gets
-// self-centring assistance, independent of which frame crosses zero.
-inline float rack(float current,float target,float speed,float slip,float dt) {
+// A frame can cover several physics steps. Use the mean angle while
+// the tyres are loaded, and the final angle to start the next frame.
+struct RackMotion { float end, mean; };
+inline RackMotion rack_motion(float current,float target,float speed,float slip,float dt) {
     dt=std::clamp(dt,0.f,.06f);
+    if (dt==0 || current==target) return {current,current};
+    const float interval=dt;
+    float area=0;
     const float fast=glm::smoothstep(4.f,32.f,speed);
     const float catch_slide=glm::smoothstep(.07f,.32f,std::abs(slip))*glm::smoothstep(3.f,10.f,speed);
     const float rate=3.65f/(1.f+speed/23.f);
     const float back=rate*(1.72f+.34f*fast);
     if (current*target<0) {
         const float to_center=std::abs(current)/back;
-        if (to_center>=dt) return current-std::copysign(back*dt,current);
+        if (to_center>=dt) {
+            const float end=current-std::copysign(back*dt,current);
+            return {end,.5f*(current+end)};
+        }
+        area=.5f*current*to_center;
         dt-=to_center;
         current=0;
     }
     const float assist=target*slip>0 ? .50f*catch_slide:0.f;
     const float outward=rate*(1.f+assist-.18f*fast*(1.f-std::abs(target)));
-    const float step=dt*(std::abs(target)<std::abs(current) ? back:outward);
-    return current+std::clamp(target-current,-step,step);
+    const float velocity=std::abs(target)<std::abs(current) ? back:outward;
+    const float step=dt*velocity;
+    const float end=current+std::clamp(target-current,-step,step);
+    const float moving=std::min(dt,std::abs(target-current)/velocity);
+    area+=.5f*(current+end)*moving+end*(dt-moving);
+    return {end,area/interval};
+}
+inline float rack(float current,float target,float speed,float slip,float dt) {
+    return rack_motion(current,target,speed,slip,dt).end;
 }
 
 // Partial Ackermann at parking speeds, fading towards parallel steer

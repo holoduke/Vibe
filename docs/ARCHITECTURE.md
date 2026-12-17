@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Driver steering](../src/engine/car_steering.h) uses the configured stick dead zone once and reserves the hold timer for keyboard input. The [steering rack](../src/engine/car_response.h) supplies the mean angle over the frame to the tyres and retains the final angle for the next update.
+
 - 2026-12-17. [Vehicle dynamics and crash checks](vehicle_dynamics.md) covers the four independent suspensions, tyre condition, powertrain failures, deforming panels and roadside impacts. Network protocol 64 carries the resulting damage, wheel positions and bent roadside supports. Old vehicle saves start with fresh tyre and link state.
 
 - 2026-12-17. [Hotel guests and guards](../src/engine/hotel_cast.h) keep stable identities across seating, evacuation and evening band changes. The two guards use the wanted system at fixed posts. [Demo mode](demo-mode.md) tracks shot changes for camera history and plans corner speeds in `game/showcase_drive.h`. Rocket exhaust uses ribbon kind 17 with distance along the plume in the first UV component.

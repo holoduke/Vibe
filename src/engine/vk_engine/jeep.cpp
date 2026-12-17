@@ -72,8 +72,7 @@
 #include "engine/car_crash.h"
 #include "npc/car_handling.h"
 #include "engine/tyre_brush.h"
-#include "engine/car_response.h"
-#include "engine/cage_car.h"                // (cage_car::key_lock: the key's steering lock)
+#include "engine/car_steering.h"
 #include "engine/banger.h"                  // (the banger's race number and where bangers stand)
 #include "npc/car_ride.h"
 #include "npc/car_slide.h"
@@ -2319,9 +2318,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         J.prev_mm = mm;
     }
     float throttle = (in.fwd ? 1.0f : 0.0f) - (in.back ? 1.0f : 0.0f);
-    float steer_in = (in.right ? 1.0f : 0.0f) - (in.left ? 1.0f : 0.0f);
+    const auto steering=car_response::driver_axis(float(in.right)-float(in.left),in.move_x,in.car.steer);
+    float steer_in=steering.value;
     if (std::abs(in.move_y) > 0.05f) throttle = glm::clamp(in.move_y, -1.0f, 1.0f);
-    if (std::abs(in.move_x) > 0.05f) steer_in = car_response::stick(in.move_x);
     float hand = in.jump ? 1.0f : 0.0f;
     if (static const char* test = std::getenv("VIBE_TEST_JEEP"); test) {
         hand = 0.0f;
@@ -2742,51 +2741,30 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             forward = std::abs(v_fwd) < 2.0f ? 0.02f * float(J.dir_brake) : 0.0f;
         }
     }
-    // Steering: the wheel takes time to turn, and turns less the faster the jeep goes.
-    // How far the wheels turn at full lock on the key: as far as the tyres can use at this
-    // speed, no further. The lock for the tightest circle the grip allows (wheelbase x the
-    // sideways acceleration the tyres give / speed squared) plus the slip angle at which a
-    // tyre grips best. More than that only scrubs the front tyres past their peak - the car
-    // turns LESS - or, on a tall car, trips it over. (A stick or a wheel would need none of
-    // this; a key is all or nothing.)
-    const float wheelbase = std::abs(J.tune.wheel_pos[2].z - J.tune.wheel_pos[0].z);
-    // (2026-11-23: a held key asks for four fifths of what the tyres can give, not all of it
-    //  and a little more - at speed every touch of the key put the front tyres at their
-    //  limit and the car slid at once. Holding the key for over half a second goes on to the
-    //  full grip: a long hold is a driver who means it. And the wheel turns more slowly the
-    //  faster the car goes - half the rate at 90 km/h - and comes back to the middle twice as
-    //  fast as it goes out, so letting go of the key straightens the car.)
-    J.steer_hold=car_response::hold(J.steer_hold,steer_in,dt);
-    const float held=std::abs(J.steer_hold);
+    // Speed and lateral slip limit the requested angle. Test scripts
+    // and autopilots that replaced the axis retain the key ramp.
     const float across=glm::dot(J.st.velocity,glm::vec3(J.st.body[0]));
-    const float ground_speed=std::hypot(v_fwd,across);
-    const float slip_angle=std::atan2(across,std::max(std::abs(v_fwd),2.f))*
-        glm::smoothstep(1.f,5.f,ground_speed)*(v_fwd<0 ? -1.f:1.f);
-    const float ask = glm::mix(0.80f, 1.02f, glm::smoothstep(0.55f, 1.4f, held));
-    const float a_grip = (9.81f * J.tune.grip + J.tune.downforce * ground_speed * ground_speed / std::max(J.tune.mass, 1.0f)) * ask;
-    // (2026-12-04: the rule is cage_car::key_lock - the lock the grip can use PLUS the slip angle the tyre grips best
-    //  at (with the brush tyre about 15 degrees at 100 km/h, was 7), and opened toward a slide when counter-steering.
-    //  VIBE_OLD_KEY_LOCK=1: as before.)
+    const bool brush=physics_->vehicle_is_cage() && (J.tune.tyre_model<0 ? tyre::use_brush():J.tune.tyre_model>0);
+    const auto kl=car_response::steering_lock(J.tune,{steer_in,steering.analog && steer_in==steering.value},
+        J.steer_hold,dt,v_fwd,across,brush ? cage_car::brush_peak_angle(J.tune):0.f);
     static const bool old_lock = std::getenv("VIBE_OLD_KEY_LOCK") != nullptr;
-    float limit;
+    float limit=cage_car::key_lock(kl);
     if (old_lock) {
-        const float lock = std::atan(wheelbase * a_grip / std::max(speed * speed, 1.0f)) + glm::mix(0.035f, 0.085f, glm::smoothstep(0.55f, 1.4f, held));
-        limit = glm::clamp(lock / std::max(J.tune.max_steer, 0.1f), 0.05f, 1.0f);
-    } else {
-        cage_car::KeyLock kl;
-        kl.speed = ground_speed; kl.wheelbase = wheelbase; kl.a_grip = a_grip; kl.held_ramp = glm::smoothstep(0.55f, 1.4f, held);
-        const bool brush = physics_->vehicle_is_cage() && (J.tune.tyre_model < 0 ? tyre::use_brush() : J.tune.tyre_model > 0);
-        kl.peak_angle = brush ? cage_car::brush_peak_angle(J.tune) : 0.0f;
-        kl.slip = slip_angle;
-        kl.steer_in = steer_in; kl.max_steer = J.tune.max_steer;
-        limit = cage_car::key_lock(kl);
+        const float lock=std::atan(kl.wheelbase*kl.a_grip/std::max(speed*speed,1.f))+
+                         glm::mix(.035f,.085f,kl.held_ramp);
+        limit=glm::clamp(lock/std::max(kl.max_steer,.1f),.05f,1.f);
     }
-    const float want = steer_in * limit;
-    // (2026-11-27: 3.4 rad/s at a standstill, was 2.6 - "sluggish"; VIBE_CAR_TUNE=old: as it was)
-    const float kSteerRate = g_car_tune_old ? 2.6f : 3.4f;
-    const float rate = kSteerRate / (1.0f + speed / 25.0f) * (std::abs(want) < std::abs(J.steer) ? 2.0f : 1.0f);
-    if (g_car_tune_old) J.steer += glm::clamp(want - J.steer, -dt * rate, dt * rate);
-    else J.steer=car_response::rack(J.steer,want,ground_speed,slip_angle,dt);
+    const float want=steer_in*limit;
+    float applied_steer;
+    if (g_car_tune_old) {
+        const float rate=2.6f/(1.f+speed/25.f)*(std::abs(want)<std::abs(J.steer) ? 2.f:1.f);
+        J.steer+=glm::clamp(want-J.steer,-dt*rate,dt*rate);
+        applied_steer=J.steer;
+    } else {
+        const auto turn=car_response::rack_motion(J.steer,want,kl.speed,kl.slip,dt);
+        J.steer=turn.end;
+        applied_steer=turn.mean;
+    }
     // Traction control, as every such car has: when a driven wheel spins (its slip past where
     // a tyre grips best) the throttle is eased until it bites again. Without it full throttle
     // in a low gear spun the rear wheels, and a spinning tyre holds nothing sideways: the
@@ -3002,7 +2980,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         //  brake torque is taken away by vehicle_burnout - and the handbrake is not used)
         forward = std::clamp(throttle, 0.0f, 1.0f) * epow; brake = 1.0f;
         J.throttle_in = forward;
-        physics_->vehicle_input(forward, J.steer, brake, 0.0f, dt, forward);
+        physics_->vehicle_input(forward, applied_steer, brake, 0.0f, dt, forward);
         J.brake_in = 1.0f;
     } else {
     // HILL HOLD (2026-12-04, with the slopes' round): no pedal, the car all but standing on a slope of over 3
@@ -3020,7 +2998,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     }
     forward *= epow;
     J.throttle_in = std::abs(forward);       // (what the engine is asked for: its sound's load)
-    physics_->vehicle_input(forward, J.steer + car_steer_bias(J), std::max(brake, hold), hand, dt, forward > 0.0f ? std::max(forward, std::clamp(throttle, 0.0f, 1.0f) * epow) : 0.0f);
+    physics_->vehicle_input(forward, applied_steer + car_steer_bias(J), std::max(brake, hold), hand, dt, forward > 0.0f ? std::max(forward, std::clamp(throttle, 0.0f, 1.0f) * epow) : 0.0f);
     J.brake_in = std::max(brake, hand);
     }
     if (static const bool tp = std::getenv("VIBE_TEST_PAD") != nullptr; tp && frame_number_ % 30 == 0)      // (the synthetic controller's test: what the car made of it - window.cpp)

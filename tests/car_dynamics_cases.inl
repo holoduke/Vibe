@@ -1,6 +1,143 @@
 // Uses the same road, 120 Hz clock and asset loaders as test_car_hits.cpp.
 #include "engine/live_damage.h"
 #include "engine/net/debris_rest.h"
+#include "engine/car_steering.h"
+#include "game/pad_map.h"
+
+namespace {
+car_response::SteeringInput controller_input(float x,float dead=.16f,float keys=0) {
+    game::PadState pad{};
+    pad.lx=x;
+    int bindings[game::kCarActCount];
+    for (int i=0;i<game::kCarActCount;++i) bindings[i]=game::kCarPad[i].pad;
+    const auto mapped=game::car_pad(pad,bindings,dead);
+    return car_response::driver_axis(keys,mapped.steer,mapped.steer);
+}
+}
+
+TEST_CASE("Driver steering applies the chosen dead zone once and holds the requested angle", "[steering][pad]") {
+    using namespace car_response;
+    for (float dead:{0.f,.08f,.16f,.32f}) {
+        CAPTURE(dead);
+        CHECK(controller_input(dead,dead).value==0);
+        CHECK(controller_input(-dead,dead).value==0);
+        CHECK(controller_input(dead+.001f,dead).value>0);
+        float last=0;
+        for (int i=1;i<=100;++i) {
+            const float x=dead+(1-dead)*i/100.f;
+            const auto mapped=controller_input(x,dead);
+            REQUIRE(mapped.analog);
+            REQUIRE(mapped.value>last);
+            CHECK(mapped.value==Catch::Approx(game::axis_shape(x,dead,game::kSteerCurve)));
+            CHECK(controller_input(-x,dead).value==-mapped.value);
+            last=mapped.value;
+        }
+        CHECK(last==Catch::Approx(1));
+    }
+    CHECK(controller_input(.20f).value>0);
+    CHECK(controller_input(.20f,.16f,-1).value==-1);
+    CHECK(driver_axis(0,0,.8f).value==0);
+    const auto model=build("saloon",1);
+    const auto& d=model.p.d;
+    const float peak=cage_car::brush_peak_angle(d);
+    for (float v:{0.f,12.f,28.f,42.f}) {
+        float duration=1.2f;
+        auto angle=[&](SteeringInput s,float across=0.f){
+            const auto lock=steering_lock(d,s,duration,kDt,v,across,peak);
+            return s.value*cage_car::key_lock(lock);
+        };
+        const auto stick=controller_input(.82f);
+        const float initial=angle(stick);
+        for (int i=0;i<240;++i) REQUIRE(angle(stick)==initial);
+        CHECK(duration==0);
+        CHECK(angle(controller_input(-.82f))==-initial);
+        const auto key=controller_input(0,.16f,1);
+        const float tap=angle(key);
+        for (int i=0;i<240;++i) angle(key);
+        const float held=angle(key);
+        CHECK(held==Catch::Approx(angle(controller_input(1))));
+        if (v>10) {
+            CHECK(angle(controller_input(1))>tap);
+            CHECK(angle(stick,5)>angle(stick,-5));
+        }
+    }
+}
+
+TEST_CASE("Steering integrates centre crossings and time at the target", "[steering][response]") {
+    using namespace car_response;
+    for (float speed:{0.f,12.f,34.f}) for (float target:{-.02f,-.5f,0.f,.06f,.8f}) {
+        CAPTURE(speed,target);
+        float current=.045f;
+        const auto still=rack_motion(current,target,speed,-.22f,0);
+        CHECK(still.end==current);
+        CHECK(still.mean==current);
+        const auto whole=rack_motion(current,target,speed,-.22f,1.f/30);
+        float mean=0;
+        for (int i=0;i<4;++i) {
+            const auto part=rack_motion(current,target,speed,-.22f,1.f/120);
+            current=part.end;
+            mean+=part.mean*.25f;
+        }
+        CHECK(current==Catch::Approx(whole.end).margin(1.e-6f));
+        CHECK(mean==Catch::Approx(whole.mean).margin(1.e-6f));
+    }
+}
+
+TEST_CASE("A controller lane change and slalom settle on all three input clocks", "[steering]") {
+    const auto model=build("saloon",1);
+    const auto& d=model.p.d;
+    const float peak=cage_car::brush_peak_angle(d);
+    struct Result { float shift=0,yaw=0,slip=0; };
+    auto drive=[&](int hz,float sign,bool slalom) {
+        Scene road;
+        cage_car::Car car;
+        car.init(model.p,glm::mat4(1));
+        for (int i=0;i<120;++i) car.step(kDt,road);
+        car.start_motion({0,0,-100/3.6f},0);
+        const float x0=car.pose()[3].x;
+        float duration=0,steer=0;
+        Result run;
+        for (int i=0;i<360;++i) {
+            if (i%(120/hz)==0) {
+                const int change=slalom ? 48:60;
+                const int release=slalom ? 96:100;
+                const auto pad=controller_input(sign*(i<change ? .48f:i<release ? -.48f:0));
+                const auto local=glm::transpose(car.rotation())*car.velocity();
+                const auto k=car_response::steering_lock(d,pad,duration,1.f/hz,-local.z,local.x,peak);
+                const auto rack=car_response::rack_motion(steer,pad.value*cage_car::key_lock(k),k.speed,k.slip,1.f/hz);
+                steer=rack.end;
+                car.input(.15f,rack.mean,0,0,.15f);
+            }
+            car.step(kDt,road);
+            if (i==47) CHECK(sign*car.velocity().x>.5f);
+            if (i==95) CHECK(sign*car.angular_velocity().y>.05f);
+            run.yaw=std::max(run.yaw,std::abs(car.angular_velocity().y));
+            run.slip=std::max(run.slip,std::abs(glm::dot(car.velocity(),car.rotation()[0])));
+        }
+        run.shift=car.pose()[3].x-x0;
+        std::printf("[steering] %s %d Hz sign %.0f shift %.3f m yaw %.3f rad/s slip %.3f m/s settled %.4f rad/s\n",
+            slalom ? "slalom":"lane",hz,sign,run.shift,run.yaw,run.slip,car.angular_velocity().y);
+        REQUIRE(car.finite());
+        CHECK(car.resets()==0);
+        if (slalom) CHECK(sign*run.shift<-.3f);
+        else CHECK(sign*run.shift>.3f);
+        CHECK(run.yaw>.05f);
+        CHECK(run.slip<4.f);
+        CHECK(std::abs(car.angular_velocity().y)<.05f);
+        CHECK(steer==0);
+        return run;
+    };
+    for (bool slalom:{false,true}) {
+        const auto ref=drive(120,1,slalom);
+        for (int hz:{30,60,120}) {
+            CAPTURE(hz,slalom);
+            const auto right=hz==120 ? ref:drive(hz,1,slalom),left=drive(hz,-1,slalom);
+            CHECK(right.shift==Catch::Approx(-left.shift).margin(.05));
+            CHECK(right.shift==Catch::Approx(ref.shift).margin(.15));
+            CHECK(right.yaw==Catch::Approx(ref.yaw).margin(.025));
+        }
+    }
+}
 
 TEST_CASE("Wheel history and crushed panels survive ownership changes and old save files", "[drivex][authority]") {
     struct Saved {
