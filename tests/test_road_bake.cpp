@@ -109,7 +109,29 @@ void check_northbank() {
         if (circuit) {
             CHECK(line->front()==line->back());
             CHECK(length>4900);
-            CHECK(high-low>29);
+            CHECK(high-low>45);
+            // Panorama keeps turning left across the crest. Bound the bend
+            // and the change in gradient over each 20 m of its approach and exit.
+            glm::vec2 last_dir{};
+            float last_height=0, last_grade=0, summit=0;
+            for (int s=2800; s<=3380; s+=20) {
+                CAPTURE(s);
+                glm::vec3 p; glm::vec2 dir;
+                REQUIRE(highway::road_point(id,northbank::start+s,p,dir));
+                const float grade_now=(p.y-last_height)/20.f;
+                if (s>2800) {
+                    CHECK(glm::dot(dir,last_dir)>.982f);
+                    CHECK(last_dir.x*dir.y-last_dir.y*dir.x<0.f);
+                }
+                if (s>2820) CHECK(std::abs(grade_now-last_grade)<.02f);
+                if (s==3080) {
+                    summit=p.y;
+                    CHECK(summit>96.f);
+                    CHECK(std::abs(grade_now)<.01f);
+                }
+                if (s==3380) CHECK(summit-p.y>18.f);
+                last_height=p.y; last_dir=dir; last_grade=grade_now;
+            }
         }
         if (road=="northbank/pit") {
             for (auto end:{line->front(),line->back()}) CHECK(std::abs(end.z-origin.z)<4.f);

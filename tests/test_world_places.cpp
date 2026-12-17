@@ -855,10 +855,12 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(R.blocked(R.layer("rocks"),532.f,1996.f,0.f));
     CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2004.f,0.f));
     CHECK(std::abs(R.ground(40.f,680.f,-3600.f)-60.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,850.f,-4450.f)-80.f)<.001f);
-    CHECK(std::abs(R.ground(40.f,500.f,-4025.f)-51.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,850.f,-4450.f)-86.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,156.f,-4344.f)-96.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,351.f,-4184.5f)-74.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,477.f,-3942.f)-51.f)<.001f);
     CHECK(R.woods(680.f,-3600.f)==0);
-    CHECK(print == 14627922249661007121ull);
+    CHECK(print == 8328040704535246448ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

@@ -11,6 +11,7 @@ stream pits paddock.mesh read 1150 free 1440
 level near in 940 out 1100 draw main:* pits:*
 level far draw far:*
 col circuit.col
+roomlights 54 80
 slab
 material asphalt 32 1 1 1 tile 3
 material concrete 24 0.92 0.94 0.96 tile 3
@@ -35,5 +36,6 @@ material kerb_w 24 1.36 1.36 1.32 tile 1.2 nolod
 material white -1 0.92 0.93 0.90 nolod
 material yellow -1 1.0 0.69 0.025 nolod
 material lamp -1 0.92 0.97 1 glow 3 3.2 3.4
+material worklight -1 0.92 0.97 1 glow 1.4 1.49 1.6 day
 material led -1 0.98 0.08 0.018 glow 3.6 0.07 0.02 day
 material green -1 0.08 0.82 0.25 glow 0.04 3.1 0.66 day

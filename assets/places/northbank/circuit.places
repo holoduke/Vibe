@@ -10,16 +10,17 @@ place northbank
 # Broad earthworks beneath the road shelves. The stands and garages share the level straight.
 place northbank_ridge
   order 182
-  shape rect 795 -4470 1000 -4410
-  ground flat 80 blend 355
+  shape rect 786 -4470 1000 -4410
+  shape disc 1080 -4344 27
+  ground flat 86 blend 252
 place northbank_hill
   order 183
-  shape disc 343 -4455 60
-  ground flat 72 blend 275
+  shape disc 340 -4248 221
+  ground slope 96 at 156 -4344 to 52 at 546 -4025 blend 167
 place northbank_basin
   order 184
-  shape disc 500 -4025 55
-  ground flat 51 blend 212
+  shape disc 477 -3942 30
+  ground flat 51 blend 140
 place northbank_bluff
   order 185
   shape disc 1100 -3818 22
@@ -43,6 +44,7 @@ place northbank_sightlines
   shape disc 510 -4028 107
   shape disc 673 -4250 123
   shape disc 850 -4460 130
+  shape disc 302 -4230 220
   shape disc 156 -3740 108
   clear trees 5
   woods 4 38

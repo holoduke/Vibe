@@ -98,13 +98,13 @@ def heights():
 
 # Guard rail, Armco posts and gravel traps stand on the actual cut or fill.
 rails=[(330,820,1),(858,1194,-1),(1290,1520,-1),(1550,1910,1),
-       (2090,2310,1),(2340,2630,-1),(2690,3130,1),(3180,3410,1),
+       (2090,2310,1),(2340,2630,-1),(2690,3040,1),(3040,3430,1),
        (3500,3840,-1),(3880,4070,1),(4160,4550,1)]
 traps=[(445,610,1),(1050,1170,-1),(1640,1800,1),(2160,2320,1),
-       (2390,2550,-1),(2900,3020,1),(3570,3780,-1),(4220,4380,1)]
+       (2390,2550,-1),(2900,3020,1),(3590,3810,-1),(4220,4380,1)]
 boards=[(232,1,150),(282,1,100),(332,1,50),(898,1,100),(948,1,50),
-        (1500,1,100),(1550,1,50),(2050,1,100),(2100,1,50),(3410,-1,150),
-        (3460,-1,100),(3510,-1,50),(4060,1,100),(4110,1,50)]
+        (1500,1,100),(1550,1,50),(2050,1,100),(2100,1,50),(3410,-1,200),
+        (3460,-1,150),(3510,-1,100),(3560,-1,50),(4060,1,100),(4110,1,50)]
 for a,b,k in rails:
     for s in range(a,b+1,5): request(s,k*16)
 for a,b,k in traps:
@@ -147,12 +147,25 @@ for j,(a,b,k) in enumerate(rails):
     prev=None
     for s in range(a,b+1,5):
         p=points[s,k*16]
-        beam("steel",p-Z*.43,p+Z*.96,.14,.12,show=260)
+        if prev is not None or not j or rails[j-1][1]!=a:
+            beam("steel",p-Z*.43,p+Z*.91,.14,.12,show=260)
+        normal=-k*side(s)
+        for z in (.32,.68):
+            cyl("steel",p+Z*z+normal*.105,p+Z*z+normal*.148,.036,8,show=80)
         if prev:
-            for z0,z1,offset in ((-.12,.2,.11),(.16,.33,.06),(.33,.51,.17),(.51,.68,.06),(.68,.88,.17)):
-                start=prev-side(s-5)*k*offset
-                end=p-side(s)*k*offset
-                panel("silver" if z0>.1 else "dark",start+Z*z0,end+Z*z0,z1-z0)
+            # Continuous folded steel rail. The two ribs and return lips
+            # follow the grade between posts, including through the crest.
+            last_normal=-k*side(s-5)
+            fold=[(.14,.08),(.20,.19),(.30,.19),(.36,.09),(.47,.09),
+                  (.54,.19),(.63,.19),(.70,.09),(.76,.09),(.86,.18),(.89,.10)]
+            for (z0,d0),(z1,d1) in zip(fold,fold[1:]):
+                u=prev+last_normal*d0+Z*z0
+                v=p+normal*d0+Z*z0
+                w=p+normal*d1+Z*z1
+                r=prev+last_normal*d1+Z*z1
+                if k>0: u,v,w,r=v,u,r,w
+                quad("silver",u,v,w,r)
+                quad("steel",r,w,v,u,show=200)
             # A row of short axis-aligned boxes follows the rail, clear of the driving surface.
             for f in (0,.5):
                 c=prev.lerp(p,f)
@@ -177,7 +190,11 @@ for j,(s,k) in enumerate(stations):
     box("navy",(x-1.72,y-1.72,z+3.06),(x+1.72,y+1.72,z+3.27),True,True)
     box("ivory",(x-1.79,y-1.79,z+3.26),(x+1.79,y+1.79,z+3.4))
     cyl("steel",(x+1.35,y,z+1.4),(x+1.35,y,z+5.23),.045)
-    panel("orange",centre+Vector((1.35,0,4.4)),centre+Vector((2.61,.3,4.32)),.75)
+    def pennant(t,h):
+        return centre+Vector((1.35+1.26*t,t*(.20+.13*math.sin(9*t+h+j)),h-.12*t))
+    for i in range(16):
+        a,b=i/16,(i+1)/16
+        quad2("orange",pennant(a,4.4),pennant(b,4.4),pennant(b,5.15),pennant(a,5.15),200)
     for v in (X,Y,-X,-Y):
         banner(centre+Z*3.47+v.cross(Z)*1.39,v,"%02d"%(j+1),1.26,.95)
     for n in range(-13,13):
@@ -204,6 +221,8 @@ for j,(s,k,num) in enumerate(boards):
     p=points[s,k*8.6]
     u=side(s)
     for f in (-.70,.70): beam("steel",p+u*f-Z*.28,p+u*f+Z*1.43,.07)
+    for h in (.56,1.48):
+        beam("silver",p-u*1.01+direction(s)*.04+Z*h,p+u*1.01+direction(s)*.04+Z*h,.068,show=200)
     banner(p+Z*.54,u,str(num),2.02,.97,"white","navy")
     panel("orange",p+Z*1.51-u*1.01,p+Z*1.51+u*1.01,.12)
 
@@ -259,9 +278,18 @@ for i in range(5):
     box("black",(-.46,y-.36,5.09),(.39,y+.36,6.34),bottom=True)
     for j in range(2):
         z=5.41+.56*j
-        cyl("steel",(-.59,y,z),(-.43,y,z),.252,16)
-        cyl("red" if j else "green",(-.61,y,z),(-.59,y,z),.189,16)
-        box("black",(-.88,y-.26,z+.205),(-.43,y+.26,z+.25),bottom=True)
+        cyl("steel",(-.59,y,z),(-.43,y,z),.252,32)
+        cyl("black",(-.603,y,z),(-.58,y,z),.215,32)
+        cyl("red" if j else "green",(-.615,y,z),(-.60,y,z),.189,32)
+        # Curved light visor projecting further above the lens than at its sides.
+        def hood(k):
+            t=k*math.pi/16
+            v=Vector((0,.244*math.cos(t),.244*math.sin(t)))
+            return Vector((-.58,y,z))+v,Vector((-.66-.27*math.sin(t),y,z))+v
+        for k in range(16):
+            a,b=hood(k)
+            c,d=hood(k+1)
+            quad2("black",a,b,d,c,200)
 for y in (-7.15,7.15):
     box("black",(-.52,y-.61,5.32),(.10,y+.61,6.26))
     for k in range(3):
@@ -328,16 +356,79 @@ for k in (-1,1):
         x=k*(140+i*2.15)
         beam("yellow",(x,-21.5,-.025),(x-1.6,-19,-.001),.16,.024)
 # The garage fronts face north. Twelve open service bays, a deep cantilever and glazed upper deck.
-def wheels(x,y):
+daylight=[]
+def wheels(x,y,mark):
+    # Racing slicks. Revolve a rounded shoulder, sidewall, bead and open barrel.
+    # Normals follow the profile so each wheel can catch light along both edges.
+    profile=[(.283,0,0,-1),(.341,.009,.46,-.89),(.36,.036,1,0),
+             (.36,.284,1,0),(.35,.309,.67,.74),(.323,.32,0,1),
+             (.234,.32,0,1),(.221,.303,-1,0),(.221,.012,-1,0)]
+    segments=32
+    dirs=[X*math.cos(TAU*i/segments)+Y*math.sin(TAU*i/segments) for i in range(segments)]
     for i in range(4):
-        z=.09+i*.335
-        cyl("rubber",(x,y,z),(x,y,z+.314),.358,12,show=190)
-        cyl("yellow",(x,y,z+.074),(x,y,z+.091),.360,12,show=90)
-    cyl("black",(x,y,1.414),(x,y,1.422),.223,14,show=100)
+        o=Vector((x,y,.114+i*.32))
+        for j,u in enumerate(dirs):
+            v=dirs[(j+1)%segments]
+            for idx,(r,h,n,w) in enumerate(profile):
+                if i<3 and idx in (5,6): continue
+                R,H,N,W=profile[(idx+1)%len(profile)]
+                quad("black" if idx==7 else "rubber",o+u*r+Z*h,o+v*r+Z*h,
+                     o+v*R+Z*H,o+u*R+Z*H,(u*n+Z*w,v*n+Z*w,v*N+Z*W,u*N+Z*W),200)
+            if i==3 and j%16 not in (0,1,9):
+                quad(mark,o+u*.284+Z*.322,o+u*.298+Z*.322,
+                     o+v*.298+Z*.322,o+v*.284+Z*.322,show=80)
+        cyl(mark,o+Z*.076,o+Z*.087,.362,segments,caps=False,show=90)
+    collide((x-.32,y-.32,.11),(x+.32,y+.32,1.394))
 
 def rail(x0,x1,y,z):
     for x in range(x0,x1+1,3): beam("steel",(x,y,z),(x,y,z+1.1),.05,show=240)
     for dz in (.38,.7,1.08): beam("silver",(x0,y,z+dz),(x1,y,z+dz),.05,show=260)
+
+def cabinet(q,y,m):
+    # Rolling tool cabinet, castors tucked under its frame, rubber top and
+    # a tubular pull handle. Keep the centre of the bay clear for the car.
+    box("black",(q-.60,y-.36,.28),(q+.60,y+.36,1.13),True,True)
+    box("rubber",(q-.65,y-.40,1.12),(q+.65,y+.4,1.19))
+    for k in (-1,1):
+        x=q+k*.595
+        box(m,(x-.026,y-.37,.31),(x+.026,y+.398,1.14),show=100)
+        for d in (-1,1):
+            c=Vector((q+k*.49,y+d*.272,.195))
+            cyl("rubber",c-X*.04,c+X*.04,.081,16,show=90)
+            cyl("silver",c-X*.047,c+X*.047,.042,12,show=90)
+            box("steel",c+Vector((-.058,-.043,.014)),c+Vector((.058,.043,.12)),show=90)
+    for j in range(5):
+        h=.316+j*.161
+        box(m,(q-.555,y+.352,h),(q+.555,y+.378,h+.145),show=100)
+        box("silver",(q-.50,y+.378,h+.09),(q+.50,y+.402,h+.119),show=100)
+        box("ivory",(q+.32,y+.379,h+.036),(q+.48,y+.38,h+.076),show=100)
+    o=Vector((q+.731,y,1.01))
+    cyl("steel",o-Y*.325,o+Y*.325,.025,12,show=90)
+    for k in (-1,1):
+        p=o+Y*(.3*k)
+        cyl("silver",p-X*.135,p,.025,12,show=90)
+
+def bay_panel(x,i):
+    # Circuit diagram from the lap itself. East is right on the wall map.
+    box("roof",(x-1.98,-44.68,.54),(x+1.98,-44.48,2.4),show=200)
+    box("black",(x-1.88,-44.5,.63),(x+1.88,-44.45,2.31),show=200)
+    # Keep the whole diagram in the same unsimplified paint group as the
+    # letters. Individual strokes are only a few centimetres long.
+    lettering("white","PIT",(x-.95,-44.40,1.89),-X,Z,.235,90)
+    lettering("white","%02d"%(i+1),(x-.95,-44.40,.94),-X,Z,.685,90)
+    def dot(s):
+        p=at(s)
+        return Vector((x+.85-(p.x+40)*.00136,-44.39,1.45+(p.y-420)*.00136))
+    for j in range(144):
+        a,b=dot(L*j/144),dot(L*(j+1)/144)
+        n=(b-a).cross(Y).normalized()*.031
+        quad2("white",a-n,a+n,b+n,b-n,80)
+    for k in (-1,1):
+        q=x+k*3.84
+        box("silver",(q-1.72,-44.81,.98),(q+1.72,-44.08,1.075),show=100)
+        for dx in (-.9,.9):
+            box("roof",(q+dx-.034,-44.49,1.22),(q+dx+.034,-44.425,1.69),show=100)
+        box("worklight",(q-1.68,-44.51,1.87),(q+1.68,-44.39,1.905),bottom=True,show=100)
 
 for i in range(12):
     zone("garage%02d"%i)
@@ -359,18 +450,37 @@ for i in range(12):
     for r in range(3):
         box("silver",(a+.48,-29,3.58+.105*r),(a+11.8,-28.93,3.67+.105*r),show=200)
     for yp in (-31,-37,-43):
-        box("lamp",(x-2.2,yp-.09,4.44),(x+2.2,yp+.09,4.52),bottom=True,show=260)
+        for side_x in (x-2.85,x+2.85):
+            box("steel",(side_x-1.94,yp-.16,4.41),(side_x+1.94,yp+.16,4.55),bottom=True,show=200)
+            box("worklight",(side_x-1.88,yp-.11,4.35),(side_x+1.88,yp+.11,4.42),bottom=True,show=200)
+            LIGHTS_IN.append((side_x,yp,4.13,1.08))
+    for q in (x-3.85,x,x+3.85):
+        daylight.append((q,3.22,28.36))
     box("navy",(a+.4,-45.53,.1),(a+11.98,-44.65,2.46),True)
     box(m,(a+.4,-44.64,1.94),(a+11.98,-44.56,2.31))
     for q in (a+1.3,a+3.1,a+8.9,a+10.7):
         box("steel",(q-.83,-44.62,.24),(q+.83,-44.51,1.83),show=200)
-    for q,yp in ((a+1.4,-32),(a+10,-37)):
-        box(m,(q-.63,yp-.38,.12),(q+.63,yp+.38,1.13),True)
-        box("black",(q-.65,yp-.40,1.12),(q+.65,yp+.4,1.2))
-        for h in range(5): box("silver",(q-.51,yp+.385,.34+h*.17),(q+.51,yp+.405,.38+h*.17),show=100)
-    for dy in (0,-.8): wheels(a+10.75,-30.35+dy)
-    cyl("red",(a+.7,-29,.16),(a+.7,-29,.91),.13,show=100)
-    LIGHTS_IN.append((x,-34,3.96,1.18))
+    bay_panel(x,i)
+    cabinet(a+1.4,-32,m)
+    cabinet(a+10,-37,m)
+    for k in (-1,1):
+        q=x+k*2.35
+        tile("white",q-.048,-43,q+.048,-30,.125)
+        for j in range(5):
+            yp=-32-j*1.95
+            tile("yellow",q-.34,yp,q+.34,yp+.09,.128)
+    for dy in (0,-.8): wheels(a+10.75,-30.35+dy,("yellow","red","white")[i%3])
+    # Extinguisher by the door, including the pin, pressure hose and wall bracket.
+    q=Vector((a+.68,-29,.126))
+    cyl("black",q,q+Z*.08,.14,24,show=100)
+    cyl("red",q+Z*.07,q+Z*.67,.13,24,show=100)
+    cyl("red",q+Z*.67,q+Z*.72,.13,24,r1=.069,show=100)
+    cyl("silver",q+Z*.71,q+Z*.79,.04,16,show=100)
+    cyl("ivory",q+Z*.38,q+Z*.51,.132,24,caps=False,show=100)
+    beam("black",q+Z*.77-X*.075,q+Z*.81+X*.18,.032,show=100)
+    beam("black",q+Z*.75,q+Z*.65+X*.19,.027,show=100)
+    beam("black",q+Z*.65+X*.19,q+Z*.22+X*.14,.028,show=100)
+    beam("steel",q+Z*.26-X*.15,q+Z*.26-Y*.15,.055,show=100)
     SHELTERS.append((a,-46,a+12,-27.2,5.06))
     # Hospitality suite and shaded viewing gallery.
     box("glass",(a,-45.4,5.05),(a+12,-32.22,8.48),True)
@@ -419,6 +529,36 @@ box("navy",(38,-28.3,9),(38.2,-24.86,15.9))
 for h,v in enumerate("LAP"): lettering("white",v,(37.98,-26.54,13.87-h*1.96),-Y,Z,1.27)
 
 # North grandstand. Hollow catwalk soffit, seating tiers with access aisles, cable-stayed roof.
+def seat(m,x,y,z):
+    # A shallow bucket, lumbar curve and rolled top, on a pedestal fixed to
+    # the row beam. The uprights face both the track and the aisle behind.
+    def row(depth,height,width,bow,wing,corner=0):
+        return [(x+width*u,y+depth-bow*u*u,z+height+wing*u*u-corner*abs(u)**8)
+                for u in (-1,-.73,0,.73,1)]
+    rim=row(.14,.265,.255,.045,.045,.02)
+    rear=row(.57,.232,.264,.039,.062)
+    waist=row(.62,.392,.263,.061,0)
+    top=row(.72,.716,.235,.059,0,.068)
+    U=(-1,-.73,0,.73,1)
+    def skin(a,b,base,sag,back=False):
+        norms=[(base-X*(sag*u)).normalized() for u in U]
+        for j in range(4):
+            n,t=norms[j:j+2]
+            quad(m,a[j],a[j+1],b[j+1],b[j],(n,t,t,n),200)
+            if back: quad(m,b[j],b[j+1],a[j+1],a[j],(-n,-t,-t,-n),200)
+    skin(rim,rear,Z+.09*Y,.39)
+    skin(rear,waist,-Y+.31*Z,.34,True)
+    skin(waist,top,-Y+.31*Z,.39,True)
+    # Turned front lip and top rim of the moulded plastic.
+    for j in range(4):
+        a,b=Vector(rim[j]),Vector(rim[j+1])
+        quad(m,a-Z*.028,b-Z*.028,b,a,show=80)
+        a,b=Vector(top[j]),Vector(top[j+1])
+        quad(m,a,b,b+Y*.026,a+Y*.026,show=80)
+    # Single folded steel mounting plate underneath each pan.
+    quad2("roof",(x-.10,y+.405,z+.121),(x+.10,y+.405,z+.121),
+          (x+.13,y+.44,z+.241),(x-.13,y+.44,z+.241),80)
+
 for section in range(5):
     zone("stand%d"%section)
     a=-98+section*24
@@ -428,15 +568,11 @@ for section in range(5):
         box("concrete",(a,y,-.44),(a+24,y+.92,z),True)
         if i%2==0:
             box("dark",(a,y,z-.13),(a+24,y+.05,z),show=200)
+        beam("steel",(a+1.22,y+.4,z+.098),(a+22.78,y+.4,z+.098),.13,.14,show=200)
         for j in range(33):
             x=a+1.6+j*.65
             m="ivory" if (j+i//2)%12<2 else ("turquoise" if section%2 else "navy")
-            # Seat pan, folded back and shaped side cheeks, culled as individual rows from far.
-            quad(m,(x-.28,y+.16,z+.25),(x+.28,y+.16,z+.25),(x+.28,y+.62,z+.27),(x-.28,y+.62,z+.27),show=260)
-            quad2(m,(x-.28,y+.62,z+.27),(x+.28,y+.62,z+.27),(x+.24,y+.73,z+.7),(x-.24,y+.73,z+.7),200)
-            for k in (-1,1):
-                q=x+k*.275
-                quad(m,(q,y+.16,z+.25),(q,y+.62,z+.27),(q,y+.72,z+.57),(q,y+.45,z+.3),show=80)
+            seat(m,x,y,z)
         for j in (0,22.94):
             box("concrete",(a+j,y-.38,z-.48),(a+j+1.06,y,z-.24),True)
             tile("yellow",a+j,y-.36,a+j+1.06,y-.29,z-.23)
@@ -478,15 +614,15 @@ for i in range(8):
     lettering("orange","%02d"%[7,22,18,8,67,31,9,15][i],(66.37,13.68,h),-Y,Z,1.03)
 for i in range(10):
     x=85+9*i
-    cyl("silver",(x,14.5,-.4),(x,14.5,8),.07,8)
-    for j in range(7):
-        a,b=j/7,(j+1)/7
-        def flag(t,h): return Vector((x+t*2.7,14.5+.23*math.sin(7*t+i),h-.23*t))
+    cyl("silver",(x,14.5,-.4),(x,14.5,8),.07,18)
+    def flag(t,h): return Vector((x+t*2.7,14.5+t*(.28*math.sin(7*t+i)+.06*math.sin(13*t+h)),h-.23*t))
+    for j in range(24):
+        a,b=j/24,(j+1)/24
         quad2(("turquoise","ivory","orange","navy")[i%4],flag(a,6.1),flag(b,6.1),flag(b,7.8),flag(a,7.8))
 for i,(x,y) in enumerate([(-212,15),(-145,15),(35,15),(190,15),(-192,-29),(-120,-29),(88,-29),(152,-29)]):
     zone("masts%d"%i)
     box("concrete",(x-.44,y-.44,-.4),(x+.44,y+.44,.92),True)
-    cyl("silver",(x,y,.78),(x,y,15),.194,10,r1=.094)
+    cyl("silver",(x,y,.78),(x,y,15),.194,24,r1=.094)
     collide((x-.18,y-.18,.8),(x+.18,y+.18,15))
     box("steel",(x-1.74,y-.36,14.82),(x+1.74,y+.36,16.45))
     for k in range(4):
@@ -520,6 +656,9 @@ box("black",(66.4,12.3,0),(68.6,16.7,19.25))
 flush("skyline")
 with (DEST/"circuit.col").open("w") as f:
     col_lines(f)
+    # Broad daylight through the open shutters, aimed into the garages.
+    for q,h,d in daylight:
+        f.write("lightin %.3f %.3f %.3f 1.25 spot 0 -0.5 1 43 78 sky\n"%(q,h,d))
     f.write("pad -165 23 178 67 0.052 0.052\n")
     f.write("pad -165 20.4 178 23 -0.035 0.052\n")
     f.write("nograss -245 -38 245 68\n")
