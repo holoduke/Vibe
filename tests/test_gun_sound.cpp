@@ -3,6 +3,7 @@
 // echoes, and that a burst going past gives few pass-bys.
 #include "engine/gun_sound.h"
 #include "engine/gunfire_synth.h"
+#include "engine/reactions.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -15,6 +16,68 @@
 namespace gs = vibe::gun_sound;
 namespace syn = vibe::gunfire_synth;
 using Catch::Approx;
+
+namespace rx = vibe::reactions;
+
+TEST_CASE("all fifty vocal takes match the person's voice and cue", "[reactions]") {
+    rx::Bank bank;
+    std::array<bool,50> found{};
+    for (bool female : {false,true}) {
+        for (uint32_t id = 1; id < 100; ++id) {
+            const int voice = rx::performer(id, female);
+            REQUIRE((voice >= 5) == female);
+            for (int k = 0; k < rx::takes; ++k) {
+                const auto take = bank.pick(id,female,rx::Cue(k),2.f);
+                REQUIRE(take.index == voice*rx::takes+k);
+                REQUIRE(take.index < int(found.size()));
+                found[take.index] = true;
+            }
+        }
+    }
+    for (bool used : found) CHECK(used);
+}
+
+TEST_CASE("a wound has one voice, time to breathe, and a different second take", "[reactions]") {
+    rx::Bank bank;
+    const auto cry = bank.pick(17,true,rx::Cue::Cry,4.f);
+    const auto distant = bank.pick(17,true,rx::Cue::Cry,90.f);
+    REQUIRE(cry.index >= 0);
+    CHECK(distant.index == cry.index);
+    CHECK(distant.gain < cry.gain);
+    CHECK(distant.cutoff < cry.cutoff);
+    CHECK(distant.delay > cry.delay);
+    CHECK(bank.pick(17,true,rx::Cue::Groan,90.f).index == -1);
+    bank.started(17,cry,1.3f);
+    bank.tick(1.35f);
+    CHECK(bank.pick(17,true,rx::Cue::Alarm,4.f).index == -1);
+    bank.tick(.5f);
+    const auto again = bank.pick(17,true,rx::Cue::Cry,4.f);
+    REQUIRE(again.index >= 0);
+    CHECK(again.index != cry.index);
+    CHECK(again.index/rx::takes == cry.index/rx::takes);
+    CHECK(again.rate == cry.rate);
+}
+
+TEST_CASE("a frightened crowd leaves room for injury and the local player", "[reactions]") {
+    rx::Bank bank;
+    int count = 0;
+    for (unsigned id = 1; id < 100; ++id) {
+        const auto alarm = bank.pick(id,true,rx::Cue::Alarm,12.f);
+        if (alarm.index < 0) continue;
+        bank.started(id,alarm,.9f);
+        ++count;
+    }
+    CHECK(count == 2);
+    const auto grunt = bank.pick(110,false,rx::Cue::Grunt,5.f);
+    REQUIRE(grunt.index >= 0);
+    bank.started(110,grunt,.5f);
+    CHECK(bank.pick(175,false,rx::Cue::Cry,5.f).index == -1);
+    CHECK(bank.pick(rx::player,false,rx::Cue::Wince,0.f).index >= 0);
+    CHECK(bank.player_loss(100) == 0);
+    CHECK(bank.player_loss(93) == 7);
+    CHECK(bank.player_loss(0) == 0);
+    CHECK(bank.player_loss(100) == 0);
+}
 
 static float power(const gs::Mix& m) { float p = 0.0f; for (float g : m.g) p += g * g; return p; }
 static int loudest(const gs::Mix& m) { int k = 0; for (int i = 1; i < gs::kLayers; ++i) if (m.g[i] > m.g[k]) k = i; return k; }

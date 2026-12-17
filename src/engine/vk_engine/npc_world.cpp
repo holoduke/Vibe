@@ -55,9 +55,8 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/vk_engine/state/car_damage.h"     // (THE CROWD: a crash heard - CarDamageState::crash_seq)
 #include "engine/audio.h"
 #include "engine/world_sound.h"
-#include "engine/glass_synth.h"
+#include "engine/vk_engine/people/npc_reaction.h"
 #include "engine/loop_time.h"
-#include "engine/scream_synth.h"
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
 #include "npc/npc.h"
@@ -1638,10 +1637,14 @@ void VulkanEngine::npc_tick(float dt) {
         auto& wound = npc_injury_[i];
         if (wound.hits) {
             const auto& person = npc_views_[i];
+            const float previous_quiet = wound.quiet;
             wound.tick(dt);
             if (person.kind == npc::Kind::Person) {
                 if (!wound.person(person.id,person.look)) wound = {};
                 const bool on_foot = wound.hits && !person.hidden && person.pose != npc::Pose::Sit;
+                if (on_foot && wound.hits && previous_quiet > 15.f && wound.quiet <= 15.f)
+                    npc_reaction(world_sound_.get(),person,reactions::Cue::Groan,
+                                 person.pos+glm::vec3(0,glm::mix(1.48f,.4f,wound.prone()),0));
                 if (on_foot) wound.travel(person.pos.x,person.pos.z,dt);
                 else wound.tracking = false;
                 npc_->injury_pace(int(i),on_foot ? wound.gait.pace() : 0.f);
@@ -4591,9 +4594,8 @@ namespace vibe {
 
 // THE CROWD (npc/crowd.h; npc.cpp "THE CROWD") as heard, logged and tested here.
 //   SCREAMS   where somebody starts to run (every machine: from the moods in the views - a replica too),
-//             three in five of them, at most two a second and three at once, within 160 m: a woman one of
-//             two screams, a man a shout (engine/scream_synth.h, written to assets/sounds/scream_<n>.wav
-//             the first time).
+//             three in five of them, at most two a second and three at once. The same
+//             performer voices alarm and pain. Wounds take priority over crowd noise.
 //   VIBE_LOG_CROWD=1          the crowd's events (threats heard, moods changed, the curious sent) and, every
 //                             60 frames, how many are calm, alert, fleeing, hiding, gathering.
 //   VIBE_CROWD_CAM=station|stop[,<metres>[,<height>]]   the eye is put that far from the station's forecourt
@@ -4604,7 +4606,6 @@ namespace vibe {
 void VulkanEngine::npc_crowd_show(float dt) {
     if (!npc_) return;
     static std::vector<uint8_t> was;
-    static int scream_state = 0;                   // 0 not tried, 1 ready, -1 none
     static float budget = 3.0f;
     budget = std::min(3.0f, budget + dt * 2.0f);
     const bool fresh = was.size() != npc_views_.size();
@@ -4617,24 +4618,8 @@ void VulkanEngine::npc_crowd_show(float dt) {
         was[i] = m;
         if (fresh || now != npc::Mood::Flee || before == npc::Mood::Flee || before == npc::Mood::Hide) continue;
         const uint32_t h = (uint32_t(v.id) * 2654435761u) >> 16;
-        if (h % 5u >= 3u || budget < 1.0f || !audio_ || !world_sound_ || glm::distance(v.pos, ear) > 160.0f) continue;
-        if (scream_state == 0) {
-            scream_state = 1;
-            for (int k = 0; k < 3; ++k) {
-                char path[64]; std::snprintf(path, sizeof(path), "assets/sounds/scream_%d.wav", k + 1);
-                std::error_code ec;
-                bool there = std::filesystem::exists(path, ec);
-                if (!there) {
-                    there = glass_synth::write_wav(path, scream_synth::make(k));
-                    log::infof("[crowd] sound %s: %s (engine/scream_synth.h)", path, there ? "made now" : "could not be written");
-                }
-                if (there) audio_->load_clip(ClipID(int(ClipID::Scream1) + k), path); else scream_state = -1;
-            }
-        }
-        if (scream_state < 0) continue;
-        const bool female = people_look(((uint32_t(v.id)) << 8 | uint32_t(v.look)) + 1u, uint8_t(npc::dress_of(v.look))).female;
-        const int variant = female ? int((h >> 3) % 2u) : 2;
-        world_sound_->play_at(ClipID(int(ClipID::Scream1) + variant), v.pos + glm::vec3(0.0f, 1.6f, 0.0f), female ? 0.9f : 0.8f, 0.12f, 0.15f);
+        if (h % 5u >= 3u || budget < 1.0f || !audio_ || !world_sound_ || glm::distance(v.pos, ear) > 110.0f) continue;
+        if (!npc_reaction(world_sound_.get(),v,reactions::Cue::Alarm,v.pos+glm::vec3(0,1.58f,0))) continue;
         budget -= 1.0f;
     }
     // VIBE_LOG_CROWD

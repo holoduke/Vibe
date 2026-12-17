@@ -66,11 +66,19 @@ the pavilion's, the airfield's and the quarry's people, bus riders, hikers) - no
   the ring is 2.2 m wider and leaves 60 degrees each side of their way clear, nobody kneels. Body gone or 2.5 - 5
   minutes stood: back to their day. A new shot scatters them.
 - **Network**: `View::mood` (Mood in 3 bits + manner in 3), NPC wire format 8 (31 bytes a view), protocol 23.
-  Screams (`engine/scream_synth.h`, `assets/sounds/scream_1..3.wav` written on first use) are played on every
-  machine where a view turns to Flee (3 in 5, budgeted).
+  Each client can play an alarm on the transition to Flee. Three in five people are eligible within 110 m.
 - **Hooks**: `VIBE_LOG_CROWD=1` (events + counts every 60 frames), `VIBE_CROWD_CAM=station|stop[,m[,h]]` (eye
   held at the forecourt / busiest bus stop), `VIBE_TEST_FIRE=<frame>` (a shot from there),
   `VIBE_TEST_CROWD_KILL=<frame>` (the nearest person shot dead), `VIBE_NPC_FAST=<n>` to reach the gathering.
+
+## Injury and alarm voices
+
+The [recording list](reaction-voices.tsv) gives the voice, cue, prompt and generation job for each of the 50 edited takes. The game preloads `assets/sounds/reactions/00.wav` through `49.wav` as 32 kHz mono PCM. Each voice has five takes in the order defined by `engine/reactions.h`.
+
+- `people/npc_reaction.h` uses the appearance key of the rendered person or driver to keep the same voice across events. A first low hit gets a wince. A higher or repeated hit gets a cry. A nonfatal car strike draws a grunt and a glancing bump a wince.
+- A wounded person on foot can groan once three seconds after the last hit. Someone who starts fleeing can call out in alarm. These cues leave room for an impact. An actor waits for their last recording to end before speaking again.
+- `WorldSound::react` places the sound at head height, with propagation delay, obstruction and distance filtering. Nonfatal damage to the local player plays a quieter, centred reaction outside the crowd budget. Respawning is silent.
+- To check timing, use `VIBE_LOG_WORLD_SOUND=1 VIBE_NPC_CAM=w-walk,3,155,1.3 VIBE_TEST_NPC_INJURY=235,380,0.52`. The `[reaction]` lines give the person, take, duration and distance. Unit tests use the `[reactions]` tag.
 
 ## People: the plate at the neck, flickering skin, lying down (2026-12-06, night)
 

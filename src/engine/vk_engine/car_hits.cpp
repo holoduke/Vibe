@@ -45,6 +45,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/audio.h"
+#include "engine/vk_engine/people/npc_reaction.h"
 #include "engine/log.h"
 #include "npc/car_kinds.h"
 #include "npc/hit_physics.h"
@@ -107,6 +108,7 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
     const glm::vec3 dir = flat_dir(car_vel, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)));
     const hit::CarBlow blow = hit::car_blow(closing, car_mass);
     const bool dead = hit::car_kills(closing, uint32_t(v.id));
+    if (!dead) npc_reaction(world_sound_.get(),v,reactions::Cue::Grunt,v.pos+glm::vec3(0,1.4f,0));
     const glm::vec3 at = v.pos - dir * 0.2f + glm::vec3(0.0f, std::min(edge, 1.2f) * 0.75f, 0.0f);      // (where the bumper met him)
     if (closing * 3.6f >= 25.0f) spawn_blood(at, dir, dead);
     const uint32_t id = uint32_t(v.id) + 1u;
@@ -145,6 +147,7 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
 void VulkanEngine::npc_bumped(int agent, glm::vec3 dir) {
     if (agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return;
     const npc::View& v = npc_views_[size_t(agent)];
+    npc_reaction(world_sound_.get(),v,reactions::Cue::Wince,v.pos+glm::vec3(0,1.5f,0));
     for (MpAvatar& av : npc_bodies_)
         if (av.id == uint32_t(v.id) + 1u && av.present) {
             av.hit_pos = v.pos + glm::vec3(0.0f, 0.75f, 0.0f) - dir * 0.2f; av.hit_dir = dir; av.hit_power = 0.7f; av.hit_age = 0.0f; ++av.hit_seq;

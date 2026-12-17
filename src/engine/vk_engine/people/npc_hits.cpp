@@ -7,6 +7,7 @@
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
+#include "engine/vk_engine/people/npc_reaction.h"
 #include "engine/net/net_anim.h"
 #include "engine/terrain.h"
 #include "engine/highway.h"
@@ -114,6 +115,9 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     const glm::vec3 offset = hit-v.pos;
     const float lateral = offset.x*std::cos(v.yaw) + offset.z*std::sin(v.yaw);
     if (gradual && !injury.fatal((id << 8) | v.look, uniformed, offset.y, lateral)) {
+        const auto cue = injury.hits > 1 || offset.y >= .86f ? reactions::Cue::Cry : reactions::Cue::Wince;
+        const float h = v.pose == npc::Pose::Sit ? 1.17f : glm::mix(1.54f,.4f,injury.prone());
+        npc_reaction(world_sound_.get(),v,cue,car ? hit : v.pos+glm::vec3(0,h,0));
         spawn_blood(hit, dir, false);
         for (MpAvatar& av : npc_bodies_)
             if (av.id == id && av.present && !av.die) {
