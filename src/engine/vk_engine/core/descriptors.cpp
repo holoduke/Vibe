@@ -1432,6 +1432,7 @@ void VulkanEngine::update_scene_ubo() {
         for (int i=1;i<n;++i) cache.grid.add(river[i-1],river[i],145.f,terrain_accel::WaterGrid::river);
     }
     std::memcpy(data.hydro_cells,cache.grid.mask.data(),sizeof(data.hydro_cells));
+    data.river = river_data::packed();
     data.height_origin=glm::vec4(0,0,0,rt_.terrain_water_grid ? 1.f : 0.f);
     // Independent A/B switches. The optional lamp path uses only unchanged
     // scene slots, never indices in the light tree (those reorder every frame).

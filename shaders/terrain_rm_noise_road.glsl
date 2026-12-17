@@ -72,6 +72,7 @@ const float TERRAIN_HEIGHT = 120.0;
 #define WM_NOISE(p) noise2(p)
 #define WM_CELL(i) scene.globe_cell[i].xyz
 #define WM_FRAC(i) scene.globe_frac[i].xyz
+#define WM_RIVER scene.river
 #include "world_map.glsl"
 #include "water_course.glsl"     // the stream: water above the sea, its channel (wc_stream_carve in rm_world_h)
 #ifndef RM_WATER_LEVEL

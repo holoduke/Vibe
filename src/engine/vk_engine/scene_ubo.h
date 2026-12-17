@@ -8,6 +8,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include "engine/river_table.h"
 
 
 namespace vibe {
@@ -394,6 +395,7 @@ struct SceneUBO {
     glm::uvec4 rain_cells[144];  // packed pairs of half floats, bed height and water / 10 mm
     glm::vec4  tree_shadow_right, tree_shadow_up, tree_shadow_sun;
     glm::uvec4 tree_shadow_map;
+    river_data::Table river;
     glm::vec4  layout_end;       // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 

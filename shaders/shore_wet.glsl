@@ -82,18 +82,36 @@ float sw_swash(vec2 xz, float t) {
     }
     return (0.12 + 0.48 * clamp(scene.water_wind.z / 20.0, 0.0, 1.0)) * lvl;
 }
-// The ground's wet band at p: the waterline is the higher of the authored top (the water level, or
-// the stream's surface) and the solver's surface less 0.1 W; at the sea the swash's height, never
-// below a dry line under the high water (0.55 of the swash's reach): below it the sand stays wet.
-// line: the waterline used (m), swash_edge: 0..1 at the swash's moving edge (its foam line).
-float sw_terrain_band(vec3 p, out float line, out float swash_edge, out float wash_film) {
+// All terrain consumers sample at the final hit (including the road correction).
+// Share the course projection, but keep the gravel margin wider than the water.
+struct SwBank {
+    float level;
+    float stream;
+    float gravel;
+    float slope;
+};
+SwBank sw_bank(vec3 p, bool strip, bool wet) {
+    SwBank b = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
+    if (scene.water_params.x < 0.5) return b;
+    if (SW_ON(8192) && p.y < b.level + 2.5) b.level = wl_at(p.xz);
+    if (!(strip || wet) || scene.stream_info.x < 1.5 || (hydro_mask(p.xz) & 1u) == 0u) return b;
+    WcAt a = wc_stream_at(p.xz);
+    if (a.on) {
+        float over = a.dist - wc_wet_reach(a);
+        float st = a.surf - max(over, 0.0);
+        if (over < 1.5) b.stream = st;
+        if (over < 6.0) b.gravel = st;
+        b.slope = a.sslope + (a.drop > 0.05 ? 0.35 : 0.0);
+    }
+    return b;
+}
+
+// The wet band uses the higher of the authored top and the solver's surface
+// less 0.1 W. At the sea, also include the swash and the dry line.
+float sw_terrain_band(vec3 p, SwBank bank, out float line, out float swash_edge, out float wash_film) {
     line = -1e9; swash_edge = 0.0; wash_film = 0.0;
     if (!SW_ON(1) || scene.water_params.x < 0.5) return 0.0;
-    float wl = scene.water_params.y;
-#ifdef VIBE_WATER_LEVEL_GLSL
-    if (SW_ON(8192) && p.y < wl + 2.5) wl = wl_at(p.xz);      // (the sea under the datum, the river falling: water_level.glsl)
-#endif
-    float st = wc_stream_surface(p.xz);
+    float wl = bank.level, st = bank.stream;
     float top = max(wl, st);
     if (p.y > top + 1.5) return 0.0;
     float W = st > wl ? scene.water_wet.w : scene.water_wet.z;
@@ -137,9 +155,5 @@ float sw_terrain_band(vec3 p, out float line, out float swash_edge, out float wa
         }
     }
     return sw_band(p.y, line, W, p.xz);
-}
-float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
-    float unused;
-    return sw_terrain_band(p, line, swash_edge, unused);
 }
 #endif

@@ -4,6 +4,7 @@
 // feeds binding 3 lives in vk_engine/bloom.cpp.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/river_table.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/bloom.h"
@@ -303,7 +304,10 @@ void VulkanEngine::init_exposure() {
     {
         VkBufferCreateInfo bci{};
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bci.size = 544;   // + vec4 planet ... + the globe's frame and lattice (compose.frag), written every frame
+        // The planet shader has its own descriptors. Its immutable course
+        // follows the frame and lattice refreshed in frame.cpp.
+        const auto& river = river_data::packed();
+        bci.size = river_data::compose_offset + sizeof(river);
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -311,6 +315,15 @@ void VulkanEngine::init_exposure() {
                  "exposure buffer");
         vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
             vkCmdFillBuffer(cb, exposure_buf_, 0, 112, 0u);   // valid = 0 -> first frame snaps
+            vkCmdUpdateBuffer(cb, exposure_buf_, river_data::compose_offset, sizeof(river), &river);
+            VkMemoryBarrier2 ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,
+                VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            dep.memoryBarrierCount = 1;
+            dep.pMemoryBarriers = &ready;
+            vkCmdPipelineBarrier2(cb, &dep);
         });
     }
     {

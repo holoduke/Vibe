@@ -60,6 +60,8 @@
     vec2  lo_sh = vec2(0.0);
     float peb0_h = -1.0, rm_road_vis = 1.0, sand_cov = 0.0, hw_pave = 0.0, hw_gloss = 0.0;
     bool  rm_baked = false;
+    SwBank rm_bank = SwBank(scene.water_params.y, -1e9, -1e9, 0.0);
+    float sw_line = -1e9, sw_swash_edge = 0.0, wash_film = 0.0, sw_w = -1.0;
 #if !defined(VIBE_WATER) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY) && !defined(VIBE_LITE)
     if (g_bake_t0 > 0.0 && g_patch_steep <= 0.0) rm_baked = rm_bake_fetch(pos, t, nor, mate, hw_pave, hw_gloss, sand_cov);     // (not on a face the patch mesh cannot follow: the bake is top-down - rm_patch_hit)
     // (a baked pixel takes the low-resolution pass's sun shadows too, as the per-pixel path does below:
@@ -775,12 +777,16 @@
     float beach_w = 0.0, beach_rip = 0.5;
     // (2026-12-01: and the white sandstone country's sand - sandstone_region.glsl - has the same ripples)
     float rm_sandw = (t < 24.0 && !water_only && nor.y > 0.5 && g_snow < 0.3) ? max(sand_ground(pos.xz), beach_sand(pos.xz)) : 0.0;      // (and the bay below Shoreside: beach_place.glsl)
-    // The water's level here (water_level.glsl: the open sea 1 m under the datum, the river falling
-    // to it down its course) - only near the datum, where it can matter.
-    float rm_wl_here = scene.water_params.y;
-#ifdef VIBE_WATER_LEVEL_GLSL
-    if (SW_ON(8192) && scene.water_params.x > 0.5 && pos.y < scene.water_params.y + 2.5) rm_wl_here = wl_at(pos.xz);
+    bool rm_strip = false;
+#if !defined(VIBE_LITE) && !defined(VIBE_WATER) && !defined(VIBE_MARCH_ONLY) && !defined(RM_NO_BANK_STRIP)
+    rm_strip = SW_ON(512) && wb_on() && scene.water_params.x > 0.5 && rm_road.x + rm_road.y < 0.5 && t < 400.0;
 #endif
+    bool rm_wet = SW_ON(1);
+#ifdef VIBE_BAKE
+    rm_wet = rm_wet && SW_ON(64) && g_snow > 0.01;
+#endif
+    rm_bank = sw_bank(pos, rm_strip, rm_wet);
+    float rm_wl_here = rm_bank.level;
     // Use the local tide for both the material and the depth of a step.
     float beach_up = scene.water_params.x > 0.5 ? pos.y - rm_wl_here : 1e3;
     float dry_beach = smoothstep(.30, .95, beach_up);
@@ -910,7 +916,10 @@
         // (no snow lies in the wet band: snow x (1 - w'), the reference's rule - g_snow itself, so
         //  the material's snow colour, getMaterial, follows)
 #ifndef VIBE_SUMMER
-        if (SW_ON(64) && g_snow > 0.01) { float swl, swe; g_snow *= 1.0 - sw_terrain_band(pos, swl, swe); }
+        if (SW_ON(64) && g_snow > 0.01) {
+            sw_w = sw_terrain_band(pos, rm_bank, sw_line, sw_swash_edge, wash_film);
+            g_snow *= 1.0 - sw_w;
+        }
 #endif
         float sn = g_snow;
         if (sn > 0.01 && !(scene.water_params.x > 0.5 && pos.y < scene.water_params.y)) {

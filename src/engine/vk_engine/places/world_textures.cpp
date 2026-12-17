@@ -3,6 +3,7 @@
 // the kWorldTexSpec table) and the photogrammetry PBR splat overrides.
 // Split out of the old monolithic world.cpp (maintainability pass).
 
+#include "engine/forest_canopy.h"
 #include "engine/startup_cache.h"
 #include "engine/startup_jobs.h"
 #include "engine/vk_engine/internal.h"
@@ -856,6 +857,7 @@ template <class Arch> LeafPrep leaf_prep_make(const Arch* arch) {
     if (arch && !arch->empty()) {
         const auto t0 = std::chrono::steady_clock::now();
         r.ia = bake_veg_impostors(*arch, r.wide.empty() ? nullptr : r.wide.data(), r.w, r.h);
+        canopy::prepare_for_filtering(r.ia.w, r.ia.h, r.ia.color, r.ia.normal);
         r.bake_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
     return r;

@@ -140,8 +140,8 @@ layout(set = 0, binding = 35) uniform sampler2D u_shade_lo;
 // The surface's hit, handed from the hit pass (VIBE_HIT) to the ground pass (VIBE_GROUND) and the
 // water pass (VIBE_WATER_PASS) - binding 64, RGBA32F, written for every pixel by the hit pass;
 // vk_engine/terrain_water_pass.cpp. y = 0: no surface (sky, or an object in front); y = 3: the
-// ground, x = its distance; y = 1 (lake, river, sea) or 2 (the stream): the water, x = the distance
-// to its surface, z = the swell's scale there (wt_sw_k), w = the distance to the coast (wt_shore_d).
+// ground, x = its distance. The water pass consumes the other positive kinds.
+#include "water_hit.glsl"
 layout(set = 0, binding = 64, rgba32f) uniform image2D u_water_hit;
 #endif
 #ifdef VIBE_HIT
@@ -864,25 +864,9 @@ void main() {
     bool water_on = scene.water_params.x > 0.5;
     float water_y = scene.water_params.y;
 #ifndef VIBE_WATER
+#if !defined(VIBE_WATER_PASS) && !defined(VIBE_GROUND)
     float t_water_plane = -1.0;
-    if (water_on && abs(rd.y) > 1e-4) {
-        // (the level is not one number: the open sea stands 1 m under the datum and the river falls
-        //  to it down its course - water_level.glsl. From the level at the eye, three steps of the
-        //  fixed point t = (level(P(t)) - y) / rd.y: the level changes by a metre over kilometres)
-        float wy0 = water_y;
-        if (SW_ON(8192)) {
-            float lv = wl_at(ro.xz);
-            for (int i = 0; i < 5; ++i) {      // (5: the rapids' face and jump - water_level.glsl wl_jump - converge slower than the gentle fall)
-                float tw = (lv - ro.y) / rd.y;
-                if (tw <= 0.0) break;
-                lv = wl_at(ro.xz + rd.xz * min(tw, 3.0e4));
-            }
-            water_y = lv;
-        }
-        float tw = (water_y - ro.y) / rd.y;
-        if (tw > 0.0) t_water_plane = tw;
-        else water_y = wy0;
-    }
+    if (water_on) t_water_plane = wl_plane(ro, rd, water_y);
     // From high up (flying out): the water plane is the local lake, not an ocean to
     // the horizon - beyond the landscape the planet itself is drawn (compose.frag).
     // (No further than the terrain march reaches: past that there is no shore to bound it,
@@ -891,6 +875,7 @@ void main() {
     // range by 1200 m. It used to drop to that range the moment the camera passed 220 m - all
     // the sea between 23 km and the horizon turned into the far field's colour in one frame.)
     if (ro.y > 220.0 && t_water_plane > rm_far_limit(ro.y) * mix(3.0, 1.0, smoothstep(220.0, 1200.0, ro.y))) t_water_plane = -1.0;
+#endif
 #else /* VIBE_WATER */
     // Distance to the water plane is just |vWPos - camera|. Replaces the
     // analytic ray-vs-plane intersection (which was algebraically equal

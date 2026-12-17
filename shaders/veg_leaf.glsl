@@ -172,9 +172,7 @@ vec4 veg_card_sample(sampler2D atlas, vec3 card, vec2 dx, vec2 dy) {
 // direction to the camera, and they are blended - only in the middle fifth between two views,
 // so most of the time one view is shown sharp. Their depths move the point off the plane: the
 // card gets a real depth (it cuts into the ground and other trees as the tree would).
-const float kImpN = 8.0;
-const float kImpTile = 96.0;
-const float kImpCols = 6.0;
+#include "tree_atlas.glsl"
 
 vec2 veg_imp_enc(vec3 n) {                    // direction (y up, y >= 0) -> -1..1 square
     n.y = max(n.y, 0.0);
@@ -230,7 +228,10 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     vec3  w  = vec3(min(1.0 - fs.x, 1.0 - fs.y), abs(fs.x - fs.y), min(fs.x, fs.y));
     vec2  fc[3] = vec2[3](ij, ij + (fs.x > fs.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)), ij + 1.0);
 
-    vec2  asz = vec2(textureSize(colT, 0));
+    vec2 resident = vec2(textureSize(colT, 0));
+    vec2 asz = tree_atlas_size(resident);
+    float colBase = tree_first_mip(resident.x);
+    float auxBase = tree_first_mip(float(textureSize(auxT, 0).x));
     float blk = floor(info.x + 0.5);
     vec2  org = vec2(mod(blk, kImpCols), floor(blk / kImpCols)) * kImpN;       // the block's first tile
     // (the mip by hand: the uv jumps between views. Never past 4 - a tile is 6 texels there, and
@@ -252,7 +253,9 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     // (keeps the taps inside the tile. Past mip 2 half a texel of the coarser mip in use is enough -
     //  a tile is 96 = 3 x 32 texels, so the mips up to 5 never mix two tiles - and a wider margin
     //  cut the top and the foot off a small far tree and smeared its edge: a pillar.)
-    float m   = (lod <= 2.0 ? 0.5 + exp2(lod) : mix(4.5, 8.0, smoothstep(2.75, 3.0, lod))) / kImpTile;
+    // A depth-only invocation must use the same safe footprint as colour.
+    float footprint = max(lod, max(colBase, auxBase));
+    float m = (footprint <= 2.0 ? 0.5 + exp2(footprint) : mix(4.5, 8.0, smoothstep(2.75, 3.0, footprint))) / kImpTile;
     float al = 0.0, lf = 0.0;
     vec3  off = vec3(0.0), nn = vec3(0.0);
     for (int k = 0; k < 3; ++k) {
@@ -262,14 +265,14 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
         vec2 uv = vec2(dot(rt, p), -dot(up, p)) / (2.0 * R) + 0.5;
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
         vec2 auv = (org + fc[k] + clamp(uv, m, 1.0 - m)) * kImpTile / asz;
-        vec4 tc = textureLod(colT, auv, lod);
+        vec4 tc = textureLod(colT, auv, max(lod - colBase, 0.0));
         float wa = w[k] * tc.a;
         al  += wa;
         if (!need_surface || wa == 0.0) continue;
         // Outside a view transition the sole sample decides the cut.
         // Skip the auxiliary atlas entirely for empty silhouette pixels.
         if (w[k] == 1.0 && wa < cut) return false;
-        vec4 ta = textureLod(auxT, auv, lod);
+        vec4 ta = textureLod(auxT, auv, max(lod - auxBase, 0.0));
         col += wa * tc.rgb;
         off += wa * (ta.b - 0.5) * 2.0 * R * f;
         nn  += wa * veg_oct_dec(ta.rg);

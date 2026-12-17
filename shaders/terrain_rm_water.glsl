@@ -472,7 +472,6 @@ float wt_caustic(vec2 uv, float t) {
 // The river's course at xz (world_map.glsl wm_river's polyline and its bend): xy = the way it
 // flows (unit, toward the sea), z = the distance from the centre line (m), w = the channel's
 // half width there. z < 0: not by the river (home chart only).
-const float kRivCum[26] = float[26](0.0, 41.6, 85.9, 144.0, 206.1, 270.6, 339.6, 401.3, 503.5, 617.4, 733.9, 847.1, 941.3, 1056.7, 1158.5, 1272.8, 1370.5, 1466.5, 1572.9, 1668.9, 1791.4, 1907.9, 2009.1, 2146.5, 2299.0, 2497.0);   // (metres down the course to each point of wm_riv)
 // `along`: metres down the course from the spring by the castle (the nearest reach's).
 // `frame`: metres down the course and across it, in the bent coordinate the channel is cut along. Both are blended from the
 // nearest reaches with the same weights as the direction, so they are smooth across a bend
@@ -484,32 +483,11 @@ const float kRivCum[26] = float[26](0.0, 41.6, 85.9, 144.0, 206.1, 270.6, 339.6,
 vec4 wt_river(vec2 wp, out float along, out vec2 frame) {
     along = 0.0; frame = vec2(0.0);
     if (rm_far_chart() || wp.x < -85.0 || wp.x > 2095.0 || wp.y < -110.0 || wp.y > 780.0) return vec4(0.0, 0.0, -1.0, 0.0);
-    vec2 q = wp + 12.0 * vec2(sin(wp.y * 0.043 + 1.3), sin(wp.x * 0.037 + 0.4)) + 5.0 * vec2(sin(wp.y * 0.113), sin(wp.x * 0.097 + 2.0));
-    float pool = 1.0 - smoothstep(22.0, 55.0, distance(wp, vec2(43.4, 297.4)));
-    q -= pool * 6.0 * vec2(0.719, 0.695);
-    float d2 = 1e12;
-    vec2 tan_ = vec2(1e-4, 0.0);
-    float fw = 1e-9, fal = 0.0, flat_ = 0.0;
-    for (int c = 0; c < 5; ++c) {
-        vec4 b = wm_riv_box[c];
-        if (q.x < b.x || q.y < b.y || q.x > b.z || q.y > b.w) continue;
-        for (int i = c * 5; i < c * 5 + 5; ++i) {
-            vec2 a = wm_riv[i], ab = wm_riv[i + 1] - a;
-            vec2 dv = q - (a + ab * clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0));
-            float e2 = dot(dv, dv);
-            if (e2 < d2) along = kRivCum[i] + clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0) * length(ab);
-            d2 = min(d2, e2);
-            float wq = 1.0 / (1.0 + e2 * (1.0 / 400.0));          // (the nearest reaches, weighted: no seam where two meet at a bend)
-            tan_ += normalize(ab) * (wq * wq);
-            float w4 = wq * wq * wq * wq;      // (the frame: sharper, so far reaches do not pull it)
-            fw += w4;
-            fal += w4 * (kRivCum[i] + clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0) * length(ab));
-            vec2 abn = normalize(ab);
-            flat_ += w4 * (abn.x * (q - a).y - abn.y * (q - a).x);
-        }
-    }
-    frame = vec2(fal, flat_) / fw;
-    if (d2 > 60.0 * 60.0) return vec4(0.0, 0.0, -1.0, 0.0);
+    RiverChannel river = river_channel(wp, true);
+    if (river.d2 > 60.0 * 60.0) return vec4(0.0, 0.0, -1.0, 0.0);
+    along = river.along;
+    frame = vec2(river.longitudinal, river.lateral) / river.weight;
+    vec2 tan_ = river.tangent;
     // The channel is cut along the BENT coordinate q: its way in the world is the polyline's
     // way taken back through the bend (q = wp + wander: the inverse of its Jacobian - the
     // wander turns the channel by up to 45 degrees from its polyline).
@@ -518,7 +496,7 @@ vec4 wt_river(vec2 wp, out float along, out vec2 frame) {
     vec2 tq = normalize(tan_);
     tan_ = vec2(tq.x - ja * tq.y, tq.y - jb * tq.x) * sign(1.0 - ja * jb);
     tan_ = dot(tan_, tan_) > 1e-12 ? normalize(tan_) : tq;       // (a singular bend: no NaN - water_fx.cpp river_at, the same)
-    return vec4(tan_, sqrt(d2), 7.0 + 9.0 * smoothstep(1450.0, 1900.0, wp.x) + 4.0 * pool);
+    return vec4(tan_, sqrt(river.d2), 7.0 + 9.0 * smoothstep(1450.0, 1900.0, wp.x) + 4.0 * river.pool);
 }
 
 // The river's water along its course (the reference game paints it per vertex; here a table by

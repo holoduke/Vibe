@@ -83,7 +83,7 @@
             }
         }
         float wt_seak  = wt_sea_k(wpos.xz);
-        float wt_surfk = wt_seak * wt_surf_k(wpos.xz);      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
+        float wt_surfk = wt_seak > 0.0 ? wt_seak * wt_surf_k(wpos.xz) : 0.0;      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
         float wt_bed_y = water_only ? meshHeight(wpos.xz) :
                          terrain_bed_lod(wpos.xz, t_water, su_on() && !wt_in_stream && wt_surfk > 0.01);
         float wt_depth = max(0.0, water_y - wt_bed_y);
@@ -342,9 +342,10 @@
             // little way up the stream's last reach.
             float wo = 0.0, speed_o = 0.0;
             vec2  dir_o = vec2(0.0), frame_o = vec2(0.0);
-            int wt_mouth = scene.stream_info.x > 1.5 ? (wt_in_stream ? wt_st.rng.y : wc_near_mouth(wpos.xz, 90.0)) : -1;      // (the mouth of the course this is on, or the nearest)
-            if (rv.z >= 0.0 && wt_mouth >= 0 &&
-                distance(wpos.xz, scene.stream_pts[wt_mouth].xy) < 90.0) {
+            int wt_mouth = -1;
+            if (rv.z >= 0.0 && scene.stream_info.x > 1.5)
+                wt_mouth = wt_in_stream ? wt_st.rng.y : wc_near_mouth(wpos.xz, 90.0);
+            if (wt_mouth >= 0 && distance(wpos.xz, scene.stream_pts[wt_mouth].xy) < 90.0) {
                 wt_sk = wt_stream_share(wpos.xz, rv.xy, wt_in_stream, scene.stream_pts[wt_mouth].xy);
                 wo = wt_in_stream ? 1.0 - wt_sk : wt_sk;
                 if (wo > 0.002) {
@@ -904,7 +905,7 @@
                             // the surface's real slope (the level's gradient, two taps): the face leans down
                             // the course, the jump's hump and the standing waves stand up out of it
                             const float le = 0.25;
-                            float l0 = wl_off(wpos.xz);
+                            float l0 = wl_blend(wt_seak, wl_s, wl_d);
                             vec2 lg = vec2(wl_off(wpos.xz + vec2(le, 0.0)) - l0, wl_off(wpos.xz + vec2(0.0, le)) - l0) / le;
                             lg *= riv_k / max(1.0, length(lg) / 0.6);
                             wnor = normalize(vec3(wnor.x - lg.x, wnor.y, wnor.z - lg.y));

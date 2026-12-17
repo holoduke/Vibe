@@ -25,9 +25,10 @@
     // top; the albedo darkened as a * saturate(0.5 - 0.5 luma), the gloss in the rain block below
     // (a mirror at the line). Here - after the baked ground texture - so the moving line is never
     // baked; before the bounce light, which takes this albedo.
-    float sw_line = -1e9, sw_swash_edge = 0.0;
-    float wash_film;
-    float sw_w = sw_terrain_band(pos, sw_line, sw_swash_edge, wash_film);
+    // A bake has no moving waterline. For live material reuse the bank
+    // sample and, when snow already tested it, the full wet band.
+    if (rm_baked && SW_ON(1)) rm_bank = sw_bank(pos, false, true);
+    if (sw_w < 0.0) sw_w = sw_terrain_band(pos, rm_bank, sw_line, sw_swash_edge, wash_film);
     if (sw_w > 0.0) mate = sw_wet_albedo(mate, sw_wet_m(sw_w));
     vec3 gi_indirect = vec3(0.0);
     // Terrain GI sample count capped (was scene.rt_flags2.x directly).

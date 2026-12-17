@@ -450,11 +450,9 @@
     // height into the displacement's height byte. Baked with the ground (this is RM_PART 2).
     // water_wet bit 512 (VIBE_NO_BANK_STRIP=1: off).
 #if !defined(VIBE_LITE) && !defined(VIBE_WATER) && !defined(VIBE_MARCH_ONLY) && !defined(RM_NO_BANK_STRIP)      // (the bake and the ground pass alike: since the split into passes the ground build has room for it)
-    if (SW_ON(512) && wb_on() && scene.water_params.x > 0.5 && rm_road.x + rm_road.y < 0.5 && nor.y > 0.45 && t < 400.0) {
+    if (rm_strip && nor.y > 0.45) {
         float wl = rm_wl_here, bspeed;
-        float st = -1e9, st_sl = 0.0;      // (the stream's surface here, where it runs)
-        WcAt BA = wc_stream_at(pos.xz);
-        if (BA.on) { float over = BA.dist - wc_wet_reach(BA); st = over < 6.0 ? BA.surf - max(over, 0.0) : -1e9; st_sl = BA.sslope + (BA.drop > 0.05 ? 0.35 : 0.0); }
+        float st = rm_bank.gravel, st_sl = rm_bank.slope;
         if (st > wl) {
             bspeed = min(0.75 + 3.0 * st_sl, 4.5);      // (the stream: the reference's speed rule)
             wl = st;

@@ -85,13 +85,10 @@ float wm_ranges(vec2 mk) {
 // channel below the water level, banks, and valley sides that open up where the ground is high.
 // Bends: the course itself, and a slow sideways wander of the whole channel.
 // (src/engine/terrain.cpp has the same course: keep the two in step.)
-const vec2 wm_riv[26] = vec2[26](vec2(62.0, 36.0), vec2(86.0, 70.0), vec2(100.0, 112.0), vec2(96.0, 170.0), vec2(74.0, 228.0), vec2(56.0, 290.0), vec2(22.0, 350.0), vec2(48.0, 406.0), vec2(150.0, 412.0), vec2(248.0, 470.0), vec2(344.0, 536.0), vec2(410.0, 628.0), vec2(504.0, 634.0), vec2(600.0, 570.0), vec2(696.0, 536.0), vec2(792.0, 474.0), vec2(888.0, 456.0), vec2(984.0, 456.0), vec2(1080.0, 410.0), vec2(1176.0, 410.0), vec2(1272.0, 486.0), vec2(1368.0, 552.0), vec2(1464.0, 584.0), vec2(1600.0, 604.0), vec2(1752.0, 616.0), vec2(1950.0, 620.0));
-const vec4 wm_riv_box[5] = vec4[5](vec4(-69.0, -89.0, 225.0, 415.0), vec4(-103.0, 165.0, 469.0, 661.0), vec4(219.0, 349.0, 917.0, 759.0), vec4(667.0, 285.0, 1397.0, 611.0), vec4(1147.0, 361.0, 2075.0, 745.0));     // (five stretches of five reaches, with the valley's reach around them)
+#include "river_line.glsl"
 // (2026-11-27) The river's water falls 1 m from the datum to the sea down its course
 // (water_level.glsl wl_profile, water_fx.cpp river_level_profile - keep the three in step); its
-// channel is cut that much deeper with it, so the lower river keeps its depth. Metres down the
-// course to each point of wm_riv (terrain_rm_water.glsl kRivCum: the same numbers).
-const float wm_riv_cum[26] = float[26](0.0, 41.6, 85.9, 144.0, 206.1, 270.6, 339.6, 401.3, 503.5, 617.4, 733.9, 847.1, 941.3, 1056.7, 1158.5, 1272.8, 1370.5, 1466.5, 1572.9, 1668.9, 1791.4, 1907.9, 2009.1, 2146.5, 2299.0, 2497.0);
+// channel is cut that much deeper with it.
 float wm_riv_drop(float s) {
     float g = clamp((s - 350.0) / 2050.0, 0.0, 1.0);
     // (2026-11-27, second round: the bed steps down 0.31 m over 3 m at each rapid - a ledge under the
@@ -103,25 +100,13 @@ float wm_riv_drop(float s) {
 // the reasons are written there; keep in step): the curvature of the channel's world centre line
 // (1/km, every 8 m of the course), pools and riffles, the deepest line pushed to the outside of a
 // bend, cut banks there and point bars on the inside, a constant discharge (U, Dm).
-const float wm_riv_kappa[314] = float[314](
-    10.5, 13.6, 4.2, -2.9, -0.5, 22.2, 35.1, 35.7, 24.7, 4.8, -9.3, -15.8, -14.8, -5.6, 2.9, 1.9, -5.5, -14.0, -18.2, -3.8, 25.5, 36.1, 33.8, 20.5, 5.2, -5.1,
-    -10.1, -10.2, -5.7, 2.3, 9.9, 14.4, 15.2, 9.8, -9.7, -25.4, -20.3, -10.6, -0.6, 4.8, 0.4, -16.1, -33.1, -38.7, -23.9, -1.2, 15.5, 19.6, 5.5, -12.9, -26.0, -25.9,
-    -18.6, -10.1, -6.4, -14.3, -24.3, -23.9, -14.9, -2.1, 8.1, 11.8, 7.8, -1.3, -9.0, -10.0, -3.9, 7.5, 19.1, 26.8, 28.0, 21.3, 11.5, 2.1, -6.4, -13.4, -13.5, -5.7,
-    4.3, 3.3, -12.0, -20.9, -24.4, -21.6, -14.0, -3.9, 5.5, 11.5, 12.5, 9.1, 9.2, 18.0, 29.4, 37.8, 40.6, 35.7, 14.5, -23.0, -35.0, -35.1, -27.9, -15.4, 0.2, 10.2,
-    5.5, -5.0, -21.2, -17.5, -8.1, -0.2, 4.9, -0.1, -21.4, -28.9, -29.4, -27.8, -25.3, -21.5, -15.6, -4.9, 9.2, 11.1, 4.9, -2.4, -8.2, -10.2, -7.6, -1.0, 8.5, 19.5,
-    26.9, 26.3, 19.3, 6.4, -10.3, -23.1, -27.3, -20.3, 3.7, 2.7, -5.1, -12.2, -4.8, 5.7, 13.7, 19.7, 21.2, 16.9, 8.5, -1.2, -8.7, -11.4, -7.5, 1.8, 8.4, 8.3,
-    3.6, -3.5, -10.7, -15.8, -17.5, -14.9, -10.0, -4.3, 1.8, 8.1, 14.0, 17.6, 15.0, 7.6, 0.4, -1.0, 8.8, 24.1, 29.6, 27.8, 21.1, 8.4, -14.8, -21.5, -16.5, -11.4,
-    -8.1, -7.5, -8.8, -10.6, -12.4, -13.9, -11.5, 10.7, 20.2, 21.5, 17.0, 9.6, 3.0, 1.1, 6.5, 16.5, 22.7, 22.5, 15.3, -2.1, -22.5, -31.3, -28.8, -15.6, 4.8, 23.4,
-    31.2, 25.9, 11.7, -1.1, -4.8, -1.2, 6.3, 14.4, 20.4, 22.2, 19.7, 14.0, 6.0, -5.0, -0.7, 5.8, 9.7, 10.4, 7.1, 0.2, -10.8, -21.5, -21.9, -16.0, -7.2, 2.9,
-    12.0, 18.2, 17.5, 6.6, -5.8, -12.4, -13.6, -9.9, -1.3, 9.6, 17.0, 19.9, 19.8, 17.0, 11.4, -0.6, -25.3, -27.2, -19.1, -7.5, 2.3, 5.7, 0.3, -10.3, -17.4, -16.4,
-    -7.5, 5.2, 17.7, 26.9, 29.9, 19.4, -3.7, -11.0, -7.2, 1.3, 9.5, 12.5, 7.4, -6.6, -24.8, -31.6, -27.6, -16.3, 1.1, 13.6, 13.3, 5.6, -3.6, -8.2, -3.5, 10.2,
-    22.9, 28.0, 24.2, 12.0, -4.0, -17.4, -17.4, -9.7, -0.7, 5.1, 2.5, -12.3, -24.9, -27.0, -23.0, -13.1, 5.5, 22.9, 24.8, 17.3, 5.7, -3.5, -5.5, 0.4, 10.8, 20.3,
-    27.1, 27.7
-);
+float wm_curvature(int i) {
+    return WM_RIVER.curvature[i / 4][i % 4];
+}
 float wm_riv_kap(float s) {
     float f = clamp(s * 0.125, 0.0, 312.999);
     int i = int(f);
-    return mix(wm_riv_kappa[i], wm_riv_kappa[i + 1], f - float(i)) * 0.001;
+    return mix(wm_curvature(i), wm_curvature(i + 1), f - float(i)) * 0.001;
 }
 // s: metres down the course (weighted); hw: the old flat bed's half width.
 // x = W (the waterline's half width), y = Dt (the deepest line's depth), z = P (pool 1 / riffle 0), w = b (bend)
@@ -166,28 +151,8 @@ float wm_river(float h, vec2 wp, float wl) {
     if (wp.x < -85.0 || wp.x > 2095.0 || wp.y < -110.0 || wp.y > 780.0) return h;
     float bed = wl - 2.4;
     if (h <= bed - 5.0) return h;
-    vec2 q = wp + 12.0 * vec2(sin(wp.y * 0.043 + 1.3), sin(wp.x * 0.037 + 0.4)) + 5.0 * vec2(sin(wp.y * 0.113), sin(wp.x * 0.097 + 2.0));
-    // Under the stone bridge the river is a pool: its channel lies 6 m further across (along
-    // the bridge), it is 4 m wider each side, and its banks are steep - so the water stands
-    // under two of the arches instead of one, and the road's end on the near bank is not cut.
-    float pool = 1.0 - smoothstep(22.0, 55.0, distance(wp, vec2(43.4, 297.4)));
-    q -= pool * 6.0 * vec2(0.719, 0.695);
-    float d2 = 1e12;
-    float along = 0.0, side = 1.0, fw = 1e-9, fal = 0.0;
-    for (int c = 0; c < 5; ++c) {
-        vec4 b = wm_riv_box[c];
-        if (q.x < b.x || q.y < b.y || q.x > b.z || q.y > b.w) continue;
-        for (int i = c * 5; i < c * 5 + 5; ++i) {
-            vec2 a = wm_riv[i], ab = wm_riv[i + 1] - a;
-            float u = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
-            vec2 dv = q - (a + ab * u);
-            float e2 = dot(dv, dv);
-            float al = wm_riv_cum[i] + u * length(ab);
-            if (e2 < d2) { d2 = e2; along = al; side = ab.x * (q - a).y - ab.y * (q - a).x >= 0.0 ? 1.0 : -1.0; }
-            float wq = 1.0 / (1.0 + e2 * (1.0 / 400.0)), w4 = wq * wq * wq * wq;      // (as wt_river's frame)
-            fw += w4; fal += w4 * al;
-        }
-    }
+    RiverChannel river = river_channel(wp, false);
+    float d2 = river.d2, along = river.along, pool = river.pool, side = river.side;
     if (d2 > 120.0 * 120.0) return h;
     float drop = wm_riv_drop(along);
     bed -= drop;
@@ -208,7 +173,7 @@ float wm_river(float h, vec2 wp, float wl) {
     // The natural channel (wm_riv_sec): not in the stone bridge's pool nor on home's lake; the land
     // meets it in a 1.5 m rounding by the water (the 12 m one dug up to 3 m under both and drowned
     // the banks' shape), widening to the valley's 12 m further out. (terrain.cpp river: the same)
-    float sw = fal / fw;
+    float sw = river.longitudinal / river.weight;
     float kn = (1.0 - pool) * smoothstep(40.0, 90.0, sw);
     if (kn > 0.0) {
         vec4 c = wm_riv_sec(sw, hw);

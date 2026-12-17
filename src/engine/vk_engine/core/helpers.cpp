@@ -83,7 +83,7 @@ static_assert(sizeof(PushConstants) == 256, "push constant layout");
 //     → +7104 (people_cbound[12], people_caps[432]: people's capsules for the light; 2026-12-07).
 //     → +7296 (stream_course / stream_crange / stream_cdepth[8], stream_box[16] -> [64], stream_pts[128] -> [512]: several streams; 2026-12-10).
 //     +2320 (the rain sheet origin and 144 four-word rows, weather_surface.glsl).
-static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + (64 + 173 + 18 + 5 + 145 + 4) * 16, "scene ubo layout");
+static_assert(sizeof(SceneUBO) == 14256 + 33 * 16 + 64 + 128 + 16 + 64 + 384 + 256 + 1024 + 7104 + 7296 + (64 + 173 + 18 + 5 + 145 + 4 + 110) * 16, "scene ubo layout");
 static_assert(offsetof(SceneUBO, layout_end) + sizeof(glm::vec4) == sizeof(SceneUBO), "layout_end is the scene block's last member: add new members before it");      // (+ where people stand: people_info, people_blob)
 // was:      // (+ the level's ground shapes, 2026-12-01)
 // (the level's ground shapes, places::GpuStamps, were in the block until 2026-12-09: a storage buffer now - ground_shapes.cpp, binding 78)

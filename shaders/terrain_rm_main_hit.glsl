@@ -27,7 +27,7 @@
     if (wrec.y < 2.5) discard;                       // (sky, an object in front, or water: not the ground's)
 #endif
 #else
-    if (wrec.y < 0.5 || wrec.y > 2.5) discard;       // (not water)
+    if (!water_has_hit(wrec.y)) discard;
 #endif
     bool  air = !water_only && ro.y > terrainMaxHeight() + 60.0;
     bool  patch_mode = pc.tex_params.x < 0.0 && !water_only && (!air || scene.height_origin.z>1500.);
@@ -59,11 +59,16 @@
 #else
     float t = -1.0;                                  // (the ground behind: not used by the water's shading)
     float t_water = wrec.x;
-    float wt_stream_y = wrec.y > 1.5 ? wrec.z : -1e9;      // (the stream's surface as the hit found it: z holds it for the stream)
-    float wt_sw_k = wrec.y > 1.5 ? 0.0 : wrec.z;
+    float wt_stream_y = water_stream_hit(wrec.y) ? wrec.z : -1e9;      // (the stream's surface as the hit found it: z holds it for the stream)
+    // Defer this until after the water-only discard. Undisplaced water
+    // and streams already have the exact level from the hit pass.
+    bool has_level = water_has_level(wrec.y);
+    if (has_level) water_y = wrec.z;
+    else if (water_on) wl_plane(ro, rd, water_y);
+    float wt_sw_k = has_level ? 0.0 : wrec.z;
     vec2  wt_sw_g = wt_sw_k > 1e-4 ? wt_sw_k * wt_swell((ro + rd * t_water).xz, scene.water_params.w).yz : vec2(0.0);
     float wt_shore_d = wrec.w;
-    float wt_fft_k = wrec.y > 1.5 ? 0.0 : clamp((wrec.y - 1.0) / 0.4, 0.0, 1.0);      // (the hit's cascade weight)
+    float wt_fft_k = water_fft_weight(wrec.y);
     bool  wt_sea_new = scene.water_fft.y > 1.5;
 #endif
 #else
@@ -172,11 +177,13 @@
     // test above never put the water in front; without a ground hit the stream's search below never
     // ran and the boulders showed dry. Now the search runs to the object and the water is recorded.
     bool obj_stream = false;
+    float obj_stream_y = -1e9;
     if (!air && obj_stop && t < 0.0) {
 #ifdef VIBE_HIT
         if (scene.stream_info.x > 1.5 && t_obj_end > 0.0) {
             vec3 Po = ro + rd * t_obj_end;
-            obj_stream = wr_stream_surface(Po.xz) > Po.y + 0.002;
+            obj_stream_y = wr_stream_surface(Po.xz);
+            obj_stream = obj_stream_y > Po.y + 0.002;
         }
 #endif
         if (!obj_stream) RM_NO_SURFACE;
@@ -221,15 +228,16 @@
     if (scene.stream_info.x > 1.5 && wr_stream_surface(ro.xz) > ro.y) {
         float te = t > 0.0 ? t : 60.0;
         vec3  Pe = ro + rd * te;
-        if (Pe.y > wr_stream_surface(Pe.xz)) {
+        float Sc = wr_stream_surface(Pe.xz);
+        if (Pe.y > Sc) {
             float ta = 0.0, tb = te;
             for (int i = 0; i < 14; ++i) {
                 float tm = 0.5 * (ta + tb);
                 vec3  Pm = ro + rd * tm;
-                if (Pm.y > wr_stream_surface(Pm.xz)) tb = tm; else ta = tm;
+                float Sm = wr_stream_surface(Pm.xz);
+                if (Pm.y > Sm) { tb = tm; Sc = Sm; } else ta = tm;
             }
             vec3  Pc = ro + rd * tb;
-            float Sc = wr_stream_surface(Pc.xz);
             if (abs(Pc.y - Sc) < 0.08) { wt_under_t = tb; wt_under_y = Sc; t_water = tb; }
         }
     }
@@ -242,12 +250,16 @@
 #if !defined(VIBE_LITE) && !defined(VIBE_BAKE) && !defined(VIBE_MARCH_ONLY)
     if (t_water < 0.0 && t > 0.0 && water_on && !water_only && su_on() && rd.y < -0.004) {
         vec3  Pg = ro + rd * t;
-        float lv = SW_ON(8192) ? wl_at(Pg.xz) : scene.water_params.y;
+        // Inland banks cannot have sea swash. Reject them before walking
+        // the river or sampling the terrain again.
+        float sk = wt_sea_k(Pg.xz);
+        float swk = sk > 0.02 ? sk * wt_surf_k(Pg.xz) : 0.0;
+        float lv = scene.water_params.y;
+        if (swk > 0.02) lv += wl_offset_at_sea_weight(Pg.xz, sk);
         float W  = su_wind();
         float z0 = Pg.y - lv;
         // (2026-12-01: the sheet's height x the surf's weight - it was on above a weight of 0.5 and off below, a
         //  hard edge along the weight's contour; now it reaches less far up the sand as the weight fades)
-        float swk = wt_sea_k(Pg.xz) * wt_surf_k(Pg.xz);
         if (z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02) {      // (wt_surf_k: not on the river mouth's banks)
             float b0 = terrain_bed_lod(Pg.xz, t, true);
             vec2 g = 0.5 * (vec2(terrain_bed_lod(Pg.xz + vec2(2.0, 0.0), t, true),
@@ -317,7 +329,7 @@
     if (wt_under_y > -1e8) { t_water = wt_under_t; wt_stream_y = wt_under_y; }      // (the eye under the stream's surface: found above, before the sky's pixels were let go)
     else if (t_wend > 0.0 && scene.stream_info.x > 1.5) {
         vec3 Pb = ro + rd * t_wend;
-        float Sb = wr_stream_surface(Pb.xz);
+        float Sb = obj_stream ? obj_stream_y : wr_stream_surface(Pb.xz);
         // (the eye need not be above THIS point's surface - looking up at a fall from its foot,
         //  the face stands above the eye; the walk back below starts above the water, or no water)
         if (Sb > Pb.y + 0.002) {
@@ -325,15 +337,16 @@
             float ta0 = ta;
             vec3  Pa = ro + rd * ta;
             if (Pa.y > wr_stream_surface(Pa.xz)) {
+                float Sc = Sb;
                 for (int i = 0; i < 10; ++i) {
                     float tm = 0.5 * (ta + tb);
                     vec3  Pm = ro + rd * tm;
-                    if (Pm.y > wr_stream_surface(Pm.xz)) ta = tm; else tb = tm;
+                    float Sm = wr_stream_surface(Pm.xz);
+                    if (Pm.y > Sm) ta = tm; else { tb = tm; Sc = Sm; }
                 }
                 // (a crossing at the edge of the stream's water - where its surface stops - is no
                 //  surface: the ray came in from the side under a bank. No water drawn there.)
                 vec3  Pc = ro + rd * tb;
-                float Sc = wr_stream_surface(Pc.xz);
                 if (abs(Pc.y - Sc) < 0.08) { t_water = tb; wt_stream_y = Sc; }
                 else {
                     // (2026-11-27, the owner's straight edge by the rapid: VIBE_DEBUG_STREAM_EDGE painted these
@@ -371,10 +384,11 @@
         if (sk > 0.0) {
             // (the bed here and two steps aside, in one loop: one copy of the ground's height in the code)
             const float e = 2.0;
+            float surf = su_on() ? wt_surf_k(pw.xz) : 0.0;
             float bed0 = 0.0, bx = 0.0, bz = 0.0, dep = 0.0;
             RM_ONE_COPY for (int i = 0; i < 3; ++i) {
                 vec2 q = pw.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0));
-                float b = water_only ? meshHeight(q) : terrain_bed_lod(q, t_water, su_on() && wt_surf_k(pw.xz) > 0.01);
+                float b = water_only ? meshHeight(q) : terrain_bed_lod(q, t_water, surf > 0.01);
                 if (i == 0) { bed0 = b; dep = water_y - bed0; if (!(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
                 else if (i == 1) bx = b; else bz = b;
             }
@@ -391,7 +405,7 @@
             if (su_on() && scene.water_flags.z > 0.5 && dep < 60.0) {
                 wt_su_W = su_wind();
                 if (wt_shore_d < su_reach(wt_su_W) + 12.0) {
-                    wt_su = true; wt_su_k = sk * wt_surf_k(pw.xz); wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
+                    wt_su = true; wt_su_k = sk * surf; wt_su_z0 = bed0 - water_y; wt_su_g = vec2(bx - bed0, bz - bed0) / e;
                     wt_su_b = length(wt_su_g); wt_su_pl = su_place(pw.xz); wt_su_p0 = pw.xz;
                 }
             }
@@ -501,11 +515,10 @@
             }
         }
     }
-    // The hit pass's result (binding 64): the water's hit, or the ground's (y = 3).
-    // (y 1 .. 1.4 the lake / river / sea: + 0.4 x the cascades' weight wt_fft_k, which the water pass needs to
-    //  undo the choppy motion as the hit did - 2026-12-01; 2 the stream)
-    if (t_water > 0.0) imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(t_water, wt_stream_y > -1e8 ? 2.0 : 1.0 + 0.4 * clamp(wt_fft_k, 0.0, 1.0), wt_stream_y > -1e8 ? wt_stream_y : wt_sw_k, wt_shore_d));
-    else               imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s));     // (y 3 .. 3.5: how far a face the patch mesh cannot follow - rm_patch_hit)
+    vec4 hit = t_water > 0.0
+        ? water_hit_record(t_water, water_y, wt_stream_y, wt_sw_k, wt_fft_k, wt_shore_d)
+        : vec4(t, 3.0 + 0.5 * g_patch_steep, wt_dbg_r, wt_dbg_s);
+    imageStore(u_water_hit, ivec2(gl_FragCoord.xy), hit);
     return;
 #endif
 #endif /* ! VIBE_WATER_PASS && ! VIBE_GROUND */

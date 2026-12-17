@@ -137,7 +137,9 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
 
 // The stream's surface with its relief at p, -1e9 where there is no stream (wc_stream_surface).
 float wr_stream_surface(vec2 p) {
-    if (scene.stream_info.x < 1.5) return -1e9;
+    // The grid marks 41 m around every stream segment. wc_stream_at
+    // rejects beyond 40 m. Outside the grid hydro_mask keeps all candidates.
+    if (scene.stream_info.x < 1.5 || (hydro_mask(p) & 1u) == 0u) return -1e9;
     WcAt A = wc_stream_at(p);
     if (!A.on) return -1e9;
     float over = A.dist - wc_wet_reach(A);

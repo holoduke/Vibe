@@ -6,6 +6,7 @@
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/river_table.h"
 #include "engine/vk_engine/state/atmosphere.h"
 #include "engine/vk_engine/state/fsr2.h"
 #include "engine/vk_engine/state/fog.h"
@@ -475,6 +476,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
             const glm::dmat3 fc = globe::frame_at(gc, double(current_frame_view_.eye_pos.x), double(current_frame_view_.eye_pos.z));
             for (int c = 0; c < 3; ++c) { gb.f[c * 4 + 0] = float(fc[c].x); gb.f[c * 4 + 1] = float(fc[c].y); gb.f[c * 4 + 2] = float(fc[c].z); }
             globe::lattice(fc[1] * globe::kR, gb.cells, gb.fracs);
+            static_assert(112 + sizeof(gb) == river_data::compose_offset);
             vkCmdUpdateBuffer(frame.command_buffer, exposure_buf_, 112, sizeof(gb), &gb);
         }
     }

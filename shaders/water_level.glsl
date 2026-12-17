@@ -5,7 +5,7 @@
 // stands 1 m under it, and the river falls from the datum to the sea's level down its course:
 // evenly (0.07 m over ~2 km) with three rapids (0.31 m each over 4 m, a hydraulic jump below each - wl_profile; they were 0.23 m over 8 m, before that 0.12 m over 20 m, and did not read). Lakes away from the
 // river stand at the datum. CPU twin: vk_engine/water_fx.cpp water_level_at (keep in step).
-// Needs world_map.glsl (wm_riv, wm_riv_box) and terrain_rm_water.glsl (kRivCum, wt_sea_k).
+// Needs river_line.glsl and terrain_rm_water.glsl (wt_sea_k).
 // scene.water_wet bit 8192 (VIBE_NO_SLOPED_RIVER=1: one level everywhere, as before).
 #ifndef VIBE_WATER_LEVEL_GLSL
 #define VIBE_WATER_LEVEL_GLSL
@@ -41,17 +41,29 @@ float wl_profile(float s) {
 float wl_river_along(vec2 p, out float d) {
     d = 1e9;
     if (rm_far_chart()) return 0.0;
-    if (p.x < -200.0 || p.x > 2250.0 || p.y < -250.0 || p.y > 900.0) return 0.0;
+    // The level fades to zero by 170 m. The current only uses this within
+    // 60 m of the bent channel (the bend displaces it by less than 32 m).
+    if (p.x < -148.0 || p.x > 2120.0 || p.y < -134.0 || p.y > 804.0) return 0.0;
     // (2026-11-27: the metres of the reaches about as near as the nearest, blended - exp(-(e - e_min) / 4 m).
     //  The nearest reach alone jumped across the bisector on the inside of every bend: the level and the
     //  rapids' white and churn keyed on it had a hard line there)
     float d2 = 1e12, along = 0.0, sw = 0.0, sa = 0.0;
-    for (int i = 0; i < 25; ++i) {
-        vec2 a = wm_riv[i], ab = wm_riv[i + 1] - a;
+    // Keep the 4 m blend across bends, including across box boundaries.
+    // 125 m of padding + 155 m gives 280 m. An omitted weight is at most
+    // exp(-(280-170)/4) of the nearest in the active band (< 1.2e-12).
+    int first = 25, last = 0;
+    for (int c = 0; c < 5; ++c) {
+        vec4 box = WM_RIVER.box[c];
+        if (any(lessThan(p, box.xy - 155.0)) || any(greaterThan(p, box.zw + 155.0))) continue;
+        first = min(first, c * 5);
+        last = c * 5 + 5;
+    }
+    for (int i = first; i < last; ++i) {
+        vec2 a = WM_RIVER.point[i].xy, ab = WM_RIVER.point[i + 1].xy - a;
         float u = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
         vec2 dv = p - (a + ab * u);
         float e2 = dot(dv, dv);
-        float al = kRivCum[i] + u * length(ab);
+        float al = WM_RIVER.point[i].z + u * length(ab);
         if (e2 < d2) { d2 = e2; along = al; }
         float w = exp(-sqrt(e2) / 4.0);
         sw += w; sa += w * al;
@@ -61,18 +73,44 @@ float wl_river_along(vec2 p, out float d) {
     return sw > 1e-30 ? sa / sw : along;
 }
 
-// The water's level at p, under the datum (<= 0, m).
-float wl_off(vec2 p) {
-    if (!SW_ON(8192)) return 0.0;
-    float sk = wt_sea_k(p);
-    float sea = -kWlSeaDrop + scene.water_sw2.z;      // (+ the tide: water_fx.cpp water_set_tide, 2026-11-29 - on the sea only, the river keeps its level)
+float wl_blend(float sk, float s, float d) {
+    float sea = -kWlSeaDrop + scene.water_sw2.z; // tide only on the sea
     if (sk >= 0.999) return sea;
-    float d;
-    float s = wl_river_along(p, d);
     float rk = 1.0 - smoothstep(90.0, 170.0, d);
     float riv = rk > 0.0 ? rk * wl_profile(s) : 0.0;
     return mix(riv, sea, sk);
 }
+float wl_offset_at_sea_weight(vec2 p, float sk) {
+    if (!SW_ON(8192)) return 0.0;
+    if (sk >= 0.999) return -kWlSeaDrop + scene.water_sw2.z;
+    float d;
+    float s = wl_river_along(p, d);
+    return wl_blend(sk, s, d);
+}
+float wl_off(vec2 p) {
+    return SW_ON(8192) ? wl_offset_at_sea_weight(p, wt_sea_k(p)) : 0.0;
+}
 float wl_at(vec2 p) { return scene.water_params.y + wl_off(p); }
 
+// The exact same level produces the exact same next sample. Keep the
+// full iteration budget wherever the rapid or the tide is still moving it.
+float wl_plane(vec3 ro, vec3 rd, out float level) {
+    level = scene.water_params.y;
+    if (abs(rd.y) <= 1e-4) return -1.0;
+    if (SW_ON(8192)) {
+        float lv = wl_at(ro.xz);
+        for (int i = 0; i < 5; ++i) {
+            float tw = (lv - ro.y) / rd.y;
+            if (tw <= 0.0) break;
+            float nextLevel = wl_at(ro.xz + rd.xz * min(tw, 3.0e4));
+            if (nextLevel == lv) break;
+            lv = nextLevel;
+        }
+        level = lv;
+    }
+    float tw = (level - ro.y) / rd.y;
+    if (tw > 0.0) return tw;
+    level = scene.water_params.y;
+    return -1.0;
+}
 #endif

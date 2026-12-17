@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -84,6 +85,41 @@ inline void bake(int width, int height, std::vector<unsigned char>& rgb,
         if (p == o) continue;
         std::copy_n(rgb.data()+p,4,rgb.data()+o);
         std::copy_n(aux.data()+p,4,aux.data()+o);
+    }
+}
+
+// Only the stand is filtered as a layer with fractional coverage. Individual
+// tree cards keep their straight colour and the padding around cutout leaves.
+// Run after the last height comparison, also for the raw cached atlas.
+inline void prepare_for_filtering(int width, int height, std::vector<unsigned char>& rgb,
+                                  std::vector<unsigned char>& aux) {
+    if (width < block || height < block) return;
+    // The texture is sRGB. Multiply in the linear space used for filtering.
+    static const auto weighted = [] {
+        std::array<std::array<unsigned char, 256>, 256> lut{};
+        for (int c = 0; c < 256; ++c) {
+            const float s = c / 255.f;
+            const float linear = s <= .04045f ? s / 12.92f : std::pow((s + .055f) / 1.055f, 2.4f);
+            for (int a = 0; a < 256; ++a) {
+                const float v = linear * (a / 255.f);
+                const float encoded = v <= .0031308f ? 12.92f * v : 1.055f * std::pow(v, 1.f / 2.4f) - .055f;
+                lut[a][c] = static_cast<unsigned char>(encoded * 255.f + .5f);
+            }
+        }
+        return lut;
+    }();
+    for (int z = height - block; z < height; ++z) {
+        for (int x = width - block; x < width; ++x) {
+            const size_t p = 4 * (size_t(z) * width + x);
+            const int a = rgb[p+3];
+            for (int k = 0; k < 3; ++k) {
+                rgb[p+k] = weighted[a][rgb[p+k]];
+                aux[p+k] = static_cast<unsigned char>((aux[p+k] * a + 127) / 255);
+            }
+            // BA = total and deciduous height, so a single filtered sample
+            // also gives the winter fraction at the offset shadow position.
+            aux[p+3] = aux[p+3] ? aux[p+2] : 0;
+        }
     }
 }
 

@@ -31,6 +31,24 @@ class CompareRenderTests(unittest.TestCase):
                 + f"gpu-passes veg=2.00 | sum={gpu}\n" * 10
                 + f"[frame-percentiles] count 600, p50 13.00 ms, p99 {p99} ms\nmax_frames reached\n")
 
+    def test_river_captures_hold_the_eye_and_separate_water_from_terrain(self):
+        self.assertEqual(list(capture.DEFAULT_VIEWS), ["gate", "courtyard", "roofs", "forest"])
+        for view in ("river_bridge", "river_rapids", "river_bank", "river_mouth"):
+            stem = self.a / f"{view}_summer"
+            text = self.log("summer").replace("veg=2.00", "terrain_hit=1.1 w_terrain_ground=2.1 w_terrain_water=3.1")
+            stem.with_suffix(".log").write_text(text)
+            Image.new("RGB", (320, 200)).save(stem.with_suffix(".png"))
+            with patch.object(capture.subprocess, "run") as launch, redirect_stdout(io.StringIO()), \
+                    patch.dict(capture.os.environ, {"VIBE_TEST_GROUND": "1"}, clear=True):
+                times = capture.run(Path("game"), self.a, view, "summer", 1500, detail=True, size="320x200")
+            env = launch.call_args.kwargs["env"]
+            self.assertNotIn("VIBE_TEST_GROUND", env)
+            self.assertEqual(env["VIBE_TEST_HOLD"], "1")
+            self.assertEqual(env["VIBE_PROF_DETAIL"], "1")
+            self.assertEqual(times["terrain_hit"], 1.1)
+            self.assertEqual(times["w_terrain_ground"], 2.1)
+            self.assertEqual(times["w_terrain_water"], 3.1)
+
     def test_compute_span_is_independent_of_graphics(self):
         text = self.log("summer")
         text += "gpu-compute queue=async face=0.1 groups=0.2 skin=0.4 blas=0.8 tlas=0.3 span=1.8\n" * 10

@@ -9,12 +9,47 @@
 #include "engine/render_graph.h"
 #include "engine/render_plan.h"
 #include "engine/terrain_acceleration.h"
+#include "engine/river_table.h"
 #include "engine/terrain_patch_nodes.h"
 #include <vector>
 
 namespace overlay_test {
 using uint = unsigned int;
+using glm::vec4;
+using glm::clamp;
+#include "../shaders/water_hit.glsl"
 #include "../shaders/water_overlay.glsl"
+}
+
+TEST_CASE("The water pass distinguishes exact levels from wave weights and ground", "[renderer][water]") {
+    using namespace overlay_test;
+    for (float level : {-1.1367f, 0.f, 20.753f}) {
+        auto river = water_hit_record(50.f, level, -1e9f, 0.f, 0.f, -2.5f);
+        REQUIRE(water_has_hit(river.y));
+        REQUIRE(water_has_level(river.y));
+        REQUIRE_FALSE(water_stream_hit(river.y));
+        REQUIRE(river.x == 50.f);
+        REQUIRE(river.z == level);
+        REQUIRE(river.w == -2.5f);
+        REQUIRE(water_fft_weight(river.y) == 0.f);
+        auto stream = water_hit_record(10.f, level, level+3.f, 0.f, 0.f, 1e4f);
+        REQUIRE(water_has_hit(stream.y));
+        REQUIRE(water_stream_hit(stream.y));
+        REQUIRE(water_has_level(stream.y));
+        REQUIRE(stream.z == level+3.f);
+        REQUIRE(water_fft_weight(stream.y) == 0.f);
+    }
+    for (float swell : {0.f, 0.001f, 1.f}) for (float fft : {0.f, .401f, 1.f}) {
+        if (swell == 0.f && fft == 0.f) continue;
+        auto sea = water_hit_record(51.f, 20.f, -1e9f, swell, fft, 12.f);
+        REQUIRE(water_has_hit(sea.y));
+        REQUIRE_FALSE(water_has_level(sea.y));
+        REQUIRE_FALSE(water_stream_hit(sea.y));
+        REQUIRE(sea.z == swell);
+        REQUIRE(std::abs(water_fft_weight(sea.y)-fft) < 2e-7f);
+    }
+    for (float other : {water_overlay_marker(0,0,0), 0.f, 3.f, 3.5f})
+        REQUIRE_FALSE(water_has_hit(other));
 }
 
 TEST_CASE("Submerged pier overlays keep every frame stamp beyond 204.8 metres", "[renderer][water]") {
@@ -115,6 +150,30 @@ TEST_CASE("Adaptive canopy retains nearby and large crowns", "[renderer]") {
     REQUIRE(canopy_level(0,3,208,15)==2);
     REQUIRE(canopy_level(0,0,250,15)==3);
 }
+TEST_CASE("River table preserves the course and all five padded reach groups", "[renderer][water]") {
+    const auto& table = river_data::packed();
+    for (int i = 0; i < 314; ++i)
+        REQUIRE(table.curvature[i/4][i%4] == river_data::kRivKappa[i]);
+    for (int c = 0; c < 5; ++c) {
+        const auto box = table.box[c];
+        for (int i = c*5; i <= c*5 + 5; ++i) {
+            CAPTURE(c, i);
+            const auto p = table.point[i];
+            REQUIRE(glm::vec2(p) == river_data::kRiv[i]);
+            REQUIRE(p.z == river_data::kRivCum[i]);
+            REQUIRE(p.x >= box.x + 125.f);
+            REQUIRE(p.y >= box.y + 125.f);
+            REQUIRE(p.x <= box.z - 125.f);
+            REQUIRE(p.y <= box.w - 125.f);
+            // water_level.glsl rejects outside the 170 m level envelope.
+            REQUIRE(p.x - 170.f >= -148.f);
+            REQUIRE(p.y - 170.f >= -134.f);
+            REQUIRE(p.x + 170.f <= 2120.f);
+            REQUIRE(p.y + 170.f <= 804.f);
+        }
+    }
+}
+
 TEST_CASE("Water grid preserves all potential channel intersections", "[renderer]") {
     terrain_accel::WaterGrid g;
     g.add({-800,-30},{1700,50},41,1);

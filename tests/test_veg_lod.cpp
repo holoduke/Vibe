@@ -13,6 +13,38 @@
 using namespace vibe;
 using Catch::Approx;
 
+namespace atlas_test {
+using glm::vec2;
+#include "../shaders/tree_atlas.glsl"
+}
+
+TEST_CASE("veglod: dropping atlas mips keeps the same view and canopy block", "[veglod]") {
+    using namespace atlas_test;
+    REQUIRE(kImpTile * kImpN == canopy::block);
+    for (int rows : {1, 5, 7}) {
+        const glm::vec2 full(6 * canopy::block, rows * canopy::block);
+        for (int col = 0; col <= 2; ++col) {
+            const auto resident = full / float(1 << col);
+            const auto logical = tree_atlas_size(resident);
+            CHECK(logical == full);
+            CHECK(tree_first_mip(resident.x) == col);
+            for (int aux = 0; aux <= 2; ++aux) {
+                CAPTURE(rows, col, aux);
+                const auto normal = full / float(1 << aux);
+                REQUIRE(tree_first_mip(normal.x) == aux);
+                for (int i = 0; i < 2; ++i) {
+                    // Centre of the final card view and both canopy gutters.
+                    for (int edge : {48, canopy::border, canopy::block - canopy::border}) {
+                        const float uv = 1.f - float(edge) / logical[i];
+                        CHECK(uv * normal[i] == Approx((full[i] - edge) / float(1 << aux)));
+                        CHECK(uv * resident[i] == Approx((full[i] - edge) / float(1 << col)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("veglod: Shoreside has substantial stands and green breaks along the full approach", "[veglod]") {
     using namespace vibe::shoreside_meadow;
     const glm::vec2 start(1646.46f, 1742.22f);
@@ -208,6 +240,29 @@ TEST_CASE("veglod: forest groups wrap through the mip gutter without overwriting
         }
     }
     CHECK(filled > n*n/2);
+}
+
+TEST_CASE("veglod: distant canopy filters partial leaves in linear light and preserves card colours", "[veglod]") {
+    constexpr int n = canopy::block;
+    std::vector<unsigned char> colour(size_t(2*n)*n*4), aux(colour.size());
+    const size_t stand = 4*n;
+    for (size_t p : {size_t(0), stand, stand+4}) {
+        colour[p] = 255; colour[p+1] = 128; colour[p+3] = 64;
+        aux[p] = 255; aux[p+1] = 128; aux[p+2] = 200; aux[p+3] = 255;
+    }
+    aux[stand+7] = 0;
+    canopy::prepare_for_filtering(2*n,n,colour,aux);
+    CHECK(colour[0] == 255);
+    CHECK(aux[2] == 200);
+    CHECK(colour[stand] == 137);
+    CHECK(colour[stand+1] == 66);
+    CHECK(colour[stand+3] == 64);
+    CHECK(aux[stand] == 64);
+    CHECK(aux[stand+1] == 32);
+    CHECK(aux[stand+2] == 50);
+    CHECK(aux[stand+3] == 50);
+    CHECK(aux[stand+6] == 50);
+    CHECK(aux[stand+7] == 0);
 }
 
 TEST_CASE("veglod: a budget-thinned mesh gains coverage before losing the baked crown", "[veglod]") {

@@ -1,6 +1,7 @@
 #version 460
 #include "depth_conv.glsl"
 #include "finite.glsl"
+#include "river_table.glsl"
 
 // Compose pass:
 //   1. Sample HDR history (post-TAA, post-à-trous).
@@ -31,6 +32,7 @@ layout(std430, set = 0, binding = 4) readonly buffer Exposure {
     vec4 gf0; vec4 gf1; vec4 gf2;
     ivec4 gcell[12];
     vec4  gfrac[12];
+    RiverTable river;
 } u_exposure;
 // Mip 0 of the bloom chain (Karis-prefiltered downsample → upsample). The
 // engine runs run_bloom_chain between TAA and compose; we sample it here at

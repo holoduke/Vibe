@@ -139,6 +139,40 @@ Both depth conventions passed validation for all 172 shader modules. Reversed-de
 
 The M3 Pro ran a synthetic tree coverage check over 1,048,576 positions per depth mode. The depth and colour paths agreed on 564,960 hits and 76,501 winter removals. The optimized leaf cut matched the old formula, and the two halves of the fade partitioned the pixels. The focused C++ runs passed 130 cases each, including the standard-depth run with address and undefined-behaviour sanitizers. The Python comparison tests cover synthetic motion, a trailing silhouette, a single-frame pop and invalid capture data. Whole-game performance, synchronization validation and image quality still need a Vulkan target with ray queries.
 
+## River and banks
+
+This pass starts at `fe58cf2f`. The hit shader used to walk up to 25 river segments for the camera and again on each of five surface iterations. The water shader could repeat the whole search. The hit record now carries the exact level for water with no swell or FFT weight, including inland rapids. Displaced sea pixels retain both weights. Streams retain their own height. The search stops early only when two successive levels are equal.
+
+The terrain and surface now use the same bend, bridge pool and channel projection. The CPU supplies the 26 points, five padded boxes and 314 curvature samples through a 1,760-byte table. This avoids dynamically indexing large shader-local arrays. The scene block is now 39,424 bytes. Compose reads a copy uploaded once at byte 544 in its exposure buffer. Rebuild the executable and shaders together.
+
+The terrain material, snow and wet band reuse the local level and stream lookup. Gravel can extend 6 m beyond the wet reach, while the water sinks away within 1.5 m. The existing stream grid covers a 41 m margin around each segment, including all 40 m candidates. Outside its bounds the full search still runs. Reflection, sun shadow, foam and terrain sampling budgets are unchanged.
+
+### Trees on the banks
+
+The VRAM budget can drop one or two top mip levels. The six-column tree atlas previously used the smaller dimensions with the original 96-pixel tiles, addressing other views. Depth and colour now compute the same coordinates in the original atlas and select the available mip in each texture independently. The overhead forest block also weights its colour in linear light by leaf coverage before filtering. The shadow lookup accounts for deciduous trees in winter and is skipped at night or with shadows disabled. Check forest and bridge captures with `VIBE_TEX_BUDGET_TEST` set to `0`, `0.90` and `0.98` in separate runs.
+
+### Isolated Vulkan check on Apple M3 Pro
+
+Compared the previous and current GLSL helpers using 1024 × 1024 compute dispatches. One grid covered the full river and eight tested rays over the lake, bridge, three rapids, estuary, underwater and a grazing view. The isolated test used a smooth estuary ramp in place of the continent sampler. All 9,437,184 positions matched for the sampled levels and, on ray grids, the hit distances. A separate set of nine grids also matched the sampled riverbed heights and current coordinates. A version with fixed, inlined groups and shader-local tables changed some grazing hits and was dropped.
+
+| Rapid along the course | Previous surface lookup | Shared table and bounded search |
+| --- | ---: | ---: |
+| 700 m | 12.51 ms | 3.89 ms |
+| 1,250 m | 10.43 ms | 4.52 ms |
+| 1,800 m | 11.09 ms | 4.20 ms |
+
+Each timing is the median of three runs of seven timed dispatches per version after three warm-ups. These timings cover only the ray-to-level function. This driver lacks the game's required `VK_KHR_ray_query`. Full frame times and the appearance of the banks in motion remain to be checked on supported hardware.
+
+For a matched summer and winter capture on a ray-query GPU, use the same revised script with each executable. The regular castle and forest run keeps its original four views.
+
+```sh
+python tools/perf/castle_winter.py --exe build/before/vibe.exe --out build/river-before --views river_bridge river_rapids river_bank river_mouth --detail --timings --size 1920x1080 --backend taa
+python tools/perf/castle_winter.py --exe build/after/vibe.exe --out build/river-after --views river_bridge river_rapids river_bank river_mouth --detail --timings --size 1920x1080 --backend taa
+python tools/perf/compare_render.py build/river-before build/river-after --out build/river-diff.json
+```
+
+Compare `terrain_hit`, `terrain_grid` when active, `w_terrain_ground` and `w_terrain_water` separately. Inspect the waterline on the bridge piers, the foam on the rapid, the snow edge and the transition to sea swell. Check frame p50 and p99 alongside these stage times.
+
 ## Comparing builds
 
 Use the revised script for both captures. Keep the same GPU, driver, game assets and graphics options. Give each executable its own matching shader directory. Warm the caches first. The comparison needs Pillow 9.1 or later.

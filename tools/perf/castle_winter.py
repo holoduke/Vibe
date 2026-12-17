@@ -1,4 +1,4 @@
-"""Measure the winter cost at the gate and courtyard, with a forest control."""
+"""Compare summer and winter at the castle, in the forest or along the river."""
 import argparse
 import json
 import os
@@ -16,6 +16,15 @@ VIEWS = {
     "roofs": (16, 40, 22, -0.62, -0.48),
     "forest": (139.4, 30, -3.2, 0, -0.05),
 }
+DEFAULT_VIEWS = tuple(VIEWS)
+# Deliberately hold the eye over the channel. Ground snapping would
+# submerge the camera and measure the underwater pass instead.
+VIEWS.update({
+    "river_bridge": (38, 25.5, 319, 0.24, -0.23),
+    "river_rapids": (342, 24.5, 525, -1.32, -0.21),
+    "river_bank": (306, 24, 513, 2.98, -0.29),
+    "river_mouth": (1645, 27, 625, 1.18, -0.27),
+})
 
 
 def overrides(detail=False):
@@ -32,7 +41,7 @@ def overrides(detail=False):
                       "VIBE_PROF_DETAIL", "VIBE_LOG_SHADOW_CACHE", "VIBE_LOG_GROUND_SUN",
                       "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES", "VIBE_LOG_PART_CULL",
                       "VIBE_SYNC_STRICT", "VIBE_LAMP_DN", "VIBE_REFL_DN", "VIBE_LITE_TERRAIN",
-                      "VIBE_LOG_PRIMS", "VIBE_LOG_VEGLOD", "VIBE_TEST_ANIM_TIME",
+                      "VIBE_TEX_BUDGET_TEST", "VIBE_OLD_WATER_PASS", "VIBE_OLD_SEA", "VIBE_LOG_PRIMS", "VIBE_LOG_VEGLOD", "VIBE_TEST_ANIM_TIME",
                       "VIBE_TEST_ANIM_FROM", "VIBE_TEST_REALTIME", "VIBE_SHOT_CLOCK")}
     if "VIBE_TEST_REALTIME" not in flags:
         flags.setdefault("VIBE_SHOT_CLOCK", "1")
@@ -194,7 +203,7 @@ def main():
     parser.add_argument("--sequence", type=int, default=1, help="PNG frames per view including the final shot")
     parser.add_argument("--stride", type=int, default=1, help="Frames between shots")
     parser.add_argument("--detail", action="store_true", help="Split lighting, shadow and vegetation GPU times")
-    parser.add_argument("--views", nargs="+", choices=VIEWS, default=list(VIEWS))
+    parser.add_argument("--views", nargs="+", choices=VIEWS, default=list(DEFAULT_VIEWS))
     parser.add_argument("--timings", action="store_true", help="Include frame p50/p99 in ms")
     parser.add_argument("--backend", choices=("default", "taa", "taau", "fsr2", "fsr3", "dlss"),
                         default="default", help="Require a specific backend or use the game's default")

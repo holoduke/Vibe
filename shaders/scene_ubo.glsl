@@ -12,6 +12,7 @@
 #define VIBE_SCENE_UBO_GLSL
 
 struct WaterWet { int flags; float y, z, w; };
+#include "river_table.glsl"
 struct TerrainPerf {
     int flags;
     float march_div;
@@ -285,6 +286,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     uvec4 rain_cells[144];   // packed half pairs, bed height and water / 10 mm
     vec4   tree_shadow_right, tree_shadow_up, tree_shadow_sun;
     uvec4  tree_shadow_map; // device address (zero = off), float bits of tree range and RT rim
+    RiverTable river;
     vec4   layout_end;
 } scene;
 
