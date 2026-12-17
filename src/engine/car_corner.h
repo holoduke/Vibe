@@ -38,6 +38,21 @@ inline glm::vec3 hub_shift(glm::vec3 bend,float radius) {
 // cancels before loading a spring, damper or steering joint.
 struct Corner : WheelHistory {
     float spring=0,damper=0,tie=0,rim=0,brake=0;
+    // Transient disc temperature in Celsius. Integrate the rotational work
+    // actually removed by the brake, excluding rolling resistance. A locked
+    // wheel heats the tread, not the stationary disc.
+    float disc=24.f;
+    float brake_factor() const { return 1.f-.48f*glm::smoothstep(410.f,710.f,disc); }
+    float bind_torque(float load,float radius) const {
+        // A collapsed upright can leave the disc rubbing even after a hose
+        // fails. This torque always opposes rotation and is limited by load.
+        return .15f*load*radius*glm::smoothstep(.42f,.98f,rim)*std::max(brake,lower);
+    }
+    void brake_heat(float dt,float speed,float inertia,float before,float after,float share,float capacity) {
+        const float work=.5f*inertia*std::max(0.f,before*before-after*after)*std::clamp(share,0.f,1.f);
+        const float cooling=dt*(.006f+.00054f*std::abs(speed));
+        disc=std::clamp(24.f+(disc-24.f)*std::max(0.f,1.f-cooling)+work/std::max(1000.f,capacity),24.f,970.f);
+    }
     float toe=0,toe_rate=0;
     bool seeded=false;
     void seed(const WheelHistory& history) {
@@ -56,6 +71,13 @@ struct Corner : WheelHistory {
     glm::vec3 pulse{0}, bend{0};
     float severity=0;
     glm::vec3 before_hit{0};
+    // Work transferred from a static contact close to the uncushioned
+    // part of this wheel. Hits on the roof or opposite side do not load it.
+    static float arch_work(glm::vec3 local,float radius,float work) {
+        if (radius<=0 || work<=0) return 0.f;
+        const glm::vec3 r=local/(radius*glm::vec3(.93f,1.34f,1.48f));
+        return work*.24f*(1.f-glm::smoothstep(.35f,1.f,glm::length(r)));
+    }
     float remaining=0;
     void end_strike() {
         remaining=0;

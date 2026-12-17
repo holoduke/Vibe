@@ -2,6 +2,26 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Northbank Cup
+
+Select **Location → Northbank Circuit** in single player. On foot in the yellow circle outside the garages, press **Use** (default E). Take any of the four GTs by bays 02 through 05. The car you choose determines your starting position. The other three go to the AI. Wait for the five lights to go out, then race two laps. The [event definition](../../assets/world/home.minigames) sets the lap count and awards $1,200, $650 and $300 for the first three places.
+
+The [timing code](../../src/game/race.h) counts 48 gates in order, splitting the race into three sectors per lap. Race time starts at lights out. Lap time starts at the first crossing of the line. The crossing time is interpolated between physics samples. The second lap shows the difference against your previous best for each sector. The AI reads the gradient and curvature ahead when braking and keeps its pace independent of your position.
+
+The pit lane passes the same timing lines. To repair the car, stop for six continuous seconds on the apron next to the garage doors. Rolling away interrupts service. Repairs restore the body, suspension, tyres, brakes and engine. The clock keeps running. Exit your car after the result to release the other entries.
+
+The brake readout shows the hottest disc in degrees Celsius. The [wheel model](../../src/engine/car_corner.h) accumulates braking work and cools with road speed. Service braking fades progressively from 410 to 710 °C. A crushed upright can cause brake drag. The [cage solver](../../src/engine/cage_car.cpp) transfers the strongest nearby static contact to each wheel per substep, so a glancing strike can damage one corner. These are tuning parameters. Disc temperature belongs to the live simulation and resets with a fresh car.
+
+For an automated run use `VIBE_TEST_RACE=northbank VIBE_LOG_RACE=1` with the game test runner. Allow about 22,000 frames at 60 Hz. The driver takes the third car and the result board remains open. See [race tests](../../tests/test_minigame.cpp) and [corner tests](../../tests/test_cage_car.cpp) for the corresponding checks.
+
+## Crash damage
+
+The [damage mesh](../../src/engine/panel_mesh.h) separates seven welded skins on painted bodywork where present. The roof and the left and right pillars, sills and rear quarters have their own vertices along shared seams. They stay attached. Doors, mirrors, wings, bumpers, bonnet and boot retain their existing detachable mounts. The binding worker refines the painted areas over the entire body, including the middle of the doors. A standard passenger car targets a 72 mm edge length. Long vehicles use 125 mm to bound the cost.
+
+A [contact](../../src/engine/car_damage.cpp) presses the centre of the sheet inwards. A return lip rises at the edge and two creases carry the load away. A light scrape leaves the centre of an existing dent in place. A second strike on the same face adds depth and one on the adjacent face makes a separate dent. The [paint shader](../../shaders/cube.frag) breaks up the abrasion into primer and exposed metal with different roughness. The mesh and shading derive from the existing impact records. Save and network formats are unchanged.
+
+The [panel tests](../../tests/test_car_hits.cpp) check shared rest positions, stiffness, edge relief and repeated strikes. For a close view, stand beside a parked car and run `VIBE_TEST_CAR_HITS=<car>,340 VIBE_LOG_CAR_DAMAGE=1`. The built-in sequence strikes the nose, left side and rear, including a repeated blow at the rear.
+
 ## The course (2026-11-22)
 
 `highway::build` no longer follows the coast only: it searches a closed course of about 12 km round home (`highway.cpp`, a dynamic program over 720 bearings x 40 radii; water, side slope and height cost, the shore is cheap), smooths it, and pushes it clear of the launch pad's apron (`clear_pad`, 96 m). The road is not flat: `along_noise` (0.11 m over 47 m, 0.035 m over 13 m) and a crown (`cross_fall`: 2 % on the asphalt, 5 % on the verge) - the same functions on the CPU (`highway::ground`) and in the shader (`rm_highway`), from the position along the line only, so it is the same every run. The guard rail is material `-5` (galvanised: dull).

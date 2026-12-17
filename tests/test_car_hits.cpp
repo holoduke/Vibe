@@ -1905,6 +1905,87 @@ TEST_CASE("Exposed tyres transfer a side strike only while attached", "[softpair
     }
 }
 
+TEST_CASE("Outer sheet sections share their rest edges but crease independently", "[car_damage][crashparts]") {
+    using namespace car_damage;
+    Shape s;
+    s.hi={1,1.5f,2.1f}; s.hull_x=1.f;
+    for (int i=0;i<4;++i) s.wheel[i].z=i<2 ? -1.4f:1.4f;
+    CHECK(skin_panel(s,{0,1.49f,0})==SkinPanel::Roof);
+    CHECK(skin_panel(s,{-.95f,.24f,0})==SkinPanel::LeftSill);
+    CHECK(skin_panel(s,{.95f,.24f,0})==SkinPanel::RightSill);
+    CHECK(skin_panel(s,{-.95f,.7f,1})==SkinPanel::LeftQuarter);
+    CHECK(skin_panel(s,{.95f,.7f,1})==SkinPanel::RightQuarter);
+    CHECK(skin_panel(s,{-.8f,1.2f,.7f})==SkinPanel::LeftPillar);
+    CHECK(skin_panel(s,{.8f,1.2f,.7f})==SkinPanel::RightPillar);
+    struct V { glm::vec3 position,normal; glm::vec2 uv; };
+    std::vector<V> verts;
+    for (float z:{.6f,1.1f}) for (float y:{.65f,1.2f})
+        verts.push_back({{.89f,y,z},{1,0,0},{y,z}});
+    std::vector<uint32_t> indices={0,1,2,2,1,3};
+    refine_panels(verts,indices,-2.f,2.f,true);
+    const auto old=verts;
+    const auto prev=indices;
+    auto skins=split_skins(verts,indices,s);
+    REQUIRE(verts.size()>old.size());
+    REQUIRE(skins.size()==verts.size());
+    for (size_t j=0;j<indices.size();++j) {
+        CHECK(verts.at(indices[j]).position==old.at(prev[j]).position);
+        CHECK(skins[indices[j]]==skins[indices[3*(j/3)]]);
+        CHECK(glm::distance(verts[indices[j]].position,verts[indices[3*(j/3)+(j+1)%3]].position)<.073f);
+    }
+    Mark m; m.dir={-1,0,0}; m.dent=.17f; m.r=.6f;
+    float scratch=0;
+    auto press=[&](SkinPanel panel,glm::vec3 p) { return panel_relief(panel,kFixed,p,{m},scratch); };
+    const float dent=press(SkinPanel::LeftQuarter,{0,0,0}).x;
+    CHECK(dent<-.015f);
+    CHECK(press(SkinPanel::LeftPillar,{0,0,0}).x>dent);
+    CHECK(press(SkinPanel::LeftQuarter,{0,0,.235f}).x>.006f);
+    CHECK(scratch>.4f);
+    CHECK(press(SkinPanel::LeftQuarter,{0,0,1})==glm::vec3(0));
+    m.dent=.005f;
+    CHECK(press(SkinPanel::LeftQuarter,{0,0,0})==glm::vec3(0));
+}
+
+TEST_CASE("A repeat impact deepens a crease while a scrape or a hit around the corner leaves its centre", "[car_damage]") {
+    using namespace car_damage;
+    Cage c;
+    c.stations=2;
+    for (float z:{-2.f,2.f}) for (float y:{0.f,1.f}) for (float x:{-1.f,1.f})
+        c.rest.push_back({x,y,z});
+    State s; s.reset(c);
+    Pieces pieces;
+    const glm::vec3 p={.94f,.55f,-2.f};
+    auto strike=[&](glm::vec3 where,glm::vec3 dir,float speed) { hit(s,pieces,where,dir,speed,6.f,1.f,false); };
+    strike(p,{0,0,1},10);
+    REQUIRE(s.marks.size()==1);
+    const float before=s.marks.front().dent;
+    strike(p,{0,0,1},10);
+    REQUIRE(s.marks.size()==1);
+    CHECK(s.marks.front().dent>before);
+    strike(p-glm::vec3(.10f,0,0),{0,0,1},0);
+    CHECK(glm::distance(s.marks.front().p,p)<1e-5f);
+    strike(p,{-1,0,0},10);
+    REQUIRE(s.marks.size()==2);
+    CHECK(s.marks.front().dir.z>.99f);
+    CHECK(s.marks.back().dir.x<-.99f);
+}
+
+TEST_CASE("The skin fades through the outer shoulder of an impact without a step", "[car_damage]") {
+    car_damage::State st;
+    car_damage::Mark m;
+    m.r=.6f; m.dent=.15f; m.dir={0,0,1};
+    st.marks.push_back(m);
+    auto depth=[&](float x) {
+        glm::vec3 pos,normal;
+        float sc=0;
+        car_damage::deform(st,{},{},{},{x,0,0},{0,0,-1},pos,normal,sc);
+        return pos.z;
+    };
+    CHECK(depth(.6f)>.005f);
+    CHECK(std::abs(depth(.6f-.0002f)-depth(.6f+.0002f))<.001f);
+    CHECK(std::abs(depth(.8f))<1e-5f);
+}
+
 TEST_CASE("A panel can peel along a seam without opening an intact mesh", "[car_damage][crashparts]") {
     struct V { glm::vec3 position; };
     std::vector<V> vertices={{{-1,0,0}},{{1,0,0}},{{1,1,0}},{{-1,1,0}}};

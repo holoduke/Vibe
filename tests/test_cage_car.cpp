@@ -56,6 +56,47 @@ float run(cage_car::Car& car, Floor& f, float seconds, float dt) {
 }
 }  // namespace
 
+TEST_CASE("a disc heats by braking work and recovers in the airflow", "[cage_car]") {
+    cage_car::Corner corner;
+    corner.brake_heat(.01f,40,2,100,0,.8f,4000);
+    CHECK(std::abs(corner.disc-26.f)<.001f);
+    for (int i=0;i<100;++i) corner.brake_heat(.1f,40,2,0,0,1,4000);
+    CHECK(corner.disc<26.f);
+    CHECK(corner.brake_factor()==1.f);
+    for (int i=0;i<100;++i) corner.brake_heat(.01f,40,2,150,0,1,4000);
+    CHECK(corner.brake_factor()<.9f);
+    CHECK(corner.brake_factor()>.5f);
+    for (int i=0;i<1200;++i) corner.brake_heat(.1f,40,2,0,0,1,4000);
+    CHECK(corner.brake_factor()==1.f);
+}
+
+TEST_CASE("a direct arch blow bends one corner and leaves brake drag", "[cage_car]") {
+    using cage_car::Corner;
+    const float joules=Corner::arch_work({.08f,0,0},.34f,18000);
+    CHECK(Corner::arch_work({1.6f,0,0},.34f,18000)==0);
+    CHECK(Corner::arch_work({0,1,0},.34f,18000)==0);
+    Corner c;
+    c.strike({1,0,0},joules,1.f,3800,.34f);
+    CHECK(c.bind_torque(3800,.34f)==0.f);
+    c.strike({1,0,0},joules,19.f,3800,.34f);
+    CHECK(c.tie>.8f);
+    CHECK(c.rim>.8f);
+    CHECK(c.bind_torque(3800,.34f)>0.f);
+}
+
+TEST_CASE("a fresh or relocated car reports all four wheels at its new position before stepping", "[cage_car]") {
+    cage_car::Car car;
+    const auto p=params(3e7f,1.6f,.5f);
+    auto at=glm::translate(glm::mat4(1.f),{617,60,-3576});
+    car.init(p,at);
+    for (int i=0;i<4;++i)
+        CHECK(glm::distance(glm::vec3(at*glm::vec4(p.d.wheel_pos[i],1.f)),glm::vec3(car.wheel(i).xf[3]))<.01f);
+    at=glm::rotate(glm::translate(glm::mat4(1.f),{662,60,-3602.5f}),-1.57f,{0,1,0});
+    car.teleport(at);
+    for (int i=0;i<4;++i)
+        CHECK(glm::distance(glm::vec3(at*glm::vec4(p.d.wheel_pos[i],1.f)),glm::vec3(car.wheel(i).xf[3]))<.01f);
+}
+
 TEST_CASE("the cage car stands on its four wheels", "[cage_car]") {
     Floor f;
     cage_car::Car car;

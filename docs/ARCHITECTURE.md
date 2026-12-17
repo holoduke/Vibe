@@ -14,6 +14,10 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-18. [Police station weapons](systems/places.md#police-station-weapons) can be collected individually behind reception. The [inventory](../src/game/inventory.h) tracks the guns and their stands across saves.
 
+- 2026-12-18. [Crash damage](systems/racing-and-flight.md#crash-damage) gives the roof, pillars, sills and rear quarters separate [panel meshes](../src/engine/panel_mesh.h). Repeated impacts deepen the original dent, adjacent faces retain separate creases and [scraped paint](../shaders/cube.frag) exposes primer and metal.
+
+- 2026-12-18. The [Northbank Cup](systems/racing-and-flight.md#northbank-cup) runs four GTs through 48 gates, three timed sectors and a working pit lane. [Wheel damage and disc temperature](../src/engine/car_corner.h) affect steering and braking. [Race tests](../tests/test_minigame.cpp) cover timing, stops and a high-speed pit wall strike.
+
 - 2026-12-17. [Panorama](systems/roads.md#northbank-circuit) takes Northbank over a 96 m crest on a sweeping left turn. Its [profile test](../tests/test_road_bake.cpp) samples the bend every 20 m. The [near models](../tools/track/make_northbank.py) include formed seats, racing slicks, folded guardrails and light visors.
 
 - 2026-12-17. [Northbank Circuit](systems/roads.md#northbank-circuit) adds a paved 4.93 km lap west of the power station. The [road network](../src/engine/highway.cpp) carries the public approach, lap and pit lane. The [model generator](../tools/track/make_northbank.py) places the safety equipment and paddock from the baked road and shares the [kerb layout](../src/engine/northbank.h) with wheel contact.

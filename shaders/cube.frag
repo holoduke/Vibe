@@ -1387,16 +1387,28 @@ void main() {
         // scratched it is here comes as the length of the vertex normal (1 clean .. 2 to the
         // primer). Scratches run level along the panels in fine streaks; where they are deep the
         // paint is gone to grey primer and bright bare metal, matt.
-        float car_scr = 0.0;
+        float car_scr = 0.0, car_steel = 0.0;
         if (vTexParams.w < -1.5 && vEmissive.a < 0.5) {
             float amount = clamp(length(vNormal) - 1.0, 0.0, 1.0);
             if (amount > 0.01) {
                 vec3 op = vObjectPos;
-                float streak = ap_noise(vec3(op.x * 3.0, op.y * 90.0, op.z * 2.5)) * 0.65 + ap_noise(vec3(op.x * 7.0, op.y * 210.0, op.z * 6.0)) * 0.35;
-                float patchy = ap_noise(op * 6.0 + 3.7) * 0.7 + ap_noise(op * 17.0 + 1.3) * 0.3;     // (softer blotches: they read as torn metal when hard-edged)
-                car_scr = smoothstep(0.95 - amount, 1.35 - 0.8 * amount, streak * 0.75 + patchy * 0.45) * smoothstep(0.0, 0.25, amount);
-                float metal = smoothstep(0.55, 0.9, streak) * amount;
-                albedo = mix(albedo, mix(vec3(0.30, 0.30, 0.29), vec3(0.62, 0.62, 0.63), metal), car_scr);
+                // Broad paint transfer breaks up into chips, primer and
+                // narrow scores. Keep the pattern attached to the sheet.
+                float detail = 1.0 - smoothstep(7.0, 24.0, length(vWorldPos - scene.camera_pos.xyz));
+                float blotch = ap_noise(op * 8.0 + 3.7);
+                float rake = op.y + 0.047*op.x - 0.016*op.z + 0.014*blotch;
+                float streak = ap_noise(vec3(op.x * 4.0, rake * 103.0, op.z * 3.2));
+                float chip = 0.5;
+                if (detail > 0.0) {
+                    chip = mix(0.5, ap_noise(op * 83.0), detail);
+                    streak = mix(streak, ap_noise(vec3(op.x*11.0,rake*283.0,op.z*7.0)), 0.34*detail);
+                }
+                float wear = 0.62*amount + 0.55*streak + 0.32*blotch + 0.19*chip;
+                car_scr = smoothstep(0.83,1.10,wear)*smoothstep(0.04,0.34,amount);
+                car_steel = smoothstep(1.13,1.34,wear)*smoothstep(0.45,0.92,amount);
+                vec3 primer = vec3(0.135,0.13,0.122)*(0.65+0.7*chip);
+                vec3 steel = vec3(0.46,0.48,0.50)*(0.60+0.7*streak);
+                albedo = mix(albedo,mix(primer,steel,car_steel),car_scr);
             }
         }
         int fast_mat = is_terrain_pre ? 3 : (cd_leaf ? 2 : 1);
@@ -1408,7 +1420,7 @@ void main() {
         if (albedo_idx_raw == -66) rmf = vec2(vUv.x, 0.0);
         if (albedo_idx_raw == -67) rmf = rook_finish(vTexParams.z);
         if (g_kit_rm.x >= 0.0) rmf = g_kit_rm;              // (the equipment kit's own roughness and metal: gse_kit.glsl)
-        rmf = mix(rmf, vec2(0.55, 0.0), car_scr);           // (a scratch is matt)
+        rmf = mix(rmf, vec2(mix(0.65,0.32,car_steel),0.92*car_steel),car_scr);
         rmf.x = mix(mix(rmf.x, rmf.x * 0.55, rain_wet), 0.04, rain_pool);
         rmf.x = clamp(rmf.x * g_rf_rough, 0.05, 1.0);
         rmf.x = mix(rmf.x, 0.92, g_gp_share);          // (the ground pasted on: soil's roughness)
@@ -1427,7 +1439,7 @@ void main() {
         // roughness in its top 5 bits (code / 31: 0.06 clean, a work vehicle's dusty coat 0.24, scratched or burnt
         // through to 0.6 - its strength falls with it) and the sun's glint off the flakes here in the low 5 (0..1).
         // Read as a plain roughness by the other passes it is about the coat's. Matte paint (-14) stays material 1.
-        if (is_mesh_draw && (albedo_idx_raw == -6 || albedo_idx_raw == -13 || albedo_idx_raw == -15) && g_people_mat <= 0 && vEmissive.a < 0.5) {
+        if (is_mesh_draw && (albedo_idx_raw == -6 || albedo_idx_raw == -13 || albedo_idx_raw == -15) && g_people_mat <= 0 && vEmissive.a < 0.5 && car_scr<0.92) {
             float cc_r = albedo_idx_raw == -15 ? 0.24 : 0.06;
             cc_r = mix(cc_r, 0.6, smoothstep(0.15, 0.6, car_scr));          // (a scratch takes the coat off)
             float glint = 0.0;

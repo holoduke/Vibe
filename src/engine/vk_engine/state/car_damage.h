@@ -33,6 +33,7 @@ struct VulkanEngine::CarDamageState {
             bool power_unit=false,rear=false;
             glm::vec3 pivot{0},extent{0};
             float radius=1;
+            std::vector<uint8_t> skins; // panel_mesh.h, welded outer skins by vertex
             size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
         car_damage::Cage cage;                                      // as built (made at the first blow: cheap)

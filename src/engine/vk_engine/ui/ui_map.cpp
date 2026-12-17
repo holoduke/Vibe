@@ -76,7 +76,7 @@ bool pursuit_visible(uint32_t self, bool authority) {
 }
 
 const std::vector<game::travel::Resolved>& pause_spots();                          // ui_pause.cpp
-bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now);           // places/race_game.cpp
+bool minigame_circle(glm::vec2& xz, std::string& name, bool& open_now, int index); // places/race_game.cpp
 
 namespace {
 
@@ -804,7 +804,7 @@ void VulkanEngine::draw_minimap() {
     };
     {
         glm::vec2 c; std::string nm; bool open_now = false;
-        if (minigame_circle(c, nm, open_now) && open_now) pinned(c, wm::Poi::Mission);
+        for (int i=0;minigame_circle(c,nm,open_now,i);++i) if (open_now) pinned(c,wm::Poi::Mission);
     }
     if (M.wp_on) {
         if (glm::distance(M.wp, me) < wm::kWaypointReached) { M.wp_on = false; log::info("[map] waypoint reached"); }
@@ -965,7 +965,7 @@ void VulkanEngine::build_map_ui() {
     std::vector<PoiPt> pts = M.pois;
     {
         glm::vec2 c; std::string nm; bool open_now = false;
-        if (minigame_circle(c, nm, open_now)) {
+        for (int i=0;minigame_circle(c,nm,open_now,i);++i) {
             PoiPt q; q.kind = wm::Poi::Mission; q.name = nm; q.note = open_now ? "Step into the circle to race" : "A race is on"; q.xz = c; q.rank = 0;
             pts.push_back(q);
         }

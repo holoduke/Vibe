@@ -2819,6 +2819,24 @@ void PhysicsWorld::vehicle_teleport(glm::vec3 position, float yaw, float roll) {
     bi.SetLinearAndAngularVelocity(vehicle_->body, JPH::Vec3::sZero(), JPH::Vec3::sZero());
 }
 
+float PhysicsWorld::vehicle_hottest_disc() const {
+    float temp=24.f;
+    if (vehicle_ && vehicle_->cage)
+        for (int w=0;w<4;++w) temp=std::max(temp,vehicle_->cage->corner(w).disc);
+    return temp;
+}
+
+void PhysicsWorld::vehicle_service() {
+    if (!vehicle_exists() || !vehicle_->cage) return;
+    auto& v=*vehicle_;
+    auto fresh=std::make_unique<cage_car::Car>();
+    fresh->init(v.cage->params(),v.cage->pose());
+    v.trial.reset();
+    v.partners.clear();
+    v.prev_valid=false;
+    v.cage=std::move(fresh);
+}
+
 void PhysicsWorld::vehicle_shift(glm::vec3 delta) {
     if (!vehicle_exists()) return;
     vehicle_->prev_valid = false;

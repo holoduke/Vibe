@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/car_damage.h"
 #include <glm/geometric.hpp>
 #include <algorithm>
 #include <glm/vec3.hpp>
@@ -8,6 +9,93 @@
 #include <vector>
 
 namespace vibe::car_damage {
+
+// Welded skins that can buckle independently of the detachable pieces.
+// Classify in the rest frame, before a roll or side hit changes the outline.
+enum class SkinPanel : uint8_t { Frame, Roof, LeftQuarter, RightQuarter, LeftSill, RightSill, LeftPillar, RightPillar };
+
+inline SkinPanel skin_panel(const Shape& s,glm::vec3 p) {
+    const float axle=.5f*(s.wheel[2].z+s.wheel[3].z);
+    const float front=.5f*(s.wheel[0].z+s.wheel[1].z);
+    const float width=std::abs(p.x)/std::max(.3f,s.hull_x);
+    const bool left=p.x<0;
+    if (p.y>s.hi.y-.15f && width<.82f && p.z>front && p.z<axle+.28f) return SkinPanel::Roof;
+    if (width<.62f) return SkinPanel::Frame;
+    if (p.y<.33f && p.z>front+s.wheel_r && p.z<axle-s.wheel_r)
+        return left ? SkinPanel::LeftSill:SkinPanel::RightSill;
+    if (p.y>s.seat.y-.08f && p.z>front && p.z<axle+.22f)
+        return left ? SkinPanel::LeftPillar:SkinPanel::RightPillar;
+    if (p.z>s.seat.z+.45f && p.y>.25f)
+        return left ? SkinPanel::LeftQuarter:SkinPanel::RightQuarter;
+    return SkinPanel::Frame;
+}
+
+// Keep the index buffer immutable during a race. Only duplicate a vertex
+// where two stamped panels share it. The weld remains closed at rest.
+template<class Vertex>
+std::vector<uint8_t> split_skins(std::vector<Vertex>& vertices,std::vector<uint32_t>& indices,const Shape& shape) {
+    std::vector<uint8_t> skins(vertices.size(),255);
+    std::unordered_map<uint64_t,uint32_t> copies;
+    for (size_t t=0;t+2<indices.size();t+=3) {
+        const auto centre=(vertices[indices[t]].position+vertices[indices[t+1]].position+
+                           vertices[indices[t+2]].position)/3.f;
+        const auto panel=uint8_t(skin_panel(shape,centre));
+        for (size_t k=t;k<t+3;++k) {
+            const auto v=indices[k];
+            if (skins[v]==255 || skins[v]==panel) { skins[v]=panel; continue; }
+            auto [it,added]=copies.emplace((uint64_t(v)<<8)|panel,uint32_t(vertices.size()));
+            if (added) {
+                const auto copy=vertices[v];
+                vertices.push_back(copy);
+                skins.push_back(panel);
+            }
+            indices[k]=it->second;
+        }
+    }
+    return skins;
+}
+
+// A pressed sheet yields around the footprint of the obstacle. A shallow
+// hollow, a narrow return lip and two tapered ridges run along its stiff
+// direction. Keep the highest load at overlaps so repeated hits cannot
+// stack multiple layers of the same fold. The cage supplies the main crush.
+inline glm::vec3 panel_relief(SkinPanel panel,int piece,glm::vec3 p,const std::vector<Mark>& marks,float& scratch) {
+    const bool roof=panel==SkinPanel::Roof;
+    const bool pillar=panel==SkinPanel::LeftPillar || panel==SkinPanel::RightPillar;
+    const bool sill=panel==SkinPanel::LeftSill || panel==SkinPanel::RightSill;
+    const bool lid=roof || piece==kBonnet || piece==kBoot;
+    const bool bumper=piece==kBumperF || piece==kBumperR;
+    const float compliance=pillar ? .32f:sill ? .51f:roof ? 1.12f:bumper ? .74f:1.f;
+    float best=0;
+    glm::vec3 delta(0);
+    for (const auto& m:marks) {
+        const float strain=std::max(m.dent,m.shortening);
+        if (strain<.018f || m.r<.05f) continue;
+        const auto r=p-m.p;
+        const float radius=std::clamp(m.r*.74f,.16f,.66f);
+        if (glm::dot(r,r)>radius*radius) continue;
+        const float along=glm::dot(r,m.dir);
+        const auto across=r-along*m.dir;
+        const float x=lid || bumper ? across.x:across.z;
+        const float y=lid ? across.z:across.y;
+        const float skew=.24f*std::sin(float(m.seed)*1.41f);
+        const float u=(x+skew*y)/radius, v=(y-skew*x)/radius;
+        const float radial=std::sqrt(glm::dot(across,across)/(radius*radius)+.75f*v*v);
+        const float strength=glm::smoothstep(.018f,.14f,strain)*
+            (1.f-glm::smoothstep(.22f,.62f,std::abs(along)/radius))*
+            (1.f-glm::smoothstep(.72f,1.f,radial));
+        if (strength<=best) continue;
+        best=strength;
+        const float bowl=1.f-glm::smoothstep(.08f,.48f,radial);
+        const float lip=1.f-glm::smoothstep(0.f,.18f,std::abs(radial-.53f));
+        const float ridge=1.f-glm::smoothstep(.008f,.16f,std::abs(std::abs(v)-.31f+.22f*u*u));
+        const float rake=ridge*glm::smoothstep(.15f,.44f,std::abs(u));
+        delta=m.dir*(strength*compliance*(.019f*bowl-.010f*lip-.013f*rake));
+        // Paint splits along the tensile ridge, leaving clear coat between folds.
+        scratch=std::max(scratch,strength*(.54f*lip+.72f*rake));
+    }
+    return delta;
+}
 
 // Prepare an irregular fracture line along existing triangle edges.
 // Coincident vertices stay closed until the two lips are displaced by
@@ -43,14 +131,15 @@ std::vector<int8_t> panel_seam(std::vector<Vertex>& vertices,std::vector<uint32_
 // Bisect long edges on the damage mesh only. The edge test uses both ends
 // so adjacent triangles make the same split even across material seams.
 template<class Vertex>
-void refine_panels(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, float nose, float tail) {
+void refine_panels(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, float nose, float tail, bool painted=false) {
+    const float spacing=painted ? (tail-nose>5.6f ? .125f:.072f):.16f;
     std::unordered_map<uint64_t,uint32_t> midpoints;
     std::vector<uint32_t> refined;
     refined.reserve(indices.size());
     auto split=[&](auto&& self,uint32_t a,uint32_t b,uint32_t c,int depth)->void {
         const uint32_t ids[]={a,b,c};
         int edge=-1;
-        float longest=0.16f*0.16f;
+        float longest=spacing*spacing;
         for (int k=0;k<3;++k) {
             const auto& p=vertices[ids[k]].position;
             const auto& q=vertices[ids[(k+1)%3]].position;
@@ -58,7 +147,7 @@ void refine_panels(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices
             // pillars. Give a side impact vertices to move below the windows.
             const bool lowerSide=tail-nose>5.6f && std::min(p.y,q.y)<1.9f &&
                 ((p.x>0.75f && q.x>0.75f) || (p.x< -0.75f && q.x< -0.75f));
-            if (!lowerSide && std::min(p.z,q.z)>nose+1.35f && std::max(p.z,q.z)<tail-1.35f) continue;
+            if (!painted && !lowerSide && std::min(p.z,q.z)>nose+1.35f && std::max(p.z,q.z)<tail-1.35f) continue;
             const float length2=glm::dot(p-q,p-q);
             if (length2>longest) { longest=length2; edge=k; }
         }

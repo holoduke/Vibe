@@ -130,7 +130,9 @@ VulkanEngine::CarDamageState::Car* VulkanEngine::CarDamageState::car(const JeepS
             std::vector<std::vector<car_damage::Bind>> out(mp->parts.size());
             for (size_t i = 0; i < mp->parts.size(); ++i) {
                 auto& part=mp->parts[i];
-                car_damage::refine_panels(part.verts,part.idx,mp->shape.lo.z,mp->shape.hi.z);
+                car_damage::refine_panels(part.verts,part.idx,mp->shape.lo.z,mp->shape.hi.z,part.paint);
+                if (part.paint && part.piece==car_damage::kFixed)
+                    part.skins=car_damage::split_skins(part.verts,part.idx,mp->shape);
                 if (part.paint && part.piece>0 && part.piece!=car_damage::kMirrorL && part.piece!=car_damage::kMirrorR) {
                     const bool side=part.piece==car_damage::kDoorL || part.piece==car_damage::kDoorR ||
                                     part.piece==car_damage::kWingL || part.piece==car_damage::kWingR;
@@ -149,7 +151,9 @@ VulkanEngine::CarDamageState::Car* VulkanEngine::CarDamageState::car(const JeepS
                     const Vertex& s = mp->parts[i].verts[v];
                     const glm::ivec3 q = glm::ivec3(glm::round(s.position * 1000.0f)) & glm::ivec3(0xFFFF);
                     const glm::ivec3 o = glm::ivec3(glm::round(glm::normalize(s.normal) * 3.0f)) + glm::ivec3(3);
-                    const uint64_t key = uint64_t(q.x) | (uint64_t(q.y) << 16) | (uint64_t(q.z) << 32) | (uint64_t(o.x) << 48) | (uint64_t(o.y) << 52) | (uint64_t(o.z) << 56);
+                    const auto& skins=mp->parts[i].skins;
+                    const uint64_t skin=skins.empty() ? 0u:skins[v];
+                    const uint64_t key = uint64_t(q.x) | (uint64_t(q.y) << 16) | (uint64_t(q.z) << 32) | (uint64_t(o.x) << 48) | (uint64_t(o.y) << 52) | (uint64_t(o.z) << 56) | (skin<<60);
                     auto it = ids.find(key);
                     if (it == ids.end()) it = ids.emplace(key, int(ids.size())).first;
                     mp->group[i][v] = it->second;
@@ -405,6 +409,10 @@ std::vector<std::vector<Vertex>> VulkanEngine::CarDamageState::vertices(const Mo
             glm::vec3 op, on; float sc;
             car_damage::deform(st, M.rest_f, nf, M.bind[i][v], s.position, s.normal, op, on, sc);
             sheet.apply(st,s.position,P.inner,op,sc);
+            if (P.paint && !P.inner) {
+                const auto panel=P.skins.empty() ? car_damage::SkinPanel::Frame:car_damage::SkinPanel(P.skins[v]);
+                op+=car_damage::panel_relief(panel,P.piece,s.position,st.marks,sc);
+            }
             if (!P.inner && !folds.empty()) {
                 glm::vec3 push(0),gradient(0);
                 float peak=0;

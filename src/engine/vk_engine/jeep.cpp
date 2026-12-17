@@ -1105,6 +1105,15 @@ void VulkanEngine::init_jeep() {
             if (jeep_all_.size()>before)
                 g_spot_cars.push_back({jeep_all_.back(),{at.x-39.f+12.f*bay,at.z+24.f,-1.5707963f}});
         }
+        // A matched field in front of garages 02-05, separate from the free drive cars.
+        const glm::vec3 colours[]={{.81f,.82f,.83f},{.025f,.14f,.72f},{.81f,.028f,.014f},{.98f,.57f,.017f}};
+        for (int bay=0;bay<4;++bay) {
+            const size_t before=jeep_all_.size();
+            add("assets/sportscar",colours[bay],sports,1.f,-14);
+            if (jeep_all_.size()==before) continue;
+            jeep_all_.back()->cup_bay=bay;
+            g_spot_cars.push_back({jeep_all_.back(),{at.x-87.f+12.f*bay,at.z+24.f,-1.5707963f}});
+        }
     }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
@@ -1991,12 +2000,24 @@ void VulkanEngine::jeep_feed_world() {
     const glm::vec3 pos(J.st.body[3]);
     const glm::vec2 p2(pos.x, pos.z);
     // -- the ground patch --
-    if (J.patch_busy && J.patch_job.valid() && J.patch_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    // At circuit speeds a delayed ground job can still be in flight when
+    // the front wheels reach the last rows. Keep 12 metres for wheelbase
+    // and motion. After a grid relocation, discard a stale job entirely.
+    constexpr float usable=.5f*float(kPatchN-1)*kPatchCell-12.f;
+    auto covered=[&](glm::vec2 centre) {
+        const auto d=glm::abs(p2-centre);
+        return std::max(d.x,d.y)<usable;
+    };
+    if (J.patch_busy && J.patch_job.valid() && (!J.patch_valid || !covered(J.patch_centre) ||
+        J.patch_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
         JeepState::Patch P = J.patch_job.get();
         J.patch_busy = false;
-        physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
-        J.patch_centre = P.centre; J.patch_valid = true;
+        if (J.patch_valid && covered(P.centre)) {
+            physics_->vehicle_set_ground(std::move(P.h), kPatchN, P.org, kPatchCell);
+            J.patch_centre = P.centre;
+        } else J.patch_valid=false;
     }
+    if (!covered(J.patch_centre)) J.patch_valid=false;
     // (made again too when the car has come onto another road: a ramp that becomes a flyover further on)
     // (2026-12-03: and when the stored ground under it has changed - a bomb's crater away from the home tile is
     //  written into the regions' height tiles a moment after the blast. The patch was only made again 48 m on:

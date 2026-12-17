@@ -44,6 +44,10 @@ TEST_CASE("minigame: the level's file reads; a line not understood is refused wi
     INFO(err);
     REQUIRE(minigame::parse(ss.str(), defs, &err));
     REQUIRE(!defs.empty());
+    const auto cup=std::find_if(defs.begin(),defs.end(),[](auto& d){ return d.id=="northbank"; });
+    REQUIRE(cup!=defs.end());
+    CHECK(cup->laps==2);
+    CHECK(cup->kind=="race");
     const minigame::Def& d = defs[0];
     CHECK(d.kind == "race");
     CHECK(d.laps == 1);
@@ -306,6 +310,94 @@ cage_car::Params bench_car() {
 // THE RACE ON THE BENCH: four of the tests' cage cars from the grid, three laps, each with its driver; every car is a
 // moving box to the others. They all finish, nobody is ever inside another, the quickest driver's laps are near the
 // lap bench's 64 s.
+TEST_CASE("a GT sees the near end of a thin pit wall before crossing it at speed", "[race]") {
+    const auto p=bench_car();
+    cage_car::Car car;
+    race::HeightGrid floor;
+    floor.fill({-20,-20},{20,20},1.f,[](float,float){return 0.f;});
+    race::CarWorld world;
+    world.G=&floor;
+    // The cage derives centre velocity from the moving nodes on its step.
+    car.init(p,glm::translate(glm::mat4(1.f),glm::vec3(-65.f*world.dt,0,0)));
+    car.impulse({p.d.mass*65.f,0,0},car.com());
+    car.step(world.dt,world);
+    REQUIRE(car.velocity().x>63.f);
+    race::Solid wall;
+    wall.fixed=true;
+    wall.lo={1.30f,-1,-50.f};
+    wall.hi={1.40f,2,2.f};
+    std::vector<cage_car::Contact> contacts;
+    race::car_contacts(car,&wall,1,1.f/120.f,contacts);
+    REQUIRE_FALSE(contacts.empty());
+    for (auto& hit:contacts) {
+        CHECK(hit.other==0);
+        CHECK_FALSE(hit.ground);
+        CHECK(hit.n.x<-.99f);
+        CHECK(hit.depth<0);
+    }
+    world.solids=&wall; world.n_solids=1;
+    for (int i=0;i<30;++i) car.step(world.dt,world);
+    CHECK(car.finite());
+    CHECK(car.com().x<wall.lo.x);
+    CHECK(std::max(car.corner(1).severity,car.corner(3).severity)>.1f);
+}
+
+TEST_CASE("Northbank uses line crossings for sector records and race order", "[minigame][race]") {
+    race::Course c;
+    c.length=90; c.gates=3; c.circuit=true;
+    race::Progress p;
+    auto tick=[&](float x,float dt=1.f) { return race::advance(p,c,x,0,true,dt,2); };
+    tick(85,0);
+    tick(5);
+    CHECK_THAT(p.lap_t,WithinAbs(.5,.0001));
+    tick(35); tick(65);
+    REQUIRE(tick(5));
+    CHECK(p.split==2);
+    CHECK_THAT(p.last_lap,WithinAbs(10./3.,.0001));
+    CHECK_THAT(p.sector[0]+p.sector[1]+p.sector[2],WithinAbs(p.last_lap,.0001));
+    CHECK_FALSE(p.has_delta);
+    tick(35,.7f);
+    CHECK(p.split==0);
+    CHECK(p.has_delta);
+    CHECK(p.split_delta<0.f);
+    tick(65,1.3f);
+    CHECK(p.split_delta>0.f);
+    CHECK_THAT(p.best_sector[1],WithinAbs(1.,.0001));
+    REQUIRE(tick(5));
+    CHECK_THAT(p.finish_t,WithinAbs(7.-1./6.,.0001));
+    CHECK_THAT(p.finish_t,WithinAbs(.5+p.lap_times[0]+p.lap_times[1],.0001));
+    CHECK_FALSE(tick(10));
+}
+
+TEST_CASE("Northbank timing follows the pit lane and service requires a continuous stop", "[minigame][race]") {
+    race_track::Track t;
+    std::string err;
+    REQUIRE(race_track::load(VIBE_SOURCE_DIR "/assets/world/northbank.track",t,&err));
+    auto c=race::course_of(t,48);
+    c.circuit=true;
+    REQUIRE(race_track::grid_slots(t).size()>=4);
+    race::Progress p;
+    for (float x=-4;x<c.length+1;x+=1.f) {
+        const auto s=race::wrap(c.start_s+x,t.length);
+        const float d=race_track::pit_offset(t,s);
+        race::advance(p,c,s,race::timing_offset(t,s,d),true,1.f/30.f,2);
+    }
+    CHECK(p.lap==1);
+    CHECK_FALSE(p.missed);
+    const auto gate=c.start_s+c.gate_at(0);
+    race::advance(p,c,gate-3,0,true,.1f,2);
+    race::advance(p,c,gate+1,race::timing_offset(t,gate,-9),true,.1f,2);
+    CHECK(p.next_gate==0);
+    race::PitStop pit;
+    CHECK_FALSE(pit.step(true,0,5));
+    CHECK_FALSE(pit.step(true,1,1));
+    CHECK_FALSE(pit.step(true,0,5));
+    CHECK(pit.step(true,0,1));
+    CHECK_FALSE(pit.step(true,0,10));
+    CHECK_FALSE(pit.step(false,0,1));
+    CHECK_FALSE(pit.done);
+}
+
 TEST_CASE("race: four AI drivers race three laps of the home track and never pass through each other", "[minigame][race]") {
     const race_track::Track& T = home_track();
     race::HeightGrid G;

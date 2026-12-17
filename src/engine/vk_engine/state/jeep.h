@@ -23,6 +23,7 @@ struct VulkanEngine::JeepState {
     int shuttle_slot = -1;             // bus_place instance, including hidden buses in the count
     bool shuttle_hit = false;          // draw the deformable model after contact
     std::string dir;                   // assets/<dir>
+    int cup_bay = -1;                  // Northbank's four entrants, stable after loading a saved pose
     size_t draw_first = 0;             // its first part in jeep_draw_
     bool posed = false;                // it stands somewhere (st is valid)
     PhysicsWorld::VehicleDesc tune;    // what kind of car it is

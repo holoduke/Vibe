@@ -367,7 +367,8 @@ bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse
     const float fold = (0.028f+0.052f*panel)*load*load;
     Mark* mark = nullptr;
     for (auto& m : state.marks)
-        if (glm::distance(m.p,point)<0.65f*std::max(radius,m.r)) { mark=&m; break; }
+        if (glm::dot(m.dir,glm::normalize(inward))>.50f &&
+            glm::distance(m.p,point)<0.65f*std::max(radius,m.r)) { mark=&m; break; }
     if (!mark) {
         if (state.marks.size()>=kMaxMarks) return false;
         mark=&state.marks.emplace_back();
@@ -391,9 +392,15 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
     for (const Mark& m : s.marks) {
         squeeze=std::max(squeeze,m.shortening);
         const glm::vec3 v = p - m.p;
-        const float d = glm::length(v);
-        if (d >= m.r) continue;
-        const float q = d / m.r, f = (1.0f - q * q) * (1.0f - q * q);
+        // The press spreads further across the sheet than into it. Use
+        // the same ellipse as displace(), including its outer roll-off.
+        // Cutting the mesh at a spherical radius left a step across hoods.
+        const float d2=glm::dot(v,v);
+        if (m.r<=0.f || .5625f*d2>=m.r*m.r) continue;
+        const float axial=glm::dot(v,m.dir);
+        const auto across=v-m.dir*axial;
+        const float reach2=axial*axial+.5625f*glm::dot(across,across);
+        if (reach2>=m.r*m.r) continue;
         if (m.dent > 0.0f) {
             // (the blow's own dent with its folds: car_deform.h - until 2026-12-03 a smooth dimple, m.dir x dent x f)
             const car_deform::Impact impact{m.p,m.dir,m.dent,m.r,m.seed,m.shortening};
@@ -410,13 +417,13 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
                 }
                 tilt -= slope-n*glm::dot(n,slope);
             } else {
-                const glm::vec3 rad = v - glm::dot(v, n) * n;
-                const float rl = glm::length(rad);
-                if (rl > 1e-4f) tilt += rad * (m.dent * (-4.0f * q * (1.0f - q * q) / m.r) / rl);
+                const auto slope=m.dir*axial+.5625f*across;
+                const float gradient=4.f*m.dent*glm::dot(n,m.dir)*(1.f-reach2/(m.r*m.r))/(m.r*m.r);
+                tilt+=gradient*(slope-n*glm::dot(n,slope));
             }
         }
         const float rs = std::min(m.r, 0.5f);      // (the paint is scratched where it was touched, not over the whole crumple)
-        scratch = std::max(scratch, m.scratch * smooth01(rs, 0.4f * rs, d));
+        scratch = std::max(scratch, m.scratch * smooth01(rs, 0.4f * rs, std::sqrt(d2)));
     }
     dp = car_deform::hold(s.cell, p, dp);          // (the cabin keeps its shape; a crumple zone gives kMaxCrush at most)
     const glm::vec3 p2 = p + dp;
@@ -867,14 +874,18 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
         float nd = 1e9f;
         for (Mark& m : s.marks) {
             const float d = glm::distance(m.p, p);
-            if (d < 0.6f * std::max(m.r, mr) && d < nd) { nd = d; near = &m; }
+            // A corner blow can crease the wing and the nose independently.
+            // Coalesce only on the same face and keep a later paint scrape
+            // from dragging a deep dent down the length of the car.
+            if (glm::dot(m.dir,n_in)>.50f && d < 0.6f * std::max(m.r, mr) && d < nd) { nd = d; near = &m; }
         }
         if (near) {
-            near->p = glm::mix(near->p, p, 0.3f);
+            const float weight=near->dent>.01f ? std::min(.5f,dent/(near->dent+dent)):.3f;
+            near->p = glm::mix(near->p, p, weight);
             near->r = std::min(1.2f, std::max(near->r, mr) + 0.01f);
             near->scratch = std::min(1.0f, near->scratch + 0.6f * scr);
             near->dent = std::min(kMaxDent, near->dent + 0.7f * dent);
-            near->dir = glm::normalize(near->dir + n_in);
+            near->dir = glm::normalize(glm::mix(near->dir,n_in,weight));
         } else {
             Mark m; m.p = p; m.dir = n_in; m.r = mr; m.scratch = scr; m.dent = std::min(dent, kMaxDent);
             m.seed = uint8_t((int(std::lround(p.x * 37.0f)) * 73 + int(std::lround(p.y * 41.0f)) * 19 + int(std::lround(p.z * 29.0f)) * 131 + int(s.marks.size()) * 7) & 0xFF);      // (from where it landed: the same on every machine)

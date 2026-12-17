@@ -43,6 +43,7 @@ inline float wrap_signed(float ds, float len) { ds = std::fmod(ds, len); if (ds 
 struct Course {
     float length = 1000.0f, start_s = 0.0f;
     int   gates = 8;
+    bool circuit = false;
     float gate_at(int k) const { return length * float(k + 1) / float(gates); }      // metres past the line; gate gates-1 IS the line
     float rel(float s) const { return wrap(s - start_s, length); }
 };
@@ -68,12 +69,37 @@ struct Progress {
     float finish_t = 0.0f;
     int   resets = 0;                  // times put back on the track
     std::vector<float> lap_times;
+    float sector_start = 0, split_delta = 0;
+    std::array<float,3> sector{}, best_sector{};
+    int split = -1;
+    bool has_delta = false;
 
     // How far it is in the race, for the places: metres from the first crossing of the line; a missed gate holds it.
     float score(const Course& c) const {
         if (!started) return has_rel ? -(c.length - rel) : -c.length;
         const float g0 = next_gate > 0 ? c.gate_at(next_gate - 1) : 0.0f, g1 = c.gate_at(next_gate);
         return float(lap) * c.length + std::clamp(has_rel ? rel : g0, g0, g1);
+    }
+};
+
+// The timing loops continue across the pit lane. Keep the same longitudinal
+// coordinate so entering the pits cannot skip a gate or gain a lap.
+inline float timing_offset(const race_track::Track& track,float s,float d) {
+    const float pit=race_track::pit_offset(track,s);
+    return pit!=0.f && std::abs(d-pit)<=race_track::pit_half_width()+.6f ? d-pit : d;
+}
+
+struct PitStop {
+    static constexpr float seconds=6.f;
+    float stopped=0;
+    bool done=false;
+    bool step(bool in_box,float speed,float dt) {
+        if (!in_box) { *this={}; return false; }
+        if (done) return false;
+        if (speed>.4f) { stopped=0; return false; }
+        stopped+=dt;
+        done=stopped>=seconds;
+        return done;
     }
 };
 
@@ -92,11 +118,16 @@ inline bool advance(Progress& p, const Course& c, float s, float d, bool on_line
     // wrong way: metres against the lap add up, a few metres forwards clear them
     if (ds < 0.0f) p.back_m -= ds; else if (ds > 0.0f) p.back_m = std::max(0.0f, p.back_m - 4.0f * ds);
     p.wrong_way = p.back_m > 18.0f;
-    const bool drove = ds > 0.0f && ds < kJump && std::abs(d) < kGateReach;
+    const bool drove = ds > 0.0f && ds < kJump && std::abs(d) < (c.circuit ? 7.3f : kGateReach);
     bool lap_done = false;
     if (!p.started) {
         // (the first crossing of the line: from the grid behind it)
-        if (drove && before > 0.5f * c.length && rel < 0.5f * c.length) { p.started = true; p.lap = 0; p.next_gate = 0; p.missed = false; }
+        if (drove && before > 0.5f * c.length && rel < 0.5f * c.length) {
+            p.started = true; p.lap = 0; p.next_gate = 0; p.missed = false;
+            // Race time starts at lights out. Flying lap and sector clocks
+            // start at the line, including just the fraction past it.
+            if (c.circuit) p.lap_t=dt*std::clamp(rel/ds,0.f,1.f);
+        }
         return false;
     }
     const float g = c.gate_at(p.next_gate);
@@ -104,12 +135,24 @@ inline bool advance(Progress& p, const Course& c, float s, float d, bool on_line
     const bool through = is_line ? (before > 0.5f * c.length && rel < 0.5f * c.length) : (before < g && rel >= g);
     if (drove && through) {
         p.missed = false;
+        const float carry=c.circuit ? dt*std::clamp((is_line ? rel : rel-g)/ds,0.f,1.f) : 0.f;
+        const float crossing=p.lap_t-carry;
+        if (c.circuit && c.gates%3==0 && (p.next_gate+1)%(c.gates/3)==0) {
+            p.split=p.next_gate/(c.gates/3);
+            float& best=p.best_sector[p.split];
+            const float elapsed=crossing-p.sector_start;
+            p.sector[p.split]=elapsed;
+            p.has_delta=best>0.f;
+            p.split_delta=p.has_delta ? elapsed-best : 0.f;
+            if (!p.has_delta || elapsed<best) best=elapsed;
+            p.sector_start=is_line ? 0.f : crossing;
+        }
         if (is_line) {
             p.next_gate = 0; ++p.lap; lap_done = true;
-            p.last_lap = p.lap_t; p.lap_times.push_back(p.lap_t);
-            if (p.best_lap <= 0.0f || p.lap_t < p.best_lap) p.best_lap = p.lap_t;
-            p.lap_t = 0.0f;
-            if (p.lap >= laps) { p.finished = true; p.finish_t = p.total_t; }
+            p.last_lap = crossing; p.lap_times.push_back(crossing);
+            if (p.best_lap <= 0.0f || crossing < p.best_lap) p.best_lap = crossing;
+            p.lap_t = carry;
+            if (p.lap >= laps) { p.finished = true; p.finish_t = p.total_t-carry; }
         } else ++p.next_gate;
     } else if (is_line) {
         // over the line by a jump or off the track: missed - until it is back before the line
@@ -205,7 +248,7 @@ inline float corner_speed(const race_track::Track& t, float s, float a_lat) {
 // One step of a driver. `grip_g`: what the tyres hold on this ground in m/s2 (the dirt's grip x the car's gravity);
 // `pace_k`: the rubber band's factor (and a test's); `others`: the other cars near.
 inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& tune, const DriverIn& in, const std::vector<Other>& others,
-                       float grip_g, float pace_k, float dt) {
+                       float grip_g, float pace_k, float dt, bool asphalt=false) {
     DriverOut o;
     const float hw = race_track::half_width(T);
     const float speed = glm::length(glm::vec2(in.vel.x, in.vel.z));
@@ -240,7 +283,7 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
         }
     }
     D.lane += std::clamp(want_lane - D.lane, -2.2f * dt, 2.2f * dt);
-    const float look = std::max(7.0f, 0.55f * speed);
+    const float look = std::max(7.0f, (asphalt ? .68f : .55f) * speed);
     glm::vec2 ad;
     glm::vec3 tgt = race_track::at(T, nr.s + look, &ad);
     {
@@ -257,7 +300,15 @@ inline DriverOut drive(Driver& D, const race_track::Track& T, const DriverTune& 
     // THE SPEED the bends ahead allow, braking counted in
     const float a_lat = grip_g * tune.pace * pace_k, a_brake = grip_g * tune.brake * pace_k;
     float vt = 1e9f;
-    for (float a = 0.0f; a < 110.0f; a += 2.0f) { const float cv = corner_speed(T, nr.s + a, a_lat); vt = std::min(vt, std::sqrt(cv * cv + 2.0f * a_brake * a)); }
+    // On a descent some of the brakes' work has to absorb the height lost.
+    // Look far enough ahead to brake from the end of the long straight.
+    const float horizon=asphalt ? std::clamp(speed*speed/(2.f*std::max(2.f,a_brake))+50.f,130.f,430.f) : 110.f;
+    for (float a=0.f; a<horizon; a+=2.f) {
+        const float cv=corner_speed(T,nr.s+a,a_lat);
+        const float dh=asphalt ? race_track::at(T,nr.s+a).y-in.pos.y : 0.f;
+        const float work=std::max(0.f,a_brake*a+9.81f*dh);
+        vt=std::min(vt,std::sqrt(cv*cv+2.f*work));
+    }
     // (flat out over a jump's run-up: the kicker and the tabletop are made for it)
     bool run_up = false;
     for (const race_track::Lip& l : race_track::lips(T)) { const float x = wrap(l.s - nr.s, T.length); if (x < 45.0f) run_up = true; }

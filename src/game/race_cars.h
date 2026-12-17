@@ -55,6 +55,7 @@ struct Solid {
     glm::vec3 lo{-0.9f, 0.2f, -2.2f}, hi{0.9f, 1.5f, 2.2f};
     glm::vec3 vel{0.0f};
     uint32_t  key = 0;
+    bool fixed = false;
 };
 
 // The cage's points that are inside another car's box: each is a contact with the box's nearest side face (or its
@@ -66,15 +67,23 @@ inline void car_contacts(const cage_car::Car& car, const Solid* solids, size_t n
     for (size_t k = 0; k < n; ++k) {
         const Solid& S = solids[k];
         const glm::vec3 mid = glm::vec3(S.body * glm::vec4(0.5f * (S.lo + S.hi), 1.0f));
-        if (glm::distance(mid, c) > 7.5f) continue;
+        // A pit wall may extend tens of metres either side of its centre.
+        const glm::vec3 delta=glm::transpose(glm::mat3(S.body))*(c-mid);
+        const glm::vec3 gap=glm::max(glm::abs(delta)-.5f*(S.hi-S.lo),glm::vec3(0.f));
+        if (glm::dot(gap,gap)>25.f) continue;
         if (pts.empty()) pts = car.contact_points_world();
         const glm::mat3 R(S.body);
         const glm::mat3 Rt = glm::transpose(R);
         const glm::vec3 o(S.body[3]);
-        const float skin = 0.22f;      // (found a hand ahead: the plane is there before the point is in it)
+        // A GT at 240 km/h travels over half a metre in one tick. Extend
+        // only the approach face of a fixed rail, keeping its ends tight.
+        const float skin = 0.22f;
+        const glm::vec3 travel = S.fixed ? (Rt*car.velocity())*dt : glm::vec3(0);
+        const auto lo=S.lo-glm::max(glm::vec3(skin),travel);
+        const auto hi=S.hi+glm::max(glm::vec3(skin),-travel);
         for (const glm::vec3& p : pts) {
             const glm::vec3 l = Rt * (p - o);
-            if (l.x < S.lo.x - skin || l.x > S.hi.x + skin || l.z < S.lo.z - skin || l.z > S.hi.z + skin || l.y < S.lo.y - 0.25f || l.y > S.hi.y + skin) continue;
+            if (l.x<lo.x || l.x>hi.x || l.z<lo.z || l.z>hi.z || l.y<S.lo.y-.25f || l.y>hi.y) continue;
             // the nearest way out: a side, an end, or up through the roof
             float best = l.x - S.lo.x; glm::vec3 nl(-1.0f, 0.0f, 0.0f); glm::vec3 ql(S.lo.x, l.y, l.z);
             if (S.hi.x - l.x < best) { best = S.hi.x - l.x; nl = glm::vec3(1.0f, 0.0f, 0.0f); ql = glm::vec3(S.hi.x, l.y, l.z); }
@@ -83,7 +92,7 @@ inline void car_contacts(const cage_car::Car& car, const Solid* solids, size_t n
             if (l.y > S.hi.y - 0.25f && S.hi.y - l.y < best * 0.5f) { best = S.hi.y - l.y; nl = glm::vec3(0.0f, 1.0f, 0.0f); ql = glm::vec3(l.x, S.hi.y, l.z); }
             cage_car::Contact ct;
             ct.p = p; ct.q = o + R * ql + S.vel * dt; ct.n = R * nl;
-            ct.friction = 0.2f; ct.other = S.key + 1u; ct.ground = false; ct.depth = best;
+            ct.friction = 0.2f; ct.other = S.fixed ? 0u:S.key + 1u; ct.ground = false; ct.depth = best;
             out.push_back(ct);
         }
     }

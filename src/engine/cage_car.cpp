@@ -321,6 +321,10 @@ void Car::init(const Params& p, const glm::mat4& pose) {
         nat_[wi] = maxl_[wi] + preload;
         load0_[wi] = m_w * grav_;
         wheel_[wi].len = d.suspension_rest;
+        // The game can sample water, tyre surfaces and suspension before
+        // the first step. An identity transform applies those forces at
+        // the world origin, kilometres away from the newly serviced car.
+        wheel_[wi].xf=glm::translate(pose,d.wheel_pos[wi]);
         // THE BRUSH TYRE (tyre_brush.h): sized so that its peak is the grip the tyre before it had (mu_ x the
         // load), its numbers given at the weight this wheel carries; what it loses sliding fast is the kind's
         // slide_drop (and a little for every tyre); all-terrain tyres (flat_slide) hold on past the peak.
@@ -2375,7 +2379,10 @@ void Car::substep(float h) {
         const float circuit=std::min(corner_[wi].fluid,corner_[3-wi].fluid);
         float tb = (wi < 2 ? d.brake_torque : d.brake_torque * P_.brake_rear) * brake_ * abs_[wi]*(1.f-corner_[wi].brake)*circuit;
         if (burnout_) tb = wi < 2 ? d.brake_torque : 0.0f;
+        tb*=corner_[wi].brake_factor();
         if (wi >= 2) tb += (old_hand ? d.handbrake_torque : std::min(d.handbrake_torque, hand_max_)) * hand_;
+        tb+=corner_[wi].bind_torque(load0_[wi],radius);
+        const float brakes=tb,spin_before=wspin_[wi];
         // THE ROLLING RESISTANCE (2026-12-05): a tyre that rolls loses energy in its flexing rubber - a torque against its
         // spin of Crr x the weight it carries x its radius, with the usual road tyre's Crr (2.5 bar):
         // 0.005 + (0.01 + 0.0095 (v / 100 km/h)^2) / 2.5 - 0.009 at a crawl, 0.013 at 100, 0.024 at 200 km/h. The weight
@@ -2397,6 +2404,8 @@ void Car::substep(float h) {
             const float dw = tb * h / Iw;
             wspin_[wi] = std::abs(wspin_[wi]) <= dw ? 0.0f : wspin_[wi] - (wspin_[wi] > 0.0f ? dw : -dw);
         }
+        corner_[wi].brake_heat(h,v_fwd,Iw,spin_before,wspin_[wi],tb>0.f ? brakes/tb:0.f,
+                              (wi<2 ? 3950.f:3200.f)*std::clamp(d.mass/1450.f,.65f,2.f));
         if (!on[wi]) {
             corner_[wi].advance(h,0,load0_[wi],v_fwd,fit_[wi].flat);
             wspin_[wi] *= 1.0f - std::min(1.0f, 0.3f * h); W.slip = 0.0f; ts_[wi] = tyre::State{}; hold_[wi] = 0.0f; continue; }
@@ -2731,6 +2740,11 @@ void Car::substep(float h) {
     for (OtherBody& B : others_) { if (B.act > 0) B.cnt = B.act; B.act = 0; }      // (round 7: the crush force shared by the contacts that pushed in the substep before)
     static thread_local std::vector<float> corr;
     corr.assign(cc_.size(), 0.0f);
+    // Several shell samples may hit the same post in one substep. Keep
+    // the largest local transfer at each hub rather than loading it once
+    // per triangle. The contact solve already removed the energy.
+    struct HubStrike { float work=0, closing=0; glm::vec3 n{0}; };
+    HubStrike arch[4]{};
     glm::vec3 out_sum(0.0f); int out_n = 0;
     for (size_t k = 0; k < cc_.size(); ++k) {
         CContact& c = cc_[k];
@@ -2845,6 +2859,14 @@ void Car::substep(float h) {
         for (int j = 0; j < 3; ++j) den += c.w[j] * c.w[j] * im_[c.node[j]];
         const float lam = -C / std::max(den, 1e-9f);
         if (panel && -C>h*1.6f) panels_.strike(node,.10f*lam*(-C)/(h*h));
+        if (!c.other && !c.ground && std::abs(c.n.y)<.8f && -C>h*2.5f) {
+            const float work=.5f*lam*(-C)/(h*h);
+            for (int w=0;w<4;++w) if (!off_[w]) {
+                const glm::vec3 hub=mount_of(w)-R_[1]*wheel_[w].len;
+                const float energy=Corner::arch_work(glm::transpose(R_)*(xc-hub),P_.d.wheel_radius,work);
+                if (energy>arch[w].work) arch[w]={energy,-C/h,glm::transpose(R_)*c.n};
+            }
+        }
         for (int j = 0; j < 3; ++j) {
             const size_t n = c.node[j];
             const glm::vec3 d = c.n * (c.w[j] * im_[n] * lam);
@@ -2852,6 +2874,8 @@ void Car::substep(float h) {
         }
         corr[k] = -C;
     }
+    for (int w=0;w<4;++w) if (arch[w].work>0)
+        corner_[w].strike(arch[w].n,arch[w].work,arch[w].closing,load0_[w],P_.d.wheel_radius);
     if (out_n > 0) { const glm::vec3 dl = out_sum / float(out_n); for (size_t i = 0; i < N; ++i) { x_[i] += dl; xp[i] += dl; } }      // (the way out, rigid: no speed)
     crush_and_hold(h, xp);      // (round 8: the crush into the nodes, the hard contact with the cars of finite mass)
     // ---- the velocities from the positions; friction where it touches; the chassis' damping
@@ -2966,6 +2990,12 @@ void Car::teleport(const glm::mat4& pose) {
     morph_t_ = 0.0f; morph_.clear();         // (a dent still being taken is not carried into the new place: it morphed a reset car back into it)
     q_ = glm::quat_cast(glm::mat3(pose));
     frame();
+    for (int w=0;w<4;++w) {
+        Wheel& wheel=wheel_[w];
+        wheel.xf=glm::translate(glm::mat4(1.f),org_+mount_of(w)-R_[1]*wheel.len)*glm::mat4(R_);
+        wheel.contact=false;
+        wheel.spin=wheel.slip=0;
+    }
     wake();
 }
 

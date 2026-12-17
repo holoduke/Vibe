@@ -4,7 +4,7 @@
 
 ## Northbank Circuit
 
-Take the signed junction off the power station road or select **Location → Northbank Circuit**. Two cars stand outside the garages. Drive east from the pit exit towards the cooling towers. The 4,946 m lap ranges from 51 to 96 m, with a straight of about 850 m past the 24 grid positions. The 531 m pit lane rejoins beyond the control tower. The board and start lights are scenery.
+Take the signed junction off the power station road or select **Location → Northbank Circuit**. Enter the [Northbank Cup](racing-and-flight.md#northbank-cup) at the yellow marker beside the garages or drive east from the pit exit towards the cooling towers. The 4,946 m lap ranges from 51 to 96 m, with a straight of about 850 m past the 24 grid positions. The 531 m pit lane rejoins beyond the control tower. The race uses the five lights on the HUD. The physical board and gantry lights are scenery.
 
 After East Ridge, the road climbs out of the saddle into Panorama. This long left turn crests 3,074 m into the lap. The road drops 45 m over the next 724 m, passing the 200, 150, 100 and 50 m braking boards before the hairpin. The sloping hillside and the clearing inside the bend preserve the driver's view towards the coast. The [road test](../../tests/test_road_bake.cpp) measures the grade over the entire lap and checks the direction and change of grade every 20 m through Panorama.
 
