@@ -211,7 +211,6 @@ bool light_vis_stale(VkExtent2D ext);
 void light_vis_prepare(VkDevice dev, VmaAllocator al, VkCommandBuffer cb, VkPipelineCache cache,
                        VkPipelineLayout layout, VkExtent2D ext);
 void light_vis_bindings(VkImageView views[9], VkBuffer& list);
-bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, const void* pc, uint32_t pc_size, VkExtent2D ext);
 void light_vis_destroy(VkDevice dev, VmaAllocator al);
 
 // The notice while background pipelines compile (loader_screen.cpp; from vkpipe::compile_status):

@@ -10,7 +10,7 @@ SOURCES = """taa.frag taau.frag svgf_atrous.frag deferred_lighting.frag compose.
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
 lamp_shadow_dn.comp svgf_moments.frag mblur.comp mblur_tile.comp clouds.comp bloom_down.frag bloom_up.frag
 dof_pre.comp dof_gather.comp dof_comb.comp light_vis_tiles.comp light_vis.comp light_vis_join.comp light_vis_pick.comp
-rr_guides.comp ltm_lum.comp ssdm_ground.frag mesh_part_cull.comp weather_shelter.comp veg.vert veg_cull.comp""".split()
+rr_guides.comp ltm_lum.comp ssdm_ground.frag mesh_part_cull.comp weather_shelter.comp veg.vert veg_cull.comp tree_shadow.comp cube_skin.vert face_morph.comp""".split()
 
 
 def variants():
@@ -74,6 +74,7 @@ def check_bindings(src, output):
         assert not {19, 22, 23}.intersection(bindings), bindings
     else:
         assert 8 not in bindings, bindings
+        assert {39, 40}.issubset(bindings), bindings  # saved visibility keys used by moving-camera GI
 
 
 def check_shadow_filter():
@@ -95,7 +96,29 @@ def check_shadow_filter():
         assert abs(sample(eps,b) - 2*sample(0,b) + sample(-eps,b)) < 3*eps**2
 
 
+def check_tree_motion():
+    # Project a stationary tree from a moving eye. Moving a sample along
+    # the current ray must not add false motion for a stationary camera.
+    for depth in (160, 240, 270, 300):
+        for radius in (0, 3, 10):
+            for relief in (0, .3, .7, 1):
+                for shift in (-4, 0, 3):
+                    for forward in (-5, 0, 1):
+                        plane = depth - relief * radius
+                        scale = max(1, depth / plane)
+                        k = (1 / scale - 1) * relief
+                        # Homogeneous previous position plus a multiple
+                        # of the projection of the current camera.
+                        x = .4 * plane - shift
+                        z = plane - forward
+                        got = (x - k * shift) / (z - k * forward)
+                        at = 1 / ((1 - relief) / plane + relief / depth)
+                        want = (.4 * at - shift) / (at - forward)
+                        assert abs(got - want) < 1e-10
+
+
 def main():
+    check_tree_motion()
     check_shadow_filter()
     check_atlas()
     check_bloom()

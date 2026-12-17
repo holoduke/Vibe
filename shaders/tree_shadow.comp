@@ -1,0 +1,78 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#include "tree_shadow_grid.glsl"
+#include "veg_tree_lod.glsl"
+
+// Once per cache update. Draw actual resident crowns into sun space,
+// including trees behind the camera. No traversal, mesh draws or ray cost.
+layout(local_size_x = 128) in;
+struct VegInstance { vec4 pos_scale; vec4 rot_arch_phase; };
+layout(std430, set=1, binding=0) readonly buffer Instances { VegInstance inst[]; };
+layout(std430, set=1, binding=3) readonly buffer ArchInfo { vec4 arch[]; };
+layout(buffer_reference, std430, buffer_reference_align=4) buffer TreeGrid { uint val[]; };
+layout(push_constant) uniform Params {
+    vec4 right, up, sun;
+    uvec4 grid; // address, regular instance count, RT coverage radius
+    vec4 eye;   // xyz, tree range
+    vec4 params; // pixels/radian, winter, altitude, no-fade override
+} pc;
+
+void project_crown(vec3 pos, vec2 radii, float opacity, bool outer) {
+    vec2 center = tree_grid_xy(pos.xy, outer);
+    vec2 r = radii / (outer ? TREE_FAR_STEP : TREE_NEAR_STEP);
+    // Thick enough for sub-texel branches to move smoothly across the
+    // filter. Limit the raster footprint of exceptionally tall specimens.
+    r = min(r, outer ? vec2(2.5, 3.0) : vec2(6.0, 7.0));
+    float strength = opacity * clamp(min(r.x, r.y) * 1.6, 0.24, 1.0);
+    vec2 extent = r + 0.68;
+    ivec2 lo = max(ivec2(ceil(center - extent)), ivec2(0));
+    ivec2 hi = min(ivec2(floor(center + extent)), ivec2((outer ? TREE_FAR : TREE_NEAR) - 1));
+    vec2 inv = 1.0 / extent;
+    uint depth = uint(clamp(tree_grid_depth(pos.z), 1.0, 65535.0)) << 16;
+    TreeGrid dst = TreeGrid(pc.grid.xy);
+    for (int y = lo.y; y <= hi.y; ++y) {
+        for (int x = lo.x; x <= hi.x; ++x) {
+            vec2 q = (vec2(x, y) - center) * inv;
+            float a = strength * (1.0 - smoothstep(0.12, 1.0, dot(q, q)));
+            if (a > 0.01)
+                atomicMax(dst.val[tree_grid_index(ivec2(x, y), outer)], depth | uint(a * 65535.0));
+        }
+    }
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.grid.z) return;
+    VegInstance v = inst[i];
+    float s = v.pos_scale.w;
+    if (s <= 0.0 || v.rot_arch_phase.z < -0.5) return;
+    vec4 a = arch[uint(v.rot_arch_phase.y + 0.5)];
+    if (a.w > 1.5) return; // bushes and rocks
+    vec3 base = v.pos_scale.xyz;
+    float yscale = v.rot_arch_phase.w > 0.0 ? v.rot_arch_phase.w : 1.0;
+    float h = 2.0 * a.y * s * yscale;
+    float d = distance(base + vec3(0, 0.5 * h, 0), pc.eye.xyz);
+    if (d >= pc.eye.w || d < uintBitsToFloat(pc.grid.w) * 0.50) return;
+    float grow = a.z > 0.5 ? veg_tree_growth(d) : 1.0;
+    float r = s * a.x * max(yscale, 1.0) * grow + 0.6;
+    float px = r * pc.params.x / max(d, 0.1);
+    float keep = veg_keep_number(v.pos_scale, v.rot_arch_phase.z);
+    float fade = min(veg_tree_presence(keep, px, d, pc.eye.w),
+                     veg_reach_presence(v.rot_arch_phase.y, max(d, pc.params.z)));
+    if (pc.params.w > 0.5)
+        fade = px >= 0.9 + 0.7 * keep && keep >= smoothstep(0.8 * pc.eye.w, pc.eye.w, d) ? 1.0 : 0.0;
+    if (fade <= 0.0) return;
+
+    bool pine = a.w < 0.5;
+    float bare = pine ? 0.0 : smoothstep(0.1, 0.95, pc.params.y);
+    h *= grow;
+    vec3 pos = tree_light_position(base + vec3(0, h * (pine ? 0.56 : 0.66), 0), pc.right, pc.up, pc.sun);
+    float rx = min(h * (pine ? 0.20 : 0.30), a.x * s * grow * 0.60) * (1.0 - 0.22 * bare);
+    float ry = h * (pine ? 0.38 : 0.32);
+    vec2 radii = vec2(rx, sqrt(mix(ry * ry, rx * rx, pc.sun.y * pc.sun.y)));
+    float opacity = fade * mix(0.76, 0.26, bare);
+    float edge = max(abs(pos.x), abs(pos.y));
+    if (edge < 980.0) project_crown(pos, radii, opacity, false);
+    if (edge > 700.0) project_crown(pos, radii, opacity, true);
+}

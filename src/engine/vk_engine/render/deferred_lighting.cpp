@@ -126,7 +126,7 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
         b[30] = b[16]; b[30].binding = 30;     // the ground effects' block: the decals (ground_fx.cpp, shaders/ground_decals.glsl)
         b[31] = b[16]; b[31].binding = 31;     // the light list's neighbour reuse: last frame's picks (lights.cpp light_reuse_buffer)
         b[32] = b[9]; b[32].binding = 32;      // the terrain hit record: the water over an object in it (terrain_water_pass.cpp, 2026-12-01)
-        // 33..42: the visibility pass (light_vis.cpp): its pictures (33..36 read here, 37..40 and 42 its own) and its tile list (41).
+        // 33..42: the visibility pass (light_vis.cpp): its pictures (33..36 and 39..40 read here, 37..38 and 42 its own) and its tile list (41).
         // Its compute passes use this set and this layout, so every binding is open to the compute stage too.
         for (int i = 33; i < 41; ++i) { b[i] = b[9]; b[i].binding = uint32_t(i); }
         b[41] = b[16]; b[41].binding = 41;
@@ -523,7 +523,7 @@ void VulkanEngine::render_deferred_lighting(VkCommandBuffer cmd) {
         lv_pc.inv_vp = current_frame_view_.inv_vp;
         lv_pc.prev_vp = prev_view_proj_valid_ ? prev_view_proj_ : current_frame_view_.vp;
         if (light_vis_dispatch(cmd, deferred_lighting_pipeline_layout_, deferred_lighting_desc_set_, &lv_pc, sizeof(lv_pc), render_extent_))
-            prof_mark(cmd, "light_vis");
+            prof_mark(cmd, prof_detail_ ? "visibility_publish" : "light_vis");
     }
     // (the water pass's stores into the terrain hit record - binding 32 here - are read below)
     {

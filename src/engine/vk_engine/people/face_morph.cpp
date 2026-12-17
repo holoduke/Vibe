@@ -97,7 +97,18 @@ void VulkanEngine::face_morph_create_output() {
     if (!face_morph_) face_morph_ = new FaceMorphState();
     FaceMorphState& F = *face_morph_;
     if (!F.out_buf) {
+        const char* async = std::getenv("VIBE_FACE_ASYNC");  // VIBE_FACE_ASYNC=1 runs face shapes on the separate compute queue when available
+        face_morph_async_ = compute_queue_distinct_ && async && std::atoi(async) != 0;
         VkBufferCreateInfo bci{};
+        const uint32_t families[] = { graphics_queue_family_, compute_queue_family_ };
+        if (face_morph_async_) {
+            // Vertex skinning reads these deltas on graphics. The header
+            // holds the immutable hair bindings, uploaded by graphics.
+            bci.sharingMode = VK_SHARING_MODE_CONCURRENT;
+            bci.queueFamilyIndexCount = 2;
+            bci.pQueueFamilyIndices = families;
+            log::info("[face] shaping on the separate compute queue");
+        }
         bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         bci.size = sizeof(glm::vec4) * (FaceMorphState::kBindVec4 + 3ull * FaceMorphState::kMaxVerts * FaceMorphState::kSlots * kFrameOverlap);      // (the facial hair's bindings first)
         bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -121,6 +132,7 @@ void VulkanEngine::face_morph_destroy_output() {
     if (face_morph_->out_buf) vmaDestroyBuffer(allocator_, face_morph_->out_buf, face_morph_->out_alloc);
     delete face_morph_;
     face_morph_ = nullptr;
+    face_morph_async_ = false;
 }
 
 void VulkanEngine::destroy_face_morph() {
@@ -140,6 +152,7 @@ void VulkanEngine::destroy_face_morph() {
     for (auto& b : F.beards) b = FaceMorphState::Beard{};
     F.bind_uints = 0;
     for (auto& s : F.slots) s = FaceMorphState::Slot{};
+    for (auto& region : F.regions) region = {};
 }
 
 void VulkanEngine::init_face_morph() {
@@ -199,6 +212,13 @@ void VulkanEngine::init_face_morph() {
         add(h, hs);
     }
     if (packed.empty()) { log::info("[face] no head file has face shapes (tools/character/make_people.py ... faces)"); return; }
+    // Check the pipeline input before allocating or queuing any uploads.
+    F.module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/face_morph.comp.spv");
+    if (!F.module) {
+        log::warn("[face] face_morph.comp.spv missing: no face shapes");
+        destroy_face_morph();
+        return;
+    }
     F.entries = packed.size() / 4;
     F.bytes = off.size() * 4 + packed.size() * 4;
     auto make = [&](VkDeviceSize size, bool mapped, VmaAllocation& alloc, void** map) {
@@ -240,7 +260,10 @@ void VulkanEngine::init_face_morph() {
         std::memcpy(info.pMappedData, src.data(), size_t(size));
         vmaFlushAllocation(allocator_, stage_a, 0, VK_WHOLE_SIZE);
         VmaAllocator al = allocator_;
-        gpu_async_submit(device_, graphics_queue_, graphics_queue_family_,
+        // Offsets and entries stay exclusive. Upload on the same queue
+        // that will read them, including gpu_async_submit's memory barrier.
+        gpu_async_submit(device_, face_morph_async_ ? compute_queue_ : graphics_queue_,
+            face_morph_async_ ? compute_queue_family_ : graphics_queue_family_,
             [=](VkCommandBuffer cmd) { const VkBufferCopy r{ 0, 0, size }; vkCmdCopyBuffer(cmd, stage, dst, 1, &r); },
             [al, stage, stage_a]() { vmaDestroyBuffer(al, stage, stage_a); });
         return dst;
@@ -350,8 +373,6 @@ void VulkanEngine::init_face_morph() {
     pli.pushConstantRangeCount = 1;
     pli.pPushConstantRanges = &pcr;
     vk_check(vkCreatePipelineLayout(device_, &pli, nullptr, &F.layout), "face shapes layout");
-    F.module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/face_morph.comp.spv");
-    if (!F.module) { log::warn("[face] face_morph.comp.spv missing: no face shapes"); destroy_face_morph(); return; }
     VkComputePipelineCreateInfo cci{};
     cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -397,13 +418,13 @@ bool VulkanEngine::face_morph_drives(uint32_t id) const {
     return false;
 }
 
-void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
-    if (!face_morph_ || !face_morph_->pipe || !people_ || !people_->ok) return;
+bool VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
+    if (!face_morph_ || !face_morph_->pipe || !people_ || !people_->ok) return false;
     FaceMorphState& F = *face_morph_;
     for (auto& s : F.slots) s.gp_w = 0.0f;
     // ---- who: the nearest people drawn with a full-detail head that has shapes
     struct Cand { float d2; const MpAvatar* a; int head; uint32_t id; };
-    Cand cand[48];
+    Cand cand[FaceMorphState::kSlots];
     int nc = 0;
     const glm::vec3 eye = current_frame_view_.eye_pos;
     // THE PLAYER'S OWN HEAD IN A TALK (2026-12-10: he speaks his lines - people/talk.cpp "THE PLAYER SPEAKS"): his body
@@ -414,10 +435,13 @@ void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
     if (own) {
         const MpAvatar& a = tps_->av;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh] && a.mesh_lod >= 0 && a.mesh_lod < FaceMorphState::kMhLevels)
-            if (const int h = FaceMorphState::mh_head_key(mh, a.mesh_lod); F.heads[h].ok) cand[nc++] = { -1.0f, &a, h, kOwnFaceId };
+            if (const int h = FaceMorphState::mh_head_key(mh, a.mesh_lod); F.heads[h].ok) facemorph::consider(cand, nc, Cand{ -1.0f, &a, h, kOwnFaceId });
     }
     for (const MpAvatar& a : npc_bodies_) {
-        if (!a.id || !a.drawn || !a.person || a.palette < 0 || nc >= int(std::size(cand))) continue;
+        if (!a.id || !a.drawn || !a.person || a.palette < 0) continue;
+        const glm::vec3 d = a.eye - eye;
+        const float d2 = glm::dot(d, d);
+        if (nc == int(std::size(cand)) && d2 > cand[nc - 1].d2) continue;
         int h = -1;
         if (const int mh = mh_of_build(int(a.build)); mh >= 0 && people_->mh_ok[mh]) {      // (a MetaHuman: its own head, levels 0 and 1)
             if (a.mesh_lod < 0 || a.mesh_lod >= FaceMorphState::kMhLevels) continue;
@@ -428,11 +452,8 @@ void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
             if (h < 0 || h >= kPeopleHeads) continue;
         }
         if (!F.heads[h].ok) continue;
-        const glm::vec3 d = a.eye - eye;
-        cand[nc++] = { glm::dot(d, d), &a, h, a.id };
+        facemorph::consider(cand, nc, Cand{ d2, &a, h, a.id });
     }
-    std::sort(cand, cand + nc, [](const Cand& x, const Cand& y) { return x.d2 < y.d2; });
-    nc = std::min(nc, int(FaceMorphState::kSlots));
     // (a face keeps its slot while it stays among the nearest: its last frame's weights are there for the motion vectors)
     bool keep[FaceMorphState::kSlots] = {};
     int slot_of[FaceMorphState::kSlots];
@@ -523,8 +544,7 @@ void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
     };
     // ---- the weights, this frame's region
     const uint32_t fslot = uint32_t(frame_number_ % kFrameOverlap);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.pipe);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.layout, 0, 1, &F.set, 0, nullptr);
+    uint32_t first = FaceMorphState::kSlots * kFrameOverlap, last = 0;
     int shaped = 0;
     for (int c = 0; c < nc; ++c) {
         const int s = slot_of[c];
@@ -550,21 +570,33 @@ void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
         std::memcpy(S.w, w, sizeof(w));
         S.id = fid; S.head = cand[c].head;
         const uint32_t region = fslot * FaceMorphState::kSlots + uint32_t(s);
+        const uint32_t out_base = FaceMorphState::kBindVec4 + region * FaceMorphState::kMaxVerts * 3u;
+        S.gp_w = float(out_base + 1u);
+        if (!F.regions[region].update(S.head, body_scale_, S.w, S.w_prev)) continue;
+        if (!shaped) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.layout, 0, 1, &F.set, 0, nullptr);
+        }
+        first = std::min(first, region);
+        last = std::max(last, region);
         float* dst = F.w_map + size_t(region) * kWeights * 2;
         std::memcpy(dst, S.w, sizeof(S.w));
         std::memcpy(dst + kWeights, S.w_prev, sizeof(S.w_prev));
         const FaceMorphState::Head& H = F.heads[S.head];
-        const uint32_t out_base = FaceMorphState::kBindVec4 + region * FaceMorphState::kMaxVerts * 3u;
         // (the normal deltas in full for every head: since the recook a face unit turns a skin normal by 20 degrees at most -
         //  mh_face_shapes.py TURN_MOST; the bartender's special case of 2026-12-08, normals left out, went with it)
         struct { uint32_t vbase, count, out_base, wbase; float scale; } pc{ H.vbase, H.vcount, out_base, region * uint32_t(kWeights) * 2u, body_scale_ };
         vkCmdPushConstants(cmd, F.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (H.vcount + 63u) / 64u, 1, 1);
-        S.gp_w = float(out_base + 1u);
         ++shaped;
     }
-    vmaFlushAllocation(allocator_, F.w_alloc, 0, VK_WHOLE_SIZE);
-    if (shaped) {   // the deltas are written before the vertex shaders read them
+    if (shaped) {
+        constexpr VkDeviceSize stride = sizeof(float) * kWeights * 2;
+        vmaFlushAllocation(allocator_, F.w_alloc, first * stride, (last - first + 1) * stride);
+    }
+    // A compute-only family cannot target the vertex stage. Its queue
+    // semaphore publishes these writes to the graphics submit instead.
+    if (shaped && !face_morph_async_) {
         VkMemoryBarrier2 mb{};
         mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
         mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -589,8 +621,10 @@ void VulkanEngine::face_morph_dispatch(VkCommandBuffer cmd) {
             std::snprintf(b, sizeof(b), " [id %u head %d sum %.2f top %s %.2f]", S.id, S.head, double(sum), top < kFaceUnitKeys ? kKeyNames[top] : "-", double(S.w[top]));
             line += b;
         }
-        log::infof("[face] %d shaped, GPU %.4f ms%s", shaped, double(ms), line.c_str());
+        if (face_morph_async_) log::infof("[face] %d shaped on compute%s", shaped, line.c_str());
+        else log::infof("[face] %d shaped, GPU %.4f ms%s", shaped, double(ms), line.c_str());
     }
+    return shaped != 0;
 }
 
 }  // namespace vibe

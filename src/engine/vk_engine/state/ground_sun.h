@@ -5,6 +5,7 @@
 // Private to the files that implement it - vk_engine.h only knows the name of this struct
 // and holds a pointer to it (gsun_). Created and freed in vk_engine/private_state.cpp.
 
+#include "engine/clipmap_scroll.h"
 #include "engine/vk_engine.h"
 
 #include <future>
@@ -46,9 +47,11 @@ struct VulkanEngine::GroundSunState {
     float     round_lo = 0.0f, round_hi = 0.0f;
     double    round_time = -1.0;
     int       rounds = 0;
+    uint32_t  terrain_rev = 0;
     int       canopy_mode = -1;
     uint32_t  chart = ~0u;      // globe::chart_serial when made: another chart, other coordinates - all cleared
-    uint32_t  texels_frame = 0;
+    clipmap::Updates updates;
+    uint32_t texels_frame = 0;
     float     t0 = 0.0f;
 };
 

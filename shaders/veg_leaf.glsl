@@ -39,7 +39,9 @@ float veg_leaf_cell(vec3 rp, out vec3 id) {
     }
     return best;
 }
-bool veg_leaf_cut(vec3 rp, vec3 wp, vec3 n, vec3 cam) {
+// Keep the nearest cell for shading when we had to search for it.
+bool veg_leaf_cut(vec3 rp, vec3 wp, vec3 n, vec3 cam, out vec4 cell) {
+    cell = vec4(0.0, 0.0, 0.0, -1.0);
     vec3  to_cam = cam - wp;
     float dist = length(to_cam);
     // Leaves are ~10 cm: beyond ~60 m the gaps are sub-pixel shimmer, so
@@ -50,8 +52,13 @@ bool veg_leaf_cut(vec3 rp, vec3 wp, vec3 n, vec3 cam) {
     // viewer (there the gaps would only show the inside of the same clump).
     float facing = abs(dot(normalize(n), to_cam / max(dist, 1e-3)));
     float open = mix(1.0, 0.72, smoothstep(0.25, 0.9, facing));
+    // One of the eight centres is within 0.5 + 0.35 on each
+    // axis. Its radius is at least 0.4. Below this bound a gap
+    // is impossible, even before the long-axis correction.
+    if (open * near_k * near_k < 0.073) return false;
     vec3 id;
     float d = veg_leaf_cell(rp, id);
+    cell = vec4(id, d);
     return d * open * near_k * near_k > 1.0;
 }
 
@@ -73,9 +80,13 @@ float veg_void_noise(vec3 p) {
                    mix(veg_leaf_h(i + vec3(0, 1, 1)), veg_leaf_h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 const float kVegVoidCut = 0.385;
-bool veg_crown_void(vec3 rp) {
-    float n = veg_void_noise(rp * 0.62 + 11.0) * 0.60 + veg_void_noise(rp * 2.0 + 3.0) * 0.40;
-    return n < kVegVoidCut;
+bool veg_crown_void(vec3 rp, bool shading, out vec2 noise) {
+    noise = vec2(veg_void_noise(rp * 0.62 + 11.0), 0.0);
+    // The second field is nonnegative. Only shading needs its value
+    // once the coarse field alone guarantees coverage.
+    if (!shading && noise.x * 0.60 > kVegVoidCut + 1e-5) return false;
+    noise.y = veg_void_noise(rp * 2.0 + 3.0);
+    return noise.x * 0.60 + noise.y * 0.40 < kVegVoidCut;
 }
 
 // Leaf card (vertex material 7, the EZ-Tree style leaf quads). `uv` runs
@@ -210,7 +221,11 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
 
     vec2  g  = (veg_imp_enc(vd) * 0.5 + 0.5) * (kImpN - 1.0);
     vec2  ij = min(floor(g), vec2(kImpN - 2.0));
-    vec2  fr = clamp((g - ij - 0.4) * 5.0, 0.0, 1.0);
+    // Give neighbouring views more time to exchange fine branches during
+    // a close pass. Keep the narrow, often single-view lookup in the distance.
+    float lod_raw = log2(px / (2.0 * R * ssy.x) * kImpTile + 1e-6);
+    float band = mix(0.34, 0.20, smoothstep(1.5, 3.25, lod_raw));
+    vec2  fr = clamp((g - ij - 0.5) / band + 0.5, 0.0, 1.0);
     vec2  fs = fr * fr * (3.0 - 2.0 * fr);
     vec3  w  = vec3(min(1.0 - fs.x, 1.0 - fs.y), abs(fs.x - fs.y), min(fs.x, fs.y));
     vec2  fc[3] = vec2[3](ij, ij + (fs.x > fs.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)), ij + 1.0);
@@ -221,7 +236,6 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     // (the mip by hand: the uv jumps between views. Never past 4 - a tile is 6 texels there, and
     //  the margin below keeps the taps inside it; it was 2, and a tree a few pixels tall was read
     //  from a 24-texel tile at a handful of scattered points: it flickered and lost its thin parts.)
-    float lod_raw = log2(px / (2.0 * R * ssy.x) * kImpTile + 1e-6);
     // Avoid double-softening the supersampled bake during the mesh
     // handoff. Preserve the original filter for tiny distant silhouettes.
     float sharpen = 0.38 * (1.0 - smoothstep(2.0, 3.5, lod_raw));
@@ -246,7 +260,10 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
         vec4 tc = textureLod(colT, auv, lod);
         float wa = w[k] * tc.a;
         al  += wa;
-        if (!need_surface) continue;
+        if (!need_surface || wa == 0.0) continue;
+        // Outside a view transition the sole sample decides the cut.
+        // Skip the auxiliary atlas entirely for empty silhouette pixels.
+        if (w[k] == 1.0 && wa < cut) return false;
         vec4 ta = textureLod(auxT, auv, lod);
         col += wa * tc.rgb;
         off += wa * (ta.b - 0.5) * 2.0 * R * f;
@@ -285,7 +302,7 @@ bool veg_imp_bare(vec3 surf, float leafy, float kind, float winter) {
 // keeps (0: no blend), .y = (1: this IS the finer level) + 2 x (the hidden share of the plant, in
 // 32 steps). One stable noise per pixel that moves through 8 patterns with the frames - the
 // temporal filter turns it into a smooth blend. The coarse level keeps the pixels n >= f, the
-// fine one n < f: together every pixel exactly once. The depth pre-pass and the colour pass
+// fine one n < f. Tree pairs get a small overlap (veg_cull.comp). Both passes
 // call this with the same numbers (the colour pass tests depth EQUAL).
 bool veg_fade_cut(vec4 info, vec2 frag, float frame) {
     float hide = floor(info.y * 0.5 + 0.01);

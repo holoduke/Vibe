@@ -331,6 +331,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
     veg_inst_buf_ = make(sizeof(VegInstance) * std::max<size_t>(veg_count_, 1), true, veg_inst_alloc_, &mp);
     if (mp && veg_count_) std::memcpy(mp, veg_inst_cpu_.data(), sizeof(VegInstance) * veg_count_);
     veg_changes_.reset();
+    ++tree_shadow_revision_;
     vmaFlushAllocation(allocator_, veg_inst_alloc_, 0, VK_WHOLE_SIZE);
     veg_vis_buf_ = make(sizeof(uint32_t) * veg_vis_capacity_, false, veg_vis_alloc_, nullptr);
     veg_fade_buf_ = make(sizeof(float) * veg_vis_capacity_, false, veg_fade_alloc_, nullptr);

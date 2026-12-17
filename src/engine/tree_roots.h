@@ -140,6 +140,6 @@ System grow(const Params& p);
 // Appends the flare and the roots for one detail level (eztree.h max_detail) to `m`. The root
 // triangles that are not traced (traced_reach) are put at the front of the mesh's opaque part and
 // m.rt_index_start is moved past them. Triangles added: returned.
-size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_detail);
+size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_detail, bool coarse = false);
 
 }  // namespace vibe::roots

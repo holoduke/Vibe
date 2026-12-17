@@ -38,7 +38,7 @@ void main() {
         const vec3 d = vec3(unpackHalf2x16(q.x).y, unpackHalf2x16(q.y));
         dp += wn * d;
         pp += wp * d;
-        dn += wn * vec3(unpackHalf2x16(q.z), unpackHalf2x16(q.w).x);
+        if (wn != 0.0) dn += wn * vec3(unpackHalf2x16(q.z), unpackHalf2x16(q.w).x);
     }
     const uint o0 = pc.out_base + i * 3u;
     o[o0] = vec4(dp * pc.scale, 0.0);

@@ -34,6 +34,7 @@
 // VIBE_GROUND_SUN_DEG=<degrees>, VIBE_LOG_GROUND_SUN=1 (every 2 s: rounds, texels made),
 // VIBE_TEST_GROUND_SUN=1 (every made texel "in shadow": the far ground where it is read goes dark).
 
+#include "engine/clipmap_scroll.h"
 #include "engine/vk_engine.h"
 #include "engine/veg_rt_slots.h"
 #include "engine/vk_engine/settings_types.h"
@@ -197,29 +198,15 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
         }
     }
 
-    struct Rect { int layer; glm::ivec2 w0; VkRect2D sc; };
-    std::vector<Rect> rects;
+    auto& updates = S.updates;
+    updates.clear();
+    const auto& rects = updates.rects();
     std::vector<int> clear;
-    // A rectangle of world texel indices of a level, as the one to four rectangles of the picture it falls on.
-    const auto add_world = [&](int i, glm::ivec2 w0, int x0, int x1, int z0, int z1) {
-        if (x1 <= x0 || z1 <= z0) return;
-        int xs[2][2], zs[2][2], nx = 0, nz = 0;
-        const auto spans = [&](int a, int b, int out[2][2], int& n) {
-            const int am = a & (N - 1), len = b - a;
-            if (am + len <= N) { out[0][0] = am; out[0][1] = len; n = 1; }
-            else { out[0][0] = am; out[0][1] = N - am; out[1][0] = 0; out[1][1] = len - (N - am); n = 2; }
-        };
-        spans(x0, x1, xs, nx); spans(z0, z1, zs, nz);
-        for (int j = 0; j < nz; ++j)
-            for (int k = 0; k < nx; ++k) {
-                rects.push_back({ i, w0, VkRect2D{ { xs[k][0], zs[j][0] }, { uint32_t(xs[k][1]), uint32_t(zs[j][1]) } } });
-                S.texels_frame += uint32_t(xs[k][1]) * uint32_t(zs[j][1]);
-            }
-    };
-    // A changed leaf representation invalidates the old silhouette, even
-    // when the sun and the camera are stationary. Empty texels trace live.
+    // A leaf representation change or edited terrain can invalidate
+    // static occluders under a stationary sun. Empty texels trace live.
     const int canopy = vegrt::canopy_key(season_w_[3], rt_.foliage_ray_mode);
-    if (S.chart != globe::chart_serial() || S.canopy_mode != canopy) {
+    if (S.chart != globe::chart_serial() || S.canopy_mode != canopy || S.terrain_rev != terrain_rev_) {
+        S.terrain_rev = terrain_rev_;
         S.canopy_mode = canopy;
         if (S.chart != ~0u) for (GS::Level& lv : S.level) if (lv.made) lv.c = glm::ivec2(1 << 30);
         S.chart = globe::chart_serial();
@@ -236,11 +223,10 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
             continue;
         }
         if (c != lv.c) {
-            const glm::ivec2 d = c - lv.c, w0 = c - H;
-            if (d.x > 0) add_world(i, w0, lv.c.x + H, c.x + H, w0.y, w0.y + N);
-            if (d.x < 0) add_world(i, w0, w0.x, lv.c.x - H, w0.y, w0.y + N);
-            if (d.y > 0) add_world(i, w0, w0.x, w0.x + N, lv.c.y + H, c.y + H);
-            if (d.y < 0) add_world(i, w0, w0.x, w0.x + N, w0.y, lv.c.y - H);
+            const glm::ivec2 w0 = c - H;
+            clipmap::exposed_strips(lv.c - H, w0, N, [&](glm::ivec4 r) {
+                updates.wrap(i, N, r);
+            });
             lv.c = c;
         }
     }
@@ -251,11 +237,12 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
         float lo, hi;
         ring(GS::kL0 + i, lo, hi);
         if (lo >= hi) { lv.tiles = 4; continue; }          // (not read at these settings)
-        rects.push_back({ i, lv.c - H, VkRect2D{ { (lv.tiles & 1) * H, (lv.tiles >> 1) * H }, { uint32_t(H), uint32_t(H) } } });
-        S.texels_frame += uint32_t(H) * uint32_t(H);
+        const int x = (lv.tiles & 1) * H, y = (lv.tiles >> 1) * H;
+        updates.add(i, {x, y, x + H, y + H});
         ++lv.tiles;
         break;
     }
+    S.texels_frame = updates.texels();
     static const bool kLog = std::getenv("VIBE_LOG_GROUND_SUN") != nullptr;
     if (kLog && frame_number_ % 120 == 0)
         log::infof("[ground sun] rounds %d, this frame %u texels in %zu rectangles, %zu layers cleared; ring %.0f .. %.0f m",
@@ -315,7 +302,7 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
         vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
         for (int i = 0; i < GS::kLayers; ++i) {
             bool any = false;
-            for (const Rect& r : rects) any = any || r.layer == i;
+            for (const auto& r : rects) any = any || r.level == i;
             if (!any) continue;
             const int l = GS::kL0 + i;
             float lo, hi;
@@ -335,11 +322,13 @@ void VulkanEngine::update_ground_sun(VkCommandBuffer cmd) {
             vkCmdBeginRendering(cmd, &ri);
             vkCmdSetViewport(cmd, 0, 1, &vp);
             const float texel = GS::kTexel0 * float(1 << l);
-            for (const Rect& r : rects) {
-                if (r.layer != i) continue;
-                vkCmdSetScissor(cmd, 0, 1, &r.sc);
+            for (const auto& r : rects) {
+                if (r.level != i) continue;
+                const VkRect2D sc{{r.box.x, r.box.y}, {r.width(), r.height()}};
+                vkCmdSetScissor(cmd, 0, 1, &sc);
+                const glm::ivec2 w0 = S.level[i].c - H;
                 pc.model = glm::mat4(0.0f);
-                pc.model[0] = glm::vec4(float(r.w0.x), float(r.w0.y), texel, S.t0 * float(1 << l));
+                pc.model[0] = glm::vec4(float(w0.x), float(w0.y), texel, S.t0 * float(1 << l));
                 static const bool kTest = std::getenv("VIBE_TEST_GROUND_SUN") != nullptr;
                 pc.model[1] = glm::vec4(lo >= hi ? 1.0e9f : lo, hi, kTest ? 1.0f : 0.0f, 0.0f);
                 vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(PushConstants), &pc);

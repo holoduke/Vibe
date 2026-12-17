@@ -33,8 +33,9 @@ void main() {
         discard;       // (the far cards have their own pre-pass shader: veg_imp_depth.frag)
     } else {
         int vm = int(vUv.y + 0.5);
-        if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
+        vec4 cell; vec2 crown_noise;
+        if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz, cell)) discard;
         if (vm == 7 && veg_card_sample(u_albedo[15], vObjectNormal, card_dx, card_dy).a < 0.33) discard;
-        if (vm == 7 && vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (not in a garden plant: cube.frag)
+        if (vm == 7 && vVegInfo.w > -0.5 && veg_crown_void(vObjectPos, false, crown_noise)) discard;      // (not in a garden plant: cube.frag)
     }
 }

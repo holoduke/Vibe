@@ -1,11 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "engine/clipmap_scroll.h"
+#include "engine/face_morph_cache.h"
+#include "engine/stream_retire.h"
 #include "engine/footprint_bounds.h"
 #include "engine/render_upload.h"
 #include "engine/shelter_refresh.h"
 #include "engine/veg_groups.h"
 
 #include <algorithm>
+#include <random>
 #include <vector>
 
 using namespace vibe;
@@ -259,4 +263,149 @@ TEST_CASE("Packed winter footprints keep every overlapping sole and its depth", 
     const auto empty = render::pack_footprints(src, packed, box);
     CHECK(empty.z < 0);
     CHECK(empty.w == 0);
+}
+
+TEST_CASE("Scrolled light and terrain windows shade each exposed texel once", "[renderer][terrain]") {
+    const glm::ivec2 old(-7, 3);
+    const int n = 8;
+    for (int dy = -10; dy <= 10; ++dy) for (int dx = -10; dx <= 10; ++dx) {
+        const auto now = old + glm::ivec2(dx, dy);
+        int hit[n][n]{};
+        int count = 0;
+        clipmap::exposed_strips(old, now, n, [&](glm::ivec4 r) {
+            REQUIRE((r.x < r.z && r.y < r.w && r.x >= now.x && r.z <= now.x + n &&
+                     r.y >= now.y && r.w <= now.y + n));
+            ++count;
+            for (int y = r.y; y < r.w; ++y) for (int x = r.x; x < r.z; ++x)
+                ++hit[y - now.y][x - now.x];
+        });
+        REQUIRE(count <= 2);
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+            REQUIRE(hit[y][x] == int(x + dx < 0 || x + dx >= n || y + dy < 0 || y + dy >= n));
+    }
+}
+
+TEST_CASE("Overlapping, wrapped and repeated updates have one writer per physical block", "[renderer][terrain]") {
+    clipmap::Updates updates;
+    std::mt19937 rand(711);
+    constexpr int n = 64;
+    for (int pass = 0; pass < 100; ++pass) {
+        updates.clear();
+        std::vector<int> expected(2 * n*n), actual(2 * n*n);
+        for (int i = 0; i < 32; ++i) {
+            const int layer = i % 2;
+            const int x = 4 * (int(rand() % 80) - 40), y = 4 * (int(rand() % 80) - 40);
+            const int w = 4 * int(rand() % 9), h = 4 * int(rand() % 9);
+            updates.wrap(layer, n, {x,y,x+w,y+h});
+            if (i % 3 == 0) updates.wrap(layer, n, {x,y,x+w,y+h});
+            for (int j = y; j < y+h; ++j) for (int k = x; k < x+w; ++k)
+                expected[layer*n*n + ((j+n*4) % n)*n + (k+n*4) % n] = 1;
+        }
+        if (pass % 2) {
+            updates.forget(0);
+            std::fill_n(expected.begin(), n*n, 0);
+        }
+        for (auto r : updates.rects()) {
+            const auto b = r.box;
+            REQUIRE((b.x >= 0 && b.y >= 0 && b.z <= n && b.w <= n && b.x < b.z && b.y < b.w));
+            REQUIRE(((b.x | b.y | b.z | b.w) & 3) == 0);
+            for (int j = b.y; j < b.w; ++j) for (int k = b.x; k < b.z; ++k)
+                ++actual[r.level*n*n + j*n + k];
+        }
+        REQUIRE(actual == expected);
+        REQUIRE(updates.texels() == std::count(expected.begin(), expected.end(), 1));
+    }
+}
+
+TEST_CASE("Consecutive terrain fill tiles coalesce without expanding the area", "[renderer][terrain]") {
+    clipmap::Updates updates;
+    for (int i = 0; i < 16; ++i) {
+        const int x = (i % 8) * 256, y = (i / 8) * 256;
+        updates.add(3, {x,y,x+256,y+256});
+    }
+    REQUIRE(updates.rects().size() == 1);
+    REQUIRE(updates.rects().front().box == glm::ivec4(0,0,2048,512));
+    REQUIRE(updates.texels() == 2048 * 512);
+}
+
+TEST_CASE("Shadow restore merges runs without dropping edge tiles or copying twice", "[renderer][shadow]") {
+    for (const int n : { 31, 64, 127, 128, 161 }) {
+        const int ts = (n + 63) / 64;
+        std::vector<glm::ivec4> dirty{ {-8,-4,4,9}, {3,5,7,18}, {4,9,5,14},
+            {9,1,n-1,13}, {n-1,n-2,n+4,n}, {n+4,0,n+8,8}, {0,20,n,23}, {6,1,6,9} };
+        std::vector<int> expected(n*n), seen(n*n);
+        for (const auto& r : dirty) {
+            for (int y = std::max(0,r.y); y < std::min(n,r.w); ++y)
+                for (int x = std::max(0,r.x); x < std::min(n,r.z); ++x)
+                    expected[(y / ts)*n + x / ts] = 1;
+        }
+        clipmap::restore_tiles(n, dirty, [&](glm::ivec4 r) {
+            REQUIRE((r.x >= 0 && r.y >= 0 && r.z <= n && r.w <= n && r.z > r.x && r.w > r.y));
+            for (int y = r.y; y < r.w; ++y) for (int x = r.x; x < r.z; ++x) ++seen[y*n+x];
+        });
+        for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x)
+            REQUIRE(seen[y*n+x] == expected[(y / ts)*n + x / ts]);
+        dirty = { {0,0,n,n} };
+        int count = 0;
+        clipmap::restore_tiles(n, dirty, [&](glm::ivec4 r) {
+            REQUIRE(r == glm::ivec4(0,0,n,n));
+            ++count;
+        });
+        REQUIRE(count == 1);
+    }
+}
+
+TEST_CASE("Morph selection considers the entire crowd and preserves speaker priority", "[renderer][face]") {
+    struct Person { float d2; int id; };
+    Person picked[4]{};
+    int count = 0;
+    for (int i = 99; i >= 1; --i) facemorph::consider(picked, count, Person{float(i / 2), i});
+    facemorph::consider(picked, count, Person{-1.0f, 900});
+    facemorph::consider(picked, count, Person{999.0f, 901});
+    REQUIRE(count == 4);
+    REQUIRE(picked[0].id == 900);
+    for (int i = 1; i < 4; ++i) REQUIRE(picked[i].id == i);
+}
+
+TEST_CASE("Face morph output reuse includes scale, previous pose and physical region", "[renderer][face]") {
+    facemorph::Region slots[2];
+    float w[facemorph::kWeights]{}, prev[facemorph::kWeights]{};
+    REQUIRE(slots[0].update(0, 1, w, prev));
+    REQUIRE(slots[1].update(0, 1, w, prev));
+    REQUIRE_FALSE(slots[0].update(0, 1, w, prev));
+    w[71] = 0.3f;
+    REQUIRE(slots[0].update(0, 1, w, prev));
+    prev[71] = w[71];
+    REQUIRE(slots[0].update(0, 1, w, prev));
+    REQUIRE_FALSE(slots[0].update(0, 1, w, prev));
+    REQUIRE(slots[0].update(0, 2, w, prev));
+    REQUIRE(slots[0].update(1, 2, w, prev));
+    REQUIRE(slots[1].update(0, 1, w, prev));
+}
+
+TEST_CASE("Texture retirement observes upload completion and descriptor lifetime", "[renderer][streaming]") {
+    auto signal = std::make_shared<std::atomic<bool>>(false);
+    texstream::Retirement pending{0, signal}, bound{104};
+    REQUIRE_FALSE(pending.ready(10000));
+    signal->store(true);
+    REQUIRE(pending.ready(101));
+    REQUIRE_FALSE(bound.ready(103));
+    REQUIRE(bound.ready(104));
+}
+
+TEST_CASE("Replaced texture reads release ready staging without waiting for older reads", "[renderer][streaming]") {
+    std::promise<int> a, b, c;
+    std::vector<std::future<int>> pending;
+    for (auto* p : {&a, &b, &c}) pending.push_back(p->get_future());
+    std::vector<int> discarded;
+    auto discard = [&](int v) { discarded.push_back(v); };
+    b.set_value(2);
+    c.set_value(3);
+    texstream::reap_reads(pending, false, discard);
+    REQUIRE(pending.size() == 1);
+    REQUIRE(discarded == std::vector<int>{2,3});
+    a.set_value(1);
+    texstream::reap_reads(pending, true, discard);
+    REQUIRE(pending.empty());
+    REQUIRE(discarded == std::vector<int>{2,3,1});
 }

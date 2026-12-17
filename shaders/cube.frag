@@ -2,10 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_ARB_conservative_depth : require
-#ifdef VIBE_PART_BATCH
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
-#endif
 #include "depth_conv.glsl"
 
 // Conservative depth KEPT despite shell-mapping silhouette.
@@ -93,6 +91,7 @@ layout(location = 3) out vec4 outGBuffer1;
 
 #include "scene_ubo.glsl"
 #include "tower_sun.glsl"
+#include "tree_shadow.glsl"
 #include "veg_leaf.glsl"
 #include "rock_sdf.glsl"
 
@@ -355,7 +354,16 @@ void main() {
     // .z = impostor kind (1 pine, 2 broadleaf). Screen-door dither with a
     // stable per-pixel noise: the coarse LOD keeps pixels n >= f, the fine
     // one n < f, so together they cover every pixel exactly once.
-    if (veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))) discard;      // (veg_leaf.glsl: two levels blending, a plant fading in or out)
+    bool fade_cut = veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u));
+    if (fade_cut && vVegInfo.z <= 0.5) discard;
+    // terrain.vert and the batched cube.vert supply zero vegetation
+    // tags. Specialize these pipelines so they carry no rock relief or
+    // tree impostor reconstruction. Cards have their own draw bucket.
+#if defined(VIBE_TERRAIN_ONLY) || defined(VIBE_PART_BATCH) || defined(VIBE_VEG_CARD)
+    const bool veg_rock = false;
+#else
+    bool veg_rock = vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5;
+#endif
     // ---- Rock (GPU vegetation, material 4) ------------------------------
     // The mesh IS the rock (world_props.cpp: chiselled boulders at up to 20k
     // triangles, flat-shaded slab beds). What is added here is only the
@@ -364,7 +372,7 @@ void main() {
     // gradient bends the mesh normal, its cavity term darkens the cracks.
     // No ray march, no discard, no depth write: silhouette, depth, ray-
     // traced shadow and collider are this one mesh from every angle.
-    if (vVegInfo.z < -0.5 && DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5) {
+    if (veg_rock) {
         float r_variant = -vVegInfo.z - 1.0;
         float rs = vObjectNormal.x, rysq = vObjectNormal.y, rrot = vObjectNormal.z;
         float rc = cos(rrot), rsn = sin(rrot);
@@ -487,7 +495,7 @@ void main() {
                                scene.sky_color.rgb * 0.35 * (0.5 + 0.5 * Nr.y)), 1.0);
         return;
     }
-#ifdef VIBE_VEG_MESH
+#if defined(VIBE_VEG_MESH) || defined(VIBE_TERRAIN_ONLY) || defined(VIBE_PART_BATCH)
     const bool veg_imp = false;
 #elif defined(VIBE_VEG_CARD)
     const bool veg_imp = true;
@@ -496,24 +504,52 @@ void main() {
 #endif
     vec4 imp_col = vec4(0.0), imp_nrm = vec4(0.0);
     vec3 imp_surf = vWorldPos;
+    vec3 imp_slope = vec3(0.0);
+#ifdef VIBE_TERRAIN_ONLY
+    const bool leaf_mesh = false;
+#else
+    bool leaf_mesh = DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5;
+#endif
+    vec4 leaf_cell = vec4(0.0, 0.0, 0.0, -1.0);
+    vec2 crown_noise = vec2(-1.0);
     if (veg_imp) {
         // The baked card of this tree (veg_impostor.cpp; veg_leaf.glsl veg_imp_sample): its
         // silhouette, colour, normal and depth from the baked views round the direction to
         // the camera. (The same cut and the same depth as the pre-pass, veg_imp_depth.frag.)
         vec3 ic, inr; float ilf;
-        if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, imp_px,
-                            true, ic, inr, ilf, imp_surf)) discard;
-        if (veg_imp_bare(imp_surf, ilf, vVegInfo.z, scene.season.w)) discard;
+        bool covered = !fade_cut &&
+            veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos,
+                           vShellBase, vObjectNormal, imp_px, true, ic, inr, ilf, imp_surf);
+        if (covered) covered = !veg_imp_bare(imp_surf, ilf, vVegInfo.z, scene.season.w);
+        // Derivatives after discard pulled normals from holes in the
+        // dither. Test both neighbours before using a reconstructed slope.
+        vec4 surface = covered ? vec4(imp_surf, 1.0) : vec4(0.0);
+        vec4 dx = dFdxFine(surface), dy = dFdyFine(surface);
+        if (!covered) discard;
+        imp_slope = dx.w == 0.0 && dy.w == 0.0 ? cross(dy.xyz, dx.xyz) : inr;
         imp_col = vec4(ic, 1.0); imp_nrm = vec4(inr, ilf);
         CUBE_SET_DEPTH(veg_card_depth(pc.mvp, imp_surf, gl_FragCoord.z, vVegInfo.w));
-    } else if (DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5) {
+#if !defined(VIBE_PART_BATCH) && !defined(VIBE_VEG_MESH)
+        // The card is pushed toward the eye for conservative depth. Use
+        // motion at the baked depth along this pixel's ray. Projecting
+        // the off-axis atlas sample directly would move a stationary view.
+        if (vVegInfo.w > 0.0 && vPrevClip.w > 0.0) {
+            float baked_w = (pc.mvp * vec4(imp_surf, 1.0)).w;
+            float scale = max(1.0, baked_w * gl_FragCoord.w);
+            vec4 eye_prev = pc.prev_mvp * vec4(scene.camera_pos.xyz, 1.0);
+            vec4 prev = vPrevClip + (1.0 / scale - 1.0) * vVegInfo.w * eye_prev;
+            if (prev.w > 0.0)
+                outMotion = gl_FragCoord.xy * scene.viewport.zw - (0.5 * prev.xy / prev.w + 0.5) - scene.restir_params.zw;
+        }
+#endif
+    } else if (leaf_mesh) {
         // GPU vegetation canopy / bush: leafy cut-out silhouette (veg_leaf.glsl).
         int vm = int(vUv.y + 0.5);
-        if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz)) discard;
+        if ((vm == 2 || vm == 3) && veg_leaf_cut(vObjectPos, vWorldPos, vNormal, scene.camera_pos.xyz, leaf_cell)) discard;
         if (vm == 7) {
             g_card_tex = veg_card_sample(u_albedo[15], vObjectNormal, card_dx, card_dy);
             if (g_card_tex.a < 0.33) discard;      // (the same cut as the depth pre-pass, veg_depth.frag: a pixel that one keeps and the other drops has depth but no surface - a bright speck)
-            if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
+            if (vVegInfo.w > -0.5 && veg_crown_void(vObjectPos, true, crown_noise)) discard;      // (air between the boughs: veg_leaf.glsl; the same in veg_depth.frag. Not in a clipped garden shrub: phase < 0, garden_world.cpp)
         }
     }
     vec3 N = normalize(vNormal);
@@ -524,7 +560,7 @@ void main() {
         // baked normal - the crown's smooth normal the mesh is lit with, so the card and the
         // mesh it takes over from are shaded alike.
         vec3 Vd = normalize(vWorldPos - scene.camera_pos.xyz);            // from the eye
-        vec3 Ng = cross(dFdy(imp_surf), dFdx(imp_surf));
+        vec3 Ng = imp_slope;
         Ng = dot(Ng, Ng) > 1e-12 ? normalize(Ng) : -Vd;
         if (dot(Ng, Vd) > 0.0) Ng = -Ng;
         float kk = pow(clamp(dot(Ng, -Vd), 0.0, 1.0), 0.125);
@@ -953,12 +989,16 @@ void main() {
     }
     if (is_mesh_draw && DRAW_GRASS.z > 0.5 && !use_albedo && !veg_imp) {
         float big  = tnoise(vWorldPos.xz * 0.07 + vec2(3.1, 7.7));
-        float fine = tnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 1.9) * 0.6 +
-                     tnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.1) * 0.4;
-        albedo *= mix(vec3(0.85, 1.05, 0.80), vec3(1.15, 0.95, 1.10), big);
-        albedo *= 0.65 + 0.7 * fine;
-        albedo *= mix(0.55, 1.0, clamp(N.y * 0.5 + 0.6, 0.0, 1.0));
-        // Seasons: this tree's leaves (veg.vert marks them in vEmissive.a).
+        vec3 hue = mix(vec3(0.85, 1.05, 0.80), vec3(1.15, 0.95, 1.10), big);
+        if (g_card_tex.a >= 0.0) {
+            albedo = g_card_tex.rgb * vColor * hue;
+        } else {
+            float fine = tnoise(vWorldPos.xz * 2.6 + vWorldPos.y * 1.9) * 0.6 +
+                         tnoise(vWorldPos.xz * 7.3 - vWorldPos.y * 5.1) * 0.4;
+            albedo *= hue;
+            albedo *= 0.65 + 0.7 * fine;
+            albedo *= mix(0.55, 1.0, clamp(N.y * 0.5 + 0.6, 0.0, 1.0));
+        }
         bool season_px = DRAW_GRASS.x > 0.5 && vEmissive.a > 0.01 && vEmissive.a < 0.5;
         if (season_px) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
         // Leaf-scale facets (GPU vegetation, near): every ~8 cm cell is one
@@ -974,9 +1014,11 @@ void main() {
         vec3  crown_tint = vec3(1.0);
         if (DRAW_GRASS.x > 0.5 && !g_veg_solid && vVegInfo.w > -0.5) {      // (not a garden plant: no crown, its leaves are its shape - garden_world.cpp)
             float cd = distance(vWorldPos, scene.camera_pos.xyz);
-            float n1 = br_noise(vObjectPos * 0.62 + 11.0);
-            float n2 = br_noise(vObjectPos * 2.0 + 3.0);
-            float n3 = cd < 90.0 ? br_noise(vObjectPos * 5.9) : 0.5;
+            // The coverage test already evaluated these same two
+            // eight-corner noise fields on photographed leaf cards.
+            float n1 = crown_noise.x >= 0.0 ? crown_noise.x : veg_void_noise(vObjectPos * 0.62 + 11.0);
+            float n2 = crown_noise.y >= 0.0 ? crown_noise.y : veg_void_noise(vObjectPos * 2.0 + 3.0);
+            float n3 = cd < 90.0 ? mix(veg_void_noise(vObjectPos * 5.9), 0.5, smoothstep(75.0, 90.0, cd)) : 0.5;
             float gaps = smoothstep(0.30, 0.62, n1 * 0.50 + n2 * 0.35 + n3 * 0.15);
             float under = clamp(N.y * 0.5 + 0.55, 0.0, 1.0);
             float sunny = clamp(dot(N, normalize(scene.sun_direction.xyz)) * 0.5 + 0.6, 0.0, 1.0);
@@ -985,16 +1027,20 @@ void main() {
             crown_tint = mix(vec3(0.72, 0.88, 1.05), vec3(1.06, 1.02, 0.86), gaps * sunny);
         }
         if (g_card_tex.a >= 0.0) {
-            // Leaf card: photographed leaves, tinted per leaf / per tree (vColor).
-            // (Keeps the large-scale hue drift between trees; the old code
-            // dropped every variation here, so all cards of a crown had one
-            // flat colour.)
-            albedo = g_card_tex.rgb * vColor * mix(vec3(0.85, 1.05, 0.80), vec3(1.15, 0.95, 1.10), big);
-            if (season_px) albedo = season_leaf(albedo, (vEmissive.a - 0.05) / 0.40);
             // The darker parts of the leaf photo are the gaps between leaves:
             // push them down so single leaves stand out.
             float cl = dot(g_card_tex.rgb, vec3(0.3, 0.6, 0.1));
-            albedo *= mix(0.55, 1.15, smoothstep(0.10, 0.45, cl));
+            float lit_leaf = smoothstep(0.10, 0.45, cl);
+            albedo *= mix(0.55, 1.15, lit_leaf);
+            // Give the photographed sprays relief under moving light. Reuse
+            // the filtered photo and card footprint, and fade to the broad
+            // crown normal as detail falls below a few pixels.
+            if (vVegInfo.w >= -0.5) {
+                vec2 span = abs(card_dx) + abs(card_dy);
+                float resolved = 1.0 - smoothstep(0.04, 0.20, max(span.x, span.y));
+                float curl = (lit_leaf - 0.5) * 0.32 + (vObjectNormal.y - 0.5) * 0.16;
+                N = normalize(N + vec3(0.0, resolved * curl, 0.0));
+            }
             // Where the card is thinly covered (needle tips, the fringe of a spray) less of it is
             // leaf: darker there, so the twig's own structure shows inside its outline.
             albedo *= mix(0.58, 1.10, smoothstep(0.33, 0.95, g_card_tex.a));
@@ -1003,8 +1049,9 @@ void main() {
             albedo *= crown * crown_tint;
             float lk = 1.0 - smoothstep(70.0, 150.0, distance(vWorldPos, scene.camera_pos.xyz));
             if (lk > 0.01 && vVegInfo.w > -0.5) {      // (a garden plant's blades are leaves already)
-                vec3 lh;
-                float ld = veg_leaf_cell(vObjectPos, lh);
+                vec3 lh = leaf_cell.xyz;
+                float ld = leaf_cell.w;
+                if (ld < 0.0) ld = veg_leaf_cell(vObjectPos, lh);
                 N = normalize(N + (lh - 0.5) * (0.9 * lk));
                 albedo *= mix(1.0, 0.70 + 0.60 * lh.x, lk);
                 // Leaf rim slightly darker / yellower than its midrib side.

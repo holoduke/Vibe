@@ -8,7 +8,7 @@
 // position delta (the motion vectors). cube_skin.vert adds them to the rest pose before skinning (scene binding 77,
 // pc.grass_params.w = 1 + the head's first vec4). Both buffers have one region per frame in flight.
 #include "engine/vk_engine.h"
-#include "engine/face_morph_data.h"
+#include "engine/face_morph_cache.h"
 #include "engine/vk_engine/state/people.h"
 
 #include <cstdint>
@@ -56,6 +56,7 @@ struct VulkanEngine::FaceMorphState {
         float gp_w = 0.0f;                         // this frame's pc.grass_params.w (0: not shaped this frame)
     };
     Slot slots[kSlots];
+    facemorph::Region regions[kSlots * kFrameOverlap];
     uint32_t nearest_id = 0;                       // the face the test hooks drive (the nearest shaped one)
     uint64_t test_start = ~uint64_t(0);            // (the talk demo's clock: frames)
     std::vector<facemorph::VisemeKey> talk;

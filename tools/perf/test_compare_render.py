@@ -117,6 +117,91 @@ class CompareRenderTests(unittest.TestCase):
         for option in ("upscaler_auto = 0", "fg_enabled = 0", "dlss_fg = 0", "taau_enabled = 1"):
             self.assertIn(option, config)
 
+    def set_sequence(self, folder, count=3, stride=1):
+        path = folder / "run.json"
+        config = json.loads(path.read_text())
+        config.update(sequence=count, stride=stride)
+        path.write_text(json.dumps(config))
+        for season in ("summer", "winter"):
+            for shot in capture.shots(folder / f"gate_{season}", count):
+                Image.new("RGB", (320, 200), (32, 32, 32)).save(shot)
+
+    def test_sequence_capture_and_early_exit(self):
+        self.set_sequence(self.a, stride=2)
+        log = self.log("summer").replace("max_frames reached", "screenshot captured, exiting loop")
+        (self.a / "gate_summer.log").write_text(log)
+        with patch.object(capture.subprocess, "run") as launch, redirect_stdout(io.StringIO()), \
+                patch.dict(capture.os.environ, {"VIBE_SHOT_SEQ": "7,8", "VIBE_SHOT_AT": "9"}, clear=True):
+            capture.run(Path("game"), self.a, "gate", "summer", 1500, size="320x200",
+                        sequence=3, stride=2, detail=True)
+            env = launch.call_args.kwargs["env"]
+            self.assertEqual(env["VIBE_SHOT_SEQ"], "2,2")
+            self.assertEqual(env["VIBE_PROF_DETAIL"], "1")
+            self.assertNotIn("VIBE_SHOT_AT", env)
+            capture.run(Path("game"), self.a, "gate", "summer", 1500, size="320x200")
+            self.assertNotIn("VIBE_SHOT_SEQ", launch.call_args.kwargs["env"])
+        precise = capture.summary(log.replace("veg=2.00", "visibility_tiles=0.0058"), "summer")
+        self.assertEqual(precise["visibility_tiles"], 0.0058)
+
+    def test_capture_does_not_time_screenshot_fences(self):
+        log = self.log("summer") + "[screenshot] saved gate_summer_s0.png\n"
+        log += "gpu-passes veg=2.00 | sum=99.00\n" * 10
+        self.assertEqual(capture.summary(log, "summer")["sum"], 10)
+
+    def test_sequence_trailing_silhouette(self):
+        for folder in (self.a, self.b):
+            self.set_sequence(folder)
+        for i, shot in enumerate(capture.shots(self.a / "gate_summer", 3)):
+            frame = Image.new("RGB", (320, 200), (32,)*3)
+            x = 32 * (i+1)
+            frame.paste("white", (x, 0, x+32, 34))
+            frame.save(shot)
+            if i:
+                frame.paste((72,)*3, (x-32, 0, x, 34))
+            frame.save(self.b / shot.name)
+        row = self.check(1)["gate_summer"]
+        self.assertIn("motion_tile", row["flags"])
+        self.assertEqual(row["worst_frame"]["motion_tile"], 1)
+
+    def test_sequence_local_pop_between_equal_endpoints(self):
+        for folder in (self.a, self.b):
+            self.set_sequence(folder)
+        self.check(0)
+        pop = Image.new("RGB", (320, 200), (32, 32, 32))
+        pop.paste((54, 32, 32), (0, 0, 32, 34))
+        pop.save(self.b / "gate_winter_s1.png")
+        result = self.check(1)["gate_winter"]
+        self.assertEqual(result["flags"], ["motion_tile"])
+        self.assertEqual(result["worst_frame"]["motion_tile"], 1)
+        self.check(0, "--motion-tile", "23")
+
+    def test_sequence_motion_direction_and_static_offset(self):
+        for folder in (self.a, self.b):
+            self.set_sequence(folder)
+        for i, shot in enumerate(capture.shots(self.a / "gate_summer", 3)):
+            Image.new("RGB", (320, 200), (32 + 2*i,) * 3).save(shot)
+            Image.new("RGB", (320, 200), (33 + 2*i,) * 3).save(self.b / shot.name)
+        self.assertEqual(self.check(0)["gate_summer"]["image"]["motion_mae"], 0)
+        Image.new("RGB", (320, 200), (31,)*3).save(self.b / "gate_summer_s1.png")
+        row = self.check(1)["gate_summer"]
+        self.assertEqual(row["image"]["motion_mae"], 4)
+        self.assertEqual(row["flags"], ["motion_mae"])
+
+    def test_sequence_rejects_missing_incompatible_and_wrong_size_frames(self):
+        self.set_sequence(self.a)
+        self.check(2)
+        self.set_sequence(self.b, stride=2)
+        self.check(2)
+        self.set_sequence(self.b)
+        shot = self.a / "gate_summer_s0.png"
+        shot.unlink()
+        self.check(2)
+        Image.new("RGB", (319, 200)).save(shot)
+        self.check(2)
+        for count, stride in [(1, 2), (0, 1), (65, 1), (3, 0), (3, 600), (2.5, 1)]:
+            with self.assertRaises(ValueError):
+                capture.validate_sequence(1500, count, stride)
+
     def test_animation_clock_and_culling_overrides(self):
         with patch.dict(capture.os.environ, {"VIBE_LOG_PART_CULL": "1"}, clear=True):
             self.assertEqual(capture.overrides(), {"VIBE_LOG_PART_CULL": "1", "VIBE_SHOT_CLOCK": "1",

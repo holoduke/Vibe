@@ -1,6 +1,6 @@
 # Renderer review, 16–17 December 2026
 
-The [17 December follow-up](#17-december-follow-up) uses `f373009a` as its baseline. The [capture comparison](#comparing-builds) reports changes for individual views and seasons.
+The [motion and streaming review](#motion-and-streaming-review) starts at `0ace3f20`. The [earlier follow-up](#17-december-follow-up) uses `f373009a` as its baseline. The [capture comparison](#comparing-builds) reports changes for individual views and seasons.
 
 ## 16 December review
 
@@ -118,6 +118,27 @@ MoltenVKShaderConverter -si build/shader-check/shaders/mesh_part_cull.comp.spv -
 build/check_parts build/parts-before.metal build/parts-after.metal
 ```
 
+## Motion and streaming review
+
+The renderer keeps the same draw distances, texture resolutions, ray budgets and quality settings. The changes target work that repeats within a frame or across consecutive frames.
+
+| Area | What changed | What to check in game |
+|---|---|---|
+| Forest | Leaf shading shares the coverage pass's cell and crown noise within the same fragment. Transparent impostor samples can skip the auxiliary atlas. Rock shading drops out of tree cards, terrain and batched parts. | Look for bright specks and silhouette differences between the depth and colour passes, especially in winter. |
+| Tree movement | Card slopes ignore neighbours rejected by the fade. Motion follows the baked depth along the pixel ray as relief changes from 240 to 300 m. Fine crown noise fades from 75 to 90 m. | Walk sideways past a tree against a bright sky, stop and reverse. Watch the outer branches and gaps in the crown. |
+| Lighting | With quarter-rate visibility, camera motion can validate indirect light against the previous frame's depth, normal and stamp. People and moving objects retain their separate motion path. | Compare `VIBE_LV_QUARTER=1` and `0` on a separate route through doorways and canopy shade. Check a camera cut and a resize. |
+| Static shadows | Diagonal scrolling updates each exposed corner once. The sun map restores moving casters with disjoint tile runs, joining identical rows. Terrain edits invalidate affected caches. | The existing caches remain opt-in. Time `VIBE_SHADOW_CACHE=1` and `VIBE_GROUND_SUN_CACHE=1` individually. Watch doors, cars, terrain edits and map changes. |
+| Terrain | Wrapped updates for movement, edits and scheduled refreshes share a list of disjoint rectangles per level. A contiguous 16-tile fill at the start of a level becomes one draw and one compression dispatch when compression is enabled. | Check `VIBE_LOG_TERRAIN_BAKE=1` while moving diagonally, crossing world zero and editing at a tile seam. |
+| Texture streaming | Superseded reads stay in the job budget until ready. Unpublished uploads retire on GPU completion. Previously bound images keep the frames-in-flight guard. | Change seasons under load and watch `VIBE_LOG_TEX_STREAM=1`, p99 and GPU memory. |
+| People | The nearest four eligible faces are selected across the full crowd. Reuse requires matching head, scale and both poses in the same frame slot. Skinning shares the bone and weight lookup for both poses. | Watch a face start and stop speaking, a blink, facial hair and transitions between head levels. |
+| Compute | Only fragments consume the shelter map. The optional `VIBE_FACE_ASYNC=1` path uses the separate compute family and publishes new face deltas to vertex skinning through the frame semaphore. | Compare both queue paths under synchronization validation. The asynchronous path has no graphics-queue `face_morph` interval. Compare total frame times. |
+
+### Local checks against 0ace3f20
+
+Both depth conventions passed validation for all 172 shader modules. Reversed-depth SPIR-V went from 51,883,468 to 51,416,440 bytes. Standard depth went from 51,878,660 to 51,411,632 bytes. The two interface changes are intentional. The four deferred lighting fragment variants read the already allocated images at bindings 39 and 40. The terrain-only fragment shader dropped unused inputs 7 and 9. All remaining descriptor, location and specialization decorations matched the baseline. The strict `shader_report.py --baseline` check will flag those intentional differences across this revision.
+
+The M3 Pro ran a synthetic tree coverage check over 1,048,576 positions per depth mode. The depth and colour paths agreed on 564,960 hits and 76,501 winter removals. The optimized leaf cut matched the old formula, and the two halves of the fade partitioned the pixels. The focused C++ runs passed 130 cases each, including the standard-depth run with address and undefined-behaviour sanitizers. The Python comparison tests cover synthetic motion, a trailing silhouette, a single-frame pop and invalid capture data. Whole-game performance, synchronization validation and image quality still need a Vulkan target with ray queries.
+
 ## Comparing builds
 
 Use the revised script for both captures. Keep the same GPU, driver, game assets and graphics options. Give each executable its own matching shader directory. Warm the caches first. The comparison needs Pillow 9.1 or later.
@@ -133,7 +154,22 @@ Explicit backend selection disables automatic vendor selection and frame generat
 
 The comparator checks settings, logs, internal and output resolutions, device, timing summaries and PNGs. Each summer or winter scene is compared with the same scene in the other build. Exit 0 means no flags, 1 means review the flagged changes, and 2 means invalid input. The JSON includes every logged pass delta in milliseconds.
 
-By default the timing checks flag increases above both 5% and 0.2 ms for GPU sum and p50, or both 10% and 1 ms for p99. Image checks flag RGB mean absolute error over 3 on a 0–255 scale, over 3% of pixels changing by more than 16 in any channel, a local mean peak-channel change above 24 in a roughly 32 × 32 tile, or more than 8% loss of average adjacent luminance difference. Use `--help` for the individual thresholds. Repeat the baseline to estimate variation. Intentional visual changes can trigger review. Inspect motion separately for flicker and ghosting because each scene saves one still.
+By default the timing checks flag increases above both 5% and 0.2 ms for GPU sum and p50, or both 10% and 1 ms for p99. Image checks flag RGB mean absolute error over 3 on a 0–255 scale, over 3% of pixels changing by more than 16 in any channel, a local mean peak-channel change above 24 in a roughly 32 × 32 tile, or more than 8% loss of average adjacent luminance difference. Use `--help` for the individual thresholds. Repeat the baseline to estimate variation. Intentional visual changes can trigger review. The default capture saves one still per season and view.
+
+### Motion and GPU stage measurements
+
+For a moving comparison, use matching sequences in both builds. A stride of one captures consecutive frames. Use a larger stride to cover more of a transition. The final image uses the usual scene name. Earlier pictures use `_s0`, `_s1` and so on. The last shot is scheduled 100 frames before the frame limit, with at least 660 frames before the first shot. The logger accepts either normal game exit, after the screenshot or at the frame limit.
+
+```sh
+python tools/perf/castle_winter.py --exe build/before/vibe.exe --out build/moving-before --backend taa --views forest --motion sprint --sequence 16 --stride 2
+python tools/perf/castle_winter.py --exe build/after/vibe.exe --out build/moving-after --backend taa --views forest --motion sprint --sequence 16 --stride 2
+python tools/perf/compare_render.py build/moving-before build/moving-after --out build/moving.json
+python tools/perf/castle_winter.py --exe build/after/vibe.exe --out build/stages --views gate forest --detail --timings
+```
+
+The report takes the maximum of each image metric across the sequence. It also compares the signed RGB changes in each adjacent pair between builds, using the largest absolute channel difference per pixel, capped at 255. Defaults flag a mean above 2 or a local mean above 20. Adjust `--motion-mae` and `--motion-tile` after measuring baseline repeatability. `worst_frame` gives the zero-based frame index for each maximum. For motion metrics it points to the second frame of the pair. Inspect those frames for trailing edges, flicker or popping. Timing or camera differences between runs can trigger the same flags.
+
+Use separate single-shot runs for performance. PNG readbacks wait on a fence, so GPU pass medians use the last ten reports before the first saved screenshot. `--detail` enables `VIBE_PROF_DETAIL=1`. It splits frame uploads, vegetation mesh and card draws, sun-map work and the visibility tiles, trace, optional lamp and join stages. The enclosing pass label then measures only the remaining work. Extra timestamps can affect overlap. Compare total times again without them.
 
 ## Target GPU checks and next work
 
@@ -148,6 +184,6 @@ python tools/perf/castle_winter.py --out build/check-4k --size 3840x2160 --backe
 
 Compare like seasons across builds. The script's `delta_ms` is winter minus summer within one build. Inspect total GPU time and frame p50/p99 separately. Compare the old `deferred_blit` interval against `skin_blur`, which now covers the remaining work in that interval. Include `deferred_lighting`, `light_vis`, `post_ltm`, `post_dof` and `post_mblur` where active. Repeat measurements to estimate noise. Use a separate run for validation layers.
 
-1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). Profile `light_vis_tiles.comp` separately from the tracing and join passes to see how much of the measured tile saving carries over to the game.
+1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). Use `--detail` to compare `visibility_tiles`, `visibility_trace`, `visibility_lamps` and `visibility_join` where active.
 2. **Castle and high terrain.** Separate shelter, terrain intersection and ground shading. Compare `VIBE_NO_SHELTER_MAP=1` and `VIBE_RM_QUAD=0` independently at the same GI interval. Check winter against summer and include the roof view. See [lighting comparisons](LIGHTING_PERFORMANCE.md#winter-and-the-castle).
 3. **Slow frames.** If p99 spikes while pass times are stable, correlate terrain and vegetation streaming with graphics timeline waits. The upload ring still starts with an all-commands dependency protecting shared resources. Changing it needs a resource-by-resource synchronization test under overlapping frames.

@@ -312,7 +312,7 @@
                     sh_bake *= scene.rt_params.w;
                 }
             }
-            shadow = max(shadow, sh_bake);
+            shadow = max(max(shadow, sh_bake), terrain_tree_shadow(vWorldPos));
         }
         // Cubic smoothstep on the combined shadow factor (lit
         // fraction = 1 − shadow): softens the merged terrain-bake +

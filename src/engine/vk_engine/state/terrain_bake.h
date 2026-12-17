@@ -4,6 +4,7 @@
 // Private to the files that implement it - vk_engine.h only knows the name of this struct
 // and holds a pointer to it (tb_). Created and freed in vk_engine/private_state.cpp.
 
+#include "engine/clipmap_scroll.h"
 #include "engine/vk_engine.h"
 
 #include <array>
@@ -77,6 +78,7 @@ struct VulkanEngine::TerrainBakeState {
     int      lmin = 0, want_min = 0;    // the first level read this frame / wanted at this speed
     glm::vec3 prev_eye{0.0f};
     float    speed = 0.0f;      // the camera's, smoothed (m/s)
+    clipmap::Updates updates;
     uint32_t texels_frame = 0;  // drawn this frame (for the log)
     // THE HEIGHT'S OCTAVES (2026-12-07, engine/bake_octaves.h): each level's octave counts as the camera's height sets them
     // now, and as its pictures were made. A level whose count changed is drawn again IN PLACE, a sixteenth a frame, and

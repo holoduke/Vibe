@@ -18,41 +18,49 @@ VIEWS = {
 }
 
 
-def overrides():
+def overrides(detail=False):
     # Headless physics already runs at 60 Hz. Advance wind, water and
     # cloud animation from a shared start, retaining motion between frames.
     flags = {k: v for k, v in os.environ.items()
              if k.startswith(("VIBE_PFX_", "VIBE_RM_", "VIBE_LV_", "VIBE_LP_", "VIBE_GI_",
                               "VIBE_VEG_", "VIBE_MESH_", "VIBE_HIZ", "VIBE_TEX_STREAM",
-                              "VIBE_NO_", "VIBE_FSR", "VIBE_DLSS", "VIBE_TEST_GFX"))
+                              "VIBE_SHADOW_CACHE", "VIBE_GROUND_SUN_", "VIBE_NO_", "VIBE_FSR", "VIBE_DLSS", "VIBE_TEST_GFX"))
              or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
                       "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_TEST_NO_UPSCALER",
                       "VIBE_TEST_FOOTPRINTS", "VIBE_TEST_TRACKS", "VIBE_TEST_TRACKS_AHEAD",
+                      "VIBE_FACE_ASYNC", "VIBE_FACE_TEST", "VIBE_FACE_TALK",
+                      "VIBE_PROF_DETAIL", "VIBE_LOG_SHADOW_CACHE", "VIBE_LOG_GROUND_SUN",
                       "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES", "VIBE_LOG_PART_CULL",
                       "VIBE_LOG_PRIMS", "VIBE_LOG_VEGLOD", "VIBE_TEST_ANIM_TIME",
                       "VIBE_TEST_ANIM_FROM", "VIBE_TEST_REALTIME", "VIBE_SHOT_CLOCK")}
     if "VIBE_TEST_REALTIME" not in flags:
         flags.setdefault("VIBE_SHOT_CLOCK", "1")
         flags.setdefault("VIBE_TEST_ANIM_FROM", "60")
+    if detail:
+        flags["VIBE_PROF_DETAIL"] = "1"
     return flags
 
 
 def summary(log, season):
     seasons = re.findall(r'\[weather\] season: (\w+)', log)
-    if not seasons or seasons[-1] != season or "max_frames reached" not in log:
+    completed = "max_frames reached" in log or "screenshot captured, exiting loop" in log
+    if not seasons or seasons[-1] != season or not completed:
         raise ValueError(f"Incomplete run or incorrect season for {season}")
     if any(int(count) for count in re.findall(r"\bvk_err=(\d+)", log)):
         raise ValueError(f"Vulkan errors during {season} run")
     rows = []
-    for line in log.splitlines():
+    # Sequence readbacks wait on a fence. Keep those frames out of the
+    # pass medians and reserve the last ten pre-capture samples.
+    for line in log.split("[screenshot] saved ", 1)[0].splitlines():
         if "gpu-passes " in line and " | sum=" in line:
             rows.append({k: float(v) for k, v in re.findall(
                 r'(\S+)=([0-9.]+)', line.split("gpu-passes ", 1)[1])})
     if len(rows) < 10:
         raise ValueError("Need at least ten GPU reports")
-    # The logger omits passes below 0.05 ms. Its sum includes them.
+    # Normal logs omit passes below 0.05 ms. Detailed logs include them.
     rows = rows[-10:]
-    return {k: round(median(row.get(k, 0) for row in rows), 3)
+    digits = 4 if re.search(r"gpu-passes .*?=\d+\.\d{4}\b", log) else 3
+    return {k: round(median(row.get(k, 0) for row in rows), digits)
             for k in sorted(set().union(*rows))}
 
 
@@ -96,8 +104,23 @@ def verify_size(shot, expected):
         raise ValueError(f"{shot} is {actual}, requested {expected}. Check window size and display scaling.")
 
 
+def validate_sequence(frames, sequence, stride):
+    if (type(sequence) is not int or type(stride) is not int or
+            not 1 <= sequence <= 64 or stride < 1 or (sequence == 1 and stride != 1)
+            or (sequence - 1) * stride > frames - 760):
+        raise ValueError("Use 1–64 shots, a positive stride for multiple shots and 660 warm-up frames")
+
+
+def shots(stem, sequence):
+    # car_smoke_tick writes the preceding frames, the CLI saves the last one.
+    for i in range(sequence - 1):
+        yield stem.with_name(f"{stem.name}_s{i}.png")
+    yield stem.with_suffix(".png")
+
+
 def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, backend="default",
-        size="1280x720"):
+        size="1280x720", sequence=1, stride=1, detail=False):
+    validate_sequence(frames, sequence, stride)
     label = "hill" if motion == "drive" else name
     stem = out / f"{label}_{season}"
     cfg, log, shot = (stem.with_suffix(ext) for ext in (".cfg", ".log", ".png"))
@@ -113,12 +136,17 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
                         fg_enabled=0, dlss_fg=0)
     cfg.write_text("".join(f"{k} = {v}\n" for k, v in settings.items()))
     env = os.environ.copy()
-    env.update(overrides())
+    env.update(overrides(detail))
+    env.pop("VIBE_SHOT_SEQ", None)
+    env.pop("VIBE_SHOT_AT", None)
+    if sequence > 1:
+        env["VIBE_SHOT_SEQ"] = f"{stride},{sequence - 1}"
     env.update(VIBE_CFG=str(cfg), VIBE_NO_NET="1", VIBE_NO_NPC="1", VIBE_PROF_ALWAYS="1",
                VIBE_TEST_SIZE=size, VIBE_TEST_HOLD="1", VIBE_SHOT_NO_HUD="1", VIBE_SHOT_WAIT_FULL="1")
     if timings:
         env["VIBE_LOG_FRAME_TIMES"] = "600"
-    for key in ("VIBE_TEST_WALK", "VIBE_TEST_DRIVE", "VIBE_TEST_JEEP", "VIBE_NPC_CAM", "VIBE_FACE_CAM"):
+    for key in ("VIBE_TEST_WALK", "VIBE_TEST_DRIVE", "VIBE_TEST_JEEP", "VIBE_TEST_JEEP_VIEW",
+                "VIBE_NPC_CAM", "VIBE_FACE_CAM"):
         env.pop(key, None)
     if motion == "face":
         env.pop("VIBE_NO_NPC")
@@ -136,9 +164,8 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
     subprocess.run([str(exe), "--frames", str(frames), "--screenshot", str(shot),
                     "--screenshot-after", str(frames - 100), "--log", str(log)],
                    env=env, cwd=ROOT, check=True)
-    if not shot.is_file():
-        raise ValueError(f"Missing screenshot {shot}")
-    verify_size(shot, size)
+    for image in shots(stem, sequence):
+        verify_size(image, size)
     text = log.read_text(errors="replace")
     info = capture_info(text, size, backend)
     print(f"  Rendered at {info['render']}, output {size}, using {info['backend']}")
@@ -153,6 +180,9 @@ def main():
     parser.add_argument("--exe", type=Path, default=ROOT / "build/vibe.exe")
     parser.add_argument("--out", type=Path, required=True, help="New results directory")
     parser.add_argument("--frames", type=int, default=1500)
+    parser.add_argument("--sequence", type=int, default=1, help="PNG frames per view including the final shot")
+    parser.add_argument("--stride", type=int, default=1, help="Frames between shots")
+    parser.add_argument("--detail", action="store_true", help="Split lighting, shadow and vegetation GPU times")
     parser.add_argument("--views", nargs="+", choices=VIEWS, default=list(VIEWS))
     parser.add_argument("--timings", action="store_true", help="Include frame p50/p99 in ms")
     parser.add_argument("--backend", choices=("default", "taa", "taau", "fsr2", "fsr3", "dlss"),
@@ -169,19 +199,25 @@ def main():
         parser.error("Request each view only once")
     if args.frames < 1200 or not args.exe.is_file():
         parser.error("Provide a built game executable and at least 1200 frames")
+    try:
+        validate_sequence(args.frames, args.sequence, args.stride)
+    except ValueError as error:
+        parser.error(str(error))
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     results = {}
     (out / "run.json").write_text(json.dumps(dict(
         exe=str(args.exe.resolve()), frames=args.frames, motion=args.motion,
         size=args.size, scale=args.scale, backend=args.backend, timings=args.timings, views=args.views,
-        overrides=overrides()
+        sequence=args.sequence, stride=args.stride,
+        overrides=overrides(args.detail)
     ), indent=2))
     for name in args.views:
         summer, winter = (run(args.exe.resolve(), out, name, season, args.frames,
-                              args.motion, args.timings, args.scale, args.backend, args.size)
+                              args.motion, args.timings, args.scale, args.backend, args.size,
+                              args.sequence, args.stride, args.detail)
                           for season in ("summer", "winter"))
-        delta = {k: round(winter.get(k, 0) - summer.get(k, 0), 3)
+        delta = {k: round(winter.get(k, 0) - summer.get(k, 0), 4)
                  for k in sorted(summer.keys() | winter.keys())}
         label = "hill" if args.motion == "drive" else name
         results[label] = dict(summer=summer, winter=winter, delta_ms=delta)

@@ -37,6 +37,13 @@ inline float fract(float x) { return x - std::floor(x); }
 // ---- size on the screen -------------------------------------------------------------------
 // Pixels per radian of the OUTPUT picture (vertical field of view 80 degrees unless given).
 inline float pixels_per_radian(float out_height_px, float fov_y_rad = 1.3962634f) { return out_height_px / (2.0f * std::tan(fov_y_rad * 0.5f)); }
+// The mesh budget was tuned against an 80-degree reference lens. The
+// last visible pixel of a baked tree follows the actual output projection.
+// Skip the bias floor only for the historical no-fade comparison.
+inline float tree_pixels(float height, float proj_y, float lod_bias, bool no_fade) {
+    const float budget = pixels_per_radian(height) * lod_bias;
+    return no_fade ? budget : std::max(budget, height * 0.5f * std::abs(proj_y));
+}
 // A tree's own number (its wind phase) spreads the borders: neighbours never change together.
 inline float inst_dither(float phase) { return fract(phase * 2.7182818f) * 0.25f + 0.88f; }
 // `scale`: pixels per radian x the detail setting x the render-scale factor (vegetation.cpp).
@@ -46,7 +53,7 @@ inline float screen_px(float radius_m, float dist_m, float scale, float phase) {
 // The share of a tree's branches / leaf cards that is drawn. `tri_px`: at most that many
 // triangles per pixel of the crown's disc (0: no such limit); `full_tris`: the whole mesh.
 inline float tree_detail(float px, bool bush, float tri_px, float full_tris) {
-    float detail = std::clamp(std::pow(px / (bush ? 25.0f : 60.0f), 1.4f), 0.03f, 1.0f);
+    float detail = std::clamp(std::pow(px / (bush ? 25.0f : 55.0f), 1.4f), 0.03f, 1.0f);
     if (tri_px > 0.0f) detail = std::min(detail, std::max(tri_px * 3.14159f * px * px / std::max(full_tris, 1.0f), 0.03f));
     return detail;
 }
@@ -107,14 +114,17 @@ inline int detail_bucket_hyst(float detail, int prev, float h = 0.15f) {
 
 // ---- mesh <-> card ------------------------------------------------------------------------
 // Under `imp_px` the card comes in; from kCardBandLo x imp_px down the mesh is gone. In between
-// both are drawn: the mesh keeps the share `f` of the pixels, the card the rest.
+// both are drawn. Outdoor trees keep a small overlap in the middle to
+// preserve coverage where the two silhouettes disagree (veg_cull.comp).
 constexpr float kCardBandLo = 0.6f;
 struct CardBlend { bool mesh = true; bool card = false; float f = 0.0f; };
-inline CardBlend card_blend(float px, float imp_px, bool has_card) {
+inline float card_overlap(float f) { return 0.4f * f * (1.0f - f); }
+inline CardBlend card_blend(float px, float imp_px, bool has_card, bool tree = true) {
     CardBlend b;
     if (!has_card || px >= imp_px) return b;
     b.card = true;
     b.f = saturate((px - imp_px * kCardBandLo) / (imp_px * (1.0f - kCardBandLo)));
+    if (tree) b.f = smoothstep(0.0f, 1.0f, b.f);
     b.mesh = b.f > 0.0f;
     return b;
 }
@@ -133,6 +143,14 @@ inline float presence_size(float keep, float px) {
     const float thr = 0.9f + 0.7f * keep;
     return saturate((px / thr - 1.0f) / 0.3f);
 }
+// Trees with baked views can outlive the mesh detail budget. Judge their
+// last pixel at output resolution, even under dynamic resolution scaling.
+inline float tree_presence(float keep, float px, float d, float far_m) {
+    if (far_m <= 0.0f || d >= far_m) return 0.0f;
+    const float e = smoothstep(0.86f * far_m, far_m, d);
+    const float thr = 0.72f + 0.58f * keep;
+    return std::min(smoothstep(thr, 1.35f * thr, px), saturate((keep + 0.24f - e * 1.24f) / 0.24f));
+}
 // The wood thinning with distance (streamed cells): a tree with a reach is whole up to
 // kReachBand of it and gone at it. reach <= 0: no limit. `d`: the larger of its distance and the
 // camera's height over the land (from the air the wood thins as a whole).
@@ -149,12 +167,13 @@ inline int hide_steps(float presence) { return std::clamp(int(std::floor((1.0f -
 // life in leading parts by the distance to the cell's middle (kCellReach); what is SEEN is each
 // tree's own reach, at most the cell's border less the cell's half diagonal - so a tree is already
 // (still) out of sight when the cell's level brings it in (takes it away), and the wood thins
-// evenly instead of in rings: all of it to 560 m, half at 780, a quarter at 1280, the far shares
-// (the trees under the rank limits) at 1780 / 2480 / 3180, the rest to the draw distance.
+// evenly instead of in rings. kFullTo is the earliest reach, so the first
+// tree starts fading at kFullTo * kReachBand. Keep the lite cell limit fixed.
 constexpr int   kCellLevels = 7;
-constexpr float kCellReach[kCellLevels] = { 380.0f, 900.0f, 1400.0f, 1900.0f, 2600.0f, 3300.0f, 1e9f };
+constexpr float kCellReach[kCellLevels] = { 380.0f, 975.0f, 1450.0f, 1920.0f, 2600.0f, 3300.0f, 1e9f };
 constexpr float kCellMargin = 120.0f;                    // half the diagonal of a 128 m cell + the 24 m the camera moves between two scans of the cells
-constexpr float kFullTo = 560.0f;                        // every tree stands to here
+constexpr float kFullTo = 680.0f;
+constexpr float kFarRank[] = { 0.14f, 0.09f, 0.06f };
 constexpr float kBushLo = 200.0f;                        // bushes thin out from here to kCellReach[0] - kCellMargin
 inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
 // The reach (m) of tree `i` of `n` in a cell; n_far[k]: how many leading trees the three far
@@ -184,6 +203,24 @@ inline uint32_t live_trees(int level, uint32_t n, const uint32_t n_far[3]) {
     if (level < kCellLevels) return n_far[level - 4];
     return 0;
 }
+// Only visit the tail starting at the first missing slot. A full species
+// quota may leave a hole before several successful allocations. Retrying
+// that hole must preserve all existing instance identities.
+template<class Allocate>
+inline bool fill_slots(std::vector<uint32_t>& slots, size_t& first_missing, size_t want, Allocate allocate) {
+    slots.resize(want, UINT32_MAX);
+    const size_t start = first_missing;
+    first_missing = want;
+    bool added = false;
+    for (size_t i = start; i < want; ++i) {
+        if (slots[i] != UINT32_MAX) continue;
+        slots[i] = allocate(i);
+        if (slots[i] == UINT32_MAX) first_missing = std::min(first_missing, i);
+        else added = true;
+    }
+    return added;
+}
+
 // The level of a cell whose middle is `d` away (`prev`: the level it has, kCellLevels = none;
 // a cell keeps its level until 8 % past the border).
 inline int cell_level(float d, int prev) {
@@ -214,10 +251,10 @@ inline float wood_share(float d) {
     if (d <= kFullTo) return 1.0f;
     if (d <= hi[0]) return lerp(1.0f, 0.5f, (d - kFullTo) / (hi[0] - kFullTo));
     if (d <= hi[1]) return lerp(0.5f, 0.25f, (d - hi[0]) / (hi[1] - hi[0]));
-    if (d <= hi[2]) return lerp(0.25f, 0.14f, (d - hi[1]) / (hi[2] - hi[1]));
-    if (d <= hi[3]) return lerp(0.14f, 0.085f, (d - hi[2]) / (hi[3] - hi[2]));
-    if (d <= hi[4]) return lerp(0.085f, 0.05f, (d - hi[3]) / (hi[4] - hi[3]));
-    return 0.05f;
+    if (d <= hi[2]) return lerp(0.25f, kFarRank[0], (d - hi[1]) / (hi[2] - hi[1]));
+    if (d <= hi[3]) return lerp(kFarRank[0], kFarRank[1], (d - hi[2]) / (hi[3] - hi[2]));
+    if (d <= hi[4]) return lerp(kFarRank[1], kFarRank[2], (d - hi[3]) / (hi[4] - hi[3]));
+    return kFarRank[2];
 }
 
 // The home tile's trees (placed once, in no cell): the same thinning by a number 0..1 of the
@@ -227,7 +264,7 @@ inline float home_number(float phase, float x, float z) { return fract(phase * 3
 inline float home_reach(float u) {
     const float d[6] = { kFullTo, kCellReach[1] - kCellMargin, kCellReach[2] - kCellMargin, kCellReach[3] - kCellMargin,
                          kCellReach[4] - kCellMargin, kCellReach[5] - kCellMargin };
-    const float s[6] = { 1.0f, 0.5f, 0.25f, 0.14f, 0.085f, 0.05f };
+    const float s[6] = { 1.0f, 0.5f, 0.25f, kFarRank[0], kFarRank[1], kFarRank[2] };
     if (u < s[5]) return 0.0f;
     for (int k = 1; k < 6; ++k)
         if (u >= s[k]) return lerp(d[k], d[k - 1], (u - s[k]) / (s[k - 1] - s[k]));

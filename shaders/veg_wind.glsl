@@ -102,7 +102,8 @@ vec3 veg_wind(vec3 wp, vec3 base, float H, float w01, bool leaf, bool needles, v
             vec3  r  = vw_qrot(d, q);
             float lr = length(r);
             if (lr > 1e-6) off += (P - rel) + r * (length(d) / lr);
-            n = vw_qrot(n, q);
+            // Fade the lighting tilt at the same distance as the motion.
+            n = mix(n, vw_qrot(n, q), wfade);
         }
         rel += off * wfade;
     }

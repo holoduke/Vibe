@@ -144,6 +144,13 @@
         float f_sun = smoothstep(-0.05, 0.15, dif_macro);
         rm_canopy *= 1.0 - smoothstep(mix(3.0, 10.0, f_sun), mix(10.0, 40.0, f_sun), g_rm_block_t);
     }
+    // After both the reduced-resolution and inline rays. Merge by maximum
+    // across the fading RT rim, so a crown never shades the same light twice.
+    if (!RMDBG(32) && !g_rm_dead && self_shadow < 0.98 && dif_macro > -0.03) {
+        float crown_shadow = terrain_tree_shadow(pos);
+        dyn_shadow = max(dyn_shadow, crown_shadow);
+        rm_canopy = max(rm_canopy, 0.45 * crown_shadow * (1.0 - smoothstep(0.70, 0.98, self_shadow)));
+    }
     // The stones cast shadows on the soil and on each other: a short walk
     // toward the sun over the stone heights.
     if (t < 6.0 && sunDir.y > 0.03 && self_shadow < 0.98 && peb0_h > -0.5) {
@@ -378,15 +385,14 @@
     // height band, in patches, outside it.
     // (2026-11-27, the owner: "the terrain should have the same colour as the forest from large
     //  distance when trees disappear".) The hand-over is a SUM: the drawn trees thin out with
-    //  distance (veg_stream.cpp kReach / kFarRank: all to 650 m, half to 1100, a quarter to 1600,
-    //  then the biggest 14 / 8.5 / 5 %, cards grown x1.35 - veg.vert; the last fifth of the draw
-    //  distance and sub-pixel trees dropped - veg_cull.comp), and the ground under them takes the
+    //  distance (veg_lod.h), and the ground under them takes the
     //  woods' colour by exactly the share of cover the trees no longer give (rm_tree_cover below:
     //  the trees' cover by distance, measured against those rules), so trees + ground keep the
     //  forest's tone and the forest does not end in a line. The colour is the far cards' own mean
     //  (veg_impostor.cpp logs "[veg] far card mean colour"), times their crown shading.
     const vec3 kRmWoodsFar = vec3(0.046, 0.073, 0.019);      // (logged 2026-11-27: conifers 0.036 0.057 0.025, leaf trees 0.064 0.102 0.007 - 60 / 40)
-    if (t > 450.0 && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
+    float woods_far = max(uintBitsToFloat(scene.tree_shadow_map.z), 1.0);
+    if (t > min(585.0, 0.86 * woods_far) && !RMDBG(262144)) {      // (VIBE_RM_SKIP=262144: without it - to measure what it costs)
         vec2 cuv = pos.xz / 2048.0 + 0.5;
         float woods;
         if (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0)))) {
@@ -397,12 +403,12 @@
         // the share of a wood's cover the drawn trees still give at this distance
         // (2026-12-03: the wood now thins tree by tree, evenly between these distances - engine/veg_lod.h
         //  wood_share has the same knots; it was a step at each cell border)
-        float cover = 1.0 - 0.38 * smoothstep(520.0, 760.0, t)       // half the trees (bigger ones kept)
-                          - 0.20 * smoothstep(760.0, 1260.0, t)      // a quarter
-                          - 0.17 * smoothstep(1260.0, 1760.0, t)     // the biggest 14 %, grown
-                          - 0.08 * smoothstep(1760.0, 2460.0, t)     // 8.5 %
-                          - 0.06 * smoothstep(2460.0, 3160.0, t);    // 5 %
-        cover *= 1.0 - smoothstep(3040.0, 3800.0, t);                // the draw distance's last fifth (tree_draw_distance 3800)
+        float cover = 1.0 - 0.38 * smoothstep(585.0, 805.0, t)
+                          - 0.20 * smoothstep(805.0, 1250.0, t)
+                          - 0.17 * smoothstep(1250.0, 1690.0, t)
+                          - 0.07 * smoothstep(1690.0, 2330.0, t)
+                          - 0.05 * smoothstep(2330.0, 2990.0, t);
+        cover *= 1.0 - smoothstep(0.86 * woods_far, woods_far, t);
         vec3 canopy = kRmWoodsFar * mix(0.82, 1.18, tile_noise2(pos.xz, 0.11, vec2(0.0)));
         mate = mix(mate, canopy, woods * (1.0 - cover));
     }

@@ -872,7 +872,11 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
     if (coarse) trunk_segs = std::min(trunk_segs, distant ? 8 : 12);
     // Outdoor shrubs use the original generator (habit 0). Their thin stems
     // are already below a pixel at the last mesh level.
-    const int limb_cap = distant ? (o.habit.kind == 0 ? 3 : 4) : 5;
+    // A pine keeps every support to its last needle. Reduce the cross
+    // section of those thin limbs at the last two levels while retaining
+    // their paths, the trunk silhouette and every attached spray.
+    const bool conifer = o.habit.kind == 3 || o.habit.kind == 4;
+    const int limb_cap = distant ? (o.habit.kind == 0 || conifer ? 3 : 4) : (conifer ? 4 : 5);
     for (const auto& b : g.branches) {
         if (sp(b.prio) > max_detail) continue;
         const bool major = b.level <= 1;
@@ -909,7 +913,6 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         const float qp = qprio(sp(b.prio));
         for (const Section& s : ring) {
             const glm::vec3 c = s.origin * sc;
-            const bool conifer = o.habit.kind == 3 || o.habit.kind == 4;
             const float wood = conifer && b.level > 0 ? std::max(0.008f, s.radius * 1.22f) : s.radius;
             const float r = glm::clamp(std::max(wood, 0.004f) * sc, 0.002f, 0.98f);
             for (int j = 0; j < segs; ++j) {
@@ -948,7 +951,7 @@ game::LevelMesh& m, const EzTreeOptions& o, float max_detail, float target_heigh
         const auto& ts = g.branches[0].sections;
         for (size_t i = 0; i < std::min<size_t>(ts.size(), 4); ++i)
             rp.trunk.push_back({ ts[i].origin * sc, ts[i].q, glm::clamp(std::max(ts[i].radius, 0.004f) * sc, 0.002f, 0.98f) });
-        roots::emit(m, roots::grow(rp), rp, max_detail);
+        roots::emit(m, roots::grow(rp), rp, max_detail, coarse && o.habit.kind != 0);
     } else if (o.roots > 0.01f && !g.branches.empty() && !g.branches[0].sections.empty()) {
         Rng rr{ o.seed * 747796405u + 2891336453u };
         const float R  = glm::clamp(g.branches[0].sections[0].radius * sc, 0.02f, 0.60f);     // trunk radius at the ground (m)

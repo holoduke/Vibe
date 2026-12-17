@@ -944,6 +944,11 @@ void VulkanEngine::init_gpu_query_pool() {
 }
 
 void VulkanEngine::prof_begin_frame(VkCommandBuffer cmd, uint32_t slot) {
+    // Additional bottom-of-pipe timestamps can affect overlap. Keep the
+    // normal pass boundaries intact outside instrumented captures.
+    static const char* verbose = std::getenv("VIBE_PROF_DETAIL");  // VIBE_PROF_DETAIL=1 splits the GPU timings for uploads, sun, visibility and vegetation
+    static const bool detail = verbose && std::atoi(verbose) != 0;
+    prof_detail_ = detail;
     if (!prof_pool_) {
         VkQueryPoolCreateInfo qpci{
             .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
@@ -1037,8 +1042,8 @@ void VulkanEngine::prof_log() {
     float total = 0.0f;
     for (uint32_t k = 0; k < prof_ema_count_; ++k) {
         total += prof_ema_[k].ms;
-        if (prof_ema_[k].ms < 0.05f) continue;
-        std::snprintf(buf, sizeof(buf), " %s=%.2f", prof_ema_[k].name, prof_ema_[k].ms);
+        if (!prof_detail_ && prof_ema_[k].ms < 0.05f) continue;
+        std::snprintf(buf, sizeof(buf), prof_detail_ ? " %s=%.4f" : " %s=%.2f", prof_ema_[k].name, prof_ema_[k].ms);
         s += buf;
     }
     std::snprintf(buf, sizeof(buf), " | sum=%.2f", total);

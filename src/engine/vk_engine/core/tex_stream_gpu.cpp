@@ -38,6 +38,7 @@
 #include "engine/log.h"
 #include "engine/tex_pack.h"
 #include "engine/tex_stream.h"
+#include "engine/stream_retire.h"
 #include "engine/texture.h"
 #include "engine/mesh.h"
 #include "engine/vk_engine/nheight.h"
@@ -90,7 +91,7 @@ struct Tex {
     bool  dead = false;              // its file could not be read: stays as it is
     int   fade_idx = 0;
 };
-struct Retired { VkImage image; VmaAllocation alloc; VkImageView view; uint64_t frame; };
+struct Retired { VkImage image; VmaAllocation alloc; VkImageView view; texstream::Retirement retire; };
 
 struct TsState {
     bool registered = false, settled = false;
@@ -98,6 +99,7 @@ struct TsState {
     std::vector<texstream::Item> items;
     texstream::Planner planner;
     std::vector<Retired> retired;
+    std::vector<std::future<TextureStreamStaged>> replaced;
     VkSampler fade[kFadeN] = {};
     VkSampler fade_for = VK_NULL_HANDLE;
     float fade_bias = 0;
@@ -114,6 +116,27 @@ uint32_t tail_dim() {
     static const uint32_t d = [] { const char* e = std::getenv("VIBE_TEX_STREAM_TAIL"); return e ? uint32_t(std::clamp(std::atoi(e), 16, 4096)) : 256u; }();
     return d;
 }
+// Registration and external slot replacements follow the same mip
+// policy. A failed read or a sampler fade belongs to the old source.
+texstream::Item set_source(Tex& t, const auto& slot, TextureStreamSource src, bool pinned) {
+    t.src = std::move(src);
+    t.cur_image = slot.image;
+    t.fade = 0.0f;
+    t.fade_idx = 0;
+    t.dead = false;
+    t.gpu_done.reset();
+    texstream::Item it{};
+    it.w = t.src.width; it.h = t.src.height; it.mips = t.src.mips; it.format = t.src.pformat;
+    it.pinned = pinned;
+    it.resident = int(t.src.top);
+    it.tail = texstream::tail_level(t.src.width, t.src.height, t.src.mips, tail_dim());
+    if (it.resident >= it.tail && it.tail > 0) {
+        t.tail_image = slot.image; t.tail_alloc = slot.alloc; t.tail_view = slot.view;
+        it.tail = it.resident;
+    }
+    return it;
+}
+
 const char* kind_name(int k) { return k == 0 ? "albedo" : k == 1 ? "normal" : k == 2 ? "height" : "nheight"; }
 
 }  // namespace
@@ -148,16 +171,9 @@ void VulkanEngine::tex_stream_register() {
             TextureStreamSource src;
             if (!texture_stream_source(sl.image, src)) continue;
             Tex T;
-            T.kind = kind; T.slot = slot; T.src = src; T.cur_image = sl.image;
-            texstream::Item it;
-            it.w = src.width; it.h = src.height; it.mips = src.mips; it.format = src.pformat;
-            it.tail = texstream::tail_level(src.width, src.height, src.mips, tail_dim());
-            it.resident = int(src.top);
-            it.pinned = stream_off() || !by_need_slot(kind, slot);
-            if (int(src.top) >= it.tail && it.tail > 0) {          // uploaded with its small levels only: they stay for ever
-                T.tail_image = sl.image; T.tail_alloc = sl.alloc; T.tail_view = sl.view;
-                it.tail = int(src.top);
-            }
+            T.kind = kind;
+            T.slot = slot;
+            auto it = set_source(T, sl, std::move(src), stream_off() || !by_need_slot(kind, slot));
             S.tex.push_back(std::move(T));
             S.items.push_back(it);
         }
@@ -177,6 +193,23 @@ VkImageView VulkanEngine::tex_stream_tail_view(int albedo_slot) const {
     return VK_NULL_HANDLE;
 }
 
+// Only shutdown waits for outstanding work. Reap even when the last
+// texture slot was replaced by one outside the streaming system.
+static void reap_replaced(TsState& state, VkDevice device, VmaAllocator allocator, uint64_t frame, bool drain) {
+    texstream::reap_reads(state.replaced, drain, [&](TextureStreamStaged& st) {
+        texture_stream_discard(device, allocator, st);
+    });
+    for (size_t i = 0; i < state.retired.size();) {
+        auto& r = state.retired[i];
+        if (!drain && !r.retire.ready(frame)) { ++i; continue; }
+        texture_stream_forget(r.image);
+        vkDestroyImageView(device, r.view, nullptr);
+        vmaDestroyImage(allocator, r.image, r.alloc);
+        if (i + 1 != state.retired.size()) r = std::move(state.retired.back());
+        state.retired.pop_back();
+    }
+}
+
 void VulkanEngine::tex_stream_shutdown() {
     TsState& S = g_ts;
     for (Tex& T : S.tex) {
@@ -189,8 +222,8 @@ void VulkanEngine::tex_stream_shutdown() {
             vmaDestroyImage(allocator_, T.tail_image, T.tail_alloc);
         }
     }
-    for (Retired& r : S.retired) { vkDestroyImageView(device_, r.view, nullptr); vmaDestroyImage(allocator_, r.image, r.alloc); }
-    S.retired.clear();
+    if (!S.retired.empty()) gpu_async_reap(device_, true);
+    reap_replaced(S, device_, allocator_, frame_number_, true);
     for (VkSampler& s : S.fade) { if (s) vkDestroySampler(device_, s, nullptr); s = VK_NULL_HANDLE; }
     S.fade_for = VK_NULL_HANDLE;
     S.tex.clear(); S.items.clear();
@@ -200,7 +233,7 @@ void VulkanEngine::tex_stream_shutdown() {
 // Once a frame, in the frame's draw (after the culls: the part list is this frame's).
 void VulkanEngine::tex_stream_tick() {
     TsState& S = g_ts;
-    if (!S.registered || S.tex.empty()) return;
+    if (!S.registered) return;
     const auto tick_t0 = std::chrono::steady_clock::now();
     const double now = std::chrono::duration<double>(tick_t0 - S.t0).count();
     const float dt = float(std::clamp(std::chrono::duration<double>(tick_t0 - S.last).count(), 0.0, 0.1));
@@ -210,6 +243,8 @@ void VulkanEngine::tex_stream_tick() {
     auto lap_t = tick_t0;
     auto lap = [&](int k) { const auto t = std::chrono::steady_clock::now(); lap_ms[k] += std::chrono::duration<double, std::milli>(t - lap_t).count(); lap_t = t; };
 
+    reap_replaced(S, device_, allocator_, frame_number_, false);
+    if (S.tex.empty()) return;
     auto slot_of = [&](const Tex& T) -> TextureSlot {
         if (T.kind == 3) { const nheight::Slot n = nheight::get(T.slot); return { n.image, n.alloc, n.view }; }
         return T.kind == 0 ? albedo_textures_[T.slot] : T.kind == 1 ? normal_textures_[T.slot] : spom_height_textures_[T.slot];
@@ -244,15 +279,6 @@ void VulkanEngine::tex_stream_tick() {
         S.fade_for = material_sampler();
         S.fade_bias = g_texture_sampler_ci.mipLodBias;
     }
-    // images let go a few frames ago
-    for (size_t i = 0; i < S.retired.size();) {
-        if (S.retired[i].frame + kFrameOverlap + 2 <= frame_number_) {
-            texture_stream_forget(S.retired[i].image);
-            vkDestroyImageView(device_, S.retired[i].view, nullptr);
-            vmaDestroyImage(allocator_, S.retired[i].image, S.retired[i].alloc);
-            S.retired[i] = S.retired.back(); S.retired.pop_back();
-        } else ++i;
-    }
     lap(0);
     // The slot's image put in place: `fresh` with its top level `top`.
     auto swap_in = [&](size_t i, VkImage image, VmaAllocation alloc, VkImageView view, int top, bool fade) {
@@ -268,28 +294,26 @@ void VulkanEngine::tex_stream_tick() {
         T.fade = held;
         T.fade_idx = int(std::lround(held * float(kFadeSteps)));
         write_desc(T, T.fade_idx > 0 && S.fade[T.fade_idx] ? S.fade[T.fade_idx] : material_sampler());
-        if (old.image && old.image != T.tail_image) S.retired.push_back({ old.image, old.alloc, old.view, frame_number_ });
+        if (old.image && old.image != T.tail_image) S.retired.push_back({ old.image, old.alloc, old.view, { frame_number_ + kFrameOverlap + 2 } });
     };
 
     // ---- somebody else put another image in a slot (a season's set, a re-bake): it is theirs now ----
     for (size_t i = 0; i < S.tex.size(); ++i) {
         Tex& T = S.tex[i];
-        if (slot_of(T).image == T.cur_image) continue;
-        if (T.phase == 1 && T.job.valid()) { TextureStreamStaged st = T.job.get(); texture_stream_discard(device_, allocator_, st); }
-        if (T.phase == 2) S.retired.push_back({ T.pending.image, T.pending.alloc, T.pending.view, frame_number_ + 600 });      // (its copy may still run)
-        T.phase = 0;
-        if (T.tail_image && T.tail_image != T.cur_image) S.retired.push_back({ T.tail_image, T.tail_alloc, T.tail_view, frame_number_ });
-        T.tail_image = VK_NULL_HANDLE; T.tail_view = VK_NULL_HANDLE;
-        TextureStreamSource src;
         const TextureSlot sl = slot_of(T);
+        if (sl.image == T.cur_image) continue;
+        if (T.phase == 1 && T.job.valid()) S.replaced.push_back(std::move(T.job));
+        if (T.phase == 2) {
+            S.retired.push_back({ T.pending.image, T.pending.alloc, T.pending.view, { 0, std::move(T.gpu_done) } });
+            T.pending = {};
+        }
+        T.phase = 0;
+        if (T.tail_image && T.tail_image != T.cur_image && T.tail_image != sl.image)
+            S.retired.push_back({ T.tail_image, T.tail_alloc, T.tail_view, { frame_number_ + kFrameOverlap + 2 } });
+        T.tail_image = VK_NULL_HANDLE; T.tail_view = VK_NULL_HANDLE; T.tail_alloc = VK_NULL_HANDLE;
+        TextureStreamSource src;
         if (sl.image && texture_stream_source(sl.image, src)) {       // streamed again, from where it is
-            T.src = src; T.cur_image = sl.image; T.fade = 0.0f;
-            texstream::Item& it = S.items[i];
-            const bool pinned = it.pinned;
-            it = texstream::Item{};
-            it.w = src.width; it.h = src.height; it.mips = src.mips; it.format = src.pformat;
-            it.tail = texstream::tail_level(src.width, src.height, src.mips, tail_dim());
-            it.resident = int(src.top); it.pinned = pinned;
+            S.items[i] = set_source(T, sl, std::move(src), S.items[i].pinned);
         } else {
             S.tex.erase(S.tex.begin() + std::ptrdiff_t(i));
             S.items.erase(S.items.begin() + std::ptrdiff_t(i));
@@ -385,7 +409,8 @@ void VulkanEngine::tex_stream_tick() {
     int running = 0;
     for (int round = 0; round < (S.settled ? 1 : 8); ++round) {
     // ---- loads that came in ----
-    running = 0;
+    running = int(S.replaced.size());
+    for (const auto& r : S.retired) if (r.retire.upload) ++running;
     bool uploaded_one = false;
     for (size_t i = 0; i < S.tex.size(); ++i) {
         Tex& T = S.tex[i];

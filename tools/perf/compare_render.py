@@ -23,7 +23,8 @@ def load_run(folder):
     if set(labels) != rows.keys():
         raise ValueError(f"{folder} results do not cover the requested views")
     capture.capture_size(run["size"])
-    fields = ("frames", "motion", "size", "scale", "backend", "timings", "views", "overrides")
+    capture.validate_sequence(run["frames"], run.setdefault("sequence", 1), run.setdefault("stride", 1))
+    fields = ("sequence", "stride", "frames", "motion", "size", "scale", "backend", "timings", "views", "overrides")
     return {key: run[key] for key in fields}, rows
 
 
@@ -39,10 +40,13 @@ def read_scene(folder, label, season, run, recorded):
     if (times != recorded or times["sum"] <= 0 or
             any(not math.isfinite(t) or t < 0 for t in times.values())):
         raise ValueError(f"Invalid timings or results do not match {stem}.log")
-    shot = stem.with_suffix(".png")
-    capture.verify_size(shot, run["size"])
-    with Image.open(shot) as image:
-        return info, times, image.convert("RGB")
+    return info, times, stem
+
+
+def load_image(path, size):
+    capture.verify_size(path, size)
+    with Image.open(path) as image:
+        return image.convert("RGB")
 
 
 def detail(image):
@@ -56,18 +60,53 @@ def detail(image):
     return total / 2
 
 
+def peak_channel(diff):
+    r, g, blue = diff.split()
+    return ImageChops.lighter(r, ImageChops.lighter(g, blue))
+
+
+def worst_tile(peak):
+    w, h = peak.size
+    tiles = peak.resize((round(w / 32), round(h / 32)), Image.Resampling.BOX)
+    return tiles.getextrema()[1]
+
+
 def visual(a, b):
     diff = ImageChops.difference(a, b)
-    r, g, blue = diff.split()
-    peak = ImageChops.lighter(r, ImageChops.lighter(g, blue))
+    peak = peak_channel(diff)
     w, h = a.size
     # A missing window can be invisible in the full-screen average.
-    tiles = peak.resize((round(w / 32), round(h / 32)), Image.Resampling.BOX)
     first, second = detail(a), detail(b)
     return dict(rgb_mae=sum(ImageStat.Stat(diff).mean) / 3,
                 changed_pct=100 * sum(peak.histogram()[17:]) / (w*h),
-                worst_tile=tiles.getextrema()[1],
+                worst_tile=worst_tile(peak),
                 detail_loss_pct=100 * (first-second) / max(first, 1.0))
+
+
+def motion_error(prev_a, a, prev_b, b):
+    # |(a - prev_a) - (b - prev_b)| per channel, saturated at 255.
+    # Split positive and negative changes to preserve direction in Pillow.
+    rise = ImageChops.difference(ImageChops.subtract(a, prev_a), ImageChops.subtract(b, prev_b))
+    fall = ImageChops.difference(ImageChops.subtract(prev_a, a), ImageChops.subtract(prev_b, b))
+    peak = peak_channel(ImageChops.add(rise, fall))
+    return dict(motion_mae=ImageStat.Stat(peak).mean[0], motion_tile=worst_tile(peak))
+
+
+def compare_sequence(first, second, run):
+    # Hold just two adjacent pairs regardless of sequence length.
+    prev_a = prev_b = None
+    maxima, indices = {}, {}
+    pairs = zip(capture.shots(first, run["sequence"]), capture.shots(second, run["sequence"]))
+    for index, (left, right) in enumerate(pairs):
+        a, b = load_image(left, run["size"]), load_image(right, run["size"])
+        metrics = visual(a, b)
+        if index:
+            metrics.update(motion_error(prev_a, a, prev_b, b))
+        for key, value in metrics.items():
+            if key not in maxima or value > maxima[key]:
+                maxima[key], indices[key] = value, index
+        prev_a, prev_b = a, b
+    return maxima, indices
 
 
 def compare(args):
@@ -90,10 +129,10 @@ def compare(args):
                                     ("frame_p99", args.p99_pct, 1.0)):
                 if key in old and delta[key] > max(floor, old[key] * pct / 100):
                     flags.append(key)
-            image = visual(a, b)
+            image, indices = compare_sequence(a, b, run)
             flags.extend(k for k, v in image.items() if v > getattr(args, k))
             report[name] = dict(capture=info, before_ms=old, after_ms=new, delta_ms=delta,
-                                image={k: round(v, 4) for k, v in image.items()}, flags=flags)
+                                image={k: round(v, 4) for k, v in image.items()}, worst_frame=indices, flags=flags)
     return report
 
 
@@ -107,6 +146,8 @@ def main(argv=None):
               "rgb_mae": (3, "mean absolute RGB difference in 8-bit values"),
               "changed_pct": (3, "percent of pixels changing by over 16 in any channel"),
               "worst_tile": (24, "largest local mean change in peak channel, about 32x32 pixels"),
+              "motion_mae": (2, "mean change in frame-to-frame motion residual, 8-bit peak channel"),
+              "motion_tile": (20, "worst local motion residual in a roughly 32x32 tile"),
               "detail_loss_pct": (8, "percent loss of average adjacent luminance difference")}
     for key, (value, description) in limits.items():
         parser.add_argument("--" + key.replace("_", "-"), type=float, default=value,
@@ -126,6 +167,7 @@ def main(argv=None):
         status = "REVIEW " + ", ".join(row["flags"]) if row["flags"] else "OK"
         print(f"{name}  GPU {d['sum']:+.2f} ms  "
               + (f"p50 {d['frame_p50']:+.2f} ms  p99 {d['frame_p99']:+.2f} ms  " if "frame_p99" in d else "")
+              + (f"motion {img['motion_mae']:.2f} local {img['motion_tile']:.0f}  " if "motion_mae" in img else "")
               + f"RGB MAE {img['rgb_mae']:.2f}  changed {img['changed_pct']:.2f}%  {status}")
     return int(any(row["flags"] for row in report.values()))
 

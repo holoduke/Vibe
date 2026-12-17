@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "depth_conv.glsl"
+#include "veg_tree_lod.glsl"
 // GPU-driven vegetation / rock instances (vegetation.cpp). Draws come from
 // vkCmdDrawIndexedIndirect buckets (archetype x LOD) written by
 // veg_cull.comp; gl_InstanceIndex (incl. firstInstance) indexes the
@@ -79,6 +80,13 @@ vec3 veg_tree_tint(float hj, vec2 at, bool needles) {
     return t;
 }
 
+// Keep outdoor sprays broad through the middle ranges. Their priorities
+// are compressed to 0..0.78 by eztree.cpp. Both ends of the growth ramp
+// stay inside the range and the last mesh keeps a gradual fade.
+float tree_ramp(float priority) {
+    return min(0.023 + 0.185 * priority, 0.006 + 0.435 * priority);
+}
+
 void main() {
     uint  ve = visible[gl_InstanceIndex];
     VegInstance I = inst[ve & 0x0FFFFFFFu];
@@ -98,15 +106,18 @@ void main() {
     // Continuous-LOD tree elements (eztree.h). Each carries a priority; it
     // is drawn when priority <= detail and grows from nothing just above
     // that, so branches and leaves fade in and out instead of popping.
+    vec4 species = arch[uint(I.rot_arch_phase.y + 0.5)];
+    bool outdoor_tree = species.w < 1.5 && I.rot_arch_phase.z >= -0.5;
     if (matRaw == 7 || matRaw >= 9) {            // leaf card
         float q = floor(inUv.x * 0.25);
         float corner = inUv.x - 4.0 * q;
         float prio = q / 1023.0;
         // The fixed 0.03 ramp was as wide as the entire last bucket. Nearly
         // every remaining leaf was still shrinking before the billboard arrived.
-        // Narrow only low-priority ramps, retaining the original maximum size.
+        // Each spray keeps its original maximum size.
         float ramp = 0.03 + 0.25 * prio;
-        if (I.rot_arch_phase.z >= -0.5) ramp = min(ramp, 0.008 + 0.5 * prio);
+        if (outdoor_tree) ramp = tree_ramp(prio);
+        else if (I.rot_arch_phase.z >= -0.5) ramp = min(ramp, 0.008 + 0.5 * prio);
         float g = clamp((detail - prio) / ramp, 0.0, 1.0);
         // Fewer leaves -> larger ones, so the crown keeps its cover.
         float comp = inversesqrt(max(detail, 0.03));   // leaf count ~ detail -> area kept
@@ -114,7 +125,7 @@ void main() {
         float tone = fract(sin(dot(origin, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         // Winter: the leaf trees stand bare. Every leaf lets go at its own
         // moment as winter comes in (and they come back the same way).
-        if (arch[uint(I.rot_arch_phase.y + 0.5)].w > 0.5 && arch[uint(I.rot_arch_phase.y + 0.5)].w < 1.5)
+        if (species.w > 0.5 && species.w < 1.5)
             g *= 1.0 - smoothstep(tone * 0.6, tone * 0.6 + 0.4, scene.season.w);
         // A leaf the tree's detail leaves out (or that has fallen): its four corners all get
         // g = 0, so the card is a point. Out of the view at once - the wind, the crown's
@@ -129,12 +140,13 @@ void main() {
         float q = floor(inUv.x);
         float r = inUv.x - q;
         float prio = q / 1023.0;
-        float g = clamp((detail - prio) / (0.03 + 0.25 * prio), 0.0, 1.0);
+        float ramp = outdoor_tree ? 0.023 + 0.185 * prio : 0.03 + 0.25 * prio;
+        float g = clamp((detail - prio) / ramp, 0.0, 1.0);
         // A twig thinner than a pixel is not drawn: it came out as single dark pixels scattered
         // round the crown against the sky - the grey fringe of every tree from a distance.
         float pxm = distance(scene.camera_pos.xyz, I.pos_scale.xyz) * 2.0 * scene.viewport.w;      // ~metres a pixel
         float diameter = 2.0 * r * I.pos_scale.w / max(pxm, 1e-5);
-        bool pine = arch[uint(I.rot_arch_phase.y + 0.5)].w < 0.5;
+        bool pine = species.w < 0.5;
         g *= pine ? smoothstep(0.12, 0.55, diameter) : smoothstep(0.45, 1.0, diameter);
         Pl = inPosition - inNormal * (r * (1.0 - g));
         mat0 = 0;
@@ -151,7 +163,7 @@ void main() {
     bool needleCard = matRaw >= 9 && (matRaw & 1) != 0;
     if (matRaw >= 7) {                           // wind weight from the position in the tree
 
-        float Hl = max(arch[uint(I.rot_arch_phase.y + 0.5)].y * 2.0, 0.5);
+        float Hl = max(species.y * 2.0, 0.5);
         vec3 anchor = needleCard ? card_org : Pl;
         float hh = clamp(anchor.y / Hl, 0.0, 1.0);
         windW = clamp(0.85 * hh * hh + 0.25 * clamp(length(anchor.xz) / (0.35 * Hl), 0.0, 1.0), 0.0, 1.0);
@@ -191,8 +203,8 @@ void main() {
         // Far away a tree is drawn larger: it stands for the ones the distance has thinned out
         // round it (veg_stream.cpp), so a far wood keeps its cover. (veg_cull.comp has the same
         // line for its bounds - keep in step. The pixel shader gets the larger size as the tree's.)
-        if (arch[uint(I.rot_arch_phase.y + 0.5)].w < 1.5)
-            s *= 1.0 + 0.35 * smoothstep(1500.0, 3200.0, distance(scene.camera_pos.xyz, I.pos_scale.xyz + vec3(0.0, arch[uint(I.rot_arch_phase.y + 0.5)].y * s * ysq, 0.0)));
+        if (species.w < 1.5)
+            s *= veg_tree_growth(distance(scene.camera_pos.xyz, I.pos_scale.xyz + vec3(0.0, species.y * s * ysq, 0.0)));
         vec3  mid = I.pos_scale.xyz + vec3(0.0, inNormal.x * s * ysq, 0.0);
         float Rw  = inPosition.z * s * max(ysq, 1.0);
         vec3  toc = scene.camera_pos.xyz - mid;
@@ -209,7 +221,7 @@ void main() {
         wp = mid + f * fwd + (rt * inPosition.x + up * inPosition.y) * wid;
         N = f;
         imp_uv = vec2(inPosition.x, inPosition.y * 0.5 + 0.5);
-        imp_info = vec3(arch[uint(I.rot_arch_phase.y + 0.5)].z - 1.0, inPosition.z, inNormal.x);
+        imp_info = vec3(species.z - 1.0, inPosition.z, inNormal.x);
     }
 
     const vec3 rest_wp = wp;   // pre-sway position: anchors the leaf cut-out pattern
@@ -242,12 +254,15 @@ void main() {
     if ((w > 0.001 || (mat0 != 4 && mat0 != 5 && pc.emissive.w > 0.5)) && !(I.rot_arch_phase.z < -2.5 && rock_tag > -0.5)) {
         // The game's foliage motion (veg_wind.glsl): branches, leaves, the wind field, and low
         // plants leaning away from who walks through them.
-        float Hw = max(arch[uint(I.rot_arch_phase.y + 0.5)].y * 2.0 * s * ysq, 0.3);
+        float Hw = max(species.y * 2.0 * s * ysq, 0.3);
         bool  lf = matRaw == 7 || matRaw >= 9;
         vec3  ol = card_org * vec3(s, s * ysq, s);
         vec3  pv = vec3(c * ol.x - sn * ol.z, ol.y, sn * ol.x + c * ol.z) + I.pos_scale.xyz;
         vec3  rest = wp, n0 = N, n1 = N;
         wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
+        // The wind solver rotates the leaf normal along with its position.
+        // Leave the broad crown shape in place under the moving highlight.
+        if (!depth_only && lf && outdoor_tree) N = normalize(mix(N, n0, 0.65));
         if (!depth_only) wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
     }
 
@@ -291,18 +306,16 @@ void main() {
         // little sky and almost no direct sun. Analytic, so it is stable
         // where the ray-traced occlusion is too coarse to resolve it.
         {
-            vec4  ai2 = arch[uint(I.rot_arch_phase.y + 0.5)];
-            float Hc = max(ai2.y * 2.0 * s * ysq, 0.3);
+            float Hc = max(species.y * 2.0 * s * ysq, 0.3);
             vec3  rel = rest_wp - I.pos_scale.xyz;
             float rr;
             if (mod(floor(card_uvk.z), 2.0) > 0.5) {          // conifer: distance from the trunk
                 float rad = max(0.34 * Hc * (1.0 - clamp(rel.y / Hc, 0.0, 0.95)), 0.25);
                 rr = length(rel.xz) / rad;
             } else {                                           // broadleaf / bush: from the crown centre
-                float cy = Hc * (ai2.w > 1.5 ? 0.45 : 0.66);
+                float cy = Hc * (species.w > 1.5 ? 0.45 : 0.66);
                 rr = length(vec3(rel.x, (rel.y - cy) * 1.25, rel.z)) / max(0.36 * Hc, 0.3);
             }
-            tone = tone;   // (kept: per-leaf tone)
             inner_k = mix(0.42, 1.0, smoothstep(0.15, 0.85, rr));
         }
         col = (mod(floor(card_uvk.z), 2.0) > 0.5 ? (card_uvk.z >= 4.0 ? vec3(0.52, 0.62, 0.46) : vec3(0.62, 0.80, 0.63)) : (floor(card_uvk.z) == 2.0 ? vec3(0.46, 0.52, 0.40) : card_uvk.z >= 4.0 ? vec3(0.50, 0.54, 0.44) : vec3(0.60, 0.64, 0.50))) * (0.80 + 0.40 * tone) * inner_k;   // tint over the atlas
@@ -314,7 +327,7 @@ void main() {
     else if (mat == 4) { col = vec3(1.4, 1.34, 1.27); tp = vec4(7.0, 7.0, 0.22, 0.0); }
     // Per-instance hue jitter so a forest isn't one green.
     float hj = fract(I.rot_arch_phase.z * 0.6180339);
-    bool needles = mat == 1 || (mat == 7 && mod(floor(card_uvk.z), 2.0) > 0.5) || (mat0 == 5 && arch[uint(I.rot_arch_phase.y + 0.5)].w < 0.5);
+    bool needles = mat == 1 || (mat == 7 && mod(floor(card_uvk.z), 2.0) > 0.5) || (mat0 == 5 && species.w < 0.5);
     vec3 tree_tint = veg_tree_tint(hj, I.pos_scale.xz, needles);
     if ((mat >= 1 && mat <= 3) || mat == 6 || mat == 7) col *= tree_tint;
 
@@ -323,9 +336,9 @@ void main() {
     // Seasons (cube.frag season_leaf): leaves of broadleaf trees and bushes carry their
     // tree's own number in .a (0.05 .. 0.45; 0 = no seasonal colour: conifers, bark, rocks).
     {
-        float species = arch[uint(I.rot_arch_phase.y + 0.5)].w;
+        float kind = species.w;
         // (garden plants - phase under -0.5, garden_world.cpp - are evergreen: no seasonal colour)
-        if (species > 0.5 && species < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || matRaw >= 9))
+        if (kind > 0.5 && kind < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || matRaw >= 9))
             vEmissive.a = 0.05 + 0.40 * fract(sin(dot(I.pos_scale.xz, vec2(12.9898, 78.233))) * 43758.5453);
     }
     vTexParams  = tp;

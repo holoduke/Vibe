@@ -310,7 +310,7 @@ System grow(const Params& p) {
     return sys;
 }
 
-size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_detail) {
+size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_detail, bool coarse) {
     if (sys.roots.empty() || p.trunk.empty()) return 0;
     const int q = max_detail > 0.6f ? 0 : max_detail > 0.3f ? 1 : max_detail > 0.15f ? 2 : 3;
     static constexpr int   kSegs[3][4]  = { { 14, 8, 6, 4 }, { 9, 6, 4, 3 }, { 6, 4, 3, 3 } };
@@ -329,8 +329,10 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
 
     // ---- The flare ----
     {
-        const int segs = std::max(p.trunk_segs, 3) * kFlareMul[q];
-        const int rows = kFlareRows[q];
+        // On the two distant outdoor meshes the collar can meet every
+        // trunk facet directly. Keep both end rings and the buried skirt.
+        const int segs = std::max(p.trunk_segs, 3) * (coarse ? 1 : kFlareMul[q]);
+        const int rows = kFlareRows[q] - (coarse ? 1 : 0);
         const float Hf = sys.flare_h;
         std::vector<float> ys;
         ys.push_back(-0.5f);                                           // buried: below any slope's drop at the trunk
@@ -399,7 +401,10 @@ size_t emit(game::LevelMesh& m, const System& sys, const Params& p, float max_de
     const glm::vec3 Y(0.0f, 1.0f, 0.0f);
     for (const Root& r : sys.roots) {
         if (r.prio > max_detail || r.pts.size() < 2) continue;
-        const int segs = kSegs[std::min(r.level, 2)][q];
+        // Preserve the slope-following path and all four extremities of
+        // the elliptical section, including the exposed top of each root.
+        const int sides = kSegs[std::min(r.level, 2)][q];
+        const int segs = coarse ? std::min(sides, 4) : sides;
         // Rings: closer where the root is thin or turns.
         std::vector<size_t> st{ 0 };
         {

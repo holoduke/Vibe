@@ -48,6 +48,9 @@ struct VulkanEngine::SunShadowState {
     VmaAllocation   cache_alloc = nullptr;
     VkImageView     cache_view = VK_NULL_HANDLE;
     VkImageLayout   cache_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    uint32_t        cache_chart = ~0u;
+    uint32_t        cache_terrain_rev = 0;
+    bool            cache_mesh = false;
     bool            cache_frame_ok = false;         // the held light frame below is set
     glm::vec3       cache_sun{0.0f}, cache_r{1.0f, 0.0f, 0.0f}, cache_u{0.0f, 1.0f, 0.0f};
     float           cache_d0 = 0.0f, cache_half = 0.0f, cache_texel = 0.0f;

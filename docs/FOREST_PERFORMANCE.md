@@ -1,6 +1,35 @@
 # Forest performance and LOD audit
 
-15 December 2026. Comparison against fb1d4707. Geometry counts use the game's generators. Current GPU frame time and visual quality in motion remain unverified. The local Mac lacks the Vulkan ray tracing features needed to run the full renderer.
+## 17 December 2026 · Tree visibility and terrain shadows
+
+Tree thinning starts at about 585 m, previously 482 m. Half of a uniformly ranked stand reaches 855 m and the last 6% can reach the configured tree distance. At the 3,800 m preset the final fade starts at 3,268 m. Small or occluded trees can disappear earlier. The last-pixel test uses the camera projection at output resolution. The mesh budget still uses its calibrated reference lens. Range changes also invalidate the distant terrain colour bake.
+
+The transition still draws both levels between 24 and 14.4 reference pixels at the default setting. The two masks overlap by up to ten percentage points on each side so the depth test can fill gaps between mismatched silhouettes. The baked views blend over a wider angle for large cards. The leaf normal now follows the wind, and fine relief uses the existing photo sample. At half detail the one-sided area of the leaf triangles went from 58.6% to 65.5% of full area for conifers and from 58.5% to 65.5% for broadleaf. This measure excludes texture alpha, viewing angle and overlap.
+
+### Work estimate against 0ace3f20
+
+`vibe_forest_lod` samples a flat, uniformly planted disc to 3,800 m at 5 m intervals, weighted by ring area. Each of the 31 living outdoor tree variants has unit scale and 256 rank samples per ring. The model uses the home planting rules, 1080p output, 90° horizontal camera at 16:9, 1.5 detail bias, one target triangle per reference pixel and a 24 px handoff. Visibility weights each tree by its fade. Both draws count during a blend. Projected card area uses the bounding disc. The model excludes frustum and occlusion culling, streaming delays, shading and shadows.
+
+| Render scale | Fade-weighted trees | Triangles per planted tree | Cards per planted tree | Projected card pixels per planted tree |
+|---|---:|---:|---:|---:|
+| Native | 11.80% → 13.23% | 99.26 → 97.74 | 0.1237 → 0.1391 | 55.73 → 61.05 |
+| Half | 11.68% → 13.23% | 56.97 → 55.85 | 0.1234 → 0.1391 | 55.73 → 61.05 |
+
+Simpler distant collars, root cross sections and pine limb tubes bring total submitted triangles down by 1.5–2.0% in this model. The two closest physical meshes, branch paths and attachment points stay intact. The estimated area of tree cards rises 9.5%. Pixel cost and frame time need a game capture. The stream still has 180,000 slots. It frees departing instances before filling requests nearest first and retries failed allocations on the next scan.
+
+### Sun projection
+
+The nearest 7,000 vegetation and rock instances share the existing ray budget. Beyond its effective radius a compute pass projects resident tree crowns along the sun direction. Two grids share a 15.25 MiB buffer. Each texel stores depth and coverage. Terrain shaders compare depth before filtering and combine the result with traced shadow by maximum. This gives a soft approximation of a crown, with lighter bare trees in winter. Individual leaves and trunks are unresolved. A chart change, camera movement, changes to the light, season, lens, range or incoming trees refresh the cache. An idle view reuses the result.
+
+The isolated Metal test on an M3 Pro covered four light directions, receivers above and below crowns, a camera overhead, both grid sizes, visibility and winter. All 156 checks passed. The full game requires Vulkan ray queries unavailable on this laptop. On a supported machine, compare both seasons with and without `VIBE_NO_TREE_SHADOW=1`. Record the `tree_shadow` interval on refresh frames, terrain shading, vegetation depth and colour, and total frame p50 and p99. Keep camera paths identical. Check the skyline during a slow pan, then fly above a ridge with the sun low and inspect shadow alignment through the handoff.
+
+```sh
+python tools/perf/castle_winter.py --out build/tree-sprint --size 1920x1080 --backend taau --scale 0.77 --views forest --motion sprint --sequence 8 --stride 4 --detail --timings
+```
+
+## 15 December 2026
+
+Comparison against fb1d4707. Geometry counts use the game's generators. Current GPU frame time and visual quality in motion remain unverified. The local Mac lacks the Vulkan ray tracing features needed to run the full renderer.
 
 ## Where the frame goes
 
@@ -47,7 +76,7 @@ At 0.5 render scale with the same output, 100 m broadleaf goes from 14,856 to 10
 
 ## Reproduce
 
-Build the optional CPU tool in a configured game build and run from the project root. Adjust the executable path for multi-configuration builds. The tool also prints leaf area for both ramps in each run.
+Build the optional CPU tool in a configured game build and run from the project root. Adjust the executable path for multi-configuration builds. The tool now compares the December 15 growth ramp with December 17 and prints the disc estimates after the per-species results.
 
 ```sh
 cmake --build build --target vibe_forest_lod --config Release

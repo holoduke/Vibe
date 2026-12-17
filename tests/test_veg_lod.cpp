@@ -4,6 +4,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include "engine/veg_lod.h"
+#include "engine/tree_shadow.h"
 #include "../shaders/shoreside_meadow.glsl"
 
 #include <vector>
@@ -61,7 +62,7 @@ TEST_CASE("veglod: detail falls smoothly with size and never under its floor", "
         last = d;
     }
     CHECK(veglod::tree_detail(60.0f, false, 0.0f, 1.0f) == Approx(1.0f));
-    CHECK(veglod::tree_detail(30.0f, false, 0.0f, 1.0f) == Approx(0.379f).margin(0.005f));     // half the size: 38 %
+    CHECK(veglod::tree_detail(30.0f, false, 0.0f, 1.0f) == Approx(0.428f).margin(0.005f));     // more crown detail under the same budget
     CHECK(veglod::tree_detail(25.0f, true, 0.0f, 1.0f) == Approx(1.0f));                         // a bush is whole from 25 px
     // The triangle budget: a 20 000-triangle tree at 30 px may show 1 triangle a pixel of its disc.
     CHECK(veglod::tree_detail(30.0f, false, 1.0f, 20000.0f) == Approx(3.14159f * 900.0f / 20000.0f).margin(1e-3f));
@@ -161,6 +162,98 @@ TEST_CASE("veglod: mesh and card share the pixels over a band", "[veglod]") {
     CHECK(b.mesh); CHECK_FALSE(b.card);
 }
 
+TEST_CASE("veglod: both sides of the mesh transition keep a continuous silhouette", "[veglod]") {
+    float last_fine = 0, last_card = 1;
+    for (int i = 0; i < 1000; ++i) {
+        const auto pair = veglod::card_blend(24.0f * (0.6f + 0.0004f * i), 24.0f, true);
+        const float overlap = veglod::card_overlap(pair.f);
+        const float fine = pair.f + overlap, card = 1.0f - pair.f + overlap;
+        CHECK(fine >= last_fine);
+        CHECK(card <= last_card);
+        CHECK(fine + card >= 0.99999f);
+        CHECK(fine + card <= 1.20001f);
+        last_fine = fine;
+        last_card = card;
+    }
+    CHECK(last_fine > 0.999f);
+    CHECK(last_card < 0.001f);
+}
+
+TEST_CASE("veglod: visible crowns persist on the way to the configured range", "[veglod]") {
+    CHECK(veglod::kFullTo * veglod::kReachBand > 580.0f);
+    CHECK(veglod::tree_pixels(1080, -16.f / 9.f, .4f, false) == Approx(960.f));
+    CHECK(veglod::tree_pixels(1080, -2.5f, 1.5f, false) == Approx(1350.f));
+    CHECK(veglod::tree_pixels(1080, -2.5f, .4f, true) == Approx(.4f * veglod::pixels_per_radian(1080)));
+    CHECK(veglod::tree_presence(0.5f, 1.6f, 3200.f, 3800.f) == 1.f);
+    CHECK(veglod::tree_presence(0.9f, 0.6f, 3200.f, 3800.f) == 0.f);
+    for (float limit : {900.f, 1800.f, 3800.f}) {
+        for (float keep : {0.0f, 0.25f, 0.5f, 0.75f, 0.999f}) {
+            float last = 1;
+            for (float d = limit * .85f; d < limit; d += 1.f) {
+                float p = veglod::tree_presence(keep, 2.f, d, limit);
+                CHECK(p <= last);
+                CHECK(last - p < .065f);
+                last = p;
+            }
+            CHECK(veglod::tree_presence(keep, 2.f, limit, limit) == 0.f);
+        }
+    }
+}
+
+TEST_CASE("veglod: the crown projection has a fixed world grid and casts away from the sun", "[veglod]") {
+    const glm::vec3 eye(105.f, 83.f, -70.f);
+    for (const auto sun : {glm::vec3(0,1,0), glm::vec3(1,.08f,-.5f), glm::vec3(-1,1,1)}) {
+        const auto a = treesun::project(sun, eye);
+        const auto b = treesun::project(sun, eye + glm::vec3(36.f, -3.f, 17.f));
+        const auto light = glm::normalize(sun);
+        const glm::vec3 treetop(63.f, 20.f, 173.f);
+        const glm::vec3 shadow = treetop - light * (treetop.y / light.y);
+        for (auto axis : {a.right, a.up}) {
+            CHECK(glm::length(glm::vec3(axis)) == Approx(1.f));
+            CHECK(glm::dot(glm::vec3(axis), shadow - treetop) == Approx(0.f).margin(0.0001f));
+        }
+        CHECK(glm::dot(glm::vec3(a.sun), treetop - shadow) > 0);
+        for (float step : {1.5f, 5.25f}) {
+            for (float offset : {a.right.w - b.right.w, a.up.w - b.up.w}) {
+                CHECK(offset / step == Approx(std::round(offset / step)).margin(1.e-4f));
+            }
+        }
+    }
+}
+
+TEST_CASE("veglod: shadow cache tracks streaming, teleport, ray coverage and the sun", "[veglod]") {
+    treesun::Key prev{};
+    prev.count = 50000;
+    prev.frame = 100;
+    prev.range = 3800;
+    prev.sun = glm::vec3(0.f,1.f,0.f);
+    CHECK(treesun::refresh({}, prev));
+    auto now = prev;
+    now.frame = 10000;
+    CHECK_FALSE(treesun::refresh(prev, now));
+    now.revision++;
+    CHECK(treesun::refresh(prev, now));
+    now.frame = 101;
+    CHECK_FALSE(treesun::refresh(prev, now));
+    now.eye.x += 16.f;
+    CHECK(treesun::refresh(prev, now));
+    now = prev;
+    now.chart++;
+    CHECK(treesun::refresh(prev, now));
+    now = prev;
+    now.sun.x += .005f;
+    CHECK(treesun::refresh(prev, now));
+    now = prev;
+    now.winter = .5f;
+    CHECK(treesun::refresh(prev, now));
+    now = prev;
+    now.range = 900;
+    CHECK(treesun::refresh(prev, now));
+    CHECK(treesun::ray_coverage(940.f, {}, {}) == 820.f);
+    CHECK(treesun::ray_coverage(240.f, {20,50,0}, {}) == 220.f);
+    CHECK(treesun::ray_coverage(240.f, {0,0,500}, {}) == 0.f);
+}
+
 TEST_CASE("veglod: presence fades over a band, never in a step", "[veglod]") {
     // The reach: whole to 86 % of it, gone at it, monotone in between.
     CHECK(veglod::presence_reach(1000.0f, 500.0f) == 1.0f);
@@ -234,10 +327,26 @@ TEST_CASE("veglod: a streamed tree is out of sight whenever its cell's level wou
     }
 }
 
+TEST_CASE("veglod: pool holes refill without moving or duplicating surviving trees", "[veglod]") {
+    std::vector<uint32_t> slots;
+    size_t next = 0;
+    CHECK(veglod::fill_slots(slots, next, 4, [](size_t i) { return i == 1 ? UINT32_MAX : uint32_t(i); }));
+    REQUIRE(slots == std::vector<uint32_t>{0, UINT32_MAX, 2, 3});
+    REQUIRE(next == 1);
+    CHECK_FALSE(veglod::fill_slots(slots, next, 4, [](size_t) { return UINT32_MAX; }));
+    int allocated = 0;
+    CHECK(veglod::fill_slots(slots, next, 5, [&](size_t i) { ++allocated; return uint32_t(10+i); }));
+    CHECK(allocated == 2);
+    CHECK(next == 5);
+    CHECK(slots == std::vector<uint32_t>{0, 11, 2, 3, 14});
+    CHECK_FALSE(veglod::fill_slots(slots, next, 5, [&](size_t) { ++allocated; return 0u; }));
+    CHECK(allocated == 2);
+}
+
 TEST_CASE("veglod: the wood thins evenly - no ring where a share of the trees goes at once", "[veglod]") {
     // A big cell: the share of trees present at a distance follows wood_share within a few
     // per cent, and one metre never takes more than 0.6 % of the wood (it was 50 % at a border).
-    const uint32_t n = 2000, nf[3] = { 280, 170, 100 };
+    const uint32_t n = 2000, nf[3] = { 280, 180, 120 };
     auto share = [&](float d) {
         double s = 0.0;
         for (uint32_t i = 0; i < n; ++i) s += veglod::presence_reach(veglod::tree_reach(i, n, nf), d);
@@ -253,7 +362,7 @@ TEST_CASE("veglod: the wood thins evenly - no ring where a share of the trees go
     }
     for (float d : { 700.0f, 1000.0f, 1500.0f, 2000.0f, 2800.0f })
         CHECK(share(d) == Approx(veglod::wood_share(d * 1.07f)).margin(0.05f));      // (the fade band: a tree is half gone 7 % before its reach)
-    CHECK(share(3500.0f) == Approx(0.05f).margin(0.002f));
+    CHECK(share(3500.0f) == Approx(0.06f).margin(0.002f));
 }
 
 TEST_CASE("veglod: the home tile's trees thin as the streamed woods do", "[veglod]") {
@@ -274,8 +383,8 @@ TEST_CASE("veglod: the home tile's trees thin as the streamed woods do", "[veglo
     }
     for (float d : { 700.0f, 1000.0f, 1500.0f, 2000.0f, 2800.0f })
         CHECK(share(d) == Approx(veglod::wood_share(d * 1.07f)).margin(0.05f));
-    CHECK(share(3500.0f) == Approx(0.05f).margin(0.002f));
-    CHECK(veglod::home_reach(0.01f) == 0.0f);                       // one in twenty stands to the draw distance
+    CHECK(share(3500.0f) == Approx(0.06f).margin(0.002f));
+    CHECK(veglod::home_reach(0.01f) == 0.0f);                       // six per hundred stand to the draw distance
     CHECK(veglod::home_reach(0.999f) == Approx(veglod::kFullTo).margin(2.0f));
 }
 

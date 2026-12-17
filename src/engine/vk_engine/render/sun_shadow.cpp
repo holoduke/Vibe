@@ -7,11 +7,13 @@
 // here so the cross-file scatter (was: setup.cpp + world.cpp) becomes
 // one TU. Methods stay as VulkanEngine members.
 
+#include "engine/clipmap_scroll.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/sun_shadow.h"
 #include "engine/vk_pipelines.h"
 #include "engine/frustum.h"
+#include "engine/globe.h"
 #include "engine/vk_engine/state/static_clusters.h"
 #include "engine/log.h"
 
@@ -343,7 +345,7 @@ void VulkanEngine::update_sun_shadow_light_vp() {
         SunShadowState& S = *sun_;
         const int dim = S.shadow_dim;
         const float texel = (2.0f * half) / float(dim);
-        if (!S.cache_frame_ok || S.cache_dim != dim || S.cache_half != half ||
+        if (!S.cache_frame_ok || S.cache_chart != globe::chart_serial() || S.cache_dim != dim || S.cache_half != half ||
             glm::dot(sun_dir, S.cache_sun) < std::cos(glm::radians(std::max(kCacheDeg, 1e-4f))) ||
             std::abs(glm::dot(cam, S.cache_sun) - S.cache_d0) > 150.0f) {
             const glm::vec3 up_ref = std::abs(sun_dir.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
@@ -352,6 +354,7 @@ void VulkanEngine::update_sun_shadow_light_vp() {
             S.cache_u = glm::normalize(glm::cross(sun_dir, S.cache_r));
             S.cache_d0 = glm::dot(cam, sun_dir);
             S.cache_dim = dim; S.cache_half = half; S.cache_texel = texel;
+            S.cache_chart = globe::chart_serial();
             S.cache_frame_ok = true;
             S.cache_s_valid = S.cache_l_valid = false;      // (drawn whole at the next redraw)
         }
@@ -647,6 +650,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                          VK_IMAGE_ASPECT_DEPTH_BIT);
         // Its MAX pyramid: the next redraw's casters are tested against it (mesh_part_cull.cpp).
+        if (prof_detail_) prof_mark(cmd, "sun_casters");
         build_shadow_pyramid(cmd);
         return;
     }
@@ -654,6 +658,15 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
     // THE CACHE (top of the file). 1: what the cache is missing of the window - all of it after the
     // light frame changed, else the strips that came into the window - drawn piece by piece (a
     // piece: one rectangle of the cache picture, with the light matrix of its own world texels).
+    // A newly edited mesh or a switch to ray-marched terrain changes
+    // the set of static casters even in a stationary light window.
+    const bool mesh_terrain = !rt_.terrain_raymarch_enabled && terrain_clod_shadow_count_ > 0 &&
+                              terrain_shadow_pipeline_ && terrain_clod_patch_.vertex_buffer;
+    if (mesh_terrain != S.cache_mesh || (mesh_terrain && terrain_rev_ != S.cache_terrain_rev)) {
+        S.cache_mesh = mesh_terrain;
+        S.cache_terrain_rev = terrain_rev_;
+        S.cache_s_valid = false;
+    }
     const int N = dim;
     const glm::ivec2 win = S.cache_win;
     std::vector<glm::ivec4> world;      // world texel rectangles: column0, row0, column1, row1
@@ -661,11 +674,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
         world.push_back(glm::ivec4(win.x, win.y, win.x + N, win.y + N));
         ++S.cache_full;
     } else if (win != S.cache_s_win) {
-        const glm::ivec2 o = S.cache_s_win;
-        if (win.x > o.x) world.push_back(glm::ivec4(o.x + N, win.y, win.x + N, win.y + N));
-        if (win.x < o.x) world.push_back(glm::ivec4(win.x, win.y, o.x, win.y + N));
-        if (win.y > o.y) world.push_back(glm::ivec4(win.x, o.y + N, win.x + N, win.y + N));
-        if (win.y < o.y) world.push_back(glm::ivec4(win.x, win.y, win.x + N, o.y));
+        clipmap::exposed_strips(S.cache_s_win, win, N, [&](glm::ivec4 r) { world.push_back(r); });
         ++S.cache_strips;
     }
     S.cache_s_valid = true;
@@ -698,12 +707,15 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
         }
     }
 
+    if (prof_detail_) prof_mark(cmd, "sun_static");
+
     // 2: the map - the whole window from the cache when it moved (or the cache was drawn), else only
     // where the moving casters were last time. Copy rectangles must not overlap: the places are
     // marked on a grid of 64 x 64 tiles and copied as runs of tiles along each row.
     std::vector<VkImageCopy> copies;
+    std::vector<std::array<int, 6>> pr;
     auto add_copy = [&](int x0, int y0, int x1, int y1) {      // map texels
-        std::vector<std::array<int, 6>> pr;
+        pr.clear();
         wrap_rects(win.x + x0, win.x + x1, win.y + y0, win.y + y1, N, pr);
         for (const auto& p : pr) {
             VkImageCopy c{};
@@ -718,20 +730,7 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
     const bool l_full = !S.cache_l_valid || S.cache_l_win != win || !pieces.empty() || S.cache_dyn_all;
     if (l_full) add_copy(0, 0, N, N);
     else if (!S.cache_dyn.empty()) {
-        constexpr int kG = 64;
-        const int ts = std::max(1, N / kG);
-        std::vector<uint8_t> mark(size_t(kG) * kG, 0);
-        for (const glm::ivec4& r : S.cache_dyn)
-            for (int ty = std::max(0, r.y / ts); ty <= std::min(kG - 1, (r.w - 1) / ts); ++ty)
-                for (int tx = std::max(0, r.x / ts); tx <= std::min(kG - 1, (r.z - 1) / ts); ++tx) mark[size_t(ty) * kG + size_t(tx)] = 1;
-        for (int ty = 0; ty < kG; ++ty)
-            for (int tx = 0; tx < kG;) {
-                if (!mark[size_t(ty) * kG + size_t(tx)]) { ++tx; continue; }
-                int e = tx;
-                while (e < kG && mark[size_t(ty) * kG + size_t(e)]) ++e;
-                add_copy(tx * ts, ty * ts, std::min(N, e * ts), std::min(N, (ty + 1) * ts));
-                tx = e;
-            }
+        clipmap::restore_tiles(N, S.cache_dyn, [&](glm::ivec4 r) { add_copy(r.x, r.y, r.z, r.w); });
     }
     if (!copies.empty()) {
         if (S.cache_layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
@@ -749,12 +748,15 @@ void VulkanEngine::render_sun_shadow_pass(VkCommandBuffer cmd) {
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT, kDs, kDa);
     }
 
+    if (prof_detail_) prof_mark(cmd, "sun_restore");
+
     // 3: the moving casters on top, every redraw; where they went is kept for the next one.
     std::vector<glm::ivec4> now_rects;
     dyn_rects = &now_rects;
     begin_depth(S.shadow_view, VkRect2D{ { 0, 0 }, ext }, false);
     draw_casters(win_vp, 2);
     vkCmdEndRendering(cmd);
+    if (prof_detail_) prof_mark(cmd, "sun_dynamic");
     dyn_rects = nullptr;
     S.cache_dyn.swap(now_rects);
     S.cache_dyn_all = dyn_all;

@@ -23,6 +23,7 @@
 //
 // Setting: rt_.terrain_bake (VIBE_TERRAIN_BAKE=0|1). VIBE_LOG_TERRAIN_BAKE=1 logs what is drawn.
 
+#include "engine/clipmap_scroll.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -344,6 +345,9 @@ void VulkanEngine::terrain_bake_signature(const SceneUBO& d) {
     const int flags = d.rm_perf.flags & (2 | 64 | 128 | 3840 | 4096 | 8192 | 16384 | 65536);
     add(&flags, sizeof(flags));
     add(q + 9, 2 * sizeof(float)); group();
+    // The woodland tint is baked at the far levels. Only the draw
+    // distance affects it. Never hash the address, camera or moving sun.
+    add(&d.tree_shadow_map.z, sizeof(d.tree_shadow_map.z));
     add(q + 11, sizeof(q) - 11 * sizeof(float)); group();
     // (the height factor is not in the hash: what it changes - each level's octaves - is followed level by level,
     //  engine/bake_octaves.h; update_terrain_bake draws a level whose count changed again in place)
@@ -435,29 +439,17 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
 
     const int N = TerrainBakeState::kSize, H = N / 2;
     const glm::vec3 eye = current_frame_view_.eye_pos;
-    struct Rect { int level; glm::ivec2 w0; VkRect2D sc; };
-    std::vector<Rect> rects;
-    // A rectangle of world texel indices [x0, x1) x [z0, z1) of a level, as the one to four
-    // rectangles of the picture it falls on (the picture repeats).
-    const auto add_world = [&](int level, glm::ivec2 w0, int x0, int x1, int z0, int z1) {
+    auto& updates = S.updates;
+    updates.clear();
+    const auto& rects = updates.rects();
+    const auto add_world = [&](int level, int x0, int x1, int z0, int z1) {
         if (x1 <= x0 || z1 <= z0) return;
         // (compressed: whole 4 x 4 blocks - the encoder reads and writes blocks; a picture texel drawn
         //  beyond the box is still drawn right for the window it is in)
         if (S.bc) {
             x0 &= ~3; z0 &= ~3; x1 = std::min((x1 + 3) & ~3, x0 + N); z1 = std::min((z1 + 3) & ~3, z0 + N);
         }
-        int xs[2][2], zs[2][2], nx = 0, nz = 0;
-        const auto spans = [&](int a, int b, int out[2][2], int& n) {
-            const int am = a & (N - 1), len = b - a;
-            if (am + len <= N) { out[0][0] = am; out[0][1] = len; n = 1; }
-            else { out[0][0] = am; out[0][1] = N - am; out[1][0] = 0; out[1][1] = len - (N - am); n = 2; }
-        };
-        spans(x0, x1, xs, nx); spans(z0, z1, zs, nz);
-        for (int j = 0; j < nz; ++j)
-            for (int i = 0; i < nx; ++i) {
-                rects.push_back({ level, w0, VkRect2D{ { xs[i][0], zs[j][0] }, { uint32_t(xs[i][1]), uint32_t(zs[j][1]) } } });
-                S.texels_frame += uint32_t(xs[i][1]) * uint32_t(zs[j][1]);
-            }
+        updates.wrap(level, N, {x0, z0, x1, z1});
     };
     for (int l = 0; l < S.levels; ++l) {
         const TerrainBakeState::Level& lv = S.level[l];
@@ -468,7 +460,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             const double reach = 3.0 * double(std::max(cr.w, 0.5f)) + 1.0;
             const int x0 = std::max(int(std::floor((cr.x - reach) / texel)), w0.x), x1 = std::min(int(std::ceil((cr.x + reach) / texel)), w0.x + N);
             const int z0 = std::max(int(std::floor((cr.z - reach) / texel)), w0.y), z1 = std::min(int(std::ceil((cr.z + reach) / texel)), w0.y + N);
-            add_world(l, w0, x0, x1, z0, z1);
+            add_world(l, x0, x1, z0, z1);
         }
     }
     // Boxes whose height changed (terrain_bake_redraw): the same. A level that is being filled
@@ -481,7 +473,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             const int x0 = std::max(int(std::floor(double(bx.x) / texel)), w0.x), x1 = std::min(int(std::ceil(double(bx.z) / texel)), w0.x + N);
             const int z0 = std::max(int(std::floor(double(bx.y) / texel)), w0.y), z1 = std::min(int(std::ceil(double(bx.w) / texel)), w0.y + N);
             if (x1 <= x0 || z1 <= z0) continue;
-            if (lv.valid) add_world(l, w0, x0, x1, z0, z1);
+            if (lv.valid) add_world(l, x0, x1, z0, z1);
             else lv.tiles = 0;
         }
     }
@@ -489,8 +481,9 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     // (a blast the size of a crashed aircraft reaches further than the near levels are wide: that
     //  is not a strip but most of the pictures - they are filled again at the usual rate, and the
     //  terrain pass works the material out per pixel meanwhile)
+    S.texels_frame = updates.texels();
     if (S.texels_frame > 3u * 1024u * 1024u) {
-        rects.clear();
+        updates.clear();
         S.texels_frame = 0;
         for (TerrainBakeState::Level& lv : S.level) { lv.valid = false; lv.tiles = 0; }
     }
@@ -526,23 +519,23 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     // A level is filled in 64 tiles: 16 a frame on the ground (a quarter of it, as it always was: 4 - 7 ms), 4 in the
     // air, where the strips already take their share of the frame.
     const int T = N / 8;
+    static_assert(T % 4 == 0 && TerrainBakeState::kSnap % 4 == 0);  // BC block alignment
     int fill_tiles = flying ? 4 : 16;
     bool all = true;
     for (int l = S.levels - 1; l >= 0; --l) {      // (the coarse levels first: they are needed whatever the speed)
         TerrainBakeState::Level& lv = S.level[l];
-        if (l < S.want_min) { lv.valid = false; lv.tiles = 0; continue; }
+        if (l < S.want_min) { updates.forget(l); lv.valid = false; lv.tiles = 0; continue; }
         const double step = double(TerrainBakeState::kTexel0) * double(1 << l) * double(TerrainBakeState::kSnap);
         const glm::ivec2 c(int(std::llround(double(eye.x) / step)) * TerrainBakeState::kSnap,
                            int(std::llround(double(eye.z) / step)) * TerrainBakeState::kSnap);
         if (lv.valid && c != lv.c) {
             const glm::ivec2 d = c - lv.c;
-            if (std::abs(d.x) >= H || std::abs(d.y) >= H) { lv.valid = false; lv.tiles = 0; }      // (a jump: the whole level)
+            if (std::abs(d.x) >= H || std::abs(d.y) >= H) { updates.forget(l); lv.valid = false; lv.tiles = 0; }      // (a jump: the whole level)
             else {
                 const glm::ivec2 w0 = c - H;
-                if (d.x > 0) add_world(l, w0, lv.c.x + H, c.x + H, w0.y, w0.y + N);
-                if (d.x < 0) add_world(l, w0, w0.x, lv.c.x - H, w0.y, w0.y + N);
-                if (d.y > 0) add_world(l, w0, w0.x, w0.x + N, lv.c.y + H, c.y + H);
-                if (d.y < 0) add_world(l, w0, w0.x, w0.x + N, w0.y, lv.c.y - H);
+                clipmap::exposed_strips(lv.c - H, w0, N, [&](glm::ivec4 r) {
+                    add_world(l, r.x, r.z, r.y, r.w);
+                });
                 lv.c = c;
             }
         }
@@ -550,8 +543,8 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             if (lv.tiles == 0) { lv.c = c; S.okey_baked[l] = S.okey_now[l]; S.okey_redo[l] = -1; }      // (made with the octaves of now)
             while (lv.tiles < 64 && fill_tiles > 0) {
                 // (a tile of the picture as it lies: which part of the world it holds follows from the window)
-                rects.push_back({ l, lv.c - H, VkRect2D{ { (lv.tiles & 7) * T, (lv.tiles >> 3) * T }, { uint32_t(T), uint32_t(T) } } });
-                S.texels_frame += uint32_t(T) * uint32_t(T);
+                const int x = (lv.tiles & 7) * T, y = (lv.tiles >> 3) * T;
+                updates.add(l, {x, y, x + T, y + T});
                 --fill_tiles;
                 ++lv.tiles;
             }
@@ -569,8 +562,8 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
             // (one level's share a frame, whatever is left: a sixteenth on the ground as it was, a 64th in the air)
             for (int k = flying ? 1 : 4; k > 0 && S.okey_redo[l] >= 0; --k) {
                 const int qd = S.okey_redo[l];
-                rects.push_back({ l, S.level[l].c - H, VkRect2D{ { (qd & 7) * T, (qd >> 3) * T }, { uint32_t(T), uint32_t(T) } } });
-                S.texels_frame += uint32_t(T) * uint32_t(T);
+                const int x = (qd & 7) * T, y = (qd >> 3) * T;
+                updates.add(l, {x, y, x + T, y + T});
                 if (++S.okey_redo[l] == 64) S.okey_redo[l] = -1;
             }
             fill_tiles = 0;
@@ -583,6 +576,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     (void)all;
     S.ready = le <= std::max(2, S.want_min);
     S.lmin = le;
+    S.texels_frame = updates.texels();
     if (rects.empty()) return;
 
     const auto barrier = [&](VkImageLayout from, VkImageLayout to) {
@@ -641,7 +635,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
     for (int l = 0; l < S.levels; ++l) {
         bool any = false;
-        for (const Rect& r : rects) any = any || r.level == l;
+        for (const auto& r : rects) any = any || r.level == l;
         if (!any) continue;
         if (S.bc) ibar(S.stage, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, kCs, kCo);
@@ -662,11 +656,15 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
         vkCmdBeginRendering(cmd, &ri);
         vkCmdSetViewport(cmd, 0, 1, &vp);
         const float texel = TerrainBakeState::kTexel0 * float(1 << l);
-        for (const Rect& r : rects) {
+        // Resolve physical texels through the final window, including
+        // edits that overlapped its newly exposed strips this frame.
+        const glm::ivec2 w0 = S.level[l].c - H;
+        for (const auto& r : rects) {
             if (r.level != l) continue;
-            vkCmdSetScissor(cmd, 0, 1, &r.sc);
+            const VkRect2D sc{{r.box.x, r.box.y}, {r.width(), r.height()}};
+            vkCmdSetScissor(cmd, 0, 1, &sc);
             pc.model = glm::mat4(0.0f);
-            pc.model[0] = glm::vec4(float(r.w0.x), float(r.w0.y), texel, S.t0 * float(1 << l));
+            pc.model[0] = glm::vec4(float(w0.x), float(w0.y), texel, S.t0 * float(1 << l));
             // (VIBE_TEST_GROUND_VT=1: the far levels are baked tinted magenta, to see where they are read)
             static const bool kTestVt = std::getenv("VIBE_TEST_GROUND_VT") && std::atoi(std::getenv("VIBE_TEST_GROUND_VT")) != 0;
             pc.model[1] = glm::vec4(kTestVt ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
@@ -680,9 +678,9 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
              VK_ACCESS_SHADER_READ_BIT, kCo, kCs);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.bc_pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.bc_layout, 0, 1, &S.bc_set[l], 0, nullptr);
-        for (const Rect& r : rects) {
+        for (const auto& r : rects) {
             if (r.level != l) continue;
-            const glm::ivec4 bp[2] = { glm::ivec4(r.sc.offset.x / 4, r.sc.offset.y / 4, int(r.sc.extent.width + 3) / 4, int(r.sc.extent.height + 3) / 4), glm::ivec4(0) };
+            const glm::ivec4 bp[2] = { glm::ivec4(r.box.x / 4, r.box.y / 4, int(r.width()) / 4, int(r.height()) / 4), glm::ivec4(0) };
             vkCmdPushConstants(cmd, S.bc_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bp), bp);
             vkCmdDispatch(cmd, uint32_t(bp[0].z + 7) / 8u, uint32_t(bp[0].w + 7) / 8u, 1);
         }
@@ -694,7 +692,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     // (VIBE_LOG_TERRAIN_BAKE: the texels drawn by level, summed over each 60 frames - with the gpu-passes line, what a level's texel costs)
     if (kLog) {
         static uint64_t acc[TerrainBakeState::kLevels] = {}; static int acc_n = 0;
-        for (const auto& r : rects) acc[r.level] += uint64_t(r.sc.extent.width) * r.sc.extent.height;
+        for (const auto& r : rects) acc[r.level] += uint64_t(r.width()) * r.height();
         if (++acc_n >= 60) {
             log::infof("[terrain-bake] 60 drawing frames to frame %llu: k texels by level %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu; first level wanted %d (speed %d, flying %d), %.0f m/s",
                        static_cast<unsigned long long>(frame_number_), acc[0] / 1000, acc[1] / 1000, acc[2] / 1000, acc[3] / 1000, acc[4] / 1000, acc[5] / 1000, acc[6] / 1000, acc[7] / 1000, acc[8] / 1000, acc[9] / 1000,
@@ -706,7 +704,7 @@ void VulkanEngine::update_terrain_bake(VkCommandBuffer cmd) {
     if (kLog && crater_texels > 0) log::infof("[terrain-bake] crater: %u texels drawn again round it", crater_texels);
     if (kLog && S.texels_frame > 150000u) {          // (a heavy frame for the GPU: what was drawn)
         uint32_t per[TerrainBakeState::kLevels] = {};
-        for (const auto& r : rects) per[r.level] += r.sc.extent.width * r.sc.extent.height;
+        for (const auto& r : rects) per[r.level] += r.width() * r.height();
         log::infof("[terrain-bake] frame %llu: %u texels in %zu rectangles (by level: %u %u %u %u %u %u %u %u %u %u), levels read from %d",
                    static_cast<unsigned long long>(frame_number_), S.texels_frame, rects.size(), per[0], per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], S.lmin);
     }

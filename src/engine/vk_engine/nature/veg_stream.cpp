@@ -72,13 +72,12 @@ constexpr int   kNearLevels = 4;         // levels 0 .. 3 need the cell's whole 
 // found without making the rest of the cell: a far cell is generated "lite" (those trees only,
 // no bushes, no colliders) and costs a few hundred bytes. Far cards are drawn larger with
 // distance (veg.vert veg_far_grow), so the thinned wood keeps its cover.
-constexpr float kShare[kNearLevels] = { 1.0f, 1.0f, 0.5f, 0.25f };
 // (2026-12-03: these borders only decide what is LIVE. What is seen is each tree's own reach, which
 //  ends before its cell's border - engine/veg_lod.h tree_reach: the wood thins tree by tree, with a
 //  fade, and no cell's share of trees comes or goes at once. Was 260 / 650 / 1100 / 1600 / 2400 / 3200.)
-constexpr const float* kReach = veglod::kCellReach;     // level 0 also has the bushes
 static_assert(veglod::kCellLevels == kLevels, "veg_lod.h and veg_stream.cpp count the same levels");
-constexpr float kFarRank[kLevels - kNearLevels] = { 0.14f, 0.085f, 0.05f };      // (rank = random / size: about 14 %, 8.5 %, 5 % of the trees, the big ones first)
+using veglod::kFarRank;
+static_assert(std::size(kFarRank) == kLevels - kNearLevels);
 constexpr float kLiteBack  = 2700.0f;     // a whole cell further off than this is cut back to its lite part
 
 struct CellKey {
@@ -110,6 +109,7 @@ struct VulkanEngine::WvState {
     struct Cell {
         std::shared_ptr<CellData> data;       // null: not generated yet
         std::vector<uint32_t>     slots;      // pool slot of each live item (UINT32_MAX: none was free)
+        size_t first_missing = 0;
         int  level = kLevels;                 // kLevels: nothing live
         bool requested = false;
         bool cols_live = false;
@@ -123,7 +123,7 @@ struct VulkanEngine::WvState {
     struct Job { CellKey k; bool lite; };
     std::unordered_map<CellKey, Cell, CellHash> cells;
     std::vector<uint32_t> free_slots;
-    std::vector<uint32_t> arch_used;
+    std::vector<uint32_t> arch_used, arch_quota;
     glm::vec3 scan_eye{1e9f};
     float     scan_far = 0.0f;
     bool      dirty = true;                   // something is still to be applied: scan again next frame
@@ -266,10 +266,12 @@ void VulkanEngine::wv_reset() {
 
     if (!wv_) return;
     WvState& S = *wv_;
-    for (auto& kv : S.cells) { kv.second.slots.clear(); kv.second.level = kLevels; kv.second.cols_live = false; }
+    for (auto& kv : S.cells) { kv.second.slots.clear(); kv.second.first_missing = 0; kv.second.level = kLevels; kv.second.cols_live = false; }
     S.free_slots.resize(kWvPool);
     for (uint32_t i = 0; i < kWvPool; ++i) S.free_slots[i] = kWvPool - 1 - i;
     S.arch_used.assign(veg_arch_.size(), 0);
+    S.arch_quota.resize(veg_arch_.size());
+    for (size_t a = 0; a < S.arch_quota.size(); ++a) S.arch_quota[a] = wv_quota(a);
     wv_cols_.clear();
     S.scan_eye = glm::vec3(1e9f);
     S.dirty = true;
@@ -853,7 +855,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         S.ground_changed.clear();
     }
 
-    const float far_m = std::min(object_far_, rt_.tree_draw_distance) + 0.75f * kCell;
+    const float far_m = std::min(object_far_, rt_.tree_draw_distance) + veglod::kCellMargin;
     // Camera speed. Above the height from which no tree can be seen, and while travelling faster
     // than cells could ever be generated for (space flight covers kilometres a frame), there is
     // nothing to do: everything is given back once and the generators' queue is emptied. This
@@ -909,7 +911,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         return;
     }
     const bool moved = S.parked || glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(S.scan_eye.x, S.scan_eye.z)) > 24.0f ||
-                       std::abs(far_m - S.scan_far) > 1.0f;
+                       std::abs(eye.y - S.scan_eye.y) > 24.0f || std::abs(far_m - S.scan_far) > 1.0f;
     {   // (VIBE_LOG_WVEG: a scan every two seconds even when nothing changed, for its log line)
         static const bool log_scan = std::getenv("VIBE_LOG_WVEG") != nullptr;
         if (log_scan && std::chrono::duration<float>(now - S.scan_t).count() > 2.0f) S.dirty = true;
@@ -931,7 +933,12 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
         return veglod::hook_no_fade() || veglod::presence_reach(veglod::decode_reach(vi.rot_arch_phase.y), std::max(d, pop_eye_h)) > 0.03f;
     };
     vegrt::StreamWrites writes;
-    auto set_live = [&](WvState::Cell& c, size_t want) {
+    // Release every departing slot before filling holes or promoting cells.
+    // Previously a failed allocation stayed missing until the cell unloaded.
+    struct Request { float distance; WvState::Cell* cell; size_t want; };
+    std::vector<Request> requests;
+    auto trim_live = [&](WvState::Cell& c, size_t want) {
+        c.first_missing = std::min(c.first_missing, want);
         const CellData& D = *c.data;
         while (c.slots.size() > want) {                          // drop the tail
             const uint32_t s = c.slots.back();
@@ -945,21 +952,6 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             veg_inst_cpu_[veg_world_first_ + s].pos_scale.w = 0.0f;
             if (a < S.arch_used.size() && S.arch_used[a]) --S.arch_used[a];
             S.free_slots.push_back(s);
-        }
-        while (c.slots.size() < want) {                          // add to the tail
-            const VegInstance& vi = D.items[c.slots.size()];
-            const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
-            uint32_t s = UINT32_MAX;
-            if (!S.free_slots.empty() && a < S.arch_used.size() && S.arch_used[a] < wv_quota(a)) {
-                s = S.free_slots.back();
-                S.free_slots.pop_back();
-                ++S.arch_used[a];
-                touch_veg_instance(veg_world_first_ + s);
-                writes.record(veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
-                veg_inst_cpu_[veg_world_first_ + s] = vi;
-                if (in_sight(vi)) ++veglod::g_pops;
-            }
-            c.slots.push_back(s);
         }
     };
 
@@ -999,7 +991,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             }
             WvState::Cell& c = S.cells[k];
             if (c.fresh) {                      // the cell made again on changed ground: the old trees out, the new in
-                if (c.data && !c.slots.empty()) set_live(c, 0);
+                if (c.data && !c.slots.empty()) trim_live(c, 0);
                 c.data = std::move(c.fresh);
                 c.fresh.reset();
                 c.stale = false;
@@ -1007,17 +999,7 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
                 if (c.cols_live) { c.cols_live = false; cols_changed = true; }
             }
             const float d = std::sqrt(d_h * d_h + eye_h * eye_h);        // (the order cells are generated in)
-            int lvl = kLevels - 1, lvl_a = kLevels - 1;
-            for (int l = 0; l < kLevels; ++l) {
-                // (a cell keeps its level until 8 % past the border: no flicker on a boundary)
-                const float reach = kReach[l] * ((c.level <= l) ? 1.08f : 1.0f);
-                if (d_h < reach) { lvl = l; break; }
-            }
-            for (int l = 0; l < kLevels; ++l) {
-                const float reach = kReach[l] * ((c.level <= l) ? 1.08f : 1.0f);
-                if (eye_h < reach) { lvl_a = l; break; }
-            }
-            lvl = std::max(lvl, lvl_a);
+            int lvl = veglod::cell_level(std::max(d_h, eye_h), c.level);
             // Not made yet, or made lite and now near enough to need all of it. (A lite cell
             // goes on showing its far trees until the whole one arrives.)
             if (!c.data || (c.data->lite && lvl < kNearLevels)) {
@@ -1031,20 +1013,17 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
             // A whole cell far behind: back to its lite part (the head of its list), the rest freed.
             if (!c.data->lite && lvl > kNearLevels && d_h > kLiteBack) {
                 CellData& D = *c.data;
-                if (c.slots.size() > D.n_far[0]) set_live(c, D.n_far[0]);
+                if (c.slots.size() > D.n_far[0]) trim_live(c, D.n_far[0]);
                 D.items.resize(D.n_far[0]); D.items.shrink_to_fit();
                 std::vector<collision::AABB>().swap(D.cols);
                 D.trees = D.n_far[0];
                 D.lite = true;
             }
-            if (lvl != c.level || (lvl >= kNearLevels && c.slots.size() != c.data->n_far[lvl - kNearLevels])) {
-                const CellData& D = *c.data;
-                const size_t want = lvl == 0 ? D.items.size()
-                                  : lvl < kNearLevels ? std::max(size_t(std::ceil(float(D.trees) * kShare[lvl])), size_t(D.n_far[0]))
-                                  : size_t(D.n_far[lvl - kNearLevels]);
-                set_live(c, want);
-                c.level = lvl;
-            }
+            const CellData& D = *c.data;
+            const size_t want = lvl == 0 ? D.items.size() : veglod::live_trees(lvl, D.trees, D.n_far);
+            if (c.slots.size() > want) trim_live(c, want);
+            if (c.first_missing < want) requests.push_back({ d, &c, want });
+            c.level = lvl;
             const bool cols = d_h < 200.0f && eye_h < 150.0f && !c.data->lite;
             if (cols != c.cols_live) { c.cols_live = cols; cols_changed = true; }
         }
@@ -1052,13 +1031,36 @@ void VulkanEngine::wv_update(glm::vec3 eye) {
     for (auto it = S.cells.begin(); it != S.cells.end();) {
         const float d = ground_dist((double(it->first.x) + 0.5) * double(kCell) - eye_k.x, (double(it->first.z) + 0.5) * double(kCell) - eye_k.y);
         if (d > far_m && it->second.level != kLevels && it->second.data) {
-            set_live(it->second, 0);
+            trim_live(it->second, 0);
             it->second.level = kLevels;
             if (it->second.cols_live) { it->second.cols_live = false; cols_changed = true; }
         }
         // (a cell that left the range before it was generated is forgotten too: its request goes with it)
         if ((d > far_m + 6.0f * kCell && it->second.data) || (d > far_m && !it->second.data)) it = S.cells.erase(it);
         else ++it;
+    }
+    // References to kept cells survive unordered_map rehashes. The erase
+    // loop only removes cells outside the request radius.
+    std::sort(requests.begin(), requests.end(), [](const Request& a, const Request& b) {
+        return a.distance < b.distance;
+    });
+    for (const auto& req : requests) {
+        auto& c = *req.cell;
+        const bool added = veglod::fill_slots(c.slots, c.first_missing, req.want, [&](size_t i) -> uint32_t {
+            const VegInstance& vi = c.data->items[i];
+            const size_t a = size_t(vi.rot_arch_phase.y + 0.5f);
+            if (S.free_slots.empty() || a >= S.arch_used.size() || S.arch_used[a] >= S.arch_quota[a])
+                return UINT32_MAX;
+            const uint32_t slot = S.free_slots.back();
+            S.free_slots.pop_back();
+            ++S.arch_used[a];
+            touch_veg_instance(veg_world_first_ + slot);
+            writes.record(veg_rt_candidates_, vi.pos_scale.x, vi.pos_scale.z);
+            veg_inst_cpu_[veg_world_first_ + slot] = vi;
+            if (in_sight(vi)) ++veglod::g_pops;
+            return slot;
+        });
+        if (added && c.cols_live) cols_changed = true;
     }
     if (writes.affects_pick) veg_rt_valid_ = false;
     if (cols_changed) {

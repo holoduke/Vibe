@@ -11,7 +11,7 @@
 using namespace vibe;
 namespace {
 constexpr int distances[] = {25, 50, 100, 150, 200, 300, 450, 600};
-constexpr float details[] = {0.03f, 0.055f, 0.09f, 0.22f, 1.0f};
+constexpr float details[] = {0.03f, 0.055f, 0.09f, 0.22f, 0.5f, 0.7f, 1.0f};
 constexpr int phases = 64;
 struct Group {
     int count = 0;
@@ -19,6 +19,43 @@ struct Group {
     double submitted[2][std::size(distances)]{};
     double traced[2][2][std::size(distances)]{};
     double area[2][std::size(details)]{};
+};
+
+// A uniformly planted disc. Weight five-metre rings by their area and
+// sample each at 256 stable ranks. Include both draws during a handoff.
+// The projected card disc estimates potential pixel work before occlusion.
+struct Stand {
+    double planted = 0, visible = 0, triangles = 0, cards = 0, card_pixels = 0;
+
+    void add(float radius, const int* tris, float bias, bool split) {
+        const float ref = veglod::pixels_per_radian(1080);
+        const float actual = 1080.f * 0.5f * (16.f / 9.f);
+        const float last_pixel = veglod::tree_pixels(1080, -16.f / 9.f, bias, false);
+        for (float d = 10; d < 3800; d += 5) {
+            const float r = radius * (1.f + .35f * veglod::smoothstep(1500.f, 3200.f, d)) + .6f;
+            for (int i = 0; i < 256; ++i) {
+                const float rank = (i + .5f) / 256, phase = (i + .5f) * .32473f;
+                const float keep = veglod::fract((i + .5f) * .6180339887f);
+                const float presence = std::min(veglod::presence_reach(veglod::home_reach(rank), d),
+                                                veglod::tree_presence(keep, r * last_pixel / d, d, 3800.f));
+                planted += d;
+                if (veglod::hide_steps(presence) == 32) continue;
+                visible += d * presence;
+                const float px = veglod::screen_px(r, d, ref * bias, phase);
+                const auto pair = veglod::card_blend(px, 24.f * bias, true);
+                if (pair.mesh) {
+                    int b = veglod::draw_bucket(veglod::tree_detail(px, false, 1.f, float(tris[0])));
+                    if (split) b = veglod::root_bucket(b, d, r, 1.f, ref, veglod::inst_dither(phase));
+                    triangles += d * tris[b];
+                }
+                if (pair.card) {
+                    triangles += d * 2;
+                    cards += d;
+                    card_pixels += 3.14159 * r * r * actual * actual / d;
+                }
+            }
+        }
+    }
 };
 
 // Match the filtered index ranges built by vegetation.cpp.
@@ -37,7 +74,7 @@ int triangles(const game::LevelMesh& m, int b) {
 }
 
 // One-sided leaf triangle area after vertex growth. Ignores alpha and overlap.
-double area(const game::LevelMesh& m, float d, bool revised) {
+double area(const game::LevelMesh& m, float d, bool revised, bool tree) {
     d = std::floor(d * 1023) / 1023;
     double result = 0;
     for (size_t t = m.card_index_start; t < m.idx.size(); t += 3) {
@@ -45,8 +82,8 @@ double area(const game::LevelMesh& m, float d, bool revised) {
         const auto& b = m.verts[m.idx[t+1]];
         const auto& c = m.verts[m.idx[t+2]];
         const float p = veglod::element_priority(a.u, a.v);
-        float ramp = 0.03f + 0.25f * p;
-        if (revised) ramp = std::min(ramp, 0.008f + 0.5f * p);
+        float ramp = std::min(0.03f + 0.25f * p, 0.008f + 0.5f * p);
+        if (revised && tree) ramp = std::min(0.023f + 0.185f * p, 0.006f + 0.435f * p);
         const float g = std::clamp((d - p) / ramp, 0.f, 1.f);
         result += 0.5 * glm::length(glm::cross(b.p-a.p, c.p-a.p)) * g*g / std::max(d, 0.03f);
     }
@@ -56,6 +93,7 @@ double area(const game::LevelMesh& m, float d, bool revised) {
 
 int main() {
     Group groups[3]{};
+    Stand stands[2]{};
     for (const auto& a : build_veg_archetypes(0xF0E57)) {
         if (a.species < 0 || a.species >= 3 || a.garden >= 0 || a.dead) continue;
         Group& group = groups[a.species];
@@ -76,9 +114,10 @@ int main() {
         }
         for (int k = 0; k < 2; ++k) {
             for (size_t j = 0; j < std::size(details); ++j)
-                group.area[k][j] += area(a.lods[veglod::detail_bucket(details[j])], details[j], k != 0);
+                group.area[k][j] += area(a.lods[veglod::detail_bucket(details[j])], details[j], k != 0, a.species < 2);
             const float scale = k ? 0.5f : 1.f;
             const float bias = 1.5f * (0.25f + 0.75f * scale);
+            if (a.species < 2) stands[k].add(a.radius, tris, bias, split);
             for (size_t j = 0; j < std::size(distances); ++j) {
                 for (int i = 0; i < phases; ++i) {
                     const float phase = (i + 0.5f) / (phases * 2.7182818f);
@@ -120,5 +159,11 @@ int main() {
                 std::printf(" %.3f=%.1f%%", details[j], 100 * g.area[k][j] / g.area[0][std::size(details)-1]);
         }
         std::puts("");
+    }
+    for (int k = 0; k < 2; ++k) {
+        const auto& g = stands[k];
+        if (!g.planted) return 1;
+        std::printf("Disc scale %.1f per planted tree: visible %.4f, tris %.2f, cards %.4f, card disc pixels %.2f\n",
+                    k ? 0.5 : 1., g.visible / g.planted, g.triangles / g.planted, g.cards / g.planted, g.card_pixels / g.planted);
     }
 }

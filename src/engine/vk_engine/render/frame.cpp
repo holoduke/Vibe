@@ -119,9 +119,8 @@ void VulkanEngine::draw(uint32_t img_index) {
 
     // Two frames in flight: no CPU wait for the previous frame here. Its
     // GPU work may still be running, so everything written below goes to
-    // per-slot memory (upload ring, TLAS instance slot, CLOD / FX rings)
-    // and the TLAS rebuild waits on the GPU for the previous graphics
-    // submit (gfx_timeline_). See UploadRing in vk_engine.h.
+    // per-slot memory (upload ring, TLAS instance slot, face deltas,
+    // CLOD / FX rings). Shared targets are ordered by flush_frame_uploads.
     dz_mark();
     // VIBE_SERIAL_FRAMES=1: old behaviour (CPU waits for the previous frame)
     // - A/B switch for the frames-in-flight path.
@@ -233,8 +232,8 @@ void VulkanEngine::draw(uint32_t img_index) {
     // Two wait semaphores on the graphics submit:
     //   1. swapchain image acquired (wait at COLOR_ATTACHMENT_OUTPUT — the
     //      compose pass writes to the swapchain image).
-    //   2. TLAS build completed on the compute queue (wait at FRAGMENT_SHADER —
-    //      cube.frag's ray queries dereference the TLAS during the world pass).
+    //   2. The TLAS build and optional cull and face work have finished.
+    //      Include vertex skinning only for newly written morph regions.
     VkSemaphoreSubmitInfo waits[2] = {
         vkinit::semaphore_submit_info(
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchain_semaphore),
@@ -243,6 +242,7 @@ void VulkanEngine::draw(uint32_t img_index) {
             // + AS_BUILD: record_tlas_publish clones the stage TLAS at frame start.
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
             VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+            (frame.async_face_writes ? VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT : 0) |
             (veg_groups_async_ ? VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT : 0), frame.tlas_build_done),
     };
     // Signals: present semaphore + the frames-in-flight timeline (next
@@ -349,6 +349,9 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
         auto begin_c = vkinit::command_buffer_begin_info(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
         vk_check(vkBeginCommandBuffer(frame.compute_buffer, &begin_c),
                  "vkBeginCommandBuffer compute");
+        // Shape only the current fenced slot. No shared scene UBO,
+        // render target or TLAS access is needed for this dispatch.
+        frame.async_face_writes = face_morph_async_ && face_morph_dispatch(frame.compute_buffer);
         if (veg_groups_async_) prepare_veg_groups(frame.compute_buffer);
         rebuild_tlas(frame.compute_buffer);
         vk_check(vkEndCommandBuffer(frame.compute_buffer),
@@ -367,7 +370,8 @@ void VulkanEngine::submit_tlas_build(FrameData& frame) {
             .value = 0,
             // The indirect header includes transfer writes and compute atomics.
             .stageMask = veg_groups_async_ ? VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT :
-                         VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                         (VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+                          (frame.async_face_writes ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : 0)),
             .deviceIndex = 0,
         };
         VkSubmitInfo2 csubmit{
@@ -437,12 +441,15 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
     record_hw_upload(frame.command_buffer, gpu_query_slot);
     record_region_uploads(frame.command_buffer, gpu_query_slot);     // (regions.cpp: a height tile -> its layer)
     record_ground_shapes_upload(frame.command_buffer, gpu_query_slot);     // (ground_shapes.cpp: the level's shapes by cell, when the camera left the windows' middle)
+    if (prof_detail_) prof_mark(frame.command_buffer, "frame_uploads");
     record_tlas_publish(frame.command_buffer);   // this frame's TLAS -> tlas_
     prof_mark(frame.command_buffer, "uploads_tlas");
     weather_shelter_dispatch(frame.command_buffer);   // what is over the ground round the player, for the rain (weather_shelter.cpp)
     prof_mark(frame.command_buffer, "weather_shelter");
-    face_morph_dispatch(frame.command_buffer);        // the nearest faces' shapes, before any draw skins them (people/face_morph.cpp)
-    prof_mark(frame.command_buffer, "face_morph");
+    if (!face_morph_async_) {
+        face_morph_dispatch(frame.command_buffer);
+        prof_mark(frame.command_buffer, "face_morph");
+    }
     // GPU vegetation: cull + LOD-select every instance, fill indirect draws.
     // Where the camera is on the planet's map, the water level and the snow: for the ground seen from high up (compose.frag planet_surface).
     if (exposure_buf_) {
@@ -490,6 +497,7 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
       { CPU_SCOPE("+vc-chars"); cull_characters(frame.command_buffer); } }
     { CPU_SCOPE("+tex-stream"); tex_stream_tick(); }        // (texture levels by need: tex_stream_gpu.cpp)
     prof_mark(frame.command_buffer, "cull");
+    record_tree_shadows(frame.command_buffer);
 
     // Quadtree CLOD terrain: select nodes + fill this frame's instance
     // ranges (camera list + light list). Must run after

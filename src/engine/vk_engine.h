@@ -5,6 +5,7 @@
 #include "engine/veg_rt_candidates.h"
 #include "engine/veg_groups.h"
 #include "engine/render_upload.h"
+#include "engine/tree_shadow.h"
 #include "anim/walk_contact.h"
 
 #include <vulkan/vulkan.h>
@@ -131,6 +132,7 @@ struct FrameData {
     VkCommandPool compute_pool = VK_NULL_HANDLE;
     VkCommandBuffer compute_buffer = VK_NULL_HANDLE;
     VkSemaphore tlas_build_done = VK_NULL_HANDLE;
+    bool async_face_writes = false;  // this submit must signal morph output to vertex skinning
 };
 
 constexpr uint32_t kFrameOverlap = 2;
@@ -1563,11 +1565,12 @@ private:
     // 52 face units on the GPU before they are skinned. Binding 77 of the scene set exists from the start.
     struct FaceMorphState;
     FaceMorphState* face_morph_ = nullptr;
+    bool face_morph_async_ = false;  // fixed at output creation, determines queue sharing
     void face_morph_create_output();                  // (descriptors.cpp) the state, the output buffer, binding 77
     void face_morph_destroy_output();
     void init_face_morph();                           // (init_people) the heads' shapes from their files, the pass
     void destroy_face_morph();
-    void face_morph_dispatch(VkCommandBuffer cmd);    // (frame.cpp, after the poses, before any draw) this frame's faces
+    bool face_morph_dispatch(VkCommandBuffer cmd);    // (frame.cpp, after the poses, before any draw) this frame's faces
     float face_morph_gp_w(uint32_t avatar_id, const SkinMesh* drawn) const;  // pc.grass_params.w for that avatar's head when `drawn` is the shaped mesh (0 = not shaped)
     bool face_morph_drives(uint32_t avatar_id) const; // its jaw, brows and lids are shapes, not bones (npc_world.cpp)
     // Light under the skin: a screen-space blur of the lit skin pixels (skin_blur.cpp, shaders/skin_blur.frag).
@@ -2674,6 +2677,7 @@ private:
     std::vector<VegInstance>  veg_inst_cpu_;
     render::InstanceChanges veg_changes_;
     void touch_veg_instance(uint32_t index) {
+        ++tree_shadow_revision_;
         veg_changes_.mark(index);
         veg_boxes_.touch(index);
     }
@@ -3431,6 +3435,23 @@ private:
     std::vector<VegBlas> veg_blas_;
     std::vector<uint32_t> veg_rt_list_;
     uint32_t veg_rt_revision_ = 0;
+
+    // A cached sun-space projection of resident trees beyond the ray set.
+    struct TreeShadowCache {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        VkDeviceAddress address = 0;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        treesun::Key key{};
+        treesun::Projection planes{};
+        bool pending = false;
+    } tree_shadow_;
+    uint32_t tree_shadow_revision_ = 0;
+    float tree_rt_rim_ = 0.0f;
+    void init_tree_shadows();
+    void destroy_tree_shadows();
+    void prepare_tree_shadows(struct SceneUBO& data);
+    void record_tree_shadows(VkCommandBuffer cmd);
     glm::vec3 veg_rt_pick_eye_{0.0f};
     float veg_rt_pick_scale_ = 0.0f;
     bool veg_rt_pick_canopy_ = false, veg_rt_pick_medium_ = false;
@@ -4062,6 +4083,8 @@ private:
     void prepare_deferred_lighting_pipelines();
     void init_deferred_lighting();
     void destroy_deferred_lighting();
+    bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set,
+                            const void* pc, uint32_t pc_size, VkExtent2D ext);
     void render_deferred_lighting(VkCommandBuffer cmd);
 
     static constexpr int kHistorySlots = 2;
@@ -4329,6 +4352,7 @@ private:
     struct ProfEntry { const char* name; float ms; };
     ProfEntry   prof_ema_[kProfMaxMarks] = {};
     uint32_t    prof_ema_count_ = 0;
+    bool prof_detail_ = false;
     void prof_begin_frame(VkCommandBuffer cmd, uint32_t slot);
     void prof_mark(VkCommandBuffer cmd, const char* name);
     void prof_read_slot(uint32_t slot);

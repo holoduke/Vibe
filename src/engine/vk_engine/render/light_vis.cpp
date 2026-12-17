@@ -11,8 +11,9 @@
 //                          else last frame's where the surface was - held between this frame's samples
 //                          round it, so nothing trails - else the join of those samples
 // The lighting pass (deferred_lighting.frag lv_fetch) reads the result at its own pixel and still runs
-// once a pixel: its histories, light reuse and cache feeds are untouched.
-// The passes use the lighting pass's descriptor set (deferred_lighting.cpp: bindings 33..41 are this
+// once per pixel. At quarter rate, moving-camera GI also validates
+// history against the previous frame's key images at 39 and 40.
+// The passes use the lighting pass's descriptor set (deferred_lighting.cpp: bindings 33..44 are this
 // file's) and its pipeline layout.
 //
 // Settings lv_tiles / lv_quarter (render menu); VIBE_LV_TILES / VIBE_LV_QUARTER = 0 / 1 override them.
@@ -226,7 +227,7 @@ void light_vis_pick_bindings(VkImageView views[2]) {
 
 // Records the pass (the lighting pass's set and push constants are bound by the caller's values).
 // True when it ran: its work then lies between the marks before and after this call.
-bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, const void* pc, uint32_t pc_size, VkExtent2D ext) {
+bool VulkanEngine::light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescriptorSet set, const void* pc, uint32_t pc_size, VkExtent2D ext) {
     g.ran = false;
     if (g.frame_mode == 0 || g.mode != g.frame_mode || !g.trace || !g.list) return false;
     const bool quarter = g.mode == 2;
@@ -259,7 +260,10 @@ bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescript
         case 0:
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,g.tiles);
             vkCmdDispatch(cmd,(tx+7)/8,(ty+7)/8,1);
-            barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_WRITE_BIT,
+            // Include the fixed dispatch dimensions and the zero row
+            // counts from the transfer even when every tile was empty.
+            barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
                     VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_INDIRECT_COMMAND_READ_BIT);
             break;
@@ -274,6 +278,7 @@ bool light_vis_dispatch(VkCommandBuffer cmd, VkPipelineLayout layout, VkDescript
             vkCmdDispatchIndirect(cmd,g.list,4*sizeof(uint32_t));
             break;
         }
+        if (prof_detail_) prof_mark(cmd, pass.name);
     });
     barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);      // (write: the lighting pass stores into the reuse buffer the pick wrote)

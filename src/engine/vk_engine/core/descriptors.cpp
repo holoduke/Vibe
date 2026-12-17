@@ -545,7 +545,7 @@ void VulkanEngine::init_descriptors() {
         x.binding = 66;
         x.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         x.descriptorCount = 1;
-        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        x.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;  // weather_shelter_dispatch publishes to fragment readers
         all_bindings.push_back(x);
     }
     // Binding 67 (ground_sun.cpp; shaders/ground_sun_cache.glsl): the ground's cached sun visibility -
@@ -1614,8 +1614,9 @@ void VulkanEngine::update_scene_ubo() {
         // (+ 64: the skin blur runs this frame - deferred_lighting.frag "THE SKIN'S HIGHLIGHT", skin_blur.cpp)
         data.people_info = glm::vec4(float(n) + (skin_blur_split_on() && skin_blur_wanted() ? 64.0f : 0.0f), flat ? 1.0f : 0.0f, 0.0f, 0.0f);
         people_caps_fill(data);      // (z, w: people's capsules for the light - people/people_caps.cpp)
-        data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     }
+    prepare_tree_shadows(data);
+    data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     // (the level's ground shapes are no longer in this block: ground_shapes.cpp, scene binding 78)
     // Hand flashlight.
     flash_vp_ = glm::mat4(0.0f);

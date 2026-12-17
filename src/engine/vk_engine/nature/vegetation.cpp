@@ -377,6 +377,7 @@ void VulkanEngine::init_vegetation_pipelines() {
     cci.layout = veg_cull_layout_;
     vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_cull_pipeline_),
              "veg cull pipeline");
+    init_tree_shadows();
 
     if (!std::getenv("VIBE_VEG_NO_GROUPS")) {  // Use direct, per-instance vegetation culling.
         veg_groups_async_ = compute_queue_distinct_ && std::getenv("VIBE_VEG_ASYNC");  // Schedule group culling on a separate compute family when available.
@@ -557,8 +558,8 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
-    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; } pc{};
-    static_assert(offsetof(decltype(pc), groups) == 224);
+    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; } pc{};
+    static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 && sizeof(pc) <= 240);
     const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
     if (veg_groups_ready_) pc.groups = group_slot.address + kVegDispatchOffset;
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
@@ -569,11 +570,12 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     for (int i = 0; i < 6; ++i) pc.planes[i] = fv.frustum.planes[i];
     // Detail is chosen for the OUTPUT resolution (the upscaler reconstructs
     // to it), not the internal render resolution.
-    const float ppr = float(swapchain_extent_.height) / (2.0f * std::tan(glm::radians(80.0f) * 0.5f));
+    const float ppr = veglod::pixels_per_radian(float(swapchain_extent_.height));
     pc.cam = glm::vec4(fv.eye_pos, ppr);
     const uint32_t regular = veg_cluster_count_ ? veg_cluster_first_ : veg_count_;     // (clustered rocks: cull_clusters)
     pc.params = glm::vec4(float(regular), std::min(object_far_, rt_.tree_draw_distance), std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale(),
                           occl_mode_);
+    pc.tree_pixels = veglod::tree_pixels(float(swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
     pc.prev_vp = veg_cull_prev_vp_;
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // VIBE_LOG_VEGLOD=1: once a second, what the cull shader decides - counted here with the same
@@ -597,22 +599,29 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                 uint8_t code = 0xFF;
                 if (v.pos_scale.w > 0.0f && a < veg_arch_.size() && veg_arch_[a].species <= 2) {
                     const float ysq = v.rot_arch_phase.w > 0.0f ? v.rot_arch_phase.w : 1.0f;
-                    const glm::vec3 c = glm::vec3(v.pos_scale) + glm::vec3(0.0f, veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq, 0.0f);
-                    const float r = veg_arch_[a].radius * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
+                    glm::vec3 c = glm::vec3(v.pos_scale) + glm::vec3(0.0f, veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq, 0.0f);
+                    float r = veg_arch_[a].radius * v.pos_scale.w * std::max(ysq, 1.0f) + 0.6f;
                     const float d = glm::distance(c, fv.eye_pos);
+                    const bool tree = veg_arch_[a].species < 2 && veg_has_imp_[a] != 0;
+                    if (tree) {
+                        const float g = 1.0f + 0.35f * veglod::smoothstep(1500.0f, 3200.0f, d);
+                        c.y += veg_arch_[a].height * 0.5f * v.pos_scale.w * ysq * (g - 1.0f);
+                        r = (r - 0.6f) * g + 0.6f;
+                    }
                     bool in = d <= far_m + r;
                     for (int p = 0; p < 6 && in; ++p) in = glm::dot(glm::vec3(pc.planes[p]), c) + pc.planes[p].w >= -r;
                     if (in) {
                         const float px0 = r / std::max(d, 0.1f) * scale;
                         const float keep = veglod::keep_number(v.rot_arch_phase.z, v.pos_scale.x, v.pos_scale.z);
-                        float pres = std::min(veglod::presence_size(keep, px0), veglod::presence_far(keep, d, far_m));
+                        float pres = tree ? veglod::tree_presence(keep, r / std::max(d, 0.1f) * pc.tree_pixels, d, far_m)
+                                          : std::min(veglod::presence_size(keep, px0), veglod::presence_far(keep, d, far_m));
                         pres = std::min(pres, veglod::presence_reach(veglod::decode_reach(v.rot_arch_phase.y), std::max(d, pc.lod2.w)));
                         if (veglod::hook_no_fade()) pres = (px0 < 0.9f + 0.7f * keep || keep < veglod::smoothstep(0.8f * far_m, far_m, d)) ? 0.0f : 1.0f;
                         if (veglod::hide_steps(pres) < 32) {
                             const float px = px0 * veglod::inst_dither(v.rot_arch_phase.z);
                             const float full = float(veg_cmd_template_[a * kVegDrawLods].indexCount) / 3.0f;
                             const int lvl = veglod::detail_bucket(veglod::tree_detail(px, veg_arch_[a].species == 2, veg_tri_budget(), full));
-                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0);
+                            const veglod::CardBlend b = veglod::card_blend(px, pc.hiz.w, veg_has_imp_[a] != 0, tree);
                             code = uint8_t(b.card && !b.mesh ? veglod::kCardLevel : lvl);
                             ++n_lvl[code];
                             if (b.card && b.mesh) ++n_blend;
@@ -699,7 +708,7 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     // level: a stride of kVegDrawLods picks one level of every archetype.)
     {
         const uint32_t n_arch = uint32_t(veg_cmd_template_.size()) / uint32_t(kVegDrawLods);
-        const bool by_level = !std::getenv("VIBE_VEG_NO_ORDER");
+        static const bool by_level = !std::getenv("VIBE_VEG_NO_ORDER");
         static_assert(prims::kVegBuckets == kVegDrawLods);
         const bool count_levels = !depth_only && prims::active_kind() == prims::kVeg;
         if (by_level || depth_only) {
@@ -708,6 +717,7 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
             if (early) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                          depth_only ? veg_mesh_depth_pipeline_ : veg_mesh_gbuf_pipeline_);
             for (int l = 0; l < kVegDrawLods; ++l) {
+                if (prof_detail_ && l == kVegDrawLods - 1) prof_mark(cmd, depth_only ? "d_veg_mesh" : "w_veg_mesh");
                 if (veglod::hook_skip() & (depth_only ? 64u : l == kVegDrawLods - 1 ? 32u : 16u)) continue;
                 if (count_levels) prims::prim_switch(cmd, prims::kVeg, l);
                 if (l == kVegDrawLods - 1) {
@@ -719,6 +729,7 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
             }
+            if (prof_detail_) prof_mark(cmd, depth_only ? "d_veg_cards" : "w_veg_cards");
             if (early || (depth_only && veg_imp_depth_pipeline_)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
         } else {
             vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, 0, uint32_t(veg_cmd_template_.size()),
@@ -837,6 +848,7 @@ void VulkanEngine::build_veg_blas() {
 }
 
 void VulkanEngine::destroy_vegetation() {
+    destroy_tree_shadows();
     wv_shutdown();
     for (auto& B : veg_blas_) {
         if (B.as) g_rt.destroy_as(device_, B.as, nullptr);
@@ -877,10 +889,11 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
     static thread_local std::vector<std::pair<float, uint32_t>> cand;
     veg_rt_candidates_.collect(eye.x, eye.z, veg_count_, !veg_rt_valid_,
         [&](uint32_t i) -> const auto& { return veg_inst_cpu_[i].pos_scale; }, cand);
+    tree_rt_rim_ = 0.0f;
     if (veg_blas_.empty()) return;
     // THE RIM OF THE SET (2026-12-03). The set is picked again every 12 m the camera moves: a tree
     // crossing its rim got or lost its whole shadow in one frame. The rim is where the set ends -
-    // 650 m, or the furthest tree kept when there are more than `cap`. Over the last 18 % toward it
+    // the search radius, or the furthest tree kept when there are more than `cap`. Over the last 18 % toward it
     // a tree's shape in the ray scene shrinks to nothing (rt.cpp reads the 6 bits): its shadow
     // dwindles as the camera leaves instead of going at once.
     // Keep the ray budget fixed. Past the near field reserve it for trees
@@ -902,6 +915,7 @@ void VulkanEngine::collect_veg_rt_instances(glm::vec3 eye, uint32_t cap, const v
         for (const auto& c : cand) rim2 = std::max(rim2, c.first);
     }
     const float rim = std::sqrt(rim2);
+    if (!cand.empty()) tree_rt_rim_ = rim;
     // A LEVEL WITH A MEMORY: the shape a ray meets only changes once the tree's detail is 15 % past
     // the border (veg_lod.h detail_bucket_hyst) - picking again at a border flipped it both ways.
     // Encode the RT shape level in the top 2 bits. It follows the LOD the

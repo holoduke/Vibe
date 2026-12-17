@@ -185,7 +185,7 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     mb.srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     mb.dstAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
     VkDependencyInfo di{};
@@ -198,11 +198,12 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
                   glm::ivec4(refresh.origin, refresh.shift) };
     vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
     vkCmdDispatch(cmd, kShelterTexels / 8, uint32_t(refresh.rows + 7) / 8, 1);
-    // (written before the ground's passes read it)
+    // Scene binding 66 is sampled only by fragments. Let the independent
+    // facial morph and vegetation compute passes run alongside this trace.
     mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
-    mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
     vkCmdPipelineBarrier2(cmd, &di);
     S.valid = true;
     static const bool lg = std::getenv("VIBE_LOG_WEATHER") != nullptr;

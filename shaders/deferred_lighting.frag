@@ -1,4 +1,6 @@
 #version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_nonuniform_qualifier : require
@@ -31,6 +33,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 0, binding = 23) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "tree_shadow.glsl"
 #include "road_sheen.glsl"      // what asphalt mirrors: the ground's road and a mesh's asphalt (material 16) alike
 float road_rough_to_gloss_d(float r) { return clamp((0.70 - r) / 0.45, 0.0, 1.0); }      // (road_mesh.glsl road_gloss_to_rough, back)
 #include "sun_horizon.glsl"
@@ -430,6 +433,10 @@ layout(set = 0, binding = 33, rgba16f) uniform readonly image2D u_lv_a0;
 layout(set = 0, binding = 34, rgba16f) uniform readonly image2D u_lv_b0;
 layout(set = 0, binding = 35, rgba16f) uniform readonly image2D u_lv_a1;
 layout(set = 0, binding = 36, rgba16f) uniform readonly image2D u_lv_b1;
+// Full-size geometry saved by the quarter-rate join. The previous
+// key and previous irradiance belong to the same pixel and frame.
+layout(set = 0, binding = 39, rgba16f) uniform readonly image2D u_lv_k0;
+layout(set = 0, binding = 40, rgba16f) uniform readonly image2D u_lv_k1;
 bool lv_fetch(ivec2 px, out vec4 a, out vec4 b) {
     a = vec4(-1.0); b = vec4(0.0);
     if ((scene.lp_flags.x & kLvOn) == 0) return false;
@@ -927,6 +934,7 @@ void dl_main(ivec2 frag, float z_buf) {
         // (Was applied to EVERY material with its 0.5 placeholder -> all
         // non-terrain surfaces got only half the sunlight.)
         // Floor at 0.3: a hard 0 left black single-pixel specks in the grass.
+        if (shadow_on) shadow = max(shadow, terrain_tree_shadow(world_pos));
         shadow = 1.0 - (1.0 - shadow) * mix(0.3, 1.0, clamp(relief_vis, 0.0, 1.0));
         // Small-object shadows (flowers, ferns, clutter rocks): dedicated
         // depth map of ONLY those casters around the camera (light-VP in
@@ -1222,10 +1230,11 @@ void dl_main(ivec2 frag, float z_buf) {
         bool obj_moves = false;
         vec2 obj_puv = vec2(0.0);
         vec2 mvec0 = texelFetch(u_motion, frag, 0).rg;
+        vec4 gi_clip = pc.prev_vp * vec4(world_pos, 1.0);
         {
             if (mvec0 != vec2(0.0)) {
                 vec2 muv = gl_FragCoord.xy / scene.viewport.xy - mvec0 - scene.restir_params.zw;
-                vec4 wclip = pc.prev_vp * vec4(world_pos, 1.0);
+                vec4 wclip = gi_clip;
                 vec2 wuv = wclip.w > 1e-3 ? (wclip.xy / wclip.w) * 0.5 + 0.5 : vec2(-9.0);
                 if (length((muv - wuv) * scene.viewport.xy) > 1.5) { obj_moves = true; obj_puv = muv; }
             }
@@ -1484,7 +1493,7 @@ void dl_main(ivec2 frag, float z_buf) {
             // ghost light "shining through" walls from stale interior
             // history). 0.75 px dead-zone absorbs the TAA jitter.
             float mv = 1.0;
-            vec4 pclip = pc.prev_vp * vec4(world_pos, 1.0);
+            vec4 pclip = gi_clip;
             if (pclip.w > 1e-3 || obj_moves) {
                 // (what moves on its own: where its motion vector says it was - obj_moves, above)
                 vec2 puv = obj_moves ? obj_puv : (pclip.xy / pclip.w) * 0.5 + 0.5;
@@ -1542,6 +1551,16 @@ void dl_main(ivec2 frag, float z_buf) {
                     vec3  acc = vec3(0.0);
                     float wsum = 0.0;
                     float Mc = 0.0;
+                    // During camera motion the current depth at the old
+                    // screen position often belongs to a different object.
+                    // Compare against the actual previous geometry where
+                    // available. People and independent motion keep their
+                    // object-motion path. The current key may be a dummy.
+                    bool keyed = lv_got && !obj_moves && !person && pclip.w > 1e-3 &&
+                                 (scene.lp_flags.x & kLvQuarter) != 0 &&
+                                 dot(shift_px, shift_px) > 0.75 * 0.75 &&
+                                 imageSize(u_lv_k0) == vmax + 1 && imageSize(u_lv_k1) == vmax + 1;
+                    bool centre_ok = !keyed;
                     for (int ti = 0; ti < 13; ++ti) {
                         ivec2 off = ivec2(round(kTapF[ti] * blur_stride));
                         ivec2 tp = clamp(ppx + off, ivec2(0), vmax);
@@ -1551,21 +1570,41 @@ void dl_main(ivec2 frag, float z_buf) {
                         // not enter the EMA (NaN survives comparisons).
                         if (any(isnan(hv.rgb)) || any(isinf(hv.rgb)) ||
                             !(hv.a >= 0.0 && hv.a <= 1600.0) ||
-                            any(greaterThan(hv.rgb, vec3(64.0)))) continue;
-                        vec2 tuv = (vec2(tp) + 0.5) / scene.viewport.xy;
-                        float tap_depth = texelFetch(u_depth, tp, 0).r;
-                        vec3 tn = octa_decode(texelFetch(u_gbuffer1, tp, 0).rg);
-                        // Edge stops: depth + normal similarity prevent the
-                        // wide kernel from bleeding GI across geometry.
-                        // Relative LINEAR-distance stop (raw D32 depth is so
-                        // compressed past a few metres that 800*|dz| ~ 0).
-                        vec4  tw4 = pc.inv_vp * vec4(tuv * 2.0 - 1.0, tap_depth, 1.0);
-                        float tdist = distance(tw4.xyz / tw4.w, scene.camera_pos.xyz);
-                        float wz = exp(-abs(tdist - cam_dist) / (0.02 * cam_dist + 0.05));
-                        float wn = pow(max(dot(tn, N), 0.0), 16.0);
-                        // Spatial falloff so far taps contribute less.
-                        float wd = exp(-dot(kTapF[ti], kTapF[ti]) * 0.12);
-                        float w_t = (ti == 0 ? 1.0 : wd) * wz * wn;
+                            any(greaterThan(hv.rgb, vec3(64.0)))) {
+                            if (keyed && ti == 0) break;
+                            continue;
+                        }
+                        float wz;
+                        vec3 tn;
+                        if (keyed) {
+                            vec4 key = (scene.lp_flags.x & kLvSet1) != 0 ?
+                                       imageLoad(u_lv_k0, tp) : imageLoad(u_lv_k1, tp);
+                            int frame = scene.rt_flags.w;
+                            bool stamped = key.x > 0.0 && lv_stamp_frame(key.y) == ((frame - 1) & 63);
+                            if (!stamped) {
+                                if (ti == 0) break;
+                                continue;
+                            }
+                            tn = lv_unoct(key.zw);
+                            if (ti == 0) {
+                                centre_ok = lv_history_ok(key.x, pclip.w, lv_stamp_frame(key.y), frame,
+                                                          lv_stamp_age(key.y), leafy ? 1.0 : dot(tn, N), false);
+                                if (!centre_ok) break;
+                            }
+                            wz = exp(-abs(key.x - pclip.w) / (0.02 * pclip.w + 0.05));
+                        } else {
+                            vec2 tuv = (vec2(tp) + 0.5) / scene.viewport.xy;
+                            float tap_depth = texelFetch(u_depth, tp, 0).r;
+                            tn = octa_decode(texelFetch(u_gbuffer1, tp, 0).rg);
+                            vec4 tw4 = pc.inv_vp * vec4(tuv * 2.0 - 1.0, tap_depth, 1.0);
+                            float tdist = distance(tw4.xyz / tw4.w, scene.camera_pos.xyz);
+                            wz = exp(-abs(tdist - cam_dist) / (0.02 * cam_dist + 0.05));
+                        }
+                        float wn = max(dot(tn, N), 0.0);
+                        wn *= wn; wn *= wn; wn *= wn; wn *= wn;
+                        // exp(-0.12 * radius^2) for the four fixed rings.
+                        float wd = ti == 0 ? 1.0 : ti < 5 ? 0.88692044 : ti < 9 ? 0.78662786 : 0.61878339;
+                        float w_t = wd * wz * wn;
                         // Centre-tap floor (static camera only):
                         // normal-mapped surfaces can fail the tight wn
                         // test on ALL taps, zeroing wsum -> silent
@@ -1584,15 +1623,14 @@ void dl_main(ivec2 frag, float z_buf) {
                                              0.0, 1.0);
                         }
                     }
-                    if (wsum > 1e-3) {
+                    if (centre_ok && wsum > 1e-3) {
                         prevRgb = acc / wsum;
                         prevM   = Mc;
                     }
-                    // Fast-history fetch (same reprojected pixel).
-                    float fp = parity0 ? imageLoad(u_gi_fast1, ppx).r
-                                       : imageLoad(u_gi_fast0, ppx).r;
-                    if (!(isnan(fp) || isinf(fp)) && fp < 64.0) {
-                        fast_prev = fp;
+                    // A rejected surface cannot seed the short history either.
+                    if (centre_ok) {
+                        float fp = parity0 ? imageLoad(u_gi_fast1, ppx).r : imageLoad(u_gi_fast0, ppx).r;
+                        if (fp >= 0.0 && fp < 64.0) fast_prev = fp;
                     }
                 }
             }

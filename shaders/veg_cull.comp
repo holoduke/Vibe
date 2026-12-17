@@ -7,6 +7,7 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #endif
 #include "depth_conv.glsl"
+#include "veg_tree_lod.glsl"
 // GPU-driven vegetation culling + LOD selection (vegetation.cpp).
 // One thread per instance:
 //   1. bounding-sphere frustum test;
@@ -48,6 +49,7 @@ layout(push_constant) uniform PC {
                      // .z bit 0: tint by level (VIBE_VEG_LOD_COLOURS); bit 1: no presence fades (VIBE_VEG_NO_FADE)
                      // .w the camera's height over the land, as the streamed woods count it (veg_stream.cpp)
     uvec2 groups;
+    float tree_pixels; // output projection for the last visible pixel of a tree
 } pc;
 
 // How many draw commands an archetype has: 9 index ranges of the mesh (veg_lod.h kDrawBuckets: the
@@ -101,8 +103,9 @@ void main() {
     float d = distance(c, pc.cam.xyz);
     // Far trees are drawn larger (veg.vert veg_far_grow - keep in step): each stands for the
     // ones the distance has thinned out round it (veg_stream.cpp).
-    if (ai.z > 0.5 && ai.w < 1.5) {
-        float g = 1.0 + 0.35 * smoothstep(1500.0, 3200.0, d);
+    bool tree = ai.z > 0.5 && ai.w < 1.5;
+    if (tree) {
+        float g = veg_tree_growth(d);
         c.y = I.pos_scale.y + ai.y * s * ysq * g;
         r = (r - 0.6) * g + 0.6;
     }
@@ -119,20 +122,21 @@ void main() {
     // end, the last pixel, and its REACH: a tree of the streamed woods carries the distance to
     // which it stands (in the fraction of its archetype number; engine/veg_lod.h tree_reach), so
     // the wood thins tree by tree instead of a cell's share of trees coming and going together.
-    float keep = fract(I.rot_arch_phase.z * 7.3891 + I.pos_scale.x * 0.37 + I.pos_scale.z * 0.61);
+    float keep = veg_keep_number(I.pos_scale, I.rot_arch_phase.z);
     float presence = 1.0;
     if ((uint(pc.lod2.z) & 2u) != 0u) {
         if (px < 0.9 + 0.7 * keep) return;
         if (keep < smoothstep(0.8 * pc.params.y, pc.params.y, d)) return;
     } else {
-        float thr = 0.9 + 0.7 * keep;
-        presence = clamp((px / thr - 1.0) / 0.3, 0.0, 1.0);
-        presence = min(presence, clamp((keep + 0.12 - 1.12 * smoothstep(0.8 * pc.params.y, pc.params.y, d)) / 0.12, 0.0, 1.0));
-        float rf = I.rot_arch_phase.y - floor(I.rot_arch_phase.y + 0.5);
-        if (rf >= 0.01) {
-            float reach = clamp((rf - 0.02) / 0.43, 0.0, 1.0) * 4096.0;
-            presence = min(presence, 1.0 - smoothstep(reach * 0.86, reach, max(d, pc.lod2.w)));
+        if (tree) {
+            float out_px = r / max(d, 0.1) * pc.tree_pixels;
+            presence = veg_tree_presence(keep, out_px, d, pc.params.y);
+        } else {
+            float thr = 0.9 + 0.7 * keep;
+            presence = clamp((px / thr - 1.0) / 0.3, 0.0, 1.0);
+            presence = min(presence, clamp((keep + 0.12 - 1.12 * smoothstep(0.8 * pc.params.y, pc.params.y, d)) / 0.12, 0.0, 1.0));
         }
+        presence = min(presence, veg_reach_presence(I.rot_arch_phase.y, max(d, pc.lod2.w)));
         g_hide = clamp(floor((1.0 - presence) * 32.0), 0.0, 32.0);
         if (g_hide > 31.5) return;
     }
@@ -175,13 +179,13 @@ void main() {
         // elements in and out around it, so nothing pops. The bucket only
         // decides how much of the (priority-ordered) mesh is submitted -
         // bucket k holds the elements with priority <= kDetail[k].
-        // Full detail from 60 px of bounding radius for trees, 25 px for the
+        // Full detail from 55 px of bounding radius for trees, 25 px for the
         // (much smaller) bushes.
         // (exponent 1.4: half the size on screen draws 38 % of the tree, a quarter 14 %. The
         // leaves that stay are drawn larger - veg.vert - so the crown keeps its cover. Measured
         // 2026-11-23: with 0.8 a tree line 300 m off was drawn with ~20 triangles per pixel and
         // cost 7 ms; with a third of them the picture is the same. docs/ARCHITECTURE.md.)
-        float detail = clamp(pow(px / (ai.w > 1.5 ? 25.0 : 60.0), 1.4), 0.03, 1.0);
+        float detail = clamp(pow(px / (ai.w > 1.5 ? 25.0 : 55.0), 1.4), 0.03, 1.0);
         // TRIANGLE BUDGET (2026-12-01, the reference game's rule that triangles follow the size on the
         // screen): no more of the tree than lod2.x triangles per pixel of its disc. Its whole mesh's
         // triangles are its level-0 command's index count / 3. (vegetation.cpp veg_rt_levels: the same.)
@@ -216,11 +220,18 @@ void main() {
             //  spawn view: 45 % cost 15 % more tree triangles than 30 %, both mesh and card being drawn.)
             float band_lo = (uint(pc.lod2.z) & 2u) != 0u ? 0.7 : 0.6;      // (VIBE_VEG_NO_FADE: the old band)
             float f = clamp((px - kImp * band_lo) / (kImp * (1.0 - band_lo)), 0.0, 1.0);
-            // Zero in the packed fraction means an unblended draw. Test the
-            // stored value so rounding cannot briefly draw both levels whole.
-            float fd = pack_fd(detail, f);
-            emit(a, kCard, i, fd);
-            if (fract(fd) > 0.0) emit(a, lod, i | 0x80000000u, fd);
+            // A card and its mesh disagree along the edges. At mid-blend
+            // keep up to ten extra percent of each silhouette. Depth picks
+            // the front surface on shared pixels. Neither draw lasts longer.
+            float overlap = 0.0;
+            if (tree && (uint(pc.lod2.z) & 2u) == 0u) {
+                f = smoothstep(0.0, 1.0, f);
+                overlap = 0.4 * f * (1.0 - f);
+            }
+            float mesh_fd = pack_fd(detail, f + overlap);
+            emit(a, kCard, i, pack_fd(detail, f - overlap));
+            // A stored zero means an unblended draw, including after rounding.
+            if (fract(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
             return;
         }
         emit(a, lod, i, pack_fd(detail, 0.0));

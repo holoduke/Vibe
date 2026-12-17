@@ -155,29 +155,25 @@ void main() {
     }
     rest.xyz *= kBodyScale;
     if (fm < 0) rest_prev = rest;
-    vec3 p = vec3(0.0), n = vec3(0.0);
+    // Current and previous poses share influences, including zero weights.
+    const bool has_prev = pc.grass_params.z > 0.5;
+    const int pbase = int(pc.grass_params.z - 0.5);
+    vec3 p = vec3(0.0), n = vec3(0.0), p_prev = vec3(0.0);
     for (int k = 0; k < 4; ++k) {
-
         const float w = weight[k];
         if (w <= 0.0) continue;
-        const int r = base + int(bone[k] + 0.5) * 3;
+        const int offset = int(bone[k] + 0.5) * 3;
+        const int r = base + offset;
         const vec4 r0 = bone_rows[r], r1 = bone_rows[r + 1], r2 = bone_rows[r + 2];
         p += vec3(dot(r0, rest), dot(r1, rest), dot(r2, rest)) * w;
         n += vec3(dot(r0.xyz, rest_n), dot(r1.xyz, rest_n), dot(r2.xyz, rest_n)) * w;
-    }
-    n = normalize(n);
-    // The same vertex in last frame's pose: a moving arm has motion of its own, not only the body's.
-    vec3 p_prev = p;
-    if (pc.grass_params.z > 0.5) {
-        const int pbase = int(pc.grass_params.z - 0.5);
-        p_prev = vec3(0.0);
-        for (int k = 0; k < 4; ++k) {
-            const float w = weight[k];
-            if (w <= 0.0) continue;
-            const int r = pbase + int(bone[k] + 0.5) * 3;
-            p_prev += vec3(dot(bone_rows[r], rest_prev), dot(bone_rows[r + 1], rest_prev), dot(bone_rows[r + 2], rest_prev)) * w;
+        if (has_prev) {
+            const int pr = pbase + offset;
+            p_prev += vec3(dot(bone_rows[pr], rest_prev), dot(bone_rows[pr + 1], rest_prev), dot(bone_rows[pr + 2], rest_prev)) * w;
         }
     }
+    n = normalize(n);
+    if (!has_prev) p_prev = p;
 
     gl_Position = pc.mvp * vec4(p, 1.0);
     const vec4 wp = pc.model * vec4(p, 1.0);
