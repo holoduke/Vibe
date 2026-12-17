@@ -352,6 +352,31 @@ TEST_CASE("three crews leave room behind a blocked approach and fill the curb in
     CHECK(completed==3);
 }
 
+TEST_CASE("calls reported nearest first fill the curb from the far end", "[medic]") {
+    npc::VehicleSpace space;
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.set_space(&space);
+    m.populate();
+    for (float x : {202.4f,205.f,207.6f})
+        REQUIRE(m.report({x,0,-4},npc::Medic::CaseKind::Dead)>0);
+    std::vector<npc::Medic::Unit> units;
+    float stops[3]{};
+    for (int i=0; i<650; ++i) {
+        m.update(.1f);
+        m.units(units);
+        for (size_t j=0; j<3; ++j)
+            if (units[j].crew[0].shown && !stops[j]) stops[j]=units[j].pos.x;
+        if (stops[0] && stops[1] && stops[2]) break;
+    }
+    REQUIRE(stops[0]>180.f);
+    CHECK(stops[1]-stops[0]>=7.49f);
+    CHECK(stops[2]-stops[1]>=7.49f);
+    CHECK(std::abs(stops[1]-205.f)<5.f);
+}
+
 TEST_CASE("a blocked turn inside the last thirty metres can still request a detour", "[medic]") {
     npc::VehicleSpace space;
     npc::Manoeuvre planner;

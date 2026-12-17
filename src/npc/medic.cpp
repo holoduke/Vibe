@@ -233,18 +233,39 @@ struct Medic::Impl {
         glm::vec3 stop = e;
         float best = 1e9f;
         const glm::vec3 along(f.x, 0.f, f.y), curb(rt.x, 0.f, rt.y);
+        // Centre a short row of bays on simultaneous nearby reports. The
+        // first unit pulls through to the far bay even when the calls came
+        // in from the near end first. Do not shift a lone call.
+        glm::vec3 centre(0.f);
+        int group = 0;
+        for (const Case& c : cases) {
+            if (!c.open || c.amb >= 0 || glm::distance(c.pos,target) > 9.f) continue;
+            centre += c.pos;
+            ++group;
+        }
+        float lead = 0.f;
+        if (group > 1)
+            lead = std::clamp(glm::dot(centre/float(group)-target,along) + 4.f*(group-1),0.f,11.f);
+        const auto aim = target + along*lead;
         for (float d : {4.f, 0.f, 8.f, -4.f, 12.f, -8.f, 16.f, -12.f, 20.f, -16.f, 24.f, -20.f, -24.f}) {
             for (float shift : {2.4f, 1.8f, 1.2f, .6f, 0.f}) {
                 const glm::vec3 c = e + along*d + curb*shift;
-                const float score = glm::distance(xz(target), xz(c)) + (2.4f-shift)*2.8f + (d < 0.f ? 1.f : 0.f);
+                float score = glm::distance(xz(aim), xz(c)) + (2.4f-shift)*2.8f + (d < 0.f ? 1.f : 0.f);
                 if (score >= best || !fits(c) || !fits(c + along*2.f) || !fits(c - along*2.f)) continue;
-                bool clash = false;
+                bool clash = false, pass = false;
                 for (const Amb& B : amb) {
                     if (&B == &A || B.drv.p.empty()) continue;
                     const bool there = B.phase == Phase::Out || B.phase == Phase::CrewOut || B.phase == Phase::Work || B.phase == Phase::CrewBack || B.phase == Phase::Stow;
-                    if (there && !B.on_foot && glm::distance(xz(B.drv.p.back()), xz(c)) < 7.5f) { clash = true; occupied = true; break; }
+                    if (!there || B.on_foot) continue;
+                    const auto delta = c-B.drv.p.back();
+                    if (glm::length(xz(delta)) < 7.5f) { clash = true; occupied = true; break; }
+                    // Prefer a bay behind the other crew. Passing it is
+                    // still an option at a dead end or a full curb.
+                    if (glm::dot(B.curb_normal,rt) > .85f && glm::dot(delta,along) > 0.f &&
+                        glm::distance(target,B.drv.p.back()) < 16.f) pass = true;
                 }
-                if (!clash) { best = score; stop = c; }
+                if (pass) score += 12.f;
+                if (!clash && score < best) { best = score; stop = c; }
             }
         }
         if (best == 1e9f) return false;
