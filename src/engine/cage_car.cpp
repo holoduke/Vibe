@@ -1,6 +1,6 @@
 // THE CAGE-DRIVEN CAR (cage_car.h).
 #include "engine/cage_car.h"
-#include "engine/car_response.h"
+#include "engine/car_steering.h"
 #include "engine/car_edge_sweep.h"
 #include "engine/car_tyre_contact.h"
 
@@ -136,6 +136,8 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     for (int w=0;w<4;++w) { fit_[w]={}; corner_[w]={}; hub_[w]={}; scale_[w]=1; }
     skin_={};
     P_ = p;
+    rack_={};
+    right_=steer_=0;
     panels_={};
     if (p.panel_dynamics) panels_.init(p.nodes,p.d.mass,p.d.structure);
     {
@@ -342,10 +344,24 @@ void Car::init(const Params& p, const glm::mat4& pose) {
     good_ = pose;
 }
 
-void Car::input(float forward, float right, float brake, float handbrake, float pedal) {
-    if (std::abs(forward - fwd_) > 0.01f || std::abs(right - right_) > 0.01f || (brake > 0.01f && std::abs(brake - brake_) > 0.01f)) wake();
+void Car::input(float forward, float right, float brake, float handbrake, float pedal,
+                const car_response::SteeringInput* driver) {
+    if (driver) {
+        if (!rack_.active) {
+            rack_.position=right_;
+            rack_.duration=0;
+        }
+        if (driver->value!=rack_.axis.value || right!=rack_.bias || !rack_.active) wake();
+        rack_.active=true;
+        rack_.axis=*driver;
+        rack_.bias=right;
+    } else {
+        if (std::abs(right-right_)>.01f || rack_.active) wake();
+        rack_.active=false;
+        right_=std::clamp(right,-1.f,1.f);
+    }
+    if (std::abs(forward - fwd_) > 0.01f || (brake > 0.01f && std::abs(brake - brake_) > 0.01f)) wake();
     fwd_ = std::clamp(forward, -1.0f, 1.0f);
-    right_ = std::clamp(right, -1.0f, 1.0f);
     brake_ = std::clamp(brake, 0.0f, 1.0f);
     hand_ = std::clamp(handbrake, 0.0f, 1.0f);
     pedal_ = std::clamp(pedal < 0.0f ? std::max(forward, 0.0f) : pedal, 0.0f, 1.0f);
@@ -1601,6 +1617,17 @@ void Car::prepare_step(float dt, World& world, StepStart& start) {
     }
     const glm::vec3 up = R_[1];
     const auto& d = P_.d;
+    if (rack_.active) {
+        // All steps, including coupled cars and a replay of a disputed contact,
+        // use the current chassis velocity. Sampling input alone consumes no time.
+        if (rack_.peak<0) rack_.peak=brush() ? brush_peak_angle(d):0.f;
+        const auto lock=car_response::steering_lock(d,rack_.axis,rack_.duration,dt,
+            -glm::dot(v_cm_,R_[2]),glm::dot(v_cm_,R_[0]),rack_.peak);
+        const auto turn=car_response::rack_motion(rack_.position,rack_.axis.value*key_lock(lock),
+                                                  lock.speed,lock.slip,dt);
+        rack_.position=turn.end;
+        right_=std::clamp(turn.mean+rack_.bias,-1.f,1.f);
+    }
     // the ground under each wheel, once a step: a plane (held relative to the origin)
     for (int wi = 0; wi < 4; ++wi) {
         const glm::vec3 a = mount_of(wi);
@@ -1898,6 +1925,7 @@ void Car::finish_step(float dt, const StepStart& start) {
     frame();
     if (bent_) update_hardpoints();
     // the wheels as drawn
+    if (rack_.active) steer_=-std::clamp(rack_.position+rack_.bias,-1.f,1.f)*P_.d.max_steer;
     const glm::vec3 up2 = R_[1];
     for (int wi = 0; wi < 4; ++wi) {
         const glm::vec3 a = mount_of(wi);

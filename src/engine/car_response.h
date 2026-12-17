@@ -5,6 +5,11 @@
 
 namespace vibe::car_response {
 
+struct SteeringInput {
+    float value;
+    bool analog;
+};
+
 // Remove stick drift without a step at the edge of the dead zone.
 inline float stick(float x) {
     const float t=std::clamp((std::abs(x)-.05f)/.95f,0.f,1.f);

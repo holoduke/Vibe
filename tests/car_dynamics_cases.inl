@@ -3,6 +3,7 @@
 #include "engine/net/debris_rest.h"
 #include "engine/car_steering.h"
 #include "game/pad_map.h"
+#include <array>
 
 namespace {
 car_response::SteeringInput controller_input(float x,float dead=.16f,float keys=0) {
@@ -85,9 +86,10 @@ TEST_CASE("Steering integrates centre crossings and time at the target", "[steer
 
 TEST_CASE("A controller lane change and slalom settle on all three input clocks", "[steering]") {
     const auto model=build("saloon",1);
-    const auto& d=model.p.d;
-    const float peak=cage_car::brush_peak_angle(d);
-    struct Result { float shift=0,yaw=0,slip=0; };
+    struct Result {
+        float shift=0,yaw=0,slip=0;
+        std::array<float,360> angles{};
+    };
     auto drive=[&](int hz,float sign,bool slalom) {
         Scene road;
         cage_car::Car car;
@@ -95,20 +97,16 @@ TEST_CASE("A controller lane change and slalom settle on all three input clocks"
         for (int i=0;i<120;++i) car.step(kDt,road);
         car.start_motion({0,0,-100/3.6f},0);
         const float x0=car.pose()[3].x;
-        float duration=0,steer=0;
         Result run;
         for (int i=0;i<360;++i) {
             if (i%(120/hz)==0) {
                 const int change=slalom ? 48:60;
                 const int release=slalom ? 96:100;
                 const auto pad=controller_input(sign*(i<change ? .48f:i<release ? -.48f:0));
-                const auto local=glm::transpose(car.rotation())*car.velocity();
-                const auto k=car_response::steering_lock(d,pad,duration,1.f/hz,-local.z,local.x,peak);
-                const auto rack=car_response::rack_motion(steer,pad.value*cage_car::key_lock(k),k.speed,k.slip,1.f/hz);
-                steer=rack.end;
-                car.input(.15f,rack.mean,0,0,.15f);
+                car.input(.15f,0,0,0,.15f,&pad);
             }
             car.step(kDt,road);
+            run.angles[i]=car.steer();
             if (i==47) CHECK(sign*car.velocity().x>.5f);
             if (i==95) CHECK(sign*car.angular_velocity().y>.05f);
             run.yaw=std::max(run.yaw,std::abs(car.angular_velocity().y));
@@ -124,19 +122,90 @@ TEST_CASE("A controller lane change and slalom settle on all three input clocks"
         CHECK(run.yaw>.05f);
         CHECK(run.slip<4.f);
         CHECK(std::abs(car.angular_velocity().y)<.05f);
-        CHECK(steer==0);
+        CHECK(car.steer()==0);
         return run;
     };
     for (bool slalom:{false,true}) {
         const auto ref=drive(120,1,slalom);
-        for (int hz:{30,60,120}) {
+        const auto mirrored=drive(120,-1,slalom);
+        CHECK(ref.shift==Catch::Approx(-mirrored.shift).margin(.05));
+        for (int hz:{30,60}) {
             CAPTURE(hz,slalom);
-            const auto right=hz==120 ? ref:drive(hz,1,slalom),left=drive(hz,-1,slalom);
-            CHECK(right.shift==Catch::Approx(-left.shift).margin(.05));
-            CHECK(right.shift==Catch::Approx(ref.shift).margin(.15));
-            CHECK(right.yaw==Catch::Approx(ref.yaw).margin(.025));
+            for (float sign:{1.f,-1.f}) {
+                CAPTURE(sign);
+                const auto& expected=sign>0 ? ref:mirrored;
+                const auto run=drive(hz,sign,slalom);
+                CHECK(run.shift==Catch::Approx(expected.shift).margin(.0001));
+                CHECK(run.yaw==Catch::Approx(expected.yaw).margin(.0001));
+                CHECK(run.angles==expected.angles);
+            }
         }
     }
+}
+
+TEST_CASE("Keyboard steering advances on physics ticks and direct control takes over immediately", "[steering]") {
+    const auto model=build("saloon",1);
+    Scene road;
+    cage_car::Car held,repeated;
+    for (auto* car:{&held,&repeated}) {
+        car->init(model.p,glm::mat4(1));
+        for (int i=0;i<120;++i) car->step(kDt,road);
+        car->start_motion({0,0,-18.f},0);
+    }
+    for (int i=0;i<240;++i) {
+        const auto key=controller_input(0,.16f,i<180 ? 1.f:i<204 ? -1.f:0.f);
+        if (i==0 || i==180 || i==204) held.input(.1f,0,0,0,.1f,&key);
+        for (int sample=0;sample<2;++sample) repeated.input(.1f,0,0,0,.1f,&key);
+        held.step(kDt,road);
+        repeated.step(kDt,road);
+        REQUIRE(held.steer()==repeated.steer());
+        if (i==100) CHECK(held.steer()<-.1f);
+        if (i==203) CHECK(held.steer()>0.f);
+    }
+    CHECK(held.steer()==0);
+    CHECK(glm::distance(held.pose()[3],repeated.pose()[3])<.0001f);
+    const float lock=model.p.d.max_steer;
+    const auto centre=controller_input(0);
+    held.input(0,.08f,0,0,0,&centre);
+    held.step(kDt,road);
+    CHECK(held.steer()==Catch::Approx(-.08f*lock));
+    const auto left=controller_input(-1);
+    held.input(0,0,0,0,0,&left);
+    held.input(0,.45f,0,0,0);
+    for (int i=0;i<8;++i) {
+        held.step(kDt,road);
+        CHECK(held.steer()==Catch::Approx(-.45f*lock));
+    }
+    held.input(0,0,0,0,0,&left);
+    held.step(kDt,road);
+    held.init(model.p,glm::mat4(1));
+    held.step(kDt,road);
+    CHECK(held.steer()==0);
+}
+
+TEST_CASE("A sleeping pair wakes and follows the driver's rack when another car is simulated", "[steering]") {
+    const auto model=build("saloon",1);
+    Scene road;
+    cage_car::Car local,other;
+    local.init(model.p,glm::mat4(1));
+    other.init(model.p,glm::translate(glm::mat4(1),glm::vec3(6,0,0)));
+    const auto centre=controller_input(0);
+    local.input(0,0,0,0,0,&centre);
+    for (int i=0;i<480 && !(local.asleep() && other.asleep());++i) {
+        local.step(kDt,road);
+        other.step(kDt,road);
+    }
+    REQUIRE(local.asleep());
+    REQUIRE(other.asleep());
+    const auto small=controller_input(.20f);
+    local.input(0,0,0,0,0,&small);
+    REQUIRE_FALSE(local.asleep());
+    local.step_pair(kDt,road,other,road);
+    CHECK(local.steer()==Catch::Approx(-small.value*model.p.d.max_steer));
+    CHECK(other.steer()==0);
+    local.input(0,0,0,0,0,&centre);
+    local.step_pair(kDt,road,other,road);
+    CHECK(local.steer()==0);
 }
 
 TEST_CASE("Wheel history and crushed panels survive ownership changes and old save files", "[drivex][authority]") {

@@ -12,7 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
-- 2026-12-17. [Driver steering](../src/engine/car_steering.h) uses the configured stick dead zone once and reserves the hold timer for keyboard input. The [steering rack](../src/engine/car_response.h) supplies the mean angle over the frame to the tyres and retains the final angle for the next update.
+- 2026-12-17. [Driver steering](../src/engine/car_steering.h) uses the configured stick dead zone once and reserves the hold timer for keyboard input. The [driven car](../src/engine/cage_car.cpp) updates its steering at 120 Hz using its current speed and slip, including during contact with other cars. The [rack](../src/engine/car_response.h) supplies the mean angle over each tick to the tyres and the final angle to the wheels and network.
 
 - 2026-12-17. [Vehicle dynamics and crash checks](vehicle_dynamics.md) covers the four independent suspensions, tyre condition, powertrain failures, deforming panels and roadside impacts. Network protocol 64 carries the resulting damage, wheel positions and bent roadside supports. Old vehicle saves start with fresh tyre and link state.
 

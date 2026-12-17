@@ -2683,9 +2683,14 @@ void PhysicsWorld::vehicle_remove() {
 
 bool PhysicsWorld::vehicle_exists() const { return vehicle_ && !vehicle_->body.IsInvalid(); }
 
-void PhysicsWorld::vehicle_input(float forward, float right, float brake, float handbrake, float dt, float pedal) {
+void PhysicsWorld::vehicle_input(float forward, float right, float brake, float handbrake, float dt, float pedal,
+                                 const car_response::SteeringInput* driver) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->cage->input(forward, right, brake, handbrake, pedal); if (vehicle_->trial) vehicle_->trial->local.input(forward, right, brake, handbrake, pedal); return; }
+    if (vehicle_->cage) {
+        vehicle_->cage->input(forward,right,brake,handbrake,pedal,driver);
+        if (vehicle_->trial) vehicle_->trial->local.input(forward,right,brake,handbrake,pedal,driver);
+        return;
+    }
     auto* c = static_cast<JPH::WheeledVehicleController*>(vehicle_->constraint->GetController());
     VehicleImpl& V = *vehicle_;
     JPH::VehicleTransmission& tr = c->GetTransmission();

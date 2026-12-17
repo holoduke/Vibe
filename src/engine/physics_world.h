@@ -22,6 +22,8 @@
 
 namespace vibe {
 
+namespace car_response { struct SteeringInput; }
+
 // Thin Jolt wrapper. Owns a PhysicsSystem ready for non-player rigid bodies
 // (dynamic crates, projectiles, ragdolls). The player movement is *not* run
 // through this — Quake-feel needs the custom kinematic code.
@@ -417,7 +419,10 @@ public:
     bool     vehicle_exists() const;
         // `pedal`: how far the DRIVER has the throttle down (0..1) - what the gearbox goes by; `forward` is what
     // reaches the engine (traction control may have taken some away). Under 0: the same as forward.
-    void     vehicle_input(float forward, float right, float brake, float handbrake, float dt = 1.0f / 60.0f, float pedal = -1.0f);
+    // On a cage car, driver supplies the axis for fixed-step steering and right adds the damage bias.
+    // A null driver gives direct control of the wheel angle to the caller.
+    void     vehicle_input(float forward, float right, float brake, float handbrake, float dt = 1.0f / 60.0f,
+                           float pedal = -1.0f, const car_response::SteeringInput* driver = nullptr);
     bool     vehicle_state(VehicleState& out) const;
     bool     vehicle_state_prev(VehicleState& out) const;      // before the last step (for drawing between two steps)
     void     vehicle_keep_prev();                             // (step() calls it)

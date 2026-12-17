@@ -4,11 +4,6 @@
 
 namespace vibe::car_response {
 
-struct SteeringInput {
-    float value;
-    bool analog;
-};
-
 // Window already applied the player's dead zone and response curve
 // to CarPad::steer. A consumed move axis stays consumed, even if the
 // controller is still held. Retain the old arbitration with a held key.

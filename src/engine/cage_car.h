@@ -18,6 +18,7 @@
 // under each wheel and what the body touches are asked once per step and held as planes over its
 // substeps.
 #include "engine/physics_world.h"
+#include "engine/car_response.h"
 #include "engine/tyre_brush.h"
 #include "engine/car_corner.h"
 #include "engine/car_suspension.h"
@@ -191,7 +192,9 @@ class Car {
 public:
     void init(const Params& p, const glm::mat4& pose);
     // forward -1..1 (under 0: backwards), right -1..1, brake 0..1, handbrake 0..1, pedal: what the driver asks (the gearbox's)
-    void input(float forward, float right, float brake, float handbrake, float pedal);
+    // With driver, copy the requested axis for the next ticks and use right as a steering bias.
+    void input(float forward, float right, float brake, float handbrake, float pedal,
+               const car_response::SteeringInput* driver=nullptr);
     void set_burnout(bool on) { burnout_ = on; }
     void set_surface(const float grip[4], const float drag[4], const PhysicsWorld::WheelFit* fit=nullptr);
     float rolling_scale(int w) const { return scale_[w]; }
@@ -426,6 +429,11 @@ private:
     bool  declutched_ = false;                              // the handbrake has the clutch out (substep)
     std::vector<OutlinePoint> outline_;                     // the round outline (outline(P_.nodes); empty: VIBE_OLD_OUTLINE)
     // the driver and the drivetrain
+    struct DriverRack {
+        car_response::SteeringInput axis{};
+        float position=0, duration=0, bias=0, peak=-1;
+        bool active=false;
+    } rack_;
     float fwd_ = 0.0f, right_ = 0.0f, brake_ = 0.0f, hand_ = 0.0f, pedal_ = 0.0f;
     bool  burnout_ = false;
     float steer_ = 0.0f, rpm_ = 800.0f, shift_t_ = -1.0f, over_t_ = 0.0f;      // (shift_t_: time since a change began, under 0 none)

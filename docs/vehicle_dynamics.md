@@ -8,7 +8,9 @@ Each [upright](../src/engine/car_suspension.h) follows two unequal control arms 
 
 The existing contact forces transfer load during braking and cornering. The brush tyre's yaw assistance fades under power as the driver countersteers a rear slide. Front drive retains more assistance. Lifting the throttle or steering back restores it.
 
-The [driver input mapping](../src/game/pad_map.h) applies the selected dead zone and response curve once. At the default 16% dead zone a 20% deflection now reaches the rack. The [steering limit](../src/engine/car_steering.h) uses stick position for an analogue controller and hold time for a key. A steady stick no longer tightens the line after half a second at constant speed and slip. The [rack](../src/engine/car_response.h) integrates the return to centre, travel in the other direction and any time spent at the target. Tyre force uses the mean steering command for that frame. The next frame starts at the final angle.
+The [driver input mapping](../src/game/pad_map.h) applies the selected dead zone and response curve once. At the default 16% dead zone a 20% deflection reaches the rack. The [steering limit](../src/engine/car_steering.h) uses stick position for an analogue controller and hold time for a key. A steady stick keeps the same target at constant speed and slip.
+
+Each driven car stores the latest steering request. At the start of every 120 Hz physics tick, the [solver](../src/engine/cage_car.cpp) measures the chassis velocity in the car's local axes and updates the limit. The peak slip angle for the front tyre is calculated once per car setup. The [rack](../src/engine/car_response.h) integrates the return to centre, travel in the other direction and any time spent at the target. The tyres use the mean command for that tick. The wheel transforms and vehicle state use the final angle. Direct steering commands from parking or race control cancel the driver's request. The rigid vehicle and legacy handling options retain their frame-based steering.
 
 [Wheel condition](../src/engine/wheel_history.h) follows the car through parking and ownership changes. Dissipated slip work heats and wears the tread. On paved surfaces the weather's wetness and rain approximate the water film. Speed, tread wear, pressure and load determine the loss of grip. The game has no per-puddle water depth measurement. A puncture or blowout lowers the rolling radius progressively.
 
@@ -38,7 +40,9 @@ The `[squeeze]` and `[offsetimpact]` checks cover rear lift and repeated impacts
 
 ## Measurements on 2026-12-17
 
-In a rightward lane change starting at 100 km/h, the saloon moved 3.065, 3.078 and 3.072 m sideways in three seconds at 30, 60 and 120 Hz input respectively. In the quicker slalom, using the mean steering angle reduced the difference in final position between 30 and 120 Hz from 30.4 to 11.6 cm. A separate run in the game with a scripted controller at 40 km/h confirmed that 16% stick travel left the wheel centred and 20% moved it in both directions.
+At 100 km/h the saloon moved 3.072 m sideways in a three-second rightward lane change at all three input rates (30, 60 and 120 Hz). The quicker slalom previously ended 11.6 cm apart at 30 and 120 Hz. Both manoeuvres now match within 0.1 mm at the finish, with identical steering angles on all 360 ticks. The same checks pass with steering reversed. The test changes input on ticks shared by all three rates. Real input can still arrive between samples.
+
+A separate in-game run with a scripted controller at 40 km/h confirmed that 16% stick travel left the wheel centred and 20% moved it in both directions. The jeep kept all four wheels in contact through steering and braking.
 
 The 100 km/h braking check used the saloon on the brush tyre and measured the distance to 0.35 m/s. Dry pavement took 42.18 m, a full water film 48.98 m, the same film with 75% wear 78.70 m and a drained circuit on dry pavement 79.45 m. These are simulation results for this tune.
 
