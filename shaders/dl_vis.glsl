@@ -215,6 +215,8 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         if ((scene.rt_flags.x & 2) != 0) n_block = 1;
         // A reprojected clear cone can skip the wide search only. The narrow
         // shadow test below still runs with the regular no-blocker range.
+        // For a point sun every disk sample is the same ray.
+        if (base_softness == 0.0) n_block = 1;
         if (reuse_clear) n_block = 0;
         // A single ranging ray at the rim of a nearby awning used to
         // alternate between a close hit and a 50 m fallback. Keep its
@@ -230,7 +232,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
             vec3 dir = normalize(L + jitter);
             float t;
             g_rq_leaf_solid = rq_leaf_mode() == 3 ? cam_dist>36. : rq_leaf_mode() >= 1;      // (only "is anything that way, how far")
-            bool blk = closest_hit_m(origin, dir, kBlockerTMax, shadow_mask, t);
+            bool blk = closest_hit_m(origin, dir, kBlockerTMax, shadow_mask, t, false);
             g_rq_leaf_solid = false;
             if (blk) {
                 sum_t += t;
@@ -285,6 +287,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
             N_s = N_s_eff;
             if (budget && cam_dist>70.) N_s=min(N_s,cam_dist>200. ? 1 : 2);
             if (canopy) N_s = canopy_shadows(N_s, range);
+            if (base_softness == 0.0) N_s = 1;
             int taken = 0;
             float blocked = 0.0;
             float pp_phi_s = rand(seed_stable + uvec3(1u, 99u, 0u)) * 6.28318530718;

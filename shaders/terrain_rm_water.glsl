@@ -555,6 +555,7 @@ float wt_stream_share(vec2 p, vec2 rdir, bool in_stream, vec2 mouth) {
 // ran in straight lines under the stone and out the other side. dframe moves that frame along the flow's
 // own lines round a cylinder: across by the stream function (lat (1 - a^2/r^2): the lines part round the
 // stone and close behind it), along by the potential (down (1 + a^2/r^2)), faded out from 2.5 to 5 radii.
+#include "water_piers.glsl"
 struct WtObs { vec2 dflow; vec2 slope; float foam; float hole; vec2 dframe; float collar; };
 WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // (wy: the water surface here)
     WtObs o;
@@ -563,7 +564,19 @@ WtObs wt_obstacles(vec2 p, vec2 fdir, float speed, float t, float wy) {      // 
     vec2 ac = vec2(-fdir.y, fdir.x);
     float U = max(speed, 0.15);
     float vis = smoothstep(0.2, 0.9, speed);
+    uvec2 candidates = water_pier_mask(p, U);
+    bool dense = all(equal(candidates, uvec2(0xffffffffu)));
     for (int i = 0; i < n; ++i) {
+        // Always accumulate in the original order, including across bit 31.
+        if (!dense) {
+            if (candidates.x != 0u) {
+                i = findLSB(candidates.x);
+                candidates.x &= candidates.x - 1u;
+            } else if (candidates.y != 0u) {
+                i = 32 + findLSB(candidates.y);
+                candidates.y &= candidates.y - 1u;
+            } else break;
+        }
         vec4 P = scene.river_piers[i];
         vec2 d = p - P.xy;
         float a = max(P.z, 0.2);

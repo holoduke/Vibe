@@ -4,16 +4,17 @@
 // The vegetation BLAS keeps its leaf cards in a NON-OPAQUE geometry (two
 // triangles per card, corners in a fixed order), so the card uv follows
 // from the triangle's parity and the barycentrics; the instance's SBT
-// record offset carries the atlas cell + 1 (0 = not a card instance).
+// record offset carries the atlas cell + kLeafRayTag.
 // Every other geometry is flagged opaque and never reaches the loop body.
 #ifndef VIBE_LEAF_RT_GLSL
 #define VIBE_LEAF_RT_GLSL
+#include "ray_tags.glsl"
 // All passes use the same triangle parity, atlas inset and coverage.
 // Deferred rays can additionally use the existing distant solid-card mode.
 vec4 leaf_card_sample(rayQueryEXT rq) {
-    uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
-    if (cell1 == 0u) return vec4(0.0, 0.0, 0.0, 1.0);
-    if (cell1 >= 100u) return vec4(0.0); // bare winter tree
+    uint tag = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
+    if (tag < kLeafRayTag) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (tag >= 100u) return vec4(0.0); // bare winter tree
 #ifdef VIBE_ADAPTIVE_LEAF_RAYS
     if (((scene.rt_flags.x >> 2) & 3) == 3 && adaptive_leaves() &&
         rayQueryGetIntersectionTEXT(rq, false) > 115.0) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -21,7 +22,7 @@ vec4 leaf_card_sample(rayQueryEXT rq) {
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
                                                                               : vec2(b.x, b.x + b.y);
-    uint cell = cell1 - 1u;
+    uint cell = tag - kLeafRayTag;
     vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
     uv = clamp(uv, 0.006, 0.994);
     return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), 1.5);

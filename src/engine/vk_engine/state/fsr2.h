@@ -20,6 +20,7 @@ struct VulkanEngine::Fsr2State {
     size_t scratch_size = 0;
     void* context = nullptr;   // FfxFsr2Context* (heap-allocated)
     bool  context_valid = false;
+    bool  attempted = false; // Retry failed creation on resize or backend change.
     bool  reset_history = true; // first frame after context create
     VkImage       output_image = VK_NULL_HANDLE;
     VmaAllocation output_alloc = nullptr;

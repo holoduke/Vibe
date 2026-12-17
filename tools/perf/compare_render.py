@@ -109,10 +109,31 @@ def compare_sequence(first, second, run):
     return maxima, indices
 
 
+WATER_AB = {"history": "VIBE_WATER_HISTORY", "piers": "VIBE_NO_PIER_GRID", "bounds": "VIBE_NO_REFLECTION_BOUNDS"}
+
+
+def water_comparison(name, run, candidate):
+    """Allow one named water control to change, preserving every other check."""
+    key = WATER_AB[name]
+    a, b = dict(run["overrides"]), dict(candidate["overrides"])
+    old, new = a.pop(key, None), b.pop(key, None)
+    if a != b:
+        raise ValueError(f"Overrides other than {key} changed")
+    if name == "history":
+        if old not in (None, "0") or new not in ("1", "2", "3"):
+            raise ValueError("Compare full-rate water to one history mode")
+        if run["sequence"] < 2 or run["stride"] != 1:
+            raise ValueError("History comparisons require consecutive frames")
+    elif {old, new} != {None, "1"}:
+        raise ValueError(f"Compare {key}=1 against an unset control")
+    return dict(control=key, before=old, after=new)
+
+
 def compare(args):
     run, before = load_run(args.before)
     candidate, after = load_run(args.after)
-    changed = [key for key in run if candidate[key] != run[key]]
+    water = water_comparison(args.water_ab, run, candidate) if args.water_ab else None
+    changed = [key for key in run if candidate[key] != run[key] and not (water and key == "overrides")]
     if changed:
         raise ValueError("Capture settings differ in " + ", ".join(changed))
     report = {}
@@ -121,6 +142,13 @@ def compare(args):
             base, old, a = read_scene(args.before, label, season, run, before[label][season])
             info, new, b = read_scene(args.after, label, season, run, after[label][season])
             name = f"{label}_{season}"
+            if args.water_ab == "history":
+                mode = water["after"]
+                log = b.with_suffix(".log").read_text(errors="replace")
+                marker = (f"[water] draw with history mode {mode} enabled" if run["motion"] == "hold"
+                          else f"[water] one-frame history mode {mode},")
+                if marker not in log:
+                    raise ValueError(f"{name} cannot confirm water history mode {mode}")
             if base != info:
                 raise ValueError(f"{name} used different render settings or GPUs {base} vs {info}")
             delta = {k: round(new.get(k, 0) - old.get(k, 0), 4) for k in sorted(old.keys() | new.keys())}
@@ -133,6 +161,8 @@ def compare(args):
             flags.extend(k for k, v in image.items() if v > getattr(args, k))
             report[name] = dict(capture=info, before_ms=old, after_ms=new, delta_ms=delta,
                                 image={k: round(v, 4) for k, v in image.items()}, worst_frame=indices, flags=flags)
+            if water:
+                report[name]["water_ab"] = water
     return report
 
 
@@ -140,6 +170,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument("--water-ab", choices=WATER_AB, help="Compare one isolated water option")
     parser.add_argument("--out", type=Path, help="Write full pass deltas and image measurements as JSON")
     limits = {"time_pct": (5, "GPU sum and p50 time increase, minimum 0.2 ms"),
               "p99_pct": (10, "p99 time increase, minimum 1 ms"),

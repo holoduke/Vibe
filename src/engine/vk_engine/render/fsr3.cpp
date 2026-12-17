@@ -354,19 +354,6 @@ void VulkanEngine::destroy_fsr3() {
 #endif
 }
 
-void VulkanEngine::recreate_fsr3_context() {
-#ifdef VIBE_HAVE_FSR3
-    // Only re-init if a context already exists. Without this guard, a
-    // swapchain recreate at startup (when load_settings applies a non-
-    // 1.0 render_scale) would force-init FSR3 even when the user has
-    // FSR2 selected — which is bad given the SDK's session-2 init
-    // currently AVs in our environment.
-    const bool was_valid = fsr3_->context_valid;
-    destroy_fsr3();
-    if (was_valid) init_fsr3();
-#endif
-}
-
 void VulkanEngine::dispatch_fsr3(VkCommandBuffer cmd) {
 #ifdef VIBE_HAVE_FSR3
     if (!fsr3_->context_valid || !fsr3_->output_image || !g_ffx_loaded) return;
@@ -531,7 +518,7 @@ void VulkanEngine::init_fsr3_swapchain() {
         if (device_) vkDeviceWaitIdle(device_);
         release_swapchain_views();
         swapchain_ = VK_NULL_HANDLE;
-        init_swapchain();
+        init_swapchain(/*preserve_targets=*/true);
         fsr3_->swapchain_fatal = true;
     };
     VkSwapchainKHR sdk_sc = swapchain_;   // in/out — SDK overwrites

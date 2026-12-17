@@ -24,6 +24,11 @@
 #include <vector>
 
 namespace vibe {
+namespace {
+using uint = std::uint32_t;
+#include "../../../../shaders/ray_tags.glsl"
+static_assert(kLeafRayTag > kBodyRayTag);
+} // namespace
 
 // Sentinel instanceCustomIndex for the merged-static-BLAS TLAS instance.
 // cube.frag's GI loop sees this and switches to per-primitive material
@@ -1142,7 +1147,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
         //  body_rt_[frame % kFrameOverlap]): its address alternates, and hashed as it is the references "changed" every
         //  frame - with one body near, the whole TLAS was BUILT every frame instead of refitted 29 in 30. A refit may
         //  point an instance at another structure; the slot counts as the same.)
-        ref_hash = ref_hash * 0x100000001B3ULL ^ (sbt_off == 1u ? 0xB0D1ULL : uint64_t(blas_ref));
+        ref_hash = ref_hash * 0x100000001B3ULL ^ (sbt_off == kBodyRayTag ? 0xB0D1ULL : uint64_t(blas_ref));
         tlas_dyn_mats_.push_back(glm::vec4(glm::vec3(color), full_emissive ? 1.0f : 0.0f));
         tlas_dyn_mats_.push_back(glm::vec4(emissive, 0.0f));
         tlas_dyn_mats_.push_back(tex_params);
@@ -1329,7 +1334,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
                 inst.accelerationStructureReference = veg_blas_[bq].addr;
                 // Branch-only geometry has no alpha candidates or atlas cell.
                 if (!winter && shape.card_start != 0xFFFFFFFFu)
-                    inst.instanceShaderBindingTableRecordOffset = uint32_t(shape.card_cell) + 1u;
+                    inst.instanceShaderBindingTableRecordOffset = uint32_t(shape.card_cell) + kLeafRayTag;
                 inst_out = inst;
                 vmats[3 * slot] = col;
                 vmats[3 * slot + 1] = glm::vec4(0.0f);
@@ -1634,7 +1639,7 @@ void VulkanEngine::rebuild_tlas(VkCommandBuffer cmd) {
 
     // The soldiers (their BLAS is in model space).
     for (const RtBodyInstance& b : body_rt_list_)
-        write_instance(b.model, b.prev_model, glm::vec4(0.23f, 0.26f, 0.17f, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, 1u);
+        write_instance(b.model, b.prev_model, glm::vec4(0.23f, 0.26f, 0.17f, 1.0f), glm::vec3(0.0f), false, b.blas, kNoTex, 0x3F, kBodyRayTag);
 
     if (as_check_enabled()) {      // VIBE_CHECK_TLAS=1: every reference must be a live structure's (helpers.cpp)
         static int reported = 0;

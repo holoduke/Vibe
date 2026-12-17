@@ -231,9 +231,43 @@ class CompareRenderTests(unittest.TestCase):
 
     def test_filter_and_sync_overrides_are_saved(self):
         flags = {"VIBE_SYNC_STRICT": "1", "VIBE_LAMP_DN": "0", "VIBE_REFL_DN": "0",
-                 "VIBE_LITE_TERRAIN": "1"}
+                 "VIBE_LITE_TERRAIN": "1", "VIBE_WATER_HISTORY": "3",
+                 "VIBE_NO_PIER_GRID": "1", "VIBE_NO_REFLECTION_BOUNDS": "1"}
         with patch.dict(capture.os.environ, flags, clear=True):
             self.assertTrue(flags.items() <= capture.overrides().items())
+
+    def test_water_ab_requires_consecutive_frames_and_an_active_draw(self):
+        path = self.b / "run.json"
+        config = json.loads(path.read_text())
+        config["overrides"]["VIBE_WATER_HISTORY"] = "1"
+        path.write_text(json.dumps(config))
+        for season in ("summer", "winter"):
+            with (self.b / f"gate_{season}.log").open("a") as f:
+                f.write("[water] one-frame history mode 1, stride 1, 2 MiB\n")
+        self.check(2, "--water-ab", "history")
+        for folder in (self.a, self.b):
+            self.set_sequence(folder)
+        self.check(2, "--water-ab", "history")
+        for season in ("summer", "winter"):
+            with (self.b / f"gate_{season}.log").open("a") as f:
+                f.write("[water] draw with history mode 1 enabled\n")
+        self.check(2)
+        row = self.check(0, "--water-ab", "history")["gate_summer"]
+        self.assertEqual(row["water_ab"]["after"], "1")
+        for folder in (self.a, self.b):
+            self.set_sequence(folder, stride=2)
+        self.check(2, "--water-ab", "history")
+
+    def test_water_ab_only_allows_the_selected_control(self):
+        path = self.b / "run.json"
+        config = json.loads(path.read_text())
+        config["overrides"]["VIBE_NO_PIER_GRID"] = "1"
+        path.write_text(json.dumps(config))
+        self.check(0, "--water-ab", "piers")
+        self.check(2, "--water-ab", "bounds")
+        config["overrides"]["VIBE_NO_REFLECTION_BOUNDS"] = "1"
+        path.write_text(json.dumps(config))
+        self.check(2, "--water-ab", "piers")
 
     def test_animation_clock_and_culling_overrides(self):
         with patch.dict(capture.os.environ, {"VIBE_LOG_PART_CULL": "1"}, clear=True):

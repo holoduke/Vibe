@@ -737,9 +737,7 @@ float raymarch(vec3 ro, vec3 rd, float t_max, float t_start) {
         // safety margin. The proven plain marcher below is correct;
         // the local-Lipschitz overstep (terrainM_lod_d's grad term)
         // and the distance-octave LOD are the kept perf wins. The
-        // terrain_max_grid UBO data + C++ bake stay wired but unused
-        // (zero runtime cost) in case a correct screen-space hi-Z
-        // prepass is built later.
+        // directional maxima for meshHeight reflections never bound FBM.
         // Distance-LOD on the FBM octave count — full octaves close
         // to camera, smoothly fading down at distance (sub-pixel
         // detail) for a perf saving on long rays. (Reverted to the

@@ -507,7 +507,7 @@ void VulkanEngine::init_vulkan() {
     log::info("RT extension function pointers loaded");
 }
 
-void VulkanEngine::init_swapchain() {
+void VulkanEngine::init_swapchain(bool preserve_targets) {
     uint32_t w = 0, h = 0;
     window_->framebuffer_size(w, h);
 
@@ -586,6 +586,11 @@ void VulkanEngine::init_swapchain() {
 
     auto vkb_sc = sc_ret.value();
     swapchain_ = vkb_sc.swapchain;
+    // A frame-generation proxy swap replaces only presentation. The
+    // scene images still have the dimensions from the last full resize.
+    if (preserve_targets && (swapchain_extent_.width != vkb_sc.extent.width ||
+                             swapchain_extent_.height != vkb_sc.extent.height))
+        resize_requested_ = true;
     swapchain_extent_ = vkb_sc.extent;
     swapchain_format_ = vkb_sc.image_format;
     swapchain_images_ = vkb_sc.get_images().value();
@@ -594,20 +599,14 @@ void VulkanEngine::init_swapchain() {
     // Derive render_extent_ from swapchain × user's render_scale slider. Min
     // 1×1 (sub-pixel scales would produce 0-extent images, which is invalid
     // and would crash the image-create call). Round to nearest int.
-    {
+    if (!preserve_targets) {
         // (FSR: never below its own floor - fsr_min_render_scale; an exe that has no upscaler: the
         //  window's size - engine/upscale_plan.h)
-        const bool none = fsr3_->no_upscaler;
-        const float sc = upscale_plan::render_scale(rt_.render_scale, rt_.fsr2_enabled || none,
-                                                    none ? upscale_plan::kNone : rt_.fsr_backend, rt_.fsr_min_render_scale);
-        if (sc != std::max(0.1f, rt_.render_scale))
-            log::infof("[upscaler] rendering at %.0f %% of the output size (render_scale %.2f; %s)", sc * 100.0f, rt_.render_scale,
-                       none ? "this build has no upscaler" : "the FSR floor");
-        uint32_t rw = std::max<uint32_t>(1,
-            static_cast<uint32_t>(static_cast<float>(swapchain_extent_.width)  * sc + 0.5f));
-        uint32_t rh = std::max<uint32_t>(1,
-            static_cast<uint32_t>(static_cast<float>(swapchain_extent_.height) * sc + 0.5f));
-        render_extent_ = { rw, rh };
+        const float sc = effective_render_scale(rt_.render_scale);
+        if (sc != rt_.render_scale)
+            log::infof("[upscaler] requested %.2f, effective %.2f", rt_.render_scale, sc);
+        const auto size = upscale_plan::scaled({swapchain_extent_.width, swapchain_extent_.height}, sc);
+        render_extent_ = {size.width, size.height};
         log::infof("render_extent: %ux%u (swapchain %ux%u × %.2f scale)",
                    render_extent_.width, render_extent_.height,
                    swapchain_extent_.width, swapchain_extent_.height, sc);
@@ -659,9 +658,8 @@ void VulkanEngine::destroy_swapchain() {
 }
 
 void VulkanEngine::init_depth_image() {
-    // Depth attached to the world raster pass — sized to render_extent_ so
-    // it matches scene_color / motion_vec. Compose runs at swapchain_extent_
-    // and doesn't sample depth-image past TAA (which reads at render res).
+    // World depth matches scene colour and motion vectors. Display-sized
+    // consumers sample it with normalized coordinates.
     VkImageCreateInfo ici{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr, .flags = 0,
@@ -800,8 +798,6 @@ void VulkanEngine::write_depth_copy_binding() {
 void VulkanEngine::recreate_swapchain() {
     dlssg_destroy_hudless();      // swapchain-sized; recreated on next use
     sl_update_frame_gen(false);   // FG off around window / swapchain changes (SDK rule)
-    deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
-    cloud_->depth_bound = VK_NULL_HANDLE;   // (the same: the clouds' depth binding must be rewritten)
     uint32_t w = 0, h = 0;
     window_->framebuffer_size(w, h);
     const double wait_t0 = glfwGetTime();
@@ -828,11 +824,35 @@ void VulkanEngine::recreate_swapchain() {
     destroy_swapchain();
     destroy_depth_image();
     init_swapchain();
+    rebuild_render_targets();
+    // FG context bakes display size into its allocations the same way
+    // the upscaler does — recreate when the swapchain changes. No-op
+    // when FG was never enabled.
+    if (fg_was && rt_.fsr2_enabled && rt_.fsr_backend == 1 && rt_.fg_enabled &&
+        render_extent_.width <= swapchain_extent_.width && render_extent_.height <= swapchain_extent_.height)
+        init_fsr3_fg();
+    VkDeviceSize needed = static_cast<VkDeviceSize>(swapchain_extent_.width) *
+                          swapchain_extent_.height * 4;
+    if (needed > readback_size_) {
+        destroy_readback_buffer();
+        init_readback_buffer();
+    }
+    resize_requested_ = false;
+}
+
+void VulkanEngine::rebuild_render_targets() {
+    tr_lowres_recreate_pending_ = false;
+    deferred_desc_sig_ = 0;   // handles may be recreated (even at the same address)
+    cloud_->depth_bound = VK_NULL_HANDLE;   // (the same: the clouds' depth binding must be rewritten)
+    // These contexts bake in display size. Compose recreates only the
+    // selected one, including fallback, before binding the output.
+    destroy_fsr2();
+    destroy_fsr3();
     init_depth_image();
     write_depth_copy_binding();   // depth copy image was recreated
     if (taa_->desc_pool) recreate_taa_targets();
     // TAAU targets depend on swapchain_extent_; rebuild after swapchain change.
-    if (taau_->desc_pool) recreate_taau_targets();
+    release_taau_targets(); // Rebind resized inputs on demand in compose.
     // Bloom mip 0 is sized to render_extent_/2; if we don't recreate it
     // alongside the swapchain, compose samples a stale-sized texture and
     // bloom appears offset against everything else. The compose desc-set's
@@ -851,28 +871,11 @@ void VulkanEngine::recreate_swapchain() {
     }
     // The rate image covers the whole native render extent.
     if (vrs_supported_) recreate_vrs_attachment();
-    // FSR2 bakes maxRenderSize/displaySize into its internal allocations,
-    // so any swapchain change requires a context recreate. No-op when the
-    // SDK isn't compiled in or the context never came up.
-    recreate_fsr2_context();
-    recreate_fsr3_context();
-    // FG context bakes display size into its allocations the same way
-    // the upscaler does — recreate when the swapchain changes. No-op
-    // when FG was never enabled.
-    if (fg_was) init_fsr3_fg();
     // ReSTIR reservoir buffers are sized to render_extent_ and rebound
     // on scene_desc bindings 15/16. recreate_restir_buffers handles the
     // destroy + alloc + descriptor rewrite atomically.
     recreate_restir_buffers();
     rewrite_compose_image_bindings();
-
-    VkDeviceSize needed = static_cast<VkDeviceSize>(swapchain_extent_.width) *
-                          swapchain_extent_.height * 4;
-    if (needed > readback_size_) {
-        destroy_readback_buffer();
-        init_readback_buffer();
-    }
-    resize_requested_ = false;
 }
 
 void VulkanEngine::init_commands() {
@@ -1222,9 +1225,9 @@ namespace vibe {
 // Upscaler / frame generation for the detected GPU (when 'upscaler_auto').
 // Runs after load_settings: the saved choice is overridden per vendor so a
 // config moved between machines still gets the right path.
-void VulkanEngine::apply_vendor_upscaler_defaults() {
+void VulkanEngine::apply_vendor_upscaler_defaults(bool auto_pick) {
     const bool nv = gpu_vendor_ == GpuVendor::Nvidia;
-    if (rt_.upscaler_auto) {
+    if (auto_pick && rt_.upscaler_auto) {
         if (nv && dlss_->supported) {
             rt_.fsr2_enabled = true;
             rt_.fsr_backend = 2;          // DLSS (+ RR / DLSS-G as configured)
@@ -1251,14 +1254,14 @@ void VulkanEngine::apply_vendor_upscaler_defaults() {
     const bool t_none = std::getenv("VIBE_TEST_NO_UPSCALER") != nullptr;   // VIBE_TEST_NO_UPSCALER=1: as an exe built without any upscaler (the fallback: full size, plain anti-aliasing)
     const int runs = t_none ? upscale_plan::kNone
                             : upscale_plan::resolve(asked, fsr3_dll_usable(), fsr2_ok, nv && dlss_->supported);
-    if (runs == upscale_plan::kNone) {
-        fsr3_->no_upscaler = true;
+    fsr3_->no_upscaler = runs == upscale_plan::kNone;
+    if (fsr3_->no_upscaler) {
         rt_.fsr2_enabled = false;     // (for this run: no sub-pixel motion, no texture bias meant for an upscaler)
         log::warn("[upscaler] THIS BUILD HAS NO UPSCALER (built without external/FidelityFX-SDK, or its DLLs are not next to "
-                  "the exe): the world is drawn at the window's full size without one - slower, and edges show their steps");
-    } else if (asked != 2 && runs != asked) {     // (DLSS that cannot run falls to FSR 2 in frame.cpp, as before)
+                  "the exe): using at least the window resolution with internal anti-aliasing");
+    } else if (runs != asked) {
         rt_.fsr_backend = runs;
-        log::warnf("[upscaler] FSR %d cannot run in this build - FSR %d instead", asked == 1 ? 3 : 2, runs == 1 ? 3 : 2);
+        log::warnf("[upscaler] %s unavailable, using FSR %d", asked == 2 ? "DLSS" : asked == 1 ? "FSR 3" : "FSR 2", runs == 1 ? 3 : 2);
     }
 }
 

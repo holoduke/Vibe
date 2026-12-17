@@ -18,6 +18,7 @@ layout(push_constant) uniform PC {
     ivec4 scroll; // xy physical origin, zw shift in texels (one full side invalidates everything)
 } pc;
 
+#include "ray_tags.glsl"
 void main() {
     ivec2 sz = imageSize(o_map);
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -45,7 +46,7 @@ void main() {
     if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
         float t = rayQueryGetIntersectionTEXT(rq, true);
         top = o.y - t - pc.win.w;
-        if (t_leaf < 0.0 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) != 1u)
+        if (t_leaf < 0.0 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) != kBodyRayTag)
             solid = top;
         if (t_leaf > t) { t_leaf = t; }          // (leaves under the roof do not count as a crown)
     }

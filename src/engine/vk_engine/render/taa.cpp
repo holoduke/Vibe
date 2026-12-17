@@ -536,17 +536,20 @@ void VulkanEngine::init_taau() {
     cfg.depth_write = false;
     taau_->pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
 
-    recreate_taau_targets();
     log::info("TAAU initialized");
 }
 
-void VulkanEngine::recreate_taau_targets() {
+void VulkanEngine::release_taau_targets() {
+    taau_->history_valid = false;
     for (int s = 0; s < kHistorySlots; ++s) {
         if (taau_->view[s])  vkDestroyImageView(device_, taau_->view[s], nullptr);
         if (taau_->image[s]) vmaDestroyImage(allocator_, taau_->image[s], taau_->alloc[s]);
         taau_->image[s] = VK_NULL_HANDLE; taau_->view[s] = VK_NULL_HANDLE;
         taau_->alloc[s] = nullptr;
     }
+}
+
+void VulkanEngine::create_taau_targets() {
     for (int s = 0; s < kHistorySlots; ++s) {
         VkImageCreateInfo ici{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -635,12 +638,7 @@ void VulkanEngine::destroy_taau() {
     if (taau_->desc_set_layout) vkDestroyDescriptorSetLayout(device_, taau_->desc_set_layout, nullptr);
     if (taau_->desc_pool)       vkDestroyDescriptorPool(device_, taau_->desc_pool, nullptr);
     if (taau_->ubo_buffer)      vmaDestroyBuffer(allocator_, taau_->ubo_buffer, taau_->ubo_alloc);
-    for (int s = 0; s < kHistorySlots; ++s) {
-        if (taau_->view[s])  vkDestroyImageView(device_, taau_->view[s], nullptr);
-        if (taau_->image[s]) vmaDestroyImage(allocator_, taau_->image[s], taau_->alloc[s]);
-        taau_->image[s] = VK_NULL_HANDLE; taau_->view[s] = VK_NULL_HANDLE;
-        taau_->alloc[s] = nullptr;
-    }
+    release_taau_targets();
     taau_->pipeline = VK_NULL_HANDLE;
     taau_->pipeline_layout = VK_NULL_HANDLE;
     taau_->frag_module = VK_NULL_HANDLE;

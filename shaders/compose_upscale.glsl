@@ -63,18 +63,18 @@ vec3 fsr1_easu(sampler2D tex, vec2 uv, vec2 src_size) {
     //     o p
     // (read order is row-major across the 4×4 minus corners)
     vec2 base = (pp_f + 0.5) * inv_src;
-    vec3 b = texture(tex, base + vec2( 0.0, -1.0) * inv_src).rgb;
-    vec3 c = texture(tex, base + vec2( 1.0, -1.0) * inv_src).rgb;
-    vec3 d = texture(tex, base + vec2(-1.0,  0.0) * inv_src).rgb;
-    vec3 e = texture(tex, base + vec2( 0.0,  0.0) * inv_src).rgb;
-    vec3 f = texture(tex, base + vec2( 1.0,  0.0) * inv_src).rgb;
-    vec3 g = texture(tex, base + vec2( 2.0,  0.0) * inv_src).rgb;
-    vec3 h = texture(tex, base + vec2(-1.0,  1.0) * inv_src).rgb;
-    vec3 i = texture(tex, base + vec2( 0.0,  1.0) * inv_src).rgb;
-    vec3 j = texture(tex, base + vec2( 1.0,  1.0) * inv_src).rgb;
-    vec3 k = texture(tex, base + vec2( 2.0,  1.0) * inv_src).rgb;
-    vec3 o = texture(tex, base + vec2( 0.0,  2.0) * inv_src).rgb;
-    vec3 p = texture(tex, base + vec2( 1.0,  2.0) * inv_src).rgb;
+    vec3 b = textureLod(tex, base + vec2( 0.0, -1.0) * inv_src, 0.0).rgb;
+    vec3 c = textureLod(tex, base + vec2( 1.0, -1.0) * inv_src, 0.0).rgb;
+    vec3 d = textureLod(tex, base + vec2(-1.0,  0.0) * inv_src, 0.0).rgb;
+    vec3 e = textureLod(tex, base + vec2( 0.0,  0.0) * inv_src, 0.0).rgb;
+    vec3 f = textureLod(tex, base + vec2( 1.0,  0.0) * inv_src, 0.0).rgb;
+    vec3 g = textureLod(tex, base + vec2( 2.0,  0.0) * inv_src, 0.0).rgb;
+    vec3 h = textureLod(tex, base + vec2(-1.0,  1.0) * inv_src, 0.0).rgb;
+    vec3 i = textureLod(tex, base + vec2( 0.0,  1.0) * inv_src, 0.0).rgb;
+    vec3 j = textureLod(tex, base + vec2( 1.0,  1.0) * inv_src, 0.0).rgb;
+    vec3 k = textureLod(tex, base + vec2( 2.0,  1.0) * inv_src, 0.0).rgb;
+    vec3 o = textureLod(tex, base + vec2( 0.0,  2.0) * inv_src, 0.0).rgb;
+    vec3 p = textureLod(tex, base + vec2( 1.0,  2.0) * inv_src, 0.0).rgb;
 
     // Luma proxy — perceptual greyscale.
     #define _L(c) dot((c), vec3(0.5, 1.0, 0.5))
@@ -124,6 +124,40 @@ vec3 fsr1_easu(sampler2D tex, vec2 uv, vec2 src_size) {
     return clamp(result, mn, mx);
 
     #undef _L
+}
+
+// Each output pixel covers a rectangle in the supersampled image. Split
+// at the nearest texel boundary. At up to 2.5x each side spans at most
+// two source texels, so four bilinear reads integrate the whole footprint.
+vec4 ssaa_box(sampler2D tex, vec2 uv, vec2 size, vec2 ratio) {
+    vec2 p = uv * size;
+    vec2 split = floor(p + 0.5);
+    vec2 left = 0.5 * ratio + (split - p);
+    vec2 right = ratio - left;
+    vec2 f = right / ratio;
+    // The usual 1.25x, 1.5x and 2x grids need just one weighted read.
+    if (all(lessThanEqual(max(left, right), vec2(1.0001))))
+        return textureLod(tex, (split - 0.5 + f) / size, 0.0);
+    vec2 a = (split - 0.5 - max(left - 1.0, 0.0) / max(left, 1.0)) / size;
+    vec2 b = (split + 0.5 + max(right - 1.0, 0.0) / max(right, 1.0)) / size;
+    return mix(mix(textureLod(tex, a, 0.0), textureLod(tex, vec2(b.x, a.y), 0.0), f.x),
+               mix(textureLod(tex, vec2(a.x, b.y), 0.0), textureLod(tex, b, 0.0), f.x), f.y);
+}
+
+// The first display-sized consumer resolves internal TAA. Later passes
+// receive display-sized colour and stay on the single-read path. Preserve
+// the exact bilinear sky coverage that compose matches against depth.
+vec4 display_sample(sampler2D tex, vec2 uv, vec2 inv_output, bool refract_native) {
+    vec2 size = vec2(textureSize(tex, 0));
+    vec2 ratio = size * inv_output;
+    if (any(greaterThan(ratio, vec2(1.00001)))) {
+        vec4 box = ssaa_box(tex, uv, size, ratio);
+        if (box.a <= 0.0) return box;
+    }
+    vec4 c = textureLod(tex, uv, 0.0);
+    if (refract_native || (any(lessThan(ratio, vec2(0.99999))) && c.a <= 0.0))
+        c.rgb = fsr1_easu(tex, uv, size);
+    return c;
 }
 
 // RCAS — Robust Contrast-Adaptive Sharpening. Operates on the EASU-

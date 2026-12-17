@@ -590,15 +590,6 @@ bool water_vox_march(vec3 origin_w, vec3 dir_w, float t_max,
     return false;
 }
 
-// Max terrain height of the 64 m cell containing world XZ. Branch-free
-// clamp + packed-vec4 unpack. kHeightmapSide is the 2048 m world span.
-float cellMaxHeight(vec2 wp) {
-    vec2 uv = (wp / kHeightmapSide) + vec2(0.5);
-    ivec2 c = clamp(ivec2(uv * 32.0), ivec2(0), ivec2(31));
-    int idx = c.y * 32 + c.x;                  // 0..1023
-    return scene.terrain_max_grid[idx >> 2][idx & 3];
-}
-
 // Standard exponential² distance fog. Returns 0..1 mix weight toward
 // `distance_fog_color.rgb`. Caller does the actual mix so it can
 // run AFTER all atmospheric / specular passes.
@@ -688,6 +679,9 @@ vec3 sample_sky(vec3 dir) {
 #include "road_paving.glsl"           // the castle road's paving colour (shared with the stone bridge's deck, cube.frag)
 #include "terrain_rm_pebbles.glsl"   // Procedural pebbles, lake-bed stones, foam cells
 #include "terrain_rm_heightfield.glsl"   // Terrain height (FBM + ground relief) and the ray march against it
+#ifdef VIBE_WATER_PASS
+#include "water_history.glsl"
+#endif
 #include "terrain_rm_shading_helpers.glsl"   // Normal, terrain / grass shadows, road weights, ground material, reflection marches
 #include "terrain_rm_ground_relief.glsl"   // the open ground close up: hummocks, worn earth, dry mud, mole hills, burrows, outcrops
 #include "terrain_rm_water.glsl"   // Water: flow, normals, foam pattern, ripples

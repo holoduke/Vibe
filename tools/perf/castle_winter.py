@@ -35,7 +35,7 @@ def overrides(detail=False):
                               "VIBE_VEG_", "VIBE_MESH_", "VIBE_HIZ", "VIBE_TEX_STREAM",
                               "VIBE_SHADOW_CACHE", "VIBE_GROUND_SUN_", "VIBE_NO_", "VIBE_FSR", "VIBE_DLSS", "VIBE_TEST_GFX"))
              or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
-                      "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_TEST_NO_UPSCALER",
+                      "VIBE_LTM_PLAIN", "VIBE_WATER_HISTORY", "VIBE_LIGHT_BUDGET", "VIBE_TEST_NO_UPSCALER",
                       "VIBE_TEST_FOOTPRINTS", "VIBE_TEST_TRACKS", "VIBE_TEST_TRACKS_AHEAD",
                       "VIBE_FACE_ASYNC", "VIBE_FACE_TEST", "VIBE_FACE_TALK",
                       "VIBE_PROF_DETAIL", "VIBE_LOG_SHADOW_CACHE", "VIBE_LOG_GROUND_SUN",

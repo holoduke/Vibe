@@ -506,8 +506,10 @@
                         float fc = wave_t / 1.2, fp0 = fract(fc), fp1 = fract(fc + 0.5);
                         float fw0 = 1.0 - abs(1.0 - 2.0 * fp0), fw1 = 1.0 - fw0;
                         vec2 fh0 = pm_hash2(floor(fc) + 3.0) * 17.0, fh1 = pm_hash2(floor(fc + 0.5) + 11.0) * 17.0;
-                        vec2 c0 = noised((wpos.xz - fl * (fp0 * 1.2 * 1.07) + fh0) * 3.1).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 1.07) + fh1) * 3.1).yz * fw1;
-                        vec2 c1 = noised((wpos.xz - fl * (fp0 * 1.2 * 0.93) + fh1) * 5.6 + 31.0).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 0.93) + fh0) * 5.6 + 31.0).yz * fw1;
+                        // Stop evaluating each slope at zero weight. Keep the
+                        // unresolved energy below for specular anti-aliasing.
+                        vec2 c0 = k1 > 0.0 ? noised((wpos.xz - fl * (fp0 * 1.2 * 1.07) + fh0) * 3.1).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 1.07) + fh1) * 3.1).yz * fw1 : vec2(0.0);
+                        vec2 c1 = k2 > 0.0 ? noised((wpos.xz - fl * (fp0 * 1.2 * 0.93) + fh1) * 5.6 + 31.0).yz * fw0 + noised((wpos.xz - fl * (fp1 * 1.2 * 0.93) + fh0) * 5.6 + 31.0).yz * fw1 : vec2(0.0);
                         // (and a finer octave, 6 - 9 cm, close by only: the crisp small facets that keep running water from
                         //  reading as wax)
                         float k3 = 1.0 - smoothstep(0.02, 0.045, px);
@@ -1341,6 +1343,10 @@
 #endif
 
         vec3 reflCol = sky_refl;
+#ifdef VIBE_WATER_PASS
+        bool history_calm = scene.water_history.w != 0u && !water_only && wt_fall_k <= 0.001 && wt_sw_white <= 0.001 &&
+                            wt_obs_foam <= 0.01 && wt_riv_foam <= 0.01 && wt_depth > 0.4;
+#endif
         float refl_terrain_t = 1e9;     // terrain hit along the reflection (objects behind it stay hidden)
         // RT-style FBM-march reflection — picks up the actual mountain
         // / valley silhouettes in the water surface. Cheap because
@@ -1360,8 +1366,10 @@
             // map march + heightmap normal); FBM mode keeps the
             // procedural march. All the shading below (material, grass
             // tint, extinction, fog) is FBM-free and shared.
+            // The first visible bank can change even if the previous hit still
+            // brackets a valid crossing. Always resolve geometry at full rate.
             float t_r = water_only ? raymarchReflectMesh(r_ro, refl)
-                                   : raymarchReflectHM(r_ro, refl, smoothstep(120.0, 320.0, t_water));      // (WATER LOD: far water, a coarse march)
+                                   : raymarchReflectHM(r_ro, refl, smoothstep(120.0, 320.0, t_water));
             if (t_r > 0.0) {
                 refl_terrain_t = t_r;
                 vec3 r_pos = r_ro + refl * t_r;
@@ -1373,7 +1381,18 @@
                 // visually fine on a wavy reflection.
                 float r_dif = max(dot(r_nor, sunDirW), 0.0);
                 float r_amb = 0.5 + 0.5 * r_nor.y;
-                vec3  r_mat = getMaterial(r_pos, r_nor);
+                vec3 r_mat;
+#ifdef VIBE_WATER_PASS
+                int refl_slot = history_calm && t_water >= 40.0 && refl.y > 0.08 ? water_slot(false) : -1;
+                float reuse_radius = min(0.02, 0.20 * t_water * scene.viewport.w);
+                if (!water_previous(refl_slot, false, r_pos, r_nor, reuse_radius, r_mat))
+#endif
+                {
+                    r_mat = getMaterial(r_pos, r_nor);
+#ifdef VIBE_WATER_PASS
+                    water_publish(refl_slot, false, r_pos, r_nor, r_mat);
+#endif
+                }
                 vec3  r_lin = r_dif * scene.sun_color.rgb *
                                 scene.sun_color.a +
                               r_amb * scene.sky_color.rgb * 0.75;
@@ -1506,7 +1525,7 @@
                 r_nor = normalize(mix(r_nor, vec3(0.0, 1.0, 0.0), 0.25));
                 // Only near hits get a sun-shadow ray, and it dims rather than
                 // blacks out (a reflected forest is mostly leaves in half light).
-                float sun_vis = (t_use < 120.0 && any_hit_shadow_caster(hit_pos + r_nor * 0.08, sunDirW, 200.0)) ? 0.35 : 1.0;
+                float sun_vis = (scene.sun_color.a != 0.0 && t_use < 120.0 && any_hit_shadow_caster(hit_pos + r_nor * 0.08, sunDirW, 200.0)) ? 0.35 : 1.0;
                 float r_dif = (0.35 + 0.65 * max(dot(r_nor, sunDirW), 0.0)) * sun_vis;
                 float r_amb = 0.5 + 0.5 * r_nor.y;
                 vec3 stone = vec3(0.55, 0.52, 0.48);
@@ -1732,9 +1751,22 @@
             if (on_hz) water_lit = min(water_lit, sun_horizon_lit(u_sun_horizon, wpos));
             float w_reach = on_hz ? 40.0 : mix(200.0, 80.0, smoothstep(0.25, 0.45, sunDirW.y));
             if (water_lit > 0.95 && w_dist < w_reach && sunDirW.y > 0.0) {
-                float self_lit = water_only
-                    ? calcShadowMesh(wpos + wnor * 0.05, sunDirW)
-                    : calcShadow(wpos + wnor * 0.05, sunDirW);
+                vec3 self_origin = wpos + wnor * 0.05;
+                float self_lit;
+#ifdef VIBE_WATER_PASS
+                int sun_slot = history_calm && t_water < 40.0 && on_hz ? water_slot(true) : -1;
+                vec3 cached_sun;
+                if (water_previous(sun_slot, true, self_origin, sunDirW, 0.008, cached_sun))
+                    self_lit = cached_sun.x;
+                else
+#endif
+                {
+                    self_lit = water_only ? calcShadowMesh(self_origin, sunDirW) : calcShadow(self_origin, sunDirW);
+#ifdef VIBE_WATER_PASS
+                    // A soft edge is the part most sensitive to motion.
+                    if (self_lit == 0.0 || self_lit == 1.0) water_publish(sun_slot, true, self_origin, sunDirW, vec3(self_lit));
+#endif
+                }
                 water_lit = min(water_lit, self_lit);
             }
 #ifndef VIBE_WATER
@@ -1745,29 +1777,23 @@
             //  past that the ray is not traced - the shadow map and the clouds' shadow remain)
             // Match the land's far shadow band where the tower crosses
             // the shore, including beyond the near shadow map.
-            float towerReach = tower_sun_reach(wpos,sunDirW);
-            float sh_k = 1.0 - smoothstep(300.0, 420.0, t_water);
-            if (towerReach > 0.0) sh_k = 1.0 - smoothstep(700.0,900.0,t_water);
-            if (water_lit > 0.05 && dot(wnor, sunDirW) > 0.05 && sh_k > 0.0) {
-                if (!WSKIP(9) && any_hit_shadow_caster(wpos + wnor * 0.05,
-                                          sunDirW, max(200.0,towerReach))) {
-                    water_lit *= 1.0 - sh_k;
-                }
-            }
-            // Voxel castle is NOT in the TLAS (it's rendered via SSBO +
-            // DDA, separate pipeline). The TLAS ray above misses it.
-            // Use the shape's AABB as a cheap conservative occluder —
-            // hits the "is the sun behind the castle?" question
-            // correctly even if it can't tell which interior voxel is
-            // blocking. Good enough for water glint suppression.
-            if (water_lit > 0.05 && scene.voxel_origin.w > 0.5 &&
-                dot(wnor, sunDirW) > 0.05) {
+            if (water_lit > 0.05 && dot(wnor, sunDirW) > 0.05) {
+                vec3 origin = wpos + wnor * 0.05;
+                // The voxel castle uses its own bounds outside the TLAS.
                 vec3 bmin = scene.voxel_origin.xyz;
-                vec3 bmax = bmin + scene.voxel_dims.xyz;
-                if (ray_aabb_hit(wpos + wnor * 0.05, sunDirW,
-                                 bmin, bmax)) {
-                    water_lit = 0.0;
-                }
+                bool castle = scene.voxel_origin.w > 0.5 &&
+                              ray_aabb_hit(origin, sunDirW, bmin, bmin + scene.voxel_dims.xyz);
+                float towerReach = tower_sun_reach(wpos, sunDirW);
+                float sh_k = towerReach > 0.0 ? 1.0 - smoothstep(700.0, 900.0, t_water)
+                                             : 1.0 - smoothstep(300.0, 420.0, t_water);
+                // Preserve the original 0.05 gate after partial TLAS shadow.
+                // Elsewhere a castle hit already establishes complete darkness.
+                float blocked = water_lit * (1.0 - sh_k);
+                bool needs_ray = !castle || (blocked > 0.0 && blocked <= 0.05);
+                if (needs_ray && sh_k > 0.0 && !WSKIP(9) &&
+                    any_hit_shadow_caster(origin, sunDirW, max(200.0, towerReach)))
+                    water_lit = blocked;
+                if (castle && water_lit > 0.05) water_lit = 0.0;
             }
 #endif /* ! VIBE_WATER */
         }
@@ -2099,27 +2125,25 @@
                 }
 #endif
                 if (!u_nor_set) u_nor = water_only ? meshNormal(u_pos.xz) : calcNormal(u_pos, t_water);
-                if (!u_baked) u_mat = getMaterial(u_pos, u_nor);
 #ifndef VIBE_WATER
-                // (no lawn under the water: a green that is grass's turns to silt a few cm down)
-                {
+                // Keep the baked and geometric normals even under a fully opaque bed.
+                // Only the base colour (including its grass tint) disappears at bk == 1.
+                float bed_mix = wb_on() ? smoothstep(0.01, 0.15, depth_clean) : 0.0;
+                if (bed_mix < 1.0) {
+                    if (!u_baked) u_mat = getMaterial(u_pos, u_nor);
                     float gr = clamp((u_mat.g - max(u_mat.r, u_mat.b)) * 10.0, 0.0, 1.0) * smoothstep(0.03, 0.25, depth_clean);
                     float lu = dot(u_mat, vec3(0.2126, 0.7152, 0.0722));
                     u_mat = mix(u_mat, lu * vec3(1.25, 1.0, 0.70), gr);
-                }
-#endif
-#ifndef VIBE_WATER
-                // The bed is WET: a submerged stone or soil is darker and a little more saturated than
-                // the same dry (water fills its pores - about half the albedo; the reference retints
-                // submerged ground and forces it wet). Dry, the stream's bed of pale stones under 20 cm of
-                // clear water was brighter than the meadow beside it: the stream read as a pale sheet.
-                if (SW_ON(1)) {
-                    // (the reference: below the waterline the wet value is 1 - shore_wet.glsl's wet albedo)
-                    u_mat = mix(u_mat, sw_wet_albedo(u_mat, 1.0), smoothstep(-0.02, 0.06, depth_clean));
-                } else {
-                u_mat = mix(vec3(dot(u_mat, vec3(0.3, 0.5, 0.2))), u_mat, 1.25) * 0.55 * smoothstep(-0.02, 0.06, depth_clean) + u_mat * (1.0 - smoothstep(-0.02, 0.06, depth_clean));
-                }
-                u_mat = max(u_mat, vec3(0.0));
+                    float wet = smoothstep(-0.02, 0.06, depth_clean);
+                    if (SW_ON(1)) {
+                        u_mat = mix(u_mat, sw_wet_albedo(u_mat, 1.0), wet);
+                    } else {
+                        u_mat = mix(vec3(dot(u_mat, vec3(0.3, 0.5, 0.2))), u_mat, 1.25) * 0.55 * wet + u_mat * (1.0 - wet);
+                    }
+                    u_mat = max(u_mat, vec3(0.0));
+                } else u_mat = vec3(0.0);
+#else
+                if (!u_baked) u_mat = getMaterial(u_pos, u_nor);
 #endif
                 float bed_spec = 0.0;
                 float bed_hn = 0.5;          // (the bed's own height 0..1 here, for the growth's hollows)
@@ -2155,7 +2179,7 @@
                     float gM = sw_growth(bp, M.hn, u_nor.y, below0) * (1.0 - 0.7 * smoothstep(0.6, 1.5, spd));      // (fast water scours it)
                     wb_growth(M, bp, W.lod, gM);
                     bed_hn = M.hn;
-                    float bk = smoothstep(0.01, 0.15, depth_clean);
+                    float bk = bed_mix;
                     u_mat = mix(u_mat, SW_ON(1) ? sw_wet_albedo(M.alb, 1.0) : M.alb * 0.6, bk);
                     u_nor = normalize(u_nor + vec3(M.tn.x, 0.0, -M.tn.y) * bk);
                     float rgh = M.rough * 0.6;       // (wet: smoother than the dry scan)

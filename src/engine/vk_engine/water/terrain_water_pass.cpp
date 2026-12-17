@@ -20,6 +20,7 @@
 // pass's area is written every frame, so the picture needs no clearing.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/scene_ubo.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
 #include "engine/log.h"
@@ -43,6 +44,13 @@ struct TerrainPasses {
     VkPipeline pipe = VK_NULL_HANDLE, pipe_lr = VK_NULL_HANDLE, hit = VK_NULL_HANDLE;
     std::future<VkPipeline> build, build_lr, build_hit;
     bool lr_asked = false;
+    VkBuffer history = VK_NULL_HANDLE;
+    VmaAllocation history_alloc = nullptr;
+    VkDeviceAddress history_address = 0;
+    uint32_t history_mode = 0;
+    water_work::HistoryLayout layout{};
+    water_work::View previous{};
+    bool history_enabled = false, history_reported = false;
 };
 TerrainPasses g_tp;
 }  // namespace
@@ -50,6 +58,38 @@ TerrainPasses g_tp;
 // there where an object stands in the water (deferred_lighting.frag THE WATER OVER AN OBJECT).
 VkImageView terrain_hit_view() { return g_tp.view; }
 namespace {
+
+void tp_make_history(VkDevice dev, VmaAllocator al, TerrainPasses& w) {
+    if (w.history) vmaDestroyBuffer(al, w.history, w.history_alloc);
+    w.history = VK_NULL_HANDLE;
+    w.history_alloc = nullptr;
+    w.history_address = 0;
+    w.previous = {};
+    w.history_enabled = w.history_reported = false;
+    const char* setting = std::getenv("VIBE_WATER_HISTORY");
+    w.history_mode = setting ? uint32_t(std::clamp(std::atoi(setting), 0, 3)) : 0;
+    if (!w.history_mode) return;
+    w.layout = water_work::history_layout(w.extent.width, w.extent.height);
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = w.layout.bytes;
+    bi.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    if (vmaCreateBuffer(al, &bi, &ai, &w.history, &w.history_alloc, nullptr) != VK_SUCCESS) {
+        log::warn("Water history allocation failed, using full rate");
+        return;
+    }
+    w.history_address = buffer_device_address(dev, w.history);
+    if (!w.history_address || (w.history_address & 15u)) {
+        log::warn("Invalid water history address, using full rate");
+        vmaDestroyBuffer(al, w.history, w.history_alloc);
+        w.history = VK_NULL_HANDLE;
+        w.history_alloc = nullptr;
+        w.history_address = 0;
+        return;
+    }
+    log::infof("[water] one-frame history mode %u, stride %u, %.1f MiB", w.history_mode, w.layout.stride, double(bi.size) / 1048576.);
+}
 
 void tp_make_image(VkDevice dev, VmaAllocator al, VkExtent2D ext, VkQueue q, uint32_t qf, VkDescriptorSet set) {
     TerrainPasses& W = g_tp;
@@ -76,7 +116,16 @@ void tp_make_image(VkDevice dev, VmaAllocator al, VkExtent2D ext, VkQueue q, uin
     vci.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     vk_check(vkCreateImageView(dev, &vci, nullptr, &W.view), "terrain hit picture view");
     W.extent = VkExtent2D{ ici.extent.width, ici.extent.height };
+    tp_make_history(dev, al, W);
     vkinit::one_time_submit(dev, q, qf, [&](VkCommandBuffer cb) {
+        if (W.history) {
+            vkCmdFillBuffer(cb, W.history, 0, VK_WHOLE_SIZE, 0);
+            VkMemoryBarrier clear{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            clear.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            clear.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                 0, 1, &clear, 0, nullptr, 0, nullptr);
+        }
         vkinit::transition_image(cb, W.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
         VkClearColorValue z{};
         VkImageSubresourceRange rr{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
@@ -152,6 +201,7 @@ void VulkanEngine::destroy_terrain_water_pass() {
     if (W.hit_frag) vkDestroyShaderModule(device_, W.hit_frag, nullptr);
     if (W.view) vkDestroyImageView(device_, W.view, nullptr);
     if (W.image) vmaDestroyImage(allocator_, W.image, W.alloc);
+    if (W.history) vmaDestroyBuffer(allocator_, W.history, W.history_alloc);
     W = TerrainPasses{};
 }
 
@@ -163,6 +213,26 @@ void VulkanEngine::terrain_water_pass_prepare() {
         wait_gpu_frames_idle();
         tp_make_image(device_, allocator_, render_extent_, graphics_queue_, graphics_queue_family_, scene_desc_set_);
     }
+}
+
+void VulkanEngine::water_history_fill(SceneUBO& data) {
+    auto& w = g_tp;
+    data.water_history = glm::uvec4(0);
+    w.history_enabled = false;
+    if (!w.history_address) return;
+    const auto& fv = current_frame_view_;
+    const bool lr = tr_use_lowres();
+    const auto extent = lr ? tr_->lr_extent : render_extent_;
+    if (extent.width > w.extent.width || extent.height > w.extent.height) return;
+    const water_work::View view{fv.eye_pos, glm::mat3(fv.view), {fv.proj[0][0], fv.proj[1][1]},
+        {extent.width, extent.height}, glm::vec3(data.sun_direction), {data.rt_params.x, data.terrain_params.w},
+        terrain_height_upload_, frame_number_, lr};
+    const bool reuse = prev_view_proj_valid_ && water_work::continuous(w.previous, view);
+    w.previous = view;
+    if (!reuse) return; // Avoid both reads and writes while the view is moving.
+    w.history_enabled = true;
+    data.water_history = {uint32_t(w.history_address), uint32_t(w.history_address >> 32),
+                          w.layout.blocks_per_row, w.history_mode | (w.layout.stride << 2)};
 }
 
 bool VulkanEngine::terrain_water_pass_ready(bool lr) {
@@ -187,6 +257,12 @@ void VulkanEngine::render_terrain_hit(VkCommandBuffer cmd, bool lr) {
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
     mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
     mb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    if (W.history_address) {
+        // The previous split water draw can be in a different frame slot.
+        // Order previous reads/writes before this frame's reads/writes.
+        mb.srcAccessMask |= VK_ACCESS_SHADER_WRITE_BIT;
+        mb.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT;
+    }
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
     VkRenderingInfo ri{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -217,6 +293,10 @@ void VulkanEngine::draw_terrain_water_pass(VkCommandBuffer cmd, bool lr) {
     TerrainPasses& W = g_tp;
     const VkPipeline pipe = lr ? W.pipe_lr : W.pipe;
     if (!pipe) return;
+    if (W.history_enabled && !W.history_reported) {
+        log::infof("[water] draw with history mode %u enabled", W.history_mode);
+        W.history_reported = true;
+    }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);      // (the ground's push constants and set stay)
     vkCmdDraw(cmd, 3, 1, 0, 0);
 }

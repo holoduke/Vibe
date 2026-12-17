@@ -96,7 +96,7 @@ bool any_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float t_hit
     if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return false;
     t_hit = rayQueryGetIntersectionTEXT(rq, true);
     from_behind = !rayQueryGetIntersectionFrontFaceEXT(rq, true);
-    g_rq_body = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == 1u;
+    g_rq_body = t_hit < 0.30 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == kBodyRayTag;
     return true;
 }
 bool any_hit_m(vec3 origin, vec3 dir, float t_max, uint mask) {
@@ -134,7 +134,7 @@ vec3 g_rq_ng = vec3(0.0);
 bool g_rq_ng_ok = false;
 
 // Closest-hit with t-value — used by the PCSS blocker search.
-bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, out bool from_behind) {
+bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, out bool from_behind, bool surface) {
     from_behind = false;
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, topLevelAS, g_rq_leaf_solid ? gl_RayFlagsOpaqueEXT : gl_RayFlagsNoneEXT,
@@ -148,9 +148,12 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
         gl_RayQueryCommittedIntersectionTriangleEXT) {
         out_t = rayQueryGetIntersectionTEXT(rq, true);
         from_behind = !rayQueryGetIntersectionFrontFaceEXT(rq, true);
+        g_rq_body = out_t < 0.30 && rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == kBodyRayTag;
+        // The sun blocker search needs distance and near self-hit rejection only.
+        // Leave GI/reflections to fetch material IDs and triangle positions.
+        if (!surface) return true;
         g_rq_inst = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
         g_rq_prim = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
-        g_rq_body = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) == 1u;
 #ifdef VIBE_LP_POSFETCH
         if ((scene.lp_flags.x & 8) != 0) {
             vec3 v[3];
@@ -170,31 +173,35 @@ bool closest_hit_once(vec3 origin, vec3 dir, float t_max, uint mask, out float o
     }
     return false;
 }
-bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t) {
+bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t, bool surface) {
     bool behind;
     g_rq_body = false;
-    if (!closest_hit_once(origin, dir, t_max, mask, out_t, behind)) return false;
+    if (!closest_hit_once(origin, dir, t_max, mask, out_t, behind, surface)) return false;
     if (g_rq_body_faces) {      // (a person's pixel, the sun: a body's copy counts by its face - g_rq_body_faces)
         float tb = 0.0;
         for (int k = 0; k < 3 && behind && out_t < 0.30 && (g_rq_body || g_rq_from_solid); ++k) {
             tb += out_t + 0.004;
-            if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, out_t, behind)) return false;
+            if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, out_t, behind, surface)) return false;
         }
         out_t += tb;
         return true;
     }
     if (g_rq_body && out_t < 0.15) {      // (a person's coarse traced copy at the ray's start: looked through - any_hit_m)
         float tb = out_t + 0.004, tn;
-        if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, tn, behind) || (g_rq_body && tn < 0.15)) return false;
+        if (!closest_hit_once(origin + dir * tb, dir, max(t_max - tb, 0.01), mask, tn, behind, surface) || (g_rq_body && tn < 0.15)) return false;
         out_t = tb + tn;
         return true;
     }
     if (!(g_rq_from_solid && behind && out_t < 0.30)) return true;
     // (started inside the receiver's own traced shape - see g_rq_from_solid: carried on from its face)
     float t0 = out_t + 0.004, t1;
-    if (!closest_hit_once(origin + dir * t0, dir, max(t_max - t0, 0.01), mask, t1, behind)) return false;
+    if (!closest_hit_once(origin + dir * t0, dir, max(t_max - t0, 0.01), mask, t1, behind, surface)) return false;
     out_t = t0 + t1;
     return true;
+}
+
+bool closest_hit_m(vec3 origin, vec3 dir, float t_max, uint mask, out float out_t) {
+    return closest_hit_m(origin, dir, t_max, mask, out_t, true);
 }
 
 #endif

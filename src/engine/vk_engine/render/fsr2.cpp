@@ -31,7 +31,7 @@ namespace vibe {
 namespace {
 // Allocate the HR storage image FSR2 writes its upscaled output into.
 // Lives for the lifetime of the FSR2 context — recreated on swapchain
-// resize via recreate_fsr2_context.
+// resize by rewrite_compose_image_bindings.
 bool allocate_fsr2_output(VmaAllocator allocator, VkDevice device,
                           VkExtent2D extent, VkFormat format,
                           VkImage& out_img, VmaAllocation& out_alloc,
@@ -112,6 +112,11 @@ void VulkanEngine::init_fsr2() {
     }
 
     auto* ctx = static_cast<FfxFsr2Context*>(std::calloc(1, sizeof(FfxFsr2Context)));
+    if (!ctx) {
+        std::free(fsr2_->scratch);
+        fsr2_->scratch = nullptr;
+        return;
+    }
     rc = ffxFsr2ContextCreate(ctx, &desc);
     if (rc != FFX_OK) {
         log::warnf("[fsr2] ffxFsr2ContextCreate failed: %d", int(rc));
@@ -144,9 +149,10 @@ void VulkanEngine::init_fsr2() {
 }
 
 void VulkanEngine::destroy_fsr2() {
+    fsr2_->attempted = false;
 #ifdef VIBE_HAVE_FSR2
     if (fsr2_->context_valid && fsr2_->context) {
-        // Defensive wait — recreate_fsr2_context can fire mid-session
+        // Defensive wait — the context can be released mid-session
         // when the user changes render scale; engine shutdown already
         // wait-idles. ffxFsr2ContextDestroy frees the SDK's Vulkan objects.
         if (device_) vkDeviceWaitIdle(device_);
@@ -162,16 +168,6 @@ void VulkanEngine::destroy_fsr2() {
         fsr2_->scratch = nullptr;
         fsr2_->scratch_size = 0;
     }
-#endif
-}
-
-void VulkanEngine::recreate_fsr2_context() {
-#ifdef VIBE_HAVE_FSR2
-    // FSR2 bakes maxRenderSize/displaySize and the output image dims
-    // into its allocations, so any swapchain change requires a full
-    // recreate. The swapchain rebinds compose after rebuilding the views.
-    destroy_fsr2();
-    init_fsr2();
 #endif
 }
 

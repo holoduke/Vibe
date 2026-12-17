@@ -1019,7 +1019,7 @@ void VulkanEngine::update_scene_ubo() {
     // take the lighting pass from 7.9 ms to 3 ms.
     // DLSS Super Resolution without Ray Reconstruction accumulates the same way (2026-12-06:
     // densest wood, RTX 4080, 1280 x 720: lighting 6.6 -> 3.1 ms, frame 19.9 -> 15.9; setting dlss_low_rays, ON).
-    const bool dlss_sr_low = rt_.fsr_backend == 2 && dlss_active() && !dlss_rr_active() && rt_.dlss_low_rays;
+    const bool dlss_sr_low = dlss_active() && !dlss_rr_active() && rt_.dlss_low_rays;
     const bool fsr_low = !rr_low && (compose_->source == ComposeState::Source::Fsr3 || dlss_sr_low) && rt_.dlss_rr_low_samples;
     const int shadow_samples_eff = rr_low ? std::min(rt_.shadow_samples, 2)
                                  : fsr_low ? std::min(rt_.shadow_samples, 6) : rt_.shadow_samples;
@@ -1083,11 +1083,7 @@ void VulkanEngine::update_scene_ubo() {
         terrain_height_max_ + 5.0f,   // .y = mesh max height (air early-out)
         lighting_plan().shadow_lr ? 1.0f : 0.0f,
         1.0f);
-    // Copy the baked 32×32 hi-Z max-cell grid into the UBO (1024
-    // floats → 256 vec4). The grid is static after level load (baked
-    // in init_world from terrain_data_.heights); when it isn't ready
-    // yet, write a high constant so the shader's cell-skip never
-    // wrongly skips real terrain on the first frames.
+    // Every direction remains open until the first full height texture is ready.
     if (terrain_max_grid_ready_) {
         std::memcpy(data.terrain_max_grid, terrain_max_grid_.data(),
                     sizeof(float) * 1024);
@@ -1390,7 +1386,12 @@ void VulkanEngine::update_scene_ubo() {
     // The wind on the water and the swell at the eye (environment.cpp, water_fx.cpp).
     data.water_wind = env_->water_wind;
     data.water_swell = glm::vec4(water_surface_y(current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z) - rt_.water_level, env_->water_drift.x, env_->water_drift.y, 0.0f);
-    data.water_swell.w = float(river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level));
+    const int piers = river_piers_fill(data.river_piers, data.river_piers_u, current_frame_view_.eye_pos, rt_.water_level);
+    data.water_swell.w = float(piers);
+    static const bool pier_grid = !std::getenv("VIBE_NO_PIER_GRID");
+    if (pier_grid && piers > 8)
+        water_work::build(data.pier_grid, data.river_piers, piers, {current_frame_view_.eye_pos.x, current_frame_view_.eye_pos.z});
+    else data.pier_grid.domain = glm::vec4(0.f);
     fall_mist_fill(data.fall_mist, data.fall_mist_s, current_frame_view_.eye_pos, rt_.water_level);      // (the falls' mist in the fog volume)
     {   // the streams (engine/water_course.h): their points, boxes and courses, home's chart only
         const wc::Course& st = wc::stream(rt_.water_level);
@@ -1586,6 +1587,7 @@ void VulkanEngine::update_scene_ubo() {
         people_caps_fill(data);      // (z, w: people's capsules for the light - people/people_caps.cpp)
     }
     prepare_tree_shadows(data);
+    water_history_fill(data);
     data.layout_end = glm::vec4(float(sizeof(SceneUBO)), 0.0f, 0.0f, 0.0f);
     // (the level's ground shapes are no longer in this block: ground_shapes.cpp, scene binding 78)
     // Hand flashlight.

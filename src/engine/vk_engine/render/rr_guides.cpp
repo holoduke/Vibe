@@ -53,7 +53,7 @@ void VulkanEngine::destroy_rr_guides() {
     rr_->sampler = VK_NULL_HANDLE;
 }
 
-// Called before command recording (ensure_dlss_bindings), with the GPU idle:
+// Called before command recording (ensure_rr_bindings), with the GPU idle:
 // (re)creates the pipeline once and the images whenever the render extent
 // or the G-buffer views changed.
 void VulkanEngine::ensure_rr_guides() {

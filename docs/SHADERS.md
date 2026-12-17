@@ -55,3 +55,17 @@ build/check_post_fx focus build/dof_gather-old.metal build/dof_gather-new.metal
 With shaderc 2026.2 in reversed depth, the 163 modules went from 52,235,212 to 47,665,876 bytes compared with commit 9320b652. The local tone-mapping module grew by 752 bytes to share samples. In isolated Metal runs on an M3 Pro using MoltenVKShaderConverter and synthetic 1280 × 720 RGBA32F textures, the median time per tone-mapping pass dropped by roughly 60–70%. Both tone-mapping passes matched the earlier output bit for bit at six test sizes. The corrected depth reduction matched 3,009,920 CPU reference values per depth configuration within a relative tolerance of 0.000001. These comparisons do not cover the whole game or its production texture formats.
 
 The small-plant cull finds the last species whose starting offset is at or below the instance index. Keep the table in ascending order, including empty species. In a synthetic M3 Pro test with occlusion disabled, 255,000 inputs produced the same 96,700 visible instances and detail levels before and after the change. Median GPU time over 41 measured runs fell from 0.160 ms to 0.095 ms. On Vulkan, use `VIBE_LOG_GRASS=1` to capture placement timings and sample the draw counts every 60 frames.
+
+## Display sampling
+
+After building the shader target above, compare the ordinary post copy with its spatial resolve variant on Metal.
+
+```sh
+for pass in post_copy post_copy_resolve; do
+  MoltenVKShaderConverter -si "build/shader-check/shaders/$pass.comp.spv" -mo "build/$pass.metal"
+done
+swiftc -O tools/perf/check_display_sample.swift -o build/check_display_sample
+build/check_display_sample build/post_copy.metal build/post_copy_resolve.metal
+```
+
+The check uses RGBA16F inputs with linear filtering. It compares native pixels and sky transmission against the original bilinear path, checks upsampled colours against local bounds and compares supersampled checkerboards to an independent CPU coverage integral. On an M3 Pro the 120 × 70 to 96 × 56 case reduced the mean absolute error from 0.045 to 0.00090 on the normalized red channel. This synthetic measurement covers the filter only. Use the [resolution review](RENDER_REVIEW.md#resolution-and-pass-order) for in-game checks.

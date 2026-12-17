@@ -31,6 +31,13 @@ constexpr TerrainPath terrain_path(bool terrain, bool patches, float scale) {
 constexpr uint32_t scaled_extent(uint32_t n, float scale) {
     return std::max(1u, uint32_t(float(n) * std::clamp(scale, .25f, 1.f) + .5f));
 }
+// Vulkan bounds a mip chain by its longest side, even in a tiny window.
+constexpr uint32_t mip_levels(uint32_t w, uint32_t h, uint32_t limit) {
+    uint32_t count = 1;
+    for (uint32_t edge = std::max(w, h); count < limit && edge > 1; edge >>= 1) ++count;
+    return count;
+}
+
 constexpr uint32_t tiles(uint32_t n, uint32_t tile) { return (n + tile - 1) / tile; }
 // A dispatch per filter. X indexes occupied tiles and Z the 8x8 groups in
 // one tile. Even at 8K neither dimension exceeds the Vulkan minimum 65535.

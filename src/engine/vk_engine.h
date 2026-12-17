@@ -155,12 +155,13 @@ public:
 
 private:
     void init_vulkan();
-    void init_swapchain();
+    void init_swapchain(bool preserve_targets = false);
     void destroy_swapchain();
     // Destroys the swapchain image views and the per-image render semaphores and forgets the
     // images (not the swapchain itself): before a rebuild or a hand-over to/from the FSR3 proxy.
     void release_swapchain_views();
     void recreate_swapchain();
+    void rebuild_render_targets();  // device idle, depth released, extents final
 
     // Apply preset levels (0=Low, 1=Med, 2=High, 3=Ultra) to rt_.* fields.
     // Called from the UI when the user picks a preset. Marks rt_ dirty so
@@ -197,7 +198,8 @@ private:
     // re-create scene_color / history / motion_vec / bloom / depth so the
     // pipeline picks up the new resolution. Cheap (no shaders rebuild).
     // Triggered by the Apply button in the resolution menu.
-    void apply_render_scale();
+    float effective_render_scale(float requested) const;
+    void apply_render_scale(bool force = false);
     void init_depth_image();
     void destroy_depth_image();
     void init_commands();
@@ -384,7 +386,8 @@ private:
     VkFormat rr_guide_format(int i) const;
     void sl_shutdown();
     bool dlss_active() const;
-    void ensure_dlss_bindings();
+    bool dlss_output_ready() const;
+    void ensure_rr_bindings();
     VkBuffer filter_tiles_ = VK_NULL_HANDLE;
     VmaAllocation filter_tiles_alloc_ = nullptr;
     uint32_t filter_tile_words_ = 0;
@@ -521,12 +524,9 @@ private:
     VkColorSpaceKHR swapchain_colorspace_ = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     bool hdr_active_ = false;   // swapchain is A2B10G10R10 + HDR10 PQ
     VkExtent2D swapchain_extent_{};
-    // Resolution at which the world / TAA / bloom passes render. Equals
-    // swapchain_extent_ × rt_.render_scale (clamped to ≥ 1×1). Scene-color,
-    // motion-vec, history, depth and bloom mip-0 are all sized off this.
-    // Only the final compose pass targets swapchain_extent_; its linear
-    // sampler reads `history_color` at render_extent_ to do the (up/down)
-    // scale. Updated alongside swapchain_extent_ in recreate_swapchain().
+    // Actual world, depth, motion and TAA dimensions after backend limits
+    // and rounding. Bloom starts at half this size. Temporal upscalers,
+    // post colour, compose and UI use swapchain_extent_.
     VkExtent2D render_extent_{};
     std::vector<VkImage> swapchain_images_;
     std::vector<VkImageView> swapchain_views_;
@@ -646,6 +646,7 @@ private:
     // ground's pixels from it, the water pass the water's. lr = the low-resolution terrain pass.
     void init_terrain_water_pass();                      // (from init_terrain_raymarch_pipeline)
     void destroy_terrain_water_pass();
+    void water_history_fill(SceneUBO& data);
     void terrain_water_pass_prepare();                   // (per frame, before recording: the hit picture's size)
     bool terrain_water_pass_ready(bool lr);              // (hit and water pass built: the ground builds may be drawn)
     void render_terrain_hit(VkCommandBuffer cmd, bool lr);   // (a pass of its own, before the terrain's draw)
@@ -3691,11 +3692,10 @@ private:
     // Procedural baseline captured at init_world. delta_to_upload =
     // terrain_data_.heights[i] - terrain_baseline_heights_[i].
     std::vector<float> terrain_baseline_heights_;
-    // 32×32 max-height hi-Z grid, baked once at world load from
-    // terrain_data_.heights (post sculpt-overlay) + safety margin.
-    // Copied into SceneUBO.terrain_max_grid each frame. 1024 floats.
+    // Directional bounds of the last full height texture uploaded (water_work.h).
     std::array<float, 1024> terrain_max_grid_{};
     bool terrain_max_grid_ready_ = false;
+    uint32_t terrain_height_upload_ = 0;
     // Add stratified noise to the heightmap inside the rectangular
     // plateau region — gives the castle pad some natural relief
     // instead of being a perfect flat. Modifies terrain_data_ in
@@ -4189,18 +4189,20 @@ private:
     void post_fx_tracks(VkCommandBuffer cmd, const std::vector<glm::vec4>& stamps, glm::vec3 eye);
     void pfx_create_passes();
     void pfx_create_targets();
+    void pfx_resize_targets();
+    void pfx_create_dof_targets();
     void pfx_destroy_targets();
     void pfx_write_sets();
     void init_taau();
     void destroy_taau();
-    void recreate_taau_targets();
+    void create_taau_targets();
+    void release_taau_targets();
 
     // (the state of this is private to its own files: vk_engine/state/fsr2.h)
     struct Fsr2State;
     Fsr2State* fsr2_ = nullptr;
     void init_fsr2();
     void destroy_fsr2();
-    void recreate_fsr2_context();
     void dispatch_fsr2(VkCommandBuffer cmd);
 
     // (the state of this is private to its own files: vk_engine/state/fsr3.h)
@@ -4208,7 +4210,6 @@ private:
     Fsr3State* fsr3_ = nullptr;
     void init_fsr3();
     void destroy_fsr3();
-    void recreate_fsr3_context();
     void dispatch_fsr3(VkCommandBuffer cmd);
 
     void init_fsr3_fg();
@@ -4461,7 +4462,7 @@ private:
     GpuVendor gpu_vendor_ = GpuVendor::Unknown;
     std::string gpu_name_;
     void detect_gpu_vendor();
-    void apply_vendor_upscaler_defaults();   // after load_settings (upscaler_auto)
+    void apply_vendor_upscaler_defaults(bool auto_pick = true);
     // AMD Anti-Lag 2 (VK_AMD_anti_lag).
     bool anti_lag_supported_ = false;
     PFN_vkAntiLagUpdateAMD anti_lag_fn_ = nullptr;
@@ -4475,6 +4476,7 @@ private:
     // RT scene size.
     uint32_t last_tlas_n_ = 0;
     bool resize_requested_ = false;
+    bool render_scale_pending_ = false;
     // Render targets are only rebuilt at the start of a frame (run loop), never in the middle of
     // one: a change made from the menu rebuilt them between the frame's "ensure" step and its
     // drawing, and the frame then read G-buffer views that no longer existed (device lost,

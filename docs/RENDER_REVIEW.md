@@ -173,6 +173,50 @@ python tools/perf/compare_render.py build/river-before build/river-after --out b
 
 Compare `terrain_hit`, `terrain_grid` when active, `w_terrain_ground` and `w_terrain_water` separately. Inspect the waterline on the bridge piers, the foam on the rapid, the snow edge and the transition to sea swell. Check frame p50 and p99 alongside these stage times.
 
+## Water reflections and forest shadows
+
+Changes since `2c759598`. Rebuild shaders and the executable together. The scene block is 41,504 bytes. The last member starts at byte 41,488. The separate river table in compose is unchanged.
+
+* The 64 wake sources keep their original order. Each 32 m cell stores two masks covering all possible influences up to 4.5 m/s, including the full foam tail. The original distance test runs on each candidate. Small lists, stronger currents and positions outside the 512 m window use the complete list.
+* At full riverbed coverage the shader keeps the normal and skips the underlying land colour. Gravel uses the maximum possible strip height and slope before evaluating noise. Fine slopes drop out only at zero weight, with the original contribution to specular variance.
+* Each full height upload, including region overlays and terrain edits, updates the 16×16 directional maxima. Reflection rays use one lookup to tighten their upper exit height. The maximum includes all bilinear neighbours in the forward quadrant. This applies only to the baked height texture. The procedural ground march retains its existing rules.
+* The castle can block the water's direct sun before tracing another shadow ray. Partial visibility around the existing 0.05 threshold retains the original ordering. Object reflections still use live lighting.
+* Forest blocker searches skip surface material IDs and triangle reconstruction. The point sun uses a single sample for identical directions. Soft shadow budgets are unchanged. Leaf atlas tags start at two because one identifies a person in lighting and weather. Check contact shadows and rain shelter under the first tree species in particular.
+
+### Optional water history
+
+The split water pass runs at full rate by default. `VIBE_WATER_HISTORY=1` alternates eligible 8×8 blocks for reflected terrain material, `2` enables terrain self-shadow history, and `3` enables both. The buffer takes 63.3 MiB at 1920×1080 and at most 96 MiB. Larger viewports store a subset of whole blocks. Blocks outside that subset shade at full rate. Without the option there is no history allocation.
+
+Reuse lasts one frame. A change to the camera, projection, resolution, height upload, shadow softness or sun direction beyond the tolerance disables reuse. Hits, surface normals, moving objects, clouds and lighting stay live. At 40 m and beyond, calm water checks the new hit within a tenth of the estimated pixel footprint, capped at 2 cm, and requires the same packed normal. Closer water may reuse only fully lit or fully blocked terrain visibility within 8 mm. A trial that reused intersection distances could select a farther bank even when the previous crossing was still valid. That path was removed.
+
+### Local checks and capture procedure
+
+On the Apple M3 Pro, the isolated Vulkan obstacle shader matched the previous combined flow, foam and slope outputs across six 1024×1024 synthetic grids. Four more grids exercised the castle shadow gate and slope weights. Shadow values matched and the largest difference in the projected normal plus variance was 4.48e-8 or less. Eleven synthetic height and history scenarios using a 257×257 heightfield preserved every tested first-hit distance. They included stale records, cuts, changed rays and shadow/material mismatches. These checks cover arithmetic and record access. Full images and frame times still require a GPU supporting `VK_KHR_ray_query`.
+
+The table shows isolated compute time in milliseconds per 1,048,576 positions. Each number is the median of five runs of seven timed batches after three warm-ups. Each batch used six dispatches per version for the obstacle and height tests, or 48 for the shorter normal test. The tests used synthetic piers and a bilinear height function. These timings exclude the optional history.
+
+| Workload | Previous | Current |
+| --- | ---: | ---: |
+| 64 obstacles across a 512 m square | 1.291 | 0.502 |
+| 64 obstacles across a central 64 m square | 2.206 | 1.864 |
+| 64 obstacles at 5 m/s, full list | 4.032 | 4.019 |
+| Elevated rays above the banks | 0.176 | 0.058 |
+| Rays towards a bank with low relief | 2.665 | 2.839 |
+| Fine slopes, 4–8 cm per pixel | 0.363 | 0.339 |
+| Fine slopes, 27–33 cm per pixel | 0.332 | 0.084 |
+
+Timings varied between runs. The high-current fallback and near slopes sometimes cost more, especially in short batches. The low-relief case above also regressed. Use the individual switches on a target GPU before extrapolating to a game frame.
+
+For a history comparison use one build, the same backend and consecutive frames. Capture summer and winter with the camera held, then repeat with `--motion walk` on both runs. Check the bridge, exposed banks and the transition to rough water for alternating patches, lag or edge flicker. Review `w_terrain_water`, p50 and p99 separately.
+
+```sh
+python tools/perf/castle_winter.py --exe build/vibe.exe --out build/water-full --views river_bridge river_rapids river_bank river_mouth --sequence 12 --detail --timings --size 1920x1080 --backend taa
+VIBE_WATER_HISTORY=1 python tools/perf/castle_winter.py --exe build/vibe.exe --out build/water-reuse --views river_bridge river_rapids river_bank river_mouth --sequence 12 --detail --timings --size 1920x1080 --backend taa
+python tools/perf/compare_render.py build/water-full build/water-reuse --water-ab history --out build/water-comparison.json
+```
+
+The comparator checks the draw log for held views. During a walk the camera can invalidate every frame, so it checks allocation instead. Neither log measures the fraction of cache hits. To isolate the other changes use `VIBE_NO_PIER_GRID=1` with `--water-ab piers` or `VIBE_NO_REFLECTION_BOUNDS=1` with `--water-ab bounds`. Change one option per comparison.
+
 ## Comparing builds
 
 Use the revised script for both captures. Keep the same GPU, driver, game assets and graphics options. Give each executable its own matching shader directory. Warm the caches first. The comparison needs Pillow 9.1 or later.
@@ -240,3 +284,28 @@ Compare like seasons across builds. The script's `delta_ms` is winter minus summ
 1. **Forest.** Separate vegetation depth, colour and ray cost with [fixed forest views and primitive counts](FOREST_PERFORMANCE.md). Use `--detail` to compare `visibility_tiles`, `visibility_trace`, `visibility_lamps` and `visibility_join` where active.
 2. **Castle and high terrain.** Separate shelter, terrain intersection and ground shading. Compare `VIBE_NO_SHELTER_MAP=1` and `VIBE_RM_QUAD=0` independently at the same GI interval. Check winter against summer and include the roof view. See [lighting comparisons](LIGHTING_PERFORMANCE.md#winter-and-the-castle).
 3. **Slow frames.** If p99 spikes while pass times are stable, correlate terrain and vegetation streaming with graphics timeline waits. Compare the staged upload path with the conservative synchronization setting. Include rapid streaming, camera cuts and resizes under synchronization validation.
+
+## Resolution and pass order
+
+Use the allocated scene size when choosing a shader or an SDK mode. The menu can hold an unapplied value. For example, on a 1920 × 1080 display a 50% request with the default FSR 3 floor produces a 1478 × 832 scene. Changing that request to 67% still produces 1478 × 832. The frame-rate controller skips those equivalent levels. A scene-only resize keeps presentation intact unless frame generation requires the full teardown.
+
+| Stage | Pixel grid | Reason |
+| --- | --- | --- |
+| World geometry, depth, motion, lighting and TAA | Internal scene | Motion and projection jitter refer to these pixels. The patch terrain path can reduce material shading while keeping depth and water at scene resolution. |
+| Bloom | Starts at half the scene dimensions | The first level samples pre-sky TAA. On external upscalers TAA supplies bloom only and can be skipped with bloom off. Moving the source to the final sky-filled image would change which highlights bloom. |
+| DLSS, FSR or TAAU | Display output | Only a ready producer for this input size is selected. Above 100%, internal TAA keeps the extra samples. |
+| Local tone mapping | One eighth of each display dimension, rounded up | The mip chain ends when its longest edge reaches one texel or the configured level limit is reached. |
+| Depth of field, motion blur and glare | Half-size lens fields, 16 × 16 motion tiles and display-sized colour | The first display-sized colour writer resolves scaled internal TAA. Motion blur following the lens already has a display-sized image. |
+| Compose, then interface | Display | Compose handles scaling when no post colour pass ran. Sharpening precedes haze and fog. Sky transmission uses the same bilinear filter as the depth mask. |
+
+At 3840 × 2160 the two optional RGBA16F TAAU histories account for 126.6 MiB. The optional lens intermediates account for another 174.0 MiB across five half-size eight-byte textures, one full-size RGBA16F colour and one full-size R32F depth texture. These are image payloads before allocation padding. The first active dialogue or story camera can incur a one-time allocation. Enabling aim blur prewarms the group before aiming. It remains available until the display size changes or the renderer exits.
+
+### Verification
+
+The spatial resolver uses the existing EASU filter below display size and integrates the source footprint for supersampling. See [the GPU sampling check](SHADERS.md#display-sampling). The native motion blur, glare copy and lens combine binaries match the baseline in both depth configurations. The variants add work for scaled internal TAA and can cost more than a single bilinear fetch.
+
+For a hardware run, keep a fixed view at the river and repeat in the castle forest. Use a disposable settings copy. Record the actual scene and output sizes from the log alongside GPU pass times and frame p99.
+
+- Use `VIBE_TEST_SCALE_UI=180:0.50,360:0.67,540:0.77,720:1.00,900:1.25,1080:0.77` on FSR 3 with a 0.77 floor. The first three requests share one resolution. The 1.25 frame uses internal TAA. Repeat with DLSS, with TAAU, and with both temporal upscalers off.
+- On the FSR 3 path combine `VIBE_TEST_FG_TEARDOWN=240:480` with an unapplied render scale. The plain swapchain should keep the old scene dimensions. Try a real window resize during the transition as well.
+- At an odd window size repeat with `VIBE_TEST_SHIMMER=1`, lens blur, motion blur and glare. Check roof and foliage edges, water highlights, sky transmission, text and camera cuts. Run synchronization validation separately from timing.

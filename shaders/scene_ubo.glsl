@@ -287,6 +287,9 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4   tree_shadow_right, tree_shadow_up, tree_shadow_sun;
     uvec4  tree_shadow_map; // device address (zero = off), float bits of tree range and RT rim
     RiverTable river;
+    vec4   pier_domain;
+    uvec4  pier_cells[128];
+    uvec4  water_history; // optional buffer address, 8x8 blocks per row, flags and stride
     vec4   layout_end;
 } scene;
 

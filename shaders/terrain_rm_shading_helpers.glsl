@@ -871,6 +871,14 @@ float raymarchReflectHM(vec3 ro, vec3 rd, float lod) {
     float t = 0.5 + 2.0 * lod, t_prev = 0.0;
     float stride = 1.0 + 3.0 * lod;
     int n_max = int(mix(96.0, 30.0, lod)), n_bis = lod > 0.5 ? 3 : 5;
+    // Bound a rising ray by every texel ahead, including off-axis
+    // peaks and bilinear neighbours. Tighten the existing exit once,
+    // keeping the march and all bisections free of extra samples.
+    if (rd.y >= 0.0) {
+        ivec2 c = ivec2(clamp((ro.xz / kHeightmapSide + 0.5) * 16.0, vec2(0), vec2(15)));
+        int q = (rd.x < 0.0 ? 1 : 0) + (rd.z < 0.0 ? 2 : 0);
+        maxH = min(maxH, scene.terrain_max_grid[c.y * 16 + c.x][q]);
+    }
     for (int i = 0; i < n_max; ++i) {
         vec3 p = ro + rd * t;
         if (p.y > maxH && rd.y >= 0.0) return -1.0;

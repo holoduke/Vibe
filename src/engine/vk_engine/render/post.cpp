@@ -169,23 +169,45 @@ void VulkanEngine::init_compose() {
 
 void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
     if (!compose_->desc_sets[0]) return;
-    // The settings tick runs before command recording. Preparing FSR3 in
-    // the dispatch itself left compose bound to a different image for a frame.
-#ifdef VIBE_HAVE_FSR3
-    if (only_if_changed && rt_.fsr2_enabled && rt_.fsr_backend == 1 &&
-        !fsr3_->context_valid && !fsr3_->fatal) {
-        init_fsr3();
-        if (fsr3_->fatal && fsr2_->context_valid) rt_.fsr_backend = 0;
-    }
-#endif
     using Source = upscale_plan::Source;
-    const auto next = upscale_plan::frame_source(rt_.fsr2_enabled, rt_.fsr_backend, dlss_active(),
-        fsr3_->context_valid && fsr3_->output_view && !fsr3_->fatal,
-        fsr2_->context_valid && fsr2_->output_view,
-        rt_.taau_enabled && taau_->pipeline && taau_->view[0] && taau_->view[1]);
+    const auto plan = upscale_plan::frame_plan({render_extent_.width, render_extent_.height},
+        {swapchain_extent_.width, swapchain_extent_.height}, rt_.fsr2_enabled, rt_.fsr_backend,
+        rt_.taau_enabled && taau_->pipeline);
+    // Prepare the selected producer before recording. This is also the only
+    // place that rebinds its image after a resize or a settings change.
+    if (plan.enabled && plan.backend == 2 && dlss_->supported && !dlss_output_ready()) {
+        if (dlss_->output_view) vkDeviceWaitIdle(device_);
+        init_dlss();
+    }
+#ifdef VIBE_HAVE_FSR3
+    if (plan.enabled && plan.backend == 1 && !fsr3_->context_valid && !fsr3_->fatal)
+        init_fsr3();
+#endif
+    const bool dlss = dlss_output_ready();
+    const bool fsr3 = fsr3_->context_valid && fsr3_->output_view && !fsr3_->fatal;
+    const bool need_fsr2 = plan.needs_fsr2(dlss, fsr3);
+    if (need_fsr2 && !fsr2_->attempted) {
+        fsr2_->attempted = true;
+        init_fsr2();
+    }
+    if (!need_fsr2 && !fsr2_->context_valid) fsr2_->attempted = false;
+    const auto next = plan.source(dlss, fsr3, fsr2_->context_valid && fsr2_->output_view);
+    if (next == Source::Fsr2 && fsr3_->fatal && rt_.fsr_backend == 1) {
+        // Preserve the FSR3 quality floor on fallback, even during resize.
+        rt_.render_scale = effective_render_scale(rt_.render_scale);
+        rt_.fsr_backend = 0;
+    }
     const bool changed = next != compose_->source;
     if (only_if_changed && !changed) return;
     wait_gpu_frames_idle();
+    // Only the active temporal upsampler needs two screen-sized histories.
+    // After resize these sets must also point at the new scene and depth views.
+    if (next == Source::Taau) {
+        if (!taau_->view[0]) create_taau_targets();
+    } else if (taau_->view[0]) {
+        release_taau_targets();
+    }
+    if (!need_fsr2 && fsr2_->context_valid) destroy_fsr2();
     if (changed) {
         svgf_->history_valid = false;
         taa_->history_valid = false;
@@ -199,6 +221,10 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
                    next == Source::Taau ? "TAAU" : "TAA");
     }
     refresh_material_sampler();
+    // Update every size-dependent source before the post and DoF copies
+    // inherit bindings 12-14. No shimmer image can be replaced during draw.
+    pfx_resize_targets();
+    write_lens_fx_compose_bindings();
     for (int s = 0; s < kHistorySlots; ++s) {
         VkImageView hist_src = next == Source::Dlss ? dlss_->output_view
                               : next == Source::Fsr3 ? fsr3_->output_view
@@ -261,8 +287,6 @@ void VulkanEngine::rewrite_compose_image_bindings(bool only_if_changed) {
         // fit (compose 11), and post_fx's own copies of this set (post_fx.cpp).
         post_fx_bind_compose(s, hist_src);
     }
-    // Rain on the lens, heat shimmer, the moon (compose 12 - 14; lens_fx.cpp).
-    write_lens_fx_compose_bindings();
 }
 
 void VulkanEngine::destroy_compose() {

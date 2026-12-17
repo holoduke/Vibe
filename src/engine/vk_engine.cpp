@@ -49,6 +49,7 @@
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/state/taa.h"
 #include "engine/vk_engine/state/fsr3.h"
+#include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/nheight.h"
 #include "engine/frame_pacer.h"
 // Pulled in here (not in vk_engine.h) so the unique_ptr<voxel::VoxelWorld>
@@ -302,28 +303,17 @@ void VulkanEngine::init() {
     boot::mark("device");
     init_pipeline_cache(); tm("init_pipeline_cache");
     if (!loader::paints()) loader::early_end();      // (the thread only read the pictures: the Vulkan loader draws)
-    auto target_settings = [&] {
-        return std::tuple{rt_.render_scale,rt_.hdr_output,rt_.fsr2_enabled,rt_.fsr_backend,rt_.fsr_min_render_scale};
-    };
-    const auto initial_targets = target_settings();
+    const int initial_hdr = rt_.hdr_output;
     init_swapchain(); tm("init_swapchain");
     init_depth_image(); tm("init_depth_image");
     init_commands(); tm("init_commands");
     init_upload_ring(); tm("init_upload_ring");     // frames-in-flight staging + gfx timeline semaphore
     init_sync(); tm("init_sync");
     init_gpu_query_pool(); tm("init_gpu_query_pool");
-    // FSR2 needs the swapchain (displaySize) before its context can be
-    // created; the per-frame dispatch path (Phase 4) is still gated on
-    // rt_.fsr2_enabled, so the toggle remains the sole runtime switch.
-    init_fsr2(); tm("init_fsr2");
-    init_dlss(); tm("init_dlss");   // Streamline DLSS output (no-op without SDK / unsupported GPU)
+    // Upscaler outputs are allocated after the backend and final size are known.
     // ImGui before everything else that is long: the loading screen is drawn with it (loader_screen.cpp).
     init_imgui(); tm("init_imgui");
     loader_upload_art_();                 // (the two pictures as textures: for the fade over the game's first frames)
-    // FSR3 init is lazy (only fires when the user picks fsr_backend=1
-    // in the UI). The ffx-api SDK's session-2 status was crash-on-
-    // create at startup; deferring keeps the engine launchable even
-    // if the SDK's create path AVs in the user's environment.
     // Loader is presentable from here on. Each subsequent step is the
     // long-running ones (init_world / init_rt / shadow bake) that the
     // user used to stare at a blank window for.
@@ -378,10 +368,9 @@ void VulkanEngine::init() {
     }
     apply_vendor_upscaler_defaults();
     // Vendor defaults or migration can change the early choices.
-    if (target_settings() != initial_targets ||
-        (rt_.fsr2_enabled && rt_.fsr_backend == 2 && dlss_->supported && rt_.render_scale < .5f)) {
+    {
         const VkFormat fmt_before = swapchain_format_;
-        apply_render_scale();
+        apply_render_scale(initial_hdr != rt_.hdr_output);
         // ImGui's pipeline was made for the swapchain's first format (the loading screen needs it
         // early): made again when the saved settings chose another (HDR on or off).
         if (imgui_initialized_ && swapchain_format_ != fmt_before) {
@@ -496,7 +485,7 @@ void VulkanEngine::init() {
     // bloom must run before compose so binding 3's bloom_->mip_views[0] is
     // live when compose's descriptor set is written.
     init_taa(); tm("init_taa");
-    init_taau(); tm("init_taau");
+    init_taau(); tm("init_taau");  // Pipeline only. Allocate histories when selected.
     init_bloom(); tm("init_bloom");
     init_compose(); tm("init_compose");
     // Reuses the TAA vertex module. Optional images are allocated on first use.
@@ -699,7 +688,10 @@ void VulkanEngine::run(const RunOptions& opts) {
             window_->framebuffer_size(fw, fh);
             if (fw > 0 && fh > 0 && (fw != swapchain_extent_.width || fh != swapchain_extent_.height)) resize_requested_ = true;
         }
-        if (resize_requested_) { recreate_swapchain(); tr_lowres_recreate_pending_ = false; }      // (rebuilds the low-resolution terrain targets too)
+        // A window resize also picks up the latest render scale. Apply at most once.
+        if (resize_requested_) recreate_swapchain();
+        else if (render_scale_pending_) apply_render_scale();
+        render_scale_pending_ = false;
         if (tr_lowres_recreate_pending_) { tr_lowres_recreate_pending_ = false; recreate_terrain_raymarch_lowres(); }
         in_frame_ = true;
 
@@ -1030,8 +1022,8 @@ void VulkanEngine::run(const RunOptions& opts) {
                 // The proxy swapchain is wanted while FSR 3 + the frame-generation switch are on.
                 // NOT tied to the frame-time auto-off (fg_runtime_disabled_): that only switches
                 // generation off in the FG configure call and keeps the proxy (frame.cpp).
-                const bool proxy_wanted = rt_.fsr2_enabled && rt_.fg_enabled &&
-                                          !fsr3_->fg_fatal && rt_.fsr_backend == 1;
+                const bool proxy_wanted = compose_->source == ComposeState::Source::Fsr3 &&
+                                          rt_.fg_enabled && !fsr3_->fg_fatal;
                 const bool fg_should_run = proxy_wanted && !fg_runtime_disabled_;
                 // A plain swapchain build after a teardown failed earlier: try again (the surface
                 // may still have been held for a moment), give up only after the deadline.
@@ -1040,7 +1032,7 @@ void VulkanEngine::run(const RunOptions& opts) {
                 if (fsr3_->plain_rebuild_pending) {
                     plain_retry_at = glfwGetTime() + 0.1;
                     try {
-                        init_swapchain();
+                        init_swapchain(/*preserve_targets=*/true);
                         fsr3_->plain_rebuild_pending = false;
                         log::info("[fsr3 sc] plain swapchain rebuilt on retry");
                     } catch (const std::exception& e) {
@@ -1063,7 +1055,7 @@ void VulkanEngine::run(const RunOptions& opts) {
                     destroy_fsr3_swapchain();
                     release_swapchain_views();
                     try {
-                        init_swapchain();
+                        init_swapchain(/*preserve_targets=*/true);
                     } catch (const std::exception& e) {
                         log::warnf("[fsr3 sc] plain swapchain after teardown failed (%s) - retrying", e.what());
                         fsr3_->plain_rebuild_pending  = true;

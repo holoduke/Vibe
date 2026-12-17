@@ -1571,7 +1571,7 @@ void VulkanEngine::record_lighting_and_upscale(FrameData& frame) {
     // there is no such output: then the FX pass drew them).
     glass_draw_lenses_hr(frame.command_buffer);
 
-    // (DLSS on/off + output (re)creation: ensure_dlss_bindings(), before recording.)
+    // The selected output is prepared by rewrite_compose_image_bindings before recording.
 
     // ---------- Pass 2.25: TAAU temporal upsample (optional) ----------
     // Reads LR history (just written) + LR motion + LR depth + previous-

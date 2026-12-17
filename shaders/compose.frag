@@ -790,19 +790,16 @@ void main() {
     }
     if (!uw && lfx.lens.y > 0.5)
         sample_uv = clamp(sample_uv + textureLod(u_shimmer, gl_FragCoord.xy * pc.viewport.zw, 0.0).rg, vec2(0.001), vec2(0.999));
-    // FSR1 EASU upscale for the colour history — edge-adaptive 12-tap
-    // reconstruction that's much sharper than bilinear or Catmull-Rom
-    // at non-100 % render scale, with no ringing halos.
-    vec2 src_size = vec2(textureSize(history_color, 0));
-    // viewport.xy carries packed grading controls. Only reconstruct when
-    // scaling or refracting. The sky-filled FSR path always uses a direct read.
+    // With no post colour pass, compose can be the first display-sized
+    // consumer of internal TAA. Optical distortion still reconstructs a
+    // native image at fractional coordinates on the non-FSR paths.
     bool taau = pc.tone.x >= 32.0;
     bool filled = !taau && pc.tone.x > 15.5;
+    vec2 src_size = vec2(textureSize(history_color, 0));
     bool native_size = all(lessThan(abs(src_size * pc.viewport.zw - 1.0), vec2(1e-5)));
-    bool direct = filled || (native_size && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5);
-    vec4 source = direct ? textureLod(history_color, sample_uv, 0.0) : vec4(0.0);
-    vec3 hdr = direct ? source.rgb
-                      : fsr1_easu(history_color, sample_uv, src_size);
+    bool refract_native = !filled && native_size && (uw || max(lfx.lens.x, lfx.lens.y) > 0.5);
+    vec4 source = display_sample(history_color, sample_uv, pc.viewport.zw, refract_native);
+    vec3 hdr = source.rgb;
     // Chromatic aberration REMOVED. Tried it as cinematic polish but
     // produced three real artifacts the user immediately noticed:
     // (a) purple haze on object silhouettes against the sun,
@@ -865,10 +862,9 @@ void main() {
             // the JITTERED render-res depth - classifying silhouettes with
             // them put sky on roof pixels (dark rim) and missed it on sky
             // pixels (light rim), shifting every frame.
-            if (!direct) source = textureLod(history_color, sample_uv, 0.0);
             float a = clamp(source.a, 0.0, 1.0);
             if (a > 0.002) {
-                hdr = source.rgb;
+                hdr = refract_native ? textureLod(history_color, sample_uv, 0.0).rgb : source.rgb;
                 // DLSS already contains the sky. Only a mixed edge needs
                 // its radiance again to separate fog from the background.
                 if (sky_w < 0.999) {
@@ -889,7 +885,7 @@ void main() {
             vec3 dir = view_ray(uv);
             // Both TAA and TAAU store zero transmission on geometry.
             // Post effects can change the colour grid relative to depth.
-            if (!direct) source = textureLod(history_color, sample_uv, 0.0);
+            if (refract_native || (!native_size && source.a <= 0.0)) source = textureLod(history_color, sample_uv, 0.0);
             float T = clamp(source.a, 0.0, sky_w);
             vec3 kClear = (pc.sky_color.w > 0.5) ? pc.sky_color.rgb : vec3(0.55, 0.72, 0.95);   // what deferred left in sky pixels
             // Bilinear colour whenever a sky tap is involved: T uses the
@@ -1267,7 +1263,7 @@ void main() {
         ivec2 i0 = ivec2(floor(st)) - 1; vec2 fr = st - vec2(i0);
         // (the pixel's brightness as the tone mapping's texels saw it - the history, exposed, in stops (ltm_base.comp) - not the
         //  colour here, which compose has hazed, bloomed and flared since: by that the texels were matched wrongly, in blocks)
-        vec3 lsrc = (direct && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5)
+        vec3 lsrc = (native_size && !uw && max(lfx.lens.x, lfx.lens.y) <= 0.5)
                   ? source.rgb : textureLod(history_color, gl_FragCoord.xy * pc.viewport.zw, 0.0).rgb;
         if (pfx.d.expo3.z < 0.5 && depth >= 0.9999999) lsrc = vec3(pfx.d.expo3.y);      // (ltm_lum.comp: the sky not in the history)
         float lp = log2(max(dot(clamp(lsrc, vec3(0.0), vec3(64.0)), vec3(0.2126, 0.7152, 0.0722)) * pfx_exposure(pfx.d), 1e-5)), gs = 0.0, ws = 0.0;

@@ -822,52 +822,7 @@ void VulkanEngine::init_world() {
             return jolt_heights;
         });
         ++terrain_rev_;
-        // Bake the 32×32 hi-Z max-cell grid from the (post sculpt-
-        // overlay) heightmap. Each grid cell holds the MAX terrain
-        // height over its 64 m × 64 m footprint + a 15 m safety
-        // margin. The margin covers (a) the stride-free exact max so
-        // no real peak is under-reported, and (b) moderate runtime
-        // sculpt brush raises before a rebake. The marcher only uses
-        // this to SKIP empty cells (never to declare sky), so a
-        // too-LOW value would clip terrain — hence the generous
-        // margin. A too-HIGH value just costs a few extra FBM steps.
-        {
-            const int W = hm.dim + 1;                  // 2049 (row pitch)
-            const int G = 32;                          // grid side
-            // Cell boundaries MUST use `dim` (2048), NOT W (2049), so
-            // they line up exactly with the shader's cellMaxHeight():
-            //   shader c = floor((wp/2048 + 0.5) * 32) = floor(hm_x/64)
-            // Using W here gave (gx*2049)/32 в‰€ gx*64.03 — an off-by-
-            // fraction that made the shader sample a NEIGHBOURING grid
-            // cell at distance. If that neighbour's max was lower, the
-            // marcher skipped a cell that actually held terrain the
-            // ray would hit → distant low terrain showed as SKY.
-            const int D = hm.dim;                      // 2048
-            // 40 m safety (was 15). The coarse heightmap-derived max
-            // under-represents the shader FBM's sub-texel spikes; on
-            // rugged distant terrain a 15 m margin let the skip jump
-            // over real peaks. 40 m is still far below any open-sky
-            // gap so the perf benefit (skipping genuine air) is kept.
-            for (int gz = 0; gz < G; ++gz) {
-                int z0 = (gz * D) / G;
-                int z1 = ((gz + 1) * D) / G;
-                for (int gx = 0; gx < G; ++gx) {
-                    int x0 = (gx * D) / G;
-                    int x1 = ((gx + 1) * D) / G;
-                    float mx = -1e9f;
-                    for (int z = z0; z < z1; ++z) {
-                        const float* row = hm.heights.data() +
-                            static_cast<size_t>(z) * static_cast<size_t>(W);
-                        for (int x = x0; x < x1; ++x) {
-                            if (row[x] > mx) mx = row[x];
-                        }
-                    }
-                    terrain_max_grid_[static_cast<size_t>(gz) * G + gx] =
-                        mx + 40.0f;
-                }
-            }
-            terrain_max_grid_ready_ = true;
-        } WTM();
+        WTM();
         // Skip the rasterised terrain (BLAS source mesh + CLOD patch)
         // when the procedural raymarch is the active terrain. Caveat:
         // toggling raymarch OFF at runtime lazy-builds via

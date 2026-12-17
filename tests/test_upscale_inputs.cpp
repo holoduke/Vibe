@@ -74,3 +74,94 @@ TEST_CASE("compose reads only the selected ready output, including first-frame f
         }
     }
 }
+
+TEST_CASE("real output dimensions gate SDK dispatch and fallback images", "[upscale]") {
+    using namespace upscale_plan;
+    constexpr Size screen{1919, 1079};
+    CHECK(resolve(2, true, false, false) == 1);
+    CHECK(render_scale(1.25f, true, kNone, 0.77f) == 1.25f);
+    CHECK(render_scale(0.4f, true, 2, 0.77f) == 0.5f);
+    CHECK(render_scale(0.4f, false, 2, 0.77f) == 0.4f);
+    CHECK((scaled({1, 1}, 0.1f) == Size{1, 1}));
+    const Size half = scaled(screen, 0.5f);
+    CHECK((half == Size{960, 540}));
+    CHECK(dlss_size(half, screen));
+    CHECK_FALSE(dlss_size({959, 540}, screen));
+    CHECK_FALSE(dlss_size({960, 539}, screen));
+    auto pending = frame_plan({959, 540}, screen, true, 2, true);
+    CHECK(pending.needs_fsr2(true, true));
+    CHECK(pending.source(true, true, true) == Source::Fsr2);
+    CHECK(pending.source(true, true, false) == Source::Taau);
+
+    for (int backend : {0, 1, 2}) {
+        for (Size input : {scaled(screen, 1.25f), Size{1920, 1079}, Size{1919, 1080}}) {
+            const auto plan = frame_plan(input, screen, true, backend, true);
+            CHECK_FALSE(plan.needs_fsr2(true, true));
+            CHECK(plan.source(true, true, true) == Source::Taa);
+        }
+        for (Size input : {half, screen}) {
+            for (int mask = 0; mask < 32; ++mask) {
+                bool enabled = mask & 1, dlss = mask & 2, fsr3 = mask & 4, fsr2 = mask & 8, taau = mask & 16;
+                const auto plan = frame_plan(input, screen, enabled, backend, taau);
+                const auto expected = frame_source(enabled, backend, dlss, fsr3, fsr2, taau);
+                CAPTURE(backend, mask);
+                CHECK(plan.source(dlss, fsr3, fsr2) == expected);
+                CHECK(plan.needs_fsr2(dlss, fsr3) ==
+                      (frame_source(enabled, backend, dlss, fsr3, true, taau) == Source::Fsr2));
+            }
+        }
+    }
+}
+
+TEST_CASE("auto resolution budgets actual pixels and skips duplicate steps", "[upscale]") {
+    using namespace upscale_plan;
+    constexpr Size out{3440, 1440};
+    constexpr float floor = render_scale(0.5f, true, 1, 0.77f);
+    const auto at_floor = scale_steps(out, scaled(out, floor), floor, 28.f, 16.f);
+    CHECK(at_floor.down.scale == 0.f);
+    CHECK(at_floor.up.scale == 0.85f);
+    const auto over = scale_steps(out, out, floor, 24.f, 16.f);
+    CHECK(over.down.scale == floor);
+    CHECK(over.up.scale == 0.f);
+    const auto fit = scale_steps(out, out, floor, 19.f, 16.f);
+    CHECK(fit.down.scale == 0.85f);
+    CHECK(fit.down.ms == Approx(19.f * (0.25f + 0.75f * 0.85f * 0.85f)));
+    CHECK(scale_steps(out, scaled(out, 1.25f), floor, 19.f, 16.f).down.scale == 1.f);
+    CHECK(scale_steps(out, scaled(out, .4f), .5f, 10.f, 16.f).up.scale == .5f);
+    CHECK(scale_steps(out, out, 1.f, 40.f, 16.f).down.scale == 0.f);
+
+    for (Size screen : {Size{1, 1}, Size{7, 3}, Size{1279, 719}, Size{3840, 2160}}) {
+        for (float minimum : {.5f, .66f, .77f, 1.f}) {
+            for (int pct = 40; pct <= 200; ++pct) {
+                const auto input = scaled(screen, std::max(minimum, pct / 100.f));
+                const auto steps = scale_steps(screen, input, minimum, 30.f, 16.f);
+                if (steps.up.scale) {
+                    CHECK(steps.up.scale >= minimum);
+                    CHECK(scaled(screen, steps.up.scale).pixels() > input.pixels());
+                }
+                if (steps.down.scale) {
+                    CHECK(steps.down.scale >= minimum);
+                    CHECK(scaled(screen, steps.down.scale).pixels() < input.pixels());
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("the first display-sized colour pass handles spatial scaling exactly once", "[upscale]") {
+    using namespace upscale_plan;
+    using Stage = SpatialResolve;
+    constexpr Size screen{1919, 1079};
+    for (int mask = 0; mask < 8; ++mask) {
+        const bool dof = mask & 1, blur = mask & 2, glare = mask & 4;
+        const Stage first = dof ? Stage::DepthOfField : blur ? Stage::MotionBlur :
+                            glare ? Stage::GlareCopy : Stage::Compose;
+        for (auto source : {Source::Taa, Source::Taau, Source::Fsr2, Source::Fsr3, Source::Dlss}) {
+            for (float scale : {0.5f, 0.77f, 1.f, 1.25f, 2.5f}) {
+                CAPTURE(mask, scale);
+                const auto stage = spatial_resolve(source, scaled(screen, scale), screen, dof, blur, glare);
+                CHECK(stage == (source == Source::Taa && scale != 1.f ? first : Stage::None));
+            }
+        }
+    }
+}

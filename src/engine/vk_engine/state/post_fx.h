@@ -44,6 +44,7 @@ struct PfxPass {
     VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE;
+    VkPipeline resolve_pipe = VK_NULL_HANDLE;  // optional spatial resolve for internal TAA
 };
 
 struct VulkanEngine::PostFxState {

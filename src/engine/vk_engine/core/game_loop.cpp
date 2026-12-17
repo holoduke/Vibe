@@ -1037,8 +1037,8 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
         ensure_grass_raster_built();
     }
     // Prepare output views before choosing the source for this entire frame.
-    { CPU_SCOPE("+uk-dlss"); ensure_dlss_bindings(); }
     { CPU_SCOPE("+uk-upscale"); rewrite_compose_image_bindings(true); }
+    { CPU_SCOPE("+uk-dlss"); ensure_rr_bindings(); }
     { CPU_SCOPE("+uk-cloud"); ensure_cloud_target(); }
     // Day / night clock + weather drive the sun, sky, clouds, fog and wind.
     { CPU_SCOPE("env"); apply_environment(state_ == State::Playing ? frame_dt : 0.0f); }

@@ -461,7 +461,10 @@
         }
         float hab = pos.y - wl;
         float sea_b = smoothstep(1350.0, 1750.0, rm_home_dist(pos.xz));
-        if (hab > -0.3 && hab < 3.2 && sea_b < 1.0) {
+        // The two value noises are bounded by one. Leave a centimetre
+        // above the largest possible top + feather for floating-point error.
+        float bank_max = 1.3 * (st > rm_wl_here ? 2.3 : 1.0) + 0.13;
+        if (hab > -0.3 && hab < bank_max && sea_b < 1.0 && nor.y > 0.45 && rm_cliff < 1.0) {
             float top = (0.30 + 0.60 * tile_noise2(pos.xz, 0.37, vec2(19.0)) + 0.10 * tile_noise2(pos.xz, 2.3, vec2(7.0))) *      // (2026-11-27: wider and up steeper banks - at the river and the lake it was a thread under the reeds)
                         mix(0.6, 1.3, smoothstep(0.75, 0.97, nor.y)) * (st > rm_wl_here ? 2.3 : 1.0);      // (2026-12-14: a stream's bare stones reach its flood line - river_bank.h)
             float bw = (1.0 - smoothstep(top - 0.12, top + 0.12, hab)) * smoothstep(0.45, 0.65, nor.y) * (1.0 - sea_b) *
@@ -470,7 +473,7 @@
             //  kerb lining a canal. A stream's gravel lies in bars and patches, the turf reaching the
             //  water between them: broken here into patches of ~3 - 8 m, a little more of it where the bank is gentle)
             //  (applied after the height blend below: before it, the stones' tops took a thinned strip back whole)
-            float bpatch = st > rm_wl_here ? smoothstep(0.22, 0.30, 0.6 * tile_noise2(pos.xz, 0.12, vec2(23.0)) + 0.4 * tile_noise2(pos.xz, 0.31, vec2(5.0)) + 0.06 * smoothstep(0.85, 0.98, nor.y)) : 1.0;
+            float bpatch = bw > 0.005 && st > rm_wl_here ? smoothstep(0.22, 0.30, 0.6 * tile_noise2(pos.xz, 0.12, vec2(23.0)) + 0.4 * tile_noise2(pos.xz, 0.31, vec2(5.0)) + 0.06 * smoothstep(0.85, 0.98, nor.y)) : 1.0;
             bw *= step(0.001, bpatch);
             if (bw > 0.005) {
                 float bfp = max(t, 0.05) * 2.0 * scene.viewport.w;

@@ -10,6 +10,7 @@
 // value changed by hand under the Graphics tab stays - the row then simply shows the level
 // it was last set to.
 #include "engine/vk_engine/internal.h"
+#include "engine/upscale_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 
@@ -341,8 +342,6 @@ void VulkanEngine::auto_scale_tick() {
     const int target = test_fps > 0 ? test_fps : rt_.auto_fps;
     static double over_t = 0.0, under_t = 0.0, cool_t = 0.0;
     if (target <= 0 || state_ != State::Playing || prof_ema_count_ == 0) { over_t = under_t = 0.0; return; }
-    static const float kScale[] = { 0.50f, 0.55f, 0.60f, 0.67f, 0.75f, 0.85f, 1.00f };
-    const int kN = 7;
     const double dt = std::clamp(double(last_frame_dt_), 0.0, 0.1);
     if (cool_t > 0.0) { cool_t -= dt; over_t = under_t = 0.0; return; }
     float gpu = 0.0f;
@@ -350,28 +349,15 @@ void VulkanEngine::auto_scale_tick() {
     if (dlssg_tagged_this_frame_)
         gpu += 4.0f * float(swapchain_extent_.width) * float(swapchain_extent_.height) / (3440.0f * 1440.0f);
     const float budget = 1000.0f / float(target);
-    int cur = 0;
-    for (int i = 1; i < kN; ++i)
-        if (std::abs(kScale[i] - rt_.render_scale) < std::abs(kScale[cur] - rt_.render_scale)) cur = i;
-    // (what the next step up would cost: three quarters of the frame grow with the pixel count)
-    float up_ms = gpu;
-    if (cur + 1 < kN) { const float r = kScale[cur + 1] / kScale[cur]; up_ms = gpu * (1.0f + 0.75f * (r * r - 1.0f)); }
-    over_t  = gpu > budget * 1.06f ? over_t + dt : 0.0;
-    under_t = (cur + 1 < kN && up_ms < budget * 0.92f) ? under_t + dt : 0.0;
-    int next = cur;
-    if (over_t > 1.5 && cur > 0) {
-        // (straight to the highest step that should fit, not one step at a time: far over the
-        // budget that took four hitches and half a minute)
-        next = 0;
-        for (int i = cur - 1; i > 0; --i) {
-            const float r = kScale[i] / kScale[cur];
-            if (gpu * (1.0f + 0.75f * (r * r - 1.0f)) <= budget) { next = i; break; }
-        }
-    }
-    else if (under_t > 4.0) next = cur + 1;
-    if (next == cur) return;
-    log::infof("[auto-scale] %.1f ms against %.1f (%d fps): render scale %.2f -> %.2f", gpu, budget, target, rt_.render_scale, kScale[next]);
-    rt_.render_scale = kScale[next];
+    const auto steps = upscale_plan::scale_steps({swapchain_extent_.width, swapchain_extent_.height},
+        {render_extent_.width, render_extent_.height}, effective_render_scale(0.5f), gpu, budget);
+    over_t = steps.down.scale && gpu > budget * 1.06f ? over_t + dt : 0.0;
+    under_t = steps.up.scale && steps.up.ms < budget * 0.92f ? under_t + dt : 0.0;
+    const float next = over_t > 1.5 ? steps.down.scale : under_t > 4.0 ? steps.up.scale : 0.f;
+    if (!next || resize_requested_ || render_scale_pending_) return;
+    log::infof("[auto-scale] %.1f ms against %.1f (%d fps): %ux%u -> %.2f scale", gpu, budget, target,
+               render_extent_.width, render_extent_.height, next);
+    rt_.render_scale = next;
     apply_render_scale();
     cool_t = 6.0; over_t = under_t = 0.0;
 }

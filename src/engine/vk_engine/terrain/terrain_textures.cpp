@@ -19,6 +19,7 @@
 #include "engine/terrain.h"
 #include "engine/texture.h"
 #include "engine/water_course.h"
+#include "engine/water_work.h"
 #include "engine/river_bank.h"
 #include "engine/stone_carpet.h"
 #include "engine/vk_engine/rock_sandstone.h"   // (sand_ground: the grass is thin in the sandstone country)
@@ -260,8 +261,13 @@ void VulkanEngine::upload_terrain_height_full_payload(VkImageLayout src_layout) 
     vmaGetAllocationInfo(allocator_, stage_alloc, &ai);
     // (with the regions' height tiles that lie over home added: regions.cpp)
     std::vector<float> with_regions;
-    std::memcpy(ai.pMappedData, regions_home_heights(with_regions).data(),
-                static_cast<size_t>(bytes));
+    const auto& uploaded = regions_home_heights(with_regions);
+    std::memcpy(ai.pMappedData, uploaded.data(), static_cast<size_t>(bytes));
+    // Include region overlays and edits, on exactly the same upload as binding 17.
+    static const bool bounds = !std::getenv("VIBE_NO_REFLECTION_BOUNDS");
+    if (bounds) water_work::reflection_bounds(terrain_max_grid_, uploaded.data(), W);
+    terrain_max_grid_ready_ = bounds;
+    ++terrain_height_upload_;
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_,
                             [&](VkCommandBuffer cb) {
         vkinit::transition_image(cb, terrain_height_full_image_,

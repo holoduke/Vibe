@@ -13,6 +13,7 @@
 // vec4 is written by exposure.comp. All of this file's images stay in VK_IMAGE_LAYOUT_GENERAL.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/render_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/compose.h"
@@ -201,7 +202,7 @@ static void pfx_destroy_image(VkDevice device_, VmaAllocator allocator_, PfxImag
 static void pfx_make_image(VkDevice device_, VmaAllocator allocator_, PfxImage& im, VkExtent2D ext, uint32_t mips, VkFormat fmt, const char* name) {
     pfx_destroy_image(device_, allocator_, im);
     im.ext = { std::max(1u, ext.width), std::max(1u, ext.height) };
-    im.mips = std::max(1u, std::min(mips, 8u));
+    im.mips = render::mip_levels(im.ext.width, im.ext.height, std::min(mips, 8u));
     VkImageCreateInfo ici{};
     ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     ici.imageType = VK_IMAGE_TYPE_2D;
@@ -228,6 +229,22 @@ static void pfx_make_image(VkDevice device_, VmaAllocator allocator_, PfxImage& 
     }
 }
 
+static VkPipeline pfx_pipeline(VkDevice device_, VkPipelineCache pipeline_cache_, VkPipelineLayout layout, const char* spv) {
+    VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/" + spv);
+    if (!m) { log::warnf("[post_fx] %s missing", spv); return VK_NULL_HANDLE; }
+    VkComputePipelineCreateInfo cci{};
+    cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    cci.stage.module = m;
+    cci.stage.pName = "main";
+    cci.layout = layout;
+    VkPipeline result{};
+    vk_check(vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &result), spv);
+    vkDestroyShaderModule(device_, m, nullptr);
+    return result;
+}
+
 static PfxPass pfx_make_pass(VkDevice device_, VkPipelineCache pipeline_cache_, const char* spv, std::initializer_list<VkDescriptorType> types, uint32_t pc_size) {
     PfxPass p{};
     std::vector<VkDescriptorSetLayoutBinding> b(types.size());
@@ -248,22 +265,13 @@ static PfxPass pfx_make_pass(VkDevice device_, VkPipelineCache pipeline_cache_, 
     plci.setLayoutCount = 1; plci.pSetLayouts = &p.dsl;
     plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
     vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &p.layout), spv);
-    VkShaderModule m = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/" + spv);
-    if (!m) { log::warnf("[post_fx] %s missing", spv); return p; }
-    VkComputePipelineCreateInfo cci{};
-    cci.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-    cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    cci.stage.module = m;
-    cci.stage.pName = "main";
-    cci.layout = p.layout;
-    vk_check(vkCreateComputePipelines(device_, pipeline_cache_, 1, &cci, nullptr, &p.pipe), spv);
-    vkDestroyShaderModule(device_, m, nullptr);
+    p.pipe = pfx_pipeline(device_, pipeline_cache_, p.layout, spv);
     return p;
 }
 
 static void pfx_destroy_pass(VkDevice device_, PfxPass& p) {
     if (p.pipe) vkDestroyPipeline(device_, p.pipe, nullptr);
+    if (p.resolve_pipe) vkDestroyPipeline(device_, p.resolve_pipe, nullptr);
     if (p.layout) vkDestroyPipelineLayout(device_, p.layout, nullptr);
     if (p.dsl) vkDestroyDescriptorSetLayout(device_, p.dsl, nullptr);
     p = PfxPass{};
@@ -397,6 +405,14 @@ void VulkanEngine::pfx_create_passes() {
     }
 }
 
+// Called with frames idle before compose copies the source descriptors.
+void VulkanEngine::pfx_resize_targets() {
+    PostFxState& P = *pfx_;
+    if (!P.buf || (P.out_ext.width == swapchain_extent_.width && P.out_ext.height == swapchain_extent_.height)) return;
+    pfx_destroy_targets();
+    pfx_create_targets();
+}
+
 // The targets that depend on the output size. Called at init and when the size changes.
 void VulkanEngine::pfx_create_targets() {
     PostFxState& P = *pfx_;
@@ -408,25 +424,16 @@ void VulkanEngine::pfx_create_targets() {
     pfx_make_image(device_, allocator_, P.ltm_w, l0, PostFxState::kLtmLevels, VK_FORMAT_R16G16B16A16_SFLOAT, "ltm weights");
     pfx_make_image(device_, allocator_, P.ltm_f, l0, PostFxState::kLtmLevels, VK_FORMAT_R16_SFLOAT, "ltm fused");
     pfx_make_image(device_, allocator_, P.ltm_t, l0, 1, VK_FORMAT_R16_SFLOAT, "ltm base");
-    // The post colour (ping-pong), the glare hold per 8x8 block, the motion blur tiles (16 px),
-    // the depth of field at half size.
+    // The second post colour is used only between DoF and motion blur.
     const VkFormat F4 = VK_FORMAT_R16G16B16A16_SFLOAT;
     pfx_make_image(device_, allocator_, P.post[0], P.out_ext, 1, F4, "post colour 0");
-    pfx_make_image(device_, allocator_, P.post[1], P.out_ext, 1, F4, "post colour 1");
     pfx_make_image(device_, allocator_, P.glare_hold, l0, 1, VK_FORMAT_R16_SFLOAT, "glare hold");
     const VkExtent2D tiles{ (P.out_ext.width + 15) / 16, (P.out_ext.height + 15) / 16 };
     pfx_make_image(device_, allocator_, P.mb_tile, tiles, 1, VK_FORMAT_R16G16_SFLOAT, "motion blur tiles");
     pfx_make_image(device_, allocator_, P.mb_neigh, tiles, 1, VK_FORMAT_R16G16_SFLOAT, "motion blur neighbours");
-    const VkExtent2D half{ std::max(1u, P.out_ext.width / 2), std::max(1u, P.out_ext.height / 2) };
-    pfx_make_image(device_, allocator_, P.dof_half, half, 1, F4, "dof half");
-    pfx_make_image(device_, allocator_, P.dof_blur, half, 1, F4, "dof far");
-    pfx_make_image(device_, allocator_, P.dof_near, half, 1, F4, "dof near");
-    pfx_make_image(device_, allocator_, P.dof_haux, half, 1, VK_FORMAT_R32G32_SFLOAT, "dof coverage depth");
-    pfx_make_image(device_, allocator_, P.dof_dz, half, 1, VK_FORMAT_R32G32_SFLOAT, "dof field depths");
-    pfx_make_image(device_, allocator_, P.post_dz, P.out_ext, 1, VK_FORMAT_R32_SFLOAT, "post depth");
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
-        for (PfxImage* im : { &P.ltm_c, &P.ltm_a, &P.ltm_w, &P.ltm_f, &P.ltm_t, &P.post[0], &P.post[1], &P.glare_hold,
-                              &P.mb_tile, &P.mb_neigh, &P.dof_half, &P.dof_blur, &P.dof_near, &P.dof_haux, &P.dof_dz, &P.post_dz })
+        for (PfxImage* im : { &P.ltm_c, &P.ltm_a, &P.ltm_w, &P.ltm_f, &P.ltm_t, &P.post[0], &P.glare_hold,
+                              &P.mb_tile, &P.mb_neigh })
             if (im->image) {
                 vkinit::transition_image(cb, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             }
@@ -436,6 +443,25 @@ void VulkanEngine::pfx_create_targets() {
         vkCmdClearColorImage(cb, P.ltm_c.image, VK_IMAGE_LAYOUT_GENERAL, &ident, 1, &rr);
         VkClearColorValue z{};
         vkCmdClearColorImage(cb, P.glare_hold.image, VK_IMAGE_LAYOUT_GENERAL, &z, 1, &rr);
+    });
+}
+
+// Five half-size fields and two full-size intermediates. Keep these across
+// aim transitions, but only after a camera actually requests this effect.
+void VulkanEngine::pfx_create_dof_targets() {
+    PostFxState& P = *pfx_;
+    const VkFormat F4 = VK_FORMAT_R16G16B16A16_SFLOAT;
+    pfx_make_image(device_, allocator_, P.post[1], P.out_ext, 1, F4, "post colour 1");
+    const VkExtent2D half{ std::max(1u, P.out_ext.width / 2), std::max(1u, P.out_ext.height / 2) };
+    pfx_make_image(device_, allocator_, P.dof_half, half, 1, F4, "dof half");
+    pfx_make_image(device_, allocator_, P.dof_blur, half, 1, F4, "dof far");
+    pfx_make_image(device_, allocator_, P.dof_near, half, 1, F4, "dof near");
+    pfx_make_image(device_, allocator_, P.dof_haux, half, 1, VK_FORMAT_R32G32_SFLOAT, "dof coverage depth");
+    pfx_make_image(device_, allocator_, P.dof_dz, half, 1, VK_FORMAT_R32G32_SFLOAT, "dof field depths");
+    pfx_make_image(device_, allocator_, P.post_dz, P.out_ext, 1, VK_FORMAT_R32_SFLOAT, "post depth");
+    vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
+        for (PfxImage* im : { &P.post[1], &P.dof_half, &P.dof_blur, &P.dof_near, &P.dof_haux, &P.dof_dz, &P.post_dz })
+            vkinit::transition_image(cb, im->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     });
 }
 
@@ -582,12 +608,12 @@ void VulkanEngine::post_fx_prepare() {
         if (!P.fog_bound) log::warn("[post_fx] no fog volume: the FX keep their own lighting");
         P.fog_bound_any = true;
     }
-    // The output size changed: remake the targets and every set that points at them.
-    if (P.out_ext.width != swapchain_extent_.width || P.out_ext.height != swapchain_extent_.height) {
+    // Aim zoom changes in compute_frame_view later in the frame. Prewarm
+    // the targets here, and keep the actual lens calculation at upload.
+    if (!P.dof_half.image && (rt_.dof_strength > 0.f || talk_active() || story_active())) {
         wait_gpu_frames_idle();
-        pfx_destroy_targets();
-        pfx_create_targets();
-        rewrite_compose_image_bindings();
+        pfx_create_dof_targets();
+        pfx_write_sets();
     }
 }
 
@@ -729,6 +755,25 @@ void VulkanEngine::pfx_write_sets() {
     PostFxState& P = *pfx_;
     if (!P.pool || !P.ltm_a.image) return;
     vkResetDescriptorPool(device_, P.pool, 0);
+    const bool have_dof = P.dof_half.image != VK_NULL_HANDLE;
+    // Compile the scaled variants only if an internal TAA image reaches
+    // post at a different size. Their descriptors match the native passes.
+    if (compose_->source == ComposeState::Source::Taa &&
+        (render_extent_.width != P.out_ext.width || render_extent_.height != P.out_ext.height)) {
+        auto prepare = [&](PfxPass& pass, const char* spv) {
+            if (pass.pipe && !pass.resolve_pipe)
+                pass.resolve_pipe = pfx_pipeline(device_, pipeline_cache_, pass.layout, spv);
+        };
+        prepare(P.p_copy, "post_copy_resolve.comp.spv");
+        prepare(P.p_mb_gather, "mblur_resolve.comp.spv");
+        if (have_dof) prepare(P.p_dof_comb, "dof_comb_resolve.comp.spv");
+    }
+    // A resize can drop the optional group. No handles from the reset pool survive.
+    P.s_dof_gather = P.s_mb_gather[2] = VK_NULL_HANDLE;
+    for (int s = 0; s < kHistorySlots; ++s) {
+        P.compose_sets_dof[s] = P.s_dof_pre[s] = VK_NULL_HANDLE;
+        P.s_dof_comb[s][0] = P.s_dof_comb[s][1] = VK_NULL_HANDLE;
+    }
     std::vector<VkWriteDescriptorSet> w;
     std::vector<VkDescriptorImageInfo> ii;
     std::vector<VkDescriptorBufferInfo> bi;
@@ -755,7 +800,7 @@ void VulkanEngine::pfx_write_sets() {
         w.push_back(x);
     };
     const VkImageLayout RO = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    const int L = PostFxState::kLtmLevels;
+    const int L = int(P.ltm_a.mips);
     // Local tone mapping.
     for (int s = 0; s < kHistorySlots; ++s) {
         if (!P.hist_src[s]) continue;
@@ -804,7 +849,7 @@ void VulkanEngine::pfx_write_sets() {
             if (P.compose_sets[s]) tex(P.compose_sets[s], 0, P.post[0].view, VK_IMAGE_LAYOUT_GENERAL, linear_sampler_);
     }
     // ... and the same again with binding 1 (the depth) swapped for the depth blurred with the lens (dof_comb.comp)
-    {
+    if (have_dof) {
         std::vector<VkCopyDescriptorSet> cp;
         for (int s = 0; s < kHistorySlots; ++s) {
             if (!compose_->desc_sets[s]) continue;
@@ -832,6 +877,7 @@ void VulkanEngine::pfx_write_sets() {
         tex(g, 0, P.hist_src[s], RO); tex(g, 1, depth_view_, RO, P.point); buf(g, 2, P.buf); buf(g, 3, P.sprite_buf);
         tex(g, 5, gbuffer0_view_, RO, P.point); tex(g, 6, gbuffer1_view_, RO, P.point);   // (what each pixel is)
         img(g, 4, P.glare_hold.mip[0]);
+        if (!have_dof) continue;
         VkDescriptorSet d = P.s_dof_pre[s] = pfx_alloc_set(device_, P.pool, P.p_dof_pre.dsl);
         tex(d, 0, P.hist_src[s], RO); tex(d, 1, depth_view_, RO, P.point); buf(d, 2, P.buf); img(d, 3, P.dof_half.mip[0]); img(d, 4, P.dof_haux.mip[0]);
         for (int dst = 0; dst < 2; ++dst) {
@@ -842,7 +888,7 @@ void VulkanEngine::pfx_write_sets() {
     }
     for (int k = 0; k < 3; ++k) {
         const bool from_post = (k == 2);
-        if (!from_post && !P.hist_src[k]) continue;
+        if (from_post ? !have_dof : !P.hist_src[k]) continue;
         VkDescriptorSet m = P.s_mb_gather[k] = pfx_alloc_set(device_, P.pool, P.p_mb_gather.dsl);
         if (from_post) tex(m, 0, P.post[1].view); else tex(m, 0, P.hist_src[k], RO);
         tex(m, 1, motion_vec_view_, RO, P.point); tex(m, 2, depth_view_, RO, P.point); tex(m, 3, P.mb_neigh.view, VK_IMAGE_LAYOUT_GENERAL, P.point);
@@ -854,9 +900,11 @@ void VulkanEngine::pfx_write_sets() {
     buf(P.s_mb_tile, 2, P.buf); img(P.s_mb_tile, 3, P.mb_tile.mip[0]);
     P.s_mb_neigh = pfx_alloc_set(device_, P.pool, P.p_mb_neigh.dsl);
     tex(P.s_mb_neigh, 0, P.mb_tile.view, VK_IMAGE_LAYOUT_GENERAL, P.point); img(P.s_mb_neigh, 1, P.mb_neigh.mip[0]);
-    P.s_dof_gather = pfx_alloc_set(device_, P.pool, P.p_dof_gather.dsl);
-    tex(P.s_dof_gather, 0, P.dof_half.view); img(P.s_dof_gather, 1, P.dof_blur.mip[0]); img(P.s_dof_gather, 2, P.dof_near.mip[0]);
-    tex(P.s_dof_gather, 3, P.dof_haux.view); img(P.s_dof_gather, 4, P.dof_dz.mip[0]);
+    if (have_dof) {
+        P.s_dof_gather = pfx_alloc_set(device_, P.pool, P.p_dof_gather.dsl);
+        tex(P.s_dof_gather, 0, P.dof_half.view); img(P.s_dof_gather, 1, P.dof_blur.mip[0]); img(P.s_dof_gather, 2, P.dof_near.mip[0]);
+        tex(P.s_dof_gather, 3, P.dof_haux.view); img(P.s_dof_gather, 4, P.dof_dz.mip[0]);
+    }
     P.s_glare_draw = pfx_alloc_set(device_, P.pool, P.glare_draw_dsl);
     buf(P.s_glare_draw, 0, P.sprite_buf);
     if (P.p_trk_stamp.dsl && P.trk_c.view) {
@@ -930,7 +978,7 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
     P.post_used = false; P.dof_ran = false;
     // ---- Local tone mapping ----
     if (rt_.ltm_strength > 0.0f && P.p_ltm_lum.pipe && P.s_ltm_lum[history_write_slot_]) {
-        const int L = PostFxState::kLtmLevels;
+        const int L = int(P.ltm_a.mips);
         auto ext = [&](int l) { return VkExtent2D{ std::max(1u, P.ltm_a.ext.width >> l), std::max(1u, P.ltm_a.ext.height >> l) }; };
         const VkExtent2D e0 = ext(0);
         pfx_dispatch(cmd, P.p_ltm_lum, P.s_ltm_lum[history_write_slot_], glm::vec4(float(e0.width), float(e0.height), 0, 0), e0.width, e0.height);
@@ -970,6 +1018,13 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
     P.dof_ran = dof_on;
     if (!(dof_on || mb_on || glare_on)) return;
     const VkExtent2D oe = P.out_ext;
+    using Resolve = upscale_plan::SpatialResolve;
+    const auto resolve = upscale_plan::spatial_resolve(compose_->source, {render_extent_.width, render_extent_.height},
+                                                        {oe.width, oe.height}, dof_on, mb_on, glare_on);
+    auto display_pass = [&](PfxPass pass, VkDescriptorSet set, Resolve stage, float z = 0.f, float w = 0.f) {
+        if (stage == resolve && pass.resolve_pipe) pass.pipe = pass.resolve_pipe;
+        pfx_dispatch(cmd, pass, set, glm::vec4(float(oe.width), float(oe.height), z, w), oe.width, oe.height);
+    };
     if (dof_on) {
         const VkExtent2D he = P.dof_half.ext;
         // Only the path with sky already composited reads blurred depth
@@ -983,7 +1038,7 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
                      glm::vec4(float(he.width), float(he.height), std::max(P.dof_radius, 1.0f), fields), he.width, he.height);
         pfx_barrier(cmd);
         static const float dof_dbg = std::getenv("VIBE_DOF_DEBUG") ? 1.0f : 0.0f;      // VIBE_DOF_DEBUG=1: the depth of field's circles as colours (dof_comb.comp)
-        pfx_dispatch(cmd, P.p_dof_comb, P.s_dof_comb[slot][mb_on ? 1 : 0], glm::vec4(float(oe.width), float(oe.height), dof_dbg, fields), oe.width, oe.height);
+        display_pass(P.p_dof_comb, P.s_dof_comb[slot][mb_on ? 1 : 0], Resolve::DepthOfField, dof_dbg, fields);
         pfx_barrier(cmd);
         prof_mark(cmd, "post_dof");
     }
@@ -996,12 +1051,12 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
         pfx_barrier(cmd);
         pfx_dispatch(cmd, P.p_mb_neigh, P.s_mb_neigh, glm::vec4(float(te.width), float(te.height), 0, 0), te.width, te.height);
         pfx_barrier(cmd);
-        pfx_dispatch(cmd, P.p_mb_gather, P.s_mb_gather[dof_on ? 2 : slot], glm::vec4(float(oe.width), float(oe.height), 0, 0), oe.width, oe.height);
+        display_pass(P.p_mb_gather, P.s_mb_gather[dof_on ? 2 : slot], Resolve::MotionBlur);
         pfx_barrier(cmd);
         prof_mark(cmd, "post_mblur");
     }
     if (!dof_on && !mb_on) {
-        pfx_dispatch(cmd, P.p_copy, P.s_copy[slot], glm::vec4(float(oe.width), float(oe.height), 0, 0), oe.width, oe.height);
+        display_pass(P.p_copy, P.s_copy[slot], Resolve::GlareCopy);
         pfx_barrier(cmd);
     }
     if (glare_on) {

@@ -11,6 +11,7 @@ namespace vibe {
 
 struct VulkanEngine::BloomState {
     VkImage      image = VK_NULL_HANDLE;
+    int levels = 0;         // may be shorter than kBloomMips in a small window
     bool readable = false;  // all mips in SHADER_READ_ONLY after first use
     VmaAllocation alloc = nullptr;
     VkImageView  mip_views[kBloomMips]{};

@@ -11,7 +11,8 @@
 #include "engine/settings_io.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/state/environment.h"
-#include "engine/vk_engine/state/dlss.h"
+#include "engine/vk_engine/state/fsr3.h"
+#include "engine/upscale_plan.h"
 #include "engine/globe.h"
 #include "engine/vk_pipelines.h"
 #include "engine/settings_migrate.h"
@@ -245,23 +246,38 @@ void VulkanEngine::apply_quality_preset(int level) {
                rt_.ao_mode, rt_.gi_samples);
 }
 
-// Re-allocate render targets when render_scale changes. The hard work is
-// already in recreate_swapchain — wait-idle, destroy targets, re-init at
-// the new resolution. Don't touch the swapchain itself; only the targets
-// that depend on render_extent_.
-void VulkanEngine::apply_render_scale() {
-    // DLSS accepts inputs from 50 % to 100 % of the output size (measured:
-    // 0.49 and below fail every evaluate with NGX InvalidParameter, for
-    // super resolution and Ray Reconstruction alike, leaving a stale image).
-    if (rt_.fsr2_enabled && rt_.fsr_backend == 2 && dlss_->supported && rt_.render_scale < 0.5f) {
-        log::infof("render_scale %.2f is below the DLSS minimum - using 0.50", rt_.render_scale);
-        rt_.render_scale = 0.5f;
+// Startup, hot reload, presets, and the frame-rate controller must agree
+// on the size that init_swapchain will actually allocate.
+float VulkanEngine::effective_render_scale(float requested) const {
+    const bool none = fsr3_->no_upscaler;
+    return upscale_plan::render_scale(requested, rt_.fsr2_enabled || none,
+                                     none ? upscale_plan::kNone : rt_.fsr_backend, rt_.fsr_min_render_scale);
+}
+
+void VulkanEngine::apply_render_scale(bool force) {
+    const float scale = effective_render_scale(rt_.render_scale);
+    const auto target = upscale_plan::scaled({swapchain_extent_.width, swapchain_extent_.height}, scale);
+    const bool different = target.width != render_extent_.width || target.height != render_extent_.height;
+    if (in_frame_) {
+        // Never clear a pending window / HDR change when a slider returns to its old size.
+        resize_requested_ |= force;
+        render_scale_pending_ = different;
+        return;
     }
-    // From inside a frame (the menu, a quality level): at the start of the next one - see
-    // in_frame_ in vk_engine.h.
-    if (in_frame_) { log::infof("render_scale → %.2f, targets re-allocated at the next frame", rt_.render_scale); resize_requested_ = true; return; }
-    log::infof("render_scale → %.2f, re-allocating targets", rt_.render_scale);
-    recreate_swapchain();
+    if (!force && !different) return;
+    // Leave presentation and its semaphores intact on a scale-only change.
+    // Active frame generation retains its existing SDK teardown sequence.
+    if (force || resize_requested_ || !swapchain_ || dlssg_mode_on_ ||
+        fsr3_->swapchain_active || fsr3_->fg_context_valid || fsr3_->plain_rebuild_pending) {
+        recreate_swapchain();
+        return;
+    }
+    log::infof("render_extent: %ux%u (swapchain %ux%u × %.2f scale) keeping presentation",
+               target.width, target.height, swapchain_extent_.width, swapchain_extent_.height, scale);
+    vkDeviceWaitIdle(device_);
+    destroy_depth_image();
+    render_extent_ = {target.width, target.height};
+    rebuild_render_targets();
 }
 
 using settings_io::trim;      // (engine/settings_io.h: the file's lines and values, shared with the unit tests)
@@ -299,8 +315,18 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
                 const auto keep = player_;
                 const bool swap = env_->applied;       // (the clock / weather driver holds the live values: load into the player's own, as save writes them)
                 if (swap) env_swap_base();
+                const int old_backend = rt_.fsr_backend;
+                const bool old_enabled = rt_.fsr2_enabled;
+                const float old_terrain_scale = rt_.terrain_raymarch_scale;
+                const bool old_temporal = rt_.terrain_rm_temporal, old_patches = rt_.terrain_patches;
                 load_settings();
                 if (swap) env_swap_base();
+                if (old_backend != rt_.fsr_backend || old_enabled != rt_.fsr2_enabled)
+                    apply_vendor_upscaler_defaults(/*auto_pick=*/false);
+                apply_render_scale();
+                if (old_terrain_scale != rt_.terrain_raymarch_scale || old_temporal != rt_.terrain_rm_temporal ||
+                    old_patches != rt_.terrain_patches)
+                    recreate_terrain_raymarch_lowres();
                 player_ = keep;
                 rt_last_saved_ = rt_; game_last_saved_ = game_;
                 log::infof("[hot] settings read again from %s (changed outside the game)", kSettingsPath);

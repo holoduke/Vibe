@@ -100,14 +100,19 @@ sl::DLSSMode dlss_rr_mode_for_scale(float s) {
 #endif
 
 bool VulkanEngine::dlss_active() const {
-    return dlss_->supported && rt_.fsr2_enabled && rt_.fsr_backend == 2 && dlss_->output_view != VK_NULL_HANDLE;
+    return compose_->source == ComposeState::Source::Dlss;
+}
+
+bool VulkanEngine::dlss_output_ready() const {
+    return dlss_->supported && dlss_->output_view &&
+           dlss_->output_extent.width == swapchain_extent_.width &&
+           dlss_->output_extent.height == swapchain_extent_.height &&
+           upscale_plan::dlss_size({render_extent_.width, render_extent_.height},
+                                   {swapchain_extent_.width, swapchain_extent_.height});
 }
 
 bool VulkanEngine::dlss_rr_active() const {
-    // Under a 0.5 render scale there is no valid RR mode (see
-    // dlss_rr_mode_for_scale): fall back to plain super resolution.
-    return dlss_active() && dlss_->rr_supported && rt_.dlss_rr && deferred_lighting_active_ &&
-           rt_.render_scale >= 0.5f;
+    return dlss_active() && dlss_->rr_supported && rt_.dlss_rr && deferred_lighting_active_;
 }
 
 void VulkanEngine::sl_init_early() {
@@ -298,11 +303,8 @@ void VulkanEngine::sl_shutdown() {
 #endif
 }
 
-// Called BEFORE command recording (vk_engine.cpp, next to the other compose
-// rebinds): (re)creates the DLSS output on first use / resize and points
-// compose at it. Doing this inside dispatch_dlss / draw() rewrote descriptor
-// sets the frame had already bound (invalid command buffer).
-void VulkanEngine::ensure_dlss_bindings() {
+// The selected DLSS output is ready. Refresh RR guides before recording.
+void VulkanEngine::ensure_rr_bindings() {
     // VIBE_TEST_RR_SEQ="150:0,220:1": at those frames, Ray Reconstruction off / on (the menu
     // checkbox, while the game runs).
     if (static const char* seq = std::getenv("VIBE_TEST_RR_SEQ"); seq) {
@@ -316,15 +318,6 @@ void VulkanEngine::ensure_dlss_bindings() {
             if (*p == ',') ++p;
         }
     }
-#ifdef VIBE_HAVE_STREAMLINE
-    if (dlss_->supported && rt_.fsr2_enabled && rt_.fsr_backend == 2 &&
-        (!dlss_->output_view || dlss_->output_extent.width != swapchain_extent_.width ||
-         dlss_->output_extent.height != swapchain_extent_.height)) {
-        vkDeviceWaitIdle(device_);
-        init_dlss();
-        rewrite_compose_image_bindings();
-    }
-#endif
     if (dlss_rr_active()) {
         const bool stale = !rr_->pipeline || rr_->extent.width != render_extent_.width ||
                            rr_->extent.height != render_extent_.height ||
@@ -344,7 +337,7 @@ void VulkanEngine::ensure_dlss_bindings() {
 
 void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
 #ifdef VIBE_HAVE_STREAMLINE
-    if (!dlss_->supported || !dlss_->output_view) return;   // set up by ensure_dlss_bindings()
+    if (!dlss_->supported || !dlss_->output_view) return;   // prepared by rewrite_compose_image_bindings()
     // One token per frame, taken in sl_frame_begin (Reflex / PCL / DLSS-G
     // need the same frame identity from simulation to present).
     sl::FrameToken* token = static_cast<sl::FrameToken*>(sl_->frame_token);
@@ -409,7 +402,10 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
     slSetConstants(c, *token, viewport);
 
     sl::DLSSOptions o{};
-    o.mode = dlss_mode_for_scale(rt_.render_scale);
+    // A dragged slider or queued resize belongs to a later frame.
+    const float input_scale = std::min(float(render_extent_.width) / float(swapchain_extent_.width),
+                                       float(render_extent_.height) / float(swapchain_extent_.height));
+    o.mode = dlss_mode_for_scale(input_scale);
     o.outputWidth = swapchain_extent_.width;
     o.outputHeight = swapchain_extent_.height;
     o.colorBuffersHDR = sl::Boolean::eTrue;
@@ -420,7 +416,7 @@ void VulkanEngine::dispatch_dlss(VkCommandBuffer cmd) {
     if (dlss_->rr_supported) {
         // RR tracks the DLSS options and adds its own; mode eOff parks it.
         sl::DLSSDOptions d{};
-        d.mode = use_rr ? dlss_rr_mode_for_scale(rt_.render_scale) : sl::DLSSMode::eOff;
+        d.mode = use_rr ? dlss_rr_mode_for_scale(input_scale) : sl::DLSSMode::eOff;
         d.outputWidth = o.outputWidth;
         d.outputHeight = o.outputHeight;
         d.colorBuffersHDR = sl::Boolean::eTrue;

@@ -605,7 +605,11 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         if (ImGui::Button("Apply")) {
             apply_render_scale();
         }
-        ImGui::TextDisabled("0.5× = half-res (huge speedup), 1.5×+ = SSAA");
+        const float applied_scale = effective_render_scale(rt_.render_scale);
+        if (applied_scale != rt_.render_scale)
+            ImGui::TextDisabled("Effective render scale after Apply: %.2fx", applied_scale);
+        else
+            ImGui::TextDisabled("0.5x = half width and height, above 1.0x = supersampling");
 
         // Upscaler: next to the render scale, since the two belong together (the game is
         // rendered at the render scale and the upscaler brings it up to the screen size).
@@ -614,13 +618,17 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::TextDisabled("Rendering %u x %u, shown at %u x %u", render_extent_.width, render_extent_.height, swapchain_extent_.width, swapchain_extent_.height);
             static const char* kVendor[] = { "unknown", "NVIDIA", "AMD", "Intel", "other" };
             ImGui::Text("GPU: %s (%s)", gpu_name_.c_str(), kVendor[int(gpu_vendor_)]);
-        ImGui::Checkbox("Upscaling on (render at the render scale, upscale to the screen size)",
-                        &rt_.fsr2_enabled);
+        bool backend_changed = ImGui::Checkbox("Upscaling on (render at the render scale, upscale to the screen size)",
+                                                &rt_.fsr2_enabled);
         const char* fsr_backends[] = { "FSR2 (legacy static)", "FSR3 (ffx-api DLL)", "DLSS (NVIDIA Streamline)" };
-        ImGui::Combo("Upscaler backend", &rt_.fsr_backend, fsr_backends,
-                     IM_ARRAYSIZE(fsr_backends));
-        // DLSS needs a render scale of at least 0.50 (apply_render_scale clamps).
-        if (rt_.fsr_backend == 2 && rt_.fsr2_enabled && dlss_->supported && rt_.render_scale < 0.5f) apply_render_scale();
+        backend_changed |= ImGui::Combo("Upscaler backend", &rt_.fsr_backend, fsr_backends,
+                                         IM_ARRAYSIZE(fsr_backends));
+        if (backend_changed) {
+            apply_vendor_upscaler_defaults(/*auto_pick=*/false);
+            apply_render_scale();
+        }
+        if (render_extent_.width > swapchain_extent_.width || render_extent_.height > swapchain_extent_.height)
+            ImGui::TextDisabled("Supersampling active. TAA resolves the larger image before downsampling.");
         if (rt_.fsr_backend == 2) {
             ImGui::BeginDisabled(!dlss_->rr_supported);
             ImGui::Checkbox("Ray Reconstruction (DLSS-RR)", &rt_.dlss_rr);
@@ -679,7 +687,8 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         }
             ImGui::Checkbox("Auto-pick upscaler for this GPU (at start-up)", &rt_.upscaler_auto);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("NVIDIA: DLSS + Ray Reconstruction + DLSS Frame Generation + Reflex.\nAMD / Intel: FSR 3.1 + FSR Frame Generation (+ AMD Anti-Lag 2).");
-            if (ImGui::SliderFloat("FSR: least render scale", &rt_.fsr_min_render_scale, 0.5f, 1.0f, "%.2f") && rt_.fsr_backend == 1)
+            ImGui::SliderFloat("FSR: least render scale", &rt_.fsr_min_render_scale, 0.5f, 1.0f, "%.2f");
+            if (ImGui::IsItemDeactivatedAfterEdit() && rt_.fsr2_enabled && rt_.fsr_backend == 1)
                 apply_render_scale();
             if (anti_lag_supported_) ImGui::Checkbox("AMD Anti-Lag 2", &rt_.anti_lag);
         }
@@ -703,7 +712,7 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         if (ImGui::Button("Balanced")) apply_upscale(0.67f, true, 1.10f);
         ImGui::SameLine();
         if (ImGui::Button("Perf"))    apply_upscale(0.50f, true,  1.40f);
-        ImGui::TextDisabled("Quality/Balanced/Perf use TAAU + extra sharpen.");
+        ImGui::TextDisabled("Quality/Balanced/Perf use the selected upscaler with TAAU as fallback.");
 
         // AO mode combo. HBAO (mode 3) folds a horizon-angle formula into
         // the inline-ray loop -- each AO direction marches multiple short
@@ -994,12 +1003,14 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
         ImGui::SliderFloat("aberration",       &rt_.lens_flare_aberration, 0.0f, 0.02f, "%.4f");
 
         if (ImGui::Button("Reset to defaults")) {
-            const float old_scale = rt_.render_scale;
             const float old_tr_scale = rt_.terrain_raymarch_scale;
+            const bool old_temporal = rt_.terrain_rm_temporal, old_patches = rt_.terrain_patches;
             rt_ = RtSettings{};
+            apply_vendor_upscaler_defaults();
             // Rebuild what the defaults resize (same as the Apply / preset paths).
-            if (std::abs(rt_.render_scale - old_scale) > 1e-3f) apply_render_scale();
-            if (std::abs(rt_.terrain_raymarch_scale - old_tr_scale) > 1e-3f)
+            apply_render_scale();
+            if (rt_.terrain_raymarch_scale != old_tr_scale || old_temporal != rt_.terrain_rm_temporal ||
+                old_patches != rt_.terrain_patches)
                 recreate_terrain_raymarch_lowres();
         }
         ImGui::SameLine();

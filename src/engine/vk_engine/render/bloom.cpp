@@ -10,6 +10,7 @@
 // disentangled.
 
 #include "engine/vk_engine/internal.h"
+#include "engine/render_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/taa.h"
@@ -106,7 +107,9 @@ void VulkanEngine::recreate_bloom_targets() {
     // resolution scales with render_scale too.
     uint32_t w0 = std::max<uint32_t>(1, render_extent_.width  / 2);
     uint32_t h0 = std::max<uint32_t>(1, render_extent_.height / 2);
-    for (int i = 0; i < kBloomMips; ++i) {
+    const int levels = int(render::mip_levels(w0, h0, kBloomMips));
+    bloom_->levels = levels;
+    for (int i = 0; i < levels; ++i) {
         bloom_->mip_extents[i] = { std::max(1u, w0 >> i),
                                   std::max(1u, h0 >> i) };
     }
@@ -118,7 +121,7 @@ void VulkanEngine::recreate_bloom_targets() {
         .imageType = VK_IMAGE_TYPE_2D,
         .format = scene_color_format_,
         .extent = { w0, h0, 1 },
-        .mipLevels = static_cast<uint32_t>(kBloomMips),
+        .mipLevels = static_cast<uint32_t>(levels),
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -133,7 +136,7 @@ void VulkanEngine::recreate_bloom_targets() {
     vk_check(vmaCreateImage(allocator_, &ici, &aci, &bloom_->image, &bloom_->alloc, nullptr),
              "bloom image");
 
-    for (int i = 0; i < kBloomMips; ++i) {
+    for (int i = 0; i < levels; ++i) {
         VkImageViewCreateInfo vci{
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .pNext = nullptr, .flags = 0,
@@ -149,7 +152,7 @@ void VulkanEngine::recreate_bloom_targets() {
     }
 
     {
-        std::vector<VkDescriptorSetLayout> layouts(kHistorySlots * kBloomMips,
+        std::vector<VkDescriptorSetLayout> layouts(kHistorySlots * levels,
                                                     bloom_->desc_set_layout);
         VkDescriptorSetAllocateInfo dai{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
@@ -162,11 +165,11 @@ void VulkanEngine::recreate_bloom_targets() {
         vk_check(vkAllocateDescriptorSets(device_, &dai, sets.data()),
                  "bloom down desc sets");
         for (int s = 0; s < kHistorySlots; ++s)
-            for (int m = 0; m < kBloomMips; ++m)
-                bloom_->down_sets[s][m] = sets[s * kBloomMips + m];
+            for (int m = 0; m < levels; ++m)
+                bloom_->down_sets[s][m] = sets[s * levels + m];
     }
     {
-        std::vector<VkDescriptorSetLayout> layouts(kBloomMips, bloom_->desc_set_layout);
+        std::vector<VkDescriptorSetLayout> layouts(levels, bloom_->desc_set_layout);
         VkDescriptorSetAllocateInfo dai{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .pNext = nullptr,
@@ -179,7 +182,7 @@ void VulkanEngine::recreate_bloom_targets() {
     }
 
     for (int s = 0; s < kHistorySlots; ++s) {
-        for (int m = 0; m < kBloomMips; ++m) {
+        for (int m = 0; m < levels; ++m) {
             VkImageView src_view = (m == 0)
                 ? history_view_[s] : bloom_->mip_views[m - 1];
             VkDescriptorImageInfo info{ linear_sampler_, src_view,
@@ -193,7 +196,7 @@ void VulkanEngine::recreate_bloom_targets() {
             vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         }
     }
-    for (int m = 0; m < kBloomMips - 1; ++m) {
+    for (int m = 0; m < levels - 1; ++m) {
         VkDescriptorImageInfo info{ linear_sampler_, bloom_->mip_views[m + 1],
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
         VkWriteDescriptorSet w{};
@@ -233,6 +236,7 @@ bool VulkanEngine::bloom_active() const {
 
 void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
     if (!bloom_->image) return;
+    const int levels = bloom_->levels;
     const auto previous = bloom_->readable ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                                            : VK_IMAGE_LAYOUT_UNDEFINED;
     if (!bloom_active()) {
@@ -240,7 +244,7 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
         // layout, but the image has no TRANSFER_DST usage and needs no clear.
         if (!bloom_->readable) {
             vkinit::transition_image_mip(cmd, bloom_->image, previous,
-                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, kBloomMips);
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, levels);
             bloom_->readable = true;
         }
         return;
@@ -306,11 +310,11 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
     vkinit::transition_image_mip(cmd, bloom_->image,
                                  previous,
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                 0, kBloomMips);
+                                 0, levels);
 
     // 1. Downsample chain. Mip 0 reads from history at render_extent_;
     // subsequent mips read the previous bloom mip.
-    for (int m = 0; m < kBloomMips; ++m) {
+    for (int m = 0; m < levels; ++m) {
         VkExtent2D src_ext = (m == 0) ? render_extent_ : bloom_->mip_extents[m - 1];
         if (m > 0) {
             vkinit::transition_image_mip(cmd, bloom_->image,
@@ -332,8 +336,8 @@ void VulkanEngine::run_bloom_chain(VkCommandBuffer cmd) {
     // Each iteration needs the previous draw's COLOR_ATTACHMENT write
     // visible to this draw across framebuffer regions. Each destination
     // pixel samples a neighbourhood on a different resolution grid.
-    const float radius = rt_.bloom_radius / float(1u << kBloomMips);
-    for (int m = kBloomMips - 2; m >= 0; --m) {
+    const float radius = rt_.bloom_radius / float(1u << levels);
+    for (int m = levels - 2; m >= 0; --m) {
         VkImageMemoryBarrier2 barriers[2]{};
         uint32_t bn = 0;
         auto fill = [&](VkImageMemoryBarrier2& b, VkImageLayout from,

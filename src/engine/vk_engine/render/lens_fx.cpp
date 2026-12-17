@@ -22,7 +22,6 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/lens_fx.h"
 #include "engine/vk_engine/state/compose.h"
-#include "engine/vk_engine/state/post_fx.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_initializers.h"
@@ -35,6 +34,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+
+float story_sun_disc();  // Global bridge in story/story.cpp
 
 namespace vibe {
 
@@ -212,38 +213,16 @@ void VulkanEngine::destroy_lens_fx() {
 }
 
 // Compose bindings 12 (the lens water), 13 (the shimmer offsets), 14 (the block). Called by
-// rewrite_compose_image_bindings (post.cpp) and when the shimmer target is resized.
+// rewrite_compose_image_bindings (post.cpp) before the post colour sets copy them.
 void VulkanEngine::write_lens_fx_compose_bindings() {
     if (!compose_->desc_sets[0]) return;
     init_lens_fx();
     LensFxState& L = *lens_fx_;
     if (!L.pipeline) return;
-    VkDescriptorImageInfo il{ L.sampler, L.lens_a.view, VK_IMAGE_LAYOUT_GENERAL };
-    VkDescriptorImageInfo is{ L.sampler, L.shimmer.view, VK_IMAGE_LAYOUT_GENERAL };
-    VkDescriptorBufferInfo ub{ L.ubo, 0, sizeof(LensFxUBO) };
-    // (both compose sets, and the post effects' copies of them - post_fx.cpp - when they exist)
-    for (int s = 0; s < 2 * kHistorySlots; ++s) {
-        const VkDescriptorSet ds = s < kHistorySlots ? compose_->desc_sets[s] : (pfx_ ? pfx_->compose_sets[s - kHistorySlots] : VK_NULL_HANDLE);
-        if (!ds) continue;
-        VkWriteDescriptorSet w[3]{};
-        for (int i = 0; i < 3; ++i) {
-            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            w[i].dstSet = ds; w[i].dstBinding = uint32_t(12 + i); w[i].descriptorCount = 1;
-            w[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        }
-        w[0].pImageInfo = &il; w[1].pImageInfo = &is; w[2].pBufferInfo = &ub;
-        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
-    }
-}
-
-void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
-    LensFxState& L = *lens_fx_;
-    if (!L.pipeline || !depth_view_) return;
     // The shimmer target follows the render resolution.
     {
         const uint32_t w = std::max(16u, render_extent_.width / 2), h = std::max(16u, render_extent_.height / 2);
         if (w != L.sh_w || h != L.sh_h) {
-            wait_gpu_frames_idle();
             free_image(device_, allocator_, L.shimmer);
             L.sh_w = w; L.sh_h = h;
             make_image(device_, allocator_, L.shimmer, w, h, VK_FORMAT_R16G16_SFLOAT);
@@ -259,9 +238,30 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
             wr.dstSet = L.set; wr.dstBinding = 5; wr.descriptorCount = 1;
             wr.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; wr.pImageInfo = &ii;
             vkUpdateDescriptorSets(device_, 1, &wr, 0, nullptr);
-            write_lens_fx_compose_bindings();
         }
     }
+    // Depth views can recycle a handle during a resize.
+    L.depth_bound = VK_NULL_HANDLE;
+    VkDescriptorImageInfo il{ L.sampler, L.lens_a.view, VK_IMAGE_LAYOUT_GENERAL };
+    VkDescriptorImageInfo is{ L.sampler, L.shimmer.view, VK_IMAGE_LAYOUT_GENERAL };
+    VkDescriptorBufferInfo ub{ L.ubo, 0, sizeof(LensFxUBO) };
+    // Post effects copy these bindings once all source sets are complete.
+    for (VkDescriptorSet ds : compose_->desc_sets) {
+        if (!ds) continue;
+        VkWriteDescriptorSet w[3]{};
+        for (int i = 0; i < 3; ++i) {
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[i].dstSet = ds; w[i].dstBinding = uint32_t(12 + i); w[i].descriptorCount = 1;
+            w[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        }
+        w[0].pImageInfo = &il; w[1].pImageInfo = &is; w[2].pBufferInfo = &ub;
+        vkUpdateDescriptorSets(device_, 3, w, 0, nullptr);
+    }
+}
+
+void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
+    LensFxState& L = *lens_fx_;
+    if (!L.pipeline || !depth_view_) return;
     if (L.depth_bound != depth_view_ || (tlas_ && L.tlas_bound != tlas_)) {
         wait_gpu_frames_idle();
         VkDescriptorImageInfo di{ L.sampler, depth_view_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
@@ -313,7 +313,6 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
         u.moon_dir = glm::vec4(glm::normalize(moon), moon_k);
         u.sun_true = glm::vec4(glm::normalize(sun_true), light_sun ? 0.0f : 1.0f);
         static const float kMoonSize = std::getenv("VIBE_TEST_MOON_SIZE") ? float(std::atof(std::getenv("VIBE_TEST_MOON_SIZE"))) : 1.0f;   // (tests: a bigger disc to see its phase)
-        float story_sun_disc();      // (story/story.cpp)
         u.moon_misc = glm::vec4(0.0047f * kMoonSize, 0.012f, story_sun_disc(), 0.0f);     // (0.27 degrees: the real one; z: a story scene's sun disc through the haze - compose.frag)
     }
 

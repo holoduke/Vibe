@@ -10,8 +10,156 @@
 #include "engine/render_plan.h"
 #include "engine/terrain_acceleration.h"
 #include "engine/river_table.h"
+#include "engine/water_work.h"
+#include <random>
+#include <bit>
 #include "engine/terrain_patch_nodes.h"
 #include <vector>
+
+namespace water_test {
+using uint = unsigned int;
+using glm::vec3;
+#include "../shaders/water_history_rules.glsl"
+#include "../shaders/ray_tags.glsl"
+}
+
+TEST_CASE("A leaf in atlas cell zero is never tagged as a person", "[renderer][forest]") {
+    using namespace water_test;
+    CHECK(kBodyRayTag != 0u);
+    for (uint cell = 0; cell < 8; ++cell) {
+        const auto tag = kLeafRayTag + cell;
+        CHECK(tag != kBodyRayTag);
+        CHECK(tag != 0u);
+        CHECK(tag < 100u);
+    }
+}
+
+TEST_CASE("Water history cannot propagate through skipped draws, cuts or terrain edits", "[renderer][water]") {
+    using namespace vibe::water_work;
+    using namespace water_test;
+    View a{};
+    a.frame = 210;
+    a.size = {1920, 1080};
+    View b = a;
+    ++b.frame;
+    CHECK(continuous(a, b));
+    for (int i = 0; i < 9; ++i) {
+        View changed = b;
+        switch (i) {
+            case 0: ++changed.frame; break;
+            case 1: ++changed.upload; break;
+            case 2: ++changed.size.x; break;
+            case 3: changed.low_res = true; break;
+            case 4: changed.eye.x += .01f; break;
+            case 5: changed.basis[1][0] += .0001f; break;
+            case 6: changed.projection.x += .01f; break;
+            case 7: changed.sun.y += .0001f; break;
+            case 8: changed.softness.y = 1.f; break;
+        }
+        CHECK_FALSE(continuous(a, changed));
+    }
+    for (uint f : {1u, 2u, 1031u, 0x7fffffffu, 0xffffffffu}) {
+        for (bool shadow : {false, true}) {
+            const uint stamp = water_history_stamp(f - 1, shadow);
+            const vec3 p(22, 38, -300);
+            CHECK(water_history_match(stamp, f, shadow, p, p, .008f));
+            CHECK_FALSE(water_history_match(stamp, f, !shadow, p, p, .008f));
+            CHECK_FALSE(water_history_match(stamp, f + 1, shadow, p, p, .008f));
+            CHECK_FALSE(water_history_match(stamp, f, shadow, p, p + vec3(.01f,0,0), .008f));
+            CHECK_FALSE(water_history_match(0, f, shadow, p, p, .008f));
+        }
+        for (uint y = 0; y < 24; ++y)
+            for (uint x = 0; x < 24; ++x)
+                CHECK(water_history_write(x,y,f) != water_history_write(x,y,f+1));
+    }
+    for (auto size : {glm::uvec2(1), glm::uvec2(1920,1080), glm::uvec2(3840,2160),
+                      glm::uvec2(4097,2049), glm::uvec2(7680,4320)}) {
+        auto layout = history_layout(size.x, size.y);
+        CHECK(layout.bytes <= (96u << 20));
+        int last = -1;
+        for (uint y = 0; y < size.y; y += 8) for (uint x = 0; x < size.x; x += 8) {
+            int k = water_history_slot(x, y, layout.blocks_per_row, layout.stride);
+            if (k < 0) continue;
+            if (k != last + 1) FAIL("water records overlap or leak extra blocks");
+            last = water_history_slot(x+7, y+7, layout.blocks_per_row, layout.stride);
+            if (last != k+63) FAIL("invalid 8x8 water record block");
+        }
+        CHECK(uint64_t(last + 1) * 32 == layout.bytes);
+    }
+}
+
+TEST_CASE("Pier masks include every foam support, preserving both words at tile boundaries", "[renderer][water]") {
+    using namespace vibe::water_work;
+    using glm::vec2;
+    glm::vec4 piers[64]{};
+    PierGrid grid{};
+    std::mt19937 rng(1739);
+    std::uniform_real_distribution<float> offset(-390.f, 390.f);
+    std::uniform_real_distribution<float> width(0.f, 2.f);
+    for (const vec2 eye : {vec2(0), vec2(-32.001f, 64.01f), vec2(1300.7f, -933.1f)}) {
+        for (auto& p : piers) p = {eye + vec2(offset(rng), offset(rng)), width(rng), 1.f};
+        for (int count : {64, 32, 33, 9}) {
+            build(grid, piers, count, eye);
+            int tested = 0;
+            for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) {
+                const auto& c = grid.cells[8 * y + x / 2];
+                const uint64_t bits = c[2*(x&1)] | (uint64_t(c[2*(x&1)+1]) << 32);
+                if (count < 64) REQUIRE((bits >> count) == 0u);
+                tested += std::popcount(bits);
+                const vec2 lo = vec2(grid.domain) + vec2(x,y) / grid.domain.z;
+                for (int i = 0; i < count; ++i) {
+                    const vec2 p(piers[i]);
+                    const float distance = glm::distance(p, glm::clamp(p, lo, lo + 1.f / grid.domain.z));
+                    for (float speed : {.15f, 1.4f, grid.domain.w}) {
+                        const float a = std::max(.2f, piers[i].z);
+                        const float reach = std::max(a * (5.f+4.f*speed)+5.f, 2.f*(a*(6.f+4.f*speed)+4.f));
+                        if (distance <= reach) REQUIRE((bits & (uint64_t(1) << i)) != 0u);
+                    }
+                }
+            }
+            CHECK(tested < 256 * count / 3);
+        }
+    }
+    for (auto& p : piers) p = {0, 0, 1, 0};
+    build(grid, piers, 64, vec2(0));
+    CHECK(grid.cells[8*8+4].x == 0xffffffffu);
+    CHECK(grid.cells[8*8+4].y == 0xffffffffu);
+}
+
+TEST_CASE("Reflection bounds cover bilinear neighbours in the full quadrant after reupload", "[renderer][water]") {
+    using namespace vibe::water_work;
+    std::mt19937 rng(41);
+    std::uniform_real_distribution<float> unit(0,1);
+    std::array<float, 1024> bounds;
+    for (int width : {64, 257, 2049}) {
+        std::vector<float> heights(width * width, -2.f);
+        // Spikes immediately either side of a cell border, with no large safety margin.
+        for (int i = 0; i < 16; ++i) {
+            const int pos = i * width / 16;
+            heights[pos * width + (width - 1 - pos)] = 100.f + i;
+        }
+        for (int edit = 0; edit < 2; ++edit) {
+            if (edit) heights[0] = 900.f;
+            reflection_bounds(bounds, heights.data(), width);
+            CHECK(bounds[4 * 255 + 3] == (edit ? 900.25f : 115.25f));
+            CHECK(bounds[4 * 255] == -1.75f);
+            for (int z = 0; z < 16; ++z) for (int x = 0; x < 16; ++x) for (int q = 0; q < 4; ++q) {
+                float bound = bounds[(16 * z + x) * 4 + q];
+                for (int k = 0; k < 48; ++k) {
+                    auto texel = [&](int c, int negative) {
+                        float lo = negative ? 0.f : float(c)/16;
+                        float hi = negative ? float(c+1)/16 : 1.f;
+                        float uv = k == 0 ? lo : k == 1 ? hi : glm::mix(lo, hi, unit(rng));
+                        return int(std::floor(uv * width - .5f));
+                    };
+                    const int u = texel(x, q & 1), v = texel(z, q & 2);
+                    for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i)
+                        REQUIRE(heights[std::clamp(v+j,0,width-1)*width + std::clamp(u+i,0,width-1)] <= bound);
+                }
+            }
+        }
+    }
+}
 
 namespace overlay_test {
 using uint = unsigned int;
@@ -386,4 +534,16 @@ TEST_CASE("Depth snapshots and compute timestamps tolerate cold starts and wrap"
     CHECK(render::timestamp_delta((1ull << 36) - 7, 9, 36) == 16);
     CHECK(render::timestamp_delta(UINT64_MAX, 0, 64) == 1);
     CHECK(render::timestamp_delta(100, 400, 0) == 0);
+}
+
+TEST_CASE("small windows limit bloom and local tone mapping to valid mip levels", "[render]") {
+    CHECK(render::mip_levels(1, 1, 6) == 1);
+    CHECK(render::mip_levels(1, 31, 6) == 5);
+    CHECK(render::mip_levels(32, 1, 6) == 6);
+    CHECK(render::mip_levels(240, 135, 6) == 6);
+    for (uint32_t edge = 1; edge <= 16384; ++edge) {
+        const auto levels = render::mip_levels(edge, 1, 6);
+        CHECK((1u << (levels - 1)) <= edge);
+        CHECK((levels == 6 || (1u << levels) > edge));
+    }
 }

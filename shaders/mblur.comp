@@ -1,4 +1,5 @@
 #version 460
+#include "post_source.glsl"
 #include "depth_conv.glsl"
 // Motion blur, step 3 (post_fx.cpp): the gather. 8 taps along the tile's (neighbourhood-max)
 // velocity, 4 each way, jittered per pixel (interleaved-gradient noise), weighted by depth
@@ -32,7 +33,7 @@ void main() {
     if (ip.x >= int(pc.p.x) || ip.y >= int(pc.p.y)) return;
     vec2 inv = 1.0 / pc.p.xy;
     vec2 uv = (vec2(ip) + 0.5) * inv;
-    vec4 c0 = textureLod(u_src, uv, 0.0);
+    vec4 c0 = post_source(u_src, uv, inv);
     vec2 V = pfx_blur_vec(pfx.d, texelFetch(u_neigh, ip / 16, 0).rg);
     float lv = length(V);
     if (lv < 0.5) { imageStore(o_dst, ip, c0); return; }

@@ -185,6 +185,7 @@ float wx_mesh_snow(vec3 origin) {
 // One ray straight up (40 m) from a surface: 1 = a roof - anything solid over it (no rain, no
 // snow reaches it); else how much the leaves of a crown over it hold back, 0 (open sky) .. 0.95.
 // A person's traced copy is looked through (a ray from a shoulder meets its own head).
+#include "ray_tags.glsl"
 float wx_sky_cover(vec3 o) {
     float T = 1.0;
     float t0 = 0.0;
@@ -198,7 +199,7 @@ float wx_sky_cover(vec3 o) {
             }
         }
         if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionTriangleEXT) break;
-        if (rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) != 1u) return 1.0;
+        if (rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, true) != kBodyRayTag) return 1.0;
         t0 += rayQueryGetIntersectionTEXT(rq, true) + 0.01;
         if (t0 > 39.0) break;
     }

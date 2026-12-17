@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <cstdint>
 #include "engine/river_table.h"
+#include "engine/water_work.h"
 
 
 namespace vibe {
@@ -224,14 +225,7 @@ struct SceneUBO {
     // Reserved (was the unsafe single camera-local max — see
     // terrainMaxHeight() comment). Kept for layout stability.
     glm::vec4  terrain_local_info;
-    // Per-cell maximum-height hi-Z grid for the terrain raymarcher.
-    // 32×32 cells over the 2048 m world (64 m per cell), each holding
-    // max(terrain height in cell) + safety margin. Baked once at
-    // level load from terrain_data_.heights. The marcher samples the
-    // cell at its current XZ each step: if a rising ray is above the
-    // cell's max it skips ~1 cell forward and re-checks (never
-    // declares sky — the NEXT cell is re-evaluated, so a distant
-    // taller peak is never missed). 1024 floats packed 4-per-vec4.
+    // Water reflections: maximum height ahead in each XZ quadrant, 16x16 cells.
     glm::vec4  terrain_max_grid[256];
     // Runtime knobs added later. Appended at the very END of the UBO
     // so the (large) terrain_max_grid array indexing in shaders stays
@@ -396,6 +390,8 @@ struct SceneUBO {
     glm::vec4  tree_shadow_right, tree_shadow_up, tree_shadow_sun;
     glm::uvec4 tree_shadow_map;
     river_data::Table river;
+    water_work::PierGrid pier_grid;
+    glm::uvec4 water_history;
     glm::vec4  layout_end;       // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 

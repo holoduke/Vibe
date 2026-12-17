@@ -9,9 +9,10 @@
 // one place (`resolve`), once, after the settings are loaded (setup.cpp `apply_vendor_upscaler_defaults`):
 //   - FSR 3 asked, not there (not built in, or its DLL does not load) -> FSR 2 when that is built in;
 //   - no upscaler at all -> the upscaler switch goes off for this run (no sub-pixel motion and no texture bias
-//     meant for one), the world is drawn at the window's size, and the log says so in words.
+//     meant for one), the world is drawn at least at the window's size.
 // The render size for an upscaler that IS there: `render_scale` below (the FSR floor lives here too).
 #include <algorithm>
+#include <cstdint>
 
 namespace vibe::upscale_plan {
 
@@ -33,9 +34,7 @@ constexpr bool external(Source s) {
     return s == Source::Fsr2 || s == Source::Fsr3 || s == Source::Dlss;
 }
 
-// The backend that will run for the one asked for. `fsr3_ok` / `fsr2_ok`: this exe can run it.
-// (DLSS that cannot run is not decided here: frame.cpp falls to FSR 2 for it, as before - `dlss_ok` only says
-//  whether that fall has somewhere to land.)
+// Pick a backend the device and this build can run before sizing the scene.
 constexpr int resolve(int asked, bool fsr3_ok, bool fsr2_ok, bool dlss_ok) {
     if (asked == 2) return dlss_ok ? 2 : (fsr2_ok ? 0 : (fsr3_ok ? 1 : kNone));
     if (asked == 1) return fsr3_ok ? 1 : (fsr2_ok ? 0 : kNone);
@@ -43,14 +42,93 @@ constexpr int resolve(int asked, bool fsr3_ok, bool fsr2_ok, bool dlss_ok) {
 }
 
 // The share of the window the world is drawn at. `upscaler_on` = the settings ask for an upscaler,
-// `backend` = what resolve() gave. Without an upscaler that can run: the window's size, whatever the wish
-// (a smaller picture would only be enlarged by filtering). FSR 3 never below its floor.
+// An unavailable upscaler imposes a native minimum. Explicit supersampling
+// still works as it never needs that SDK.
 constexpr float render_scale(float wish, bool upscaler_on, int backend, float fsr_floor) {
     float sc = std::max(0.1f, wish);
     if (!upscaler_on) return sc;                  // (the plain path: the slider is the user's own choice)
-    if (backend == kNone) return 1.0f;
+    if (backend == kNone) return std::max(sc, 1.0f);
     if (backend == 1) sc = std::max(sc, fsr_floor);
+    if (backend == 2) sc = std::max(sc, 0.5f);
     return sc;
+}
+
+struct Size {
+    uint32_t width, height;
+    constexpr bool operator==(const Size&) const = default;
+    constexpr uint64_t pixels() const { return uint64_t(width) * height; }
+};
+
+constexpr Size scaled(Size output, float scale) {
+    auto dim = [scale](uint32_t n) { return std::max(1u, uint32_t(float(n) * scale + 0.5f)); };
+    return {dim(output.width), dim(output.height)};
+}
+
+// External contexts are created with the display size as maxRenderSize.
+// Supersampled frames use TAA and downsample in the first display-sized colour pass.
+constexpr bool fits(Size input, Size output) {
+    return input.width <= output.width && input.height <= output.height;
+}
+constexpr bool dlss_size(Size input, Size output) {
+    return fits(input, output) && input.width * 2u >= output.width && input.height * 2u >= output.height;
+}
+
+// Render dimensions are fixed for the frame. A menu change may still be
+// waiting for a resize, so check the real images before preparing any SDK.
+struct FramePlan {
+    bool enabled;
+    int backend;
+    bool taau;
+
+    constexpr bool needs_fsr2(bool dlss_ready, bool fsr3_ready) const {
+        return enabled && !(backend == 2 && dlss_ready) && !(backend == 1 && fsr3_ready);
+    }
+    constexpr Source source(bool dlss_ready, bool fsr3_ready, bool fsr2_ready) const {
+        return frame_source(enabled, backend, dlss_ready, fsr3_ready, fsr2_ready, taau);
+    }
+};
+
+constexpr FramePlan frame_plan(Size input, Size output, bool enabled, int backend, bool taau) {
+    if (!fits(input, output)) return {false, kNone, false};
+    if (backend == 2 && !dlss_size(input, output)) backend = 0;
+    return {enabled && backend != kNone, backend, taau};
+}
+
+// DoF writes display-sized colour even when motion blur follows. Only
+// the first consumer of an internally sized TAA image resamples it.
+enum class SpatialResolve { None, DepthOfField, MotionBlur, GlareCopy, Compose };
+constexpr SpatialResolve spatial_resolve(Source source, Size input, Size output,
+                                         bool dof, bool blur, bool glare) {
+    if (source != Source::Taa || input == output) return SpatialResolve::None;
+    if (dof) return SpatialResolve::DepthOfField;
+    if (blur) return SpatialResolve::MotionBlur;
+    return glare ? SpatialResolve::GlareCopy : SpatialResolve::Compose;
+}
+
+struct ScaleStep {
+    float scale = 0.f; // zero means no distinct size in this direction
+    float ms = 0.f;
+};
+struct ScaleSteps { ScaleStep down, up; };
+
+// Budget from actual pixel counts, including the FSR floor and rounding.
+// Descend directly to the highest cheaper step that fits. When none fits,
+// choose the smallest available step. Never rebuild at an identical size.
+constexpr ScaleSteps scale_steps(Size output, Size input, float minimum, float gpu, float budget) {
+    ScaleSteps steps{};
+    constexpr float levels[] = {.50f, .55f, .60f, .67f, .75f, .85f, 1.f};
+    for (float level : levels) {
+        const float scale = std::max(level, minimum);
+        const Size target = scaled(output, scale);
+        if (target == input) continue;
+        const float estimate = gpu * (0.25f + 0.75f * float(target.pixels()) / float(input.pixels()));
+        if (target.pixels() > input.pixels()) {
+            steps.up = {scale, estimate};
+            break;
+        }
+        if (!steps.down.scale || estimate <= budget) steps.down = {scale, estimate};
+    }
+    return steps;
 }
 
 }  // namespace vibe::upscale_plan
