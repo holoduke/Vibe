@@ -301,21 +301,38 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
         int nb = 0;
         uint32_t bs = 0xB0D1Du;
         auto bu = [&bs]() { bs ^= bs << 13; bs ^= bs >> 17; bs ^= bs << 5; return float(bs >> 8) / 16777216.0f; };
-        auto boulder = [&](glm::vec2 p, float r, float water_y) {
+        const wc::Course& st = wc::stream(params.water_level);
+        auto boulder = [&](glm::vec2 p, float r, float water_y, glm::vec2 away=glm::vec2(0)) {
             if (std::abs(p.x) > 1000.0f || std::abs(p.y) > 1000.0f) return;      // (the home tile: not only the scattered stones' square)
+            // The crest bends across the stream. A fixed distance from the
+            // endpoint can put a rock halfway down the vertical sheet, then
+            // size it from the water above. Find its shelf on the proper side.
+            bool seated=true;
+            if (glm::dot(away,away)>.5f) {
+                seated=false;
+                const glm::vec2 start=p;
+                for (int j=0;j<=10;++j) {
+                    const auto q=start+away*(.45f*float(j));
+                    const auto centre=wc::at(st,q);
+                    const auto lip=wc::at(st,q-away*(r+.18f));
+                    if (!centre.on || !lip.on || std::abs(centre.surf-water_y)>.28f ||
+                        std::abs(lip.surf-water_y)>.32f || centre.slope>.38f || lip.slope>.45f) continue;
+                    if (std::abs(q.x)>1000.f || std::abs(q.y)>1000.f) continue;
+                    p=q; seated=true; break;
+                }
+            }
             const float g = h_at(p.x, p.y);
             if (water_y - g > 1.9f * r) r = (std::min)((water_y - g) / 1.6f, 1.25f);     // (big enough to show: or under water, as some are)
             ScatterInstance si{};
             si.pos_scale = glm::vec4(p.x, g - r * 0.35f, p.y, r);
             const float tint = 0.55f + 0.3f * bu();
             si.rot_tint = glm::vec4(bu() * glm::two_pi<float>(), tint * 0.95f, tint * 0.97f, tint);
-            if (params.road && params.road->touches_paving(p.x, p.y, 1.4f * r)) return;
+            if (!seated || (params.road && params.road->touches_paving(p.x, p.y, 1.4f * r))) return;
             inst.push_back(si);
             river_pier_add(p, r * 0.9f);
             water_boulder_add(p, g, r);
             ++nb;
         };
-        const wc::Course& st = wc::stream(params.water_level);
         for (size_t k = 0; st.ok && k + 1 < st.pts.size(); ++k) {
             if (!wc::joined(st, int(k))) continue;      // (from one course's mouth to the next one's spring)
             const glm::vec4 A = st.pts[k], B = st.pts[k + 1];
@@ -326,12 +343,12 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                 const int n = 3 + int(bu() * 2.99f);
                 for (int i = 0; i < n; ++i) {
                     const float lat = hw * (-1.1f + 2.2f * (float(i) + 0.3f + 0.4f * bu()) / float(n));
-                    boulder(a + d * (L - 1.6f + 1.2f * bu()) + nrm * lat, 0.25f + 0.45f * bu(), A.z);
+                    boulder(a + d * (L - 1.6f + 1.2f * bu()) + nrm * lat, 0.25f + 0.45f * bu(), A.z, -d);
                 }
                 // the foot: 2 - 3 larger ones at the sides of the pool
                 const int m = 2 + int(bu() * 1.99f);
                 for (int i = 0; i < m; ++i)
-                    boulder(b + d * (1.0f + 4.0f * bu()) + nrm * (hw * (bu() < 0.5f ? -1.0f : 1.0f) * (0.4f + 0.6f * bu())), 0.4f + 0.8f * bu(), B.z);
+                    boulder(b + d * (1.0f + 4.0f * bu()) + nrm * (hw * (bu() < 0.5f ? -1.0f : 1.0f) * (0.4f + 0.6f * bu())), 0.4f + 0.8f * bu(), B.z, d);
             } else if (A.z - B.z > 0.2f) {
                 // (more on a steep sheet: they break it into white water)
                 const bool steep = (A.z - B.z) / (std::max)(L, 1.0f) > 0.08f;

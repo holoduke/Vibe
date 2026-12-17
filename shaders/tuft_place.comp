@@ -525,6 +525,26 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)
     if (P_OBJ.y < 0.5 && on_hard(PB, xz, 0.5 * sz)) return;
     if (in_car(PB, xz, h)) return;
+    // The metre-spaced terrain samples interpolate through a waterfall.
+    // They are not a support surface there. Test both sides of each lip,
+    // including the following pool, after thinning the candidate list.
+    if (rbk.y < 1.5) {
+        uint bank = uint(par[3].w + 0.5);
+        int segments = int(par[bank].x + 0.5);
+        for (int i = 0; i < segments; ++i) {
+            uint row = bank + 1u + 3u * uint(i);
+            vec4 level = par[row + 1u];
+            float drop = level.x - level.y;
+            if (drop <= 0.35) continue;  // wc::kFallDrop
+            vec4 ends = par[row];
+            vec2 along = ends.zw - ends.xy;
+            along *= inversesqrt(max(dot(along, along), 1e-4));
+            vec2 q = xz - ends.zw;
+            float across = abs(dot(q, vec2(-along.y, along.x)));
+            if (across < level.z + level.w / 0.55 + 0.8 &&
+                abs(dot(q, along)) < min(3.8, 1.35 + drop) && h < level.x + 0.35) return;
+        }
+    }
     int   shape = min(int(cl_hash01(cell_id, 0x33000000u + cand, kind_k) * float(kScpShapes)), kScpShapes - 1);
     if (rbk.x > 0.3 && cl_hash01(cell_id, 0x3A000000u + cand, kind_k) < 0.8) shape = cl_hash01(cell_id, 0x3B000000u + cand, kind_k) < 0.5 ? 3 : 7;      // (the two weathered, rounded meshes)
     if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
