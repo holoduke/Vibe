@@ -220,7 +220,10 @@ float steer_pull(const Align& fl, const Align& fr, float max_steer, float cage_t
 
 float grip_left(const Align& a) {
     const float bend = std::max(std::abs(a.toe) / kMaxToe, std::abs(a.camber) / kMaxCamber);
-    return 1.0f - 0.3f * std::clamp(bend, 0.0f, 1.0f);
+    // A small misalignment scrubs the tyre while most of its contact patch
+    // remains loaded. Increase the loss progressively as it leans onto the edge.
+    const float k = std::clamp(bend, 0.0f, 1.0f);
+    return 1.0f - 0.3f * k * (0.25f + 0.75f * k);
 }
 
 }  // namespace vibe::car_deform
