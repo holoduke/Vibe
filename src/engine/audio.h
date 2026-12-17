@@ -16,7 +16,7 @@ namespace vibe {
 // Compile-time clip handles. Maps to a small array inside the engine —
 // no string allocation per play call. Add new entries as the game
 // grows; the count is the array size.
-enum class ClipID : uint8_t {
+enum class ClipID : uint16_t {
     Shot = 0,
     Impact,
     Jump,
@@ -45,7 +45,6 @@ enum class ClipID : uint8_t {
     StepFirst, StepLast = StepFirst + 23, // six ground materials, four variations apiece
     Bird1, Bird2, Bird3, Bird4, Bird5, Bird6, Bird7, Bird8, Bird9,   // birds' calls (assets/sounds/bird_*.wav, synthesised: engine/ambient_synth.h bird::make - the last is the owl)
     TyreRoll,                   // tyres rolling on a road at speed, 4 s that loop (assets/sounds/tyre_roll.wav, synthesised: engine/tyre_synth.h make_roll)
-    Scream1, Scream2, Scream3,  // somebody frightened: two screams and a shout (assets/sounds/scream_*.wav, synthesised: engine/scream_synth.h) - the crowd, npc_world.cpp
     Door1, Door2, Door3, Door4, Door5,   // a door: opened, shut, a locked one tried, an automatic one sliding, a garage door rolling (assets/sounds/door_<n>.wav, synthesised: engine/door_synth.h)
     SirenAmbulance,             // an ambulance's two-tone hi-lo, 16 s that loop (assets/sounds/siren_ambulance.wav, synthesised: engine/siren_synth.h)
     // GUNSHOTS BY DISTANCE (assets/sounds/weapons/, synthesised: engine/gunfire_synth.h; chosen by engine/gun_sound.h) - in
@@ -64,7 +63,8 @@ enum class ClipID : uint8_t {
     NpcPoliceFirst,
     NpcSoldierFirst = NpcPoliceFirst + 25,
     ImpactFirst = NpcSoldierFirst + 25,
-    Count = ImpactFirst + 50
+    ReactionFirst = ImpactFirst + 50,
+    Count = ReactionFirst + 50
 };
 
 // Thin wrapper around miniaudio's high-level engine. Hides the C-style
@@ -203,6 +203,7 @@ public:
     // What a clip is called (its file's name) and how long it is; where the listener is; what
     // is between the listener and a place (the occlusion probe's answer, 0 clear .. 1 blocked).
     std::string clip_name(ClipID id) const;
+    bool     has_clip(ClipID id) const;
     float    clip_seconds(ClipID id) const;
     // A clip's samples, decoded again from its file as mono floats at `rate` (game thread, slow: for
     // building something from a recording once - jet_far.h's roar loop). Empty when it is not there.

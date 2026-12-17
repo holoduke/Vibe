@@ -128,6 +128,7 @@ void WorldSound::set_listener(glm::vec3 pos, glm::vec3 forward) {
     const auto now = std::chrono::steady_clock::now();
     dt_ = std::clamp(std::chrono::duration<float>(now - last).count(), 0.001f, 0.1f);
     impact_bank_.tick(dt_);
+    reactions_.tick(dt_);
     last = now;
 
     // Time passes: a shot ends, a voice that ran out is gone, what stays is placed again (the
@@ -483,6 +484,27 @@ void WorldSound::play_at(ClipID clip, glm::vec3 pos, float volume, float pitch_j
     e.s.left_s = audio_.clip_seconds(clip);
     e.s.blocked = occ.blocked; e.s.between = occ.what; e.block_wait = kBlockEveryS;
     place(e, pos, glm::vec3(0.0f), volume * og);
+}
+
+bool WorldSound::react(uint32_t person, bool female, reactions::Cue cue, glm::vec3 mouth) {
+    if (!audio_.ok()) return false;
+    const auto take = reactions_.pick(person, female, cue, glm::distance(mouth, ear_));
+    if (take.index < 0) return false;
+    const auto clip = ClipID(int(ClipID::ReactionFirst) + take.index);
+    if (!audio_.has_clip(clip)) return false;
+    const float seconds = audio_.clip_seconds(clip);
+    if (person == reactions::player) audio_.play_local(clip,.63f*take.gain,.012f,.02f);
+    else play_effect(clip,mouth,take.gain,take.rate,take.delay,take.cutoff);
+    reactions_.started(person,take,seconds);
+    if (log_every_ > 0) log::infof("[reaction] person %u, clip %02d, %.2f s at %.1f m",
+                                  person,take.index,double(seconds),double(glm::distance(mouth,ear_)));
+    return true;
+}
+
+void WorldSound::player_health(float hp) {
+    const float loss = reactions_.player_loss(hp);
+    if (loss >= 1.f)
+        react(reactions::player,false,loss >= 20.f ? reactions::Cue::Cry : reactions::Cue::Wince,ear_);
 }
 
 void WorldSound::impact(impact_audio::Surface surface, glm::vec3 at, float incidence) {

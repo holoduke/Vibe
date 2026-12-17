@@ -1,0 +1,51 @@
+file	voice	cue	prompt	job_id
+00.wav	Grady	Wince	[winces in pain] Ow!	a841c83f-214b-4f16-9852-ffc08f8ac2c5
+01.wav	Grady	Cry	[sharp cry of pain] Aah!	b1907b1e-8656-497e-85f3-73613ba3745f
+02.wav	Grady	Grunt	[grunts in pain] Ugh!	c657e4c7-89e2-443d-aede-69c16e1507b3
+03.wav	Grady	Groan	[low pained groan] Nnghh...	dddb0592-be0e-4100-979a-03ae37954987
+04.wav	Grady	Alarm	[gasps in alarm] Ah!	35aafbbe-f422-4318-acb8-535251136ccb
+05.wav	Holden	Wince	[wincing] Ouch!	d9e2e782-cc13-4220-bd40-a9c1b64a9c07
+06.wav	Holden	Cry	[yelps in pain] Ahh!	78f30abd-1969-48a6-bf7b-a57f5292282a
+07.wav	Holden	Grunt	[winded grunt] Oof!	b6f1710c-b4d7-44e6-94a5-6a2a74a7416c
+08.wav	Holden	Groan	[groans in pain] Urgh...	049c1937-f539-42b9-a62e-a9e2951447b6
+09.wav	Holden	Alarm	[startled shout] Whoa!	393cd2ee-4705-4803-ae23-8320a5b1bd3a
+10.wav	Fraser	Wince	[sharp intake of breath] Ow!	91d15e69-243d-43fd-9f61-a52625745b78
+11.wav	Fraser	Cry	[cries out in pain] Aaagh!	60595929-ac94-4d27-a17e-b4951067b5da
+12.wav	Fraser	Grunt	[strained grunt] Ngh!	d144aad8-86b7-4f45-a59c-1781e3904ea2
+13.wav	Fraser	Groan	[raspy groan] Ughh...	ab54701d-5518-4bc8-8532-026fe98e468d
+14.wav	Fraser	Alarm	[startled gasp] Hah!	2764d0d8-b389-4c3b-89a2-7722196a7a55
+15.wav	Dylan	Wince	[sharp wince] Ah!	0ff288f8-2f29-42ea-9027-5f0db970298a
+16.wav	Dylan	Cry	[shouts in pain] Ow!	c94f8f32-b9aa-42d5-b334-5af0cc9c7e8a
+17.wav	Dylan	Grunt	[grunts in pain] Unh!	774fe26e-d366-4b77-8a7c-83013b174407
+18.wav	Dylan	Groan	[pained exhale] Aghh...	1e3b7c67-0bf0-4d11-a179-8a1aca754fae
+19.wav	Dylan	Alarm	[yelps in alarm] Ah!	77ab705f-6d8a-43ba-a301-afdbb73afe73
+20.wav	Arthur	Wince	[winces] Oof!	da5f8c87-ab14-4581-a36e-e33de092b594
+21.wav	Arthur	Cry	[pained shout] Argh!	e3ec919b-8b43-467b-91e8-755d298dc640
+22.wav	Arthur	Grunt	[grunts through clenched teeth] Hngh!	f6f22ee1-a89f-492d-9dfa-8e3207d46c02
+23.wav	Arthur	Groan	[groans weakly] Ohhh...	149000df-e5c0-45cc-84ee-5da710257800
+24.wav	Arthur	Alarm	[frightened shout] Ahh!	61647326-b553-4e77-9c78-072ddf4d5676
+25.wav	Brielle	Wince	[sharp wince] Ow!	98454d9d-3a1a-450f-b820-f2c351141690
+26.wav	Brielle	Cry	[yelps in pain] Ah!	ab3ed99a-428d-44ab-a59b-29ba44bbe008
+27.wav	Brielle	Grunt	[painful grunt] Ngh!	bdfae7f8-9e16-4936-bf2a-bfd2b84e1447
+28.wav	Brielle	Groan	[groans in pain] Ughh...	bfba4a94-8f8a-4a17-98de-a84030779bce
+29.wav	Brielle	Alarm	[frightened gasp] Aah!	f9ab0370-8d94-41a6-9b8c-427890fd8017
+30.wav	Celine	Wince	[wincing] Ouch!	fad9f406-4ea8-477e-9d8f-fe92e964752b
+31.wav	Celine	Cry	[cries out in pain] Ow!	16423d0a-c005-4b96-a4ae-a576bff41c16
+32.wav	Celine	Grunt	[winded grunt] Oof!	34aeb680-3b3f-4684-ae66-460219136c68
+33.wav	Celine	Groan	[strained groan] Ahhh...	5c92ba73-7da0-48b0-9edb-751724c892ee
+34.wav	Celine	Alarm	[startled yelp] Oh!	5cf559d3-9cf8-4698-8a54-5996c04d707c
+35.wav	Faye	Wince	[winces in pain] Ah!	487eb4be-fee7-477c-8819-9976f1213e86
+36.wav	Faye	Cry	[pained shout] Aah!	9cb43172-d19c-46ef-abe9-b911b733bbfe
+37.wav	Faye	Grunt	[grunts in pain] Ugh!	4bfb40d6-95ca-4d93-80c2-ee6ad70cd2d1
+38.wav	Faye	Groan	[quiet pained groan] Nngh...	a914e65a-efc4-4386-9e50-8e0c5c7be016
+39.wav	Faye	Alarm	[gasps in alarm] Ah!	bae9ddcb-4f4d-498d-bd70-0eb817fa3d05
+40.wav	Ainsley	Wince	[wincing] Ow!	1bc2dcf0-5e3a-4586-a7cf-5f422988be3a
+41.wav	Ainsley	Cry	[sharp cry of pain] Agh!	e7a80d76-a398-4dd1-b668-452f1019fe78
+42.wav	Ainsley	Grunt	[strained grunt] Hngh!	2e55241a-3d0f-4704-96a0-a554f54c4ccb
+43.wav	Ainsley	Groan	[groans, breathless] Ohh...	8d01eb61-f88b-4e85-9fb7-f454e94e43fa
+44.wav	Ainsley	Alarm	[frightened yelp] Ahh!	777b56fa-5a52-4500-861a-9c1faf8ff74a
+45.wav	Helena	Wince	[sharp wince] Ouch!	82e4c2d5-b622-4c8b-afc9-5fbbd01828c7
+46.wav	Helena	Cry	[yelps in pain] Aaah!	0f343ccc-9a8f-410e-a26a-72cfb796886d
+47.wav	Helena	Grunt	[grunts, winded] Unh!	380f5b80-fa65-4629-a5a4-796148efc597
+48.wav	Helena	Groan	[low groan of pain] Urgh...	8ea8aa3e-ebb3-4ef7-b2a3-68d503a04fe0
+49.wav	Helena	Alarm	[startled cry] Aah!	51b492c3-bd91-4ad5-adca-788d88a7caa1

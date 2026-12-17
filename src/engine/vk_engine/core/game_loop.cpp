@@ -29,6 +29,7 @@
 #include "game/weapon_select.h"
 #include "engine/audio.h"
 #include "engine/world_sound.h"
+#include "engine/vk_engine/state/multiplayer.h"
 #include "engine/footsteps.h"
 #include "engine/frustum.h"
 #include "engine/gltf_loader.h"
@@ -1095,6 +1096,7 @@ void VulkanEngine::loop_upkeep(InputFrame& in, float frame_dt) {
     // also runs here so the active-voice list stays small.
     if (audio_) {
         { CPU_SCOPE("+uk-listener"); world_sound_->set_listener(player_.eye_position(), player_.forward()); }
+        world_sound_->player_health(mp_ ? mp_->health : 0.f);
         { CPU_SCOPE("+uk-car-audio"); car_audio_tick(last_frame_dt_); }
     }
     car_lamps_tick(last_frame_dt_);        // (every car's lamp sections: car_lamps.cpp)

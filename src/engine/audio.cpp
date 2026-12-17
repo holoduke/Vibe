@@ -666,6 +666,11 @@ std::string AudioEngine::clip_name(ClipID id) const {
     return p.substr(a, b > a ? b - a : std::string::npos);
 }
 
+bool AudioEngine::has_clip(ClipID id) const {
+    const auto idx = static_cast<size_t>(id);
+    return impl_ && impl_->ok && idx < static_cast<size_t>(ClipID::Count) && impl_->resident[idx];
+}
+
 float AudioEngine::clip_seconds(ClipID id) const {
     const auto idx = static_cast<size_t>(id);
     float len = 0.0f;
