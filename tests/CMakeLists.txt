@@ -118,6 +118,7 @@ add_executable(vibe_tests
     test_water_solver.cpp
     test_surf.cpp
     test_flight.cpp
+    test_rocket_vent.cpp
     test_air_weapons.cpp
     test_aa_sight.cpp
     test_static_cells.cpp

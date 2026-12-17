@@ -18,6 +18,7 @@
 // Time runs faster while the rocket is out of sight (a real orbit takes an hour and a half).
 
 #include "engine/vk_engine.h"
+#include "engine/rocket_vent.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
@@ -1027,6 +1028,38 @@ void VulkanEngine::tick_rocket(float dt) {
     const glm::vec3 eye = current_frame_view_.eye_pos;
     const float dist = float(glm::length(R.pos - glm::dvec3(eye)));
     const bool flying = R.stage == 2 && S.phase != RocketSim::Landed;
+
+    // The cryogenic bleed is independent of ignition and the pad exhaust.
+    // Keep its wake fixed to the pad when the rocket leaves it.
+    if (at_home && gpup::on() && gpup::smoke_quality() > 0 &&
+        (R.stage <= 1 || (flying && S.t < 5.0))) {
+        const glm::vec3 base = flying ? launch_pad_ + glm::vec3(0, kMountTop, 0) : glm::vec3(R.pos);
+        const glm::vec3 ring = base + glm::vec3(0, rocket_vent::kRing, 0);
+        const float range = glm::distance(eye, ring);
+        const float rate = rocket_vent::flow_rate(R.stage, R.countdown);
+        if (range < 1400.0f) {
+            // Reserve the pressure solve for nearby views. Distant shots and
+            // busy vehicle grids use the same outlets with wind-driven puffs.
+            const float blend = glm::smoothstep(230.0f, 340.0f, range);
+            const bool volume = range < 340.0f && rocket_vent::feed(smokevol::inputs(), base,
+                launch_pad_.y, wind_vel_, now, rate * (1.0f - blend), flying);
+            const float sprite = (volume ? blend : 1.0f) * (1.0f - glm::smoothstep(1050.0f, 1400.0f, range));
+            if (sprite > 0.0f && rate > 0.0f) {
+                static float carry[2]{};
+                for (int i = 0; i < 2; ++i) {
+                    const auto src = rocket_vent::port(base, i, now, rate);
+                    const uint32_t count = gpup::take_rate(carry[i], 32.0f * src.smoke, dt);
+                    if (!count) continue;
+                    gpup::Burst b;
+                    b.count = count; b.pos = src.patch; b.pos_jit = glm::vec3(0.10f);
+                    b.vel = src.throw_vel; b.vel_jit = 0.32f; b.cone = 0.11f;
+                    b.size = 0.46f; b.life = 3.6f; b.opacity = 0.17f * sprite;
+                    b.color = {0.91f, 0.95f, 0.98f}; b.floor_y = launch_pad_.y;
+                    gpup::emit(b);
+                }
+            }
+        }
+    }
 
     // Smoke trail: the exhaust left behind in the air (below ~45 km), a sample every 0.12 s.
     R.trail_acc += dt;

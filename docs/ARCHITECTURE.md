@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. `water_overlay.glsl` shares the exact frame and distance decoder with renderer tests. `rocket_vent.h` feeds the under-nose bleed ports into the idle smoke volume after vehicle effects. Distant shots and busy grids use wind-driven GPU puffs.
+
 - 2026-12-17. [Player interest and social cues](systems/networking.md#player-interest-and-social-cues)
   share the same selection code in the game and server load test. NPC visibility searches
   use an index along the widest player axis. The renderer filters completed uploads
