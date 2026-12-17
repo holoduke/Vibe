@@ -37,6 +37,7 @@ layout(set = 0, binding = 9, rgba16f) uniform writeonly image3D o_inject;
 #include "sun_horizon.glsl"
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "tower_sun.glsl"
 #define VL_SET 0
 #define VL_BINDING 10                                          // the light list (lights.cpp; atmosphere.cpp binds it)
 #include "light_list.glsl"
@@ -255,7 +256,7 @@ void inject(ivec3 c) {
     if (sun.y > -0.05 && dens > 1e-6) {
         rayQueryEXT rq;
         rayQueryInitializeEXT(rq, topLevelAS, gl_RayFlagsTerminateOnFirstHitEXT,
-                              0x01u, p, 0.05, sun, 600.0);
+                              0x01u, p, 0.05, sun, max(600.0,tower_sun_reach(p,sun)));
         RQ_PROCEED_LEAVES(rq)
         vis = (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
     }

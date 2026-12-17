@@ -92,6 +92,7 @@ layout(location = 3) out vec4 outGBuffer1;
 #include "octa_normal.glsl"
 
 #include "scene_ubo.glsl"
+#include "tower_sun.glsl"
 #include "veg_leaf.glsl"
 #include "rock_sdf.glsl"
 

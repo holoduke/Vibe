@@ -1736,10 +1736,14 @@
             // shadow casters (terrain + brushes + dyn-props).
             // (WATER LOD: the shadows of things on the water fade between 300 and 420 m from the eye;
             //  past that the ray is not traced - the shadow map and the clouds' shadow remain)
+            // Match the land's far shadow band where the tower crosses
+            // the shore, including beyond the near shadow map.
+            float towerReach = tower_sun_reach(wpos,sunDirW);
             float sh_k = 1.0 - smoothstep(300.0, 420.0, t_water);
+            if (towerReach > 0.0) sh_k = 1.0 - smoothstep(700.0,900.0,t_water);
             if (water_lit > 0.05 && dot(wnor, sunDirW) > 0.05 && sh_k > 0.0) {
                 if (!WSKIP(9) && any_hit_shadow_caster(wpos + wnor * 0.05,
-                                          sunDirW, 200.0)) {
+                                          sunDirW, max(200.0,towerReach))) {
                     water_lit *= 1.0 - sh_k;
                 }
             }

@@ -135,7 +135,8 @@
         // traversal. Cap blocker rays at 4× cam_dist (min 30 m for
         // close-up); cap shadow rays at 4× avg blocker hit distance
         // computed below.
-        const float kBlockerTMax = clamp(cam_dist * 4.0, 30.0, 200.0);
+        float towerReach = tower_sun_reach(origin, scene.sun_direction.xyz);
+        float kBlockerTMax = max(towerReach, clamp(cam_dist * 4.0, 30.0, 200.0));
         const int kBlockerSearch = 2;
         // Hoist the constant cone-width multiplier out of the per-iter
         // expression. base_softness is loop-invariant; kBlockerCone =
@@ -186,7 +187,7 @@
             // the average blocker hit can't possibly close the cone
             // around this surface point. Capped to existing 200 m so
             // we never extend the budget.
-            float kShadowTMax = clamp(avg_t * 4.0, 20.0, 200.0);
+            float kShadowTMax = max(towerReach, clamp(avg_t * 4.0, 20.0, 200.0));
             float t_norm = avg_t * 0.1;
             float curve_exp = mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0));
             float scale = pow(max(t_norm, 0.0), curve_exp);

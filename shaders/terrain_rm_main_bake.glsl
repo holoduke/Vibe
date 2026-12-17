@@ -28,7 +28,7 @@
                 vec3  L  = scene.sun_direction.xyz;
                 vec3  fo = sp + nr * (0.15 + d3 * 0.002) + L * (0.3 + d3 * 0.002);
                 g_rq_leaf_solid = adaptive_leaves() && ((scene.rt_flags.x >> 2) & 3) >= 1;
-                v = gsc_any_hit(fo, L, 220.0) ? 1.0 / 255.0 : 1.0;
+                v = gsc_any_hit(fo, L, max(220.0, tower_sun_reach(fo,L))) ? 1.0 / 255.0 : 1.0;
                 if (pc.model[1].z > 0.5) v = 1.0 / 255.0;      // (VIBE_TEST_GROUND_SUN=1: all "shadowed" - to see where it is read)
             }
         }

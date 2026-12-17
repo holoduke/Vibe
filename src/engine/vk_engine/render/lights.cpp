@@ -519,12 +519,18 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
 }
 
 void VulkanEngine::light_list_fill(SceneUBO& d) {
+    // Sun rays also need the building axis on clients and with room lights off.
     d.tower_info=glm::vec4(0,0,0,-1);
+    if (globe::current().home) {
+        const auto base=places::home().origin("tower",tower::kAt);
+        d.tower_info.x=base.x-52.f;
+        d.tower_info.y=base.z;
+    }
     for (auto& row:d.tower_rooms) row=glm::uvec4(0);
     if (npc_ && !npc_->replica() && globe::current().home && npc_->windows().enabled) {
         const auto& w=npc_->windows();
-        const auto base=places::home().origin("tower",tower::kAt);
-        d.tower_info=glm::vec4(base.x-52.f,base.z,float(std::fmod(frame_clock_s_,3600.)),w.mean);
+        d.tower_info.z=float(std::fmod(frame_clock_s_,3600.));
+        d.tower_info.w=w.mean;
         static_assert(sizeof(w.light)==sizeof(d.tower_rooms));
         std::memcpy(d.tower_rooms,w.light.data(),sizeof(w.light));
     }

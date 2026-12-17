@@ -356,6 +356,7 @@ float rmRand(uvec3 seed) {
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "tower_sun.glsl"
 #define WX_SHELTER_MAP                 // (scene binding 66: what is over the ground - weather_shelter.cpp)
 #include "weather_surface.glsl"   // weather on surfaces over time: wetness, puddle level, streams (terrain_rm_main_gi.glsl)
 #define VL_SET 0

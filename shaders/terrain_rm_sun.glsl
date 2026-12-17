@@ -36,6 +36,8 @@ float rm_self_shadow_base(vec3 pos, vec3 nor, vec3 sunDir) {
 // Match the receiver in dl_vis.glsl. A fixed angular radius already makes
 // the penumbra wider with distance. A 6x cone scattered lattice shadows
 // across metres of ground, especially with just one sample under RR.
+// One reach per receiver, shared by the blocker and penumbra samples.
+float g_rm_sun_reach = 100.0;
 float rm_sun_radius(float softness, float blocker) {
     float power = mix(1.0, 3.0, clamp(scene.rt_params2.w, 0.0, 1.0));
     float scale = 0.6 * pow(max(blocker * 0.1, 0.0), power);
@@ -68,7 +70,7 @@ float rm_blocker_ray(vec3 origin, uvec3 seed_base, int i, float base_softness, v
     float ph  = 6.28318530718 * br2;
     vec3 d    = normalize(sunDir + (cos(ph) * tan_u + sin(ph) * tan_v) * r);
     float t_b;
-    return closest_hit_no_terrain(origin, d, 100.0, t_b) ? t_b : -1.0;
+    return closest_hit_no_terrain(origin, d, g_rm_sun_reach, t_b) ? t_b : -1.0;
 }
 // The shadow rays q, q+4, q+8 .. of the N_s stratified set: x = their blocked sum, yzw = the light let by.
 vec4 rm_shadow_quarter(vec3 origin, uvec3 seed_base, int q, int N_s, float penumbra, vec3 tan_u, vec3 tan_v, vec3 sunDir) {
@@ -84,7 +86,7 @@ vec4 rm_shadow_quarter(vec3 origin, uvec3 seed_base, int q, int N_s, float penum
         float ph = 6.28318530718 * (float(sy) + r2) * inv;
         vec3 d   = normalize(sunDir + (cos(ph) * tan_u + sin(ph) * tan_v) * r);
         g_rq_leaf_tint = tint_on; g_rq_T = vec3(1.0);
-        if (any_hit_no_terrain(origin, d, 100.0)) acc.x += 1.0;
+        if (any_hit_no_terrain(origin, d, g_rm_sun_reach)) acc.x += 1.0;
         else { acc.x += 1.0 - dot(g_rq_T, vec3(0.2126, 0.7152, 0.0722)); acc.yzw += g_rq_T; }
         g_rq_leaf_tint = false;
     }
@@ -189,6 +191,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
     bool rt_want = scene.rt_flags.x != 0 && do_rt && scene.rt_params.w > 1e-3 && !g_rm_dead;
     // [forest 2026-12-05] Quad sharing (rm_quad_share_on): the whole 2 x 2 quad comes in together, a pixel that
     // wants no rays only lends its lane (its quarter is then traced by the others themselves).
+    if (!g_rm_dead) g_rm_sun_reach = max(100.0,tower_sun_reach(pos,sunDir));
     bool qs = false;
 #ifdef RM_QUAD_SHARE
     qs = rm_quad_share_on();
@@ -277,7 +280,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
             float t_b;
             // (exact leaf test here: with solid cards nearly every ray under a tree "finds a blocker"
             // and the full set of shadow rays is then traced for all those pixels - slower, not faster)
-            if (closest_hit_no_terrain(origin, d, 100.0, t_b)) {
+            if (closest_hit_no_terrain(origin, d, g_rm_sun_reach, t_b)) {
                 sum_t += t_b;
                 ++hits;
             }
@@ -306,7 +309,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
                     vec3 j   = (cos(ph) * tan_u + sin(ph) * tan_v) * r;
                     vec3 d   = normalize(sunDir + j);
                     g_rq_leaf_tint = tint_on; g_rq_T = vec3(1.0);
-                    if (any_hit_no_terrain(origin, d, 100.0)) blocked += 1.0;
+                    if (any_hit_no_terrain(origin, d, g_rm_sun_reach)) blocked += 1.0;
                     else { blocked += 1.0 - dot(g_rq_T, vec3(0.2126, 0.7152, 0.0722)); vis3 += g_rq_T; }
                     g_rq_leaf_tint = false;
                     ++taken;
@@ -346,7 +349,7 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         g_rq_leaf_solid = adaptive_leaves() && (leafMode==3 ? cam_dist_pos>115. : leafMode>=1);
         // (the nearest hit, not the first found: its distance tells a canopy from a far crag - g_rm_block_t)
         float far_t;
-        far_sh = closest_hit_no_terrain(fo, sunDir, 220.0, far_t) ? scene.rt_params.w * far_w : 0.0;
+        far_sh = closest_hit_no_terrain(fo, sunDir, max(220.0,g_rm_sun_reach), far_t) ? scene.rt_params.w * far_w : 0.0;
         if (far_sh > 0.0 && g_rm_block_t < 0.0) g_rm_block_t = far_t;
         g_rq_leaf_solid = false;
         }

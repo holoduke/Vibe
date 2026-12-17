@@ -9,6 +9,7 @@
 // Before the include: dl_rays.glsl, `pc` (inv_vp), `u_depth`, depth_conv.glsl.
 #ifndef DL_VIS_GLSL
 #define DL_VIS_GLSL
+#include "tower_sun.glsl"
 #include "lighting_budget.glsl"
 #include "people_quality.glsl"
 
@@ -175,7 +176,8 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         g_rq_body_faces = pfx;      // (a person's pixel: bodies' copies count by their faces - dl_rays.glsl)
         float base_softness = scene.rt_params.x;
         float kBlockerCone = base_softness * 4.0;
-        float kBlockerTMax = clamp(cam_dist * 4.0, 30.0, 200.0);
+        float towerReach = tower_sun_reach(origin, L);
+        float kBlockerTMax = max(towerReach, clamp(cam_dist * 4.0, 30.0, 200.0));
 
         // 4-tap blocker search to match cube.frag's coverage (was 2-tap;
         // 2 missed the wall in cone-search through tight openings,
@@ -232,7 +234,7 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         // unconditionally, never gated on a blocker hit).
         {
             float avg_t = (hits > 0) ? (sum_t / float(hits)) : 50.0;
-            float kShadowTMax = clamp(avg_t * 4.0, 20.0, 200.0);
+            float kShadowTMax = max(towerReach, clamp(avg_t * 4.0, 20.0, 200.0));
             float t_norm = avg_t * 0.1;
             float curve_exp = mix(1.0, 3.0,
                                   clamp(scene.rt_params2.w, 0.0, 1.0));

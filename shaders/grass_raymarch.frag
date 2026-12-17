@@ -31,6 +31,7 @@ layout(location = 3) out vec4 outGBuffer1;
 layout(set = 0, binding = 32) uniform sampler2D u_cloud_shadow;   // sunlight through the cloud layer (clouds.comp)
 #define CLOUD_SHADOW_MAP u_cloud_shadow
 #include "scene_ubo.glsl"
+#include "tower_sun.glsl"
 #include "sun_horizon.glsl"
 layout(set = 0, binding = 31) uniform sampler2D u_sun_horizon;   // far-mountain sun shadow
 
@@ -890,7 +891,7 @@ void main() {
         rayQueryEXT rq;
         rayQueryInitializeEXT(rq, topLevelAS,
                               gl_RayFlagsTerminateOnFirstHitEXT,
-                              0x01u, p + vec3(0.0, 0.04, 0.0), 0.3, L, 300.0);
+                              0x01u, p + vec3(0.0, 0.04, 0.0), 0.3, L, max(300.0,tower_sun_reach(p,L)));
         RQ_PROCEED_LEAVES(rq)
         if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
             sun_lit = 0.0;
