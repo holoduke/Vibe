@@ -321,25 +321,6 @@ inline std::vector<int16_t> finish(Buf f, float target_rms = 0.20f) {
 }
 inline Buf trim_dc(Buf f) { highpass(f, 25.0f, 1); return f; }
 
-// Short, inharmonic metallic contact. The simulation supplies the bounces,
-// so this sample contains a single hit and a very short rim rattle.
-inline std::vector<int16_t> casing_contact() {
-    Rng r{0xBB107Bu};
-    Buf f(idx(0.19f), 0.f);
-    noise(f, r, .0003f, .00016f, .0029f, .51f, 600.f, 7400.f);
-    noise(f, r, .008f, .0004f, .005f, .16f, 850.f, 4600.f);
-    struct Mode { float hz, gain, decay; };
-    for (Mode m : {Mode{1043.f,.16f,.009f}, Mode{2382.f,.31f,.021f},
-                   Mode{3677.f,.22f,.014f}, Mode{5851.f,.14f,.011f}, Mode{7860.f,.06f,.007f}}) {
-        for (size_t i = 0; i < f.size(); ++i) {
-            const float t = float(i) / float(kRate);
-            f[i] += m.gain * std::sin(kTwoPi*m.hz*t) * std::exp(-t/m.decay)
-                    * (std::min)(1.f,t/.00042f);
-        }
-    }
-    return finish(trim_dc(f), .092f);
-}
-
 // ---- the layers ----
 inline std::vector<int16_t> rifle_close(int v) {
     Rng r{ 0xC105E000u + uint32_t(v) * 0x9E3779B9u };

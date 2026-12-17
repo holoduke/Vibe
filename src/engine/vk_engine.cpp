@@ -276,8 +276,12 @@ void VulkanEngine::init(const RunOptions& opts) {
     // Single shot cut from laser_gun_#4 (0.045-0.225 s, 100 ms fade, -3.5 dB
     // to sit at the old shot level).
     audio_->load_clip(ClipID::Laser,  "assets/sounds/laser_shot.wav");
-    for (auto [c, f] : { std::pair{ ClipID::ReloadMagOut, "reload_mag_out" }, std::pair{ ClipID::ReloadMagIn, "reload_mag_in" }, std::pair{ ClipID::ReloadBolt, "reload_bolt" }, std::pair{ ClipID::ReloadPouch, "reload_pouch" }, std::pair{ ClipID::CasingTink, "casing_tink" } })
+    for (auto [c, f] : { std::pair{ ClipID::ReloadMagOut, "reload_mag_out" }, std::pair{ ClipID::ReloadMagIn, "reload_mag_in" }, std::pair{ ClipID::ReloadBolt, "reload_bolt" }, std::pair{ ClipID::ReloadPouch, "reload_pouch" } })
         audio_->load_clip(c, std::string("assets/sounds/") + f + ".wav");      // (gunfire's look: player/gun_fx.cpp)
+    static_assert(int(ClipID::NpcPoliceFirst) - int(ClipID::CasingFirst) == casing_audio::files);
+    for (int i = 0; i < casing_audio::files; ++i)
+        audio_->load_clip(ClipID(int(ClipID::CasingFirst) + i),
+                          "assets/sounds/casing_" + std::to_string(i + 1) + ".wav");
     // laser_gun_#3 as recorded: a 12-round burst (80 ms apart) plus its echo.
     audio_->load_clip(ClipID::AaBurst, "assets/sounds/aa_burst.wav");
     audio_->load_clip(ClipID::SamLaunch, "assets/sounds/sam_launch.wav");

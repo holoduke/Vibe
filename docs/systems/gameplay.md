@@ -1025,8 +1025,12 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
 - **Impacts** (`gunfx_impact`, from the hard-surface branch): a short flash (stone, metal x 1.3), stone chips + a small
   dust puff (lit by the scene, ~0.25 m - the GPU dust grows 0.4 m/s at birth), wood splinters, a wisp off metal. Earth,
   water, glass, cars, people keep their own effects. Decals: the existing capped ring (unchanged).
-- **Casings**: one brass GPU debris particle per rifle / pistol shot within 45 m, flicked right, up and back
-  (`casing_launch`), falls, bounces low and rests; a tinkle (`CasingTink`) at the computed landing time within 18 m.
+- **Casings**. Each nearby rifle or pistol shot ejects a brass mesh. `gunfx::bit_step` drives its flight,
+  landing and bounce. Inside 18 m, `WorldSound::casing` plays a spatial contact at the impact point.
+  The six mono files `assets/sounds/casing_1.wav` through `casing_6.wav` are edited Higgsfield Mirelo
+  foley at 48 kHz. Keep them separate from the gunshot synthesis pass. `casing_audio::Bank` shuffles
+  the contacts, softens rapid hits and allows a quieter rebound when the mix has space.
+  Use `VIBE_LOG_GUNSFX=1` to trace the selected clip, distance and gain.
   **Muzzle smoke**: a faint puff per shot within 70 m.
 - **Feel**: per shot of the player, `view_shake_add(0.07 rifle / 0.04 laser, -dir)` (scaled by camera_shake); weapon
   model kick: the existing recoil timers (no animator change).
@@ -1035,7 +1039,7 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
   the auto reload increment `body_reload_seq_` (its `reload_seq`), its `WeaponDef::reload_time` gives the length; our steps
   are the animator's phase ends (`reload_step_at`, rifle / pistol, docs/animation/reload.md: magazine dropped at the end of MagOut 0.18 / 0.20, pouch `reload_pouch.wav` at the grab 0.42 / 0.50, click at the end of MagIn 0.68 / 0.88, bolt at the end of Chamber 0.84 / 0.96, full at the end) - the same fractions of reload_time (rifle 2.3 s, pistol 2.2 s) the animator uses. A reload broken off (weapon change, holster) before the bolt leaves
   the magazine as it was. Sounds `assets/sounds/reload_mag_out.wav`, `reload_mag_in.wav`, `reload_bolt.wav`,
-  `casing_tink.wav` (synthesised with ffmpeg, no service). The old magazine drops as a dark GPU debris particle (30 s) at
+  `reload_pouch.wav`. The old magazine drops as a dark mesh at
   the well (in the gun's frame: muzzle + (0, -0.09, 0.42)). HUD: rounds / magazine bottom right, "RELOADING", "PRESS R"
   (ui_gamehud.cpp). Officers: their host-side reload (kPistolMag, kReloadS, replicated since protocol 60) now also drops a
   magazine and plays the steps within 40 m, on host and clients.

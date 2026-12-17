@@ -127,6 +127,7 @@ void WorldSound::set_listener(glm::vec3 pos, glm::vec3 forward) {
     static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     dt_ = std::clamp(std::chrono::duration<float>(now - last).count(), 0.001f, 0.1f);
+    casing_bank_.tick(dt_);
     impact_bank_.tick(dt_);
     reactions_.tick(dt_);
     last = now;
@@ -505,6 +506,18 @@ void WorldSound::player_health(float hp) {
     const float loss = reactions_.player_loss(hp);
     if (loss >= 1.f)
         react(reactions::player,false,loss >= 20.f ? reactions::Cue::Cry : reactions::Cue::Wince,ear_);
+}
+
+void WorldSound::casing(glm::vec3 at, bool pistol, bool rebound) {
+    const float d = glm::distance(at, audio_.ear());
+    const auto voice = casing_bank_.pick(d, pistol, rebound);
+    if (voice.sample < 0) return;
+    const auto clip = ClipID(int(ClipID::CasingFirst) + voice.sample);
+    play_effect(clip, at, voice.gain, voice.pitch, d / 343.f, voice.cutoff);
+    static const bool trace = std::getenv("VIBE_LOG_GUNSFX") != nullptr;
+    if (trace) log::infof("[casing] %s %s sample %d distance %.1f gain %.4f",
+                         pistol ? "pistol" : "rifle", rebound ? "bounce" : "land",
+                         voice.sample + 1, double(d), double(voice.gain));
 }
 
 void WorldSound::impact(impact_audio::Surface surface, glm::vec3 at, float incidence) {

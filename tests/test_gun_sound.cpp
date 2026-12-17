@@ -1,6 +1,7 @@
 // Gunshots by distance and surroundings (engine/gun_sound.h) and their layers (engine/gunfire_synth.h):
 // which layer is heard where, that the blend has no step and no dip, that the hills bring the rolling
 // echoes, and that a burst going past gives few pass-bys.
+#include "engine/casing_audio.h"
 #include "engine/gun_sound.h"
 #include "engine/gunfire_synth.h"
 #include "engine/reactions.h"
@@ -81,6 +82,46 @@ TEST_CASE("a frightened crowd leaves room for injury and the local player", "[re
 
 static float power(const gs::Mix& m) { float p = 0.0f; for (float g : m.g) p += g * g; return p; }
 static int loudest(const gs::Mix& m) { int k = 0; for (int i = 1; i < gs::kLayers; ++i) if (m.g[i] > m.g[k]) k = i; return k; }
+
+TEST_CASE("spent brass rotates through all contacts, including across sets", "[gunsfx][casing]") {
+    namespace ca = vibe::casing_audio;
+    ca::Bank bank;
+    int previous = -1;
+    for (int batch = 0; batch < 24; ++batch) {
+        unsigned used = 0;
+        for (int j = 0; j < ca::files; ++j) {
+            bank.tick(.15f);
+            auto v = bank.pick(2.f, false, false);
+            REQUIRE(v.sample >= 0);
+            REQUIRE(v.sample < ca::files);
+            REQUIRE(v.sample != previous);
+            REQUIRE((used & (1u << v.sample)) == 0);
+            used |= 1u << v.sample;
+            previous = v.sample;
+        }
+    }
+}
+
+TEST_CASE("spent brass follows the bounce and keeps volleys quiet", "[gunsfx][casing]") {
+    vibe::casing_audio::Bank bank;
+    const auto hit = bank.pick(2.f, false, false);
+    REQUIRE(hit.gain > 0.f);
+    REQUIRE(bank.pick(2.f, false, false).sample == -1);
+    bank.tick(.06f);
+    REQUIRE(bank.pick(2.f, false, true).sample == -1);
+    const auto volley = bank.pick(2.f, false, false);
+    REQUIRE(volley.gain > 0.f);
+    REQUIRE(volley.gain < hit.gain);
+    bank.tick(.26f);
+    const auto hop = bank.pick(2.f, false, true);
+    REQUIRE(hop.gain > 0.f);
+    REQUIRE(hop.gain < .25f * hit.gain);
+    REQUIRE(hop.cutoff < hit.cutoff);
+    REQUIRE(bank.pick(2.f, true, false).pitch > hit.pitch);
+    bank.tick(.25f);
+    REQUIRE(bank.pick(18.f, false, false).sample == -1);
+    REQUIRE(bank.pick(17.9f, false, false).gain < .01f * hit.gain);
+}
 
 TEST_CASE("a shot's layers follow the distance: close, mid, far", "[gunsfx]") {
     for (float echo : { 0.0f, 1.0f }) {
@@ -201,7 +242,6 @@ TEST_CASE("the layers as made: lengths, ceiling, a close crack, far tails", "[gu
 // Not run with the others: writes the layers again under assets/sounds/weapons/ (run from the project root:
 // build/tests/vibe_tests.exe "[.gunsfx_make]") and prints each one's peak, loudness and tail.
 TEST_CASE("make the gunshot files again", "[.gunsfx_make]") {
-    REQUIRE(syn::write_wav("assets/sounds/casing_tink.wav", syn::casing_contact()));
     REQUIRE(syn::make_missing(true) == 21);
     size_t n = 0; const syn::File* f = syn::files(n);
     for (size_t i = 0; i < n; ++i) {

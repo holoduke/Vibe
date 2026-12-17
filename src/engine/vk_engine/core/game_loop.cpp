@@ -258,10 +258,12 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
                            : glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * well);
         gunfx_reload_tick(frame_dt, body_reload_left_ > 0.0f && gun_in_hand(), pw, [&](int what, glm::vec3 p, bool local) {
             if (!audio_) return;
-            static const ClipID kClip[5] = { ClipID::ReloadMagOut, ClipID::ReloadPouch, ClipID::ReloadMagIn, ClipID::ReloadBolt, ClipID::CasingTink };
-            const ClipID c = kClip[std::clamp(what, 0, 4)];
+            static constexpr ClipID kClip[] = { ClipID::ReloadMagOut, ClipID::ReloadPouch, ClipID::ReloadMagIn, ClipID::ReloadBolt };
+            const ClipID c = kClip[std::clamp(what, 0, 3)];
             if (local) audio_->play_local(c, 0.55f, 0.04f, 0.05f);
-            else if (world_sound_) world_sound_->play_at(c, p, what == 4 ? 0.30f : 0.6f, 0.08f, 0.06f);
+            else if (world_sound_) world_sound_->play_at(c, p, 0.6f, 0.08f, 0.06f);
+        }, [&](glm::vec3 p, bool pistol, bool rebound) {
+            if (world_sound_) world_sound_->casing(p, pistol, rebound);
         });
     }
     if (recoil_timer_       > 0.0f) recoil_timer_       -= frame_dt;

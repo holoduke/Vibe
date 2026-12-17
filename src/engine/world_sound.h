@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/casing_audio.h"
 #include "engine/impact_audio.h"
 #include "engine/reactions.h"
 // WORLD SOUND (2026-11-30): every sound that has a place in the world, in one list.
@@ -129,6 +130,7 @@ public:
     // (false: the caller has looked at that itself).
     bool     react(uint32_t person, bool female, reactions::Cue cue, glm::vec3 mouth);
     void     player_health(float hp);
+    void     casing(glm::vec3 at, bool pistol, bool rebound);
     void     impact(impact_audio::Surface surface, glm::vec3 at, float incidence = 1.f);
     void     play_effect(ClipID clip, glm::vec3 pos, float volume, float pitch, float delay_s, float lpf_hz, int lpf_order = 2, float start_s = 0.0f, bool obstacles = true);
 
@@ -137,6 +139,7 @@ public:
     LiveCost live_cost() const;
 
 private:
+    casing_audio::Bank casing_bank_;
     impact_audio::Bank impact_bank_;
     reactions::Bank reactions_;
     struct Entry;

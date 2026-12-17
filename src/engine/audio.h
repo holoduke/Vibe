@@ -59,8 +59,8 @@ enum class ClipID : uint16_t {
     PebbleSpray,                                                      // stones thrown by a wheel on loose ground, 4 s that loop (assets/sounds/pebble_spray.wav, synthesised: engine/pebble_synth.h)
     PebblePing1, PebblePing2, PebblePing3,                            // a stone against the arch liner or a body (pebble_ping_<n>.wav)
     ReloadMagOut, ReloadMagIn, ReloadBolt, ReloadPouch,                            // a reload's steps: the magazine out, the new one in, the bolt (assets/sounds/reload_*.wav, synthesised with ffmpeg; player/gun_fx.cpp)
-    CasingTink,                                                       // a spent casing landing (casing_tink.wav, synthesised)
-    NpcPoliceFirst,
+    CasingFirst,                // spent brass contacts, casing_1.wav through casing_6.wav
+    NpcPoliceFirst = CasingFirst + 6,
     NpcSoldierFirst = NpcPoliceFirst + 25,
     ImpactFirst = NpcSoldierFirst + 25,
     ReactionFirst = ImpactFirst + 50,

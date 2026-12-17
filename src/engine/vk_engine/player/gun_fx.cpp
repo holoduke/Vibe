@@ -270,7 +270,8 @@ void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total
     if (lg()) log::infof("[gunfx] reload %u begins: %.2f s", who, double(r.total));
 }
 
-void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, const GunFxSound& sound) {
+void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
+                       const GunFxSound& sound, const CasingSound& casing) {
     GunFxState& S = gs();
     dt = std::max(0.0f, dt);
     S.reloads.each([&](GunFxState::Reload& r) {
@@ -296,10 +297,10 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well, c
         if ((m & 16u) && r.who == 0) gunfx_player_ammo(r.gun).refill();
     });
     S.reloads.reap([](const GunFxState::Reload& r) { return r.t >= r.total; });
-    // the casings and magazines: a step each, a tinkle at a casing's first touches within 18 m, the model for the draw
+    // Use the physical contact time and position for both the landing and the quieter rebound.
     S.bits.each([&](GunFxState::BitSlot& s) {
         const bool heard = gunfx::bit_step(s.b, dt);
-        if (heard && !s.b.mag && sound && glm::distance(s.b.pos, S.eye) < 18.0f) sound(4, s.b.pos, false);
+        if (heard && !s.b.mag && casing) casing(s.b.pos, s.pistol, s.b.bounces > 1);
         const glm::vec3 size = s.b.mag ? (s.pistol ? glm::vec3(0.022f, 0.075f, 0.030f) : glm::vec3(0.026f, 0.11f, 0.055f))
                                        : (s.pistol ? glm::vec3(0.009f, 0.019f, 0.009f) : glm::vec3(0.010f, 0.045f, 0.010f));
         // (the box's long side along `axis`, turned by `angle` about `spin_axis`)
