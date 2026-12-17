@@ -504,6 +504,12 @@ template<class Car> static bool road_movie_pose(Car& J, float dt, int frame) {
 
 bool VulkanEngine::jeep_driving() const { return jeep_ && jeep_->driving; }
 
+// Seat IK and camera effects consume the drawn pose. In Road movie it
+// comes from the road path, without starting a second physics simulation.
+template<class Car> static bool has_driven_pose(const Car* car) {
+    return car && car->driving && (car->spawned || (showcase::active == showcase::Drive && car->posed));
+}
+
 // Decode the always-present fleet while Vulkan and terrain initialize.
 // Optional vehicles remain demand-loaded. Only the main thread touches
 // the vehicle registry, physics bodies, shared GPU parts and upload queue.
@@ -3545,6 +3551,13 @@ void VulkanEngine::jeep_after_sim(float dt) {
         const float g = std::max(world_ground_height(J.cam_pos.x, J.cam_pos.z, rt_.water_level, 7), rt_.water_level) + 0.45f;
         if (J.cam_pos.y < g) J.cam_pos.y = g;
     }
+    if (showcase::active == showcase::Drive) {
+        // Terrain clearance can lift a low orbit above the requested rail.
+        // Reframe from the actual eye or the car drops out below the picture.
+        const glm::vec3 aim = pivot - J.cam_pos;
+        player_.yaw = last_yaw = std::atan2(aim.x, -aim.z);
+        player_.pitch = last_pitch = std::atan2(aim.y, std::hypot(aim.x, aim.z));
+    }
     // (VIBE_LOG_JEEP_CAM=1: how calmly the chase view moves - every 30 frames the most it turned in
     //  one frame and the most its place jumped in one frame beyond what the car's own motion explains)
     if (static const bool lc = std::getenv("VIBE_LOG_JEEP_CAM") != nullptr; lc) {
@@ -4590,7 +4603,7 @@ void VulkanEngine::jeep_seat(const JeepState& J, glm::mat4& hip, glm::vec3& hand
 }
 
 bool VulkanEngine::jeep_driver(glm::mat4& hip, glm::vec3& hand_l, glm::vec3& hand_r, float& legs, anim::CharacterAnimationInput::SeatExtras* more) const {
-    if (!jeep_ || !jeep_->driving || !jeep_->spawned) return false;
+    if (!has_driven_pose(jeep_)) return false;
     jeep_seat(*jeep_, hip, hand_l, hand_r, legs, more);
     return true;
 }
@@ -4640,7 +4653,7 @@ void VulkanEngine::jeep_grass_press(glm::vec4 out[4]) const {
 // from 55 to 200 km/h, VIBE_CAR_FOV_BOOST (6) more while the boost pushes; eased in over a
 // third of a second, out over two thirds (jeep_after_sim). Not in the seat view.
 float VulkanEngine::jeep_fov_extra() const {
-    if (!jeep_ || !jeep_->driving || !jeep_->spawned) return 0.0f;
+    if (!has_driven_pose(jeep_)) return 0.0f;
     return jeep_->cam_mode == 3 ? 0.4f * jeep_->fov_extra : jeep_->fov_extra;
 }
 
