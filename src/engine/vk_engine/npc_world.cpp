@@ -35,6 +35,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/resource.h"
 #include "engine/spotting.h"
 #include "npc/gallery.h"
+#include "engine/vk_engine/people/street_cats.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
 #include "engine/residential.h"
@@ -98,6 +99,7 @@ namespace vibe {
 void police_station_setup(npc::World& w);      // (people/custody_world.cpp)
 
 static double gallery_time=0;
+static street_cats::Colony street_colony;
 static float g_npc_hours = 12.0f;                     // (the hour the NPC world was told last: npc_tick)
 // (DRESSED FOR THE WAY HOME, npc_pose: each beach day guest's state by view number, and the look byte it is for - -1 none)
 static beachdress::State g_bd_state[npc::kMaxViews];
@@ -1584,6 +1586,9 @@ void VulkanEngine::npc_tick(float dt) {
             glm::vec3(0),performer ? performer->civic.phase : -1.f);
     }
     // The arcade is a performance only. It never creates combat events.
+    street_colony.tick(dt,player_.eye_position(),npc_views_,rt_.water_level,
+        [this](float x,float z) { return people_ground(x,z); },
+        [this](glm::vec3 from,glm::vec3 to) {return sight_clear(from,to,.08f);});
     const double previous=gallery_time;
     gallery_time += std::max(0.f,dt);
     if (npc::gallery::open(npc_hours) && dt>0.f && dt<.25f) {
@@ -2803,7 +2808,10 @@ void VulkanEngine::npc_pose(float dt) {
         const bool performing = v.style==npc::gallery::style && v.pose==npc::Pose::Stand &&
                                 v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
         const auto beat = performing ? npc::gallery::beat(gallery_time,v.id) : npc::gallery::Beat{};
-        if (beat.raised) aim_at=v.pos+glm::vec3(0,1.7f,20);
+        if (beat.raised) {
+            // Ease the whole upper body in and out of the performance.
+            aim_at=v.pos+glm::vec3(2.4f*beat.glance,1.7f-7.f*(1.f-beat.lift),20.f);
+        }
         const bool aims = aims_w || beat.raised;
         if (aims) {
             // Keep the real velocity above for lateral and backward strides.
@@ -2908,7 +2916,7 @@ void VulkanEngine::npc_pose(float dt) {
             in.has_aim_point = true;
             in.aim_point = glm::vec3(glm::inverse(rf.model) * glm::vec4(aim_at, 1.0f));
             // (the face on the target too: he looked aside over his sights - the look layer's glance - 2026-12-13)
-            in.has_look_at = true; in.look_at = in.aim_point; in.look_weight = 6.0f; in.look_id = 21;
+            in.has_look_at = true; in.look_at = in.aim_point; in.look_weight = performing ? 4.0f*beat.lift : 6.0f; in.look_id = 21;
         }
         {   // (his shots kick the gun as a player's do: the animator's recoil, from the shot's timer - wanted_world.cpp)
             static float last_recoil[kNpcBodies] = {};
@@ -3464,15 +3472,21 @@ void VulkanEngine::npc_pose(float dt) {
                 cue.partner>=0 && size_t(cue.partner)<npc_views_.size())) {
                 const auto target=cue.reaction==Reaction::Greet ? cam :
                     npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0);
-                if (cue.reaction!=Reaction::Pair || std::sin(life_now*1.1+v.id)>.65) {
+                const float glance=cue.reaction==Reaction::Pair ?
+                    glm::smoothstep(.42f,.89f,float(std::sin(life_now*1.1+v.id))) : 1.f;
+                if (glance>.001f) {
                     in.has_look_at=true;
                     in.look_at=glm::vec3(glm::inverse(rf.model)*glm::vec4(target,1.f));
-                    in.look_weight=2.f; in.look_id=74;
+                    in.look_weight=2.f*glance; in.look_id=74;
                 }
             }
             if (cue.reaction==Reaction::Listen || cue.reaction==Reaction::Greet) {
                 const float t=std::fmod(cue.phase,3.5f);
-                in.listen_nod=std::max(0.f,1.f-std::abs(t-.85f)*3.5f);
+                // A shorter dip followed by a slower recovery. Offset the beat
+                // per person so two listeners do not nod in lockstep.
+                const float start=.46f+.073f*float(v.id%6);
+                in.listen_nod=glm::smoothstep(start,start+.21f,t)*
+                    (1.f-glm::smoothstep(start+.21f,start+.60f,t));
             }
             if (cue.reaction==Reaction::Queue && !v.item) {
                 in.gesture=anim::Gesture::CheckWrist;
@@ -4324,7 +4338,7 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
     auto draw_parts = [&](carry::Thing t, const glm::mat4& W) {
         for (int i = 0; i < t.n; ++i) {
             const carry::Piece& p = t.p[i];
-            const Mesh& m = p.mesh == 0 ? cube_mesh_ : cylinder_mesh_;
+            const Mesh& m = p.mesh == 2 ? flash_mesh_[6] : p.mesh == 0 ? cube_mesh_ : cylinder_mesh_;
             if (!m.index_count) continue;
             const glm::mat4 M = W * glm::translate(glm::mat4(1.0f), p.at) * glm::scale(glm::mat4(1.0f), p.size);
             VkDeviceSize off = 0;
@@ -4341,6 +4355,16 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
     };
+    if (globe::current().home && flash_mesh_[6].index_count) for (const auto& cat:street_colony.cats) {
+        if (!cat.active || glm::distance(cat.at,player_.eye_position())>36.f) continue;
+        const auto clip=vp*glm::vec4(cat.at,1);
+        if (clip.w<=0.f || std::max(std::abs(clip.x),std::abs(clip.y))>clip.w+1.f) continue;
+        const auto root=glm::rotate(glm::translate(glm::mat4(1),cat.at),cat.yaw,glm::vec3(0,1,0));
+        street_cats::pose(cat,[&](glm::vec3 p,glm::vec3 r,glm::vec3 color,glm::vec3 dir) {
+            const carry::Piece piece{2,glm::vec3(0),r,color,0};
+            draw_parts({&piece,1},glm::translate(root,p)*glm::mat4_cast(glm::quat(glm::vec3(0,1,0),dir)));
+        });
+    }
     auto draw_thing = [&](uint8_t item, const glm::mat4& W) { draw_parts(carry::thing(item),W); };
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];

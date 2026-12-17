@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/wanted.h"
+#include "engine/restricted_areas.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
 #include "npc/officer_motion.h"
@@ -13,6 +14,19 @@
 using namespace vibe;
 namespace wt = vibe::game::wanted;
 namespace ar = vibe::npc::armed;
+
+TEST_CASE("restricted areas leave visitors, released players and overflights alone", "[wanted]") {
+    using vibe::restricted_areas::stars;
+    const auto at=vibe::police_station::kAt;
+    CHECK(stars(at+glm::vec3(11.1f,1.7f,7.f))==0);
+    CHECK(stars(at+glm::vec3(4.5f,1.7f,17.f))==0);
+    CHECK(stars(at+glm::vec3(4.5f,1.7f,27.f))==2);
+    CHECK(stars(at+glm::vec3(-27.f,1.7f,27.5f))==2);
+    const auto strip=glm::vec3(500.f,vibe::airfield::level(500.f),vibe::airfield::kRwyZ);
+    CHECK(stars(strip+glm::vec3(0,1.6f,0))==2);
+    CHECK(stars(strip+glm::vec3(0,18.f,0))==0);
+    CHECK(stars(strip+glm::vec3(0,1.6f,28.f))==0);
+}
 
 TEST_CASE("wanted: a crime sets a floor, kills add a star from three on", "[wanted]") {
     wt::State s;

@@ -461,7 +461,14 @@ vec3 people_mh_surface(int region, vec2 uv, int base, inout vec3 N, vec3 pgu, ve
     float k = people_hash(gl_FragCoord.xy + vec2(float(scene.rt_flags.w & 63) * 3.17, 0.0));
     if (part == 4 || part == 5 || part == 8) {     // cards: the coverage dithered (the temporal filter softens it), kept as the mip shrinks
         float lod = log2(max(max(length(pdu1 * 8192.0), length(pdu2 * 8192.0)), 1.0));
-        if (clamp(c.a * (1.0 + 0.25 * lod), 0.0, 1.0) * (part == 5 ? 0.75 : 1.0) < mix(0.25, 0.75, k)) discard;
+        // Preserve the density of scalp cards as their alpha is averaged in
+        // smaller mips. Brows and lashes keep their separate coverage.
+        float coverage = c.a * (1.0 + 0.25 * lod);
+        if (part == 4) {
+            coverage *= 1.13 + 0.25 * smoothstep(0.0,3.0,lod);
+            k = mix(k,0.5,smoothstep(1.0,4.0,lod)*0.58);
+        }
+        if (clamp(coverage,0.0,1.0) * (part == 5 ? 0.75 : 1.0) < mix(0.25, 0.75, k)) discard;
         if (part == 4) {
             g_people_mat = 9;
             g_people_rough = kPeopleHairRough;

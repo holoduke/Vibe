@@ -1,5 +1,6 @@
 #include "engine/world_places.h"
 #include "npc/gallery.h"
+#include "engine/vk_engine/people/street_cats.h"
 #include "engine/airfield.h"
 #include "engine/quarry.h"
 #include "engine/terrain.h"
@@ -410,6 +411,35 @@ TEST_CASE("places: a rough edge keeps the outline level and breaks the line of t
     REQUIRE(!B.parse("place a\n shape rect 0 0 1 1\n ground flat 1 blend 2 north 1 rough 3\n", &err));     // sides or rough
     REQUIRE(!B.parse("place a\n shape rect 0 0 1 1\n ground sink 1 feather -1 0 rough 3\n", &err));
     REQUIRE(!B.parse("place a\n shape rect 0 0 1 1\n woods 1 2 rough 3\n", &err));
+}
+
+TEST_CASE("street cats walk independently and stop at a step", "[cats][places]") {
+    using namespace vibe;
+    street_cats::Colony colony;
+    auto& cat=colony.cats[0];
+    cat.active=true;
+    cat.at=cat.home=glm::vec3(5000,3,5100);
+    cat.goal=cat.at-glm::vec3(0,0,3);
+    const auto floor=[](float,float z){return z<5099.f ? 2.f : 3.f;};
+    const auto clear=[](glm::vec3,glm::vec3){return true;};
+    const std::vector<npc::View> walkers;
+    for (int i=0;i<100;++i) {
+        colony.tick(.02f,cat.home,walkers,0.f,floor,clear);
+        CHECK(cat.at.y==3.f);
+        CHECK(cat.at.z>=5099.f);
+    }
+    CHECK(cat.at.z<5099.25f);
+    CHECK(cat.speed==0.f);
+    int parts=0;
+    street_cats::pose(cat,[&](glm::vec3 p,glm::vec3 r,glm::vec3,glm::vec3 dir){
+        ++parts;
+        CHECK(std::isfinite(glm::length(p)));
+        CHECK(std::abs(glm::length(dir)-1.f)<.001f);
+        CHECK(glm::all(glm::greaterThan(r,glm::vec3(0))));
+    });
+    CHECK(parts>20);
+    colony.tick(.02f,glm::vec3(0),walkers,0.f,floor,clear);
+    CHECK_FALSE(cat.active);
 }
 
 TEST_CASE("Gulls Eye operates by day and plays each cue once across frame rates", "[places][gallery]") {

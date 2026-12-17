@@ -209,6 +209,30 @@ TEST_CASE("an ambulance stops on the asphalt, also at a road's dead end", "[medi
     }
 }
 
+TEST_CASE("two ambulances reserve separate stops at a dead end", "[medic]") {
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float){return 0.f;});
+    m.populate();
+    REQUIRE(m.report({1003.f,0,-310.f},npc::Medic::CaseKind::Dead)>0);
+    m.update(.1f);
+    REQUIRE(!m.last_way().empty());
+    const auto first=m.last_way().back();
+    REQUIRE(m.report({997.f,0,-310.f},npc::Medic::CaseKind::Dead)>0);
+    for(int i=0;i<50;++i) {
+        m.update(.1f);
+        REQUIRE(!m.last_way().empty());
+        if (glm::distance(m.last_way().back(),first)>.1f) break;
+    }
+    REQUIRE(!m.last_way().empty());
+    const auto second=m.last_way().back();
+    CHECK(glm::distance(first,second)>=7.49f);
+    npc::RoadGraph g;
+    g.build(roads());
+    CHECK(g.off_road_at(second)<-.9f);
+}
+
 TEST_CASE("an ambulance fetches a body and is ready again", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));
