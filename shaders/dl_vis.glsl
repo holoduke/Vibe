@@ -26,11 +26,19 @@ struct DlSurf {
     vec2  fragc;          // the pixel's centre, in pixels
 };
 
-DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 world_pos, vec3 N, int material_id, bool foliage, bool leafy, bool bark, bool pfx) {
+// Keep the depth stencil in metres relative to the camera. Subtracting
+// kilometre-sized positions loses much of a nearby pixel to rounding,
+// making even a level floor change its normal as the projection jitters.
+vec3 dl_relative(vec2 ndc, float depth) {
+    vec4 r = scene.ray_mat * vec4(ndc, depth, 1.0);
+    return r.xyz / r.w;
+}
+
+DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 rel_pos, vec3 N, int material_id, bool foliage, bool leafy, bool bark, bool pfx) {
     vec2  ndc = uv * 2.0 - 1.0;
     uvec3 seed_stable = uvec3(uint(fragc.x), uint(fragc.y), 0u);
-    vec3 cam_pos = scene.camera_pos.xyz;
-    vec3 view_vec = cam_pos - world_pos;
+    vec3 world_pos = scene.camera_pos.xyz + rel_pos;
+    vec3 view_vec = -rel_pos;
     float cam_dist = length(view_vec);
     vec3 wp_safe = world_pos + (view_vec / max(cam_dist, 1e-3)) *
                    min(0.004 + cam_dist * cam_dist * 1.2e-5, 2.5);
@@ -56,9 +64,9 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 world_pos, vec3 N, int 
         bool ry = ip.y == 0 || (ip.y < last.y && abs(zu - z_buf) < abs(zd - z_buf));
         vec2 ux = (vec2(rx ? r : l) + 0.5) * scene.viewport.zw;
         vec2 uy = (vec2(ry ? u : d) + 0.5) * scene.viewport.zw;
-        vec4 ax = pc.inv_vp * vec4(ux * 2.0 - 1.0, rx ? zr : zl, 1.0);
-        vec4 ay = pc.inv_vp * vec4(uy * 2.0 - 1.0, ry ? zu : zd, 1.0);
-        vec3  g = cross(ay.xyz / ay.w - world_pos, ax.xyz / ax.w - world_pos);
+        vec3 ax = dl_relative(ux * 2.0 - 1.0, rx ? zr : zl);
+        vec3 ay = dl_relative(uy * 2.0 - 1.0, ry ? zu : zd);
+        vec3  g = cross(ay - rel_pos, ax - rel_pos);
         if (dot(g, g) > 1e-14) {
             g = normalize(g);
             if (dot(g, view_vec) < 0.0) g = -g;
@@ -79,8 +87,8 @@ DlSurf dl_surface(vec2 uv, vec2 fragc, float z_buf, vec3 world_pos, vec3 N, int 
         // did, so the world slid through a fixed grain. Hash the world
         // position on a grid matched to the pixel footprint (power-of-two
         // cell, ~1-2 px) instead: the grain sticks to surfaces like texture.
-        vec4 w2 = pc.inv_vp * vec4(ndc + vec2(2.0 * scene.viewport.z, 0.0), z_buf, 1.0);
-        float fp = max(distance(w2.xyz / w2.w, world_pos), 1e-4);
+        vec3 w2 = dl_relative(ndc + vec2(2.0 * scene.viewport.z, 0.0), z_buf);
+        float fp = max(distance(w2, rel_pos), 1e-4);
         float lvl = ceil(log2(fp));
         float cell = exp2(lvl);
         ivec3 q = ivec3(floor((world_pos + N * (0.25 * cell)) / cell));
@@ -145,8 +153,10 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         // sun grazes, most of it goes along the sun instead: 8 mm stay along the normal, the rest - a little more - toward
         // the sun (a solid receiver met from behind within 30 cm is carried through anyway: g_rq_from_solid).
         if (!foliage && !pfx && material_id != 3 && !(bark && cam_dist < 60.0)) {
-            float clear = bias + 0.01;
-            float along = clamp((0.35 - ndl_raw) / 0.30, 0.0, 1.0) * max(clear - 0.008, 0.0);
+            // A normal map changes lighting, not the height of the ray origin.
+            float incidence = clamp(dot(Ng,L), 0.0, 1.0);
+            float clear = 0.015 + 0.02 * (1.0 - incidence);
+            float along = clamp((0.35 - incidence) / 0.30, 0.0, 1.0) * max(clear - 0.008, 0.0);
             origin = wp_safe + Ng * (clear - along) + L * (along * 1.6);
         }
         // Trunks and rocks are solid and barely sway: start at the surface,
@@ -206,6 +216,10 @@ void dl_sun_trace(DlSurf S, float ndl_raw, bool reuse_clear, out float shadow, o
         // A reprojected clear cone can skip the wide search only. The narrow
         // shadow test below still runs with the regular no-blocker range.
         if (reuse_clear) n_block = 0;
+        // A single ranging ray at the rim of a nearby awning used to
+        // alternate between a close hit and a 50 m fallback. Keep its
+        // direction fixed. Visibility still samples the disc every frame.
+        if (n_block == 1 && !foliage && !pfx) kBlockerCone = 0.0;
         for (int i = 0; i < n_block; ++i) {
             float r1 = rand(seed_stable + uvec3(uint(i), 91u, 13u));
             float r = sqrt(r1) * kBlockerCone;

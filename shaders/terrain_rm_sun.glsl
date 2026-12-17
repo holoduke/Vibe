@@ -273,7 +273,9 @@ float rm_rt_sun_shadow(vec3 pos, vec3 nor, vec3 sunDir, float self_shadow) {
         for (int i = 0; i < kBlocker; ++i) {
             float br1 = rmRand(seed_base + uvec3(i, 91u, 13u));
             float br2 = rmRand(seed_base + uvec3(i, 19u, 71u));
-            float r   = sqrt(br1) * base_softness * 1.5;
+            // In one-ray mode the search gates the entire penumbra.
+            // A wide random probe toggled whole samples under a fixed sun.
+            float r   = rr_denoise ? 0.0 : sqrt(br1) * base_softness * 1.5;
             float ph  = 6.28318530718 * br2;
             vec3 j    = (cos(ph) * tan_u + sin(ph) * tan_v) * r;
             vec3 d    = normalize(sunDir + j);

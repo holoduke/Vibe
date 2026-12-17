@@ -791,7 +791,12 @@
             { int hq = height_idx_for_albedo(albedo_idx_raw); if (hq == 0 || hq == 2) muv.x *= 0.5; }
             // Cotangent frame (Schueler 2013) - needed for the normal map AND
             // the parallax march; derivatives taken before any uv shift.
-            vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
+            // Differentiate in camera-relative metres so fine normal maps
+            // keep their tangent frame even several kilometres from origin.
+            vec2 ndc_mesh = gl_FragCoord.xy * (2.0 * scene.viewport.zw) - 1.0;
+            vec4 rel_mesh = scene.ray_mat * vec4(ndc_mesh, gl_FragCoord.z, 1.0);
+            vec3 mesh_pos = rel_mesh.xyz / gl_FragCoord.w;
+            vec3 dp1 = dFdx(mesh_pos), dp2 = dFdy(mesh_pos);
             vec2 du1 = dFdx(muv),       du2 = dFdy(muv);
             vec3 dp2p = cross(dp2, N), dp1p = cross(N, dp1);
             vec3 Tm = dp2p * du1.x + dp1p * du2.x;
@@ -884,7 +889,13 @@
                     }
                 }
             }
-            albedo = textureGrad(u_albedo[ai], muv, du1, du2).rgb * vColor * mesh_pom_shade;
+            // The upscaler biases the shared sampler to recover colour detail.
+            // On floors that exposed subpixel grooves and hard specular dots.
+            // Keep colour near output resolution, normals near input resolution.
+            float floor_bias = float((scene.rm_perf.flags >> 8) & 15) * 0.25 *
+                               smoothstep(0.65, 0.9, N.y);
+            float color_grad = exp2(0.35 * floor_bias);
+            albedo = textureGrad(u_albedo[ai], muv, du1 * color_grad, du2 * color_grad).rgb * vColor * mesh_pom_shade;
             // Plain surfaces (asphalt, concrete) from a distance: a texture a few metres wide,
             // repeated over a forecourt or a 40 m wall, shows as a grid of the same stains. Once
             // a repeat is under a few hundred pixels its picture goes over into its own mean
@@ -920,7 +931,8 @@
             }
             if (use_normal) {
                 int  ni = clamp(normal_idx_raw, 0, kTextureCount - 1);
-                vec3 nt = nm_unpack(textureGrad(u_normal[ni], muv, du1, du2).xyz);
+                float normal_grad = exp2(0.68 * floor_bias);
+                vec3 nt = nm_unpack(textureGrad(u_normal[ni], muv, du1 * normal_grad, du2 * normal_grad).xyz);
                 N = normalize(Tm * (im * nt.x) - Bm * (im * nt.y) + N * nt.z);
                 if (m_hs > 0.0) {
                     // The stones are really that deep: their flanks turn

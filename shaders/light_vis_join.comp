@@ -187,6 +187,14 @@ void main() {
             oa.x = j_sh / jw_sun; oa.zw = j_tint / jw_sun; ob.w = j_bt / jw_sun;
         }
     }
+    // The traced corner of each 2x2 changes every frame. When the four
+    // neighbours straddle a silhouette, interpolating their sun visibility
+    // moves the edge with that pattern. Ask the lighting pass for this
+    // pixel's own sun sample, keeping the joined occlusion and bent normal.
+    // Limit extra rays to nearby solid receivers along a high contrast edge.
+    if (key < 32.0 && !leafy && !(g1.a > 0.17 && g1.a < 0.5) &&
+        n_sun >= 2 && mx_sh - mn_sh > 0.45 * scene.rt_params.w)
+        oa.x = -1.0;
     kn.y = lv_stamp(frame, age);
     put(set1, px, oa, ob, kn);
 }

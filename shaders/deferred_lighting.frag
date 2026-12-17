@@ -602,9 +602,8 @@ void dl_main(ivec2 frag, float z_buf) {
         outColor = vec4(sc, 1.0);
         return;
     }
-    vec4 clip = vec4(ndc, z_buf, 1.0);
-    vec4 world4 = pc.inv_vp * clip;
-    vec3 world_pos = world4.xyz / world4.w;
+    vec3 rel_pos = dl_relative(ndc, z_buf);
+    vec3 world_pos = scene.camera_pos.xyz + rel_pos;
 
     // G-buffer reads.
     vec4 g0 = texelFetch(u_gbuffer0, frag, 0);
@@ -809,7 +808,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // origins back toward the camera by the expected error.
     // (the ray origin pulled back toward the eye, the surface's own normal from the depth picture and the
     //  grain of the shadow / occlusion jitter: dl_vis.glsl dl_surface - one text with the visibility pass)
-    DlSurf dls = dl_surface(uv, gl_FragCoord.xy, z_buf, world_pos, N, material_id, foliage, leafy, bark, pfx);
+    DlSurf dls = dl_surface(uv, gl_FragCoord.xy, z_buf, rel_pos, N, material_id, foliage, leafy, bark, pfx);
     vec4 lv_a, lv_b;      // (the visibility pass's record of this pixel, if it has one)
     bool lv_got = lv_fetch(ivec2(gl_FragCoord.xy), lv_a, lv_b);
     vec3 wp_safe = dls.wp_safe;

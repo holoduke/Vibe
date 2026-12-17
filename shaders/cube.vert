@@ -185,6 +185,7 @@ void main() {
     }
 
     gl_Position = pc.mvp * vec4(inPos_ext, 1.0);
+    vPrevClip = pc.prev_mvp * vec4(inPos_ext, 1.0);
     // Meshes whose vertices ARE world positions (model = identity: buildings, their furniture,
     // what hangs on their walls). `mvp * world position` adds up terms as large as the world
     // coordinate (1600 m: one float step is 0.12 mm) to a result of a few metres, and it rounds
@@ -200,6 +201,21 @@ void main() {
         precise vec4 eye_clip = pc.mvp * vec4(scene.camera_pos.xyz, 1.0);
         precise vec4 rel_clip = pc.mvp * vec4(from_eye, 0.0);
         gl_Position = rel_clip + eye_clip;
+#ifdef VIBE_PART_BATCH
+        // Both depth and colour batches have the actual camera transforms.
+        // Project the same way for both frames. A direct previous MVP times
+        // a kilometre-scale vertex leaves false motion on static paving.
+        if (pcb.cam.w > 0.5) {
+            precise vec3 now = inPos_ext - pcb.cam.xyz;
+            precise vec4 clip_now = pc.mvp * vec4(now, 0.0) + pcb.proj3;
+            gl_Position = clip_now;
+            if (pcb.prev_cam.w > 0.5 && pc.prev_mvp == pcb.prev_vp) {
+                precise vec3 then = inPos_ext - pcb.prev_cam.xyz;
+                precise vec4 clip_then = pcb.prev_vp * vec4(then, 0.0) + pcb.proj3;
+                vPrevClip = clip_then;
+            }
+        }
+#endif
     }
     vec4 wp = pc.model * vec4(inPos_ext, 1.0);
     vWorldPos = wp.xyz;
@@ -220,5 +236,4 @@ void main() {
     vObjectPos = inPos_ext;
     vObjectNormal = inNormal;
     vVegInfo = vec4(0.0);
-    vPrevClip = pc.prev_mvp * vec4(inPos_ext, 1.0);
 }
