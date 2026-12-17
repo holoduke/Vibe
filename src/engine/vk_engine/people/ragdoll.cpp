@@ -69,7 +69,8 @@ struct RagWatch {
     float start[11]{}, worst[11]{}, flex_lo[11]{}, flex_hi[11]{};
     glm::vec3 c_loc[11]{}, pl_loc[11]{}, ax_loc[11]{};
 };
-RagWatch rag_watch_[6];
+constexpr size_t kBodySlots=12;
+RagWatch rag_watch_[kBodySlots];
 
 // A BODY LIES ON THE LAND AS DRAWN (2026-12-04; npc/foot_height.h lying_lift, vk_engine/ground_close.h).
 // The physics' ground under a body is what people stand on (people_ground, a height every half metre). The
@@ -82,8 +83,8 @@ RagWatch rag_watch_[6];
 // VIBE_NO_LIE_RELIEF=1: without (as before). VIBE_LOG_LIE=1: the log's "lies" lines against the land as
 // drawn, and what a height field of that land would miss there.
 struct LieState { float lift = 0.0f, want = 0.0f; glm::vec3 eye{1e9f}; };
-LieState lie_[6];
-float limp_[6]{};      // (seconds each body's upright trunk was leant over: ragdoll_joints.h limp_topple; said with "fell within")
+LieState lie_[kBodySlots];
+float limp_[kBodySlots]{};      // (seconds each body's upright trunk was leant over: ragdoll_joints.h limp_topple; said with "fell within")
 
 float seg_dist(glm::vec3 p, glm::vec3 a, glm::vec3 b) {
     const glm::vec3 ab = b - a;
@@ -565,10 +566,20 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     c->av.palette = from ? from->palette_prev : -1;
     if (from && from->palette_prev >= 0) c->av.prev_model = from->prev_model * build;
     c->av.view_inv = view_inv;
+    c->av.eye = glm::vec3(view_inv[3]);
     c->av.muzzle_t = 0.0f;
     c->av.recoil_t = 0.0f;
     c->av.settle = 0.0f;        // frames skinned since the physics went to sleep
     corpse_obstacles(0.0f);     // (the cars beside it are there before it falls)
+    if (c->car_pin && blow_kind==0) {
+        // Preserve the cabin's translation. Hand-over from a seated animation
+        // can otherwise give the feet and shoulders conflicting velocities.
+        const glm::vec3 base=physics_->ragdoll_part_velocity(c->rag,0);
+        for (size_t k=1; k<kCorpseParts; ++k) {
+            const glm::vec3 rel=physics_->ragdoll_part_velocity(c->rag,k)-base;
+            physics_->ragdoll_set_velocity(c->rag,k,base+hit::limit_speed(rel,k<=2?1.35f:1.9f));
+        }
+    }
     medic_corpse_fell(*c, hit_pos, from);      // (a case for the ambulances - dead, or wounded: medic_world.cpp)
 }
 
@@ -689,8 +700,8 @@ void VulkanEngine::corpse_obstacles(float dt) {
     cars.clear();
     // (2026-12-01: round where the pelvis IS - a body in a car that rolls on goes with it - and a body
     //  in a car's cabin gets the cabin's inside and is held in its seat: jeep.cpp car_inside)
-    uint32_t inside_of[6] = {};
-    static_assert(std::tuple_size<decltype(corpses_)>::value == 6, "inside_of");
+    uint32_t inside_of[kBodySlots] = {};
+    static_assert(std::tuple_size<decltype(corpses_)>::value == kBodySlots, "inside_of");
     for (size_t ci = 0; ci < corpses_.size(); ++ci) {
         const Corpse& c = corpses_[ci];
         if (!c.rag) continue;
@@ -1072,6 +1083,7 @@ void VulkanEngine::corpses_update(float dt) {
         if (dt > 1e-4f) c.fastest = std::max(c.fastest, glm::distance(pp[0], c.pelvis_last) / dt);
         c.pelvis_last = pp[0];
         for (int k = 0; k < kCorpseParts; ++k) pp[k].y += L.lift;          // (drawn on the land as seen: LieState)
+        glm::vec3 headCorrection(0.f);
         std::vector<int> part_of(nb, -1);
         for (int k = 0; k < kCorpseParts; ++k) {
             const int b = body_bone(kParts[k].bone);
@@ -1092,7 +1104,11 @@ void VulkanEngine::corpses_update(float dt) {
                     const glm::vec3 at = body_P_[j] + body_R_[j] * glm::transpose(c.R0[j]) * (c.P0[i] - c.P0[j]);
                     const glm::vec3 drift = body_P_[i] - at;
                     const float gap = glm::length(drift);
-                    if (gap > .006f) body_P_[i] = at + drift * (.006f/gap);
+                    if (gap > .006f) {
+                        const glm::vec3 fix = drift * (.006f/gap - 1.f);
+                        body_P_[i] += fix;
+                        if (k==2) headCorrection=fix;
+                    }
                 }
             } else if (par >= 0) {
                 // carried by its parent, as it was held at the moment of death
@@ -1108,12 +1124,15 @@ void VulkanEngine::corpses_update(float dt) {
         SwayCtx sway_c;
         if (sway_ctx(0, c.av.build, c.av.person, c.av.dress, c.av.model, 0.0f, false, sway_c)) sway_pending_ = &sway_c;
         c.av.palette = body_push_pose(&c.av.pose_rows, c.av.build, c.on_build);
-        if (c.age <= dt || c.av.palette_prev < 0) c.av.palette_prev = c.av.palette;
+        if (c.age <= dt || c.av.palette_prev < 0) {
+            c.av.palette_prev = c.av.palette;
+            c.av.prev_model = c.av.model;
+        }
         sway_pending_ = nullptr;
         // the head (drawn as a part of its own, like the other players')
         const glm::mat3 Dh = glm::mat3_cast(dq[2]);
         glm::mat4 e(Dh * glm::mat3(c.eye0));
-        e[3] = glm::vec4(pp[2] + Dh * (glm::vec3(c.eye0[3]) - (c.p0[2] - c.origin)), 1.0f);
+        e[3] = glm::vec4(pp[2] + headCorrection + Dh * (glm::vec3(c.eye0[3]) - (c.p0[2] - c.origin)), 1.0f);
         c.av.view_inv = e;
         c.av.eye = glm::vec3(e[3]);
         c.av.mesh_lod = body_mesh_lod(c.av.eye, c.av.mesh_lod);

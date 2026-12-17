@@ -1751,7 +1751,7 @@ private:
         float     walk = 0.0f, held = 0.0f;            // the speed it had on its feet; the fastest it was pushed beyond a fall's speed (logged)
         float     expect = 0.0f;                       // how far the blow's speed should take it (logged against how far it went)
     };
-    std::array<Corpse, 6> corpses_{};
+    std::array<Corpse, 12> corpses_{};
     // What struck, when it was not a shot (car_hits.cpp; npc/hit_physics.h): kind 1 a car, 2 a blast; `vel` what it gives
     // the body's middle; `edge` the car's front edge above the road; `fate` 0 dead, 1 hurt, -1 by where a shot struck;
     // `walk` the speed it had on its feet (a shot body's limit along the ground).
