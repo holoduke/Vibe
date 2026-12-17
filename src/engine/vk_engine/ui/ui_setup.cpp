@@ -9,6 +9,7 @@
 #include "engine/log.h"
 #include "engine/vk_initializers.h"   // vibe::vk_check
 #include "engine/window.h"
+#include "demo_gallery.h"
 
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
@@ -206,6 +207,7 @@ void VulkanEngine::destroy_imgui() {
         ImGui::SaveIniSettingsToDisk(io.IniFilename);
     }
     map_destroy();                       // (the map's pictures and its jobs: ui_map.cpp)
+    demo_gallery::previews.release(device_, allocator_);
     if (hud_icons_sampler_) { vkDestroySampler(device_, hud_icons_sampler_, nullptr); hud_icons_sampler_ = VK_NULL_HANDLE; }
     if (hud_icons_tex_.ok) destroy_texture_2d(device_, allocator_, hud_icons_tex_);
     hud_icons_id_ = 0;

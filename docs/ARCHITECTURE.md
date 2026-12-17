@@ -12,6 +12,7 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Demo gallery](demo-mode.md) opens from the main menu. `game/menu_nav.h` handles the four-column selection. `ui/demo_gallery.h` manages the preview texture and `ui_pause.cpp` launches the selected film.
 - 2026-12-17. [Rook double barrel](systems/gameplay.md) shares its hinge, shell positions and reload timing between the player, remote avatars and sound effects. Select it with `5`.
 - 2026-12-17. [Reload sounds](systems/gameplay.md) use four Higgsfield cues per weapon. The animation phase selects the cue, and the original shooter determines the position and weapon. Use `L` in `VIBE_TEST_PLAY` to test a reload.
 

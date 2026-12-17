@@ -62,10 +62,10 @@ inline constexpr Shot island[] = {
     {{2010,121,4340},{2250,85,4310},{2195,29,4470}},
     {{1185,120,-395},{890,96,-435},{1030,56,-525}}
 };
-inline float runtime() {
-    if (active == Rooms) return 5.f*std::size(rooms);
-    if (active == Island) return 7.f*std::size(island);
-    return duration();
+inline float runtime(Reel film = active) {
+    if (film == Rooms) return 5.f*std::size(rooms);
+    if (film == Island) return 7.f*std::size(island);
+    return duration(film);
 }
 inline Frame camera(float t) {
     if (active == Descent) {

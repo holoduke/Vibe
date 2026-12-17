@@ -12,6 +12,7 @@ TEST_CASE("Demo mode lists unique playable reels with finite camera rails", "[sh
         REQUIRE(sc::find(choice.key) == choice.id);
         sc::active = choice.id;
         REQUIRE(sc::runtime() > 0);
+        REQUIRE(sc::runtime(choice.id) == sc::runtime());
         if (sc::active == sc::Island || sc::active == sc::Rooms || sc::active == sc::Descent || sc::active == sc::Launch) {
             for (float t = 0; t < sc::runtime(); t += .25f) {
                 const auto frame = sc::camera(t);

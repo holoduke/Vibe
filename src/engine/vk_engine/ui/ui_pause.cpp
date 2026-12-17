@@ -9,6 +9,7 @@
 //   LOCATION   the level's spots (assets/world/<level>.travel, game/travel_spots.h) with a map of the
 //              level; choosing one fades to black, moves the player, waits for the place to stream in,
 //              sets him down on the nearest safe ground and fades in (menu_travel_*)
+//   DEMO       four previews per row, playing each film offline
 //   SETTINGS   the settings window (ui_menu.cpp settings_window_ui) in this menu's colours; Back / Esc
 //              lead back here
 //   QUIT       closes the game
@@ -37,6 +38,7 @@
 #include "engine/window.h"
 #include "engine/world_places.h"
 #include "game/menu_nav.h"
+#include "demo_gallery.h"
 #include "game/travel_spots.h"
 
 #include <imgui.h>
@@ -64,7 +66,7 @@ constexpr int kMapN = 96;      // the map's cells each way
 struct PauseState {
     menu::State  st;
     menu::Travel go;
-    menu::Repeat rep_up, rep_down;
+    menu::Repeat rep_up, rep_down, rep_left, rep_right;
     InputFrame::Nav nav{}, prev{};
     bool   toggle = false;
     int    wheel = 0;
@@ -182,7 +184,7 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
     } else if (menu_edge) {
         G.toggle = true;
     }
-    // VIBE_TEST_MENU=<page>[:<entry>]: the menu open at frame 5 on main / restart (its question) / location / settings (controls, cpad, weather: the settings on that tab), that entry chosen; go:<spot id> travels there at frame 60, dorestart restarts at frame 60 (tests)
+    // VIBE_TEST_MENU=<page>[:<entry>]: the menu open at frame 5 on main / restart (its question) / location / demo / settings (controls, cpad, weather: the settings on that tab), that entry chosen; go:<spot id> travels there at frame 60, dorestart restarts at frame 60 (tests)
     static const char* test = std::getenv("VIBE_TEST_MENU");
     if (test && frame_number_ == 5 && std::strncmp(test, "go:", 3) != 0 && std::strcmp(test, "dorestart") != 0) {
         const char* colon = std::strchr(test, ':');
@@ -191,6 +193,11 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
         spots_read();
         if (!std::strncmp(test, "restart", 7)) { G.st.sel = G.st.main_sel = int(menu::Item::Restart); G.st.page = menu::Page::Confirm; G.st.sel = std::max(entry, 0); }
         else if (!std::strncmp(test, "location", 8)) { G.st.main_sel = int(menu::Item::Location); G.st.page = menu::Page::Location; G.st.sel = std::clamp(entry, 0, std::max(0, int(G.spots.size()) - 1)); }
+        else if (!std::strncmp(test, "demo", 4) || !std::strcmp(test, "settings:demo")) {
+            G.st.main_sel = int(menu::Item::Demo);
+            G.st.page = menu::Page::Demo;
+            G.st.sel = std::clamp(entry, 0, demo_gallery::count - 1);
+        }
         else if (!std::strncmp(test, "settings", 8) || test[0] == 'c' || test[0] == 'w') { G.st.main_sel = int(menu::Item::Settings); G.st.page = menu::Page::Settings; }
         else if (!std::strcmp(test, "doquit")) G.st.sel = int(menu::Item::Quit);
         else if (entry >= 0) G.st.sel = std::min(entry, int(menu::Item::Count) - 1);
@@ -392,17 +399,25 @@ void VulkanEngine::build_menu_ui() {
 
     // ---- the layout (all of it a share of the height) ----
     const float x0 = 120.0f * s;                              // the left margin
-    const float main_y0 = 400.0f * s, main_pitch = 67.0f * s, main_w = 430.0f * s;
+    const float main_y0 = 380.0f * s, main_pitch = std::min(67.f, 600.f / int(menu::Item::Count)) * s, main_w = 430.0f * s;
+    const demo_gallery::Grid grid(W, H);
+    const ImVec2 back_max(W - grid.left, 155.f * s), back_min(back_max.x - 146.f * grid.scale, back_max.y - 52.f * grid.scale);
+    auto on_demo_back = [&] {
+        return io.MousePos.x >= back_min.x && io.MousePos.y >= back_min.y &&
+               io.MousePos.x < back_max.x && io.MousePos.y < back_max.y;
+    };
     const float list_y0 = 250.0f * s, row_h = 60.0f * s, list_w = 600.0f * s;
     const int   rows_vis = std::clamp(int((H - list_y0 - 120.0f * s) / row_h), 3, 12);
     const float dlg_w = 720.0f * s, dlg_h = 330.0f * s;
     const ImVec2 dlg0(0.5f * (W - dlg_w), 0.5f * (H - dlg_h));
     const float btn_w = 250.0f * s, btn_h = 64.0f * s, btn_y = dlg0.y + dlg_h - btn_h - 34.0f * s;
     menu::Config cfg;
+    cfg.demos = demo_gallery::count;
     cfg.locations = n_spots; cfg.quit = true; cfg.visible = rows_vis;
     auto entry_rect = [&](menu::Page page, int i, int scroll, ImVec2& a, ImVec2& b) {
         if (page == menu::Page::Main) { a = ImVec2(x0 - 24.0f * s, main_y0 + main_pitch * float(i)); b = ImVec2(x0 + main_w, a.y + main_pitch - 10.0f * s); return true; }
         if (page == menu::Page::Confirm) { a = ImVec2(i == 0 ? dlg0.x + 0.5f * dlg_w - btn_w - 14.0f * s : dlg0.x + 0.5f * dlg_w + 14.0f * s, btn_y); b = ImVec2(a.x + btn_w, a.y + btn_h); return true; }
+        if (page == menu::Page::Demo) { grid.bounds(i, a, b); return true; }
         if (page == menu::Page::Location) {
             if (i < scroll || i >= scroll + rows_vis) return false;
             a = ImVec2(x0 - 24.0f * s, list_y0 + row_h * float(i - scroll)); b = ImVec2(x0 + list_w, a.y + row_h - 6.0f * s);
@@ -417,6 +432,8 @@ void VulkanEngine::build_menu_ui() {
         const bool confirm = G.st.page == menu::Page::Confirm;
         in.up = G.rep_up.step((G.nav.up || (confirm && G.nav.left)) && !G.nav.down, dt);
         in.down = G.rep_down.step((G.nav.down || (confirm && G.nav.right)) && !G.nav.up, dt);
+        in.left = G.rep_left.step(G.st.page == menu::Page::Demo && G.nav.left, dt);
+        in.right = G.rep_right.step(G.st.page == menu::Page::Demo && G.nav.right, dt);
         in.accept = G.nav.accept && !G.prev.accept;
         in.back = G.nav.back && !G.prev.back && G.st.page != menu::Page::Settings;     // (in the settings B is ImGui's first: settings_window_ui)
         in.toggle = G.toggle;
@@ -438,6 +455,19 @@ void VulkanEngine::build_menu_ui() {
                 in.accept = true;
             }
         }
+        if (before == menu::Page::Demo) {
+            if (in.click && on_demo_back()) in.back = true;
+            // The scripted capture takes the same path as pressing Enter on a card.
+            static auto capture_film = [] {
+                const char* key = std::getenv("VIBE_TEST_DEMO");
+                return key && !showcase::active ? showcase::find(key) : showcase::Off;
+            }();
+            if (capture_film != showcase::Off) {
+                for (int i = 0; i < cfg.demos; ++i)
+                    if (showcase::menu[i].id == capture_film) { in.hover = i; in.click = true; }
+                capture_film = showcase::Off;
+            }
+        }
         const menu::Cmd cmd = menu::step(G.st, in, cfg);
         if (G.st.page != before && G.st.open()) G.page_t = 0.0f;
         const auto not_flying = [&](const char* what) {
@@ -449,6 +479,10 @@ void VulkanEngine::build_menu_ui() {
         case menu::Cmd::Resume: menu_close(); break;
         case menu::Cmd::Restart: menu_close(); if (not_flying("RESTART")) game_restart(); break;
         case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
+        case menu::Cmd::PlayDemo:
+            if (!showcase::child_running())
+                showcase::launch_failed = !showcase::play(showcase::menu[G.st.sel]);
+            break;
         case menu::Cmd::Quit: window_->request_close(); break;
         case menu::Cmd::Map: menu_close(); map_set_open(true); break;
         case menu::Cmd::FreeRoam: {
@@ -520,6 +554,8 @@ void VulkanEngine::build_menu_ui() {
         const ImU32 e = IM_COL32(0, 0, 0, int(150.0f * A)), z = IM_COL32(0, 0, 0, 0);
         dl->AddRectFilledMultiColor(ImVec2(0.0f, 0.0f), ImVec2(W, 170.0f * s), e, e, z, z);
         dl->AddRectFilledMultiColor(ImVec2(0.0f, H - 190.0f * s), ImVec2(W, H), z, z, e, e);
+        if (page == menu::Page::Demo)
+            dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), fade_col(IM_COL32(6, 9, 15, 172), A));
         if (page == menu::Page::Settings || page == menu::Page::Location)
             dl->AddRectFilled(ImVec2(0.0f, 0.0f), ImVec2(W, H), IM_COL32(6, 8, 12, int(70.0f * A * k_page)));
     }
@@ -527,10 +563,10 @@ void VulkanEngine::build_menu_ui() {
     // ---- the heading: the game's name on Main, the page's name elsewhere ----
     {
         const bool main_like = page == menu::Page::Main || page == menu::Page::Confirm;
-        const char* title = main_like ? "VIBE" : page == menu::Page::Location ? "LOCATION" : "SETTINGS";
+        const char* title = main_like ? "VIBE" : page == menu::Page::Demo ? "DEMO" : page == menu::Page::Location ? "LOCATION" : "SETTINGS";
         const float px = main_like ? 150.0f * s : 78.0f * s;
         const float ty = main_like ? 150.0f * s : 96.0f * s;
-        const float off = main_like ? 0.0f : slide;
+        const float off = main_like ? 0.0f : slide + (page == menu::Page::Demo ? x0 - grid.left : 0.f);
         // a small line over it
         const float lw = label(ImVec2(x0 + 4.0f * s - off, ty - 30.0f * s), 17.0f * s, kAmber, main_like ? (shared ? "PAUSED FOR YOU  /  THE WORLD GOES ON" : "GAME PAUSED") : "MENU  /", 0.95f);
         (void)lw;
@@ -753,6 +789,83 @@ void VulkanEngine::build_menu_ui() {
         }
     }
 
+    if (page == menu::Page::Demo) {
+        const auto atlas = demo_gallery::previews.get(device_, allocator_, graphics_queue_,
+                                                     graphics_queue_family_, hud_icons_sampler_,
+                                                     hdr_active_ ? std::max(80.f, rt_.hdr_paper_nits) : 0.f);
+        const bool finishing = showcase::child_running();
+        const float u = grid.scale;
+        const float right = W - grid.left;
+
+        // Open a film from its still. Keep the hit rectangles fixed as the photos ease into view.
+        for (int i = 0; i < cfg.demos; ++i) {
+            const auto& film = showcase::menu[i];
+            ImVec2 a, b;
+            grid.bounds(i, a, b);
+            const bool focus = i == sel;
+            const float light = G.anim[i];
+            const float enter = ease_out((G.page_t - .022f * (i % demo_gallery::columns) - .035f * (i / demo_gallery::columns)) / .18f);
+            const float alpha = A * enter;
+            const float lift = (14.f * (1.f - enter) - 4.f * light) * u;
+            a.y += lift;
+            b.y += lift;
+            const float edge = a.y + grid.photo;
+            const float cy = (edge + b.y) * .5f;
+
+            dl->AddRectFilled({a.x, a.y + 7*u}, {b.x, b.y + 7*u}, fade_col(IM_COL32(0,0,0,125), alpha));
+            dl->AddRectFilled(a, b, fade_col(IM_COL32(26,31,38,255), alpha));
+            if (atlas) {
+                // Inset by a texel to keep neighbouring photos out of the filtered edges.
+                const float inset = 1.f/288.f + .018f * light;
+                const int tile = int(film.id) - 1;
+                const float col = float(tile % demo_gallery::columns), row = float(tile / demo_gallery::columns);
+                const ImVec2 uv0((col + inset) / demo_gallery::columns, (row + inset) / demo_gallery::rows);
+                const ImVec2 uv1((col + 1.f - inset) / demo_gallery::columns, (row + 1.f - inset) / demo_gallery::rows);
+                dl->AddImage(atlas, a, {b.x, edge}, uv0, uv1, fade_col(IM_COL32_WHITE, alpha));
+            }
+            const float shade = alpha * (1.f - light);
+            dl->AddRectFilled(a, {b.x, edge}, fade_col(IM_COL32(6,9,16,12), shade));
+            const ImU32 dark = fade_col(IM_COL32(3,5,9,154), alpha);
+            dl->AddRectFilledMultiColor({a.x, edge - 72*u}, {b.x, edge}, 0, 0, dark, dark);
+
+            char time[24];
+            const int seconds = int(showcase::runtime(film.id));
+            std::snprintf(time, sizeof(time), "%d:%02d", seconds/60, seconds%60);
+            const ImVec2 ts = size_of(fs, 21*u, time);
+            const float tx = b.x - ts.x - 24*u, ty = edge - ts.y - 17*u;
+            dl->AddRectFilled({tx - 8*u, ty - 4*u}, {tx + ts.x + 8*u, ty + ts.y + 4*u},
+                              fade_col(IM_COL32(6,8,11,205), alpha), 3*u);
+            text(fs, 21*u, {tx, ty}, kWhite, time, enter);
+
+            const ImU32 bar = mix_col(IM_COL32(26,31,38,255), kAmber, light);
+            dl->AddRectFilled({a.x, edge}, b, fade_col(bar, alpha));
+            const ImU32 ink = mix_col(kWhite, kInk, light);
+            const float title_px = 32*u * std::min(1.f,(grid.width - 80*u) / size_of(fb, 32*u, film.name).x);
+            dl->AddText(fb, title_px, {a.x + 19*u, cy - title_px*.5f}, fade_col(ink, alpha), film.name);
+            const float x = b.x - 32*u;
+            dl->AddTriangleFilled({x - 6*u, cy - 10*u}, {x + 10*u, cy}, {x - 6*u, cy + 10*u},
+                                  fade_col(ink, alpha * (focus ? 1.f : .53f)));
+            if (focus)
+                dl->AddRect(a, b, fade_col(kAmber, alpha), 0.f, 0, std::max(2.f, 4.f*u));
+        }
+
+        const float y = grid.bottom + 45*u;
+        char index[24];
+        std::snprintf(index, sizeof(index), "%02d / %02d", sel + 1, cfg.demos);
+        const float iw = label({grid.left, y + 4*u}, 20*u, kAmber, index, k_page);
+        const char* info = finishing ? "Finishing the previous film..." :
+            showcase::launch_failed ? "Could not play this film. See vibe-demo.log." : showcase::menu[sel].detail;
+        text(fs, 27*u, {grid.left + iw + 26*u, y}, kWhite, info, k_page);
+
+        const bool over = on_demo_back();
+        dl->AddRectFilled(back_min, back_max, fade_col(over ? kAmber : IM_COL32(35,40,47,255), A));
+        const ImU32 ink = over ? kInk : kWhite;
+        const float cx = right - 116*u, cy = .5f * (back_min.y + back_max.y);
+        dl->AddLine({cx+6*u,cy-8*u},{cx-2*u,cy},fade_col(ink,A),3*u);
+        dl->AddLine({cx-2*u,cy},{cx+6*u,cy+8*u},fade_col(ink,A),3*u);
+        label({cx + 25*u, cy - 11*u}, 22*u, ink, "BACK");
+    }
+
     // ---- Settings: the settings window in this menu's colours ----
     if (page == menu::Page::Settings && open) {
         const float font_scale = glm::clamp(H / 1080.0f, 0.85f, 2.4f);
@@ -797,7 +910,8 @@ void VulkanEngine::build_menu_ui() {
 
     // ---- what the keys do, along the bottom ----
     {
-        float hx = x0; const float hy = H - 62.0f * s, px = 19.0f * s;
+        const bool gallery = page == menu::Page::Demo;
+        float hx = gallery ? grid.left : x0; const float hy = H - 62.0f * s, px = 19.0f * s;
         auto key_cap = [&](const char* t, ImU32 fill, ImU32 ink, bool round) {
             const ImVec2 ts = size_of(fs, px, t);
             const float w = round ? 30.0f * s : ts.x + 18.0f * s, h = 30.0f * s;
@@ -810,14 +924,18 @@ void VulkanEngine::build_menu_ui() {
         const ImU32 cap = IM_COL32(40, 44, 52, 235);
         const bool settings = page == menu::Page::Settings;
         if (pad) {
-            if (!settings) { key_cap("A", IM_COL32(112, 190, 84, 255), kInk, true); hint(page == menu::Page::Location ? "GO THERE" : "CHOOSE"); }
+            if (!settings) { key_cap("A", IM_COL32(112, 190, 84, 255), kInk, true); hint(gallery ? "PLAY" : page == menu::Page::Location ? "GO THERE" : "CHOOSE"); }
             else { key_cap("A", IM_COL32(112, 190, 84, 255), kInk, true); hint("CHANGE"); }
             key_cap("B", IM_COL32(222, 82, 70, 255), kInk, true); hint(page == menu::Page::Main ? "RESUME" : "BACK");
             if (!settings) { key_cap("D-PAD", cap, kWhite, false); hint("MOVE"); }
         } else {
-            if (!settings) { key_cap("ENTER", cap, kWhite, false); hint(page == menu::Page::Location ? "GO THERE" : "CHOOSE"); }
+            if (!settings) { key_cap("ENTER", cap, kWhite, false); hint(gallery ? "PLAY" : page == menu::Page::Location ? "GO THERE" : "CHOOSE"); }
             key_cap("ESC", cap, kWhite, false); hint(page == menu::Page::Main ? "RESUME" : "BACK");
-            if (!settings) { key_cap("W", cap, kWhite, false); key_cap("S", cap, kWhite, false); hint("MOVE"); key_cap("MOUSE", cap, kWhite, false); hint("POINT AND CLICK"); }
+            if (!settings) {
+                if (gallery) key_cap("W A S D", cap, kWhite, false);
+                else { key_cap("W", cap, kWhite, false); key_cap("S", cap, kWhite, false); }
+                hint("MOVE"); key_cap("MOUSE", cap, kWhite, false); hint("POINT AND CLICK");
+            }
         }
     }
 }

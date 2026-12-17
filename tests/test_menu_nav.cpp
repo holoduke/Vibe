@@ -64,6 +64,41 @@ TEST_CASE("menu: up and down go round Main; without Quit it is one shorter", "[m
     CHECK(menu::step(s, accept(), kCfg) == menu::Cmd::Quit);
 }
 
+TEST_CASE("menu: Demo opens a four-column gallery and returns to the same entry", "[menu][showcase]") {
+    menu::Config cfg = kCfg;
+    cfg.demos = 8;
+    menu::State s;
+    go_to(s, menu::Item::Demo);
+    REQUIRE(menu::step(s, accept(), cfg) == menu::Cmd::None);
+    REQUIRE(s.page == menu::Page::Demo);
+    CHECK(s.sel == 0);
+    menu::Input left, right;
+    left.left = right.right = true;
+    menu::step(s, left, cfg);
+    CHECK(s.sel == 3);
+    menu::step(s, key_down(), cfg);
+    CHECK(s.sel == 7);
+    menu::step(s, right, cfg);
+    CHECK(s.sel == 4);
+    menu::step(s, key_down(), cfg);
+    CHECK(s.sel == 0);
+    menu::step(s, key_up(), cfg);
+    CHECK(s.sel == 4);
+    CHECK(menu::step(s, accept(), cfg) == menu::Cmd::PlayDemo);
+    CHECK(s.page == menu::Page::Demo);
+    CHECK(s.sel == 4);
+    for (int i=0; i<cfg.demos; ++i) {
+        menu::Input click; click.hover = i; click.click = true;
+        CHECK(menu::step(s, click, cfg) == menu::Cmd::PlayDemo);
+        CHECK(s.sel == i);
+    }
+    menu::Input gap; gap.click = true;
+    CHECK(menu::step(s, gap, cfg) == menu::Cmd::None);
+    CHECK(menu::step(s, toggle(), cfg) == menu::Cmd::None);
+    CHECK(s.page == menu::Page::Main);
+    CHECK(s.sel == int(menu::Item::Demo));
+}
+
 TEST_CASE("menu: Restart asks first, Cancel is the default, back keeps Main's place", "[menu]") {
     menu::State s;
     go_to(s, menu::Item::Restart);
