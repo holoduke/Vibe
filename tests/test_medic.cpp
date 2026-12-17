@@ -451,6 +451,113 @@ TEST_CASE("live world resumes an ambulance on the same call", "[live][medic]") {
     CHECK_FALSE(b.open_case(id));
 }
 
+TEST_CASE("only visible responders on foot map to the ambulance crew", "[medic]") {
+    using M = npc::Medic;
+    constexpr int first = npc::kMaxViews + 6;
+    npc::View v{};
+    v.kind = npc::Kind::Person;
+    v.pose = npc::Pose::Work;
+    v.look = uint8_t((uint8_t(npc::Dress::Medic) << 4) | 1);
+    v.hidden = false;
+    auto slot = [&](int id) { v.id = uint16_t(id); return M::crew_slot(v,first,M::kFleet); };
+    CHECK(slot(first-1) == -1);
+    CHECK(slot(first) == -1);
+    CHECK(slot(first+1) == 0);
+    CHECK(slot(first+2) == 1);
+    CHECK(slot(first+3) == -1);
+    CHECK(slot(first+3*M::kFleet-1) == 2*M::kFleet-1);
+    CHECK(slot(first+3*M::kFleet+1) == -1);
+    CHECK(slot(first+4) == 2);
+    CHECK(M::crew_slot(v,first,1) == -1);
+    v.hidden = true;
+    CHECK(slot(first+1) == -1);
+    v.hidden = false;
+    v.kind = npc::Kind::Car;
+    CHECK(slot(first+1) == -1);
+    v.kind = npc::Kind::Person;
+    v.look = 0;
+    CHECK(slot(first+1) == -1);
+}
+
+TEST_CASE("a downed responder pauses treatment and transport until relief arrives", "[medic]") {
+    using M = npc::Medic;
+    M m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.populate();
+    CHECK_FALSE(m.crew_down(0,0));
+    const auto id = m.report({800.f,0.f,14.f}, M::CaseKind::Wounded);
+    std::vector<M::Unit> us;
+    int k = -1;
+    for (int i=0; i<3000 && k<0; ++i) {
+        m.update(.1f);
+        m.units(us);
+        for (size_t j=0; j<us.size(); ++j)
+            if (us[j].phase == M::Phase::Work && us[j].crew[0].pose == npc::Pose::Work) k = int(j);
+    }
+    REQUIRE(k >= 0);
+    const auto before = m.moving();
+    CHECK_FALSE(m.crew_down(-1,0));
+    CHECK_FALSE(m.crew_down(k,2));
+    REQUIRE(m.crew_down(k,0));
+    CHECK_FALSE(m.crew_down(k,0));
+    m.units(us);
+    CHECK_FALSE(us[k].crew[0].shown);
+    CHECK(us[k].crew[1].shown);
+    M client;
+    std::vector<uint8_t> wire;
+    m.serialize(wire);
+    REQUIRE(client.apply(wire.data(),wire.size()));
+    client.units(us);
+    CHECK_FALSE(us[k].crew[0].shown);
+    CHECK(us[k].crew[1].shown);
+    CHECK_FALSE(client.crew_down(k,1));
+
+    REQUIRE(m.crew_down(k,1));
+    const auto paused = m.moving();
+    REQUIRE(m.restore_moving(before));
+    m.units(us);
+    CHECK(us[k].crew[0].shown);
+    REQUIRE(m.restore_moving(paused));
+    m.update(10.f);
+    m.units(us);
+    CHECK_FALSE(us[k].crew[0].shown);
+    CHECK_FALSE(us[k].crew[1].shown);
+    m.update(5.f);
+    CHECK(m.open_case(id));
+    CHECK(m.take_done().empty());
+    bool ran = false;
+    for (int i=0; i<900; ++i) {
+        m.update(.1f);
+        m.units(us);
+        const auto& u = us[k];
+        ran |= u.crew[0].shown && u.crew[0].pose == npc::Pose::Run;
+        if (u.phase == M::Phase::CrewBack && u.stretcher.loaded) break;
+    }
+    CHECK(ran);
+    REQUIRE(us[k].phase == M::Phase::CrewBack);
+    REQUIRE(us[k].stretcher.loaded);
+    const auto done = m.take_done();
+    REQUIRE(done.size() == 1);
+    CHECK(done[0].id == id);
+    REQUIRE(m.crew_down(k,1));
+    m.update(.5f);
+    m.units(us);
+    const auto stopped = us[k].stretcher.pos;
+    CHECK(stopped.y == .25f);
+    CHECK(us[k].crew[0].speed == 0.f);
+    CHECK_FALSE(us[k].crew[1].shown);
+    m.update(4.f);
+    m.units(us);
+    CHECK(us[k].stretcher.loaded);
+    CHECK(us[k].stretcher.shown);
+    CHECK(glm::distance(stopped,us[k].stretcher.pos) < .001f);
+    for (int i=0; i<4000 && m.ready()!=3; ++i) m.update(.1f);
+    CHECK(m.ready() == 3);
+    CHECK(m.take_done().empty());
+}
+
 TEST_CASE("an ambulance fetches a body and is ready again", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));

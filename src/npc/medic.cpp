@@ -122,6 +122,7 @@ struct Amb {
     float     t = 0.0f;                        // seconds in this phase
     glm::vec3 c{0.0f}, c_from{0.0f}, c_to{0.0f};   // the stretcher's middle while carried, and its walk
     Medic::Person crew[2];
+    float relief[2]{}; // seconds until a replacement reaches each vacated post
     Medic::Stretcher st;
     float     taken = 0.0f;                    // taken by a player (Medic::take): out of the service this long yet, then a new one stands in its bay
     bool      stranded = false;                // (no legal way home: it drove to the nearest road point it could reach - when nobody sees it, it is put back in its bay)
@@ -402,13 +403,43 @@ struct Medic::Impl {
     static constexpr float kHalfL = 2.70f, kHalfW = 1.02f;      // (car_kinds.h kAmbulance)
     uint32_t key_of(const Amb& A) const { return vs_key(VSys::Medic, uint32_t(&A - amb.data())); }
     VBox box_of(const Amb& A) const { return vs_box(key_of(A), A.pos, A.yaw, kHalfL, kHalfW, A.speed, unit_of(A).siren ? kVsSiren : uint8_t(0)); }
+    glm::vec3 relief_start(const Amb& A, int member) const {
+        const float side = member ? -.55f : .55f;
+        if (A.on_foot) return A.c_from + glm::vec3(side,0,0);
+        if (A.phase == Phase::Unload || A.phase == Phase::OutDoor || A.phase == Phase::Stow2)
+            return site.door + glm::vec3(side,0,0);
+        return rear_of(A,side);
+    }
+
+    // Keep the intended posts in A.crew, so a second casualty cannot
+    // divert the first replacement or shift the patient. Both collision
+    // and snapshots use the actual positions on the way to those posts.
+    Person attending(const Amb& A, int member) const {
+        Person p = A.crew[member];
+        if (!p.shown || (A.relief[0] <= 0.f && A.relief[1] <= 0.f)) return p;
+        p.speed = 0.f;
+        p.pose = A.phase == Phase::Work ? Pose::Work : Pose::Stand;
+        if (A.relief[member] <= 0.f) return p;
+        const glm::vec2 delta = xz(p.pos) - xz(relief_start(A,member));
+        const float length = glm::length(delta), left = A.relief[member] * kRun;
+        if (left > length || length < .001f) { p.shown = false; return p; }
+        const glm::vec2 dir = delta / length;
+        p.pos -= glm::vec3(dir.x,0,dir.y)*left;
+        p.pos.y = gnd(p.pos);
+        p.yaw = yaw_of(dir);
+        p.speed = kRun;
+        p.pose = Pose::Run;
+        return p;
+    }
+
     void publish(const Amb& A) {
         if (!space) return;
         if (A.taken > 0.0f || A.pos.y < -1000.0f) space->drop(key_of(A));
         else space->put(box_of(A));
         for (int j = 0; j < 2; ++j) {                // (the paramedics on foot: counted by the check, kept out of by the vehicles)
             const uint32_t pk = vs_key(VSys::People, 200000u + uint32_t(&A - amb.data()) * 2u + uint32_t(j));
-            if (A.crew[j].shown && A.taken <= 0.0f) { VBox b = vs_box(pk, A.crew[j].pos, A.crew[j].yaw, 0.22f, 0.22f, A.crew[j].speed, kVsPerson); b.owner = key_of(A); space->put(b); }
+            const Person p = attending(A,j);
+            if (p.shown && A.taken <= 0.0f) { VBox b = vs_box(pk, p.pos, p.yaw, 0.22f, 0.22f, p.speed, kVsPerson); b.owner = key_of(A); space->put(b); }
             else space->drop(pk);
         }
     }
@@ -787,6 +818,10 @@ struct Medic::Impl {
             if (A.taken <= 0.0f) { const glm::vec4 b = site.bays[size_t(A.bay)]; A.pos = glm::vec3(b); A.yaw = b.w; A.case_id = 0; A.loaded = false; A.next.clear(); set_phase(A, Phase::Ready); }
             return;
         }
+        if (A.relief[0] > 0.f || A.relief[1] > 0.f) {
+            for (float& remaining : A.relief) remaining = std::max(0.f, remaining - kDt);
+            return; // freeze treatment, loading and the walk, including the phase clock
+        }
         A.t += kDt;
         Case* C = A.case_id ? case_of(A.case_id) : nullptr;
         switch (A.phase) {
@@ -984,7 +1019,9 @@ struct Medic::Impl {
         u.siren = A.phase == Phase::Out || (patient && A.phase == Phase::Home);      // (somebody alive on board: back with the siren)
         u.lights = A.phase == Phase::Out || A.phase == Phase::CrewOut || A.phase == Phase::Work || A.phase == Phase::CrewBack || A.phase == Phase::Stow || patient;
         if (A.on_foot) u.lights = false;
-        u.crew[0] = A.crew[0]; u.crew[1] = A.crew[1]; u.stretcher = A.st;
+        u.crew[0] = attending(A,0); u.crew[1] = attending(A,1); u.stretcher = A.st;
+        if (u.stretcher.shown && (A.relief[0] > 0.f || A.relief[1] > 0.f))
+            u.stretcher.pos.y = gnd(A.c) + .25f;
         return u;
     }
 };
@@ -1122,10 +1159,20 @@ bool Medic::take(int k) {
     Amb& A = d_->amb[size_t(k)];
     if (A.case_id) if (Case* c = d_->case_of(A.case_id)) { if (c->open) c->amb = -1; }
     A.case_id = 0; A.loaded = A.on_foot = false; A.next.clear(); A.drv = Drive();
+    A.relief[0] = A.relief[1] = 0.f;
     d_->hide_crew(A);
     d_->set_phase(A, Phase::Ready);
     A.taken = kTakenFor; A.speed = 0.0f;
     A.pos = glm::vec3(9.0e5f, -20000.0f, 9.0e5f);
+    return true;
+}
+
+bool Medic::crew_down(int unit, int member) {
+    if (d_->replica || size_t(unit) >= d_->amb.size() || unsigned(member) >= 2) return false;
+    Amb& a = d_->amb[size_t(unit)];
+    if (!d_->attending(a,member).shown) return false;
+    const auto start = d_->relief_start(a,member);
+    a.relief[member] = 15.f + glm::distance(xz(start),xz(a.crew[member].pos))/kRun;
     return true;
 }
 
@@ -1201,6 +1248,9 @@ std::string Medic::moving() const {
     if (d_->replica) return {};
     live::Writer out;
     archive_medic(out,d_->amb,d_->cases,d_->next_id);
+    // Optional tail keeps existing saves readable and normal calls unchanged.
+    if (std::any_of(d_->amb.begin(),d_->amb.end(),[](const Amb& a) { return a.relief[0]>0 || a.relief[1]>0; }))
+        for (const auto& a:d_->amb) out(a.relief[0],a.relief[1]);
     return std::move(out.bytes);
 }
 bool Medic::restore_moving(const std::string& data) {
@@ -1211,6 +1261,12 @@ bool Medic::restore_moving(const std::string& data) {
         auto v1=d_->cases;
         auto v2=d_->next_id;
         archive_medic(in,v0,v1,v2);
+        const bool relief = !in.input.empty();
+        for (auto& a:v0) for (int i=0;i<2;++i) {
+            a.relief[i] = 0.f;
+            if (relief) in(a.relief[i]);
+            live::check(a.relief[i] >= 0.f && (a.relief[i] == 0.f || a.crew[i].shown));
+        }
         in.end();
         live::check(v0.size()==d_->amb.size());
         for (auto& a:v0) live::check(size_t(a.bay)<d_->site.bays.size());

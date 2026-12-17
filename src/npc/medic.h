@@ -49,6 +49,16 @@ struct MedicSite {
 class Medic {
 public:
     static constexpr int kFleet = 10;
+    // One ambulance view followed by two people. Never index the ordinary
+    // pedestrian tables with a service ID, even when the crew wears the
+    // same uniform as the staff on the hospital forecourt.
+    static int crew_slot(const View& v, size_t first, size_t count) {
+        if (first < size_t(kMaxViews) || v.id < first || v.hidden ||
+            v.kind != Kind::Person || dress_of(v.look) != Dress::Medic) return -1;
+        const size_t offset = v.id - first;
+        if (offset % 3 == 0 || offset / 3 >= count || offset / 3 >= kFleet) return -1;
+        return int(offset / 3 * 2 + offset % 3 - 1);
+    }
     enum class Phase : uint8_t {
         Ready = 0,      // in its bay, nobody to be seen
         Out,            // on its way to a case, siren and lights
@@ -115,6 +125,7 @@ public:
     static constexpr float kTakenFor = 300.0f;
     bool     can_take(int k) const;
     bool     take(int k);
+    bool     crew_down(int unit, int member); // suspend the call until relief reaches the stretcher
 
     // Authority: steps in fixed steps. Replica: moves its clock (views blend).
     void update(float dt);

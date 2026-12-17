@@ -323,6 +323,17 @@ void VulkanEngine::medic_tick(float dt, float fast) {
                            d.kind == npc::Medic::CaseKind::Dead ? "the body is in the ambulance" : "treated, on the stretcher, in the ambulance", hit ? "" : " (no body found here)");
     }
     M.units(S.units);
+    for (size_t i=0; i<std::size(S.crew); ++i) {
+        auto& responder = S.crew[i];
+        if (i/2 >= S.units.size() || !S.units[i/2].crew[i%2].shown) {
+            responder = {};
+            continue;
+        }
+        responder.hide = std::max(0.f,responder.hide-dt);
+        responder.injury.tick(dt);
+        const auto& p = S.units[i/2].crew[i%2];
+        if (responder.injury.active()) responder.injury.travel(p.pos.x,p.pos.z,dt);
+    }
     for (float& g : S.gone) g = std::max(0.0f, g - dt);
     if (lg && (S.log_t -= dt) <= 0.0f) {
         S.log_t = 2.0f;
@@ -371,6 +382,7 @@ void VulkanEngine::medic_views(std::vector<npc::View>& views) {
             p.pos = P.shown ? P.pos : kAway; p.yaw = P.yaw; p.speed = P.speed;
             p.style = P.pose == npc::Pose::Work ? 0 : (P.pose == npc::Pose::Stand ? 6 : 0);      // (at work: at a machine - the hands busy; waiting: talking)
             p.item = uint8_t(c == 0 ? npc::Item::Toolbox : npc::Item::Bag);      // (the defibrillator's case, the medical bag: never a weapon - npc_world.cpp arms only soldiers)
+            if (k < size_t(npc::Medic::kFleet) && S.crew[k*2+c].hide > 0.f) p.hidden = true;
             views.push_back(p);
         }
     }

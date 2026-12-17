@@ -90,6 +90,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 
 #include "engine/vk_engine/state/beach_party.h"      // (the beach bar's evening: the beat its dancers follow)
 #include "engine/solstice.h"
+#include "engine/vk_engine/state/medic.h"
 #include "engine/bar_crowd.h"                         // (the bar's crowd: dance clips on the beat, groups that talk)
 #include "engine/vk_engine/state/talk.h"              // (the person talked to: people/talk.cpp)
 #include "engine/beach_dress.h"                       // (a beach guest's clothes on the way home)
@@ -2909,7 +2910,9 @@ void VulkanEngine::npc_pose(float dt) {
             aims_w = true;
         }
         const size_t wound_slot = size_t(near_[k].view);
-        const auto* wound = hotel_cast::member(int(wound_slot)) ? &solstice::room.cast.at(int(wound_slot)).injury :
+        const int crew = medic_ && wound_slot >= npc::kMaxViews ? medic_->slot(v) : -1;
+        const auto* wound = crew >= 0 ? &medic_->crew[crew].injury :
+            hotel_cast::member(int(wound_slot)) ? &solstice::room.cast.at(int(wound_slot)).injury :
             wound_slot < npc::kMaxViews ? &npc_injury_[wound_slot] : nullptr;
         const auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
             v.pose != npc::Pose::Sit && !v.hidden && wound->person(v.id,v.look) ? wound : nullptr;
@@ -4360,6 +4363,8 @@ void VulkanEngine::npc_pose(float dt) {
             // of it keeps the person out of sight until it has followed: npc_gone_).
             a.die = false;
             if (r.person && hotel_cast::member(r.view)) solstice::room.cast.at(r.view).fall();
+            if (r.person && medic_ && r.view >= npc::kMaxViews && size_t(r.view) < npc_views_.size())
+                medic_->fall(medic_->slot(npc_views_[r.view]));
             if (r.view >= 0 && r.view < npc::kMaxViews && r.person) {
                 npc_injury_[r.view] = {};
                 if (npc_) npc_->injury_pace(r.view,0.f);

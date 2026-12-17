@@ -6,6 +6,7 @@
 #include "engine/vk_engine.h"
 
 #include "npc/medic.h"
+#include "game/npc_injury.h"
 
 #include <memory>
 #include <vector>
@@ -27,6 +28,20 @@ struct VulkanEngine::MedicState {
     size_t    first = 0;
     // views: where the service's first view is in npc_views_ (the ambulance k: first + 3k; its crew +1, +2)
     size_t    view0 = 0;
+    struct Responder {
+        game::NpcInjury injury{};
+        float hide = 0.f; // wait for the host's next crew snapshot after a local fall
+    };
+    Responder crew[2*npc::Medic::kFleet]{};
+    int slot(const npc::View& v) const {
+        return sim ? npc::Medic::crew_slot(v,view0,units.size()) : -1;
+    }
+    void fall(int index) {
+        if (index < 0 || !sim) return;
+        crew[index] = {};
+        if (sim->replica()) crew[index].hide = 3.f;
+        else if (sim->crew_down(index/2,index%2)) send = 0.f;
+    }
     float     gone[npc::Medic::kFleet] = {};   // (an ambulance just taken by a player: hidden while the host's state has not said so yet - jeep.cpp npc_car_make)
     bool      cam_done = false;            // VIBE_MEDIC_CAM: the eye has been put by the work
     int       reported = 0, fetched = 0;
