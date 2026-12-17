@@ -2,6 +2,7 @@
 // the stall, landings soft and hard, a belly landing, turns.
 #include "engine/flight_model.h"
 #include "engine/trainer_sound.h"
+#include "engine/trainer_climb.h"
 #include "engine/net/net_state.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -209,6 +210,29 @@ TEST_CASE("trainer rotates on a short strip and climbs under piston power", "[fl
     REQUIRE(roll > 60);
     REQUIRE(roll < 200);
     REQUIRE(s.pos.y > 15);
+}
+
+TEST_CASE("demonstration trainer climbs without losing flying speed", "[trainer][flight]") {
+    const auto a = for_stand(5);
+    State s = parked(a);
+    Controls c;
+    c.throttle = 1;
+    const auto ground = flat();
+    float slowest = 100;
+    for (int i = 0; i < 65 * 120; ++i) {
+        if (s.on_ground) c.pitch = s.vel.x > 1.15f * stall_speed(a) ? 0.55f : 0;
+        else {
+            trainer_climb(s, c, s.pos.y);
+            slowest = std::min(slowest, glm::length(s.vel));
+        }
+        step(s, c, a, ground, kDt);
+    }
+    CAPTURE(slowest, s.pos.y, s.pos.z, s.vel.x);
+    REQUIRE_FALSE(s.crashed);
+    REQUIRE(slowest > stall_speed(a));
+    REQUIRE(s.pos.y > 120);
+    REQUIRE(s.pos.y < 165);
+    REQUIRE(std::abs(bank_angle(s)) < .05f);
 }
 
 TEST_CASE("trainer has limited top speed, fixed gear and a seven-cylinder engine", "[flight][trainer]") {

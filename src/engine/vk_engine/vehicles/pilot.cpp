@@ -40,6 +40,7 @@
 #include "engine/world_sound.h"
 #include "engine/jet_synth.h"
 #include "engine/trainer_sound.h"
+#include "engine/trainer_climb.h"
 #include "engine/jet_roar.h"
 #include "engine/jobs.h"
 #include "engine/road_synth.h"
@@ -261,6 +262,7 @@ void VulkanEngine::pilot_tick(InputFrame& in, float dt) {
         c.pitch = f->fm.on_ground ? (sp > 1.15f * flight::stall_speed(flight::for_stand(f->plane)) ? 0.55f : 0.0f) : (h < 150.0f ? 0.25f : -0.1f * std::asin(glm::clamp(f->fm.fwd.y, -1.0f, 1.0f)) * 10.0f);
         if (h > 30.0f) pilot_gear_ = c.gear_down = false;
         if (!f->fm.on_ground && ta == 2) c.yaw = 0.0f;
+        if (aircraft::trainer(f->plane) && !f->fm.on_ground) flight::trainer_climb(f->fm, c, h);
     }
     // VIBE_TEST_PILOT_CLIMB=<y0>,<y1>,<frames>: with VIBE_TEST_PILOT=<frame>,3 the aircraft starts at height y0 (world y)
     // and the test autopilot climbs it evenly to y1 over that many frames at about 90 m/s, wings level (timing flights
