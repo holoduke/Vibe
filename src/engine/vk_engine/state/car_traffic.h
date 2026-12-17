@@ -7,7 +7,7 @@
 #include "engine/road_synth.h"
 #include "engine/car_voice.h"
 #include "engine/live_engine.h"
-#include "engine/car_tilt.h"
+#include "engine/car_tilt_pose.h"
 
 #include <memory>
 #include <unordered_map>
@@ -20,7 +20,7 @@ namespace vibe {
 // until it settles - or for good, lying on its side or roof. Drawn about the wheel line it tips over (crash_tilt_m, jeep.cpp).
 // (round 6: dent / dent_me - the dents drawn of it and of the driven car in this crash, the crush tops them up; sent - when its tilt
 //  was last told (Event::CarTilt), -2 no more; ground - a players' car at rest: where it stands on its wheels and its yaw, w < -1e8 not yet)
-struct CarTilt { car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; glm::mat4 plate{1.0f}; float dent = 0.0f, dent_me = 0.0f; float sent = -1.0f; glm::vec4 ground{0.0f, 0.0f, 0.0f, -1e9f};
+struct CarTilt { car_tilt::Handoff handoff; car_tilt::State s; car_tilt::Car c; float zmid = 0.0f; uint64_t fed = 0; bool told = false; glm::mat4 plate{1.0f}; float dent = 0.0f, dent_me = 0.0f; float sent = -1.0f; glm::vec4 ground{0.0f, 0.0f, 0.0f, -1e9f};
                  std::shared_ptr<cage_car::Car> cage; float cage_t = 0.0f, cage_in = 0.0f; float vis = 0.0f, cb_drawn = 0.0f; };      // (round 7: its own beam cage for the crash's seconds - jeep.cpp struck_cage_tick; cage_t how long since it was last pushed, cage_in its crush the cage has shown)      // (plate: where the cage has it - its pose while fed: drawn there, round 5)
 
 struct VulkanEngine::CarTrafficState {

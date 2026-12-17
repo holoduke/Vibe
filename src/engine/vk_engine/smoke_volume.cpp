@@ -89,8 +89,9 @@ static_assert(kFloorN * kFloorN == 1024, "smoke_fluid.comp In.hgt is 256 vec4");
 // shaders/smoke_volume.glsl `MarchU`
 struct MarchU {
     glm::mat4 inv_vp, prev_vp;
-    glm::vec4 org, ext, fwd, par, look, look2, wind_int, wind, albedo, sun_k, lamp_dir, fade, org2, ext2, misc, org3, ext3, fade3, seed, look3, torg, text;
+    glm::vec4 org, ext, fwd, par, look, look2, wind_int, wind, albedo, fire_bound, lamp_dir, fade, org2, ext2, misc, org3, ext3, fade3, seed, look3, torg, text;
     glm::vec4 kinds, dust_col, soot_col;        // x 1 = the grids hold dust or soot (2026-12-04); the dust's and the soot's albedo
+    glm::vec4 bonnet_drop;
     glm::vec4 cab_c[kMaxBoxes], cab_x[kMaxBoxes], cab_z[kMaxBoxes], cab_y[kMaxBoxes];      // THE CARS' BODIES (2026-12-08): no smoke is drawn inside one (smoke_march.frag sv_in_car)
 };
 
@@ -644,7 +645,11 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
     while (nsolid < nw && in.src[size_t(nsolid)].kind != KEngine && in.src[size_t(nsolid)].kind != KFlame) ++nsolid;
     // (fed: a wheel smokes somewhere; fed_fine: one of the car's the finest grid serves)
     bool fed = false, fed_fine = false, fed_kinds = false;
-    for (size_t i = 0; i < n; ++i) if (in.src[i].smoke > 0.0f) { fed = true; fed_fine = fed_fine || int(i) < nw; fed_kinds = fed_kinds || in.src[i].kind != KTyre; }
+    for (size_t i = 0; i < n; ++i) if (in.src[i].smoke > 0.0f) {
+        fed = true;
+        fed_fine |= int(i) < nw;
+        fed_kinds |= in.src[i].kind != KTyre;
+    }
     G.kinds_idle = fed_kinds && in.on ? 0.0f : G.kinds_idle + dt;
     fed = fed && in.on; fed_fine = fed_fine && in.on;
     G.idle = fed ? 0.0f : G.idle + dt;
@@ -682,8 +687,10 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         rk.rim = T.rollmax; rk.share = T.roll; rk.core0 = T.rollr; rk.nu = T.rollnu; rk.link = T.slow; rk.jet_share = T.rolljet;
         rolls_step(G.rolls, sim_dt, in.floor_n, in.floor_d, wind, rk, T.dil);
         In u{};
+        bool fed_fire = false;
         for (size_t i = 0; i < n; ++i) {
             const Source& s = in.src[i];
+            fed_fire |= fine_flame(s, origin_world(cnew[0]));
             const bool shed = puff_step(G.puffs[i], sim_dt, T.puffhz, int(i));
             u.w_puff[i] = glm::vec4(puff_value(G.puffs[i].t, G.puffs[i].len, T.puff), G.puffs[i].t, puff_value(G.puffs[i].t, G.puffs[i].len, 1.0f, T.pufftau, T.pufflo), pack_kind(s.kind, s.soot));
             // (an engine's smoke and a wheel's dust come off evenly - a little unevenness, no slugs; only burnt rubber sheds rolls)
@@ -708,7 +715,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
             u.box_x[i] = glm::vec4(b.x, b.half.x);
             u.box_z[i] = glm::vec4(b.z, b.half.z);
             u.box_vel[i] = glm::vec4(b.vel, b.half.y);
-            u.box_spin[i] = glm::vec4(b.spin, 0.0f, 0.0f, 0.0f);
+            u.box_spin[i] = glm::vec4(b.spin,b.bonnet_drop,0.0f,0.0f);
         }
         u.floor_pl = glm::vec4(in.floor_n, in.floor_d);
         u.par2 = glm::vec4(T.rate, T.sigma, float(nl), G.clock);
@@ -719,6 +726,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         u.dil2 = glm::vec4(T.dil.half, T.dil.fade, T.dil.faint, T.dil.floor);
         u.swirl = glm::vec4(float(G.rolls.size()), T.rollf, T.slow, T.flame.heat);
         u.kinds = glm::vec4(T.kinds.settle, T.kinds.sink, T.kinds.dilute, T.flame.burn);
+        u.lamp_dir[1].w = fed_fire ? 1.0f : 0.0f;
         u.lamp_dir[0].w = T.flame.soot_after;      // (the burnt flame's soot: smoke_fluid.comp pass 3)
         for (size_t i = 0; i < G.rolls.size(); ++i) {
             const Roll& r = G.rolls[i];
@@ -936,7 +944,16 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.wind_int = glm::vec4(float(G.wind_int[0]), float(G.wind_int[1]), float(G.wind_int[2]), 0.0f);
         m.wind = glm::vec4(wind * kWindShareMid, 0.0f);
         m.albedo = glm::vec4(0.90f, 0.915f, 0.945f, 0.35f);
-        m.sun_k = glm::vec4(0.0f);
+        // A conservative bound for reducing ray jitter at hot flame fronts.
+        m.fire_bound = glm::vec4(0);
+        for (size_t i = 0; i < n; ++i) {
+            const Source& s = in.src[i];
+            if (!fine_flame(s, org)) continue;
+            const auto p = s.patch + glm::vec3(0, 1.1f, 0);
+            const float r = 2.2f + s.radius;
+            if (m.fire_bound.w <= 0) m.fire_bound = glm::vec4(p, r);
+            else m.fire_bound.w = std::max(m.fire_bound.w, glm::distance(glm::vec3(m.fire_bound), p) + r);
+        }
         glm::vec3 lm(0.0f);
         for (const Lamp& l : in.lamps) lm += l.pos;
         m.lamp_dir = glm::vec4(in.lamps.empty() ? org : lm / float(in.lamps.size()), 0.0f);
@@ -951,7 +968,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         m.text = glm::vec4(smoketrc::box_extent(), smoketrc::kBCell);
         // (the kinds of smoke: coloured by their dust and soot while the grids may still hold any - a cloud lives clear_after)
         static const bool kind_view = std::getenv("VIBE_SMOKE_KIND_VIEW") != nullptr;     // VIBE_SMOKE_KIND_VIEW=1: the smoke volume drawn by its kinds - red the dust's share, green the soot's, blue neither (tyre smoke)
-        m.kinds = glm::vec4(G.kinds_idle <= rest_after + 1.0f ? 1.0f : 0.0f, kind_view ? 1.0f : 0.0f, T.flame.glow, 0.0f);      // (z: the flame's glow - smoke_march.frag sv_flame)
+        m.kinds = glm::vec4(G.kinds_idle <= rest_after + 1.0f ? 1.0f : 0.0f, kind_view ? 1.0f : 0.0f, T.flame.glow, 0.0f);      // (z: the flame's glow - fire_radiance.glsl)
         m.dust_col = glm::vec4(glm::dot(in.dust_col, in.dust_col) > 0.0f ? in.dust_col : T.kinds.dust, 0.0f);      // (the ground's own colour: car_smoke.cpp)
         m.soot_col = glm::vec4(T.kinds.soot, 0.0f);
         // (the cars' bodies in the grids - the same boxes the simulation keeps the smoke out of: what interpolation and the
@@ -959,6 +976,7 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         //  never be inside cars")
         for (size_t i = 0; i < std::min(in.boxes.size(), size_t(kMaxBoxes)); ++i) {
             const Box& b = in.boxes[i];
+            m.bonnet_drop[int(i)]=b.bonnet_drop;
             m.cab_c[i] = glm::vec4(b.c, b.inner > 0.0f ? b.inner : b.half.x);
             m.cab_x[i] = glm::vec4(b.x, b.half.x);
             m.cab_z[i] = glm::vec4(b.z, b.half.z);
@@ -1008,6 +1026,17 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
         {   // (the kinds of smoke: how many sources of each, whether the march colours by kind)
             int kc[4] = {};
             for (size_t i = 0; i < n; ++i) ++kc[std::clamp(in.src[i].kind, 0, 3)];
+            if (kc[KFlame] > 0) {
+                for (size_t i = 0; i < n; ++i) {
+                    const Source& s = in.src[i];
+                    if (s.kind != KFlame) continue;
+                    const auto p = s.patch - org;
+                    const auto& boxes = in.boxes;
+                    log::infof("[smoke] vent relative to fine grid (%.2f %.2f %.2f) radius %.2f fuel %.3f, inside primary body %d, bonnet drop %.2f",
+                               p.x, p.y, p.z, s.radius, s.smoke, int(!boxes.empty() && in_body(boxes.front(), s.patch)),
+                               boxes.empty() ? 0.f : boxes.front().bonnet_drop);
+                }
+            }
             log::infof("[smoke] kinds: %d tyre, %d engine, %d dust, %d flame sources (%d solid wheels); coloured by kind %s (%.1f s since dust or engine smoke fed it)", kc[0], kc[1], kc[2], kc[3], nsolid,
                        G.kinds_idle <= rest_after + 1.0f ? "yes" : "no", double(G.kinds_idle));
         }

@@ -52,6 +52,7 @@ void road_items_near(glm::vec3 at, float reach, std::vector<Item>& out);
 bool road_item(uint32_t id, Item& out);
 void road_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, std::vector<PhysicsWorld::StaticBox>& boxes);
 int  road_chunk_of(uint32_t id);
+bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& remake);
 
 // THE RACE TRACK'S (roadside_break.cpp; race_track.cpp hands them over at start-up): a kit piece's meshes in its
 // own frame (x along `ax`, z along `az`, y up from `base`), its kind; the pieces that stand whole are drawn by

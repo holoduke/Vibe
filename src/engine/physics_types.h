@@ -24,6 +24,8 @@ struct PhysVehicleState {
     glm::mat4 body{1.0f};
     glm::mat4 wheel[4];                // world; the wheel mesh's axle is +x
     bool      wheel_contact[4]{};
+    // Zero for rigid or network poses which do not include tyre deflection.
+    float     rolling_scale[4]{};
     float     wheel_spin[4]{}, wheel_slip[4]{}, suspension[4]{};
     glm::vec3 velocity{0.0f}, angular_velocity{0.0f};
     float     steer = 0.0f, rpm = 0.0f;

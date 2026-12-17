@@ -82,12 +82,13 @@ void VulkanEngine::car_crashfx_wheel_spawn(JeepState& J, int w) {
     const glm::vec3 axle = glm::normalize(glm::vec3(B[0])) * (J.wheel_pos[w].x < 0.0f ? -1.0f : 1.0f);
     const crashfx::WheelBody wb = crashfx::wheel_body(J.wheel_radius, J.wheel_width, J.tune.mass);
     // (born clear of its arch, out along the axle: a body born inside the car's outline is thrown hard)
-    const glm::vec3 c = glm::vec3(B * glm::vec4(J.wheel_pos[w], 1.0f)) + axle * (wb.hh + 0.12f) + up * 0.03f;
+    glm::vec3 c = glm::vec3(B * glm::vec4(J.wheel_pos[w], 1.0f)) + axle * (wb.hh + 0.12f) + up * 0.03f;
     const glm::vec3 v = C->wthrow_set[w] ? C->wthrow_v[w] : crashfx::throw_velocity(J.st.velocity, axle, up, C->last_closing);
     // (rolling as it was, and a little wobble about the car's up - it leans and weaves as it runs off)
     const glm::vec3 spin = C->wthrow_set[w] ? C->wthrow_w[w] : crashfx::rolling_spin(J.st.velocity, up, wb.r) + up * (r01() * 3.0f - 1.5f);
-    const glm::quat q = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), axle);
-    const glm::vec3 foot = c - axle * wb.hh;
+    glm::quat q = glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), axle);
+    C->debris_pose[car_damage::kWheelBit+w].take(c,q);
+    const glm::vec3 foot = c - (q*glm::vec3(0,1,0))*wb.hh;
     const uint32_t id = physics_->add_tyre_stack(1, wb.r, wb.hh, foot, q, wb.mass, wb.inertia, wb.restitution, wb.friction, v, spin, true);
     if (id) {
         C->wdebris[w] = id; C->wdebris_t[w] = 0.0f; C->wbody_hh[w] = wb.hh;
@@ -104,6 +105,7 @@ void VulkanEngine::car_crashfx_wheel_spawn(JeepState& J, int w) {
     }
     // the machine that speaks for the car tells how it was thrown (the others' wheel then leaves the same way)
     if (net_ && (J.net_mine || (&J == jeep_ && J.spawned)) && J.net_key) {
+        net_->send_event(net::release_pose(net_->id(),J.net_key,car_damage::kWheelBit+w,c,q));
         net::Event e{};
         e.kind = net::Event::CarFx; e.from = net_->id();
         e.to = crashfx::pack_to(J.net_key, crashfx::kWheelOff, w, 1);
@@ -211,11 +213,25 @@ void VulkanEngine::car_crashfx_event(const net::Event& e) {
     auto* C = cdmg_->car(*J, true);
     if (!C) return;
     car_damage::State& s = C->st;
+    if (u.what==crashfx::kReleasePose) {
+        if (!(C->lost_seen&(1u<<u.index))) C->debris_pose[u.index].receive(e);
+        return;
+    }
     if (u.what == crashfx::kWheelOff) {
         const uint16_t bit = uint16_t(1u << (car_damage::kWheelBit + u.index));
         const glm::vec3 v(e.a[0], e.a[1], e.a[2]), w(e.b[0], e.b[1], e.b[2]);
         if (glm::length(v) < 80.0f && glm::length(w) < 200.0f) { C->wthrow_v[u.index] = v; C->wthrow_w[u.index] = w; C->wthrow_set[u.index] = true; }
         if (!(s.lost & bit)) { s.lost |= bit; s.wheel_hp[u.index] = 0.0f; ++s.gen; ++C->changes; C->placed_dirty = true; }
+    } else if (u.what==crashfx::kPanelOff) {
+        static_assert(car_damage::kPieces==11);
+        const uint16_t bit=uint16_t(1u<<u.index);
+        const glm::vec3 v(e.a[0],e.a[1],e.a[2]), spin(e.b[0],e.b[1],e.b[2]);
+        if ((C->lost_seen&bit) || !(glm::length(v)<180.f && glm::length(spin)<250.f)) return;
+        C->release[u.index]={v,spin,true};
+        if (!(s.lost&bit)) {
+            s.lost|=bit; s.hp[u.index]=0;
+            ++s.gen; ++C->changes; C->placed_dirty=true;
+        }
     } else if (u.what == crashfx::kPane) {
         const int w = u.index;
         if (s.crack[w] == 0) { s.crack_uv[w][0] = uint8_t(std::clamp(e.a[0], 0.0f, 255.0f)); s.crack_uv[w][1] = uint8_t(std::clamp(e.a[1], 0.0f, 255.0f)); s.crack_seed[w] = uint8_t(std::clamp(e.a[2], 0.0f, 255.0f)); }
@@ -227,7 +243,7 @@ void VulkanEngine::car_crashfx_event(const net::Event& e) {
         s.fire = u.value; s.fire_age = std::clamp(e.v, -60.0f, 400.0f); s.fire_total = e.b[0] > 0.5f;
         ++s.gen; ++C->changes;
     }
-    if (fx_log()) log::infof("[crashfx] told: %s %s %d value %u", J->dir.c_str(), u.what == crashfx::kWheelOff ? "wheel off" : u.what == crashfx::kPane ? "pane" : "fire", u.index, unsigned(u.value));
+    if (fx_log()) log::infof("[crashfx] told: %s %s %d value %u", J->dir.c_str(), u.what == crashfx::kWheelOff ? "wheel off" : u.what==crashfx::kPanelOff ? "panel off" : u.what == crashfx::kPane ? "pane" : "fire", u.index, unsigned(u.value));
 }
 
 // ---------------------------------------------------------------------------------------------- once a frame
@@ -380,8 +396,41 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     auto at_body = [&](glm::vec3 l) { return glm::vec3(B * glm::vec4(car_damage::on_crushed(S.cage, l), 1.0f)); };
                     // the bay's flames: out of the bonnet's gaps - its back edge at the windscreen, the grille - and under
                     // the nose; a bay with no bonnet burns open, bigger
-                    // (2026-12-07: when the smoke volume holds them - car_smoke.cpp, flame_vol_frame - the flames are burning gas in the fluid, not sprites)
                     const bool in_vol = C.flame_vol_frame + 3 >= frame_number_;
+                    // A panel gap can be narrower than a fluid cell. Give its
+                    // surface a short, bright jet carried by the local air.
+                    // Only the volume supplies the large plume in this path.
+                    if (in_vol && glm::distance(glm::vec3(B[3]), eye) < 55.0f) {
+                        auto emit_jet = [&](float& acc, float strength, bool window) {
+                            if (strength <= 0.01f) return;
+                            const uint32_t n = gpup::take_rate(acc, (window ? 36.0f : 54.0f) * strength, dt);
+                            if (!n) return;
+                            const float side = r01() < 0.5f ? -1.f : 1.f;
+                            const float z = bonnet_gone ? .19f : (r01() < .65f ? .30f : .10f);
+                            const glm::vec3 lc = window
+                                ? glm::vec3(side*.48f*wid, lo.y+.70f*(hi.y-lo.y), lo.z+(.41f+.23f*r01())*len)
+                                : glm::vec3((r01()-.5f)*.60f*wid, by+.10f, lo.z+z*len);
+                            gpup::Burst jet;
+                            jet.kind = gpup::Flame;
+                            jet.count = n;
+                            jet.pos = at_body(lc);
+                            jet.pos_jit = glm::vec3(.055f);
+                            jet.vel = vel + wup*(1.9f + 1.1f*strength);
+                            if (window) jet.vel += glm::vec3(B[0]) * (side*.72f);
+                            jet.vel_jit = .50f;
+                            jet.size = .14f + .12f*strength;
+                            jet.size_jit = .30f;
+                            jet.life = .28f + .18f*strength;
+                            jet.life_jit = .30f;
+                            jet.color = {1.f, .50f, .17f};
+                            jet.opacity = .20f;
+                            jet.floor_y = floor_y;
+                            gpup::emit(jet);
+                            g_flames += n;
+                        };
+                        emit_jet(C.ff_flame, f.flame, false);
+                        emit_jet(C.ff_ember, f.cabin, true);
+                    }
                     if (f.flame > 0.01f && !in_vol) {
                         if (const uint32_t n = gpup::take_rate(C.ff_flame, (bonnet_gone ? 45.0f : 30.0f) * f.flame, dt)) {
                             const int spot = int(r01() * 3.0f);
@@ -395,7 +444,8 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                             b.vel = vel + wup * (1.2f + 1.4f * f.flame); b.vel_jit = 0.45f;
                             b.size = (bonnet_gone ? 0.24f : 0.16f) * (0.5f + 0.7f * f.flame); b.size_jit = 0.4f;
                             b.life = 0.55f + 0.35f * f.flame; b.life_jit = 0.35f;
-                            b.color = glm::vec3(1.0f, 0.50f, 0.17f); b.opacity = 0.42f;      // (dim: a tongue of flame is drawn as light, and they overlap) b.floor_y = floor_y;
+                            b.color = glm::vec3(1.0f, 0.50f, 0.17f); b.opacity = 0.42f;      // Additive tongues overlap.
+                            b.floor_y = floor_y;
                             gpup::emit(b); g_flames += n;
                         }
                     }
@@ -413,9 +463,9 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     }
                     // embers, and - for a car the smoke volume does not take (the NPC world's) - its black smoke as particles
                     if (const float burn = std::max(f.flame, f.cabin); burn > 0.05f && r01() < dt * 6.0f * burn) {
-                        gpup::Burst k; k.kind = gpup::Spark; k.count = 3 + uint32_t(6.0f * burn);
+                        gpup::Burst k; k.kind = gpup::Spark; k.hot = true; k.count = 1 + uint32_t(2.0f * burn);
                         k.pos = at_body(glm::vec3(0.0f, by + 0.1f, lo.z + 0.25f * len)); k.pos_jit = glm::vec3(0.3f, 0.1f, 0.3f);
-                        k.vel = vel + wup * 3.5f; k.vel_jit = 1.5f; k.size = 0.006f; k.life = 1.4f; k.life_jit = 0.5f;
+                        k.vel = vel + wup * 3.5f; k.vel_jit = 1.5f; k.size = 0.0045f; k.life = 1.15f; k.life_jit = 0.5f;
                         k.color = glm::vec3(1.0f, 0.45f, 0.12f); k.opacity = 0.8f; k.floor_y = floor_y;
                         gpup::emit(k);
                     }
@@ -559,6 +609,19 @@ void VulkanEngine::car_crashfx_tick(float dt) {
             s.color = soft ? glm::vec3(0.42f, 0.36f, 0.29f) : glm::vec3(1.0f, 0.66f, 0.30f); s.opacity = soft ? 0.5f : 1.0f; s.floor_y = g;
             gpup::emit(s);
             if (!soft) g_sparks += uint64_t(n);
+            if (!soft && h.closing>6.f) {
+                // Dark trim tumbles low, brighter metal chips scatter farther.
+                s.kind=gpup::Debris;
+                s.count=uint32_t(std::clamp(n/4,2,12));
+                s.size=.023f; s.life=2.4f; s.vel_jit=2.6f;
+                s.color=glm::vec3(.055f,.061f,.067f);
+                gpup::emit(s);
+                if (h.closing>12.f) {
+                    s.count=1+s.count/2; s.size=.013f; s.vel_jit=4.8f;
+                    s.color=glm::vec3(.49f,.50f,.53f);
+                    gpup::emit(s);
+                }
+            }
         }
     }
     X.fx_hits.clear();

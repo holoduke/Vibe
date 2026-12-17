@@ -1,0 +1,56 @@
+<!doctype html><html lang="nl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vibe · Carrosserietest</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(94%,1220px);background:#101820;color:#d7e3ed;font:16px/1.53 system-ui,sans-serif}
+header,section{border-bottom:1px solid #3c5264;padding:22px 0}main{padding-bottom:60px}
+header{padding-top:48px}h1{font-size:clamp(32px,5vw,57px);letter-spacing:-.04em;line-height:1.04;margin:22px 0}
+h2{font-size:20px;margin:0;text-transform:capitalize}small{color:#77f2d6;font-weight:650;letter-spacing:.07em}
+p{max-width:83ch;color:#bacbdb}div{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+article{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+span,figcaption{font-size:14px;color:#bed0e0;font-variant-numeric:tabular-nums}
+figure{margin:0}canvas{width:100%;display:block;background:#18242e;border-radius:6px}figcaption{padding:7px 0}
+select,button{padding:10px;border:1px solid #465e6e;border-radius:6px;background:#1a2934;color:#ebf3f8;font:inherit;cursor:pointer}
+a{color:#78e7cd}b{color:#ffaf69}strong{color:#7ce6ce}
+@media(max-width:750px){div{grid-template-columns:1fr}}
+</style>
+<header><small>VIBE &nbsp; / &nbsp; VOERTUIGEN &nbsp; / &nbsp; 100 KM/U</small>
+<h1>Waar kreukt de carrosserie?</h1>
+<p>Frontale botsing tegen een vaste wand. Dezelfde camera en schaal tonen de driehoeken van het koetswerk vóór de klap en na 80 simulatiestappen. De beelden tonen de vorm zonder lak, verlichting van het spel, wielen of losvliegende onderdelen.</p>
+<p><b>Oranje</b> toont waar het zichtbare oppervlak meer dan 5 cm in de kijkrichting verschoof of verscheen. <strong>Groen</strong> toont waar de oude omtrek wegviel. Het percentage meet het veranderde beeldoppervlak. De maximale verplaatsing meet de grootste verschuiving van één punt in 3D.</p>
+<article><label>Voertuig &nbsp; <select id="choice"><option value="">Alle modellen</option></select></label>
+<button id="order">Grootste verschil eerst</button><a href="../crashlab.html">Bekijk de botsproeven</a></article></header>
+<main id="gallery"></main>
+<script>
+function display(rows){
+const select=document.getElementById('choice'),order=document.getElementById('order'),root=document.getElementById('gallery');
+let sort=false;
+const fmt=(x,n=1)=>x.toFixed(n).replace('.',',');
+function append(parent,type,s){const e=document.createElement(type);if(s)e.textContent=s;parent.appendChild(e);return e}
+for (const row of rows) append(select,'option',row[0].replaceAll('_',' ')).value=row[0];
+function draw(){
+root.replaceChildren();
+const list=sort?[...rows].sort((a,b)=>b[6]-a[6]):rows;
+for(const row of list){
+ if(select.value && row[0]!==select.value)continue;
+ const panel=append(root,'section'),head=append(panel,'article');
+ append(head,'h2',row[0].replaceAll('_',' '));
+ append(head,'span',fmt(100*row[6])+'% veranderd · maximaal '+fmt(row[1]*100)+' cm · langste rekfactor '+fmt(row[2],2)+'×');
+ const group=append(panel,'div');
+ for(let i=0;i<3;i++){
+  const fig=append(group,'figure'),c=append(fig,'canvas');
+  c.width=360;c.height=180;
+  const g=c.getContext('2d'),im=g.createImageData(360,180);let p=0;
+  for(let value of row[3+i]){
+   let v=value%256, count=Math.floor(value/256);
+   const rgb=i===2 && v>=254?(v===255?[255,165,83]:[86,219,196]):[.85*v,.95*v,v];
+   for(let j=0;j<count;j++){
+    im.data[p++]=rgb[0];im.data[p++]=rgb[1];im.data[p++]=rgb[2];im.data[p++]=v?255:0
+   }
+  }
+  if(p!==im.data.length)throw Error('Onvolledig beeld');
+  g.putImageData(im,0,0);append(fig,'figcaption',['Voor de klap','Na de klap','Verschil boven 5 cm'][i]);
+ }
+}}
+order.onclick=()=>{sort=!sort;order.textContent=sort?'Oorspronkelijke volgorde':'Grootste verschil eerst';draw()};select.onchange=draw;draw();
+}

@@ -438,8 +438,8 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
             const glm::mat4& B = c->st.body;
             if (glm::distance(glm::vec3(B[3]), eye) > car_far) return;
             const glm::vec3 f = -glm::normalize(glm::vec3(B[2])), up = glm::normalize(glm::vec3(B[1]));
-            if (c->lights_on) {
-                const glm::vec3 p = glm::vec3(B * glm::vec4(0.5f * (c->head[0] + c->head[1]), 1.0f)) + f * 0.12f;
+            if (c->lights_on && c->head_power()>0) {
+                const glm::vec3 p = glm::vec3(B * glm::vec4(c->beam_origin(), 1.0f)) + f * 0.12f;
                 if (!(beam_in_slot && glm::distance(p, glm::vec3(d.flash_pos)) < 0.6f)) {
                     // A dipped beam (as scene_ubo.glsl car_beam_pattern, simpler): 40 degrees round
                     // the axis, full within 14, nothing above the axis; the flashlight slot's law
@@ -452,7 +452,7 @@ void VulkanEngine::light_list_gather(const SceneUBO& d, glm::vec3 eye) {
                     // the ground under them - the exposure is set to those, so the face was white whatever the
                     // tone mapping did. A real dipped beam puts some 15 lux on a face 30 m ahead, a street
                     // lamp about as much under it: 16 x 0.28 = 4.5. (The player's car is in the slot, not here.)
-                    L.pos = p; L.reach = 64.0f; L.col = glm::vec3(1.0f, 0.96f, 0.88f) * (16.0f * night);
+                    L.pos = p; L.reach = 64.0f; L.col = glm::vec3(1.0f, 0.96f, 0.88f) * (16.0f * night * c->head_power());
                     L.size = 0.12f; L.dir = glm::normalize(f - up * 0.030f);
                     L.cos_outer = std::cos(glm::radians(40.0f)); L.cos_inner = std::cos(glm::radians(14.0f));
                     L.falloff = -20.0f; L.flags = kVlShadow | kVlDipped;

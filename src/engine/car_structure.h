@@ -1,0 +1,95 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <string_view>
+#include <vector>
+#include <glm/geometric.hpp>
+#include <glm/vec3.hpp>
+
+namespace car_structure {
+// Engineering estimates, not measured crash data. Cabin limits are fractions
+// of shell length. Stops are remaining fractions of floor and pillar span at
+// which the compressed structure starts bearing against the inner frame.
+struct Layout {
+    std::string_view model;
+    float bulkhead, back, floor_stop, pillar_stop, rail_depth;
+    bool aft=false;
+};
+inline constexpr Layout fleet[]={
+    {"sportscar", .27f,.69f,.84f,.67f,.14f,true},
+    {"saloon", .29f,.74f,.79f,.64f,.13f},
+    {"muscle", .34f,.76f,.76f,.59f,.14f},
+    {"hatchback", .26f,.81f,.78f,.63f,.12f},
+    {"roadster", .33f,.71f,.82f,.42f,.14f},
+    {"jeep", .30f,.82f,.82f,.58f,.17f},
+    {"pickup", .27f,.61f,.84f,.64f,.19f},
+    {"suv", .27f,.82f,.82f,.68f,.18f},
+    {"van", .17f,.43f,.78f,.61f,.16f},
+    {"truck", .06f,.31f,.85f,.69f,.24f},
+    {"bus", .06f,.86f,.83f,.62f,.22f,true},
+    {"banger", .27f,.76f,.88f,.76f,.16f},
+    {"police", .29f,.75f,.83f,.69f,.14f},
+    {"estate", .28f,.83f,.79f,.64f,.13f},
+    {"ambulance", .19f,.44f,.81f,.65f,.17f},
+    {"tipper", .07f,.34f,.87f,.70f,.25f},
+    {"towtruck", .09f,.36f,.84f,.66f,.22f},
+    {"roller", .33f,.70f,.88f,.64f,.25f},
+    {"tug", .18f,.61f,.88f,.60f,.22f},
+    {"refueller", .05f,.26f,.86f,.67f,.24f},
+    {"crashtender", .06f,.33f,.87f,.71f,.26f}
+};
+inline constexpr Layout layout(std::string_view name) {
+    name.remove_prefix(name.find_last_of("/\\")+1);
+    for (auto v:fleet) if (v.model==name) return v;
+    return {"",.29f,.74f,.79f,.64f,.13f};
+}
+
+enum class Stop { Floor, Pillar, Cross, Fold };
+struct Link { size_t a,b; float span; Stop kind; };
+// Unilateral constraints. No extra vehicle mass and no tensile springs that
+// could pull a torn shell back together. The original rest shape defines
+// the limits, including on reactivation of a previously damaged car.
+inline std::vector<Link> build(const Layout& body,const std::vector<glm::vec3>& points,size_t n) {
+    std::vector<Link> links;
+    if (n<12 || n%4 || n>points.size()) return links;
+    const size_t last=n/4-1;
+    const auto first=std::min(last-1,size_t(body.bulkhead*last+.5f));
+    const auto rear=std::clamp(size_t(body.back*last+.5f),first+1,last);
+    auto add=[&](size_t a,size_t b,float ratio,Stop kind) {
+        const float span=glm::distance(points[a],points[b]);
+        if (span>.01f) links.push_back({a,b,span*ratio,kind});
+    };
+    for (size_t s=first;s<=rear;++s) {
+        const size_t k=s*4;
+        add(k,k+1,body.floor_stop-.13f,Stop::Cross);
+        for (size_t j:{k,k+1}) {
+            add(j,j+2,body.pillar_stop,Stop::Pillar);
+            if (s<rear) add(j,j+4,body.floor_stop,Stop::Floor);
+        }
+    }
+    // A folded nose or tail can bring separated rail sections together.
+    // Include both upper and lower surfaces at each side of the car.
+    for (size_t s=0;s+2<=last;++s) for (size_t t=s+2;t<=last;++t)
+        for (size_t i=0;i<4;++i) for (size_t j:{i,i^size_t(2)}) {
+            const size_t a=s*4+i,b=t*4+j;
+            const float span=std::min(body.rail_depth,.35f*glm::distance(points[a],points[b]));
+            if (span>.01f) links.push_back({a,b,span,Stop::Fold});
+        }
+    return links;
+}
+// Resist new compression only. Correcting an existing dent as velocity
+// would inject energy each time a crushed car returns to simulation.
+inline float limit(const Link& link,const glm::vec3& before,glm::vec3& a,glm::vec3& b,float ia,float ib,float alpha) {
+    const auto d=b-a;
+    const float d2=glm::dot(d,d);
+    if (d2>=link.span*link.span || d2<1e-12f) return 0;
+    const float length=std::sqrt(d2);
+    const float compression=std::min(link.span,glm::length(before))-length;
+    if (compression<=0) return 0;
+    const float compliance=link.kind==Stop::Fold ? .15f:link.kind==Stop::Pillar ? .8f:.45f;
+    const auto shift=d*(compression/(length*(ia+ib+alpha*compliance)));
+    a-=ia*shift;
+    b+=ib*shift;
+    return compression;
+}
+}

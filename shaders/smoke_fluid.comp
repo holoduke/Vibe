@@ -112,7 +112,7 @@ layout(std140, set = 0, binding = 18) uniform In {
     vec4 dil;               // THE SMOKE'S DILUTION (engine/smoke_volume.h Dilution): x base (1/s), y per m/s of wind, z per unit of turbulence, w spread
     vec4 dil2;              // x half, y fade (1/s), z faint (density), w floor (density a second)
     vec4 swirl;             // THE ROLLS OFF A TYRE (eighth round): x how many (U.roll_*), y how fast the air is pulled to theirs (1/s), z how the air's spin slows with the smoke's dilution (engine/smoke_volume.h roll_slowing), w the FLAME's heat (per flame density a second: FlameTune::heat)
-    vec4 lamp_dir[4];       // xyz the way a lamp shines (unit; 0: all ways), w - ([0].w: the burnt flame's soot share, FlameTune::soot_after)
+    vec4 lamp_dir[4];       // xyz the way a lamp shines (unit; 0: all ways), w: [0] soot yield, [1] active flame source
     vec4 w_puff[16];        // x a source's puff now (eighth round: engine/smoke_volume.h PuffClock, run on the CPU - a roll is shed as each begins), y the time since it began (s), z the SMOKE's puff (next to nothing between bursts: a slug per roll)
     vec4 roll_pos_g[24];    // THE ROLLS (engine/smoke_volume.h Roll): xyz a point on its axis line, w its circulation (m2/s, signed)
     vec4 roll_axis_r[24];   // xyz its axis (unit), w its core radius (m)
@@ -223,7 +223,10 @@ bool in_box(int b, vec3 p) {
     float h = dot(d, by);
     // (as wide as the body from the arches up, between the wheels below: engine/smoke_volume.h in_body)
     float hw = level() == 0 && h < -U.box_vel[b].w + 0.32 ? U.box_c[b].w : U.box_x[b].w;
-    return abs(dot(d, U.box_x[b].xyz)) < hw + grow && abs(dot(d, U.box_z[b].xyz)) < U.box_z[b].w + grow && abs(dot(d, by)) < U.box_vel[b].w + grow;
+    float z=dot(d,U.box_z[b].xyz);
+    float drop=U.box_spin[b].y*smoothstep(0.20,0.43,-z/max(U.box_z[b].w,0.1));
+    float halfY=U.box_vel[b].w+grow;
+    return abs(dot(d,U.box_x[b].xyz))<hw+grow && abs(z)<U.box_z[b].w+grow && h> -halfY && h<halfY-drop;
 }
 // How clear the straight way from a to b is of car body b (1 clear .. 0 through more than 0.3 m of it): a lamp's light
 float seg_box_clear(int bx, vec3 a, vec3 b) {
@@ -303,6 +306,25 @@ float dens_at(vec3 g) {
 vec2 source_at(int s, vec3 p, ivec3 i) {
     vec3 d = p - U.w_patch_smoke[s].xyz;
     float c = pc.grid.x;
+    // The small grid resolves separate, unsteady vents along a burning seam.
+    // The three bell profiles have the same integrated mass as the old single
+    // source. Vary their shares continuously so the pressure solve can form
+    // individual columns. The distant grids retain the low frequency source.
+    if (level() == 0 && src_kind(s) == 3) {
+        float r = max(0.30,U.w_centre_r[s].w);
+        if (dot(d,d) > 16.0*r*r) return vec2(0.0,1.0);
+        vec3 axis = U.w_axle_hw[s].xyz;
+        vec3 lateral = dot(axis.xz,axis.xz) > 0.01 ? normalize(vec3(axis.x,0.0,axis.z)) : vec3(1,0,0);
+        float time = U.par2.w;
+        vec3 l = vec3(dot(d,lateral), d.y, dot(d,cross(lateral,vec3(0,1,0)))) / r;
+        vec3 x = l.x + vec3(1.14,0.0,-1.14);
+        vec3 z = l.z + vec3(0.18,-0.23,0.07);
+        vec3 weights = 1.0 + 0.70*sin(vec3(10.3,14.7,8.5)*time + vec3(2.4,0.0,4.0) + 7.0*r);
+        weights /= dot(weights,vec3(1.0));
+        vec3 lobes = exp(-x*x/0.3025 - z*z/0.4225 - 1.96*l.y*l.y);
+        float k = 0.30/r;
+        return vec2(dot(weights,lobes)*k*k*k/(0.55*0.65),1.0);
+    }
     bool engine = src_kind(s) == 1 || src_kind(s) == 3;     // (an engine's smoke or a fire's flame: a lump as wide as the gap it leaves the bonnet by, no tread)
     if (level() == 0 && !engine) {
         vec3 A = U.w_axle_hw[s].xyz;
@@ -439,6 +461,20 @@ void main() {
             //  mostly light that has been scattered on the way: the straight beam alone made red blotches, cell by cell)
             lamps += U.lamp_col[l].rgb * (att * att / (0.40 + dd)) * (0.5 * exp(-odl * kx * 0.5) + 0.5 * exp(-odl * kx * 0.15));
         }
+        // Short-range scattering of the reaction light. Gather in the existing
+        // half-size light pass. The stronger lower tap lights the underside
+        // of rolling soot as the burning gas moves under it.
+        if (level() == 0 && U.lamp_dir[1].w > 0.5) {
+            vec3 q = g / vec3(kN);
+            vec3 h = vec3(2.5) / vec3(kN);
+            float glow = textureLod(s_t0, q, 0.0).w * 2.0;
+            glow += textureLod(s_t0, q + vec3( h.x, -h.y,  h.z), 0.0).w;
+            glow += textureLod(s_t0, q + vec3(-h.x, -h.y, -h.z), 0.0).w;
+            glow += textureLod(s_t0, q + vec3( h.x,  h.y, -h.z), 0.0).w;
+            glow += textureLod(s_t0, q + vec3(-h.x,  h.y,  h.z), 0.0).w;
+            glow += textureLod(s_t0, q - vec3(0, 2.0*h.y, 0), 0.0).w * 1.5;
+            lamps += vec3(8.5, 1.45, 0.18) * (glow / (glow + 8.0));
+        }
         imageStore(o_light, i, vec4(lamps, od * kx));         // (the optical depth towards the sun: the picture turns it into light)
         imageStore(o_light2, i, vec4(od_sky * kx, 0.0, 0.0, 0.0));
         return;
@@ -461,7 +497,7 @@ void main() {
             float rr = max(0.34, 1.1 * c);
             float d2 = dot(d, d);
             if (d2 > 9.0 * rr * rr) continue;
-            swell += U.par4.x * min(sm, 2.5) * puff(s) * (src_kind(s) == 2 ? 0.25 : 1.0) * exp(-d2 / (rr * rr)) / (5.568 * rr * rr * rr);     // (pi^1.5 rr^3: the lump's volume; dust is not gas - it takes little room)
+            swell += U.par4.x * min(sm, 2.5) * puff(s) * (src_kind(s) == 2 ? 0.25 : src_kind(s) == 3 ? 0.18 : 1.0) * exp(-d2 / (rr * rr)) / (5.568 * rr * rr * rr);     // (pi^1.5 rr^3: the lump's volume; dust is not gas - it takes little room)
         }
         vec3 hg = floor_hg(cp.xz);
         int m = 0;
@@ -597,13 +633,30 @@ void main() {
         float a_was = a.x;
         a.x = dilute(a.x, dt * (1.0 + U.kinds.z * clamp(tk.x / max(a_was, 1e-4), 0.0, 1.0)), e.w);
         tk *= a.x / max(a_was, 1e-6);
-        // THE FLAME BURNS OUT (2026-12-07; engine/smoke_volume.h flame_left / flame_soot): into the soot of the smoke it leaves
-        { float fl = tk.z * exp(-U.kinds.w * dt); tk.y += (tk.z - fl) * U.lamp_dir[0].w; tk.z = fl; }
+        // Fuel-rich cores mix slowly. The dilute front burns faster where air
+        // is entrained. Keep the actual rate in the unused fourth channel so
+        // heat release, soot production and the visible front stay together.
+        float release = 0.0;
+        if (tk.z > 0.0) {
+            float fuel = tk.z;
+            float rich = smoothstep(0.15,0.85,fuel/max(a.x,1e-4));
+            float rate = max(U.kinds.w,0.0) * mix(1.32,0.73,rich);
+            tk.z = fuel * exp(-rate*dt);
+            float consumed = fuel - tk.z;
+            // The transparent products leave the optical density field.
+            // Retaining them as unclassified smoke buries a sustained fire.
+            float soot = consumed * clamp(U.lamp_dir[0].w, 0.0, 1.0);
+            tk.y += soot;
+            a.x = max(a.x - (consumed - soot), 0.0);
+            release = consumed / max(dt,1e-5);
+        }
         for (int s = 0; s < ns; ++s) {
             float sm = U.w_patch_smoke[s].w;
             if (sm <= 0.0) continue;
             vec2 sw = source_at(s, p, i);
-            float add = U.par2.x * sm * sw.x * sw.y * (level() == 0 ? U.w_puff[s].z * (src_kind(s) == 0 ? ribbon(s) : 1.0) : puff(s)) * dt;
+            // The volume of burning vapour is not the optical mass of
+            // an equally large puff of tyre smoke.
+            float add = U.par2.x * (src_kind(s)==3 ? 0.27 : 1.0) * sm * sw.x * sw.y * (level() == 0 ? U.w_puff[s].z * (src_kind(s) == 0 ? ribbon(s) : 1.0) : puff(s)) * dt;
             if (add > 1e-5) {
                 // (new smoke: as if it had come all the way since each pattern's start at the speed it is thrown with -
                 //  so smoke made later lies further along the pattern, and a jet shows the pattern unstretched instead of
@@ -635,7 +688,7 @@ void main() {
         if (U.wind.w < 0.5) { a = vec4(0.0); e = vec4(0.0); tk = vec3(0.0); }
         imageStore(o_d0, i, a);
         imageStore(o_e0, i, e);
-        imageStore(o_t0, i, vec4(tk, 0.0));
+        imageStore(o_t0, i, vec4(tk, a.x > 0.0 ? min(release, 32.0) : 0.0));
     } else if (mode == 4) {
         vec4 v = (pc.cnt.w & 1) != 0 ? texelFetch(s_d1, i, 0) : texelFetch(s_v1, i, 0);
         vec3 p = cell_pos(i);
@@ -682,6 +735,17 @@ void main() {
             vec3 nz = vec3(hash13(vec3(i) + U.par2.w * 61.0), hash13(vec3(i.zxy) + U.par2.w * 47.0), hash13(vec3(i.yzx) + U.par2.w * 53.0)) - 0.5;
             v.xyz += nz * (w * min(sm, 1.5) * U.par3.z * dt);
             v.w = min(v.w + U.w_throw_heat[s].w * w * dt, 3.0);
+            // A buoyant jet entrains air below its rolling head. Keep this
+            // force in the velocity solve, before curl and pressure projection.
+            if (src_kind(s) == 3 && level() == 0) {
+                vec3 r = (p-U.w_patch_smoke[s].xyz)/max(U.w_centre_r[s].w,0.3);
+                float y = clamp(r.y,0.0,2.0);
+                float swirl = sin(6.7*U.par2.w - 2.8*y + dot(r.xz,vec2(1.3,0.7)));
+                vec2 flow = r.xz*(1.9*y - 2.2) + vec2(r.z,-r.x)*swirl;
+                float plume = min(sm*2.0,1.0)*exp(-0.62*dot(r.xz,r.xz)-0.16*r.y*r.y);
+                v.xz += flow * (plume * 4.0 * dt);
+                v.y += (1.0+0.65*swirl)*plume*8.0*dt;
+            }
         }
         // THE ROLLS (eighth round): where a roll shed off a tyre lies, the air is pulled to the roll's own - its turn and its
         // travel - so the smoke goes on turning with it after it has left the tyre, slower as the roll grows (the CPU's model)
@@ -696,7 +760,13 @@ void main() {
         vec4 tk4 = texelFetch(s_t0, i, 0);
         v.y -= U.kinds.y * min(tk4.x, 3.0) * dt;
         // (FLAME HEATS THE AIR - 2026-12-07: the burning gas is what makes a fire's column climb; engine/smoke_volume.h FlameTune::heat)
-        if (tk4.z > 1e-4) v.w = min(v.w + U.swirl.w * min(tk4.z, 2.0) * dt, 3.0);
+        if (tk4.w > 1e-4) {
+            float burning = min(tk4.w / 3.2, 2.0);
+            v.w = min(v.w + U.swirl.w * burning * dt, 3.0);
+            // The ambient lift is calibrated to warm tyre smoke. Combustion
+            // also drives rapid local convection in the reaction zone.
+            v.y += U.swirl.w * burning / (1.0 + burning) * dt;
+        }
         // small eddies where the smoke is thick, more where it is hot
         float thick = clamp(dens * 2.5, 0.0, 1.0);
         if (thick > 0.01) {

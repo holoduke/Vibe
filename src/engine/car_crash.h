@@ -230,33 +230,74 @@ inline glm::vec2 contact(const Box& a, const Box& b) {
     corners(a, b); corners(b, a);
     return cnt > 0 ? sum / float(cnt) : best;
 }
-// WHEN two outlines that move (straight, at `va` and `vb`) meet within `dt`: the share of the step
-// 0..1, or -1 if they do not. Stepped no further than 0.25 m of closing travel at a time (a car is
-// 1.8 m wide: nothing passes through), then narrowed by halving.
-inline float time_of_impact(Box a, glm::vec2 va, Box b, glm::vec2 vb, float dt, float margin = 0.0f) {
-    glm::vec2 n;
-    if (gap(a, b, n) <= margin) return 0.0f;
-    const float travel = glm::length(va - vb) * dt;
-    if (travel < 1e-5f) return -1.0f;
-    const int steps = std::clamp(int(std::ceil(travel / 0.25f)), 1, 64);
-    float t0 = 0.0f;
-    for (int i = 1; i <= steps; ++i) {
-        const float t1 = float(i) / float(steps);
-        Box a1 = a, b1 = b;
-        a1.c += va * (dt * t1); b1.c += vb * (dt * t1);
-        if (gap(a1, b1, n) <= margin) {
-            float lo = t0, hi = t1;
-            for (int k = 0; k < 8; ++k) {
-                const float m = 0.5f * (lo + hi);
-                Box am = a, bm = b;
-                am.c += va * (dt * m); bm.c += vb * (dt * m);
-                if (gap(am, bm, n) <= margin) hi = m; else lo = m;
-            }
-            return hi;
+// Intersect the time intervals during which the two projections overlap.
+// The four face axes suffice for translation at fixed headings, including
+// a corner that enters and leaves between consecutive physics ticks.
+inline float time_of_impact(const Box& a, glm::vec2 va, const Box& b, glm::vec2 vb, float dt, float margin = 0.0f) {
+    const auto offset=b.c-a.c, movement=(vb-va)*dt;
+    float first=0, last=1;
+    for (const auto& axis:{a.ax,a.az,b.ax,b.az}) {
+        const float span=a.hx*std::abs(glm::dot(a.ax,axis))+a.hz*std::abs(glm::dot(a.az,axis))+
+                         b.hx*std::abs(glm::dot(b.ax,axis))+b.hz*std::abs(glm::dot(b.az,axis))+margin;
+        const float start=glm::dot(offset,axis), travel=glm::dot(movement,axis);
+        if (std::abs(travel)<1.e-8f) {
+            if (std::abs(start)>span) return -1;
+            continue;
         }
-        t0 = t1;
+        float enter=(-span-start)/travel, leave=(span-start)/travel;
+        if (enter>leave) std::swap(enter,leave);
+        first=std::max(first,enter);
+        last=std::min(last,leave);
+        if (first>last) return -1;
     }
-    return -1.0f;
+    return first;
+}
+
+// Only the motion along the predicted change in speed is evidence of a hit.
+inline glm::vec2 peer_visual_shift(glm::vec2 offset, glm::vec2 dv, float prediction,
+                                    float post_impact) {
+    const float along=glm::dot(offset,dv), dv2=glm::dot(dv,dv);
+    if (dv2<=1 || along<=0 || glm::dot(offset,offset)>=16 || prediction<=0) return {};
+    // Once the owner has sent the recovery, even an appreciable difference
+    // in speed may come from steering or throttle since the two cars met.
+    const float trust=(1.f-glm::smoothstep(.015f,.085f,post_impact)) *
+                       glm::smoothstep(1.f,16.f,dv2);
+    return dv*(trust*std::min(along/dv2,prediction+.025f));
+}
+
+// After a long frame start at the bumper reached first. Separating a deep
+// overlap on its shortest axis can put the peer on the opposite side.
+inline glm::vec2 peer_contact_shift(const Box& local, const Box& peer, glm::vec2 previous,
+                                    glm::vec2 relative_v, bool reset) {
+    glm::vec2 normal(0);
+    const float depth = -gap(local,peer,normal);
+    const glm::vec2 step = peer.c - previous;
+    const float speed = glm::length(relative_v);
+    const float length = glm::length(step);
+    constexpr float skin = .025f;
+    if (!reset && speed > 1.f && length > .05f && length < .4f + .26f*speed &&
+        glm::dot(step,relative_v) > .7f*length*speed &&
+        (depth > skin || (depth <= 0 && length > 1.f))) {
+        Box start = peer;
+        start.c = previous;
+        glm::vec2 before(0);
+        if (gap(local,start,before) >= 0.f && glm::dot(step,before) < 0.f) {
+            const float entry = time_of_impact(local,glm::vec2(0),start,step,1.f);
+            if (entry >= 0) return step * std::min(0.f,entry - 1.f + skin/length);
+        }
+    }
+    if (depth <= skin) return glm::vec2(0);
+    // A teleported or previously intersecting car has no reliable sweep.
+    // Back up an incoming car along its path, even if it is now centred
+    // far enough in the other car for the shortest exit to be a side door.
+    if (!reset && speed > 1.f && glm::dot(peer.c-local.c,relative_v) < 0.f) {
+        const glm::vec2 travel = relative_v * .25f;
+        Box start = peer;
+        start.c -= travel;
+        const float entry = time_of_impact(local,glm::vec2(0),start,travel,1.f);
+        if (entry > 0) return travel * std::min(0.f, entry - 1.f + skin / (.25f*speed));
+    }
+    return normal * (depth-skin);
 }
 
 }  // namespace vibe::car_crash

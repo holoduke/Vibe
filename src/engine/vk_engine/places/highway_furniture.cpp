@@ -112,8 +112,8 @@ void quad(game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d
 void quad(game::LevelMesh& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n) { quad(m, a, b, c, d, n, n, n, n); }
 // An upright box: `c` on the ground under its middle, half-size hx along ax and hz along az
 // (unit, level), from y0 to y1 above c.
-void post(game::LevelMesh& m, glm::vec3 c, glm::vec3 ax, glm::vec3 az, float hx, float hz, float y0, float y1) {
-    const glm::vec3 X = ax * hx, Z = az * hz, lo(0.0f, y0, 0.0f), hi(0.0f, y1, 0.0f);
+void post(game::LevelMesh& m, glm::vec3 c, glm::vec3 ax, glm::vec3 az, float hx, float hz, float y0, float y1, float bend=0.f) {
+    const glm::vec3 X = ax * hx, Z = az * hz, lo(0.0f, y0, 0.0f), hi=glm::vec3(0.0f, y1, 0.0f)+az*bend;
     quad(m, c - X - Z + lo, c + X - Z + lo, c + X - Z + hi, c - X - Z + hi, -az);
     quad(m, c - X + Z + lo, c + X + Z + lo, c + X + Z + hi, c - X + Z + hi,  az);
     quad(m, c - X - Z + lo, c - X + Z + lo, c - X + Z + hi, c - X - Z + hi, -ax);
@@ -636,12 +636,14 @@ void build_stretch(size_t c, std::vector<game::LevelMesh>& out, const globe::Rin
     for (size_t i = c0; i < c1; ++i) {
         const St& s = st[i];
         // -- the post of the guard rail: a steel channel behind the beam (not across a side road's mouth) --
-        if (!(mouth(i) & 2)) post(steel, s.p + s.sea * (kRail + 0.09f), s.dir, s.sea, 0.045f, 0.06f, -0.25f, 0.72f);
-        // -- the beam, from every second station to the one 8 m on, seen from both sides --
-        if (i % 2 == 0 && i + 2 < st.size() && !(mouth(i) & 2) && !(mouth(i + 1) & 2) && !(mouth(i + 2) & 2)) {
-            const St& e = st[i + 2];
+        if (!(mouth(i) & 2)) post(steel, s.p + s.sea * (kRail + 0.09f), s.dir, s.sea, 0.045f, 0.06f, -0.25f, 0.72f,prop_break::session_read().rail(i));
+        // One span per physical box. Posts on either side of a chunk
+        // boundary read the same displacement.
+        if (i+1<st.size() && !(mouth(i)&2) && !(mouth(i+1)&2)) {
+            const St& e = st[i+1];
+            const float ds=prop_break::session_read().rail(i), de=prop_break::session_read().rail(i+1);
             for (int k = 0; k < 4; ++k) {
-                auto at = [&](const St& q, int j) { return q.p + q.sea * (kRail - prof[j][0]) + up * prof[j][1]; };
+                auto at = [&](const St& q, int j) { return q.p + q.sea * (kRail + (&q==&s ? ds:de) - prof[j][0]) + up * prof[j][1]; };
                 auto nr = [&](const St& q) {                      // the normal of this strip, toward the road
                     const float dy = prof[k + 1][1] - prof[k][1], dx = prof[k + 1][0] - prof[k][0];
                     return glm::normalize(-q.sea * dy - up * dx);
@@ -822,6 +824,41 @@ void road_piece(uint32_t id, bool whole, std::vector<game::LevelMesh>& meshes, s
     }
     default: break;
     }
+}
+
+bool bend_rail(glm::vec3 point,glm::vec3 normal,float joules,std::vector<int>& remake) {
+    if (!g_st_made || joules<3500 || std::abs(normal.y)>.45f) return false;
+    auto& session=prop_break::session();
+    size_t nearest=g_st.size();
+    float best=.52f,along=0;
+    for (size_t i=0;i+1<g_st.size();++i) {
+        const auto& a=g_st[i];
+        if (std::abs(a.p.x-point.x)>14 || std::abs(a.p.z-point.z)>14 ||
+            (g_mouth[i]&2) || (g_mouth[i+1]&2) || glm::dot(normal,a.sea)>-.65f) continue;
+        const auto& b=g_st[i+1];
+        const auto p=a.p+a.sea*(6.35f+session.rail(i));
+        const auto d=b.p+b.sea*(6.35f+session.rail(i+1))-p;
+        if (glm::dot(d,d)>36.f) continue;
+        const float t=std::clamp(glm::dot(point-p,d)/std::max(.01f,glm::dot(d,d)),0.f,1.f);
+        const auto diff=point-(p+t*d);
+        const float gap=glm::length(glm::vec2(diff.x,diff.z));
+        if (diff.y<-.05f || diff.y>1.05f || gap>=best) continue;
+        best=gap; nearest=i; along=t;
+    }
+    if (nearest==g_st.size()) return false;
+    const float stroke=std::min(.85f,std::sqrt((joules-3500.f)/165000.f));
+    bool changed=false;
+    for (int k=-1;k<=2;++k) {
+        if ((k<0 && !nearest) || nearest+k>=g_st.size()) continue;
+        const size_t j=nearest+k;
+        if ((g_mouth[j]&2) || (k!=0 && glm::distance(g_st[j].p,g_st[nearest].p)>10.f)) continue;
+        const float amount=stroke*std::max(0.f,1.f-.70f*std::abs(float(k)-along));
+        if (!session.bend_rail(j,amount)) continue;
+        remake.push_back(int(j/kStretch));
+        if (j && j%kStretch==0) remake.push_back(int(j/kStretch)-1);
+        changed=true;
+    }
+    return changed;
 }
 
 int road_chunk_of(uint32_t id) {
@@ -1174,7 +1211,8 @@ void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsW
         if (std::abs(s.p.x - at.x) > reach || std::abs(s.p.z - at.z) > reach) continue;
         if ((g_mouth[i] & 2) || (g_mouth[i + 1] & 2)) continue;      // (no rail across a side road's mouth)
         const St& e = g_st[i + 1];
-        const glm::vec3 a = s.p + s.sea * 6.35f, b = e.p + e.sea * 6.35f;
+        const glm::vec3 a = s.p + s.sea * (6.35f+prop_break::session().rail(i)),
+                        b = e.p + e.sea * (6.35f+prop_break::session().rail(i+1));
         const glm::vec3 d = b - a;
         const float len = glm::length(glm::vec2(d.x, d.z));
         if (len < 0.5f || len > 6.0f) continue;

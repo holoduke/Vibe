@@ -1009,6 +1009,83 @@ TEST_CASE("smoke kinds: a source's kind and soot survive the packing the fluid r
 }
 
 
+TEST_CASE("only active vents near the fine grid raise the sampling cost", "[smoke]") {
+    using namespace vibe::smokevol;
+    const glm::vec3 origin(100.f, -5.f, -200.f);
+    Source s;
+    s.kind = KFlame;
+    s.patch = origin + .5f * extent();
+    CHECK_FALSE(fine_flame(s, origin));
+    s.smoke = .4f;
+    CHECK(fine_flame(s, origin));
+    s.patch = origin + extent() + glm::vec3(s.radius, 0, 0);
+    CHECK(fine_flame(s, origin));
+    s.patch.x += 12.f;
+    CHECK_FALSE(fine_flame(s, origin));
+    s.patch = origin;
+    s.kind = KEngine;
+    CHECK_FALSE(fine_flame(s, origin));
+}
+
+TEST_CASE("burning gas mixes at its edges, leaving bounded soot and transparent exhaust", "[smoke]") {
+    using namespace vibe::smokevol;
+    const FlameTune k;
+    CHECK(flame_rate(.90f) < flame_rate(.50f));
+    CHECK(flame_rate(.50f) < flame_rate(.10f));
+    CHECK(flame_rate(-1.f) == flame_rate(0.f));
+    CHECK(flame_rate(2.f) == flame_rate(1.f));
+    for (float fuel : {.01f, .5f, 4.f, 8.f}) for (float fraction : {.12f, .5f, .91f}) {
+        for (float dt : {0.f, 1.f/144.f, 1.f/30.f, .2f, 3.f}) {
+            const float left = flame_left(fuel, dt, k, fraction);
+            const float soot = flame_soot(fuel, dt, k, fraction);
+            CHECK(left >= 0.f);
+            CHECK(soot >= 0.f);
+            CHECK(left + soot <= fuel);
+            CHECK(soot == Approx((fuel - left)*k.soot_after));
+            const float half = flame_left(fuel, .5f*dt, k, fraction);
+            CHECK(flame_left(half, .5f*dt, k, fraction) == Approx(left).margin(1.e-6));
+        }
+    }
+    glm::vec3 previous(0.f);
+    for (int i = 1; i <= 100; ++i) {
+        const auto c = flame_colour(float(i) / 100.f);
+        CHECK(glm::all(glm::greaterThanEqual(c, previous)));
+        CHECK(c.r >= c.g);
+        CHECK(c.g >= c.b);
+        previous = c;
+    }
+}
+
+TEST_CASE("a vehicle vents above the bonnet and still excludes smoke inside the cabin when rolled", "[smoke]") {
+    using namespace vibe::smokevol;
+    Box b;
+    b.c = {11.f, 4.f, -8.f};
+    b.half = {1.f, .6f, 2.f};
+    b.bonnet_drop = bonnet_drop(b, .95f);
+    CHECK(b.bonnet_drop == Approx(.60f));
+    for (const auto& side : {glm::vec3(1,0,0), glm::vec3(0,1,0), glm::vec3(-1,0,0)}) {
+        b.x = side;
+        const auto up = glm::cross(b.z, b.x);
+        const auto engine = fire_vent(b, b.c - .24f*up - 1.4f*b.z, false);
+        CHECK_FALSE(in_body(b, engine));
+        CHECK(glm::dot(engine - b.c, up) == Approx(kCell).margin(1.e-5));
+        for (float sign : {-1.f, 1.f}) {
+            const auto glass = fire_vent(b, b.c + sign*.8f*side, true);
+            CHECK_FALSE(in_body(b, glass));
+            CHECK(glm::dot(glass - b.c, side) == Approx(sign*(b.half.x+kCell)));
+        }
+        CHECK_FALSE(in_body(b, b.c + .1f*up - 1.4f*b.z));
+        CHECK(in_body(b, b.c - .1f*up - 1.4f*b.z));
+        CHECK(in_body(b, b.c + .4f*up));
+        CHECK(in_body(b, b.c + .4f*up + 1.4f*b.z));
+        CHECK_FALSE(in_body(b, b.c + .7f*up));
+        CHECK_FALSE(in_body(b, b.c + 1.1f*side));
+    }
+    b.bonnet_drop = bonnet_drop(b, 5.f);
+    CHECK(b.bonnet_drop == 0.f);
+    CHECK(in_body(b, b.c - 1.4f*b.z));
+}
+
 // ---- 2026-12-07: FIRE IN THE SAME FLUID - a fire's flame is burning gas in the smoke grids (engine/smoke_volume.h FlameTune)
 TEST_CASE("flame in the smoke fluid: it burns out within a second into soot, hot and bright when fresh", "[smoke]") {
     using namespace vibe::smokevol;
@@ -1019,7 +1096,7 @@ TEST_CASE("flame in the smoke fluid: it burns out within a second into soot, hot
     CHECK(f < 0.5f); CHECK(f > 0.3f);
     for (int i = 0; i < 45; ++i) { soot += flame_soot(f, 1.0f / 60.0f, k); f = flame_left(f, 1.0f / 60.0f, k); }
     CHECK(f < 0.06f);
-    // what burnt became soot (most of it: a car fire's smoke is black)
+    // The visible share of consumed fuel becomes black soot.
     CHECK(soot == Approx((1.0f - f) * k.soot_after).margin(1e-4));
     // the colour: fresh flame yellow-white and brightest, burning out orange then a dull red, out dark
     const glm::vec3 hot = flame_colour(1.0f, k), mid = flame_colour(0.4f, k), cool = flame_colour(0.1f, k);

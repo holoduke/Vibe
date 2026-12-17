@@ -37,7 +37,12 @@ void main() {
             // (eighth round: the middle 0.4 of the weight - it was 0.76: the march's jitter showed through the upscaler as a fine
             //  hatch all over the smoke; the detail that matters now is the marbling, wider than a pixel)
             float wb = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0) * (i == 0 && j == 0 ? 2.0 : 1.0);
-            float w = wb * edge_w(texelFetch(u_sv_aux, h, 0).z, dp) + (i == 0 && j == 0 ? 1e-3 : 0.0);
+            // The broad kernel suppresses smoke sampling noise. Keep a
+            // luminous filament close to its own sample on full resolution.
+            vec4 meta = texelFetch(u_sv_aux,h,0);
+            bool centre = i==0 && j==0;
+            wb *= mix(1.0,centre ? 2.2 : 0.20,meta.w);
+            float w = wb * edge_w(meta.z, dp) + (centre ? 1e-3 : 0.0);
             sum += texelFetch(u_sv_half, h, 0) * w;
             wsum += w;
         }
@@ -49,7 +54,10 @@ void main() {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 h = clamp(b + o, ivec2(0), hs - 1);
             float wb = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
-            float w = (wb + 1e-3) * edge_w(texelFetch(u_sv_aux, h, 0).z, dp);
+            vec4 meta = texelFetch(u_sv_aux,h,0);
+            // Narrow the hot footprint, retaining the depth veto at silhouettes.
+            wb = mix(wb,wb*wb*1.8,0.38*meta.w);
+            float w = (wb + 1e-3) * edge_w(meta.z, dp);
             sum += texelFetch(u_sv_half, h, 0) * w;
             wsum += w;
         }

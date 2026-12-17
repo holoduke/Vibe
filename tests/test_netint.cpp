@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 #include <vector>
 
 #include "engine/net/block_delta.h"
 #include "engine/net/car_interest.h"
+#include "engine/net/car_clock.h"
 #include "server/bits.h"
 #include "server/replication.h"
 #include "server/views.h"
@@ -1154,4 +1156,667 @@ TEST_CASE("the review's small ones: the cut flag survives a lost packet, a car's
         CHECK_FALSE((net::event_has_place(here) && net::event_is_far(here, 0.0f, 0.0f, 0.0f)));
         CHECK_FALSE((net::event_has_place(none) && net::event_is_far(none, 9000.0f, 0.0f, 0.0f)));      // (it was: far from him, not told)
     }
+}
+
+namespace {
+net::CarState road_sample(float t, float speed, float accel) {
+    net::CarState s;
+    s.flags = uint8_t(0xf0 | net::kCarDriven | (accel < 0 ? net::kCarBrake : 0));
+    s.key = 173;
+    s.p[0] = 1200.f + t * (speed + .5f * accel * t);
+    s.v[0] = speed + accel * t;
+    return s;
+}
+}
+
+TEST_CASE("Driver prediction keeps braking bumpers apart under jitter and dropped updates", "[netint][prediction]") {
+    // At 30 Hz, delay the wire by 50-160 ms, jitter it and lose every fifth packet.
+    // Probe two longitudinal gaps against truth: a 4 cm miss ahead and a 6 cm
+    // overlap behind. Projecting the braking car too far forward gets both wrong.
+    for (int delay : {50,100,160}) {
+        net::CarBuffer b;
+        int packet = 0, count = 0, false_hit = 0, missed = 0, old_false = 0, old_missed = 0;
+        double total = 0, old_total = 0;
+        for (int now = 0; now <= 2400; now += 10) {
+            while (packet*1000./30 + delay + (packet*7)%17 <= now) {
+                const double t = packet*1000./30;
+                if (++packet % 5 == 0) continue;
+                auto state = road_sample(float(t*.001), 30, -10);
+                REQUIRE(b.add(t, net::unpack_car(net::pack_car(state)), now));
+            }
+            const auto o = b.present(now,10);
+            if (now < 500) continue;
+            REQUIRE(o.valid);
+            REQUIRE(b.contact_current(now,0));
+            const auto& last = b.snaps.back();
+            const auto truth = road_sample(float(now*.001), 30, -10);
+            const float dx = o.s.p[0] - truth.p[0];
+            const float old_dx = last.s.p[0] + last.s.v[0]*float((now-last.t)*.001) - truth.p[0];
+            total += std::abs(dx);
+            old_total += std::abs(old_dx);
+            false_hit += dx >= .04f;
+            missed += dx > .06f;
+            old_false += old_dx >= .04f;
+            old_missed += old_dx > .06f;
+            CHECK(std::abs(o.s.v[0] - truth.v[0]) < .35f);
+            ++count;
+        }
+        CAPTURE(delay, count, old_total, total, old_false, old_missed);
+        CHECK(old_false > 0);
+        CHECK(old_missed > 0);
+        CHECK(false_hit == 0);
+        CHECK(missed == 0);
+        CHECK(total < .15*old_total);
+        std::printf("[prediction] %d ms, %d samples: mean braking error %.2f -> %.2f cm, false contacts %d -> %d\n",
+            delay,count,100.*old_total/count,100.*total/count,old_false,false_hit);
+    }
+}
+
+TEST_CASE("Carried motion respects steering, spin, flight, impacts and stops", "[netint][prediction]") {
+    net::CarBuffer b;
+    auto a = road_sample(0,20,0), s = road_sample(.05f,20,0);
+    SECTION("a turn tightens while the driver steers in") {
+        a.steer = .08f; s.steer = .16f;
+        a.w[1] = .2f; s.w[1] = .3f;
+        s.v[0] = 20*std::cos(.0125f); s.v[2] = -20*std::sin(.0125f);
+        REQUIRE(b.add(0,a,120));
+        REQUIRE(b.add(50,s,170));
+        const auto p = b.sample(150).s;
+        CHECK(p.w[1] == Catch::Approx(.5f));
+        CHECK(p.q[1] == Catch::Approx(std::sin(.02f)));
+        CHECK(p.v[2] == Catch::Approx(-20*std::sin(.0525f)).margin(.001));
+        CHECK(p.p[2] < -.05f);
+    }
+    SECTION("a spinning chassis cannot sweep sideways into an adjacent car") {
+        a.w[1] = s.w[1] = 4;
+        s.w[2] = 3;
+        REQUIRE(b.add(0,a,0));
+        REQUIRE(b.add(50,s,50));
+        const auto p = b.sample(200).s;
+        CHECK(p.p[2] == 0);
+        CHECK(p.p[1] == 0);
+        CHECK(p.p[0] == Catch::Approx(1204.f));
+    }
+    SECTION("airborne pitch does not bend the flight path") {
+        a.flags = s.flags = net::kCarDriven;
+        a.v[1] = 3; s.v[1] = 2.5f; s.p[1] = .1375f; s.w[2] = 4;
+        REQUIRE(b.add(0,a,0));
+        REQUIRE(b.add(50,s,50));
+        CHECK(b.sample(150).s.p[1] == Catch::Approx(.3375f));
+    }
+    SECTION("braking cannot put a stopped car into reverse") {
+        REQUIRE(b.add(0,road_sample(0,1,-10),20));
+        REQUIRE(b.add(50,road_sample(.05f,1,-10),70));
+        CHECK(b.sample(235).s.p[0] == Catch::Approx(1200.05f).margin(.0002));
+        CHECK(b.sample(235).s.v[0] == 0);
+    }
+    SECTION("accelerating, applying and releasing the brake") {
+        REQUIRE(b.add(0,road_sample(0,10,6),0));
+        REQUIRE(b.add(50,road_sample(.05f,10,6),50));
+        CHECK(b.sample(200).s.v[0] == Catch::Approx(11.2f));
+        s = road_sample(.1f,10,6);
+        s.flags |= net::kCarBrake;
+        REQUIRE(b.add(100,s,100));
+        CHECK(b.sample(200).s.v[0] == s.v[0]);
+        s.flags &= ~net::kCarBrake; s.p[0] += .52f; s.v[0] -= .5f;
+        REQUIRE(b.add(150,s,150));
+        CHECK(b.sample(250).s.v[0] == s.v[0]);
+    }
+    SECTION("a delayed lane correction cannot leave a contact a metre behind") {
+        REQUIRE(b.add(0,a,0));
+        b.present(0,0);
+        s.p[2] = 1.f;
+        REQUIRE(b.add(50,s,50));
+        const auto o = b.present(50,50);
+        CHECK(std::abs(o.s.p[2]-s.p[2]) <= .061f);
+        CHECK(std::abs(o.s.p[2]-b.smooth.shown_p[2]) < .001f);
+    }
+    SECTION("impulses and resets do not become acceleration") {
+        s.v[0] = -10;
+        REQUIRE(b.add(0,a,0));
+        REQUIRE(b.add(50,s,50));
+        CHECK(b.sample(150).s.v[0] == -10);
+        b.present(150,10);
+        a.flags |= net::kCarTeleport;
+        a.p[0] += 2;
+        REQUIRE(b.add(155,a,155));
+        CHECK(b.present(155,5).s.p[0] == a.p[0]);
+        b.forget_sender();
+        CHECK_FALSE(b.contact_current(160,0));
+        REQUIRE(b.add(170,s,170));
+        CHECK(b.sample(220).s.v[0] == -10);
+    }
+}
+
+TEST_CASE("Only fresh moving drivers can hit a car, even when visual prediction runs longer", "[netint][prediction]") {
+    net::CarBuffer b;
+    REQUIRE(b.add(0,road_sample(0,20,0),0));
+    REQUIRE(b.add(480,road_sample(.48f,20,0),480));
+    CHECK(b.sample(800).s.v[0] > 0);
+    CHECK(b.contact_current(720,.1));
+    CHECK_FALSE(b.contact_current(800,.1));
+    CHECK_FALSE(b.contact_current(540,.3));
+    CHECK_FALSE(b.add(460,road_sample(.46f,20,0),810));
+    CHECK_FALSE(b.contact_current(810,.1));
+    REQUIRE(b.add(820,road_sample(.82f,20,0),840));
+    CHECK(b.contact_current(860,.02));
+    REQUIRE(b.add(900,road_sample(.9f,0,0),900));
+    CHECK(b.contact_current(1900,1));
+}
+
+TEST_CASE("A shared frame hitch cannot advance a remote bumper for unsimulated ticks","[netint][prediction]") {
+    net::CarBuffer b;
+    REQUIRE(b.add(1000,road_sample(0,18,0),1060));
+    const auto start=b.present(1070,10).s;
+    const auto held=b.present(1307,237).s;
+    CHECK(held.p[0]-start.p[0]==Catch::Approx(.90f).margin(.005));
+    CHECK_FALSE(b.contact_current(1120,.237));
+    CHECK(b.present(1317,10).s.p[0]-held.p[0]==Catch::Approx(.18f).margin(.005));
+    REQUIRE(b.add(1318,road_sample(.131f,18,0),1320));
+    b.present(1320,3);
+    CHECK(b.contact_current(1320,.002));
+    // When the peer has continued sending, the same local stall
+    // must not delay a newly arrived pose.
+    net::CarBuffer moving;
+    REQUIRE(moving.add(1000,road_sample(0,18,0),1060));
+    moving.present(1070,10);
+    REQUIRE(moving.add(1260,road_sample(.26f,18,0),1307));
+    CHECK(moving.present(1307,237).s.p[0]==Catch::Approx(1205.526f).margin(.01));
+    CHECK(moving.contact_current(1307,.047));
+}
+
+TEST_CASE("A short packet interval on approach retains the acceleration estimate","[netint][prediction]") {
+    double sum=0,peak=0;
+    int count=0;
+    for (float a:{-8.f,9.f}) for (int seed=0;seed<8;++seed) {
+        Rng rng; rng.s+=unsigned(523*seed);
+        net::CarBuffer buffer;
+        double now=0;
+        int previous=0;
+        for (int tick=0;tick<300;) {
+            const double ms=tick*(1000./120.);
+            if (rng.next()%100>=8) {
+                now=ms+55+(rng.next()%15);
+                const auto state=net::unpack_car(net::pack_car(road_sample(float(ms*.001),30,a)));
+                REQUIRE(buffer.add(ms,state,now));
+                if (tick>5 && tick-previous==1) {
+                    const auto predicted=buffer.sample(now).s;
+                    const float error=std::abs(predicted.p[0]-road_sample(float(now*.001),30,a).p[0]);
+                    sum+=error; peak=std::max(peak,double(error)); ++count;
+                }
+                previous=tick;
+            }
+            tick+=tick%4 ? 3:1;
+        }
+    }
+    REQUIRE(count>800);
+    std::printf("[approach] consecutive physics ticks %d mean %.3f cm peak %.3f cm\n",count,sum*100/count,peak*100);
+    CHECK(sum/count<.005);
+    CHECK(peak<.02);
+}
+
+TEST_CASE("A driver sends early on converging paths and releases a cancelled turn", "[netint][prediction]") {
+    CHECK(net::approaching_driver(0,30,0,-23));
+    CHECK(net::approaching_driver(18,18,-16,-16));
+    CHECK_FALSE(net::approaching_driver(0,30,0,23));
+    CHECK_FALSE(net::approaching_driver(20,30,0,-23));
+    auto a=road_sample(0,20,0),b=road_sample(.05f,20,0);
+    b.v[0]=19.8f;
+    b.flags |= net::kCarBrake;
+    auto m=net::CarMotion::estimate(a,b,.05f);
+    CHECK(m.acceleration < -4.5f);
+    b=road_sample(.05f,20,0);
+    a.steer=.09f; b.steer=-.06f;
+    a.w[1]=.20f; b.w[1]=.05f;
+    b.v[2]=-.12f;
+    m=net::CarMotion::estimate(a,b,.05f);
+    REQUIRE(m.yaw_accel<0);
+    m.advance(b,.18f);
+    CHECK(b.v[2]<-.11f);
+    CHECK(b.v[2]>-.22f);
+}
+
+TEST_CASE("Car clock removes independent frame waits on the two paths", "[netint][prediction]") {
+    net::CarClock clock;
+    constexpr double fallback=3940;
+    // Offset 4000 ms, 60 ms each way. The first reply waits 8 ms,
+    // the second probe waits 16 ms. Neither round trip is clean.
+    REQUIRE(clock.due(1000));
+    REQUIRE(clock.accept(1000,5060,1128,fallback));
+    CHECK(clock.at(1128,fallback)==5124);
+    REQUIRE(clock.due(1400));
+    REQUIRE(clock.accept(1400,5476,1536,fallback));
+    CHECK(clock.at(1536,fallback)==5536);
+    // Preserve fractional send time even with an integer echo token.
+    REQUIRE(clock.due(1800.75));
+    REQUIRE(clock.accept(1800,5860,1919.25,fallback));
+    CHECK(clock.at(1919.25,fallback)==5919.25);
+    // The minimum must age out when the base path changes.
+    for (unsigned i=0;i<net::CarClock::capacity+8;++i) {
+        const unsigned t=3000+1000*i;
+        REQUIRE(clock.due(t));
+        REQUIRE(clock.accept(t,t+4070,t+130,fallback));
+    }
+    CHECK(clock.at(28000,fallback)==32005);
+}
+
+TEST_CASE("Car clocks measure both application queues and reject late echoes", "[netint][prediction]") {
+    net::CarClock clock;
+    // The host runs 4 s ahead. Snapshot time alone misses a 60 ms
+    // outbound queue, so the two drivers disagree by 1.8 m at 30 m/s.
+    constexpr double fallback=3940;
+    CHECK(clock.at(1000,fallback)==4940);
+    REQUIRE(clock.due(1000));
+    CHECK_FALSE(clock.accept(999,5060,1120,fallback));
+    REQUIRE(clock.accept(1000,5060,1120,fallback));
+    CHECK(clock.at(1120,fallback)==5120);
+    CHECK_FALSE(clock.accept(1000,5060,1130,fallback));
+    CHECK_FALSE(clock.due(1300));
+    REQUIRE(clock.due(1400));
+    REQUIRE(clock.accept(1400,5460,1650,fallback)); // stalled receive frame
+    CHECK(clock.at(1650,fallback)==5650);
+    REQUIRE(clock.due(1800));
+    REQUIRE(clock.due(2200));
+    CHECK_FALSE(clock.accept(1800,5860,2210,fallback));
+    CHECK_FALSE(clock.accept(2200,7210,2320,fallback));
+    CHECK(clock.at(2400,fallback)==6400);
+    CHECK(clock.at(7800,fallback)==11740);
+    REQUIRE(clock.due(7900));
+    REQUIRE(clock.accept(7900,11960,8020,fallback));
+    CHECK(clock.at(8020,fallback)==12020);
+}
+
+
+#include "engine/net/crash_sync.h"
+#include "engine/car_reconcile.h"
+
+TEST_CASE("Converging driver queues produce exactly one decision at every adjacent bumper","[authority][netint][pileup]") {
+    // At 500 ms all gaps close together. Delayed arrival order must not
+    // cause a duplicate impulse or mask the striker at the other end.
+    for (int cars:{10,20,30}) for (int lag:{0,55,125,250}) for (int loss:{0,10,20}) {
+        CAPTURE(cars,lag,loss);
+        net::CrashAuthority host;
+        struct Packet { double receive,stamp; int id; net::CarState car; };
+        std::vector<Packet> wire;
+        Rng rng; rng.s+=unsigned(lag+loss*71+cars*37);
+        for (int t=0;t<=1000;t+=25) for (int i=0;i<cars;++i) {
+            if (int(rng.next()%100)<loss) continue;
+            net::CarState s;
+            s.key=uint16_t(101+i); s.car=uint8_t(i); s.flags=net::kCarDriven;
+            s.v[2]=1.5f*(cars-i);
+            s.p[2]=4.f*i+(t-500)*.001f*s.v[2];
+            const int delay=(i%2 ? lag:lag/2)+int(rng.next()%23);
+            wire.push_back({double(t+delay),double(t),i+1,net::unpack_car(net::pack_car(s))});
+        }
+        std::sort(wire.begin(),wire.end(),[](auto& a,auto& b){return a.receive<b.receive;});
+        std::vector<int> hits(cars-1);
+        for (const auto& p:wire) {
+            host.record(p.id,p.stamp,p.car,p.receive);
+            host.geometry(p.car.key,{p.id%5==0 ? 9000.f:1500.f,1,2,0,0,1.5f});
+            host.update(p.receive,[&](const net::CrashDecision& d) {
+                if (d.closing<=0) return;
+                REQUIRE(d.valid());
+                const auto lo=std::min(d.driver[0],d.driver[1]), hi=std::max(d.driver[0],d.driver[1]);
+                REQUIRE(hi==lo+1);
+                REQUIRE(hi<=unsigned(cars));
+                REQUIRE(++hits.at(lo-1)==1);
+                REQUIRE(d.stamp>=490);
+                REQUIRE(d.stamp<=510);
+            });
+        }
+        for (const auto count:hits) REQUIRE(count==1);
+    }
+}
+
+TEST_CASE("Host validates drivers at shared time under jitter, packet loss and near misses","[netint][authority]") {
+    int crashes=0, passes=0;
+    for (int delay=0;delay<=250;delay+=25) for (int loss:{0,5,10,20}) {
+        for (int scene=0;scene<5;++scene) {
+            CAPTURE(delay,loss,scene);
+            net::CrashAuthority host;
+            const bool impact=scene==0 || scene==1;
+            const float dx=scene==1 ? .75f:scene==2 ? 2.08f:0.f;
+            const float dy=scene==3 ? 2.f:0.f;
+            struct Delivery { double when, sent; int driver; net::CarState state; };
+            std::vector<Delivery> packet;
+            Rng rng; rng.s+=unsigned(delay*777+loss*33+scene);
+            for (int t=0;t<=1000;t+=25) for (int i=0;i<2;++i) {
+                if (int(rng.next()%100)<loss) continue;
+                net::CarState s;
+                s.key=uint16_t(30+i); s.car=uint8_t(i); s.flags=net::kCarDriven;
+                s.v[2]=i ? -30.f:40.f;
+                s.p[0]=i ? dx:0; s.p[1]=i ? dy:0;
+                s.p[2]=(i ? 2.f:-2.f)+s.v[2]*(t-500)*.001f;
+                if (scene==4) {
+                    s.v[2]=40;
+                    s.p[2]=40.f*t*.001f+(i ? 4.12f:0);
+                }
+                double latency=std::max(0.,double(i ? delay:delay/3)+int(rng.next()%25)-12.);
+                packet.push_back({t+latency,double(t),i+1,net::unpack_car(net::pack_car(s))});
+            }
+            std::sort(packet.begin(),packet.end(),[](auto& a,auto& b){return a.when<b.when;});
+            int hits=0, clear=0;
+            uint32_t last=0;
+            for (auto& p:packet) {
+                host.record(p.driver,p.sent,p.state,p.when);
+                host.geometry(30,{1500,1,2,0,0,1.5f});
+                host.geometry(31,{9000,1,2,0,0,1.65f});
+                host.update(p.when,[&](const net::CrashDecision& d) {
+                    REQUIRE(d.valid());
+                    REQUIRE(d.sequence>last); last=d.sequence;
+                    if (!d.closing) { ++clear; return; }
+                    ++hits;
+                    REQUIRE(d.stamp>=498);
+                    REQUIRE(d.stamp<=501);
+                    REQUIRE(std::abs(d.closing-70)<.1f);
+                    REQUIRE(d.energy>0);
+                    REQUIRE(d.energy<.5f*(1500*40*40+9000*30*30));
+                    if (scene==1) REQUIRE(std::abs(d.yaw[0])+std::abs(d.yaw[1])>.1f);
+                });
+            }
+            REQUIRE(hits==int(impact));
+            if (scene==2 || scene==4) REQUIRE(clear>0);
+            if (impact) ++crashes; else ++passes;
+        }
+    }
+    REQUIRE(crashes==88);
+    REQUIRE(passes==132);
+}
+
+TEST_CASE("Replaying a disputed hit replaces only its contact increments once","[netint][authority]") {
+    for (bool reject:{false,true}) {
+        CarReconcile history;
+        glm::vec2 speed(15,0),shift(0);
+        float yaw=0;
+        for (int i=0;i<70;++i) {
+            if (i<4) {
+                history.record({-.5f,0},.025f);
+                speed.x-=.5f;
+                yaw+=.025f;
+            }
+            if (i==6) speed.y-=3; // a second car hits the side
+            if (i==10) {
+                REQUIRE_FALSE(history.confirm(1,.17f,{0,0},0,true));
+                REQUIRE(history.confirm(2,reject ? .02f:.1f,{-2.5f,0},.2f,reject));
+                REQUIRE_FALSE(history.confirm(2,.1f,{-5,0},-.5f,false));
+            }
+            auto c=history.step(.01f);
+            REQUIRE(glm::length(c.shift)<=.02001f);
+            REQUIRE(glm::length(c.dv)<=.481f);
+            speed+=c.dv; shift+=c.shift; yaw+=c.yaw;
+        }
+        REQUIRE(speed.y==Catch::Approx(-3));
+        REQUIRE(speed.x==Catch::Approx(reject ? 14.5:12.5).margin(.002));
+        REQUIRE(yaw==Catch::Approx(reject ? 0:.2).margin(.002));
+        REQUIRE(glm::length(shift)<=.201f);
+        REQUIRE_FALSE(history.confirm(5,1.f,{0,0},0,true));
+    }
+}
+
+TEST_CASE("Stale, impossible and disconnected cars cannot authorize a collision","[netint][authority]") {
+    net::CrashAuthority host;
+    for (int i=0;i<3;++i) {
+        net::CarState s;
+        s.flags=net::kCarDriven; s.key=2; s.v[2]=20.f;
+        s.p[2]=float(i-1);
+        host.record(2,50*i,s,50*i);
+        host.geometry(2,{1000,1,2,0,0,2});
+        s.key=3; s.v[2]=0; s.p[2]=i ? 4.f:50.f;
+        host.record(3,50*i,s,50*i);
+        host.geometry(3,{1000,1,2,0,0,2});
+        if (i==1) host.forget(3);
+        host.update(i*50,[](const auto&){FAIL("spurious contact");});
+    }
+    net::CrashDecision d;
+    d.driver[0]=1; d.driver[1]=2; d.sequence=5; d.key[0]=1; d.key[1]=2;
+    REQUIRE(d.valid());
+    d.impulse[0]=1200;
+    REQUIRE_FALSE(d.valid());
+    d.closing=1; d.normal[0]=1;
+    REQUIRE(d.valid());
+    d.driver[1]=1;
+    REQUIRE_FALSE(d.valid());
+}
+
+
+TEST_CASE("A three-driver squeeze confirms both contacts once, irrespective of arrival order","[netint][authority]") {
+    net::CrashAuthority host;
+    int hits[4][4]{};
+    for (int i=0;i<12;++i) {
+        for (int driver:{2,3,1}) {
+            net::CarState s;
+            s.flags=net::kCarDriven; s.key=uint16_t(100+driver);
+            s.p[2]=(driver-2)*std::max(3.92f,4.4f-.2f*i);
+            s.v[2]=i<3 ? (2-driver)*10.f:0.f;
+            const double t=20*i;
+            host.record(driver,t,s,t+55);
+            host.geometry(s.key,{driver==3 ? 12000.f:1500.f,1,2,0,0,1.5f});
+            host.update(t+55,[&](const net::CrashDecision& d) {
+                if (!d.closing) return;
+                REQUIRE(d.driver[0]<=3); REQUIRE(d.driver[1]<=3);
+                ++hits[std::min(d.driver[0],d.driver[1])][std::max(d.driver[0],d.driver[1])];
+                REQUIRE(d.impulse[1]*(float(d.driver[1])-float(d.driver[0]))>0);
+            });
+        }
+    }
+    REQUIRE(hits[1][2]==1);
+    REQUIRE(hits[2][3]==1);
+    REQUIRE(hits[1][3]==0);
+}
+
+TEST_CASE("Timing confidence falls under variable delay and recovers after a clean sequence","[netint][authority]") {
+    net::CarBuffer b;
+    net::CarState s;
+    s.key=1; s.flags=net::kCarDriven;
+    for (int i=0;i<50;++i) {
+        const double t=40.*i;
+        REQUIRE(b.add(t,s,t+(i<12 && i%2 ? 110.:30.)));
+        if (i==11) {
+            REQUIRE(b.confidence(150)<.6f);
+            REQUIRE_FALSE(b.add(t-10,s,t+1000));
+        }
+    }
+    REQUIRE(b.confidence(150)==Catch::Approx(1));
+}
+
+
+#include "engine/net/car_release.h"
+
+TEST_CASE("Detached pieces use the sender's release pose exactly once","[netint][authority]") {
+    const auto q=glm::angleAxis(1.7f,glm::normalize(glm::vec3(3,2,1)));
+    for (int piece=0;piece<16;++piece) {
+        auto e=net::release_pose(42,123,piece,{2,0,1},q);
+        net::ReleasePose pose;
+        const bool valid=piece!=0 && piece!=11;
+        REQUIRE(pose.receive(e)==valid);
+        if (!valid) continue;
+        glm::vec3 p(0);
+        glm::quat rotation(1,0,0,0);
+        pose.take(p,rotation);
+        CHECK(glm::distance(p,glm::vec3(2,0,1))<.001f);
+        CHECK(glm::dot(rotation,q)==Catch::Approx(1));
+        p.x=5;
+        pose.take(p,rotation);
+        CHECK(p.x==5);
+        e.a[1]=100;
+        REQUIRE(pose.receive(e));
+        pose.take(p,rotation);
+        CHECK(p.y==0);
+        e.v=2;
+        REQUIRE_FALSE(pose.receive(e));
+    }
+}
+
+
+TEST_CASE("A stall across first contact is recovered only with real endpoints","[netint][authority]") {
+    for (bool jump:{false,true}) {
+        net::CrashAuthority host;
+        int hits=0;
+        for (int tick:{0,25,350,375,410}) {
+            for (int i=0;i<2;++i) {
+                net::CarState s;
+                s.key=uint16_t(i+1); s.flags=net::kCarDriven;
+                if (i) {
+                    s.p[2]=tick<100 ? -4.85f+.023f*tick:-3.8f+.009f*(tick-350);
+                    s.v[2]=tick<100 ? 23.f:9.f;
+                    if (jump && tick==350) s.flags|=net::kCarTeleport;
+                } else if (tick>=350) {
+                    s.p[2]=.009f*(tick-350); s.v[2]=9.f;
+                }
+                host.record(i+1,tick,s,tick+55);
+                host.geometry(s.key,{1500,1,2,0,0,1.3f});
+            }
+            host.update(tick+55,[&](const auto& d) {
+                if (d.closing>0) { ++hits; REQUIRE(d.closing==Catch::Approx(23)); }
+            });
+            if (tick<100) CHECK(hits==0);
+        }
+        REQUIRE(hits==int(!jump));
+    }
+}
+
+
+TEST_CASE("A post-impact packet retires the temporary visual correction smoothly","[authority][netint]") {
+    const glm::vec2 error{.24f,.45f}, velocity{0,6};
+    const auto predicted=car_crash::peer_visual_shift(error,velocity,.09f,-.04f);
+    CHECK(predicted.x==0);
+    CHECK(predicted.y==Catch::Approx(.45f));
+    const auto partial=car_crash::peer_visual_shift(error,velocity,.09f,.05f);
+    CHECK(partial.y==Catch::Approx(.225f));
+    CHECK(car_crash::peer_visual_shift(error,velocity,.09f,.10f)==glm::vec2(0));
+    CHECK(car_crash::peer_visual_shift(error,-velocity,.09f,0)==glm::vec2(0));
+}
+
+
+TEST_CASE("A rotating body's network origin follows its mass centre at render time","[netint][prediction][authority]") {
+    const glm::vec3 centre(0,.82f,-1.23f), initial(250,40,-180);
+    const glm::vec3 v(10,0,8), spin(.9f,1.3f,-.5f);
+    net::CarBuffer b;
+    b.set_centre(centre.y,centre.z);
+    const auto at=[&](float t) {
+        return glm::angleAxis(glm::length(spin)*t,glm::normalize(spin));
+    };
+    for (int i=0;i<32;++i) {
+        const float t=i*.025f;
+        const auto q=at(t);
+        const auto origin=initial+t*v-q*centre;
+        net::CarState s;
+        s.flags=net::kCarDriven;
+        s.key=17;
+        for (int k=0;k<4;++k) s.q[k]=q[k];
+        for (int k=0;k<3;++k) { s.p[k]=origin[k]; s.v[k]=v[k]; s.w[k]=spin[k]; }
+        const double sent=i*25., render=sent+90.;
+        if (i%5!=4) REQUIRE(b.add(sent,net::unpack_car(net::pack_car(s)),render));
+        const auto o=b.present(render,25);
+        const auto& p=o.s.p;
+        const auto expected=initial+(t+.09f)*v-at(t+.09f)*centre;
+        REQUIRE(glm::distance(glm::vec3(p[0],p[1],p[2]),expected)<.001f);
+    }
+    b.forget_sender();
+    b.set_centre(0,0);
+    net::CarState fresh;
+    fresh.key=19;
+    fresh.flags=net::kCarDriven;
+    REQUIRE(b.add(900,fresh,920));
+    const auto p=b.present(920,10).s;
+    for (float x:p.p) CHECK(x==0);
+}
+
+TEST_CASE("Crash smoothing releases the old three-dimensional trajectory and resets after a jump","[netint][prediction]") {
+    net::CarBuffer b;
+    net::CarState s;
+    s.flags=net::kCarDriven; s.key=1;
+    s.v[2]=30;
+    REQUIRE(b.add(0,s,75));
+    b.present(75,10);
+    s.p[2]=.75f; s.p[1]=.12f; s.v[2]=5; s.v[1]=1;
+    REQUIRE(b.add(25,s,100));
+    auto o=b.present(100,25).s;
+    const auto ideal=b.sample(100).s;
+    CHECK(std::hypot(o.p[2]-ideal.p[2],o.p[1]-ideal.p[1])<.026f);
+    s.flags|=net::kCarTeleport;
+    s.p[2]=100;
+    REQUIRE(b.add(50,s,100));
+    CHECK(b.last_impact_ms<0);
+}
+
+
+TEST_CASE("Only neighbouring driver histories become crash candidates at session capacity","[authority][netint]") {
+    net::CrashAuthority host;
+    constexpr int drivers=net::kMaxPlayers;
+    int hits=0;
+    for (int tick=0;tick<5;++tick) {
+        for (int i=1;i<=drivers;++i) {
+            net::CarState s;
+            s.key=uint16_t(i);
+            s.flags=net::kCarDriven;
+            s.p[0]=float(i*50);
+            if (i==drivers) {
+                s.p[0]-=50;
+                s.p[2]=5.f-.5f*tick;
+                s.v[2]=-20;
+            }
+            host.record(i,tick*25,s,tick*25+50);
+            host.geometry(s.key,{1500,1,2,0,0,1.5f});
+        }
+        host.update(tick*25+50,[&](const net::CrashDecision& d) {
+            if (d.closing==0) return;
+            CHECK(std::min(d.driver[0],d.driver[1])==drivers-1);
+            CHECK(std::max(d.driver[0],d.driver[1])==drivers);
+            ++hits;
+        });
+    }
+    REQUIRE(hits==1);
+    REQUIRE(host.nearby_pairs()==1);
+    host.forget(drivers);
+    REQUIRE(host.nearby_pairs()==0);
+}
+
+
+TEST_CASE("Post-impact separation can move the displayed origin without adding momentum","[authority][netint]") {
+    net::CarBuffer b;
+    net::CarState s;
+    s.key=2; s.flags=net::kCarDriven; s.v[2]=30;
+    REQUIRE(b.add(0,s,75));
+    for (int i=1;i<=12;++i) {
+        s.v[2]=10;
+        s.p[0]=.6f*i*.025f;
+        s.p[2]=i*.25f;
+        REQUIRE(b.add(i*25,s,i*25+75));
+    }
+    const auto p=b.present(375,25);
+    CHECK(p.s.p[0]==Catch::Approx(.225f).margin(.002));
+    CHECK(p.s.v[0]==0);
+    CHECK(p.s.v[2]==10);
+    s.p[0]=20;
+    s.flags|=net::kCarTeleport;
+    REQUIRE(b.add(325,s,400));
+    CHECK(b.present(400,25).s.p[0]==20);
+}
+
+
+TEST_CASE("A close pass must overlap the real height and orientation of the car","[netint][authority]") {
+    const net::CrashGeometry g{1400,1,2,0,0,1.4f};
+    net::CarState a,b,c;
+    b.p[2]=-10; c.p[2]=10;
+    auto sweep=[&]{return net::CrashVolume::sweep(a,a,g,b,c,g);};
+    CHECK(sweep()==Catch::Approx(.30f));
+    b.p[1]=c.p[1]=1.41f;
+    CHECK(sweep()<0);
+    b.p[1]=c.p[1]=0;
+    b.p[0]=c.p[0]=2.01f;
+    CHECK(sweep()<0);
+    // A rolls toward -X. Its roof now reaches farther out on the left,
+    // while on the right a car can pass the exposed floor.
+    a.q[2]=a.q[3]=std::sqrt(.5f);
+    b.p[0]=c.p[0]=1.15f;
+    CHECK(sweep()<0);
+    b.p[0]=c.p[0]=-2.3f;
+    CHECK(sweep()==Catch::Approx(.30f));
+    b.p[0]=c.p[0]=0;
+    b.p[1]=3.f; c.p[1]=0;
+    CHECK(sweep()==Catch::Approx(2.f/3));
+    // The descending car clears the far bumper before reaching roof height.
+    b.p[1]=4;
+    CHECK(sweep()<0);
 }

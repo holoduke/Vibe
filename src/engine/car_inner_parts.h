@@ -39,6 +39,7 @@ struct In {
     glm::vec3 lo{0.0f}, hi{0.0f};          // the piece's bounds, the car's frame (x right, y up, forward -z)
     glm::vec3 wheel[4]{};                  // the wheels' middles (0 / 1 front left / right)
     float     wheel_r = 0.35f, wheel_w = 0.22f;
+    bool      rear_engine = false;
 };
 
 // A quad, wound to face `nrm`.
@@ -69,9 +70,14 @@ inline void cyl_y(Mesh& m, glm::vec3 base, float r, float h, int seg = 10) {
         const glm::vec3 d0(std::cos(a0), 0.0f, std::sin(a0)), d1(std::cos(a1), 0.0f, std::sin(a1));
         const glm::vec3 p0 = base + d0 * r, p1 = base + d1 * r, up(0.0f, h, 0.0f);
         quad(m, p0, p1, p1 + up, p0 + up, glm::normalize(d0 + d1));
-        // (the top: a fan of quads to the middle)
-        const glm::vec3 c = base + up;
-        quad(m, c, p0 + up, p1 + up, c, { 0, 1, 0 });
+        // One triangle per sector. A repeated centre in a quad leaves
+        // a zero-area triangle and makes winding ambiguous.
+        const uint32_t first=uint32_t(m.p.size());
+        for (auto v:{base+up,p1+up,p0+up}) {
+            m.p.push_back(v);
+            m.n.push_back({0,1,0});
+        }
+        m.idx.insert(m.idx.end(),{first,first+1,first+2});
     }
 }
 
@@ -85,6 +91,72 @@ inline void radiator(Mesh& m, float x0, float x1, float y0, float y1, float z0, 
 }
 
 // The parts behind piece `in.piece`. Empty for a piece that has none (the mirrors).
+// A swept hose or spring. Adjacent spans share the same ring coordinates.
+template<class Point>
+inline void tube(Mesh& m,int spans,float radius,Point point) {
+    constexpr int sides=6;
+    glm::vec3 ring[2][sides],right(1,0,0);
+    for (int i=0;i<=spans;++i) {
+        const auto center=point(float(i)/spans);
+        const auto axis=glm::normalize(point(float(std::min(i+1,spans))/spans)-point(float(std::max(i-1,0))/spans));
+        if (std::abs(glm::dot(right,axis))>.99f)
+            right=std::abs(axis.y)<.8f ? glm::vec3(0,1,0):glm::vec3(0,0,1);
+        const auto up=glm::normalize(glm::cross(axis,right));
+        right=glm::cross(up,axis);
+        auto& current=ring[i%2];
+        for (int k=0;k<sides;++k) {
+            const float angle=k*6.2831853f/sides;
+            current[k]=center+radius*(std::cos(angle)*right+std::sin(angle)*up);
+        }
+        if (!i) continue;
+        const auto& prev=ring[(i-1)%2];
+        for (int j=0;j<sides;++j) {
+            const int k=(j+1)%sides;
+            quad(m,prev[j],prev[k],current[k],current[j],glm::normalize(current[j]+current[k]-2.f*center));
+        }
+    }
+}
+
+// Remnants in an empty wheel well. Keep the broken ends inside the old
+// tyre face. All positions are in the body frame for the cage skinning.
+inline Mesh broken_corner(glm::vec3 hub,float radius,float width,bool driven) {
+    Mesh m;
+    const float r=std::min(radius,std::abs(hub.x)*.65f);
+    if (r<.08f || width<=0) return m;
+    const float side=hub.x<0 ? -1.f:1.f;
+    auto at=[&](float inward,float y,float z) {
+        return hub+r*glm::vec3(-side*inward,y,z);
+    };
+    auto rod=[&](glm::vec3 a,glm::vec3 b,float size) {
+        tube(m,1,r*size,[&](float t){ return glm::mix(a,b,t); });
+    };
+    const float edge=std::clamp(.24f*width/r,.14f,.26f);
+    const auto joint=at(edge,-.47f,.12f);
+    for (float end:{-1.f,1.f}) {
+        auto pin=at(1.f,-.14f,.46f*end);
+        auto fold=at(.54f,-.21f,.22f*end);
+        rod(pin,fold,.067f);
+        rod(fold,joint,.055f);
+        rod(pin-glm::vec3(0,0,.08f*r),pin+glm::vec3(0,0,.08f*r),.095f);
+    }
+    cyl_y(m,joint-glm::vec3(0,.05f*r,0),.10f*r,.13f*r);
+    // Shock body and bent piston, stopping short of the detached hub.
+    auto top=at(.66f,.78f,-.20f), bend=at(.61f,.22f,-.20f);
+    rod(top,bend,.085f);
+    rod(bend,at(edge+.10f,-.22f,-.11f),.034f);
+    if (driven) {
+        const auto root=at(1.13f,.06f,0), tip=at(edge,-.21f,.06f);
+        rod(root,tip,.05f);
+        rod(root,glm::mix(root,tip,.23f),.13f);
+        for (int i=0;i<4;++i) {
+            const float t=.23f+.067f*i;
+            rod(glm::mix(root,tip,t),glm::mix(root,tip,t+.048f),.122f-.013f*i);
+        }
+        rod(glm::mix(root,tip,.85f),glm::mix(root,tip,.95f),.08f);
+    }
+    return m;
+}
+
 inline Mesh build(const In& in) {
     namespace cd = car_damage;
     Mesh m;
@@ -92,7 +164,12 @@ inline Mesh build(const In& in) {
     if (d.x <= 0.02f || d.y <= 0.0f || d.z <= 0.02f) return m;
     const float cx = 0.5f * (lo.x + hi.x);
     auto cl = [&](float x, float a, float b) { return std::clamp(x, std::min(a, b), std::max(a, b)); };
-    switch (in.piece) {
+    // The aft power unit is exposed by the rear lid. The front opening
+    // contains the cooling pack and luggage well on that layout.
+    const bool engine=in.piece==(in.rear_engine ? cd::kBoot:cd::kBonnet);
+    const int piece=(in.piece==cd::kBoot || in.piece==cd::kBonnet)
+        ? (engine ? cd::kBonnet:cd::kBoot):in.piece;
+    switch (piece) {
         case cd::kBumperF: case cd::kBumperR: {
             const bool front = in.piece == cd::kBumperF;
             // (the bumper's face is its outer end - the front's at lo.z, the rear's at hi.z -; the beam sits at its inner edge)
@@ -114,10 +191,37 @@ inline Mesh build(const In& in) {
             box(m, { cx - 0.23f * w, top - 0.40f, zf(0.34f) }, { cx + 0.23f * w, top - 0.11f, zf(0.80f) });
             box(m, { cx - 0.15f * w, top - 0.11f, zf(0.38f) }, { cx + 0.15f * w, top - 0.05f, zf(0.76f) });
             box(m, { lo.x + 0.10f * w, top - 0.24f, zf(0.18f) }, { lo.x + 0.27f * w, top - 0.06f, zf(0.42f) });
+            // Cover ribs, oil filler and two coolant hoses running from
+            // the block to the header tank, all below the closed panel.
+            if (w>.42f && L>.36f) {
+                for (int k=0;k<6;++k) {
+                    const float z=zf(.43f+.054f*k);
+                    box(m,{cx-.13f*w,top-.051f,z},{cx+.13f*w,top-.038f,z+.011f});
+                }
+                cyl_y(m,{cx+.09f*w,top-.05f,zf(.40f)},.027f,.032f,12);
+                for (float side:{-1.f,1.f}) {
+                    auto hose=[&](float t) {
+                        return glm::vec3(cx+side*w*(.26f-.12f*t),top-.18f-.04f*side+.067f*std::sin(3.14159265f*t),zf(.08f+.32f*t));
+                    };
+                    tube(m,10,.019f,hose);
+                    for (float end:{.06f,.88f})
+                        tube(m,2,.024f,[&](float t){return hose(end+.06f*t);});
+                }
+                // A battery tray, two posts and leads returning to the loom.
+                auto at=[&](float x,float y,float z){return glm::vec3(cx+x*w,top-y,zf(z));};
+                box(m,at(.18f,.24f,.55f),at(.30f,.09f,.78f));
+                for (float z:{.59f,.74f}) {
+                    cyl_y(m,at(.24f,.09f,z),.012f,.026f,8);
+                    tube(m,8,.007f,[&](float t){
+                        return at(.24f-.11f*t,.07f+.08f*t*t,z+.04f*std::sin(t*3.14159f));
+                    });
+                }
+            }
             // the radiator across the front of the bay
             radiator(m, lo.x + 0.14f * w, hi.x - 0.14f * w, top - 0.38f, top - 0.05f, zf(0.05f), zf(0.09f));
             // the strut towers over the front wheels (where the wheels are, within the bonnet's length)
-            const float tz = cl(0.5f * (in.wheel[0].z + in.wheel[1].z), zf(0.15f), zf(0.85f));
+            const int axle=in.rear_engine ? 2:0;
+            const float tz = cl(0.5f * (in.wheel[axle].z + in.wheel[axle+1].z), zf(0.15f), zf(0.85f));
             for (float sx : { -1.0f, 1.0f }) cyl_y(m, { cx + sx * 0.38f * w, top - 0.36f, tz }, 0.07f, 0.32f);
             // the frame rails, low along the bay
             for (float sx : { -1.0f, 1.0f }) box(m, { cx + sx * 0.30f * w - 0.04f, top - 0.48f, lo.z + 0.03f }, { cx + sx * 0.30f * w + 0.04f, top - 0.38f, hi.z - 0.03f });
@@ -128,7 +232,9 @@ inline Mesh build(const In& in) {
             const float fy = top - 0.34f;            // (the boot's floor)
             box(m, { lo.x + 0.10f, fy - 0.02f, lo.z + 0.08f }, { hi.x - 0.10f, fy, hi.z - 0.08f });
             const float r = std::min({ 0.30f, 0.30f * d.x, 0.40f * d.z });
-            cyl_y(m, { cx, fy, 0.5f * (lo.z + hi.z) }, r, 0.15f, 14);
+            if (in.rear_engine)
+                radiator(m,lo.x+.14f*d.x,hi.x-.14f*d.x,fy,top-.04f,lo.z+.06f*d.z,lo.z+.11f*d.z);
+            else cyl_y(m, { cx, fy, 0.5f * (lo.z + hi.z) }, r, 0.15f, 14);
             break;
         }
         case cd::kWingL: case cd::kWingR: {
@@ -160,7 +266,11 @@ inline Mesh build(const In& in) {
                 const float sz = cl(W.z, lo.z + 0.05f, hi.z - 0.05f);
                 const float ytop = W.y + R - 0.03f;
                 if (d.x >= 0.14f) cyl_y(m, { px, W.y + 0.05f, sz }, 0.022f, std::max(0.0f, ytop - W.y - 0.05f), 8);
-                if (d.x >= 0.14f) cyl_y(m, { px, W.y + 0.25f * R, sz }, 0.055f, std::max(0.0f, 0.45f * R), 10);
+                if (d.x>=.14f && d.z>=.12f && R>.08f)
+                    tube(m,48,.007f,[&](float t) {
+                        const float angle=t*25.132741f;
+                        return glm::vec3(px+.042f*std::cos(angle),W.y+(.25f+.45f*t)*R,sz+.042f*std::sin(angle));
+                    });
             }
             break;
         }

@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "engine/physics_types.h"
+#include "engine/car_skin.h"
+#include "engine/car_structure.h"
 #include <vector>
 
 namespace vibe {
@@ -311,6 +313,8 @@ public:
         // the front axle. (Not the collision boxes' own: a windscreen and a roll bar weigh
         // little, an engine and a frame much.)
         float     com_height = 0.55f, front_weight = 0.52f;
+        car_structure::Layout structure=car_structure::layout("");
+        bool      rear_engine = false;
         float     front_drive = 0.4f;      // share of the engine's torque to the front axle (0: rear-wheel drive)
         std::vector<float> gears;          // forward gear ratios (empty: four, 3.6 .. 1.0)
         glm::vec3 wheel_pos[4];            // wheel centres at rest, in the body's frame
@@ -418,13 +422,26 @@ public:
     void     vehicle_wheel_off(int wheel, bool off = true);       // the cage-driven car: that wheel has come off (no spring, tyre or drive there; 2026-11-28)
     // THE GROUND UNDER EACH WHEEL (jeep.cpp car_surface): a share of the tyre's grip (1 asphalt) and
     // a drag (rolling resistance, as a share of the wheel's weight: sand, mud, snow). Kept until changed.
-    void     vehicle_set_surface(const float grip[4], const float drag[4]);
+    struct WheelFit {
+        float toe=0, camber=0;
+        bool flat=false;
+        float transmission=1; // gearbox and prop shaft, before the axle differential
+        glm::vec3 hub_bend{0};
+        float arm_peak=0;
+    };
+    void     vehicle_set_surface(const float grip[4], const float drag[4], const WheelFit* fit=nullptr);
     // WHAT THE BODY TOUCHED in the steps since the last call (car_damage.cpp): where (world), the way
     // out of the car toward what it touched, the speed the two met at along it and slid along it.
     // `fresh`: a contact that began; else one that went on. `other_car`: the other car's key + 1
     // (vehicle_set_cars), 0 anything else.
     struct VehicleContact { glm::vec3 point{0.0f}, normal{0.0f}; float closing = 0.0f, slide = 0.0f; bool fresh = false; uint32_t other_car = 0; };
-    void     vehicle_take_contacts(std::vector<VehicleContact>& out);
+    struct PeerDamage {
+        std::vector<car_skin::Dent> dents;
+        glm::vec3 local{0}, inward{0}, point{0};
+        float strength=0, slide=0, speed=0;
+    };
+    bool     vehicle_pending_hit() const;
+    void     vehicle_take_contacts(std::vector<VehicleContact>& out, PeerDamage* peer=nullptr);
     void     debug_bodies_near(glm::vec3 p, float r, std::vector<std::string>& out) const;      // (a test's question: every body within r of p, one line each - layer, shape, bounds, what it is to the simulated car)
     void     vehicle_debug_walls(std::vector<std::string>& out);      // (the same: the simulated car's side contacts since the last call, with the body each was on)
     // The cage-driven car only (else nothing / false / 0): its beams' rest lengths and its points' shape (a dent, the car's frame); whether the
@@ -436,6 +453,7 @@ public:
     float    vehicle_cage_yaw_inertia() const;      // the cage-driven car's inertia about its up axis (kg m2; 0: not a cage) - car_crash's blows (2026-12-04)
     double   vehicle_take_cage_ms();
     bool     vehicle_cage_nodes(std::vector<glm::vec3>& out) const;
+    bool     vehicle_hub_bends(glm::vec3 (&bends)[4],float (&arms)[4]) const; // permanent travel, including single-car impacts
     // A burnout (the handbrake and the throttle held together at a standstill): the brake holds
     // the FRONT wheels only and the rear tyres bite less along, so the rear wheels spin up while
     // the car stays put. Off again: the brakes and the tyres are as made.
@@ -447,14 +465,26 @@ public:
     // that is new is made, one that is in the list again is moved there over `dt` (so the
     // vehicle is struck by something that has a speed), one that is no longer in it is removed.
     // The vehicle's wheels do not stand on them. `key`: the same car has the same number.
-    struct CarBody { uint32_t key = 0; glm::mat4 body{1.0f}; const StaticBox* boxes = nullptr; size_t n_boxes = 0; };
+    struct CarBody {
+        uint32_t key = 0;
+        glm::mat4 body{1.0f};
+        const StaticBox* boxes = nullptr;
+        size_t n_boxes = 0;
+        bool allow_pair = true; // revoke local simulation while retaining the collision proxy
+        uint32_t driver = 0;   // remote human, always owned by its sender
+        glm::vec2 peer_offset{0}; // displacement to first contact in the ground plane
+        glm::vec3 velocity{0}, angular{0};
+        bool reset = false;
+    };
     void     vehicle_set_cars(const CarBody* cars, size_t count, float dt);
     bool vehicle_has_pair() const;
     bool vehicle_pair_full() const;
     bool vehicle_partner_motion(uint32_t key, glm::mat4& body, glm::vec2& velocity) const;
-    void vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4]);
+    void vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4], const WheelFit* fit=nullptr);
     bool vehicle_start_pair(uint32_t key, const VehicleDesc& tune, const glm::mat4& body, glm::vec3 velocity,
-                            float yaw_rate, const std::vector<glm::vec3>* damage);
+                            float yaw_rate, const std::vector<glm::vec3>* damage, const std::vector<float>& lengths = {}, uint32_t driver = 0);
+    void vehicle_confirm_crash(uint32_t key, uint32_t driver, uint32_t sequence, float age,
+                               glm::vec2 impulse, float yaw, bool cleared);
     bool vehicle_in_pair(uint32_t key) const;
     // CRASHES ROUND 4 (2026-12-14, the cage-driven car only): the car `key` (given by vehicle_set_cars) is a body of finite
     // mass for `seconds` - the cage pushes it in every substep, equal and opposite, instead of meeting it as a wall (its
@@ -466,6 +496,10 @@ public:
                       struct SoftState {
                           struct Impact { uint32_t other; glm::vec3 point, inward; float strength, slip; };
                           std::vector<Impact> impacts;
+                          std::vector<car_skin::Dent> driver_dents, partner_dents;
+                          // Peak permanent knuckle bends in each vehicle's local frame.
+                          glm::vec3 partner_hub[4]{};
+                          float partner_arms[4]{};
                           VehicleState motion{};
                           std::vector<glm::vec3> nodes;
                           std::vector<float> rest, point_load, beam_load;

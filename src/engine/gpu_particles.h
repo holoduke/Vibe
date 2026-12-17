@@ -78,6 +78,13 @@ uint32_t pack(std::vector<GpuRequest>& out, uint32_t max_particles, uint32_t max
 // A fire that burns on at a point (a wreck, a crater): flames, hot smoke, a few sparks; it dies down
 // over its last third. size 1 = a car-sized fire.
 void add_fire(glm::vec3 pos, float size, float life_s, float floor_y);
+// Claim one nearby patch for this frame's spare smoke grid. The next
+// particle update keeps its embers, skipping duplicate fire and smoke.
+struct FirePatch {
+    glm::vec3 pos{0.0f};
+    float size = 0.0f, floor_y = 0.0f, intensity = 0.0f;
+};
+bool claim_fire(glm::vec3 eye, float range, FirePatch& patch);
 void tick_fires(float dt);
 size_t fire_count();
 

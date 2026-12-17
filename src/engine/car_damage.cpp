@@ -1,6 +1,7 @@
 // CAR DAMAGE: the cage, the skin bound to it, marks, pieces, the wire (car_damage.h).
 #include "engine/car_damage.h"
 #include "engine/car_crashfx.h"
+#include "engine/car_corner.h"
 
 #include <glm/geometric.hpp>
 #include <glm/mat3x3.hpp>
@@ -318,6 +319,38 @@ Bind bind_vertex(const Cage& c, const std::vector<Frame>& rf, glm::vec3 p) {
     return b;
 }
 
+// Preserve separate depressions along a sliding contact, while leaving
+// room for subsequent structural damage and shatter marks on the wire.
+bool skin_marks(State& state,const std::vector<car_skin::Dent>& dents) {
+    bool changed=false;
+    for (const auto& d:dents) {
+        if (d.depth<.002f || glm::dot(d.inward,d.inward)<.5f) continue;
+        Mark* mark=nullptr;
+        for (auto& m:state.marks)
+            if (glm::distance(d.point,m.p)<std::max(.24f,.6f*m.r) && glm::dot(m.dir,d.inward)>.5f) {
+                mark=&m;
+                break;
+            }
+        if (!mark) {
+            if (state.marks.size()>=kMaxMarks/2) continue;
+            mark=&state.marks.emplace_back();
+            mark->p=d.point;
+            mark->dir=glm::normalize(d.inward);
+            mark->seed=uint8_t(state.marks.size()*37);
+            mark->r=.25f;
+        }
+        // Quantise like the network representation. Repeated contacts
+        // at the same pressure must not cause another full mesh upload.
+        const float depth=.002f*std::round(500.f*d.depth);
+        if (depth<=mark->dent) continue;
+        mark->dent=depth;
+        mark->scratch=std::max(mark->scratch,.70f*glm::smoothstep(.004f,.018f,depth));
+        changed=true;
+    }
+    if (changed) ++state.gen;
+    return changed;
+}
+
 bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip) {
     if (impulse <= 3.0f || glm::dot(inward,inward)<1e-6f) return false;
     const float load = std::clamp((impulse-3.0f)/85.0f,0.0f,1.0f);
@@ -401,12 +434,24 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
     // pull the grille through the hood. Interpolate the actual displacement
     // across each four-corner section instead, fading in as the beam yields.
     const auto& c=s.cage;
-    if (squeeze>0.03f && c.valid() && c.stations>=2 && c.pos.size()>=size_t(4*c.stations)) {
+    if (c.valid() && c.stations>=2 && c.pos.size()>=size_t(4*c.stations)) {
         int j=0;
         while (j+2<c.stations && c.rest[4*j+4].z<p.z) ++j;
         const int lo=4*j;
         const float dz=std::max(0.01f,c.rest[lo+4].z-c.rest[lo].z);
         const float t=std::clamp((p.z-c.rest[lo].z)/dz,0.0f,1.0f);
+        // Beam deformation can survive handover without cosmetic contact
+        // marks. Use continuous section weights so neighbouring triangles
+        // cannot choose opposite frames at a collapsed rail.
+        auto bent=[&](int section) {
+            float peak=0;
+            for (int i=section;i<section+4;++i) {
+                const auto d=c.pos[i]-c.rest[i];
+                peak=std::max(peak,glm::dot(d,d));
+            }
+            return std::sqrt(peak);
+        };
+        squeeze=std::max(squeeze,.09f*smooth01(.01f,.075f,glm::mix(bent(lo),bent(lo+4),t)));
         glm::vec3 dx(0),dy(0);
         auto section=[&](int i,float weight) {
             const auto& a=c.rest[i];
@@ -429,7 +474,7 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
         const glm::vec3 normal=glm::cross(dy,dz_axis)*n2.x+glm::cross(dz_axis,dx)*n2.y+glm::cross(dx,dy)*n2.z;
         if (glm::length(normal)>1e-5f) on=glm::mix(on,glm::normalize(normal),blend);
         // A shortened upper rail leaves more sheet than fits between its
-        // ends. A single transverse crease takes a share of that excess.
+        // ends. Buckling follows the difference in shortening of the rails.
         // Weight by height to keep the sill and wheel mounts in place.
         if (c.stations>=5 && (j<2 || j>=c.stations-3)) {
             const bool front=j<2;
@@ -440,17 +485,58 @@ void deform(const State& s, const std::vector<Frame>& rf, const std::vector<Fram
             const float z=sign*(p.z-c.rest[end_i].z)/std::max(span,0.01f);
             if (z>0 && z<1) {
                 const float side=std::clamp(0.5f+p.x/std::max(0.1f,2*c.rest[end_i+3].x),0.0f,1.0f);
-                auto axial=[&](int i) {
-                    return glm::mix(c.pos[i+2].z-c.rest[i+2].z,c.pos[i+3].z-c.rest[i+3].z,side);
+                auto shortened=[&](int k) {
+                    auto delta=[&](int i){return c.pos[i+k].z-c.rest[i+k].z;};
+                    return sign*(delta(end_i)-delta(inner_i));
                 };
-                const float excess=std::clamp(sign*(axial(end_i)-axial(inner_i))-0.04f,0.0f,0.35f);
+                const float left=shortened(2),right=shortened(3);
+                const float excess=std::clamp(glm::mix(left,right,side)-.04f,0.f,.35f);
+                const float skew=std::clamp((right-left)/std::max(.25f,span),-.45f,.45f);
+                const float strain=smooth01(.09f,.30f,excess);
                 const float height=glm::mix(c.rest[lo+2].y,c.rest[lo+6].y,t);
-                const float upper=smooth01(height-0.42f,height-0.08f,p.y);
+                // Spread the bend over the upper panel instead of stretching
+                // the thin vertical lip at a hood's outer corners.
+                const float bottom=glm::mix(c.rest[lo].y,c.rest[lo+4].y,t);
+                const float upper=smooth01(std::max(bottom-.08f,height-.68f),height-.045f,p.y);
                 const float rise=blend*upper*std::min(0.18f,0.24f*std::sqrt(excess*std::max(0.0f,2*span-excess)));
-                const float peak=0.36f+0.12f*side;
+                const float outer=std::abs(2.f*side-1.f);
+                // Equal rail travel produces a symmetric crown. A corner hit
+                // drives the fold farther back on the shortened side.
+                const float peak=.435f-.055f*outer*outer+.38f*skew*(side-.5f);
                 const float ramp=z<peak ? z/peak : (1-z)/(1-peak);
-                op.y+=rise*ramp*ramp;
-                on.z-=on.y*2*rise*ramp*sign/((z<peak ? peak:peak-1)*std::max(span,0.01f));
+                // A second, opposing crease forms behind a fully buckled ridge.
+                const float valley=.69f+.45f*(peak-.435f);
+                const float width=glm::mix(.17f,.11f,strain);
+                const float r=std::max(0.f,1-std::abs(z-valley)/width);
+                const float trough=.32f*rise*smooth01(.10f,.30f,excess);
+                const float ridge=rise*ramp*ramp*glm::mix(1.f,ramp,strain);
+                // A short reverse fold on the loaded lip, pinned to zero
+                // before the bumper and the main crease. Heights in metres.
+                const float lead=.47f*peak;
+                const float lip_width=.4f*peak;
+                const float q=std::max(0.f,1.f-std::abs(z-lead)/lip_width);
+                const float pinch=.14f*rise*strain;
+                op.y+=ridge-trough*r*r-pinch*q*q;
+                // The folded upper rail flares the wing at the crease.
+                // Keep both ends pinned and leave the wheel arch open.
+                const float wing=smooth01(.63f,.99f,outer);
+                const float flare=std::min(.056f,excess*.19f)*wing*blend*
+                    smooth01(bottom,bottom+.28f,p.y);
+                const float lip=std::max(0.f,1.f-std::abs(z-peak)/.24f);
+                const float lateral=(side<.5f?-1.f:1.f)*flare*(lip*lip-.45f*r*r);
+                op.x+=lateral;
+                // Chipping follows the outer radius of the bend. Apply to
+                // both faces at a shared position so the seam stays closed.
+                const float line=std::max(0.f,1.f-std::abs(z-peak)*span/.045f);
+                const float crack=std::max(0.f,1.f-std::abs(z-valley)*span/.024f);
+                const float coat=std::max(.84f*line,.52f*strain*crack);
+                scratch=std::max(scratch,coat*strain*std::max(upper,wing*smooth01(bottom,bottom+.28f,p.y)));
+                const float dr=(z<valley ? 1.f:-1.f)/width;
+                const float slope=rise*ramp*glm::mix(2.f,3.f*ramp,strain)/(z<peak ? peak:peak-1)
+                    -2*trough*r*dr-2*pinch*q*(z<lead ? 1.f:-1.f)/lip_width;
+                const float wing_slope=(side<.5f?-1.f:1.f)*flare*
+                    (2*lip*(z<peak ? 1.f:-1.f)/.24f-.9f*r*dr);
+                on.z-=(on.y*slope+on.x*wing_slope)*sign/std::max(span,.01f);
             }
         }
     }
@@ -590,6 +676,69 @@ void align_from_bend(State& s, const glm::vec3 wheel[4]) {
     }
 }
 
+// The corner can be struck without enough chassis strain to update the
+// beams. Keep the alignment in the same damage state as structural bends,
+// including after a traffic car leaves the high-detail simulation. Inputs
+// are peak bends, so replaying a snapshot cannot break the wheel twice.
+bool hub_damage(State& s,const glm::vec3 bends[4],const glm::vec3 wheels[4],const float* arms) {
+    bool changed=false;
+    for (int w=0;w<4;++w) {
+        const auto b=bends[w];
+        if (s.lost & (1u<<(kWheelBit+w))) continue;
+        if (arms && arms[w]>s.arm_peak[w]) {
+            s.arm_peak[w]=arms[w];
+            changed=true;
+        }
+        if (b==glm::vec3(0)) continue;
+        const float level=std::min(1.f,glm::length(b));
+        auto& current=s.hub_bend[w];
+        if (glm::dot(b,b)<=glm::dot(current,current)) continue;
+        current=b;
+        changed=true;
+        const float side=wheels[w].x<0 ? -1.f:1.f;
+        auto keep=[&](float& value,float target,float limit) {
+            target=std::clamp(target,-limit,limit);
+            if (std::abs(target)>std::abs(value)+.002f) { value=target; changed=true; }
+        };
+        keep(s.align[w].toe,.14f*side*b.z+.065f*b.x,car_deform::kMaxToe);
+        keep(s.align[w].camber,.18f*b.x-.055f*side*b.y,car_deform::kMaxCamber);
+        const float hp=kWheelHp*(1-.88f*level);
+        if (hp<s.wheel_hp[w]-.5f) { s.wheel_hp[w]=hp; changed=true; }
+        if (level>.80f && !(s.flat&(1u<<w))) {
+            s.flat|=uint8_t(1u<<w);
+            changed=true;
+        }
+    }
+    if (changed) ++s.gen;
+    return changed;
+}
+
+glm::vec3 State::wheel_shift(int w,glm::vec3 centre,float radius) const {
+    const auto bend=cage_car::hub_shift(hub_bend[w],radius);
+    if (!cage.valid() || cage.stations<2 || cage.rest.size()<size_t(4*cage.stations)) return bend;
+    const auto rail=cage_car::pickup(cage.rest.data(),cage.stations,centre);
+    auto displacement=[&](int level) {
+        const int a=rail.a+level, b=rail.b+level;
+        return glm::mix(cage.pos[a]-cage.rest[a],cage.pos[b]-cage.rest[b],rail.t);
+    };
+    const auto lower=displacement(0);
+    const float damage=std::max(arm_peak[w],cage_car::pickup_strain(lower-displacement(2),radius));
+    auto shift=cage_car::rail_shift(lower,damage)+bend;
+    shift.y=0; // the pose already carries actual suspension travel
+    return shift;
+}
+
+// Repeated network snapshots and wheel-only changes leave the vertices alone.
+// A panel crossing the tear threshold also changes its mesh.
+bool State::same_body_mesh(const State& other) const {
+    if (cage.pos!=other.cage.pos || marks!=other.marks) return false;
+    for (int p=1;p<kPieces;++p) {
+        const float tear=.35f*piece_hp(p);
+        if ((hp[p]<tear)!=(other.hp[p]<tear)) return false;
+    }
+    return true;
+}
+
 void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
     const Cage& c=s.cage;
     if (!c.valid() || c.stations<2) return;
@@ -627,12 +776,20 @@ void shell_damage(State& s, const glm::vec3 wheel[4], float radius) {
         const float strain=glm::length(shear)/radius;
         const float remaining=std::clamp((0.85f-strain)/0.60f,0.0f,1.0f);
         s.wheel_hp[w]=std::min(s.wheel_hp[w],remaining*kWheelHp);
+        // A wheel forced into the arch can pinch the sidewall before
+        // tearing off the hub. Require inward or trailing motion relative
+        // to the upper mount. Vertical spring travel alone is harmless.
+        const float inward=wheel[w].x<0 ? shear.x:-shear.x;
+        const float trailing=w<2 ? shear.z:-shear.z;
         if (remaining<=0.0f) s.lost|=bit;
+        else if (inward>.52f*radius || trailing>.64f*radius)
+            s.flat|=uint8_t(1u<<w);
     }
 }
 
 // ---- A CAR'S DAMAGE
 void State::reset(const Cage& built) {
+    jammed=0;
     cage = built;
     cage.pos = cage.rest;
     for (Beam& b : cage.beams) b.rest = b.rest0;
@@ -642,6 +799,8 @@ void State::reset(const Cage& built) {
     windows = 0;
     for (int w = 0; w < kWindows; ++w) win_hp[w] = window_hp(w);
     for (float& h : wheel_hp) h = kWheelHp;
+    for (auto& bend:hub_bend) bend=glm::vec3(0);
+    for (auto& arm:arm_peak) arm=0;
     flat = 0; burn = 0.0f; exploded = false;
     for (int w = 0; w < kWindows; ++w) { crack[w] = 0; crack_uv[w][0] = crack_uv[w][1] = 0; crack_seed[w] = 0; }
     fire = 0; fire_age = 0.0f; fire_total = false; tumble = 0.0f;
@@ -809,11 +968,20 @@ uint16_t hit(State& s, const Pieces& pc, glm::vec3 p, glm::vec3 n_in, float clos
     return off;
 }
 
-// ---- THE WIRE: [3 format][car][gen lo, hi][lost lo, hi][windows][hp x 10][points][3 x int8 cm each][marks][11 bytes each]
+// ---- THE WIRE: header, cage points, marks, alignment, glass, fire and optional wheel damage.
+static constexpr size_t kGlassFireTail = 11 + 4 * size_t(kWindows) + 4;
 std::vector<uint8_t> encode(const State& s, uint8_t car) {
     std::vector<uint8_t> o;
-    o.reserve(19 + 3 * s.cage.pos.size() + 11 * s.marks.size());
-    o.push_back(6); o.push_back(car);
+    // Format 6 already describes intact and missing wheels. Low bits add
+    // strength and peak arm strain, high bits add three signed bend values.
+    uint8_t mask = 0;
+    for (int w = 0; w < 4; ++w) {
+        if (s.lost & (1u << (kWheelBit + w))) continue;
+        if (s.wheel_hp[w] < kWheelHp || s.arm_peak[w] > 0) mask |= uint8_t(1u << w);
+        if (s.hub_bend[w] != glm::vec3(0)) mask |= uint8_t(16u << w);
+    }
+    o.reserve(8 + kPieces + 3 * s.cage.pos.size() + 11 * s.marks.size() + kGlassFireTail + (mask ? 33 : 0));
+    o.push_back(mask ? 7 : 6); o.push_back(car);
     o.push_back(uint8_t(s.gen & 0xFF)); o.push_back(uint8_t(s.gen >> 8));
     o.push_back(uint8_t(s.lost & 0xFF)); o.push_back(uint8_t(s.lost >> 8));
     o.push_back(s.windows);
@@ -828,7 +996,8 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         o.push_back(uint8_t(q8(m.p.x / 0.025f))); o.push_back(uint8_t(q8(m.p.y / 0.025f))); o.push_back(uint8_t(q8(m.p.z / 0.025f)));
         o.push_back(uint8_t(q8(m.dir.x * 127.0f))); o.push_back(uint8_t(q8(m.dir.y * 127.0f))); o.push_back(uint8_t(q8(m.dir.z * 127.0f)));
         o.push_back(u8(m.r * 100.0f)); o.push_back(u8(m.scratch * 255.0f)); o.push_back(u8(m.dent * 500.0f));      // (format 5: 2 mm steps - to 0.51 m)
-        o.push_back(m.seed); o.push_back(0);      // (the folds' seed; one spare)
+        // Older receivers ignore the spare byte after the seed.
+        o.push_back(m.seed); o.push_back(u8(m.shortening * 1000.f));
     }
     // (format 4: the shots' - the flat tyres, the burn, blown up)
     o.push_back(s.flat); o.push_back(u8(s.burn * 255.0f)); o.push_back(s.exploded ? 1 : 0);
@@ -841,14 +1010,27 @@ std::vector<uint8_t> encode(const State& s, uint8_t car) {
         const int q = std::clamp(int(std::lround((s.fire_age + 60.0f) * 4.0f)), 0, 65535);
         o.push_back(s.fire); o.push_back(uint8_t(q & 0xFF)); o.push_back(uint8_t(q >> 8)); o.push_back(s.fire_total ? 1 : 0);
     }
+    if (mask) {
+        o.push_back(mask);
+        for (int w = 0; w < 4; ++w) {
+            if (mask & (1u << w)) {
+                o.push_back(u8(s.wheel_hp[w] * (255.f / kWheelHp)));
+                o.push_back(u8(s.arm_peak[w] * 255.f));
+            }
+            if (mask & (16u << w)) for (int k = 0; k < 3; ++k) {
+                const auto q = uint16_t(std::lround(s.hub_bend[w][k] * 32767.f));
+                o.push_back(uint8_t(q)); o.push_back(uint8_t(q >> 8));
+            }
+        }
+    }
     return o;
 }
 
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
-    if (!d || n < 7 + size_t(kPieces) || (d[0] < 2 || d[0] > 6)) return false;      // (format 2: eleven pieces, two bytes of them lost; 3: and the windows, the wheels in `lost`; 4: and the shots')
-    const size_t tail = d[0] >= 6 ? 11 + 4 * size_t(kWindows) + 4 : d[0] >= 5 ? 11 : d[0] >= 4 ? 3 : 0;
+    if (!d || n < 7 + size_t(kPieces) || (d[0] < 2 || d[0] > 7)) return false;      // (format 2: eleven pieces, two bytes of them lost; 3: and the windows, the wheels in `lost`; 4: and the shots')
+    const size_t tail = d[0] >= 6 ? kGlassFireTail : d[0] >= 5 ? 11 : d[0] >= 4 ? 3 : 0;
     size_t at = 1;
-    car = d[at++];
+    const uint8_t id = d[at++];
     const uint16_t gen = uint16_t(d[at] | (d[at + 1] << 8)); at += 2;
     const uint16_t lost = uint16_t(d[at] | (d[at + 1] << 8)); at += 2;
     const uint8_t windows = d[0] >= 3 ? d[at++] : 0;
@@ -860,7 +1042,36 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     for (size_t i = 0; i < np; ++i, at += 3)
         pos[i] = s.cage.rest[i] + glm::vec3(float(int8_t(d[at])), float(int8_t(d[at + 1])), float(int8_t(d[at + 2]))) * 0.01f;
     const size_t nm = d[at++];
-    if (nm > size_t(kMaxMarks) || n != at + 11 * nm + tail) return false;
+    size_t end = at + 11 * nm + tail;
+    if (nm > size_t(kMaxMarks) || n < end) return false;
+    // Validate the entire extension before changing any part of the old car.
+    glm::vec3 bends[4]{};
+    float strength[4]{}, arms[4]{};
+    if (d[0] == 7 && (end == n || !d[end])) return false;
+    const uint8_t mask = d[0] == 7 ? d[end++] : 0;
+    for (int w = 0; w < 4; ++w) {
+        if (lost & (1u << (kWheelBit + w))) {
+            if (mask & (17u << w)) return false;
+            continue;
+        }
+        strength[w] = kWheelHp;
+        if (mask & (1u << w)) {
+            if (n - end < 2) return false;
+            strength[w] = std::max(.01f, float(d[end++]) * (kWheelHp / 255.f));
+            arms[w] = float(d[end++]) / 255.f;
+        }
+        if (mask & (16u << w)) {
+            if (n - end < 6) return false;
+            for (int k = 0; k < 3; ++k, end += 2)
+                bends[w][k] = float(int16_t(d[end] | (d[end + 1] << 8))) / 32767.f;
+            const float length = glm::length(bends[w]);
+            // Rounding three components adds at most sqrt(3)/2 quantisation steps.
+            if (length > 1.f + .87f / 32767.f) return false;
+            if (length > 1.f) bends[w] /= length;
+        }
+    }
+    if (end != n) return false;
+    car = id;
     s.marks.clear();
     for (size_t i = 0; i < nm; ++i, at += 11) {
         Mark m;
@@ -869,6 +1080,7 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
         m.dir = glm::length(dir) > 1.0f ? glm::normalize(dir) : glm::vec3(0.0f, 0.0f, 1.0f);
         m.r = std::max(0.02f, float(d[at + 6]) * 0.01f); m.scratch = float(d[at + 7]) / 255.0f; m.dent = float(d[at + 8]) * (d[0] >= 5 ? 0.002f : 0.001f);
         m.seed = d[0] >= 5 ? d[at + 9] : 0;
+        m.shortening = d[0] >= 6 ? .001f * std::min(140,int(d[at+10])) : 0.f;
         s.marks.push_back(m);
     }
     if (tail) { s.flat = d[at]; s.burn = float(d[at + 1]) / 255.0f; s.exploded = d[at + 2] != 0; }
@@ -889,12 +1101,16 @@ bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s) {
     //  it bends on from here)
     for (Beam& b : s.cage.beams) b.rest = std::clamp(glm::distance(pos[b.a], pos[b.b]), 0.5f * b.rest0, 1.5f * b.rest0);
     s.lost = lost;
+    for (int w = 0; w < 4; ++w) {
+        s.hub_bend[w] = bends[w];
+        s.wheel_hp[w] = strength[w];
+        s.arm_peak[w] = arms[w];
+    }
     s.hp[0] = piece_hp(0);
     s.windows = windows;
     for (int w = 0; w < kWindows; ++w) s.win_hp[w] = (windows & (1u << w)) ? 0.0f : crashfx::hp_of_crack(w, crack[w]);
     for (int w = 0; w < kWindows; ++w) { s.crack[w] = crack[w]; s.crack_uv[w][0] = cuv[w][0]; s.crack_uv[w][1] = cuv[w][1]; s.crack_seed[w] = cseed[w]; }
     if (d[0] >= 6) { s.fire = fire; s.fire_age = fire_age; s.fire_total = fire_total; }
-    for (int w = 0; w < 4; ++w) s.wheel_hp[w] = (lost & (1u << (kWheelBit + w))) ? 0.0f : kWheelHp;
     for (int k = 1; k < kPieces; ++k) s.hp[k] = (lost & (1u << k)) ? 0.0f : std::max(hp[k], 0.01f);
     s.gen = gen;
     return true;
@@ -966,6 +1182,71 @@ uint16_t overload(State& s, const Pieces& pc, const std::vector<glm::vec3>& poin
                 s.hp[k] -= hp_per_m * counted * w;
                 changed = true;
                 if (s.hp[k] <= 0.0f) { s.hp[k] = 0.0f; s.lost |= uint16_t(1u << k); off |= uint16_t(1u << k); }
+            }
+        }
+        // Interpolate local mount travel from the four rails. Compare spans
+        // so that rigid motion alone cannot unlatch a door or crack a pane.
+        const auto& c=s.cage;
+        auto moved=[&](glm::vec3 p) {
+            int i=0;
+            while (i+8<c.stations*4 && c.rest[i+4].z<p.z) i+=4;
+            auto frac=[](float x,float a,float b) { return std::clamp((x-a)/std::max(.01f,b-a),0.f,1.f); };
+            auto section=[&](int j) {
+                auto row=[&](int k) {
+                    const float t=frac(p.x,c.rest[k].x,c.rest[k+1].x);
+                    return glm::mix(c.pos[k]-c.rest[k],c.pos[k+1]-c.rest[k+1],t);
+                };
+                return glm::mix(row(j),row(j+2),frac(p.y,c.rest[j].y,c.rest[j+2].y));
+            };
+            return p+glm::mix(section(i),section(i+4),frac(p.z,c.rest[i].z,c.rest[i+4].z));
+        };
+        auto stretch=[&](glm::vec3 a,glm::vec3 b) {
+            return glm::distance(moved(a),moved(b))-glm::distance(a,b);
+        };
+        if (c.valid() && c.stations>=2 && c.pos.size()>=size_t(4*c.stations)) {
+            for (int k : {kDoorL,kDoorR,kBonnet,kBoot,kBumperF,kBumperR}) {
+                glm::vec3 a[4];
+                if ((s.lost&(1u<<k)) || anchors(pc,k,a)!=3) continue;
+                const bool bumper=k==kBumperF || k==kBumperR;
+                const float tear=stretch(a[0],a[bumper?2:1]);
+                const float pull=std::max(stretch(a[0],a[2]),stretch(a[1],a[2]));
+                if ((k==kDoorL || k==kDoorR) && pull<-.11f && !s.loose(k)) {
+                    const uint8_t bit=uint8_t(1u<<(k-kDoorL));
+                    if (!(s.jammed&bit)) { s.jammed|=bit; changed=true; }
+                }
+                if (tear>.24f) {
+                    s.hp[k]=0;
+                    off|=uint16_t(1u<<k);
+                    s.lost|=off;
+                    changed=true;
+                } else if (bumper && std::abs(stretch(a[0],a[1])-stretch(a[1],a[2]))>.17f &&
+                           s.hp[k]>.23f*piece_hp(k)) {
+                    s.hp[k]=.23f*piece_hp(k); // one end hangs from the surviving bracket
+                    changed=true;
+                } else if (pull>.105f && !s.loose(k)) {
+                    s.hp[k]=.4f*piece_hp(k);
+                    changed=true;
+                }
+            }
+            for (int w=0;w<kWindows;++w) {
+                if (!pc.whas[w] || (s.windows&(1u<<w))) continue;
+                const auto p=pc.wc[w], h=pc.wh[w];
+                const glm::vec3 across=w>=kWinDoorL ? glm::vec3(0,0,h.z):glm::vec3(h.x,0,0);
+                const glm::vec3 up(0,h.y,w==kWinFront?h.z:w==kWinRear?-h.z:0);
+                const float left=std::abs(stretch(p-across-up,p+across+up));
+                const float right=std::abs(stretch(p+across-up,p-across+up));
+                const float strain=std::max(left,right);
+                const float hp=window_hp(w)*(1-smooth01(.045f,w==kWinFront?.26f:.15f,strain));
+                if (hp>=s.win_hp[w]) continue;
+                if (!s.crack[w]) {
+                    s.crack_uv[w][0]=left>right?24:231;
+                    s.crack_uv[w][1]=24;
+                    s.crack_seed[w]=uint8_t(crashfx::hash(s.gen+w*977u));
+                }
+                s.win_hp[w]=hp;
+                s.crack[w]=std::max(s.crack[w],crashfx::crack_level(w,hp));
+                if (hp<=0) s.windows|=uint8_t(1u<<w);
+                changed=true;
             }
         }
         if (changed) ++s.gen;

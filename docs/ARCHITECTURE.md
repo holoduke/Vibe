@@ -25,6 +25,14 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
   and flora uses the same exposure and moisture weights on the CPU and GPU.
 
 - [Code map](systems/code-map.md)
+- 2026-12-17 · [Isolated predictions, pileups and bodywork](vehicle_crash_review.md#isolated-predictions-pileups-and-bodywork) covers temporary no-contact simulation, driver queues, hinge wear, chassis cost and the fleet comparison.
+- 2026-12-17 · [Position and rotation during a crash](vehicle_crash_review.md#position-and-rotation-during-a-crash) describes fixed-tick motion, rotation around the mass centre and packet gaps. The host checks three-dimensional bounds for nearby driver pairs independently of the eight-body solver budget.
+- 2026-12-17 · [Multiplayer crash decisions](vehicle_crash_review.md#multiplayer-crash-decisions) covers shared-time sweeps, temporary soft bodies, movement corrections and the launch of detached parts.
+- 2026-12-17 · [Predicting other drivers](vehicle_crash_review.md#predicting-other-drivers) covers braking, steering, late packets and how each driver resolves a collision.
+- 2026-12-17 · [Repeat impacts and multiplayer wheel damage](vehicle_crash_review.md#repeat-impacts-and-multiplayer-wheel-damage) covers bent wheel mounts, kerb strikes and remote wheel placement.
+- 2026-12-17 · [Direct strikes on wheels](vehicle_crash_review.md#direct-strikes-on-wheels) covers suspension damage from wheel impacts and its transfer back to traffic.
+- 2026-12-17 · [Exposed tyres and changing pileups](vehicle_crash_review.md#exposed-tyres-and-changing-pileups) covers wheel impacts, contact continuity and deformation against a wall.
+- 2026-12-17 · [Vehicle and ground fires](systems/vehicles.md#vehicle-and-ground-fires) use the smoke grids for fuel, heat, rising soot and light.
 - [Build and release](systems/build-and-release.md)
 - [Loading and streaming](systems/loading-and-streaming.md)
 - [Performance](systems/performance.md)
@@ -35,7 +43,11 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 - [Places](systems/places.md)
 - [Roads](systems/roads.md)
 - [Vehicles](systems/vehicles.md) including [live powertrain audio](systems/vehicles.md#live-powertrain-audio-2026-12-16)
-- [Crashes](systems/crashes.md)
+- [Crashes](systems/crashes.md) and [vehicle crash tests](vehicle_crash_review.md)
+  - 2026-12-16 · [Shuttle collisions, glancing impacts and rollover recovery](vehicle_crash_review.md#shuttle-collisions-and-crash-motion-16-december)
+  - 2026-12-16 · [Active vehicle CPU timings and sheet vibration](vehicle_crash_review.md#vehicle-physics-cost-16-december)
+  - 2026-12-16 · [Local bodywork contact and permanent dents](vehicle_crash_review.md#local-sheet-contact-16-december)
+  - 2026-12-16 · [Ordered fleet replays, heavy front guards, sheet deformation and tyre condition](vehicle_crash_review.md#ordered-fleet-tests-16-december)
 - [Racing and flight](systems/racing-and-flight.md)
 - [Traffic and navigation](systems/traffic-and-navigation.md)
 - [Characters](systems/characters.md)

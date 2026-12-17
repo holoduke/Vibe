@@ -25,6 +25,7 @@
 // shots 8 frames apart at what: 0 its front left tyre, 1 its engine bay, 2 its fuel tank; ,0 at the end: the
 // player does not turn - the shot goes off to the side of the view, for a picture of the beam).
 #include "engine/vk_engine/internal.h"
+#include "engine/rolling_tyre.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
@@ -198,8 +199,14 @@ void VulkanEngine::car_damage_reset(JeepState& J) {
         }
     const uint16_t g = C.st.gen;
     C.st.reset(C.model->cage);
+    for (auto& s:C.flap) s={};
+    for (auto& mount:C.mounted) mount={};
+    C.flap_have=false;
+    C.flap_acc=glm::vec3(0);
+    J.broken_heads=0; C.lens_gen=~0u; C.drip_in=0;
     C.st.gen = uint16_t(g + 1);
     C.lost_seen = 0; C.windows_seen = 0; C.exploded_seen = false; C.blackened = false; C.blasted = 0;
+    C.running_gear = {}; C.exhaust_leak = 0;
     C.engine = 1.0f; C.engine_gen = 0xFFFFFFFFu;
     C.fire_acc = C.spark_acc = C.since_blast = 0.0f;
     C.morph_pending = false;       // (a blow's dent not yet handed to the simulated cage is no longer the car's shape)
@@ -351,7 +358,9 @@ void VulkanEngine::car_shot_tick(float dt) {
                 for (int w = 0; w < 4; ++w) {
                     if (!(C.st.flat & (1u << w)) || (C.st.lost & (1u << (car_damage::kWheelBit + w)))) continue;
                     gpup::Burst s; s.kind = gpup::Spark; s.count = ns;
-                    s.pos = glm::vec3(B * glm::vec4(J.wheel_pos[w] - glm::vec3(0.0f, 0.78f * J.wheel_radius, 0.0f), 1.0f)); s.pos_jit = glm::vec3(0.04f);
+                    if (J.st.rolling_scale[w]>0 && (!J.st.wheel_contact[w] || J.st.rolling_scale[w]>.8f)) continue;
+                    s.pos=glm::vec3(J.st.wheel[w][3])-glm::vec3(B[1])*rolling_radius(J.st,w,J.wheel_radius);
+                    s.pos_jit=glm::vec3(.04f);
                     s.vel = -J.st.velocity * 0.35f + glm::vec3(0.0f, 1.5f, 0.0f); s.cone = 0.6f; s.speed_jit = 0.6f; s.vel_jit = 1.5f;
                     s.size = 0.008f; s.life = 0.5f; s.life_jit = 0.4f; s.color = glm::vec3(1.0f, 0.62f, 0.25f);
                     s.floor_y = car_ground(s.pos.x, s.pos.z) - 0.02f;

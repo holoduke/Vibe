@@ -36,6 +36,8 @@
 
 namespace vibe::net {
 
+struct CrashGeometry;
+struct CrashDecision;
 constexpr uint16_t kDiscoveryPort = 47777;
 constexpr uint16_t kGamePort      = 47778;   // first choice; the next free one of 8 is taken
 constexpr double   kSendInterval  = 1.0 / 30.0;
@@ -143,6 +145,9 @@ public:
     // A car this machine simulates, as it is at `now` (the same clock update() is given): sent
     // with the next update(), stamped with that moment - not with the moment it is sent.
     // The caller decides how often (30 times a second while it moves, once a second parked).
+    void car_geometry(uint16_t key, const CrashGeometry& shape);
+    bool take_crash(CrashDecision& out);
+    double car_time_ms() const;
     void queue_car(const CarState& c, double now);
     const std::vector<RemoteCar>& cars() const { return cars_; }
     void send_world(const WorldState& w);     // host: to all clients; client: request to the host

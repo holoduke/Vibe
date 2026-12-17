@@ -1,7 +1,7 @@
 // Crashes round 5 (2026-12-14; src/engine/car_tilt.h): a struck car's pitch and roll. A blow under the tip settles back on
 // its wheels with no energy put in; a harder one tips it on to its side and it stays; still turning fast at the side it goes
 // on to its roof; pitch is held.
-#include "engine/car_tilt.h"
+#include "engine/car_tilt_pose.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -21,6 +21,44 @@ car_tilt::State roll_of(float L, float& most) {
     return s;
 }
 }  // namespace
+
+TEST_CASE("On either side of the tipping point gravity acts about the wheels on the ground", "[crash5]") {
+    const car_tilt::Car c;
+    for (float sign:{-1.f,1.f}) for (bool over:{false,true}) {
+        car_tilt::State s;
+        s.roll=sign*(car_tilt::tip_angle(c,true)+(over?.08f:-.08f));
+        car_tilt::step(s,c,1.f/120);
+        CHECK((sign*s.wr>0)==over);
+        for (int i=0;i<720;++i) car_tilt::step(s,c,1.f/120);
+        CHECK(s.lying==over);
+        if (over) CHECK(sign*s.roll>1.5f);
+        else CHECK(std::abs(s.roll)<.01f);
+    }
+}
+
+TEST_CASE("A released crash partner keeps its last pose on a slope and a roof landing stays down", "[crash5]") {
+    using namespace glm;
+    const auto road=rotate(rotate(translate(mat4(1),vec3(73,5,-12)),.65f,vec3(0,1,0)),.18f,vec3(1,0,0));
+    const auto expect_pose=[](mat4 a,mat4 b) {
+        for (int i=0;i<4;++i) CHECK(distance(a[i],b[i])<.0001f);
+    };
+    for (float roll:{-.23f,.23f,-1.55f,1.56f,3.14159265f}) {
+        const bool resting=std::abs(roll)>1.3f;
+        const auto local=rotate(translate(mat4(1),vec3(0,resting?1.35f:.1f,0)),roll,vec3(0,0,1));
+        car_tilt::Handoff h;
+        const auto s=h.capture(road,road*local,mat3(road)*vec3(.5f,0,-.7f));
+        CHECK(s.lying==resting);
+        expect_pose(h.draw(mat4(1)),local);
+        h.advance(.5f*h.duration);
+        if (!resting) {
+            CHECK(std::abs(s.wp-.5f)<.001f);
+            CHECK(std::abs(s.wr+.7f)<.001f);
+            CHECK(std::abs(h.draw(mat4(1))[3].y-.05f)<.001f);
+        }
+        h.advance(1.f);
+        expect_pose(h.draw(mat4(1)),resting?local:mat4(1));
+    }
+}
 
 TEST_CASE("crash5: a struck car rolls back on to its wheels, or over on to its side, or its roof", "[crash5]") {
     const car_tilt::Car c;

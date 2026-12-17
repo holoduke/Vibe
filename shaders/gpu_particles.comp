@@ -236,18 +236,30 @@ void main() {
             }
             if (kTurb[kind] > 0.0) {
                 float fq = 0.9 / (1.0 + r);
-                air += curl_noise(p * fq + q.info.z * 17.0, P.fwd.w) * (kTurb[kind] * P.wind.w);
+                // Neighbouring parcels of a fire turn together, even outside
+                // the fine grid. Keep independent wakes for ordinary debris.
+                bool ember = kind == K_SPARK && (fl & 2)!=0;
+                vec3 coord = (kind == K_FLAME || ember)
+                           ? p * 1.65 - vec3(0, 1.7 * P.fwd.w, 0)
+                           : p * fq + q.info.z * 17.0;
+                air += curl_noise(coord, P.fwd.w) * (kTurb[kind] * P.wind.w);
             }
             // (smoke rolls with the air that turns round it: the vortons shed with it - car_smoke.cpp)
             if (P.field.x > 0.5 && (kind == K_TYRE || kind == K_SMOKE || kind == K_EXHAUST || kind == K_DUST)) air += vorton_vel(p) * (kind == K_TYRE ? 1.0 : 0.6);
             // (and is carried by the air the car and its wheels stir up: the fluid grid behind it - smoke_fluid.comp)
-            if (P.fluid.w > 0.5 && (kind == K_TYRE || kind == K_SMOKE || kind == K_EXHAUST || kind == K_DUST)) {
+            // Let flame parcels and glowing cinders roll with the same
+            // projected air as the smoke. Cold debris retains its trajectory.
+            if (P.fluid.w > 0.5 && (kind == K_FLAME || (kind == K_SPARK && (fl & 2)!=0) || kind == K_TYRE || kind == K_SMOKE || kind == K_EXHAUST || kind == K_DUST)) {
                 vec3 ext = kSvCells * kSvCell;
                 vec3 uvw = (p - P.fluid.xyz) / ext;
                 if (all(greaterThan(uvw, vec3(0.0))) && all(lessThan(uvw, vec3(1.0)))) {
                     vec3 e = min(uvw, 1.0 - uvw) * kSvCells;
                     float fade = clamp(min(e.x, min(e.y + 4.0, e.z)) / 6.0, 0.0, 1.0);
                     vec3 sa = textureLod(u_sair, uvw, 0.0).xyz;
+                    if (kind == K_FLAME) {
+                        float blend = fade*(1.0-exp(-3.5*dt));
+                        v += (sa - v) * (blend*0.52);
+                    }
                     air += sa * fade;
                     // (the smoke itself is in the grid and drawn from it: the car's own tyre-smoke particles, hidden in
                     //  there, only mark where that smoke goes - carried as the grid's smoke is, the ground wind and
@@ -300,7 +312,7 @@ void main() {
         uint at = atomicAdd(cnt[1u + (1u - cur)], 1u);
         if (cur == 0u) alive1[at] = idx; else alive0[at] = idx;
         // in view? (a sphere against the frustum; streaks a little longer)
-        float rv = r * 1.5 + length(v) * 0.05 + 0.05;
+        float rv = r * (kind == K_FLAME ? 2.04 : 1.5) + length(v) * 0.05 + 0.05;
         bool seen = q.color.a > 0.0;
         for (int i = 0; i < 5 && seen; ++i) seen = dot(P.planes[i].xyz, p) + P.planes[i].w >= -rv;
         // (the smoking car's own tyre smoke deep inside the drawn volume: every pixel of it would be thrown away

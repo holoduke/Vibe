@@ -20,6 +20,7 @@
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
 
+#include "engine/car_skin.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -119,7 +120,8 @@ struct Mark {
     float scratch = 0.0f;              // 0 .. 1: to the primer
     float dent = 0.0f;                // metres (2026-12-03: up to kMaxDent, with folds - car_deform.h displace; it was 9 cm at most)
     uint8_t seed = 0;                  // which folds
-    float shortening = 0.0f;           // local offline shell damage, metres
+    float shortening = 0.0f;           // local shell shortening in metres
+    bool operator==(const Mark&) const = default;
 };
 constexpr float kMaxDent = 0.36f;      // a mark's own dent at most (on top of the cage's bend)
 constexpr float kDentShare = 0.75f;    // ... of car_deform::crush_depth for one blow
@@ -127,10 +129,13 @@ constexpr float kCabinCage = 0.22f;    // the cage's points round the cabin move
 constexpr int kMaxMarks = 24;
 struct State;
 // Cosmetic detail only. The live shell already absorbed the impact energy.
+bool skin_marks(State& state,const std::vector<car_skin::Dent>& dents);
+bool hub_damage(State& state,const glm::vec3 bends[4],const glm::vec3 wheels[4],const float* arms=nullptr);
 bool contact_mark(State& state, glm::vec3 point, glm::vec3 inward, float impulse, float slip);
 
 // ---- a car's damage
 struct State {
+    uint8_t jammed=0; // shortened door openings, bit 0 left, bit 1 right
     Cage cage;
     std::vector<Mark> marks;
     float   hp[kPieces]{};
@@ -138,6 +143,17 @@ struct State {
     uint8_t  windows = 0;              // bit w: window w is broken
     float    win_hp[kWindows]{};
     float    wheel_hp[4]{};
+    glm::vec3 hub_bend[4]{}; // local knuckle travel retained across traffic simulation changes
+    float arm_peak[4]{}; // greatest strain retained after the surrounding rails rebound
+    glm::vec3 wheel_shift(int w,glm::vec3 centre,float radius) const;
+    bool same_body_mesh(const State& other) const;
+    float axle_camber(int w,float x) const {
+        const float collapse=1-glm::smoothstep(.05f,.65f,wheel_hp[w]/kWheelHp);
+        return align[w].camber+(x<0 ? .38f:-.38f)*collapse;
+    }
+    float axle_grip(int w) const {
+        return car_deform::grip_left(align[w])*(.52f+.48f*glm::clamp(wheel_hp[w]/kWheelHp,0.f,1.f));
+    }
     uint16_t gen = 0;                  // counts up with every change (what is drawn, what is sent)
     // SHOT (2026-12-01, shot()): tyres blown (bit w: wheel w is flat), the heat in the engine bay or the
     // fuel tank 0 .. 1 (it smokes, burns, and at 1 the car blows up: `exploded`)
@@ -243,7 +259,9 @@ bool start_fire(State& s, float delay);
 
 // ---- the wire (one car's damage; protocol 15, Session::send_car_damage; format 4 adds flat, burn, exploded;
 //      format 5, 2026-12-03: a mark's dent in 2 mm steps and its seed, the wheels' alignment - 8 bytes more;
-//      format 6, 2026-12-05 (protocol 41, crash spectacle): the panes' cracks, where and their seeds, the fire - 28 more)
+//      format 6, 2026-12-05 (protocol 41, crash spectacle): the panes' cracks, where and their seeds, the fire - 28 more
+//      format 7 adds a mask, then strength and arm strain and/or a bent mount per wheel (3-33 extra bytes).
+//      The spare byte in each mark from format 6 on carries local shortening in millimetres.
 std::vector<uint8_t> encode(const State& s, uint8_t car);
 // Reads what encode wrote into `s` (whose cage must be the same car's, as built). False: not one.
 bool decode(const uint8_t* d, size_t n, uint8_t& car, State& s);

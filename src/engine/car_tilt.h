@@ -51,10 +51,15 @@ inline void axis(float& a, float& w, const Car& c, bool roll, float dt) {
     float acc;
     if (m < kLift) acc = -om * om * a - 2.0f * kDamp * om * w;
     else {
-        const float wl = roll ? c.half_track : c.half_wb;
-        const float phi = m;                   // (on the wheel line: the body's lean - the tip angle is then atan(w / h))
-        const float back = c.mass * kG * (wl * std::cos(phi) - c.com_h * std::sin(phi));      // (+: back on to its wheels)
-        acc = -std::copysign(back / I, a) - 0.4f * w;      // (a little air and scrub)
+        // Beyond the balance point gravity tips the body further.
+        // On reaching its side the pivot moves to the upper edge.
+        constexpr float side=1.570796327f;
+        const bool over=roll && m>=side;
+        const float lever=over ? c.com_h : (roll ? c.half_track : c.half_wb);
+        const float height=over ? c.half_track : c.com_h;
+        const float phi=over ? m-side:m;
+        const float back=c.mass*kG*(lever*std::cos(phi)-height*std::sin(phi));
+        acc = -std::copysign(1.f,a)*(back/I) - 0.4f*w;
     }
     w += acc * dt;
     a += w * dt;

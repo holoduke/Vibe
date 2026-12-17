@@ -241,6 +241,10 @@ TEST_CASE("the wire: format 6 carries the panes' cracks and the fire; Event::Car
     CHECK_FALSE(crashfx::event_ok(crashfx::unpack_to(crashfx::pack_to(5, crashfx::kWheelOff, 4, 1))));
     CHECK_FALSE(crashfx::event_ok(crashfx::unpack_to(crashfx::pack_to(5, crashfx::kFire, 0, 9))));
     CHECK_FALSE(crashfx::event_ok(crashfx::unpack_to(crashfx::pack_to(5, crashfx::What(7), 0, 0))));
+    for (int p=0;p<16;++p) {
+        const auto launch=crashfx::unpack_to(crashfx::pack_to(5,crashfx::kPanelOff,p,1));
+        CHECK(crashfx::event_ok(launch)==(p>0 && p<kPieces));
+    }
     net::Event e{}; e.kind = net::Event::CarFx; e.to = to;
     CHECK(net::event_is_sane(e));
     CHECK(net::kProtocolVersion >= 41);

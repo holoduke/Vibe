@@ -148,6 +148,8 @@ void VulkanEngine::car_lamps_scan(JeepState& J, std::vector<game::MeshGroup>& gr
 
 glm::vec4 VulkanEngine::car_lamp_emissive(const JeepState& J, uint8_t sec) const {
     const car_lamps::Level l = car_lamps::level(car_lamps::Section(sec), J.lamp_state(glfwGetTime(), test_bits()));
+    const float power=(sec==car_lamps::Low || sec==car_lamps::Lens || sec==car_lamps::Drl) ? J.head_power():1.f;
+    if (power<1) return glm::vec4(power*glm::vec3(l.r,l.g,l.b),power>0 && l.r+l.g+l.b>0 ? 2.f:0.f);
     const bool lit = l.r + l.g + l.b > 0.0f;
     return glm::vec4(l.r, l.g, l.b, lit ? 2.0f : 0.0f);       // (emissive.a = 2: lit by day as by night)
 }
@@ -186,6 +188,10 @@ void VulkanEngine::car_lamps_tick(float dt) {
         for (size_t i = 0; i < n; ++i) {
             const uint8_t sec = J.kind[i];
             if (!sec) continue;
+            if (J.broken_heads && (sec==car_lamps::Low || sec==car_lamps::Lens || sec==car_lamps::Drl)) {
+                jeep_draw_[J.draw_first+i].emissive=car_lamp_emissive(J,sec);
+                continue;
+            }
             const car_lamps::Level l = car_lamps::level(car_lamps::Section(sec), s);
             jeep_draw_[J.draw_first + i].emissive = glm::vec4(l.r, l.g, l.b, l.r + l.g + l.b > 0.0f ? 2.0f : 0.0f);
         }
@@ -234,12 +240,13 @@ void VulkanEngine::car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm
             const car_lamps::Level tail = car_lamps::level(car_lamps::Tail, S), brake = car_lamps::level(car_lamps::Brake, S);
             const float red = std::max(tail.r, brake.r);
             for (int s = 0; s < 2; ++s) {
-                if (low.r > 0.0f) point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, old ? 0.42f : 0.16f, glm::vec3(1.0f, 0.95f, 0.85f) * (2.4f * day_k * far_w), 60.0f);
-                else if (drl.r > 0.0f && !old) point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, 0.10f, glm::vec3(0.94f, 0.97f, 1.0f) * (0.9f * day_k * far_w), 40.0f);
+                const bool intact=!(c.broken_heads&(1u<<s));
+                if (intact && low.r > 0.0f) point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, old ? 0.42f : 0.16f, glm::vec3(1.0f, 0.95f, 0.85f) * (2.4f * day_k * far_w), 60.0f);
+                else if (intact && drl.r > 0.0f && !old) point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, 0.10f, glm::vec3(0.94f, 0.97f, 1.0f) * (0.9f * day_k * far_w), 40.0f);
                 if (red > 0.0f) point(glm::vec3(B * glm::vec4(c.tail[s], 1.0f)) - f * 0.05f, -f, old ? (red > 1.0f ? 0.30f : 0.20f) : 0.12f, glm::vec3(1.0f, 0.06f, 0.04f) * ((red > 1.0f ? 1.5f : 0.5f) * far_w), red > 1.0f ? 40.0f : 30.0f);
                 const car_lamps::Level ind = car_lamps::level(s == 0 ? car_lamps::IndL : car_lamps::IndR, S);
                 if (ind.r > 0.0f && !old) {
-                    point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, 0.10f, glm::vec3(1.0f, 0.42f, 0.03f) * (1.1f * far_w), 40.0f);
+                    if (intact) point(glm::vec3(B * glm::vec4(c.head[s], 1.0f)) + f * 0.05f, f, 0.10f, glm::vec3(1.0f, 0.42f, 0.03f) * (1.1f * far_w), 40.0f);
                     point(glm::vec3(B * glm::vec4(c.tail[s], 1.0f)) - f * 0.05f, -f, 0.10f, glm::vec3(1.0f, 0.42f, 0.03f) * (1.1f * far_w), 40.0f);
                 }
             }
@@ -252,6 +259,10 @@ void VulkanEngine::car_lamps_glare(std::vector<Vertex>& glow, glm::vec3 eye, glm
         const glm::mat3 B3(B);
         const float rx = std::abs(glm::dot(glm::normalize(B3[0]), R)), rz = std::abs(glm::dot(glm::normalize(B3[2]), R));
         for (const JeepState::LampSpot& s : c.spots) {
+            if (c.broken_heads && (s.sec==car_lamps::Low || s.sec==car_lamps::Lens || s.sec==car_lamps::Drl)) {
+                const int side=glm::distance(s.p,c.head[1])<glm::distance(s.p,c.head[0]) ? 1:0;
+                if (c.broken_heads&(1u<<side)) continue;
+            }
             const car_lamps::Level& l = lv[s.sec];
             if (l.r + l.g + l.b <= 0.0f) continue;
             const glm::vec3 p(B * glm::vec4(s.p, 1.0f));

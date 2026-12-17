@@ -768,7 +768,9 @@ void World::set_regional(const Regional& f) {
     Impl& w=*d_;
     if (w.is_replica || w.shuttle<0 || size_t(w.shuttle+Regional::passengers)>=w.agents.size()) return;
     Agent& bus=w.agents[size_t(w.shuttle)];
-    if (bus.gone<=0) {
+    // The flight timetable owns the shuttle only while it is in service.
+    // Rejoining it during a slide pulls a struck bus back through the car.
+    if (bus.gone<=0 && bus.shaken<=0) {
         bus.hidden=false; bus.pos=f.shuttle(); bus.yaw=Regional::pi-f.shuttle_angle();
         bus.bus_wait=f.doors()?1.f:0.f;
         const float u=std::clamp((f.t-(f.t<100 ? 34 : 143))/19,0.f,1.f);
@@ -1002,7 +1004,14 @@ bool World::push_car(int id, glm::vec3 dv, float spin, bool crash) {
     if (hit > 30.0f) d *= 30.0f / hit;
     const glm::vec2 f(std::sin(c.yaw), -std::cos(c.yaw));
     const bool driving = c.cs == Cruise || c.cs == Approach || c.cs == OnPath || c.cs == OnRoute;
-    if (driving && std::abs(c.speed) > 1.5f && (car_slide::crash_of(hit) || crash)) {
+    if (c.regional && (hit>.001f || std::abs(spin)>.001f)) {
+        // This scripted vehicle is parked as far as the road driver is concerned.
+        // Transfer its actual speed once, then let the ordinary slide handle the hit.
+        d+=f*c.speed;
+        c.speed=0;
+        c.bus_wait=0;
+        c.shaken=2.f;
+    } else if (driving && std::abs(c.speed) > 1.5f && (car_slide::crash_of(hit) || crash)) {
         // A REAL CRASH WHILE IT DRIVES (2026-12-12, round 2, the owner): the blow went into its driver's speed and the driver
         // then braked to a stand on its lane - a car struck from the side at 50 km/h drove straight on as if on rails, one
         // struck head-on stopped dead. Now its own motion and the blow are one slide: it goes where the two together take it,

@@ -19,6 +19,7 @@
 layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
 #include "fx_fog.glsl"
 #include "smoke_volume.glsl"
+#include "fire_radiance.glsl"
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outAux;
@@ -73,14 +74,31 @@ vec3 sv_kind_tint(vec2 f) {
     a = mix(a, SV.soot_col.rgb, pow(f.y, 0.6));
     return a / max(SV.albedo.rgb, vec3(1e-3));
 }
-// THE FLAME'S LIGHT (2026-12-07; engine/smoke_volume.h flame_colour: keep in step): x the flame's share of the smoke - 1 burning gas just
-// come off the fire (yellow-white), orange as it burns, a dull red as it goes out; the share is how long it has burnt, which is how
-// hot it still is. Radiance (HDR) the step adds per its opacity.
-vec3 sv_flame(float x) {
-    x = clamp(x, 0.0, 1.0);
-    vec3 c = mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.36, 0.07), smoothstep(0.05, 0.45, x));
-    c = mix(c, vec3(1.0, 0.78, 0.42), smoothstep(0.55, 0.95, x));
-    return c * (SV.kinds.z * x * sqrt(x));
+// The hot side of the reaction front. The two coordinates travel with the
+// air and reseed out of phase. Sub-cell folds stretch vertically and fade
+// before they get smaller than the ray footprint.
+vec3 g_fire = vec3(0.0);  // temperature, transparent gas fraction, incandescent fraction
+vec3 sv_front(vec3 ca, vec3 cb, vec3 sd, float grain, float fine, float fraction,
+              float fuel, float consumed, float heat, float band) {
+    float detail = fine*(1.0-smoothstep(0.035,0.12,grain));
+    float fold = (band-0.5)*0.34;
+    if (detail > 0.01) {
+        vec3 stretch = vec3(1.16,0.35,1.16);
+        vec3 a = textureLod(u_sv_noise,ca*stretch,0.0).rgb;
+        vec3 b = textureLod(u_sv_noise,cb*stretch+0.37,0.0).rgb;
+        vec3 n = ((a-0.5)*sd.x+(b-0.5)*sd.y)*sd.z;
+        fold += detail * (0.80*n.g+0.48*n.b-0.40*abs(n.r));
+    }
+    float rate = clamp(consumed/(3.2*max(fuel,0.025)),0.0,1.5);
+    float hot = smoothstep(0.04,1.9,heat);
+    float fresh = sqrt(fraction);
+    float field = fresh + fold + 0.09*hot + 0.07*rate - 0.64;
+    float aa = mix(0.20,0.095,detail);
+    float coverage = smoothstep(-aa,aa,field) * smoothstep(0.015,0.16,fuel);
+    float rim = 1.0-smoothstep(0.0,0.24,abs(field-0.09));
+    float temperature = clamp(0.03+0.49*fraction+0.13*hot+0.09*rim+0.09*rate+0.48*fold,0.0,1.0);
+    float gas = max(fraction, coverage*0.88);
+    return vec3(temperature,gas,coverage*(0.52+0.55*rim+0.15*rate));
 }
 
 // The density at a world place. Three grids (engine/smoke_volume.h): the finest round the wheels, the cloud,
@@ -88,6 +106,7 @@ vec3 sv_flame(float x) {
 // field's against nothing. `grain`: see sv_bands. `smooth_d`: the density as the grids hold it, before the detail.
 float sv_density_grid(vec3 p, float grain, out At A, out float smooth_d) {
     g_tint = vec3(1.0); g_kind = vec3(1.0); g_flame = 0.0;
+    g_fire = vec3(0.0);
     smooth_d = 0.0;
     A.q3 = (p - SV.org3.xyz) / g_ext3;
     A.q2 = (p - SV.org2.xyz) / g_ext2;
@@ -142,15 +161,19 @@ float sv_density_grid(vec3 p, float grain, out At A, out float smooth_d) {
     // THE KINDS OF SMOKE (2026-12-04): what share of the smoke here is a wheel's dust and an engine's soot - the grids carry both
     // times the density (smoke_fluid.comp t0), read where and as the density was - colours it (only on the look that is drawn)
     if (g_want_kind && (SV.kinds.x > 0.5 || SV.kinds.y > 0.5)) {
-        vec3 kx = A.w2 < 1.0 ? textureLod(u_sv_kind3, A.q3, 0.0).xyz : vec3(0.0);
+        vec4 kx = A.w2 < 1.0 ? textureLod(u_sv_kind3, A.q3, 0.0) : vec4(0.0);
         if (A.w2 > 0.0) {
-            vec3 k2 = A.w1 < 1.0 ? textureLod(u_sv_kind2, A.q2, 0.0).xyz : vec3(0.0);
-            vec3 k1 = A.w1 > 0.0 ? textureLod(u_sv_kind, A.q1, 0.0).xyz : vec3(0.0);
+            vec4 k2 = A.w1 < 1.0 ? textureLod(u_sv_kind2, A.q2, 0.0) : vec4(0.0);
+            vec4 k1 = A.w1 > 0.0 ? textureLod(u_sv_kind, A.q1, 0.0) : vec4(0.0);
             kx = mix(kx, mix(k2, k1, A.w1), A.w2);
         }
-        vec3 ks = clamp(kx / max(dx, 1e-4), 0.0, 1.0);
+        vec3 ks = clamp(kx.xyz / max(dx, 1e-4), 0.0, 1.0);
         g_kind = sv_kind_tint(ks.xy);
-        g_flame = ks.z;
+        if (ks.z > 0.003 && kx.z > 0.012 && SV.kinds.y < 0.5) {
+            float heat = s0>0.0 ? textureLod(u_sv_vel,A.q1,0.0).w : 0.0;
+            g_fire = sv_front(ca,cb,sd,grain,s0,ks.z,kx.z*A.w3,kx.w*A.w3,heat,b);
+            g_flame = ks.z;
+        }
     }
     // THE COARSER GRIDS' SMOKE IS MOVED by the same carried noise (their widest lumps) before it is looked up, by a
     // good half of a cell: a grid of 0.4 m or 1.6 m cells read between its cells has flat faces and straight edges,
@@ -171,6 +194,9 @@ float sv_density_grid(vec3 p, float grain, out At A, out float smooth_d) {
     // with clean holes shows what is bright behind as blotches.
     float tc = clamp(turb, 0.0, 1.0);
     float g = SV.look3.x * mix(SV.misc.w, 1.0, tc);
+    // Let the reaction sheet carry the fine detail. Carving an equally
+    // strong second set of holes into its density breaks it into specks.
+    g *= 1.0 - 0.64 * smoothstep(0.02, 0.33, g_flame);
     // (the density the eating turns about: fresh smoke is thick, smoke that has hung for a while is thin all through -
     //  eaten about the same density it was cut into rags; so it falls with the turbulence too, and the calmer the
     //  smoke the more of it is left in a hole)
@@ -201,7 +227,9 @@ bool sv_in_car(vec3 p) {
         vec3 d = p - SV.cab_c[b].xyz;
         float h = dot(d, SV.cab_y[b].xyz);
         float hw = h < -SV.cab_y[b].w + 0.32 ? SV.cab_c[b].w : SV.cab_x[b].w;
-        if (abs(dot(d, SV.cab_x[b].xyz)) < hw && abs(dot(d, SV.cab_z[b].xyz)) < SV.cab_z[b].w && abs(h) < SV.cab_y[b].w) return true;
+        float z=dot(d,SV.cab_z[b].xyz);
+        float roof=SV.cab_y[b].w-SV.bonnet_drop[b]*smoothstep(0.20,0.43,-z/max(SV.cab_z[b].w,0.1));
+        if (abs(dot(d,SV.cab_x[b].xyz))<hw && abs(z)<SV.cab_z[b].w && h> -SV.cab_y[b].w && h<roof) return true;
     }
     return false;
 }
@@ -319,6 +347,16 @@ void main() {
     // The steps grow with the distance (a step is never much less than a pixel is wide there).
     const int kIter = 220;
     float jit = fract(ign(vec2(hp)) + SV.par.y * 0.61803399);
+    // Random coarse starts alias a thin incandescent sheet. Restrict the
+    // jitter only on rays near a vent. Keep distant smoke fully dithered.
+    float fireRay = 0.0;
+    if (SV.fire_bound.w>0.0) {
+        vec3 toFire=SV.fire_bound.xyz-ro;
+        float along=clamp(dot(toFire,rd),t0,t1);
+        float radius=SV.fire_bound.w;
+        fireRay=1.0-smoothstep(radius*0.82,radius,length(toFire-rd*along));
+        jit=mix(jit,0.5,fireRay);
+    }
     float sq = SV.misc.y;
     // (ninth round: in the particle layer's box the shortest step is its cell - 4 cm - so the splatted streaks are not stepped over)
     vec3 tb0 = (SV.torg.xyz - ro) * inv, tb1 = (SV.torg.xyz + SV.text.xyz - ro) * inv;
@@ -338,7 +376,7 @@ void main() {
     float kx = SV.par.x;
     vec3 alb = SV.albedo.rgb;
 
-    float T = 1.0, mean_t = 0.0, wsum = 0.0;
+    float T = 1.0, mean_t = 0.0, wsum = 0.0, fire_weight = 0.0;
     vec3 col = vec3(0.0);
     float fvis = 1.0; vec3 flocal = vec3(0.0);
     int since = 99, fine_n = 0;
@@ -354,6 +392,8 @@ void main() {
         At A;
         float fine = STEP_AT(t), coarse = fine * 4.0;
         bool closely = fine_n > 0 || !was_thin;
+        // Keep the search step below a vent width through the hot grid.
+        if (fireRay>0.0 && t>ti0 && t<ti1) coarse *= 1.0-0.50*fireRay;
         float sm0;
         float grain = max(t * g_pix, 0.5 * (closely ? fine : coarse));
         g_want_kind = true;
@@ -361,6 +401,7 @@ void main() {
         g_want_kind = false;
         vec3 tint0 = g_tint;
         float fl0 = g_flame;
+        vec3 fire = g_fire;
         float trc_w0 = g_trc_w; vec3 trc_q0 = g_trc_q;
         // (soft where it meets what is solid: the last few centimetres before the road, the car, a wall thin out.
         //  Seventh round: was 0.18 m - the dense smoke that hugs a car's tail was taken away for a hand's width, more
@@ -384,6 +425,11 @@ void main() {
                 continue;
             }
             st = clamp(0.20 / (max(d, 0.4 * sm0) * kx), fine, coarse);
+            // Spend the extra samples only inside a close burning volume.
+            if (fl0 > 0.0 && A.w1 > 0.0) {
+                float close = A.w1 * (1.0 - smoothstep(0.025, 0.08, t*g_pix));
+                st = mix(st, fine * 0.60, close * smoothstep(0.01, 0.14, fl0));
+            }
             was_thin = false;
         }
         last = st;
@@ -430,10 +476,19 @@ void main() {
         S += flocal * (1.1 / (1.0 + 0.5 * max(flocal.r, max(flocal.g, flocal.b)))) * (0.30 + 0.70 * open);
         S += lamps * (0.30 + 0.45 * pow(max(dot(rd, normalize(SV.lamp_dir.xyz - p)), 0.0), 3.0));
         S += 0.010;
-        // (FLAME - 2026-12-07: burning gas is mostly light - a fifth of the smoke's extinction - lit by itself, sv_flame)
-        float a = 1.0 - exp(-d * kx * st * (1.0 - 0.8 * fl0));
-        col += T * a * (S * alb * tint0 * (1.0 - fl0) + (fl0 > 0.002 ? sv_flame(fl0) : vec3(0.0)));
-        mean_t += T * a * t; wsum += T * a;
+        // Integrate with the same transmittance for light and smoke. A film
+        // of soot can obscure a flame. Hot gas itself is nearly transparent.
+        float a = 1.0 - exp(-d * kx * st * (1.0 - 0.88 * fire.y));
+        vec3 emitted = vec3(0.0);
+        if (fl0>0.0) {
+            float share = min(1.0,fl0/max(fire.y,0.001));
+            emitted = fire_radiance(fire.x) * (SV.kinds.z*fire.z*sqrt(share));
+        }
+        col += T * a * (S * alb * tint0 * (1.0 - fire.y) + emitted);
+        float visible = T * a * emitted.r;
+        fire_weight += visible;
+        float weight = T*a + visible;
+        mean_t += weight * t; wsum += weight;
         T *= 1.0 - a;
         if (T < 0.015) { T = 0.0; break; }
         t += st;
@@ -485,5 +540,5 @@ void main() {
     }
     float Tall = T * (1.0 - shade);
     outColor = vec4(col, 1.0 - Tall);
-    outAux = vec4(alpha, mt, vd, shade);
+    outAux = vec4(alpha, mt, vd, smoothstep(0.12,1.6,fire_weight));
 }

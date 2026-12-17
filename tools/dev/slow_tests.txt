@@ -43,3 +43,11 @@ package levels: every shipped package is whole - files there
 ruts: what is drawn is what is felt - the GPU's sums from the very halves it reads
 the beach guests' cars: they stand in bays by day
 Fleet crash audit uses real body meshes and flags vehicles without a cage tune
+Fleet roof drops and narrow post strikes survive a second impact
+Deformed fleet body meshes after a severe frontal hit
+A crushed gearbox uncouples every chassis and repair restores drive
+Extreme closing speeds keep both chassis finite and dissipate energy
+Ordered fleet crash replay matrix
+Active vehicle cost per physics tick
+Impact motion with mirrored offsets and glancing approaches
+Long shuttle sides stop the car at the doors and at both axles

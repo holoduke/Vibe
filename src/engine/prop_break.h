@@ -103,13 +103,14 @@ struct Strike {
     float absorbed = 0.0f;       // J the car lost
     float dent_speed = 0.0f;     // as the speed of a blow against something solid that dents the car as much (m/s) - car_damage's hit()
 };
-inline Strike car_strike(Kind k, float car_mass, float closing) {
+inline Strike car_strike(Kind k, float car_mass, float closing, float strength=1.f) {
     Strike r;
     const Spec& s = spec(k);
     const float M = std::max(car_mass, 1.0f);
-    if (!(closing > 0.0f) || closing <= hold_speed(k, M)) { r.car_v = closing; return r; }
+    const float energy=s.energy*std::clamp(strength,0.f,1.f);
+    if (!(closing > 0.0f) || closing <= std::sqrt(2.f*energy/M)) { r.car_v = closing; return r; }
     r.breaks = true;
-    const float v1 = std::sqrt(std::max(0.0f, closing * closing - 2.0f * s.energy / M));
+    const float v1 = std::sqrt(std::max(0.0f, closing * closing - 2.0f * energy / M));
     r.piece_v = (1.0f + s.e) * M / (M + s.mass) * v1;
     r.car_v = v1 - (1.0f + s.e) * s.mass / (M + s.mass) * v1;
     r.absorbed = 0.5f * M * (closing * closing - r.car_v * r.car_v);
@@ -259,7 +260,28 @@ public:
     size_t size() const { return map_.size(); }
     size_t fallen() const { size_t n = 0; for (const auto& kv : map_) n += kv.second.phase == Phase::Fallen; return n; }
     template <class F> void each(F f) const { for (const auto& kv : map_) f(kv.first, kv.second); }
-    void clear() { map_.clear(); cleared_.clear(); ++gen_; }
+    // Permanent set of a W-beam post, in metres towards the verge.
+    // The chunk worker reads the same session snapshot as the other props.
+    float rail(size_t i) const {
+        auto it=rails_.find(i);
+        return it==rails_.end() ? 0.f:it->second;
+    }
+    bool bend_rail(size_t i,float displacement) {
+        const float amount=std::clamp(displacement,0.f,.85f);
+        if (!(amount>rail(i)+.025f)) return false;
+        rails_[i]=amount;
+        ++gen_;
+        return true;
+    }
+    float panel_strength(uint32_t id) const {
+        auto it=panels_.find(id);
+        return it==panels_.end()?1.f:it->second;
+    }
+    void strain_panel(uint32_t id,float joules) {
+        const float strength=panel_strength(id);
+        panels_[id]=std::max(.15f,strength-.65f*std::max(0.f,joules)/std::max(1.f,spec(Kind::FencePanel).energy));
+    }
+    void clear() { map_.clear(); cleared_.clear(); rails_.clear(); panels_.clear(); ++gen_; }
     // A car fast enough to snap it is about to (clear_reach): its box is out of the cars' obstacles until it falls or
     // the car goes another way. Whatever hands its box to a car asks solid_for_cars (hw_rail_boxes, track_boxes).
     void set_car_clear(uint32_t id, bool on) {
@@ -271,6 +293,8 @@ public:
     const std::vector<uint32_t>& car_cleared() const { return cleared_; }
     bool solid_for_cars(uint32_t id) const { return phase(id) != Phase::Fallen && !car_clear(id); }
 private:
+    std::unordered_map<size_t,float> rails_;
+    std::unordered_map<uint32_t,float> panels_;
     std::unordered_map<uint32_t, State> map_;
     std::vector<uint32_t> cleared_;
     uint32_t gen_ = 0;

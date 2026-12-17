@@ -35,6 +35,43 @@ TEST_CASE("gpu particles: the frame's limits cut the last burst and drop the res
     gpup::set_ready(false);
 }
 
+TEST_CASE("nearby fire uses the idle smoke grid for one tick and keeps its embers", "[gpup]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    gpup::FirePatch patch;
+    const glm::vec3 eye(0, 1, 0);
+    gpup::add_fire({42,0,0}, 1.f, 3.f, 0.f);
+    CHECK_FALSE(gpup::claim_fire(eye, 28.f, patch));
+    gpup::add_fire({5,0,0}, 1.f, 3.f, 0.f);
+    CHECK(gpup::claim_fire(eye, 28.f, patch));
+    CHECK(patch.pos.x == 5.f);
+    CHECK(patch.intensity == 1.f);
+    gpup::tick_fires(.3f);
+    std::vector<gpup::GpuRequest> req;
+    gpup::pack(req, 256, 64, 1);
+    int near_embers = 0, far_flames = 0;
+    for (const auto& r : req) {
+        if (r.pos.x == 5.f) {
+            CHECK(r.meta.z == gpup::Spark);
+            CHECK(r.life.w == 1.f);
+            ++near_embers;
+        } else if (r.meta.z == gpup::Flame) ++far_flames;
+    }
+    CHECK(near_embers == 1);
+    CHECK(far_flames == 1);
+    // A car needs the grid this frame. The nearby patch resumes immediately.
+    gpup::tick_fires(.1f);
+    gpup::pack(req, 256, 64, 2);
+    int flames = 0;
+    for (const auto& r : req) if (r.meta.z == gpup::Flame) ++flames;
+    CHECK(flames == 2);
+    gpup::tick_fires(3.f);
+    CHECK(gpup::fire_count() == 0);
+    CHECK_FALSE(gpup::claim_fire(eye, 28.f, patch));
+    gpup::clear_queue();
+    gpup::set_ready(false);
+}
+
 TEST_CASE("gpu particles: nothing is queued while off", "[gpup]") {
     gpup::set_ready(false);
     gpup::clear_queue();

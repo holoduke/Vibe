@@ -2,11 +2,42 @@
 
 #include <glm/geometric.hpp>
 #include <algorithm>
+#include <glm/vec3.hpp>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
 
 namespace vibe::car_damage {
+
+// Prepare an irregular fracture line along existing triangle edges.
+// Coincident vertices stay closed until the two lips are displaced by
+// local overload. No index buffer changes while the renderer is using it.
+template<class Vertex>
+std::vector<int8_t> panel_seam(std::vector<Vertex>& vertices,std::vector<uint32_t>& indices,
+                               glm::vec3 centre,bool longitudinal) {
+    std::vector<int8_t> lip(vertices.size());
+    std::vector<uint32_t> other(vertices.size(),~0u);
+    for (size_t t=0;t+2<indices.size();t+=3) {
+        const auto p=(vertices[indices[t]].position+vertices[indices[t+1]].position+
+                      vertices[indices[t+2]].position)/3.f-centre;
+        const float side=longitudinal ? p.z+.08f*p.y:p.x+.12f*p.z;
+        const int8_t sign=side<0 ? -1:1;
+        for (size_t k=t;k<t+3;++k) {
+            const auto v=indices[k];
+            if (lip[v] && lip[v]!=sign) {
+                if (other[v]==~0u) {
+                    other[v]=uint32_t(vertices.size());
+                    const Vertex duplicate=vertices[v];
+                    vertices.push_back(duplicate);
+                    lip.push_back(sign);
+                }
+                indices[k]=other[v];
+            } else lip[v]=sign;
+        }
+    }
+    return lip;
+}
+
 
 // Large flat panels can span a whole crush zone with just two triangles.
 // Bisect long edges on the damage mesh only. The edge test uses both ends

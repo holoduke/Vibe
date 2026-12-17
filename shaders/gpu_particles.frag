@@ -11,6 +11,7 @@
 #include "gpu_particles.glsl"
 layout(set = 0, binding = 29) uniform sampler2D u_scene_depth;
 #include "fx_fog.glsl"
+#include "fire_radiance.glsl"
 
 layout(location = 0) in vec3 vWorld;
 layout(location = 1) in vec2 vUv;
@@ -108,7 +109,43 @@ void main() {
         outColor = vec4(gp_fog(lit * a, a, dist), a);
         return;
     }
-    // ---- puffs: smoke, dust, exhaust, flame
+    if (kind == K_FLAME) {
+        // Travel in the particle's velocity frame. A wider root, a folding
+        // reaction sheet and separated tips survive overlapping emitters.
+        float y = vUv.y*0.5+0.5;
+        float phase = seed*29.0;
+        float a = phase + 12.0*k;
+        float bend = 0.21*sin(7.5*y - a) + 0.12*sin(15.0*y - 1.53*a);
+        float x = vUv.x - bend*(0.14+0.86*y);
+        vec3 uvw = vec3(x*1.6, y*2.35-2.7*k, phase+k*0.88);
+        float eddy = vnoise(uvw)-0.5;
+        float ripple = vnoise(uvw*2.8 + eddy*1.55)-0.5;
+        // A faster octave cuts the sheet into streamers. Fade that octave
+        // before it is smaller than the screen footprint of the particle.
+        float resolve = 1.0 - smoothstep(0.025,0.13,max(fwidth(vUv.x),fwidth(vUv.y)));
+        float fine = 0.0;
+        if (resolve > 0.0)
+            fine = resolve*(vnoise(uvw*vec3(7.5,4.2,3.8) + ripple*2.7)-0.5);
+        float fold = eddy*0.61 + ripple*0.37 + fine*0.27;
+        float width = (0.61-0.50*y)*smoothstep(0.0,0.25,y);
+        float field = width - abs(x+eddy*y*0.49+ripple*0.24) + fold*(0.62+y) - 0.17*k;
+        // Bound both the sheet and its antialiasing footprint to the quad.
+        float aa = clamp(fwidth(field)*0.70,0.052,0.24);
+        float sheet = smoothstep(-aa,aa,field);
+        float edge = 1.0-smoothstep(0.0,0.19,abs(field-0.055));
+        float taper = smoothstep(0.0,0.12,y)*(1.0-smoothstep(0.69,1.0,y));
+        taper *= 1.0-smoothstep(0.78,1.0,abs(vUv.x));
+        float fade = smoothstep(0.0,0.065,k)*(1.0-smoothstep(0.45,0.98,k));
+        float soft = smoothstep(0.0,0.05+0.36*r,d_scene-d_here);
+        float nearFade = smoothstep(0.3+0.6*r,1.0+1.6*r,d_here);
+        float fissure = smoothstep(-0.19,0.08,ripple+fine*0.70+0.16-0.28*y);
+        float strength = sheet*taper*fade*soft*nearFade*vColor.a*(0.17+0.83*fissure);
+        float temp = 0.87-0.58*k-0.45*y+0.16*edge+0.42*fold+0.18*ripple;
+        vec3 c = fire_radiance(temp) * (5.3+3.8*edge);
+        outColor = vec4(gp_fog(c*strength,0.0,dist),min(0.16*strength,1.0));
+        return;
+    }
+    // ---- puffs: smoke, dust, exhaust
     float r2 = dot(vUv, vUv);
     if (r2 > 1.0) discard;
     vec3 q = vWorld * (1.4 / max(r, 0.2)) * 0.5 + vec3(seed * 40.0, -k * 1.5, seed * 17.0);
@@ -119,14 +156,6 @@ void main() {
     float life_a = smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.55, 1.0, k));
     float soft = smoothstep(0.0, 0.15 + 0.6 * r, d_scene - d_here);
     float near = smoothstep(0.3 + 0.6 * r, 1.0 + 1.6 * r, d_here);
-    if (kind == K_FLAME) {
-        // flame: light (additive with a little cover), yellow core to orange-red edges, dying to dull red
-        float hot = (1.0 - k) * (1.0 - k);
-        vec3 c = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.72, 0.30), clamp(body * 1.6 * hot, 0.0, 1.0)) * (6.0 * hot + 0.4);
-        float a = body * life_a * soft * near * vColor.a;
-        outColor = vec4(gp_fog(c * a, 0.0, dist), a * 0.12);
-        return;
-    }
     if (kind == K_TYRE) {
         // TYRE SMOKE (2026-12-03): a billow, not a disc. The density is a 3-D noise field fixed to the
         // particle (its uv turns with it - gpu_particles.vert - and the third coordinate creeps with its

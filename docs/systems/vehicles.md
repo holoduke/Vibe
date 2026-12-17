@@ -15,6 +15,14 @@
 - **Loop order** (`vk_engine.cpp`): `jeep_tick` (controls; clears the player's inputs) -> `loop_simulate` (physics) -> `jeep_after_sim` (parts, camera).
 - **Tests**: `VIBE_TEST_JEEP=<throttle>,<steer>` drives it (steer `9`: follows the course at throttle x 30 m/s), `VIBE_TEST_JEEP_AT=<x>,<z>,<yaw>` places it, `VIBE_LOG_JEEP=1` logs place, speed, gear and wheel contact once a second. Measured: 12 km course at 80-88 km/h, four wheels down throughout.
 
+## Vehicle and ground fires
+
+The smoke solver carries unburnt fuel in `t0.z`. Pass 3 of [smoke_fluid.comp](../../shaders/smoke_fluid.comp) uses the local fuel fraction to approximate mixing. The consumed fuel contributes black soot and transparent exhaust. The instantaneous reaction rate in `t0.w` drives buoyancy and the short-range light gathered in the existing lighting pass. The solver uses the same pressure projection, wind and solid boundaries as tyre smoke. It does not simulate oxygen or chemical species.
+
+[car_smoke.cpp](../../src/engine/vk_engine/car_smoke.cpp) places the vents on the deformed body. The bonnet height and the cabin mask must agree in the CPU, the fluid shader and [smoke_march.frag](../../shaders/smoke_march.frag). The nearest persistent ground fire within 28 m can use an idle grid. Car sources take priority. Other fires use velocity-aligned particles. Volumetric fires still emit hot embers. Nearby cars add short flames at the panel gaps.
+
+The volume and particle paths share [fire_radiance.glsl](../../shaders/fire_radiance.glsl). The smoke auxiliary image carries visible flame intensity in the fourth channel for reconstruction and motion. To compare the paths, run a stationary vehicle with `VIBE_TEST_CRASHFX=0.2:fire;0.4:total;0.5:age14` and compare against `VIBE_FIRE_SPRITES=1`. Check that smoke rises clear of the bonnet and that the cabin blocks the light of flames behind it. The tests use the `smoke`, `gpup` and `crashfx` tags.
+
 ## Cars: more than one, marks, smoke, the driver (2026-11-22)
 
 Additions to "The jeep" above (`jeep.cpp`; the type is still called `JeepState`, one per car).

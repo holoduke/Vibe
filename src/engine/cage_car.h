@@ -19,6 +19,7 @@
 // substeps.
 #include "engine/physics_world.h"
 #include "engine/tyre_brush.h"
+#include "engine/car_corner.h"
 #include "engine/car_tilt.h"
 #include "engine/crumple.h"
 
@@ -189,7 +190,9 @@ public:
     // forward -1..1 (under 0: backwards), right -1..1, brake 0..1, handbrake 0..1, pedal: what the driver asks (the gearbox's)
     void input(float forward, float right, float brake, float handbrake, float pedal);
     void set_burnout(bool on) { burnout_ = on; }
-    void set_surface(const float grip[4], const float drag[4]);
+    void set_surface(const float grip[4], const float drag[4], const PhysicsWorld::WheelFit* fit=nullptr);
+    float rolling_scale(int w) const { return scale_[w]; }
+    float rolling_radius(int w) const { return P_.d.wheel_radius*scale_[w]; }
     // A wheel torn off (car_damage: a very hard blow at it, 2026-11-28): no spring, no tyre, no drive there - that
     // corner comes down on to the body's own contact and drags.
     void wheel_off(int w, bool off = true) { if (w >= 0 && w < 4) { off_[w] = off; wake(); } }
@@ -197,20 +200,39 @@ public:
     void step(float dt, World& w);
     struct PairStats {
         int contacts = 0;
+        glm::vec3 transfer{0}; // signed world impulse on the second body, including friction
+        glm::vec3 moment_a{0}, moment_b{0};
+        void exchange(glm::vec3 J,glm::vec3 arm_a,glm::vec3 arm_b) {
+            transfer+=J;
+            moment_a-=glm::cross(arm_a,J);
+            moment_b+=glm::cross(arm_b,J);
+        }
         float impulse = 0.0f, penetration = 0.0f;
         glm::vec3 point{0.0f}, normal{0.0f};
         // Material coordinates on the undeformed shells at the strongest contact.
         glm::vec3 skin_a{0.0f}, skin_b{0.0f};
         float strongest = 0.0f, slip = 0.0f;
+        int wheel_contacts=0, wheel_panel_contacts=0;
+        float tyre_work=0;     // energy lost to sliding tread (J)
+        float hook_impulse=0;
+        bool staggered=false, centred=false, glancing=false;
+        glm::vec3 anchor{0}, anchor_normal{0}; // latest loaded patch
         float correction = 0.0f; // combined position adjustment over all substeps, metres
     };
     // Both cars advance exactly once. The worlds must exclude the partner's rigid proxy.
     PairStats step_pair(float dt, World& world, Car& partner, World& partner_world);
     // Each chassis advances once per substep, even with multiple contacts.
-    static constexpr size_t kMaxGroup = 4;
+    static constexpr size_t kMaxGroup = 8;
+    size_t broken_braces() const;
+    const car_skin::Skin& skin() const { return skin_; }
+    const Corner& corner(int wheel) const { return corner_[wheel]; }
+    float arm_damage(int wheel) const { return arms_[wheel]; }
+    float engine_slack() const { return engine_slack_; }
+    float engine_travel() const;
+
     struct GroupStats { PairStats edge[kMaxGroup][kMaxGroup]{}; }; // i < j, normal from i to j
     static GroupStats step_group(float dt, Car* const* cars, World* const* worlds, size_t count);
-    void start_motion(glm::vec3 velocity, float yaw_rate);
+    void start_motion(glm::vec3 velocity, float yaw_rate, glm::vec2 pitch_roll={0,0});
 
     // the rigid frame (the body's origin: on the ground under mid-wheelbase, as built)
     glm::mat4 pose() const;
@@ -300,23 +322,55 @@ private:
     void prepare_step(float dt, World& world, StepStart& start);
     void finish_step(float dt, const StepStart& start);
     void solve_pair(Car& other, float h, PairStats& stats);
+    struct ContactBounds {
+        glm::vec3 lo, hi, outer_lo, outer_hi;
+    };
+    void solve_tyres(Car& other,float h,PairStats& stats,const ContactBounds& aBox,const ContactBounds& bBox);
     // (round 8: the cage's real crush where a car of finite mass is, and no overlap with it beyond the crushed surfaces - cage_car.cpp)
     void crush_and_hold(float h, std::vector<glm::vec3>& xp);
     void wake() { asleep_ = false; still_t_ = 0.0f; }
 
+    car_skin::Skin skin_;
     Params P_;
     // the points: the shell's ns_ (P_.nodes, what the damage, the contacts and the drawn flex see), then the hidden
     // core's, one per station, each held at a fixed mix of its station's four corners (core_w_) - it follows dents,
     // adds no stiffness, and carries mass where the shell has none
-    std::vector<glm::vec3> x0_, x_, v_;
+    std::vector<glm::vec3> x0_, x_, v_, sweep_;
     size_t ns_ = 0;
     std::vector<glm::vec4> core_w_;                        // per core point: the weights of its station's corners 0..3
     float core_share_ = 0.0f;
     void solve_core();
+    void update_hardpoints();
+    float wheel_angle(int wi) const;
+    size_t engine_station_=0;
+    float engine_slack_=0;
+    float arms_[4]{},bent_steer_[4]{};
+    PhysicsWorld::WheelFit fit_[4]{};
+    Corner corner_[4]{};
+    float scale_[4]{1,1,1,1};
+    enum class Member : unsigned char { Rail, Roof, Pillar, Sill, Brace };
+    std::vector<Member> members_;
+    std::vector<car_structure::Link> stops_;
     float tied_m(size_t n) const;                                           // (a corner and its share of the core: the mass a push on it meets)
     void  tie_add(size_t n, glm::vec3 d, std::vector<glm::vec3>& to) const;    // (add d to the corner, its share of d to its core)
     std::vector<glm::vec3> with_core(const std::vector<glm::vec3>& shell) const;
     std::vector<float> m_, im_, rest_, rest0_;
+    // 0 permanent rail, 1 sacrificial diagonal, 2 failed weld.
+    std::vector<unsigned char> brace_;
+    // Both endpoints must still agree before a cached ray can be reused.
+    // Traffic may reorder or recycle a chassis between frames. Each car
+    // owns its end of the contact in its own moving frame.
+    struct Patch {
+        uint64_t peer = 0;
+        glm::vec3 here{0}, normal{0};
+        bool staggered=false, centred=false, glancing=false;
+    };
+    uint64_t contact_id_ = 0;
+    Patch patches_[kMaxGroup]{};
+    const Patch* patch_for(uint64_t peer) const {
+        for (const Patch& patch : patches_) if (patch.peer == peer) return &patch;
+        return nullptr;
+    }
     std::vector<float> yield_;                         // per beam: the strain it yields at (init: from the car's weight)
     std::vector<float> crash_yield_;                   // lower collapse load in the overhangs during a coupled impact
     std::vector<float> over_;                          // per point: the beams' overload (yield excess, m) since take_overload

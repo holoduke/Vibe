@@ -195,6 +195,12 @@ void World::Impl::step_car(Agent& c, float dt) {
     // Its driver was shot (World::kill): it rolls to a stop where it is going (the branches
     // below, with no speed asked for); once it stands the others get out, and two minutes
     // later it is cleared away - nothing may stand for good.
+    if (c.regional) {
+        // Keep the displaced shuttle until it stops and the player leaves the apron.
+        if (glm::dot(c.knock,c.knock)<=1e-4f && std::abs(c.knock_w)<=1e-3f && !watched(c.pos,200.f))
+            c.shaken=std::max(0.f,c.shaken-dt);
+        return;
+    }
     if (c.driverless && (std::abs(c.speed) < 0.05f || c.cs == Waiting || c.cs == Parked)) {
         c.speed = 0.0f; c.pose = Pose::Park;
         if (c.abandoned <= 0.0f) put_out(c);
@@ -702,7 +708,7 @@ void World::Impl::step() {
     }
     { cost::Scope cs_(cost::Traffic);
     station_tick(kStep);      // (THE POLICE STATION, npc_station.cpp: whose patrol is over)
-    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (!a.regional && a.kind == Kind::Car && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
+    for (size_t i = 0; i < agents.size(); ++i) { Agent& a = agents[i]; if (a.kind == Kind::Car && (!a.regional || (a.shaken>0 && a.gone<=0)) && brain.due(aslot[i])) { step_car(a, brain.dt(aslot[i])); vs_publish(a); } }
     }
     { cost::Scope cs_(cost::Commuters); step_commute(); }
     wake_zones();

@@ -128,7 +128,12 @@ struct Lamp { glm::vec3 pos{0.0f}; float reach = 3.0f; glm::vec3 color{0.0f}; gl
 constexpr float kBoxSill = 0.32f;
 // `spin`: its turning (rad/s about the world's up; 2026-12-08): the air inside goes with the body as a turning body's does -
 //  vel + spin x (p - c) (body_velocity) -, so a car going round in a doughnut stirs the smoke round with it.
-struct Box { glm::vec3 c{0.0f}, x{1.0f, 0.0f, 0.0f}, z{0.0f, 0.0f, 1.0f}, half{1.0f}, vel{0.0f}; float inner = 0.0f; float spin = 0.0f; };
+struct Box { glm::vec3 c{0.0f}, x{1.0f, 0.0f, 0.0f}, z{0.0f, 0.0f, 1.0f}, half{1.0f}, vel{0.0f}; float inner = 0.0f; float spin = 0.0f; float bonnet_drop = 0.0f; };
+// Vehicle forward is -Z. The smoke box stores +Z, since cross(Z,X) is up.
+// A burning engine vents above its bonnet, below the roof of the cabin.
+inline float bonnet_drop(const Box& box,float bonnet_y) {
+    return std::clamp(0.35f+2.0f*box.half.y-bonnet_y,0.f,1.8f*box.half.y);
+}
 // The body's velocity at p (smoke_fluid.comp box_velocity: keep in step).
 inline glm::vec3 body_velocity(const Box& b, glm::vec3 p) { const glm::vec3 d = p - b.c; return b.vel + glm::vec3(b.spin * d.z, 0.0f, -b.spin * d.x); }
 // A body's turning from its forward axis now and a frame ago (rad/s about the world's up, right-handed: the sign body_velocity takes).
@@ -137,12 +142,30 @@ inline float yaw_rate(glm::vec3 fwd_prev, glm::vec3 fwd_now, float dt) {
     const float a = std::atan2(fwd_prev.z * fwd_now.x - fwd_prev.x * fwd_now.z, fwd_prev.x * fwd_now.x + fwd_prev.z * fwd_now.z);
     return a / dt;
 }
+inline float body_roof(const Box& b, float z) {
+    return b.half.y - b.bonnet_drop * glm::smoothstep(.20f, .43f, -z / std::max(b.half.z, .1f));
+}
+// A crushed panel may move a vent inside the solid proxy. Span at least
+// one cell outside that surface so solid_cell cannot erase the source.
+inline glm::vec3 fire_vent(const Box& b, glm::vec3 p, bool window) {
+    const glm::vec3 d = p - b.c;
+    const float z = glm::dot(d, b.z);
+    if (std::abs(z) >= b.half.z) return p;
+    if (window) {
+        const float side = glm::dot(d, b.x);
+        return p + b.x * std::copysign(std::max(b.half.x + kCell - std::abs(side), 0.f), side);
+    }
+    const glm::vec3 up = glm::cross(b.z, b.x);
+    return p + up * std::max(body_roof(b, z) + kCell - glm::dot(d, up), 0.f);
+}
 // whether p is inside a car's body box (smoke_fluid.comp in_box, the finest grid: keep in step)
 inline bool in_body(const Box& b, glm::vec3 p) {
     const glm::vec3 d = p - b.c, y = glm::cross(b.z, b.x);
     const float h = glm::dot(d, y);
     const float hw = h < -b.half.y + kBoxSill && b.inner > 0.0f ? b.inner : b.half.x;
-    return std::abs(glm::dot(d, b.x)) < hw && std::abs(glm::dot(d, b.z)) < b.half.z && std::abs(h) < b.half.y;
+    const float z=glm::dot(d,b.z);
+    const float roof = body_roof(b, z);
+    return std::abs(glm::dot(d,b.x))<hw && std::abs(z)<b.half.z && h> -b.half.y && h<roof;
 }
 
 // THE GROUND'S HEIGHTS under the outer grid, kept from frame to frame: the height at the lattice point
@@ -219,6 +242,14 @@ inline glm::vec4& field_corner() { static glm::vec4 c(0.0f); return c; }
 bool feed_dust(const void* key, glm::vec3 patch, glm::vec3 centre, glm::vec3 axle, float radius, glm::vec3 car_vel, glm::vec3 throw_vel, float mass, glm::vec3 color, float half_width = 0.12f, float spin = -1.0f);
 
 inline glm::vec3 extent() { return glm::vec3(float(kNX), float(kNY), float(kNZ)) * kCell; }
+// Limit fine-grid lighting and tighter ray steps to fires near that grid.
+// A remote fire in the field must not cover the whole screen with its bound.
+inline bool fine_flame(const Source& s, glm::vec3 origin) {
+    if (s.kind != KFlame || s.smoke <= 0.0f) return false;
+    const glm::vec3 d = s.patch - glm::clamp(s.patch, origin, origin + extent());
+    const float reach = 2.0f * s.radius;
+    return glm::dot(d, d) <= reach * reach;
+}
 inline glm::vec3 extent_outer() { return extent() * float(kOuterMul); }
 inline glm::vec3 extent_field() { return extent_outer() * float(kOuterMul); }
 inline glm::vec3 extent_of(int level) { return level <= 0 ? extent() : level == 1 ? extent_outer() : extent_field(); }
@@ -492,18 +523,29 @@ inline float dilute_kind(float d, float dt, float wind_ms, float turb, float fd,
 struct FlameTune {
     float burn = 3.2f;          // 1/s: the flame's burning-out rate (half gone in ~0.2 s: tongues ~0.5 - 1 m over a car's bay)
     float heat = 9.0f;          // the heat a unit of flame density gives the air each second
-    float soot_after = 0.92f;   // the burnt flame's share that is black soot (a car fire's smoke: oil, plastics, rubber)
+    float soot_after = 0.33f;   // the burnt flame's share that is black soot (a car fire's smoke: oil, plastics, rubber)
     float glow = 14.0f;         // the emission's strength at the freshest flame (HDR; the old flame sprites peaked at 6.4, but these are seen through less cover)
 };
+// Match the mixing-limited reaction in smoke_fluid.comp. The reference
+// rate is recovered for a mixture close to the middle of the two regimes.
+inline float flame_rate(float fuel_fraction,const FlameTune& k = FlameTune{}) {
+    const float rich=glm::smoothstep(.15f,.85f,fuel_fraction);
+    return std::max(k.burn,0.f)*glm::mix(1.32f,.73f,rich);
+}
 // The flame left of a cell's flame `f` (premultiplied) after dt, and the soot it adds (premultiplied): pass 3, keep in step.
-inline float flame_left(float f, float dt, const FlameTune& k = FlameTune{}) { return std::max(f, 0.0f) * std::exp(-k.burn * dt); }
-inline float flame_soot(float f, float dt, const FlameTune& k = FlameTune{}) { return (std::max(f, 0.0f) - flame_left(f, dt, k)) * k.soot_after; }
-// The flame's colour (unit brightness ramp, times glow) at a flame share `x` (1 fresh .. 0 burnt out): smoke_march.frag sv_flame.
+inline float flame_left(float f, float dt, const FlameTune& k = FlameTune{}, float fraction = .5f) {
+    return std::max(f, 0.0f) * std::exp(-flame_rate(fraction, k) * std::max(dt, 0.0f));
+}
+inline float flame_soot(float f, float dt, const FlameTune& k = FlameTune{}, float fraction = .5f) {
+    return (std::max(f, 0.0f) - flame_left(f, dt, k, fraction)) * std::clamp(k.soot_after, 0.0f, 1.0f);
+}
+// Thermal coordinate after mixing and heat release. See fire_radiance.glsl.
 inline glm::vec3 flame_colour(float x, const FlameTune& k = FlameTune{}) {
     x = std::clamp(x, 0.0f, 1.0f);
     const auto ss = [](float a, float b, float v) { const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
-    glm::vec3 c = glm::mix(glm::vec3(0.55f, 0.06f, 0.01f), glm::vec3(1.0f, 0.36f, 0.07f), ss(0.05f, 0.45f, x));
-    c = glm::mix(c, glm::vec3(1.0f, 0.78f, 0.42f), ss(0.55f, 0.95f, x));
+    glm::vec3 c=glm::mix(glm::vec3(.52f,.015f,.001f),glm::vec3(1,.135f,.006f),ss(.04f,.42f,x));
+    c=glm::mix(c,glm::vec3(1,.43f,.042f),ss(.39f,.75f,x));
+    c=glm::mix(c,glm::vec3(1,.80f,.38f),ss(.70f,1.f,x));
     return c * (k.glow * x * std::sqrt(x));
 }
 

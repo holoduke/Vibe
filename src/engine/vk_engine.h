@@ -3074,7 +3074,7 @@ private:
     int  smoke_look() const;          // 0 the procedural billow, 1 the flipbook (VIBE_SMOKE_LOOK)
     int  smoke_air() const;           // 0 vortons, 1 the grid, 2 both (VIBE_SMOKE_AIR)
     void jeep_positions(std::vector<glm::vec3>& out) const;    // where the posed cars stand (grass_trail.cpp)
-    JeepState* jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint = nullptr);
+    JeepState* jeep_load(const std::string& dir, const std::string& json, const glm::vec3* paint = nullptr, const std::function<void(JeepState&)>& configure = {});
     void      jeep_park(JeepState& J, glm::vec3 pos, float yaw);
     bool      race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 at, bool blow);      // an AI race car (its own cage, race_game.cpp) struck or leaned on: false when J is none (blow: its own contact deals no dent for 0.5 s)
     void      jeep_marks(JeepState& J, float dt);

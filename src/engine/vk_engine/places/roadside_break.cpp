@@ -932,6 +932,19 @@ void VulkanEngine::rbreak_tick(float dt) {
             }
         }
         });
+        // Use the normal closing speed recorded at impact, before the
+        // barrier slows the chassis. One deformation per fresh contact patch.
+        const bool localDamage=!net_ || net_->role()==net::Role::Solo || net_->role()==net::Role::Off;
+        if (localDamage && cdmg_) for (const auto& ct:cdmg_->contacts) {
+            if (!ct.fresh || ct.other_car || ct.closing<2.f) continue;
+            // VehicleContact points into the barrier. Match its road-facing normal.
+            if (roadside::bend_rail(ct.point,-ct.normal,.5f*J.tune.mass*ct.closing*ct.closing,R.remake)) {
+                J.obst_sig=~size_t(0);
+                changed=true;
+                if (log_on()) log::infof("[break] rail yielded at %.2f m/s",double(ct.closing));
+                break;
+            }
+        }
         const glm::vec3 cv = J.st.velocity;
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
         vibe::fn_part([&] {
@@ -979,7 +992,9 @@ void VulkanEngine::rbreak_tick(float dt) {
                     if (gap > reach) continue;
                     const glm::vec3 n = gap > -0.2f ? flat(right * (lx - qx) + fwd * (lz - qz), flat(cv, fwd)) : flat(cv, fwd);
                     const float closing = glm::dot(glm::vec3(cv.x, 0.0f, cv.z), n);
-                    prop_break::Strike s = prop_break::car_strike(it.kind, M, closing);
+                    const bool panel=localDamage && it.kind==Kind::FencePanel;
+                    prop_break::Strike s = prop_break::car_strike(it.kind,M,closing,
+                        panel ? prop_break::session().panel_strength(it.id):1.f);
                     // (the track's boards and bales also stand in the level's boxes for walkers, which the car is given too:
                     //  for them the blow is dealt as soon as they are within reach - both boxes go at once)
                     if (gap > touch && !(roadside::is_track(it.id) && roadside::track_walk_col(it.id) >= 0)) {
@@ -1024,6 +1039,18 @@ void VulkanEngine::rbreak_tick(float dt) {
                                              double(M), prop_break::spec(it.kind).name, double(closing), double(closing * 3.6f), double(s.car_v), double(s.car_v * 3.6f), double(s.absorbed / 1000.0f), double(s.dent_speed), double(s.piece_v));
                     // (born clear of the car's own boxes: one born inside it is thrown out hard and kicks the car)
                     if (auto* Pp = RoadBreakState::piece_of(R, it.id, true)) Pp->xf[3] += glm::vec4(n * std::max(0.0f, 0.3f - gap), 0.0f);
+                    if (panel) {
+                        // Pull on the fasteners shared with adjoining boards.
+                        for (const auto& next:R.scratch) {
+                            if (next.kind!=Kind::FencePanel || it.id==next.id ||
+                                std::abs(glm::dot(next.ax,it.ax))<.88f) continue;
+                            const auto delta=next.o-it.o;
+                            const float spacing=std::abs(glm::dot(delta,it.ax));
+                            if (std::abs(spacing-it.plate_h.x-next.plate_h.x)>.45f ||
+                                glm::length(delta-it.ax*glm::dot(delta,it.ax))>.55f) continue;
+                            prop_break::session().strain_panel(next.id,.25f*s.absorbed);
+                        }
+                    }
                     RoadBreakState::fall(*this, it.id, v, spin, 0, true, "struck by a car");
                     J.obst_sig = ~size_t(0);           // (the car's obstacles are gathered again: that box is gone - jeep.cpp jeep_feed_world)
                     changed = true;

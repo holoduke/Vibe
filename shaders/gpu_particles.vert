@@ -51,9 +51,21 @@ void main() {
         float hl = 0.5 * sl + w;
         c -= along * (0.5 * sl);                         // (the streak ends at the particle)
         ax = along * hl; ay = side * w;
+    } else if (kind == K_FLAME) {
+        // Project the rising parcel into the view. From overhead the
+        // projected axis disappears and the tongue foreshortens to a puff.
+        vec3 drift = q.vel_age.xyz + vec3(0,0.8,0);
+        vec2 screen = vec2(dot(drift,P.right.xyz),dot(drift,P.up.xyz));
+        float mag = length(screen);
+        vec2 dir = mag>0.001 ? screen/mag : vec2(0,1);
+        vec3 up = P.right.xyz*dir.x + P.up.xyz*dir.y;
+        vec3 side = P.right.xyz*dir.y - P.up.xyz*dir.x;
+        float width = r*(1.0-0.45*k);
+        float stretch = mag/max(length(drift),0.01);
+        ax = side*width;
+        ay = up*(width*(0.86+0.90*stretch));
     } else {
         float w = r;
-        if (kind == K_FLAME) w *= 1.0 - 0.45 * k;
         if (kind == K_DEBRIS) { w = max(r, px * 0.6); strength *= clamp(r / w, 0.3, 1.0); }
         float spin = (fl & 1) != 0 ? 0.0 : (kind == K_DEBRIS ? 9.0 : 0.25) * (q.info.z - 0.5);
         float ang = q.info.z * 6.2831853 + spin * q.vel_age.w;

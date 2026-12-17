@@ -20,6 +20,8 @@ namespace vibe {
 
 struct VulkanEngine::JeepState {
     bool loaded = false;
+    int shuttle_slot = -1;             // bus_place instance, including hidden buses in the count
+    bool shuttle_hit = false;          // draw the deformable model after contact
     std::string dir;                   // assets/<dir>
     size_t draw_first = 0;             // its first part in jeep_draw_
     bool posed = false;                // it stands somewhere (st is valid)
@@ -91,6 +93,11 @@ struct VulkanEngine::JeepState {
     std::vector<LampSpot> spots;
     bool      lamp_has_brake = false, lamp_rev = false, lamp_has_prev = false;
     uint8_t   lamp_blink = 0;
+    uint8_t   broken_heads = 0;
+    float head_power() const { return broken_heads==3 ? 0.f:broken_heads ? .5f:1.f; }
+    glm::vec3 beam_origin() const {
+        return broken_heads==1 ? head[1]:broken_heads==2 ? head[0]:.5f*(head[0]+head[1]);
+    }
     float     hazard_t = 0.0f, lamp_speed = 0.0f, lamp_steer = 0.0f;
     glm::vec2 lamp_p{0.0f}, lamp_f{0.0f, -1.0f};
     car_lamps::Indicate lamp_ind;
@@ -208,7 +215,7 @@ struct VulkanEngine::JeepState {
     bool      spawned = false, driving = false;
     PhysicsWorld::VehicleState st{};
     glm::mat4 body_prev{1.0f};
-    float     steer = 0.0f, steer_wheel = 0.0f;
+    float     steer = 0.0f, steer_wheel = 0.0f, steer_hold = 0.0f;
     float     upside_t = 0.0f;
     // The camera.
     float     cam_dist = 4.6f, look_idle = 10.0f;
@@ -231,7 +238,12 @@ struct VulkanEngine::JeepState {
     // others. net_owner: another player's machine (their id) - it is drawn from their states.
     bool      net_mine = false, net_driven = false;      // (net_driven: its owner sits at the wheel)
     uint32_t  net_owner = 0;
+    double    net_contact_since = -1; // first solved response in the sender's clock
+    float     net_prediction_s = 0; // negative while a moving driver's packets are too old for contact
+    bool      net_jump = false;
     float     net_roll[4]{ 0.0f, 0.0f, 0.0f, 0.0f };     // the wheels' turn, carried on from their speed
+    float     net_last_steer = 0;
+    bool      net_last_brake = false;
     float     net_send = 0.0f;                           // seconds until its next state goes out
     uint16_t  net_key = 0;                               // which car it is, the same on every machine (net_state.h car_key_*: init_jeep, npc_car_make)
     bool      braking() const { return (driving || net_owner != 0) && brake_in > 0.05f; }

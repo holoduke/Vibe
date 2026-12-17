@@ -691,10 +691,174 @@ private:
     int    n_ = 0;
 };
 
+// Increase send rate only for drivers whose paths may converge soon.
+// The transmitted pose is still sampled at a fixed physics tick.
+inline bool approaching_driver(float dx,float dz,float vx,float vz) {
+    const float speed2=vx*vx+vz*vz;
+    const float closing=-(dx*vx+dz*vz);
+    if (speed2<1.f || closing<=0) return false;
+    const float t=std::min(1.25f,closing/speed2);
+    const float x=dx+t*vx,z=dz+t*vz;
+    return x*x+z*z<64.f;
+}
+
+// Estimate travel separately from chassis yaw. A sliding car can spin in a straight line.
+struct CarMotion {
+    float acceleration = 0, turn = 0, yaw_accel = 0, vertical = 0;
+    static CarMotion estimate(const CarState& a, const CarState& b, float gap) {
+        CarMotion m;
+        // A 60 Hz stream sampled on 120 Hz physics ticks can deliver
+        // consecutive ticks around a frame boundary or a brake edge.
+        if (gap < .0075f || gap > .15f || a.key != b.key || a.car != b.car ||
+            !(a.flags & b.flags & kCarDriven) || ((a.flags | b.flags) & kCarTeleport)) return m;
+        float dv2 = 0, error2 = 0;
+        for (int k = 0; k < 3; ++k) {
+            const float dv = b.v[k] - a.v[k];
+            const float d = (b.p[k] - a.p[k]) - .5f * gap * (a.v[k] + b.v[k]);
+            dv2 += dv * dv;
+            error2 += d * d;
+        }
+        // Never fit a crash impulse or a position reset as sustained tyre force.
+        if (dv2 > 22.f * 22.f * gap * gap || error2 > .25f * .25f) return m;
+        const int wheels = (a.flags & b.flags) >> 4;
+        if (!wheels) {
+            const float ay = (b.v[1] - a.v[1]) / gap;
+            if (((a.flags | b.flags) >> 4) == 0 && ay < -5 && ay > -15)
+                m.vertical = ay;
+            return m;
+        }
+        if (!(wheels & (wheels - 1))) return m;   // only one tyre stayed planted
+        const float u = std::sqrt(a.v[0]*a.v[0] + a.v[2]*a.v[2]);
+        const float v = std::sqrt(b.v[0]*b.v[0] + b.v[2]*b.v[2]);
+        const float dot = a.v[0]*b.v[0] + a.v[2]*b.v[2];
+        if (dot <= 0 || v < .05f) return m;
+        m.acceleration = std::clamp((v - u) / gap, -15.f, 12.f);
+        if ((b.flags & kCarBrake) && m.acceleration > 0) m.acceleration = 0;
+        if ((a.flags & kCarBrake) && !(b.flags & kCarBrake) && m.acceleration < 0) m.acceleration = 0;
+        // The first sample crossing a brake edge includes some coasting.
+        // Only increase observed deceleration when the wheel load already
+        // produced a clear slowdown. Never infer braking from a lamp alone.
+        if ((b.flags&kCarBrake) && !(a.flags&kCarBrake) && m.acceleration < -1.f)
+            m.acceleration=std::min(m.acceleration,std::max(-10.f,m.acceleration*1.35f));
+        if (std::min(u,v) < 1.f) return m;
+        const float limit = std::min(1.8f, 16.f / v);
+        const float path = std::atan2(b.v[0]*a.v[2] - b.v[2]*a.v[0], dot) / gap;
+        m.turn = std::clamp(path, -limit, limit);
+        // Follow a developing turn only when the tyres and body agree.
+        // Countersteer, wheelspin and yaw alone cannot bend the travel path.
+        const float yaw = .5f * (a.w[1] + b.w[1]);
+        if (std::abs(path - yaw) < .15f && std::abs(b.steer) >= .02f && a.steer*b.steer >= 0) {
+            m.yaw_accel = std::clamp((b.w[1] - a.w[1]) / gap, -3.f, 3.f);
+            m.turn = std::clamp(path + .5f * gap * m.yaw_accel, -limit, limit);
+        }
+        // On rapid countersteer the latest path still points into the
+        // previous bend. Unwind it towards zero, without guessing a turn
+        // into the next lane until grounded motion confirms it.
+        if (a.steer*b.steer < 0 && std::abs(b.steer-a.steer)>.035f &&
+            std::abs(path-yaw)<.22f && m.turn*(b.w[1]-a.w[1])<0)
+            m.yaw_accel=std::clamp((b.w[1]-a.w[1])/gap,-3.f,3.f);
+        return m;
+    }
+
+    // Integrate over a short arc, then coast if more packets are missing.
+    // Return the mean yaw rate for the quaternion, keeping the end rate in s.
+    float advance(CarState& s, float dt) const {
+        // Confirmed braking can persist through the full contact window.
+        const bool braking = (s.flags & kCarBrake) && acceleration < 0;
+        const float h = std::min(dt, braking ? .001f * kMaxExtrapolateMs : .18f);
+        const float vx = s.v[0], vz = s.v[2];
+        const float speed = std::sqrt(vx*vx + vz*vz);
+        if (speed > .001f) {
+            const float t = acceleration < 0 ? std::min(h, speed / -acceleration) : h;
+            const float end = std::max(0.f, speed + acceleration * t);
+            const float arc = turn*yaw_accel<0 ? std::min(t,-turn/yaw_accel):t;
+            const float angle = arc * (turn + .5f * yaw_accel * arc);
+            const float c = angle ? std::cos(.5f * angle) : 1.f;
+            const float sn = angle ? std::sin(.5f * angle) : 0.f;
+            const float x = c*vx + sn*vz, z = c*vz - sn*vx;
+            const float distance = .5f * (speed + end) * t / speed;
+            s.v[0] = (c*x + sn*z) * (end / speed);
+            s.v[2] = (c*z - sn*x) * (end / speed);
+            s.p[0] += x * distance + s.v[0] * (dt - t);
+            s.p[2] += z * distance + s.v[2] * (dt - t);
+        }
+        s.p[1] += s.v[1] * dt + vertical * h * (dt - .5f * h);
+        s.v[1] += vertical * h;
+        s.w[1] += yaw_accel * h;
+        return s.w[1] - .5f * yaw_accel * h*h / std::max(dt, 1.e-6f);
+    }
+};
+
 // The states received for one car, in time order (the players' SnapBuffer, for a car).
 // Times are session milliseconds WITH their fraction: at 100 km/h a whole millisecond is 3 cm,
 // and a car stamped and sampled in whole milliseconds moved unevenly by that much every frame.
 struct CarBuffer {
+    CarMotion motion;
+    float jitter_ms=0, previous_delay=-1;
+    float centre_y=0, centre_z=0;
+    double last_impact_ms=-1.e6;
+    float drift[3]{};
+    // A collision can separate two compressed shells by shifting their
+    // positions without adding velocity. Learn the persistent part across
+    // several short samples. Do not feed this back into momentum or yaw.
+    void update_drift(double t,const CarState& s) {
+        float residual[3]{};
+        float span=0;
+        if ((s.flags&kCarDriven) && !(s.flags&kCarTeleport) && t-last_impact_ms<1800.) {
+            const CarState* b=&s;
+            double end=t;
+            for (auto i=snaps.rbegin();i!=snaps.rend() && span<.075f;++i) {
+                const auto& a=i->s;
+                const float dt=float(end-i->t)*.001f;
+                if (dt<.006f || dt>.10f || !(a.flags&kCarDriven) || (a.flags&kCarTeleport) || a.key!=s.key) break;
+                float from[3], to[3], error[3], e2=0, dv2=0;
+                centre_offset(a,from); centre_offset(*b,to);
+                for (int k=0;k<3;++k) {
+                    const float dv=b->v[k]-a.v[k];
+                    dv2+=dv*dv;
+                    error[k]=b->p[k]-a.p[k]+(to[k]-from[k])-.5f*dt*(a.v[k]+b->v[k]);
+                    e2+=error[k]*error[k];
+                }
+                if (dv2>2.25f || e2>4.f*dt*dt) break;
+                for (int k=0;k<3;++k) residual[k]+=error[k];
+                span+=dt;
+                end=i->t;
+                b=&a;
+            }
+        }
+        for (int k=0;k<3;++k) {
+            const float rate=span>=.045f ? std::clamp(residual[k]/span,-.8f,.8f):0.f;
+            drift[k]=span>=.045f ? .5f*(drift[k]+rate):0;
+        }
+    }
+    void set_centre(float y,float z) {
+        if (y!=centre_y || z!=centre_z) { smooth.forget(); for (float& d:drift) d=0; }
+        centre_y=y; centre_z=z;
+    }
+    // The packet contains the body origin, but velocity is measured at
+    // the centre of mass. Rotate its local offset into the world frame.
+    void centre_offset(const CarState& s,float (&out)[3]) const {
+        const auto& q=s.q;
+        const float x=q[0], y=q[1], z=q[2], w=q[3];
+        out[0]=2*((x*y-z*w)*centre_y+(x*z+y*w)*centre_z);
+        out[1]=(1-2*(x*x+z*z))*centre_y+2*(y*z-x*w)*centre_z;
+        out[2]=2*(y*z+x*w)*centre_y+(1-2*(x*x+y*y))*centre_z;
+    }
+    float confidence(double age) const {
+        const float irregular=std::clamp((jitter_ms-4.f)/30.f,0.f,1.f);
+        return 1.f-irregular*std::clamp(float(age-60.+jitter_ms)/200.f,0.f,.85f);
+    }
+    // Interest management can send distant drivers very sparsely. Keep
+    // drawing them, but don't collide with a long guess or a frozen car.
+    bool contact_current(double shown_ms, double seconds_since_rx) const {
+        if (snaps.empty()) return false;
+        const auto& last = snaps.back();
+        const auto& s = last.s;
+        const float speed2 = s.v[0]*s.v[0] + s.v[1]*s.v[1] + s.v[2]*s.v[2];
+        const float spin2 = s.w[0]*s.w[0] + s.w[1]*s.w[1] + s.w[2]*s.w[2];
+        if (speed2 < .25f && spin2 < .04f) return true;
+        return stall_ms==0 && std::max(shown_ms - last.t, seconds_since_rx * 1000.) <= kMaxExtrapolateMs;
+    }
     struct Snap { double t; CarState s; };
     std::deque<Snap> snaps;
     uint32_t dropped = 0;
@@ -726,8 +890,29 @@ struct CarBuffer {
         // (2026-12-13, the review: a DRIVEN car far from this client is told ten, two or one-in-two-seconds times a second
         //  - car_interest.h - and was carried on for a quarter of a second: beyond 1.2 km it went and stood by turns. It is
         //  carried on as long as its states are apart, and a quarter more.)
+        const float arrival=float(std::clamp(now-t,0.,2000.));
+        if (snaps.empty() || (s.flags&kCarTeleport)) jitter_ms=0;
+        else jitter_ms+=.125f*(std::abs(arrival-previous_delay)-jitter_ms);
+        previous_delay=arrival;
+        stall_ms=0;
+        motion = snaps.empty() ? CarMotion{} : CarMotion::estimate(snaps.back().s, s, float(t - snaps.back().t) * .001f);
+        if (snaps.empty() || (s.flags & kCarTeleport) || ((s.flags^snaps.back().s.flags)&kCarDriven)) {
+            smooth.forget();
+            last_impact_ms=-1.e6;
+        } else if (s.flags&kCarDriven) {
+            const auto& a=snaps.back();
+            const float dt=float(t-a.t)*.001f;
+            float dv2=0;
+            for (int k=0;k<3;++k) {
+                const float dv=s.v[k]-a.s.v[k];
+                dv2+=dv*dv;
+            }
+            const float threshold=std::max(1.6f,dt*32.f);
+            if (dt<.16f && dv2>threshold*threshold) last_impact_ms=t;
+        }
         carry_ms = float(kMaxExtrapolateMs);
         if (!snaps.empty() && (s.flags & kCarDriven) && t - snaps.back().t < 4000.0) carry_ms = float(std::clamp(1.25 * (t - snaps.back().t) + 60.0, double(kMaxExtrapolateMs), 2600.0));
+        update_drift(t,s);
         snaps.push_back({ t, s });
         while (snaps.size() > 64) snaps.pop_front();
         clock.arrived(now - t);
@@ -749,16 +934,96 @@ struct CarBuffer {
     SmoothCorrection smooth;
     static constexpr float kCarSmoothS = 0.10f;   // a correction fades with this time constant
     static constexpr float kCarSnapM = 3.0f;      // ... unless it is larger: then it is taken at once
-    void forget_sender() { snaps.clear(); clock.forget(); smooth.forget(); }
+    double stall_ms=0;
+    void forget_sender() { snaps.clear(); clock.forget(); smooth.forget(); stall_ms=0; }
     // `now`: the session's time (ms) of this frame; `passed_ms`: since the last call. The time it is shown
     // at is now + clock.lead_now (rt_out).
     Sample present(double now, double passed_ms, double* rt_out = nullptr) {
         const double passed = std::clamp(passed_ms, 0.0, 200.0);
-        const double rt = clock.at(now, passed);
+        double rt = clock.at(now, passed);
+        // A frame hitch can pause both peers. With no pose newer than
+        // the start of the hitch, allow only the six physical catch-up
+        // ticks in game_loop.cpp. Wait for fresh evidence before contact.
+        if (!snaps.empty() && (snaps.back().s.flags & kCarDriven)) {
+            if (passed_ms>100) {
+                smooth.forget();
+                if (rt-snaps.back().t>=passed_ms-5) stall_ms+=passed_ms-50.;
+            }
+            if (stall_ms>0) rt=std::max(snaps.back().t,rt-stall_ms);
+        }
         if (rt_out) *rt_out = rt;
         Sample o = sample(rt);
         if (!o.valid) { smooth.forget(); return o; }
-        smooth.apply(o.s.p, o.s.v, float(passed) * 0.001f, o.teleported, kCarSmoothS, kCarSnapM);
+        // Advance the previous pose with midpoint velocity under tyre forces.
+        // Exclude discontinuities so an impact can't pull the car through its target.
+        if (smooth.shown_ok && (o.s.flags & kCarDriven) && passed > 0 && passed < 80) {
+            const float bound = .022f * float(passed);
+            for (int k = 0; k < 3; ++k) {
+                const float dv = o.s.v[k] - smooth.shown_v[k];
+                if (std::abs(dv) < bound) smooth.shown_v[k] += .5f * dv;
+            }
+        }
+        float pivot[3]{};
+        if ((o.s.flags&kCarDriven) && (centre_y!=0 || centre_z!=0)) {
+            // Extrapolation advanced the mass centre linearly. Smooth that
+            // trajectory, then recover the origin using the updated attitude.
+            float from[3];
+            centre_offset(o.extrapolated ? snaps.back().s:o.s,from);
+            centre_offset(o.s,pivot);
+            for (int k=0;k<3;++k) o.s.p[k]+=from[k];
+        }
+        const float impact=std::clamp(float((last_impact_ms+800.-rt)/300.),0.f,1.f);
+        float visual_v[3];
+        const float carry=o.extrapolated ? float(std::min(rt-snaps.back().t,100.))*.001f:0;
+        for (int k=0;k<3;++k) {
+            o.s.p[k]+=drift[k]*carry;
+            visual_v[k]=o.s.v[k]+(carry>0 ? drift[k]:0);
+        }
+        smooth.apply(o.s.p, visual_v, float(passed) * 0.001f, o.teleported, kCarSmoothS-.065f*impact, kCarSnapM);
+        // Bound how far visual easing can move a driver's contact surface
+        // after a correction. Apply the same position to rendering and physics.
+        if ((o.s.flags & kCarDriven) && rt - snaps.back().t <= kMaxExtrapolateMs) {
+            const float x = smooth.corr[0], z = smooth.corr[2];
+            const float d2=x*x+z*z+impact*smooth.corr[1]*smooth.corr[1];
+            const float limit=.06f-.035f*impact;
+            if (d2 > limit*limit) {
+                const float scale = limit / std::sqrt(d2);
+                for (int k=0;k<3;++k) {
+                    if (k==1 && impact<=0) continue;
+                    o.s.p[k] += smooth.corr[k] * (scale - 1.f);
+                    smooth.corr[k] *= scale;
+                    smooth.shown_p[k] = o.s.p[k];
+                }
+            }
+        }
+        // After a hard blow the usual correction keeps carrying the car
+        // through its neighbour. Bound that error along the impulse alone.
+        // Leave cornering, normal braking and tangential smoothing intact.
+        if (o.extrapolated && snaps.size()>=2 && rt-snaps.back().t<120.0) {
+            const auto& a=snaps[snaps.size()-2];
+            const auto& b=snaps.back();
+            const float gap=float(b.t-a.t)*.001f;
+            if (gap>0 && gap<=.12f && !(b.s.flags & kCarTeleport)) {
+                float dv[3], dv2=0, along=0;
+                for (int k=0;k<3;++k) {
+                    dv[k]=b.s.v[k]-a.s.v[k];
+                    dv2+=dv[k]*dv[k];
+                    along+=dv[k]*smooth.corr[k];
+                }
+                // Require both an appreciable velocity step and more than
+                // four g. A long packet gap alone is no sign of an impact.
+                const float threshold=std::max(2.f,40.f*gap);
+                if (dv2>threshold*threshold && along<0) {
+                    const float cut=std::max(0.f,-along-.04f*std::sqrt(dv2))/dv2;
+                    for (int k=0;k<3;++k) {
+                        smooth.corr[k]+=dv[k]*cut;
+                        o.s.p[k]+=dv[k]*cut;
+                        smooth.shown_p[k]=o.s.p[k];
+                    }
+                }
+            }
+        }
+        for (int k=0;k<3;++k) o.s.p[k]-=pivot[k];
         return o;
     }
 
@@ -768,15 +1033,21 @@ struct CarBuffer {
         o.valid = true;
         if (rt <= snaps.front().t) { o.s = snaps.front().s; return o; }
         if (rt >= snaps.back().t) {
-            // Nothing newer: on along its velocity for a quarter of a second at most, then it stands.
-            // (a parked car is told once a second: it has no velocity, so it simply stays)
-            // (2026-12-05: round the bend it is in - the velocity turned by the turn rate, w x v - and turned
-            //  itself by that rate: a car shown at the present is carried on every frame by a frame or two)
+            // Sparse long-distance streams can coast beyond the contact window.
             const float dt = float(std::min(rt - snaps.back().t, double(carry_ms))) * 0.001f;
             o.s = snaps.back().s;
-            const float* v = o.s.v; const float* w = o.s.w;
-            const float wxv[3] = { w[1] * v[2] - w[2] * v[1], w[2] * v[0] - w[0] * v[2], w[0] * v[1] - w[1] * v[0] };
-            for (int i = 0; i < 3; ++i) o.s.p[i] += v[i] * dt + 0.5f * wxv[i] * dt * dt;
+            float w[3] = {o.s.w[0], o.s.w[1], o.s.w[2]};
+            if (o.s.flags & kCarDriven) {
+                auto predicted=motion;
+                // Unstable spacing makes a second derivative especially noisy.
+                // Keep measured steering and braking even if the next packet is late.
+                predicted.yaw_accel*=confidence(rt-snaps.back().t);
+                w[1] = predicted.advance(o.s, dt);
+            } else {
+                const float* v = o.s.v;
+                const float wxv[3] = { w[1] * v[2] - w[2] * v[1], w[2] * v[0] - w[0] * v[2], w[0] * v[1] - w[1] * v[0] };
+                for (int i = 0; i < 3; ++i) o.s.p[i] += v[i] * dt + 0.5f * wxv[i] * dt * dt;
+            }
             const float wl = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
             if (wl * dt > 1e-6f) {
                 const float h = 0.5f * wl * dt, sh = std::sin(h) / wl;

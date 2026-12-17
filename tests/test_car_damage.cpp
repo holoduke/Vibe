@@ -1,5 +1,6 @@
 // The cage and beam maths of car damage (src/engine/car_damage.h).
 #include "engine/car_damage.h"
+#include "engine/net/net.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -164,10 +165,128 @@ TEST_CASE("the wire carries a car's damage and nothing else", "[car_damage]") {
     }
     // damaged or cut short: refused
     CHECK(!decode(w.data(), w.size() - 1, car, b));
-    std::vector<uint8_t> bad = w; bad[0] = 7;
+    std::vector<uint8_t> bad = w; bad[0] = 8;
     CHECK(!decode(bad.data(), bad.size(), car, b));
     State other; other.cage.rest.resize(12); other.cage.pos.resize(12);
     CHECK(!decode(w.data(), w.size(), car, other));
+}
+
+TEST_CASE("Remote pickup travel follows a folded rail and a bent knuckle", "[car_damage][hubstrike]") {
+    State a; a.reset(make());
+    const glm::vec3 centre(-.8f,.34f,-1.3f);
+    const auto intact=a;
+    a.hub_bend[0]={.6f,.2f,.15f};
+    a.wheel_hp[0]=29;
+    a.flat=1;
+    CHECK(a.same_body_mesh(intact));
+    const auto shift=a.wheel_shift(0,centre,.34f);
+    CHECK(shift.x==Catch::Approx(.6f*.3f*.34f));
+    for (size_t i=0;i<a.cage.pos.size();i+=4) a.cage.pos[i]+=glm::vec3(.11f,.06f,.09f);
+    const auto moved=a.wheel_shift(0,centre,.34f);
+    CHECK(moved.x>shift.x+.025f);
+    CHECK(moved.z>shift.z+.02f);
+    CHECK(moved.y==0);
+    CHECK(a.wheel_shift(1,{.8f,.34f,-1.3f},.34f)==glm::vec3(0));
+    CHECK_FALSE(a.same_body_mesh(intact));
+    const auto packet=encode(a,1);
+    State b=intact;
+    uint8_t id=0;
+    REQUIRE(decode(packet.data(),packet.size(),id,b));
+    CHECK(glm::distance(b.wheel_shift(0,centre,.34f),moved)<.00001f);
+    const auto previous=b;
+    REQUIRE(decode(packet.data(),packet.size(),id,b));
+    CHECK(b.same_body_mesh(previous));
+    b.marks.emplace_back();
+    CHECK_FALSE(b.same_body_mesh(previous));
+    b.marks.clear();
+    b.hp[kBumperF]=.25f*piece_hp(kBumperF);
+    CHECK_FALSE(b.same_body_mesh(previous));
+}
+
+TEST_CASE("A full wreck fits the damage channel with all four wheel mounts", "[car_damage][hubstrike]") {
+    State a; a.reset(make());
+    a.marks.resize(kMaxMarks);
+    a.marks[0].shortening=.0987f;
+    a.marks.back().shortening=.14f;
+    a.crack[2]=81; a.fire=2; a.fire_age=12.25f; a.flat=9;
+    const auto legacy=encode(a,19);
+    REQUIRE(legacy.front()==6);
+    for (int w=0;w<4;++w) {
+        a.hub_bend[w]=glm::normalize(glm::vec3(w-1.6f,.63f,2-w))*(1.f-.13f*w);
+        a.wheel_hp[w]=17.125f+32.f*w;
+        a.arm_peak[w]=.95f-.18f*w;
+    }
+    const auto full=encode(a,19);
+    REQUIRE(full.front()==7);
+    REQUIRE(full.size()==legacy.size()+33);
+    CHECK(full.size()<=vibe::net::Session::kMaxCarDamageBytes);
+    State b; b.reset(make());
+    uint8_t id=0;
+    REQUIRE(decode(full.data(),full.size(),id,b));
+    CHECK(id==19);
+    REQUIRE(b.marks.size()==kMaxMarks);
+    CHECK(b.marks.front().shortening==Catch::Approx(.099f));
+    CHECK(b.marks.back().shortening==Catch::Approx(.14f));
+    CHECK(b.fire_age==a.fire_age);
+    CHECK(b.crack[2]==a.crack[2]);
+    CHECK(b.flat==a.flat);
+    for (int w=0;w<4;++w) {
+        CHECK(glm::length(b.hub_bend[w])<=1.000001f);
+        CHECK(glm::distance(b.hub_bend[w],a.hub_bend[w])<.00003f);
+        CHECK(std::abs(b.wheel_hp[w]-a.wheel_hp[w])<.30f);
+        CHECK(std::abs(b.arm_peak[w]-a.arm_peak[w])<.002f);
+    }
+
+    // Rejected snapshots must not replace any previous wheel or body data.
+    b.marks.clear(); b.gen=65535; id=32;
+    const auto old=b.hub_bend[0];
+    for (size_t n=0;n<full.size();++n) CHECK_FALSE(decode(full.data(),n,id,b));
+    auto bad=full;
+    bad.push_back(0);
+    CHECK_FALSE(decode(bad.data(),bad.size(),id,b));
+    bad=full;
+    for (int k=0;k<3;++k) {
+        bad[bad.size()-6+2*k]=255;
+        bad[bad.size()-5+2*k]=127;
+    }
+    CHECK_FALSE(decode(bad.data(),bad.size(),id,b));
+    bad=full;
+    bad[5]|=0x80; // both present and detached
+    CHECK_FALSE(decode(bad.data(),bad.size(),id,b));
+    CHECK(id==32);
+    CHECK(b.marks.empty());
+    CHECK(b.gen==65535);
+    CHECK(b.hub_bend[0]==old);
+    REQUIRE(decode(legacy.data(),legacy.size(),id,b));
+    REQUIRE(b.marks.size()==kMaxMarks);
+    CHECK(b.marks.front().shortening==Catch::Approx(.099f));
+    for (int w=0;w<4;++w) {
+        CHECK(b.hub_bend[w]==glm::vec3(0));
+        CHECK(b.arm_peak[w]==0);
+        CHECK(b.wheel_hp[w]==kWheelHp);
+    }
+}
+
+TEST_CASE("Wheel strength, a bent hub and a detached wheel travel independently", "[car_damage][hubstrike]") {
+    State a; a.reset(make());
+    const auto base=encode(a,1).size();
+    a.wheel_hp[0]=.08f;
+    a.hub_bend[1]={-.12f,.1f,.42f};
+    a.lost=uint16_t(1u<<(kWheelBit+2));
+    a.hub_bend[2]={.5f,-.2f,.4f};
+    const auto p=encode(a,1);
+    REQUIRE(p.size()==base+9);
+    State b; b.reset(make());
+    uint8_t id=0;
+    REQUIRE(decode(p.data(),p.size(),id,b));
+    CHECK(b.wheel_hp[0]>0);
+    CHECK(b.wheel_hp[0]<.3f);
+    CHECK(b.wheel_hp[1]==kWheelHp);
+    CHECK(glm::distance(b.hub_bend[1],a.hub_bend[1])<.00003f);
+    CHECK(b.hub_bend[2]==glm::vec3(0));
+    CHECK(b.wheel_hp[2]==0);
+    CHECK(b.lost==a.lost);
+    CHECK(b.wheel_hp[3]==kWheelHp);
 }
 
 TEST_CASE("laser shots: scorch, a blown tyre, the engine bay heats up and the car blows up", "[car_damage]") {

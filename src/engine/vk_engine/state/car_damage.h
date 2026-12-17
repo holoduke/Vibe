@@ -7,6 +7,9 @@
 #include "engine/car_damage.h"
 #include "engine/physics_world.h"      // (PhysicsWorld::VehicleContact)
 #include "engine/car_flap.h"
+#include "engine/car_panel_motion.h"
+#include "engine/net/car_release.h"
+#include "engine/car_engine.h"
 #include "engine/mesh.h"
 
 #include <future>
@@ -25,7 +28,12 @@ struct VulkanEngine::CarDamageState {
         float toughness = 1.0f;
         // every drawn part of the body that bends (the body's, the doors', the pieces'): where it is
         // in a car's run of jeep_draw_ (from draw_first), which piece, its vertices as built
-        struct Part { size_t offset = 0; int piece = 0; bool inner = false; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
+        struct Part {
+            int corner=-1;
+            bool power_unit=false,rear=false;
+            glm::vec3 pivot{0},extent{0};
+            float radius=1;
+            size_t offset = 0; int piece = 0; bool inner = false; bool paint=false; std::vector<int8_t> lip; std::vector<Vertex> verts; std::vector<uint32_t> idx; };      // (inner: a part behind a piece - car_inner_parts.h - bent with the body, not in the cage's outline)
         std::vector<Part> parts;
         car_damage::Cage cage;                                      // as built (made at the first blow: cheap)
         std::vector<car_damage::Frame> rest_f;
@@ -74,6 +82,9 @@ struct VulkanEngine::CarDamageState {
         double    win_shot_at[6] = {};            // (a bolt is tested step after step: the same one again within a moment is not another)
         float     scrape_t = 0.0f;                // contacts that go on are taken at most every 0.1 s
         float     net_t = 0.0f;                   // seconds to its next state on the network
+        uint16_t sent_lost=0;
+        uint8_t sent_windows=0;
+        float burst_left=0;
         uint32_t  net_sent = 0xFFFFFFFFu;
         uint32_t  physics_synced = 0;             // the changes the simulated cage-driven car has been told of (its beams' rest)
         bool      placed_dirty = true;            // its pieces must be placed again (a parked car)
@@ -81,6 +92,9 @@ struct VulkanEngine::CarDamageState {
         std::vector<glm::vec3> draw_pos, upload_pos; // cage snapshots for visible and in-flight meshes
         float     engine = 1.0f;                  // the engine's health 0..1 (car_engine_health: from the cage's crush; cached for engine_gen)
         float     exhaust_leak = 0;
+        car_engine::RunningGear running_gear;
+        float drip_in=0;
+        uint32_t lens_gen=~0u;
         uint32_t  engine_gen = 0xFFFFFFFFu;
         float     smoke_acc = 0.0f;               // the bonnet's smoke still owed (puffs)
         // LASER SHOTS (car_shot.cpp): the blast shown, the flames and sparks owed, the wreck's paint (kept to put back
@@ -94,6 +108,9 @@ struct VulkanEngine::CarDamageState {
         // CRASH SPECTACLE (car_crashfx.cpp, 2026-12-05): a torn-off wheel's start as its owner told it (else worked out
         // here), its body's half width (the body's frame is at its inner face); the fire's emitters and light, the
         // scrape's; what has been told to the other machines (Event::CarFx)
+        net::ReleasePose debris_pose[16]{};
+        struct PanelRelease { glm::vec3 velocity{0}, spin{0}; bool received=false; };
+        PanelRelease release[car_damage::kPieces]{};
         glm::vec3 wthrow_v[4]{}, wthrow_w[4]{};
         bool      wthrow_set[4] = {};
         float     wbody_hh[4] = {};
@@ -110,10 +127,13 @@ struct VulkanEngine::CarDamageState {
         // LOOSE PIECES SWING (2026-12-12, round 2; engine/car_flap.h): each piece's swing on its hinge, driven by the car's own
         // acceleration (from where it was drawn, frame to frame, smoothed); only drawn, never sent
         car_flap::Swing flap[car_damage::kPieces];
+        car_damage::PanelAttachment mounted[car_damage::kPieces];
         glm::vec3 flap_p{0.0f}, flap_v{0.0f}, flap_acc{0.0f};
         bool      flap_have = false;
     };
     std::unordered_map<const void*, std::unique_ptr<Car>> cars;
+    size_t peers_seen = 0;
+    float join_resend = 0;
     const void* self_bending = nullptr;        // the car whose cage the physics simulates (it bends by itself: hit() does not push its cage)
     Car* car(const VulkanEngine::JeepState& J, bool make);          // its damage (made, with its kind's cage, when `make`)
     const car_damage::Cage* cage_of(const std::string& dir);      // a kind's cage as built (made now if it is not yet: cheap)
@@ -141,6 +161,8 @@ struct VulkanEngine::CarDamageState {
     VkCommandPool pool = VK_NULL_HANDLE;           // (the writes' command buffers)
     std::vector<uint8_t> flag;                    // per jeep_draw_ entry: 1 = a damaged car's (tex_params.w -2: its scratches)
     std::vector<PhysicsWorld::VehicleContact> contacts;
+    struct Spill { glm::vec3 point; float radius,life; bool oil; };
+    std::vector<Spill> spills;
     uint64_t uploads = 0;                         // (the ray-tracing structure's signature)
     // cost (VIBE_LOG_CAR_DAMAGE)
     double ms_tick = 0.0, ms_upload = 0.0, ms_bind = 0.0;
