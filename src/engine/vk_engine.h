@@ -1399,6 +1399,8 @@ private:
     // Empty hands (2026-12-05; key 0, the mouse wheel's ring, D-pad right held - game/weapon_select.h): weapon_ is the one
     // that comes back; nothing is drawn in the hands, nothing fires; replicated as weapon 3.
     bool holstered_ = false;
+    bool inventory_empty_ = false;  // persists across respawns and Continue, unlike putting a weapon away
+    void set_inventory_empty(bool empty);
     bool gun_in_hand() const { return (weapon_ == 0 || weapon_ == 2 || weapon_ == 3 || weapon_ == 4) && !flashlight_on_ && !holstered_; }
     bool tablet_in_hand() const { return weapon_ == 1 && !flashlight_on_ && !holstered_; }
     // SLEEP in a bed (2026-12-05; vk_engine/player/sleep.cpp, the rules: game/sleep.h): E at a bed of a house.
@@ -2122,7 +2124,8 @@ private:
     // police that hunt them, the armed people's fire. The host's (or a game alone) decides; a client is told.
     void wanted_crime(uint32_t who, int crime, glm::vec3 at);              // a crime by that player (game::wanted::Crime); who: net id, 0 alone
     void wanted_shot(uint32_t who, glm::vec3 origin, glm::vec3 dir);       // a shot of that player's: near people, near armed people
-    void wanted_died(uint32_t who);                                        // that player died: his stars go
+    void wanted_clear(uint32_t who);                                       // clear stars on death or a manual restart
+    void wanted_died(uint32_t who);
     void wanted_tick(float dt);                                            // (tick_fx) seen, decay, the hunt, arrests, the armed people's fire
     void wanted_event(const net::Event& e);                                // (multiplayer.cpp) Event NpcFire / Wanted from the host
     void wanted_player_hit(float dmg, glm::vec3 from, glm::vec3 dir);      // this machine's player hit by an NPC's shot

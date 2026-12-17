@@ -70,6 +70,17 @@
 
 namespace vibe {
 
+void VulkanEngine::set_inventory_empty(bool empty) {
+    inventory_empty_ = empty;
+    holstered_ = empty;
+    weapon_ = 2;  // the default selection when starting a new game
+    flashlight_on_ = false;
+    airstrike_click_ = false;
+    body_reload_left_ = fire_cooldown_ = recoil_timer_ = muzzle_flash_timer_ = 0.f;
+    gunfx_reset_player_ammo(empty);
+    log::infof("[inventory] %s", empty ? "empty" : "starter equipment");
+}
+
 // Key presses and empty magazines can start a reload before the pose catches up to a gun switch.
 static float player_reload_duration(gunfx::Gun gun) {
     if (gun == gunfx::Gun::Shotgun) return rook::seconds;
@@ -114,7 +125,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         static game::PadTapHold pad_next;            // (the controller's tap / hold; one player per machine)
         static bool prev_away = false, prev_next = false, prev_prev = false;
         const int pad = pad_next.step(in.weapon_next && in.using_pad, frame_dt);
-        if (story_ && story_->empty_inventory) {
+        if (inventory_empty_ || (story_ && story_->empty_inventory)) {
             holstered_ = true;
         } else if (state_ == State::Playing && !terrain_edit_mode_ && !sleep_busy() && !seat_busy()) {      // (edit mode: the number keys pick what to draw; in a bed or on a seat: empty hands)
             game::WeaponChoice c{ weapon_, holstered_ };
@@ -138,7 +149,7 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
         }
         prev_away = in.holster; prev_next = in.weapon_next; prev_prev = in.weapon_prev;
     }
-    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 5); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ >= 4) --weapon_; }   // (tests: which weapon is in the hand; 3 = empty hands, 4 = pistol, 5 = Rook)
+    if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw && !inventory_empty_) { weapon_ = std::clamp(std::atoi(tw), 0, 5); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ >= 4) --weapon_; }   // (tests: which weapon is in the hand; 3 = empty hands, 4 = pistol, 5 = Rook)
     prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3; prev_weapon_key_[3] = in.weapon4; prev_weapon_key_[4] = in.weapon5;
     const auto selected_gun = gunfx::player_slot(weapon_);
     // R starts a reload only when the magazine has room.
@@ -372,7 +383,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             airstrike_click_ = false;
         } else if (!game_.weapons_enabled) {
             airstrike_click_ = false;            // game setting: player weapons off
-        } else if (holstered_ || sleep_busy() || seat_busy()) {
+        } else if (inventory_empty_ || holstered_ || sleep_busy() || seat_busy()) {
             airstrike_click_ = false;            // empty hands, or lying in a bed: nothing to fire (game/weapon_select.h)
             fire_cooldown_ = 0.0f;
         } else if (weapon_ == 1) {

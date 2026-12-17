@@ -17,6 +17,7 @@ struct Resume {
     float x=0, y=0, z=0, yaw=0;
     bool driving=false;
     long long cash=-1;
+    bool inventory_empty=false;
     static uint32_t key(std::string_view name) {
         uint32_t result=2166136261u;
         for (unsigned char ch:name) result=(result^ch)*16777619u;
@@ -30,7 +31,7 @@ struct Resume {
     void write(std::ostream& out) const {
         if (!valid()) return;
         out<<"resume_v1 = "<<std::setprecision(9)<<health<<' '<<slot<<' '<<model<<' '
-           <<x<<' '<<y<<' '<<z<<' '<<yaw<<' '<<driving<<' '<<cash<<'\n';
+           <<x<<' '<<y<<' '<<z<<' '<<yaw<<' '<<driving<<' '<<cash<<' '<<inventory_empty<<'\n';
     }
     static Resume read(std::istream& in) {
         std::string line;
@@ -41,6 +42,8 @@ struct Resume {
             Resume a;
             if (!(s>>a.health>>a.slot>>a.model>>a.x>>a.y>>a.z>>a.yaw>>a.driving)) break;
             if (!(s>>std::ws).eof() && !(s>>a.cash)) break;
+            // Older saves end after driving or cash and have starter equipment.
+            if (!(s>>std::ws).eof() && !(s>>a.inventory_empty)) break;
             if ((s>>std::ws).eof() && a.valid()) return a;
             break;
         }

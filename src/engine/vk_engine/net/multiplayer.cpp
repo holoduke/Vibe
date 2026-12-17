@@ -11,6 +11,7 @@
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "game/resume.h"
+#include "game/showcase.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/spacejets.h"
@@ -61,6 +62,8 @@ void VulkanEngine::mp_init() {
     if (!automated || std::getenv("VIBE_CFG")) {
         const auto resume=game::Resume::load(kSettingsPath);
         mp_->health=resume.health;
+        // The action demo uses its own scripted loadout, independent of Continue.
+        if (resume.inventory_empty && !showcase::active) set_inventory_empty(true);
         if (resume.cash>=0) player_cash()=resume.cash;
     }
     if (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET"))) return;

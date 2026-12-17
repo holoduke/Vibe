@@ -37,6 +37,7 @@ void gunfx_draw(const glm::mat4& inv_view,
                 const std::function<float(glm::vec3, float, float)>& min_w);
 // RELOADING. The player's magazine for that gun (the laser's is not counted).
 gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g);
+void gunfx_reset_player_ammo(bool empty);
 // A reload begins: `who` 0 = this machine's player, else an NPC (view + 1). `well`: where the magazine leaves the gun
 // (world), `vel` the shooter's velocity, `total` its length (s; the animator's WeaponDef::reload_time), `floor_y` the
 // ground under it for the dropped magazine; `local`: its sounds are the player's own (not placed in the world).

@@ -358,7 +358,7 @@ void VulkanEngine::story_stop(bool skipped) {
             }
         log::infof("[story] the player plays on at (%.1f, %.1f, %.1f)", double(player_.position.x), double(player_.position.y), double(player_.position.z));
     }
-    fly_mode_ = S.saved_fly; holstered_ = S.empty_inventory || S.saved_holster;
+    fly_mode_ = S.saved_fly; holstered_ = inventory_empty_ || S.empty_inventory || S.saved_holster;
     prev_view_proj_valid_ = false;         // (a cut back to the game: no history across it)
     prev_menu_key_ = true;                 // (the Esc that skipped does not open the menu as well)
     for (auto& P : S.props) P.drawn = false;

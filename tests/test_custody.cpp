@@ -46,7 +46,6 @@ TEST_CASE("custody: what it costs - a tenth of his money, a thousand at most; ho
     REQUIRE(cu::fine_of(-40) == 0);
     REQUIRE(cu::hour_after(9.0f) == 15.0f);
     REQUIRE(std::abs(cu::hour_after(21.5f) - 3.5f) < 1e-4f);        // (over midnight)
-    REQUIRE(cu::kDisarmS > 60.0f);
 }
 
 TEST_CASE("custody: the run - the caption's moment, the fade, a look at the booking desk, outside; he is moved only in the dark", "[custody]") {

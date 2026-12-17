@@ -11,8 +11,8 @@
 //   BUSTED (game/custody.h has the rules). The host decides at the arrest (custody_arrest, from wanted_world.cpp) where
 //   the player wakes up - the station, or outside the prison from four stars - and tells his machine (net::Event::Custody).
 //   His own machine runs it: the moment with the caption (the keys taken, the picture dimmed), the fade, a short look at
-//   the booking desk with the officer's line, and he stands outside - hours later (a game alone), his weapons taken
-//   (back after three minutes: there is no shop yet), a tenth of his money gone (a thousand at most, shown), his car
+//   the booking desk with the officer's line, and he stands outside - hours later (a game alone), his inventory empty,
+//   a tenth of his money gone (a thousand at most, shown), his car
 //   left behind: in a lane it is reported to the recovery trucks at once (places/tow_yard.cpp tow_yard_hurry).
 //
 // Hooks: VIBE_TEST_ARREST=<frame>[,<stars>] (the local player is arrested at that frame),
@@ -67,8 +67,6 @@ struct Custody {
     glm::vec3 at{0.0f};
     // ---- this machine's player
     cu::Run own;
-    float disarm = 0.0f;                                // seconds his weapons are still away after the release
-    bool was_holstered = false;
     long long fine = 0;                                 // what was taken at the last release (the notice)
     std::string line; float line_left = 0.0f;           // the officer's words under the picture
     float log_t = 0.0f;
@@ -109,7 +107,6 @@ const char* booking_line(const cu::Verdict& v) {
 // For the other files (no engine needed)
 // ------------------------------------------------------------------------------------------------
 bool custody_holds() { return cs().own.held(); }
-bool custody_disarmed() { return cs().own.active() || cs().disarm > 0.0f; }
 bool custody_active() { return cs().own.active(); }
 // What the HUD shows of it (ui_gamehud.cpp). False: nothing.
 struct CustodyHud { float black = 0.0f, dim = 0.0f; std::string title, clock, prompt, line; };
@@ -144,7 +141,7 @@ void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
     const bool local = who == self;
     if (!load()) {      // (no station in this world: a fine on the spot, as it was)
         const long long fine = (long long)(game::wanted::kFinePerStar) * stars;
-        if (local) { player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
+        if (local) { set_inventory_empty(true); player_cash() = std::max(0LL, player_cash() - fine); hud_notice("BUSTED", 3.0f); jingle::busted(3.2f); }
         else if (net_) { net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = who; e.v = 0.0f; e.b[1] = float(fine); net_->send_event(e); }
         return;
     }
@@ -161,6 +158,7 @@ void VulkanEngine::custody_arrest(uint32_t who, int stars, glm::vec3 at) {
 
 // This machine's player: the sequence begins (the host's own player, or a client told by the host).
 void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
+    set_inventory_empty(true);
     Custody& C = cs();
     if (!load()) return;
     if (jeep_driving() || jeep_ride_ >= 0 || car_entry_busy()) jeep_use(true);
@@ -170,7 +168,6 @@ void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
         for (size_t i = 0; i < jeep_all_.size(); ++i)
             if (jeep_all_[i] == jeep_ && jeep_->posed && glm::distance(glm::vec3(jeep_->st.body[3]), player_.position) < 80.0f) C.left_car = int(i);
     }
-    C.was_holstered = holstered_;
     C.own.begin(v);
     jingle::busted();      // (engine/jingle.h: the signature tune's "busted" with the caption; "back again" at the release)
     fly_mode_ = false;
@@ -182,7 +179,7 @@ void VulkanEngine::custody_begin_local(const cu::Verdict& v) {
 // ------------------------------------------------------------------------------------------------
 void VulkanEngine::custody_input(InputFrame& in, float /*dt*/) {
     Custody& C = cs();
-    if (!C.own.active() && C.disarm <= 0.0f) return;
+    if (!C.own.active()) return;
     // (empty hands: no weapon picked, nothing fired)
     holstered_ = true;
     in.weapon1 = in.weapon2 = in.weapon3 = in.weapon4 = in.weapon5 = in.holster = in.weapon_next = in.weapon_prev = false; in.wheel = 0;
@@ -229,10 +226,6 @@ void VulkanEngine::custody_tick(float dt) {
     }
     custody_tour(dt);
     // ---- this machine's player
-    if (C.disarm > 0.0f && !C.own.active()) {
-        C.disarm -= dt;
-        if (C.disarm <= 0.0f) { holstered_ = C.was_holstered; hud_notice("YOUR WEAPONS ARE RETURNED", 3.0f); }
-    }
     if (C.own.active()) {
         const cu::Phase was = C.own.ph;
         const cu::Verdict v = C.own.v;
@@ -257,16 +250,15 @@ void VulkanEngine::custody_tick(float dt) {
             put(ps::find(C.anchors, v.where == cu::Where::Prison ? "release" : "station_release"), v.where == cu::Where::Prison ? "the prison's release point" : "the station's plaza");
             C.fine = cu::fine_of(player_cash());
             player_cash() = std::max(0LL, player_cash() - C.fine);
-            C.disarm = cu::kDisarmS;
             jingle::again(cu::kBlackS);      // (the tune's "back again" as the picture comes back)
             // (hours pass - in a game alone; with others the clock is everybody's)
             const float before = rt_.time_of_day;
             if (!net_) rt_.time_of_day = cu::hour_after(rt_.time_of_day);
-            log::infof("[custody] released %s: $%lld taken, the weapons taken for %.0f s, %05.2f h -> %05.2f h", v.where == cu::Where::Prison ? "outside the prison" : "outside the station", C.fine, double(cu::kDisarmS), double(before), double(rt_.time_of_day));
+            log::infof("[custody] released %s: $%lld taken, inventory empty, %05.2f h -> %05.2f h", v.where == cu::Where::Prison ? "outside the prison" : "outside the station", C.fine, double(before), double(rt_.time_of_day));
         }
         if (s.done) {
             char b[120];
-            std::snprintf(b, sizeof(b), "WEAPONS CONFISCATED    -    $%lld TAKEN", C.fine);
+            std::snprintf(b, sizeof(b), "ITEMS CONFISCATED    -    $%lld TAKEN", C.fine);
             hud_notice(b, 7.0f);
         }
     }

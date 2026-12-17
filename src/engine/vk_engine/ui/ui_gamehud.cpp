@@ -126,7 +126,8 @@ void VulkanEngine::draw_game_hud() {
             text(fs, 22.0f * s, ImVec2(0.5f * (W - lw.x), 0.82f * H), hud::fade(hud::kText, a), ch.line.c_str());
         }
     } else if (state_ == State::Playing && (hud_mode()==HudMode::OnFoot || hud_mode()==HudMode::Driving)) {
-        if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
+        if (inventory_empty_) m.ar_on = false;
+        else if (!io.WantTextInput && !ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_GraveAccent,false))
             m.ar_on = !m.ar_on;
         if (m.ar_on && W>0 && H>0) {
             const glm::vec3 eye=current_frame_view_.eye_pos;
@@ -379,7 +380,7 @@ void VulkanEngine::draw_game_hud() {
     // name over it. Shown for a few seconds after a change, then it fades away; a switch brings it back.
     // Order = the wheel's ring (tablet - rifle - pistol - empty hands, game/weapon_select.h), then the light.
     // (Every weapon has unlimited charge today: no count. A limited one would show its count on its tile.)
-    if (hs.weapon) {
+    if (hs.weapon && !inventory_empty_) {
         const int sel = (flashlight_on_ ? 100 : 0) + (holstered_ ? 10 : 0) + weapon_;
         if (sel != m.sel) { m.sel = sel; m.sel_t = now; }
         static const bool keep = std::getenv("VIBE_TEST_HUD_BAR") != nullptr;      // VIBE_TEST_HUD_BAR=1: the weapon bar never fades (pictures)
@@ -445,7 +446,7 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- the magazine (bottom right; gunfire's look 2026-12-13, player/gun_fx.cpp): rounds left / its size ----------------
-    if (hs.weapon && gun_in_hand() && gunfx_on()) {
+    if (hs.weapon && !inventory_empty_ && gun_in_hand() && gunfx_on()) {
         const gunfx::Ammo& am = gunfx_player_ammo(gunfx::player_slot(weapon_));
         if (am.counted()) {
             const float x1 = W - hud::kHealthLeft * s, y1 = H - hud::kHealthBottom * s, y0 = y1 - hud::kHealthH * s, x0 = x1 - 190.0f * s;
@@ -464,7 +465,7 @@ void VulkanEngine::draw_game_hud() {
     }
 
     // ---------------- the air strike's state, under the crosshair ----------------
-    if (hs.weapon && !flashlight_on_) {
+    if (hs.weapon && !inventory_empty_ && !flashlight_on_) {
         const char* sub = nullptr; ImU32 sub_col = hud::kSoft;
         if (tablet_in_hand()) {
             switch (airstrike_.phase) {

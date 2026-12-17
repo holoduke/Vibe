@@ -4262,12 +4262,15 @@ behind. Everything is made of the package's ANCHORS (`engine/police_station.h`);
 - **BUSTED** (`game/custody.h`): the host decides where he wakes up (`decide`: the station's plaza `station_release`;
   from four stars `release` outside the prison's wall) and tells his machine (`net::Event::Custody`, the host's word
   only). His machine runs `custody::Run`: BUSTED 2.6 s (keys taken, the picture dimmed grey, the caption) - fade - a
-  5 s look at the booking desk, facing the officer, his line as text - put outside, black 1 s, fade in. At the release:
-  all weapons taken (empty hands for `kDisarmS` = 3 minutes - there is no shop or weapon ownership to give them back by
-  yet), `fine_of` = 10 % of his money, $1000 at most, shown; `kHoursPass` = 6 hours later in a game alone; his car, when
+  5 s look at the booking desk, facing the officer, his line as text - put outside, black 1 s, fade in. On release
+  the fine is 10 % of his money, capped at $1000. Six hours pass in solo play. His car, when
   it stands in a lane, is reported to the recovery trucks as soon as he is gone (`tow_yard_hurry`; the authority's own
   player - a client's car waits the tow yard's two minutes). Nobody is kept: no cell time, no skip, no escape rule.
-  Without the package (or `VIBE_NO_STATION_PLAY=1`) an arrest is the old fine on the spot.
+  Without the package (or `VIBE_NO_STATION_PLAY=1`) the player pays the fine on the spot.
+- **Inventory loss** (2026-12-17). Arrest, including a fine on the spot, and death clear the affected player's
+  weapons, ammunition, tablet, flashlight and AR glasses. Reloading stops immediately. The wallet follows the
+  existing fine rules. `Resume` records the empty inventory with the rest of the solo checkpoint. Release and
+  Continue keep it empty. Restart and a fresh Free Roam give the player starter equipment.
 - **Hooks**: `VIBE_TEST_ARREST=<frame>[,<stars>]`, `VIBE_STATION_TOUR=1` (one run, eight pictures), `VIBE_LOG_STATION=1`,
   `VIBE_NO_STATION_PLAY=1`, `VIBE_WRITE_STATION_NAV=1` (unit tests).
 - **Open**: (1) no slow motion and no true desaturation at the caption (the engine has no time scale; a grey veil is

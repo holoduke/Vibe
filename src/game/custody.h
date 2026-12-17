@@ -10,7 +10,7 @@
 //     away from either as from anywhere.
 //   WHAT IT COSTS (on his own machine, at the release):
 //     THE STARS    gone (at the arrest: game/wanted.h).
-//     THE WEAPONS  all taken, always. (There is no shop to buy them back in yet: they are his again kDisarmS later.)
+//     THE INVENTORY  emptied at arrest and still empty on release.
 //     THE MONEY    fine_of: kFinePct per cent of what he has, kFineCap at most - shown on the screen.
 //     HIS CAR      is not with him: left in a lane it is towed to the tow yard (places/tow_yard.cpp).
 //     THE TIME     kHoursPass hours later (a game alone; with others the clock is everybody's and stays).
@@ -38,7 +38,6 @@ constexpr float kFadeS = 0.7f;          // a fade to black, or back
 constexpr float kBlackS = 1.0f;         // black held after he was moved (the place streams in)
 constexpr float kBookingS = 5.2f;       // the look at the booking desk (kBlackS + kFadeS of it without a picture, kFadeS at its end)
 constexpr int   kPrisonStars = 4;       // arrested with this many stars: he wakes up outside the prison
-constexpr float kDisarmS = 180.0f;      // his weapons are his again after this
 constexpr int   kFinePct = 10;          // per cent of his money
 constexpr long long kFineCap = 1000;    // ... at most
 constexpr float kHoursPass = 6.0f;      // hours later

@@ -899,7 +899,7 @@ void VulkanEngine::talk_tick(float dt) {
         T.leaving = true;
         T.out_eye = T.cam.eye; T.out_fwd = T.cam.fwd; T.out_fov = T.cam.fov;
         if (npc_ && !npc_->replica()) npc_->hold(int(T.who), false);
-        holstered_ = T.was_holstered;
+        holstered_ = inventory_empty_ || T.was_holstered;
         if (window_) window_->set_cursor_captured(true);
         T.swallow = true;
         T.test_shot_wait = 0.0f; T.test_shot_tag.clear();
