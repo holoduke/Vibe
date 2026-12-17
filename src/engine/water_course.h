@@ -84,6 +84,7 @@ struct At {
     glm::vec2 dir{ 1.0f, 0.0f };        // the way it flows
     float lat = 0.0f;                   // m across from the centre line (left of the flow > 0)
     float seg = 0.0f;                   // which segment and how far along it (k + u)
+    float relief = 1.0f;                // fraction of wave displacement on the blended surface
     float foot = 0.0f;                  // 0..1: in the boiling pool at the foot of a step
     float drop = 0.0f;                  // the height of the step this segment ends in (0: a run)
     float sslope = 0.0f;                // the runs' slope smoothed across the points (water_course.glsl WcAt.sslope)

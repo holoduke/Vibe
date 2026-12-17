@@ -40,6 +40,23 @@ wc::Course make_course() {
 }
 }  // namespace
 
+TEST_CASE("Wave displacement ramps up across the join at a waterfall foot", "[water]") {
+    auto c = make_course();
+    for (int i=0; i<int(c.pts.size()); ++i)
+        c.pts[i] = {6.f*i,0.f,i<9 ? 40.f : 37.f,i==9 ? -3.f : 3.f};
+    float previous = 0.f;
+    for (int i=-100; i<=150; ++i) {
+        const auto w = wc::at(c, {54.f + i*.01f,0.f});
+        REQUIRE(w.on);
+        CHECK(w.relief >= 0.f);
+        CHECK(w.relief <= 1.f);
+        if (i>-100) CHECK(std::abs(w.relief-previous)<.025f);
+        if (i==0) CHECK(std::abs(w.relief-.5f)<.001f);
+        previous = w.relief;
+    }
+    CHECK(previous == 1.f);
+}
+
 TEST_CASE("An early dip before a waterfall does not hide the sheet under the river", "[water]") {
     const auto surface = [](float x) {
         if (x < 2.f) return 10.f - .1f * std::sin(x*1.5f);

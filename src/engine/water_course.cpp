@@ -154,22 +154,15 @@ At at(const Course& c, glm::vec2 wp) {
     // (the seam: within 1.2 m of where the next segment's region begins the two surfaces are blended,
     //  half and half on the seam - one continuous surface; water_course.glsl wc_stream_at, the same)
     r.surf1 = r.surf2 = r.surf;
-    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.6f) {
-        const Run R2 = run_of(c, bk2);
-        const glm::vec2 a2(c.pts[size_t(bk2)].x, c.pts[size_t(bk2)].y), b2(c.pts[size_t(bk2) + 1].x, c.pts[size_t(bk2) + 1].y);
-        const float L2 = glm::distance(a2, b2);
-        const glm::vec2 d2v = (b2 - a2) / (std::max)(L2, 1e-4f);
-        float sl2 = 0.0f;
-        const float s2 = seg_surface(c, R2, bk2, bu2, L2, glm::dot(wp - a2, glm::vec2(-d2v.y, d2v.x)), sl2, &wp);
-        if (bkey2 - bkey < 1.2f) {
-            const float w2 = 0.5f - 0.5f * sstep(0.0f, 1.2f, bkey2 - bkey);      // (smoothstep: no kink in the slope at the blend's ends - water_course.glsl)
-            r.surf = glm::mix(r.surf, s2, w2);
-            // (the foam's terms too - the foot's churn, the slope's white water: they stopped on the
-            //  seam's straight line while the surface ran on; water_course.glsl, the same)
-            const At o = seg_at(c, R2, wp, bk2, bu2, best);
-            r.foot = glm::mix(r.foot, o.foot, w2);
-            r.sslope = glm::mix(r.sslope, o.sslope, w2);
-        }
+    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2f) {
+        const At o = seg_at(c, run_of(c, bk2), wp, bk2, bu2, best);
+        const float w2 = 0.5f - 0.5f * sstep(0.0f, 1.2f, bkey2 - bkey);
+        // Keep the displacement envelope continuous as the closest reach
+        // changes. A wave must not switch on in one sample below the fall.
+        r.surf = glm::mix(r.surf, o.surf, w2);
+        r.relief = glm::mix(r.relief, o.relief, w2);
+        r.foot = glm::mix(r.foot, o.foot, w2);
+        r.sslope = glm::mix(r.sslope, o.sslope, w2);
     }
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third. water_course.glsl, the same)
@@ -223,6 +216,7 @@ static At seg_at(const Course& c, const Run& R, glm::vec2 wp, int bk, float bu, 
     {
         const float drop = c.pts[size_t(bk)].z - c.pts[size_t(bk) + 1].z;
         r.drop = (c.pts[size_t(bk) + 1].w < 0.0f && drop > 0.05f) ? drop : 0.0f;
+        if (r.drop > 0.0f) r.relief = 1.0f - sstep(0.3f, 0.8f, r.slope);
     }
     r.sslope = glm::mix((std::max)(seg_slope(c, R, bk - 1), seg_slope(c, R, bk)), (std::max)(seg_slope(c, R, bk), seg_slope(c, R, bk + 1)), bu);
     r.half_w = glm::mix(std::abs(c.pts[size_t(bk)].w), std::abs(c.pts[size_t(bk) + 1].w), bu);

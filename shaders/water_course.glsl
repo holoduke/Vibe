@@ -18,6 +18,7 @@ struct WcAt {
     vec2  dir;      // the way it flows
     float lat;      // m across from the centre line (left of the flow > 0)
     float seg;      // segment + how far along it
+    float relief;   // how much wave displacement remains across the join with a fall
     float foot;     // 0..1: in the boiling pool at a step's foot
     float drop;     // the height of the step this segment ends in (0: a run)
     float sslope;   // the run's slope smoothed across the points (for shading: no line where a pool meets a sheet)
@@ -123,7 +124,8 @@ float wc_fall_x(int k, vec2 wp, float u, float L, ivec2 R) {
 }
 // The surface along segment k at u for the point wp (the lip of a step wanders with wp's distance across)
 // - wc_stream_at's own rule, for the second segment it blends with at a seam.
-float wc_seg_surf(int k, float u, vec2 wp) {
+float wc_seg_surf(int k, float u, vec2 wp, out float relief) {
+    relief = 1.0;
     ivec2 R = wc_range(k);
     vec4 P0 = scene.stream_pts[k], P1 = scene.stream_pts[k + 1];
     float L = distance(P0.xy, P1.xy);
@@ -134,7 +136,9 @@ float wc_seg_surf(int k, float u, vec2 wp) {
         float a, fl, ds;
         wc_fall_lip(k, lat, abs(P1.w), drop, L, a, fl);
         float t = clamp((wc_fall_x(k, wp, u, L, R) - a) / fl, 0.0, 1.0);
-        return P0.z - drop * wc_fall_shape(drop, t, ds);
+        float y = P0.z - drop * wc_fall_shape(drop, t, ds);
+        relief = 1.0 - smoothstep(0.3, 0.8, drop * ds / fl);
+        return y;
     }
     return P0.z - drop * u;
 }
@@ -142,7 +146,7 @@ float wc_seg_surf(int k, float u, vec2 wp) {
 WcAt wc_stream_at(vec2 wp) {
     WcAt r;
     r.on = false; r.dist = 1e9; r.surf = 0.0; r.hw = 0.0; r.depth = 0.0; r.slope = 0.0; r.f = 0.0; r.dir = vec2(1.0, 0.0);
-    r.lat = 0.0; r.seg = 0.0; r.foot = 0.0; r.drop = 0.0; r.sslope = 0.0; r.seam = 1e9; r.surf1 = 0.0; r.surf2 = 0.0; r.fx = 0.0; r.fy = 0.0; r.fdir = vec2(1.0, 0.0);
+    r.lat = 0.0; r.relief = 1.0; r.seg = 0.0; r.foot = 0.0; r.drop = 0.0; r.sslope = 0.0; r.seam = 1e9; r.surf1 = 0.0; r.surf2 = 0.0; r.fx = 0.0; r.fy = 0.0; r.fdir = vec2(1.0, 0.0);
     r.rng = ivec2(0);
     int n = int(scene.stream_info.x + 0.5);
     if (n < 2) return r;
@@ -203,6 +207,7 @@ WcAt wc_stream_at(vec2 wp) {
         float t = clamp((wc_fall_x(bk, wp, bu, L, R) - a) / fl, 0.0, 1.0);
         r.surf = P0.z - drop * wc_fall_shape(drop, t, ds);
         r.slope = drop * ds / fl;
+        r.relief = 1.0 - smoothstep(0.3, 0.8, r.slope);
         r.drop = drop;
     } else {
         r.slope = drop / max(L, 1e-3);
@@ -216,18 +221,21 @@ WcAt wc_stream_at(vec2 wp) {
     // surface. water_course.cpp at(), the same.
     r.surf1 = r.surf; r.surf2 = r.surf;
 #ifndef WC_NO_REACH
-    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.6) {
-        float s2 = wc_seg_surf(bk2, bu2, wp);
+    if (reach_pick && bk2 >= 0 && bkey2 - bkey < 1.2) {
+        float relief2;
+        float s2 = wc_seg_surf(bk2, bu2, wp, relief2);
         // (2026-11-28: smoothstep, not linear - a linear weight left a kink in the surface's slope at the blend's two
         //  ends and the light showed it as a line across the pool, the owner's crease from the fall's foot)
-        if (bkey2 - bkey < 1.2) r.surf = mix(r.surf, s2, 0.5 - 0.5 * smoothstep(0.0, 1.2, bkey2 - bkey));
+        float w = 0.5 - 0.5 * smoothstep(0.0, 1.2, bkey2 - bkey);
+        r.surf = mix(r.surf, s2, w);
+        r.relief = mix(r.relief, relief2, w);
     }
     // (the bank between two reaches: only one that is not a neighbour - two segments meeting at a step
     //  differ by its drop too; the runner-up, or else the third)
     if (reach_pick) {
         int ko = bk2 >= 0 && abs(bk2 - bk) >= 3 ? bk2 : (bk3 >= 0 && abs(bk3 - bk) >= 3 ? bk3 : -1);      // (three segments apart along the course at least: an ordinary bend's inside touches the segment two on)
         float keyo = ko == bk2 ? bkey2 : bkey3;
-        if (ko >= 0 && keyo - bkey < 1.6) { r.seam = keyo - bkey; r.surf2 = wc_seg_surf(ko, ko == bk2 ? bu2 : bu3, wp); }
+        if (ko >= 0 && keyo - bkey < 1.6) { float unused; r.seam = keyo - bkey; r.surf2 = wc_seg_surf(ko, ko == bk2 ? bu2 : bu3, wp, unused); }
     }
 #endif
     // (the foot fades out before its segment ends: the next segment has none, and on a short one the

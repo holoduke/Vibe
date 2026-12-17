@@ -476,7 +476,7 @@ namespace {
 float wr_smin(float a, float b) { const float k = 0.3f, h = std::max(k - std::abs(a - b), 0.0f) / k; return std::min(a, b) - h * h * k * 0.25f; }
 float stream_relief(glm::vec2 p, const wc::At& A) {
     static const bool off = [] { const char* e = std::getenv("VIBE_NO_STREAM_RELIEF"); return e && *e && *e != '0'; }();
-    if (off || !A.on) return 0.0f;
+    if (off || !A.on || A.relief <= 0.0f) return 0.0f;
     const float sl = std::max(A.sslope, A.drop > 0.01f ? A.slope : 0.0f);
     const float sn = sl / std::sqrt(1.0f + sl * sl);
     const float U = std::min(0.75f + 3.0f * sn, 4.5f);
@@ -543,7 +543,7 @@ float stream_relief(glm::vec2 p, const wc::At& A) {
     // (2026-11-27: the hydraulic jump at a step's foot - the water stands up in a hump where the fall's jet
     //  meets the pool: water_relief.glsl, the same)
     h += 0.22f * A.foot * (1.0f - 0.5f * glm::smoothstep(0.4f, 0.9f, std::abs(A.fy) / std::max(A.half_w, 0.1f)));
-    h *= 1.0f - glm::smoothstep(0.3f, 0.8f, A.slope) * (A.drop >= 0.01f ? 1.0f : 0.0f);
+    h *= A.relief;
     h *= 1.0f - glm::smoothstep(0.65f, 1.0f, A.dist / std::max(wc::wet_reach(A), 0.1f));
     h = std::max(h, -0.33f * A.depth * (1.0f - glm::smoothstep(0.3f, 0.9f, std::abs(A.fy) / std::max(A.half_w, 0.1f))));      // (a dip never bares the bed)
     return std::clamp(h, -0.3f, 0.5f);

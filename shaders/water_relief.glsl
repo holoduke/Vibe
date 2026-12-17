@@ -30,7 +30,7 @@
 // flow: a thin straight line in the mirror of the pool below the fall (2026-11-29). CPU twin wr_smin the same.
 float wr_smin(float a, float b) { float k = 0.3, h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
 float wr_relief(vec2 p, WcAt A, bool with_solver) {
-    if (!SW_ON(4096) || !A.on) return 0.0;
+    if (!SW_ON(4096) || !A.on || A.relief <= 0.0) return 0.0;
     float sl = max(A.sslope, A.drop > 0.01 ? A.slope : 0.0);      // (continuous across the segments: sslope is blended between them, a face's slope is 0 at its ends)
     float sn = sl / sqrt(1.0 + sl * sl);
     float U = min(0.75 + 3.0 * sn, 4.5);
@@ -127,7 +127,7 @@ float wr_relief(vec2 p, WcAt A, bool with_solver) {
     if (with_solver) h += clamp(ws_dh(p), -0.15, 0.3);
 #endif
     // none on a fall's face; toward the water's edge it fades (the bank stays the edge)
-    h *= 1.0 - smoothstep(0.3, 0.8, A.slope) * step(0.01, A.drop);
+    h *= A.relief;
     h *= 1.0 - smoothstep(0.65, 1.0, A.dist / max(wc_wet_reach(A), 0.1));
     // (a dip never bares the bed: at most a third of the channel's depth, less toward the banks where
     //  the bed shallows - VIBE_DEBUG_STREAM_EDGE showed dry ground in the lee of the stones)
