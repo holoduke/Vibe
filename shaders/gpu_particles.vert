@@ -52,9 +52,9 @@ void main() {
         c -= along * (0.5 * sl);                         // (the streak ends at the particle)
         ax = along * hl; ay = side * w;
     } else if (kind == K_FLAME) {
-        // Project the rising parcel into the view. From overhead the
-        // projected axis disappears and the tongue foreshortens to a puff.
-        vec3 drift = q.vel_age.xyz + vec3(0,0.8,0);
+        // The tongue points away from its vent. A car can overtake
+        // a flame even while both are moving forward in world space.
+        vec3 drift = q.vel_age.xyz - q.color.xyz + vec3(0,0.8,0);
         vec2 screen = vec2(dot(drift,P.right.xyz),dot(drift,P.up.xyz));
         float mag = length(screen);
         vec2 dir = mag>0.001 ? screen/mag : vec2(0,1);

@@ -698,7 +698,10 @@ glm::vec4 VulkanEngine::smoke_volume_update(VkCommandBuffer cmd, uint32_t slot, 
             if (shed && volume && int(i) < nsolid && s.kind == KTyre && s.smoke > 0.05f && T.roll > 0.0f) { rolls_add(G.rolls, shed_roll(s, in.floor_n, rk)); ++G.log_shed; }
             u.w_centre_r[i] = glm::vec4(s.centre, s.radius);
             u.w_axle_hw[i] = glm::vec4(s.axle, s.half_width);
-            u.w_vel_spin[i] = glm::vec4(s.car_vel, s.spin);
+            // Engine and flame sources have no solid wheel, so their
+            // velocity slot carries the airflow at the vent.
+            u.w_vel_spin[i] = (s.kind == KFlame || s.kind == KEngine)
+                ? s.fire_flow : glm::vec4(s.car_vel, s.spin);
             u.w_patch_smoke[i] = glm::vec4(s.patch, s.smoke);
             u.w_throw_heat[i] = glm::vec4(s.throw_vel * T.thr, s.heat * T.heat);
         }

@@ -89,7 +89,7 @@ layout(set = 0, binding = 32) uniform sampler3D s_ct;     // the COARSER grid's 
 layout(std140, set = 0, binding = 18) uniform In {
     vec4 w_centre_r[16];    // a source (a wheel): xyz the wheel's middle, w its radius (m)
     vec4 w_axle_hw[16];     // xyz its axle (unit), w half its width
-    vec4 w_vel_spin[16];    // xyz its travel (m/s), w its spin about the axle (rad/s)
+    vec4 w_vel_spin[16];    // wheels: travel, spin. Engine/flame: vent-relative slip, strength.
     vec4 w_patch_smoke[16]; // xyz where the smoke comes off, w how hard it smokes (the smoke's mass: 1 a tyre well alight)
     vec4 w_throw_heat[16];  // xyz the air's velocity there (m/s), w heat
     vec4 lamp_pos_r[4];     // xyz a lamp, w its reach (m)
@@ -303,6 +303,16 @@ float dens_at(vec3 g) {
 // in STREAKS across the tread that change twenty times a second (the smoke comes off in filaments, not as a ball).
 // Elsewhere (a coarser grid, a car that is not the one the finest grid serves): a lump no smaller than a cell,
 // holding the same mass. x the weight, y the unevenness (about 1).
+// Shear only the unresolved region just above a vent. Its base stays
+// attached to the body, while each higher slice travels further downwind.
+// This preserves the integrated mass. Beyond the vent, advection takes
+// over in world space. Keep fuel, expansion and momentum on the same axis.
+vec3 vent_delta(vec3 d, int s) {
+    vec3 flow = U.w_vel_spin[s].xyz;
+    d.xz -= flow.xz * (max(d.y, 0.0) / (4.35 + flow.y));
+    return d;
+}
+
 vec2 source_at(int s, vec3 p, ivec3 i) {
     vec3 d = p - U.w_patch_smoke[s].xyz;
     float c = pc.grid.x;
@@ -312,6 +322,7 @@ vec2 source_at(int s, vec3 p, ivec3 i) {
     // individual columns. The distant grids retain the low frequency source.
     if (level() == 0 && src_kind(s) == 3) {
         float r = max(0.30,U.w_centre_r[s].w);
+        d = vent_delta(d, s);
         if (dot(d,d) > 16.0*r*r) return vec2(0.0,1.0);
         vec3 axis = U.w_axle_hw[s].xyz;
         vec3 lateral = dot(axis.xz,axis.xz) > 0.01 ? normalize(vec3(axis.x,0.0,axis.z)) : vec3(1,0,0);
@@ -340,6 +351,7 @@ vec2 source_at(int s, vec3 p, ivec3 i) {
         float grain = hash13(vec3(i) * 0.37 + t20);
         return vec2(w, 0.25 + 1.1 * streak * streak + 0.5 * grain);
     }
+    if (level() == 0 && engine) d = vent_delta(d, s);
     d.y *= 1.4;
     float rr = max(engine ? max(U.w_centre_r[s].w, 0.30) : 0.30, 0.85 * c);
     float k = 0.30 / rr;
@@ -493,7 +505,9 @@ void main() {
         for (int s = 0; s < ns; ++s) {
             float sm = U.w_patch_smoke[s].w;
             if (sm <= 0.0) continue;
-            vec3 d = cp - U.w_patch_smoke[s].xyz - vec3(0.0, 0.15, 0.0);
+            vec3 d = cp - U.w_patch_smoke[s].xyz;
+            if (level() == 0 && (src_kind(s) == 1 || src_kind(s) == 3)) d = vent_delta(d, s);
+            d.y -= 0.15;
             float rr = max(0.34, 1.1 * c);
             float d2 = dot(d, d);
             if (d2 > 9.0 * rr * rr) continue;
@@ -729,7 +743,10 @@ void main() {
             //  comes in puffs - sixth round. A round lump of air pushed evenly made the two round balls over the wheels)
             vec3 thr = U.w_throw_heat[s].xyz;
             float tl = length(thr.xz);
-            if (level() == 0 && tl > 0.3) {
+            bool vent = level() == 0 && (src_kind(s) == 1 || src_kind(s) == 3) && U.w_vel_spin[s].w > 0.0;
+            if (vent) {
+                d = vent_delta(d, s);
+            } else if (level() == 0 && tl > 0.3) {
                 vec3 td = vec3(thr.x, 0.0, thr.z) / tl;
                 float al = dot(d, td);
                 d -= td * (al - al * 0.30 / max(0.30, U.par5.z) * (al > 0.0 ? 1.0 : 1.6));
@@ -748,13 +765,20 @@ void main() {
             // A buoyant jet entrains air below its rolling head. Keep this
             // force in the velocity solve, before curl and pressure projection.
             if (src_kind(s) == 3 && level() == 0) {
-                vec3 r = (p-U.w_patch_smoke[s].xyz)/max(U.w_centre_r[s].w,0.3);
+                vec3 r = d / max(U.w_centre_r[s].w,0.3);
                 float y = clamp(r.y,0.0,2.0);
                 float swirl = sin(6.7*U.par2.w - 2.8*y + dot(r.xz,vec2(1.3,0.7)));
                 vec2 flow = r.xz*(1.9*y - 2.2) + vec2(r.z,-r.x)*swirl;
                 float plume = min(sm*2.0,1.0)*exp(-0.62*dot(r.xz,r.xz)-0.16*r.y*r.y);
                 v.xz += flow * (plume * 4.0 * dt);
-                v.y += (1.0+0.65*swirl)*plume*8.0*dt;
+                // Pass the rising part of the slip over the windscreen
+                // before the moving cabin mask overtakes the gas.
+                float bend = U.w_vel_spin[s].w;
+                v.y += max(0.0, U.w_vel_spin[s].y - v.y) * plume * min(1.0, 24.0*dt);
+                v.y += (1.0+0.65*swirl)*plume*8.0*dt*(1.0-0.55*bend);
+                // v stores velocity relative to ambient wind. Entrain
+                // passing air above the seam before pressure projection.
+                v.xz *= 1.0 - min(1.0, 9.0*dt) * bend * plume * min(y,1.0);
             }
         }
         // THE ROLLS (eighth round): where a roll shed off a tyre lies, the air is pulled to the roll's own - its turn and its

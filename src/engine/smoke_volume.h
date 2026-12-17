@@ -81,6 +81,7 @@ struct Source {
     float     smoke = 0.0f;         // how hard it smokes: the smoke MASS it gives off, 1 = a tyre well alight (car_smoke.h TyreOut::mass; a burnout at the limiter 2 and more)
     glm::vec3 throw_vel{0.0f};      // the air's velocity there (m/s)
     float     heat = 0.0f;
+    glm::vec4 fire_flow{0.0f};      // burning vehicle only: vent-relative slip (m/s), strength
 };
 
 // THE SOURCE BUDGET (2026-12-14; the owner: "very occasionally I still see the old sprite smoke with cars sliding"): kMaxSources
@@ -117,6 +118,7 @@ inline BudgetPick budget_pick(const SlotView* have, int n, int max_n, const Slot
 inline void merge_source(Source& a, const Source& b) {
     const float t = b.smoke / std::max(a.smoke + b.smoke, 1e-6f);
     a.patch += (b.patch - a.patch) * t; a.throw_vel += (b.throw_vel - a.throw_vel) * t;
+    a.fire_flow += (b.fire_flow - a.fire_flow) * t;
     a.soot += (b.soot - a.soot) * t; a.heat = std::max(a.heat, b.heat); a.smoke += b.smoke;
 }
 

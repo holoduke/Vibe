@@ -14,7 +14,7 @@
 //   vel_age : velocity (m/s), age (s)
 //   info    : x life (s), y kind + 16 x flags (flag 1: resting on what it hit), z seed 0..1, w the
 //             ground under its emitter (world y; a floor where no better ground is known)
-//   color   : rgb albedo (or the glow's colour for sparks and flames), a opacity / strength
+//   color   : rgb albedo (K_FLAME uses xyz for the emitter velocity), a opacity / strength
 struct Particle { vec4 pos_size; vec4 vel_age; vec4 info; vec4 color; };
 
 // One emission request (a burst of `count` particles), 112 bytes: engine/gpu_particles.h GpuRequest.

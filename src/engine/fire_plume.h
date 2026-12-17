@@ -9,6 +9,52 @@ namespace vibe::fire_plume {
 // outside the coarse field. Extra fires must fit the actual field.
 constexpr float kRange = 250.f;
 
+// Velocity of a newly released parcel relative to its vent. As the gas
+// mixes with passing air it loses forward momentum. Limit this initial
+// slip at high speeds, then let the world-space fluid carry it away.
+struct Airflow {
+    glm::vec3 vent, slip;
+    float strength;
+
+    float lift() const { return 1.f - .55f * strength; }
+    glm::vec3 jet(glm::vec3 rise) const { return vent + slip + rise * lift(); }
+
+    // The part of the flow headed from the bonnet towards the
+    // windscreen turns up along it. Reverse and side flow stay clear.
+    Airflow over_bonnet(glm::vec3 back, float height, float length) const {
+        Airflow a = *this;
+        const float slope = glm::clamp(height / std::max(.28f * length, .1f), 0.f, .85f);
+        a.slip.y = std::max(0.f, glm::dot(slip, back)) * slope;
+        return a;
+    }
+
+    void inject(smokevol::Source& s, glm::vec3 rise) const {
+        s.fire_flow = glm::vec4(slip, strength);
+        s.throw_vel = jet(rise);
+    }
+
+    // Only the short-lived luminous tongue gets shorter in fast air.
+    // The smoke solver still carries the burnt gas after it goes dark.
+    void launch(gpup::Burst& b, float rise, float life) const {
+        b.flame_emitter = vent;
+        b.vel = jet({0.f, rise, 0.f});
+        b.life = life * (1.f - .52f * strength);
+    }
+};
+
+inline Airflow airflow(glm::vec3 vent, glm::vec3 road_wind) {
+    glm::vec3 relative = road_wind - vent;
+    relative.y = 0.f;
+    const float speed2 = glm::dot(relative, relative);
+    const float strength = speed2 / (speed2 + 49.f);  // half bend at 7 m/s
+    const glm::vec3 slip = relative * (.62f / std::sqrt(1.f + speed2 / 400.f));
+    return {vent, slip, strength};
+}
+
+inline glm::vec3 road_wind(glm::vec3 wind) {
+    return smokevol::test_wind(wind) * smokevol::wind_share(1.2f);
+}
+
 inline smokevol::Source fuel(const gpup::FirePatch& p) {
     smokevol::Source q;
     q.kind = smokevol::KFlame;

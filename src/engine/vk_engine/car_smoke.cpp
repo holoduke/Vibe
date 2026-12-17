@@ -618,8 +618,12 @@ void VulkanEngine::car_smoke_tick(float dt) {
             const glm::vec3 up = glm::normalize(glm::vec3(B[1])), side = glm::normalize(glm::vec3(B[0]));
             const glm::vec3 at(B * glm::vec4(car_damage::on_crushed(C.st.cage, glm::vec3(0.0f, by + 0.03f, lo.z + 0.25f * (hi.z - lo.z))), 1.0f));        // (the front is -z: over the engine, behind the grille) (2026-12-13: on the crushed body)
             glm::vec3 vel = c->st.velocity;
+            if (traffic && C.flap_have) vel = C.flap_v;
             if (traffic) for (const auto& seen : g_seen)
                 if (seen.car == c) { vel = seen.box.vel; break; }
+            const glm::vec3 wind = fire_plume::road_wind(wind_vel_);
+            const glm::vec3 back = glm::normalize(glm::vec3(B[2]));
+            const auto air = fire_plume::airflow(vel, wind).over_bonnet(back, hi.y - by, hi.z - lo.z);
             const glm::vec4 field = smokevol::field_corner();
             // The previous field may still be parked at the launch pad or
             // an extinguished fire. A new nearby fire can take over at once.
@@ -635,15 +639,21 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 q.car_vel = vel; q.spin = 0.0f;
                 q.patch = at; q.smoke = es.mass;
                 // (out of the gaps round the bonnet, up; on a moving car it is left behind and streams back over the roof)
-                q.throw_vel = vel * 0.3f + up * (2.0f * es.rise); q.heat = es.heat;
+                if (burning) air.inject(q, up * (2.f * es.rise));
+                else q.throw_vel = vel * 0.3f + up * (2.0f * es.rise);
+                q.heat = es.heat;
                 const int eng_i = add_src(c, q);
                 // THE FIRE'S FLAMES IN THE SAME FLUID (2026-12-07; the owner: "can fire be the same particle simulation as our advanced
                 // smoke?"): burning gas (smokevol::KFlame) out of the bonnet's gaps - a bay with its bonnet gone burns open, bigger - and,
                 // a total wreck, out of the cabin. It burns out into the soot above it within a fraction of a second, and its heat lifts
                 // the column (engine/smoke_volume.h FlameTune). car_crashfx.cpp then limits particles to the panel gaps (flame_vol_frame).
                 // its light, the shimmer and the embers stay.
-                if (cdmg_ && !fire_sprites && Cp->st.fire != crashfx::kNoFire) {
-                    const crashfx::FireLook fl = crashfx::fire_look(Cp->st.fire_age, Cp->st.fire_total);
+                if (cdmg_ && !fire_sprites && (Cp->st.fire != crashfx::kNoFire || fuel_fire)) {
+                    auto fl = Cp->st.fire != crashfx::kNoFire
+                        ? crashfx::fire_look(Cp->st.fire_age, Cp->st.fire_total) : crashfx::FireLook{};
+                    // A shot tank can burn before the engine ignites. Share
+                    // the bonnet vents if both sources are alight.
+                    if (fuel_fire) fl.flame = std::max(fl.flame, .30f + .70f * glm::smoothstep(.6f, .9f, Cp->st.burn));
                     const bool bonnet_gone = (Cp->st.lost & (1u << car_damage::kBonnet)) != 0;
                     const float len = hi.z - lo.z, wid = hi.x - lo.x;
                     const smokevol::Box* body = nullptr;
@@ -659,8 +669,12 @@ void VulkanEngine::car_smoke_tick(float dt) {
                         f.centre = glm::vec3(B * glm::vec4(car_damage::on_crushed(Cp->st.cage, lc), 1.0f)); f.radius = r;      // (2026-12-13: on the crushed body)
                         if (body) f.centre = smokevol::fire_vent(*body, f.centre, window);
                         f.axle = side; f.half_width = 0.5f * r;
-                        f.car_vel = vel; f.patch = f.centre; f.smoke = mass;
-                        f.throw_vel = vel * 0.2f + up * rise; f.heat = 3.0f;
+                        f.car_vel = body ? smokevol::body_velocity(*body, f.centre) : vel;
+                        f.patch = f.centre; f.smoke = mass;
+                        auto vent = fire_plume::airflow(f.car_vel, wind);
+                        if (!window) vent = vent.over_bonnet(back, hi.y - by, len);
+                        vent.inject(f, up * rise);
+                        f.heat = 3.0f;
                         add_src(c, f);
                     };
                     if (fl.flame > 0.01f) {
@@ -671,10 +685,10 @@ void VulkanEngine::car_smoke_tick(float dt) {
                         }
                     }
                     // (the flames' own smoke is the soot they burn into: the engine's black lump is then a third of what it was, or
-                    //  it wrapped the flames in an opaque ball)
+                    //  it wrapped the flames in an opaque ball). Fast air disperses the soot much sooner.
                     if ((fl.flame > 0.01f || fl.cabin > 0.01f) && eng_i >= 0) {
                         auto& engine = g_srcs[size_t(eng_i)];
-                        if (engine.car == c && engine.q.kind == smokevol::KEngine) engine.q.smoke *= 0.35f;
+                        if (engine.car == c && engine.q.kind == smokevol::KEngine) engine.q.smoke *= .35f + .40f * air.strength;
                     }
                     // Gas vents through the windows. A single source at the cabin
                     // centre would be erased by the solid-cell pass.
@@ -686,7 +700,8 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 const float k = glm::smoothstep(car_smoke::kEngineSmokes, 0.08f, health);
                 gpup::Burst b; b.kind = gpup::Smoke; b.count = n; b.hot = true;
                 b.pos = at; b.pos_jit = glm::abs(side) * (0.25f * (hi.x - lo.x)) + glm::vec3(0.05f);
-                b.vel = vel * 0.3f + up * es.rise; b.vel_jit = 0.25f;
+                b.vel = burning ? air.jet(up * es.rise) : vel * 0.3f + up * es.rise;
+                b.vel_jit = 0.25f;
                 b.size = 0.22f + 0.35f * k; b.size_jit = 0.3f;
                 b.life = 2.2f + 2.5f * k; b.life_jit = 0.3f;
                 b.color = glm::vec3(es.bright); b.opacity = 0.35f + 0.25f * k;
@@ -805,7 +820,15 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 const glm::vec3 up = c ? c->up : glm::vec3(0.0f, 1.0f, 0.0f);
                 glm::vec3 at(0.0f), thr(0.0f);
                 float lowest = 1.0e9f;
-                for (int i = 0; i < sv.wheels; ++i) { const smokevol::Source& q = sv.src[size_t(i)]; at += q.patch; thr += q.throw_vel; if (q.kind != smokevol::KEngine && q.kind != smokevol::KFlame) lowest = std::min(lowest, glm::dot(up, q.patch)); }
+                for (int i = 0; i < sv.wheels; ++i) {
+                    const auto& q = sv.src[size_t(i)];
+                    at += q.patch;
+                    // The grid follows the car. Reserve its spare cells
+                    // downstream of the vent even at motorway speeds.
+                    thr += q.fire_flow.w > 0.f ? glm::vec3(q.fire_flow) : q.throw_vel;
+                    if (q.kind != smokevol::KEngine && q.kind != smokevol::KFlame)
+                        lowest = std::min(lowest, glm::dot(up, q.patch));
+                }
                 at /= float(sv.wheels); thr /= float(sv.wheels);
                 if (lowest > 1.0e8f) lowest = glm::dot(up, p0) + 0.03f;        // (only its engine smokes: the road is under the car's origin, at its wheels' feet)
                 glm::vec3 drift = wind_h * (smokevol::kWindShareMid * 2.5f) + glm::vec3(thr.x, 0.0f, thr.z) * 0.5f;

@@ -30,6 +30,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/car_damage.h"
 #include "engine/gpu_particles.h"
+#include "engine/fire_plume.h"
 #include "engine/net/net.h"
 #include "engine/log.h"
 #include "npc/npc.h"
@@ -344,9 +345,15 @@ void VulkanEngine::car_shot_tick(float dt) {
                                                    : glm::vec3(0.0f, lo.y + 0.60f * (hi.y - lo.y), lo.z + 0.15f * (hi.z - lo.z));
                 gpup::Burst b; b.kind = gpup::Flame; b.count = nf;
                 b.pos = glm::vec3(B * glm::vec4(lc, 1.0f)); b.pos_jit = glm::vec3(0.5f * (hi.x - lo.x) * 0.6f, 0.15f, C.st.exploded ? 0.35f * (hi.z - lo.z) : 0.3f);
-                b.vel = J.st.velocity + glm::vec3(0.0f, 1.4f, 0.0f); b.vel_jit = 0.5f;
-                b.size = C.st.exploded ? 0.45f : 0.30f; b.size_jit = 0.4f; b.life = 0.7f; b.life_jit = 0.35f;
-                b.color = glm::vec3(1.0f, 0.55f, 0.2f); b.opacity = 0.85f;
+                const glm::vec3 vel = C.flap_have && !J.driving ? C.flap_v : J.st.velocity;
+                auto air = fire_plume::airflow(vel, fire_plume::road_wind(wind_vel_));
+                if (!C.st.exploded)
+                    air = air.over_bonnet(glm::normalize(glm::vec3(B[2])), hi.y - lc.y, hi.z - lo.z);
+                const bool in_vol = C.flame_vol_frame != 0 && C.flame_vol_frame + 3 >= frame_number_;
+                air.launch(b, 1.4f, in_vol ? .32f : .7f);
+                b.vel_jit = 0.5f;
+                b.size = C.st.exploded ? 0.45f : 0.30f; b.size_jit = 0.4f; b.life_jit = 0.35f;
+                b.opacity = in_vol ? .20f : .85f;
                 b.floor_y = car_ground(b.pos.x, b.pos.z);
                 gpup::emit(b);
             }

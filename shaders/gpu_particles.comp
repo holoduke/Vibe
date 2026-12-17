@@ -202,7 +202,10 @@ void main() {
         q.pos_size = vec4(pos, rad);
         q.vel_age  = vec4(vel, 0.0);
         q.info     = vec4(life, kind, rnd(s), R.life.z);
-        q.color    = vec4(R.color.rgb * (0.92 + 0.16 * rnd(s)), R.color.a);
+        // Fire radiance is procedural. Keep the emitter velocity exact,
+        // since colour jitter would turn into several m/s on a fast car.
+        q.color = (R.meta.z == uint(K_FLAME)) ? R.color
+                : vec4(R.color.rgb * (0.92 + 0.16 * rnd(s)), R.color.a);
         parts[idx] = q;
         uint at = atomicAdd(cnt[1u + cur], 1u);
         if (cur == 0u) alive0[at] = idx; else alive1[at] = idx;

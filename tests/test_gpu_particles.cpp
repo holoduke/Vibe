@@ -5,6 +5,72 @@
 
 using namespace vibe;
 
+TEST_CASE("a vehicle fire bends into the passing air relative to each vent", "[gpup][smoke][fireflow]") {
+    const glm::vec3 still(0.f), up(0.f, 3.f, 0.f);
+    auto parked = fire_plume::airflow(still, still);
+    CHECK(parked.jet(up) == up);
+    const glm::vec3 drive(20, 0, 0);
+    auto fast = fire_plume::airflow(drive, still);
+    auto slow = fire_plume::airflow(.1f * drive, still);
+    CHECK(fast.jet(up).x > 0.f);
+    CHECK(fast.jet(up).x < drive.x - 8.f);
+    CHECK(fast.jet(up).y < slow.jet(up).y);
+    CHECK(fast.jet(up).y > 0.f);
+    CHECK(fast.slip.x < slow.slip.x);
+    CHECK(fire_plume::airflow(-drive, still).slip == -fast.slip);
+    CHECK(fire_plume::airflow(drive, drive).jet(up) == drive + up);
+    auto sideways = fire_plume::airflow({0, 2, 12}, {4, 0, 0});
+    CHECK(sideways.slip.x > 0.f);
+    CHECK(sideways.slip.z < 0.f);
+    CHECK(sideways.slip.y == 0.f);
+    CHECK(glm::length(fire_plume::airflow(10.f * drive, still).slip) < 12.5f);
+
+    const glm::vec3 back_axis(1,0,0);
+    const auto hood = fast.over_bonnet(-back_axis, .65f, 4.f);
+    CHECK(hood.slip.y > 3.f);
+    CHECK(fast.over_bonnet(back_axis, .65f, 4.f).slip.y == 0.f);
+    CHECK(fast.over_bonnet({0,0,1}, .65f, 4.f).slip.y == 0.f);
+    smokevol::Source source;
+    hood.inject(source, up);
+    CHECK(source.fire_flow == glm::vec4(hood.slip, hood.strength));
+    CHECK(source.throw_vel == hood.jet(up));
+
+    smokevol::Box car{};
+    car.c = still;
+    car.spin = 2.f;
+    auto front = fire_plume::airflow(smokevol::body_velocity(car,{0,0,-2}), still);
+    auto back = fire_plume::airflow(smokevol::body_velocity(car,{0,0,2}), still);
+    CHECK(front.slip.x > 0.f);
+    CHECK(back.slip.x < 0.f);
+}
+
+TEST_CASE("flame requests preserve emitter velocity separately from world motion", "[gpup][fireflow]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    gpup::Burst b;
+    b.kind = gpup::Flame;
+    b.opacity = .42f;
+    const glm::vec3 drive(-18, .5f, 6);
+    fire_plume::airflow(drive, glm::vec3(0)).launch(b, 3.f, .8f);
+    gpup::emit(b);
+    gpup::Burst ground;
+    ground.kind = gpup::Flame;
+    gpup::emit(ground);
+    gpup::Burst dust;
+    dust.kind = gpup::Dust;
+    dust.color = {.1f,.2f,.3f};
+    gpup::emit(dust);
+    std::vector<gpup::GpuRequest> req;
+    gpup::pack(req, 32, 16, 1);
+    gpup::set_ready(false);
+    REQUIRE(req.size() == 3);
+    CHECK(req[0].color == glm::vec4(drive, b.opacity));
+    CHECK(glm::dot(glm::vec3(req[0].vel) - drive, drive) < 0.f);
+    CHECK(req[0].life.x < .5f);
+    CHECK(glm::vec3(req[1].color) == glm::vec3(0));
+    CHECK(glm::vec3(req[2].color) == dust.color);
+}
+
 TEST_CASE("gpu particles: bursts pack into requests with running first numbers", "[gpup]") {
     gpup::set_ready(true);
     gpup::clear_queue();

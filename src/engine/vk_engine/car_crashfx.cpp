@@ -39,6 +39,7 @@
 #include "engine/car_damage.h"
 #include "engine/car_smoke.h"
 #include "engine/gpu_particles.h"
+#include "engine/fire_plume.h"
 #include "engine/highway.h"
 #include "engine/terrain.h"
 #include "engine/net/net.h"
@@ -406,7 +407,16 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     const float len = hi.z - lo.z, wid = hi.x - lo.x;
                     const float by = C.model->shape.bonnet_y > 0.0f ? C.model->shape.bonnet_y : lo.y + 0.55f * (hi.y - lo.y);
                     const bool bonnet_gone = (S.lost & (1u << car_damage::kBonnet)) != 0;
-                    const glm::vec3 vel = J.st.velocity;
+                    // Traffic follows a path and has no physics speed. The panel
+                    // integrator already measured its displacement this frame.
+                    const glm::vec3 vel = is_npc && C.flap_have ? C.flap_v : J.st.velocity;
+                    const glm::vec3 wind = fire_plume::road_wind(wind_vel_);
+                    const auto air_at = [&](glm::vec3 pos, bool bonnet = true) {
+                        const float yaw = is_npc ? 0.f : glm::clamp(J.st.angular_velocity.y, -6.f, 6.f);
+                        const glm::vec3 d = pos - glm::vec3(B[3]);
+                        const auto air = fire_plume::airflow(vel + yaw * glm::vec3(d.z, 0.f, -d.x), wind);
+                        return bonnet ? air.over_bonnet(glm::normalize(glm::vec3(B[2])), hi.y - by, len) : air;
+                    };
                     const float floor_y = car_ground(B[3].x, B[3].z);
                     const glm::vec3 wup(0.0f, 1.0f, 0.0f);
                     // (2026-12-13: every point on the CRUSHED body - a front crash pushes the nose back up to half a metre; by the
@@ -433,14 +443,12 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                             jet.count = n;
                             jet.pos = at_body(lc);
                             jet.pos_jit = glm::vec3(.055f);
-                            jet.vel = vel + wup*(1.9f + 1.1f*strength);
+                            air_at(jet.pos, !window).launch(jet, 1.9f + 1.1f*strength, .28f + .18f*strength);
                             if (window) jet.vel += glm::vec3(B[0]) * (side*.72f);
                             jet.vel_jit = .50f;
                             jet.size = .14f + .12f*strength;
                             jet.size_jit = .30f;
-                            jet.life = .28f + .18f*strength;
                             jet.life_jit = .30f;
-                            jet.color = {1.f, .50f, .17f};
                             jet.opacity = .20f;
                             jet.floor_y = floor_y;
                             gpup::emit(jet);
@@ -459,10 +467,11 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                             gpup::Burst b; b.kind = gpup::Flame; b.count = n;
                             b.pos = at_body(lc);
                             b.pos_jit = glm::vec3(0.30f * wid * (0.4f + 0.6f * f.flame), 0.06f, bonnet_gone ? 0.12f * len : 0.16f);
-                            b.vel = vel + wup * (1.2f + 1.4f * f.flame); b.vel_jit = 0.45f;
+                            air_at(b.pos).launch(b, 1.2f + 1.4f * f.flame, 0.55f + 0.35f * f.flame);
+                            b.vel_jit = 0.45f;
                             b.size = (bonnet_gone ? 0.24f : 0.16f) * (0.5f + 0.7f * f.flame); b.size_jit = 0.4f;
-                            b.life = 0.55f + 0.35f * f.flame; b.life_jit = 0.35f;
-                            b.color = glm::vec3(1.0f, 0.50f, 0.17f); b.opacity = 0.42f;      // Additive tongues overlap.
+                            b.life_jit = 0.35f;
+                            b.opacity = 0.42f;      // Additive tongues overlap.
                             b.floor_y = floor_y;
                             gpup::emit(b); g_flames += n;
                         }
@@ -473,9 +482,10 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                             const glm::vec3 lc(0.0f, lo.y + 0.55f * (hi.y - lo.y), lo.z + (0.35f + 0.45f * r01()) * len);
                             gpup::Burst b; b.kind = gpup::Flame; b.count = n;
                             b.pos = at_body(lc); b.pos_jit = glm::vec3(0.35f * wid, 0.25f, 0.25f * len);
-                            b.vel = vel + wup * 2.2f; b.vel_jit = 0.6f;
-                            b.size = 0.45f; b.size_jit = 0.45f; b.life = 0.85f; b.life_jit = 0.35f;
-                            b.color = glm::vec3(1.0f, 0.50f, 0.17f); b.opacity = 0.5f; b.floor_y = floor_y;
+                            air_at(b.pos, false).launch(b, 2.2f, 0.85f);
+                            b.vel_jit = 0.6f;
+                            b.size = 0.45f; b.size_jit = 0.45f; b.life_jit = 0.35f;
+                            b.opacity = 0.5f; b.floor_y = floor_y;
                             gpup::emit(b); g_flames += n;
                         }
                     }
@@ -483,14 +493,16 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     if (const float burn = std::max(f.flame, f.cabin); burn > 0.05f && r01() < dt * 6.0f * burn) {
                         gpup::Burst k; k.kind = gpup::Spark; k.hot = true; k.count = 1 + uint32_t(2.0f * burn);
                         k.pos = at_body(glm::vec3(0.0f, by + 0.1f, lo.z + 0.25f * len)); k.pos_jit = glm::vec3(0.3f, 0.1f, 0.3f);
-                        k.vel = vel + wup * 3.5f; k.vel_jit = 1.5f; k.size = 0.0045f; k.life = 1.15f; k.life_jit = 0.5f;
+                        k.vel = air_at(k.pos).jet(wup * 3.5f); k.vel_jit = 1.5f; k.size = 0.0045f; k.life = 1.15f; k.life_jit = 0.5f;
                         k.color = glm::vec3(1.0f, 0.45f, 0.12f); k.opacity = 0.8f; k.floor_y = floor_y;
                         gpup::emit(k);
                     }
                     // Traffic and player vehicles both feed the smoke solver
                     // in car_smoke_tick, which owns the fallback as well.
                     C.fire_light = f.light;
-                    C.fire_at = at_body(glm::vec3(0.0f, by + 0.45f + 0.3f * f.cabin, lo.z + (0.22f + 0.28f * f.cabin) * len));
+                    const auto base = at_body(glm::vec3(0.0f, by, lo.z + (0.22f + 0.28f * f.cabin) * len));
+                    const auto air = air_at(base, f.cabin < .5f);
+                    C.fire_at = base + wup * ((.45f + .3f * f.cabin) * air.lift()) + air.slip * .075f;
                 }
             } else C.fire_light = 0.0f;
         }
