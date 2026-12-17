@@ -62,7 +62,7 @@
         bool wt_in_stream = wt_stream_y > -1e8;
         WcAt wt_st;
         float wt_sl = 0.0;      // the stream's slope for its shading: a step's own, else smoothed across the points
-        float wt_face = 0.0;    // how near a step's edge this is (1 at the edge, 0 from 3 m up the segment): the step's white water and its waterfall lie there, not over the whole pool above it
+        float wt_face = 0.0;    // proximity to the local crest across the stream
         if (wt_in_stream) {
             water_y = wt_stream_y; wt_st = wc_stream_at(wpos.xz);
             wt_sl = wt_st.sslope;
@@ -73,8 +73,12 @@
             if (wt_st.drop > 0.01) {
                 int k = clamp(int(wt_st.seg), wt_st.rng.x, max(wt_st.rng.y - 1, wt_st.rng.x));
                 float L = distance(scene.stream_pts[k].xy, scene.stream_pts[k + 1].xy);
-                float to_end = (1.0 - fract(wt_st.seg)) * L;
-                wt_face = 1.0 - smoothstep(0.4, 3.0, to_end);
+                // The crescent-shaped lip can sit over 3 m upstream of the joint.
+                // Keep the entire falling sheet in the same shading regime.
+                float lip, run;
+                wc_fall_lip(k, wt_st.lat, abs(scene.stream_pts[k + 1].w), wt_st.drop, L, lip, run);
+                float x = wc_fall_x(k, wpos.xz, fract(wt_st.seg), L, wt_st.rng);
+                wt_face = smoothstep(lip - min(1.7, 0.45 * L), lip + .02, x);
                 wt_sl = mix(wt_st.sslope, wt_st.slope, wt_face);
             }
         }
@@ -784,15 +788,22 @@
                                 vec2  e = wpos.xz - F.xy;
                                 vec2  fd = normalize(F.xy - scene.stream_pts[kk - 1].xy);
                                 float al = dot(e, fd), ac = dot(e, vec2(-fd.y, fd.x));
-                                float Rd = 1.0 + 0.5 * dr;
-                                float bl = (al > 0.0 ? exp(-al * al / (Rd * Rd)) : exp(-al * al / 1.2))
-                                         * (1.0 - smoothstep(0.8, 1.15, abs(ac) / max(abs(F.w), 0.3)))
-                                         * (1.0 - smoothstep(0.25, 0.6, wpos.y - F.z));      // (the pool's level, not the face)
+                                // Begin the boil where the sheet actually lands. Measure
+                                // along the same bisector as the surface, even on bends.
+                                float L = max(distance(F.xy, scene.stream_pts[kk - 1].xy), .01);
+                                float lip, run;
+                                wc_fall_lip(kk - 1, ac, abs(F.w), dr, L, lip, run);
+                                float x = wc_fall_x(kk - 1, wpos.xz, clamp(1.0 + al / L, 0.0, 1.0), L, wt_st.rng);
+                                float down = x + max(al, 0.0) - lip - run;
+                                float Rd = 1.0 + 0.52 * dr;
+                                float bl = smoothstep(-.65, -.04, down) * (1.0 - smoothstep(.16, Rd, down))
+                                         * (1.0 - smoothstep(0.8, 1.2, abs(ac) / max(abs(F.w), 0.3)))
+                                         * (1.0 - smoothstep(0.24, 0.68, wpos.y - F.z));
                                 bl *= smoothstep(1.0, 1.8, dr);
                                 if (bl < 0.01) continue;
                                 float bp = smoothstep(0.2, 0.65, T * 0.5 + strands * 0.6);
                                 wt_riv_foam = max(wt_riv_foam, bl);
-                                wt_fall_k = max(wt_fall_k, smoothstep(0.25, 0.8, bl) * mix(0.8, 1.0, bp));
+                                wt_fall_k = max(wt_fall_k, smoothstep(0.12, 0.72, bl) * mix(0.78, 1.0, bp));
                                 wt_aer = max(wt_aer, bl);
                                 churn_foot = max(churn_foot, bl);
                             }
