@@ -111,6 +111,13 @@ inline int pick_in(const Ground& g, const float season[4], int comm, float u1, f
         if (u2 < purple) return kPurpleGrass;
         u2 = (u2 - purple) / (1.0f - purple);
     }
+    // Within a community, warmer banks favour poppies and cornflowers.
+    // Shaded hollows favour ferns and fungi. River meadows grade into the
+    // damp verge, still using exactly one plant candidate at each location.
+    const float exposure = smoothstep(-0.42f, 0.46f, g.sunny);
+    const float damp = std::fmax(1.0f - smoothstep(1.0f, 5.0f, g.hw), 1.0f - smoothstep(8.0f, 44.0f, g.river));
+    const float shelter = smoothstep(0.25f, 0.88f, g.forest) * (1.0f - 0.55f * exposure);
+    const float dry = exposure * (1.0f - damp);
     const int rtype = int(h21(std::floor(g.x * (1.0f / 150.0f)) + 5.0f, std::floor(g.z * (1.0f / 150.0f)) + 9.0f) * 4.0f);
     float sw[8], tot = 0.0f;
     for (int k = 0; k < 8; ++k) {
@@ -118,6 +125,10 @@ inline int pick_in(const Ground& g, const float season[4], int comm, float u1, f
         float wk = kCommW[comm * 8 + k];
         if (comm == kRare && k == rtype) wk = 6.0f;
         if (comm != kRare || k >= 4) wk *= 0.12f + 1.8f * smoothstep(0.4f, 0.78f, vn(g.x * (1.0f / 24.0f) + 13.7f * float(s + 1), g.z * (1.0f / 24.0f) + 5.3f * float(s + 1)));
+        if (s == 6 || s == 9 || s == 27) wk *= 0.54f + 1.62f * dry;
+        if (s == 7 || s == 10 || s == 15) wk *= 0.70f + 1.34f * damp;
+        if (s == 17 || s == 21) wk *= 0.65f + 1.85f * shelter;
+        if (s == 20 || s == 23) wk *= 1.42f - 1.02f * shelter;
         wk *= season_share(kFlag[s], season);
         if (s == 13) wk *= 1.0f - smoothstep(0.8f, 1.4f, g.hw);
         if (s == 0)  wk *= smoothstep(0.6f, 1.4f, g.hw);

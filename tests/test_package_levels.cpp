@@ -522,6 +522,17 @@ TEST_CASE("plots: Shoreside's package - six designs on thirty-four plots, each d
     REQUIRE(place_package::parse(slurp(dir + "/place.pkg"), p, &err));
     REQUIRE(p.designs.size() == 6);
     REQUIRE(p.plots.size() == 34);
+    bool combinations[64]{};
+    for (const auto& plot:p.plots) {
+        const auto finish=[&](std::string_view part) {
+            return plots::finish_set(plot.colours,p.colour_sets,plot.number,part);
+        };
+        REQUIRE(finish("brick")==plot.colours);
+        REQUIRE(finish("door")==finish("gdoor"));
+        for (auto part:{"roof","clad","door","gdoor"}) REQUIRE(p.colour(finish(part),part)!=nullptr);
+        combinations[16*plot.colours+4*finish("roof")+finish("door")]=true;
+    }
+    REQUIRE(std::count(std::begin(combinations),std::end(combinations),true)>=12);
     REQUIRE(p.stream_at("skyline")>=0);
     CHECK(p.streams[p.stream_at("skyline")].read>p.plot_rules.free_m);
     CHECK(plots::apartment_mask({3,1,-17})==2);

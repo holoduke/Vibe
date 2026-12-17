@@ -11,6 +11,7 @@
 // (the building stands at negative z), origin at the middle of the plot's front edge on the ground.
 
 #include <glm/glm.hpp>
+#include <string_view>
 
 namespace vibe::plots {
 
@@ -99,6 +100,19 @@ inline glm::vec3 window_colour(int tone) {
 }
 // Is anybody home at night (a plot's rooms lit as seen through its real glass, near by)? As window_lit: the plot
 // that shows one lit group far off is the one whose rooms are dim near by.
+// The facade keeps the architect's colour. Roofs tend to match others
+// in a row, while repainting the front and garage doors is a household
+// choice. Both the skyline merge and the close meshes use the same set,
+// so combinations cost no new materials or batches per house.
+inline int finish_set(int original, int sets, int number, std::string_view material) {
+    if (sets!=4 || number<=0) return original;
+    const unsigned lot=window_hash(number);
+    if (material=="door" || material=="gdoor") return int((lot>>9)&3u);
+    if (material=="roof" && (lot&3u)!=0) return int(window_hash(number/8+17)&3u);
+    if (material=="clad" && (lot&4u)) return int((lot>>16)&3u);
+    return original;
+}
+
 inline bool home(int plot) { return window_hash(plot) % 6u != 0u; }
 constexpr float kAwayRoomLight = 0.1f;        // (the share of the rooms' night light a plot keeps when nobody is home)
 

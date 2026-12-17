@@ -156,6 +156,13 @@ int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
         if (u2 < purple) return kFlPurpleGrass;
         u2 = (u2 - purple) / (1.0 - purple);
     }
+    // Within a community, warmer banks favour poppies and cornflowers.
+    // Shaded hollows favour ferns and fungi. River meadows grade into the
+    // damp verge, still using exactly one plant candidate at each location.
+    float exposure = smoothstep(-0.42, 0.46, g.sunny);
+    float damp = max(1.0 - smoothstep(1.0, 5.0, g.hw), 1.0 - smoothstep(8.0, 44.0, g.river));
+    float shelter = smoothstep(0.25, 0.88, g.forest) * (1.0 - 0.55 * exposure);
+    float dry = exposure * (1.0 - damp);
     // the rare patch's type: one of its first four slots, by the patch's cell
     int rtype = int(fl_h21(floor(g.xz * (1.0 / 150.0)) + vec2(5.0, 9.0)) * 4.0);
     float sw[8];
@@ -165,6 +172,10 @@ int fl_pick_in(FlGround g, vec4 season, int comm, float u1, float u2) {
         float wk = kFlCommW[comm * 8 + k];
         if (comm == 6 && k == rtype) wk = 6.0;
         if (comm != 6 || k >= 4) wk *= 0.12 + 1.8 * smoothstep(0.4, 0.78, fl_vn(g.xz * (1.0 / 24.0) + vec2(13.7, 5.3) * float(s + 1)));
+        if (s == 6 || s == 9 || s == 27) wk *= 0.54 + 1.62 * dry;
+        if (s == 7 || s == 10 || s == 15) wk *= 0.70 + 1.34 * damp;
+        if (s == 17 || s == 21) wk *= 0.65 + 1.85 * shelter;
+        if (s == 20 || s == 23) wk *= 1.42 - 1.02 * shelter;
         wk *= fl_season(kFlFlag[s], season);
         if (s == 13) wk *= 1.0 - smoothstep(0.8, 1.4, g.hw);          // (reeds: at the water's edge)
         if (s == 0)  wk *= smoothstep(0.6, 1.4, g.hw);

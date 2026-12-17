@@ -268,7 +268,7 @@ std::vector<PItem> p_read_designs(const Package* pk, bool rooms, glm::vec3 base,
                         const int group = win ? int(it.mt->night_v.x) : 0;
                         const bool lit = win && plots::window_lit(int(pi), group);
                         const int tone = lit ? plots::window_tone(int(pi), group) : 0;
-                        const place_package::Colour* c = pk->colour(q.colours, it.mat);
+                        const place_package::Colour* c = pk->colour(plots::finish_set(q.colours, pk->colour_sets, q.number, it.mat), it.mat);
                         const std::string key = it.mat + (c ? std::string(1, char('0' + c->set)) : std::string()) + (lit ? std::string("*") + char('a' + tone) : std::string());
                         PItem& F = far_model[key];
                         if (F.mat.empty()) {
@@ -1346,7 +1346,7 @@ void VulkanEngine::pkg_stream_poll() {
                             const glm::vec3 c0 = q.at + plots::turned(pr.g.bmin, q.turns), c1 = q.at + plots::turned(pr.g.bmax, q.turns);
                             I.lx = LX; I.lmin = glm::min(c0, c1); I.lmax = glm::max(c0, c1);
                             PackageStreamState::place_part(I.g, P.X * I.lx, P.X, I.lmin, I.lmax);
-                            if (const place_package::Colour* c = pk.colour(q.colours, pr.mat)) { I.g.tint = c->tint; I.g.tex_albedo = I.g.tex_normal = c->tex; I.g.fallback = c->tex >= 0 ? c->tint * 0.5f : c->tint; }
+                            if (const place_package::Colour* c = pk.colour(plots::finish_set(q.colours, pk.colour_sets, q.number, pr.mat), pr.mat)) { I.g.tint = c->tint; I.g.tex_albedo = I.g.tex_normal = c->tex; I.g.fallback = c->tex >= 0 ? c->tint * 0.5f : c->tint; }
                             if (pr.glow == Material::kPlotWindow) {
                                 const int group = int(pr.night_v.x);
                                 if (plots::window_lit(int(pi), group)) { I.night = Material::kWindow; I.night_v = plots::window_colour(plots::window_tone(int(pi), group)) * pr.night_v.y; }

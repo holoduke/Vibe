@@ -12,6 +12,12 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Player interest and social cues](systems/networking.md#player-interest-and-social-cues)
+  share the same selection code in the game and server load test. NPC visibility searches
+  use an index along the widest player axis. The renderer filters completed uploads
+  before locking the pending list. Plot finishes share one rule across mesh levels,
+  and flora uses the same exposure and moisture weights on the CPU and GPU.
+
 - [Code map](systems/code-map.md)
 - [Build and release](systems/build-and-release.md)
 - [Loading and streaming](systems/loading-and-streaming.md)

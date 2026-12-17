@@ -139,6 +139,22 @@ TEST_CASE("flora: species by community and season - drifts of one flower", "[flo
     REQUIRE(differ >= 2);
 }
 
+TEST_CASE("flora: river banks favour clover, sun-facing meadows favour poppies", "[flora]") {
+    int flowers[2]{}, damp[2]{};
+    for (int i=0; i<12000; ++i) {
+        auto g=at(2000.f*u01(i,1),2000.f*u01(i,2),33.f,15.f);
+        for (int wet=0; wet<2; ++wet) {
+            g.river=wet ? 14.f : 180.f;
+            g.sunny=wet ? -.35f : .45f;
+            int s=fl::pick_in(g,kSummer,fl::kMeadow,u01(i,3),u01(i,4));
+            flowers[wet]+=s==6 || s==9;
+            damp[wet]+=s==7 || s==10;
+        }
+    }
+    REQUIRE(flowers[0]>2*flowers[1]);
+    REQUIRE(damp[1]>2*damp[0]);
+}
+
 TEST_CASE("flora: exclusions - roads, paving, places, water, the stone carpet", "[flora]") {
     REQUIRE(fl::excluded(0.0f, 5.0f, 0.0f, false));       // the grass mask's 0: a road, a path, a building, a place's nograss, a tree's foot
     REQUIRE(fl::excluded(1.0f, 0.05f, 0.0f, false));      // in the water

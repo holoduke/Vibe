@@ -420,12 +420,24 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         if (r > 0.70) {
             float r2 = rm_hw_hash(cell * 3.1 + 7.0), r3 = rm_hw_hash(cell * 5.3 + 2.0), r4 = rm_hw_hash(cell * 7.9 + 4.0);
             vec2 c = vec2((cell + 0.3 + 0.4 * r2) * 37.0, 0.9 + 2.2 * r3), hs = vec2(1.5 + 5.0 * r4, 0.7 + 0.9 * r2);
-            vec2 q = abs(vec2(s, one ? ar + 0.9 : ad) - c) - hs;
+            // Vary the cut as well as the age of the replacement course.
+            // A second pass of the saw often steps in around sound asphalt.
+            // Use the union distance so there is no seam inside the repair.
+            vec2 local = vec2(s, one ? ar + 0.9 : ad) - c;
+            vec2 q = abs(local) - hs;
             float sd = max(q.x, q.y);
+            if (r > 0.84) {
+                float side = r3 < 0.5 ? 1.0 : -1.0;
+                float inset = side * local.y - hs.y * (0.18 + 0.48 * r2);
+                float endCut = local.x * (r2 < 0.5 ? 1.0 : -1.0) - hs.x * (0.6*r4-0.3);
+                sd = max(sd, min(inset, endCut));
+            }
             float in_p = 1.0 - smoothstep(-fw, fw, sd);
-            a = mix(a, tex * 0.36 * vec3(0.96, 0.98, 1.04), in_p);
-            gloss = mix(gloss, 0.30, in_p);
-            lvl = mix(lvl, 1.35, in_p);
+            float cured = fract(11.0*r + 2.0*r3);
+            vec3 binder = mix(vec3(0.30,0.315,0.34), vec3(0.535,0.515,0.49), cured);
+            a = mix(a, tex * binder * (1.0 + 0.13*track), in_p);
+            gloss = mix(gloss, 0.36 - 0.15*cured + 0.07*track, in_p);
+            lvl = mix(lvl, 1.35 - 0.22*cured, in_p);
             float seam = (1.0 - smoothstep(0.012, 0.012 + fw, abs(sd))) * min(1.0, 0.03 / fw);     // its tarred joint
             a = mix(a, vec3(0.012), seam * 0.85);
             gloss = mix(gloss, 0.75, seam);
