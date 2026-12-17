@@ -1222,10 +1222,18 @@ bool World::Impl::cross_ok(const Agent& a, glm::vec3 to) {
 float World::Impl::stop_floor(glm::vec2 p, float h) const {
     for (const BusStop& st : bus_stops) {
         const glm::vec2 q = p - glm::vec2(st.kerb.x, st.kerb.z);
+        if (glm::dot(q,q)>36.f) continue;
         const float along = glm::dot(q, st.fwd), back = glm::dot(q, glm::vec2(-st.fwd.y, st.fwd.x));
-        if (std::abs(along) < 4.5f && back > -0.1f && back < 3.4f) h = std::max(h, st.kerb.y + 0.14f);
+        // tools/bus/make_bus.py stop(): both tops are level, including on
+        // a sloping verge. The narrow kerbstone stands 2 cm above the tiles.
+        if (std::abs(along)<=4.5f && back>=-.16f && back<=3.4f)
+            h = std::max(h, st.kerb.y + (back<=0.f ? .16f : .14f));
     }
     return h;
+}
+
+float World::bus_floor(glm::vec2 point, float ground) const {
+    return d_->stop_floor(point,ground);
 }
 
 bool World::Impl::walk_in_bus(Agent& a, glm::vec3 to, float dt) {

@@ -372,6 +372,17 @@ The drawn feet's rule is unchanged and smooths a step as before (`foot_follow`, 
 `VIBE_NO_PATH_FLOOR=1`: as before. `VIBE_LOG_NPC_FLOAT=walk`: every 600 frames how far the feet of everybody who
 walks within 60 m of the eye are from what is under them (mean, lowest, highest; and since the start).
 
+**Feet at bus stops** (2026-12-17). The commuter simulation, `people_ground`
+and the animator's per-foot `anim_ground_height` probes use the same
+`World::Impl::stop_floor` surface. The platform stays level on sloping
+roads. Its tiles sit 14 cm above the kerb origin and the 16 cm wide
+kerbstone sits 2 cm higher. The lookup preserves higher ground. For
+nearby pedestrians, the final leg fit also checks the two ends of each
+shoe against the platform. This covers captured steps and transitions
+that bypass the normal locomotion solver. With
+`VIBE_LOG_NPC_FLOAT=1`, the `[stop-feet]` lines compare each fitted
+heel and toe with the surface after animation, every 30 frames.
+
 **Second round, the same day: the worst cases traced walker by walker** (`VIBE_LOG_NPC_FLOAT=walk` now writes a line
 for every walker more than 10 cm off: where, what is under him - ground, solid top, close land - and what moves him,
 `npc::World::walk_state`: navmesh, the last bit off the mesh, the site's graph, to a seat or spot, a fight). The

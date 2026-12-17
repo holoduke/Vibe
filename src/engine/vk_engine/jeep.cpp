@@ -1857,22 +1857,7 @@ float VulkanEngine::people_ground(float x, float z) const {
     if (float dh = 0.0f; highway::deck(x, z, dh) && dh < land + 1.2f) gh = std::max(gh, dh);
     // (a road's pavement - engine/road_walk.h Floor, laid by bridges.cpp place_road_walks: the kerb and the footway as drawn)
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh)) gh = std::max(gh, wh);
-    // A BUS STOP'S PAVED STRIP (2026-12-01, the owner: "when I shoot people they sometimes fall half
-    // into the ground, for example at the bus stop"). The strip is drawn (tools/bus/make_bus.py stop():
-    // 9 m along the kerb, 3.4 m back from it, its top 0.14 m over the kerb point, the kerb stone 0.16)
-    // and the NPC world stands its people on it (npc.cpp stop_floor) - but it was in no ground the
-    // physics knew: a body shot there lay on the land 0.14 m under the paving, half in it.
-    if (npc_) {
-        glm::vec3 kerb; float yaw = 0.0f;
-        for (int i = 0; npc_->bus_stop(i, kerb, yaw); ++i) {
-            const float dx = x - kerb.x, dz = z - kerb.z;
-            if (dx * dx + dz * dz > 36.0f) continue;
-            const float along = dx * std::sin(yaw) - dz * std::cos(yaw);       // (along the kerb: the stop's forward)
-            const float back = dx * std::cos(yaw) + dz * std::sin(yaw);        // (away from the road: its right)
-            if (std::abs(along) < 4.5f && back > -0.16f && back < 3.4f) gh = std::max(gh, kerb.y + (back < 0.0f ? 0.16f : 0.14f));
-        }
-    }
-    return gh;
+    return npc_ ? npc_->bus_floor({x,z},gh) : gh;
 }
 
 // A car standing on that ground at (pos.x, pos.z), turned by `yaw` (as jeep_park): the ground is

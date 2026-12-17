@@ -475,6 +475,12 @@ float VulkanEngine::anim_ground_height(float x, float z, float feet_y) const {
     }
     if (const float sp = sloped_pad_top(drive_pads_, x, z); sp > g && sp < feet_y + 0.6f) g = sp;      // (a paved ramp: internal.h)
     if (float wh = 0.0f; road_walk_floor().at(x, z, wh) && wh > g && wh < feet_y + 0.6f) g = wh;       // (a road's pavement: road_walk.h Floor)
+    // The shelter's platform is a mesh. Probe it at each foot, even when
+    // the body centre has already crossed the edge on its way to the bus.
+    if (npc_) {
+        const float stop = npc_->bus_floor({x,z},g);
+        if (stop <= feet_y + .6f) g = stop;
+    }
     for (const collision::AABB& a : near_static_) {
         if (x < a.min.x || x > a.max.x || z < a.min.z || z > a.max.z) continue;
         if (a.max.y > feet_y + 0.6f) continue;               // above the knees: a wall, not a floor
@@ -1463,6 +1469,25 @@ int VulkanEngine::body_push_pose(std::vector<glm::vec4>* keep, int build, bool o
     lylog("fit", body_Pb_);
     mark_arms(1);
     if (limb_guard_pending_) limb_guard_apply(body_Pb_, build, limb_guard_pending_);
+    // Keep an animated shoe from passing through a hard tread. Bend the
+    // knee on its current plane and carry the toes with the ankle. Never
+    // pull down a swinging foot or move the other leg to correct this one.
+    if (limb_guard_pending_) for (int s=0;s<2;++s) {
+        const auto floor = limb_guard_pending_->sole_floor[s];
+        if (std::max(floor.x,floor.y)<-1.f) continue;
+        static const int toes[]{body_bone("LeftToeBase"),body_bone("RightToeBase")};
+        const auto& leg = F.L.legs[s];
+        if (size_t(leg.end)>=nb || size_t(toes[s])>=nb) continue;
+        const auto sole = [&](size_t k) {
+            const float rest = g ? (*g)[k].y : body_bones_[k].head.y;
+            return body_Pb_[k].y-body_R_[k][1].y*rest;
+        };
+        const float lift = std::max(floor.x-sole(leg.end),floor.y-sole(toes[s]));
+        if (lift>.003f) {
+            const glm::vec3 target = body_Pb_[leg.end]+glm::vec3(0,std::min(lift-.003f,.075f),0);
+            build_fit::reach(body_R_,body_Pb_,leg,target,1.f,F.below[s]);
+        }
+    }
     mark_arms(2);
     lylog("guard", body_Pb_);
     // AN ARM THAT HANGS, HANGS BY THE SIDE (2026-12-10, agent "guns2"; the owner's tour: with empty hands the hero "stands in a stiff

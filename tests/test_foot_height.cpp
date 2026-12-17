@@ -1,6 +1,7 @@
 // npc/foot_height.h: where somebody's feet are - on what lies under them, not on a height written in a
 // site's file (2026-12-04, "people floating a bit above the ground. like 10 or 20 cm").
 #include "npc/foot_height.h"
+#include "npc/npc.h"
 
 #include <algorithm>
 #include <array>
@@ -12,6 +13,40 @@
 
 using namespace vibe::npc;
 using Catch::Approx;
+
+TEST_CASE("feet: a tilted road has a level bus platform and a separate kerb on either side", "[feet][bus]") {
+    Road road;
+    road.length = 1000.f;
+    road.at = [](float s, glm::vec3& pos, glm::vec2& dir) {
+        const float angle = s * .0062831853f;
+        dir = {std::cos(angle),std::sin(angle)};
+        pos = {159.f * dir.y, 0.f, -159.f * dir.x};
+        return true;
+    };
+    World world;
+    world.set_road(road);
+    auto land = [](float x,float z) { return 36.f + .055f*x + .04f*z; };
+    world.set_ground(land, [](float,float) { return false; });
+    const std::vector<glm::vec3> hints{{0,0,-159},{121,0,103}};
+    world.set_bus(hints,hints,1,{0.f,3.2f});
+    world.populate(11);
+    for (int i=0;i<4;++i) {
+        glm::vec3 kerb;
+        float yaw;
+        REQUIRE(world.bus_stop(i,kerb,yaw));
+        const glm::vec2 along(std::sin(yaw),-std::cos(yaw)), back(-along.y,along.x);
+        const auto top = [&](float u,float v) {
+            return world.bus_floor(glm::vec2(kerb.x,kerb.z)+u*along+v*back,kerb.y-.3f)-kerb.y;
+        };
+        CHECK(top(-4.49f,3.39f)==Approx(.14f).margin(.00001f));
+        CHECK(top(4.49f,.1f)==Approx(.14f).margin(.00001f));
+        CHECK(top(0,-.15f)==Approx(.16f).margin(.00001f));
+        CHECK(top(0,-.17f)==Approx(-.3f).margin(.00001f));
+        CHECK(top(0,3.41f)==Approx(-.3f).margin(.00001f));
+        CHECK(top(4.51f,1.f)==Approx(-.3f).margin(.00001f));
+        CHECK(world.bus_floor({kerb.x,kerb.z},kerb.y+.4f)==kerb.y+.4f);
+    }
+}
 
 TEST_CASE("feet: a site's point beside its floor stands on the ground that is there", "[npc][feet]") {
     // the launch site's gate as measured: the file's height 36.22, the verge's slab 36.07, the land 36.00

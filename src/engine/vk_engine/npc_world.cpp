@@ -4126,7 +4126,44 @@ void VulkanEngine::npc_pose(float dt) {
                     log::infof("[lying] body %u id %d style %d build %d mh %d female %d height %.3f width %.3f belly %d hold_hands %d held %d seated %d guard weight %.2f shapes %d frame %llu", a.id, int(lv->id), int(lv->style), a.build, int(L.mh), int(L.female),
                                double(L.height), double(L.width), int((lv->id % 3u) != 0u), int(r.in.hold_hands), int(r.in.held), int(r.in.seated), double(r.lw.weight), r.lw.n, static_cast<unsigned long long>(frame_number_));
                 }
+                // A captured step bypasses locomotion IK. On the platform
+                // keep the heel and toe above their own tread during blends.
+                const bool platform = npc_ && lv && a.lod<=1 && !r.in.seated && !r.in.action_warp &&
+                    (lv->pose==npc::Pose::Stand || lv->pose==npc::Pose::Walk || lv->pose==npc::Pose::Run) &&
+                    lv->act==npc::Act::None && r.in.injury.low<=.1f &&
+                    npc_->bus_floor({lv->pos.x,lv->pos.z},npc::kNoSolid)>npc::kNoSolid*.5f;
+                static const int joints[]{body_bone("LeftFoot"),body_bone("LeftToeBase"),body_bone("RightFoot"),body_bone("RightToeBase")};
+                glm::mat4 shoe_model;
+                if (platform) {
+                    const PersonLook look = people_look(a.person,a.dress);
+                    shoe_model = glm::scale(r.rf.model,glm::vec3(look.width,look.height,look.width));
+                    const auto pose = a.animator->model();
+                    for (int j=0;j<4;++j) {
+                        const size_t k = size_t(joints[j]);
+                        if (k>=pose.size()) continue;
+                        const auto p = shoe_model*pose[k][3];
+                        const float floor = npc_->bus_floor({p.x,p.z},npc::kNoSolid);
+                        const float delta = floor-shoe_model[3].y;
+                        if (std::abs(delta)<=npc::kStepUp) r.lw.sole_floor[j/2][j%2]=delta/look.height;
+                    }
+                }
                 pose_finish(*a.animator, r.in, a.lod >= 3 ? nullptr : &a.palette, &a.pose_rows, a.build, &r.lw);
+                // Measure the fitted shoes, not just the simulated root.
+                if (static const bool feet_log = std::getenv("VIBE_LOG_NPC_FLOAT") != nullptr;
+                    feet_log && platform && a.palette>=0 && frame_number_%30==0) {
+                    const auto& m=shoe_model;
+                    float gap[4]{};
+                    for (int j=0;j<4;++j) {
+                        const size_t k = size_t(joints[j]);
+                        if (k>=body_Pb_.size()) continue;
+                        const float rest = k<r.in.body_rest.size() ? r.in.body_rest[k].y : body_bones_[k].head.y;
+                        const auto sole = m*glm::vec4(body_Pb_[k]-body_R_[k][1]*rest,1.f);
+                        gap[j] = sole.y - people_ground(sole.x,sole.z);
+                    }
+                    log::infof("[stop-feet] %u pose %d frame %llu root %.3f heel/toe L %+.3f %+.3f R %+.3f %+.3f clip %d",
+                        unsigned(lv->id),int(lv->pose),static_cast<unsigned long long>(frame_number_),double(m[3].y),
+                        double(gap[0]),double(gap[1]),double(gap[2]),double(gap[3]),int(r.in.action_clip));
+                }
                 t_lying_log = nullptr;
             }
             sway_pending_ = nullptr;

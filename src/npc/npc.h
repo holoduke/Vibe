@@ -322,6 +322,8 @@ public:
     // A stop as it was laid out (after populate): the middle of its kerb edge on the verge and
     // the yaw of the road's direction there. False: no such stop.
     bool bus_stop(int i, glm::vec3& kerb, float& yaw) const;
+    // Surface shared by commuters and the animator's individual foot probes.
+    float bus_floor(glm::vec2 point, float ground) const;
     // VIBE_LOG_BUS: one line a bus - where, how fast, the stop it stands at and for how long yet,
     // what is in front of it, who it waits for.
     std::string bus_census() const;
