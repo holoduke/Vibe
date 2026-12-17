@@ -9,6 +9,7 @@
 // and draws it with the ordinary mesh shader. The animator never touches the controller.
 
 #include "engine/vk_engine.h"
+#include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -2258,14 +2259,64 @@ PersonLook people_look(uint32_t person, uint8_t dress) {
     return L;
 }
 
-// A BULLET HOLE (2026-11-30). Where the bullet's path passes nearest a bone of the pose last
-// drawn (the hit itself is on a box round the person, not on the body), that bone keeps the
-// place and the way the bullet went, in its own rest space: the hole goes where the bone goes -
-// as they fall, in the ragdoll, on the ground. Shown by people.glsl along the bullet's line, so it
-// lands on whatever surface the body has there; on the far side, where it came out, a larger one.
-void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir) {
+// Reconstruct only nearby candidates, from the exact skin palette that was
+// displayed. Build-specific joints and the final height/width scale both matter.
+bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const {
+    const size_t nb = body_bones_.size();
+    if (!nb || a.pose_rows.size() < nb*3) return false;
+    glm::mat4 m = a.model;
+    float width = 1.f;
+    if (a.person && !a.corpse) {
+        const auto look = people_look(a.person,a.dress);
+        m = glm::scale(m,glm::vec3(look.width,look.height,look.width));
+        width = look.width;
+    }
+    const auto* rest = a.build > 0 && a.build < kPeopleBuilds && people_ &&
+        people_->build_joints[a.build].size() >= nb ? &people_->build_joints[a.build] : nullptr;
+    bool ok = true;
+    auto joint = [&](const char* name, glm::vec3 offset = glm::vec3(0.f)) {
+        const int i = body_bone(name);
+        if (i < 0 || size_t(i) >= nb) { ok=false; return glm::vec3(0.f); }
+        const glm::vec4 q((rest ? (*rest)[i] : body_bones_[i].head)+offset,1.f);
+        const auto* r = &a.pose_rows[i*3];
+        return glm::vec3(m*glm::vec4(glm::dot(r[0],q),glm::dot(r[1],q),glm::dot(r[2],q),1.f));
+    };
+    bodyhit::Pose p;
+    const auto eyes = (joint("LeftEye")+joint("RightEye"))*.5f;
+    const auto skull = joint("Head");
+    const auto centre = eyes + (joint("Head",{0,0,.074f})-skull);
+    const auto up = joint("Head",{0,.034f,0})-skull;
+    p.head = centre-up;
+    p.crown = centre+up;
+    p.neck = joint("Neck");
+    p.pelvis = (joint("LeftUpLeg")+joint("RightUpLeg"))*.5f;
+    p.width = std::clamp(width,.8f,1.25f);
+    auto side = [&](bool right) {
+        bodyhit::Side s;
+        s.shoulder = joint(right ? "RightArm" : "LeftArm");
+        s.elbow = joint(right ? "RightForeArm" : "LeftForeArm");
+        s.wrist = joint(right ? "RightHand" : "LeftHand");
+        s.fingers = glm::mix(s.wrist,joint(right ? "RightHandMiddle1" : "LeftHandMiddle1"),1.45f);
+        s.hip = joint(right ? "RightUpLeg" : "LeftUpLeg");
+        s.knee = joint(right ? "RightLeg" : "LeftLeg");
+        s.ankle = joint(right ? "RightFoot" : "LeftFoot");
+        s.toe = glm::mix(s.ankle,joint(right ? "RightToeBase" : "LeftToeBase"),1.2f);
+        return s;
+    };
+    p.left = side(false);
+    p.right = side(true);
+    if (!ok || !(glm::distance(p.pelvis,p.neck) > .15f && glm::distance(p.neck,centre) < .48f)) return false;
+    // Keep the chest volume below the jaw, including when bent forward.
+    p.neck = glm::mix(p.neck,p.pelvis,.16f);
+    shape.build(p);
+    return true;
+}
+
+// Store the centre line in the struck bone's rest frame. This keeps the entry
+// and exit on that limb when it crosses the torso or the body falls.
+void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site, bool down) {
     const size_t nb = std::min<size_t>(body_bones_.size(), kSkinBones);
-    if (a.pose_rows.size() < nb * 3 || glm::dot(dir, dir) < 1e-8f) return;
+    if (!nb || a.pose_rows.size() < nb * 3 || !(glm::dot(dir,dir)>1e-8f)) return;
     glm::mat4 bm = a.model;
     if (!a.corpse && a.person) { const PersonLook L = people_look(a.person, a.dress); bm = bm * glm::scale(glm::mat4(1.0f), glm::vec3(L.width, L.height, L.width)); }
     const glm::mat4 inv = glm::inverse(bm);
@@ -2291,14 +2342,46 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir) {
         const float dd = glm::distance(x, on);
         if (dd < bd) { bd = dd; best = p; at = on; }      // (on the bullet's own line: the hole is shown along it)
     }
+    // The nearest bone to the entire ray can be an unrelated limb behind
+    // the actual contact. Prefer the selected part. Unzoned hits on a
+    // ragdoll use the old nearest-span search.
+    using bodyhit::Zone;
+    const bool right = site.side() > 0;
+    int anchor = -1;
+    switch (site.zone) {
+        case Zone::Head: anchor=body_bone("Head"); break;
+        case Zone::Chest: anchor=body_bone("Spine2"); break;
+        case Zone::Abdomen: anchor=body_bone("Spine"); break;
+        case Zone::LeftArm: case Zone::RightArm: anchor=body_bone(right?"RightArm":"LeftArm"); break;
+        case Zone::LeftForearm: case Zone::RightForearm: anchor=body_bone(right?"RightForeArm":"LeftForeArm"); break;
+        case Zone::LeftHand: case Zone::RightHand: anchor=body_bone(right?"RightHand":"LeftHand"); break;
+        case Zone::LeftThigh: case Zone::RightThigh: anchor=body_bone(right?"RightUpLeg":"LeftUpLeg"); break;
+        case Zone::LeftShin: case Zone::RightShin: anchor=body_bone(right?"RightLeg":"LeftLeg"); break;
+        case Zone::LeftFoot: case Zone::RightFoot: anchor=body_bone(right?"RightFoot":"LeftFoot"); break;
+        default: break;
+    }
+    if (anchor >= 0 && size_t(anchor) < nb) {
+        const auto depth = glm::dot(joint(size_t(anchor))-q,d);
+        best=anchor;
+        at=q+d*std::clamp(depth,.018f,site.limb() ? .085f : .155f);
+    }
     if (best < 0) return;
-    const glm::mat3 Rt = glm::transpose(R_of(size_t(best)));
-    MpAvatar::Wound& w = a.wounds[a.wound_next++ % a.wounds.size()];
+    const glm::mat3 rotation = R_of(size_t(best));
+    if (!(std::abs(glm::determinant(rotation)) > 1e-7f)) return;
+    const glm::mat3 Rt = glm::inverse(rotation);
+    // Do not repair a large tear when a later, smaller hit needs a slot.
+    size_t index = a.wound_next++ % a.wounds.size();
+    for (size_t j=0; j<a.wounds.size(); ++j) {
+        const auto& candidate = a.wounds[j];
+        if (candidate.bone < 0) { index=j; break; }
+        if (candidate.size < a.wounds[index].size && a.wounds[index].size > 2.5f) index=j;
+    }
+    MpAvatar::Wound& w = a.wounds[index];
     w.bone = best;
     w.c = Rt * (at - T_of(size_t(best)));
     w.n = Rt * -d;
     w.born = now_ms() * 0.001;
-    w.size = 1.0f;
+    w.size = site.size(down);
 }
 
 bool VulkanEngine::metahumans_available() const {

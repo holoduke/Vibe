@@ -75,26 +75,50 @@ vec3 people_wounds(vec3 col, vec3 p, int base) {
         if (A.w < 0.0) continue;
         vec4 B = people_rows[base + kPeopleWoundRow + 2 * i + 1];
         vec3 v = p - A.xyz;
-        float along = dot(v, B.xyz);
-        if (abs(along) > 0.32) continue;
-        bool out_side = along < 0.0;
-        vec3 rad = v - B.xyz * along;
+        vec3 axis = B.xyz * inversesqrt(max(dot(B.xyz,B.xyz),1e-8));
+        float along = dot(v,axis);
+        // Keep a narrow channel local to the limb. A passing forearm
+        // should not project its wound across the jacket behind it.
+        float depth = mix(0.20,0.12,smoothstep(1.7,2.1,B.w));
+        if (abs(along) > depth) continue;
+        vec3 rad = v - axis*along;
         float age = A.w;
-        // (the blood runs down: below the hole the stain reaches further, more as time goes on)
-        float run = 1.0 + 2.2 * smoothstep(2.0, 40.0, age);
-        vec3 rr = rad; if (rr.y < 0.0) rr.y /= run;
-        float r = length(rr);
-        float n = people_hash(floor(p.xz * 400.0) + floor(p.y * 400.0) * 0.37);
-        r *= 0.85 + 0.3 * n;
-        float hole = (out_side ? 0.011 : 0.005) * B.w;
-        float stain = ((out_side ? 0.030 : 0.016) + 0.045 * smoothstep(0.0, 45.0, age)) * B.w;
-        float b = 1.0 - smoothstep(stain * 0.6, stain, r);
-        float h = 1.0 - smoothstep(hole * 0.6, hole, r);
-        float dry = smoothstep(25.0, 150.0, age);
-        vec3 blood = mix(vec3(0.24, 0.010, 0.008), vec3(0.075, 0.016, 0.010), dry);
-        col = mix(col, blood * mix(0.8, 1.1, n), b * 0.92);
-        col = mix(col, vec3(0.018, 0.003, 0.003), h);
-        if (b > 0.3) { g_people_rough = mix(g_people_rough, mix(0.22, 0.6, dry), b); if (g_people_mat == 9) g_people_mat = 1; }
+        float spread = smoothstep(0.0,28.0,age);
+        float dry = smoothstep(28.0,150.0,age);
+        float radius = length(rad);
+        float scale = min(2.15,B.w);
+        if (radius > 0.13*scale) continue;
+        // Anchor the ragged edge and weave to the unposed surface. The
+        // stain can run down but the damaged silhouette never stretches.
+        vec3 rest = g_people_rest;
+        float weave = people_hash(floor(rest.xz*410.0) + floor(rest.y*410.0)*0.37);
+        float torn = 0.5 + 0.25*sin(dot(rest,vec3(135,221,-177)))
+                         + 0.25*sin(dot(rest,vec3(293,-271,316)));
+        float roughRadius = radius*(0.84 + 0.24*torn + 0.08*weave);
+        float exitWeight = 1.0-smoothstep(-0.034,0.035,along);
+        float loss = smoothstep(1.7,3.8,B.w);
+        float cut = loss*mix(0.036,0.084,exitWeight);
+        // Break the silhouette at the side of a channel. Keep a shaded
+        // cavity on the facing surface so it does not read as a window.
+        float side = abs(along) / max(cut,0.001);
+        if (cut > 0.001 && roughRadius < cut && side < 0.68 + 0.24*torn) discard;
+        float hole = cut + scale*mix(0.006,0.012,exitWeight);
+        float stain = hole+scale*(0.017+0.021*spread);
+        vec3 run = rad;
+        if (run.y < 0.0) run.y /= 1.0+1.15*spread;
+        float wet = 1.0-smoothstep(0.59*stain,stain,length(run)*(0.85+0.3*weave));
+        float rim = 1.0-smoothstep(hole*0.68,hole,roughRadius);
+        float edge = 1.0-smoothstep(0.0,0.005,abs(roughRadius-hole));
+        vec3 blood = mix(vec3(0.25,0.011,0.007),vec3(0.062,0.014,0.009),dry);
+        col = mix(col,blood*(0.72+0.42*weave),wet*0.95);
+        float cavity = smoothstep(0.12,1.0,roughRadius/max(hole,0.001));
+        vec3 inner = mix(vec3(0.012,0.002,0.003),blood*0.52,cavity*(0.5+0.5*torn));
+        col = mix(col,inner*(0.75+0.5*weave),rim);
+        col += edge*vec3(0.074,0.009,0.005)*torn;
+        if (wet > 0.25) {
+            g_people_rough = mix(g_people_rough,mix(0.19,0.66,dry),wet);
+            if (g_people_mat == 9) g_people_mat = 1;
+        }
     }
     return col;
 }

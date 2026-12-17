@@ -14,6 +14,7 @@
 #include "engine/log.h"
 #include "engine/blood_particles.h"
 #include "game/collision.h"
+#include "game/body_hit.h"
 #include "npc/npc.h"
 #include "npc/hit_physics.h"
 #include "npc/armed.h"
@@ -33,48 +34,45 @@ namespace vibe {
 // drawn on the shooter's screen (as for players), shows it at once (npc_hit) and tells
 // everybody (Event::NpcHit); every machine shows the same, and the machine whose NPC world is
 // the world takes that person out of it.
-bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
+bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
     if (static const bool lg = std::getenv("VIBE_LOG_NPC") != nullptr; lg) log::infof("[npc] bolt (%.2f %.2f %.2f) -> (%.2f %.2f %.2f), %zu views", a.x, a.y, a.z, b.x, b.y, b.z, npc_views_.size());
-    if (!npc_ || npc_views_.empty()) return false;
-    const glm::vec3 lo = glm::min(a, b) - glm::vec3(1.3f, 2.2f, 1.3f), hi = glm::max(a, b) + glm::vec3(1.3f, 1.2f, 1.3f);
-    int best = -1; float bt = 2.0f;
-    for (size_t i = 0; i < npc_views_.size(); ++i) {
-        const npc::View& v = npc_views_[i];
-        if (v.kind != npc::Kind::Person || v.hidden) continue;
-        if (v.pos.x < lo.x || v.pos.x > hi.x || v.pos.z < lo.z || v.pos.z > hi.z || v.pos.y < lo.y || v.pos.y > hi.y) continue;
-        // (standing: the feet to the head; on a seat: `pos` is the seat's top - the legs below it, the trunk above)
-        const bool sits = v.pose == npc::Pose::Sit;
-        // Project into the crawling person's frame. A standing hit at head
-        // height must pass over them, while the trailing legs remain hittable.
-        if (!sits && i < npc::kMaxViews && npc_injury_[i].person(v.id,v.look) && npc_injury_[i].gait.low > 0.f) {
-            const auto& wound = npc_injury_[i];
-            const float low = wound.prone();
-            const glm::vec3 right(std::cos(v.yaw),0,std::sin(v.yaw)), back(-right.z,0,right.x);
-            auto local = [&](glm::vec3 p) {
-                p -= v.pos;
-                return glm::vec3(glm::dot(p,right),p.y,glm::dot(p,back));
-            };
-            const float top = glm::mix(1.82f,wound.gait.crawl().chest+.29f,low);
-            const glm::vec3 u = local(a), w = local(b);
-            float t = 0.f;
-            if (collision::segment_aabb(u,w,{-.31f,0.f,-.30f-.56f*low},{.31f,top,.30f},t) && t < bt) { bt=t; best=int(i); }
-            if (collision::segment_aabb(u,w,{-.33f,0.f,.30f},{.33f,top-.14f*low,.30f+.85f*low},t) && t < bt) { bt=t; best=int(i); }
-            continue;
-        }
-        const glm::vec3 mn = v.pos + glm::vec3(-0.30f, sits ? -0.45f : 0.0f, -0.30f), mx = v.pos + glm::vec3(0.30f, sits ? 0.95f : 1.82f, 0.30f);
-        float t = 0.0f;
-        if (collision::segment_aabb(a, b, mn, mx, t) && t < bt) { bt = t; best = int(i); }
+    if (!npc_ || npc_views_.empty() || !(glm::dot(b-a,b-a)>1e-10f)) return false;
+    const glm::vec3 lo = glm::min(a,b)-glm::vec3(1.5f,2.4f,1.5f);
+    const glm::vec3 hi = glm::max(a,b)+glm::vec3(1.5f,1.4f,1.5f);
+    auto nearby = [&](glm::vec3 p) {
+        return glm::all(glm::greaterThanEqual(p,lo)) && glm::all(glm::lessThanEqual(p,hi));
+    };
+    int best = -1;
+    float bt = 2.f;
+    bodyhit::Site site;
+    bool posed = false;
+    auto test = [&](int agent, const MpAvatar* av, glm::vec3 origin, bool seated, float low) {
+        if (av && av->die) return;
+        bodyhit::Shape shape;
+        const bool real = av && avatar_shape(*av,shape);
+        if (!real) shape.fallback(origin,npc_views_[agent].yaw,seated,low);
+        const auto contact = shape.trace(a,b);
+        if (contact.fraction >= bt) return;
+        bt = contact.fraction;
+        best = agent;
+        site = {contact.zone,heavy};
+        posed = real;
+    };
+    for (size_t i = 0; i < npc_views_.size() && i < npc::kMaxViews; ++i) {
+        const auto& v = npc_views_[i];
+        if (v.kind != npc::Kind::Person || v.hidden || !nearby(v.pos) || npc_gone_[i] > 0.f) continue;
+        const MpAvatar* drawn = nullptr;
+        for (const auto& av : npc_bodies_)
+            if (av.present && av.id == uint32_t(v.id)+1u) { drawn=&av; break; }
+        const auto& injury = npc_injury_[i];
+        test(int(i),drawn,v.pos,v.pose == npc::Pose::Sit,injury.person(v.id,v.look) ? injury.prone() : 0.f);
     }
-    // Whoever sits in a car that is shown - the driver, the one beside him: the body drawn there
-    // (its head and trunk). A driver nobody of the NPC world sits for goes by his car's number.
     for (const MpAvatar& av : npc_bodies_) {
-        if (!av.present || !av.id) continue;
+        if (!av.present || !av.id || !nearby(av.eye)) continue;
         const int agent = av.id >= 1000u ? int(av.id - 1000u) : int(av.id) - 1;
         if (agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) continue;
-        if (av.id < 1000u && !npc_views_[size_t(agent)].hidden) continue;      // (on foot: above)
-        const glm::vec3 mn = av.eye + glm::vec3(-0.27f, -0.70f, -0.27f), mx = av.eye + glm::vec3(0.27f, 0.22f, 0.27f);
-        float t = 0.0f;
-        if (collision::segment_aabb(a, b, mn, mx, t) && t < bt) { bt = t; best = agent; }
+        if (av.id < 1000u && !npc_views_[size_t(agent)].hidden) continue;
+        test(agent,&av,av.eye-glm::vec3(0,.76f,0),true,0.f);
     }
     if (best < 0) return false;
     hit = a + (b - a) * bt;
@@ -84,10 +82,11 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
         const bool armed = npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look);
         wanted_crime(net_ ? net_->id() : 0u, armed ? 3 : 2, hit);
     }
-    npc_hit(best, hit, dir, true);
+    if (std::getenv("VIBE_LOG_NPC")) log::infof("[npc] body contact %d zone %d posed %d heavy %d",best,int(site.zone),int(posed),int(heavy));
+    npc_hit(best, hit, dir, true, site);
     if (net_) {
         net::Event e{};
-        e.kind = net::Event::NpcHit; e.from = net_->id(); e.to = uint32_t(best);
+        e.kind = net::Event::NpcHit; e.from = net_->id(); e.to = uint32_t(best); e.v = site.wire();
         e.a[0] = hit.x; e.a[1] = hit.y; e.a[2] = hit.z; e.b[0] = dir.x; e.b[1] = dir.y; e.b[2] = dir.z;
         net_->send_event(e);
     }
@@ -100,7 +99,7 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
 // to the physics, each machine its own fall from the same pose); and the person leaves the NPC
 // world: the authority's kill(), which the copies follow. Until a copy has followed, the person
 // is kept from being drawn again beside their own body (npc_gone_).
-void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual) {
+void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, bodyhit::Site site) {
     if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return;
     const npc::View& v = npc_views_[size_t(agent)];
     // Who: somebody on foot or on a seat; somebody in a car (hidden, with a car); or - `agent`
@@ -114,14 +113,23 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     // Scripted deaths and destroyed vehicles bypass accumulated injury.
     const glm::vec3 offset = hit-v.pos;
     const float lateral = offset.x*std::cos(v.yaw) + offset.z*std::sin(v.yaw);
-    if (gradual && !injury.fatal((id << 8) | v.look, uniformed, offset.y, lateral)) {
-        const auto cue = injury.hits > 1 || offset.y >= .86f ? reactions::Cue::Cry : reactions::Cue::Wince;
+    for (const auto& av : npc_bodies_)
+        if (av.id == id && av.present && av.die) return;
+    if (gradual && site.zone == bodyhit::Zone::None)
+        site = bodyhit::estimate(offset.y+(v.pose == npc::Pose::Sit ? .89f : 0.f),lateral);
+    const bool fatal = !gradual || injury.fatal((id << 8) | v.look, uniformed, offset.y, lateral, site);
+    const bool rescue = !fatal && injury.needs_rescue();
+    if (gradual && std::getenv("VIBE_LOG_NPC"))
+        log::infof("[npc] wound %d zone %d damage %d, %s", agent,int(site.zone),injury.damage,
+                   fatal ? "dead" : rescue ? "rescue" : "mobile");
+    if (!fatal && !rescue) {
+        const auto cue = injury.hits > 1 || !site.limb() ? reactions::Cue::Cry : reactions::Cue::Wince;
         const float h = v.pose == npc::Pose::Sit ? 1.17f : glm::mix(1.54f,.4f,injury.prone());
         npc_reaction(world_sound_.get(),v,cue,car ? hit : v.pos+glm::vec3(0,h,0));
-        spawn_blood(hit, dir, false);
+        spawn_blood(hit, dir, false, site);
         for (MpAvatar& av : npc_bodies_)
             if (av.id == id && av.present && !av.die) {
-                avatar_wound(av, hit, dir);
+                avatar_wound(av, hit, dir, site);
                 // One event drives both the directional flinch and the
                 // local joint response. Repeated contacts restart neither clip nor gait.
                 av.hit_pos=hit;
@@ -138,11 +146,12 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
     const bool keep_pose = !car && injury.person(v.id,v.look) && injury.gait.low > .1f;
     if (!keep_pose) injury = {};
     if (!phantom) npc_->injury_pace(agent,0.f);
-    spawn_blood(hit, dir, true);
+    spawn_blood(hit, dir, true, site);
     bool body = false;
     for (MpAvatar& av : npc_bodies_)
         if (av.id == id && av.present) {
-            avatar_wound(av, hit, dir);
+            avatar_wound(av, hit, dir, site, true);
+            av.shot_result = rescue ? MpAvatar::ShotResult::Rescue : MpAvatar::ShotResult::Dead;
             av.die = true; av.hit_kind = 0; av.hit_pos = hit; av.hit_dir = dir; av.hit_power = 1.0f; av.hit_age = 0.0f;
             av.dying_st.yaw = v.yaw;
             av.dying_st.vx = car ? std::sin(car->yaw) * car->speed : 0.0f;       // (in a car: the body goes on as the car went)
@@ -212,7 +221,7 @@ void VulkanEngine::npc_event(const net::Event& e) {
         else {
             // (WANTED: a client shot somebody - the host counts it; game/wanted.h Crime Kill / KillArmed)
             if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
-            npc_hit(int(e.to), hit, dir, true);
+            npc_hit(int(e.to), hit, dir, true, bodyhit::Site::decode(e.v));
         }
         if (e.v >= 1.0f && e.to < npc_views_.size()) wanted_crime(e.from, ::vibe::hit::car_kills(glm::clamp(hit.x, 0.0f, 80.0f), uint32_t(npc_views_[e.to].id)) ? 2 : 1, hit);      // (a client's car struck somebody)
     } else if (e.kind == net::Event::NpcCarTake) {
@@ -253,7 +262,7 @@ void VulkanEngine::npc_event(const net::Event& e) {
 // (frame.cpp calls blood_update; it was inside npc_tick, which returns early off the home world or
 // with no NPC world - a player's blood froze where it was).
 // VIBE_LOG_BLOOD=1: every two seconds, how many fly, lie, run, pool and bleed.
-void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal) {
+void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit::Site site) {
     if (!std::isfinite(pos.x + pos.y + pos.z)) return;
     auto fr = [&](float a, float b) { return frand_range(spawn_rng_state_, a, b); };
     // (the flying ones are few at any time; the splats are many: the oldest go first past 1400)
@@ -262,19 +271,29 @@ void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal) {
     const glm::vec3 d = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 s1 = glm::normalize(glm::cross(d, std::abs(d.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
     const glm::vec3 s2 = glm::cross(d, s1);
-    const int n = fatal ? 110 : 80;
+    const int n = fatal ? 97 : site.distal() ? 28 : 53;
+    const bool head = site.zone == bodyhit::Zone::Head;
+    const int pieces = site.heavy && glm::distance(pos,player_.eye_position()) < 50.f ?
+        (head ? 11 : site.limb() ? (fatal ? 6 : 3) : 0) : 0;
     for (int i = 0; i < n; ++i) {
         Blood b;
-        const bool mist = i < 4, back = !mist && i < 4 + n / 6;
+        const int mist_count = fatal ? 3 : 1;
+        const bool mist = i < mist_count, back = !mist && i < mist_count + n/6;
         const float ang = fr(0.0f, 6.2831853f), spread = back ? fr(0.15f, 0.8f) : fr(0.0f, 0.5f) * fr(0.3f, 1.0f);
         const glm::vec3 cone = glm::normalize((back ? -d : d) + (s1 * std::cos(ang) + s2 * std::sin(ang)) * spread);
         b.pos = pos + glm::vec3(fr(-0.03f, 0.03f), fr(-0.03f, 0.03f), fr(-0.03f, 0.03f));
         // sizes: a power law - most droplets fine, a few large; the fine ones fastest (torn off the jet)
         const float u = fr(0.0f, 1.0f);
-        b.size = mist ? fr(0.12f, 0.20f) : 0.004f + 0.028f * u * u;      // (2026-12-01: was 0.0025 + 0.022 u^3 - most splats a centimetre or less, unseen at 4 m)
+        b.size = mist ? fr(.096f, fatal ? .155f : .114f) : .002f + .017f*u*u;
         const float sp = back ? fr(0.6f, 2.2f) : fr(1.5f, 7.0f) * (1.15f - 0.4f * u);
         b.vel = cone * sp + glm::vec3(0.0f, fr(0.0f, 0.8f), 0.0f);
-        b.life = mist ? 0.6f : 4.0f;
+        b.life = mist ? .35f : 4.f;
+        if (i >= n-pieces) {
+            b.fragment = true;
+            b.size = fr(.005f, head ? .026f : .013f);
+            b.vel = d*fr(1.6f,5.f) + (s1*std::cos(ang)+s2*std::sin(ang))*fr(.7f,3.8f);
+            b.vel.y += fr(.35f,2.1f);
+        }
         b.seed = fr(0.0f, 50.0f);
         blood_.push_back(b);
     }
@@ -342,7 +361,7 @@ void VulkanEngine::blood_update(float dt) {
     if (fluid && !blood_.empty()) {
         blood_particles::Spray spray;
         for (auto it=blood_.rbegin();it!=blood_.rend() && !spray.full();++it) {
-            if (it->stain || it->size>.09f || it->t>.18f || it->life<=it->t) continue;
+            if (it->stain || it->fragment || it->size>.09f || it->t>.18f || it->life<=it->t) continue;
             spray.add(it->pos,it->vel,blood_particles::volume(it->size,it->from_wound));
         }
         spray.solve(dt);
@@ -355,6 +374,11 @@ void VulkanEngine::blood_update(float dt) {
         d.in_dir = speed > 1e-3f ? d.vel / speed : glm::vec3(0.0f, -1.0f, 0.0f);
         d.vel = nrm; d.stain = true; d.t = 0.0f;
         d.life = 120.0f;
+        if (d.fragment) {
+            // Settle solids on a floor. A wall contact becomes a small mark.
+            if (nrm.y > .65f) { d.life=22.f; return; }
+            d.fragment=false;
+        }
         if (nrm.y > .6f && fluid) {
             // Small parcels can join an existing film without creating a grid.
             // Normal speed changes the footprint, never the incoming volume.
@@ -392,6 +416,7 @@ void VulkanEngine::blood_update(float dt) {
     int flying = 0, frozen = 0;
     for (Blood& d : blood_) {
         d.t += dt;
+        if (d.stain && d.fragment) continue;
         if (d.stain) {
             if (d.grow > 0.0f && d.size < d.max_size) d.size = std::min(d.max_size, d.size + d.grow * dt * (1.0f - 0.7f * d.size / d.max_size));
             if (d.run > 0.0f) {
@@ -435,7 +460,7 @@ void VulkanEngine::blood_update(float dt) {
             //  splat that the thing then leaves hanging in the air; shot in a car, it stays in the car)
             const auto any = physics_->raycast(d.pos, step / len, len + 0.02f);
             const auto h = any.hit ? physics_->raycast_static(d.pos, step / len, len + 0.02f) : any;
-            if (any.hit && (!h.hit || h.distance > any.distance + 0.01f)) { d.t = d.life + 1.0f; continue; }
+            if (!d.fragment && any.hit && (!h.hit || h.distance > any.distance + 0.01f)) { d.t = d.life + 1.0f; continue; }
             if (h.hit) { land(d, d.pos + step / len * std::max(h.distance - 0.006f, 0.0f), glm::length(h.normal) > 0.5f ? glm::normalize(h.normal) : glm::vec3(0.0f, 1.0f, 0.0f)); continue; }
         }
         // (the ground people walk on: the pads, and the land where the physics has none)

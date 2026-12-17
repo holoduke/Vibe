@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/render_plan.h"
 #include "game/npc_injury.h"
+namespace vibe::bodyhit { struct Shape; }
 
 #include "engine/jobs.h"
 #include "engine/veg_rt_candidates.h"
@@ -1031,6 +1032,7 @@ private:
         glm::vec3 trail_prev{0.0f};
         glm::vec3 trail_offset{0.0f};  // barrel tip minus muzzle spawn
         bool      remote = false;      // another player's shot (multiplayer): looks only, no hit decisions
+        bool      heavy_bullet = false;
         bool      rifle = false;       // a bullet (the MR-7, an armed NPC's): a warm tracer, not the laser's magenta
         // THE LASER IS A STRAIGHT RAY (2026-12-01, combat.cpp): no body, no gravity, no flight time. Its way is
         // tested in steps along the aim line in the next update (the same tests as a bolt's), up to hs_end:
@@ -1643,7 +1645,8 @@ private:
     void grip_log();                                                 // VIBE_LOG_GRIP: the held hands and the held weapon's bore against the crosshair (tps.cpp)
     glm::vec3 view_aim_point(glm::vec3 eye, glm::vec3 fwd) const;    // what a view ray from the eye meets first (the physics, then the ground; tps.cpp) - the first-person weapon's bore converges on it
     struct MpAvatar;
-    void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
+    bool avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const;
+    void avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyhit::Site site = {}, bool down = false);      // a bullet hole in somebody drawn (player_body.cpp): it stays on the body
     int  body_push_rows(const std::vector<glm::vec4>& rows);
     VkPipeline pipeline_skin_ = VK_NULL_HANDLE, pipeline_skin_gbuf_ = VK_NULL_HANDLE;
     VkShaderModule skin_vert_module_ = VK_NULL_HANDLE;
@@ -1707,6 +1710,8 @@ private:
         // hit_lives: struck down but alive (the ambulance's case is somebody hurt)
         uint8_t       hit_kind = 0;
         bool          hit_lives = false;
+        enum class ShotResult : uint8_t { None, Dead, Rescue };
+        ShotResult    shot_result = ShotResult::None;
         glm::vec3     hit_vel{0.0f};
         float         hit_edge = 0.0f;
         bool          foot_left = false;
@@ -1768,7 +1773,7 @@ private:
                       glm::vec3 hit_pos, glm::vec3 hit_dir, float power, const glm::vec3* part_velocity = nullptr,
                       const MpAvatar* from = nullptr, const CorpseBlow* blow = nullptr);     // from the pose in body_R_/body_P_; `from`: the body that was drawn (its look, its last frame)
     bool corpse_part_centres(const glm::mat4& model, glm::vec3* out) const;      // where the ragdoll's parts are in the pose in body_P_ (kCorpseParts of them)
-    bool corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);              // a bolt through a body that fell: a knock, blood
+    bool corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = false);              // a bolt through a body that fell: a knock, blood
     // Somebody of the NPC world who was shot standing or walking: the body plays the reaction made
     // for where it was hit (a death clip: docs/animation/actions.md) and, as it loses its balance,
     // becomes the physics' (npc_world.cpp npc_dying_pose).
@@ -3120,10 +3125,10 @@ private:
     void      npc_pose(float dt);
     void      draw_npc_bodies(VkCommandBuffer cmd, const glm::mat4& vp);
     // Shooting the station's people (npc_world.cpp) and what it leaves (blood: fx.cpp draws it).
-    bool      npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit);
+    bool      npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy = true);
     // (in_dir: the way a drop was going when it landed - its stain is drawn out along it; grow / max_size:
     //  a pool under a body that spreads - npc_hits.cpp)
-    struct Blood { glm::vec3 pos{0.0f}, vel{0.0f}; float t = 0.0f, life = 1.0f, size = 0.05f; bool stain = false; float seed = 0.0f;
+    struct Blood { glm::vec3 pos{0.0f}, vel{0.0f}; float t = 0.0f, life = 1.0f, size = 0.05f; bool stain = false, fragment = false; float seed = 0.0f;
                    glm::vec3 in_dir{0.0f}; float grow = 0.0f, max_size = 0.0f;
                    glm::vec3 run_dir{0.0f}; float run = 0.0f, run_len = 0.0f, run_v = 0.0f;   // (a stain on a wall runs down: run_len so far, run metres left)
                    uint8_t from_wound = 0; };                                                   // (a drip from a body's wound: it starts a pool where it lands)
@@ -3132,7 +3137,7 @@ private:
     struct Bleeder { int corpse = -1, part = 0; glm::vec3 local{0.0f}; float t = 0.0f, life = 45.0f, next = 0.0f, pulse = 0.0f; uint32_t rag = 0; };
     std::vector<Bleeder> bleeders_;
     void      blood_wound(int corpse, int part, glm::vec3 local);                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
-    void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false);       // (fatal: a pool spreads where the body lies)
+    void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {});       // (fatal: a pool spreads where the body lies)
     void      blood_update(float dt);
     bool      npc_take_car(float reach);          // (jeep.cpp) the standing NPC car within reach becomes one of the player's
     // Multiplayer (docs/ARCHITECTURE.md "NPCs and every player"): a shot at somebody and a car that is
@@ -3151,7 +3156,7 @@ private:
     void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger
     void      npc_car_test(InputFrame& in);       // (jeep.cpp) VIBE_TEST_NPC_CAR: into an NPC car, and away
     void      npc_car_add(const JeepState& kind); // (jeep.cpp) one more car without physics of that kind in the pool lent to the NPC cars
-    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false);      // (npc_world.cpp) somebody was shot, by whoever
+    void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {});      // (npc_world.cpp) somebody was shot, by whoever
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
     bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell);   // somebody of the NPC world struck by a car: down, hurt or dead

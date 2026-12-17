@@ -346,6 +346,7 @@ void VulkanEngine::fire_projectile(glm::vec3 origin, glm::vec3 direction, bool r
     }
     p.remote = mp_->remote_shot;
     p.rifle = rifle;
+    p.heavy_bullet = rifle && weapon_ != 3;
     if (hitscan) {
         // where its way ends: the first thing a bolt would stop on (the physics: level, terrain, buildings, crates),
         // or a car's body (car_shot.cpp - the players' and the NPC world's), or the range
@@ -444,7 +445,8 @@ void VulkanEngine::update_projectiles(float dt) {
                 // The station's people (npc_world.cpp).
                 if (!drop && !it->remote) {
                     glm::vec3 np_hit;
-                    if (npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit)) drop = true;
+                    if (npc_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, np_hit,
+                                      it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f)) drop = true;
                 }
                 // A shark in the sea (sharks.cpp).
                 if (!drop && !it->remote) {
@@ -454,7 +456,8 @@ void VulkanEngine::update_projectiles(float dt) {
                 // Somebody who fell already (ragdoll.cpp): a knock, not the bolt's own weight.
                 if (!drop) {
                     glm::vec3 c_hit;
-                    if (corpse_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, c_hit)) drop = true;
+                    if (corpse_bolt_hits(std::isnan(it->prev_pos.x) ? it->spawn_origin : it->prev_pos, bp, c_hit,
+                                         it->heavy_bullet && glm::distance(bp,it->spawn_origin) < 70.f)) drop = true;
                 }
                 // Glass (glass.cpp): the bolt leaves its mark on the pane it went through and
                 // flies on. (A bolt that was stopped this step stands a bolt's half length and
