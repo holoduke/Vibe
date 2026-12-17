@@ -2633,7 +2633,9 @@ void VulkanEngine::init_people() {
     init_limb_guard();          // (each build's shapes for "no limb inside a body": people/limb_guard.cpp)
 }
 
+void destroy_street_cats(VmaAllocator allocator);
 void VulkanEngine::destroy_people() {
+    destroy_street_cats(allocator_);
     destroy_face_morph();
     destroy_limb_guard();
     if (!people_) return;

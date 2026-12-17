@@ -36,7 +36,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/resource.h"
 #include "engine/spotting.h"
 #include "npc/gallery.h"
-#include "engine/vk_engine/people/street_cats.h"
+#include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
 #include "engine/residential.h"
@@ -100,6 +100,11 @@ void police_station_setup(npc::World& w);      // (people/custody_world.cpp)
 
 static double gallery_time=0;
 static street_cats::Colony street_colony;
+static street_cats::Renderer street_cat_renderer;
+void destroy_street_cats(VmaAllocator allocator) {
+    street_cat_renderer.destroy(allocator);
+    street_colony={};
+}
 static float g_npc_hours = 12.0f;                     // (the hour the NPC world was told last: npc_tick)
 // (DRESSED FOR THE WAY HOME, npc_pose: each beach day guest's state by view number, and the look byte it is for - -1 none)
 static beachdress::State g_bd_state[npc::kMaxViews];
@@ -1589,6 +1594,33 @@ void VulkanEngine::npc_tick(float dt) {
     street_colony.tick(dt,player_.eye_position(),npc_views_,rt_.water_level,
         [this](float x,float z) { return people_ground(x,z); },
         [this](glm::vec3 from,glm::vec3 to) {return sight_clear(from,to,.08f);});
+    // VIBE_TEST_CAT=<x>,<z>,<yaw>,<coat 0..2>,<pose 0..2>: inspect the groom standing, sitting or walking in place.
+    if (static const char* test=std::getenv("VIBE_TEST_CAT"); test) {
+        float x,z,yaw;
+        unsigned coat,action;
+        if (std::sscanf(test,"%f,%f,%f,%u,%u",&x,&z,&yaw,&coat,&action)==5) {
+            auto& cat=street_colony.cats[0];
+            static float clock=0;
+            clock+=dt;
+            cat={};
+            cat.active=true;
+            cat.at=cat.goal=cat.home=glm::vec3(x,people_ground(x,z),z);
+            // The held camera normally cannot get closer than standing height.
+            player_.position.y=cat.at.y+.392f-player_.eye_offset_y();
+            prev_player_position_.y=player_.position.y;
+            current_frame_view_=compute_frame_view();
+            cat.rest=1.f;
+            cat.yaw=yaw;
+            cat.coat=coat%3;
+            cat.clock=clock;
+            cat.sit=action==1?1.f:0.f;
+            cat.speed=action==2?.65f:0.f;
+            cat.step=glm::fract(clock*cat.speed/.432f);
+            static bool seen=false;
+            if (!seen) log::infof("[cats] preview at %.3f %.3f %.3f",double(x),double(cat.at.y),double(z));
+            seen=true;
+        }
+    }
     const double previous=gallery_time;
     gallery_time += std::max(0.f,dt);
     if (npc::gallery::open(npc_hours) && dt>0.f && dt<.25f) {
@@ -4421,16 +4453,9 @@ VkCommandBuffer cmd, const glm::mat4& vp) {
             vkCmdDrawIndexed(cmd, m.index_count, 1, 0, 0, 0);
         }
     };
-    if (globe::current().home && flash_mesh_[6].index_count) for (const auto& cat:street_colony.cats) {
-        if (!cat.active || glm::distance(cat.at,player_.eye_position())>36.f) continue;
-        const auto clip=vp*glm::vec4(cat.at,1);
-        if (clip.w<=0.f || std::max(std::abs(clip.x),std::abs(clip.y))>clip.w+1.f) continue;
-        const auto root=glm::rotate(glm::translate(glm::mat4(1),cat.at),cat.yaw,glm::vec3(0,1,0));
-        street_cats::pose(cat,[&](glm::vec3 p,glm::vec3 r,glm::vec3 color,glm::vec3 dir) {
-            const carry::Piece piece{2,glm::vec3(0),r,color,0};
-            draw_parts({&piece,1},glm::translate(root,p)*glm::mat4_cast(glm::quat(glm::vec3(0,1,0),dir)));
-        });
-    }
+    if (globe::current().home)
+        street_cat_renderer.draw(cmd,device_,pipeline_layout_,allocator_,frame_number_,vp,
+            prev_view_proj_valid_ ? prev_view_proj_ : vp,player_.eye_position(),street_colony);
     auto draw_thing = [&](uint8_t item, const glm::mat4& W) { draw_parts(carry::thing(item),W); };
     for (size_t b = 0; b < npc_bodies_.size() && b < size_t(kNpcBodies); ++b) {
         const MpAvatar& a = npc_bodies_[b];

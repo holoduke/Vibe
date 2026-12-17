@@ -12,6 +12,8 @@ struct Cat {
     glm::vec3 home{}, at{}, goal{};
     float yaw=0, step=0, speed=0, rest=0, clock=0, scan=0;
     uint32_t seed=0, coat=0;
+    float sit=0, idle=0, turn_rate=0, phase=0, pivot_step=0, stride=0;
+    glm::vec2 slope{};
     bool active=false;
     float random() { seed=1664525u*seed+1013904223u; return float(seed>>8)/16777216.f; }
 };
@@ -41,6 +43,7 @@ struct Colony {
                     c.coat=c.seed%3u;
                     c.active=true;
                     c.home=c.at=c.goal=p;
+                    c.phase=c.random()*17.f;
                     c.yaw=c.random()*6.283185f;
                     c.rest=.48f;
                     break;
@@ -49,6 +52,18 @@ struct Colony {
             if (!c.active) continue;
             c.clock+=dt;
             c.rest-=dt;
+            // Sit only on longer stops. Stand back up before choosing a heading.
+            c.idle=c.speed<.01f ? c.idle+dt : 0.f;
+            const bool settle=c.idle>.37f && c.rest>(c.sit>0.f?.58f:1.75f);
+            c.sit=glm::clamp(c.sit+(settle?1.82f:-2.2f)*dt,0.f,1.f);
+            if (glm::distance(c.at,eye)<9.f && (c.speed>0.f || c.clock<=dt)) {
+                const auto rise=[&](float x,float z) {
+                    const float h=height(c.at.x+x,c.at.z+z)-height(c.at.x-x,c.at.z-z);
+                    return std::abs(h)<.117f ? h/.32f : 0.f;
+                };
+                const glm::vec2 gradient(rise(.16f,0),rise(0,.16f));
+                c.slope=glm::mix(c.slope,gradient,c.clock<=dt ? 1.f : std::min(1.f,dt*22.f));
+            }
             c.scan-=dt;
             glm::vec3 delta=c.goal-c.at;
             delta.y=0.f;
@@ -66,12 +81,18 @@ struct Colony {
                 }
             }
             float target=0;
-            if (d>.09f && c.rest<=0) {
+            const float old_yaw=c.yaw;
+            if (d>=.1f && c.rest<=0 && c.sit<=0) {
                 const float turn=std::remainder(std::atan2(-delta.x,-delta.z)-c.yaw,6.283185f);
                 c.yaw+=std::clamp(turn,-dt*4.2f,dt*4.2f);
                 if (std::abs(turn)<.45f) target=std::min(.82f,d*2.9f);
             }
+            c.turn_rate=glm::mix(c.turn_rate,(c.yaw-old_yaw)/std::max(dt,.001f),std::min(dt*15.f,1.f));
             c.speed+=std::clamp(target-c.speed,-dt*3.1f,dt*2.f);
+            // Blend into a planted rest. When changing direction in place,
+            // pick up alternating pairs of feet instead of spinning on them.
+            c.pivot_step=glm::fract(c.pivot_step+std::abs(c.yaw-old_yaw)/1.26f);
+            c.stride=std::max(0.f,c.stride-dt*4.8f);
             if (c.speed<.001f || d<=.09f) {c.speed=0;continue;}
             glm::vec3 p=c.at+delta*(c.speed*dt/d);
             p.y=height(p.x,p.z);
@@ -80,50 +101,11 @@ struct Colony {
                 c.goal=c.at; c.speed=0; c.rest=.34f;
             } else {
                 if (c.scan<0) c.scan=.15f;
-                c.step+=c.speed*dt*14.f;
+                c.step=std::fmod(c.step+c.speed*dt/.432f,1.f);
+                c.stride=std::max(c.stride,glm::smoothstep(0.f,.44f,c.speed));
                 c.at=p;
             }
         }
     }
 };
-
-inline void pose(const Cat& c,const auto& ellipsoid) {
-    using V=glm::vec3;
-    const V coat=c.coat==0?V(.46f,.19f,.065f):c.coat==1?V(.18f,.155f,.137f):V(.041f,.038f,.04f);
-    const V socks(.74f,.66f,.55f), dark=coat*.42f;
-    const float walk=c.speed/.82f;
-    const float h=.225f+.009f*walk*std::sin(2*c.step)+.003f*std::sin(c.clock*3.4f);
-    auto ball=[&](V at,V r,V color){ellipsoid(at,r,color,V(0,1,0));};
-    auto link=[&](V a,V b,float r,V color) {
-        ellipsoid(.5f*(a+b),V(r,.5f*glm::distance(a,b)+r*.53f,r),color,glm::normalize(b-a));
-    };
-    ball(V(0,h,0),V(.084f,.092f,.211f),coat);
-    ball(V(0,h,.134f),V(.093f,.104f,.105f),coat);
-    link(V(0,h,-.153f),V(0,h+.075f,-.215f),.072f,socks);
-    const V face(.019f*std::sin(c.clock*1.93f)*(1.f-walk),h+.112f,-.225f);
-    ball(face,V(.082f,.076f,.074f),coat);
-    ball(face+V(0,-.021f,-.059f),V(.046f,.031f,.034f),socks);
-    ball(face+V(0,-.009f,-.091f),V(.011f,.008f,.007f),V(.19f,.078f,.066f));
-    for (float side:{-1.f,1.f}) {
-        link(face+V(.041f*side,.043f,0),face+V(.068f*side,.091f,.004f),.025f,dark);
-        ball(face+V(.068f*side,.096f,.004f),V(.013f,.02f,.011f),dark);
-        ball(face+V(.036f*side,.006f,-.063f),V(.014f,.012f,.008f),V(.49f,.56f,.13f));
-        ball(face+V(.036f*side,.006f,-.069f),V(.005f,.011f,.004f),V(.008f));
-        for (float end:{-1.f,1.f}) {
-            const V hip(.052f*side,h-.016f,.145f*end);
-            float phase=c.step+(side<0?3.14f:0.f)+(end<0?2.36f:0.f);
-            const V paw(hip.x,.016f+walk*.049f*std::max(0.f,std::sin(phase)),hip.z+walk*.08f*std::cos(phase));
-            V knee=.51f*(hip+paw)+V(0,.006f,-end*.032f);
-            link(hip,knee,.035f,coat);link(knee,paw,.021f,coat);
-            ball(paw+V(0,0,-.012f),V(.023f,.018f,.035f),socks);
-        }
-    }
-    V base(0,h+.039f,.192f);
-    for(int i=1;i<=7;++i) {
-        const float u=float(i)/7.f;
-        V tip(.078f*u*std::sin(c.clock*2.4f-2.f*u),h+.04f+.28f*u,.19f+.18f*std::sin(2.45f*u));
-        link(base,tip,.023f-.009f*u,i%2?dark:coat);
-        base=tip;
-    }
-}
 } // namespace vibe::street_cats

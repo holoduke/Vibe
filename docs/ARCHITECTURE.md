@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. Street cats use a distance-driven gait and four leg solvers in `people/cat_rig.h`. Rebuild `assets/character/street_cat.bin` with `tools/cats/make_street_cat.py` in Blender. `cat_draw.h` uploads current and previous joint transforms for GPU skinning and motion vectors. Material `-66` in the cube shaders reads coat pigment, roughness and bind coordinates.
+
 - 2026-12-17. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) covers bullet contacts on animated joints, damage, ambulance outcomes and the visible wounds.
 
 - 2026-12-17. [Injury and alarm voices](systems/characters.md#injury-and-alarm-voices) covers the 50 recordings, how they match each character and when a reaction plays.

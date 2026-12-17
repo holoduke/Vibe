@@ -872,6 +872,21 @@ void main() {
     float terrain_spec_w  = 0.0;
     if (is_terrain) {
 #include "cube_main_terrain.glsl"   // main(): mesh-terrain surface (splat layers, road, terrain parallax + self-shadow)
+    } else if (albedo_idx_raw == -66) {
+        albedo = vObjectNormal;
+        if (vUv.x > 0.7) {
+            vec3 p = vObjectPos;
+            // Undercoat runs towards the rump and down the legs. Filter
+            // strand contrast away once a fibre falls below a pixel.
+            float detail = 1.0 - smoothstep(0.00055, 0.0028, length(fwidth(p)));
+            vec3 grain = vec3(p.x, p.y + p.z * 0.42, p.z);
+            if (p.y < 0.156) grain = p.xzy;
+            if (p.z < -0.20 && p.y > 0.24)
+                grain = vec3(abs(p.x) - (p.y - 0.30) * 0.26, p.z - abs(p.x) * 0.38, p.y);
+            float fibres = rk_vnoise(grain * vec3(910.0, 770.0, 168.0));
+            float tufts = rk_vnoise(grain * vec3(250.0, 302.0, 68.0));
+            albedo *= 1.0 + detail * ((fibres - 0.5) * 0.79 + (tufts - 0.5) * 0.36);
+        }
     } else {
 #include "cube_main_surfaces.glsl"   // main(): non-terrain surfaces (wall box relief march, castle meshes / towers, props)
     }
@@ -1353,6 +1368,7 @@ void main() {
                            float(fast_mat) / 255.0);
         vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
         if (tree_bark) rmf.x = bark_roughness;
+        if (albedo_idx_raw == -66) rmf = vec2(vUv.x, 0.0);
         if (g_kit_rm.x >= 0.0) rmf = g_kit_rm;              // (the equipment kit's own roughness and metal: gse_kit.glsl)
         rmf = mix(rmf, vec2(0.55, 0.0), car_scr);           // (a scratch is matt)
         rmf.x = mix(mix(rmf.x, rmf.x * 0.55, rain_wet), 0.04, rain_pool);
@@ -1420,6 +1436,7 @@ void main() {
                        float(mat_id) / 255.0);
     vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
     if (tree_bark) rmf.x = bark_roughness;
+    if (albedo_idx_raw == -66) rmf = vec2(vUv.x, 0.0);
     if (cd_leaf2) rmf.x = veg_imp ? 0.902 : min(length(vWorldPos - scene.camera_pos.xyz) * 0.005 + 0.45, 0.99);
     if (g_people_mat > 0) rmf = vec2(clamp(g_people_rough, 0.04, 1.0), 0.0);
     outGBuffer1 = vec4(octa_encode(N), is_terrain_pre ? terrain_pom_vis : rmf.x, gbuf_flags(is_foliage_px, rmf.y));
