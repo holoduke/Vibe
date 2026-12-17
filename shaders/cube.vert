@@ -17,7 +17,9 @@ layout(push_constant) uniform PC {
     mat4 mvp;
     mat4 model;     // for world-space position + normal
     mat4 prev_mvp;  // prev_view_proj * prev_model — drives motion vector at fs.location=1
-    vec4 color;
+    // Same 16 push-constant bytes as vec4. Keep device addresses
+    // integer all the way to OpBitcast, even under glslc -O.
+    uvec4 colorBits;
     vec4 emissive;  // rgb = emissive, a = skip-lighting flag
     // Texture indices + UV scale + spare. -1 in either index = solid color.
     //   x: albedo index
@@ -92,7 +94,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Ca
     mat4 previous[31];
 };
 void skin_cat() {
-    CatPose rig = CatPose(floatBitsToUint(pc.color.xy));
+    CatPose rig = CatPose(pc.colorBits.xy);
     uint weights = floatBitsToUint(inUv.y);
     uint a = weights & 255u, b = (weights >> 8u) & 255u;
     float w = float((weights >> 16u) & 255u) / 255.0;
@@ -100,7 +102,7 @@ void skin_cat() {
     mat4 prior = rig.previous[a] * (1.0-w) + rig.previous[b] * w;
     vec4 p = skin * vec4(inPosition,1.0);
     uint colours[3] = uint[3](floatBitsToUint(inNormal.y),floatBitsToUint(inNormal.z),floatBitsToUint(inUv.x));
-    vec4 coat = unpackUnorm4x8(colours[int(pc.color.z)]);
+    vec4 coat = unpackUnorm4x8(colours[int(uintBitsToFloat(pc.colorBits.z))]);
     gl_Position = pc.mvp * p;
     vPrevClip = pc.prev_mvp * (prior * vec4(inPosition,1.0));
     vWorldPos = (pc.model * p).xyz;
@@ -264,7 +266,11 @@ void main() {
     // scaling for floor/walls); cubes have axis-aligned faces so it still reads
     // correctly enough for shading.
     vNormal = mat3(pc.model) * inN;
+#ifdef VIBE_PART_BATCH
     vColor = pc.color.rgb;
+#else
+    vColor = uintBitsToFloat(pc.colorBits.rgb);
+#endif
     vEmissive = pc.emissive;
     vUv = inUv;
     vTexParams = pc.tex_params;
