@@ -1,5 +1,6 @@
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
+#include "engine/northbank.h"
 #include "engine/bridge_deck.h"
 #include "engine/road_profile.h"
 
@@ -1517,6 +1518,37 @@ float along_noise(float s) {
     return glm::mix(h(i), h(i + 1.0f), u);
 }
 
+// The asphalt circuit and its pit lane use the road field for pavement, grip
+// and the cut into the hillside. Only the public approach carries through traffic.
+constexpr const char* kCircuitFile="asset:world/northbank.track";
+void build_northbank() {
+    const auto file=res::read(kCircuitFile);
+    if (!file.ok) return;
+    race_track::Track t;
+    std::string err;
+    if (!race_track::parse(file.text(),t,&err)) {
+        log::warnf("[northbank] %s",err.c_str());
+        return;
+    }
+    auto lay=[](const char* id,Line& line,float s) {
+        finish_line(line,s);
+        name_road(id,int(g_lines.size()));
+        g_lines.push_back(std::move(line));
+    };
+    Line circuit;
+    circuit.k=t.width;
+    for (size_t i=0;i+1<t.line.size();i+=2) circuit.p.push_back(t.line[i]);
+    circuit.p.push_back(t.line.back());
+    lay("northbank/loop",circuit,northbank::start);
+    if (!t.pit_line.empty()) {
+        Line pit;
+        pit.flip=true;
+        pit.k=t.width;
+        pit.p=std::move(t.pit_line);
+        lay("northbank/pit",pit,northbank::start+t.pit_from-t.pit_in);
+    }
+}
+
 // ---- THE BAKE (2026-12-10; engine/highway_roadnet.h) -------------------------------------------------------------------
 // Every piece of state build() makes, visited in one order by one function for writing and for reading - so the two
 // cannot drift apart. A NEW VARIABLE THAT build() SETS AND A QUERY READS GOES INTO walk(), and kBuilderVersion is
@@ -1524,7 +1556,8 @@ float along_noise(float s) {
 // kBuilderVersion: bump it whenever the builder (or the land's formula under it) would make a different road from the
 // same inputs - the shipped bake is then not used until `vibe_roadbake` has written it again (the test
 // [roadbake] "the shipped bake" fails while a bake that claims today's inputs is not today's search).
-constexpr uint32_t kBuilderVersion = 5;          // ( 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
+// 6 adds the paved circuit and access roads branching off the power station road.
+constexpr uint32_t kBuilderVersion = 6;          // ( 5: home.paint - the slip lanes' outer lines taper out from the road's edge line, the gores are chevrons (2026-12-12, engine/ramp_taper.h); 2: a package road's `mouth` and the packages' bus stops - place_roads.h - are part of the state; 3: the bake also writes the ramps' paint, assets/world/home.paint - engine/road_paint.h; 4: the junctions round - drawn roads square and straight off their road (curve_through), the tower's and the hospital's side roads square with kSideMouth records)
 constexpr uint32_t kBakeMagic = 0x42525656u;          // "VVRB"
 constexpr uint32_t kBakeFormat = 1;
 const char* g_source = "";                             // roadnet::source()
@@ -1631,6 +1664,8 @@ uint64_t inputs_signature(float water_level) {
     for (const place_package::Record& r : place_package::records()) { h = fnv_str(h, r.id); h = fnv_str(h, r.places_text); h = fnv_str(h, r.roads_text); }
     const res::Blob trk = res::read("asset:world/home.track");
     h = fnv_str(h, trk.ok ? trk.text() : std::string_view("\x01none"));
+    const auto circuit=res::read(kCircuitFile);
+    if (circuit.ok) h=fnv_str(h,circuit.text());
     return h;
 }
 
@@ -1917,9 +1952,11 @@ static void search_network(float water_level) {
     build_castle_lane(water_level);
     build_south_highway(water_level);   // (and the roads that leave it: build_data_roads("south"))
     build_data_roads("course", water_level);      // (the roads off the course - the haul road, the power station's, the shopping centre's: before the tracks, as every road)
+    build_data_roads("power_station/access", water_level);
     build_hill_track(water_level);       // (the dirt track up from the castle lane: a road like the others - before the race track's lines)
     build_tracks();                     // (the race track's lines: after every road - line_count)
     build_pit_lane();                   // (and its pit lane's)
+    build_northbank();
     // The junctions (highway.h Junction): the castle lane's, then the airfield's mouth - its access
     // road (a model on the airfield's terrace, airfield.h) meets the coast road at the gate's z.
     g_jns.clear();
@@ -2190,6 +2227,7 @@ static void search_network(float water_level) {
             J.on = true; J.kind = Junction::kSideMouth; J.line = R.line;
             J.w = glm::normalize(p1 - p0); J.j = p0 - J.w * 7.0f;
             J.k = S.k; J.s0 = S.s[0] - 7.0f;
+            if (R.id=="northbank" && g_power_road>=0) J.km=g_lines[size_t(g_power_road)].k;
             if (R.mouth > 0.0f) {       // (its corners' radius: the record's box is 16 m either side of the axis - road_field.glsl rm_jn_surf_in)
                 J.flare = std::min(R.mouth, 14.5f - kPaved * S.k);
                 if (J.flare < R.mouth) log::warnf("[highway] package %s: its road's `mouth %.1f` is cut to %.1f m (a mouth's record holds 14.5 m from the axis)", R.id.c_str(), double(R.mouth), double(J.flare));
@@ -2576,6 +2614,8 @@ float ground_but(float h_nat, float x, float z, int skip) {
     if (std::abs(g_lines[size_t(li)].k - kCutK) < 0.005f) return cut_track::carve(h_nat, h, std::min(ad, kFieldMaxD), kCutK);
     if (ad >= kBlend) return h_nat;
     float hr = glm::mix(h_nat, h - cross_fall(ad) - 0.02f * bay_e, 1.0f - sstep(kVerge, kBlend, ad));
+    const auto& road=g_lines[size_t(li)];
+    if (road.s.front()==northbank::start) hr+=northbank::kerb(s-northbank::start,d*road.k);
     // Beside the service station (terrain.h kStationEdge; terrain_rm_noise_road.glsl rm_highway -
     // keep in step): the terrace up to the plot's edge, then a straight ramp to the road's verge.
     // (it ends before the bridge south of the station begins: z 565..573 - as the shader)

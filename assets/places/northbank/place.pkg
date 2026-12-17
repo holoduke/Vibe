@@ -1,0 +1,39 @@
+# Northbank Park. Rebuild with tools/track/make_northbank.py after baking northbank.track.
+vibe-place 2
+id northbank
+version 1
+places circuit.places
+roads circuit.roads
+box plot -639 -911 556 110
+stream far skyline.mesh read 5000 free 6000
+stream main circuit.mesh read 1150 free 1440
+stream pits paddock.mesh read 1150 free 1440
+level near in 940 out 1100 draw main:* pits:*
+level far draw far:*
+col circuit.col
+slab
+material asphalt 32 1 1 1 tile 3
+material concrete 24 0.92 0.94 0.96 tile 3
+material dark 24 0.52 0.54 0.56 tile 2
+material shell 40 0.88 0.91 0.94 tile 3
+material roof -2 0.19 0.23 0.27
+material silver -2 0.56 0.60 0.63
+material steel -2 0.25 0.31 0.34
+material navy -1 0.016 0.037 0.065
+material turquoise -1 0.014 0.51 0.53
+material mint -1 0.32 0.86 0.67
+material runoff 24 0.085 0.57 0.48 tile 1.6
+material gravel 24 1.04 0.86 0.59 tile 0.54
+material glass -3 0.042 0.102 0.155 night window 0.68 0.51 0.34
+material black -1 0.012 0.015 0.018
+material rubber -1 0.027 0.028 0.033
+material orange -1 0.99 0.22 0.018
+material red -1 0.72 0.019 0.022
+material ivory -1 0.89 0.9 0.87
+material kerb_r 24 1.2 0.039 0.038 tile 1.2 nolod
+material kerb_w 24 1.36 1.36 1.32 tile 1.2 nolod
+material white -1 0.92 0.93 0.90 nolod
+material yellow -1 1.0 0.69 0.025 nolod
+material lamp -1 0.92 0.97 1 glow 3 3.2 3.4
+material led -1 0.98 0.08 0.018 glow 3.6 0.07 0.02 day
+material green -1 0.08 0.82 0.25 glow 0.04 3.1 0.66 day

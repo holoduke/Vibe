@@ -106,6 +106,10 @@ TEST_CASE("places: the grid answers as going through every place does", "[places
 // of it, so the comparisons below leave out its box and the reach of its rules (rocks 10 + 12, ground blend 28,
 // woods 30).
 static bool in_shoreside(float x, float z) {
+    // Northbank's terrace and the two hills projecting beyond its northern edge.
+    if (x>-90 && x<1360 && z>-4640 && z<-3360) return true;
+    if (x>440 && x<1355 && z>-4825 && z<-4640) return true;
+    if (x>8 && x<678 && z>-4790 && z<-4640) return true;
     if (x > 1768 && x < 1876 && z > 4150 && z < 4209) return true; // hotel restaurants and rock clearance
     // Reclaimed port and its clearance margins, added after the legacy terrain rules.
     if (x > 480 && x < 584 && z > 1868 && z < 2016) return true; // gallery terrace and blend
@@ -850,7 +854,11 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(40.f, 532.f, 1988.f) - 60.48f) < .001f);
     CHECK(R.blocked(R.layer("rocks"),532.f,1996.f,0.f));
     CHECK_FALSE(R.blocked(R.layer("rocks"),532.f,2004.f,0.f));
-    CHECK(print == 3262774898720340803ull);
+    CHECK(std::abs(R.ground(40.f,680.f,-3600.f)-60.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,850.f,-4450.f)-80.f)<.001f);
+    CHECK(std::abs(R.ground(40.f,500.f,-4025.f)-51.f)<.001f);
+    CHECK(R.woods(680.f,-3600.f)==0);
+    CHECK(print == 14627922249661007121ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Northbank Circuit
+
+Take the signed junction off the power station road or select **Location → Northbank Circuit**. Two cars stand outside the garages. Drive east from the pit exit towards the cooling towers. The 4,934 m lap climbs from 51 to 81 m, with a straight of about 850 m past the 24 grid positions. The 531 m pit lane rejoins beyond the control tower. The board and start lights are scenery.
+
+- [northbank.track](../../assets/world/northbank.track) defines the asphalt lap and its pit lane. Both come after the public lines in [highway.cpp](../../src/engine/highway.cpp). The 670 m [approach](../../assets/places/northbank/circuit.roads) branches off `power_station/access`. The timing line is at (680, 60, -3600), chainage 205000 m. Width class 0.98 gives 10.78 m of asphalt and solid edge lines in [road_field.glsl](../../shaders/road_field.glsl).
+- The [place package](../../assets/places/northbank/place.pkg) streams the circuit, paddock and a distant silhouette. Its collision file also contains the sloped apron transition, light positions and grass clearance. The 24 raised, bevelled kerb strips in [northbank.h](../../src/engine/northbank.h) use lap distance and a signed side for both the mesh and the ground under the tyres.
+- After editing the layout, rebuild the road baker and run `build/vibe_roadbake.exe` from the repository root. Regenerate the three models and collision together with `blender -b --factory-startup --python-exit-code 1 --python tools/track/make_northbank.py -- build/vibe_roadbake.exe`. The script samples the baked centreline and ground. Check `vibe_roadbake --check`, `vibe_roadbake --junctions --strict` and the roadbake, places, track, package, signs and menu tests. The road test checks clearance against the shipped solids along each of the three routes.
+
 ## Highways: roads from a line (2026-11-22)
 
 A highway is a **centre line** - points 20 m apart, each with the height of the road's surface. Everything else is made from the line by rule. `src/engine/highway.h` (read its header first) / `highway.cpp`.

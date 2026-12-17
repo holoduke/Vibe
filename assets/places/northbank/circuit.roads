@@ -1,0 +1,19 @@
+# Public approach from the road before the nuclear station gates.
+road access
+  from power_station/access
+  width 7.48
+  chainage 211000
+  leave 1451 -3287
+  square 7 28
+  via 1383 -3314
+  via 1320 -3320
+  via 1200 -3330
+  via 1110 -3360
+  via 1030 -3402
+  via 951 -3458
+  via 892 -3504
+  via 862 -3535
+  arrive 849 60.02 -3549
+  ease 5 38
+  mouth 6
+  end 9

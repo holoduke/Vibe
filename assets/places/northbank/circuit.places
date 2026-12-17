@@ -1,0 +1,48 @@
+# At the start line, looking east along the power station straight.
+place northbank
+  at 680 60 -3600
+  order 181
+  shape rect 40 -4510 1230 -3490
+  clear rocks 40
+  clear props 12
+  ground flat 60 blend 130
+
+# Broad earthworks beneath the road shelves. The stands and garages share the level straight.
+place northbank_ridge
+  order 182
+  shape rect 795 -4470 1000 -4410
+  ground flat 80 blend 355
+place northbank_hill
+  order 183
+  shape disc 343 -4455 60
+  ground flat 72 blend 275
+place northbank_basin
+  order 184
+  shape disc 500 -4025 55
+  ground flat 51 blend 212
+place northbank_bluff
+  order 185
+  shape disc 1100 -3818 22
+  ground flat 67 blend 161
+
+place northbank_paddock
+  order 186
+  shape rect 320 -3648 1000 -3514
+  clear trees 14
+  woods 18 58
+place northbank_apron
+  order 187
+  shape rect 516 -3576 858 -3533
+  tag paving
+  ground sink 0.32 feather -1 0
+
+place northbank_sightlines
+  order 188
+  shape rect 75 -3627 1194 -3580
+  shape disc 1174 -3705 110
+  shape disc 510 -4028 107
+  shape disc 673 -4250 123
+  shape disc 850 -4460 130
+  shape disc 156 -3740 108
+  clear trees 5
+  woods 4 38

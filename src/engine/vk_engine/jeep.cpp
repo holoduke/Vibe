@@ -1094,6 +1094,18 @@ void VulkanEngine::init_jeep() {
         fleet("assets/fleet/utility/van", {0.03f,0.29f,0.43f}, 160, 32.25f, true);
         fleet("assets/fleet/broadcast/van", {0.78f,0.80f,0.84f}, 280, 37.25f, true);
     }
+    // Two unlocked cars on the Northbank garage apron, at the end of the fleet
+    // so the numbers of existing cars in saves and on the network stay stable.
+    if (places::home().find("northbank")) {
+        const auto at=places::home().origin("northbank");
+        for (int bay=0;bay<2;++bay) {
+            const size_t before=jeep_all_.size();
+            if (bay==0) add("assets/sportscar",{.94f,.19f,.018f},sports,1.f,-14);
+            else add("assets/roadster",{.022f,.36f,.42f},roadster,-1.f,-14);
+            if (jeep_all_.size()>before)
+                g_spot_cars.push_back({jeep_all_.back(),{at.x-39.f+12.f*bay,at.z+24.f,-1.5707963f}});
+        }
+    }
     log::infof("[boot] vehicles: %zu prefetches, waited %.1f ms",g_car_reads.size(),g_car_read_wait*1000.);
     g_car_reads.clear();
     g_mesh_file_cache_on = false; g_mesh_file_cache.clear(); g_body_cut_cache.clear();

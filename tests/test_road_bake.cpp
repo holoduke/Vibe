@@ -6,6 +6,7 @@
 
 #include "engine/highway.h"
 #include "engine/highway_roadnet.h"
+#include "engine/northbank.h"
 #include "engine/road_paint.h"
 #include "engine/paint.h"
 #include "engine/junction_check.h"
@@ -53,6 +54,74 @@ std::vector<uint8_t> read_file(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
+
+void check_northbank() {
+    // Test the shipped collision geometry as well as the road. Positions in
+    // the sidecar are relative to the timing line.
+    struct Solid { glm::vec3 lo,hi; };
+    std::vector<Solid> solids;
+    std::ifstream file(VIBE_SOURCE_DIR "/assets/places/northbank/circuit.col");
+    for (std::string line;std::getline(file,line);) {
+        std::istringstream row(line);
+        std::string key;
+        Solid b;
+        auto& a=b.lo;
+        auto& c=b.hi;
+        if (row>>key && key=="box" && row>>a.x>>a.y>>a.z>>c.x>>c.y>>c.z) solids.push_back(b);
+    }
+    REQUIRE(!solids.empty());
+    const glm::vec3 origin(680,60,-3600);
+    for (auto id:{"northbank/loop","northbank/pit","northbank/access"}) {
+        CAPTURE(id);
+        const auto* line=highway::road_points(id);
+        REQUIRE(line);
+        const std::string road(id);
+        const bool access=road=="northbank/access";
+        REQUIRE(line->size()>(access ? 150:200));
+        CHECK((highway::road_line(id)<highway::line_count())==access);
+        const bool circuit=road=="northbank/loop";
+        const float width=circuit ? 5.f : 3.2f;
+        float low=100,high=0,grade=0,length=0;
+        for (size_t i=0;i<line->size();++i) {
+            const auto p=(*line)[i];
+            const auto q=p-origin;
+            low=std::min(low,p.y); high=std::max(high,p.y);
+            if (i) {
+                const auto v=p-(*line)[i-1];
+                const float ds=std::hypot(v.x,v.z);
+                REQUIRE(ds>0);
+                length+=ds;
+                grade=std::max(grade,std::abs(v.y)/ds);
+            }
+            REQUIRE_FALSE(highway::on_dirt(p.x,p.z));
+            REQUIRE(std::abs(highway::ground(p.y,p.x,p.z)-p.y)<.03f);
+            for (const auto& b:solids) {
+                if (b.hi.y<q.y || b.lo.y>q.y+3.f) continue;
+                const float x=std::clamp(q.x,b.lo.x,b.hi.x)-q.x;
+                const float z=std::clamp(q.z,b.lo.z,b.hi.z)-q.z;
+                if (x*x+z*z<width*width) {
+                    CAPTURE(i,p.x,p.z,b.lo.x,b.lo.z);
+                    FAIL("Solid obstructs the course");
+                }
+            }
+        }
+        CHECK(grade<.08f);
+        if (circuit) {
+            CHECK(line->front()==line->back());
+            CHECK(length>4900);
+            CHECK(high-low>29);
+        }
+        if (road=="northbank/pit") {
+            for (auto end:{line->front(),line->back()}) CHECK(std::abs(end.z-origin.z)<4.f);
+        }
+    }
+    // The inside and outside of a corner have different profiles.
+    glm::vec3 pos; glm::vec2 along;
+    REQUIRE(highway::road_point("northbank/loop",northbank::start+517,pos,along));
+    const glm::vec3 right(-along.y,0,along.x);
+    const auto a=pos-5.8f*right, b=pos+5.8f*right;
+    CHECK(highway::ground(pos.y,a.x,a.z)>highway::ground(pos.y,b.x,b.z)+.035f);
+}
 }  // namespace
 
 // (one case: the search takes most of a second)
@@ -93,6 +162,7 @@ TEST_CASE("roadbake: a searched network written and read back is the same, bit f
     REQUIRE(highway::far_is_plain());      // (asked again of the network read back)
     CHECK(highway::roadnet::state() == searched);
     CHECK(answers() == q_searched);
+    check_northbank();
 
     // ROADS BY ID AND CHAINAGE (highway.h RoadAt): every line has an id of its own, and the id answers as the line does
     {

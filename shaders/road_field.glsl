@@ -513,6 +513,9 @@ vec3 rm_hw_asphalt(vec2 wp, float d, float s, float t, vec3 tex, float hgt, floa
         float c = clamp((0.075 + jit - ad) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.15 / pw) * clamp((1.5 - dx) / (pw * 3.0) + 0.5, 0.0, 1.0);
         float paint = mk.x < 0.0 ? 0.0 : max(one ? e * mk.x : max(e * mk.x, c * (1.0 - smoothstep(0.03,0.24,mk.y))), mk.y);      // (mk.x 0: a dirt road's apron - no paint)
         float wear = smoothstep(0.42, 0.82, tile_noise2(wp, 1.7, vec2(7.0)) * 0.55 + tile_noise2(wp, 23.0, vec2(0.0)) * 0.25 * near + hgt * 0.35 * near + 0.10);
+        // Northbank circuit and pit lane. Solid white edges, no centre dashes.
+        if (mk.x >= 0.0 && abs(wk - 0.98) < 0.003)
+            paint = clamp((0.093 + jit - abs(ad - 5.12)) / pw + 0.5, 0.0, 1.0) * min(1.0, 0.186 / pw);
         paint *= 1.0 - mix(0.22, 0.80 * wear, near);
         a = mix(a, vec3(0.50, 0.50, 0.47) * mix(0.85, 1.0, tile_noise2(wp, 0.8, vec2(0.0))), paint);
         gloss = mix(gloss, 0.38, paint);
