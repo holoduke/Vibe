@@ -118,7 +118,7 @@ def tower(kind, ext=0.0, tension=False):
                 for i in range(9):
                     t = i / 8.0
                     p = (tip.x, -L + 2.0 * L * t, tip.z - 0.4 - 2.6 * math.sin(math.pi * t))
-                    if prev: beam('p_alu', prev, p, 0.06, show=300, ends=False)
+                    if prev: beam('p_conductor', prev, p, 0.06, show=300, ends=False)
                     prev = p
                 atts.append((tip.x, tip.z - 0.35, L))
             else:
@@ -235,7 +235,7 @@ def sub_wire(a, b, sag=0.2):
     for i in range(1, 5):
         t = i / 4
         p = a + (b - a) * t - Vector((0, 0, sag * 4.0 * t * (1.0 - t)))
-        beam('p_alu', prev, p, 0.04, show=300, ends=False); prev = p
+        beam('p_conductor', prev, p, 0.04, show=300, ends=False); prev = p
 
 
 def sub_gantry(y, h=10.0, half=10.0):
@@ -347,6 +347,7 @@ for g, v in G.items(): kinds[g.split('.')[0]] = kinds.get(g.split('.')[0], 0) + 
 print('PYLONS', tris, 'triangles', kinds, {g: len(v) // 3 for g, v in G.items() if 'p_sil' in g})
 
 PREVIEW = {'p_galv': (0.62, 0.63, 0.64), 'p_conc': (0.62, 0.61, 0.58), 'p_steel': (0.38, 0.39, 0.41), 'p_insul_g': (0.45, 0.55, 0.55), 'p_insul': (0.36, 0.2, 0.14), 'p_alu': (0.78, 0.79, 0.8),
+           'p_conductor': (0.032, 0.037, 0.043),
            'p_paint_y': (0.9, 0.7, 0.05), 'p_paint_k': (0.03, 0.03, 0.03), 'p_paint_w': (0.86, 0.86, 0.84), 'p_paint_g': (0.36, 0.42, 0.4), 'p_lamp_r': (1, 0.1, 0.05), 'p_lamp_w': (1, 1, 0.9),
            'p_ball_r': (0.9, 0.2, 0.05), 'p_ball_w': (0.9, 0.9, 0.9), 'p_wire': (0.5, 0.5, 0.5), 'p_gravel_d': (0.44, 0.43, 0.41), 'p_cabin': (0.84, 0.84, 0.8), 'p_roof': (0.18, 0.19, 0.21)}
 if PREVIEWS:

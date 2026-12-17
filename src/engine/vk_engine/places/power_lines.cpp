@@ -56,7 +56,7 @@ namespace {
 constexpr float kSilFrom = 450.0f;          // a tower's lattice within, its silhouette beyond (x the tower's scale)
 constexpr float kWireReach = 1800.0f;       // the wires are drawn this far
 constexpr float kWirePx = 1.4f;             // a ribbon's least width, in render pixels (its opacity falls off to its edges: fx_ribbon.frag kind 16)
-constexpr float kWireSeen = 0.7f, kWireFloor = 0.10f, kWireKeep = 700.0f;       // ... not under the floor within kWireKeep metres; from there the fade to kWireReach          // how a wire under a pixel fades: (its width / the ribbon's) to this power
+constexpr float kWireSeen = 0.56f, kWireFloor = 0.10f, kWireKeep = 700.0f;       // ... not under the floor within kWireKeep metres; from there the fade to kWireReach          // how a wire under a pixel fades: (its width / the ribbon's) to this power
 constexpr float kTubeIn = 110.0f, kTubeOut = 165.0f;      // a span's wires as tubes within / given back beyond
 constexpr float kCondR = 0.016f, kEarthR = 0.009f, kBundle = 0.2f;      // a conductor's radius, the earth wire's, half the twin bundle's spacing
 bool pl_log() { static const bool on = std::getenv("VIBE_LOG_POWER") != nullptr; return on; }
@@ -350,7 +350,7 @@ void VulkanEngine::power_lines_poll() {
         // picture and crawled as rows of dots under the ribbons (seen in the first pictures along a line). show_m 2 m
         // keeps it out of the camera's passes (part_lod.h part_far_cut) - the ray-traced shadows do not ask that.
         game::LevelMesh lm;
-        lm.tex_albedo = lm.tex_normal = -2; lm.tint = lm.fallback = glm::vec3(0.33f, 0.34f, 0.36f); lm.relief = 0.0f; lm.show_m = 2.0f;
+        lm.tex_albedo = lm.tex_normal = -2; lm.tint = lm.fallback = kConductorTint; lm.relief = 0.0f; lm.show_m = 2.0f;
         for (int w = 0; w < 7; ++w) {
             const power::Catenary c(A.out[w], B.in[w], w == 6 ? sp.c_earth : sp.c);
             tube(lm, c, w == 6 ? kEarthR : kCondR * 2.0f, glm::vec3(0.0f), std::clamp(int(c.L / 9.0f), 8, 40));
@@ -378,7 +378,6 @@ void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float p
     size_t n_wires = 0, n_spans = 0;
     P.index.spans_near(eye.x, eye.z, kWireReach, P.scratch);
     if (no_wires) P.scratch.clear();
-    const glm::vec3 tint(0.33f, 0.34f, 0.36f);      // (weathered aluminium is dull grey: a dark line against the sky, hardly seen against the land)
     for (uint32_t si : P.scratch) {
         const power::Span& sp = P.net.spans[si];
         const power::Support &A = P.net.supports[sp.a], &B = P.net.supports[sp.b];
@@ -409,7 +408,7 @@ void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float p
                     //  opaque is what a conductor is against the sky to a kilometre and a half; then it fades out.)
                     as[size_t(i)] = (thin ? 1.0f : std::max(std::pow(r_true / wd, kWireSeen), w == 6 ? 0.6f * kWireFloor : kWireFloor)) * near_k * far_k;
                 }
-                wire(pts, ws, as, tint);
+                wire(pts, ws, as, kConductorTint);
                 ++n_wires;
             }
             // a bundle's spacers: a short bar between its two conductors every 45 m
@@ -419,7 +418,7 @@ void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float p
                     const glm::vec3 p = c.at(float(i) / float(ns));
                     const float wd = std::max(0.025f, glm::distance(p, eye) * px_ang * kWirePx * 0.5f);
                     pts.assign({ p - side * kBundle, p + side * kBundle }); ws.assign(2, wd); as.assign(2, std::pow(0.025f / wd, kWireSeen));
-                    wire(pts, ws, as, tint);
+                    wire(pts, ws, as, kConductorTint);
                 }
             }
         }

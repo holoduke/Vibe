@@ -15,6 +15,9 @@
 
 namespace vibe {
 
+// Linear albedo for the spans, their close-up geometry and the leads at each end.
+inline constexpr glm::vec3 kConductorTint{0.032f, 0.037f, 0.043f};
+
 struct VulkanEngine::PowerState {
     // ---- THE STATION. Read once at start from the package's station.col (small): world positions.
     glm::vec3 base{0.0f};                       // the model's origin in the world
