@@ -125,6 +125,10 @@ void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvata
     static const bool all = std::getenv("VIBE_MEDIC_WOUND_ALL") != nullptr;
     const bool npc_body = from && (from->id >= 5000u || (!npc_bodies_.empty() && from >= &npc_bodies_.front() && from <= &npc_bodies_.back()));      // (dying with a clip: npc_dying_, id 5000 + ...; without: one of npc_bodies_)
     // (struck by a car - car_hits.cpp: hurt or dead by the speed of the blow, decided there: Corpse::fate)
+    // A death animation can move the limb nearest the original point.
+    // Preserve the actual outcome through that animation and the hand-off.
+    if (from && from->hit_kind == 0 && from->shot_result != MpAvatar::ShotResult::None)
+        c.fate = from->shot_result == MpAvatar::ShotResult::Rescue ? 1 : 0;
     const bool wounded = npc_body && (all || (c.fate >= 0 ? c.fate == 1 : (part >= 3 && pd < 0.6f)));
     c.medic_case = M.report(c.origin, wounded ? npc::Medic::CaseKind::Wounded : npc::Medic::CaseKind::Dead);
     ++medic_->reported;

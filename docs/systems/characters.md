@@ -71,11 +71,23 @@ the pavilion's, the airfield's and the quarry's people, bus riders, hikers) - no
   held at the forecourt / busiest bus stop), `VIBE_TEST_FIRE=<frame>` (a shot from there),
   `VIBE_TEST_CROWD_KILL=<frame>` (the nearest person shot dead), `VIBE_NPC_FAST=<n>` to reach the gathering.
 
+## Hit locations and injuries
+
+A projectile tests the nearest surface along its movement during the frame. `VulkanEngine::avatar_shape` reads the last rendered joints in the actor's build, including the final scale. Fifteen capsules cover the head, chest, abdomen and the two sets of upper arms, forearms, hands, thighs, shins and feet. Only nearby candidates need these transforms. `game/body_hit.h` supplies an approximate standing, seated or crawling pose when animation rows are unavailable. The same segment test works for network players and for the eleven physical parts of a fallen body.
+
+The numbers in `game/hit_site.h` are gameplay tuning. NPCs start with a budget of 100 points. A head hit ends it immediately. Chest hits cost 52 points, or 36 for a uniformed NPC. Abdomen hits cost 35 or 26 respectively. A hit to a hand or foot costs 12. Arm hits cost 19, lower legs 20 and thighs 26. At 70 points from limbs alone the person falls and becomes a live rescue case. The ambulance uses the recorded result even after the fall has moved the injured part. The existing recovery clock resets after 18 seconds without another hit. Scripted removals and destroyed vehicles keep their own rules.
+
+`NpcHit` carries a location and impact strength in the unused positive fraction of its value field. Zero still accepts an older unzoned shot. Values at least one and at most minus one remain vehicle and blast events respectively. Network players receive the resulting damage in their existing `Hit` event.
+
+Up to three wound channels follow their bones through animation and ragdoll motion. `people.glsl` uses the rest position for irregular edges and the current position for the wound channel. Close rifle hits can cut visible holes at the head and limbs. The cuts affect the visible surface only. They do not split the skeleton or modify physics shapes. Small solid fragments use the existing particle budget, gravity, collision checks and a short lifetime on the ground.
+
+Run `[bodyhit]` for geometry, outcome and event tests. For an in-game sweep use `VIBE_LOG_NPC=1 VIBE_LOG_MEDIC=1 VIBE_NPC_CAM=id0,2,20,1.4 VIBE_TEST_NPC_INJURY=235,-1,.52,1`. The fourth number selects a target by zone, with 1 for the head, 2 for the chest, 4 for the left upper arm and 14 for the left foot. The log shows the first surface reached, which can differ from the target when an arm crosses the torso.
+
 ## Injury and alarm voices
 
 The [recording list](reaction-voices.tsv) gives the voice, cue, prompt and generation job for each of the 50 edited takes. The game preloads `assets/sounds/reactions/00.wav` through `49.wav` as 32 kHz mono PCM. Each voice has five takes in the order defined by `engine/reactions.h`.
 
-- `people/npc_reaction.h` uses the appearance key of the rendered person or driver to keep the same voice across events. A first low hit gets a wince. A higher or repeated hit gets a cry. A nonfatal car strike draws a grunt and a glancing bump a wince.
+- `people/npc_reaction.h` uses the appearance key of the rendered person or driver to keep the same voice across events. A first limb hit gets a wince. A torso hit or repeated hit gets a cry. A nonfatal car strike draws a grunt and a glancing bump a wince.
 - A wounded person on foot can groan once three seconds after the last hit. Someone who starts fleeing can call out in alarm. These cues leave room for an impact. An actor waits for their last recording to end before speaking again.
 - `WorldSound::react` places the sound at head height, with propagation delay, obstruction and distance filtering. Nonfatal damage to the local player plays a quieter, centred reaction outside the crowd budget. Respawning is silent.
 - To check timing, use `VIBE_LOG_WORLD_SOUND=1 VIBE_NPC_CAM=w-walk,3,155,1.3 VIBE_TEST_NPC_INJURY=235,380,0.52`. The `[reaction]` lines give the person, take, duration and distance. Unit tests use the `[reactions]` tag.

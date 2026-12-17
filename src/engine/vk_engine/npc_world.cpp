@@ -9,6 +9,7 @@
 //   * cars as cars without physics (jeep.cpp npc_cars_place: a body matrix and rolling wheels,
 //     as another machine's car is shown).
 #include "game/showcase.h"
+#include "game/body_hit.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/race_seat.h"
 #include "engine/vk_engine/state/airfield.h"
@@ -1953,7 +1954,7 @@ void VulkanEngine::npc_tick(float dt) {
         const std::string w(woman || heavy ? who + 2 : who);
         static int held = -1;
         if (spec_changed) held = -1;
-        // VIBE_TEST_NPC_INJURY=first,second[,height] hits the NPC camera's subject on two frames and follows the changes of gait.
+        // VIBE_TEST_NPC_INJURY=first,second[,height[,zone]] hits the camera subject twice. A zone traces to the animated part.
         static const char* wound_test = std::getenv("VIBE_TEST_NPC_INJURY");
         auto fits = [&](const npc::View& v) {
             if (wound_test && held >= 0 && held < npc::kMaxViews && v.id == held &&
@@ -2019,12 +2020,27 @@ void VulkanEngine::npc_tick(float dt) {
             had_one = true;
             const npc::View& v = npc_views_[size_t(held)];
             if (wound_test && held < npc::kMaxViews && v.kind == npc::Kind::Person) {
-                int first=-1, second=-1;
+                int first=-1, second=-1, target=0;
                 float height=.52f;
-                std::sscanf(wound_test,"%d,%d,%f",&first,&second,&height);
+                std::sscanf(wound_test,"%d,%d,%f,%d",&first,&second,&height,&target);
                 if (int(frame_number_) == first || int(frame_number_) == second) {
-                    const glm::vec3 hit = v.pos + glm::vec3(.12f*std::cos(v.yaw),height,.12f*std::sin(v.yaw));
-                    npc_hit(held,hit,glm::normalize(hit-current_frame_view_.eye_pos),true);
+                    const auto eye = current_frame_view_.eye_pos;
+                    if (target > 0 && target <= int(bodyhit::Zone::RightFoot)) {
+                        for (const auto& av : npc_bodies_) {
+                            if (!av.present || av.id != uint32_t(v.id)+1u) continue;
+                            bodyhit::Shape shape;
+                            if (!avatar_shape(av,shape)) { log::infof("[npc] no pose for injury test"); break; }
+                            const auto& part = shape.parts[target];
+                            const auto at = glm::mix(part.a,part.b,.5f);
+                            glm::vec3 hit{};
+                            const bool found = npc_bolt_hits(eye,at,hit,true);
+                            log::infof("[npc] swept test target %d found %d at (%.2f %.2f %.2f)",target,int(found),at.x,at.y,at.z);
+                            break;
+                        }
+                    } else {
+                        const glm::vec3 hit = v.pos + glm::vec3(.12f*std::cos(v.yaw),height,.12f*std::sin(v.yaw));
+                        npc_hit(held,hit,glm::normalize(hit-eye),true);
+                    }
                     log::infof("[npc] injury test %d: style %d, hit %d",held,int(npc_injury_[held].gait.style),npc_injury_[held].hits);
                 }
             }
@@ -2172,7 +2188,7 @@ void VulkanEngine::npc_pose(float dt) {
             a.id = near_[k].id;
             a.present = true; a.fresh_pose = true; a.unarmed = true;
             a.hit_seq=0; a.hit_age=1e9f; a.hit_power=0.f;
-            a.palette = a.palette_prev = -1; a.pose_rows.clear(); a.wounds = {}; a.wound_next = 0; a.lod = 0; a.skipped = 0; a.skip_dt = 0.0f;
+            a.palette = a.palette_prev = -1; a.pose_rows.clear(); a.wounds = {}; a.wound_next = 0; a.shot_result = MpAvatar::ShotResult::None; a.lod = 0; a.skipped = 0; a.skip_dt = 0.0f;
             if (a.animator) a.animator->reset();
             body_of[k] = int(b);
             break;

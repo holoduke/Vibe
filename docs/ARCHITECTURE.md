@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) covers bullet contacts on animated joints, damage, ambulance outcomes and the visible wounds.
+
 - 2026-12-17. [Injury and alarm voices](systems/characters.md#injury-and-alarm-voices) covers the 50 recordings, how they match each character and when a reaction plays.
 
 - 2026-12-17. [Tree transitions and distant forests](systems/water-and-vegetation.md#tree-transitions-and-distant-forests) covers crown coverage during mesh changes and the terrain layer beyond individual tree cards.

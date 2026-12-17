@@ -1,12 +1,15 @@
 #pragma once
 
 #include "game/injury_motion.h"
+#include "game/hit_site.h"
 
 namespace vibe::game {
 // Per world slot. Recovery runs on simulation time, including in vehicles.
 struct NpcInjury {
     float quiet = 0;
     int hits = 0;
+    int damage = 0, limb_damage = 0;
+    bool needs_rescue() const { return damage == limb_damage && limb_damage >= 70; }
     unsigned identity = 0;
 
     InjuryMotion gait{};
@@ -43,8 +46,9 @@ struct NpcInjury {
         gait.breath += dt*(4.4f/gait.build);
     }
 
-    bool fatal(unsigned who, bool uniformed, float height = 1.f, float lateral = 0.f) {
+    bool fatal(unsigned who, bool uniformed, float height = 1.f, float lateral = 0.f, bodyhit::Site site = {}) {
         if (identity != who) *this = {};
+        if (site.zone == bodyhit::Zone::None) site = bodyhit::estimate(height,lateral);
         if (!hits) {
             // Stable across body-pool eviction, and shared by peers observing the same event.
             unsigned seed = who * 0x9e3779b9u;
@@ -52,14 +56,23 @@ struct NpcInjury {
             seed ^= seed >> 13;
             gait.style = static_cast<unsigned char>(seed & 7);
             gait.side = std::abs(lateral) < .035f ? (seed & 8 ? 1.f : -1.f) : (lateral > 0.f ? 1.f : -1.f);
-            gait.site = height < .86f ? WoundSite::Leg : height < 1.32f ? WoundSite::Middle : WoundSite::Upper;
+            if (site.arm()) gait.style = 5; // guarded upper limb
+            gait.site = site.leg() ? WoundSite::Leg :
+                        site.zone == bodyhit::Zone::Abdomen ? WoundSite::Middle : WoundSite::Upper;
             gait.build = .91f + .18f*float((seed >> 4) & 255)/255.f;
             gait.phase = float((seed >> 12) & 255)/256.f;
             gait.breath = gait.phase*6.2831853f;
         }
         identity = who;
         quiet = 18.0f;
-        return ++hits >= (uniformed ? 4 : 3);
+        if (site.side() && (!hits || (site.leg() && gait.site != WoundSite::Leg)))
+            gait.side = float(site.side());
+        if (site.leg()) gait.site = WoundSite::Leg;
+        ++hits;
+        const int loss = site.damage(uniformed);
+        damage += loss;
+        if (site.limb()) limb_damage += loss;
+        return damage >= 100 && !needs_rescue();
     }
 };
 }

@@ -387,6 +387,14 @@ void main() {
             BLOOD_SHADE(N, alb, wet)
             float a = clamp(vTint.x * m * inten, 0.0, 1.0);
             outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);
+        } else if (vTint.y > 1.25) {
+            vec3 N = normalize(cross(dpx,dpy));
+            if (dot(N,V) < 0.0) N = -N;
+            float seed = fract(vTint.z * 1.618);
+            vec3 alb = mix(vec3(0.055,0.006,0.005),vec3(0.28,0.045,0.024),seed);
+            BLOOD_SHADE(N, alb, 0.42)
+            float a = clamp(inten * vTint.x,0.0,1.0);
+            outColor = vec4(fxf_fog(lit*a,a,distance(vWorld,scene.camera_pos.xyz)),a);
         } else if (vTint.y > 0.75) {
             // A DROPLET: a sphere (an ellipsoid when drawn out along its motion), its normal from where on the
             // quad this is; red light through it from the sun behind; a sharp edge, smoothed over one pixel.
@@ -397,7 +405,7 @@ void main() {
             vec3  nu = normalize(Tu), nv = normalize(Tv);
             vec3  N = normalize(vUv.x * nu + vUv.y * nv + sqrt(max(1.0 - r2, 0.0)) * V);
             vec3  alb = vec3(0.26, 0.006, 0.005);
-            BLOOD_SHADE(N, alb, 1.0)
+            BLOOD_SHADE(N, alb, 0.48)
             lit += sunv * vec3(0.55, 0.03, 0.02) * pow(max(dot(-V, L), 0.0), 6.0) * (1.0 - r2);      // (the sun through it)
             float a = clamp(vTint.x * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * inten, 0.0, 1.0);
             outColor = vec4(fxf_fog(lit * a, a, distance(vWorld, scene.camera_pos.xyz)), a);

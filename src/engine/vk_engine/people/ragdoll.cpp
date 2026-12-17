@@ -7,6 +7,7 @@
 // physics: it folds, spins and falls as its weight and the ground decide. Every frame the
 // capsules' positions are read back into the skeleton and the mesh is skinned from them.
 #include "engine/vk_engine.h"
+#include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/physics_world.h"
@@ -604,7 +605,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
 // A bolt through a body that fell or is falling. The bolt's own body does not touch it (the
 // physics' CORPSE layer: it would throw it out of sight); the part it passes through gets a
 // knock a body can take - it jerks, and bleeds. True: the bolt ends here.
-bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
+bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool heavy) {
     if (!physics_ || std::getenv("VIBE_TEST_BOLTS_HIT_BODIES")) return false;
     const glm::vec3 d = b - a;
     const float dd = glm::dot(d, d);
@@ -616,13 +617,10 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
             glm::vec3 p = c.p0[k]; glm::quat q = c.q0[k];
             if (!physics_->ragdoll_part(c.rag, size_t(k), p, q)) continue;
             if (glm::distance(p, a) > glm::length(d) + 1.5f) continue;
-            // (the nearest the bolt's path comes to the part's axis: a few samples along the capsule do)
+            // Sweep the complete capsule so a glancing hit cannot fall between samples.
             const glm::vec3 h = (q * glm::inverse(c.q0[k])) * c.half0[k];
-            for (int s = -2; s <= 2; ++s) {
-                const glm::vec3 w = p + h * (float(s) * 0.5f);
-                const float t = glm::clamp(glm::dot(w - a, d) / dd, 0.0f, 1.0f);
-                if (glm::distance(a + d * t, w) < c.rad[k] + 0.05f && t < best_t) { best_t = t; best_c = &c; best_k = k; }
-            }
+            const float t = bodyhit::Capsule{p-h,p+h,c.rad[k]}.fraction(a,b);
+            if (t < best_t) { best_t=t; best_c=&c; best_k=k; }
         }
     }
     if (!best_c) return false;
@@ -632,8 +630,17 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
     //  body along. VIBE_TEST_OLD_KNOCK=1: as it was, to show the fault.)
     static const bool old_knock = std::getenv("VIBE_TEST_OLD_KNOCK") != nullptr;
     physics_->ragdoll_impulse(best_c->rag, size_t(best_k), dir * (old_knock ? std::min(best_c->mass[best_k] * 2.5f, 22.0f) : hit::bullet_impulse()), hit);
-    avatar_wound(best_c->av, hit, dir);
-    spawn_blood(hit, dir);
+    using bodyhit::Zone;
+    constexpr Zone sites[] = {Zone::Abdomen,Zone::Chest,Zone::Head,Zone::LeftArm,Zone::RightArm,
+        Zone::LeftForearm,Zone::RightForearm,Zone::LeftThigh,Zone::RightThigh,Zone::LeftShin,Zone::RightShin};
+    static_assert(sizeof(sites)/sizeof(sites[0]) == kCorpseParts);
+    const bodyhit::Site site{sites[best_k],heavy};
+    avatar_wound(best_c->av, hit, dir, site, true);
+    if (site.zone == Zone::Head && best_c->fate == 1) {
+        best_c->fate = 0;
+        medic_corpse_fell(*best_c,hit,nullptr);
+    }
+    spawn_blood(hit, dir, true, site);
     return true;
 }
 

@@ -6,6 +6,7 @@
 // (player_body.cpp): for each of them the solver is run with THEIR state
 // swapped in, writing into their own vertex buffer.
 #include "engine/vk_engine.h"
+#include "game/body_hit.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
@@ -199,7 +200,8 @@ void VulkanEngine::mp_update(float dt) {
             for (auto& a : mp_->avatars)
                 if (a.id == e.to) {
                     a.hit_pos = glm::vec3(e.a[0], e.a[1], e.a[2]); a.hit_dir = glm::vec3(e.b[0], e.b[1], e.b[2]);
-                    a.hit_power = e.v / kHitDamage; a.hit_age = 0.0f;
+                    a.hit_power = std::min(e.v/kHitDamage,1.35f); a.hit_age = 0.0f;
+                    if (e.from != net_->id()) avatar_wound(a,a.hit_pos,a.hit_dir);
                     ++a.hit_seq;
                 }
             if (e.to == net_->id() && mp_->health > 0.0f) {
@@ -563,6 +565,7 @@ void VulkanEngine::mp_pose_avatars(float dt) {
                                           glm::vec4(-std::sin(s.yaw), 0.0f, std::cos(s.yaw), 0.0f), glm::vec4(eye, 1.0f)),
                          in.velocity, seen ? a.hit_pos : eye - glm::vec3(0.0f, 0.4f, 0.0f),
                          seen ? a.hit_dir : glm::vec3(0.0f), seen ? std::max(a.hit_power, 0.5f) : 0.0f, nullptr, &a);
+            a.wounds = {}; a.wound_next = 0;
         }
         a.view_inv = rf.view_inv;          // their camera: where their gun and head are drawn from
         a.eye = eye;
@@ -739,27 +742,39 @@ void VulkanEngine::mp_on_local_fire(glm::vec3 origin, glm::vec3 dir, bool rifle)
 // player? Tested against where that player is DRAWN on this machine - what
 // the shooter aimed at - so a hit on screen is a hit.
 bool VulkanEngine::mp_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit) {
-    if (!net_) return false;
+    if (!net_ || !(glm::dot(b-a,b-a)>1e-10f)) return false;
+    MpAvatar* target = nullptr;
+    bodyhit::Contact closest;
     for (auto& av : mp_->avatars) {
-        // (whether they are drawn has nothing to do with it: animation detail never decides a hit)
-        if (!av.id || !av.present) continue;
-        const glm::vec3 c(av.st.px, av.st.py, av.st.pz);
-        const float top = game::Player::kHalfExtents.y + 0.25f - 0.9f * av.st.crouch;     // up to the helmet
-        float t = 0.0f;
-        if (!collision::segment_aabb(a, b, c - glm::vec3(0.36f, game::Player::kHalfExtents.y, 0.36f), c + glm::vec3(0.36f, top, 0.36f), t)) continue;
-        hit = a + (b - a) * t;
-        net::Event e{};
-        e.kind = net::Event::Hit; e.from = net_->id(); e.to = av.id; e.v = kHitDamage;
-        e.a[0] = hit.x; e.a[1] = hit.y; e.a[2] = hit.z;
-        const glm::vec3 bd = glm::normalize(b - a + glm::vec3(1e-6f, 0.0f, 0.0f));
-        e.b[0] = bd.x; e.b[1] = bd.y; e.b[2] = bd.z;
-        av.hit_pos = hit; av.hit_dir = bd; av.hit_power = 1.0f; av.hit_age = 0.0f; av.combat_t = 0.0f;
-        ++av.hit_seq;
-        net_->send_event(e);
-        mp_->hitmark = 0.25f;
-        return true;
+        if (!av.id || !av.present || av.die || av.dying_t >= 0.f) continue;
+        const glm::vec3 c(av.st.px,av.st.py,av.st.pz);
+        const glm::vec3 margin(av.ride > 0 ? 4.f : 1.65f);
+        float t = 0.f;
+        if (!collision::segment_aabb(a,b,c-margin,c+margin,t) || t > closest.fraction) continue;
+        bodyhit::Shape shape;
+        if (!avatar_shape(av,shape)) {
+            const bool seated = av.ride > 0;
+            const auto origin = seated ? av.eye-glm::vec3(0,.76f,0) : c-glm::vec3(0,game::Player::kHalfExtents.y,0);
+            shape.fallback(origin,av.st.yaw,seated,0.f,float(av.st.crouch));
+        }
+        const auto contact = shape.trace(a,b);
+        if (contact.fraction < closest.fraction) { closest=contact; target=&av; }
     }
-    return false;
+    if (!target) return false;
+    auto& av = *target;
+    const bodyhit::Site site{closest.zone};
+    hit = glm::mix(a,b,closest.fraction);
+    const auto bd = glm::normalize(b-a);
+    net::Event e{};
+    e.kind = net::Event::Hit; e.from = net_->id(); e.to = av.id; e.v = float(site.player_damage());
+    e.a[0] = hit.x; e.a[1] = hit.y; e.a[2] = hit.z;
+    e.b[0] = bd.x; e.b[1] = bd.y; e.b[2] = bd.z;
+    avatar_wound(av,hit,bd,site);
+    av.hit_pos = hit; av.hit_dir = bd; av.hit_power = std::min(e.v/kHitDamage,1.35f); av.hit_age = 0.f; av.combat_t = 0.f;
+    ++av.hit_seq;
+    net_->send_event(e);
+    mp_->hitmark = .25f;
+    return true;
 }
 
 void VulkanEngine::mp_hud() {

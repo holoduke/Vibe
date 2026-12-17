@@ -356,6 +356,83 @@ TEST_CASE("station play: a car in its bay answers a call - out through the gate 
 }
 
 #include "game/npc_injury.h"
+#include "game/body_hit.h"
+
+// A body moves between standing, sitting and crawling. A hit is a
+// segment, including for a bullet that advances several metres per frame.
+TEST_CASE("body shots use the closest surface, leaving gaps beside the head and between feet", "[bodyhit]") {
+    using namespace vibe::bodyhit;
+    Shape shape;
+    shape.fallback({0,0,0},0,false,0);
+    auto shot = [&](float x,float y) { return shape.trace({x,y,-3.f},{x,y,3.f}).zone; };
+    CHECK(shot(0,1.66f) == Zone::Head);
+    CHECK(shot(.21f,1.66f) == Zone::None);
+    CHECK(shot(.24f,1.25f) == Zone::RightArm);
+    CHECK(shot(-.24f,1.25f) == Zone::LeftArm);
+    CHECK(shot(0,1.28f) == Zone::Chest);
+    CHECK(shot(0,1.f) == Zone::Abdomen);
+    CHECK(shot(.12f,.33f) == Zone::RightShin);
+    CHECK(shot(-.13f,.043f) == Zone::LeftFoot);
+    CHECK(shot(0,.05f) == Zone::None);
+    shape.fallback({0,0,0},0,true,0);
+    CHECK(shot(0,.77f) == Zone::Head);
+    CHECK(shot(.13f,-.41f) == Zone::RightFoot);
+    shape.fallback({0,0,0},0,false,1);
+    CHECK(shot(0,1.63f) == Zone::None);
+    CHECK(shot(0,.43f) == Zone::Head);
+    CHECK(shape.trace({-.13f,.8f,.91f},{-.13f,-.1f,.91f}).zone == Zone::LeftFoot);
+}
+
+TEST_CASE("capsule entry is stable on the axis, at the ends and far from the origin", "[bodyhit]") {
+    using namespace vibe::bodyhit;
+    const Capsule c{{1600,41,4300},{1600,42,4300},.1f};
+    CHECK(std::abs(c.fraction({1600,40,4300},{1600,43,4300})-.3f)<1e-4f);
+    CHECK(std::abs(c.fraction({1600,41.5f,4100},{1600,41.5f,4500})-.49975f)<1e-5f);
+    CHECK(c.fraction({1600,41,4300},{1600,41,4300})==0.f);
+    CHECK(c.fraction({1600,41,4301},{1600,41,4301})>1.f);
+    CHECK(c.fraction({1600,41,4301},{1600,41,4300.12f})>1.f);
+    const Capsule sphere{{0,0,0},{0,0,0},.1f};
+    CHECK(std::abs(sphere.fraction({1,0,0},{-1,0,0})-.45f)<1e-5f);
+}
+
+TEST_CASE("headshots are decisive and limb-only trauma calls for a living casualty", "[bodyhit]") {
+    using namespace vibe::bodyhit;
+    for (bool uniformed : {false,true}) {
+        vibe::game::NpcInjury injury;
+        REQUIRE(injury.fatal(1,uniformed,.38f,0,{Zone::Head}));
+        CHECK_FALSE(injury.needs_rescue());
+        for (int i=0; i<6; ++i) {
+            REQUIRE_FALSE(injury.fatal(2,uniformed,.06f,0,{Zone::LeftFoot}));
+            CHECK(injury.needs_rescue() == (i==5));
+            CHECK(injury.gait.side == -1.f);
+        }
+        CHECK(injury.fatal(2,uniformed,1.62f,0,{Zone::Head}));
+        CHECK_FALSE(injury.needs_rescue());
+        injury.tick(19.f);
+        CHECK(injury.damage == 0);
+        CHECK_FALSE(injury.fatal(2,uniformed,1.32f,0,{Zone::RightArm}));
+        CHECK(injury.gait.side == 1.f);
+        CHECK(injury.gait.style == 5);
+        CHECK_FALSE(injury.fatal(3,uniformed,1.3f,0,{Zone::Chest}));
+        CHECK(injury.fatal(3,uniformed,1.3f,0,{Zone::Chest}) == !uniformed);
+    }
+}
+
+TEST_CASE("shooter and observer agree on the anatomical site and the impact strength", "[bodyhit]") {
+    using namespace vibe::bodyhit;
+    for (int zone=1; zone<=int(Zone::RightFoot); ++zone) for (bool heavy : {false,true}) {
+        Site s{Zone(zone),heavy};
+        REQUIRE(s.wire() > 0.f);
+        REQUIRE(s.wire() < 1.f);
+        const Site copy=Site::decode(s.wire());
+        CHECK(copy.zone == s.zone);
+        CHECK(copy.heavy == heavy);
+    }
+    for (float v : {0.f,1.f,-1.f,.5f,.39f}) CHECK(Site::decode(v).zone == Zone::None);
+    CHECK(Site{Zone::Head}.player_damage() == 100);
+    CHECK(Site{Zone::LeftFoot}.player_damage() < Site{Zone::Chest}.player_damage());
+}
+
 TEST_CASE("Injuries allow recovery and do not transfer to replacements", "[station_play][npc]") {
     vibe::game::NpcInjury injury;
     CHECK_FALSE(injury.fatal(1, false));

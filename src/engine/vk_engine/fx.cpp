@@ -711,6 +711,35 @@ struct RibbonBuilder {
     void segment(glm::vec3 a, glm::vec3 b, float w, float alpha, glm::vec3 tint) {
         strip({ a, b }, { w, w }, { alpha, alpha }, tint);
     }
+    // Irregular solid chips. Fixed seed controls shape, time only spins
+    // the local axes. Both halves share the same ring of vertices.
+    void fragment(glm::vec3 centre, float r, float seed, float age, glm::vec3 normal, bool landed, float opacity) {
+        const float turn = seed + (landed ? 0.f : age*(10.f+std::fmod(seed,13.f)));
+        const float tilt = turn*.73f;
+        const glm::vec3 z = landed ? normal : glm::vec3(std::cos(turn)*std::sin(tilt),std::cos(tilt),std::sin(turn)*std::sin(tilt));
+        const glm::vec3 x = glm::normalize(glm::cross(z,std::abs(z.y)<.98f ? glm::vec3(0,1,0) : glm::vec3(1,0,0)));
+        const glm::vec3 y = glm::cross(z,x);
+        if (landed) centre += z*(r*.40f);
+        const glm::vec3 tip = centre+(z*.61f+x*.21f)*r;
+        const glm::vec3 bottom = centre-(z*.42f+y*.19f)*r;
+        const glm::vec3 tint(opacity,1.5f,seed);
+        auto rim = [&](int i) {
+            const float a=seed+float(i)*1.04719755f;
+            const float radius=r*(.84f+.16f*std::sin(a*5.f+seed));
+            return centre+(x*std::cos(a)+y*(.68f*std::sin(a))+z*(.18f*std::sin(a*3.f)))*radius;
+        };
+        auto face = [&](glm::vec3 a,glm::vec3 b,glm::vec3 c) {
+            if (glm::dot(glm::cross(b-a,c-a),eye-a) <= 0.f) return;
+            v.push_back(Vertex{a,tint,{0,0}});
+            v.push_back(Vertex{b,tint,{1,0}});
+            v.push_back(Vertex{c,tint,{0,1}});
+        };
+        for (int i=0;i<6;++i) {
+            const auto a=rim(i), b=rim((i+1)%6);
+            face(tip,a,b);
+            face(bottom,b,a);
+        }
+    }
     void billboard(glm::vec3 c, float r, glm::vec3 right, glm::vec3 up, glm::vec3 tint) {
         glm::vec3 R = right * r, U = up * r;
         Vertex q0{c - R - U, tint, {-1.0f, -1.0f}};
@@ -1338,10 +1367,15 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     static RibbonBuilder curtain; curtain.v.clear();
     water_fall_curtains(curtain.v, eye);
     // Blood (npc_world.cpp): mist and drops face the eye, stains lie on what they landed on.
-    static RibbonBuilder blood; blood.v.clear();
+    static RibbonBuilder blood; blood.v.clear(); blood.eye = eye;
     fn_part([&] {
     for (const Blood& d : blood_) {
         if (glm::distance(d.pos, eye) > 120.0f) continue;
+        if (d.fragment) {
+            if (glm::distance(d.pos,eye)<38.f)
+                blood.fragment(d.pos,d.size,d.seed,d.t,d.vel,d.stain,glm::clamp(d.life-d.t,0.f,1.f));
+            continue;
+        }
         if (d.stain) {
             const glm::vec3 nrm = glm::normalize(d.vel + glm::vec3(0.0f, 1e-4f, 0.0f));
             // (drawn out along the way the drop was going, by how slanting it struck: 1 straight down
@@ -1366,7 +1400,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             const bool is_mist = d.size > 0.09f;
             const float k = d.t / d.life;
             if (is_mist) {
-                blood.billboard(d.pos, d.size * (1.0f + 2.2f * k), cam_right, cam_up, glm::vec3(0.55f * (1.0f - k), 0.5f, d.seed));
+                blood.billboard(d.pos, d.size * (1.0f + 2.2f * k), cam_right, cam_up, glm::vec3(0.37f * (1.0f - k), 0.5f, d.seed));
             } else {
                 // A DROPLET (2026-12-01): a little sphere of liquid, lit (fx_ribbon.frag kind 7, y = 1), drawn out along
                 // its motion over a 1/120 s shutter, at least a pixel wide.
@@ -1375,9 +1409,11 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 glm::vec3 side = sp > 0.05f ? glm::cross(d.vel / sp, to_eye) : cam_right;
                 side = glm::length(side) > 1e-3f ? glm::normalize(side) : cam_right;
                 const glm::vec3 along = glm::normalize(glm::cross(to_eye, side));
-                const float r = min_w(d.pos, d.size, 0.75f);
-                const float stretch = 1.0f + std::min(sp / 120.0f / r, 6.0f);
-                blood.billboard(d.pos, r, along * stretch, side, glm::vec3(0.95f * glm::clamp((d.life - d.t) * 3.0f, 0.0f, 1.0f) * glm::clamp(d.size / r, 0.35f, 1.0f), 1.0f, d.seed));
+                // The fluid parcel carries many much smaller airborne drops.
+                const float width = d.size*.28f;
+                const float r = min_w(d.pos, width, .55f);
+                const float stretch = 1.f+std::min(sp/(290.f*r),4.f);
+                blood.billboard(d.pos, r, along * stretch, side, glm::vec3(0.95f * glm::clamp((d.life - d.t) * 3.0f, 0.0f, 1.0f) * glm::clamp(width / r, 0.15f, 1.0f), 1.0f, d.seed));
             }
         }
     }
