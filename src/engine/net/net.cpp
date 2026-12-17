@@ -42,10 +42,9 @@ struct MsgPlane   { uint8_t type; uint32_t id; PackedPlane p; };                
 
 // Is this state of a players' car for client `peer` to go to him now (car_interest.h)? A client whose place is not
 // known yet gets everything.
-static bool car_for_peer(CarInterest& ci, const std::vector<RemotePlayer>& players, uint32_t peer, const PackedCar& c, double now_s) {
-    float dist = 0.0f;
-    for (const RemotePlayer& p : players)
-        if (p.id == peer && p.fresh) dist = std::sqrt((p.state.px - c.p[0]) * (p.state.px - c.p[0]) + (p.state.py - c.p[1]) * (p.state.py - c.p[1]) + (p.state.pz - c.p[2]) * (p.state.pz - c.p[2]));
+static bool car_for_peer(CarInterest& ci, const PsView& eye, uint32_t peer, const PackedCar& c, double now_s) {
+    const float x=eye.p[0]-c.p[0], y=eye.p[1]-c.p[1], z=eye.p[2]-c.p[2];
+    const float dist=eye.known ? std::sqrt(x*x+y*y+z*z) : 0.f;
     // (where it is and how it stands: the place's three floats and the attitude's four numbers, as they are on the wire)
     // (... and how it looks: its flags but the two that are no look - who drives, a jump - and its own work's byte)
     uint8_t pose[kCarLookBytes];
@@ -142,7 +141,8 @@ struct Session::Impl {
     VersionNotice other_version;           // (a game of another protocol on the network: version_notice.h - in the log once, on the screen while it is there)
     // (player_stream.h, protocol 60 - the players' states: the host's stream to each client and that client's to the host,
     //  by connection; a client's own two; how far each client sees)
-    struct PeerStream { PlayerFeed tx; PlayerRx rx; };
+    PlayerRoster roster;
+    struct PeerStream { PlayerFeed tx; PlayerRx rx; PlayerInterest interest; PsView eye; };
     std::map<ENetPeer*, PeerStream> ps;
     PlayerFeed up_tx;
     PlayerRx   up_rx;
@@ -461,8 +461,8 @@ void Session::send_event(Event e) {
     //  see or hear it, car_interest.h event_near_only. The hit, if any, goes to its player as an Event::Hit of its own.)
     if (role_ == Role::Host && event_near_only(e.kind)) {
         for (auto& po : d_->peers) {
-            bool away = false;
-            for (const RemotePlayer& p : players_) if (p.id == po.id && p.fresh) away = event_has_place(e.a) && event_is_far(e.a, p.state.px, p.state.py, p.state.pz);
+            const auto& eye = d_->ps[po.peer].eye;
+            const bool away = eye.known && event_has_place(e.a) && event_is_far(e.a, eye.p[0], eye.p[1], eye.p[2]);
             if (!away) d_->send(po.peer, &m, sizeof(m), true);
         }
         return;
@@ -719,7 +719,7 @@ void Session::update(double now, const PlayerState& local) {
                         if (pi.peer == ev.peer && pi.id == m.id && !d_->car_taken_by_other(m.c.key, m.id, now)) {
                             d_->car_seen(m.c.key, m.id, (m.c.flags & kCarDriven) != 0, now);
                             add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now);
-                            for (auto& po : d_->peers) if (po.peer != ev.peer && car_for_peer(d_->car_interest, players_, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false);
+                            for (auto& po : d_->peers) if (po.peer != ev.peer && car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false);
                         }
                 } else if (ev.peer == d_->server) {
                     add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now);
@@ -948,7 +948,7 @@ void Session::update(double now, const PlayerState& local) {
             const double ts = qc.t_ms;
             MsgCar m{ kMsgCar, id_, uint32_t(ts), uint8_t((ts - std::floor(ts)) * 256.0), pack_car(qc.s) };
             if (role_ == Role::Host) d_->car_seen(m.c.key, id_, (m.c.flags & kCarDriven) != 0, now);      // (the host's own cars too - by KEY, as protocol 37 names them; it was the car's number)
-            if (role_ == Role::Host) { for (auto& po : d_->peers) if (car_for_peer(d_->car_interest, players_, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false); }
+            if (role_ == Role::Host) { for (auto& po : d_->peers) if (car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false); }
             else d_->send(d_->server, &m, sizeof(m), false);
         }
     }
@@ -961,27 +961,32 @@ void Session::update(double now, const PlayerState& local) {
         // (2026-12-13, protocol 60 - player_stream.h: to each client what HE needs of the others - every state of who is
         //  near him, in his car or in his sights, fewer of who is further, one in two seconds of who is out of his sight -
         //  and of a state only what changed against what he acknowledged. With two players standing 1.86 kB/s became 0.1.)
+        auto& roster = d_->roster;
+        roster.clear();
+        roster.add({id_, uint32_t(local_ms), pack_state(local)});
+        for (const auto& p : players_) {
+            if (!p.fresh || p.buf.snaps.empty()) continue;
+            PsView eye;
+            eye.known = true;
+            eye.p[0]=p.state.px; eye.p[1]=p.state.py; eye.p[2]=p.state.pz;
+            eye.v[0]=p.state.vx; eye.v[1]=p.state.vy; eye.v[2]=p.state.vz;
+            eye.yaw=p.state.yaw; eye.pitch=p.state.pitch; eye.ride_key=p.state.ride_key;
+            const auto it = d_->see.find(p.id);
+            if (it!=d_->see.end()) eye.see=it->second;
+            const auto& snap = p.buf.snaps.back();
+            roster.add({p.id, snap.t, pack_state(snap.s)}, eye);
+        }
+        roster.finish();
+        PlayerInterest::Selection selection;
+        std::vector<uint8_t> body;
+        body.reserve(kMaxPsBytes);
         for (auto& pi : d_->peers) {
-            PlayerFeed::Subject subj[kPsSlots];
-            int n = 0;
-            subj[n++] = PlayerFeed::Subject{ id_, uint32_t(local_ms), pack_state(local), true };
-            PsView him;
-            for (const auto& p : players_) {
-                if (p.id == pi.id && pi.id) {
-                    if (!p.fresh) continue;
-                    him.known = true;
-                    him.p[0] = p.state.px; him.p[1] = p.state.py; him.p[2] = p.state.pz;
-                    him.v[0] = p.state.vx; him.v[1] = p.state.vy; him.v[2] = p.state.vz;
-                    him.yaw = p.state.yaw; him.pitch = p.state.pitch; him.ride_key = p.state.ride_key;
-                    const auto it = d_->see.find(p.id);
-                    if (it != d_->see.end()) him.see = it->second;
-                } else if (!p.buf.snaps.empty() && n < kPsSlots) {
-                    subj[n++] = PlayerFeed::Subject{ p.id, p.buf.snaps.back().t, pack_state(p.buf.snaps.back().s), p.fresh };
-                }
-            }
-            std::vector<uint8_t> body;
+            if (!pi.id) continue;
             Impl::PeerStream& S = d_->ps[pi.peer];
-            if (!S.tx.build(now * 1000.0, uint32_t(local_ms), him, subj, n, S.rx.ack_ok(), S.rx.ack(), body)) continue;
+            S.interest.select(roster, pi.id, selection);
+            S.eye=selection.eye;
+            if (!S.tx.build(now * 1000.0, uint32_t(local_ms), S.eye, selection.subjects, selection.count,
+                            S.rx.ack_ok(), S.rx.ack(), body)) continue;
             uint8_t buf[kMaxPsBytes];
             const MsgPsHdr h{ kMsgSnap, uint32_t(local_ms) };
             std::memcpy(buf, &h, sizeof(h));

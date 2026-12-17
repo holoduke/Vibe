@@ -258,7 +258,7 @@ struct PsSnap { bool have = false; uint8_t seq = 0; uint16_t alive = 0; PsEntry 
 // THE SENDER'S SIDE, one per receiver (the host: one per client, every other player in it; a client: one, itself).
 class PlayerFeed {
    public:
-    struct Subject { uint32_t id = 0; uint32_t t = 0; PackedState s{}; bool alive = true; };
+    struct Subject { uint32_t id = 0; uint32_t t = 0; PackedState s{}; bool alive = true; bool rotating = false; };
     struct Stats { uint64_t packets = 0, bytes = 0, records = 0, full = 0, by_band[4] = { 0, 0, 0, 0 }; };
     // One packet's bits for the receiver (no type byte, no time: the caller's), or false: nothing to say and no beat
     // due. `now_ms`: this machine's clock; `head_t`: the session's time the packet is stamped with (a state's own
@@ -285,7 +285,7 @@ class PlayerFeed {
             const PackedState* b = named ? nullptr : &base->e[slot].s;
             const int band = ps_band(him, S.s, L.band);
             L.band = int8_t(band);
-            Rec r{ slot, named, 0u, band > 0, b, StateDelta(), &S, band };
+            Rec r{ slot, named, 0u, S.rotating || band > 0, b, StateDelta(), &S, band };
             bool go = named;
             if (!go) {
                 r.d = state_delta(*b, S.s);

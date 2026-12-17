@@ -325,7 +325,9 @@ void VulkanEngine::mp_pose_avatars(float dt) {
     const glm::vec3 cam = current_frame_view_.eye_pos;
     const float tan_half = current_frame_view_.proj[1][1] != 0.0f ? 1.0f / std::abs(current_frame_view_.proj[1][1]) : 0.7f;
     struct Posed { MpAvatar* a; anim::CharacterAnimationInput in; net::RemoteFrame rf; bool skip; };
-    Posed posed[net::kMaxPlayers];
+    // Keep animation inputs off the frame stack, sized to actual occupants.
+    static thread_local std::vector<Posed> posed;
+    posed.clear();
     int n_posed = 0;
     vibe::fn_part([&] {
     for (auto& a : mp_->avatars) {
@@ -505,7 +507,8 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             a.skip_dt = 0.0f;
             if (a.lod >= 3) a.pose_rows.clear();
         }
-        Posed& r = posed[n_posed++];
+        Posed& r = posed.emplace_back();
+        ++n_posed;
         r.a = &a;
         r.in = in;
         r.rf = rf;

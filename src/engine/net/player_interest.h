@@ -1,0 +1,113 @@
+#pragma once
+#include "engine/net/player_stream.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace vibe::net {
+
+// Includes the host. Discovery advertises a byte, while the actual stream
+// addresses players by 32-bit id. The four-bit delta dictionary is per link.
+constexpr int kMaxPlayers = 240;
+static_assert(kMaxPlayers <= 255 && kPsSlots == 16);
+
+// Assemble once per server tick. Sorted ids keep a receiver's round-robin
+// cursor meaningful after join/leave and independent of vector order.
+class PlayerRoster {
+public:
+    using Subject = PlayerFeed::Subject;
+    struct Entry { Subject subject; PsView eye; };
+    void clear() { count_ = 0; }
+    void add(const Subject& s, const PsView& eye = {}) {
+        if (s.id && s.alive && count_ < kMaxPlayers) all_[count_++] = {s, eye};
+    }
+    void finish() {
+        std::sort(all_.begin(), all_.begin()+count_, [](const Entry& a, const Entry& b) {
+            return a.subject.id < b.subject.id;
+        });
+    }
+    int size() const { return count_; }
+    const Entry& operator[](int i) const { return all_[i]; }
+private:
+    std::array<Entry,kMaxPlayers> all_{};
+    int count_ = 0;
+};
+
+class PlayerInterest {
+    // At 30 Hz reserve enough slots to refresh the entire background in
+    // under 0.85 s, inside the existing one-second motion predictor.
+    uint32_t cursor_ = 0;
+    bool wrap_ = false;
+    std::array<uint32_t,kPsSlots> previous_{};
+    struct Rank { float score; int index; };
+public:
+    struct Selection {
+        PsView eye{};
+        PlayerFeed::Subject subjects[kPsSlots]{};
+        int count = 0;
+    };
+    void select(const PlayerRoster& list, uint32_t self, Selection& out) {
+        out.count = 0;
+        out.eye = {};
+        int me = -1;
+        for (int i=0; i<list.size(); ++i) {
+            if (list[i].subject.id == self) { me=i; out.eye=list[i].eye; break; }
+        }
+        const int n = list.size() - (me>=0);
+        if (n <= kPsSlots) {
+            for (int i=0; i<list.size(); ++i)
+                if (i!=me) out.subjects[out.count++] = list[i].subject;
+            return;
+        }
+        const auto& eye = out.eye;
+        // Slip one position after each sweep. Periodic packet loss must
+        // not hit exactly the same group on every pass.
+        const int fast = kPsSlots - std::max(2, (n+23)/24) + int(wrap_);
+        wrap_=false;
+        Rank ranks[kMaxPlayers];
+        int nr = 0, start = 0;
+        const float cp=std::cos(eye.pitch);
+        const float f[3]={std::sin(eye.yaw)*cp,std::sin(eye.pitch),-std::cos(eye.yaw)*cp};
+        for (int i=0; i<list.size(); ++i) {
+            const auto& s = list[i].subject;
+            if (s.id<=cursor_) start=i+1;
+            if (i==me) continue;
+            float d2=0, next2=0, aim=0;
+            for (int j=0; j<3; ++j) {
+                const float d=s.s.p[j]-eye.p[j], ahead=d+1.5f*(s.s.v[j]-eye.v[j]);
+                d2+=d*d; next2+=ahead*ahead; aim+=f[j]*d;
+            }
+            float score=std::min(d2,next2);
+            // Fellow passengers, the person under the reticle, then the
+            // closest approaches. Keep established deltas through small ties.
+            if (eye.ride_key && eye.ride_key==s.s.ride_key) score=-2.f;
+            else if (eye.known && aim>0 && d2<kPsMid*kPsMid && d2-aim*aim<2.25f)
+                score=-1.f+d2/(kPsMid*kPsMid);
+            else if (std::find(previous_.begin(),previous_.end(),s.id)!=previous_.end()) score*=.81f;
+            ranks[nr++]={score,i};
+        }
+        std::nth_element(ranks,ranks+fast,ranks+nr,[](Rank a,Rank b) {
+            return a.score==b.score ? a.index<b.index : a.score<b.score;
+        });
+        bool chosen[kMaxPlayers]{};
+        previous_.fill(0);
+        for (int j=0; j<fast; ++j) {
+            const int i=ranks[j].index;
+            chosen[i]=true;
+            out.subjects[out.count++]=list[i].subject;
+            previous_[j]=list[i].subject.id;
+        }
+        for (int j=0; j<list.size() && out.count<kPsSlots; ++j) {
+            const int i=(start+j)%list.size();
+            if (i==me || chosen[i]) continue;
+            auto& s=out.subjects[out.count++];
+            s=list[i].subject;
+            s.rotating=true;
+            if (s.id<=cursor_) wrap_=true;
+            cursor_=s.id;
+        }
+    }
+};
+
+} // namespace vibe::net

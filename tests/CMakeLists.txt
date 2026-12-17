@@ -181,6 +181,7 @@ add_executable(vibe_tests
     test_window_place.cpp
     test_server.cpp
     test_netint.cpp
+    test_player_interest.cpp
     test_frame_stats.cpp
     test_stream_budget.cpp
     test_npc_obstacles.cpp

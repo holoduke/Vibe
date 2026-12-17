@@ -25,7 +25,7 @@
 #pragma once
 
 #include "engine/net/net_state.h"
-#include "engine/net/player_stream.h"
+#include "engine/net/player_interest.h"
 
 #include <glm/vec3.hpp>
 
@@ -38,7 +38,6 @@ namespace vibe::net {
 
 constexpr uint16_t kDiscoveryPort = 47777;
 constexpr uint16_t kGamePort      = 47778;   // first choice; the next free one of 8 is taken
-constexpr int      kMaxPlayers    = 8;
 constexpr double   kSendInterval  = 1.0 / 30.0;
 
 #pragma pack(push, 1)
