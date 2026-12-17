@@ -1,5 +1,6 @@
 // The cage and beam maths of car damage (src/engine/car_damage.h).
 #include "engine/car_damage.h"
+#include "engine/live_damage.h"
 #include "engine/net/net.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -35,6 +36,53 @@ Pieces pieces() {
     return pc;
 }
 }  // namespace
+
+TEST_CASE("a fuel fire can burn through offline without replaying the blast", "[car_damage][live]") {
+    State s;
+    s.reset(make());
+    s.burn=.75f;
+    float age=0;
+    vibe::live::advance_heat(s,pieces(),age,5);
+    CHECK_FALSE(s.exploded);
+    CHECK(s.burn==.875f);
+    vibe::live::advance_heat(s,pieces(),age,7);
+    REQUIRE(s.exploded);
+    CHECK(age==2.f);
+    auto shape=s.cage.pos;
+    vibe::live::advance_heat(s,pieces(),age,4);
+    CHECK(age==6.f);
+    CHECK(shape==s.cage.pos);
+}
+
+TEST_CASE("live world keeps sub-millimetre deformation and advances a fire", "[car_damage][live]") {
+    State a,b;
+    a.reset(make());
+    b.reset(make());
+    a.cage.pos[3].z+=.1234567f;
+    a.cage.beams[1].rest*=.786123f;
+    a.hub_bend[2]={.15781f,-.15f,.03f};
+    a.lost=17; a.crack[2]=3; a.windows=4;
+    a.marks.push_back({});
+    a.fire=1; a.fire_age=2.25823f;
+    vibe::live::Writer out;
+    vibe::live::damage_fields(out,a);
+    vibe::live::Reader in(out.bytes);
+    vibe::live::damage_fields(in,b);
+    in.end();
+    CHECK(a.cage.pos==b.cage.pos);
+    CHECK(a.cage.beams[1].rest==b.cage.beams[1].rest);
+    CHECK(a.hub_bend[2]==b.hub_bend[2]);
+    CHECK(a.marks==b.marks);
+    CHECK(a.fire_age==b.fire_age);
+    CHECK(a.lost==b.lost);
+    CHECK(a.windows==b.windows);
+    CHECK(a.crack[2]==b.crack[2]);
+    vibe::live::age_fire(b,1000);
+    CHECK(b.fire==vibe::crashfx::kFireOut);
+    b.cage.rest[5].z+=.03f;
+    vibe::live::Reader changed(out.bytes);
+    CHECK_THROWS(vibe::live::damage_fields(changed,b));
+}
 
 TEST_CASE("the cage: 32 points, beams and triangles round the body", "[car_damage]") {
     const Cage c = make();

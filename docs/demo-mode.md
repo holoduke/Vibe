@@ -1,6 +1,10 @@
 # Demo mode
 
-Open **Settings ? Demo mode**, then choose a film. Esc ends playback and returns to the paused game. The film also ends automatically. The Windows menu starts the same executable in a separate offline process. The original window continues pumping events while its simulation and rendering wait. A demo reads the graphics settings on disk and does not save settings or terrain edits. Its log is `vibe-demo.log`.
+Press **Esc** and choose **DEMO** under **FREE ROAM**. The gallery shows all eight films in two rows of four. Click a preview to play, or move with the arrow keys, WASD, the D-pad or the left stick and press Enter or A. The selected film has an amber frame and a short description below the grid.
+
+Press **Esc** during a film to return to the same selection. You also return there when the film ends. Choose **BACK** or press Esc or B in the gallery to return to the main menu.
+
+On Windows the selected film runs in a separate offline process. The original window continues pumping events while its simulation and rendering wait. A demo reads the graphics settings on disk and does not save settings or terrain edits. Its log is `vibe-demo.log`.
 
 On a cold start the shader cache may still be saving when the film ends. You can resume playing immediately. The next film is available when the previous process has closed.
 
@@ -16,6 +20,10 @@ The two processes keep separate graphics allocations. For a machine short of vid
 | action | In the action | First-person and third-person gameplay |
 | flight | Cleared for takeoff | Runway, takeoff, bank and cockpit views |
 | descent | From orbit | Continuous approach from 400 km to the castle lake |
+
+## Gallery previews
+
+The eight stills are packed in `assets/hud/demo_previews.jpg` in reel ID order. Each cell measures 512 × 288 pixels. The gallery decodes the sheet on first use and converts it for the current display mode. `VIBE_TEST_MENU=demo:6` selects the seventh preview for a capture. Add `VIBE_TEST_DEMO=flight` to exercise playback and return.
 
 ## Editing a film
 

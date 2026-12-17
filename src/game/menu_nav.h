@@ -6,7 +6,7 @@
 // and controller already merged, window.cpp `InputFrame::nav`) and draws what it says
 // (vk_engine/ui/ui_pause.cpp). tests/test_menu_nav.cpp, tag [menu].
 //
-//   PAGES     Main (Resume, Story mode, Free roam, Restart, Location, Map, Settings, Quit) -> Confirm (the restart's "are you
+//   PAGES     Main (Resume, Story mode, Free roam, Demo, Restart, Location, Map, Settings, Quit) -> Confirm (the restart's "are you
 //             sure": Cancel is chosen first) | Location (a list as long as the level has spots) |
 //             Settings (the settings window: its widgets are ImGui's, only Back is ours).
 //             STORY MODE (2026-12-10, the owner) starts the story at once (its first scene: story/story.cpp);
@@ -24,25 +24,27 @@
 
 namespace vibe::game::menu {
 
-enum class Page : uint8_t { Closed, Main, Confirm, Location, Settings };
+enum class Page : uint8_t { Closed, Main, Confirm, Location, Settings, Demo };
+inline constexpr int demo_columns = 4;
 // What the game is asked to do by a step (at most one thing).
-enum class Cmd : uint8_t { None, Resume, Restart, Travel, Quit, Map, Story, FreeRoam };
+enum class Cmd : uint8_t { None, Resume, Restart, Travel, Quit, Map, Story, PlayDemo, FreeRoam, Save };
 // Main's entries, in order. Quit is left out when the game has no way to quit (Config::quit).
-enum class Item : uint8_t { Resume, Story, FreeRoam, Restart, Location, Map, Settings, Quit, Count };
+enum class Item : uint8_t { Resume, Story, FreeRoam, Demo, Restart, Location, Map, Save, Settings, Quit, Count };
 inline const char* item_label(Item i) {
-    static const char* const k[] = { "RESUME", "STORY MODE", "FREE ROAM", "RESTART", "LOCATION", "MAP", "SETTINGS", "QUIT" };
+    static const char* const k[] = { "RESUME", "STORY MODE", "FREE ROAM", "DEMO", "RESTART", "LOCATION", "MAP", "SAVE WORLD", "SETTINGS", "QUIT" };
     return k[int(i) < int(Item::Count) ? int(i) : 0];
 }
 
 struct Config {
     int  locations = 0;      // how many spots the Location page lists
     bool quit = true;        // Main has "Quit"
+    int  demos = 0;
     int  visible = 9;        // rows of the Location list on screen (for its scrolling)
 };
 
 // One frame's input: edges (true on the frame it happens), the pointer's entry.
 struct Input {
-    bool up = false, down = false;
+    bool up = false, down = false, left = false, right = false;
     bool accept = false, back = false, toggle = false;
     int  hover = -1;         // the entry under the pointer (-1: none)
     bool pointer_moved = false;
@@ -65,6 +67,7 @@ inline int count(const State& s, const Config& c) {
     case Page::Main:     return main_count(c);
     case Page::Confirm:  return 2;              // 0 cancel, 1 restart
     case Page::Location: return c.locations;
+    case Page::Demo:     return c.demos;
     default:             return 0;
     }
 }
@@ -103,9 +106,20 @@ inline Cmd step(State& s, const Input& in, const Config& c) {
     if (s.page == Page::Settings) return Cmd::None;      // (its widgets are not ours)
     if (n > 0) {
         s.sel = std::clamp(s.sel, 0, n - 1);
-        const bool wrap = s.page != Page::Location;
-        if (in.up && !in.down)   s.sel = s.sel > 0 ? s.sel - 1 : (wrap ? n - 1 : 0);
-        if (in.down && !in.up)   s.sel = s.sel < n - 1 ? s.sel + 1 : (wrap ? 0 : n - 1);
+        if (s.page == Page::Demo) {
+            // Wrap within one row horizontally and within one column vertically.
+            const int col = s.sel % demo_columns, row = s.sel / demo_columns;
+            const int rows = 1 + (n - 1 - col) / demo_columns;
+            const int cols = std::min(demo_columns, n - row * demo_columns);
+            if (in.left != in.right)
+                s.sel = row * demo_columns + (col + (in.left ? cols - 1 : 1)) % cols;
+            else if (in.up != in.down)
+                s.sel = col + ((row + (in.up ? rows - 1 : 1)) % rows) * demo_columns;
+        } else {
+            const bool wrap = s.page != Page::Location;
+            if (in.up && !in.down)   s.sel = s.sel > 0 ? s.sel - 1 : (wrap ? n - 1 : 0);
+            if (in.down && !in.up)   s.sel = s.sel < n - 1 ? s.sel + 1 : (wrap ? 0 : n - 1);
+        }
         if (in.hover >= 0 && in.hover < n && (in.pointer_moved || in.click)) s.sel = in.hover;
         if (s.page == Page::Location) {
             if (in.up || in.down) keep_visible(s, c);
@@ -122,8 +136,10 @@ inline Cmd step(State& s, const Input& in, const Config& c) {
         case Item::Location: detail::enter(s, Page::Location, 0); return Cmd::None;
         case Item::Story:    close(s); return Cmd::Story;
         case Item::FreeRoam: close(s); return Cmd::FreeRoam;
+        case Item::Demo:     detail::enter(s, Page::Demo, 0); return Cmd::None;
         case Item::Map:      close(s); return Cmd::Map;
         case Item::Settings: detail::enter(s, Page::Settings, 0); return Cmd::None;
+        case Item::Save:     return Cmd::Save;
         case Item::Quit:     return Cmd::Quit;
         default:             return Cmd::None;
         }
@@ -131,6 +147,8 @@ inline Cmd step(State& s, const Input& in, const Config& c) {
         if (s.sel == 1) { close(s); return Cmd::Restart; }
         detail::to_main(s);
         return Cmd::None;
+    case Page::Demo:
+        return Cmd::PlayDemo;       // Keep this selection for the return from the film.
     case Page::Location:
         s.travel = s.sel;
         close(s);

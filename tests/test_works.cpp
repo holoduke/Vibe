@@ -105,6 +105,20 @@ Story run(npc::Works& w, npc::VehicleSpace& space, std::vector<std::pair<uint32_
 }
 }  // namespace
 
+TEST_CASE("live world keeps the crew and job together on the road", "[live][works]") {
+    npc::Works a,b;
+    npc::VehicleSpace spaceA,spaceB;
+    depot(a,spaceA,1);
+    depot(b,spaceB,1);
+    REQUIRE(a.report({98.1f,0.f,800.f},4.6f,3,7)!=0);
+    for (int i=0;i<200;++i) a.update(.1f);
+    const auto saved=a.moving();
+    REQUIRE(b.restore_moving(saved));
+    CHECK(b.moving()==saved);
+    for (int i=0;i<120;++i) b.update(.1f);
+    CHECK(b.moving()!=saved);
+}
+
 TEST_CASE("a works team: out, cones, the tipper backs up and tips, raked, rolled, cones in, the road open, home", "[works]") {
     npc::Works w; npc::VehicleSpace space;
     depot(w, space, 1);

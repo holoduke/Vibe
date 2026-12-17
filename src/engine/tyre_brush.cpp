@@ -81,6 +81,7 @@ Out force_ex(const Params& p, const Surface& s, float load, float kappa, float t
             }
             ex = cap * mu_s * dx; ey = cap * mu_s * dy;
         }
+        o.grip += cap * (use <= 1.0f ? mu_h : mu_s);
         fx += ex; fy += ey;
         mz += ey * (half - x);
     }
@@ -140,10 +141,18 @@ Out step(const Params& p, const Surface& s, State& st, const In& in) {
     if (!(in.load > 1.0f) || !(in.dt > 0.0f)) { st = State{}; Out o; o.hold = 0.0f; return o; }
     const float u = in.v_roll, au = std::abs(u);
     const float sx = u - in.v_lon, sy = in.v_lat;
-    // the slips follow the speeds over the relaxation length (a step that rolls further: there at once)
-    const float rl_x = std::max(p.relax_lon, 0.01f), rl_y = std::max(p.relax_lat, 0.01f);
-    if (au * in.dt >= rl_x) st.kappa = sx / au; else st.kappa += in.dt * (sx - au * st.kappa) / rl_x;
-    if (au * in.dt >= rl_y) st.tan_a = sy / au; else st.tan_a += in.dt * (sy - au * st.tan_a) / rl_y;
+    // Integrate d(slip)/dt = (relative speed - |u| * slip) / length.
+    // The cage changes substep count during impacts. A wheel travelling one
+    // relaxation length should build the same slip on either side of that switch.
+    const auto gain = [&](float length) {
+        const float k = in.dt / std::max(length, 0.01f);
+        const float x = au * k;
+        return x < 0.001f ? k * (1.0f - 0.5f * x) : -std::expm1(-x) / au;
+    };
+    const float gx = gain(p.relax_lon);
+    const float gy = p.relax_lat == p.relax_lon ? gx : gain(p.relax_lat);
+    st.kappa += gx * (sx - au * st.kappa);
+    st.tan_a += gy * (sy - au * st.tan_a);
     if (!std::isfinite(st.kappa)) st.kappa = 0.0f;
     if (!std::isfinite(st.tan_a)) st.tan_a = 0.0f;
     st.kappa = std::clamp(st.kappa, -1.0f, 1.0f);
@@ -163,6 +172,10 @@ Out step(const Params& p, const Surface& s, State& st, const In& in) {
         kx = std::clamp(kx + cx * fade * sx, -1.5f, 1.5f);
         ky = std::clamp(ky + cy * fade * sy, -1.5f, 1.5f);
     }
+    // Rolling camber thrust shares the bristles with steering and braking.
+    // Keep actual sliding speed and stored slip free of this geometric bias.
+    const float roll = 1.0f - fade;
+    ky += 0.65f * std::clamp(in.lean, -0.22f, 0.22f) * roll * roll / std::max(1.0f, p.stiff_lat);
     float least = 0.0f;
     Out o = force_ex(p, s, in.load, kx, ky, in.v_lon - u, in.v_lat, least);
     // (the whole patch slides: the slips are not wound up past where it let go - a wheel that slid to a
@@ -184,19 +197,34 @@ float peak_share(const Params& p) {
     return std::clamp(best / std::max(q.mu * q.load_ref, 1e-3f), 0.5f, 1.0f);
 }
 
-float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, int wheels_down) {
+float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, float wheels_down) {
     if (s.strength <= 0.0f || wheels_down <= 0) return 0.0f;
     // (the tail further to +x than the nose's wheels: the car turns about +y faster than they steer it)
     const float d = v_rear - v_front;
-    if ((d > 0.0f) != (yaw_rate > 0.0f)) return 0.0f;      // (it turns LESS than steered: never a turn added)
+    if (d * yaw_rate <= 0.0f) return 0.0f;      // (it turns LESS than steered: never a turn added)
     const float x = std::abs(d) - s.band;
     if (!(x > 0.0f)) return 0.0f;
     float a = std::min(s.cap, s.linear * x + s.square * x * x) * s.strength;
     a *= 1.0f + (s.off_throttle - 1.0f) * (1.0f - sat(throttle));
-    a *= float(std::min(wheels_down, 4)) * 0.25f;
+    a *= std::min(wheels_down, 4.f) * 0.25f;
     const float t = sat((speed - s.fade_lo) / std::max(s.fade_hi - s.fade_lo, 0.01f));
     a *= t * t * (3.0f - 2.0f * t);
     return d > 0.0f ? -a : a;
+}
+
+float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia) {
+    if (request == 0.0f || wheelbase <= 0.0f || inv_yaw_inertia <= 0.0f) return 0.0f;
+    // Bound the yaw damper by the weaker axle's lateral capacity after
+    // drive and braking. Sliding rubber still transmits force. Its lower
+    // coefficient is already included in the patch limit.
+    float room[2]{};
+    for (int i = 0; i < 4; ++i) {
+        const auto& w = wheels[i];
+        const float lateral = std::sqrt(std::max(0.0f, w.limit * w.limit - w.fx * w.fx));
+        room[i / 2] += lateral * std::abs(w.projection);
+    }
+    const float cap = std::min(room[0], room[1]) * wheelbase * inv_yaw_inertia;
+    return std::clamp(request, -cap, cap);
 }
 
 float kind_stability(const char* leaf) {

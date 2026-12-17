@@ -15,8 +15,8 @@
 //   CLEARED      by the player's death, or an ARREST: an officer within kArrestR of a player on foot who keeps still
 //                (slower than kArrestStill) for kArrestS seconds (Arrest below). The fine is kFinePerStar a star.
 //   UNITS        how many police cars hunt: one a star (units_for).
-//   WHO SHOOTS   officers from kOfficerFireStars, soldiers from kSoldierFireStars (soldiers: any star - shots fired
-//                near them is one).
+//   WHO SHOOTS   Officers from kOfficerFireStars, soldiers from kSoldierFireStars.
+//                The police alone handle a single star earned entirely by driving offences.
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
@@ -39,14 +39,28 @@ enum class Crime : uint8_t {
     Kill = 2,           // somebody shot or killed
     KillArmed = 3,      // a police officer or a soldier killed
     ShotAtArmed = 4,    // a shot at or near the police or a soldier (its line passing them or a police car), or fired where one sees it
+    RedLight, Speeding, AutoTheft, PatrolHit, OfficerHit,
     kCount
 };
 inline const char* crime_name(Crime c) {
     switch (c) { case Crime::ShotsFired: return "shots fired"; case Crime::Hurt: return "somebody hurt"; case Crime::Kill: return "a kill";
                  case Crime::KillArmed: return "an officer or soldier killed";
-                 case Crime::ShotAtArmed: return "shots at the police or soldiers"; default: return "?"; }
+                 case Crime::ShotAtArmed: return "shots at the police or soldiers";
+                 case Crime::RedLight: return "Running a red light";
+                 case Crime::Speeding: return "Reckless speed at a junction";
+                 case Crime::AutoTheft: return "Vehicle theft";
+                 case Crime::PatrolHit: return "Ramming a police car";
+                 case Crime::OfficerHit: return "Striking an officer";
+                 default: return "?"; }
+}
+inline bool needs_witness(Crime c) {
+    return c == Crime::RedLight || c == Crime::Speeding || c == Crime::AutoTheft;
+}
+inline bool driving_offence(Crime c) {
+    return needs_witness(c) || c == Crime::PatrolHit || c == Crime::OfficerHit;
 }
 inline int floor_of(Crime c) {
+    if (driving_offence(c)) return 1;
     switch (c) { case Crime::ShotsFired: return 1; case Crime::Hurt: return 2; case Crime::Kill: return 3; case Crime::KillArmed: return 4; case Crime::ShotAtArmed: return 2; default: return 0; }
 }
 // Dispatch distances in metres. A patrol moving away on the ring may have
@@ -80,9 +94,12 @@ struct State {
     int   stars = 0;
     float unseen = 0.0f;       // seconds since the police (or a soldier) last saw the player
     float decay = 0.0f;        // seconds unseen toward the next star lost
+    bool traffic_only = false;
+    bool police_only() const { return stars == 1 && traffic_only; }
     // A crime. Returns true when the level went up.
     bool crime(Crime c) {
         const int was = stars;
+        traffic_only = driving_offence(c) && (was == 0 || traffic_only);
         const bool kill = c == Crime::Kill || c == Crime::KillArmed;
         stars = std::max(stars, floor_of(c));
         if (kill && was >= 3) stars = std::max(stars, was + 1);
@@ -96,7 +113,7 @@ struct State {
         if (seen) { unseen = decay = 0.0f; return; }
         unseen += dt; decay += dt;
         while (decay >= kDecayS && stars > 0) { decay -= kDecayS; --stars; }
-        if (stars == 0) unseen = decay = 0.0f;
+        if (stars == 0) clear();
     }
     // A shot of the player's. heard: somebody near enough to hear it; at_armed: it went at or near the police or a soldier, or
     // one of them saw it fired (ShotAtArmed: two stars at once - the officers fire back). Only heard: one star, and with a
@@ -104,7 +121,6 @@ struct State {
     bool shot(bool heard, bool at_armed) {
         if (at_armed) return crime(Crime::ShotAtArmed);
         if (!heard) return false;
-        if (stars >= 1) { unseen = 0.0f; decay = 0.0f; return false; }
         return crime(Crime::ShotsFired);
     }
     bool searching() const { return stars > 0 && unseen >= kSearchAfter; }

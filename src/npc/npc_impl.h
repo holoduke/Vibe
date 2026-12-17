@@ -153,7 +153,11 @@ struct Agent {
     int car_seat = 0;                    // which seat of it: 0 the driver's, 1 beside, 2 behind
     float timer = 0.0f;
     float injury_limit = 0.f;
-    float foot_speed(float speed) const { return injury_limit > 0.f ? std::min(speed, injury_limit) : speed; }
+    bool convalescent=false;
+    float foot_speed(float speed) const {
+        if (convalescent) speed=std::min(speed,1.08f);
+        return injury_limit > 0.f ? std::min(speed, injury_limit) : speed;
+    }
     float walk_v = 0.0f;                 // how fast it walks now
     glm::vec2 hk_goal{0.0f};             // a hiker: where it is walking to (x, z)
     float hk_wait = 0.0f;                // ... standing still for this long (a rest, a look round)
@@ -164,6 +168,8 @@ struct Agent {
     // the bus itself (a car): the stop it drives to, the one it stands at (-1), how long yet, who sits where
     bool bus = false; int bus_next = 0, bus_at = -1, bus_last = -1; float bus_wait = 0.0f, bus_dwell = 0.0f, bus_held = 0.0f, bus_push = 0.0f; uint32_t bus_seats = 0u;
     float stall_t = 0.0f, stall_d = 1e9f;        // how long it has not come nearer its target, and the nearest it was
+    bool fallen = false;
+    game::TrafficStep traffic_step{};
     float aside = 0.0f; glm::vec2 aside_dir{0.0f}; float aside_go = 0.0f;   // STEPPING ASIDE for a car that waits for him (step_aside): seconds yet, which way, metres still to go
     bool talk_hold = false; glm::vec3 talk_to{0.0f};   // TALKING to a player (World::hold, 2026-12-07): stands, turned to talk_to; its day waits
     // IN A FIGHT (World::fight, 2026-12-10): goes to fight_to at fight_v, crouched or not, facing fight_face; let go he walks back
@@ -361,6 +367,8 @@ struct World::Impl {
     std::vector<Shown> shown;
     // WHERE A CAR IS SHOWN (npc/car_show.h, 2026-12-13): carried on from its last step, corrections eased - every level, no lag.
     std::vector<car_show::State> car_shown;
+    struct Recovery { int id, step; unsigned look; game::RecoveryCue cue; };
+    std::vector<Recovery> recoveries;
     int shown_step = -1;                      // (the world's step the views were last made for: a snapshot between two steps moves nothing on)
     int n_show_cut = 0, n_show_held = 0, n_show_real = 0;      // (cars begun anew where they are; held a step / put at their own place: the shown outline met another vehicle)
     Rng zrng;                                // the added sites' own chances (the first site's life does not change with them)
@@ -583,6 +591,7 @@ struct World::Impl {
         int slot=-1;
     } companion;
     glm::vec3 local_feet{0};
+    uint32_t local_car=0;
     bool local_seated=false, local_driving=false;
     float profile_check=0;
     std::string profile_text;
@@ -597,6 +606,9 @@ struct World::Impl {
     uint64_t event_cursor=0;
     bool reunion_pending=false;
     void town_begin(uint32_t seed, const std::string& shoreNav);
+    std::map<int,town::Stay> pending_stays;
+    int stays_until=-1;
+    bool recovered_save=false;
     void town_save(bool wait);
     void town_tick();
     void town_bind(Agent& a);

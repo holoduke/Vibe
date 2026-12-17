@@ -58,6 +58,19 @@ Seen run(npc::Quarry& q, glm::vec3 hole, float seconds, bool stop_at_turn) {
 }
 }  // namespace
 
+TEST_CASE("live world restores a tipper mid-route including its load", "[live][quarry]") {
+    npc::Quarry a,b;
+    npc::VehicleSpace spaceA,spaceB;
+    hole_site(a,spaceA);
+    hole_site(b,spaceB);
+    for (int i=0;i<220;++i) a.update(.1f);
+    const auto saved=a.moving();
+    REQUIRE(b.restore_moving(saved));
+    CHECK(b.moving()==saved);
+    for (int i=0;i<40;++i) b.update(.1f);
+    CHECK(b.moving()!=saved);
+}
+
 TEST_CASE("A blocked tipper clears the road after five minutes even with a player watching", "[quarry][tow]") {
     npc::VehicleSpace space;
     npc::Quarry q;

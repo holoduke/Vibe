@@ -147,11 +147,11 @@ TEST_CASE("the brush tyre: the slips follow over the relaxation length and end a
     for (int i = 0; i < 1440; ++i) o = tyre::step(p, kRoadS, st, in);
     CHECK(std::abs(st.kappa - 1.0f / 21.0f) < 1e-4f);
     CHECK(std::abs(o.fx - lon(p, 1.0f / 21.0f).fx) < 0.02f * o.fx);
-    // a step that rolls further than the length: there at once, and stable
+    // A long step rolls through four relaxation lengths.
     st = tyre::State{};
     in.v_roll = 20.0f; in.v_lat = 1.0f; in.dt = 0.02f;
     tyre::step(p, kRoadS, st, in);
-    CHECK(std::abs(st.tan_a - 0.05f) < 1e-5f);
+    CHECK(std::abs(st.tan_a - 0.05f * (1.f - std::exp(-4.f))) < 1e-5f);
 }
 
 TEST_CASE("the brush tyre: nothing but numbers at a standstill, and a held car comes to rest", "[tyre]") {
@@ -197,6 +197,71 @@ TEST_CASE("the brush tyre: nothing but numbers at a standstill, and a held car c
     }
     CHECK(std::abs(vx) < 0.01f);
     CHECK(back > -0.25f);                                         // (it does not bounce back off the stop)
+}
+
+TEST_CASE("Grip builds by distance even when the crash solver changes step size", "[tyre][relaxation]") {
+    tyre::Params p;
+    p.relax_lat = .16f;
+    tyre::In in;
+    in.load = p.load_ref;
+    for (float speed : {-50.f, 50.f}) {
+        in.v_roll = speed;
+        in.v_lon = speed - .3f;
+        in.v_lat = .45f;
+        for (int steps : {1, 2, 8, 32}) {
+            tyre::State st;
+            in.dt = .002f / steps;
+            for (int i = 0; i < steps; ++i) tyre::step(p, kRoadS, st, in);
+            CAPTURE(speed, steps);
+            CHECK(std::abs(st.kappa - .006f * (1.f - std::exp(-1.f))) < 1.e-7f);
+            CHECK(std::abs(st.tan_a - .009f * (1.f - std::exp(-.625f))) < 1.e-7f);
+        }
+    }
+}
+
+TEST_CASE("Wheel lean deflects a rolling tyre without creating slip at rest", "[tyre][camber]") {
+    tyre::Params p;
+    tyre::In in;
+    in.load = p.load_ref;
+    in.dt = 1.f / 1440.f;
+    for (float speed : {0.f, 20.f, -20.f}) {
+        in.v_roll = in.v_lon = speed;
+        tyre::State st;
+        in.lean = .1f;
+        const auto right = tyre::step(p,kRoadS,st,in);
+        in.lean = -.1f;
+        const auto left = tyre::step(p,kRoadS,st,in);
+        CHECK(std::abs(left.fy + right.fy) < 1.e-3f);
+        if (speed == 0.f) CHECK(right.fy == 0.f);
+        else CHECK(right.fy < -.04f * in.load);
+        CHECK(st.tan_a == 0.f);
+        CHECK(right.slide_speed == 0.f);
+    }
+    in.v_roll = 12.f;
+    for (int i = 0; i < tyre::kGroundCount; ++i) {
+        tyre::State st;
+        const auto force = tyre::step(p,tyre::surface_of(i),st,in);
+        CHECK(std::hypot(force.fx, force.fy) <= force.grip + .01f);
+        CHECK(force.grip <= p.mu * in.load + .01f);
+    }
+}
+
+TEST_CASE("Yaw correction needs opposed grip at both axles", "[tyre][stability]") {
+    tyre::WheelGrip wheels[4]{};
+    const auto yaw = [&](float ask) { return tyre::limit_yaw(ask, wheels, 2.5f, .0004f); };
+    wheels[0] = wheels[1] = {0, 3000, 1};
+    CHECK(yaw(4.f) == 0.f);
+    wheels[2] = {0, 25, 1};
+    CHECK(std::abs(yaw(-4.f) + .025f) < 1.e-5f);
+    wheels[2] = {3000, 3000, 1};
+    CHECK(yaw(-4.f) == 0.f);
+    wheels[2] = {-2400, 3000, 1};
+    CHECK(std::abs(yaw(4.f) - 1.8f) < 1.e-5f);
+    CHECK(std::abs(yaw(-4.f) + 1.8f) < 1.e-5f);
+    wheels[2] = {0, 3000, .5f};
+    CHECK(std::abs(yaw(4.f) - 1.5f) < 1.e-5f);
+    wheels[3] = {0, 3000, 1};
+    CHECK(yaw(4.f) == 4.f);
 }
 
 TEST_CASE("the brush tyre: loose ground bites softer and lets go more, the peak not far lower", "[tyre]") {
@@ -253,6 +318,8 @@ TEST_CASE("the stability helper: nothing inside the dead band, only against a tu
     CHECK(std::abs(tyre::stability_yaw(s, 1.4f, 0.0f, 0.5f, 20.0f, 0.0f, 4)) > 1.3f * std::abs(a));      // (off the throttle: more)
     CHECK(std::abs(tyre::stability_yaw(s, 1.4f, 0.0f, 0.5f, 20.0f, 1.0f, 2)) == 0.5f * std::abs(a));     // (by the wheels on the ground)
     CHECK(tyre::stability_yaw(s, 1.4f, 0.0f, 0.5f, 20.0f, 1.0f, 0) == 0.0f);
+    CHECK(tyre::stability_yaw(s, 1.4f, 0.0f, 0.5f, 20.0f, 1.0f, 2.5f) == .625f * a);
+    CHECK(tyre::stability_yaw(s, -3.f, 0.f, 0.f, 20.f, 1.f, 4) == 0.f);
     CHECK(tyre::stability_yaw(s, 1.4f, 0.0f, 0.5f, 3.0f, 1.0f, 4) == 0.0f);           // (at a crawl: a doughnut is left alone)
     // the car turns LESS than steered (the nose runs wide; or it is only now turning in): never a turn added
     CHECK(tyre::stability_yaw(s, 0.0f, -3.0f, -0.3f, 20.0f, 1.0f, 4) == 0.0f);
@@ -519,6 +586,45 @@ void slope_hold(int kind, int tyre_model, float deg, bool across, float& moved, 
     REQUIRE(car.finite());
 }
 }  // namespace
+
+TEST_CASE("Stability follows grip on the actual chassis and releases a lifted axle", "[tyre][stability]") {
+    const auto correction = [](float rear, bool airborne) {
+        Driver d;
+        d.init(0, 1);
+        const float grip[4]{1,1,rear,rear}, drag[4]{};
+        d.car.set_surface(grip, drag);
+        if (airborne) { d.car.wheel_off(2); d.car.wheel_off(3); }
+        d.car.start_motion({0,0,-22.f}, 1.8f);
+        d.drive(0,0,0);
+        CHECK(d.car.finite());
+        CHECK(d.car.wheel(0).load + d.car.wheel(1).load > 0);
+        return d.car.stability_now();
+    };
+    const float dry = correction(1.f,false), slick = correction(.2f,false);
+    const float lifted = correction(1.f,true);
+    CAPTURE(dry, slick, lifted);
+    CHECK(dry < -1.f);
+    CHECK(slick < 0.f);
+    CHECK(std::abs(slick) < .5f * std::abs(dry));
+    CHECK(lifted == 0.f);
+}
+
+TEST_CASE("Bent front wheels pull the moving chassis toward their lean", "[tyre][camber]") {
+    for (float side : {-1.f, 1.f}) {
+        Driver d;
+        d.init(0, 1);
+        d.car.start_motion({0,0,-20.f},0);
+        const float grip[4]{1,1,1,1}, drag[4]{};
+        PhysicsWorld::WheelFit fit[4]{};
+        fit[0].camber = fit[1].camber = side * .14f;
+        d.car.set_surface(grip,drag,fit);
+        for (int i = 0; i < 60; ++i) d.drive(.1f, 0, 0);
+        CAPTURE(side, d.heading(), d.yaw_rate());
+        CHECK(d.car.finite());
+        CHECK(side * d.heading() > .003f);
+        CHECK(side * d.heading() < .10f);
+    }
+}
 
 TEST_CASE("the brush tyre under the cage car: it stands, sleeps, drives, turns the way it is steered and stops", "[tyre][cage_car]") {
     Driver D; D.init(0, 1);

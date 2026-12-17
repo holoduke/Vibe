@@ -433,6 +433,24 @@ TEST_CASE("a second call at a full curb waits for the first ambulance to leave",
     CHECK(completed==2);
 }
 
+TEST_CASE("live world resumes an ambulance on the same call", "[live][medic]") {
+    npc::Medic a,b;
+    for (auto* m:{&a,&b}) {
+        REQUIRE(m->set_site(site()));
+        m->set_roads(roads());
+        m->set_ground([](float,float){return 0.f;});
+        m->populate();
+    }
+    const auto id=a.report({800,0,14},npc::Medic::CaseKind::Dead);
+    for (int i=0;i<180;++i) a.update(.1f);
+    const auto saved=a.moving();
+    REQUIRE(b.restore_moving(saved));
+    CHECK(b.moving()==saved);
+    REQUIRE(b.open_case(id));
+    for (int i=0;i<4500 && b.open_case(id);++i) b.update(.1f);
+    CHECK_FALSE(b.open_case(id));
+}
+
 TEST_CASE("an ambulance fetches a body and is ready again", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));

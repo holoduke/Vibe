@@ -4,7 +4,6 @@
 // Split out of vk_engine.cpp because UI is independent of render-state plumbing
 // and grew large enough to crowd the main engine file.
 
-#include "game/showcase.h"
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
@@ -150,41 +149,6 @@ bool VulkanEngine::settings_window_ui(const float rect[4], float font_scale) {
     }
 
     // ----- Controls tab: view, mouse, controller, keys and buttons -----------
-    static int reveal_demo = [] {
-        const auto* test = std::getenv("VIBE_TEST_MENU");
-        return test && std::string_view(test) == "settings:demo" ? 3 : 0;
-    }();
-    // Integration captures exercise the same launch path as a click, once per menu process.
-    static auto capture_film = [] {
-        const char* key = std::getenv("VIBE_TEST_DEMO");
-        return key && !showcase::active ? showcase::find(key) : showcase::Off;
-    }();
-    if (ImGui::BeginTabItem("Demo mode", nullptr, reveal_demo > 0 ? ImGuiTabItemFlags_SetSelected : 0)) {
-        ImGui::SeparatorText("CINEMA   /   LIVE IN ENGINE");
-        ImGui::TextWrapped("Choose a film to open a separate offline game. Press Esc to return here. Your progress stays in this window.");
-        ImGui::Spacing();
-        if (showcase::launch_failed) ImGui::TextWrapped("The demo could not start or stopped unexpectedly. See vibe-demo.log.");
-        const bool finishing = showcase::child_running();
-        if (finishing) ImGui::TextWrapped("Finishing the previous film. You can resume your game while shaders are saved.");
-        ImGui::BeginDisabled(finishing);
-        int number = 0;
-        for (auto& film : showcase::menu) {
-            ImGui::PushID(++number);
-            ImGui::Separator();
-            ImGui::TextColored(ImVec4(.90f,.72f,.41f,1), "%02d", number);
-            ImGui::SameLine();
-            if (ImGui::Button(film.name, ImVec2(-1, ImGui::GetFrameHeight()*1.16f)) || capture_film == film.id) {
-                capture_film = showcase::Off;
-                showcase::launch_failed = !showcase::play(film);
-            }
-            ImGui::TextDisabled("%s", film.detail);
-            ImGui::PopID();
-        }
-        ImGui::EndDisabled();
-        ImGui::EndTabItem();
-    }
-    if (reveal_demo > 0) --reveal_demo;
-
     // Test hook: VIBE_TEST_MENU=controls opens the pause menu on this tab (captures).
     static int test_controls_tab = [] { const char* e = std::getenv("VIBE_TEST_MENU"); return (e && e[0] == 'c') ? 3 : 0; }();
     const ImGuiTabItemFlags controls_flags = test_controls_tab > 0 ? ImGuiTabItemFlags_SetSelected : 0;

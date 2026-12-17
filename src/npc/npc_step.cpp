@@ -3,6 +3,7 @@
 #include "npc/npc_impl.h"
 #include "npc/tow_rule.h"
 #include "npc/truck_recovery.h"
+#include "npc/pedestrian_contact.h"
 
 namespace vibe::npc { int g_crash_pieces = 0, g_crash_stops = 0; void crash_slide_counts(int& pieces, int& stops) { pieces = g_crash_pieces; stops = g_crash_stops; } }
 
@@ -31,7 +32,7 @@ void World::Impl::car_need(const Agent& c, Lod& floor, Lod& ceil) const {
 
 void World::Impl::person_need(const Agent& a, Lod& floor, Lod& ceil, glm::vec3& at) const {
     if (a.asleep || a.gone > 0.0f) { ceil = Lod::Far; return; }
-    if (a.mood != Mood::Calm || a.fear > 0.0f || a.taken || a.aside > 0.0f || a.role == Officer) { floor = Lod::Full; return; }
+    if (a.mood != Mood::Calm || a.fear > 0.0f || a.taken || a.traffic_step.active() || a.aside > 0.0f || a.role == Officer) { floor = Lod::Full; return; }
     if (a.hidden) {                                                                       // (in a car: where the car is)
         if (a.car >= 0 && size_t(a.car) < agents.size()) at = agents[size_t(a.car)].pos;
         if (a.role == Commuter) floor = Lod::Medium;
@@ -507,7 +508,10 @@ void World::Impl::step_commute() {
     commute->step(kStep, c_others, walkers, hours);
     for (int left=commute->take_deliveries();left>0 && !zone_shoppers.empty();--left) {
         const auto dest=std::min_element(zone_shoppers.begin(),zone_shoppers.end(),[&](auto& a,auto& b){
-            return population.shops[a.first].stock<population.shops[b.first].stock;
+            auto priority=[&](int z) {
+                return population.shops[z].stock-(population.continuity.delayed(z,population.minute) ? 12 : 0);
+            };
+            return priority(a.first)<priority(b.first);
         });
         population.supply(dest->first,clock);
     }
@@ -644,13 +648,16 @@ void World::Impl::snapshot(std::vector<View>& out) {
         View& v = out[i];
         v.id = uint16_t(i); v.kind = a.kind; v.pose = a.pose; v.look = a.look; v.hidden = a.hidden;
         v.pos = a.pos; v.yaw = a.yaw; v.speed = a.speed;
-        v.car = (a.kind == Kind::Person && a.car >= 0) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
+        v.car = (a.kind == Kind::Person && a.car >= 0 && !a.fallen) ? uint16_t(a.car) : kNoCar; v.seat = uint8_t(a.car_seat);
         v.act = Act(a.act); v.act_t = a.act_t; v.aim = a.aim; v.style = a.style;
         v.item = uint8_t((a.item & 15) | (a.placed << 4));
         v.civic=a.civic;
+        v.traffic=a.traffic_step.pose();
+        v.recovery={};
         v.pedestrian = a.crowd && !a.hidden && a.mood==Mood::Calm && clock-a.mind.updated<.35f
             ? a.mind.cue : social::Cue{};
         v.mood = a.kind == Kind::Person ? mood_byte(a.mood, a.manner) : 0;
+        if (a.kind==Kind::Person && a.convalescent) v.mood|=0x40;
         if (a.kind == Kind::Car) v.style = uint8_t((a.cls == Police ? kCarPolice : 0) | (a.siren ? kCarSiren : 0) | (a.ov ? kCarOvertaking : 0) | (a.bus ? kCarBus : 0) | (a.bus && a.bus_wait > 0.0f ? kCarBusDoors : 0) | (a.lights ? kCarLights : 0));
     }
     // (the commuters: from number kMaxAgents on, the numbers between unused - hidden)
@@ -659,8 +666,23 @@ void World::Impl::snapshot(std::vector<View>& out) {
         for (size_t i = out.size(); i < size_t(kMaxAgents); ++i) { none.id = uint16_t(i); out.push_back(none); }
         out.resize(size_t(kMaxAgents));
         commute->views(out, kMaxAgents);
+        if (!population.continuity.people.empty())
+            for (size_t i=kMaxAgents+1;i<out.size();i+=2)
+                if (population.limping(kMaxAgents+int((i-kMaxAgents)/2))) out[i].mood|=0x40;
     }
     // (what is shown of each: a car carried on from its last step - show_car; somebody on foot over his own interval)
+    // Only walkers who actually fell need a clock. A second knockdown,
+    // removal or slot change invalidates the first recovery immediately.
+    std::erase_if(recoveries,[&](const Recovery& r) {
+        if (size_t(r.id)>=out.size()) return true;
+        auto& v=out[r.id];
+        if (v.hidden || v.kind!=Kind::Person || v.look!=r.look) return true;
+        auto cue=r.cue;
+        cue.elapsed=float(steps-r.step)*kStep;
+        if (!cue.active()) return true;
+        v.recovery=cue;
+        return false;
+    });
     static const bool car_show_old = std::getenv("VIBE_CAR_SHOW_OLD") != nullptr;      // VIBE_CAR_SHOW_OLD=1: cars shown as before 2026-12-13 (behind the car, over its interval, cut at the coarse levels) - to compare
     const bool tick = steps != shown_step;
     shown_step = steps;
@@ -700,6 +722,12 @@ void World::Impl::step() {
             const VBox* v = space->get(vk);
             if (!v || o.kind != Kind::Person || o.hidden || o.aside > 0.0f || o.pose == Pose::Sit || o.act != 0) continue;
             const float lat = glm::dot(glm::vec2(o.pos.x, o.pos.z) - v->c, v->right());
+            if (o.traffic_step.active()) continue;
+            const float speed=glm::length(v->vel);
+            if (speed>.6f) {
+                o.traffic_step=hit::avoidance(vs_index(pk),v->vel/speed,v->right(),lat,v->hw,speed,false);
+                continue;
+            }
             o.aside_dir = lat >= 0.0f ? v->right() : -v->right();
             o.aside_go = std::max(0.0f, v->hw + 0.7f - std::abs(lat));
             o.aside = 5.0f;

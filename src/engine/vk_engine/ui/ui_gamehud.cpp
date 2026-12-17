@@ -76,6 +76,7 @@ void VulkanEngine::draw_game_hud() {
     ImFont* fb = font_hud_big_ ? font_hud_big_ : ImGui::GetFont();
     const float now = static_cast<float>(glfwGetTime());
     GameHudMemo& m = memo();
+    ar_vehicle_ = {};
 
     const ImU32 kDim    = IM_COL32(190, 196, 205, 220);
     auto size_of = [&](ImFont* f, float px, const char* t) { return f->CalcTextSizeA(px, 1e9f, 0.0f, t); };
@@ -135,11 +136,25 @@ void VulkanEngine::draw_game_hud() {
                 if (v.hidden || v.under_sheet) continue;
                 if (v.kind==npc::Kind::Person)
                     scan.consider(v.pos+glm::vec3(0,v.pose==npc::Pose::Sit ? .63f : 1.15f,0),-1,int(i),v.speed);
-                else if (v.kind==npc::Kind::Car)
-                    scan.consider(v.pos+glm::vec3(0,.84f,0),(v.style & npc::kCarBus) ? int(npc::kBus) : (v.style & npc::kCarPolice) ? npc::kPoliceCar : npc::car_show_kind(v.look),
-                                  -1,v.speed,(v.style & npc::kCarPolice)!=0,-1,int(v.id));
+                else if (v.kind==npc::Kind::Car) {
+                    const bool patrol = (v.style & npc::kCarPolice)!=0;
+                    const bool bus = (v.style & npc::kCarBus)!=0;
+                    const int model = bus ? int(npc::kBus) : patrol ? npc::kPoliceCar : npc::car_show_kind(v.look);
+                    auto point = v.pos + glm::vec3(0,.84f,0);
+                    // At the door of a long vehicle the centre can be off screen.
+                    if (glm::distance(eye,v.pos)<12.f) {
+                        const auto& size = npc::kCarKind[bus ? int(npc::kBus) : npc::car_kind(v.look)];
+                        const float sn=std::sin(v.yaw), cs=std::cos(v.yaw);
+                        const glm::mat4 body({cs,0,sn,0},{0,1,0,0},{-sn,0,cs,0},{v.pos,1});
+                        const bool low = model==npc::kRoadster || model==npc::kSportsCar;
+                        point=scan.car_point(body,{0,low ? .66f : .84f,0},
+                                             {size.half_w*.78f,low ? .31f : .63f,size.half_l*.78f});
+                    }
+                    scan.consider(point,model,-1,v.speed,patrol,-1,int(i));
+                }
             }
-            for (const auto* c:jeep_all_) {
+            for (size_t slot=0;slot<jeep_all_.size();++slot) {
+                const auto* c=jeep_all_[slot];
                 if (!c || !c->posed || (c==jeep_ && jeep_driving())) continue;
                 const glm::vec3 centre(c->st.body[3]);
                 if (glm::distance(centre,eye)>58.f) continue;
@@ -150,7 +165,7 @@ void VulkanEngine::draw_game_hud() {
                 const bool low=model==npc::kRoadster || model==npc::kSportsCar;
                 const auto point=scan.car_point(c->st.body,{0,c->wheel_pos[0].y+(low ? .38f : .65f),(z0+z1)*.5f},
                                                 {hx*.8f,low ? .31f : .68f,(z1-z0)*.39f});
-                scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar,-1,c->net_mine ? -2 : c->net_owner ? -3 : -1);
+                scan.consider(point,model,-1,glm::length(c->st.velocity),model==npc::kPoliceCar,-1,c->net_mine ? -2 : c->net_owner ? -3 : -1,int(slot));
             }
             ar_parked(scan);
             for (size_t i=0;i<std::size(arhud::sites);++i)
@@ -171,9 +186,20 @@ void VulkanEngine::draw_game_hud() {
                     data={"PLACE",site.name,site.category,site.detail,"Island directory"};
                 } else {
                     data=arhud::vehicle(t);
+                    const auto access = t.fleet >= 0 ? fleet_access(t.fleet) :
+                                        t.vehicle_id >= 0 ? npc_access(t.vehicle_id) :
+                                        car_access::Target{car_access::Mode::Locked,-1,-1,0,t.distance};
+                    const bool on_foot = hud_mode()==HudMode::OnFoot && !terrain_edit_mode_ &&
+                                         !io.WantTextInput && !ImGui::IsAnyItemActive();
+                    if (on_foot) {
+                        ar_vehicle_ = access;
+                        ar_vehicle_frame_ = frame_number_;
+                    }
+                    arhud::show_access(data,access,on_foot,bind_label(Action::Use),
+                                       ar_hold_.pending.same(access) ? ar_hold_.progress() : 0.f);
                     if (t.vehicle_id>=0 && !t.patrol && t.model!=npc::kBus) {
                         for (const auto& rider:npc_views_) {
-                            if (rider.kind!=npc::Kind::Person || !rider.hidden || rider.car!=t.vehicle_id || rider.seat!=0) continue;
+                            if (rider.kind!=npc::Kind::Person || !rider.hidden || rider.car!=npc_views_[size_t(t.vehicle_id)].id || rider.seat!=0) continue;
                             data.third="Driver   "+arhud::resident(rider).title;
                             break;
                         }

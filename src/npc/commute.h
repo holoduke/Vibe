@@ -49,6 +49,11 @@ public:
     bool build(const CommuteSetup& setup, const Road& road, float lane);
     bool ready() const;
     void populate(uint32_t seed, int count);
+    void checkpoint(town::Continuity& state) const;
+    std::string moving() const;
+    bool restore_moving(const std::string& data);
+    void resume(const town::Population& residents);
+    void update_health(const town::Population& residents);
     int  count() const;
 
     // What is not the commuters' (the world's cars, the players' cars): where it is, how it moves.
@@ -99,6 +104,9 @@ public:
 
     // Shot: k is a view number from base (even: a car - its driver; odd: the person).
     bool kill(int k);
+    bool fall(int k, unsigned look);
+    bool get_up(int k, unsigned look, glm::vec3 feet, float yaw, float duration);
+    bool avoid_car(int k, const game::TrafficStep& move);
     void injury_pace(int k, float speed);
     // STRUCK (round 6; World::push_car for a commuter's car): a blow from the crash solver - `dv` the speed it gives
     // the car (m/s, world), `spin` rad/s. A car on the road slides and turns with it (never into anything: the

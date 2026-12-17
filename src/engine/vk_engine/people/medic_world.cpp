@@ -110,6 +110,11 @@ bool VulkanEngine::medic_hospital_line(const char* line, glm::vec3 base) {
 
 // A body fell (ragdoll.cpp corpse_spawn, the slot already filled): a case for the ambulances. The
 // slot's earlier body (it was the oldest, taken for the new one) is no longer there to fetch.
+void VulkanEngine::cancel_aid(Corpse& c) {
+    if (c.medic_case && medic_ && medic_->sim && !medic_->sim->replica()) medic_->sim->cancel(c.medic_case);
+    c.medic_case=0;
+}
+
 void VulkanEngine::medic_corpse_fell(Corpse& c, glm::vec3 hit_pos, const MpAvatar* from) {
     if (!medic_ || !medic_->sim) return;
     npc::Medic& M = *medic_->sim;
@@ -309,6 +314,7 @@ void VulkanEngine::medic_tick(float dt, float fast) {
             if (M.replica() && dd < best) { best = dd; hit = &c; }
         }
         if (hit && physics_) {                    // (the dead or the wounded: on the stretcher now)
+            finish_fall(*hit);
             physics_->remove_ragdoll(hit->rag);
             hit->rag = 0; hit->av.drawn = false; hit->medic_case = 0;
         }

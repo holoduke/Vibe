@@ -51,8 +51,8 @@ static_assert(driveShots >= 50);
 inline bool frame_cues() {
     return active == Impact || active == Flight || active == Action;
 }
-inline float duration() {
-    switch (active) {
+inline float duration(Reel film = active) {
+    switch (film) {
     case Drive: return shotSeconds * driveShots;
     case Flight: return 54;
     case Launch: return 29;

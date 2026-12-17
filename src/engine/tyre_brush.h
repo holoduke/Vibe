@@ -74,6 +74,7 @@ struct In {
     // The inverse of the mass the patch moves along / across (1/kg; 0: unknown). The standstill damping
     // is held under what would stop the patch within about two steps, whatever the step.
     float inv_mass_lon = 0.0f, inv_mass_lat = 0.0f;
+    float lean = 0.0f;           // sine of wheel lean relative to the road, positive toward -fy
 };
 
 struct Out {
@@ -82,6 +83,7 @@ struct Out {
     float hold = 1.0f;            // share of the patch (by bristles) that still holds, 0..1
     float slide_speed = 0.0f;     // m/s the patch slides at
     float patch = 0.0f;           // m, the patch's length
+    float grip = 0.0f;           // N available over the patch, including sliding bristles
     float f_roll = 0.0f;          // N, rolling resistance (opposes v_lon; its sign is in it)
 };
 
@@ -102,7 +104,7 @@ float peak_share(const Params& p);
 // where its wheels point has both at nothing, so the difference is how much faster the car turns than it
 // is steered (x the wheelbase): a tail stepping out, a spin beginning, a car still turning after the wheel
 // was let go. Inside the dead band nothing; past it a linear and a square term, capped; stronger off the
-// throttle; by the wheels on the ground; nothing at a crawl. It only ever takes turning AWAY: a car that
+// throttle; by the wheels on the ground (fractional as they unload); nothing at a crawl. It only ever takes turning AWAY: a car that
 // turns less than steered (the nose running wide) is left to its tyres - helped round, it was turned
 // until the tail let go too (measured: lifting off in a bend at 90 km/h, 20 degrees of slide against 5).
 // `yaw_rate`: about +y. Returns the angular acceleration for the car about its up axis (rad/s2), a
@@ -116,7 +118,11 @@ struct Stability {
     float off_throttle = 1.5f;    // times this with the pedal up
     float fade_lo = 4.0f, fade_hi = 10.0f;      // m/s: nothing under fade_lo, all of it over fade_hi (a doughnut, parking: left alone)
 };
-float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, int wheels_down);
+float stability_yaw(const Stability& s, float v_rear, float v_front, float yaw_rate, float speed, float throttle, float wheels_down);
+// Wheel forces in N. Project the lateral capacity onto the car's left axis.
+struct WheelGrip { float fx, limit, projection; };
+float limit_yaw(float request, const WheelGrip (&wheels)[4], float wheelbase, float inv_yaw_inertia);
+
 // How much of the helper a kind of car gets (the folder's name: "muscle", "jeep" ...; unknown: 1).
 float kind_stability(const char* leaf);
 

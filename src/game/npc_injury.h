@@ -16,7 +16,43 @@ struct NpcInjury {
     float last_x = 0.f, last_z = 0.f;
     bool tracking = false;
 
-    bool matches(unsigned who) const { return hits && identity == who; }
+    uint16_t recovery_serial = 0;
+    LandingPose landing{};
+    bool active() const { return hits || gait.rise.duration>0.f; }
+    bool matches(unsigned who) const { return active() && identity == who; }
+
+    void stand(unsigned slot, unsigned look, const Fall& fall, Landing face, float side) {
+        *this = {};
+        follow(slot,look,fall.cue(face,side,1));
+    }
+
+    // Late observers can enter partway through either phase. The elapsed
+    // time is based on the replica's render clock, including packet delay.
+    void follow(unsigned slot, unsigned look, const RecoveryCue& cue) {
+        if (!cue.active()) return;
+        if (person(slot,look) && recovery_serial==cue.serial) {
+            const float ahead=cue.elapsed-(gait.rise.duration+gait.rise.limp-quiet);
+            if (ahead>.11f) tick(ahead);
+            return;
+        }
+        *this = {};
+        recovery_serial=cue.serial;
+        gait.rise = cue.motion();
+        if (!gait.rise.active()) return;
+        identity = ((slot+1u)<<8) | look;
+        quiet = gait.rise.duration + gait.rise.limp;
+        gait.weight = gait.low = 1.f;
+        gait.side = cue.right ? 1.f:-1.f;
+        gait.site = WoundSite::Leg;
+        gait.style = static_cast<unsigned char>((cue.seed>>24)&7);
+        gait.build = .93f+.14f*float((cue.seed>>12)&255)/255.f;
+        if (cue.elapsed>0) {
+            gait.rise.time=std::min(cue.elapsed,gait.rise.duration);
+            gait.low=gait.rise.low();
+            quiet-=cue.elapsed;
+            if (!gait.rise.active()) gait.weight=std::min(1.f,quiet/1.65f);
+        }
+    }
 
     bool person(unsigned slot, unsigned look) const { return matches(((slot+1u)<<8) | look); }
     float prone() const { return gait.low*gait.low*(3.f-2.f*gait.low); }
@@ -36,8 +72,16 @@ struct NpcInjury {
     }
 
     void tick(float dt) {
-        if (!hits) return;
+        if (!active()) return;
         if ((quiet -= dt) <= 0.f) { *this = {}; return; }
+        if (gait.rise.active()) {
+            gait.rise.time += dt;
+            gait.low = gait.rise.low();
+            if (gait.rise.progress()>.36f) landing = {};
+            if (gait.rise.active()) return;
+            dt=gait.rise.time-gait.rise.duration;
+            gait.rise.time=gait.rise.duration;
+        }
         // Rise onto the good leg before returning to the normal walk.
         const float target = quiet > 1.65f ? 1.f : 0.f;
         gait.weight += std::clamp(target-gait.weight, -dt/1.65f, dt/.32f);
@@ -47,7 +91,7 @@ struct NpcInjury {
     }
 
     bool fatal(unsigned who, bool uniformed, float height = 1.f, float lateral = 0.f, bodyhit::Site site = {}) {
-        if (identity != who) *this = {};
+        if (identity != who || gait.rise.duration>0.f) *this = {};
         if (site.zone == bodyhit::Zone::None) site = bodyhit::estimate(height,lateral);
         if (!hits) {
             // Stable across body-pool eviction, and shared by peers observing the same event.

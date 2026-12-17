@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render_plan.h"
+#include "engine/car_access.h"
 #include "game/npc_injury.h"
 namespace vibe::bodyhit { struct Shape; }
 
@@ -304,7 +305,16 @@ private:
     // Scheduling hint only. The restored player pose wins during RT priming.
     glm::vec3 startup_focus_{1610.13f,43.1f,521.11f};
     void preload_boot_settings();
-    void save_settings() const;
+    bool save_settings() const;
+    struct LiveWorld;
+    std::shared_ptr<LiveWorld> live_;
+    void live_read();
+    bool live_save() const;
+    void live_traffic();
+    void live_tick();
+    void live_fleet();
+    struct JeepState;
+    void live_release_car(const JeepState& car, int agent);
     // Persisted-settings registry (settings.cpp): calls f(key, member&)
     // for every saved key. Self = VulkanEngine or const VulkanEngine.
     template <class Self, class F> static void visit_settings(Self& s, F&& f);
@@ -1765,6 +1775,12 @@ private:
         float     wet = 0.0f;                          // how much of it is in the water (0..1; ragdoll.cpp corpse_water)
         glm::vec3 vel{0.0f};                           // the pelvis's velocity (its wake in the water solver)
         uint32_t  medic_case = 0;                      // the ambulances' case for this body (npc/medic.h; 0 none): kept while it is open (medic_world.cpp)
+        game::Fall fall{};
+        int source_agent = -1;
+        int fallen = -1;
+        unsigned fallen_look = 0;
+        game::RecoveryCue recovery_before{};
+        bool saw_hidden = false;
         uint32_t  car_pin = 0;                         // the car it died in, its pelvis held there (corpse_obstacles; 0: none)
         bool      pin_tried = false;
         // (2026-12-03, npc/hit_physics.h) what made it a body: 0 a shot (it falls: held to a fall's speeds the first
@@ -1778,7 +1794,10 @@ private:
     // What struck, when it was not a shot (car_hits.cpp; npc/hit_physics.h): kind 1 a car, 2 a blast; `vel` what it gives
     // the body's middle; `edge` the car's front edge above the road; `fate` 0 dead, 1 hurt, -1 by where a shot struck;
     // `walk` the speed it had on its feet (a shot body's limit along the ground).
-    struct CorpseBlow { int kind = 0; glm::vec3 vel{0.0f}; float edge = 0.8f; int fate = -1; float walk = 0.0f; };
+    void finish_fall(Corpse& c);
+    bool corpse_get_up(Corpse& c, float dt);
+    void cancel_aid(Corpse& c);
+    struct CorpseBlow { int agent = -1; int kind = 0; glm::vec3 vel{0.0f}; float edge = 0.8f; int fate = -1; float walk = 0.0f; };
     void corpse_spawn(const glm::mat4& model, const glm::mat4& view_inv, glm::vec3 velocity,
                       glm::vec3 hit_pos, glm::vec3 hit_dir, float power, const glm::vec3* part_velocity = nullptr,
                       const MpAvatar* from = nullptr, const CorpseBlow* blow = nullptr);     // from the pose in body_R_/body_P_; `from`: the body that was drawn (its look, its last frame)
@@ -3063,7 +3082,6 @@ private:
     void      rockf_drop_colliders();
     void      hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) const;     // the guard rail near a place, for physics
     // The jeep (jeep.cpp): a vehicle to drive.
-    struct JeepState;
     bool      body_seated_ = false;              // the player's body is in a car's seat this frame
     JeepState* jeep_ = nullptr;                  // the car that is simulated (the one last got into)
     std::vector<JeepState*> jeep_all_;           // all of them; the others stand where they were left
@@ -3117,6 +3135,14 @@ private:
     void      destroy_jeep();
     void      jeep_spawn();
     void      jeep_feed_world();
+    car_access::Target ar_vehicle_{};
+    uint64_t  ar_vehicle_frame_ = 0;
+    car_access::Hold ar_hold_;
+    std::unordered_map<uint32_t, car_access::RemoteHold> ar_remote_;
+    bool      ar_vehicle_input(bool pressed, bool held, float dt);
+    car_access::Target fleet_access(int slot) const;
+    car_access::Target npc_access(int agent, const JeepState* shown = nullptr) const;
+    bool      jeep_enter(int selected);
     bool      jeep_use(bool instant = false);      // (instant: no getting in or out - killed at the wheel, the car taken over)
     bool      jeep_driving() const;
     // Riding beside the driver of a car another player drives (jeep.cpp): which car, -1 = none.
@@ -3132,7 +3158,7 @@ private:
     // the lean's clip over the upper body (car_lean_out going out, car_lean_in coming back; `rising`: going out) - car_entry.cpp
     void      ride_lean_layer(int car, float lean, bool rising, anim::CharacterAnimationInput& in) const;
     void      jeep_player_colliders(std::vector<collision::AABB>& out) const;   // the cars as obstacles for a player on foot (jeep.cpp)
-    void      corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out) const;   // the cars without physics, for a fallen body (jeep.cpp)
+    void      corpse_car_bodies(glm::vec3 at, float reach, std::vector<PhysCorpseCar>& out, bool exterior) const;   // the cars without physics, for a fallen body (jeep.cpp)
     // The people and cars of the NPC engine (src/npc), as shown here (npc_world.cpp; the cars: jeep.cpp).
     std::unique_ptr<npc::World> npc_;
     std::vector<npc::View>      npc_views_;      // this frame's
@@ -3158,7 +3184,10 @@ private:
     void      blood_wound(int corpse, int part, glm::vec3 local);                  // (ragdoll.cpp corpse_spawn: where the shot struck the body)
     void      spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal = false, bodyhit::Site site = {});       // (fatal: a pool spreads where the body lies)
     void      blood_update(float dt);
-    bool      npc_take_car(float reach);          // (jeep.cpp) the standing NPC car within reach becomes one of the player's
+    car_access::Target nearby_car() const;
+    bool      enter_target(const car_access::Target& target, bool hacked = false);
+    bool      npc_request_car(int agent, bool hacked);
+    void      npc_remote_take(const net::Event& e);
     // Multiplayer (docs/ARCHITECTURE.md "NPCs and every player"): a shot at somebody and a car that is
     // taken are events; the host's NPC world decides, every machine shows it.
     game::NpcInjury npc_injury_[npc::kMaxViews] = {};
@@ -3178,7 +3207,7 @@ private:
     void      npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual = false, bodyhit::Site site = {});      // (npc_world.cpp) somebody was shot, by whoever
     // ---- Cars that strike people, blasts that throw them (car_hits.cpp; the maths: npc/hit_physics.h) ----
     void      car_hits_tick(float dt);                                    // (npc_tick, after the systems stepped) the NPC cars' strikes, the driven car against people
-    bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell);   // somebody of the NPC world struck by a car: down, hurt or dead
+    bool      npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver=1, uint32_t car=0);   // somebody of the NPC world struck by a car: down, hurt or dead
     void      npc_bumped(int agent, glm::vec3 dir);                       // ... touched by one that creeps: a stagger
     void      npc_blast(glm::vec3 centre, float reach, float at_centre);  // a blast: whoever is within reach is thrown (the fallen too)
     void      npc_blasted(int agent, glm::vec3 vel);                      // ... one of them (also told by the network)
@@ -3186,7 +3215,7 @@ private:
     void      npc_event(const net::Event& e);     // (npc_world.cpp) from the network
     void      rocket_net_event(const net::Event& e);   // (rocket.cpp) another player's launch: the count, the flight's time
     void      rocket_net_send();                       // (rocket.cpp) ours, to the others: on the button, then every 2 s while it counts or flies
-    bool      npc_host_take(int agent, uint32_t taker);              // (jeep.cpp) the authority lets the car go and tells everybody
+    bool      npc_host_take(int agent, uint32_t taker, bool hacked);              // (jeep.cpp) the authority lets the car go and tells everybody
     bool      npc_car_make(const net::NpcCarTaken& t);               // (jeep.cpp) ... and every machine makes it one of the players' cars
     void      npc_taken_record(int agent, net::NpcCarTaken& t) const;  // (jeep.cpp) what a taken car's record says of it (kind, look, paint, where it stands)
     int       car_wire_kind(const JeepState& J) const;                // (jeep.cpp) what kind a players' car is (npc/car_kinds.h; -1 none)

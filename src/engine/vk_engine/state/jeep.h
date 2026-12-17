@@ -212,6 +212,7 @@ struct VulkanEngine::JeepState {
     float     steering_tilt = 38.0f;
     std::vector<PhysicsWorld::StaticBox> boxes;
     // Running.
+    float     resume_delay = 0.f;
     bool      spawned = false, driving = false;
     PhysicsWorld::VehicleState st{};
     glm::mat4 body_prev{1.0f};
@@ -236,6 +237,7 @@ struct VulkanEngine::JeepState {
     static void prefetch_patch(VulkanEngine& E);
     // Multiplayer (jeep_net_*): who simulates it. net_mine: this machine, and it tells the
     // others. net_owner: another player's machine (their id) - it is drawn from their states.
+    car_access::Mode access = car_access::Mode::Open;
     bool      net_mine = false, net_driven = false;      // (net_driven: its owner sits at the wheel)
     uint32_t  net_owner = 0;
     double    net_contact_since = -1; // first solved response in the sender's clock

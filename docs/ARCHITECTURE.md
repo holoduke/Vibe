@@ -12,6 +12,9 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. The [tow yard](../src/engine/vk_engine/places/tow_yard.cpp) parks recovered NPC cars before counting the fleet for its timer scan. A recovery can add a car during the scan. Using the earlier count left the new car without a timer and could cause a crash later when switching cars.
+
+- 2026-12-17. [Demo gallery](demo-mode.md) opens from the main menu. `game/menu_nav.h` handles the four-column selection. `ui/demo_gallery.h` manages the preview texture and `ui_pause.cpp` launches the selected film.
 - 2026-12-17. [Rook double barrel](systems/gameplay.md) shares its hinge, shell positions and reload timing between the player, remote avatars and sound effects. Select it with `5`.
 - 2026-12-17. [Reload sounds](systems/gameplay.md) use four Higgsfield cues per weapon. The animation phase selects the cue, and the original shooter determines the position and weapon. Use `L` in `VIBE_TEST_PLAY` to test a reload.
 
@@ -21,13 +24,27 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 - 2026-12-17. Street cats use a distance-driven gait and four leg solvers in `people/cat_rig.h`. Rebuild `assets/character/street_cat.bin` with `tools/cats/make_street_cat.py` in Blender. `cat_draw.h` uploads current and previous joint transforms for GPU skinning and motion vectors. Material `-66` in the cube shaders reads coat pigment, roughness and bind coordinates.
 
+- 2026-12-17. [Traffic offences and police witnesses](systems/traffic-and-navigation.md#traffic-offences-and-police-witnesses) covers red lights, speeding near junctions, NPC vehicle theft and impacts involving police.
+
+- 2026-12-17. [Vehicle access through AR](systems/vehicles.md#vehicle-access-through-ar) uses the same lock, reach and vehicle identity for the glasses and boarding. Holding Use for 1.5 seconds can unlock an eligible stationary car. The host checks both ends of an NPC transfer.
+
+- 2026-12-17. [Saving and resuming a world](systems/traffic-and-navigation.md#saving-and-resuming-a-world) covers the host checkpoint, town archives, time away, moving traffic, service jobs, vehicle damage, fire and ragdoll recovery.
+
 - 2026-12-17. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) covers bullet contacts on animated joints, damage, ambulance outcomes and the visible wounds.
+
+- 2026-12-17. [Recovery in multiplayer](vehicle_crash_review.md#recovery-in-multiplayer) shares the host's decision in the [NPC view stream](../src/server/views.cpp). A [second impact](../src/npc/pedestrian_contact.h) uses the current height and weight transfer, and preserves a leg injury. The [replication tests](../tests/test_netint.cpp) exercise drops, acknowledgements and clients entering range partway through recovery.
 
 - 2026-12-17. [Injury and alarm voices](systems/characters.md#injury-and-alarm-voices) covers the 50 recordings, how they match each character and when a reaction plays.
 
+- 2026-12-17. [Pedestrian recovery](vehicle_crash_review.md#standing-after-a-fall) links the [fall decision](../src/game/fall.h), the [ragdoll hand-off](../src/engine/vk_engine/people/ragdoll.cpp) and [get-up poses](../src/anim/injury_layer.cpp). The authoritative NPC world reserves the original walker until they stand, need medical transport or lose their body slot.
+
 - 2026-12-17. [Tree transitions and distant forests](systems/water-and-vegetation.md#tree-transitions-and-distant-forests) covers crown coverage during mesh changes and the terrain layer beyond individual tree cards.
 
+- 2026-12-17. [Pedestrian contact](vehicle_crash_review.md#pedestrian-contact) covers panel sweeps, evasive steps, the animation handover and sliding on a moving vehicle. The movement lives in `game/traffic_step.h` and the contact calculation in `npc/pedestrian_contact.h`.
+
 - 2026-12-17. [Vehicle and ground fires](systems/vehicles.md#vehicle-and-ground-fires) share the smoke grids. The page covers source selection, hot soot and the multi-fire test scene.
+
+- 2026-12-17. [Preserving a second impact](vehicle_crash_review.md#preserving-a-second-impact) covers the limited three-driver simulation in `physics_world.cpp`, the clock sample window in `net/car_clock.h` and recovery from intermittent shell corrections in `net/net_state.h`.
 
 - 2026-12-17. Wounded pedestrians keep a gait in `game/npc_injury.h` for the existing 18 seconds of recovery. The first hit favours the injured side. A second brings them down to crawl until they rise into a limp. `game/injury_motion.h` sets the speed and stride for the simulation and `anim/injury_layer.cpp` uses distance travelled to place the hands, knees and feet. To inspect the transitions, run with `VIBE_NPC_CAM=walk,2.52,76,1.06,0.77 VIBE_TEST_NPC_INJURY=166,286,0.54`.
 

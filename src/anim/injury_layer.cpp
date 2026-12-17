@@ -20,6 +20,46 @@ Stroke stroke(float phase, float stride, float contact) {
 }
 }
 
+// Borrow the planted feet and stride of the regular locomotion pose.
+// Twist away, duck or open a hand to balance, then relax into the walk.
+void CharacterAnimator::traffic_layer(const CharacterAnimationInput& in) {
+    const auto& rig=set_.runtime->rig();
+    auto fk=[&] { set_.runtime->local_to_model(*ctx_,pose_,model_); };
+    const auto& p=in.traffic;
+    const float w=smooth(p.weight), side=p.side*w;
+    struct Gesture { float turn, roll, pitch, guard, reach; };
+    static constexpr Gesture gestures[]={
+        {.23f,.16f,.12f,.29f,.22f}, {.39f,.20f,.22f,.13f,.42f},
+        {.30f,.11f,.30f,.36f,.18f}, {.14f,.22f,.08f,.18f,.28f},
+        {.44f,.14f,.15f,.31f,.29f}, {.27f,.25f,.19f,.15f,.36f}
+    };
+    const auto& g=gestures[p.style%6];
+    auto bend=[&](Role role,float angle,glm::vec3 axis) {
+        if (rig[role]>=0) rotate_in_model(rig[role],glm::angleAxis(angle,axis));
+    };
+    bend(Role::Spine,side*g.roll,Z);
+    bend(Role::Spine1,-w*(p.struck ? g.pitch-.22f:g.pitch),X);
+    bend(Role::Spine2,side*g.turn,Y);
+    bend(Role::Neck,-side*(g.turn+.22f),Y);
+    bend(Role::Head,-w*.10f,X);
+    fk();
+    if (in.held!=HeldItem::None || in.hold_hands || in.rest_hands) return;
+    for (int i=0;i<2;++i) {
+        const float sign=i ? 1.f:-1.f;
+        const int arm=rig[i ? Role::RightArm:Role::LeftArm];
+        const int elbow=rig[i ? Role::RightForeArm:Role::LeftForeArm];
+        const int hand=rig[i ? Role::RightHand:Role::LeftHand];
+        if (arm<0 || elbow<0 || hand<0) continue;
+        const bool guard=sign==p.side;
+        const glm::vec3 goal=glm::vec3(model_[arm][3])+(guard
+            ? glm::vec3(sign*.09f,g.guard-.25f,-.33f)
+            : glm::vec3(sign*g.reach,-.27f,p.struck ? .06f:-.13f));
+        const glm::vec3 pole(sign*.75f,-.72f,.52f);
+        fit_limb(arm,elbow,hand,glm::mix(glm::vec3(model_[hand][3]),goal,w*(guard ? .89f:.69f)),&pole,false,.02f);
+    }
+    fk();
+}
+
 void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
     const auto& g = in.injury;
     const auto& rt = *set_.runtime;
@@ -51,7 +91,9 @@ void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
         return std::abs(h) < .48f ? h : 0.f;
     };
 
-    const float weight = smooth(g.weight), down = smooth(g.low);
+    const bool rising=g.rise.active();
+    const float weight=rising && g.rise.limp==0 ? 0.f : smooth(g.weight);
+    const float down=rising ? 0.f : smooth(g.low);
     const float angle = tau*g.phase;
     const float effort = smooth(glm::length(glm::vec2(in.velocity.x,in.velocity.z))/.26f);
     const float breath = std::sin(g.breath);
@@ -101,12 +143,98 @@ void CharacterAnimator::injury_layer(const CharacterAnimationInput& in) {
             rotate_in_model(arm[1-i],glm::angleAxis((i ? -1.f : 1.f)*weight*(1.f-l.reach)*(.29f+load*.25f),Z));
             fk();
         }
-        if (down <= 0.f) return;
+        if (down <= 0.f && !rising) return;
         scratch_ = pose_;
     }
 
     // Build the crawl from the bind pose so a running or panic clip cannot
     // swing a limb through the floor. All targets use this rig's bone lengths.
+    if (rising) {
+        // Three starts. Face up: sit into a rear hand plant. Face down:
+        // push on both palms and draw one foot forward. On a side: post
+        // on one arm, turn onto a knee and counterbalance with the other.
+        const auto& rise=g.rise;
+        const float u=rise.progress();
+        const bool back=rise.landing==game::Landing::Back;
+        const bool sideOn=rise.landing==game::Landing::Side;
+        const bool sore=rise.outcome==game::FallOutcome::Limp;
+        const bool cautious=rise.outcome==game::FallOutcome::Brace;
+        auto ramp=[&](float a,float b) { return smooth((u-a)/(b-a)); };
+        const float post=ramp(.12f,.40f);
+        const float plant=ramp(back?.29f:.23f,.51f);
+        const float lift=ramp(.43f,sore?.86f:.79f);
+        const float finish=ramp(.71f,1.f);
+        const float check=sore ? ramp(.67f,.77f)*(1.f-ramp(.78f,.94f)) : 0.f;
+        const float support=g.side*(sore?.095f:.058f);
+        const float turn=g.side*(sideOn?.52f:back?.32f:.12f)*(1.f-lift);
+        const float startY=back?.15f:sideOn?.21f:.25f;
+        const float level=startY+(.405f-startY)*post+.45f*lift-.085f*check;
+        const float lean=(back?.69f:sideOn?-.59f:-1.43f)*(1.f-post) -
+                         (.76f*post+.18f*plant)*(1.f-lift) - .16f*lift;
+        const float width=.23f+.022f*float(g.style&3);
+        rt.rest_pose(pose_);
+        fk();
+        const glm::vec3 pelvis(-support*(plant+.45f*check),level+.008f*breath,
+                               (back?.22f:.09f)*(1.f-lift));
+        shift(pelvis-pos(hips));
+        bend(Role::Hips,lean,X);
+        bend(Role::Hips,turn*.56f,Y);
+        bend(Role::Spine,turn*.44f,Y);
+        bend(Role::Spine1,g.side*((sideOn?.39f:.09f)*(1.f-plant)+.12f*check),Z);
+        bend(Role::Spine2,-.12f*(1.f-lift),X);
+        bend(Role::Neck,-lean*.39f,X);
+        bend(Role::Head,-lean*.27f-.18f*check,X);
+        bend(Role::Head,-turn*.62f,Y);
+        fk();
+        for (int i=0;i<2;++i) {
+            const bool lead=i!=hurt;
+            const float s=i ? 1.f:-1.f;
+            const float step=lead ? plant : ramp(.48f,sore?.82f:.76f);
+            const float startZ=back ? (lead?-.36f:-.55f) : (lead?.55f:.64f);
+            glm::vec3 sole(s*(.19f-.062f*step),0,glm::mix(startZ,lead?-.145f:.115f,step));
+            sole.y=floor(sole)+.096f+.095f*std::sin(step*.5f*tau);
+            const glm::vec3 pole(s*(.35f+.62f*(1.f-step)),back?.47f:.03f*(1.f-step),-1.f);
+            fit_limb(thigh[i],knee[i],foot[i],sole,&pole,true,.025f);
+            const float tuck=back ? 0.f : (1.f-step)*-2.22f;
+            rotate_in_model(foot[i],glm::angleAxis(tuck,X)*glm::inverse(model_rotation(foot[i])));
+
+            const bool push=lead || (!sideOn && !back);
+            const float release=push ? ramp(lead?.34f:.28f,lead?.62f:.49f) : 1.f;
+            glm::vec3 palm(s*width,0,back?.38f:sideOn?-.12f:-.47f);
+            palm.y=floor(palm)+.068f;
+            const bool clutch=(sore && !lead) || (cautious && lead);
+            const glm::vec3 balance=pos(arm[i])+glm::vec3(s*(.28f+.14f*plant),-.18f,-.33f);
+            const glm::vec3 brace=glm::mix(pos(knee[i]),pos(thigh[i]),.31f)+glm::vec3(s*.056f,.062f,-.088f);
+            const glm::vec3 target=glm::mix(palm,clutch ? brace : balance,release);
+            const glm::vec3 out(s*.94f,-.25f,.76f);
+            fit_limb(arm[i],elbow[i],hand[i],target,&out,true,.024f);
+            const auto& h=set_.hand[i];
+            const auto palmDown=quat_from_to(h.ok ? h.a0:X*s,glm::normalize(glm::vec3(s*.16f,-.11f,-1.f)));
+            rotate_in_model(hand[i],palmDown*glm::inverse(model_rotation(hand[i])));
+        }
+        fk();
+        // Blend rotations down each chain. Linear skin-matrix blending
+        // collapses elbows on a half turn and shortens the supporting arm.
+        const float engage=ramp(0.f,back?.34f:.28f);
+        if (engage<1 && in.landing && in.landing->rotation.size()>=pose_.size()) {
+            const int parent=sk.parents[hips];
+            const glm::quat toLocal=parent<0 ? glm::quat(1,0,0,0) : glm::inverse(model_rotation(parent));
+            shift((in.landing->hip-pos(hips))*(1.f-engage));
+            for (size_t j=0;j<pose_.size();++j) {
+                if (int(j)!=hips && sk.parents[j]<0) continue;
+                auto from=in.landing->rotation[j];
+                if (int(j)==hips) from=toLocal*from;
+                pose_[j].r=glm::slerp(from,pose_[j].r,engage);
+            }
+        }
+        if (finish>0) for (size_t j=0;j<pose_.size();++j) {
+            pose_[j].r=glm::slerp(pose_[j].r,scratch_[j].r,finish);
+            pose_[j].t=glm::mix(pose_[j].t,scratch_[j].t,finish);
+        }
+        fk();
+        return;
+    }
+
     const auto& c = g.crawl();
     rt.rest_pose(pose_);
     fk();

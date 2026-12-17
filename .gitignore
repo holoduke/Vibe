@@ -88,6 +88,12 @@ vibe_settings.cfg.user-backup
 vibe_settings.cfg.tmp
 *.cfg.town
 *.cfg.town.tmp
+*.cfg.town.bak
+*.cfg.town.bak.tmp
+*.cfg.live
+*.cfg.live.tmp
+*.cfg.live.bak
+*.cfg.live.bak.tmp
 
 # F12 photos (copy the good ones to docs/screenshots/)
 screenshots/

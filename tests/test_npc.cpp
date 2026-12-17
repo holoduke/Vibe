@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "npc/npc.h"
+#include "game/resume.h"
+#include "game/live_archive.h"
 #include "npc/station_fleet.h"
 #include "npc/cost.h"
 #include "npc/npc_impl.h"       // (dressed(): who is drawn as what - [npc][police])
@@ -62,6 +64,54 @@ void run(npc::World& w, float seconds) {
 }
 
 }  // namespace
+
+TEST_CASE("live world preserves moving lanes, headings and speeds", "[npc][live]") {
+    npc::World w,copy;
+    for (auto* p:{&w,&copy}) {
+        REQUIRE(p->load_site_text(kSite,glm::vec3(0)));
+        p->set_road(ring_road());
+        p->populate(7);
+    }
+    run(w,36.f);
+    auto data=w.moving();
+    REQUIRE_FALSE(data.empty());
+    const auto pristine=copy.moving();
+    REQUIRE_FALSE(copy.restore_moving(data.substr(0,data.size()-1)));
+    CHECK(copy.moving()==pristine);
+    REQUIRE(copy.restore_moving(data));
+    auto& a=w.state();
+    auto& b=copy.state();
+    REQUIRE(a.size()==b.size());
+    int moving=0;
+    for (size_t i=0;i<a.size();++i) if (a[i].kind==npc::Kind::Car) {
+        CHECK(a[i].pos==b[i].pos);
+        CHECK(a[i].yaw==b[i].yaw);
+        CHECK(a[i].speed==b[i].speed);
+        if (a[i].speed>1) ++moving;
+    }
+    REQUIRE(moving>0);
+    run(copy,3);
+}
+
+TEST_CASE("live world rejects corrupt sections and invalid clocks", "[npc][live]") {
+    live::Snapshot s,loaded;
+    s.stamp=12345678;
+    s.traffic=std::string("abc\0d",5);
+    s.cars="deformation";
+    s.bodies="joint data";
+    auto file=s.encode();
+    REQUIRE(loaded.decode(file));
+    CHECK(loaded.cars==s.cars);
+    CHECK(loaded.traffic==s.traffic);
+    file.back()^=1;
+    CHECK_FALSE(loaded.decode(file));
+    CHECK_FALSE(loaded.decode(file.substr(0,20)));
+    CHECK(live::elapsed(700,300,true,24).minutes==0);
+    CHECK(live::elapsed(700,1700,false,24).minutes==0);
+    CHECK(live::elapsed(700,1700,true,0).minutes==0);
+    CHECK(live::elapsed(700,3600700,true,60).minutes==1440);
+    CHECK(live::hours(23.5f,90)==1.f);
+}
 
 TEST_CASE("npc: a world from a site and a road stays whole for half an hour", "[npc]") {
     npc::World w;
@@ -863,6 +913,26 @@ TEST_CASE("npc police: an officer shot out of his car is not replaced in view - 
 // OFF THE LANE BEFORE IT STANDS (2026-12-10, the queue at the service station: a unit at its scene stood with part of its
 // body in the lane - it braked to a stand before its move to the shoulder was done - and the lane behind it stood with
 // it; held up by the hunt, World::police_stop, it stood in the middle of its lane). Both now stand on the shoulder.
+TEST_CASE("live world restores a reinforcement with its officer and a new road car", "[live][npc]") {
+    npc::World w,copy;
+    for (auto* p:{&w,&copy}) {
+        p->set_road(oval_road());
+        p->populate(3,0);
+    }
+    int id=w.add_police({0,0,400},250);
+    REQUIRE(id>=0);
+    const int other=w.add_car(800,-1,12.f);
+    REQUIRE(other>id+1);
+    run(w,4.f);
+    REQUIRE(copy.restore_moving(w.moving()));
+    REQUIRE(copy.agent_count()==w.agent_count());
+    CHECK(copy.state()[id].pos==w.state()[id].pos);
+    CHECK(copy.state()[other].pos==w.state()[other].pos);
+    CHECK(copy.officer_car(id+1)==id);
+    run(copy,2.f);
+    CHECK(copy.state()[other].pos!=w.state()[other].pos);
+}
+
 TEST_CASE("npc traffic: a police car at its scene, or stopped on its way, stands on the shoulder, clear of the lane", "[npc][traffic][police]") {
     const auto unit_state = [](npc::World& w, int car) { std::vector<npc::World::PoliceUnit> u; w.police_units(u); for (const auto& x : u) if (x.id == car) return int(x.state); return -1; };
     for (int held = 0; held < 2; ++held) {
@@ -1632,6 +1702,57 @@ TEST_CASE("crowd rules: the ring round a body - who comes when, where they stand
 
 // THE CROWD in a world: a shot on the site - they run from it and hide, and later go back to their day;
 // a body - after a while the curious stand round it; taken away - they go.
+TEST_CASE("A fallen walker keeps their identity and stays planted until the stand completes","[npc][pedestrian][getup]") {
+    npc::World w;
+    REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+    w.set_road(ring_road());
+    w.populate(7);
+    run(w,9.f);
+    std::vector<npc::View> views;
+    w.views(views);
+    int id=-1;
+    for (const auto& v:views)
+        if (!v.hidden && v.kind==npc::Kind::Person && v.pose==npc::Pose::Walk && w.fall(v.id,v.look)) {
+            id=v.id;
+            break;
+        }
+    REQUIRE(id>=0);
+    const auto v=views[id];
+    REQUIRE_FALSE(w.fall(id,v.look));
+    run(w,3.f);
+    w.views(views);
+    REQUIRE(views[id].hidden);
+    REQUIRE(views[id].car==npc::kNoCar);
+    const auto feet=v.pos+glm::vec3(.21f,0,-.18f);
+    const auto cue=game::Fall::begin(id,7.2f).cue(game::Landing::Side,-1,42);
+    CHECK_FALSE(w.get_up(id,v.look+1,feet,1.f,cue));
+    REQUIRE(w.get_up(id,v.look,feet,1.f,cue));
+    CHECK_FALSE(w.get_up(id,v.look,feet,1.f,cue));
+    run(w,1.3f);
+    w.views(views);
+    REQUIRE_FALSE(views[id].hidden);
+    CHECK(views[id].look==v.look);
+    CHECK(views[id].speed==0);
+    CHECK(glm::distance(views[id].pos,feet)<.01f);
+    CHECK(views[id].traffic.weight==0);
+    CHECK(views[id].recovery.serial==42);
+    CHECK(std::abs(views[id].recovery.elapsed-1.3f)<.12f);
+    float moved=0;
+    for (int j=0;j<20;++j) {
+        run(w,.25f);
+        w.views(views);
+        moved=std::max(moved,glm::distance(views[id].pos,feet));
+    }
+    CAPTURE(id,v.look,int(views[id].pose),int(views[id].act),int(views[id].mood),views[id].speed,v.pos.x,v.pos.z);
+    CHECK(moved>.04f);
+    REQUIRE(w.fall(id,v.look));
+    w.leave_fallen(id,v.look);
+    CHECK_FALSE(w.get_up(id,v.look,feet,0.f,cue));
+    CHECK_FALSE(w.state()[id].recovery.active());
+    w.views(views);
+    CHECK(views[id].hidden);
+}
+
 TEST_CASE("npc crowd: a shot scatters the site's people, they calm down; a body draws a ring, which goes with it", "[npc][crowd]") {
     npc::World w;
     REQUIRE(w.load_site_text(kSite, glm::vec3(0.0f)));
@@ -2731,6 +2852,215 @@ TEST_CASE("town: each resident fits a real home and the six blocks have sixty se
     w.set_eyes({at+glm::vec3(0,1.7f,-98)});
     run(w,1.f);
     CHECK(w.town_stats().meals==2600);
+}
+
+TEST_CASE("town: player checkpoint is precise, optional and safe to ignore when damaged","[town][continuity]") {
+    game::Resume r;
+    r.cash=1275; r.health=62.5f; r.slot=15; r.model=game::Resume::key("assets/car");
+    r.x=1521.5238f; r.y=53.51f; r.z=-2111.282f; r.yaw=-2.83f; r.driving=true;
+    std::stringstream s;
+    s<<"time_of_day = 12\n";
+    r.write(s);
+    auto q=game::Resume::read(s);
+    CHECK(q.x==r.x);
+    CHECK(q.z==r.z);
+    CHECK(q.model==r.model);
+    CHECK(q.driving);
+    CHECK(q.health==r.health);
+    CHECK(q.cash==r.cash);
+    for (auto line:{"","resume_v1 = 90 2","resume_v1 = 101 1 723 0 0 0 0 0",
+                   "resume_v1 = 1 20 123 nan 0 0 0 0","resume_v1 = 80 -1 0 0 0 0 0 1"}) {
+        std::istringstream bad(line);
+        CHECK(game::Resume::read(bad).slot==-1);
+    }
+}
+
+TEST_CASE("town: a driver hits a walker, saves, and meets the same recovering resident after reload","[npc][town][continuity]") {
+    namespace fs=std::filesystem;
+    const auto path=(fs::temp_directory_path()/("vibe-hit-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".town")).string();
+    struct Cleanup {
+        std::string file;
+        ~Cleanup(){ for (auto ending:{"",".bak",".tmp",".bak.tmp"}) { std::error_code ec; fs::remove(file+ending,ec); } }
+    } cleanup{path};
+    auto start=[&](npc::World& w) {
+        w.configure_town(path,{},1300);
+        REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+        w.set_road(ring_road());
+        w.set_time_of_day(9);
+        w.populate(7);
+        run(w,1.f);
+    };
+    int id=-1;
+    {
+        npc::World w; start(w);
+        for (const auto& v:w.state()) {
+            if (v.kind==npc::Kind::Person && !v.hidden && v.car==npc::kNoCar && v.pose!=npc::Pose::Sit) {
+                id=int(v.id); break;
+            }
+        }
+        REQUIRE(id>=0);
+        w.driven_car(42);
+        w.road_incident(id,6.8f,false,1,0);
+        run(w,.5f);
+        REQUIRE(w.state()[id].mood&0x40);
+        REQUIRE(w.save_now());
+    }
+    {
+        std::ifstream in(path,std::ios::binary);
+        npc::town::Population p; p.init(7,1300,1);
+        REQUIRE(p.restore(std::string(std::istreambuf_iterator<char>(in),{})));
+        REQUIRE(p.continuity.journal.size()==1);
+        CHECK(p.continuity.journal[0].patient==id);
+        CHECK(p.continuity.journal[0].car==42);
+        CHECK(p.limping(id));
+    }
+    npc::World q; start(q);
+    REQUIRE_FALSE(q.town_stats().save_error);
+    CHECK((q.state()[id].mood&0x40)!=0);
+    for (int d=0;d<4;++d) {
+        q.set_time_of_day(23); run(q,1.f);
+        q.set_time_of_day(9); run(q,1.f);
+    }
+    CHECK((q.state()[id].mood&0x40)==0);
+}
+
+TEST_CASE("town: impact memories, visits, work leave and the local economy survive a new session","[town][continuity]") {
+    using namespace npc::town;
+    Population p; p.init(29,1300,3);
+    int id=0;
+    while (id<100 && !p.employed(id,0)) ++id;
+    REQUIRE(id<100);
+    p.minute=420;
+    p.history[id].friend_id=402;
+    p.history[id].meetings=3;
+    p.shops[1].stock=8; p.lastHour=7;
+    p.director.zone=2; p.director.event=Event::Market;
+    p.director.phase=Phase::Active; p.director.until=110; p.referenceClock=83;
+    p.continuity.parking.push_back({2,181,14,-65.125f,31,43.25f});
+    p.continuity.stays[26]={26,1,3,7,9,0,3,true,1,2,-1,12.5f};
+    p.incident({0,1,id,3,1,426,2.1f,9.3f},{202,203,204,205,206},83);
+    REQUIRE(p.continuity.journal.size()==1);
+    REQUIRE(p.continuity.find(id)->care.visitor==401);
+    REQUIRE(p.continuity.recall(401,420)->response==Response::Visit);
+    REQUIRE(p.continuity.recall(202,420,1)->event.patient==id);
+    REQUIRE(p.continuity.recall(202,420,0,426));
+    CHECK_FALSE(p.continuity.recall(202,420,0,425));
+    CHECK_FALSE(p.continuity.recall(300,420));
+    CHECK(p.continuity.delayed(1,480));
+    p.minute=480; p.hourChange(8);
+    CHECK(p.shops[1].stock==8);
+    CHECK(p.plan(id,10,1,0).routine==Routine::Home);
+    const auto bytes=p.encode();
+    Population q; q.init(29,1300,3);
+    REQUIRE(q.restore(bytes));
+    CHECK(q.encode()==bytes);
+    CHECK(q.character(id).caution==p.character(id).caution);
+    CHECK(q.director.phase==Phase::Active);
+    CHECK(q.director.until==27);
+    CHECK(q.continuity.parking.front().remaining==43.25f);
+    CHECK(q.continuity.stays.at(26).remaining==12.5f);
+    CHECK(q.continuity.recall(202,480,1)->strength(480)<1.f);
+    q.supply(1,5);
+    CHECK_FALSE(q.continuity.delayed(1,480));
+    CHECK(q.shops[1].stock==24);
+    q.minute=1350;
+    q.settle(id,q.minute);
+    CHECK(q.history[id].life.shifts==0);
+    CHECK(q.continuity.find(id)->care.visits==1);
+    CHECK(q.history[id].life.companion==402);
+    q.minute=2500;
+    CHECK_FALSE(q.on_leave(id,q.minute));
+    CHECK(q.limping(id));
+    q.minute=5200;
+    CHECK_FALSE(q.limping(id));
+    CHECK_FALSE(q.continuity.recall(202,q.minute,1));
+    REQUIRE(p.restore(q.encode()));
+}
+
+TEST_CASE("town: sparse memories are bounded, network IDs stay private and numeric corruption fails atomically","[town][continuity]") {
+    using namespace npc::town;
+    Population p; p.init(91,1000,2);
+    for (int i=0;i<80;++i) {
+        p.minute=i;
+        p.incident({0,0,2,1,2879,100u+unsigned(i),-20,2},{10,11},12.f);
+    }
+    CHECK(p.continuity.journal.size()==48);
+    CHECK(p.continuity.find(10)->memories.size()==4);
+    CHECK_FALSE(p.limping(2));
+    CHECK(p.continuity.recall(10,79,2879));
+    const auto bytes=p.encode();
+    Population q; q.init(91,1000,2);
+    REQUIRE(q.restore(bytes));
+    CHECK_FALSE(q.continuity.recall(10,79,2879));
+    CHECK(q.continuity.recall(10,79,0,179));
+    auto damaged=bytes;
+    const auto at=damaged.find("40 0 0");
+    REQUIRE(at!=std::string::npos);
+    damaged[at]='3';
+    CHECK_FALSE(q.restore(damaged));
+    CHECK_FALSE(q.restore(bytes.substr(0,bytes.size()-3)));
+    CHECK(q.encode()==bytes);
+    q.continuity.expire(15*1440);
+    CHECK(q.continuity.journal.empty());
+    CHECK(q.continuity.people.empty());
+}
+
+TEST_CASE("town: explicit shutdown saves, recovery never rotates a corrupt primary, replicas leave the world alone","[town][continuity]") {
+    namespace fs=std::filesystem;
+    const std::string path=(fs::temp_directory_path()/("vibe-living-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".town")).string();
+    struct Cleanup {
+        std::string file;
+        ~Cleanup(){ for (auto ending:{"",".bak",".tmp",".bak.tmp"}) { std::error_code ec; fs::remove(file+ending,ec); } }
+    } cleanup{path};
+    auto read=[&](std::string suffix="") {
+        std::ifstream input(path+suffix,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input),{});
+    };
+    auto start=[&](npc::World& w) {
+        w.configure_town(path,{},1000);
+        REQUIRE(w.load_site_text(kSite,glm::vec3(0)));
+        w.set_road(ring_road());
+        w.set_time_of_day(9);
+        w.populate(7);
+        run(w,1.f);
+    };
+    std::string first;
+    {
+        npc::World w; start(w);
+        REQUIRE(w.save_now());
+        first=read();
+        REQUIRE(first.starts_with("town7 "));
+        w.set_time_of_day(13);
+        run(w,1.f);
+        REQUIRE(w.save_now());
+        CHECK(read()!=first);
+        CHECK(read(".bak")==first);
+    }
+    std::ofstream(path,std::ios::trunc)<<"town7 broken";
+    {
+        npc::World w; start(w);
+        CHECK_FALSE(w.town_stats().save_error);
+        REQUIRE(w.save_now());
+        CHECK(read(".bak")==first);
+        npc::town::Population p; p.init(7,1000,1);
+        REQUIRE(p.restore(read()));
+        CHECK(p.minute==9*60);
+        std::vector<npc::View> replica;
+        w.show(replica);
+        const auto before=read();
+        w.road_incident(0,9,false,1,42);
+        REQUIRE(w.save_now());
+        CHECK(read()==before);
+    }
+    std::ofstream(path,std::ios::trunc)<<"bad";
+    std::ofstream(path+".bak",std::ios::trunc)<<"bad backup";
+    {
+        npc::World w; start(w);
+        CHECK(w.town_stats().save_error);
+        CHECK_FALSE(w.save_now());
+    }
+    CHECK(read()=="bad");
+    CHECK(read(".bak")=="bad backup");
 }
 
 TEST_CASE("town: excess legacy identities stay archived without losing their savings","[town][housing]") {

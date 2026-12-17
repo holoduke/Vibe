@@ -13,6 +13,7 @@ struct Target {
     int model = -1, person = -1, place = -1;
     bool patrol = false;
     int vehicle_id = -1;
+    int fleet = -1;
 };
 struct Scan {
     glm::vec3 eye;
@@ -29,7 +30,7 @@ struct Scan {
         const glm::vec3 offset=glm::transpose(glm::mat3(body))*(axis*glm::dot(axis,d)-d);
         return world+glm::mat3(body)*glm::clamp(offset,-extent,extent);
     }
-    void consider(glm::vec3 p, int model, int person, float speed, bool patrol = false, int place = -1, int vehicle_id = -1) {
+    void consider(glm::vec3 p, int model, int person, float speed, bool patrol = false, int place = -1, int vehicle_id = -1, int fleet = -1) {
         const auto d = p - eye;
         const float sq = glm::dot(d,d);
         const float reach = place >= 0 ? 105.f : person >= 0 ? 32.f : 56.f;
@@ -50,7 +51,7 @@ struct Scan {
         if (i>=6) return;
         count=std::min(count+1,6);
         for (int j=count-1; j>i; --j) targets[j]=targets[j-1];
-        targets[i]={p,score,distance,speed,model,person,place,patrol,vehicle_id};
+        targets[i]={p,score,distance,speed,model,person,place,patrol,vehicle_id,fleet};
     }
 };
 inline uint32_t mix(uint32_t id) {

@@ -1,5 +1,6 @@
 // THE COMMUTERS: see commute.h.
 #include "npc/commute.h"
+#include "game/live_archive.h"
 #include "npc/crossing.h"
 #include "npc/brain.h"
 #include "npc/cost.h"
@@ -13,6 +14,7 @@
 #include "npc/car_kinds.h"
 #include "npc/car_slide.h"
 #include "npc/vehicle_space.h"
+#include "npc/escape_path.h"
 
 #include <algorithm>
 #include <chrono>
@@ -259,7 +261,10 @@ struct Car {
     bool off_logged = false, wrong_logged = false; float wrong_t = 0.0f;
     // the driver on foot
     bool p_hidden = true, p_in_car = false;
+    bool fallen=false;
+    game::TrafficStep traffic_step{};
     float injury_limit = 0.f;
+    bool convalescent=false, sick_leave=false;
     glm::vec3 p_pos{0.0f}; float p_yaw = 0.0f, p_v = 0.0f;
     Act act = Act::None; float act_t = 0.0f;
     std::vector<glm::vec3> walk; float walk_s = 0.0f, walk_len = 0.0f;
@@ -1069,7 +1074,7 @@ struct Commute::Impl {
     // (A ZEBRA - npc/crossing.h: he asks before he steps off the kerb, waits there when it is not his, and crosses briskly)
     bool walk_on(Car& c, float dt) {
         const bool zebra = crossings && crossings->on_road(c.p_pos);
-        const float v = std::min(c.injury_limit > 0.f ? c.injury_limit : 6.f, c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : 1.35f);      // (frightened: it runs the rest of the way)
+        const float v = std::min(c.injury_limit > 0.f ? c.injury_limit : c.convalescent ? 1.08f : 6.f, c.scared > 0.0f ? 4.2f : zebra ? kCxWalk : 1.35f);      // (frightened: it runs the rest of the way)
         if (crossings && c.scared <= 0.0f && c.walk.size() >= 2) {
             float d = c.walk_s + std::max(v * dt, 0.35f); glm::vec3 np = c.walk.back();
             for (size_t i = 1; i < c.walk.size(); ++i) { const float l = glm::distance(c.walk[i - 1], c.walk[i]); if (d <= l) { np = glm::mix(c.walk[i - 1], c.walk[i], d / std::max(l, 1e-4f)); break; } d -= l; }
@@ -1095,7 +1100,29 @@ struct Commute::Impl {
     //  back onto his line once past - and where there is no way round he waits on the spot until it has gone:
     //  npc/vehicle_space.h. His own car - at whose door the walk begins and ends - excepted. A parked one he may
     //  brush past, 4 cm. Waiting for a car that waited for him was the car park's jam - the stuck log, 2026-12-01.)
+    bool evade(Car& c,float dt) {
+        if (!c.traffic_step.active()) return false;
+        EscapePath path(space,person_key(c),c.p_pos);
+        c.traffic_step.advance(dt,c.p_pos,c.p_yaw,c.p_v,c.injury_limit,
+            [&](glm::vec3 from,glm::vec3& next){return path.clear(from,next);});
+        if (!c.traffic_step.active() && c.walk.size()>1) {
+            // Rejoin the remaining route from where the feet actually landed.
+            size_t i=1;
+            float s=c.walk_s;
+            while (i+1<c.walk.size()) {
+                const float l=glm::distance(c.walk[i-1],c.walk[i]);
+                if (s<l) break;
+                s-=l; ++i;
+            }
+            c.walk.erase(c.walk.begin(),c.walk.begin()+ptrdiff_t(i-1));
+            c.walk.front()=c.p_pos;
+            c.walk_s=c.walk_len=c.p_side=c.pass_until=0;
+            for (size_t j=1;j<c.walk.size();++j) c.walk_len+=glm::distance(c.walk[j-1],c.walk[j]);
+        }
+        return true;
+    }
     bool walk_on_clear(Car& c, float dt) {
+        if (evade(c,dt)) return false;
         if (!space) return walk_on(c, dt);
         const float s0 = c.walk_s, sc0 = c.scared; const glm::vec3 p0 = c.p_pos; const float y0 = c.p_yaw, side0 = c.p_side;
         const glm::vec3 raw0 = p0 - glm::vec3(-fwd_of(y0).y, 0.0f, fwd_of(y0).x) * side0;      // (where on his line he was)
@@ -1207,7 +1234,7 @@ struct Commute::Impl {
         drop_park_bay(c, int(&c - cars.data())); c.square_t = 0.0f;
         c.bay2 = -1;
         c.bay = -1; c.present = false; c.phase = Home; c.timer = home_stay(); c.path.reset(); c.next.reset();
-        c.p_hidden = true; c.p_in_car = false; c.act = Act::None; c.dead = c.pdead = false; c.v = 0.0f; c.ghost = 0.0f; c.stand = 0.0f;
+        c.p_hidden = true; c.p_in_car = false; c.act = Act::None; c.dead = c.pdead = c.fallen = false; c.v = 0.0f; c.ghost = 0.0f; c.stand = 0.0f;
         c.abandoned = false; c.jl_backed = false; c.jl_room = false; c.jl_no_turn = c.jl_no_back = c.jl_no_park = 0.0f; c.jl_said = 0; c.jl_park_fail = c.jl_park_try = 0;
         c.rr_slow = c.rr_cool = 0.0f; c.rr_n = 0; c.q_by = -1;
         if (count_trip) ++n_trips;
@@ -1731,6 +1758,7 @@ struct Commute::Impl {
     void step_on_foot(Car& c, int k, float dt) {
         (void)k;
         c.v = 0.0f;
+        if (!c.p_hidden && evade(c,dt)) { publish(c); publish_person(c); return; }
         if (!c.p_hidden && c.walk.size() >= 2) {
             c.p_v = c.injury_limit > 0.f ? std::min(1.3f, c.injury_limit) : 1.3f;
             c.walk_s += c.p_v * dt;
@@ -3242,6 +3270,7 @@ struct Commute::Impl {
         }
     }
     void step_one(Car& c, int k, float dt) {
+        if (c.fallen) return;
         {
             if (c.act != Act::None) c.act_t += dt;
             switch (c.phase) {
@@ -3255,7 +3284,7 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
-                if (c.tenant && !ignore_tod && town::shift(k,hours)) { c.timer=15.f; break; }
+                if ((!c.tenant && c.sick_leave) || (c.tenant && !ignore_tod && town::shift(k,hours))) { c.timer=15.f; break; }
                 if (c.present && home_bay(c.bay)) {              // (still there: he comes out of his door to it)
                     if (pick_bay(c.look, -1, false, c.work) < 0) { c.timer = 30.0f; break; }
                     c.phase = WalkOut; begin_walk(c, false); publish_person(c);
@@ -3351,7 +3380,7 @@ struct Commute::Impl {
                 }
                 c.timer -= dt;
                 if (c.timer > 0.0f) break;
-                if (c.tenant && !ignore_tod && !town::shift(k,hours)) { c.timer=15.f; break; }
+                if (c.tenant && (c.sick_leave || (!ignore_tod && !town::shift(k,hours)))) { c.timer=15.f; break; }
                 // A returning employee waits indoors if the destination is full.
                 if (has_own_park(c.home) && pick_bay(c.look, c.home) < 0) {
                     c.timer = rng.range(10.f, 24.f);
@@ -3421,6 +3450,124 @@ Commute::~Commute() = default;
 bool Commute::build(const CommuteSetup& s, const Road& road, float lane) { return d_->build(s, road, lane); }
 bool Commute::ready() const { return d_->ok; }
 void Commute::populate(uint32_t seed, int count) { d_->populate(seed, count); }
+
+namespace {
+template<class IO,class C> void moving_commuter(IO& io,C& c,size_t lanes) {
+    io(c.look,c.home,c.work,c.bay,c.bay2,c.park_bay,c.square_t,c.factor,c.gap_t,
+       c.phase,c.timer,c.present,c.dead,c.pdead,c.s,c.v,c.pos,c.yaw,c.rear,c.steer,
+       c.ev,c.committed,c.waiting,c.stand,c.ghost,c.gone_t,c.yield_t,c.yl,
+       c.pass_yl,c.pass_end,c.pass_look,c.pass_hole,c.passing,c.prog_p,c.prog_t,
+       c.knock,c.knock_w,c.shaken,c.was_struck,c.knock_loose,c.crash_hold,
+       c.abandoned,c.still_p,c.still_t,c.p_hidden,c.p_in_car,c.p_pos,c.p_yaw,c.p_v,
+       c.act,c.act_t,c.walk_s,c.walk_len,c.scared);
+    io.list(c.walk,8192);
+    auto path=[&](auto& ptr) {
+        bool have=bool(ptr);
+        io(have);
+        if constexpr(IO::reading) ptr=have ? std::make_shared<Path>() : nullptr;
+        if (!have) return;
+        auto& p=*ptr;
+        io(p.len,p.rev,p.route);
+        io.list(p.pts,65536,[&](auto& pt){
+            io(pt.p,pt.s,pt.v,pt.lane,pt.lu,pt.cs);
+            live::check(pt.lane<0 || size_t(pt.lane)<lanes);
+        });
+        io.list(p.ev,65536,[&](auto& ev){
+            io(ev.s_stop,ev.s_conf,ev.lane,ev.u_other);
+            live::check(size_t(ev.lane)<lanes);
+        });
+        live::check(p.pts.size()>=2 && p.len>=0 && p.route.size()<65536);
+    };
+    path(c.path); path(c.next);
+}
+}
+
+std::string Commute::moving() const {
+    if (!d_->ok) return {};
+    live::Writer out;
+    out(d_->rng.s);
+    out.list(d_->bay_user,65536);
+    out.list(d_->cars,kMaxViews,[&](auto& c){moving_commuter(out,c,d_->lanes.size());});
+    return std::move(out.bytes);
+}
+
+bool Commute::restore_moving(const std::string& data) {
+    if (!d_->ok) return false;
+    try {
+        live::Reader in(data);
+        auto cars=d_->cars;
+        auto users=d_->bay_user;
+        uint32_t seed=0;
+        in(seed);
+        in.list(users,65536);
+        live::check(users.size()==d_->bay_user.size());
+        for (int id:users) live::check(id>=-2 && id<int(cars.size()));
+        size_t index=0;
+        auto bay=[&](int i){return i==-1 || size_t(i)<users.size();};
+        in.list(cars,kMaxViews,[&](auto& c){
+            live::check(index<d_->cars.size());
+            const auto& original=d_->cars[index++];
+            moving_commuter(in,c,d_->lanes.size());
+            live::check(c.home==original.home && c.work==original.work &&
+                c.phase<=AtGarage && bay(c.bay) && bay(c.bay2) && bay(c.park_bay) &&
+                glm::length(c.pos)<1000000 && std::abs(c.v)<250 &&
+                (!c.path || c.ev<=c.path->ev.size()));
+        });
+        in.end();
+        live::check(cars.size()==d_->cars.size());
+        d_->cars=std::move(cars);
+        d_->bay_user=std::move(users);
+        d_->rng.s=seed;
+        return true;
+    } catch (...) { return false; }
+}
+
+void Commute::checkpoint(town::Continuity& state) const {
+    state.parking.clear();
+    for (int k=0;k<int(d_->cars.size());++k) {
+        const auto& c=d_->cars[k];
+        if (!c.present || c.dead || c.pdead || c.abandoned || c.bay<0 ||
+            (c.phase!=Inside && c.phase!=Home) || d_->bay_user[c.bay]!=k) continue;
+        const auto& b=d_->setup.bays[c.bay];
+        if (glm::distance(c.pos,b.p)>.75f) continue;
+        state.parking.push_back({k,int(c.look),c.bay,b.p.x,b.p.z,std::clamp(c.timer,0.f,86400.f)});
+    }
+}
+void Commute::resume(const town::Population& p) {
+    for (int k=0;k<int(d_->cars.size());++k) {
+        auto& c=d_->cars[k];
+        const auto traits=p.character(kMaxAgents+k);
+        c.factor=std::clamp(c.factor+.045f*(traits.risk-traits.discipline),.84f,1.08f);
+        c.gap_t=std::clamp(c.gap_t+.24f*(traits.caution-traits.aggression),1.2f,2.f);
+    }
+    // A changed road graph or new owner of a bay always wins over a saved reservation.
+    for (const auto& a:p.continuity.parking) {
+        if (size_t(a.driver)>=d_->cars.size() || size_t(a.bay)>=d_->setup.bays.size()) continue;
+        auto& c=d_->cars[a.driver];
+        const auto& b=d_->setup.bays[a.bay];
+        if (int(c.look)!=a.look || std::abs(b.p.x-a.x)+std::abs(b.p.z-a.z)>.1f ||
+            (b.home>=0 ? b.home!=c.home : b.work!=c.work) ||
+            (d_->bay_user[a.bay]>=0 && d_->bay_user[a.bay]!=a.driver)) continue;
+        if (!d_->bay_fits(a.bay,c.look)) continue;
+        bool occupied=false;
+        for (const auto& other:d_->cars)
+            if (&other!=&c && other.present && glm::distance(other.pos,b.p)<2.15f) { occupied=true; break; }
+        if (occupied) continue;
+        d_->go_home(c,false);
+        c.present=true; c.bay=a.bay; d_->bay_user[a.bay]=a.driver;
+        d_->park_at_bay(c);
+        c.phase=b.home>=0 ? Home : Inside;
+        c.timer=a.remaining;
+    }
+    update_health(p);
+}
+void Commute::update_health(const town::Population& p) {
+    for (int k=0;k<int(d_->cars.size());++k) {
+        auto& c=d_->cars[k];
+        c.sick_leave=p.on_leave(kMaxAgents+k,p.minute);
+        c.convalescent=p.limping(kMaxAgents+k);
+    }
+}
 int Commute::count() const { return int(d_->cars.size()); }
 
 void Commute::set_brain(Brain* brain) { d_->brain = brain; }
@@ -3479,6 +3626,8 @@ void Commute::views(std::vector<View>& out, int base) const {
         p.pos = p.hidden ? (in_car ? c.pos : glm::vec3(c.pos.x, -20000.0f, c.pos.z)) : c.p_pos;
         p.yaw = c.p_hidden ? c.yaw : c.p_yaw;
         p.pose = (c.phase == WalkIn || c.phase == WalkOut || c.abandoned) ? (c.scared > 0.0f ? Pose::Run : Pose::Walk) : Pose::Stand;
+        p.traffic=c.traffic_step.pose();
+        if (c.traffic_step.active()) p.pose=c.p_v>.14f ? (c.p_v>2.2f ? Pose::Run:Pose::Walk):Pose::Stand;
         p.speed = p.pose != Pose::Stand ? c.p_v : 0.0f;
         if (p.pose == Pose::Run) {
             p.mood = mood_byte(Mood::Flee, 0);
@@ -3531,6 +3680,38 @@ void Commute::beside_course(std::vector<Beside>& out) const {
 void Commute::cars_near(glm::vec3 p, float r, std::vector<glm::vec4>& out) const {
     for (const Car& c : d_->cars)
         if (c.present && glm::distance(xz(c.pos), xz(p)) < r) out.push_back(glm::vec4(c.pos.x, c.pos.z, c.yaw, kCarKind[car_kind(c.look)].half_l));
+}
+
+bool Commute::fall(int k,unsigned look) {
+    if (k<0 || !(k&1) || size_t(k/2)>=d_->cars.size()) return false;
+    auto& c=d_->cars[size_t(k/2)];
+    if (c.plook!=look || c.p_hidden || c.pdead || c.p_in_car ||
+        !(c.phase==WalkIn || c.phase==WalkOut || c.abandoned)) return false;
+    c.fallen=c.p_hidden=true;
+    c.traffic_step={};
+    c.p_v=0;
+    return true;
+}
+
+bool Commute::get_up(int k,unsigned look,glm::vec3 feet,float yaw,float duration) {
+    if (k<0 || !(k&1) || size_t(k/2)>=d_->cars.size()) return false;
+    auto& c=d_->cars[size_t(k/2)];
+    if (!c.fallen || c.plook!=look || c.pdead) return false;
+    c.fallen=c.p_hidden=false;
+    if (duration>0) {
+        c.p_pos=feet; c.p_yaw=yaw;
+        c.traffic_step=game::TrafficStep::stand_up(duration);
+    }
+    return true;
+}
+
+bool Commute::avoid_car(int k,const game::TrafficStep& move) {
+    if (k<0 || !(k&1) || size_t(k/2)>=d_->cars.size()) return false;
+    auto& c=d_->cars[size_t(k/2)];
+    if (c.p_hidden || c.pdead || c.p_in_car || !(c.phase==WalkIn || c.phase==WalkOut || c.abandoned) ||
+        (c.traffic_step.active() && (!move.struck || c.traffic_step.struck))) return false;
+    c.traffic_step=move;
+    return true;
 }
 
 void Commute::injury_pace(int k, float speed) {

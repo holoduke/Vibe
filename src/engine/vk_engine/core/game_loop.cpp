@@ -84,12 +84,19 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     // E toggles terrain edit mode (task #201). Edge-detected so a held
     // key doesn't oscillate. Only fires while playing — pressing E in
     // the menu shouldn't drop into edit-mode behind the menu.
+    static const auto ar_use = [] {
+        std::array<int,2> frames{-1,-1};
+        if (const char* s = std::getenv("VIBE_TEST_AR")) std::sscanf(s,"hold,%d,%d",&frames[0],&frames[1]); // hold,first,last holds Use in the AR view
+        return frames;
+    }();
+    if (ar_use[0] >= 0 && int(frame_number_) >= ar_use[0] && int(frame_number_) <= ar_use[1]) in.edit_key = true;
     bool edit_edge = in.edit_key && !prev_edit_key_;
     prev_edit_key_ = in.edit_key;
     // (at the control house's launch button E presses the button instead)
     // (the editor is a developer's since 2026-12-07: E only uses things unless editor_allowed - settings_types.h)
     const bool may_edit = editor_allowed(game_);
     if (!may_edit && terrain_edit_mode_) terrain_edit_mode_ = false;
+    if (ar_vehicle_input(edit_edge, in.edit_key, frame_dt)) edit_edge = false;
     if (edit_edge && state_ == State::Playing && !(!terrain_edit_mode_ && (minigame_use() || sleep_use() || pilot_use() || talk_use() || seat_use() || spot_use() || jeep_use() || rocket_press_button() || stdet_use() || tower_use() || wdoor_use())) && may_edit) {
         terrain_edit_mode_ = !terrain_edit_mode_;
         log::infof("[terrain] edit mode %s (E)",

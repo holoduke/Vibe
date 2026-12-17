@@ -295,7 +295,7 @@ struct PhysicsWorld::Impl {
     // greedy decomposition produced the same boxes (e.g. carves outside
     // the collision-build radius, or no carves between two cadence ticks).
     size_t voxel_shape_hash = 0;
-    struct Ragdoll { std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground; };
+    struct Ragdoll { std::vector<RagdollPart> bind; std::vector<JPH::BodyID> bodies; std::vector<JPH::Ref<JPH::Constraint>> joints; JPH::BodyID floor, ground; };
     std::unordered_map<uint32_t, Ragdoll> ragdolls;
     std::unordered_map<uint32_t, JPH::BodyID> corpse_cars;     // (corpse_cars_set)
     struct CorpsePin { uint32_t rag, car; JPH::Ref<JPH::Constraint> c; };
@@ -1371,10 +1371,11 @@ uint32_t PhysicsWorld::add_dynamic_sphere(glm::vec3 c, float radius,
 
 uint32_t PhysicsWorld::add_ragdoll(const RagdollPart* parts, size_t n, glm::vec3 linvel,
                                    const glm::vec3* floor_point, glm::vec3 floor_normal,
-                                   const float* ground, int ground_n, glm::vec2 ground_origin, float ground_cell) {
+                                   const float* ground, int ground_n, glm::vec2 ground_origin, float ground_cell, float part_speed_limit) {
     if (n == 0 || n > 32) return 0;
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     Impl::Ragdoll rg;
+    rg.bind.assign(parts,parts+n);
     if (ground && ground_n >= 4) {          // the real ground under it, as a height field (as a car's: vehicle_set_ground)
         int block = 2;
         for (int b = 8; b >= 2; b >>= 1) if (ground_n % b == 0) { block = b; break; }
@@ -1452,7 +1453,7 @@ uint32_t PhysicsWorld::add_ragdoll(const RagdollPart* parts, size_t n, glm::vec3
         bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         bcs.mMassPropertiesOverride.mMass = p.mass;
         // (whatever hits it: a body does not leave faster than one thrown by a blast)
-        if (!kOld) { bcs.mMaxLinearVelocity = 25.0f; bcs.mMaxAngularVelocity = 30.0f; }
+        if (!kOld) { bcs.mMaxLinearVelocity = std::clamp(part_speed_limit,25.f,62.f); bcs.mMaxAngularVelocity = 30.0f; }
         bcs.mLinearVelocity = JPH::Vec3(linvel.x, linvel.y, linvel.z);
         bcs.mLinearDamping = 0.08f;
         bcs.mAngularDamping = 0.55f;
@@ -1593,6 +1594,30 @@ glm::vec3 PhysicsWorld::ragdoll_part_velocity(uint32_t id, size_t part) const {
     return glm::vec3(v.GetX(), v.GetY(), v.GetZ());
 }
 
+bool PhysicsWorld::ragdoll_capture(uint32_t id, size_t part, RagdollPart& bind, RagPose& pose) const {
+    if (!ragdoll_part(id,part,pose.centre,pose.rotation)) return false;
+    const auto& rag=impl_->ragdolls.at(id);
+    bind=rag.bind[part];
+    pose.velocity=ragdoll_part_velocity(id,part);
+    const auto w=impl_->system.GetBodyInterface().GetAngularVelocity(rag.bodies[part]);
+    pose.spin={w.GetX(),w.GetY(),w.GetZ()};
+    return true;
+}
+
+void PhysicsWorld::ragdoll_pose(uint32_t id, size_t part, const RagPose& pose) {
+    auto it=impl_->ragdolls.find(id);
+    if (it==impl_->ragdolls.end() || part>=it->second.bodies.size()) return;
+    auto b=it->second.bodies[part];
+    if (b.IsInvalid()) return;
+    const auto& p=pose.centre;
+    const auto q=glm::normalize(pose.rotation);
+    const auto& v=pose.velocity;
+    const auto& w=pose.spin;
+    auto& bi=impl_->system.GetBodyInterface();
+    bi.SetPositionAndRotation(b,JPH::RVec3(p.x,p.y,p.z),JPH::Quat(q.x,q.y,q.z,q.w),JPH::EActivation::Activate);
+    bi.SetLinearAndAngularVelocity(b,JPH::Vec3(v.x,v.y,v.z),JPH::Vec3(w.x,w.y,w.z));
+}
+
 bool PhysicsWorld::ragdoll_active(uint32_t id) const {
     auto it = impl_->ragdolls.find(id);
     if (it == impl_->ragdolls.end()) return false;
@@ -1665,7 +1690,8 @@ void PhysicsWorld::corpse_cars_set(const CorpseCar* cars, size_t n, float dt) {
             JPH::ShapeSettings::ShapeResult sr = cs.Create();
             if (sr.HasError()) continue;
             JPH::BodyCreationSettings bcs(sr.Get(), p, q, JPH::EMotionType::Kinematic, Layers::CORPSE);
-            bcs.mFriction = 0.6f;
+            // Clothing slides over painted panels. Retain the grip of seats.
+            bcs.mFriction = c.key & 0x40000000u ? .6f:.12f;
             const JPH::BodyID id = bi.CreateAndAddBody(bcs, JPH::EActivation::Activate);
             if (!id.IsInvalid()) impl_->corpse_cars.emplace(c.key, id);
             continue;
@@ -1954,13 +1980,11 @@ struct PhysicsWorld::VehicleImpl {
         glm::vec2 pitch_roll{0};
     };
     std::unordered_map<uint32_t, OtherCar> cars;
+    // A withdrawn cage leaves the rigid proxy at its predicted position
+    // until the next vehicle_set_cars refreshes the driver's pose.
+    JPH::BodyID withdrawn;
     std::unordered_map<uint32_t, CarReconcile> predictions;
     PeerDamage peer_damage;
-    // Keep an independent no-contact trajectory for one unconfirmed
-    // remote driver. A second impact invalidates it.
-    std::unique_ptr<cage_car::Car> unstruck;
-    uint32_t trial_key=0;
-    float trial_age=0;
     // (crashes round 4: the other cars that are bodies of finite mass for a while - vehicle_car_crash. The cage moves them; their
     //  bodies here are put where the cage has them, not where their owners say)
     struct DynCar { cage_car::OtherBody b; glm::mat4 B0{1.0f}; glm::vec3 com0{0.0f}; float left = 0.0f, elapsed = 0.0f; uint32_t driver = 0; bool struck = false; };
@@ -1976,11 +2000,115 @@ struct PhysicsWorld::VehicleImpl {
         CarPush pending;
         bool ready = false;
     };
+    // One bounded alternative history. Exclude one disputed driver,
+    // preserving the other driver's interaction, including permanent
+    // deformation and the impulse history used for host reconciliation.
+    struct Trial {
+        uint32_t key;
+        float age=0;
+        cage_car::Car local;
+        struct Other {
+            Pair pair;
+            PeerDamage damage;
+            CarReconcile prediction;
+            bool tracked=false, main_touched=false, confirmed=false;
+            float contact_time=0;
+            explicit Other(const Pair& p) : pair(p) {}
+        };
+        std::unique_ptr<Other> other;
+        Trial(uint32_t k,const cage_car::Car& car) : key(k),local(car) {}
+    };
+    std::unique_ptr<Trial> trial;
     std::vector<std::unique_ptr<Pair>> partners;
     CrashBudget budget;
     Pair* partner(uint32_t key) const {
         for (const auto& live : partners) if (live->key==key) return live.get();
         return nullptr;
+    }
+    static void record_peer(Pair& pair, cage_car::Car& local, const cage_car::Car::PairStats& s,
+                            glm::vec3 relative, PeerDamage& damage, CarReconcile& prediction, bool report) {
+        const float mass=local.params().d.mass;
+        const float peer_mass=pair.car.params().d.mass;
+        const float closing=glm::dot(relative,s.normal);
+        if (s.strongest>std::max(3.f,damage.strength)) {
+            damage.strength=s.strongest;
+            damage.slide=s.slip; damage.local=s.skin_a;
+            damage.point=s.point;
+            damage.inward=glm::transpose(local.rotation())*-s.normal;
+        }
+        damage.speed=std::max(damage.speed,closing*peer_mass/(peer_mass+mass));
+        if (report && s.strongest>3 && local.hits().size()<64 && closing>.1f)
+            local.hits().push_back({s.point,-s.normal,closing,s.slip,!pair.touched,pair.key+1});
+        pair.touched=true;
+        // A couple can have zero net force but a nonzero moment.
+        const auto dw=glm::inverse(local.inertia())*s.moment_a;
+        prediction.record(-glm::vec2(s.transfer.x,s.transfer.z)/mass,dw.y);
+        if (report && std::getenv("VIBE_LOG_CRASH4"))
+            log::infof("[peercage] %u speed %.2f impulse %.1f depth %.4f",pair.key,closing,s.impulse,s.penetration);
+    }
+    void reconcile(cage_car::Car& car, CarReconcile& prediction, float dt) {
+        const auto correction=prediction.step(dt);
+        if (glm::dot(correction.dv,correction.dv)>1e-12f)
+            car.impulse(glm::vec3(correction.dv.x,0,correction.dv.y)*desc.mass,car.com());
+        if (std::abs(correction.yaw)>1.e-6f)
+            car.angular_impulse(car.inertia()*glm::vec3(0,correction.yaw,0));
+        if (glm::dot(correction.shift,correction.shift)>1.e-12f)
+            car.shift({correction.shift.x,0,correction.shift.y});
+    }
+    bool step_trial(float dt, cage_car::World& w, const cage_car::Car::GroupStats& result) {
+        auto& t=*trial;
+        t.age+=dt;
+        if (t.age>.32f || partners.size()!=(t.other ? 2u:1u)) return false;
+        // A wheel ray on flat ground is harmless. Do not rewind a separate
+        // world collision, or feed its side effects through a second time.
+        auto struck=[&](cage_car::Car& car) {
+            for (const auto& hit:car.hits()) {
+                if (hit.other && partner(hit.other-1)) continue;
+                if (hit.other || (hit.fresh && hit.closing>1.f) ||
+                    (std::abs(hit.normal.y)<.65f && hit.closing>.1f)) return true;
+            }
+            return false;
+        };
+        if (struck(*cage)) return false;
+        if (!t.other) t.local.step(dt,w);
+        else {
+            auto& o=*t.other;
+            const size_t a=partners[0]->key==t.key ? 1:2;
+            const size_t b=3-a;
+            auto& first=*partners[a-1];
+            auto& second=*partners[b-1];
+            const auto& edge=result.edge[0][b];
+            const auto& chain=result.edge[1][2];
+            if (struck(second.car)) return false;
+            // Admission order can differ from impact order. If the second
+            // candidate was the only car to touch, exclude it instead.
+            // The disjoint first car already advanced once in the group.
+            if (!first.touched && !o.tracked && edge.impulse>0 &&
+                !result.edge[0][a].contacts && !chain.contacts && !predictions.count(t.key)) {
+                t.local.step(dt,w);
+                t.key=second.key;
+                t.other=std::make_unique<Trial::Other>(first);
+                t.other->pair.age+=dt;
+            } else {
+                o.main_touched|=edge.impulse>0 || chain.impulse>0;
+                o.pair.age+=dt;
+                o.contact_time=std::max(0.f,o.contact_time-dt);
+                const auto relative=t.local.velocity()-o.pair.car.velocity();
+                const auto hit=t.local.step_pair(dt,w,o.pair.car,w);
+                if (!o.pair.car.finite() || struck(o.pair.car)) return false;
+                o.pair.car.hits().clear();
+                for (const auto& dent:t.local.skin().fresh) car_skin::record(o.damage.dents,dent);
+                if (hit.impulse>0) {
+                    o.tracked=true;
+                    o.contact_time=.5f;
+                    record_peer(o.pair,t.local,hit,relative,o.damage,o.prediction,false);
+                }
+                if (o.tracked) reconcile(t.local,o.prediction,dt);
+            }
+        }
+        if (!t.local.finite() || struck(t.local)) return false;
+        t.local.hits().clear();
+        return true;
     }
     WheelGround wheel_ground;
     std::vector<float> patch_samples;  // (Jolt keeps a pointer for the shape's life only: kept anyway)
@@ -2058,7 +2186,7 @@ struct PhysicsWorld::VehicleImpl {
             JPH::BodyID self;
             const VehicleImpl* owner=nullptr;
             bool ShouldCollide(const JPH::BodyID& id) const override {
-                if (id==self) return false;
+                if (id==self || id==owner->withdrawn) return false;
                 for (const auto& live : owner->partners) if (live->proxy==id) return false;
                 return true;
             }
@@ -2066,6 +2194,8 @@ struct PhysicsWorld::VehicleImpl {
         };
         void collide(const cage_car::Car& car, std::vector<cage_car::Contact>& out) override {
             auto shape=v->cage_shape;
+            if (v->trial && v->trial->other && &car==&v->trial->other->pair.car)
+                shape=v->trial->other->pair.shape;
             for (const auto& live : v->partners) if (&car==&live->car) shape=live->shape;
             const glm::mat4 P = car.pose();
             const glm::quat gq = glm::normalize(glm::quat_cast(glm::mat3(P)));
@@ -2332,7 +2462,9 @@ uint32_t PhysicsWorld::vehicle_create(const VehicleDesc& d) {
         vehicle_->desc = d;
         JPH::BodyCreationSettings kb(sr0.Get(), JPH::RVec3(d.position.x, d.position.y, d.position.z),
                                      JPH::Quat::sRotation(JPH::Vec3::sAxisY(), d.yaw), JPH::EMotionType::Kinematic, Layers::MOVING);
-        kb.mFriction = 0.6f; kb.mRestitution = 0.12f;
+        // This is the kinematic shell seen by loose objects and ragdolls.
+        // Tyre grip and chassis contacts are resolved by the cage itself.
+        kb.mFriction = .12f; kb.mRestitution = .025f;
         vehicle_->body = bi.CreateAndAddBody(kb, JPH::EActivation::Activate);
         if (vehicle_->body.IsInvalid()) { vehicle_.reset(); return 0; }
         vehicle_->wheel_ground.self = vehicle_->body;
@@ -2553,7 +2685,7 @@ bool PhysicsWorld::vehicle_exists() const { return vehicle_ && !vehicle_->body.I
 
 void PhysicsWorld::vehicle_input(float forward, float right, float brake, float handbrake, float dt, float pedal) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->cage->input(forward, right, brake, handbrake, pedal); if (vehicle_->unstruck) vehicle_->unstruck->input(forward, right, brake, handbrake, pedal); return; }
+    if (vehicle_->cage) { vehicle_->cage->input(forward, right, brake, handbrake, pedal); if (vehicle_->trial) vehicle_->trial->local.input(forward, right, brake, handbrake, pedal); return; }
     auto* c = static_cast<JPH::WheeledVehicleController*>(vehicle_->constraint->GetController());
     VehicleImpl& V = *vehicle_;
     JPH::VehicleTransmission& tr = c->GetTransmission();
@@ -2673,7 +2805,7 @@ void PhysicsWorld::vehicle_teleport(glm::vec3 position, float yaw, float roll) {
     vehicle_->prev_valid = false;
     const JPH::Quat jq = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), yaw) * JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), roll);
     if (vehicle_->cage) {
-        vehicle_->unstruck.reset(); vehicle_->cage->teleport(glm::translate(glm::mat4(1.0f), position) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), roll, glm::vec3(0.0f, 0.0f, 1.0f)));
+        vehicle_->trial.reset(); vehicle_->cage->teleport(glm::translate(glm::mat4(1.0f), position) * glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::rotate(glm::mat4(1.0f), roll, glm::vec3(0.0f, 0.0f, 1.0f)));
         impl_->system.GetBodyInterface().SetPositionAndRotation(vehicle_->body, JPH::RVec3(position.x, position.y, position.z), jq, JPH::EActivation::Activate);
         return;
     }
@@ -2686,7 +2818,10 @@ void PhysicsWorld::vehicle_shift(glm::vec3 delta) {
     if (!vehicle_exists()) return;
     vehicle_->prev_valid = false;
     if (vehicle_->cage) vehicle_->cage->shift(delta);
-    if (vehicle_->unstruck) vehicle_->unstruck->shift(delta);
+    if (auto& trial=vehicle_->trial) {
+        trial->local.shift(delta);
+        if (trial->other) trial->other->pair.car.shift(delta);
+    }
     for (auto& live : vehicle_->partners) live->car.shift(delta);
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     const JPH::RVec3 p = bi.GetPosition(vehicle_->body);
@@ -2694,7 +2829,7 @@ void PhysicsWorld::vehicle_shift(glm::vec3 delta) {
 }
 
 void PhysicsWorld::vehicle_burnout(bool on) {
-    if (vehicle_exists() && vehicle_->cage) { vehicle_->cage->set_burnout(on); if (vehicle_->unstruck) vehicle_->unstruck->set_burnout(on); vehicle_->burnout = on; return; }
+    if (vehicle_exists() && vehicle_->cage) { vehicle_->cage->set_burnout(on); if (vehicle_->trial) vehicle_->trial->local.set_burnout(on); vehicle_->burnout = on; return; }
     if (!vehicle_exists() || vehicle_->burnout == on) return;
     vehicle_->burnout = on;
     // The brake input works on every wheel by its own settings' torque: the rear wheels' is
@@ -2718,13 +2853,13 @@ void PhysicsWorld::vehicle_burnout(bool on) {
 
 void PhysicsWorld::vehicle_push(glm::vec3 impulse) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->unstruck.reset(); vehicle_->cage->impulse(impulse, vehicle_->cage->com()); return; }
+    if (vehicle_->cage) { vehicle_->trial.reset(); vehicle_->cage->impulse(impulse, vehicle_->cage->com()); return; }
     impl_->system.GetBodyInterface().AddImpulse(vehicle_->body, JPH::Vec3(impulse.x, impulse.y, impulse.z));
 }
 
 void PhysicsWorld::vehicle_impulse(glm::vec3 impulse, glm::vec3 at) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->unstruck.reset(); vehicle_->cage->impulse(impulse, at); return; }
+    if (vehicle_->cage) { vehicle_->trial.reset(); vehicle_->cage->impulse(impulse, at); return; }
     impl_->system.GetBodyInterface().AddImpulse(vehicle_->body, JPH::Vec3(impulse.x, impulse.y, impulse.z), JPH::RVec3(at.x, at.y, at.z));
 }
 
@@ -2863,6 +2998,7 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
     if (!vehicle_exists()) return;
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     VehicleImpl& V = *vehicle_;
+    V.withdrawn=JPH::BodyID();
     for (auto& kv : V.cars) kv.second.seen = false;
     V.partners.erase(std::remove_if(V.partners.begin(),V.partners.end(),[&](const auto& live) {
         for (size_t i=0;i<count;++i) if (cars[i].key==live->key && cars[i].n_boxes) {
@@ -2874,7 +3010,13 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
         }
         return true;
     }),V.partners.end());
-    if (V.unstruck && !V.partner(V.trial_key)) V.unstruck.reset();
+    if (V.trial && !V.partner(V.trial->key)) V.trial.reset();
+    if (V.trial && V.trial->other && !V.partner(V.trial->other->pair.key)) {
+        // An untouched bystander can quietly leave the interest set.
+        // Never restore a car after its driver or lifetime changed.
+        if (V.trial->other->pair.touched || V.trial->other->main_touched || V.trial->other->tracked) V.trial.reset();
+        else V.trial->other.reset();
+    }
     bool changed = false;
     // (crashes round 4: a car in a crash is where the cage has pushed it, for its window; then its owner's again)
     if (!V.dyn.empty() && V.cage) {
@@ -3025,7 +3167,7 @@ void PhysicsWorld::vehicle_set_cars(const CarBody* cars, size_t count, float dt)
 
 void PhysicsWorld::vehicle_angular_impulse(glm::vec3 impulse) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->unstruck.reset(); vehicle_->cage->angular_impulse(impulse); return; }
+    if (vehicle_->cage) { vehicle_->trial.reset(); vehicle_->cage->angular_impulse(impulse); return; }
     impl_->system.GetBodyInterface().AddAngularImpulse(vehicle_->body, JPH::Vec3(impulse.x, impulse.y, impulse.z));
 }
 
@@ -3033,7 +3175,7 @@ void PhysicsWorld::vehicle_set_surface(const float grip[4], const float drag[4],
     if (!vehicle_) return;
     for (int w = 0; w < 4; ++w) { vehicle_->surf_grip[w] = std::clamp(grip[w], 0.05f, 2.0f); vehicle_->surf_drag[w] = std::clamp(drag[w], 0.0f, 2.0f); }
     if (vehicle_->cage) vehicle_->cage->set_surface(grip, drag, fit);
-    if (vehicle_->unstruck) vehicle_->unstruck->set_surface(grip, drag, fit);
+    if (vehicle_->trial) vehicle_->trial->local.set_surface(grip, drag, fit);
 }
 
 void PhysicsWorld::vehicle_take_contacts(std::vector<VehicleContact>& out,PeerDamage* peer) {
@@ -3042,7 +3184,7 @@ void PhysicsWorld::vehicle_take_contacts(std::vector<VehicleContact>& out,PeerDa
     if (!vehicle_) return;
     VehicleImpl& V = *vehicle_;
     if (V.cage) {
-        if (!V.unstruck) {
+        if (!V.trial) {
             if (peer) *peer=std::move(V.peer_damage);
             V.peer_damage={};
         }
@@ -3069,7 +3211,7 @@ void PhysicsWorld::vehicle_set_cage_shape(const std::vector<float>& rest, const 
     if (vehicle_ && vehicle_->cage) vehicle_->cage->set_shape(rest, local);
 }
 
-bool PhysicsWorld::vehicle_pending_hit() const { return vehicle_ && vehicle_->unstruck; }
+bool PhysicsWorld::vehicle_pending_hit() const { return vehicle_ && vehicle_->trial; }
 
 bool PhysicsWorld::vehicle_is_cage() const { return vehicle_ && vehicle_->cage; }
 float PhysicsWorld::vehicle_cage_yaw_inertia() const {
@@ -3110,20 +3252,50 @@ void PhysicsWorld::vehicle_confirm_crash(uint32_t key,uint32_t driver,uint32_t s
         if (cleared || v.dyn.count(key) || it->second.contact_time>0 || age>.26f ||
             age<-.12f || !sequence) return;
     }
-    const bool accepted=v.predictions[key].confirm(sequence,age,impulse/v.desc.mass,yaw,cleared);
-    if (accepted && v.unstruck && key==v.trial_key) {
-        if (cleared) {
-            // Recover springs, failed beams, hub offsets, spin and the
-            // original engine state. Limit the visible position correction.
-            auto delta=v.cage->com()-v.unstruck->com();
-            const auto distance=glm::length(delta);
-            if (distance>.20f) v.unstruck->shift(delta*(1.f-.20f/distance));
-            v.cage=std::move(v.unstruck);
-            v.predictions.erase(key);
-            v.peer_damage={};
-            it->second.contact_time=0;
-            std::erase_if(v.partners,[&](const auto& live){return live->key==key;});
-        } else v.unstruck.reset();
+    const auto dv=impulse/v.desc.mass;
+    const bool accepted=v.predictions[key].confirm(sequence,age,dv,yaw,cleared);
+    if (accepted && v.trial) {
+        auto& trial=*v.trial;
+        if (key==trial.key) {
+            // A confirmed second blow must survive the swap. If it only
+            // happened in the primary group, retain that group and use
+            // the normal impulse correction for the rejected contact.
+            const bool missing=trial.other && trial.other->confirmed &&
+                v.partner(trial.other->pair.key)->touched && !trial.other->pair.touched;
+            if (cleared && !missing) {
+                // Both bodies in the alternative must move together. Cap
+                // the visual correction without reopening their contact.
+                auto delta=v.cage->com()-trial.local.com();
+                const auto distance=glm::length(delta);
+                const auto shift=distance>.20f ? delta*(1.f-.20f/distance):glm::vec3(0);
+                trial.local.shift(shift);
+                *v.cage=std::move(trial.local);
+                v.predictions.erase(key);
+                v.peer_damage={};
+                if (auto& other=trial.other) {
+                    const auto k=other->pair.key;
+                    other->pair.car.shift(shift);
+                    *v.partner(k)=std::move(other->pair);
+                    v.peer_damage=std::move(other->damage);
+                    v.peer_damage.point+=shift;
+                    if (other->tracked) v.predictions[k]=std::move(other->prediction);
+                    else v.predictions.erase(k);
+                    auto& proxy=v.cars.at(k);
+                    proxy.contact_time=other->contact_time;
+                    proxy.peer_mass=v.partner(k)->car.params().d.mass;
+                }
+                it->second.contact_time=0;
+                v.withdrawn=it->second.id;
+                std::erase_if(v.partners,[&](const auto& live){return live->key==key;});
+            }
+            v.trial.reset();
+        } else if (trial.other && key==trial.other->pair.key) {
+            // A second independent clearance needs a different history.
+            // Fall back to the ordinary per-contact correction in that case.
+            auto& o=*trial.other;
+            if (cleared || !o.prediction.confirm(sequence,age,dv,yaw,false)) v.trial.reset();
+            else o.tracked=o.confirmed=true;
+        } else v.trial.reset();
     }
     if (std::getenv("VIBE_LOG_CRASH4"))
         log::infof("[reconcile] driver %u sequence %u age %.3f accepted %d",driver,sequence,age,int(accepted));
@@ -3148,25 +3320,7 @@ void PhysicsWorld::cage_step(float dt) {
         }
         const auto incoming=group[0]->velocity();
         const auto result=Car::step_group(dt,group,worlds,count);
-        if (auto& trial=vehicle_->unstruck) {
-            vehicle_->trial_age+=dt;
-            // Keep the normal body and its damage for a real second
-            // contact. A wheel ray on flat ground is not a body contact.
-            auto struck=[&](Car& car) {
-                for (const auto& hit:car.hits()) {
-                    if (hit.other==vehicle_->trial_key+1) continue;
-                    if (hit.other || (hit.fresh && hit.closing>1.f) ||
-                        (std::abs(hit.normal.y)<.65f && hit.closing>.1f)) return true;
-                }
-                return false;
-            };
-            if (count!=2 || vehicle_->trial_age>.32f || struck(*group[0])) trial.reset();
-            else {
-                trial->step(dt,w);
-                if (struck(*trial) || !trial->finite()) trial.reset();
-                else trial->hits().clear();
-            }
-        }
+        if (vehicle_->trial && !vehicle_->step_trial(dt,w,result)) vehicle_->trial.reset();
         // Keep the first four slots guaranteed. Admit one more connected
         // vehicle per tick under a quarter of the physics tick budget.
         // Never evict a chassis during an impact to meet this target.
@@ -3186,28 +3340,10 @@ void PhysicsWorld::cage_step(float dt) {
                 if (i==1) for (const auto& dent:group[0]->skin().fresh)
                     car_skin::record(damage.dents,dent);
                 if (s.impulse>0) {
-                    auto& local=*group[0];
                     auto& proxy=vehicle_->cars.at(pair->key);
                     proxy.contact_time=.5f;
                     proxy.peer_mass=car.params().d.mass;
-                    const float closing=glm::dot(incoming-v0,s.normal);
-                    if (s.strongest>std::max(3.f,damage.strength)) {
-                        damage.strength=s.strongest;
-                        damage.slide=s.slip; damage.local=s.skin_a;
-                        damage.point=s.point;
-                        damage.inward=glm::transpose(local.rotation())*-s.normal;
-                    }
-                    damage.speed=std::max(damage.speed,closing*proxy.peer_mass/(proxy.peer_mass+vehicle_->desc.mass));
-                    if (s.strongest>3 && local.hits().size()<64 && closing>.1f)
-                        local.hits().push_back({s.point,-s.normal,closing,s.slip,!pair->touched,pair->key+1});
-                    pair->touched=true;
-                    const glm::vec3 J=-s.transfer;
-                    // Distributed forces can create a couple even when their
-                    // net force is zero. Retain the moment of every sample.
-                    const auto dw=glm::inverse(local.inertia())*s.moment_a;
-                    vehicle_->predictions[pair->key].record(glm::vec2(J.x,J.z)/vehicle_->desc.mass,dw.y);
-                    if (std::getenv("VIBE_LOG_CRASH4"))
-                        log::infof("[peercage] %u speed %.2f impulse %.1f depth %.4f",pair->key,closing,s.impulse,s.penetration);
+                    vehicle_->record_peer(*pair,*group[0],s,incoming-v0,damage,vehicle_->predictions[pair->key],true);
                 }
                 car.hits().clear();
                 continue;
@@ -3309,14 +3445,7 @@ void PhysicsWorld::cage_step(float dt) {
             it=vehicle_->predictions.erase(it);
             continue;
         }
-        auto& car=*vehicle_->cage;
-        const auto correction=it->second.step(dt);
-        if (glm::dot(correction.dv,correction.dv)>1e-12f)
-            car.impulse(glm::vec3(correction.dv.x,0,correction.dv.y)*vehicle_->desc.mass,car.com());
-        if (std::abs(correction.yaw)>1.e-6f)
-            car.angular_impulse(car.inertia()*glm::vec3(0,correction.yaw,0));
-        if (glm::dot(correction.shift,correction.shift)>1.e-12f)
-            car.shift({correction.shift.x,0,correction.shift.y});
+        vehicle_->reconcile(*vehicle_->cage,it->second,dt);
         ++it;
     }
     const glm::mat4 P = vehicle_->cage->pose();
@@ -3393,13 +3522,17 @@ bool PhysicsWorld::vehicle_partner_motion(uint32_t key,glm::mat4& body,glm::vec2
 
 void PhysicsWorld::vehicle_pair_wheels(uint32_t key, unsigned missing, const float grip[4], const WheelFit* fit) {
     if (!vehicle_in_pair(key)) return;
-    auto& car=vehicle_->partner(key)->car;
-    for (int w=0;w<4;++w) {
-        const bool off=(missing&(1u<<w))!=0;
-        if (off!=car.wheel_is_off(w)) car.wheel_off(w,off);
-    }
-    const float drag[4]={};
-    car.set_surface(grip,drag,fit);
+    auto update=[&](cage_car::Car& car) {
+        for (int w=0;w<4;++w) {
+            const bool off=(missing&(1u<<w))!=0;
+            if (off!=car.wheel_is_off(w)) car.wheel_off(w,off);
+        }
+        const float drag[4]={};
+        car.set_surface(grip,drag,fit);
+    };
+    update(vehicle_->partner(key)->car);
+    const auto& trial=vehicle_->trial;
+    if (trial && trial->other && trial->other->pair.key==key) update(trial->other->pair.car);
 }
 
 bool PhysicsWorld::vehicle_start_pair(uint32_t key, const VehicleDesc& tune, const glm::mat4& body,
@@ -3423,12 +3556,14 @@ bool PhysicsWorld::vehicle_start_pair(uint32_t key, const VehicleDesc& tune, con
     pair->car.start_motion(velocity,yaw_rate,driver ? it->second.pitch_roll:glm::vec2(0));
     if (std::getenv("VIBE_LOG_CRASH4")) log::infof("[softpair] activated car %u with %zu nodes and %zu beams",key,p.nodes.size(),p.beams.size());
     auto& v=*vehicle_;
-    v.unstruck.reset();
-    if (driver && v.partners.empty() && v.dyn.empty() && v.predictions.empty() &&
-        v.peer_damage.strength==0 && v.peer_damage.dents.empty() && v.cage->hits().empty()) {
-        v.unstruck=std::make_unique<cage_car::Car>(*v.cage);
-        v.trial_key=key;
-        v.trial_age=0;
+    if (v.trial) {
+        // Never branch again for a fourth car or duplicate traffic
+        // ownership. The normal group remains the authoritative fallback.
+        if (!driver || v.trial->other || !v.dyn.empty() || v.predictions.count(key)) v.trial.reset();
+        else v.trial->other=std::make_unique<VehicleImpl::Trial::Other>(*pair);
+    } else if (driver && v.partners.empty() && v.dyn.empty() && v.predictions.empty() &&
+               v.peer_damage.strength==0 && v.peer_damage.dents.empty() && v.cage->hits().empty()) {
+        v.trial=std::make_unique<VehicleImpl::Trial>(key,*v.cage);
     }
     vehicle_->partners.push_back(std::move(pair));
     return true;
@@ -3445,6 +3580,7 @@ bool PhysicsWorld::vehicle_car_crash(uint32_t key, float mass, float inertia, gl
         if (!it->second.driver) it->second.left = std::max(it->second.left, seconds);
         return true;
     }
+    vehicle_->trial.reset();
     VehicleImpl::DynCar d;
     d.driver = vehicle_->cars.at(key).driver;
     if (d.driver && std::getenv("VIBE_LOG_CRASH4"))
@@ -3523,7 +3659,7 @@ namespace vibe {
 
 void PhysicsWorld::vehicle_local_impulse(glm::vec3 impulse, glm::vec3 at, float radius) {
     if (!vehicle_exists()) return;
-    if (vehicle_->cage) { vehicle_->unstruck.reset(); vehicle_->cage->local_impulse(impulse, at, radius); return; }
+    if (vehicle_->cage) { vehicle_->trial.reset(); vehicle_->cage->local_impulse(impulse, at, radius); return; }
     vehicle_impulse(impulse, at);
 }
 
@@ -3536,7 +3672,7 @@ void PhysicsWorld::vehicle_cage_morph(const std::vector<glm::vec3>& local, float
 }
 
 void PhysicsWorld::vehicle_wheel_off(int w, bool off) {
-    if (vehicle_ && vehicle_->unstruck && vehicle_->cage->wheel_is_off(w)!=off) vehicle_->unstruck.reset();
+    if (vehicle_ && vehicle_->trial && vehicle_->cage->wheel_is_off(w)!=off) vehicle_->trial.reset();
     if (vehicle_ && vehicle_->cage) vehicle_->cage->wheel_off(w, off);
 }
 

@@ -192,6 +192,15 @@ bool World::Impl::crowd_step(Agent& a, float dt) {
         glm::vec3 slot = crowd::ring_slot(b->pos, a.ring, b->id, room);
         const float r = glm::distance(glm::vec2(slot.x, slot.z), glm::vec2(b->pos.x, b->pos.z));
         a.manner = crowd::ring_manner(a.ring, b->id, r, glm::dot(room, room) > 0.0f);
+        if (const auto* m=population.continuity.recall(a.resident,population.minute)) {
+            const auto& e=m->event;
+            if (population.minute-e.when<=20 && glm::distance(glm::vec2(b->pos.x,b->pos.z),glm::vec2(e.x,e.z))<14.f) {
+                if (m->response==town::Response::Call) a.manner=kRingPhone;
+                if (m->response==town::Response::Alarm) a.manner=kRingUpset;
+                if (m->response==town::Response::Help)
+                    a.manner=r<=3.4f && glm::dot(room,room)==0.f ? kRingKneel : kRingPoint;
+            }
+        }
         const bool on_land = a.role == Hiker || a.role == Commuter || nearest_node(a.pos, a.zone ? int(a.zone) : -1) < 0
                           || glm::distance(nodes[size_t(nearest_node(a.pos, a.zone ? int(a.zone) : -1))].p, a.pos) > 15.0f;
         slot.y = on_land && ground_h ? stop_floor(glm::vec2(slot.x, slot.z), ground_h(slot.x, slot.z)) : a.pos.y;
@@ -251,6 +260,10 @@ void World::Impl::crowd_threats() {
             // (the nearest 48 are asked what is between while the step's probes for threats last - npc_impl.h kProbesPerStep; further ones are taken as half hidden)
             const float loss = !hearing ? 0.0f : (k < 48 && probes_left > kProbesForFlight) ? (++probes, --probes_left, hearing(t.pos, ear)) : 10.0f;
             float f = crowd::fear_of(t.kind, t.loud, glm::distance(ear, t.pos), loss);
+            if (t.kind==ThreatKind::Crash && a.resident>=0) {
+                const auto traits=population.character(a.resident);
+                f=std::min(crowd::kCrashMax,f*(1.f+.26f*(traits.caution-traits.confidence)));
+            }
             if (air) f = std::min(f, crowd::kCrashMax);
             if (old_burst && f < crowd::kFlee) continue;          // (a gun that has gone on for long: only who it is close to is frightened anew)
             if (f < 0.01f || !crowd::rearms(a.fear, f) || (a.numb > 0.0f && f < crowd::kFlee)) continue;      // (much weaker than the fear it has, or worn out lately: got used to)
@@ -333,7 +346,16 @@ void World::Impl::crowd_gather() {
             const Agent& a = agents[i];
             if (!crowd_can(a) || a.fear > 0.15f || !(a.mood == Mood::Calm || a.mood == Mood::Alert) || a.looked == b.id) continue;
             if (a.act == uint8_t(Act::CarEnter) || a.act == uint8_t(Act::CarExit) || (a.role == Commuter && a.cm_state == 1)) continue;
-            const float d = glm::distance(a.pos, b.pos);
+            float d = glm::distance(a.pos, b.pos);
+            if (d>=crowd::kGatherReach) continue;
+            if (const auto* m=population.continuity.recall(a.resident,population.minute)) {
+                const auto& e=m->event;
+                if (population.minute-e.when<=20 && glm::distance(glm::vec2(b.pos.x,b.pos.z),glm::vec2(e.x,e.z))<14.f) {
+                    if (m->response==town::Response::Alarm || m->response==town::Response::Victim) continue;
+                    if (m->response==town::Response::Help) d*=.32f;
+                    if (m->response==town::Response::Call) d*=.55f;
+                }
+            }
             if (d < bd) { bd = d; best = int(i); }
         }
         if (best < 0) continue;

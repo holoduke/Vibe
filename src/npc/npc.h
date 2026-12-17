@@ -27,6 +27,8 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include "game/traffic_step.h"
+#include "game/fall.h"
 
 #include "npc/crowd.h"
 #include "npc/pedestrian_cue.h"
@@ -118,6 +120,8 @@ struct View {
     float     speed = 0.0f;      // m/s (negative: a car reversing)
     uint8_t   item = 0;          // a person: what it carries (low four bits) and has set down (high four): Item
     town::Cue civic{};
+    game::TrafficPose traffic{};
+    game::RecoveryCue recovery{};
     social::Cue pedestrian{};     // local animation and diagnostics, not on the wire
     uint8_t   mood = 0;          // a person: THE CROWD (npc/crowd.h) - Mood in the low three bits, its manner in the next three (mood_of, manner_of)
 };
@@ -327,6 +331,9 @@ public:
     // roads do not make a network that reaches the car park from every home and back.
     bool set_commute(const CommuteSetup& setup, int commuters);
     // A resident count of zero uses the home map housing inventory. Explicit counts support simulations.
+    bool save_now();
+    void driven_car(uint32_t car);
+    void road_incident(int victim, float closing, bool fatal, uint32_t driver, uint32_t car);
     void configure_town(std::string path, town::Parallel parallel={}, int residents=10000);
     void set_cold(float cold);
     void set_street_conditions(float puddles,const std::vector<glm::vec3>& works);
@@ -362,6 +369,8 @@ public:
     bool commute_route(const std::string& through, std::vector<glm::vec4>& pts) const;
     // `traffic`: how many cars drive the road (tests make their own with add_car).
     void populate(uint32_t seed, int traffic = 26);
+    std::string moving() const;
+    bool restore_moving(const std::string& data, double game_minutes=0, double seconds=0);
     // One more car on the road (tests and scenarios; the authority's, after populate): `s` metres
     // along it, `dir` +1 / -1, wanting to drive `cruise` m/s. `style`: kCarPolice and kCarSiren.
     // Its number, or -1.
@@ -406,6 +415,11 @@ public:
     // crouched (Mood::Hide) or not, turned to `face` while he stands. on = false lets him go: he walks back to where the
     // fight took him from and his day goes on (a police officer: at once - his car's call has him). False: not a person
     // on foot of this world.
+    // Reserve a pedestrian's current task while physics owns the body.
+    bool fall(int id, unsigned look);
+    bool get_up(int id, unsigned look, glm::vec3 feet, float yaw, game::RecoveryCue cue);
+    void leave_fallen(int id, unsigned look);
+    bool avoid_car(int id, const game::TrafficStep& move);
     void injury_pace(int id, float metres_per_second);  // zero releases the limit
     bool fight(int id, bool on, glm::vec3 to = glm::vec3(0.0f), float speed = 0.0f, bool crouch = false, glm::vec3 face = glm::vec3(0.0f));
     // The players on foot (where their feet are; the authority's, given every frame): a car

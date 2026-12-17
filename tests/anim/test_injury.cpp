@@ -7,6 +7,190 @@
 using namespace vibe;
 using namespace vibe::anim;
 
+TEST_CASE("A knockdown waits for firm ground and a clear road, then recovers without adding gunshot wounds","[injury][pedestrian][getup]") {
+    using namespace vibe::game;
+    for (unsigned id=0;id<60;++id) {
+        auto soft=Fall::begin(id,4.f);
+        auto bruised=Fall::begin(id,5.5f);
+        auto sore=Fall::begin(id,7.2f);
+        CHECK(soft.outcome()==FallOutcome::Walk);
+        CHECK(bruised.outcome()==FallOutcome::Brace);
+        CHECK(sore.outcome()==FallOutcome::Limp);
+        CHECK(Fall::begin(id,12.f).outcome()==FallOutcome::Aid);
+        CHECK_FALSE(soft.sample(.05f,.3f,-8.f,8.f,false,true));
+        CHECK(soft.outcome()==FallOutcome::Aid);
+        CHECK_FALSE(soft.motion(Landing::Side).active());
+        for (int i=0;i<80;i++) {
+            CHECK_FALSE(sore.sample(.05f,2.f,0,0,false,true));
+            CHECK_FALSE(sore.sample(.05f,2.f,0,0,true,false));
+            CHECK_FALSE(sore.sample(.05f,2.f,0,1.3f,true,true));
+            CHECK_FALSE(soft.sample(.05f,2.f,0,0,true,true));
+        }
+        bool up=false;
+        for (int i=0;i<60;i++) up=sore.sample(.05f,4.f,0,0,true,true);
+        REQUIRE(up);
+        NpcInjury injury;
+        injury.stand(id,4,sore,Landing::Back,-1);
+        CHECK(injury.person(id,4));
+        CHECK_FALSE(injury.person(id,3));
+        CHECK(injury.hits==0);
+        CHECK(injury.gait.rise.active());
+        injury.tick(injury.gait.rise.duration+.1f);
+        CHECK(injury.gait.low==0.f);
+        CHECK(injury.gait.pace()<1.6f);
+        injury.tick(24.f);
+        CHECK_FALSE(injury.active());
+        injury.stand(id,4,bruised,Landing::Front,1);
+        injury.tick(injury.gait.rise.duration+.01f);
+        CHECK_FALSE(injury.active());
+        injury.stand(id,4,sore,Landing::Side,1);
+        CHECK_FALSE(injury.fatal(injury.identity,false));
+        CHECK(injury.hits==1);
+        CHECK_FALSE(injury.gait.rise.active());
+        bruised.sample(.05f,1.f,0,14.f,true,true);
+        CHECK(bruised.outcome()==FallOutcome::Aid);
+    }
+}
+
+TEST_CASE("A late observer catches up without replaying the stand or resetting the stepping foot","[anim][pedestrian][getup]") {
+    const auto fall=game::Fall::begin(17,7.2f);
+    auto cue=fall.cue(game::Landing::Back,-1,38);
+    const auto rise=cue.motion();
+    game::NpcInjury observer;
+    cue.elapsed=.48f*rise.duration;
+    observer.follow(4,7,cue);
+    CHECK(std::abs(observer.gait.rise.progress()-.48f)<.001f);
+    CHECK(observer.gait.side==-1.f);
+    CHECK(observer.gait.rise.landing==game::Landing::Back);
+    const float start=observer.gait.rise.time;
+    cue.elapsed=0;
+    observer.follow(4,7,cue);
+    CHECK(observer.gait.rise.time==start);
+    cue.elapsed=rise.duration+1;
+    observer.follow(4,7,cue);
+    REQUIRE_FALSE(observer.gait.rise.active());
+    CHECK(observer.gait.low==0);
+    observer.travel(0,0,.1f);
+    observer.travel(.12f,0,.1f);
+    const float phase=observer.gait.phase;
+    REQUIRE(phase>0);
+    observer.follow(4,7,cue);
+    CHECK(observer.gait.phase==phase);
+    game::NpcInjury late;
+    cue.elapsed=rise.duration+rise.limp-.825f;
+    late.follow(4,7,cue);
+    CHECK_FALSE(late.gait.rise.active());
+    CHECK(late.gait.style==observer.gait.style);
+    CHECK(late.gait.side==observer.gait.side);
+    CHECK(std::abs(late.gait.weight-.5f)<.001f);
+    late.tick(.83f);
+    CHECK_FALSE(late.active());
+    cue.serial++;
+    cue.elapsed=.1f;
+    observer.follow(4,7,cue);
+    CHECK(observer.gait.rise.active());
+    CHECK(observer.gait.phase==0.f);
+}
+
+TEST_CASE("A get-up starts from the actual landed skeleton and ends on the walking rig","[anim][pedestrian][getup]") {
+    fx::SetFixture f;
+    const auto& rig=f.set.runtime->rig();
+    const auto& sk=f.set.runtime->skeleton();
+    CharacterAnimator a(f.set);
+    CharacterAnimationInput in;
+    in.held=HeldItem::None;
+    in.dt=1.f/60.f;
+    in.grounded=true;
+    in.injury.low=in.injury.weight=1;
+    in.injury.style=4;
+    a.update(in);
+    game::LandingPose landed;
+    const auto previous=a.model();
+    std::vector<glm::vec3> position;
+    for (size_t j=0;j<previous.size();++j) {
+        const int parent=sk.parents[j];
+        const glm::mat3 rotation(previous[j]);
+        const bool hip=int(j)==rig[Role::Hips];
+        landed.rotation.push_back(glm::quat_cast(parent<0 || hip ? rotation :
+                                  glm::transpose(glm::mat3(previous[parent]))*rotation));
+        position.emplace_back(previous[j][3]);
+        if (hip) landed.hip=position.back();
+    }
+    game::NpcInjury injury;
+    injury.stand(1,3,game::Fall::begin(1,4.f),game::Landing::Front,1);
+    in.landing=&landed;
+    for (int i=0;i<140;i++) {
+        CAPTURE(i);
+        in.injury=injury.gait;
+        a.update(in);
+        REQUIRE(a.debug().invalid_poses==0);
+        const auto model=a.model();
+        for (auto role : {Role::Hips,Role::Head,Role::LeftHand,Role::RightFoot}) {
+            const int j=rig[role];
+            const auto p=glm::vec3(model[j][3]);
+            CAPTURE(j);
+            CHECK(glm::distance(p,position[j])<(i==0 ? .003f:.16f));
+            position[j]=p;
+        }
+        injury.tick(in.dt);
+    }
+    CHECK_FALSE(injury.active());
+    CHECK(position[rig[Role::Hips]].y>.7f);
+}
+
+TEST_CASE("Game rig stands from either side with intact limbs, ground support and a gradual transfer of weight","[anim][pedestrian][injury][asset][getup]") {
+    AnimationSet set;
+    std::string why;
+    if (!set.load((std::string(VIBE_SOURCE_DIR) + "/assets/character/soldier.qanim").c_str(), &why)) {
+        SKIP("Game rig unavailable: " << why);
+    }
+    const auto& rig=set.runtime->rig();
+    const auto& sk=set.runtime->skeleton();
+    for (auto face : {game::Landing::Front, game::Landing::Side, game::Landing::Back})
+    for (float side : {-1.f,1.f}) for (float speed : {4.f,5.5f,7.2f}) {
+        CharacterAnimator a(set);
+        CharacterAnimationInput in;
+        in.held=HeldItem::None;
+        in.dt=1.f/60.f;
+        in.grounded=true;
+        float slope=side*.09f;
+        in.ground_height=[](void* u,float,float z) { return z * *static_cast<float*>(u); };
+        in.ground_user=&slope;
+        game::NpcInjury injury;
+        injury.stand(2,7,game::Fall::begin(3,speed),face,side);
+        const float duration=injury.gait.rise.duration;
+        glm::vec3 previous{};
+        auto point=[&](Role r) { return glm::vec3(a.model()[rig[r]][3]); };
+        float lowest=10.f, contact=10.f, worstStep=0;
+        int worst=0;
+        for (int frame=0;frame<=100;++frame) {
+            CAPTURE(int(face),side,speed,frame);
+            in.injury=injury.gait;
+            a.update(in);
+            REQUIRE(a.debug().invalid_poses==0);
+            const auto hip=point(Role::Hips);
+            if (frame==0) CHECK(hip.y<.35f);
+            if (frame==100) CHECK(hip.y>.68f);
+            if (frame) worstStep=std::max(worstStep,glm::distance(hip,previous));
+            previous=hip;
+            for (Role r : {Role::LeftFoot,Role::RightFoot,Role::LeftHand,Role::RightHand,
+                           Role::LeftLeg,Role::RightLeg,Role::LeftForeArm,Role::RightForeArm}) {
+                const int j=rig[r];
+                const float length=glm::distance(point(r),glm::vec3(a.model()[sk.parents[j]][3]));
+                REQUIRE(std::abs(length-glm::length(sk.rest_local(j)))<.003f);
+                const float clearance=point(r).y-slope*point(r).z;
+                if (clearance<lowest) { lowest=clearance; worst=int(r); }
+                if (frame<45 && (r==Role::LeftHand || r==Role::RightHand)) contact=std::min(contact,clearance);
+            }
+            injury.tick(duration*.01f);
+        }
+        CAPTURE(int(face),side,speed,worst);
+        CHECK(lowest>-.025f);
+        CHECK(contact<.15f);
+        CHECK(worstStep<.075f);
+    }
+}
+
 TEST_CASE("Injured locomotion follows distance, recovers in stages and belongs to one identity", "[anim][injury]") {
     game::NpcInjury a;
     unsigned styles = 0;
@@ -66,6 +250,33 @@ TEST_CASE("Game rig: a resting crawler supports its weight on sloping ground", "
                 CAPTURE(int(r),clearance);
                 CHECK(clearance > -.02f);
                 CHECK(clearance < .16f);
+            }
+        }
+    }
+}
+
+TEST_CASE("A walker can brace or look back in each traffic pose without stretching the rig", "[anim][pedestrian][injury]") {
+    fx::SetFixture f;
+    const auto& rig=f.set.runtime->rig();
+    const auto& sk=f.set.runtime->skeleton();
+    CharacterAnimator a(f.set);
+    CharacterAnimationInput in;
+    in.held=HeldItem::None;
+    in.dt=1.f/60.f;
+    in.grounded=true;
+    for (bool contact:{true,false}) for (float side:{-1.f,1.f}) for (int style=0;style<6;++style) {
+        CAPTURE(contact,side,style);
+        in.velocity=in.desired_velocity=glm::vec3(0,0,contact ? -1.6f:-4.f);
+        for (int tick=0;tick<36;++tick) {
+            in.position+=in.velocity*in.dt;
+            in.traffic={std::min({1.f,tick/6.f,(35-tick)/12.f}),side,uint8_t(style),contact};
+            a.update(in);
+            REQUIRE(a.debug().invalid_poses==0);
+            for (Role r:{Role::Head,Role::LeftHand,Role::RightHand,Role::LeftForeArm,Role::RightForeArm,Role::LeftFoot,Role::RightFoot}) {
+                const int j=rig[r];
+                const auto p=glm::vec3(a.model()[j][3]);
+                const auto parent=glm::vec3(a.model()[sk.parents[j]][3]);
+                REQUIRE(std::abs(glm::distance(p,parent)-glm::length(sk.rest_local(j)))<.003f);
             }
         }
     }

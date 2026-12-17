@@ -20,6 +20,62 @@ glm::vec3 tilt(float deg_fwd, float deg_out, int side) {     // straight down, t
 bool in_cone(int part, glm::vec3 d) { return cone_measure(kJoints[part], cone_axes(kJoints[part], kF), d) <= 1.0f; }
 }  // namespace
 
+TEST_CASE("A vehicle carries only a supported ragdoll and a clear underside leaves space", "[hit][pedestrian][ragdoll]") {
+    using World=vibe::PhysicsWorld;
+    constexpr float dt=1.f/120.f;
+    World world;
+    const World::StaticBox floor{{0,-1,0},{45,1,45}};
+    world.add_static_boxes(&floor,1);
+    World::RagdollPart p[2];
+    p[0].a={-.42f,.14f,0}; p[0].b={0,.14f,0}; p[0].mass=36; p[0].radius=.115f;
+    p[1].a=p[0].b; p[1].b={.48f,.14f,0}; p[1].mass=24; p[1].radius=.095f; p[1].parent=0;
+    SECTION("a high floor passes above the prone body between the tyres") {
+        const auto rag=world.add_ragdoll(p,2,glm::vec3(0));
+        REQUIRE(rag!=0);
+        const World::StaticBox chassis{{0,.85f,0},{1,.44f,2}};
+        World::CorpseCar car{1,glm::mat4(1),&chassis,1};
+        for (int i=0;i<100;++i) {
+            car.body[3].z=-4.f+i*dt*10.f;
+            world.corpse_cars_set(&car,1,dt);
+            world.step(dt);
+        }
+        glm::vec3 pos; glm::quat q;
+        REQUIRE(world.ragdoll_part(rag,0,pos,q));
+        CHECK(std::abs(pos.z)<.1f);
+        CHECK(pos.y<.2f);
+        CHECK(pos.y>.06f);
+    }
+    SECTION("a body sliding off a moving bonnet returns to the road") {
+        for (auto& part:p) { part.a.y+=.8f; part.b.y+=.8f; }
+        const World::StaticBox bonnet{{0,.52f,0},{1,.28f,2}};
+        World::CorpseCar car{1,glm::mat4(1),&bonnet,1};
+        world.corpse_cars_set(&car,1,dt);
+        const auto rag=world.add_ragdoll(p,2,glm::vec3(0,0,3));
+        REQUIRE(rag!=0);
+        glm::vec3 pos; glm::quat q;
+        for (int i=1;i<=200;++i) {
+            car.body[3].z=i*dt*12.f;
+            world.corpse_cars_set(&car,1,dt);
+            world.step(dt);
+            REQUIRE(world.ragdoll_part(rag,0,pos,q));
+            REQUIRE(std::isfinite(pos.x+pos.y+pos.z));
+            if (i==12) CHECK(pos.y>.83f);
+        }
+        CHECK(pos.z<car.body[3].z-2.f);
+        CHECK(pos.y<.24f);
+        CHECK(pos.y>.06f);
+    }
+    SECTION("a fast impact does not truncate every part at the ordinary fall limit") {
+        for (auto& part:p) { part.a.y+=1; part.b.y+=1; }
+        const auto rag=world.add_ragdoll(p,2,{0,0,33},nullptr,{0,1,0},nullptr,0,{},.5f,40);
+        REQUIRE(rag!=0);
+        world.step(dt);
+        CHECK(world.ragdoll_part_velocity(rag,0).z>32);
+        world.ragdoll_set_velocity(rag,0,{0,0,75});
+        CHECK(world.ragdoll_part_velocity(rag,0).z<=40.01f);
+    }
+}
+
 TEST_CASE("Raising a crouched pose preserves shoe contact relative to the shin on a slope", "[ragdoll]") {
     vibe::PhysicsWorld::RagdollPart p;
     p.box = true;
