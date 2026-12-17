@@ -94,7 +94,12 @@ void CharacterAnimator::hold_layer(const CharacterAnimationInput& in, float dt) 
         // the palm's middle is on the grip: the wrist a palm's length back along the fingers, and off the surface
         const bool point = in.hold_point[side] && H.finger[0][2] >= 0;
         glm::vec3 wrist = hold_grip_[side] - a1 * (H.palm * 0.80f) - n1 * 0.028f;
-        const glm::vec3 pole(sx * 0.9f, -1.0f, 0.5f);
+        // The normal outward/back pole becomes parallel to the reach when
+        // a bent arm brings a drink to the face. Keep the elbow below
+        // the wrist and slightly ahead of the ribs through that arc.
+        const glm::vec3 pole = glm::mix(glm::vec3(sx * .9f, -1.f, .5f),
+                                        glm::vec3(sx * .38f, -1.f, -.53f),
+                                        std::clamp(in.hold_tuck[side], 0.f, 1.f));
         const glm::mat3 F0(H.a0, H.n0, H.b0), F1(a1, n1, glm::cross(a1, n1));
         const glm::quat G = glm::quat_cast(F1 * glm::transpose(F0));
         glm::quat f_was[4][3], t_was[3];

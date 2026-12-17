@@ -660,6 +660,8 @@ struct CharacterAnimationInput {
     glm::vec3 hold_fingers[2]{ glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 0.0f, -1.0f) };
     glm::vec3 hold_palm[2]{ glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f) };
     float     hold_curl[2]{ 1.0f, 1.0f };
+    // Blend toward a tucked, forward elbow as a hand comes in to the face.
+    float     hold_tuck[2]{};
     float     hold_halflife = 0.12f;
     // hold_lean: radians the trunk leans to its left (+) or right (-) away from a weight carried in one hand (a bag: engine/
     // carry_bag.h) - shared over the three spine joints, the neck taking half of it back (the head stays near level); eased

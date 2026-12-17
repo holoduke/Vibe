@@ -3636,13 +3636,13 @@ void VulkanEngine::npc_pose(float dt) {
                 const float t=float(std::fmod(life_now+v.id*3.71,13.7+(v.id%5)*1.3));
                 const auto q=solstice::drink(t);
                 const auto restCup=carry::set_down(uint8_t(npc::Item::Cup),local(v.aim));
-                const auto mouth=local(v.pos+glm::vec3(0,.719f,0)+fwd*.145f);
+                const auto mouth=local(v.pos+glm::vec3(0,.675f*look.height,0)+fwd*.155f);
                 const auto handRest=local(v.pos+glm::vec3(0,.23f,0)+fwd*.22f+
                     glm::vec3(std::cos(v.yaw),0,std::sin(v.yaw))*.174f);
-                auto center=glm::mix(glm::vec3(restCup[3]),mouth,q.lift);
-                center.y+=.084f*std::sin(q.lift*3.14159265f);
+                const auto center=solstice::sip_center(glm::vec3(restCup[3]),mouth,q);
+                in.hold_tuck[1]=glm::smoothstep(.16f,.92f,q.lift);
                 carry::Hold h;
-                h.M=carry::frame(center,.86f*q.sip);
+                h.M=carry::frame(center,.72f*q.sip);
                 carry::grip(h,1,{.046f,-.005f,0},{-.25f,0,-1},{-1,0,0},.9f);
                 in.hold_hands=2; in.hold_grip[1]=glm::mix(handRest,h.grip[1],q.reach);
                 in.hold_grip[1].y+=.12f*std::sin(q.reach*3.14159265f);
@@ -4173,6 +4173,12 @@ void VulkanEngine::npc_pose(float dt) {
                         const auto& guest=npc_views_[size_t(r.view)];
                         if (solstice::ours(guest)) {
                             const auto grip=glm::vec3(D*glm::vec4(r.in.hold_grip[1],1));
+                            const int elbow=rig[anim::Role::RightForeArm], head=rig[anim::Role::Head];
+                            if (elbow>=0 && head>=0) {
+                                const auto rim=glm::vec3(D*g_carry_shown[size_t(&a - npc_bodies_.data())].M*glm::vec4(0,.061f,.038f,1));
+                                log::infof("[sip] body %u elbow %.3f head %.3f front %.3f rim %.3f front %.3f",
+                                           a.id,W(elbow).y,W(head).y,fw(W(head)),rim.y,fw(rim));
+                            }
                             log::infof("[solstice] style %d grip %.3f %.3f %.3f wrist %.3f %.3f %.3f",
                                 int(guest.style),grip.x,grip.y,grip.z,Wd(1).x,Wd(1).y,Wd(1).z);
                         }

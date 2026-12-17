@@ -22,6 +22,16 @@ inline Phase drink(float t) {
     return {pulse(.1f,.88f,5.25f,6.1f), pulse(.85f,1.14f,4.91f,5.22f),
             pulse(1.2f,2.52f,3.54f,4.85f), pulse(2.56f,2.91f,3.16f,3.51f)};
 }
+// Pivot about the near edge of the rim, so it stays at the lips
+// while the base rises. Local +Z points back toward the drinker.
+inline glm::vec3 sip_center(glm::vec3 rest, glm::vec3 mouth, Phase q) {
+    const float a = .72f*q.sip;
+    const float s = std::sin(a), c = std::cos(a);
+    const glm::vec3 rim(0.f, .061f*c - .038f*s, .061f*s + .038f*c);
+    auto p = glm::mix(rest, mouth - rim, q.lift);
+    p.y += .064f*std::sin(q.lift*3.14159265f);
+    return p;
+}
 // The stage and furniture are authored in tools/tower/restaurant.py.
 struct Room {
     bool nearby = false, evening = false;
@@ -135,7 +145,10 @@ struct Room {
         };
         for (int i : {0,2,3,5,7}) {
             const float y=2.89f+1.24f*i;
-            add(Bar,64+i%7,at(4.02f,y,.85f),-1.5707963f,at(3.51f,y+.154f,1.2f));
+            // Mix evening clothes with office wear. Bit 3 selects the
+            // bar wardrobe for a non-staff resort guest.
+            const int look = i%2 ? (0x78 | i) : 64+i;
+            add(Bar,look,at(4.02f,y,.85f),-1.5707963f,at(3.51f,y+.154f,1.2f));
         }
         auto pair = [&](float x,float y,int first) {
             for (int i : {first,first+2}) {

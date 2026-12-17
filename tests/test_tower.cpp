@@ -11,6 +11,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <fstream>
 #include <set>
@@ -30,6 +31,17 @@ TEST_CASE("Solstice plays through midnight, with the tumbler stationary at both 
         const auto p=solstice::drink(i*.01f);
         if (p.lift>0) CHECK(p.grasp==1.f);
         if (p.sip>0) CHECK(p.lift==1.f);
+    }
+    const glm::vec3 table(.19f,1.12f,-.5f), mouth(0.f,1.49f,-.14f);
+    for (int i=0; i<=630; ++i) {
+        const auto q = solstice::drink(i*.01f);
+        const auto center = solstice::sip_center(table,mouth,q);
+        if (q.lift == 0.f) CHECK(glm::distance(center,table)<1.e-6f);
+        if (q.lift == 1.f) {
+            const auto glass = glm::translate(glm::mat4(1),center) *
+                               glm::rotate(glm::mat4(1),.72f*q.sip,glm::vec3(1,0,0));
+            CHECK(glm::distance(glm::vec3(glass*glm::vec4(0,.061f,.038f,1)),mouth)<1.e-5f);
+        }
     }
     solstice::Room room;
     room.nearby=true;
