@@ -46,6 +46,10 @@ struct VulkanEngine::AirfieldState {
     npc::Regional regional;
     glm::mat4 regional_prev{1.f};
     std::vector<CastleMeshGpu> regional_body, regional_gear, regional_steps;
+    struct Trainer {
+        std::vector<CastleMeshGpu> body, prop, stripe, far_body, pilot, needle;
+        struct Shaft { float angle = 0, prev = 0, rpm = 0; } shafts[aircraft::kTrainers];
+    } trainer;
     std::vector<CastleMeshGpu> jet_body;
     std::vector<CastleMeshGpu> jet_inst;
     uint64_t inst_frame = ~0ull;

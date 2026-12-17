@@ -54,6 +54,7 @@ namespace vibe { struct RtSettings; struct GameSettings; }
 #include "game/player.h"
 #include "engine/net/player_state.h"   // (NOT engine/net/net.h since 2026-12-13: forward declarations below; a file that speaks to the network includes it)
 #include "engine/cluster_lod.h"
+#include "engine/aircraft_types.h"
 #include "engine/flight_model.h" // the aircraft a player flies (vk_engine/pilot.cpp)
 #include "engine/sound_occlusion.h" // what is between a sound and the ear (vk_engine/sound_env.cpp)
 #include "npc/limits.h"         // (npc::kMaxViews. NOT npc/npc.h since 2026-12-03 - forward declarations below; the files that use the NPC world include it)
@@ -2891,7 +2892,7 @@ private:
     float     pilot_view_roll_ = 0.0f;
     float     pilot_chase_yaw_ = 0.0f, pilot_chase_pitch_ = 0.0f;
     float     pilot_net_t_ = 0.0f;
-    float     pilot_respawn_t_[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   // per flyable number: seconds until it is made again after a crash
+    float     pilot_respawn_t_[aircraft::kCount]{};   // per flyable number: seconds until it is made again after a crash
     std::vector<CastleMeshGpu> pilot_cockpit_;      // the cockpit's parts (made once; placed each frame)
     // THE FLOWN AIRCRAFT'S SYSTEMS AND WEAPONS (vehicles/air_combat.cpp, its state file-local there; the numbers:
     // engine/air_weapons.h): gear, flaps, afterburner, the controller, the gun, bombs, flares, damage; the

@@ -25,6 +25,7 @@
 // this step (the caller's damage and sparks); faster or harder it is a crash. A belly-landed aircraft
 // stays on its belly (`belly`). FLAPS (Controls::flaps): more lift and more drag; GEAR (gear_ext): its
 // drag by how far it is out.
+#include "engine/aircraft_types.h"
 #include <glm/glm.hpp>
 
 #include <functional>
@@ -50,7 +51,25 @@ struct Airframe {
     float cd_flaps   = 0.05f;       // ... and their drag
     float gear_drag  = 0.6f;        // m2 of drag area, the gear all the way out
     float belly_h    = 0.55f;       // m, the body's origin over the ground lying on its belly
+    float prop_power = 0.0f;       // useful shaft power at sea level, W. Zero selects jet thrust
+    float authority_speed = 70.0f;
 };
+
+inline Airframe for_stand(int stand) {
+    Airframe a;
+    if (aircraft::trainer(stand)) {
+        // Two open seats, fabric wings, bracing wires and fixed gear.
+        a.mass = 805.0f; a.wing_area = 23.8f;
+        a.thrust = 2480.0f; a.thrust_ab = 0; a.prop_power = 92500.0f;
+        a.cl0 = 0.35f; a.cl_alpha = 4.45f; a.alpha_stall = 0.278f;
+        a.cd0 = 0.042f; a.k_induced = 0.084f; a.gear_drag = 0.14f;
+        a.cl_flaps = 0; a.cd_flaps = 0;
+        a.gear_h = aircraft::kGearHeight; a.crash_vs = 3.9f;
+        a.max_roll = 1.53f; a.max_pitch = 0.83f; a.max_yaw = 0.42f;
+        a.authority_speed = 26.0f;
+    }
+    return a;
+}
 constexpr float kBellyMax = 105.0f; // m/s: a belly landing faster than this breaks the aircraft up
 
 struct State {

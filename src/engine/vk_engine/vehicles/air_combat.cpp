@@ -59,6 +59,7 @@
 #include "engine/net/join_state.h"
 #include "engine/air_weapons.h"
 #include "engine/flight_model.h"
+#include <array>
 #include "engine/airfield.h"
 #include "engine/globe.h"
 #include "engine/log.h"
@@ -88,7 +89,7 @@ namespace {
 using namespace airw;
 bool a_log() { static const bool b = std::getenv("VIBE_LOG_AIR") != nullptr; return b; }      // VIBE_LOG_AIR=1: the gun, bombs, flares, missiles, damage, the AA sites
 bool aa_hunt() { static const bool b = std::getenv("VIBE_AA_HUNT") != nullptr; return b; }    // VIBE_AA_HUNT=1: every players' aircraft in the air is the AA's target
-constexpr int kPlanes = 4;
+constexpr int kPlanes = aircraft::kCount;
 enum AirEv : uint32_t { EvGun = 1, EvBomb, EvFlares, EvMslLaunch, EvMslEnd, EvMslDecoy, EvPlaneHit, EvPlaneHp, EvHostile, EvAaDown };
 enum MslEnd : int { EndHit = 0, EndDecoyed = 1, EndLost = 2, EndGround = 3 };
 constexpr uint32_t kMslMark = 0xFFFE0000u;       // a SamMissile's target_id: ours (the low 16 bits: its key)
@@ -133,7 +134,7 @@ std::vector<uint8_t> g_aa_dead;
 //  session is kept by its place and marked again whenever the list changes.)
 std::vector<glm::vec3> g_aa_down_at;
 size_t g_aa_down_marked = 0;
-float g_join_hp[kPlanes] = { -1.0f, -1.0f, -1.0f, -1.0f };      // (a late joiner: an aircraft's damage as the host had it, given when it is seen)
+auto g_join_hp = [] { std::array<float, kPlanes> hp; hp.fill(-1.0f); return hp; }();      // (a late joiner: an aircraft's damage as the host had it, given when it is seen)
 template <class V> int aa_near(const V& aa, glm::vec3 p, float reach, int kind = -1) {
     int best = -1; float bd = reach;
     for (size_t i = 0; i < aa.size(); ++i) {
@@ -194,6 +195,12 @@ void VulkanEngine::air_input(InputFrame& in, SpacejetFlight& f, float dt) {
     GLFWwindow* w = window_ ? window_->handle() : nullptr;
     // (the controller: the pilot's table, game/pad_map.h - read by window.cpp into in.air and the usual fields)
     auto key = [&](int k) { return w && glfwGetKey(w, k) == GLFW_PRESS; };
+    if (aircraft::trainer(f.plane)) {
+        f.fc.afterburner = false;
+        f.fc.gear_down = true;
+        P.firing = false;
+        return;
+    }
     // VIBE_TEST_AIR=<frame>:<what>[<n>],... (header)
     {
         static bool init = false;
@@ -1068,7 +1075,7 @@ void VulkanEngine::air_fx(const std::function<void(glm::vec3, glm::vec3, float, 
 // ---------------------------------------------------------------------------------------------
 void VulkanEngine::air_hud() {
     SpacejetFlight* f = pilot_plane();
-    if (!f || !imgui_initialized_) return;
+    if (!f || !imgui_initialized_ || aircraft::trainer(f->plane)) return;
     PlaneSys& P = ps_of(*f);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;

@@ -50,7 +50,7 @@ void step(State& s, const Controls& c, const Airframe& a, const Ground& g, float
     const float alpha = angle_of_attack(s);
     const float beta = speed > 1.0f ? std::atan2(glm::dot(s.vel, right), std::max(glm::dot(s.vel, s.fwd), 1e-3f)) : 0.0f;
     const float flaps = std::clamp(c.flaps, 0.0f, 1.0f);
-    const float gear_ext = c.gear_ext >= 0.0f ? std::clamp(c.gear_ext, 0.0f, 1.0f) : (c.gear_down ? 1.0f : 0.0f);
+    const float gear_ext = a.prop_power > 0.0f ? 1.0f : c.gear_ext >= 0.0f ? std::clamp(c.gear_ext, 0.0f, 1.0f) : (c.gear_down ? 1.0f : 0.0f);
     const float cl = lift_coefficient(a, alpha) + a.cl_flaps * flaps;     // (the flaps: more camber, more lift at every angle)
     const float weight = a.mass * kG;
 
@@ -59,13 +59,23 @@ void step(State& s, const Controls& c, const Airframe& a, const Ground& g, float
     const float lift = qbar * a.wing_area * cl;
     const float wave = 0.06f * smooth01(260.0f, 330.0f, speed);
     const float drag = qbar * a.wing_area * (a.cd0 + a.cd_flaps * flaps + a.k_induced * cl * cl + wave) + qbar * a.gear_drag * gear_ext;
-    const float thrust = (a.thrust * std::clamp(c.throttle, 0.0f, 1.0f) + (c.afterburner ? a.thrust_ab : 0.0f)) * (rho / 1.225f);
+    // At low advance speeds a fixed-pitch propeller is limited by static thrust.
+    // Blend into P / V at speed. The prop slows the aircraft at closed throttle.
+    const float power = std::clamp(c.throttle, 0.0f, 1.0f);
+    float thrust = a.thrust * power + (c.afterburner ? a.thrust_ab : 0.0f);
+    if (a.prop_power > 0.0f) {
+        const float u = std::max(glm::dot(s.vel, s.fwd), 0.0f);
+        const float advance = a.thrust * u / a.prop_power;
+        const float eff = 1.0f / std::sqrt(std::sqrt(1.0f + advance * advance * advance * advance));
+        thrust = a.thrust * power * eff - (1.0f - power) * 0.094f * u * u;
+    }
+    thrust *= rho / 1.225f;
     glm::vec3 f_aero = lift_dir * lift - vhat * drag - right * (qbar * a.wing_area * 0.5f * beta);
     glm::vec3 acc = (f_aero + s.fwd * thrust) / a.mass + glm::vec3(0.0f, -kG, 0.0f);
     s.g_load = glm::dot(f_aero + s.fwd * thrust, s.up) / weight;
 
     // ---- the attitude: rates asked for, reached in ~0.15 s ----
-    const float auth = std::clamp(speed / 70.0f, 0.0f, 1.0f);
+    const float auth = std::clamp(speed / a.authority_speed, 0.0f, 1.0f);
     const float bank = bank_angle(s);
     glm::vec3 want(0.0f);
     if (s.on_ground) {
@@ -87,6 +97,13 @@ void step(State& s, const Controls& c, const Airframe& a, const Ground& g, float
         want.y = c.pitch * a.max_pitch * auth * limiter + hold;
         if (alpha > a.alpha_stall) want.y -= 1.6f * (alpha - a.alpha_stall);      // (stalled: the nose drops)
         want.z = c.yaw * a.max_yaw * auth + 2.0f * beta * auth;                    // (and weathervanes into the airflow)
+    }
+    if (a.prop_power > 0.0f) {
+        // Propwash keeps the rudder working on the takeoff roll. Shaft torque
+        // and asymmetric blade loading need a little right stick and pedal.
+        const float wash = power * (1.0f - 0.78f * auth);
+        want.z += wash * (0.20f * c.yaw - 0.055f * std::clamp(alpha * 4.0f, 0.0f, 1.0f));
+        if (!s.on_ground) want.x -= 0.042f * wash;
     }
     s.rate += (want - s.rate) * (1.0f - std::exp(-dt / 0.15f));
     {

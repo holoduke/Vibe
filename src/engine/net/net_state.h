@@ -7,6 +7,7 @@
 #pragma once
 
 #include "engine/net/player_state.h"
+#include "engine/aircraft_types.h"
 #include "npc/car_kinds.h"
 #include "npc/limits.h"        // (npc::kMaxAgents, kMaxViews; NOT npc/npc.h: 130 files read this header)
 #include "npc/car_kinds.h"     // (npc::kCarKinds)
@@ -586,7 +587,7 @@ inline CarState unpack_car(const PackedCar& p) {
 // theirs after they have got out, until somebody else boards it - which sends where it is, 30 times a
 // second in the air, once a second standing; everybody else draws it from those. Named by its number
 // (the stand it was made on: the same on every machine).
-constexpr int kMaxPlanes = 4;
+constexpr int kMaxPlanes = aircraft::kCount;
 struct PlaneState {
     uint8_t plane = 0;
     uint8_t flags = 0;                         // kPlane*

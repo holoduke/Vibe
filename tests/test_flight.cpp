@@ -1,6 +1,8 @@
 // The flight model a player flies (engine/flight_model.h): take-off, level flight with the stick let go,
 // the stall, landings soft and hard, a belly landing, turns.
 #include "engine/flight_model.h"
+#include "engine/trainer_sound.h"
+#include "engine/net/net_state.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <glm/glm.hpp>
@@ -184,4 +186,70 @@ TEST_CASE("the nose wheel steers on the ground", "[flight]") {
     REQUIRE_FALSE(s.crashed);
     REQUIRE(std::abs(s.fwd.z) > 0.3f);
     REQUIRE(std::abs(bank_angle(s)) < 0.05f);
+}
+
+TEST_CASE("trainer rotates on a short strip and climbs under piston power", "[flight][trainer]") {
+    const auto a = for_stand(4);
+    REQUIRE(stall_speed(a) > 17.0f);
+    REQUIRE(stall_speed(a) < 21.0f);
+    State s = parked(a);
+    Controls c;
+    c.gear_down = false;
+    c.throttle = 1;
+    const auto ground = flat();
+    float roll = -1;
+    for (int i = 0; i < 20 * 120; ++i) {
+        c.pitch = s.on_ground && s.vel.x > 22.0f ? 0.65f : 0.0f;
+        step(s, c, a, ground, kDt);
+        if (!s.on_ground && roll < 0) roll = s.pos.x;
+    }
+    CAPTURE(roll, s.pos.y, s.vel.x);
+    REQUIRE_FALSE(s.crashed);
+    REQUIRE_FALSE(s.belly);
+    REQUIRE(roll > 60);
+    REQUIRE(roll < 200);
+    REQUIRE(s.pos.y > 15);
+}
+
+TEST_CASE("trainer has limited top speed, fixed gear and a seven-cylinder engine", "[flight][trainer]") {
+    const auto a = for_stand(6);
+    REQUIRE(a.prop_power > 0);
+    REQUIRE(for_stand(3).prop_power == 0);
+    State s = parked(a);
+    s.on_ground = false;
+    s.pos.y = 500;
+    s.vel.x = 65;
+    Controls c;
+    c.afterburner = true; c.throttle = 1;
+    step(s, c, a, flat(), kDt);
+    REQUIRE(s.vel.x < 65);
+    vibe::TrainerSound engine;
+    float wave[512];
+    for (int j = 0; j < 140; ++j) engine.render(wave, 512, 1, 44100);
+    REQUIRE(engine.rpm > 2150);
+    float e = 0;
+    for (float v : wave) e += v*v;
+    REQUIRE(e > 0.1f);
+    REQUIRE(e < 2.0f);
+    for (int j = 0; j < 450; ++j) engine.render(wave, 512, -1, 44100);
+    REQUIRE(engine.rpm < 1);
+}
+
+TEST_CASE("trainer ids survive the multiplayer packet and fit the stand table", "[trainer][flight]") {
+    using namespace vibe;
+    for (int i = 0; i < aircraft::kTrainers; ++i) {
+        net::PlaneState s;
+        s.plane = uint8_t(aircraft::kJets + i);
+        s.throttle = 0.72f;
+        s.flags = net::kPlaneGearDown | net::kPlanePiloted;
+        const auto p = net::unpack_plane(net::pack_plane(s));
+        REQUIRE(net::plane_is_sane(p));
+        REQUIRE(aircraft::trainer(p.plane));
+        REQUIRE(p.plane == s.plane);
+        REQUIRE(p.flags == s.flags);
+        REQUIRE(std::abs(s.throttle - p.throttle) < .005f);
+    }
+    net::PlaneState invalid;
+    invalid.plane = aircraft::kCount;
+    REQUIRE_FALSE(net::plane_is_sane(invalid));
 }
