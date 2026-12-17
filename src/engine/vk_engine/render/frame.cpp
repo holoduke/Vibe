@@ -422,7 +422,16 @@ void VulkanEngine::begin_frame_commands(FrameData& frame, uint32_t gpu_query_slo
         scatter_set_raymarch_surface(scatter_, rt_.terrain_raymarch_enabled);
     }
     { CPU_SCOPE("+scene-ubo"); update_scene_ubo(); write_pass_ubos(); }
-    { CPU_SCOPE("+frame-uploads"); flush_frame_uploads(frame.command_buffer); }
+    {
+        CPU_SCOPE("+frame-uploads");
+        // Stage the indirect reset alongside instance updates. The frame
+        // barrier orders both after last frame's draw reads and before
+        // culling. Large command tables can exceed vkCmdUpdateBuffer's limit.
+        if (veg_cull_pipeline_ && veg_count_)
+            upload(veg_ind_buf_, 0, veg_cmd_template_.data(),
+                   sizeof(VkDrawIndexedIndirectCommand) * veg_cmd_template_.size(), nullptr);
+        flush_frame_uploads(frame.command_buffer);
+    }
     record_sun_horizon_upload(frame.command_buffer, gpu_query_slot);
     record_nf_upload(frame.command_buffer, gpu_query_slot);
     record_hw_upload(frame.command_buffer, gpu_query_slot);

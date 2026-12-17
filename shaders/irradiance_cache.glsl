@@ -80,18 +80,19 @@ void ic_store_at(uvec2 hk, uvec3 q, uint sky_q, uint sq_q) {
         }
     }
 }
-void ic_store(vec3 p, vec3 n, float r_axis, vec3 irradiance, float sky) {
-    int ax = ic_axis(n, r_axis);
-    int lvl = ic_level(p);
-    vec3 grid = ic_grid(p, ax, lvl);
+// A feed always belongs to the centre cell of the original lookup,
+// including when a jittered neighbour or a coarser grid supplied light.
+void ic_store(ivec4 cell, vec3 irradiance, float sky) {
+    int ax = cell.w & 7;
+    int lvl = cell.w >> 3;
     uvec3 q = uvec3(clamp(irradiance, vec3(0.0), vec3(64.0)) * 256.0 + 0.5);
     uint sky_q = uint(clamp(sky, 0.0, 1.0) * 256.0 + 0.5);
     float l = min(dot(irradiance, vec3(0.2126, 0.7152, 0.0722)), 4.0);
     uint sq_q = uint(l * l * 65536.0 + 0.5);
-    ic_store_at(ic_key(ivec3(floor(grid)), ax, lvl), q, sky_q, sq_q);
+    ic_store_at(ic_key(cell.xyz, ax, lvl), q, sky_q, sq_q);
     if (g_ic_coarse) {
-        ic_store_at(ic_key(ivec3(floor(grid * 0.25)), ax, lvl + 2), q, sky_q, sq_q);
-        ic_store_at(ic_key(ivec3(floor(grid * 0.0625)), ax, lvl + 4), q, sky_q, sq_q);
+        ic_store_at(ic_key(cell.xyz >> 2, ax, lvl + 2), q, sky_q, sq_q);
+        ic_store_at(ic_key(cell.xyz >> 4, ax, lvl + 4), q, sky_q, sq_q);
     }
 }
 // 0 = a settled value; 1 = no entry; 2 = an entry on too few samples; 3 = not fed for 4 s (or never resolved)
@@ -132,17 +133,19 @@ int ic_read_pair(vec3 grid, int ax, int lvl, vec3 offset, out vec3 irradiance, o
 // jit: three numbers in 0..1; r_axis: one.
 // 'why': ic_read_why of the pixel's own cell when nothing was found (0 = found).
 // 'coarse': the value is a 4x / 16x cell's (g_ic_coarse) - the pixel's own cell has none yet.
-bool ic_lookup(vec3 p, vec3 n, vec3 jit, float r_axis, out vec3 irradiance, out float sky, out int why, out bool coarse) {
+bool ic_lookup(vec3 p, vec3 n, vec3 jit, float r_axis, out vec3 irradiance, out float sky, out int why, out bool coarse, out ivec4 cell) {
     int ax = ic_axis(n, r_axis);
     int lvl = ic_level(p);
     vec3 grid = ic_grid(p, ax, lvl);
+    // Signed shifts implement floor division for negative world cells too.
+    cell = ivec4(ivec3(floor(grid)), (lvl << 3) | ax);
     coarse = false;
     why = ic_read_pair(grid, ax, lvl, jit - 0.5, irradiance, sky);
     if (why == 0) return true;
     if (g_ic_coarse) {
         coarse = true;
         if (ic_read_pair(grid * 0.25, ax, lvl + 2, jit - 0.5, irradiance, sky) == 0) return true;
-        if (ic_read(ic_key(ivec3(floor(grid * 0.0625)), ax, lvl + 4), irradiance, sky)) return true;
+        if (ic_read(ic_key(cell.xyz >> 4, ax, lvl + 4), irradiance, sky)) return true;
         coarse = false;
     }
     return false;

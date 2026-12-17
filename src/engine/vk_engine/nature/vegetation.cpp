@@ -375,14 +375,14 @@ void VulkanEngine::init_vegetation_pipelines() {
     cci.stage.module = veg_cull_module_;
     cci.stage.pName = "main";
     cci.layout = veg_cull_layout_;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_cull_pipeline_),
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_cull_pipeline_),
              "veg cull pipeline");
 
     if (!std::getenv("VIBE_VEG_NO_GROUPS")) {  // Use direct, per-instance vegetation culling.
         veg_groups_async_ = compute_queue_distinct_ && std::getenv("VIBE_VEG_ASYNC");  // Schedule group culling on a separate compute family when available.
         cci.stage.module = vkpipe::load_shader_module(device_, sd + (veg_groups_async_ ? "/veg_groups.comp.spv" : "/veg_groups_hiz.comp.spv"));
         if (cci.stage.module) {
-            const auto result = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_groups_pipeline_);
+            const auto result = vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_groups_pipeline_);
             vkDestroyShaderModule(device_, cci.stage.module, nullptr);
             if (result != VK_SUCCESS) veg_groups_pipeline_ = VK_NULL_HANDLE;
         }
@@ -481,6 +481,19 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
         // still receive everything changed since the last time it ran.
         for (auto& target : veg_group_slot_) target.changes.mark(group);
     });
+    veggroups::AsyncView view;
+    for (int i = 0; i < 6; ++i) view.planes[i] = current_frame_view_.frustum.planes[i];
+    view.eye_range = glm::vec4(current_frame_view_.eye_pos, std::min(object_far_, rt_.tree_draw_distance));
+    view.groups = n;
+    // The graphics queue only reads this list. After the slot fence, the
+    // exact same async inputs can reuse both the count and the list.
+    if (veg_groups_async_) {
+        if (slot.changes.empty() && slot.last_view == view) {
+            veg_groups_ready_ = true;
+            return;
+        }
+        slot.last_view = view;
+    }
     slot.changes.drain(n, [&](uint32_t first, uint32_t groups) {
         constexpr uint32_t max_boxes = 65536 / sizeof(veggroups::Box);
         while (groups) {
@@ -509,8 +522,8 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
         glm::mat4 prev_vp;
     } pc{};
     static_assert(offsetof(decltype(pc), count) == 128);
-    for (int i = 0; i < 6; ++i) pc.planes[i] = current_frame_view_.frustum.planes[i];
-    pc.eye_range = glm::vec4(current_frame_view_.eye_pos, std::min(object_far_, rt_.tree_draw_distance));
+    std::copy(view.planes.begin(), view.planes.end(), pc.planes);
+    pc.eye_range = view.eye_range;
     pc.bounds = slot.address;
     pc.output = slot.address + kVegDispatchOffset;
     pc.count = n;
@@ -536,25 +549,11 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
 void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     if (!veg_cull_pipeline_ || veg_count_ == 0) return;
     if (!veg_groups_async_) prepare_veg_groups(cmd);
-    // Previous frame's indirect / vertex reads must be done before reset.
-    VkMemoryBarrier2 mb{};
-    mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-    mb.srcStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
-    mb.srcAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
-    mb.dstStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    VkDependencyInfo dep{};
-    dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
-    vkCmdPipelineBarrier2(cmd, &dep);
-    vkCmdUpdateBuffer(cmd, veg_ind_buf_, 0,
-                      sizeof(VkDrawIndexedIndirectCommand) * veg_cmd_template_.size(),
-                      veg_cmd_template_.data());
-    mb.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    mb.dstStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    vkCmdPipelineBarrier2(cmd, &dep);
+    // The command template and instances were uploaded together at frame start.
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &mb;
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
@@ -683,7 +682,9 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     pc.color = glm::vec4(1.0f);
     // Instance vertices are already in world space. Pass the previous wind
     // sample in the unused homogeneous row of the vegetation model matrix.
-    // The depth prepass and colour pass must read the same clock pair.
+    // A uniform branch keeps both passes on the same invariant position
+    // path. The depth pass needs neither previous wind nor material colour.
+    pc.model[1].w = depth_only ? 1.f : 0.f;
     static float previous_wind = anim_time_;
     pc.model[0].w = prev_view_proj_valid_ ? previous_wind : anim_time_;
     if (!depth_only) previous_wind = anim_time_;
@@ -1036,7 +1037,7 @@ void VulkanEngine::create_veg_hiz() {
         cci.stage.module = veg_hiz_module_;
         cci.stage.pName = "main";
         cci.layout = veg_hiz_layout_;
-        vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &veg_hiz_pipeline_), "hiz pipeline");
+        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &veg_hiz_pipeline_), "hiz pipeline");
     }
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, uint32_t(2 * kVegHizMaxMips) },
                                    { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, uint32_t(6 * kVegHizMaxMips) } };     // (two layers)

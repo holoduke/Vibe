@@ -217,7 +217,7 @@ static bool part_cull_init(VkDevice dev, VmaAllocator al, PS& S) {
     cci.stage.module = S.module;
     cci.stage.pName = "main";
     cci.layout = S.layout;
-    vk_check(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, nullptr, &S.pipeline), "part cull pipeline");
+    vk_check(vkCreateComputePipelines(dev, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.pipeline), "part cull pipeline");
 
     // The batched draws' shared buffers (device memory; filled by GPU copies).
     if (!kNoBatch) {
@@ -672,8 +672,13 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
     dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &mb;
     vkCmdPipelineBarrier2(cmd, &dep);
-    vkCmdFillBuffer(cmd, F.cmd, 0, 64, 0u);
-    vkCmdFillBuffer(cmd, F.scmd, 0, 64, 0u);
+    // Only the two indirect counts are consumed unless logging is on.
+    if (lg) {
+        vkCmdFillBuffer(cmd, F.cmd, 0, 64, 0u);
+        if (ns) vkCmdFillBuffer(cmd, F.scmd, 0, 64, 0u);
+    } else if (n) {
+        vkCmdFillBuffer(cmd, F.cmd, 11 * sizeof(uint32_t), 2 * sizeof(uint32_t), 0u);
+    }
     if (!S.arena_grow_copies.empty()) {
         // (the arena grew this frame: its old contents first, then the parts' copies - some go into
         //  free ranges of the old part, so they are ordered after it)
@@ -718,7 +723,7 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         pc.params = glm::vec4(float(n), occl ? occl_mode_ : 0.0f, no_lod ? 0.0f : 1.0f, lod_px);
         pc.prev_vp = veg_cull_prev_vp_;
         pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), no_far ? 0.0f : 1.0f);
-        pc.ext = glm::vec4(float(PartCullState::kListC / 4), float(PartCullState::kListD / 4), 0.0f, 0.0f);
+        pc.ext = glm::vec4(float(PartCullState::kListC / 4), float(PartCullState::kListD / 4), lg ? 2.0f : 0.0f, 0.0f);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &F.set, 0, nullptr);
         vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (n + 63) / 64, 1, 1);
@@ -734,16 +739,22 @@ void VulkanEngine::cull_mesh_parts(VkCommandBuffer cmd) {
         pc.params = glm::vec4(float(ns), socc ? 1.0f : 0.0f, 0.0f, 0.0f);
         pc.prev_vp = lvp;
         pc.hiz = info;
-        pc.ext = glm::vec4(0.0f, 0.0f, 1.0f, float(PartCullState::kCap));
+        pc.ext = glm::vec4(0.0f, 0.0f, lg ? 3.0f : 1.0f, float(PartCullState::kCap));
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &F.sset, 0, nullptr);
         vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, (ns + 63) / 64, 1, 1);
     }
 
-    mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-    mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-    mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
+    // A completely culled list keeps the zero from vkCmdFillBuffer.
+    // Publish those transfer writes as well as the shader appends.
+    mb.srcStageMask  = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask  = VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT;
+    mb.dstAccessMask = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+    if (lg) {
+        mb.dstStageMask |= VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        mb.dstAccessMask |= VK_ACCESS_2_TRANSFER_READ_BIT;
+    }
     vkCmdPipelineBarrier2(cmd, &dep);
     if (lg) {
         VkBufferCopy cp{ 0, 0, 64 };

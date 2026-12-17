@@ -144,6 +144,51 @@ TEST_CASE("texstream: room for a raise is made at once from what is not needed",
     REQUIRE(Planner::resident_bytes(items) <= p.cfg.budget_bytes);
 }
 
+TEST_CASE("texstream: pending drops protect other textures but cannot pay for uploads yet", "[texstream]") {
+    Planner p;
+    p.cfg.max_jobs = 2;
+    p.cfg.budget_bytes = mb(28);
+    std::vector<Item> items = {make(4096, 0, kNobody), make(2048, 0, kNobody), make(4096, -1, 0.f)};
+    auto a = p.plan(items, 0, 0);
+    REQUIRE(a.size() == 1);
+    CHECK(a[0].item == 0);
+    CHECK_FALSE(a[0].raise);
+    CHECK(p.plan(items, .1, 1).empty());
+    CHECK(items[1].target == -1);
+    land(items, a);
+    a = p.plan(items, .2, 0);
+    REQUIRE(a.size() == 1);
+    CHECK(a[0].item == 2);
+    CHECK(a[0].level == 0);
+    CHECK(Planner::resident_bytes(items) <= p.cfg.budget_bytes);
+}
+
+TEST_CASE("texstream: pressure agrees with a full mip walk after replacing textures", "[texstream]") {
+    Planner p;
+    p.cfg.max_jobs = 0;
+    std::vector<Item> items;
+    for (int i = 0; i < 32; ++i)
+        items.push_back(make(4096 >> (i % 4), -1, float(i % 3), i % 5 == 0));
+    for (unsigned round = 0; round < 90; ++round) {
+        auto& changed = items[round % items.size()];
+        changed.format = round % 2 ? vibe::texpack::kFormatBC1 : vibe::texpack::kFormatRGBA8;
+        if (round % 3 == 0) std::swap(changed.w, changed.h);
+        if (round % 5 == 0) changed.h = 511;
+        p.cfg.budget_bytes = mb(5 + (round * 67u) % 512u);
+        auto cost = [&](int pressure) {
+            uint64_t bytes = 0;
+            for (const auto& t : items)
+                bytes += bytes_from(t, std::min(t.tail, (t.pinned ? 0 : int(t.want)) + pressure));
+            return bytes;
+        };
+        int expected = p.pressure;
+        while (expected < 14 && cost(expected) > p.cfg.budget_bytes) ++expected;
+        while (expected && cost(expected-1) <= uint64_t(double(p.cfg.budget_bytes)*p.cfg.fill)) --expected;
+        p.plan(items, round, 0);
+        REQUIRE(p.pressure == expected);
+    }
+}
+
 TEST_CASE("texstream: the pressure comes down only when there is clear room", "[texstream]") {
     Planner p;
     p.cfg.max_jobs = 64;

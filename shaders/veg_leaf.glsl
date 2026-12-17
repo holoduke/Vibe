@@ -189,10 +189,11 @@ void veg_imp_axes(vec3 f, out vec3 rt, out vec3 up) {
 }
 // wpos: the pixel on the card. base / ssy (size, y squash, turn) / info (block, the baked
 // sphere's radius, its middle's height): the tree. px: the pixel's footprint on the card (m).
+// For coverage alone the caller may pass need_surface=false and ignore all outputs.
 // False: nothing of the tree here. col: its colour; nrm: the baked normal, world space; leaf:
 // 1 on leaves; surf: the surface point in the world (for the depth).
 bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 base, vec3 ssy, vec3 info, float px,
-                    out vec3 col, out vec3 nrm, out float leaf, out vec3 surf) {
+                    bool need_surface, out vec3 col, out vec3 nrm, out float leaf, out vec3 surf) {
     col = vec3(0.0); nrm = vec3(0.0, 1.0, 0.0); leaf = 0.0; surf = wpos;
     float c = cos(ssy.z), sn = sin(ssy.z);
     vec3  sc = vec3(ssy.x, ssy.x * ssy.y, ssy.x);
@@ -243,15 +244,17 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
         if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
         vec2 auv = (org + fc[k] + clamp(uv, m, 1.0 - m)) * kImpTile / asz;
         vec4 tc = textureLod(colT, auv, lod);
-        vec4 ta = textureLod(auxT, auv, lod);
         float wa = w[k] * tc.a;
         al  += wa;
+        if (!need_surface) continue;
+        vec4 ta = textureLod(auxT, auv, lod);
         col += wa * tc.rgb;
         off += wa * (ta.b - 0.5) * 2.0 * R * f;
         nn  += wa * veg_oct_dec(ta.rg);
         lf  += wa * ta.a;
     }
     if (al < cut) return false;                                     // (the game's cut, by mip)
+    if (!need_surface) return true;
     col /= al; off /= al; lf /= al;
     leaf = lf;
     vec3 sl = (p + c0 + off) * sc;
@@ -260,6 +263,16 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
     nrm = vec3(c * nl.x - sn * nl.z, nl.y, sn * nl.x + c * nl.z);
     return true;
 }
+// Both raster passes compare depth for equality. Keep this calculation
+// identical, including the endpoints and the conservative depth bound.
+float veg_card_depth(mat4 vp, vec3 surf, float raster, float relief) {
+    if (relief <= 0.0) return raster;
+    precise vec4 clip = vp * vec4(surf, 1.0);
+    precise float baked = clip.z / clip.w;
+    precise float z = relief >= 1.0 ? baked : raster + (baked - raster) * relief;
+    return dz_farther(raster, z);
+}
+
 // Winter: the leaf trees' cards lose their leaf texels as the mesh loses its leaves.
 bool veg_imp_bare(vec3 surf, float leafy, float kind, float winter) {
     if (leafy < 0.5 || kind < 1.5 || winter <= 0.0) return false;

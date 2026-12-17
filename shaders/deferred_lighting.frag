@@ -1240,6 +1240,7 @@ void dl_main(ivec2 frag, float z_buf) {
         bool ic_hit = false, ic_trace = true, ic_coarse = false;
         int  ic_why = 1;
         int  gopt = scene.lp_flags.x;
+        ivec4 ic_cell;
         vec3 ic_irr = vec3(0.0);
         float ic_sv = 1.0;
         float ic_ra = hash12(gl_FragCoord.xy + fseed + vec2(311.0, 29.0));
@@ -1250,7 +1251,7 @@ void dl_main(ivec2 frag, float z_buf) {
             g_ic_lvl_add = (gopt & kGiLeafCoarse) != 0 && leafy ? 1 : 0;
             g_ic_early = (gopt & kGiEarly) != 0;
             g_ic_coarse = (gopt & kGiCoarse) != 0;
-            ic_hit = ic_lookup(world_pos, N, ic_j, ic_ra, ic_irr, ic_sv, ic_why, ic_coarse);
+            ic_hit = ic_lookup(world_pos, N, ic_j, ic_ra, ic_irr, ic_sv, ic_why, ic_coarse, ic_cell);
             if (ic_hit) {
                 uvec2 fpx = uvec2(gl_FragCoord.xy);
                 uint bsh = 3u + uint((gopt >> 6) & 3);      // (blocks of 8, 16, 32 or 64 pixels a side: lp_flags.x bits 6-7)
@@ -1448,7 +1449,7 @@ void dl_main(ivec2 frag, float z_buf) {
         }
         float sv_raw = float(sky_hits) / float(taken_gi);
         if (person && ic_trace) sv_raw = min((float(sky_hits) + lit_hits * people_day) / float(taken_gi), 1.0);      // (PEOPLE-11, above)
-        if (ic_on && ic_trace) ic_store(world_pos, N, ic_ra, gi_indirect, sv_raw);
+        if (ic_on && ic_trace) ic_store(ic_cell, gi_indirect, sv_raw);
         if (ic_hit) { gi_indirect = ic_irr; sv_raw = ic_sv; }
         // (under Ray Reconstruction the cell's value goes out as it is - it is settled already,
         //  and the denoiser blends the cells; without it the history below does that)

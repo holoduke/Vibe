@@ -53,12 +53,15 @@ layout(push_constant) uniform PC {
     vec4 params;    // .x part count, .y occlusion mode (hiz_test.glsl: 0 off, 1 the old 4-tap test, else HIZ_* bits; shadow mode: 1 on), .z LOD on, .w lod_px
     mat4 prev_vp;   // last frame's view-projection (the pyramid's); shadow mode: last shadow map's light view-projection
     vec4 hiz;       // .xy pyramid level-0 size, .z mip count, .w far cut on (shadow mode: the light box's depth range, m)
-    vec4 ext;       // .x colour list's first uint, .y pre-pass list's first uint, .z shadow mode, .w first part (shadow mode)
+    vec4 ext;       // .x colour list's first uint, .y pre-pass list's first uint, .z flags (1 shadow, 2 diagnostics), .w first part (shadow mode)
 } pc;
 
 #include "hiz_test.glsl"
 #include "shadow_hiz_test.glsl"
 
+// Only cmd[11] and cmd[12] drive draws. Keep diagnostic atomics off
+// the normal path, including the separate shadow dispatch.
+bool statistics() { return pc.ext.z >= 2.0; }
 void shadow_main(uint i) {
     Part P = parts[uint(pc.ext.w) + i];
     vec3 lo = P.lo.xyz, hi = P.hi.xyz;
@@ -73,6 +76,7 @@ void shadow_main(uint i) {
     cmd[o + 2u] = P.a.y;
     cmd[o + 3u] = 0u;
     cmd[o + 4u] = 0u;
+    if (!statistics()) return;
     atomicAdd(cmd[0], 1u);
     if (why == 0u) { atomicAdd(cmd[1], 1u); atomicAdd(cmd[9], P.a.z / 3u); }
     else atomicAdd(cmd[why], 1u);
@@ -101,10 +105,19 @@ bool occluded(vec3 lo, vec3 hi) {
     return zmin > z + 1e-5;
 }
 
+void write_part(uint o, uint i, uint first, uint count, bool blend, uvec2 base, uvec2 old) {
+    cmd[o] = count; cmd[o + 1u] = 1u; cmd[o + 2u] = base.x + first;
+    cmd[o + 3u] = base.y; cmd[o + 4u] = i;
+    if (blend) {
+        cmd[o + 5u] = old.y; cmd[o + 6u] = 1u; cmd[o + 7u] = base.x + old.x;
+        cmd[o + 8u] = base.y; cmd[o + 9u] = i | 0x40000u; // kPartOldLevelBit
+    }
+}
+
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= uint(pc.params.x)) return;
-    if (pc.ext.z > 0.5) { shadow_main(i); return; }
+    if ((uint(pc.ext.z) & 1u) != 0u) { shadow_main(i); return; }
     Part P = parts[i];
     vec3 lo = P.lo.xyz, hi = P.hi.xyz;
     vec3 c = (lo + hi) * 0.5, e = (hi - lo) * 0.5;
@@ -133,22 +146,15 @@ void main() {
     if ((flags & 8u) != 0u) {
         // Batched: appended to the passes' lists (firstInstance = the slot: its record).
         if (why == 0u) {
-            uint oc = uint(pc.ext.x) + atomicAdd(cmd[11], 1u) * 5u;
-            cmd[oc] = count; cmd[oc + 1u] = 1u; cmd[oc + 2u] = P.c.x + first; cmd[oc + 3u] = P.c.y; cmd[oc + 4u] = i;
-            if ((flags & 16u) == 0u) {
-                uint od = uint(pc.ext.y) + atomicAdd(cmd[12], 1u) * 5u;
-                cmd[od] = count; cmd[od + 1u] = 1u; cmd[od + 2u] = P.c.x + first; cmd[od + 3u] = P.c.y; cmd[od + 4u] = i;
-            }
-            // (a level cross-fade, flag 32: the old level too, instance index with kPartOldLevelBit - part_batch.glsl)
-            if ((flags & 32u) != 0u && pc.params.z > 0.5) {
-                const uint kOld = 0x40000u;
-                uint oc2 = uint(pc.ext.x) + atomicAdd(cmd[11], 1u) * 5u;
-                cmd[oc2] = P.b.y; cmd[oc2 + 1u] = 1u; cmd[oc2 + 2u] = P.c.x + P.b.x; cmd[oc2 + 3u] = P.c.y; cmd[oc2 + 4u] = i | kOld;
-                if ((flags & 16u) == 0u) {
-                    uint od2 = uint(pc.ext.y) + atomicAdd(cmd[12], 1u) * 5u;
-                    cmd[od2] = P.b.y; cmd[od2 + 1u] = 1u; cmd[od2 + 2u] = P.c.x + P.b.x; cmd[od2 + 3u] = P.c.y; cmd[od2 + 4u] = i | kOld;
-                }
-            }
+            bool blend = (flags & 32u) != 0u && pc.params.z > 0.5;
+            // Reserve both halves of a cross-fade together, once per list.
+            uint draws = blend ? 2u : 1u;
+            bool pre = (flags & 16u) == 0u;
+            uint color = uint(pc.ext.x) + atomicAdd(cmd[11], draws) * 5u;
+            uint depth = 0u;
+            if (pre) depth = uint(pc.ext.y) + atomicAdd(cmd[12], draws) * 5u;
+            write_part(color, i, first, count, blend, P.c.xy, P.b.xy);
+            if (pre) write_part(depth, i, first, count, blend, P.c.xy, P.b.xy);
         }
     } else {
         cmd[o]      = count;
@@ -160,6 +166,7 @@ void main() {
 
     // Counters: [0] parts in, [1] drawn, [2..5] dropped by test (frustum, small, far, occluded),
     // [6..8] drawn at level 1..3, [9] triangles drawn, [10] triangles if all were whole.
+    if (!statistics()) return;
     atomicAdd(cmd[0], 1u);
     if (why == 0u) {
         atomicAdd(cmd[1], 1u);

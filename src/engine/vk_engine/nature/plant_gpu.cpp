@@ -223,7 +223,7 @@ void VulkanEngine::init_plant_gpu() {
     cci.stage.module = pg_->module;
     cci.stage.pName = "main";
     cci.layout = pg_->layout;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &pg_->pipeline), "plant cull pipeline");
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &pg_->pipeline), "plant cull pipeline");
     log::infof("[plants] GPU path: %u plants, %zu buckets, packed list %.1f MB", pg_->total, tmpl.size(),
                double(pg_->packed_cap) * sizeof(ScatterInstance) / 1048576.0);
 
@@ -264,7 +264,7 @@ void VulkanEngine::init_plant_gpu() {
         if (pg_->tuft_module) {
             VkComputePipelineCreateInfo tci = cci;
             tci.stage.module = pg_->tuft_module;
-            vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &tci, nullptr, &pg_->tuft_pipeline), "tuft place pipeline");
+            vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &tci, nullptr, &pg_->tuft_pipeline), "tuft place pipeline");
         }
         if (!pg_->tuft_pipeline) log::warnf("[plants] tuft_place shader missing - no automatic grass");
         else log::infof("[plants] grass placed on the GPU: room for %u long tufts and %u turf clumps a list%s",

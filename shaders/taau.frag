@@ -1,5 +1,7 @@
 #version 460
 #include "depth_conv.glsl"
+#include "finite.glsl"
+#include "temporal_history.glsl"
 
 // Temporal Anti-Aliasing Upsample (TAAU). Runs AFTER the standard TAA
 // pass; consumes its LR history output and a previous-frame native-res
@@ -43,12 +45,10 @@ layout(set = 0, binding = 4) uniform sampler2D motion_lr;
 layout(set = 0, binding = 5) uniform sampler2D gbuf0_lr;
 layout(set = 0, binding = 6) uniform sampler2D gbuf1_lr;
 
-float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-
 // 3×3 neighborhood at LR — returns mean ± gamma·stddev for the clamp box.
 // Same scheme as taa.frag's variance_clip; smaller window (9 taps vs 25)
 // because we're already doing a bilinear sample for the center.
-void neighborhood_box(ivec2 lr_ip, out vec3 mn, out vec3 mx, out vec3 center) {
+void neighborhood_box(ivec2 lr_ip, out vec3 mn, out vec3 mx) {
     vec3 mean = vec3(0.0);
     vec3 mean_sq = vec3(0.0);
     const vec3 kHdrCap = vec3(16.0);
@@ -58,7 +58,6 @@ void neighborhood_box(ivec2 lr_ip, out vec3 mn, out vec3 mx, out vec3 center) {
             c = clamp(c, vec3(0.0), kHdrCap);
             mean += c;
             mean_sq += c * c;
-            if (i == 0 && j == 0) center = c;
         }
     }
     mean /= 9.0;
@@ -83,17 +82,18 @@ void main() {
     // castle/mountain pixel into a sky pixel via a too-loose variance
     // clip at the silhouette is what produces the "ghost castle in
     // the sky right of it" artifact at non-100% render scale.
-    vec4 depths = dz_std(textureGather(depth_lr, lr_uv, 0));
+    vec4 raw_depths = textureGather(depth_lr, lr_uv, 0);
+    vec4 depths = dz_std(raw_depths);
     vec4 sky = vec4(greaterThanEqual(depths, vec4(0.9999999)));
     vec4 sample_lr = textureLod(cur_lr, lr_uv, 0.0);
-    vec3 cur = sample_lr.rgb;
     if (any(greaterThan(sky, vec4(0.0)))) {
         // TAA writes zero alpha on geometry, so hardware interpolation
         // applies identical coverage to colour and sky transmission.
-        outColor = vec4(cur, clamp(sample_lr.a, 0.0, 1.0));
+        outColor = vec4(finite_clamp(sample_lr.rgb, 64.0),
+                        non_finite(sample_lr.a) ? 0.0 : clamp(sample_lr.a, 0.0, 1.0));
         return;
     }
-    cur = clamp(cur, vec3(0.0), vec3(16.0));
+    vec3 cur = finite_clamp(sample_lr.rgb, 16.0);
     if (taau.params.y < 0.5) {
         // History invalid (first frame, resize) → output current only.
         outColor = vec4(cur, 0.0);
@@ -105,7 +105,7 @@ void main() {
     // gives the same world location at native res.
     vec2 motion = texelFetch(motion_lr, lr_ip, 0).rg;
     vec2 prev_uv = full_uv - motion;
-    if (prev_uv.x < 0.0 || prev_uv.x > 1.0 ||
+    if (non_finite(motion.x) || non_finite(motion.y) || prev_uv.x < 0.0 || prev_uv.x > 1.0 ||
         prev_uv.y < 0.0 || prev_uv.y > 1.0) {
         outColor = vec4(cur, 0.0);
         return;
@@ -116,18 +116,30 @@ void main() {
         outColor = vec4(cur, 0.0);
         return;
     }
-    vec3 mn, mx, nb_center;
-    neighborhood_box(lr_ip, mn, mx, nb_center);
     vec3 prev = textureLod(prev_full, prev_uv, 0.0).rgb;
+    vec3 mn, mx;
+    neighborhood_box(lr_ip, mn, mx);
+    if (non_finite(prev)) {
+        outColor = vec4(cur, 0.0);
+        return;
+    }
     prev = clamp(prev, vec3(0.0), vec3(16.0));
     vec3 prev_clamped = clamp(prev, mn, mx);
 
     // Velocity-adaptive blend, same shape as taa.frag.
     float base_alpha = clamp(taau.params.x, 0.0, 0.98);
     float alpha = mix(base_alpha, 0.0, smoothstep(0.5, 8.0, motion_pix));
+    // A native pixel between two depths cannot safely follow just the
+    // nearest LR motion vector. Reuse the sky gather and attenuate only
+    // moving silhouettes. A stationary surface retains its full history.
+    float lo = min(min(raw_depths.x, raw_depths.y), min(raw_depths.z, raw_depths.w));
+    float hi = max(max(raw_depths.x, raw_depths.y), max(raw_depths.z, raw_depths.w));
+    float edge = smoothstep(0.55, 0.92, history_depth_gap(lo, hi));
+    alpha *= 1.0 - edge * smoothstep(0.5, 3.5, motion_pix);
+    alpha *= history_confidence(prev, prev_clamped, mn, mx);
     if (taau.params.z > 0.5) {
-        vec4 wg0 = texelFetch(gbuf0_lr, lr_ip, 0), wg1 = texelFetch(gbuf1_lr, lr_ip, 0);
-        if (int(wg0.a * 255.0 + 0.5) == 8 && abs(wg1.b - 0.66) < 0.015) alpha *= 0.45;
+        float material = texelFetch(gbuf0_lr, lr_ip, 0).a;
+        if (int(material * 255.0 + 0.5) == 8 && abs(texelFetch(gbuf1_lr, lr_ip, 0).b - 0.66) < 0.015) alpha *= 0.45;
     }
 
     outColor = vec4(mix(cur, prev_clamped, alpha), 0.0);

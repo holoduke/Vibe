@@ -10,8 +10,8 @@
 //
 // A 128 m window of 0.5 m texels (RGBA16F: the top of what is solid, the crown's share, the lowest
 // leaf - heights relative to a base snapped to 32 m), its corner snapped to 16 m round the player.
-// When the window moves (or the weather starts to need it) it is traced whole; otherwise a quarter
-// a frame, so cars that come and go are seen within four frames. Only while the weather needs it
+// Trace one quarter per frame plus any newly exposed strips as the window
+// moves. A new height base or chart invalidates the map. Only while the weather needs it
 // (rain, a wet film, puddles or lying snow); otherwise scene.weather_c says "no map" and nothing is traced.
 // Readers: the raymarched ground (weather_surface.glsl wx_cover, terrain_rm_main_gi.glsl), at scene
 // binding 66 with the window in scene.weather_c. Mesh snow uses uniform solid spans and traces other pixels
@@ -19,6 +19,7 @@
 // VIBE_NO_SHELTER_MAP=1: off (the listed shelter boxes only, as before).
 
 #include "engine/vk_engine/internal.h"
+#include "engine/shelter_refresh.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_initializers.h"
 #include "engine/vk_pipelines.h"
@@ -30,10 +31,11 @@
 namespace vibe {
 
 namespace {
-constexpr uint32_t kShelterTexels = 256;
-constexpr float    kShelterTexel  = 0.5f;          // m
+constexpr uint32_t kShelterTexels = shelter::side;
+constexpr float    kShelterTexel  = shelter::texel;          // m
 constexpr float    kShelterSnap   = 16.0f;         // m
-struct ShelterPC { glm::vec4 win; glm::vec4 ray; };
+struct ShelterPC { glm::vec4 win; glm::vec4 ray; glm::ivec4 scroll; };
+static_assert(sizeof(ShelterPC) == 48);
 }
 
 void VulkanEngine::weather_shelter_init() {
@@ -64,7 +66,7 @@ void VulkanEngine::weather_shelter_init() {
     si.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     si.magFilter = si.minFilter = VK_FILTER_LINEAR;
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     si.maxLod = 0.0f;
     vk_check(vkCreateSampler(device_, &si, nullptr, &S.sampler), "shelter map sampler");
     vkinit::one_time_submit(device_, graphics_queue_, graphics_queue_family_, [&](VkCommandBuffer cb) {
@@ -122,7 +124,7 @@ void VulkanEngine::weather_shelter_init() {
         cci.stage.module = m;
         cci.stage.pName = "main";
         cci.layout = S.layout;
-        vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &S.pipeline), "shelter pipeline");
+        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.pipeline), "shelter pipeline");
         vkDestroyShaderModule(device_, m, nullptr);
     }
     log::infof("[weather] shelter map %ux%u at %.1f m ready", kShelterTexels, kShelterTexels, double(kShelterTexel));
@@ -174,12 +176,11 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
         w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
         vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
         S.tlas_bound = tlas_;
+        S.valid = false;
     }
-    const bool whole = !S.valid || corner != S.corner || base != S.base_y;
+    const auto refresh = shelter::plan(corner, S.corner, S.valid && base == S.base_y, S.next_row);
     S.corner = corner; S.base_y = base;
-    const int rows = whole ? int(kShelterTexels) : int(kShelterTexels) / 4;
-    const int first = whole ? 0 : S.next_row;
-    S.next_row = whole ? 0 : (S.next_row + rows) % int(kShelterTexels);
+    S.next_row = refresh.next;
     // (the ground's reads of last frame are done before this frame's writes)
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -193,9 +194,10 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
     vkCmdPipelineBarrier2(cmd, &di);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, S.layout, 0, 1, &S.set, 0, nullptr);
-    ShelterPC pc{ glm::vec4(corner, kShelterTexel, base), glm::vec4(eye.y - base + 80.0f, 200.0f, float(first), 0.0f) };
+    ShelterPC pc{ glm::vec4(corner, kShelterTexel, base), glm::vec4(eye.y - base + 80.0f, 200.0f, float(refresh.first), float(shelter::band)),
+                  glm::ivec4(refresh.origin, refresh.shift) };
     vkCmdPushConstants(cmd, S.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
-    vkCmdDispatch(cmd, kShelterTexels / 8, uint32_t(rows + 7) / 8, 1);
+    vkCmdDispatch(cmd, kShelterTexels / 8, uint32_t(refresh.rows + 7) / 8, 1);
     // (written before the ground's passes read it)
     mb.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     mb.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
@@ -205,7 +207,7 @@ void VulkanEngine::weather_shelter_dispatch(VkCommandBuffer cmd) {
     S.valid = true;
     static const bool lg = std::getenv("VIBE_LOG_WEATHER") != nullptr;
     static int n = 0;
-    if (lg && whole && (n++ % 30) == 0)
+    if (lg && refresh.whole && (n++ % 30) == 0)
         log::infof("[weather] shelter map traced whole at corner (%.0f, %.0f), base %.0f m", double(corner.x), double(corner.y), double(base));
 }
 

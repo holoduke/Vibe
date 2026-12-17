@@ -515,7 +515,7 @@ void VulkanEngine::smoke_volume_init() {
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cci.stage.module = G.module; cci.stage.pName = "main";
         cci.layout = G.layout;
-        vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &G.pipeline), "smoke volume pipeline");
+        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &G.pipeline), "smoke volume pipeline");
     }
     // ---- the draw: the march (two pictures at half size), the upsample into the FX pass, the motion vectors
     {

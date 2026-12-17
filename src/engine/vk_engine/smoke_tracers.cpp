@@ -160,7 +160,7 @@ bool init(VkDevice dev, VmaAllocator al, const std::string& shader_dir, VkSample
         cci.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         cci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; cci.stage.module = m; cci.stage.pName = "main";
         cci.layout = g.layout;
-        vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, nullptr, &g.pipe);
+        vkCreateComputePipelines(dev, vkpipe::pipeline_cache(), 1, &cci, nullptr, &g.pipe);
         vkDestroyShaderModule(dev, m, nullptr);
     }
     g.ok = g.pipe && g.trc && g.vor && g.den_v && g.sum_v && g.ind_v && g.lit_v && g.sumd_v;

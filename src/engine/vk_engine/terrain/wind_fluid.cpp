@@ -176,7 +176,7 @@ void VulkanEngine::init_wind_fluid() {
         cci.stage.module = g_wf.module;
         cci.stage.pName = "main";
         cci.layout = g_wf.layout;
-        vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &g_wf.pipeline), "wind fluid pipeline");
+        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &g_wf.pipeline), "wind fluid pipeline");
     }
     if (!g_wf.pipeline) log::warnf("[wind] wind_fluid shader missing - the plants see the global wind only");
     else log::infof("wind field built (%u^3 cells of %.0f m round the camera)", kN, double(kCell));

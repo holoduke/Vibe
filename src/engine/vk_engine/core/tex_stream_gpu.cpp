@@ -349,7 +349,11 @@ void VulkanEngine::tex_stream_tick() {
     {
         static const int env_mb = [] { const char* e = std::getenv("VIBE_TEX_STREAM_BUDGET"); return e ? std::atoi(e) : 0; }();
         uint64_t budget = uint64_t(std::max(env_mb > 0 ? env_mb : rt_.tex_stream_budget_mb, 32)) << 20;
-        if (frame_number_ % 30 == 0 || !S.settled) {
+        constexpr uint64_t unlimited = ~uint64_t(0) >> 2;
+        const bool on = rt_.tex_stream && !stream_off();
+        // Restore the actual limit on the first enabled frame, including
+        // toggles between driver budget polls and manual budget cuts.
+        if (on && (frame_number_ % 30 == 0 || !S.settled || S.planner.cfg.budget_bytes > budget)) {
             const VkPhysicalDeviceMemoryProperties* mp = nullptr;
             vmaGetMemoryProperties(allocator_, &mp);
             VmaBudget bud[VK_MAX_MEMORY_HEAPS]{};
@@ -367,8 +371,7 @@ void VulkanEngine::tex_stream_tick() {
             }
             S.planner.cfg.budget_bytes = budget;
         }
-        const bool on = rt_.tex_stream && !stream_off();
-        if (!on) S.planner.cfg.budget_bytes = ~uint64_t(0) >> 2;      // (off: everything whole, whatever it takes - as before)
+        if (!on) S.planner.cfg.budget_bytes = unlimited;      // (off: everything whole, whatever it takes - as before)
         else if (S.planner.pressure > 0 && frame_number_ % 600 == 0)
             log::warnf("[tex-stream] video memory is short: every streamed texture gives up %d level(s) (budget %.0f MB)", S.planner.pressure, double(S.planner.cfg.budget_bytes) / 1048576.0);
         S.planner.cfg.quality_bias = on ? std::clamp(rt_.tex_stream_bias, -2, 4) : 0;

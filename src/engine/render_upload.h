@@ -15,6 +15,7 @@ class InstanceChanges {
     uint32_t first_ = UINT32_MAX;
     uint32_t end_ = 0;
 public:
+    bool empty() const { return end_ == 0; }
     void mark(uint32_t index) {
         const auto w = index / 64;
         if (w >= words_.size()) words_.resize(w + 1);

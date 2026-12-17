@@ -1,6 +1,7 @@
 #version 460
 #include "depth_conv.glsl"
 #include "finite.glsl"
+#include "temporal_history.glsl"
 
 // Temporal AA + spatial à-trous denoise.
 //
@@ -69,7 +70,7 @@ vec3 neighbourhood(ivec2 ip, vec3 center, float center_d, bool spatial, bool tem
                 mean_sq += c * c;
             }
             if (spatial) {
-                float d = dz_std(texelFetch(current_depth, q, 0).r);
+                float d = texelFetch(current_depth, q, 0).r;
                 float xd = (d - center_d) * 200.0;
                 float xl = (lum(c) - center_l) * 3.5;
                 float wk = kAtrousKernel[i + 2] * kAtrousKernel[j + 2];
@@ -106,7 +107,7 @@ void main() {
     bool center_sky = curr_d >= 0.9999999;
     // Zero geometry before interpolation, including post-processing at
     // display resolution. Alpha then carries coverage times transmission.
-    float cur_a = center_sky ? current.a : 0.0;
+    float cur_a = center_sky && !non_finite(current.a) ? clamp(current.a, 0.0, 1.0) : 0.0;
     float a_mn = cur_a, a_mx = cur_a;
     if (center_sky) {
         // Only sky uses transmission. Keep silhouettes out of clean sky
@@ -138,6 +139,10 @@ void main() {
         vec4 pc  = taa.prev_vp * vec4(dir, 0.0);
         if (pc.w > 1e-6) motion = uv - (pc.xy / pc.w * 0.5 + 0.5);
     }
+    if (non_finite(motion.x) || non_finite(motion.y)) {
+        outColor = vec4(cur_raw, cur_a);
+        return;
+    }
     float motion_pix = length(motion * taa.viewport.xy);
 
     // Spatial à-trous adds a constant low-pass blur to the input. When
@@ -161,7 +166,7 @@ void main() {
                     && all(greaterThanEqual(prev_uv, vec2(0.0))) && all(lessThanEqual(prev_uv, vec2(1.0)));
     vec3 cur = cur_raw;
     if (spatial || temporal) {
-        vec3 filtered = neighbourhood(ip, cur_raw, curr_d, spatial, temporal, mn, mx);
+        vec3 filtered = neighbourhood(ip, cur_raw, z_buf, spatial, temporal, mn, mx);
         if (spatial) cur = mix(cur_raw, filtered, strength);
     }
     if (!temporal) {
@@ -186,7 +191,7 @@ void main() {
     //
     // Solution: drop alpha smoothly toward ZERO as motion grows.
     // < 0.5 px/frame keeps full feedback (still pixels denoise
-    // normally); 8+ px/frame uses NO history so bilinear reprojection
+    // normally); 3.5+ px/frame uses NO history so bilinear reprojection
     // can't blur the current frame. The cost is a tiny pop of RT noise
     // when you start moving — much less objectionable than smear.
     float base_alpha = clamp(taa.params.x, 0.0, 0.98);
@@ -202,10 +207,7 @@ void main() {
     // history is stale, so drop its weight. A static converged pixel sits
     // INSIDE the box (no clamping) and keeps full history -> still denoised
     // and stable. RT noise stays within the box too, so it isn't rejected.
-    vec3  box_half   = (mx - mn) * 0.5;
-    float clamp_dist = length(hist - hist_clamped) / (length(box_half) + 1e-3);
-    float stale      = smoothstep(0.5, 2.0, clamp_dist);
-    alpha *= (1.0 - 0.85 * stale);
+    alpha *= history_confidence(hist, hist_clamped, mn, mx);
 
     // Depth disocclusion rejection (the real "gun ghosts on strafe" fix).
     // History is fetched at prev_uv. Sample the CURRENT depth THERE: if a
@@ -220,10 +222,7 @@ void main() {
     // relative gap is robust to the depth convention + normal camera
     // motion (same-surface reprojection gives ~0 gap -> untouched, so
     // static and smooth-tracked pixels are unaffected).
-    // Standard depth clusters near 1. Compare inverse-depth proxies
-    // so a nearby occluder is distinguishable from a distant surface.
-    float reproj_d = dz_std(texture(current_depth, prev_uv).r);
-    float dgap     = abs(curr_d - reproj_d) / max(1.0 - min(curr_d, reproj_d), 1e-5);
+    float dgap = history_depth_gap(z_buf, textureLod(current_depth, prev_uv, 0.0).r);
     // Threshold high (0.55): only a LARGE relative depth gap counts as a
     // disocclusion. The gun(near)-vs-background(far) gap is ~0.95; fine
     // foreground detail (grass blade to blade) stays well under it, so it
@@ -233,8 +232,8 @@ void main() {
     alpha *= (1.0 - disoccl);
     // Water: the fresh-sample term (above, at the G-buffer bindings). mod(taa.eye.w, 2) < 0.5: off (VIBE_NO_WATER_TAA).
     if (mod(taa.eye.w, 2.0) > 0.5) {
-        vec4 wg0 = texelFetch(gbuf0, ip, 0), wg1 = texelFetch(gbuf1, ip, 0);
-        if (int(wg0.a * 255.0 + 0.5) == 8 && abs(wg1.b - 0.66) < 0.015) {
+        float material = texelFetch(gbuf0, ip, 0).a;
+        if (int(material * 255.0 + 0.5) == 8 && abs(texelFetch(gbuf1, ip, 0).b - 0.66) < 0.015) {
             vec4  wf = taa.inv_vp * vec4(uv * 2.0 - 1.0, z_buf, 1.0);
             float d  = length(wf.xyz / wf.w - taa.eye.xyz);
             float fresh = 1.0 / (1.0 + 0.001 * d * d);
@@ -246,7 +245,7 @@ void main() {
 
     // Sky transmittance follows the same temporal blend as the colour so
     // compose's sky reconstruction stays consistent at smoke edges.
-    float hist_a = center_sky ? history.a : 0.0;
+    float hist_a = center_sky && !non_finite(history.a) ? history.a : cur_a;
     // Clamp history alpha to the current SKY neighbourhood. Geometry
     // pixels carry a different alpha, so a sky pixel just revealed behind
     // a moving silhouette used to inherit the object's alpha from
@@ -258,6 +257,6 @@ void main() {
     // (by its bits: isnan() may be folded away by a compiler that assumes finite maths - finite.glsl)
     blended = finite_clamp(blended, 64.0);
     // VIBE_NAN_SHOW (taa.eye.w >= 2): where this frame's lit picture is not a finite number, red.
-    if (taa.eye.w > 1.5 && non_finite(texelFetch(current_color, ip, 0).rgb)) blended = vec3(16.0, 0.0, 0.0);
+    if (taa.eye.w > 1.5 && non_finite(current.rgb)) blended = vec3(16.0, 0.0, 0.0);
     outColor = vec4(blended, mix(cur_a, hist_a, alpha));
 }

@@ -1,4 +1,8 @@
-# Renderer review, 16 December 2026
+# Renderer review, 16–17 December 2026
+
+The [17 December follow-up](#17-december-follow-up) uses `f373009a` as its baseline. The [capture comparison](#comparing-builds) reports changes for individual views and seasons.
+
+## 16 December review
 
 The comparison starts at `8c8018af`. The two most useful places to measure in the game are **deferred lighting in snowy or heavily vegetated views** and **the full-resolution work after lighting**. The first depends on how much of the picture was shaded earlier. The second scales with pixel count. Draw distance, triangle budgets, texture resolution, ray settings and the 64-sample lens remain unchanged.
 
@@ -78,6 +82,58 @@ Streamed trees now stage the final value of each changed slot before GPU culling
 A standalone Vulkan transfer test exercised the upload code for 120 frames with two slots and 180,000 records, switching between no changes, sparse edits, repeated writes and dense replacements. All 691,200,000 bytes read back matched the CPU reference. Each slot reached three pages. This test isolated transfers and did not run the game's ray queries or synchronization validation.
 
 For slow frames, compare `veg-stream` and `+frame-uploads` in the CPU profiler with `uploads_tlas` in the GPU log. The CPU figures measure preparation and recording. The GPU interval also includes other uploads and TLAS publication. Compare the same route with `VIBE_SERIAL_FRAMES=1` in a separate run. The benchmark records these overrides in `run.json`.
+
+## 17 December follow-up
+
+**Deploy the executable and shaders together.** The shelter push constants grew from 32 to 48 bytes. Vegetation and mesh culling also use previously spare push constant fields. Older binaries and newer shaders can disagree on depth and draw lists.
+
+| Area | Work removed or corrected | What to check in game |
+|---|---|---|
+| Forest depth | The depth pass skips the previous wind evaluation, motion projection and material tint. Distant cards can read coverage alone when neither depth relief nor winter leaf loss needs the second atlas. | Look through gaps in overlapping crowns against bright sky. Compare vegetation depth and colour times separately. |
+| Distant trees | Baked depth relief and the card's front plane ease out together between 240 and 300 m. The projected width stays constant. Both passes share the depth calculation. | Walk both ways through this band. Look for holes, detached trunks and abrupt changes in sharpness. |
+| Shadows and indirect light | The stationary canopy test reuses the centre projection and history values. A bounce sample reuses the lookup's original grid cell and normal axis even if a neighbour or coarser cell supplied light. | Check leaf shadows in motion, sunlight after a camera cut and indirect light under trees on either side of world zero. |
+| Winter and shelter | The world-aligned 256 × 256 shelter image wraps in memory. Newly exposed strips refresh immediately, alongside a rotating 64-row band. A 16 m step along X traces 22,528 rays, down from 65,536. A stationary frame still traces 16,384. | Inspect snow and rain under the castle gate, during diagonal travel and over a height or world-chart change. Moving objects can take up to four frames to refresh. |
+| Uploads and compute | Vegetation commands and changed instances share the frame upload. The transfer publishes counts and static fields to indirect draws. Optional async culling reuses an unchanged list in the same completed frame slot. The synchronous path still tests current terrain depth. | Compare with and without `VIBE_VEG_ASYNC=1` on separate queue families. Run synchronization validation during travel and camera cuts. |
+| Temporal filtering | TAA and TAAU reject stale colour using the same variance test. Depth differences retain native precision. TAAU reuses the sky depth samples to reduce history across moving silhouettes. | Look for trails, loss of detail and extra noise on the weapon, branches, smoke and roof edges. TAAU has more arithmetic per moving pixel. |
+| Texture residency | The planner caches mip byte sizes and counts pending drops once. A drop can prevent further evictions, but the memory becomes available for uploads only when the replacement lands. Re-enabling streaming restores the budget immediately. | Cross a busy area twice with a limited memory budget. Check texture recovery after pressure drops. |
+| Shader builds | Terrain and lighting share the ray-query leaf sampler. Another 19 compute pipeline creation sites now use the existing driver cache. | Compare cold and warm starts separately on each target driver. |
+| Building culling | Each active draw list reserves both halves of a fade together. Statistics atomics run only with `VIBE_LOG_PART_CULL`. A completely hidden list publishes its cleared draw count. | Compare the courtyard, skyline and a solid wall. Collect diagnostic counters separately from timing runs. |
+
+### Isolated results on Apple M3 Pro
+
+The Vulkan driver here lacks `VK_KHR_ray_query`. The following checks cover individual components. Full-frame performance, real scene quality and overlapping queues still need a compatible GPU.
+
+- Both depth builds passed SPIR-V validation for all 172 modules. Reversed-depth output went from 51,732,012 to 51,670,628 bytes with unchanged descriptor, location and specialization slots. Byte size alone cannot predict runtime.
+- A synthetic GPU test of the shared tree helpers covered 1,048,576 positions per depth convention, including the transition band. Colour and depth agreed on 564,960 hits per convention and 76,501 winter removals. The test used artificial atlas data.
+- The two-slot Vulkan transfer test now includes 5,200 indirect commands per frame alongside 180,000 vegetation records. All 703,680,000 bytes read back correctly over 120 frames.
+- With 256 stable BC7 textures, the CPU planner took about 1.4 µs per call at pressure levels 0, 1 and 3. The baseline took about 4.9, 7.6 and 13 µs. Each measurement used the median of nine batches of 2,000 calls without I/O.
+- The building test matched all draw commands for 16,381 synthetic parts in mixed, hidden, visible, LOD-disabled and shadow passes. Counters agreed with diagnostics enabled. Timings varied between runs, especially for visible parts. This test exercises frustum rejection and draw emission with Hi-Z disabled.
+
+For the building test, use the reversed-depth shaders from `f373009a` and the revised build. The harness expects the bindings produced by MoltenVKShaderConverter for those versions.
+
+```sh
+swiftc -O tools/perf/check_parts.swift -o build/check_parts
+MoltenVKShaderConverter -si build/shader-baseline/mesh_part_cull.comp.spv -mo build/parts-before.metal
+MoltenVKShaderConverter -si build/shader-check/shaders/mesh_part_cull.comp.spv -mo build/parts-after.metal
+build/check_parts build/parts-before.metal build/parts-after.metal
+```
+
+## Comparing builds
+
+Use the revised script for both captures. Keep the same GPU, driver, game assets and graphics options. Give each executable its own matching shader directory. Warm the caches first. The comparison needs Pillow 9.1 or later.
+
+```sh
+python tools/perf/castle_winter.py --exe build/before/vibe.exe --out build/scenes-before --size 1920x1080 --backend taa --timings
+python tools/perf/castle_winter.py --exe build/after/vibe.exe --out build/scenes-after --size 1920x1080 --backend taa --timings
+python tools/perf/compare_render.py build/scenes-before build/scenes-after --out build/render-diff.json
+python -m unittest discover -s tools/perf -p test_compare_render.py
+```
+
+Explicit backend selection disables automatic vendor selection and frame generation. The script checks the effective compose source. Wind and water start at a shared animation time and advance with the simulation. The frame profiler uses wall time. Use `--timings` for frame p50 and p99 alongside the GPU pass sum.
+
+The comparator checks settings, logs, internal and output resolutions, device, timing summaries and PNGs. Each summer or winter scene is compared with the same scene in the other build. Exit 0 means no flags, 1 means review the flagged changes, and 2 means invalid input. The JSON includes every logged pass delta in milliseconds.
+
+By default the timing checks flag increases above both 5% and 0.2 ms for GPU sum and p50, or both 10% and 1 ms for p99. Image checks flag RGB mean absolute error over 3 on a 0–255 scale, over 3% of pixels changing by more than 16 in any channel, a local mean peak-channel change above 24 in a roughly 32 × 32 tile, or more than 8% loss of average adjacent luminance difference. Use `--help` for the individual thresholds. Repeat the baseline to estimate variation. Intentional visual changes can trigger review. Inspect motion separately for flicker and ghosting because each scene saves one still.
 
 ## Target GPU checks and next work
 

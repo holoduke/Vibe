@@ -75,6 +75,14 @@ struct Planner {
     int goal(const Item& it) const;
     // Resident bytes (a raise under way counted as done).
     static uint64_t resident_bytes(const std::vector<Item>& items);
+
+private:
+    // Recomputed only when a texture is replaced or reformatted.
+    struct Chain {
+        uint32_t w = 0, h = 0, format = 0;
+        std::vector<uint64_t> bytes;
+    };
+    std::vector<Chain> chains_;
 };
 
 }  // namespace vibe::texstream

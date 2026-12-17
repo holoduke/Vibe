@@ -298,7 +298,7 @@ bool VulkanEngine::init_ssdm() {
         cci.stage.module = m;
         cci.stage.pName = "main";
         cci.layout = ssdm_->layout;
-        if (vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &out) != VK_SUCCESS) {
+        if (vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &out) != VK_SUCCESS) {
             log::warnf("[ssdm] %s pipeline failed", what);
             out = VK_NULL_HANDLE;
         }

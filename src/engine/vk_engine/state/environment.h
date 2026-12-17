@@ -40,7 +40,7 @@ struct VulkanEngine::EnvState {
         glm::vec2 corner{ 0.0f };    // world xz of texel (0, 0)'s corner
         float base_y = 0.0f;         // heights are stored relative to this (half floats)
         bool  valid = false;         // the whole window has been traced at this corner and base
-        int   next_row = 0;          // (the window is traced a quarter a frame; all of it when it moves)
+        int   next_row = 0;          // (next physical row in the rotating refresh)
     } shelter;
     // Dusk / dawn (environment.cpp): warm-tint amount, the real sun's
     // elevation (-1000 = no clock), and the sky's own sun direction while

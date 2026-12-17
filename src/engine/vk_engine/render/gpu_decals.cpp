@@ -247,7 +247,7 @@ static bool gd_init(VkDevice dev, VmaAllocator al, GS& S, VkFormat scene_fmt, Vk
         cci.stage.pName = "main";
         cci.layout = S.layout;
         VkPipeline& p = i == 0 ? S.cull : i == 1 ? S.bin : S.apply;
-        if (vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, nullptr, &p) != VK_SUCCESS) return false;
+        if (vkCreateComputePipelines(dev, vkpipe::pipeline_cache(), 1, &cci, nullptr, &p) != VK_SUCCESS) return false;
     }
     vkpipe::GraphicsPipelineConfig c{};
     c.vert = S.mods[3];

@@ -500,14 +500,11 @@ void main() {
         // silhouette, colour, normal and depth from the baked views round the direction to
         // the camera. (The same cut and the same depth as the pre-pass, veg_imp_depth.frag.)
         vec3 ic, inr; float ilf;
-        vec3 iinfo = vec3(vObjectNormal.x, abs(vObjectNormal.y), vObjectNormal.z);      // (radius < 0: a far card - veg.vert)
-        if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, iinfo, imp_px,
-                            ic, inr, ilf, imp_surf)) discard;
+        if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, imp_px,
+                            true, ic, inr, ilf, imp_surf)) discard;
         if (veg_imp_bare(imp_surf, ilf, vVegInfo.z, scene.season.w)) discard;
         imp_col = vec4(ic, 1.0); imp_nrm = vec4(inr, ilf);
-        precise vec4 isc = pc.mvp * vec4(imp_surf, 1.0);
-        precise float iz = isc.z / isc.w;
-        if (vObjectNormal.y > 0.0) CUBE_SET_DEPTH(dz_farther(gl_FragCoord.z, iz));      // (a far card keeps its own depth: veg_imp_depth.frag does the same)
+        CUBE_SET_DEPTH(veg_card_depth(pc.mvp, imp_surf, gl_FragCoord.z, vVegInfo.w));
     } else if (DRAW_GRASS.w < -0.5 && DRAW_GRASS.x > 0.5) {
         // GPU vegetation canopy / bush: leafy cut-out silhouette (veg_leaf.glsl).
         int vm = int(vUv.y + 0.5);

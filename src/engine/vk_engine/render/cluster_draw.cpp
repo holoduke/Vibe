@@ -136,7 +136,7 @@ void VulkanEngine::init_cluster_draw() {
     cci.stage.module = cl_->module;
     cci.stage.pName = "main";
     cci.layout = cl_->layout;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &cl_->pipeline), "cluster cull pipeline");
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &cl_->pipeline), "cluster cull pipeline");
     log::infof("[cluster] drawing %u rocks as clusters: %zu clusters, %zu triangles in all levels",
                veg_cluster_count_, clusters.size(), idx.size() / 3);
 }
@@ -440,7 +440,7 @@ void VulkanEngine::init_static_clusters() {
     cci.stage.module = scl_->module;
     cci.stage.pName = "main";
     cci.layout = scl_->layout;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &scl_->pipeline), "static cluster pipeline");
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &scl_->pipeline), "static cluster pipeline");
     float px_min = 1e9f;
     for (const auto& P : scl_->parts) if (P.tri_px > 0.0f) px_min = std::min(px_min, P.tri_px);
     log::infof("[cluster] static meshes: %zu parts (%zu tris) -> %u clusters; resident %.1f MB of indices, %.1f MB streamed on demand",

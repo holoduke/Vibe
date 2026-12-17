@@ -153,7 +153,7 @@ void VulkanEngine::init_terrain_patches() {
             cci.stage.module = tp_->cull_module;
             cci.stage.pName = "main";
             cci.layout = tp_->cull_layout;
-            vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &tp_->cull_pipeline), "terrain patch cull pipeline");
+            vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &tp_->cull_pipeline), "terrain patch cull pipeline");
         }
         write_patch_hiz_binding();
     }

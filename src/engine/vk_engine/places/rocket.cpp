@@ -21,6 +21,7 @@
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "npc/npc.h"
 #include "engine/world_places.h"
@@ -791,6 +792,7 @@ void VulkanEngine::globe_enter(const GlobeChartRef& ref) {
     prev_player_position_ = player_.position;
     globe::set_current(nw);
     globe_moved_player_ = true;
+    if (env_) env_->shelter.valid = false;  // the same local XZ can now be a different world cell
     wv_rechart(old, nw, old_ptr);                        // the streamed woods: the same trees, in the new chart's coordinates
     pkg_lists_sync();                                    // the place packages' roofs, pads, grass cuts, beds, walks: carried into the new chart (package_stream.cpp)
     {

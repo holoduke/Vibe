@@ -41,34 +41,10 @@ float rand(uvec3 seed) {
     return float(pcg3d(seed).x) * (1.0 / 4294967296.0);
 }
 
-// Leaf-card cut-out for shadow rays. The vegetation BLAS keeps its leaf
-// cards in a non-opaque geometry (two triangles per card, corners in a
-// fixed order), so the card uv follows from the triangle's parity and the
-// barycentrics; the instance's SBT offset carries the atlas cell + 1.
-// (the atlas texel the candidate hit lies on: rgb = the leaf's colour, a = coverage; a solid
-//  card without an atlas cell reads as fully covered and black)
-vec4 leaf_card_sample(rayQueryEXT rq) {
-    uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
-    if (cell1 == 0u) return vec4(0.0, 0.0, 0.0, 1.0);
-    if (cell1>=100u) return vec4(0.);
-    if (((scene.rt_flags.x>>2)&3)==3 && adaptive_leaves() &&
-        rayQueryGetIntersectionTEXT(rq,false)>115.) return vec4(0.,0.,0.,1.);
-    vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
-    vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
-                                                                              : vec2(b.x, b.x + b.y);
-    float cell = float(cell1 - 1u);
-    vec2 auv = vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, 0.006, 0.994) * 0.5) * 0.5,
-                    (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, 0.006, 0.994)) * 0.5);
-    vec4 s = textureLod(LEAF_ATLAS, auv, 1.5);
-    return s;
-}
-bool leaf_card_hit(rayQueryEXT rq) {
-    return leaf_card_sample(rq).a > 0.33;
-}
 // Leaf-coloured sun shadows (scene.lp_flags bit 4; the reference game writes the leaf's colour
 // into a shadow colour map). While g_rq_leaf_tint is set, a ray that meets a leaf is not stopped:
 // the leaf lets a part of the light by, in its own hue - 25 % at the leaf's brightest channel -
-// and g_rq_T keeps the product of what all the leaves on the way let through. Below 3 % the
+// and g_rq_T keeps the product of what all the leaves on the way let through. Below 7 % the
 // ray counts as blocked. Solid geometry stops it as always.
 bool g_rq_leaf_tint = false;
 // Distance to what blocks the sun (the blocker search of the sun shadow; 1e9 = none found).
@@ -76,17 +52,11 @@ bool g_rq_leaf_tint = false;
 // a building - open-sky shade, the leaf / grass keeps the sky light the ground beside it gets.
 float g_sun_blocker_t = 1e9;
 vec3 g_rq_T = vec3(1.0);
-bool leaf_tint_candidate(rayQueryEXT rq) {      // true: confirm (the ray is blocked)
-    vec4 s = leaf_card_sample(rq);
-    if (s.a <= 0.33) return false;
-    float m = max(max(s.r, s.g), s.b);
-    if (m < 1e-3) return true;
-    g_rq_T *= s.rgb * (0.25 / m);
-    // (0.07: blocked at the SECOND leaf - at most 6 % of the light, 5 % of its luminance, passes two leaves; it was 0.03,
-    //  the third leaf, and the ray went on through the crown for it: ground pass -0.2 ms in the densest wood,
-    //  the picture's mean the same to 0.1 of 255. 2026-12-06 forest2. Same rule in terrain_raymarch.frag / dl_rays.glsl.)
-    return max(max(g_rq_T.r, g_rq_T.g), g_rq_T.b) < 0.07;
-}
+#define VIBE_LEAF_TINT
+#define VIBE_ADAPTIVE_LEAF_RAYS
+#include "leaf_rt.glsl"
+#undef VIBE_ADAPTIVE_LEAF_RAYS
+#undef VIBE_LEAF_TINT
 // Leaf cards as solid cards for the rays traced while this is set (settings: 'foliage rays').
 // A ray through a tree crown otherwise stops at EVERY card on its way to ask the leaf
 // texture whether it hit a leaf or a gap - in a forest that is most of the cost of the
