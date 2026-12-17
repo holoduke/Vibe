@@ -28,6 +28,7 @@
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
 #include "anim/character_animator.h"
+#include "anim/pistol_hold.h"
 #include "anim/arm_swivel.h"
 #include "engine/fp_body.h"
 #include "engine/vk_engine/hud_mode.h"
@@ -565,6 +566,7 @@ void VulkanEngine::held_pistol_def(anim::WeaponDef& w) const {
     w.eye_relief = 0.44f;
     w.hip_fire_hold = 0.4f;
     w.recoil_stroke = 0.025f; w.recoil_duration = 0.12f; w.recoil_pitch = 0.11f;
+    anim::pistol::configure_reload(w);
 }
 
 // A LOW READY for a player seen from outside (2026-12-01, the owner: "more natural"): the stock at the

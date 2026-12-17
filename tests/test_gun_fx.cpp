@@ -2,7 +2,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "engine/gun_fx.h"
+#include "anim/pistol_hold.h"
 #include <algorithm>
+#include <string_view>
 
 using namespace vibe::gunfx;
 
@@ -78,19 +80,40 @@ TEST_CASE("gunfx: a magazine counts down, stops the gun when empty, the laser is
 }
 
 TEST_CASE("gunfx: a reload's steps come once each, in order, whatever the frame rate", "[gunfx]") {
-    for (float dt : { 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 240.0f }) {
-        uint32_t seen = 0; int order[5] = { -1, -1, -1, -1, -1 }; int n = 0;
-        for (float t = 0.0f; t < 1.6f; t += dt) {
-            const uint32_t m = reload_steps(t, t + dt, 1.5f);
-            REQUIRE((m & seen) == 0);
-            for (int i = 0; i < 5; ++i) if (m & (1u << i)) order[i] = n++;
-            seen |= m;
+    for (Gun gun : { Gun::Rifle, Gun::Pistol }) {
+        const bool pistol = gun == Gun::Pistol;
+        vibe::anim::WeaponDef weapon;
+        if (pistol) vibe::anim::pistol::configure_reload(weapon);
+        const float total = weapon.reload_time;
+        const auto times = vibe::anim::reload_times(weapon);
+        CHECK(reload_step_at(ReloadStep::MagOut, pistol) == times.mag_out);
+        CHECK(reload_step_at(ReloadStep::Grab, pistol) == times.grab);
+        CHECK(reload_step_at(ReloadStep::MagIn, pistol) == times.mag_in);
+        CHECK(reload_step_at(ReloadStep::Bolt, pistol) == times.chamber);
+        for (float dt : { 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 240.0f, .20f }) {
+            uint32_t seen = 0;
+            int next = 0;
+            for (float t = 0.f; t < total; t += dt) {
+                const uint32_t m = reload_steps(t, t + dt, total, pistol);
+                REQUIRE((m & seen) == 0);
+                for (int i = 0; i < 5; ++i) if (m & (1u << i)) {
+                    REQUIRE(i == next);
+                    ++next;
+                    const int clip = reload_clip(gun, ReloadStep(i));
+                    if (i == int(ReloadStep::Done)) {
+                        REQUIRE(clip == -1);
+                        continue;
+                    }
+                    REQUIRE(clip == i + (pistol ? 4 : 0));
+                    const std::string_view name = reload_clips[clip];
+                    REQUIRE(name.starts_with("reload_pistol_") == pistol);
+                    constexpr std::string_view ends[] = {"mag_out", "pouch", "mag_in", "bolt"};
+                    REQUIRE(name.ends_with(ends[i]));
+                }
+                seen |= m;
+            }
+            REQUIRE(seen == 0x1Fu);
         }
-        REQUIRE(seen == 0x1Fu);
-        REQUIRE(order[0] < order[1]);
-        REQUIRE(order[1] < order[2]);
-        REQUIRE(order[2] < order[3]);
-        REQUIRE(order[3] <= order[4]);
     }
     REQUIRE(reload_step_at(ReloadStep::MagOut) == 0.18f);   // (the animator's rifle phase ends: docs/animation/reload.md)
     REQUIRE(reload_step_at(ReloadStep::MagIn, true) == 0.88f);

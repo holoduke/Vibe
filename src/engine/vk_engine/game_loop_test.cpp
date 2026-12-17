@@ -153,10 +153,10 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
         }
         // VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];<frame>:...": a scripted player (video captures). From each
         // frame on the keys named are held, through the game's own input: W S A D, B sprint, J jump, F the trigger,
-        // R aim; pressed once, at that frame: 1 2 3 a weapon, 0 the holster, E use (into / out of a car or an aircraft),
+        // R aim; pressed once, at that frame: L reload, 2 3 4 a weapon, 0 the holster, E use (into / out of a car or an aircraft),
         // T third person, C the next camera of a car or an aircraft; "-" none. <turn>, <pitch>: the view turns at that
         // many degrees a second (to the right, upward) while the entry lasts.
-        if (static const char* tp = std::getenv("VIBE_TEST_PLAY"); tp && state_ == State::Playing) {      // VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];...": a scripted player - W S A D, B sprint, J jump, F fire, R aim, 1 2 3 0 weapons, E use, T third person, C next camera
+        if (static const char* tp = std::getenv("VIBE_TEST_PLAY"); tp && state_ == State::Playing) {      // VIBE_TEST_PLAY="<frame>:<keys>[,<turn>[,<pitch>]];...": a scripted player - W S A D, B sprint, J jump, F fire, R aim, L reload, 2 3 4 0 weapons, E use, T third person, C next camera
             const char* keys = nullptr; int at = 0;
             for (const char* q = tp; q && *q;) {
                 const int f = std::atoi(q);
@@ -177,6 +177,7 @@ void VulkanEngine::loop_test_input(InputFrame& in, float frame_dt, bool autodemo
                     case 'J': in.jump = true; break;
                     case 'F': in.fire_held = true; in.fire = first || frame_number_ % 8 == 0; break;
                     case 'R': in.alt_fire_held = true; break;
+                    case 'L': in.brush_mode_next = first; break;
                     case '1': in.weapon1 = first; break;
                     case '2': in.weapon2 = first; break;
                     case '3': in.weapon3 = first; break;

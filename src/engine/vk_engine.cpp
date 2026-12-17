@@ -63,6 +63,7 @@
 #include "engine/audio.h"
 #include "engine/footsteps.h"
 #include "engine/world_sound.h"
+#include "engine/gun_fx.h"
 #include "engine/jingle.h"
 
 #include "engine/frustum.h"
@@ -276,8 +277,10 @@ void VulkanEngine::init(const RunOptions& opts) {
     // Single shot cut from laser_gun_#4 (0.045-0.225 s, 100 ms fade, -3.5 dB
     // to sit at the old shot level).
     audio_->load_clip(ClipID::Laser,  "assets/sounds/laser_shot.wav");
-    for (auto [c, f] : { std::pair{ ClipID::ReloadMagOut, "reload_mag_out" }, std::pair{ ClipID::ReloadMagIn, "reload_mag_in" }, std::pair{ ClipID::ReloadBolt, "reload_bolt" }, std::pair{ ClipID::ReloadPouch, "reload_pouch" } })
-        audio_->load_clip(c, std::string("assets/sounds/") + f + ".wav");      // (gunfire's look: player/gun_fx.cpp)
+    static_assert(int(ClipID::CasingFirst) - int(ClipID::ReloadFirst) == int(gunfx::reload_clips.size()));
+    for (int i = 0; i < int(gunfx::reload_clips.size()); ++i)
+        audio_->load_clip(ClipID(int(ClipID::ReloadFirst) + i),
+                          std::string("assets/sounds/") + gunfx::reload_clips[i] + ".wav");
     static_assert(int(ClipID::NpcPoliceFirst) - int(ClipID::CasingFirst) == casing_audio::files);
     for (int i = 0; i < casing_audio::files; ++i)
         audio_->load_clip(ClipID(int(ClipID::CasingFirst) + i),

@@ -285,7 +285,14 @@ void gunfx_reload_tick(float dt, bool player_reloading, glm::vec3 player_well,
         const uint32_t m = gunfx::reload_steps(r.t, r.t + dt, r.total, r.gun == gunfx::Gun::Pistol);
         r.t += dt;
         const bool heard = r.local || glm::distance(r.well, S.eye) < 40.0f;
-        for (int i = 0; i < 4; ++i) if ((m & (1u << i)) && heard && sound) sound(i, r.well, r.local);
+        if (heard && sound) {
+            for (int i = 0; i < int(gunfx::ReloadStep::Done); ++i) {
+                if (!(m & (1u << i))) continue;
+                const int clip = gunfx::reload_clip(r.gun, gunfx::ReloadStep(i));
+                sound(clip, r.well, r.local);
+                if (lg()) log::infof("[gunfx] reload %u %s at %.3f s", r.who, gunfx::reload_clips[clip], double(r.t));
+            }
+        }
         if ((m & 1u) && glm::distance(r.well, S.eye) < 80.0f) {      // the old magazine falls out and lies a while (a small dark box, gun_fx.h Bit)
             GunFxState::BitSlot s;
             s.b.pos = r.well; s.b.vel = r.vel + glm::vec3(0.0f, -0.5f, 0.0f);

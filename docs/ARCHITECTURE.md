@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Reload sounds](systems/gameplay.md) use four Higgsfield cues per weapon. The animation phase selects the cue, and the original shooter determines the position and weapon. Use `L` in `VIBE_TEST_PLAY` to test a reload.
+
 - 2026-12-17. [Spent brass](systems/gameplay.md) uses six short Higgsfield contacts. The casing simulation triggers the landing and a softer rebound. [The audio bank](../src/engine/casing_audio.h) limits overlapping hits during bursts.
 
 - 2026-12-17. [Gull's Eye rifle stance](../src/engine/vk_engine/people/gallery_pose.h) keeps visitors facing their lane through the raise, shot and recovery. The rifle pose owns the torso and both hands. The gallery test in `tests/anim/test_aim_grid.cpp` measures palm, stock and sight contact on two character builds.

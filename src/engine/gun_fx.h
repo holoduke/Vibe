@@ -165,6 +165,16 @@ struct Ammo {
     void refill() { left = size; }
 };
 enum class ReloadStep : uint8_t { MagOut = 0, Grab = 1, MagIn = 2, Bolt = 3, Done = 4 };
+// Each weapon has four contacts in animation order. Done only refills the magazine.
+inline constexpr std::array reload_clips{
+    "reload_mag_out", "reload_pouch", "reload_mag_in", "reload_bolt",
+    "reload_pistol_mag_out", "reload_pistol_pouch", "reload_pistol_mag_in", "reload_pistol_bolt"
+};
+static_assert(reload_clips.size() == 2 * int(ReloadStep::Done));
+constexpr int reload_clip(Gun gun, ReloadStep step) {
+    if (step == ReloadStep::Done) return -1;
+    return (gun == Gun::Pistol ? int(ReloadStep::Done) : 0) + int(step);
+}
 // When each step happens, as a fraction of the reload's time (rifle / pistol: the animator's WeaponDef phase ends).
 inline float reload_step_at(ReloadStep s, bool pistol = false) {
     switch (s) {

@@ -20,6 +20,17 @@ namespace vibe::anim::pistol {
 // grip on WeaponDef::grip_r, the muzzle 7.6 cm over and 17.5 cm in front of it - tools/weapons/make_pistol.py prints both).
 inline glm::vec3 service_muzzle() { return default_rifle().grip_r + glm::vec3(0.0f, 0.0760f, -0.1748f); }
 
+// The in-game grip and the animation tools use different ready poses, but
+// the same hand path and contact times for a reload.
+inline constexpr float reload_seconds = 2.2f;
+inline void configure_reload(WeaponDef& w) {
+    w.reload_time = reload_seconds;
+    w.mag_well = w.grip_r + glm::vec3(0.0f, -0.085f, 0.015f);
+    w.reload_mag_out = 0.20f; w.reload_grab = 0.50f; w.reload_fetch = 0.78f;
+    w.reload_mag_in = 0.88f; w.reload_chamber = 0.96f;
+    w.reload_slap = false;  // the thumb releases the slide
+}
+
 inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     const WeaponDef& d0 = default_rifle();
     WeaponDef w = d0;
@@ -50,11 +61,7 @@ inline WeaponDef def(glm::vec3 muzzle = service_muzzle()) {
     // the holster on the right hip, the draw, the reload (2026-12-13)
     w.holster = true;
     w.draw_time = 0.60f;
-    w.reload_time = 2.2f;
-    w.mag_well = g + glm::vec3(0.0f, -0.085f, 0.015f);      // (the palm under the grip's foot)
-    // (2026-12-13, agent "reload": its phases - the hand at the belt half way, no bolt to slap: back on the grip, the slide stop under the thumb)
-    w.reload_mag_out = 0.20f; w.reload_grab = 0.50f; w.reload_fetch = 0.78f; w.reload_mag_in = 0.88f; w.reload_chamber = 0.96f;
-    w.reload_slap = false;
+    configure_reload(w);
     return w;
 }
 

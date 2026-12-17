@@ -41,8 +41,8 @@ gunfx::Ammo& gunfx_player_ammo(gunfx::Gun g);
 // (world), `vel` the shooter's velocity, `total` its length (s; the animator's WeaponDef::reload_time), `floor_y` the
 // ground under it for the dropped magazine; `local`: its sounds are the player's own (not placed in the world).
 void gunfx_reload_begin(uint32_t who, glm::vec3 well, glm::vec3 vel, float total, gunfx::Gun g, float floor_y, bool local);
-// Sounds the effects ask for: 0 magazine out, 1 the pouch, 2 magazine in, 3 bolt (gunfx::ReloadStep).
-using GunFxSound = std::function<void(int what, glm::vec3 pos, bool local)>;
+// Index into gunfx::reload_clips for the weapon that started the reload.
+using GunFxSound = std::function<void(int clip, glm::vec3 pos, bool local)>;
 using CasingSound = std::function<void(glm::vec3 pos, bool pistol, bool rebound)>;
 // Once a frame: the reloads' steps (a sound each; the old magazine dropped at MagOut; the player's magazine full at
 // Done). `player_reloading` false ends the player's reload unfinished (a weapon change, the holster); `player_well`

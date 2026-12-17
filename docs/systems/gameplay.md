@@ -1038,8 +1038,12 @@ machine already replays: no new wire data, no protocol change. `VIBE_GUNFX_OLD=1
   runs; an empty magazine reloads at the trigger; R with a full magazine does nothing. The motion is the animator's: R and
   the auto reload increment `body_reload_seq_` (its `reload_seq`), its `WeaponDef::reload_time` gives the length; our steps
   are the animator's phase ends (`reload_step_at`, rifle / pistol, docs/animation/reload.md: magazine dropped at the end of MagOut 0.18 / 0.20, pouch `reload_pouch.wav` at the grab 0.42 / 0.50, click at the end of MagIn 0.68 / 0.88, bolt at the end of Chamber 0.84 / 0.96, full at the end) - the same fractions of reload_time (rifle 2.3 s, pistol 2.2 s) the animator uses. A reload broken off (weapon change, holster) before the bolt leaves
-  the magazine as it was. Sounds `assets/sounds/reload_mag_out.wav`, `reload_mag_in.wav`, `reload_bolt.wav`,
-  `reload_pouch.wav`. The old magazine drops as a dark mesh at
+  the magazine as it was. Each weapon has four mono 48 kHz clips edited from Higgsfield Mirelo foley.
+  `gunfx::reload_clips` lists the rifle files (`assets/sounds/reload_*.wav`) followed by the pistol
+  files (`reload_pistol_*.wav`). Both use the same phase order. The pistol magazine click lasts
+  149 ms so it clears the slide release 176 ms later. `VIBE_LOG_GUNFX=1` logs the clip and elapsed
+  time. Use `L` in a `VIBE_TEST_PLAY` sequence after firing to test the normal reload input.
+  The old magazine drops as a dark mesh at
   the well (in the gun's frame: muzzle + (0, -0.09, 0.42)). HUD: rounds / magazine bottom right, "RELOADING", "PRESS R"
   (ui_gamehud.cpp). Officers: their host-side reload (kPistolMag, kReloadS, replicated since protocol 60) now also drops a
   magazine and plays the steps within 40 m, on host and clients.

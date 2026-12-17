@@ -18,6 +18,7 @@
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/tps.h"
 #include "anim/character_animator.h"
+#include "anim/pistol_hold.h"
 #include "engine/vk_engine/state/taau.h"
 #include "engine/vk_engine/state/voxel.h"
 #include "engine/vk_engine/state/sun_shadow.h"
@@ -68,6 +69,11 @@
 #endif
 
 namespace vibe {
+
+// Key presses and empty magazines can start a reload before the pose catches up to a gun switch.
+static float player_reload_duration(gunfx::Gun gun) {
+    return gun == gunfx::Gun::Pistol ? anim::pistol::reload_seconds : anim::default_rifle().reload_time;
+}
 
 // What the keys and buttons do, once per frame: the menu, edit mode and its brushes, weapon
 // choice, reload, aim, fly mode, back to the start - and the view (mouse and look stick).
@@ -125,12 +131,12 @@ void VulkanEngine::loop_handle_keys(InputFrame& in, float frame_dt) {
     if (static const char* tw = std::getenv("VIBE_TEST_WEAPON"); tw) { weapon_ = std::clamp(std::atoi(tw), 0, 4); holstered_ = weapon_ == 3; if (holstered_ || weapon_ == 0) weapon_ = 2; else if (weapon_ == 4) weapon_ = 3; }   // (tests: which weapon is in the hand; 3 = empty hands)
     prev_weapon_key_[0] = in.weapon1; prev_weapon_key_[1] = in.weapon2; prev_weapon_key_[2] = in.weapon3; prev_weapon_key_[3] = in.weapon4;
     const auto selected_gun = gunfx::player_slot(weapon_);
-    // R: reload. Cosmetic (no ammunition is counted): it is shown and replicated, and firing ends it.
+    // R starts a reload only when the magazine has room.
     if (state_ == State::Playing && !terrain_edit_mode_ && in.brush_mode_next && !prev_reload_key_ && gun_in_hand() &&
         body_reload_left_ <= 0.0f && (body_animator_ || gunfx_on()) &&
         !(gunfx_on() && gunfx_player_ammo(selected_gun).full())) {      // (a full magazine: nothing to reload - player/gun_fx.cpp)
         ++body_reload_seq_;
-        body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;      // (the animator's reload_seq starts its motion; its reload_time times our steps)
+        body_reload_left_ = player_reload_duration(selected_gun);
         if (weapon_ == 2 || weapon_ == 3) gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
     }
     prev_reload_key_ = in.brush_mode_next;
@@ -256,12 +262,11 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
         const glm::vec4 well(held_muzzle(true) + glm::vec3(0.0f, -0.09f, 0.42f), 1.0f);
         const glm::vec3 pw = (tps_ && tps_->on && tps_->body_ok) ? glm::vec3(tps_->av.view_inv * tps_->av.weapon_offset * well)
                            : glm::vec3(current_frame_view_.inv_view * ((body_animator_ && game_.player_body) ? body_weapon_offset_ : glm::mat4(1.0f)) * well);
-        gunfx_reload_tick(frame_dt, body_reload_left_ > 0.0f && gun_in_hand(), pw, [&](int what, glm::vec3 p, bool local) {
+        gunfx_reload_tick(frame_dt, body_reload_left_ > 0.0f && gun_in_hand(), pw, [&](int clip, glm::vec3 p, bool local) {
             if (!audio_) return;
-            static constexpr ClipID kClip[] = { ClipID::ReloadMagOut, ClipID::ReloadPouch, ClipID::ReloadMagIn, ClipID::ReloadBolt };
-            const ClipID c = kClip[std::clamp(what, 0, 3)];
-            if (local) audio_->play_local(c, 0.55f, 0.04f, 0.05f);
-            else if (world_sound_) world_sound_->play_at(c, p, 0.6f, 0.08f, 0.06f);
+            const ClipID c = ClipID(int(ClipID::ReloadFirst) + clip);
+            if (local) audio_->play_local(c, 0.55f, 0.025f, 0.04f);
+            else if (world_sound_) world_sound_->play_at(c, p, 0.6f, 0.035f, 0.05f);
         }, [&](glm::vec3 p, bool pistol, bool rebound) {
             if (world_sound_) world_sound_->casing(p, pistol, rebound);
         });
@@ -376,7 +381,7 @@ void VulkanEngine::loop_weapons_and_edit(InputFrame& in, float frame_dt) {
             else if (counted && ammo.empty() && (in.fire || in.fire_held)) {
                 in.fire = false; in.fire_held = false; fire_cooldown_ = 0.0f;
                 ++body_reload_seq_;
-                body_reload_left_ = body_animator_ ? body_animator_->weapon.reload_time : 2.3f;
+                body_reload_left_ = player_reload_duration(selected_gun);
                 gunfx_reload_begin(0, player_.eye_position(), player_.velocity, body_reload_left_, selected_gun, player_.position.y - 0.9f, true);
             }
             if (rps <= 0.0f) {
