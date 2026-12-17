@@ -281,6 +281,8 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     uvec4 tower_rooms[17];
     vec4 footprint_bounds;   // centre xz, radius squared, active count
     vec4 footprint_boxes[4]; // min/max xz per eight active prints
+    vec4 rain_window;        // world xz, inverse spacing (0 while dry), cells per side
+    uvec4 rain_cells[144];   // packed half pairs, bed height and water / 10 mm
     vec4   layout_end;
 } scene;
 

@@ -7,6 +7,7 @@
 
 #include "engine/vk_engine.h"
 #include "engine/weather_surface.h"
+#include "engine/rain_runoff.h"
 
 namespace vibe {
 
@@ -20,6 +21,7 @@ struct VulkanEngine::EnvState {
     // Weather on surfaces over time (engine/weather_surface.h; scene.weather / weather_b):
     // stepped in game time, ws_rate game seconds a real second (the day clock's rate x the test scale).
     WeatherSurface ws{};
+    RainRunoff rain_grid{};
     SeasonThaw thaw{};           // a season set away from winter takes the lying snow with it (weather_surface.h)
     float temp_c = 15.0f;        // the air's temperature now (weather_temperature)
     float ws_rate = 13.5f;

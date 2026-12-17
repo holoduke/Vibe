@@ -2747,7 +2747,8 @@ void dl_main(ivec2 frag, float z_buf) {
     // the channel that holds the road's gloss: wet, a mesh road was BRIGHTER than dry and the ground's road beside
     // it a dark mirror (the join tool, 2026-12-04: +85 .. +147 % at every mesh join).
     if (road_mesh && (road_wetk > 0.01 || (road_open > 0.0 && wx_puddle() > 0.01)) && cam_dist < 400.0) {
-        float rpl = wx_puddle() * road_open;
+        vec3 road_slope=N;
+        float rpl = wx_ground_pool(world_pos,road_slope) * road_open;
         float rpn = tile_noise2(world_pos.xz, 0.33, vec2(0.0)) * 0.65 + tile_noise2(world_pos.xz, 1.21, vec2(7.0)) * 0.35;
         float rpud = road_puddle(rpn, rpl, 0.18, N.y);           // (0.18: the ground's asphalt sheet as the displacement has it, 3.4 cm of 20)
         vec3  rpn_n = normalize(mix(N, vec3(0.0, 1.0, 0.0), max(0.8 * rpud, 0.5 * road_wetk)));

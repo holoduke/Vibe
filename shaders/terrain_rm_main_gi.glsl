@@ -524,24 +524,9 @@
         float wx_open = (1.0 - wx_cv.x) * (1.0 - 0.6 * wx_cv.y);
         float pd = distance(pos, ro);
         float wx_rain = wx_roof ? 0.0 : wx_open * wx_wet(1.2 * mix(1.0, 1.5, 1.0 - smoothstep(0.6, 0.95, nor.y)) * mix(1.0, 0.45, wx_cv.y), sha * cl_sh);
-        float wx_pl = wx_roof ? 0.0 : wx_puddle() * (1.0 - wx_cv.x) * (1.0 - 0.8 * wx_cv.y);
         vec3  wx_tilt = vec3(0.0);
-        // Positive net inflow from four neighbouring columns fills hollows.
-        // Sample the continuous terrain instead of the grain of the normal map.
         vec3 drainN = nor;
-        if (!wx_roof && pd < 64.0 && max(wx_pl,scene.weather.w)>0.01 &&
-            all(lessThan(abs(pos.xz),vec2(kHeightmapSide*0.5-2.0)))) {
-            vec2 e = vec2(1.25,0.0);
-            float h = meshHeight(pos.xz);
-            vec4 dh = vec4(meshHeight(pos.xz-e),meshHeight(pos.xz+e),meshHeight(pos.xz-e.yx),meshHeight(pos.xz+e.yx))-h;
-            float coverage = (1.0-smoothstep(36.0,64.0,pd)) * (1.0-smoothstep(0.35,1.6,abs(h-pos.y)));
-            vec3 slopeN = normalize(vec3(dh.x-dh.y,2.5,dh.z-dh.w));
-            drainN = normalize(mix(nor,slopeN,coverage*0.90));
-            float flux = dot(clamp(dh,vec4(-0.14),vec4(0.14)),vec4(1.0));
-            float basin = clamp(3.5*flux,-0.75,0.85);
-            float retention = mix(0.15,1.0,smoothstep(0.94,0.999,slopeN.y));
-            wx_pl = clamp(wx_pl * mix(1.0, retention*(1.0 + basin), coverage),0.0,1.0);
-        }
+        float wx_pl = wx_roof ? 0.0 : wx_ground_pool(pos,drainN) * (1.0 - wx_cv.x) * (1.0 - 0.8 * wx_cv.y);
         float wx_st = (wx_roof || pd > 200.0) ? 0.0 : wx_streams(pos, drainN, scene.water_params.w, pd * 1.2 * scene.viewport.w, wx_tilt);
         // (the bay's sand below Shoreside - beach_place.glsl - drains: rain darkens it, but no standing water and no
         //  runnels on it; the whole flat beach was one green-mirrored pond in a shower)

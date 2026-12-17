@@ -16,6 +16,28 @@ float wx_wet(float rate, float sunlit) {
 }
 float wx_puddle() { return scene.weather.z; }
 
+// Bilinear reading of the shallow sheet. The altitude test leaves elevated
+// decks and rooftops on their own wetness model. Fade before the moving rim.
+vec2 wx_column(int i) {
+    return unpackHalf2x16(scene.rain_cells[i >> 2][i & 3]);
+}
+float wx_ground_pool(vec3 wp, inout vec3 drainN) {
+    vec4 window = scene.rain_window;
+    if (window.z <= 0.0) return wx_puddle();
+    vec2 p = (wp.xz-window.xy)*window.z;
+    vec2 edge = min(p,vec2(window.w-1.0)-p);
+    if (min(edge.x,edge.y) <= 1.0) return wx_puddle();
+    int stride = int(window.w);
+    int i = int(p.x)+int(p.y)*stride;
+    vec2 a=wx_column(i), b=wx_column(i+1), c=wx_column(i+stride), d=wx_column(i+stride+1);
+    vec2 f = fract(p);
+    vec2 sheet = mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+    float k = smoothstep(1.0,4.0,min(edge.x,edge.y)) * (1.0-smoothstep(0.35,1.5,abs(sheet.x-wp.y)));
+    vec3 fall = normalize(vec3(mix(a.x-b.x,c.x-d.x,f.y),1.0/window.z,mix(a.x-c.x,b.x-d.x,f.x)));
+    drainN = normalize(mix(drainN,fall,0.86*k));
+    return mix(wx_puddle(),clamp(sheet.y,0.0,1.0),0.84*k);
+}
+
 // A surface's drying rate from what the G-buffer knows: rough (porous: plaster, wood, cloth,
 // soil) dries faster than smooth (polished stone, paint, metal); upright faces shed their water.
 float wx_rate(float roughness, vec3 N) {

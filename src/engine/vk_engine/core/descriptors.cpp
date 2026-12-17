@@ -6,6 +6,7 @@
 // descriptor work (memcpy into a host-mapped UBO buffer).
 
 #include "engine/terrain.h"
+#include <glm/packing.hpp>
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/player/gun_fx_api.h"   // gunfire's look (2026-12-13)
 #include "engine/vk_engine/internal.h"
@@ -1567,6 +1568,35 @@ void VulkanEngine::update_scene_ubo() {
     data.weather   = glm::vec4(env_->ws.film, env_->ws.dry_air, env_->ws.puddle, env_->ws.runoff);
     data.weather_b = glm::vec4(env_->ws.dry_sun, env_->ws.glass, env_->temp_c, env_->rain);
     data.weather_c = weather_shelter_window();
+    {
+        data.rain_window=glm::vec4(0.f);
+        auto& film=env_->rain_grid;
+        const auto eye=player_.eye_position();
+        const auto& ground=terrain_data_;
+        const float reach=RainRunoff::spacing*(RainRunoff::side/2+1);
+        // Keep the frame-thread work bounded to bilinear height lookups.
+        const bool local=globe::current().home && !ground.heights.empty() &&
+            eye.x>ground.origin_x+reach && eye.z>ground.origin_z+reach &&
+            eye.x<ground.origin_x+ground.dim*ground.cell-reach &&
+            eye.z<ground.origin_z+ground.dim*ground.cell-reach;
+        const auto bake=wv_rain_bake();
+        if (!local && !bake.contains(eye.x,eye.z,reach)) film.active=false;
+        else film.update(anim_time_,eye.x,eye.z,env_->ws.puddle,env_->ws.runoff,
+            [&](float x,float z){return local ? sample_terrain_height(x,z) : bake.height(x,z);},
+            [&](float x,float h,float z) {
+                for (int i=0;i<4 && data.shelter_b[i].y>.5f;++i) {
+                    const auto box=data.shelter_a[i];
+                    if (x>box.x && x<box.z && z>box.y && z<box.w && h<data.shelter_b[i].x) return false;
+                }
+                return true;
+            });
+        if (film.active) {
+            static_assert(sizeof(data.rain_cells)==RainRunoff::count*sizeof(uint32_t));
+            data.rain_window=glm::vec4(film.x0*film.spacing,film.z0*film.spacing,1.f/film.spacing,float(film.side));
+            for (int i=0;i<film.count;++i)
+                data.rain_cells[i/4][i%4]=glm::packHalf2x16(glm::vec2(film.bed[i],film.depth[i]/film.sheet));
+        }
+    }
     {   // Where people stand (deferred_lighting.frag PEOPLE-2): the 32 nearest the camera within 70 m.
         struct B { float d; glm::vec4 b; };
         std::vector<B> spots;

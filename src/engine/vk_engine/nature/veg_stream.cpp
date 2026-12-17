@@ -26,6 +26,7 @@
 #define NOMINMAX
 #endif
 #include "engine/veg_lod.h"
+#include "engine/rain_runoff.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/jobs.h"
@@ -182,6 +183,11 @@ void VulkanEngine::wv_insert_pool() {
 
 // The near-field ground bake is there and belongs to the chart the engine is in (the shaders'
 // nf_setup checks it: scene.globe_info.z).
+RainBake VulkanEngine::wv_rain_bake() const {
+    if (!wv_nf_ok() || wv_->nf_pending.size()!=kNfSide*kNfSide*4) return {};
+    return {wv_->nf_pending.data(),kNfSide,wv_->nf_center.x-kNfHalf,wv_->nf_center.y-kNfHalf};
+}
+
 bool VulkanEngine::wv_nf_ok() const { return wv_ && wv_->nf_valid && wv_->nf_chart == &globe::current(); }
 
 // The engine has changed chart (globe_enter): the same trees stand in the same places of the

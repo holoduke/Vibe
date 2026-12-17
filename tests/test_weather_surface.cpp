@@ -1,4 +1,5 @@
 #include "engine/weather_surface.h"
+#include "engine/rain_runoff.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -11,6 +12,55 @@ namespace {
 void run(WeatherSurface& s, const WeatherInputs& in, float minutes) {
     for (int i = 0; i < int(minutes * 10.0f); ++i) weather_surface_step(s, in, 6.0f);
 }
+}
+
+TEST_CASE("rain reads the four centred samples of streamed ground", "[weather][runoff]") {
+    std::array<unsigned char,16*16*4> map{};
+    for (int j=0;j<16;++j) for (int i=0;i<16;++i) {
+        map[(j*16+i)*4]=static_cast<unsigned char>(64+i+j);
+        map[(j*16+i)*4+1]=128;
+    }
+    vibe::RainBake b{map.data(),16,-24.f,1200.f};
+    CHECK(b.contains(-16.f,1208.f,2.f));
+    CHECK_FALSE(b.contains(-20.f,1208.f,2.f));
+    CHECK(b.height(-16.f,1208.f)==15.5f);
+}
+
+TEST_CASE("rain sheet conserves water and drains into a hollow", "[weather][runoff]") {
+    vibe::RainRunoff grid;
+    const int mid=grid.side*(grid.side/2)+grid.side/2;
+    grid.depth.fill(.010f);
+    grid.bed[mid]=-.24f;
+    double initial=0, final=0;
+    for (float h:grid.depth) initial+=h;
+    for (int i=0;i<80;++i) grid.transport();
+    for (float h:grid.depth) {
+        CHECK(h>=0.f);
+        final+=h;
+    }
+    CHECK(std::abs(final-initial)<1.e-5);
+    CHECK(grid.depth[mid]>.03f);
+    CHECK(grid.depth[mid-1]<.010f);
+}
+
+TEST_CASE("rain sheet follows the world through scrolling, shelter, teleports and drying", "[weather][runoff]") {
+    vibe::RainRunoff g;
+    auto bed=[](float,float){return 6.f;};
+    auto sky=[](float x,float,float){return x>0.f;};
+    const int mid=g.side*(g.side/2)+g.side/2;
+    g.update(1.f,0.f,0.f,.85f,.9f,bed,sky);
+    CHECK(g.depth[mid-2]==0.f);
+    CHECK(g.depth[mid+2]>.008f);
+    g.depth[mid+3]=.037f;
+    g.update(1.f,g.spacing,0.f,.85f,.9f,bed,sky);
+    CHECK(g.depth[mid+2]==.037f);
+    g.update(1.f,300.f,20.f,.85f,.9f,bed,sky);
+    CHECK(g.depth[mid+2]<.01f);
+    g.update(2.f,300.f,20.f,0.f,0.f,bed,sky);
+    CHECK_FALSE(g.active);
+    g.update(3.f,-80.f,20.f,.9f,1.f,bed,sky);
+    CHECK(g.active);
+    CHECK(g.depth[mid]==0.f);
 }
 
 TEST_CASE("weather surface: rain wets, the sun dries faster than the shade", "[weather]") {

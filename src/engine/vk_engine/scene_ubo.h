@@ -390,6 +390,8 @@ struct SceneUBO {
     glm::uvec4 tower_rooms[17];
     glm::vec4 footprint_bounds;   // centre xz, radius squared, active count
     glm::vec4 footprint_boxes[4]; // min/max xz per eight active prints
+    glm::vec4  rain_window;      // world xz, inverse spacing (0 while dry), cells per side
+    glm::uvec4 rain_cells[144];  // packed pairs of half floats, bed height and water / 10 mm
     glm::vec4  layout_end;       // ALWAYS LAST (new members go before it): x = sizeof(SceneUBO); the start-up check of exe against shaders folder (engine/spirv_layout.h, layout_probe.comp)
 };
 
