@@ -2,6 +2,32 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Player interest and social cues
+
+The session ceiling is 240 including the host. A 30 Hz host tick packs each live
+state once into `PlayerRoster`. Each connection keeps a `PlayerInterest` cursor.
+Up to 16 other players fit directly. For a larger set the receiver keeps priority
+slots for fellow passengers, targets and close approaches. The rest cycle in
+stable ID order. A one-slot shift after each sweep reduces sensitivity to periodic
+loss. Rotating subjects use the existing bounded velocity predictor. The
+four-bit slot number always refers to a local delta dictionary, never an identity.
+Vehicle and nearby sound filters reuse the receiver position from this tick.
+
+The NPC view's slow byte 0 uses bit 6 when a free walker or idle bystander
+has a social cue instead of an action target. Bytes 7–15 carry resident and
+partner IDs, reaction, event, voice line, reputation, group and story. The
+clock advances locally between changes. Seats, props, targeted actions, cars
+and player-specific greetings retain their normal encoding. Run matching
+builds for the same behaviour on every screen.
+
+Run `build/vibe_server.exe assets/world/home.server.level 12 240 mix` from the
+repository root to exercise the NPC world, entity replication and player stream
+with standing, driving and flying clients. The runner checks presence gaps and
+packet sizes. The reported stream time includes simulated receive and ACK.
+This is an in-process test. Use `tools/dev/lan_pair.sh` for actual ENet transport.
+The load test excludes the renderer, transport overhead and live player input.
+The `[interest]` tests inject loss and verify slot reuse and social cues.
+
 ## Protocol 62
 
 The fixed agent range has 512 slots. This moves the starting indices of commuter views. Rebuild clients and the server together.

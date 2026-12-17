@@ -24,7 +24,7 @@
 #include "server/level.h"
 #include "server/server.h"
 #include "server/views.h"
-#include "engine/net/player_stream.h"
+#include "engine/net/player_interest.h"
 #include "npc/cost.h"
 
 #include <chrono>
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     const char* level_path = argc > 1 && std::strstr(argv[1], ".level") ? argv[1] : nullptr;
     const int a0 = level_path ? 2 : 1;
     const double seconds = argc > a0 ? std::atof(argv[a0]) : 60.0;
-    const int n_clients = argc > a0 + 1 ? std::max(1, std::min(std::atoi(argv[a0 + 1]), 64)) : 2;
+    const int n_clients = argc > a0 + 1 ? std::max(1, std::min(std::atoi(argv[a0 + 1]), net::kMaxPlayers)) : 2;
     const bool realtime = argc > a0 + 2 && std::strcmp(argv[a0 + 2], "realtime") == 0;
     const bool mix = argc > a0 + 2 && std::strcmp(argv[a0 + 2], "mix") == 0;
 
@@ -147,6 +147,15 @@ int main(int argc, char** argv) {
     std::vector<net::PlayerFeed> ps_tx(static_cast<size_t>(n_clients));
     std::vector<net::PlayerRx> ps_rx(static_cast<size_t>(n_clients));
     std::vector<size_t> ps_bytes(static_cast<size_t>(n_clients), 0);
+    std::vector<net::PlayerInterest> interest(clients.size());
+    net::PlayerRoster roster;
+    net::PlayerInterest::Selection selection;
+    std::vector<uint8_t> body;
+    std::vector<net::PlayerRx::Got> got;
+    std::vector<uint32_t> alive;
+    std::vector<double> last(clients.size()*clients.size(),0.);
+    double worst_gap=0., stream_us=0.;
+    size_t peak_bytes=0, ticks=0;
     double ps_next = 0.0;
     double t = 0.0, next_line = 1.0;
     const auto t0 = std::chrono::steady_clock::now();
@@ -190,27 +199,39 @@ int main(int argc, char** argv) {
         srv.set_players(players);
         for (; mix && ps_next < t + double(dt); ps_next += 1.0 / 30.0) {
             const float ahead = float(ps_next - t);
-            std::vector<net::PlayerFeed::Subject> all;
-            std::vector<net::PsView> views;
+            const auto begin=std::chrono::steady_clock::now();
+            roster.clear();
             for (const Client& c : clients) {
                 net::PlayerState st;
                 const glm::vec3 p = c.eye + c.vel * ahead;
                 st.px = p.x; st.py = p.y; st.pz = p.z; st.vx = c.vel.x; st.vy = c.vel.y; st.vz = c.vel.z;
                 st.yaw = std::atan2(c.look.x, -c.look.y); st.flags = c.mode == 0 ? net::kFlagGround : 0;
-                all.push_back(net::PlayerFeed::Subject{ c.id, uint32_t(ps_next * 1000.0), net::pack_state(st), true });
                 net::PsView v; v.known = true;
                 v.p[0] = p.x; v.p[1] = p.y; v.p[2] = p.z; v.v[0] = c.vel.x; v.v[1] = c.vel.y; v.v[2] = c.vel.z; v.yaw = st.yaw;
                 v.see = std::clamp((c.mode == 2 ? see_of_height(300.0f) : 1.0f) * fog_see, kSeeMin, kSeeMax);
-                views.push_back(v);
+                roster.add({c.id, uint32_t(ps_next*1000.), net::pack_state(st)}, v);
             }
+            roster.finish();
             for (size_t i = 0; i < clients.size(); ++i) {
-                std::vector<net::PlayerFeed::Subject> others;
-                for (size_t k = 0; k < all.size(); ++k) if (k != i) others.push_back(all[k]);
-                std::vector<uint8_t> body; std::vector<net::PlayerRx::Got> got; std::vector<uint32_t> alive;
-                if (!ps_tx[i].build(ps_next * 1000.0, uint32_t(ps_next * 1000.0), views[i], others.data(), int(std::min<size_t>(others.size(), net::kPsSlots)), false, 0, body)) continue;
+                interest[i].select(roster,clients[i].id,selection);
+                if (!ps_tx[i].build(ps_next*1000., uint32_t(ps_next*1000.), selection.eye,
+                                    selection.subjects, selection.count, false, 0, body)) continue;
+                peak_bytes=std::max(peak_bytes,body.size()+5);
                 if (t >= 5.0) ps_bytes[i] += body.size() + 5;
-                if (ps_rx[i].read(body.data(), body.size(), uint32_t(ps_next * 1000.0), got, alive)) ps_tx[i].acked(ps_rx[i].ack());
+                if (!ps_rx[i].read(body.data(),body.size(),uint32_t(ps_next*1000.),got,alive)) {
+                    std::fprintf(stderr,"player packet failed to decode for client %zu\n",i+1);
+                    return 2;
+                }
+                ps_tx[i].acked(ps_rx[i].ack());
+                for (uint32_t id:alive) {
+                    if (!id || id>clients.size() || id==clients[i].id) return 2;
+                    double& seen=last[i*clients.size()+id-1];
+                    worst_gap=std::max(worst_gap,ps_next-seen);
+                    seen=ps_next;
+                }
             }
+            ++ticks;
+            stream_us+=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-begin).count();
         }
         srv.set_time_of_day(8.0f + float(t) / 3600.0f);
         srv.step(dt);
@@ -323,6 +344,12 @@ int main(int argc, char** argv) {
                         (unsigned long long)s.why[3][0], (unsigned long long)s.why[3][1], (unsigned long long)s.why[4][0], (unsigned long long)s.why[4][1], (unsigned long long)s.why[5][0], (unsigned long long)s.why[5][1]);
         }
         std::printf("all %d clients: %.0f B/s out of the host; the replication %.1f us a tick (ten a second)\n", n_clients, all, cpu);
+        for (size_t i=0; i<clients.size(); ++i)
+            for (size_t j=0; j<clients.size(); ++j) if (i!=j)
+                worst_gap=std::max(worst_gap,seconds-last[i*clients.size()+j]);
+        std::printf("player stream for %d clients including decode and ack, %.1f us/tick, largest packet %zu B, longest presence gap %.3f s\n",
+                    n_clients,stream_us/double(std::max<size_t>(1,ticks)),peak_bytes,worst_gap);
+        if (peak_bytes>1200 || worst_gap>=2.) return 2;
         double ps_all = 0.0;
         for (size_t i = 0; i < clients.size(); ++i) {
             const net::PlayerFeed::Stats& s = ps_tx[i].stats();
