@@ -451,6 +451,57 @@ static bool dirt_route(const std::string& spec, std::vector<glm::vec4>& route) {
     return route.size() >= 4;
 }
 
+// Road movie owns a single car per shot. No contacts or velocity are carried
+// over from the parked fleet or from the previous location.
+template<class Car> static bool road_movie_pose(Car& J, float dt, int frame) {
+    static showcase::RoadMovie movie;
+    const int index = showcase::leg();
+    const auto& leg = showcase::drives[index];
+    const bool start = index != movie.legIndex;
+    if (start) {
+        std::vector<glm::vec4> route;
+        const std::string spec(leg.route);
+        if (!((spec == "hill" && hill_route(route)) || line_route(spec, route) || dirt_route(spec, route))
+            || !movie.start(index, std::move(route), leg)) {
+            log::warnf("[demo] cannot load route %s", leg.route);
+            return false;
+        }
+        J.cam_init = false;
+        J.door_hold = J.door[0] = J.door[1] = 0.f;
+        J.st = {};
+        log::infof("[demo] leg %d, %s, %s", index, J.dir.c_str(), leg.route);
+    }
+    const auto motion = movie.advance(dt);
+    auto& pose = J.st;
+    pose.active = true;
+    pose.velocity = motion.velocity;
+    pose.angular_velocity = {0, motion.yawRate, 0};
+    const auto base = glm::rotate(glm::rotate(glm::translate(glm::mat4(1.f), motion.position),
+        motion.heading, glm::vec3(0,1,0)), motion.pitch, glm::vec3(1,0,0));
+    // Lean the sprung body about its roll centre. Keep the wheels on the road.
+    const glm::vec3 centre(0,J.tune.com_height,0);
+    pose.body = glm::translate(glm::rotate(glm::translate(base, centre),
+        movie.bank, glm::vec3(0,0,1)), -centre);
+    pose.steer = std::clamp(-movie.steer*2.f, -1.f, 1.f);
+    J.throttle_in = motion.throttle;
+    pose.gear = std::clamp(1+int(movie.speed/8.f),1,6);
+    pose.rpm = J.tune.engine_max_rpm * std::clamp(.22f+.78f*movie.speed/(8.f*pose.gear), .2f, .97f);
+    const float radius = std::max(J.wheel_radius,.1f);
+    for (int w=0; w<4; ++w) {
+        const bool front = w<2;
+        const auto hub = glm::rotate(glm::translate(base, J.wheel_pos[w]),
+            front ? movie.steer : 0.f, glm::vec3(0,1,0));
+        pose.wheel[w] = glm::rotate(hub,-(front ? movie.distance : movie.rearTravel)/radius,glm::vec3(1,0,0));
+        pose.wheel_contact[w] = true;
+        pose.wheel_slip[w] = front ? 0.f : std::abs(movie.slide);
+        pose.wheel_spin[w] = movie.speed*(1.f+.68f*pose.wheel_slip[w])/radius;
+    }
+    if (frame%60==0)
+        log::infof("[demo] drive %d: %.1f m, %.1f km/h, slide %.1f deg, height %.2f m",
+            index, movie.distance, movie.speed*3.6f, glm::degrees(movie.slide), motion.position.y);
+    return true;
+}
+
 bool VulkanEngine::jeep_driving() const { return jeep_ && jeep_->driving; }
 
 // Decode the always-present fleet while Vulkan and terrain initialize.
@@ -2116,18 +2167,6 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         log::infof("[jeep] test: use -> %d; driving %d, %zu cars; spawned %d, the eye (%.1f, %.1f, %.1f), the car at (%.1f, %.1f, %.1f)", int(used), int(jeep_->driving), jeep_all_.size(), int(jeep_->spawned),
                    double(player_.eye_position().x), double(player_.eye_position().y), double(player_.eye_position().z), double(jeep_->st.body[3].x), double(jeep_->st.body[3].y), double(jeep_->st.body[3].z));
     }
-    // Film cuts change the simulated vehicle using the same handoff as entering a parked car.
-    if (showcase::active == showcase::Drive && jeep_->posed) {
-        const auto index = size_t(showcase::drives[showcase::leg()].car);
-        if (index < jeep_all_.size() && jeep_ != jeep_all_[index]) {
-            if (jeep_->patch_busy && jeep_->patch_job.valid()) jeep_->patch_job.wait();
-            jeep_->patch_busy = jeep_->driving = false;
-            physics_->vehicle_remove();
-            jeep_->spawned = false;
-            jeep_ = jeep_all_[index];
-            jeep_->cam_init = false;
-        }
-    }
     if (!jeep_->posed) {
         // Parked outside the pavilion: on the concrete in front of its terrace, in a row.
         if (!(launch_site_placed_ && globe::current().home)) return;
@@ -2234,6 +2273,28 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             }
         }
     }
+    // Put the previous car back in its bay. Two shots use the same circuit,
+    // so leaving the first car at its last mark would obstruct the second one.
+    if (showcase::active == showcase::Drive) {
+        static PhysicsWorld::VehicleState parked;
+        const auto index = size_t(showcase::drives[showcase::leg()].car);
+        if (index >= jeep_all_.size() || !jeep_all_[index]->posed) return;
+        if (jeep_ != jeep_all_[index]) {
+            if (jeep_->driving) {
+                jeep_->driving = jeep_->was_driving = false;
+                jeep_->st = parked;
+                jeep_->body_prev = parked.body;
+                jeep_place(*jeep_, parked, 0.f);
+            }
+            jeep_ = jeep_all_[index];
+            jeep_->cam_init = false;
+        }
+        if (!jeep_->driving && state_ == State::Playing && frame_number_ > 90) {
+            parked = jeep_->st;
+            jeep_->driving = jeep_->was_driving = true;
+        }
+        return;
+    }
     // The parking pass may have selected a different car.
     JeepState& J = *jeep_;
     // A PARKED CAR STANDS ON THE FLOOR THAT CAME AFTER IT (2026-12-12, the owner: "tow car parked inside road"). The
@@ -2261,13 +2322,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
     { CPU_SCOPE("+jeep-cars"); cars_collide(dt); }                       // (the other cars are solid to this one, and what is struck moves: CARS STRIKE CARS, below)
     if (!J.spawned) { if (J.net_owner) return; { CPU_SCOPE("+jeep-spawn"); jeep_spawn(); } if (!J.spawned) return; }      // (another player's machine simulates it: jeep_net_receive)
     if (!globe::current().home) return;                    // (another part of the planet: it waits where it was left)
-    const bool filmDrive = showcase::active == showcase::Drive;
-    if (filmDrive && state_ == State::Playing && frame_number_ > 90 && !J.driving) {
-        // A new shot opens with the driver already seated. Never show a frame at the parking bay.
-        J.driving = J.net_mine = J.was_driving = true;
-        J.door_hold = J.door[0] = J.door[1] = 0.f;
-        J.cam_init = false;
-    } else { CPU_SCOPE("+jeep-feed"); jeep_feed_world(); }
+    { CPU_SCOPE("+jeep-feed"); jeep_feed_world(); }
     if (state_ != State::Playing) return;
     // Start with the parking brake set, like an ordinary parked spawn. Let
     // the suspension and ground contacts settle before enabling driver inputs.
@@ -2348,17 +2403,6 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             static float worst_off = 0.0f, dy_min = 1e9f, dy_max = -1e9f;
             static float jolt = 0.0f, vy_prev = 0.0f; static glm::vec3 jolt_at(0.0f);      // (the worst change of the body's vertical speed from one frame to the next: a bump)
             static const bool lines_only = drv_all && std::string(drv_all).rfind("line:", 0) == 0 && std::string(drv_all).find("+R") == std::string::npos && std::string(drv_all).find("+h") == std::string::npos;
-            static int film_leg = -1;
-            static showcase::Drift drift;
-            if (showcase::active == showcase::Drive && film_leg != showcase::leg()) {
-                film_leg = showcase::leg();
-                drift = {};
-                drv_list = showcase::drives[film_leg].route;
-                route.clear();
-                placed = done = false;
-                J.cam_init = false;
-                log::infof("[demo] leg %d, %s, %s", film_leg, J.dir.c_str(), drv_list.c_str());
-            }
             if (drv_all && (npc_ || lines_only) && route.empty() && !done) {
                 if (drv_list.empty()) done = true;
                 else {
@@ -2372,22 +2416,7 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
             }
             if (drv && !route.empty() && !placed) {
                 const glm::vec2 t = glm::normalize(glm::vec2(route[3].x - route[0].x, route[3].z - route[0].z));
-                physics_->vehicle_teleport(glm::vec3(route[0]) + glm::vec3(0.0f, filmDrive ? .12f : .6f, 0.0f), std::atan2(-t.x, -t.y));
-                if (filmDrive) {
-                    // Flush the old location before the first physics step at the new one.
-                    if (J.patch_job.valid()) J.patch_job.get();
-                    J.patch_busy = J.patch_valid = false;
-                    J.obst_centre = glm::vec2(1e9f);
-                    const auto& leg = showcase::drives[film_leg];
-                    showcase::planDrive(route,leg);
-                    const float entry = std::min(leg.entrySpeed,route.front().w);
-                    physics_->vehicle_push(glm::vec3(t.x,0.f,t.y)*(J.tune.mass*entry));
-                    physics_->vehicle_state(J.st);
-                    J.body_prev = J.st.body;
-                    jeep_feed_world();
-                    prev_view_proj_valid_ = false;
-                    throttle = 1.f;
-                }
+                physics_->vehicle_teleport(glm::vec3(route[0]) + glm::vec3(0.0f, 0.6f, 0.0f), std::atan2(-t.x, -t.y));
                 placed = true;
                 float len = 0.0f; for (size_t i = 1; i < route.size(); ++i) len += glm::distance(glm::vec3(route[i]), glm::vec3(route[i - 1]));
                 log::infof("[drive] the route through %s: %zu points, %.0f m, from (%.1f, %.1f, %.1f)", drv, route.size(), double(len), route[0].x, route[0].y, route[0].z);
@@ -2429,15 +2458,9 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
                 const glm::vec2 f2 = glm::normalize(glm::vec2(f0.x, f0.z));
                 const glm::vec2 to = glm::normalize(glm::vec2(route[look].x - p.x, route[look].z - p.z) + glm::vec2(1e-6f, 0.0f));
                 steer_in = glm::clamp(std::atan2(f2.x * to.y - f2.y * to.x, glm::dot(f2, to)) * 2.5f, -1.0f, 1.0f);
-                float top = route[ri].w;
-                if (!filmDrive) {
-                    top = throttle * 30.0f;
-                    for (size_t k = ri; k < std::min(route.size(), ri + 30); ++k) top = std::min(top, std::sqrt(route[k].w * route[k].w + 2.0f * 2.5f * 3.0f * float(k - ri)));
-                    top = std::min(top, std::sqrt(2.0f * 2.5f * std::max(3.0f * float(route.size() - 1 - ri) - 4.0f, 0.0f)));
-                } else if (showcase::drives[film_leg].slide) {
-                    const float slip = glm::dot(J.st.velocity,glm::vec3(J.st.body[0]))/std::max(sp,1.f);
-                    hand = drift.brake(dt,steer_in,sp,slip,off);
-                }
+                float top = throttle * 30.0f;
+                for (size_t k = ri; k < std::min(route.size(), ri + 30); ++k) top = std::min(top, std::sqrt(route[k].w * route[k].w + 2.0f * 2.5f * 3.0f * float(k - ri)));
+                top = std::min(top, std::sqrt(2.0f * 2.5f * std::max(3.0f * float(route.size() - 1 - ri) - 4.0f, 0.0f)));      // (to a stop at its end)
                 const bool end = ri + 3 >= route.size();
                 if (end) top = 0.0f;
                 throttle = sp < top ? 1.0f : (sp > top + 1.5f ? -0.6f : 0.0f);
@@ -3214,16 +3237,24 @@ void VulkanEngine::jeep_after_sim(float dt) {
         for (const JeepState* c : jeep_all_) if (c && !c->puffs.empty()) { n += c->puffs.size(); ++cars; for (const auto& p : c->puffs) oldest = std::max(oldest, p.age); }
         log::infof("[jeep] tyre smoke: %zu puffs on %zu cars, the oldest %.1f s", n, cars, double(oldest));
     }
-    if (!jeep_ || !jeep_->spawned || !physics_) return;
+    const bool movie = showcase::active == showcase::Drive && jeep_ && jeep_->driving;
+    if (!jeep_ || (!movie && !jeep_->spawned) || !physics_) return;
     JeepState& J = *jeep_;
     J.body_prev = J.st.body;
     PhysicsWorld::VehicleState prev = J.st;
-    // The physics moves in steps of 1 / 120 s and a frame holds one of them, or two, or none:
-    // drawn where the last step left it, the car moved by a different amount every frame
-    // (at 100 km/h a step is 23 cm) - it shook against the road and the camera. So it is
-    // drawn between the last two steps, as far along as the time not yet simulated
-    // (the player is drawn the same way: world_render.cpp, render_pos).
-    {
+    if (movie) {
+        if (!road_movie_pose(J,dt,int(frame_number_))) return;
+        if (!J.cam_init || showcase::cut) {
+            prev = J.st;
+            J.body_prev = J.st.body;
+            prev_view_proj_valid_ = false;
+        }
+    } else {
+        // The physics moves in steps of 1 / 120 s and a frame holds one of them, or two, or none:
+        // drawn where the last step left it, the car moved by a different amount every frame
+        // (at 100 km/h a step is 23 cm) - it shook against the road and the camera. So it is
+        // drawn between the last two steps, as far along as the time not yet simulated
+        // (the player is drawn the same way: world_render.cpp, render_pos).
         PhysicsWorld::VehicleState cur, old;
         physics_->vehicle_state(cur);
         J.st = cur;
