@@ -33,8 +33,14 @@ struct Cell {
     float count = 0.0f;     // samples the value rests on (capped at 2048)
     float calm = 0.0f;      // frames with samples in a row that agreed with the value (capped at 255)
 };
-inline void cell_add(Cell& c, float batch_mean, float batch_mean_sq, float batch_count) {
+inline float irradiance_weight(const Cell& c, float batch_mean, float batch_count) {
     const float alpha = std::clamp(batch_count / (c.count + batch_count), 0.02f, 1.0f);
+    const float darker = .002f * std::max(c.mean-batch_mean,0.f) / std::max(batch_mean,.001f);
+    const float support = std::clamp((batch_count-8.f)/56.f,0.f,1.f);
+    return std::min(1.f,alpha+std::min(.06f,darker)*support);
+}
+inline void cell_add(Cell& c, float batch_mean, float batch_mean_sq, float batch_count) {
+    const float alpha = irradiance_weight(c,batch_mean,batch_count);
     // (calm: this frame's mean within 4 of its standard errors + 10 % of the value the cell had)
     const float m_old = std::min(c.mean, 4.0f);
     const float var_old = std::max(c.mean_sq - m_old * m_old, 0.0f);

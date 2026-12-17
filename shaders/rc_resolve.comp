@@ -45,7 +45,12 @@ void main() {
         // A running mean while it settles, then a slow follow (a cell near the camera gets
         // hundreds of one-ray samples a frame, a far one a few).
         float alpha = clamp(cnt / (conf + cnt), 0.02, 1.0);
-        alpha = clamp(alpha + rc_darker_k(r.rgb, avg), 0.0, 1.0);
+        // A refresh block can graze a cell with just one ray. A black sample
+        // then used to replace both the light and sky visibility for the
+        // entire cell. Reserve accelerated darkening for a supported change.
+        // Global weather changes already scale all cells above.
+        float support = clamp((cnt - 8.0) / 56.0, 0.0, 1.0);
+        alpha = min(1.0, alpha + min(0.06, rc_darker_k(r.rgb, avg)) * support);
         const vec3 kLumI = vec3(0.2126, 0.7152, 0.0722);
         float m_old = min(dot(r.rgb, kLumI), 4.0);
         float var_old = max(r2.z - m_old * m_old, 0.0);

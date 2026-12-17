@@ -7,6 +7,17 @@
 
 using namespace vibe::gi_cache;
 
+TEST_CASE("a sparse dark feed cannot black out a settled patch of paving", "[gicache]") {
+    Cell floor{.7f,.49f,2048.f,50.f};
+    CHECK(irradiance_weight(floor,0.f,1.f)==.02f);
+    CHECK(irradiance_weight(floor,.8f,1.f)==.02f);
+    CHECK(irradiance_weight(floor,0.f,64.f)<.10f);
+    cell_add(floor,0.f,0.f,1.f);
+    CHECK(floor.mean>.68f);
+    for (int i=0;i<40;++i) cell_add(floor,0.f,0.f,64.f);
+    CHECK(floor.mean<.05f);
+}
+
 TEST_CASE("every block traces exactly one frame in the period", "[gicache]") {
     for (uint32_t period : { 5u, 17u }) {
         for (uint32_t py = 0; py < 720; py += 8) {
