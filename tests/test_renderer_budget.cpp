@@ -11,6 +11,29 @@
 #include "engine/terrain_patch_nodes.h"
 #include <vector>
 
+namespace overlay_test {
+using uint = unsigned int;
+#include "../shaders/water_overlay.glsl"
+}
+
+TEST_CASE("Submerged pier overlays keep every frame stamp beyond 204.8 metres", "[renderer][water]") {
+    // Exercise the same encoder and decoder as the two shaders, including
+    // the 2047/2048 dm transition, frame wrap and saturated far distance.
+    for (unsigned dm=0; dm<=4000; ++dm) {
+        for (unsigned transmission : {0u, 1u, 127u, 128u, 254u, 255u}) {
+            for (unsigned frame=15; frame<31; ++frame) {
+                const float y=overlay_test::water_overlay_marker(frame,transmission,dm);
+                const unsigned want=(dm<<12) | (transmission<<4) | (frame&15u);
+                if (y>=0.f || overlay_test::water_overlay_bits(y)!=want) {
+                    CAPTURE(dm,transmission,frame,y);
+                    FAIL("Lost the water layer over a submerged object");
+                }
+            }
+        }
+    }
+    REQUIRE(overlay_test::water_overlay_marker(0,0,0)==-1.f);
+}
+
 using namespace vibe;
 TEST_CASE("Pending uploads survive duplicate fences and bucket collisions", "[renderer]") {
     PendingHandles handles;

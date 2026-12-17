@@ -78,18 +78,17 @@
     bool  obj_stop = false;
     float t_obj_end = -1.0;     // (the object's own distance, unpadded: the stream's search ends there)
     if (pc.emissive.x < 0.0 && !water_only) {
-        float zpre = dz_std(texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r);
-        if (zpre < 0.9999999) {
-            vec4 Pp = mix(vWNear, vWFar, zpre);
-            Pp.xyz += ro * Pp.w;                 // (vWNear / vWFar are relative to the camera)
-            t_obj_end = distance(Pp.xyz / Pp.w, ro);
+        float zpre = texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r;
+        if (dz_std(zpre) < 0.9999999) {
+            vec3 preOffset = rm_relative_from_depth(zpre);
+            t_obj_end = length(preOffset);
             float t_obj = t_obj_end * 1.02 + 0.3;
             // Inside the castle: camera and surface both stand on the flat
             // plateau (a square, so the whole sight line does too) - the
             // ground cannot be in front of that surface. Without this every
             // courtyard pixel marched along just above the hidden ground.
             {
-                vec3 Po = Pp.xyz / Pp.w;
+                vec3 Po = ro + preOffset;
                 vec2 e  = vec2(pc.color.z);
                 if (all(lessThan(abs(ro.xz - pc.color.xy), e)) && all(lessThan(abs(Po.xz - pc.color.xy), e)) &&
                     ro.y > pc.color.w + 0.02 && Po.y > pc.color.w + 0.02 &&
@@ -101,10 +100,9 @@
         // [forest3 2026-12-06] A small plant in front (the stop depth is nearer than the pre-pass): the ground is
         // looked for no further than the plant - 0.3 % and 4 cm past it, not the objects' 2 % and 30 cm (ground
         // is always that near behind a blade of grass; a plant has no base the relief could rise through).
-        float zstop = dz_std(texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r);
-        if (zstop < zpre) {
-            vec4 Ps = mix(vWNear, vWFar, zstop);
-            float t_plant = length(Ps.xyz / Ps.w) * 1.003 + 0.04;
+        float zstop = texelFetch(u_stop_depth, ivec2(gl_FragCoord.xy), 0).r;
+        if (dz_std(zstop) < dz_std(zpre)) {
+            float t_plant = length(rm_relative_from_depth(zstop)) * 1.003 + 0.04;
             if ((t_water_plane < 0.0 || t_plant < t_water_plane) && (!obj_stop || t_plant < t_stop)) { t_stop = t_plant; obj_stop = true; }
         }
     }

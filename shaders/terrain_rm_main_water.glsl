@@ -1795,12 +1795,11 @@
         float wt_ob_t = -1.0, wt_ob_d = 0.0, wt_ob_T = 0.0;
 #if defined(VIBE_WATER_PASS)
         if (pc.emissive.x < 0.0 && !cam_under && !WSKIP(8)) {
-            float zo = dz_std(texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r);
-            if (zo < 0.9999999) {
-                vec4 Po4 = mix(vWNear, vWFar, zo);
-                Po4.xyz += ro * Po4.w;
-                vec3  Po = Po4.xyz / Po4.w;
-                float to = distance(Po, ro);
+            float zo = texelFetch(u_prepass_depth, ivec2(gl_FragCoord.xy), 0).r;
+            if (dz_std(zo) < 0.9999999) {
+                vec3 offsetObject = rm_relative_from_depth(zo);
+                vec3 Po = ro + offsetObject;
+                float to = length(offsetObject);
                 // (not the player's own body and gun, within a couple of metres of the eye: swimming, the cut-out
                 //  drew a grid of dots over them - the water over them is drawn as it is)
                 // (2026-12-01, the owner's "flashing where the waves hit the beach, like an LED strip": the patch
@@ -2917,8 +2916,9 @@
             if (abs(scene.water_fft.y - 1.0) > 0.5) {      // (y 1: VIBE_OLD_SEA)
                 // (w = -1 - n, n = stamp (frame & 15) + 16 x T (8 bits) + 4096 x the water's distance (dm, to 400 m): whole
                 //  numbers, exact in a float - the deferred pass skips what stands IN FRONT of the water, the gun)
-                uint n = (uint(scene.rt_flags.w) & 15u) + 16u * uint(round(clamp(1.0 - a, 0.0, 1.0) * 255.0)) + 4096u * uint(clamp(t_water * 10.0, 0.0, 4000.0));
-                imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(col_w.r, -1.0 - float(n), col_w.g, col_w.b));      // (the marker in y: no other record has y < 0 - w holds a water pixel's coast distance, which is negative on the swash's sheet)
+                float marker = water_overlay_marker(uint(scene.rt_flags.w),
+                    uint(round(clamp(1.0 - a, 0.0, 1.0) * 255.0)), uint(clamp(t_water * 10.0, 0.0, 4000.0)));
+                imageStore(u_water_hit, ivec2(gl_FragCoord.xy), vec4(col_w.r, marker, col_w.g, col_w.b));      // (the marker in y: no other record has y < 0 - w holds a water pixel's coast distance, which is negative on the swash's sheet)
                 discard;
             }
             float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(scene.rt_flags.w & 63), vec2(0.06711056, 0.00583715))));

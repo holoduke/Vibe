@@ -8,6 +8,7 @@
 #extension GL_EXT_ray_tracing_position_fetch : require
 #endif
 #include "depth_conv.glsl"
+#include "water_overlay.glsl"
 
 // Deferred lighting pass (Phases 3-6 of the deferred-render migration).
 //
@@ -3064,7 +3065,7 @@ void main() {
     if (px.x >= hs.x || px.y >= hs.y) return;
     vec4 h = imageLoad(u_terrain_hit, px);
     if (!(h.y < -0.5)) return;
-    uint n = uint(-h.y - 1.0 + 0.5);
+    uint n = water_overlay_bits(h.y);
     if ((n & 15u) != (uint(scene.rt_flags.w) & 15u)) return;      // (another frame's - or no water pass ran)
     float T = float((n >> 4) & 255u) / 255.0;
     float t_w = float(n >> 12) * 0.1;

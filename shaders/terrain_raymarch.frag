@@ -18,6 +18,7 @@
 #extension GL_EXT_demote_to_helper_invocation : require      // (main: a pixel that is not the ground's stays for its quad's derivatives and traces nothing)
 #endif
 #include "depth_conv.glsl"
+#include "water_overlay.glsl"
 #define RM_ONE_COPY [[dont_unroll]]
 
 // Procedural FBM heightfield ray-marched terrain — selectable alternate
@@ -35,6 +36,17 @@
 layout(location = 0) in vec2 vNDC;
 layout(location = 1) in vec4 vWNear;
 layout(location = 2) in vec4 vWFar;
+
+// Preserve the small reversed-Z value all the way to the perspective
+// divide. Going through 1 - depth first quantizes distant pier faces.
+vec3 rm_relative_from_depth(float rawDepth) {
+#ifdef VIBE_REVZ
+    vec4 p = mix(vWFar, vWNear, rawDepth);
+#else
+    vec4 p = mix(vWNear, vWFar, rawDepth);
+#endif
+    return p.xyz / p.w;
+}
 #ifdef VIBE_WATER
 // Perspective-correct world position of the water surface at this
 // pixel, output by water.vert from the actual plane mesh vertices.
