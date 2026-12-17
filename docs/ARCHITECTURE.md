@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Gull's Eye rifle stance](../src/engine/vk_engine/people/gallery_pose.h) keeps visitors facing their lane through the raise, shot and recovery. The rifle pose owns the torso and both hands. The gallery test in `tests/anim/test_aim_grid.cpp` measures palm, stock and sight contact on two character builds.
+
 - 2026-12-17. Street cats use a distance-driven gait and four leg solvers in `people/cat_rig.h`. Rebuild `assets/character/street_cat.bin` with `tools/cats/make_street_cat.py` in Blender. `cat_draw.h` uploads current and previous joint transforms for GPU skinning and motion vectors. Material `-66` in the cube shaders reads coat pigment, roughness and bind coordinates.
 
 - 2026-12-17. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) covers bullet contacts on animated joints, damage, ambulance outcomes and the visible wounds.

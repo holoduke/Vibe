@@ -10,6 +10,7 @@
 #include "anim/pistol_hold.h"
 #include "anim/shoulder_girdle.h"
 #include "engine/hold_probe.h"
+#include "engine/vk_engine/people/gallery_pose.h"
 #include "fixtures.h"
 #include "game/player.h"
 
@@ -208,6 +209,64 @@ TEST_CASE("real asset: the aimed trunk, neck and head stay inside the run-time j
         }
     INFO("the largest correction the run-time limits make on the aimed trunk / neck / head: " << worst << " degrees (" << what << ")");
     CHECK(worst < 3.0f);          // (the head at the steepest aim down, face on the stock: about 2 degrees)
+}
+
+TEST_CASE("Gulls Eye keeps both palms on the rifle through a lane cycle", "[anim][gallery][asset]") {
+    const std::string root = std::string(VIBE_SOURCE_DIR) + "/assets/";
+    AnimationSet set;
+    std::string why;
+    REQUIRE(set.load((root + "character/soldier.qanim").c_str(), &why));
+    const auto& skeleton = set.runtime->skeleton();
+    const int hips = set.runtime->rig()[Role::Hips];
+    std::vector<glm::vec3> base;
+    REQUIRE(hold_probe::read_joints(root + "character/soldier_fp.qchar", 1.f, base));
+    REQUIRE(hips >= 0);
+    const float scale = skeleton.rest_pos[size_t(hips)].y / base.at(size_t(hips)).y;
+    for (const std::string name : {"man", "woman"}) {
+        std::vector<glm::vec3> joints;
+        REQUIRE(hold_probe::read_joints(root + "people_mh/mh_" + name + "_body_lod1.qchar", scale, joints));
+        REQUIRE(int(joints.size()) >= skeleton.size());
+        CharacterAnimator actor(set);
+        hold_probe::weapon_as_game(actor.weapon, true, true);
+        float palm=0.f, butt=0.f, eye=0.f, lateral=0.f;
+        int aimed=0;
+        for (int i=0; i<=372; ++i) {
+            const auto cue=npc::gallery::beat(i/60.,0);
+            CharacterAnimationInput in;
+            in.dt=1.f/60.f;
+            in.first_person=false;
+            in.eye_local={0,1.66f,-.11f};
+            in.body_rest=joints;
+            // A nearby passer-by and the mirrored "look" idle used to take
+            // over the actor's chest and gaze during the shot.
+            in.action_clip=in.layer_clip=0;
+            in.action_mirror=true;
+            in.look_at={i%2 ? 1.f : -1.f,1.7f,0.f};
+            in.has_look_at=true;
+            in.gesture=Gesture::Talk;
+            gallery_pose::apply(in,actor.weapon,cue);
+            REQUIRE(in.action_clip==kNoClip);
+            REQUIRE(in.layer_clip==kNoClip);
+            REQUIRE(in.gesture==Gesture::None);
+            actor.update(in);
+            if (i<30 || i%3) continue;
+            const auto pose=hold_probe::drawn(set,actor,joints,false);
+            palm=std::max({palm,pose.palm_off[0],pose.palm_off[1]});
+            if (cue.lift==1.f) {
+                ++aimed;
+                CHECK(in.look_at.x==0.f);
+                butt=std::max(butt,actor.butt_to_shoulder());
+                eye=std::max(eye,actor.eye_off_sight_line());
+                lateral=std::max(lateral,std::abs(actor.muzzle_direction().x));
+            }
+        }
+        CAPTURE(name,palm,butt,eye,lateral);
+        CHECK(aimed>40);
+        CHECK(palm<.01f);
+        CHECK(butt<.04f);
+        CHECK(eye<.025f);
+        CHECK(lateral<.025f);
+    }
 }
 
 TEST_CASE("real asset: across the aim grid the barrel is on the aim point, the butt in the shoulder, the eye on the sight, the shoulders down and the wrists inside their range", "[anim][aimgrid][asset]") {

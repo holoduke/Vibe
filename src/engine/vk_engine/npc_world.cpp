@@ -35,7 +35,7 @@ namespace vibe { extern thread_local const glm::mat4* t_lying_log; }      // (VI
 #include "engine/place_package.h"
 #include "engine/resource.h"
 #include "engine/spotting.h"
-#include "npc/gallery.h"
+#include "engine/vk_engine/people/gallery_pose.h"
 #include "engine/vk_engine/people/cat_draw.h"
 #include "engine/mall_park.h"
 #include "engine/place_marks.h"
@@ -2881,19 +2881,24 @@ void VulkanEngine::npc_pose(float dt) {
             aim_at = v.pos + glm::vec3(std::sin(v.yaw) * 20.0f, 1.35f, -std::cos(v.yaw) * 20.0f);
             aims_w = true;
         }
-        const bool performing = v.style==npc::gallery::style && v.pose==npc::Pose::Stand &&
-                                v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
-        const auto beat = performing ? npc::gallery::beat(gallery_time,v.id) : npc::gallery::Beat{};
-        if (beat.raised) {
-            // Ease the whole upper body in and out of the performance.
-            aim_at=v.pos+glm::vec3(2.4f*beat.glance,1.7f-7.f*(1.f-beat.lift),20.f);
-        }
         const size_t wound_slot = size_t(near_[k].view);
         const auto* injury = wound_slot < npc::kMaxViews && near_[k].car < 0 && v.kind == npc::Kind::Person &&
             v.pose != npc::Pose::Sit && !v.hidden && npc_injury_[wound_slot].person(v.id,v.look) ? &npc_injury_[wound_slot] : nullptr;
         const bool crawling = injury && injury->gait.low > .1f;
+        const bool performing = !crawling && !aims_w && near_[k].car < 0 && v.style==npc::gallery::style &&
+                                v.pose==npc::Pose::Stand && v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
+        const auto beat = performing ? npc::gallery::beat(gallery_time,v.id) : npc::gallery::Beat{};
         const bool aims = !crawling && (aims_w || beat.raised);
-        if (aims) {
+        if (performing) {
+            // Gallery guests have no inventory weapon. Bypass the civilian
+            // standing loop and use the rifle stance for the entire cycle.
+            loop_nm=layer_nm=nullptr;
+            fidgets=0.f;
+            free_hands=0;
+            s.yaw=gallery_pose::lane_yaw;
+            s.pitch=gallery_pose::pitch(beat);
+            if (beat.raised) s.flags|=net::kFlagAim;
+        } else if (aims) {
             // Keep the real velocity above for lateral and backward strides.
             // Only turn the character frame towards the current focus.
             s.flags|=net::kFlagAim;
@@ -2980,7 +2985,11 @@ void VulkanEngine::npc_pose(float dt) {
         static const bool kAllPistol = std::getenv("VIBE_TEST_NPC_PISTOL") != nullptr;      // VIBE_TEST_NPC_PISTOL=1: every armed person holds the service pistol (pictures of the two-hand hold on a guard at his post)
         if (kAllPistol && armed && new_hold && !pistol_gltf_[0].empty()) a.pistol = true;
         if (a.pistol) a.animator->weapon = anim::pistol::def(pistol_muzzle_);      // (anim/pistol_hold.h: the two-hand hold, the holster, the reload)
-        else if (armed && new_hold) held_weapon_def(a.animator->weapon, true, true);
+        else if (armed && new_hold) {
+            // A body slot may have just held a pistol or a gallery rifle.
+            a.animator->weapon = anim::default_rifle();
+            held_weapon_def(a.animator->weapon, true, true);
+        }
         else if (armed) a.animator->weapon = anim::default_rifle();
         {   // (an officer's reload - wanted_world.cpp, the host's: the support hand to the belt and the magazine well)
             static bool rl_on[kNpcBodies] = {};
@@ -2992,12 +3001,12 @@ void VulkanEngine::npc_pose(float dt) {
             in.reloading = rl; in.reload_seq = rl_seq[b];
         }
         if (armed) in.carry = new_hold ? (run ? 1.0f : 0.0f) : 1.0f;
-        if (aims && new_hold) {
+        if (aims && new_hold && !performing) {
             in.sight_aim = true;
             in.has_aim_point = true;
             in.aim_point = glm::vec3(glm::inverse(rf.model) * glm::vec4(aim_at, 1.0f));
             // (the face on the target too: he looked aside over his sights - the look layer's glance - 2026-12-13)
-            in.has_look_at = true; in.look_at = in.aim_point; in.look_weight = performing ? 4.0f*beat.lift : 6.0f; in.look_id = 21;
+            in.has_look_at = true; in.look_at = in.aim_point; in.look_weight = 6.0f; in.look_id = 21;
         }
         {   // (his shots kick the gun as a player's do: the animator's recoil, from the shot's timer - wanted_world.cpp)
             static float last_recoil[kNpcBodies] = {};
@@ -3005,7 +3014,7 @@ void VulkanEngine::npc_pose(float dt) {
             const size_t b = size_t(body_of[k]);
             if (a.recoil_t > last_recoil[b] + 1e-4f) ++shots[b];
             last_recoil[b] = a.recoil_t;
-            in.shot_seq = performing ? beat.sequence : shots[b];
+            in.shot_seq = shots[b];
         }
         in.desired_velocity = in.velocity;              // (a stroll, not a soldier's pace)
         if (has_fut) {
@@ -3445,7 +3454,9 @@ void VulkanEngine::npc_pose(float dt) {
             in.layer_mask = anim::LayerMask::UpperBody;
             in.layer_time = scan;
         }
-        if (!kNoLife && stays && !run) { vibe::fn_part([&] {
+        if (performing) {
+            gallery_pose::apply(in,a.animator->weapon,beat);
+        } else if (!kNoLife && stays && !run) { vibe::fn_part([&] {
             const bool sits = v.pose == npc::Pose::Sit || in_car;
             const bool outside = !sits && v.pose != npc::Pose::Work;
             const glm::vec3 head = in_car ? rf.eye : v.pos + glm::vec3(0.0f, sits ? 0.62f : 1.62f, 0.0f);
