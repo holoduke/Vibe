@@ -206,6 +206,9 @@ void VulkanEngine::destroy_terrain_water_pass() {
 }
 
 void VulkanEngine::terrain_water_pass_prepare() {
+    // Publish once before recording. A hit shader finishing between the hit
+    // and colour draws must not make the latter sample an unwritten image.
+    tp_collect();
     TerrainPasses& W = g_tp;
     if (!W.image) return;
     // (the full-resolution pass is the larger of the two that use it)
@@ -237,7 +240,6 @@ void VulkanEngine::water_history_fill(SceneUBO& data) {
 
 bool VulkanEngine::terrain_water_pass_ready(bool lr) {
     TerrainPasses& W = g_tp;
-    tp_collect();
     if (lr && !W.pipe_lr && !W.lr_asked && W.frag && terrain_raymarch_vert_module_) {
         // (the low-resolution terrain's build: only when that path is used - colour and motion, no VRS)
         W.lr_asked = true;

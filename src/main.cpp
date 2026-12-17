@@ -152,9 +152,9 @@ int main(int argc, char** argv) {
                                       args.opts.autodemo_seconds <= 0.0f && !std::getenv("VIBE_TEST_SIZE") &&
                                       !std::getenv("VIBE_TEST_HOLD");
         vibe::VulkanEngine engine;
-        try { engine.init(); }
+        try { engine.init(args.opts); }
         catch (...) { engine.dump_device_fault_public(); throw; }      // which GPU fault killed the start?
-        engine.run(args.opts);
+        engine.run();
         if (vibe::showcase::active) vibe::showcase::notify_parent();
         engine.shutdown();
     } catch (const std::exception& e) {

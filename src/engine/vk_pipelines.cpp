@@ -5,6 +5,7 @@
 #include "engine/log.h"
 #include "engine/loader.h"
 #include "engine/shader_hot.h"
+#include "engine/shader_schedule.h"
 
 #include <algorithm>
 #include <atomic>
@@ -390,11 +391,13 @@ int compile_jobs() {
 }
 
 namespace {
-// The queue of the background builds: (priority, ticket) per build, taken on the caller's thread;
-// the first of the waiting ones starts when a slot is free.
+int compile_limit(bool required) {
+    return required && !std::getenv("VIBE_PIPELINE_COMPILE_JOBS") ? 8 : compile_jobs();
+}
+
 std::mutex g_q_mutex;
 std::condition_variable g_q_cv;
-std::set<std::pair<int, uint64_t>> g_q_waiting;
+std::set<BuildOrder> g_q_waiting;
 uint64_t g_q_next_ticket = 0;
 int g_q_running = 0;
 bool g_q_cancel = false;
@@ -426,6 +429,7 @@ struct BuildEntry {
     std::string key;      // for the times file: "<frag or vert module>:<colour outputs>[v]"
     std::string label;    // in plain words, for the notice
     double estimate = 0.0;
+    bool required = false;
     int state = 0;        // 0 waiting, 1 running, 2 done
     Clock::time_point start{};
 };
@@ -440,8 +444,7 @@ void times_load_locked() {
     if (g_times_loaded) return;
     g_times_loaded = true;
     std::ifstream f(kTimesPath);
-    std::string k; double s = 0.0;
-    while (f >> k >> s) if (s > 0.0 && s < 3600.0) g_times[k] = s;
+    read_compile_times(f, g_times);
 }
 void times_save_locked() {
     std::ofstream f(kTimesPath, std::ios::trunc);
@@ -483,7 +486,7 @@ CompileStatus compile_status() {
     std::lock_guard<std::mutex> lk(g_q_mutex);
     if (g_batch.empty()) return st;
     const auto now = Clock::now();
-    double est_total = 0.0, est_done = 0.0, run_left_max = 0.0, wait_sum = 0.0;
+    double est_total = 0.0, est_done = 0.0, run_left_max = 0.0, wait_seconds = 0.0;
     for (const auto& [t, e] : g_batch) {
         ++st.total;
         est_total += e.estimate;
@@ -496,11 +499,11 @@ CompileStatus compile_status() {
             run_left_max = (std::max)(run_left_max, left);
             est_done += (std::max)(0.0, e.estimate - left);
         } else {
-            wait_sum += e.estimate;
+            wait_seconds += e.estimate / compile_limit(e.required);
         }
     }
     st.active = st.done < st.total;
-    st.remaining = st.active ? run_left_max + wait_sum / double(compile_jobs()) : 0.0;
+    st.remaining = st.active ? run_left_max + wait_seconds : 0.0;
     st.fraction = est_total > 0.0 ? std::clamp(est_done / est_total, 0.0, 1.0) : 1.0;
     if (!st.active) st.fraction = 1.0;
     st.batch_elapsed = std::chrono::duration<double>(now - g_batch_start).count();
@@ -523,7 +526,7 @@ void hold_queued_builds(bool hold) {
 }
 
 std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const GraphicsPipelineConfig& cfg, int priority) {
-    std::pair<int, uint64_t> key;
+    BuildOrder key{};
     {
         // What it is (the fragment shader's file, else the vertex shader's) and how long it took last time.
         const ModuleInfo fm = module_info(cfg.frag), vm = module_info(cfg.vert);
@@ -533,8 +536,6 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
         e.key = (m.name.empty() ? std::string("unknown") : m.name) + ":" + std::to_string(outs) + (cfg.enable_vrs ? "v" : "");
         e.label = plain_label(m.name);
         std::lock_guard<std::mutex> lk(g_q_mutex);
-        key = { priority, g_q_next_ticket++ };
-        g_q_waiting.insert(key);
         times_load_locked();
         bool batch_done = true;
         for (const auto& [t, b] : g_batch) if (b.state != 2) batch_done = false;
@@ -545,7 +546,10 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
         e.estimate = it != g_times.end() ? it->second
                                          : (std::max)(2.0, 12.5 * double(fm.bytes + vm.bytes) / (1024.0 * 1024.0));
         if (m.name.empty() && it == g_times.end()) e.estimate = 30.0;
-        g_batch[key.second] = e;
+        key = {priority, g_q_next_ticket++, e.estimate};
+        e.required = key.required();
+        g_q_waiting.insert(key);
+        g_batch[key.ticket] = e;
     }
     return std::async(std::launch::async, [device, cfg, key]() {
         {
@@ -554,16 +558,14 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
             //  falls when they finish, and that also wakes it)
             while (!g_q_cv.wait_for(lk, std::chrono::milliseconds(500), [key] {
                 if (g_q_cancel) return true;
-                if (g_q_hold || *g_q_waiting.begin()!=key) return false;
-                if (g_q_running==0) return true;
-                const bool required = key.first<=-100;
-                const int limit = required && !std::getenv("VIBE_PIPELINE_COMPILE_JOBS") ? 8 : compile_jobs();
-                return g_q_running < limit && memory_allows_another();
+                if ((g_q_hold && !key.required()) || *g_q_waiting.begin() != key) return false;
+                if (g_q_running == 0) return true;
+                return g_q_running < compile_limit(key.required()) && memory_allows_another();
             })) {}
             g_q_waiting.erase(key);
-            if (g_q_cancel) { g_batch[key.second].state = 2; return VkPipeline(VK_NULL_HANDLE); }   // (shutting down: not started, not built)
+            if (g_q_cancel) { g_batch[key.ticket].state = 2; return VkPipeline(VK_NULL_HANDLE); }   // (shutting down: not started, not built)
             ++g_q_running;
-            BuildEntry& e = g_batch[key.second];
+            BuildEntry& e = g_batch[key.ticket];
             e.state = 1;
             e.start = Clock::now();
             int n = 0, m = 0;
@@ -571,16 +573,29 @@ std::future<VkPipeline> build_graphics_pipeline_async(VkDevice device, const Gra
             log::infof("[pipeline] compiling %s (%s) - %d of %d, estimate %.0f s", e.label.c_str(), e.key.c_str(), n, m, e.estimate);
         }
         g_q_cv.notify_all();
-        struct Done { uint64_t t; ~Done() { { std::lock_guard<std::mutex> lk(g_q_mutex); --g_q_running; g_batch[t].state = 2; } g_q_cv.notify_all(); } } done{ key.second };   // (also when the build throws)
+        struct Done {
+            uint64_t ticket;
+            ~Done() {
+                {
+                    std::lock_guard<std::mutex> lk(g_q_mutex);
+                    --g_q_running;
+                    // Covers exceptions. A successful build may already belong
+                    // to a retired batch, so never insert it into the new one.
+                    auto it = g_batch.find(ticket);
+                    if (it != g_batch.end()) it->second.state = 2;
+                }
+                g_q_cv.notify_all();
+            }
+        } done{key.ticket};
         const auto t0 = Clock::now();
         VkPipeline p = build_graphics_pipeline(device, cfg);
         const double took = std::chrono::duration<double>(Clock::now() - t0).count();
         {
             std::lock_guard<std::mutex> lk(g_q_mutex);
-            BuildEntry& e = g_batch[key.second];
+            BuildEntry& e = g_batch[key.ticket];
             e.state = 2;
             log::infof("[pipeline] background build %llu (priority %d) %s took %.1f s (estimate was %.0f s)",
-                       static_cast<unsigned long long>(key.second), key.first, e.label.c_str(), took, e.estimate);
+                       static_cast<unsigned long long>(key.ticket), key.priority, e.label.c_str(), took, e.estimate);
             if (took >= 2.0) { g_times[e.key] = took; times_save_locked(); }   // (a quick one came from the cache)
             bool all = true;
             for (const auto& [t, b] : g_batch) if (b.state != 2) all = false;
@@ -606,21 +621,42 @@ void build_graphics_pipeline_startup(VkDevice device, const GraphicsPipelineConf
     static const bool old_way = std::getenv("VIBE_STARTUP_BUILDS_OLD") != nullptr;
     if (old_way || g_startup_done) { *out = build_graphics_pipeline(device, cfg); return; }
     *out = VK_NULL_HANDLE;
-    g_startup.push_back({ out, build_graphics_pipeline_async(device, cfg, -100) });
+    g_startup.push_back({ out, build_graphics_pipeline_async(device, cfg, startup_priority) });
 }
 
 void startup_builds_finish() {
     const auto t0 = Clock::now();
     const size_t n = g_startup.size();
+    auto outstanding = [] {
+        return size_t(std::count_if(g_startup.begin(), g_startup.end(), [](const StartupBuild& s) {
+            return s.fut.valid() && s.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
+        }));
+    };
+    const size_t pending = outstanding();
+    auto last = n + 1;
+    auto next_update = t0;
     for (StartupBuild& s : g_startup) {
-        // (the loading screen's window goes on answering while the builds run)
-        while (s.fut.wait_for(std::chrono::milliseconds(30)) != std::future_status::ready) loader::pump();
+        while (s.fut.wait_for(std::chrono::milliseconds(30)) != std::future_status::ready) {
+            // Count all required futures, including those finishing out of order.
+            // Background builds never block the first frame or appear in this count.
+            if (Clock::now() >= next_update) {
+                const size_t left = outstanding();
+                if (left != last) {
+                    const auto words = "Preparing shaders  " + std::to_string(n - left) + " / " + std::to_string(n);
+                    loader::note(words.c_str());
+                    last = left;
+                }
+                next_update = Clock::now() + std::chrono::milliseconds(200);
+            }
+            loader::pump();
+        }
         *s.out = s.fut.get();
     }
     g_startup.clear();
     g_startup_done = true;
     const double took = std::chrono::duration<double>(Clock::now() - t0).count();
-    if (n) log::infof("[pipeline] the start's %zu builds are in (waited %.2f s at the end of the start)", n, took);
+    if (n) log::infof("[pipeline] the start's %zu builds are in (waited %.2f s at the end of the start), %zu pending at join",
+                      n, took, pending);
 }
 
 } // namespace vibe::vkpipe

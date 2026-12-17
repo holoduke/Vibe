@@ -16,6 +16,24 @@ python3 tools/perf/shader_report.py build/shader-check/shaders --baseline build/
 
 The report runs Vulkan 1.3 validation on each listed module. It flags changes in variant names and numeric binding, location and specialization slots. Check buffer layouts and rendered frames separately. Compiled file sizes describe the SPIR-V sent to the driver. Measure frame times on the target GPU.
 
+## First launch on the target GPU
+
+From a Windows game directory run `python tools/perf/boot.py --exe build/vibe.exe --compare-shaders`.
+The first two runs measure empty and warm game caches. Two more runs reuse the same
+assets, disable the game pipeline cache, clear the temporary timing history and
+change the SPIR-V generator word to encourage a driver rebuild. The first requests
+all startup variants with `VIBE_STARTUP_ALL_PIPELINES=1`. The second requests only
+the selected lighting and terrain variants. Both use the same scheduler. Some
+drivers can still reuse internal data. Compare repeated runs on the same GPU.
+
+The report shows time to first play, queued pipeline count, jobs still pending
+when asset loading finished, the final shader wait, and early frame intervals.
+Synchronous work and optional background jobs are outside the queue count.
+Compare the same settings, including `--deferred 0` for a manual forward test.
+Check HDR and SDR, terrain patches at half scale, switching to reduced terrain
+without patches, and wireframe on mesh terrain. The first switch to an unused
+variant can keep the full-size or solid pass visible until its pipeline is ready.
+
 ## What to preserve
 
 - Terrain and water evaluate the same height taps in the same order. Keep the centre-only path for deep water and disabled surf. The loops avoid repeated inlining of the whole height function. Check sculpted slopes, snow, shallow coastlines and the transition to deep water.

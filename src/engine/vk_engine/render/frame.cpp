@@ -758,6 +758,12 @@ void VulkanEngine::record_shadow_passes(FrameData& frame) {
     prof_mark(frame.command_buffer, "shadow_lr");
 }
 
+bool VulkanEngine::terrain_detail_ready() {
+    static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
+    return rt_.terrain_raymarch_enabled && !tr_use_lowres() && terrain_raymarch_pipeline_ &&
+           !force_lite && !simple_shading_ && terrain_water_pass_ready(false);
+}
+
 void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     VkClearValue clear_color{};
     clear_color.color = { { 0.55f, 0.72f, 0.95f, 1.0f } };  // sky color matches UBO
@@ -988,19 +994,16 @@ void VulkanEngine::record_terrain_and_world(FrameData& frame) {
     // either a rate map or a reduced lighting grid. Until the asynchronous
     // builds complete the ordinary native shader remains the fallback.
     const bool native = rt_.terrain_raymarch_enabled && !tr_use_lowres();
-    const bool split = native && terrain_water_pass_ready(false);
+    const bool detail = terrain_detail_ready();
     if (native) {
         render_terrain_hit(frame.command_buffer, false);
         prof_mark(frame.command_buffer, "terrain_hit");
     }
-    static const bool force_lite = std::getenv("VIBE_LITE_TERRAIN") != nullptr;
-    if (split && terrain_patches_active() && tr_->grid_extent.width && !tr_lowres_recreate_pending_ &&
-        terrain_raymarch_pipeline_ &&
-        !simple_shading_ && !force_lite) {
+    if (detail && terrain_patches_active() && tr_->grid_extent.width && !tr_lowres_recreate_pending_) {
         terrain_rm_request_variant(3);
         tr_->grid_ready = tr_->grid_pipeline != VK_NULL_HANDLE;
     }
-    const bool rate = split && !force_lite && terrain_raymarch_pipeline_ && !simple_shading_ &&
+    const bool rate = detail &&
                       rt_.terrain_vrs > 0 && tr_vrs_near_m() > 0.5f &&
                       vrs_supported_ && vrs_view_ && tr_->vrs_pipeline &&
                       vrs_extent_.width * vrs_texel_size_.width >= render_extent_.width &&

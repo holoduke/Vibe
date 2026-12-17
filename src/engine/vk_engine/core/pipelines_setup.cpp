@@ -39,7 +39,10 @@ namespace vibe {
 void VulkanEngine::init_pipeline() {
     std::string sd = VIBE_SHADER_DIR;
     vert_module_ = vkpipe::load_shader_module(device_, sd + "/cube.vert.spv");
-    frag_module_ = vkpipe::load_shader_module(device_, sd + "/cube.frag.spv");
+    if (startup_shaders_.forward)
+        frag_module_ = vkpipe::load_shader_module(device_, sd + "/cube.frag.spv");
+    if (startup_shaders_.gbuffer)
+        frag_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/cube_gbuf.frag.spv");
 
     VkPushConstantRange pc{};
     // Tessellation control/eval stages read pc (mvp/model/prev_mvp) for the
@@ -58,13 +61,12 @@ void VulkanEngine::init_pipeline() {
         .setLayoutCount = 1, .pSetLayouts = &scene_desc_set_layout_,
         .pushConstantRangeCount = 1, .pPushConstantRanges = &pc,
     };
-    if (!pipeline_layout_)       // (made already by the early pass: init_terrain_raymarch_pipeline)
     vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &pipeline_layout_),
              "vkCreatePipelineLayout");
 
     vkpipe::GraphicsPipelineConfig cfg{};
     cfg.vert = vert_module_;
-    cfg.frag = frag_module_;
+    cfg.frag = frag_module_ ? frag_module_ : frag_gbuf_module_;
     cfg.layout = pipeline_layout_;
     // Two color attachments: location 0 = HDR scene color, location 1 = RG16F
     // motion vector. cube.frag emits real per-instance motion via prev_mvp.
@@ -102,14 +104,12 @@ void VulkanEngine::init_pipeline() {
     // showing-through.
     cfg.alpha_blend_color0_only = false;
 
-    vkpipe::build_graphics_pipeline_startup(device_, cfg, &pipeline_);          // (set at the end of init: vk_pipelines.h "the start's own builds")
-    {
-        frag_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/cube_gbuf.frag.spv");
-        if (frag_gbuf_module_) {
-            vkpipe::GraphicsPipelineConfig gcfg = cfg;
-            gcfg.frag = frag_gbuf_module_;
-            vkpipe::build_graphics_pipeline_startup(device_, gcfg, &pipeline_gbuf_);
-        }
+    if (startup_shaders_.forward)
+        vkpipe::build_graphics_pipeline_startup(device_, cfg, &pipeline_);
+    if (frag_gbuf_module_) {
+        auto gcfg = cfg;
+        gcfg.frag = frag_gbuf_module_;
+        vkpipe::build_graphics_pipeline_startup(device_, gcfg, &pipeline_gbuf_);
     }
 
     // Skinned characters: the same pipelines with cube_skin.vert and a second vertex stream
@@ -126,7 +126,8 @@ void VulkanEngine::init_pipeline() {
         s1.location = 4; s1.binding = 1;
         s2.location = 5; s2.binding = 1;
         scfg.vattrs = { a0, a1, a2, s0, s1, s2 };
-        vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_);
+        if (startup_shaders_.forward)
+            vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_);
         if (frag_gbuf_module_) {
             scfg.frag = frag_gbuf_module_;
             vkpipe::build_graphics_pipeline_startup(device_, scfg, &pipeline_skin_gbuf_);
@@ -138,11 +139,7 @@ void VulkanEngine::init_pipeline() {
     // depth_compare=LESS_OR_EQUAL early-rejects occluded fragments before
     // cube.frag's heavy inline-RT body executes. Particles, projectiles and
     // the viewmodel skip the prepass (sparse / screen-space).
-    {
-        std::string sd2 = VIBE_SHADER_DIR;
-        depth_frag_module_ = vkpipe::load_shader_module(device_, sd2 + "/cube_depth.frag.spv");
-        depth_vert_module_ = vkpipe::load_shader_module(device_, sd2 + "/cube_depth.vert.spv");
-    }
+    depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/cube_depth.frag.spv");
     vkpipe::GraphicsPipelineConfig dcfg = cfg;
     // IMPORTANT: depth pre-pass uses the SAME vert shader as the color
     // pass. Splitting it into a minimal cube_depth.vert sounds like a
@@ -163,10 +160,10 @@ void VulkanEngine::init_pipeline() {
     dcfg.depth_write = true;
     dcfg.depth_test = true;
     dcfg.depth_compare = VK_COMPARE_OP_LESS;
-    depth_pipeline_ = vkpipe::build_graphics_pipeline(device_, dcfg);
+    vkpipe::build_graphics_pipeline_startup(device_, dcfg, &depth_pipeline_);
     part_batch_keep_configs(cfg, dcfg);      // (the batched mesh parts' builds of these: mesh_part_cull.cpp)
     part_imp_keep_configs(cfg, dcfg);        // (the far mesh-part cards' pipelines: part_impostor.cpp)
-    log::info("graphics + depth-prepass pipelines built");
+    log::info("graphics + depth-prepass pipelines queued");
 }
 
 void VulkanEngine::init_terrain_pipelines() {
@@ -211,7 +208,8 @@ void VulkanEngine::init_terrain_pipelines() {
         cfg.cull = VK_CULL_MODE_NONE;
         cfg.vbindings = { b0, b1 };
         cfg.vattrs = vattrs;
-        vkpipe::build_graphics_pipeline_startup(device_, cfg, &terrain_pipeline_);          // (these three: set at the end of init - vk_pipelines.h "the start's own builds")
+        if (startup_shaders_.forward)
+            vkpipe::build_graphics_pipeline_startup(device_, cfg, &terrain_pipeline_);
         if (frag_gbuf_module_) {
             // Terrain-only G-buffer variant (falls back to the generic one).
             if (!frag_gbuf_terrain_module_)
@@ -221,11 +219,12 @@ void VulkanEngine::init_terrain_pipelines() {
             gcfg.frag = frag_gbuf_terrain_module_ ? frag_gbuf_terrain_module_ : frag_gbuf_module_;
             vkpipe::build_graphics_pipeline_startup(device_, gcfg, &terrain_gbuf_pipeline_);
         }
-        // Wireframe variant (debug mesh-density view).
-        {
-            vkpipe::GraphicsPipelineConfig wcfg = cfg;
-            wcfg.polygon_mode = VK_POLYGON_MODE_LINE;
-            vkpipe::build_graphics_pipeline_startup(device_, wcfg, &terrain_wire_pipeline_);
+        tr_->wire_cfg = cfg;
+        tr_->wire_cfg.polygon_mode = VK_POLYGON_MODE_LINE;
+        if (startup_shaders_.wire(rt_.terrain_raymarch_enabled, rt_.terrain_wireframe)) {
+            if (!frag_module_) frag_module_ = vkpipe::load_shader_module(device_, sd + "/cube.frag.spv");
+            tr_->wire_cfg.frag = frag_module_;
+            vkpipe::build_graphics_pipeline_startup(device_, tr_->wire_cfg, &terrain_wire_pipeline_);
         }
     }
 
@@ -270,6 +269,7 @@ void VulkanEngine::init_terrain_pipelines() {
 }
 
 void VulkanEngine::destroy_terrain_pipelines() {
+    if (terrain_wire_build_.valid()) terrain_wire_pipeline_ = terrain_wire_build_.get();
     if (terrain_pipeline_)        vkDestroyPipeline(device_, terrain_pipeline_, nullptr);
     if (terrain_gbuf_pipeline_)   vkDestroyPipeline(device_, terrain_gbuf_pipeline_, nullptr);
     terrain_gbuf_pipeline_ = VK_NULL_HANDLE;
@@ -287,30 +287,12 @@ void VulkanEngine::destroy_terrain_pipelines() {
 // The ground shader's variants built on demand (terrain_rm_request_variant): their pipeline set-up.
 static vkpipe::GraphicsPipelineConfig g_rm_variant_cfg[4];
 static bool g_rm_variant_ok[4] = {};
-// The mesh terrain's water plane, also on demand (terrain_water_plane_request).
-static vkpipe::GraphicsPipelineConfig g_water_plane_cfg;
-static bool g_water_plane_ok = false;
-
-static bool g_lite_asked_early = false;
 
 void VulkanEngine::init_terrain_raymarch_pipeline() {
     std::string sd = VIBE_SHADER_DIR;
-    // THE EARLY PASS (vk_pipelines.h early_pass; VulkanEngine::init before init_world): the first-start landscape
-    // builds are asked for now - with a pipeline layout made here from the scene set's layout (the same lines as
-    // init_pipeline, which then keeps it) - and everything else of this function waits for its usual call.
+    // init_pipeline already created the shared layout. The first call
+    // needs no textures, scene buffers or finalized terrain settings.
     const bool early = vkpipe::early_pass();
-    if (early && !pipeline_layout_ && scene_desc_set_layout_) {
-        VkPushConstantRange pc{};
-        pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
-        pc.offset = 0;
-        pc.size = sizeof(PushConstants);
-        VkPipelineLayoutCreateInfo plci{};
-        plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 1; plci.pSetLayouts = &scene_desc_set_layout_;
-        plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pc;
-        vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &pipeline_layout_), "vkCreatePipelineLayout (early)");
-    }
-    if (early && !pipeline_layout_) return;
     if (!terrain_raymarch_vert_module_) terrain_raymarch_vert_module_ = vkpipe::load_shader_module(
         device_, sd + "/terrain_raymarch.vert.spv");
     if (!early) terrain_raymarch_frag_module_ = vkpipe::load_shader_module(
@@ -335,24 +317,28 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
     cfg.enable_vrs = vrs_supported_;
 
     // The small first-start build: ready at once, drawn until the full shader is.
-    const bool lite_asked = g_lite_asked_early;      // (by the early pass: its builds are on their way)
-    g_lite_asked_early = false;
-    if (!terrain_raymarch_lite_module_) terrain_raymarch_lite_module_ = vkpipe::load_shader_module(device_, sd + "/terrain_raymarch_lite.frag.spv");
-    if (terrain_raymarch_lite_module_ && !lite_asked) {
+    if (!terrain_raymarch_lite_module_) {
+        terrain_raymarch_lite_module_ = vkpipe::load_shader_module(device_, sd + "/terrain_raymarch_lite.frag.spv");
         vkpipe::GraphicsPipelineConfig li = cfg;
         li.frag = terrain_raymarch_lite_module_;
         vkpipe::build_graphics_pipeline_startup(device_, li, &terrain_raymarch_lite_pipeline_);      // (set at the end of init)
-        {       // (the low-resolution terrain pass: a second compile - always, "simplest shading" may ask for it at any time)
-            li.color_formats = { scene_color_format_, motion_vec_format_ };
-            li.enable_vrs = false;
-            vkpipe::build_graphics_pipeline_startup(device_, li, &terrain_raymarch_lite_lr_pipeline_);
+        // The two-attachment variant is expensive. Overlap it with world
+        // creation for profiles that use it, then recheck actual patch
+        // availability after device setup and full settings migration.
+        tr_->lite_lr_cfg = li;
+        tr_->lite_lr_cfg.color_formats = { scene_color_format_, motion_vec_format_ };
+        tr_->lite_lr_cfg.enable_vrs = false;
+        const char* override_patches = std::getenv("VIBE_TERRAIN_PATCHES");
+        const bool patches = override_patches ? std::atoi(override_patches) != 0 : rt_.terrain_patches;
+        const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, patches, rt_.terrain_raymarch_scale);
+        if (startup_shaders_.low_lite(path)) {
+            vkpipe::build_graphics_pipeline_startup(device_, tr_->lite_lr_cfg, &terrain_raymarch_lite_lr_pipeline_);
+            tr_->lite_lr_queued = true;
         }
     }
-    if (early) { g_lite_asked_early = terrain_raymarch_lite_module_ != VK_NULL_HANDLE; return; }
-    // The low-resolution march (frame.cpp "march pre-pass"): a cut-down build of the same
-    // shader, one R32F output, no depth. Small: the driver compiles it at once.
-    tr_->march_module = vkpipe::load_shader_module(device_, sd + "/terrain_march_lo.frag.spv");
-    if (tr_->march_module) {
+    // The distance and shadow prepass also uses only the main layout.
+    if (!tr_->march_module) {
+        tr_->march_module = vkpipe::load_shader_module(device_, sd + "/terrain_march_lo.frag.spv");
         vkpipe::GraphicsPipelineConfig mo = cfg;
         mo.frag = tr_->march_module;
         mo.color_formats = { VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT };   // the march's distance, the shadow terms
@@ -362,6 +348,7 @@ void VulkanEngine::init_terrain_raymarch_pipeline() {
         mo.enable_vrs = false;
         vkpipe::build_graphics_pipeline_startup(device_, mo, &tr_->march_pipeline);
     }
+    if (early) return;
     // The ground's shading rate (terrain_vrs.frag): one R8 number per tile, from the current hit image.
     tr_->vrs_module = vrs_supported_ ? vkpipe::load_shader_module(device_, sd + "/terrain_vrs.frag.spv") : VK_NULL_HANDLE;
     if (tr_->vrs_module) {
@@ -423,6 +410,25 @@ void VulkanEngine::terrain_rm_request_variant(int i) {
 }
 
 void VulkanEngine::finish_terrain_raymarch_pipeline(int mode) {
+    // These optional pipelines never block the render loop. The ordinary
+    // mesh and the full-size terrain pass remain valid in the meantime.
+    if (mode == 0 && !rt_.terrain_raymarch_enabled && rt_.terrain_wireframe &&
+        !terrain_wire_pipeline_ && !terrain_wire_build_.valid()) {
+        if (!frag_module_)
+            frag_module_ = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/cube.frag.spv");
+        tr_->wire_cfg.frag = frag_module_;
+        terrain_wire_build_ = vkpipe::build_graphics_pipeline_async(device_, tr_->wire_cfg);
+    }
+    if (terrain_wire_build_.valid() &&
+        terrain_wire_build_.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)
+        terrain_wire_pipeline_ = terrain_wire_build_.get();
+    if (terrain_lite_lr_build_.valid() &&
+        (mode == 2 || terrain_lite_lr_build_.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready)) {
+        terrain_raymarch_lite_lr_pipeline_ = terrain_lite_lr_build_.get();
+        if (mode != 2 && render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
+                                             rt_.terrain_raymarch_scale) == render::TerrainPath::Low)
+            tr_lowres_recreate_pending_ = true;
+    }
     if (terrain_water_build_.valid() &&
         (mode == 2 || terrain_water_build_.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready))
         terrain_water_pipeline_ = terrain_water_build_.get();
@@ -483,6 +489,7 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
     tr_->vrs_pipeline = VK_NULL_HANDLE;
     tr_->vrs_module = VK_NULL_HANDLE;
     terrain_raymarch_lite_pipeline_ = terrain_raymarch_lite_lr_pipeline_ = VK_NULL_HANDLE;
+    tr_->lite_lr_queued = false;
     terrain_raymarch_lite_module_ = VK_NULL_HANDLE;
     if (tr_->grid_pipeline) vkDestroyPipeline(device_, tr_->grid_pipeline, nullptr);
     if (tr_->reduced_module) vkDestroyShaderModule(device_, tr_->reduced_module, nullptr);
@@ -515,6 +522,11 @@ void VulkanEngine::destroy_terrain_raymarch_pipeline() {
 }
 
 void VulkanEngine::init_terrain_water_pipeline() {
+    // Procedural water has its own hit and shading passes. Avoid reading
+    // the separate plane shaders or uploading a mesh until mesh mode uses it.
+    if (rt_.terrain_raymarch_enabled || !rt_.water_enabled ||
+        terrain_water_pipeline_ || terrain_water_build_.valid()) return;
+
     // 64x64 subdivided water grid covering +-2048 m (~64 m per cell).
     // Was a single 2-triangle quad spanning +-8192 m. Perspective-
     // correct interpolation of the world-position varying (vWPos)
@@ -616,17 +628,7 @@ void VulkanEngine::init_terrain_water_pipeline() {
     cfg.alpha_blend_color0_only = true;
     cfg.enable_vrs = vrs_supported_;
 
-    // (Only drawn with the mesh terrain; another large shader. Built on a thread, never waited
-    // for: the draw skips it until it is there.)
-    // (now only when the mesh terrain draws water: terrain_water_plane_request)
-    g_water_plane_cfg = cfg;
-    g_water_plane_ok = true;
-}
-
-void VulkanEngine::terrain_water_plane_request() {
-    if (!g_water_plane_ok || terrain_water_pipeline_ || terrain_water_build_.valid()) return;
-    g_water_plane_ok = false;
-    terrain_water_build_ = vkpipe::build_graphics_pipeline_async(device_, g_water_plane_cfg, 2);
+    terrain_water_build_ = vkpipe::build_graphics_pipeline_async(device_, cfg, 2);
 }
 
 void VulkanEngine::destroy_terrain_water_pipeline() {
@@ -678,7 +680,17 @@ bool VulkanEngine::tr_march_prepass_on() const {
 void VulkanEngine::init_terrain_raymarch_lowres() {
     const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, terrain_patches_on(),
                                            rt_.terrain_raymarch_scale);
-    const bool low = path == render::TerrainPath::Low;
+    bool low = path == render::TerrainPath::Low;
+    if (low && !terrain_raymarch_lite_lr_pipeline_ && !tr_->lite_lr_queued) {
+        if (!initialized_) {
+            vkpipe::build_graphics_pipeline_startup(device_, tr_->lite_lr_cfg, &terrain_raymarch_lite_lr_pipeline_);
+            tr_->lite_lr_queued = true;
+        } else {
+            if (!terrain_lite_lr_build_.valid())
+                terrain_lite_lr_build_ = vkpipe::build_graphics_pipeline_async(device_, tr_->lite_lr_cfg);
+            low = false;
+        }
+    }
     const bool grid = path == render::TerrainPath::PatchGrid;
     const float s = low || grid ? rt_.terrain_raymarch_scale : 1.f;
     const VkExtent2D shade{render::scaled_extent(render_extent_.width, s),
@@ -1578,11 +1590,10 @@ void VulkanEngine::destroy_pipeline() {
     if (vert_module_)      vkDestroyShaderModule(device_, vert_module_, nullptr);
     if (frag_module_)      vkDestroyShaderModule(device_, frag_module_, nullptr);
     if (depth_frag_module_) vkDestroyShaderModule(device_, depth_frag_module_, nullptr);
-    if (depth_vert_module_) vkDestroyShaderModule(device_, depth_vert_module_, nullptr);
     if (shadow_lr_frag_module_) vkDestroyShaderModule(device_, shadow_lr_frag_module_, nullptr);
     pipeline_ = depth_pipeline_ = shadow_lr_pipeline_ = VK_NULL_HANDLE;
     pipeline_layout_ = VK_NULL_HANDLE;
-    vert_module_ = frag_module_ = depth_frag_module_ = depth_vert_module_ = VK_NULL_HANDLE;
+    vert_module_ = frag_module_ = depth_frag_module_ = VK_NULL_HANDLE;
     shadow_lr_frag_module_ = VK_NULL_HANDLE;
 }
 
@@ -1593,6 +1604,9 @@ void VulkanEngine::destroy_pipeline() {
 // — accepts a small amount of overdraw to avoid plumbing a half-res
 // depth buffer for Phase 2), and the trivial shadow_lr.frag.
 void VulkanEngine::init_shadow_lr_pipeline() {
+    // All paths need a valid sampled binding. Only forward renders into it.
+    rewrite_binding18_shadow_lr(device_, scene_desc_set_, shadow_lr_view_, linear_sampler_);
+    if (!startup_shaders_.forward) return;
     std::string sd = VIBE_SHADER_DIR;
     shadow_lr_frag_module_ = vkpipe::load_shader_module(
         device_, sd + "/shadow_lr.frag.spv");
@@ -1627,10 +1641,7 @@ void VulkanEngine::init_shadow_lr_pipeline() {
     scfg.depth_write = false;
     scfg.cull = VK_CULL_MODE_BACK_BIT;
     scfg.alpha_blend_color0_only = false;
-    shadow_lr_pipeline_ = vkpipe::build_graphics_pipeline(device_, scfg);
-
-    rewrite_binding18_shadow_lr(device_, scene_desc_set_, shadow_lr_view_, linear_sampler_);
-    log::info("shadow_lr pipeline built (half-rate sun shadow producer)");
+    vkpipe::build_graphics_pipeline_startup(device_, scfg, &shadow_lr_pipeline_);
 }
 
 // ---------------------------------------------------------------------

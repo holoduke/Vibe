@@ -1,4 +1,4 @@
-"""Measure launch and early frames twice from a Windows game directory."""
+"""Measure game startup, shader waits and early frames from a Windows game directory."""
 import argparse
 import math
 import os
@@ -20,6 +20,11 @@ def report(log, trace):
     print(f"First play {match[1]} s, {len(times)} intervals, "
           f"p95 {percentile(.95):.2f} ms, p99 {percentile(.99):.2f} ms, "
           f"{sum(t > 50 for t in times)} over 50 ms")
+    join = re.search(r"\[pipeline\] the start's (\d+) builds are in \(waited ([\d.]+) s at the end of the start\)"
+                     r"(?:, (\d+) pending at join)?", log)
+    if join:
+        pending = f", {join[3]} still pending" if join[3] else ""
+        print(f"  Startup queue {join[1]} pipelines{pending}, final shader wait {join[2]} s")
     for marker, count in (("[boot-step]", 5), ("[boot-cache]", 1)):
         for line in [line for line in log.splitlines() if marker in line][:count]:
             print("  " + line[line.index(marker):])
@@ -31,6 +36,8 @@ def main():
     parser.add_argument("--cfg", type=Path, default=Path("vibe_settings.cfg"))
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--cold-driver", action="store_true")
+    parser.add_argument("--compare-shaders", action="store_true",
+                        help="After warming assets, force two shader rebuilds with all and selected startup variants")
     args = parser.parse_args()
     if args.frames < 2 or not args.exe.is_file():
         parser.error("Provide the game executable and at least two frames")
@@ -38,7 +45,9 @@ def main():
         cache = Path(tmp).resolve() / "cache"
         cache.mkdir()
         runs = ["empty game cache", "warm game cache"]
-        if args.cold_driver:
+        if args.compare_shaders:
+            runs += ["forced all startup variants", "forced selected startup variants"]
+        elif args.cold_driver:
             runs.append("forced shader rebuild with warm assets")
         for name in runs:
             print(name, flush=True)
@@ -54,6 +63,16 @@ def main():
             env.pop("VIBE_TEST_COLD_COMPILE", None)
             if name.startswith("forced"):
                 env["VIBE_TEST_COLD_COMPILE"] = "1"
+            if args.compare_shaders:
+                for key in ("VIBE_STARTUP_ALL_PIPELINES", "VIBE_NO_EARLY_SHADERS", "VIBE_STARTUP_BUILDS_OLD",
+                            "VIBE_NO_PIPELINE_CACHE"):
+                    env.pop(key, None)
+                if name.startswith("forced"):
+                    env["VIBE_NO_PIPELINE_CACHE"] = "1"
+                    # Both forced runs start with the same size-based cost estimates.
+                    (cache / "vibe_pipeline_times.txt").unlink(missing_ok=True)
+                if name == "forced all startup variants":
+                    env["VIBE_STARTUP_ALL_PIPELINES"] = "1"
             try:
                 subprocess.run([str(args.exe.resolve()), "--frames", str(args.frames),
                                 "--log", str(log)], env=env, check=True, timeout=900)

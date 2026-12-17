@@ -169,8 +169,8 @@ void VulkanEngine::prepare_deferred_lighting_pipelines() {
                  "deferred lighting pipeline layout");
     }
 
-    // Pipeline.
-    {
+    // The shared layout is also needed by the forward renderer.
+    if (startup_shaders_.gbuffer) {
         std::string sd = VIBE_SHADER_DIR;
         deferred_lighting_vert_ = vkpipe::load_shader_module(
             device_, sd + "/deferred_lighting.vert.spv");

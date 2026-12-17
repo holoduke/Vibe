@@ -8,6 +8,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "engine/render_graph.h"
 #include "engine/render_plan.h"
+#include "engine/shader_schedule.h"
+#include <set>
+#include <sstream>
 #include "engine/terrain_acceleration.h"
 #include "engine/river_table.h"
 #include "engine/water_work.h"
@@ -545,5 +548,56 @@ TEST_CASE("small windows limit bloom and local tone mapping to valid mip levels"
         const auto levels = render::mip_levels(edge, 1, 6);
         CHECK((1u << (levels - 1)) <= edge);
         CHECK((levels == 6 || (1u << levels) > edge));
+    }
+}
+
+TEST_CASE("First frame only requires the selected lighting and terrain variants", "[render][startup]") {
+    using namespace vibe::render;
+    for (bool deferred : {false, true}) {
+        auto jobs = startup_shaders(deferred, false);
+        CHECK(jobs.gbuffer == deferred);
+        CHECK(jobs.forward == !deferred);
+        CHECK_FALSE(jobs.wire(true, true));
+        CHECK_FALSE(jobs.wire(false, false));
+        CHECK(jobs.wire(false, true));
+        CHECK_FALSE(jobs.low_lite(terrain_path(true, true, .5f)));
+        CHECK_FALSE(jobs.low_lite(terrain_path(true, true, 1.f)));
+        CHECK_FALSE(jobs.low_lite(terrain_path(true, false, 1.f)));
+        CHECK_FALSE(jobs.low_lite(terrain_path(false, false, .5f)));
+        CHECK(jobs.low_lite(terrain_path(true, false, .5f)));
+        auto all = startup_shaders(deferred, true);
+        CHECK(all.gbuffer);
+        CHECK(all.forward);
+        CHECK(all.low_lite(TerrainPath::PatchGrid));
+        CHECK(all.wire(true, false));
+    }
+}
+
+TEST_CASE("Compile history survives the header, broken lines and missing final newline", "[render][startup]") {
+    using namespace vibe::vkpipe;
+    std::istringstream input(
+        "# Vibe: the last real compile time (s) of each background pipeline build on this machine (vk_pipelines.cpp)\r\n"
+        "terrain.frag:4v 19.5\r\n"
+        "broken\n  # 87\ninvalid nope\nnegative -10\nzero 0\nhuge 3600\n\n"
+        "veg.frag:4 4.5\nterrain.frag:4v 16.25");
+    std::unordered_map<std::string, double> times;
+    read_compile_times(input, times);
+    REQUIRE(times.size() == 2);
+    CHECK(times.at("terrain.frag:4v") == 16.25);
+    CHECK(times.at("veg.frag:4") == 4.5);
+}
+
+TEST_CASE("Longest required shader first, equal costs and background jobs stay FIFO", "[render][startup]") {
+    using namespace vibe::vkpipe;
+    std::set<BuildOrder> waiting{
+        {0, 0, 12}, {0, 1, 38}, {-1, 2, 1}, {startup_priority, 3, 5},
+        {startup_priority, 4, 25}, {startup_priority, 5, 25}, {1, 6, 90}};
+    const uint64_t expected[] = {4, 5, 3, 2, 0, 1, 6};
+    REQUIRE(waiting.size() == std::size(expected));
+    size_t i = 0;
+    for (auto job : waiting) {
+        CHECK(job.ticket == expected[i]);
+        CHECK(job.required() == (i < 3));
+        ++i;
     }
 }

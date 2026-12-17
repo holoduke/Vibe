@@ -1107,7 +1107,6 @@ void VulkanEngine::render_world(VkCommandBuffer cmd) {
     // the terrain↔water silhouette is a pixel-exact hardware depth test
     // — the previous analytic-vs-rasterised mismatch (edge gaps / seam
     // lines) is gone by construction.
-    if (rt_.water_enabled && !rt_.terrain_raymarch_enabled) terrain_water_plane_request();   // (compiled when first wanted)
     if (rt_.water_enabled && !rt_.terrain_raymarch_enabled
         && terrain_water_pipeline_ != VK_NULL_HANDLE
         && water_plane_mesh_.index_count > 0) {

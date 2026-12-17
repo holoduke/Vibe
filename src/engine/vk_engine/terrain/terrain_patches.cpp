@@ -245,7 +245,10 @@ void VulkanEngine::update_terrain_patches() {
     // A settings change can happen after this frame's allocation point.
     // Fall back to the full pass until depth and colour both match.
     const auto path = render::terrain_path(rt_.terrain_raymarch_enabled, on, rt_.terrain_raymarch_scale);
-    if ((path == render::TerrainPath::Low) != tr_->lowres_targets ||
+    // The full-size targets are intentional while the two-output shader
+    // compiles. Its completion queues one resize if this mode is still active.
+    const bool need_low = path == render::TerrainPath::Low && !terrain_lite_lr_build_.valid();
+    if (need_low != tr_->lowres_targets ||
         (path == render::TerrainPath::PatchGrid) != (tr_->grid_extent.width != 0))
         tr_lowres_recreate_pending_ = true;
     if (!on) return;
@@ -629,10 +632,9 @@ void VulkanEngine::terrain_patches_early(VkCommandBuffer cmd) {
     static const bool off = std::getenv("VIBE_NO_TERRAIN_OCCL") != nullptr || std::getenv("VIBE_NO_HIZ") != nullptr ||
                             std::getenv("VIBE_HIZ_OLD") != nullptr;
     if (off || !terrain_patches_active() || !tr_->lr_depth_view) return;
-    // (not while the full ground or the water-on-the-land shader is still compiling - the first
-    //  minute after a start: the stand-in path the frame takes then drew the river flat, unlit,
-    //  with the patches drawn here; 2026-11-30, "the water shader is not working for the river")
-    if (terrain_raymarch_pipeline_ == VK_NULL_HANDLE || terrain_water_pipeline_ == VK_NULL_HANDLE) return;
+    // Use the same readiness as the procedural terrain draw. The separate
+    // mesh water plane may never be requested on this rendering path.
+    if (!terrain_detail_ready()) return;
     wm_cache_bake(cmd);
     render_terrain_patch_depth(cmd);
     tp_->drawn_early = true;

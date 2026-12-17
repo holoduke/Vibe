@@ -139,14 +139,13 @@ int compile_jobs();
 // until startup_builds_finish() - called once, at the end of VulkanEngine::init(), before anything
 // draws - which waits for all of them (the loading screen keeps moving) and fills every *out.
 // They go through the queue above, ahead of every background build (the playable picture first), as
-// many at once as the queue allows. RULES: main thread only; `out` must stay where it is until the
-// finish; nothing between the two may read *out; the shader modules must live until the finish (the
-// engine's are members, freed at shutdown). After the finish it is the plain synchronous build.
-// VIBE_STARTUP_BUILDS_OLD=1: as before, each built where it is asked for.
-// THE EARLY PASS (2026-12-04): VulkanEngine::init() calls init_descriptors and
-// init_terrain_raymarch_pipeline once BEFORE the world is built, with this set: the first makes only the
-// scene set's layout, the second the pipeline layout and the first-start landscape builds (36 s of compile
-// on a first-ever start, which then runs under the world's 20 s instead of after it).
+// many at once as the queue allows. Longer waiting startup builds go first,
+// using recorded durations or shader size on the first launch. On the main
+// thread, retain the output and modules until finish, then use the handles.
+// VIBE_STARTUP_BUILDS_OLD=1 builds synchronously at each call site.
+// In the early pass init_descriptors creates the scene layout, init_pipeline
+// creates the shared pipeline layout, and the terrain queues its first-frame
+// shaders. Textures and frame resources are attached after world generation.
 void set_early_pass(bool on);
 bool early_pass();
 void build_graphics_pipeline_startup(VkDevice device, const GraphicsPipelineConfig& cfg, VkPipeline* out);
@@ -158,8 +157,8 @@ void cancel_queued_builds();
 // pipeline cache that are destroyed after - freeing a module under a running compile was the
 // device-lost on closing during a first-start compile).
 void wait_running_builds();
-// While held, no queued build starts (so builds asked for together start by priority, not by
-// who asked first).
+// Group background requests before dispatching by priority. Required
+// first-frame builds can still use available slots while this is held.
 void hold_queued_builds(bool hold);
 
 // What the background builds are doing, for the on-screen notice (loader_screen.cpp

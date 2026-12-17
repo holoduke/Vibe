@@ -17,6 +17,7 @@
 
 #include "engine/frustum.h"
 #include "engine/loader.h"
+#include "engine/cache_dir.h"
 #include "engine/load_progress.h"
 #include "engine/gltf_loader.h"
 #include "engine/log.h"
@@ -130,7 +131,7 @@ const char* const kTips[] = {
 constexpr int kTipCount = int(sizeof(kTips) / sizeof(kTips[0]));
 constexpr double kTipPeriod = 5.0;
 constexpr float kFadeSeconds = 0.9f;
-constexpr const char* kTimesPath = "vibe_load_times.txt";
+const std::string kTimesPath = cache_sibling("vibe_load_times.txt");
 
 struct LoaderState {
     load_progress::Tracker tr{ kStages, loader::kStageCount };
@@ -306,8 +307,9 @@ struct LoaderAccess {
 
 namespace loader {
 void pump() {
-    if (!g_ld.begun || g_ld.finished || g_ld.in_frame) return;
+    // Compiler workers must not read the render thread's mutable UI state.
     if (std::this_thread::get_id() != g_ld.main_thread) return;
+    if (!g_ld.begun || g_ld.finished || g_ld.in_frame) return;
     LoaderAccess::pump();
 }
 void stage(Stage s) {
@@ -357,11 +359,12 @@ void VulkanEngine::loader_begin_() {
     // then throws away as stale - made for other shaders - is not seen as a first start here.)
     {
         std::error_code ec;
-        const uintmax_t sz = std::filesystem::file_size("vibe_pipeline.cache", ec);
-        g_ld.first_start = ec || sz < (1u << 20) || std::getenv("VIBE_NO_PIPELINE_CACHE") || std::getenv("VIBE_LOADER_FIRST");
+        const uintmax_t sz = std::filesystem::file_size(cache_sibling("vibe_pipeline.cache"), ec);
+        g_ld.first_start = ec || sz < (1u << 20) || std::getenv("VIBE_NO_PIPELINE_CACHE") ||
+                           std::getenv("VIBE_TEST_COLD_COMPILE") || std::getenv("VIBE_LOADER_FIRST");
     }
     // This machine's own times, from its last start with a filled cache.
-    const load_progress::Times last = load_progress::parse_times(read_text(kTimesPath), kStages, loader::kStageCount);
+    const load_progress::Times last = load_progress::parse_times(read_text(kTimesPath.c_str()), kStages, loader::kStageCount);
     g_ld.shaders_last = last.pipelines;
     std::vector<float> secs;
     if (last.complete()) secs = last.seconds;

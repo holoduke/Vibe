@@ -338,20 +338,10 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                tris_lod[2] / veg_arch_.size(), tris_lod[3] / veg_arch_.size());
 }
 
-void VulkanEngine::init_vegetation_pipelines() {
-    if (!veg_set_layout_) return;
+void VulkanEngine::prepare_vegetation_draw_pipelines() {
+    if (!veg_set_layout_ || veg_layout_) return;
     const std::string sd = VIBE_SHADER_DIR;
     veg_vert_module_ = vkpipe::load_shader_module(device_, sd + "/veg.vert.spv");
-    VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
-    VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-    props.pNext = &sub;
-    vkGetPhysicalDeviceProperties2(physical_device_, &props);
-    constexpr VkSubgroupFeatureFlags ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT;
-    const bool vote = (sub.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (sub.supportedOperations & ops) == ops &&
-                      !std::getenv("VIBE_VEG_NO_VOTE");  // Use one atomic per visible instance.
-    if (vote) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_vote.comp.spv");
-    if (!veg_cull_module_) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_cull.comp.spv");
-
     VkPushConstantRange pc{};
     pc.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
                     VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
@@ -364,8 +354,85 @@ void VulkanEngine::init_vegetation_pipelines() {
     plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pc;
     vk_check(vkCreatePipelineLayout(device_, &plci, nullptr, &veg_layout_), "veg layout");
 
+    vkpipe::GraphicsPipelineConfig cfg{};
+    cfg.vert = veg_vert_module_;
+    cfg.frag = frag_module_;
+    cfg.layout = veg_layout_;
+    cfg.color_formats = { scene_color_format_, motion_vec_format_, gbuffer0_format_, gbuffer1_format_ };
+    cfg.depth_format = depth_format_;
+    VkVertexInputBindingDescription vb{ 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX };
+    cfg.vbindings = { vb };
+    VkVertexInputAttributeDescription a0{ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, position)) };
+    VkVertexInputAttributeDescription a1{ 1, 0, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, normal)) };
+    VkVertexInputAttributeDescription a2{ 2, 0, VK_FORMAT_R32G32_SFLOAT, uint32_t(offsetof(Vertex, uv)) };
+    cfg.vattrs = { a0, a1, a2 };
+    cfg.cull = VK_CULL_MODE_NONE;       // leaf cards are seen from both sides
+    if (startup_shaders_.forward)
+        vkpipe::build_graphics_pipeline_startup(device_, cfg, &veg_color_pipeline_);
+    if (frag_gbuf_module_) {
+        auto g = cfg; g.frag = frag_gbuf_module_;
+        // The depth pre-pass has already laid down exactly these surfaces (same
+        // vertex shader, `invariant gl_Position`): draw only the pixels that
+        // ARE them. Before, every cut-out leaf pixel and every pixel of a
+        // fading LOD ran the whole material shader up to its discard.
+        if (!std::getenv("VIBE_VEG_NO_EQ")) { g.depth_compare = VK_COMPARE_OP_EQUAL; g.depth_write = false; }
+        vkpipe::build_graphics_pipeline_startup(device_, g, &veg_gbuf_pipeline_);
+    }
+    auto d = cfg;
+    veg_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_depth.frag.spv");
+    d.frag = veg_depth_frag_module_;
+    d.color_formats.clear();
+    d.color_attachment_count = 0;
+    d.depth_compare = VK_COMPARE_OP_LESS;
+    vkpipe::build_graphics_pipeline_startup(device_, d, &veg_depth_pipeline_);
+    // Use fixed-function depth in BOTH passes so EQUAL is bit-exact even with reversed Z.
+    if (frag_gbuf_module_ && !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY")) {
+        veg_mesh_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_depth.frag.spv");
+        veg_mesh_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_gbuf.frag.spv");
+        if (veg_mesh_depth_module_ && veg_mesh_gbuf_module_) {
+            auto pre = d;
+            pre.frag = veg_mesh_depth_module_;
+            auto color = cfg;
+            color.frag = veg_mesh_gbuf_module_;
+            color.depth_compare = VK_COMPARE_OP_EQUAL;
+            color.depth_write = false;
+            vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_mesh_depth_pipeline_);
+            vkpipe::build_graphics_pipeline_startup(device_, color, &veg_mesh_gbuf_pipeline_);
+            veg_card_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_card_gbuf.frag.spv");
+            if (veg_card_gbuf_module_) {
+                color.frag = veg_card_gbuf_module_;
+                vkpipe::build_graphics_pipeline_startup(device_, color, &veg_card_gbuf_pipeline_);
+            }
+        }
+    }
+    // The far cards write the baked tree's own depth: their own pre-pass shader.
+    veg_imp_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_imp_depth.frag.spv");
+    if (veg_imp_depth_frag_module_) {
+        d.frag = veg_imp_depth_frag_module_;
+        vkpipe::build_graphics_pipeline_startup(device_, d, &veg_imp_depth_pipeline_);
+    }
+}
+
+void VulkanEngine::init_vegetation_pipelines() {
+    if (!veg_set_layout_) return;
+    prepare_vegetation_draw_pipelines();
+    const std::string sd = VIBE_SHADER_DIR;
+    VkPhysicalDeviceSubgroupProperties sub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+    props.pNext = &sub;
+    vkGetPhysicalDeviceProperties2(physical_device_, &props);
+    constexpr VkSubgroupFeatureFlags ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_BALLOT_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT;
+    const bool vote = (sub.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) && (sub.supportedOperations & ops) == ops &&
+                      !std::getenv("VIBE_VEG_NO_VOTE");  // Use one atomic per visible instance.
+    if (vote) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_vote.comp.spv");
+    if (!veg_cull_module_) veg_cull_module_ = vkpipe::load_shader_module(device_, sd + "/veg_cull.comp.spv");
+
+    VkDescriptorSetLayout sets[2] = { scene_desc_set_layout_, veg_set_layout_ };
+    VkPipelineLayoutCreateInfo cplci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    cplci.setLayoutCount = 2;
+    cplci.pSetLayouts = sets;
+    cplci.pushConstantRangeCount = 1;
     VkPushConstantRange cpc{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 240 };
-    VkPipelineLayoutCreateInfo cplci = plci;
     cplci.pPushConstantRanges = &cpc;
     vk_check(vkCreatePipelineLayout(device_, &cplci, nullptr, &veg_cull_layout_), "veg cull layout");
     VkComputePipelineCreateInfo cci{};
@@ -406,60 +473,7 @@ void VulkanEngine::init_vegetation_pipelines() {
             }
         }
     }
-    vkpipe::GraphicsPipelineConfig cfg{};
-    cfg.vert = veg_vert_module_;
-    cfg.frag = frag_module_;
-    cfg.layout = veg_layout_;
-    cfg.color_formats = { scene_color_format_, motion_vec_format_, gbuffer0_format_, gbuffer1_format_ };
-    cfg.depth_format = depth_format_;
-    VkVertexInputBindingDescription vb{ 0, sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX };
-    cfg.vbindings = { vb };
-    VkVertexInputAttributeDescription a0{ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, position)) };
-    VkVertexInputAttributeDescription a1{ 1, 0, VK_FORMAT_R32G32B32_SFLOAT, uint32_t(offsetof(Vertex, normal)) };
-    VkVertexInputAttributeDescription a2{ 2, 0, VK_FORMAT_R32G32_SFLOAT, uint32_t(offsetof(Vertex, uv)) };
-    cfg.vattrs = { a0, a1, a2 };
-    cfg.cull = VK_CULL_MODE_NONE;       // leaf cards are seen from both sides
-    vkpipe::build_graphics_pipeline_startup(device_, cfg, &veg_color_pipeline_);       // (set at the end of init: vk_pipelines.h "the start's own builds")
-    if (frag_gbuf_module_) {
-        auto g = cfg; g.frag = frag_gbuf_module_;
-        // The depth pre-pass has already laid down exactly these surfaces (same
-        // vertex shader, `invariant gl_Position`): draw only the pixels that
-        // ARE them. Before, every cut-out leaf pixel and every pixel of a
-        // fading LOD ran the whole material shader up to its discard.
-        if (!std::getenv("VIBE_VEG_NO_EQ")) { g.depth_compare = VK_COMPARE_OP_EQUAL; g.depth_write = false; }
-        vkpipe::build_graphics_pipeline_startup(device_, g, &veg_gbuf_pipeline_);
-    }
-    auto d = cfg;
-    veg_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_depth.frag.spv");
-    d.frag = veg_depth_frag_module_;
-    d.color_formats.clear();
-    d.color_attachment_count = 0;
-    d.depth_compare = VK_COMPARE_OP_LESS;
-    vkpipe::build_graphics_pipeline_startup(device_, d, &veg_depth_pipeline_);
-    // Use fixed-function depth in BOTH passes so EQUAL is bit-exact even with reversed Z.
-    if (frag_gbuf_module_ && !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY")) {
-        veg_mesh_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_depth.frag.spv");
-        veg_mesh_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_mesh_gbuf.frag.spv");
-        if (veg_mesh_depth_module_ && veg_mesh_gbuf_module_) {
-            auto pre = d;
-            pre.frag = veg_mesh_depth_module_;
-            auto color = cfg;
-            color.frag = veg_mesh_gbuf_module_;
-            color.depth_compare = VK_COMPARE_OP_EQUAL;
-            color.depth_write = false;
-            vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_mesh_depth_pipeline_);
-            vkpipe::build_graphics_pipeline_startup(device_, color, &veg_mesh_gbuf_pipeline_);
-            veg_card_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_card_gbuf.frag.spv");
-            if (veg_card_gbuf_module_) {
-                color.frag = veg_card_gbuf_module_;
-                vkpipe::build_graphics_pipeline_startup(device_, color, &veg_card_gbuf_pipeline_);
-            }
-        }
-    }
-    // The far cards write the baked tree's own depth: their own pre-pass shader.
-    veg_imp_depth_frag_module_ = vkpipe::load_shader_module(device_, sd + "/veg_imp_depth.frag.spv");
-    if (veg_imp_depth_frag_module_) { d.frag = veg_imp_depth_frag_module_; veg_imp_depth_pipeline_ = vkpipe::build_graphics_pipeline(device_, d); }
-    log::info("[veg] cull + draw pipelines built");
+    log::info("[veg] culling ready, draw pipelines queued");
 }
 
 // Per-frame buffers are reused only after the slot fence. The optional
@@ -674,11 +688,12 @@ float VulkanEngine::veg_lod_res_scale() const {
 }
 
 void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
-    if (!veg_color_pipeline_ || veg_count_ == 0) return;
+    if (veg_count_ == 0) return;
     const FrameView& fv = current_frame_view_;
     VkPipeline p = depth_only ? veg_depth_pipeline_
                  : (deferred_owns_lighting() && veg_gbuf_pipeline_) ? veg_gbuf_pipeline_
                  : veg_color_pipeline_;
+    if (!p) return;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     VkDescriptorSet sets[2] = { scene_desc_set_, veg_set_ };
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, veg_layout_, 0, 2, sets, 0, nullptr);

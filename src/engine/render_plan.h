@@ -23,6 +23,20 @@ constexpr uint64_t reservoir_bytes(uint32_t w, uint32_t h, bool enabled) {
 }
 
 enum class TerrainPath { Full, Low, Patch, PatchGrid };
+
+// Lighting is a launch option. Mesh, character and vegetation draws use
+// exactly one colour pipeline family for the lifetime of this renderer.
+struct StartupShaders {
+    bool forward, gbuffer, eager;
+    constexpr bool low_lite(TerrainPath path) const { return eager || path == TerrainPath::Low; }
+    constexpr bool wire(bool procedural, bool wireframe) const {
+        return eager || (!procedural && wireframe);
+    }
+};
+constexpr StartupShaders startup_shaders(bool deferred, bool eager) {
+    return {!deferred || eager, deferred || eager, eager};
+}
+
 constexpr TerrainPath terrain_path(bool terrain, bool patches, float scale) {
     if (!terrain) return TerrainPath::Full;
     if (patches) return scale < 0.999f ? TerrainPath::PatchGrid : TerrainPath::Patch;

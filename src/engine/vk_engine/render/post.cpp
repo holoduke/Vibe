@@ -25,8 +25,7 @@
 
 namespace vibe {
 
-void VulkanEngine::prepare_compose_pipelines() {
-    if (compose_->pipeline_layout) return;
+void VulkanEngine::prepare_compose_layout() {
     if (!taa_->vert_module)
         taa_->vert_module = vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/taa.vert.spv");
     {
@@ -70,6 +69,11 @@ void VulkanEngine::prepare_compose_pipelines() {
         std::string sd2 = VIBE_SHADER_DIR;
         compose_->frag_module = vkpipe::load_shader_module(device_, sd2 + "/compose.frag.spv");
     }
+}
+
+void VulkanEngine::prepare_compose_pipelines(VkPipeline* revised_display) {
+    if (compose_->pipeline_layout && !revised_display) return;
+    if (!compose_->pipeline_layout) prepare_compose_layout();
     vkpipe::GraphicsPipelineConfig ccfg{};
     ccfg.vert = taa_->vert_module;       // reuse the fullscreen-triangle VS
     ccfg.frag = compose_->frag_module;
@@ -79,7 +83,8 @@ void VulkanEngine::prepare_compose_pipelines() {
     ccfg.cull = VK_CULL_MODE_NONE;
     ccfg.depth_test = false;
     ccfg.depth_write = false;
-    vkpipe::build_graphics_pipeline_startup(device_, ccfg, &compose_->pipeline);     // (set at the end of init: vk_pipelines.h "the start's own builds")
+    vkpipe::build_graphics_pipeline_startup(device_, ccfg, revised_display ? revised_display : &compose_->pipeline);
+    if (revised_display) return;
     // Sky fill (compose.frag -DSKY_FILL): same layout / set / push
     // constants, renders into the render-res scene colour before DLSS.
     {

@@ -149,8 +149,8 @@ public:
     VulkanEngine(const VulkanEngine&) = delete;
     VulkanEngine& operator=(const VulkanEngine&) = delete;
 
-    void init();
-    void run(const RunOptions& opts = {});
+    void init(const RunOptions& opts = {});
+    void run();
     void shutdown();
 
 private:
@@ -325,7 +325,8 @@ private:
     void init_bloom();
     void destroy_bloom();
     void recreate_bloom_targets();
-    void prepare_compose_pipelines();
+    void prepare_compose_layout();
+    void prepare_compose_pipelines(VkPipeline* revised_display = nullptr);
     void collect_compose_effects();
     void init_compose();
     void destroy_compose();
@@ -622,6 +623,7 @@ private:
     // has compiled the full one.
     VkShaderModule  terrain_raymarch_lite_module_ = VK_NULL_HANDLE;
     VkPipeline      terrain_raymarch_lite_pipeline_ = VK_NULL_HANDLE, terrain_raymarch_lite_lr_pipeline_ = VK_NULL_HANDLE;
+    std::future<VkPipeline> terrain_wire_build_, terrain_lite_lr_build_;
     std::future<VkPipeline> terrain_water_build_;      // the water-plane shader (mesh terrain only): never waited for
     bool terrain_shaders_compiling() const { return terrain_rm_build_[0].valid(); }
     // Low-res variant: colour + motion only (the low-res pass has 2
@@ -640,7 +642,6 @@ private:
     void finish_terrain_raymarch_pipeline(int mode = 2);
     void destroy_terrain_raymarch_pipeline();
     void terrain_rm_request_variant(int i);              // (1 summer, 2 low-resolution: compiled when first wanted)
-    void terrain_water_plane_request();                  // (the mesh terrain's water plane: compiled when first wanted)
     // The terrain's hit pass and water pass (vk_engine/terrain_water_pass.cpp): the hit pass finds
     // each pixel's surface and leaves it at binding 64; the ground builds (VIBE_GROUND) shade the
     // ground's pixels from it, the water pass the water's. lr = the low-resolution terrain pass.
@@ -648,6 +649,7 @@ private:
     void destroy_terrain_water_pass();
     void water_history_fill(SceneUBO& data);
     void terrain_water_pass_prepare();                   // (per frame, before recording: the hit picture's size)
+    bool terrain_detail_ready();                       // full procedural ground, hit and water for this frame
     bool terrain_water_pass_ready(bool lr);              // (hit and water pass built: the ground builds may be drawn)
     void render_terrain_hit(VkCommandBuffer cmd, bool lr);   // (a pass of its own, before the terrain's draw)
     void draw_terrain_water_pass(VkCommandBuffer cmd, bool lr);   // (inside the terrain's pass, after the ground)
@@ -786,11 +788,6 @@ private:
     void render_terrain_raymarch_lr(VkCommandBuffer cmd);
     void render_terrain_raymarch_compose(VkCommandBuffer cmd, bool resolve = false);      // resolve: the temporal upscaler's pass (terrain_rm_resolve.frag)
     VkShaderModule depth_frag_module_ = VK_NULL_HANDLE;
-    // Minimal vertex shader bound to the depth-prepass pipeline.
-    // Replaces cube.vert in that pipeline so the prepass doesn't pay
-    // the cost of model + prev_mvp matrix multiplies and 9 unused
-    // varyings (cube_depth.frag is empty — no varyings consumed).
-    VkShaderModule depth_vert_module_ = VK_NULL_HANDLE;
 
     Mesh cube_mesh_{};
     Mesh cylinder_mesh_{};
@@ -3528,6 +3525,7 @@ private:
     void write_veg_hiz_binding();
     void build_veg_hiz(VkCommandBuffer cmd, bool previous);
     void init_vegetation_data(const Heightmap& hm);
+    void prepare_vegetation_draw_pipelines();
     void init_vegetation_pipelines();
     void build_veg_blas();
     void veg_cut_grass_rings();      // the home tile's lawn mask: a ring of bare soil round every tree's foot (vegetation.cpp, tree_roots.h)
@@ -4082,6 +4080,7 @@ private:
     // gap is per-pixel GI variance on shadow edges that ReSTIR + SVGF
     // temporal denoise handles in forward but not in this path.
     bool deferred_lighting_active_ = true;
+    render::StartupShaders startup_shaders_{};
     // Deferred lighting pipeline (Phase 3).
     VkPipeline       deferred_lighting_pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout deferred_lighting_pipeline_layout_ = VK_NULL_HANDLE;

@@ -61,6 +61,8 @@ void VulkanEngine::preload_boot_settings() {
         else if (key == "fsr_backend") read(rt_.fsr_backend);
         else if (key == "fsr2_enabled") read(rt_.fsr2_enabled);
         else if (key == "fsr_min_render_scale") { read(rt_.fsr_min_render_scale); rt_.fsr_min_render_scale = glm::clamp(rt_.fsr_min_render_scale,.5f,1.f); }
+        else if (key == "terrain_patches") read(rt_.terrain_patches);
+        else if (key == "terrain_raymarch_scale") read(rt_.terrain_raymarch_scale);
         else if (key == "terrain_raymarch_enabled") {
             rt_.terrain_raymarch_enabled = (std::atoi(val.c_str()) != 0);
             log::infof("preload: terrain_raymarch_enabled = %d",

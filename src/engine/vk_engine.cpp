@@ -182,7 +182,12 @@ bool VulkanEngine::needs_heightmap_shadow() const {
     }
 VulkanEngine::~VulkanEngine() { shutdown(); free_private_state(); delete &anim_set_; }
 
-void VulkanEngine::init() {
+void VulkanEngine::init(const RunOptions& opts) {
+    // Know the active lighting path before any graphics builds enter the queue.
+    opts_ = opts;
+    deferred_lighting_active_ = opts_.deferred != 0;
+    startup_shaders_ = render::startup_shaders(deferred_lighting_active_,
+        std::getenv("VIBE_STARTUP_ALL_PIPELINES") != nullptr);  // Compare both lighting families, wireframe and both terrain attachment variants.
     // VIBE_LOG_INIT=1: how long each start-up step took ("[init-step] ...", those over 15 ms).
     auto tm = [t_prev = std::chrono::steady_clock::now()](const char* step) mutable {
         static const bool li = std::getenv("VIBE_LOG_INIT") != nullptr;
@@ -194,6 +199,8 @@ void VulkanEngine::init() {
         loader::pump();          // (the loading screen keeps moving between the steps)
     };
     log::info("VulkanEngine::init()");
+    log::infof("[pipeline] startup lighting %s, variants %s", deferred_lighting_active_ ? "deferred" : "forward",
+               startup_shaders_.eager ? "all" : "selected");
     const bool player_boot = Window::player_launch || std::getenv("VIBE_TEST_FIRST_RUN");
     first_run::fresh = !showcase::active && player_boot && first_run::missing(kSettingsPath);
     first_run::story_pending = first_run::fresh && !std::getenv("VIBE_STORY");
@@ -319,10 +326,9 @@ void VulkanEngine::init() {
     // user used to stare at a blank window for.
     loader_frame_();
     init_readback_buffer(); tm("init_readback_buffer");
-    // The first-start landscape shader is one compile of half a minute: asked for NOW, so that it runs while
-    // the world is built (vk_pipelines.h "the early pass"). With a filled cache it is nothing.
-    // VIBE_NO_EARLY_SHADERS=1: as before.
-    if (!std::getenv("VIBE_NO_EARLY_SHADERS")) {
+    // Queue heavy first-frame builds while world generation and uploads run.
+    // The swapchain already reflects the preloaded HDR setting.
+    if (!std::getenv("VIBE_NO_EARLY_SHADERS")) {  // Set to defer shader preparation until the world assets are ready.
         vkpipe::set_early_pass(true);
         init_descriptors();
         vkpipe::set_early_pass(false);
@@ -330,6 +336,7 @@ void VulkanEngine::init() {
         vkpipe::set_early_pass(true);
         init_terrain_raymarch_pipeline();
         vkpipe::set_early_pass(false);
+        prepare_compose_pipelines();
         prepare_deferred_lighting_pipelines();
         tm("early shaders");
     }
@@ -342,6 +349,9 @@ void VulkanEngine::init() {
     mem_mark("vulkan + cache");
     loader::stage(loader::kLandscape);      // (init_world moves on to kPlaces and kForests itself)
     init_world(); tm("init_world");
+    // The vegetation set layout now exists. Overlap the draw shaders
+    // with texture uploads, collision preparation and the RT build.
+    if (pipeline_layout_) prepare_vegetation_draw_pipelines();
     boot::mark("world");
     mem_mark("world");
     loader::stage(loader::kTextures);
@@ -367,10 +377,15 @@ void VulkanEngine::init() {
         log::infof("[demo] reel %d, %.0f seconds", int(showcase::active), double(showcase::runtime()));
     }
     apply_vendor_upscaler_defaults();
+    // Keep this target alive until startup_builds_finish. Only a format
+    // change needs another display pipeline. Sky and clouds use scene formats.
+    VkPipeline revised_display = VK_NULL_HANDLE;
     // Vendor defaults or migration can change the early choices.
     {
         const VkFormat fmt_before = swapchain_format_;
         apply_render_scale(initial_hdr != rt_.hdr_output);
+        if (compose_->pipeline_layout && swapchain_format_ != fmt_before)
+            prepare_compose_pipelines(&revised_display);
         // ImGui's pipeline was made for the swapchain's first format (the loading screen needs it
         // early): made again when the saved settings chose another (HDR on or off).
         if (imgui_initialized_ && swapchain_format_ != fmt_before) {
@@ -380,8 +395,6 @@ void VulkanEngine::init() {
             init_imgui();
         }
     }
-    // Compose targets the final swapchain format, including any HDR migration.
-    if (!std::getenv("VIBE_NO_EARLY_SHADERS")) prepare_compose_pipelines();
     // FSR2 mip-bias depends on the loaded fsr2_enabled flag + the actual
     // render_extent_, both of which are only known after the two calls
     // above. The recreated sampler is what write_scene_descriptors_once
@@ -516,10 +529,13 @@ void VulkanEngine::init() {
     mem_mark("veg + ui (init done)");
     // (The terrain shaders go on compiling in the background; the game starts on the lite build:
     // finish_terrain_raymarch_pipeline(0) in the frame takes them over when they are ready.)
-    // The pipelines the first picture needs were asked for along the way and built side by side on the
-    // workers (vk_pipelines.h "the start's own builds"): here they are waited for and taken.
+    // Publish the graphics handles required for the first frame.
     tm("remaining resources");
     { loader::note("Preparing shaders"); vkpipe::startup_builds_finish(); }
+    if (revised_display) {
+        vkDestroyPipeline(device_, compose_->pipeline, nullptr);
+        compose_->pipeline = revised_display;
+    }
     tm("shader join");
     pipeline_cache_checkpoint();
     boot::mark("start's shaders");
@@ -597,14 +613,12 @@ void VulkanEngine::dump_device_fault() {
     log::errorf("[devfault] --- end GPU DEVICE FAULT ---");
 }
 
-void VulkanEngine::run(const RunOptions& opts) {
+void VulkanEngine::run() {
     {   // a lost device anywhere (not only in the frame's try block below): dump the GPU's fault
         static VulkanEngine* self = nullptr;
         self = this;
         g_device_lost_hook = [] { if (self) { self->device_lost_ = true; self->dump_device_fault(); } };
     }
-    opts_ = opts;
-    if (opts_.deferred >= 0) deferred_lighting_active_ = (opts_.deferred != 0);
     log::infof("run(): max_frames=%d screenshot='%s' after=%d",
                opts_.max_frames, opts_.screenshot_path.c_str(),
                opts_.screenshot_after_frames);
@@ -693,6 +707,7 @@ void VulkanEngine::run(const RunOptions& opts) {
         else if (render_scale_pending_) apply_render_scale();
         render_scale_pending_ = false;
         if (tr_lowres_recreate_pending_) { tr_lowres_recreate_pending_ = false; recreate_terrain_raymarch_lowres(); }
+        if (!rt_.terrain_raymarch_enabled && !terrain_water_pipeline_) init_terrain_water_pipeline();
         in_frame_ = true;
 
         // Frame-rate cap (see frame_pacer.h). Skipped in headless mode

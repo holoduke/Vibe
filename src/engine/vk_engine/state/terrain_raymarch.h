@@ -6,10 +6,14 @@
 // whole engine. Created and freed in vk_engine/private_state.cpp.
 
 #include "engine/vk_engine.h"
+#include "engine/vk_pipelines.h"
 
 namespace vibe {
 
 struct VulkanEngine::TerrainRaymarchState {
+    // Built on demand with the same formats and modules as startup.
+    vkpipe::GraphicsPipelineConfig wire_cfg, lite_lr_cfg;
+    bool lite_lr_queued = false;
     // Low-res raymarch render target. When `terrain_raymarch_scale` < 1
     // the FBM ray-march renders into these (cheaper, since each pixel
     // does ~hundreds of FBM evaluations) and a separate compose pass
