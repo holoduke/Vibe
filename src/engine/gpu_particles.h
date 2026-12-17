@@ -9,6 +9,7 @@
 // VIBE_LOG_PARTICLES=1 (once a second: live, in view, emitted, pool empty, collisions, GPU time).
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace vibe::gpup {
@@ -78,7 +79,10 @@ uint32_t pack(std::vector<GpuRequest>& out, uint32_t max_particles, uint32_t max
 
 // A fire that burns on at a point (a wreck, a crater): flames, hot smoke, a few sparks; it dies down
 // over its last third. size 1 = a car-sized fire.
-void add_fire(glm::vec3 pos, float size, float life_s, float floor_y);
+// Terrain fires remember the original impact for blast smoke while their base follows the ground.
+enum class FireAnchor { Fixed, Terrain };
+void add_fire(glm::vec3 pos, float size, float life_s, float floor_y, FireAnchor anchor = FireAnchor::Fixed);
+void refresh_ground_fires(const std::function<float(float, float)>& height);
 // Gather first, claim only those that actually fit the current smoke
 // cascades. The particle pass keeps sparks for every claimed patch.
 struct FirePatch {

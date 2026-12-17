@@ -339,6 +339,27 @@ TEST_CASE("the outer smoke grid moves in steps of the ground lattice and always 
     CHECK(outer_weight(glm::vec3(1.0f - 0.5f * kOuterFadeSide / extent_outer().x, 0.2f, 0.5f)) == Catch::Approx(0.5f).margin(0.02));
 }
 
+TEST_CASE("a crater releases cached smoke heights only at the edited coordinates", "[smoke][crater]") {
+    using namespace vibe::smokevol;
+    for (float cell : {kFloorCell, kFloorCellField}) {
+        FloorMap m(cell);
+        m.put(-2, 1, 66.f);
+        m.put(-1, 1, 66.f);
+        m.put(0, 1, 66.f);
+        const auto centre = FloorMap::place(-2, 1, cell);
+        m.invalidate(centre + glm::vec2(cell * kFloorN, 0), 1.1f * cell);
+        float h = 0.f;
+        CHECK(m.get(-2, 1, h));
+        m.invalidate(centre, 1.1f * cell);
+        CHECK_FALSE(m.get(-2, 1, h));
+        CHECK_FALSE(m.get(-1, 1, h));
+        CHECK(m.get(0, 1, h));
+        m.fill(-4, 0, centre, 1, [](float, float) { return 61.6f; });
+        REQUIRE(m.get(-2, 1, h));
+        CHECK(h == 61.6f);
+    }
+}
+
 TEST_CASE("the ground under the smoke: asked for once a point, a few a frame, round the car first", "[smoke]") {
     using namespace vibe::smokevol;
     FloorMap m;

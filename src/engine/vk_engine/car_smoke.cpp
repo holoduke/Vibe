@@ -868,6 +868,11 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 const float wl = rt_.water_level;
                 static const bool no_walls = std::getenv("VIBE_SMOKE_NO_WALLS") != nullptr;      // VIBE_SMOKE_NO_WALLS=1: the smoke's ground is the land alone, nothing that stands on it
                 auto ground_at = [&](float x, float z) {
+                    // A crater cuts through road decks and paved pads. Their old tops would seal in the smoke.
+                    for (const glm::vec4& hole : craters_) {
+                        const float dx = x - hole.x, dz = z - hole.z;
+                        if (dx * dx + dz * dz < hole.w * hole.w) return sample_terrain_height(x, z);
+                    }
                     float y = people_ground(x, z);
                     if (home) {
                         if (float rd = 0.0f, rh = 0.0f, rs = 0.0f; highway::nearest(x, z, 8.0f, rd, rh, rs) && rd < 5.6f) y = std::max(y, rh - highway::cross_fall(rd));

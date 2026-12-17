@@ -15,7 +15,8 @@ bool g_ready = false;
 
 struct Fire {
     glm::vec3 pos;
-    float size, t, life, floor_y;
+    float size, t, life, floor_y, origin_y;
+    FireAnchor anchor;
     float acc_flame = 0.f, acc_smoke = 0.f, acc_spark = 0.f;
     float outside = 0.f;
     bool in_volume = false, was_fluid = false;
@@ -71,14 +72,24 @@ uint32_t pack(std::vector<GpuRequest>& out, uint32_t max_particles, uint32_t max
     return total;
 }
 
-void add_fire(glm::vec3 pos, float size, float life_s, float floor_y) {
+void add_fire(glm::vec3 pos, float size, float life_s, float floor_y, FireAnchor anchor) {
     if (!on()) return;
     if (g_fires.size() >= 24) g_fires.erase(g_fires.begin());       // (the oldest goes)
     static uint64_t next_id = 0;
     Fire f{};
     f.id = ++next_id;
     f.pos = pos; f.size = std::max(size, 0.1f); f.t = 0.0f; f.life = life_s; f.floor_y = floor_y;
+    f.anchor = anchor;
+    f.origin_y = anchor == FireAnchor::Terrain ? pos.y : floor_y;
+    if (anchor == FireAnchor::Terrain) f.pos.y = floor_y;
     g_fires.push_back(f);
+}
+
+void refresh_ground_fires(const std::function<float(float, float)>& height) {
+    for (Fire& f : g_fires) {
+        if (f.anchor == FireAnchor::Terrain)
+            f.pos.y = f.floor_y = height(f.pos.x, f.pos.z);
+    }
 }
 
 static float intensity(const Fire& f) {
@@ -113,7 +124,7 @@ bool claim_fire(const FirePatch& patch) {
 bool fluid_fire_at(glm::vec3 origin) {
     for (const Fire& f : g_fires) {
         if ((f.in_volume || f.was_fluid) && glm::length(glm::vec2(f.pos.x-origin.x,f.pos.z-origin.z)) < .5f &&
-            std::abs(f.floor_y-origin.y) < 3.f) return true;
+            std::abs(f.origin_y-origin.y) < 3.f) return true;
     }
     return false;
 }

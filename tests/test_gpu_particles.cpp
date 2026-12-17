@@ -102,6 +102,54 @@ TEST_CASE("gpu particles: the frame's limits cut the last burst and drop the res
     gpup::set_ready(false);
 }
 
+TEST_CASE("crash fires follow the excavated floor and keep the original blast identity", "[gpup][smoke][crater]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    const glm::vec3 impact(5.f, 31.f, 2.f);
+    gpup::add_fire(impact, 1.75f, 4.f, 28.f, gpup::FireAnchor::Terrain);
+    gpup::add_fire({20, 32, 2}, 1.f, 4.f, 31.f);
+    std::vector<gpup::FirePatch> fires;
+    gpup::fire_candidates(impact, 80.f, 0, fires);
+    REQUIRE(fires.size() == 2);
+    CHECK(fires[0].pos.y == 28.f);
+    CHECK(fires[0].floor_y == 28.f);
+    const auto id = fires[0].id;
+
+    // A streamed terrain update deepens the hole while the neighbouring wreck stays put.
+    gpup::refresh_ground_fires([](float x, float z) {
+        CHECK(x == 5.f);
+        CHECK(z == 2.f);
+        return 25.f;
+    });
+    gpup::fire_candidates(impact, 80.f, id, fires);
+    REQUIRE(fires.size() == 2);
+    CHECK(fires[0].id == id);
+    CHECK(fires[0].pos.y == 25.f);
+    CHECK(fires[0].floor_y == 25.f);
+    CHECK(fire_plume::fuel(fires[0]).patch.y < 26.f);
+    CHECK(fire_plume::soot(fires[0]).patch.y < 27.f);
+    CHECK(fires[1].pos.y == 32.f);
+    CHECK(fires[1].floor_y == 31.f);
+
+    gpup::tick_fires(.3f);
+    std::vector<gpup::GpuRequest> req;
+    gpup::pack(req, 256, 64, 1);
+    bool flame = false;
+    for (const auto& r : req) if (r.pos.x == impact.x) {
+        CHECK(r.life.z == 25.f);
+        if (r.meta.z == gpup::Flame) {
+            CHECK(r.pos.y < 26.f);
+            flame = true;
+        }
+    }
+    CHECK(flame);
+    CHECK(gpup::claim_fire(fires[0]));
+    CHECK(gpup::fluid_fire_at(impact));
+    gpup::tick_fires(5.f);
+    gpup::clear_queue();
+    gpup::set_ready(false);
+}
+
 TEST_CASE("a fire born after grid placement does not leak a long-lived sprite", "[gpup][smoke]") {
     gpup::set_ready(true);
     gpup::clear_queue();

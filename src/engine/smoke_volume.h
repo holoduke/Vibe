@@ -184,6 +184,15 @@ struct FloorMap {
     void clear() { for (bool& b : has) b = false; }
     static int slot(int ix, int iz) { return (((iz % kFloorN) + kFloorN) % kFloorN) * kFloorN + (((ix % kFloorN) + kFloorN) % kFloorN); }
     static glm::vec2 place(int ix, int iz, float c = kFloorCell) { return glm::vec2((float(ix) + 0.5f) * c, (float(iz) + 0.5f) * c); }
+    // Drop only samples in a changed patch. Wrapped slots may belong to a different part of the world.
+    void invalidate(glm::vec2 centre, float radius) {
+        const glm::ivec2 lo(glm::floor((centre - radius) / cell)), hi(glm::floor((centre + radius) / cell));
+        for (int iz = lo.y; iz <= hi.y; ++iz)
+            for (int ix = lo.x; ix <= hi.x; ++ix) {
+                const int s = slot(ix, iz);
+                if (has[s] && kx[s] == ix && kz[s] == iz) has[s] = false;
+            }
+    }
     bool get(int ix, int iz, float& out) const {
         const int s = slot(ix, iz);
         if (!has[s] || kx[s] != ix || kz[s] != iz) return false;

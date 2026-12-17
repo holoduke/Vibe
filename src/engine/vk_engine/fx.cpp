@@ -32,7 +32,9 @@
 #include "engine/vk_engine/state/glass.h"
 #include "engine/vk_engine/state/environment.h"
 #include "engine/vk_engine/state/spacejets.h"
+#include "engine/vk_engine/state/regions.h"
 #include "engine/gpu_particles.h"
+#include "engine/smoke_volume.h"
 #include "engine/blast_solids.h"   // a bomb against the streamed buildings' shells (2026-12-04)
 #include "engine/audio.h"
 #include "engine/world_sound.h"
@@ -245,8 +247,6 @@ void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
         const bool on_road = ground && !on_water && world_highway_distance(pos.x, pos.z) < 5.5f + 1.5f * size;
         const bool thrown = ground && !on_water && blast_dirt(glm::vec3(pos.x, gy, pos.z), size, on_road);
         if (!(ground && on_water) && !thrown) gpup::emit(d);
-        if (ground && !on_water && size >= 0.7f && glm::distance(pos, player_.eye_position()) < 1500.0f)
-            gpup::add_fire(glm::vec3(pos.x, gy, pos.z), 0.6f + 0.5f * size, 30.0f + 15.0f * size, gy);
     }
     if (on_water) {
         spawn_water_splash(pos, glm::clamp(9.0f * size, 2.0f, 16.0f));
@@ -260,9 +260,14 @@ void VulkanEngine::spawn_explosion(glm::vec3 pos, float size, bool ground) {
     rbreak_blast(pos, 9.0f * size);          // signs, posts, lamps near it go over (roadside_break.cpp)
     // Craters cost a ~12 ms hitch each (height textures, physics, GPU
     // drain): only where they can be seen - not for every far-off bomb.
-    if (ground && size >= 0.9f && glm::distance(pos, player_.eye_position()) < 380.0f) make_crater(pos, size);
-
     const float dist = glm::distance(pos, player_.eye_position());
+    if (ground && size >= 0.9f && dist < 380.0f) make_crater(pos, size);
+
+    // Debris leaves the impact surface. The persistent flame and its smoke start on the excavated floor.
+    if (gpup::on() && ground && !on_water && size >= 0.7f && dist < 1500.0f)
+        gpup::add_fire(pos, 0.6f + 0.5f * size, 30.0f + 15.0f * size,
+                       sample_terrain_height(pos.x, pos.z), gpup::FireAnchor::Terrain);
+
     // (the view shakes: engine/cam_shake.h - trauma by the blast's size and how far, thrown away from it; 2026-12-03:
     //  the old shake of its own - a jitter of 37 .. 89 Hz - is gone: one shake for everything, one slider)
     view_shake_add(cam_shake::trauma_of_blast(size, dist), player_.eye_position() - pos, "a blast");
@@ -418,6 +423,20 @@ void VulkanEngine::tick_fx(float dt) {
         return;
     }
     dt = std::min(dt, 0.05f);
+    // Outside the home grid, excavation arrives on a worker. Also follow overlapping blasts and repairs.
+    static uint32_t last_terrain = 0, last_region = 0;
+    const uint32_t region_rev = region_ground_rev();
+    if (last_terrain != terrain_rev_ || last_region != region_rev) {
+        last_terrain = terrain_rev_;
+        last_region = region_rev;
+        gpup::refresh_ground_fires([this](float x, float z) { return sample_terrain_height(x, z); });
+        // The coarser smoke grids cache ground samples even while a crater opens underneath.
+        auto& sv = smokevol::inputs();
+        for (const glm::vec4& hole : craters_) if (hole.w > 0.f) {
+            sv.floor.invalidate({hole.x, hole.z}, hole.w);
+            sv.floor_field.invalidate({hole.x, hole.z}, hole.w);
+        }
+    }
     { CPU_SCOPE("+flags"); tick_flags(dt); }
     { CPU_SCOPE("+glass"); glass_tick(dt); }          // broken panes and their pieces (glass.cpp)
     for (auto& e : explosions_) {
