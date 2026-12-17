@@ -2,12 +2,117 @@
 
 #include "engine/footprint_bounds.h"
 #include "engine/render_upload.h"
+#include "engine/shelter_refresh.h"
 #include "engine/veg_groups.h"
 
 #include <algorithm>
 #include <vector>
 
 using namespace vibe;
+
+// Exercise the actual temporal shader helpers with both depth conventions.
+namespace temporal {
+using glm::abs;
+using glm::length;
+using glm::max;
+using glm::smoothstep;
+using glm::vec3;
+namespace reversed {
+constexpr float DZ_CLEAR = 0.f;
+#include "../shaders/temporal_history.glsl"
+}
+namespace standard {
+constexpr float DZ_CLEAR = 1.f;
+#include "../shaders/temporal_history.glsl"
+}
+}
+
+TEST_CASE("Temporal history distinguishes silhouettes from distant coplanar surfaces", "[renderer][taa]") {
+    using namespace temporal;
+    for (int i = 0; i <= 256; ++i) {
+        float z = i / 256.f;
+        CHECK(reversed::history_depth_gap(z, z) == 0.f);
+        CHECK(reversed::history_depth_gap(z, .25f) == standard::history_depth_gap(1.f-z, .75f));
+    }
+    // The difference between these representable depths vanishes in 1 - z.
+    CHECK(reversed::history_depth_gap(.00003f, .000030001f) > 0.f);
+    CHECK(reversed::history_depth_gap(.5f, .01f) > .92f);
+    CHECK(reversed::history_depth_gap(.01f, .012f) < .55f);
+    const glm::vec3 lo(0.f), hi(1.f);
+    CHECK(reversed::history_confidence(hi, hi, hi, hi) == 1.f);
+    CHECK(reversed::history_confidence(hi, lo, lo, lo) < .16f);
+    CHECK(reversed::history_confidence(hi, lo, lo, hi * 8.f) == 1.f);
+}
+
+TEST_CASE("Shelter scrolling reuses the same physical cell and never leaves old stripes", "[renderer][terrain]") {
+    using namespace vibe::shelter;
+    struct Cell { glm::ivec2 world{0}; int frame = -100; };
+    std::vector<Cell> image(side * side);
+    glm::vec2 last(0);
+    int next = 0, frame = 0;
+    auto visit = [&](glm::ivec2 metres, bool reuse = true) {
+        glm::vec2 corner(metres);
+        const auto update = plan(corner, last, reuse, next);
+        const auto offset = glm::ivec2(corner / texel);
+        int rays = 0;
+        // Simulate the dispatched rows, then verify every texel against
+        // its absolute world coordinate, including negative corners.
+        for (int row = 0; row < update.rows; ++row) {
+            int y = row + (update.rows == side ? 0 : update.first);
+            for (int x = 0; x < side; ++x) {
+                glm::ivec2 p = (glm::ivec2(x, y) - update.origin) & (side - 1);
+                const auto old = p + update.shift;
+                bool scheduled = y >= update.first && y < update.first + band;
+                if (!scheduled && unsigned(old.x) < side && unsigned(old.y) < side) continue;
+                image[y * side + x] = {offset + p, frame};
+                ++rays;
+            }
+        }
+        int stale = 0;
+        for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+            glm::ivec2 world = offset + glm::ivec2(x,y);
+            auto wrap = [](int v) { return (v % side + side) % side; };
+            const auto& cell = image[wrap(world.y) * side + wrap(world.x)];
+            if (world != cell.world || frame - cell.frame > 3) ++stale;
+        }
+        REQUIRE(stale == 0);
+        last = corner;
+        next = update.next;
+        ++frame;
+        return rays;
+    };
+    REQUIRE(visit({-64,-64}, false) == side * side);
+    REQUIRE(visit({-64,-64}) == side * band);
+    REQUIRE(visit({-48,-64}) == side * band + 32 * (side - band));
+    for (int i = 0; i < 16; ++i) {
+        visit({-48 + i*16, -64 + i*16});
+        visit({-64 + i*16, -64 + i*16});
+    }
+    REQUIRE(visit({-800, 880}) == side * side);
+    REQUIRE(visit({-800, 880}, false) == side * side);
+}
+
+TEST_CASE("Async group reuse requires an unchanged view and clean slot", "[renderer][streaming]") {
+    veggroups::AsyncView saved;
+    saved.groups = 2;
+    auto next = saved;
+    render::InstanceChanges changes;
+    auto reusable = [&] { return changes.empty() && next == saved; };
+    REQUIRE(reusable());
+    next.planes[4].w = 0.0001f;
+    REQUIRE_FALSE(reusable());
+    next = saved;
+    next.eye_range.w = 1.0f;
+    REQUIRE_FALSE(reusable());
+    next = saved;
+    ++next.groups;
+    REQUIRE_FALSE(reusable());
+    next = saved;
+    changes.mark(1);
+    REQUIRE_FALSE(reusable());
+    changes.drain(2, [](uint32_t, uint32_t) {});
+    REQUIRE(reusable());
+}
 
 TEST_CASE("Sparse changes upload only the last value of a streamed tree slot", "[renderer][streaming]") {
     render::InstanceChanges changes;

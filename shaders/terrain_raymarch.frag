@@ -444,41 +444,9 @@ const int kRmMatGravel  = 33;     // its verge (Gravel040)
 layout(set = 0, binding = 3) uniform sampler2D u_albedo[kRmTextureCount];
 layout(set = 0, binding = 4) uniform sampler2D u_normal[kRmTextureCount];
 #define LEAF_ATLAS u_albedo[15]
-// Leaf-card cut-out for shadow rays. The vegetation BLAS keeps its leaf
-// cards in a non-opaque geometry (two triangles per card, corners in a
-// fixed order), so the card uv follows from the triangle's parity and the
-// barycentrics; the instance's SBT offset carries the atlas cell + 1.
-bool leaf_card_hit(rayQueryEXT rq) {
-    uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
-    if (cell1 == 0u) return true;
-    if (cell1 >= 100u) return false;
-    vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
-    vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
-                                                                              : vec2(b.x, b.x + b.y);
-    float cell = float(cell1 - 1u);
-    vec2 auv = vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, 0.006, 0.994) * 0.5) * 0.5,
-                    (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, 0.006, 0.994)) * 0.5);
-    return textureLod(LEAF_ATLAS, auv, 1.5).a > 0.33;
-}
-bool leaf_tint_candidate(rayQueryEXT rq) {      // true: confirm (the ray is blocked)
-    uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
-    if (cell1 == 0u || cell1 >= 100u) return leaf_card_hit(rq);
-    vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
-    vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
-                                                                              : vec2(b.x, b.x + b.y);
-    float cell = float(cell1 - 1u);
-    vec2 auv = vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, 0.006, 0.994) * 0.5) * 0.5,
-                    (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, 0.006, 0.994)) * 0.5);
-    vec4 s = textureLod(LEAF_ATLAS, auv, 1.5);
-    if (s.a <= 0.33) return false;
-    float m = max(max(s.r, s.g), s.b);
-    if (m < 1e-3) return true;
-    g_rq_T *= s.rgb * (0.25 / m);
-    // (0.07: blocked at the SECOND leaf - at most 6 % of the light, 5 % of its luminance, passes two leaves; it was 0.03,
-    //  the third leaf, and the ray went on through the crown for it: ground pass -0.2 ms in the densest wood,
-    //  the picture's mean the same to 0.1 of 255. 2026-12-06 forest2. Same rule in terrain_raymarch.frag / dl_rays.glsl.)
-    return max(max(g_rq_T.r, g_rq_T.g), g_rq_T.b) < 0.07;
-}
+#define VIBE_LEAF_TINT
+#include "leaf_rt.glsl"
+#undef VIBE_LEAF_TINT
 // The hue of the sun the leaves let by, at this pixel (rm_rt_sun_shadow; luminance 1, white
 // where no leaf was crossed).
 vec3 g_rm_sun_tint = vec3(1.0);

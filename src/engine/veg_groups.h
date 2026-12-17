@@ -1,6 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -22,6 +23,15 @@ struct Box {
     }
 };
 static_assert(sizeof(Box) == 32);
+
+// An async dispatch reads only this view and the bounds of its slot.
+// The synchronous path also reads the changing terrain depth pyramid.
+struct AsyncView {
+    std::array<glm::vec4, 6> planes{};
+    glm::vec4 eye_range{};
+    uint32_t groups = 0;
+    bool operator==(const AsyncView&) const = default;
+};
 
 struct Cache {
     std::vector<Box> boxes;

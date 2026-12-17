@@ -140,7 +140,10 @@ void VulkanEngine::flush_frame_uploads(VkCommandBuffer cmd) {
     post.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     post.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
     post.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    post.dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT;
+    // The culler increments counts. The indirect reader also consumes
+    // unchanged fields and the zero counts of buckets with no survivors.
+    post.dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT |
+                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
     di.pMemoryBarriers = &post;
     vkCmdPipelineBarrier2(cmd, &di);
     r.copies.clear();

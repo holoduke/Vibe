@@ -183,6 +183,7 @@ void main() {
     // camera. inPosition = (u * half_width, v * height, kind).
     vec2 imp_uv = vec2(0.0);
     vec3 imp_info = vec3(0.0);
+    float relief = 0.0;
     if (mat0 == 5) {
         // inPosition = (u, v, the baked sphere's radius), inNormal = (its middle's height, kind, 0).
         // A square facing the camera, on the near side of that sphere (the depth the pixel
@@ -199,20 +200,16 @@ void main() {
         vec3  f   = toc / dl;
         vec3  rt  = normalize(cross(vec3(0.0, 1.0, 0.0), f) + vec3(1e-6, 0.0, 0.0));
         vec3  up  = cross(f, rt);
-        // Beyond 300 m the card stands in the plane through the tree's middle and its pixels keep
-        // the card's own depth (the sign of the radius below tells the pixel shaders). Up close the
-        // baked depth matters - the card cuts into the ground and its neighbours like the tree.
-        // Far away it is a fraction of the depth buffer's step, and the colour pass (depth EQUAL)
-        // lost every pixel where its own sum for that depth came out one step away from the
-        // pre-pass's: far trees were drawn as holes in the colour of the cleared picture.
-        bool  far_card = dl > 300.0;
-        float fwd = far_card ? 0.0 : min(Rw, dl * 0.5);
+        // Ease the front plane back to the centre while the fragment
+        // shader fades its depth relief. Projected width stays constant.
+        relief = 1.0 - smoothstep(240.0, 300.0, dl);
+        float fwd = relief * min(Rw, dl * 0.5);
         // (seen from the eye the sphere is a little wider than its radius at that plane)
         float wid = Rw * (dl - fwd) / sqrt(max(dl * dl - Rw * Rw, 0.25 * dl * dl));
         wp = mid + f * fwd + (rt * inPosition.x + up * inPosition.y) * wid;
         N = f;
         imp_uv = vec2(inPosition.x, inPosition.y * 0.5 + 0.5);
-        imp_info = vec3(arch[uint(I.rot_arch_phase.y + 0.5)].z - 1.0, far_card ? -inPosition.z : inPosition.z, inNormal.x);
+        imp_info = vec3(arch[uint(I.rot_arch_phase.y + 0.5)].z - 1.0, inPosition.z, inNormal.x);
     }
 
     const vec3 rest_wp = wp;   // pre-sway position: anchors the leaf cut-out pattern
@@ -239,6 +236,7 @@ void main() {
     // frame's pose (previous wind clock in pc.model[0].w) feeds the motion vector so
     // swaying crowns reproject correctly in TAA.
     float w = windW;
+    bool depth_only = pc.model[1].w > 0.5;
     vec3 wp_prev = wp;
     // (a house plant indoors stands still: its phase is under -2.5 - garden_world.cpp)
     if ((w > 0.001 || (mat0 != 4 && mat0 != 5 && pc.emissive.w > 0.5)) && !(I.rot_arch_phase.z < -2.5 && rock_tag > -0.5)) {
@@ -250,9 +248,33 @@ void main() {
         vec3  pv = vec3(c * ol.x - sn * ol.z, ol.y, sn * ol.x + c * ol.z) + I.pos_scale.xyz;
         vec3  rest = wp, n0 = N, n1 = N;
         wp      = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, scene.grass_rm_params.z, pc.emissive, n0);
-        wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
+        if (!depth_only) wp_prev = veg_wind(rest, I.pos_scale.xyz, Hw, w, lf, needleCard, pv, I.rot_arch_phase.z, pc.model[0].w, pc.emissive, n1);
     }
 
+    gl_Position = pc.mvp * vec4(wp, 1.0);
+    vWorldPos   = wp;
+    vShellBase  = wp;
+    vObjectPos  = rest_wp;
+    vObjectNormal = (mat0 == 7) ? card_uvk : N;
+    vNormal     = N;
+    vUv         = vec2(windW, float(mat0));
+    if (matRaw == 4) vUv = inUv;                  // rocks: (atlas u, 4 + 0.45 * atlas v) - baked rocks only, else (0, 4)
+    if (mat0 == 5) {
+        vUv = imp_uv;
+        vObjectNormal = imp_info;
+        vObjectPos = I.pos_scale.xyz;
+        vShellBase = vec3(s, ysq, I.rot_arch_phase.x);
+    }
+    vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
+                    mat0 == 5 ? inNormal.y : rock_tag, mat0 == 5 ? relief : I.rot_arch_phase.z);
+    if (rock_tag < -0.5) {      // object-space surface point + the instance transform (per-pixel detail)
+        vObjectPos    = Pl;
+        vShellBase    = I.pos_scale.xyz;
+        vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
+    }
+    if (depth_only) return;
+
+    vPrevClip = pc.prev_mvp * vec4(wp_prev, 1.0);
     int mat = mat0;
     // Materials: 0 bark (rock tex, brown), 1 needles, 2 leaves, 3 bush,
     // 4 rock (rock tex). Foliage untextured -> cube.frag procedural tint.
@@ -296,13 +318,6 @@ void main() {
     vec3 tree_tint = veg_tree_tint(hj, I.pos_scale.xz, needles);
     if ((mat >= 1 && mat <= 3) || mat == 6 || mat == 7) col *= tree_tint;
 
-    gl_Position = pc.mvp * vec4(wp, 1.0);
-    vPrevClip   = pc.prev_mvp * vec4(wp_prev, 1.0);
-    vWorldPos   = wp;
-    vShellBase  = wp;
-    vObjectPos  = rest_wp;
-    vObjectNormal = (mat0 == 7) ? card_uvk : N;
-    vNormal     = N;
     vColor      = col;
     vEmissive   = vec4(0.0);
     // Seasons (cube.frag season_leaf): leaves of broadleaf trees and bushes carry their
@@ -313,8 +328,6 @@ void main() {
         if (species > 0.5 && species < 2.5 && I.rot_arch_phase.z > -0.5 && (matRaw == 2 || matRaw == 3 || matRaw == 5 || matRaw == 7 || matRaw >= 9))
             vEmissive.a = 0.05 + 0.40 * fract(sin(dot(I.pos_scale.xz, vec2(12.9898, 78.233))) * 43758.5453);
     }
-    vUv         = vec2(windW, float(mat0));
-    if (matRaw == 4) vUv = inUv;                  // rocks: (atlas u, 4 + 0.45 * atlas v) - baked rocks only, else (0, 4)
     vTexParams  = tp;
     // The far card: the colour comes from its baked atlas (cube.frag); here only this tree's
     // own hue, the same one its mesh has.
@@ -322,7 +335,7 @@ void main() {
     //  and all as cards, VIBE_VEG_FORCE_LOD=3 / 4, mean linear colour of the crowns 0.055 0.133 0.065
     //  against 0.064 0.143 0.073: the cards were a little lighter and greyer, so the wood changed
     //  tone where the trees hand over to their cards)
-    if (mat0 == 5) { vUv = imp_uv; vColor = tree_tint * vec3(0.86, 0.93, 0.89); vObjectNormal = imp_info; vObjectPos = I.pos_scale.xyz; vShellBase = vec3(s, ysq, I.rot_arch_phase.x); }
+    if (mat0 == 5) vColor = tree_tint * vec3(0.86, 0.93, 0.89);
     // VIBE_VEG_LOD_COLOURS (veg_cull.comp): red the whole tree, orange, yellow, green the thinned
     // levels, blue the card; white where two levels blend, magenta a plant fading in or out.
     {
@@ -336,12 +349,5 @@ void main() {
             vEmissive = vec4(0.0, 0.0, 0.0, 1.0);
             vTexParams = vec4(-1.0, -1.0, 1.0, 0.0);
         }
-    }
-    vVegInfo = vec4(fd, ((ve & 0x80000000u) != 0u ? 1.0 : 0.0) + 2.0 * hide,
-                    mat0 == 5 ? inNormal.y : rock_tag, I.rot_arch_phase.z);
-    if (rock_tag < -0.5) {      // object-space surface point + the instance transform (per-pixel detail)
-        vObjectPos    = Pl;
-        vShellBase    = I.pos_scale.xyz;
-        vObjectNormal = vec3(s, ysq, I.rot_arch_phase.x);
     }
 }

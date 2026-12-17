@@ -1,5 +1,5 @@
 // Leaf-card cut-out for inline ray queries. Include after defining
-// LEAF_ATLAS (a sampler2D holding the 2x2 leaf atlas).
+// LEAF_ATLAS (a sampler2D holding the 4x2 leaf atlas).
 //
 // The vegetation BLAS keeps its leaf cards in a NON-OPAQUE geometry (two
 // triangles per card, corners in a fixed order), so the card uv follows
@@ -8,18 +8,38 @@
 // Every other geometry is flagged opaque and never reaches the loop body.
 #ifndef VIBE_LEAF_RT_GLSL
 #define VIBE_LEAF_RT_GLSL
-bool leaf_card_hit(rayQueryEXT rq) {
+// All passes use the same triangle parity, atlas inset and coverage.
+// Deferred rays can additionally use the existing distant solid-card mode.
+vec4 leaf_card_sample(rayQueryEXT rq) {
     uint cell1 = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(rq, false);
-    if (cell1 == 0u) return true;
-    if (cell1 >= 100u) return false;         // a bare tree (winter): its leaf cards are not there
+    if (cell1 == 0u) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (cell1 >= 100u) return vec4(0.0); // bare winter tree
+#ifdef VIBE_ADAPTIVE_LEAF_RAYS
+    if (((scene.rt_flags.x >> 2) & 3) == 3 && adaptive_leaves() &&
+        rayQueryGetIntersectionTEXT(rq, false) > 115.0) return vec4(0.0, 0.0, 0.0, 1.0);
+#endif
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(rq, false);
     vec2 uv = ((rayQueryGetIntersectionPrimitiveIndexEXT(rq, false) & 1) == 0) ? vec2(b.x + b.y, b.y)
                                                                               : vec2(b.x, b.x + b.y);
-    float cell = float(cell1 - 1u);
-    vec2 auv = vec2((floor(cell * 0.25) + mod(cell, 2.0) * 0.5 + clamp(uv.x, 0.006, 0.994) * 0.5) * 0.5,
-                    (mod(cell, 4.0) >= 2.0 ? 0.5 : 0.0) + (1.0 - clamp(uv.y, 0.006, 0.994)) * 0.5);
-    return textureLod(LEAF_ATLAS, auv, 1.5).a > 0.33;
+    uint cell = cell1 - 1u;
+    vec2 tile = vec2((cell >> 2u) * 2u + (cell & 1u), (cell >> 1u) & 1u);
+    uv = clamp(uv, 0.006, 0.994);
+    return textureLod(LEAF_ATLAS, (tile + vec2(uv.x, 1.0 - uv.y)) * vec2(0.25, 0.5), 1.5);
 }
+bool leaf_card_hit(rayQueryEXT rq) {
+    return leaf_card_sample(rq).a > 0.33;
+}
+#ifdef VIBE_LEAF_TINT
+bool leaf_tint_candidate(rayQueryEXT rq) {
+    vec4 s = leaf_card_sample(rq);
+    if (s.a <= 0.33) return false;
+    float m = max(max(s.r, s.g), s.b);
+    if (m < 1e-3) return true;
+    g_rq_T *= s.rgb * (0.25 / m);
+    // Two intervening leaves transmit at most 6.25 percent.
+    return max(max(g_rq_T.r, g_rq_T.g), g_rq_T.b) < 0.07;
+}
+#endif
 // Drives a query to completion, alpha-testing leaf cards (use in place of
 // `while (rayQueryProceedEXT(rq)) {}` for queries WITHOUT gl_RayFlagsOpaqueEXT).
 #define RQ_PROCEED_LEAVES(rq) \

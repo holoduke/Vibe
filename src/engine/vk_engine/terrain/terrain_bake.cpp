@@ -230,7 +230,7 @@ void VulkanEngine::init_terrain_bake() {
         cci.stage.module = S.bc_module;
         cci.stage.pName = "main";
         cci.layout = S.bc_layout;
-        vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &S.bc_pipeline), "terrain bake bc pipeline");
+        vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.bc_pipeline), "terrain bake bc pipeline");
     }
 
     S.frag =vkpipe::load_shader_module(device_, std::string(VIBE_SHADER_DIR) + "/terrain_bake.frag.spv");

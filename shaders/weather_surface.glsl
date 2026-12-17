@@ -159,7 +159,10 @@ vec2 wx_cover(vec3 wp) {
     vec2 uv = (wp.xz - W.xy) / W.z;
     float edge = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y));
     if (edge <= 0.0) return vec2(0.0);
-    vec4 s = textureLod(u_wx_shelter, uv, 0.0);
+    // Clamp only at the logical border. REPEAT joins neighbouring
+    // texels across the interior wrap in the world-aligned image.
+    vec2 halfCell = 0.5 / vec2(textureSize(u_wx_shelter, 0));
+    vec4 s = textureLod(u_wx_shelter, clamp(uv, halfCell, 1.0 - halfCell) + fract(W.xy / W.z), 0.0);
     float h = wp.y - W.w;
     float fade = smoothstep(0.0, 0.04, edge);
     float roof = smoothstep(0.25, 0.6, s.r - h);
@@ -175,7 +178,7 @@ float wx_mesh_snow(vec3 origin) {
     if (w.z <= 0.0) return -1.0;
     vec2 uv = (origin.xz - w.xy) / w.z;
     if (any(lessThan(uv, vec2(0.01))) || any(greaterThan(uv, vec2(0.99)))) return -1.0;
-    vec4 h = textureGather(u_wx_shelter, uv, 3);
+    vec4 h = textureGather(u_wx_shelter, uv + fract(w.xy / w.z), 3);
     return snow_exposure(min(min(h.x,h.y), min(h.z,h.w)),
                          max(max(h.x,h.y), max(h.z,h.w)), origin.y - w.w);
 }

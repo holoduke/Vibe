@@ -48,7 +48,8 @@ layout(set = 0, binding = 41, std430) readonly buffer LvTiles {
 // Validate once for empty blocker searches and fully open distant AO.
 // Alternate whole 8x8 blocks every four phases, so every traced position
 // gets a fresh search on the next visit. The join keeps the other phases.
-bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, out vec4 b) {
+bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, out vec4 b,
+                       out float previous_depth, out bool tight) {
     int frame = scene.rt_flags.w;
     if (!clear_cone_turn(px.x, px.y, frame)) return false;
     vec4 clip = pc.prev_vp * vec4(world, 1.0);
@@ -61,8 +62,14 @@ bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, o
     ivec2 q = ivec2(prev * scene.viewport.xy);
     bool set1 = (scene.lp_flags.x & kLvSet1) != 0;
     vec4 k = set1 ? imageLoad(u_lv_k0, q) : imageLoad(u_lv_k1, q);
-    if (lv_stamp_frame(k.y) != ((frame - 1) & 63) || lv_stamp_age(k.y) > 3.0 ||
-        abs(k.x - clip.w) > 0.005 * clip.w || dot(normal, lv_unoct(k.zw)) < 0.97) return false;
+    if (lv_stamp_frame(k.y) != ((frame - 1) & 63) || lv_stamp_age(k.y) > 3.0) return false;
+    float gap = abs(k.x - clip.w);
+    float agreement = dot(normal, lv_unoct(k.zw));
+    if (gap > 0.005 * clip.w || agreement < 0.97) return false;
+    previous_depth = clip.w;
+    // The stricter clear-patch test must describe this exact pixel.
+    tight = q == px && gap <= .003 * clip.w && agreement >= .98 &&
+            length(prev * scene.viewport.xy - (vec2(px) + .5)) <= .45;
     a = set1 ? imageLoad(u_lv_a0, q) : imageLoad(u_lv_a1, q);
     b = set1 ? imageLoad(u_lv_b0, q) : imageLoad(u_lv_b1, q);
     return true;
@@ -70,20 +77,19 @@ bool lv_stable_history(ivec2 px, vec2 uv, vec3 world, vec3 normal, out vec4 a, o
 
 // Only decimate direct visibility inside a uniformly clear, stationary
 // canopy. The enclosing history test alternates every four phases.
-bool lv_clear_patch(ivec2 px, vec3 world, vec3 normal) {
-    vec4 clip = pc.prev_vp * vec4(world, 1.0);
-    vec2 prev = (clip.xy / clip.w * .5 + .5) * scene.viewport.xy;
-    if (length(prev - (vec2(px) + .5)) > .45) return false;
+bool lv_clear_patch(ivec2 px, float previous_depth, vec3 normal) {
+    // The caller already checked the centre key and both signals.
     bool set1 = (scene.lp_flags.x & kLvSet1) != 0;
     ivec2 base = px & ~ivec2(1);
     if (any(greaterThanEqual(base + 1, ivec2(scene.viewport.xy)))) return false;
     for (int i = 0; i < 4; ++i) {
         ivec2 q = base + ivec2(i & 1, i >> 1);
+        if (q == px) continue;
         vec4 a = set1 ? imageLoad(u_lv_a0, q) : imageLoad(u_lv_a1, q);
         vec4 b = set1 ? imageLoad(u_lv_b0, q) : imageLoad(u_lv_b1, q);
         vec4 k = set1 ? imageLoad(u_lv_k0, q) : imageLoad(u_lv_k1, q);
         if (lv_stamp_frame(k.y) != ((scene.rt_flags.w - 1) & 63) || lv_stamp_age(k.y) > 3.0 ||
-            abs(k.x - clip.w) > .003 * clip.w || dot(normal, lv_unoct(k.zw)) < .98 ||
+            abs(k.x - previous_depth) > .003 * previous_depth || dot(normal, lv_unoct(k.zw)) < .98 ||
             a.x != 0.0 || a.y != 1.0 || any(notEqual(a.zw,vec2(1))) || b.w < 59000.) return false;
     }
     return true;
@@ -126,9 +132,11 @@ void main() {
     DlSurf S = dl_surface(uv, fragc, z_buf, world_pos, N, material_id, foliage, leafy, bark, pfx);
 
     vec4 lastA, lastB;
+    float previous_depth;
+    bool tight;
     bool stable = quarter && (int(scene.render_budget.z) & 4) != 0 &&
         foliage && !person && rq_leaf_mode() == 3 && S.cam_dist > 100.0 &&
-        lv_stable_history(px, uv, world_pos, N, lastA, lastB);
+        lv_stable_history(px, uv, world_pos, N, lastA, lastB, previous_depth, tight);
 
     // The sun (the lighting pass's rule for asking: its shadow_on).
     vec3  L = normalize(scene.sun_direction.xyz);
@@ -140,7 +148,8 @@ void main() {
     {
         bool reuse_clear = stable && lastA.x == 0.0 && lastB.w >= 59000.0;
         bool coarse = reuse_clear && (int(scene.render_budget.z) & 16) != 0 &&
-                      S.cam_dist > 180.0 && lv_clear_patch(px, world_pos, N);
+                      S.cam_dist > 180.0 && tight && lastA.yzw == vec3(1.0) &&
+                      lv_clear_patch(px, previous_depth, N);
         if (coarse) shadow = 0.0;
         else dl_sun_trace(S, ndl_raw, reuse_clear, shadow, sun_tint);
     }

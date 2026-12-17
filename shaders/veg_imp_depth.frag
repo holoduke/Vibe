@@ -28,15 +28,14 @@ layout(push_constant) uniform PC {
     vec4 grass_params;
 } pc;
 void main() {
-    gl_FragDepth = gl_FragCoord.z;
     float px = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
     if (veg_fade_cut(vVegInfo, gl_FragCoord.xy, float(uint(scene.rt_flags.w) & 7u))) discard;      // (veg_leaf.glsl: two levels blending, a plant fading in or out)
     vec3 col, nrm, surf; float leaf;
-    vec3 info = vec3(vObjectNormal.x, abs(vObjectNormal.y), vObjectNormal.z);      // (radius < 0: a far card - veg.vert)
-    if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, info, px,
-                        col, nrm, leaf, surf)) discard;
-    if (veg_imp_bare(surf, leaf, vVegInfo.z, scene.season.w)) discard;
-    precise vec4 sc = pc.mvp * vec4(surf, 1.0);
-    precise float z = sc.z / sc.w;
-    if (vObjectNormal.y > 0.0) gl_FragDepth = dz_farther(gl_FragCoord.z, z);      // (a far card keeps its own depth)
+    // At full distance only coverage is needed unless winter can
+    // remove leaves. Keep the same view weights and alpha threshold.
+    bool need_surface = vVegInfo.w > 0.0 || (vVegInfo.z >= 1.5 && scene.season.w > 0.0);
+    if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, px,
+                        need_surface, col, nrm, leaf, surf)) discard;
+    if (need_surface && veg_imp_bare(surf, leaf, vVegInfo.z, scene.season.w)) discard;
+    gl_FragDepth = veg_card_depth(pc.mvp, surf, gl_FragCoord.z, vVegInfo.w);
 }

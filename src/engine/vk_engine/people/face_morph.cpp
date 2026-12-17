@@ -359,7 +359,7 @@ void VulkanEngine::init_face_morph() {
     cci.stage.module = F.module;
     cci.stage.pName = "main";
     cci.layout = F.layout;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &F.pipe), "face shapes pipeline");
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &F.pipe), "face shapes pipeline");
     int n = 0;
     for (const auto& h : F.heads) n += h.ok ? 1 : 0;
     log::infof("[face] face shapes on %d heads (%d of them MetaHumans' levels 0 / 1): %zu deltas, %.1f MB on the GPU (+ %.1f MB output), up to %u faces a frame",

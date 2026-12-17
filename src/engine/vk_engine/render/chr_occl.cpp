@@ -137,7 +137,7 @@ static bool chr_occl_init(VkDevice dev, VmaAllocator al, CS& S) {
     cci.stage.module = S.module;
     cci.stage.pName = "main";
     cci.layout = S.layout;
-    vk_check(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cci, nullptr, &S.pipeline), "chr occl pipeline");
+    vk_check(vkCreateComputePipelines(dev, vkpipe::pipeline_cache(), 1, &cci, nullptr, &S.pipeline), "chr occl pipeline");
     return true;
 }
 

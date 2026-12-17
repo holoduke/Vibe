@@ -3506,6 +3506,7 @@ private:
         VmaAllocation alloc{};
         VkDeviceAddress address{};
         render::InstanceChanges changes;
+        veggroups::AsyncView last_view;
     } veg_group_slot_[kFrameOverlap]{};
     VkPipeline veg_groups_pipeline_ = VK_NULL_HANDLE;
     bool veg_groups_async_ = false, veg_groups_ready_ = false;

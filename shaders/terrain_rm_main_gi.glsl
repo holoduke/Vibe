@@ -105,6 +105,7 @@
 #ifdef RM_GI_CACHE
         bool  gc_on = (scene.rt_flags.x & 32) != 0 && (scene.lp_flags.x & 512) != 0;
         bool  gc_hit = false, gc_trace = true, gc_coarse = false;
+        ivec4 gc_cell;
         vec3  gc_irr = vec3(0.0);
         float gc_sv = 1.0;
         float gc_ra = rmRand(gi_seed + uvec3(5u, 311u, 29u));
@@ -114,7 +115,7 @@
             g_ic_lvl_add = 0;
             g_ic_early = (gopt & 1048576) != 0;
             g_ic_coarse = (gopt & 524288) != 0;
-            gc_hit = ic_lookup(pos, nor, gc_j, gc_ra, gc_irr, gc_sv, gc_why, gc_coarse);
+            gc_hit = ic_lookup(pos, nor, gc_j, gc_ra, gc_irr, gc_sv, gc_why, gc_coarse, gc_cell);
             if (gc_hit) {
                 uvec2 fpx = uvec2(gl_FragCoord.xy);
                 // (a pixel on a coarse cell's value: one frame in 17 with one ray under the one-feeding-ray switch, as the objects'
@@ -213,7 +214,7 @@
                           ? (float(first_bounce_misses) / float(taken))
                           : 1.0;
 #ifdef RM_GI_CACHE
-        if (gc_on && gc_trace && taken > 0) ic_store(pos, nor, gc_ra, gi_raw, sky_vis);
+        if (gc_on && gc_trace && taken > 0) ic_store(gc_cell, gi_raw, sky_vis);
         if (gc_hit) { gi_raw = gc_irr; sky_vis = gc_sv; }
 #endif
         // Softener: lerp toward a noise-free sky-at-normal estimate.

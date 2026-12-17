@@ -18,10 +18,31 @@ VIEWS = {
 }
 
 
+def overrides():
+    # Headless physics already runs at 60 Hz. Advance wind, water and
+    # cloud animation from a shared start, retaining motion between frames.
+    flags = {k: v for k, v in os.environ.items()
+             if k.startswith(("VIBE_PFX_", "VIBE_RM_", "VIBE_LV_", "VIBE_LP_", "VIBE_GI_",
+                              "VIBE_VEG_", "VIBE_MESH_", "VIBE_HIZ", "VIBE_TEX_STREAM",
+                              "VIBE_NO_", "VIBE_FSR", "VIBE_DLSS", "VIBE_TEST_GFX"))
+             or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
+                      "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_TEST_NO_UPSCALER",
+                      "VIBE_TEST_FOOTPRINTS", "VIBE_TEST_TRACKS", "VIBE_TEST_TRACKS_AHEAD",
+                      "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES", "VIBE_LOG_PART_CULL",
+                      "VIBE_LOG_PRIMS", "VIBE_LOG_VEGLOD", "VIBE_TEST_ANIM_TIME",
+                      "VIBE_TEST_ANIM_FROM", "VIBE_TEST_REALTIME", "VIBE_SHOT_CLOCK")}
+    if "VIBE_TEST_REALTIME" not in flags:
+        flags.setdefault("VIBE_SHOT_CLOCK", "1")
+        flags.setdefault("VIBE_TEST_ANIM_FROM", "60")
+    return flags
+
+
 def summary(log, season):
     seasons = re.findall(r'\[weather\] season: (\w+)', log)
     if not seasons or seasons[-1] != season or "max_frames reached" not in log:
         raise ValueError(f"Incomplete run or incorrect season for {season}")
+    if any(int(count) for count in re.findall(r"\bvk_err=(\d+)", log)):
+        raise ValueError(f"Vulkan errors during {season} run")
     rows = []
     for line in log.splitlines():
         if "gpu-passes " in line and " | sum=" in line:
@@ -41,6 +62,20 @@ def percentiles(log):
         raise ValueError("Need at least 500 measured frames with frame-percentiles logging")
     _, p50, p99 = reports[-1]
     return dict(frame_p50=float(p50), frame_p99=float(p99))
+
+
+def capture_info(log, size, backend):
+    extents = re.findall(r"render_extent: (\d+x\d+) \(swapchain (\d+x\d+)", log)
+    if not extents or extents[-1][1] != size:
+        raise ValueError(f"Missing render extent or swapchain does not match {size}")
+    # ComposeState starts with TAA and logs every subsequent change in post.cpp.
+    sources = re.findall(r"compose source switched to (\w+)", log)
+    actual = sources[-1].lower() if sources else "taa"
+    if backend != "default" and backend != actual:
+        raise ValueError(f"Requested {backend}, game used {actual}")
+    devices = re.findall(r"vk physical device: (.+)", log)
+    return dict(render=extents[-1][0], output=size, backend=actual,
+                gpu=devices[-1].strip() if devices else None)
 
 
 def capture_size(value):
@@ -72,14 +107,15 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
                     day_night_enabled=1, time_of_day=14, day_length_minutes=0,
                     season=3 if season == "winter" else 1)
     if backend != "default":
-        settings.update(taau_enabled=int(backend == "taau"),
+        settings.update(upscaler_auto=0, taau_enabled=int(backend == "taau"),
                         fsr2_enabled=int(backend in ("fsr2", "fsr3", "dlss")),
                         fsr_backend={"fsr2": 0, "fsr3": 1, "dlss": 2}.get(backend, 0),
-                        fg_enabled=0)
+                        fg_enabled=0, dlss_fg=0)
     cfg.write_text("".join(f"{k} = {v}\n" for k, v in settings.items()))
-    env = dict(os.environ, VIBE_CFG=str(cfg), VIBE_NO_NET="1", VIBE_NO_NPC="1",
-               VIBE_PROF_ALWAYS="1", VIBE_TEST_SIZE=size, VIBE_TEST_HOLD="1",
-               VIBE_SHOT_NO_HUD="1", VIBE_SHOT_WAIT_FULL="1")
+    env = os.environ.copy()
+    env.update(overrides())
+    env.update(VIBE_CFG=str(cfg), VIBE_NO_NET="1", VIBE_NO_NPC="1", VIBE_PROF_ALWAYS="1",
+               VIBE_TEST_SIZE=size, VIBE_TEST_HOLD="1", VIBE_SHOT_NO_HUD="1", VIBE_SHOT_WAIT_FULL="1")
     if timings:
         env["VIBE_LOG_FRAME_TIMES"] = "600"
     for key in ("VIBE_TEST_WALK", "VIBE_TEST_DRIVE", "VIBE_TEST_JEEP", "VIBE_NPC_CAM", "VIBE_FACE_CAM"):
@@ -104,9 +140,8 @@ def run(exe, out, name, season, frames, motion="hold", timings=False, scale=1, b
         raise ValueError(f"Missing screenshot {shot}")
     verify_size(shot, size)
     text = log.read_text(errors="replace")
-    extents = re.findall(r"render_extent: (\d+x\d+) \(swapchain (\d+x\d+)", text)
-    if extents:
-        print(f"  Rendered at {extents[-1][0]}, output {extents[-1][1]}")
+    info = capture_info(text, size, backend)
+    print(f"  Rendered at {info['render']}, output {size}, using {info['backend']}")
     results = summary(text, season)
     if timings:
         results.update(percentiles(text))
@@ -121,7 +156,7 @@ def main():
     parser.add_argument("--views", nargs="+", choices=VIEWS, default=list(VIEWS))
     parser.add_argument("--timings", action="store_true", help="Include frame p50/p99 in ms")
     parser.add_argument("--backend", choices=("default", "taa", "taau", "fsr2", "fsr3", "dlss"),
-                        default="default", help="Requested backend. Check the game log for fallback.")
+                        default="default", help="Require a specific backend or use the game's default")
     parser.add_argument("--motion", choices=("hold", "walk", "sprint", "drive", "face"), default="hold")
     parser.add_argument("--scale", type=float, default=1.0, help="Requested render scale")
     parser.add_argument("--size", type=capture_size, default="1280x720", help="Output WIDTHxHEIGHT")
@@ -130,6 +165,8 @@ def main():
         parser.error("Render scale must be between 0.4 and 2.5")
     if args.motion == "drive" and args.views != ["gate"]:
         parser.error("The hill drive overrides the spawn. Use --views gate to run it once.")
+    if len(set(args.views)) != len(args.views):
+        parser.error("Request each view only once")
     if args.frames < 1200 or not args.exe.is_file():
         parser.error("Provide a built game executable and at least 1200 frames")
     out = args.out.resolve()
@@ -138,12 +175,7 @@ def main():
     (out / "run.json").write_text(json.dumps(dict(
         exe=str(args.exe.resolve()), frames=args.frames, motion=args.motion,
         size=args.size, scale=args.scale, backend=args.backend, timings=args.timings, views=args.views,
-        overrides={k: v for k, v in os.environ.items()
-                   if k.startswith(("VIBE_PFX_", "VIBE_RM_", "VIBE_LV_", "VIBE_LP_", "VIBE_GI_"))
-                   or k in ("VIBE_GRASS_WIND_MOTION", "VIBE_LOG_TEX_STREAM", "VIBE_TEST_ENGINE_SMOKE",
-                            "VIBE_LTM_PLAIN", "VIBE_LIGHT_BUDGET", "VIBE_NO_SHELTER_MAP",
-                            "VIBE_TEST_FOOTPRINTS", "VIBE_TEST_TRACKS", "VIBE_TEST_TRACKS_AHEAD",
-                            "VIBE_VEG_ASYNC", "VIBE_LOG_WVEG", "VIBE_SERIAL_FRAMES")}
+        overrides=overrides()
     ), indent=2))
     for name in args.views:
         summer, winter = (run(args.exe.resolve(), out, name, season, args.frames,

@@ -204,7 +204,7 @@ void VulkanEngine::init_body_rt() {
     cci.stage.module = body_rt_module_;
     cci.stage.pName = "main";
     cci.layout = body_rt_layout_;
-    vk_check(vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &cci, nullptr, &body_rt_pipeline_), "body rt pipeline");
+    vk_check(vkCreateComputePipelines(device_, vkpipe::pipeline_cache(), 1, &cci, nullptr, &body_rt_pipeline_), "body rt pipeline");
     log::infof("[body] ray-traced soldiers: up to %u within %.0f m, %u triangles each (%.0f kB of acceleration structure a body)",
                kRtBodies, double(kRange), body_rt_tris_, double(sizes.accelerationStructureSize) / 1024.0);
 }

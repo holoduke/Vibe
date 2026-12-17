@@ -10,7 +10,7 @@ SOURCES = """taa.frag taau.frag svgf_atrous.frag deferred_lighting.frag compose.
 grass_raymarch.frag veg_depth.frag veg_imp_depth.frag cube.frag skin_blur.frag
 lamp_shadow_dn.comp svgf_moments.frag mblur.comp mblur_tile.comp clouds.comp bloom_down.frag bloom_up.frag
 dof_pre.comp dof_gather.comp dof_comb.comp light_vis_tiles.comp light_vis.comp light_vis_join.comp light_vis_pick.comp
-rr_guides.comp ltm_lum.comp ssdm_ground.frag""".split()
+rr_guides.comp ltm_lum.comp ssdm_ground.frag mesh_part_cull.comp weather_shelter.comp veg.vert veg_cull.comp""".split()
 
 
 def variants():
