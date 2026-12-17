@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/net/player_interest.h"
+#include "server/views.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -90,5 +91,40 @@ TEST_CASE("Full player stream survives packet and ack loss, sequence wrap and re
     REQUIRE(largest+8<1200);
     std::printf("[interest] %d players, max %zu B of player data, %.1f kB/s per viewer\n",
                 kMaxPlayers,largest,double(tx->stats().bytes)*.030/760.);
+}
+TEST_CASE("A walking greeting reaches clients with the correct partner and time", "[netint][npc][interest]") {
+    using namespace vibe;
+    using namespace npc::town;
+    REQUIRE(face_to_face(0,0,-3,0,3.14159f));
+    REQUIRE_FALSE(face_to_face(0,0,-3,0,0));
+    REQUIRE_FALSE(face_to_face(0,2,-3,0,3.14159f));
+    Passing nod{27,10.f};
+    REQUIRE(nod.active(10.3f));
+    REQUIRE_FALSE(nod.active(12.f));
+    REQUIRE_FALSE(nod.ready(20.f));
+    REQUIRE(nod.ready(33.f));
+    npc::View a{}, b{};
+    a.kind=npc::Kind::Person; a.pose=npc::Pose::Walk; a.id=8; a.hidden=false;
+    a.civic.resident=1551; a.civic.partner=27; a.civic.reaction=Reaction::Greet;
+    a.civic.reputation=-2; a.civic.phase=.5f;
+    server::Ent e;
+    server::pack_view(a,e);
+    server::Shown s{};
+    s.cls=e.cls; s.id=e.id; s.slow_n=e.slow_n; s.slow_tick=e.slow_tick; s.slow_age=.125f;
+    std::copy_n(e.slow,e.slow_n,s.slow);
+    REQUIRE(server::unpack_view(s,b));
+    REQUIRE(b.civic.partner==27);
+    REQUIRE(b.civic.resident==1551);
+    REQUIRE(b.civic.reaction==Reaction::Greet);
+    REQUIRE(b.civic.reputation==-2);
+    REQUIRE(b.civic.phase==.625f);
+    s.slow[11]=255;
+    REQUIRE_FALSE(server::unpack_view(s,b));
+    a.act=npc::Act::SitDown; a.aim={1,2,3};
+    server::pack_view(a,e);
+    REQUIRE_FALSE(e.slow[0]&0x40);
+    std::copy_n(e.slow,e.slow_n,s.slow);
+    REQUIRE(server::unpack_view(s,b));
+    REQUIRE(b.aim==a.aim);
 }
 } // namespace

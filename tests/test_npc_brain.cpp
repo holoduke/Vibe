@@ -16,6 +16,37 @@ using namespace vibe;
 using npc::Brain;
 using npc::Lod;
 
+TEST_CASE("Crowded sessions choose the same observers as the exhaustive NPC rules", "[npc][brain]") {
+    Brain b;
+    for (int n : {240, 16, 11, 0, 83}) {
+        std::vector<glm::vec3> at;
+        std::vector<glm::vec2> forward;
+        for (int i=0; i<n; ++i) {
+            at.emplace_back(n==83 ? 15.f : float(i*137%1009),2.f,float(i*241%907));
+            if (i%9!=8) forward.emplace_back(std::cos(float(i)),std::sin(float(i)));
+        }
+        b.set_eyes(at,forward);
+        for (int j=0; j<120; ++j) {
+            glm::vec3 p(float(j*41%1207)-100,0.f,float(j*79%1223)-130);
+            const float r=float(j*11%160);
+            bool watched=false;
+            float best=1e9f;
+            for (size_t i=0; i<at.size(); ++i) {
+                const glm::vec2 d(p.x-at[i].x,p.z-at[i].z);
+                float dist=glm::length(d);
+                watched |= dist<r;
+                if (dist>b.config().beside && i<forward.size() && glm::dot(d,forward[i])<.26f*dist)
+                    dist*=b.config().behind;
+                best=std::min(best,dist);
+            }
+            REQUIRE(b.watched(p,r)==watched);
+            REQUIRE(b.seen(p,r)==Brain::sees(at,forward,p,r));
+            REQUIRE(b.distance(p)==Catch::Approx(best));
+        }
+    }
+}
+
+
 namespace {
 // One step with every slot placed where `pos` says (x along +x from the player at the origin, who looks along +x).
 void step(Brain& b, const std::vector<float>& x, Lod floor = Lod::Far, Lod ceil = Lod::Full) {

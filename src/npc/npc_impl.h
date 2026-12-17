@@ -270,6 +270,7 @@ struct Agent {
     int server_id=-1;
     float bump_at=-100.f;
     int bump_peer=-1;
+    town::Passing passing;
     float social_until=0, social_start=0, social_cool=0, recognition=0, queue_since=-1;
     int queue_rank=0;
     float pass_time = 0.f;               // time left to rejoin the path after avoiding somebody

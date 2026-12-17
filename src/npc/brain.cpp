@@ -2,6 +2,7 @@
 #include "npc/brain.h"
 
 #include <algorithm>
+#include <glm/common.hpp>
 #include <cmath>
 
 namespace vibe::npc {
@@ -30,14 +31,48 @@ void Brain::set_eyes(const std::vector<glm::vec3>& at, const std::vector<glm::ve
     eyes_ = at;
     dirs_ = dirs;
     dirs_.resize(eyes_.size(), glm::vec2(0.0f));
+    by_axis_.clear();
+    if (eyes_.size()<12) return;
+    glm::vec3 lo=eyes_[0], hi=lo;
+    for (const auto& e : eyes_) {
+        if (!std::isfinite(e.x) || !std::isfinite(e.z)) return;
+        lo=glm::min(lo,e); hi=glm::max(hi,e);
+    }
+    axis_=hi.x-lo.x >= hi.z-lo.z ? 0 : 2;
+    for (size_t i=0; i<eyes_.size(); ++i) by_axis_.push_back(i);
+    std::sort(by_axis_.begin(),by_axis_.end(),[&](size_t a,size_t b) {
+        return eyes_[a][axis_]<eyes_[b][axis_];
+    });
+}
+
+// Walk outwards from the query along the widest axis. The distance on
+// that axis alone bounds every candidate beyond it. Nearest queries shrink
+// the bound as they go. Keep original eye order for all other game systems.
+template<class Test>
+bool Brain::nearby_eyes(glm::vec3 p, const float& radius, Test test) const {
+    if (by_axis_.empty()) {
+        for (size_t i=0; i<eyes_.size(); ++i) if (test(i)) return true;
+        return false;
+    }
+    const float x=p[axis_];
+    auto right=std::lower_bound(by_axis_.begin(),by_axis_.end(),x,
+        [&](size_t i,float coord){ return eyes_[i][axis_]<coord; });
+    auto left=right;
+    while (left!=by_axis_.begin() || right!=by_axis_.end()) {
+        const bool takeLeft=right==by_axis_.end() ||
+            (left!=by_axis_.begin() && x-eyes_[left[-1]][axis_]<eyes_[*right][axis_]-x);
+        const size_t i=takeLeft ? *--left : *right++;
+        if (std::abs(eyes_[i][axis_]-x)>radius) break;
+        if (test(i)) return true;
+    }
+    return false;
 }
 
 bool Brain::watched(glm::vec3 p, float r) const {
-    for (const glm::vec3& e : eyes_) {
-        const float dx = e.x - p.x, dz = e.z - p.z;
-        if (dx * dx + dz * dz < r * r) return true;
-    }
-    return false;
+    return nearby_eyes(p,std::abs(r),[&](size_t i) {
+        const float dx=eyes_[i].x-p.x, dz=eyes_[i].z-p.z;
+        return dx*dx+dz*dz<r*r;
+    });
 }
 
 bool Brain::sees(const std::vector<glm::vec3>& eyes, const std::vector<glm::vec2>& dirs, glm::vec3 p, float r) {
@@ -50,17 +85,27 @@ bool Brain::sees(const std::vector<glm::vec3>& eyes, const std::vector<glm::vec2
     }
     return false;
 }
-bool Brain::seen(glm::vec3 p, float r) const { return sees(eyes_, dirs_, p, r); }
+bool Brain::seen(glm::vec3 p, float r) const {
+    return nearby_eyes(p,r,[&](size_t i) {
+        const glm::vec2 d(p.x-eyes_[i].x,p.z-eyes_[i].z);
+        const float L=glm::length(d);
+        return L<r && (L<14.f || glm::dot(dirs_[i],dirs_[i])<.25f || glm::dot(d/L,dirs_[i])>.26f);
+    });
+}
 
-float Brain::distance(glm::vec3 p) const {
+float Brain::distance(glm::vec3 p) const { return nearest(p,true); }
+
+float Brain::nearest(glm::vec3 p, bool weighted) const {
     float best = 1e9f;
-    for (size_t i = 0; i < eyes_.size(); ++i) {
+    const float unlimited=1e30f;
+    nearby_eyes(p,weighted && cfg_.behind<1.f ? unlimited : best,[&](size_t i) {
         const float dx = p.x - eyes_[i].x, dz = p.z - eyes_[i].z;
         float L = std::sqrt(dx * dx + dz * dz);
         // (behind his back: further off - but he can turn round in a moment, so never out of reckoning)
-        if (L > cfg_.beside && glm::dot(dirs_[i], dirs_[i]) >= 0.25f && (dx * dirs_[i].x + dz * dirs_[i].y) < 0.26f * L) L *= cfg_.behind;
+        if (weighted && L > cfg_.beside && glm::dot(dirs_[i], dirs_[i]) >= 0.25f && (dx * dirs_[i].x + dz * dirs_[i].y) < 0.26f * L) L *= cfg_.behind;
         best = std::min(best, L);
-    }
+        return false;
+    });
     return best;
 }
 
@@ -97,8 +142,7 @@ void Brain::begin_step() {
         const Rule& R = cfg_.rule[size_t(k)];
         if (k == Kind::Site) {
             // (plain distance from its edge - as the sites' own rule was; nobody there to tell: asleep)
-            float d = 1e9f;
-            for (const glm::vec3& e : eyes_) d = std::min(d, std::sqrt((e.x - x_[i]) * (e.x - x_[i]) + (e.z - z_[i]) * (e.z - z_[i])));
+            float d = nearest(glm::vec3(x_[i],0.f,z_[i]),false);
             d -= radius_[i];
             dist_[i] = d;
             const bool was = Lod(level_[i]) != Lod::Asleep;

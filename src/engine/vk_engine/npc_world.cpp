@@ -3470,11 +3470,14 @@ void VulkanEngine::npc_pose(float dt) {
             const bool exchange=cue.reaction==Reaction::Listen || cue.reaction==Reaction::Talk;
             if (cue.reaction==Reaction::Greet || ((exchange || cue.watching || cue.reaction==Reaction::Pair) &&
                 cue.partner>=0 && size_t(cue.partner)<npc_views_.size())) {
-                const auto target=cue.reaction==Reaction::Greet ? cam :
-                    npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0);
+                const bool passer=cue.reaction==Reaction::Greet && cue.partner>=0;
+                const bool partnerValid=cue.partner>=0 && size_t(cue.partner)<npc_views_.size() &&
+                    !npc_views_[cue.partner].hidden;
+                const auto target=cue.reaction==Reaction::Greet && !passer ? cam :
+                    partnerValid ? npc_views_[cue.partner].pos+glm::vec3(0,1.56f,0) : v.pos;
                 const float glance=cue.reaction==Reaction::Pair ?
                     glm::smoothstep(.42f,.89f,float(std::sin(life_now*1.1+v.id))) : 1.f;
-                if (glance>.001f) {
+                if (glance>.001f && (!passer || partnerValid)) {
                     in.has_look_at=true;
                     in.look_at=glm::vec3(glm::inverse(rf.model)*glm::vec4(target,1.f));
                     in.look_weight=2.f*glance; in.look_id=74;
@@ -3484,7 +3487,8 @@ void VulkanEngine::npc_pose(float dt) {
                 const float t=std::fmod(cue.phase,3.5f);
                 // A shorter dip followed by a slower recovery. Offset the beat
                 // per person so two listeners do not nod in lockstep.
-                const float start=.46f+.073f*float(v.id%6);
+                const float start=cue.reaction==Reaction::Greet && cue.partner>=0 ?
+                    .12f+.035f*float(v.id%4) : .46f+.073f*float(v.id%6);
                 in.listen_nod=glm::smoothstep(start,start+.21f,t)*
                     (1.f-glm::smoothstep(start+.21f,start+.60f,t));
             }

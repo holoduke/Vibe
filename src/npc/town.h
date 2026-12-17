@@ -20,6 +20,21 @@ enum class Story : uint8_t { None, Dispute, Apology, Directions, Thanks };
 inline bool shoulder_contact(float separation,float height,float facing,float speed) {
     return separation<.69f && separation>.2f && height<.32f && facing<-.35f && speed>.75f;
 }
+// A passing nod never takes a route or reserves a standing spot. The other
+// walker responds a fraction later. Cooldown survives an interrupted pass.
+struct Passing {
+    int peer=-1;
+    float start=-100.f;
+    bool ready(float now) const { return now-start>=22.f; }
+    bool active(float now) const { return peer>=0 && now>=start && now-start<1.55f; }
+};
+inline bool face_to_face(float dx,float dy,float dz,float yaw,float otherYaw) {
+    const float d2=dx*dx+dz*dz;
+    if (std::abs(dy)>.38f || d2<2.2f*2.2f || d2>5.f*5.f) return false;
+    const float threshold=.48f*std::sqrt(d2);
+    return dx*std::sin(yaw)-dz*std::cos(yaw)>threshold &&
+           dz*std::cos(otherYaw)-dx*std::sin(otherYaw)>threshold;
+}
 struct Party {
     int leader=-1, last=-1;
     Group kind=Group::Solo;

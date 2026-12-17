@@ -16,7 +16,8 @@ namespace vibe::server {
 // Not in the world at all (a car that is not out, somebody who is not there and in no car): no entity.
 inline bool view_absent(const npc::View& v) { return v.hidden && (v.kind == npc::Kind::Car || v.car == npc::kNoCar); }
 // The slow part, 16 bytes: kind | pose | seat | hidden; look; the car (2); act | style; item; mood; aim (3 x 3, cm).
-// The tick: the act's time so far in twentieths of a second. Somebody who sits in a car has no place of
+// Bit 6 selects a social cue in place of aim for free walkers and idle onlookers.
+// Tick units are 50 ms for actions and social cues, 200 ms for a performance. Somebody who sits in a car has no place of
 // his own on the wire (the car's is his).
 void pack_view(const npc::View& v, Ent& e);
 // False: not a view a sound server sends.

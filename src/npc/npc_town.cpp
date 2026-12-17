@@ -318,7 +318,7 @@ void World::Impl::town_tick() {
             if (a.stall_t>3.f || (a.queue_since>=0 && clock-a.queue_since>45.f) ||
                 !std::isfinite(a.pos.x+a.pos.y+a.pos.z)) ++stats.anomalies;
         }
-        if (!available(a)) { a.audit={}; a.civic={}; a.service=-1; a.server_id=-1; a.social_until=0; a.bump_peer=-1; a.queue_since=-1; continue; }
+        if (!available(a)) { a.audit={}; a.civic={}; a.service=-1; a.server_id=-1; a.social_until=0; a.bump_peer=-1; a.passing.peer=-1; a.queue_since=-1; continue; }
         auto& c=a.civic;
         c.resident=uint32_t(a.resident+1);
         const auto& party=pop.parties[&a-agents.data()];
@@ -536,6 +536,57 @@ void World::Impl::town_tick() {
             director.festival && director.invites(a.zone) ? 33 :
             memory.news<0 ? 29 : memory.news>0 ? 31 :
             memory.meetings>=3 && memory.friend_id==uint32_t(other.resident+1) ? 35 : 0;
+    }
+    // Spend only spare conversation searches. Look for an acquaintance
+    // approaching on this path, after queues, bumps and partners are known.
+    const auto walking=[&](const Agent& a) {
+        return a.pose==Pose::Walk && a.speed>.35f && a.car<0 && available(a) &&
+            a.civic.reaction==Reaction::None && a.street_caution<.8f &&
+            a.civic.arrival<0 && a.social_until<=clock;
+    };
+    const size_t lanes=(agents.size()+3)/4;
+    for (size_t step=0; step<lanes && stats.checks<stats.budget; ++step) {
+        const size_t i=4*((step+size_t(steps/4)*17)%lanes)+size_t(steps%4);
+        if (i>=agents.size()) continue;
+        auto& a=agents[i];
+        if (!a.passing.ready(clock) || !walking(a) || !brain.watched(a.pos,32.f)) continue;
+        ++stats.checks;
+        const auto& h=pop.history[a.resident];
+        for (int j:nearby(a.pos)) {
+            auto& o=agents[j];
+            if (j==int(i) || a.zone!=o.zone || !o.passing.ready(clock) || !walking(o)) continue;
+            const auto& other=pop.history[o.resident];
+            const bool known=h.friend_id==o.civic.resident || other.friend_id==a.civic.resident ||
+                h.life.companion==o.resident+1 || pop.colleagues[a.resident]==o.resident ||
+                (h.contact==o.civic.resident && h.affinity>0) ||
+                (a.civic.home!=0 && a.civic.home==o.civic.home);
+            // Occasional courtesy among strangers, stable for the pair
+            // throughout a day so repeated scans cannot force a greeting.
+            const uint32_t pair=pop.key(a.resident)^pop.key(o.resident)^uint32_t(pop.minute/1440);
+            if (!known && pair%7!=0) continue;
+            const auto d=o.pos-a.pos;
+            if (!town::face_to_face(d.x,d.y,d.z,a.yaw,o.yaw) ||
+                (nav && !nav->raycast_walkable(a.pos,o.pos))) continue;
+            a.passing={j,clock};
+            o.passing={int(i),clock+.24f+.04f*float(pair%4)};
+            break;
+        }
+    }
+    for (size_t i=0; i<agents.size(); ++i) {
+        auto& a=agents[i];
+        if (!a.passing.active(clock)) continue;
+        const int j=a.passing.peer;
+        if (size_t(j)>=agents.size() || agents[j].passing.peer!=int(i) ||
+            !walking(a) || (!walking(agents[j]) && agents[j].civic.reaction!=Reaction::Greet)) {
+            a.passing.peer=-1;
+            continue;
+        }
+        const auto delta=agents[j].pos-a.pos;
+        if (glm::dot(delta,delta)>36.f ||
+            delta.x*std::sin(a.yaw)-delta.z*std::cos(a.yaw)<.1f) { a.passing.peer=-1; continue; }
+        a.civic.partner=int16_t(j);
+        a.civic.reaction=Reaction::Greet;
+        a.civic.phase=clock-a.passing.start;
     }
     // A spectator can look up without abandoning a route, queue or conversation.
     int spectators=0;

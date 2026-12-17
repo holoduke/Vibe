@@ -25,6 +25,27 @@ void pack_view(const npc::View& v, Ent& e) {
     //  on a client, an ambulance of the NPC world was a plain car)
     e.slow[4] = v.kind == npc::Kind::Car ? v.style : uint8_t(uint8_t(v.act) | (v.style << 3));
     e.slow[5] = v.item; e.slow[6] = v.mood;
+    // Walking residents and idle bystanders have no action target. Reuse
+    // those nine bytes for a social cue, leaving the slow delta mask and
+    // packet budget unchanged. Never alias seats, gestures with props, or
+    // a greeting aimed at a particular player with another client's camera.
+    const auto& c=v.civic;
+    if (v.kind==npc::Kind::Person && !v.hidden && v.act==npc::Act::None && !v.style && !v.item &&
+        (v.pose==npc::Pose::Walk || (v.pose==npc::Pose::Stand && v.aim==glm::vec3(0))) &&
+        c.resident && c.resident<=0xffffff && (c.reaction!=npc::town::Reaction::None || c.performing) &&
+        (c.reaction!=npc::town::Reaction::Greet || c.partner>=0)) {
+        e.slow[0]|=0x40;
+        for (int i=0;i<3;++i) e.slow[7+i]=uint8_t(c.resident>>(8*i));
+        const uint16_t partner=uint16_t(c.partner+1);
+        e.slow[10]=uint8_t(partner); e.slow[11]=uint8_t(partner>>8);
+        e.slow[12]=uint8_t(uint8_t(c.reaction) | (uint8_t(c.event)<<3) |
+                           (c.watching?64:0) | (c.performing?128:0));
+        e.slow[13]=c.line;
+        e.slow[14]=uint8_t(c.reputation);
+        e.slow[15]=uint8_t(uint8_t(c.group) | (uint8_t(c.story)<<2));
+        e.slow_tick=uint8_t(std::clamp(std::lround(c.phase*(c.performing?5.f:20.f)),0L,255L));
+        return;
+    }
     for (int k = 0; k < 3; ++k) { const int32_t c = q_cm(v.aim[k]); e.slow[7 + k * 3] = uint8_t(c); e.slow[8 + k * 3] = uint8_t(c >> 8); e.slow[9 + k * 3] = uint8_t(c >> 16); }
     e.slow_tick = uint8_t(std::clamp(std::lround(v.act_t * 20.0f), 0L, 255L));
 }
@@ -46,7 +67,22 @@ bool unpack_view(const Shown& s, npc::View& v) {
     v.style = uint8_t(s.slow[4] >> 3);
     if (v.kind == npc::Kind::Car) { v.act = npc::Act::None; v.style = s.slow[4]; }
     v.item = s.slow[5]; v.mood = s.slow[6];
-    for (int k = 0; k < 3; ++k) {
+    if (s.slow[0]&0x40) {
+        if (v.kind!=npc::Kind::Person || v.act!=npc::Act::None || v.hidden || v.style || v.item ||
+            (v.pose!=npc::Pose::Walk && v.pose!=npc::Pose::Stand)) return false;
+        auto& c=v.civic;
+        for (int i=0;i<3;++i) c.resident|=uint32_t(s.slow[7+i])<<(8*i);
+        const int partner=int(s.slow[10])+256*int(s.slow[11])-1;
+        if (!c.resident || partner>=npc::kMaxViews || partner==int(v.id) ||
+            (s.slow[15]>>2)>int(npc::town::Story::Thanks)) return false;
+        c.partner=int16_t(partner);
+        c.reaction=npc::town::Reaction(s.slow[12]&7);
+        c.event=npc::town::Event((s.slow[12]>>3)&7);
+        c.watching=(s.slow[12]&64)!=0; c.performing=(s.slow[12]&128)!=0;
+        c.line=s.slow[13]; c.reputation=int8_t(s.slow[14]);
+        c.group=npc::town::Group(s.slow[15]&3); c.story=npc::town::Story(s.slow[15]>>2);
+        c.phase=float(s.slow_tick)*(c.performing?.2f:.05f)+s.slow_age;
+    } else for (int k = 0; k < 3; ++k) {
         const uint32_t c = uint32_t(s.slow[7 + k * 3]) | (uint32_t(s.slow[8 + k * 3]) << 8) | (uint32_t(s.slow[9 + k * 3]) << 16);
         v.aim[k] = cm_m(int32_t(c << 8) >> 8);
     }

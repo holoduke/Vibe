@@ -126,6 +126,10 @@ private:
     int    steps_ = 0;
     std::vector<glm::vec3> eyes_;
     std::vector<glm::vec2> dirs_;
+    std::vector<size_t> by_axis_;
+    int axis_=0;
+    template<class Test> bool nearby_eyes(glm::vec3 p, const float& radius, Test test) const;
+    float nearest(glm::vec3 p, bool weighted) const;
     void serve(size_t i, int want, int by_dist);
     std::vector<uint8_t>  kind_, level_, floor_, ceil_, due_, want_, sleeping_;
     std::vector<uint32_t> background_;
