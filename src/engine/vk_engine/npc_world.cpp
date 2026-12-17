@@ -17,6 +17,7 @@
 #include "engine/net/net.h"
 #include "engine/physics_world.h"
 #include "engine/vk_engine/state/npc_dying.h"
+#include "anim/fall_reaction.h"
 #include "anim/character_animator.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -912,71 +913,29 @@ struct TurnCost { uint64_t log_frame = 0; double ns = 0.0; uint64_t n = 0, plann
 static TurnCost g_turn_cost;
 static uint32_t g_turn_searches[kNpcBodies] = {};
 
-// HOW SOMEBODY WHO IS SHOT GOES DOWN. Not a doll thrown by the shot: the body first REACTS - a
-// clip made for where the shot struck and what the person was doing (text to motion,
-// docs/animation/actions.md "Death") - and at the moment that reaction loses its balance the
-// physics takes the body, each part moving as the clip moved it (corpse_spawn's part_velocity),
-// and lets it fall on whatever is there. `hand`: seconds into the clip at which the hips have
-// begun to drop (from the take's own numbers; the clips are cut to begin at the reaction).
+// The reaction loses support at d.hand. Transfer the pose and the recent
+// movement of each body part to physics, which handles the fall and landing.
 namespace {
-// (2026-12-09, the owner: "people still fly through the air when hit by a gun"; vibe_animbench <asset> arms =<clip>: the
-//  hips every 0.1 s.) Two takes carry the body through the air, and the physics took it over in that flight:
-//    shot_front  (the chest from the front: three shots in four) stands and staggers for 1.2 s, then flings the hips 2.2 m
-//                back in half a second (6.5 m/s) and drops them 0.85 m in a tenth (1.6 - 1.7 s): handed over at 1.63, in
-//                mid-flight - a body thrown back by one bullet. Now at 1.15 s, while it still staggers (the hips 0.82 m up,
-//                0.1 m back, under 1.5 m/s): the physics lets it fall where it stands.
-//    shot_run    begins with the hips 2.72 m over the ground and goes 5.1 m in 0.6 s, falling from that height: no clip
-//                (`play` false) - the physics at once, with the runner's own speed (shot_start_velocity), tumbles him.
-struct ShotClip { const char* name; float hand; bool play = true; };
-const ShotClip kShotFront = { "shot_front", 1.15f };      // staggers back, collapses on the back (was 1.63: above)
-const ShotClip kShotGut   = { "shot_gut",   1.07f };      // doubles over, to the knees, forward
-const ShotClip kShotSpin  = { "shot_spin",  1.00f };      // spun round by a shoulder hit
-const ShotClip kShotBack  = { "shot_back",  0.73f };      // thrown forward on the face
-const ShotClip kShotHead  = { "shot_head",  0.63f };      // limp at once, straight down
-const ShotClip kShotLeg   = { "shot_leg",   0.77f };      // the leg gives way, down sideways
-const ShotClip kShotRun   = { "shot_run",   0.43f, false };      // trips at a run, tumbles (not played: above)
-const ShotClip kShotWalk  = { "shot_walk",  1.30f };      // stops, staggers, collapses
-// (2026-11-27, vibe_prompts/shot2.txt: shot_knees s37 frames 28 - 96, shot_side s11 frames 36 - 88)
-const ShotClip kShotKnees = { "shot_knees", 1.80f };      // the knees buckle, a moment kneeling, then forward on the face
-const ShotClip kShotSide  = { "shot_side",  1.07f };      // struck on the right of the chest: staggers right and back, down on that side
+// Captures supply the stance and root travel. The reaction keys drive the
+// individual joints on top of them. Live uses the current stride or seat.
+enum ShotFit { kFitNone, kFitPush, kFitTowardShooter, kFitLegSide, kFitSpin, kFitSideHit };
+struct ShotSource { const char* name; ShotFit fit; glm::vec3 travel; };
+constexpr ShotSource shot_source(anim::reaction::Base base) {
+    using enum anim::reaction::Base;
+    switch (base) {
+    case Head:  return {"shot_head",  kFitNone,          {0,0,0}};
+    case Front: return {"shot_front", kFitPush,          {0,0,1}};
+    case Back:  return {"shot_back",  kFitPush,          {0,0,-1}};
+    case Side:  return {"shot_side",  kFitSideHit,       {.6f,0,.8f}};
+    case Gut:   return {"shot_gut",   kFitTowardShooter, {0,0,-1}};
+    case Spin:  return {"shot_spin",  kFitSpin,          {0,0,0}};
+    case Knees: return {"shot_knees", kFitTowardShooter, {0,0,-1}};
+    case Leg:   return {"shot_leg",   kFitLegSide,       {1,0,0}};
+    case Walk:  return {"shot_walk",  kFitPush,          {0,0,1}};
+    case Live:  return {"live",       kFitNone,          {0,0,0}};
+    }
+    return {"live",kFitNone,{0,0,0}};
 }
-
-// Which reaction: by where the shot struck (head, legs, trunk), from which side (the bolt's
-// direction against the way the person faces) and how fast the person was moving. The same on
-// every machine: all of it comes from the hit that was sent and the person's own state.
-// (2026-11-27) By WHERE on the body as well: a shot high on one side of the chest - a
-// shoulder - spins the body round that side; a leg gives way on its own side; a chest from the
-// front throws it back, the gut doubles it over; and every clip is then played left for right
-// when the shot came from the other side than the take's (npc_shot_plan).
-// Kinds of the plan: how the direction is fitted after the clip is chosen.
-enum ShotFit : int { kFitNone = 0, kFitPush = 1, kFitTowardShooter = 2, kFitLegSide = 3, kFitSpin = 4, kFitSideHit = 5 };
-struct ShotPick { const ShotClip* clip; int fit; float knock; };
-static ShotPick pick_shot_clip(float height, float lateral, bool from_front, float speed, uint32_t id) {
-    const bool shoulder = height > 1.20f && std::abs(lateral) > 0.13f;
-    if (height > 1.50f && !shoulder) return { &kShotHead, kFitNone, 0.15f };
-    if (speed > 2.4f) return { &kShotRun, kFitNone, 0.25f };
-    if (height < 0.75f) return { &kShotLeg, kFitLegSide, 0.30f };
-    if (shoulder) return { &kShotSpin, kFitSpin, 0.35f };
-    if (!from_front) return { &kShotBack, kFitPush, 0.40f };
-    if (speed > 0.5f) return { &kShotWalk, kFitPush, 0.35f };
-    // (the chest a hand or more off the middle, below the shoulder: down on that side - the take is
-    //  struck on the right, played left for right for the left)
-    if (height >= 1.05f && std::abs(lateral) > 0.09f && id % 2u == 0u) return { &kShotSide, kFitSideHit, 0.35f };
-    if (height < 1.05f) return id % 3u == 0u ? ShotPick{ &kShotFront, kFitPush, 0.40f }
-                             : id % 3u == 1u ? ShotPick{ &kShotKnees, kFitTowardShooter, 0.20f } : ShotPick{ &kShotGut, kFitTowardShooter, 0.25f };
-    return id % 4u == 0u ? ShotPick{ &kShotGut, kFitTowardShooter, 0.25f } : ShotPick{ &kShotFront, kFitPush, 0.45f };
-}
-// What the takes do by their prompts (vibe_prompts/shot.txt), for when a clip's own travel is
-// too small to tell: model space (x right, -z forward), and the turn (+ = to the left).
-static void shot_clip_authored(const char* name, glm::vec3& travel, float& yaw) {
-    const std::string n(name);
-    travel = glm::vec3(0.0f); yaw = 0.0f;
-    if (n == "shot_front" || n == "shot_walk") travel = glm::vec3(0.0f, 0.0f, 1.0f);       // back
-    else if (n == "shot_gut" || n == "shot_back" || n == "shot_run") travel = glm::vec3(0.0f, 0.0f, -1.0f);
-    else if (n == "shot_leg") travel = glm::vec3(1.0f, 0.0f, 0.0f);                        // to the right (the right leg)
-    else if (n == "shot_side") travel = glm::vec3(0.6f, 0.0f, 0.8f);                       // right and back
-    else if (n == "shot_knees") travel = glm::vec3(0.0f, 0.0f, -1.0f);                     // forward
-    else if (n == "shot_spin") yaw = 1.0f;                                                 // to the left (the left shoulder)
 }
 
 void VulkanEngine::npc_dying_pose(float dt) {
@@ -986,19 +945,41 @@ void VulkanEngine::npc_dying_pose(float dt) {
     for (size_t i = 0; i < npc_dying_.size();) {
         NpcDying& d = npc_dying_[i];
         if (d.fresh) { d.fresh = false; ++i; continue; }      // (posed this frame already, as it stood)
-        d.t += dt;
+        const auto& take = anim::reaction::takes[d.in.fall_take];
+        const float step = std::min(dt,d.hand-d.t);
+        d.t += step;
         anim::CharacterAnimationInput in = d.in;
-        in.dt = dt;
-        in.action_clip = d.clip;
-        in.action_time = std::min(d.t, rtm.clip(d.clip).duration);
-        in.action_in_place = false; in.action_warp = false; in.action_warp_full = false;
-        in.action_warp_from_start = false; in.action_end_at_origin = false;
-        in.velocity = in.desired_velocity = glm::vec3(0.0f);
-        in.has_look_at = false; in.teleported = false; in.seated = false;
+        in.dt = step;
+        in.fall_phase = d.t/d.hand;
+        if (d.clip >= 0) {
+            in.action_clip = d.clip;
+            in.action_time = std::min(take.end*in.fall_phase,rtm.clip(d.clip).duration);
+            in.action_in_place = false; in.action_warp = false; in.action_warp_full = false;
+            in.action_warp_from_start = false; in.action_end_at_origin = false;
+            in.action_mirror = d.mirror;
+            in.velocity = in.desired_velocity = glm::vec3(0.0f);
+            in.injury = {};
+        } else if (d.running) {
+            // Continue the stride while support fails. Do not sample the
+            // airborne shot_run capture or apply its travel a second time.
+            const auto v = hit::shot_start_velocity(d.in.velocity,false);
+            const auto offset = glm::vec3(v.x,0,v.z)*(d.t*(1.f-.22f*in.fall_phase));
+            d.model[3] = d.model0[3]+glm::vec4(offset,0);
+            in.position += offset;
+            in.velocity = in.desired_velocity = v*(1.f-.44f*in.fall_phase);
+            if (in.action_clip>=0) {
+                const float length = rtm.clip(in.action_clip).duration;
+                if (length>.001f) in.action_time=std::fmod(in.action_time+d.t,length);
+                in.action_in_place=true;
+            }
+        }
+        in.has_look_at = false; in.teleported = false;
+        in.traffic={}; in.arms_over_clip=false; in.rest_hands=in.hold_hands=0;
+        in.aiming=false; in.reloading=false; in.held=anim::HeldItem::None;
         face_toward(d.av, kEmotions[kEPain], std::max(dt, 1e-3f));          // (shot: the face of it)
         in.face_jaw = std::max(d.av.face[5], 0.0f); in.face_brow = d.av.face[6]; in.face_lid = d.av.face[7];
         // (of the life layers only the posture stays; what was going on lets go by itself)
-        in.life_on_clip = false; in.fidgets = 0.0f; in.layer_clip = anim::kNoClip; in.action_mirror = d.mirror;
+        in.life_on_clip = false; in.fidgets = 0.0f; in.layer_clip = anim::kNoClip;
         in.lod = std::min(d.av.lod, 1);
         // (turned the way the shot pushed, over the first third of a second: about where it stood)
         if (std::abs(d.turn) > 1e-3f) {
@@ -1042,16 +1023,17 @@ void VulkanEngine::npc_dying_pose(float dt) {
             int jumps = 0;
             for (int k = 0; k < kCorpseParts; ++k) {
                 bool j = false;
-                vel[k] = d.have_prev && have ? hit::handover_velocity(now[k], d.parts_prev[k], dt, d.vel_prev[k], d.have_vel, &j) : glm::vec3(0.0f);
+                vel[k] = d.have_prev && have ? hit::handover_velocity(now[k], d.parts_prev[k], step, d.vel_prev[k], d.have_vel, &j) : glm::vec3(0.0f);
+                if (!j && d.have_vel) vel[k]=glm::mix(d.vel_prev[k],vel[k],1.f-std::exp(-step/.032f));
                 jumps += j;
             }
             static const bool log_fly = std::getenv("VIBE_LOG_RAG_FLY") != nullptr;
             if (jumps && log_fly)
                 log::warnf("[rag-fly] the reaction's pose jumped: %d of %d parts moved more than %.0f cm in one frame, %.2f s into %s (lod %d, dt %.3f), the pelvis %.2f m",
-                           jumps, kCorpseParts, double(hit::kPoseJump * 100.0f), double(d.t), rtm.clip(d.clip).name.c_str(), int(d.av.lod), double(dt), double(glm::distance(now[0], d.parts_prev[0])));
+                           jumps, kCorpseParts, double(hit::kPoseJump * 100.0f), double(d.t), take.name, int(d.av.lod), double(step), double(glm::distance(now[0], d.parts_prev[0])));
             if (d.have_prev && have && !jumps) { for (int k = 0; k < kCorpseParts; ++k) d.vel_prev[k] = vel[k]; d.have_vel = true; }
         }
-        if (d.t >= d.hand || !have) {
+        if (d.t >= d.hand-.00001f || !have) {
             // The physics' from here: every part goes on as the clip moved it (as above), and the shot itself adds nothing -
             // the reaction was the clip.
             glm::mat4 vi = d.view_inv;
@@ -1940,19 +1922,36 @@ void VulkanEngine::npc_tick(float dt) {
             if (cls[k].n) log::infof("[npc-float] %s: %d of %d more than 4 cm off; lowest %+.3f, highest %+.3f m", cname[k], cls[k].off, cls[k].n, double(cls[k].lo), double(cls[k].hi));
     }
     });
-    // VIBE_TEST_NPC_KILL=<frame>[,<skip>]: at that frame the six people nearest the eye that have a
-    // body are shot from where the eye is (after the <skip> nearest) - tests of how they fall.
+    // VIBE_TEST_NPC_KILL=<frame>[,<skip>[,<first zone>]]: optionally cycle
+    // through the actual posed hit capsules of the six closest bodies.
     if (static const char* tk = std::getenv("VIBE_TEST_NPC_KILL"); tk) {
-        int at = 0, skip = 0; std::sscanf(tk, "%d,%d", &at, &skip);
+        int at = 0, skip = 0, first = 0; std::sscanf(tk, "%d,%d,%d", &at, &skip, &first);
         if (int(frame_number_) == at) {
             std::vector<std::pair<float, int>> who;
             for (const MpAvatar& a : npc_bodies_) if (a.present && a.id >= 1 && a.id <= uint32_t(npc::kMaxViews) && a.id <= npc_views_.size() && !npc_views_[a.id - 1].hidden) who.push_back({ glm::distance(a.eye, current_frame_view_.eye_pos), int(a.id) - 1 });
             std::sort(who.begin(), who.end());
-            for (size_t i = size_t(skip); i < who.size() && i < size_t(skip) + 6; ++i) {
+            int tested = 0;
+            for (size_t i = size_t(skip); i < who.size() && tested < 6; ++i) {
                 const npc::View& v = npc_views_[size_t(who[i].second)];
-                const glm::vec3 chest = v.pos + glm::vec3(0.0f, v.pose == npc::Pose::Sit ? 0.45f : 1.25f, 0.0f);
+                glm::vec3 target = v.pos + glm::vec3(0.0f, v.pose == npc::Pose::Sit ? 0.45f : 1.25f, 0.0f);
+                bodyhit::Site site;
+                if (first>=1 && first<=int(bodyhit::Zone::RightFoot)) {
+                    for (const auto& a : npc_bodies_) if (a.present && a.id==unsigned(v.id)+1) {
+                        bodyhit::Shape shape;
+                        if (!avatar_shape(a,shape)) break;
+                        const int zone=1+(first-1+tested)%int(bodyhit::Zone::RightFoot);
+                        const auto& part=shape.parts[zone];
+                        target=(part.a+part.b)*.5f;
+                        site.zone=bodyhit::Zone(zone);
+                        break;
+                    }
+                    // Hidden and distant bodies may have no joint rows. Never
+                    // substitute a chest hit in a test of a specific limb.
+                    if (site.zone==bodyhit::Zone::None) continue;
+                }
+                ++tested;
                 log::infof("[npc] test: person %d (pose %d style %d, speed %.1f) at %.1f m", who[i].second, int(v.pose), int(v.style), v.speed, double(who[i].first));
-                npc_hit(who[i].second, chest, glm::normalize(chest - current_frame_view_.eye_pos));
+                npc_hit(who[i].second,target,glm::normalize(target-current_frame_view_.eye_pos),false,site);
             }
         }
     }
@@ -2248,7 +2247,7 @@ void VulkanEngine::npc_pose(float dt) {
             a.id = near_[k].id;
             a.present = true; a.fresh_pose = true; a.unarmed = true;
             a.hit_seq=0; a.hit_age=1e9f; a.hit_power=0.f;
-            a.palette = a.palette_prev = -1; a.pose_rows.clear(); a.wounds = {}; a.wound_next = 0; a.shot_result = MpAvatar::ShotResult::None; a.lod = 0; a.skipped = 0; a.skip_dt = 0.0f;
+            a.palette = a.palette_prev = -1; a.pose_rows.clear(); a.wounds = {}; a.wound_next = 0; a.shot_result = MpAvatar::ShotResult::None; a.shot_site = {}; a.lod = 0; a.skipped = 0; a.skip_dt = 0.0f;
             if (a.animator) a.animator->reset();
             body_of[k] = int(b);
             break;
@@ -4384,18 +4383,27 @@ void VulkanEngine::npc_pose(float dt) {
                 if (npc_->replica()) npc_nodriver_[driver]=3.f;
                 else if (!npc_->kill(driver)) npc_nodriver_[driver]=20.f;
             }
-            // On its feet: the reaction first (npc_dying_pose). On a seat, or in the middle of
-            // sitting down or getting into a car (the hips carried by a warp): the physics' at once.
+            // The traced joint wins over height. A hand over the stomach is
+            // a hand hit, even on a shorter character or a crouched runner.
             const glm::vec3 fwd(std::sin(a.dying_st.yaw), 0.0f, -std::cos(a.dying_st.yaw));
             const glm::vec3 right(-fwd.z, 0.0f, fwd.x);
             const glm::vec3 origin(r.rf.model[3]);
             const float lateral = glm::dot(a.hit_pos - origin, right);        // + the body's right side
-            const ShotPick pick = pick_shot_clip(a.hit_pos.y - origin.y, lateral, glm::dot(a.hit_dir, fwd) < 0.0f, glm::length(r.in.velocity), a.id);
-            const ShotClip& sc = *pick.clip;
+            const auto site = a.shot_site.zone == bodyhit::Zone::None ?
+                bodyhit::estimate(a.hit_pos.y-origin.y,lateral) : a.shot_site;
+            const auto* view = size_t(r.view)<npc_views_.size() ? &npc_views_[r.view] : nullptr;
+            const bool in_car = !r.person || (view && view->hidden && view->car<npc_views_.size());
+            const bool seated = r.in.seated || r.in.action_warp_full || (view && view->pose==npc::Pose::Sit);
+            const float speed = glm::length(glm::vec2(r.in.velocity.x,r.in.velocity.z));
+            const int take_id = anim::reaction::choose(site,lateral,glm::dot(a.hit_dir,fwd),
+                speed,seated,r.in.injury.low>.1f,a.id);
+            const auto& take = anim::reaction::takes[take_id];
+            const auto pick = shot_source(take.base);
             static const bool no_death_clips = std::getenv("VIBE_NO_DEATH_CLIPS") != nullptr;
-            // (struck by a car or thrown by a blast - car_hits.cpp: no reaction of its own, the physics' at once)
-            const int clip = (r.in.seated || r.in.injury.low > .1f || r.in.action_warp || no_death_clips || a.hit_kind != 0 || !sc.play) ? -1 : anim_set_.runtime->find_clip(sc.name);
-            if (clip < 0) {
+            // Preserve the cabin and moving-seat constraints. Overflow goes
+            // straight to physics instead of silently dropping a ninth body.
+            if (in_car || (r.in.action_warp && !r.in.action_warp_full) ||
+                no_death_clips || a.hit_kind!=0 || npc_dying_.size()>=8) {
                 // (shot in a car that drives: the body goes on at the car's speed - npc_hit put it in dying_st)
                 // (not in one: what he moves at on his own - a warp's velocity is not the body's: npc/hit_physics.h shot_start_velocity)
                 const glm::vec3 vel = r.in.seated ? glm::vec3(a.dying_st.vx, 0.0f, a.dying_st.vz) : a.hit_kind != 0 ? r.in.velocity : hit::shot_start_velocity(r.in.velocity, false);
@@ -4407,7 +4415,18 @@ void VulkanEngine::npc_pose(float dt) {
                 continue;
             }
             NpcDying d;
-            d.in = r.in; d.model = r.rf.model; d.view_inv = vi; d.clip = clip; d.hand = sc.hand;
+            d.in = r.in; d.model = r.rf.model; d.view_inv = vi;
+            d.in.fall_take = take_id;
+            d.in.fall_side = site.limb() ? float(site.side()) :
+                (std::abs(lateral)>.035f ? lateral : -glm::dot(a.hit_dir,right)) < 0.f ? -1.f : 1.f;
+            d.clip = take.base == anim::reaction::Base::Live ? -1 : anim_set_.runtime->find_clip(pick.name);
+            d.hand = anim::reaction::duration(take,a.id);
+            d.running = take_id/3==int(anim::reaction::Group::Run);
+            if (d.running && physics_) {
+                const glm::vec3 direction = glm::vec3(r.in.velocity.x,0,r.in.velocity.z)/speed;
+                const auto wall = physics_->raycast_static(origin+glm::vec3(0,.88f,0),direction,speed*d.hand+.32f);
+                if (wall.hit) d.hand = std::clamp((wall.distance-.32f)/speed,.05f,d.hand);
+            }
             {   // the bullet's own push where it struck, on top of the reaction (CharacterAnimator::impact_layer)
                 const glm::mat4 inv = glm::inverse(r.rf.model);
                 d.in.impact_seq = r.in.impact_seq + 1u;
@@ -4417,29 +4436,30 @@ void VulkanEngine::npc_pose(float dt) {
                 d.in.impact_limp = true;
             }
             d.hit_pos = a.hit_pos; d.hit_dir = a.hit_dir;
-            d.model0 = r.rf.model; d.knock = pick.knock;
+            d.model0 = r.rf.model;
             vibe::fn_part([&] {
             {
-                // WHICH WAY IT GOES DOWN (pick_shot_clip's fit). The take's own travel to the
+                // WHICH WAY IT GOES DOWN. The take's own travel to the
                 // hand-over (or, if it hardly moves, what its prompt asked for), in the world;
                 // played left for right when the shot's side is the other one; then the body is
                 // turned, over the first third of a second, by up to 35 degrees so that it goes
                 // down the way the shot pushed it.
-                const anim::Transform rm = a.animator ? a.animator->action_root(clip, sc.hand) : anim::Transform{};
+                const anim::Transform rm = d.clip>=0 && a.animator ? a.animator->action_root(d.clip,take.end) : anim::Transform{};
                 glm::vec3 trav(rm.t.x, 0.0f, rm.t.z);
                 float yaw = glm::cross(glm::vec3(0.0f, 0.0f, -1.0f), rm.r * glm::vec3(0.0f, 0.0f, -1.0f)).y;
-                if (glm::length(trav) < 0.25f) { glm::vec3 t0; float y0; shot_clip_authored(sc.name, t0, y0); trav = t0; if (std::abs(yaw) < 0.2f) yaw = y0; }
+                if (glm::length(trav) < .25f) trav = pick.travel;
+                if (pick.fit==kFitSpin && std::abs(yaw)<.2f) yaw=1.f;
                 const glm::mat3 M(r.rf.model);
                 auto world_of = [&](glm::vec3 m, bool mir) { if (mir) m.x = -m.x; glm::vec3 w = M * m; w.y = 0.0f; return w; };
                 glm::vec3 s(a.hit_dir.x, 0.0f, a.hit_dir.z);
                 s = glm::length(s) > 1e-3f ? glm::normalize(s) : -fwd;
                 glm::vec3 want = s;
                 switch (pick.fit) {
-                case kFitLegSide: d.mirror = (glm::dot(world_of(trav, false), right) > 0.0f) != (lateral > 0.0f); break;
-                case kFitSideHit: d.mirror = (glm::dot(world_of(trav, false), right) > 0.0f) != (lateral > 0.0f); break;
+                case kFitLegSide:
+                case kFitSideHit: d.mirror = (glm::dot(world_of(trav, false), right) > 0.0f) != (d.in.fall_side > 0.f); break;
                 case kFitSpin: {
                     // (the struck shoulder is driven back: a turn about the up axis of r x s; + = to the left)
-                    const float torque = glm::cross(right * lateral, s).y;
+                    const float torque = glm::cross(right * d.in.fall_side, s).y;
                     d.mirror = (yaw > 0.0f) != (torque > 0.0f);
                     break;
                 }
@@ -4456,7 +4476,7 @@ void VulkanEngine::npc_pose(float dt) {
                     const float ang = std::atan2(glm::cross(tw, want).y, glm::dot(tw, want));     // + = about +y
                     d.turn = glm::clamp(ang, -0.61f, 0.61f);
                 }
-                log::infof("[npc] person %u goes down: %s%s, struck %.2f m up, %.2f m %s of the middle; turned %.0f deg", a.id - 1, sc.name,
+                log::infof("[npc] person %u goes down: %s, %s (zone %d, %.2f s)%s, struck %.2f m up, %.2f m %s of the middle; turned %.0f deg", a.id - 1, pick.name,take.name,int(site.zone),double(d.hand),
                            d.mirror ? " (left for right)" : "", double(a.hit_pos.y - origin.y), double(std::abs(lateral)), lateral > 0.0f ? "right" : "left", double(glm::degrees(d.turn)));
             }
             });
@@ -4464,7 +4484,7 @@ void VulkanEngine::npc_pose(float dt) {
             d.av = std::move(a);
             a = MpAvatar{};
             d.av.id = 5000u + d.av.id;
-            if (npc_dying_.size() < 8) npc_dying_.push_back(std::move(d));
+            npc_dying_.push_back(std::move(d));
             continue;
         }
         a.view_inv = r.rf.view_inv;

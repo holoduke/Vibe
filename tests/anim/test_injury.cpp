@@ -1,11 +1,100 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "anim/character_animator.h"
+#include "anim/fall_reaction.h"
 #include "game/npc_injury.h"
 #include "fixtures.h"
 
 using namespace vibe;
 using namespace vibe::anim;
+
+TEST_CASE("the exact contact and posture determine the fall before ragdoll", "[anim][injury][fall]") {
+    using Z = bodyhit::Zone;
+    using G = reaction::Group;
+    bool reached[reaction::count]{};
+    for (uint32_t id=1; id<=150; ++id) {
+        auto check = [&](Z zone,G group,float dir=-1.f,float speed=0.f,bool seated=false,bool low=false) {
+            const bodyhit::Site site{zone,id%2==0};
+            const auto select = [&](bodyhit::Site s) {
+                return reaction::choose(s,0.f,dir,speed,seated,low,id);
+            };
+            const int n=select(site);
+            REQUIRE(n==select(bodyhit::Site::decode(site.wire())));
+            REQUIRE(n/3==int(group));
+            reached[n]=true;
+        };
+        check(Z::Head,G::Head);
+        check(Z::Chest,G::Chest);
+        check(Z::Chest,G::Back,1);
+        check(Z::Chest,G::Flank,0);
+        check(Z::Abdomen,G::Belly);
+        check(Z::LeftArm,G::Shoulder);
+        check(Z::RightHand,G::Hand);
+        check(Z::RightThigh,G::Thigh);
+        check(Z::RightShin,G::Shin);
+        check(Z::LeftFoot,G::Shin);
+        const int foot=reaction::choose({Z::RightFoot},0.f,-1.f,0.f,false,false,id);
+        CHECK(foot%3!=2);
+        check(Z::Chest,G::Run,-1,4);
+        check(Z::Chest,G::Seat,-1,0,true);
+        check(Z::Chest,G::Low,-1,0,false,true);
+    }
+    for (int i=0;i<reaction::count;++i) {
+        CAPTURE(i);
+        CHECK(reached[i]);
+        const auto& take=reaction::takes[i];
+        CHECK(reaction::duration(take,440)!=reaction::duration(take,441));
+    }
+}
+
+TEST_CASE("each fall has distinct skeletal motion and keeps the rig lengths on both sides", "[anim][injury][fall]") {
+    fx::SetFixture f;
+    const auto& rig=f.set.runtime->rig();
+    const auto& sk=f.set.runtime->skeleton();
+    std::vector<std::array<glm::vec3,4>> poses;
+    for (int i=0;i<reaction::count;++i) for (float side:{-1.f,1.f}) {
+        const auto& take=reaction::takes[i];
+        CAPTURE(take.name,side);
+        CharacterAnimator a(f.set);
+        CharacterAnimationInput in;
+        in.dt=1.f/60.f; in.held=HeldItem::None; in.aiming=false;
+        for (int frame=0;frame<8;++frame) a.update(in);
+        in.fall_take=i;
+        in.fall_side=side;
+        const int steps=int(std::ceil(take.seconds/in.dt));
+        float stretch=0, jump=0;
+        std::vector<glm::vec3> prev;
+        for (const auto& m:a.model()) prev.emplace_back(m[3]);
+        for (int frame=0;frame<=steps;++frame) {
+            in.fall_phase=float(frame)/steps;
+            a.update(in);
+            const auto m=a.model();
+            for (int j=1;j<sk.size();++j) {
+                const int parent=sk.parents[j];
+                if (parent<0 || j==rig[Role::Hips]) continue;
+                const glm::vec3 p(m[j][3]);
+                const float length=glm::distance(p,glm::vec3(m[parent][3]));
+                stretch=std::max(stretch,std::abs(length-glm::length(sk.rest_local(j))));
+                jump=std::max(jump,glm::distance(prev[j],p));
+                prev[j]=p;
+            }
+        }
+        REQUIRE(a.debug().invalid_poses==0);
+        CHECK(stretch<.001f);
+        CHECK(jump<.2f);
+        if (side<0) continue;
+        std::array<glm::vec3,4> sample{};
+        int k=0;
+        for (Role r:{Role::Head,Role::RightHand,Role::LeftHand,Role::RightLeg})
+            sample[k++]=glm::vec3(a.model()[rig[r]][3]);
+        for (const auto& other:poses) {
+            float delta=0;
+            for (int j=0;j<4;++j) delta+=glm::distance(sample[j],other[j]);
+            CHECK(delta>.015f);
+        }
+        poses.push_back(sample);
+    }
+}
 
 TEST_CASE("A knockdown waits for firm ground and a clear road, then recovers without adding gunshot wounds","[injury][pedestrian][getup]") {
     using namespace vibe::game;

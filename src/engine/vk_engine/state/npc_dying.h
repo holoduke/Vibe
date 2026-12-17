@@ -1,5 +1,5 @@
 #pragma once
-// Somebody of the NPC world who was shot standing or walking (VulkanEngine::npc_dying_; npc_world.cpp
+// A shot NPC reacting before physics takes over (VulkanEngine::npc_dying_; npc_world.cpp
 // npc_dying_pose). Out of engine/vk_engine.h since 2026-12-03: it holds an animator's input by value, and
 // vk_engine.h no longer includes the animator. Include it where npc_dying_ is touched.
 #include "engine/vk_engine.h"
@@ -20,7 +20,7 @@ struct VulkanEngine::NpcDying {
     bool      mirror = false;                      // the clip played left for right (the side the shot came from)
     float     turn = 0.0f;                         // radians the body is turned over the first moments, so it goes down the way the shot pushed
     glm::mat4 model0{1.0f};                        // where it stood when hit
-    float     knock = 0.0f;                        // how hard the shot pushes the part it hit when the physics takes over
+    bool      running = false;                     // retain the stride and its forward travel until release
     int       hit_part = -1;                       // which of the ragdoll's parts the shot struck (found in the first pose)
     bool      fresh = true, have_prev = false;
 };

@@ -39,11 +39,33 @@ are made with Tencent HY-Motion 1.0 (text to motion) on this PC.
   Loops: `action_in_place` (a walk played while the caller moves the body) and `action_warp_full`
   (hips on the seat for the whole loop).
 
-## Death (2026-11-25): shot people react, then fall
+## Shot reactions and the transition to ragdoll
+
+`src/anim/fall_reaction.h` defines 36 performances. Each uses two additive
+skeletal keys over a capture or the current pose. The first key catches the
+impact. The second shifts the weight as the knees give way. A separate
+curve delays the head and arms. Leg IK keeps the supporting foot on its
+original path while the struck foot can slip or draw back.
+
+`reaction::choose` uses the capsule from the hit event, the direction of
+travel, the current posture and the character ID. A hand held over the
+abdomen still receives a hand reaction. The animator mirrors the side
+using the character's own left and right. A runner carries the current
+stride into the stumble. A wall ahead shortens that reaction. Reaction
+time varies by up to ten percent per character. Seated
+people and those already low keep their current support pose.
+
+`npc_dying_pose` hands the final pose and filtered velocity of each body
+part to `corpse_spawn`. Vehicle occupants, people entering or leaving a
+seat, blast and car impacts, and overflow beyond eight active reactions
+go directly to physics. The multiplayer player character uses its own
+fall logic.
+
+### Source captures
 
 - Takes: `vibe_prompts/shot.txt` (8 prompts x seeds 11, 23, 37). Every take stands still for one or two seconds before it reacts, so the chosen ones are CUT with `vibe_trim.sh <in> <out> <first> <last>` (in the hy-motion folder) to begin at the reaction. Chosen by the numbers of the hips (height at start / lowest, when they pass 85 % and 70 % of the start, travel):
 
-  | clip | take | frames kept | the physics takes over at |
+  | clip | take | frames kept | original cut time |
   |---|---|---|---|
   | `shot_front` | s37 | 6 - 80 | 1.63 s |
   | `shot_gut` | s11 | 43 - 100 | 1.07 s |
@@ -56,9 +78,12 @@ are made with Tencent HY-Motion 1.0 (text to motion) on this PC.
   | `shot_knees` | s37 (`shot2.txt`) | 28 - 96 | 1.80 s |
   | `shot_side` | s11 (`shot2.txt`) | 36 - 88 | 1.07 s |
 
-- (2026-11-27) The choice also looks at the side the bolt struck (a shoulder, the side of the chest, which leg) and every clip may be played left for right and turned up to 35 degrees so the body goes down the way the shot pushed: docs/ARCHITECTURE.md "Falling the way the shot drove".
-- Played by `npc_world.cpp` (`pick_shot_clip`, `npc_dying_pose`): which clip follows from where the bolt struck (above 1.5 m the head, under 0.75 m a leg), from which side, and how fast the person moved. At the hand-over time (the hips have begun to drop) the pose becomes a ragdoll whose parts go on at the speed the clip moved them (`corpse_spawn(..., part_velocity)`); the fall and the landing are the physics'. On a seat, or in the middle of an act that warps the hips: the ragdoll at once.
-- Not yet: players killed in multiplayer still buckle for 0.38 s and fall (multiplayer.cpp); seated people have no clip of their own.
+The table records the original cuts. Each performance has a safe last
+sample (`end`) and a time to release (`seconds`). The airborne `shot_run`
+take is unused, and `shot_front` ends before the jump in the recording.
+For a frame-by-frame check, run with `VIBE_TEST_NPC_KILL=450,0,10`
+(up to six posed bodies, cycling from the left thigh to the right foot),
+`VIBE_SHOT_FRAMES=450,466,480,500,532,560` and `VIBE_LOG_RAG_FLY=1`.
 
 ## 3. Playing one (`CharacterAnimationInput`, `CharacterAnimator::action`)
 

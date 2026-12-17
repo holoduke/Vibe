@@ -169,6 +169,7 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         if (av.id == id && av.present) {
             avatar_wound(av, hit, dir, site, true);
             av.shot_result = rescue ? MpAvatar::ShotResult::Rescue : MpAvatar::ShotResult::Dead;
+            av.shot_site = site;
             av.die = true; av.hit_kind = 0; av.hit_pos = hit; av.hit_dir = dir; av.hit_power = 1.0f; av.hit_age = 0.0f;
             av.dying_st.yaw = v.yaw;
             av.dying_st.vx = car ? std::sin(car->yaw) * car->speed : 0.0f;       // (in a car: the body goes on as the car went)

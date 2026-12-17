@@ -1732,6 +1732,7 @@ private:
         bool          hit_lives = false;
         enum class ShotResult : uint8_t { None, Dead, Rescue };
         ShotResult    shot_result = ShotResult::None;
+        bodyhit::Site shot_site{};                 // exact capsule, including the character's own left/right
         glm::vec3     hit_vel{0.0f};
         float         hit_edge = 0.0f;
         bool          foot_left = false;

@@ -6,6 +6,7 @@
 #include "anim/sole_contact.h"
 #include "anim/climb_contact.h"
 #include "anim/shoulder_girdle.h"
+#include "anim/fall_reaction.h"
 
 #include "game/player.h"
 
@@ -742,6 +743,7 @@ void CharacterAnimator::update(const CharacterAnimationInput& in) {
         traffic_layer(in);
     if (in.injury.weight > 0.f && !in.seated && !in.first_person && !in.swimming && in.dying <= 0.f)
         injury_layer(in);
+    if (in.fall_take >= 0) fall_layer(in);
     // A CHANGE OF THE LEVEL OF DETAIL (post_): carried over, not popped. (From level 3 there is nothing
     // shown to carry over from.)
     if (started_ && post_lod_ >= 0 && post_lod_ < 3 && post_lod_ != in.lod && !in.teleported) post_.transition_still(pose_);
@@ -2200,6 +2202,68 @@ bool CharacterAnimator::flinch_layer(const CharacterAnimationInput& in) {
         }
     }
     return false;
+}
+
+// Additional motion during loss of balance, after the localized impact.
+void CharacterAnimator::fall_layer(const CharacterAnimationInput& in) {
+    if (in.fall_take >= reaction::count) return;
+    const auto& rt = *set_.runtime;
+    const auto& rig = rt.rig();
+    const auto& take = reaction::takes[in.fall_take];
+    const float t = std::clamp(in.fall_phase,0.f,1.f);
+    if (t <= 0.f) return;
+    const float side = in.fall_side;
+    const float caught = glm::smoothstep(0.f,take.catch_at,t);
+    // Let the wrists and head lag the trunk. The knees are still yielding
+    // at release, so the first physics step inherits downward velocity.
+    const auto sample = [&](float reaction::Key::*field, float delay=0.f) {
+        const float u = std::max(0.f,(t-delay)/(1.f-delay));
+        const float a = glm::smoothstep(0.f,take.catch_at,u);
+        const float b = glm::smoothstep(take.catch_at,1.f,u);
+        return glm::radians(glm::mix(a*(take.catch_pose.*field),take.release.*field,b));
+    };
+    using K = reaction::Key;
+    const float fold = -sample(&K::fold), lean = -side*sample(&K::lean), twist = side*sample(&K::twist);
+    const auto roll = [](float angle) { return glm::angleAxis(angle,glm::vec3(0,0,1)); };
+    const auto rotate = [&](Role r, glm::quat q) { if (rig[r]>=0) rotate_in_model(rig[r],q); };
+    for (Role r : {Role::Spine,Role::Spine1,Role::Spine2})
+        rotate(r,roll(lean/3.f)*quat_yaw(twist/3.f)*rot_x(fold/3.f));
+    rotate(Role::Neck,roll(lean*.22f)*rot_x(-sample(&K::chin,.06f)*.55f));
+    rotate(Role::Head,quat_yaw(-twist*.23f)*rot_x(-sample(&K::chin,.09f)*.45f));
+    for (int i=0; i<2; ++i) {
+        const float s = i ? 1.f : -1.f;
+        const bool near_side = s==side;
+        const float out = sample(near_side ? &K::arm : &K::other_arm,near_side ? .01f : .07f);
+        const float reach = sample(near_side ? &K::reach : &K::other_reach,.07f);
+        rotate(i ? Role::RightArm : Role::LeftArm,roll(s*out)*rot_x(reach*.77f));
+        rotate(i ? Role::RightForeArm : Role::LeftForeArm,rot_x(reach*.23f));
+    }
+
+    const int hips = rig[Role::Hips];
+    if (hips>=0 && take.drop>0.f && !in.seated) {
+        const float sink = t*t*(.75f+.25f*caught);
+        const float drop = std::min(take.drop*sink,std::max(0.f,model_[hips][3].y-.46f));
+        if (drop>.0001f) {
+            glm::vec3 ankle[2]{};
+            const int foot[2] = {rig[Role::LeftFoot],rig[Role::RightFoot]};
+            for (int i=0;i<2;++i) if (foot[i]>=0) ankle[i]=glm::vec3(model_[foot[i]][3]);
+            const int parent = rt.skeleton().parents[hips];
+            const glm::mat3 P = parent<0 ? glm::mat3(1.f) : glm::mat3(model_[parent]);
+            pose_[hips].t += glm::transpose(P)*glm::vec3(-side*drop*.22f,-drop,drop*.16f);
+            rt.local_to_model(*ctx_,pose_,model_);
+            for (int i=0;i<2;++i) {
+                const int a=rig[i ? Role::RightUpLeg : Role::LeftUpLeg];
+                const int b=rig[i ? Role::RightLeg : Role::LeftLeg];
+                if (a<0 || b<0 || foot[i]<0) continue;
+                const float s = i ? 1.f : -1.f;
+                if (s==side) ankle[i].z += take.slide*(drop/take.drop);
+                const glm::vec3 upper(model_[a][3]), lower(model_[b][3]);
+                const glm::vec3 pole = lower-upper+glm::vec3(.025f*s,0,-.085f);
+                fit_limb(a,b,foot[i],ankle[i],&pole);
+            }
+        }
+    }
+    rt.local_to_model(*ctx_,pose_,model_);
 }
 
 // A BULLET'S IMPACT (2026-11-30, the owner: "more bullet effect when hitting someone, like real

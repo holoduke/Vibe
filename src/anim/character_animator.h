@@ -517,6 +517,8 @@ struct CharacterAnimationInput {
     glm::vec3 impact_dir{0.0f, 0.0f, 1.0f};
     float     impact_power = 0.0f;           // 1 = a rifle bullet; 0 = none
     bool      impact_limp = false;           // the body is dying: it does not come back from it
+    int       fall_take = -1;                // fall_reaction.h, -1 outside the reaction
+    float     fall_phase = 0.f, fall_side = 1.f;
     bool      reloading = false;         // false while a reload runs = it was interrupted
     // Aiming (the player holds the aim button): the rifle is up in the shoulder, the head on the
     // sights. Not aiming it is carried at the ready - lower, canted, the muzzle down until a
@@ -854,6 +856,7 @@ private:
     void hold_layer(const CharacterAnimationInput& in, float dt);       // hands on what is carried (hold_layer.cpp)
     void rest_layer(const CharacterAnimationInput& in);                 // forearms on a counter (hold_layer.cpp)
     void impact_layer(const CharacterAnimationInput& in, float dt);     // a bullet's push on the bones it reaches (character_animator.cpp)
+    void fall_layer(const CharacterAnimationInput& in);
     glm::vec3 rest_from_[2]{};                                          // (the wrists as the layers below had them; model space)
     float rest_k_[2] = { 0.0f, 0.0f };                                  // (how much each was put on the surface)
     // A blend of two rotations that goes on the way it went last frame (steady_mix, hold_layer.cpp).
