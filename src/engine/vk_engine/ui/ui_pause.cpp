@@ -25,6 +25,7 @@
 #include "engine/vk_engine/state/story.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/internal.h"
+#include "npc/npc.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/multiplayer.h"
@@ -186,7 +187,7 @@ void VulkanEngine::menu_keys(InputFrame& in, bool menu_edge, float dt) {
     }
     // VIBE_TEST_MENU=<page>[:<entry>]: the menu open at frame 5 on main / restart (its question) / location / demo / settings (controls, cpad, weather: the settings on that tab), that entry chosen; go:<spot id> travels there at frame 60, dorestart restarts at frame 60 (tests)
     static const char* test = std::getenv("VIBE_TEST_MENU");
-    if (test && frame_number_ == 5 && std::strncmp(test, "go:", 3) != 0 && std::strcmp(test, "dorestart") != 0) {
+    if (test && std::strncmp(test,"dosave:",7)!=0 && frame_number_ == 5 && std::strncmp(test, "go:", 3) != 0 && std::strcmp(test, "dorestart") != 0) {
         const char* colon = std::strchr(test, ':');
         const int entry = colon ? std::atoi(colon + 1) : -1;
         menu::open(G.st);
@@ -449,8 +450,9 @@ void VulkanEngine::build_menu_ui() {
         const menu::Page before = G.st.page;
         if (frame_number_ == 60 && before == menu::Page::Main) {
             const char* test = std::getenv("VIBE_TEST_MENU");
-            if (test && (!std::strcmp(test, "freeroam") || !std::strcmp(test, "doquit"))) {
-                G.st.sel = int(!std::strcmp(test, "doquit") ? menu::Item::Quit : menu::Item::FreeRoam);
+            if (test && (!std::strcmp(test, "freeroam") || !std::strcmp(test, "doquit") || !std::strcmp(test, "dosave"))) {
+                G.st.sel = int(!std::strcmp(test, "doquit") ? menu::Item::Quit :
+                               !std::strcmp(test, "dosave") ? menu::Item::Save : menu::Item::FreeRoam);
                 in = menu::Input{};
                 in.accept = true;
             }
@@ -479,6 +481,13 @@ void VulkanEngine::build_menu_ui() {
         case menu::Cmd::Resume: menu_close(); break;
         case menu::Cmd::Restart: menu_close(); if (not_flying("RESTART")) game_restart(); break;
         case menu::Cmd::Travel: menu_close(); if (not_flying("LOCATION") && G.st.travel >= 0 && G.st.travel < n_spots) G.go.start(G.st.travel); break;
+        case menu::Cmd::Save:
+            if (npc_ && npc_->replica()) G.toast="THE HOST SAVES THIS WORLD";
+            else if (!npc_ || story_active()) G.toast="SAVE AVAILABLE IN FREE ROAM";
+            else if (save_settings() && npc_->save_now()) G.toast="WORLD SAVED";
+            else G.toast="COULD NOT SAVE THE COMPLETE WORLD";
+            G.toast_t=3.f;
+            break;
         case menu::Cmd::PlayDemo:
             if (!showcase::child_running())
                 showcase::launch_failed = !showcase::play(showcase::menu[G.st.sel]);

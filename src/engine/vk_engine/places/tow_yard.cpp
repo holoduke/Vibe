@@ -230,7 +230,6 @@ void VulkanEngine::tow_yard_drop(uint32_t wreck) {
 void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>& reported) {
     if (!yard_load() || jeep_all_.empty()) return;
     Yard& Y = yard();
-    Y.left.resize(jeep_all_.size(), 0.0f);
     static const float left_after = env_f("VIBE_TOW_LEFT", npc::kTowLeft);      // VIBE_TOW_LEFT=<s>: a players' car left in a lane is towed after that long (default 120 s; tests)
     static const float away = env_f("VIBE_TOW_AWAY", npc::kTowAway);            // VIBE_TOW_AWAY=<m>: ... with every player that far from it (default 150 m; tests)
     // VIBE_TEST_TOW=<frame>[,<metres>]: at that frame the players' car nearest the player that nobody drives is put in a lane of the road nearest to a point that far (70 m) from him - tests with VIBE_TOW_LEFT / VIBE_TOW_AWAY
@@ -290,8 +289,12 @@ void VulkanEngine::tow_yard_scan(float dt, npc::Works& M, std::vector<uint32_t>&
             else { log::infof("[tow] a wreck that went unseen: no bay free in the tow yard for an NPC car - scrapped"); Y.unseen.clear(); }
         }
     }
+    // yard_make can append a recovered car to jeep_all_ during this scan.
+    // Give it a fresh timer before visiting the fleet, keeping existing timers.
+    const size_t car_count = jeep_all_.size();
+    Y.left.resize(car_count, 0.0f);
     int spot = 1;                          // (looked for once a scan, when a car is due: yard_spot)
-    for (size_t i = 0; i < jeep_all_.size(); ++i) {
+    for (size_t i = 0; i < car_count; ++i) {
         const JeepState& J = *jeep_all_[i];
         if (!J.posed) { Y.left[i] = 0.0f; continue; }
         const glm::vec3 p(J.st.body[3]);

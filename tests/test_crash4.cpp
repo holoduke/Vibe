@@ -4,6 +4,7 @@
 // grows with the energy, nothing passes through, and a hard hit lifts the car (pitch), an offset one turns it.
 #include "engine/cage_car.h"
 #include "engine/car_damage.h"
+#include "engine/car_edge_sweep.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -187,6 +188,34 @@ void tell(const char* what, const Run& r) {
                 what, double(r.t90), double(r.peak_g), double(r.crush), double(r.p_before), double(r.p_after), double(r.car_v), double(r.other_v), double(r.min_gap), double(r.pitch), double(r.yaw), double(r.roll), double(r.o_pitch), double(r.o_roll), r.o_lying ? " LYING" : "", double(r.min_d2), double(r.ca), double(r.cb));
 }
 }  // namespace
+
+TEST_CASE("Folding edges can cross twice in a single crash substep", "[softpair][edgesweep]") {
+    const car_edge::Sweep rail{{0,0,0},{1,0,0},{0,0,0},{1,0,0}};
+    // At y=0 the moving edge has height (t-.25)(t-.75).
+    car_edge::Sweep fold{{.5f,0,.1875f},{.5f,1,.1875f},{.5f,-1,-.8125f},{.5f,0,.1875f}};
+    const auto first = car_edge::first_crossing(rail,fold);
+    CHECK(std::abs(first.time - .25f) < 1.e-6f);
+    CHECK(std::abs(first.r - .5f) < 1.e-6f);
+    CHECK(std::abs(first.s - .25f) < 1.e-6f);
+    CHECK(car_edge::first_crossing(rail,fold,.24f).time > 1.f);
+    // The first root now lies beyond the end of the rail.
+    fold.a0.x = fold.b0.x = -.5f;
+    const auto second = car_edge::first_crossing(fold,rail);
+    CHECK(std::abs(second.time - .75f) < 1.e-6f);
+    CHECK(std::abs(second.r - .75f) < 1.e-6f);
+    CHECK(std::abs(second.s - .25f) < 1.e-6f);
+    fold.a1.x = fold.b1.x = -.1f;
+    CHECK(car_edge::first_crossing(rail,fold).time > 1.f);
+}
+
+TEST_CASE("A sweeping rail finds a single crossing and ignores near misses", "[softpair][edgesweep]") {
+    const car_edge::Sweep a{{0,0,0},{1,0,0},{0,0,0},{1,0,0}};
+    car_edge::Sweep b{{.5f,-1,1},{.5f,1,1},{.5f,-1,-2},{.5f,1,-2}};
+    CHECK(std::abs(car_edge::first_crossing(a,b).time - 1.f/3.f) < 1.e-6f);
+    b.a1.z = b.b1.z = .00001f;
+    CHECK(car_edge::first_crossing(a,b).time > 1.f);
+    CHECK(car_edge::first_crossing(a,a).time > 1.f);
+}
 
 TEST_CASE("Two free chassis conserve horizontal momentum without adding energy", "[softpair]") {
     struct FreeFall : cage_car::World {

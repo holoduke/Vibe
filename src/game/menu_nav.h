@@ -27,11 +27,11 @@ namespace vibe::game::menu {
 enum class Page : uint8_t { Closed, Main, Confirm, Location, Settings, Demo };
 inline constexpr int demo_columns = 4;
 // What the game is asked to do by a step (at most one thing).
-enum class Cmd : uint8_t { None, Resume, Restart, Travel, Quit, Map, Story, PlayDemo, FreeRoam };
+enum class Cmd : uint8_t { None, Resume, Restart, Travel, Quit, Map, Story, PlayDemo, FreeRoam, Save };
 // Main's entries, in order. Quit is left out when the game has no way to quit (Config::quit).
-enum class Item : uint8_t { Resume, Story, FreeRoam, Demo, Restart, Location, Map, Settings, Quit, Count };
+enum class Item : uint8_t { Resume, Story, FreeRoam, Demo, Restart, Location, Map, Save, Settings, Quit, Count };
 inline const char* item_label(Item i) {
-    static const char* const k[] = { "RESUME", "STORY MODE", "FREE ROAM", "DEMO", "RESTART", "LOCATION", "MAP", "SETTINGS", "QUIT" };
+    static const char* const k[] = { "RESUME", "STORY MODE", "FREE ROAM", "DEMO", "RESTART", "LOCATION", "MAP", "SAVE WORLD", "SETTINGS", "QUIT" };
     return k[int(i) < int(Item::Count) ? int(i) : 0];
 }
 
@@ -139,6 +139,7 @@ inline Cmd step(State& s, const Input& in, const Config& c) {
         case Item::Demo:     detail::enter(s, Page::Demo, 0); return Cmd::None;
         case Item::Map:      close(s); return Cmd::Map;
         case Item::Settings: detail::enter(s, Page::Settings, 0); return Cmd::None;
+        case Item::Save:     return Cmd::Save;
         case Item::Quit:     return Cmd::Quit;
         default:             return Cmd::None;
         }

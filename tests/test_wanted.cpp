@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "game/wanted.h"
+#include "engine/traffic_law.h"
+#include "npc/pedestrian_contact.h"
 #include "engine/restricted_areas.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
@@ -14,6 +16,131 @@
 using namespace vibe;
 namespace wt = vibe::game::wanted;
 namespace ar = vibe::npc::armed;
+
+namespace law = vibe::traffic_law;
+
+TEST_CASE("traffic reports use one star without stacking minor violations into gunfire", "[wanted][roadlaw]") {
+    wt::State s;
+    for (auto c : {wt::Crime::RedLight,wt::Crime::Speeding,wt::Crime::AutoTheft,wt::Crime::PatrolHit,wt::Crime::OfficerHit}) {
+        CHECK(wt::floor_of(c)==1);
+        CHECK(wt::needs_witness(c)==(c!=wt::Crime::PatrolHit && c!=wt::Crime::OfficerHit));
+        s.crime(c);
+        CHECK(s.stars==1);
+        CHECK(s.police_only());
+    }
+    s.crime(wt::Crime::Hurt);
+    CHECK_FALSE(s.police_only());
+    s.crime(wt::Crime::RedLight);
+    CHECK(s.stars==2);
+    s.crime(wt::Crime::KillArmed);
+    CHECK(s.stars==4);
+}
+
+TEST_CASE("soldiers leave traffic stops to police until another offence", "[wanted][roadlaw]") {
+    wt::State s;
+    s.crime(wt::Crime::Speeding);
+    CHECK_FALSE(s.shot(false,false));
+    CHECK(s.police_only());
+    CHECK_FALSE(s.shot(true,false));  // a heard gunshot also carries one star
+    CHECK_FALSE(s.police_only());
+    s.crime(wt::Crime::RedLight);
+    CHECK_FALSE(s.police_only());
+    s.tick(wt::kDecayS+1.f,false);
+    CHECK(s.stars==0);
+    s.crime(wt::Crime::PatrolHit);
+    CHECK(s.police_only());
+    s.shot(true,true);
+    CHECK_FALSE(s.police_only());
+}
+
+TEST_CASE("police feel real knocks but a nudge still brings no stars", "[wanted][roadlaw]") {
+    using hit::RoadResponse;
+    CHECK(hit::road_response(2,2,false,true,true)==RoadResponse::None);
+    CHECK(hit::road_response(4,1,false,true,true)==RoadResponse::None);
+    CHECK(hit::road_response(4,4,false,true,true)==RoadResponse::Officer);
+    CHECK(hit::road_response(4,4,false,true,false)==RoadResponse::None);
+    CHECK(hit::road_response(4,4,false,false,true)==RoadResponse::None);
+    CHECK(hit::road_response(7,7,false,true,true)==RoadResponse::Hurt);
+    CHECK(hit::road_response(20,20,true,true,true)==RoadResponse::Fatal);
+}
+
+TEST_CASE("traffic witnesses need a police identity, a clear view and range", "[wanted][roadlaw]") {
+    npc::View witness;
+    witness.look=uint8_t(uint8_t(npc::Dress::Garrison)<<4) | npc::kLookPolice;
+    const auto visible=[](auto,auto){return true;};
+    const auto blocked=[](auto,auto){return false;};
+    for (bool car:{false,true}) {
+        witness.kind=car ? npc::Kind::Car : npc::Kind::Person;
+        witness.style=car ? npc::kCarPolice : 0;
+        CHECK(law::sees(witness,{0,1,-30},visible));
+        CHECK_FALSE(law::sees(witness,{0,1,-30},blocked));
+        CHECK_FALSE(law::sees(witness,{0,1,15},visible));
+        CHECK_FALSE(law::sees(witness,{0,1,-90},visible));
+        witness.hidden=true;
+        CHECK_FALSE(law::sees(witness,{0,1,-15},visible));
+        witness.hidden=false;
+    }
+    witness.style=0;
+    CHECK_FALSE(law::sees(witness,{0,1,-10},visible));
+    witness.kind=npc::Kind::Person;
+    witness.look=uint8_t(uint8_t(npc::Dress::Soldier)<<4);
+    CHECK_FALSE(law::sees(witness,{0,1,-10},visible));
+}
+
+TEST_CASE("the front bumper crosses the actual inbound stop line on red", "[wanted][roadlaw]") {
+    law::Vehicle a,b;
+    a.box.c={0,3.3f};
+    b.box.c={0,1.3f};
+    a.velocity=b.velocity={0,-25};
+    const glm::vec2 line{0,0},dir{0,-1};
+    REQUIRE(law::continuous(a,b,.08f));
+    CHECK(law::ran_red(a,b,line,dir,2,0,true,true));
+    CHECK_FALSE(law::ran_red(a,b,line,dir,2,0,false,true));
+    CHECK_FALSE(law::ran_red(a,b,line,dir,2,0,true,false));
+    CHECK_FALSE(law::ran_red(a,a,line,dir,2,0,true,true));
+    CHECK_FALSE(law::ran_red(b,a,line,dir,2,0,true,true));
+    CHECK_FALSE(law::ran_red(a,b,line,-dir,2,0,true,true));
+    CHECK_FALSE(law::ran_red(a,b,{3,0},dir,2,0,true,true));
+    CHECK_FALSE(law::ran_red(a,b,line,dir,2,6,true,true));
+    auto c=b;
+    c.box.c.y=-2;
+    CHECK_FALSE(law::ran_red(b,c,line,dir,2,0,true,true));
+    c.box.c.y=-60;
+    CHECK_FALSE(law::continuous(a,c,.08f));
+    a.box.az=b.box.az={1,0};
+    a.box.c={3,0}; b.box.c={1,0};
+    CHECK(law::ran_red(a,b,line,{-1,0},2,0,true,true));
+}
+
+TEST_CASE("a driver has to close into a patrol vehicle to cause a ram", "[wanted][roadlaw]") {
+    law::Vehicle a,b,p,q;
+    a.box.c={0,5}; b.box.c={0,4.6f};
+    a.velocity={0,-10};
+    CHECK(law::rammed(a,b,p,q));
+    CHECK_FALSE(law::rammed(a,a,p,q));
+    a.velocity={0,-2};
+    CHECK_FALSE(law::rammed(a,b,p,q));
+    p.velocity={0,15};
+    a.velocity={0,0};
+    CHECK_FALSE(law::rammed(a,b,p,q));
+    a.velocity={0,-12}; p.velocity={0,-11};
+    CHECK_FALSE(law::rammed(a,b,p,q));
+    p.velocity={0,0}; p.height=5;
+    CHECK_FALSE(law::rammed(a,b,p,q));
+    p.height=0; a.box.c.x=b.box.c.x=2.4f;
+    CHECK_FALSE(law::rammed(a,b,p,q));
+}
+
+TEST_CASE("speeding requires sustained speed near the lights", "[wanted][roadlaw]") {
+    law::SpeedCheck s;
+    for (int i=0;i<30;++i) CHECK_FALSE(s.check(.1f,35,false));
+    for (int i=0;i<30;++i) CHECK_FALSE(s.check(.1f,23,true));
+    for (int i=0;i<7;++i) CHECK_FALSE(s.check(.1f,26,true));
+    CHECK(s.check(.1f,26,true));
+    CHECK_FALSE(s.check(.1f,26,true));
+    CHECK_FALSE(s.check(.1f,12,true));
+    CHECK_FALSE(s.check(.1f,35,true));
+}
 
 TEST_CASE("restricted areas leave visitors, released players and overflights alone", "[wanted]") {
     using vibe::restricted_areas::stars;

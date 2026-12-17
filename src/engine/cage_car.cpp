@@ -1,6 +1,7 @@
 // THE CAGE-DRIVEN CAR (cage_car.h).
 #include "engine/cage_car.h"
 #include "engine/car_response.h"
+#include "engine/car_edge_sweep.h"
 #include "engine/car_tyre_contact.h"
 
 #include <glm/geometric.hpp>
@@ -1280,31 +1281,14 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
             edges(b,[&](size_t k,size_t l) {
                 if (glm::any(glm::lessThan(glm::max(glm::max(b.x_[k],b.x_[l]),glm::max(b.sweep_[k],b.sweep_[l])),lo)) ||
                     glm::any(glm::greaterThan(glm::min(glm::min(b.x_[k],b.x_[l]),glm::min(b.sweep_[k],b.sweep_[l])),hi))) return;
-                glm::vec3 e,f,d,g;
-                auto plane=[&](float t) {
-                    const auto a=glm::mix(sweep_[i],x_[i],t), q=glm::mix(b.sweep_[k],b.x_[k],t);
-                    e=glm::mix(sweep_[j],x_[j],t)-a;
-                    f=glm::mix(b.sweep_[l],b.x_[l],t)-q;
-                    d=q+offset-a;
-                    g=glm::cross(e,f);
-                    return glm::dot(d,g);
-                };
-                const float start=plane(0),end=plane(1);
-                if (start*end>0 || std::abs(start-end)<1e-8f) return;
-                float left=0,right=1;
-                for (int it=0;it<10;++it) {
-                    float t=(left+right)*.5f;
-                    if ((plane(t)>0)==(start>0)) left=t; else right=t;
-                }
-                if (right>=earliest) return;
-                plane(right);
-                const float den=glm::dot(g,g);
-                if (den<1e-8f) return;
-                float r=glm::dot(glm::cross(d,f),g)/den, s=glm::dot(glm::cross(d,e),g)/den;
-                if (r<0 || r>1 || s<0 || s>1) return;
+                const auto hit = car_edge::first_crossing(
+                    {sweep_[i],sweep_[j],x_[i],x_[j]},
+                    {offset+b.sweep_[k],offset+b.sweep_[l],offset+b.x_[k],offset+b.x_[l]}, earliest);
+                if (hit.time >= earliest) return;
+                const float r = hit.r, s = hit.s;
                 const auto p=glm::mix(x_[i],x_[j],r),q=offset+glm::mix(b.x_[k],b.x_[l],s);
                 if (glm::dot(p-q,n)<0) return;
-                earliest=right;
+                earliest=hit.time;
                 samples[count]={{glm::dot(p,u),glm::dot(p,v)},
                     {{i,j,i},{1-r,r,0},glm::dot(p,n)},{{k,l,k},{1-s,s,0},-glm::dot(q,n)}};
             });
@@ -1411,7 +1395,16 @@ void Car::solve_pair(Car& b, float h, PairStats& stats) {
         const float response=car_response::contact_response(h/(h+relaxation),closing,depth,stroke,slip,
             squeeze || hooked || !end_contact || std::abs(glm::dot(v_cm_-b.v_cm_,n))>10.f || s.ramp!=0,guard);
         const float jn = response*std::max(0.0f,closing)/inv;
-        const glm::vec3 J = jn*axis + tangent*std::min(1.0f/inv,(end_contact ? .25f:car_response::friction(slip,depth,guard))*jn/std::max(slip,1e-6f));
+        // A corner skating across the opposing bumper can slide before
+        // the metal folds together. Keep the vertical bite of the rails,
+        // including a nose riding up under a trapped car.
+        float mu = end_contact ? .25f : car_response::friction(slip,depth,guard);
+        if (end_contact && offsetEnds && !squeeze && !hooked && s.ramp == 0) {
+            const float across = std::abs(glm::dot(tangent,u));
+            const float scrape = std::min(mu,car_response::friction(across,depth,guard));
+            mu = glm::mix(mu,scrape,across*across/std::max(slip*slip,1.e-6f));
+        }
+        const glm::vec3 J = jn*axis + tangent*std::min(1.0f/inv,mu*jn/std::max(slip,1e-6f));
         // Integrate the impulse in this substep, including the attached core.
         // Project any remaining drift at the loaded nodes only. This lets
         // the rails shorten without translating the entire car backwards.
@@ -2189,6 +2182,7 @@ void Car::substep(float h) {
     // ---- the wheels: springs, anti-roll bars, tyres
     float F[4] = { 0, 0, 0, 0 }, len[4], comp[4] = { 0, 0, 0, 0 };
     const bool use_brush = brush();
+    tyre::WheelGrip grip[4]{};
     glm::vec3 mount[4];
     bool on[4] = { false, false, false, false };
     for (int wi = 0; wi < 4; ++wi) {
@@ -2320,6 +2314,11 @@ void Car::substep(float h) {
             tp_[wi].radius=radius;
             tyre::In ti;
             ti.load = F[wi]; ti.v_lon = vl; ti.v_lat = vs; ti.v_roll = wspin_[wi] * radius; ti.dt = h;
+            // The camber fit leans toward the right. On a bank measure
+            // relative to the contact normal, including the steered axle.
+            const float camber = fit_[wi].camber;
+            const float bank = glm::dot(glm::cross(up, fw), n);
+            ti.lean = camber == 0.f ? bank : bank * std::cos(camber) + glm::dot(up, n) * std::sin(camber);
             ti.inv_mass_lon = kl + radius * radius / Iw; ti.inv_mass_lat = ks;
             const tyre::Out to = tyre::step(tp_[wi], tyre::surface_from(surf_grip_[wi], surf_drag_[wi]), ts_[wi], ti);
             jl = to.fx * h * ((burnout_ && wi >= 2) ? 0.55f : 1.0f);      // (a burnout: the rear tyres bite less along)
@@ -2327,6 +2326,7 @@ void Car::substep(float h) {
             twist = n * (to.mz * h);
             roll_j = to.f_roll * h;
             hold_[wi] = to.hold;
+            grip[wi] = {to.fx, to.grip, -glm::dot(sd, R_[0])};
         }
         // Flat grip is already in the road material for a marked flat.
         const float condition=corner_[wi].traction()/(fit_[wi].flat ?
@@ -2353,7 +2353,10 @@ void Car::substep(float h) {
         if (std::abs(jl) > jl_max) { slide = std::max(slide, 1.0f - jl_max / std::abs(jl)); jl = jl > 0.0f ? jl_max : -jl_max; }
         hold_[wi] = 1.0f;
         }
-        if (use_brush) { jl*=condition; js*=condition; twist*=condition; }
+        if (use_brush) {
+            jl*=condition; js*=condition; twist*=condition;
+            grip[wi].projection *= condition;
+        }
         const float work=std::max(0.f,-jl*slip_l-js*vs);
         corner_[wi].advance(h,work,load0_[wi],vl,fit_[wi].flat);
         apply_at(wi, fl * jl + sd * js);
@@ -2446,8 +2449,11 @@ void Car::substep(float h) {
     // VIBE_CAR_STAB=0: none.
     stab_now_ = 0.0f;
     if (use_brush && d.stability > 0.0f && hand_ < 0.5f && !burnout_ && tyre::stability_on()) {
-        int nc = 0;
-        for (int wi = 0; wi < 4; ++wi) nc += on[wi] ? 1 : 0;
+        // A ray touching the road should not switch on a quarter of
+        // the controller in a single step as the suspension extends.
+        float support = 0.f;
+        for (int wi = 0; wi < 4; ++wi)
+            support += glm::smoothstep(0.f, std::max(.15f * load0_[wi], 1.f), F[wi]);
         const glm::vec3 across_f = R_[0] * std::cos(steer_) - R_[2] * std::sin(steer_);
         const float v_rear = glm::dot(v_at(0.5f * (mount[2] + mount[3])), R_[0]);
         const float v_front = glm::dot(v_at(0.5f * (mount[0] + mount[1])), across_f);
@@ -2459,7 +2465,13 @@ void Car::substep(float h) {
         static const bool old_feel = std::getenv("VIBE_OLD_TYRE_FEEL") != nullptr;
         if (old_feel) { st.band = 0.2f; st.linear = 8.0f; }
         else { st.band = 1.0f; st.linear = 5.0f; st.cap = 5.0f; }
-        stab_now_ = tyre::stability_yaw(st, v_rear, v_front, glm::dot(w_, up), glm::length(v_cm_), thr, nc);
+        const float yaw = glm::dot(w_, up);
+        stab_now_ = tyre::stability_yaw(st, v_rear, v_front, yaw, glm::length(v_cm_), thr, support);
+        if (stab_now_ != 0.0f) {
+            const float base = std::abs(glm::dot(0.5f*(mount[2]+mount[3]-mount[0]-mount[1]), fwd_car));
+            const float stop = std::abs(yaw) / h;
+            stab_now_ = tyre::limit_yaw(std::clamp(stab_now_, -stop, stop), grip, base, glm::dot(up, Iinv_*up));
+        }
         if (stab_now_ != 0.0f) {
             const glm::vec3 dw = up * (stab_now_ * h);
             for (size_t i = 0; i < x_.size(); ++i) v_[i] += glm::cross(dw, x_[i] - c_);

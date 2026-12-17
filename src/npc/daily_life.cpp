@@ -65,13 +65,19 @@ void Population::settle(int id,int until) {
     }
     const int home=district(id);
     for (int date=first;date<=until/1440;++date) {
-        const bool employed=this->employed(id,date);
         const int base=date*1440+offset;
+        const bool weekend=!homes.empty() && date%7>=5 && key(id)%4!=0;
+        const bool employed=this->employed(id,date) && !weekend && !on_leave(id,base+StartWork);
         auto crossed=[&](int t) { return base+t>l.through && base+t<=until; };
         auto meal=[&](int t,int place) {
             if (!crossed(t)) return;
             l.lastPlace=place;
-            if (l.pantry) {
+            const auto* record=continuity.find(id);
+            if (record && record->care.off(base+t) && base+t<record->care.discharge) {
+                // Inpatient meals don't empty the pantry at home.
+                ++l.meals; ++stats.meals;
+                l.lastMeal=base+t; l.stress=std::max(0,l.stress-1);
+            } else if (l.pantry) {
                 --l.pantry; ++l.meals; ++stats.meals;
                 l.lastMeal=base+t; l.stress=std::max(0,l.stress-1);
             } else {
@@ -98,14 +104,16 @@ void Population::settle(int id,int until) {
             h.cash-=4; l.pantry+=6; ++l.groceries; ++stats.groceries;
         }
         meal(Dinner,home);
-        if (crossed(Gather)) {
+        if (crossed(Gather) && on_leave(id,base+Gather)) {
+            visit(id,base+Gather);
+        } else if (crossed(Gather)) {
             const auto group=parties[id%kMaxAgents];
             int guest=h.friend_id ? int(h.friend_id)-1 : colleagues[id];
             if (group.leader>=0 && group.last>group.leader) {
                 const int head=household(id);
                 guest=id==head ? head+1 : head;
             }
-            if (guest>=0 && guest<stats.population && guest!=id &&
+            if (guest>=0 && guest<stats.population && guest!=id && !on_leave(guest,base+Gather) &&
                 (hash(key(std::min(id,guest))+uint32_t(date))%3)!=0) {
                 if (l.companion==guest+1) h.affinity=std::min(4,h.affinity+1);
                 l.companion=guest+1; l.lastGathering=base+Gather;
@@ -119,7 +127,7 @@ void Population::settle(int id,int until) {
             h.feeling+=(h.feeling<0)-(h.feeling>0);
             h.news+=(h.news<0)-(h.news>0);
             // Income support keeps residents without shifts able to eat.
-            if (!employed && h.cash<8) h.cash+=4;
+            if (!this->employed(id,date) && h.cash<8) h.cash+=4;
             ++l.nights; l.lastPlace=home;
             if (!homes.empty() && date%7==6) renew(id,date);
         }

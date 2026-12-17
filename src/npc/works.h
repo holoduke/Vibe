@@ -83,6 +83,7 @@ class WorksQueue {
     int  open() const;                         // waiting or assigned
     const std::vector<WorksJob>& jobs() const { return jobs_; }
    private:
+    friend class Works;
     std::vector<WorksJob> jobs_;
     uint32_t next_id_ = 1;
 };
@@ -227,6 +228,8 @@ class Works {
     void serialize(std::vector<uint8_t>& out) const;
     bool apply(const uint8_t* data, size_t size);
     bool replica() const;
+    std::string moving() const;
+    bool restore_moving(const std::string& data);
 
     const WorksQueue& queue() const;
     const RoadGraph& roads() const;

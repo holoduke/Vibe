@@ -726,7 +726,7 @@ void Session::update(double now, const PlayerState& local) {
                 const double age=car_time_ms()-hit.stamp;
                 if (age>=-120 && age<=800) d_->accept(hit);
             } else if (type == kMsgCarClock && len == 5 && role_ == Role::Host) {
-                for (auto& pi : d_->peers) if (pi.peer == ev.peer && pi.id && now - pi.last_clock > .2) {
+                for (auto& pi : d_->peers) if (pi.peer == ev.peer && pi.id && now - pi.last_clock >= .1) {
                     pi.last_clock = now;
                     uint8_t reply[9];
                     const auto stamp = uint32_t(local_ms + .5);

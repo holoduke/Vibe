@@ -19,6 +19,7 @@
 #include "engine/vk_engine/state/limb_guard.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "npc/hit_physics.h"
+#include "npc/pedestrian_contact.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
 #include "engine/ragdoll_joints.h"
@@ -36,6 +37,8 @@
 #include <vector>
 
 namespace vibe {
+
+npc::VehicleSpace* vspace_ptr(); // vehicle_space_world.cpp
 
 namespace {
 
@@ -138,6 +141,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
                 - (distance < 45.f ? 800.f : 0.f) - (medic_keeps_corpse(k) ? 1200.f : 0.f);
         };
         for (Corpse& k : corpses_) if (priority(k) > priority(*c)) c = &k;
+        finish_fall(*c);
         physics_->remove_ragdoll(c->rag);
         c->rag = 0;
     }
@@ -465,9 +469,24 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             if (!under.hit || under.dynamic) { fp.y = low; slab = true; }
         }
     }
-    c->rag = physics_->add_ragdoll(parts, kCorpseParts, velocity, slab ? &fp : nullptr, glm::vec3(0.0f, 1.0f, 0.0f), gh.data(), kGN, g_org, kGCell);
-    if (!c->rag) return;
     const int blow_kind = blow ? blow->kind : 0;
+    const float part_limit=blow_kind==1 ? hit::car_part_limit(glm::length(blow->vel),glm::length(velocity)):25.f;
+    c->rag = physics_->add_ragdoll(parts, kCorpseParts, velocity, slab ? &fp : nullptr,
+        glm::vec3(0.0f, 1.0f, 0.0f), gh.data(), kGN, g_org, kGCell,part_limit);
+    if (!c->rag) return;
+    c->source_agent=blow && from && from->id ? int(from->id%5000)-1 : -1;
+    c->fallen_look=size_t(c->source_agent)<npc_views_.size() ? npc_views_[c->source_agent].look : 0;
+    c->fallen=-1;
+    c->saw_hidden=false;
+    if (npc_ && blow && blow->agent>=0 && size_t(blow->agent)<npc_views_.size()) {
+        const int id=blow->agent;
+        c->fallen_look=npc_views_[id].look;
+        c->recovery_before=npc_views_[id].recovery;
+        c->fall=game::Fall::begin(unsigned(id+1),glm::length(blow->vel));
+        if (npc_->replica() || (c->fall.outcome()!=game::FallOutcome::Aid && npc_->fall(id,c->fallen_look)))
+            c->fallen=id;
+        else npc_->kill(id);
+    }
     c->blow = uint8_t(blow_kind); c->fate = blow ? int8_t(blow->fate) : int8_t(-1);
     c->walk = blow && blow_kind == 0 ? blow->walk : glm::length(glm::vec2(velocity.x, velocity.z));
     c->held = 0.0f; c->expect = 0.0f; limp_[size_t(c - corpses_.data())] = 0.0f;
@@ -481,6 +500,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         for (int k = 0; k < kCorpseParts; ++k) {
             pv[k] = part_velocity ? part_velocity[k] : velocity;
             if (blow_kind == 0 && part_velocity) pv[k] = hit::limit_speed(pv[k], lim);
+            if (blow_kind == 1) pv[k]=hit::limit_speed(pv[k],6.f);
             mom += pv[k] * parts[k].mass; msum += parts[k].mass;
         }
         if (blow_kind == 0 && part_velocity && msum > 0.0f) {
@@ -629,6 +649,7 @@ bool VulkanEngine::corpse_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bo
     // (one bullet's momentum, 3.6 kg m/s - npc/hit_physics.h. Was mass x 2.5, up to 22 kg m/s a bolt: a burst pushed the
     //  body along. VIBE_TEST_OLD_KNOCK=1: as it was, to show the fault.)
     static const bool old_knock = std::getenv("VIBE_TEST_OLD_KNOCK") != nullptr;
+    finish_fall(*best_c);
     physics_->ragdoll_impulse(best_c->rag, size_t(best_k), dir * (old_knock ? std::min(best_c->mass[best_k] * 2.5f, 22.0f) : hit::bullet_impulse()), hit);
     using bodyhit::Zone;
     constexpr Zone sites[] = {Zone::Abdomen,Zone::Chest,Zone::Head,Zone::LeftArm,Zone::RightArm,
@@ -733,7 +754,9 @@ void VulkanEngine::corpse_obstacles(float dt) {
         glm::vec3 pel = c.p0[0]; glm::quat pq;
         physics_->ragdoll_part(c.rag, 0, pel, pq);
         const size_t before = cars.size();
-        corpse_car_bodies(pel, 9.0f, cars);
+        // A pedestrian crossing a cabin bound during a roll remains outside.
+        // Never replace the exterior by the seat or attach the pelvis.
+        corpse_car_bodies(pel, 9.0f, cars, c.blow==1);
         for (size_t i = before; i < cars.size(); ++i) if (cars[i].key & 0x40000000u) inside_of[ci] = cars[i].key;
         // (one car near two bodies: once)
         for (size_t i = before; i < cars.size();) {
@@ -759,10 +782,119 @@ void VulkanEngine::corpse_obstacles(float dt) {
         Corpse& c = corpses_[ci];
         if (!c.rag || c.pin_tried) continue;
         c.pin_tried = true;
-        if (!inside_of[ci]) continue;
+        if (!inside_of[ci] || c.blow==1) continue;
         c.car_pin = (!no_pin && physics_->ragdoll_pin_to_corpse_car(c.rag, 0, inside_of[ci], 0.055f)) ? inside_of[ci] : 0u;
         log::infof("[ragdoll] a body died in a car (key %u): it stays in the cabin%s", inside_of[ci] & 0xFFFFu, c.car_pin ? ", its pelvis held to the seat" : " (not held)");
     }
+}
+
+// A ragdoll owns one suspended walk. Losing that ragdoll to a stretcher,
+// another injury, or the body budget must also release the reservation.
+void VulkanEngine::finish_fall(Corpse& c) {
+    if (c.fallen>=0 && npc_ && !npc_->replica()) npc_->leave_fallen(c.fallen,c.fallen_look);
+    c.fallen=-1;
+}
+
+// Before the NPC snapshot, so one frame never draws both bodies. The
+// authoritative pedestrian stream decides when a remote person reappears.
+bool VulkanEngine::corpse_get_up(Corpse& c, float dt) {
+    const int id=c.fallen;
+    if (id<0 || !physics_ || !npc_ || !c.rag || dt<=0) return false;
+    const bool remote=npc_->replica();
+    if (remote) {
+        if (size_t(id)>=npc_views_.size()) return false;
+        const auto& v=npc_views_[id];
+        if (v.hidden) { c.saw_hidden=true; npc_gone_[id]=0; return false; }
+        const bool returned=v.recovery.active() && v.recovery.serial!=c.recovery_before.serial;
+        if (!returned && !c.saw_hidden && c.age<3.f) return false;
+        npc_gone_[id]=0;
+        if (!returned || v.kind!=npc::Kind::Person || v.look!=c.fallen_look ||
+            c.age>20.f || glm::distance(v.pos,c.pelvis_last)>1.2f) return true;
+    }
+
+    glm::vec3 hip, head;
+    glm::quat pelvis, skull;
+    if (!physics_->ragdoll_part(c.rag,0,hip,pelvis) || !physics_->ragdoll_part(c.rag,2,head,skull)) {
+        finish_fall(c);
+        return false;
+    }
+    const auto velocity=physics_->ragdoll_part_velocity(c.rag,0);
+    const auto chest=physics_->ragdoll_part_velocity(c.rag,1);
+    const float speed=std::max(glm::length(velocity),glm::length(chest));
+    glm::vec3 feet(hip.x,people_ground(hip.x,hip.z),hip.z);
+    const auto axis=head-hip;
+    const auto across=(pelvis*glm::inverse(c.q0[0]))*c.half0[0];
+    const auto front=glm::cross(axis,across);
+    const float faceY=front.y/std::max(.0001f,glm::length(front));
+    const auto face=faceY>.43f ? game::Landing::Back : faceY<-.43f ? game::Landing::Front : game::Landing::Side;
+    const auto dir=face==game::Landing::Back ? -axis : axis;
+    float yaw=std::atan2(dir.x,-dir.z);
+    static const bool logging=std::getenv("VIBE_LOG_HITS")!=nullptr;
+    if (!remote) {
+        const float gap=hip.y-feet.y;
+        const bool grounded=gap>-.08f && gap<.47f && !c.car_pin && c.wet<.18f &&
+            std::abs(head.y-people_ground(head.x,head.z))<.64f;
+        const auto slot=uint32_t(&c-corpses_.data());
+        const bool clear=grounded && speed<=.55f && hit::can_stand(vspace_ptr(),slot,feet,yaw);
+        const bool ready=c.fall.sample(dt,c.age,std::min(velocity.y,chest.y),speed,grounded,clear);
+        const bool aid=c.age>18.f || c.fall.outcome()==game::FallOutcome::Aid;
+        if (logging && (ready || aid || frame_number_%60==0))
+            log::infof("[recover] %d age %.2f launch %.2f fall %.2f speed %.2f gap %.2f ground %d clear %d rest %.2f outcome %d face %d",
+                id,c.age,c.fall.launch,c.fall.drop,speed,gap,int(grounded),int(clear),c.fall.still,int(c.fall.outcome()),int(face));
+        if (aid) { finish_fall(c); return false; }
+        if (!ready) return false;
+    } else {
+        feet=npc_views_[id].pos;
+        yaw=npc_views_[id].yaw;
+    }
+
+    auto& wound=npc_injury_[id];
+    glm::vec3 leg[2]; glm::quat q;
+    const bool legs=physics_->ragdoll_part(c.rag,9,leg[0],q) && physics_->ragdoll_part(c.rag,10,leg[1],q);
+    const float side=legs && std::abs(leg[1].y-leg[0].y)>.045f ? (leg[1].y<leg[0].y ? 1.f:-1.f) :
+                     ((c.fall.seed&512u) ? 1.f:-1.f);
+    const auto cue=remote ? npc_views_[id].recovery :
+                   hit::after_fall(c.recovery_before,c.fall.cue(face,side,uint16_t(1u+frame_number_%65535u)));
+    if (!remote && !npc_->get_up(id,c.fallen_look,feet,yaw,cue)) {
+        finish_fall(c);
+        return false;
+    }
+    wound.follow(id,c.fallen_look,cue);
+    if (logging) log::infof("[recover] %d rising for %.2f s, limp %.2f s side %.0f face %d serial %u elapsed %.2f",
+        id,wound.gait.rise.duration,wound.gait.rise.limp,wound.gait.side,int(cue.face),unsigned(cue.serial),cue.elapsed);
+    if (remote && wound.gait.rise.progress()>.36f) return true;
+    // Reconstruct only once. Unsimulated fingers, feet, etc. inherit their
+    // parent's rotation delta, exactly as they do in corpses_update.
+    auto& pose=wound.landing;
+    const size_t count=c.R0.size();
+    std::vector<int> part(count,-1);
+    glm::quat delta[kCorpseParts];
+    for (int k=0;k<kCorpseParts;++k) {
+        const int bone=body_bone(kParts[k].bone);
+        if (size_t(bone)<count) part[bone]=k;
+        glm::vec3 p;
+        delta[k]=physics_->ragdoll_part(c.rag,k,p,q) ? q*glm::inverse(c.q0[k]) : glm::quat(1,0,0,0);
+    }
+    const glm::quat local=glm::angleAxis(yaw,glm::vec3(0,1,0));
+    pose.rotation.resize(count);
+    for (size_t j=0;j<count;++j) {
+        const int parent=body_bones_[j].parent;
+        if (part[j]<0) part[j]=parent>=0 ? part[parent] : 0;
+        glm::mat3 R=c.R0[j];
+        for (int i=0;i<3;++i) R[i]=glm::normalize(R[i]);
+        pose.rotation[j]=glm::normalize(delta[part[j]]*glm::quat_cast(R));
+    }
+    const int hips=body_bone("Hips");
+    for (size_t j=count;j-->0;) {
+        const int parent=body_bones_[j].parent;
+        if (int(j)==hips) {
+            pose.hip=local*(hip-feet+delta[0]*(c.P0[j]-(c.p0[0]-c.origin)));
+            pose.rotation[j]=local*pose.rotation[j];
+        } else if (parent>=0) pose.rotation[j]=glm::inverse(pose.rotation[parent])*pose.rotation[j];
+    }
+    if (!remote) if (auto* space=vspace_ptr()) space->drop(hit::fallen_key(uint32_t(&c-corpses_.data())));
+    cancel_aid(c);
+    return true;
 }
 
 void VulkanEngine::corpses_update(float dt) {
@@ -862,6 +994,7 @@ void VulkanEngine::corpses_update(float dt) {
         c.av.palette = -1;
         c.age += dt;
         if (c.age > kLife && glm::distance(lie_eye, c.av.eye) > 95.f && !medic_keeps_corpse(c)) {          // (an ambulance on its way: it stays - medic_world.cpp)
+            finish_fall(c);
             physics_->remove_ragdoll(c.rag);
             c.rag = 0;
             c.av.drawn = false;
@@ -1230,6 +1363,7 @@ void VulkanEngine::draw_corpses(VkCommandBuffer cmd, const glm::mat4& vp) {
 
 void VulkanEngine::corpses_destroy() {
     for (Corpse& c : corpses_) {
+        finish_fall(c);
         if (c.rag && physics_) physics_->remove_ragdoll(c.rag);
         c.rag = 0;
     }

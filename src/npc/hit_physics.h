@@ -117,7 +117,7 @@ inline glm::vec3 handover_velocity(glm::vec3 now, glm::vec3 prev, float dt, glm:
 // ---------------------------------------------------------------- a car
 constexpr float kCarRestitution = 0.1f;     // a body on sheet metal hardly bounces
 constexpr float kBumpSpeed = 0.5f;          // m/s: under it nothing happened (a touch)
-constexpr float kKnockSpeed = 2.5f;         // m/s (9 km/h): from here he is knocked off his feet; under it he staggers
+constexpr float kKnockSpeed = 3.65f;        // m/s, below this a standing walker can catch their balance
 constexpr float kThrowSpeed = 5.5f;         // m/s (20 km/h): from here he is thrown (over the bonnet)
 constexpr float kEmergencyBrake = 8.0f;     // m/s2: what a driver who stands on the brake gets
 constexpr float kBonnetEdge = 0.80f;        // m above the road: a car's bonnet edge (the bumper is below it)
@@ -153,6 +153,11 @@ inline float scoop_up(float person_gain, float front_edge = kBonnetEdge) {
     if (front_edge > 1.5f || person_gain < kThrowSpeed) return 0.0f;
     return std::min(0.18f * person_gain, 3.5f);
 }
+// A fast bumper can travel faster than the default ragdoll limit. Allow
+// the limbs to rotate past it, with a bound on separation impulses.
+inline float car_part_limit(float gain,float walking) {
+    return std::clamp(1.13f*gain+std::min(walking,6.f)+2.f,25.f,62.f);
+}
 // HOW BAD (0 .. 100: a player's health; 100 and more kills). Nothing under a knock; from there with the
 // square of the speed (the energy): 30 km/h a third, 50 km/h near all of it, 60 km/h and more is death.
 inline float car_damage(float closing) {
@@ -164,8 +169,10 @@ inline float car_damage(float closing) {
 // one in ten at 30 km/h, half at 55, nine in ten at 80).
 inline float death_chance(float closing) {
     const float kmh = closing * 3.6f;
-    if (closing < kThrowSpeed) return 0.0f;                 // (knocked down at a walking pace: hurt, never dead)
-    return 1.0f / (1.0f + std::exp(-(kmh - 55.0f) / 11.0f));
+    // Keep a low-speed knockdown survivable, then blend into the
+    // existing gameplay curve without a step at the throw threshold.
+    const float ramp=std::clamp((kmh-28.f)/10.f,0.f,1.f);
+    return ramp*ramp*(3.f-2.f*ramp) / (1.0f + std::exp(-(kmh - 55.0f) / 11.0f));
 }
 // ... decided the same on every machine from who it is (a number 0 .. 2^32).
 inline bool car_kills(float closing, uint32_t who) {

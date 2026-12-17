@@ -510,6 +510,83 @@ TEST_CASE("a fleet's block goes as what changed in it, and comes back whole", "[
     CHECK(have.empty());
 }
 
+TEST_CASE("A fall uses the host's stance, affected side and recovery time over a lossy link","[netint][getup]") {
+    std::vector<npc::View> views(1);
+    auto& p=views[0];
+    p.id=0; p.pos={1,0,-2}; p.look=18; p.mood=0x13;
+    std::vector<ViewCut> cut;
+    const auto observer=at({0,1.65f,0});
+    const auto fall=game::Fall::begin(17,7.2f);
+    const auto cue=fall.cue(game::Landing::Back,-1,39211);
+    for (int late : {0,1660,13900}) {
+        CAPTURE(late);
+        Link link;
+        link.lose=.28f; link.lose_ack=.2f;
+        int seen=0;
+        cut.clear();
+        // Start after the original collision, including well into a limp.
+        for (int ms=late;ms<late+2000;ms+=50) {
+            const uint32_t t=5000+ms;
+            p.recovery=cue;
+            p.recovery.elapsed=.001f*float(ms);
+            p.pose=ms<3500 ? npc::Pose::Stand:npc::Pose::Walk;
+            std::vector<Ent> ents;
+            views_to_ents(views,t,cut,ents);
+            REQUIRE(ents.size()==1);
+            REQUIRE(ents[0].slow_n==16);
+            link.tick(ents,observer,t);
+            link.rx.advance(t);
+            std::vector<Shown> shown;
+            link.rx.sample(t,Cls::View,shown);
+            if (shown.empty() || ms<late+500) continue;
+            npc::View remote;
+            REQUIRE(unpack_view(shown[0],remote));
+            REQUIRE(remote.mood==p.mood);
+            const auto& r=remote.recovery;
+            REQUIRE(r.active());
+            CHECK(r.serial==cue.serial);
+            CHECK(r.seed==cue.seed);
+            CHECK(r.face==cue.face);
+            CHECK(r.result==cue.result);
+            CHECK_FALSE(r.right);
+            CHECK(std::abs(r.elapsed-(ms-float(kDelayMs))*.001f)<.12f);
+            ++seen;
+        }
+        REQUIRE(seen>10);
+    }
+}
+
+TEST_CASE("Recovery packets expire, reject impossible poses and preserve seat targets","[netint][getup]") {
+    npc::View v;
+    v.look=7;
+    v.mood=0x40|npc::mood_byte(npc::Mood::Gather,npc::kRingPhone);
+    v.recovery=game::Fall::begin(7,4.f).cue(game::Landing::Side,1,123);
+    Ent e;
+    pack_view(v,e);
+    Shown s{};
+    s.cls=Cls::View; s.slow_n=e.slow_n; s.slow_tick=e.slow_tick;
+    std::copy_n(e.slow,e.slow_n,s.slow);
+    npc::View out;
+    REQUIRE(unpack_view(s,out));
+    REQUIRE(out.recovery.active());
+    CHECK(out.recovery.right);
+    CHECK(out.mood==v.mood);
+    CHECK(npc::manner_of(out.mood)==npc::kRingPhone);
+    s.slow_age=8.f;
+    REQUIRE(unpack_view(s,out));
+    CHECK_FALSE(out.recovery.active());
+    s.slow_age=0;
+    s.slow[7]|=12;
+    REQUIRE_FALSE(unpack_view(s,out));
+    v.act=npc::Act::SitDown;
+    v.aim={1.5f,.5f,-3.f};
+    pack_view(v,e);
+    std::copy_n(e.slow,e.slow_n,s.slow);
+    REQUIRE(unpack_view(s,out));
+    CHECK_FALSE(out.recovery.active());
+    CHECK(glm::distance(v.aim,out.aim)<.01f);
+}
+
 TEST_CASE("a car the world carries on in leaps is an even car to a client", "[netint]") {
     // a commuter at the far level: 22 m/s, put on 26.4 m every twelfth step, standing in between; 600 m from the client
     std::vector<npc::View> views(1);
@@ -1400,6 +1477,27 @@ TEST_CASE("Car clock removes independent frame waits on the two paths", "[netint
     CHECK(clock.at(28000,fallback)==32005);
 }
 
+TEST_CASE("Car clock preserves slow echoes and limits the influence of a single early frame", "[netint][prediction]") {
+    net::CarClock clock;
+    REQUIRE(clock.due(1000));
+    CHECK_FALSE(clock.due(1400));
+    REQUIRE(clock.accept(1000,5225,1450,4000));
+    CHECK(clock.at(1450,4000)==5450);
+    REQUIRE(clock.due(1500));
+    CHECK_FALSE(clock.accept(1500,5750,2001,4000));
+    // Both directions have a 55 ms base and independent queue waits.
+    // One timestamp precedes the normal service window by 5 ms.
+    for (unsigned i=0; i<net::CarClock::capacity; ++i) {
+        const unsigned t=3000+i*200;
+        const unsigned out=i==22 ? 50 : 55+i%5;
+        const unsigned back=55+(i+2)%5;
+        REQUIRE(clock.due(t));
+        REQUIRE(clock.accept(t,t+4000+out,t+out+back,4000));
+    }
+    CHECK(std::abs(clock.at(9500,4000)-13500)<1.);
+    CHECK_FALSE(clock.due(9800));
+}
+
 TEST_CASE("Car clocks measure both application queues and reject late echoes", "[netint][prediction]") {
     net::CarClock clock;
     // The host runs 4 s ahead. Snapshot time alone misses a 60 ms
@@ -1416,9 +1514,10 @@ TEST_CASE("Car clocks measure both application queues and reject late echoes", "
     REQUIRE(clock.accept(1400,5460,1650,fallback)); // stalled receive frame
     CHECK(clock.at(1650,fallback)==5650);
     REQUIRE(clock.due(1800));
-    REQUIRE(clock.due(2200));
-    CHECK_FALSE(clock.accept(1800,5860,2210,fallback));
-    CHECK_FALSE(clock.accept(2200,7210,2320,fallback));
+    CHECK_FALSE(clock.due(2200));
+    REQUIRE(clock.due(2310));
+    CHECK_FALSE(clock.accept(1800,5860,2320,fallback));
+    CHECK_FALSE(clock.accept(2310,7210,2430,fallback));
     CHECK(clock.at(2400,fallback)==6400);
     CHECK(clock.at(7800,fallback)==11740);
     REQUIRE(clock.due(7900));
@@ -1794,6 +1893,26 @@ TEST_CASE("Post-impact separation can move the displayed origin without adding m
     CHECK(b.present(400,25).s.p[0]==20);
 }
 
+
+TEST_CASE("Short post-impact pulses need corroboration before carrying the shell", "[netint][authority]") {
+    net::CarBuffer b;
+    net::CarState s;
+    s.key=2; s.flags=net::kCarDriven; s.v[2]=30;
+    REQUIRE(b.add(0,s,75));
+    for (int i=1;i<=27;++i) {
+        s.v[2]=10;
+        s.p[2]=i*.1f;
+        if (i==8 || i==14 || i==20 || i==26) s.p[0]+=.036f;
+        REQUIRE(b.add(i*10,s,i*10+75));
+        if (i==10) CHECK(b.drift[0]==0);
+    }
+    const auto p=b.present(345,10);
+    CHECK(p.s.p[0]==Catch::Approx(.189f).margin(.005));
+    CHECK(p.s.v[0]==0);
+    s.p[0]+=1;
+    REQUIRE(b.add(280,s,355));
+    CHECK(b.drift[0]==0);
+}
 
 TEST_CASE("A close pass must overlap the real height and orientation of the car","[netint][authority]") {
     const net::CrashGeometry g{1400,1,2,0,0,1.4f};

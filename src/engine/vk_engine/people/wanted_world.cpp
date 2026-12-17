@@ -48,6 +48,8 @@
 #include "engine/log.h"
 #include "engine/net/net.h"
 #include "game/wanted.h"
+#include "engine/traffic_law.h"
+#include "engine/vk_engine/server_world.h"
 #include "engine/restricted_areas.h"
 #include "npc/armed.h"
 #include "npc/combat_ai.h"
@@ -74,6 +76,7 @@ long long& player_cash();                               // (race_game.cpp: the o
 
 namespace wt = game::wanted;
 namespace ar = npc::armed;
+namespace law = traffic_law;
 
 namespace {
 constexpr float kCarSees = 60.0f;          // a police car sees a player this near (with a clear line)
@@ -89,7 +92,7 @@ constexpr float kBusyCallM = 30.0f;        // a player's shot fired this near a 
 constexpr int   kPistolMag = 12;           // an officer's shots before he reloads ...
 constexpr float kReloadS = 2.4f;           // ... and how long that takes (no shot meanwhile)
 
-struct Target { uint32_t id = 0; glm::vec3 chest{0.0f}, eye{0.0f}, vel{0.0f}; bool in_car = false, local = false; };
+struct Target { uint32_t id = 0; glm::vec3 chest{0.0f}, eye{0.0f}, vel{0.0f}; bool in_car = false, local = false; int driver_slot = -1; };
 struct Unit { int id = -1; uint32_t who = 0; glm::vec3 sent{1e9f}; glm::vec3 last{1e9f}; float slow = 0.0f; float reach = 90.0f; };
 struct ArmedOne {
     ar::Gun gun; ar::Rng rng; float los_t = 0.0f; uint32_t los_for = 0; float held = 0.0f; bool holding = false;
@@ -109,7 +112,22 @@ struct ArmedOne {
     glm::vec3 stuck_at{1e9f}; float stuck_t = 0.0f;    // (told to move and not moving: combat_ai.h Brain::blocked)
 };
 
+struct Driving {
+    law::Vehicle last{};
+    int slot = -1;
+    law::SpeedCheck speed;
+    double next_ram = 0, next_red = 0;
+};
+struct Patrol {
+    law::Vehicle before{}, now{};
+    bool valid = false, present = false;
+};
 struct WantedState {
+    std::unordered_map<uint32_t,Driving> drivers;
+    std::vector<Patrol> patrols;
+    std::vector<uint8_t> red;
+    std::unordered_map<uint32_t,wt::Crime> notice;
+    std::vector<npc::World::PoliceUnit> witnesses;
     std::unordered_map<uint32_t, wt::State> players;      // (the authority's: every player's level)
     std::unordered_map<uint32_t, wt::Arrest> arrests;
     std::unordered_map<uint32_t, int> told;               // (the level last told to each client, x2 + searching)
@@ -206,10 +224,39 @@ bool VulkanEngine::sight_clear(glm::vec3 a, glm::vec3 b, float margin) const {
 // ------------------------------------------------------------------------------------------------
 void VulkanEngine::wanted_crime(uint32_t who, int crime, glm::vec3 at) {
     if (off() || !npc_ || npc_->replica() || crime < 0 || crime >= int(wt::Crime::kCount)) return;
+    const auto offence = wt::Crime(crime);
+    if (wt::needs_witness(offence)) {
+        // Evaluate this exact event, not the last remembered sighting from a hunt.
+        const auto visible = [&](const npc::View& v) {
+            return law::sees(v,at+glm::vec3(0,1.1f,0),[&](auto eye,auto p){return sight_clear(eye,p,.12f);});
+        };
+        auto& units = ws().witnesses;
+        units.clear();
+        npc_->police_units(units);
+        bool seen = false;
+        for (const auto& unit : units) {
+            if (unit.dead || unit.state==2 || size_t(unit.id)>=npc_views_.size()) continue;
+            const auto& v = npc_views_[size_t(unit.id)];
+            if (v.kind==npc::Kind::Car && visible(v)) { seen=true; break; }
+        }
+        if (!seen) for (const auto& v : npc_views_) {
+            if (v.kind==npc::Kind::Person && visible(v)) { seen=true; break; }
+        }
+        if (!seen) {
+            if (lg() && offence!=wt::Crime::Speeding)
+                log::infof("[wanted] player %u: %s unseen at (%.0f, %.0f)",who,wt::crime_name(offence),double(at.x),double(at.z));
+            return;
+        }
+    }
     wt::State& s = ws().players[who];
     const int was = s.stars;
-    s.crime(wt::Crime(crime));
+    s.crime(offence);
+    if (s.stars>was && wt::driving_offence(offence)) {
+        if (!net_ || who==net_->id()) hud_notice(wt::crime_name(offence),2.5f);
+        else ws().notice[who]=offence;
+    }
     ws().report[who] = at;
+    if (offence==wt::Crime::Speeding && s.stars==was) return;
     if (wt::Crime(crime) == wt::Crime::KillArmed) police_voice::note(police_voice::Note::OfficerDown, at);      // (POLICE VOICES: "officer down")
     log::infof("[wanted] player %u: %s at (%.0f, %.0f) - %d star(s)%s", who, wt::crime_name(wt::Crime(crime)), double(at.x), double(at.z), s.stars, s.stars > was ? " (up)" : "");
 }
@@ -328,6 +375,8 @@ void VulkanEngine::wanted_event(const net::Event& e) {
             hud_notice("BUSTED", 3.0f);
             jingle::busted(3.2f);      // (engine/jingle.h: the tune's "busted", and "back again" once the caption is gone)
         }
+        if (W.own.stars>was && e.b[2]>=float(wt::Crime::RedLight) && e.b[2]<float(wt::Crime::kCount))
+            hud_notice(wt::crime_name(wt::Crime(int(e.b[2]))),2.5f);
         if (W.own.stars != was) log::infof("[wanted] the host says: %d star(s)%s", W.own.stars, W.own.unseen > 0.5f ? ", searching" : "");
     } else if (e.kind == net::Event::NpcFire) {
         const int view = int(e.to);
@@ -488,6 +537,8 @@ void VulkanEngine::wanted_tick(float dt) {
     {
         Target t; t.id = self; t.local = true; t.eye = player_.eye_position(); t.chest = t.eye - glm::vec3(0.0f, 0.3f, 0.0f);
         t.vel = player_.velocity; t.in_car = jeep_driving() || jeep_ride_ >= 0;
+        if (jeep_driving()) for (size_t i=0;i<jeep_all_.size();++i)
+            if (jeep_all_[i]==jeep_) { t.driver_slot=int(i); break; }
         if (mp_->health > 0.0f) targets.push_back(t);
     }
     if (net_)
@@ -498,9 +549,138 @@ void VulkanEngine::wanted_tick(float dt) {
             // (ride_key names the car of a PASSENGER only: a client at the wheel counted as on foot - hit as easily as a
             //  man in the open, arrested while he sat in his stopped car. The car he drives is his on the network.)
             t.in_car = a.st.ride_key != 0;
-            for (const JeepState* J : jeep_all_) if (ar::drives(J->net_owner, J->net_driven, a.id)) { t.in_car = true; break; }
+            for (size_t i=0;i<jeep_all_.size();++i) {
+                const JeepState& J=*jeep_all_[i];
+                if (!ar::drives(J.net_owner,J.net_driven,a.id)) continue;
+                t.in_car=true;
+                if (!a.st.ride_key && J.net_prediction_s>=0.f && !J.net_jump) t.driver_slot=int(i);
+                break;
+            }
             targets.push_back(t);
         }
+    const bool driving_tick = globe::current().home && std::any_of(targets.begin(),targets.end(),
+        [](const Target& t){ return t.driver_slot>=0; });
+    // Share the current patrol roster with dispatch. A witness query has its
+    // own scratch space and cannot invalidate a driver's collision check.
+    auto& pu = W.pu;
+    pu.clear();
+    if (driving_tick || W.hunt_t <= dt) npc_->police_units(pu);
+    // Only the authority tracks drivers. The bumper and windscreen follow
+    // the car even in chase view, where the player's eye is several metres back.
+    vibe::fn_part([&] {
+        for (auto it=W.drivers.begin();it!=W.drivers.end();) {
+            const bool driving=std::any_of(targets.begin(),targets.end(),[&](const Target& t){
+                return t.id==it->first && t.driver_slot==it->second.slot;
+            });
+            if (!driving) it=W.drivers.erase(it); else ++it;
+        }
+        if (!driving_tick) {
+            W.drivers.clear();
+            W.patrols.clear();
+            W.red.clear();
+            return;
+        }
+
+        auto vehicle=[](const JeepState& car) {
+            law::Vehicle v;
+            float lo,hi;
+            car.body_box(v.box.hx,lo,hi);
+            const auto& b=car.st.body;
+            const auto p=b*glm::vec4(0,0,.5f*(lo+hi),1);
+            v.box.hz=.5f*(hi-lo);
+            v.box.c={p.x,p.z};
+            v.box.az={b[2].x,b[2].z};
+            v.box.ax={b[0].x,b[0].z};
+            v.velocity={car.st.velocity.x,car.st.velocity.z};
+            v.height=p.y;
+            return v;
+        };
+
+        // Remember the previous pair of footprints. A patrol catching up
+        // from behind or hitting a parked car is not the driver's offence.
+        for (auto& p:W.patrols) {
+            if (p.present) p.before=p.now;
+            p.valid=p.present;
+            p.present=false;
+        }
+        for (const auto& u:pu) {
+            if (u.dead || u.state==2 || size_t(u.id)>=npc_views_.size()) continue;
+            const auto& v=npc_views_[size_t(u.id)];
+            if (v.hidden || v.kind!=npc::Kind::Car || !(v.style & npc::kCarPolice)) continue;
+            if (W.patrols.size()<=size_t(u.id)) W.patrols.resize(size_t(u.id)+1);
+            auto& p=W.patrols[size_t(u.id)];
+            p.present=true;
+            const glm::vec2 f(std::sin(v.yaw),-std::cos(v.yaw));
+            p.now.box={{v.pos.x,v.pos.z},{-f.y,f.x},-f,.94f,2.32f};
+            p.now.height=v.pos.y;
+            p.now.velocity=f*v.speed;
+        }
+        for (const auto& proxy:npc_cars_) {
+            if (size_t(proxy.agent)>=W.patrols.size() || !proxy.car->posed) continue;
+            auto& p=W.patrols[size_t(proxy.agent)];
+            if (!p.present) continue;
+            auto actual=vehicle(*proxy.car);
+            actual.velocity=p.now.velocity;
+            p.now=actual;
+        }
+
+        const auto& world=srv_world();
+        const auto& lights=world.lights;
+        const auto& junctions=world.centre.junctions();
+        W.red.resize(lights.size());
+        for (Target& t:targets) {
+            if (t.driver_slot<0) continue;
+            const auto& car=*jeep_all_[size_t(t.driver_slot)];
+            if (!car.posed || car.st.body[1].y<.45f) { W.drivers.erase(t.id); continue; }
+            const auto now=vehicle(car);
+            t.vel=car.st.velocity;
+            t.eye=now.position()+glm::vec3(0,1.3f,0);
+            t.chest=t.eye-glm::vec3(0,.3f,0);
+            auto& d=W.drivers[t.id];
+            if (d.slot!=t.driver_slot || !law::continuous(d.last,now,dt)) {
+                d={}; d.slot=t.driver_slot; d.last=now; continue;
+            }
+            if (W.clock>=d.next_ram && glm::dot(d.last.velocity,d.last.velocity)>=16.f) {
+                for (const auto& u:pu) {
+                    if (size_t(u.id)>=W.patrols.size()) continue;
+                    const auto& p=W.patrols[size_t(u.id)];
+                    if (!p.present || !p.valid || !law::continuous(p.before,p.now,dt)) continue;
+                    if (!law::rammed(d.last,now,p.before,p.now)) continue;
+                    wanted_crime(t.id,int(wt::Crime::PatrolHit),now.position());
+                    d.next_ram=W.clock+3.;
+                    break;
+                }
+            }
+
+            bool in_zone=false;
+            for (size_t k=0;k<lights.size();++k) {
+                const auto& l=lights[k];
+                if (l.kind==2 || size_t(l.junction)>=junctions.size() || std::abs(l.bar.y-now.height)>2.6f) continue;
+                const auto& junction=junctions[size_t(l.junction)];
+                if (size_t(l.approach)>=junction.app.size()) continue;
+                const auto& a=junction.app[size_t(l.approach)];
+                const glm::vec2 offset=now.box.c-a.stop;
+                if (glm::dot(offset,offset)>55.f*55.f) continue;
+                // Stay on the road into or out of this junction. A parallel
+                // road, overpass or car park is outside the monitored lane.
+                if (std::abs(glm::dot(offset,glm::vec2(-a.dir.y,a.dir.x)))<=a.half &&
+                    std::abs(glm::dot(now.velocity,a.dir))>=.85f*glm::length(now.velocity)) in_zone=true;
+                if (W.clock<d.next_red || !W.red[k]) continue;
+                const bool red=world.centre.light(l.junction,l.approach)==2;
+                if (law::ran_red(d.last,now,a.stop,a.dir,a.half,l.bar.y,true,red)) {
+                    wanted_crime(t.id,int(wt::Crime::RedLight),now.position());
+                    d.next_red=W.clock+2.;
+                }
+            }
+            if (d.speed.check(dt,glm::length(now.velocity),in_zone))
+                wanted_crime(t.id,int(wt::Crime::Speeding),now.position());
+            d.last=now;
+        }
+        for (size_t k=0;k<lights.size();++k) {
+            const auto& l=lights[k];
+            W.red[k]=l.kind!=2 && world.centre.light(l.junction,l.approach)==2;
+        }
+    });
     auto stars_of = [&](uint32_t id) { auto it = W.players.find(id); return it == W.players.end() ? 0 : it->second.stars; };
     auto clear_line = [&](glm::vec3 a, glm::vec3 b) { return sight_clear(a, b, 0.12f); };
 
@@ -521,6 +701,7 @@ void VulkanEngine::wanted_tick(float dt) {
         auto& state = W.players[t.id];
         if (state.stars < level) {
             state.stars = level;
+            state.traffic_only = false;
             state.unseen = state.decay = 0.f;
             W.report[t.id] = t.eye - glm::vec3(0.f,1.6f,0.f);
         }
@@ -546,7 +727,7 @@ void VulkanEngine::wanted_tick(float dt) {
         if (able)
             for (const Target& t : targets) {
                 const int st = stars_of(t.id);
-                if (st <= 0) continue;
+                if (st <= 0 || (soldier && W.players.at(t.id).police_only())) continue;
                 const float d = glm::distance(t.chest, v.pos);
                 if (d < td && d <= sp.range * 2.0f) { td = d; tg = &t; }
             }
@@ -793,15 +974,12 @@ void VulkanEngine::wanted_tick(float dt) {
     // ---- THE HUNT, five times a second: the police cars that hunt, seen by them, arrests
     // (its clocks - the arrest, a unit held in traffic, the next car added, a unit's speed - count the time that really
     //  passed since the last tick: with a fixed 0.2 s they ran slow by a frame a tick, an arrest at 30 fps took a sixth longer)
-    std::vector<npc::World::PoliceUnit>& pu = W.pu;
-    pu.clear();
     W.hunt_t -= dt; W.hunt_acc += dt;
     const bool hunt_now = W.hunt_t <= 0.0f;
     const float hdt = std::clamp(W.hunt_acc, 0.01f, 1.0f);
     if (hunt_now) {
         W.hunt_t = 0.2f; W.hunt_acc = 0.0f;
         W.add_t -= hdt;  // once per dispatch tick, shared by all players
-        npc_->police_units(pu);
         // (seen by a police car: near, with a clear line - it is the officers' eyes too while they sit in it)
         for (const Target& t : targets)
             for (const auto& u : pu)
@@ -982,6 +1160,10 @@ void VulkanEngine::wanted_tick(float dt) {
             if (it != W.told.end() && it->second == code && !(again && s.stars > 0)) continue;
             W.told[t.id] = code;
             net::Event e{}; e.kind = net::Event::Wanted; e.from = self; e.to = t.id; e.v = float(s.stars); e.b[0] = s.searching() ? 1.0f : 0.0f;
+            if (const auto reason=W.notice.find(t.id); reason!=W.notice.end()) {
+                if (s.police_only()) e.b[2]=float(reason->second);
+                W.notice.erase(reason);
+            }
             net_->send_event(e);
         }
     }

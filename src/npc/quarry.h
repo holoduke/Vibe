@@ -91,6 +91,8 @@ public:
     void serialize(std::vector<uint8_t>& out) const;
     bool apply(const uint8_t* data, size_t size);
     bool replica() const;
+    std::string moving() const;
+    bool restore_moving(const std::string& data);
 
     std::string describe() const;      // a line a lorry
     std::string take_log();            // (2026-12-05) a lorry step that took over 2 ms: which, its phase before and after, why - the frame-stall meter

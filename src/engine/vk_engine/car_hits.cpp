@@ -12,10 +12,9 @@
 //     A PLAYER on foot struck that way (player_struck): hurt by the speed, knocked along; at no health left
 //     he is back where the session began, as when shot.
 //   * THE CAR A PLAYER DRIVES (on the driver's machine): its outline on the ground against everybody of the
-//     NPC world on foot, swept a frame ahead. By the speed they close at (hit::blow_of): a touch is nothing;
-//     under 2.5 m/s a BUMP - the person staggers and the car is stopped by him (its closing speed taken away:
-//     it never passes through; the NPC world's people step out of a car's outline by themselves); from 2.5
-//     m/s he is knocked down, from 5.5 m/s thrown - the car loses his share of the momentum (80 kg against its
+//     NPC world on foot, with a short look ahead for evasive steps. A light contact transfers a push,
+//     followed by recovery steps. A blocked pedestrian brakes the car as long as the overlap remains.
+//     A hard blow sends the current pose into physics. The car loses a share of momentum (80 kg against its
 //     own mass) and takes a dent from 30 km/h. From there the car's physical body meets the ragdoll (Jolt:
 //     layers CAR and CORPSE): at speed the legs go first and the trunk comes down on the bonnet.
 //   * A BLAST (npc_blast: a car that blows up): everybody within its reach is thrown away from it and up,
@@ -27,11 +26,12 @@
 //
 // Hooks: VIBE_LOG_HITS=1 (every bump, every strike the guard noted); VIBE_NO_CAR_HITS=1 (as before: the guard
 // stops every car dead, a player's car passes through people);
-// VIBE_TEST_CAR_HIT=<frame>[,<km/h>[,<flat 0|1>[,<skip>]]] - at that frame the person on foot nearest the eye
+// VIBE_TEST_CAR_HIT=<frame>[,<km/h>[,<flat 0|1>[,<skip>]]] - negative frame means LAN session milliseconds.
+//   Separate successive strikes with ';'. At that frame the person on foot nearest the eye
 //   is struck as by a car (1450 kg; flat 1: a bus, 11 t) coming from where the eye is at that speed (50; 0: the
 //   four nearest at 10, 30, 50 and 80 km/h);
-// VIBE_TEST_CAR_RUN=<frame>[,<km/h>] - at that frame the car this machine simulates (the player is put at its
-//   wheel, feet off the pedals) is put 12 m from the nearest person on foot it has a clear run at, facing him, at that speed
+// VIBE_TEST_CAR_RUN=<frame>[,<km/h>[,<distance in metres>]] - at that frame the car this machine simulates (the player is put at its
+//   wheel, feet off the pedals) is put a chosen distance (default 12 m) from the nearest person on foot it has a clear run at, facing him, at that speed
 //   (40): the whole way from the bumper to the body on the ground;
 // VIBE_TEST_STEP_OUT=<frame> - at that frame the player is put on the road 2 m in front of the nearest NPC car
 //   that drives faster than 8 m/s: the guard's strike and the player's hurt;
@@ -40,6 +40,9 @@
 //   of every body that lies, from the eye (VIBE_TEST_OLD_KNOCK=1: with the push a bolt had before).
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
+#include "game/resume.h"
+#include "game/wanted.h"
+#include "npc/security.h"
 #include "engine/net/net.h"
 #include "engine/vk_engine/state/car_damage.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -49,6 +52,7 @@
 #include "engine/log.h"
 #include "npc/car_kinds.h"
 #include "npc/hit_physics.h"
+#include "npc/pedestrian_contact.h"
 #include "npc/npc.h"
 #include "npc/vehicle_space.h"
 
@@ -56,6 +60,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -101,13 +106,42 @@ std::vector<float> bump_cool;                   // ... and each person bumped ag
 // its front edge): knocked down or thrown, hurt or dead by the speed. The body drawn for him here falls from
 // the pose it has (npc_pose: corpse_spawn with the blow), and he leaves the NPC world as somebody shot does.
 // `tell`: this machine saw it - the others are told. False: nobody there to strike.
-bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell) {
+bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float car_mass, float edge, bool tell, uint32_t driver, uint32_t car) {
     if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return false;
     const npc::View& v = npc_views_[size_t(agent)];
     if (v.kind != npc::Kind::Person || v.hidden || !std::isfinite(car_vel.x + car_vel.z + closing)) return false;
     const glm::vec3 dir = flat_dir(car_vel, glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)));
+    // Peer IDs may use all 32 bits. Tag them only for the town's memory,
+    // keeping the actual sender intact for the host's wanted list.
+    const uint32_t remembered=tell ? driver : (driver|0x80000000u);
+    auto send=[&] {
+        if (!tell || !net_) return;
+        net::Event e{};
+        e.kind=net::Event::NpcHit; e.from=net_->id(); e.to=uint32_t(agent);
+        e.a[0]=closing; e.a[1]=car_mass; e.b[0]=car_vel.x; e.b[2]=car_vel.z; e.v=1.f+edge;
+        net_->send_event(e);
+    };
+    // VIBE_TEST_HIT_SHOT=<frames> (with a screenshot asked for): the picture is taken that many frames after the FIRST
+    // strike of the run - the body in the air over the bonnet, not the road before or after (the picture's fixed
+    // frame never met the moment).
+    if (static const char* hs = std::getenv("VIBE_TEST_HIT_SHOT"); hs && !opts_.screenshot_path.empty()) {
+        static bool once = false;
+        if (!once) { once = true; opts_.screenshot_after_frames = int(frame_number_) + std::max(1, std::atoi(hs)); log::infof("[hits] test: the picture is taken %d frames after this strike (frame %d)", std::max(1, std::atoi(hs)), opts_.screenshot_after_frames); }
+    }
+    if (closing<hit::balance(v.recovery).knock) {
+        if (closing<=0) return false;
+        if (!npc_->replica()) npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,.85f,closing,true));
+        if (closing>=hit::kBumpSpeed) {
+            npc_->road_incident(agent,closing,false,remembered,car);
+            npc_bumped(agent,dir);
+        }
+        send();
+        if (log_hits()) log::infof("[hit] person %d catches balance at %.2f m/s",agent,double(closing));
+        return true;
+    }
     const hit::CarBlow blow = hit::car_blow(closing, car_mass);
     const bool dead = hit::car_kills(closing, uint32_t(v.id));
+    npc_->road_incident(agent,closing,dead,remembered,car);
     if (!dead) npc_reaction(world_sound_.get(),v,reactions::Cue::Grunt,v.pos+glm::vec3(0,1.4f,0));
     const glm::vec3 at = v.pos - dir * 0.2f + glm::vec3(0.0f, std::min(edge, 1.2f) * 0.75f, 0.0f);      // (where the bumper met him)
     if (closing * 3.6f >= 25.0f) spawn_blood(at, dir, dead);
@@ -121,25 +155,31 @@ bool VulkanEngine::npc_struck(int agent, glm::vec3 car_vel, float closing, float
             body = true;
             break;
         }
-    if (!body) { if (npc_->replica()) npc_gone_[agent] = 3.0f; else npc_->kill(agent); }
+    if (!body) {
+        // A living person with no allocated skeleton cannot enter the
+        // medic system through a ragdoll. Keep them in the walking world.
+        if (!dead) npc_->avoid_car(agent,hit::avoidance(v.id,{dir.x,dir.z},{-dir.z,dir.x},0,1.f,closing,true));
+        else if (npc_->replica()) npc_gone_[agent]=3.f;
+        else npc_->kill(agent);
+    }
     // (the security centre: somebody run over - the police come as the ambulance does; security_world.cpp)
-    security_report(4, v.pos, glm::clamp(0.45f + closing / 40.0f, 0.45f, 0.85f), 0.0f);
-    // VIBE_TEST_HIT_SHOT=<frames> (with a screenshot asked for): the picture is taken that many frames after the FIRST
-    // strike of the run - the body in the air over the bonnet, not the road before or after (the picture's fixed
-    // frame never met the moment).
-    if (static const char* hs = std::getenv("VIBE_TEST_HIT_SHOT"); hs && !opts_.screenshot_path.empty()) {
-        static bool once = false;
-        if (!once) { once = true; opts_.screenshot_after_frames = int(frame_number_) + std::max(1, std::atoi(hs)); log::infof("[hits] test: the picture is taken %d frames after this strike (frame %d)", std::max(1, std::atoi(hs)), opts_.screenshot_after_frames); }
+    if (!npc_->replica()) {
+        const float approach=glm::length(glm::vec2(car_vel.x,car_vel.z));
+        const bool officer=npc::is_police(v.look);
+        const auto response=hit::road_response(closing,approach,dead,driver!=0,officer);
+        if (response!=hit::RoadResponse::None)
+            security_report(int(npc::IncidentKind::PersonHit),v.pos,glm::clamp(.45f+closing/40.f,.45f,.85f),0.f);
+        if (response==hit::RoadResponse::Hurt || response==hit::RoadResponse::Fatal || response==hit::RoadResponse::Officer) {
+            using game::wanted::Crime;
+            const auto crime=dead ? (officer ? Crime::KillArmed : Crime::Kill)
+                                 : response==hit::RoadResponse::Officer ? Crime::OfficerHit : Crime::Hurt;
+            wanted_crime(tell ? (net_ ? net_->id() : 0u) : driver,int(crime),v.pos);
+        }
     }
-    if (tell && net_) {
-        net::Event e{};
-        e.kind = net::Event::NpcHit; e.from = net_->id(); e.to = uint32_t(agent);
-        e.a[0] = closing; e.a[1] = car_mass; e.b[0] = car_vel.x; e.b[2] = car_vel.z; e.v = 1.0f + edge;
-        net_->send_event(e);
-    }
+    send();
     log::infof("[hit] person %d struck by a car (%.0f kg, front edge %.2f m) at %.1f m/s (%.0f km/h): %s, leaves at %.1f m/s, %s; the car loses %.2f m/s%s",
                agent, double(car_mass), double(edge), double(closing), double(closing * 3.6f), hit::blow_of(closing) == hit::Blow::Throw ? "thrown" : "knocked down",
-               double(blow.person_gain), dead ? "dead" : "hurt", double(blow.car_loss), body ? "" : " (no body drawn: gone at once)");
+               double(blow.person_gain), dead ? "dead" : "hurt", double(blow.car_loss), body ? "" : " (outside the skeleton budget)");
     return true;
 }
 
@@ -247,6 +287,11 @@ void VulkanEngine::player_struck(glm::vec3 car_vel, float closing, float car_mas
 
 void VulkanEngine::car_hits_tick(float dt) {
     if (!npc_) return;
+    uint32_t model=0;
+    if (jeep_ && jeep_->driving && !jeep_->dir.empty()) {
+        model=game::Resume::key(jeep_->dir);
+    }
+    npc_->driven_car(model);
     player_cool = std::max(player_cool - dt, 0.0f);
     if (bump_cool.size() != size_t(npc::kMaxViews)) bump_cool.assign(size_t(npc::kMaxViews), 0.0f);
     for (float& b : bump_cool) b = std::max(b - dt, 0.0f);
@@ -299,7 +344,7 @@ void VulkanEngine::car_hits_tick(float dt) {
             }
             const int agent = pi < uint32_t(npc::kMaxAgents) ? int(pi) : pi >= 100000u ? npc::kMaxAgents + 2 * int(pi - 100000u) + 1 : -1;
             if (log_hits()) log::infof("[hit] the guard: %s could not stop for person %d (%.1f m/s when it reached him)", npc::VehicleSpace::name(k.vehicle).c_str(), agent, double(k.closing));
-            if (!npc_struck(agent, vel, k.closing, fr.mass, fr.edge, true)) { S->unstrike(k.person); continue; }
+            if (!npc_struck(agent, vel, k.closing, fr.mass, fr.edge, true, 0, k.vehicle)) { S->unstrike(k.person); continue; }
             // the driver: on the brake, and he stays a few seconds; everybody near hears it
             const hit::CarBlow blow = hit::car_blow(k.closing, fr.mass);
             if (car_view >= 0) npc_->push_car(car_view, -flat_dir(vel) * std::max(blow.car_loss, 3.5f), 0.0f);
@@ -317,7 +362,7 @@ void VulkanEngine::car_hits_tick(float dt) {
         static const bool no_stop = std::getenv("VIBE_NO_BODY_STOP") != nullptr;
         for (size_t ci = 0; ci < corpses_.size(); ++ci) {
             const Corpse& c = corpses_[ci];
-            const uint32_t key = npc::vs_key(npc::VSys::People, 300000u + uint32_t(ci));
+            const uint32_t key = hit::fallen_key(uint32_t(ci));
             if (no_stop || !c.rag || c.car_pin || c.age < 1.5f || !physics_) { S->drop(key); continue; }
             glm::vec3 pel = c.p0[0]; glm::quat q;
             physics_->ragdoll_part(c.rag, 0, pel, q);
@@ -332,39 +377,100 @@ void VulkanEngine::car_hits_tick(float dt) {
         const float sp = glm::length(glm::vec2(cv.x, cv.z));
         if (sp >= 0.05f && std::isfinite(sp)) {
             float hx, z0, z1; J.body_box(hx, z0, z1);
+            // Use the physical overhangs, including long trucks and buses.
+            for (const auto& b:J.boxes) {
+                hx=std::max(hx,std::abs(b.center.x)+b.half_extents.x);
+                z0=std::min(z0,b.center.z-b.half_extents.z);
+                z1=std::max(z1,b.center.z+b.half_extents.z);
+            }
             const float hl = 0.5f * (z1 - z0);
             const glm::vec3 c(J.st.body * glm::vec4(0.0f, 0.0f, 0.5f * (z0 + z1), 1.0f));
             const glm::vec3 right = flat_dir(glm::vec3(J.st.body[0]), glm::vec3(1.0f, 0.0f, 0.0f)), fwd = flat_dir(-glm::vec3(J.st.body[2]));
             const Front fr = front_of_dir(J.dir, J.tune.mass);
+            const float reach=std::min(42.f,hl+hx+2.f+sp*.91f);
             for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
                 const npc::View& v = npc_views_[i];
                 if (v.kind != npc::Kind::Person || v.hidden || v.act == npc::Act::CarEnter || v.act == npc::Act::CarExit) continue;
-                const glm::vec3 d = v.pos - c;
-                if (std::abs(d.x) > 12.0f || std::abs(d.z) > 12.0f || d.y > 1.2f || d.y < -3.0f) continue;      // (his feet against the car's body: on a bridge above, in a cellar below - no)
-                const float lx = glm::dot(d, right), lz = glm::dot(d, fwd);
-                const float qx = glm::clamp(lx, -hx, hx), qz = glm::clamp(lz, -hl, hl);
-                const float gap = glm::length(glm::vec2(lx - qx, lz - qz)) - 0.25f;
-                if (gap > std::max(sp * dt, 0.04f)) continue;
-                const glm::vec3 pv = glm::vec3(std::sin(v.yaw), 0.0f, -std::cos(v.yaw)) * v.speed;
-                const glm::vec3 rel = glm::vec3(cv.x, 0.0f, cv.z) - pv;
-                // (the way of the blow: out of the car's outline toward him; right inside it, the way they close)
-                const glm::vec3 n = gap > -0.24f ? flat_dir(right * (lx - qx) + fwd * (lz - qz), flat_dir(rel)) : flat_dir(rel);
-                const float closing = glm::dot(rel, n);
-                const hit::Blow b = hit::blow_of(closing);
-                if (closing < 0.02f) continue;
-                const glm::vec3 at = c + right * qx + fwd * qz + glm::vec3(0.0f, 0.5f, 0.0f);
-                if (b == hit::Blow::None || b == hit::Blow::Bump) {
-                    // he stops the car (its closing speed is taken away: it never passes through him), and - more than a touch - staggers
-                    physics_->vehicle_impulse(-n * (fr.mass * closing), at);
-                    if (b == hit::Blow::Bump && bump_cool[i] <= 0.0f) {
-                        bump_cool[i] = 1.0f;
-                        npc_bumped(int(i), n);
-                        if (log_hits()) log::infof("[hit] the car bumped person %zu at %.1f m/s: he staggers, the car is stopped", i, double(closing));
+                const glm::vec3 d=v.pos-c;
+                if (std::abs(d.x)>reach || std::abs(d.z)>reach || d.y>1.2f || d.y< -2.f ||
+                    v.pose==npc::Pose::Sit || v.under_sheet) continue;
+                const glm::vec3 face(std::sin(v.yaw),0,-std::cos(v.yaw));
+                const glm::vec2 p(glm::dot(d,right),glm::dot(d,fwd));
+                const auto arm=right*std::clamp(p.x,-hx,hx)+fwd*std::clamp(p.y,-hl,hl);
+                const auto at_velocity=cv+glm::cross(J.st.angular_velocity,arm);
+                const glm::vec3 rel=at_velocity-face*v.speed;
+                const glm::vec2 rv(glm::dot(rel,right),glm::dot(rel,fwd));
+                // The wheel envelope is useful for avoidance. A hit needs
+                // an actual panel at the walker's height and lateral offset.
+                const auto stance=hit::balance(v.recovery);
+                auto contact=hit::pedestrian_sweep(p,rv,{hx,hl},.9f);
+                float top=fr.edge;
+                if (contact.time>=0 && !J.boxes.empty()) {
+                    contact={};
+                    for (const auto& box:J.boxes) {
+                        const auto half=box.half_extents;
+                        const float y=box.center.y-d.y;
+                        if (y-half.y>stance.height || y+half.y<.03f) continue;
+                        const glm::vec2 offset(box.center.x,.5f*(z0+z1)-box.center.z);
+                        auto candidate=hit::pedestrian_sweep(p-offset,rv,{half.x,half.z},.9f);
+                        if (candidate.time<0 || candidate.closing<=.01f ||
+                            (contact.time>=0 && candidate.time>contact.time) ||
+                            (candidate.time==contact.time && candidate.closing<=contact.closing)) continue;
+                        candidate.point+=offset;
+                        contact=candidate;
+                        top=y+half.y;
+                    }
+                }
+                if (contact.time<0 || contact.closing<.02f) continue;
+                const glm::vec3 n=flat_dir(right*contact.normal.x+fwd*contact.normal.y);
+                const float closing=contact.closing;
+                const bool side=std::abs(contact.normal.x)>.72f;
+                const glm::vec3 across=side ? fwd:right;
+                const float lateral=side ? p.y:p.x;
+                const float width=side ? hl:hx;
+                const bool touched=contact.time<=std::clamp(dt,0.f,.05f);
+                if (!touched) {
+                    if (authority && bump_cool[i]<=0 && sp>.85f && contact.time<=hit::reaction_window(
+                        v.id,glm::dot(face,-n),sp)) {
+                        auto move=hit::avoidance(v.id,{n.x,n.z},{across.x,across.z},lateral,width,closing,false);
+                        if (npc_->avoid_car(int(i),move)) {
+                            if (log_hits()) log::infof("[hit] person %zu evades %.2f s before contact, pace %.1f, style %d",i,
+                                double(contact.time),double(move.pace),int(move.style));
+                            bump_cool[i]=move.duration+.35f;
+                        }
                     }
                     continue;
                 }
-                if (!npc_struck(int(i), n * closing, closing, fr.mass, fr.edge, true)) continue;
-                wanted_crime(net_ ? net_->id() : 0u, hit::car_kills(closing, uint32_t(v.id)) ? 2 : 1, v.pos);      // (WANTED: the player's car struck somebody - hurt 2 stars, killed 3)
+                const auto at=c+right*contact.point.x+fwd*contact.point.y+glm::vec3(0,.5f,0);
+                if (closing<stance.knock) {
+                    // Let the walker take a real step. Only a blocked or
+                    // persistent overlap may brake the car on later ticks.
+                    if (v.traffic.struck && v.traffic.weight>0 && contact.depth<.10f) continue;
+                    if (v.traffic.struck && v.traffic.weight>0 && contact.depth>=.10f) {
+                        const float stop=std::clamp(glm::dot(at_velocity,n),0.f,12.f*dt);
+                        if (stop>0) physics_->vehicle_impulse(-n*(fr.mass*stop),at);
+                        continue;
+                    }
+                    if (authority) {
+                        auto move=hit::avoidance(v.id,{n.x,n.z},{across.x,across.z},lateral,width,closing,true);
+                        if (!npc_->avoid_car(int(i),move)) {
+                            const float stop=std::clamp(glm::dot(at_velocity,n),0.f,12.f*dt);
+                            if (stop>0) physics_->vehicle_impulse(-n*(fr.mass*stop),at);
+                            continue;
+                        }
+                        bump_cool[i]=move.duration+.35f;
+                    } else if (bump_cool[i]>0) continue;
+                    else bump_cool[i]=1.f;
+                    npc_struck(int(i),hit::panel_velocity(n,at_velocity),closing,fr.mass,fr.edge,true);
+                    const auto transfer=hit::car_blow(closing,fr.mass);
+                    physics_->vehicle_impulse(-n*(fr.mass*transfer.car_loss),at);
+                    continue;
+                }
+                // A side swipe and a reversing van present a wall. Only a
+                // front with a low leading edge can roll a walker up the hood.
+                const float edge=side || contact.normal.y<0 || fr.edge>=1.5f ? hit::kFlatFront:
+                    std::clamp(top,fr.edge-.18f,fr.edge+.24f);
+                if (!npc_struck(int(i),hit::panel_velocity(n,at_velocity),closing,fr.mass,edge,true)) continue;
                 const hit::CarBlow blow = hit::car_blow(closing, fr.mass);
                 physics_->vehicle_impulse(-n * (fr.mass * blow.car_loss), at);
                 if (cdmg_) {
@@ -388,7 +494,10 @@ void VulkanEngine::car_hits_tick(float dt) {
     if (static const char* th = std::getenv("VIBE_TEST_CAR_HIT"); th) {
         int at = 0, flat = 0, skip = 0; float kmh = 50.0f;
         std::sscanf(th, "%d,%f,%d,%d", &at, &kmh, &flat, &skip);
-        if (int(frame_number_) == at) {
+        const bool timed=at<0 && net_ && net_->clock_known() && net_->session_ms()>=-double(at);
+        if (int(frame_number_) == at || timed) {
+            th=std::strchr(th,';');
+            if (th) ++th;
             const auto who = on_foot_nearest();
             if (size_t(skip) >= who.size()) log::warnf("[hit] test: nobody on foot near to strike");
             else if (kmh <= 0.0f) {
@@ -411,8 +520,9 @@ void VulkanEngine::car_hits_tick(float dt) {
         }
     }
     if (static const char* tr = std::getenv("VIBE_TEST_CAR_RUN"); tr && jeep_ && physics_ && physics_->vehicle_exists()) {
-        int at = 0; float kmh = 40.0f;
-        std::sscanf(tr, "%d,%f", &at, &kmh);
+        int at = 0; float kmh = 40.0f, distance=12.f;
+        std::sscanf(tr, "%d,%f,%f", &at, &kmh,&distance);
+        distance=std::clamp(distance,2.7f,30.f);
         static glm::vec3 run_dir(0.0f), run_from(0.0f); static bool run_keep = false;
         if (int(frame_number_) == at) {
             const auto who = on_foot_nearest();
@@ -428,7 +538,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                 for (int a = 0; a < 16 && !done; ++a) {
                     const float ang = float(a) * 0.3926991f;
                     const glm::vec3 dir(std::sin(ang), 0.0f, -std::cos(ang));
-                    glm::vec3 from = v.pos - dir * 12.0f;
+                    glm::vec3 from = v.pos - dir * distance;
                     from.y = people_ground(from.x, from.z);
                     if (std::abs(from.y - v.pos.y) > (pass ? 1.2f : 0.4f)) { n_far += pass; continue; }
                     // (a clear run: nothing solid on the way, the ground no step)
@@ -436,8 +546,8 @@ void VulkanEngine::car_hits_tick(float dt) {
                     const glm::vec3 side(-dir.z, 0.0f, dir.x);
                     if (!pass) {
                         for (float h : { 0.22f, 0.6f, 1.2f })
-                            for (float o : { -1.15f, 0.0f, 1.15f }) { const auto r = physics_->raycast_static(from + glm::vec3(0.0f, h, 0.0f) - dir * 3.0f + side * o, dir, o == 0.0f ? 14.5f : 20.0f); if (r.hit) clear = false; }
-                        for (float s = -3.0f; s < 17.0f && clear; s += 0.5f) if (std::abs(people_ground(from.x + dir.x * s, from.z + dir.z * s) - v.pos.y) > 0.12f) clear = false;
+                            for (float o : { -1.15f, 0.0f, 1.15f }) { const auto r = physics_->raycast_static(from + glm::vec3(0.0f, h, 0.0f) - dir * 3.0f + side * o, dir, distance+(o==0 ? 2.5f:8.f)); if (r.hit) clear = false; }
+                        for (float s = -3.0f; s < distance+5.f && clear; s += 0.5f) if (std::abs(people_ground(from.x + dir.x * s, from.z + dir.z * s) - v.pos.y) > 0.12f) clear = false;
                     } else {
                         // (rays from the car's start to the person, along the ground's own line, at bumper and chest height)
                         const glm::vec3 to(v.pos.x, v.pos.y, v.pos.z);
@@ -451,7 +561,7 @@ void VulkanEngine::car_hits_tick(float dt) {
                             }
                         if (!clear) ++n_solid;
                         float g0 = people_ground(from.x - dir.x * 3.0f, from.z - dir.z * 3.0f);
-                        for (float s = -2.5f; s < 14.0f && clear; s += 0.5f) { const float g = people_ground(from.x + dir.x * s, from.z + dir.z * s); if (std::abs(g - g0) > 0.12f) { clear = false; ++n_step; } g0 = g; }
+                        for (float s = -2.5f; s < distance+2.f && clear; s += 0.5f) { const float g = people_ground(from.x + dir.x * s, from.z + dir.z * s); if (std::abs(g - g0) > 0.12f) { clear = false; ++n_step; } g0 = g; }
                     }
                     if (!clear) continue;
                     // (at the height it rides at over its ground now; the physics' yaw turns the other way than a view's)
@@ -462,18 +572,18 @@ void VulkanEngine::car_hits_tick(float dt) {
                     // (through its centre of mass: given at the ground under it, a third of the push went into pitching it nose down)
                     physics_->vehicle_push(dir * (jeep_->tune.mass * kmh / 3.6f));      // (it stood after the teleport)
                     run_dir = dir; run_from = from; run_keep = true;
-                    log::infof("[hit] test: the car (%s, %.0f kg) put 12 m from person %d at (%.1f, %.1f, %.1f), driven at him at %.0f km/h", jeep_->dir.c_str(), double(jeep_->tune.mass), who[w].second, v.pos.x, v.pos.y, v.pos.z, double(kmh));
+                    log::infof("[hit] test: the car (%s, %.0f kg) put %.2f m from person %d at (%.1f, %.1f, %.1f), driven at him at %.0f km/h", jeep_->dir.c_str(), double(jeep_->tune.mass), double(distance), who[w].second, v.pos.x, v.pos.y, v.pos.z, double(kmh));
                     done = true;
                 }
             }
-            if (!done) log::warnf("[hit] test: nobody on foot with a clear run of 12 m at him (%d on foot; of their runs %d begin too high or low, %d meet something solid, %d cross a step)", int(who.size()), n_far, n_solid, n_step);
+            if (!done) log::warnf("[hit] test: nobody on foot with a clear run (%d on foot; of their runs %d begin too high or low, %d meet something solid, %d cross a step)", int(who.size()), n_far, n_solid, n_step);
         }
         // (2026-12-03: it KEEPS that speed up to a metre before him. Without a foot on the pedal the car's own drag and
         //  its brake took 75 km/h down to 19 within the 12 m, nose down: every run struck at a walking pace.)
         if (run_keep && jeep_->posed) {
             const glm::vec3 p(jeep_->st.body[3]);
             const float gone = glm::dot(p - run_from, run_dir), v = glm::dot(jeep_->st.velocity, run_dir);
-            if (gone > 12.0f - 3.3f || int(frame_number_) - at > 600) run_keep = false;      // (its bumper is a metre from him)
+            if (gone > distance - 3.3f || int(frame_number_) - at > 600) run_keep = false;      // (its bumper is a metre from him)
             else if (v < kmh / 3.6f) physics_->vehicle_push(run_dir * (jeep_->tune.mass * std::min(kmh / 3.6f - v, 2.0f)));
         }
         if (const int f = int(frame_number_) - at; f > 0 && f <= 120 && f % 10 == 0 && jeep_->posed)

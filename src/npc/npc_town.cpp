@@ -1,5 +1,7 @@
 #include "npc/npc_impl.h"
 #include <chrono>
+#include <map>
+#include "game/live_archive.h"
 #include <sstream>
 #include <cstdio>
 #include <filesystem>
@@ -15,6 +17,58 @@ void World::configure_town(std::string path,town::Parallel parallel,int resident
     d_->residents=residents;
 
 }
+void World::driven_car(uint32_t car) { d_->local_car=car; }
+
+void World::road_incident(int victim,float closing,bool fatal,uint32_t driver,uint32_t car) {
+    auto& w=*d_;
+    auto& p=w.population;
+    if (w.is_replica || victim<0 || size_t(victim)>=w.cur.size() ||
+        !std::isfinite(closing) || closing<.5f || p.history.empty()) return;
+    const auto& v=w.cur[victim];
+    if (v.kind!=Kind::Person || v.hidden) return;
+    const bool regular=size_t(victim)<w.agents.size();
+    if (!regular && (victim<kMaxAgents || (victim-kMaxAgents)%2!=1)) return;
+    const int id=regular ? w.agents[victim].resident : kMaxAgents+(victim-kMaxAgents)/2;
+    if (id<0 || id>=p.stats.population) return;
+    int zone=regular ? int(w.agents[victim].zone) : p.district(id);
+    // Road traffic has no site of its own. Only a nearby district can lose stock.
+    if (!zone) {
+        float closest=125.f;
+        for (const auto& entry:w.zone_shoppers) {
+            if (entry.first<=0 || size_t(entry.first)>w.zones.size()) continue;
+            const float dist=glm::distance(w.zones[entry.first-1].centre,v.pos);
+            if (dist<closest) { closest=dist; zone=entry.first; }
+        }
+    }
+    if (driver==1 && !car) car=w.local_car;
+    const int severity=fatal ? 4 : closing>=5.5f ? 3 : closing>=3.65f ? 2 : 1;
+    // At most eight eyewitnesses per impact. Distant observers must be looking
+    // towards the impact. Check for intervening solids only on this short list.
+    std::vector<std::pair<float,int>> candidates;
+    for (const auto& a:w.agents) {
+        if (a.kind!=Kind::Person || a.hidden || a.asleep || a.gone>0 || a.indoors ||
+            a.fallen || a.car>=0 || a.resident<0 || a.resident==id || a.resident>=p.stats.population) continue;
+        const auto delta=v.pos-a.pos;
+        const float d=glm::length(delta);
+        if (std::abs(delta.y)>2.6f || d>(severity==1 ? 7.f : 26.f) ||
+            (d>5 && delta.x*std::sin(a.yaw)-delta.z*std::cos(a.yaw)<d*.12f)) continue;
+        candidates.emplace_back(d,int(&a-w.agents.data()));
+    }
+    std::sort(candidates.begin(),candidates.end());
+    std::vector<int> nearby;
+    for (size_t j=0;j<std::min<size_t>(12,candidates.size()) && nearby.size()<8;++j) {
+        const auto& a=w.agents[candidates[j].second];
+        bool seen=true;
+        if (w.solid) for (float f:{.25f,.5f,.75f}) {
+            if (w.solid(glm::mix(a.pos,v.pos,f)+glm::vec3(0,1.35f,0),.1f)) { seen=false; break; }
+        }
+        if (seen) nearby.push_back(a.resident);
+    }
+    p.incident({0,zone,id,severity,driver,car,v.pos.x,v.pos.z},nearby,w.clock);
+    // Coalesce a pile-up into a single asynchronous save soon after impact.
+    w.save_after=std::min(w.save_after,w.clock+3.f);
+}
+
 void World::set_cold(float cold) { d_->population.cold=std::clamp(cold,0.f,1.f); }
 void World::set_street_conditions(float puddles,const std::vector<glm::vec3>& works) {
     d_->puddles=std::clamp(puddles,0.f,1.f);
@@ -33,13 +87,22 @@ void World::sample_frame(float dt) {
 town::Stats World::town_stats() const { return d_->population.stats; }
 
 namespace {
-bool write_town(const std::string& path,const std::string& data) {
+bool write_town(const std::string& path,const std::string& data,bool recovered) {
+    if (data.size()>=32000000) return false;
     const auto temp=path+".tmp";
     std::ofstream out(temp,std::ios::binary|std::ios::trunc);
     out.write(data.data(),std::streamsize(data.size()));
     out.close();
     if (!out) return false;
     std::error_code ec;
+    // Never rotate a broken primary over the backup we just recovered from.
+    if (!recovered && std::filesystem::exists(path,ec)) {
+        const auto backup=path+".bak";
+        std::filesystem::copy_file(path,backup+".tmp",std::filesystem::copy_options::overwrite_existing,ec);
+        if (ec) return false;
+        std::filesystem::rename(backup+".tmp",backup,ec);
+    }
+    if (ec) return false;
     std::filesystem::rename(temp,path,ec);
     return !ec;
 }
@@ -54,16 +117,204 @@ bool available(const Agent& a) {
 }
 }
 
+namespace {
+template<class IO,class S> void moving_display(IO& io,S& states) {
+    io.list(states,kMaxViews,[&](auto& s){
+        io(s.p,s.vel,s.at,s.yaw,s.yaw_at,s.w_path,s.w_yaw,s.acc,s.acc_for,
+           s.mean,s.mean_dt,s.chord,s.spd,s.back,s.back_yaw,s.lead,s.have,s.hidden);
+    });
+}
+template<class IO,class A> void moving_car(IO& io,A& a) {
+    io(a.look,a.pos,a.yaw,a.speed,a.pose,a.hidden,a.gone,a.cs,a.s,a.dir,a.v_want,a.rear,a.steer,
+       a.along,a.path_len,a.reverse,a.bay,a.stop,a.wait,a.decided,a.leaving,a.stuck,a.visit,
+       a.driverless,a.abandoned,a.cls,a.accel,a.side,a.gap_t,a.patience,a.lat,a.lat_cmd,a.ov,
+       a.ov_hole,a.ov_key,a.ov_lat,a.held,a.ov_cool,a.ov_t,a.siren,a.siren_t,a.yield,a.jam,
+       a.call,a.call_s,a.call_t,a.call_hold,a.call_pos,a.call_rad,a.lights,
+       a.call_route,a.call_node,a.route_home,a.call_off,a.route_look,a.route_held,a.call_slow,
+       a.call_walks,a.call_walk,a.route_lat,a.route_lat_to,a.route_pass_t,a.route_back_m,
+       a.depot,a.depot_t,a.depot_road,a.depot_call,a.depot_due,a.depot_cpos,a.depot_chold,a.depot_coff,
+       a.bus_next,a.bus_at,a.bus_last,a.bus_wait,a.bus_dwell,a.bus_held,a.bus_push,
+       a.b_bay,a.b_away,a.b_leave,a.b_st,a.b_f0,a.b_f1,a.knock,a.knock_w,a.knock_loose,
+       a.crash_hold,a.shaken,a.leave);
+    io.list(a.path,32768);
+    io.list(a.legs,128,[&](auto& leg){ io.list(leg,32768); });
+    io.list(a.legs_rev,128);
+}
+}
+
+std::string World::moving() const {
+    const auto& w=*d_;
+    if (w.is_replica) return {};
+    live::Writer out;
+    out(w.population.seed,w.population.minute,w.road.length);
+    for (size_t i=0;i<w.agents.size();++i) {
+        const auto& a=w.agents[i];
+        if (a.kind!=Kind::Car) continue;
+        int id=int(i);
+        out(id,a.bus,a.b_car);
+        moving_car(out,a);
+    }
+    int end=-1;
+    auto commuters=w.commute ? w.commute->moving() : std::string{};
+    out(end,commuters);
+    moving_display(out,w.car_shown);
+    // A reinforcement adds its car and then its officer to the agent list.
+    // Retain these pairs even though they did not exist at populate time.
+    const int count=int(w.agents.size());
+    out(count);
+    for (int id=0;id+1<count;++id) {
+        const auto& a=w.agents[id];
+        const auto& officer=w.agents[id+1];
+        if (a.kind==Kind::Car && a.cls==Police && a.officer==id+1 && officer.role==Officer)
+            out(id,officer.look,officer.gone);
+    }
+    out(end);
+    return std::move(out.bytes);
+}
+
+bool World::restore_moving(const std::string& data,double game_minutes,double seconds) {
+    auto& w=*d_;
+    if (w.is_replica || data.empty()) return false;
+    try {
+        live::Reader in(data);
+        uint32_t seed=0;
+        int minute=0;
+        float length=0;
+        in(seed,minute,length);
+        live::check(seed==w.population.seed && std::abs(w.road.length-length)<.1f &&
+            minute>=-1 && minute<1000000000 && game_minutes>=0 && game_minutes<=525600.);
+        std::vector<std::pair<int,Agent>> restored;
+        int previous=-1;
+        for (;;) {
+            int id=-1;
+            in(id);
+            if (id==-1) break;
+            live::check(id>previous && id<kMaxAgents);
+            previous=id;
+            bool bus=false, beach=false;
+            in(bus,beach);
+            Agent a=size_t(id)<w.agents.size() ? w.agents[id] : Agent{};
+            moving_car(in,a);
+            if (size_t(id)<w.agents.size()) {
+                const auto& orig=w.agents[id];
+                if (orig.kind!=Kind::Car || orig.bus!=bus || orig.b_car!=beach ||
+                    (a.cls==Police)!=(orig.cls==Police)) continue;
+            } else if (bus || beach || a.depot) continue;
+            auto fits=[](int n,size_t size) {return n==-1 || size_t(n)<size;};
+            live::check(a.cs<=OnRoute && a.cls<=Police && a.pose<=Pose::Run && (a.dir==1 || a.dir==-1) &&
+                std::abs(a.speed)<250 && glm::length(a.pos)<1000000 && a.legs.size()==a.legs_rev.size() &&
+                fits(a.bay,w.bays.size()) && fits(a.stop,w.stops.size()) &&
+                (!bus || (fits(a.bus_at,w.bus_stops.size()) && fits(a.bus_last,w.bus_stops.size()) &&
+                 size_t(a.bus_next)<w.bus_stops.size())) && (a.cs!=OnPath || a.path.size()>=2));
+            // The new world's agent already owns its seats and rider handles.
+            a.kind=Kind::Car;
+            if (a.call==2) a.call_hold=0.f;
+            restored.emplace_back(id,std::move(a));
+        }
+        std::string commuters;
+        in(commuters);
+        decltype(w.car_shown) display;
+        moving_display(in,display);
+        int count=int(w.agents.size());
+        std::map<int,Agent> officers;
+        if (!in.input.empty()) {
+            in(count);
+            live::check(count>=0 && count<=kMaxAgents);
+            for (;;) {
+                int id=-1;
+                in(id);
+                if (id==-1) break;
+                live::check(id>=0 && id<count-1 && !officers.contains(id));
+                auto& officer=officers[id];
+                officer.role=Officer; officer.hidden=true; officer.cm_place=id;
+                in(officer.look,officer.gone);
+            }
+        }
+        in.end();
+        std::vector<Agent> extra;
+        for (auto& [id,a]:restored) {
+            if (id<int(w.agents.size())) continue;
+            if (id!=int(w.agents.size()+extra.size()) || id>=count) break;
+            extra.emplace_back();
+            if (a.cls==Police && officers.contains(id)) {
+                a.officer=id+1;
+                extra.push_back(std::move(officers.at(id)));
+            }
+        }
+        if (!commuters.empty() && w.commute) live::check(w.commute->restore_moving(commuters));
+        if (int(w.agents.size()+extra.size())==count)
+            for (auto& a:extra) w.agents.push_back(std::move(a));
+        for (auto& [id,a]:restored) {
+            if (size_t(id)>=w.agents.size()) continue;
+            if (a.bay>=0) w.bays[a.bay].user=id;
+            if (a.stop>=0) w.stops[a.stop].user=id;
+            if (a.b_car && size_t(a.b_bay)<w.bcar_user.size()) w.bcar_user[a.b_bay]=id;
+            if (a.officer>=0 && size_t(a.officer)<w.agents.size()) w.agents[a.officer].pos=a.pos;
+            w.agents[id]=std::move(a);
+        }
+        auto& pop=w.population;
+        if (minute>=0 && pop.minute>=0) {
+            const int target=minute+int(game_minutes);
+            if (target>pop.minute) {
+                if (target-pop.minute>=1440) {
+                    for (auto& shop:pop.shops) shop.stock=40;
+                    pop.lastHour=-1;
+                }
+                pop.minute=target;
+                pop.continuity.expire(target);
+                pop.dirty=true;
+            }
+            pop.director.until-=float(seconds);
+            pop.director.expires-=float(seconds);
+        }
+        w.car_shown=std::move(display);
+        w.shown_step=w.steps;
+        w.snapshot(w.cur);
+        w.prev=w.cur;
+        return true;
+    } catch (...) { return false; }
+}
+
+bool World::save_now() {
+    // Capture parked cars and the remaining event duration even with a paused clock.
+    if (!d_->is_replica && !d_->town_file.empty() && !d_->population.history.empty()) d_->population.dirty=true;
+    d_->town_save(true);
+    return !d_->population.stats.save_error;
+}
+
 void World::Impl::town_save(bool wait) {
     if (town_write.valid()) {
         if (!wait && town_write.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
         try { population.stats.save_error=!town_write.get(); } catch (...) { population.stats.save_error=true; }
         if (population.stats.save_error) population.dirty=true;
+        else recovered_save=false;
     }
     if (!population.dirty || town_file.empty() || is_replica || (!wait && clock<save_after)) return;
     save_after=clock+60.f;
     try {
-        if (wait) population.stats.save_error=!write_town(town_file,population.encode());
+        population.referenceClock=clock;
+        if (commute) commute->checkpoint(population.continuity);
+        auto& stays=population.continuity.stays;
+        stays.clear();
+        if (population.minute<=stays_until) stays=pending_stays;
+        for (const auto& a:agents) {
+            if (!available(a) || !a.zone || a.tasks.empty() || a.porch>=0) continue;
+            const auto& task=a.tasks.back();
+            const bool sit=task.type==Sit && a.pose==Pose::Sit;
+            if ((!sit && (task.type!=Stand || a.pose!=Pose::Stand)) || task.time<=0) continue;
+            const int index=sit ? a.seat : a.spot;
+            const auto& places=sit ? seats : spots;
+            if (size_t(index)>=places.size()) continue;
+            const auto& anchor=places[index];
+            const int slot=int(&a-agents.data());
+            if (anchor.user!=slot || anchor.zone!=a.zone || glm::distance(a.pos,anchor.p)>.65f) continue;
+            stays[slot]={a.resident,a.zone,int(a.role),index,a.look,a.item,a.placed,sit,
+                         anchor.p.x,anchor.p.y,anchor.p.z,std::min(task.time,3600.f)};
+        }
+        if (wait) {
+            population.stats.save_error=!write_town(town_file,population.encode(),recovered_save);
+            if (!population.stats.save_error) recovered_save=false;
+        }
         else {
             // Snapshot only persistent data on the simulation thread. Numeric
             // formatting of a large town belongs on the save worker.
@@ -71,8 +322,11 @@ void World::Impl::town_save(bool wait) {
             snapshot.seed=population.seed; snapshot.history=population.history;
             snapshot.minute=population.minute; snapshot.lastHour=population.lastHour;
             snapshot.shops=population.shops; snapshot.community=population.community;
-            town_write=std::async(std::launch::async,[path=town_file,state=std::move(snapshot)] {
-                return write_town(path,state.encode());
+            snapshot.continuity=population.continuity;
+            snapshot.director=population.director;
+            snapshot.referenceClock=clock;
+            town_write=std::async(std::launch::async,[path=town_file,recovered=recovered_save,state=std::move(snapshot)] {
+                return write_town(path,state.encode(),recovered);
             });
         }
         population.dirty=wait && population.stats.save_error;
@@ -81,6 +335,7 @@ void World::Impl::town_save(bool wait) {
 
 void World::Impl::town_begin(uint32_t seed, const std::string& shoreNav) {
     town_save(true);
+    pending_stays.clear(); stays_until=-1;
     companion={}; profile_check=0; profile_text.clear();
     town::Housing housing;
     if (!residents && shoreZone>0 && shoreZone<=int(zones.size())) {
@@ -95,50 +350,56 @@ void World::Impl::town_begin(uint32_t seed, const std::string& shoreNav) {
     save_after=clock+60.f;
     population.director.until=clock+8.f;
     if (town_file.empty()) return;
-    std::ifstream in(town_file,std::ios::binary|std::ios::ate);
-    if (!in) {
-        std::error_code ec;
-        if (std::filesystem::exists(town_file,ec) || ec) {
-            population.stats.save_error=true;
-            town_file.clear();
-        }
-        return;
-    }
-    const auto length=in.tellg();
-    if (length>=0 && length<32000000) {
+    recovered_save=false;
+    const auto initial=population.history.size();
+    auto load=[&](const std::string& path) {
+        std::ifstream in(path,std::ios::binary|std::ios::ate);
+        if (!in || in.tellg()<0 || in.tellg()>=32000000) return false;
         in.seekg(0);
         const std::string data{std::istreambuf_iterator<char>(in),{}};
         if (!residents) {
-            // Keep historical IDs in legacy saves without assigning excess
-            // households to invented buildings or simulating absent people.
             std::istringstream header(data);
             int n; uint32_t world; std::string version;
             if (header>>version>>world>>n && world==seed && n>=kMaxAgents && n<=100000)
                 population.history.resize(n);
         }
-        const bool restored=population.restore(data);
-        if (population.history.size()<size_t(population.stats.population)) {
-            // Newcomers arrive now. Do not charge decades of back rent,
-            // simulate retroactive meals or replay historical encounters.
+        if (!population.restore(data)) {
+            population.history.resize(initial);
+            return false;
+        }
+        if (population.history.size()<initial) {
             town::History newcomer;
             newcomer.life.through=population.minute;
-            population.history.resize(population.stats.population,newcomer);
-            population.dirty=restored;
+            population.history.resize(initial,newcomer);
+            population.dirty=true;
         }
-        if (restored) {
-            // An archived issuer cannot be visited. Release the single quest
-            // slot and retain the bond, so another resident can ask for help.
-            auto& social=population.community;
-            if (social.issuer>population.stats.population) {
-                social.issuer=social.first=social.goal=0;
-                population.dirty=true;
-            }
-            return;
+        auto& social=population.community;
+        if (social.issuer>population.stats.population) {
+            social.issuer=social.first=social.goal=0;
+            population.dirty=true;
+        }
+        pending_stays=std::move(population.continuity.stays);
+        stays_until=population.minute+30;
+        population.director.until+=clock;
+        population.director.expires+=clock;
+        population.referenceClock=clock;
+        return true;
+    };
+    if (load(town_file)) return;
+    if (load(town_file+".bak")) {
+        recovered_save=population.dirty=true;
+        std::fprintf(stderr,"[town] recovered previous world from %s.bak\n",town_file.c_str());
+        return;
+    }
+    std::error_code ec;
+    for (const auto& file:{town_file,town_file+".bak"}) {
+        if (std::filesystem::exists(file,ec) || ec) {
+            std::fprintf(stderr,"[town] cannot read %s, leaving saves untouched\n",file.c_str());
+            population.stats.save_error=true;
+            town_file.clear();
+            break;
         }
     }
-    // Never replace an unreadable save or a different world's history.
-    population.stats.save_error=true;
-    town_file.clear();
 }
 
 void World::Impl::town_bind(Agent& a) {
@@ -166,6 +427,11 @@ void World::Impl::town_bind(Agent& a) {
                 .001f*float(town::hash(key+shift)%400);
             if (score>best) { best=score; a.resident=id; }
         }
+    }
+    if (const auto it=pending_stays.find(slot); it!=pending_stays.end() && population.minute<=stays_until) {
+        const auto& saved=it->second;
+        if (a.zone==saved.zone && int(a.role)==saved.role && saved.id<population.stats.population &&
+            !(population.tower && saved.id>=kMaxAgents && saved.id<2*kMaxAgents)) a.resident=saved.id;
     }
     if (population.minute>=0 && a.resident>=0 && a.resident<population.stats.population)
         population.settle(a.resident,population.minute);
@@ -204,7 +470,9 @@ void World::Impl::town_tick() {
             }
         }
     }
+    pop.referenceClock=clock;
     pop.advance(hours,fair);
+    if (commute && steps%10==0) commute->update_health(pop);
     auto& stats=pop.stats;
     stats.overlaps=stats.jumps=stats.hovering=0;
     stats.anomalies=0; stats.commuters=0; stats.indoors=stats.residentsHome;
@@ -251,7 +519,7 @@ void World::Impl::town_tick() {
     stats.dormant=bc.dormant; stats.borrowed=bc.borrowed; stats.deferred=bc.deferred;
     pop.bus.read(event_cursor,[&](const town::Signal& signal) {
         pop.director.hear(signal);
-        if (signal.what==town::Change::Reunion) reunion_pending=true;
+        if (signal.what==town::Change::Reunion || signal.what==town::Change::Care) reunion_pending=true;
     });
     auto& director=pop.director;
     director.pressure=std::min(1.f,(stats.chats*2+stats.queues+stats.pairs)/18.f);
@@ -261,7 +529,7 @@ void World::Impl::town_tick() {
         float best=1e9f;
         for (const auto& a:agents) if (available(a)) {
             const float d=brain.distance(a.pos);
-            if (d>120.f) continue;
+            if (d>120.f || pop.continuity.delayed(a.zone,pop.minute)) continue;
             if (a.zone!=director.lastZone && a.spot>=0 && size_t(a.spot)<spots.size() &&
                 spots[a.spot].kind=="group" && !a.item && d<altDistance) {
                 alternative=a.zone; altDistance=d;
@@ -270,6 +538,7 @@ void World::Impl::town_tick() {
                 (a.zone==director.lastZone?14.f:0.f);
             if (score<best) { best=score; site=a.zone; shopping=a.role==Shopper; }
         }
+        pop.dirty=true;
         director.route(alternative,clock);
         if (director.nextSite>=0 && director.nextSite==alternative && director.market<0) {
             site=alternative; shopping=false;
@@ -288,6 +557,7 @@ void World::Impl::town_tick() {
     };
     for (auto& a:agents) {
         if (a.kind!=Kind::Person || a.resident<0) continue;
+        a.convalescent=pop.limping(a.resident);
         if (a.indoors && !a.asleep && a.porch>=0 && a.gone<=0 && a.mood==Mood::Calm && !a.fight && !a.taken) {
             if (a.visiting>=0) {
                 if (pop.minute>=a.visitEnd) {
@@ -331,12 +601,17 @@ void World::Impl::town_tick() {
         if (steps%5==int((&a-agents.data())%5)) {
             a.street_caution=0;
             if ((a.role==Local || a.role==Spotter || a.role==GalleryGuest) && brain.watched(a.pos,75.f)) {
-                a.street_caution=puddles*.55f;
+                const auto traits=pop.character(a.resident);
+                a.street_caution=puddles*(.35f+.4f*traits.caution);
+                if (local_driving && local_car && glm::distance(local_feet,a.pos)<18.f) {
+                    if (const auto* m=pop.continuity.recall(a.resident,pop.minute,0,local_car))
+                        a.street_caution=std::max(a.street_caution,m->strength(pop.minute));
+                }
                 for (const auto& site:work_sites) if (glm::distance(site,a.pos)<16.f) a.street_caution=1;
                 for (int j:nearby(a.pos)) {
                     const auto& car=agents[j];
                     if (car.kind==Kind::Car && !car.hidden && std::abs(car.speed)>3.f &&
-                        glm::distance(car.pos,a.pos)<5.f) { a.street_caution=1; break; }
+                        glm::distance(car.pos,a.pos)<4.f+traits.caution*2.f) { a.street_caution=1; break; }
                 }
             }
         }
@@ -368,6 +643,13 @@ void World::Impl::town_tick() {
         auto& h=pop.history[a.resident];
         c.feeling=std::clamp(h.feeling/8.f-.06f*h.life.stress,-1.f,1.f);
         c.gossip=h.news!=0;
+        if (const auto* m=pop.continuity.recall(a.resident,pop.minute,1)) {
+            const float recall=m->strength(pop.minute);
+            if (glm::distance(a.pos,local_feet)<12.f) {
+                c.feeling=std::max(-1.f,c.feeling-.45f*recall);
+                a.street_caution=std::max(a.street_caution,.65f*recall);
+            }
+        }
         c.energy=std::clamp(c.energy+.12f*c.feeling-.25f*a.street_caution,.35f,1.f);
         c.reputation=h.standing;
         stats.friends+=h.meetings>=2;
@@ -484,7 +766,9 @@ void World::Impl::town_tick() {
             a.tasks.back().time<9.f || !brain.watched(a.pos,65.f)) continue;
         if (clock>=a.recognition && brain.watched(a.pos,2.8f)) {
             const bool crowded=brain.watched(a.pos,.58f);
-            pop.reputation(a.resident,crowded?-1:1,clock);
+            const auto* memory=pop.continuity.recall(a.resident,pop.minute,1);
+            if (crowded || !memory || memory->strength(pop.minute)<.3f)
+                pop.reputation(a.resident,crowded?-1:1,clock);
             a.recognition=clock+55.f;
             c.reputation=pop.history[a.resident].standing;
         }
@@ -494,6 +778,11 @@ void World::Impl::town_tick() {
                 c.reputation=int8_t(bond->second.trust);
             else if (auto local=pop.community.reputation.find(a.zone);local!=pop.community.reputation.end() && local->second)
                 c.reputation=int8_t(local->second);
+            if (glm::distance(local_feet,a.pos)<4.f) {
+                if (const auto* m=pop.continuity.recall(a.resident,pop.minute,1);
+                    m && m->strength(pop.minute)>.35f && m->response!=town::Response::Visit)
+                    c.reputation=int8_t(std::min(-1,int(c.reputation)));
+            }
             c.reaction=Reaction::Greet;
             c.phase=clock+55.f-a.recognition;
             c.line=c.reputation<0?18:c.reputation>1?17:19;
@@ -515,7 +804,9 @@ void World::Impl::town_tick() {
             const float d=glm::distance(a.pos,o.pos);
             if (d<.8f || d>2.65f) continue;
             const auto& memory=pop.history[a.resident];
-            const float rank=d-.1f*memory.affinity*(memory.contact==uint32_t(o.resident+1))-.75f*(memory.friend_id==uint32_t(o.resident+1))
+            const auto* record=pop.continuity.find(a.resident);
+            const float bond=record && record->helper==o.resident ? .25f*record->bond : 0.f;
+            const float rank=d-bond-.1f*memory.affinity*(memory.contact==uint32_t(o.resident+1))-.75f*(memory.friend_id==uint32_t(o.resident+1))
                 -.65f*(memory.life.companion==o.resident+1)-.4f*(pop.colleagues[a.resident]==o.resident)
                 -1.5f*(memory.contact==uint32_t(o.resident+1))-.5f*(c.leader>=0 && c.leader==o.civic.leader);
             if (rank<best && (!nav || nav->raycast_walkable(a.pos,o.pos))) { choice=j; best=rank; }
@@ -527,9 +818,10 @@ void World::Impl::town_tick() {
         other.civic.reaction=i<size_t(choice)?Reaction::Listen:Reaction::Talk;
         a.social_start=other.social_start=clock;
         a.social_until=other.social_until=clock+7.5f;
-        a.social_cool=other.social_cool=clock+30.f;
+        const auto traits=pop.character(a.resident);
+        a.social_cool=other.social_cool=clock+40.f-18.f*traits.sociability;
         const bool dispute=c.event==Event::Market && stats.queues>=2 &&
-            pop.key(a.resident)%3==0 && c.home!=other.civic.home;
+            traits.aggression>.45f+.45f*traits.patience && c.home!=other.civic.home;
         c.story=other.civic.story=pop.encounter(a.resident,other.resident,dispute,clock);
         const auto& memory=pop.history[a.resident];
         c.topic=other.civic.topic=c.story!=town::Story::None ? 0 :
@@ -652,6 +944,18 @@ town::Contact World::contact(int slot,int resident) const {
             c.topic=p.colleagues[a.resident]>=0 && l.lastMeal%1440>660 && l.lastMeal%1440<870 ?
                 "I had lunch with someone from work." : "I've just eaten. How about a walk?";
     }
+    if (const auto* m=p.continuity.recall(a.resident,p.minute,1)) {
+        const bool recent=m->strength(p.minute)>.55f;
+        if (m->response==town::Response::Victim) {
+            c.topic=m->event.severity==1 ? "You nearly knocked me down. Please slow down." :
+                p.limping(a.resident) ? "I remember you. My leg still hurts after that crash." :
+                "I'm back on my feet now. Please watch for people crossing.";
+        } else if (m->response==town::Response::Visit)
+            c.topic="I've been checking in on someone you hit. It's been a hard few days.";
+        else if (recent) c.topic="I saw you hit someone. Slow down around here, please.";
+        else c.topic="I still think about that accident sometimes.";
+    } else if (p.limping(a.resident)) c.topic="I'm still recovering. I'll take it slowly today.";
+    else if (p.continuity.delayed(a.zone,p.minute)) c.topic="There's been a crash. We're still waiting for the delivery.";
     return c;
 }
 
@@ -662,6 +966,18 @@ bool World::interact(int slot,int resident,town::Interaction action) {
     auto& a=d_->agents[slot];
     if (d_->companion.riding) return false;
     if (!p.community.interact(resident,a.zone,p.district(a.resident),action,c)) return false;
+    if (action==town::Interaction::Help) {
+        // Repair trust through a real interaction. Keep the event but soften
+        // the response, especially for minor accidents.
+        auto record=p.continuity.people.find(a.resident);
+        if (record!=p.continuity.people.end()) {
+            for (auto& m:record->second.memories)
+                if (m.event.driver==1 && m.until>p.minute)
+                    m.until=p.minute+std::max(1,(m.until-p.minute)/2);
+            auto& stress=p.history[a.resident].life.stress;
+            stress=std::max(0,stress-2);
+        }
+    }
     if (action==town::Interaction::Invite) {
         d_->companion={resident,d_->clock+300.f};
         d_->companion.slot=slot;

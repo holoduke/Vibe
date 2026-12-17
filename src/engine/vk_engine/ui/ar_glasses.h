@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/ar_focus.h"
+#include "engine/car_access.h"
 #include "engine/vk_engine/ui/hud_style.h"
 #include "npc/npc.h"
 #include "npc/car_kinds.h"
@@ -9,6 +10,10 @@
 namespace vibe::arhud {
 struct Card {
     std::string type, title, first, second, third;
+    std::string status{}, hint{};
+    ImU32 tint = 0;
+    float progress = 0;
+    bool unlocked = false;
 };
 inline Card resident(const npc::View& v, int face = -1) {
     // Names and age are presentation only. The persistent record owns the
@@ -81,6 +86,31 @@ inline Card vehicle(const Target& t) {
     return {"VEHICLE",car.name,t.patrol ? "Police patrol" : car.body,
         std::to_string(int(speed*3.6f+.5f))+" km/h   /   "+(speed>.35f ? "Moving" : "Stationary"),owner};
 }
+inline void show_access(Card& card, const car_access::Target& target, bool on_foot,
+                        const std::string& key, float progress) {
+    using car_access::Mode;
+    const auto mode = target.mode;
+    const bool ready = on_foot && target.within();
+    card.tint = IM_COL32(255,132,126,255);
+    card.status = "LOCKED";
+    card.hint = "No access";
+    if (mode == Mode::Open || mode == Mode::Passenger) {
+        card.unlocked = true;
+        card.status = mode == Mode::Open ? "UNLOCKED" : "PASSENGER";
+        card.tint = IM_COL32(128,244,192,255);
+        card.hint = ready ? key + (mode == Mode::Open ? "  Drive" : "  Ride") : on_foot ? "Move closer" : "";
+    } else if (mode == Mode::Hackable) {
+        card.tint = IM_COL32(255,201,101,255);
+        card.progress = ready ? progress : 0.f;
+        card.status = card.progress > 0 ? "HACKING" : "HACKABLE";
+        card.hint = !on_foot ? "" : !ready ? "Move closer" : card.progress > 0 ?
+                    std::to_string(int(card.progress*100))+"%" : "Hold "+key+"  /  1.5 s";
+    } else if (mode == Mode::Moving) {
+        card.hint = "Moving";
+    } else if (mode == Mode::Unavailable || mode == Mode::None) {
+        card.hint = "Unavailable";
+    }
+}
 struct Site { glm::vec3 point; const char *name,*category,*detail; };
 inline constexpr Site sites[] = {
     {{1795,70.8f,4182},"Cafe Mare","Coffee & bakery","Hotel terrace"},
@@ -125,12 +155,13 @@ inline void draw(ImDrawList* dl, ImFont* font, ImFont* bold, float w, float h,
     if (!card) return;
     const float width=std::min(w*.39f,340*s);
     const float left=std::min(w-width-16*s,mid.x+std::max(80*s,w*.112f));
-    const float top=std::clamp(anchor.y-119*s,.18f*h,.72f*h-178*s);
+    const float height=(card->status.empty() ? 178.f : 221.f)*s;
+    const float top=std::clamp(anchor.y-119*s,.18f*h,.76f*h-height);
     dl->AddLine(anchor,{left-25*s,top+36*s},accent,1.2f*s);
     dl->AddLine({left-25*s,top+36*s},{left,top+36*s},accent,1.2f*s);
     dl->AddCircle(anchor,5*s,accent,16,1.8f*s);
-    dl->AddRectFilled({left,top},{left+width,top+178*s},IM_COL32(9,17,23,199),9*s);
-    dl->AddRect({left,top},{left+width,top+178*s},IM_COL32(192,240,240,90),9*s);
+    dl->AddRectFilled({left,top},{left+width,top+height},IM_COL32(9,17,23,199),9*s);
+    dl->AddRect({left,top},{left+width,top+height},IM_COL32(192,240,240,90),9*s);
     auto line=[&](ImFont* f,float y0,float px,ImU32 col,const std::string& str) {
         const float measured=f->CalcTextSizeA(px*s,1e6f,0,str.c_str()).x;
         const float size=px*s*std::min(1.f,(width-36*s)/std::max(1.f,measured));
@@ -145,5 +176,28 @@ inline void draw(ImDrawList* dl, ImFont* font, ImFont* bold, float w, float h,
     line(font,103,19,hud::kSoft,card->second);
     dl->AddLine({left+18*s,top+135*s},{left+width-18*s,top+135*s},hud::kLine,1.f);
     line(font,146,17,accent,card->third);
+    if (card->status.empty()) return;
+    const float cy=top+196*s, cx=left+26*s, edge=left+width-18*s;
+    const ImU32 tint=card->tint;
+    dl->AddRectFilled({left+9*s,cy-18*s},{left+width-9*s,cy+17*s},IM_COL32(3,10,16,175),5*s);
+    const float shackle=cx+(card->unlocked ? 7.f : 0.f)*s;
+    dl->PathArcTo({shackle,cy-3*s},4.2f*s,3.141593f,6.283186f,10);
+    dl->PathStroke(tint,0,2*s);
+    dl->AddLine({shackle-4.2f*s,cy-3*s},{shackle-4.2f*s,cy},tint,2*s);
+    dl->AddRectFilled({cx-7*s,cy-2*s},{cx+7*s,cy+8*s},tint,2*s);
+    dl->AddCircleFilled({cx,cy+2.5f*s},1.6f*s,IM_COL32(9,17,23,255),8);
+    auto fit = [&](const std::string& word,float space) {
+        return 17*s*std::min(1.f,space/std::max(1.f,font->CalcTextSizeA(17*s,1e6f,0,word.c_str()).x));
+    };
+    const float label_size=fit(card->status,width*.52f-44*s);
+    hud::text(dl,font,label_size,{left+44*s,cy-label_size*.52f},tint,card->status.c_str());
+    const float hint_size=fit(card->hint,width*.48f-24*s);
+    const float tw=font->CalcTextSizeA(hint_size,1e6f,0,card->hint.c_str()).x;
+    hud::text(dl,font,hint_size,{edge-tw,cy-hint_size*.52f},white,card->hint.c_str());
+    if (card->progress>0) {
+        const float x0=left+18*s;
+        dl->AddLine({x0,cy+15*s},{edge,cy+15*s},hud::kLine,2*s);
+        dl->AddLine({x0,cy+15*s},{x0+(edge-x0)*card->progress,cy+15*s},tint,2*s);
+    }
 }
 } // namespace vibe::arhud

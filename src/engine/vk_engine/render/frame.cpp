@@ -326,6 +326,7 @@ void VulkanEngine::pose_characters_for_frame() {
     seat_after_body();                 // (player/seat.cpp: first person low in a seat with no seated pose - no standing body round the eye)
     { CPU_SCOPE("+pose-mp"); mp_pose_avatars(last_frame_dt_); }       // the other players (multiplayer)
     { CPU_SCOPE("+pose-npc"); npc_tick(last_frame_dt_); }            // the station's people and the traffic (npc_world.cpp)
+    live_tick();
     { CPU_SCOPE("+pose-corpses"); corpses_update(last_frame_dt_); }        // the fallen (ragdoll.cpp)
     { CPU_SCOPE("+pose-sharks"); sharks_tick(last_frame_dt_); }           // the sharks in the sea (sharks.cpp; after the people: they share the bone palette)
     { CPU_SCOPE("+pose-blood"); blood_update(last_frame_dt_); }          // drops, splats, pools, bleeding wounds (npc_hits.cpp; was in npc_tick, which can return early)

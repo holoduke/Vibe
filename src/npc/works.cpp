@@ -1,5 +1,6 @@
 // The road works (npc/works.h): the job queue, the teams' story, their drives.
 #include "npc/works.h"
+#include "npc/live_drive.h"
 #include "npc/truck_recovery.h"
 #include "npc/lane_shift.h"
 #include "npc/manoeuvre.h"
@@ -1634,6 +1635,75 @@ void Works::units(std::vector<Unit>& out) const {
 }
 void Works::patches(std::vector<Patch>& out) const { out = d_->patch; }
 std::vector<Works::Event> Works::take_events() { std::vector<Event> e; e.swap(d_->events); return e; }
+namespace {
+template<class IO> void archive_works(IO& io,auto& p0,auto& p1,auto& p2,auto& p3,auto& p4,auto& p5) {
+    auto vehicle=[&](auto& v) {
+        live::drive(io,v);
+        io(v.siren,v.goal,v.has_goal,v.gone,v.replans,v.pause,v.load,v.tip,v.bend,
+           v.beacon,v.parked,v.bay,v.arrived,v.homing,v.wait);
+    };
+    io.list(p0,Works::kTeams,[&](auto& t){
+        io(t.phase,t.job,t.hole_id,t.hole,t.radius,t.fill,t.fill_said,t.t,t.cones,
+           t.n_cones,t.L,t.a,t.r,t.lh,t.sub,t.roll_k);
+        live::check(t.phase<Works::Phase::kCount && t.n_cones>=0 && t.n_cones<=Works::kCones);
+        for (int i=0;i<t.n_cones;++i) io(t.cone[i]);
+        for (auto& v:t.car) vehicle(v);
+        for (auto& c:t.crew) {
+            io(c.shown,c.pos,c.yaw,c.speed,c.pose,c.tool,c.task,c.t,c.k);
+            io.list(c.way,2048);
+        }
+    });
+    io.list(p1,Works::kTows,[&](auto& t) {
+        vehicle(t.v);
+        io(t.phase,t.job,t.wreck,t.bed,t.t,t.carrying,t.flip,t.beyond,t.taken_said,t.look,t.whl,
+           t.w0,t.wyaw0,t.wpos,t.wyaw,t.wpitch,t.winch,t.a,t.back_to,t.bay,t.set,t.set_held);
+        live::check(t.phase<Works::TowPhase::kCount);
+    });
+    io.list(p2,4096,[&](auto& j){
+        io(j.id,j.wreck,j.pos,j.yaw,j.hl,j.hw,j.look,j.state,j.truck,j.age,j.hold,j.since);
+        live::check(j.truck>=-1 && j.truck<int(p1.size()));
+    });
+    io(p3,p5);
+    io.list(p4,4096,[&](auto& j){
+        io(j.id,j.hole,j.pos,j.radius,j.road_class,j.queue,j.age,j.hold,j.state,j.team);
+        live::check(j.team>=-1 && j.team<int(p0.size()));
+    });
+}
+}
+
+std::string Works::moving() const {
+    if (d_->replica) return {};
+    live::Writer out;
+    archive_works(out,d_->teams,d_->tows,d_->tjobs,d_->tjob_next,d_->queue.jobs_,d_->queue.next_id_);
+    return std::move(out.bytes);
+}
+bool Works::restore_moving(const std::string& data) {
+    if (d_->replica || data.empty()) return false;
+    try {
+        live::Reader in(data);
+        auto v0=d_->teams;
+        auto v1=d_->tows;
+        auto v2=d_->tjobs;
+        auto v3=d_->tjob_next;
+        auto v4=d_->queue.jobs_;
+        auto v5=d_->queue.next_id_;
+        archive_works(in,v0,v1,v2,v3,v4,v5);
+        in.end();
+        live::check(v0.size()==d_->teams.size());
+        live::check(v1.size()==d_->tows.size());
+        for (auto& t:v0) for (auto& v:t.car) live::check(size_t(v.bay)<d_->site.bays.size());
+        d_->tows_before.clear();
+        d_->teams=std::move(v0);
+        d_->tows=std::move(v1);
+        d_->tjobs=std::move(v2);
+        d_->tjob_next=std::move(v3);
+        d_->queue.jobs_=std::move(v4);
+        d_->queue.next_id_=std::move(v5);
+        d_->before.clear();
+        return true;
+    } catch (...) { return false; }
+}
+
 bool Works::replica() const { return d_->replica; }
 const WorksQueue& Works::queue() const { return d_->queue; }
 const RoadGraph& Works::roads() const { return d_->roads; }

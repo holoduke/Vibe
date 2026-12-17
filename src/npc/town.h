@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <iosfwd>
 #include <string>
 #include <vector>
 
@@ -14,7 +16,7 @@ enum class Routine : uint8_t { Home, Work, Lunch, Outdoors, Indoors, Meet, Count
 enum class Event : uint8_t { None, Coffee, Walk, Sunset, Shelter, Winter, Market, Reunion };
 enum class Phase : uint8_t { Quiet, Invite, Active, Disperse };
 enum class Reaction : uint8_t { None, Talk, Listen, Greet, Queue, Watch, Pair, Bump };
-enum class Change : uint8_t { Invite, Start, Finish, Encounter, Reunion, Welcome, Crowded, Queue, Bump, Sale, SoldOut, News, Performance, Supply };
+enum class Change : uint8_t { Invite, Start, Finish, Encounter, Reunion, Welcome, Crowded, Queue, Bump, Sale, SoldOut, News, Performance, Supply, Collision, Witness, Care, Reopen };
 enum class Group : uint8_t { Solo, Family, Couple, Friends };
 enum class Story : uint8_t { None, Dispute, Apology, Directions, Thanks };
 inline bool shoulder_contact(float separation,float height,float facing,float speed) {
@@ -221,7 +223,75 @@ struct Housing {
     int target() const { return 2*kFlats+beds(); }
 };
 Housing read_housing(const std::string& directory);
+// Sparse, keyed by zero-based resident, never by a recycled render slot.
+// Dates are absolute game minutes. Driver 1 is the owner, 0 anonymous traffic.
+// Network peers have session identities only and are anonymised on disk.
+struct Character {
+    float caution, empathy, curiosity, confidence, sociability, patience, discipline, risk, loyalty, aggression;
+};
+struct Incident {
+    int when=0, zone=0, patient=-1, severity=0;
+    uint32_t driver=0, car=0;
+    float x=0, z=0;
+};
+enum class Response : int { Watch, Help, Call, Alarm, Victim, Visit };
+struct Memory {
+    Incident event;
+    Response response=Response::Watch;
+    int until=0;
+    float strength(int time) const {
+        return time<event.when || time>=until ? 0.f : float(until-time)/float(until-event.when);
+    }
+};
+struct Care {
+    int since=-1, discharge=-1, leave=-1, fit=-1, visitor=-1, visits=0;
+    bool off(int time) const { return since>=0 && time>=since && time<leave; }
+    bool limping(int time) const { return since>=0 && time>=since && time<fit; }
+};
+struct Record {
+    std::vector<Memory> memories;
+    Care care;
+    int helper=-1, bond=0;
+};
+struct Parked {
+    int driver=0, look=0, bay=-1;
+    float x=0, z=0, remaining=0;
+};
+// A remaining stay at an authored chair or standing place. Store the map
+// coordinates to detect moved/reused anchors without trusting arbitrary poses.
+struct Stay {
+    int id=0, zone=0, role=0, place=0, look=0, item=0, placed=0;
+    bool seated=false;
+    float x=0, y=0, z=0, remaining=0;
+};
+struct Continuity {
+    std::map<int,Stay> stays;
+    std::vector<Parked> parking;
+    std::map<int,Record> people;
+    std::map<int,int> disruption;
+    std::vector<Incident> journal;
+    const Record* find(int id) const {
+        const auto i=people.find(id);
+        return i==people.end() ? nullptr : &i->second;
+    }
+    const Memory* recall(int id,int now,uint32_t driver=0,uint32_t car=0) const;
+    bool delayed(int zone,int time) const {
+        const auto it=disruption.find(zone);
+        return it!=disruption.end() && it->second>time;
+    }
+    void expire(int time);
+    void write(std::ostream&,const Director&,float now) const;
+    bool read(std::istream&,Director&,int residents,int time);
+};
 struct Population {
+    Continuity continuity;
+    float referenceClock=0;
+    Character character(int id) const;
+    bool on_leave(int id,int time) const;
+    bool limping(int id) const;
+    void incident(Incident event,const std::vector<int>& nearby,float now);
+    void visit(int id,int time);
+
     Housing housing;
     std::vector<int> homes; // tower unit index, then Shoreside plot index
     std::array<int,kFlats> inside{};

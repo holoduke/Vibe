@@ -2,15 +2,76 @@
 
 See the [crash realism roadmap](vehicle_crash_roadmap.md) for the development priorities and validation plan.
 
+## Offset impacts and tyre response
+
+For a shallow glancing blow the sliding speed across the bumper reduces friction until the panels fold together. The normal response, wheel contacts and wall squeeze keep their separate calculations. When the contact grid misses, [the swept edge test](../src/engine/car_edge_sweep.h) checks each monotone interval of the signed volume between moving edges. A folded panel can cross a rail twice within one substep. Intersections beyond the ends of the segments are skipped. The fallback runs only for candidate pairs that reach the cage solver.
+
+In a local run at the airfield junction a sports car met a stationary off-roader at 31.6 m/s with 0.83 m lateral offset. The two live cages exchanged impulses over 14 contact ticks. The maximum sampled overlap before correction was 59.5 mm. The final contact tick recorded speeds of 16.00 and 17.14 m/s. Mean physics time during contact was 0.58 ms per tick on the test machine. This excludes rendering and mesh updates.
+
+The four-vehicle run used `VIBE_TEST_CAR_SLAM=240,30,2,0.2` and `VIBE_TEST_PILEUP=truck`. The sports car hit the off-roader, which pushed the saloon into the truck. All four chassis were active over 64 logged contact ticks with 42.2 mm maximum sampled overlap. The group averaged 1.05 ms per tick while the replay tests were running on the same machine.
+
+Use `VIBE_TEST_JEEP_AT=1510,-427.5,-1.570796`, `VIBE_TEST_JEEP=0,0`, `VIBE_TEST_CAR_SLAM=240,34,4,0.83`, `VIBE_NO_NPC=1` and `VIBE_LOG_CRASH4=1` for the offset run. Check `[edgesweep]` for missed crossings, `[crashmotion]` for mirrored impacts and [the vehicle notes](systems/vehicles.md) for tyre load and stability.
+
+## Pedestrian contact
+
+The driven car checks a 25 cm radius around each nearby walker's feet against the physical body boxes. The [sweep](../src/npc/pedestrian_contact.h) uses relative velocity including the rotation at the nearest part of the car. It tests straight sides and rounded corners. A warning can trigger an escape step up to 0.85 s ahead. Direction of view, relative position and a per-person variation affect the response. A hit requires contact within the current step, capped at 50 ms.
+
+A [short push and recovery](../src/game/traffic_step.h) can interrupt a walk. Nearby people and vehicles constrain the available space. The regular walking and running cycles move the legs. Six [upper-body reactions](../src/anim/injury_layer.cpp) combine turns, leaning and balancing gestures. Each can lead with either side and responds differently to a warning and a push. The procedural poses are local. Existing movement snapshots carry the walk or run.
+
+| Closing speed | In-game response |
+| --- | --- |
+| Below 3.65 m/s (13.1 km/h) | Take a step, stagger or escape. A persistent obstruction brakes the vehicle. |
+| 3.65 to 5.5 m/s | Hand the current pose to the jointed body. |
+| From 5.5 m/s | A low front can lift the body. Side panels, reversing vehicles and flat fronts give no artificial lift. |
+| Through 28 km/h | The car strike itself cannot cause a fatality. Above that the game blends into the existing probability curve over 10 km/h. |
+
+These thresholds are gameplay settings. The [ragdoll](../src/engine/vk_engine/people/ragdoll.cpp) receives the walker's previous velocity plus a share of the impact by part height. A high-speed strike can raise the usual 25 m/s part limit up to 62 m/s. An outside pedestrian never takes a seat attachment. Friction on the collision shell is lower than on the ground, allowing a body to slide off. Ground clearance and the actual trajectory determine whether the body fits beneath a vehicle.
+
+Use `VIBE_TEST_CAR_RUN=540,21,3.35` to test a short approach from 3.35 metres, with the usual 12 m approach when the third argument is omitted. In the 17 December sports car runs the walker caught their balance at 1.94 m/s. A separate hit at 6.8 m/s produced a wounded ambulance case. At 15 m/s the upper body rotated onto the bonnet. At 28.1 m/s the pedestrian fell clear of the car and the pelvis was 14 cm above the road after 0.55 s. The [physics tests](../tests/test_ragdoll_joints.cpp) also cover sliding from a moving bonnet and a prone two-part body beneath a high floor. They do not model a complete wheel run-over. The multiplayer check below exercises two local game processes.
+
+### Police response to pedestrian contact
+
+The [contact rules](../src/npc/pedestrian_contact.h) separate losing balance from calling the police. For a surviving pedestrian the relative closing speed must reach 5.5 m/s and the panel must move towards the walker at 3.65 m/s or more. A recovering walker can fall below either threshold. Medical response and physical contact keep their own rules. A fatal strike always qualifies for a police incident.
+
+The [host](../src/engine/vk_engine/car_hits.cpp) reports a qualifying strike at the pedestrian's position. Only a player driver receives wanted stars. The client sends the panel's inward velocity and the relative closing speed separately. In the 17 December sports car run with `VIBE_TEST_CAR_RUN=540,14,3.35`, the walker fell at 4.6 m/s and got back up without a police dispatch or wanted stars.
+
+### Standing after a fall
+
+A surviving pedestrian struck on foot can return to their interrupted walk. The [NPC world](../src/npc/npc_people.cpp) hides that person while the ragdoll owns the body. A [commuter](../src/npc/commute.cpp) keeps their remaining path to the building or parked car. A fallen person's own [traffic reservation](../src/npc/pedestrian_contact.h) protects them from drivers without blocking them from standing. Other people and vehicles still count.
+
+[Fall decisions](../src/game/fall.h) use the launch speed, peak downward speed of the pelvis or chest, later movement and stable variation by person and impact. Game tuning allows a quick recovery, a slower braced rise, a temporary limp or continued ambulance care. A moving or unsupported body cannot start rising. The person must settle on dry ground with space to stand. If the person remains trapped for 18 seconds the ambulance keeps the case. Fatal impacts never start this sequence.
+
+The [ragdoll hand-off](../src/engine/vk_engine/people/ragdoll.cpp) places the walker at the settled hips and transfers local joint rotations. The [pose layer](../src/anim/injury_layer.cpp) blends into a two-hand push, a side post or a seated push from the back. A sore leg changes the leading foot and adds a weight check. Walking stays paused during the rise. The existing limp cycle then follows distance and eases out over the end of a 10 to 23 second interval. A successful hand-off cancels the ambulance case. The host decides the recovery for remote observers.
+
+Run the `[getup]` cases in both test binaries. With `VIBE_LOG_HITS=1` the game logs impact, ground and clearance checks, landing orientation and the chosen recovery times. Outcome codes 0 through 3 mean walk, brace, limp and aid. Landing codes 0 through 2 mean front, side and back.
+
+In the braking sports car checks on 17 December, a 4.6 m/s closing speed and a 4.94 m/s downward peak produced a 2.37 s braced rise without a limp. With a similar closing speed and a 5.91 m/s downward peak, the person pushed up from one side and limped for 11.68 s. A 6.8 m/s strike led to a 3.29 s rise and a 17.04 s limp. The exact timings vary with the landing and the person.
+
+### Recovery in multiplayer
+
+When the person returns, the [host](../src/npc/npc_people.cpp) assigns a recovery sequence number, a landing orientation, a side, an outcome and a seed. The [16-byte view](../src/server/views.cpp) uses the pedestrian mood byte's high bit and the unused aim bytes on eligible walkers. Cars, seated people, actions and carried items retain their normal encoding. The low time byte runs at 20 Hz. A high byte extends it across longer limps. The receiver adds the age of the record on its playback clock. A person already limping when they enter range joins that phase directly. The first fall still runs locally and can settle in a different position or direction on each computer.
+
+A second bumper contact checks the height and balance of the rising pedestrian. In game tuning, the threshold for tipping over increases from 1.65 m/s while low to 3.65 m/s when fully recovered. The actual closing speed determines impulse and damage. An existing limp retains the same side and restarts its recovery interval if another impact knocks the person down.
+
+For a paired check with [lan_pair.sh](../tools/dev/lan_pair.sh), set `VIBE_TEST_HIDE=1`, `VIBE_LOG_HITS=1` and `H:VIBE_TEST_CAR_HIT=-42500,24`. A negative frame schedules that strike in milliseconds on the session clock. Separate consecutive strikes with a semicolon in the quoted value. In a local host and client run, both recovered person 155 from a side landing with the same left leg affected, 3.21 s to stand and 14.54 s of limping. A second paired run with `'H:VIBE_TEST_CAR_HIT=-42500,24;-46550,8.5'` knocked the same person down mid-rise. Both peers selected a new front recovery lasting 3.00 s and kept the left-side limp. The client received that recovery 0.28 s into the animation. These tests inject impact events on the host.
+
 ## Isolated predictions, pileups and bodywork
 
 ### Before committing a hit
 
 The [sender](../src/engine/vk_engine/jeep.cpp) raises the normal pose cadence from 30 to 60 Hz when the projected paths of two driven cars pass within eight metres over the next 1.25 seconds. A brake edge or a steering change over 0.045 radians can send immediately. The [predictor](../src/engine/net/net_state.h) responds to measured deceleration on the first braking interval. Rapid countersteering can unwind an arc to straight travel. A new lateral velocity must establish the opposite bend.
 
-During one isolated, unconfirmed driver encounter the [physics world](../src/engine/physics_world.cpp) can advance a spare copy of the local chassis against the same road, with the same input but without the other driver. This is one extra chassis only while a decision is pending, for at most 320 ms from activation. Beam overload, hub bending and contact scars wait for the outcome. On a matching clearance the local simulation switches to the unstruck car, including its wheel spin, hub offsets, material state, motion and engine, with at most 20 cm of position correction. A confirmation, timeout, second vehicle or separate world impact releases the held damage and ends the trial. A host decision that arrived before the predicted hit needs no trial.
+### Preserving a second impact
 
-A clearance cannot undo a second accident, an earlier committed break, an external effect or a collision that never qualified for isolated prediction. The cheaper finite-mass fallback does not keep a second history. Host and clients can follow a chain to another driven vehicle. Only the traffic owner can promote parked and NPC cars.
+During an unconfirmed driver encounter the [physics world](../src/engine/physics_world.cpp) advances a copy of the local chassis against the same road, with the same input but without the disputed driver. If a third driver enters the group, the copy can collide with that driver's chassis. It records the other impact's impulse, angular response, beam overload, hub bending and contact scars separately. If the second candidate reaches the player first and the two candidates have stayed apart, the trial follows the first actual impact.
+
+On a matching clearance the local simulation switches to the alternative history. Both restored bodies move by the same offset to limit the player's position correction to 20 cm. The old rigid proxy is excluded from chassis contact until the next driver pose refresh. The other driver's network ownership stays intact. A host-confirmed second blow that has no counterpart in the alternative keeps the primary simulation.
+
+The extra history lasts at most 320 ms from activation. A fourth car, ordinary traffic entering the group, a separate world impact or a second disputed clearance leaves the live group in place. The per-driver momentum correction still applies. This cannot rewind two rejected hits or undo effects already published to the world. The finite-mass fallback keeps no extra chassis.
+
+The [three-car regression](../tests/test_car_hits.cpp) compares a two-ended impact after the rear hit is rejected with a separate run containing only the front hit. It checks speed, the relative position of each chassis node, damage and another 18 ticks of motion. It also checks a bystander leaving, reversed arrival order, a fourth driver, expiry and a new collision after a fresh pose.
+
+With `VIBE_LOG_CRASH4=1`, the three-driver case recorded 16 chassis steps on the development PC. The upper median was 0.906 ms and the slowest step took 1.175 ms. This includes the live group and the alternative pair. It excludes the separate reference world, rendering and networking. This short measurement cannot predict a full frame time in traffic.
 
 ### Timing and recovery under load
 
@@ -47,13 +108,13 @@ For each candidate the host walks shared time intervals and tests [oriented body
 
 When contact is imminent the [collision group](../src/engine/physics_world.cpp) can include temporary copies of other drivers' deformable chassis. The local solver reads each copy's existing crush, missing wheels, suspension damage and angular motion on all three axes. It adds the separate moments of the contact forces on each car, including tyres and panels. An offset hit can impart yaw even if two opposing impulses cancel out. Wheel strikes, friction, interlocked panels, height differences, progressive beam failure and contact with other members use the same group solve as traffic. A temporary copy cannot claim ownership or publish a push for its driver. It expires after 320 ms at most, or earlier on an ownership change, teleport or corrected approach. The group has room for up to eight bodies and uses the existing measured time budget. Distant players have no second chassis. If capacity runs out, a finite-mass contact proxy is still available. Setting `VIBE_SOFT_PAIR=0` disables the new full partner solve too.
 
-The [movement correction](../src/engine/car_reconcile.h) records the signed impulse including tangential force. It replays the difference between the recorded and confirmed planar speed and yaw increments over fixed steps. This leaves the other increments in the original trajectory, including steering, other impacts and ground response. Only the residual reaches the local car and each correction is rate limited. A correction can shift the trajectory by up to 20 cm. This bounded movement replay applies outside the isolated trial described above. It cannot rewind the world or undo committed damage. The host footprint cannot reproduce the exact forces on a folded chassis. A repeated collision within 320 ms may share the previous decision.
+The [movement correction](../src/engine/car_reconcile.h) records the signed impulse including tangential force. It replays the difference between the recorded and confirmed planar speed and yaw increments over fixed steps. This leaves the other increments in the original trajectory, including steering, other impacts and ground response. Only the residual reaches the local car and each correction is rate limited. A correction can shift the trajectory by up to 20 cm. This bounded movement replay applies outside the limited trial described above. It cannot rewind the world or undo committed damage. The host footprint cannot reproduce the exact forces on a folded chassis. A repeated collision within 320 ms may share the previous decision.
 
 A driven car approaching another driver or in an active group normally sends up to 60 poses per second. New breakage sends damage immediately and during active damage the [owner](../src/engine/vk_engine/car_damage.cpp) can send changed shapes every 100 ms. A detached wheel or panel receives the owner's [release transform](../src/engine/net/car_release.h), linear velocity and spin. The local physics engine controls subsequent bounces. Glass uses the same random sequence per car and pane. The shared contact point and energy drive a burst of sparks. New viewers receive the persistent damage state and can miss the original burst or debris flight.
 
 Run `[authority]` for the network and vehicle tests. The synthetic timing grid includes 11 delay settings from 0 to 250 ms, packet loss at 0, 5, 10 and 20 percent, and arrival jitter. All 88 impact cases yielded one decision, and all 132 non-contact paths yielded none. The ordered `[.crashlab]` run also sends packed snapshots of the actual cage simulation to the host validator at 30 Hz. At 252 km/h closing speed, all 441 pairings produced one impact decision, with worst solver penetration 8.30 cm and maximum energy ratio 0.99960. Screen agreement between two machines requires a separate measurement.
 
-The 17 December `[.skinbench]` replay measured CPU time for 840 solver ticks per group size on this development PC. A 120 Hz tick spans 8.33 ms. The figures exclude rendering, network handling, scene integration and the temporary unstruck copy.
+The 17 December `[.skinbench]` replay measured CPU time for 840 solver ticks per group size on this development PC. A 120 Hz tick spans 8.33 ms. The figures exclude rendering, network handling, scene integration and the alternative histories.
 
 | Active cars | Mean (ms) | 95th percentile (ms) | 99th percentile (ms) |
 | ---: | ---: | ---: | ---: |
@@ -66,7 +127,7 @@ The 17 December `[.skinbench]` replay measured CPU time for 840 solver ticks per
 
 The [sender](../src/engine/vk_engine/jeep.cpp) uses the body, velocities and wheel transforms at one physics tick. Local drawing can interpolate adjacent poses independently. A [receiver](../src/engine/net/net_state.h) predicts and smooths the centre of mass, then subtracts the rotated offset to recover the origin of the rendered model. This keeps a rotating chassis from orbiting its pivot. The normal packet layout stays the same.
 
-The solver can move the two bodies apart without adding speed. For 1.8 seconds after a sharp velocity change, the receiver checks recent displacement against integrated velocity over at least 45 ms. It discards large discontinuities and bounds inferred movement to 0.8 m/s on each axis for at most 100 ms of projection. This affects the displayed position and the position used by proximity checks. It does not change the driver's reported momentum. A teleport or a new driver clears the estimate.
+The solver can move the two bodies apart without adding speed. For 1.8 seconds after a sharp velocity change, the receiver checks recent displacement against integrated velocity over at least 45 ms. It looks back roughly 115 ms and requires supporting displacement in addition to the largest pulse on each axis. A single 4 cm shift in one tick cannot create apparent ongoing sliding. It discards large discontinuities and bounds inferred movement to 0.8 m/s on each axis for at most 100 ms of projection. This affects the displayed position and the position used by proximity checks. It does not change the driver's reported momentum. A teleport or a new driver clears the estimate.
 
 ### Two-player road test after the changes
 
@@ -83,11 +144,15 @@ All values are in centimetres. Paired values show the sports car first and the J
 | Early updates | 2.54 | 4.79 / 6.80 | 5.37 / 4.89 | 14.24 |
 | Short intervals · delayed start | 2.81 | 6.17 / 8.42 | 10.75 / 4.98 | 316.05 |
 | Stall protection | 3.37 | 7.82 / 7.84 | 5.85 / 5.64 | 16.09 |
+| Faster clock calibration | 1.15 | 6.07 / 6.50 | 3.43 / 3.73 | 15.84 |
+| Shared build repeat | 2.34 | 5.87 / 7.39 | 4.03 / 3.69 | 16.07 |
 | Target | 2 | 10 / 10 | 5 / 5 | 20 |
+
+The last two runs reached 83.8 km/h. Each produced one host-confirmed impact, followed by a zero-impulse clearance. Both players accepted the same impact sequence at 91 and 169 ms in the first run, then at 122 and 184 ms in the repeat. Mean approach error exceeded the target by 0.34 cm in the repeat. Both runs met the impact, recovery and peak targets. These two-player runs do not test simultaneous decisions from three independent computers.
 
 In the clock adjustment run the sports car reached 83.6 km/h. The host confirmed one impact at 22.90 m/s closing speed. Both drivers accepted the same sequence, 84 and 149 ms after estimated contact. A later clearance carried zero impulse. There were 259 paired approach frames, 25 and 18 during impact, then 80 and 84 in recovery. The largest approach error was 18.05 cm with an update age of 154 ms, about 230 ms before peak speed. Mean approach error still exceeded the target.
 
-The final shared build reached 83.6 km/h. Both drivers accepted the same host-confirmed impact once at 22.86 m/s closing speed, at 108 and 164 ms. The sports car supplied 258 comparable approach samples. Impact had 25 and 19 paired observations, then recovery had 80 and 85. The impact means and maximum were within target. The approach and recovery means remained above target. This last run avoided screenshots during the crash. The 237 ms hitch is covered separately by a deterministic regression. An additional cold-start attempt ended before the cars met and has no timing result.
+The stall protection build reached 83.6 km/h. Both drivers accepted the same host-confirmed impact once at 22.86 m/s closing speed, at 108 and 164 ms. The sports car supplied 258 comparable approach samples. Impact had 25 and 19 paired observations, then recovery had 80 and 85. The impact means and maximum were within target. The approach and recovery means remained above target. That run avoided screenshots during the crash. The 237 ms hitch is covered separately by a deterministic regression. An additional cold-start attempt ended before the cars met and has no timing result.
 
 The earlier recovery run met all four thresholds, while the next run missed several. Frame pacing, lost updates and unequal queue delays can change the result. Single runs cannot isolate the effect of one change or establish accuracy on independent PCs over a real network. The local comparison viewer in `build/trshot/multiplayerReview.html` includes the earlier baseline, telemetry and screenshots. Capture requests avoid the expected impact time. In the late-start case this affected the approach and recovery.
 
@@ -108,7 +173,7 @@ Taking a screenshot in both processes during an earlier impact stalled their mai
 
 The [receiver](../src/engine/net/net_state.h) estimates speed change and travel direction when two consecutive updates share at least two grounded wheels. Yaw and steering refine a developing turn when the body and path agree. A spin by itself cannot steer the car into another lane. In flight, consistent downward acceleration can continue briefly. An impact, a teleport or a new driver clears the estimate. The pose packet format remains unchanged. Irregular delivery reduces the weight of predicted yaw acceleration.
 
-The [car clock](../src/engine/net/car_clock.h) measures a round trip through both application queues. The client sends a 5-byte time probe and the host echoes it with a timestamp in a 9-byte reply. The first ten exchanges run at 350 ms intervals, then once per second. The client keeps its fractional send time. It finds the least delayed outbound probe and the least delayed reply in the last 16 exchanges and estimates the clock offset from half their difference. This lets a delayed frame on one leg cancel out even if no round trip is completely clear. After five seconds without a response it uses the usual session clock. This optional exchange uses the same channel as car movement. Unequal delays in the two directions still bias the estimate. The local driver timestamps the latest physics tick, excluding startup stalls that can no longer be simulated.
+The [car clock](../src/engine/net/car_clock.h) measures a round trip through both application queues. The client sends a 5-byte time probe and the host echoes it with a timestamp in a 9-byte reply. The initial interval is 350 ms. After the first response, probes follow at varying intervals of 145 to 187 ms until the client has 32 samples, then once per second. A probe can remain in flight for up to 500 ms. For each direction the receiver averages the fastest one, two or three observations as the window fills. Half the difference gives the estimated offset. The client keeps fractional send times and falls back to the session clock after five seconds without a response. Unequal path delays can still bias the estimate. The local driver timestamps the latest physics tick, excluding startup stalls that can no longer be simulated.
 
 The receiver projects motion for up to 180 ms, then coasts. A car already braking can continue slowing for 250 ms, down to a stop. The displayed pose and initial contact pose share up to 6 cm of horizontal smoothing while the prediction is current. This limits the contribution of smoothing alone. Clock error, missed inputs and a collision yet to arrive can produce a larger error.
 
@@ -181,7 +246,7 @@ The moving shuttle test covers 24 side impacts at 30 and 120 Hz, varying the sid
 
 A 96 km/h side strike on the stopped 12.5 t route bus exposed a rendering error. Refined bodywork can contain enough indices for old detail ranges to fit inside the new geometry. [Mesh replacement and restoration](../src/engine/vk_engine/car_damage.cpp) now switch the detail ranges with the buffers and reset the cross-fade. In the repeated run, the bus retained its roof and sides through the mesh swap. Peak structural overlap was 9.02 cm. The simulated bus moved 26 cm in 0.75 s. To reproduce, enable traffic and use `VIBE_TEST_JEEP=0,0 VIBE_TEST_JEEP_AT=1516,-466 VIBE_TEST_CRASH=600,8,96 VIBE_SHOT_SEQ=8,8 VIBE_LOG_CRASH4=1 VIBE_LOG_CAR_DAMAGE=1` with 758 frames in the test runner. Inspect the fifth and sixth captures as the damaged meshes load.
 
-The [replay matrix](../tools/dev/crash_lab.html) uses a 10 cm offset and 252 km/h closing speed. All 441 ordered pairings of 21 vehicles passed with peak chassis overlap at most 8.23 cm and no energy increase above the starting total. Run `[.crashlab]` from the repository root to regenerate `build/trshot/crashlab.html`. The replay displays the structural cage and sheet loading. It does not measure overlap of every rendered triangle. Tyres are finite contact surfaces with a rounded shoulder, and suspension motion is coupled to the chassis through the mounts.
+The [replay matrix](../tools/dev/crash_lab.html) uses a 10 cm offset and 252 km/h closing speed. All 441 ordered pairings of 21 vehicles passed with peak chassis overlap of 8.30 cm between the sports car and the roller and no energy increase above the starting total. Run `[.crashlab]` from the repository root to regenerate `build/trshot/crashlab.html`. The replay displays the structural cage and sheet loading. It does not measure overlap of every rendered triangle. Tyres are finite contact surfaces with a rounded shoulder, and suspension motion is coupled to the chassis through the mounts.
 
 In two runs of `[.skinbench]` on a Ryzen 7 9800X3D, the eight-car group averaged 1.29 and 1.49 ms per tick. The preceding build averaged 1.44 and 1.30 ms on the same core. Two-car contact averaged 0.28 ms in both new runs. These are solver times with other work on the machine. They exclude rendering, traffic and game logic.
 

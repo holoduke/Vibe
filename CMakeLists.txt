@@ -470,6 +470,7 @@ add_library(vibe_core STATIC
     src/npc/community.cpp
     src/npc/town.cpp
     src/npc/daily_life.cpp
+    src/npc/continuity.cpp
     src/npc/housing.cpp
     src/npc/npc_town.cpp
     src/npc/npc_people.cpp
@@ -738,6 +739,7 @@ add_library(vibe_engine STATIC
     src/engine/vk_engine/water/river_stream.cpp
     src/engine/vk_engine/jeep.cpp
     src/engine/vk_engine/car_damage.cpp
+    src/engine/vk_engine/core/live_world.cpp
     src/engine/vk_engine/car_shot.cpp
     src/engine/vk_engine/car_crashfx.cpp
     src/engine/vk_engine/car_hits.cpp

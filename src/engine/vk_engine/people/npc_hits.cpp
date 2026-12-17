@@ -16,7 +16,6 @@
 #include "game/collision.h"
 #include "game/body_hit.h"
 #include "npc/npc.h"
-#include "npc/hit_physics.h"
 #include "npc/armed.h"
 #include "npc/crowd.h"
 
@@ -214,25 +213,24 @@ void VulkanEngine::npc_event(const net::Event& e) {
     if (e.kind == net::Event::NpcHit) {
         const glm::vec3 hit(e.a[0], e.a[1], e.a[2]), dir(e.b[0], e.b[1], e.b[2]);
         if (!std::isfinite(hit.x + hit.y + hit.z + dir.x + dir.y + dir.z)) return;
-        // (2026-12-03, car_hits.cpp: v >= 1 - struck by a car: b its velocity, a[0] the closing speed, a[1] its mass,
+        // (car_hits.cpp: v >= 1 - car strike: b the panel velocity along the normal, a[0] closing speed, a[1] mass,
         //  v - 1 its front edge's height; v <= -1 - thrown by a blast: b the velocity it gives)
-        if (e.v >= 1.0f) npc_struck(int(e.to), dir, glm::clamp(hit.x, 0.0f, 80.0f), glm::clamp(hit.y, 300.0f, 40000.0f), glm::clamp(e.v - 1.0f, 0.3f, 3.0f), false);
+        if (e.v >= 1.0f) npc_struck(int(e.to), dir, glm::clamp(hit.x, 0.0f, 80.0f), glm::clamp(hit.y, 300.0f, 40000.0f), glm::clamp(e.v - 1.0f, 0.3f, 3.0f), false, e.from);
         else if (e.v <= -1.0f) npc_blasted(int(e.to), dir);
         else {
             // (WANTED: a client shot somebody - the host counts it; game/wanted.h Crime Kill / KillArmed)
             if (e.to < npc_views_.size()) { const npc::View& v = npc_views_[e.to]; wanted_crime(e.from, (npc::armed::armed_now(v) || npc::is_police(v.kind == npc::Kind::Car ? npc::driver_look(v.look, v.style) : v.look)) ? 3 : 2, hit); }
             npc_hit(int(e.to), hit, dir, true, bodyhit::Site::decode(e.v));
         }
-        if (e.v >= 1.0f && e.to < npc_views_.size()) wanted_crime(e.from, ::vibe::hit::car_kills(glm::clamp(hit.x, 0.0f, 80.0f), uint32_t(npc_views_[e.to].id)) ? 2 : 1, hit);      // (a client's car struck somebody)
     } else if (e.kind == net::Event::NpcCarTake) {
         // (the host's to answer; refused without a word when the car drove off meanwhile)
-        if (net_->role() == net::Role::Host && e.to < uint32_t(net::kMaxTakeView)) npc_host_take(int(e.to), e.from);
+        if (net_->role() == net::Role::Host && e.to < uint32_t(net::kMaxTakeView)) npc_remote_take(e);
     } else if (e.kind == net::Event::NpcCarPush) {
         npc_car_push(e);
     } else if (e.kind == net::Event::NpcCarTaken) {
         const net::NpcCarTaken t = net::unpack_taken(e);
         if (npc_car_make(t) && t.taker == net_->id() && jeep_ && !jeep_driving() && jeep_ride_ < 0) {
-            const bool in = jeep_use();                        // (the car we asked for: in)
+            const bool in = jeep_enter(int(t.car)); // only the vehicle assigned to this request
             log::infof("[jeep] the host gave us NPC car %d: number %d, in it %d", int(t.agent), int(t.car), int(in && jeep_driving()));
         }
     }

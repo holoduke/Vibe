@@ -304,6 +304,7 @@ void World::populate(uint32_t seed, int traffic) {
     // Allocate them in the usual order to preserve existing agent IDs.
     const bool airport=std::any_of(w.spots.begin(),w.spots.end(),[](const Place& p){return p.kind=="marshal";});
     const int crowdLimit=kMaxAgents-(airport ? 1+Regional::passengers : 0);
+    w.recoveries.clear();
     w.agents.clear(); w.steps = 0; w.acc = 0.0f; w.is_replica = false;
     w.brain.clear(); w.aslot.clear(); w.zone_slot.clear(); w.shown.clear(); w.car_shown.clear(); w.shown_step = -1; w.n_show_cut = w.n_show_held = w.n_show_real = 0;      // (THE BRAIN: everybody's slot anew - the commuters' with them, Commute::populate)
     w.n_overtakes = w.n_given_up = 0; w.obs_at.clear(); w.things.clear();
@@ -708,6 +709,7 @@ void World::populate(uint32_t seed, int traffic) {
     for (auto& a:w.agents) if (a.kind==Kind::Person) w.town_bind(a);
     // The commuters (npc/commute.h): their own generator; the rest of the world is step for step what it is without them.
     if (w.commute) w.commute->populate((seed ? seed : 1u) * 2246822519u + 3266489917u, w.n_commuters);
+    if (w.commute) w.commute->resume(w.population);
     w.snapshot(w.cur); w.prev = w.cur;
 }
 

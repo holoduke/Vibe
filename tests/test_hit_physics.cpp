@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "npc/hit_physics.h"
+#include "npc/pedestrian_contact.h"
 #include "npc/vehicle_space.h"
 
 using namespace vibe;
@@ -88,6 +89,135 @@ TEST_CASE("a car's blow: momentum kept, the person takes the car's speed, the ca
     REQUIRE(hit::car_blow(10.0f, 11000.0f).person_gain > hit::car_blow(10.0f, 1000.0f).person_gain);
     REQUIRE(hit::car_blow(10.0f, 11000.0f).car_loss < hit::car_blow(10.0f, 1000.0f).car_loss);
     REQUIRE(hit::car_blow(-3.0f, 1450.0f).person_gain == 0.0f);        // moving apart: no blow
+}
+
+TEST_CASE("A second bumper contact can topple a kneeling walker and cannot cure a limp","[hit][pedestrian][getup]") {
+    const auto normal=hit::balance({});
+    CHECK(normal.knock==hit::kKnockSpeed);
+    CHECK(normal.height==1.82f);
+    auto prior=game::Fall::begin(5,7.5f).cue(game::Landing::Back,-1,50);
+    auto next=game::Fall::begin(5,2.4f).cue(game::Landing::Side,1,51);
+    CHECK(next.result==game::FallOutcome::Walk);
+    CHECK(hit::balance(prior).knock<2.4f);
+    CHECK(hit::balance(prior).height<.5f);
+    prior.elapsed=.45f*prior.motion().duration;
+    const auto knee=hit::balance(prior);
+    CHECK(knee.knock<2.4f);
+    CHECK(knee.height<1.3f);
+    CHECK(knee.height>.75f);
+    const auto returned=hit::after_fall(prior,next);
+    CHECK(returned.result==game::FallOutcome::Limp);
+    CHECK_FALSE(returned.right);
+    CHECK(returned.serial==51);
+    CHECK(returned.face==game::Landing::Side);
+    CHECK(returned.motion().limp==prior.motion().limp);
+    prior.elapsed=prior.motion().duration+.1f;
+    CHECK(hit::balance(prior).knock>2.4f);
+    CHECK(hit::balance(prior).knock<normal.knock);
+    CHECK(std::abs(hit::balance(prior).height-normal.height)<.001f);
+    prior.elapsed=30.f;
+    CHECK(hit::balance(prior).knock==normal.knock);
+    CHECK(hit::after_fall(prior,next).result==game::FallOutcome::Walk);
+    CHECK(hit::after_fall(next,next).result==game::FallOutcome::Brace);
+}
+
+TEST_CASE("Traffic keeps clear of a fallen person who can stand on their own reservation","[hit][pedestrian][getup]") {
+    npc::VehicleSpace space;
+    glm::vec3 at(10,0,13);
+    space.put(npc::vs_box(hit::fallen_key(3),at,0,.5f,.5f,0,npc::kVsPerson));
+    REQUIRE(hit::can_stand(&space,3,at,0));
+    REQUIRE_FALSE(hit::can_stand(&space,2,at,0));
+    const auto car=npc::vs_key(npc::VSys::Player,1);
+    space.put(npc::vs_box(car,at,0,2.2f,.94f));
+    REQUIRE_FALSE(hit::can_stand(&space,3,at,0));
+    space.drop(car);
+    REQUIRE(hit::can_stand(&space,3,at,0));
+}
+
+TEST_CASE("A walker is swept against the moving panel, including rounded corners", "[hit][pedestrian]") {
+    CHECK(hit::car_part_limit(12,1)==25);
+    CHECK(hit::car_part_limit(29,4.6f)>32);
+    CHECK(hit::car_part_limit(100,30)==62);
+    const glm::vec2 half(1,2);
+    const auto front=hit::pedestrian_sweep({.2f,3.25f},{0,25},half,.1f);
+    CHECK(std::abs(front.time-.04f)<1.e-5f);
+    CHECK(front.closing==25);
+    CHECK(front.normal==glm::vec2(0,1));
+    CHECK(hit::pedestrian_sweep({1.26f,2.1f},{0,35},half,.3f).time<0);
+    CHECK(hit::pedestrian_sweep({0,2.26f},{0,-5},half,.3f).time<0);
+    const auto swipe=hit::pedestrian_sweep({1.24f,2.4f},{0,20},half,.1f);
+    REQUIRE(swipe.time>0);
+    CHECK(swipe.closing>4);
+    CHECK(swipe.closing<7);
+    CHECK(swipe.normal.x>.9f);
+    const auto reverse=hit::pedestrian_sweep({0,-2.45f},{0,-10},half,.1f);
+    CHECK(std::abs(reverse.time-.02f)<1.e-5f);
+    CHECK(reverse.normal.y==-1);
+    const auto flank=hit::pedestrian_sweep({.99f,1},{2,14},half,.1f);
+    CHECK(flank.closing==2);
+    CHECK(flank.normal==glm::vec2(1,0));
+    CHECK(hit::pedestrian_sweep({1.20f,0},{-1,15},half,.1f).closing<0);
+}
+
+TEST_CASE("A low-speed contact has a finite push, reversible steps and a safe exit", "[hit][pedestrian]") {
+    int styles=0, left=0, right=0;
+    for (uint32_t id=0;id<128;++id) {
+        const auto initial=hit::avoidance(id,{0,1},{1,0},0,1,2,true);
+        styles|=1<<initial.style;
+        (initial.side>0 ? right:left)++;
+        CHECK(hit::reaction_window(id,1,10)>hit::reaction_window(id,-1,10));
+        CHECK_FALSE(hit::car_kills(7.5f,id));
+        glm::vec3 comparison(0);
+        for (int hz:{30,60,120}) {
+            auto step=initial;
+            glm::vec3 p(0); float yaw=0, speed=0;
+            float peak=0;
+            for (int i=0;i<3*hz && step.active();++i) {
+                step.advance(1.f/hz,p,yaw,speed,0,[](glm::vec3,glm::vec3&){return true;});
+                peak=std::max(peak,speed);
+            }
+            CHECK_FALSE(step.active());
+            CHECK(step.pose().weight==0);
+            CHECK(peak<5);
+            CHECK(p.x*step.side>1.4f);
+            CHECK(p.z>.5f);
+            if (hz==30) comparison=p;
+            else CHECK(glm::distance(p,comparison)<.015f);
+        }
+    }
+    CHECK(styles==63);
+    CHECK(left>32);
+    CHECK(right>32);
+    auto step=hit::avoidance(8,{0,1},{1,0},.6f,1,4,false);
+    glm::vec3 p(0); float yaw=0, speed=0;
+    for (int i=0;i<20 && step.active();++i) step.advance(.12f,p,yaw,speed,0,
+        [](glm::vec3,glm::vec3& next){return next.x<.3f;});
+    CHECK(p.x<.3f);
+    CHECK(p.x>.2f);
+    CHECK_FALSE(step.active());
+}
+
+TEST_CASE("police: gentle contacts and low-speed falls leave dispatch and wanted stars alone","[hit][wanted][security]") {
+    using Response=hit::RoadResponse;
+    for (float speed:{.1f,1.5f,2.4f,hit::kKnockSpeed,5.f,hit::kThrowSpeed-.01f}) {
+        CHECK(hit::road_response(speed,speed,false,true)==Response::None);
+        CHECK(hit::road_response(speed,speed,false,false)==Response::None);
+    }
+    const auto rising=game::Fall::begin(7,4.f).cue(game::Landing::Side,1,123);
+    CHECK(hit::balance(rising).knock<2.4f);
+    CHECK(hit::road_response(2.4f,2.4f,false,true)==Response::None);
+    CHECK(hit::road_response(1.2f,16.f,false,true)==Response::None);
+    // A jogger runs into the side of a crawling car. The ragdoll still gets
+    // the relative speed, but the normal component sent to the host is small.
+    const glm::vec3 n(-1,0,0);
+    const auto slide=hit::panel_velocity(n,{-1.f,0,17.f});
+    CHECK(glm::length(slide)==1.f);
+    CHECK(hit::road_response(6.7f,glm::length(slide),false,true)==Response::None);
+    CHECK(glm::dot(hit::panel_velocity(n,{1.f,0,0}),n)>0);
+    CHECK(hit::road_response(hit::kThrowSpeed,hit::kKnockSpeed,false,true)==Response::Hurt);
+    CHECK(hit::road_response(6.8f,6.f,false,false)==Response::Scene);
+    CHECK(hit::road_response(18.f,17.f,true,true)==Response::Fatal);
+    CHECK(hit::road_response(18.f,17.f,true,false)==Response::Scene);
 }
 
 TEST_CASE("by the speed: a touch, a bump, a knock-down, a throw", "[hit]") {

@@ -802,12 +802,12 @@ struct CarBuffer {
     // positions without adding velocity. Learn the persistent part across
     // several short samples. Do not feed this back into momentum or yaw.
     void update_drift(double t,const CarState& s) {
-        float residual[3]{};
+        float residual[3]{}, largest[3]{};
         float span=0;
         if ((s.flags&kCarDriven) && !(s.flags&kCarTeleport) && t-last_impact_ms<1800.) {
             const CarState* b=&s;
             double end=t;
-            for (auto i=snaps.rbegin();i!=snaps.rend() && span<.075f;++i) {
+            for (auto i=snaps.rbegin();i!=snaps.rend() && span<.115f;++i) {
                 const auto& a=i->s;
                 const float dt=float(end-i->t)*.001f;
                 if (dt<.006f || dt>.10f || !(a.flags&kCarDriven) || (a.flags&kCarTeleport) || a.key!=s.key) break;
@@ -819,15 +819,24 @@ struct CarBuffer {
                     error[k]=b->p[k]-a.p[k]+(to[k]-from[k])-.5f*dt*(a.v[k]+b->v[k]);
                     e2+=error[k]*error[k];
                 }
-                if (dv2>2.25f || e2>4.f*dt*dt) break;
-                for (int k=0;k<3;++k) residual[k]+=error[k];
+                // The solver can shift the shells in discrete pulses.
+                // A 4 cm pulse in one 120 Hz tick is not a 4.8 m/s slide.
+                if (dv2>2.25f || e2>std::max(.06f*.06f,4.f*dt*dt)) break;
+                for (int k=0;k<3;++k) {
+                    residual[k]+=error[k];
+                    largest[k]=std::max(largest[k],std::abs(error[k]));
+                }
                 span+=dt;
                 end=i->t;
                 b=&a;
             }
         }
         for (int k=0;k<3;++k) {
-            const float rate=span>=.045f ? std::clamp(residual[k]/span,-.8f,.8f):0.f;
+            // Require supporting displacement beyond the largest pulse.
+            // A one-off correction is already present in the new pose.
+            const float support=std::abs(residual[k])-largest[k];
+            const bool repeated=span>=.045f && support>.25f*largest[k];
+            const float rate=repeated ? std::clamp(residual[k]/span,-.8f,.8f):0.f;
             drift[k]=span>=.045f ? .5f*(drift[k]+rate):0;
         }
     }
@@ -972,7 +981,7 @@ struct CarBuffer {
             centre_offset(o.s,pivot);
             for (int k=0;k<3;++k) o.s.p[k]+=from[k];
         }
-        const float impact=std::clamp(float((last_impact_ms+800.-rt)/300.),0.f,1.f);
+        const float impact=std::clamp(float((last_impact_ms+1800.-rt)/600.),0.f,1.f);
         float visual_v[3];
         const float carry=o.extrapolated ? float(std::min(rt-snaps.back().t,100.))*.001f:0;
         for (int k=0;k<3;++k) {

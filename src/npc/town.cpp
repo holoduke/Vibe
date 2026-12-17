@@ -97,6 +97,9 @@ static Day plan_for(const Population& pop,int id,float hour,float fair,float wea
     // stable evening schedule, including when a district wakes late.
     if (!pop.homes.empty() && pop.unit(id)<0 && hour>=19.f+float(hash(pop.address(id))%200)/60.f)
         d.routine=Routine::Home;
+    if (pop.on_leave(id,pop.minute)) d.routine=Routine::Home;
+    else if (!pop.homes.empty() && d.routine==Routine::Work && (pop.minute/1440)%7>=5 &&
+             pop.key(id)%4!=0) d.routine=d.comfort>.5f ? Routine::Outdoors : Routine::Indoors;
     return d;
 }
 
@@ -105,6 +108,7 @@ Day Population::plan(int id,float hour,float fair,float weatherCold) const {
 }
 
 void Population::init(uint32_t world,int count,int zones) {
+    continuity={}; referenceClock=0;
     community={}; housing={}; homes.clear(); inside={};
     seed=world;
     tenants={};
@@ -131,13 +135,24 @@ void Population::hourChange(float hour) {
     if (h==lastHour) return;
     if (lastHour>=0) {
         const int elapsed=(24+h-lastHour)%24;
-        for (auto& s:shops) s.stock=std::min(40,s.stock+elapsed*4);
+        for (int z=0;z<int(shops.size());++z) {
+            auto& s=shops[z];
+            for (int i=0;i<elapsed;++i) {
+                const int time=minute-(minute%60)-i*60;
+                if (!continuity.delayed(z,time)) s.stock=std::min(40,s.stock+4);
+            }
+        }
+        continuity.expire(minute);
         dirty=true;
     }
     lastHour=h;
 }
 void Population::supply(int zone,float now) {
     auto& store=shops[zone];
+    if (continuity.disruption.erase(zone)) {
+        dirty=true;
+        bus.send({Change::Reopen,uint32_t(zone),0,now});
+    }
     const int units=std::min(40-store.stock,16);
     if (!units) return;
     store.stock+=units; dirty=true;
@@ -263,7 +278,7 @@ void Population::reputation(int id,int change,float now) {
     bus.send({change>0?Change::Welcome:Change::Crowded,uint32_t(id),0,now});
 }
 void Director::hear(const Signal& s) {
-    if (s.what==Change::Supply) { market=int(s.who); expires=s.time+180.f; }
+    if (s.what==Change::Supply || s.what==Change::Reopen) { market=int(s.who); expires=s.time+180.f; }
     if (s.what==Change::Finish && event==Event::Market) {
         nextSite=zone;
         expires=s.time+120.f;
@@ -305,13 +320,22 @@ void Director::tick(float now,float hour,float fair,float cold,int site,bool sho
     } else { phase=Phase::Quiet; festival=false; event=Event::None; zone=-1; until=now+18.f+32.f*std::clamp(pressure,0.f,1.f); }
 }
 // Sparse records, world seed and count checked before replacing live state.
+namespace {
+// Detect silent damage to otherwise valid numbers as well as truncation.
+uint32_t checksum(std::string_view text) {
+    uint32_t value=2166136261u;
+    for (unsigned char byte:text) value=(value^byte)*16777619u;
+    return value;
+}
+}
 std::string Population::encode() const {
     std::ostringstream s;
-    s<<"town6 "<<seed<<' '<<history.size()<<'\n';
+    s<<"town7 "<<seed<<' '<<history.size()<<'\n';
     s<<shops.size()<<' '<<lastHour<<'\n';
     for (const auto& shop:shops) s<<shop.stock<<' '<<shop.sales<<' '<<shop.missed<<'\n';
     community.write(s);
     s<<minute<<'\n';
+    continuity.write(s,director,referenceClock);
     std::string result=std::move(s).str();
     // Only reserve for populated records. Imported profiles can be sparse.
     result.reserve(result.size()+std::min<size_t>(history.size(),4096)*96);
@@ -337,14 +361,23 @@ std::string Population::encode() const {
         }
     }
     result+="end\n";
+    result+=std::to_string(checksum(result))+"\n";
     return result;
 }
 bool Population::restore(const std::string& data) {
+    if (data.starts_with("town7 ") && data.find("\r\n")!=std::string::npos) {
+        std::string lf;
+        lf.reserve(data.size());
+        for (size_t j=0;j<data.size();++j)
+            if (data[j]!='\r' || j+1==data.size() || data[j+1]!='\n') lf+=data[j];
+        if (lf.find('\r')!=std::string::npos) return false;
+        return restore(lf);
+    }
     std::istringstream s(data);
     std::string tag;
     uint32_t world; int n;
-    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5" && tag!="town6") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
-    const bool leases=tag=="town6", daily=leases || tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
+    if (!(s>>tag>>world>>n) || (tag!="town1" && tag!="town2" && tag!="town3" && tag!="town4" && tag!="town5" && tag!="town6" && tag!="town7") || world!=seed || n<0 || size_t(n)!=history.size()) return false;
+    const bool persistent=tag=="town7", leases=persistent || tag=="town6", daily=leases || tag=="town5", social=daily || tag=="town4", economy=social || tag=="town3", extended=economy || tag=="town2";
     int hour=-1;
     std::vector<Shop> stores(districts);
     if (economy) {
@@ -364,6 +397,9 @@ bool Population::restore(const std::string& data) {
     // The remaining records are whitespace-separated decimal integers in every
     // save version. Keep parsing into temporary state until the end marker and
     // reciprocal contacts have both been validated.
+    Continuity memories;
+    Director activity;
+    if (persistent && !memories.read(s,activity,n,savedMinute)) return false;
     const auto offset=s.tellg();
     if (offset<0) return false;
     std::string_view rows(data);
@@ -424,12 +460,22 @@ bool Population::restore(const std::string& data) {
         last=id;
     }
     rows.remove_prefix(3);
+    if (persistent) {
+        if (!rows.starts_with("\n")) return false;
+        rows.remove_prefix(1);
+        const auto expected=checksum(std::string_view(data).substr(0,data.size()-rows.size()));
+        if (rows!=std::to_string(expected)+"\n") return false;
+        rows={};
+    }
     skip();
     if (!rows.empty()) return false;
     for (int i=0;i<n;++i) if (const auto other=next[i].contact)
         if (next[other-1].contact!=uint32_t(i+1) || next[other-1].pending!=next[i].pending) return false;
     saved.custom.swap(community.custom);
     community=std::move(saved);
+    continuity=std::move(memories);
+    referenceClock=0;
+    if (persistent) director=activity.zone<districts ? activity : Director{};
     shops.swap(stores); lastHour=hour;
     minute=savedMinute; cursor=0; sampleMinute=sweep=-1;
     history.swap(next); dirty=false; return true;

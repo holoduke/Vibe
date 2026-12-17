@@ -3726,6 +3726,151 @@ TEST_CASE("A predicted peer participates in the group without transferring owner
         CHECK(marks.dents.empty());
         CHECK(marks.strength==0);
     }
+    auto add_second=[&](float x,float z,float speed) {
+        auto other=peer;
+        other.key=77;
+        other.driver=11;
+        other.body[3].x=x;
+        other.body[3].z=z;
+        other.velocity.z=speed;
+        const PhysicsWorld::CarBody cars[]={peer,other};
+        world.vehicle_set_cars(cars,2,kDt);
+        REQUIRE(world.vehicle_start_pair(77,d,other.body,other.velocity,0,nullptr,{},11));
+        REQUIRE(world.vehicle_pending_hit());
+        return other;
+    };
+    SECTION("an unstruck bystander can arrive and leave without committing a prediction") {
+        for (int i=0;i<5;++i) world.step(kDt);
+        add_second(5,0,0);
+        world.step(kDt);
+        world.vehicle_set_cars(&peer,1,kDt);
+        REQUIRE(world.vehicle_pending_hit());
+        for (int i=0;i<10;++i) world.step(kDt);
+        world.vehicle_confirm_crash(42,9,7,.035f,{},0,true);
+        REQUIRE_FALSE(world.vehicle_pending_hit());
+        CHECK_FALSE(world.vehicle_in_pair(42));
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        CHECK(std::abs(s.velocity.z)<.25f);
+    }
+    SECTION("the first physical impact can come from the second admitted driver") {
+        // Give the first car a few more ticks to reach this bumper.
+        world.vehicle_set_cars(nullptr,0,kDt);
+        peer.body[3].z+=.7f;
+        world.vehicle_set_cars(&peer,1,kDt);
+        REQUIRE(world.vehicle_start_pair(42,d,peer.body,peer.velocity,0,nullptr,{},9));
+        add_second(0,-2*half.z-.01f,30);
+        for (int i=0;i<16;++i) world.step(kDt);
+        REQUIRE(world.vehicle_pending_hit());
+        world.vehicle_confirm_crash(77,11,7,.035f,{},0,true);
+        REQUIRE_FALSE(world.vehicle_pending_hit());
+        CHECK_FALSE(world.vehicle_in_pair(77));
+        CHECK(world.vehicle_in_pair(42));
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        CHECK(s.velocity.z < -2);
+    }
+    SECTION("clearing a rear hit preserves a separate frontal impact and its damage") {
+        const auto other=add_second(0,-2*half.z-.35f,17);
+        PhysicsWorld reference;
+        reference.add_static_boxes(&floor,1);
+        reference.vehicle_create(d);
+        reference.vehicle_set_cars(&other,1,kDt);
+        REQUIRE(reference.vehicle_start_pair(77,d,other.body,other.velocity,0,nullptr,{},11));
+        std::vector<double> cost;
+        for (int i=0;i<16;++i) {
+            world.step(kDt);
+            cost.push_back(world.vehicle_take_cage_ms());
+            reference.step(kDt);
+            REQUIRE(world.vehicle_pending_hit());
+        }
+        if (std::getenv("VIBE_LOG_CRASH4")) {
+            std::sort(cost.begin(),cost.end());
+            std::printf("[trial] three drivers, median %.3f ms, peak %.3f ms\n",cost[8],cost.back());
+        }
+        // The confirmation for the other end arrives before the clearance.
+        for (auto* p:{&world,&reference}) p->vehicle_confirm_crash(77,11,8,.09f,{0,8*d.mass},0,false);
+        REQUIRE(world.vehicle_pending_hit());
+        world.vehicle_confirm_crash(42,9,7,.035f,{},0,true);
+        REQUIRE_FALSE(world.vehicle_pending_hit());
+        CHECK_FALSE(world.vehicle_in_pair(42));
+        CHECK(world.vehicle_in_pair(77));
+        PhysicsWorld::VehicleState s, expected;
+        REQUIRE(world.vehicle_state(s));
+        REQUIRE(reference.vehicle_state(expected));
+        REQUIRE(expected.velocity.z > 2);
+        CHECK(glm::distance(s.velocity,expected.velocity)<.01f);
+        std::vector<glm::vec3> nodes, control;
+        REQUIRE(world.vehicle_cage_nodes(nodes));
+        REQUIRE(reference.vehicle_cage_nodes(control));
+        REQUIRE(nodes.size()==control.size());
+        for (size_t i=1;i<nodes.size();++i)
+            CHECK(glm::distance(nodes[i]-nodes[0],control[i]-control[0])<.001f);
+        PhysicsWorld::PeerDamage marks, expected_marks;
+        std::vector<PhysicsWorld::VehicleContact> contacts;
+        world.vehicle_take_contacts(contacts,&marks);
+        reference.vehicle_take_contacts(contacts,&expected_marks);
+        CHECK(marks.strength>0);
+        CHECK(marks.strength==Catch::Approx(expected_marks.strength));
+        CHECK(marks.dents.size()==expected_marks.dents.size());
+        world.vehicle_take_contacts(contacts,&marks);
+        CHECK(marks.strength==0);
+        CHECK(marks.dents.empty());
+        for (int i=0;i<18;++i) {
+            world.step(kDt);
+            reference.step(kDt);
+        }
+        REQUIRE(world.vehicle_state(s));
+        REQUIRE(reference.vehicle_state(expected));
+        CHECK(glm::distance(s.velocity,expected.velocity)<.1f);
+    }
+    SECTION("a fourth driver ends the extra history without dropping any live chassis") {
+        const auto other=add_second(5,0,0);
+        auto fourth=other;
+        fourth.key=99; fourth.driver=13; fourth.body[3].x=-5;
+        const PhysicsWorld::CarBody cars[]={peer,other,fourth};
+        world.vehicle_set_cars(cars,3,kDt);
+        REQUIRE(world.vehicle_start_pair(99,d,fourth.body,fourth.velocity,0,nullptr,{},13));
+        CHECK_FALSE(world.vehicle_pending_hit());
+        for (unsigned key:{42,77,99}) CHECK(world.vehicle_in_pair(key));
+    }
+    SECTION("a fresh pose can hit again immediately after a rejected prediction") {
+        for (int i=0;i<16;++i) world.step(kDt);
+        world.vehicle_confirm_crash(42,9,7,.035f,{},0,true);
+        REQUIRE_FALSE(world.vehicle_in_pair(42));
+        PhysicsWorld::VehicleState s;
+        REQUIRE(world.vehicle_state(s));
+        REQUIRE(std::abs(s.velocity.z)<.25f);
+        // A full group delegates a fresh approach to the finite-mass
+        // proxy. It must see the same key as soon as the pose refreshes.
+        peer.body[3].z=s.body[3].z+2*half.z+.04f;
+        bool hit=false;
+        for (int i=0;i<8;++i) {
+            world.vehicle_set_cars(&peer,1,kDt);
+            const auto com=glm::vec3(peer.body[3])+glm::vec3(0,d.com_height,box.center.z);
+            REQUIRE(world.vehicle_car_crash(42,d.mass,d.mass*(half.x*half.x+half.z*half.z)/3.f,
+                com,peer.velocity,0,peer.body,.18f,half.x,half.z));
+            world.step(kDt);
+            peer.body[3].z+=kDt*peer.velocity.z;
+            std::vector<PhysicsWorld::VehicleContact> contacts;
+            world.vehicle_take_contacts(contacts);
+            for (const auto& c:contacts) if (c.other_car==43 && c.closing>5.f) hit=true;
+        }
+        CHECK(hit);
+    }
+    SECTION("a pending three-car history has a hard deadline") {
+        add_second(0,-2*half.z-.35f,17);
+        for (int i=0;i<16;++i) world.step(kDt);
+        REQUIRE(world.vehicle_pending_hit());
+        for (int i=16;i<39;++i) world.step(kDt);
+        CHECK_FALSE(world.vehicle_pending_hit());
+        PhysicsWorld::PeerDamage marks;
+        std::vector<PhysicsWorld::VehicleContact> contacts;
+        world.vehicle_take_contacts(contacts,&marks);
+        CHECK(marks.strength>0);
+        world.vehicle_take_contacts(contacts,&marks);
+        CHECK(marks.strength==0);
+    }
     SECTION("a second impulse commits the chassis before a host clearance") {
         REQUIRE(world.vehicle_pending_hit());
         world.vehicle_push({d.mass,0,0});

@@ -5,6 +5,7 @@
 
 #include "engine/vk_engine/hud_mode.h"
 #include "engine/ar_focus.h"
+#include "engine/car_access.h"
 
 using namespace vibe;
 
@@ -47,6 +48,87 @@ TEST_CASE("AR ranks centred candidates and bounds visibility queries", "[hud][ar
     scan.vp[3].w=-1;
     scan.consider({0,0,.8f},1,-1,0);
     CHECK(scan.targets[0].person==1);
+}
+
+TEST_CASE("AR keeps fleet and NPC identities separate after sorting", "[ar][hud]") {
+    arhud::Scan scan{{},glm::mat4(1.f),1.78f};
+    scan.consider({0,0,9},2,-1,0,false,-1,4);
+    scan.consider({0,0,2},2,-1,0,false,-1,-1,4);
+    scan.consider({0,0,4},2,-1,0);
+    REQUIRE(scan.count == 3);
+    CHECK(scan.targets[0].fleet == 4);
+    CHECK(scan.targets[0].vehicle_id == -1);
+    CHECK(scan.targets[1].fleet == -1);
+    CHECK(scan.targets[1].vehicle_id == -1);
+    CHECK(scan.targets[2].vehicle_id == 4);
+    CHECK(scan.targets[2].fleet == -1);
+}
+
+TEST_CASE("AR civilian locks are stable across views and all outcomes occur", "[ar][hud]") {
+    using namespace car_access;
+    int open = 0, hack = 0, locked = 0;
+    for (unsigned i = 0; i < 200; ++i) {
+        const Mode mode = civilian(i,3);
+        CHECK(civilian(i,3) == mode);
+        open += mode == Mode::Open;
+        hack += mode == Mode::Hackable;
+        locked += mode == Mode::Locked;
+    }
+    CHECK(open > 40);
+    CHECK(hack > 40);
+    CHECK(locked > 10);
+    CHECK(open + hack + locked == 200);
+}
+
+TEST_CASE("AR requires one continuous Use press on one accessible lock", "[ar][hud]") {
+    using namespace car_access;
+    const Target car{Mode::Hackable,4,-1,42,2.f};
+    Hold hold;
+    CHECK(hold.step(car,false,true,1.f) == Action::Idle);
+    CHECK_FALSE(hold.active());
+    REQUIRE(hold.step(car,true,true,.05f) == Action::Begin);
+    for (int i = 0; i < 14; ++i) CHECK(hold.step(car,false,true,.1f) == Action::Idle);
+    CHECK(hold.progress() > .9f);
+    CHECK(hold.step(car,false,true,.1f) == Action::Complete);
+    CHECK_FALSE(hold.active());
+    CHECK(hold.step(car,false,true,.1f) == Action::Idle);
+    for (const Target& other : {Target{}, Target{Mode::Locked,4,-1,42,2.f},
+                                Target{Mode::Moving,4,-1,42,2.f},Target{Mode::Hackable,4,-1,42,kReach},
+                                Target{Mode::Hackable,5,-1,42,2.f},Target{Mode::Hackable,4,-1,43,2.f},
+                                Target{Mode::Hackable,-1,4,42,2.f}}) {
+        REQUIRE(hold.step(car,true,true,.05f) == Action::Begin);
+        hold.step(car,false,true,8.f);
+        CHECK(hold.progress() < .1f);
+        CHECK(hold.step(other,false,true,.1f) == Action::Idle);
+        CHECK_FALSE(hold.active());
+        CHECK(hold.step(car,false,true,.1f) == Action::Idle);
+        CHECK_FALSE(hold.active());
+    }
+    hold.step(car,true,true,.01f);
+    hold.step(car,false,false,.01f);
+    CHECK_FALSE(hold.active());
+    for (Mode mode : {Mode::Open,Mode::Locked,Mode::Moving,Mode::Unavailable,Mode::Passenger}) {
+        hold.step({mode,4,-1,42,2.f},true,true,.05f);
+        CHECK_FALSE(hold.active());
+    }
+}
+
+TEST_CASE("AR host requires a recent start for the same car and consumes it once", "[ar][net]") {
+    using namespace car_access;
+    const Target car{Mode::Hackable,-1,7,5,2.f};
+    RemoteHold hold;
+    CHECK_FALSE(hold.finish(car,1.5));
+    for (double age : {.2, 1., 5.}) {
+        hold = {car,10.};
+        CHECK_FALSE(hold.finish(car,10.+age));
+    }
+    hold = {car,10.};
+    CHECK_FALSE(hold.finish({Mode::Hackable,-1,8,5,2.f},11.5));
+    hold = {car,10.};
+    CHECK_FALSE(hold.finish({Mode::Locked,-1,7,5,2.f},11.5));
+    hold = {car,10.};
+    CHECK(hold.finish(car,11.5));
+    CHECK_FALSE(hold.finish(car,11.6));
 }
 
 #include "engine/harbor_crane.h"

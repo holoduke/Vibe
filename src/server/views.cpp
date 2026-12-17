@@ -29,6 +29,22 @@ void pack_view(const npc::View& v, Ent& e) {
     // those nine bytes for a social cue, leaving the slow delta mask and
     // packet budget unchanged. Never alias seats, gestures with props, or
     // a greeting aimed at a particular player with another client's camera.
+    // A recovering walker has no seat target. Send the choice once in
+    // the existing slow record, including for a client entering range late.
+    const auto& rise=v.recovery;
+    if (rise.active() && v.kind==npc::Kind::Person && !v.hidden && v.act==npc::Act::None &&
+        (v.pose==npc::Pose::Walk || v.pose==npc::Pose::Run || v.pose==npc::Pose::Stand) && !v.item) {
+        e.slow[6]|=0x80;
+        e.slow[7]=uint8_t(uint8_t(rise.result) | (uint8_t(rise.face)<<2) | (rise.right?16:0));
+        for (int i=0;i<4;++i) e.slow[8+i]=uint8_t(rise.seed>>(8*i));
+        e.slow[12]=uint8_t(rise.serial);
+        e.slow[13]=uint8_t(rise.serial>>8);
+        const auto ticks=uint16_t(std::lround(rise.elapsed*20.f));
+        e.slow[14]=uint8_t(ticks>>8);
+        e.slow_tick=uint8_t(ticks);
+        e.slow[15]=0;
+        return;
+    }
     const auto& c=v.civic;
     if (v.kind==npc::Kind::Person && !v.hidden && v.act==npc::Act::None && !v.style && !v.item &&
         (v.pose==npc::Pose::Walk || (v.pose==npc::Pose::Stand && v.aim==glm::vec3(0))) &&
@@ -67,7 +83,21 @@ bool unpack_view(const Shown& s, npc::View& v) {
     v.style = uint8_t(s.slow[4] >> 3);
     if (v.kind == npc::Kind::Car) { v.act = npc::Act::None; v.style = s.slow[4]; }
     v.item = s.slow[5]; v.mood = s.slow[6];
-    if (s.slow[0]&0x40) {
+    if ((s.slow[6]&0x80) && v.kind==npc::Kind::Person) {
+        if ((s.slow[0]&0x40) || v.hidden || act || v.item || s.slow[15] || s.slow[14]>2 ||
+            (v.pose!=npc::Pose::Stand && v.pose!=npc::Pose::Walk && v.pose!=npc::Pose::Run)) return false;
+        v.mood&=0x7f;
+        const uint8_t flags=s.slow[7];
+        game::RecoveryCue cue;
+        cue.result=game::FallOutcome(flags&3);
+        cue.face=game::Landing((flags>>2)&3);
+        cue.right=(flags&16)!=0;
+        for (int i=0;i<4;++i) cue.seed|=uint32_t(s.slow[8+i])<<(8*i);
+        cue.serial=uint16_t(s.slow[12] | (uint16_t(s.slow[13])<<8));
+        if ((flags&0xe0) || !cue.active() || !std::isfinite(s.slow_age) || s.slow_age<0) return false;
+        cue.elapsed=.05f*float(s.slow_tick+256*s.slow[14])+s.slow_age;
+        if (cue.active()) v.recovery=cue;
+    } else if (s.slow[0]&0x40) {
         if (v.kind!=npc::Kind::Person || v.act!=npc::Act::None || v.hidden || v.style || v.item ||
             (v.pose!=npc::Pose::Walk && v.pose!=npc::Pose::Stand)) return false;
         auto& c=v.civic;

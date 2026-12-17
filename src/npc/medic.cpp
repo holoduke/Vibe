@@ -1,5 +1,6 @@
 // The ambulance service (npc/medic.h): dispatcher, the ambulances' drives, the paramedics.
 #include "npc/medic.h"
+#include "npc/live_drive.h"
 #include "npc/medic_rejoin.h"
 #include "npc/manoeuvre.h"
 #include "npc/lane_shift.h"
@@ -1177,6 +1178,50 @@ void Medic::units(std::vector<Unit>& out) const {
 }
 
 std::vector<Medic::Done> Medic::take_done() { std::vector<Done> o; o.swap(d_->done); return o; }
+namespace {
+template<class IO> void archive_medic(IO& io,auto& p0,auto& p1,auto& p2) {
+    io.list(p0,Medic::kFleet,[&](auto& a) {
+        live::drive(io,a);
+        io(a.phase,a.bay,a.case_id,a.kind,a.curb_edge,a.curb_normal,a.loaded,a.on_foot,
+           a.t,a.c,a.c_from,a.c_to,a.taken,a.stranded,a.back_m,a.shift_stall,a.verge_t,
+           a.jam_t,a.steer,a.rear,a.verge_end);
+        for (auto& c:a.crew) io(c.shown,c.pos,c.yaw,c.pose,c.speed);
+        io(a.st.shown,a.st.loaded,a.st.pos,a.st.yaw);
+        live::check(a.phase<Medic::Phase::kCount && a.kind<=Medic::CaseKind::Wounded);
+    });
+    io.list(p1,4096,[&](auto& c){
+        io(c.id,c.pos,c.kind,c.amb,c.open,c.retry_ticks);
+        live::check(c.amb>=-1 && c.amb<int(p0.size()) && c.kind<=Medic::CaseKind::Wounded);
+    });
+    io(p2);
+}
+}
+
+std::string Medic::moving() const {
+    if (d_->replica) return {};
+    live::Writer out;
+    archive_medic(out,d_->amb,d_->cases,d_->next_id);
+    return std::move(out.bytes);
+}
+bool Medic::restore_moving(const std::string& data) {
+    if (d_->replica || data.empty()) return false;
+    try {
+        live::Reader in(data);
+        auto v0=d_->amb;
+        auto v1=d_->cases;
+        auto v2=d_->next_id;
+        archive_medic(in,v0,v1,v2);
+        in.end();
+        live::check(v0.size()==d_->amb.size());
+        for (auto& a:v0) live::check(size_t(a.bay)<d_->site.bays.size());
+        d_->amb=std::move(v0);
+        d_->cases=std::move(v1);
+        d_->next_id=std::move(v2);
+        d_->before.clear();
+        return true;
+    } catch (...) { return false; }
+}
+
 bool Medic::replica() const { return d_->replica; }
 int  Medic::ready() const { int n = 0; for (const Amb& A : d_->amb) n += A.phase == Phase::Ready && A.taken <= 0.0f; return n; }
 int  Medic::waiting() const { int n = 0; for (const Case& c : d_->cases) n += c.open && c.amb < 0; return n; }

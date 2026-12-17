@@ -10,6 +10,7 @@
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/vk_engine/internal.h"
+#include "game/resume.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/spacejets.h"
@@ -43,6 +44,7 @@
 #include <unordered_map>
 
 namespace vibe {
+long long& player_cash();
 
 namespace {
 constexpr float kHitDamage = 20.0f;
@@ -56,11 +58,15 @@ void VulkanEngine::mp_init() {
     mp_->spawn = glm::dot(ward, ward) > 1.0f ? ward + glm::vec3(-44.3f, game::Player::kHalfExtents.y + 0.22f, -4.0f) : player_.position;
     // Off for automated runs (--frames / screenshots) unless VIBE_NET=1, and with VIBE_NO_NET.
     const bool automated = opts_.max_frames > 0 || !opts_.screenshot_path.empty();
+    if (!automated || std::getenv("VIBE_CFG")) {
+        const auto resume=game::Resume::load(kSettingsPath);
+        mp_->health=resume.health;
+        if (resume.cash>=0) player_cash()=resume.cash;
+    }
     if (std::getenv("VIBE_NO_NET") || (automated && !std::getenv("VIBE_NET"))) return;
     const char* cn = std::getenv("COMPUTERNAME");
     net_ = new net::Session();
     if (!net_->start(cn && *cn ? cn : "player")) { delete net_; net_ = nullptr; return; }
-    mp_->health = 100.0f;
 }
 
 void VulkanEngine::mp_shutdown() {

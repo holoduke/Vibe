@@ -1,5 +1,6 @@
 // The quarry's lorries (npc/quarry.h): their loop, their drives, the queue at the loader.
 #include "npc/quarry.h"
+#include "npc/live_drive.h"
 #include "npc/truck_recovery.h"
 #include "npc/vehicle_space.h"
 #include "npc/hazard.h"
@@ -854,6 +855,43 @@ bool Quarry::take(int k) {
     L.pos = glm::vec3(9.0e5f, -20000.0f, 9.0e5f);
     return true;
 }
+namespace {
+template<class IO> void archive_quarry(IO& io,auto& p0,auto& p1,auto& p2) {
+    io.list(p0,Quarry::kFleet,[&](auto& l) {
+        live::drive(io,l);
+        io(l.phase,l.t,l.load,l.tip,l.drop,l.pass_lat,l.pass_until,l.waiting,l.stranded,
+           l.taken,l.back_m,l.hole_t);
+        live::check(l.phase<Quarry::Phase::kCount);
+    });
+    io(p1,p2);
+}
+}
+
+std::string Quarry::moving() const {
+    if (d_->replica) return {};
+    live::Writer out;
+    archive_quarry(out,d_->fleet,d_->tipped,d_->settled);
+    return std::move(out.bytes);
+}
+bool Quarry::restore_moving(const std::string& data) {
+    if (d_->replica || data.empty()) return false;
+    try {
+        live::Reader in(data);
+        auto v0=d_->fleet;
+        auto v1=d_->tipped;
+        auto v2=d_->settled;
+        archive_quarry(in,v0,v1,v2);
+        in.end();
+        live::check(v0.size()==d_->fleet.size());
+        for (auto& l:v0) live::check(size_t(l.drop)<d_->site.drops.size());
+        d_->fleet=std::move(v0);
+        d_->tipped=std::move(v1);
+        d_->settled=std::move(v2);
+        d_->before.clear();
+        return true;
+    } catch (...) { return false; }
+}
+
 bool Quarry::replica() const { return d_->replica; }
 const RoadGraph& Quarry::roads() const { return d_->roads; }
 int Quarry::loads_out() const { return d_->tipped; }

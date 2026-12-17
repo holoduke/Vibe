@@ -381,6 +381,18 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                     }
                 }
             }
+            // A reloaded wreck can already have finished smoking.
+            if (!C.blackened && (S.exploded || (S.fire && S.fire_total && crashfx::fire_look(S.fire_age,true).charred))) {
+                const size_t n = J.n_parts();
+                C.tint0.resize(n); C.fallback0.resize(n); C.tex0.resize(n);
+                for (size_t i = 0; i < n && J.draw_first + i < jeep_draw_.size(); ++i) {
+                    CastleMeshGpu& g = jeep_draw_[J.draw_first + i];
+                    C.tint0[i] = g.tint; C.fallback0[i] = g.fallback; C.tex0[i] = g.tex_albedo;
+                    g.tint = g.tint * 0.10f + glm::vec3(0.012f); g.fallback = g.fallback * 0.10f + glm::vec3(0.012f);
+                    if (g.tex_albedo == -6 || g.tex_albedo == -13 || g.tex_albedo == -14 || g.tex_albedo == -15) g.tex_albedo = g.tex_normal = -1;
+                }
+                C.blackened = true;
+            }
             if (S.fire != crashfx::kNoFire && S.fire_age < crashfx::fire_end(S.fire_total) + crashfx::kSmokeAfter) {      // (its last smoke too)
                 S.fire_age += dt;
                 // (a total wreck spreads into the cabin: decided by the one that speaks for it, upgraded only)
@@ -389,17 +401,6 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                 const crashfx::FireLook f = crashfx::fire_look(S.fire_age, S.fire_total);
                 if (uint8_t(f.stage) != S.fire) { S.fire = uint8_t(f.stage); ++S.gen; ++C.changes; if (fx_log()) log::infof("[crashfx] %s: the fire %s", J.dir.c_str(), f.stage == crashfx::kBurning ? "burns" : "is out"); }
                 C.fire_light = 0.0f;
-                if (f.charred && !C.blackened) {      // (the paint burnt off: the wreck's char, as a blast leaves it - car_explode_fx)
-                    const size_t n = J.n_parts();
-                    C.tint0.resize(n); C.fallback0.resize(n); C.tex0.resize(n);
-                    for (size_t i = 0; i < n && J.draw_first + i < jeep_draw_.size(); ++i) {
-                        CastleMeshGpu& g = jeep_draw_[J.draw_first + i];
-                        C.tint0[i] = g.tint; C.fallback0[i] = g.fallback; C.tex0[i] = g.tex_albedo;
-                        g.tint = g.tint * 0.10f + glm::vec3(0.012f); g.fallback = g.fallback * 0.10f + glm::vec3(0.012f);
-                        if (g.tex_albedo == -6 || g.tex_albedo == -13 || g.tex_albedo == -14 || g.tex_albedo == -15) g.tex_albedo = g.tex_normal = -1;
-                    }
-                    C.blackened = true;
-                }
                 if (J.posed && fx && glm::distance(glm::vec3(J.st.body[3]), eye) < 400.0f) {
                     const glm::mat4& B = J.st.body;
                     const glm::vec3& lo = C.model->shape.lo;

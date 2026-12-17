@@ -5,6 +5,7 @@
 #include "npc/npc_impl.h"
 #include "npc/avoid.h"
 #include "npc/foot_height.h"
+#include "npc/escape_path.h"
 
 #include <algorithm>
 #include <chrono>
@@ -153,6 +154,11 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
                 if (&peer==&a || peer.porch<0 || peer.resident<0 || !peer.indoors || peer.visiting>=0 ||
                     spots[peer.porch].user>=0) continue;
                 const float d=glm::distance(spots[peer.porch].p,spots[a.porch].p);
+                const auto* record=population.continuity.find(peer.resident);
+                if (record && record->care.off(population.minute)) {
+                    if (population.minute<record->care.discharge) continue;
+                    if (record->care.visitor==id || record->helper==id) { best=peer.porch; break; }
+                }
                 if (d<distance) { best=peer.porch; distance=d; }
             }
             if (stay(best,2.f)) return;
@@ -381,7 +387,10 @@ void World::Impl::think_zone(Agent& a, std::vector<Task>& plan) {
 // Use the same flat resting pose as the beach, on the authored mattress.
 void World::Impl::rest_at_home(Agent& a) {
     a.indoors=true;
-    const bool sleep=a.mattress>=0 && (hours<7 || hours>=22);
+    const auto* record=population.continuity.find(a.resident);
+    const bool resting=record && record->care.off(population.minute);
+    const bool sleep=a.mattress>=0 && (hours<7 || hours>=22 || resting) &&
+        (!resting || population.minute>=record->care.discharge);
     a.hidden=!sleep;
     if (sleep) {
         const auto& bed=spots[a.mattress];
@@ -414,6 +423,27 @@ void World::Impl::zone_start(Agent& a) {
         a.pos=door.p; a.at_node=door.node; a.yaw=door.yaw+3.14159265f;
         if (population.day(a.resident,hours,fair).routine==town::Routine::Home) rest_at_home(a);
         return;
+    }
+    if (auto slot=pending_stays.extract(me); !slot.empty()) {
+        const auto& saved=slot.mapped();
+        auto& places=saved.seated ? seats : spots;
+        if (population.minute<=stays_until && saved.id==a.resident && saved.zone==a.zone &&
+            saved.role==int(a.role) && size_t(saved.place)<places.size() && !population.on_leave(a.resident,population.minute)) {
+            auto& anchor=places[saved.place];
+            if (anchor.zone==a.zone && anchor.user<0 &&
+                glm::distance(anchor.p,glm::vec3(saved.x,saved.y,saved.z))<.1f) {
+                anchor.user=me;
+                (saved.seated ? a.seat : a.spot)=saved.place;
+                a.look=uint8_t(saved.look); a.item=uint8_t(saved.item); a.placed=uint8_t(saved.placed);
+                a.pos=anchor.p; a.yaw=anchor.yaw; a.at_node=anchor.node;
+                a.pose=saved.seated ? Pose::Sit : Pose::Stand;
+                Task task; task.type=saved.seated ? Sit : Stand; task.a=saved.place;
+                task.p=anchor.p; task.yaw=anchor.yaw; task.time=saved.remaining;
+                if (!saved.seated) spot_manner(anchor,task,zrng);
+                a.tasks.push_back(task);
+                return;
+            }
+        }
     }
     // A site that wakes midway through lunch starts at the table. Reserve
     // a real chair and avoid replaying the meal on subsequent visits.
@@ -1422,6 +1452,78 @@ void World::Impl::step_hiker(Agent& a, float dt) {
     if (hrng.chance(dt / 90.0f)) a.hk_wait = hrng.range(5.0f, 18.0f);
 }
 
+bool World::fall(int id, unsigned look) {
+    auto& w=*d_;
+    if (w.is_replica || id<0) return false;
+    if (id>=kMaxAgents) {
+        if (!w.commute || !w.commute->fall(id-kMaxAgents,look)) return false;
+    } else {
+        if (size_t(id)>=w.agents.size()) return false;
+        auto& a=w.agents[size_t(id)];
+        if (a.kind!=Kind::Person || a.look!=look || a.fallen || a.hidden || a.gone>0 ||
+            a.asleep || a.pose==Pose::Sit || a.act || a.indoors) return false;
+        a.fallen=true;
+        a.hidden=true;
+        a.traffic_step={};
+        a.speed=a.walk_v=a.aside=a.aside_go=0;
+        a.pose=Pose::Stand;
+        Threat t; t.pos=a.pos; t.loud=crowd::kFallDb; t.kind=ThreatKind::Fall;
+        w.threats_in.push_back(t);
+    }
+    w.snapshot(w.cur);
+    return true;
+}
+
+bool World::get_up(int id, unsigned look, glm::vec3 feet, float yaw, game::RecoveryCue cue) {
+    if (!cue.active() || cue.elapsed!=0) return false;
+    const float duration=cue.motion().duration;
+    auto& w=*d_;
+    if (w.is_replica || id<0 || !(duration>0) || !std::isfinite(feet.x+feet.y+feet.z+yaw+duration)) return false;
+    if (id>=kMaxAgents) {
+        if (!w.commute || !w.commute->get_up(id-kMaxAgents,look,feet,yaw,duration)) return false;
+    } else {
+        if (size_t(id)>=w.agents.size()) return false;
+        auto& a=w.agents[size_t(id)];
+        if (!a.fallen || a.look!=look) return false;
+        a.fallen=a.hidden=false;
+        a.pos=feet; a.yaw=yaw; a.yaw_rate=0;
+        a.show_snap=true;
+        // Don't copy the panic of witnesses fleeing this same fall.
+        // A fresh close threat can still override the crowd cooldown.
+        a.numb=std::max(a.numb,duration+2.f);
+        a.traffic_step=game::TrafficStep::stand_up(duration);
+    }
+    w.recoveries.push_back({id,w.steps,look,cue});
+    w.snapshot(w.cur);
+    return true;
+}
+
+void World::leave_fallen(int id, unsigned look) {
+    auto& w=*d_;
+    if (w.is_replica || id<0) return;
+    if (id>=kMaxAgents) {
+        if (!w.commute || !w.commute->get_up(id-kMaxAgents,look,{},0,0)) return;
+    } else {
+        if (size_t(id)>=w.agents.size()) return;
+        auto& a=w.agents[size_t(id)];
+        if (!a.fallen || a.look!=look) return;
+        a.fallen=a.hidden=false;
+    }
+    kill(id);
+}
+
+bool World::avoid_car(int id,const game::TrafficStep& move) {
+    if (d_->is_replica || id<0 || !move.active()) return false;
+    if (id>=kMaxAgents) return d_->commute && d_->commute->avoid_car(id-kMaxAgents,move);
+    if (size_t(id)>=d_->agents.size()) return false;
+    auto& a=d_->agents[size_t(id)];
+    if (a.kind!=Kind::Person || a.hidden || a.gone>0 || a.act || a.pose==Pose::Sit || a.asleep ||
+        (a.traffic_step.active() && (!move.struck || a.traffic_step.struck))) return false;
+    a.traffic_step=move;
+    a.aside=a.aside_go=0;
+    return true;
+}
+
 void World::injury_pace(int id, float speed) {
     if (d_->is_replica || id < 0) return;
     if (id >= kMaxAgents) {
@@ -1432,8 +1534,24 @@ void World::injury_pace(int id, float speed) {
 }
 
 void World::Impl::step_person(Agent& a, float dt) {
+    if (a.fallen) return;
     if (a.indoors && a.gone<=0 && !a.fight && !a.taken && a.mood==Mood::Calm) return;
     if (a.asleep) return;                  // (of an added site nobody is near: not there)
+    if (a.traffic_step.active() && !a.hidden && a.gone<=0 && !a.act && a.pose!=Pose::Sit) {
+        EscapePath path(space,vs_key(VSys::People,uint32_t(&a-agents.data())),a.pos);
+        a.traffic_step.advance(dt,a.pos,a.yaw,a.speed,a.injury_limit,[&](glm::vec3 from,glm::vec3& next) {
+            if (ground_h && std::abs(ground_h(from.x,from.z)-from.y)<.45f) {
+                next.y=ground_h(next.x,next.z);
+                if (!std::isfinite(next.y) || std::abs(next.y-from.y)>.36f) return false;
+            }
+            return (!solid || !solid(next,.26f)) && path.clear(from,next);
+        });
+        a.walk_v=a.speed;
+        a.pose=a.speed>.14f ? (a.speed>2.2f ? Pose::Run:Pose::Walk):Pose::Stand;
+        a.yaw_rate=0;
+        return;
+    }
+    a.traffic_step={};
     if (a.fight || a.fight_back) {         // (IN A FIGHT - World::fight: where the fight sends him; let go, back to where it took him from)
         const glm::vec3 to = a.fight ? a.fight_to : a.fight_home;
         const float v = a.foot_speed(a.fight ? a.fight_v : 1.3f);
@@ -1509,6 +1627,10 @@ void World::Impl::step_person(Agent& a, float dt) {
             }
             return;
         }
+    }
+    if (a.gone>0 && a.resident>=0) {
+        const auto* record=population.continuity.find(a.resident);
+        if (record && population.minute<record->care.discharge) return;
     }
     if (a.role == Officer) { step_officer(a, dt); return; }      // (THE POLICE ON A CALL)
     if (crowd_step(a, dt)) return;         // (THE CROWD has it: running, hiding, looking, standing round a body)

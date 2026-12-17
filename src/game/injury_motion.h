@@ -1,15 +1,27 @@
 #pragma once
 
+#include "game/fall.h"
 #include <algorithm>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <vector>
 #include <cmath>
 
 namespace vibe::game {
 
 enum class WoundSite : unsigned char { Leg, Middle, Upper };
 
+// Captured at the hand-off from Jolt. Hips in the new character frame,
+// other joints relative to their parent so the blend preserves bone lengths.
+struct LandingPose {
+    std::vector<glm::quat> rotation;
+    glm::vec3 hip{0};
+};
+
 // One cycle covers both sides. The same stride drives the locomotion limit
 // and the distance between successive hand contacts.
 struct InjuryMotion {
+    GetUp rise{};
     WoundSite site = WoundSite::Middle;
     unsigned char style = 0;
     float side = 1.f, build = 1.f;

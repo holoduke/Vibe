@@ -59,6 +59,10 @@ TEST_CASE("menu: up and down go round Main; without Quit it is one shorter", "[m
     menu::Input both; both.up = both.down = true;
     menu::step(s, both, no_quit);
     CHECK(s.sel == int(menu::Item::Settings));
+    go_to(s, menu::Item::Save);
+    CHECK(menu::step(s, accept(), kCfg) == menu::Cmd::Save);
+    CHECK(s.page == menu::Page::Main);
+    CHECK(s.sel == int(menu::Item::Save));
     // Quit asks the game to quit and stays open (the game closes)
     go_to(s, menu::Item::Quit);
     CHECK(menu::step(s, accept(), kCfg) == menu::Cmd::Quit);

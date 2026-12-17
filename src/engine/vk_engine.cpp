@@ -373,7 +373,7 @@ void VulkanEngine::init(const RunOptions& opts) {
     boot::mark("textures");
     mem_mark("textures");
     loader::note("Reading your settings");
-    load_settings(); tm("load_settings");
+    load_settings(); live_read(); tm("load_settings");
     if (showcase::active) {
         rt_.tex_stream_budget_mb = std::min(rt_.tex_stream_budget_mb, 512);
         // Stream the opening location before the autopilot takes over.
@@ -1344,6 +1344,10 @@ void VulkanEngine::shutdown() {
     //  wrote them to his settings file - 2026-12-13. Its end gives his own back first.)
     guarded("story_stop",     [&]{ if (story_active()) story_stop(true); });
     guarded("save_settings",  [&]{ save_settings(); });
+    // The Windows fast exit bypasses World::~World. Finish the last snapshot here.
+    guarded("save_town", [&]{
+        if (npc_ && !npc_->save_now()) log::warnf("[town] world save failed, previous save retained");
+    });
     guarded("nav_thread",     [&]{ nav_shutdown(); });   // (joined here, not when the statics go: people/nav_glue.cpp)
     // FSR2 owns Vulkan resources via its scratch + context — destroy
     // first so the device + descriptor pool tear-down below isn't

@@ -125,6 +125,8 @@ public:
     void serialize(std::vector<uint8_t>& out) const;
     bool apply(const uint8_t* data, size_t size);
     bool replica() const;
+    std::string moving() const;
+    bool restore_moving(const std::string& data);
 
     // For logs and tests.
     int  ready() const;                // ambulances in their bays

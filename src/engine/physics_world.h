@@ -226,10 +226,17 @@ public:
     // that the physics does not have).
     uint32_t add_ragdoll(const RagdollPart* parts, size_t n, glm::vec3 linear_velocity,
                          const glm::vec3* floor_point = nullptr, glm::vec3 floor_normal = glm::vec3(0.0f, 1.0f, 0.0f),
-                         const float* ground = nullptr, int ground_n = 0, glm::vec2 ground_origin = glm::vec2(0.0f), float ground_cell = 0.5f);
+                         const float* ground = nullptr, int ground_n = 0, glm::vec2 ground_origin = glm::vec2(0.0f), float ground_cell = 0.5f,
+                         float part_speed_limit = 25.f);
     bool ragdoll_part(uint32_t id, size_t part, glm::vec3& pos, glm::quat& rot) const;   // centre + orientation
     void ragdoll_impulse(uint32_t id, size_t part, glm::vec3 impulse, glm::vec3 at);
     void ragdoll_set_velocity(uint32_t id, size_t part, glm::vec3 v);      // (a body that was moving when it became the physics')
+    struct RagPose {
+        glm::vec3 centre{}, velocity{}, spin{};
+        glm::quat rotation{1,0,0,0};
+    };
+    bool ragdoll_capture(uint32_t id, size_t part, RagdollPart& bind, RagPose& pose) const;
+    void ragdoll_pose(uint32_t id, size_t part, const RagPose& pose);
     bool ragdoll_active(uint32_t id) const;
     // (2026-12-03, npc/hit_physics.h) No part of it faster than `max_speed` (a body that was shot falls - whatever
     // pushed it); the fastest part's speed before that. And one part's velocity.

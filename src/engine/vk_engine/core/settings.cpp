@@ -6,11 +6,15 @@
 #include "game/showcase.h"
 #include "engine/first_run.h"
 #include "engine/vk_engine/internal.h"
+#include "game/resume.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/game_settings.h"
 #include "engine/settings_io.h"
 #include "engine/vk_engine/state/terrain_raymarch.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/vk_engine/state/jeep.h"
+#include "engine/vk_engine/state/multiplayer.h"
+#include "npc/npc.h"
 #include "engine/vk_engine/state/fsr3.h"
 #include "engine/upscale_plan.h"
 #include "engine/globe.h"
@@ -30,6 +34,7 @@
 #include <unordered_map>
 
 namespace vibe {
+long long& player_cash();
 
 // Only settings needed for initial target allocation and world generation.
 // Full settings restore, including the player pose, follows world creation.
@@ -293,6 +298,10 @@ static winplace::Saved g_window_saved;      // the window as the settings file h
 
 void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     constexpr float kDebounceSec = 0.5f;
+    // VIBE_TEST_MENU=dosave:<frame> checkpoints a running scenario without opening the menu.
+    static const char* scenario=std::getenv("VIBE_TEST_MENU");
+    if (scenario && std::string_view(scenario).starts_with("dosave:") && opts_.max_frames &&
+        int(frame_number_)==std::atoi(scenario+7) && npc_ && save_settings()) npc_->save_now();
     // (the driver's compiled shaders go to disk as soon as a batch of background builds is done)
     if (vkpipe::take_batch_done()) pipeline_cache_checkpoint();
     if (showcase::active) return;
@@ -362,6 +371,18 @@ void VulkanEngine::maybe_autosave_settings(float frame_dt) {
     rt_prev_frame_   = rt_;
     game_prev_frame_ = game_;
 
+    // The sun can keep moving indefinitely, so debouncing changes alone
+    // provides no upper bound on the age of the player's saved position.
+    static float checkpoint=0;
+    checkpoint+=frame_dt;
+    if (checkpoint>=60.f) {
+        checkpoint=0;
+        save_settings();
+        brush_saved=brush_now;
+        rt_last_saved_=rt_; game_last_saved_=game_;
+        settings_dirty_timer_=0;
+        return;
+    }
     if (changed_this_frame) {
         // User just moved a slider → restart the debounce window.
         settings_dirty_timer_ = 0.0f;
@@ -822,8 +843,8 @@ void VulkanEngine::visit_settings(Self& s, F&& f) {
 }
 
 
-void VulkanEngine::save_settings() const {
-    if (showcase::active) return;
+bool VulkanEngine::save_settings() const {
+    if (showcase::active) return false;
     // Test / capture runs (--frames, --screenshot, --autodemo, --scene,
     // VIBE_TEST_* hooks) pin or move the camera and tweak modes - never let
     // them overwrite the player's saved cfg (pose, toggles).
@@ -835,8 +856,15 @@ void VulkanEngine::save_settings() const {
         return opts_.max_frames > 0 || !opts_.screenshot_path.empty() ||
                opts_.autodemo_seconds > 0.0f || opts_.scene != 0;
     }();
-    if (test_run) return;
-    if (simple_shading_) return;      // (the measuring mode: its settings are not the player's)
+    if (test_run) {
+        // VIBE_TEST_MENU=dosave exercises the real menu only in a run.sh test slot.
+        const char* action=std::getenv("VIBE_TEST_MENU");
+        if (!action || std::filesystem::path(kSettingsPath).parent_path()!="build/trshot") return false;
+        const int when=std::string_view(action)=="dosave" ? 60 :
+            std::string_view(action).starts_with("dosave:") ? std::atoi(action+7) : -1;
+        if (when<=0 || int(frame_number_)!=when) return false;
+    }
+    if (simple_shading_) return false;      // (the measuring mode: its settings are not the player's)
     // Write a sibling temp file and rename it over the cfg: a crash or a
     // kill mid-write (the autosave runs while playing) can no longer leave
     // a truncated cfg that silently resets every missing setting.
@@ -845,7 +873,7 @@ void VulkanEngine::save_settings() const {
         std::ofstream f(tmp_path, std::ios::trunc);
         if (!f) {
             log::warnf("could not open %s for write", tmp_path.c_str());
-            return;
+            return false;
         }
         f << "# Vibe settings - auto-generated; safe to edit\n";
         // The clock / weather driver overrides sun, sky, cloud and fog
@@ -861,6 +889,25 @@ void VulkanEngine::save_settings() const {
             explicit OwnWorldSwap(VulkanEngine* x) : e(x) { e->mp_world_swap_own(); }
             ~OwnWorldSwap() { e->mp_world_swap_own(); }
         } own_world_swap(const_cast<VulkanEngine*>(this));
+        game::Resume resume;
+        const bool visiting=npc_ && npc_->replica();
+        if (visiting) resume=game::Resume::load(kSettingsPath);
+        else {
+            resume.cash=player_cash();
+            if (mp_ && mp_->health>0 && mp_->health<=100) resume.health=mp_->health;
+            if (jeep_ && jeep_->posed && jeep_->net_mine && !jeep_->net_owner &&
+                globe::current().home && jeep_->st.body[1].y>.78f && (!mp_ || mp_->health>0)) {
+                const auto it=std::find(jeep_all_.begin(),jeep_all_.end(),jeep_);
+                if (it!=jeep_all_.end()) {
+                    const auto& b=jeep_->st.body;
+                    resume.slot=int(it-jeep_all_.begin());
+                    resume.model=game::Resume::key(jeep_->dir);
+                    resume.x=b[3].x; resume.y=b[3].y; resume.z=b[3].z;
+                    resume.yaw=std::atan2(b[2].x,b[2].z);
+                    resume.driving=jeep_->driving || jeep_->resume_delay>0.f;
+                }
+            }
+        }
         // Away from home the engine's coordinates are those of a local chart of the planet
         // (engine/globe.h): the place is saved in home coordinates, which every start-up
         // understands (the engine re-anchors from them on the first frame).
@@ -875,6 +922,12 @@ void VulkanEngine::save_settings() const {
             }
             ~PlaceSwap() { e->player_.position = keep; }
         } place_swap(const_cast<VulkanEngine*>(this));
+        if (resume.driving && !visiting && jeep_ && resume.valid()) {
+            // Save a fallback outside the door. In chase view player_.position is the camera.
+            auto door=glm::vec3(jeep_->st.body*glm::vec4(jeep_->exit_left,1.f));
+            door.y=std::max(door.y,car_ground(door.x,door.z))+1.f;
+            place_swap.e->player_.position=door;
+        }
         f << "settings_version = " << settings_migrate::kVersion << "\n";      // (engine/settings_migrate.h)
         visit_settings(*this, [&](const char* key, const auto& v) {
             f << key << " = ";
@@ -885,20 +938,22 @@ void VulkanEngine::save_settings() const {
         // back what the file had (its window is the test's own).
         g_window_saved = Window::player_launch && window_ ? window_->placement() : winplace::read_file(kSettingsPath);
         f << winplace::write_keys(g_window_saved);
+        resume.write(f);
         f.flush();
         if (!f) {
             log::warnf("write to %s failed - cfg left unchanged", tmp_path.c_str());
-            return;
+            return false;
         }
     }
     std::error_code ec;
     std::filesystem::rename(tmp_path, kSettingsPath, ec);
     if (ec) {
         log::warnf("could not replace %s: %s", kSettingsPath, ec.message().c_str());
-        return;
+        return false;
     }
     log::infof("settings saved to %s", kSettingsPath);
     g_settings_own_stamp = hot::file_stamp(kSettingsPath);
+    return live_save();
 }
 
 void VulkanEngine::load_settings() {
@@ -924,6 +979,7 @@ void VulkanEngine::load_settings() {
     }
     // Transient state that older cfgs may still carry: never restored.
     kv.erase("terrain_edit_mode");
+    kv.erase("resume_v1");
     for (auto it = kv.begin(); it != kv.end();) it = winplace::is_key(it->first) ? kv.erase(it) : std::next(it);      // (the window's: read before the window is made, vk_engine.cpp init)
     // Defaults changed since the file was written: the new one holds (engine/settings_migrate.h)
     if (const int fv = settings_migrate::apply(kv); fv < settings_migrate::kVersion) log::infof("settings: file of version %d, now %d - changed defaults applied", fv, settings_migrate::kVersion);

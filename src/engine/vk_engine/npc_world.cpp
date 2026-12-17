@@ -1212,7 +1212,8 @@ void VulkanEngine::npc_tick(float dt) {
         static const bool no_npc = std::getenv("VIBE_NO_NPC") != nullptr;
         if (!highway::ready() || station_pos_ == glm::vec3(0.0f) || no_npc) return;
         npc_ = std::make_unique<npc::World>();
-        npc_->configure_town(showcase::active ? std::string{} : std::string(kSettingsPath)+".town",jobs::parallel_for,0);
+        const bool scripted=opts_.max_frames>0 || !opts_.screenshot_path.empty() || opts_.autodemo_seconds>0;
+        npc_->configure_town(showcase::active || (scripted && !std::getenv("VIBE_CFG")) ? std::string{} : std::string(kSettingsPath)+".town",jobs::parallel_for,0);
         // THE CROWD (npc/crowd.h): what is between a threat and somebody's ear - the sound environment's
         // probe (sound_env.cpp: the land, buildings, solids, trees), less what belongs to the listener's own
         // place (the player's car cabin or room is not the NPC's). The mean of its two bands, dB.
@@ -1344,6 +1345,7 @@ void VulkanEngine::npc_tick(float dt) {
         npc_commute_set(*npc_, rt_.water_level);   // (the commuters: before populate - npc/commute.h)
         npc_beach_cars_set(*npc_);                 // (the beach guests' cars: before populate - npc/beach_cars.h)
         npc_->populate(20261124u);
+        live_traffic();
         if (std::getenv("VIBE_TEST_SIREN")) npc_->set_sirens(true);      // (tests: every police car's siren on, and it stays on)
         // VIBE_NPC_WARM=<seconds>: so much of their life has passed already when the game starts
         // (tests: to be there at a chosen moment). With VIBE_LOG_NPC the moments a car turns in
@@ -1552,7 +1554,14 @@ void VulkanEngine::npc_tick(float dt) {
         }
     }
     cost_step += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_step).count();
-    npc_->views(npc_views_);
+    if (npc_->replica()) npc_->views(npc_views_);
+    for (auto& c:corpses_) if (c.fallen>=0 && corpse_get_up(c,dt)) {
+        physics_->remove_ragdoll(c.rag);
+        c.rag=0;
+        c.fallen=-1;
+        c.av.drawn=false;
+    }
+    if (!npc_->replica()) npc_->views(npc_views_);
     // No remote passengers or scripted occupants in a free-roam solo car.
     glm::mat4 passenger(1);
     bool seatAvailable=false;
@@ -1668,13 +1677,22 @@ void VulkanEngine::npc_tick(float dt) {
     // (shot or taken a moment ago, and this copy of the host's world has not heard yet)
     for (size_t i = 0; i < npc_views_.size() && i < size_t(npc::kMaxViews); ++i) {
         auto& wound = npc_injury_[i];
-        if (wound.hits) {
+        const auto& walker=npc_views_[i];
+        if (walker.recovery.serial && npc_->replica() && !walker.hidden && npc_gone_[i]<=0 && !wound.hits) {
+            const bool joining=wound.recovery_serial!=walker.recovery.serial;
+            wound.follow(walker.id,walker.look,walker.recovery);
+            if (joining && std::getenv("VIBE_LOG_HITS"))
+                log::infof("[recover] %d joined recovery %u at %.2f s face %d side %.0f limp %.2f",
+                    int(i),unsigned(walker.recovery.serial),walker.recovery.elapsed,int(walker.recovery.face),
+                    wound.gait.side,wound.gait.rise.limp);
+        }
+        if (wound.active()) {
             const auto& person = npc_views_[i];
             const float previous_quiet = wound.quiet;
             wound.tick(dt);
             if (person.kind == npc::Kind::Person) {
                 if (!wound.person(person.id,person.look)) wound = {};
-                const bool on_foot = wound.hits && !person.hidden && person.pose != npc::Pose::Sit;
+                const bool on_foot = wound.active() && !person.hidden && person.pose != npc::Pose::Sit;
                 if (on_foot && wound.hits && previous_quiet > 15.f && wound.quiet <= 15.f)
                     npc_reaction(world_sound_.get(),person,reactions::Cue::Groan,
                                  person.pos+glm::vec3(0,glm::mix(1.48f,.4f,wound.prone()),0));
@@ -3378,14 +3396,27 @@ void VulkanEngine::npc_pose(float dt) {
             in.impact_power=in.hit_power*.65f;
             a.hit_age+=dt;
         }
-        if (injury && !in.seated && !in.swimming && !in.action_warp) in.injury = injury->gait;
+        if (injury && !in.seated && !in.swimming && !in.action_warp) {
+            in.injury = injury->gait;
+            if (in.injury.rise.active()) in.landing=&injury->landing;
+        }
+        // Once the live injury/rise has finished the host can keep a mild limp
+        // for the rest of the resident's recovery, including after a reload.
+        if ((v.mood&0x40) && !injury && !in.seated && !in.swimming && !in.action_warp &&
+            v.kind==npc::Kind::Person && v.pose!=npc::Pose::Sit && near_[k].car<0) {
+            in.injury.site=game::WoundSite::Leg;
+            in.injury.weight=.52f;
+            in.injury.side=(v.look&1) ? 1.f : -1.f;
+            in.injury.style=uint8_t((v.look>>3)&7);
+        }
         const bool wounded = in.injury.weight > 0.f;
-        li.combat = reacting || wounded;
+        if (!a.die && !in.seated && !in.action_warp) in.traffic=v.traffic;
+        li.combat = reacting || wounded || in.traffic.weight>0;
         li.previous = a.lod;
         a.lod = std::max(anim::select_lod(li), near_[k].d < (li.previous == 0 ? 13.0f : 11.0f) ? 0 : 1);      // (full detail only close by: there are many of them; two lines, not one - 2026-12-02)
         // (behind a wall or a hill for the last two occlusion results - chr_occl.cpp: posed twice a
         //  second only; still posed, so its shadows stay, and its draw is this frame's GPU test)
-        if (wounded) a.lod = std::min(a.lod,2);
+        if (wounded || in.traffic.weight>0) a.lod = std::min(a.lod,2);
         if ((a.dress & (kDressGeneral | kDressEscort)) && near_[k].d < 26.f) a.lod = 0;
         else if (a.lod < 2 && chr_occl_hidden(a.id)) a.lod = 2;
         in.dt = dt;
@@ -3888,6 +3919,17 @@ void VulkanEngine::npc_pose(float dt) {
                 else if (socialCue.feeling<-.2f) emo=13;
                 else if (socialCue.feeling>.2f || socialCue.performing) emo=2;
             }
+            if (!tp && !a.die) {
+                if (npc::mood_of(v.mood)==npc::Mood::Gather) {
+                    const auto manner=npc::manner_of(v.mood);
+                    if (manner==npc::kRingPhone) emo=kEWorried;
+                    else if (manner==npc::kRingKneel) emo=kEFocused;
+                    else if (manner==npc::kRingUpset) emo=kEGrieving;
+                } else if ((v.mood&0x40) && npc::mood_of(v.mood)==npc::Mood::Calm &&
+                           socialCue.reaction==npc::town::Reaction::None && !in.seated) {
+                    emo=v.pose==npc::Pose::Walk ? kEPain : kETired;
+                }
+            }
             face_toward(a, kEmotions[emo], std::max(dt, 1e-3f));
             in.face_jaw = std::max(a.face[5], 0.0f); in.face_brow = a.face[6]; in.face_lid = a.face[7];
             // (a face among the nearest full-detail ones: jaw, brows and lids are its face shapes - people/face_morph.cpp;
@@ -4313,12 +4355,14 @@ void VulkanEngine::npc_pose(float dt) {
             if (a.lod >= 3) { r.in.lod = 2; r.in.dt = 0.0f; pose_character(*a.animator, r.in, nullptr); }
             const glm::mat4 vi(glm::vec4(std::cos(a.dying_st.yaw), 0.0f, std::sin(a.dying_st.yaw), 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
                                glm::vec4(-std::sin(a.dying_st.yaw), 0.0f, std::cos(a.dying_st.yaw), 0.0f), glm::vec4(r.rf.eye, 1.0f));
+            const bool recoverable = a.hit_kind==1 && a.hit_lives && r.person && !r.in.seated &&
+                r.view>=0 && r.view<npc::kMaxViews && a.id==unsigned(r.view+1);
             if (npc_ && a.id >= 1 && a.id <= uint32_t(npc::kMaxViews)) { if (npc_->replica()) npc_gone_[a.id - 1] = 3.0f;
                 // (2026-12-04: a world that will not let him go must not have him drawn again in the same seat at once -
                 //  a body more with every shot, "a car parked with dozens of people inside"; said, so the cause is found)
-                else if (!npc_->kill(int(a.id) - 1)) { npc_gone_[a.id - 1] = 20.0f; log::warnf("[npc] person %d fell but the NPC world keeps him: out of sight for 20 s", int(a.id) - 1); } }
+                else if (!recoverable && !npc_->kill(int(a.id) - 1)) { npc_gone_[a.id - 1] = 20.0f; log::warnf("[npc] person %d fell but the NPC world keeps him: out of sight for 20 s", int(a.id) - 1); } }
             // (the driver of a car that has nobody of the NPC world at its wheel: the car's to lose)
-            if (npc_ && a.id >= 1000u && a.id < 1000u + uint32_t(npc::kMaxViews)) { if (npc_->replica()) npc_nodriver_[a.id - 1000u] = 3.0f; else if (!npc_->kill(int(a.id - 1000u))) npc_nodriver_[a.id - 1000u] = 20.0f; }
+            if (npc_ && !r.person && a.id >= 1000u && a.id < 1000u + uint32_t(npc::kMaxViews)) { if (npc_->replica()) npc_nodriver_[a.id - 1000u] = 3.0f; else if (!npc_->kill(int(a.id - 1000u))) npc_nodriver_[a.id - 1000u] = 20.0f; }
             // On its feet: the reaction first (npc_dying_pose). On a seat, or in the middle of
             // sitting down or getting into a car (the hips carried by a warp): the physics' at once.
             const glm::vec3 fwd(std::sin(a.dying_st.yaw), 0.0f, -std::cos(a.dying_st.yaw));
@@ -4334,7 +4378,7 @@ void VulkanEngine::npc_pose(float dt) {
                 // (shot in a car that drives: the body goes on at the car's speed - npc_hit put it in dying_st)
                 // (not in one: what he moves at on his own - a warp's velocity is not the body's: npc/hit_physics.h shot_start_velocity)
                 const glm::vec3 vel = r.in.seated ? glm::vec3(a.dying_st.vx, 0.0f, a.dying_st.vz) : a.hit_kind != 0 ? r.in.velocity : hit::shot_start_velocity(r.in.velocity, false);
-                CorpseBlow bl; bl.kind = a.hit_kind; bl.vel = a.hit_vel; bl.edge = a.hit_edge; bl.walk = glm::length(glm::vec2(vel.x, vel.z));
+                CorpseBlow bl; bl.agent = recoverable ? r.view : -1; bl.kind = a.hit_kind; bl.vel = a.hit_vel; bl.edge = a.hit_edge; bl.walk = glm::length(glm::vec2(vel.x, vel.z));
                 bl.fate = a.hit_kind == 1 ? (a.hit_lives ? 1 : 0) : a.hit_kind == 2 ? 0 : -1;
                 corpse_spawn(r.rf.model, vi, vel, a.hit_pos, a.hit_dir, std::max(a.hit_power, 0.6f), nullptr, &a, &bl);
                 a.hit_kind = 0; a.hit_lives = false;
