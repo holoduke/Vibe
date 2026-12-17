@@ -98,7 +98,9 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
     std::vector<uint32_t> per_arch(veg_arch_.size(), 0);
     for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
     for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);      // room for the world's trees (veg_stream.cpp)
-    uint32_t vis_base = 0;
+    veg_split_cards_ = deferred_lighting_active_ && !std::getenv("VIBE_VEG_NO_ORDER") &&
+        !std::getenv("VIBE_VEG_NO_EQ") && !std::getenv("VIBE_VEG_NO_EARLY") &&
+        !std::getenv("VIBE_VEG_NO_FLAT");  // Keep all baked trees on the depth-exporting path for comparison.
     size_t tris_lod[kVegLods]{};
     veg_has_imp_.assign(veg_arch_.size(), 0);
     for (size_t a = 0; a < veg_arch_.size(); ++a) {
@@ -143,8 +145,6 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
                 VkDrawIndexedIndirectCommand c{};
                 c.firstIndex = uint32_t(idx.size());
                 c.vertexOffset = int32_t(par_vb);
-                c.firstInstance = vis_base;
-                vis_base += per_arch[a];
                 uint32_t card_start = 0xFFFFFFFFu, rt_start = 0;
                 // Reserve bucket 1 until both remapped vertex ranges are available.
                 if (sp <= 2 && !pm.idx.empty() && !(split_roots && l == 1)) {
@@ -179,8 +179,6 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             c.instanceCount = 0;
             c.firstIndex = uint32_t(idx.size());
             c.vertexOffset = int32_t(verts.size());
-            c.firstInstance = vis_base;
-            vis_base += per_arch[a];
             veg_cmd_template_.push_back(c);
             veg_lod_ranges_.push_back({ uint32_t(verts.size()), uint32_t(m.verts.size()),
                                         uint32_t(idx.size()), uint32_t(m.idx.size()),
@@ -233,6 +231,8 @@ void VulkanEngine::init_vegetation_data(const Heightmap& hm) {
             if (l < veglod::kDrawBuckets) tris_lod[l / 2] += m.idx.size() / 3;
         }
     }
+    static_assert(veglod::kDrawStride == kVegDrawLods);
+    uint32_t vis_base = veglod::layout_draws(veg_cmd_template_, per_arch, veg_split_cards_);
     veg_mesh_ = create_mesh_from_data(device_, allocator_, graphics_queue_, graphics_queue_family_,
                                       verts.data(), uint32_t(verts.size()),
                                       idx.data(), uint32_t(idx.size()));
@@ -403,6 +403,16 @@ void VulkanEngine::prepare_vegetation_draw_pipelines() {
                 color.frag = veg_card_gbuf_module_;
                 vkpipe::build_graphics_pipeline_startup(device_, color, &veg_card_gbuf_pipeline_);
             }
+            if (veg_split_cards_) {
+                veg_flat_depth_module_ = vkpipe::load_shader_module(device_, sd + "/veg_flat_depth.frag.spv");
+                veg_flat_gbuf_module_ = vkpipe::load_shader_module(device_, sd + "/veg_flat_gbuf.frag.spv");
+                if (veg_flat_depth_module_ && veg_flat_gbuf_module_) {
+                    pre.frag = veg_flat_depth_module_;
+                    color.frag = veg_flat_gbuf_module_;
+                    vkpipe::build_graphics_pipeline_startup(device_, pre, &veg_flat_depth_pipeline_);
+                    vkpipe::build_graphics_pipeline_startup(device_, color, &veg_flat_gbuf_pipeline_);
+                }
+            }
         }
     }
     // The far cards write the baked tree's own depth: their own pre-pass shader.
@@ -561,6 +571,12 @@ void VulkanEngine::prepare_veg_groups(VkCommandBuffer cmd) {
     veg_groups_ready_ = true;
 }
 
+bool VulkanEngine::veg_flat_cards_ready() const {
+    return veg_split_cards_ && veg_flat_depth_pipeline_ && veg_flat_gbuf_pipeline_ &&
+           veg_mesh_depth_pipeline_ && veg_mesh_gbuf_pipeline_ &&
+           veg_gbuf_pipeline_ && deferred_owns_lighting();
+}
+
 void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     if (!veg_cull_pipeline_ || veg_count_ == 0) return;
     if (!veg_groups_async_) prepare_veg_groups(cmd);
@@ -572,8 +588,9 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
 
     const FrameView& fv = current_frame_view_;
     // (the depth pyramids, the camera-cut test and the occlusion mode: occlusion_begin, earlier this frame)
-    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; } pc{};
-    static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 && sizeof(pc) <= 240);
+    struct { glm::vec4 planes[6]; glm::vec4 cam; glm::vec4 params; glm::mat4 prev_vp; glm::vec4 hiz; glm::vec4 lod2; VkDeviceAddress groups; float tree_pixels; uint32_t flat_first; } pc{};
+    static_assert(offsetof(decltype(pc), groups) == 224 && offsetof(decltype(pc), tree_pixels) == 232 &&
+                  offsetof(decltype(pc), flat_first) == 236 && sizeof(pc) == 240);
     const auto& group_slot = veg_group_slot_[frame_number_ % kFrameOverlap];
     if (veg_groups_ready_) pc.groups = group_slot.address + kVegDispatchOffset;
     // (veg_cull.comp: the trees' triangle budget; the hooks of engine/veg_lod.h; the camera's height
@@ -590,6 +607,10 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
     pc.params = glm::vec4(float(regular), std::min(object_far_, rt_.tree_draw_distance), std::max(0.25f, rt_.veg_lod_bias) * veg_lod_res_scale(),
                           occl_mode_);
     pc.tree_pixels = veglod::tree_pixels(float(swapchain_extent_.height), fv.proj[1][1], pc.params.z, veglod::hook_no_fade());
+    if (veg_flat_cards_ready()) {
+        pc.lod2.z += 64.f;
+        pc.flat_first = uint32_t(veg_arch_.size()) * kVegDrawLods;
+    }
     pc.prev_vp = veg_cull_prev_vp_;
     pc.hiz = glm::vec4(float(veg_hiz_w_), float(veg_hiz_h_), float(veg_hiz_mips_), glm::clamp(rt_.tree_impostor_px, 7.0f, 64.0f) * pc.params.z);   // .w: the size at which a tree becomes its card - in pixels of the OUTPUT, whatever the detail setting (the shader's measure carries that factor)
     // VIBE_LOG_VEGLOD=1: once a second, what the cull shader decides - counted here with the same
@@ -645,10 +666,11 @@ void VulkanEngine::cull_vegetation(VkCommandBuffer cmd) {
                             if (veglod::root_lod_enabled() && !veglod::hook_old_buckets() && veg_arch_[a].species < 2 && v.rot_arch_phase.z >= -0.5f)
                                 db = veglod::root_bucket(db, d, r, v.pos_scale.w, ppr, veglod::inst_dither(v.rot_arch_phase.z));
                             if (veglod::hook_seven_buckets()) db = std::min(db, veglod::kLastBuilt);
-                            tris += code == veglod::kCardLevel ? 2.0 : double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0;
+                            const double submitted = (b.mesh ? double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0 : 0.0)
+                                                   + (b.card ? 2.0 : 0.0);
+                            tris += submitted;
                             ++n_sp[veg_arch_[a].species][code];
-                            tris_sp[veg_arch_[a].species] += code == veglod::kCardLevel ? 2.0 : double(veg_cmd_template_[a * kVegDrawLods + size_t(db)].indexCount) / 3.0;
-                            if (b.card && b.mesh) tris += 2.0;
+                            tris_sp[veg_arch_[a].species] += submitted;
                         }
                     }
                 }
@@ -723,9 +745,9 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
     // fragment shader runs. (The commands lie archetype by archetype, one per
     // level: a stride of kVegDrawLods picks one level of every archetype.)
     {
-        const uint32_t n_arch = uint32_t(veg_cmd_template_.size()) / uint32_t(kVegDrawLods);
+        const uint32_t n_arch = uint32_t(veg_arch_.size());
         static const bool by_level = !std::getenv("VIBE_VEG_NO_ORDER");
-        static_assert(prims::kVegBuckets == kVegDrawLods);
+        static_assert(prims::kVegBuckets == kVegDrawLods + 1);
         const bool count_levels = !depth_only && prims::active_kind() == prims::kVeg;
         if (by_level || depth_only) {
             const bool early = by_level && deferred_owns_lighting() && veg_gbuf_pipeline_ &&
@@ -744,6 +766,16 @@ void VulkanEngine::draw_vegetation(VkCommandBuffer cmd, bool depth_only) {
                 }
                 vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(l) * sizeof(VkDrawIndexedIndirectCommand), n_arch,
                                          uint32_t(kVegDrawLods) * sizeof(VkDrawIndexedIndirectCommand));
+            }
+            if (veg_flat_cards_ready() && !(veglod::hook_skip() & (depth_only ? 64u : 32u))) {
+                // Relief cards are already in the depth buffer. Flat cards
+                // run hardware EQUAL in colour before the atlas lookup.
+                if (prof_detail_) prof_mark(cmd, depth_only ? "d_veg_relief" : "w_veg_relief");
+                if (count_levels) prims::prim_switch(cmd, prims::kVeg, kVegDrawLods);
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                  depth_only ? veg_flat_depth_pipeline_ : veg_flat_gbuf_pipeline_);
+                vkCmdDrawIndexedIndirect(cmd, veg_ind_buf_, VkDeviceSize(n_arch) * kVegDrawLods * sizeof(VkDrawIndexedIndirectCommand),
+                                         n_arch, sizeof(VkDrawIndexedIndirectCommand));
             }
             if (prof_detail_) prof_mark(cmd, depth_only ? "d_veg_cards" : "w_veg_cards");
             if (early || (depth_only && veg_imp_depth_pipeline_)) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p);      // (the rocks' clusters below)
@@ -871,7 +903,8 @@ void VulkanEngine::destroy_vegetation() {
         if (B.buf) vmaDestroyBuffer(allocator_, B.buf, B.alloc);
     }
     veg_blas_.clear();
-    for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_ })
+    for (VkPipeline* p : { &veg_groups_pipeline_, &veg_cull_pipeline_, &veg_color_pipeline_, &veg_gbuf_pipeline_, &veg_depth_pipeline_, &veg_card_gbuf_pipeline_, &veg_mesh_depth_pipeline_, &veg_mesh_gbuf_pipeline_, &veg_imp_depth_pipeline_,
+                           &veg_flat_depth_pipeline_, &veg_flat_gbuf_pipeline_ })
         if (*p) { vkDestroyPipeline(device_, *p, nullptr); *p = VK_NULL_HANDLE; }
     if (veg_layout_) vkDestroyPipelineLayout(device_, veg_layout_, nullptr);
     if (veg_cull_layout_) vkDestroyPipelineLayout(device_, veg_cull_layout_, nullptr);
@@ -879,7 +912,8 @@ void VulkanEngine::destroy_vegetation() {
     destroy_veg_hiz();
     destroy_veg_hiz_pipeline();
     if (veg_fade_buf_) { vmaDestroyBuffer(allocator_, veg_fade_buf_, veg_fade_alloc_); veg_fade_buf_ = VK_NULL_HANDLE; }
-    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_ })
+    for (VkShaderModule* m : { &veg_vert_module_, &veg_cull_module_, &veg_depth_frag_module_, &veg_hiz_module_, &veg_card_gbuf_module_, &veg_mesh_depth_module_, &veg_mesh_gbuf_module_, &veg_imp_depth_frag_module_,
+                               &veg_flat_depth_module_, &veg_flat_gbuf_module_ })
         if (*m) { vkDestroyShaderModule(device_, *m, nullptr); *m = VK_NULL_HANDLE; }
     if (veg_pool_) vkDestroyDescriptorPool(device_, veg_pool_, nullptr);
     if (veg_set_layout_) vkDestroyDescriptorSetLayout(device_, veg_set_layout_, nullptr);

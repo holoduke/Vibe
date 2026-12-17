@@ -27,7 +27,9 @@ struct Group {
 struct Stand {
     double planted = 0, visible = 0, triangles = 0, cards = 0, card_pixels = 0;
 
-    void add(float radius, const int* tris, float bias, bool split) {
+    double flat_cards = 0, flat_pixels = 0, blend_pixels = 0;
+
+    void add(float radius, const int* tris, float bias, float crossover, bool split) {
         const float ref = veglod::pixels_per_radian(1080);
         const float actual = 1080.f * 0.5f * (16.f / 9.f);
         const float last_pixel = veglod::tree_pixels(1080, -16.f / 9.f, bias, false);
@@ -42,16 +44,23 @@ struct Stand {
                 if (veglod::hide_steps(presence) == 32) continue;
                 visible += d * presence;
                 const float px = veglod::screen_px(r, d, ref * bias, phase);
-                const auto pair = veglod::card_blend(px, 24.f * bias, true);
+                const float detail = veglod::tree_detail(px, false, 1.f, float(tris[0]));
+                const auto pair = veglod::card_blend(px, crossover * bias, true, true, detail);
                 if (pair.mesh) {
-                    int b = veglod::draw_bucket(veglod::tree_detail(px, false, 1.f, float(tris[0])));
+                    int b = veglod::draw_bucket(detail);
                     if (split) b = veglod::root_bucket(b, d, r, 1.f, ref, veglod::inst_dither(phase));
                     triangles += d * tris[b];
                 }
                 if (pair.card) {
                     triangles += d * 2;
                     cards += d;
-                    card_pixels += 3.14159 * r * r * actual * actual / d;
+                    const double pixels = 3.14159 * r * r * actual * actual / d;
+                    card_pixels += pixels;
+                    if (pair.mesh) blend_pixels += pixels;
+                    if (d >= veglod::kFlatCardDistance) {
+                        flat_cards += d;
+                        flat_pixels += pixels;
+                    }
                 }
             }
         }
@@ -93,7 +102,7 @@ double area(const game::LevelMesh& m, float d, bool revised, bool tree) {
 
 int main() {
     Group groups[3]{};
-    Stand stands[2]{};
+    Stand stands[3]{};
     for (const auto& a : build_veg_archetypes(0xF0E57)) {
         if (a.species < 0 || a.species >= 3 || a.garden >= 0 || a.dead) continue;
         Group& group = groups[a.species];
@@ -117,7 +126,11 @@ int main() {
                 group.area[k][j] += area(a.lods[veglod::detail_bucket(details[j])], details[j], k != 0, a.species < 2);
             const float scale = k ? 0.5f : 1.f;
             const float bias = 1.5f * (0.25f + 0.75f * scale);
-            if (a.species < 2) stands[k].add(a.radius, tris, bias, split);
+            if (a.species < 2) {
+                stands[k].add(a.radius, tris, bias, 24.f, split);
+                // The shipped settings use a different crossover and LOD bias.
+                if (k == 1) stands[2].add(a.radius, tris, 0.25f + 0.75f * scale, 36.f, split);
+            }
             for (size_t j = 0; j < std::size(distances); ++j) {
                 for (int i = 0; i < phases; ++i) {
                     const float phase = (i + 0.5f) / (phases * 2.7182818f);
@@ -132,7 +145,7 @@ int main() {
                         const size_t start = std::min<size_t>(m.rt_index_start, std::min<size_t>(m.idx.size(), m.card_index_start));
                         group.traced[k][medium][j] += (m.idx.size() - start) / 3;
                     }
-                    const auto blend = veglod::card_blend(px, 24 * bias, a.species < 2);
+                    const auto blend = veglod::card_blend(px, 24 * bias, a.species < 2, a.species < 2, d);
                     int bucket = veglod::draw_bucket(d);
                     if (split) bucket = veglod::root_bucket(bucket, distances[j], a.radius + 0.6f, 1.f,
                                                            veglod::pixels_per_radian(1080), veglod::inst_dither(phase));
@@ -160,10 +173,13 @@ int main() {
         }
         std::puts("");
     }
-    for (int k = 0; k < 2; ++k) {
+    for (size_t k = 0; k < std::size(stands); ++k) {
         const auto& g = stands[k];
-        if (!g.planted) return 1;
-        std::printf("Disc scale %.1f per planted tree: visible %.4f, tris %.2f, cards %.4f, card disc pixels %.2f\n",
-                    k ? 0.5 : 1., g.visible / g.planted, g.triangles / g.planted, g.cards / g.planted, g.card_pixels / g.planted);
+        if (!g.planted || !g.card_pixels || !g.cards) return 1;
+        std::printf("Disc scale %.1f %s per planted tree: visible %.4f, tris %.2f, cards %.4f, card disc pixels %.2f\n",
+                    k ? 0.5 : 1., k == 2 ? "36px bias 1" : "24px bias 1.5",
+                    g.visible / g.planted, g.triangles / g.planted, g.cards / g.planted, g.card_pixels / g.planted);
+        std::printf("  Flat depth %.1f%% of cards, %.1f%% of card area. Mesh overlap %.1f%% of card area.\n",
+                    100 * g.flat_cards / g.cards, 100 * g.flat_pixels / g.card_pixels, 100 * g.blend_pixels / g.card_pixels);
     }
 }

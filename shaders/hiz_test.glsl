@@ -16,8 +16,8 @@
 //   * layer 0 only: widen the rect by 1.5 x the centre's motion on screen since last frame (in
 //     place of switching the test off while the camera turns); any part of the rect off last
 //     frame's picture -> visible (nothing is known there);
-//   * level = ceil(log2(rect in level-0 texels)) - 2, one coarser while more than 8 texels a
-//     side; every texel of the rect is read (at most 8 x 8);
+//   * level = ceil(log2(rect in level-0 texels)) - 2; read every texel
+//     of the rect (at most 5 x 5 with a full pyramid);
 //   * hidden when EVERY texel is nearer than the box by a margin (the reference: 0.3 % of the
 //     distance, `saturate(zNear * 0.003)` in its reversed depth), and no texel lies within 1 m
 //     of the eye that saw it (the gun, a hand, the car's own bonnet must hide nothing).
@@ -49,18 +49,14 @@ bool hiz_rect_all(sampler2DArray hiz, int layer, vec2 lo, vec2 hi, float zlo, fl
     vec2 s0 = vec2(textureSize(hiz, 0).xy);
     vec2 tl = clamp(floor(lo * s0 - pad), vec2(0.0), s0 - 1.0);
     vec2 th = clamp(floor(hi * s0 + pad), vec2(0.0), s0 - 1.0);
-    vec2 e = th - tl + 1.0;
-    int nm = textureQueryLevels(hiz);
-    int m = clamp(int(ceil(log2(max(max(e.x, e.y), 1.0)))) - 2, 0, nm - 1);
-    ivec2 a, b;
-    for (int it = 0; it < 4; ++it) {
-        ivec2 sm = max(ivec2(s0) >> m, ivec2(1));
-        a = min(ivec2(tl) >> m, sm - 1);
-        b = min(ivec2(th) >> m, sm - 1);
-        if (all(lessThanEqual(b - a, ivec2(7))) || m >= nm - 1) break;
-        ++m;
-    }
-    b = min(b, a + 7);                 // (only at the top level, which is never wider)
+    // Both endpoints are integral. For span n >= 1, ceil(log2(n)) is
+    // findMSB(n - 1) + 1, including n = 1. The chosen mip covers at most
+    // four cells plus one for misalignment, so no search is needed.
+    ivec2 delta = ivec2(th - tl);
+    int m = clamp(findMSB(max(delta.x, delta.y)) - 1, 0, textureQueryLevels(hiz) - 1);
+    ivec2 last = max(ivec2(s0) >> m, ivec2(1)) - 1;
+    ivec2 a = min(ivec2(tl) >> m, last);
+    ivec2 b = min(ivec2(th) >> m, last);
     for (int y = a.y; y <= b.y; ++y)
         for (int x = a.x; x <= b.x; ++x) {
             float v = texelFetch(hiz, ivec3(x, y, layer), m).r;

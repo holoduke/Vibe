@@ -55,14 +55,26 @@ def check_bloom():
                         assert abs(old-new) < 1e-10, (width, dst, i, r, pixel)
 
 
-def check_bindings(src, output):
+def check_bindings(src, output, variant, reversed_z):
     if src not in ('svgf_moments.frag', 'svgf_atrous.frag', 'cube.frag', 'deferred_lighting.frag',
-                   'lamp_shadow_dn.comp', 'refl_dn.comp'):
+                   'lamp_shadow_dn.comp', 'refl_dn.comp', 'veg_imp_depth.frag'):
         return
     asm = subprocess.check_output(['spirv-dis', output], text=True)
     sets = dict(re.findall(r'OpDecorate (\S+) DescriptorSet (\d+)', asm))
     bindings = [int(n) for var, n in re.findall(r'OpDecorate (\S+) Binding (\d+)', asm)
                 if sets.get(var) == '0']
+    if variant in ('veg_flat_depth.frag', 'veg_flat_gbuf.frag', 'veg_imp_depth.frag', 'veg_card_gbuf.frag'):
+        # The depth pre-pass needs late coverage to discard holes. Only
+        # the flat colour pass may use early, read-only hardware EQUAL.
+        flat = variant.startswith('veg_flat')
+        assert ('EarlyFragmentTests' in asm) == (variant == 'veg_flat_gbuf.frag'), variant
+        assert ('DepthReplacing' in asm) == (not flat), variant
+        assert ('BuiltIn FragDepth' in asm) == (not flat), variant
+        if not flat:
+            assert ('DepthLess' if reversed_z else 'DepthGreater') in asm, variant
+        assert 4 in bindings, variant  # baked colour and auxiliary atlas
+    if src == 'veg_imp_depth.frag':
+        return
     if src.startswith('svgf_'):
         assert sorted(bindings) == [0, 1, 2, 3], (src, bindings)
         assert 'PushConstant' in asm
@@ -139,7 +151,7 @@ def main():
                                 *flags, *depth, 'shaders/' + src, '-o', output],
                                cwd=ROOT, check=True)
                 subprocess.run(['spirv-val', '--target-env', 'vulkan1.3', output], check=True)
-                check_bindings(src, output)
+                check_bindings(src, output, name, bool(depth))
                 count += 1
             print(name, 'OK', flush=True)
     print(f'{count} validated modules')

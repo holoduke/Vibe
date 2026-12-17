@@ -268,6 +268,11 @@ bool veg_imp_sample(sampler2D colT, sampler2D auxT, vec3 wpos, vec3 cam, vec3 ba
         vec4 tc = textureLod(colT, auv, max(lod - colBase, 0.0));
         float wa = w[k] * tc.a;
         al  += wa;
+        // Even if all other views were opaque, they cannot recover the
+        // missing coverage of this view. The atlas is UNORM, the weights
+        // sum to one. Allow a small guard for floating-point rounding.
+        if (w[k] - wa > 1.00001 - cut) return false;
+        if (!need_surface && al >= cut) return true;
         if (!need_surface || wa == 0.0) continue;
         // Outside a view transition the sole sample decides the cut.
         // Skip the auxiliary atlas entirely for empty silhouette pixels.

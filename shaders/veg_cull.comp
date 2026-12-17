@@ -50,6 +50,7 @@ layout(push_constant) uniform PC {
                      // .w the camera's height over the land, as the streamed woods count it (veg_stream.cpp)
     uvec2 groups;
     float tree_pixels; // output projection for the last visible pixel of a tree
+    uint flat_first;   // lod2.z bit 6: base of the optional flat card commands
 } pc;
 
 // How many draw commands an archetype has: 9 index ranges of the mesh (veg_lod.h kDrawBuckets: the
@@ -66,8 +67,7 @@ layout(push_constant) uniform PC {
 // (veg_leaf.glsl veg_fade_cut).
 float g_hide = 0.0;
 float pack_fd(float detail, float f) { return floor(clamp(detail, 0.0, 1.0) * 1023.0) + clamp(f, 0.0, 1.0) * 0.99 + 1024.0 * g_hide; }
-void emit(uint a, uint lod, uint id, float f) {
-    uint b = a * kLods + lod;
+void emit_at(uint b, uint lod, uint id, float f) {
     uint slot;
 #ifdef VIBE_VEG_VOTE
     // Divergent emit sites include only currently active lanes. Reserve a
@@ -85,6 +85,15 @@ void emit(uint a, uint lod, uint id, float f) {
     if ((uint(pc.lod2.z) & 1u) != 0u) id |= (g_hide > 0.5 ? 7u : (fract(f) > 0.001 ? 6u : (lod >= kCard ? 5u : min(lod, 6u) / 2u + 1u))) << 28;
     visible[at] = id;
     fade[at] = f;
+}
+void emit(uint a, uint lod, uint id, float f) {
+    emit_at(a * kLods + lod, lod, id, f);
+}
+void emit_card(uint a, uint id, float f, vec3 centre) {
+    // The centre includes far growth and vertical scale just like veg.vert.
+    vec3 v = centre - pc.cam.xyz;
+    bool flat_depth = (uint(pc.lod2.z) & 64u) != 0u && dot(v, v) >= kVegFlatDistance * kVegFlatDistance;
+    emit_at(flat_depth ? pc.flat_first + a : a * kLods + kCard, kCard, id, f);
 }
 
 void main() {
@@ -209,7 +218,7 @@ void main() {
         // (VIBE_VEG_FORCE_LOD: one level for all - 0 .. 3 the built meshes, 4 the card, for the trees that have one)
         if (pc.lod2.y > 0.5) {
             uint fl = uint(pc.lod2.y - 0.5);
-            if (fl >= 4u && has_imp) { emit(a, kCard, i, pack_fd(detail, 0.0)); return; }
+            if (fl >= 4u && has_imp) { emit_card(a, i, pack_fd(detail, 0.0), c); return; }
             fl = min(fl, 3u);
             detail = fl == 0u ? 1.0 : (fl == 1u ? 0.5 : (fl == 2u ? 0.22 : 0.09));
             emit(a, fl * 2u, i, pack_fd(detail, 0.0));
@@ -238,7 +247,7 @@ void main() {
                 overlap = 0.4 * f * (1.0 - f);
             }
             float mesh_fd = pack_fd(detail, f + overlap);
-            emit(a, kCard, i, pack_fd(detail, f - overlap));
+            emit_card(a, i, pack_fd(detail, f - overlap), c);
             // A stored zero means an unblended draw, including after rounding.
             if (fract(mesh_fd) > 0.0) emit(a, lod, i | 0x80000000u, mesh_fd);
             return;

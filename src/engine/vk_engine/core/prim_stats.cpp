@@ -105,7 +105,7 @@ void log_line() {
         }
         g_veg_sum[b] = 0;
     }
-    if (!detail.empty()) log::infof("[veg-prims] triangles/frame (b9 cards)%s", detail.c_str());
+    if (!detail.empty()) log::infof("[veg-prims] triangles/frame (b9 relief cards, b10 flat cards)%s", detail.c_str());
     g_frames = 0;
 }
 

@@ -75,6 +75,34 @@ inline int detail_bucket(float detail) {
 // smallest detail there is (0.03), where two thirds of the submitted triangles were collapsed:
 // 3.3 of the 5.7 million tree triangles. Nothing drawn changes - only what is not drawn is left out.)
 constexpr int   kDrawBuckets = 9;
+// Keep the ten original indirect slots per archetype (also used for BLAS
+// lookup). A second, contiguous card list reuses the same quad indices.
+// Each list can receive the entire population of an archetype. Non-trees
+// have no card geometry and never enter either list.
+constexpr uint32_t kDrawStride = kDrawBuckets + 1;
+template<class Draw>
+uint32_t layout_draws(std::vector<Draw>& commands, const std::vector<uint32_t>& counts, bool split) {
+    const size_t base = counts.size() * kDrawStride;
+    commands.resize(base + (split ? counts.size() : 0));
+    uint32_t next = 0;
+    for (size_t a = 0; a < counts.size(); ++a) {
+        for (size_t i = 0; i < kDrawStride; ++i) {
+            auto& cmd = commands[a * kDrawStride + i];
+            cmd.firstInstance = next;
+            if (i != kDrawBuckets || cmd.indexCount) next += counts[a];
+        }
+        if (split) {
+            auto& flat = commands[base + a];
+            flat = commands[a * kDrawStride + kDrawBuckets];
+            flat.firstInstance = next;
+            if (flat.indexCount) next += counts[a];
+        }
+    }
+    return next;
+}
+
+// Mirror kVegFlatDistance in veg_tree_lod.glsl for the forest audit.
+constexpr float kFlatCardDistance = 301.f;
 constexpr float kDrawDetail[kDrawBuckets] = { 1.0f, 0.7f, 0.5f, 0.33f, 0.22f, 0.14f, 0.09f, 0.055f, 0.03f };
 constexpr float kDetailMin = 0.03f;                      // the least a standing tree shows (tree_detail)
 constexpr int   kLastBuilt = 6;                          // the coarsest built mesh's bucket

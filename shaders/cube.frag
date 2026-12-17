@@ -23,8 +23,8 @@
 // perf review (cube.frag was running on every fragment that the depth
 // pre-pass should have culled). The user opted in to shell-mapping
 // silhouette but we don't have to pay 0.5-1 ms of early-Z loss for it.
-// Mesh bins use hardware depth in both passes. Impostors still export depth.
-#ifdef VIBE_VEG_MESH
+// Mesh bins and distant cards use hardware depth. Only relief cards export depth.
+#if defined(VIBE_VEG_MESH) || defined(VIBE_VEG_FLAT_CARD)
 layout(early_fragment_tests) in;
 #define CUBE_SET_DEPTH(value)
 #else
@@ -44,10 +44,16 @@ layout(location = 1) flat in vec3 vColor;
 layout(location = 2) in vec3 vWorldPos;
 layout(location = 3) flat in vec4 vEmissive;
 layout(location = 4) in vec2 vUv;
+#ifdef VIBE_VEG_CARD
+// Material 5 in veg.vert uses this tuple even with the LOD debug tint.
+// Make the material known here so other mesh finishes can be eliminated.
+const vec4 vTexParams = vec4(-1.0, -1.0, 1.0, 0.0);
+#else
 layout(location = 5) flat in vec4 vTexParams;  // x: albedo idx, y: normal idx,
                                                // z: uv scale,
                                                // w: 0 = world-space triplanar
                                                //    1 = object-space triplanar
+#endif
 layout(location = 6) in vec3 vObjectPos;
 layout(location = 7) in vec3 vObjectNormal;
 layout(location = 8) in vec4 vPrevClip;  // prev_view_proj × prev_model × local_pos
@@ -537,7 +543,7 @@ void main() {
         imp_slope = dx.w == 0.0 && dy.w == 0.0 ? cross(dy.xyz, dx.xyz) : inr;
         imp_col = vec4(ic, 1.0); imp_nrm = vec4(inr, ilf);
         CUBE_SET_DEPTH(veg_card_depth(pc.mvp, imp_surf, gl_FragCoord.z, vVegInfo.w));
-#if !defined(VIBE_PART_BATCH) && !defined(VIBE_VEG_MESH)
+#if !defined(VIBE_PART_BATCH) && !defined(VIBE_VEG_MESH) && !defined(VIBE_VEG_FLAT_CARD)
         // The card is pushed toward the eye for conservative depth. Use
         // motion at the baked depth along this pixel's ray. Projecting
         // the off-axis atlas sample directly would move a stationary view.
@@ -580,7 +586,9 @@ void main() {
     if (vEmissive.a > 0.5) {
         vec3 e = vColor + vEmissive.rgb;
         // (.a 3: a pane whose room is drawn here - interior_window.glsl; .r is how much it is night)
+#if !defined(VIBE_VEG_CARD) && !defined(VIBE_VEG_MESH)
         if (vEmissive.a > 2.5) e = interior_window(vWorldPos, normalize(vNormal), vUv, vEmissive.r);
+#endif
         // Self-lit textured mesh (stained glass): the texture is the light.
         if (DRAW_GRASS.w < -0.5 && vTexParams.x > -0.5 && vTexParams.x < float(kTextureCount) - 0.5) {
             vec2 tuv = vUv * vTexParams.z;
@@ -654,7 +662,7 @@ void main() {
                          (vTexParams.x < 0.0 || DRAW_GRASS.x > 0.5);   // .x = GPU veg draw
     {   // GPU vegetation bark (0) and rocks (4) are not leaves.
         int vm_f = int(vUv.y + 0.5);
-        g_veg_solid = is_foliage_px && DRAW_GRASS.x > 0.5 && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
+        g_veg_solid = !veg_imp && is_foliage_px && DRAW_GRASS.x > 0.5 && (vm_f == 0 || vm_f == 4) && vVegInfo.z < 0.5;
     }
 
     // ---- Terrain debug visualisation (set in pause-menu Graphics) ----

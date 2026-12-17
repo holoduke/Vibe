@@ -296,13 +296,7 @@ void VulkanEngine::finish_veg_replant(VegJobResult&& r) {
     for (const auto& vi : veg_inst_cpu_) per_arch[size_t(vi.rot_arch_phase.y + 0.5f)]++;
     for (size_t a = 0; a < per_arch.size(); ++a) per_arch[a] += wv_quota(a);
     wv_insert_pool();                           // the world's trees keep their pool (veg_stream.cpp)
-    uint32_t vis_base = 0;
-    size_t ci = 0;
-    for (size_t a = 0; a < veg_arch_.size(); ++a)
-        for (int l = 0; l < kVegDrawLods; ++l, ++ci) {
-            veg_cmd_template_[ci].firstInstance = vis_base;
-            vis_base += per_arch[a];
-        }
+    uint32_t vis_base = veglod::layout_draws(veg_cmd_template_, per_arch, veg_split_cards_);
     if (cl_->pipeline) { cl_->vis_base = vis_base; vis_base += veg_cluster_count_; }
     veg_count_ = uint32_t(veg_inst_cpu_.size());
     veg_vis_capacity_ = std::max(vis_base, 1u);

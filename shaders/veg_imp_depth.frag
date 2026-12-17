@@ -3,17 +3,19 @@
 #include "depth_conv.glsl"
 // Depth pre-pass for the far trees' cards (vegetation.cpp draws detail level 4 with it): the
 // same lookup as cube.frag (veg_leaf.glsl veg_imp_sample), to the bit - the colour pass tests
-// depth EQUAL. The card stands in front of the tree; the depth written is the baked
-// surface's, so it is never nearer than the card.
+// depth EQUAL. Within the relief range, the baked surface is behind the
+// card. Distant cards only discard holes and let raster depth pass through.
 layout(location = 2) in vec3 vWorldPos;
 layout(location = 6) in vec3 vObjectPos;        // the tree's foot
 layout(location = 7) in vec3 vObjectNormal;     // its block in the atlas, the baked sphere's radius, its middle's height
 layout(location = 9) in vec3 vShellBase;        // size, y squash, turn
 layout(location = 10) flat in vec4 vVegInfo;
+#ifndef VIBE_VEG_FLAT_CARD
 #ifdef VIBE_REVZ
 layout(depth_less) out float gl_FragDepth;         // (it only ever moves away from the eye; reversed depth: depth_conv.glsl)
 #else
 layout(depth_greater) out float gl_FragDepth;
+#endif
 #endif
 #include "scene_ubo.glsl"
 #include "veg_leaf.glsl"
@@ -33,9 +35,14 @@ void main() {
     vec3 col, nrm, surf; float leaf;
     // At full distance only coverage is needed unless winter can
     // remove leaves. Keep the same view weights and alpha threshold.
-    bool need_surface = vVegInfo.w > 0.0 || (vVegInfo.z >= 1.5 && scene.season.w > 0.0);
+    bool need_surface = vVegInfo.z >= 1.5 && scene.season.w > 0.0;
+#ifndef VIBE_VEG_FLAT_CARD
+    need_surface = need_surface || vVegInfo.w > 0.0;
+#endif
     if (!veg_imp_sample(u_normal[15], u_normal[18], vWorldPos, scene.camera_pos.xyz, vObjectPos, vShellBase, vObjectNormal, px,
                         need_surface, col, nrm, leaf, surf)) discard;
     if (need_surface && veg_imp_bare(surf, leaf, vVegInfo.z, scene.season.w)) discard;
+#ifndef VIBE_VEG_FLAT_CARD
     gl_FragDepth = veg_card_depth(pc.mvp, surf, gl_FragCoord.z, vVegInfo.w);
+#endif
 }

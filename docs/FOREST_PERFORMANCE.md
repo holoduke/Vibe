@@ -1,5 +1,31 @@
 # Forest performance and LOD audit
 
+## 17 December 2026 · Cost of overlapping trees and terrain occlusion
+
+The tree card already lost all depth relief by 300 m. From 301 m the culler can route it to a separate draw using fixed raster depth in both passes. The extra metre keeps the decision away from the transition boundary. The depth pass still checks silhouette, fade and winter leaf loss. Hardware depth equality can reject hidden samples before the material pass. Closer cards keep their depth relief and reprojection. Both paths use the same atlas, view blending and surface normals. The shadow, LOD, thinning and draw distance settings are unchanged.
+
+The extra draw per pass reuses the quad indices. Each tree slot reserves one additional 32-bit visibility ID and one 32-bit fade value. Bushes and rocks reserve no card slots. The original path remains available through `VIBE_VEG_NO_FLAT=1`. Forward lighting, unordered draws, disabled early depth and disabled depth equality also keep the original routing.
+
+### Updated workload estimate
+
+The earlier disc model omitted the longer overlap for low-detail crowns. The tool now passes the actual detail into the transition function and reports both draws. With the same distribution and lens as below, the current tree ranges give the following estimates before occlusion. The last row uses the crossover, bias and scale from `vibe_settings.cfg.default`. Area is measured at output resolution. The last two columns can overlap.
+
+| Scale | Crossover | Bias | Card pixels per planted tree | Cards at fixed depth | Card area at fixed depth | Card area during mesh transition |
+|---|---|---|---|---|---|---|
+| 1.0 | 24 px | 1.5 | 65.26 | 98.7% | 91.4% | 45.1% |
+| 0.5 | 24 px | 1.5 | 76.87 | 98.2% | 86.9% | 53.4% |
+| 0.5 | 36 px | 1.0 | 99.40 | 97.2% | 73.9% | 43.1% |
+
+### Isolated GPU checks
+
+These are synthetic Metal measurements on an Apple M3 Pro with translated shaders. The full Vulkan renderer requires ray queries. Measure full frames on supported hardware before drawing conclusions about game FPS.
+
+- A 512 × 384 test drew 192 quads per layer using a synthetic atlas, first for depth and then for material. With four overlapping layers the median for depth export versus fixed depth was 0.385 → 0.199 ms in summer and 0.396 → 0.208 ms in winter. Each median used 31 samples of 18 repetitions after six warmups. Depth and all four outputs matched at one, four and twelve layers with simulated camera motion.
+- Terrain depth now gathers four adjacent samples on even dimensions and converts only the farthest one. Odd dimensions keep the conservative footprint. Median time to build just the terrain hierarchy fell from 0.184 to 0.172 ms at 1080p internal resolution and from 0.614 to 0.554 ms at 4K. Results at 960 × 540 were too noisy to claim a gain. `tools/perf/check_hiz.swift` checks both the first reduction and the paired mip against reference values.
+- In paired standard and reversed depth tests, 12,582,912 synthetic instance comparisons preserved visibility, detail and packed fades. Another 4,194,304 samples preserved card coverage, depth and winter cuts.
+
+Use the forest sprint below twice with identical settings, once with `VIBE_VEG_NO_FLAT=1` and once with the variable unset. With detailed timings, add `d_veg_relief` to `d_veg_cards` and `w_veg_relief` to `w_veg_cards` for like-for-like totals. With `VIBE_LOG_PRIMS=1`, sum buckets b9 and b10 for all cards. Use separate runs without primitive logging to measure frame times. Check a lateral pan through 240–310 m, winter silhouettes, sun shadows and terrain along a ridge.
+
 ## 17 December 2026 · Tree visibility and terrain shadows
 
 Tree thinning starts at about 585 m, previously 482 m. Half of a uniformly ranked stand reaches 855 m and the last 6% can reach the configured tree distance. At the 3,800 m preset the final fade starts at 3,268 m. Small or occluded trees can disappear earlier. The last-pixel test uses the camera projection at output resolution. The mesh budget still uses its calibrated reference lens. Range changes also invalidate the distant terrain colour bake.

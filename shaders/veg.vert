@@ -214,7 +214,7 @@ void main() {
         vec3  up  = cross(f, rt);
         // Ease the front plane back to the centre while the fragment
         // shader fades its depth relief. Projected width stays constant.
-        relief = 1.0 - smoothstep(240.0, 300.0, dl);
+        relief = 1.0 - smoothstep(240.0, kVegReliefEnd, dl);
         float fwd = relief * min(Rw, dl * 0.5);
         // (seen from the eye the sphere is a little wider than its radius at that plane)
         float wid = Rw * (dl - fwd) / sqrt(max(dl * dl - Rw * Rw, 0.25 * dl * dl));

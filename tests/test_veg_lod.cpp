@@ -138,6 +138,41 @@ TEST_CASE("veglod: nine draw buckets - each holds the detail, the built meshes a
     CHECK(veglod::element_priority(0.4f, 4.0f) < 0.0f);
 }
 
+TEST_CASE("veglod: flat and relief cards share geometry and own separate draw ranges after replanting", "[veglod]") {
+    struct Draw {
+        uint32_t indexCount = 0, firstIndex = 0, firstInstance = 0;
+    };
+    constexpr uint32_t stride = veglod::kDrawStride;
+    constexpr uint32_t base = 4 * stride;
+    std::vector<Draw> draws(base);
+    for (uint32_t a : {0u, 2u, 3u})
+        draws[a * stride + veglod::kDrawBuckets] = {6, 100 + a, 0};
+    const auto check = [&](bool split, const std::vector<uint32_t>& counts) {
+        const uint32_t slots = veglod::layout_draws(draws, counts, split);
+        REQUIRE(draws.size() == base + (split ? counts.size() : 0));
+        uint32_t cursor = 0;
+        for (size_t a = 0; a < counts.size(); ++a) {
+            for (uint32_t l = 0; l < stride; ++l) {
+                const auto& draw = draws[a * stride + l];
+                REQUIRE(draw.firstInstance == cursor);
+                if (l < veglod::kDrawBuckets || a != 1) cursor += counts[a];
+            }
+            if (split) {
+                const auto& flat = draws[base + a];
+                REQUIRE(flat.firstInstance == cursor);
+                REQUIRE(flat.indexCount == (a == 1 ? 0u : 6u));
+                REQUIRE(flat.firstIndex == (a == 1 ? 0u : 100u + a));
+                if (a != 1) cursor += counts[a];
+            }
+        }
+        REQUIRE(slots == cursor);
+    };
+    check(false, {8, 7, 0, 3});
+    check(true, {8, 7, 0, 3});
+    check(true, {0, 6, 5, 1});
+    check(false, {0, 6, 5, 1});
+}
+
 TEST_CASE("veglod: a level with a memory does not flip at a border", "[veglod]") {
     // Hovering 5 % either side of the 0.5 border: without a memory the level flips every step,
     // with it it stays where it was.

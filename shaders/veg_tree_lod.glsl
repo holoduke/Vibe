@@ -1,4 +1,7 @@
-// Shared by the camera cull and the sun projection. See engine/veg_lod.h.
+// Shared by the camera cull, vertex shader and sun projection. See engine/veg_lod.h.
+// Leave one metre beyond the end of relief for centre evaluation differences.
+const float kVegReliefEnd = 300.0;
+const float kVegFlatDistance = kVegReliefEnd + 1.0;
 float veg_reach_presence(float encoded, float d) {
     float rf = encoded - floor(encoded + 0.5);
     if (rf < 0.01) return 1.0;

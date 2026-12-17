@@ -45,6 +45,8 @@ func check(_ width: Int, _ height: Int) -> Int {
         let bias = mode == 0 ? 0 : 1
         let w = max(1, (width + bias) / 2), h = max(1, (height + bias) / 2)
         let output = texture(w, h)
+        let pair = w % 2 == 0 && h % 2 == 0
+        let next = texture(max(w / 2, 1), max(h / 2, 1))
         let commands = queue.makeCommandBuffer()!
         let encoder = commands.makeComputeCommandEncoder()!
         encoder.setComputePipelineState(pipeline)
@@ -52,8 +54,9 @@ func check(_ width: Int, _ height: Int) -> Int {
         encoder.setTexture(output, index: 0)
         encoder.setTexture(input, index: 1)
         encoder.setTexture(input, index: 2)
+        encoder.setTexture(next, index: 3)
         encoder.setSamplerState(sampler, index: 0)
-        var info = SIMD4<Int32>(Int32(mode), Int32(width), Int32(height), 0)
+        var info = SIMD4<Int32>(Int32(mode), Int32(width), Int32(height), pair ? 1 : 0)
         encoder.setBytes(&info, length: 16, index: 0)
         encoder.dispatchThreadgroups(MTLSize(width: (w + 7) / 8, height: (h + 7) / 8, depth: 1),
                                      threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
@@ -83,10 +86,26 @@ func check(_ width: Int, _ height: Int) -> Int {
             }
         }
         checked += w * h
+        if pair {
+            var reduced = [Float](repeating: 0, count: next.width * next.height)
+            reduced.withUnsafeMutableBytes {
+                next.getBytes($0.baseAddress!, bytesPerRow: next.width * 4,
+                              from: MTLRegionMake2D(0, 0, next.width, next.height), mipmapLevel: 0)
+            }
+            for y in 0..<next.height {
+                for x in 0..<next.width {
+                    let i = y * 2 * w + x * 2
+                    let expected = max(result[i], result[i+1], result[i+w], result[i+w+1])
+                    precondition(reduced[y * next.width + x] == expected, "Fused mip mismatch")
+                }
+            }
+            checked += reduced.count
+        }
     }
     return checked
 }
 
-let sizes = [(1, 1), (1, 17), (39, 1), (5, 3), (16, 16), (101, 64), (84, 51), (1921, 1081), (1279, 719)]
+let sizes = [(1, 1), (1, 17), (39, 1), (5, 3), (16, 16), (12, 20), (101, 64), (84, 51),
+             (1921, 1081), (1279, 719), (1920, 1080), (2560, 1440), (3840, 2160)]
 let total = sizes.reduce(0) { $0 + check($1.0, $1.1) }
 print("\(device.name) checked \(total) values with \(CommandLine.arguments[2]) depth")

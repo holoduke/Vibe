@@ -3456,6 +3456,10 @@ private:
                veg_gbuf_pipeline_ = VK_NULL_HANDLE, veg_depth_pipeline_ = VK_NULL_HANDLE, veg_imp_depth_pipeline_ = VK_NULL_HANDLE;
     VkPipeline veg_card_gbuf_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule veg_card_gbuf_module_ = VK_NULL_HANDLE;
+    VkPipeline veg_flat_depth_pipeline_ = VK_NULL_HANDLE, veg_flat_gbuf_pipeline_ = VK_NULL_HANDLE;
+    VkShaderModule veg_flat_depth_module_ = VK_NULL_HANDLE, veg_flat_gbuf_module_ = VK_NULL_HANDLE;
+    bool veg_split_cards_ = false;
+    bool veg_flat_cards_ready() const;
     VkPipeline veg_mesh_depth_pipeline_ = VK_NULL_HANDLE, veg_mesh_gbuf_pipeline_ = VK_NULL_HANDLE;
     VkShaderModule veg_mesh_depth_module_ = VK_NULL_HANDLE, veg_mesh_gbuf_module_ = VK_NULL_HANDLE;
     VkShaderModule veg_vert_module_ = VK_NULL_HANDLE, veg_cull_module_ = VK_NULL_HANDLE;

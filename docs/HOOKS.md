@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1335 hooks.
+1336 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -1321,6 +1321,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_VEG_NO_EARLY` | `engine/vk_engine/nature/vegetation.cpp` |  |  |
 | `VIBE_VEG_NO_EQ` | `engine/vk_engine/nature/vegetation.cpp` |  | Levels of detail and shader builds |
 | `VIBE_VEG_NO_FADE` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
+| `VIBE_VEG_NO_FLAT` | `engine/vk_engine/nature/vegetation.cpp` | Keep all baked trees on the depth-exporting path for comparison. |  |
 | `VIBE_VEG_NO_GROUPS` | `engine/vk_engine/nature/vegetation.cpp` | Use direct, per-instance vegetation culling. |  |
 | `VIBE_VEG_NO_HOME_REACH` | `engine/veg_lod.h` |  | Levels of detail and shader builds |
 | `VIBE_VEG_NO_ORDER` | `engine/vk_engine/nature/vegetation.cpp` |  |  |
