@@ -210,7 +210,11 @@ void lab_light(ivec3 id) {
     float tau=0., s=63.;
     vec3 uv=v;
     for(int i=0;i<15;++i){
-        tau+=s*lab_mass(uv+dir*(.49*s))*extinction;
+        // We start inside the volume and march in one direction. Once
+        // outside, all remaining samples of this ray are zero.
+        vec3 tap=uv+dir*(.49*s);
+        if(any(greaterThan(abs(tap-.5),vec3(.5)))) break;
+        tau+=s*lab_mass(tap)*extinction;
         if(tau>85.) break;
         uv+=dir*s;
         s*=1.304;
@@ -234,8 +238,18 @@ float lab_weight(vec3 uv) {
 }
 vec3 lab_scatter(vec3 p,float mu,float weight,float nearDepth,float farDepth,vec3 sunLight,vec3 sky) {
     vec3 uv=lab_uv(p);
-    vec4 aperture=lab_fetch(uv);
-    vec4 cache=lab_fetch(uv+205.*pc.sun.xyz/lab_extent());
+    // Beyond the local lighting volume the analytical solution has full
+    // weight. Avoid six clamped 3D lookups per occupied ray step there.
+    vec4 aperture=vec4(0.);
+    vec4 cache=vec4(1.);
+    float indirect=0.;
+    if (weight>0.) {
+        aperture=lab_fetch(uv);
+        cache=lab_fetch(uv+205.*pc.sun.xyz/lab_extent());
+        vec3 dx=vec3(.012,0,0), dz=vec3(0,.042,.024);
+        indirect=weight*(.155*(lab_fetch(uv+dx).b+lab_fetch(uv-dx).b)
+                       +.26*(lab_fetch(uv+dz).b+lab_fetch(uv-dz).b));
+    }
     float tau=mix(farDepth,nearDepth+(1./max(.022,cache.r)-1.)/.24,weight);
     float h=sat(uv.y);
     float openSky=mix(exp(-.35*farDepth),aperture.g,weight);
@@ -243,9 +257,6 @@ vec3 lab_scatter(vec3 p,float mu,float weight,float nearDepth,float farDepth,vec
     float beam=phase*exp(-tau);
     float multiple=(.406+.103*mu)*exp(-.32*tau)+(.221+.02*mu)*exp(-.094*tau)+.068*exp(-.034*tau);
     // Gather neighbouring illuminated mass at two radii without a mip chain.
-    vec3 dx=vec3(.012,0,0), dz=vec3(0,.042,.024);
-    float indirect=weight*(.155*(lab_fetch(uv+dx).b+lab_fetch(uv-dx).b)
-                          +.26*(lab_fetch(uv+dz).b+lab_fetch(uv-dz).b));
     vec3 bounce=sky*.35;
     vec3 fill=sky*(.038+.095*h+(.16+.34*h)*openSky)+bounce*(.245+.19*(1.-h));
     float baseLight=kind==4?1.06:kind==6?.73:.24;

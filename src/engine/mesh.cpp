@@ -8,7 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
-#include <unordered_set>
+#include "engine/pending_handles.h"
 #include <vector>
 
 namespace vibe {
@@ -68,7 +68,7 @@ struct AsyncOp {
 };
 std::mutex g_async_mu;
 std::vector<AsyncOp> g_async;
-std::unordered_set<uint64_t> g_async_as;    // (handles - BLAS, buffers - whose work has not finished)
+PendingHandles g_async_as;    // (handles - BLAS, buffers - whose work has not finished)
 std::atomic<size_t> g_async_as_n{0};         // (its size: the TLAS asks per part, so no lock while nothing is pending)
 std::atomic<uint64_t> g_async_as_done{0};    // (BLAS builds finished so far: the TLAS's change signature takes it - rt.cpp)
 // Buffers destroy_mesh was asked to free while an upload still writes them (a mesh made and dropped at once - a
@@ -236,7 +236,7 @@ void gpu_async_reap(VkDevice device, bool wait_all) {
 uint64_t gpu_async_as_done() { return g_async_as_done.load(); }
 
 bool gpu_async_as_pending(uint64_t as_handle) {
-    if (!as_handle || g_async_as_n.load(std::memory_order_relaxed) == 0) return false;
+    if (!as_handle || !g_async_as.maybe_pending(as_handle)) return false;
     std::lock_guard<std::mutex> lk(g_async_mu);
     return g_async_as.count(as_handle) != 0;
 }

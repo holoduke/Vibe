@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "engine/veg_groups.h"
+#include "engine/pending_handles.h"
 #include <array>
 #include <algorithm>
 #include "engine/render_budget.h"
@@ -11,6 +12,26 @@
 #include <vector>
 
 using namespace vibe;
+TEST_CASE("Pending uploads survive duplicate fences and bucket collisions", "[renderer]") {
+    PendingHandles handles;
+    handles.insert(7);
+    handles.insert(7);
+    uint64_t other = 8;
+    while (other < 30000 && !handles.maybe_pending(other)) ++other;
+    REQUIRE(other < 30000);
+    REQUIRE_FALSE(handles.count(other));
+    handles.insert(other);
+    handles.erase(7);
+    REQUIRE(handles.count(7));
+    handles.erase(7);
+    REQUIRE_FALSE(handles.count(7));
+    REQUIRE(handles.maybe_pending(other));
+    REQUIRE(handles.count(other));
+    handles.erase(other);
+    REQUIRE_FALSE(handles.maybe_pending(7));
+    REQUIRE(handles.size() == 0);
+}
+
 TEST_CASE("First-person overlay stays on the HUD centre at any aspect and pitch", "[renderer]") {
     for (const glm::vec2 size : {glm::vec2(1280,720),glm::vec2(1600,900),glm::vec2(3440,1440),glm::vec2(1919,1079)}) {
         const auto proj=glm::perspective(glm::radians(59.f),size.x/size.y,.01f,50.f);
