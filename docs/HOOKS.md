@@ -6,7 +6,7 @@ reads (tests, measurements, opt-outs): `VIBE_X=1 build/vibe.exe`, or `VAR=val` a
 file. The system pages in `docs/systems/` tell the story behind most of them (search the name there).
 `tests/test_hooks.cpp` fails while this table and the code name different hooks.
 
-1327 hooks.
+1328 hooks.
 
 | Hook | Read in (`src/`) | What the code says | Documented in `docs/systems/` under |
 |---|---|---|---|
@@ -985,6 +985,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_STREAM_ALL` | `engine/vk_engine/render/cluster_draw.cpp` | keep everything loaded | Cluster LOD (Nanite-style) - rocks |
 | `VIBE_SWAY_WIND` | `engine/vk_engine/people/sway_people.cpp` | VIBE_SWAY_WIND=<x>: how much of the game's wind cloth and hair take (0.5) | Sway: loose cloth and long hair on spring bones (2026-12-09, agent "sway") |
 | `VIBE_SW_STEPS` | `engine/vk_engine/water/water_solver.cpp` |  | The local shallow-water solver, its foam particles, spray (2026-11-26, evening) |
+| `VIBE_SYNC_STRICT` | `engine/vk_engine/render/frame_upload.cpp` |  |  |
 | `VIBE_TALK_LAYER_WRAP` | `engine/vk_engine/npc_world.cpp` | VIBE_TALK_LAYER_WRAP=1: the bar group talker's calm arm layer wraps from its end to its start (as before 2026-12-10, to compare) | Leftovers: the bartender's brows and smile, long sleeves, out of a high cab, a talker's elbow, the keeper's wrists (2026-12-10, agent "left") |
 | `VIBE_TALK_NO_UNBLOCK` | `engine/vk_engine/people/talk.cpp` | VIBE_TALK_NO_UNBLOCK=1: the talk's shots as placed, never moved for a clear view of the face (before / after pictures) | Talking to people (2026-12-07) |
 | `VIBE_TALK_SIGHT_SWEEP` | `engine/vk_engine/people/talk.cpp` | VIBE_TALK_SIGHT_SWEEP=1: at a talk's start, the plain shots' view of her face from player stands along the counter, and what blocks it | Talking to people (2026-12-07) |
