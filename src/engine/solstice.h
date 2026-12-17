@@ -1,6 +1,7 @@
 #pragma once
 #include "npc/npc.h"
 #include "npc/nav_query.h"
+#include "engine/hotel_cast.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -34,6 +35,7 @@ inline glm::vec3 sip_center(glm::vec3 rest, glm::vec3 mouth, Phase q) {
 }
 // The stage and furniture are authored in tools/tower/restaurant.py.
 struct Room {
+    hotel_cast::Cast cast;
     bool nearby = false, evening = false;
     glm::vec3 origin{};
     double beat = 0;

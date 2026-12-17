@@ -25,12 +25,14 @@ bool playing();
 inline bool launch_failed = false;
 inline constexpr int shotsPerLeg = 5;
 inline constexpr float shotSeconds = 4.f;
-struct DriveLeg { int car; const char* route; };
+struct DriveLeg { int car; const char* route; float entrySpeed; bool slide=false; };
 inline constexpr DriveLeg drives[] = {
-    {0,"line:1:20100:20900:13"}, {3,"line:0:11000:12000:23"},
-    {18,"track:2:16"}, {10,"hill"}, {2,"line:3:70000:70420:17/2:40014:40600:17"},
-    {8,"line:1:21250:21800:11"}, {1,"line:0:11400:11950:19"},
-    {9,"line:2:40014:40900:19"}, {16,"track:2:18"}, {12,"line:1:20700:21500:14"}
+    {0,"line:1:20100:20900:22",16}, {3,"line:0:11000:12000:31",22},
+    {18,"track:2:24",16,true}, {10,"hill",8},
+    {2,"line:3:70000:70420:23/2:40014:40600:25",17},
+    {8,"line:1:21250:21800:21",15}, {1,"line:0:11040:12000:44",32},
+    {9,"line:2:40120:40900:26",17}, {16,"track:2:29",20,true},
+    {12,"line:1:20700:21500:24",17}
 };
 struct Angle { float yaw, pitch, radius, pivot; };
 struct Move { Angle from, to; };
@@ -68,6 +70,17 @@ inline Reel find(std::string_view key) {
 }
 
 inline float elapsed = 0;
+inline bool cut = false;
+constexpr int cameraIndex(Reel film, float t) {
+    switch (film) {
+    case Drive: return int(t / shotSeconds);
+    case Rooms: return int(t / 5.f);
+    case Island: return int(t / 7.f);
+    case Launch: return t >= 7.f;
+    case Flight: return int(t / 6.f);
+    default: return 0;
+    }
+}
 inline int shot() { return std::clamp(int(elapsed / shotSeconds),0,driveShots-1); }
 inline int leg() { return shot()/shotsPerLeg; }
 inline Angle angle() {

@@ -6,6 +6,8 @@
 #include "engine/lift_synth.h"
 #include "engine/tower.h"
 #include "engine/solstice.h"
+#include "npc/armed.h"
+#include "game/body_hit.h"
 #include "nav/nav_file.h"
 #include "nav/nav_world.h"
 
@@ -20,6 +22,54 @@
 #include <vector>
 
 using namespace vibe;
+
+TEST_CASE("Hotel guards and diners stay distinct combat targets through an evacuation", "[tower][armed]") {
+    solstice::Room room;
+    room.nearby=true;
+    std::vector<npc::View> views;
+    hotel_cast::pad(views,hotel_cast::lounge);
+    auto& guard=views[hotel_cast::first];
+    guard.hidden=false; guard.look=2; guard.style=npc::kStyleGuard; guard.pose=npc::Pose::Stand;
+    CHECK(npc::armed::armed_now(guard));
+    CHECK(hotel_cast::guard(guard.id));
+    CHECK_FALSE(hotel_cast::target(hotel_cast::first-1));
+    CHECK_FALSE(hotel_cast::target(hotel_cast::limit));
+    CHECK(hotel_cast::limit<hotel_cast::driverBase);
+    room.guests(views);
+    constexpr int id=hotel_cast::lounge;
+    const auto seated=views.at(id);
+    REQUIRE(seated.pose==npc::Pose::Sit);
+    CHECK(hotel_cast::target(seated.id));
+    room.frighten(seated.pos);
+    room.alarm=3.f;
+    auto& exit=room.exits.front();
+    exit.feet=seated.pos;
+    exit.path={exit.feet+glm::vec3(3,0,0)};
+    views.resize(id);
+    room.guests(views,nullptr,.05f);
+    REQUIRE(views[id].pose==npc::Pose::Run);
+    CHECK(views[id].id==seated.id);
+    CHECK(views[id].pos.x>seated.pos.x);
+    bodyhit::Shape moving;
+    moving.fallback(views[id].pos,views[id].yaw,false,0);
+    auto chest=views[id].pos+glm::vec3(0,1.3f,0);
+    CHECK(moving.trace(chest-glm::vec3(0,0,2),chest+glm::vec3(0,0,2)).fraction<=1.f);
+    bodyhit::Shape crossing;
+    crossing.parts[int(bodyhit::Zone::Chest)]={{.18f,1.f,0},{.18f,1.5f,0},.155f};
+    const glm::vec3 from(0,1.3f,-2),to(0,1.3f,2);
+    CHECK(crossing.trace(from,to).fraction>1.f);
+    CHECK(crossing.traceMoving(from,to,{.20f,0,0}).zone==bodyhit::Zone::Chest);
+    CHECK(crossing.traceMoving(from,to,{-.20f,0,0}).fraction>1.f);
+    CHECK(crossing.traceMoving(from,to,{20,0,0}).fraction>1.f);
+    room.cast.at(id).fall();
+    room.evening=true;
+    views.resize(id);
+    room.guests(views,nullptr,.05f);
+    room.cast.update(views,.05f,true);
+    CHECK(views[id].hidden);
+    CHECK_FALSE(views[id+1].hidden);
+    CHECK(views.size()==size_t(hotel_cast::lobby));
+}
 
 TEST_CASE("Solstice plays through midnight, with the tumbler stationary at both contacts", "[tower]") {
     CHECK_FALSE(solstice::live(18.999f));

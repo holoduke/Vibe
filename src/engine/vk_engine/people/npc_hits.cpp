@@ -17,6 +17,7 @@
 #include "game/body_hit.h"
 #include "npc/npc.h"
 #include "npc/armed.h"
+#include "engine/solstice.h"
 #include "npc/crowd.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -50,27 +51,33 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool 
         bodyhit::Shape shape;
         const bool real = av && avatar_shape(*av,shape);
         if (!real) shape.fallback(origin,npc_views_[agent].yaw,seated,low);
-        const auto contact = shape.trace(a,b);
+        const auto pose=npc_views_[agent].pose;
+        const bool moving=real && !seated && (pose==npc::Pose::Run || pose==npc::Pose::Walk);
+        const auto contact = moving ? shape.traceMoving(a,b,glm::vec3(av->model[3]-av->prev_model[3])) :
+                                      shape.trace(a,b);
         if (contact.fraction >= bt) return;
         bt = contact.fraction;
         best = agent;
         site = {contact.zone,heavy};
         posed = real;
     };
-    for (size_t i = 0; i < npc_views_.size() && i < npc::kMaxViews; ++i) {
+    for (size_t i = 0; i < npc_views_.size() && i < hotel_cast::limit; ++i) {
         const auto& v = npc_views_[i];
-        if (v.kind != npc::Kind::Person || v.hidden || !nearby(v.pos) || npc_gone_[i] > 0.f) continue;
+        if (v.kind != npc::Kind::Person || v.hidden || !hotel_cast::target(int(i)) || !nearby(v.pos)) continue;
+        const bool hotel=hotel_cast::member(int(i));
+        if (hotel ? solstice::room.cast.at(int(i)).down : npc_gone_[i]>0.f) continue;
         const MpAvatar* drawn = nullptr;
         for (const auto& av : npc_bodies_)
             if (av.present && av.id == uint32_t(v.id)+1u) { drawn=&av; break; }
-        const auto& injury = npc_injury_[i];
+        const auto& injury = hotel ? solstice::room.cast.at(int(i)).injury : npc_injury_[i];
         test(int(i),drawn,v.pos,v.pose == npc::Pose::Sit,injury.person(v.id,v.look) ? injury.prone() : 0.f);
     }
     for (const MpAvatar& av : npc_bodies_) {
         if (!av.present || !av.id || !nearby(av.eye)) continue;
-        const int agent = av.id >= 1000u ? int(av.id - 1000u) : int(av.id) - 1;
+        const int agent = av.id >= hotel_cast::driverBase ? int(av.id - hotel_cast::driverBase) : int(av.id) - 1;
         if (agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) continue;
-        if (av.id < 1000u && !npc_views_[size_t(agent)].hidden) continue;
+        if (av.id < hotel_cast::driverBase && (!npc_views_[size_t(agent)].hidden ||
+            npc_views_[size_t(agent)].car >= npc_views_.size())) continue;
         test(agent,&av,av.eye-glm::vec3(0,.76f,0),true,0.f);
     }
     if (best < 0) return false;
@@ -99,15 +106,18 @@ bool VulkanEngine::npc_bolt_hits(glm::vec3 a, glm::vec3 b, glm::vec3& hit, bool 
 // world: the authority's kill(), which the copies follow. Until a copy has followed, the person
 // is kept from being drawn again beside their own body (npc_gone_).
 void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual, bodyhit::Site site) {
-    if (!npc_ || agent < 0 || size_t(agent) >= npc_views_.size() || agent >= npc::kMaxViews) return;
+    if (!npc_ || !hotel_cast::target(agent) || size_t(agent) >= npc_views_.size()) return;
     const npc::View& v = npc_views_[size_t(agent)];
+    const bool hotel=hotel_cast::member(agent);
+    if (hotel && (v.hidden || v.kind!=npc::Kind::Person || solstice::room.cast.at(agent).down)) return;
     // Who: somebody on foot or on a seat; somebody in a car (hidden, with a car); or - `agent`
     // is a car - the driver of a car that drives with nobody of the NPC world at its wheel.
     const bool phantom = v.kind == npc::Kind::Car;
     const npc::View* car = phantom ? &v : (v.hidden && size_t(v.car) < npc_views_.size()) ? &npc_views_[v.car] : nullptr;
     if (phantom ? (v.hidden || v.pose != npc::Pose::Drive || npc_nodriver_[agent] > 0.0f) : (v.hidden && !car)) return;       // (gone already: two players shot the same one)
-    const uint32_t id = phantom ? 1000u + uint32_t(v.id) : uint32_t(v.id) + 1u;
-    auto& injury = npc_injury_[agent];
+    const uint32_t id = phantom ? hotel_cast::driverBase + uint32_t(v.id) : uint32_t(v.id) + 1u;
+    auto& injury = hotel ? solstice::room.cast.at(agent).injury : npc_injury_[agent];
+    if (hotel) solstice::room.frighten(hit);
     const bool uniformed = npc::armed::armed_now(v) || npc::is_police(phantom ? npc::driver_look(v.look, v.style) : v.look);
     // Scripted deaths and destroyed vehicles bypass accumulated injury.
     const glm::vec3 offset = hit-v.pos;
@@ -160,7 +170,8 @@ void VulkanEngine::npc_hit(int agent, glm::vec3 hit, glm::vec3 dir, bool gradual
         }
     if (!body) {
         injury = {};
-        if (npc_->replica()) (phantom ? npc_nodriver_ : npc_gone_)[agent] = 3.0f; else npc_->kill(agent);
+        if (hotel) solstice::room.cast.at(agent).fall();
+        else if (npc_->replica()) (phantom ? npc_nodriver_ : npc_gone_)[agent] = 3.0f; else npc_->kill(agent);
     }
     log::infof("[npc] %s %d shot at (%.1f, %.1f, %.1f)%s%s", phantom ? "the driver of car" : "person", agent, hit.x, hit.y, hit.z, car && !phantom ? " in a car" : "", body ? "" : " (no body drawn: gone at once)");
 }
@@ -182,8 +193,8 @@ void VulkanEngine::npc_test_input(InputFrame& in) {
     std::vector<Target> ts;
     for (const MpAvatar& a : npc_bodies_) {
         if (!a.present || !a.id) continue;
-        const bool phantom = a.id >= 1000u;
-        const int agent = phantom ? int(a.id - 1000u) : int(a.id) - 1;
+        const bool phantom = a.id >= hotel_cast::driverBase;
+        const int agent = phantom ? int(a.id - hotel_cast::driverBase) : int(a.id) - 1;
         if (agent < 0 || size_t(agent) >= npc_views_.size()) continue;
         const npc::View& v = npc_views_[size_t(agent)];
         const bool in_car = phantom || v.hidden;

@@ -95,6 +95,22 @@ void main() {
         vec3  corec = (vTint.g < 0.1) ? vec3(1.0, 0.35, 0.25) : vec3(1.0, 0.95, 1.0);
         vec3  c = vTint * (halo * 1.4) + corec * core * 3.2;
         outColor = vec4(c * vUv.x * inten, 0.0);
+    } else if (kind == 17) {
+        // Coordinates travel with the engine, including when its position is rescaled in orbit.
+        float u = vUv.x, x = vUv.y, vacuum = vTint.y;
+        float flow = u * 13.0 - time * 5.2;
+        float eddy = vnoise(vec3(x * 3.2,flow,time * 1.8)) - .5;
+        float detail = vnoise(vec3(x * 8.0 + eddy,flow*2.35,time * 3.1)) - .5;
+        float mixAir = smoothstep(.02,.62,u);
+        float r = abs(x + (.035 + .38 * mixAir) * (eddy + .45 * detail));
+        float edge = 1.0 - smoothstep(.66,1.0,abs(x));
+        float hot = exp(-5.3*r*r) * (1.0 - smoothstep(.08,.70,u));
+        float cells = cos(49.0*u - 13.0*u*u + eddy*1.6);
+        float core = exp(-13.0*r*r) * (1.0 - smoothstep(.0,.42,u)) * (1.0 + .22*cells);
+        float shear = exp(-3.3*r*r) * (1.0 - smoothstep(.16,1.0,u + .21*eddy + .09*detail));
+        vec3 gas = mix(vec3(1,.26,.045),vec3(.39,.50,1),vacuum) * shear * (.68 + .57*eddy + .31*detail);
+        gas += vec3(1.0,.62,.27)*hot*(1.15+.28*eddy) + vec3(.83,.91,1.0)*core*2.0;
+        outColor = vec4(gas * edge * inten * vTint.x * (1.0-.55*vacuum),0.0);
     } else if (kind == 9) {
         // A jet's afterburner (airfield.cpp airfield_jet_fx): a soft-edged translucent body with a
         // thin bright core, additive; capped so the glare pass takes only a little of it (the plain

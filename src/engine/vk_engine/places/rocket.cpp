@@ -1308,30 +1308,41 @@ void VulkanEngine::rocket_build_fx(glm::vec3 eye, float px_ang, std::vector<Rock
     if (seen && R.thr_vis > 0.01f) {
         const float k = R.thr_vis;
         const float vac = glm::smoothstep(8000.0f, 60000.0f, R.alt);            // the plume opens out as the air thins
-        const float flick = 0.9f + 0.1f * std::sin(now * 61.0f) * std::sin(now * 37.0f + 1.3f);
+        const float flick = 1.f + .023f * std::sin(now*12.f) + .014f * std::sin(now*20.f);
         float s0;
-        const glm::vec3 e0 = see(R.pos - glm::dvec3(R.axis) * 1.0, s0);
+        const glm::vec3 e0 = see(R.pos - glm::dvec3(R.axis), s0);
         const glm::vec3 back = -R.axis;
-        const float len = (70.0f + 150.0f * vac) * k * flick * s0;
-        const float w0 = (4.2f + 16.0f * vac) * s0;
-        auto beam = [&](float l0, float l1, float w, float inten, glm::vec3 tint) {
-            RocketFxStrip st; st.kind = 1; st.tint = tint;
-            const int n = 6;
-            for (int i = 0; i <= n; ++i) {
-                const float f = float(i) / float(n), l = l0 + (l1 - l0) * f;
-                const glm::vec3 p = e0 + back * l;
-                st.p.push_back(p);
-                st.w.push_back(min_w(p, w * (1.0f + (0.9f + 2.0f * vac) * f) * (1.0f - 0.55f * f * f), 1.5f));
-                st.a.push_back(inten * (1.0f - f) * (1.0f - f) * (i == 0 ? 0.6f : 1.0f));
+        const float len = (65.f + 150.f * vac) * k * flick * s0;
+        // The narrow engine jets merge into a single expanding mixing layer.
+        // Kind 17 carries distance along the plume in the strip's first texture coordinate.
+        RocketFxStrip plume; plume.kind = 17; plume.tint = glm::vec3(k,vac,0);
+        constexpr int segments=20;
+        plume.p.reserve(segments+1); plume.w.reserve(segments+1); plume.a.reserve(segments+1);
+        for (int i=0; i<=segments; ++i) {
+            const float u = float(i)/segments;
+            const glm::vec3 p = e0 + back * (len*u);
+            const float spread = 4.3f + (7.5f + 35.f*vac)*u + 1.4f*glm::smoothstep(.0f,.19f,u);
+            plume.p.push_back(p);
+            plume.w.push_back(min_w(p,spread*s0,1.3f));
+            plume.a.push_back(u);
+        }
+        strips.push_back(std::move(plume));
+        if (glm::distance(eye,e0)<550.f && k>.04f) {
+            const glm::vec3 ref = std::abs(back.y)>.9f ? glm::vec3(1,0,0) : glm::vec3(0,1,0);
+            const glm::vec3 x=glm::normalize(glm::cross(back,ref)), z=glm::cross(back,x);
+            for (int i=0;i<8;i++) {
+                const float a = float(i)*.78539816f;
+                const glm::vec3 offset = (x*std::cos(a)+z*std::sin(a))*(2.85f*s0);
+                const float jet = std::min(len, (10.f+std::sin(17.f*now+3.f*a))*s0);
+                RocketFxStrip nozzle; nozzle.kind=1; nozzle.tint=glm::vec3(.46f,.66f,1.f);
+                nozzle.p = {e0+offset,e0+.94f*offset+back*(jet*.29f),e0+.8f*offset+back*jet};
+                nozzle.w = {.53f*s0,.82f*s0,1.12f*s0};
+                nozzle.a = {.24f*k,.15f*k,0.f};
+                strips.push_back(std::move(nozzle));
             }
-            strips.push_back(std::move(st));
-        };
-        beam(0.0f, len, w0 * 1.25f, 1.5f * k * (1.0f - 0.8f * vac), glm::vec3(1.0f, 0.42f, 0.12f));      // the orange body
-        beam(0.0f, len * 0.55f, w0 * 0.75f, 2.6f * k * (1.0f - 0.7f * vac), glm::vec3(1.0f, 0.74f, 0.42f));   // the bright core
-        beam(0.0f, len * 0.22f, w0 * 0.5f, 3.2f * k, glm::vec3(0.75f, 0.80f, 1.0f));                      // shock-hot at the nozzles
-        // glare
-        flashes.push_back({ e0 + back * (2.0f * s0), min_w(e0, (11.0f + 4.0f * vac) * s0 * (0.5f + 0.5f * k), 6.0f) * flick,
-                            glm::vec3(1.0f, 0.62f, 0.30f) * (1.5f * k * (1.0f - 0.7f * vac)) });
+        }
+        flashes.push_back({e0 + back*(2.f*s0),min_w(e0,7.f*s0,3.f),
+                           glm::vec3(1.f,.57f,.24f)*(.52f*k*flick)});
     }
     // ---- entry: a streak of glowing air ----
     if (seen && R.stage == 2 && R.sim.phase == RocketSim::Entry && R.sim.heat > 0.02) {

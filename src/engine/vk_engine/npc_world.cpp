@@ -1720,15 +1720,23 @@ void VulkanEngine::npc_tick(float dt) {
     { CPU_SCOPE("+npc-works"); works_tick(dt, kFast); }
     works_views(npc_views_);
     minigame_views(npc_views_);            // (the race's drivers and pit crew: places/race_game.cpp)
+    story_people_views(npc_views_);
     // The hotel door team stays at the two posts and luggage carts.
     // Append after service vehicles so their network IDs never change.
     const auto hotel = places::home().origin("tower", glm::vec3(1768,66,4096));
-    if (glm::distance(player_.position, hotel) < 110.f || story_active()) {
+    const bool hotelVisible = glm::distance(player_.position,hotel)<110.f || story_active() || solstice::room.nearby;
+    if (hotelVisible) {
+        hotel_cast::pad(npc_views_,hotel_cast::first);
         auto staff = [&](float x, float z, float yaw, uint8_t look, bool porter) {
             npc::View v{};
             v.id = uint16_t(npc_views_.size());
             v.kind = npc::Kind::Person;
             v.pose = porter ? npc::Pose::Work : npc::Pose::Stand;
+            if (!porter) {
+                v.style=npc::kStyleGuard;
+                glm::vec3 aim;
+                if (wanted_npc_aim(int(v.id),aim)) yaw=std::atan2(aim.x-hotel.x-x,hotel.z+z-aim.z);
+            }
             v.car = npc::kNoCar;
             v.pos = v.aim = hotel + glm::vec3(x,.22f,z);
             v.look = look;
@@ -1740,11 +1748,11 @@ void VulkanEngine::npc_tick(float dt) {
         staff(-24.6f, -4.1f, 0.f, 72, true);
         staff(-24.6f,  4.1f, 3.14159f, 73, true);
     }
-    story_people_views(npc_views_);       // (a story scene's seated passengers: story/story.cpp)
     solstice::room.guests(npc_views_, solstice::room.alarm >= 0 ? nav_query() : nullptr, dt);
     // Keep the lift approaches and the central path to the Garden clear.
     // Append after the story and lounge casts so their animation IDs stay stable.
-    if (!story_active() && glm::distance(player_.position,hotel)<110.f) {
+    if (!story_active() && hotelVisible) {
+        hotel_cast::pad(npc_views_,hotel_cast::lobby);
         auto guest=[&](float x,float z,float yaw,uint8_t look,bool seated=false) {
             npc::View v{};
             v.id=uint16_t(npc_views_.size());
@@ -1764,6 +1772,7 @@ void VulkanEngine::npc_tick(float dt) {
         guest(-44.15f,28.1f,1.57f,65,true); guest(-39.65f,28.1f,-1.57f,42,true);
         guest(-39.65f,37.21f,-1.57f,71,true);
     }
+    solstice::room.cast.update(npc_views_,dt,hotelVisible);
     quarry_place_loads();
     works_place();
     road_fit_log(npc_views_);      // (VIBE_LOG_ROADFIT: medic_world.cpp)
@@ -2209,7 +2218,7 @@ void VulkanEngine::npc_pose(float dt) {
         if (v.kind != npc::Kind::Car || has_driver[i] || v.pose != npc::Pose::Drive) continue;
         if (i < size_t(npc::kMaxViews) && npc_nodriver_[i] > 0.0f) continue;      // (that driver was shot a moment ago: npc_hit)
         const float d = glm::distance(v.pos, cam);
-        if (d < kNpcCarBodyReach) near_.push_back({ d, int(i), int(i), 0, 1000u + uint32_t(v.id) });
+        if (d < kNpcCarBodyReach) near_.push_back({ d, int(i), int(i), 0, hotel_cast::driverBase + uint32_t(v.id) });
     }
     // (VIBE_NPC_NO_RIDERS=1: nobody in the cars - to compare a picture with and without them)
     if (static const bool none = std::getenv("VIBE_NPC_NO_RIDERS") != nullptr; none)
@@ -2900,8 +2909,10 @@ void VulkanEngine::npc_pose(float dt) {
             aims_w = true;
         }
         const size_t wound_slot = size_t(near_[k].view);
-        const auto* injury = wound_slot < npc::kMaxViews && near_[k].car < 0 && v.kind == npc::Kind::Person &&
-            v.pose != npc::Pose::Sit && !v.hidden && npc_injury_[wound_slot].person(v.id,v.look) ? &npc_injury_[wound_slot] : nullptr;
+        const auto* wound = hotel_cast::member(int(wound_slot)) ? &solstice::room.cast.at(int(wound_slot)).injury :
+            wound_slot < npc::kMaxViews ? &npc_injury_[wound_slot] : nullptr;
+        const auto* injury = wound && near_[k].car < 0 && v.kind == npc::Kind::Person &&
+            v.pose != npc::Pose::Sit && !v.hidden && wound->person(v.id,v.look) ? wound : nullptr;
         const bool crawling = injury && injury->gait.low > .1f;
         const bool performing = !crawling && !aims_w && near_[k].car < 0 && v.style==npc::gallery::style &&
                                 v.pose==npc::Pose::Stand && v.act==npc::Act::None && npc::gallery::open(g_npc_hours);
@@ -4348,6 +4359,7 @@ void VulkanEngine::npc_pose(float dt) {
             // the shot; the NPC engine has that person leave its world (the authority's; a copy
             // of it keeps the person out of sight until it has followed: npc_gone_).
             a.die = false;
+            if (r.person && hotel_cast::member(r.view)) solstice::room.cast.at(r.view).fall();
             if (r.view >= 0 && r.view < npc::kMaxViews && r.person) {
                 npc_injury_[r.view] = {};
                 if (npc_) npc_->injury_pace(r.view,0.f);
@@ -4362,7 +4374,11 @@ void VulkanEngine::npc_pose(float dt) {
                 //  a body more with every shot, "a car parked with dozens of people inside"; said, so the cause is found)
                 else if (!recoverable && !npc_->kill(int(a.id) - 1)) { npc_gone_[a.id - 1] = 20.0f; log::warnf("[npc] person %d fell but the NPC world keeps him: out of sight for 20 s", int(a.id) - 1); } }
             // (the driver of a car that has nobody of the NPC world at its wheel: the car's to lose)
-            if (npc_ && !r.person && a.id >= 1000u && a.id < 1000u + uint32_t(npc::kMaxViews)) { if (npc_->replica()) npc_nodriver_[a.id - 1000u] = 3.0f; else if (!npc_->kill(int(a.id - 1000u))) npc_nodriver_[a.id - 1000u] = 20.0f; }
+            if (npc_ && !r.person && a.id >= hotel_cast::driverBase && a.id < hotel_cast::driverBase + uint32_t(npc::kMaxViews)) {
+                const int driver=int(a.id-hotel_cast::driverBase);
+                if (npc_->replica()) npc_nodriver_[driver]=3.f;
+                else if (!npc_->kill(driver)) npc_nodriver_[driver]=20.f;
+            }
             // On its feet: the reaction first (npc_dying_pose). On a seat, or in the middle of
             // sitting down or getting into a car (the hips carried by a warp): the physics' at once.
             const glm::vec3 fwd(std::sin(a.dying_st.yaw), 0.0f, -std::cos(a.dying_st.yaw));

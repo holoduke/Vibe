@@ -795,6 +795,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     static RibbonBuilder smoke, glow, flash, flame, jflame;      // (flame: the aircraft's afterburners - kind 9 in fx_ribbon.frag; jflame: their puffs, kind 13)
     smoke.v.clear(); glow.v.clear(); flash.v.clear(); flame.v.clear(); jflame.v.clear();
     smoke.eye = glow.eye = flash.eye = flame.eye = jflame.eye = eye;
+    static RibbonBuilder rocketPlume;
+    rocketPlume.v.clear(); rocketPlume.eye = eye;
     // A LAMP'S GLOW SEEN FROM AFAR (2026-12-01, the owner: "the red lights at the launch pad glow
     // too much; I expect less glow when distance increases", "the glow vibrates"). The glow discs
     // were max(world radius, N pixels) at a fixed brightness: from a few hundred metres every lamp
@@ -1508,7 +1510,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         static std::vector<RocketFxFlash> rflashes;
         rstrips.clear(); rflashes.clear();
         rocket_build_fx(eye, px_ang, rstrips, rflashes);
-        for (const auto& st : rstrips) (st.kind == 0 ? smoke : glow).strip(st.p, st.w, st.a, st.tint);
+        for (const auto& st : rstrips)
+            (st.kind == 0 ? smoke : st.kind == 17 ? rocketPlume : glow).strip(st.p, st.w, st.a, st.tint);
         for (const auto& fl : rflashes) flash.billboard(fl.pos, fl.r, cam_right, cam_up, fl.tint);
     }
     });
@@ -1608,7 +1611,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
     const size_t n_smoke = smoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
-        n_smoke + n_glow + n_flash + pwire.v.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
+        n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.v.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
     // Upload ribbon vertices.
     const uint32_t slot = static_cast<uint32_t>(frame_number_ & 1);
@@ -1623,6 +1626,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     };
     auto r_smoke = put(smoke.v);
     auto r_glow  = put(glow.v);
+    auto r_rocket = put(rocketPlume.v);
     auto r_flash = put(flash.v);
     auto r_flame = put(flame.v);
     auto r_jflame = put(jflame.v);
@@ -1835,6 +1839,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
                 vkCmdDraw(cmd, r.second, 1, r.first, 0);
             };
             draw_refl(r_glow, 1.0f);
+            draw_refl(r_rocket, 17.0f);
             draw_refl(r_flash, 2.0f);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
         }
@@ -1847,6 +1852,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
         draw(r_spray, 4.0f, 1.0f);
         draw(r_wmist, 8.0f, 1.0f);
         draw(r_glow,  1.0f, 1.0f);
+        draw(r_rocket, 17.0f, 1.0f);
         draw(r_flash, 2.0f, 1.0f);
         draw(r_flame, 9.0f, 1.0f);
         draw(r_jflame, 13.0f, 1.0f);

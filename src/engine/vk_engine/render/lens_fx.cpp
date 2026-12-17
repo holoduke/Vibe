@@ -363,8 +363,14 @@ void VulkanEngine::dispatch_lens_fx(VkCommandBuffer cmd) {
             const glm::vec3 base = glm::vec3(rocket_.pos);
             const float k = rocket_.thr_vis * (1.0f - glm::smoothstep(150.0f, 700.0f, rocket_.alt));
             if (glm::distance(base, eye) < 2500.0f && k > 0.01f) {
-                hot.push_back(glm::vec4(base + glm::vec3(0.0f, -6.0f, 0.0f), 22.0f));
-                hot.push_back(glm::vec4(2.6f * k, 9.0f, 1.6f, 0.9f));
+                // Follow the plume below the bells. Keep the nose and the tower outside the hot air.
+                const float fade = 1.f-glm::smoothstep(180.f,800.f,glm::distance(base,eye));
+                const float reach = 4.f + 13.f*k;
+                if (fade > 0.f) {
+                    const float radius = 4.f + 3.f*k;
+                    hot.emplace_back(base - rocket_.axis * (reach+1.f),radius);
+                    hot.emplace_back(.48f*k*fade,-1.7f,reach/radius,1.35f);
+                }
             }
         }
         // Explosions: the hot air over a fireball for a few seconds.

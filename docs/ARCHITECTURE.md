@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-17. [Hotel guests and guards](../src/engine/hotel_cast.h) keep stable identities across seating, evacuation and evening band changes. The two guards use the wanted system at fixed posts. [Demo mode](demo-mode.md) tracks shot changes for camera history and plans corner speeds in `game/showcase_drive.h`. Rocket exhaust uses ribbon kind 17 with distance along the plume in the first UV component.
+
 - 2026-12-17. The [tow yard](../src/engine/vk_engine/places/tow_yard.cpp) parks recovered NPC cars before counting the fleet for its timer scan. A recovery can add a car during the scan. Using the earlier count left the new car without a timer and could cause a crash later when switching cars.
 
 - 2026-12-17. [Demo gallery](demo-mode.md) opens from the main menu. `game/menu_nav.h` handles the four-column selection. `ui/demo_gallery.h` manages the preview texture and `ui_pause.cpp` launches the selected film.

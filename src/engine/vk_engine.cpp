@@ -902,11 +902,14 @@ void VulkanEngine::run() {
                     player_.pitch = 0;
                 }
             }
+            const auto prior = showcase::cameraIndex(showcase::active, showcase::elapsed);
+            if (showcase::active != showcase::Drive || frame_number_ > 90) showcase::elapsed += frame_dt;
+            showcase::cut = prior != showcase::cameraIndex(showcase::active, showcase::elapsed);
+            if (showcase::cut) prev_view_proj_valid_ = false;
             if (showcase::active == showcase::Flight) {
                 constexpr int views[] = {2,2,1,3,0,4,1,5,2};
                 pilot_cam_ = views[std::min(8,int(showcase::elapsed/6))];
             }
-            if (showcase::active != showcase::Drive || frame_number_ > 90) showcase::elapsed += frame_dt;
         }
         { CPU_SCOPE("up-test-input"); loop_test_input(in, frame_dt, autodemo, headless, now, demo_start); }
         talk_input(in, frame_dt);                                     // (people/talk.cpp: a talk takes the keys - the choices, the next line, Esc)

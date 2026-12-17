@@ -52,6 +52,7 @@
 #include "engine/vk_engine/server_world.h"
 #include "engine/restricted_areas.h"
 #include "npc/armed.h"
+#include "engine/solstice.h"
 #include "npc/combat_ai.h"
 #include "npc/officer_motion.h"
 #include "engine/vk_engine/people/police_voice.h"
@@ -380,7 +381,7 @@ void VulkanEngine::wanted_event(const net::Event& e) {
         if (W.own.stars != was) log::infof("[wanted] the host says: %d star(s)%s", W.own.stars, W.own.unseen > 0.5f ? ", searching" : "");
     } else if (e.kind == net::Event::NpcFire) {
         const int view = int(e.to);
-        if (view < 0 || view >= npc::kMaxViews) return;
+        if (view < 0 || view >= hotel_cast::limit) return;
         const glm::vec3 o(e.a[0], e.a[1], e.a[2]), d(e.b[0], e.b[1], e.b[2]);
         if (glm::dot(d, d) < 1e-6f) {      // (POLICE VOICES: an NpcFire without a way = that officer speaks - a = where he stands, v = npc/police_voice.h pack_said)
             int voice = 0, clip = 0; float after = 0.0f; npc::voice::Line line = npc::voice::Line::Challenge;
@@ -388,10 +389,10 @@ void VulkanEngine::wanted_event(const net::Event& e) {
             return;
         }
         if (glm::dot(d, d) < 0.5f) return;
-        if (W.aim_until.size() < size_t(npc::kMaxViews)) { W.aim_until.assign(size_t(npc::kMaxViews), -1.0f); W.aim_at.assign(size_t(npc::kMaxViews), glm::vec3(0.0f)); }
+        if (W.aim_until.size() < size_t(hotel_cast::limit)) { W.aim_until.assign(size_t(hotel_cast::limit), -1.0f); W.aim_at.assign(size_t(hotel_cast::limit), glm::vec3(0.0f)); }
         W.aim_until[size_t(view)] = float(W.clock) + kAimShow; W.aim_at[size_t(view)] = o + d * 30.0f;
         if (e.v >= 1.5f) {      // (his magazine's last round - the host's word, protocol 60: his body reloads here too, wanted_npc_reload)
-            if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f);
+            if (W.reload_until.size() < size_t(hotel_cast::limit)) W.reload_until.assign(size_t(hotel_cast::limit), -1.0f);
             W.reload_until[size_t(view)] = float(W.clock) + kReloadS;
             { glm::vec3 mp, md; if (npc_muzzle(uint32_t(view), mp, md)) gunfx_reload_begin(uint32_t(view) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); }      // (his reload's sounds and the dropped magazine: player/gun_fx.cpp)
         }
@@ -420,11 +421,11 @@ void VulkanEngine::wanted_tick(float dt) {
     WantedState& W = ws();
     W.clock += double(dt);
     police_voice::tick(world_sound_.get(), npc_views_, player_.eye_position(), player_.forward(), car_ear_vel_, dt, frame_number_);      // (POLICE VOICES: the speakers follow their officers - every machine)
-    if (W.armed.size() < size_t(npc::kMaxViews)) {
-        W.armed.resize(size_t(npc::kMaxViews));
+    if (W.armed.size() < size_t(hotel_cast::limit)) {
+        W.armed.resize(size_t(hotel_cast::limit));
         for (size_t i = 0; i < W.armed.size(); ++i) { W.armed[i].rng.s = uint32_t(i) * 2654435761u + 0x9E3779B9u; W.armed[i].brain.rng = uint32_t(i) * 0x85EBCA6Bu + 0x27D4EB2Fu; }
     }
-    if (W.aim_until.size() < size_t(npc::kMaxViews)) { W.aim_until.assign(size_t(npc::kMaxViews), -1.0f); W.aim_at.assign(size_t(npc::kMaxViews), glm::vec3(0.0f)); }
+    if (W.aim_until.size() < size_t(hotel_cast::limit)) { W.aim_until.assign(size_t(hotel_cast::limit), -1.0f); W.aim_at.assign(size_t(hotel_cast::limit), glm::vec3(0.0f)); }
     for (MpAvatar& a : npc_bodies_) { a.muzzle_t = std::max(0.0f, a.muzzle_t - dt); a.recoil_t = std::max(0.0f, a.recoil_t - dt); }
     for (auto& f : W.flashes) f.t -= dt;
     W.flashes.erase(std::remove_if(W.flashes.begin(), W.flashes.end(), [](const WantedState::Flash& f) { return f.t <= 0.0f; }), W.flashes.end());
@@ -710,6 +711,8 @@ void VulkanEngine::wanted_tick(float dt) {
     W.routes.begin();
     vibe::fn_part([&] {
     for (size_t i = 0; i < npc_views_.size() && i < W.armed.size(); ++i) {
+        const bool atDoor = hotel_cast::guard(int(i));
+        if (i>=npc::kMaxViews && !atDoor) continue;
         const npc::View& v = npc_views_[i];
         ArmedOne& A = W.armed[i];
         // (crouched behind cover - Mood::Hide - is the fight's own: npc::World::fight; the crowd's hiding is not)
@@ -815,7 +818,8 @@ void VulkanEngine::wanted_tick(float dt) {
             } else A.covered = !Q.line_clear(tg->eye, c.pos + glm::vec3(0.0f, c.low ? 0.6f : 1.4f, 0.0f));
         }
         se.covered = A.covered;
-        npc::combat::Order od = A.brain.tick(se, dt);
+        // The two hotel posts are rendered locally. They have no navigation agent to move.
+        npc::combat::Order od = atDoor ? npc::combat::Order{} : A.brain.tick(se, dt);
         if (od.want_cover) {
             W.covers.clear();
             Q.cover_candidates(v.pos, npc::combat::kCoverRadius, W.covers);
@@ -913,9 +917,10 @@ void VulkanEngine::wanted_tick(float dt) {
         }
         if (lg() && A.fighting && od.st != A.last_st) { log::infof("[wanted] %s %zu: %s", soldier ? "soldier" : "officer", i, npc::combat::state_name(od.st)); }
         A.last_st = od.st;
-        const bool crawling = i < npc::kMaxViews && npc_injury_[i].person(v.id,v.look) && npc_injury_[i].gait.low > .1f;
+        const auto& wound = atDoor ? solstice::room.cast.at(int(i)).injury : npc_injury_[i];
+        const bool crawling = wound.person(v.id,v.look) && wound.gait.low > .1f;
         const bool fire = A.gun.tick(sp, dt, !crawling && sees && hostile && (!A.fighting || od.may_fire) && A.reload <= 0.0f, A.rng);
-        if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(npc::kMaxViews)) W.reload_until.assign(size_t(npc::kMaxViews), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
+        if (fire && !soldier && A.mag + 1 >= kPistolMag) { if (W.reload_until.size() < size_t(hotel_cast::limit)) W.reload_until.assign(size_t(hotel_cast::limit), -1.0f); W.reload_until[i] = float(W.clock) + kReloadS; }      // (the body's reload motion)
         if (fire && !soldier && ++A.mag >= kPistolMag) { A.mag = 0; A.reload = kReloadS; { glm::vec3 mp, md; if (npc_muzzle(uint32_t(i), mp, md)) gunfx_reload_begin(uint32_t(i) + 1u, mp - md * 0.14f - glm::vec3(0.0f, 0.07f, 0.0f), glm::vec3(0.0f), kReloadS, gunfx::Gun::Pistol, std::max(sample_terrain_height(mp.x, mp.z), mp.y - 1.8f), false); } police_voice::note(police_voice::Note::Reload, v.pos, uint32_t(i)); if (lg()) log::infof("[wanted] officer %zu reloads", i); }      // (an officer's magazine: a pause, no shot)
         if (sees && hostile) {
             if (cop || !A.fighting || !od.move) { W.aim_until[i] = float(W.clock) + kAimShow; W.aim_at[i] = tg->chest; }
@@ -923,7 +928,7 @@ void VulkanEngine::wanted_tick(float dt) {
             A.held = kHoldFor;
             // (out of the fight - it has nobody now -: a soldier stands and turns to him; an officer on the hunt is turned by his own step: police_chase)
             if (!A.fighting) {
-                if (soldier && !A.holding && npc_->hold(int(i), true, tg->eye)) A.holding = true;
+                if (soldier && !atDoor && !A.holding && npc_->hold(int(i), true, tg->eye)) A.holding = true;
                 else if (A.holding) npc_->hold(int(i), true, tg->eye);
             }
         } else if (A.holding && (A.held -= dt) <= 0.0f) { npc_->hold(int(i), false); A.holding = false; }

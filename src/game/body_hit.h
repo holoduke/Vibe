@@ -82,6 +82,15 @@ struct Shape {
         }
         return best;
     }
+    // The capsules are in the latest rendered pose. Test the bolt in the
+    // runner's translating frame as well, without enlarging any body part.
+    Contact traceMoving(glm::vec3 from, glm::vec3 to, glm::vec3 motion) const {
+        const auto visible = trace(from,to);
+        const float distance2=glm::dot(motion,motion);
+        // A newly streamed or teleported actor has no continuous path.
+        if (visible.fraction<=1.f || !(distance2>1e-6f && distance2<.64f)) return visible;
+        return trace(from+motion,to);
+    }
     // A view beyond the animation pool still has separate limbs. The origin
     // of a seated NPC is the seat surface. A crawler extends behind the hips.
     void fallback(glm::vec3 origin, float yaw, bool seated, float low, float crouch = 0.f) {

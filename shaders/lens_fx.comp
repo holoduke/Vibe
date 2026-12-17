@@ -135,7 +135,8 @@ void shimmer(ivec2 p) {
     vec2 uv = (vec2(p) + 0.5) / vec2(sz);
     float dz = dz_std(textureLod(u_depth, uv, 0.0).r);
     vec4 a = fx.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf(0.0), 1.0);
-    vec4 b = fx.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf((dz < 0.9999999) ? dz : 1.0), 1.0);
+    // The far plane at infinity has w=0. Use a finite point for sky rays.
+    vec4 b = fx.inv_vp * vec4(uv * 2.0 - 1.0, dz_buf((dz < 0.9999999) ? dz : 0.5), 1.0);
     vec3 ro = fx.cam.xyz;
     vec3 hit = b.xyz / b.w;
     vec3 rd = normalize(hit - a.xyz / a.w);
@@ -158,8 +159,8 @@ void shimmer(ivec2 p) {
         vec3 m = ro + rd * (0.5 * (t0 + t1));
         // The pattern rises with the hot air; finer near the source's bottom.
         float hy = clamp((m.y - s0.y) / (s0.w * s1.z) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 q = (m - vec3(0.0, t * s1.y, 0.0)) * s1.w;
-        off += waver(q, t) * (s1.x * chord * chord * (1.0 - 0.5 * hy));
+        vec3 q = (m - s0.xyz - vec3(0.0, t * s1.y, 0.0)) * s1.w;
+        off += waver(q, t) * (s1.x * chord * chord * smoothstep(0.0, .35, chord) * (1.0 - 0.5 * hy));
     }
     off *= 0.0024;
     // A hot road far off on a clear summer afternoon: the air just above it wavers. Only low
@@ -170,6 +171,12 @@ void shimmer(ivec2 p) {
         vec2 w = waver(q, t * 0.7);
         off += vec2(0.25 * w.x, w.y) * (0.0006 * g * fx.sh_info.y);
     }
+    // One UV unit horizontally can cover several thousand pixels on ultrawide displays.
+    // Use equal pixel amplitudes on both axes and softly limit overlapping sources.
+    off.x /= max(fx.cam.w,1.0);
+    float limit = 1.75 / max(1080.0,2.0 * float(sz.y));
+    off *= inversesqrt(1.0 + dot(off,off)/(limit*limit));
+    if (any(isnan(off)) || any(isinf(off))) off = vec2(0);
     uint om = uint(length(off) * 1e6);
     if (om > state.sh_max) atomicMax(state.sh_max, om);
     imageStore(o_shimmer, p, vec4(off, 0.0, 0.0));
