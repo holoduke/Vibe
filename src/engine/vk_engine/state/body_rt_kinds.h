@@ -19,4 +19,8 @@ namespace vibe {
 struct RtBodyKind { uint32_t vfirst = 0, vcount = 0, ifirst = 0, icount = 0; };
 std::vector<RtBodyKind>& rt_body_kinds();      // (body_rt.cpp; filled by player_body.cpp as the meshes are read)
 
+// The same rest mesh is used for appearance, contact fitting and pose checks.
+struct PersonLook;
+uint32_t rt_body_kind_index(int build, const PersonLook* npc, int player_outfit);
+
 }  // namespace vibe

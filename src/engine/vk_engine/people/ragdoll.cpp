@@ -13,6 +13,7 @@
 #include "npc/npc.h"
 #include "engine/vk_engine/state/multiplayer.h"
 #include "engine/vk_engine/state/people.h"
+#include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/vk_engine/state/sway.h"
 #include "engine/vk_engine/state/limb_guard.h"
 #include "engine/vk_engine/state/jeep.h"
@@ -82,7 +83,7 @@ RagWatch rag_watch_[kBodySlots];
 // for a body at rest only when the eye has moved. Not in a car, not in the water. One per corpse slot.
 // VIBE_NO_LIE_RELIEF=1: without (as before). VIBE_LOG_LIE=1: the log's "lies" lines against the land as
 // drawn, and what a height field of that land would miss there.
-struct LieState { float lift = 0.0f, want = 0.0f; glm::vec3 eye{1e9f}; };
+struct LieState { float lift = 0.0f, want = 0.0f, contact = 0.0f; glm::vec3 eye{1e9f}; };
 LieState lie_[kBodySlots];
 float limp_[kBodySlots]{};      // (seconds each body's upright trunk was leant over: ragdoll_joints.h limp_topple; said with "fell within")
 
@@ -177,11 +178,20 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     // THE SHAPES FITTED TO THE DRAWN FLESH (2026-12-01; a body at rest lay 1 cm into the ground by its
     // capsules but its drawn mesh 10 cm: the capsules were thinner than the flesh and ended at the ankle,
     // the wrist and the hips' joints - the foot, the hand, the buttocks were held by nothing). Once,
-    // from the soldier's mesh the CPU keeps (level 2, body and head) in the rest pose: per part, its
-    // radius is the 90th percentile of its flesh's distance from the capsule's line; the flesh it carries
+    // per outfit, from the level 2 body and head in rest pose. Each capsule's
+    // radius uses the 80th percentile of vertex distances to its axis. Areas
     // beyond its joint (the foot, the hand, the skull) and the pelvis's own get a box (rest axes).
     struct Fit { bool tried = false; float radius[kCorpseParts]{}; bool box[kCorpseParts]{}; int box_bone[kCorpseParts]{}; glm::vec3 box_c[kCorpseParts]{}, box_he[kCorpseParts]{}; };
-    static Fit fit;
+    // One packed buffer contains the entire cast. Fit just the selected range,
+    // with its own rest joints, so other clothes cannot enlarge this collider.
+    static const bool kSoldierSizes = std::getenv("VIBE_RAG_SOLDIER_SIZE") != nullptr;
+    const auto& kinds = rt_body_kinds();
+    const int outfit = from ? from->outfit : player_outfit_now();
+    const uint32_t ki = kSoldierSizes || (bld > 0 && !gj) ? 0u : rt_body_kind_index(bld, person ? &look : nullptr, outfit);
+    const auto fit_joint = [&](int b) { return ki ? rj(b) : body_bones_[size_t(b)].head; };
+    static std::vector<Fit> fits;
+    if (fits.size() <= ki) fits.resize(size_t(ki) + 1);
+    Fit& fit = fits[ki];
     vibe::fn_part([&] {
     if (!fit.tried) {
         fit.tried = true;
@@ -198,7 +208,9 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         std::vector<float> dist[kCorpseParts];
         glm::vec3 lo[kCorpseParts], hi[kCorpseParts];
         for (int k = 0; k < kCorpseParts; ++k) { lo[k] = glm::vec3(1e9f); hi[k] = glm::vec3(-1e9f); fit.box_bone[k] = box_bone_name[k][0] ? body_bone(box_bone_name[k]) : -1; }
-        for (size_t i = 0; i < body_rt_rest_.size() && i < body_rt_skin_.size(); ++i) {
+        const auto mesh = ki < kinds.size() ? kinds[ki] : RtBodyKind{};
+        const size_t end = std::min({size_t(mesh.vfirst) + mesh.vcount, body_rt_rest_.size(), body_rt_skin_.size()});
+        for (size_t i = mesh.vfirst; i < end; ++i) {
             const Vertex& s = body_rt_skin_[i];
             const float bi[4] = { s.position.x, s.position.y, s.position.z, s.normal.x }, bw[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
             int best = 0; for (int q = 1; q < 4; ++q) if (bw[q] > bw[best]) best = q;
@@ -211,8 +223,8 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             const PartDef& d = kParts[k];
             const int bf = body_bone(d.from), bt = d.to[0] ? body_bone(d.to) : -1;
             if (bf < 0) continue;
-            const glm::vec3 a = body_bones_[size_t(bf)].head;
-            const glm::vec3 b = bt >= 0 ? body_bones_[size_t(bt)].head : a + (body_bones_[size_t(bf)].tail - body_bones_[size_t(bf)].head) * 2.2f;
+            const glm::vec3 a = fit_joint(bf);
+            const glm::vec3 b = bt >= 0 ? fit_joint(bt) : a + (body_bones_[size_t(bf)].tail - body_bones_[size_t(bf)].head) * 2.2f;
             dist[k].push_back(seg_dist(v, a, b));
         }
         for (int k = 0; k < kCorpseParts; ++k) {
@@ -239,8 +251,8 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     // his, part by part, from the limb guard's measurements of each build's flesh (none: the soldier's, as before).
     ragdoll::PartScale ps = ragdoll::part_scale({}, {});
     glm::vec3 box_off[kCorpseParts]{};      // (the box's middle against its joint: this build's minus the soldier's, rest axes)
-    static const bool kSoldierSizes = std::getenv("VIBE_RAG_SOLDIER_SIZE") != nullptr;      // VIBE_RAG_SOLDIER_SIZE=1: every body on the soldier's part sizes (as before 2026-12-08)
-    if (!kSoldierSizes && limb_guard_ && bld > 0 && bld < kPeopleBuilds && limb_guard_->body[bld].ok && limb_guard_->body[0].ok &&
+    // Use the proportional estimate only when no build-specific mesh exists.
+    if (!ki && !kSoldierSizes && limb_guard_ && bld > 0 && bld < kPeopleBuilds && limb_guard_->body[bld].ok && limb_guard_->body[0].ok &&
         limb_guard_->body[bld].parts >= ragdoll::kGuardParts && limb_guard_->body[0].parts >= ragdoll::kGuardParts) {
         ragdoll::GuardSizes gb, gs;
         for (int i = 0; i < ragdoll::kGuardParts; ++i) {
@@ -282,7 +294,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
             const int fb = fit.box_bone[k];
             const glm::mat3& R = c->R0[size_t(fb)];
             p.box = true;
-            p.box_center = c->origin + c->P0[size_t(fb)] + R * (fit.box_c[k] - body_bones_[size_t(fb)].head + box_off[k]);
+            p.box_center = c->origin + c->P0[size_t(fb)] + R * (fit.box_c[k] - fit_joint(fb) + box_off[k]);
             p.box_half = fit.box_he[k] * glm::vec3(look.width, look.height, look.width) * body_sc * ps.box[k];
             // (the trunk's capsule runs along the joints; where the flesh lies off them it must not stand out of the box)
             if (k <= 1) p.radius = std::max(std::min(p.radius, p.box_half.z - std::abs(box_off[k].z) * look.width * body_sc), 0.04f);
@@ -428,8 +440,14 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
         // up while it falls: nothing jumps. VIBE_NO_RAG_RAISE=1: as before.
         static const bool no_raise = std::getenv("VIBE_NO_RAG_RAISE") != nullptr;
         constexpr float kRagRaise = 0.6f;
+        if (!no_raise) {
+            for (const auto& part : parts) {
+                const float gap = ragdoll::box_clearance(part, [this](float x, float z) { return people_ground(x, z); });
+                worst = std::min(worst, gap);
+            }
+        }
         if (!no_raise && worst < -0.02f && worst > -kRagRaise) {
-            for (int k = 0; k < kCorpseParts; ++k) { parts[k].a.y -= worst; parts[k].b.y -= worst; }
+            for (auto& part : parts) ragdoll::raise_part(part, -worst);
             lie_[size_t(c - corpses_.data())].lift = worst;
             rag_raise = -worst;
         }
@@ -558,7 +576,7 @@ void VulkanEngine::corpse_spawn(const glm::mat4& model, const glm::mat4& view_in
     if (from) { c->av.wounds = from->wounds; c->av.wound_next = from->wound_next; }      // (the bullet holes go with the body)
     c->av.dress = dress;
     c->av.build = from ? from->build : uint8_t(player_build_);
-    c->av.outfit = from ? from->outfit : uint8_t(player_outfit_now());      // (what he wore: a player's chosen outfit)      // (no avatar: the local player's own body - a MetaHuman when player_mh says so)
+    c->av.outfit = uint8_t(outfit);      // (what he wore: a player's chosen outfit)      // (no avatar: the local player's own body - a MetaHuman when player_mh says so)
     c->av.unarmed = true;
     // (no pop on the frame of the hand-over: the same mesh level, and last frame's pose and place
     //  of the body that was drawn, so its motion vectors go on - corpses_update shifts them on)
@@ -758,6 +776,58 @@ void VulkanEngine::corpses_update(float dt) {
     };
     // (both ends of every part's capsule: `need` the most an underside lies under the drawn land, `gap` the
     //  least it is over the physics' ground - npc/foot_height.h lying_lift)
+    const auto contact_mesh = [](const Corpse& c) {
+        const auto look = c.av.person ? people_look(c.av.person, c.av.dress) : people_soldier_look();
+        const auto ki = rt_body_kind_index(c.av.build, c.av.person ? &look : nullptr, c.av.outfit);
+        const auto& kinds = rt_body_kinds();
+        return ki < kinds.size() ? kinds[ki] : RtBodyKind{};
+    };
+    // Match skin_rt.comp, including extra outfit bones after the base skeleton.
+    const auto skin_point = [&](const Corpse& c, size_t i, int* dominant) {
+        const auto& rows = c.av.pose_rows;
+        const glm::vec4 x(body_rt_rest_[i].position, 1.f);
+        const Vertex& s = body_rt_skin_[i];
+        const float bi[4] = { s.position.x, s.position.y, s.position.z, s.normal.x };
+        const float bw[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
+        glm::vec3 o(0.f);
+        float best = 0.f;
+        for (int k = 0; k < 4; ++k) {
+            if (bw[k] <= 0.f) continue;
+            const size_t b = size_t(bi[k] + .5f);
+            if (b >= rows.size() / 3) continue;
+            if (dominant && bw[k] > best && b < body_bones_.size()) {
+                best = bw[k];
+                *dominant = int(b);
+            }
+            const auto* r = rows.data() + 3 * b;
+            o += bw[k] * glm::vec3(glm::dot(r[0], x), glm::dot(r[1], x), glm::dot(r[2], x));
+        }
+        return glm::vec3(c.av.model * glm::vec4(o, 1.f));
+    };
+    // Once on settling, retain the lowest point of each 10 cm patch. The
+    // physics field is coarser than a curb. Query terrain only for occupied
+    // patches and leave bodies supported by seats and other objects alone.
+    const auto rest_contact = [&](const Corpse& c) {
+        const auto mesh = contact_mesh(c);
+        const size_t end = size_t(mesh.vfirst) + mesh.vcount;
+        if (!mesh.vcount || end > body_rt_rest_.size() || end > body_rt_skin_.size()) return 0.f;
+        constexpr int side = 28;
+        glm::vec3 low[side * side];
+        for (auto& v : low) v.y = 1e9f;
+        const size_t stride = (size_t(mesh.vcount) + 3071) / 3072;
+        for (size_t i = mesh.vfirst; i < end; i += stride) {
+            const glm::vec3 w = skin_point(c, i, nullptr);
+            const auto cell = [](float d) { return std::clamp(int(side * .5f + 10.f * d), 0, side - 1); };
+            auto& v = low[side * cell(w.z - c.pelvis_last.z) + cell(w.x - c.pelvis_last.x)];
+            if (w.y < v.y) v = w;
+        }
+        float gap = 1e9f;
+        for (const auto& w : low) if (w.y < 1e8f) {
+            const float floor = people_ground(w.x, w.z);
+            if (w.y < floor + 0.22f) gap = std::min(gap, w.y - drawn_at(w.x, w.z, floor));
+        }
+        return std::abs(gap) < .10f ? std::clamp(-gap - .002f, -.025f, .055f) : 0.f;
+    };
     const auto lie_measure = [&](const Corpse& c, float& need, float& gap) {
         need = npc::kNoSolid; gap = 1e9f;
         for (int k = 0; k < kCorpseParts; ++k) {
@@ -855,7 +925,7 @@ void VulkanEngine::corpses_update(float dt) {
                        double(pv.x), double(pv.y), double(pv.z), double(cm.x), double(cm.y), double(cm.z), kParts[tk].bone, double(top), double(fly_pull));
         }
         vibe::fn_part([&] {
-        if (!c.told && c.age >= 3.0f) {
+        if (!c.told && c.age >= (log_lie ? 6.0f : 3.0f)) {   // allow the mesh contact to settle before the vertex scan
             c.told = true;
             if (const float lt = limp_[size_t(&c - corpses_.data())]; lt > 0.0f) log::infof("[ragdoll] it was held up on its own folded legs for %.2f s: pulled over sideways (limp_topple)", double(lt));
             if (c.held > 0.0f) log::warnf("[ragdoll] a shot body was pushed to %.1f m/s by what it stood or sat in: held to a fall's speed", double(c.held));
@@ -932,36 +1002,19 @@ void VulkanEngine::corpses_update(float dt) {
                 //  asking the ground under every vertex was a 22 - 62 ms frame three seconds after every death -
                 //  "[hitch] +pose-corpses" in the owner's sessions. 2026-12-09: VIBE_LOG_LIE only - in every test run it was a
                 //  560 - 620 ms frame three seconds after a death on a MetaHuman body, 130 000 vertices: a hitch that looked like the game's)
-                if (log_lie && !c.av.pose_rows.empty() && body_rt_rest_.size() == body_rt_skin_.size()) {
-                    const std::vector<glm::vec4>& R = c.av.pose_rows;
-                    const size_t nbr = std::min(R.size() / 3, body_bones_.size());
-                    const int bld = int(c.av.build);
-                    const std::vector<glm::vec3>* bj = bld > 0 && bld < kPeopleBuilds && people_ && people_->build_joints[bld].size() >= nbr ? &people_->build_joints[bld] : nullptr;
+                if (log_lie && !c.av.pose_rows.empty() && !rt_body_kinds().empty() && body_rt_rest_.size() == body_rt_skin_.size()) {
+                    const RtBodyKind mesh = contact_mesh(c);
                     float m_gap = 1e9f, m_y = 0.0f, m_g = 0.0f; int n_in = 0, m_bone = -1;
                     std::vector<int> in_by_bone(body_bones_.size(), 0);
-                    for (size_t i = 0; i < body_rt_rest_.size(); ++i) {
-                        const glm::vec3 v = body_rt_rest_[i].position;
-                        const Vertex& s = body_rt_skin_[i];
-                        const float bi[4] = { s.position.x, s.position.y, s.position.z, s.normal.x }, bw[4] = { s.normal.y, s.normal.z, s.uv.x, s.uv.y };
-                        glm::vec3 o(0.0f);
-                        for (int k = 0; k < 4; ++k) {
-                            const size_t b = size_t(bi[k]);
-                            if (bw[k] <= 0.0f || b >= nbr) continue;
-                            // (the palette is on the person's build's joints: the soldier's vertex goes with its bone,
-                            //  from the bone's own joint - R (v - head) + the build's joint)
-                            const glm::vec3 jb = bj ? (*bj)[b] : body_bones_[b].head;
-                            const glm::vec4 x(v - body_bones_[b].head + jb, 1.0f);
-                            o += bw[k] * glm::vec3(glm::dot(R[b * 3 + 0], x), glm::dot(R[b * 3 + 1], x), glm::dot(R[b * 3 + 2], x));
-                        }
-                        const glm::vec3 w = glm::vec3(c.av.model * glm::vec4(o, 1.0f));
-                        const float g = log_lie ? drawn_at(w.x, w.z, people_ground(w.x, w.z)) : people_ground(w.x, w.z), d = w.y - g;      // (VIBE_LOG_LIE: against the land as the eye sees it)
-                        int dom = 0; for (int q = 1; q < 4; ++q) if (bw[q] > bw[dom]) dom = q;
-                        const int db = size_t(bi[dom]) < body_bones_.size() ? int(bi[dom]) : 0;
+                    for (size_t i = mesh.vfirst; i < size_t(mesh.vfirst) + mesh.vcount; ++i) {
+                        int db = 0;
+                        const glm::vec3 w = skin_point(c, i, &db);
+                        const float g = drawn_at(w.x, w.z, people_ground(w.x, w.z)), d = w.y - g;
                         if (d < -0.01f) { ++n_in; ++in_by_bone[size_t(db)]; }
                         if (d < m_gap) { m_gap = d; m_y = w.y; m_g = g; m_bone = db; }
                     }
                     (m_gap < -0.02f ? log::warnf : log::infof)("[ragdoll] its drawn body's lowest point is %.1f cm %s the ground drawn there (%.3f vs %.3f); %d of %zu vertices more than 1 cm into it",
-                        double(std::abs(m_gap) * 100.0f), m_gap < 0.0f ? "INTO" : "over", double(m_y), double(m_g), n_in, body_rt_rest_.size());
+                        double(std::abs(m_gap) * 100.0f), m_gap < 0.0f ? "INTO" : "over", double(m_y), double(m_g), n_in, size_t(mesh.vcount));
                     std::string who;
                     for (int t = 0; t < 4; ++t) {
                         const auto it = std::max_element(in_by_bone.begin(), in_by_bone.end());
@@ -1030,11 +1083,18 @@ void VulkanEngine::corpses_update(float dt) {
         // On the land as drawn: how far the drawn body is moved (a body at rest: again only when the eye moved)
         LieState& L = lie_[size_t(&c - corpses_.data())];
         const bool asleep = !physics_->ragdoll_active(c.rag);
-        if (no_lie || c.car_pin || c.wet > 0.05f) L.want = 0.0f;
+        if (!asleep || c.av.settle < 1.f) L.contact = 0.f;
+        if (no_lie || c.car_pin || c.wet > 0.05f) L.want = L.contact = 0.f;
+        else if (asleep && c.av.settle == 1.f && !c.av.pose_rows.empty()) {
+            const float target = L.lift + rest_contact(c);
+            L.contact = target - L.want;
+            L.want = target;
+            L.eye = lie_eye;
+        }
         else if (!asleep || glm::distance(L.eye, lie_eye) > 0.5f) {
             float need = 0.0f, gap = 0.0f;
             lie_measure(c, need, gap);
-            L.want = npc::lying_lift(need, gap);
+            L.want = npc::lying_lift(need, gap) + L.contact;
             L.eye = lie_eye;
         }
         const float lift_was = L.lift;
@@ -1089,6 +1149,12 @@ void VulkanEngine::corpses_update(float dt) {
             const int b = body_bone(kParts[k].bone);
             if (b >= 0) part_of[size_t(b)] = k;
         }
+        // Inherit the rigid part's delta directly. R0 also contains the
+        // character's proportions, so its transpose is not its inverse.
+        const auto rotation_delta = [&](size_t b) {
+            const int part = part_of[b];
+            return part >= 0 ? glm::mat3_cast(dq[part]) : glm::mat3(1.f);
+        };
         if (nb > 0 && body_bones_[0].parent < 0) part_of[0] = 0;          // the root rides on the pelvis
         for (size_t i = 0; i < nb; ++i) {
             const int k = part_of[i];
@@ -1101,7 +1167,7 @@ void VulkanEngine::corpses_update(float dt) {
                 // Keep the pelvis as the root, including its seat constraint.
                 if (k > 0 && par >= 0 && size_t(par) < i) {
                     const size_t j = size_t(par);
-                    const glm::vec3 at = body_P_[j] + body_R_[j] * glm::transpose(c.R0[j]) * (c.P0[i] - c.P0[j]);
+                    const glm::vec3 at = body_P_[j] + rotation_delta(j) * (c.P0[i] - c.P0[j]);
                     const glm::vec3 drift = body_P_[i] - at;
                     const float gap = glm::length(drift);
                     if (gap > .006f) {
@@ -1112,7 +1178,8 @@ void VulkanEngine::corpses_update(float dt) {
                 }
             } else if (par >= 0) {
                 // carried by its parent, as it was held at the moment of death
-                const glm::mat3 rel = body_R_[size_t(par)] * glm::transpose(c.R0[size_t(par)]);
+                part_of[i] = part_of[size_t(par)];
+                const glm::mat3 rel = rotation_delta(i);
                 body_R_[i] = rel * c.R0[i];
                 body_P_[i] = body_P_[size_t(par)] + rel * (c.P0[i] - c.P0[size_t(par)]);
             } else {

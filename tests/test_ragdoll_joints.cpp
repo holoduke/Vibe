@@ -2,6 +2,7 @@
 // in human ranges; the cones of the hips, shoulders, spine and neck hold what a body can do and
 // refuse what it cannot.
 #include "engine/ragdoll_joints.h"
+#include "engine/physics_world.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -18,6 +19,25 @@ glm::vec3 tilt(float deg_fwd, float deg_out, int side) {     // straight down, t
 }
 bool in_cone(int part, glm::vec3 d) { return cone_measure(kJoints[part], cone_axes(kJoints[part], kF), d) <= 1.0f; }
 }  // namespace
+
+TEST_CASE("Raising a crouched pose preserves shoe contact relative to the shin on a slope", "[ragdoll]") {
+    vibe::PhysicsWorld::RagdollPart p;
+    p.box = true;
+    p.a = {0.f, 0.2f, 0.f};
+    p.b = {0.f, -0.2f, 0.f};
+    p.box_center = {0.f, -0.23f, 0.1f};
+    p.box_half = {0.05f, 0.08f, 0.14f};
+    p.box_rot = glm::angleAxis(0.5f, glm::vec3(1.f, 0.f, 0.f));
+    const auto hill = [](float x, float z) { return 0.1f * x + 0.2f * z; };
+    const auto offset = p.box_center - p.b;
+    const auto axis = p.a - p.b;
+    const float gap = box_clearance(p, hill);
+    REQUIRE(gap < -0.3f);
+    raise_part(p, -gap);
+    REQUIRE(glm::length(p.box_center - p.b - offset) < 1e-6f);
+    REQUIRE(glm::length(p.a - p.b - axis) < 1e-6f);
+    REQUIRE(std::abs(box_clearance(p, hill)) < 1e-6f);
+}
 
 TEST_CASE("ragdoll joints: the frame is right-handed and faces forward", "[ragdoll]") {
     REQUIRE(kF.r.x == Catch::Approx(1.0f));

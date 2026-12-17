@@ -44,6 +44,22 @@ std::vector<RtBodyKind>& rt_body_kinds() {
     return kinds;
 }
 
+uint32_t rt_body_kind_index(int build, const PersonLook* npc, int player_outfit) {
+    const auto& kinds = rt_body_kinds();
+    const auto valid = [&](size_t i) {
+        return i < kinds.size() && kinds[i].vcount && kinds[i].icount;
+    };
+    if (const int mh = mh_of_build(build); mh >= 0) {
+        const int outfit = npc ? (npc->mh == mh ? mh_outfit_of_slot(npc->outfit) : 0) : player_outfit;
+        if (outfit > 0 && outfit <= mhp::kMaxOutfits) {
+            const auto idx = uint32_t(mh_outfit_rt_kind(mh, outfit));
+            if (valid(idx)) return idx;
+        }
+    }
+    const auto idx = build > 0 ? 1u + uint32_t(build) : (npc && npc->outfit != kOutfitKit ? 1u : 0u);
+    return valid(idx) ? idx : 0u;
+}
+
 void VulkanEngine::init_body_rt() {
     static const bool kOff = std::getenv("VIBE_NO_BODY_RT") != nullptr;
     if (kOff || !rt_initialized_ || body_rt_idx_.empty() || !body_palette_buf_) {
@@ -278,22 +294,15 @@ void VulkanEngine::record_body_rt(VkCommandBuffer cmd) {
     RtBodyKind kind[kRtBodies]{};
     for (uint32_t k = 0; k < n; ++k) {
         const Cand& c = cand[k];
-        size_t ki = 0;
-        if (c.build > 0 && people_ && people_->ok) {
-            ki = 1u + c.build;      // (a player on a MetaHuman body too: person 0)
-            // (a MetaHuman in one of its further outfits: that outfit's own copy - state/people.h mh_outfit_rt_kind)
-            if (const int mh = mh_of_build(c.build); mh >= 0 && c.person) {
-                const PersonLook lk = people_look(c.person, c.dress);
-                const size_t ko = lk.mh == mh && lk.outfit != kOutfitTee ? size_t(mh_outfit_rt_kind(mh, mh_outfit_of_slot(lk.outfit))) : 0u;
-                if (ko && ko < kinds.size() && kinds[ko].vcount != 0 && kinds[ko].icount != 0) ki = ko;
-            } else if (mh >= 0 && c.outfit && size_t(c.outfit) <= people_->mh_rig[mh].outfits.more.size()) {      // (a player in a chosen outfit: its copy - player_outfit_now)
-                const size_t ko = size_t(mh_outfit_rt_kind(mh, c.outfit));
-                if (ko < kinds.size() && kinds[ko].vcount != 0 && kinds[ko].icount != 0) ki = ko;
+        uint32_t ki = 0;
+        if (people_ && people_->ok) {
+            if (c.person && (!c.build || mh_of_build(c.build) >= 0)) {
+                const PersonLook look = people_look(c.person, c.dress);
+                ki = rt_body_kind_index(c.build, &look, 0);
+            } else {
+                ki = rt_body_kind_index(c.build, nullptr, c.outfit);
             }
         }
-        else if (c.person && people_ && people_->ok)
-            ki = people_look(c.person, c.dress).outfit != kOutfitKit ? 1u : 0u;
-        if (ki >= kinds.size() || kinds[ki].vcount == 0 || kinds[ki].icount == 0) ki = 0;
         kind[k] = kinds[ki];
         static const int kHeadBone = body_bone("Head"), kFaceLast = body_bone("RightBrow");      // (the face's front pulled in deeper - skin_rt.comp)
         struct { uint32_t palette, count, dst; float inset; uint32_t src, head, face_last; } pc{ uint32_t(c.palette), kind[k].vcount, k * body_rt_verts_, kInset, kind[k].vfirst,

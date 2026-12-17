@@ -25,6 +25,29 @@ constexpr float kDeg = 3.14159265f / 180.0f;
 constexpr int kParts = 11;
 // (the parts: 0 pelvis, 1 torso, 2 head, 3/4 upper arm L/R, 5/6 forearm L/R, 7/8 thigh L/R, 9/10 shin L/R)
 
+// The box and capsule form a single compound collider. Preserve their
+// relative pose when moving a crouched character clear of the terrain.
+template<class Part>
+inline void raise_part(Part& p, float dy) {
+    p.a.y += dy;
+    p.b.y += dy;
+    if (p.box) p.box_center.y += dy;
+}
+
+// Check all corners because the ground can slope across a rotated boot.
+template<class Part, class Ground>
+inline float box_clearance(const Part& p, Ground ground) {
+    float gap = 1e9f;
+    if (p.box) {
+        for (int i = 0; i < 8; ++i) {
+            const glm::vec3 s(i & 1 ? 1.f : -1.f, i & 2 ? 1.f : -1.f, i & 4 ? 1.f : -1.f);
+            const auto v = p.box_center + p.box_rot * (s * p.box_half);
+            gap = std::min(gap, v.y - ground(v.x, v.z));
+        }
+    }
+    return gap;
+}
+
 struct V3 { float out, up, fwd; };      // a direction in the body's frame; `out` toward the limb's own side
 
 struct Joint {
