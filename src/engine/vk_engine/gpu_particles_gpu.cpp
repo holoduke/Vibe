@@ -270,11 +270,12 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
         }
     }
 
-    // ---- VIBE_TEST_PARTICLES=<dust a second>[,<fire size>]: a fire and a dust stream on the ground ahead
+    // ---- VIBE_TEST_PARTICLES=dust,fireSize[,fireCount,distance]: stage fires across the ground ahead
     {
-        static float rate = -1.0f, fire = 1.5f;
+        static float rate = -1.0f, fire = 1.5f, distance = 14.f;
+        static int fire_count = 1;
         static bool parsed = false, fired = false;
-        if (!parsed) { parsed = true; if (const char* e = std::getenv("VIBE_TEST_PARTICLES")) std::sscanf(e, "%f,%f", &rate, &fire); }
+        if (!parsed) { parsed = true; if (const char* e = std::getenv("VIBE_TEST_PARTICLES")) std::sscanf(e, "%f,%f,%d,%f", &rate, &fire, &fire_count, &distance); }
         if (rate >= 0.0f && dt > 0.0f) {
             glm::vec3 fw = -glm::vec3(fv.inv_view[2]); fw.y = 0.0f;
             fw = glm::length(fw) > 1e-3f ? glm::normalize(fw) : glm::vec3(0.0f, 0.0f, -1.0f);
@@ -285,9 +286,15 @@ void VulkanEngine::gpu_particles_update(VkCommandBuffer cmd) {
                 if (physics_) { auto rh = physics_->raycast(glm::vec3(p.x, fv.eye_pos.y + 25.0f, p.z), glm::vec3(0.0f, -1.0f, 0.0f), 80.0f); if (rh.hit) y = std::max(y, rh.position.y); }
                 return y;
             };
-            glm::vec3 at = fv.eye_pos + fw * 14.0f;
-            at.y = ground_at(at);
-            if (!fired && fire > 0.0f) { fired = true; gpup::add_fire(at, fire, 1.0e6f, at.y); }
+            if (!fired && fire > 0.0f) {
+                fired = true;
+                const int count = std::clamp(fire_count,1,24);
+                for (int i=0; i<count; ++i) {
+                    glm::vec3 at = fv.eye_pos + fw*distance + side*(3.6f*(float(i)-.5f*float(count-1)));
+                    at.y = ground_at(at);
+                    gpup::add_fire(at,fire,1.e6f,at.y);
+                }
+            }
             if (const uint32_t n = gpup::take_rate(G.test_acc, rate, dt)) {
                 gpup::Burst b; b.kind = gpup::Dust; b.count = n;
                 glm::vec3 d = fv.eye_pos + fw * 9.0f + side * 4.0f;

@@ -631,7 +631,11 @@ void main() {
         vec4 tc = texelFetch(s_v1, i, 0);
         vec3 tk = U.wind.w < 0.5 ? vec3(0.0) : clamp(tc.xyw / max(tc.z, 1e-4), 0.0, 1.0) * a.x;    // (the share carried, of the corrected density; z the flame)
         float a_was = a.x;
-        a.x = dilute(a.x, dt * (1.0 + U.kinds.z * clamp(tk.x / max(a_was, 1e-4), 0.0, 1.0)), e.w);
+        // Keep the soot core coherent as it crosses into the larger cells.
+        // Mixing returns to the ambient rate as the entrained air clears.
+        float sootCore = smoothstep(0.005,0.12,tk.y);
+        float mixing = 1.0 + U.kinds.z * clamp(tk.x / max(a_was,1e-4),0.0,1.0);
+        a.x = dilute(a.x, dt * mixing * (1.0 - 0.42*sootCore), e.w);
         tk *= a.x / max(a_was, 1e-6);
         // Fuel-rich cores mix slowly. The dilute front burns faster where air
         // is entrained. Keep the actual rate in the unused fourth channel so
@@ -698,8 +702,14 @@ void main() {
         // mixing takes its speed - so where there is smoke the air is slowed by a share of the rate the smoke is diluted
         // at (engine/smoke_volume.h roll_slowing): spin, speed, size and faintness go together, the circling slows gradually
         float smk = clamp(dens * 20.0, 0.0, 1.0);
-        v.xyz *= exp(-(U.par.z + U.swirl.z * smk * dil_rate(dens, texelFetch(s_e0, i, 0).w)) * dt);
-        v.w *= exp(-U.sun.w * dt);
+        // Burnt gas carries momentum and heat up the column. This uses
+        // the advected soot and temperature on all three grids, including
+        // the one above the 4.8 m ceiling of the finest simulation.
+        vec4 tk4 = texelFetch(s_t0, i, 0);
+        float plumeHeat = smoothstep(0.003,0.085,tk4.y)*smoothstep(0.012,0.18,v.w);
+        float drag = U.par.z + U.swirl.z * smk * dil_rate(dens, texelFetch(s_e0, i, 0).w);
+        v.xyz *= exp(-drag * (1.0 - 0.50*plumeHeat) * dt);
+        v.w *= exp(-U.sun.w * (1.0 - 0.68*plumeHeat) * dt);
         vec3 Wp = wind_at(p);
         for (int s = 0; s < pc.cnt.y; ++s) {
             // the air round the tyre is dragged by the tread: fully at the rubber, fading over a hand's width
@@ -757,7 +767,7 @@ void main() {
         //  thins as it climbs, so a burnout's cloud stands up a few metres instead of running off along the road)
         v.y += U.par.x * (v.w + U.par3.w * min(dens, 3.0)) * dt;
         // (DUST IS HEAVY - 2026-12-04: air laden with it sinks, the cloud slumps and spreads low; engine/smoke_volume.h dust_sink)
-        vec4 tk4 = texelFetch(s_t0, i, 0);
+        v.y += 3.8 * plumeHeat * min(v.w,1.4) * dt;
         v.y -= U.kinds.y * min(tk4.x, 3.0) * dt;
         // (FLAME HEATS THE AIR - 2026-12-07: the burning gas is what makes a fire's column climb; engine/smoke_volume.h FlameTune::heat)
         if (tk4.w > 1e-4) {

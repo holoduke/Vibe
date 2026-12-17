@@ -428,7 +428,10 @@ void VulkanEngine::tick_fx(float dt) {
         // The smoke that hangs on (GPU particles, engine/gpu_particles.h): as the fireball goes out, a
         // cloud of puffs where it was - they rise while hot, spread, drift off with the wind and thin
         // out over ten seconds and more, after the raymarched puffs (fx_volume.frag) have faded.
-        if (e.t >= 2.4f && e.t - dt < 2.4f && gpup::on() && !e.water) {
+        // A simulated crater already injects the hot blast tail into the
+        // rising column. Don't cover it with a second layer of smoke.
+        if (e.t >= 2.4f && e.t - dt < 2.4f && gpup::on() && !e.water &&
+            !(e.ground && gpup::fluid_fire_at(e.pos))) {
             const float s = e.size;
             gpup::Burst b; b.kind = gpup::Smoke; b.hot = true;
             b.count = uint32_t(60.0f * std::sqrt(std::max(s, 0.1f)));

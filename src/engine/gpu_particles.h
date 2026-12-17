@@ -78,13 +78,16 @@ uint32_t pack(std::vector<GpuRequest>& out, uint32_t max_particles, uint32_t max
 // A fire that burns on at a point (a wreck, a crater): flames, hot smoke, a few sparks; it dies down
 // over its last third. size 1 = a car-sized fire.
 void add_fire(glm::vec3 pos, float size, float life_s, float floor_y);
-// Claim one nearby patch for this frame's spare smoke grid. The next
-// particle update keeps its embers, skipping duplicate fire and smoke.
+// Gather first, claim only those that actually fit the current smoke
+// cascades. The particle pass keeps sparks for every claimed patch.
 struct FirePatch {
     glm::vec3 pos{0.0f};
-    float size = 0.0f, floor_y = 0.0f, intensity = 0.0f;
+    float size = 0.f, floor_y = 0.f, intensity = 0.f, age = 0.f;
+    uint64_t id = 0;
 };
-bool claim_fire(glm::vec3 eye, float range, FirePatch& patch);
+void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<FirePatch>& out);
+bool claim_fire(const FirePatch& patch);
+bool fluid_fire_at(glm::vec3 origin);
 void tick_fires(float dt);
 size_t fire_count();
 

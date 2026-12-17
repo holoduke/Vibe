@@ -13,7 +13,14 @@ std::vector<Burst> g_queue;
 Stats g_stats;
 bool g_ready = false;
 
-struct Fire { glm::vec3 pos; float size, t, life, floor_y; float acc_flame = 0.0f, acc_smoke = 0.0f, acc_spark = 0.0f; bool in_volume = false; };
+struct Fire {
+    glm::vec3 pos;
+    float size, t, life, floor_y;
+    float acc_flame = 0.f, acc_smoke = 0.f, acc_spark = 0.f;
+    float outside = 0.f;
+    bool in_volume = false, was_fluid = false;
+    uint64_t id = 0;
+};
 std::vector<Fire> g_fires;
 
 bool env_off() {
@@ -67,7 +74,9 @@ uint32_t pack(std::vector<GpuRequest>& out, uint32_t max_particles, uint32_t max
 void add_fire(glm::vec3 pos, float size, float life_s, float floor_y) {
     if (!on()) return;
     if (g_fires.size() >= 24) g_fires.erase(g_fires.begin());       // (the oldest goes)
+    static uint64_t next_id = 0;
     Fire f{};
+    f.id = ++next_id;
     f.pos = pos; f.size = std::max(size, 0.1f); f.t = 0.0f; f.life = life_s; f.floor_y = floor_y;
     g_fires.push_back(f);
 }
@@ -76,22 +85,37 @@ static float intensity(const Fire& f) {
     return f.life > 0.0f ? 1.0f - glm::smoothstep(0.66f * f.life, f.life, f.t) : 0.0f;
 }
 
-bool claim_fire(glm::vec3 eye, float range, FirePatch& patch) {
-    Fire* best = nullptr;
-    float nearest = range;
-    for (Fire& f : g_fires) {
-        f.in_volume = false;
-        if (!on() || intensity(f) < .02f) continue;
-        const float d = glm::distance(eye, f.pos);
-        if (d >= range) continue;
-        // Hold the previous patch through small changes of view distance.
-        const float score = d - (f.pos == patch.pos ? 2.0f : 0.0f);
-        if (score < nearest) { best = &f; nearest = score; }
+void fire_candidates(glm::vec3 eye, float range, uint64_t previous, std::vector<FirePatch>& out) {
+    out.clear();
+    if (!on()) return;
+    for (const Fire& f : g_fires) {
+        const float k = intensity(f);
+        if (k <= 0.f || glm::distance(eye, f.pos) >= range) continue;
+        out.push_back({f.pos, f.size, f.floor_y, k, f.t, f.id});
     }
-    if (!best) return false;
-    best->in_volume = true;
-    patch = {best->pos, best->size, best->floor_y, intensity(*best)};
-    return true;
+    auto score = [&](const FirePatch& p) {
+        return glm::distance(eye, p.pos) - (p.id == previous ? 3.f : 0.f);
+    };
+    std::sort(out.begin(), out.end(), [&](const FirePatch& a, const FirePatch& b) { return score(a) < score(b); });
+}
+
+bool claim_fire(const FirePatch& patch) {
+    for (Fire& f : g_fires) if (f.id == patch.id) {
+        if (f.in_volume) return false;
+        f.in_volume = true;
+        return true;
+    }
+    return false;
+}
+
+// The blast tail runs before the next particle update. Only omit its
+// billboards when this very crater has a simulated plume to carry it.
+bool fluid_fire_at(glm::vec3 origin) {
+    for (const Fire& f : g_fires) {
+        if ((f.in_volume || f.was_fluid) && glm::length(glm::vec2(f.pos.x-origin.x,f.pos.z-origin.z)) < .5f &&
+            std::abs(f.floor_y-origin.y) < 3.f) return true;
+    }
+    return false;
 }
 
 void tick_fires(float dt) {
@@ -99,6 +123,11 @@ void tick_fires(float dt) {
     for (Fire& f : g_fires) {
         f.t += dt;
         const bool particles = !f.in_volume;
+        // A fire can be born after this frame's source selection. A
+        // single stray smoke sprite would then drift above it for 9 s.
+        // Also tolerate a brief handover between moving cascades.
+        f.outside = f.in_volume ? 0.f : f.outside+dt;
+        f.was_fluid = f.in_volume;
         f.in_volume = false;
         const float k = intensity(f);   // (dying down over the last third)
         const float s = f.size;
@@ -114,7 +143,7 @@ void tick_fires(float dt) {
             emit(b);
         }
         // the column of hot smoke: dark, thick, rising and drifting off with the wind
-        if (uint32_t n = take_rate(f.acc_smoke, 14.0f * s * (0.35f + 0.65f * k), particles ? dt : 0.0f)) {
+        if (uint32_t n = take_rate(f.acc_smoke, 14.0f * s * (0.35f + 0.65f * k), f.outside > .15f ? dt : 0.f)) {
             Burst b; b.kind = Smoke; b.count = n; b.hot = true;
             b.pos = f.pos + glm::vec3(0.0f, 0.9f * s, 0.0f); b.pos_jit = glm::vec3(0.7f, 0.3f, 0.7f) * s;
             b.vel = glm::vec3(0.0f, 2.2f, 0.0f) * std::sqrt(s); b.vel_jit = 0.6f;

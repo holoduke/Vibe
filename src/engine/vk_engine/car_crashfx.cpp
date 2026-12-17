@@ -268,6 +268,24 @@ void VulkanEngine::car_crashfx_tick(float dt) {
             q = semi ? semi + 1 : nullptr;
             if (k < done || tt < s) continue;
             done = k + 1;
+            // VIBE_TEST_CRASHFX=1:npcfire exercises traffic's own damage
+            // state without turning the test vehicle itself into the source.
+            if (what == "npcfire") {
+                JeepState* nearest = nullptr;
+                float best = 120.f;
+                for (const NpcCar& n : npc_cars_) {
+                    if (n.agent < 0 || !n.car || !n.car->posed || n.car == jeep_) continue;
+                    const float d = glm::distance(eye,glm::vec3(n.car->st.body[3]));
+                    if (d < best) { best = d; nearest = n.car; }
+                }
+                if (nearest) if (auto* damage = X.car(*nearest,true)) {
+                    car_damage::start_fire(damage->st,0.f);
+                    damage->st.fire_age = 14.f;
+                    ++damage->changes;
+                    log::infof("[crashfx] test: NPC fire on %s at %.1f m",nearest->dir.c_str(),double(best));
+                }
+                continue;
+            }
             JeepState& J = *jeep_;
             const glm::mat4& B = J.st.body;
             const glm::vec3 up = glm::normalize(glm::vec3(B[1])), right = glm::normalize(glm::vec3(B[0])), fwd = -glm::normalize(glm::vec3(B[2]));
@@ -461,7 +479,7 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                             gpup::emit(b); g_flames += n;
                         }
                     }
-                    // embers, and - for a car the smoke volume does not take (the NPC world's) - its black smoke as particles
+                    // Embers still fly out of the simulated column.
                     if (const float burn = std::max(f.flame, f.cabin); burn > 0.05f && r01() < dt * 6.0f * burn) {
                         gpup::Burst k; k.kind = gpup::Spark; k.hot = true; k.count = 1 + uint32_t(2.0f * burn);
                         k.pos = at_body(glm::vec3(0.0f, by + 0.1f, lo.z + 0.25f * len)); k.pos_jit = glm::vec3(0.3f, 0.1f, 0.3f);
@@ -469,16 +487,8 @@ void VulkanEngine::car_crashfx_tick(float dt) {
                         k.color = glm::vec3(1.0f, 0.45f, 0.12f); k.opacity = 0.8f; k.floor_y = floor_y;
                         gpup::emit(k);
                     }
-                    if (is_npc) {
-                        if (const uint32_t n = gpup::take_rate(C.ff_smoke, 6.0f + 22.0f * f.smoke, dt)) {
-                            gpup::Burst s; s.kind = gpup::Smoke; s.count = n; s.hot = true;
-                            s.pos = at_body(glm::vec3(0.0f, by + 0.25f, lo.z + (f.cabin > 0.3f ? 0.5f : 0.25f) * len)); s.pos_jit = glm::vec3(0.3f * wid, 0.1f, 0.2f * len);
-                            s.vel = vel * 0.3f + wup * (1.8f + 1.5f * f.smoke); s.vel_jit = 0.3f;
-                            s.size = 0.4f + 0.4f * f.smoke; s.size_jit = 0.3f; s.life = 4.0f + 3.0f * f.smoke; s.life_jit = 0.3f;
-                            s.color = glm::vec3(0.06f); s.opacity = 0.55f + 0.3f * f.smoke; s.floor_y = floor_y;
-                            gpup::emit(s);
-                        }
-                    }
+                    // Traffic and player vehicles both feed the smoke solver
+                    // in car_smoke_tick, which owns the fallback as well.
                     C.fire_light = f.light;
                     C.fire_at = at_body(glm::vec3(0.0f, by + 0.45f + 0.3f * f.cabin, lo.z + (0.22f + 0.28f * f.cabin) * len));
                 }

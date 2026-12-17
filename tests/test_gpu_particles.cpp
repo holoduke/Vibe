@@ -1,6 +1,7 @@
 // GPU particles, the CPU's side (engine/gpu_particles.h): bursts packed into requests, rates.
 #include <catch2/catch_test_macros.hpp>
 #include "engine/gpu_particles.h"
+#include "engine/fire_plume.h"
 
 using namespace vibe;
 
@@ -35,15 +36,116 @@ TEST_CASE("gpu particles: the frame's limits cut the last burst and drop the res
     gpup::set_ready(false);
 }
 
-TEST_CASE("nearby fire uses the idle smoke grid for one tick and keeps its embers", "[gpup]") {
+TEST_CASE("a fire born after grid placement does not leak a long-lived sprite", "[gpup][smoke]") {
     gpup::set_ready(true);
     gpup::clear_queue();
-    gpup::FirePatch patch;
+    gpup::add_fire({2,0,0},2.f,2.f,0.f);
+    gpup::tick_fires(.1f);
+    std::vector<gpup::FirePatch> fires;
+    gpup::fire_candidates({0,0,0},100.f,0,fires);
+    REQUIRE(fires.size() == 1);
+    REQUIRE(gpup::claim_fire(fires[0]));
+    gpup::tick_fires(.1f);
+    gpup::tick_fires(.1f); // one missed claim
+    std::vector<gpup::GpuRequest> req;
+    gpup::pack(req,512,128,1);
+    REQUIRE_FALSE(req.empty());
+    for (const auto& r : req) CHECK(r.meta.z != gpup::Smoke);
+    gpup::tick_fires(.1f);
+    gpup::pack(req,512,128,2);
+    bool smoke = false;
+    for (const auto& r : req) smoke |= r.meta.z == gpup::Smoke;
+    CHECK(smoke);
+    gpup::tick_fires(2.f);
+    gpup::clear_queue();
+    gpup::set_ready(false);
+}
+
+TEST_CASE("several fires share the vehicle field and suppress only their own smoke sprites", "[gpup][smoke]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    std::vector<gpup::FirePatch> fires;
+    const glm::vec3 eye(0,1,0);
+    for (float x : {148.f,42.f,7.f,5.f}) gpup::add_fire({x,0,0},1.f,4.f,0.f);
+    gpup::fire_candidates(eye,fire_plume::kRange,0,fires);
+    REQUIRE(fires.size() == 4);
+    CHECK(fires.front().pos.x == 5.f);
+    const auto held = fires[1].id;
+    gpup::fire_candidates(eye,fire_plume::kRange,held,fires);
+    CHECK(fires.front().id == held);
+
+    smokevol::Inputs sv;
+    sv.volume = sv.on = true;
+    sv.src.resize(4);
+    sv.wheels = 4;
+    fire_plume::feed(sv,fires,0);
+    REQUIRE(sv.src.size() == 10);
+    CHECK(sv.wheels == 4);
+    for (int i=0;i<3;++i) {
+        const auto& fuel = sv.src[4+i];
+        const auto& plume = sv.src[7+i];
+        CHECK(fuel.kind == smokevol::KFlame);
+        CHECK(plume.kind == smokevol::KEngine);
+        CHECK(plume.soot > .8f);
+        CHECK(plume.heat > 0.f);
+        CHECK(plume.patch.y > fuel.patch.y);
+        CHECK(plume.throw_vel.y > 0.f);
+        CHECK(gpup::fluid_fire_at(fires[i].pos));
+    }
+    CHECK_FALSE(gpup::fluid_fire_at(fires.back().pos));
+    gpup::tick_fires(.3f);
+    std::vector<gpup::GpuRequest> req;
+    gpup::pack(req,512,128,1);
+    int sparks=0, fallback=0;
+    for (const auto& r : req) {
+        if (r.meta.z == gpup::Spark) ++sparks;
+        else { CHECK(r.pos.x == 148.f); ++fallback; }
+    }
+    CHECK(sparks == 4);
+    CHECK(fallback == 2);
+    CHECK(gpup::fluid_fire_at({42,0,0}));
+
+    // One remaining source fits a single fire. Unserved fires keep their fallback.
+    sv.src.resize(smokevol::kMaxSources-1);
+    fire_plume::feed(sv,fires,0);
+    CHECK(sv.src.size() == smokevol::kMaxSources);
+    CHECK(sv.src.back().kind == smokevol::KFlame);
+    gpup::tick_fires(.3f);
+    CHECK(gpup::fluid_fire_at(fires.front().pos));
+    CHECK_FALSE(gpup::fluid_fire_at(fires[1].pos));
+    gpup::tick_fires(5.f);
+    CHECK(gpup::fire_count() == 0);
+    CHECK_FALSE(gpup::claim_fire(fires.front()));
+    gpup::clear_queue();
+    gpup::set_ready(false);
+}
+
+TEST_CASE("an anchored ground fire enters the solver once and keeps its embers", "[gpup]") {
+    gpup::set_ready(true);
+    gpup::clear_queue();
+    std::vector<gpup::FirePatch> fires;
     const glm::vec3 eye(0, 1, 0);
     gpup::add_fire({42,0,0}, 1.f, 3.f, 0.f);
-    CHECK_FALSE(gpup::claim_fire(eye, 28.f, patch));
+    gpup::fire_candidates(eye,28.f,0,fires);
+    CHECK(fires.empty());
     gpup::add_fire({5,0,0}, 1.f, 3.f, 0.f);
-    CHECK(gpup::claim_fire(eye, 28.f, patch));
+    gpup::fire_candidates(eye,28.f,0,fires);
+    REQUIRE(fires.size() == 1);
+    const auto patch = fires.front();
+    smokevol::Inputs sv;
+    sv.on = sv.volume = true;
+    smokevol::Box wreck;
+    wreck.c = {5.f,.89f,0.f};
+    wreck.half = {1.f,.56f,2.f};
+    sv.boxes.push_back(wreck);
+    CHECK(smokevol::in_body(wreck,fire_plume::soot(patch).patch));
+    sv.src.push_back(fire_plume::fuel(patch));
+    sv.wheels = 1;
+    fire_plume::feed(sv,fires,patch.id);
+    REQUIRE(sv.src.size() == 2);
+    CHECK(sv.src[1].kind == smokevol::KEngine);
+    CHECK_FALSE(smokevol::in_body(wreck,sv.src[1].patch));
+    CHECK_FALSE(gpup::claim_fire(patch));
     CHECK(patch.pos.x == 5.f);
     CHECK(patch.intensity == 1.f);
     gpup::tick_fires(.3f);
@@ -67,7 +169,7 @@ TEST_CASE("nearby fire uses the idle smoke grid for one tick and keeps its ember
     CHECK(flames == 2);
     gpup::tick_fires(3.f);
     CHECK(gpup::fire_count() == 0);
-    CHECK_FALSE(gpup::claim_fire(eye, 28.f, patch));
+    CHECK_FALSE(gpup::claim_fire(patch));
     gpup::clear_queue();
     gpup::set_ready(false);
 }

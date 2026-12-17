@@ -37,6 +37,7 @@
 #include "engine/car_crashfx.h"
 #include "engine/smoke_volume.h"
 #include "engine/gpu_particles.h"
+#include "engine/fire_plume.h"
 #include "engine/highway.h"
 #include "engine/terrain.h"
 #include "engine/globe.h"
@@ -573,9 +574,9 @@ void VulkanEngine::car_smoke_tick(float dt) {
     //      below 75 % of its health, from under the bonnet, into the smoke volume as its own kind - hot, so it climbs; pale grey
     //      at first, black when the engine is nearly gone (engine/car_smoke.h engine_smoke) -; GPU particles where the volume
     //      does not reach or is off. For every car within 250 m of the eye: a crashed car left standing goes on smoking.
-    if (cdmg_ && gpup::on())
-        for (JeepState* c : jeep_all_) {
-            if (!c || !c->posed) continue;
+    if (cdmg_ && gpup::on()) {
+        auto engine = [&](JeepState* c, bool traffic) {
+            if (!c || !c->posed) return;
             // VIBE_TEST_ENGINE_SMOKE=<health 0..1>[,<frame>:<health>...]: the driven car's engine smokes as at that health (0.6 pale, 0.3 grey, 0.05 a black column); from each <frame> on the next health (1 = none: the dust alone)
             static const char* force_s = std::getenv("VIBE_TEST_ENGINE_SMOKE");
             float force = force_s ? float(std::atof(force_s)) : -1.0f;
@@ -585,9 +586,12 @@ void VulkanEngine::car_smoke_tick(float dt) {
             }
             auto it = cdmg_->cars.find(c);
             CarDamageState::Car* Cp = it != cdmg_->cars.end() ? it->second.get() : (force >= 0.0f && c == jeep_ ? cdmg_->car(*c, true) : nullptr);
-            if (!Cp) continue;
+            if (!Cp) return;
+            const bool fuel_fire = !Cp->st.exploded && Cp->st.burn >= .6f;
+            if (traffic && Cp->st.fire == crashfx::kNoFire && !fuel_fire) return;
             const glm::mat4& B = c->st.body;
-            if (glm::distance(glm::vec3(B[3]), eye) > 250.0f) continue;
+            const float distance = glm::distance(glm::vec3(B[3]),eye);
+            if (distance > (traffic ? 400.f : fire_plume::kRange)) return;
             const float health = force >= 0.0f && c == jeep_ ? force : car_engine_health(*c);
             car_smoke::EngineSmoke es = car_smoke::engine_smoke(health);
             // Escaping coolant flashes to steam while there is liquid left.
@@ -598,17 +602,30 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 if (steam.mass*f>es.mass) { es=steam; es.mass*=f; es.soot=.01f; es.bright=1.f; }
             }
             float fire_rk = 1.0f;      // (an engine fire's smoke: thick and black, wider - car_crashfx.cpp car_fire_smoke)
-            car_fire_smoke(*c, es.mass, es.soot, es.heat, es.rise, es.rate, es.bright, fire_rk);
-            if (es.mass <= 0.0f) continue;
+            bool burning = car_fire_smoke(*c, es.mass, es.soot, es.heat, es.rise, es.rate, es.bright, fire_rk);
+            if (!burning && fuel_fire) {
+                // A punctured tank can ignite before an engine fire starts.
+                const float k = glm::smoothstep(.6f,.9f,Cp->st.burn);
+                es.mass = .095f+.16f*k; es.heat = 3.f+1.6f*k; es.soot = .96f;
+                es.rise = 2.f+1.2f*k; es.rate = 12.f+18.f*k; es.bright = .08f;
+                burning = true;
+            }
+            if (es.mass <= 0.0f || (traffic && !burning)) return;
             CarDamageState::Car& C = *Cp;
             const glm::vec3 lo = C.model ? C.model->shape.lo : glm::vec3(-0.9f, 0.2f, -2.2f);
             const glm::vec3 hi = C.model ? C.model->shape.hi : glm::vec3(0.9f, 1.4f, 2.2f);
             const float by = C.model && C.model->shape.bonnet_y > 0.0f ? C.model->shape.bonnet_y : lo.y + 0.55f * (hi.y - lo.y);
             const glm::vec3 up = glm::normalize(glm::vec3(B[1])), side = glm::normalize(glm::vec3(B[0]));
             const glm::vec3 at(B * glm::vec4(car_damage::on_crushed(C.st.cage, glm::vec3(0.0f, by + 0.03f, lo.z + 0.25f * (hi.z - lo.z))), 1.0f));        // (the front is -z: over the engine, behind the grille) (2026-12-13: on the crushed body)
-            const glm::vec3 vel = c->st.velocity;
+            glm::vec3 vel = c->st.velocity;
+            if (traffic) for (const auto& seen : g_seen)
+                if (seen.car == c) { vel = seen.box.vel; break; }
             const glm::vec4 field = smokevol::field_corner();
-            const bool held = quality > 0 && vol_on && (field.w < 0.5f || smokevol::in_field(at, field));
+            // The previous field may still be parked at the launch pad or
+            // an extinguished fire. A new nearby fire can take over at once.
+            const bool can_anchor = burning && distance < fire_plume::kRange && g_srcs.empty();
+            const bool held = quality > 0 && vol_on && !(fire_sprites && burning) &&
+                (can_anchor || field.w < 0.5f || smokevol::in_field(at, field));
             if (held) {
                 g_smoke_t = 0.0f;
                 smokevol::Source q;
@@ -676,7 +693,20 @@ void VulkanEngine::car_smoke_tick(float dt) {
                 b.floor_y = glm::vec3(B[3]).y - 0.1f;
                 gpup::emit(b);
             }
+        };
+        for (JeepState* c : jeep_all_) engine(c,false);
+        for (const NpcCar& nc : npc_cars_) {
+            if (nc.agent < 0 || !nc.car) continue;
+            const auto it = cdmg_->cars.find(nc.car);
+            if (it == cdmg_->cars.end() || !it->second) continue;
+            if (std::find(jeep_all_.begin(),jeep_all_.end(),nc.car) != jeep_all_.end()) continue;
+            // A parked vehicle normally has no wake. While it burns we
+            // also need its body mask, the ground plane and the open vents.
+            const auto& damage = it->second->st;
+            if (nc.still && (damage.fire != crashfx::kNoFire || damage.burn >= .6f)) one(nc.car,true);
+            engine(nc.car,true);
         }
+    }
 
     // (cars not looked at for a while: forgotten)
     if (frame_number_ % 600 == 0)
@@ -692,23 +722,38 @@ void VulkanEngine::car_smoke_tick(float dt) {
         // the car the finest grid serves: kept while it smokes; when it has not for a second and a half and another
         // car does, the driven car if it is one of those, else the one nearest the eye
         g_prim_t += dt;
-        // A persistent ground fire can use the idle grid. A vehicle takes
-        // precedence immediately, and all other fires stay particle based.
+        // Keep the fine grid close to the active source. A little hysteresis
+        // avoids swapping it between two neighbours when the camera moves.
         static gpup::FirePatch patch;
-        if (g_air_car == &patch && !g_srcs.empty()) g_air_car = nullptr;
-        if (sv.volume && !fire_sprites && g_srcs.empty() &&
-            (!g_air_car || g_air_car == &patch || g_prim_t > 1.5f) &&
-            gpup::claim_fire(eye, 28.0f, patch)) {
-            smokevol::Source fire;
-            fire.kind = smokevol::KFlame;
-            fire.radius = glm::clamp(.36f * patch.size, .30f, .68f);
-            fire.patch = fire.centre = patch.pos + glm::vec3(0, .56f * fire.radius, 0);
-            fire.smoke = glm::clamp(.64f * patch.size, .08f, 1.6f) * patch.intensity;
-            fire.throw_vel.y = 2.4f * std::sqrt(patch.size);
-            fire.heat = 3.0f;
-            add_src(&patch, fire);
-            g_smoke_t = 0.0f;
-        }
+        static std::vector<gpup::FirePatch> fires;
+        fires.clear();
+        if (sv.volume && !fire_sprites)
+            gpup::fire_candidates(eye,fire_plume::kRange,g_air_car == &patch ? patch.id : 0,fires);
+        const bool active = std::any_of(g_srcs.begin(), g_srcs.end(), [](const Src& q) {
+            return q.car == g_air_car && q.q.smoke > 0.f;
+        });
+        if (!fires.empty() && g_srcs.size() < smokevol::kMaxSources) {
+            float vehicle = 1.e9f;
+            for (const Src& q : g_srcs) {
+                if (q.q.smoke <= 0.f) continue;
+                const float d = q.car == g_driven ? -1.f : glm::distance(q.q.patch,eye);
+                vehicle = std::min(vehicle,d);
+            }
+            const auto& best = fires.front();
+            const float distance = glm::distance(eye,best.pos);
+            if (distance + (g_air_car == &patch ? -2.f : 2.f) < vehicle) {
+                if (g_air_car != &patch || patch.id != best.id) {
+                    g_air_have_want = g_air_have_p0 = false;
+                    g_air_car = &patch;
+                }
+                patch = best;
+                add_src(&patch,fire_plume::fuel(patch));
+                g_smoke_t = 0.f;
+            } else if (g_air_car == &patch) g_air_car = nullptr;
+        } else if (g_air_car == &patch && !g_srcs.empty()) g_air_car = nullptr;
+        if (g_air_car != &patch && !active && !g_srcs.empty() &&
+            std::any_of(g_srcs.begin(),g_srcs.end(),[](const Src& q){ return q.q.kind == smokevol::KFlame; }))
+            g_air_car = nullptr;
         for (const Src& q : g_srcs) if (q.car == g_air_car) g_prim_t = 0.0f;
         if (!g_srcs.empty() && (!g_air_car || g_prim_t > 1.5f)) {
             const void* best = nullptr; float bd = 1.0e9f;
@@ -822,6 +867,7 @@ void VulkanEngine::car_smoke_tick(float dt) {
             std::sort(g_seen.begin(), g_seen.end(), [&](const Seen& a, const Seen& b) { return glm::distance(a.p0, sv.focus_outer) < glm::distance(b.p0, sv.focus_outer); });
             for (const Seen& sn : g_seen)
                 if (sn.car != g_air_car && sv.boxes.size() < size_t(smokevol::kMaxBoxes) && glm::distance(sn.p0, sv.focus_outer) < 32.0f) sv.boxes.push_back(sn.box);
+            fire_plume::feed(sv,fires,g_air_car == &patch && sv.wheels > 0 ? patch.id : 0);
         } else if (g_smoke_t >= keep) { g_air_car = nullptr; g_air_have_want = false; g_air_have_want2 = false; g_air_have_want3 = false; g_air_have_p0 = false; }
     }
     // ---- the vortons, and what the particles are told of them
