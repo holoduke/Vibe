@@ -403,10 +403,10 @@ bit more yellow. But not near rivers."
   pick varied it), and a front's place, shoaling and break go by the depth - on the bay's even 1 in 20 slope the depth is the
   same all along the beach, so a front rose out of the sea and broke along its whole length in the same instant, and ended
   where the shelf sank away (`beach_shore.glsl`'s end blend), along a line. THE FIX (`su_wave`, `su_deep_k`, `SuPl`):
-  each wave (n its cycle, j its front) has its place in a SET (m = 4 n + j, one every 5 s; groups of seven, 0.55 - 1.15 of
-  the height), its own CREST along the coast (value noise of ~90 m cells at an offset of its own, cut at a level its set
-  picks: a set's waves are long crests with few gaps, a lull's short pieces; a crest's end tapers to a seventh over 20 - 40 m)
-  and its own outer edge (0.8 - 1.2 x the zone's width). The height along a crest varies, so it breaks first where it is
+  waves arrive every 5 s in sets of seven. The wave index is `4 * n - j` for cycle `n` and slot `j`. The set scales
+  the wave height by 0.55 to 1.15. Each wave samples a different offset of the same 90 m noise field along the coast.
+  Long crests give way to short segments during a lull. Each crest tapers to 30% over 20 to 40 m. Its outer edge
+  ranges from 0.8 to 1.2 times the zone's width. The height along a crest varies, so it breaks first where it is
   highest (deeper water) and the break runs along the crest toward its ends - it PEELS (no code for the peel: it is the
   breaking rule on an uneven crest). Small waves (crest ends, lulls) break with little white (`ws`); the deep water's limit
   for fronts wanders 0.7 - 1.3 along the coast (no straight end). All per-wave numbers are made ONCE a pixel in `su_place`
@@ -420,6 +420,22 @@ bit more yellow. But not near rivers."
   straight depth lines - no bar or rip channel in the bay's bed); the dark strip of wet sand under the swash at the waterline
   is as before; foam does not drift along the beach (no longshore current); the reference game's look was not compared side
   by side.
+- **Breaking waves and draining sand (2026-12-17)**. The [coastal demo](https://github.com/wlejon/broworkshop/tree/5c7b04aefbfa30a3ce3a7cb999fab0ae5156c3e6/demos/shore)
+  moves foam through a [shallow-water grid](https://github.com/wlejon/broworkshop/blob/5c7b04aefbfa30a3ce3a7cb999fab0ae5156c3e6/lib/nature/shaders/surf.bk)
+  and distinguishes a recently exposed [film of water](https://github.com/wlejon/broworkshop/blob/5c7b04aefbfa30a3ce3a7cb999fab0ae5156c3e6/demos/shore/shaders/ground.bk)
+  from damp sand. Vibe keeps the offshore FFT, analytic surf and local wake solver. We use the distance behind
+  the strongest front and its height to approximate its [rolling whitewater](https://github.com/wlejon/broworkshop/blob/5c7b04aefbfa30a3ce3a7cb999fab0ae5156c3e6/lib/nature/shaders/sea.bk#L102-L129)
+  without a persistent grid over every beach. This does not simulate longshore transport.
+  The four slots use positive phase offsets, so the arrival index is `4 * n - j`. Both `su_at` and `surf::eta`
+  fade the last shoulder of the broken wave over 1.6 s as its wash runs inland. The wave pushes up to 16 cm of
+  water ahead of the advancing sheet. Foam on the thin edge has its own depth fade. Applying the normal 8 cm
+  fade to it again in the final bed blend would hide it. The wet sand uses the retreat time of this wave and
+  the preceding cycle. Its sky reflection fades over four seconds.
+  The grid, intersection search, water normals and wet sand sample the beach slope over two metres using
+  `terrain_bed_lod`. The real terrain still clips the sheet. Camera-dependent rills and 3 cm sand ripples
+  affect this contact, but the wave direction and speed depend on the underlying bed. To check the wash
+  in motion, use `VIBE_SHOT_CLOCK=1 VIBE_TEST_ANIM_FROM=0` and the view `2071.4,21.5,2694,0.87,-0.16`
+  with `VIBE_TEST_WATER_WIND=10.7,180`. The surf tests use the `[water]` tag.
 - **Tyre marks: no displacement popping in (2026-12-08; the owner: "the tire marks in dirt have displacement with a too-close
   distance cut-off. you see it popping in")**. THE CAUSE (`terrain_rm_pebbles.glsl track_soil`): the ruts' RELIEF (the berms
   the screen-space displacement draws; it can only raise ground) exists only in the fine window round the eye (64 m, so

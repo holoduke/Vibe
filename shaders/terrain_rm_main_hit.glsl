@@ -250,23 +250,25 @@
         //  hard edge along the weight's contour; now it reaches less far up the sand as the weight fades)
         float swk = wt_sea_k(Pg.xz) * wt_surf_k(Pg.xz);
         if (z0 > -0.05 && z0 < 1.4 * su_h0(W) * swk + 0.05 && swk > 0.02) {      // (wt_surf_k: not on the river mouth's banks)
-            float b0 = terrainM_lod(Pg.xz, t);
-            vec2  g  = vec2(terrainM_lod(Pg.xz + vec2(1.0, 0.0), t) - b0, terrainM_lod(Pg.xz + vec2(0.0, 1.0), t) - b0);
+            float b0 = terrain_bed_lod(Pg.xz, t, true);
+            vec2 g = 0.5 * (vec2(terrain_bed_lod(Pg.xz + vec2(2.0, 0.0), t, true),
+                                 terrain_bed_lod(Pg.xz + vec2(0.0, 2.0), t, true)) - b0);
+            float bedZ = b0 - lv;
             float be = length(g);
             SuPl  pl = su_place(Pg.xz);
             float tw_t = scene.water_params.w;
-            SuAt  S  = su_at(z0, be, tw_t, pl, W);
-            if (swk * S.eta > z0 + 0.004) {
+            SuAt  S  = su_at(bedZ, be, tw_t, pl, W);
+            if (swk * S.eta > z0 + 0.002) {
                 float ta = max(0.0, t - (swk * S.eta - z0 + 0.3) / -rd.y), tb = t;
                 for (int i = 0; i < 9; ++i) {
                     float tm = 0.5 * (ta + tb);
                     vec3  Pm = ro + rd * tm;
-                    float zm = z0 + dot(g, Pm.xz - Pg.xz);
+                    float zm = bedZ + dot(g, Pm.xz - Pg.xz);
                     if (Pm.y - lv > swk * su_at(zm, be, tw_t, pl, W).eta) ta = tm; else tb = tm;
                 }
                 t_water = tb;
                 wt_swash_hit = true;
-                wt_swash_d = -z0 / max(be, 0.004);
+                wt_swash_d = -bedZ / max(be, 0.004);
             }
         }
     }
@@ -373,7 +375,7 @@
             float bed0 = 0.0, bx = 0.0, bz = 0.0, dep = 0.0;
             RM_ONE_COPY for (int i = 0; i < 3; ++i) {
                 vec2 q = pw.xz + (i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0));
-                float b = water_only ? meshHeight(q) : terrainM_lod(q, t_water);
+                float b = water_only ? meshHeight(q) : terrain_bed_lod(q, t_water, su_on() && wt_surf_k(pw.xz) > 0.01);
                 if (i == 0) { bed0 = b; dep = water_y - bed0; if (!(scene.water_flags.z > 0.5 && dep < 60.0)) break; }
                 else if (i == 1) bx = b; else bz = b;
             }

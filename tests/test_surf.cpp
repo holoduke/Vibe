@@ -15,20 +15,25 @@ using namespace vibe;
 namespace {
 // A straight beach along z at x = 2080 (the bay's waterline), a coast 600 m long.
 constexpr float kX = 2080.0f, kZ0 = 2400.0f, kLen = 600.0f;
+
+// The offsets are added to the clock. After slot 0 the next arrival is
+// slot 3 of the following cycle, then 2, 1 and 0 again.
+float crest(int m, float z) {
+    return surf::wave(float((m + 3) / 4), (4 - m % 4) % 4, glm::vec2(kX, z)).x;
+}
 }
 
 TEST_CASE("surf: a wave's crest ends along the coast instead of running the whole beach", "[water]") {
     int uneven = 0, total = 0;
     for (int m = 0; m < 56; ++m) {
-        const float n = float(m / 4);
-        const int j = m % 4;
         float lo = 1e9f, hi = 0.0f;
         for (float z = kZ0; z <= kZ0 + kLen; z += 4.0f) {
-            const float f = surf::wave(n, j, glm::vec2(kX, z)).x;
+            const float f = crest(m, z);
             lo = std::min(lo, f); hi = std::max(hi, f);
         }
         REQUIRE(hi > 0.0f);
-        REQUIRE(hi <= 1.16f);
+        // Each slot must belong to the chronological set, even across a wrap.
+        REQUIRE(hi <= 0.55f + 0.60f * surf::set_of(float(m)) + 1e-5f);
         ++total;
         if (lo < 0.6f * hi) ++uneven;
     }
@@ -40,7 +45,7 @@ TEST_CASE("surf: waves come in sets - big ones, then a lull", "[water]") {
     std::vector<float> mean;
     for (int m = 0; m < 28; ++m) {
         float s = 0.0f; int k = 0;
-        for (float z = kZ0; z <= kZ0 + kLen; z += 6.0f, ++k) s += surf::wave(float(m / 4), m % 4, glm::vec2(kX, z)).x;
+        for (float z = kZ0; z <= kZ0 + kLen; z += 6.0f, ++k) s += crest(m, z);
         mean.push_back(s / float(k));
     }
     // within every run of seven waves (35 s) the biggest is clearly bigger than the smallest
@@ -59,7 +64,7 @@ TEST_CASE("surf: a wave breaks first where it is highest and the break runs alon
     for (int m = 0; m < 40; ++m) {
         float dmin = 1e9f, dmax = 0.0f;
         for (float z = kZ0; z <= kZ0 + kLen; z += 4.0f) {
-            const float hv = H0 * surf::wave(float(m / 4), m % 4, glm::vec2(kX, z)).x;
+            const float hv = H0 * crest(m, z);
             if (hv < 0.15f) continue;      // (too small to break before the swash)
             const float Db = hv * 1.2f / 0.78f / b;
             dmin = std::min(dmin, Db); dmax = std::max(dmax, Db);
@@ -70,6 +75,26 @@ TEST_CASE("surf: a wave breaks first where it is highest and the break runs alon
     }
     REQUIRE(total > 20);
     CHECK(peeling >= total * 3 / 4);
+}
+
+TEST_CASE("surf: the trailing shoulder survives the start of the run-up", "[water]") {
+    // At 5 cm depth the bore still has a visible tail a metre behind its nose.
+    // Sample both sides of the actual transition, including the local phase.
+    constexpr float b = 0.05f;
+    const glm::vec2 p(kX + 1.0f, 2700.0f);
+    const float phase = surf::phase(p);
+    for (int n = 1; n <= 4; ++n) {
+        for (int j = 0; j < 4; ++j) {
+            const float arrival = surf::kIn + 20.0f * (float(n) - phase - (float(j) + 0.5f) * 0.25f);
+            auto level = [&](float offset) {
+                return surf::eta(p, -b, b, arrival + offset, 9.5f, glm::vec2(0.0f));
+            };
+            CAPTURE(n, j);
+            CHECK(std::abs(level(-0.001f) - level(0.001f)) < 0.002f);
+            CHECK(level(0.001f) > 0.005f);
+            CHECK(level(0.35f) > 0.005f);
+        }
+    }
 }
 
 TEST_CASE("surf: the deep water's limit wanders along the coast (no straight end where a shelf sinks)", "[water]") {

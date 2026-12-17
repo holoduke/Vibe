@@ -82,10 +82,11 @@
                 wt_sl = mix(wt_st.sslope, wt_st.slope, wt_face);
             }
         }
-        float wt_bed_y = water_only ? meshHeight(wpos.xz) : terrainM_lod(wpos.xz, t_water);
-        float wt_depth = max(0.0, water_y - wt_bed_y);
         float wt_seak  = wt_sea_k(wpos.xz);
         float wt_surfk = wt_seak * wt_surf_k(wpos.xz);      // (the surf's weight: the sea's, less the river mouth's banks - terrain_rm_water.glsl)
+        float wt_bed_y = water_only ? meshHeight(wpos.xz) :
+                         terrain_bed_lod(wpos.xz, t_water, su_on() && !wt_in_stream && wt_surfk > 0.01);
+        float wt_depth = max(0.0, water_y - wt_bed_y);
         wt_W = mix(wt_W, max(wt_W, scene.water_sun.z), wt_seak);     // (the open sea: its own wind, a sea breeze at least - environment.cpp sea_wind)
         float wave_str = scene.water_params.z * wt_lake();      // (calm in still air, rough in a gale: environment.cpp)
         float wave_t   = scene.water_params.w;
@@ -1045,6 +1046,8 @@
         //  wt_shore_d, water_waves.glsl ww_shore_dist: s = distance / 25 m, so the fronts come in
         //  evenly along a steep coast as along a flat beach; VIBE_NO_SHORE_SDF=1: the depth again.)
         float wt_surf_foam = 0.0, wt_surf_crest = 0.0, wt_surf_face = 0.0;
+        vec2 wt_inland = vec2(0.0);
+        float wt_off = 0.0;
         float wt_surf_roll = 0.0;       // (the surf's white water itself: the crest's line, the bore's face, the swash's edge - water_surf.glsl SuAt.roll)
         bool  wt_surf_sdf = scene.water_flags.z > 0.5 && wt_shore_d < 1e3;
 #ifndef VIBE_WATER
@@ -1056,15 +1059,18 @@
             // its white water into the shore's lace below (which it replaces at the sea).
             float su_W = su_wind();
             float z0 = wt_bed_y - wt_lv0;
-            vec2  g  = vec2(terrainM_lod(wpos.xz + vec2(1.0, 0.0), t_water) - wt_bed_y, terrainM_lod(wpos.xz + vec2(0.0, 1.0), t_water) - wt_bed_y);
+            // Same two-metre bed gradient as the surface search and CPU buoyancy.
+            vec2 g = 0.5 * (vec2(terrain_bed_lod(wpos.xz + vec2(2.0, 0.0), t_water, true),
+                                terrain_bed_lod(wpos.xz + vec2(0.0, 2.0), t_water, true)) - wt_bed_y);
             float be = length(g);
+            wt_inland = g / max(be, 0.004);
             SuPl  pl = su_place(wpos.xz);
             const float e = 0.1;
             float E0 = 0.0, E1 = 0.0, E2 = 0.0, F0 = 0.0, C0 = 0.0, A0 = 0.0, R0 = 0.0;
             for (int i = 0; i < 3; ++i) {
                 vec2 o = i == 1 ? vec2(e, 0.0) : i == 2 ? vec2(0.0, e) : vec2(0.0);
                 SuAt S = su_at(z0 + dot(g, o), be, wave_t, pl, su_W);
-                if (i == 0) { E0 = S.eta; F0 = S.foam; C0 = S.crest; A0 = S.face; R0 = S.roll; } else if (i == 1) E1 = S.eta; else E2 = S.eta;
+                if (i == 0) { E0 = S.eta; F0 = S.foam; C0 = S.crest; A0 = S.face; R0 = S.roll; wt_off = S.behind; } else if (i == 1) E1 = S.eta; else E2 = S.eta;
             }
             wt_surf_roll = clamp(R0, 0.0, 1.0) * wt_surfk;
             vec2 sl = vec2(E1 - E0, E2 - E0) / e;
@@ -2424,13 +2430,17 @@
                 // foam keeps narrow holes, thin foam is mostly holes - so the
                 // bed shows through it.
                 if (band > 0.01) {
-                    vec2  fq = wpos.xz + vec2(wave_t * 0.06, -wave_t * 0.04) + (lap_n - 0.5) * 0.25;
-                    float c1 = foam_cells(fq * 3.2 + 0.15 * sin(wave_t * 0.7 + fq.yx * 2.0));
-                    float c2 = foam_cells(fq * 8.5 + 7.3);
                     float thick = clamp(band * 1.6, 0.0, 1.0);
-                    float wall1 = 1.0 - smoothstep(0.04 + 0.22 * thick, 0.16 + 0.55 * thick, c1);
-                    float wall2 = 1.0 - smoothstep(0.03 + 0.15 * thick, 0.14 + 0.40 * thick, c2);
-                    float lace  = max(wall1, 0.75 * wall2 * mix(0.4, 1.0, wall1 + thick));
+                    float lace = 0.0;
+                    // The open sea uses its own foam below, so it can skip both cell searches.
+                    if (wt_seak < 1.0) {
+                        vec2  fq = wpos.xz + vec2(wave_t * 0.06, -wave_t * 0.04) + (lap_n - 0.5) * 0.25;
+                        float c1 = foam_cells(fq * 3.2 + 0.15 * sin(wave_t * 0.7 + fq.yx * 2.0));
+                        float c2 = foam_cells(fq * 8.5 + 7.3);
+                        float wall1 = 1.0 - smoothstep(0.04 + 0.22 * thick, 0.16 + 0.55 * thick, c1);
+                        float wall2 = 1.0 - smoothstep(0.03 + 0.15 * thick, 0.14 + 0.40 * thick, c2);
+                        lace = max(wall1, 0.75 * wall2 * mix(0.4, 1.0, wall1 + thick));
+                    }
                     // THE SEA'S FOAM (2026-12-01, "the foam on the beach reads as polka dots"): the cell walls
                     // above (Voronoi F1 thresholds) left round holes of equal size everywhere - a lake's lace
                     // the owner asked for, not surf. At the sea the foam is the reference's kind of texture
@@ -2484,9 +2494,14 @@
             foam_cover = foam_mix * scene.water_foam_color.a;
             // (the surf's white water is white: not scaled down by the shore lace's strength setting)
             if (su_on() && max(wt_surf_foam, wt_surf_roll) > 0.0) {
-                // broken into clots and streaks 0.4 - 1.2 m across (coarse enough to stay white at 50 m;
-                // the fine lace above is for the thin foam left behind)
-                float brk = 0.6 * tile_noise2(wpos.xz, 0.85, vec2(5.0, 1.0)) + 0.4 * tile_noise2(wpos.xz, 2.6, vec2(9.0, 4.0));
+                // The thick white roller rides the crest. Its cells turn down
+                // the face. The thinner lace behind it follows the surface flow.
+                float footprint = max(t_water, 0.05) * 2.0 * scene.viewport.w;
+                vec2 ridge = wpos.xz + wt_inland * clamp(wt_off, -0.65, 1.5);
+                float tumble = wt_off + 0.65 * (wpos.y - wt_lv0);
+                float mass = tile_noise2(ridge, 0.94, vec2(1.6, 0.55) * tumble + vec2(0.54, -0.27) * wave_t);
+                float grain = tile_noise2(ridge, 3.2, vec2(2.3, -3.1) * tumble + vec2(1.23, -0.81) * wave_t);
+                float brk = mix(mass, grain, 0.43 * (1.0 - smoothstep(0.08, 0.30, footprint)));
                 // (2026-12-03, "can it be more smooth": the white water's amount jumps at a front and at the sheet's
                 //  edge, and a threshold on a jump is a stair of whole pixels - twice as coarse at half render size,
                 //  and the upscaler has no history for a thing that moves over the surface. The threshold is widened
@@ -2494,16 +2509,24 @@
                 // (sea round 3: the ROLL - the crest's line, the bore's face, the swash's edge - is the solid white;
                 //  the amount a front leaves behind is not thresholded into clots any more, it is the lace above.
                 //  The roll is frayed along its length by the noise, not cut into blobs.)
-                float sx  = wt_surf_roll * (0.70 + 0.60 * brk);
+                // Vary the coverage even at full roll strength. Saturating
+                // the whole front made smooth shelves look painted white.
+                float sx = wt_surf_roll * (0.22 + 1.22 * brk);
                 float sfw = SW_ON(262144) ? min(fwidth(sx), 0.5) : 0.0;
-                float wsolid = smoothstep(0.30 - sfw, 0.62 + sfw, sx);
+                float wsolid = smoothstep(0.20 - 0.38 * sfw, 0.91 + 0.48 * sfw, sx);
+                float bubbles = 0.42;
                 // (2026-12-03: frayed and holed by the sea's lace at the pixel's scale - beyond 35 m it was a smooth
                 //  white blob; and its white not one flat value: thinner where the lace is thin)
                 if (SW_ON(262144)) {
-                    float lc = wt_sea_lace(wpos.xz, max(t_water, 0.05) * 2.0 * scene.viewport.w);
-                    wsolid *= smoothstep(0.24, 0.70, lc + 0.45 * wsolid * wt_surf_roll) * (0.74 + 0.26 * smoothstep(0.2, 0.8, lc));
+                    vec2 roll_p = ridge - wt_inland * (0.82 * tumble + 0.10 * sin(wave_t * 2.0));
+                    bubbles = wt_sea_lace(roll_p, footprint);
+                    float clumps = smoothstep(0.18, 0.74, bubbles + 0.36 * brk);
+                    wsolid *= mix(clumps, 1.0, 0.38 * wsolid);
                 }
-                foam_cover = max(foam_cover, 0.95 * max(wsolid, min(band, 1.0) * smoothstep(0.0, 0.30, wt_surf_foam)));
+                // Tops catch the skylight, the folded front is self-shaded.
+                float crown = smoothstep(0.0, 0.32, wt_off);
+                wt_white *= 1.0 + wsolid * (0.48 * (brk - 0.50) + 0.50 * (bubbles - 0.40) + 0.28 * crown - 0.10);
+                foam_cover = max(foam_cover, 0.98 * max(wsolid, min(band, 1.0) * smoothstep(0.0, 0.30, wt_surf_foam)));
             }
 #else /* VIBE_WATER */
             foam_cover = foam_mix * scene.water_foam_color.a * foam_op;
@@ -2803,7 +2826,13 @@
 #ifndef VIBE_WATER
         // The soft water edge: over the last centimetres the bed itself (the mesh terrain's
         // water plane fades by its alpha instead, below).
-        if (wt_bed_col.x >= 0.0 && wt_edge < 1.0) col_w = mix(wt_bed_col, col_w, wt_edge);
+        // Foam already has a depth fade of its own. Fading the bubbles
+        // through the water's 8 cm edge again erased the thin advancing lip.
+        float surf_cover = max(wt_surf_foam, wt_surf_roll) > 0.0 ? foam_cover : 0.0;
+        if (wt_bed_col.x >= 0.0 && wt_edge < 1.0) {
+            vec3 bed = mix(wt_bed_col, scene.water_foam_color.rgb * wt_white, surf_cover);
+            col_w = mix(bed, col_w, wt_edge);
+        }
 #endif
         // Apply the same volumetric fog as terrain (reuse the
         // existing block by jumping to a tail). To keep the diff
@@ -2912,9 +2941,8 @@
         // surface's own texture: its white goes into the guide's albedo by its cover, and the reconstruction
         // places the edge at the window's resolution as it does for any texture.
         if (SW_ON(262144) && wt_seak > 0.01)
-            // (sea round 3: x the soft edge - over the sheet's last centimetres the picture is the BED's (wt_edge
-            //  above), and a guide that said "white" there set the foam's rim against the sand in render pixels)
-            wt_guide_alb = mix(wt_guide_alb, vec3(0.88), clamp(max(foam_cover, dbg_wcap) * wt_seak, 0.0, 1.0) * wt_edge);
+            // The reconstruction guide must see the same foam as the bed blend.
+            wt_guide_alb = mix(wt_guide_alb, vec3(0.88), clamp(max(surf_cover, max(foam_cover, dbg_wcap) * wt_edge) * wt_seak, 0.0, 1.0));
         {
             vec3  gn = wt_guide_n / (abs(wt_guide_n.x) + abs(wt_guide_n.y) + abs(wt_guide_n.z));
             vec2  oe = gn.z >= 0.0 ? gn.xy : (1.0 - abs(gn.yx)) * vec2(gn.x >= 0.0 ? 1.0 : -1.0, gn.y >= 0.0 ? 1.0 : -1.0);

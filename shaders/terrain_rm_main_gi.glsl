@@ -26,7 +26,8 @@
     // (a mirror at the line). Here - after the baked ground texture - so the moving line is never
     // baked; before the bounce light, which takes this albedo.
     float sw_line = -1e9, sw_swash_edge = 0.0;
-    float sw_w = sw_terrain_band(pos, sw_line, sw_swash_edge);
+    float wash_film;
+    float sw_w = sw_terrain_band(pos, sw_line, sw_swash_edge, wash_film);
     if (sw_w > 0.0) mate = sw_wet_albedo(mate, sw_wet_m(sw_w));
     vec3 gi_indirect = vec3(0.0);
     // Terrain GI sample count capped (was scene.rt_flags2.x directly).
@@ -495,7 +496,12 @@
                 //  breeze, broken, none on still water; it drew a thin white line along every bank)
                 float sk_f = wt_sea_k(pos.xz);
                 shore_foam *= mix(0.5 * smoothstep(0.2, 0.8, wt_lake()) * smoothstep(0.35, 0.75, tile_noise2(pos.xz, 0.6, vec2(11.0))), 1.0, sk_f);
-                if (sw_swash_edge > 0.0) shore_foam = max(shore_foam * (1.0 - sk_f), sw_swash_edge * flat_w);
+                if (su_on() && sk_f > 0.0) {
+                    // Drop the lake's oscillating stripe even between sea waves.
+                    float swash = sk_f * wt_surf_k(pos.xz);
+                    shore_foam = max(shore_foam * (1.0 - swash), sw_swash_edge * flat_w);
+                    shore_foam = max(shore_foam, 0.34 * wash_film * wash_film * flat_w);
+                } else if (sw_swash_edge > 0.0) shore_foam = max(shore_foam * (1.0 - sk_f), sw_swash_edge * flat_w);
             }
             // The beach itself: bare sand with darker grit and pebbles from
             // the waterline up to about 70 cm above it (also under water).
@@ -565,6 +571,7 @@
             if (GND_SSDM && g_gnd_ssdm_h > 0.0) g_gnd_ssdm_h = max(g_gnd_ssdm_h * (1.0 - 0.9 * puddle), 0.006 * kGndSsdmMax);
             }
             vec3 pn_n = normalize(mix(nor, vec3(0.0, 1.0, 0.0), max(max(pd_flat, 0.5 * wet), 0.92 * shore * smoothstep(0.55, 0.85, nor.y))));
+            pn_n = normalize(mix(pn_n, vec3(0,1,0), 0.74 * wash_film));
             if (puddle > 0.01 && pd < 60.0) {
                 vec3 rw = water_ripples(pos.xz);
                 pn_n = normalize(vec3(pn_n.x - rw.x * puddle, pn_n.y, pn_n.z - rw.y * puddle));
@@ -587,12 +594,13 @@
             if (SW_ON(1)) {
                 // (the band's roughness (1 - w') r: a mirror at the waterline fading up the bank;
                 //  its darkening is already in the albedo, above)
-                film = max(film, 0.4 * shore * shore);      // (x 0.4: at full mirror the line glinted as a white strip along the bank)
+                film = max(film, mix(0.4 * shore * shore, 0.94, wash_film));      // (x 0.4: at full mirror the line glinted as a white strip along the bank)
             } else {
             film = max(film, 0.40 * shore);                          // the glassy sheet on wet sand
             col *= mix(1.0, 0.70, shore * (1.0 - puddle));           // soaked sand is darker
             }
             col *= mix(1.0, 0.55, puddle);
+            col *= 1.0 - 0.75 * Fw * wash_film;
             col += skyr * Fw * film * ao_shaped;
             float sg = max(dot(normalize(rr), sunDir), 0.0);
             float sg2 = sg * sg; float sg8 = sg2 * sg2 * sg2 * sg2;

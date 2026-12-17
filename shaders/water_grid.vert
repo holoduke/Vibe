@@ -91,7 +91,7 @@ void main() {
         vec3 bed = vec3(0.0);
         for (int i = 0; i < 3; ++i) {
             vec2 pos = i == 0 ? xz : xz + (i == 1 ? vec2(e, 0.0) : vec2(0.0, e));
-            bed[i] = terrainM_lod(pos, t);
+            bed[i] = terrain_bed_lod(pos, t, su_on() && wt_surf_k(xz) > 0.01);
             if (i == 0 && !(scene.water_flags.z > 0.5 && wl - bed.x < 60.0)) break;
         }
         float bed0 = bed.x;

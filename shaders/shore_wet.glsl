@@ -86,8 +86,8 @@ float sw_swash(vec2 xz, float t) {
 // the stream's surface) and the solver's surface less 0.1 W; at the sea the swash's height, never
 // below a dry line under the high water (0.55 of the swash's reach): below it the sand stays wet.
 // line: the waterline used (m), swash_edge: 0..1 at the swash's moving edge (its foam line).
-float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
-    line = -1e9; swash_edge = 0.0;
+float sw_terrain_band(vec3 p, out float line, out float swash_edge, out float wash_film) {
+    line = -1e9; swash_edge = 0.0; wash_film = 0.0;
     if (!SW_ON(1) || scene.water_params.x < 0.5) return 0.0;
     float wl = scene.water_params.y;
 #ifdef VIBE_WATER_LEVEL_GLSL
@@ -109,20 +109,25 @@ float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
                 // the foam line rides the sheet's edge, and a little foam is left at the mark.
                 float Ws = su_wind();
                 float tl = distance(p, scene.camera_pos.xyz);
-                float b0 = terrainM_lod(p.xz, tl);
-                vec2  g  = vec2(terrainM_lod(p.xz + vec2(1.0, 0.0), tl) - b0, terrainM_lod(p.xz + vec2(0.0, 1.0), tl) - b0);
-                SuAt  S  = su_at(p.y - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);
+                float b0 = terrain_bed_lod(p.xz, tl, true);
+                vec2 g = 0.5 * (vec2(terrain_bed_lod(p.xz + vec2(2.0, 0.0), tl, true),
+                                     terrain_bed_lod(p.xz + vec2(0.0, 2.0), tl, true)) - b0);
+                SuAt  S  = su_at(b0 - wl, length(g), scene.water_params.w, su_place(p.xz), Ws);
                 sk *= wt_surf_k(p.xz);      // (no surf, so no swash, on the river mouth's banks)
                 // Sand retains water in pockets between waves. Keep the actual sheet edge
                 // tied to the simulation and break up only the damp mark left by retreat.
                 float pockets = tile_noise2(p.xz, 0.57, vec2(2.1, 5.3)) - 0.5;
+                // Draining water reflects the sky for a few seconds. Damp
+                // sand remains dark longer, even after the film has gone.
+                wash_film = S.film * sk * (1.0 - smoothstep(0.10, 0.28, length(g))) *
+                            smoothstep(0.0, 0.14, S.film + 0.16 * pockets);
                 float dry = wl + (0.4 + 0.12 * pockets) * su_h0(Ws) * sk;
                 line = max(line, max(wl + sk * max(S.edge, S.peak), dry));
                 float z = p.y - wl;
                 swash_edge = sk * max((1.0 - smoothstep(0.0, 0.03, abs(z - S.edge - 0.01))) * step(0.02, S.edge),
                                       S.film * smoothstep(-0.26, 0.30, pockets) *
                                       (1.0 - smoothstep(0.0, 0.032, abs(z - S.peak + pockets * 0.035))));
-                return sw_band(p.y, line, W, p.xz);
+                return max(wash_film, sw_band(p.y, line, W, p.xz));
             }
             float R =0.12 + 0.48 * clamp(max(scene.water_wind.z, scene.water_sun.z) / 20.0, 0.0, 1.0);      // (the open sea's wind: environment.cpp sea_wind)
             float sw = sw_swash(p.xz, scene.water_params.w) * sk;
@@ -132,5 +137,9 @@ float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
         }
     }
     return sw_band(p.y, line, W, p.xz);
+}
+float sw_terrain_band(vec3 p, out float line, out float swash_edge) {
+    float unused;
+    return sw_terrain_band(p, line, swash_edge, unused);
 }
 #endif

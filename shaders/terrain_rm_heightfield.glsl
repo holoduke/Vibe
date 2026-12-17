@@ -351,6 +351,18 @@ float terrainM_lod(vec2 p, float ray_t) {
 }
 
 
+// The wave field uses the same bed as CPU buoyancy. The near-camera
+// sand ripples are 3 cm high on a 5 cm/m beach. Including them in the
+// gradient puts stripes through the surf that move as the detail fades.
+// Leave the real ground hit alone so exposed ridges can still show.
+float terrain_bed_lod(vec2 p, float ray_t, bool surf) {
+    bool saved = g_rm_no_relief;
+    g_rm_no_relief = saved || surf;
+    float h = terrainM_lod(p, ray_t);
+    g_rm_no_relief = saved;
+    return h;
+}
+
 // Variant of terrainH_lod that takes a precomputed plateau weight,
 // so callers like calcNormal — which evaluates the FBM at three
 // points within ~2 cm of each other — can compute plateauWeight
