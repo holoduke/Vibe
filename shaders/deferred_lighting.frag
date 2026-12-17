@@ -2773,6 +2773,19 @@ void dl_main(ivec2 frag, float z_buf) {
     // (the mouth's inside, 17: the sky's fill, the bounce and the lamps, too, only as far as they come in through the lips)
     if (material_id == 17) { sky_fill *= eye_ao; gi_indirect *= eye_ao; point_term *= eye_ao; }
     // (people's capsules, pcap: the bounce rays and the sky's fill see no person - they are traced against what stands still)
+    // Close to trees, the crown breaks up the reflected sky. Diffuse light scattered
+    // through the canopy picks up the surface colour and reveals the form of shaded bark.
+    float woodland = foliage ? 1.0 - smoothstep(18.0, 80.0, cam_dist) : 0.0;
+    if (woodland > 0.0) {
+        float dry = smoothstep(0.24, 0.55, roughness) * (1.0 - wx_sc);
+        float daylight = smoothstep(0.08, 0.65, scene.sun_color.a) * smoothstep(0.0, 0.35, L.y);
+        // Solid back faces skip the sun ray. Fade across the terminator so both sides get bounce.
+        float direct = (1.0 - shadow) * (bark ? smoothstep(0.04, 0.36, ndl_raw) : 1.0);
+        float shade = woodland * (1.0 - direct) * daylight;
+        spec_ambient *= 1.0 - dry * shade * (bark ? 0.50 : 0.35);
+        float bounce = shade * ao_floored * (0.42 + 0.58 * up) * (bark ? 0.14 : 0.045);
+        ambient_term += diff_albedo * vec3(1.0, 0.97, 0.85) * bounce * ambient_strength;
+    }
     vec3 lit = sun_term + point_term +
                (ambient_term + spec_ambient * near_occ + (sky_fill + diff_albedo * gi_indirect) * pcap) * people_shade;      // (near_occ: the sky a car hides is not mirrored either - THE GROUND UNDER A CAR)
     if (material_id == 4) skin_spec_lit += spec_ambient * people_shade;
@@ -2963,7 +2976,11 @@ void dl_main(ivec2 frag, float z_buf) {
     // The haze of distance, as on the raymarched ground (ground_haze.glsl): a far tree or
     // building fades into the same air as the hill it stands on. It had none of its own -
     // far forests stood out dark and saturated against hazed slopes.
-    lit = ground_haze(lit, cam_dist, normalize(world_pos - cam_pos), normalize(scene.sun_direction.xyz));
+    // The open horizon overstates the light scattered between nearby trees in clear air.
+    // Keep the weather's own fog and the distant terrain/forest match.
+    float clear_air = 1.0 - smoothstep(1.0, 2.5, scene.atmo_params.z);
+    float haze_dist = cam_dist * (1.0 - 0.55 * woodland * clear_air * smoothstep(0.0, 0.3, L.y));
+    lit = ground_haze(lit, haze_dist, normalize(world_pos - cam_pos), normalize(scene.sun_direction.xyz));
     float ld_fog = 0.0;      // (what the fog below takes of the surface's light: THE LAMPS' SHADOW, FILTERED)
 
     {
@@ -3014,7 +3031,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // THE LAMPS' SHADOW, FILTERED (above, before dl_main): this pixel's record for the filter - only where shadowed lamps
     // reach it (a pixel without a record of this frame is neither filtered nor a neighbour's sample).
     if (ld_on && dot(ld_u, vec3(0.2126, 0.7152, 0.0722)) > 1e-6) {
-        vec3 ld_d = ground_haze_ext(cam_dist) * (1.0 - ld_fog);      // (ld_u / ld_e are radiance: the albedo and the highlight are in them)
+        vec3 ld_d = ground_haze_ext(haze_dist) * (1.0 - ld_fog);      // (ld_u / ld_e are radiance: the albedo and the highlight are in them)
         float ld_st = float(ld_tag) / 255.0;
         ft_mark(ivec2(gl_FragCoord.xy), 0u);
         imageStore(u_ld_aux, ivec2(gl_FragCoord.xy),
@@ -3024,7 +3041,7 @@ void dl_main(ivec2 frag, float z_buf) {
     // THE GLOSSY REFLECTION, FILTERED (binding 49): this pixel's ray and its weight in the picture (the haze and fog since).
     // Mirrors (under 0.06) are left as they are: their ray is nearly the same every frame.
     if (rf_r >= 0.06 && dot(rf_k, vec3(0.2126, 0.7152, 0.0722)) > 1e-5 && (ft.enabled & 2u) != 0u) {
-        vec3 rk = rf_k * ground_haze_ext(cam_dist) * (1.0 - ld_fog);
+        vec3 rk = rf_k * ground_haze_ext(haze_dist) * (1.0 - ld_fog);
         vec3 rr = clamp(rf_raw, vec3(0.0), vec3(60000.0));
         ft_mark(ivec2(gl_FragCoord.xy), 1u);
         imageStore(u_rf_aux, ivec2(gl_FragCoord.xy),

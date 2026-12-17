@@ -879,9 +879,16 @@ void main() {
     // Tree bark: real bark reflects little light (albedo about 0.15 - 0.25);
     // the texture alone left trunks pale, glowing in the shade under their
     // own crown next to the dark forest floor. Deeper in the furrows.
-    if (g_veg_solid && int(vUv.y + 0.5) == 0) {
+    bool tree_bark = g_veg_solid && int(vUv.y + 0.5) == 0;
+    float bark_roughness = 0.55;
+    if (tree_bark) {
         float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-        albedo *= mix(0.42, 0.66, smoothstep(0.08, 0.40, lum));
+        float ridges = smoothstep(0.055, 0.32, lum);
+        float detail = 1.0 - smoothstep(18.0, 80.0, cam_dist);
+        float base = mix(0.42, 0.66, smoothstep(0.08, 0.40, lum));
+        // Expose the warm grain on raised bark and keep the fissures matte. Rain modifies this finish below.
+        albedo *= mix(vec3(base), vec3(1.07, 1.0, 0.93) * mix(0.46, 0.84, ridges), detail);
+        bark_roughness = mix(0.55, mix(0.93, 0.78, ridges), detail);
     }
     // Where a trunk or a boulder meets the ground: no clean cut-out line.
     // The foot is stained with soil thrown up by rain, moss creeps up from
@@ -1345,6 +1352,7 @@ void main() {
         outGBuffer0 = vec4(clamp(albedo * terrain_grass_occ, vec3(0.0), vec3(1.0)),
                            float(fast_mat) / 255.0);
         vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
+        if (tree_bark) rmf.x = bark_roughness;
         if (g_kit_rm.x >= 0.0) rmf = g_kit_rm;              // (the equipment kit's own roughness and metal: gse_kit.glsl)
         rmf = mix(rmf, vec2(0.55, 0.0), car_scr);           // (a scratch is matt)
         rmf.x = mix(mix(rmf.x, rmf.x * 0.55, rain_wet), 0.04, rain_pool);
@@ -1411,6 +1419,7 @@ void main() {
     outGBuffer0 = vec4(clamp(albedo * terrain_grass_occ, vec3(0.0), vec3(1.0)),
                        float(mat_id) / 255.0);
     vec2 rmf = surface_rough_metal(albedo_idx_raw, is_foliage_px, is_mesh_draw);
+    if (tree_bark) rmf.x = bark_roughness;
     if (cd_leaf2) rmf.x = veg_imp ? 0.902 : min(length(vWorldPos - scene.camera_pos.xyz) * 0.005 + 0.45, 0.99);
     if (g_people_mat > 0) rmf = vec2(clamp(g_people_rough, 0.04, 1.0), 0.0);
     outGBuffer1 = vec4(octa_encode(N), is_terrain_pre ? terrain_pom_vis : rmf.x, gbuf_flags(is_foliage_px, rmf.y));
