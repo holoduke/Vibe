@@ -115,6 +115,7 @@ struct Amb {
     uint32_t  case_id = 0;
     Medic::CaseKind kind = Medic::CaseKind::Dead;
     bool      loaded = false;
+    bool      on_foot = false;             // crew from the ward, ambulance stays in its bay
     float     t = 0.0f;                        // seconds in this phase
     glm::vec3 c{0.0f}, c_from{0.0f}, c_to{0.0f};   // the stretcher's middle while carried, and its walk
     Medic::Person crew[2];
@@ -139,6 +140,7 @@ struct Case {
     Medic::CaseKind kind = Medic::CaseKind::Dead;
     int  amb = -1;                              // who has it
     bool open = true;
+    int retry_ticks = 0;
 };
 
 }  // namespace
@@ -182,7 +184,7 @@ struct Medic::Impl {
         return roads.lane_points(path);
     }
     // The way out of bay `k` (or from where the car is) to the case: ends pulled over on the verge.
-    bool plan_out(Amb& A, glm::vec3 target) {
+    bool plan_out(Amb& A, glm::vec3 target, bool& occupied) {
         std::vector<glm::vec3> w;
         if (A.phase == Phase::Ready) {
             const glm::vec4 b = site.bays[size_t(A.bay)];
@@ -238,7 +240,7 @@ struct Medic::Impl {
                 for (const Amb& B : amb) {
                     if (&B == &A || B.drv.p.empty()) continue;
                     const bool there = B.phase == Phase::Out || B.phase == Phase::CrewOut || B.phase == Phase::Work || B.phase == Phase::CrewBack || B.phase == Phase::Stow;
-                    if (there && glm::distance(xz(B.drv.p.back()), xz(c)) < 7.5f) { clash = true; break; }
+                    if (there && !B.on_foot && glm::distance(xz(B.drv.p.back()), xz(c)) < 7.5f) { clash = true; occupied = true; break; }
                 }
                 if (!clash) { best = score; stop = c; }
             }
@@ -565,18 +567,23 @@ struct Medic::Impl {
             }
             // THE VERGE: held up by something that stands, the middle and the other lane taken.
             A.verge_t -= kDt;
-            const bool may_verge = unit_of(A).siren && !D.reverse && !in_plot(A.pos);
+            // A queue can begin at the very last turn. Allow a short
+            // detour, then aim back toward the reserved stop while there
+            // is still enough travel to steer in. The sweep and collision
+            // check still require a clear path for the merge.
+            const float verge_length = h.d + 2.f*kHalfL + 25.f;
+            const bool final_approach = D.length() - D.at <= 15.f;
+            const bool may_verge = unit_of(A).siren && !D.reverse && !in_plot(A.pos) && !final_approach;
             // (decided while it still rolls up to the queue - a second and a half of "it stands, and there is no
             //  room on the road" - so that it swings out with way on, not from a standstill a metre behind the last car)
             const bool jam = may_verge && A.lat_to == 0.0f && h.hit && h.d < 70.0f && std::abs(h.v_along) < 0.5f;
             A.jam_t = jam ? A.jam_t + kDt : 0.0f;
             if (jam && A.jam_t > 1.5f && A.verge_t <= 0.0f) {
                 A.verge_t = 0.5f;
-                const float len = h.d + 2.0f * kHalfL + 25.0f;
                 for (float lat : { kVergeR, kVergeL }) {
                     if (!verge_open(D, D.at, 160.0f, lat, true)) continue;      // (well past a long queue: it does not start along a verge that ends in a wall)
                     const VehicleSpace::Hit hp = space->sweep(me, [&](float d, glm::vec2& c, float& y) {
-                        return way_at(D, D.at + d, lat * std::clamp(d / 10.0f, 0.3f, 1.0f), c, y); }, len, 1.0f, 0.0f, skip_now, 0.0f);
+                        return way_at(D, D.at + d, lat * std::clamp(d / 10.0f, 0.3f, 1.0f), c, y); }, verge_length, 1.0f, 0.0f, skip_now, 0.0f);
                     if (!hp.hit) { A.lat_to = lat; A.verge_end = false; break; }
                 }
             }
@@ -586,7 +593,7 @@ struct Medic::Impl {
                                                           10.0f + v0 * 1.2f, 1.0f, 0.0f, nullptr, -kHalfL);
                 if (std::abs(A.lat_to) > kVergeOut) {
                     // on the verge: out there while its lane is taken beside it, siren or not - and only where the verge goes on
-                    if (!hb.hit) { A.lat_to = 0.0f; A.verge_end = false; }
+                    if (!hb.hit || final_approach) { A.lat_to = 0.0f; A.verge_end = false; }
                     else if (A.verge_t <= 0.0f) { A.verge_t = 0.5f; A.verge_end = !verge_open(D, D.at + kHalfL, 14.0f + v0 * 1.5f, A.lat_to, false); }
                 } else if (!hb.hit || !may_pass) A.lat_to = 0.0f;
             }
@@ -668,7 +675,18 @@ struct Medic::Impl {
         }
     }
 
-    void set_phase(Amb& A, Phase p) { A.phase = p; A.t = 0.0f; }
+    void set_phase(Amb& A, Phase p) {
+        A.phase = p;
+        A.t = 0.f;
+        // A new route starts at the actual position including any move
+        // onto the verge. Applying the previous lane offset here would
+        // abruptly shift the ambulance sideways a second time.
+        if (p == Phase::Out || p == Phase::Home || p == Phase::Apron || p == Phase::Reverse) {
+            A.lat = A.lat_to = A.lat_slope = 0.f;
+            A.verge_t = A.jam_t = A.shift_stall = A.back_m = A.held = 0.f;
+            A.verge_end = false;
+        }
+    }
 
     void step_amb(Amb& A) {
         if (A.taken > 0.0f) {           // (a players' car now - Medic::take: out of the world until a new one stands in the bay)
@@ -687,6 +705,18 @@ struct Medic::Impl {
             break;
         case Phase::Out:
             if (C && !C->open) { A.case_id = 0; plan_home(A); set_phase(A, Phase::Home); break; }
+            // Neighbouring bays merge onto one apron. Assign all calls
+            // immediately but wait at the bay until the preceding vehicle
+            // clears the turn. Otherwise simultaneous launches block each
+            // other's swept paths and neither can finish pulling out.
+            if (space && A.drv.at < .01f && glm::distance(xz(A.pos), xz(glm::vec3(site.bays[size_t(A.bay)]))) < 1.f) {
+                const bool busy = std::any_of(amb.begin(), amb.end(), [&](const Amb& b) {
+                    return &b != &A && b.phase == Phase::Out &&
+                           (b.drv.at >= .01f || b.case_id < A.case_id) &&
+                           glm::distance(xz(A.pos), xz(b.pos)) < 18.f;
+                });
+                if (busy) { A.speed = 0.f; break; }
+            }
             drive_step(A);
             if (A.drv.done()) {
                 set_phase(A, Phase::CrewOut);
@@ -701,7 +731,7 @@ struct Medic::Impl {
             glm::vec2 d = xz(C->pos) - xz(A.c);
             const float L = glm::length(d);
             glm::vec3 to = C->pos;
-            if (L > 1e-3f) { d /= L; to -= glm::vec3(d.x, 0.0f, d.y) * 1.1f; }
+            if (L > 1e-3f) { d /= L; to -= glm::vec3(d.x, 0.0f, d.y) * std::min(1.1f, L); }
             if (walk(A, to, C->kind == CaseKind::Wounded ? kRun : kWalk, false)) set_phase(A, Phase::Work);
             break;
         }
@@ -727,7 +757,14 @@ struct Medic::Impl {
             break;
         }
         case Phase::CrewBack:
-            if (walk(A, rear_of(A), kWalk, A.loaded)) set_phase(A, Phase::Stow);
+            if (A.on_foot) {
+                if (walk(A, A.c_from, kWalk, A.loaded)) {
+                    hide_crew(A);
+                    A.loaded = A.on_foot = false;
+                    A.case_id = 0;
+                    set_phase(A, Phase::Ready);
+                }
+            } else if (walk(A, rear_of(A), kWalk, A.loaded)) set_phase(A, Phase::Stow);
             break;
         case Phase::Stow:
             carry(A, rear_of(A), fwd_of(A.yaw), 0.0f, A.loaded);
@@ -790,6 +827,7 @@ struct Medic::Impl {
     void dispatch() {
         for (Case& c : cases) {
             if (!c.open || c.amb >= 0) continue;
+            if (c.retry_ticks > 0) { --c.retry_ticks; continue; }
             // (the free ones nearest first; one with no legal way there hands the case on to the next - 2026-12-01)
             std::vector<std::pair<float, int>> cand;
             for (size_t k = 0; k < amb.size(); ++k)
@@ -797,8 +835,43 @@ struct Medic::Impl {
             if (cand.empty()) return;                       // (nobody free: it waits)
             std::sort(cand.begin(), cand.end());
             int best = -1;
-            for (const auto& [d, k] : cand) if (plan_out(amb[size_t(k)], c.pos)) { best = k; break; }
-            if (best < 0) { c.open = false; continue; }     // (no legal way there for any of them: given up - the road graph logged it)
+            // Cases at the walk-in doors and their forecourt can be reached
+            // directly. The nearest public road can be over 120 m away.
+            if (site.triage) {
+                const auto rel = c.pos - *site.triage;
+                if (std::abs(rel.x) <= 5.f && std::abs(rel.y) <= 1.5f && rel.z >= -7.f && rel.z <= 17.f) {
+                    // One stretcher per side of the double entrance. Keep the
+                    // remaining calls open until a crew has returned inside.
+                    for (float dx : {-1.05f, 1.05f}) {
+                        const auto door = *site.triage + glm::vec3(dx,0,0);
+                        if (std::any_of(amb.begin(), amb.end(), [&](const Amb& b) {
+                            return b.on_foot && glm::distance(b.c_from,door) < 1.f;
+                        })) continue;
+                        const auto it = std::find_if(cand.begin(),cand.end(),[&](const auto& v) {
+                            return amb[size_t(v.second)].phase == Phase::Ready;
+                        });
+                        if (it == cand.end()) break;
+                        c.amb = it->second;
+                        Amb& unit = amb[size_t(c.amb)];
+                        unit.case_id = c.id; unit.kind = c.kind;
+                        unit.loaded = false; unit.on_foot = true;
+                        unit.c = unit.c_from = door;
+                        set_phase(unit,Phase::CrewOut);
+                        break;
+                    }
+                    continue;
+                }
+            }
+            bool occupied = false;
+            for (const auto& [d, k] : cand) {
+                if (plan_out(amb[size_t(k)], c.pos, occupied)) { best = k; break; }
+                if (occupied) break; // all bays use the same exit
+            }
+            if (best < 0) {
+                if (occupied) c.retry_ticks = 9; // full curb, try again in one second
+                else c.open = false;             // no legal road route
+                continue;
+            }
             Amb& A = amb[size_t(best)];
             A.stranded = false;
             c.amb = best;
@@ -819,6 +892,7 @@ struct Medic::Impl {
         const bool patient = A.loaded && A.kind == CaseKind::Wounded && (A.phase == Phase::Home || A.phase == Phase::CrewBack || A.phase == Phase::Stow);
         u.siren = A.phase == Phase::Out || (patient && A.phase == Phase::Home);      // (somebody alive on board: back with the siren)
         u.lights = A.phase == Phase::Out || A.phase == Phase::CrewOut || A.phase == Phase::Work || A.phase == Phase::CrewBack || A.phase == Phase::Stow || patient;
+        if (A.on_foot) u.lights = false;
         u.crew[0] = A.crew[0]; u.crew[1] = A.crew[1]; u.stretcher = A.st;
         return u;
     }
@@ -956,7 +1030,7 @@ bool Medic::take(int k) {
     if (!can_take(k)) return false;
     Amb& A = d_->amb[size_t(k)];
     if (A.case_id) if (Case* c = d_->case_of(A.case_id)) { if (c->open) c->amb = -1; }
-    A.case_id = 0; A.loaded = false; A.next.clear(); A.drv = Drive();
+    A.case_id = 0; A.loaded = A.on_foot = false; A.next.clear(); A.drv = Drive();
     d_->hide_crew(A);
     d_->set_phase(A, Phase::Ready);
     A.taken = kTakenFor; A.speed = 0.0f;

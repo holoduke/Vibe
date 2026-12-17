@@ -14,7 +14,8 @@
 //     what it sends and remove the bodies it says were taken (the nearest body to where it lay).
 // Hooks: VIBE_NO_MEDIC=1 (no service), VIBE_LOG_MEDIC=1 (cases, what every ambulance that is out is
 // doing, every 2 s), VIBE_TEST_MEDIC=<frame>[,<kind 0 dead / 1 wounded>[,<metres ahead>]] (a case at the
-// ground that far before the eye, without a body), VIBE_MEDIC_CAM=1 (when the paramedics reach a body
+// ground that far before the eye, without a body; use + between cases to test simultaneous dispatch).
+// VIBE_MEDIC_CAM=1 (when the paramedics reach a body
 // the eye is put 9 m from it, looking at it - with VIBE_TEST_HOLD it stays; =hold: and the service stands still there; =walk: the same while they carry the stretcher to the body). The speed: VIBE_NPC_FAST.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
 
@@ -99,6 +101,7 @@ bool VulkanEngine::medic_hospital_line(const char* line, glm::vec3 base) {
     else if (k == "apron") S.apron.push_back(p);
     else if (k == "stop" && n == 5) S.stop = glm::vec4(p, w);
     else if (k == "door") S.door = p;
+    else if (k == "triage") S.triage = p;
     else return false;
     medic_->placed = true; medic_->base = base;
     S.plot = glm::vec4(kHospitalRect[0], kHospitalRect[1], kHospitalRect[2], kHospitalRect[3]);
@@ -254,9 +257,12 @@ void VulkanEngine::medic_tick(float dt, float fast) {
     }
     // ---- test: a case without a body
     if (static const char* tm = std::getenv("VIBE_TEST_MEDIC"); tm && !M.replica()) {
-        int at = 0, kind = 0; float ahead = 12.0f;
-        std::sscanf(tm, "%d,%d,%f", &at, &kind, &ahead);
-        if (int(frame_number_) == at) {
+        for (const char* entry=tm; entry; ) {
+            int at = 0, kind = 0; float ahead = 12.0f;
+            const int fields=std::sscanf(entry, "%d,%d,%f", &at, &kind, &ahead);
+            entry=std::strchr(entry,'+');
+            if (entry) ++entry;
+            if (fields<1 || int(frame_number_) != at || !std::isfinite(ahead)) continue;
             const glm::vec3 f(std::sin(player_.yaw), 0.0f, -std::cos(player_.yaw));
             glm::vec3 p = player_.position + f * ahead;
             p.y = people_ground(p.x, p.z);

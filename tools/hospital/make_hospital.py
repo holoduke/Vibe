@@ -556,6 +556,7 @@ def wing():
     ym = 0.5 * (CAN_Y0 + CAN_Y1)
     nav('stop', LANE, ym, ASPH, 0.0)
     nav('door', EX1 + 0.6, EY0 + 5.0 * BAY, WALK)
+    nav('triage', WX0 + 11.0 * BAY, WY0, WALK)
 
 
 # ------------------------------------------------------------------ the ambulance station

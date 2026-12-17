@@ -21,6 +21,7 @@
 // Its ambulances and paramedics are shown as NPC cars and people (vk_engine/medic_world.cpp).
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,7 @@ struct MedicSite {
     std::vector<glm::vec3> apron;      // from the stop on to the apron
     glm::vec3 door{0.0f};              // the emergency department's doors
     glm::vec4 plot{0.0f};              // the plot's rectangle (x0, z0, x1, z1): slow inside
+    std::optional<glm::vec3> triage;  // first responders at the south-facing main entrance
 };
 
 class Medic {

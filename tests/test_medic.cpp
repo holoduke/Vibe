@@ -233,6 +233,87 @@ TEST_CASE("two ambulances reserve separate stops at a dead end", "[medic]") {
     CHECK(g.off_road_at(second)<-.9f);
 }
 
+TEST_CASE("three cases at the hospital entrance use both doors and finish without sending cars", "[medic]") {
+    npc::Medic m;
+    auto s = site();
+    s.triage = glm::vec3(0,0,-12);
+    REQUIRE(m.set_site(s));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.populate();
+    for (float z : {-10.f,-18.f,-13.f})
+        REQUIRE(m.report({0,0,z},npc::Medic::CaseKind::Wounded)>0);
+    m.update(.1f);
+    CHECK(m.ready()==1);
+    CHECK(m.waiting()==1);
+    int completed=0;
+    bool saw_team=false, moved=false;
+    std::vector<npc::Medic::Unit> units;
+    for (int i=0; i<900; ++i) {
+        m.update(.1f);
+        m.units(units);
+        for (size_t j=0; j<units.size(); ++j) {
+            const auto& u=units[j];
+            saw_team |= u.crew[0].shown && u.crew[1].shown;
+            moved |= u.siren || u.lights || glm::distance(u.pos,glm::vec3(s.bays.at(j)))>.01f;
+        }
+        completed+=int(m.take_done().size());
+    }
+    CHECK(saw_team);
+    CHECK_FALSE(moved);
+    CHECK(completed==3);
+    CHECK(m.ready()==3);
+    CHECK(m.waiting()==0);
+}
+
+TEST_CASE("adjacent ambulance bays take turns on the shared apron", "[medic]") {
+    npc::VehicleSpace space;
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.set_space(&space);
+    m.populate();
+    for (float x : {210.f,245.f,280.f})
+        REQUIRE(m.report({x,0,6},npc::Medic::CaseKind::Wounded)>0);
+    std::vector<npc::Medic::Unit> units;
+    m.update(.9f);
+    m.units(units);
+    REQUIRE(units.size()==3);
+    int rolling=0;
+    for (const auto& u : units) rolling+=u.speed>.1f;
+    CHECK(rolling==1);
+    CHECK(m.waiting()==0);
+    for (int i=0; i<220; ++i) m.update(.1f);
+    m.units(units);
+    for (const auto& u : units) CHECK(u.pos.x>25.f);
+}
+
+TEST_CASE("a second call at a full curb waits for the first ambulance to leave", "[medic]") {
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    auto lines=roads();
+    lines.resize(1);
+    lines[0].pts.resize(2);
+    lines[0].pts[1].x=29.f;
+    lines[0].half_w=3.f;
+    m.set_roads(lines);
+    m.set_ground([](float,float) { return 0.f; });
+    m.populate();
+    const auto first=m.report({25,0,9},npc::Medic::CaseKind::Wounded);
+    const auto second=m.report({25,0,11},npc::Medic::CaseKind::Wounded);
+    m.update(.2f);
+    REQUIRE(m.open_case(first));
+    REQUIRE(m.open_case(second));
+    CHECK(m.waiting()==1);
+    int completed=0;
+    for (int i=0; i<1500 && completed<2; ++i) {
+        m.update(.1f);
+        completed+=int(m.take_done().size());
+    }
+    CHECK(completed==2);
+}
+
 TEST_CASE("an ambulance fetches a body and is ready again", "[medic]") {
     npc::Medic m;
     REQUIRE(m.set_site(site()));
