@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "npc/medic.h"
+#include "npc/medic_rejoin.h"
+#include "npc/manoeuvre.h"
 #include "npc/road_graph.h"
 #include "npc/vehicle_space.h"
 
@@ -266,6 +268,33 @@ TEST_CASE("three cases at the hospital entrance use both doors and finish withou
     CHECK(m.waiting()==0);
 }
 
+TEST_CASE("a partial ambulance detour resumes at the vehicle without skipping a second pass", "[medic]") {
+    std::vector<glm::vec3> p;
+    std::vector<float> d;
+    for (int i=0; i<=100; ++i) {
+        p.emplace_back(float(i),0,0);
+        d.push_back(float(i));
+    }
+    // A later stretch runs closer to the ambulance than its own lane.
+    p.emplace_back(38.f,0.f,3.f);
+    d.push_back(162.1f);
+    const auto turn = npc::medic_route::resume(p,d,25.f,{38,0,3},{1,0});
+    REQUIRE(turn.size()>4);
+    CHECK(glm::distance(turn.front(),glm::vec3(38,0,3))<.001f);
+    CHECK(turn[1].x>38.f);
+    CHECK(turn[1].z==3.f);
+    CHECK(turn[2].x==44.f);
+    CHECK(turn[2].z==0.f);
+    CHECK(turn.back()==p.back());
+    const auto backed = npc::medic_route::resume(p,d,25.f,{19,0,-1},{1,0});
+    REQUIRE(backed.size()>4);
+    CHECK(backed.front().x==19.f);
+    CHECK(backed[2].x<25.f);
+    const auto end = npc::medic_route::resume(p,d,159.f,{39,0,3},{-1,0});
+    REQUIRE(end.size()==2);
+    CHECK(end.back()==p.back());
+}
+
 TEST_CASE("adjacent ambulance bays take turns on the shared apron", "[medic]") {
     npc::VehicleSpace space;
     npc::Medic m;
@@ -287,6 +316,71 @@ TEST_CASE("adjacent ambulance bays take turns on the shared apron", "[medic]") {
     for (int i=0; i<220; ++i) m.update(.1f);
     m.units(units);
     for (const auto& u : units) CHECK(u.pos.x>25.f);
+}
+
+TEST_CASE("three crews leave room behind a blocked approach and fill the curb in order", "[medic]") {
+    npc::VehicleSpace space;
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.set_space(&space);
+    m.populate();
+    for (float x : {215.f,205.f,195.f})
+        REQUIRE(m.report({x,0,6},npc::Medic::CaseKind::Wounded)>0);
+    std::vector<npc::Medic::Unit> u;
+    for (int i=0; i<500; ++i) {
+        m.update(.1f);
+        m.units(u);
+        if (u.at(2).pos.x>=195.f) break;
+    }
+    REQUIRE(u.at(2).pos.x>=195.f);
+    const auto key=npc::vs_key(npc::VSys::Traffic,1);
+    space.put(npc::vs_box(key,{211.f,0,3.f},1.5707963f,2.3f,1.f));
+    for (int i=0; i<90; ++i) m.update(.1f);
+    m.units(u);
+    REQUIRE(u.size()==3);
+    CHECK(u[2].pos.x<211.f);
+    CHECK(u[2].pos.x-u[1].pos.x>10.f);
+    CHECK(u[1].pos.x-u[0].pos.x>10.f);
+    space.drop(key);
+    int completed=0;
+    for (int i=0; i<900 && completed<3; ++i) {
+        m.update(.1f);
+        completed+=int(m.take_done().size());
+    }
+    CHECK(completed==3);
+}
+
+TEST_CASE("a blocked turn inside the last thirty metres can still request a detour", "[medic]") {
+    npc::VehicleSpace space;
+    npc::Manoeuvre planner;
+    planner.set_space(&space);
+    npc::Medic m;
+    REQUIRE(m.set_site(site()));
+    m.set_roads(roads());
+    m.set_ground([](float,float) { return 0.f; });
+    m.set_space(&space);
+    m.set_planner(&planner);
+    m.populate();
+    REQUIRE(m.report({215,0,6},npc::Medic::CaseKind::Wounded)>0);
+    std::vector<npc::Medic::Unit> u;
+    auto tick=[&] { planner.tick(); m.update(.1f); m.units(u); };
+    for (int i=0; i<500; ++i) {
+        tick();
+        if (u.at(2).pos.x>=181.f) break;
+    }
+    REQUIRE(u.at(2).pos.x>=181.f);
+    space.put(npc::vs_box(npc::vs_key(npc::VSys::Traffic,1),{198.f,0,2.f},0.f,2.4f,1.f));
+    for (int i=0; i<200 && !planner.stats().asked; ++i) tick();
+    REQUIRE(planner.stats().asked>0);
+    CHECK(glm::distance(u[2].pos,m.last_way().back())<30.f);
+    for (int i=0; i<450 && !u[2].crew[0].shown; ++i) {
+        const auto prev=u[2].pos;
+        tick();
+        REQUIRE(glm::distance(u[2].pos,prev)<2.5f);
+    }
+    CHECK(u[2].crew[0].shown);
 }
 
 TEST_CASE("a second call at a full curb waits for the first ambulance to leave", "[medic]") {

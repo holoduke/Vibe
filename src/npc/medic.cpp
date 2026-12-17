@@ -1,5 +1,6 @@
 // The ambulance service (npc/medic.h): dispatcher, the ambulances' drives, the paramedics.
 #include "npc/medic.h"
+#include "npc/medic_rejoin.h"
 #include "npc/manoeuvre.h"
 #include "npc/lane_shift.h"
 #include "npc/vehicle_space.h"
@@ -114,6 +115,7 @@ struct Amb {
     std::vector<Drive> next;                   // the drives after this one (forward, then backing)
     uint32_t  case_id = 0;
     Medic::CaseKind kind = Medic::CaseKind::Dead;
+    glm::vec2 curb_edge{0.f}, curb_normal{0.f}; // road edge at the reserved bay, outward direction
     bool      loaded = false;
     bool      on_foot = false;             // crew from the ward, ambulance stays in its bay
     float     t = 0.0f;                        // seconds in this phase
@@ -249,6 +251,8 @@ struct Medic::Impl {
         while (w.size() > 2 && glm::dot(stop - w.back(), along) < 5.f &&
                glm::distance(xz(w.back()), xz(e)) < 32.f) w.pop_back();
         w.push_back(stop);
+        A.curb_normal = rt;
+        A.curb_edge = xz(stop) - rt*roads.off_road_at(stop);
         A.drv = make_drive(w, kSirenV, false, site.plot);
         A.next.clear();
         last_way = A.drv.p;
@@ -411,13 +415,19 @@ struct Medic::Impl {
     // looks again twice a second. It is still never moved into anything (the guard).
     static constexpr float kVergeR = 4.85f, kVergeL = -8.65f;      // (a road 5.5 m to its edge, its lane 1.9 m right of the middle: the 2.5 m of shelf beyond the asphalt)
     static constexpr float kVergeStep = 0.6f, kVergeOut = 3.0f;
+    // On the 11 m highway a 2.45 m shift leaves the full vehicle
+    // inside the edge. Try this before crossing onto the grass.
+    static constexpr float kEdgePass = 2.45f;
+    static bool shoulder_shift(float shift) {
+        return shift == kEdgePass || std::abs(shift) > kVergeOut;
+    }
     // The strip `lat` right of its way, from x0 on for len metres: level with the road, nothing standing.
     bool verge_open(const Drive& D, float x0, float len, float lat, bool ramp) const {
         for (float d = ramp ? 4.0f : 0.0f; d <= len; d += 3.0f) {
             glm::vec2 c; float y = 0.0f;
             const float l = ramp ? lat * std::clamp(d / 10.0f, 0.3f, 1.0f) : lat;
             if (!way_at(D, x0 + d, l, c, y)) break;                 // (the end of its way: as far as it goes)
-            if (std::abs(l) < kVergeOut) continue;                  // (still on the asphalt)
+            if (std::abs(l) < kVergeOut && lat != kEdgePass) continue;                  // (still on the asphalt)
             const float road_y = D.point(x0 + d).y;
             const glm::vec2 r(std::cos(y), std::sin(y));
             for (float s : { -1.0f, 0.0f, 1.0f }) {
@@ -463,12 +473,22 @@ struct Medic::Impl {
             const ManCmd m = man_step(A.man, xz(A.pos), A.yaw, sp0, g, A.man_blocked, kDt);
             if (m.done || m.failed || A.man_wait > 4.0f) {
                 man->show(key, nullptr); A.man.end(); A.speed = 0.0f; A.man_blocked = false;
-                if (m.done) {
-                    // (on its drive again: the place on it nearest where it is, from where it left it on)
-                    float best = 1e9f, bx = D.at;
-                    for (float x = D.at; x < std::min(D.at + 90.0f, D.length()); x += 0.5f) { const float d2 = glm::distance(xz(D.point(x)), xz(A.pos)); if (d2 < best) { best = d2; bx = x; } }
-                    D.at = bx; A.lat = A.lat_to = 0.0f; A.lat_slope = 0.0f; A.held = 0.0f; A.man_fail = 0; A.man_cool = 2.0f;
-                } else { A.man_cool = 2.0f; ++A.man_fail; A.held = 6.1f; }      // (asked again from where it is)
+                // The old road cursor is frozen while the planner moves
+                // the car. A failed plan can still have covered metres.
+                const auto route = medic_route::resume(D.p, D.s, D.at, A.pos, fwd_of(A.yaw));
+                D = make_drive(route, unit_of(A).siren ? kSirenV : kHomeV, false, site.plot);
+                A.axle = xz(A.rear); A.axle_ok = true;
+                A.lat = A.lat_to = A.lat_slope = A.back_m = A.shift_stall = 0.f;
+                A.jam_t = A.verge_t = 0.f; A.verge_end = false;
+                A.man_cool = 2.f;
+                if (m.done) { A.held = 0.f; A.man_fail = 0; }
+                else { ++A.man_fail; A.held = 6.1f; }
+                if (man->logging()) {
+                    char b[200];
+                    std::snprintf(b,sizeof(b),"[plan] %s resumes its drive at (%.1f, %.1f) after a %s detour",
+                                  VehicleSpace::name(key).c_str(),double(A.pos.x),double(A.pos.z),m.done ? "completed" : "blocked");
+                    man->say(b);
+                }
                 publish(A);
                 return true;
             }
@@ -491,7 +511,10 @@ struct Medic::Impl {
             return true;
         }
         A.man_cool -= kDt;
-        if (A.held <= 6.0f || A.man_cool > 0.0f || D.reverse || in_plot(A.pos) || D.length() - D.at < 30.0f || A.man_fail >= 4 || !man->may_build()) { if (A.held < 1.0f) A.man_fail = 0; return false; }
+        // A queue across a turn can block the last few car lengths.
+        // Leave room to straighten before reaching the reserved bay.
+        const float min_room = A.phase == Phase::Out ? 11.f : 30.f;
+        if (A.held <= 6.0f || A.man_cool > 0.0f || D.reverse || in_plot(A.pos) || D.length() - D.at < min_room || A.man_fail >= 4 || !man->may_build()) { if (A.held < 1.0f) A.man_fail = 0; return false; }
         A.man_cool = 5.0f;
         auto G = std::make_shared<PlanGrid>();
         const glm::vec3 mp = D.point(D.at + 14.0f);
@@ -504,11 +527,19 @@ struct Medic::Impl {
             G->lay_disc(q, 6.9f, kSurfVerge);
             G->lay_disc(q, 5.5f, kSurfRoad);
         }
+        // The road discs around a U-turn extend past the actual curb.
+        // Price that strip like rough ground, keeping the verge available
+        // if there is genuinely no room for a three-point turn on the road.
+        if (A.phase == Phase::Home && A.loaded && glm::distance(xz(A.pos), A.curb_edge) < 14.f) {
+            const auto n = A.curb_normal;
+            G->cost_box(A.curb_edge+n*(3.f-kHalfW),yaw_of({n.y,-n.x}),9.f,3.f,kSurfRough);
+        }
         paint_land(*G, man->land(), A.pos.y);
         G->block_space(*space, key, A.pos.y);
         G->free_box(xz(A.pos), A.yaw, kHalfL + 0.2f, kHalfW + 0.1f);
         G->finish();
-        for (float more : { 18.0f, 24.0f, 32.0f, 42.0f, 55.0f }) {
+        const float reach = std::min(18.f,D.length()-D.at-2.5f);
+        for (float more : { reach, 24.0f, 32.0f, 42.0f, 55.0f }) {
             glm::vec2 q; float y = 0.0f;
             if (D.at + more > D.length() - 2.0f || !way_at(D, D.at + more, 0.0f, q, y)) break;
             const CarPose goal{ q, y };
@@ -518,14 +549,38 @@ struct Medic::Impl {
             if (man->logging()) { char b[200]; std::snprintf(b, sizeof(b), "[plan] %s at (%.1f, %.1f) asks a way round what stands to (%.1f, %.1f), %.0f m on: ticket %d", VehicleSpace::name(key).c_str(), double(A.pos.x), double(A.pos.z), double(q.x), double(q.y), double(more), A.man_ticket); man->say(b); }
             return true;
         }
+        // No clear re-entry point. Release the shoulder fallback as for
+        // a rejected ticket while the planner cools down.
         A.man_cool = 20.0f;
+        ++A.man_fail;
         return false;
+    }
+
+    // A bend can hide the lead ambulance from a lane sweep. Leave it
+    // turning room while it lines up with a neighbouring curb reservation.
+    // Once it parks, normal box clearance allows the full row to fill.
+    static constexpr float kQueueRange = 28.f;
+    float approach_gap(const Amb& A) const {
+        if (!space || A.phase != Phase::Out || A.drv.length()-A.drv.at > 65.f ||
+            A.man.on || A.man_ticket) return kQueueRange;
+        float gap = kQueueRange;
+        for (const Amb& b : amb) {
+            if (b.phase != Phase::Out || b.case_id >= A.case_id || b.drv.p.empty() ||
+                b.held > 20.f || b.drv.length()-b.drv.at > 80.f) continue;
+            const auto delta = xz(b.pos)-xz(A.pos);
+            if (glm::dot(delta,fwd_of(A.yaw)) <= 0.f ||
+                glm::distance(b.drv.p.back(),A.drv.p.back()) > 26.f) continue;
+            gap = std::min(gap,glm::length(delta));
+        }
+        return gap;
     }
 
     void drive_step(Amb& A) {
         Drive& D = A.drv;
         if (D.p.size() < 2) { A.speed = 0.0f; return; }
-        if (plan_step(A)) return;
+        const float gap = approach_gap(A);
+        const bool queued = gap < kQueueRange;
+        if (!queued && plan_step(A)) return;
         float vmax = D.limit(D.at + std::max(A.speed, 0.0f) * 0.5f);
         const float v0 = std::abs(A.speed);
         // (round 6: NOT ON A CALL it reads the one list of closed lanes - VehicleSpace::closures - as everybody: a lane
@@ -543,7 +598,8 @@ struct Medic::Impl {
             }
             if (A.cl_ahead) vmax = 0.0f;
         } else A.cl_ahead = false;
-        bool follows = false;
+        bool follows = queued;
+        if (queued) vmax = std::min(vmax,std::max(0.f,gap-13.f));
         if (space) {
             const VBox me = box_of(A);
             auto skip_now = [&](const VBox& o) { return vs_gap(me, o) < 0.0f; };      // (what it is in already: the guard lets it out of that)
@@ -555,7 +611,7 @@ struct Medic::Impl {
                 const float vf = follow_speed(h.d, h.v_along, 0.9f, kBrake, 1.2f);
                 if (vf < vmax) { vmax = vf; follows = true; }
             }
-            const bool may_pass = unit_of(A).siren && !D.reverse && !in_plot(A.pos) && D.length() - D.at > 50.0f;
+            const bool may_pass = !queued && unit_of(A).siren && !D.reverse && !in_plot(A.pos) && D.length() - D.at > 50.0f;
             if (may_pass && A.lat_to == 0.0f && h.hit && h.d < 70.0f && h.v_along < 0.6f * std::max(D.limit(D.at), 8.0f)) {
                 const float pass_len = h.d + 2.0f * kHalfL + 25.0f;
                 const float secs = pass_len / std::max(v0 + 4.0f, 9.0f) + 2.0f;          // (what comes the other way, swept over the time passing takes)
@@ -573,14 +629,19 @@ struct Medic::Impl {
             // check still require a clear path for the merge.
             const float verge_length = h.d + 2.f*kHalfL + 25.f;
             const bool final_approach = D.length() - D.at <= 15.f;
-            const bool may_verge = unit_of(A).siren && !D.reverse && !in_plot(A.pos) && !final_approach;
+            const bool may_verge = !queued && unit_of(A).siren && !D.reverse && !in_plot(A.pos) && !final_approach;
             // (decided while it still rolls up to the queue - a second and a half of "it stands, and there is no
             //  room on the road" - so that it swings out with way on, not from a standstill a metre behind the last car)
             const bool jam = may_verge && A.lat_to == 0.0f && h.hit && h.d < 70.0f && std::abs(h.v_along) < 0.5f;
             A.jam_t = jam ? A.jam_t + kDt : 0.0f;
             if (jam && A.jam_t > 1.5f && A.verge_t <= 0.0f) {
                 A.verge_t = 0.5f;
-                for (float lat : { kVergeR, kVergeL }) {
+                for (float lat : { kEdgePass, kVergeR, kVergeL }) {
+                    // A wide sweep this close to the curb leaves too little
+                    // road to merge. Give the steering planner the first try.
+                    if (A.phase == Phase::Out && D.length()-D.at < 40.f && man && !kNoPlan &&
+                        A.man_fail == 0 && lat != kEdgePass) continue;
+                    if (lat == kEdgePass && may_pass) continue; // longer queues need more clearance
                     if (!verge_open(D, D.at, 160.0f, lat, true)) continue;      // (well past a long queue: it does not start along a verge that ends in a wall)
                     const VehicleSpace::Hit hp = space->sweep(me, [&](float d, glm::vec2& c, float& y) {
                         return way_at(D, D.at + d, lat * std::clamp(d / 10.0f, 0.3f, 1.0f), c, y); }, verge_length, 1.0f, 0.0f, skip_now, 0.0f);
@@ -591,13 +652,13 @@ struct Medic::Impl {
                 // (back in once its own lane is clear from beside it to well ahead)
                 const VehicleSpace::Hit hb = space->sweep(me, [&](float d, glm::vec2& c, float& y) { return way_at(D, D.at + d, 0.0f, c, y); },
                                                           10.0f + v0 * 1.2f, 1.0f, 0.0f, nullptr, -kHalfL);
-                if (std::abs(A.lat_to) > kVergeOut) {
+                if (shoulder_shift(A.lat_to)) {
                     // on the verge: out there while its lane is taken beside it, siren or not - and only where the verge goes on
                     if (!hb.hit || final_approach) { A.lat_to = 0.0f; A.verge_end = false; }
                     else if (A.verge_t <= 0.0f) { A.verge_t = 0.5f; A.verge_end = !verge_open(D, D.at + kHalfL, 14.0f + v0 * 1.5f, A.lat_to, false); }
                 } else if (!hb.hit || !may_pass) A.lat_to = 0.0f;
             }
-            if (A.verge_end && std::abs(A.lat_to) > kVergeOut) { vmax = 0.0f; follows = true; }
+            if (A.verge_end && shoulder_shift(A.lat_to)) { vmax = 0.0f; follows = true; }
         } else A.lat_to = 0.0f;
         const float at0 = D.at, lat0 = A.lat, yaw0 = A.yaw;
         const glm::vec3 pos0 = A.pos;
@@ -610,7 +671,7 @@ struct Medic::Impl {
         // and pulls out from there (before, it went out sideways where it stood).
         const float slope0 = A.lat_slope;
         const float curv = shift_curvature(kPlanWb, 0.60f);
-        A.shift_stall = (!D.reverse && v0 < 0.1f && vmax < 0.05f && std::abs(A.lat_to - A.lat) > 0.3f && A.back_m <= 0.0f) ? A.shift_stall + kDt : std::min(A.shift_stall, 0.0f) + (A.shift_stall < 0.0f ? kDt : 0.0f);
+        A.shift_stall = (!queued && !D.reverse && v0 < 0.1f && vmax < 0.05f && std::abs(A.lat_to - A.lat) > 0.3f && A.back_m <= 0.0f) ? A.shift_stall + kDt : std::min(A.shift_stall, 0.0f) + (A.shift_stall < 0.0f ? kDt : 0.0f);
         if (A.shift_stall > 1.0f) { A.back_m = 4.0f; A.shift_stall = 0.0f; }
         const bool backing = A.back_m > 0.0f && !D.reverse;
         {
@@ -660,7 +721,7 @@ struct Medic::Impl {
             if (!ok) { D.at = at0; A.pos = pos0; A.yaw = yaw0; A.lat = lat0; A.lat_slope = slope0; A.speed = 0.0f; A.axle = axle0; A.axle_ok = axle_ok0; if (backing) { A.back_m = 0.0f; A.shift_stall = -3.0f; } }
             publish(A);
             // (stood for long where it would drive, and nobody can see it: on along its way where there is room)
-            A.held = std::abs(A.speed) < 0.2f && !D.done() ? A.held + kDt : 0.0f;
+            A.held = !queued && std::abs(A.speed) < 0.2f && !D.done() ? A.held + kDt : 0.0f;
             if (A.held > 30.0f && !space->seen(A.pos, 350.0f)) {
                 for (float x = D.at + 12.0f; x < D.length() - 2.0f; x += 4.0f) {
                     glm::vec2 q; float y = 0.0f;
@@ -676,6 +737,14 @@ struct Medic::Impl {
     }
 
     void set_phase(Amb& A, Phase p) {
+        // A cancelled or reassigned call invalidates the plan as well
+        // as the route, including any result still being computed.
+        if (man && A.man_ticket) man->cancel(A.man_ticket);
+        if (man && A.man.on) man->show(key_of(A), nullptr);
+        A.man.end();
+        A.man_ticket = A.man_fail = 0;
+        A.man_wait = A.man_cool = 0.f;
+        A.man_blocked = false;
         A.phase = p;
         A.t = 0.f;
         // A new route starts at the actual position including any move

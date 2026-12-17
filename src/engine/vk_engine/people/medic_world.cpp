@@ -469,7 +469,7 @@ void road_fit_log(const std::vector<npc::View>& views) {
             log::infof("[roadfit] the T of line %d at (%.1f, %.1f, %.1f)", li, p.x, p.y, p.z);
         }
     }
-    struct Pass { bool in = false; float worst = 0.0f, sum = 0.0f; int n = 0; glm::vec2 at{0.0f}; uint8_t look = 0; };
+    struct Pass { bool in = false, parked = false; float worst = 0.0f, sum = 0.0f; int n = 0; glm::vec2 at{0.0f}; uint8_t look = 0; };
     static std::vector<Pass> passes;
     static int frames = 0, cars_in = 0;
     static float worst_all = 0.0f;
@@ -483,6 +483,13 @@ void road_fit_log(const std::vector<npc::View>& views) {
             for (const glm::vec2& j : J) if (glm::distance(j, glm::vec2(v.pos.x, v.pos.z)) < 45.0f) near_j = true;
         if (near_j) {
             if (!P.in) { P = Pass{}; P.in = true; P.look = v.look; ++cars_in; }
+            // Responders often park inside the measured area for the rest
+            // of a replay. Record the approach separately from the way home.
+            if (v.look == npc::kAmbulance && v.pose == npc::Pose::Park && !P.parked && P.n) {
+                P.parked = true;
+                log::infof("[roadfit] ambulance view %zu parked at (%.1f, %.1f), approach beyond asphalt %.2f m over %d frames",
+                           i, double(v.pos.x), double(v.pos.z), double(P.worst), P.n);
+            }
             if (std::abs(v.speed) < 0.3f) continue;
             float d = 0.0f, h = 0.0f, s = 0.0f; int line = -1;
             float off = 99.0f;
@@ -491,10 +498,10 @@ void road_fit_log(const std::vector<npc::View>& views) {
                 off = std::max(0.0f, (std::abs(d) - 5.5f) * w);
             }
             P.sum += off; ++P.n;
+            worst_all = std::max(worst_all,off);
             if (off >= P.worst) { P.worst = off; P.at = glm::vec2(v.pos.x, v.pos.z); }
         } else if (P.in) {
             P.in = false;
-            worst_all = std::max(worst_all, P.worst);
             log::infof("[roadfit] view %zu (look %d) passed the T: beyond the asphalt at most %.2f m at (%.1f, %.1f), mean %.2f m over %d frames",
                        i, int(P.look), double(P.worst), double(P.at.x), double(P.at.y), double(P.n ? P.sum / float(P.n) : 0.0f), P.n);
         }
