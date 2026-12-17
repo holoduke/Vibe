@@ -76,6 +76,14 @@ wear street vivian own 1.5
 wear street ilse shirt 1.5 top 0.18 0.26 0.35 bottom 0.025 0.03 0.06
 wear street marta shirt 1.5 top 0.24 0.085 0.055 bottom 0.038 0.040 0.055
 wear street zuri shirt 1
+# Extra civilian outfits use the cooked hem and sleeve chains.
+wear street mila sundress 0.6 top 0.38 0.08 0.09
+wear street rosa sundress 0.6 top 0.05 0.15 0.28
+wear street freya sundress 0.6 top 0.48 0.32 0.12
+wear street sofia sundress 0.6 top 0.18 0.31 0.22
+wear street finn shirt 0.7 top 0.08 0.13 0.21 bottom 0.29 0.24 0.19
+wear street magnus shirt 0.7 top 0.34 0.19 0.11 bottom 0.045 0.064 0.09
+wear street lukas shirt 0.7 top 0.29 0.35 0.26 bottom 0.08 0.08 0.08
 wear street man own 2
 wear street oscar own 2
 wear street victor own 1.5
@@ -106,6 +114,9 @@ wear office jelena own 1
 wear office marta shirt 1 top 0.55 0.53 0.50 bottom 0.05 0.04 0.04
 wear office dominic own 2
 wear office walter shirt_rolled 2
+wear office walter shirt_long 1.1 top 0.42 0.50 0.57 bottom 0.023 0.034 0.05
+wear office ilse shirt 1.2 top 0.39 0.42 0.55 bottom 0.04 0.06 0.10
+wear office henrik shirt_rolled 0.85 top 0.58 0.52 0.48 bottom 0.025 0.025 0.028
 wear office walter own 1
 wear office man own 0.7
 # (cast3)

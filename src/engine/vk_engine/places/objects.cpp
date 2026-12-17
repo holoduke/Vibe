@@ -408,27 +408,33 @@ void VulkanEngine::objects_poll() {
                     [stones,ground,wl,rocks_layer,built](glm::ivec2 cell,float size,std::vector<objf::Inst>& out) {
                         uint32_t seed=hash2(cell.x,cell.y,0x217ac1u);
                         if (rnd(seed)>.34f) return;
-                        const float x=(float(cell.x)+.16f+.68f*rnd(seed))*size;
-                        const float z=(float(cell.y)+.16f+.68f*rnd(seed))*size;
-                        if (road_clear::on_road(x,z,54.f) || built(x,z,60.f) || places::home().blocked(rocks_layer,x,z,28.f)) return;
-                        const float h=ground(x,z);
-                        if (h<wl+9.f || h>260.f) return;
-                        const int count=9+int(6.f*rnd(seed));
-                        const float radius=6.1f+3.7f*rnd(seed), offset=6.28f*rnd(seed);
-                        const size_t start=out.size();
-                        for (int i=0;i<count;++i) {
-                            if (i==1 || i==count-2) continue;
-                            const float a=offset+6.2831853f*float(i)/float(count);
-                            const float r=radius+.51f*rnd(seed);
-                            const float px=x+r*std::cos(a), pz=z+r*std::sin(a);
-                            const float y=ground(px,pz);
-                            if (std::abs(y-h)>1.65f || std::abs(y-ground(px+1,pz))>.35f ||
-                                std::abs(y-ground(px,pz+1))>.35f) { out.resize(start); return; }
-                            const float scale=i==0?1.32f:.48f+.64f*rnd(seed);
-                            const auto kind=stones[size_t(seed)%stones.size()];
-                            out.push_back({glm::vec3(px,y-.08f,pz),1.57f-a+.22f*rnd(seed),scale,uint32_t(kind)});
+                        // One circle at most. Try another site in the same cell when
+                        // the first point falls on a road, in the sea or on a cliff.
+                        for (int attempt=0;attempt<4;++attempt) {
+                            const float x=(float(cell.x)+.16f+.68f*rnd(seed))*size;
+                            const float z=(float(cell.y)+.16f+.68f*rnd(seed))*size;
+                            if (road_clear::on_road(x,z,54.f) || built(x,z,60.f) || places::home().blocked(rocks_layer,x,z,28.f)) continue;
+                            const float h=ground(x,z);
+                            if (h<wl+9.f || h>260.f) continue;
+                            const int count=9+int(6.f*rnd(seed));
+                            const float radius=6.1f+3.7f*rnd(seed), offset=6.28f*rnd(seed);
+                            const size_t start=out.size();
+                            for (int i=0;i<count;++i) {
+                                if (i==1 || i==count-2) continue;
+                                const float a=offset+6.2831853f*float(i)/float(count);
+                                const float r=radius+.51f*rnd(seed);
+                                const float px=x+r*std::cos(a), pz=z+r*std::sin(a);
+                                const float y=ground(px,pz);
+                                if (std::abs(y-h)>1.65f || std::abs(y-ground(px+1,pz))>.35f ||
+                                    std::abs(y-ground(px,pz+1))>.35f) { out.resize(start); break; }
+                                const float scale=i==0?1.32f:.48f+.64f*rnd(seed);
+                                const auto kind=stones[size_t(seed)%stones.size()];
+                                out.push_back({glm::vec3(px,y-.08f,pz),1.57f-a+.22f*rnd(seed),scale,uint32_t(kind)});
+                            }
+                            if (out.size()==start) continue;
+                            if (kLog) log::infof("[stones] circle %.1f %.1f %.1f",x,h,z);
+                            return;
                         }
-                        if (kLog) log::infof("[stones] circle %.1f %.1f %.1f",x,h,z);
                     });
                 // Flat jointed stone in open grass. A separate layer leaves the established
                 // outcrop distribution unchanged. Placement and ground probes run on its worker.

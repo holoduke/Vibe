@@ -317,8 +317,9 @@ void place_road_walks(game::LevelMesh& kerb_m, game::LevelMesh& walk_m, game::Le
 // the bridges (a few hundred metres of wall, in home's chart). Solid: boxes for walkers and bolts, triangles (top and
 // face) for the cars (g_hw_deck_tris).
 // VIBE_NO_RAMP_WALLS=1: none (the bank as the ground draws it, to compare).
-template <class Boxes>
-void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl) {
+template <class Boxes, class Box>
+void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl,
+                      game::LevelMesh& steel, game::LevelMesh& paint, Box&& obox) {
     if (std::getenv("VIBE_NO_RAMP_WALLS")) return;      // VIBE_NO_RAMP_WALLS=1: no retaining walls along the interchange's ramps (the bank the ground draws, to compare)
     const glm::vec3 up(0.0f, 1.0f, 0.0f);
     auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 out, float tile, bool solid) {
@@ -360,6 +361,22 @@ void place_ramp_walls(game::LevelMesh& m, Boxes& boxes, float wl) {
                         if (i == 0 || i + 1 == run.size()) {       // an end: closed across
                             const glm::vec3 o = i == 0 ? -A.t : A.t;
                             quad(glm::vec3(in_a.x, A.w.foot, in_a.z), glm::vec3(out_a.x, A.w.foot, out_a.z), glm::vec3(out_a.x, A.w.top + ramp_wall::kParapet, out_a.z), glm::vec3(in_a.x, A.w.top, in_a.z), o, 4.0f, false);
+                        }
+                        // A recessed marker plate faces traffic at each terminal.
+                        // Follow the local tangent so the bars lean away from the lane.
+                        if (i==0 || i+1==run.size()) {
+                            const glm::vec3 o=i==0 ? -A.t : A.t;
+                            glm::vec3 c=(par_a+out_a)*.5f;
+                            c.y=A.w.top+.46f;
+                            obox(steel,c+o*.016f,A.rr*.154f,up*.349f,o*.020f,1.f);
+                            for (int j=-1;j<=1;++j)
+                                obox(paint,c+o*.042f+up*(float(j)*.203f),
+                                     A.rr*.121f+up*.052f,up*.043f-A.rr*.0185f,o*.008f,1.f);
+                        } else if (i%4==0) {
+                            glm::vec3 c=par_a;
+                            c.y=A.w.top+ramp_wall::kParapet-.14f;
+                            obox(steel,c-A.rr*.009f,A.t*.144f,up*.072f,A.rr*.022f,1.f);
+                            obox(paint,c-A.rr*.033f,A.t*.108f,up*.042f,A.rr*.006f,1.f);
                         }
                         if (i + 1 == run.size()) break;
                         const St& B = run[i + 1];
@@ -756,7 +773,7 @@ void VulkanEngine::place_bridges() {
         log::infof("[bridge] %d: %.0f m long, from (%.0f, %.1f, %.0f) to (%.0f, %.1f, %.0f), %d piers", b, double(len),
                    double(st.front().p.x), double(st.front().p.y), double(st.front().p.z), double(st.back().p.x), double(st.back().p.y), double(st.back().p.z), n_piers);
     }
-    place_ramp_walls(concrete, world_.aabbs, rt_.water_level);
+    place_ramp_walls(concrete, world_.aabbs, rt_.water_level, steel, paint, obox);
     place_ramp_gores(sheet_asphalt, rt_.water_level);
     game::LevelMesh paver = start(41, glm::vec3(1.0f));      // (the tower's paving: its package's g_paver)
     game::LevelMesh throat = start(-1,glm::vec3(.035f,.038f,.04f));
