@@ -484,25 +484,38 @@ void main() {
         alb = mix(alb, vec3(0.10, 0.17, 0.05), moss);
         float snr = snow_summer(wposr.y, 0.5, Nr.z) * smoothstep(0.55, 0.85, Nr.y);      // (snow on what faces up only: none along the beds' edges)
         alb = mix(alb, vec3(0.88, 0.9, 0.95), clamp(snr, 0.0, 1.0));
-        // Where the rock meets the ground: soil creeps up the foot (colour
-        // and normal blend toward the ground) and the contact is darkened,
-        // so the rock sits IN the terrain instead of ending at a hard line.
-        {
-            float hgt = textureLod(u_heightmap_full, wposr.xz / 2048.0 + 0.5, 0.0).r;
-            float above = (wposr.y - hgt) / max(rs * rysq * 0.9, 0.2);   // relative to the rock height (flat pavements!)
-            float gb = 1.0 - smoothstep(0.02, 0.14 + 0.08 * rk_vnoise(wposr * 3.1), above);
-            vec3 soil = texture(u_albedo[9], wposr.xz * 0.45).rgb * vec3(0.95, 0.85, 0.68);
-            // Flat tops stay rock even when they lie flush with the ground (a
-            // limestone pavement); the soil climbs the sides and the foot only.
-            float flat_top = smoothstep(0.6, 0.9, no.y);
-            gb *= 1.0 - 0.85 * flat_top;
-            alb = mix(alb, soil, gb * 0.7);
-            alb *= mix(1.0, 0.72, (1.0 - smoothstep(0.0, 0.06, above)) * (1.0 - flat_top));
-            Nr = normalize(mix(Nr, vec3(0.0, 1.0, 0.0), gb * 0.6));
+        // Loose boulders have a shallower contact than formations. Limit terrain
+        // material reads to their feet and keep the exposed tops of flat slabs.
+        GpGround ground = gp_ground(wposr, 1e9);
+        float band = clamp(rs * rysq * 0.19, 0.055, 0.32);
+        float soil_share = 0.0;
+        float lift = gp_rock_relief(cam_d, 1.0, band);
+        if (ground.above < 1.70 * band + lift) {
+            float near_k = 1.0 - smoothstep(18.0, 52.0, cam_d);
+            float relief = clamp(bk_curv - 0.40 * cav, 0.0, 1.0);
+            float patches = rk_vnoise(wposr * 3.1) - 0.5;
+            float t = (ground.above - lift) / (band * gp_rock_scale(wposr, near_k, patches, relief));
+            float side = 1.0 - smoothstep(0.6, 0.9, no.y);
+            float cover = 1.0 - smoothstep(0.06, 1.0, t);
+            if (cover > 0.0) {
+                vec3 soil = textureGrad(u_albedo[9], wposr.xz * 0.45, gp_dx, gp_dy).rgb * vec3(0.95, 0.85, 0.68);
+                vec3 up = vec3(0.0, 1.0, 0.0);
+                vec3 col, n;
+                float h;
+                if (near_k > 0.0 && gp_bake(wposr, cam_d, true, true, col, h, n)) {
+                    soil = mix(soil, col, near_k);
+                    up = normalize(mix(up, n, near_k));
+                    cover = mix(cover, gp_height_blend(relief, h, cover), 0.32 * near_k);
+                }
+                soil_share = cover * mix(0.15, 1.0, side);
+                alb = mix(alb, soil, soil_share * mix(0.70, 1.0, near_k));
+                alb *= mix(1.0, 0.80, (1.0 - smoothstep(0.0, 0.42, t)) * side);
+                Nr = normalize(mix(Nr, up, soil_share * mix(0.60, 1.0, near_k)));
+            }
         }
         g_veg_solid = true;
         outGBuffer0 = vec4(clamp(alb, vec3(0.0), vec3(1.0)), 1.0 / 255.0);
-        outGBuffer1 = vec4(octa_encode(Nr), mix(0.9, 0.7, moss), gbuf_flags(true, 0.0));
+        outGBuffer1 = vec4(octa_encode(Nr), mix(mix(0.9, 0.7, moss), 0.92, soil_share), gbuf_flags(true, 0.0));
         // Deferred path: the lighting pass shades it. Forward fallback: sun + sky.
         vec3 Lr = normalize(scene.sun_direction.xyz);
         outColor = vec4(alb * (scene.sun_color.rgb * scene.sun_color.a * max(dot(Nr, Lr), 0.0) +
@@ -991,8 +1004,11 @@ void main() {
     // tex_params.w = -1 (the cars, the weapon in the hand: castle_mesh.cpp / props.cpp). Of a
     // building (not rock) only what faces sideways: an up-facing face is a floor, a step, a
     // forecourt, and indoors (a roof within 4 m overhead - one ray, only near the ground) nothing.
-    if (!is_terrain && !veg_imp && !g_veg_solid && (gp_on || g_gp_self_rock) && cam_dist < 1600.0 &&
-        !is_foliage_px && int(vTexParams.y - 0.5) != -8 && int(vTexParams.y - 0.5) != -7 && int(vTexParams.y - 0.5) != -9 && vTexParams.w > -0.5) {
+    // Aircraft paint and ordinary rock formations share index -9. Only the
+    // formation material in cube_main_surfaces.glsl sets g_gp_self_rock.
+    int material = int(vTexParams.y - 0.5);
+    if (!is_terrain && !veg_imp && !g_veg_solid && cam_dist < 1600.0 && !is_foliage_px && vTexParams.w > -0.5 &&
+        (g_gp_self_rock || (gp_on && material != -8 && material != -7 && material != -9))) {
         vec3 Ngp = normalize(vNormal);
         bool built = !g_gp_self_rock;
         float zone = gp_zone(cam_dist);

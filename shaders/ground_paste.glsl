@@ -100,7 +100,7 @@ vec3 gp_slope(GpGround g) {
 
 // The baked ground's material at the ground point under `wp`, `dist` from the eye (the level
 // goes by the distance, as terrain_rm_bake.glsl rm_bake_fetch). False: not readable there.
-bool gp_bake(vec3 wp, float dist, bool detail, out vec3 alb, out float h, out vec3 n) {
+bool gp_bake(vec3 wp, float dist, bool detail, bool rock, out vec3 alb, out float h, out vec3 n) {
     alb = vec3(0.0); h = 0.5; n = vec3(0.0, 1.0, 0.0);
     float t0 = gfx.paste.y;
     if (t0 <= 0.0) return false;
@@ -116,9 +116,10 @@ bool gp_bake(vec3 wp, float dist, bool detail, out vec3 alb, out float h, out ve
     vec3 u1 = vec3(u0.xy * 0.5, l0 + 1.0);
     if (f >= 1.0) { u0 = u1; f = 0.0; }
     bool dual = f > 0.02;
-    float valid = textureLod(u_gp_bake_m, u0, 0.0).a;
-    if (dual) valid = mix(valid, textureLod(u_gp_bake_m, u1, 0.0).a, f);
-    if (valid < 0.995) return false;
+    // The red channel is the asphalt share. Keep paving and paint off roadside rocks.
+    vec2 surface = textureLod(u_gp_bake_m, u0, 0.0).ra;
+    if (dual) surface = mix(surface, textureLod(u_gp_bake_m, u1, 0.0).ra, f);
+    if (surface.y < 0.995 || (rock && surface.x > 0.02)) return false;
     vec4 a = textureLod(u_gp_bake_a, u0, 0.0);
     if (dual) a = mix(a, textureLod(u_gp_bake_a, u1, 0.0), f);
     alb = a.rgb * a.rgb;
@@ -134,9 +135,9 @@ bool gp_bake(vec3 wp, float dist, bool detail, out vec3 alb, out float h, out ve
 
 // The ground's own material at the point's xz, for a rock's top that wears it (the rock branch
 // of cube_main_surfaces.glsl): the baked ground texture, else the soil scan in an earth tone.
-// n: its normal as on level ground (y up). False: not from the bake.
+// n: the baked world normal or the fallback soil normal on level ground.
 bool gp_top_material(vec3 wp, float dist, out vec3 col, out float h, out vec3 n) {
-    if (gp_bake(wp, dist, true, col, h, n)) return true;
+    if (gp_bake(wp, dist, true, true, col, h, n)) return true;
     vec2  suv = wp.xz * 0.45;
     vec4  sn = textureGrad(u_normal[9], suv, gp_dx, gp_dy);
     vec3  sa = textureGrad(u_albedo[9], suv, gp_dx, gp_dy).rgb / max(textureLod(u_albedo[9], suv, 12.0).rgb, vec3(0.02));
@@ -146,6 +147,23 @@ bool gp_top_material(vec3 wp, float dist, out vec3 col, out float h, out vec3 n)
     col = earth * clamp(sa, vec3(0.5), vec3(1.7)) * mix(0.70, 1.08, smoothstep(0.15, 0.85, sn.a));
     n = normalize(vec3(sn.x - 0.5, 0.5, sn.y - 0.5));
     return false;
+}
+
+// Vary the height of the soil itself. A scale keeps the bottom sealed even in the
+// low patches. World coordinates keep the patches fixed across frames and mesh LODs.
+float gp_rock_scale(vec3 wp, float near_k, float patches, float relief) {
+    if (near_k <= 0.0) return 1.0;
+    float grain = tnoise(wp.xz * 9.7 + wp.y * vec2(4.7, -6.3));
+    float rise = patches + 0.52 * (grain - 0.5) + 0.57 * (0.5 - relief);
+    return 1.0 + near_k * clamp(0.10 + rise, -0.36, 0.70);
+}
+
+// The terrain pass adds soil relief and small stones above the height map
+// (terrain_rm_heightfield.glsl). Approximate their crest, with the same fade
+// as rm_ground_detail_raw. Keep shallow slabs clear of a full-size bank.
+float gp_rock_relief(float dist, float slope_y, float band) {
+    float lift = 0.080 + 0.070 * smoothstep(0.04, 0.44, 1.0 - slope_y);
+    return min(lift, band * 0.72) * (1.0 - smoothstep(10.0, 26.0, dist));
 }
 
 // The paste. albedo / N: the mesh's, changed in place. fine: shared world-space noise. mh: the mesh
@@ -161,22 +179,29 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
 
     // Keep both ends pinned. Soil gathers higher in hollows and on slopes,
     // with broad patches broken up by finer grain near the camera.
-    float t = clamp(g.above / zone, 0.0, 1.0);
     float patchiness = (gn1 - 0.5) * 0.85 + (gn2 - 0.5) * 0.55;
-    float wg = (1.0 - t) * (1.0 + t * (patchiness + 0.25 * (1.0 - slope.y)));
+    float near_k = self_rock ? 1.0 - smoothstep(18.0, 52.0, dist) : 0.0;
+    float foot = near_k * (1.0 - smoothstep(0.56, 0.90, g.above));
+    float scale = gp_rock_scale(wp, foot, patchiness, mh);
+    // Measure across the hillside so a steep bank gets the same width as level ground.
+    float above = (g.above - foot * gp_rock_relief(dist, slope.y, zone)) *
+                  mix(1.0, max(0.60, slope.y), foot) / scale;
+    float t = clamp(above / zone, 0.0, 1.0);
+    float wg = (1.0 - t) * (1.0 + t * (patchiness * (1.0 - near_k) + 0.25 * (1.0 - slope.y)));
     bool detail = wg > 0.0;
     float g_rock = smoothstep(0.56, 0.78, 1.0 - slope.y);        // (steep ground is the cliff's rock: terrain_rm_main_ground.glsl)
     vec3  earth = mix(vec3(0.105, 0.086, 0.060), vec3(0.060, 0.082, 0.036), max(smoothstep(0.3, 0.7, grassy), 0.5 * smoothstep(0.35, 0.70, gn2)));
     vec3 g_col, g_nrm;
     float g_h;
-    bool baked = gp_bake(wp, dist, detail, g_col, g_h, g_nrm);
+    bool baked = gp_bake(wp, dist, detail, self_rock, g_col, g_h, g_nrm);
     if (baked) earth = mix(earth, g_col, 0.6);
     float share = 0.0;
     // Above the soil, only the stain colour is needed.
     if (detail) {
         if (baked) {
-            g_nrm = normalize(slope + vec3(g_nrm.x, 0.0, g_nrm.z));
+            // The bake already contains the world slope (rm_bake_fetch_a).
             if (self_rock) g_col = mix(g_col, albedo, g_rock);
+            else g_nrm = normalize(slope + vec3(g_nrm.x, 0.0, g_nrm.z));
         } else {
             vec2 suv = wp.xz * 0.45;
             vec4 sn = textureGrad(u_normal[9], suv, gp_dx, gp_dy);
@@ -187,17 +212,25 @@ float gp_paste(inout vec3 albedo, inout vec3 N, vec3 wp, float fine, float mh, f
             g_nrm = normalize(slope + vec3(sn.x - 0.5, 0.0, sn.y - 0.5) * 2.0 * (1.0 - g_rock));
         }
         // Keep the material relief without letting one dark texel cut a hole at the foot.
-        share = mix(gp_height_blend(mh, g_h, wg), smoothstep(0.0, 1.0, wg), 0.30);
+        share = mix(gp_height_blend(mh, g_h, wg), smoothstep(0.0, 1.0, wg), 0.30 + 0.32 * near_k);
+        // A top-down soil sample stretches up sheer faces. Keep the rock's
+        // grain and some of its normal under the tint on those faces.
+        if (self_rock) {
+            float wall = near_k * (1.0 - smoothstep(0.30, 0.86, dot(N, slope)));
+            float grain = clamp(dot(albedo, vec3(1.65)) + 0.5 * (mh - 0.5), 0.48, 1.55);
+            g_col *= mix(1.0, grain, wall);
+            share *= 1.0 - 0.36 * wall * smoothstep(0.02, 0.42, t + 0.14);
+        }
         N = normalize(mix(N, g_nrm, share));
     }
     // above the zone: earth thrown up by rain, thinner with height and ragged; the damp below it
     // (not on the cliff's own rock)
-    float stain = (1.0 - smoothstep(0.0, 0.75, g.above - 0.20 * gn1 + 0.05)) * (1.0 - g_rock) * mix(0.44, 0.22, mh);
-    float damp  = (1.0 - smoothstep(0.0, 0.40, g.above - 0.12 * gn2)) * (1.0 - g_rock);
+    float stain = (1.0 - smoothstep(0.0, 0.75, above - 0.20 * gn1 + 0.05)) * (1.0 - g_rock) * mix(0.44, 0.22, mh);
+    float damp  = (1.0 - smoothstep(0.0, 0.40, above - 0.12 * gn2)) * (1.0 - g_rock);
     albedo = mix(albedo, earth * 1.05, stain * (1.0 - share));
     albedo *= mix(1.0, 0.78, damp * (1.0 - share) * mix(0.5, 1.0, 1.0 - mh));
     albedo = mix(albedo, g_col, share);
-    albedo *= mix(shade, 1.0, smoothstep(0.0, 0.30, g.above + 0.06));
+    albedo *= mix(mix(shade, 0.88, near_k * share), 1.0, smoothstep(0.0, 0.30, above + 0.06));
     return max(share, 0.5 * stain);
 }
 

@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Rock contacts
+
+The formation material sets `g_gp_self_rock` in `cube_main_surfaces.glsl`. Use that flag in `cube.frag` because both ordinary formations and aircraft paint use normal index -9. Loose boulders take the earlier vegetation mesh path. Both paths use `ground_paste.glsl` to sample the ground beneath the rock and reject highway paving. The terrain bake already stores a world-space normal.
+
+Near the camera, the contact follows the rock relief and noise fixed in world space. A small allowance for soil and stones above the height map fades out over 10–26 m with the terrain relief. It approximates the visible surface without repeating the terrain march. The added variation fades out over 18–52 m. Low slabs keep their exposed tops. Small stones in `scatter.frag` use local grain and cavity depth at their own scale. Placement, collision and depth stay unchanged.
+
+For a repeatable hillside check, use `VIBE_TEST_ROCKS=300,100` with `VIBE_TEST_VIEWS=230:333.1,132.7,-111.5,0,-.54,14/250.4,108.65,36.4,0,-.38,14`. Check the diagonal contact on the left of the sunlit boulder and the right edge of the large formation on the bank.
+
 ## Terrain compilation and ID limits
 
 terrain_raymarch.frag includes the sun, march, hit and bake modules. The existing passes retain their own defines. The game, [standalone shader builds](../SHADERS.md) and hot reload use tools/cmake/shaders.cmake. Ground, summer, lite and water use terrain_opt.cmake for compaction after inlining and again after optimization. The remaining terrain variants use terrain_shader.cmake to compact and validate the final SPIR-V, with a cache keyed on raw input, optimizer version and passes. The build needs glslc, spirv-opt and spirv-val from the Vulkan SDK.

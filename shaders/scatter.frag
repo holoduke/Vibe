@@ -93,6 +93,7 @@ void main() {
     vec3 wpos = vWorldPos;
     gl_FragDepth = gl_FragCoord.z;
     float stone_cav = 0.0, stone_ground = 0.0, stone_acc = 0.0, stone_rough = 1.0;
+    float stone_soil = 0.0;
     vec3 tex_n = N;      // normal for the texture projection weights (the smooth one)
     if (!plant) {
         // Stone: real geometry with a real normal (scatter.vert). Added
@@ -109,8 +110,11 @@ void main() {
         // Foot of the stone: soil-stained, normal eased toward the ground. (2026-12-09, agent "stones": the band
         // was 0.02 - 0.30 of the scale over the instance's base - but the base lies 0.18 of it (scree: 0.12 - 0.54)
         // under the ground, so all but a sliver of the band was buried and the stone stood on the soil with a
-        // clean foot. Now from the ground line, 0.15, up to 0.55.)
-        stone_ground = 1.0 - smoothstep(0.15, 0.55, (wpos.y - vInst.y) / sc);
+        // clean foot. Break up the upper edge in the stone's own coordinates.)
+        float rise = 0.0;
+        if (fine > 0.0) rise = fine * (0.25 * (rk_vnoise(vObj * 4.1 + seed) - 0.5) + 0.10 * stone_cav);
+        stone_ground = 1.0 - smoothstep(0.15, 0.55 + rise, (wpos.y - vInst.y) / sc);
+        stone_soil = stone_ground * mix(0.25 * fine, 1.0, stone_ground);
         N = normalize(mix(N, vec3(0.0, 1.0, 0.0), stone_ground * 0.5));
     }
 
@@ -151,7 +155,7 @@ void main() {
         vec3 gsoil;
         if (stone_ground > 0.001 && sc_ground_colour(vInst.xz, vDistToCam, gsoil)) {
             vec3 grain = clamp(tex / max(textureLod(u_albedo[7], vec2(0.5), 12.0).rgb, vec3(0.02)), vec3(0.6), vec3(1.5));
-            albedo = mix(albedo, gsoil * mix(vec3(1.0), grain, 0.5) * 0.85, stone_ground * stone_ground * 0.9);
+            albedo = mix(albedo, gsoil * mix(vec3(1.0), grain, 0.5) * 0.85, stone_soil * 0.9);
             albedo *= 1.0 - 0.35 * smoothstep(0.75, 1.0, stone_ground);      // (and darker in the crease where it goes into the ground: the contact the ground cannot shade)
         } else {
             albedo = mix(albedo, albedo * vec3(0.52, 0.47, 0.38), stone_ground * 0.85);
@@ -220,6 +224,7 @@ void main() {
         float hg = vUv.y;                                            // (metres over the ground line: scatter.vert)
         // (round 2: a stronger foot - the soil splashed and caked on its lower part, thinning upward, then the band's own)
         float band = clamp(0.55 * vGround.z, 0.008, 0.07);
+        band *= 1.0 + nk * 0.75 * (0.5 - hgt);
         float foot = 1.0 - smoothstep(0.0, band, hg);
         float dirt = (1.0 - smoothstep(0.0, 2.2 * band, hg)) * (0.55 + 0.45 * mn);
         if (hasg) albedo = mix(albedo, gcl * 0.82 * mix(1.0, grain, 0.4), max(foot * foot * 0.92, dirt * 0.45));
