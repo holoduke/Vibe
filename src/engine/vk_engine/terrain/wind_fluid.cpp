@@ -57,6 +57,7 @@ struct WindFluid {
     VkShaderModule        module = VK_NULL_HANDLE;
     glm::ivec3     cell{0};                           // the camera's cell last frame
     bool           have_cell = false;
+    bool           disturbed = false;
     float          time = 0.0f;
     std::vector<glm::vec3> cars_prev;
 } g_wf;
@@ -102,6 +103,8 @@ void VulkanEngine::init_wind_fluid() {
             VkClearColorValue zero{};
             VkImageSubresourceRange all{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
             vkCmdClearColorImage(cb, g_wf.image[l], VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
+            // Plants can sample the cleared history before the first simulation barrier.
+            if (l == 5) vkinit::transition_image(cb, g_wf.image[l], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
         });
     }
     {
@@ -244,6 +247,10 @@ void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
             all.push_back({ eye + fw * 6.0f - glm::vec3(0.0f, 1.2f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), test * dt, 12.0f, 2.0f, 0.0f });
         }
     }
+    // All images start cleared. Once disturbed, keep simulating even with
+    // no movers nearby so currents and history can dissipate naturally.
+    if (!g_wf.disturbed && all.empty()) return;
+    g_wf.disturbed = true;
     std::sort(all.begin(), all.end(), [](const F& a, const F& b) { return a.d2 < b.d2; });
     Forces fb{};
     const int nf = int(std::min<size_t>(all.size(), kForces));
@@ -268,10 +275,10 @@ void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
     pc.cam = glm::vec4(eye, dt);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g_wf.pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g_wf.layout, 0, 1, &g_wf.set, 0, nullptr);
-    auto pass = [&](int mode, int pressure_src) {
+    auto pass = [&](int mode, int pressure_step) {
         vkCmdPipelineBarrier2(cmd, &dep);
         pc.grid = glm::vec4(float(kN), kCell, float(nf), float(mode));
-        pc.shift = glm::ivec4(shift, pressure_src);
+        pc.shift = glm::ivec4(shift, pressure_step);
         vkCmdPushConstants(cmd, g_wf.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
         vkCmdDispatch(cmd, kN / 8, kN / 8, kN / 8);
     };
@@ -279,7 +286,7 @@ void VulkanEngine::wind_fluid_update(VkCommandBuffer cmd) {
     pass(1, 0);                                        // forces       v1 -> v0
     pass(2, 0);                                        // curl         v0 -> curl
     pass(3, 0);                                        // confinement  v0, curl -> v1
-    for (int k = 0; k < kPressureSteps; ++k) pass(4, k & 1);     // pressure     p0 -> p1 -> p0 ...
+    for (int k = 0; k < kPressureSteps; ++k) pass(4, k);         // pressure     p0 -> p1 -> p0 ...
     pass(5, 0);                                        // gradient     v1, p0 -> v0
     pass(6, 0);                                        // history      v0, last history -> history
     vkCmdPipelineBarrier2(cmd, &dep);

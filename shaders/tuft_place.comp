@@ -462,6 +462,20 @@ float carpet_relief_keep(vec2 xz) {
     return keep * smoothstep(0.5, 4.0, dc) * mix(0.5, 1.0, smoothstep(6.0, 15.0, dc));
 }
 
+// Project a side plane onto XZ by combining it with an opposing vertical
+// plane. Both weights are nonnegative, so a rejected column is outside the
+// frustum at EVERY elevation. Looking straight down may give no such plane.
+bool stone_column_outside(vec4 side, vec2 xz, float pad) {
+    vec4 cap = side.y > 0.0
+        ? (pc.planes[2].y < pc.planes[3].y ? pc.planes[2] : pc.planes[3])
+        : (pc.planes[2].y > pc.planes[3].y ? pc.planes[2] : pc.planes[3]);
+    if (side.y == 0.0) return dot(side.xz, xz) + side.w < -pad;
+    if (side.y * cap.y >= 0.0) return false;
+    vec2 w = abs(vec2(cap.y, side.y));
+    vec3 plane = side.xzw * w.x + cap.xzw * w.y;
+    return dot(plane.xy, xz) + plane.z < -pad * (w.x + w.y);
+}
+
 void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2) {
     float sz = scp_size(cl_hash01(cell_id, 0x31000000u + cand, kind_k));
     // (the eye stands ~1.7 m over the ground: the distance a stone is seen at, before the ground is known)
@@ -470,6 +484,10 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     float px = sz / dd * P_PIX.x;
     float sink = smoothstep(P_PIX.y, P_PIX.y * 1.6, px) * (1.0 - smoothstep(0.8 * P_SHAPE.z, P_SHAPE.z, dd));
     if (sink <= 0.02) return;
+    // Include the largest river-bank enlargement, the tilted sphere offset
+    // and radius below, plus rounding at large world coordinates.
+    float pad = (0.15 + 0.60) * 2.2 * sz + 0.01 + 1e-6 * max(abs(xz.x), abs(xz.y));
+    if (stone_column_outside(pc.planes[0], xz, pad) || stone_column_outside(pc.planes[1], xz, pad)) return;
     nf_setup();
     const bool home = on_tile(xz);
     if (!home && !nf_inside(xz)) return;
@@ -520,7 +538,8 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         }
         w *= near_cut;
     }
-    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(scp_clump(xz), max(scp_clump(xz), 0.6), rbk.x))) return;
+    float clump = scp_clump(xz);
+    if (cl_hash01(cell_id, 0x32000000u + cand, kind_k) >= scp_keep_share(w, mix(clump, max(clump, 0.6), rbk.x))) return;
     // (round 3: paved and built ground - car parks, roads, floors. Up to 96 tests against the frame's hard list, so asked
     //  last, of the few candidates that become stones - it stood before the weight and the keep share, which turn nearly
     //  every candidate away on ground that is not stony: 2026-12-13 review. The debris asks it at the same point.)

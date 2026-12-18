@@ -2,6 +2,25 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Stone placement and local wind
+
+In `tuft_place.comp`, each side plane combines with the top or bottom plane using nonnegative weights that cancel the Y component. This rejects an entire column before height, surface and stream queries. The margin covers the tilted sphere centre, its radius and the 2.2× riverbank enlargement. If the projection has no opposing plane the candidate stays. The existing per-stone frustum and occlusion tests still run.
+
+The local wind grid starts clear. Until the first nearby mover, `wind_fluid.cpp` leaves it at rest. After the first force all simulation steps keep running, including when movers leave. In `wind_fluid.comp` the first of eight pressure steps computes velocity divergence. The other seven reuse its exact bits in three unused half-float channels of the pressure textures. The 11, 11 and 10 bit chunks are all integers small enough to store exactly. This saves 35 texture reads per cell per update with no additional buffer.
+
+### GPU timings on 18 December 2026
+
+Median milliseconds at 3440×1369 with a 1720×685 internal resolution on an RTX 4080. The comparison used 310 frames per view, a stopped clock, stationary clouds and the same settings. The first two samples in each view were excluded. The hotel camera faces a door frame, so it only tests a mostly occluded view. Moving traffic, vegetation and cache fills introduce variation, especially in the aerial view. Small changes in the total can be within run-to-run variation.
+
+| View | Stone placement before | After | GPU frame before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Quarry | 0.299 | 0.085 | 10.16 | 10.03 |
+| Hotel doorway | 0.039 | 0.037 | 9.50 | 9.42 |
+| Castle parking | 0.318 | 0.273 | 14.23 | 14.20 |
+| Aerial | 0.182 | 0.077 | 13.80 | 13.56 |
+
+To reproduce, use `tools/dev/run.sh` with `VIBE_PROF_ALWAYS=1`, `VIBE_PROF_DETAIL=1`, `VIBE_LOG_GRASS=1`, `VIBE_SHOT_WAIT_FULL=1` and `VIBE_TEST_VIEWS=310:-457.384,92.9,396.89,-1.96928,-0.069/1709,68,4075,1.52,0.07/113,46,335,-0.78,0.02/640,570,910,-0.62,-0.41`. Compare `c_place_stones` and `sum` in the GPU timing log after pipelines finish compiling. In a separate 630-frame test with `VIBE_TEST_WIND=4`, the combined trail and wind pass at castle parking went from 0.201 to 0.165 ms. GPU passes can overlap, so their savings do not add directly to the whole frame.
+
 ## Hotel frame measurements
 
 The hidden 1280 by 720 forecourt run used the named Release build with three 500-frame views. Provisional budgets for the frame thread are 0.02 ms for identity preparation, 0.02 ms for hard-ground waits and 0.10 ms for traffic waits.

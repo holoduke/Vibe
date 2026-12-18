@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Stone placement and local wind](systems/performance.md#stone-placement-and-local-wind) skip offscreen terrain sampling and reuse velocity divergence across pressure iterations.
+
 - 2026-12-18. [Cloud lighting at dusk](systems/rendering.md#cloud-lighting-at-dusk) follows the real sun below the horizon. The bases fall into shadow before the tops and only a visible moon can light the clouds at night.
 
 - 2026-12-18. [Blocked overtakes](systems/traffic-and-navigation.md#blocked-overtakes) use the local driving planner to find a way back into the lane or let an oncoming patrol move around the obstruction.
