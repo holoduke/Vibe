@@ -94,6 +94,19 @@ for i in 1 2 3 4 5 6; do
   [ -n "$out" ] && echo "$out"
   if [ "$build_rc" != 0 ] && [ -z "$out" ]; then tr -d '\0' < "$log" | tail -10; out="exit $build_rc"; fi
   if [ -n "$out" ]; then echo "BUILD FAILED (try $i) - errors above"; rm -f "$mark"; exit 1; fi
+  # Ninja scans dependencies once per pass. A header edited during compilation can
+  # leave an early object reading a different struct layout from a later one.
+  # The lock was touched just before this pass. Keep it until the inputs settle.
+  changed=$(find src -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.inl' -o -name '*.inc' \) -newer "$L" -print -quit)
+  if [ -n "$changed" ]; then
+    echo "$changed changed during compilation. Checking dependencies again."
+    if [ "$i" = 6 ]; then
+      echo "BUILD FAILED because headers kept changing"
+      rm -f "$mark"
+      exit 1
+    fi
+    continue
+  fi
   if [ $dir/vibe.exe -nt "$mark" ]; then echo "BUILD DONE (try $i), $dir/vibe.exe linked now"
   else echo "BUILD DONE (try $i), nothing to link: $dir/vibe.exe is from $(date -r $dir/vibe.exe '+%H:%M:%S')"; fi
   rm -f "$mark"
