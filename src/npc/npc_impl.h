@@ -859,6 +859,8 @@ struct World::Impl {
     // comes down the other lane (if its way goes there), drives the plan with its own steering (steer_move: the
     // guard as ever) and is a car of the course again at the plan's end.
     // 1: it waits for its plan or drives it; 2: round; 0: no way to be had (the jam's rule: it turns round).
+    static constexpr int kRecoverPass = -2;   // round_key for a temporary standoff, never a road closure
+    bool pass_goal(const Agent& c, const PlanGrid& grid, PlanRequest& rq) const;
     int round_planned(Agent& c, float dt);
     int turn_planned(Agent& c, glm::vec2 line_p, float half, float dt);
     // One step of the turn in the strip given. True while it is still turning.

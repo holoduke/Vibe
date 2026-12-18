@@ -506,16 +506,53 @@ bool World::Impl::lane_coming(glm::vec2 p, glm::vec2 dir, float range, uint32_t 
     return false;
 }
 
+// A passing car that has stopped beside another vehicle may need a gap behind it.
+// Only the primary search goal supports arriving in reverse. Try the other direction
+// on a second search. Avoid pulling in immediately short of the same obstacle.
+bool World::Impl::pass_goal(const Agent& c, const PlanGrid& grid, PlanRequest& rq) const {
+    float clear_at = 0.0f;
+    bool blocked = false;
+    for (const Thing& t : things) {
+        if (t.key == int(&c - agents.data())) continue;
+        const Rel r = rel_of(c, t);
+        if (t.key == c.ov_key) clear_at = r.gc + t.hl + rq.car.hl + 4.0f;
+        else if (r.gc > 0.0f && r.gap < 14.0f && std::abs(r.lat - c.ov_lat) < t.hw + rq.car.hw + 0.35f)
+            blocked = true;
+    }
+    const float preferred = blocked && clear_at > 10.0f ? -1.0f : 1.0f;
+    const float first = c.round_fail % 2 == 0 ? preferred : -preferred;
+    for (float sign : { first, -first }) {
+        for (float lat : { kLane, kShoulder }) {
+            for (float d : { 10.0f, 8.0f, 6.0f, 13.0f, 17.0f, 21.0f, 23.0f }) {
+                if (sign > 0.0f && d < clear_at && clear_at <= 23.0f) continue;
+                glm::vec3 gp; glm::vec2 gf;
+                if (!lane_at(c, c.s + sign * d * float(c.dir), gp, gf, lat)) continue;
+                rq.goal = CarPose{ glm::vec2(gp.x, gp.z), yaw_of(gf) };
+                if (grid.free(rq.goal, rq.car, 0.4f)) return true;
+            }
+        }
+        if (c.round_fail) break;      // don't pay for the same failed search twice
+    }
+    return false;
+}
+
 int World::Impl::round_planned(Agent& c, float dt) {
     const CarGeom g = geom_of(c);
     const glm::vec2 me(c.pos.x, c.pos.z);
     const uint32_t key = vs_key_of(c);
     const float fd = float(c.dir);
+    const bool recovery = c.round_key == kRecoverPass;
+    const bool escape = recovery && c.ov;
+    if (recovery) {
+        // Release the turn token even if a moving queue or a signal keeps a valid plan on hold.
+        c.round_t = std::abs(c.speed) < 0.2f ? c.round_t + dt : 0.0f;
+        if (c.round_t > 8.0f) return 0;
+    }
     if (c.round_st == 0) {
         if (std::abs(c.speed) > 0.3f) { steer_move(c, 0.0f, 0.0f, false, dt); return 1; }
         if ((c.man_look -= dt) > 0.0f || !planner.may_build()) return 1;
         c.man_look = 1.5f;
-        const float ahead = std::clamp(sdiff(c.round_s, c.s) * fd, 8.0f, 70.0f);
+        const float ahead = escape ? 0.0f : std::clamp(sdiff(c.round_s, c.s) * fd, 8.0f, 70.0f);
         glm::vec3 mp; glm::vec2 mf;
         if (!lane_at(c, c.s + 0.5f * ahead * fd, mp, mf, 0.0f)) return 0;
         auto G = std::make_shared<PlanGrid>();
@@ -525,8 +562,18 @@ int World::Impl::round_planned(Agent& c, float dt) {
             glm::vec3 q3; glm::vec2 qf;
             if (!lane_at(c, c.s + a * fd, q3, qf, 0.0f)) continue;
             const glm::vec2 q(q3.x, q3.z);
-            if (int(std::floor(a / 6.0f)) != int(std::floor((a - 1.2f) / 6.0f))) { G->lay_disc(q, kOffRoad + 11.0f, kSurfRough); G->lay_disc(q, kOffRoad, kSurfGrass); }
-            G->lay_disc(q, 5.5f + 1.4f, kSurfVerge);
+            if (recovery && !escape) {
+                // The oncoming car may use its own shoulder. Never send it across the
+                // centre line to get past a driver trying to return to the other lane.
+                const glm::vec2 side = q + glm::vec2(-qf.y, qf.x) * 2.75f;
+                G->lay_disc(side, 3.8f, kSurfVerge);
+                G->lay_disc(side, 2.75f, kSurfRoad);
+                continue;
+            }
+            if (!escape || c.ov_hole) {
+                if (int(std::floor(a / 6.0f)) != int(std::floor((a - 1.2f) / 6.0f))) { G->lay_disc(q, kOffRoad + 11.0f, kSurfRough); G->lay_disc(q, kOffRoad, kSurfGrass); }
+                G->lay_disc(q, 5.5f + 1.4f, kSurfVerge);
+            }
             G->lay_disc(q, 5.5f, kSurfRoad);
         }
         PlanLand L = land;
@@ -536,6 +583,14 @@ int World::Impl::round_planned(Agent& c, float dt) {
         for (const Obstacle& o : obstacles) if (o.hole && std::abs(o.pos.y - c.pos.y) < 3.0f) { G->cost_disc(glm::vec2(o.pos.x, o.pos.z), std::max(o.half_l, o.half_w) * 1.5f, kSurfRough); G->block_box(glm::vec2(o.pos.x, o.pos.z), o.yaw, o.half_l, o.half_w); }
         G->free_box(me, c.yaw, g.hl + 0.2f, g.hw + 0.1f);
         G->finish();
+        if (escape) {
+            PlanRequest rq;
+            rq.car = g; rq.start = CarPose{ me, c.yaw };
+            rq.end_any_gear = true; rq.max_nodes = 8000;
+            if (!pass_goal(c, *G, rq)) return 0;
+            c.man_ticket = planner.ask(G, rq); c.round_st = 1;
+            return 1;
+        }
         static const float kMore[5] = { 0.0f, 4.0f, 9.0f, 15.0f, 23.0f };
         static const float kParkLat[4] = { kLane + 3.6f, kLane + 5.2f, -kLane - 3.6f, -kLane - 5.2f };
         // (parking - THE JAM LADDER: a place beside the road, either side, 19 m behind to 14 m ahead; 2026-12-05 follow-up:
@@ -573,12 +628,12 @@ int World::Impl::round_planned(Agent& c, float dt) {
         c.man_ticket = 0;
         if (st == Manoeuvre::St::Done && pl) { c.man.begin(pl); c.round_st = 2; c.man_blocked = false; c.man_wait = 0.0f; planner.show(key, pl, true); return 1; }
         if (++c.round_fail >= 2) return 0;
-        c.round_st = 0; c.man_look = 4.0f;
+        c.round_st = 0; c.man_look = escape ? 0.5f : 4.0f;
         return 1;
     }
     // (begun in a gap, when its way crosses the middle of the road: nothing coming down the other lane - 20 s at most,
     //  then the plan is made anew: by then something else may stand there)
-    if (c.man.i == 0 && std::abs(c.speed) < 0.1f && c.man.plan) {
+    if ((!escape || c.lat > 0.9f) && c.man.i == 0 && std::abs(c.speed) < 0.1f && c.man.plan) {
         glm::vec3 cp; glm::vec2 cf;
         if (lane_at(c, c.s, cp, cf, 0.0f)) {
             const glm::vec2 rt(-cf.y, cf.x);
@@ -1062,8 +1117,9 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
     const float w0 = kCarHalfW + 0.35f;
     // ---- what is ahead in the strip it drives on (from where it is to where it steers)
     const Thing* lead = nullptr; Rel lead_r{};                 // the nearest ahead in its own lane, going its way or standing
+    const Thing* bypass = nullptr;
     const Thing* target = nullptr; Rel target_r{};             // whom it is getting past (ov_key)
-    bool home_clear = true, danger = false, make_way = false, meets = false;
+    bool home_clear = true, danger = false, make_way = false, meets = false, pass_ahead = false;
     float beside_v = 1e9f;
     const float range = 70.0f + me_v * me_v / (2.0f * 2.4f);
     for (const Thing& t : things) {
@@ -1072,6 +1128,17 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         if (c.turning && r.lat < 0.0f && r.v > -0.5f) continue;     // (turning round: the queue it leaves is not in its way)
         if (c.ov && t.key == c.ov_key) { target = &t; target_r = r; }
         const float w = t.hw + w0;
+        if (space && !c.ov && r.gc > 0.0f && r.gc < range && queued(t.key)) {
+            const Agent& other = agents[size_t(t.key)];
+            if (other.ov && other.dir == c.dir && other.ov_key != me) pass_ahead = true;
+            if (other.ov && other.dir != c.dir && r.gap < 14.0f && std::abs(r.lat - kLane) < w + 0.6f) {
+                // Don't follow a reversing driver into its gap. If it couldn't get out,
+                // the other end of the standoff gets a turn to find a way past.
+                if (other.round_on) v = 0.0f;
+                else if (other.round_key == kRecoverPass && other.round_cool > 0.0f && std::abs(r.v) < 0.3f)
+                    bypass = &t;
+            }
+        }
         // (a siren: behind and going my way, or coming toward me)
         if (t.siren && !c.siren && ((r.v > 0.5f && r.gc < 0.0f && r.gc > -160.0f) || (r.v < -0.5f && r.gc > 0.0f && r.gc < 260.0f))) make_way = true;
         // (its own lane, about where it is: is there room to be in it?)
@@ -1083,7 +1150,10 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         }
         if (r.gc <= 0.0f || r.gap > range) continue;
         // (where it will be across the road by the time it gets there)
-        const float reach = c.ov ? std::clamp(0.35f * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
+        // At walking speed the car can turn more sharply. From the shoulder its normal
+        // high-speed lane-change estimate can predict no clearance even with 8 m to pull out.
+        const bool pulling_out = space && c.ov == 1 && me_v < 3.0f && t.key == c.ov_key && r.v < 1.0f && r.gap >= 6.0f;
+        const float reach = c.ov ? std::clamp((pulling_out ? 0.5f : 0.35f) * std::max(r.gap, 0.0f), 0.0f, std::abs(c.lat_cmd - c.lat)) : 0.0f;
         const float lat_then = c.lat + (c.lat_cmd > c.lat ? reach : -reach);
         if (r.lat < std::min(lat_then, c.lat_cmd) - w || r.lat > std::max(lat_then, c.lat_cmd) + w) continue;
         if (r.v >= -0.5f) {
@@ -1099,20 +1169,27 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             if (ttc < 3.2f) v = 0.0f;
         }
     }
+    // Leave room for the passing car to back in behind a stationary obstacle.
+    const bool leave_gap = pass_ahead && lead && lead_r.v < 1.0f;
+    if (leave_gap) v = std::min(v, follow_speed(lead_r.gap, lead_r.v, c.gap_t, 2.4f, 20.0f));
     // (any siren of the shared space - an ambulance, another system's: npc/vehicle_space.h - behind it on its way or
     //  coming toward it: it makes way as for the police, and close by it all but stops on its shoulder)
+    bool siren_approaching = false;
     if (space && !c.siren && !c.driverless) {
         bool behind = false;
         float ss = 0.0f;
         const float sd = space->siren_for(vs_box_of(c), 120.0f, 6.0f, &behind, &ss);
         // (not stopped while still in its way, nor for a siren that itself stands: npc/commute.cpp A SIREN)
         const bool stop = behind && ss > 1.0f && c.lat > kShoulder - 0.3f && !space->in_way(vs_key_of(c));
+        // A stopped patrol behind the queue may itself need the first car to pass.
+        siren_approaching = sd > 0.0f && ss > 0.5f;
         if (sd > 0.0f) { make_way = true; if (sd < 45.0f) v = std::min(v, stop ? 0.0f : behind ? 4.0f : 5.0f); }
     }
     c.yield = make_way ? 2.5f : std::max(0.0f, c.yield - dt);
     c.lead_key = lead ? lead->key : -1; c.lead_gap = lead ? lead_r.gap : 0.0f;
     c.ov_cool = std::max(0.0f, c.ov_cool - dt);
     const bool may = c.cs == Cruise && !c.driverless && c.shaken <= 0.0f;
+    if (c.ov) c.ov_t += dt;
     if (c.ov == 1 && target && target_r.v < 1.0f) v = std::min(v, target->hole ? kHoleSpeed : kPastStanding);      // (slowly past what stands; over the grass round a hole, slower)
     // ---- A JAM: how long it has stood behind something that does not move; turning round
     {
@@ -1138,7 +1215,19 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         //  road is wide turns: a bus waits.)
         // (stood at something that will never move: a planned way round it, before it thinks of turning - round_planned)
         c.round_cool = std::max(0.0f, c.round_cool - dt);
-        const bool at_forgood = may && me_v < 0.3f && lead && lead->forgood && lead_r.gap < 25.0f;
+        // Waiting for a moving lead to open a gap cannot resolve two stopped cars facing
+        // each other. Keep the pass visible to the queue until the car actually gets back in.
+        // Allow a driver pulling out from the shoulder time to turn the steering first.
+        const bool stalled_pass = c.ov && c.ov_t > (c.lat > 0.9f ? 5.0f : 2.5f);
+        if (space && !kNoPlan && may && (stalled_pass || bypass) && c.call <= 1 && c.bus_wait <= 0.0f &&
+            me_v < 0.3f && c.still_t > 2.5f && c.round_cool <= 0.0f && turn_token(c)) {
+            c.round_on = true; c.round_st = 0; c.round_fail = 0; c.round_t = 0.0f; c.man_look = 0.0f;
+            c.round_key = kRecoverPass;
+            if (bypass) c.round_s = wrap_s(bypass->s + (bypass->hl + kCarHalfL + 6.0f) * float(c.dir));
+            lat_want = c.lat;
+            return 0.0f;
+        }
+        const bool at_forgood = may && !c.ov && !leave_gap && me_v < 0.3f && lead && lead->forgood && lead_r.gap < 25.0f;
         c.round_t = at_forgood ? c.round_t + dt : 0.0f;
         if (space && !kNoPlan && at_forgood && c.round_t > 3.0f && c.round_cool <= 0.0f && pass_ask(c, *lead)) {
             c.round_on = true; c.round_st = 0; c.round_fail = 0; c.man_look = 0.0f; c.ov = 0;
@@ -1175,7 +1264,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         // (held by what is not a lead of its own list - the guard, a commuter at a join: "jammed" is false there, and
         //  2026-12-05's test had one stand 370 s and counting, half way back into its lane (ov 2) with nothing ahead
         //  in its list; the ladder takes it too once it stood twice the wait)
-        const bool held_other = may && c.ov != 1 && !c.turning && me_v < 0.3f && c.still_t > 2.0f * jam_wait;
+        const bool held_other = may && !c.turning && me_v < 0.3f && c.still_t > 2.0f * jam_wait;
         if (space && !kNoPlan && !kNoLadder && (jammed || held_other) && me_v < 0.3f && c.still_t > jam_wait && !c.bus && !c.siren && !c.call && !c.round_on && (c.park_cool -= dt) <= 0.0f) {
             JamSeen js; js.stood = c.still_t; js.patience = jam_patience(vs_key_of(c)); js.forgood = lead && lead->forgood; js.can_park = true;
             // (2026-12-05, follow-up: left only when TRULY BOXED IN - nothing that could move away stands behind it in its lane:
@@ -1215,7 +1304,7 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
         {
             TowSeen ts;
             ts.stood = c.still_t;
-            ts.in_lane = may && c.ov != 1 && !c.turning && !c.round_on && me_v < 0.3f;
+            ts.in_lane = may && !c.turning && !c.round_on && me_v < 0.3f;
             ts.behind_wreck = lead && lead->forgood && lead_r.gap < 25.0f;
             ts.behind_queue = lead && !lead->forgood && lead_r.gap < 15.0f;
             ts.exempt = c.bus || c.cls == Police || c.siren || c.call;
@@ -1233,13 +1322,13 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
                           lead_r.gap < 20.0f + 1.6f * me_v + std::max(me_v * me_v - lead_r.v * lead_r.v, 0.0f) / 4.8f;      // (near enough to be braking for it)
         c.held = slow ? c.held + dt : std::max(0.0f, c.held - 2.0f * dt);
         int key = -1; float lat_p = -kLane;
-        if (may && slow && c.held > (c.siren ? 0.3f : c.patience) && c.ov_cool <= 0.0f && can_pass(c, want, key, lat_p)) {
+        if (may && !siren_approaching && !leave_gap && slow && c.held > (c.siren ? 0.3f : c.patience) && c.ov_cool <= 0.0f && can_pass(c, want, key, lat_p)) {
+            c.round_key = -1;
             c.ov = 1; c.ov_key = key; c.ov_lat = lat_p; c.ov_t = 0.0f; c.held = 0.0f;
             c.ov_hole = lat_p > kLane + 2.0f || lat_p < -3.5f;      // (off the asphalt: only ever round a hole)
             ++n_overtakes;
         }
     } else if (c.ov == 1) {
-        c.ov_t += dt;
         const bool past = !target || target_r.gc < -(target->hl + kCarHalfL + 5.0f + 0.45f * std::max(target_r.v, 0.0f));
         // ---- does somebody come after all? (in the strip it passes on, within the time it still needs)
         const float d_rem = target ? target_r.gc + target->hl + kCarHalfL + 5.0f + 0.45f * std::max(target_r.v, 0.0f) : 0.0f;
@@ -1249,7 +1338,13 @@ float World::Impl::traffic(Agent& c, float dt, float& lat_want) {
             for (const Thing& t : things) {
                 if (t.key == me) continue;
                 const Rel r = rel_of(c, t);
-                if (r.gc > 0.0f && r.v < -0.5f && std::abs(r.lat - c.ov_lat) < t.hw + w0 && r.gap < (me_v - r.v) * (t_rem + 1.0f)) danger = true;
+                if (r.gc <= 0.0f || std::abs(r.lat - c.ov_lat) >= t.hw + w0) continue;
+                // The patrol remains in the passing lane even after both cars brake to zero.
+                if ((r.v < -0.5f && r.gap < (me_v - r.v) * (t_rem + 1.0f)) ||
+                    (t.key != c.ov_key && std::abs(r.v) <= 0.5f && r.gap < d_rem + 8.0f)) {
+                    danger = true;
+                    break;
+                }
             }
         if ((past || danger || c.ov_t > 45.0f || !may) && home_clear) {
             c.ov = 2;

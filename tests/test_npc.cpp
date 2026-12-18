@@ -1229,6 +1229,95 @@ float nearest_obstacle(const std::vector<npc::View>& v, const std::vector<npc::O
 }
 }  // namespace
 
+TEST_CASE("npc traffic jam: a late patrol and a blocked overtaker resolve the standoff", "[npc][traffic][jam][passjam]") {
+    // A patrol appears after the driver has committed to the pass. Vary how much room
+    // remains before the parked car and whether the driver can back into the queue.
+    float arrival = 491.0f;
+    bool siren = false, boxed = false, delayed = false;
+    SECTION("alongside the parked car, the driver completes the pass") {}
+    SECTION("short of the parked car, the driver backs into the gap left by the queue") { arrival = 486.0f; }
+    SECTION("a responding patrol gets through and the queue restarts") { arrival = 486.0f; siren = true; }
+    SECTION("no slot behind, the patrol takes the clear shoulder") { arrival = 484.0f; boxed = true; }
+
+    SECTION("both exits blocked, the drivers retry when the shoulder opens") { arrival = 484.0f; boxed = delayed = true; }
+
+    npc::VehicleSpace space;
+    npc::World w;
+    w.set_space(&space);
+    w.set_road(oval_road());
+    w.populate(3, 0);
+    std::vector<int> queue;
+    for (float s : { 160.0f, 120.0f, 80.0f }) {
+        const int id = w.add_car(s, 1, 20.0f);
+        REQUIRE(id >= 0);
+        queue.push_back(id);
+        if (boxed) break;
+    }
+    std::vector<npc::Obstacle> parked;
+    auto park = [&](uint32_t id, float z) {
+        const auto o = jam_block(id, -1.9f, z);
+        parked.push_back(o);
+        space.put(npc::vs_box(npc::vs_key(npc::VSys::Player, id), o.pos, o.yaw, o.half_l, o.half_w, 0.0f, npc::kVsParked));
+    };
+    park(4, 500.0f);
+    const uint32_t barrier = npc::vs_key(npc::VSys::Works, 1000u);
+    int patrol = -1;
+    float closest = 1e9f, backed = 0.0f, shoulder = 0.0f;
+    bool stopped = false, patrol_clear = false, queue_clear = false;
+    for (int i = 0; i < 10 * 80; ++i) {
+        if (delayed && i == 380) {
+            REQUIRE(patrol >= 0);
+            REQUIRE(w.state()[size_t(patrol)].pos.z > 498.0f);
+            space.drop(barrier);
+        }
+        w.set_obstacles(parked);
+        w.update(npc::kStep);
+        const auto& v = w.state();
+        const auto& a = v[size_t(queue.front())];
+        if (patrol < 0) {
+            if (!(a.style & npc::kCarOvertaking) || a.pos.x < 0.6f || a.pos.z <= arrival) continue;
+            if (boxed) { park(5, 490.0f); park(6, 481.0f); park(7, 472.0f); }
+            if (delayed) space.put(npc::vs_box(barrier, glm::vec3(4.5f, 0.0f, 494.0f), 0.0f, 5.0f, 1.6f, 0.0f, npc::kVsParked));
+            patrol = w.add_car(arrival + 23.0f, -1, 5.0f, npc::kCarPolice | (siren ? npc::kCarSiren : 0));
+            REQUIRE(patrol >= 0);
+            continue;
+        }
+        const auto& b = v[size_t(patrol)];
+        stopped |= std::abs(a.speed) < 0.1f && std::abs(b.speed) < 0.1f;
+        backed += std::max(-a.speed, 0.0f) * npc::kStep;
+        shoulder = std::max(shoulder, b.pos.x);
+        // Check the actual oriented vehicle bodies throughout, including while reversing.
+        for (int id = queue.front(); id <= patrol; ++id) {
+            const auto* body = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(id)));
+            if (!body || v[size_t(id)].hidden) FAIL("a vehicle disappeared during the standoff");
+            for (const auto& o : parked) {
+                const auto* obstacle = space.get(npc::vs_key(npc::VSys::Player, o.id));
+                if (!obstacle) FAIL("lost the parked vehicle");
+                closest = std::min(closest, npc::vs_gap(*body, *obstacle));
+            }
+            if (const auto* wall = space.get(barrier)) closest = std::min(closest, npc::vs_gap(*body, *wall));
+            for (int j = id + 1; j <= patrol; ++j)
+                if (const auto* other = space.get(npc::vs_key(npc::VSys::Traffic, uint32_t(j))))
+                    closest = std::min(closest, npc::vs_gap(*body, *other));
+        }
+        patrol_clear |= b.pos.z < 460.0f && std::abs(b.pos.x - 1.9f) < 0.5f;
+        queue_clear = std::all_of(queue.begin(), queue.end(), [&](int id) {
+            return v[size_t(id)].pos.z > 535.0f && !(v[size_t(id)].style & npc::kCarOvertaking);
+        });
+        if (patrol_clear && queue_clear) break;
+    }
+    CAPTURE(arrival, siren, boxed, delayed, backed, shoulder, closest);
+    REQUIRE(stopped);
+    REQUIRE(closest >= 0.0f);
+    REQUIRE(patrol_clear);
+    REQUIRE(queue_clear);
+    if (boxed) REQUIRE(shoulder > 3.0f);
+    else if (arrival < 490.0f) REQUIRE(backed > 4.0f);
+    else REQUIRE(backed < 1.0f);
+    REQUIRE(space.closures().empty());
+    REQUIRE(w.sane());
+}
+
 TEST_CASE("npc traffic jam: a queue behind a car left on the lane goes round it, from the head, one at a time", "[npc][traffic][jam]") {
     npc::World w;
     const std::vector<int> q = jam_queue(w);

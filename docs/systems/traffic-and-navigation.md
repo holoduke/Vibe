@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Blocked overtakes
+
+[Highway traffic](../../src/npc/npc_traffic.cpp) leaves a gap behind a stationary obstacle while a driver is passing. If an approaching patrol stops, the passing driver still treats it as a conflict. After 2.5 seconds without making two metres of progress, a stopped driver can request a local route. A driver starting from the shoulder gets five seconds to steer out.
+
+The [manoeuvre planner](../../src/npc/manoeuvre.h) checks vehicle outlines, people and terrain. It looks for a clear return to the driver's lane or shoulder, including a reverse move into the gap. If the driver cannot get back in, the oncoming driver can try its own side of the road. They share the local turn token. A plan stalled for eight seconds releases the token so another driver can try. The [car update](../../src/npc/npc_step.cpp) keeps the normal collision guard and retries without marking the road closed.
+
+Run `bash tools/dev/bld.sh --tests=passjam` for the late patrol, reverse, siren, blocked return and delayed shoulder opening scenarios in [test_npc.cpp](../../tests/test_npc.cpp).
+
 ## South Highway fire and rescue
 
 The [fire station](../../assets/places/fire_station/place.pkg) is a streamed two-bay building at (1551.133, 65.90, 1827.129). The west apron meets the south highway via `fire_station/access`. Rebuild both levels and the collision sidecar with `tools/fire_station/make_station.py` in Blender. The concrete slab has an open driving pad at deck height for pedestrians and NPC vehicles. Its existing box supports physics bodies. The crew shares the emergency service's road graph and the NPC vehicle space.

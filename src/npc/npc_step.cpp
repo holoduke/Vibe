@@ -240,12 +240,26 @@ void World::Impl::step_car(Agent& c, float dt) {
         }
         // the others on the road: behind the one in front, past it when that can be done (THE TRAFFIC)
         // (turning round in the road: three moves within the asphalt - TURNING ROUND IN THE ROAD)
-        if (c.round_on) {                                      // (THE WAY ROUND WHAT STANDS FOR GOOD, AS A PLAN)
+        if (c.round_on) {
             const int r = c.turning ? 0 : round_planned(c, dt);
-            if (r == 1) planner.passages().hold(vs_key_of(c));
+            if (r == 1 && c.round_key == kRecoverPass) planner.turns().hold(vs_key_of(c), planner.now());
+            else if (r == 1) planner.passages().hold(vs_key_of(c));
             if (r == 1) { c.pos.y = lp.y; c.pose = Pose::Drive; break; }
             if (c.man.on) { planner.show(vs_key_of(c), nullptr); c.man.end(); }
             if (c.man_ticket) { planner.cancel(c.man_ticket); c.man_ticket = 0; }
+            if (c.round_key == kRecoverPass) {
+                // A failed attempt to rejoin traffic says nothing about the road being closed.
+                // Keep the pass active and let the next attempt see a fresh snapshot of the gap.
+                planner.turns().drop(vs_key_of(c));
+                c.round_on = false; c.round_st = 0; c.round_t = 0.0f; c.round_cool = 3.0f;
+                c.reverse = false; c.speed = 0.0f; c.lat_cmd = c.lat;
+                if (r == 2) {
+                    if (c.ov) ++n_given_up;
+                    c.ov = 0; c.ov_hole = false; c.ov_cool = 5.0f; c.held = 0.0f;
+                    c.jam = 0.0f; c.still_t = 0.0f; c.still_p = c.pos;
+                }
+                break;
+            }
             if (r == 0) planner.passages().yield(vs_key_of(c));
             // (THE JAM LADDER's last rung: parked off the lane - it is left there, driverless; no place: it waits and looks again)
             if (c.park_on) {
@@ -286,6 +300,8 @@ void World::Impl::step_car(Agent& c, float dt) {
         }
         float lat_want = kLane;
         float v = traffic(c, dt, lat_want);
+        // Keep a route change or a bus stop from taking over while the planner starts.
+        if (c.round_on && c.round_key == kRecoverPass) { c.speed = 0.0f; c.pos.y = lp.y; break; }
         if (c.call) v = police_on_call(c, dt, v, lat_want);      // (THE POLICE ON A CALL)
         if (c.bus) v = bus_speed(c, v, dt, lat_want);
         // (an island in the middle: the lanes run further out beside it, and nobody passes over the middle there - World::set_islands)
