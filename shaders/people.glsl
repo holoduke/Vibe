@@ -62,62 +62,71 @@ vec3 people_surface_base(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3
 // RULE: anything drawn by height on a person's clothes uses g_people_rest; wounds, which are placed where a hit was, keep p.
 vec3 g_people_rest = vec3(0.0);
 
-// WOUNDS (2026-11-30; player_body.cpp avatar_wound): up to three, two rows each after the look
-// block - where the bullet passed (posed, this frame) and how long ago, the way it came from and
-// its size. Shown along the bullet's line, so the hole is on whatever surface the body has
-// there: small where it went in, larger and more torn where it came out; the blood round it
-// spreads over a minute (soaked into cloth, a film on skin that runs down), wet and dark red,
-// drying browner. p: the point in the palette's space (vObjectPos).
-const int kPeopleWoundRow = 64 * 3;            // (people.h kWoundRow)
-vec3 people_wounds(vec3 col, vec3 p, int base) {
+// The two rows per hit are the posed centre and age, then the direction
+// towards the entry and the impact scale (player_body.cpp, avatar_wound).
+// Work in model metres. Keep pore and fibre detail on the rest surface.
+const int kPeopleWoundRow = 64 * 3;
+vec3 people_wounds(vec3 col, vec3 p, int base, inout vec3 N, float pixel) {
     for (int i = 0; i < 3; ++i) {
         vec4 A = people_rows[base + kPeopleWoundRow + 2 * i];
         if (A.w < 0.0) continue;
         vec4 B = people_rows[base + kPeopleWoundRow + 2 * i + 1];
-        vec3 v = p - A.xyz;
         vec3 axis = B.xyz * inversesqrt(max(dot(B.xyz,B.xyz),1e-8));
+        vec3 v = p - A.xyz;
         float along = dot(v,axis);
-        // Keep a narrow channel local to the limb. A passing forearm
-        // should not project its wound across the jacket behind it.
-        float depth = mix(0.20,0.12,smoothstep(1.7,2.1,B.w));
-        if (abs(along) > depth) continue;
-        vec3 rad = v - axis*along;
-        float age = A.w;
-        float spread = smoothstep(0.0,28.0,age);
-        float dry = smoothstep(28.0,150.0,age);
-        float radius = length(rad);
-        float scale = min(2.15,B.w);
-        if (radius > 0.13*scale) continue;
-        // Anchor the ragged edge and weave to the unposed surface. The
-        // stain can run down but the damaged silhouette never stretches.
-        vec3 rest = g_people_rest;
-        float weave = people_hash(floor(rest.xz*410.0) + floor(rest.y*410.0)*0.37);
-        float torn = 0.5 + 0.25*sin(dot(rest,vec3(135,221,-177)))
-                         + 0.25*sin(dot(rest,vec3(293,-271,316)));
-        float roughRadius = radius*(0.84 + 0.24*torn + 0.08*weave);
-        float exitWeight = 1.0-smoothstep(-0.034,0.035,along);
-        float loss = smoothstep(1.7,3.8,B.w);
-        float cut = loss*mix(0.036,0.084,exitWeight);
-        // Break the silhouette at the side of a channel. Keep a shaded
-        // cavity on the facing surface so it does not read as a window.
-        float side = abs(along) / max(cut,0.001);
-        if (cut > 0.001 && roughRadius < cut && side < 0.68 + 0.24*torn) discard;
-        float hole = cut + scale*mix(0.006,0.012,exitWeight);
-        float stain = hole+scale*(0.017+0.021*spread);
-        vec3 run = rad;
-        if (run.y < 0.0) run.y /= 1.0+1.15*spread;
-        float wet = 1.0-smoothstep(0.59*stain,stain,length(run)*(0.85+0.3*weave));
-        float rim = 1.0-smoothstep(hole*0.68,hole,roughRadius);
-        float edge = 1.0-smoothstep(0.0,0.005,abs(roughRadius-hole));
-        vec3 blood = mix(vec3(0.25,0.011,0.007),vec3(0.062,0.014,0.009),dry);
-        col = mix(col,blood*(0.72+0.42*weave),wet*0.95);
-        float cavity = smoothstep(0.12,1.0,roughRadius/max(hole,0.001));
-        vec3 inner = mix(vec3(0.012,0.002,0.003),blood*0.52,cavity*(0.5+0.5*torn));
-        col = mix(col,inner*(0.75+0.5*weave),rim);
-        col += edge*vec3(0.074,0.009,0.005)*torn;
-        if (wet > 0.25) {
-            g_people_rough = mix(g_people_rough,mix(0.19,0.66,dry),wet);
-            if (g_people_mat == 9) g_people_mat = 1;
+        vec3 radial = v - axis*along;
+        float r2 = dot(radial,radial);
+        if (abs(along) >= 0.21 || r2 >= 0.0144) continue;
+
+        // A heavy hit changes the size and depth of the mark, never the
+        // silhouette. Fade both ends of the projection across curved faces.
+        bool cloth = g_people_mat == 11;
+        bool skin = g_people_mat == 4;
+        float size = clamp(0.65 + 0.30*B.w,0.88,1.78);
+        float exitSide = 1.0-smoothstep(-0.035,0.035,along);
+        float depth = mix(0.21,0.145,smoothstep(1.7,2.2,B.w));
+        float coverage = 1.0-smoothstep(depth-0.045,depth,abs(along));
+        float core = size*mix(0.005,0.0085,exitSide);
+        float spread = smoothstep(0.0,cloth ? 25.0 : 7.0,A.w);
+        float stain = core + size*(cloth ? 0.017+0.026*spread : 0.010+0.006*spread);
+        float r = sqrt(r2);
+        float aa = clamp(0.55*pixel,0.0003,0.008);
+        if (coverage <= 0.0 || r > 1.5*stain + aa) continue;
+
+        // Two scales of continuous detail. Filter them out as the pixel
+        // footprint grows so a turn of the head cannot sparkle at distance.
+        vec3 q = g_people_rest;
+        vec3 skew = q + 0.53*q.yzx - 0.31*q.zxy;
+        float fine = (2.0*ap_noise(skew*616.0)-1.0)*(1.0-smoothstep(0.0007,0.0025,pixel));
+        float shape = (2.0*ap_noise(q*122.0+0.26*fine)-1.0)*(1.0-smoothstep(0.003,0.010,pixel));
+        float edge = r*(1.0 + 0.21*shape + 0.24*fine);
+        float centre = 1.0-smoothstep(0.47*core-aa,core+aa,edge);
+        float lip = 1.0-smoothstep(0.0,0.37*core+aa,abs(edge-core));
+        float wick = r + stain*(0.24*shape + (cloth ? 0.24 : 0.13)*fine);
+        float halo = 1.0-smoothstep(0.35*stain,1.17*stain+aa,mix(r,wick,0.55));
+        float film = 1.0-smoothstep(core-aa,0.92*stain+aa,wick);
+        float flecks = smoothstep(0.54,0.83,fine)*(1.0-smoothstep(0.78*stain,1.43*stain,r));
+        film = max(film,0.87*flecks);
+        float dry = smoothstep(24.0,145.0,A.w);
+
+        // A translucent margin keeps the underlying skin tone or cloth
+        // weave. Only the fresh inner film has a smooth, wet reflection.
+        vec3 pigment = mix(vec3(0.155,0.006,0.005),vec3(0.050,0.011,0.006),dry);
+        col *= mix(vec3(1),vec3(0.81,0.46,0.42),coverage*halo);
+        col = mix(col,pigment*(0.84+0.31*shape+0.19*fine),coverage*film*(cloth ? 0.69 : 0.86));
+        col = mix(col,vec3(0.013,0.002,0.002)+pigment*(0.22+0.14*fine),coverage*centre);
+        float wet = coverage*max(film*(cloth ? 0.52 : 0.90),lip)*(1.0-0.84*centre);
+        g_people_rough = mix(g_people_rough,mix(0.26,0.67,dry),wet);
+        if (skin) g_people_spec = mix(g_people_spec,0.68,wet*(1.0-dry));
+
+        // Bend the mapped normal towards the centre and back out over
+        // the raised rim. Project onto the real surface at grazing angles.
+        if (skin || cloth) {
+            vec3 outward = mat3(pc.model)*radial/max(r,0.0001);
+            vec3 tangent = outward - N*dot(outward,N);
+            float slope = 0.58*centre*(1.0-centre)*4.0 - 0.22*lip;
+            float detail = 1.0-smoothstep(core,2.5*core,pixel);
+            N = normalize(N-tangent*(coverage*detail*slope));
         }
     }
     return col;
@@ -142,8 +151,9 @@ vec3 people_medic_bands(vec3 col, vec2 vuv, int base, vec3 p) {
     return col;
 }
 
-vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p) {
-    return people_wounds(people_medic_bands(people_surface_base(atlas, vuv, base, N, p), vuv, base, p), p, base);
+vec3 people_surface(sampler2D atlas, vec2 vuv, int base, inout vec3 N, vec3 p, float pixel) {
+    vec3 col = people_surface_base(atlas, vuv, base, N, p);
+    return people_wounds(people_medic_bands(col, vuv, base, p), p, base, N, pixel);
 }
 
 // CLOSE UP (2026-12-01; after the reference game's character shaders, dev notes in

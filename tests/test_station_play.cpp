@@ -395,6 +395,26 @@ TEST_CASE("capsule entry is stable on the axis, at the ends and far from the ori
     CHECK(std::abs(sphere.fraction({1,0,0},{-1,0,0})-.45f)<1e-5f);
 }
 
+TEST_CASE("An oblique forehead mark stays on the ray as the head tilts", "[bodyhit]") {
+    using namespace vibe::bodyhit;
+    for (float tilt : {-.72f,0.f,.54f}) {
+        const glm::vec3 back(0,-std::sin(tilt),std::cos(tilt));
+        const glm::vec3 up(0,back.z,-back.y);
+        const glm::vec3 eyes(0,1.66f,-.11f), side(.032f,0,0);
+        const auto centre = head_center(eyes-side,eyes+side,back);
+        CHECK(glm::distance(centre,eyes+.074f*back) < 1e-5f);
+        const auto dir = glm::normalize(back-.52f*up);
+        const auto aim = centre + side;
+        const Capsule head{centre-.034f*up,centre+.034f*up,.109f};
+        const float fraction = head.fraction(aim-dir,aim);
+        REQUIRE(fraction < 1.f);
+        const auto hit = aim-dir*(1.f-fraction);
+        const auto anchor = wound_center(hit,dir,centre,{Zone::Head,true});
+        CHECK(glm::distance(anchor,aim) < 1e-5f);
+        CHECK(glm::distance(anchor,hit) < .145f);
+    }
+}
+
 TEST_CASE("headshots are decisive and limb-only trauma calls for a living casualty", "[bodyhit]") {
     using namespace vibe::bodyhit;
     for (bool uniformed : {false,true}) {

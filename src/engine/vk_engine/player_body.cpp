@@ -2398,9 +2398,8 @@ bool VulkanEngine::avatar_shape(const MpAvatar& a, bodyhit::Shape& shape) const 
         return glm::vec3(m*glm::vec4(glm::dot(r[0],q),glm::dot(r[1],q),glm::dot(r[2],q),1.f));
     };
     bodyhit::Pose p;
-    const auto eyes = (joint("LeftEye")+joint("RightEye"))*.5f;
     const auto skull = joint("Head");
-    const auto centre = eyes + (joint("Head",{0,0,.074f})-skull);
+    const auto centre = bodyhit::head_center(joint("LeftEye"),joint("RightEye"),joint("Head",{0,0,1})-skull);
     const auto up = joint("Head",{0,.034f,0})-skull;
     p.head = centre-up;
     p.crown = centre+up;
@@ -2477,9 +2476,16 @@ void VulkanEngine::avatar_wound(MpAvatar& a, glm::vec3 hit, glm::vec3 dir, bodyh
         default: break;
     }
     if (anchor >= 0 && size_t(anchor) < nb) {
-        const auto depth = glm::dot(joint(size_t(anchor))-q,d);
+        glm::vec3 centre = joint(size_t(anchor));
+        if (site.zone == Zone::Head) {
+            // The head pivots near the neck. Projecting to that pivot can
+            // put a forehead hit beyond the end of the visible channel.
+            const int l = body_bone("LeftEye"), r = body_bone("RightEye");
+            if (size_t(l) < nb && size_t(r) < nb)
+                centre = bodyhit::head_center(joint(size_t(l)),joint(size_t(r)),R_of(size_t(anchor))[2]);
+        }
         best=anchor;
-        at=q+d*std::clamp(depth,.018f,site.limb() ? .085f : .155f);
+        at=bodyhit::wound_center(q,d,centre,site);
     }
     if (best < 0) return;
     const glm::mat3 rotation = R_of(size_t(best));

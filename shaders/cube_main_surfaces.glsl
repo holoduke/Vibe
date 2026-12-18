@@ -955,7 +955,7 @@
         } else if (use_albedo && int(vTexParams.y - 0.5) == -8) {
             // Skinned character: its own UVs into its texture atlas; the regions and the person's look (people.glsl).
             g_people_rest = vShellBase;     // (the rest position: belts and bands ride the cloth - people.glsl)
-            albedo = people_surface(u_albedo[clamp(albedo_idx_raw, 0, kTextureCount - 1)], vUv, int(vTexParams.z + 0.5), N, vObjectPos) * vColor;
+            albedo = people_surface(u_albedo[clamp(albedo_idx_raw, 0, kTextureCount - 1)], vUv, int(vTexParams.z + 0.5), N, vObjectPos, imp_px) * vColor;
         } else if (use_albedo) {
             int  albedo_idx = clamp(albedo_idx_raw, 0, kTextureCount - 1);
             vec3 tex_albedo = triplanar_sample(u_albedo[albedo_idx],

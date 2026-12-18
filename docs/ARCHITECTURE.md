@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Hit locations and injuries](systems/characters.md#hit-locations-and-injuries) aligns face marks with the head hit volume and shades the surface differently on skin and clothing.
+
 - 2026-12-18. [Grass detail at distance](systems/water-and-vegetation.md#grass-detail-at-distance) staggers mesh changes by clump and gives both turf passes the same transition band.
 
 - 2026-12-18. [Tyre smoke after a second skid](systems/vehicles.md#tyre-smoke-after-a-second-skid) follows the driven wheels even when the previous cloud is still visible far behind the car.

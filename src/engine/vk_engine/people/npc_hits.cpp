@@ -291,26 +291,28 @@ void VulkanEngine::spawn_blood(glm::vec3 pos, glm::vec3 dir, bool fatal, bodyhit
     const glm::vec3 d = glm::length(dir) > 1e-4f ? glm::normalize(dir) : glm::vec3(0.0f, 0.0f, -1.0f);
     const glm::vec3 s1 = glm::normalize(glm::cross(d, std::abs(d.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f)));
     const glm::vec3 s2 = glm::cross(d, s1);
-    const int n = fatal ? 97 : site.distal() ? 28 : 53;
     const bool head = site.zone == bodyhit::Zone::Head;
+    // Keep the initial spray in proportion to the mark, especially in a close view.
+    // The particle renderer reserves radii above 9 cm for mist.
+    const int n = head ? 54 : fatal ? 97 : site.distal() ? 28 : 53;
+    const int mist_count = head ? 1 : fatal ? 3 : 1;
     const int pieces = site.heavy && glm::distance(pos,player_.eye_position()) < 50.f ?
-        (head ? 11 : site.limb() ? (fatal ? 6 : 3) : 0) : 0;
+        (head ? 4 : site.limb() ? (fatal ? 6 : 3) : 0) : 0;
     for (int i = 0; i < n; ++i) {
         Blood b;
-        const int mist_count = fatal ? 3 : 1;
         const bool mist = i < mist_count, back = !mist && i < mist_count + n/6;
         const float ang = fr(0.0f, 6.2831853f), spread = back ? fr(0.15f, 0.8f) : fr(0.0f, 0.5f) * fr(0.3f, 1.0f);
         const glm::vec3 cone = glm::normalize((back ? -d : d) + (s1 * std::cos(ang) + s2 * std::sin(ang)) * spread);
         b.pos = pos + glm::vec3(fr(-0.03f, 0.03f), fr(-0.03f, 0.03f), fr(-0.03f, 0.03f));
         // sizes: a power law - most droplets fine, a few large; the fine ones fastest (torn off the jet)
         const float u = fr(0.0f, 1.0f);
-        b.size = mist ? fr(.096f, fatal ? .155f : .114f) : .002f + .017f*u*u;
+        b.size = mist ? fr(.096f, head ? .104f : fatal ? .155f : .114f) : .002f + (head ? .007f : .017f)*u*u;
         const float sp = back ? fr(0.6f, 2.2f) : fr(1.5f, 7.0f) * (1.15f - 0.4f * u);
         b.vel = cone * sp + glm::vec3(0.0f, fr(0.0f, 0.8f), 0.0f);
         b.life = mist ? .35f : 4.f;
         if (i >= n-pieces) {
             b.fragment = true;
-            b.size = fr(.005f, head ? .026f : .013f);
+            b.size = fr(.005f, head ? .010f : .013f);
             b.vel = d*fr(1.6f,5.f) + (s1*std::cos(ang)+s2*std::sin(ang))*fr(.7f,3.8f);
             b.vel.y += fr(.35f,2.1f);
         }

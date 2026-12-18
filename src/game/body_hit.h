@@ -6,6 +6,19 @@
 
 namespace vibe::bodyhit {
 
+// Both the sweep and the visible mark use the centre of the head volume.
+// The head's local +Z axis points backwards and includes the model scale.
+inline glm::vec3 head_center(glm::vec3 left_eye, glm::vec3 right_eye, glm::vec3 back) {
+    return (left_eye+right_eye)*.5f + back*.074f;
+}
+
+// Keep the projection on the shot line, even for an off-centre hit.
+// All inputs are in model metres and direction is a unit vector.
+inline glm::vec3 wound_center(glm::vec3 hit, glm::vec3 direction, glm::vec3 centre, Site site) {
+    const float depth = glm::dot(centre-hit,direction);
+    return hit + direction*std::clamp(depth,.018f,site.limb() ? .085f : .155f);
+}
+
 struct Capsule {
     glm::vec3 a{}, b{};
     float radius = 0.f;
