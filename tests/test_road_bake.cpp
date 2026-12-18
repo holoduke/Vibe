@@ -191,12 +191,33 @@ void check_northbank() {
             for (auto end:{line->front(),line->back()}) CHECK(std::abs(end.z-origin.z)<4.f);
         }
     }
-    // The inside and outside of a corner have different profiles.
+    // Every raised strip is on the inside of a bend. Compare the signed
+    // change of heading over 20 m with the side the tyres actually feel.
     glm::vec3 pos; glm::vec2 along;
-    REQUIRE(highway::road_point("northbank/loop",northbank::start+517,pos,along));
-    const glm::vec3 right(-along.y,0,along.x);
-    const auto a=pos-5.8f*right, b=pos+5.8f*right;
-    CHECK(highway::ground(pos.y,a.x,a.z)>highway::ground(pos.y,b.x,b.z)+.035f);
+    int previous_end=0;
+    for (const auto& k:northbank::kerbs) {
+        CAPTURE(k.first,k.last,k.side);
+        REQUIRE(k.first>=previous_end);
+        REQUIRE(k.last>k.first+12);
+        previous_end=k.last;
+        for (int lap=k.first;lap<=k.last;lap+=2) {
+            CAPTURE(lap);
+            glm::vec3 before,after;
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap-10,before,along));
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap+10,after,along));
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap,pos,along));
+            const auto u=pos-before, v=after-pos;
+            CHECK((u.x*v.z-u.z*v.x)*k.side>0.f);
+            if (lap<k.first+6 || lap>k.last-6) continue;
+            // Match make_northbank.direction for the cross-section. Using the
+            // wider chord above puts the two wheels at different heights on a grade.
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap-2,before,along));
+            REQUIRE(highway::road_point("northbank/loop",northbank::start+lap+2,after,along));
+            const auto inside=glm::normalize(glm::vec3(before.z-after.z,0,after.x-before.x))*float(k.side);
+            const auto a=pos+5.8f*inside, b=pos-5.8f*inside;
+            CHECK(highway::ground(pos.y,a.x,a.z)>highway::ground(pos.y,b.x,b.z)+.035f);
+        }
+    }
 
     // Check both sides of each gravel bed against the close relief that
     // raises loose field stones. Width class 250 identifies the circuit

@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Northbank kerbs](systems/roads.md#northbank-circuit) follow the inside edge through changes of direction. The Blender export checks each metre against the baked racing circuit.
+
 - 2026-12-18. [Garden shrubs](../src/engine/garden.cpp) grow from branching stems across all four detail levels. Quayside and the shooting gallery use planted beds with live shrubs and grasses.
 
 - 2026-12-18. [Shared world objects](systems/roads.md#shared-world-objects) use profiled door panels, timber fencing, bus shelters, traffic signals and breakable roadside fittings. The same geometry follows the moving parts.

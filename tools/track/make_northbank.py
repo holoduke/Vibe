@@ -85,6 +85,19 @@ def banner(p,u,label,width,height,bg="navy",fg="white"):
 spec=(ROOT/"src/engine/northbank.h").read_text()
 strips = [tuple(map(int,m)) for m in re.findall(r"\{(\d+),(\d+),(-?1)\}",spec)]
 assert len(strips)>10
+# A lap edit can move a change of direction through a strip. Check every
+# metre against the horizontal centreline before writing any meshes.
+last_end=0
+for a,b,k in strips:
+    if not last_end<=a<b<L:
+        raise ValueError(f"Overlapping or invalid Northbank kerb at {a}–{b} m")
+    last_end=b
+    for s in range(a,b+1):
+        p=at(s)
+        # Both neighbours lie on the inside of the tangent. Average the
+        # two offsets to filter small kinks in the two-metre road samples.
+        if (at(s-10)+at(s+10)-2*p).dot(side(s))*k<=0:
+            raise ValueError(f"Check the kerb side in northbank.h at {s} m")
 points={}
 def request(s,d):
     points[(s,d)] = edge(s,d)
@@ -722,6 +735,6 @@ with (DEST/"circuit.col").open("w") as f:
     for a,b,k in strips:
         for i in range(a,b,12):
             p=edge(i,k*6.35)
-            q=edge(i+12,k*6.35)
+            q=edge(min(i+12,b),k*6.35)
             f.write("deck %.3f %.3f %.3f %.3f 3.6\n"%(p.x,-p.y,q.x,-q.y))
 print("Northbank",L,"m",len(COL),"solids",len(LIGHTS),"lamps")
