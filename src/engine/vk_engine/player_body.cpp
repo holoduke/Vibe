@@ -30,6 +30,7 @@
 #include "engine/vk_engine/state/sway.h"
 #include "engine/vk_engine/state/body_rt_kinds.h"
 #include "engine/net/net_anim.h"
+#include "engine/vk_engine/player/parachute_pose.h"
 #include "npc/npc.h"
 #include "engine/cpu_prof.h"
 #include "engine/log.h"
@@ -727,12 +728,8 @@ void VulkanEngine::update_player_body(float dt) {
     // so the eye is at (0, eye_h, -back) / S there.
     const float S = game::Player::kBodyScale;
     body_model_ = net::player_body_frame(glm::mat4(glm::vec4(right, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f), glm::vec4(-fwd, 0.0f), glm::vec4(feet, 1.0f)));
-    if (tps && tps_->chute.active) {
-        const auto rig = tps_->chute.harness(tps_->eye);
-        const auto base = rig.origin - rig.up * (eye_h - .29f);
-        body_model_ = net::player_body_frame(glm::mat4(glm::vec4(rig.right,0),glm::vec4(rig.up,0),
-                                                       glm::vec4(-rig.forward,0),glm::vec4(base,1)));
-    }
+    if (tps && tps_->chute.active)
+        body_model_ = parachute_pose::body(tps_->chute,tps_->eye,eye_h);
     auto to_model = [&](glm::vec3 world) {
         const glm::vec3 d = world - feet;
         return glm::vec3(glm::dot(d, right), d.y, -glm::dot(d, fwd)) / S;
@@ -996,18 +993,8 @@ void VulkanEngine::update_player_body(float dt) {
         }
         if (lw.weight > 0.0f) seat_body::guard(seat_r, pseat, body_model_, lw);      // (lying on a sunbed or a towel: the bed under him)
         in.body_rest = people_ ? people_->rest_of(player_build_) : std::span<const glm::vec3>();      // (the gun is held by THIS body's arms: character_animator.cpp arms)
-        if (tps && tps_->chute.active) {
-            const auto body_inv = glm::inverse(body_model_);
-            in.hold_hands = 3;
-            in.hold_halflife = .06f;
-            const auto& wing = tps_->chute;
-            const auto rig = wing.harness(tps_->eye);
-            for (int h = 0; h < 2; ++h) {
-                const auto grip = rig.grip(h,h ? wing.right : wing.left,wing.front);
-                in.hold_grip[h] = glm::vec3(body_inv * glm::vec4(grip, 1.f));
-                in.hold_curl[h] = .94f;
-            }
-        }
+        if (tps && tps_->chute.active)
+            parachute_pose::grip(in,body_model_,tps_->chute,tps_->eye);
         if (talk_active() && talk_->handshake && !in.hold_hands) {
             in.hold_hands=2;
             in.hold_grip[1]=glm::vec3(glm::inverse(body_model_)*glm::vec4(talk_->person.reach_at,1.f));

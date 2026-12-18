@@ -1,4 +1,6 @@
-#include "game/parachute_cloth.h"
+#include "game/parachute_collision.h"
+#include "engine/net/parachute.h"
+#include "engine/net/player_stream.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
@@ -125,4 +127,123 @@ TEST_CASE("A fast aircraft exit settles and the next jump starts with a packed w
     CHECK(d.wing.bank == 0.f);
     CHECK(d.wing.swing == 0.f);
     CHECK(d.wing.right == 0.f);
+}
+
+TEST_CASE("A banked wing survives a player delta and a change of pilot", "[parachute][netint]") {
+    using namespace vibe;
+    Drop d;
+    d.fly(430,-.65f,.4f);
+    net::PlayerState s{};
+    s.flags = net::kFlagAim | net::kFlagReload;
+    s.weapon = 2;
+    const auto base = net::pack_state(s);
+    net::send_wing(s,d.wing);
+    REQUIRE(s.wing.active);
+    const auto cur = net::pack_state(s);
+    STATIC_REQUIRE(sizeof(cur) == 48);
+    auto falling = cur;
+    falling.seat = 0;
+    CHECK_FALSE(net::ps_carry_right(falling,cur,0,180,2));
+    CHECK_FALSE(net::ps_carry_right(cur,falling,0,180,2));
+    const auto delta = net::state_delta(base,cur);
+    std::vector<uint8_t> bytes;
+    { server::BitWriter writer(bytes); net::state_write(writer,&base,cur,&delta); }
+    server::BitReader reader(bytes.data(),bytes.size());
+    net::PackedState packet{};
+    REQUIRE(net::state_read(reader,&base,packet));
+    auto other = net::unpack_state(packet);
+    REQUIRE(net::state_is_sane(other));
+    CHECK(other.weapon == 3);
+    CHECK(other.flags == 0);
+    CHECK(other.seat == 0);
+    CHECK(other.wish_push == 0);
+    CHECK(other.aim_dist == 0);
+    CHECK(other.wing.left == Catch::Approx(d.wing.left).margin(.01));
+    CHECK(other.wing.front == Catch::Approx(d.wing.front).margin(.01));
+    CHECK(other.wing.bank == Catch::Approx(d.wing.bank).margin(.01));
+    CHECK(other.wing.swing == Catch::Approx(d.wing.swing).margin(.01));
+    CHECK(other.wing.pitch == Catch::Approx(d.wing.pitch).margin(.01));
+    CHECK(other.wing.lean == Catch::Approx(d.wing.lean).margin(.01));
+    CHECK(other.wing.fill == 1.f);
+    auto next = other;
+    next.wing.bank = -other.wing.bank;
+    other.yaw = 3.13f;
+    next.yaw = -3.13f;
+    const auto mid = net::mix_state(other,next,.5f);
+    CHECK(std::abs(mid.yaw) > 3.14f);
+    CHECK(std::abs(mid.wing.bank) < .001f);
+    net::RemoteWing remote;
+    remote.update(7,mid,glm::vec3(0),.02f,true);
+    REQUIRE(remote.cloth);
+    CHECK_FALSE(remote.cloth->packed);
+    remote.update(9,next,glm::vec3(0),.01f,false);
+    CHECK(remote.id == 9);
+    CHECK_FALSE(remote.cloth);
+    CHECK(remote.flight.age == .01f);
+    remote.update(0,next,glm::vec3(0),.01f,false);
+    CHECK_FALSE(remote.id);
+    CHECK_FALSE(remote.flight.active);
+    next.wing.bank = NAN;
+    CHECK_FALSE(net::state_is_sane(next));
+    for (auto flag : {net::kFlagSwim,net::kFlagGround,net::kFlagSleep}) {
+        other.flags = flag;
+        CHECK_FALSE(net::unpack_state(net::pack_state(other)).wing.active);
+    }
+    other.flags = 0;
+    other.seat = 0x81u;
+    CHECK(net::unpack_state(net::pack_state(other)).seat == 0x81u);
+    other.seat = 0;
+    other.ride_key = 10;
+    CHECK_FALSE(net::unpack_state(net::pack_state(other)).wing.active);
+    other.ride_key = 0;
+    other.health = 0;
+    CHECK_FALSE(net::unpack_state(net::pack_state(other)).wing.active);
+}
+
+TEST_CASE("Canopy contact sweeps walls, suspension lines and tree crowns", "[parachute]") {
+    using Box = vibe::collision::AABB;
+    Drop d;
+    d.fly(460);
+    Canopy c;
+    c.step(d.wing,tick);
+    const auto before = d.wing.suspension({0,.29f,-.11f});
+    auto after = before;
+    auto& v = d.velocity;
+    SECTION("A high branch catches a line above the walking collider") {
+        const Box trunk[] = {{{-.15f,-6.5f,-.15f},{.15f,1.2f,.15f},1}};
+        CHECK(collide(d.wing,c,v,before,after,{},trunk) == Contact::Snag);
+        CHECK_FALSE(d.wing.active);
+    }
+    SECTION("Clear of an adjacent wall and low roof") {
+        const Box boxes[] = {{{4.6f,-10,-1},{6,20,1}},{{-6,-1,-6},{6,-.5f,6}}};
+        CHECK(collide(d.wing,c,v,before,after,boxes,{}) == Contact::Clear);
+        CHECK(d.wing.active);
+    }
+    SECTION("A glancing contact folds a tip and resists motion into the wall") {
+        const Box boxes[] = {{{4.32f,2,-3},{5,10,3}}};
+        after.origin.x += .07f;
+        v.x = 2;
+        CHECK(collide(d.wing,c,v,before,after,boxes,{}) == Contact::Brush);
+        CHECK(d.wing.active);
+        CHECK(v.x < 2);
+        for (const auto& n : c.node) REQUIRE(after.world(n.p).x < 4.32f);
+    }
+    SECTION("The leading edge passes completely through a thin panel between samples") {
+        const Box wall[] = {{{-4,6,-1.85f},{4,9,-1.84f}}};
+        after.origin.z -= 1.4f;
+        CHECK(collide(d.wing,c,v,before,after,wall,{}) == Contact::Snag);
+        CHECK_FALSE(d.wing.active);
+    }
+    SECTION("A roof between the hands and the cloth catches the inner lines") {
+        const Box ceiling[] = {{{-.8f,2,-1},{.8f,2.1f,1}}};
+        CHECK(collide(d.wing,c,v,before,after,ceiling,{}) == Contact::Snag);
+    }
+    SECTION("Cylinders reject a corner miss and keep a radial hit") {
+        Obstacle tree{{-1,0,-1},{1,4,1},1};
+        glm::vec3 p,n;
+        CHECK_FALSE(tree.sweep({.8f,1,.8f},{.99f,1,.8f},0,p,n));
+        CHECK(tree.sweep({-2,1,0},{2,1,0},0,p,n));
+        CHECK(n.x == Catch::Approx(-1.f));
+        CHECK(p.x == Catch::Approx(-1.f));
+    }
 }

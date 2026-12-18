@@ -9,6 +9,8 @@
 #include "engine/net/net.h"            // (net::kMaxPlayers, the session: vk_engine.h has only net/player_state.h)
 #include "engine/net/net_anim.h"      // (RemoteBody, body_drive::Drive)
 
+#include "engine/net/parachute.h"
+
 namespace vibe {
 
 struct VulkanEngine::MultiplayerState {
@@ -16,6 +18,7 @@ struct VulkanEngine::MultiplayerState {
     // (2026-12-13, protocol 56) each avatar's body as driven: the hips' turn, the aim's springs, the eased velocity -
     // engine/body_drive.h, the rule the own third-person body runs (same index as avatars)
     std::array<net::RemoteBody, net::kMaxPlayers> bodies{};
+    std::array<net::RemoteWing, net::kMaxPlayers> wings{};
     body_drive::Drive drive{};                     // what the own body is driven by this frame (tps.cpp body_drive_local): posed from it, sent
     uint64_t  drive_frame = ~uint64_t(0);          // ... the frame it is of
     std::vector<MpFeed> feed;

@@ -14,6 +14,8 @@
 #include "game/showcase.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
+#include "engine/vk_engine/state/tps.h"
+#include "engine/vk_engine/player/parachute_pose.h"
 #include "engine/vk_engine/state/spacejets.h"
 #include "engine/vk_engine/state/jeep.h"      // (the cars' keys: a passenger's car by its key)
 #include "engine/vk_engine/state/people.h"    // (a player on a MetaHuman body: kBuildMh)
@@ -138,6 +140,7 @@ void VulkanEngine::mp_update(float dt) {
         body_drive::Drive drv;
         body_drive_local(drv);
         net::drive_to_state(drv, ls);
+        if (tps_) net::send_wing(ls,tps_->chute);
     }
     // VIBE_LOG_CAR_TRUTH=1: where this player on foot IS, every frame, on the PC's steady clock (the receiver: SH lines)
     if (static const bool tr = std::getenv("VIBE_LOG_CAR_TRUTH") != nullptr; tr && jeep_ride_ < 0 && !(jeep_ && jeep_->driving)) {      // where this player on foot is, every frame (tools/dev/car_truth.pl, as "car" 900)
@@ -348,10 +351,13 @@ void VulkanEngine::mp_pose_avatars(float dt) {
     static thread_local std::vector<Posed> posed;
     posed.clear();
     int n_posed = 0;
+    int detailed_wings = 0;
     vibe::fn_part([&] {
     for (auto& a : mp_->avatars) {
         a.drawn = false;
         a.present = false;
+        auto& wing = mp_->wings[size_t(&a - mp_->avatars.data())];
+        if (wing.id && (!a.id || a.teleported || a.id != wing.id)) wing = {};
         if (!a.id) continue;
         a.present = true;
         a.recoil_t = std::max(0.0f, a.recoil_t - dt);
@@ -466,6 +472,18 @@ void VulkanEngine::mp_pose_avatars(float dt) {
             } else {
                 loops.erase(a.id);
             }
+        }
+        const bool flying = !dying && !a.die && !a.seated && s.wing.active && net::can_show_wing(s);
+        const bool detail = flying && detailed_wings < 4 && glm::distance(rf.eye,cam) < (wing.cloth ? 68.f : 55.f);
+        if (detail) ++detailed_wings;
+        wing.update(flying ? a.id : 0,s,rf.eye,dt,detail);
+        if (wing.id) {
+            rf.model = parachute_pose::body(wing.flight,rf.eye,game::Player::kBodyEyeHeight*game::Player::kBodyScale);
+            in.held = anim::HeldItem::None;
+            in.aiming = false;
+            parachute_pose::grip(in,rf.model,wing.flight,rf.eye);
+            if (static const bool trace = std::getenv("VIBE_LOG_TPS") != nullptr; trace && frame_number_ % 30 == 0)
+                log::infof("[chute] peer %u fill %.2f bank %.2f cloth %d",wing.id,s.wing.fill,s.wing.bank,int(detail));
         }
         const glm::vec3 eye = rf.eye;
         const glm::mat4 model = rf.model;

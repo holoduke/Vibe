@@ -51,6 +51,8 @@ struct PackedState {
     uint8_t  lean;
     uint16_t ride_key;
     uint8_t  body;             // bits 0..3 PlayerState::body, 4..6 PlayerState::outfit (protocol 54)
+    // The last nine bytes are either seat + aim + walking intent or a
+    // deployed wing. Older peers ignore the wing tag (no seat bit).
     uint8_t  seat, seat_t;     // (protocol 53) PlayerState::seat; seat_t x 255
     int8_t   seat_off[3];      // the seat's point less p, in 2 cm (+-2.54 m)
     uint8_t  seat_yaw;         // 2 pi / 256
@@ -225,6 +227,12 @@ inline float unpack_aim_dist(uint8_t b) {
     return b == 0 ? 0.0f : kAimDistMin * std::exp(float(b - 1) / 254.0f * std::log(kAimDistMax / kAimDistMin));
 }
 
+constexpr uint8_t kWingTag = 0x20;
+inline bool can_show_wing(const PlayerState& s) {
+    return s.health && !s.ride_key && !(s.weapon >> 2) && !(s.seat & 0x80u) &&
+           !(s.flags & (kFlagGround | kFlagSwim | kFlagSleep));
+}
+
 inline PackedState pack_state(const PlayerState& s) {
     constexpr float kTwoPi = 6.28318530718f, kHalfPi = 1.57079632679f;
     PackedState o{};
@@ -238,6 +246,21 @@ inline PackedState pack_state(const PlayerState& s) {
     o.flags = s.flags; o.health = s.health; o.weapon = s.weapon; o.move = s.move; o.shot_seq = s.shot_seq; o.lean = s.lean;
     o.ride_key = s.ride_key;
     o.body = uint8_t((s.body & 0x0Fu) | ((std::min<uint8_t>(s.outfit, 7) & 7u) << 4));
+    if (s.wing.active && can_show_wing(s)) {
+        const auto& w = s.wing;
+        auto unit = [](float x) { return uint8_t(std::lround(255.f * std::clamp(x,0.f,1.f))); };
+        auto angle = [](float x) { return uint8_t(128 + std::lround(127.f * std::clamp(x,-1.f,1.f))); };
+        o.seat = uint8_t(kWingTag | std::lround(31.f * std::clamp(w.lines,0.f,1.f)));
+        o.seat_t = unit(w.fill);
+        o.seat_off[0] = int8_t(angle(w.bank) - 128);
+        o.seat_off[1] = int8_t(unit(w.left) >> 1);
+        o.seat_off[2] = int8_t(unit(w.right) >> 1);
+        o.seat_yaw = unit(w.front);
+        o.aim_dist = angle(w.pitch);
+        o.wish_yaw = angle(w.swing);
+        o.wish_push = angle(w.lean);
+        return o;
+    }
     o.seat = s.seat;
     if (s.seat & 0x80u) {
         o.seat_t = uint8_t(std::lround(std::clamp(s.seat_t, 0.0f, 1.0f) * 255.0f));
@@ -270,6 +293,22 @@ inline PlayerState unpack_state(const PackedState& p) {
     s.ride_key = p.ride_key;
     s.body = (p.body & 0x0Fu) <= 2 ? uint8_t(p.body & 0x0Fu) : uint8_t(0);
     s.outfit = uint8_t((p.body >> 4) & 7u);
+    if ((p.seat & 0xe0u) == kWingTag) {
+        if (can_show_wing(s)) {
+            auto& w = s.wing;
+            w.active = true;
+            w.lines = float(p.seat & 31u) / 31.f;
+            w.fill = float(p.seat_t) / 255.f;
+            w.bank = float(p.seat_off[0]) / 127.f;
+            w.left = std::max(0.f,float(p.seat_off[1]) / 127.f);
+            w.right = std::max(0.f,float(p.seat_off[2]) / 127.f);
+            w.front = float(p.seat_yaw) / 255.f;
+            w.pitch = (float(p.aim_dist) - 128.f) / 127.f;
+            w.swing = (float(p.wish_yaw) - 128.f) / 127.f;
+            w.lean = (float(p.wish_push) - 128.f) / 127.f;
+        }
+        return s;
+    }
     s.seat = uint8_t(p.seat & 0xC3u);
     if (s.seat & 0x80u) {
         s.seat_t = float(p.seat_t) / 255.0f;
@@ -284,6 +323,13 @@ inline PlayerState unpack_state(const PackedState& p) {
 
 // Values that are not finite or absurd never reach the game (a damaged or hostile packet).
 inline bool state_is_sane(const PlayerState& s) {
+    if (s.wing.active) {
+        const auto& w = s.wing;
+        for (float x : {w.lines,w.fill,w.left,w.right,w.front})
+            if (!(x >= 0.f && x <= 1.f)) return false;
+        for (float x : {w.bank,w.pitch,w.lean,w.swing})
+            if (!(std::abs(x) <= 1.f)) return false;
+    }
     for (float f : { s.px, s.py, s.pz, s.vx, s.vy, s.vz, s.yaw, s.pitch, s.crouch, s.seat_t, s.seat_x, s.seat_y, s.seat_z, s.seat_yaw, s.aim_dist, s.wish_yaw, s.wish_push })
         if (!std::isfinite(f)) return false;
     return std::abs(s.px) < 2.0e6f && std::abs(s.py) < 2.0e6f && std::abs(s.pz) < 2.0e6f && s.health <= 100;
@@ -303,6 +349,11 @@ inline PlayerState mix_state(const PlayerState& a, const PlayerState& b, float t
     o.yaw = lerp_angle(a.yaw, b.yaw, t);
     o.pitch = a.pitch + (b.pitch - a.pitch) * t;
     o.crouch = a.crouch + (b.crouch - a.crouch) * t;
+    if (a.wing.active && b.wing.active) {
+        using W = PlayerState::Wing;
+        for (auto field : {&W::lines,&W::fill,&W::left,&W::right,&W::front,&W::bank,&W::pitch,&W::lean,&W::swing})
+            o.wing.*field = a.wing.*field + (b.wing.*field - a.wing.*field) * t;
+    }
     if (a.aim_dist > 0.0f && b.aim_dist > 0.0f) o.aim_dist = a.aim_dist + (b.aim_dist - a.aim_dist) * t;
     // a shot or a jump between the two states is not lost by taking the older one
     o.shot_seq = int16_t(uint16_t(b.shot_seq - a.shot_seq)) > 0 && t > 0.0f ? b.shot_seq : o.shot_seq;

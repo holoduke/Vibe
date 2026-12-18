@@ -414,7 +414,7 @@ file. The system pages in `docs/systems/` tell the story behind most of them (se
 | `VIBE_LOG_TEX_STREAM` | `engine/vk_engine/core/tex_stream_gpu.cpp` |  | Texture streaming |
 | `VIBE_LOG_TLAS` | `engine/vk_engine/render/rt.cpp`, `engine/vk_engine/places/castle_mesh.cpp` | VIBE_LOG_TLAS: where each source's parts end in the list, for the line "mesh parts' geometry by source" | Frame hitches on a busy machine: `tlas`, `+physics`, the traced trees (2026-12-10, agent "hitch", second part) |
 | `VIBE_LOG_TOWER` | `engine/vk_engine/places/tower.cpp` |  | The tower's inside: working lifts, floor 33, Ritler's apartment (2026-12-13, agent "station") |
-| `VIBE_LOG_TPS` | `engine/vk_engine/player/tps.cpp` |  | Character animation (`src/anim`, `docs/animation/`) |
+| `VIBE_LOG_TPS` | `engine/vk_engine/player/tps.cpp`, `engine/vk_engine/net/multiplayer.cpp` |  | Character animation (`src/anim`, `docs/animation/`) |
 | `VIBE_LOG_TRACK` | `engine/vk_engine/places/race_track.cpp` | VIBE_LOG_TRACK=1: the race track's pieces and tiles in the log | The dirt race track (2026-12-04) |
 | `VIBE_LOG_TRACKS` | `engine/vk_engine/render/post_fx.cpp`, `engine/vk_engine/terrain/grass_trail.cpp` | VIBE_LOG_TRACKS=1: every 120 frames the tracks' stamps - bodies, wheel stamps, the nearest car's speed (soil marks) | People: shot bodies that flew, empty hands, a bed, the officer at a scene (2026-12-05, protocol 35) |
 | `VIBE_LOG_TRAFFIC` | `engine/vk_engine/jeep.cpp`, `engine/vk_engine/places/signals.cpp` |  | Cars strike cars; traffic that follows and overtakes; the military police (2026-11-25, night) |

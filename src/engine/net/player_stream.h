@@ -231,6 +231,11 @@ inline int ps_band(const PsView& him, const PackedState& s, int prev) {
 // Is the receiver, carrying a thinned player on from `sent` (told `age_ms` ago), still right about `cur`?
 inline bool ps_carry_right(const PackedState& sent, const PackedState& cur, double age_ms, float dist, int band) {
     constexpr float kTwoPi = 6.28318530718f, kHalfPi = 1.57079632679f;
+    // Do not extrapolate a free fall across deployment, a snag or touchdown.
+    if (sent.seat != cur.seat) return false;
+    if ((cur.seat & 0xe0u) == kWingTag &&
+        (std::abs(int(sent.seat_t)-int(cur.seat_t)) > 8 ||
+         std::abs(int(sent.seat_yaw)-int(cur.seat_yaw)) > 12)) return false;
     if (sent.move != cur.move || sent.wish_yaw != cur.wish_yaw || sent.lean != cur.lean) return false;
     if (std::abs(int(sent.wish_push) - int(cur.wish_push)) > 12 || std::abs(int(sent.crouch) - int(cur.crouch)) > 20) return false;
     const float t = float(std::min(age_ms, double(kPsCarryMs + kMaxExtrapolateMs))) * 0.001f;

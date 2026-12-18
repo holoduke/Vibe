@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Multiplayer parachutes](systems/gameplay.md#player-parachute) covers remote harnesses and fabric, wingtip brushes and snags on trees and buildings.
+
 - 2026-12-18. [Vehicle finishes](systems/vehicles.md#vehicle-finishes) covers polished colours, metallic paint, reflections and the Northbank garage cars.
 
 - 2026-12-18. [Player parachute](systems/gameplay.md#player-parachute) describes jumping from an aircraft at any altitude, steering, the fixed-step flight model and the two-skin fabric solver.

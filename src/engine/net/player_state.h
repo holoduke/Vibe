@@ -30,6 +30,13 @@ struct PlayerState {
     // the seat's point and the way its sitter faces (PlayerSeat::seat_pos, seat_yaw).
     uint8_t seat = 0;
     float seat_t = 0, seat_x = 0, seat_y = 0, seat_z = 0, seat_yaw = 0;
+    // Mutually exclusive with sitting and walking. The snapshot carries
+    // the canopy controls, not the simulated cloth or its velocities.
+    struct Wing {
+        bool active = false;
+        float lines = 0, fill = 0, left = 0, right = 0, front = 0;
+        float bank = 0, pitch = 0, lean = 0, swing = 0;
+    } wing{};
 };
 
 }  // namespace vibe::net

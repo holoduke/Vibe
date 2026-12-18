@@ -23,6 +23,17 @@ struct Harness {
     }
 };
 
+struct Suspension {
+    glm::vec3 origin, span, lift, nose;
+    glm::vec3 world(glm::vec3 p) const {
+        return origin + span*p.x + lift*p.y + nose*p.z;
+    }
+    glm::vec3 local(glm::vec3 p) const {
+        const auto d = p-origin;
+        return {glm::dot(d,span),glm::dot(d,lift),glm::dot(d,nose)};
+    }
+};
+
 struct Flight {
     bool active = false;
     float age = 0, heading = 0, bank = 0, bank_rate = 0, pitch = 0, pitch_rate = 0;
@@ -44,6 +55,15 @@ struct Flight {
         const auto axis = up*std::cos(swing) + r*std::sin(swing);
         return {eye - up*.29f - f*.11f, r*std::cos(swing) - up*std::sin(swing),
                 axis*std::cos(lean) - f*std::sin(lean), f*std::cos(lean) + axis*std::sin(lean)};
+    }
+
+    Suspension suspension(glm::vec3 eye) const {
+        const glm::vec3 up(0,1,0), f = forward(), r = lateral();
+        const float sn = std::sin(bank), cs = std::cos(bank);
+        const auto normal = r*sn + up*cs;
+        const float tilt = .4f * pitch;
+        return {harness(eye).origin, r*cs - up*sn, normal*std::cos(tilt) + f*std::sin(tilt),
+                f*std::cos(tilt) - normal*std::sin(tilt)};
     }
 
     // Fixed step (120 Hz). The caller owns position, collision and touchdown.

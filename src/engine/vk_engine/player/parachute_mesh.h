@@ -7,29 +7,24 @@ namespace vibe::parachute_mesh {
 
 // The same interpolated eye anchors the cloth, the harness and both
 // grips. A bank rotates the suspension frame about the pilot's chest.
-inline void append(std::vector<Vertex>& out, const game::parachute::Canopy& cloth,
+inline void append(std::vector<Vertex>& out, const game::parachute::Canopy* cloth,
                    const game::parachute::Flight& wing, glm::vec3 eye, glm::vec3 camera,
                    float alpha, float pixel_angle) {
     using C = game::parachute::Canopy;
     using V = glm::vec3;
-    if (cloth.packed || wing.lines < .025f) return;
-    const V up{0,1,0}, f = wing.forward(), r = wing.lateral();
+    if ((cloth && cloth->packed) || wing.lines < .025f) return;
     const auto rig = wing.harness(eye);
-    const V origin = rig.origin;
-    const float sn = std::sin(wing.bank), cs = std::cos(wing.bank);
-    const V span = r*cs - up*sn, normal = r*sn + up*cs;
-    const float tilt = .4f * wing.pitch;
-    const V lift = normal*std::cos(tilt) + f*std::sin(tilt);
-    const V nose = f*std::cos(tilt) - normal*std::sin(tilt);
+    const auto frame = wing.suspension(eye);
+    const auto& [origin,span,lift,nose] = frame;
+    const int stride = cloth ? 1 : 4;
 
     std::array<Vertex, 2*C::skin> skin;
     for (int k = 0; k < 2; ++k)
-        for (int j = 0; j < C::ny; ++j)
-            for (int i = 0; i < C::nx; ++i) {
+        for (int j = 0; j < C::ny; j+=stride)
+            for (int i = 0; i < C::nx; i+=stride) {
                 const int ix = C::index(i,j,k);
-                const auto& n = cloth.node[ix];
-                const auto p = glm::mix(n.last,n.p,alpha);
-                skin[ix] = {origin + span*p.x + lift*p.y + nose*p.z, V(4.f+k,0,0),
+                const auto p = cloth ? glm::mix(cloth->node[ix].last,cloth->node[ix].p,alpha) : C::shape(wing,i,j,k);
+                skin[ix] = {frame.world(p), V(4.f+k,0,0),
                             {float(i)/(C::nx-1), float(j)/(C::ny-1)}};
             }
     auto point = [&](int i, int j, int k = 1) { return skin[C::index(i,j,k)].position; };
@@ -56,13 +51,19 @@ inline void append(std::vector<Vertex>& out, const game::parachute::Canopy& clot
     // The cloth pass tests scene depth but doesn't write it. Draw the
     // far skin first, then the end ribs, recessed mouths and near skin.
     auto panel = [&](int k) {
-        for (int j = 1; j < C::ny; ++j)
-            for (int i = 1; i < C::nx; ++i) {
-                const auto* p = &skin[C::index(i-1,j-1,k)];
-                out.insert(out.end(), {p[0],p[1],p[C::nx+1],p[0],p[C::nx+1],p[C::nx]});
+        for (int j = stride; j < C::ny; j+=stride)
+            for (int i = stride; i < C::nx; i+=stride) {
+                const auto* p = &skin[C::index(i-stride,j-stride,k)];
+                const int b = C::nx*stride;
+                out.insert(out.end(), {p[0],p[stride],p[b+stride],p[0],p[b+stride],p[b]});
             }
     };
-    const int near_side = glm::dot(camera-point(C::nx/2,4),lift) < 0.f ? 1 : 0;
+    const int near_side = glm::dot(camera-point(16,4),lift) < 0.f ? 1 : 0;
+    if (!cloth) {
+        panel(near_side);
+        for (int i : {0, 12, 24, 36}) cord(origin,point(i,4),.007f);
+        return;
+    }
     panel(1-near_side);
     for (int i : {0, C::nx-1})
         for (int j = 1; j < C::ny; ++j)

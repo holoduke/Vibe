@@ -17,6 +17,7 @@
 #include "engine/platform_carry.h"
 #include "engine/vk_engine/state/jeep.h"
 #include "engine/vk_engine/state/tps.h"
+#include "game/parachute_collision.h"
 #include "engine/vk_engine/hud_mode.h"
 #include "anim/character_animator.h"
 #include "anim/pistol_hold.h"
@@ -641,8 +642,13 @@ void VulkanEngine::loop_simulate(InputFrame& in, float frame_dt) {
                 const float turn = pin.ax + float(pin.right) - float(pin.left);
                 const float drive = pin.ay + float(pin.fwd) - float(pin.back);
                 const float yaw = chute.heading;
+                const auto before = chute.suspension(player_.eye_position());
                 chute.step(player_.velocity, wind_vel_ * .38f, turn, drive, pin.gravity, kFixedDt);
                 tps_->canopy.step(chute, kFixedDt);
+                const auto after = chute.suspension(player_.eye_position()+player_.velocity*kFixedDt);
+                const auto hit = game::parachute::collide(chute,tps_->canopy,player_.velocity,before,after,near_static_,near_round_);
+                if (hit == game::parachute::Contact::Snag)
+                    log::infof("[chute] snagged after %.2f s",chute.age);
                 player_.yaw += chute.heading - yaw; // mouse look orbits independently of the wing
                 pin.fwd = pin.back = pin.left = pin.right = pin.jump = pin.sprint = pin.crawl = false;
                 pin.ax = pin.ay = pin.gravity = 0.f;
