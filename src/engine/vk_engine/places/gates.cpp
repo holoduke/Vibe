@@ -13,14 +13,17 @@
 //                the mesh's +z), gate_lamp_r/g.mesh, scanner.mesh, scan_ring.mesh, scan_red/green.mesh.
 //   WHO STOPS    as at a red light (signals.cpp): a boom that is down is a bar on its lane - an
 //                npc::Obstacle for the traffic and the commuters, a box in the one space of all vehicles for
-//                the rest. It is laid only where nothing stands. Players are not held by it; the boom rises
-//                for their car as for any other (they are in the same space).
+//                the rest. It is laid only where nothing stands. The Northbank checkpoints also hold the
+//                player's car until its lane has clearance (northbank::gate_boxes).
 // VIBE_NO_GATES=1: no booms (the gates stand open, as before). VIBE_LOG_GATES=1: every change.
 #include "engine/vk_engine.h"
 #include "engine/vk_engine/internal.h"
 #include "engine/vk_engine/server_world.h"
+#include "engine/vk_engine/state/jeep.h"
 #include "engine/airfield.h"
 #include "engine/highway.h"
+#include "engine/northbank_parking.h"
+#include "engine/world_places.h"
 #include "engine/power_station.h"
 #include "engine/log.h"
 #include "npc/gate.h"
@@ -50,11 +53,13 @@ struct Bar {
     glm::vec3 bar{0.0f};         // the bar on the lane while it is down
     float     yaw = 0.0f;
     bool      barred = false;
+    bool      paddock = false;
+    bool stops_car() const { return paddock && g.up < .75f; }
     int       last = -1;
 };
 struct Scan { int first = -1, second = -1; glm::mat4 at{1.0f}; size_t parts = 0; };      // parts: ring, red, green
 struct Gates {
-    bool tower = false, site = false, field = false, power = false;
+    bool tower = false, site = false, field = false, power = false, circuit = false;
     std::vector<Bar> bars;       // bar k's parts: gate_parts_[3k] the boom, [3k+1] the red lamp, [3k+2] the green one
     std::vector<Scan> scans;
 };
@@ -67,10 +72,10 @@ namespace {
 uint32_t gbar_key(size_t k) { return npc::vs_key(npc::VSys::None, 0xFFE000u + uint32_t(k)); }
 }  // namespace
 
-// Once the places stand: their barriers. (Called every step until all three are there.)
+// Once the places stand: their barriers. (Called every step until all sites are ready.)
 void VulkanEngine::gates_setup() {
     Gates& G = GS();
-    if (gates_off() || (G.tower && G.site && G.field && G.power) || !globe::current().home) return;
+    if (gates_off() || (G.tower && G.site && G.field && G.power && G.circuit) || !globe::current().home) return;
     auto load = [&](const char* file) {
         std::vector<CastleMeshGpu> out;
         for (auto& g : game::load_mesh_groups(file)) {
@@ -135,6 +140,21 @@ void VulkanEngine::gates_setup() {
             pair("the power station, in", "the power station, out", glm::vec3(gx, base.y + power_station::kSlabTop + 0.03f, gz), glm::vec2(0.0f, 1.0f), 5.0f, false);
         }
     }
+    if (!G.circuit) {
+        G.circuit = true;
+        if (places::home().find("northbank")) {
+            const auto o = places::home().origin("northbank");
+            const auto gate = [&](float x, const char* in, const char* out) {
+                // pair() places both hinges 3.9 m towards the public road.
+                const size_t first = G.bars.size();
+                pair(in, out, {o.x + x, o.y + northbank::parkingY, o.z + northbank::gateZ - 3.9f},
+                     {0.f, 1.f}, 1.2f, false);
+                for (size_t i = first; i < G.bars.size(); ++i) G.bars[i].paddock = true;
+            };
+            gate(northbank::westGateX, "Northbank west in", "Northbank west out");
+            gate(northbank::eastGateX, "Northbank east in", "Northbank east out");
+        }
+    }
     if (!G.field) {
         bool mouth = false;
         for (const highway::Junction& J : highway::junctions()) mouth = mouth || (J.on && J.kind == highway::Junction::kMouth && J.tag == highway::Junction::kTagAirfield);
@@ -187,6 +207,19 @@ void VulkanEngine::gates_setup() {
     }
 }
 
+// A closed arm spans its own lane. Stop the nose before the detection
+// line so the driver gets a full check. The other lane can stay closed.
+void northbank::gate_boxes(glm::vec3 at, float reach, std::vector<PhysOrientedBox>& out) {
+    for (const Bar& b : GS().bars) {
+        if (!b.stops_car() || std::abs(b.bar.x-at.x) > reach || std::abs(b.bar.z-at.z) > reach) continue;
+        // gate_look treats the interval from 0.4 m before to 0.8 m after
+        // the arm as occupied. Stop short on either approach, including a
+        // car trying the exit backwards, without triggering its safety lift.
+        // The two painted stop lines are 1.7 m from the hinge.
+        out.push_back({b.bar + glm::vec3(0.f,.85f,0.f), {1.65f,.43f,1.7f}, 0.f});
+    }
+}
+
 // (signals_space) every barrier's step, its boom, its bar
 void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
     gates_setup();
@@ -204,7 +237,12 @@ void VulkanEngine::gates_space(npc::VehicleSpace& V, float dt) {
     }
     for (size_t k = 0; k < G.bars.size(); ++k) {
         Bar& b = G.bars[k];
+        const bool stopped = b.stops_car();
         if (k < W.gates.size()) { b.g = W.gates[k].g; b.barred = W.gates[k].barred; }
+        // The vehicle caches nearby boxes across frames. Refresh only at
+        // the clearance threshold, including when a remote host opens it.
+        if (b.stops_car() != stopped || (b.last < 0 && b.paddock))
+            for (JeepState* car : jeep_all_) if (car) car->obst_sig = ~size_t(0);
         b.last = int(b.g.st);
         // the boom: 84 degrees up, eased at both ends
         const float u = b.g.up * b.g.up * (3.0f - 2.0f * b.g.up);

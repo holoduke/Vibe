@@ -8,9 +8,12 @@ box plot -639 -911 556 110
 stream far skyline.mesh read 5000 free 6000
 stream main circuit.mesh read 1150 free 1440
 stream pits paddock.mesh read 1150 free 1440
-level near in 940 out 1100 draw main:* pits:*
+stream lot parking.mesh read 1150 free 1440
+level near in 940 out 1100 draw main:* pits:* lot:* cars
 level far draw far:*
 col circuit.col
+paint parking.paint
+parked take 0.17 0.39 with lot within 165 195
 roomlights 54 80
 slab
 material asphalt 32 1 1 1 tile 3

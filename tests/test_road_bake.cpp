@@ -8,6 +8,7 @@
 #include "engine/highway_roadnet.h"
 #include "engine/northbank.h"
 #include "engine/northbank_rails.h"
+#include "engine/northbank_parking.h"
 #include "engine/road_paint.h"
 #include "engine/terrain.h"
 #include "engine/paint.h"
@@ -72,6 +73,32 @@ void check_northbank() {
         if (row>>key && key=="box" && row>>a.x>>a.y>>a.z>>c.x>>c.y>>c.z) solids.push_back(b);
     }
     REQUIRE(!solids.empty());
+    // A car can cross the back of the garages only at a checkpoint. Include
+    // both lane approaches, the pedestrian gap and the two public aisles.
+    auto clear = [&](float x0,float z0,float x1,float z1) {
+        for (const auto& b:solids) {
+            if (b.hi.y<.3f || b.lo.y>3.f) continue;
+            if (b.hi.x>x0 && b.lo.x<x1 && b.hi.z>z0 && b.lo.z<z1) return false;
+        }
+        return true;
+    };
+    for (float x:{northbank::westGateX,northbank::eastGateX}) {
+        CAPTURE(x);
+        REQUIRE(clear(x-3.2f,28,x+3.2f,82));
+        REQUIRE(clear(x-9.98f,39,x-9.2f,55));
+        for (float side:{-1.f,1.f}) {
+            const float hinge=x+side*3.85f;
+            REQUIRE_FALSE(clear(hinge-.05f,northbank::gateZ-.05f,hinge+.05f,northbank::gateZ+.05f));
+        }
+    }
+    for (float x=-164;x<=177;x+=.25f) {
+        if (std::abs(x-northbank::westGateX)<3.5f || std::abs(x-northbank::eastGateX)<3.5f) continue;
+        if (clear(x-.82f,northbank::gateZ-.1f,x+.82f,northbank::gateZ+.1f)) {
+            CAPTURE(x);
+            FAIL("Car-sized gap in the paddock divider");
+        }
+    }
+    for (float d:{59.f,79.f}) REQUIRE(clear(-161,d-3.7f,173,d+3.7f));
     const glm::vec3 origin(680,60,-3600);
     for (auto id:{"northbank/loop","northbank/pit","northbank/access"}) {
         CAPTURE(id);

@@ -42,7 +42,7 @@ place northbank_paddock
   woods 18 58
 place northbank_apron
   order 187
-  shape rect 516 -3576 858 -3533
+  shape rect 516 -3576 858 -3516
   tag paving
   ground sink 0.32 feather -1 0
 

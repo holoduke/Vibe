@@ -23,6 +23,7 @@
 #include "engine/world_places.h"
 #include "engine/prop_break.h"
 #include "engine/northbank_rails.h"
+#include "engine/northbank_parking.h"
 #include "engine/resource.h"
 #include "engine/vk_engine/roadside_props.h"
 #include "engine/region_tile.h"
@@ -1295,6 +1296,7 @@ void VulkanEngine::hw_chunk_remake(int want) {
 // 4 m of rail, turned along the road.
 void VulkanEngine::hw_rail_boxes(glm::vec3 at, float reach, std::vector<PhysicsWorld::OrientedBox>& out) const {
     if (!globe::current().home) return;
+    northbank::gate_boxes(at, reach, out);
     northbank::rails().nearby(at,reach,prop_break::session(),[&](const auto& box){out.push_back(box);});
     lane_edge::car_boxes(at, reach, out);          // (a narrow road's dry-stone wall: lane_edge.cpp)
     if (!g_st_made || g_st.size() < 2) return;

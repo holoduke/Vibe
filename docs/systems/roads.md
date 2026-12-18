@@ -4,6 +4,11 @@
 
 ## Northbank Circuit
 
+The public access road ends in visitor parking. Two aisles serve 192 spaces in sectors A through D. Use the signed pedestrian gaps or stop in the right lane of checkpoint 01 or 02 to enter the paddock. Each arm checks a stopped car for 1.2 seconds. The adjoining lane serves traffic in the other direction.
+
+- [Parking layout](../../tools/track/northbank_parking.py) runs inside the circuit generator. It writes the model, projected lines and signs on the ground, collision boxes and bays in one pass. The package streams parked cars within 165 m and releases them past 195 m.
+- [Checkpoint positions](../../src/engine/northbank_parking.h) drive the booths and the server-controlled [arms](../../src/engine/vk_engine/places/gates.cpp). Each closed arm contributes one box to the nearby road obstacles. The vehicle refreshes those boxes when an arm clears its lane or closes again.
+
 Take the signed junction off the power station road or select **Location → Northbank Circuit**. Enter the [Northbank Cup](racing-and-flight.md#northbank-cup) at the yellow marker beside the garages or drive east from the pit exit towards the cooling towers. The 4,946 m lap ranges from 41 to 113 m and climbs a total of 117 m. The 24 grid positions and both pit merges stay level on the 60 m straight. The 531 m pit lane rejoins beyond the control tower. The race uses the five lights on the HUD. The physical board and gantry lights are scenery.
 
 The first sweep rises to 72 m, then drops 31 m into the basin. From there the cars climb nearly 58 m to East Ridge. The road dips into a saddle before the long left turn over Panorama, the highest point at 3,078 m into the lap. The next 974 m drop 63 m through the braking zone, around the hairpin and into a hollow. A final rise brings the cars back onto the straight.

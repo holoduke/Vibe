@@ -274,7 +274,7 @@ zone("approach")
 for x in (751,758):
     box("steel",(x,-295,-29),(x+.18,-294.77,-19.8),True)
 banner((754.6,-295.02,-21.4),X,"NORTHBANK",8.6,1.52)
-banner((754.6,-295.02,-22.79),X,"CIRCUIT  /  PIT",8.6,1.32,"turquoise","black")
+banner((754.6,-295.02,-22.79),X,"PARKING  /  PITS",8.6,1.32,"turquoise","black")
 flush("circuit")
 
 # Home straight. The road surface has a two percent crown.
@@ -378,7 +378,7 @@ for i in range(4):
     pitwall(-240+120*i,-120+120*i,10.5,True)
 zone("apron")
 # Drivable apron over the sunk base. Transition across the pit lane's shoulder.
-box("asphalt",(-165,-67,-.39),(178,-23,.052))
+box("asphalt",(-165,-84,-.39),(178,-23,.052))
 quad("asphalt",(-165,-23,.052),(178,-23,.052),(178,-20.4,-.035),(-165,-20.4,-.035))
 for x in range(-162,174,4):
     tile("steel",x,-23.14,x+3.99,-23.01,.066)
@@ -661,7 +661,7 @@ for i in range(10):
     for j in range(24):
         a,b=j/24,(j+1)/24
         quad2(("turquoise","ivory","orange","navy")[i%4],flag(a,6.1),flag(b,6.1),flag(b,7.8),flag(a,7.8))
-for i,(x,y) in enumerate([(-212,15),(-145,15),(35,15),(190,15),(-192,-29),(-120,-29),(88,-29),(152,-29)]):
+for i,(x,y) in enumerate([(-212,15),(-145,15),(35,15),(190,15),(-192,-29),(-120,-29),(102,-29),(152,-29)]):
     zone("masts%d"%i)
     box("concrete",(x-.44,y-.44,-.4),(x+.44,y+.44,.92),True)
     cyl("silver",(x,y,.78),(x,y,15),.194,24,r1=.094)
@@ -683,6 +683,11 @@ for x,label in ((-178,"PIT IN"),(170,"PIT OUT")):
     cyl("green",(x-.28,y,1.62),(x-.08,y,1.62),.19)
 flush("paddock")
 
+# Keep the public forecourt and its small fittings independently cullable.
+exec((ROOT / "tools/track/northbank_parking.py").read_text(encoding="utf-8"))
+parking_bays = visitor_parking()
+flush("parking")
+
 # Far silhouettes use the same roof lines as the close models.
 zone("outline")
 box("shell",(-108,-46,0),(36,-29,5))
@@ -699,12 +704,13 @@ flush("skyline")
 with (DEST/"circuit.col").open("w") as f:
     col_lines(f)
     f.writelines(walls)
+    f.writelines(parking_bays)
     # Broad daylight through the open shutters, aimed into the garages.
     for q,h,d in daylight:
         f.write("lightin %.3f %.3f %.3f 1.25 spot 0 -0.5 1 43 78 sky\n"%(q,h,d))
-    f.write("pad -165 23 178 67 0.052 0.052\n")
+    f.write("pad -165 23 178 84 0.052 0.052\n")
     f.write("pad -165 20.4 178 23 -0.035 0.052\n")
-    f.write("nograss -245 -38 245 68\n")
+    f.write("nograss -245 -38 245 85\n")
     f.write("mown -635 -911 556 87\n")
     # Exclude flowers and litter from the kerbs and gravel. Cover strips
     # follow the turns so the space inside a hairpin can still be planted.

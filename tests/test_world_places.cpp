@@ -865,7 +865,10 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     CHECK(std::abs(R.ground(40.f,477.f,-3942.f)-63.724f)<.001f);
     CHECK(std::abs(R.ground(40.f,250.f,-3904.f)-50.f)<.001f);
     CHECK(R.woods(680.f,-3600.f)==0);
-    CHECK(print == 14056573818017090010ull);
+    // The parking slab reaches z=-3516. Only the ground beneath it is sunk.
+    CHECK(std::abs(R.ground(40.f,680.f,-3521.f)-59.68f)<.001f);
+    CHECK(std::abs(R.ground(40.f,680.f,-3513.f)-60.f)<.001f);
+    CHECK(print == 11586902429437832634ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);
