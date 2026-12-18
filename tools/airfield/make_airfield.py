@@ -25,7 +25,7 @@
 #     end and approach lights; PAPI boxes; a windsock at each end;
 #   * two taxiways and a parallel taxiway to an apron; hold lines, taxiway signs, blue edge lights;
 #   * a steel arched hangar (open doors, work stands, tool chests, lights); a control tower; an
-#     operations building with a briefing room, a pilots' ready room (lockers, sofas, coffee, a
+#     operations building with a departure hall, a pilots' ready room (lockers, sofas, coffee, a
 #     television), a locker room and an operations office; a guard house, barrier arms and sliding
 #     gates at the gate; a fence with barbed wire round all of it;
 #   * fuel trucks, a tug, a fire tender, a tow bar, chocks and cones; floodlight masts.
@@ -169,6 +169,10 @@ def text(g, body, size, pos, face, depth=0.03, align='CENTER', squeeze=1.0):
         return
     try:
         cu = bpy.data.curves.new('t', 'FONT')
+        if g.startswith('a_gate_'):
+            # These letters are at most a metre tall. Four samples per
+            # Bezier arc preserve the silhouette at the closest viewing distance.
+            cu.resolution_u = 4
         cu.body = body; cu.size = size; cu.extrude = depth; cu.align_x = align
         ob = bpy.data.objects.new('t', cu)
         bpy.context.scene.collection.objects.link(ob)
@@ -749,18 +753,17 @@ def monitor(x, y, z, face, g='a_screen'):
     obox(g, x, y, face, (-0.055, -0.28, z + 0.22), (-0.05, 0.28, z + 0.54))
 
 
-def sofa(x, y, face, n=3):
-    w = 0.75 * n
-    obox('a_leather', x, y, face, (-0.45, -w * 0.5 - 0.15, 0.0), (0.45, w * 0.5 + 0.15, 0.42))
-    obox('a_leather', x, y, face, (-0.45, -w * 0.5 - 0.15, 0.42), (-0.25, w * 0.5 + 0.15, 0.85))
-    for sgn in (-1, 1): obox('a_leather', x, y, face, (-0.45, sgn * (w * 0.5) - 0.15 + (0.15 if sgn < 0 else 0.0), 0.42), (0.4, sgn * (w * 0.5) + (0.0 if sgn < 0 else 0.15) , 0.62))
-    for k in range(n):
-        yy = -w * 0.5 + 0.375 + 0.75 * k
-        obox('a_leather_l', x, y, face, (-0.25, yy - 0.35, 0.42), (0.38, yy + 0.35, 0.5))
-        c, s = math.cos(face), math.sin(face)
-        px, py = x + 0.05 * c - yy * s, y + 0.05 * s + yy * c
-        SEATS.append(('sofa', px, py, 0.5, c, s))
-    collide((x - 1.2, y - 1.2, 0.0), (x + 1.2, y + 1.2, 0.5))
+def crew_sofa(x, y):
+    """Three cushions set on the raised Operations floor, facing north."""
+    box('a_leather', (x-1.275, y-.45, OF), (x+1.275, y+.45, OF+.42))
+    box('a_leather', (x-1.275, y-.45, OF+.42), (x+1.275, y-.25, OF+.85))
+    for side in (-1, 1):
+        a = x + side*1.2
+        box('a_leather', (a-.075, y-.25, OF+.42), (a+.075, y+.4, OF+.62))
+    for dx in (-.75, 0, .75):
+        box('a_leather_l', (x+dx-.35, y-.25, OF+.42), (x+dx+.35, y+.38, OF+.5))
+        SEATS.append(('sofa', x+dx, y+.05, OF+.5, 0, 1))
+    collide((x-1.275, y-.45, OF), (x+1.275, y+.45, OF+.5))
 
 
 def locker_bank(x0, y, n, face_y, z=0.0):
@@ -1128,8 +1131,12 @@ def tower():
 # ------------------------------------------------------------------ the operations building
 OX0, OX1, OY0, OY1 = 150.0, 230.0, 41.0, 63.0
 CORR0, CORR1 = 50.0, 53.0               # the corridor, east - west
+HALL_END = 172.0
 OH = 3.4                                # ceiling height
 OF = 0.2                                # floor over the terrace
+
+
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'departure_hall.py'), encoding='utf8').read())
 
 
 def ops():
@@ -1195,34 +1202,32 @@ def ops():
             if windows:
                 box(WALL, (lo, a, F), (hi, b, F + 1.0)); box(WALL, (lo, a, F + 2.6), (hi, b, F + OH))
             else: box(WALL, (lo, a, F), (hi, b, F + OH))
-    # outside walls (inner side: +1 = toward +Y / +X)
-    wall_x(OY0, OX0, 182.0, 1, True)                    # (182 .. 198: the glass front - entrance())
-    wall_x(OY0, 198.0, OX1, 1, True)
-    wall_x(OY1, OX0, OX1, -1, True, doors=((214.0, 215.4),))
-    wall_y(OX0, OY0, OY1, 1, True, doors=((CORR0 + 0.3, CORR1 - 0.3),))
+    # The first 22 m open to the wing. End both corridor walls, the low
+    # ceiling and the solid roof slab at the same line across the building.
+    wall_x(OY0, HALL_END, 182.0, 1)
+    wall_x(OY0, 198.0, OX1, 1)
+    wall_x(OY1, HALL_END, OX1, -1, doors=((214.0, 215.4),))
     wall_y(OX1, OY0, OY1, -1, False)
-    # inside walls: the corridor's two sides (doors into every room), and the rooms' partitions
-    wall_x(CORR0, OX0 + 0.15, OX1 - 0.15, -1, False, doors=((175.0, 176.2), (186.5, 193.5), (205.0, 206.2)))
-    wall_x(CORR0, OX0 + 0.15, OX1 - 0.15, 1, False, doors=((175.0, 176.2), (186.5, 193.5), (205.0, 206.2))) if False else None
-    wall_x(CORR1, OX0 + 0.15, OX1 - 0.15, 1, False, doors=((168.0, 169.4), (186.0, 187.4), (199.0, 200.2), (214.0, 215.4)))
-    for (x, y0, y1) in ((182.0, OY0 + 0.15, CORR0 - 0.15), (198.0, OY0 + 0.15, CORR0 - 0.15), (172.0, CORR1 + 0.15, OY1 - 0.15), (190.0, CORR1 + 0.15, OY1 - 0.15), (210.0, CORR1 + 0.15, OY1 - 0.15)):
-        wall_y(x, y0, y1, 1, False)
-    # floors and ceilings: carpet in the briefing and the ready room, tiles elsewhere
-    flat('a_carpet', OX0 + 0.15, OY0 + 0.15, 182.0, CORR0, F + 0.004)         # ready room
-    flat('a_floor', 182.0, OY0 + 0.15, OX1 - 0.15, CORR0, F + 0.004)          # lobby, operations office
-    flat('a_floor', OX0 + 0.15, CORR0, OX1 - 0.15, CORR1, F + 0.004)          # corridor
-    flat('a_carpet_b', OX0 + 0.15, CORR1, 190.0, OY1 - 0.15, F + 0.004)        # briefing room
-    flat('a_floor', 190.0, CORR1, OX1 - 0.15, OY1 - 0.15, F + 0.004)          # lockers, kit store
-    quad(CEIL, (OX0, OY1, F + OH), (OX1, OY1, F + OH), (OX1, OY0, F + OH), (OX0, OY0, F + OH))
-    box('a_roofdeck', (OX0 - 0.5, OY0 - 0.5, R), (OX1 + 0.5, OY1 + 0.5, R + 0.25), col=True)
-    coping(WHITE, OX0 - 0.5, OY0 - 0.5, OX1 + 0.5, OY1 + 0.5, R + 0.05, R + 0.28, 0.05)
-    for (x, y) in ((165.0, 58.0), (205.0, 45.0)):         # the plant, under the wing (ops_roof)
-        box(METAL, (x - 1.5, y - 1.0, R + 0.25), (x + 1.5, y + 1.0, R + 1.6))
-        cyl(BLACK, (x, y, R + 1.6), (x, y, R + 1.7), 0.7, 14)
+    wall_x(CORR0, HALL_END, OX1 - 0.15, -1, False, doors=((175.0, 176.2), (186.5, 193.5), (205.0, 206.2)))
+    wall_x(CORR1, HALL_END, OX1 - 0.15, 1, False, doors=((186.0, 187.4), (199.0, 200.2), (214.0, 215.4)))
+    for x in (HALL_END, 182.0, 198.0):
+        wall_y(x, OY0 + 0.15, CORR0 - 0.15, 1, False)
+    for x in (HALL_END, 190.0, 210.0):
+        wall_y(x, CORR1 + 0.15, OY1 - 0.15, 1, False)
+    flat('a_carpet', HALL_END, OY0 + 0.15, 182.0, CORR0, F + 0.004)
+    flat('a_floor', 182.0, OY0 + 0.15, OX1 - 0.15, CORR0, F + 0.004)
+    flat('a_floor', HALL_END, CORR0, OX1 - 0.15, CORR1, F + 0.004)
+    flat('a_carpet_b', HALL_END, CORR1, 190.0, OY1 - 0.15, F + 0.004)
+    flat('a_floor', 190.0, CORR1, OX1 - 0.15, OY1 - 0.15, F + 0.004)
+    quad(CEIL, (HALL_END, OY1, F + OH), (OX1, OY1, F + OH), (OX1, OY0, F + OH), (HALL_END, OY0, F + OH))
+    box('a_roofdeck', (HALL_END, OY0 - 0.5, R), (OX1 + 0.5, OY1 + 0.5, R + 0.25), col=True)
+    coping(WHITE, HALL_END, OY0 - 0.5, OX1 + 0.5, OY1 + 0.5, R + 0.05, R + 0.28, 0.05)
+    box(METAL, (203.5, 44.0, R + 0.25), (206.5, 46.0, R + 1.6))
+    cyl(BLACK, (205, 45, R + 1.6), (205, 45, R + 1.7), 0.7, 14)
     ops_roof()
     # ceiling lights: panels in every room, one light each for the shader by day
-    for (x0, x1, y0, y1) in ((150.0, 182.0, 41.0, 50.0), (182.0, 198.0, 41.0, 50.0), (198.0, 230.0, 41.0, 50.0), (150.0, 230.0, 50.0, 53.0),
-                             (150.0, 172.0, 53.0, 63.0), (172.0, 190.0, 53.0, 63.0), (190.0, 210.0, 53.0, 63.0), (210.0, 230.0, 53.0, 63.0)):
+    for (x0, x1, y0, y1) in ((HALL_END, 182.0, 41.0, 50.0), (182.0, 198.0, 41.0, 50.0), (198.0, 230.0, 41.0, 50.0), (HALL_END, 230.0, 50.0, 53.0),
+                             (HALL_END, 190.0, 53.0, 63.0), (190.0, 210.0, 53.0, 63.0), (210.0, 230.0, 53.0, 63.0)):
         # (2026-11-29, the owner: "where there is light there must be also physical light. no fake
         #  lights". Every panel is a lamp for the shader now - the fourth value is its strength -
         #  so there are fewer, larger panels: one every 5.3 x 4.5 m.)
@@ -1232,47 +1237,9 @@ def ops():
                 cx, cy = x0 + (x1 - x0) * (i + 0.5) / nx, y0 + (y1 - y0) * (j + 0.5) / ny
                 box(LIGHT, (cx - 0.75, cy - 0.4, F + OH - 0.03), (cx + 0.75, cy + 0.4, F + OH - 0.002))
                 LIGHTS_IN.append((cx, cy, F + OH - 0.4, 0.5))
-                # (the corridor is 80 m long: a light for the shader every fourth panel, 16 m apart - one
-                #  in its middle left both ends dark)
-        # (a light for the shader every 9 m or so along a room: one in the middle of the 32 m ready
-        #  room and the 32 m operations office left both their ends dark by day)
-    SHELTERS.append((OX0, OY0, OX1, OY1, R))
-    briefing(); planning(); ready_room(); ops_office(); lockers_room(); kit_store(); lobby(); entrance(); corridor(); interior_details()
-
-
-def briefing():
-    """The briefing room (x 150 .. 190, y 53 .. 63): rows of chairs with writing tablets facing
-    the west wall - a projection screen, map boards, a lectern, a weather board."""
-    F = OF
-    x_wall = OX0 + 0.35
-    # the screen and the boards on the west wall
-    box('a_screen_b', (x_wall, 55.2, F + 1.0), (x_wall + 0.03, 60.8, F + 3.0))
-    box(BLACK, (x_wall, 55.1, F + 0.95), (x_wall + 0.02, 60.9, F + 3.05))
-    for (y0, y1, g) in ((53.5, 55.0, 'a_map'), (61.0, 62.6, 'a_map2')):
-        box(g, (x_wall, y0, F + 1.0), (x_wall + 0.025, y1, F + 2.6)); box('a_desk', (x_wall, y0 - 0.05, F + 0.95), (x_wall + 0.035, y1 + 0.05, F + 1.0))
-    # a big map of the area on the north wall, a weather board and a clock
-    box('a_map', (156.0, OY1 - 0.18, F + 1.0), (166.0, OY1 - 0.15, F + 2.8))
-    box('a_board', (166.5, OY1 - 0.18, F + 1.2), (171.0, OY1 - 0.15, F + 2.6))
-    for k in range(5): box(BLACK, (166.8, OY1 - 0.19, F + 2.3 - k * 0.22), (170.7 - (k % 3), OY1 - 0.185, F + 2.34 - k * 0.22))
-    cyl(WHITE, (171.83, 58.0, F + 2.75), (171.78, 58.0, F + 2.75), 0.2, 16); cyl(BLACK, (171.85, 58.0, F + 2.75), (171.83, 58.0, F + 2.75), 0.21, 16)
-    # the lectern and a projector on the ceiling
-    box('a_desk', (152.0, 53.6, F), (152.7, 54.4, F + 1.1), col=True)
-    box(BLACK, (166.0, 57.7, F + OH - 0.4), (166.5, 58.3, F + OH - 0.2)); cyl(BLACK, (166.25, 58.0, F + OH - 0.2), (166.25, 58.0, F + OH), 0.03, 6)
-    # five rows of eight seats (two blocks of four, an aisle in the middle), facing west
-    for r in range(5):
-        x = 157.0 + r * 1.6
-        for (k, y) in enumerate((54.3, 55.0, 55.7, 56.4, 59.6, 60.3, 61.0, 61.7)):
-            brief_seat(x, y)
-            SEATS.append(('brief', x - 0.05, y, F + 0.47, -1.0, 0.0))
-    NODES.append(('br_door', 168.7, CORR1 + 0.9, F)); NODES.append(('br_aisle', 165.0, 58.0, F)); NODES.append(('br_front', 154.0, 58.0, F))
-    NODES.append(('br_back', 167.5, 58.0, F))
-    LINKS.extend([('br_door', 'br_back'), ('br_back', 'br_aisle'), ('br_aisle', 'br_front')])
-    for r in range(5):
-        x = 157.0 + r * 1.6 - 0.7
-        NODES.append(('br_r%d' % r, x, 58.0, F)); LINKS.append(('br_r%d' % r, 'br_aisle'))
-    SPOTS.append(('wall', 152.6, 54.0, F, 0.0, 1.0))           # the briefer, at the lectern
-    SPOTS.append(('wall', 158.0, OY1 - 1.2, F, 0.0, 1.0)); SPOTS.append(('wall', 161.0, OY1 - 1.2, F, 0.0, 1.0))
-    SPOTS.append(('wall', 164.0, OY1 - 1.2, F, 0.0, 1.0))
+    SHELTERS.append((HALL_END, OY0, OX1, OY1, R))
+    departure_hall()
+    planning(); ready_room(); ops_office(); lockers_room(); kit_store(); lobby(); entrance(); corridor(); interior_details()
 
 
 def planning():
@@ -1301,29 +1268,15 @@ def planning():
     LINKS.append(('pl_door', 'pl_mid'))
 
 
-def brief_seat(x, y):
-    F = OF
-    box(BLACK, (x - 0.02, y - 0.02, F), (x + 0.02, y + 0.02, F + 0.42))
-    box(BLACK, (x - 0.25, y - 0.25, F), (x + 0.25, y + 0.25, F + 0.03))
-    box('a_seat', (x - 0.25, y - 0.27, F + 0.42), (x + 0.22, y + 0.27, F + 0.5))
-    box('a_seat', (x + 0.2, y - 0.26, F + 0.5), (x + 0.27, y + 0.26, F + 0.98))
-    box('a_desk', (x - 0.5, y + 0.18, F + 0.7), (x - 0.05, y + 0.32, F + 0.72))
-    collide((x - 0.3, y - 0.3, F), (x + 0.3, y + 0.3, F + 0.5))
-
-
 def ready_room():
-    """The pilots' ready room (x 150 .. 182, y 41 .. 50): sofas round a low table and a TV,
-    a coffee bar, a row of lockers, a window to the apron."""
+    """Crew break room beside the landside lobby."""
     F = OF
-    sofa(160.0, 44.5, math.pi * 0.5, 3)          # facing north (toward +Y): its back to the window
-    sofa(156.5, 47.2, 0.0, 2)                    # facing east
-    sofa(164.5, 47.8, math.pi, 2)                # facing west
-    table(158.8, 46.2, 161.6, 47.6, F, 0.42, top='a_wood')
+    crew_sofa(175.1, 43.1)
+    table(174.0, 44.6, 176.2, 45.4, F, 0.42, top='a_wood')
     for k in range(3):
-        box(RNG.choice(('a_book_r', 'a_book_b', WHITE)), (159.0 + k * 0.6, 46.6, F + 0.42), (159.4 + k * 0.6, 46.9, F + 0.44 + 0.02 * k))
-    # the television on the corridor wall
-    box(BLACK, (157.5, CORR0 - 0.3, F + 1.2), (162.5, CORR0 - 0.2, F + 2.0))
-    box('a_screen', (157.6, CORR0 - 0.305, F + 1.25), (162.4, CORR0 - 0.3, F + 1.95))
+        box(RNG.choice(('a_book_r', 'a_book_b', WHITE)), (174.3 + k * 0.6, 44.8, F + 0.42), (174.7 + k * 0.6, 45.1, F + 0.44 + 0.02 * k))
+    box(BLACK, (172.18, 44.6, F + 1.2), (172.28, 46.4, F + 2.2))
+    box('a_screen', (172.28, 44.65, F + 1.25), (172.29, 46.35, F + 2.15))
     # the coffee bar on the east wall, a fridge, a water cooler
     box('a_wood', (178.6, 42.0, F), (181.7, 44.5, F + 0.9), col=True)
     box(WHITE, (178.6, 42.0, F + 0.9), (181.7, 44.5, F + 0.94))
@@ -1331,18 +1284,14 @@ def ready_room():
     for k in range(4): cyl(WHITE, (179.2 + k * 0.18, 43.6, F + 0.94), (179.2 + k * 0.18, 43.6, F + 1.04), 0.04, 8)
     box(WHITE, (180.9, 44.8, F), (181.7, 45.6, F + 1.8), col=True)
     cyl(WHITE, (181.3, 46.3, F), (181.3, 46.3, F + 1.0), 0.18, 10); cyl('a_water', (181.3, 46.3, F + 1.0), (181.3, 46.3, F + 1.45), 0.15, 10)
-    # lockers along the corridor wall, west part; a board with the flight schedule
-    locker_bank(151.0, CORR0 - 0.2, 14, -1, F)
-    box('a_board', (166.0, CORR0 - 0.18, F + 1.1), (172.0, CORR0 - 0.15, F + 2.3))
+    locker_bank(177.5, 49.3, 10, -1, F)
+    box('a_board', (172.35, 49.78, F + 1.1), (174.85, 49.85, F + 2.3))
     for k in range(6):
-        box(RNG.choice(('a_book_r', 'a_book_b', 'a_paint_y')), (166.3, CORR0 - 0.19, F + 2.1 - k * 0.17), (166.3 + RNG.uniform(2.0, 5.4), CORR0 - 0.185, F + 2.17 - k * 0.17))
-    # a dartboard and a few things on the window sill
-    cyl('a_book_r', (152.0, CORR0 - 0.2, F + 1.7), (152.0, CORR0 - 0.15, F + 1.7), 0.22, 16)
+        box(RNG.choice(('a_book_r', 'a_book_b', 'a_paint_y')), (172.5, 49.77, F + 2.1 - k * 0.17), (172.5 + RNG.uniform(1, 2.15), 49.78, F + 2.17 - k * 0.17))
     SPOTS.append(('coffee', 178.0, 43.2, F, 1.0, 0.0)); SPOTS.append(('coffee', 178.2, 44.6, F, 1.0, -0.4))
-    SPOTS.append(('window', 151.2, 45.0, F, -1.0, 0.0)); SPOTS.append(('window', 152.0, 41.8, F, 0.0, -1.0))
-    SPOTS.append(('wall', 169.0, CORR0 - 1.1, F, 0.0, 1.0))
-    NODES.append(('rr_door', 175.6, CORR0 - 0.9, F)); NODES.append(('rr_mid', 170.0, 45.5, F)); NODES.append(('rr_w', 154.5, 45.0, F))
-    LINKS.extend([('rr_door', 'rr_mid'), ('rr_mid', 'rr_w')])
+    SPOTS.append(('wall', 173.5, CORR0 - 1.1, F, 0.0, 1.0))
+    NODES.append(('rr_door', 175.6, CORR0 - 0.9, F)); NODES.append(('rr_mid', 175.6, 46.5, F))
+    LINKS.append(('rr_door', 'rr_mid'))
 
 
 def ops_office():
@@ -1430,7 +1379,7 @@ def lobby():
         x = 184.0 + k * 0.75
         box(WHITE, (x - 0.3, 42.0, F + 0.44), (x + 0.3, 42.6, F + 0.5))
         box(WHITE, (x - 0.3, 41.9, F + 0.5), (x + 0.3, 42.0, F + 0.95))
-        # Reserved for the GH-08 manifest (Regional::pickup), outside the ambient seat pool.
+        SEATS.append(('wait', x, 42.35, F + 0.5, 0.0, 1.0))
     box(STEEL, (183.6, 42.15, F), (186.7, 42.35, F + 0.42))
     SPOTS.append(('window', 187.4, 42.2, F, 0.0, -1.0))
     for k in range(3):                       # flags in the lobby
@@ -1445,7 +1394,7 @@ def lobby():
         NODES.append((nm, x, 51.5, F))
     LINKS.extend([('o_front', 'o_lobby'), ('o_lobby', 'o_cx'), ('o_cx', 'o_c186'), ('o_c186', 'o_c175'), ('o_c186', 'pl_door'), ('o_c175', 'o_c170'), ('o_c170', 'o_cw'), ('o_cw', 'o_wdoor'),
                   ('o_cx', 'o_c199'), ('o_c199', 'o_c205'), ('o_c205', 'o_c214'),
-                  ('o_c175', 'rr_door'), ('o_c170', 'br_door'), ('o_c199', 'lk_door'), ('o_c205', 'oo_door')])
+                  ('o_c175', 'rr_door'), ('o_c199', 'lk_door'), ('o_c205', 'oo_door')])
 
 
 def entrance():
@@ -1700,19 +1649,17 @@ def award_poster(i, x, y, z0, face, w=0.8):
 
 
 def corridor():
-    """The corridor (x 150 .. 230, y 50 .. 53; 2026-11-28): lines of light along both edges of the
-    ceiling, and twelve award posters of the base's people between the doors - somebody stops now
-    and then to look at one."""
+    """The lit passage from the departure hall to Operations."""
     F = OF
     for (y0, y1) in ((CORR0 + 0.15, CORR0 + 0.21), (CORR1 - 0.21, CORR1 - 0.15)):
-        box(LIGHT, (150.3, y0, F + OH - 0.10), (229.7, y1, F + OH - 0.05))
-        for k in range(8): LIGHTS_IN.append((155.0 + k * 10.0, (y0 + y1) * 0.5 + (0.25 if y0 < CORR0 + 1.0 else -0.25), F + OH - 0.3, 0.12))
+        box(LIGHT, (HALL_END, y0, F + OH - 0.10), (229.7, y1, F + OH - 0.05))
+        for k in range(6): LIGHTS_IN.append((175.0 + k * 10.0, (y0 + y1) * 0.5 + (0.25 if y0 < CORR0 + 1.0 else -0.25), F + OH - 0.3, 0.12))
     # the corridor's own faces of its two walls: white panels (they were the outside's board-marked
     # concrete), a dark skirting and a low line of blue light - all of it round the doors
     for (y, s, doors) in ((CORR0 + 0.15, 1.0, ((175.0, 176.2), (186.5, 193.5), (205.0, 206.2))),
-                          (CORR1 - 0.15, -1.0, ((168.0, 169.4), (186.0, 187.4), (199.0, 200.2), (214.0, 215.4)))):
+                          (CORR1 - 0.15, -1.0, ((186.0, 187.4), (199.0, 200.2), (214.0, 215.4)))):
         y0, y1 = sorted((y, y + 0.008 * s)); k0, k1 = sorted((y, y + 0.02 * s)); l0, l1 = sorted((y + 0.02 * s, y + 0.03 * s))
-        xa = OX0 + 0.15
+        xa = HALL_END
         for (d0, d1) in list(doors) + [(OX1 - 0.15, OX1 - 0.15)]:
             if d0 - xa > 0.01:
                 box(WALL, (xa, y0, F), (d0, y1, F + OH))
@@ -1722,11 +1669,11 @@ def corridor():
                 box(WALL, (d0, y0, F + 2.3), (d1, y1, F + OH))
             xa = d1
     zp = F + 1.15
-    for (k, x) in enumerate((160.0, 166.5, 180.5, 199.0, 212.0, 222.0)):
+    for (k, x) in enumerate((180.5, 184.8, 195.4, 199.0, 212.0, 222.0)):
         award_poster(k, x, CORR0 + 0.15, zp, 'N')
-    for (k, x) in enumerate((158.0, 164.0, 176.0, 193.0, 207.0, 222.0)):
+    for (k, x) in enumerate((176.0, 183.5, 193.0, 207.0, 211.0, 222.0)):
         award_poster(6 + k, x, CORR1 - 0.15, zp, 'S')
-    for (x, y, fy) in ((166.5, CORR0 + 1.0, -1.0), (199.0, CORR0 + 1.0, -1.0), (176.0, CORR1 - 1.0, 1.0), (207.0, CORR1 - 1.0, 1.0)):
+    for (x, y, fy) in ((180.5, CORR0 + 1.0, -1.0), (199.0, CORR0 + 1.0, -1.0), (176.0, CORR1 - 1.0, 1.0), (207.0, CORR1 - 1.0, 1.0)):
         SPOTS.append(('wall', x, y, F, 0.0, fy))
 
 
@@ -1829,17 +1776,12 @@ def wall_clock(x, y, s, z):
 
 
 def outer_doors():
-    """The operations building's outer doors (2026-12-04; they were bare openings): the north door - a frame
-    that narrows the opening to one leaf - and the west door to the apron, a pair. The door kit's leaves, closers."""
+    """The service door on the north side. The two public entrances have automatic doors."""
     F = OF; T = 0.3
     for (a, b) in ((214.0, 214.15), (215.25, 215.4)): box('a_desk', (a, OY1 - T / 2 - 0.02, F), (b, OY1 + T / 2 + 0.02, F + 2.3))
     box('a_desk', (214.0, OY1 - T / 2 - 0.02, F + 2.23), (215.4, OY1 + T / 2 + 0.02, F + 2.3))
     collide((214.0, OY1 - T / 2, F), (214.15, OY1 + T / 2, F + 2.3)); collide((215.25, OY1 - T / 2, F), (215.4, OY1 + T / 2, F + 2.3))
     put_door('office', 's', NPC, (214.15, OY1 + 0.05, F + 0.01), 0.0, 1.1, 2.22, 95.0, 1.0, 4.0, 'steel')
-    y0, y1 = CORR0 + 0.3, CORR1 - 0.3
-    for (a, b) in ((y0, y0 + 0.05), (y1 - 0.05, y1)): box('a_desk', (OX0 - T / 2 - 0.02, a, F), (OX0 + T / 2 + 0.02, b, F + 2.3))
-    box('a_desk', (OX0 - T / 2 - 0.02, y0, F + 2.25), (OX0 + T / 2 + 0.02, y1, F + 2.3))
-    put_pair('office', 's', NPC, (OX0 - 0.05, 0.5 * (y0 + y1), F + 0.01), 90.0, 1.15, 2.24, 95.0, 1.0, 4.0, 'steel')
 
 
 def interior_details():
@@ -1848,24 +1790,24 @@ def interior_details():
     extinguishers, bins, a clock, air grilles in the corridor ceiling."""
     F = OF
     for (d0, d1) in ((175.0, 176.2), (205.0, 206.2)): door_set(d0, d1, CORR0, -1.0, F)
-    for (d0, d1) in ((168.0, 169.4), (186.0, 187.4), (199.0, 200.2), (214.0, 215.4)): door_set(d0, d1, CORR1, 1.0, F)
+    for (d0, d1) in ((186.0, 187.4), (199.0, 200.2), (214.0, 215.4)): door_set(d0, d1, CORR1, 1.0, F)
     ys, yn = CORR0 + 0.16, CORR1 - 0.16                   # the corridor: its south and north wall faces
-    wall_bench(153.5, ys, 1.0, F); vending(170.6, ys, 1.0, F); extinguisher(184.2, ys, 1.0, F); notice_board(216.8, ys, 1.0, F)
-    plant(196.0, ys + 0.32, F, 1.6); plant(226.5, ys + 0.32, F, 1.5); bin_(172.0, ys + 0.24, F)
-    plant(152.0, yn - 0.32, F, 1.6); extinguisher(161.0, yn, -1.0, F); wall_bench(172.3, yn, -1.0, F); notice_board(181.0, yn, -1.0, F)
+    extinguisher(184.2, ys, 1.0, F); notice_board(216.8, ys, 1.0, F)
+    plant(196.0, ys + 0.32, F, 1.6); plant(226.5, ys + 0.32, F, 1.5); bin_(173.4, ys + 0.24, F)
+    plant(172.6, yn - 0.32, F, 1.6); wall_bench(174.2, yn, -1.0, F); notice_board(181.0, yn, -1.0, F)
     bin_(190.2, yn - 0.24, F); vending(203.6, yn, -1.0, F); wall_bench(218.4, yn, -1.0, F); extinguisher(227.4, yn, -1.0, F)
     wall_clock(190.0, yn, -1.0, F + 2.75)
-    for k in range(10): box('a_galv', (154.0 + k * 8.0 - 0.3, 51.2, F + OH - 0.025), (154.0 + k * 8.0 + 0.3, 51.8, F + OH - 0.003))
+    for k in range(3, 10): box('a_galv', (154.0 + k * 8.0 - 0.3, 51.2, F + OH - 0.025), (154.0 + k * 8.0 + 0.3, 51.8, F + OH - 0.003))
     # radiators: under the window bands of the south and north walls, one every 6 m
-    for k in range(5): radiator(152.5 + k * 6.0, 154.1 + k * 6.0, OY0 + 0.16, 1.0, F)
+    radiator(176.5, 178.1, OY0 + 0.16, 1.0, F)
     for k in range(5): radiator(200.5 + k * 6.0, 202.1 + k * 6.0, OY0 + 0.16, 1.0, F)
-    for k in range(13):
+    for k in range(4, 13):
         x = 152.5 + k * 6.0
         if 212.5 < x < 217.0: continue
         radiator(x, x + 1.6, OY1 - 0.16, -1.0, F)
     # the lobby and the ready room
     plant(183.0, 42.4, F, 1.8); plant(197.0, 49.0, F, 1.7); plant(183.0, 49.0, F, 1.5)
-    plant(166.0, 42.3, F, 1.6); bin_(177.9, 41.9, F)
+    plant(172.8, 42.3, F, 1.6); bin_(177.9, 41.9, F)
 
 
 # ------------------------------------------------------------------ vehicles and things on the apron
@@ -2179,7 +2121,7 @@ with open(os.path.join(OUT, 'airfield.col'), 'w') as f:
     f.write('runway %.3f %.3f %.3f %.3f\n' % (RWY_X0, RWY_X1, -RWY_Y, RWY_HW))
 with open(os.path.join(OUT, 'airfield.nav'), 'w') as f:
     f.write('# airfield: where its people sit, stand and walk - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)\n')
-    f.write('# kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the briefing room), desk (operations),\n')
+    f.write('# kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the crew seats in departures), desk (operations),\n')
     f.write('#        sofa / bench / wait (sit a while), coffee, window, wall (maps, boards), terrace (outdoors, between the buildings)\n')
     for s in SEATS:
         k, x, y, z, fx, fy = s[:6]

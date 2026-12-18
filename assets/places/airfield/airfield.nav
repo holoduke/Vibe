@@ -1,54 +1,34 @@
 # airfield: where its people sit, stand and walk - game space (x east, y up, z south), from its origin (engine/airfield.h kOriginX/Z)
-# kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the briefing room), desk (operations),
+# kinds: guard (the gate), tech (the jets, the trucks, the workshop), group (talk), brief (the crew seats in departures), desk (operations),
 #        sofa / bench / wait (sit a while), coffee, window, wall (maps, boards), terrace (outdoors, between the buildings)
 seat guardseat 243.400 0.670 36.000 1.5708
-seat brief 156.950 0.670 -54.300 -1.5708
-seat brief 156.950 0.670 -55.000 -1.5708
-seat brief 156.950 0.670 -55.700 -1.5708
-seat brief 156.950 0.670 -56.400 -1.5708
-seat brief 156.950 0.670 -59.600 -1.5708
-seat brief 156.950 0.670 -60.300 -1.5708
-seat brief 156.950 0.670 -61.000 -1.5708
-seat brief 156.950 0.670 -61.700 -1.5708
-seat brief 158.550 0.670 -54.300 -1.5708
-seat brief 158.550 0.670 -55.000 -1.5708
-seat brief 158.550 0.670 -55.700 -1.5708
-seat brief 158.550 0.670 -56.400 -1.5708
-seat brief 158.550 0.670 -59.600 -1.5708
-seat brief 158.550 0.670 -60.300 -1.5708
-seat brief 158.550 0.670 -61.000 -1.5708
-seat brief 158.550 0.670 -61.700 -1.5708
-seat brief 160.150 0.670 -54.300 -1.5708
-seat brief 160.150 0.670 -55.000 -1.5708
-seat brief 160.150 0.670 -55.700 -1.5708
-seat brief 160.150 0.670 -56.400 -1.5708
-seat brief 160.150 0.670 -59.600 -1.5708
-seat brief 160.150 0.670 -60.300 -1.5708
-seat brief 160.150 0.670 -61.000 -1.5708
-seat brief 160.150 0.670 -61.700 -1.5708
-seat brief 161.750 0.670 -54.300 -1.5708
-seat brief 161.750 0.670 -55.000 -1.5708
-seat brief 161.750 0.670 -55.700 -1.5708
-seat brief 161.750 0.670 -56.400 -1.5708
-seat brief 161.750 0.670 -59.600 -1.5708
-seat brief 161.750 0.670 -60.300 -1.5708
-seat brief 161.750 0.670 -61.000 -1.5708
-seat brief 161.750 0.670 -61.700 -1.5708
-seat brief 163.350 0.670 -54.300 -1.5708
-seat brief 163.350 0.670 -55.000 -1.5708
-seat brief 163.350 0.670 -55.700 -1.5708
-seat brief 163.350 0.670 -56.400 -1.5708
-seat brief 163.350 0.670 -59.600 -1.5708
-seat brief 163.350 0.670 -60.300 -1.5708
-seat brief 163.350 0.670 -61.000 -1.5708
-seat brief 163.350 0.670 -61.700 -1.5708
-seat sofa 160.750 0.500 -44.550 0.0000
-seat sofa 160.000 0.500 -44.550 0.0000
-seat sofa 159.250 0.500 -44.550 0.0000
-seat sofa 156.550 0.500 -46.825 1.5708
-seat sofa 156.550 0.500 -47.575 1.5708
-seat sofa 164.450 0.500 -48.175 -1.5708
-seat sofa 164.450 0.500 -47.425 -1.5708
+seat brief 155.100 0.700 -55.300 3.1416
+seat brief 155.960 0.700 -55.300 3.1416
+seat brief 156.820 0.700 -55.300 3.1416
+seat brief 157.680 0.700 -55.300 3.1416
+seat wait 161.200 0.700 -55.300 3.1416
+seat wait 162.060 0.700 -55.300 3.1416
+seat wait 162.920 0.700 -55.300 3.1416
+seat wait 163.780 0.700 -55.300 3.1416
+seat brief 155.100 0.700 -58.400 3.1416
+seat brief 155.960 0.700 -58.400 3.1416
+seat brief 156.820 0.700 -58.400 3.1416
+seat brief 157.680 0.700 -58.400 3.1416
+seat wait 161.200 0.700 -58.400 3.1416
+seat wait 162.060 0.700 -58.400 3.1416
+seat wait 162.920 0.700 -58.400 3.1416
+seat wait 163.780 0.700 -58.400 3.1416
+seat brief 155.100 0.700 -60.900 3.1416
+seat brief 155.960 0.700 -60.900 3.1416
+seat brief 156.820 0.700 -60.900 3.1416
+seat brief 157.680 0.700 -60.900 3.1416
+seat wait 161.200 0.700 -60.900 3.1416
+seat wait 162.060 0.700 -60.900 3.1416
+seat wait 162.920 0.700 -60.900 3.1416
+seat wait 163.780 0.700 -60.900 3.1416
+seat sofa 174.350 0.700 -43.150 0.0000
+seat sofa 175.100 0.700 -43.150 0.0000
+seat sofa 175.850 0.700 -43.150 0.0000
 seat desk 202.400 0.670 -42.450 0.0000 202.400 0.970 -43.200
 seat desk 208.900 0.670 -42.450 0.0000 208.900 0.970 -43.200
 seat desk 215.400 0.670 -42.450 0.0000 215.400 0.970 -43.200
@@ -66,6 +46,10 @@ seat bench 202.900 0.670 -58.000 0.0000
 seat bench 204.100 0.670 -58.000 3.1416
 seat bench 205.300 0.670 -58.000 0.0000
 seat desk 193.500 0.670 -46.100 3.1416
+seat wait 184.000 0.700 -42.350 0.0000
+seat wait 184.750 0.700 -42.350 0.0000
+seat wait 185.500 0.700 -42.350 0.0000
+seat wait 186.250 0.700 -42.350 0.0000
 node h_door 0.000 0.040 -119.000
 node h_mid -22.000 0.150 -135.000
 node h_back -22.000 0.150 -163.000
@@ -74,20 +58,17 @@ node h_e -2.000 0.150 -135.000
 node h_bw -42.000 0.150 -163.000
 node h_be -2.000 0.150 -163.000
 node tw_door 123.000 0.040 -26.200
-node br_door 168.700 0.200 -53.900
-node br_aisle 165.000 0.200 -58.000
-node br_front 154.000 0.200 -58.000
-node br_back 167.500 0.200 -58.000
-node br_r0 156.300 0.200 -58.000
-node br_r1 157.900 0.200 -58.000
-node br_r2 159.500 0.200 -58.000
-node br_r3 161.100 0.200 -58.000
-node br_r4 162.700 0.200 -58.000
+node gate_w 152.700 0.200 -51.500
+node gate_staff 152.700 0.200 -46.600
+node gate_desk 158.000 0.200 -46.600
+node gate_aisle 153.000 0.200 -57.000
+node gate_rows 166.600 0.200 -57.000
+node gate_board 169.400 0.200 -57.000
+node gate_lounge 166.600 0.200 -45.500
 node pl_door 186.700 0.200 -53.900
 node pl_mid 185.500 0.200 -58.000
 node rr_door 175.600 0.200 -49.100
-node rr_mid 170.000 0.200 -45.500
-node rr_w 154.500 0.200 -45.000
+node rr_mid 175.600 0.200 -46.500
 node oo_door 205.600 0.200 -49.100
 node oo_mid 214.000 0.200 -45.000
 node lk_door 199.600 0.200 -53.900
@@ -131,17 +112,16 @@ link h_back h_be
 link h_w h_bw
 link h_e h_be
 link tw_door fc_w
-link br_door br_back
-link br_back br_aisle
-link br_aisle br_front
-link br_r0 br_aisle
-link br_r1 br_aisle
-link br_r2 br_aisle
-link br_r3 br_aisle
-link br_r4 br_aisle
+link gate_w o_wdoor
+link gate_staff gate_w
+link gate_desk o_cw
+link gate_aisle gate_w
+link gate_rows o_c170
+link gate_board gate_rows
+link gate_lounge o_c170
+link gate_aisle gate_rows
 link pl_door pl_mid
 link rr_door rr_mid
-link rr_mid rr_w
 link oo_door oo_mid
 link lk_door lk_mid
 link o_front o_lobby
@@ -156,7 +136,6 @@ link o_cx o_c199
 link o_c199 o_c205
 link o_c205 o_c214
 link o_c175 rr_door
-link o_c170 br_door
 link o_c199 lk_door
 link o_c205 oo_door
 link o_front fc_e
@@ -208,10 +187,10 @@ spot tech 5.600 0.150 -129.050 0.0000
 spot point -20.300 0.150 -153.800 -1.5708
 spot group -23.700 0.150 -154.400 1.5708
 spot terrace 124.500 0.040 -26.200 3.1416
-spot wall 152.600 0.200 -54.000 0.0000
-spot wall 158.000 0.200 -61.800 0.0000
-spot wall 161.000 0.200 -61.800 0.0000
-spot wall 164.000 0.200 -61.800 0.0000
+spot wall 169.500 0.200 -58.400 1.5708
+spot group 153.450 0.200 -47.700 1.5708
+spot window 156.900 0.200 -42.100 3.1416
+spot window 152.760 0.200 -62.120 0.0000
 spot wall 180.100 0.200 -56.100 0.0000
 spot wall 181.900 0.200 -56.100 0.0000
 spot wall 181.000 0.200 -59.900 3.1416
@@ -219,16 +198,14 @@ spot wall 177.400 0.200 -58.000 1.5708
 spot wall 184.600 0.200 -58.400 -1.5708
 spot coffee 178.000 0.200 -43.200 1.5708
 spot coffee 178.200 0.200 -44.600 1.9513
-spot window 151.200 0.200 -45.000 -1.5708
-spot window 152.000 0.200 -41.800 3.1416
-spot wall 169.000 0.200 -48.900 0.0000
+spot wall 173.500 0.200 -48.900 0.0000
 spot wall 228.000 0.200 -47.800 1.5708
 spot wall 196.000 0.200 -55.800 3.1416
 spot window 187.400 0.200 -42.200 3.1416
 spot wall 196.600 0.200 -45.000 1.5708
 spot terrace 184.000 0.200 -37.000 3.1416
 spot terrace 196.500 0.200 -37.800 3.1416
-spot wall 166.500 0.200 -51.000 3.1416
+spot wall 180.500 0.200 -51.000 3.1416
 spot wall 199.000 0.200 -51.000 3.1416
 spot wall 176.000 0.200 -52.000 0.0000
 spot wall 207.000 0.200 -52.000 0.0000

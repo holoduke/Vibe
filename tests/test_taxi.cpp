@@ -489,7 +489,7 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
     CHECK(buses==1);
 
     // Check what the animation renderer receives, including the floor to
-    // cushion transition. The two groups must never share these four seats.
+    // cushion transition. The groups have separate rows during turnaround.
     for (float time : {0.f, 2.f, 200.6f, 202.f}) {
         f.t=time;
         world.set_regional(f);
@@ -498,7 +498,8 @@ TEST_CASE("The shuttle and passengers have actual world slots even at maximum tr
         for (const auto& a:world.state()) {
             if (a.hidden || a.kind!=npc::Kind::Person) continue;
             if (a.pose==npc::Pose::Sit) for (int i=0;i<npc::Regional::seats;++i) {
-                if (glm::distance(a.pos,npc::Regional::pickup(i)+glm::vec3(0,.5f,0))<.01f) ++waiting;
+                for (int id : {i, i+npc::Regional::seats})
+                    if (glm::distance(a.pos,npc::Regional::pickup(id)+glm::vec3(0,.5f,0))<.01f) ++waiting;
                 const auto seat=f.cabin(i,true,10);
                 if (glm::distance(a.pos,seat.pos+glm::vec3(0,seat.seat_lift,0))<.01f) ++seated;
             }
@@ -565,7 +566,7 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
         const auto p=r.p;
         r.step(.1f, 14, false, false);
         jump=std::max(jump,glm::distance(p,r.p));
-        if (r.phase==R::Stand && r.t>90 && r.t<91) {
+        if (r.phase==R::Stand && r.t>72 && r.t<73) {
             REQUIRE_FALSE(r.held());
             REQUIRE(r.doors());
             for (int i=0;i<4;i++) {
@@ -593,7 +594,51 @@ TEST_CASE("Regional service waits at night, shares the runway and returns after 
     REQUIRE(r.p.y>alt);
 }
 
-TEST_CASE("Regional passengers use the Operations waiting seats and return on a later service", "[taxi][airfield]") {
+TEST_CASE("The airside hall has headroom, seats and a clear two-way walk to the shuttle", "[airfield][taxi]") {
+    using R = npc::Regional;
+    std::ifstream input(VIBE_SOURCE_DIR "/assets/places/airfield/airfield.col");
+    REQUIRE(input.good());
+    struct Box { glm::vec3 lo, hi; };
+    std::vector<Box> hall;
+    for (std::string line;std::getline(input,line);) {
+        std::istringstream row(line);
+        std::string type;
+        Box b;
+        if (!(row>>type) || type!="box") continue;
+        REQUIRE(bool(row>>b.lo.x>>b.lo.y>>b.lo.z>>b.hi.x>>b.hi.y>>b.hi.z));
+        b.lo+=glm::vec3(kOrigin.x,66,kOrigin.y);
+        b.hi+=glm::vec3(kOrigin.x,66,kOrigin.y);
+        if (b.hi.x>=1345 && b.lo.x<=1371 && b.hi.z>=-512 && b.lo.z<=-491 && b.hi.y>66.23f)
+            hall.push_back(b);
+    }
+    const auto contains=[](const Box& b, glm::vec3 p,float radius) {
+        return p.x>=b.lo.x-radius && p.x<=b.hi.x+radius &&
+               p.z>=b.lo.z-radius && p.z<=b.hi.z+radius;
+    };
+    for (float x : {1354.f,1361.f,1368.f}) for (float z : {-495.f,-501.5f,-507.f}) {
+        for (const auto& b:hall)
+            if (contains(b,{x,0,z},0) && b.hi.y>69.5f) REQUIRE(b.lo.y>71.7f);
+    }
+    for (int id=0;id<R::passengers;++id) {
+        CAPTURE(id);
+        const auto seat=R::pickup(id);
+        REQUIRE(std::any_of(hall.begin(),hall.end(),[&](const Box& b){
+            return contains(b,seat,0) && std::abs(b.hi.y-seat.y-.5f)<.01f;
+        }));
+        for (bool leaving : {false,true}) for (int i=0;i<350;++i) {
+            const auto walker=R::terminal(id,leaving,i*.1f);
+            if (!walker.speed) break;
+            for (const auto& b:hall) {
+                if (b.lo.y<68 && contains(b,walker.pos,.22f)) {
+                    CAPTURE(leaving,walker.pos.x,walker.pos.z,b.lo.x,b.lo.z,b.hi.x,b.hi.z);
+                    FAIL("passenger route intersects airport furniture or a wall");
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Regional passengers use the departure hall and return on a later service", "[taxi][airfield]") {
     using R = npc::Regional;
     R f;
     for (int visit = 0; visit < 3; ++visit) {
@@ -602,8 +647,8 @@ TEST_CASE("Regional passengers use the Operations waiting seats and return on a 
         REQUIRE(f.rider(out).visible);
         REQUIRE_FALSE(f.rider(in).visible);
         f.start(R::Stand);
-        REQUIRE(f.rider(out).pos == R::pickup(0));
-        bool west=false, lobby=false, shelter=false;
+        REQUIRE(f.rider(out).pos == R::pickup(out));
+        bool west=false, aisle=false, shelter=false;
         float closest=100, jump=0;
         for (int step=0; step<2040; ++step) {
             f.t = .1f*step;
@@ -614,8 +659,8 @@ TEST_CASE("Regional passengers use the Operations waiting seats and return on a 
                 if (!a.visible) continue;
                 if (i==in) {
                     west |= std::abs(a.pos.x-1350)<.1f && std::abs(a.pos.z+501.5f)<1;
-                    lobby |= std::abs(a.pos.z+495)<.1f && std::abs(a.pos.x-1390)<1;
-                    shelter |= a.pos==R::pickup(0);
+                    aisle |= std::abs(a.pos.z+499.5f)<.1f && std::abs(a.pos.x-1366.5f)<1;
+                    shelter |= a.pos==R::pickup(in);
                 }
                 for (int j=0;j<i;++j) {
                     const auto b=f.rider(j);
@@ -629,7 +674,7 @@ TEST_CASE("Regional passengers use the Operations waiting seats and return on a 
             if (seated>R::seats) FAIL("shuttle seat assigned twice");
         }
         REQUIRE(west);
-        REQUIRE(lobby);
+        REQUIRE(aisle);
         REQUIRE(shelter);
         REQUIRE(jump<.15f);
         REQUIRE(closest>.65f);
@@ -642,7 +687,7 @@ TEST_CASE("Regional passengers use the Operations waiting seats and return on a 
             CHECK(aboard.visible);
             CHECK(aboard.seat_lift>0);
             CHECK(std::abs(std::abs(aboard.pos.x-f.p.x)-R::seatX)<.001f);
-            CHECK(inHall.pos==R::pickup(j));
+            CHECK(inHall.pos==R::pickup(in+j));
             CHECK(inHall.seat_lift>0);
         }
     }

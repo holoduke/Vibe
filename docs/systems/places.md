@@ -2,6 +2,14 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Airfield departure hall
+
+[The hall exporter](../../tools/airfield/departure_hall.py) runs inside [make_airfield.py](../../tools/airfield/make_airfield.py). The shared apron entrance occupies local X 150–172, Y 41–63. The corridor walls, low ceiling and roof slab all stop at `HALL_END`. The two sides of the timber ceiling follow `wing_soffit` and leave the central skylight clear. The apron doors slide open on the Y axis at X 150.18, Y 51.5. Keep the centre path clear all the way to Operations.
+
+The two rows at Y 44 and 47 each reserve four seats for the regional flight. They have collision geometry and stay out of the ambient seating pool. Match the first cushion at X 161.2, spacing 0.86 m and height 0.50 m above the floor to `Regional::pickup`. The opposite bank has seats for waiting visitors and pilots. The airfield tests in `tests/test_taxi.cpp` check overhead clearance, seating and both passenger routes against the exported collision boxes.
+
+After layout changes, run `blender -b --python tools/airfield/make_airfield.py`, `vibe_navbake assets/places/airfield` and `vibe_placepack assets/places/airfield --far 3300`. Use `VIBE_TEST_REGIONAL=45` for the waiting area and `VIBE_TEST_REGIONAL=88` for the overlap between groups.
+
 ## GH-08 regional jet
 
 Run `blender -b --python tools/airfield/make_regional.py` from the repository root to regenerate `assets/airfield/regional.mesh`. Blender +Y is the nose, +X is the boarding side and +Z is up. The exporter maps these axes to the game’s −Z, +X and +Y.
@@ -12,7 +20,7 @@ Each pane replaces a section of the outer skin. Its rim, seal, glass and interio
 
 The parked jet contributes its nine stair treads, handrails, deck, seat rows, galley and bulkheads to the player's static collision list each tick. [Regional](../../src/npc/regional.h) holds the stairs and defers pushback while a player is inside or on the stairs. The jet does not carry the player in flight. Five local lamps illuminate the parked cabin and fade out between 8 and 22 metres from the plane.
 
-Each service alternates two groups of four persistent NPCs. The four seats by the Operations windows belong to the flight, outside the ambient seating pool. Outbound travelers get up and take the shuttle before the arriving group reaches those seats. Each traveler walks through the door and along the aisle, then uses the sit or stand clip aimed at the cushion. The occupied seats follow the aircraft through taxi and takeoff. The squad drills on the north edge of the apron.
+Each service alternates two groups of four persistent NPCs. Each group uses its own row in the departure hall. The arriving group can sit down while the outbound group waits for the shuttle. Each traveler walks through the door and along the aisle, then uses the sit or stand clip aimed at the cushion. The occupied seats follow the aircraft through taxi and takeoff. The squad drills on the north edge of the apron.
 
 The [airfield tests](../../tests/test_taxi.cpp) check the actual walk up and down the stairs, probe the boarding aperture, and track spacing, seat assignments and animation targets during the turnaround.
 

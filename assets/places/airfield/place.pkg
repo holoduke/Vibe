@@ -69,6 +69,14 @@ material a_roof_l       -1 0.60 0.62 0.63 blast
 material a_panel        -1 0.72 0.75 0.68 own 0.25 0.25 0.23
 material a_door         -1 0.17 0.23 0.19
 material a_door_h       40 0.40 0.45 0.40 tile 2.0 blast
+# Departures. Only the envelope and structural frames survive the far cut.
+material a_gate_ink     -1 0.023 0.066 0.086 own 0.012 0.025 0.034 near 350
+material a_gate_bronze  -2 0.72 0.42 0.17 own 0.065 0.031 0.012 near 300
+material a_gate_oak     26 1.00 0.72 0.45 tile 2.2 own 0.115 0.058 0.024 near 300
+material a_gate_linen   -1 1.0 0.96 0.84 glow 1.15 1.07 0.95 day near 300
+material a_gate_amber   -1 1.0 0.56 0.075 glow 1.55 0.65 0.055 day near 300
+material a_gate_light   -1 1.0 0.87 0.64 glow 2.5 2.02 1.42 day near 300
+material a_gate_teal    50 0.058 0.24 0.26 tile 0.6 own 0.012 0.04 0.047 near 260
 material a_seat         29 0.16 0.20 0.28 tile 0.4 own 0.01 0.012 0.016 near 260
 material a_desk         52 0.95 0.93 0.90 tile 0.8 own 0.03 0.03 0.028 near 260
 material a_wood         26 0.95 0.90 0.82 tile 1.6 near 260

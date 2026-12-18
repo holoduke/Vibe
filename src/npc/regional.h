@@ -100,10 +100,12 @@ struct Regional {
         seat.rising=rising;
         return seat;
     }
-    static glm::vec3 pickup(int i) {
-        return {1384.f + .75f*i, 66.2f, -492.35f};
+    // Each manifest has a row in departure_hall.py. On the shorter gate
+    // walk both groups can be in the lounge during a turnaround.
+    static glm::vec3 pickup(int id) {
+        return {1361.2f + .86f*(id%seats), 66.2f, -494.f - 3.f*(id/seats)};
     }
-    static Rider waiting(int i) { return {pickup(i),0,0,true,.5f}; }
+    static Rider waiting(int id) { return {pickup(id),0,0,true,.5f}; }
 
     // Positions from make_regional.py. Keep the same people in the window
     // seats through taxi and departure, using the aircraft's pitch and yaw.
@@ -127,17 +129,18 @@ struct Regional {
         if (d<5-row) return {p+glm::vec3(0,deck,d-5),turn,speed,true};
         return {p+glm::vec3(side*(d-5+row),deck,-row),turn-side*pi*.5f,speed,true};
     }
-    static Rider terminal(int i, bool leaving, float seconds) {
-        // Opposite lanes through Operations to the window seats in the hall.
+    static Rider terminal(int id, bool leaving, float seconds) {
+        // Pass through the automatic gate, then around the end of the seat rails.
         const float side = leaving ? -.46f : .46f;
-        const float hall = -501.5f + side, front = 1390-side;
+        const float hall = -501.5f + side, front = 1366.5f-side;
+        const auto seat=pickup(id);
         constexpr float floor = 66.2f;
-        const auto feet=pickup(i)-glm::vec3(0,0,.53f);
+        const auto feet=seat-glm::vec3(0,0,.65f);
         const glm::vec3 path[] = {
             {1345.5f,ground,-511.65f}, {1347.f+side,ground,hall-1.f},
             {1348.f,ground,hall}, {1349.7f,floor,hall}, {front-1,floor,hall},
-            {front,floor,hall+1}, {front,floor,-494.8f},
-            {pickup(i).x,floor,-494.25f}, feet
+            {front,floor,hall+1}, {front,floor,seat.z-2.25f},
+            {front-.75f,floor,seat.z-1.5f}, {seat.x,floor,seat.z-1.5f}, feet
         };
         constexpr float speed = 1.42f;
         float d = seconds * speed;
@@ -150,19 +153,19 @@ struct Regional {
             }
             d -= len;
         }
-        return change_seat(waiting(i),feet,d/speed,leaving);
+        return change_seat(waiting(id),feet,d/speed,leaving);
     }
     Rider rider(int id) const {
         const int i = id % seats;
         const Rider absent{{0,0,0},0,0,false};
         if (phase != Stand) {
-            if (!outbound(id)) return waiting(i);
+            if (!outbound(id)) return waiting(id);
             return phase>=Roll && p.y<ground+180 ? cabin(i,true,10) : absent;
         }
         const bool leaving = outbound(id);
         const float gap = 2.1f*i;
         const float walk = leaving ? shuttleAt-t-gap : t-55-gap;
-        if (walk >= 0) return terminal(i,leaving,walk);
+        if (walk >= 0) return terminal(id,leaving,walk);
         if (riding(id)) return absent; // seat placement belongs to the bus
         const float s = (leaving ? boardAt-t : t-unloadAt) - gap;
         if (s <= 0) return cabin(i,leaving,-s);
