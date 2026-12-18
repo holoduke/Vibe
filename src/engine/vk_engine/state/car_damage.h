@@ -133,7 +133,7 @@ struct VulkanEngine::CarDamageState {
         bool      flap_have = false;
     };
     std::unordered_map<const void*, std::unique_ptr<Car>> cars;
-    size_t peers_seen = 0;
+    uint32_t join_serial = 0;
     float join_resend = 0;
     const void* self_bending = nullptr;        // the car whose cage the physics simulates (it bends by itself: hit() does not push its cage)
     Car* car(const VulkanEngine::JeepState& J, bool make);          // its damage (made, with its kind's cage, when `make`)

@@ -2,6 +2,48 @@
 
 [Architecture overview](../ARCHITECTURE.md)
 
+## Connection lifetime
+
+The current wire version is 64. Use matching builds. The changes from 2026-12-18
+keep the packet formats and the existing 16-slot player stream.
+
+The reliable hello assigns a local generation to each player. A new connection
+can reuse the same player ID before the previous socket times out. The host
+resends the changed world, weather, claimed traffic cars and parked wrecks even
+when the player count stays the same. Craters, damaged aircraft and roadside
+changes go out on hello. A delayed second damage update covers cars that
+were still being created when the first update arrived.
+
+The host discards the departed driver's interpolation, pending shots, ownership
+and collision history. It takes over the parked car at its last displayed pose
+and retains its damage. Empty cars keep their normal door locks while the
+host publishes their pose. A parked update during entry leaves the local
+chassis in place. Concurrent driving claims use the lower player ID.
+Both local and remote cars use the failed suspension joint to determine which
+way a wheel folds. A late repair rebuilds the wheel from the last travel,
+steer and roll.
+
+Player visibility expires after two seconds without a heartbeat. The reliable
+connection owns the avatar slot until leave or replacement. A returning player
+gets a full state in every observer's stream until acknowledged. Fleet and
+world deltas also start fresh on reconnect. Solo race events and replay defer
+automatic LAN joining until normal free driving resumes.
+
+The road works block has twelve fixed cone positions per team. Only the bits
+set in the cone mask identify standing cones. Unused positions are sent as
+zeroes and skipped on receipt. This keeps a spare cone slot from discarding
+the whole fleet, including both recovery trucks.
+
+Run `bash tools/dev/bld.sh netpulse --tests=netint,transport,hubstrike` to
+exercise the stream, vehicle handoff and wheel reconstruction. The
+[transport tests](../../tests/test_net_session.cpp) use real ENet sessions
+bound to ephemeral loopback ports. No discovery beacons leave the machine.
+They include 60 ms of simulated delay in each direction and 8% loss of
+unreliable packets. The peers check an unchanged fleet, a fragmented
+join block, weather, a full set of dent marks, a detached grille and four
+damaged wheel mounts. With `VIBE_LOG_NET=1`, the bandwidth report separates
+road works, car clock probes and crash decisions from player traffic.
+
 ## Player interest and social cues
 
 The session ceiling is 240 including the host. A 30 Hz host tick packs each live
@@ -28,24 +70,32 @@ This is an in-process test. Use `tools/dev/lan_pair.sh` for actual ENet transpor
 The load test excludes the renderer, transport overhead and live player input.
 The `[interest]` tests inject loss and verify slot reuse and social cues.
 
-## Protocol 62
+On 2026-12-18 a 30-second run with `30 240 mix` completed 300 world ticks.
+The host averaged 4,022,921 bytes/s for the player stream and 70,481 bytes/s
+for world replication. The largest player packet was 856 bytes. The longest
+gap between appearances of a player in a receiver's stream was 0.800 s.
+These figures describe the in-process simulation.
+
+## Protocol 62 migration
 
 The fixed agent range has 512 slots. This moves the starting indices of commuter views. Rebuild clients and the server together.
 
 ## Multiplayer (LAN)
 
-Model and rules are described at the top of `src/engine/net/net.h`. In short: every instance
-broadcasts a beacon (UDP 47777); the lowest id hosts (ENet, UDP 47778+), the rest join; when the
-host leaves, the others elect again. Each client simulates its own player and sends its state 30x
-a second; the host relays snapshots at 60 Hz; other players are drawn 100 ms in the past,
-interpolated. Shots / hits / deaths are reliable events; a hit is decided on the shooter's machine
-against the avatar as drawn there (`mp_bolt_hits`).
+Each available instance broadcasts a beacon on UDP 47777. Among solo players
+the lowest ID hosts on UDP 47778 or the next available game port. When the
+host leaves, the others elect again. Each client simulates its own player.
+The host and clients check player updates at 30 Hz and send changes or
+heartbeats. By default remote movement uses the estimated current session
+time with bounded extrapolation and smoothing. Shots, hits and deaths are
+reliable events. The shooter checks hits against the avatar as drawn on
+their screen (`mp_bolt_hits`).
 
 Other players each have an animator of their own (`MpAvatar::animator`): `mp_pose_avatars` turns
 their state into its input (`net::remote_body_input`, since 2026-12-13 - "One drive" below), picks a level of detail
 by their size on screen, and writes their bone palette (the GPU skins). No pose data is sent: position,
 velocity, the aim and how far its point is, the wish of the keys or the stick, stance, weapon and a shot
-counter are (48 bytes, 30 times a second).
+counter are packed as changes against an acknowledged state.
 
 **One drive: another player's body moves as his own third-person body does** (2026-12-13, agent "lananim", protocol 56;
 `src/engine/body_drive.h`, `net_anim.h`, tests `[lananim]` in `tests/anim/test_body_drive.cpp`;

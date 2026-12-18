@@ -183,6 +183,8 @@ add_executable(vibe_tests
     test_window_place.cpp
     test_server.cpp
     test_netint.cpp
+    test_net_session.cpp
+    ${CMAKE_SOURCE_DIR}/src/engine/net/net.cpp
     test_player_interest.cpp
     test_frame_stats.cpp
     test_stream_budget.cpp
@@ -223,6 +225,7 @@ add_executable(vibe_tests
 )
 
 target_link_libraries(vibe_tests PRIVATE
+    enet ws2_32 winmm iphlpapi
     vibe_core
     vibe_nav
     Jolt
@@ -233,6 +236,7 @@ target_link_libraries(vibe_tests PRIVATE
     Catch2::Catch2WithMain
 )
 
+target_include_directories(vibe_tests PRIVATE ${enet_SOURCE_DIR}/include)
 target_compile_definitions(vibe_tests PRIVATE VIBE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 include(Catch)
 # (run from the project root, as bld.sh and the game do: tests read assets/... by relative path - from ctest's default,

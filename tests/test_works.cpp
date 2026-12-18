@@ -155,6 +155,31 @@ TEST_CASE("a works team: out, cones, the tipper backs up and tips, raked, rolled
     for (const auto& p : u[0].crew) CHECK(!p.shown);
 }
 
+TEST_CASE("Idle road crews and their vehicles arrive even with unused cone slots from an earlier host", "[works][netint]") {
+    npc::VehicleSpace space;
+    npc::Works host, client;
+    depot(host,space,2);
+    std::vector<uint8_t> bytes;
+    host.serialize(bytes);
+    REQUIRE(client.apply(bytes.data(),bytes.size()));
+    REQUIRE(bytes[2]==2);
+    // W header, phase, job, hole, radius, fill, cone mask.
+    constexpr size_t mask=4+1+4+12+4+1, first=mask+2;
+    REQUIRE(bytes.size()>first+12*npc::Works::kCones);
+    CHECK(bytes[mask]==0);
+    for (size_t i=first;i<first+12*npc::Works::kCones;++i) CHECK(bytes[i]==0);
+    std::fill_n(bytes.begin()+first,12,0xff);
+    REQUIRE(client.apply(bytes.data(),bytes.size()));
+    client.update(1.f);
+    std::vector<npc::Works::Unit> units;
+    client.units(units);
+    REQUIRE(units.size()==2);
+    CHECK(units[0].cone[0]==glm::vec3(0));
+    CHECK_FALSE(client.apply(bytes.data(),first+8));
+    bytes[mask]=1;
+    CHECK_FALSE(client.apply(bytes.data(),bytes.size()));
+}
+
 TEST_CASE("the works: a second job is done after the first without going home; what a client is sent holds it all", "[works]") {
     npc::Works w; npc::VehicleSpace space;
     depot(w, space, 1);

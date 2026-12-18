@@ -2878,6 +2878,7 @@ private:
     void      minigame_place();                                    // (place_race_track) the circle's ring and the pit, into the level's meshes
     void      minigame_drive(float dt);                            // after jeep_tick: a race car held through the count, or driven by the crew
     bool      minigame_use();
+    bool      solo_event_active() const;
     void      minigame_tick(float dt);                             // after the physics: the phases, the AI cars, the laps, the crew
     void      minigame_views(std::vector<npc::View>& views);       // (npc_tick) the drivers, the mechanics, their pickup - after the works' views
     void      minigame_hud();
@@ -3210,7 +3211,6 @@ private:
     std::vector<net::NpcCarTaken> npc_taken_;     // the NPC cars that became players' cars, in the order of their numbers
     std::vector<net::NpcCarTaken> npc_taken_wait_; // ... told of before the ones in front of them
     float     npc_taken_resend_ = -1.0f;          // seconds until this machine tells a player who joined of them
-    size_t    npc_players_seen_ = 0;
     float     npc_take_asked_ = 0.0f;             // (a client asked the host for a car: not again for a moment)
     float     npc_nodriver_[npc::kMaxViews] = {};            // seconds a car is shown without the driver nobody of the NPC world sits for (he was shot, and a copy of the host's world has not heard yet)
     void      npc_test_input(InputFrame& in);     // (npc_world.cpp) VIBE_TEST_NPC_SHOOT: aims at somebody and pulls the trigger

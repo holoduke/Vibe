@@ -441,6 +441,12 @@ race::DriverOut dock(const RaceCar& c, const race::DriverIn& in, float ahead) {
 // AFTER THE DRIVER'S CONTROLS (jeep_tick): the car the physics simulates, when the game has a say in it
 #include "car_replay.inl"
 
+// Keep discovery from putting an active solo race's local AI and recovery
+// crew into a shared world. Free driving resumes normal matching immediately.
+bool VulkanEngine::solo_event_active() const {
+    return review.playing || (g.usable && g.M.phase != mg::Phase::Idle);
+}
+
 void VulkanEngine::minigame_drive(float dt) {
     if (physics_ && jeep_ && jeep_->spawned) physics_->vehicle_track_setup({},0);
     if (g.test_use) { g.test_use = false; jeep_use(true); }      // (a test gets in or out where the key would: after the controls, before the physics)
@@ -491,7 +497,7 @@ bool VulkanEngine::race_car_impulse(JeepState& J, glm::vec3 impulse, glm::vec3 a
 bool VulkanEngine::minigame_use() {
     if (!g.usable || !jeep_ || jeep_->driving || jeep_ride_ >= 0 ||
         g.M.phase != mg::Phase::Idle || g.M.must_leave ||
-        (net_ && !net_->players().empty()) || glm::distance(xz(player_.position), g.circle) >= g.def.radius) return false;
+        (net_ && net_->role()!=net::Role::Solo) || glm::distance(xz(player_.position), g.circle) >= g.def.radius) return false;
     g.start_requested = true;
     return true;
 }
@@ -506,7 +512,7 @@ void VulkanEngine::minigame_tick(float dt) {
     const race_track::Track& T = *g.T;
     const glm::vec3 pp = player_.position;
     const float away = glm::distance(xz(pp), g.circle);
-    const bool solo = !(net_ && !net_->players().empty());
+    const bool solo = !net_ || net_->role()==net::Role::Solo;
     if (request && g.paved && solo && !g.g_ok && away<g.def.radius && !jeep_->driving)
         g.start_requested=true;
     // THE FOUR CARS: the bangers that stand on the grid's first four slots
@@ -1374,7 +1380,7 @@ void VulkanEngine::minigame_hud() {
     auto text = [&](ImFont* f, float px, ImVec2 p, ImU32 col, const char* t) { hud::text(dl, f, px, p, col, t); };
     auto centred = [&](ImFont* f, float px, float cx, float y, ImU32 col, const char* t) { return hud::text_c(dl, f, px, cx, y, col, t); };
     const mg::Phase ph = g.M.phase;
-    const bool solo = !(net_ && !net_->players().empty());
+    const bool solo = !net_ || net_->role()==net::Role::Solo;
     char b[160];
     if (review.playing) {
         std::snprintf(b,sizeof(b),"REPLAY    %.2fx  [F4]       %s  [F8]       RETURN  [F5]",double(review.rate()),

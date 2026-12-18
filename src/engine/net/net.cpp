@@ -115,11 +115,13 @@ struct Session::Impl {
         for (const CarOwner& o : car_owner) if (o.key == key && key != 0) return &o;
         return nullptr;
     }
-    bool car_taken_by_other(uint16_t key, uint32_t who, double now) const {
+    bool car_taken_by_other(uint16_t key, uint32_t who, double now, bool driving = false) const {
         const CarOwner* p = car_owner_of(key);
         if (!p) return false;
         const CarOwner& o = *p;
-        return o.driven && o.id && o.id != who && now - o.t < 1.0;
+        // Simultaneous entry uses the same lower-id tie break as jeep_net_receive.
+        // Parked updates and damage can never displace a driver.
+        return o.driven && o.id && o.id != who && now - o.t < 1.0 && (!driving || o.id < who);
     }
     void car_seen(uint16_t key, uint32_t who, bool driven, double now) {
         if (key == 0) return;
@@ -163,7 +165,8 @@ struct Session::Impl {
     PlayerFeed up_tx;
     PlayerRx   up_rx;
     std::map<uint32_t, float> see;
-    std::map<uint32_t, uint32_t> epoch;    // (host: how many connections each client has had - Session::player_epoch)
+    ConnectionRoster connections;
+    uint32_t server_epoch = 0;
     PlayerState local{};
     double    server_now_ms = 0.0;
     Session::Stats* stats = nullptr;
@@ -172,6 +175,10 @@ struct Session::Impl {
     // VIBE_NET_LOSS=<percent> - that share of what it sends unreliably never leaves.
     struct Held { ENetPeer* peer; std::vector<uint8_t> data; bool reliable; double due; };
     std::deque<Held> held;
+    void forget_peer(ENetPeer* peer) {
+        ps.erase(peer);
+        std::erase_if(held, [peer](const Held& h) { return h.peer == peer; });
+    }
     double lag_s = 0.0, now_s = 0.0;
     int    loss_pct = 0;
     uint32_t loss_rng = 0x1234567u;
@@ -186,7 +193,13 @@ struct Session::Impl {
     }
     void send(ENetPeer* p, const void* data, size_t len, bool reliable) {
         if (!p) return;
-        if (stats) { stats->tx_bytes += len; ++stats->tx_packets; if (len) stats->tx_kind[static_cast<const uint8_t*>(data)[0] & 15u] += len; }
+        if (stats) {
+            stats->tx_bytes += len;
+            ++stats->tx_packets;
+            static_assert(std::size(Session::Stats{}.tx_kind) == kMsgCrash + 1);
+            const auto type = len ? static_cast<const uint8_t*>(data)[0] : 0;
+            stats->tx_kind[type <= kMsgCrash ? type : 0] += len;
+        }
         if (!reliable && loss_pct > 0) {
             loss_rng ^= loss_rng << 13; loss_rng ^= loss_rng >> 17; loss_rng ^= loss_rng << 5;
             if (int(loss_rng % 100u) < loss_pct) return;
@@ -265,8 +278,14 @@ uint32_t Session::ping_ms() const {
     return (role_ == Role::Client && d_->server) ? d_->server->roundTripTime : 0u;
 }
 
-bool Session::start(const std::string& player_name) {
+bool Session::start(const std::string& player_name, const Loopback* local) {
     stop();
+    stats_ = {};
+    event_seq_ = 0;
+    d_->retry_after = d_->next_addr = d_->next_beacon = 0;
+    d_->lag_s = 0; d_->loss_pct = 0;
+    d_->loss_rng = 0x1234567u;
+    if (local && (!local->id || (local->host && !local->host->d_->host))) return false;
     name_ = player_name.substr(0, 15);
     if (enet_initialize() != 0) { log::warn("[net] enet_initialize failed"); return false; }
     d_->enet_ok = true;
@@ -274,11 +293,14 @@ bool Session::start(const std::string& player_name) {
     do { id_ = (uint32_t(rd()) << 1) ^ uint32_t(rd()) ^ uint32_t(GetTickCount64()); } while (id_ == 0);
     // (VIBE_NET_ID=<n>: this id - tests: of two instances the lower one hosts)
     if (const char* e = std::getenv("VIBE_NET_ID"); e && std::atoi(e) > 0) id_ = uint32_t(std::atoi(e));
+    if (local) id_ = local->id;
 
     for (uint16_t k = 0; k < 8 && !d_->host; ++k) {
-        ENetAddress a; a.host = ENET_HOST_ANY; a.port = uint16_t(game_port() + k);
+        ENetAddress a;
+        a.host = local ? htonl(INADDR_LOOPBACK) : ENET_HOST_ANY;
+        a.port = local ? 0 : uint16_t(game_port() + k);
         d_->host = enet_host_create(&a, kMaxPlayers, 2, 0, 0);
-        if (d_->host) d_->port = a.port;
+        if (d_->host) d_->port = d_->host->address.port;
         if (d_->host) {
             // (enet allows 32 MB packets and 32 MB queued per peer by default: one peer could make us
             //  allocate that much. The largest message is what a late joiner is told.)
@@ -288,7 +310,11 @@ bool Session::start(const std::string& player_name) {
     }
     if (!d_->host) { log::warn("[net] no free game port"); stop(); return false; }
 
-    d_->disc = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (local && local->host) {
+        const auto& host = *local->host;
+        d_->seen.push_back({host.id(), htonl(INADDR_LOOPBACK), host.d_->port, 1, 1, 0});
+    }
+    if (!local) d_->disc = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (d_->disc != INVALID_SOCKET) {
         BOOL yes = TRUE;
         setsockopt(d_->disc, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof(yes));
@@ -305,6 +331,11 @@ bool Session::start(const std::string& player_name) {
     d_->t0 = -1.0;
     if (const char* e = std::getenv("VIBE_NET_LAG")) d_->lag_s = std::clamp(std::atof(e), 0.0, 2000.0) * 0.001;
     if (const char* e = std::getenv("VIBE_NET_LOSS")) d_->loss_pct = std::clamp(std::atoi(e), 0, 90);
+    if (local) {
+        d_->lag_s = std::clamp(local->lag_ms, 0, 2000) * .001;
+        d_->loss_pct = std::clamp(local->loss_pct, 0, 90);
+        d_->loss_rng ^= id_;
+    }
     if (d_->lag_s > 0.0 || d_->loss_pct > 0) log::infof("[net] a bad link for tests: what this machine sends leaves %.0f ms late, %d %% of the unreliable is lost", d_->lag_s * 1000.0, d_->loss_pct);
     log::infof("[net] started: id %08X, game port %u, discovery %s", id_, unsigned(d_->port),
                d_->disc != INVALID_SOCKET ? "on" : "OFF");
@@ -321,11 +352,8 @@ void Session::stop() {
     }
     if (d_->disc != INVALID_SOCKET) { closesocket(d_->disc); d_->disc = INVALID_SOCKET; }
     if (d_->enet_ok) { enet_deinitialize(); d_->enet_ok = false; }
-    d_->server = nullptr; d_->peers.clear(); d_->seen.clear(); d_->held.clear();
-    d_->ps.clear(); d_->see.clear(); d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx(); d_->other_version = VersionNotice();
-    d_->reset_crashes();
-    players_.clear(); gate_.clear(); cars_.clear(); car_queue_.clear();
-    car_dmg_in_.clear(); planes_in_.clear(); snaps_in_.clear(); acks_in_.clear(); joins_in_.clear(); world_new_ = false;      // (nothing of this session is handed on after it)
+    d_->peers.clear(); d_->other_version = VersionNotice();
+    to_solo("session closed");
     role_ = Role::Off;
 }
 
@@ -337,8 +365,19 @@ RemotePlayer& Session::player(uint32_t id) {
 }
 
 void Session::remove_player(uint32_t id) {
-    players_.erase(std::remove_if(players_.begin(), players_.end(), [&](const RemotePlayer& p) { return p.id == id; }),
-                   players_.end());
+    d_->connections.disconnected(id);
+    gate_.forget(id);
+    std::erase_if(players_, [id](const RemotePlayer& p) { return p.id == id; });
+    std::erase_if(cars_, [id](const RemoteCar& c) { return c.sender == id; });
+    std::erase_if(planes_in_, [id](const InPlane& p) { return p.from == id; });
+    std::erase_if(acks_in_, [id](const InAck& a) { return a.from == id; });
+    std::erase_if(d_->crashes, [id](const CrashDecision& c) { return c.driver[0] == id || c.driver[1] == id; });
+    for (auto& owner : d_->car_owner) if (owner.id == id) owner = {};
+    for (auto& peer : d_->ps) peer.second.tx.forget(id);
+    d_->authority.forget(id);
+    d_->see.erase(id);
+    d_->car_interest.forget(id);
+    d_->fleet_forget(id);
 }
 
 void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now, bool thin) {
@@ -353,7 +392,9 @@ void Session::add_snap(uint32_t id, uint32_t t, const PlayerState& s, double now
     ps_carry_begin(p.carry, thin, t, s);
 }
 
-uint32_t Session::player_epoch(uint32_t id) const { const auto it = d_->epoch.find(id); return it == d_->epoch.end() ? 0u : it->second; }
+uint32_t Session::player_epoch(uint32_t id) const { return d_->connections.epoch(id); }
+uint32_t Session::join_serial() const { return d_->connections.serial(); }
+uint32_t Session::server_epoch() const { return d_->server_epoch; }
 
 void Session::set_player_see(uint32_t id, float see) { if (id && std::isfinite(see)) d_->see[id] = see; }
 
@@ -372,8 +413,9 @@ bool Session::player_feed_stats(uint32_t id, uint64_t out[7]) const {
 
 std::string Session::version_notice() const { return d_->other_version.text(int(kVersion), d_->now_s); }
 
-void Session::add_car(uint32_t sender, double t, const CarState& s, double now) {
-    if (sender == 0 || sender == id_ || s.car >= kMaxCars) return;
+bool Session::add_car(uint32_t sender, double t, const CarState& s, double now) {
+    if (!player_epoch(sender) || sender == id_ || s.car >= kMaxCars) return false;
+    if (!car_is_sane(s)) { ++stats_.dropped_states; return false; }
     RemoteCar* rc = nullptr;
     for (auto& c : cars_) if (s.key ? c.key == s.key : (c.key == 0 && c.car == s.car)) rc = &c;      // (by its key: protocol 37)
     if (!rc) {
@@ -386,10 +428,13 @@ void Session::add_car(uint32_t sender, double t, const CarState& s, double now) 
         } else { cars_.emplace_back(); rc = &cars_.back(); }
         rc->key = s.key;
     }
-    rc->car = s.car;
     // Another machine has taken the car over: its states are stamped by the same clock, but
     // nothing of the old sender's is to be blended into them.
-    if (rc->sender != sender) { rc->buf.forget_sender(); rc->sender = sender; }
+    if (rc->sender != sender) {
+        rc->buf.forget_sender();
+        rc->last_now_ms = rc->shown_ms = 0;
+        rc->sender = sender;
+    }
     // VIBE_LOG_NET_CAR=1: is each state where the last one, its time stamp and the two velocities
     // say it should be? (the evidence when a car moves unevenly on another screen)
     if (static const bool lg = std::getenv("VIBE_LOG_NET_CAR") != nullptr; lg && !rc->buf.snaps.empty()) {
@@ -407,10 +452,13 @@ void Session::add_car(uint32_t sender, double t, const CarState& s, double now) 
     const double car_now = role_ == Role::Client
         ? d_->car_clock.at((now - d_->t0)*1000., d_->offset_ms) : d_->server_now_ms;
     if (rc->buf.add(t, s, std::max(0.0, car_now))) {
+        rc->car = s.car;
         rc->last_rx = now;
         if (role_==Role::Host) d_->authority.record(sender,t,s,car_now);
+        return true;
     }
-    else ++stats_.dropped_states;
+    ++stats_.dropped_states;
+    return false;
 }
 
 static void carry_players(std::vector<RemotePlayer>& players, uint32_t session_now);
@@ -463,9 +511,16 @@ static void carry_players(std::vector<RemotePlayer>& players, uint32_t session_n
 }
 
 void Session::to_solo(const char* why) {
-    if (role_ != Role::Solo) log::infof("[net] back to searching (%s)", why);
+    if (role_ != Role::Solo && role_ != Role::Off) log::infof("[net] back to searching (%s)", why);
     d_->server = nullptr;
     d_->have_offset = false;
+    d_->offset_ms = d_->clock_last_ms = 0;
+    d_->clock.reset(); d_->car_clock = {};
+    d_->next_send = d_->next_snap = 0;
+    d_->held.clear(); d_->connections.clear(); d_->see.clear(); d_->seen.clear();
+    d_->car_interest = {};
+    for (auto& owner : d_->car_owner) owner = {};
+    cars_.clear(); car_queue_.clear();
     d_->reset_crashes();
     players_.clear();
     gate_.clear();
@@ -517,7 +572,19 @@ void Session::queue_car(const CarState& c, double now) {
     if (!d_->host || d_->t0 < 0.0) return;
     if (role_ == Role::Client && !d_->have_offset) return;
     const double local_ms = (now - d_->t0) * 1000.0;
-    if (role_==Role::Host) d_->authority.record(id_,local_ms,c,local_ms);
+    const bool driving = (c.flags & kCarDriven) != 0;
+    if (role_==Role::Host) {
+        if (d_->car_taken_by_other(c.key,id_,now,driving)) return;
+        if (driving) d_->car_seen(c.key,id_,true,now);
+        d_->authority.record(id_,local_ms,c,local_ms);
+    }
+    if (driving) {
+        // A stored parked pose must not take the car back when we step out.
+        std::erase_if(cars_, [&](const RemoteCar& other) {
+            if (other.key != c.key || (!c.key && other.car != c.car)) return false;
+            return !(other.state.flags & kCarDriven) || other.age > 3 || id_ < other.sender;
+        });
+    }
     car_queue_.push_back({ c, std::max(0.0, role_ == Role::Client ? d_->car_clock.at(local_ms, d_->offset_ms) : local_ms) });
 }
 
@@ -672,7 +739,7 @@ std::vector<Event> Session::take_events() {
     return out;
 }
 
-void Session::update(double now, const PlayerState& local) {
+void Session::update(double now, const PlayerState& local, bool allow_join) {
     if (!d_->host) return;
     if (d_->t0 < 0.0) d_->t0 = now;
     d_->local = local;
@@ -688,6 +755,7 @@ void Session::update(double now, const PlayerState& local) {
         case ENET_EVENT_TYPE_CONNECT:
             if (ev.peer == d_->server) {
                 role_ = Role::Client;
+                ++d_->server_epoch;
                 d_->car_clock = {};
                 d_->have_offset = false;
                 d_->up_tx = PlayerFeed(); d_->up_rx = PlayerRx();
@@ -696,7 +764,7 @@ void Session::update(double now, const PlayerState& local) {
                 std::strncpy(h.name, name_.c_str(), sizeof(h.name) - 1);
                 d_->send(ev.peer, &h, sizeof(h), true);
                 log::info("[net] joined a host");
-            } else if ((role_ == Role::Solo || role_ == Role::Host) && int(d_->peers.size()) < kMaxPlayers - 1) {
+            } else if (((allow_join && role_ == Role::Solo) || role_ == Role::Host) && int(d_->peers.size()) < kMaxPlayers - 1) {
                 enet_peer_timeout(ev.peer, 0, 2000, 4000);
                 // Tell the newcomer who is here.
                 MsgHello me{ kMsgHello, id_, {} };
@@ -775,8 +843,14 @@ void Session::update(double now, const PlayerState& local) {
                     std::vector<PlayerRx::Got> got; std::vector<uint32_t> alive;
                     if (d_->up_rx.read(data + sizeof(h), len - sizeof(h), h.t, got, alive)) {
                         if (d_->up_rx.peer_ack_ok()) d_->up_tx.acked(d_->up_rx.peer_ack());
-                        for (uint32_t id : alive) for (auto& p : players_) if (p.id == id) p.last_rx = now;
-                        for (const PlayerRx::Got& g : got) add_snap(g.id, g.t, unpack_state(g.s), now, g.thin);
+                        for (const auto& g : got) if (player_epoch(g.id)) add_snap(g.id, g.t, unpack_state(g.s), now, g.thin);
+                        for (uint32_t id : alive) if (player_epoch(id)) {
+                            RemotePlayer& p = player(id);
+                            p.last_rx = now;
+                            if (p.buf.snaps.empty()) {
+                                if (const auto* e = d_->up_rx.latest(id)) add_snap(id, e->t, unpack_state(e->s), now, false);
+                            }
+                        }
                     } else ++stats_.dropped_states;
                 }
             } else if (type == kMsgCar && len == sizeof(MsgCar)) {
@@ -784,9 +858,9 @@ void Session::update(double now, const PlayerState& local) {
                 if (role_ == Role::Host) {
                     // from a client, about a car it simulates: taken, and passed on to the others at once
                     for (auto& pi : d_->peers)
-                        if (pi.peer == ev.peer && pi.id == m.id && !d_->car_taken_by_other(m.c.key, m.id, now)) {
+                        if (pi.peer == ev.peer && pi.id == m.id && !d_->car_taken_by_other(m.c.key, m.id, now, (m.c.flags & kCarDriven) != 0)) {
+                            if (!add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now)) break;
                             d_->car_seen(m.c.key, m.id, (m.c.flags & kCarDriven) != 0, now);
-                            add_car(m.id, double(m.t) + double(m.t_frac) / 256.0, unpack_car(m.c), now);
                             for (auto& po : d_->peers) if (po.peer != ev.peer && car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false);
                         }
                 } else if (ev.peer == d_->server) {
@@ -815,7 +889,7 @@ void Session::update(double now, const PlayerState& local) {
                     }
                 } else if (ev.peer != d_->server) ok = false;
                 if (!ok) { ++stats_.dropped_events; enet_packet_destroy(ev.packet); break; }
-                if (m.e.kind == Event::Leave) { remove_player(m.e.from); gate_.forget(m.e.from); }
+                if (m.e.kind == Event::Leave) remove_player(m.e.from);
                 // (a duplicate or a stale repeat is neither played nor passed on)
                 if (gate_.push(m.e)) { if (role_ == Role::Host) d_->send_all(&m, sizeof(m), true, ev.peer); }
                 else ++stats_.duplicate_events;
@@ -841,7 +915,7 @@ void Session::update(double now, const PlayerState& local) {
                     ok = ok && who != 0;
                     m.id = who;
                     if (ok) d_->send_all(&m, sizeof(m), false, ev.peer);
-                } else ok = ok && ev.peer == d_->server;
+                } else ok = ok && ev.peer == d_->server && player_epoch(m.id);
                 if (ok && m.id != id_ && planes_in_.size() < 256) planes_in_.push_back({ ps, m.id });
             } else if (type == kMsgSnapshot && len > 1 && len <= 1 + kMaxSnapshotBytes) {
                 // (only the host's word counts; what is in it is server::Replica::receive's to check)
@@ -885,7 +959,7 @@ void Session::update(double now, const PlayerState& local) {
                     if (!src || src->id != 0) ok = false;
                     if (ok && stale) {
                         enet_peer_disconnect_now(stale, 0);
-                        d_->ps.erase(stale);
+                        d_->forget_peer(stale);
                         d_->peers.erase(std::remove_if(d_->peers.begin(), d_->peers.end(), [&](const Impl::PeerInfo& pi) { return pi.peer == stale; }), d_->peers.end());
                         src = nullptr;
                         for (auto& pi : d_->peers) if (pi.peer == ev.peer) src = &pi;
@@ -894,14 +968,13 @@ void Session::update(double now, const PlayerState& local) {
                     }
                 } else if (ev.peer != d_->server) ok = false;
                 if (ok) {
+                    if (player_epoch(m.id)) remove_player(m.id);
+                    d_->connections.connected(m.id);
                     RemotePlayer& rp = player(m.id);
                     rp.name = m.name;
-                    if (rp.last_rx <= 0.0) rp.last_rx = now;        // (so one that never sends a state is let go too)
+                    rp.last_rx = now;
                     if (src) {
                         src->id = m.id; std::memcpy(src->name, m.name, sizeof(src->name));
-                        d_->authority.forget(m.id);
-                        d_->car_interest.forget(m.id); d_->fleet_forget(m.id);      // (a new connection: what the old one had is not known here)
-                        ++d_->epoch[m.id];
                         d_->send_all(&m, sizeof(m), true, ev.peer);
                         log::infof("[net] %s joined", m.name);
                     }
@@ -921,19 +994,17 @@ void Session::update(double now, const PlayerState& local) {
                     if (d_->peers[i].peer != ev.peer) continue;
                     const uint32_t pid = d_->peers[i].id;
                     d_->peers.erase(d_->peers.begin() + ptrdiff_t(i));
-                    d_->ps.erase(ev.peer); d_->see.erase(pid);
-                    d_->authority.forget(pid); d_->car_interest.forget(pid); d_->fleet_forget(pid);
+                    d_->forget_peer(ev.peer);
+                    if (role_ == Role::Host && d_->peers.empty()) to_solo("everybody left");
                     if (pid) {
                         MsgEvent m{ kMsgEvent, {} };
                         m.e.kind = Event::Leave; m.e.from = pid;
                         d_->send_all(&m, sizeof(m), true);
                         gate_.push(m.e);
-                        gate_.forget(pid);
                         remove_player(pid);
                     }
                     break;
                 }
-                if (role_ == Role::Host && d_->peers.empty()) { role_ = Role::Solo; players_.clear(); log::info("[net] everybody left"); }
             }
             break;
         default: break;
@@ -963,7 +1034,7 @@ void Session::update(double now, const PlayerState& local) {
         d_->seen.erase(std::remove_if(d_->seen.begin(), d_->seen.end(), [&](const Impl::Seen& s) { return now - s.t > 3.0; }),
                        d_->seen.end());
         if (now >= d_->next_addr) { d_->refresh_broadcast(); d_->next_addr = now + 5.0; }
-        if (now >= d_->next_beacon) {
+        if ((allow_join || role_ != Role::Solo) && now >= d_->next_beacon) {
             d_->next_beacon = now + 0.5;
             Beacon b{ { 'V', 'I', 'B', 'E' }, kVersion,
                       uint8_t(role_ == Role::Solo ? 0 : (role_ == Role::Host ? 1 : 2)),
@@ -976,7 +1047,7 @@ void Session::update(double now, const PlayerState& local) {
     }
 
     // ---- election: who hosts ----
-    if (role_ == Role::Solo && now >= d_->retry_after) {
+    if (allow_join && role_ == Role::Solo && now >= d_->retry_after) {
         const Impl::Seen* best = nullptr;
         for (const auto& s : d_->seen) {
             if (s.role == 2) continue;                              // a client of someone
@@ -1038,7 +1109,11 @@ void Session::update(double now, const PlayerState& local) {
         for (const QueuedCar& qc : car_queue_) {
             const double ts = qc.t_ms;
             MsgCar m{ kMsgCar, id_, uint32_t(ts), uint8_t((ts - std::floor(ts)) * 256.0), pack_car(qc.s) };
-            if (role_ == Role::Host) d_->car_seen(m.c.key, id_, (m.c.flags & kCarDriven) != 0, now);      // (the host's own cars too - by KEY, as protocol 37 names them; it was the car's number)
+            if (role_ == Role::Host) {
+                const bool driving = (m.c.flags & kCarDriven) != 0;
+                if (d_->car_taken_by_other(m.c.key,id_,now,driving)) continue;
+                d_->car_seen(m.c.key, id_, driving, now);
+            }
             if (role_ == Role::Host) { for (auto& po : d_->peers) if (car_for_peer(d_->car_interest, d_->ps[po.peer].eye, po.id, m.c, now)) d_->send(po.peer, &m, sizeof(m), false); }
             else d_->send(d_->server, &m, sizeof(m), false);
         }
@@ -1089,9 +1164,7 @@ void Session::update(double now, const PlayerState& local) {
     enet_host_flush(d_->host);
 
     // ---- remote players at the render time ----
-    players_.erase(std::remove_if(players_.begin(), players_.end(),
-                                  [&](const RemotePlayer& p) { return p.last_rx > 0.0 && now - p.last_rx > 6.0; }),
-                   players_.end());
+    // Reliable hello/leave owns membership. Sparse updates only affect freshness.
     const double server_now = role_ == Role::Client ? local_ms + d_->offset_ms : local_ms;
     d_->server_now_ms = server_now;
     static const bool players_delayed = std::getenv("VIBE_NET_PLAYER_DELAYED") != nullptr;      // (as interpolate)

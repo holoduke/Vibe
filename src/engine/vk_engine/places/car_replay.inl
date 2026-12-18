@@ -47,7 +47,7 @@ glm::mat4 review_pose(const glm::mat4& a,const glm::mat4& b,float t) {
 
 void VulkanEngine::car_replay_record(float dt) {
     auto& r=review;
-    if (!jeep_ || !jeep_->driving || (net_ && !net_->players().empty())) {
+    if (!jeep_ || !jeep_->driving || (net_ && net_->role()!=net::Role::Solo)) {
         if (r.subject) r={};
         return;
     }
@@ -87,7 +87,7 @@ void VulkanEngine::car_replay_record(float dt) {
 bool VulkanEngine::car_replay_tick(float dt) {
     auto& r=review;
     const bool enabled=window_ && state_==State::Playing && !animlab_active() && rebind_action_<0 &&
-        !(imgui_initialized_ && ImGui::GetIO().WantTextInput) && !(net_ && !net_->players().empty());
+        !(imgui_initialized_ && ImGui::GetIO().WantTextInput) && (!net_ || net_->role()==net::Role::Solo);
     auto* w=enabled ? window_->handle():nullptr;
     const bool demo=north_test() && std::string_view(test_mode())=="northbank-review";
     const bool toggle=pressed(w,GLFW_KEY_F5) || (demo && frame_number_==2200);

@@ -4373,6 +4373,7 @@ void VulkanEngine::jeep_net_send(float dt) {
             const net::CarState r = net::unpack_car(net::pack_car(c));
             const auto* damage = cdmg_ ? cdmg_->car(J,false) : nullptr;
             auto echo_state = state;
+            echo_state.steer = r.steer;
             float worst_p = 0.0f, worst_ax = 0.0f, rate[4];
             for (int w = 0; w < 4; ++w) {
                 echo_state.suspension[w] = r.susp[w];
@@ -4380,7 +4381,7 @@ void VulkanEngine::jeep_net_send(float dt) {
                 m = jeep_wheel_from(J, B, w, r.steer, r.susp[w], 0.0f);
                 if (damage) place_remote_hub(echo_state,w,J.wheel_pos[w],J.wheel_radius,
                                              damage->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                                             (damage->st.flat & (1u<<w))!=0);
+                                             (damage->st.flat & (1u<<w))!=0,0,damage->st.history[w]);
                 worst_p = std::max(worst_p, glm::distance(glm::vec3(m[3]), glm::vec3(state.wheel[w][3])));
                 worst_ax = std::max(worst_ax, glm::distance(glm::vec3(m[0]), glm::vec3(state.wheel[w][0])));
                 // the drawn wheel's roll: its y axis in the frame of the steered, unrolled wheel
@@ -4425,6 +4426,13 @@ void VulkanEngine::jeep_net_receive(float dt) {
         JeepState& J = *jeep_all_[size_t(ci)];
         const net::CarState& s = rc.state;
         const bool driven = (s.flags & net::kCarDriven) != 0 && rc.age < 3.0;
+        if (&J == jeep_ && car_entry_busy()) {
+            // During the walk to the seat the car is spawned here, but the
+            // driver flag is only set at the end of the animation. A parked
+            // heartbeat must not remove the chassis underneath the entrant.
+            if (!driven) continue;
+            car_entry_cancel();
+        }
         if (J.net_mine) {
             // Two machines with the same car. Old news (it was theirs before it became ours) is
             // passed over. Otherwise whoever sits in it has it; both sitting in it (they got in
@@ -4488,12 +4496,12 @@ void VulkanEngine::jeep_net_receive(float dt) {
             // (the wheels' turn is carried on here from their speed: a wheel goes round several
             //  times between two states, so its angle cannot be sent and blended)
             J.net_roll[w] = std::remainder(J.net_roll[w] - s.spin[w] * dt, 6.2831853f);       // (the mesh's frame turns the other way to Jolt's wheel angle)
-            J.st.wheel[w] = jeep_wheel_from(J, B, w, s.steer, s.susp[w], J.net_roll[w]);
             J.st.suspension[w] = s.susp[w];
             J.st.rolling_scale[w] = 0;
             if (damage) place_remote_hub(J.st,w,J.wheel_pos[w],J.wheel_radius,
                                          damage->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                                         (damage->st.flat & (1u<<w))!=0);
+                                         (damage->st.flat & (1u<<w))!=0,J.net_roll[w],damage->st.history[w]);
+            else J.st.wheel[w] = jeep_wheel_from(J, B, w, s.steer, s.susp[w], J.net_roll[w]);
         }
         J.lights_on = (s.flags & net::kCarLights) != 0;
         J.siren = (s.extra & 1) != 0; J.tip = float((s.extra >> 1) & 15) / 15.0f; J.load = float(s.extra >> 5) / 7.0f;      // (its own work: car_work_tick)
@@ -5181,13 +5189,13 @@ car_access::Target VulkanEngine::fleet_access(int slot) const {
     const JeepState* c = jeep_all_[size_t(slot)];
     if (!c || !c->posed) return {};
     Mode mode = c->access;
-    if (c->net_owner) {
-        // A driver has a passenger seat. A race proxy has no player, and
-        // a departed peer must not keep an empty car locked indefinitely.
-        if (c->net_driven) mode = Mode::Locked;
+    if (c->net_owner && c->net_driven) {
+        // The sender of an empty car only keeps its pose in sync. It uses
+        // the same door rules as a local parked car. AI drivers have no seat.
+        mode = Mode::Locked;
         if (net_) for (const auto& peer : net_->players()) {
             if (peer.id != c->net_owner || !peer.fresh) continue;
-            mode = c->net_driven ? Mode::Passenger : Mode::Locked;
+            mode = Mode::Passenger;
             break;
         }
     }
@@ -5536,10 +5544,7 @@ void VulkanEngine::npc_taken_tick(float dt) {
     }
     if (!net_) return;
     // (only the host tells: its list is THE list - a client's own, made while apart, would number other cars: A CAR'S KEY)
-    if (net_->role() != net::Role::Host) { npc_players_seen_ = net_->players().size(); npc_taken_resend_ = -1.0f; return; }
-    const size_t now = net_->players().size();
-    if (now > npc_players_seen_ && !npc_taken_.empty()) npc_taken_resend_ = 1.0f;
-    npc_players_seen_ = now;
+    if (net_->role() != net::Role::Host) { npc_taken_resend_ = -1.0f; return; }
     if (npc_taken_resend_ < 0.0f) return;
     npc_taken_resend_ -= dt;
     if (npc_taken_resend_ >= 0.0f) return;

@@ -13,6 +13,13 @@ struct WheelHistory {
     uint8_t failures=0;
     enum : uint8_t { hose=1, shaft=2, burst=4 };
 
+    // Both the local suspension and the replicated wheel turn around the
+    // steered hub before roll. The two broken joints fold in opposite directions.
+    float fold_angle(float mount_x) const {
+        const float u=std::clamp((std::max(lower,upper)-.76f)/.24f,0.f,1.f);
+        return (mount_x<0 ? -1.f:1.f)*u*u*(3-2*u)*(lower>=upper ? -.98f:.84f);
+    }
+
     bool changed() const {
         return wear>0 || tread>24.01f || pressure!=1 || fluid<1 || lower || upper || rod || strut ||
             failures || std::abs(track_shift)>.001f;

@@ -222,7 +222,7 @@ struct Team {
     Veh   car[Works::kVehicles];
     Walker crew[Works::kCrew];
     uint16_t cones = 0;
-    glm::vec3 cone[Works::kCones];
+    glm::vec3 cone[Works::kCones]{};
     int   n_cones = 0;
     // the job's frame: the lane's middle abreast of the hole, the way the lane runs, its right
     glm::vec2 L{0.0f}, a{0.0f, -1.0f}, r{1.0f, 0.0f};
@@ -1297,7 +1297,10 @@ struct Works::Impl {
     Unit unit_of(const Team& T) const {
         Unit u;
         u.phase = T.phase; u.job = T.job; u.hole = T.hole; u.radius = T.radius; u.fill = T.fill; u.cones = T.cones;
-        for (int c = 0; c < kCones; ++c) u.cone[c] = T.cone[c];
+        // Only standing cones have a position. Even an active job can use
+        // fewer than kCones. Give the unused wire slots stable zeroes.
+        for (int c = 0; c < kCones; ++c)
+            u.cone[c] = (u.cones & (1u << c)) ? T.cone[c] : glm::vec3(0);
         for (int v = 0; v < kVehicles; ++v) {
             const Veh& V = T.car[v];
             Car& c = u.car[v];
@@ -1370,7 +1373,18 @@ bool Works::apply(const uint8_t* data, size_t size) {
         if (!get(p, e, ph) || !get(p, e, u.job) || !get3(p, e, u.hole) || !get(p, e, u.radius) || !get(p, e, fl) || !get(p, e, u.cones)) return false;
         if (ph >= uint8_t(Phase::kCount) || !std::isfinite(u.radius)) return false;
         u.phase = Phase(ph); u.fill = float(fl) / 255.0f;
-        for (int c = 0; c < kCones; ++c) if (!get3(p, e, u.cone[c])) return false;
+        for (int c = 0; c < kCones; ++c) {
+            if (u.cones & (1u << c)) {
+                if (!get3(p, e, u.cone[c])) return false;
+            } else {
+                // Earlier hosts left unused coordinates unspecified. Consume
+                // their fixed-width slot without interpreting it as a position.
+                constexpr size_t width = 3 * sizeof(float);
+                if (size_t(e - p) < width) return false;
+                p += width;
+                u.cone[c] = glm::vec3(0);
+            }
+        }
         for (Car& c : u.car) {
             uint16_t yw = 0; int8_t sp = 0, bd = 0; uint8_t f = 0, ld = 0, tp = 0;
             if (!get3(p, e, c.pos) || !get(p, e, yw) || !get(p, e, sp) || !get(p, e, f) || !get(p, e, ld) || !get(p, e, tp) || !get(p, e, bd)) return false;

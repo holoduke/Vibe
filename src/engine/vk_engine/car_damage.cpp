@@ -1387,8 +1387,9 @@ void VulkanEngine::car_damage_tick(float dt) {
     // A joining player should see parked wrecks immediately. Keep the
     // periodic resend for cars that have not yet been registered locally.
     const size_t peers = net_ ? net_->players().size() : 0;
-    const bool joined = peers > X.peers_seen;
-    X.peers_seen = peers;
+    const uint32_t serial = net_ ? net_->join_serial() : 0;
+    const bool joined = peers && serial != X.join_serial;
+    X.join_serial = serial;
     // The first damage update can precede the car's ownership or the
     // list of claimed traffic vehicles. Refresh once after both arrive.
     if (joined) X.join_resend=1.25f;
@@ -1478,7 +1479,7 @@ void VulkanEngine::car_damage_receive(const uint8_t* d, size_t n, uint16_t key) 
         for (int w = 0; w < 4; ++w)
             place_remote_hub(J.st,w,J.wheel_pos[w],J.wheel_radius,
                              C->st.wheel_shift(w,J.wheel_pos[w],J.wheel_radius),
-                             (C->st.flat & (1u<<w))!=0);
+                             (C->st.flat & (1u<<w))!=0,J.net_roll[w],C->st.history[w]);
     if (new_mesh) ++C->changes;
     C->net_sent=0xFFFFFFFFu;
     C->placed_dirty = true;

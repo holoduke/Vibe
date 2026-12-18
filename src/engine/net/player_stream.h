@@ -359,6 +359,13 @@ class PlayerFeed {
         if (int8_t(uint8_t(seq_ - seq)) < 0) return;                       // (of a packet not sent yet)
         acked_ = seq; acked_ok_ = true;
     }
+    // Even an ACK still in flight can refer to the old occupant. Name the
+    // returning player in full until a packet carrying the new state is ACKed.
+    void forget(uint32_t id) {
+        for (auto& s : slot_) if (s.id == id) s = {};
+        for (auto& frame : ring_) if (frame.have)
+            for (auto& entry : frame.e) if (entry.id == id) entry = {};
+    }
     const Stats& stats() const { return stats_; }
     int band_of(uint32_t id) const { for (const Slot& s : slot_) if (s.id == id) return s.band; return -1; }
 
@@ -430,6 +437,15 @@ class PlayerRx {
         out.swap(got);
         for (int k = 0; k < kPsSlots; ++k) if ((next.alive & (1u << k)) && next.e[k].id) alive.push_back(next.e[k].id);
         return true;
+    }
+    // A snapshot can arrive before its reliable hello on the other channel.
+    // The following heartbeat may be the only update for a stationary player.
+    const PsEntry* latest(uint32_t id) const {
+        if (!any_) return nullptr;
+        const auto& frame = ring_[last_ % kPsRing];
+        for (int i = 0; i < kPsSlots; ++i)
+            if ((frame.alive & (1u << i)) && frame.e[i].id == id) return &frame.e[i];
+        return nullptr;
     }
     bool    ack_ok() const { return any_; }               // ... and what to tell the sender: the newest packet taken in
     uint8_t ack() const { return last_; }

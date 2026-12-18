@@ -11,10 +11,8 @@
 //    "client-side prediction" with nothing to correct) and sends its state
 //    30 times a second, stamped with the shared session clock. The host
 //    relays everyone's latest state as snapshots.
-//  - Remote players are drawn ~100 ms in the past, interpolated between two
-//    received states ("entity interpolation"), so motion is smooth even
-//    when packets arrive unevenly or one is lost; short gaps are bridged by
-//    extrapolating along the last velocity.
+//  - Remote players are presented at the estimated session time, with
+//    bounded extrapolation and smoothing as new observations arrive.
 //  - Shots and hits are reliable events. A hit is decided on the shooter's
 //    machine against what the shooter sees ("favour the shooter", the result
 //    lag compensation gives).
@@ -126,19 +124,21 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
-    bool start(const std::string& player_name);
+    // Transport tests use independent ephemeral loopback ports and no LAN beacons.
+    struct Loopback { uint32_t id; const Session* host; int lag_ms = 0, loss_pct = 0; };
+    bool start(const std::string& player_name, const Loopback* local = nullptr);
     void stop();
 
     // Once per frame. `now` = monotonic seconds. Sends the local state at
     // kSendInterval, receives, runs discovery / election, and interpolates
     // every remote player to the current render time.
-    void update(double now, const PlayerState& local);
+    void update(double now, const PlayerState& local, bool allow_join = true);
 
     void send_event(Event e);                 // reliable, to everybody else; stamped with the session clock and a sequence number
     std::vector<Event> take_events();         // events whose moment the picture has reached (a shot: its shooter as shown - the present)
     // Traffic since start(): payload bytes and packets, for bandwidth figures.
     struct Stats { uint64_t tx_bytes = 0, rx_bytes = 0, tx_packets = 0, rx_packets = 0; uint32_t duplicate_events = 0, dropped_states = 0, dropped_events = 0;
-                   uint64_t tx_kind[16]{};      // (bytes sent by kind of message - net.cpp kMsg...: what the traffic is made of, VIBE_LOG_NET)
+                   uint64_t tx_kind[19]{};      // bytes by message type including works, clock and crash
     };
     const Stats& stats() const { return stats_; }
     uint32_t render_time_ms() const { return render_t_; }   // the session time remote players are shown at
@@ -198,9 +198,10 @@ public:
     // THE PLAYERS' STATES PER RECEIVER (player_stream.h, protocol 60). The host: how far client `id` sees, of the plain
     // radii (server::Viewer::see - high in the air further, in haze less): beyond that he is told of a player only for the map.
     void set_player_see(uint32_t id, float see);
-    // How many connections client `id` has had (the host): it changes when he joins anew - what is kept per client
-    // (the world's packets: server_world.cpp) begins anew then (car_interest.h JoinEpochs).
+    // Local connection generations. A remote player has epoch zero until hello and after leave.
     uint32_t player_epoch(uint32_t id) const;
+    uint32_t join_serial() const;
+    uint32_t server_epoch() const;
     // ... and what went to that client so far (VIBE_LOG_NET): packets, bytes, states, and those by band (near, mid, far, beyond).
     bool player_feed_stats(uint32_t id, uint64_t out[7]) const;
     // A GAME OF ANOTHER VERSION ON THE NETWORK (version_notice.h): the words for the screen while it is there, or "".
@@ -222,7 +223,7 @@ private:
     std::vector<RemoteCar> cars_;
     struct QueuedCar { CarState s; double t_ms; };
     std::vector<QueuedCar> car_queue_;
-    void add_car(uint32_t sender, double t, const CarState& s, double now);
+    bool add_car(uint32_t sender, double t, const CarState& s, double now);
     EventGate gate_;
     Stats stats_{};
     uint32_t render_t_ = 0;

@@ -1108,6 +1108,106 @@ TEST_CASE("a car the world puts on faster than its speed says is followed in a h
 // ---------------------------------------------------------------------------------------------------------------
 // the review of 2026-12-13
 // ---------------------------------------------------------------------------------------------------------------
+TEST_CASE("Live connections change generation on replacement, rejoin and host change", "[netint]") {
+    net::ConnectionRoster roster;
+    CHECK(roster.epoch(2)==0);
+    roster.connected(2);
+    roster.connected(3);
+    const auto first=roster.epoch(2), other=roster.epoch(3);
+    REQUIRE(first!=0);
+    roster.connected(2);
+    CHECK(roster.epoch(2)!=first);
+    CHECK(roster.epoch(3)==other);
+    auto generation=roster.serial();
+    roster.disconnected(2);
+    CHECK(roster.epoch(2)==0);
+    CHECK(roster.serial()==generation);
+    roster.connected(4);
+    CHECK(roster.serial()!=generation);
+    roster.clear();
+    CHECK(roster.epoch(4)==0);
+    roster.connected(3);
+    CHECK(roster.epoch(3)!=other);
+}
+
+TEST_CASE("A stationary player rejoining survives a late ACK and a lost first snapshot", "[netint]") {
+    net::PlayerFeed tx;
+    net::PlayerRx rx;
+    net::PlayerFeed::Subject subjects[]={{2,1000,ps_walker(10,4,2,0,0)}, {3,1000,ps_walker(4,4,2,0,0)}};
+    std::vector<uint8_t> bytes;
+    std::vector<net::PlayerRx::Got> got;
+    std::vector<uint32_t> alive;
+    auto send=[&](uint32_t t) {
+        for (auto& s:subjects) s.t=t;
+        REQUIRE(tx.build(t,t,{},subjects,2,false,0,bytes));
+    };
+    auto receive=[&](uint32_t t) {
+        REQUIRE(rx.read(bytes.data(),bytes.size(),t,got,alive));
+        REQUIRE(alive.size()==2);
+    };
+    send(1000); receive(1000);
+    REQUIRE(got.size()==2);
+    tx.acked(rx.ack());
+    send(1500); receive(1500);
+    CHECK(got.empty());
+    REQUIRE(rx.latest(2));
+    CHECK(rx.latest(2)->s.p[0]==10);
+    CHECK_FALSE(rx.latest(4));
+    tx.forget(2);
+    tx.acked(rx.ack());
+    send(1534); // lost
+    send(1568); receive(1568);
+    REQUIRE(got.size()==1);
+    CHECK(got.front().id==2);
+    CHECK(got.front().t==1568);
+    tx.acked(rx.ack());
+    send(2068); receive(2068);
+    CHECK(got.empty());
+    REQUIRE(rx.latest(2));
+    CHECK(rx.latest(2)->t==1568);
+    REQUIRE(rx.latest(3));
+    CHECK(rx.latest(3)->t==1000);
+}
+
+TEST_CASE("Driver handover clears impact prediction and queued shots while retaining geometry and gameplay events", "[netint]") {
+    net::CarBuffer b;
+    b.centre_y=.4f; b.centre_z=-.1f;
+    net::CarState car;
+    car.flags=net::kCarDriven;
+    REQUIRE(b.add(1000,car,1200));
+    REQUIRE(b.add(2000,car,2200));
+    b.last_impact_ms=2000;
+    b.drift[0]=1; b.smooth.corr[2]=2; b.stall_ms=160;
+    b.forget_sender();
+    CHECK(b.snaps.empty());
+    CHECK(b.carry_ms==float(net::kMaxExtrapolateMs));
+    CHECK(b.last_impact_ms<0);
+    CHECK(b.lag_ms==0);
+    CHECK(b.drift[0]==0);
+    CHECK(b.smooth.corr[2]==0);
+    CHECK(b.stall_ms==0);
+    CHECK(b.centre_y==.4f);
+    CHECK(b.centre_z==-.1f);
+    REQUIRE(b.add(40,car,42));
+    net::EventGate gate;
+    net::Event e{};
+    e.kind=net::Event::Fire; e.from=2; e.t=120; e.seq=10;
+    REQUIRE(gate.push(e));
+    e.from=3;
+    REQUIRE(gate.push(e));
+    e.from=2; e.kind=net::Event::Leave;
+    REQUIRE(gate.push(e));
+    gate.forget(2);
+    e.kind=net::Event::Fire; e.seq=1;
+    REQUIRE(gate.push(e));
+    std::vector<net::Event> out;
+    gate.release([](uint32_t){return 150u;},out);
+    REQUIRE(out.size()==3);
+    CHECK(out[0].from==3);
+    CHECK(out[1].kind==net::Event::Leave);
+    CHECK(out[2].seq==1);
+}
+
 TEST_CASE("a client that joins anew is told everything again, also what stands still", "[netint]") {
     // who keeps something per client asks whether he came on a new connection
     net::JoinEpochs je;

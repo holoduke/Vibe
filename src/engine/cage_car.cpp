@@ -1956,10 +1956,7 @@ void Car::finish_step(float dt, const StepStart& start) {
         W.roll = std::remainder(W.roll - wspin_[wi] * dt, kTwoPi);
         glm::mat4 m = glm::translate(glm::mat4(1.0f), org_ + a - up2 * W.len) * glm::mat4(R_);
         m=m*glm::rotate(glm::mat4(1),wheel_angle(wi),glm::vec3(0,1,0));
-        const auto& joint=corner_[wi];
-        const float side=P_.d.wheel_pos[wi].x<0 ? -1.f:1.f;
-        const float collapse=glm::smoothstep(.76f,1.f,std::max(joint.lower,joint.upper));
-        const float fold=side*collapse*(joint.lower>=joint.upper ? -.98f:.84f);
+        const float fold=corner_[wi].fold_angle(P_.d.wheel_pos[wi].x);
         m=m*glm::rotate(glm::mat4(1),-hub_[wi].camber+fold,glm::vec3(0,0,1));
         if (corner_[wi].rim>0)
             m=m*glm::rotate(glm::mat4(1),.065f*corner_[wi].rim*std::sin(W.roll),glm::vec3(0,0,1));

@@ -1608,6 +1608,28 @@ TEST_CASE("Remote wheels stay on their contact patch when damage arrives after m
     }
 }
 
+TEST_CASE("A replicated broken joint folds once and a repair restores steer and roll", "[netint][hubstrike]") {
+    for (int w=0;w<4;++w) {
+        PhysVehicleState state{};
+        state.body=glm::rotate(glm::mat4(1),.6f,glm::vec3(0,1,0));
+        state.steer=.3f;
+        const glm::vec3 rest(w%2 ? 1.f:-1.f,.32f,w<2 ? -1.7f:1.7f);
+        WheelHistory damage;
+        auto pose=[&]() { place_remote_hub(state,w,rest,.32f,{},false,.78f,damage); return state.wheel[w]; };
+        const auto whole=pose();
+        damage.lower=1;
+        const auto folded=pose();
+        CHECK(pose()==folded);
+        CHECK(whole[3]==folded[3]);
+        const auto up=glm::vec3(state.body[1]);
+        CHECK(glm::dot(glm::vec3(folded[0]),up)*rest.x<-.8f);
+        damage.lower=0; damage.upper=1;
+        CHECK(glm::dot(glm::vec3(pose()[0]),up)*rest.x>.7f);
+        damage.upper=0;
+        CHECK(pose()==whole);
+    }
+}
+
 TEST_CASE("A wheel-first strike can move one hub and flex the opposing door", "[softpair][hubstrike]") {
     float leftCOM=0;
     for (int side:{0,1}) for (bool reverse:{false,true}) {

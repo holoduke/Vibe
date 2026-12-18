@@ -40,11 +40,16 @@ struct Glue {
     std::vector<server::Ent> ents;
     float  send_acc = 0.0f;
     bool   was_client = false;
+    uint32_t server_epoch = 0;
     uint64_t tx_bytes = 0, tx_packets = 0, rx_bytes = 0, rx_packets = 0, damaged = 0, fleet_bytes = 0;
     uint64_t a_tx = 0, a_txp = 0, a_rx = 0, a_rxp = 0, a_fleet = 0;      // (as the audit last saw them)
     std::vector<Hole> holes;
-    std::map<uint64_t, double> fleet_last;
-    std::map<uint64_t, uint64_t> fleet_same;
+    struct FleetSent { double last = -1e9; uint64_t same = 0; };
+    std::map<uint64_t, FleetSent> fleets;
+    void forget_client(uint32_t id) {
+        reps.erase(id);
+        std::erase_if(fleets, [id](const auto& pair) { return uint32_t(pair.first) == id; });
+    }
 };
 Glue& G() { static Glue g; return g; }
 Hole* hole_at(Glue& g, glm::vec3 pos) {
@@ -60,6 +65,16 @@ server::Server& srv() { return G().server; }
 void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, server::Viewer>>& clients, npc::World* npc, float dt) {
     Glue& g = G();
     g.was_client = false;
+    // Drop old bases before handling ACKs, even between two world ticks.
+    // A briefly invisible viewer still owns the same active connection.
+    g.epochs.prune([&](uint32_t id) { return net.player_epoch(id); },
+                   [&](uint32_t id) { g.forget_client(id); });
+    for (const auto& c : clients) {
+        if (g.epochs.renewed(c.first, net.player_epoch(c.first))) {
+            g.forget_client(c.first);
+            log::infof("[server] client %08X joined anew: what he is told begins anew", c.first);
+        }
+    }
     g.clients = clients;
     g.server.attach(npc);
     uint32_t from = 0;
@@ -67,11 +82,6 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     while (net.take_snapshot_ack(from, m)) {
         auto it = g.reps.find(from);
         if (it != g.reps.end() && !it->second.ack(m.data(), m.size())) ++g.damaged;
-    }
-    for (auto it = g.reps.begin(); it != g.reps.end();) {
-        bool here = false;
-        for (const auto& c : clients) here = here || c.first == it->first;
-        it = here ? std::next(it) : g.reps.erase(it);
     }
     g.send_acc += dt;
     if (g.send_acc < 0.1f) return;
@@ -94,13 +104,6 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
     }
     static const uint32_t kbit = [] { const char* e = std::getenv("VIBE_NET_KBIT"); return e ? uint32_t(std::max(8, std::atoi(e))) : 0u; }();      // VIBE_NET_KBIT=<n>: each client's rate for the world's packets in kbit/s (64 unless set; server/replication.h set_budget)
     for (const auto& c : clients) {
-        // (2026-12-13, the review: a client that came again on a new connection knows nothing of what the old one was told -
-        //  everything that stands still was never told to him again. His record begins anew.)
-        if (g.epochs.renewed(c.first, net.player_epoch(c.first))) {
-            g.reps.erase(c.first);
-            for (auto it = g.fleet_last.begin(); it != g.fleet_last.end();) it = uint32_t(it->first) == c.first ? g.fleet_last.erase(it) : std::next(it);
-            log::infof("[server] client %08X joined anew: what he is told begins anew", c.first);
-        }
         const bool fresh = g.reps.find(c.first) == g.reps.end();
         server::ClientRep& rep = g.reps[c.first];
         if (fresh && kbit) rep.set_budget(kbit * 1000u);
@@ -116,7 +119,12 @@ void srv_host_send(net::Session& net, const std::vector<std::pair<uint32_t, serv
 
 void srv_client_take(net::Session& net, float dt, std::vector<npc::View>& views) {
     Glue& g = G();
-    if (!g.was_client) { g.was_client = true; g.replica.clear(); g.reps.clear(); g.world.sharks.s.clear(); }
+    if (!g.was_client || g.server_epoch != net.server_epoch()) {
+        g.was_client = true;
+        g.server_epoch = net.server_epoch();
+        g.replica.clear(); g.reps.clear(); g.world.sharks.s.clear();
+        g.clients.clear(); g.fleets.clear(); g.epochs = {};
+    }
     std::vector<uint8_t> m, ack;
     while (net.take_snapshot(m)) {
         ack.clear();
@@ -147,11 +155,10 @@ void srv_send_fleet(net::Session& net, int fleet, const std::vector<uint8_t>& by
         float d = where.empty() ? 0.0f : 1e9f;
         for (const glm::vec3& p : where) d = std::min(d, glm::distance(glm::vec2(p.x, p.z), glm::vec2(c.second.eye.x, c.second.eye.z)));
         const double every = d < near_r ? 0.0 : d < near_r * 3.5f ? 1000.0 : 4000.0;
-        double& last = g.fleet_last[(uint64_t(fleet) << 32) | c.first];
+        auto& [last, same] = g.fleets[(uint64_t(fleet) << 32) | c.first];
         if (now - last < every && now >= last) continue;
         // (nothing changed - they all stand: told three times, for a lost one, then only every two seconds.
         //  Ten parked ambulances beside a client were 3.3 kB/s of the same bytes.)
-        uint64_t& same = g.fleet_same[(uint64_t(fleet) << 32) | c.first];      // (hash << 2 | times sent, up to 3)
         const uint64_t tag = hash << 2;
         if ((same & ~uint64_t(3)) == tag) {
             if ((same & 3u) >= 3u && now - last < 2000.0 && now >= last) continue;

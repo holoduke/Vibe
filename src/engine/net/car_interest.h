@@ -30,6 +30,26 @@ inline void car_look_bytes(const float p[3], const int16_t q[4], uint8_t flags, 
     std::memcpy(out, p, 12); std::memcpy(out + 12, q, 8);
     out[20] = flags; out[21] = extra;
 }
+// Only live connections need a slot. Keep the sequence across departures and
+// host changes, including a leave and a new hello during the same update.
+class ConnectionRoster {
+   public:
+    void connected(uint32_t id) {
+        if (++serial_ == 0) ++serial_;
+        live_[id] = serial_;
+    }
+    void disconnected(uint32_t id) { live_.erase(id); }
+    void clear() { live_.clear(); }
+    uint32_t serial() const { return serial_; }
+    uint32_t epoch(uint32_t id) const {
+        const auto it = live_.find(id);
+        return it == live_.end() ? 0u : it->second;
+    }
+   private:
+    std::unordered_map<uint32_t, uint32_t> live_;
+    uint32_t serial_ = 0;
+};
+
 // WHO JOINED ANEW (2026-12-13, the review). What the host remembers of a client - what he has been told - is of his
 // CONNECTION: a client that comes again on a new one (the same id) knows nothing, and everything that stands still
 // was never told to him again. The session counts a client's connections (Session::player_epoch); whoever keeps
@@ -44,6 +64,14 @@ class JoinEpochs {
         return true;
     }
     void forget(uint32_t id) { m_.erase(id); }
+    template<class Epoch, class Drop>
+    void prune(Epoch current, Drop drop) {
+        std::erase_if(m_, [&](const auto& pair) {
+            if (current(pair.first)) return false;
+            drop(pair.first);
+            return true;
+        });
+    }
    private:
     std::unordered_map<uint32_t, uint32_t> m_;
 };

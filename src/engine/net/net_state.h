@@ -553,6 +553,7 @@ public:
         queue_.resize(keep);
     }
     void forget(uint32_t from) {
+        std::erase_if(queue_, [from](const Event& e) { return e.from == from && e.kind == Event::Fire; });
         last_.erase(std::remove_if(last_.begin(), last_.end(), [&](const Last& l) { return l.from == from; }), last_.end());
     }
     void clear() { queue_.clear(); last_.clear(); }
@@ -995,7 +996,11 @@ struct CarBuffer {
     static constexpr float kCarSmoothS = 0.10f;   // a correction fades with this time constant
     static constexpr float kCarSnapM = 3.0f;      // ... unless it is larger: then it is taken at once
     double stall_ms=0;
-    void forget_sender() { snaps.clear(); clock.forget(); smooth.forget(); stall_ms=0; }
+    void forget_sender() {
+        const float y = centre_y, z = centre_z;
+        *this = CarBuffer{};
+        centre_y = y; centre_z = z;
+    }
     // `now`: the session's time (ms) of this frame; `passed_ms`: since the last call. The time it is shown
     // at is now + clock.lead_now (rt_out).
     Sample present(double now, double passed_ms, double* rt_out = nullptr) {

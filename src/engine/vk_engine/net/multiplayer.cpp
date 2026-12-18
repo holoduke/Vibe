@@ -14,6 +14,7 @@
 #include "game/showcase.h"
 #include "engine/vk_engine/server_world.h"
 #include "engine/vk_engine/state/multiplayer.h"
+#include "engine/vk_engine/state/car_entry.h"
 #include "engine/vk_engine/state/tps.h"
 #include "engine/vk_engine/player/parachute_pose.h"
 #include "engine/vk_engine/state/spacejets.h"
@@ -76,6 +77,8 @@ void VulkanEngine::mp_init() {
 
 void VulkanEngine::mp_shutdown() {
     if (net_) { net_->stop(); delete net_; net_ = nullptr; }
+    mp_->presence.clear();
+    mp_->server_epoch = 0;
     for (auto& a : mp_->avatars) {
         a.animator.reset();
         a.id = 0;
@@ -152,7 +155,74 @@ void VulkanEngine::mp_update(float dt) {
     // at the frame's time, and others are drawn where they were at a time that advances by
     // exactly this frame's step: a few milliseconds of difference, changing from frame to
     // frame, moved a car at 100 km/h back and forth by 6 - 13 cm on the other screen.
-    net_->update(frame_clock_s_ > 0.0 ? frame_clock_s_ : glfwGetTime(), ls);
+    net_->update(frame_clock_s_ > 0.0 ? frame_clock_s_ : glfwGetTime(), ls, !solo_event_active());
+    // Retire the old connection before applying any replacement's first car.
+    // Keep the parked pose and damage. Only the host takes over publishing it.
+    const bool host = net_->role() == net::Role::Host;
+    std::erase_if(mp_->presence, [&](const auto& member) {
+        const auto& [id, old] = member;
+        if (net_->player_epoch(id) == old.epoch) return false;
+        auto& a = mp_->avatars[old.slot];
+        a.id = 0;
+        a.drawn = a.present = false;
+        mp_->bodies[old.slot] = {};
+        mp_->wings[old.slot] = {};
+        ar_remote_.erase(id);
+        if (centry_) {
+            auto entry = centry_->remote.find(id);
+            if (entry != centry_->remote.end()) {
+                if (auto* car = entry->second.car; car && car != centry_->local.car)
+                    car->door_drive[0] = car->door_drive[1] = -1.f;
+                centry_->remote.erase(entry);
+            }
+        }
+        for (auto* car : jeep_all_) {
+            if (car->net_owner != id || car->driving || car->net_mine) continue;
+            car->net_owner = 0;
+            car->net_mine = host || (mp_->was_host && net_->role() == net::Role::Solo);
+            car->net_driven = false;
+            car->net_jump = true;
+            car->net_send = car->net_prediction_s = 0;
+            car->net_contact_since = -1;
+            car->st.velocity = car->st.angular_velocity = glm::vec3(0);
+            for (float& spin : car->st.wheel_spin) spin = 0;
+            car->brake_in = car->throttle_in = 0;
+            car->snd_running = false;
+            car->body_prev = car->st.body;
+        }
+        return true;
+    });
+    mp_->was_host = host;
+    if (mp_->server_epoch != net_->server_epoch()) {
+        mp_->server_epoch = net_->server_epoch();
+        mp_->host_known = mp_->host_tgt_valid = false;
+        npc_taken_wait_.clear();
+        npc_take_asked_ = 0;
+    }
+    // A hello can precede the first visible pose by many snapshots. Share the
+    // world immediately, and encode it only once for a group joining together.
+    std::vector<uint8_t> join;
+    for (const auto& p : net_->players()) {
+        if (mp_->presence.contains(p.id)) continue;
+        const auto slot = std::find_if(mp_->avatars.begin(), mp_->avatars.end(), [](const auto& a) { return !a.id; });
+        if (slot == mp_->avatars.end()) continue;
+        *slot = MpAvatar{};
+        slot->id = p.id;
+        slot->fresh_pose = true;
+        mp_->presence.emplace(p.id, MultiplayerState::Member{net_->player_epoch(p.id), size_t(slot - mp_->avatars.begin())});
+        mp_feed(net_->name_of(p.id) + " joined");
+        if (!host) continue;
+        mp_->world_timer = 0;
+        if (!npc_taken_.empty() && npc_taken_resend_ < 0) npc_taken_resend_ = 1.0f;
+        if (join.empty()) {
+            srv_join_bytes(join);
+            join_state::Extra x; air_join_collect(x); rbreak_join_collect(x);
+            const size_t room = net::Session::kMaxJoinBytes - std::min(join.size(), size_t(net::Session::kMaxJoinBytes));
+            const size_t told = join_state::write(x, join, room);
+            if (told < x.props.size()) log::warnf("[net] %zu of %zu fallen roadside things told to the late joiner (the block is full)", told, x.props.size());
+        }
+        net_->send_join_state(p.id, join.data(), join.size());
+    }
     jeep_net_receive(dt);              // (and the others' are put where they are now)
 
     for (auto& f : mp_->feed) f.ttl -= dt;
@@ -289,32 +359,12 @@ void VulkanEngine::mp_update(float dt) {
     npc_taken_tick(dt);
 
     // ---- avatars: one slot per remote player ----
-    const auto& players = net_->players();
-    for (auto& a : mp_->avatars) {
-        bool alive = false;
-        for (const auto& p : players) if (p.id == a.id && a.id) alive = true;
-        if (!alive) { a.id = 0; a.drawn = false; }
-    }
-    for (const auto& p : players) {
-        if (!p.fresh) continue;
-        MpAvatar* av = nullptr;
-        for (auto& a : mp_->avatars) if (a.id == p.id) av = &a;
-        if (!av) {
-            for (auto& a : mp_->avatars) if (!a.id) { av = &a; break; }
-            if (!av) continue;
-            *av = MpAvatar{};
-            av->id = p.id;
-            av->fresh_pose = true;
-            mp_feed(net_->name_of(p.id) + " joined");
-            // (what he has missed: the session's craters - server_world.cpp)
-            if (net_->role() == net::Role::Host) {
-                std::vector<uint8_t> j; srv_join_bytes(j);
-                join_state::Extra x; air_join_collect(x); rbreak_join_collect(x);      // (and what fell, the AA destroyed, the aircraft's damage)
-                const size_t told = join_state::write(x, j, j.size() < net::Session::kMaxJoinBytes ? net::Session::kMaxJoinBytes - j.size() : 0);
-                if (told < x.props.size()) log::warnf("[net] %zu of %zu fallen roadside things told to the late joiner (the block is full)", told, x.props.size());
-                net_->send_join_state(p.id, j.data(), j.size());
-            }
-        }
+    for (const auto& p : net_->players()) {
+        const auto it = mp_->presence.find(p.id);
+        if (it == mp_->presence.end()) continue;
+        MpAvatar* av = &mp_->avatars[it->second.slot];
+        av->present = p.fresh;
+        if (!p.fresh) { av->drawn = false; av->fresh_pose = true; continue; }
         av->st = p.state;
         // (the car they ride in: by its key - net_state.h car_index_for; the sender's number is a hint. No car here
         //  with that key: not seated in another car)
@@ -355,11 +405,9 @@ void VulkanEngine::mp_pose_avatars(float dt) {
     vibe::fn_part([&] {
     for (auto& a : mp_->avatars) {
         a.drawn = false;
-        a.present = false;
         auto& wing = mp_->wings[size_t(&a - mp_->avatars.data())];
         if (wing.id && (!a.id || a.teleported || a.id != wing.id)) wing = {};
-        if (!a.id) continue;
-        a.present = true;
+        if (!a.id || !a.present) continue;
         a.recoil_t = std::max(0.0f, a.recoil_t - dt);
         a.muzzle_t = std::max(0.0f, a.muzzle_t - dt);
         a.combat_t += dt;

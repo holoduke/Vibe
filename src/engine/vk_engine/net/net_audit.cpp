@@ -167,14 +167,16 @@ void VulkanEngine::net_audit(float dt) {
     const uint32_t t = net_ ? net_->render_time_ms() : 0u;
     if (net_) {
         const net::Session::Stats s = net_->stats();
+        if (s.tx_bytes < last.tx_bytes || s.rx_bytes < last.rx_bytes) last = {};
         log::infof("[netaudit] t=%u net role=%s players=%zu tx %.0f B/s %.0f pk/s rx %.0f B/s %.0f pk/s dropped states %u events %u",
                    t, net_->role_name(), net_->players().size() + 1,
                    double(s.tx_bytes - last.tx_bytes) / secs, double(s.tx_packets - last.tx_packets) / secs,
                    double(s.rx_bytes - last.rx_bytes) / secs, double(s.rx_packets - last.rx_packets) / secs, s.dropped_states, s.dropped_events);
         // (what the sent bytes are: by kind of message, bytes a second)
-        static const char* kKind[16] = { "?", "player", "players", "events", "hello", "world", "cars", "-", "dents", "planes", "ambulances", "lorries", "taxiing", "snapshots", "acks", "join" };
+        static constexpr const char* kKind[] = { "?", "player", "players", "events", "hello", "world", "cars", "-", "dents", "planes", "ambulances", "lorries", "taxiing", "snapshots", "acks", "join", "works", "car-clock", "crashes" };
+        static_assert(std::size(kKind) == std::size(s.tx_kind));
         std::string by;
-        for (int k = 0; k < 16; ++k) if (s.tx_kind[k] != last.tx_kind[k]) { char b[48]; std::snprintf(b, sizeof(b), " %s %.0f", kKind[k], double(s.tx_kind[k] - last.tx_kind[k]) / secs); by += b; }
+        for (size_t k = 0; k < std::size(kKind); ++k) if (s.tx_kind[k] != last.tx_kind[k]) { char b[48]; std::snprintf(b, sizeof(b), " %s %.0f", kKind[k], double(s.tx_kind[k] - last.tx_kind[k]) / secs); by += b; }
         log::infof("[netaudit] t=%u sent B/s by kind:%s", t, by.c_str());
         // (the players' states, per client - player_stream.h: packets, bytes and states so far, and those by his band)
         for (const auto& p : net_->players()) {

@@ -10,10 +10,15 @@
 #include "engine/net/net_anim.h"      // (RemoteBody, body_drive::Drive)
 
 #include "engine/net/parachute.h"
+#include <unordered_map>
 
 namespace vibe {
 
 struct VulkanEngine::MultiplayerState {
+    struct Member { uint32_t epoch; size_t slot; };
+    std::unordered_map<uint32_t, Member> presence;
+    uint32_t server_epoch = 0;
+    bool was_host = false;
     std::array<MpAvatar, net::kMaxPlayers> avatars{};
     // (2026-12-13, protocol 56) each avatar's body as driven: the hips' turn, the aim's springs, the eased velocity -
     // engine/body_drive.h, the rule the own third-person body runs (same index as avatars)
