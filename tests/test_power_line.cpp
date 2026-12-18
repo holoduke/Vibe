@@ -3,6 +3,7 @@
 // span would hang low), what lies nearby (the index), an aircraft against a wire. The files the game ships are
 // read too: home's lines must parse and the models' table must hold every kind the placing asks for.
 #include "engine/power_line.h"
+#include "engine/power_wire.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -46,6 +47,33 @@ power::Network placed(const char* text, const power::Ground& G) {
     return N;
 }
 }  // namespace
+
+TEST_CASE("power: a conductor pair merges gradually at display pixel scale", "[power]") {
+    namespace w = power::wire;
+    const float focal = w::focal_pixels(-1.f, 1080.f);
+    CHECK(focal == Approx(540.f));
+    CHECK(w::split(90.f / focal) == Approx(1.f));
+    CHECK(w::split(220.f / focal) == Approx(0.f));
+    // Both zoom and a taller display resolve strands further away.
+    CHECK(w::split(220.f / w::focal_pixels(-2.f, 1080.f)) > .9f);
+    CHECK(w::split(220.f / w::focal_pixels(1.f, 2160.f)) > .9f);
+    float previous = 1.f;
+    for (int i = 1; i <= 50; ++i) {
+        const float gap = w::split(.01f * i);
+        CHECK(gap <= previous);
+        CHECK(previous - gap < .08f);
+        CHECK(w::radius(gap) >= w::radius(previous));
+        previous = gap;
+    }
+    CHECK(w::radius(1.f) == Approx(w::phase));
+    CHECK(w::radius(0.f) < 2.f * w::phase);
+}
+
+TEST_CASE("power: wire curve sampling stays bounded on short and long spans", "[power]") {
+    CHECK(power::wire::segments(10.f) == 8);
+    CHECK(power::wire::segments(201.f) == 26);
+    CHECK(power::wire::segments(800.f) == 48);
+}
 
 TEST_CASE("power: a catenary passes through both its ends and hangs between them", "[power]") {
     const power::Catenary c({ 0.0f, 60.0f, 0.0f }, { 300.0f, 60.0f, 0.0f }, 1500.0f);

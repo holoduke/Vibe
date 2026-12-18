@@ -182,7 +182,7 @@ void VulkanEngine::power_lamps_near(glm::vec3 eye, float reach, std::vector<glm:
 
 // (fx.cpp render_fx) The steam, the aviation lights from far, the wires.
 //   glow(c, r_world, min px, far m, tint)   a lamp's glow (fx.cpp point_glow)
-//   wire(points, half widths, alphas, tint) a ribbon turned to the eye (fx_ribbon.frag kind 16)
+//   wire(points, half widths, alphas, tint) centreline for the display-resolution pass (power_wire.vert)
 //   steam(c, r, squash, age, seed, density, fade, scroll)   a volume of the fx pass (fx_volume.frag kind 3)
 void VulkanEngine::power_fx(glm::vec3 eye, float night, float now, float px_ang,
                             const std::function<void(glm::vec3, float, float, float, glm::vec3)>& glow,

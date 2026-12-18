@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. [Power lines](systems/places.md#the-power-station-and-the-power-lines-2026-12-06) now render at display resolution after temporal upscaling and motion blur.
+
 - 2026-12-18. [Gull's Eye](systems/places.md#gulls-eye-rifle-range) has six covered lanes, twelve targets, a hillside backstop and a separate clubhouse and car park.
 
 - 2026-12-18. The [airfield lookout](systems/places.md#the-plane-spotters-viewpoint-item-18) now has a continuous gravel edge and a longer slope down to the runway.

@@ -31,6 +31,7 @@
 #include "npc/npc.h"
 #include "engine/vk_engine/beam_pieces.h"
 #include "engine/vk_engine/state/environment.h"
+#include "engine/power_wire.h"
 #include "engine/vk_engine/state/fx.h"
 #include "engine/vk_engine/state/glass.h"
 #include "engine/vk_engine/state/environment.h"
@@ -618,6 +619,18 @@ void VulkanEngine::init_fx() {
     fx_->ribbon_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
     cfg.depth_test = false;
     fx_->ribbon_refl_pipeline = vkpipe::build_graphics_pipeline(device_, cfg);
+    // Display-sized HDR after the temporal resolve. Sample the scene's smaller
+    // depth grid in the fragment shader instead of attaching it to this pass.
+    {
+        auto wire = cfg;
+        wire.depth_format = VK_FORMAT_UNDEFINED;
+        wire.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        wire.vert = vkpipe::load_shader_module(device_, sd + "/power_wire.vert.spv");
+        wire.frag = vkpipe::load_shader_module(device_, sd + "/power_wire.frag.spv");
+        fx_->wire_pipeline = vkpipe::build_graphics_pipeline(device_, wire);
+        vkDestroyShaderModule(device_, wire.vert, nullptr);
+        vkDestroyShaderModule(device_, wire.frag, nullptr);
+    }
     cfg.depth_test = true;
 
     // Volumes: camera outside the box -> front faces, depth-tested (the
@@ -684,7 +697,8 @@ void VulkanEngine::init_fx() {
 void VulkanEngine::destroy_fx() {
     jobs::wait(flags_jobs_);
     glass_destroy();
-    for (VkPipeline* p : { &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
+    fx_->wire_count = 0;
+    for (VkPipeline* p : { &fx_->wire_pipeline, &fx_->ribbon_refl_pipeline, &fx_->ribbon_pipeline, &fx_->volume_pipeline, &fx_->volume_inside_pipeline,
                            &fx_->decal_pipeline, &fx_->glass_pipeline, &fx_->rain_pipeline }) {
         if (*p) vkDestroyPipeline(device_, *p, nullptr);
         *p = VK_NULL_HANDLE;
@@ -781,6 +795,7 @@ struct RibbonBuilder {
 }  // namespace
 
 void VulkanEngine::render_fx(VkCommandBuffer cmd) {
+    fx_->wire_count = 0;
     if (!fx_->ribbon_pipeline) return;
     const FrameView& fv = current_frame_view_;
     const glm::vec3 eye = fv.eye_pos;
@@ -798,8 +813,8 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     // (the power station's steam and the power lines' wires: filled by power_fx below)
     struct PSteam { glm::vec3 c; float r, squash, age, seed, dens, fade, scroll; };
     static std::vector<PSteam> psteam;
-    static RibbonBuilder pwire;
-    psteam.clear(); pwire.v.clear(); pwire.eye = eye;
+    static std::vector<Vertex> pwire;
+    psteam.clear(); pwire.clear();
     static RibbonBuilder lbeam;      // (the beach bar's show: light beams in the air - kind 15 in fx_ribbon.frag; places/beach.cpp beach_party_fx)
     lbeam.v.clear(); lbeam.eye = eye;
     static RibbonBuilder smoke, glow, flash, flame, jflame;      // (flame: the aircraft's afterburners - kind 9 in fx_ribbon.frag; jflame: their puffs, kind 13)
@@ -937,10 +952,24 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     beach_party_fx(eye, [&](glm::vec3 a, glm::vec3 b, float w0, float w1, float k0, float k1, glm::vec3 tint) { lbeam.strip({ a, b }, { w0, w1 }, { k0, k1 }, tint); },
                    [&](glm::vec3 c, float r, glm::vec3 tint) { jflame.billboard(c, r, cam_right, cam_up, tint); });
     // The power station's steam and aviation lights, the power lines' wires (places/power_station.cpp power_fx,
-    // power_lines.cpp): the wires are ribbons of kind 16 in fx_ribbon.frag, the steam volumes of kind 3 in fx_volume.frag
-    power_fx(eye, env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg), now, px_ang,
+    // power_lines.cpp). The conductors use display pixels, including during zoom.
+    const float wire_angle = 1.f / power::wire::focal_pixels(fv.proj[1][1], float(swapchain_extent_.height));
+    power_fx(eye, env_->night >= 0.0f ? env_->night : 1.0f - glm::smoothstep(-2.0f, 14.0f, rt_.sun_pitch_deg), now, wire_angle,
              [&](glm::vec3 p, float rw, float px, float far_m, glm::vec3 tint) { point_glow(p, rw, px, far_m, tint); },
-             [&](const std::vector<glm::vec3>& p, const std::vector<float>& w, const std::vector<float>& a, glm::vec3 tint) { pwire.strip(p, w, a, tint); },
+             [&](const std::vector<glm::vec3>& p, const std::vector<float>& w, const std::vector<float>& a, glm::vec3 tint) {
+                 if (p.size() < 2) return;
+                 fx_->wire_tint = tint;
+                 // Both sides use exactly the same centre and tangent at a joint.
+                 // Signed radius selects the side for expansion in power_wire.vert.
+                 Vertex left{}, right{};
+                 for (size_t i = 0; i < p.size(); ++i) {
+                     const glm::vec3 t = p[std::min(i + 1, p.size() - 1)] - p[i ? i - 1 : 0];
+                     const Vertex l{p[i], t, {-w[i], a[i]}}, r{p[i], t, {w[i], a[i]}};
+                     if (i) pwire.insert(pwire.end(), {left, right, r, left, r, l});
+                     left = l;
+                     right = r;
+                 }
+             },
              [&](glm::vec3 c, float r, float squash, float age, float seed, float dens, float fade, float scroll) { psteam.push_back({ c, r, squash, age, seed, dens, fade, scroll }); });
     // The flown aircraft's gun (tracers, the muzzle), its flares' smoke, the smoke of its damage (vehicles/air_combat.cpp)
     air_fx([&](glm::vec3 a, glm::vec3 b, float w, float px, float alpha, glm::vec3 tint, int kind) {
@@ -1638,7 +1667,7 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     const RainGpu rain_gpu = no_gpu_rain ? RainGpu{} : rain_gpu_from(env_->rain, env_->snowfall, wind_vel_, rt_.water_enabled && eye.y < rt_.water_level);
     const size_t n_smoke = smoke.v.size(), n_glow = glow.v.size(), n_flash = flash.v.size();
     if (!rain_gpu.on && vols.empty() && decals_.empty() && !any_glass && !water_solver_drawing() && !gpu_particles_drawing() && !blood_fluid_drawing() &&
-        n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.v.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
+        n_smoke + n_glow + n_flash + rocketPlume.v.size() + pwire.size() + cloth.v.size() + spray.v.size() + mist.v.size() + blood.v.size() + wmist.v.size() + curtain.v.size() == 0) return;
 
     // Upload ribbon vertices.
     const uint32_t slot = static_cast<uint32_t>(frame_number_ & 1);
@@ -1658,7 +1687,9 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
     auto r_flame = put(flame.v);
     auto r_jflame = put(jflame.v);
     auto r_lbeam = put(lbeam.v);
-    auto r_pwire = put(pwire.v);
+    const auto wires = put(pwire);
+    fx_->wire_first = wires.first;
+    fx_->wire_count = wires.second - wires.second % 6;
     auto r_cloth = put(cloth.v);
     auto r_mist  = put(mist.v);
     auto r_spray = put(spray.v);
@@ -1870,7 +1901,6 @@ void VulkanEngine::render_fx(VkCommandBuffer cmd) {
             draw_refl(r_flash, 2.0f);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->ribbon_pipeline);
         }
-        draw(r_pwire, 16.0f, 1.0f);       // (the power lines' wires: under the smoke and the glows)
         draw(r_marks, 6.0f, 1.0f);
         draw(r_smoke, 0.0f, 1.0f);
         draw(r_mist,  5.0f, 1.0f);

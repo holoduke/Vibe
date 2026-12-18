@@ -16,6 +16,8 @@
 #include "engine/render_plan.h"
 #include "engine/vk_engine/settings_types.h"
 #include "engine/vk_engine/state/post_fx.h"
+#include "engine/power_wire.h"
+#include "engine/vk_engine/state/fx.h"
 #include "engine/vk_engine/state/compose.h"
 #include "engine/vk_engine/state/bloom.h"
 #include "engine/vk_engine/state/fog.h"
@@ -1018,11 +1020,12 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
                         P.s_dof_comb[slot][mb_on ? 1 : 0] && (!mb_on || P.s_mb_gather[2]);
     const bool glare_on = rt_.glare_strength > 0.0f && P.glare_draw_pipe && P.s_glare_find[slot];
     P.dof_ran = dof_on;
-    if (!(dof_on || mb_on || glare_on)) return;
+    const bool wires_on = fx_->wire_count && fx_->wire_pipeline;
+    if (!(dof_on || mb_on || glare_on || wires_on)) return;
     const VkExtent2D oe = P.out_ext;
     using Resolve = upscale_plan::SpatialResolve;
     const auto resolve = upscale_plan::spatial_resolve(compose_->source, {render_extent_.width, render_extent_.height},
-                                                        {oe.width, oe.height}, dof_on, mb_on, glare_on);
+                                                        {oe.width, oe.height}, dof_on, mb_on, glare_on || wires_on);
     auto display_pass = [&](PfxPass pass, VkDescriptorSet set, Resolve stage, float z = 0.f, float w = 0.f) {
         if (stage == resolve && pass.resolve_pipe) pass.pipe = pass.resolve_pipe;
         pfx_dispatch(cmd, pass, set, glm::vec4(float(oe.width), float(oe.height), z, w), oe.width, oe.height);
@@ -1083,6 +1086,10 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
         // (one workgroup per 8x8 block: every pixel is looked at)
         pfx_dispatch(cmd, P.p_glare_find, P.s_glare_find[slot], glm::vec4(float(be.width), float(be.height), float(oe.width), float(oe.height)), be.width * 8, be.height * 8);
         pfx_barrier(cmd);
+    }
+    // Both draws use display-sized HDR. When blur and glare are disabled,
+    // the copy above keeps this draw out of temporal history as well.
+    if (wires_on || glare_on) {
         VkRenderingAttachmentInfo att{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
         att.imageView = P.post[0].mip[0];
         att.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -1096,14 +1103,33 @@ void VulkanEngine::post_fx_run(VkCommandBuffer cmd) {
         vkCmdSetViewport(cmd, 0, 1, &vp);
         VkRect2D sc{ { 0, 0 }, oe };
         vkCmdSetScissor(cmd, 0, 1, &sc);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, P.glare_draw_pipe);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, P.glare_draw_layout, 0, 1, &P.s_glare_draw, 0, nullptr);
-        const glm::vec4 gpc(float(oe.width), float(oe.height), rt_.glare_strength * kGlareGain, 0.0f);
-        vkCmdPushConstants(cmd, P.glare_draw_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(gpc), &gpc);
-        vkCmdDrawIndirect(cmd, P.sprite_buf, 0, 1, 16);
+        if (wires_on) {
+            const FrameView& fv = current_frame_view_;
+            glm::mat4 proj = fv.proj;
+            proj[2][0] -= fv.jitter.x;
+            proj[2][1] -= fv.jitter.y;
+            PushConstants pc{};
+            pc.mvp = proj * glm::mat4(glm::mat3(fv.view));
+            pc.model[3] = glm::vec4(fv.eye_pos, 1.f);
+            pc.color = glm::vec4(fx_->wire_tint, power::wire::focal_pixels(proj[1][1], float(oe.height)));
+            pc.tex_params = glm::vec4(2.f / float(oe.width), 2.f / float(oe.height), -.5f * fv.jitter.x, -.5f * fv.jitter.y);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, fx_->wire_pipeline);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout_, 0, 1, &scene_desc_set_, 0, nullptr);
+            const VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &fx_->vbuf[frame_number_ & 1], &offset);
+            vkCmdPushConstants(cmd, pipeline_layout_, kPushConstantStages, 0, sizeof(pc), &pc);
+            vkCmdDraw(cmd, fx_->wire_count, 1, fx_->wire_first, 0);
+        }
+        if (glare_on) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, P.glare_draw_pipe);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, P.glare_draw_layout, 0, 1, &P.s_glare_draw, 0, nullptr);
+            const glm::vec4 gpc(float(oe.width), float(oe.height), rt_.glare_strength * kGlareGain, 0.0f);
+            vkCmdPushConstants(cmd, P.glare_draw_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(gpc), &gpc);
+            vkCmdDrawIndirect(cmd, P.sprite_buf, 0, 1, 16);
+        }
         vkCmdEndRendering(cmd);
         pfx_barrier(cmd);
-        prof_mark(cmd, "post_glare");
+        prof_mark(cmd, glare_on ? "post_glare" : "post_wires");
     }
     P.post_used = true;
 }

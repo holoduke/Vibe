@@ -14,14 +14,8 @@
 //                      kSilFrom metres, its SILHOUETTE - 72 triangles - beyond.
 //                      Every frame: the spans within kTubeIn metres get their wires as tubes (one span a frame,
 //                      uploads not waited for) - for the ray-traced shadows only: the camera's passes do not draw them.
-//   power_lines_fx     (fx.cpp, through power_fx) THE WIRES: every span within kWireReach of the eye, in view, as
-//                      ribbons turned to the eye along the catenary. A wire is 3 cm thick: from 30 m on it is
-//                      under a pixel, and a mesh that thin crawls. A ribbon is never narrower than kWirePx
-//                      pixels - wide enough that every pixel row it crosses has a pixel centre in it - with its
-//                      opacity falling off to its edges, and carries how much thinner the wire is than the
-//                      ribbon as its opacity: the wire thins to a faint even line with distance instead of
-//                      breaking into dots, and fades out altogether over the last third of the reach.
-//                      (Measured wrong first: at 1.25 px without the fall-off the wires were rows of dots.)
+//   power_lines_fx     Visible catenary samples, radii and fades for the display-resolution
+//                      draw in post_fx.cpp. The shadow tubes stay in the ray tracing scene.
 //   power_wire_hit     an aircraft against the conductors (pilot.cpp)
 //   power_map          VIBE_DUMP_MAP: the lines on the plan (drawn into world.cpp's file at the end of power_lines_init)
 #include "engine/vk_engine/internal.h"
@@ -34,6 +28,7 @@
 #include "engine/log.h"
 #include "engine/object_field.h"
 #include "engine/power_station.h"
+#include "engine/power_wire.h"
 #include "engine/terrain.h"
 #include "engine/world_places.h"
 
@@ -54,11 +49,10 @@ void power_dress(game::LevelMesh& m, const std::string& name, glm::vec3 base);  
 
 namespace {
 constexpr float kSilFrom = 450.0f;          // a tower's lattice within, its silhouette beyond (x the tower's scale)
-constexpr float kWireReach = 1800.0f;       // the wires are drawn this far
-constexpr float kWirePx = 1.4f;             // a ribbon's least width, in render pixels (its opacity falls off to its edges: fx_ribbon.frag kind 16)
-constexpr float kWireSeen = 0.56f, kWireFloor = 0.10f, kWireKeep = 700.0f;       // ... not under the floor within kWireKeep metres; from there the fade to kWireReach          // how a wire under a pixel fades: (its width / the ribbon's) to this power
+namespace wires = power::wire;
+constexpr float kWireReach = wires::reach;
 constexpr float kTubeIn = 110.0f, kTubeOut = 165.0f;      // a span's wires as tubes within / given back beyond
-constexpr float kCondR = 0.016f, kEarthR = 0.009f, kBundle = 0.2f;      // a conductor's radius, the earth wire's, half the twin bundle's spacing
+constexpr float kCondR = wires::phase, kEarthR = wires::earth, kBundle = wires::spacing * .5f;
 bool pl_log() { static const bool on = std::getenv("VIBE_LOG_POWER") != nullptr; return on; }
 
 const char* kKindName[6] = { "sus", "tall", "ang", "ball_r", "ball_w", "sub" };
@@ -386,38 +380,35 @@ void VulkanEngine::power_lines_fx(glm::vec3 eye, float night, float now, float p
         if (db > kWireReach || !aabb_visible(fv.frustum, glm::min(lo, hi), glm::max(lo, hi))) continue;
         ++n_spans;
         const glm::vec3 d = glm::normalize(glm::vec3(B.foot.x - A.foot.x, 0.0f, B.foot.z - A.foot.z)), side(-d.z, 0.0f, d.x);
-        const int n = db < 250.0f ? 22 : db < 800.0f ? 14 : 9;
+        const bool twins = wires::split(db * px_ang) > 0.f;
         for (int w = 0; w < 7; ++w) {
             const power::Catenary c(A.out[w], B.in[w], w == 6 ? sp.c_earth : sp.c);
-            // within 140 m the two conductors of a bundle are two wires; beyond it they are one line
-            const bool twin = w < 6 && db < 140.0f;
+            const int n = wires::segments(c.L);
+            const bool twin = w < 6 && twins;
             for (int half = 0; half < (twin ? 2 : 1); ++half) {
-                const glm::vec3 off = twin ? side * (half ? kBundle : -kBundle) : glm::vec3(0.0f);
-                const float r_true = w == 6 ? kEarthR : twin ? kCondR : kCondR * 2.0f;      // (the bundle as one line: both conductors' width)
-                pts.resize(size_t(n) + 1); ws.resize(size_t(n) + 1); as.resize(size_t(n) + 1);
+                pts.resize(size_t(n) + 1); ws.resize(pts.size()); as.resize(pts.size());
                 for (int i = 0; i <= n; ++i) {
-                    const glm::vec3 p = c.at(float(i) / float(n)) + off;
+                    const glm::vec3 p = c.at(float(i) / float(n));
                     const float dist = glm::distance(p, eye);
-                    const float wmin = thin ? 0.0f : dist * px_ang * kWirePx * 0.5f;
-                    const float wd = std::max(r_true, wmin);
-                    pts[size_t(i)] = p; ws[size_t(i)] = wd;
-                    const float near_k = 1.0f, far_k = 1.0f - glm::smoothstep(kWireKeep, kWireReach, dist);
-                    // (by its width alone a 3 cm wire is gone at 200 m in a 720-line picture; the eye sees one against the sky
-                    //  five times as far - so the fall is gentler than the width's: kWireSeen)
-                    // (... and never under kWireFloor: by the power alone a wire was gone at 600 m. A dark line a few tenths
-                    //  opaque is what a conductor is against the sky to a kilometre and a half; then it fades out.)
-                    as[size_t(i)] = (thin ? 1.0f : std::max(std::pow(r_true / wd, kWireSeen), w == 6 ? 0.6f * kWireFloor : kWireFloor)) * near_k * far_k;
+                    const float split = twin ? wires::split(dist * px_ang) : 0.f;
+                    pts[i] = p + side * ((half ? kBundle : -kBundle) * split);
+                    ws[i] = w == 6 ? kEarthR : half ? kCondR : wires::radius(split);
+                    const float fade = 1.f - glm::smoothstep(wires::keep, kWireReach, dist);
+                    as[i] = thin ? -1.f : (half ? split : 1.f) * fade;
                 }
                 wire(pts, ws, as, kConductorTint);
                 ++n_wires;
             }
-            // a bundle's spacers: a short bar between its two conductors every 45 m
             if (twin) {
                 const int ns = std::max(1, int(c.L / 45.0f));
                 for (int i = 1; i < ns; ++i) {
                     const glm::vec3 p = c.at(float(i) / float(ns));
-                    const float wd = std::max(0.025f, glm::distance(p, eye) * px_ang * kWirePx * 0.5f);
-                    pts.assign({ p - side * kBundle, p + side * kBundle }); ws.assign(2, wd); as.assign(2, std::pow(0.025f / wd, kWireSeen));
+                    const float split = wires::split(glm::distance(p, eye) * px_ang);
+                    if (split <= .001f) continue;
+                    const glm::vec3 off = side * (kBundle * split);
+                    pts.assign({p - off, p + off});
+                    ws.assign(2, wires::spacer);
+                    as.assign(2, thin ? -1.f : split);
                     wire(pts, ws, as, kConductorTint);
                 }
             }

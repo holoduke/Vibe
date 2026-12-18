@@ -18,6 +18,10 @@ struct VulkanEngine::FxState {
     VkShaderModule volume_frag_module = VK_NULL_HANDLE;
     VkPipeline     ribbon_pipeline   = VK_NULL_HANDLE;
     VkPipeline     ribbon_refl_pipeline = VK_NULL_HANDLE;   // no depth test: mirrored glow in water
+    // The post pass reads only this frame's range in the existing FX vertex buffer.
+    VkPipeline wire_pipeline = VK_NULL_HANDLE;
+    uint32_t wire_first = 0, wire_count = 0;
+    glm::vec3 wire_tint{};
     VkPipeline     volume_pipeline   = VK_NULL_HANDLE;
     VkPipeline     volume_inside_pipeline = VK_NULL_HANDLE;
     VkPipeline     decal_pipeline = VK_NULL_HANDLE;

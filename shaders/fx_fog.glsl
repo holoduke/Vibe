@@ -85,10 +85,8 @@ void fxf_light(vec3 p, vec3 rd, out float vis, out vec3 local) {
 
 // Premultiplied FX colour c with coverage a at world point p (eye distance d_p) over the pixel's
 // surface: corrected so compose's fog at the surface's depth leaves the FX with its own fog.
-vec3 fxf_fog(vec3 c, float a, float d_p) {
+vec3 fxf_fog_at(vec3 c, float a, float d_p, vec2 uv, float zs) {
     if (!fxf_on()) return c;
-    vec2 uv = gl_FragCoord.xy * scene.viewport.zw;
-    float zs = dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r);
     float maxd = pfx_fx.d.fog1.w;
     float d_bg = maxd;
     if (zs < 0.9999999) {
@@ -102,4 +100,10 @@ vec3 fxf_fog(vec3 c, float a, float d_p) {
     vec4 fp = fxf_integ(uv, d_p), fb = fxf_integ(uv, d_bg);
     float tb = max(fb.a, 0.05);
     return max((c * fp.a + a * (fp.rgb - fb.rgb)) / tb, vec3(0.0));
+}
+
+vec3 fxf_fog(vec3 c, float a, float d_p) {
+    if (!fxf_on()) return c;
+    return fxf_fog_at(c, a, d_p, gl_FragCoord.xy * scene.viewport.zw,
+                      dz_std(texelFetch(u_scene_depth, ivec2(gl_FragCoord.xy), 0).r));
 }
