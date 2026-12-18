@@ -3,6 +3,8 @@
 // what the cabin and the ground do to the sound. Tag [carsnd].
 #include "engine/car_voice.h"
 #include "engine/car_powertrain_sound.h"
+#include "engine/northbank_cars.h"
+#include <fstream>
 #include <filesystem>
 #include "engine/road_synth.h"
 
@@ -58,7 +60,44 @@ TEST_CASE("every engine sound set has live synthesis and the diesel order covers
         for (int j=0;j<22050;++j) d.sample(0,0,0,false,0,0);
         REQUIRE(std::abs(d.sample(0,0,0,false,0,0).pipe)<.001f);
     }
-    REQUIRE(count==21);
+    REQUIRE(count==std::size(cv::motors));
+}
+
+TEST_CASE("The Northbank single-seater uses its own naturally aspirated engine through redline", "[carsnd][racecars]") {
+    namespace fs = std::filesystem;
+    using namespace vibe::northbank;
+    const auto root = fs::path(VIBE_SOURCE_DIR);
+    CHECK(is_formula("assets/apex8"));
+    CHECK(is_formula("assets\\apex8"));
+    CHECK_FALSE(is_formula("assets/comet27"));
+    const auto set = sound_set("assets/apex8");
+    REQUIRE(set == "assets/sounds/engines/apex8.txt");
+    CHECK(sound_set("assets/comet27") == "assets/sounds/engines/muscle.txt");
+    const auto* motor = cv::motor(set);
+    REQUIRE(motor);
+    CHECK_FALSE(motor->diesel());
+    CHECK(motor->rated == formula_redline);
+    const auto kind = cv::kind_of("apex8", 1950, formula_redline, .054f);
+    CHECK_FALSE(kind.turbo);
+    cv::OwnEngine engine;
+    for (int i = 0; i < 180; ++i) {
+        const auto out = engine.step(kind, at(i < 90 ? 1950.f : formula_redline, 1.f, 7));
+        REQUIRE(out.boost == 0.f);
+        REQUIRE(out.spool == 0.f);
+    }
+    std::ifstream loops(root / set);
+    int rpm, last = 0;
+    std::string on, off;
+    while (loops >> rpm >> on >> off) {
+        REQUIRE(rpm > last);
+        REQUIRE(rpm - last <= (last ? 1100 : 1950));
+        for (const auto& file : {on, off}) {
+            CHECK(file.find("apex8_") == 0);
+            REQUIRE(fs::file_size((root / set).parent_path() / file) > 44100);
+        }
+        last = rpm;
+    }
+    CHECK(last >= formula_redline - 100);
 }
 
 TEST_CASE("turbo carries speed through a lift and vents under sustained load", "[carsnd]") {

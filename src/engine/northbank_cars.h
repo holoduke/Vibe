@@ -9,6 +9,10 @@ namespace vibe::northbank {
 // Garage numbers are independent of grid slots. The two special entries
 // can take the player's place on a six-car grid without retiring any GT.
 constexpr int formula_bay=7, coupe_bay=8;
+constexpr float formula_redline = 12000.f;
+inline bool is_formula(std::string_view path) {
+    return path.substr(path.find_last_of("/\\")+1) == "apex8";
+}
 inline bool special(int bay) { return bay==formula_bay || bay==coupe_bay; }
 inline glm::vec2 garage(int bay) {
     if (special(bay)) return {-44.f+12.f*(bay-formula_bay),28.6f};
@@ -16,7 +20,6 @@ inline glm::vec2 garage(int bay) {
 }
 inline std::string sound_set(const std::string& path) {
     auto kind=path.substr(path.find_last_of("/\\")+1);
-    if (kind=="apex8") kind="sportscar";
     if (kind=="comet27") kind="muscle";
     return "assets/sounds/engines/"+kind+".txt";
 }
@@ -26,7 +29,7 @@ inline std::string sound_set(const std::string& path) {
 // Include the shoulder band, leaving the contact patch to the suspension.
 inline void tyre_shoulders(std::string_view path, std::vector<glm::vec3>& points,
                            const glm::vec3* wheel, float radius) {
-    if (path.substr(path.find_last_of("/\\")+1)!="apex8") return;
+    if (!is_formula(path)) return;
     for (int i=0;i<4;++i) {
         const float side=i%2 ? 1.f:-1.f;
         const float half=i<2 ? .155f:.1875f;
@@ -44,13 +47,14 @@ template<class Tune> void race_tune(Tune& t,bool open) {
     if (open) t.gears={3.08f,2.38f,1.92f,1.60f,1.36f,1.16f,1.00f};
     else t.gears={2.91f,2.13f,1.67f,1.36f,1.14f,.96f};
     t.engine_torque=open ? 450.f:605.f;
-    t.engine_max_rpm=open ? 10900.f:8100.f;
+    t.engine_max_rpm=open ? formula_redline:8100.f;
     t.engine_idle_rpm=open ? 1950.f:1250.f;
     t.engine_inertia=open ? .115f:.17f;
     t.torque_peak=open ? .73f:.64f;
-    t.final_drive=open ? 4.12f:3.58f;
+    // Keep the seven gears' road speeds with the higher-revving V12.
+    t.final_drive=open ? 4.54f:3.58f;
     t.shift_time=open ? .054f:.085f;
-    t.shift_up_full=.956f; t.shift_up_easy=.52f;
+    t.shift_up_full=open ? .98f:.956f; t.shift_up_easy=.52f;
     t.shift_down_full=.56f; t.shift_down_easy=.26f;
     t.engine_loudness=1.f;
     t.suspension_rest=.17f;

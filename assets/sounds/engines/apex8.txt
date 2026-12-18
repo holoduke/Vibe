@@ -1,0 +1,11 @@
+1950 apex8_01950_on.wav apex8_01950_off.wav
+2950 apex8_02950_on.wav apex8_02950_off.wav
+3950 apex8_03950_on.wav apex8_03950_off.wav
+4950 apex8_04950_on.wav apex8_04950_off.wav
+5950 apex8_05950_on.wav apex8_05950_off.wav
+6950 apex8_06950_on.wav apex8_06950_off.wav
+7950 apex8_07950_on.wav apex8_07950_off.wav
+8950 apex8_08950_on.wav apex8_08950_off.wav
+9950 apex8_09950_on.wav apex8_09950_off.wav
+10950 apex8_10950_on.wav apex8_10950_off.wav
+11950 apex8_11950_on.wav apex8_11950_off.wav

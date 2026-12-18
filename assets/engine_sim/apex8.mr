@@ -1,0 +1,33 @@
+import "engine_sim.mr"
+import "engines/atg-video-2/12_ferrari_412_t2.mr"
+
+units units()
+
+// Northbank single-seater. Two banks of six, individual exhaust pulses,
+// atmospheric intake. Keep the crank limit and gearbox with northbank_cars.h.
+label apex_limit(12000 * units.rpm)
+set_engine(ferrari_412_t2_v12(
+    rated_speed: apex_limit,
+    ignition_limit: apex_limit,
+    sim_rate: 10000
+))
+
+set_vehicle(vehicle(
+    mass: 825 * units.kg,
+    drag_coefficient: 0.63,
+    cross_sectional_area: 1.5 * units.m * units.m,
+    diff_ratio: 4.54,
+    tire_radius: 340 * units.mm,
+    rolling_resistance: 120 * units.N
+))
+
+set_transmission(
+    transmission(max_clutch_torque: 650 * units.lb_ft)
+        .add_gear(3.08)
+        .add_gear(2.38)
+        .add_gear(1.92)
+        .add_gear(1.60)
+        .add_gear(1.36)
+        .add_gear(1.16)
+        .add_gear(1.00)
+)

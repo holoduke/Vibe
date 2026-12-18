@@ -2939,7 +2939,8 @@ void VulkanEngine::jeep_tick(InputFrame& in, float dt) {
         int down = 0;
         for (int w = 0; w < 4; ++w) down += J.st.wheel_contact[w] ? 1 : 0;
         static const bool kTestTurbo = std::getenv("VIBE_TEST_JEEP_TURBO") != nullptr;      // (tests: held all the time)
-        const bool want_boost = (in.sprint || kTestTurbo) && throttle > 0.05f && !J.turbo_dry && J.turbo > 0.0f;
+        const bool want_boost = (in.sprint || kTestTurbo) && !northbank::is_formula(J.dir) &&
+                                throttle > 0.05f && !J.turbo_dry && J.turbo > 0.0f;
         J.boosting = want_boost;
         if (want_boost) {
             J.turbo = std::max(0.0f, J.turbo - dt / 3.2f);
@@ -3683,7 +3684,8 @@ void VulkanEngine::jeep_hud() {
         const float R = 108.0f * s;
         const ImVec2 c(ds.x - 34.0f * s - R - 22.0f * s, ds.y - R - 84.0f * s);       // (bottom right: the keys' line under it stays on the screen)
         const float a0 = 0.75f * 3.14159265f, a1 = 2.25f * 3.14159265f;      // (270 degrees, open at the bottom)
-        const float vmax = J.tune.engine_max_rpm > 7000.0f ? 320.0f : 240.0f;
+        const bool formula = northbank::is_formula(J.dir);
+        const float vmax = formula ? 360.0f : J.tune.engine_max_rpm > 7000.0f ? 320.0f : 240.0f;
         auto arc = [&](float r, float f0, float f1, ImU32 col, float w) {
             if (f1 <= f0) return;
             dl->PathArcTo(c, r, a0 + (a1 - a0) * f0, a0 + (a1 - a0) * f1, 48);
@@ -3709,8 +3711,10 @@ void VulkanEngine::jeep_hud() {
         arc(R - 48.0f * s, 0.0f, 1.0f, IM_COL32(255, 255, 255, 30), 4.0f * s);
         arc(R - 48.0f * s, 0.0f, rv, rv > 0.9f ? hud::kBad : IM_COL32(230, 233, 238, 200), 4.0f * s);
         // the turbo's tank (outer arc): soft white, bright while it is in use, grey while it has run dry
-        arc(R + 13.0f * s, 0.0f, 1.0f, IM_COL32(255, 255, 255, 35), 7.0f * s);
-        arc(R + 13.0f * s, 0.0f, J.turbo, J.turbo_dry ? IM_COL32(120, 124, 130, 180) : (J.boosting ? hud::kText : IM_COL32(190, 196, 205, 170)), 7.0f * s);
+        if (!formula) {
+            arc(R + 13.0f * s, 0.0f, 1.0f, IM_COL32(255, 255, 255, 35), 7.0f * s);
+            arc(R + 13.0f * s, 0.0f, J.turbo, J.turbo_dry ? IM_COL32(120, 124, 130, 180) : (J.boosting ? hud::kText : IM_COL32(190, 196, 205, 170)), 7.0f * s);
+        }
         // the needle
         {
             const float a = a0 + (a1 - a0) * glm::clamp(kmh / vmax, 0.0f, 1.0f);
@@ -3723,18 +3727,20 @@ void VulkanEngine::jeep_hud() {
         dl->AddText(fs, 40.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y + 26.0f * s), IM_COL32(255, 255, 255, 245), buf);
         ts = fs->CalcTextSizeA(15.0f * s, 1e9f, 0.0f, "km/h");
         dl->AddText(fs, 15.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y + 66.0f * s), IM_COL32(255, 255, 255, 150), "km/h");
-        const char* gears[] = { "R", "N", "1", "2", "3", "4", "5", "6" };
-        const char* g = gears[std::clamp(J.st.gear + 1, 0, 7)];
+        std::snprintf(buf, sizeof buf, "%d", J.st.gear);
+        const char* g = J.st.gear < 0 ? "R" : J.st.gear == 0 ? "N" : buf;
         ts = fs->CalcTextSizeA(26.0f * s, 1e9f, 0.0f, g);
         dl->AddText(fs, 26.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y - 62.0f * s), hud::kText, g);
-        const char* tl = J.turbo_dry ? "TURBO  recharging" : "TURBO";
+        if (formula) std::snprintf(buf, sizeof buf, "V12   %.0f RPM", double(rv * J.tune.engine_max_rpm));
+        const char* tl = formula ? buf : J.turbo_dry ? "TURBO  recharging" : "TURBO";
         ts = fs->CalcTextSizeA(14.0f * s, 1e9f, 0.0f, tl);
         dl->AddText(fs, 14.0f * s, ImVec2(c.x - ts.x * 0.5f, c.y + R + 26.0f * s), J.boosting ? hud::kText : hud::kMute, tl);
         auto cp = [&](game::CarAct a) { return std::string(pad_binding_name(input_.car_pad[static_cast<int>(a)])); };      // (the driver's pad table, game/pad_map.h)
         const std::string k = in_using_pad_
-            ? cp(game::CarAct::Throttle) + "/" + cp(game::CarAct::Brake) + " drive   " + cp(game::CarAct::Handbrake) + " handbrake   " + cp(game::CarAct::Boost) + " turbo   " +
+            ? cp(game::CarAct::Throttle) + "/" + cp(game::CarAct::Brake) + " drive   " + cp(game::CarAct::Handbrake) + " handbrake   " +
+              (formula ? "" : cp(game::CarAct::Boost) + " turbo   ") +
               cp(game::CarAct::Lights) + " lights   " + cp(game::CarAct::Camera) + " view   " + cp(game::CarAct::LookBack) + " look back   " + cp(game::CarAct::Exit) + " out"
-            : bind_label(Action::Use) + " out   Shift turbo   L lights   MMB view";
+            : bind_label(Action::Use) + (formula ? " out   " : " out   Shift turbo   ") + "L lights   MMB view";
         ts = fs->CalcTextSizeA(16.0f * s, 1e9f, 0.0f, k.c_str());
         dl->AddText(fs, 15.0f * s, ImVec2(std::min(c.x - ts.x * 0.47f, ds.x - ts.x - 12.0f * s), c.y + R + 46.0f * s), IM_COL32(255, 255, 255, 140), k.c_str());      // (kept on the screen: the controller's line is long)
         return;

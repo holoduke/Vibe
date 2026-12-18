@@ -6,7 +6,11 @@
 
 Select **Location → Northbank Circuit** in single player. For free driving, enter the car directly. To race, press **Use** (default E) on foot in the yellow circle outside the garages before getting in. Six GTs are available at garages 02–05 and 08–09. The yellow car at garage 10 is reserved for race control. The [event definition](../../assets/world/home.minigames) sets two racing laps and awards $1,200, $650 and $300 to the first three finishers.
 
-Garage **06** holds the 825 kg Apex 8, a single-seater with a rear engine, halo and seven-speed gearbox. Garage **07** holds the 1,325 kg Comet 27 GT, a front-engine coupé with a roll cage and six gears. Either car takes the third grid slot and races five opponents. The [setups](../../src/engine/northbank_cars.h) include individual suspension, gearing, grip and downforce. The Apex uses the sports car sound set and the Comet uses the muscle car set.
+Garage **06** holds the 825 kg Apex 8, a single-seater with a rear engine, halo and seven-speed gearbox. Garage **07** holds the 1,325 kg Comet 27 GT, a front-engine coupé with a roll cage and six gears. Either car takes the third grid slot and races five opponents. The [setups](../../src/engine/northbank_cars.h) include individual suspension, gearing, grip and downforce. The Comet uses the muscle car sound set.
+
+The Apex has a naturally aspirated [3.0 litre V12](../../assets/engine_sim/apex8.mr). The engine idles at 1,950 rpm and cuts ignition at 12,000 rpm. The gearbox requests an upshift at 11,760 rpm under full throttle. The 4.54 final drive keeps the previous road speed range. The driver sees the engine speed in place of the boost gauge. Neither keyboard nor controller can apply turbo boost.
+
+The live engine simulates both exhaust banks at 10,000 Hz. The [fallback recordings](../../assets/sounds/engines/apex8.txt) cover 11 speeds with separate power and overrun loops. To regenerate them, use the [engine bake procedure](vehicles.md) with `apex8.mr` and the arguments `apex8 1950 11950 11 2.0`. The top recording sits 50 rpm below the ignition cut.
 
 The [Blender sources](../../tools/racecars) include both editable scenes. From the repository root, run `blender -b --python tools/racecars/make_racecars.py` with Blender 5.3 to rebuild the scenes and the game assets in [apex8](../../assets/apex8) and [comet27](../../assets/comet27). This overwrites the generated files. The [vehicle tests](../../tests/test_car_hits.cpp) check acceleration, braking and crash deformation with the exported models.
 

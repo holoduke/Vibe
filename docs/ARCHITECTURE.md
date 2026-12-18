@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. The [Northbank single-seater](systems/racing-and-flight.md#northbank-cup) has a naturally aspirated V12, a 12,000 rpm limit and its own engine recordings.
+
 - 2026-12-18. [Wheel motion blur](systems/rendering.md#wheel-motion-blur) keeps tire and spoke rotation inside the wheel silhouette.
 
 - 2026-12-18. [Streaming gardens and vehicle ground](systems/loading-and-streaming.md#streaming-gardens-and-vehicle-ground) updates new planters and nearby wheel surfaces without rebuilding unrelated scenery.

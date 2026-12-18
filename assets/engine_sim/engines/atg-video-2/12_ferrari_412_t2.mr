@@ -154,13 +154,16 @@ private node turbulence_to_flame_speed_ratio {
 }
 
 public node ferrari_412_t2_v12 {
+    input rated_speed: 18000 * units.rpm;
+    input ignition_limit: 18500 * units.rpm;
+    input sim_rate: 5000;
     alias output __out: engine;
 
     engine engine(
         name: "Ferrari 412 T2 [V12]",
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
-        redline: 18000 * units.rpm,
+        redline: rated_speed,
         throttle_gamma: 2.0,
         fuel: fuel(
             max_turbulence_effect: 10.0,
@@ -172,7 +175,7 @@ public node ferrari_412_t2_v12 {
         hf_gain: 0.01,
         noise: 1.0,
         jitter: 0.1,
-        simulation_frequency: 5000
+        simulation_frequency: sim_rate
     )
 
     wires wires()
@@ -456,7 +459,7 @@ public node ferrari_412_t2_v12 {
 
     ignition_module ignition_module(
         timing_curve: timing_curve,
-        rev_limit: 18500 * units.rpm,
+        rev_limit: ignition_limit,
         limiter_duration: 0.1)
     ignition_module
             .connect_wire(wires.wire1,  (0) * units.deg)

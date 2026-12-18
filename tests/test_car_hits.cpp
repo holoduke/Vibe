@@ -787,6 +787,11 @@ TEST_CASE("Northbank specials launch on slicks and brake with their own cage and
         northbank::race_tune(d,open);
         CHECK(d.mass==spec.mass);
         CHECK(d.gears.size()==(open ? 7u:6u));
+        CHECK(d.engine_max_rpm==(open ? 12000.f : 8100.f));
+        if (open) {
+            CHECK(d.shift_up_rpm(1.f)>11700.f);
+            CHECK(d.shift_up_rpm(1.f)<d.engine_max_rpm);
+        }
         CHECK(d.rear_engine==d.structure.aft);
         CHECK(d.front_weight==tune->front_weight);
         CHECK(d.suspension_hz==tune->spring_hz);
@@ -798,7 +803,16 @@ TEST_CASE("Northbank specials launch on slicks and brake with their own cage and
         car.init(m.p,glm::mat4(1));
         for (int i=0;i<120;++i) car.step(kDt,floor);
         car.input(1,0,0,0,1);
-        for (int i=0;i<600;++i) car.step(kDt,floor);
+        float peak_rpm=0.f;
+        for (int i=0;i<600;++i) {
+            car.step(kDt,floor);
+            peak_rpm=std::max(peak_rpm,car.rpm());
+        }
+        if (open) {
+            CHECK(peak_rpm>11000.f);
+            CHECK(peak_rpm<=d.engine_max_rpm);
+            CHECK(car.gear()>1);
+        }
         const float speed=-car.velocity().z;
         CHECK(car.finite());
         CHECK(speed>25);
