@@ -43,6 +43,11 @@ namespace vibe {
 
 namespace {
 constexpr int kLevels = 3;
+constexpr int kStoneDrawBase = ScatterSet::kPlantSpecies * kLevels;
+constexpr int kDrawCount = kStoneDrawBase + scarpet::kShapes;
+constexpr int kStoneKind = 13;
+static_assert(ScatterSet::kStoneSpecies0 == scarpet::kSpecies0 &&
+              ScatterSet::kStoneSpecies1 + 1 == scarpet::kSpecies0 + scarpet::kShapes);
 // The kinds of grass tuft_place.comp places (the game: the objects of a placement group), and
 // how many vec4 each has after the species table in the buffer at binding 3.
 constexpr int kGrassKinds = 15;          // 0 = long tufts (species 15), 1 = turf (species 17), 2 = flowering meadow (species 18, in fields only), 3 = small debris (species 19..29 by rule),
@@ -80,11 +85,11 @@ constexpr int kCarRows = 16;
 // grass cuts (home_grass_cuts_: the packages' `nograss` lines and the code-made places'), its drive pads (`pad`: the car
 // parks' and forecourts' slabs that stand over the terrain - 30 cm more, so no stone's edge comes up through a slab's) and its
 // roofs (`shelter`: what is built), and every road's and track's centre line out to its verge's edge (highway.h lines,
-// road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, low stone count, -); then kHardRects rects (x0, z0, x1,
-// z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, -, -, -)) - the nearest within 70 m of the eye.
+// road_surface.h verge_edge x the line's width class). Row 0: (rects, capsules, low stone count, first capsule row); then kHardRects rects (x0, z0, x1,
+// z1), then kHardCaps capsules in two rows ((ax, az, bx, bz), (half width, distance, -, -)) - nearest first, out to the stone range.
 // tuft_place.comp on_hard. The near-field bake's cut-outs (veg_stream.cpp) say the same beyond the home tile; this list is
 // what holds where that bake is not made (the home tile's middle: the castle's car park lay in no mask at all).
-constexpr int kHardRects = 48, kHardCaps = 48;
+constexpr int kHardRects = 72, kHardCaps = 96;
 constexpr int kHardRows = 1 + kHardRects + 2 * kHardCaps;
 constexpr int kSeaN = 20;
 constexpr float kSeaStep = 24.0f;
@@ -140,7 +145,7 @@ void VulkanEngine::init_plant_gpu() {
     // Buckets: (species, level) -> a range of the packed list big enough for
     // every plant of the species (near levels are capped: only so many plants
     // fit inside their distance).
-    std::vector<VkDrawIndexedIndirectCommand> tmpl(size_t(ScatterSet::kPlantSpecies) * kLevels);
+    std::vector<VkDrawIndexedIndirectCommand> tmpl(kDrawCount);
     uint32_t base = 0;
     for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp) {
         const Mesh* lods[kLevels] = { &scatter_.plant_mesh[sp], &scatter_.plant_mesh_far[sp], &scatter_.plant_mesh_far2[sp] };
@@ -156,6 +161,16 @@ void VulkanEngine::init_plant_gpu() {
             base += scatter_.plant_count[sp] + (sp == 15 ? pg_->tuft_room : sp == 17 ? pg_->turf_room : sp == 18 ? pg_->meadow_room :
                                                 sp == ScatterSet::kPlumeSpecies ? pg_->plume_room : sp == ScatterSet::kHeatherSpecies ? pg_->heather_room :
                                                 (sp >= 45 || sp < 15) ? pg_->flora_room : sp >= scarpet::kSpecies0 ? pg_->carpet_room : sp >= 30 ? pg_->sea_room[sp - 30] : sp >= 19 ? pg_->debris_room : 0u);
+        }
+    }
+    // Each distant mesh shares its species' level-2 vertex and index buffers.
+    // Extra commands and instance ranges follow the regular three-level lists.
+    if (pg_->carpet_room) {
+        for (int shape = 0; shape < scarpet::kShapes; ++shape) {
+            const Mesh& mesh = scatter_.plant_mesh_far2[scarpet::kSpecies0 + shape];
+            if (mesh.vertex_buffer)
+                tmpl[kStoneDrawBase + shape] = {3u * scarpet::kDistantTriangles, 0, mesh.index_count, 0, base};
+            base += scarpet::kDistantRoom;
         }
     }
     pg_->packed_cap = std::max(base, 1u);
@@ -529,7 +544,8 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     }
     // Per species: where its plants lie and how far it is drawn (a setting). After them: the
     // numbers of each kind of grass tuft_place.comp places.
-    uint32_t grass_pts[kGrassKinds] = {};
+    uint32_t placement_threads[kGrassKinds] = {};
+    static const scarpet::Schedule stone_schedule;
     {
         PlantTable spec{};
         for (int sp = 0; sp < ScatterSet::kPlantSpecies; ++sp)
@@ -627,9 +643,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
               12.0f, 0.0f, 0.0f, 36.0f,
               0.60f, 1.05f, 0.0f, 0.20f, 0.10f, 0.12f, 0.50f, ScatterSet::kTuftShape, 2,
               glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f), 3 },
-            // THE STONE CARPET (2026-12-13; tuft_place.comp carpet_place, engine/stone_carpet.h): stones on rocky ground to 30 m,
-            // kCandidates a square metre - its own size cut ends most before they read the ground; every candidate keeps
-            // its size (share 1); size0/1 unused (the power law), grow / turn: the levels' pixel limits (P_OBJ2.zw)
+            // Stone placement uses ranked candidates in six size bands (scarpet::Schedule).
             { scarpet::kSpecies0, float(pg_->carpet_room), scarpet::kRange, scarpet::kCandidates,
               1.0f, 0.0f, 0.0f, 62.0f,
               scarpet::kSizeMin, scarpet::kSizeMax, scarpet::kLod0Px, 1.0f, 0.0f, 1.0f, 1.0f, kStoneShape, 9,
@@ -657,7 +671,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         jobs::run(hard, [&, at_home] {
             CPU_SCOPE("+pl-hard");
             const glm::vec2 e2(fv.eye_pos.x, fv.eye_pos.z);
-            constexpr float kReach = 70.0f;
+            constexpr float kReach = scarpet::kRange + 2.0f;
             std::vector<std::pair<float, glm::vec4>> rects;
             auto rect = [&](float x0, float z0, float x1, float z1, float m) {
                 const glm::vec2 q = glm::clamp(e2, glm::vec2(x0, z0), glm::vec2(x1, z1));
@@ -701,7 +715,10 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 cover::home().gather(e2-kReach,e2+kReach,decks);
                 for (const auto& deck:decks) {
                     if (deck.half<3.f) continue;
-                    const float d=cover::distance(deck,e2.x,e2.y);
+                    // The shader rounds the ends of the deck to a capsule.
+                    const glm::vec2 ab = deck.b - deck.a;
+                    const float t = std::clamp(glm::dot(e2-deck.a, ab) / std::max(glm::dot(ab,ab), 1e-6f), 0.0f, 1.0f);
+                    const float d = glm::distance(e2, deck.a + ab*t) - deck.half;
                     if (d<kReach) caps.push_back({d,{glm::vec4(deck.a,deck.b),deck.half}});
                 }
             }
@@ -709,7 +726,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             std::partial_sort(caps.begin(),caps.begin()+nc,caps.end(),[](const auto& a,const auto& b){return a.first<b.first;});
             for (int i = 0; i < nc; ++i) {
                 spec[H0 + 1 + kHardRects + 2 * i]     = caps[size_t(i)].second.first;
-                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, 0.0f, 0.0f, 0.0f);
+                spec[H0 + 1 + kHardRects + 2 * i + 1] = glm::vec4(caps[size_t(i)].second.second, caps[size_t(i)].first, 0.0f, 0.0f);
             }
             // Use spare rectangle slots for low stone. No road-verge padding on a slab.
             // Streaming order is unrelated to distance. Reuse the rectangle scratch space.
@@ -723,7 +740,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             std::partial_sort(rects.begin(),rects.begin()+stones,rects.end(),
                 [](const auto& a,const auto& b){return a.first<b.first;});
             for (int j=0;j<stones;++j) spec[H0+1+nr+j]=rects[j].second;
-            spec[H0] = glm::vec4(float(nr), float(nc), float(stones), 0.0f);
+            spec[H0] = glm::vec4(float(nr), float(nc), float(stones), float(1+kHardRects));
         });
         const float tide = water_tide();
         const glm::vec2 sea_org = glm::vec2(std::floor(fv.eye_pos.x / kSeaStep) - float(kSeaN / 2 - 1), std::floor(fv.eye_pos.z / kSeaStep) - float(kSeaN / 2 - 1)) * kSeaStep;
@@ -892,10 +909,17 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
                 for (const glm::vec4& F : flower_fields_) near_field |= glm::distance(glm::vec2(fv.eye_pos.x, fv.eye_pos.z), glm::vec2(F.x, F.y)) < F.z + K.range;
                 if (!near_field) continue;
             }
-            const float cs = std::max(K.range / 3.0f, 4.0f);                     // half the side of a cell: the range is three of them
-            grass_pts[k] = uint32_t(std::clamp(K.candidates * 4.0f * cs * cs / 5.0f, 64.0f, k == kFarTurf ? 80000.0f : 40000.0f));
             glm::vec4* P = &spec[ScatterSet::kPlantSpecies + k * kGrassParams];
-            P[0] = glm::vec4(cs, std::floor(fv.eye_pos.x / (2.0f * cs) + 0.5f), std::floor(fv.eye_pos.z / (2.0f * cs) + 0.5f), float(grass_pts[k]));
+            if (k == kStoneKind) {
+                placement_threads[k] = stone_schedule.threads;
+                P[0] = glm::vec4(scarpet::kCell, std::floor(fv.eye_pos.x / scarpet::kCell),
+                                 std::floor(fv.eye_pos.z / scarpet::kCell), float(stone_schedule.threads));
+            } else {
+                const float cs = std::max(K.range / 3.0f, 4.0f);
+                const auto points = uint32_t(std::clamp(K.candidates * 4.0f * cs * cs / 5.0f, 64.0f, k == kFarTurf ? 80000.0f : 40000.0f));
+                placement_threads[k] = points * 80u;     // 16 cells, five children per point
+                P[0] = glm::vec4(cs, std::floor(fv.eye_pos.x / (2.0f * cs) + 0.5f), std::floor(fv.eye_pos.z / (2.0f * cs) + 0.5f), float(points));
+            }
             P[1] = glm::vec4(K.fade0 * K.range, K.fade1 * K.range, K.share, float(k) * 977.0f);
             P[2] = glm::vec4(K.density, K.noise, K.cluster, K.slope);
             // VIBE_TEST_FISH=<share>: keep that share of the fish shoals' candidates (default 0.008) - shoals
@@ -971,6 +995,14 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             // (tuft_place.comp P_FAR: the far turf's growth and where it dissolves in - the near turf's own dissolve band)
             P[16] = k == kFarTurf ? glm::vec4(veglod::far_turf_growth(), veglod::far_turf_fade_in0(rt_.grass_raymarch_distance), veglod::far_turf_fade_in1(rt_.grass_raymarch_distance), veglod::kFarTurfLimit)
                                   : glm::vec4(0.0f);
+            if (k == kStoneKind) {
+                // Use unused colour and field rows for the six bands. Leave row 12 for sea levels.
+                for (size_t j = 0; j < stone_schedule.bands.size(); ++j) {
+                    const auto& b = stone_schedule.bands[j];
+                    P[6+j] = glm::vec4(b.start, b.first, b.count, b.side);
+                }
+                P[16] = glm::vec4(kStoneDrawBase, scarpet::kDistantRoom, scarpet::kLod2Px, scarpet::kPerCell);
+            }
             if (k == kFlora) {
                 // (THE WILD FLORA, tuft_place.comp flora_place: P_FIELD(0) the season's weights - spring, summer, autumn, winter;
                 //  P_FIELD(1) .x a community forced everywhere (VIBE_TEST_FLORA=<0..6>: coast, meadow, wet, wood, hill, alpine, rare;
@@ -1006,7 +1038,7 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         pg_->inst_gen = scatter_.plant_gen;
     }
     // Counts back to zero: the command template over the command buffer.
-    VkBufferCopy cp{ 0, 0, VkDeviceSize(ScatterSet::kPlantSpecies) * kLevels * sizeof(VkDrawIndexedIndirectCommand) };
+    VkBufferCopy cp{ 0, 0, VkDeviceSize(kDrawCount) * sizeof(VkDrawIndexedIndirectCommand) };
     vkCmdCopyBuffer(cmd, pg_->tmpl_buf, pg_->cmd_buf, 1, &cp);
     VkMemoryBarrier2 mb{};
     mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
@@ -1052,17 +1084,17 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pg_->layout, 0, 1, &pg_->set, 0, nullptr);
         if (log_grass) prof_mark(cmd, "c_plants_cull");
         for (int k = 0; k < kGrassKinds; ++k) {
-            if (grass_pts[k] == 0) continue;
+            if (placement_threads[k] == 0) continue;
             // (.y: 1 = the raymarched ground, + 2 = with the open ground's relief - its bare features, where the grass gives
             //  way: tuft_place.comp, terrain_rm_ground_relief.glsl; the same switch as descriptors.cpp's rm_perf bit 4096)
             static const bool relief_off = std::getenv("VIBE_NO_GROUND_RELIEF") != nullptr;
             const bool relief = rt_.terrain_raymarch_enabled && rt_.textures_enabled && !relief_off;
             // (.w: 1 = the near ground's bake may be read; 3 = and the stone carpet is drawn - the grass gives way to it)
-            const bool carpet = grass_pts[13] > 0;
+            const bool carpet = placement_threads[kStoneKind] > 0;
             tp.misc = glm::vec4(float(ScatterSet::kPlantSpecies + k * kGrassParams), (rt_.terrain_raymarch_enabled ? 1.0f : 0.0f) + (relief ? 2.0f : 0.0f), rt_.water_level, carpet ? 3.0f : 1.0f);
             vkCmdPushConstants(cmd, pg_->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(tp), &tp);
-            vkCmdDispatch(cmd, (grass_pts[k] * 80u + 127u) / 128u, 1, 1);
-            if (log_grass) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == 13 ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
+            vkCmdDispatch(cmd, (placement_threads[k] + 127u) / 128u, 1, 1);
+            if (log_grass) prof_mark(cmd, k == 0 ? "c_place_tufts" : k == 1 ? "c_place_turf" : k == 2 ? "c_place_meadow" : k == 9 ? "c_place_turf_far" : k == kStoneKind ? "c_place_stones" : k == 14 ? "c_place_flora" : k >= 10 ? "c_place_heath" : "c_place_other");
         }
     }
 
@@ -1080,8 +1112,9 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
     // Sample completed command counts only on logging frames. The frame fence
     // protects the matching host slot until its next use, including after a rebuild.
     if (sample) {
-        constexpr int kSp0 = 15, kNsp = 6;      // (15..18, then the heath's 35, 36)
-        constexpr VkDeviceSize kBytes = VkDeviceSize(kNsp) * kLevels * sizeof(VkDrawIndexedIndirectCommand);
+        constexpr int species[] = {15, 16, 17, 18, ScatterSet::kPlumeSpecies, ScatterSet::kHeatherSpecies};
+        constexpr int kNsp = int(std::size(species));
+        constexpr VkDeviceSize kBytes = VkDeviceSize(kDrawCount) * sizeof(VkDrawIndexedIndirectCommand);
         const int slot = int(frame_number_ % kFrameOverlap);
         if (!pg_->grass_rb[slot]) {
             VkBufferCreateInfo bci{};
@@ -1102,17 +1135,28 @@ void VulkanEngine::cull_plants(VkCommandBuffer cmd) {
             for (int k = 0; k < kNsp; ++k) {
                 if (k == 1) continue;
                 double tris = 0.0; uint32_t n[kLevels] = {};
-                for (int l = 0; l < kLevels; ++l) { n[l] = c[k * kLevels + l].instanceCount; tris += double(n[l]) * double(c[k * kLevels + l].indexCount / 3u); }
+                for (int l = 0; l < kLevels; ++l) {
+                    const auto& draw = c[species[k] * kLevels + l];
+                    n[l] = draw.instanceCount;
+                    tris += double(n[l]) * double(draw.indexCount / 3u);
+                }
                 char b[160];
                 std::snprintf(b, sizeof(b), " %s %u/%u/%u = %u inst %.2f M tris;", kName[k], n[0], n[1], n[2], n[0] + n[1] + n[2], tris * 1e-6);
                 s += b;
             }
-            log::info(s.c_str());
+            uint32_t counts[4] = {}, full = 0;
+            for (int shape = 0; shape < scarpet::kShapes; ++shape) {
+                for (int level = 0; level < 4; ++level) {
+                    const auto& draw = c[level == 3 ? kStoneDrawBase + shape : (scarpet::kSpecies0 + shape) * kLevels + level];
+                    counts[level] += draw.instanceCount;
+                    if (draw.instanceCount >= (level == 3 ? scarpet::kDistantRoom : scarpet::kRoom)) ++full;
+                }
+            }
+            log::infof("%s stones %u/%u/%u/%u (%u full lists)", s.c_str(), counts[0], counts[1], counts[2], counts[3], full);
         }
         if (pg_->grass_rb[slot]) {
-            const VkDeviceSize one = VkDeviceSize(kLevels) * sizeof(VkDrawIndexedIndirectCommand);
-            const VkBufferCopy rc[2] = { { VkDeviceSize(kSp0) * one, 0, 4 * one }, { VkDeviceSize(ScatterSet::kPlumeSpecies) * one, 4 * one, 2 * one } };
-            vkCmdCopyBuffer(cmd, pg_->cmd_buf, pg_->grass_rb[slot], 2, rc);
+            const VkBufferCopy rc{0, 0, kBytes};
+            vkCmdCopyBuffer(cmd, pg_->cmd_buf, pg_->grass_rb[slot], 1, &rc);
             mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
             mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
             mb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
@@ -1139,6 +1183,12 @@ bool VulkanEngine::draw_plants_gpu(VkCommandBuffer cmd, int sp, int levels) {
         vkCmdBindIndexBuffer(cmd, lods[l]->index_buffer, 0, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexedIndirect(cmd, pg_->cmd_buf, VkDeviceSize(sp * kLevels + l) * sizeof(VkDrawIndexedIndirectCommand), 1,
                                  sizeof(VkDrawIndexedIndirectCommand));
+    }
+    // The last binding is still level 2. Skip the extra draw when the mesh is absent.
+    if (levels >= kLevels && pg_->carpet_room && sp >= scarpet::kSpecies0 &&
+        sp < scarpet::kSpecies0 + scarpet::kShapes && scatter_.plant_mesh_far2[sp].vertex_buffer) {
+        const VkDeviceSize offset = VkDeviceSize(kStoneDrawBase + sp - scarpet::kSpecies0) * sizeof(VkDrawIndexedIndirectCommand);
+        vkCmdDrawIndexedIndirect(cmd, pg_->cmd_buf, offset, 1, sizeof(VkDrawIndexedIndirectCommand));
     }
     return true;
 }

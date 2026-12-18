@@ -184,29 +184,40 @@ void main() {
     float c_rough = 0.8;
     bool  sb_on = (scene.rm_perf.flags & 262144) == 0;      // (stoneblend, 2026-12-13; VIBE_NO_STONE_SKY=1: off)
     if (carpet) {
-        const float kScpTex = 4.5;
-        vec3  nw = N;
-        vec3  tp = vWorldPos * kScpTex + vec3(fract(vInst.x * 0.37) * 17.0, fract(vInst.y * 0.53) * 7.0, fract(vInst.z * 0.61) * 13.0);
-        vec3  bw3 = pow(abs(nw), vec3(4.0)); bw3 /= max(bw3.x + bw3.y + bw3.z, 1e-4);
-        vec3  aX = texture(u_albedo[45], tp.zy).rgb, aY = texture(u_albedo[45], tp.xz).rgb, aZ = texture(u_albedo[45], tp.xy).rgb;
-        vec3  a3 = aX * bw3.x + aY * bw3.y + aZ * bw3.z;
-        vec3  am = max(textureLod(u_albedo[45], vec2(0.5), 12.0).rgb, vec3(0.02));
-        // (round 2: the grain mostly from the scan's HEIGHT - pits darker, the rims lighter - and only a fifth from its colour:
-        //  the colour's lichen and moss blotches, even at half strength, read as camouflage on the big stones)
-        vec4  nX = texture(u_normal[45], tp.zy), nY = texture(u_normal[45], tp.xz), nZ = texture(u_normal[45], tp.xy);
-        float hgt = nX.a * bw3.x + nY.a * bw3.y + nZ.a * bw3.z;
-        float grain = clamp(dot(a3, vec3(0.333)) / dot(am, vec3(0.333)), 0.45, 1.8);
-        grain = mix(1.0, grain, 0.2) * mix(0.78, 1.12, smoothstep(0.15, 0.8, hgt));
-        // (the scan's normal, whiteout blend per plane; weaker far off, where the pixel covers its grain)
-        float nk = 0.7 * (1.0 - smoothstep(6.0, 22.0, vDistToCam));
-        if (nk > 0.01) {
-            vec3 tX = nX.xyz * 2.0 - 1.0, tY = nY.xyz * 2.0 - 1.0, tZ = nZ.xyz * 2.0 - 1.0;
-            tX.xy *= nk; tY.xy *= nk; tZ.xy *= nk;
-            tX = vec3(tX.xy + nw.zy, abs(tX.z) * nw.x);
-            tY = vec3(tY.xy + nw.xz, abs(tY.z) * nw.y);
-            tZ = vec3(tZ.xy + nw.xy, abs(tZ.z) * nw.z);
-            N = normalize(tX.zyx * bw3.x + tY.xzy * bw3.y + tZ.xyz * bw3.z);
+        // A grazing face on a tiny stone can occupy a whole pixel. Gradually
+        // average its response with the supporting slope as the footprint falls.
+        float small = smoothstep(48.0, 174.0, vDistToCam / max(vInst.w, 0.001));
+        float settled = smoothstep(0.55, 1.04, vGround.y);
+        float blend = mix(small * 0.68, 0.96, settled);
+        float hgt = 0.53, grain = 1.0;
+        float nk = 0.7 * (1.0 - smoothstep(6.0, 22.0, vDistToCam)) * (1.0 - small);
+        if (small < 1.0) {
+            const float kScpTex = 4.5;
+            vec3  nw = N;
+            vec3  tp = vWorldPos * kScpTex + vec3(fract(vInst.x * 0.37) * 17.0, fract(vInst.y * 0.53) * 7.0, fract(vInst.z * 0.61) * 13.0);
+            vec3  bw3 = pow(abs(nw), vec3(4.0)); bw3 /= max(bw3.x + bw3.y + bw3.z, 1e-4);
+            vec3  aX = texture(u_albedo[45], tp.zy).rgb, aY = texture(u_albedo[45], tp.xz).rgb, aZ = texture(u_albedo[45], tp.xy).rgb;
+            vec3  a3 = aX * bw3.x + aY * bw3.y + aZ * bw3.z;
+            vec3  am = max(textureLod(u_albedo[45], vec2(0.5), 12.0).rgb, vec3(0.02));
+            // (round 2: the grain mostly from the scan's HEIGHT - pits darker, the rims lighter - and only a fifth from its colour:
+            //  the colour's lichen and moss blotches, even at half strength, read as camouflage on the big stones)
+            vec4  nX = texture(u_normal[45], tp.zy), nY = texture(u_normal[45], tp.xz), nZ = texture(u_normal[45], tp.xy);
+            hgt = nX.a * bw3.x + nY.a * bw3.y + nZ.a * bw3.z;
+            grain = clamp(dot(a3, vec3(0.333)) / dot(am, vec3(0.333)), 0.45, 1.8);
+            grain = mix(1.0, grain, 0.2) * mix(0.78, 1.12, smoothstep(0.15, 0.8, hgt));
+            // (the scan's normal, whiteout blend per plane; weaker far off, where the pixel covers its grain)
+            grain = mix(grain, 1.0, small);
+            hgt = mix(hgt, 0.53, small);
+            if (nk > 0.01) {
+                vec3 tX = nX.xyz * 2.0 - 1.0, tY = nY.xyz * 2.0 - 1.0, tZ = nZ.xyz * 2.0 - 1.0;
+                tX.xy *= nk; tY.xy *= nk; tZ.xy *= nk;
+                tX = vec3(tX.xy + nw.zy, abs(tX.z) * nw.x);
+                tY = vec3(tY.xy + nw.xz, abs(tY.z) * nw.y);
+                tZ = vec3(tZ.xy + nw.xy, abs(tZ.z) * nw.z);
+                N = normalize(tX.zyx * bw3.x + tY.xzy * bw3.y + tZ.xyz * bw3.z);
+            }
         }
+        N = normalize(mix(N, vStoneN, blend));
         vec3 gcl;
         bool hasg = sc_ground_colour(vInst.xz, vDistToCam, gcl);
         // (a stone is the rock of the place - greyer and lighter than the soil it lies in, as cobbles are lighter than their
@@ -256,7 +267,10 @@ void main() {
             // (4) from 15 m out the stone is the ground's tone (the ground's own pebble texture beside it): no lift, no
             //     extra saturation, so stones and the ground's drawn pebbles read the same where the carpet ends
             float far_k = smoothstep(12.0, 30.0, vDistToCam);
-            if (hasg) albedo = mix(albedo, mix(albedo, gcl * mix(1.0, grain, 0.5), 0.55) * 0.92, far_k);
+            if (hasg) {
+                albedo = mix(albedo, mix(albedo, gcl * mix(1.0, grain, 0.5), 0.55) * 0.92, far_k);
+                albedo = mix(albedo, gcl * mix(vColor, vec3(1.0), 0.75), blend);
+            }
         }
         // wet in the rain as the ground is (scene ripple_info.z: its fraction is the ground's wetness, its whole part the snow)
         float wet = fract(scene.ripple_info.z);

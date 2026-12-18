@@ -6,12 +6,13 @@
 // on the GPU round the eye the way the grass is (shaders/tuft_place.comp "THE STONE CARPET", kind 13 of
 // vk_engine/nature/plant_gpu.cpp): world-fixed candidates, every choice a hash of the candidate, a power-law size
 // (many pebbles, few big stones), kept by the ground's own material rule (rock by the slope, the scree's patches, the
-// stony high ground, the sandstone country, the outcrops' rings), dropped once smaller than a few pixels - so the
-// pebbles only lie round the feet and the big stones reach out to 30 m - partly buried, turned onto the slope.
+// stony high ground, the sandstone country, the outcrops' rings). Each size has its own reach. Small chips
+// stay nearby while larger stones remain visible across the quarry.
 //
 // This header is the C++ twin of shaders/stone_carpet.glsl (KEEP IN STEP: constants, hashes, order of operations) and
 // makes the stones' meshes (scatter.cpp, species kSpecies0 .. + kShapes - 1). No engine types: tests/test_stone_carpet.cpp.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -22,12 +23,16 @@ namespace vibe::scarpet {
 
 constexpr int   kShapes   = 8;          // stone meshes (species kSpecies0 .. kSpecies0 + 7)
 constexpr int   kSpecies0 = 37;         // = ScatterSet::kStoneSpecies0
-constexpr float kRange    = 30.0f;      // nothing beyond (m); the size cut ends most stones long before
-constexpr float kCandidates = 300.0f;   // candidates a square metre (most end at the size cut before they read the ground)
+constexpr float kRange = 132.0f;
+constexpr float kCandidates = 300.0f;
+constexpr float kCell = 6.0f;
+constexpr uint32_t kPerCell = uint32_t(kCandidates * kCell * kCell);
 constexpr float kSizeMin = 0.02f, kSizeMax = 0.30f, kSizeAlpha = 2.2f;     // across (m); p(s) ~ s^-alpha
-constexpr float kMinPx  = 6.0f;         // a stone narrower than this (output pixels) is not drawn - it sinks away over 1.6 x that
-constexpr float kLod0Px = 40.0f, kLod1Px = 12.0f;      // the mesh's level by how wide it is on the screen (output pixels)
-constexpr uint32_t kRoom = 9000u;       // room in each species' list (a level)
+constexpr float kMinPx = 1.15f;
+constexpr float kLod0Px = 40.0f, kLod1Px = 12.0f, kLod2Px = 5.8f;
+constexpr uint32_t kRoom = 9000u;
+constexpr uint32_t kDistantRoom = 22000u;    // separate from the three close lists
+constexpr uint32_t kDistantTriangles = 18u;
 
 inline bool hook_off() { static const bool b = std::getenv("VIBE_NO_STONE_CARPET") != nullptr; return b; }      // VIBE_NO_STONE_CARPET=1: no GPU stone carpet on rocky ground (2026-12-13; the "before" pictures)
 
@@ -61,6 +66,36 @@ inline float size_of(float u) {
     const float e = 1.0f - kSizeAlpha, a = std::pow(kSizeMin, e), b = std::pow(kSizeMax, e);
     return std::pow(a + u * (b - a), 1.0f / e);
 }
+
+// Rank sizes within a fixed world cell. A rank keeps its position, shape and size
+// when the camera moves. One jittered sample per quantile preserves the size law.
+inline float ranked_size(int cx, int cz, uint32_t rank, uint32_t kind) {
+    return size_of(1.0f - (float(rank) + hash01(cx, cz, 0x31000000u + rank, kind)) / float(kPerCell));
+}
+inline float reach(float size) {
+    return kRange * (size / kSizeMax) * (0.46f + 0.54f * sstep(0.03f, 0.20f, size));
+}
+
+// Each row describes one square of cells. Only the largest ranks visit the
+// outer squares. The shader receives the exact same bounds in rows 6..11.
+struct Band { uint32_t start, first, count, side; };
+struct Schedule {
+    std::array<Band, 6> bands{};
+    uint32_t threads = 0;
+    Schedule() {
+        // Sizes roughly 30, 22, 15, 9.6, 6, 3.5 and 2 cm at the boundaries.
+        constexpr uint32_t ends[] = {196, 565, 1275, 2570, 5300, kPerCell};
+        uint32_t first = 0;
+        for (size_t i = 0; i < bands.size(); ++i) {
+            const float max_size = size_of(1.0f - float(first) / float(kPerCell));
+            const uint32_t radius = uint32_t(std::ceil(reach(max_size) / kCell));
+            const Band b{threads, first, ends[i] - first, 2u * radius + 1u};
+            bands[i] = b;
+            threads += b.side * b.side * b.count;
+            first = ends[i];
+        }
+    }
+};
 
 // HOW STONY THE GROUND IS, 0..1 - the ground's own material rule (terrain_rm_main_ground.glsl "GROUND LAYERS": rock by the
 // slope, scree in the band between turf and rock in patches) plus the stony high ground and the sandstone country.
@@ -106,7 +141,7 @@ struct Ground { float h = 0.0f, ny = 1.0f, wl = -100.0f, sand = 0.0f; bool hard 
 struct Stone { bool there = false; float size = 0.0f; int shape = 0; float yaw = 0.0f, bury = 0.0f; };
 inline Stone decide(int cx, int cz, uint32_t cand, uint32_t kind, float x, float z, const Ground& g) {
     Stone s;
-    s.size = size_of(hash01(cx, cz, 0x31000000u + cand, kind));
+    s.size = ranked_size(cx, cz, cand, kind);
     if (g.hard) return s;
     const float w = weight(x, z, g.h, g.ny, g.wl, g.sand) * bare(x, z);
     if (w <= 0.01f) return s;
@@ -121,8 +156,8 @@ inline Stone decide(int cx, int cz, uint32_t cand, uint32_t kind, float x, float
 // ---- THE MESHES: field stones made by rule (2026-12-13). A cube-sphere pushed out to the stone's surface: an ellipsoid
 // (flattened, a little long), broken by 6 - 11 planes (the faces of a stone split from rock - soft-cornered on the
 // rounded ones, sharp on the angular ones), roughened by a little 3D noise; then scaled to 1 m across, its middle on
-// the origin. half_h: half its height (the shader sinks it by its `bury` share of the height). Three levels: 8 x 8,
-// 4 x 4 and 2 x 2 quads a cube face (768 / 192 / 48 triangles), from the same function - one outline at every level.
+// the origin. half_h: half its height (the shader sinks it by its `bury` share of the height). The first three
+// levels have 768 / 192 / 48 triangles. The distant shell samples the same shape in eleven directions.
 struct StoneMesh { std::vector<glm::vec3> p, n; std::vector<uint32_t> idx; float half_h = 0.0f; };
 
 struct StoneShape {
@@ -193,7 +228,23 @@ inline StoneMesh make_stone(int k, int level) {
         { { 1, 0, 0 }, { 0, 0, -1 }, { 0, 1, 0 } }, { { -1, 0, 0 }, { 0, 0, 1 }, { 0, 1, 0 } },
         { { 0, 1, 0 }, { 1, 0, 0 }, { 0, 0, -1 } }, { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } },
         { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } }, { { 0, 0, -1 }, { -1, 0, 0 }, { 0, 1, 0 } } };
-    for (int f = 0; f < 6; ++f) {
+    if (level == 3) {
+        // Six points along the widest part, three on the shoulder and two
+        // poles. Smooth the normals over each facet to limit distant glints.
+        auto add = [&](float angle, float y) {
+            const glm::vec3 dir = S.axes * glm::vec3(std::cos(angle), y, std::sin(angle));
+            M.p.push_back(surf(dir));
+        };
+        for (int i = 0; i < 6; ++i) add(float(i) * 1.04719755f, -0.10f);
+        for (int i = 0; i < 3; ++i) add(float(2*i+1) * 1.04719755f, 1.0f);
+        M.p.push_back(surf({0, 1, 0}));
+        M.p.push_back(surf({0,-1, 0}));
+        for (uint32_t i = 0; i < 3; ++i) {
+            const uint32_t a = 2*i, b = a+1, c = (a+2)%6, u = 6+i, v = 6+(i+1)%3;
+            M.idx.insert(M.idx.end(), {10,a,b, 10,b,c, a,b,u, b,c,u, u,c,v, u,v,9});
+        }
+        for (const auto& p : M.p) M.n.push_back(glm::normalize(p / (S.axes * S.axes)));
+    } else for (int f = 0; f < 6; ++f) {
         const uint32_t base = uint32_t(M.p.size());
         for (int j = 0; j <= Q; ++j)
             for (int i = 0; i <= Q; ++i) {

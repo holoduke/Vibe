@@ -195,7 +195,7 @@ bool in_car(uint PB, vec2 xz, float h) {
 // HARD GROUND (2026-12-13, the stone carpet's round 3 - the owner: "stones and pebbles are also in carparks ... they come
 // through the terrain"; plant_gpu.cpp kHardRows, after the cars): every place's grass cuts, drive pads (car parks, forecourts:
 // slabs over the terrain) and roofs as rectangles, every road's and track's centre line to its verge's edge as capsules -
-// the nearest within 70 m. True when a piece of radius r at xz would touch one: no stone, pebble or grit there.
+// the nearest within the stone range. True when a piece of radius r at xz would touch one: no stone, pebble or grit there.
 bool on_hard(uint PB, vec2 xz, float r) {
     uint h0 = uint(P_PIX.z + 0.5) + 32u;
     vec4 H = par[h0];
@@ -204,9 +204,15 @@ bool on_hard(uint PB, vec2 xz, float r) {
         vec4 R = par[h0 + 1u + uint(i)];
         if (xz.x > R.x - r && xz.x < R.z + r && xz.y > R.y - r && xz.y < R.w + r) return true;
     }
+    // Capsules are sorted by distance to their near edge. The longer stone
+    // range must not charge nearby grit for testing every road in sight.
+    uint caps = h0 + uint(H.w);
+    float limit = distance(xz, pc.cam.xz) + r + 0.01;
     for (int i = 0; i < nc; ++i) {
-        vec4 A = par[h0 + 49u + 2u * uint(i)];
-        float hw = par[h0 + 50u + 2u * uint(i)].x;
+        vec2 bounds = par[caps + 1u + 2u * uint(i)].xy;
+        if (bounds.y > limit) break;
+        vec4 A = par[caps + 2u * uint(i)];
+        float hw = bounds.x;
         vec2 ab = A.zw - A.xy;
         float t = clamp(dot(xz - A.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
         if (distance(A.xy + ab * t, xz) < hw + r) return true;
@@ -395,11 +401,9 @@ void sea_place(uint PB, float f, float seed, vec2 xz, float range, float fade) {
 }
 
 // ==== THE STONE CARPET (2026-12-13, agent "stones2"; P_CAP.w 9 - plant_gpu.cpp kind 13; stone_carpet.glsl, engine/stone_carpet.h) ====
-// Rocky ground covered with real stones round the eye, as the grass is placed: each candidate draws its size from a power
-// law (2 - 40 cm, many small), and BEFORE it reads the ground it is dropped when it would be narrower than P_PIX.y output
-// pixels (it sinks into the ground over the band up to 1.6 x that - no pop): so pebbles lie only round the feet and the big
-// stones reach to 30 m, and most candidates end at that one test. Then the ground's material rule (scp_weight) and the
-// clumps keep a share; a road, paving or a building (the near-field bake's alpha 0, the rules picture's hard byte) none.
+// Ranked 2..30 cm candidates in fixed 6 m cells. Six bands cover different numbers
+// of cells so the full density of tiny chips is dispatched only near the eye.
+// Roads, paving and buildings still use the same material and hard-ground cuts.
 // Each stone: one of the eight meshes (species P_CAP.y + shape), turned and tilted onto the slope, a fifth to a half of its
 // height in the ground. The record:
 //   pos_scale  xyz = where it stands on the ground (the close relief's lift in rot as for the debris), w = minus its size
@@ -476,14 +480,35 @@ bool stone_column_outside(vec4 side, vec2 xz, float pad) {
     return dot(plane.xy, xz) + plane.z < -pad * (w.x + w.y);
 }
 
-void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float d2) {
-    float sz = scp_size(cl_hash01(cell_id, 0x31000000u + cand, kind_k));
-    // (the eye stands ~1.7 m over the ground: the distance a stone is seen at, before the ground is known)
-    float dd = sqrt(d2 * d2 + 2.9);
-    if (dd >= P_SHAPE.z) return;
-    float px = sz / dd * P_PIX.x;
-    float sink = smoothstep(P_PIX.y, P_PIX.y * 1.6, px) * (1.0 - smoothstep(0.8 * P_SHAPE.z, P_SHAPE.z, dd));
-    if (sink <= 0.02) return;
+void carpet_place(uint PB, uint idx) {
+    if (idx >= uint(P_CELL.w)) return;
+    // scarpet::Schedule. Row 12 is shared with the water rules.
+    uint band = 0u;
+    for (uint j = 1u; j < 6u; ++j)
+        if (idx >= uint(par[PB + 6u + j].x)) band = j;
+    uvec4 row = uvec4(par[PB + 6u + band]);
+    uint local = idx - row.x;
+    uint cell = local / row.z;
+    ivec2 cell_id = ivec2(P_CELL.yz) + ivec2(cell % row.w, cell / row.w) - int(row.w / 2u);
+    // Reject an entire column before generating any individual positions.
+    // The extra half metre includes the radius of enlarged river stones.
+    vec2 centre = (vec2(cell_id) + 0.5) * P_CELL.x;
+    float cell_pad = 0.708 * P_CELL.x + 0.51 + 1e-6 * max(abs(centre.x), abs(centre.y));
+    if (stone_column_outside(pc.planes[0], centre, cell_pad) ||
+        stone_column_outside(pc.planes[1], centre, cell_pad)) return;
+    uint cand = row.y + local % row.z;
+    uint kind_k = uint(P_FADE.w + 0.5);
+    vec2 uv = vec2(cl_hash01(cell_id, 2u*cand, kind_k), cl_hash01(cell_id, 2u*cand + 1u, kind_k));
+    vec2 xz = (vec2(cell_id) + uv) * P_CELL.x;
+    float sz = scp_size(1.0 - (float(cand) + cl_hash01(cell_id, 0x31000000u + cand, kind_k)) / P_FAR.w);
+    // Fade by actual viewing distance. The horizontal bound rejects out-of-range
+    // candidates before any terrain samples. The stable hash breaks up rings.
+    float limit = P_SHAPE.z * (sz / P_OBJ2.y) * mix(0.46, 1.0, smoothstep(0.03, 0.20, sz));
+    float stagger = cl_hash01(cell_id, 0x3c000000u + cand, kind_k);
+    float reach = min(limit, sz * P_PIX.x / P_PIX.y) * (1.0 - 0.31 * stagger * stagger);
+    vec2 delta = xz - pc.cam.xz;
+    float horizontal2 = dot(delta, delta);
+    if (horizontal2 >= reach * reach) return;
     // Include the largest river-bank enlargement, the tilted sphere offset
     // and radius below, plus rounding at large world coordinates.
     float pad = (0.15 + 0.60) * 2.2 * sz + 0.01 + 1e-6 * max(abs(xz.x), abs(xz.y));
@@ -500,6 +525,9 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         if (texelFetch(u_rules, clamp(ivec2((xz / P_CAP.x * 0.5 + 0.5) * vec2(rn)), ivec2(0), rn - 1), 0).b > 0.5) return;
     }
     float h = ground_h(xz);
+    float dd = sqrt(horizontal2 + (h - pc.cam.y) * (h - pc.cam.y));
+    float sink = 1.0 - smoothstep(0.58 * reach, reach, dd);
+    if (sink <= 0.015) return;
     const float e = 0.75;
     vec3  Nn = normalize(vec3(ground_h(xz - vec2(e, 0.0)) - ground_h(xz + vec2(e, 0.0)), 2.0 * e,
                               ground_h(xz - vec2(0.0, e)) - ground_h(xz + vec2(0.0, e))));
@@ -570,12 +598,12 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     if (rbk.x > 0.3 && sz > 0.12) sz *= 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.8, abs(rbk.y)));      // (boulders up to ~0.6 m at the waterline)
     float yaw   = 6.2831853 * cl_hash01(cell_id, 0x34000000u + cand, kind_k);
     float bury  = 0.22 + 0.30 * cl_hash01(cell_id, 0x35000000u + cand, kind_k);
-    // (the size cut's band and the range's end: the stone goes down into the ground, it does not shrink)
-    bury = mix(1.05, bury, sink);
     // (the small ones less deep: a pebble half buried in the rock's displaced relief is gone)
     bury *= mix(0.6, 1.0, smoothstep(0.04, 0.15, sz));
     // (on a face steeper than ~55 degrees a stone is a knob of rock let into it, not a loose stone lying on it)
     bury = min(bury + 0.18 * (1.0 - smoothstep(0.45, 0.60, Nn.y)), 1.05);
+    // Apply this last so even a shallow pebble finishes below the ground.
+    bury = mix(1.05, bury, sink);
     // the up axis: the slope's normal, tilted a little each its own way (a stone does not lie square to the slope)
     vec2 tj = (vec2(cl_hash01(cell_id, 0x36000000u + cand, kind_k), cl_hash01(cell_id, 0x37000000u + cand, kind_k)) - 0.5) * 0.36;
     vec3 up = normalize(Nn + vec3(tj.x, 0.0, tj.y));
@@ -587,14 +615,21 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
     // rk_march_begin) - without them the pebbles went under it.
     const bool r1 = P_OBJ.y > 0.5;      // (VIBE_STONE_CARPET_R1: round 1's height, to compare)
     if (!r1) h = carpet_ground(xz);
-    float rel_h = pc.misc.y > 0.5 ? ground_relief(xz, h) * (r1 ? 1.0 : carpet_relief_keep(xz)) - (r1 ? 0.0 : 0.010) : 0.0;
+    // scatter.vert has faded out the close relief by 26 m.
+    float rel_h = 0.0;
+    if (pc.misc.y > 0.5 && dd < 27.0)
+        rel_h = ground_relief(xz, h) * (r1 ? 1.0 : carpet_relief_keep(xz)) - (r1 ? 0.0 : 0.010);
+    // Blend out the negative margin too. It is not part of the positive lift
+    // packed into the rotation and would otherwise jump by a centimetre.
+    if (rel_h < 0.0) rel_h *= 1.0 - smoothstep(10.0, 26.0, dd);
     if (r1 && pc.misc.y > 2.5) {
         float gw = smoothstep(0.5, 0.65, Nn.y) * smoothstep(pc.misc.z + 1.2, pc.misc.z + 2.6, h) * (1.0 - smoothstep(0.05, 0.4, heath_open(xz)));
         if (gw > 0.01) rel_h += gw * grc_ground_h(xz, Nn.y, 0.006 * dd);
     }
     float lift = clamp(floor(rel_h / 0.004 + 0.5), 0.0, 120.0);
-    // (round 3: the 3 cm over all rock AND scree - from ny 0.85, not 0.8 - so the scree's pebbles are not under its marched relief)
-    vec3  pos  = vec3(xz.x, h - (rel_h < 0.0 ? -rel_h : 0.0) + 0.03 * (1.0 - smoothstep(0.62, 0.85, Nn.y)), xz.y);
+    // The 3 cm allowance for the marched rock relief is only needed up close.
+    float rock_lift = 0.03 * (1.0 - smoothstep(0.62, 0.85, Nn.y)) * (1.0 - smoothstep(9.0, 26.0, dd));
+    vec3 pos = vec3(xz.x, h + min(rel_h, 0.0) + rock_lift, xz.y);
     float d3 = distance(pos, pc.cam.xyz);
     // culling: the frustum and last frame's depth
     vec3  c = pos + up * (0.15 * sz);
@@ -607,10 +642,13 @@ void carpet_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float
         if (omode >= 2 && hiz_sphere_hidden(u_hiz, omode, c, r, pc.prev_vp, pc.planes, pc.cam.xyz)) return;
     }
     float pxs = sz / max(d3, 0.1) * P_PIX.x;
-    uint lod = pxs > P_OBJ2.z ? 0u : (pxs > P_OBJ2.w ? 1u : 2u);
-    uint b = (uint(P_CAP.y + float(shape)) * 3u + lod) * 5u;
+    pxs *= mix(0.91, 1.09, cl_hash01(cell_id, 0x3d000000u + cand, kind_k));
+    uint lod = pxs > P_OBJ2.z ? 0u : (pxs > P_OBJ2.w ? 1u : (pxs > P_FAR.z ? 2u : 3u));
+    uint draw = lod == 3u ? uint(P_FAR.x) + uint(shape) : (uint(P_CAP.y) + uint(shape)) * 3u + lod;
+    uint capacity = uint(lod == 3u ? P_FAR.y : P_CAP.z);
+    uint b = draw * 5u;
     uint slot = atomicAdd(cmd[b + 1u], 1u);
-    if (slot >= uint(P_CAP.z)) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
+    if (slot >= capacity) { atomicAdd(cmd[b + 1u], 0xFFFFFFFFu); return; }
     // colour: a factor round the ground's own tone (scatter.frag reads the baked ground under it) - each stone its own
     // lightness, a few warmer or greyer; the sandstone country's are its cream and ochre bits
     float c0 = cl_hash01(cell_id, 0x38000000u + cand, kind_k), c1 = cl_hash01(cell_id, 0x39000000u + cand, kind_k);
@@ -831,6 +869,7 @@ void flora_place(uint PB, ivec2 cell_id, uint cand, uint kind_k, vec2 xz, float 
 
 void main() {
     const uint PB = uint(pc.misc.x);
+    if (P_CAP.w == 9.0) { carpet_place(PB, gl_GlobalInvocationID.x); return; }
     // ---- 1. Which candidate: cell (0..15), point of the cell, child (0..4) ----
     const uint N   = uint(P_CELL.w);
     const uint idx = gl_GlobalInvocationID.x;
@@ -897,7 +936,6 @@ void main() {
     // (a far ring - plant_gpu.cpp "THE FAR TURF": nothing inside where it starts to dissolve in, the near kind stands
     //  there. The test is on d3, as the near kind's dissolve is, once the ground's height is known - step 3)
     if (P_CAP.w > 9.5) { flora_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2, fade, tri); return; }      // (THE WILD FLORA above)
-    if (P_CAP.w > 8.5) { carpet_place(PB, cell_id, idx % (N * 5u), kind_k, xz, d2); return; }      // (THE STONE CARPET above: its own size cut and culling)
     if (P_CAP.w > 3.5) { sea_place(PB, f, seed, xz, range, fade); return; }       // (the sea's kinds: THE SEA above; their motion reaches beyond the column test below)
     // A BOMB'S CRATER (2026-12-03, "bomb craters should [not] have grass remaining. show only dirt"; plant_gpu.cpp sends
     // the craters near the eye: P_PIX.zw). Nothing grows or lies in the bowl, on its rim or on the earth thrown round it:
@@ -1214,8 +1252,7 @@ void main() {
         if (gb > 0.01 && cl_hash01(cell_id, 0x5C000000u + idx % (N * 5u), kind_k) < gb) return;
     }
     // THE STONE CARPET (2026-12-13; pc.misc.w > 2.5 while it is drawn): the grass gives way where the stones lie thick -
-    // the same rule and clumps (stone_carpet.glsl), so a blade does not stand up through a stone; fading out past the
-    // carpet's reach.
+    // the same rule and clumps (stone_carpet.glsl). Only the dense near layer needs to displace grass.
     if (P_CAP.w < 2.5 && hkind == 0 && pc.misc.w > 2.5 && d3 < 45.0) {
         float sw = scp_weight(xz, h, Nn.y, pc.misc.z, 0.0) * scp_clump(xz) * (1.0 - smoothstep(30.0, 45.0, d3));
         if (sw > 0.03 && cl_hash01(cell_id, 0x5D000000u + idx % (N * 5u), kind_k) < 0.45 * sw) return;      // (round 2: 0.45, was 0.8 - blades stand among the stones and over some of them)

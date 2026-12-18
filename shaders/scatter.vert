@@ -37,7 +37,7 @@ layout(location = 7) out vec2 vUv;
 layout(location = 8) out vec3 vObj;            // rock: object-space hull point
 layout(location = 9) flat out vec4 vInst;      // rock: base xyz, scale
 layout(location = 10) flat out vec2 vRotSeed;  // rock: rotY, shape seed
-layout(location = 11) out vec3 vStoneN;        // stone: object-space surface normal
+layout(location = 11) out vec3 vStoneN;        // rock: local surface normal, loose stone: support direction
 layout(location = 12) flat out float vDry;     // GPU-placed grass: how dry it is by its altitude (scene_ubo.glsl grass_alt_dry), 0..1
 layout(location = 13) flat out vec4 vGround;  // GPU-placed and hand-placed grass blades: the ground's albedo under the clump (rgb, grass_ground.glsl) and how dead its grass is (a)
 
@@ -255,7 +255,7 @@ void main() {
         sc_h = lp.y * scale;                                   // (metres over the ground line)
         float cw = inRotTint.z;
         tint = vec3(floor(cw / 65536.0), mod(floor(cw / 256.0), 256.0), mod(cw, 256.0)) / 128.0;
-        vStoneN = inNormal;
+        vStoneN = up;
         vGround = vec4(mod(floor(bw / 256.0), 256.0) / 255.0, bury, inUv.y * scale, floor(bw / 65536.0) / 255.0);      // (moss, buried share, half the height in metres, the sandstone country)
     }
     if (sea) {

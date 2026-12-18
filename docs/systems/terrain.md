@@ -1239,6 +1239,24 @@ clear. Not measured: cost (no timing run left; the hard-ground list is 97 more r
 candidate). Not seen: the airfield's staff park, the beach bar, the hospital's park in this round (round 2's pictures of the
 places showed none; the rule covers them by their pads and cuts).
 
+### Loose stone draw distance
+
+The placement shader divides each fixed 6 m cell into six size bands. Every rank keeps the same position,
+size and orientation when the camera crosses a cell boundary. `scarpet::Schedule` sends each band only to the
+cells its largest stone could reach. The size distribution still runs from 2 to 30 cm. Maximum reach is
+about 4 m for a 2 cm chip, 29 m for a 10 cm stone, 88 m for a 20 cm stone and 132 m for a 30 cm stone.
+Individual stones start sinking at 58% of their own range. A stable random variation and a 1.15 output
+pixel minimum spread out the last visible stones. The road and paving checks extend to 134 m.
+
+The four meshes have 768, 192, 48 and 18 triangles. The last two share buffers. The eight distant draw
+commands follow the normal three commands per plant species and have their own instance space. Small
+stones take on the local slope normal and soil colour as they recede. The shader skips the rock texture
+samples once that fine detail has faded away.
+
+Use `VIBE_LOG_GRASS=1` for per-level counts, full lists and the `c_place_stones` GPU time. For a quarry
+check use `VIBE_TEST_VIEWS=145:-463,95.3,427,-1.57,-.19/-466,104,424,-1.57,-.25/-475,112,426,-1.57,-.32`.
+For a cell boundary, compare x = -468.01 and -467.99 at y = 96.6, z = 424, yaw = -1.57 and pitch = -0.195.
+
 
 ## Terrain leftovers: the flyover's foot, the deck's ends, a sign's far card (2026-12-12, agent "terr3", second round)
 

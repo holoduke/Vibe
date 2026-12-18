@@ -2,7 +2,6 @@
 // the same candidate always makes the same stone, the ground's material rule decides how many, hard ground and water
 // carry none, the sizes follow the power law, and the meshes are closed stones of the right size.
 #include "engine/stone_carpet.h"
-#include "engine/veg_lod.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
@@ -13,15 +12,20 @@ using namespace vibe::scarpet;
 namespace {
 // a slope of `deg` degrees: the normal's y
 float ny_of(float deg) { return std::cos(deg * 3.14159265f / 180.0f); }
-// the share of candidates kept over a patch of ground (the candidates of 40 cells, as the GPU makes them)
+// The GPU uses the same fixed cell and rank for every band.
+glm::vec2 candidate(int x, int z, uint32_t rank, uint32_t kind) {
+    return kCell * glm::vec2(float(x) + hash01(x, z, 2u*rank, kind),
+                             float(z) + hash01(x, z, 2u*rank+1u, kind));
+}
+// Sample 400 ranks in each of 80 world cells.
 float kept_share(const Ground& g, uint32_t kind, float* mean_size = nullptr) {
     int n = 0, k = 0; double ss = 0.0;
     for (int cz = -4; cz < 4; ++cz)
         for (int cx = -5; cx < 5; ++cx)
-            for (uint32_t c = 0; c < 400u; ++c) {
-                float x, z;
-                veglod::cl_candidate(float(cx) * 20.0f, float(cz) * 20.0f, 10.0f, c, kind, x, z);
-                const Stone s = decide(cx, cz, c, kind, x, z, g);
+            for (uint32_t i = 0; i < 400u; ++i) {
+                const uint32_t c = i * kPerCell / 400u;
+                const auto p = candidate(cx, cz, c, kind);
+                const Stone s = decide(cx, cz, c, kind, p.x, p.y, g);
                 ++n;
                 if (s.there) { ++k; ss += s.size; }
             }
@@ -34,24 +38,19 @@ TEST_CASE("stone carpet: the same candidate makes the same stone, every time", "
     Ground g; g.h = 40.0f; g.ny = ny_of(40.0f); g.wl = 20.9f;
     for (int cx = -3; cx <= 3; ++cx)
         for (uint32_t c = 0; c < 300u; ++c) {
-            float x0, z0, x1, z1;
-            veglod::cl_candidate(float(cx) * 20.0f, 40.0f, 10.0f, c, 13u * 977u, x0, z0);
-            veglod::cl_candidate(float(cx) * 20.0f, 40.0f, 10.0f, c, 13u * 977u, x1, z1);
-            REQUIRE(x0 == x1);
-            REQUIRE(z0 == z1);
-            const Stone a = decide(cx, 2, c, 13u * 977u, x0, z0, g), b = decide(cx, 2, c, 13u * 977u, x1, z1, g);
+            const auto p = candidate(cx, 2, c, 13u * 977u);
+            REQUIRE(p.x >= float(cx) * kCell);
+            REQUIRE(p.x <= float(cx + 1) * kCell);
+            const Stone a = decide(cx, 2, c, 13u * 977u, p.x, p.y, g), b = decide(cx, 2, c, 13u * 977u, p.x, p.y, g);
             REQUIRE(a.there == b.there);
             REQUIRE(a.size == b.size);
             REQUIRE(a.shape == b.shape);
             REQUIRE(a.yaw == b.yaw);
             REQUIRE(a.bury == b.bury);
         }
-    // (a candidate's stone does not depend on where the camera's block of cells happens to start: the cell is the world's)
-    const Stone s1 = decide(7, -3, 55u, 12701u, 141.2f, -60.4f, g), s2 = decide(7, -3, 55u, 12701u, 141.2f, -60.4f, g);
-    REQUIRE(s1.size == s2.size);
 }
 
-TEST_CASE("stone carpet: sizes follow the power law between 2 and 40 cm", "[stone_carpet]") {
+TEST_CASE("stone carpet: sizes follow the power law between 2 and 30 cm", "[stone_carpet]") {
     REQUIRE(size_of(0.0f) == Catch::Approx(kSizeMin).margin(1e-5));
     REQUIRE(size_of(1.0f) == Catch::Approx(kSizeMax).margin(1e-4));
     int small = 0, big = 0;
@@ -66,6 +65,37 @@ TEST_CASE("stone carpet: sizes follow the power law between 2 and 40 cm", "[ston
     REQUIRE(small > 5000);
     REQUIRE(big > 100);
     REQUIRE(big < 600);
+}
+
+TEST_CASE("stone carpet: size bands cover each rank exactly once and keep it through a cell crossing", "[stone_carpet]") {
+    const Schedule schedule;
+    uint32_t first = 0, threads = 0;
+    for (const Band& b : schedule.bands) {
+        REQUIRE(b.start == threads);
+        REQUIRE(b.first == first);
+        REQUIRE(b.count > 0);
+        REQUIRE(b.side % 2 == 1);
+        // Immediately after the eye crosses a cell boundary, the closest
+        // point in the discarded row must already be outside the fade.
+        const float dropped = float(b.side / 2) * kCell;
+        const float largest = size_of(1.0f - float(first) / float(kPerCell));
+        REQUIRE(dropped >= reach(largest));
+        first += b.count;
+        threads += b.side * b.side * b.count;
+    }
+    REQUIRE(first == kPerCell);
+    REQUIRE(threads == schedule.threads);
+    REQUIRE(threads < 2400000u);
+    REQUIRE(reach(0.30f) > 125.0f);
+    REQUIRE(reach(0.20f) > 80.0f);
+    REQUIRE(reach(0.10f) > 25.0f);
+    REQUIRE(reach(0.02f) < 5.0f);
+    float previous = kSizeMax + 0.0001f;
+    for (uint32_t rank = 0; rank < kPerCell; ++rank) {
+        const float size = ranked_size(-87, 72, rank, 13u * 977u);
+        REQUIRE(size <= previous);
+        previous = size;
+    }
 }
 
 TEST_CASE("stone carpet: how many from the ground's material - none on flat turf, many on scree and rock", "[stone_carpet]") {
@@ -104,13 +134,25 @@ TEST_CASE("stone carpet: no stones on roads, paving, buildings, nor in the water
     REQUIRE(kept_share(under, K) == 0.0f);
 }
 
-TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, three levels of one outline", "[stone_carpet]") {
+TEST_CASE("stone carpet: the meshes are closed stones, 1 m across, four levels of one outline", "[stone_carpet]") {
     for (int k = 0; k < kShapes; ++k) {
         float hh0 = 0.0f;
-        for (int lv = 0; lv < 3; ++lv) {
+        for (int lv = 0; lv < 4; ++lv) {
             const StoneMesh M = make_stone(k, lv);
             const size_t tris = M.idx.size() / 3;
-            REQUIRE(tris == size_t(lv == 0 ? 768 : lv == 1 ? 192 : 48));
+            REQUIRE(tris == size_t(lv == 0 ? 768 : lv == 1 ? 192 : lv == 2 ? 48 : kDistantTriangles));
+            if (lv == 3) {
+                REQUIRE(M.p.size() == 11u);
+                // Each directed edge has exactly one neighbour facing back.
+                for (size_t t = 0; t < M.idx.size(); ++t) {
+                    const uint32_t a = M.idx[t], b = M.idx[t / 3 * 3 + (t+1) % 3];
+                    REQUIRE(a < M.p.size());
+                    int pairs = 0;
+                    for (size_t j = 0; j < M.idx.size(); ++j)
+                        if (M.idx[j] == b && M.idx[j / 3 * 3 + (j+1) % 3] == a) ++pairs;
+                    REQUIRE(pairs == 1);
+                }
+            }
             REQUIRE(M.p.size() == M.n.size());
             glm::vec3 lo(1e9f), hi(-1e9f);
             for (const glm::vec3& p : M.p) { lo = glm::min(lo, p); hi = glm::max(hi, p); }

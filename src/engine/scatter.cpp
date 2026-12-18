@@ -521,9 +521,15 @@ ScatterSet build_scatter(VkDevice device, VmaAllocator alloc, VkQueue queue,
                 for (int lv = 1; lv <= 2; ++lv) {
                     std::vector<Vertex> fv; std::vector<uint32_t> fi;
                     build_carpet_stone(fv, fi, sp - ScatterSet::kStoneSpecies0, lv);
-                    (lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp]) = create_mesh_from_data(device, alloc, queue, queue_family,
-                                                             fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
-                    (lv == 1 ? t1 : t2) = uint32_t(fi.size() / 3);
+                    // Share the last pair of buffers between the two coarsest levels.
+                    // The fourth indirect command starts just past mesh.index_count.
+                    const uint32_t indices = uint32_t(fi.size());
+                    if (lv == 2) build_carpet_stone(fv, fi, sp - ScatterSet::kStoneSpecies0, 3);
+                    Mesh& mesh = lv == 1 ? s.plant_mesh_far[sp] : s.plant_mesh_far2[sp];
+                    mesh = create_mesh_from_data(device, alloc, queue, queue_family,
+                                                 fv.data(), uint32_t(fv.size()), fi.data(), uint32_t(fi.size()));
+                    if (mesh.vertex_buffer) mesh.index_count = indices;
+                    (lv == 1 ? t1 : t2) = indices / 3u;
                 }
             } else if (sp >= 30 && sp < ScatterSet::kStoneSpecies0) {
                 // (sea life: its own lighter builds - the simplifier merges the thin blades and small fish)

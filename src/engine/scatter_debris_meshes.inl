@@ -197,7 +197,7 @@ void build_debris(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int kind) {
 
 // THE STONE CARPET's stones (2026-12-13; engine/stone_carpet.h make_stone - species 37..44, placed by tuft_place.comp
 // carpet_place): 1 m across, the box's middle on the origin; uv.x = 40 (scatter.vert / .frag / tuft_shadow.vert: a carpet
-// stone), uv.y = half its height (the shaders sink it by its buried share of the height). level 0 / 1 / 2.
+// stone), uv.y = half its height (the shaders sink it by its buried share of the height). Levels 0 through 3.
 void build_carpet_stone(std::vector<Vertex>& v, std::vector<uint32_t>& ix, int shape, int level) {
     const scarpet::StoneMesh M = scarpet::make_stone(shape, level);
     const uint32_t base = uint32_t(v.size());
