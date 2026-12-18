@@ -12,6 +12,8 @@ rules in `render_budget.h`, and the terrain grids in `terrain_acceleration.h`.
 
 ## Systems
 
+- 2026-12-18. The [airfield lookout](systems/places.md#the-plane-spotters-viewpoint-item-18) now has a continuous gravel edge and a longer slope down to the runway.
+
 - 2026-12-18. [River clearance at the hill track](systems/roads.md#river-clearance-at-the-hill-track) explains how the terrain shader keeps the dirt embankment out of the bridge opening.
 
 - 2026-12-18. [Stone placement and local wind](systems/performance.md#stone-placement-and-local-wind) skip offscreen terrain sampling and reuse velocity divergence across pressure iterations.

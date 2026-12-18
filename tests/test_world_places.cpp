@@ -836,6 +836,41 @@ uint64_t ground_print(const Registry& R, size_t* points = nullptr) {
 }
 }  // namespace
 
+TEST_CASE("places: the airfield lookout supports its gravel and slopes down to the strip", "[places][spotting]") {
+    Registry R;
+    test::home_rules(R);
+    std::string err;
+    REQUIRE(R.parse(test::home_level_text(false), &err));
+    GpuGround g;
+    R.fill_gpu_grid(g, {1069.f, -181.f});
+    // Start at runway height to isolate the 32 m bank from changes to the natural terrain.
+    auto height = [&](float x, float z) {
+        const float h = R.ground(66.f, x, z);
+        CAPTURE(x, z);
+        REQUIRE(std::abs(R.ground_gpu(g, 66.f, x, z) - h) < .001f);
+        return h;
+    };
+    CHECK(std::abs(height(1069.f, -181.f) - 97.6f) < .001f);
+    CHECK(std::abs(height(1069.f, -198.f) - 97.6f) < .001f);  // recess runs to the edge of the gravel
+    CHECK(height(1050.f, -201.f) == 98.f);    // wider spill and boulders at both corners
+    CHECK(height(1090.f, -201.f) == 98.f);
+    for (float x : {1050.f, 1069.f, 1090.f}) {
+        CAPTURE(x);
+        float previous = height(x, -199.f);
+        CHECK(previous == 98.f);
+        float steepest = 0.f;
+        for (int z = -200; z >= -250; --z) {
+            const float h = height(x, float(z));
+            // From eye level at the central fence (z -196) to runway centre (z -330).
+            if (x == 1069.f) CHECK(h < 99.5f + .25f * (float(z) + 196.f));
+            steepest = std::max(steepest, std::abs(previous - h));
+            previous = h;
+        }
+        CHECK(steepest < 2.5f);   // the old 12 m blend dropped almost 4 m in a single metre
+        CHECK(previous == 66.f);
+    }
+}
+
 TEST_CASE("places: home's ground is what it was before the packages' blocks moved into their own files", "[places][order]") {
     Registry R, Rr;
     test::home_rules(R); test::home_rules(Rr);
@@ -872,7 +907,8 @@ TEST_CASE("places: home's ground is what it was before the packages' blocks move
     // South highway firehouse, with the ground sunk underneath the apron.
     CHECK(std::abs(R.ground(34.f,1551.133f,1827.129f)-65.32f)<.001f);
     CHECK(std::abs(R.ground(36.f,1527.17f,1827.129f)-65.72f)<.001f);
-    CHECK(print == 17510214127788586698ull);
+    // The wider lookout bank and the gravel recess are checked above in [spotting].
+    CHECK(print == 18007770344590692526ull);
     // the files in the other order: the same shapes in the same sequence, the same ground
     REQUIRE(R.stamps().size() == Rr.stamps().size());
     for (size_t i = 0; i < R.stamps().size(); ++i) REQUIRE(R.all()[R.stamps()[i].place].id == Rr.all()[Rr.stamps()[i].place].id);

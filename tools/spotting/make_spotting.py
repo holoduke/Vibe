@@ -193,7 +193,7 @@ def gravel():
 # flat gravel square sitting hard in the slope") - built into the hillside: a ragged spill of gravel thinning out into the
 # ground all round (its outer edge a few cm under the ground as drawn: the ground's own relief breaks through it), worn
 # earth at the corners and where the track comes in, and boulders set into the bank in groups - the stones that came out
-# when the terrace was dug. With the gentler embankment of the place's ground (blend 24, the brow 12: spotting.places).
+# when the terrace was dug. The level bank under this spill extends past the plot (spotting.places).
 ERNG = random.Random(23)
 def edges():
     # the outline, walked anticlockwise from the south-west corner every ~0.7 m, with the outward normal (corners: round)
@@ -228,7 +228,8 @@ def edges():
         # (gravel, then trodden earth - the verge a lot in the snow has. They lie OVER the ground's close relief, which
         #  only ever lifts the ground - up to some 20 cm: raymarch_ground_relief -, its bumps breaking through here and
         #  there; the last metre or so falls to 5 cm under the ground, a ragged edge)
-        quad('main.gravel', (a[0], a[1], TOP + 0.06), (m0[0], m0[1], 0.15), (m1[0], m1[1], 0.15), (b[0], b[1], TOP + 0.06))
+        # Meet the slab exactly. Even a small step here leaves an open seam seen from the fence.
+        quad('main.gravel', (a[0], a[1], TOP), (m0[0], m0[1], 0.15), (m1[0], m1[1], 0.15), (b[0], b[1], TOP))
         quad('main.earth', (m0[0], m0[1], 0.15), (e0[0], e0[1], 0.12), (e1[0], e1[1], 0.12), (m1[0], m1[1], 0.15))
         quad('main.earth', (e0[0], e0[1], 0.12), (o0[0], o0[1], -0.05), (o1[0], o1[1], -0.05), (e1[0], e1[1], 0.12))
     # worn earth: where the track comes in (south, its middle) and at the two southern corners, cars and feet cut the corner
@@ -757,18 +758,24 @@ with open(os.path.join(OUT, 'spotting.nav'), 'w', newline='\n') as f:
 with open(os.path.join(OUT, 'spotting.places'), 'w', newline='\n') as f:
     f.write("# THE PLANE SPOTTERS' VIEWPOINT (a place package: engine/place_package.h; made by tools/spotting/make_spotting.py)\n")
     f.write('# at the hill track\'s end on the saddle above the airfield: a gravel terrace at 98 m, the slope to the runway beyond its fence\n')
-    f.write('place spotting\n')
-    f.write('  shape rect %.1f %.1f %.1f %.1f\n' % (AT[0] + PX0, AT[2] - PY1, AT[0] + PX1, AT[2] - PY0))
+    f.write('place spotting\n  order 230\n')
+    # The spill is narrow along the fence. Start the slope there to keep the runway in view,
+    # extending only the two corners to support the wider gravel and boulders.
+    west, east, brow = AT[0] + PX0 - 4, AT[0] + PX1 + 4, AT[2] - PY1
+    f.write('  shape rect %.1f %.1f %.1f %.1f\n' % (west, brow - 1, east, AT[2] - PY0 + 4))
+    for x in (west, east - 6):
+        f.write('  shape rect %.1f %.1f %.1f %.1f\n' % (x, brow - 3.5, x + 6, brow))
     f.write('  clear rocks 10\n  clear props 3\n  clear trees 8\n')
     f.write('  at %.1f %.2f %.1f\n' % AT)
     f.write('  tag roadside\n')
-    f.write('  ground flat %.2f blend 24 north 12\n' % AT[1])      # (2026-12-07: blend 16, north 9 - it sat hard in the slope)
+    f.write('  ground flat %.2f blend 27 rough 0.5\n' % AT[1])
     f.write('  woods 6 22\n')
     f.write('# ... and under its gravel the ground lies 40 cm lower (no grass or clods through it)\n')
-    f.write('place spotting_paving\n')
-    f.write('  shape rect %.1f %.1f %.1f %.1f\n' % (AT[0] + PX0 + 0.4, AT[2] - PY1 + 0.4, AT[0] + PX1 - 0.4, AT[2] - PY0 - 0.4))
+    f.write('place spotting_paving\n  order 240\n')
+    # Bring the ground back up under the spill so close relief stays below the entire gravel slab.
+    f.write('  shape rect %.1f %.1f %.1f %.1f\n' % (AT[0] + PX0 - 0.5, AT[2] - PY1 - 0.5, AT[0] + PX1 + 0.5, AT[2] - PY0 + 0.5))
     f.write('  tag roadside\n  tag paving\n')
-    f.write('  ground sink 0.40 feather -0.8 -0.3\n')
+    f.write('  ground sink 0.40 feather -0.5 0.0\n')
 
 col = bpy.data.collections.new('spotting'); bpy.context.scene.collection.children.link(col)
 for g, v in G.items():

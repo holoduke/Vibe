@@ -1396,13 +1396,16 @@ to their offices or hangars." (26) "some cars can ghost through other cars. tow 
 
 ### The plane spotters' viewpoint (item 18)
 
-- **Where**: the hill track (`highway.cpp build_hill_track`, "The hill track") ends on the saddle above the airfield at
-  (1069, 98, -163); the runway lies 32 m below, 150 m north. The place: a level GRAVEL TERRACE at 98 m north of the track's
-  end, x 1052.5 .. 1088, z -198 .. -165.5, its north edge on the brow (`ground flat 98 blend 16 north 9`, and the ground 40 cm
-  down under the gravel - `spotting_paving`, as every paved place).
+- The hill track (`highway.cpp build_hill_track`) ends at (1069, 98, -163) above the airfield. The gravel terrace
+  occupies x 1052.5 .. 1088, z -198 .. -165.5. The level ground extends 1 m past the brow to keep the runway
+  visible from the fence, 3.5 m at the two front corners under the boulders and 4 m on the other sides.
+  The bank drops 32 m toward the runway. With `blend 27 rough 0.5`, even its longest slope ends before
+  the runway strip at z -250.
+- `spotting_paving` lowers the ground 40 cm beneath the entire slab. The ground rises over the next 50 cm
+  under the gravel fringe. The fringe meets the slab at the same height so the view from the fence has no gap.
 - **A place package** (the rule of the engine round): `assets/places/spotting/` - `place.pkg` (a working copy: no checksums),
-  `spotting.places`, `spotting.mesh` (27 000 triangles; groups `<zone>.<material>`, the menu's letters, the cups, the bulbs
-  as fine detail `d40_` / `d60_`), `spotting.col` (61 boxes, 5 lamps, 3 roofs, the gravel and the viewing step as walks - no
+  `spotting.places`, `spotting.mesh` (30 752 triangles; groups `<zone>.<material>`, the menu's letters, the cups, the bulbs
+  as fine detail `d40_` / `d60_`), `spotting.col` (63 boxes, 5 lamps, 3 roofs, the gravel and the viewing step as walks - no
   grass), `spotting.nav`. All made by `tools/spotting/make_spotting.py` (`blender -b --python ...`, 3 s). The places stream
   gives it its far version and levels; nothing of it is loaded by code of its own.
 - **What stands there**: a food caravan "FINAL APPROACH" (cream over mint, rounded roof and ends, chrome trim; its serving
